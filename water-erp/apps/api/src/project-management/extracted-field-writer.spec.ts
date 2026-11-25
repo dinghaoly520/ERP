@@ -1,16 +1,9 @@
 import { ExtractedFieldWriter, sameFieldValue } from './extracted-field-writer';
 
 function makePrisma(row: Record<string, unknown>, attachment: { id: string } | null = { id: 'att-1' }) {
-  // 写入闸要求 status 恰好为 ACTIVE，替身行一律默认补上。初始行就地补——findUnique 回的仍是调用方传入的对象
-  // （有用例靠它模拟内存行）；用例会直接调 findUnique.mockResolvedValue 换行，所以换上的行也在这一层补
-  row.status ??= 'ACTIVE';
-  const findUnique = jest.fn();
-  const mockResolvedValue = findUnique.mockResolvedValue.bind(findUnique);
-  mockResolvedValue(row);
-  findUnique.mockResolvedValue = (next: unknown) =>
-    mockResolvedValue(next == null ? next : { status: 'ACTIVE', ...(next as Record<string, unknown>) });
+  // 写入闸要求 status 恰好为 ACTIVE：初始行默认补上（行自带的状态优先）
   return {
-    projectManagementItem: { findUnique, update: jest.fn().mockResolvedValue({}) },
+    projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ status: 'ACTIVE', ...row }), update: jest.fn().mockResolvedValue({}) },
     attachment: { findUnique: jest.fn().mockResolvedValue(attachment) },
   };
 }
@@ -40,7 +33,7 @@ describe('ExtractedFieldWriter', () => {
   it('任务开始后被改过的字段不写；同一调用里没改过的照写', async () => {
     const prisma = makePrisma({ projectOverview: '旧概况', bidOpeningTime: null });
     const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
-    prisma.projectManagementItem.findUnique.mockResolvedValue({ projectOverview: '人工改过的概况', bidOpeningTime: null });
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', projectOverview: '人工改过的概况', bidOpeningTime: null });
     expect(await writer.update({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00' })).toEqual(['bidOpeningTime']);
     expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({
       where: { id: 'pm-1' }, data: { bidOpeningTime: '2027-01-01 09:00' },
@@ -50,7 +43,7 @@ describe('ExtractedFieldWriter', () => {
   it('所有字段都被改过 → 不调 update', async () => {
     const prisma = makePrisma({ expertInfo: null });
     const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
-    prisma.projectManagementItem.findUnique.mockResolvedValue({ expertInfo: '人工填的' });
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', expertInfo: '人工填的' });
     expect(await writer.update({ expertInfo: '机器提取的' })).toEqual([]);
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
   });
@@ -68,7 +61,7 @@ describe('ExtractedFieldWriter', () => {
     expect(await writer.isAlive()).toBe(true);
   });
 
-  // —— 以下是裁定补的边界用例（开工前三条，评审后两条）——
+  // —— 以下是裁定补的边界用例 ——
 
   it('写前复读时项目行已不在 → 不写任何字段', async () => {
     const prisma = makePrisma({ expertInfo: null });
@@ -90,9 +83,10 @@ describe('ExtractedFieldWriter', () => {
   });
 
   it('同一字段再写一次照写（自己的写入不算被改），其后再被人工改过仍然不写', async () => {
-    const row: Record<string, unknown> = { awardedSupplier: null };
-    const prisma = makePrisma(row);
-    // 内存行：findUnique 回的就是 row，update 把写入并回 row
+    // 内存行：findUnique 回的就是 row，update 把写入并回 row。makePrisma 回的是初始行的副本，当不了内存行
+    const row: Record<string, unknown> = { status: 'ACTIVE', awardedSupplier: null };
+    const prisma = makePrisma({});
+    prisma.projectManagementItem.findUnique.mockResolvedValue(row);
     prisma.projectManagementItem.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       Object.assign(row, data);
       return {};
@@ -123,6 +117,14 @@ describe('ExtractedFieldWriter', () => {
     const prisma = makePrisma({ expertInfo: null });
     const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
     prisma.projectManagementItem.findUnique.mockResolvedValue({ expertInfo: null, status });
+    expect(await writer.update({ expertInfo: '张三、李四' })).toEqual([]);
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+  });
+
+  it('项目行不带 status → 按不可写处理，不写任何字段', async () => {
+    const prisma = makePrisma({ expertInfo: null });
+    const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ expertInfo: null });
     expect(await writer.update({ expertInfo: '张三、李四' })).toEqual([]);
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
   });
