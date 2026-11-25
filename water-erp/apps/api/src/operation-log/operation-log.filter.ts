@@ -37,6 +37,9 @@ export const DEFAULT_EXCLUDE_PATHS: ExcludePattern[] = [
   // ── TAB-SYNC-01（spec §11.4）：评分草稿双端 2s 防抖自动保存噪音；真评分审计在
   //    BidScoreRecordHistory 快照+监督日志，草稿写不承载审计职责 ──
   { method: 'POST', path: /^\/api\/expert\/projects\/[^/]+\/score-draft$/ },
+  // ── 项目管理慢接口「处理中」（2026-11-25）：前端凭单号长轮询重取任务结果。这次操作已在任务结束时
+  //    记了最终结果，重取只是取回它，再记只会制造噪音 ──
+  { method: 'GET', path: /^\/api\/project-management\/pending-jobs\/[^/]+$/ },
 ];
 
 /**

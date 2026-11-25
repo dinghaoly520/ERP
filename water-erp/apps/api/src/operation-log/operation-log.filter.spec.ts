@@ -79,6 +79,11 @@ describe('shouldExclude', () => {
     // 正则 $ 锚：相邻路径不受牵连（如 score-draft 下的子路径）
     expect(shouldExclude('POST', '/api/expert/projects/p1/score-draft/extra', DEFAULT_EXCLUDE_PATHS)).toBe(false);
   });
+
+  it('处理中任务重取 GET 排除（2026-11-25：长轮询不入操作日志）', () => {
+    expect(shouldExclude('GET', '/api/project-management/pending-jobs/abc', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('POST', '/api/project-management/pending-jobs/abc', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+  });
 });
 
 describe('parseExcludePaths', () => {

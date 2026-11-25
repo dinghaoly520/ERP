@@ -4,6 +4,7 @@ import { Request } from 'express';
 import { OperationLogService } from './operation-log.service';
 import { buildLogEntry } from './log-entry.util';
 import { DEFAULT_EXCLUDE_PATHS, parseExcludePaths, shouldExclude, type ExcludePattern } from './operation-log.filter';
+import { isOplogDeferred, registerDeferredOplog } from './deferred-oplog';
 
 @Injectable()
 export class OperationLogInterceptor {
@@ -32,7 +33,15 @@ export class OperationLogInterceptor {
     };
 
     return next.handle().pipe(
-      tap(() => record(http.getResponse<{ statusCode: number }>().statusCode, null)),
+      tap(() => {
+        // 转后台的请求：这次的响应只表示「已受理」，看不到成败。把记录函数交给握手，
+        // 由它在任务结束时补记最终结果；其余请求照旧随响应记
+        if (isOplogDeferred(req)) {
+          registerDeferredOplog(req, record);
+          return;
+        }
+        record(http.getResponse<{ statusCode: number }>().statusCode, null);
+      }),
       catchError((err) => {
         const status = typeof err?.getStatus === 'function' ? err.getStatus() : 500;
         record(status, err);
