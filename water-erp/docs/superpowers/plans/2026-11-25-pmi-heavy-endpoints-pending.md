@@ -357,7 +357,7 @@ describe('PmiPendingJobService', () => {
     const service = new PmiPendingJobService();
     await service.run('u1', 'stuck', never);
     const logger = (service as unknown as { logger: { warn: (m: string) => void } }).logger;
-    const warn = jest.spyOn(logger, 'warn');
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
     service.onModuleDestroy();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('stuck'));
   });
@@ -376,6 +376,8 @@ describe('PmiPendingJobService', () => {
   - 结束回调带耗时：`durationMs` 是从任务开始到结束的毫秒数，非负。
   - 转后台之后（`run` 已返回单号）任务失败：结束时记一条 ERROR（标签、发起人、已运行时长、错误消息）。等待期内就失败的不记——那一路错误原样抛给调用方，异常过滤器会打。验收第 8 条要求有日志，而客户端在任务结束前离开时，不加这一行应用日志里对这次失败零记录。
 
+- 评审后补的两处（2026-11-25）：测试 12 的 `warn` spy 加静音，不往输出里刷告警；Step 3 增加了后台失败日志的错误描述口径。实现者另外多带的断言（已结束任务不占名额、等待定时器用 `pendingWaitBudgetMs` 的返回值、`runningCount` 结束后回到 0、长轮询启动先于结算、404 的消息与 code 原样）钉住的都是这里写明的行为，一并认可。
+
 - [ ] **Step 2: 跑测试确认失败**
 
 Run: `./node_modules/.bin/jest pmi-pending-job.service`
@@ -385,7 +387,7 @@ Expected: FAIL，找不到模块。
 
 - `@Injectable()`。构造时读一次配置：`readPmiPendingConfig(process.env, (m) => this.logger.warn(m))`。
 - `run`：在途数达到上限抛 `ServiceUnavailableException({ error: '系统繁忙，请稍后重试', code: 'PM_SYSTEM_BUSY' })`。`exemptFromLimit` 为真的任务不计入在途数，也不受这条拒绝。建记录（`randomUUID`、`ownerId`、`label`、`startedAt`、一个在结束时 resolve 的内部 Promise）。`compute` 经 `Promise.resolve().then(compute)` 启动（同步抛错也接住），成败都只落进记录，绝不产生未处理的 rejection。按 `pendingWaitBudgetMs(opts?.arrivedAt, Date.now(), cfg)` 等待：期限内结束就返回结果或抛出原错误；否则返回单号。
-- 结束时：调一次 `onSettled`（状态码：成功 200，失败取 `getStatus()`，没有就 500）；起一个 `unref` 的定时器，到 `ttlMs` 删记录。
+- 结束时：调一次 `onSettled`（状态码：成功 200，失败取 `getStatus()`，没有就 500）；起一个 `unref` 的定时器，到 `ttlMs` 删记录。任务是在转后台之后（`run` 已返回单号）才失败的，再记一条 ERROR，带标签、发起人、已运行时长和错误描述；错误描述对 HTTP 异常读响应体——`code` 与 `error` 都是字符串时记成「用户文案（code）」，其余形态取 `message`（Nest 用字符串构造的异常，响应体是对象、文案在 `message` 上）。等待期内就失败的不记。
 - `waitJob`：记录不存在或 `ownerId` 不符 → `NotFoundException({ error: '处理任务不存在或已结束，请重新发起', code: 'PM_JOB_NOT_FOUND' })`。未结束则最多等 `maxWaitMs`（默认 `pollWaitMs`），仍未结束返回 `{ settled: false }`；成功返回结果，失败抛原错误。
 - `onModuleDestroy`：对每个在途任务打一条 WARN，含 `label` 与已运行毫秒数。
 - 所有 `setTimeout` 都 `unref()`。
