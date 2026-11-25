@@ -75,8 +75,8 @@ export class ExtractedFieldWriter {
 
   /** 按条件写入 data 里的字段，返回真正写入的字段键；空数组表示一步都没写。
    *
-   *  只写当前值仍等于基线的字段。写前复读再比对，不用原子的 updateMany：任务一跑几分钟，
-   *  复读到写入之间的窗口只有毫秒级。 */
+   *  只写当前值仍等于基线的字段；值为 undefined 的键跳过，不计入返回。写前复读再比对，
+   *  不用原子的 updateMany：任务一跑几分钟，复读到写入之间的窗口只有毫秒级。 */
   async update(data: ExtractedFieldValues): Promise<ExtractedFieldKey[]> {
     // 附件已被删除（同名替换或手动删除）：旧文件的识别结果一步都不写
     if (!(await this.isAlive())) return [];
@@ -86,6 +86,8 @@ export class ExtractedFieldWriter {
 
     const payload: ExtractedFieldValues = {};
     for (const [name, value] of Object.entries(data)) {
+      // 值为 undefined 的键不算数：Prisma 会忽略它，写不进去；算作「已写入」会让调用方误以为联动条件成立
+      if (value === undefined) continue;
       // 不在 EXTRACTED_FIELD_KEYS 里的键没有基线，不写：Record<string, string> 这类对象能通过类型检查
       const key = EXTRACTED_FIELD_KEYS.find((k) => k === name);
       if (key && sameFieldValue(row[key], this.baseline[key])) payload[key] = value;
@@ -99,7 +101,8 @@ export class ExtractedFieldWriter {
       data: payload as Prisma.ProjectManagementItemUpdateInput,
     });
     // 基线只用来认别人的改动：自己写入的值推进基线，同一任务里后一次写入才能覆盖前一次
-    // （中标通知书里的供应商要覆盖定标审批表里的）；人工在此之后再改，仍然会被挡住
+    // （中标通知书里的供应商要覆盖定标审批表里的）；人工在此之后再改，仍然会被挡住。
+    // 推进为写入值、不另读库值：库里若做了舍入（金额列保留两位），再写同一字段会被判成已改而跳过，方向保守。
     for (const key of applied) this.baseline[key] = payload[key];
     return applied;
   }

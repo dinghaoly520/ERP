@@ -12,6 +12,8 @@ describe('sameFieldValue', () => {
     expect(sameFieldValue(null, undefined)).toBe(true);
     expect(sameFieldValue(new Date('2026-03-18T00:00:00'), new Date('2026-03-18T00:00:00'))).toBe(true);
     expect(sameFieldValue({ toString: () => '100.5' } as never, 100.5)).toBe(true);
+    // 尾零写法不同也要判等：按字符串比的写法会在这里露馅
+    expect(sameFieldValue({ toString: () => '100.50' } as never, 100.5)).toBe(true);
     expect(sameFieldValue('A', 'B')).toBe(false);
   });
 });
@@ -58,7 +60,7 @@ describe('ExtractedFieldWriter', () => {
     expect(await writer.isAlive()).toBe(true);
   });
 
-  // —— 以下三条是开工前裁定补的边界用例 ——
+  // —— 以下是裁定补的边界用例：前三条开工前裁定，末一条评审后裁定 ——
 
   it('写前复读时项目行已不在 → 不写任何字段', async () => {
     const prisma = makePrisma({ expertInfo: null });
@@ -96,5 +98,16 @@ describe('ExtractedFieldWriter', () => {
     expect(await writer.update({ awardedSupplier: '晚到的机器值' })).toEqual([]);
     expect(prisma.projectManagementItem.update).toHaveBeenCalledTimes(2);
     expect(row.awardedSupplier).toBe('人工修正后的供应商');
+  });
+
+  it('值为 undefined 的键：不写，也不算已写入', async () => {
+    const prisma = makePrisma({ expertInfo: null });
+    const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
+    expect(await writer.update({ expertInfo: '张三、李四', biddingUnits: undefined })).toEqual(['expertInfo']);
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({
+      where: { id: 'pm-1' }, data: { expertInfo: '张三、李四' },
+    });
+    expect(await writer.update({ biddingUnits: undefined })).toEqual([]);
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledTimes(1);
   });
 });
