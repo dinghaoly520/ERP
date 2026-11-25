@@ -62,7 +62,8 @@ export function pendingWaitBudgetMs(
   now: number,
   cfg: PmiPendingConfig = PMI_PENDING_DEFAULTS,
 ): number {
-  // 不是有效数字的到达时刻同样无从扣减：放任算出 NaN 的话，定时器会把 NaN 当成 1 毫秒，请求立刻转后台
+  // 防御：正常来源不会给出非有限数的到达时刻（打点中间件写的是 Date.now()，未挂时是 undefined）。
+  // 真出现了同样按未提供处理——放任算出 NaN 的话，定时器会把 NaN 当成 1 毫秒，请求立刻转后台
   if (arrivedAt === undefined || !Number.isFinite(arrivedAt)) return cfg.waitMs;
   return Math.min(cfg.waitMs, Math.max(cfg.minWaitMs, cfg.totalBudgetMs - (now - arrivedAt)));
 }
