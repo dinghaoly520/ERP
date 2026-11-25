@@ -317,10 +317,23 @@ describe('PmiPendingJobService', () => {
 
   it('已结束任务超过保留时长后被清理', async () => {
     const service = new PmiPendingJobService();
-    const outcome = await service.run('u1', 'fast', async () => 1);
-    if (outcome.pending) throw new Error('应同步完成');
-    await sleep(120);
-    await expect(service.waitJob(outcome.jobId, 'u1')).rejects.toBeInstanceOf(NotFoundException);
+    let release!: (v: number) => void;
+    const outcome = await service.run('u1', 'slow', () => new Promise<number>((resolve) => { release = resolve; }));
+    if (!outcome.pending) throw new Error('应转后台');
+    release(1);
+    // 对照：保留期内仍取得到结果
+    await expect(service.waitJob(outcome.jobId, 'u1')).resolves.toEqual({ settled: true, result: 1 });
+    // 在途任务不挂清理定时器，过了保留时长也还在（maxWaitMs 传 0：不等，直接问）
+    const stuck = await service.run('u2', 'stuck', never);
+    if (!stuck.pending) throw new Error('应转后台');
+    // 保留期是 60 毫秒；到这里离第一条任务结束已过约 40 毫秒，再等 200 毫秒，留足余量
+    await sleep(200);
+    await expect(service.waitJob(stuck.jobId, 'u2', 0)).resolves.toEqual({ settled: false });
+    // 被清理的单号与从未存在过的单号同一个答复
+    await expect(service.waitJob(outcome.jobId, 'u1')).rejects.toMatchObject({
+      status: 404,
+      response: { error: '处理任务不存在或已结束，请重新发起', code: 'PM_JOB_NOT_FOUND' },
+    });
   });
 
   it('onSettled 在任务结束时调用一次，带成败、状态码与耗时', async () => {
@@ -351,6 +364,18 @@ describe('PmiPendingJobService', () => {
 });
 ```
 
+### 执行中的补充裁定（2026-11-25，控制方；与简报同等约束力）
+
+- 上面的测试 9 是改写后的版本。原稿在 `{ pending: false; result }` 分支上取 `jobId`，过不了 ts-jest 的类型诊断，而且 `waitJob(undefined, …)` 不管记录在不在都是 404，是一条空断言。
+- 简报 12 条之外补 7 条，合计 19 条：
+  - 失败时抛出的是同一个错误对象：等待期内如此，转后台后重取时也如此（用 409 的 `HttpException` 钉住状态码与 `code` 原样）。
+  - 在途满员被拒：返回 503 `PM_SYSTEM_BUSY`，且 `compute` 根本没被调用（否则被拒的请求会留下没人取结果的副作用）。
+  - 配置只在构造时读一次；之后改环境变量不生效（任务 1 评审留给本任务的核对点）。
+  - `compute` 同步抛错也被接住：等待期内原样抛出，不留未处理的 rejection。
+  - `onSettled` 抛错（同步抛，或返回被拒的 Promise）不影响等待者拿到结果。
+  - 结束回调带耗时：`durationMs` 是从任务开始到结束的毫秒数，非负。
+  - 转后台之后（`run` 已返回单号）任务失败：结束时记一条 ERROR（标签、发起人、已运行时长、错误消息）。等待期内就失败的不记——那一路错误原样抛给调用方，异常过滤器会打。验收第 8 条要求有日志，而客户端在任务结束前离开时，不加这一行应用日志里对这次失败零记录。
+
 - [ ] **Step 2: 跑测试确认失败**
 
 Run: `./node_modules/.bin/jest pmi-pending-job.service`
@@ -368,7 +393,7 @@ Expected: FAIL，找不到模块。
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/jest pmi-pending-job.service`
-Expected: PASS，12 个用例。
+Expected: PASS，19 个用例。
 
 - [ ] **Step 5: 提交**
 
