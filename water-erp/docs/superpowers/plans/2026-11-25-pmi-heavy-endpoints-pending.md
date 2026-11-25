@@ -16,7 +16,7 @@
 - 重取长轮询 `PM_PENDING_POLL_WAIT_MS` 默认 `10000`；在途任务上限 `PM_PENDING_MAX_RUNNING` 默认 `16`；已结束任务保留 `PM_PENDING_TTL_MS` 默认 `600000`。环境变量非正整数时回落默认并告警一次。
 - 响应契约：转后台的首次响应 `202 { pending: true, jobId }`；上传的状态码与今天一致（201）：等待上限内提取完成时 `{ ...附件记录, extractedInfo }`，没完成时 `{ ...附件记录, extractedInfo: null, extractedPending: true, pendingJobId }`，等待期内提取意外失败时 `{ ...附件记录, extractedInfo: null, extractedFailed: true }`；重取端点 `GET /api/project-management/pending-jobs/:jobId` 返回 `{ status: 'running' }` 或 `{ status: 'done', result }`；任务失败时重取端点直接抛出保存的原始异常，由全局异常过滤器格式化。
 - 错误码与文案：`PM_SYSTEM_BUSY`（503「系统繁忙，请稍后重试」）、`PM_JOB_NOT_FOUND`（404「处理任务不存在或已结束，请重新发起」）；前端 `PM_PENDING_TIMEOUT`（「处理时间过长，后台仍在执行，请稍后刷新查看结果」）、`PM_JOB_LOST`（「处理被中断，请重试」）。前端总时长上限 `20 * 60_000` 毫秒，两次重取间隔 `1000` 毫秒。
-- 字段写入规则（转后台任务）：任务开始执行时拍基线；只写当前值仍等于基线的字段；依赖步（`syncBidProjectOpeningFromPmi`）只在前一步真的写了才做；上传提取每次写入前确认自己的附件仍在。上传采购文件主文件时立即清掉项目的 `tender-text` 文本缓存；提取任务只在自己是该步骤最新的主文件时才回写缓存。
+- 字段写入规则（转后台任务）：任务开始执行时拍基线；只写当前值仍等于基线的字段；依赖步（`syncBidProjectOpeningFromPmi`）只在前一步真的写了才做；上传提取每次写入前确认自己的附件仍在。上传采购文件主文件时立即清掉项目的 `tender-text` 文本缓存；提取任务只在自己是该步骤最新的主文件时才回写缓存。项目行复读时 `status` 不是 ACTIVE（已归档、已终止、在回收站）也一步都不写——人工写入口都有 `assertPmiMutable` 前置闸，后台写入要跟上这道闸。
 - 提取失败不算上传失败：附件记录建成后，提取无论成败都不影响「上传成功」。上传的提取任务不计入在途任务上限，只持有文件元信息——计入的话一次批量上传就会占满名额，让别人的操作报「系统繁忙」。
 - 面向用户的文案不说 OCR、代理、大模型。提交前对改动文件跑 `bash scripts/copy-lint.sh <路径>`（在 `water-erp/` 下）。
 - `apps/web/src/proxy.ts` 只补注释，不新增档位。
@@ -117,7 +117,7 @@ git commit -m "feat(pmi): 处理中任务的等待预算与配置（等待上限
   - `const EXTRACTED_FIELD_KEYS = ['initiationDate','expertInfo','biddingUnits','awardedSupplier','contractAmount','contractNumber','projectOverview','bidOpeningTime','paymentPerformance'] as const`
   - `type ExtractedFieldKey`、`type ExtractedFieldValues = Partial<Record<ExtractedFieldKey, unknown>>`
   - `ExtractedFieldWriter.start(prisma: Pick<PrismaService, 'projectManagementItem' | 'attachment'>, projectId: string, opts?: { attachmentId?: string | null }): Promise<ExtractedFieldWriter>`
-  - `writer.update(data: ExtractedFieldValues): Promise<ExtractedFieldKey[]>`（返回真正写入的字段键；空数组表示一步都没写）
+  - `writer.update(data: ExtractedFieldValues): Promise<ExtractedFieldKey[]>`（返回真正写入的字段键；空数组表示一步都没写。项目行不存在或 `status` 不是 ACTIVE 时同样返回 `[]`）
   - `writer.isAlive(): Promise<boolean>`
   - `sameFieldValue(a: unknown, b: unknown): boolean`
 
@@ -193,12 +193,12 @@ Expected: FAIL，找不到模块。
 
 - [ ] **Step 3: 实现 `extracted-field-writer.ts`**
 
-`start` 读一次项目行（只选 `EXTRACTED_FIELD_KEYS`）作基线。`update`：绑定了附件就先查 `attachment.findUnique`，查不到返回 `[]`；再读一次项目行，对 `data` 里每个键用 `sameFieldValue(当前值, 基线值)` 过滤；有剩才调一次 `projectManagementItem.update`，返回写入的键。写前复读后比对（不用原子 `updateMany`）：任务一跑几分钟，复读到写入之间的窗口只有毫秒级。
+`start` 读一次项目行（只选 `EXTRACTED_FIELD_KEYS`）作基线。`update`：绑定了附件就先查 `attachment.findUnique`，查不到返回 `[]`；再读一次项目行（连同 `status`），行不存在或 `status` 不是 ACTIVE（已归档、已终止、在回收站）就返回 `[]`——人工写入口有 `assertPmiMutable` 前置闸，后台写入的「检查到写入」间隔更长，必须在写入时再判一次；对 `data` 里每个键用 `sameFieldValue(当前值, 基线值)` 过滤；有剩才调一次 `projectManagementItem.update`，返回写入的键。写前复读后比对（不用原子 `updateMany`）：任务一跑几分钟，复读到写入之间的窗口只有毫秒级。
 
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/jest extracted-field-writer`
-Expected: PASS，6 个用例。
+Expected: PASS（简报 6 条；控制方在执行中追加的裁定另有用例，见台账）。
 
 - [ ] **Step 5: 提交**
 
