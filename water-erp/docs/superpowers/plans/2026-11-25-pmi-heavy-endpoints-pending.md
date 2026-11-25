@@ -128,7 +128,7 @@ import { ExtractedFieldWriter, sameFieldValue } from './extracted-field-writer';
 
 function makePrisma(row: Record<string, unknown>, attachment: { id: string } | null = { id: 'att-1' }) {
   return {
-    projectManagementItem: { findUnique: jest.fn().mockResolvedValue(row), update: jest.fn().mockResolvedValue({}) },
+    projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ status: 'ACTIVE', ...row }), update: jest.fn().mockResolvedValue({}) },
     attachment: { findUnique: jest.fn().mockResolvedValue(attachment) },
   };
 }
@@ -156,7 +156,7 @@ describe('ExtractedFieldWriter', () => {
   it('任务开始后被改过的字段不写；同一调用里没改过的照写', async () => {
     const prisma = makePrisma({ projectOverview: '旧概况', bidOpeningTime: null });
     const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
-    prisma.projectManagementItem.findUnique.mockResolvedValue({ projectOverview: '人工改过的概况', bidOpeningTime: null });
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', projectOverview: '人工改过的概况', bidOpeningTime: null });
     expect(await writer.update({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00' })).toEqual(['bidOpeningTime']);
     expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({
       where: { id: 'pm-1' }, data: { bidOpeningTime: '2027-01-01 09:00' },
@@ -166,7 +166,7 @@ describe('ExtractedFieldWriter', () => {
   it('所有字段都被改过 → 不调 update', async () => {
     const prisma = makePrisma({ expertInfo: null });
     const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
-    prisma.projectManagementItem.findUnique.mockResolvedValue({ expertInfo: '人工填的' });
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', expertInfo: '人工填的' });
     expect(await writer.update({ expertInfo: '机器提取的' })).toEqual([]);
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
   });
@@ -788,7 +788,7 @@ function armTenderExtract(service: ProjectManagementService, onNormalize?: () =>
 
 /** 内存里的项目行：findUnique 回它的快照，update 往里合并 */
 function inMemoryRow(prisma: { projectManagementItem: { findUnique: jest.Mock; update: jest.Mock } }, row: Record<string, unknown>) {
-  prisma.projectManagementItem.findUnique.mockImplementation(async () => ({ ...row, procurementMethod: '直接采购' }));
+  prisma.projectManagementItem.findUnique.mockImplementation(async () => ({ status: 'ACTIVE', ...row, procurementMethod: '直接采购' }));
   prisma.projectManagementItem.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => { Object.assign(row, data); return {}; });
   return row;
 }
