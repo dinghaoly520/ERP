@@ -4,6 +4,7 @@
  *  超过等待上限就返回单号，计算继续在后台跑，之后凭单号用 waitJob 长轮询取结果。
  *  登记表只在内存里（生产只有一个 API 容器）：进程重启即丢在途任务，由前端的「处理被中断」提示兜住。 */
 import {
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -59,8 +60,20 @@ function failureStatus(error: unknown): number {
     : 500;
 }
 
-/** 日志用的错误文本：有 message 取 message，没有就原样转成字符串 */
+/** 日志用的错误文本。
+ *  HTTP 异常不能只读 message：带 code 的业务异常（PMI_NOT_ACTIVE、ARCHIVE_GATE_MISSING 等）是 { error, code }
+ *  形态，它的 message 只是类名拆出的短语——「Conflict Exception」，事后分不清是哪道闸，所以改读响应体里的
+ *  用户文案与 code。字符串入参的形态（如 new NotFoundException('未找到对应项目。')）同样常见，它的文案就在
+ *  message 上，响应体里的 error 只是「Not Found」这类英文短语：所以只在 code 与 error 都是字符串时才读
+ *  响应体，其余照旧取 message。 */
 function errorText(error: unknown): string {
+  if (error instanceof HttpException) {
+    const body: unknown = error.getResponse();
+    if (typeof body === 'string') return body;
+    const { code, error: text } = (body ?? {}) as Record<string, unknown>;
+    if (typeof code === 'string' && typeof text === 'string') return `${text}（${code}）`;
+    return error.message;
+  }
   return String((error as { message?: unknown } | null | undefined)?.message ?? error);
 }
 

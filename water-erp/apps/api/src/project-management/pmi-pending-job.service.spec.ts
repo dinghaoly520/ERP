@@ -135,7 +135,7 @@ describe('PmiPendingJobService', () => {
     const service = new PmiPendingJobService();
     await service.run('u1', 'stuck', never);
     const logger = (service as unknown as { logger: { warn: (m: string) => void } }).logger;
-    const warn = jest.spyOn(logger, 'warn');
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
     service.onModuleDestroy();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('stuck'));
   });
@@ -240,7 +240,7 @@ describe('PmiPendingJobService', () => {
     expect(settlement.durationMs).toBeGreaterThanOrEqual(20);
   });
 
-  it('转后台后任务失败：结束时记一条 ERROR（标签、发起人、已运行时长、错误消息）；等待期内失败不记', async () => {
+  it('转后台后任务失败：结束时记一条 ERROR（标签、发起人、已运行时长、错误消息，业务异常带 code）；等待期内失败、转后台后成功都不记', async () => {
     const service = new PmiPendingJobService();
     const logger = (service as unknown as { logger: { error: (m: string, stack?: string) => void } }).logger;
     const error = jest.spyOn(logger, 'error');
@@ -257,5 +257,34 @@ describe('PmiPendingJobService', () => {
     expect(text).toEqual(expect.stringMatching(/已运行 \d+ 毫秒/));
     expect(text).toEqual(expect.stringContaining('后台失败'));
     expect(stack).toEqual(expect.stringContaining('后台失败'));
+
+    // 业务异常是 { error, code } 形态，它的 message 只是「Conflict Exception」，分不清是哪道闸——
+    // 用户文案与 code 都要进日志
+    let rejectBiz!: (e: Error) => void;
+    const biz = await service.run('u1', 'bg-biz', () => new Promise<never>((_resolve, reject) => { rejectBiz = reject; }));
+    if (!biz.pending) throw new Error('应转后台');
+    rejectBiz(new ConflictException({ error: '项目已归档，不可变更', code: 'PMI_NOT_ACTIVE' }));
+    await expect(service.waitJob(biz.jobId, 'u1')).rejects.toThrow();
+    expect(error).toHaveBeenCalledTimes(2);
+    const bizText = error.mock.calls[1][0];
+    expect(bizText).toEqual(expect.stringContaining('PMI_NOT_ACTIVE'));
+    expect(bizText).toEqual(expect.stringContaining('项目已归档，不可变更'));
+
+    // 字符串入参的形态同样常见，文案就在 message 上；响应体里的 error 只是「Not Found」这类英文短语，不能取它
+    let rejectPlain!: (e: Error) => void;
+    const plain = await service.run('u1', 'bg-plain', () => new Promise<never>((_resolve, reject) => { rejectPlain = reject; }));
+    if (!plain.pending) throw new Error('应转后台');
+    rejectPlain(new NotFoundException('未找到对应项目。'));
+    await expect(service.waitJob(plain.jobId, 'u1')).rejects.toThrow();
+    expect(error).toHaveBeenCalledTimes(3);
+    expect(error.mock.calls[2][0]).toEqual(expect.stringContaining('未找到对应项目。'));
+
+    // 转后台后成功不记 ERROR
+    let finish!: () => void;
+    const ok = await service.run('u1', 'bg-ok', () => new Promise<number>((resolve) => { finish = () => resolve(1); }));
+    if (!ok.pending) throw new Error('应转后台');
+    finish();
+    await expect(service.waitJob(ok.jobId, 'u1')).resolves.toEqual({ settled: true, result: 1 });
+    expect(error).toHaveBeenCalledTimes(3);
   });
 });
