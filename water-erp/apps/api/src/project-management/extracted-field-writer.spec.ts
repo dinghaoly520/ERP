@@ -1,8 +1,16 @@
 import { ExtractedFieldWriter, sameFieldValue } from './extracted-field-writer';
 
 function makePrisma(row: Record<string, unknown>, attachment: { id: string } | null = { id: 'att-1' }) {
+  // 写入闸要求 status 恰好为 ACTIVE，替身行一律默认补上。初始行就地补——findUnique 回的仍是调用方传入的对象
+  // （有用例靠它模拟内存行）；用例会直接调 findUnique.mockResolvedValue 换行，所以换上的行也在这一层补
+  row.status ??= 'ACTIVE';
+  const findUnique = jest.fn();
+  const mockResolvedValue = findUnique.mockResolvedValue.bind(findUnique);
+  mockResolvedValue(row);
+  findUnique.mockResolvedValue = (next: unknown) =>
+    mockResolvedValue(next == null ? next : { status: 'ACTIVE', ...(next as Record<string, unknown>) });
   return {
-    projectManagementItem: { findUnique: jest.fn().mockResolvedValue(row), update: jest.fn().mockResolvedValue({}) },
+    projectManagementItem: { findUnique, update: jest.fn().mockResolvedValue({}) },
     attachment: { findUnique: jest.fn().mockResolvedValue(attachment) },
   };
 }
@@ -60,7 +68,7 @@ describe('ExtractedFieldWriter', () => {
     expect(await writer.isAlive()).toBe(true);
   });
 
-  // —— 以下是裁定补的边界用例：前三条开工前裁定，末一条评审后裁定 ——
+  // —— 以下是裁定补的边界用例（开工前三条，评审后两条）——
 
   it('写前复读时项目行已不在 → 不写任何字段', async () => {
     const prisma = makePrisma({ expertInfo: null });
@@ -109,5 +117,13 @@ describe('ExtractedFieldWriter', () => {
     });
     expect(await writer.update({ biddingUnits: undefined })).toEqual([]);
     expect(prisma.projectManagementItem.update).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['ARCHIVED', 'TERMINATED', 'RECYCLED'])('任务期间项目状态变为 %s → 不写任何字段', async (status) => {
+    const prisma = makePrisma({ expertInfo: null });
+    const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ expertInfo: null, status });
+    expect(await writer.update({ expertInfo: '张三、李四' })).toEqual([]);
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
   });
 });

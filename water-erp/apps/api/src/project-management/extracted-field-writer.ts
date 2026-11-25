@@ -2,8 +2,8 @@
  *
  *  转后台的提取任务要跑几分钟，期间用户可能已经手填或确认了字段——开标时间还会联动改写
  *  投标项目的开标与截止时间。任务开始执行时给要写的字段拍一份基线，之后每次写入只写
- *  「当前值仍等于基线」的字段。 */
-import { type Prisma } from '@prisma/client';
+ *  「当前值仍等于基线」的字段；项目在写入时若已不可修改（已归档、已终止、在回收站），一步都不写。 */
+import { type Prisma, type ProjectManagementStatus } from '@prisma/client';
 import { type PrismaService } from '../prisma/prisma.service';
 
 /** 允许经本类写入的项目字段，也是拍基线与写前复读选取的列 */
@@ -13,6 +13,14 @@ export type ExtractedFieldValues = Partial<Record<ExtractedFieldKey, unknown>>;
 
 /** 由 EXTRACTED_FIELD_KEYS 生成，字段清单不用写两遍 */
 const FIELD_SELECT = Object.fromEntries(EXTRACTED_FIELD_KEYS.map((key) => [key, true])) as Record<ExtractedFieldKey, true>;
+
+/** 写前复读比拍基线多取一列 status：每次写入前都要判项目是否仍可写 */
+const READ_SELECT = { ...FIELD_SELECT, status: true };
+
+/** 项目可写的状态。与人工写入口的 assertPmiMutable 同口径：status 不是 ACTIVE（已归档、已终止、在回收站）
+ *  就不可写。service 里有一份状态常量，但它是模块私有的，而 service 之后要引用本文件——这里用字面量加
+ *  枚举类型约束，不反向引用 service，免得形成循环依赖 */
+const WRITABLE_STATUS: ProjectManagementStatus = 'ACTIVE';
 
 /** 两个字段值是否相同，用来判断「自任务启动以来有没有被改过」。
  *  空值（null / undefined）互等；日期按时刻比；金额列读出来是 Prisma Decimal，与数字按数值比
@@ -75,14 +83,17 @@ export class ExtractedFieldWriter {
 
   /** 按条件写入 data 里的字段，返回真正写入的字段键；空数组表示一步都没写。
    *
-   *  只写当前值仍等于基线的字段；值为 undefined 的键跳过，不计入返回。写前复读再比对，
-   *  不用原子的 updateMany：任务一跑几分钟，复读到写入之间的窗口只有毫秒级。 */
+   *  只写当前值仍等于基线的字段；值为 undefined 的键跳过，不计入返回；项目行已不在、或状态已不是
+   *  ACTIVE 时同样不写。写前复读再比对，不用原子的 updateMany：任务一跑几分钟，复读到写入之间的
+   *  窗口只有毫秒级。 */
   async update(data: ExtractedFieldValues): Promise<ExtractedFieldKey[]> {
     // 附件已被删除（同名替换或手动删除）：旧文件的识别结果一步都不写
     if (!(await this.isAlive())) return [];
-    const row = await this.prisma.projectManagementItem.findUnique({ where: { id: this.projectId }, select: FIELD_SELECT });
-    // 项目行已不在（任务期间被彻底删除）：没有当前值可比，同样一步都不写
-    if (!row) return [];
+    const row = await this.prisma.projectManagementItem.findUnique({ where: { id: this.projectId }, select: READ_SELECT });
+    // 项目行已不在（任务期间被彻底删除），或状态已不是 ACTIVE（已归档、已终止、在回收站）：一步都不写。
+    // 人工写入口的 assertPmiMutable 在请求入口判一次；转后台后，那次检查到真正写入之间隔着排队和识别，
+    // 所以这里在写入时再判一次，口径相同。status 缺失同样按不可写处理
+    if (!row || row.status !== WRITABLE_STATUS) return [];
 
     const payload: ExtractedFieldValues = {};
     for (const [name, value] of Object.entries(data)) {
