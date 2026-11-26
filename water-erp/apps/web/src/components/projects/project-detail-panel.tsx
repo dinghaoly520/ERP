@@ -1179,7 +1179,7 @@ export function ProjectDetailPanel({
     || changeModalOpen || announcementPublishOpen || abortRestartOpen || scorePanelRound != null
     || directConfirmStage != null || tenderWizardRound != null || bidConfirmOpen || awardFileMakerOpen
     || contractStageOpen || filingWriteOpen || aiResult != null || waiveTarget != null
-    || editingFile != null || attrOpen,
+    || editingFile != null || tenderWriteStageAction != null || attrOpen,
   );
   // 订阅回调（早于此处声明）读的实时镜像
   useEffect(() => { modalAnyOpenRef.current = modalAnyOpen; });
