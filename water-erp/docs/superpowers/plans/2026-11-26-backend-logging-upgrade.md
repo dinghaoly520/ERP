@@ -1689,9 +1689,9 @@ Expected: `request-context` 报 `wsLogContext` 不存在（TS2552）；其余新
 
 `ws-context.util.ts` 照接口注释写；握手对象残缺时门户与 IP 取不到就省略。
 
-通知网关：`handleConnection` 改为 `return runWithLogContext(wsLogContext(client), () => this.authenticate(client))`，原方法体原样搬进私有方法 `authenticate`。验签成功后 `noteLogIdentity(identityFromToken(payload))`；带 `sid` 查库那支的 `select` 加 `displayName`，查到后把姓名并进去；两条 `debug` 末尾的 `→ user:${payload.sub}` 去掉（身份已在行首）。
+通知网关：`handleConnection` 改为 `return runWithLogContext(wsLogContext(client), () => this.authenticate(client))`，原方法体原样搬进私有方法 `authenticate`。验签成功后记身份：`const identity = identityFromToken(payload); if (identity) noteLogIdentity(identity);`（`noteLogIdentity` 的形参不可空，先取值、判空、再记）；带 `sid` 查库那支的 `select` 加 `displayName`，查到姓名后用覆盖写法再记一次完整的——`noteLogIdentity({ ...identity, displayName: user.displayName })`，不要去改已经记下的那个对象；两条 `debug` 末尾的 `→ user:${payload.sub}` 去掉（身份已在行首）。
 
-开标大厅网关：`handleConnection` 第一行改为 `const authReady = runWithLogContext(wsLogContext(socket), () => this.authenticateHandshake(socket));`，其余不动——`socket.data.authReady` 仍在第一个 `await` 之前挂上（2026-11-25 的入会竞态修复不许回退）。`authenticateHandshake` 里验签成功、`role` 与 `userId` 齐全之后记身份；带 `sid` 查库那支同样顺带取姓名。日志文字与级别都不动。
+开标大厅网关：`handleConnection` 第一行改为 `const authReady = runWithLogContext(wsLogContext(socket), () => this.authenticateHandshake(socket));`，其余不动——`socket.data.authReady` 仍在第一个 `await` 之前挂上（2026-11-25 的入会竞态修复不许回退）。`authenticateHandshake` 里验签成功、`role` 与 `userId` 齐全之后记身份（同样先取值、判空、再记）；带 `sid` 查库那支同样顺带取姓名，拿到后用覆盖写法再记一次。日志文字与级别都不动。
 
 聊天网关：包法同通知网关，验签成功后记身份。
 
