@@ -1,6 +1,7 @@
 import { api } from '../api';
 import { toApiError } from '@water-erp/client';
 import { apiFetch } from './api-fetch';
+import { resolvePending } from './pm-pending';
 
 /* ── 信息发布中心视图模型 ── */
 
@@ -627,17 +628,19 @@ export async function updateNotificationLedger(rows: unknown[][]) {
   };
 }
 
-/** 解析项目 TENDER_DOCUMENT 阶段 .docx 文件，用 AI 提取公告字段 */
+/** 解析项目 TENDER_DOCUMENT 阶段 .docx 文件，用 AI 提取公告字段；处理转后台时等到结果才返回（pm-pending.ts） */
 export type ParsedAnnouncementFields = {
   fields: Record<string, string>;
   extractedText: string;
 } | null;
 
 export function parseAnnouncementFields(projectId: string) {
-  return api.post<ParsedAnnouncementFields>(
-    `/project-management/${projectId}/parse-announcement-fields`,
-    {},
-  );
+  return api
+    .post<ParsedAnnouncementFields>(
+      `/project-management/${projectId}/parse-announcement-fields`,
+      {},
+    )
+    .then((parsed) => resolvePending(parsed));
 }
 
 /** 直接采购商谈报告草稿（2026-11-18，模板 直接采购评审报告模板.docx）：开标确认面板第三区块 */

@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useDraftAutosave, loadDraft, clearDraft } from '../../hooks/projects/useDraftAutosave';
 import { apiFetch } from '@/lib/api/api-fetch';
 import { api } from '@/lib/api';
+import { postJsonWithPending } from '@/lib/api/pm-pending';
 
 const API_BASE = '/api';
 
@@ -736,14 +737,14 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
 
   const openAiPanel = useCallback(() => {
     if (!aiData) return; setAiPhase('panel'); setAiData(p => p ? { ...p, suggesting: true } : null);
-    apiFetch(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+    postJsonWithPending<{ polished: string }>(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: aiData.selectedText, instruction: `请分析以下选中文字，给出一个简洁的修改方向建议（不超过30字）。不要只关注标点格式——着重分析语义表达、用词是否正式恰当、信息是否完整、逻辑是否连贯、是否与采购文件专业风格一致。直接输出建议，不要任何解释性文字。` }),
-    }).then(r => r.ok ? r.json() : Promise.reject()).then((d: { polished: string }) => setAiData(p => p ? { ...p, instruction: (d.polished || '').replace(/^建议[：:]\s*/, '').trim(), suggesting: false } : null)).catch(() => setAiData(p => p ? { ...p, suggesting: false } : null));
+    }).then((d) => setAiData(p => p ? { ...p, instruction: (d.polished || '').replace(/^建议[：:]\s*/, '').trim(), suggesting: false } : null)).catch(() => setAiData(p => p ? { ...p, suggesting: false } : null));
   }, [aiData, projectId]);
 
   const handleAiPolish = useCallback(async () => {
     if (!aiData || aiData.busy) return; setAiData(p => p ? { ...p, busy: true } : null);
-    try { const r = await apiFetch(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: aiData.selectedText, instruction: aiData.instruction || '优化文字表述' }) }); if (!r.ok) throw new Error('AI 修改失败'); const result = await r.json() as { polished: string }; setAiData(p => p ? { ...p, busy: false, polishedText: result.polished } : null); setEditorVersion(v => v + 1); setAiPhase('diff'); } catch (e) { toast.error(e instanceof Error ? e.message : 'AI 修改失败'); setAiData(p => p ? { ...p, busy: false } : null); }
+    try { const result = await postJsonWithPending<{ polished: string }>(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: aiData.selectedText, instruction: aiData.instruction || '优化文字表述' }) }); setAiData(p => p ? { ...p, busy: false, polishedText: result.polished } : null); setEditorVersion(v => v + 1); setAiPhase('diff'); } catch (e) { toast.error(e instanceof Error ? e.message : 'AI 修改失败'); setAiData(p => p ? { ...p, busy: false } : null); }
   }, [aiData, projectId]);
 
   const confirmAiPolish = useCallback(() => {

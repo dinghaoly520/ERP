@@ -9,7 +9,7 @@ import type {
   FieldComparison,
 } from '@/lib/types/project-management';
 import { apiFetch } from './api-fetch';
-import { toApiError } from '@water-erp/client';
+import { parseJsonWithPending, resolvePending } from './pm-pending';
 import { api } from '../api';
 
 // Use /api proxy by default so LAN clients do not resolve localhost on their own machine.
@@ -65,13 +65,12 @@ export type InitiationFields = {
   riskMeasures?: string;
 };
 
+/**
+ * 解析响应体。慢接口在等待上限内没跑完时回 `202 { pending: true, jobId }`，这里凭单号重取到结果
+ * 才返回，调用方不用改（pm-pending.ts）；新增走 apiFetch 的封装一律用它解析。
+ */
 async function parseJsonResponse<T>(response: Response): Promise<T> {
-  if (!response.ok) {
-    // 后端错误两代格式（HttpExceptionFilter 规范 {error} / Nest 默认 {message}）由共享 toApiError 统一提取
-    throw await toApiError(response, '请求失败，请稍后重试。');
-  }
-
-  return response.json() as Promise<T>;
+  return parseJsonWithPending<T>(response);
 }
 
 export function buildProjectManagementCreatePayload(fields: InitiationFields) {
@@ -138,6 +137,9 @@ export async function extractTenderFields(projectId: string, field?: string, tim
   // 兜底超时（2026-10-15）：LLM 调用后端已限 60s×1 重试，但连接悬死（如 dev watch 重启断流）
   // 时 fetch 永不落定、按钮无限转圈——AbortController 强制终止；150s > 后端最坏 120s，
   // 正常情况下后端结果/报错先到，abort 只是最后防线。
+  // 转后台后（parseJsonResponse 见到 202 处理中）这个 controller 只挂在下面首个请求上：重取不挂在
+  // 它上面，计时器到点时没有请求可掐，重取一直等到结果（总时长上限见 pm-pending-core.ts）；
+  // finally 里的 clearTimeout 要等重取结束才执行。
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -178,11 +180,12 @@ export async function extractInitiationFields(
   const formData = new FormData();
   formData.append('file', file);
 
-  return api.upload<{
+  const result = await api.upload<{
     fields: Omit<InitiationFields, 'initiationAttachment' | 'hasProcurementDemand' | 'demandAttachment' | 'procurementMethod'>;
     attachment: ProjectManagementAttachment;
     extractedText: string;
   }>('/project-management/extract-initiation', formData, opts);
+  return resolvePending(result, { signal: opts?.signal });
 }
 
 export async function extractDemandFields(
@@ -192,11 +195,12 @@ export async function extractDemandFields(
   const formData = new FormData();
   formData.append('file', file);
 
-  return api.upload<{
+  const result = await api.upload<{
     fields: DemandFields;
     attachment: ProjectManagementAttachment;
     extractedText: string;
   }>('/project-management/extract-demand', formData, opts);
+  return resolvePending(result, { signal: opts?.signal });
 }
 
 export async function aiIdentifyField(fieldName: string, documentText: string, topK?: number) {
@@ -327,6 +331,11 @@ export type ExtractedInfo = {
 
 export type UploadStageAttachmentResult = ProjectManagementAttachment & {
   extractedInfo: ExtractedInfo | null;
+  /** 提取没在等待上限内完成：附件已建好、上传成功，文字识别在后台继续，凭 pendingJobId 重取；
+   *  extractedFailed 是等待期内提取失败，上传同样算成功 */
+  extractedPending?: boolean;
+  extractedFailed?: boolean;
+  pendingJobId?: string;
 };
 
 export async function uploadProjectStageAttachment(
@@ -538,6 +547,7 @@ export async function analyzeDirectProcurement(
 ): Promise<{ projectOverview: string; bidOpeningTime: string; filesAnalyzed: string[]; filesFailed: string[]; cached?: boolean }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs); // 兜底Abort（同 extractTenderFields）
+  // 转后台后同样掐不到重取，finally 等重取结束才清计时器（同 extractTenderFields）
   try {
     const qs = round != null ? `?round=${round}` : '';
     const response = await apiFetch(`${API_BASE}/project-management/${projectId}/analyze-direct-procurement${qs}`, {
