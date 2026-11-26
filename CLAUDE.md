@@ -526,6 +526,13 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 6. **改 `schema.prisma` 后提交前必须 `cd apps/api && npx prisma validate`**——校验失败时 `prisma generate` 会静默失败、client 停在旧版，连锁一批"字段不存在"假报错（2026-08-26 实录：反向关系锚点空格不匹配的 no-op 导致）。脚本插入 schema 字段后必须 grep 验证插入成功。
 
 会话 B 的 C3 暂存件：`docs/superpowers/plans/2026-08-26-c3-non-tender-deal-pending.md`（含设计+测试代码，恢复时按文档落地）。
+## 项目管理慢接口「处理中」契约（2026-11-25）
+
+- 项目管理下同步跑 OCR / 大模型的路由用 `@PmiPending(label)`（`project-management/pmi-pending.interceptor.ts`）：请求最多等到「到达后第 13 秒」（上限 8 秒），等不到回 `202 { pending: true, jobId }`，处理函数转后台继续；前端封装层（`apps/web/src/lib/api/pm-pending.ts`）凭单号长轮询 `GET /api/project-management/pending-jobs/:jobId` 自动重取，调用方不改。**新增同类慢接口时照此接入**，不要靠放宽 `proxy.ts` 超时档。
+- 附件上传（`PmiStageUploadService`）：落盘并建附件记录即返回；正文提取按项目串行转后台，未完成时响应带 `extractedPending: true` 与 `pendingJobId`。前端在封装层统一跟踪这些任务（`apps/web/src/lib/api/pmi-extraction-tracker.ts`），详情面板显示「文字识别中…」并在完成后自动更新。
+- 转后台任务的字段写入走 `ExtractedFieldWriter`：只写自任务启动以来没人改过的字段；上传提取在附件被删后不再写入。操作日志记任务结束时的最终状态（`operation-log/deferred-oplog.ts`），上传照旧在响应时记。
+- 任务登记表在进程内存里（单副本假设）；api 与 web 门户镜像须同批部署。spec：`docs/superpowers/specs/2026-11-25-pmi-heavy-endpoints-pending-design.md`
+
 ## 操作日志法定留存（P1-12，2026-08-25）
 
 - **OperationLog**：过期月分区 DROP 前先归档到 MinIO（`operation-log-archive/<yyyy_mm>.jsonl.gz`，gzip JSON-lines + SHA-256），清单表 `OperationLogArchive`（month 唯一/rowCount/objectKey/sha256/sizeBytes）；归档失败**不 DROP**（下轮重试，宁可超保留期不可损毁）。`OPERATION_LOG_ARCHIVE_ENABLED=false` 可回退旧行为（直接 DROP），但启动时 warn 不满足办法第42条≥15年留存。
