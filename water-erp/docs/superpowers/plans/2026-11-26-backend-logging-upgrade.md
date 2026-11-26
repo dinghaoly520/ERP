@@ -1255,7 +1255,7 @@ describe('printRequestLine（设计稿 6.3）', () => {
 
   it('params 为 false 时不带参数摘要', () => {
     printRequestLine(mk({ statusCode: 403 }), new ForbiddenException(), { params: false });
-    expect(spies.warn.mock.calls[0][0]).toBe('→ 读取 GET /api/x 403 5ms [FORBIDDEN] 无权访问该功能，请联系管理员开通权限');
+    expect(spies.warn.mock.calls[0][0]).toBe('→ 读取 GET /api/x 403 5ms [FORBIDDEN] 无权访问该功能');
   });
 
   it('HTTP_ACCESS_LOG=off 不打', () => {
@@ -1421,7 +1421,7 @@ it('标志未设 → 打一行请求完成行并补记；error 列存 [错误码
     filter.catch(new HttpException('Forbidden', HttpStatus.FORBIDDEN), makeHost());
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain('GET /api/x 403');
-    expect(oplog.create.mock.calls[0][0].error).toBe('[FORBIDDEN] 无权访问该功能，请联系管理员开通权限');
+    expect(oplog.create.mock.calls[0][0].error).toBe('[FORBIDDEN] 无权访问该功能');
   } finally { warn.mockRestore(); }
 });
 
