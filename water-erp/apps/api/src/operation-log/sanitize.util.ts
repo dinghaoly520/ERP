@@ -153,8 +153,11 @@ export function bodyPreview(body: unknown, max = 300): string | null {
   }
 }
 
-/** 预览文本里的键值对（值限字符串；结尾被截断、缺收尾引号的也算一对） */
-const PREVIEW_PAIR_RE = /"([^"\\]+)"\s*:\s*"((?:[^"\\]|\\.)*)("|$)/g;
+/**
+ * 预览文本里的键值对：字符串值（结尾被截断、缺收尾引号的也算一对），
+ * 以及数字/true/false/null 形态的值——后者的凭证键也要盖（存量库里就有明文数字 code）。
+ */
+const PREVIEW_PAIR_RE = /"([^"\\]+)"\s*:\s*(?:"((?:[^"\\]|\\.)*)("|$)|(-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|(true|false|null))/g;
 
 /** 对截断体预览文本按键值对打码：键命中个人信息或凭证的，值替换成同类掩码 */
 function maskPreviewPairs(preview: string, extraCredentialKeys?: Set<string>): string {
@@ -164,23 +167,25 @@ function maskPreviewPairs(preview: string, extraCredentialKeys?: Set<string>): s
   let m: RegExpExecArray | null;
   while ((m = PREVIEW_PAIR_RE.exec(preview)) !== null) {
     const key = m[1];
-    const value = m[2];
-    const closed = m[3] === '"';
-    out += preview.slice(last, m.index) + `"${key}":"`;
-    if (includesAny(key, CREDENTIAL_KEYS) || (extraCredentialKeys?.has(key.toLowerCase()) ?? false)) {
-      out += '***';
-    } else if (includesAny(key, PHONE_KEYS)) {
-      out += maskPhone(value);
-    } else if (includesAny(key, IDCARD_KEYS)) {
-      out += maskIdCard(value);
-    } else if (includesAny(key, BANK_KEYS)) {
-      out += maskBank(value);
-    } else if (includesAny(key, EMAIL_KEYS)) {
-      out += maskEmailValue(value);
+    const isCredential = includesAny(key, CREDENTIAL_KEYS) || (extraCredentialKeys?.has(key.toLowerCase()) ?? false);
+    const stringValue = m[2];
+    out += preview.slice(last, m.index);
+    if (stringValue !== undefined) {
+      const closed = m[3] === '"';
+      out += `"${key}":"`;
+      if (isCredential) out += '***';
+      else if (includesAny(key, PHONE_KEYS)) out += maskPhone(stringValue);
+      else if (includesAny(key, IDCARD_KEYS)) out += maskIdCard(stringValue);
+      else if (includesAny(key, BANK_KEYS)) out += maskBank(stringValue);
+      else if (includesAny(key, EMAIL_KEYS)) out += maskEmailValue(stringValue);
+      else out += stringValue;
+      if (closed) out += '"';
+    } else if (isCredential) {
+      // 数字/布尔/null 形态的凭证值（验证码/口令恒为 *** 是绝对规则）：整体换成 "***"，仍是合法 JSON 片段
+      out += `"${key}":"***"`;
     } else {
-      out += value;
+      out += m[0];
     }
-    if (closed) out += '"';
     last = m.index + m[0].length;
   }
   out += preview.slice(last);

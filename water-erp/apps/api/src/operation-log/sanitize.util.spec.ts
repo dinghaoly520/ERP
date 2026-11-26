@@ -162,5 +162,7 @@ describe('明文开关与按路由敏感键（2026-11-26 日志完善）', () =>
     expect(preview).toBe('{"phone":"13812341234","idCard":"5101021990');
     expect((maskPiiForReader({ _truncated: true, preview }) as { preview: string }).preview).toBe('{"phone":"138****1234","idCard":"510102****1990');
     expect((maskPiiForReader({ _truncated: true, preview: '{"code":"654321","note":"x' }, new Set(['code'])) as { preview: string }).preview).toBe('{"code":"***","note":"x');
+    expect((maskPiiForReader({ _truncated: true, preview: '{"code":654321,"note":"x' }, new Set(['code'])) as { preview: string }).preview).toBe('{"code":"***","note":"x');
+    expect((maskPiiForReader({ _truncated: true, preview: '{"phone":13812341234}' }, new Set(['code'])) as { preview: string }).preview).toBe('{"phone":13812341234}');
   });
 });
