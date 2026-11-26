@@ -13,13 +13,15 @@ import { copyToClipboard } from "@/lib/copy-to-clipboard";
  * - 点击自带 stopPropagation：表格行/卡片多为可点跳转，防误触；
  * - 成功后图标变对勾 1.2 秒；结果以 toast 反馈（http 演示环境走降级，可能失败）。
  */
-export function CopyIconButton({ value, getText, label, className = "" }: {
+export function CopyIconButton({ value, getText, label, successHint, className = "" }: {
   /** 展示值即复制值（明文字段） */
   value?: string | null;
   /** 异步取明文（掩码字段：reveal 端点取真值，留审计） */
   getText?: () => Promise<string | null | undefined>;
   /** 字段名：toast/title 用 */
   label: string;
+  /** 成功提示追加在「已复制」之后，前面加逗号（如「可到控制台按此号搜索」） */
+  successHint?: string;
   className?: string;
 }) {
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
@@ -40,7 +42,7 @@ export function CopyIconButton({ value, getText, label, className = "" }: {
         return;
       }
       if (await copyToClipboard(text)) {
-        toast.success(`${label}已复制${getText ? "（本次查看明文已记录）" : ""}`);
+        toast.success(`${label}已复制${successHint ? `，${successHint}` : ''}${getText ? "（本次查看明文已记录）" : ""}`);
         setState("done");
         if (doneTimer.current !== null) window.clearTimeout(doneTimer.current);
         doneTimer.current = window.setTimeout(() => setState("idle"), 1200);
