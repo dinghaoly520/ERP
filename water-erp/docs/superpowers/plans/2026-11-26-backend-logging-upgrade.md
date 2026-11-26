@@ -1030,9 +1030,10 @@ describe('元信息守卫（设计稿 6.5）', () => {
     guard.canActivate({ switchToHttp: () => ({ getRequest: () => req }), getHandler: () => handler, getClass: () => ProbeController } as unknown as ExecutionContext);
 
   it('一进来就把 控制器.方法、路由模式、中文动作挂到请求上，并放行', () => {
+    // 借用 /api/user-settings 这个带表内条目的路径：钉住「纠偏表压过摘要」（R14）
     const req: any = { method: 'GET', route: { path: '/api/user-settings' } };
     expect(run(req, ProbeController.prototype.load)).toBe(true);
-    expect(getHandlerMeta(req)).toEqual({ handler: 'ProbeController.load', route: '/api/user-settings', action: '真实摘要' });
+    expect(getHandlerMeta(req)).toEqual({ handler: 'ProbeController.load', route: '/api/user-settings', action: '读取个人设置' });
   });
 
   it('没有摘要的路由取纠偏表；没有路由信息时只挂处理器', () => {
@@ -1107,7 +1108,7 @@ Expected: 前两个 `Cannot find module`；第三个可运行，第一条失败�
 
 `action-labels.ts`：纠偏表 28 行照 Step 1 的清单与中文名写；`resolveActionLabel` 先归一路由，再查表、再取非空摘要。元信息键用字面量：`@nestjs/swagger` 11.4.4 的包导出表不开放 `DECORATORS`，深层导入在类型与运行时都走不通。
 
-`request-meta.guard.ts`：`canActivate` 里取 `req.route?.path` 当路由模式（Express 在进入路由前就挂好了，带 `/api` 前缀），`this.reflector.get(API_OPERATION_METADATA_KEY, handler)?.summary` 取摘要，`类名.方法名` 取处理器，`stampHandlerMeta` 后返回 `true`。
+`request-meta.guard.ts`：`canActivate` 里取 `req.route?.path` 当路由模式（Express 在进入路由前就挂好了，带 `/api` 前缀），`this.reflector.get(API_OPERATION_METADATA_KEY, handler)?.summary` 取摘要，`类名.方法名` 取处理器，`stampHandlerMeta` 后返回 `true`。动作名交给 `resolveActionLabel(method, route, summary)`——**纠偏表优先**（表的意义就是纠正英文/过长/技术化的摘要，三级来源编号即优先级；R14）。
 
 `auth/auth.guard.ts`：`select` 末尾加 `displayName: true`；查库那行之后、`if (!user || !user.isActive)` 之前加两行：`const identity = identityFromToken({ ...payload, displayName: user?.displayName });` 与 `if (identity) noteLogIdentity(identity);`，并带注释说明「日志身份，不影响下面的拒绝条件与顺序」。（`noteLogIdentity` 的形参不是可空的，`identityFromToken` 可能返回 `undefined`——先取值、判空、再记。）
 
