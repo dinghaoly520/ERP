@@ -1054,6 +1054,7 @@ git commit -m "fix(pmi): AI 提取转后台后只写自任务启动以来未改�
 - Create: `water-erp/apps/api/src/common/request-arrival.middleware.ts`
 - Modify: `water-erp/apps/api/src/main.ts`（`app.use(json(...))` 之前挂中间件）
 - Modify: `water-erp/apps/api/src/project-management/project-management.controller.ts`（构造函数末位加依赖；`uploadStageAttachment`）
+- Modify: `water-erp/apps/api/src/project-management/project-management.controller.spec.ts`（三处手工 `new ProjectManagementController(…)` 补第 6 个占位参数；加一条转发用例）
 - Modify: `water-erp/apps/api/src/project-management/project-management.module.ts`（`providers` 追加）
 
 **Interfaces:**
@@ -1177,11 +1178,12 @@ Expected: FAIL，找不到模块。
 - `markRequestArrival`：`(req as Request & { arrivedAt?: number }).arrivedAt = Date.now(); next();`。在 `main.ts` 的 `app.use(json({ limit: bodyLimit }))` 之前 `app.use(markRequestArrival)`。
 - `uploadStageAttachment`：加参数 `@Req() req: Request`，改调 `this.stageUpload.upload(id, stageKey, file, user?.sub, round, { ownerId: user?.sub, arrivedAt: (req as Request & { arrivedAt?: number }).arrivedAt })`。构造函数末位追加 `private readonly stageUpload: PmiStageUploadService`。
 - `project-management.module.ts`：`providers` 追加 `PmiStageUploadService`。
+- `project-management.controller.spec.ts`：存量三处手工构造按位传参，构造函数多一个依赖后要在每处末尾补一个占位（`{} as never // PmiStageUploadService`），否则 TS2554、整套件编译不过。另加一条直接调方法的转发用例：`uploadStageAttachment('pm-01', 'TENDER_DOCUMENT', file, user, { round: 2 }, req)` → `stageUpload.upload` 收到 `('pm-01', 'TENDER_DOCUMENT', file, 'u1', 2, { ownerId: 'u1', arrivedAt: 123 })`。
 
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/jest "project-management/(pmi-stage-upload|project-management.controller)" && ./node_modules/.bin/tsc --noEmit -p tsconfig.json`
-Expected: PASS，9 个用例；tsc 无输出。
+Expected: PASS（协调服务 9 条 + 控制器存量用例与转发用例）；tsc 无输出。
 
 - [ ] **Step 5: 后端全量回归**
 
@@ -1191,7 +1193,7 @@ Expected: 与开工前记录的基线一致，没有新增失败。
 - [ ] **Step 6: 提交**
 
 ```bash
-git add water-erp/apps/api/src/project-management/pmi-stage-upload.service.ts water-erp/apps/api/src/project-management/pmi-stage-upload.service.spec.ts water-erp/apps/api/src/common/request-arrival.middleware.ts water-erp/apps/api/src/main.ts water-erp/apps/api/src/project-management/project-management.controller.ts water-erp/apps/api/src/project-management/project-management.module.ts
+git add water-erp/apps/api/src/project-management/pmi-stage-upload.service.ts water-erp/apps/api/src/project-management/pmi-stage-upload.service.spec.ts water-erp/apps/api/src/common/request-arrival.middleware.ts water-erp/apps/api/src/main.ts water-erp/apps/api/src/project-management/project-management.controller.ts water-erp/apps/api/src/project-management/project-management.controller.spec.ts water-erp/apps/api/src/project-management/project-management.module.ts
 git commit -m "feat(pmi): 上传落盘即返回——提取按项目串行转后台、不占在途名额、只留文件元信息；请求到达打点供等待预算"
 ```
 
