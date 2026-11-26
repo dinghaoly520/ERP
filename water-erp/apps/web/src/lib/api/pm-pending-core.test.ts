@@ -7,13 +7,27 @@ import { isPendingBody, PM_PENDING_GAP_MS, PM_JOB_LOST_CODE, PM_PENDING_MAX_WAIT
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
+/** 保险丝：循环的出口（识别 done、截止判断、取消判断、瞬时故障的放弃次数）一旦被改坏，
+ *  用例会空转而不是变红——夹具的 sleep 只记数，时钟默认不走。这里给每个用例的重取次数封顶，
+ *  超了就抛一个普通 Error：既不是 AbortError，也不是 status 为 0 的 ApiError，循环不会把它
+ *  当成瞬时故障接着重试。用例里合法的重取最多 7 次（「瞬时故障不连续就不累计」）。 */
+const MAX_POLLS = 200;
+function pollLimit() {
+  let calls = 0;
+  return () => {
+    calls += 1;
+    if (calls > MAX_POLLS) throw new Error(`循环未按预期结束：重取超过 ${MAX_POLLS} 次`);
+  };
+}
+
 /** 依次回 responses；用完后一直回最后一个。记录重取次数与每次等待的毫秒数
  *  （响应体只能读一次：重复回最后一个时每次给一份副本，与真实网络里每次重取都是新响应一致） */
 function deps(responses: Response[], now: () => number = () => 0) {
   const queue = [...responses];
   const state = { calls: 0, sleeps: [] as number[] };
+  const guard = pollLimit();
   const d = {
-    fetchJob: async () => { state.calls += 1; return queue.length > 1 ? queue.shift()! : queue[0]!.clone(); },
+    fetchJob: async () => { guard(); state.calls += 1; return queue.length > 1 ? queue.shift()! : queue[0]!.clone(); },
     sleep: async (ms: number) => { state.sleeps.push(ms); },
     now,
   };
@@ -80,8 +94,9 @@ test("重取遇到瞬时故障（504）：等一个间隔再试，不算任务�
 
 test("网络错误同样算瞬时故障", async () => {
   let calls = 0;
+  const guard = pollLimit();
   const d = {
-    fetchJob: async () => { calls += 1; if (calls === 1) throw new ApiError(0, "NETWORK_ERROR", "网络异常或请求超时，请检查网络"); return json(200, { status: "done", result: { ok: 5 } }); },
+    fetchJob: async () => { guard(); calls += 1; if (calls === 1) throw new ApiError(0, "NETWORK_ERROR", "网络异常或请求超时，请检查网络"); return json(200, { status: "done", result: { ok: 5 } }); },
     sleep: async () => undefined,
     now: () => 0,
   };
@@ -148,8 +163,9 @@ test("不传 maxWaitMs：按默认的 20 分钟计", async () => {
 test("已过截止时刻但这一轮正好结束：照常拿到结果，不报超时", async () => {
   // 开始时第 0 毫秒；这一轮重取回来已是第 10 秒
   const clock = [0, 10_000];
+  const guard = pollLimit();
   const d = {
-    fetchJob: async () => json(200, { status: "done", result: { ok: 9 } }),
+    fetchJob: async () => { guard(); return json(200, { status: "done", result: { ok: 9 } }); },
     sleep: async () => undefined,
     now: () => clock.shift() ?? 10_000,
   };
@@ -186,8 +202,9 @@ test("断网与 5xx 计入同一个连续计数：混着连续三次就放弃", 
     () => json(200, { status: "done", result: "不该走到这里" }),
   ];
   let calls = 0;
+  const guard = pollLimit();
   const d = {
-    fetchJob: async () => script[calls++](),
+    fetchJob: async () => { guard(); return script[calls++](); },
     sleep: async () => undefined,
     now: () => 0,
   };
@@ -247,8 +264,9 @@ test("取消发生在重取途中：下一次重取前停下，保持 AbortError
   const controller = new AbortController();
   let calls = 0;
   let ticks = 0;
+  const guard = pollLimit();
   const d = {
-    fetchJob: async () => { calls += 1; controller.abort(); return json(200, { status: "running" }); },
+    fetchJob: async () => { guard(); calls += 1; controller.abort(); return json(200, { status: "running" }); },
     sleep: async () => undefined,
     // 时钟每被读一次前进 0.5 秒：截止判断还不到点；万一取消没生效，再取一轮就超时退出，用例失败而不是挂死
     now: () => ticks++ * 500,
@@ -264,8 +282,9 @@ test("取数时被取消：抛出的 AbortError 原样交出，不当成瞬时�
   const abortError = new DOMException("Aborted", "AbortError");
   let calls = 0;
   let slept = 0;
+  const guard = pollLimit();
   const d = {
-    fetchJob: async () => { calls += 1; throw abortError; },
+    fetchJob: async () => { guard(); calls += 1; throw abortError; },
     sleep: async () => { slept += 1; },
     now: () => 0,
   };

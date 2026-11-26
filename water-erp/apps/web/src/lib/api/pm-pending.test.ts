@@ -3,10 +3,25 @@ import assert from "node:assert/strict";
 import { ApiError } from "@water-erp/client";
 import { parseJsonWithPending, pollPendingJob, postJsonWithPending, resolvePending } from "./pm-pending";
 
+/** 保险丝：封装层的重取间隔是真实定时器（不传就是 1 秒），循环的出口一旦被改坏，用例会一直重取下去。
+ *  这里给单个用例的请求次数封顶，超了就回一个 500——它不是瞬时故障，循环立刻抛出，code 一眼能认出来。
+ *  不回 502/503/504，也不让 fetch 直接抛错：apiFetch 会把抛出的错误翻译成 status 为 0 的 ApiError，
+ *  而循环把这两样都算作瞬时故障，要连续三次才放弃。
+ *  用例里合法的请求最多 2 次（「202 处理中」重取两次；「postJsonWithPending…202 后自动重取」一次原请求加一次重取），
+ *  每多放行一次，走默认间隔的用例回归时就多等 1 秒。 */
+const MAX_FETCH_CALLS = 5;
+
 /** 替换全局 fetch：handler 收到 URL 与 init，给出下一次响应；run 结束后还原 */
 function withFetch(handler: (url: string, init?: RequestInit) => Response, run: () => Promise<void>) {
   const original = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => handler(String(input), init)) as typeof fetch;
+  let calls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1;
+    if (calls > MAX_FETCH_CALLS) {
+      return json(500, { statusCode: 500, code: "TEST_FETCH_RUNAWAY", error: `循环未按预期结束：测试里的请求超过 ${MAX_FETCH_CALLS} 次` });
+    }
+    return handler(String(input), init);
+  }) as typeof fetch;
   return run().finally(() => { globalThis.fetch = original; });
 }
 
