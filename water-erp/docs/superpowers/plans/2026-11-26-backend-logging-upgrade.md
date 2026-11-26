@@ -2266,11 +2266,11 @@ Expected: 同上。
 
 - [ ] **Step 5: 私有栈实走（控制台）**
 
-起私有 API（端口 4011，输出落文件）。按工作目录认进程，别用 `pkill -f "node dist/main.js"`——会误杀主工作区正在跑的开发 API。`wt_pids` 的定义每个命令块开头都带上（工具里的 shell 状态不跨命令保留）。
+起私有 API（端口 4011，输出落文件）。按工作目录认进程，别用 `pkill -f "node dist/main.js"`——会误杀主工作区正在跑的开发 API。`wt_pids` 同时看三样：命令行里是本 worktree 的 `dist/*.js`、工作目录是本 worktree 的 `apps/api`、命令行以 `node ` 开头——别用 `/proc/<pid>/comm` 判（Node 24 的主线程叫 `MainThread`，不叫 `node`，按它筛会一个都筛不出来、进程杀不掉；11-26 实跑踩过）；命令块自己的外层 shell 命令行里也带着这些路径，会自匹配，所以还要看命令行开头。`wt_pids` 的定义每个命令块开头都带上（工具里的 shell 状态不跨命令保留）。
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api
-wt_pids() { for p in $(pgrep -f 'dist/(main|ai-bid-analysis-worker)\.js'); do [ "$(cat /proc/$p/comm 2>/dev/null)" = node ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && echo "$p"; done; }
+wt_pids() { for p in $(pgrep -f "$API/dist/(main|ai-bid-analysis-worker)\.js"); do [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && [ "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-5)" = 'node ' ] && echo "$p"; done; }
 start_api() { (cd "$API" && PORT=4011 nohup setsid bash "$H/ns.sh" node "$API/dist/main.js" > "$H/api.log" 2>&1 &); }
 cd "$API" && ./node_modules/.bin/nest build && start_api
 sleep 10; curl --noproxy '*' -s -o /dev/null -D - http://127.0.0.1:4011/api/time | /usr/bin/grep -iE '^HTTP|x-request-id'
@@ -2333,7 +2333,7 @@ worker 的行带进程名，最后把私有 API 与 worker 一起停掉：
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api
-wt_pids() { for p in $(pgrep -f 'dist/(main|ai-bid-analysis-worker)\.js'); do [ "$(cat /proc/$p/comm 2>/dev/null)" = node ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && echo "$p"; done; }
+wt_pids() { for p in $(pgrep -f "$API/dist/(main|ai-bid-analysis-worker)\.js"); do [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && [ "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-5)" = 'node ' ] && echo "$p"; done; }
 (cd "$API" && nohup setsid bash "$H/ns.sh" node "$API/dist/ai-bid-analysis-worker.js" > "$H/worker.log" 2>&1 &)
 sleep 8; head -n 3 "$H/worker.log"
 kill $(wt_pids | tr '\n' ' ') 2>/dev/null
@@ -2347,8 +2347,8 @@ Expected: `… INFO  ai-worker [AiBidAnalysisWorker] AI 投标分析 worker 已�
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api; WEB=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/web
-wt_pids() { for p in $(pgrep -f 'dist/(main|ai-bid-analysis-worker)\.js'); do [ "$(cat /proc/$p/comm 2>/dev/null)" = node ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && echo "$p"; done; }
-web_pids() { for p in $(pgrep -f 'next dev -p 3015|next-server'); do [ "$p" != "$$" ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$WEB" ] && echo "$p"; done; }
+wt_pids() { for p in $(pgrep -f "$API/dist/(main|ai-bid-analysis-worker)\.js"); do [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && [ "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-5)" = 'node ' ] && echo "$p"; done; }
+web_pids() { for p in $(pgrep -f 'next dev -p 3015|next-server'); do [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$WEB" ] && echo "$p"; done; }
 start_api() { (cd "$API" && PORT=4011 nohup setsid bash "$H/ns.sh" node "$API/dist/main.js" > "$H/api.log" 2>&1 &); }
 start_api; sleep 10          # 私有 API 重新起起来，这次走完再停
 (cd "$WEB" && API_ORIGIN=http://127.0.0.1:4011 nohup setsid ./node_modules/.bin/next dev -p 3015 > "$H/web.log" 2>&1 &)
@@ -2376,8 +2376,8 @@ Expected: `200`。Turbopack 在 worktree 里起不来（符号链接越出根目
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api; WEB=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/web
-wt_pids() { for p in $(pgrep -f 'dist/(main|ai-bid-analysis-worker)\.js'); do [ "$(cat /proc/$p/comm 2>/dev/null)" = node ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && echo "$p"; done; }
-web_pids() { for p in $(pgrep -f 'next dev -p 3015|next-server'); do [ "$p" != "$$" ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$WEB" ] && echo "$p"; done; }
+wt_pids() { for p in $(pgrep -f "$API/dist/(main|ai-bid-analysis-worker)\.js"); do [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && [ "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-5)" = 'node ' ] && echo "$p"; done; }
+web_pids() { for p in $(pgrep -f 'next dev -p 3015|next-server'); do [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$WEB" ] && echo "$p"; done; }
 kill $(wt_pids; web_pids) 2>/dev/null; sleep 1; ss -tlnH '( sport = :4011 or sport = :3015 )'      # 须无输出
 ```
 
