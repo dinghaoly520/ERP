@@ -5,7 +5,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { createReadStream } from 'node:fs';
 import JSZip = require('jszip');
 import { Response } from 'express';
-import { ResultStatus, SourceType, type Prisma } from '@prisma/client';
+import { ResultStatus, SourceType, type Attachment, type Prisma } from '@prisma/client';
 import { BID_DEADLINE_BEFORE_OPENING_MS, STAGE_LABEL } from '@water-erp/shared';
 import { AiService, isDegradedFileAnalysis } from '../ai/ai.service';
 import { parseFlexibleDate } from '../common/parse-date.util';
@@ -15,10 +15,12 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import * as mammoth from 'mammoth';
 import { convertDocxToHtml as convertDocxToHtmlPatched } from './docx/docx-to-html.converter';
 import { htmlToDocxChildren } from './docx/html-to-docx.converter';
-import { getTenderTextCachePath, isLabelLine, isTenderMainFile, normalizeStageMatchText, getUploadDir, getProjectSummaryCachePath, getStageAnalysisCachePath, getStepAnalysisCachePath, buildStageAnalysisFingerprint, sanitizeFileName, normalizeUploadedFileName, summarizeHtmlDiff, pmStageAnalysisCacheKey, pmStepAnalysisCacheKey, pmSummaryCacheKey } from './docx/file-utils';
+import { getTenderTextCachePath, isLabelLine, isTenderMainFile, normalizeStageMatchText, tenderTextCachePathFor, getUploadDir, getProjectSummaryCachePath, getStageAnalysisCachePath, getStepAnalysisCachePath, buildStageAnalysisFingerprint, sanitizeFileName, normalizeUploadedFileName, summarizeHtmlDiff, pmStageAnalysisCacheKey, pmStepAnalysisCacheKey, pmSummaryCacheKey } from './docx/file-utils';
 import { parseArchiveTxt } from './docx/archive-txt-parser';
 import { decodeXmlText, extractPlainText, applyTextToParagraphXml } from './docx/paragraph-xml';
 import { extractBiddingUnitsFromText, extractAwardedSupplierFromText, extractContractAmountFromText, extractAwardedSupplierFromAwardTable, extractAwardedSupplierFromContract, extractContractNumberFromText, extractExpertInfoFromText, extractProjectOverviewFromText, capOverviewLength } from './docx/field-extractor';
+import { ExtractedFieldWriter } from './extracted-field-writer';
+import { type StageExtractionContext, type StageExtractionFile, type StageExtractedInfo } from './stage-extraction.types';
 import { patchDocx, ConcurrentEditError } from './docx/html-to-docx.patcher';
 import { Document, Packer } from 'docx';
 import { DocumentParserService } from '../knowledge/services/document-parser.service';
@@ -1779,13 +1781,19 @@ ${shortlist}
     };
   }
 
+  /**
+   * 上传阶段附件的同步段（2026-11-25 上传拆段）：规则校验 → 可变性与轮次定位 → 同名覆盖 → 落盘 →
+   * 建附件记录，到这里就返回。正文提取不在本请求里做——扫描件 OCR 可达两三分钟，请求早被门户代理
+   * 的 15 秒上限掐断，用户看到「上传失败」而附件其实已经落库。提取另由 extractStageAttachmentFields
+   * 执行，调用方拿 { record, absolutePath } 去安排到后台。
+   */
   async addStageAttachment(
     projectId: string,
     stageKey: string,
     file: Express.Multer.File,
     uploadedById?: string,
     round?: number,
-  ) {
+  ): Promise<{ record: Attachment; absolutePath: string }> {
     // 附件统一限制（2026-10-19 起；2026-11-05 上限统一 500MB）：阶段附件（含供应商邀请函/回执、
     // 采购文件、正式盖章版、向导自动上传的公告 docx）500MB + 10 扩展白名单——
     // 复用 announcement 规则集，先于任何 prisma/落盘调用
@@ -1835,6 +1843,56 @@ ${shortlist}
       uploadedById,
     );
 
+    const record = await this.prisma.attachment.create({
+      data: {
+        projectManagementItemId: projectId,
+        projectManagementStageId: stage.id,
+        attachmentType: 'SUPPORTING_MATERIAL',
+        fileName: attachment.fileName,
+        objectKey: attachment.objectKey,
+        mimeType: attachment.mimeType,
+        fileSize: attachment.fileSize,
+        uploadedById: attachment.uploadedById,
+        sha256: attachment.sha256,
+      },
+    });
+
+    // 新的采购文件主文件一上传，旧主文件的文本缓存就不能再被「AI 提取」读到：提取转后台后，新文件的
+    // 正文要过一会儿才回写，这期间读到的旧正文会被当成现行采购文件写进库。只删不写，不必建目录
+    if (stageKey === 'TENDER_DOCUMENT' && isTenderMainFile(decodedNewFileName)) {
+      try {
+        await unlink(tenderTextCachePathFor(projectId));
+      } catch {
+        // 缓存文件本来就不存在，无事可做
+      }
+    }
+
+    // DA/T 103-2024 §8.1 归档时点：定标/合同阶段上传件即流程终结信号 → 归档待办（fire-and-forget）
+    if (stageKey === 'AWARD_DECISION' || stageKey === 'CONTRACT') {
+      void this.archiveFlow.onTerminalAttachmentUploaded(projectId);
+    }
+
+    return { record, absolutePath };
+  }
+
+  /**
+   * 上传阶段附件的提取段（2026-11-25 上传拆段）：解析附件正文，把识别到的信息写回项目，返回库里
+   * 当时的提取信息。放在后台任务里跑，可能要几分钟，所以：
+   *  - 字段写入一律经 ExtractedFieldWriter：识别期间被人工改过的字段不覆盖；附件已被删除
+   *    （同名替换或手动删除）、项目已不可变更（已归档、已终止、在回收站）时一步不写；
+   *  - 开标时间确实写进去了才联动投标项目；
+   *  - 本附件仍是所在步骤最新的采购文件主文件时才回写文本缓存。
+   * 五段提取各自吞错（提取失败不算上传失败）；只有五段之外的数据库访问出错才会抛给调用方。
+   */
+  async extractStageAttachmentFields(
+    projectId: string,
+    stageKey: string,
+    file: StageExtractionFile,
+    ctx: StageExtractionContext,
+  ): Promise<{ extractedInfo: StageExtractedInfo | null }> {
+    const { absolutePath } = ctx;
+    const writer = await ExtractedFieldWriter.start(this.prisma, projectId, { attachmentId: ctx.attachmentId });
+
     // Decode filename (Multer sends latin1-encoded UTF-8)
     const decodedFileName = normalizeUploadedFileName(file.originalname).toLowerCase();
 
@@ -1849,10 +1907,7 @@ ${shortlist}
           const biddingUnits = extractBiddingUnitsFromText(text);
           this.logger.log(`[Extraction] biddingUnits: ${biddingUnits || '(empty)'}`);
           if (biddingUnits) {
-            await this.prisma.projectManagementItem.update({
-              where: { id: projectId },
-              data: { biddingUnits },
-            });
+            await writer.update({ biddingUnits });
           }
         }
 
@@ -1860,10 +1915,7 @@ ${shortlist}
         if (stageKey === 'AWARD_DECISION' && (fileName.includes('定标') || fileName.includes('审批表'))) {
           const awardedSupplier = extractAwardedSupplierFromAwardTable(text);
           if (awardedSupplier) {
-            await this.prisma.projectManagementItem.update({
-              where: { id: projectId },
-              data: { awardedSupplier },
-            });
+            await writer.update({ awardedSupplier });
           }
         }
 
@@ -1871,10 +1923,7 @@ ${shortlist}
         if (fileName.includes('中标') || fileName.includes('通知书')) {
           const awardedSupplier = extractAwardedSupplierFromText(text);
           if (awardedSupplier) {
-            await this.prisma.projectManagementItem.update({
-              where: { id: projectId },
-              data: { awardedSupplier },
-            });
+            await writer.update({ awardedSupplier });
           }
         }
       } catch (err) {
@@ -1897,12 +1946,9 @@ ${shortlist}
         if (!cur?.initiationDate) {
           const { initiationDate } = this.extractInitiationFieldsFromText(text);
           if (initiationDate) {
-            await this.prisma.projectManagementItem.update({
-              where: { id: projectId },
-              // date-only 字符串 new Date() 按 UTC 零点解析，时间轴 toIsoFromBare 再按本地
-              // 折算会前移一天（3/18 → 3/17 16:00）——补 T00:00:00 落本地零点
-              data: { initiationDate: new Date(initiationDate.length === 10 ? `${initiationDate}T00:00:00` : initiationDate) },
-            });
+            // date-only 字符串 new Date() 按 UTC 零点解析，时间轴 toIsoFromBare 再按本地
+            // 折算会前移一天（3/18 → 3/17 16:00）——补 T00:00:00 落本地零点
+            await writer.update({ initiationDate: new Date(initiationDate.length === 10 ? `${initiationDate}T00:00:00` : initiationDate) });
             this.logger.log(`[INITIATION] 从 ${decodedFileName} 提取立项时间 ${initiationDate} 已回填项目基本信息`);
           }
         }
@@ -1923,10 +1969,7 @@ ${shortlist}
           const expertInfo = extractExpertInfoFromText(text);
           this.logger.log(`[Extraction] expertInfo: ${expertInfo || '(empty)'}`);
           if (expertInfo) {
-            await this.prisma.projectManagementItem.update({
-              where: { id: projectId },
-              data: { expertInfo },
-            });
+            await writer.update({ expertInfo });
           }
         }
       } catch (err) {
@@ -1956,32 +1999,34 @@ ${shortlist}
         if (!rawOverview) rawOverview = await this.aiExtractProjectOverview(text, procurementMethod);
         if (rawOverview) {
           const projectOverview = capOverviewLength(await this.aiMinimalPolish(rawOverview));
-          await this.prisma.projectManagementItem.update({
-            where: { id: projectId },
-            data: { projectOverview },
-          });
+          await writer.update({ projectOverview });
         }
 
         const rawBidTime = this.extractBidOpeningTimeFromText(text, procurementMethod);
         if (rawBidTime) {
           const bidOpeningTime = await this.aiNormalizeBidOpeningTime(rawBidTime);
-          await this.prisma.projectManagementItem.update({
-            where: { id: projectId },
-            data: { bidOpeningTime },
-          });
-          // 开标时间提取成功 → 同步当前轮开标前 BidProject（口径见 syncBidProjectOpeningFromPmi）
-          await this.syncBidProjectOpeningFromPmi(projectId, bidOpeningTime);
+          // 识别期间开标时间被人工确认过的，写入会被条件写入挡下——没写进去就不联动，
+          // 否则投标项目的开标与截止时间仍会被机器值改掉
+          const applied = await writer.update({ bidOpeningTime });
+          if (applied.includes('bidOpeningTime')) {
+            // 开标时间提取成功 → 同步当前轮开标前 BidProject（口径见 syncBidProjectOpeningFromPmi）
+            await this.syncBidProjectOpeningFromPmi(projectId, bidOpeningTime);
+          }
         }
 
         // 直接采购：拟定供应商不再写入 awardedSupplier（2026-10-16 收口，同 extractTenderFields）——
         // 公告发布链路由 BidSupplier 参与名单承载拟定供应商（邀请/参与展示不受影响）。
 
-        // 缓存 mammoth 文本供 AI 提取按钮复用（绕过 MinIO）
-        try {
-          await mkdir('/tmp/project-management-cache', { recursive: true });
-          await writeFile(join('/tmp/project-management-cache', `tender-text-${projectId}.txt`), text, 'utf8');
-        } catch (e) {
-          this.logger.warn(`[TENDER_DOCUMENT] 缓存文本失败: ${(e as Error)?.message}`);
+        // 缓存 mammoth 文本供 AI 提取按钮复用（绕过 MinIO）。附件已被删除（同名替换或手动删除）、
+        // 或本步骤已上传更新的采购文件主文件时，手里这份正文已经过期，不回写——否则「AI 提取」
+        // 读到的是被替换掉的旧文件
+        if (await writer.isAlive() && await this.isLatestTenderMainFile(ctx.attachmentId)) {
+          try {
+            await mkdir('/tmp/project-management-cache', { recursive: true });
+            await writeFile(join('/tmp/project-management-cache', `tender-text-${projectId}.txt`), text, 'utf8');
+          } catch (e) {
+            this.logger.warn(`[TENDER_DOCUMENT] 缓存文本失败: ${(e as Error)?.message}`);
+          }
         }
       } catch (err) {
         this.logger.warn(`Failed to extract info from tender document: ${err}`);
@@ -2074,10 +2119,7 @@ paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例�
         }
 
         if (Object.keys(updateData).length > 0) {
-          await this.prisma.projectManagementItem.update({
-            where: { id: projectId },
-            data: updateData,
-          });
+          await writer.update(updateData);
         }
       } catch (err) {
         this.logger.warn(`Failed to extract info from contract document: ${err}`);
@@ -2085,26 +2127,7 @@ paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例�
       }
     }
 
-    const attachmentRecord = await this.prisma.attachment.create({
-      data: {
-        projectManagementItemId: projectId,
-        projectManagementStageId: stage.id,
-        attachmentType: 'SUPPORTING_MATERIAL',
-        fileName: attachment.fileName,
-        objectKey: attachment.objectKey,
-        mimeType: attachment.mimeType,
-        fileSize: attachment.fileSize,
-        uploadedById: attachment.uploadedById,
-        sha256: attachment.sha256,
-      },
-    });
-
-    // DA/T 103-2024 §8.1 归档时点：定标/合同阶段上传件即流程终结信号 → 归档待办（fire-and-forget）
-    if (stageKey === 'AWARD_DECISION' || stageKey === 'CONTRACT') {
-      void this.archiveFlow.onTerminalAttachmentUploaded(projectId);
-    }
-
-    // Return updated extracted info so frontend can display immediately
+    // Return the project's extracted info as it stands now; the caller hands it back to the frontend
     const updatedItem = await this.prisma.projectManagementItem.findUnique({
       where: { id: projectId },
       select: {
@@ -2121,7 +2144,6 @@ paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例�
     });
 
     return {
-      ...attachmentRecord,
       extractedInfo: updatedItem
         ? {
             initiationDate: updatedItem.initiationDate?.toISOString().split('T')[0] ?? null,
@@ -2136,6 +2158,28 @@ paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例�
           }
         : null,
     };
+  }
+
+  /**
+   * 提取段绑定的附件是否仍是它所在步骤里最新的采购文件主文件（按上传时间倒序的第一个主文件）。
+   * 提取段不知道轮次和步骤，由附件反查所在步骤最稳；附件不在任何步骤上时无从比较，按「不是」处理。
+   */
+  private async isLatestTenderMainFile(attachmentId: string): Promise<boolean> {
+    const attachment = await this.prisma.attachment.findUnique({
+      where: { id: attachmentId },
+      select: {
+        projectManagementStage: {
+          select: {
+            attachments: {
+              orderBy: { createdAt: 'desc' },
+              select: { id: true, fileName: true, createdAt: true },
+            },
+          },
+        },
+      },
+    });
+    const latestMainFile = attachment?.projectManagementStage?.attachments.find((a) => isTenderMainFile(a.fileName));
+    return latestMainFile?.id === attachmentId;
   }
 
   async aiIdentifyField(dto: { fieldName: string; documentText: string; topK?: number }): Promise<Array<{ value: string; confidence: number; location?: string }>> {

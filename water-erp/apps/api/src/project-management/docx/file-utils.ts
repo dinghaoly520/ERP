@@ -12,11 +12,16 @@
 import { mkdir } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 
-  export function getTenderTextCachePath(projectId: string): string {
+  /** 采购文件文本缓存路径（纯函数，只算路径、不建目录）。只删不写的调用方用它——删除不必顺手把目录建出来 */
+  export function tenderTextCachePathFor(projectId: string): string {
     // /tmp 始终可写，避免 uploads/project-management 目录不存在
-    const dir = join('/tmp', 'project-management-cache');
-    mkdir(dir, { recursive: true }).catch(() => {});
-    return join(dir, `tender-text-${projectId}.txt`);
+    return join('/tmp', 'project-management-cache', `tender-text-${projectId}.txt`);
+  }
+
+  /** 采购文件文本缓存路径。先建目录再返回：调用方拿到就要读写文件 */
+  export function getTenderTextCachePath(projectId: string): string {
+    mkdir('/tmp/project-management-cache', { recursive: true }).catch(() => {});
+    return tenderTextCachePathFor(projectId);
   }
   /**
    * 判定 TENDER_DOCUMENT 阶段附件是否为「采购文件」主文件（开标时间/概况/获取时间的提取来源）。
