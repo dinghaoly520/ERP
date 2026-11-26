@@ -1296,6 +1296,30 @@ test("调用方取消：停止重取，保持 AbortError", async () => {
   );
   assert.equal(state.calls, 0);
 });
+
+test("重取遇到瞬时故障（504）：等一个间隔再试，不算任务失败", async () => {
+  const { d, state } = deps([json(504, { statusCode: 504, code: "UPSTREAM_TIMEOUT", error: "后端响应超时" }), json(200, { status: "done", result: { ok: 4 } })]);
+  assert.deepEqual(await resolvePendingBody({ pending: true, jobId: "j1" }, { gapMs: 5 }, d), { ok: 4 });
+  assert.deepEqual(state.sleeps, [5]);
+});
+
+test("网络错误同样算瞬时故障", async () => {
+  let calls = 0;
+  const d = {
+    fetchJob: async () => { calls += 1; if (calls === 1) throw new ApiError(0, "NETWORK_ERROR", "网络异常或请求超时，请检查网络"); return json(200, { status: "done", result: { ok: 5 } }); },
+    sleep: async () => undefined,
+    now: () => 0,
+  };
+  assert.deepEqual(await resolvePendingBody({ pending: true, jobId: "j1" }, {}, d), { ok: 5 });
+});
+
+test("瞬时故障连续三次：抛出最后那个错误", async () => {
+  const { d } = deps([json(502, { statusCode: 502, code: "UPSTREAM_UNAVAILABLE", error: "后端服务未启动" })]);
+  await assert.rejects(
+    () => resolvePendingBody({ pending: true, jobId: "j1" }, { gapMs: 1 }, d),
+    (err: unknown) => err instanceof ApiError && err.status === 502 && err.message === "后端服务未启动",
+  );
+});
 ```
 
 封装层（替换全局 `fetch`，做法同 `lib/api/project-management.test.ts`）`pm-pending.test.ts`——钉住 202 的判定、重取地址与取消信号，这三样只有源码正则是查不出来的：
@@ -1364,12 +1388,15 @@ Expected: FAIL，找不到 `./pm-pending-core.ts` 与 `./pm-pending`。
 - [ ] **Step 3: 实现**
 
 - `pm-pending-core.ts` 只放纯逻辑，依赖全部经 `deps` 注入（不 import `apiFetch`，便于单测）。循环：先查 `signal.aborted`（为真抛 `new DOMException('Aborted', 'AbortError')`）→ `fetchJob(jobId, signal)` → 404 且 `code === 'PM_JOB_NOT_FOUND'` 抛 `new ApiError(404, 'PM_JOB_LOST', '处理被中断，请重试')` → 其他非 2xx 抛 `toApiError(res)` → 体里 `status === 'done'` 返回 `result` → 否则超过截止时刻抛 `new ApiError(0, 'PM_PENDING_TIMEOUT', '处理时间过长，后台仍在执行，请稍后刷新查看结果')`，没超就 `sleep(gapMs)` 再来。截止时刻 = 开始时 `now()` + `maxWaitMs`。
+- 瞬时故障（2026-11-26 控制方补充）：重取请求以 502 / 503 / 504 失败，或因网络错误根本没拿到响应（`fetchJob` 抛出 `status` 为 0 的 `ApiError`）时，不算任务失败——等一个间隔再试；连续 3 次仍是瞬时故障、或已过截止时刻，才把最后那个错误抛出去。其余失败（4xx、500、401 等）是任务自己的结局，立即抛出。为什么要分：重取要跨好几分钟，门户代理偶发超时或断网不该让一次终将成功的操作报失败；重取地址走的是门户代理默认的 15 秒档，长轮询默认 10 秒。
 - `pm-pending.ts`：`fetchJob` 用 `apiFetch(`${API_BASE}/project-management/pending-jobs/${jobId}`, { credentials: 'include', signal })`；`API_BASE` 与 `lib/api/project-management.ts` 同口径（`process.env.NEXT_PUBLIC_API_BASE_URL ?? '/api'`）。`pollPendingJob(jobId, opts)` 就是这套 `deps` 下的重取循环。`parseJsonWithPending`：`response.status === 202` 时解析出单号并走重取；非 2xx 抛 `toApiError(response, '请求失败，请稍后重试。')`；否则 `response.json()`。`resolvePending`：`isPendingBody` 为真就走重取，否则原样返回。`postJsonWithPending` = `apiFetch(url, init)` 后交给 `parseJsonWithPending`。
 
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/tsx --test "src/lib/api/pm-pending*.test.ts"`
-Expected: PASS，核心 6 个用例、封装 5 个用例。
+Expected: PASS，核心 9 个用例、封装 5 个用例。
+
+Task 10 的跨任务约束（来自任务 6、8、9 的评审）：重取地址不带尾斜杠——操作日志的排除正则 `[^/]+$` 吃的是 `req.path`，带尾斜杠对不上、轮询就会一条条进操作日志；「处理被中断」只认 404 且 `code === 'PM_JOB_NOT_FOUND'`（单号格式不对是 400 `Bad Request`、路由不存在是 `Not Found`，都不算）；`extractTenderFields` 的返回值在被条件写入挡下时仍是机器提取值，封装层只负责原样交回，消费点在任务 11–12 处理。
 
 - [ ] **Step 5: 提交**
 
