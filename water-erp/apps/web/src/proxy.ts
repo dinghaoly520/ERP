@@ -52,6 +52,9 @@ const UPSTREAM_SLOW_PATH_EXACT = [
 // 家族补全——项目管理详情面板的文件分析/步骤分析/需求立项表解析/AI 字段识别/供应商推荐/
 // 拟定供应商核对等全是同步 LLM/文档解析（动态 :id 路径，精确列表够不着），此前全部吃
 // 15s 硬超时：标记完成后步骤分析冷生成 >15s 即被 504。入 120s 慢路径档。
+// 2026-11-25：项目管理慢接口已转后台（spec 2026-11-25-pmi-heavy-endpoints-pending-design）——
+// 请求限时等不到即回 202、前端凭单号重取。下列项目管理档位只在机制失效时兜底。
+// 附件上传与「标记完成」仍走 15s 快速档，靠后端限时返回保证不超时。
 const UPSTREAM_SLOW_PATH_SUFFIXES = [
   '/attachment-ai-polish',
   '/generate-summary',
