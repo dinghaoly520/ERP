@@ -65,4 +65,9 @@ describe('行格式', () => {
     expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0 })).toBe('[req=7f3a9c12] 匿名');
     expect(formatLogContextTag(undefined)).toBe('');
   });
+
+  it('上下文段里的门户与 IP 有长度上限（来自请求头，匿名可控）：门户 32 字、IP 64 字', () => {
+    expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, portal: 'p'.repeat(40), ip: 'i'.repeat(80) }))
+      .toBe(`[req=7f3a9c12] 匿名@${'p'.repeat(32)}…[截断] ${'i'.repeat(64)}…[截断]`);
+  });
 });

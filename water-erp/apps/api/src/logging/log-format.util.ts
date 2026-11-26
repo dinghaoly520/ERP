@@ -12,6 +12,15 @@ const ANONYMOUS_LABEL = '匿名';
 const CONTROL_CHARS_EXCEPT_LF_TAB = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 /**
+ * 上下文段里门户标签与 IP 的长度上限。这两项取自请求头（X-Portal、X-Forwarded-For），匿名可控，
+ * 不设上限时一个约 16KB 的头会跟着行首出现在该请求的每一行日志里。
+ * IP 取 64：带括号与端口的 IPv6 是最长的合法形态，不到 50 字，够用。
+ * 身份段不设上限——它来自已验签的令牌，供应商账号是公司名，本来就可能较长。
+ */
+const PORTAL_LABEL_MAX = 32;
+const IP_MAX = 64;
+
+/**
  * 日志行首的时间：`YYYY-MM-DD HH:mm:ss.SSS`，取进程本地时区——与运维在机器上 `date`
  * 看到的钟点对得上，排查时不必再心算时差。各段手动补零而不用 toISOString：后者恒为 UTC。
  */
@@ -64,14 +73,15 @@ export function identityLabel(identity: LogIdentity | undefined): string {
 
 /**
  * 上下文段：`[req=请求号] 身份[@门户] [IP]`；WS 连接的行首是 `[ws=连接号]`。
- * 门户、IP 哪段没有就省略；没有上下文（启动阶段、定时任务）是空串，调用方直接拼接。
+ * 门户、IP 哪段没有就省略，超长按上限截断（见 `PORTAL_LABEL_MAX`、`IP_MAX`）；
+ * 没有上下文（启动阶段、定时任务）是空串，调用方直接拼接。
  */
 export function formatLogContextTag(ctx: LogContext | undefined): string {
   if (!ctx) return '';
-  // 门户与 IP 都取自请求头（X-Portal、X-Forwarded-For），内容随调用方，照样过一遍净化
+  // 门户与 IP 都取自请求头（X-Portal、X-Forwarded-For），内容随调用方：先净化，再按上限截断
   const portal = portalLabelZh(ctx.portal, ctx.source);
-  const who = identityLabel(ctx.identity) + (portal ? `@${singleLine(portal)}` : '');
-  const ip = ctx.ip ? ` ${singleLine(ctx.ip)}` : '';
+  const who = identityLabel(ctx.identity) + (portal ? `@${truncateString(singleLine(portal), PORTAL_LABEL_MAX)}` : '');
+  const ip = ctx.ip ? ` ${truncateString(singleLine(ctx.ip), IP_MAX)}` : '';
   const kind = ctx.kind === 'ws' ? 'ws' : 'req';
   return `[${kind}=${ctx.requestId}] ${who}${ip}`;
 }
