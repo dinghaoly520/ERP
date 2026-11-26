@@ -558,6 +558,24 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     }
     expect(out).toEqual([expect.stringMatching(/ INFO api shown\n$/), expect.stringMatching(/DEBUG api dev shown\n$/)]);
   });
+
+  it('LOG_LEVELS 设了但全无效：回退环境默认级别并告警（终审 I-1）', () => {
+    const saved = { env: process.env.NODE_ENV, levels: process.env.LOG_LEVELS };
+    try {
+      process.env.LOG_LEVELS = 'nope,alsonope';
+      delete process.env.NODE_ENV;
+      expect(resolveLogLevels()).toEqual(['log', 'error', 'warn', 'debug', 'verbose', 'fatal']);
+      process.env.NODE_ENV = 'production';
+      expect(resolveLogLevels()).toEqual(['log', 'warn', 'error', 'fatal']);
+      expect(out).toEqual([
+        '[AppLogger] WARN LOG_LEVELS 里没有有效级别（nope,alsonope）——回退环境默认级别\n',
+        '[AppLogger] WARN LOG_LEVELS 里没有有效级别（nope,alsonope）——回退环境默认级别\n',
+      ]);
+    } finally {
+      if (saved.env === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = saved.env;
+      if (saved.levels === undefined) delete process.env.LOG_LEVELS; else process.env.LOG_LEVELS = saved.levels;
+    }
+  });
 });
 ```
 
@@ -572,7 +590,7 @@ Expected: `Test suite failed to run`，`Cannot find module './app-logger'`。
 
 - [ ] **Step 4: 跑，确认 GREEN**
 
-Run: 同 Step 2。Expected: `Tests: 9 passed`。
+Run: 同 Step 2。Expected: `Tests: 11 passed`（终审后 I-1 回退两形态与 trace→verbose 钉映射共 2 条新用例）。
 
 - [ ] **Step 5: 接入两个进程入口**
 
