@@ -4,7 +4,8 @@
  *  - 提取段 extractStageAttachmentFields：解析正文、把识别到的字段经条件写入落库，在后台任务里跑。
  *
  * 文件里的 makeService / FILE / internals / armTenderExtract / inMemoryRow 供在同一文件里
- * 追加的用例复用。
+ * 追加的用例复用。末尾的「extractTenderFields 落库」是「AI 提取」的落库用例（同一个条件写入器），
+ * 也借这些工厂与替身。
  */
 import { Logger } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
@@ -301,5 +302,56 @@ describe('采购文件文本缓存路径', () => {
   it('getTenderTextCachePath 先建目录，再返回同一个路径', () => {
     expect(getTenderTextCachePath('pm-01')).toBe(tenderTextCachePathFor('pm-01'));
     expect(mkdirMock).toHaveBeenCalledWith('/tmp/project-management-cache', { recursive: true });
+  });
+});
+
+describe('extractTenderFields 落库', () => {
+  // 命中文本缓存：readFile 回正文，就不去找附件、不读文档。fs 替身是模块级的，设了实现要自己还原，
+  // 否则会漏到别的 describe
+  beforeEach(() => {
+    readFileMock.mockResolvedValue(TEXT);
+  });
+  afterEach(() => {
+    // 还原成模块级的默认实现（回「成功、无返回值」）；替身按真实 readFile 的签名定型，不收 undefined
+    (readFileMock as jest.Mock).mockResolvedValue(undefined);
+  });
+
+  it('字段没被人动过 → 照写，并联动投标项目', async () => {
+    const { service, prisma } = makeService();
+    const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+    const sync = armTenderExtract(service);
+    await service.extractTenderFields('pm-01');
+    expect(row).toMatchObject({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00' });
+    expect(sync).toHaveBeenCalledWith('pm-01', '2027-01-01 09:00');
+  });
+
+  it('计算期间被人工改过的开标时间不写，联动也不做', async () => {
+    const { service, prisma } = makeService();
+    const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+    const sync = armTenderExtract(service, () => { row.bidOpeningTime = '人工确认的时间'; });
+    await service.extractTenderFields('pm-01');
+    expect(row).toMatchObject({ projectOverview: '机器概况', bidOpeningTime: '人工确认的时间' });
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  // —— 以下是简报之外补的用例：落库条件里另一半（dryRun 不落库），以及条件写入带来的项目状态闸 ——
+
+  it('dryRun（变更弹窗预填）→ 只返回提取值，不落库、不联动', async () => {
+    const { service, prisma } = makeService();
+    inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+    const sync = armTenderExtract(service);
+    const r = await service.extractTenderFields('pm-01', undefined, true);
+    expect(r).toEqual({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00' });
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('识别期间项目已归档 → 一步都不写，也不联动', async () => {
+    const { service, prisma } = makeService();
+    const row = inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
+    const sync = armTenderExtract(service, () => { row.status = 'ARCHIVED'; });
+    await service.extractTenderFields('pm-01');
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    expect(sync).not.toHaveBeenCalled();
   });
 });

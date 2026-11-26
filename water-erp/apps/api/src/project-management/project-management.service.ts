@@ -1044,6 +1044,10 @@ export class ProjectManagementService {
   /**
    * 从已上传的采购文件重新提取 projectOverview / bidOpeningTime。
    * 用于上传时解析失败、用户手动触发重新提取的场景。
+   * 限时等不到会整个转后台（@PmiPending）：请求先返回、识别还在跑，期间用户可能已经手填或确认了字段，所以：
+   *  - 落库走条件写入（ExtractedFieldWriter）：只写自任务开始执行以来没被改过的字段；项目已不可变更
+   *    （已归档、已终止、在回收站）时一步不写；
+   *  - 开标时间确实写进去了才联动投标项目。
    */
   async extractTenderFields(itemId: string, field?: string, dryRun = false) {
     // 提前获取采购方式，用于适配不同采购方式的提取逻辑
@@ -1052,6 +1056,8 @@ export class ProjectManagementService {
       select: { procurementMethod: true },
     });
     const procurementMethod = itemMeta?.procurementMethod ?? undefined;
+    // 基线在任何慢步骤之前拍；dryRun 不落库，不必拍
+    const writer = dryRun ? null : await ExtractedFieldWriter.start(this.prisma, itemId);
 
     const cachePath = getTenderTextCachePath(itemId);
     let text: string;
@@ -1129,9 +1135,11 @@ export class ProjectManagementService {
 
     // dryRun（2026-11-11 变更体系）：只返回提取值不落库——变更弹窗 AI 预填用，登记时统一留痕
     if (!dryRun && Object.keys(updateData).length > 0) {
-      await this.prisma.projectManagementItem.update({ where: { id: itemId }, data: updateData });
-      // 开标时间一致性（2026-11-09 用户裁定）：AI 提取落库后同步当前轮开标前 BidProject
-      if (updateData.bidOpeningTime) {
+      const applied = await writer!.update(updateData);
+      // 开标时间一致性（2026-11-09 用户裁定）：AI 提取落库后同步当前轮开标前 BidProject。
+      // 识别期间开标时间被人工改过的，写入会被条件写入挡下——没写进去就不联动，
+      // 否则投标项目的开标与截止时间仍会被机器值改掉
+      if (applied.includes('bidOpeningTime')) {
         await this.syncBidProjectOpeningFromPmi(itemId, updateData.bidOpeningTime);
       }
     }
