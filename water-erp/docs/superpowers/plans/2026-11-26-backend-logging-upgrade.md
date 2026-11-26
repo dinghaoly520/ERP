@@ -875,6 +875,9 @@ describe('明文开关与按路由敏感键（2026-11-26 日志完善）', () =>
     expect(preview).toBe('{"phone":"13812341234","idCard":"5101021990');
     expect((maskPiiForReader({ _truncated: true, preview }) as { preview: string }).preview).toBe('{"phone":"138****1234","idCard":"510102****1990');
     expect((maskPiiForReader({ _truncated: true, preview: '{"code":"654321","note":"x' }, new Set(['code'])) as { preview: string }).preview).toBe('{"code":"***","note":"x');
+    // R13：凭证键在预览里的数字形态也要盖（存量库有明文数字 code）；数字形态的 PII 键不受影响
+    expect((maskPiiForReader({ _truncated: true, preview: '{"code":654321,"note":"x' }, new Set(['code'])) as { preview: string }).preview).toBe('{"code":"***","note":"x');
+    expect((maskPiiForReader({ _truncated: true, preview: '{"phone":13812341234}' }, new Set(['code'])) as { preview: string }).preview).toBe('{"phone":13812341234}');
   });
 });
 ```
@@ -888,7 +891,7 @@ Expected: 前两个 `Cannot find module`；第三个 `Test suite failed to run`�
 
 `sensitive-routes.ts`：登记表照设计稿 6.8 的表逐行写；路径比较前先归一（补 `/api` 前缀、去结尾斜杠），带 `:参数` 的规则转成正则（每段 `[^/]+`）匹配。
 
-`sanitize.util.ts`：`sanitizeValue` 加 `opts`，凭证判断多一条 `opts?.extraCredentialKeys?.has(key.toLowerCase())`；个人信息四类只在 `maskPii` 为真时处理，默认值取 `piiMaskingEnabled()`；`sanitizeObject`、`sanitizeBody` 把 `opts` 传下去；`sanitizeQueryString` 多认一个 `extraCredentialKeys`。`bodyPreview` 对普通体做一次 `JSON.stringify` 后截断，对 `{ _truncated, preview }` 只截预览文本。`maskPiiForReader` 恒打码（不看环境变量）：普通体走 `sanitizeObject(body, { maskPii: true, extraCredentialKeys })`；截断体对预览文本按「键值对」处理——键命中个人信息或凭证的，值替换成同类掩码，值在结尾被截断、没有收尾引号的也要处理。掩码函数沿用现有的四个，它们对已掩码的值再算一次结果不变。
+`sanitize.util.ts`：`sanitizeValue` 加 `opts`，凭证判断多一条 `opts?.extraCredentialKeys?.has(key.toLowerCase())`；个人信息四类只在 `maskPii` 为真时处理，默认值取 `piiMaskingEnabled()`；`sanitizeObject`、`sanitizeBody` 把 `opts` 传下去；`sanitizeQueryString` 多认一个 `extraCredentialKeys`。`bodyPreview` 对普通体做一次 `JSON.stringify` 后截断，对 `{ _truncated, preview }` 只截预览文本。`maskPiiForReader` 恒打码（不看环境变量）：普通体走 `sanitizeObject(body, { maskPii: true, extraCredentialKeys })`；截断体对预览文本按「键值对」处理——键命中个人信息或凭证的，值替换成同类掩码，值在结尾被截断、没有收尾引号的也要处理。**凭证键在预览里的数字/布尔/null 形态同样盖成 `"key":"***"`（合法 JSON 片段）；PII 四类只盖字符串形态。**掩码函数沿用现有的四个，它们对已掩码的值再算一次结果不变。
 
 - [ ] **Step 4: 跑，确认 GREEN**
 
