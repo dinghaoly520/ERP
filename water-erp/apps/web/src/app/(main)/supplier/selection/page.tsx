@@ -743,6 +743,9 @@ export function SupplierSelectionPage({
   // 此注入只是把已定供应商提前放进「审核候选」名单，用户仍可增删调整或另选）。
   // 供应商名来源：awardedSupplier > 采购文件编写草稿 > 后端提取；
   // 注入时用名称到供应商库查真实 ID，确保后续发送通知能命中关联账户。
+  // 后端提取可能转后台、晚几分钟才回来（2026-11-25）：这期间名单被用户动过（本 effect 因 shortlist
+  // 变化重跑，上一次的 alive 置假）或换了项目，提取结果作废；写入时名单已非空也不覆盖——否则会把
+  // 用户等待期间手动加的供应商整份抹掉
   const directInjectDone = useRef(false);
   useEffect(() => {
     if (directInjectDone.current) return;
@@ -750,6 +753,7 @@ export function SupplierSelectionPage({
     if (!project) return;
     if (shortlist.size > 0) return; // 会话已恢复，不覆盖
 
+    let alive = true;
     // 用供应商名称到库中解析真实 id（用 search 精确检索，避免 pageSize 截断漏配）
     const resolveSupplier = async (name: string): Promise<{ id: string; name: string } | null> => {
       try {
@@ -764,12 +768,13 @@ export function SupplierSelectionPage({
     const inject = async (name: string) => {
       directInjectDone.current = true;
       const resolved = await resolveSupplier(name);
+      if (!alive) return;
       // 命中真实供应商 → 用真实 id（可发通知）；未命中 → 保留名称 + 虚构 id（发通知会提示未找到）
       const sid = resolved?.id ?? `direct-${project.id}`;
       const displayName = resolved?.name ?? name;
       const m = new Map<string, { item: SupplierRecommendation; note: string }>();
       m.set(sid, { item: { supplierId: sid, name: displayName, matchScore: 100, reason: '直接采购已定供应商', activeProjects: 1 }, note: '' });
-      setShortlist(m);
+      setShortlist((prev) => (prev.size > 0 ? prev : m));
     };
 
     (async () => {
@@ -793,11 +798,13 @@ export function SupplierSelectionPage({
       if (tenderStage?.attachments?.length) {
         try {
           const result: any = await extractTenderFields(project.id);
+          if (!alive) return;
           const name = result?.awardedSupplier?.trim();
           if (name) await inject(name);
         } catch {}
       }
     })();
+    return () => { alive = false; };
   }, [isDirect, project?.id, shortlist.size]);
 
   // 输入状态变化时持久化到 localStorage（跳过首次渲染，避免覆盖恢复的状态）
@@ -861,11 +868,15 @@ export function SupplierSelectionPage({
   useEffect(() => { if (!projectId) { setProjectDetail(null); return; } getBidProjectDetail(projectId).then(setProjectDetail).catch(() => setProjectDetail(null)); }, [projectId]);
 
   // 加载项目文件分析上下文（用于 AI 润色 + 供应商要求预填；步骤 1 即加载）
+  // 分析可能转后台、晚几分钟才回来（2026-11-25）：这期间重置或换了项目（本 effect 重跑，上一次的
+  // alive 置假），晚到的上下文不写——那是别的项目的摘要，写进去会把后面的 AI 匹配、润色带偏
   useEffect(() => {
     if (!project?.id || fileContextLoaded) return;
     setFileContextLoaded(true);
+    let alive = true;
     analyzeProjectManagementItem(project.id)
       .then((analysis) => {
+        if (!alive) return;
         const parts: string[] = [];
         // 项目基本信息
         if (project.title) parts.push(`项目名称：${project.title}`);
@@ -886,7 +897,8 @@ export function SupplierSelectionPage({
         }
         setFileAnalysisContext(parts.join('\n'));
       })
-      .catch(() => setFileAnalysisContext(''));
+      .catch(() => { if (alive) setFileAnalysisContext(''); });
+    return () => { alive = false; };
   }, [project?.id, fileContextLoaded, project?.title]);
   const selectedProject = useMemo(() => projects.find(p => p.id === projectId), [projects, projectId]);
 

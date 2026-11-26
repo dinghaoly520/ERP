@@ -169,6 +169,22 @@ export function CreateProjectDialog({
     }
   }, [isOpen]);
 
+  // 文件解析与 AI 识别可能转后台、晚几分钟才回来（2026-11-25）。结果只属于发起它的那一次打开：弹窗
+  // 关掉（含卸载）时作废并停止上传与重取——否则关掉重开后，上一次的解析结果会写进新一次的表单
+  //（带着旧附件直接跳到对比页）
+  const sessionSeqRef = useRef(0);
+  const sessionAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    // 这次打开内的解析共用一个取消信号：需求、立项两份同时解析时，关弹窗两条都停
+    sessionAbortRef.current = new AbortController();
+    return () => {
+      sessionSeqRef.current += 1;
+      sessionAbortRef.current?.abort();
+      sessionAbortRef.current = null;
+    };
+  }, [isOpen]);
+
 
   if (!isOpen) {
     return null;
@@ -235,6 +251,9 @@ export function CreateProjectDialog({
   const handleExtractDemand = async () => {
     if (demandFiles.length === 0) return;
 
+    // 这次打开的序号与取消信号：弹窗关掉时序号前进、上传与重取随之取消
+    const session = sessionSeqRef.current;
+    const controller = sessionAbortRef.current ?? new AbortController();
     setUpPct(0);
     setExtractingDemand(true);
     setErrorMessage(null);
@@ -247,25 +266,30 @@ export function CreateProjectDialog({
       for (let i = 0; i < demandFiles.length; i++) {
         const result = await extractDemandFields(demandFiles[i], {
           onProgress: (l, t) => setUpPct(Math.round(((i + (t > 0 ? l / t : 0)) / demandFiles.length) * 100)),
+          signal: controller.signal,
         });
         merged = mergeFieldsFill(merged, result.fields as Record<string, unknown>) as DemandFields;
         atts.push(result.attachment);
         texts.push(result.extractedText);
       }
+      if (session !== sessionSeqRef.current) return; // 弹窗已关：结果不写
       setDemandFields(merged);
       setDemandAttachments(atts);
       setDemandExtractedText(texts.join('\n\n'));
       setDemandExtracted(true);
     } catch (error) {
+      if (session !== sessionSeqRef.current) return; // 已作废（含取消）：不报错
       setErrorMessage(error instanceof Error ? error.message : '需求文件解析失败，请稍后重试。');
     } finally {
-      setExtractingDemand(false);
+      if (session === sessionSeqRef.current) setExtractingDemand(false);
     }
   };
 
   const handleExtractInitiation = async () => {
     if (initiationFiles.length === 0) return;
 
+    const session = sessionSeqRef.current;
+    const controller = sessionAbortRef.current ?? new AbortController();
     setUpPct(0);
     setExtractingInitiation(true);
     setErrorMessage(null);
@@ -277,11 +301,13 @@ export function CreateProjectDialog({
       for (let i = 0; i < initiationFiles.length; i++) {
         const result = await extractInitiationFields(initiationFiles[i], {
           onProgress: (l, t) => setUpPct(Math.round(((i + (t > 0 ? l / t : 0)) / initiationFiles.length) * 100)),
+          signal: controller.signal,
         });
         merged = mergeFieldsFill(merged, result.fields as unknown as Record<string, unknown>);
         atts.push(result.attachment);
         texts.push(result.extractedText);
       }
+      if (session !== sessionSeqRef.current) return; // 弹窗已关：结果不写
       setInitiationFields({
         requesterName: String(merged.requesterName ?? ''),
         requesterDepartment: String(merged.requesterDepartment ?? ''),
@@ -298,21 +324,27 @@ export function CreateProjectDialog({
       setInitiationExtractedText(texts.join('\n\n'));
       setInitiationExtracted(true);
     } catch (error) {
+      if (session !== sessionSeqRef.current) return; // 已作废（含取消）：不报错
       setErrorMessage(error instanceof Error ? error.message : '立项文件解析失败，请稍后重试。');
     } finally {
-      setExtractingInitiation(false);
+      if (session === sessionSeqRef.current) setExtractingInitiation(false);
     }
   };
 
   const handleAiIdentify = async (fieldName: string, documentText: string) => {
+    // 识别没有取消信号（封装不收）：弹窗关掉后晚到的结果同样按序号丢弃
+    const session = sessionSeqRef.current;
     setAiLoading(fieldName);
     try {
       const candidates = await aiIdentifyField(fieldName, documentText, 3);
+      if (session !== sessionSeqRef.current) return; // 弹窗已关：结果不写
       setAiCandidates((prev) => ({ ...prev, [fieldName]: candidates }));
     } catch {
+      if (session !== sessionSeqRef.current) return; // 已作废：不报错
       setErrorMessage('AI 识别失败，请手动填写。');
     } finally {
-      setAiLoading(null);
+      // 只收自己那颗转圈：期间点了别的字段的识别，那一颗还在转
+      if (session === sessionSeqRef.current) setAiLoading((prev) => (prev === fieldName ? null : prev));
     }
   };
 
@@ -551,6 +583,8 @@ export function CreateProjectDialog({
     );
   };
 
+  /* eslint-disable react-hooks/refs -- 本函数在渲染期被调用，闭包里带着「AI 识别」处理函数，校验器据此按「渲染期读 ref」
+     报错；实际只有点击后 handleAiIdentify 才读会话序号（2026-11-25） */
   const renderFieldComparison = () => (
     <div className="space-y-5 pb-[1.7rem]">
       {renderProcurementMethodSelector()}
@@ -703,7 +737,7 @@ export function CreateProjectDialog({
         ))}
     </div>
   );
-
+  /* eslint-enable react-hooks/refs */
 
   const getSelectedFieldValue = (fieldName: string, fallbackValue: string | number): string | number => {
     const comparison = fieldComparisons.find(c => c.fieldName === fieldName);

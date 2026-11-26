@@ -37,7 +37,7 @@ import {
 import { confirmDialog } from '@/components/catalog/confirm-dialog';
 import { pendingScheduledDuplicateLines } from '@/lib/notice/schedule';
 import { mapProcurementMethodToTenderType } from '@/lib/tender-write/procurement-method-map';
-import { buildPrefillFromProject } from '@/lib/tender-write/prefill-from-project';
+import { buildPrefillFromProject, mergeIfUntouched } from '@/lib/tender-write/prefill-from-project';
 import {
   getAnnouncementFields,
   createEmptyAnnouncementDraft,
@@ -175,6 +175,10 @@ const inputCls =
  *  常量为 10 分钟：运算按毫秒保持精确（原按小时换算会出现 0.1667 之类小数），展示走 DEADLINE_GAP_LABEL。 */
 /** 间隔展示标签：小于 1 小时显示分钟、不小于 1 小时显示小时 */
 const DEADLINE_GAP_LABEL = formatDurationCn(BID_DEADLINE_BEFORE_OPENING_MS);
+
+/** 无缓存时整屏等采购文件解析的上限（2026-11-25）：解析转后台后最长可等 20 分钟，向导不能转圈
+ *  那么久——两分钟，与改造前代理档同量级；到点就放开向导（当初 504 后也是这样），这次不带解析字段 */
+const PARSE_MAX_WAIT_MS = 120_000;
 
 /**
  * 把公告 draft + 项目数据映射成「信息发布」渲染器与后端 createFromAnnouncement
@@ -743,6 +747,27 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, project?.id, initialCategory, !!initialDraftPatch]);
 
+  // 采购文件解析可能转后台、晚几分钟才回来（2026-11-25）。结果只属于发起它的那一次打开：向导关掉、
+  // 换项目或重新打开时作废并停止重取——否则旧项目的解析字段会并进新打开的草稿。依赖与下方打开
+  // 流程的 effect 保持一致，两者总是一起重跑：先作废上一次的，再开始这一次的。
+  const parseSeqRef = useRef(0);
+  const parseAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!isOpen || !project) return;
+    return () => {
+      parseSeqRef.current += 1;
+      parseAbortRef.current?.abort();
+      parseAbortRef.current = null;
+    };
+  }, [isOpen, project, cacheSynced]);
+  /** 发起一次解析：取这一次的取消信号；isStale() 为真说明这次打开已作废，结果不写 */
+  const beginParse = () => {
+    const controller = new AbortController();
+    parseAbortRef.current = controller;
+    const seq = parseSeqRef.current;
+    return { signal: controller.signal, isStale: () => seq !== parseSeqRef.current };
+  };
+
   // 打开时：确定 tenderType + 构造预填 draft + 解析 .docx
   /* eslint-disable react-hooks/set-state-in-effect -- 弹窗打开时重置表单值，符合模态惯例 */
   useEffect(() => {
@@ -821,15 +846,21 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       setSunshineOn(cachedWiz.sunshineOn ?? false);
       setSunshineConfig(cachedWiz.sunshineConfig ?? null);
       setLoading(false);
+      // 请求发出时的草稿：解析晚到时只写这期间没动过的字段（用户这期间改过的、清空的保留）
+      const restored = healedCache.draft;
       // 后台 .docx 解析仅作增量（日期类字段归一——中文原文并入 datetime-local 会被浏览器静默丢弃）
-      parseAnnouncementFields(project.id)
+      const parse = beginParse();
+      parseAnnouncementFields(project.id, { signal: parse.signal })
         .then((parsed) => {
-          if (!parsed?.fields) return;
+          // 这次打开已作废（向导关了、换了项目、重新打开）：结果不写
+          if (parse.isStale() || !parsed?.fields) return;
           const nf = normalizeParsedDateFields(parsed.fields, tt, (cachedWiz.category as AnnouncementCategory) ?? initialCategory);
           // 权威值生效时不让 docx 原文时间回盖（基本信息才是唯一权威；原文与权威不一致正说明
           // 基本信息被手改过——同步优先于异步合并生效）
           if (pmiOpening) { delete nf.procurementTime; delete nf.bidOpeningTime; }
-          setDraft((prev) => prev ? ({ ...(prev as any), ...nf }) : prev);
+          setDraft((prev) => (prev
+            ? (mergeIfUntouched(prev as unknown as Record<string, string>, restored, nf) as unknown as AnnouncementDraft)
+            : prev));
         }).catch(() => {});
       return;
     }
@@ -1086,10 +1117,13 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       return;
     }
 
-    // ★ Async: .docx 解析仅作额外字段叠加（采购公告路径；日期类归一防中文原文静默覆盖 ISO 预填）
-    parseAnnouncementFields(project.id)
+    // ★ Async: .docx 解析仅作额外字段叠加（采购公告路径；日期类归一防中文原文静默覆盖 ISO 预填）。
+    // 整屏等待最多到 PARSE_MAX_WAIT_MS；这次打开已作废（向导关了、换了项目、重新打开）时结果不写、
+    // loading 也不动——它归新的那一次打开管
+    const parse = beginParse();
+    parseAnnouncementFields(project.id, { signal: parse.signal, maxWaitMs: PARSE_MAX_WAIT_MS })
       .then((parsed) => {
-        if (!parsed?.fields) return;
+        if (parse.isStale() || !parsed?.fields) return;
         const nf = normalizeParsedDateFields(parsed.fields, tt, procCat);
         // 权威值生效时不让 docx 原文时间回盖（同缓存恢复路径口径）
         if (pmiOpening) { delete nf.procurementTime; delete nf.bidOpeningTime; }
@@ -1100,7 +1134,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
         );
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => { if (!parse.isStale()) setLoading(false); });
   }, [isOpen, project, cacheSynced]);
   /* eslint-enable react-hooks/set-state-in-effect */
 

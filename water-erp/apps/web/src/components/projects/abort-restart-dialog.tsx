@@ -16,7 +16,7 @@
  * 终止分支不在本组件内做——onRequestTerminate 唤起面板既有终止对话框。
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, CheckCircle2, FileUp, Loader2, RefreshCw, Sparkles, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal, NeuSelect } from '@/components/workbench';
@@ -135,6 +135,20 @@ export function AbortRestartDialog({
     }
   }, [isOpen, item, currentRoundBidProjectId]);
 
+  // 文件解析与 AI 识别可能转后台、晚几分钟才回来（2026-11-25）。结果只属于发起它的那一次打开：关弹窗
+  // 或换项目时作废并停止上传与重取——否则上一次的结果会写进重开后的表单（换项目时是别的项目的信息）
+  const sessionSeqRef = useRef(0);
+  const sessionAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    sessionAbortRef.current = new AbortController();
+    return () => {
+      sessionSeqRef.current += 1;
+      sessionAbortRef.current?.abort();
+      sessionAbortRef.current = null;
+    };
+  }, [isOpen, item.id]);
+
   // Step2 新轮阶段预览：按方式模板从起点截取到末尾
   const previewStages = useMemo(() => {
     const tpl = PROCUREMENT_METHOD_STAGES[method as keyof typeof PROCUREMENT_METHOD_STAGES] ?? [];
@@ -154,13 +168,17 @@ export function AbortRestartDialog({
 
   /** 上传新文件并解析（extract-* 端点纯解析零落库）：非空字段覆盖进信息确认表单 */
   const handleUploadExtract = async (file: File) => {
+    // 这次打开的序号与取消信号：关弹窗或换项目时序号前进、上传与重取随之取消
+    const session = sessionSeqRef.current;
+    const controller = sessionAbortRef.current ?? new AbortController();
     setUpPct(0);
     setUploading(true);
     try {
-      const progressOpts = { onProgress: (l: number, t: number) => setUpPct(t > 0 ? Math.round((l / t) * 100) : 0) };
+      const progressOpts = { onProgress: (l: number, t: number) => setUpPct(t > 0 ? Math.round((l / t) * 100) : 0), signal: controller.signal };
       const result = startStage === 'PROCUREMENT_DEMAND'
         ? await extractDemandFields(file, progressOpts)
         : await extractInitiationFields(file, progressOpts);
+      if (session !== sessionSeqRef.current) return; // 弹窗已关或已换项目：结果不写
       const f = result.fields as Record<string, unknown>;
       let count = 0;
       const put = (formKey: string, v: unknown, origin: unknown) => {
@@ -193,24 +211,30 @@ export function AbortRestartDialog({
       setAiCandidates({}); // 新文档 → 旧 AI 推荐作废
       toast.success(`已读取《${file.name}》${count > 0 ? `，更新 ${count} 项信息` : '（信息与当前一致）'}，请核对`);
     } catch (e) {
+      if (session !== sessionSeqRef.current) return; // 已作废（含取消）：不提示
       toast.error(e instanceof Error ? e.message : '文件解析失败，请重试');
     } finally {
-      setUploading(false);
+      if (session === sessionSeqRef.current) setUploading(false);
     }
   };
 
   /** AI 识别（同新建弹窗）：从上传文档原文识别指定字段，出 AI 推荐候选 */
   const handleAiIdentify = async (formKey: string, aiKey: string) => {
     if (!extractedText) { toast.error('请先上传并解析文件，再使用 AI 识别'); return; }
+    // 识别没有取消信号（封装不收）：关弹窗或换项目后晚到的结果同样按序号丢弃
+    const session = sessionSeqRef.current;
     setAiLoadingField(formKey);
     try {
       const candidates = await aiIdentifyField(aiKey, extractedText, 3);
+      if (session !== sessionSeqRef.current) return; // 弹窗已关或已换项目：结果不写、不提示
       setAiCandidates((prev) => ({ ...prev, [formKey]: candidates }));
       if (!candidates?.length) toast.info('AI 未从文档中识别到该项内容，请手动填写');
     } catch {
+      if (session !== sessionSeqRef.current) return; // 已作废：不提示
       toast.error('AI 识别失败，请手动填写');
     } finally {
-      setAiLoadingField(null);
+      // 只收自己那颗转圈：期间点了别的字段的识别，那一颗还在转
+      if (session === sessionSeqRef.current) setAiLoadingField((prev) => (prev === formKey ? null : prev));
     }
   };
 

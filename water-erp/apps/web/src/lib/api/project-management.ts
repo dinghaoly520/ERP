@@ -9,7 +9,7 @@ import type {
   FieldComparison,
 } from '@/lib/types/project-management';
 import { apiFetch } from './api-fetch';
-import { parseJsonWithPending, resolvePending } from './pm-pending';
+import { parseJsonWithPending, resolvePending, type PendingPollOptions } from './pm-pending';
 import { trackStageExtraction } from './pmi-extraction-tracker';
 import { api } from '../api';
 
@@ -69,9 +69,10 @@ export type InitiationFields = {
 /**
  * 解析响应体。慢接口在等待上限内没跑完时回 `202 { pending: true, jobId }`，这里凭单号重取到结果
  * 才返回，调用方不用改（pm-pending.ts）；新增走 apiFetch 的封装一律用它解析。
+ * opts（取消信号、总时长上限）只作用于重取：首次请求发出后拦不住，转后台后的重取才停。
  */
-async function parseJsonResponse<T>(response: Response): Promise<T> {
-  return parseJsonWithPending<T>(response);
+async function parseJsonResponse<T>(response: Response, opts?: PendingPollOptions): Promise<T> {
+  return parseJsonWithPending<T>(response, opts);
 }
 
 export function buildProjectManagementCreatePayload(fields: InitiationFields) {
@@ -294,6 +295,7 @@ export async function updateProjectStage(
   projectId: string,
   stageKey: ProjectWorkflowStageKey,
   payload: { status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED'; round?: number; note?: string; confirmedThreshold?: number; waiveArchiveGate?: boolean; directOverview?: string; directOpeningTime?: string },
+  opts?: PendingPollOptions,
 ) {
   const response = await apiFetch(`${API_BASE}/project-management/${projectId}/stages/${stageKey}`, {
     method: 'PATCH',
@@ -314,7 +316,7 @@ export async function updateProjectStage(
       throw new Error(`更新阶段失败（${response.status}）`);
     }
   }
-  return parseJsonResponse(response);
+  return parseJsonResponse(response, opts);
 }
 
 export type ExtractedInfo = {
@@ -550,6 +552,7 @@ export async function analyzeDirectProcurement(
   projectId: string,
   round?: number,
   timeoutMs = 180_000,
+  opts?: PendingPollOptions,
 ): Promise<{ projectOverview: string; bidOpeningTime: string; filesAnalyzed: string[]; filesFailed: string[]; cached?: boolean }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs); // 兜底Abort（同 extractTenderFields）
@@ -561,7 +564,7 @@ export async function analyzeDirectProcurement(
       credentials: 'include',
       signal: controller.signal,
     });
-    return await parseJsonResponse(response);
+    return await parseJsonResponse(response, opts);
   } finally {
     clearTimeout(timer);
   }

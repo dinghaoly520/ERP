@@ -719,7 +719,30 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
   const [toolbarPos, setToolbarPos] = useState<{x:number;y:number}|null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
   const savedRangeRef = useRef<Range | null>(null);
-  const dismissAi = useCallback(() => { setAiPhase('idle'); setAiData(null); setToolbarPos(null); }, []);
+
+  // AI 请求的归属（2026-11-25）：润色可能转后台、晚几分钟才回来。每次请求取一个序号并持有一个取消
+  // 信号；关掉面板、关掉弹窗、发起新请求时序号前进并停止重取，回来的结果序号对不上就丢弃——否则
+  // 面板关掉后晚到的成功会把 aiPhase 置成 diff（aiData 已空、面板不渲染，划选从此失灵），或把旧
+  // 选区的润色写进新选区的对比视图，「确认应用」就把旧润色替换进新选区
+  const aiSeqRef = useRef(0);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  /** 作废在途的 AI 请求：序号前进，停止重取 */
+  const cancelAiRequests = useCallback(() => {
+    aiSeqRef.current += 1;
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+  }, []);
+  /** 发起一次 AI 请求：在途的那次随之作废；返回这一次的取消信号与「是否已作废」的判断 */
+  const beginAiRequest = useCallback(() => {
+    cancelAiRequests();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    const seq = aiSeqRef.current;
+    return { signal: controller.signal, isStale: () => seq !== aiSeqRef.current };
+  }, [cancelAiRequests]);
+  const dismissAi = useCallback(() => { cancelAiRequests(); setAiPhase('idle'); setAiData(null); setToolbarPos(null); }, [cancelAiRequests]);
+  // 关弹窗或卸载：在途的 AI 请求一律作废
+  useEffect(() => { if (!isOpen) return; return cancelAiRequests; }, [isOpen, cancelAiRequests]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -737,15 +760,35 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
 
   const openAiPanel = useCallback(() => {
     if (!aiData) return; setAiPhase('panel'); setAiData(p => p ? { ...p, suggesting: true } : null);
+    // 建议只往没动过的输入框里写：等待期间用户自己写了修改要求的，保留用户写的
+    const instructionAtRequest = aiData.instruction;
+    const request = beginAiRequest();
     postJsonWithPending<{ polished: string }>(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: aiData.selectedText, instruction: `请分析以下选中文字，给出一个简洁的修改方向建议（不超过30字）。不要只关注标点格式——着重分析语义表达、用词是否正式恰当、信息是否完整、逻辑是否连贯、是否与采购文件专业风格一致。直接输出建议，不要任何解释性文字。` }),
-    }).then((d) => setAiData(p => p ? { ...p, instruction: (d.polished || '').replace(/^建议[：:]\s*/, '').trim(), suggesting: false } : null)).catch(() => setAiData(p => p ? { ...p, suggesting: false } : null));
-  }, [aiData, projectId]);
+    }, { signal: request.signal }).then((d) => {
+      if (request.isStale()) return; // 面板已关或已被新的请求取代：结果不写
+      const suggestion = (d.polished || '').replace(/^建议[：:]\s*/, '').trim();
+      setAiData(p => p ? { ...p, instruction: p.instruction === instructionAtRequest ? suggestion : p.instruction, suggesting: false } : null);
+    }).catch(() => {
+      if (request.isStale()) return; // 已作废（含取消）：不收尾，转圈归新的请求或面板自己收
+      setAiData(p => p ? { ...p, suggesting: false } : null);
+    });
+  }, [aiData, projectId, beginAiRequest]);
 
   const handleAiPolish = useCallback(async () => {
-    if (!aiData || aiData.busy) return; setAiData(p => p ? { ...p, busy: true } : null);
-    try { const result = await postJsonWithPending<{ polished: string }>(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: aiData.selectedText, instruction: aiData.instruction || '优化文字表述' }) }); setAiData(p => p ? { ...p, busy: false, polishedText: result.polished } : null); setEditorVersion(v => v + 1); setAiPhase('diff'); } catch (e) { toast.error(e instanceof Error ? e.message : 'AI 修改失败'); setAiData(p => p ? { ...p, busy: false } : null); }
-  }, [aiData, projectId]);
+    if (!aiData || aiData.busy) return;
+    // 建议还在路上就提交了：建议随之作废，「分析中」的提示一并收掉
+    setAiData(p => p ? { ...p, busy: true, suggesting: false } : null);
+    const request = beginAiRequest();
+    try {
+      const result = await postJsonWithPending<{ polished: string }>(`${API_BASE}/project-management/${projectId}/attachment-ai-polish`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: aiData.selectedText, instruction: aiData.instruction || '优化文字表述' }) }, { signal: request.signal });
+      if (request.isStale()) return; // 面板已关或已被新的请求取代：结果不写
+      setAiData(p => p ? { ...p, busy: false, polishedText: result.polished } : null); setEditorVersion(v => v + 1); setAiPhase('diff');
+    } catch (e) {
+      if (request.isStale()) return; // 已作废（含取消）：不提示
+      toast.error(e instanceof Error ? e.message : 'AI 修改失败'); setAiData(p => p ? { ...p, busy: false } : null);
+    }
+  }, [aiData, projectId, beginAiRequest]);
 
   const confirmAiPolish = useCallback(() => {
     if (!aiData?.polishedText || !editorRef.current) return;
