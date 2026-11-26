@@ -2444,7 +2444,9 @@ set -euo pipefail
 API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api
 REAL=/home/asus/桌面/ERP/water-erp/apps/api/.env
 [ -f "$REAL" ] && /usr/bin/grep -qE '^DATABASE_URL=.*:54321/' "$REAL" && /usr/bin/grep -qE '^DIRECT_URL=.*:54321/' "$REAL" || { echo "DEV WRAPPER REFUSE: main .env does not point at :54321"; exit 1; }
-exec unshare -Urm bash -c 'set -e; mount --bind "$1" "$2"; cd "$(dirname "$2")"; exec "$@"' _ "$REAL" "$API/.env" "$@"
+exec unshare -Urm bash -c 'set -e; mount --bind "$1" "$2"; cd "$(dirname "$2")"; exec "${@:3}"' _ "$REAL" "$API/.env" "$@"
+# 注意 exec 必须是 "${@:3}"：内层 bash 的 "$@" 含 $1（REAL 的 .env 路径）与 $2，直接 exec "$@" 会试图「执行」.env 文件（无 x 位 → 权限不够）
+
 ```
 
 先让库自报身份，再做负对照：
