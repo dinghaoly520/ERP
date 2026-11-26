@@ -140,8 +140,10 @@ import { requestContextMiddleware } from './logging/request-context.middleware';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    // 通配写 '{*splat}'（不带前导斜杠）：Express 5 认的命名通配，Nest 会拼上全局前缀落到
-    // /api/{*splat}；设计稿的 '*' 是旧的无名通配，Express 5 的 path-to-regexp 已不认
-    consumer.apply(requestContextMiddleware).forRoutes('{*splat}');
+    // 写 '/'：Nest 拼上全局前缀后落到 Express 的挂载面是 /api/，同时覆盖裸 /api、/api/ 与更深路径，
+    // 每个请求只进一次。别的写法都漏裸 /api（app.controller 的 @Get() 同时服务 /api 与 /api/）：
+    // '{*splat}' 落成 /api/{*splat}；'*' 会被 Nest 的 LegacyRouteConverter 自动转换并打一条警告，
+    // 转换后同样要 /api/ 之后还有一段才命中。也别写两条，中间件会每请求跑两遍。
+    consumer.apply(requestContextMiddleware).forRoutes('/');
   }
 }
