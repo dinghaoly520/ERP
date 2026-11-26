@@ -2358,7 +2358,9 @@ wt_pids() { for p in $(pgrep -f "$API/dist/(main|ai-bid-analysis-worker)\.js"); 
 web_pids() { for p in $(pgrep -f 'next dev -p 3015|next-server'); do [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$WEB" ] && echo "$p"; done; }
 start_api() { (cd "$API" && PORT=4011 nohup setsid bash "$H/ns.sh" node "$API/dist/main.js" > "$H/api.log" 2>&1 &); }
 start_api; sleep 10          # 私有 API 重新起起来，这次走完再停
-(cd "$WEB" && API_ORIGIN=http://127.0.0.1:4011 nohup setsid ./node_modules/.bin/next dev -p 3015 > "$H/web.log" 2>&1 &)
+# NEXT_PUBLIC_WS_ORIGIN 必须用 localhost（页面在 localhost:3015）：写 127.0.0.1 时 WS 是跨站、
+# SameSite=Lax 的 token_web cookie 不随握手发出 → 网关逐个拒匿名连接、控制台 WS 错误刷屏（11-26 实跑踩过）
+(cd "$WEB" && API_ORIGIN=http://127.0.0.1:4011 NEXT_PUBLIC_WS_ORIGIN=http://localhost:4011 nohup setsid ./node_modules/.bin/next dev -p 3015 > "$H/web.log" 2>&1 &)
 sleep 15; curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://localhost:3015/login
 ```
 
@@ -2377,7 +2379,7 @@ Expected: `200`。Turbopack 在 worktree 里起不来（符号链接越出根目
 9. 展开「预检」那一行，参数里手机号是明文、`code` 是 `***`；改密申请那一行两个密码都是 `***`。
 10. 导出 txt，文件里有动作名与「请求号：…」。
 11. 浏览器控制台没有报错。
-12. 改用 `Swhi-CGZX-05` 登录，打开 `http://localhost:3015/profile`：「上次修改密码时间」是 ⑦ 里成功那一次的时间（按分钟），不是一分钟后的失败那次。
+12. 改用 `Swhi-CGZX-05` 登录，打开 `http://localhost:3015/profile`：「上次修改：0 天前」显示的是 ⑦ 里成功那一次（页面按天显示相对时间，不看分钟）；核对取数=页面请求 `/operation-log/my?path=/auth/password-change-requests&limit=1&statusClass=success` 的响应 items[0] 是 201 成功那行（requestId 170395a7、22:47），不是一分钟后的 401。
 
 `bid_host` 在页面上看不到这页（系统管理是管理员专属菜单），他读到的掩码由 e2e 与任务 13 第 6 步在接口上验证。
 
