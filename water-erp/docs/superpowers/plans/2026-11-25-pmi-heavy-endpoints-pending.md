@@ -962,6 +962,8 @@ Expected: FAIL——`addStageAttachment` 的返回里没有 `record`，`extractS
 Run: `./node_modules/.bin/jest "project-management/(stage-attachment-extraction|project-management.service)"`
 Expected: PASS（新用例 + 存量用例，包括「addStageAttachment 附件统一限制」四个）。
 
+执行中认可的补充（2026-11-26，提交 `aaa9052f8`）：新 spec 共 18 条——上面的 9 条原样、1 条前提断言、8 条补充：采购文件步骤里不是主文件的附件不清文本缓存；归档待办联动由定标、合同步骤的上传触发；定标审批表的投标单位与中标供应商经条件写入落库；立项申请表的回填与「仅空值回填」各一条；合同的编号、金额、支付履约与供应商合成一次条件写入；`tenderTextCachePathFor` 只算路径、`getTenderTextCachePath` 先建目录再返回同一个路径。测试替身与简报的出入：fs 替身默认回已解决的 Promise（不展开 `requireActual`，意外走到别的 fs 函数直接抛错），只静音 `Logger.prototype.log`，`makeService` 带可选的 `llm` 参数并返回 `archiveFlow` 替身。
+
 Run: `./node_modules/.bin/tsc --noEmit -p tsconfig.json`
 Expected: 无输出。
 
