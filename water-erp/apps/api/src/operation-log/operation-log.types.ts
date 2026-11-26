@@ -41,4 +41,10 @@ export interface OperationLogQuery {
   endTime?: string;
   limit?: number;
   offset?: number;
+  /** 来源 IP 精确匹配 */
+  ip?: string;
+  /** 只看失败（statusCode >= 400，优先于 statusClass/statusCode） */
+  failed?: boolean;
+  /** 只看写操作（POST/PUT/PATCH/DELETE） */
+  writesOnly?: boolean;
 }
