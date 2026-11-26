@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD, APP_FILTER } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
@@ -61,6 +61,7 @@ import { SystemConfigModule } from './system-config/system-config.module';
 import { BadgeModule } from './badge/badge.module';
 import { AppController } from './app.controller';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { requestContextMiddleware } from './logging/request-context.middleware';
 
 @Module({
   imports: [
@@ -137,4 +138,10 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
     { provide: APP_GUARD, useClass: PairingScopeGuard },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    // 通配写 '{*splat}'（不带前导斜杠）：Express 5 认的命名通配，Nest 会拼上全局前缀落到
+    // /api/{*splat}；设计稿的 '*' 是旧的无名通配，Express 5 的 path-to-regexp 已不认
+    consumer.apply(requestContextMiddleware).forRoutes('{*splat}');
+  }
+}
