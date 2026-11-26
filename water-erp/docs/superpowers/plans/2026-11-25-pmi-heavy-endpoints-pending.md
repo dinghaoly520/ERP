@@ -1518,7 +1518,7 @@ git commit -m "feat(web): 项目管理封装层统一识别处理中并自动重
 - Modify（仅在核对后需要加守卫时）: Step 5 列出的调用方文件
 
 **Interfaces:**
-- Consumes: Task 10 的 `pollPendingJob`、`PendingPollOptions`；Task 11 的 `UploadStageAttachmentResult`。提取任务的结果是包了一层的 `{ extractedInfo }`（见 Task 7、Task 9），取值要再点一层。
+- Consumes: Task 10 的 `pollPendingJob`、`PendingPollOptions`、`postJsonWithPending`；Task 11 的 `UploadStageAttachmentResult`。提取任务的结果是包了一层的 `{ extractedInfo }`（见 Task 7、Task 9），取值要再点一层。两条来自前序任务评审的提醒：`UploadStageAttachmentResult` 的三个新字段之间不要插注释（`pm-pending-wiring.test.ts` 第 3 条的正则只允许空白）；`PM_JOB_LOST_CODE` 只从 `pm-pending-core.ts` 导出（`pm-pending.ts` 只再导出类型），本任务的跟踪器对任何失败都发 `failed`，用不到它。
 - Produces:
   - `interface StageExtractionEvent { type: 'started' | 'settled' | 'failed'; projectId: string; jobId: string; extractedInfo?: ExtractedInfo | null }`
   - `trackStageExtraction(projectId: string, jobId: string, opts?: PendingPollOptions): void`（同一单号只登记一次）
@@ -1650,6 +1650,13 @@ Expected: PASS。
 
 每一处回答两个问题：结果回来时页面是否还在等它（组件已卸载、弹窗已关、用户已切到别的项目或步骤）；不在等时把结果写进状态，会不会覆盖更新的内容或触发后续动作。有风险就加守卫：发请求时取一个序号（或记下当时的项目、步骤标识），回来时不一致就丢弃——`project-detail-panel.tsx` 的 `analysisSeqRef` 是现成例子；组件卸载时置失效标记也可。把结论写进提交说明，每个调用点一行（安全 / 已加守卫 / 为什么无风险）。
 
+任务 11 交接过来的核对起点（任务 11 的实现者与评审者只读核过、都没有改；行号是任务 11 提交后的）：
+
+- **公告发布向导** `announcement-publish-wizard.tsx`：`:1090` 无缓存路径整屏转圈到解析结束——`setLoading(false)` 只在 `.finally` 里，而 `loading` 盖着整个向导正文（今天 120 秒 504 后就放开，之后最长 20 分钟）；`:825` 缓存恢复路径先放开 `loading`，晚到的解析字段无条件并回草稿，盖掉用户这期间改过的值（基本信息没有权威开标时间时，开标时间也不受保护）。守卫按「请求发出时的值」比对：只写用户在这期间没动过的字段。
+- **采购文件编辑器** `tender-file-editor-modal.tsx`（最重的一处）：忙碌期间面板关得掉（遮罩、关闭、取消都没按 `busy` 禁用）。关掉后晚到的成功仍执行 `setAiPhase('diff')`，留下 `aiPhase='diff'` 而 `aiData=null`——划选监听从此直接返回，而唯一能复位的 `dismissAi` 只挂在已不渲染的面板上，划选工具条到关闭弹窗前都失效。关掉后重新划选打开面板：旧结果写进新的 `aiData`，对比视图成了「新选区对旧润色」，点「确认应用」会把旧选区的润色文本替换进新选区。「修改建议」那条：晚到的建议写进修改要求输入框，盖掉等待期间用户自己输入的内容。修法：`.then` 里按请求序号丢弃过期结果，并在 `dismissAi` 里经第三个参数的 `signal` 取消重取（`postJsonWithPending(url, init, opts)`）。
+- 其余待核：`app/(main)/supplier/selection/page.tsx:776`（晚到的结果整份替换候选名单，抹掉等待期间手动添加的供应商）；`project-detail-panel.tsx:853`（`openDirectConfirm`：分析期间确认弹窗关不掉，等待时长跟着任务走）；表单预填类 `create-project-dialog.tsx:248`、`:278`、`abort-restart-dialog.tsx:162`、`change-modal.tsx:151`、`:157`、`announcement-dialog.tsx:1322`；`project-detail-panel.tsx:1395`（晚到的简报写进当前的分析结果）。
+- 两条通则：①`extractTenderFields`、`analyzeDirectProcurement` 自带的 150 秒、180 秒兜底对转后台路径不再起作用（最长等 20 分钟）——各调用点要不要传较短的总时长上限（`maxWaitMs`），在这里定并写进提交说明；②被守卫丢弃的重取不会停（调用方没传取消信号，旧请求会重取到任务结束）——有明确归属的调用点顺手传 `signal`。
+
 - [ ] **Step 6: 跑测试与检查**
 
 Run: `./node_modules/.bin/tsx --test "src/**/*.test.ts"`
@@ -1724,4 +1731,5 @@ git commit -m "docs(web): 代理注释——项目管理慢接口已转后台，
 3. **标记完成**：对同一项目点「标记完成」。预期：界面保持等待不报超时；操作日志里这一条的状态码是最终码，不是 202。
 4. **操作日志**：查最近的操作日志，确认没有 `GET /api/project-management/pending-jobs/…` 的记录。
 5. **浏览器走一遍**（:3005 项目详情面板）：上传数字版文件照旧立即带出提取信息；上传扫描件显示「文字识别中…」，完成后提取信息自动出现；识别未完成时打开直接采购「谈判文件」的完成确认弹窗，能看到提示句。
+   - 晚到的结果（任务 12 加的守卫）：在采购文件编辑器里点「AI 修改」，等待中关掉面板再重新划选——旧润色不得写进新选区，划选工具条照常可用；公告发布向导打开后立刻改一个字段，等解析回来——改过的值不被盖掉，向导不整屏转圈。
 6. 测试项目与上传的附件用完即删，不留在实时库里。
