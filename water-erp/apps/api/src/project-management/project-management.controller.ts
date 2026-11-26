@@ -37,6 +37,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { UseGuards } from '@nestjs/common';
 import { CompanyScopeService } from '../company/company-scope';
 import { PmiOwnershipGuard } from './pmi-ownership.guard';
+import { PmiPending } from './pmi-pending.interceptor';
 
 @Roles('leader', 'admin', 'staff')
 @UseGuards(PmiOwnershipGuard) // 读写分级（2026-10-10）：读=创建人+本公司 leader+admin；写=仅创建人
@@ -111,6 +112,7 @@ export class ProjectManagementController {
     return this.projectManagementService.companyCounts(status, user);
   }
 
+  @PmiPending('extract-initiation')
   @Post('extract-initiation')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -132,6 +134,7 @@ export class ProjectManagementController {
     );
   }
 
+  @PmiPending('extract-demand')
   @Post('extract-demand')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -166,11 +169,13 @@ export class ProjectManagementController {
     return this.projectManagementService.createFromInitiation(dtoWithOwner, stamp);
   }
 
+  @PmiPending('ai-identify-field')
   @Post('ai-identify-field')
   aiIdentifyField(@Body() dto: { fieldName: string; documentText: string; topK?: number }) {
     return this.projectManagementService.aiIdentifyField(dto);
   }
 
+  @PmiPending('update-stage')
   @Patch(':id/stages/:stageKey')
   updateStage(
     @Param('id') id: string,
@@ -238,6 +243,7 @@ export class ProjectManagementController {
     );
   }
 
+  @PmiPending('analyze')
   @Post(':id/analyze')
   analyzeProject(
     @Param('id') id: string,
@@ -247,6 +253,7 @@ export class ProjectManagementController {
     return this.projectManagementService.analyzeProject(id, stageKey, refresh === 'true');
   }
 
+  @PmiPending('analyze-step')
   @Post(':id/analyze-step')
   analyzeStep(
     @Param('id') id: string,
@@ -258,6 +265,7 @@ export class ProjectManagementController {
     return this.projectManagementService.analyzeStep(id, stageKey, refresh === 'true', round ? Number(round) : undefined);
   }
 
+  @PmiPending('parse-announcement-fields')
   @Post(':id/parse-announcement-fields')
   parseAnnouncementFields(@Param('id') id: string) {
     return this.projectManagementService.parseAnnouncementFields(id);
@@ -278,6 +286,7 @@ export class ProjectManagementController {
   }
 
   /** 流标后再次采购：按采购方式在定标后插入新一轮"采购文件→定标"阶段 */
+  @PmiPending('extract-tender-fields')
   @Post(':id/extract-tender-fields')
   extractTenderFields(@Param('id') id: string, @Query('field') field?: string, @Query('dryRun') dryRun?: string) {
     return this.projectManagementService.extractTenderFields(id, field, dryRun === 'true');
@@ -285,23 +294,27 @@ export class ProjectManagementController {
 
   /** 直接采购 03（谈判文件）完成前综合分析（2026-11-18 用户裁定）：需求/立项/谈判文件
    *  三步骤当轮全部附件 → AI 写项目概况+开标时间；只返回不落库，确认弹窗展示可改 */
+  @PmiPending('analyze-direct-procurement')
   @Post(':id/analyze-direct-procurement')
   analyzeDirectProcurement(@Param('id') id: string, @Query('round') round?: string) {
     return this.projectManagementService.analyzeDirectProcurementCompletion(id, round ? Number(round) : undefined);
   }
 
   /** 直接采购：读取项目各阶段文档，AI 推荐 3-5 家供应商供用户选择 */
+  @PmiPending('recommend-suppliers')
   @Post(':id/recommend-suppliers')
   recommendSuppliersForProject(@Param('id') id: string) {
     return this.projectManagementService.recommendSuppliersForProject(id);
   }
 
   /** 拟定供应商核对：重解析采购文件提取当前供应商名，与项目已存值比对（只读） */
+  @PmiPending('check-supplier-change')
   @Post(':id/check-supplier-change')
   checkSupplierChange(@Param('id') id: string) {
     return this.projectManagementService.checkSupplierChange(id);
   }
 
+  @PmiPending('optimize-initiation')
   @Post(':id/optimize-initiation')
   optimizeInitiation(@Param('id') id: string) {
     return this.projectManagementService.optimizeInitiationFields(id);
@@ -410,6 +423,7 @@ export class ProjectManagementController {
     return this.tenderDraftService.deleteVersion(id, versionId, round ? Number(round) : undefined);
   }
 
+  @PmiPending('refresh-summary')
   @Post(':id/refresh-summary')
   refreshProjectSummary(@Param('id') id: string) {
     return this.projectManagementService.refreshProjectAnalysis(id);
@@ -500,6 +514,7 @@ export class ProjectManagementController {
   }
 
   /** AI 辅助修改选中段落文本 */
+  @PmiPending('attachment-ai-polish')
   @Post(':id/attachment-ai-polish')
   aiPolishAttachmentSelection(
     @Param('id') projectId: string,
