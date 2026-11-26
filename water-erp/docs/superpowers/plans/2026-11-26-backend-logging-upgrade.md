@@ -246,9 +246,11 @@ Run: 同 Step 2。Expected: `Tests: 6 passed`。
 
 - [ ] **Step 5: 接进 `AppModule`**
 
-`api/src/app.module.ts`：从 `@nestjs/common` 追加导入 `MiddlewareConsumer`、`NestModule`；类改为 `export class AppModule implements NestModule { configure(consumer: MiddlewareConsumer) { consumer.apply(requestContextMiddleware).forRoutes('{*splat}'); } }`。
+`api/src/app.module.ts`：从 `@nestjs/common` 追加导入 `MiddlewareConsumer`、`NestModule`；类改为 `export class AppModule implements NestModule { configure(consumer: MiddlewareConsumer) { consumer.apply(requestContextMiddleware).forRoutes('/'); } }`。
 
-路由通配用 `'{*splat}'` 而不是设计稿写的 `'*'`：已装的 Express 5.2.1 遇到 `'*'` 会改写并打一条 LegacyRouteConverter 警告，`'{*splat}'` 是它的正式写法（探针已验证：未匹配路由同样进入上下文）。
+挂载面用单条 `'/'`：经全局前缀落成 `/api/`，同时覆盖裸 `/api`（真实公开路由，服务概览）、`/api/` 与全部更深路径，每个请求只进一次。设计稿原写的 `'*'` 会被 Nest 的平台适配器自动转换并打一条 LegacyRouteConverter 警告，`'{*splat}'` 落成 `/api/{*splat}`——两者都漏掉不带斜杠的裸 `/api`；写成两条（`['{*splat}', '/']`）会让中间件每个请求跑两遍。（原计划写的是 `'{*splat}'`，实施期评审发现挂载面缺口、内存派发实测后校正。）
+
+这条链到不了的请求（与改造前一致）：挂在 Nest 之前的 json/urlencoded 解析器直接拒掉的 400/413/415、OPTIONS 预检（CORS 当场 204）、非生产的 `/api/docs*` 与 swagger 静态件、`/api` 之外的路径。
 
 - [ ] **Step 6: 类型检查**
 
@@ -294,9 +296,15 @@ git commit -m "feat(logging): 请求上下文（请求号、门户、来源、IP
 - [ ] **Step 1: 写失败的测试** `api/src/logging/log-format.util.spec.ts`
 
 ```ts
-process.env.TZ = 'Asia/Shanghai';
+import { runInThisContext } from 'node:vm';
 import { roleLabelZh, portalLabelZh } from './labels';
 import { formatLogContextTag, formatLogTimestamp, identityLabel, sanitizeLogText, truncateLogText } from './log-format.util';
+
+// 时间断言落在 Asia/Shanghai 上，与机器时区无关（CI 是 UTC）。jest 沙箱里的 process.env 是副本，
+// 直接赋值不生效；要在真实进程里改，Date 的时区才会跟着变。用完复原，免得串给同一进程里后跑的 spec。
+const ORIGINAL_TZ = runInThisContext('process.env.TZ') as string | undefined;
+runInThisContext('process.env.TZ = "Asia/Shanghai"');
+afterAll(() => { runInThisContext(ORIGINAL_TZ === undefined ? 'delete process.env.TZ' : `process.env.TZ = ${JSON.stringify(ORIGINAL_TZ)}`); });
 
 describe('中文标签（设计稿附录 A）', () => {
   it('角色与门户用中文，未收录的原样返回', () => {
@@ -365,11 +373,24 @@ Expected: `Test suite failed to run`，`Cannot find module './labels'`。
 
 - [ ] **Step 3: 实现**
 
-`labels.ts` 两张表照设计稿附录 A 逐字写（角色七项含 `anonymous: '匿名'`，门户六项）。`sanitizeLogText` 把除 `\n`、`\t` 外的 C0、C1 控制字符与 DEL 替换为 `?`。`identityLabel` 在 `displayName` 存在且不等于 `username` 时输出 `姓名(账号)`，再接 `·角色`；姓名与账号先各过一遍 `sanitizeLogText`，并且换行也换成 `?`（身份只能占一行）。`formatLogContextTag` 由「`[req=…] 身份@门户`」与 IP 两段用空格拼成，哪段没有就省略。
+`labels.ts` 两张表照设计稿附录 A 逐字写（角色七项含 `anonymous: '匿名'`，门户六项）。`sanitizeLogText` 把除 `\n`、`\t` 外的 C0、C1 控制字符与 DEL 替换为 `?`。`identityLabel` 在 `displayName` 存在且不等于 `username` 时输出 `姓名(账号·角色)`；姓名与账号先各过一遍 `sanitizeLogText`，并且换行也换成 `?`（身份只能占一行）。`formatLogContextTag` 由「`[req=…] 身份@门户`」与 IP 两段用空格拼成，哪段没有就省略。
 
 - [ ] **Step 4: 跑，确认 GREEN**
 
 Run: 同 Step 2。Expected: `Tests: 8 passed`。
+
+- [ ] **Step 4b（实施期追加）: 上下文段里的门户与 IP 加长度上限**
+
+门户与 IP 来自请求头（`X-Portal` 原样返回、XFF 首段不校验），匿名可控，不设上限就能让该请求的每一行日志都拖上约 16KB。`formatLogContextTag` 里净化之后截断：门户 32 字、IP 64 字（`truncateLogText`）；身份段不设上限（来自已验签令牌，供应商账号是公司名）。在 `describe('行格式')` 末尾追加：
+
+```ts
+  it('上下文段里的门户与 IP 有长度上限（来自请求头，匿名可控）：门户 32 字、IP 64 字', () => {
+    expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, portal: 'p'.repeat(40), ip: 'i'.repeat(80) }))
+      .toBe(`[req=7f3a9c12] 匿名@${'p'.repeat(32)}…[截断] ${'i'.repeat(64)}…[截断]`);
+  });
+```
+
+Run: 同 Step 2。Expected: `Tests: 9 passed`（默认时区与 `TZ=UTC` 各一次）。单独提交：`git commit -m "feat(logging): 上下文段里的门户与 IP 加长度上限" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"`。
 
 - [ ] **Step 5: 提交**
 
@@ -407,12 +428,14 @@ git commit -m "feat(logging): 统一行格式的纯函数与角色、门户中�
 - [ ] **Step 1: 写失败的测试** `api/src/logging/app-logger.spec.ts`
 
 ```ts
-process.env.TZ = 'Asia/Shanghai';
 import { Logger } from '@nestjs/common';
 import { AppLogger, createAppLogger, redirectConsoleToLogger, resolveLogLevels } from './app-logger';
+import { formatLogTimestamp } from './log-format.util';
 import { runWithLogContext } from './request-context.storage';
 
-const FIXED = '2026-11-26 10:29:08.412';
+// 时间段由任务 2 的 formatLogTimestamp 负责并已钉测试；这里只断言整行的拼装，所以期望值用它算出来，与机器时区无关
+const NOW = Date.UTC(2026, 10, 26, 2, 29, 8, 412);
+const FIXED = formatLogTimestamp(NOW);
 const ORIGINALS = { log: console.log, info: console.info, warn: console.warn, error: console.error, debug: console.debug, trace: console.trace };
 
 describe('AppLogger（2026-11-26 日志完善）', () => {
@@ -423,7 +446,7 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     const w = (s: unknown) => { out.push(String(s)); return true; };
     const so = jest.spyOn(process.stdout, 'write').mockImplementation(w as any);
     const se = jest.spyOn(process.stderr, 'write').mockImplementation(w as any);
-    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 26, 2, 29, 8, 412));
+    const now = jest.spyOn(Date, 'now').mockReturnValue(NOW);
     restore.push(() => so.mockRestore(), () => se.mockRestore(), () => now.mockRestore());
   });
   afterEach(() => {
@@ -1083,7 +1106,7 @@ Expected: 前两个 `Cannot find module`；第三个可运行，第一条失败�
 
 `request-meta.guard.ts`：`canActivate` 里取 `req.route?.path` 当路由模式（Express 在进入路由前就挂好了，带 `/api` 前缀），`this.reflector.get(API_OPERATION_METADATA_KEY, handler)?.summary` 取摘要，`类名.方法名` 取处理器，`stampHandlerMeta` 后返回 `true`。
 
-`auth/auth.guard.ts`：`select` 末尾加 `displayName: true`；查库那行之后、`if (!user || !user.isActive)` 之前加一行 `noteLogIdentity(identityFromToken({ ...payload, displayName: user?.displayName }));`，并带注释说明「日志身份，不影响下面的拒绝条件与顺序」。
+`auth/auth.guard.ts`：`select` 末尾加 `displayName: true`；查库那行之后、`if (!user || !user.isActive)` 之前加两行：`const identity = identityFromToken({ ...payload, displayName: user?.displayName });` 与 `if (identity) noteLogIdentity(identity);`，并带注释说明「日志身份，不影响下面的拒绝条件与顺序」。（`noteLogIdentity` 的形参不是可空的，`identityFromToken` 可能返回 `undefined`——先取值、判空、再记。）
 
 `app.module.ts`：`providers` 最前面加 `{ provide: APP_GUARD, useClass: RequestMetaGuard }`，注释写明恒放行、不是鉴权守卫。
 
@@ -2012,11 +2035,14 @@ it('已认证请求被记录：带请求号、处理器与中文动作', async (
 「受保护路由无 token → 401 并被补记」里的 `expect(row!.durationMs).toBe(0)` 改为 `toBeGreaterThanOrEqual(0)`。文件末尾追加七条：
 
 ```ts
-it('X-Request-Id 响应头：业务请求、404、非 API 路径都有 8 位十六进制请求号', async () => {
-  for (const url of ['/api/time', '/api/nope/zzz', '/']) {
+it('X-Request-Id 响应头：业务请求、404、裸 /api 都有 8 位十六进制请求号；/api 之外的路径没有', async () => {
+  // 中间件挂载面是 /api/。裸 /api 是真实公开路由（服务概览），曾经漏掉——这一条是它的回归锁
+  for (const url of ['/api/time', '/api/nope/zzz', '/api', '/api/']) {
     const res = await request(app.getHttpServer()).get(url);
     expect(res.headers['x-request-id']).toMatch(/^[0-9a-f]{8}$/);
   }
+  const outside = await request(app.getHttpServer()).get('/definitely-not-api');
+  expect(outside.headers['x-request-id']).toBeUndefined();
 });
 
 it('请求完成行带请求号，与响应头一致', async () => {
