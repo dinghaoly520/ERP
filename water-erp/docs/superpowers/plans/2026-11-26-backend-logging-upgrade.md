@@ -526,6 +526,17 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     expect(out[2]).toBe(`${FIXED}  INFO api [req=7f3a9c12] 匿名@采购管理端 127.0.0.1 请求里出错\n`);
   });
 
+  it('console.trace 经接管发 VERBOSE：实现与 Nest 级别语义对齐（生产两级别都关、无行为差）', () => {
+    Logger.overrideLogger(new AppLogger({ processName: 'api', colors: false }));
+    redirectConsoleToLogger();
+    try {
+      console.trace('追踪');
+    } finally {
+      Object.assign(console, ORIGINALS);
+    }
+    expect(out).toEqual([`${FIXED} VERBOSE api 追踪\n`]);
+  });
+
   it('createAppLogger：api 与 ai-worker 两个进程名', () => {
     createAppLogger('ai-worker').log('任务开始', 'TenderProcessor');
     expect(out).toEqual([expect.stringMatching(/ INFO ai-worker \[TenderProcessor\] 任务开始\n$/)]);
@@ -557,7 +568,7 @@ Expected: `Test suite failed to run`，`Cannot find module './app-logger'`。
 
 - [ ] **Step 3: 实现**
 
-行由四段拼成：`formatLogTimestamp(Date.now())`、着色后的 5 字级别（`log` 显示 `INFO`）、`进程[@节点]` 加上下文段、Nest 传进来的 `contextMessage`（已含 `[模块] `，着色与否由它自带）、`this.stringifyMessage(message, logLevel)`，末尾接 `timestampDiff`。只覆盖 `formatMessage`；`printMessages`、堆栈打印、着色判断都用 Nest 自带的。构造时只在调用方显式给了 `colors` 才用它的值；否则按设计稿「终端着色、管道纯文本」自己判：`process.stdout.isTTY`（或调用方是 `stderr` 时看 `stderr`）且没有 `NO_COLOR` 才开色。**不要字面沿用 Nest 的判断**——已装 Nest 11.1 的 `isColorAllowed` 只看 `NO_COLOR`、不看 TTY，字面沿用会让管道输出也带 ANSI（R12）。`redirectConsoleToLogger` 用 `util.format(...args)` 拼消息后交给一个无模块名的 `new Logger()`，带「正在输出」防递归标志，`args` 为空直接返回；内部不得调用 `console.*`。
+行由四段拼成：`formatLogTimestamp(Date.now())`、着色后的 5 字级别（`log` 显示 `INFO`）、`进程[@节点]` 加上下文段、Nest 传进来的 `contextMessage`（已含 `[模块] `，着色与否由它自带）、`this.stringifyMessage(message, logLevel)`，末尾接 `timestampDiff`。只覆盖 `formatMessage`；`printMessages`、堆栈打印、着色判断都用 Nest 自带的。构造时只在调用方显式给了 `colors` 才用它的值；否则按设计稿「终端着色、管道纯文本」自己判：`process.stdout.isTTY`（或调用方是 `stderr` 时看 `stderr`）且没有 `NO_COLOR` 才开色。**不要字面沿用 Nest 的判断**——已装 Nest 11.1 的 `isColorAllowed` 只看 `NO_COLOR`、不看 TTY，字面沿用会让管道输出也带 ANSI（R12）。`redirectConsoleToLogger` 用 `util.format(...args)` 拼消息后交给一个无模块名的 `new Logger()`，带「正在输出」防递归标志，`args` 为空直接返回；内部不得调用 `console.*`。**接管级别对应（终审 M-1 裁定，与 Nest 级别语义对齐）**：`log`/`info` → log，`warn` → warn，`error` → error，`debug` → debug，`trace` → verbose（Nest 自身的级别语义里 trace 归 verbose；生产默认两级别都关，无行为差）。
 
 - [ ] **Step 4: 跑，确认 GREEN**
 

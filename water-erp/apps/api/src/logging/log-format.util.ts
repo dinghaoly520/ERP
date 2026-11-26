@@ -57,17 +57,23 @@ export function singleLineLogText(s: string | null | undefined): string {
   return sanitizeLogText(String(s ?? '')).replace(/\n/g, '?');
 }
 
+/** 身份段的值里除了控制字符，还要把能伪造行结构段的字符（空格与 [ ] @ ( )）换成 `?`——姓名是审批过的，但审批挡不住读日志的人被误导 */
+function sanitizeIdentityPart(s: string | null | undefined): string {
+  return singleLineLogText(s).replace(/[[\]()@\s]/g, '?');
+}
+
 /**
  * 身份段：`姓名(账号·角色)`；姓名与账号相同或没有姓名时只显示 `账号·角色`；没有身份是 `匿名`。
- * 账号与姓名是用户可填的内容，控制字符与换行一律换成 `?`，否则一个账号就能伪造出一行日志。
+ * 账号与姓名是用户可填的内容，控制字符与换行一律换成 `?`，否则一个账号就能伪造出一行日志；
+ * 姓名、账号与角色标签里的结构字符（空格与 [ ] @ ( )）也换成 `?`，否则能伪装成 [req=]/门户/IP 段。
  */
 export function identityLabel(identity: LogIdentity | undefined): string {
   if (!identity) return ANONYMOUS_LABEL;
-  const name = singleLineLogText(identity.displayName);
-  const account = singleLineLogText(identity.username);
+  const name = sanitizeIdentityPart(identity.displayName);
+  const account = sanitizeIdentityPart(identity.username);
   // 令牌里没有角色时没有角色段：留一个悬空的「·」比缺一段更难读
   const role = roleLabelZh(identity.role);
-  const accountWithRole = role ? `${account}·${singleLineLogText(role)}` : account;
+  const accountWithRole = role ? `${account}·${sanitizeIdentityPart(role)}` : account;
   // 比的是清洗后的值：读者看到的两段相同就不重复显示
   return name && name !== account ? `${name}(${accountWithRole})` : accountWithRole;
 }

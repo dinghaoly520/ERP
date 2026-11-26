@@ -51,7 +51,13 @@ describe('行格式', () => {
 
   it('身份里的控制字符被替换为 ?（账号与姓名是用户可填的内容，防伪造日志行）', () => {
     expect(identityLabel({ userId: 'u1', username: '甲\n2026-11-26 10:00:00.000  INFO api 伪造行', role: 'staff', displayName: '乙\u001b[31m' }))
-      .toBe('乙?[31m(甲?2026-11-26 10:00:00.000  INFO api 伪造行·员工)');
+      .toBe('乙??31m(甲?2026-11-26?10:00:00.000??INFO?api?伪造行·员工)');
+  });
+
+  it('身份值里的结构字符（空格与 [ ] @ ( )）换成 ?，防伪装 [req=]/门户/IP 段', () => {
+    expect(identityLabel({ userId: 'u1', displayName: '王强 [req=deadbeef] 10.60.3.17', username: 'u1', role: 'staff' }))
+      .toBe('王强??req=deadbeef??10.60.3.17(u1·员工)');
+    expect(identityLabel({ userId: 'u1', username: 'a@b c', role: 'staff' })).toBe('a?b?c·员工');
   });
 
   it('上下文段：[req=请求号] 身份[@门户] [IP]；WS 用连接号；没有上下文是空串', () => {

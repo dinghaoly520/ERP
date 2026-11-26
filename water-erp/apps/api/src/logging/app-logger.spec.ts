@@ -96,6 +96,35 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     expect(out[2]).toBe(`${FIXED}  INFO api [req=7f3a9c12] 匿名@采购管理端 127.0.0.1 请求里出错\n`);
   });
 
+  it('LOG_LEVELS 全无效时回退环境默认级别并告警（笔误不能静默关掉全部级别）', () => {
+    const saved = { env: process.env.NODE_ENV, levels: process.env.LOG_LEVELS };
+    try {
+      process.env.LOG_LEVELS = 'nope,alsonope';
+      delete process.env.NODE_ENV;
+      expect(resolveLogLevels()).toEqual(['log', 'error', 'warn', 'debug', 'verbose', 'fatal']);
+      process.env.NODE_ENV = 'production';
+      expect(resolveLogLevels()).toEqual(['log', 'warn', 'error', 'fatal']);
+      expect(out).toEqual([
+        '[AppLogger] WARN LOG_LEVELS 里没有有效级别（nope,alsonope）——回退环境默认级别\n',
+        '[AppLogger] WARN LOG_LEVELS 里没有有效级别（nope,alsonope）——回退环境默认级别\n',
+      ]);
+    } finally {
+      if (saved.env === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = saved.env;
+      if (saved.levels === undefined) delete process.env.LOG_LEVELS; else process.env.LOG_LEVELS = saved.levels;
+    }
+  });
+
+  it('console.trace 经接管发 VERBOSE：实现与 Nest 级别语义对齐（生产两级别都关、无行为差）', () => {
+    Logger.overrideLogger(new AppLogger({ processName: 'api', colors: false }));
+    redirectConsoleToLogger();
+    try {
+      console.trace('追踪');
+    } finally {
+      Object.assign(console, ORIGINALS);
+    }
+    expect(out).toEqual([`${FIXED} VERBOSE api 追踪\n`]);
+  });
+
   it('createAppLogger：api 与 ai-worker 两个进程名', () => {
     createAppLogger('ai-worker').log('任务开始', 'TenderProcessor');
     expect(out).toEqual([expect.stringMatching(/ INFO ai-worker \[TenderProcessor\] 任务开始\n$/)]);

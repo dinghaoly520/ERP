@@ -14,12 +14,18 @@ const PRODUCTION_LOG_LEVELS: LogLevel[] = ['log', 'warn', 'error', 'fatal'];
 /**
  * 读 LOG_LEVELS（逗号分隔，无效项忽略，输出按 ALL_LOG_LEVELS 的固定顺序）定输出级别。
  * 未设（含空白）时：生产 log,warn,error,fatal，其余环境六级全开。
+ * 设了但一个有效级别都没有（如 LOG_LEVELS=errror 笔误）时：回退环境默认级别并写 stderr 告警，
+ * 不能静默关掉全部级别——生产控制台全黑比回退更难排障。
  */
 export function resolveLogLevels(): LogLevel[] {
   const raw = process.env.LOG_LEVELS;
   if (raw && raw.trim() !== '') {
     const requested = new Set(raw.split(',').map((s) => s.trim()));
-    return ALL_LOG_LEVELS.filter((level) => requested.has(level));
+    const levels = ALL_LOG_LEVELS.filter((level) => requested.has(level));
+    if (levels.length > 0) return levels;
+    // 设了却一个有效的都没有（如 LOG_LEVELS=errror 笔误）：不能静默关掉全部级别——生产控制台
+    // 全黑比回退更难排障。回退环境默认级别并告警（此时接管链可能尚未就绪，直接写 stderr）
+    process.stderr.write(`[AppLogger] WARN LOG_LEVELS 里没有有效级别（${raw}）——回退环境默认级别\n`);
   }
   return process.env.NODE_ENV === 'production' ? PRODUCTION_LOG_LEVELS : ALL_LOG_LEVELS;
 }

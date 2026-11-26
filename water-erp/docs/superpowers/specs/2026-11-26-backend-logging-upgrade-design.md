@@ -158,7 +158,7 @@
 
 **不经 Logger 的 32 处裸 `console.*`**（`knowledge/knowledge.service.ts` 9 处、`supplier/supplier.service.ts` 3 处、`common/office-to-pdf.util.ts` 3 处等，共约 15 个文件）：设计者代定，在两个进程入口（`main.ts`、worker 入口）接管全局 `console.log`、`info`、`warn`、`error`、`debug`、`trace`，转交同一格式器输出。理由：其中 18 处在请求路径上（知识库、工作安排、供应商链路的报错），正是出错时最需要知道「谁触发的」那些行；而逐处改写会铺开到十几个文件，其中有并行会话常改的大文件。
 
-- 级别对应：`error` → ERROR，`warn` → WARN，`log` 与 `info` → INFO，`debug` 与 `trace` → DEBUG。
+- 级别对应：`error` → ERROR，`warn` → WARN，`log` 与 `info` → INFO，`debug` → DEBUG，`trace` → VERBOSE（终审 M-1 裁定：Nest 自身的级别语义里 trace 归 verbose，实现与 Nest 对齐；生产默认两级别都关，无行为差）。
 - Nest 自带的日志器直接写输出流、不经 `console`，不会递归；反过来，`AppLogger` 内部不得调用 `console.*`。
 - 接管只发生在两个进程入口，单测里被监视的 `console.*` 不受影响。
 - `ca/ca-verification.service.ts:103` 的 `[CA-DEBUG]` 今天用 `console.error` 输出，生产关了 DEBUG 也照打。本次只给它加前缀，不改级别与内容（CA 线另有会话在改）。
