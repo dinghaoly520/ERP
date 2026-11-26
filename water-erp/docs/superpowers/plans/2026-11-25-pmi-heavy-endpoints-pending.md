@@ -655,7 +655,8 @@ describe('PmiPending over HTTP', () => {
   });
 
   it.each(Object.entries(LABELS))('控制器方法 %s 标了 @PmiPending(%s)', (name, label) => {
-    const proto = ProjectManagementController.prototype as unknown as Record<string, unknown>;
+    // 值类型是 object 而不是 unknown：Reflect.getMetadata 的第二参要求 Object，unknown 传不进去（ts-jest 报 TS2345）
+    const proto = ProjectManagementController.prototype as unknown as Record<string, object>;
     expect(Reflect.getMetadata(PMI_PENDING_LABEL, proto[name])).toBe(label);
   });
 
@@ -667,6 +668,12 @@ describe('PmiPending over HTTP', () => {
 
 说明：POST 的默认状态码是 201，同步路径保持 201 不变。
 
+执行中认可的补充（2026-11-25，提交 `321718159`）：
+
+- 「后台失败」用例会让登记表打一条带堆栈的 ERROR（转后台后失败留痕是既定行为），spec 里照 `pmi-pending-job.service.spec.ts` 的做法把 `Logger.prototype.error` 静音，测试输出保持干净。
+- 变异检验显示下面几种改坏在原 19 条下存活，于是补了 7 条用例（共 26 条）：期限内完成的请求操作日志在响应时记响应的状态码 201、只记一条（标记若提前到 `run` 之前，只有它抓得到——后果是快请求记成 200）；等待期内处理函数抛业务异常照常 400 且当场记；登记表满员 503 照常抛出、不转后台；发起人、标签、到达时刻原样交给登记表；`extractInitiation` 与 `extractDemand` 的文件拦截器在外层、限时等待在内层；标了 `@PmiPending` 的恰好是这 14 个方法。
+- 读标签用 `getAllAndOverride(key, [handler, class])`（与本库守卫的既有写法一致）。
+
 - [ ] **Step 2: 跑测试确认失败**
 
 Run: `./node_modules/.bin/jest pmi-pending.interceptor`
@@ -674,7 +681,7 @@ Expected: FAIL，找不到模块。
 
 - [ ] **Step 3: 实现拦截器与装饰器**
 
-- `intercept`：取不到标签就 `return next.handle()`。否则把整条下游链包进任务，包在 `from(async () => …)` 里返回：
+- `intercept`：取不到标签就 `return next.handle()`。否则把整条下游链包进任务，包在 `from((async () => …)())` 里返回（`from` 只收 ObservableInput，传函数会被拒——入参是立即调用的 async 箭头函数的返回值）：
   `this.jobs.run(req.user?.sub, label, () => firstValueFrom(next.handle()), { arrivedAt, onSettled })`。`onSettled` 调 `settleDeferredOplog(req, { status: s.status, error: s.ok ? null : s.error })`。没转后台就原样返回 `outcome.result`；转后台则先 `markOplogDeferred(req)`，再 `res.status(202)`，返回 `{ pending: true, jobId }`。`arrivedAt` 取 `(req as Request & { arrivedAt?: number }).arrivedAt`（Task 9 的中间件会打这个点，现在为 `undefined`，等于取整段等待上限）。
 - `project-management.controller.ts`：给 `LABELS` 表里的 14 个方法加 `@PmiPending(<label>)`。装饰器写在各自装饰器栈的最上面（`@UseInterceptors(FileInterceptor(...))` 与 `@Post` 之上）。
 - `project-management.module.ts`：`providers` 追加 `PmiPendingJobService`。
@@ -682,7 +689,7 @@ Expected: FAIL，找不到模块。
 - [ ] **Step 4: 跑测试确认通过，并跑相关存量用例**
 
 Run: `./node_modules/.bin/jest "project-management/(pmi-pending|project-management.controller)"`
-Expected: PASS（拦截器 19 个用例 + 控制器存量用例）。
+Expected: PASS（拦截器 26 个用例 + 控制器存量用例）。
 
 Run: `./node_modules/.bin/tsc --noEmit -p tsconfig.json`
 Expected: 无输出。
