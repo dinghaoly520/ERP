@@ -13,6 +13,7 @@ import { TimelineService } from './timeline.service';
 import { ProjectChangeService } from './change.service';
 import { ProjectManagementService } from './project-management.service';
 import { PmiPendingJobService } from './pmi-pending-job.service';
+import { PmiPendingJobController } from './pmi-pending-job.controller';
 import { TenderDraftService } from './tender-draft.service';
 import { GbCodeService } from '../common/gb-code.service';
 import { NotificationModule } from '../notification/notification.module';
@@ -20,7 +21,7 @@ import { BidModule } from '../bid/bid.module'; // ScoreStandardValidator（评�
 
 @Module({
   imports: [AiModule, AuthModule, KnowledgeModule, LocalAiModule, PrismaModule, StorageModule, ArchiveModule, NotificationModule, BidModule],
-  controllers: [StageComplianceController, ProjectManagementController],
+  controllers: [StageComplianceController, ProjectManagementController, PmiPendingJobController],
   providers: [
     TimelineService,
     GbCodeService, StageComplianceConfigService, ProjectManagementService, TenderDraftService,
