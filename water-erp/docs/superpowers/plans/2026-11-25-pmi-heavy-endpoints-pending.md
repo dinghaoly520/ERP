@@ -991,11 +991,13 @@ git commit -m "feat(pmi): 上传拆段——同步落盘即建附件记录，正
 
 ```ts
 describe('extractTenderFields 落库', () => {
-  beforeEach(async () => {
-    // getTenderTextCachePath 内部会对 mkdir 的返回值调 .catch——替身必须回 Promise
-    const realFs = await jest.requireActual('node:fs/promises');
-    (mkdir as unknown as jest.Mock).mockImplementation(realFs.mkdir);
-    (readFile as unknown as jest.Mock).mockResolvedValue(TEXT); // 命中文本缓存，不去读附件
+  // 命中文本缓存：readFile 回正文，就不去找附件、不读文档。fs 替身是模块级的（任务 7 的 spec 约定：
+  // 默认回已解决的 Promise，文件顶部的 afterEach 只 mockClear），设了实现要自己还原，否则会漏到别的 describe
+  beforeEach(() => {
+    readFileMock.mockResolvedValue(TEXT);
+  });
+  afterEach(() => {
+    (readFileMock as jest.Mock).mockResolvedValue(undefined);
   });
 
   it('字段没被人动过 → 照写，并联动投标项目', async () => {
@@ -1020,7 +1022,8 @@ describe('extractTenderFields 落库', () => {
 
 - [ ] **Step 2: 跑测试确认失败**
 
-Run: `./node_modules/.bin/jest "extractTenderFields 落库"`
+Run: `./node_modules/.bin/jest project-management/stage-attachment-extraction -t "extractTenderFields 落库"`
+（jest 的位置参数匹配的是文件路径，用例名要经 `-t` 给。）
 Expected: 第二个用例 FAIL（现在是无条件写入，人工值被覆盖，联动也照做）；第一个用例 PASS（它是对照）。
 
 - [ ] **Step 3: 改 `extractTenderFields`**
@@ -1029,8 +1032,10 @@ Expected: 第二个用例 FAIL（现在是无条件写入，人工值被覆盖�
 
 - [ ] **Step 4: 跑测试确认通过**
 
-Run: `./node_modules/.bin/jest "project-management/stage-attachment-extraction" && ./node_modules/.bin/jest "extractTenderFields（AI提取"`
+Run: `./node_modules/.bin/jest project-management/stage-attachment-extraction && ./node_modules/.bin/jest project-management/project-management.service -t "extractTenderFields（AI提取"`
 Expected: PASS（新用例 + 存量用例「不提取/不写入 awardedSupplier」）。
+
+执行中认可的补充（2026-11-26，提交 `56b7d1c45`）：新 describe 共 4 条——上面的 2 条原样，另补 2 条：`dryRun` 只返回提取值、不落库不联动（服务层此前没有任何 `dryRun` 用例）；识别期间项目已归档则一步不写、不联动（条件写入器带来的项目状态闸，本任务给这个端点新增的行为）。上面的 `beforeEach` 也按任务 7 已提交的 spec 约定改写过（fs 替身是模块级的、默认回已解决的 Promise）。
 
 - [ ] **Step 5: 提交**
 
