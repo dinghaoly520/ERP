@@ -1130,6 +1130,7 @@ git commit -m "feat(logging): 验签即记身份、请求元信息守卫与中�
 **Files:**
 - Create: `api/src/logging/request-line.util.ts`，Test: `api/src/logging/request-line.util.spec.ts`
 - Create: `api/src/logging/request-line.ts`，Test: `api/src/logging/request-line.spec.ts`
+- Modify: `api/src/logging/log-format.util.ts`，Test: `api/src/logging/log-format.util.spec.ts`（导出 `singleLineLogText`，加 1 个用例）
 - Modify: `api/src/operation-log/operation-log.types.ts`
 - Modify: `api/src/operation-log/log-entry.util.ts`，Test: `api/src/operation-log/log-entry.util.spec.ts`
 - Modify: `api/src/operation-log/operation-log.interceptor.ts`，Test: `api/src/operation-log/operation-log.interceptor.spec.ts`（新建）
@@ -1138,7 +1139,7 @@ git commit -m "feat(logging): 验签即记身份、请求元信息守卫与中�
 - Modify: `api/test/setup-throttle.ts`
 
 **Interfaces:**
-- Consumes: 任务 1 `currentLogContext`；任务 2 `sanitizeLogText`、`truncateLogText`；任务 4 `describeException`；任务 5 `sensitiveKeysFor`、`bodyPreview`、`SanitizeOptions`；任务 6 `getHandlerMeta`。
+- Consumes: 任务 1 `currentLogContext`；任务 2 `sanitizeLogText`、`truncateLogText`、`singleLineLogText`（模块内的 `singleLine`，本任务导出）；任务 4 `describeException`；任务 5 `sensitiveKeysFor`、`bodyPreview`、`SanitizeOptions`；任务 6 `getHandlerMeta`。
 - Produces:
 
   ```ts
@@ -1183,15 +1184,30 @@ describe('请求完成行排版（设计稿 6.1）', () => {
     })).toBe('→ 用户登录 POST /api/auth/login 401 6ms [UNAUTHORIZED] 用户名或密码错误 参数={"username":"a","password":"***"}');
   });
 
-  it('净化：控制字符替换；路径与查询串合计超 500 字截断', () => {
+  it('净化：控制字符替换、换行也换成 ?（一行只记一个请求）；路径与查询串合计超 500 字截断', () => {
     expect(formatRequestLine({ method: 'GET', path: '/api/x\u001b[31m', query: 'a\n1\u0000', statusCode: 200, durationMs: 1, action: null }))
-      .toBe('→ GET /api/x?[31m?a?\n1? 200 1ms');
+      .toBe('→ GET /api/x?[31m?a?1? 200 1ms');
     const long = formatRequestLine({ method: 'GET', path: '/api/x', query: 'k=' + 'v'.repeat(600), statusCode: 200, durationMs: 1, action: null });
     expect(long.startsWith('→ GET /api/x?k=vvvv')).toBe(true);
     expect(long).toContain('…[截断]');
     expect(long.length).toBeLessThan(540);
   });
+
+  it('原因里的换行与控制字符也被替换（原因可能嵌入调用方传入的内容）', () => {
+    expect(formatRequestLine({
+      method: 'GET', path: '/api/x', query: null, statusCode: 400, durationMs: 1, action: null, errorCode: 'BAD_FIELD',
+      message: '不支持的字段: a\n2026-11-26 10:00:00.000  INFO api 伪造行\u001b[0m',
+    })).toBe('→ GET /api/x 400 1ms [BAD_FIELD] 不支持的字段: a?2026-11-26 10:00:00.000  INFO api 伪造行?[0m');
+  });
 });
+```
+
+`api/src/logging/log-format.util.spec.ts`：导入行加上 `singleLineLogText`，在 `describe('行格式')` 末尾追加一条：
+
+```ts
+  it('singleLineLogText：控制字符与换行都换成 ?（只能占一行的片段用）', () => {
+    expect(singleLineLogText('a\nb\u001b')).toBe('a?b?');
+  });
 ```
 
 `api/src/logging/request-line.spec.ts`:
@@ -1460,7 +1476,9 @@ Expected: `request-line.*` 两个 `Cannot find module`；`log-entry` 与过滤�
 
 - [ ] **Step 3: 实现**
 
-`request-line.util.ts`：`formatRequestLine` 先把路径与查询串合成一段，净化后截到 500 字，再拼 `→ [动作 ]方法 路径 状态 耗时ms`；状态码小于 400 到此为止，否则追加 `[错误码] 原因`，有参数摘要再追加 ` 参数=摘要`。
+`request-line.util.ts`：`formatRequestLine` 先把路径与查询串合成一段，净化后截到 500 字，再拼 `→ [动作 ]方法 路径 状态 耗时ms`；状态码小于 400 到此为止，否则追加 `[错误码] 原因`，有参数摘要再追加 ` 参数=摘要`。**一行只记一个请求**：行里每一段文本（动作名、路径与查询串、原因、参数摘要）都过 `singleLineLogText`——原因文本常嵌入调用方传入的内容（如「不支持的字段: x」），不能信它是单行的。
+
+`log-format.util.ts`：把模块内的 `singleLine` 改名为导出的 `singleLineLogText`，本文件三处调用跟着改，行为不变（净化 + 换行换 `?`）。请求完成行与行首的身份、门户、IP 用同一个函数，免得两处各写一份、日后走样。
 
 `request-line.ts`：模块级一个无模块名的 `new Logger()`；关着开关直接返回；状态码不小于 400 且传了异常时用 `describeException` 取日志码、原因、原文、堆栈；`opts.params` 不是 `false` 才取 `bodyPreview(entry.body, PARAMS_PREVIEW_MAX)`；2xx 走 `log`、4xx 走 `warn`、5xx 走 `error`（消息后换行接 `原始错误: …`，堆栈作第二个参数）。整个函数包在 `try/catch` 里，出错只 `warn` 一次。
 
@@ -1486,7 +1504,7 @@ Expected: 全过。
 Run: `cd "$API" && ./node_modules/.bin/tsc --noEmit`（Expected 无输出）
 
 ```bash
-cd "$WT" && git add water-erp/apps/api/src/logging/request-line.util.ts water-erp/apps/api/src/logging/request-line.util.spec.ts water-erp/apps/api/src/logging/request-line.ts water-erp/apps/api/src/logging/request-line.spec.ts water-erp/apps/api/src/operation-log/operation-log.types.ts water-erp/apps/api/src/operation-log/log-entry.util.ts water-erp/apps/api/src/operation-log/log-entry.util.spec.ts water-erp/apps/api/src/operation-log/operation-log.interceptor.ts water-erp/apps/api/src/operation-log/operation-log.interceptor.spec.ts water-erp/apps/api/src/common/filters/http-exception.filter.ts water-erp/apps/api/src/common/filters/http-exception.filter.spec.ts water-erp/apps/api/src/operation-log/operation-log.filter.ts water-erp/apps/api/src/operation-log/operation-log.filter.spec.ts water-erp/apps/api/test/setup-throttle.ts
+cd "$WT" && git add water-erp/apps/api/src/logging/request-line.util.ts water-erp/apps/api/src/logging/request-line.util.spec.ts water-erp/apps/api/src/logging/request-line.ts water-erp/apps/api/src/logging/request-line.spec.ts water-erp/apps/api/src/logging/log-format.util.ts water-erp/apps/api/src/logging/log-format.util.spec.ts water-erp/apps/api/src/operation-log/operation-log.types.ts water-erp/apps/api/src/operation-log/log-entry.util.ts water-erp/apps/api/src/operation-log/log-entry.util.spec.ts water-erp/apps/api/src/operation-log/operation-log.interceptor.ts water-erp/apps/api/src/operation-log/operation-log.interceptor.spec.ts water-erp/apps/api/src/common/filters/http-exception.filter.ts water-erp/apps/api/src/common/filters/http-exception.filter.spec.ts water-erp/apps/api/src/operation-log/operation-log.filter.ts water-erp/apps/api/src/operation-log/operation-log.filter.spec.ts water-erp/apps/api/test/setup-throttle.ts
 git commit -m "feat(logging): 每个请求一行完成行（动作、身份、状态、耗时、原因），耗时从进入时刻起算，角标轮询入排除表" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
 ```
 
