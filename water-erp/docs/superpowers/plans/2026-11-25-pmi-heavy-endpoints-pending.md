@@ -756,7 +756,9 @@ Expected: FAIL，找不到模块。
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/jest pmi-pending-job.controller && ./node_modules/.bin/tsc --noEmit -p tsconfig.json`
-Expected: PASS，4 个用例；tsc 无输出。
+Expected: PASS，8 个用例（简报 4 条 + 下述补充 4 条）；tsc 无输出。
+
+执行中认可的补充（2026-11-26，提交 `41a510bb8`）：简报 4 条直接调方法，看不到路由是否存在、两个参数装饰器是否接对（名字写错 `tsc` 也抓不到，运行时拿到 `undefined`）、管道与限流是否挂上、模块是否登记——漏登记控制器不报错，路由直接不存在，启动冒烟也兜不住。于是补 4 条：登记在 `ProjectManagementModule` 的 `controllers` 里；进程内 Nest 应用发真实请求验单号与发起人原样交给登记表且响应体为 `{ status: 'done', result }`；单号不是 UUID 回 400 且不查登记表；长轮询不计入全局限流（限流器设成每分钟 1 次，连取 3 次都是 200，没标 `@SkipThrottle()` 的对照路由第 2 次是 429）。
 
 - [ ] **Step 5: 提交**
 
