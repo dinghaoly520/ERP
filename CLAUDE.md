@@ -540,6 +540,15 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 - **归档对象非 FileAsset、无删除端点**（天然不可删）；归档对象须随 MinIO 备份策略覆盖，备份保留期同步 ≥15 年。
 - 验证端点：`GET /operation-log/archive`（admin 清单）、`GET /operation-log/archive/verify/:month`（admin，sha256 比对）。
 
+## 后端日志口径（2026-11-26）
+
+- **控制台行格式**：`<时间> <级别> <进程>[@节点] <请求上下文> [模块] <消息>`，进程本地时区；请求上下文 `[req=请求号] 姓名(账号·角色)@门户 [IP]`（WS 为 `[ws=连接号]`），只在请求或握手内出现。实现：`apps/api/src/logging/`（`AppLogger extends ConsoleLogger` + `AsyncLocalStorage` 请求上下文），两个进程入口（`main.ts`、ai-bid-analysis-worker.ts）统一接入并接管全局 `console.*`。**写日志一律用 `this.logger`**——存量裸 `console` 调用由入口接管兜底，新代码别再加。WS 各消息处理函数里的日志不带连接上下文（只有握手阶段带）；socket.io 轮询握手不经过 Express 中间件，没有请求号、不进上下文。
+- **请求完成行**：每个请求结束打一行 `→ <中文动作> <方法> <路径> <状态> <耗时>ms [<错误码>] <原因>[ 参数=…]`（2xx INFO、4xx WARN、5xx ERROR 加堆栈）。打印点是操作日志拦截器与异常过滤器，靠 `__oplogRecorded` 标志互斥；排除表路由成功静默、失败打一行不带参数。`HTTP_ACCESS_LOG=off` 关闭；e2e 默认关（`test/setup-throttle.ts`）。
+- **身份**：`AuthGuard` 验签成功即记日志身份，并写进 `userId/username/role` 三列——被冻结、被顶下线、改过密码、临时账号失效的 401 行自此带账号。三列的含义是「请求所持令牌对应的账号」，不是「已认证成功」；**读这三列的读端要结合 `statusCode` 判成败**。
+- **明文开关**：`LOG_PII_MASK=true` 才对手机号、身份证、银行卡、邮箱打码，**默认明文**（用户裁定；等保或密评测评前置 true）。服从开关的出口只有三处：写库请求体、参数摘要、短信控制台行。`NotificationDeliveryLog.phoneMasked` 与返回前端的 `maskedPhone` 恒掩码。只有 `admin` 读到明文，其余角色读 `/operation-log` 时服务端重新打码；**读端重打码只盖 `body` 不盖 `query`**——改造前落库的明文回执令牌（`?t=`）/邀请码（`?code=`）在 query 列仍对非 admin 可见（既有暴露、已知边界，重打码只对新写行生效）。
+- **凭证恒 `***`**：全局凭证键之外另有**按路由登记的敏感键**（`operation-log/sensitive-routes.ts`：短信验证码 `code`、评标室口令 `code`、回执令牌 `t`、邀请码 `code`）。**新增承载验证码、口令、令牌的请求字段，不论键名叫什么，都要在这份登记里加一行**——e2e 会校验登记的路由真实存在。同理，没有中文摘要的高频接口在 `logging/action-labels.ts` 纠偏表补中文名。
+- **级别与表**：`LOG_LEVELS` 逗号分隔（log/warn/error/fatal/debug/verbose），生产默认 `log,warn,error,fatal`，其余六级全开；**设了却全无效（如 `errror` 笔误）回退环境默认并打 warn，不会静默关掉全部级别**（终审 I-1）。`LOG_NODE` 带节点名。`OperationLog.meta`（Json）存请求号、处理器、路由模式、中文动作、来源；该表只许手写 `ADD COLUMN` 迁移。
+
 ## CI 流水线（2026-08-25）
 
 `.github/workflows/ci.yml`（push main / PR，concurrency 取消旧跑）：
