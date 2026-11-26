@@ -10,6 +10,7 @@ import type {
 } from '@/lib/types/project-management';
 import { apiFetch } from './api-fetch';
 import { parseJsonWithPending, resolvePending } from './pm-pending';
+import { trackStageExtraction } from './pmi-extraction-tracker';
 import { api } from '../api';
 
 // Use /api proxy by default so LAN clients do not resolve localhost on their own machine.
@@ -352,11 +353,16 @@ export async function uploadProjectStageAttachment(
   formData.append('file', file);
   if (typeof round === 'number') formData.append('round', String(round));
 
-  return api.upload<UploadStageAttachmentResult>(
+  const result = await api.upload<UploadStageAttachmentResult>(
     `/project-management/${projectId}/stages/${stageKey}/attachments`,
     formData,
     opts,
   );
+  // 提取转了后台：在这里登记跟踪，向导与弹窗等不经上传队列的调用方同样覆盖；结局经事件通知订阅者
+  if (result.extractedPending && result.pendingJobId) {
+    trackStageExtraction(projectId, result.pendingJobId, { signal: opts?.signal });
+  }
+  return result;
 }
 
 /** 同文件查重命中项（2026-11-26）：与已上传附件内容完全相同（sha256 比对，非名称） */

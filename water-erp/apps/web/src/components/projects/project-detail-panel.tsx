@@ -27,6 +27,7 @@ import {
   type UploadStageAttachmentResult,
 } from '@/lib/api/project-management';
 import { sha256File } from '@/lib/sha256-file';
+import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
 import { getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidScoreItem } from '@/lib/api/bid';
 import { isPassFailCategory } from '@water-erp/shared';
 import { getProjectParticipants, type Participant } from '@/lib/api/announcement';
@@ -203,17 +204,38 @@ export function ProjectDetailPanel({
     setLocalItem(item);
   }, [item]);
 
+  // 提取信息的本地覆盖层，与合入它的函数。两样都声明在上传队列之前：队列回调和下方的订阅都要用
+  // 合入函数，前向引用会让 react-compiler 保不住记忆化（同 closeBidConfirm 处的说明）
+  const [extractedInfoOverride, setExtractedInfoOverride] = useState<Partial<ExtractedInfo> | null>(null);
+  /** 合入提取信息：只取非空字段，显示时覆盖在项目基本信息之上（上传即回与晚到的结果共用） */
+  const applyExtractedInfo = useCallback((info: ExtractedInfo) => {
+    setExtractedInfoOverride((prev) => {
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(info)) {
+        if (v !== null && v !== undefined && v !== '') {
+          next[k as keyof ExtractedInfo] = v as never;
+        }
+      }
+      return next;
+    });
+  }, []);
+
   // 上传队列（2026-11-06 上传进度条 spec §5）：顺序逐文件+字节进度+取消/重试；
   // uploading 由队列 running 派生（原布尔 state 移除）。ctx 快照在发起时落 ref——
   // 上传中切换阶段由 clear() 中止（spec §5.3），不会错挂新阶段。
   const uploadCtxRef = useRef<{ stageKey: ProjectWorkflowStageKey; round: number } | null>(null);
+  // 转后台的文字识别（2026-11-25）：附件已建好、识别在后台继续的上传，行上标「文字识别中…」，
+  // 结局由下方订阅处理。跟踪在封装层统一登记（uploadProjectStageAttachment），这里不轮询。
+  const [recognizingIds, setRecognizingIds] = useState<Set<string>>(new Set());
+  // 单号 → 上传条目 id：事件只带单号，收尾时靠它找回是哪一行
+  const extractionItemByJobRef = useRef<Map<string, string>>(new Map());
   const stageUploads = useFileUploads<UploadStageAttachmentResult>({
     uploadOne: (file, _id, onProgress, signal) => {
       const ctx = uploadCtxRef.current;
       if (!ctx) return Promise.reject(new Error('上传会话已失效，请重新发起上传'));
       return uploadProjectStageAttachment(item.id, ctx.stageKey, file, ctx.round, { onProgress, signal });
     },
-    onEachDone: ({ result }) => {
+    onEachDone: ({ id, result }) => {
       const key = uploadCtxRef.current?.stageKey ?? selectedStage.stageKey;
       // 立即注入本地附件列表（不等父组件刷新）
       if (result.objectKey) {
@@ -225,17 +247,11 @@ export function ProjectDetailPanel({
           return { ...prev, stages: newStages };
         });
       }
-      if (result.extractedInfo) {
-        const info = result.extractedInfo;
-        setExtractedInfoOverride((prev) => {
-          const next = { ...prev };
-          for (const [k, v] of Object.entries(info)) {
-            if (v !== null && v !== undefined && v !== '') {
-              next[k as keyof ExtractedInfo] = v as never;
-            }
-          }
-          return next;
-        });
+      if (result.extractedInfo) applyExtractedInfo(result.extractedInfo);
+      // 提取转了后台：记住这一行对应哪个单号、标成「文字识别中」；标记由下方订阅在任务收尾时移除
+      if (result.extractedPending && result.pendingJobId) {
+        extractionItemByJobRef.current.set(result.pendingJobId, id);
+        setRecognizingIds((prev) => new Set(prev).add(id));
       }
     },
     onAllSettled: ({ done, failed }) => {
@@ -288,7 +304,27 @@ export function ProjectDetailPanel({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [extractedInfoOverride, setExtractedInfoOverride] = useState<Partial<ExtractedInfo> | null>(null);
+
+  // 订阅转后台的文字识别（pmi-extraction-tracker）。started 不处理：它在封装层同步发出，早于
+  // onEachDone 记下「单号 → 上传条目 id」，「文字识别中」的标记由 onEachDone 自己加。
+  useEffect(() => subscribeStageExtraction((e) => {
+    if (e.type === 'started') return;
+    // 先撤标记再分流：面板实例被复用到别的项目时，上一个项目任务的收尾也要落到标记上，
+    // 否则那几行永远算在「识别中」
+    const itemId = extractionItemByJobRef.current.get(e.jobId);
+    if (itemId) {
+      extractionItemByJobRef.current.delete(e.jobId);
+      setRecognizingIds((prev) => { const next = new Set(prev); next.delete(itemId); return next; });
+    }
+    if (e.projectId !== item.id) return; // 别的项目的任务：只收尾标记，不动本项目的内容
+    if (e.type === 'settled') {
+      if (e.extractedInfo) applyExtractedInfo(e.extractedInfo);
+      // 库里的提取信息已更新：回流父组件
+      handleUpdated().catch(() => {});
+    } else {
+      toast.warning('文字识别失败，可重新上传或使用 AI 提取');
+    }
+  }), [item.id, applyExtractedInfo, handleUpdated]);
 
   // 归属自动补全（2026-10-14 重设计：UnitSearchSelect 同款瓷片渐变面板 + 面板内搜索行，
   // portal 挂 body 防窄列裁切；原「输入框即过滤 + absolute 列表」方案废弃）
@@ -901,7 +937,12 @@ export function ProjectDetailPanel({
         ? '文件未变更，已加载上次分析结果'
         : r.filesAnalyzed?.length ? `已分析 ${r.filesAnalyzed.length} 个文件` : '';
       const failed = r.filesFailed?.length ? `${r.filesFailed.length} 个文件解析失败（已跳过）` : '';
-      setDirectFilesNote([base, failed].filter(Boolean).join(' · '));
+      // 上传的文字识别还在后台进行：说明一声。这里确认的值不会被它盖掉——
+      // 服务端的条件写入不覆盖任务开始后被人工改过的字段
+      const recognizing = recognizingIds.size > 0 || pendingStageExtractions(item.id) > 0
+        ? '文件文字识别仍在后台进行，不会覆盖本弹窗确认的内容'
+        : '';
+      setDirectFilesNote([base, failed, recognizing].filter(Boolean).join(' · '));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '综合分析失败，请重试');
       setDirectConfirmStage(null);
@@ -2249,7 +2290,7 @@ export function ProjectDetailPanel({
                     状态/失败重试；失败/取消行保留至全部处理完或切换步骤 */}
                 {stageUploads.items.length > 0 && (
                   <div className="mt-3">
-                    <UploadProgressList items={stageUploads.items} onRetry={stageUploads.retry} retryDisabled={uploading} />
+                    <UploadProgressList items={stageUploads.items} onRetry={stageUploads.retry} retryDisabled={uploading} recognizingIds={recognizingIds} />
                   </div>
                 )}
 

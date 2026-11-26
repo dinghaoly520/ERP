@@ -32,3 +32,23 @@ test("附件 AI 润色的两处直接调用都经 postJsonWithPending", () => {
   assert.equal((editor.match(/postJsonWithPending</g) ?? []).length, 2);
   assert.equal((editor.match(/attachment-ai-polish`/g) ?? []).length, 2);
 });
+
+const list = readFileSync(resolve("src/components/upload/upload-progress-list.tsx"), "utf8");
+const panel = readFileSync(resolve("src/components/projects/project-detail-panel.tsx"), "utf8");
+
+test("上传行：识别中的条目显示文字识别中而不是已完成", () => {
+  assert.match(list, /recognizingIds\?: ReadonlySet<string>/);
+  assert.match(list, /文字识别中/);
+});
+test("上传封装：转后台的提取统一登记跟踪（不经过上传队列的调用方也覆盖）", () => {
+  assert.match(decl(pm, "export async function uploadProjectStageAttachment"), /trackStageExtraction\(/);
+});
+test("详情面板：订阅提取任务事件，结束后合入提取信息；上传行标记识别中", () => {
+  assert.match(panel, /subscribeStageExtraction\(/);
+  assert.match(panel, /applyExtractedInfo\(/);
+  assert.match(panel, /recognizingIds=\{recognizingIds\}/);
+  assert.match(panel, /文字识别失败，可重新上传或使用 AI 提取/);
+});
+test("完成确认弹窗：识别未完成时给出提示", () => {
+  assert.match(panel, /不会覆盖本弹窗确认的内容/);
+});
