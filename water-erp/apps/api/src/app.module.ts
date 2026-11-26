@@ -62,6 +62,7 @@ import { BadgeModule } from './badge/badge.module';
 import { AppController } from './app.controller';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { requestContextMiddleware } from './logging/request-context.middleware';
+import { RequestMetaGuard } from './logging/request-meta.guard';
 
 @Module({
   imports: [
@@ -129,6 +130,10 @@ import { requestContextMiddleware } from './logging/request-context.middleware';
   ],
     controllers: [AppController],
   providers: [
+    // 请求元信息守卫：恒放行、不是鉴权守卫——一进来就把「控制器.方法、路由模式、中文动作」
+    // 挂到请求上，让后面的守卫抛 401/403 时日志完成行也写得出这条请求在做什么。必须排
+    // providers 最前，先于一切守卫执行。
+    { provide: APP_GUARD, useClass: RequestMetaGuard },
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: PortRouteGuard },
