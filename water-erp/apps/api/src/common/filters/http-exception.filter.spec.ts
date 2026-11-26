@@ -131,7 +131,7 @@ describe('HttpExceptionFilter — operation-log 补记', () => {
       filter.catch(new HttpException('Forbidden', HttpStatus.FORBIDDEN), makeHost());
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toContain('GET /api/x 403');
-      expect(oplog.create.mock.calls[0][0].error).toBe('[FORBIDDEN] 无权访问该功能，请联系管理员开通权限');
+      expect(oplog.create.mock.calls[0][0].error).toBe('[FORBIDDEN] 无权访问该功能');
     } finally { warn.mockRestore(); }
   });
 

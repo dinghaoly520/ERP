@@ -36,7 +36,7 @@ describe('printRequestLine（设计稿 6.3）', () => {
 
   it('params 为 false 时不带参数摘要', () => {
     printRequestLine(mk({ statusCode: 403 }), new ForbiddenException(), { params: false });
-    expect(spies.warn.mock.calls[0][0]).toBe('→ 读取 GET /api/x 403 5ms [FORBIDDEN] 无权访问该功能，请联系管理员开通权限');
+    expect(spies.warn.mock.calls[0][0]).toBe('→ 读取 GET /api/x 403 5ms [FORBIDDEN] 无权访问该功能');
   });
 
   it('HTTP_ACCESS_LOG=off 不打', () => {
