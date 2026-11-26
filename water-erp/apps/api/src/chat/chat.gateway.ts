@@ -11,6 +11,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import { ChatService, SendMessageInput } from './chat.service';
+import { identityFromToken, noteLogIdentity, runWithLogContext } from '../logging/request-context.storage';
+import { wsLogContext } from '../logging/ws-context.util';
 
 /**
  * 从握手 cookie 中解析 JWT。各门户的命名 cookie 都识别，
@@ -61,13 +63,21 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   // ── Lifecycle ──
 
-  async handleConnection(socket: Socket) {
+  handleConnection(socket: Socket) {
+    // 连接级日志上下文：连接号、门户、IP 来自握手，验签成功后行首带身份
+    return runWithLogContext(wsLogContext(socket), () => this.authenticate(socket));
+  }
+
+  private async authenticate(socket: Socket): Promise<void> {
     const token = tokenFromHandshake(socket);
     let userId: string | undefined;
     if (token) {
       try {
         const payload = await this.jwt.verifyAsync(token);
         userId = payload?.sub;
+        // 验签成功：把身份并入当前连接的日志上下文（先取值、判空、再记）
+        const identity = identityFromToken(payload);
+        if (identity) noteLogIdentity(identity);
       } catch {
         userId = undefined;
       }

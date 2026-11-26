@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { BID_EVENT } from '@water-erp/shared';
 import { BidGateway, canJoinHostRoom, SUPPLIER_BLOCKED_EVENTS, tokenFromHandshake } from './bid.gateway';
+import { currentLogContext } from '../logging/request-context.storage';
 
 describe('BidGateway 门控纯函数', () => {
   it('host 房仅限 admin/bid_host/leader/staff', () => {
@@ -1020,5 +1022,22 @@ describe('「入会等鉴权」的前提与覆盖面（2026-11-26 独立审查 M
     expect(socket.join).toHaveBeenCalledWith('project:p1');
     expect(socket.disconnect).not.toHaveBeenCalled();
     expect(registry.isAlive).toHaveBeenCalledTimes(2); // 握手一次 + join 层复查一次
+  });
+});
+
+describe('BidGateway 握手日志带连接上下文（设计稿 6.2）', () => {
+  it('主持人连接：握手日志带连接号与身份，入会鉴权 promise 的挂载时机不变', async () => {
+    const prisma = { user: { findUnique: jest.fn() }, bidProject: { findUnique: jest.fn().mockResolvedValue(null) } } as any;
+    const jwt = { verifyAsync: jest.fn().mockResolvedValue({ sub: 'u-host', username: '陈源远', role: 'bid_host' }) } as any;
+    const gw = new BidGateway(jwt, prisma);
+    const socket = ({ id: 'sock-race', data: {}, connected: true, handshake: { headers: { cookie: 'token_bid=host-jwt', 'x-portal': 'bid' }, query: {} }, disconnect: jest.fn(), join: jest.fn() } as any);
+    const seen: Array<ReturnType<typeof currentLogContext>> = [];
+    const debug = jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => { seen.push(currentLogContext()); });
+    try {
+      const authing = gw.handleConnection(socket);
+      expect(socket.data.authReady).toBeInstanceOf(Promise);
+      await authing;
+    } finally { debug.mockRestore(); }
+    expect(seen).toEqual([expect.objectContaining({ requestId: 'sock-rac', kind: 'ws', portal: 'bid', identity: { userId: 'u-host', username: '陈源远', role: 'bid_host' } })]);
   });
 });

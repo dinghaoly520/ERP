@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
+import type { Socket } from 'socket.io';
 import { currentLogContext, identityFromToken, noteLogIdentity, runWithLogContext } from './request-context.storage';
 import { requestContextMiddleware } from './request-context.middleware';
+import { wsLogContext } from './ws-context.util';
 import type { LogContext } from './request-context.storage';
 
 describe('请求上下文（2026-11-26 日志完善）', () => {
@@ -58,5 +60,16 @@ describe('请求上下文（2026-11-26 日志完善）', () => {
     const res = { setHeader: jest.fn() } as unknown as Response;
     requestContextMiddleware(req, res, () => undefined);
     expect((res.setHeader as jest.Mock).mock.calls[0][1]).not.toBe('deadbeef');
+  });
+});
+
+describe('WS 连接上下文（设计稿 6.2）', () => {
+  it('连接号取 socket.id 前 8 位，门户与地址来自握手', () => {
+    const socket = { id: 'QP3Ddd94EfV5L5YYAAFN', handshake: { headers: { 'x-portal': 'web' }, address: '::1', query: {} } } as unknown as Socket;
+    expect(wsLogContext(socket)).toMatchObject({ requestId: 'QP3Ddd94', kind: 'ws', portal: 'web', ip: '127.0.0.1' });
+  });
+
+  it('握手信息残缺时相应字段省略，不抛异常', () => {
+    expect(wsLogContext({ id: 'sock-1' } as unknown as Socket)).toMatchObject({ requestId: 'sock-1', kind: 'ws' });
   });
 });

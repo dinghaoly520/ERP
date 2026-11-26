@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { SmsChannel } from './sms.channel';
 
@@ -102,5 +103,20 @@ describe('SmsChannel（通知轨·融易达）', () => {
     } finally {
       process.env.NODE_ENV = prevNodeEnv;
     }
+  });
+
+  it('控制台行的手机号随开关：默认明文、true 掩码；对账字段 phoneMasked 恒掩码', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ resultCode: 0, taskId: 'T9' }) });
+    const lines: string[] = [];
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation((m: unknown) => { lines.push(String(m)); });
+    try {
+      delete process.env.LOG_PII_MASK;
+      expect((await channel.send(payload as never)).phoneMasked).toBe('133****0619');
+      process.env.LOG_PII_MASK = 'true';
+      expect((await channel.send(payload as never)).phoneMasked).toBe('133****0619');
+    } finally { log.mockRestore(); delete process.env.LOG_PII_MASK; }
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('→ 13368360619');
+    expect(lines[1]).toContain('→ 133****0619');
   });
 });

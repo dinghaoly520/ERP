@@ -1,5 +1,6 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { NotificationGateway } from './notification.gateway';
+import { currentLogContext } from '../logging/request-context.storage';
 
 /**
  * X-P1-03（2026-09-29 审查修复）回归防护：通知网关握手必须按来源门户判别 cookie，
@@ -258,5 +259,43 @@ describe('NotificationGateway 配对存活校验（TAB-SYNC-01 fix #8，镜像 b
     expect(registry.isAlive).not.toHaveBeenCalled();
     expect(client.join).toHaveBeenCalledWith('user:u-expert');
     expect(client.disconnect).not.toHaveBeenCalled();
+  });
+});
+
+describe('NotificationGateway 握手日志带连接上下文（设计稿 6.2）', () => {
+  const makeClient = () => ({
+    id: 'QP3Ddd94EfV5L5YYAAFN',
+    handshake: { headers: { origin: 'http://localhost:3005', cookie: 'token_web=jwt-x' }, address: '::1' },
+    data: {} as any, join: jest.fn(), disconnect: jest.fn(),
+  }) as any;
+  type Ctx = ReturnType<typeof currentLogContext>;
+  const capture = (seen: Ctx[]) => jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => { seen.push(currentLogContext()); });
+
+  it('验签后握手日志带连接号与身份；查过库的路径顺带取姓名', async () => {
+    const jwt = { verifyAsync: jest.fn().mockResolvedValue({ sub: 'u1', username: 'Swhi-CGZX-05', role: 'staff' }) };
+    const prisma = { user: { findUnique: jest.fn().mockResolvedValue({ webSessionId: 'sid-old', displayName: '彭强' }) } };
+    const gw = new NotificationGateway(jwt as any, prisma as any);
+    const seen: Ctx[] = [];
+    const debug = capture(seen);
+    try {
+      await gw.handleConnection(makeClient());
+      jwt.verifyAsync.mockResolvedValue({ sub: 'u1', username: 'Swhi-CGZX-05', role: 'staff', sid: 'sid-old' });
+      await gw.handleConnection(makeClient());
+    } finally { debug.mockRestore(); }
+    expect(prisma.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ displayName: true }) }));
+    expect(seen).toEqual([
+      expect.objectContaining({ requestId: 'QP3Ddd94', kind: 'ws', portal: 'web', ip: '127.0.0.1', identity: { userId: 'u1', username: 'Swhi-CGZX-05', role: 'staff' } }),
+      expect.objectContaining({ identity: { userId: 'u1', username: 'Swhi-CGZX-05', role: 'staff', displayName: '彭强' } }),
+    ]);
+  });
+
+  it('拒绝匿名连接那一行也带连接号', async () => {
+    const gw = new NotificationGateway({ verifyAsync: jest.fn() } as any, {} as any);
+    const client = makeClient();
+    client.handshake.headers = {};
+    const seen: Ctx[] = [];
+    const debug = capture(seen);
+    try { await gw.handleConnection(client); } finally { debug.mockRestore(); }
+    expect(seen).toEqual([expect.objectContaining({ requestId: 'QP3Ddd94', kind: 'ws' })]);
   });
 });

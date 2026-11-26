@@ -11,6 +11,8 @@ import { PORTS } from '@water-erp/config';
 import { tokenFromHandshake } from '../bid/bid.gateway';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExpertPairingRegistry } from '../auth/expert-pairing.registry';
+import { identityFromToken, noteLogIdentity, runWithLogContext } from '../logging/request-context.storage';
+import { wsLogContext } from '../logging/ws-context.util';
 
 /**
  * 通知实时推送网关（2026-09-22）：站内通知创建后即时推送到目标账号的页面，
@@ -74,7 +76,12 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
   @WebSocketServer()
   server!: Server;
 
-  async handleConnection(client: Socket): Promise<void> {
+  handleConnection(client: Socket): Promise<void> {
+    // 连接级日志上下文：连接号、门户、IP 来自握手，鉴权成功后行首带身份
+    return runWithLogContext(wsLogContext(client), () => this.authenticate(client));
+  }
+
+  private async authenticate(client: Socket): Promise<void> {
     try {
       const token = tokenFromHandshake(client);
       if (!token) {
@@ -89,17 +96,22 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
         client.disconnect(true);
         return;
       }
+      // 验签成功：把身份并入当前连接的日志上下文（先取值、判空、再记）
+      const identity = identityFromToken(payload);
+      if (identity) noteLogIdentity(identity);
       // 带 sid 的单设备会话：与库中 webSessionId 对账，被轮换（互踢）的旧 token 拒绝入房
       if (payload.sid) {
         const user = await this.prisma.user.findUnique({
           where: { id: payload.sub },
-          select: { webSessionId: true },
+          select: { webSessionId: true, displayName: true },
         });
         if (!user || user.webSessionId !== payload.sid) {
-          this.logger.debug(`拒绝已轮换会话的 WS 连接 ${client.id} → user:${payload.sub}`);
+          this.logger.debug(`拒绝已轮换会话的 WS 连接 ${client.id}`);
           client.disconnect(true);
           return;
         }
+        // 查库顺带取到姓名：覆盖写法再记一次完整身份（不改已记下的那个对象）
+        if (identity) noteLogIdentity({ ...identity, displayName: user.displayName });
       }
       // TAB-SYNC-01（fix #8，镜像 bid.gateway T6）：配对存活——scope=tablet-pairing 受限令牌
       // 逐连接核对 Redis 登记（解绑/过期/被新配对单飞替换即拒——AuthGuard 逐请求口径的 WS 面）。
@@ -127,7 +139,7 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
       }
       await client.join(`user:${payload.sub}`);
       client.data.userId = payload.sub;
-      this.logger.debug(`WS 通知连接 ${client.id} → user:${payload.sub}`);
+      this.logger.debug(`WS 通知连接 ${client.id}`);
     } catch (err) {
       this.logger.warn(`WS 通知连接处理失败：${(err as Error).message}`);
       client.disconnect(true);
