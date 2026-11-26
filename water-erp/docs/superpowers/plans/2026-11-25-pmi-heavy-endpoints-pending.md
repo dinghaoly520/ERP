@@ -1217,6 +1217,7 @@ git commit -m "feat(pmi): 上传落盘即返回——提取按项目串行转后
   - `interface PendingPollOptions { signal?: AbortSignal; maxWaitMs?: number; gapMs?: number }`
   - `isPendingBody(body: unknown): body is { pending: true; jobId: string }`
   - `resolvePendingBody<T>(body: T, opts?: PendingPollOptions, deps?: PendingPollDeps): Promise<T>`（`deps` 仅供测试注入：`fetchJob`、`sleep`、`now`）
+  - `pollPendingJobWith<T>(jobId: string, opts: PendingPollOptions, deps: PendingPollDeps): Promise<T>`（重取循环本体，执行中认可导出：封装层的 `pollPendingJob` 直接进循环）
   - `pm-pending.ts`：`parseJsonWithPending<T>(response: Response, opts?: PendingPollOptions): Promise<T>`、`resolvePending<T>(body: T, opts?: PendingPollOptions): Promise<T>`、`pollPendingJob<T>(jobId: string, opts?: PendingPollOptions): Promise<T>`、`postJsonWithPending<T>(url: string, init: RequestInit, opts?: PendingPollOptions): Promise<T>`
 
 - [ ] **Step 1: 写失败的测试**
@@ -1238,7 +1239,8 @@ function deps(responses: Response[], now: () => number = () => 0) {
   const queue = [...responses];
   const state = { calls: 0, sleeps: [] as number[] };
   const d = {
-    fetchJob: async () => { state.calls += 1; return queue.length > 1 ? queue.shift()! : queue[0]!; },
+    // 用完后一直回最后一个：每次给一份副本——Response 的响应体只能读一次，回同一个对象的话第二次重取就读不到了
+    fetchJob: async () => { state.calls += 1; return queue.length > 1 ? queue.shift()! : queue[0]!.clone(); },
     sleep: async (ms: number) => { state.sleeps.push(ms); },
     now,
   };
@@ -1394,7 +1396,14 @@ Expected: FAIL，找不到 `./pm-pending-core.ts` 与 `./pm-pending`。
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/tsx --test "src/lib/api/pm-pending*.test.ts"`
-Expected: PASS，核心 9 个用例、封装 5 个用例。
+Expected: PASS，核心 24 个用例、封装 13 个用例。
+
+执行中认可的补充与修正（2026-11-26，提交 `8838758a8`）：
+
+- 测试夹具修正：上面的 `deps` 原本在响应用完后回同一个 `Response` 对象，而响应体只能读一次——「一直运行中」「瞬时故障连续三次」两条必红（第二次读响应体抛 `Body is unusable`）。改成每次回一份副本（`clone()`），断言一字未动。
+- 循环必须给 `opts` 兜底（`opts: PendingPollOptions = {}`）：上面的 14 条用例每次都带 `opts`，全绿时第一版实现仍有一个生产必现的缺陷——任务 11 的接法是 `parseJsonWithPending<T>(response)` 不传 `opts`，每个 202 都会抛 `TypeError`。由补充用例抓到并钉住。
+- 另补 23 条用例（核心 15、封装 8）：对外约定的常量；`isPendingBody` 只认 `pending === true` 且 `jobId` 是字符串；结果为空值时原样返回；默认间隔与默认总时长上限确实接上；已过截止时刻但这一轮正好结束照常拿到结果；瞬时故障「连续」的语义（两次后恢复、不连续不累计、断网与 5xx 计入同一个计数、过截止时刻不再试）；任务自己的失败（401 / 403 / 409 / 500）不重试；404 但不是 `PM_JOB_NOT_FOUND` 不算任务丢失；取消发生在重取途中与取数途中；是处理中却没给 `deps` 明确报错；封装层的非 2xx 分支与兜底文案、不是处理中的 202、重取请求经 `apiFetch` 带门户头与会话头、`resolvePending` / `pollPendingJob` / `postJsonWithPending` 三条路径。
+- 与计划字面的出入：核心多导出循环本体 `pollPendingJobWith(jobId, opts, deps)`（封装层的 `pollPendingJob` 直接进循环）；`pm-pending.ts` 再导出 `PendingPollOptions` 类型；`resolvePendingBody` 的 `deps` 保持可选，省略且遇到「处理中」时明确抛错。
 
 Task 10 的跨任务约束（来自任务 6、8、9 的评审）：重取地址不带尾斜杠——操作日志的排除正则 `[^/]+$` 吃的是 `req.path`，带尾斜杠对不上、轮询就会一条条进操作日志；「处理被中断」只认 404 且 `code === 'PM_JOB_NOT_FOUND'`（单号格式不对是 400 `Bad Request`、路由不存在是 `Not Found`，都不算）；`extractTenderFields` 的返回值在被条件写入挡下时仍是机器提取值，封装层只负责原样交回，消费点在任务 11–12 处理。
 
