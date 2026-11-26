@@ -188,3 +188,9 @@ test("详情面板：关不掉的弹窗里等慢请求有上限，封装把上�
   assert.match(decl(pm, "export async function analyzeDirectProcurement"), /parseJsonResponse\(response, opts\)/);
   assert.match(decl(pm, "export async function updateProjectStage"), /parseJsonResponse\(response, opts\)/);
 });
+
+test("详情面板：等待期内提取失败（extractedFailed）也提示用户，不静默成功", () => {
+  // 上传成功但提取没成（后端 201 带 extractedFailed）：行上不能只显示「已完成」，
+  // 与后台任务 failed 事件的提示同款文案
+  assert.match(panel, /if \(result\.extractedFailed\) toast\.warning\('文字识别失败，可重新上传或使用 AI 提取'\)/);
+});

@@ -255,6 +255,9 @@ export function ProjectDetailPanel({
         });
       }
       if (result.extractedInfo) applyExtractedInfo(result.extractedInfo);
+      // 等待期内提取意外失败（后端 201 带 extractedFailed）：上传本身成功，但要让用户知道提取没成
+      // （与下方订阅里 failed 事件同款文案）——否则行上显示普通「已完成」、改造前同样的失败本会报错
+      if (result.extractedFailed) toast.warning('文字识别失败，可重新上传或使用 AI 提取');
       // 提取转了后台：记住这一行对应哪个单号、标成「文字识别中」；标记由下方订阅在任务收尾时移除
       if (result.extractedPending && result.pendingJobId) {
         extractionItemByJobRef.current.set(result.pendingJobId, id);

@@ -360,9 +360,12 @@ export async function uploadProjectStageAttachment(
     formData,
     opts,
   );
-  // 提取转了后台：在这里登记跟踪，向导与弹窗等不经上传队列的调用方同样覆盖；结局经事件通知订阅者
+  // 提取转了后台：在这里登记跟踪，向导与弹窗等不经上传队列的调用方同样覆盖；结局经事件通知订阅者。
+  // 故意不传 opts?.signal：上传队列的 cancel/clear 会 abort 上一项已完成上传的 controller（队列还没
+  // 前进的窗口）——signal 一挂上，健康的后台提取就被误杀成 AbortError，面板误报「文字识别失败」。
+  // 后台提取是服务端事实，不因本地放弃而消失；本地放弃后轮询继续到任务结束，结果照常入库。
   if (result.extractedPending && result.pendingJobId) {
-    trackStageExtraction(projectId, result.pendingJobId, { signal: opts?.signal });
+    trackStageExtraction(projectId, result.pendingJobId);
   }
   return result;
 }
