@@ -1176,7 +1176,7 @@ Expected: FAIL，找不到模块。
 - 三种结局：期限内完成返回 `{ ...record, extractedInfo }`；转后台返回 `{ ...record, extractedInfo: null, extractedPending: true, pendingJobId }`；`jobs.run` 在等待期内抛错（提取意外失败）时记一条 WARN，返回 `{ ...record, extractedInfo: null, extractedFailed: true }`——附件已经建好，上传必须算成功，但要让前端知道提取没成。
 - `enqueue(projectId, task)`：每个项目一条 Promise 链（`Map<string, Promise<void>>`），新任务挂在前一个的后面，前一个成败都不影响后一个（用 `.then(task, task)`）；链尾结算后，若 Map 里仍是自己则删掉。
 - `markRequestArrival`：`(req as Request & { arrivedAt?: number }).arrivedAt = Date.now(); next();`。在 `main.ts` 的 `app.use(json({ limit: bodyLimit }))` 之前 `app.use(markRequestArrival)`。
-- `uploadStageAttachment`：加参数 `@Req() req: Request`，改调 `this.stageUpload.upload(id, stageKey, file, user?.sub, round, { ownerId: user?.sub, arrivedAt: (req as Request & { arrivedAt?: number }).arrivedAt })`。构造函数末位追加 `private readonly stageUpload: PmiStageUploadService`。
+- `uploadStageAttachment`：加参数 `@Req() req: Request`，改调 `this.stageUpload.upload(id, stageKey, file, user?.sub, round, { ownerId: user?.sub, arrivedAt: (req as Request & { arrivedAt?: number }).arrivedAt })`。构造函数末位追加 `private readonly stageUpload: PmiStageUploadService`。（必填的 `req` 不能跟在可选的 `@Body() body?` 之后——TS1016；所以 `body` 去掉可选标记：文件拦截器跑完后请求体一定在，运行时不变。）
 - `project-management.module.ts`：`providers` 追加 `PmiStageUploadService`。
 - `project-management.controller.spec.ts`：存量三处手工构造按位传参，构造函数多一个依赖后要在每处末尾补一个占位（`{} as never // PmiStageUploadService`），否则 TS2554、整套件编译不过。另加一条直接调方法的转发用例：`uploadStageAttachment('pm-01', 'TENDER_DOCUMENT', file, user, { round: 2 }, req)` → `stageUpload.upload` 收到 `('pm-01', 'TENDER_DOCUMENT', file, 'u1', 2, { ownerId: 'u1', arrivedAt: 123 })`。
 
@@ -1184,6 +1184,8 @@ Expected: FAIL，找不到模块。
 
 Run: `./node_modules/.bin/jest "project-management/(pmi-stage-upload|project-management.controller)" && ./node_modules/.bin/tsc --noEmit -p tsconfig.json`
 Expected: PASS（协调服务 9 条 + 控制器存量用例与转发用例）；tsc 无输出。
+
+执行中认可的补充（2026-11-26，提交 `07a448513`）：共 24 条——协调服务 14 条（简报 9 条原样，另补 5 条：同步段与提取段的入参含轮次；交给登记表的只有发起人、到达时刻与「不占在途名额」，不带结束回调；同步段被拒原样抛出、不登记任务；队列里还有人排着时先结束的不清链尾；排空后清链尾），控制器 spec 10 条（存量 3 条 + 转发用例 + 模块登记 + HTTP 5 条：真实路由上三种结局都是 201 且 multipart 里的轮次文本转成数字；没等到时操作日志在响应时记一条 201、提取结束后不再记；等待期内意外失败仍 201 带 `extractedFailed`；到达时刻早于请求体读完；慢请求体把等待预算压到下限）。HTTP 这组用真实的控制器、中间件、协调服务与任务登记表，只有 `ProjectManagementService` 等依赖与操作日志的写入是替身。简报第 3 条用例的 WARN、第 8 条用例触发的登记表 ERROR（第一个提取是在转后台之后才失败的）都已静音并各自断言次数。
 
 - [ ] **Step 5: 后端全量回归**
 
