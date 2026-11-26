@@ -297,6 +297,10 @@ describe('BidDocumentService — 下载密码残留清理', () => {
 
   it('upload() 免费（或不传 downloadMode）：清残留密码，不静默继承旧加密', async () => {
     const { svc, prisma } = mk();
+    // upload() 走 envelope-crypto 包 key，须有 KMS_SECRET——同文件 165 行起的助手同款存/设/还，
+    // 别依赖环境里碰巧有 .env（无 .env 的 runner 上 wrapKey 直接抛「KMS_SECRET is not configured」）
+    const prevSecret = process.env.KMS_SECRET;
+    process.env.KMS_SECRET = prevSecret ?? 'spec-kms-secret-0123456789abcdef-2026';
     prisma.announcement.findUnique.mockResolvedValue({ id: 'a1', type: 'BID_NOTICE', metadata: { downloadPassword: 'OLD' } });
     prisma.bidDocument.findUnique.mockResolvedValue(null); // 无既有 doc
     const { encryptBuffer } = require('./bid-document.crypto');
@@ -310,7 +314,10 @@ describe('BidDocumentService — 下载密码残留清理', () => {
         where: { id: 'a1' },
         data: { metadata: {} },
       });
-    } finally { putSpy.mockRestore(); }
+    } finally {
+      putSpy.mockRestore();
+      if (prevSecret === undefined) delete process.env.KMS_SECRET; else process.env.KMS_SECRET = prevSecret;
+    }
   });
 });
 
