@@ -968,7 +968,7 @@ Expected: 无输出。
 - [ ] **Step 5: 提交**
 
 ```bash
-git add water-erp/apps/api/src/project-management/stage-extraction.types.ts water-erp/apps/api/src/project-management/project-management.service.ts water-erp/apps/api/src/project-management/stage-attachment-extraction.spec.ts
+git add water-erp/apps/api/src/project-management/stage-extraction.types.ts water-erp/apps/api/src/project-management/docx/file-utils.ts water-erp/apps/api/src/project-management/project-management.service.ts water-erp/apps/api/src/project-management/stage-attachment-extraction.spec.ts
 git commit -m "feat(pmi): 上传拆段——同步落盘即建附件记录，正文提取独立成可转后台的方法并走条件写入；上传主文件即清文本缓存"
 ```
 
