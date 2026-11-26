@@ -23,8 +23,9 @@ export class RequestMetaGuard implements CanActivate {
       API_OPERATION_METADATA_KEY,
       handler,
     )?.summary;
-    // 装饰器写了摘要就用摘要（写中文摘要的路由以它为准）；没有摘要的路由查纠偏表。
-    const action = summary ? summary : resolveActionLabel(req.method, route, undefined);
+    // 三级来源（设计稿 6.6）：纠偏表 → 摘要 → 无。纠偏表在摘要之前——它存在的意义
+    // 就是把英文/过长/技术化的摘要纠正成看日志要的中文动作名。
+    const action = resolveActionLabel(req.method, route, summary);
 
     const meta: HandlerMeta = { handler: `${ctx.getClass()?.name}.${handler?.name}` };
     if (route) meta.route = route;
