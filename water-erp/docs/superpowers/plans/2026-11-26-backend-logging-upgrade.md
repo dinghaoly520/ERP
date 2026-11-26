@@ -452,7 +452,7 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
   afterEach(() => {
     restore.splice(0).forEach((fn) => fn());
     Object.assign(console, ORIGINALS);
-    Logger.overrideLogger(undefined);
+    Logger.overrideLogger(false);
     delete process.env.LOG_NODE;
   });
 
@@ -557,7 +557,7 @@ Expected: `Test suite failed to run`，`Cannot find module './app-logger'`。
 
 - [ ] **Step 3: 实现**
 
-行由四段拼成：`formatLogTimestamp(Date.now())`、着色后的 5 字级别（`log` 显示 `INFO`）、`进程[@节点]` 加上下文段、Nest 传进来的 `contextMessage`（已含 `[模块] `，着色与否由它自带）、`this.stringifyMessage(message, logLevel)`，末尾接 `timestampDiff`。只覆盖 `formatMessage`；`printMessages`、堆栈打印、着色判断都用 Nest 自带的。构造时只在调用方显式给了 `colors` 才传给父类，否则沿用 Nest 的判断（终端着色、管道纯文本）。`redirectConsoleToLogger` 用 `util.format(...args)` 拼消息后交给一个无模块名的 `new Logger()`，带「正在输出」防递归标志，`args` 为空直接返回；内部不得调用 `console.*`。
+行由四段拼成：`formatLogTimestamp(Date.now())`、着色后的 5 字级别（`log` 显示 `INFO`）、`进程[@节点]` 加上下文段、Nest 传进来的 `contextMessage`（已含 `[模块] `，着色与否由它自带）、`this.stringifyMessage(message, logLevel)`，末尾接 `timestampDiff`。只覆盖 `formatMessage`；`printMessages`、堆栈打印、着色判断都用 Nest 自带的。构造时只在调用方显式给了 `colors` 才用它的值；否则按设计稿「终端着色、管道纯文本」自己判：`process.stdout.isTTY`（或调用方是 `stderr` 时看 `stderr`）且没有 `NO_COLOR` 才开色。**不要字面沿用 Nest 的判断**——已装 Nest 11.1 的 `isColorAllowed` 只看 `NO_COLOR`、不看 TTY，字面沿用会让管道输出也带 ANSI（R12）。`redirectConsoleToLogger` 用 `util.format(...args)` 拼消息后交给一个无模块名的 `new Logger()`，带「正在输出」防递归标志，`args` 为空直接返回；内部不得调用 `console.*`。
 
 - [ ] **Step 4: 跑，确认 GREEN**
 
