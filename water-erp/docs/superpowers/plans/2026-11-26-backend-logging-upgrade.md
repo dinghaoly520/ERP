@@ -2563,3 +2563,19 @@ docker rm -f water-erp-redis-e2e-log
 
 **不推送。**收尾时告诉用户三件事：main 领先远端多少个提交（等用户说了再推）；生产部署时新迁移随 `migrate deploy` 一并应用、`api` 与 `ai-worker` 两个镜像要一并重建（都换了日志器），可选加 `LOG_NODE`；设计稿第 9 节建议的日志轮转由用户在部署侧决定。
 
+
+---
+
+## 执行记录（2026-11-27）
+
+**整体评审**：fable 终审（范围 origin/main..分支 28 提交）= With fixes——0 Critical、1 Important（I-1 全无效 `LOG_LEVELS` 静默关全级别）、5 Minor。修一波 `fb86014b`（I-1 回退+warn+测试；M-2 身份段结构字符换 `?`；M-1 trace 归 verbose 同步设计稿/计划并钉测试），sonnet 复核三项全部 ADDRESSED、无新 Critical/Important。残余 Minor 判定：M-3（读端重打码不盖 query）接受为已知边界并写入 CLAUDE.md 注记；M-4（私有栈 9 分钟输出静默）生产观察项；M-5（表格 min-w 900）延后。台账 Task 3「全无效 LOG_LEVELS」一条随 I-1 收口，其余延后项维持。
+
+**变基**：两次。第一次 rebase origin/main（CI 绿），后因本地 main 多出另一会话 38 个未推送提交（pmi-pending「处理中」契约），合回前二次 rebase 本地 main（`caff951f6`），冲突仅 operation-log.interceptor ±spec（deferred 握手与完成行双 describe 合并；对方 2 条期望按新 error 列格式更新）。复验全绿：api tsc/jest 384 套件 5359 用例/eslint 0 error、web tsc/node:test 243 过、copy-lint、cgzxui 0 红牌、私有栈 e2e 26/251×2 时区。
+
+**私有栈实走（任务 12）**：控制台样本与设计稿 6.1/6.2 逐字吻合（含 WS `[ws=连接号]`、短信 `[SMS-STUB]`、SESSION_REPLACED、AI 兜底等 7 类样本）；:3005 页面 12/12 项核对（六列/身份/展开/复制 toast/筛选/角色下拉/预检参数/导出 txt）。Web 起服务须带 `NEXT_PUBLIC_WS_ORIGIN=http://localhost:4011`（跨站 cookie 会致 WS 匿名拒连循环）。
+
+**真实链路走查（任务 13 Step 6，只读+离线令牌）**：①bogus-sid staff 令牌 → 401 `SESSION_REPLACED`，开发库最新行三列带账号、`error`=`[SESSION_REPLACED] 登录已失效，请重新登录`、meta 四项齐；②admin 读行带 meta；③bid_host 读同一行 body 打码 `133****0619`、admin 明文——读端重打码实证；④页面在真实数据上复核列/展开（处理位置=处理器·路由）/复制 toast/只看失败 87482→1926/导出 txt（1926 条）。（无 sid 探针令牌致通知网关拒连 400 循环=预期行为，非缺陷。）
+
+**金仓开发库核对**：`20261126210456_operation_log_meta` 为唯一待应用迁移，db execute + resolve --applied 后 status up to date；父表与 5 个分区（2026_10/11/12、2027_01、default）全带 `meta jsonb`；核对 SQL 的 `like 'OperationLog%'` 会多计 OperationLogArchive（归档清单表，独立模型，不加列）——计数 7/6 的差即此，非缺列。计划里的 dev.sh 有 bug（内层 `exec "$@"` 含两个 .env 路径、会试图「执行」.env），已修 `exec "${@:3}"` 并同步计划正文。
+
+**没做的事**：未推送（main 领先远端，等用户指示）；ai-worker 换新日志器须重启 dev 链（用户终端 `pnpm dev:kill && pnpm dev`）；日志轮转是部署侧（设计稿 §9）；M-3 的 query 列重打码、M-5 的 min-w 收窄、存量旧行 meta 回填均延后；838 接口中文摘要补全非本计划目标。
