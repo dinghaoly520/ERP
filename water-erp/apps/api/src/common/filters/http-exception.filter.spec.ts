@@ -1,8 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException, ConflictException, HttpException, HttpStatus } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { OperationLogService } from '../../operation-log/operation-log.service';
+import { runWithLogContext } from '../../logging/request-context.storage';
 
 describe('HttpExceptionFilter — operation-log 补记', () => {
   let filter: HttpExceptionFilter;
@@ -122,6 +123,54 @@ describe('HttpExceptionFilter — operation-log 补记', () => {
     const host2 = makeHost();
     filter.catch(new BadRequestException({ code: 'X', error: 'z' }), host2);
     expect(Object.keys(host2._res.json.mock.calls[0][0]).sort()).toEqual(['code', 'error', 'path', 'statusCode', 'timestamp']);
+  });
+
+  it('标志未设 → 打一行请求完成行并补记；error 列存 [错误码] 中文原因', () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      filter.catch(new HttpException('Forbidden', HttpStatus.FORBIDDEN), makeHost());
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain('GET /api/x 403');
+      expect(oplog.create.mock.calls[0][0].error).toBe('[FORBIDDEN] 无权访问该功能，请联系管理员开通权限');
+    } finally { warn.mockRestore(); }
+  });
+
+  it('标志已设（拦截器已打）→ 不再打请求完成行', () => {
+    const quiet = ['log', 'warn', 'error'].map((m) => jest.spyOn(Logger.prototype, m as 'log').mockImplementation(() => undefined));
+    try {
+      filter.catch(new HttpException('boom', HttpStatus.BAD_REQUEST), makeHost({ __oplogRecorded: true }));
+      for (const s of quiet) expect(s).not.toHaveBeenCalled();
+    } finally { quiet.forEach((s) => s.mockRestore()); }
+  });
+
+  it('排除路径：打一行但不带参数摘要、不补记', () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const host = makeHost({ method: 'POST', url: '/api/docs', path: '/api/docs', body: { note: 'n' } });
+      filter.catch(new HttpException('boom', HttpStatus.INTERNAL_SERVER_ERROR), host);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0][0]).toContain('POST /api/docs 500');
+      expect(error.mock.calls[0][0]).not.toContain('参数=');
+      expect(oplog.create).not.toHaveBeenCalled();
+    } finally { error.mockRestore(); }
+  });
+
+  it('Prisma P2025：按映射后的 404 记录与打印', () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      filter.catch(new Prisma.PrismaClientKnownRequestError('record not found', { code: 'P2025', clientVersion: 'test' }), makeHost());
+      expect(oplog.create.mock.calls[0][0]).toMatchObject({ statusCode: 404, error: '[RECORD_NOT_FOUND] 操作的记录不存在或已被删除，请刷新后重试。' });
+      expect(warn.mock.calls[0][0]).toContain('GET /api/x 404');
+    } finally { warn.mockRestore(); }
+  });
+
+  it('有请求上下文：耗时从请求进入时刻起算，meta 带请求号', () => {
+    const quiet = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      runWithLogContext({ requestId: '4be10a77', kind: 'http', startedAt: Date.now() - 50 }, () => filter.catch(new HttpException('boom', 400), makeHost()));
+      expect(oplog.create.mock.calls[0][0]).toMatchObject({ meta: { requestId: '4be10a77' } });
+      expect(oplog.create.mock.calls[0][0].durationMs).toBeGreaterThanOrEqual(50);
+    } finally { quiet.mockRestore(); }
   });
 });
 

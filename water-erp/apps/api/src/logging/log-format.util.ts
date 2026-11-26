@@ -50,9 +50,10 @@ export { truncateString as truncateLogText };
 
 /**
  * 只能占一行的片段。sanitizeLogText 为多行正文放行了换行，但拼进行首的身份、门户、IP
- * 不能带换行——否则一个字段就能把一行日志拆成两行。
+ * 与请求完成行的各段不能带换行——否则一个字段就能把一行日志拆成两行。
+ * 请求完成行（request-line.util）与行首共用本函数，免得两处各写一份、日后走样。
  */
-function singleLine(s: string | null | undefined): string {
+export function singleLineLogText(s: string | null | undefined): string {
   return sanitizeLogText(String(s ?? '')).replace(/\n/g, '?');
 }
 
@@ -62,11 +63,11 @@ function singleLine(s: string | null | undefined): string {
  */
 export function identityLabel(identity: LogIdentity | undefined): string {
   if (!identity) return ANONYMOUS_LABEL;
-  const name = singleLine(identity.displayName);
-  const account = singleLine(identity.username);
+  const name = singleLineLogText(identity.displayName);
+  const account = singleLineLogText(identity.username);
   // 令牌里没有角色时没有角色段：留一个悬空的「·」比缺一段更难读
   const role = roleLabelZh(identity.role);
-  const accountWithRole = role ? `${account}·${singleLine(role)}` : account;
+  const accountWithRole = role ? `${account}·${singleLineLogText(role)}` : account;
   // 比的是清洗后的值：读者看到的两段相同就不重复显示
   return name && name !== account ? `${name}(${accountWithRole})` : accountWithRole;
 }
@@ -80,8 +81,8 @@ export function formatLogContextTag(ctx: LogContext | undefined): string {
   if (!ctx) return '';
   // 门户与 IP 都取自请求头（X-Portal、X-Forwarded-For），内容随调用方：先净化，再按上限截断
   const portal = portalLabelZh(ctx.portal, ctx.source);
-  const who = identityLabel(ctx.identity) + (portal ? `@${truncateString(singleLine(portal), PORTAL_LABEL_MAX)}` : '');
-  const ip = ctx.ip ? ` ${truncateString(singleLine(ctx.ip), IP_MAX)}` : '';
+  const who = identityLabel(ctx.identity) + (portal ? `@${truncateString(singleLineLogText(portal), PORTAL_LABEL_MAX)}` : '');
+  const ip = ctx.ip ? ` ${truncateString(singleLineLogText(ctx.ip), IP_MAX)}` : '';
   const kind = ctx.kind === 'ws' ? 'ws' : 'req';
   return `[${kind}=${ctx.requestId}] ${who}${ip}`;
 }

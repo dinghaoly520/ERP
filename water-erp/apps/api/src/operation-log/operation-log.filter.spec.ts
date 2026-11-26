@@ -47,6 +47,11 @@ describe('shouldExclude', () => {
     expect(shouldExclude('GET', '/api/bid/projects/p1/ai-analysis-progress', DEFAULT_EXCLUDE_PATHS)).toBe(true);
   });
 
+  it('供应商角标轮询 my-pending-count 只排除 GET（2026-11-26）', () => {
+    expect(shouldExclude('GET', '/api/supplier/approvals/my-pending-count', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('POST', '/api/supplier/approvals/my-pending-count', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+  });
+
   it('方法限定：写操作仍被记录（GET-only 模式不吞写审计）', () => {
     // review/tasks 前缀下的 DELETE/stop/resolve
     expect(shouldExclude('DELETE', '/api/tender-review/review/tasks/x', DEFAULT_EXCLUDE_PATHS)).toBe(false);

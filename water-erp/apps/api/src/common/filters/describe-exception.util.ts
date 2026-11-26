@@ -122,6 +122,8 @@ const FRAMEWORK_DEFAULT_ZH: Record<string, string> = {
   'Forbidden resource': '无权访问该功能，请联系管理员开通权限',
   'Forbidden Resource': '无权访问该功能，请联系管理员开通权限',
   'Forbidden Exception': '无权访问该功能，请联系管理员开通权限',
+  // Nest 11 起 ForbiddenException() 的默认 message 是裸 'Forbidden'（旧版为 'Forbidden resource'）——任务 7 完成行测试钉死同文案
+  Forbidden: '无权访问该功能，请联系管理员开通权限',
   Unauthorized: '未登录或登录已过期，请重新登录',
   'Unauthorized Exception': '未登录或登录已过期，请重新登录',
   'Not Found': '请求的接口不存在',

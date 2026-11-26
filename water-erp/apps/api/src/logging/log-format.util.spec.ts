@@ -1,6 +1,6 @@
 import { runInThisContext } from 'node:vm';
 import { roleLabelZh, portalLabelZh } from './labels';
-import { formatLogContextTag, formatLogTimestamp, identityLabel, sanitizeLogText, truncateLogText } from './log-format.util';
+import { formatLogContextTag, formatLogTimestamp, identityLabel, sanitizeLogText, singleLineLogText, truncateLogText } from './log-format.util';
 
 // 时间断言落在 Asia/Shanghai 上，与机器时区无关（CI 是 UTC）。jest 沙箱里的 process.env 是副本，
 // 直接赋值不生效；要在真实进程里改，Date 的时区才会跟着变。用完复原，免得串给同一进程里后跑的 spec。
@@ -69,5 +69,9 @@ describe('行格式', () => {
   it('上下文段里的门户与 IP 有长度上限（来自请求头，匿名可控）：门户 32 字、IP 64 字', () => {
     expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, portal: 'p'.repeat(40), ip: 'i'.repeat(80) }))
       .toBe(`[req=7f3a9c12] 匿名@${'p'.repeat(32)}…[截断] ${'i'.repeat(64)}…[截断]`);
+  });
+
+  it('singleLineLogText：控制字符与换行都换成 ?（只能占一行的片段用）', () => {
+    expect(singleLineLogText('a\nb\u001b')).toBe('a?b?');
   });
 });
