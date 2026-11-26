@@ -1404,6 +1404,7 @@ Expected: PASS，核心 24 个用例、封装 13 个用例。
 - 循环必须给 `opts` 兜底（`opts: PendingPollOptions = {}`）：上面的 14 条用例每次都带 `opts`，全绿时第一版实现仍有一个生产必现的缺陷——任务 11 的接法是 `parseJsonWithPending<T>(response)` 不传 `opts`，每个 202 都会抛 `TypeError`。由补充用例抓到并钉住。
 - 另补 23 条用例（核心 15、封装 8）：对外约定的常量；`isPendingBody` 只认 `pending === true` 且 `jobId` 是字符串；结果为空值时原样返回；默认间隔与默认总时长上限确实接上；已过截止时刻但这一轮正好结束照常拿到结果；瞬时故障「连续」的语义（两次后恢复、不连续不累计、断网与 5xx 计入同一个计数、过截止时刻不再试）；任务自己的失败（401 / 403 / 409 / 500）不重试；404 但不是 `PM_JOB_NOT_FOUND` 不算任务丢失；取消发生在重取途中与取数途中；是处理中却没给 `deps` 明确报错；封装层的非 2xx 分支与兜底文案、不是处理中的 202、重取请求经 `apiFetch` 带门户头与会话头、`resolvePending` / `pollPendingJob` / `postJsonWithPending` 三条路径。
 - 与计划字面的出入：核心多导出循环本体 `pollPendingJobWith(jobId, opts, deps)`（封装层的 `pollPendingJob` 直接进循环）；`pm-pending.ts` 再导出 `PendingPollOptions` 类型；`resolvePendingBody` 的 `deps` 保持可选，省略且遇到「处理中」时明确抛错。
+- 测试夹具加保险丝（评审修复轮，提交 `7425ce68c`；只动两个测试文件，断言与实现一字未动）：夹具的 `sleep` 只记数、时钟默认不走，循环的出口（识别 done、截止判断、取消判断、瞬时故障的放弃次数）一旦被改坏，用例会空转而不是变红——CI 跑 web 全量单测，一个文件空转就卡住整步。核心夹具的 `fetchJob` 重取超过 200 次抛普通 `Error`（既不是 `AbortError`，也不是 `status` 为 0 的 `ApiError`，循环不会把它当瞬时故障；合法的重取最多 7 次）；封装层的 `withFetch` 给单个用例的请求封顶 5 次，超了回 500 `TEST_FETCH_RUNAWAY`（不回 502/503/504、也不让 `fetch` 直接抛错——`apiFetch` 会把抛出的错误翻译成 `status` 为 0 的 `ApiError`，这两样循环都算瞬时故障）。变异检查：识别 done 改坏后核心文件 0.23 秒变红、封装文件约 20 秒变红。残余：两个出口同时被改坏仍可能空转。
 
 Task 10 的跨任务约束（来自任务 6、8、9 的评审）：重取地址不带尾斜杠——操作日志的排除正则 `[^/]+$` 吃的是 `req.path`，带尾斜杠对不上、轮询就会一条条进操作日志；「处理被中断」只认 404 且 `code === 'PM_JOB_NOT_FOUND'`（单号格式不对是 400 `Bad Request`、路由不存在是 `Not Found`，都不算）；`extractTenderFields` 的返回值在被条件写入挡下时仍是机器提取值，封装层只负责原样交回，消费点在任务 11–12 处理。
 
@@ -1527,7 +1528,7 @@ git commit -m "feat(web): 项目管理封装层统一识别处理中并自动重
 
 - [ ] **Step 1: 写失败的测试**
 
-跟踪器 `pmi-extraction-tracker.test.ts`（替换全局 `fetch`，做法同 `pm-pending.test.ts`；模块状态跨用例保留，每个用例用不同的单号）:
+跟踪器 `pmi-extraction-tracker.test.ts`（替换全局 `fetch`，做法同 `pm-pending.test.ts`；模块状态跨用例保留，每个用例用不同的单号）。两点沿用任务 10 修复轮的结论：`withFetch` 照 `pm-pending.test.ts` 现在的样子带保险丝（单个用例的请求超过 5 次回 500 `TEST_FETCH_RUNAWAY`，按用例计数）；跟踪器把重取发出去之后不等——**每个用例结束前要等这一轮重取落定**（等事件、等跟踪器的 Promise 都行，不要靠固定的 30 毫秒），否则 `globalThis.fetch` 还原之后循环还在跑，会打到真实的 `fetch`:
 
 ```ts
 import test from "node:test";
