@@ -32,6 +32,15 @@ describe('OperationLogService', () => {
     expect(prisma.operationLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ path: '/api/bid/score', userId: 'u1' }) });
   });
 
+  it('create 带 meta 时落 meta 列；不带时没有这个键', async () => {
+    prisma.operationLog.create.mockResolvedValue({});
+    const meta = { requestId: '4be10a77', handler: 'AuthController.me', route: '/api/auth/me', action: '获取当前用户信息' };
+    await service.create({ ...sampleEntry, meta });
+    expect(prisma.operationLog.create.mock.calls[0][0].data.meta).toEqual(meta);
+    await service.create(sampleEntry);
+    expect('meta' in prisma.operationLog.create.mock.calls[1][0].data).toBe(false);
+  });
+
   it('create 失败只 warn 不抛', async () => {
     prisma.operationLog.create.mockRejectedValue(new Error('db down'));
     await expect(service.create(sampleEntry)).resolves.toBeUndefined();

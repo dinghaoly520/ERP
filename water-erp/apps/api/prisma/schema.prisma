@@ -2402,6 +2402,7 @@ model OperationLog {
   userAgent  String?
   referer    String?
   error      String?
+  meta       Json?
   createdAt  DateTime @default(now())
 
   @@index([userId, createdAt])

@@ -52,6 +52,7 @@ export class OperationLogService {
           userAgent: entry.userAgent,
           referer: entry.referer,
           error: entry.error,
+          ...(entry.meta ? { meta: entry.meta as Prisma.InputJsonValue } : {}),
         },
       });
     } catch (err) {
