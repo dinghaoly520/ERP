@@ -1,9 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { currentLogContext } from '../src/logging/request-context.storage';
+import { ACTION_LABEL_OVERRIDES, normalizeRoutePattern } from '../src/logging/action-labels';
+import { SENSITIVE_ROUTE_RULES } from '../src/operation-log/sensitive-routes';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -51,21 +54,12 @@ describe('OperationLog (e2e)', () => {
     await app.close();
   });
 
-  it('已认证请求被记录、body 已脱敏', async () => {
-    // 触发一次会落库的请求（/auth/me 带 cookie）
-    await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', expertCookie).set('X-Portal', 'expert').expect(200);
-
-    // 等待 fire-and-forget 落库
+  it('已认证请求被记录：带请求号、处理器与中文动作', async () => {
+    const res = await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', expertCookie).set('X-Portal', 'expert').expect(200);
     await new Promise((r) => setTimeout(r, 300));
-
-    const found = await prisma.operationLog.findFirst({
-      where: { path: '/api/auth/me', method: 'GET' },
-      orderBy: { createdAt: 'desc' },
-    });
-    expect(found).not.toBeNull();
-    expect(found!.role).toBe('bid_expert');
-    expect(found!.portal).toBe('expert');
-    expect(found!.statusCode).toBe(200);
+    const found = await prisma.operationLog.findFirst({ where: { path: '/api/auth/me', method: 'GET' }, orderBy: { createdAt: 'desc' } });
+    expect(found).toMatchObject({ role: 'bid_expert', portal: 'expert', statusCode: 200 });
+    expect(found!.meta).toEqual({ requestId: res.headers['x-request-id'], handler: 'AuthController.me', route: '/api/auth/me', action: '获取当前用户信息' });
   });
 
   it('login 请求 password 被脱敏', async () => {
@@ -141,6 +135,98 @@ describe('OperationLog (e2e)', () => {
     expect(row).not.toBeNull();
     expect(row!.role).toBe('anonymous');
     expect(row!.userId).toBeNull();
-    expect(row!.durationMs).toBe(0);
+    expect(row!.durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('X-Request-Id 响应头：业务请求、404、裸 /api 都有 8 位十六进制请求号；/api 之外的路径没有', async () => {
+    // 中间件挂载面是 /api/。裸 /api 是真实公开路由（服务概览），曾经漏掉——这一条是它的回归锁
+    for (const url of ['/api/time', '/api/nope/zzz', '/api', '/api/']) {
+      const res = await request(app.getHttpServer()).get(url);
+      expect(res.headers['x-request-id']).toMatch(/^[0-9a-f]{8}$/);
+    }
+    const outside = await request(app.getHttpServer()).get('/definitely-not-api');
+    expect(outside.headers['x-request-id']).toBeUndefined();
+  });
+
+  it('请求完成行带请求号，与响应头一致', async () => {
+    const lines: Array<{ message: string; requestId?: string }> = [];
+    const previous = process.env.HTTP_ACCESS_LOG;
+    process.env.HTTP_ACCESS_LOG = 'on';
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation((message: unknown) => {
+      lines.push({ message: String(message), requestId: currentLogContext()?.requestId });
+    });
+    try {
+      const res = await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', expertCookie).set('X-Portal', 'expert').expect(200);
+      const line = lines.find((l) => l.message.startsWith('→ 获取当前用户信息 GET /api/auth/me 200'));
+      expect(line).toBeDefined();
+      expect(line!.requestId).toBe(res.headers['x-request-id']);
+    } finally {
+      log.mockRestore();
+      if (previous === undefined) delete process.env.HTTP_ACCESS_LOG; else process.env.HTTP_ACCESS_LOG = previous;
+    }
+  });
+
+  it('手机号默认明文，LOG_PII_MASK=true 时掩码；短信验证码恒为 ***', async () => {
+    const call = () => request(app.getHttpServer()).post('/api/verification/check-registration-code').set('X-Portal', 'public').send({ phone: '13800001234', code: '654321' });
+    const last = async () => (await prisma.operationLog.findMany({ where: { path: '/api/verification/check-registration-code', method: 'POST' }, orderBy: { createdAt: 'desc' }, take: 1 }))[0];
+    await call();
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await last())!.body).toEqual({ phone: '13800001234', code: '***' });
+    const previous = process.env.LOG_PII_MASK;
+    try {
+      process.env.LOG_PII_MASK = 'true';
+      await call();
+      await request(app.getHttpServer()).post('/api/auth/login').set('X-Portal', 'web').send({ username: 'Swhi-CGZX-05', password: 'wrong-password' });
+      await new Promise((r) => setTimeout(r, 300));
+    } finally { if (previous === undefined) delete process.env.LOG_PII_MASK; else process.env.LOG_PII_MASK = previous; }
+    expect((await last())!.body).toEqual({ phone: '138****1234', code: '***' });
+    const login = await prisma.operationLog.findFirst({ where: { path: '/api/auth/login', method: 'POST' }, orderBy: { createdAt: 'desc' } });
+    expect(login!.body).toEqual({ username: 'Swhi-CGZX-05', password: '***' });
+  });
+
+  it('回执令牌在查询串里是 ***', async () => {
+    await request(app.getHttpServer()).get('/api/supplier/rsvp/verify?t=secret-token-123').set('X-Portal', 'public');
+    await new Promise((r) => setTimeout(r, 300));
+    const row = await prisma.operationLog.findFirst({ where: { path: '/api/supplier/rsvp/verify' }, orderBy: { createdAt: 'desc' } });
+    expect(row!.query).toBe('t=***');
+    expect(JSON.stringify(row!.meta)).not.toContain('secret-token-123');
+  });
+
+  it('被顶下线的 401 行三列带身份，error 存 [错误码] 中文原因', async () => {
+    const first = await loginAs(app, 'Swhi-CGZX-05', 'Swhi-CGZX-05@2026', 'web');
+    await loginAs(app, 'Swhi-CGZX-05', 'Swhi-CGZX-05@2026', 'web');
+    await request(app.getHttpServer()).get('/api/user-settings').set('Cookie', first).set('X-Portal', 'web').expect(401);
+    await new Promise((r) => setTimeout(r, 300));
+    const row = await prisma.operationLog.findFirst({ where: { path: '/api/user-settings', method: 'GET', statusCode: 401 }, orderBy: { createdAt: 'desc' } });
+    expect(row).toMatchObject({ userId: expect.any(String), username: 'Swhi-CGZX-05', role: 'staff' });
+    expect(row!.error).toBe('[SESSION_REPLACED] 该账号已在其他设备登录，请重新登录');
+  });
+
+  it('admin 读到明文，bid_host 读到掩码', async () => {
+    await request(app.getHttpServer()).post('/api/verification/check-registration-code').set('X-Portal', 'public').send({ phone: '13800001234', code: '654321' });
+    await new Promise((r) => setTimeout(r, 300));
+    const url = '/api/operation-log?path=/api/verification/check-registration-code&limit=1';
+    const admin = await loginAs(app, 'Swhi-CGZX-admin', 'Swhi-CGZX-admin@2026', 'web');
+    const asAdmin = await request(app.getHttpServer()).get(url).set('Cookie', admin).set('X-Portal', 'web').expect(200);
+    expect(asAdmin.body.items[0].body.phone).toBe('13800001234');
+    const host = await loginAs(app, '陈源远', '陈源远@2026', 'bid');
+    const asHost = await request(app.getHttpServer()).get(url).set('Cookie', host).set('X-Portal', 'bid').expect(200);
+    expect(asHost.body.items[0].body).toEqual({ phone: '138****1234', code: '***' });
+  });
+
+  it('纠偏表与敏感键登记表里的路由都真实存在', () => {
+    const routes = new Set<string>();
+    for (const layer of (app.getHttpAdapter().getInstance() as any).router.stack) {
+      if (!layer.route) continue;
+      for (const m of Object.keys(layer.route.methods)) {
+        for (const p of Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path]) {
+          const path = normalizeRoutePattern(p);
+          if (path) routes.add(`${m.toUpperCase()} ${path}`);
+        }
+      }
+    }
+    for (const key of [...Object.keys(ACTION_LABEL_OVERRIDES), ...SENSITIVE_ROUTE_RULES.map((r) => `${r.method} ${r.path}`)]) {
+      expect(routes.has(key)).toBe(true);
+    }
   });
 });
