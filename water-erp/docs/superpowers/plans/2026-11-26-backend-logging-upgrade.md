@@ -2287,39 +2287,42 @@ Expected: `HTTP/1.1 200 OK`、`X-Request-Id: <8 位十六进制>`；日志头几
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api
-B=http://127.0.0.1:4011; J='Content-Type: application/json'; C="curl --noproxy '*' -s -o /dev/null"
+B=http://127.0.0.1:4011; J='Content-Type: application/json'; C=(curl --noproxy '*' -s -o /dev/null)   # 数组形态：变量存命令带引号会在展开时把引号当字面量（11-26 实跑踩过）
 # ① 匿名 429（同一来源连打 4 次预检，限流 3 次/分钟）
-for i in 1 2 3 4; do $C -X POST $B/api/verification/check-registration-code -H "$J" -H 'X-Portal: public' -H 'X-Forwarded-For: 10.60.3.17' --data '{"phone":"13800001234","code":"000000"}'; done
+for i in 1 2 3 4; do "${C[@]}" -X POST $B/api/verification/check-registration-code -H "$J" -H 'X-Portal: public' -H 'X-Forwarded-For: 10.60.3.17' --data '{"phone":"13800001234","code":"000000"}'; done
 /usr/bin/grep -m1 'TOO_MANY_REQUESTS' "$H/api.log"
 # ② 登录失败
-$C -X POST $B/api/auth/login -H "$J" -H 'X-Portal: web' --data '{"username":"Swhi-CGZX-05","password":"wrong-password"}'
+"${C[@]}" -X POST $B/api/auth/login -H "$J" -H 'X-Portal: web' --data '{"username":"Swhi-CGZX-05","password":"wrong-password"}'
 /usr/bin/grep -m1 '/api/auth/login 401' "$H/api.log"
 # ③ 被顶下线，与随后的正常请求
 curl --noproxy '*' -s -c "$H/a.jar" -X POST $B/api/auth/login -H "$J" -H 'X-Portal: web' --data '{"username":"Swhi-CGZX-05","password":"Swhi-CGZX-05@2026"}' -o /dev/null
 curl --noproxy '*' -s -c "$H/b.jar" -X POST $B/api/auth/login -H "$J" -H 'X-Portal: web' --data '{"username":"Swhi-CGZX-05","password":"Swhi-CGZX-05@2026"}' -o /dev/null
-$C -b "$H/a.jar" $B/api/user-settings -H 'X-Portal: web'
-$C -b "$H/b.jar" $B/api/user-settings -H 'X-Portal: web'
+"${C[@]}" -b "$H/a.jar" $B/api/user-settings -H 'X-Portal: web'
+"${C[@]}" -b "$H/b.jar" $B/api/user-settings -H 'X-Portal: web'
 /usr/bin/grep '/api/user-settings' "$H/api.log" | tail -n 2
 # ④ 同一请求号串起请求内的业务日志（控制台短信桩，不发真实短信）
 RID=$(curl --noproxy '*' -s -D - -o /dev/null -X POST $B/api/auth/mobile/send-code -H "$J" -H 'X-Portal: web' --data '{"phone":"13368360619"}' | /usr/bin/grep -i '^x-request-id' | awk '{print $2}' | tr -d '\r')
 /usr/bin/grep "$RID" "$H/api.log"
-# ⑤ WS 握手行
+# ⑤ WS 握手行（三网关挂在命名空间上：bid/notifications/chat——必须连 /notifications，默认命名空间 `/` 没有任何处理器，连 io(url) 不出任何网关日志行，11-26 实跑踩过）
 cat > "$H/ws-probe.cjs" <<'EOF'
 const { io } = require('socket.io-client');
-const s = io('http://127.0.0.1:4011', { extraHeaders: { Cookie: process.argv[2], 'X-Portal': 'web' }, transports: ['websocket'] });
+const s = io('http://127.0.0.1:4011/notifications', { extraHeaders: { Cookie: process.argv[2], 'X-Portal': 'web' }, transports: ['websocket'] });
 setTimeout(() => { s.close(); }, 2000);
 EOF
 COOKIE=$(awk '$6=="token_web"{print "token_web="$7}' "$H/b.jar" | tail -n 1)
 NODE_PATH="$API/node_modules" node "$H/ws-probe.cjs" "$COOKIE"
 /usr/bin/grep 'ws=' "$H/api.log" | tail -n 1
-# ⑥ 不经 Logger 的裸 console 输出（私有栈没配 LLM，生成今日安排会失败）
-$C -b "$H/b.jar" --max-time 90 -X POST $B/api/work-arrangements/daily-plan/refresh -H 'X-Portal: web'
-/usr/bin/grep 'req=' "$H/api.log" | /usr/bin/grep 'AI daily plan generation failed' | tail -n 1
+# ⑥ 生成今日安排（ai.service 内部兜底：LLM 不可用时返回硬编码兜底文案、不抛错，
+#    work-arrangements.service 的 console.error 只在兜底自身再抛时才打——私有栈无 LLM 恒走兜底，
+#    断言完成行与响应体兜底文案；裸 console 带请求上下文的证据由 ④ 的 [SMS-STUB] 同请求号两行承担）
+"${C[@]}" -b "$H/b.jar" --max-time 90 -X POST $B/api/work-arrangements/daily-plan/refresh -H 'X-Portal: web'
+/usr/bin/grep 'daily-plan/refresh' "$H/api.log" | tail -n 1
+curl --noproxy '*' -s -b "$H/b.jar" --max-time 90 -X POST $B/api/work-arrangements/daily-plan/refresh -H 'X-Portal: web' | /usr/bin/grep -o '今天有[0-9]*项任务需要关注'
 # ⑦ 一次成功的写操作；改密申请成功、失败各一次（给页面「上次修改密码时间」备料）
-$C -b "$H/b.jar" -X PATCH $B/api/user-settings -H "$J" -H 'X-Portal: web' --data '{"theme":"dark"}'
-$C -b "$H/b.jar" -X POST $B/api/auth/password-change-requests -H "$J" -H 'X-Portal: web' --data '{"currentPassword":"Swhi-CGZX-05@2026","newPassword":"Swhi-CGZX-05@2027a"}'
+"${C[@]}" -b "$H/b.jar" -X PATCH $B/api/user-settings -H "$J" -H 'X-Portal: web' --data '{"theme":"dark"}'
+"${C[@]}" -b "$H/b.jar" -X POST $B/api/auth/password-change-requests -H "$J" -H 'X-Portal: web' --data '{"currentPassword":"Swhi-CGZX-05@2026","newPassword":"Swhi-CGZX-05@2027a"}'
 sleep $(( 62 - 10#$(date +%S) ))      # 等到下一分钟：页面按分钟显示时间
-$C -b "$H/b.jar" -X POST $B/api/auth/password-change-requests -H "$J" -H 'X-Portal: web' --data '{"currentPassword":"wrong-password","newPassword":"Swhi-CGZX-05@2027a"}'
+"${C[@]}" -b "$H/b.jar" -X POST $B/api/auth/password-change-requests -H "$J" -H 'X-Portal: web' --data '{"currentPassword":"wrong-password","newPassword":"Swhi-CGZX-05@2027a"}'
 /usr/bin/grep -E '保存个人设置|password-change-requests' "$H/api.log" | tail -n 3
 ```
 
@@ -2330,7 +2333,7 @@ Expected（时间与请求号取实际值）：
 - ③ 第一行 `…  WARN api [req=xxxxxxxx] 彭强(Swhi-CGZX-05·员工)@采购管理端 127.0.0.1 → 读取个人设置 GET /api/user-settings 401 Nms [SESSION_REPLACED] 该账号已在其他设备登录，请重新登录`；第二行同一个人、`INFO`、`200`。
 - ④ 同一个请求号两行：先是 `…  WARN api [req=xxxxxxxx] 匿名@采购管理端 127.0.0.1 [ConsoleSmsProvider] [SMS-STUB] 验证码: <六位数> → 13368360619（场景: mobile_login）`，后跟 `… INFO api [req=xxxxxxxx] 匿名@采购管理端 127.0.0.1 → :3011 发送移动驾驶舱登录短信验证码（仅白名单手机号） POST /api/auth/mobile/send-code 200 Nms`。`[SMS-STUB]` 这行是既有的开发桩（仅非生产可用），照旧打出验证码，本次不改。该端点没打出发码行时，换任意一个会在请求里打业务日志的接口，看同一个请求号是否串起两行以上。
 - ⑤ `… DEBUG api [ws=xxxxxxxx] 彭强(Swhi-CGZX-05·员工)@采购管理端 127.0.0.1 [NotificationGateway] WS 通知连接 <连接号>`
-- ⑥ `… ERROR api [req=xxxxxxxx] 彭强(Swhi-CGZX-05·员工)@采购管理端 127.0.0.1 AI daily plan generation failed: …`（这一行没有模块名方括号，因为来源是裸 `console`）。
+- ⑥ 完成行 `… INFO api [req=xxxxxxxx] 彭强(Swhi-CGZX-05·员工)@采购管理端 127.0.0.1 → 重新生成今日安排 POST /api/work-arrangements/daily-plan/refresh 201 Nms`，且响应体带兜底文案 `今天有N项任务需要关注`（`ERROR … AI daily plan generation failed` 那行在 ai.service 内部兜底后不可达，勿再等它）。
 - ⑦ 三行：`… INFO api [req=…] 彭强(…)@采购管理端 127.0.0.1 → 保存个人设置 PATCH /api/user-settings 200 Nms`；`… INFO api … → 提交修改密码申请（管理员审批后生效） POST /api/auth/password-change-requests 2xx Nms`；`… WARN api … → 提交修改密码申请（管理员审批后生效） POST /api/auth/password-change-requests 401 Nms [CURRENT_PASSWORD_WRONG] 当前密码不正确 参数={"currentPassword":"***","newPassword":"***"}`。
 
 worker 的行带进程名，最后把私有 API 与 worker 一起停掉：
