@@ -9,13 +9,14 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CompleteProjectDto } from './dto/complete-project.dto';
@@ -38,6 +39,7 @@ import { UseGuards } from '@nestjs/common';
 import { CompanyScopeService } from '../company/company-scope';
 import { PmiOwnershipGuard } from './pmi-ownership.guard';
 import { PmiPending } from './pmi-pending.interceptor';
+import { PmiStageUploadService } from './pmi-stage-upload.service';
 
 @Roles('leader', 'admin', 'staff')
 @UseGuards(PmiOwnershipGuard) // 读写分级（2026-10-10）：读=创建人+本公司 leader+admin；写=仅创建人
@@ -49,6 +51,7 @@ export class ProjectManagementController {
     private readonly timelineService: TimelineService,
     private readonly tenderDraftService: TenderDraftService,
     private readonly changeService: ProjectChangeService,
+    private readonly stageUpload: PmiStageUploadService,
   ) {}
 
   // ── 变更体系（2026-11-11 spec）：基本信息唯一人工编辑通道=变更登记；写=仅创建人（类级守卫），读=创建人+本公司 leader+admin ──
@@ -211,6 +214,8 @@ export class ProjectManagementController {
     return this.projectManagementService.selectOfficialTender(id, stageKey, dto);
   }
 
+  /** 阶段附件上传（2026-11-25 上传拆段）：落盘并建好附件记录即返回成功，正文提取限时等一会儿，等不到转后台。
+   *  不标 @PmiPending：三种结局都是 201，操作日志照旧在响应时记。 */
   @Post(':id/stages/:stageKey/attachments')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -225,21 +230,24 @@ export class ProjectManagementController {
     @CurrentUser() user: AuthenticatedUser | undefined,
     /** 轮次（R6-1 修复）：多轮项目每轮各有一行同 stageKey 阶段，不带 round 会错挂
      *  任意行（实测 round-2 上传必落 round-1，selectOfficialTender 校验必拒→死锁）。
-     *  缺省时后端按 item.currentRound 定位（兼容存量调用）。 */
-    @Body() body?: { round?: number },
+     *  缺省时后端按 item.currentRound 定位（兼容存量调用）。文件拦截器跑完后请求体一定在，只是可能没有 round。 */
+    @Body() body: { round?: number },
+    /** 请求到达时刻由全局中间件打在请求上（request-arrival.middleware）：等待预算从请求到达起算 */
+    @Req() req: Request,
   ) {
     if (!file) {
       throw new BadRequestException('请上传阶段文件。');
     }
 
-    return this.projectManagementService.addStageAttachment(
+    return this.stageUpload.upload(
       id,
       stageKey,
       file,
       user?.sub,
       // R6 终审 P1-2：multipart 文本字段到达时是字符串 "2"——typeof number 恒 false，
-    // 显式 round 被静默丢弃（详情面板/向导传的 round 全部失效）。Number()+NaN 守卫。
-    Number.isFinite(Number(body?.round)) && Number(body?.round) > 0 ? Number(body?.round) : undefined,
+      // 显式 round 被静默丢弃（详情面板/向导传的 round 全部失效）。Number()+NaN 守卫。
+      Number.isFinite(Number(body?.round)) && Number(body?.round) > 0 ? Number(body?.round) : undefined,
+      { ownerId: user?.sub, arrivedAt: (req as Request & { arrivedAt?: number }).arrivedAt },
     );
   }
 

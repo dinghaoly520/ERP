@@ -14,6 +14,7 @@ import { ProjectChangeService } from './change.service';
 import { ProjectManagementService } from './project-management.service';
 import { PmiPendingJobService } from './pmi-pending-job.service';
 import { PmiPendingJobController } from './pmi-pending-job.controller';
+import { PmiStageUploadService } from './pmi-stage-upload.service';
 import { TenderDraftService } from './tender-draft.service';
 import { GbCodeService } from '../common/gb-code.service';
 import { NotificationModule } from '../notification/notification.module';
@@ -26,8 +27,9 @@ import { BidModule } from '../bid/bid.module'; // ScoreStandardValidator（评�
     TimelineService,
     GbCodeService, StageComplianceConfigService, ProjectManagementService, TenderDraftService,
     ProjectChangeService,
-    // 结果型路由限时等待的任务登记表：@PmiPending 拦截器按类型从所在模块取实例，必须在同一个模块里
-    PmiPendingJobService],
+    // 结果型路由限时等待的任务登记表：@PmiPending 拦截器按类型从所在模块取实例，必须在同一个模块里；
+    // 上传协调服务也用它（阶段附件上传的提取段转后台）
+    PmiPendingJobService, PmiStageUploadService],
   exports: [ProjectManagementService],
 })
 export class ProjectManagementModule {}

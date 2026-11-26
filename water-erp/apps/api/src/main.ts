@@ -9,6 +9,7 @@ import { assertFieldSecretForProduction } from './common/crypto/sm-field-crypto'
 import { ensurePortFree } from './common/port-preflight';
 import { assertKmsSecretForProduction } from './common/crypto/envelope-crypto';
 import { parseFlexibleDate } from './common/parse-date.util';
+import { markRequestArrival } from './common/request-arrival.middleware';
 import { PORTS } from '@water-erp/config';
 
 // 全局未捕获异常/拒绝 —— 记录崩溃原因，避免静默退出
@@ -45,6 +46,8 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   const logger = new Logger('Bootstrap');
   const bodyLimit = process.env.HTTP_BODY_LIMIT || '10mb';
+  // 请求到达打点（2026-11-25）：项目管理慢接口的等待预算从请求头到达起算，须早于一切请求体解析
+  app.use(markRequestArrival);
   app.use(json({ limit: bodyLimit }));
   app.use(urlencoded({ extended: true, limit: bodyLimit }));
 
