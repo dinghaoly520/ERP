@@ -95,6 +95,9 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
   ],
   TENDER_DOCUMENT: [
     { key: 'evaluationMethod', label: '评审办法', kind: 'text' },
+    // 开标时间（2026-11-30 用户要求）：招标文件载明，确认 03 时即可填写——与开标评标步
+    // 共用同一字段（写 PMI 行 bidOpeningTime），两处编辑同值
+    { key: 'bidOpeningTime', label: '开标时间', kind: 'text' },
     { key: 'projectOverview', label: '项目概况', kind: 'textarea' },
   ],
   PUBLIC_ANNOUNCEMENT: [],
