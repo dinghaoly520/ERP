@@ -276,7 +276,7 @@ describe('公告附件与公开投影 (e2e)', () => {
     expect((dl.body as Buffer).equals(content)).toBe(true);
   });
 
-  it('⑥ from-object 已下线：POST 回 404（招标文件轨不受影响）', async () => {
+  it('⑥ from-object 已下线：POST 回 404', async () => {
     // 把源对象放进存储：修复前这条路由会 201（旧客户端语义），下线后无论对象在不在都是 404
     const key = `project-management/e2e-gone-${Date.now()}.pdf`;
     await minioClient.putObject(MINIO_BUCKET, key, PDF, PDF.length, { 'Content-Type': 'application/pdf' });
