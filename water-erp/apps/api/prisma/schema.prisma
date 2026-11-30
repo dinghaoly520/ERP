@@ -2841,6 +2841,7 @@ model ProjectManagementItem {
   gbProjectCode                String? // A1（B.4.3.2）：国标项目编码（18 位组合码，交易平台项目唯一标识）
   archivedAt                   DateTime?
   archiveHook                  String?
+  importedAt                   DateTime? // 历史数据导入标记（2026-11-30 台账「历史数据导入」向导）：导入回填字段端点与归档采购日期直传仅对本标记项目放行
   hasProcurementDemand         Boolean                     @default(false)
   demandRequesterName          String?
   demandDepartment             String?

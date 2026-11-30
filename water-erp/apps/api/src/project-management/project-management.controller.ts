@@ -11,14 +11,16 @@ import {
   Query,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CompleteProjectDto } from './dto/complete-project.dto';
+import { ApplyImportFieldsDto } from './dto/apply-import-fields.dto';
 import { CreateProjectFromInitiationDto } from './dto/create-project-from-initiation.dto';
 import { QueryProjectManagementDto } from './dto/query-project-management.dto';
 import { ReprocDto } from './dto/reproc.dto';
@@ -151,6 +153,19 @@ export class ProjectManagementController {
       file,
       user?.sub,
     );
+  }
+
+  /** 历史数据导入（2026-11-30 台账向导）：识别文件提取台账字段草稿（不落盘，
+   * 正式持久化在终步经阶段附件端点进行） */
+  @Post('extract-import-fields')
+  @UseInterceptors(
+    FilesInterceptor('files', 4, {
+      storage: memoryStorage(),
+      limits: { fileSize: 500 * 1024 * 1024 }, // 单文件统一 500MB（对齐 upload/attachment-rules.ts）
+    }),
+  )
+  extractImportFields(@UploadedFiles() files: Express.Multer.File[] = []) {
+    return this.projectManagementService.extractImportFields(files);
   }
 
   @Post()
@@ -475,6 +490,15 @@ export class ProjectManagementController {
     @Body() dto: UpdateExtractedInfoDto,
   ) {
     return this.projectManagementService.updateExtractedInfo(id, dto);
+  }
+
+  /** 历史数据导入（2026-11-30 台账向导）终步回填：仅 importedAt 标记项目放行 */
+  @Post(':id/import-fields')
+  applyImportFields(
+    @Param('id') id: string,
+    @Body() dto: ApplyImportFieldsDto,
+  ) {
+    return this.projectManagementService.applyImportFields(id, dto);
   }
 
   /** 直接返回附件原始文件（供 iframe 查看模式展示 Word 文档） */
