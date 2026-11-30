@@ -188,6 +188,8 @@ test("连不上服务、点开的是直链：回一页中文说明，说法与�
   const page = await res.text();
   assert.match(page, /服务暂时不可用（无法连接服务），请稍后重试/);
   assert.doesNotMatch(page, /statusCode|PROXY_ERROR|ECONNREFUSED|127\.0\.0\.1|后端|\/api\/|<script\b/);
+  assert.match(page, /智慧水发/);
+  assert.match(page, /返回门户首页/);
 });
 
 test("连上了但传输中断等其余失败：回中性的一句，不把中断说成连不上", async (t) => {
