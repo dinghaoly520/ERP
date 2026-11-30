@@ -445,6 +445,7 @@ DOWNLOAD → SUBMIT → OPENING → EVALUATING → ARCHIVED
 - All portals (incl. supplier) use Next.js 16 + React 19 + Tailwind CSS v4.
 - **Design system** (see `.impeccable.md`): industrial precision aesthetic — 1px hairline dividers, monospace numerals, layered navy→ice blue palette, Lucide 1.5px-stroke icons, `rounded-2xl` cards, `rounded-xl` buttons. The signature component treatment is a **neumorphic raised-border system** (directional light/dark shadow pairs derived from the page BG `oklch(0.975 0.012 258)`; never flat omnidirectional `box-shadow`) — buttons raise on hover, inset on active. Anti-patterns: no gradient buttons, no emoji-as-icons, no Material-style elevation shadows, no generic admin-template look. (`docs/glass-morphism-design-system.md` is an earlier, superseded direction; `.impeccable.md` is current.)
 - No mock data fallbacks — show real DB data, loading, or empty states.
+- **文案巡检闸**（`bash scripts/copy-lint.sh`，CI 硬闸；改闸先过 `copy-lint.selftest.sh`）：词表 U1–U8（端口号、内部工单代号、研发黑话、emoji 图标、厂商与产品名…）+ 结构规则 `scripts/copy-lint-structure.py`——U9 环境细节进了中文文案、S1 整个异常对象进了提示（命中即红）；S2 异常的 `.message` 直接进提示、S3 解释只写在 `title` 里、A1 后端异常文案里的产品名/环境变量名/开发命令/研发黑话（存量记在 `scripts/copy-lint-baseline.txt`，**只减不增**）。写提示别直接 `toast(e?.message || '失败')`——网络层原始报错会原样到用户眼前，只认接口给的中文说明（`e instanceof ApiError ? e.message : '加载失败'`）。确属误报在**同一代码行**写 `// copy-lint-allow: 理由`；存量代码改掉后跑 `bash scripts/copy-lint.sh --prune-baseline`。
 
 ### Prisma Migration Notes
 

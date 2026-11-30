@@ -1,0 +1,668 @@
+# 文案巡检结构规则基线（只减不增）——scripts/copy-lint.sh 消费，规则见 scripts/copy-lint-structure.py
+# 一行一条：规则\t文件\t代码行。代码改掉之后跑 `bash scripts/copy-lint.sh --prune-baseline` 删掉对应条目。
+# 不要手工加行：新命中应当改写法；确属误报的在代码行尾加 copy-lint-allow 并写明理由。
+A1	apps/api/src/ai/ai.service.ts	return new Error('AI 服务认证失败（API Key 无效），请联系管理员检查配置');
+A1	apps/api/src/ai/ai.service.ts	return new Error('AI 服务账户余额不足（DeepSeek 402），请联系管理员充值后重试');
+A1	apps/api/src/announcement/sunshine-push.service.ts	results: [{ iface: '-', path: '-', status: -1, message: '推送未启用或 env 未配置（SUNSHINE_PUSH_ENABLED/SUNSHINE_API_URL/SUNSHINE_IDENTITY）' }],
+A1	apps/api/src/assistant/model/deepseek.provider.ts	'DeepSeek 返回了空内容，可能是内容安全过滤或模型异常，请稍后重试',
+A1	apps/api/src/assistant/model/deepseek.provider.ts	throw new Error('DeepSeek API Key 未配置，请在 .env 中设置 DEEPSEEK_API_KEY');
+A1	apps/api/src/bid/bid.gateway.ts	if (!alive) return { error: 'PAIRING_REVOKED' };
+A1	apps/api/src/bid/bid.gateway.ts	if (!assigned) return { error: 'NOT_ASSIGNED_EXPERT' };
+A1	apps/api/src/bid/bid.gateway.ts	if (!member) return { error: 'NOT_PROJECT_MEMBER' };
+A1	apps/api/src/bid/bid.gateway.ts	if (!supplier) return { error: 'SUPPLIER_PROFILE_NOT_FOUND' };
+A1	apps/api/src/bid/bid.gateway.ts	if (pairingPid && projectId !== pairingPid) return { error: 'PAIRING_PROJECT_MISMATCH' };
+A1	apps/api/src/bid/bid.gateway.ts	if (this.closedDuringJoin(client)) return { error: 'SOCKET_CLOSED' };
+A1	apps/api/src/bid/bid.gateway.ts	if (this.closedDuringJoin(client)) return { error: 'SOCKET_CLOSED' };
+A1	apps/api/src/bid/bid.gateway.ts	if (this.closedDuringJoin(client)) return { error: 'SOCKET_CLOSED' };
+A1	apps/api/src/bid/bid.gateway.ts	if (this.closedDuringJoin(client)) return { error: 'SOCKET_CLOSED' };
+A1	apps/api/src/bid/bid.gateway.ts	if (this.closedDuringJoin(client)) return { error: 'SOCKET_CLOSED' };
+A1	apps/api/src/bid/bid.gateway.ts	return { ok: false, error: 'COMPANY_SCOPE_FORBIDDEN' };
+A1	apps/api/src/bid/bid.service.ts	error: `事务内复查：开标尚未完成，${txNotReady.map(s => s.supplierName).join('、')} 未到终局态`,
+A1	apps/api/src/bid/bid.service.ts	error: `开标尚未完成，以下供应商未到终局态（解密/确认/异议未结）：${notReady.join('、')}`,
+A1	apps/api/src/bid/opening-sign.service.ts	if (!pdf) throw new BadRequestException({ error: '签字页 PDF 转换失败（LibreOffice 不可用或转换繁忙），请稍后重试', code: 'PDF_CONVERT_FAILED' });
+A1	apps/api/src/ca/ca-auth.controller.ts	throw new ForbiddenException({ error: '生产环境未配置 CA_ALLOWED_ORIGINS，已拒绝放行', code: 'ORIGIN_NOT_CONFIGURED' });
+A1	apps/api/src/ca/ca-bid-operation.controller.ts	if (op.status !== 'VERIFYING' && op.status !== 'PAYLOAD_READY') throw new ConflictException({ error: '操作状态不允许提交载荷', code: 'OPERATION_STATE_INVALID' });
+A1	apps/api/src/ca/ca-bid-operation.controller.ts	throw new BadRequestException({ error: `purpose='${op.purpose}' 不通过此端点提交信封`, code: 'PURPOSE_NOT_ENVELOPE' });
+A1	apps/api/src/ca/ca-bid-operation.controller.ts	throw new ConflictException({ error: '操作已冻结信封载荷，不可重复提交或替换', code: 'ENVELOPE_ALREADY_FROZEN' });
+A1	apps/api/src/chat/chat.gateway.ts	if (!body || !body.receiverId) return { error: 'MISSING_RECEIVER' };
+A1	apps/api/src/chat/chat.gateway.ts	if (!meId || !body?.peerId) return { error: 'INVALID_PAYLOAD' };
+A1	apps/api/src/common/crypto/envelope-crypto.ts	if (!kmsSecret) return { ok: false, error: 'KMS_SECRET is not configured' };
+A1	apps/api/src/common/crypto/envelope-crypto.ts	if (!kmsSecret) throw new Error('KMS_SECRET is not configured');
+A1	apps/api/src/common/crypto/envelope-crypto.ts	if (!kmsSecret) throw new Error('KMS_SECRET is not configured');
+A1	apps/api/src/common/crypto/envelope-crypto.ts	throw new Error('KMS_SECRET 未配置，生产环境拒绝启动（投标信封/招标文件/通用上传密封主密钥）');
+A1	apps/api/src/common/crypto/field-crypto.ts	if (!kms) throw new Error('KMS_SECRET is not configured');
+A1	apps/api/src/common/crypto/field-crypto.ts	if (!kms) throw new Error('KMS_SECRET is not configured');
+A1	apps/api/src/common/crypto/sm-field-crypto.ts	`FIELD_ENC_SECRET 未配置或长度 <${FIELD_ENC_MIN_LEN}，生产环境拒绝启动（敏感字段国密加密）`,
+A1	apps/api/src/common/crypto/sm-field-crypto.ts	`字段密文 keyId ${keyId} 无对应密钥（检查 FIELD_ENC_SECRET / FIELD_ENC_SECRET_OLD 配置）`,
+A1	apps/api/src/common/jwt-secret.helper.ts	'FATAL: 生产环境必须配置 JWT_SECRET 且长度 ≥32 字符，拒绝启动。',
+A1	apps/api/src/common/port-preflight.ts	reject(new Error(`PORT_IN_USE:${port}`));
+A1	apps/api/src/expert/expert-extraction-ai.service.ts	if (!apiKey) throw new Error('AI 服务未配置（缺少 DEEPSEEK_API_KEY 环境变量）');
+A1	apps/api/src/expert/expert.service.ts	throw new BadRequestException({ error: '电子签名验证失败，请对最新载荷重新签名', code: 'EXPERT_ESIGN_INVALID' });
+A1	apps/api/src/local-ai/embedding.service.ts	'Embedding service unavailable. Please check vLLM status.',
+A1	apps/api/src/local-ai/llm.service.ts	'DeepSeek LLM not configured. Set DEEPSEEK_API_KEY in .env',
+A1	apps/api/src/local-ai/llm.service.ts	'LLM 返回空内容（DeepSeek JSON mode 已知问题），将重试',
+A1	apps/api/src/local-ai/llm.service.ts	`DeepSeek LLM network error: ${String((err as Error)?.message ?? err).slice(0, 200)}`,
+A1	apps/api/src/local-ai/llm.service.ts	`DeepSeek LLM request timed out after ${p.timeoutMs}ms`,
+A1	apps/api/src/notification/channels/sms.channel.ts	error: `融易达 ${data.resultCode ?? `HTTP ${res.status}`} ${data.resultMsg ?? ''}`.trim(),
+A1	apps/api/src/notification/channels/sms.channel.ts	return { status: 'failed', error: 'SMS_PROVIDER=console 不可在生产环境使用（通知轨短信）', phoneMasked: maskPhone(p.phone) };
+A1	apps/api/src/notification/channels/sms.channel.ts	return { status: 'failed', error: '融易达短信配置不完整（RYD_APPID/RYD_APPKEY/RYD_SIGN_NAME）' };
+A1	apps/api/src/operation-log/operation-log.controller.ts	throw new BadRequestException({ error: '月份格式应为 YYYY_MM', code: 'INVALID_MONTH' });
+A1	apps/api/src/operation-log/operation-log.service.ts	if (!rec) throw new Error('ARCHIVE_NOT_FOUND');
+A1	apps/api/src/platform-push/platform-push.service.ts	error: `以下数据项在通道 ${channel} 已成功推送或已导出过（相同载荷）：${ids.join('、')}——如需重发请先修改数据或等待内容变化`,
+A1	apps/api/src/platform-push/platform-push.service.ts	error: `数据项 ${p.item.itemId} 在通道 ${channel} 已按相同载荷处理过（幂等三元组重复）`,
+A1	apps/api/src/platform-push/platform-push.service.ts	error: `载荷指纹不一致（${drift.join('、')}）——预览后数据已变化，请重新预览确认`,
+A1	apps/api/src/platform-push/platform-push.service.ts	throw new BadRequestException({ error: '离线通道请使用「离线导出」端点（POST /platform-push/export）', code: 'OFFLINE_USE_EXPORT' });
+A1	apps/api/src/project-management/project-management.service.ts	setTimeout(() => reject(new Error('AI_GROUPING_TIMEOUT')), 8000),
+A1	apps/api/src/supervision-push/supervision-push.service.ts	throw new BadRequestException({ error: '监督推送未启用或未配置端点（管理端「监督推送」配置）', code: 'SUPERVISION_PUSH_DISABLED' });
+A1	apps/api/src/supervision-push/supervision-push.service.ts	throw new BadRequestException({ error: `载荷类型 ${payloadType} 待接入省级公共服务平台后启用`, code: 'PAYLOAD_TYPE_NOT_READY' });
+A1	apps/api/src/supplier-portal/supplier-portal.service.ts	throw new BadRequestException({ error: '操作尚未冻结信封载荷', code: 'OPERATION_PAYLOAD_REQUIRED' });
+A1	apps/api/src/supplier-portal/supplier-portal.service.ts	throw new BadRequestException({ error: '操作尚未冻结信封载荷', code: 'OPERATION_PAYLOAD_REQUIRED' });
+A1	apps/api/src/upload/upload.controller.ts	error: `未知的文件分类: ${category}（允许值见 upload-categories.ts 的 UPLOAD_CATEGORIES）`,
+A1	apps/api/src/verification/sms-provider.ts	throw new Error('SMS_HTTP_ENDPOINT 未配置');
+A1	apps/api/src/verification/sms-provider.ts	throw new Error('SMS_PROVIDER=console 不可在生产环境使用');
+A1	apps/api/src/verification/sms-provider.ts	throw new Error('融易达短信配置不完整（需 RYD_APPID/RYD_APPKEY/RYD_SIGN_NAME）');
+A1	apps/api/src/verification/sms-provider.ts	throw new Error(`未知 SMS_PROVIDER: ${mode}`);
+A1	apps/api/src/verification/sms-provider.ts	throw new Error(`融易达短信发送失败：${data.resultCode ?? `HTTP ${res.status}`} ${data.resultMsg ?? ''} ${meaning}`.trim());
+A1	apps/api/src/verification/verification.service.ts	throw new BadRequestException({ code: 'BYPASS_FORBIDDEN_IN_PRODUCTION', error: 'SMS_DEBUG_BYPASS 不可在生产环境使用' });
+A1	apps/api/src/verification/verification.service.ts	throw new BadRequestException({ code: 'BYPASS_FORBIDDEN_IN_PRODUCTION', error: 'SMS_DEBUG_BYPASS 不可在生产环境使用' });
+S2	apps/assistant/src/app/page.tsx	toast.error(error.message, {
+S2	apps/bid-portal/src/app/(dashboard)/bid/archive/page.tsx	setError(e?.message || '归档项目加载失败');
+S2	apps/bid-portal/src/app/(dashboard)/bid/page.tsx	setError(e?.message || '开标任务加载失败');
+S2	apps/bid-portal/src/app/(dashboard)/bid/project/[id]/page.tsx	setError(e?.message || '加载项目数据失败');
+S2	apps/bid-portal/src/components/bid/exchange-drawer.tsx	toast.error(e?.message || '操作失败');
+S2	apps/bid-portal/src/components/bid/exchange-drawer.tsx	toast.error(e?.message || '操作失败');
+S2	apps/bid-portal/src/components/bid/supervision-view.tsx	toast.error(`批注保存失败：${e?.message || '请稍后重试'}`);
+S2	apps/bid-portal/src/components/error-boundary.tsx	static getDerivedStateFromError(error: Error) { return { hasError: true, error: error.message }; }
+S2	apps/bid-portal/src/components/opening-hall-sign-block.tsx	} catch (e: any) { setMsg(e?.message || '生成失败'); }
+S2	apps/bid-portal/src/components/opening-hall.tsx	catch (e: any) { toast.error(e?.message || '恢复失败'); }
+S2	apps/bid-portal/src/components/opening-hall.tsx	else toast.error(err?.message || '处理异议失败');
+S2	apps/bid-portal/src/components/opening-hall.tsx	if (await confirm({ message: `${e?.message ?? '录入工期与投递工期不一致'}\n\n是否确认按录入值唱标？（差异将记入监督日志）`, danger: true })) {
+S2	apps/bid-portal/src/components/opening-hall.tsx	if (await confirm({ message: `${e?.message ?? '录入报价与密封报价不一致'}\n\n是否确认按录入值唱标？（差异将记入监督日志）`, danger: true })) {
+S2	apps/bid-portal/src/components/opening-hall.tsx	setBondLedgerError(e?.message || '加载失败');
+S2	apps/bid-portal/src/components/opening-hall.tsx	toast.error(`${s.supplierName}：${e?.message || '解外层失败'}`);
+S2	apps/bid-portal/src/components/opening-hall.tsx	toast.error(e instanceof Error ? e.message : '操作失败');
+S2	apps/bid-portal/src/components/opening-hall.tsx	toast.error(e?.message || '删除失败');
+S2	apps/bid-portal/src/components/opening-hall.tsx	toast.error(e?.message || '录入失败');
+S2	apps/bid-portal/src/components/opening-hall.tsx	toast.error(e?.message || '登记失败');
+S2	apps/bid-portal/src/components/opening-hall.tsx	toast.error(e?.message || '移交失败');
+S2	apps/bid-portal/src/components/opening-hall.tsx	toast.error(e?.message || '裁决失败');
+S2	apps/bid-portal/src/components/opening-hall.tsx	toast.error(e?.message || '解外层失败');
+S2	apps/bid-portal/src/components/opening-hall.tsx	toast.error(e?.message || '该供应商无需裁决');
+S2	apps/bid-portal/src/components/opening-hall.tsx	} catch (e: any) { toast.error(e?.message || '延长失败'); }
+S2	apps/bid-portal/src/components/start-opening-dialog.tsx	setError(e instanceof Error ? e.message : '组建开标会话失败');
+S2	apps/bid-portal/src/components/workspace/ai-analysis-card.tsx	toast.error(e?.message || '重新分析失败');
+S2	apps/bid-portal/src/components/workspace/ai-analysis-card.tsx	toast.error(e?.message || '重试失败');
+S2	apps/bid-portal/src/components/workspace/clarifications-block.tsx	showToast(e instanceof Error ? e.message : 'AI 摘要失败', 'err');
+S2	apps/bid-portal/src/components/workspace/clarifications-block.tsx	showToast(e instanceof Error ? e.message : '发起失败', 'err');
+S2	apps/bid-portal/src/components/workspace/clarifications-block.tsx	showToast(e instanceof Error ? e.message : '回复失败', 'err');
+S2	apps/bid-portal/src/components/workspace/clarifications-block.tsx	showToast(e instanceof Error ? e.message : '核验失败', 'err');
+S2	apps/bid-portal/src/components/workspace/clarifications-block.tsx	showToast(e instanceof Error ? e.message : '登记失败', 'err');
+S2	apps/bid-portal/src/components/workspace/dispute-block.tsx	showToast(e instanceof Error ? e.message : '流标失败', 'err');
+S2	apps/bid-portal/src/components/workspace/dispute-block.tsx	showToast(e instanceof Error ? e.message : '裁决失败', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e instanceof Error ? e.message : '催促发送失败', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e instanceof Error ? e.message : '启动评标失败', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e instanceof Error ? e.message : '生成评标结果失败', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e instanceof Error ? e.message : '评标延期审批失败', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e instanceof Error ? e.message : '重开评审确认失败', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e?.message || '口令轮换失败', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e?.message || '撤销失败，请重试', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e?.message || '撤销失败，请重试', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e?.message || '登记失败，请重试', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e?.message || '登记失败，请重试', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e?.message || '确认失败，请重试', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e?.message || '解绑失败，请重试', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e?.message || '解除失败，请重试', 'err');
+S2	apps/bid-portal/src/components/workspace/evaluation-view.tsx	showToast(e?.message || '豁免失败，请重试', 'err');
+S2	apps/bid-portal/src/components/workspace/round-block.tsx	catch (e: any) { toast.error(e?.message || '操作失败，请重试'); }
+S2	apps/bid-portal/src/components/workspace/sign-register-dialog.tsx	setError(e?.message ?? '登记失败');
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	const msg: string = e?.message ?? '失败';
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	if (alive) setError(e?.message ?? '附注加载失败');
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	results.push({ file: '系统', target: '开标记录自动登记', status: 'fail', note: e?.message ?? '有监督人且未到齐等场景请单独补传' });
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	results.push({ file: '系统', target: '开标记录自动登记', status: 'fail', note: e?.message ?? '有监督人且未到齐等场景请单独补传' });
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	results.push({ file: '系统', target: '开标记录自动登记', status: 'fail', note: e?.message ?? '未到齐等场景请单独补传' });
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	results.push({ file: a.file.name, target: a.target, status: 'fail', note: e?.message ?? '上传失败' });
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	results.push({ file: f.name, target: label || targetKey, status: 'fail', note: e?.message ?? '上传失败' });
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	setError(e?.message ?? '保存失败');
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	setError(e?.message ?? '加载失败');
+S2	apps/bid-portal/src/components/workspace/signing-tab.tsx	try { setData(await fn()); } catch (e: any) { setError(e?.message ?? '操作失败'); } finally { setBusy(null); }
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	.catch((e: any) => setLoadError(e?.message || '加载项目失败'))
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	catch (e: any) { if (seq === assistSeqRef.current) { setAssistFailed(true); toast.error(e.message || '加载AI数据失败'); setAssistLoading(false); } }
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	catch (e: any) { if (seq === docSeqRef.current || sharedSeq !== undefined) toast.error(e.message || '加载标书失败'); }
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	catch (e: any) { toast.error(e.message || '加载报告失败'); }
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	catch (e: any) { toast.error(e.message || '发起失败'); }
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	catch (e: any) { toast.error(e.message || '操作失败'); }
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	catch (e: any) { toast.error(e.message || (kind === 'report' ? '确认失败' : '末签失败')); }
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	else toast.error(e?.message || '签署失败');
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	setRoomCodeError(e.message || '口令验证失败');
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	toast.error(e.message || '发起失败');
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	toast.error(e.message || '确认失败');
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	toast.error(e.message || '签到失败，请点击「确认签到」重试');
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	toast.error(e?.message || '刷新失败');
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	toast.error(e?.message || '解除配对失败');
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	toast.error(e?.message || '配对码签发失败');
+S2	apps/expert-portal/src/app/(app)/evaluate/[id]/page.tsx	} catch (e: any) { toast.error(e.message || '提交失败'); }
+S2	apps/expert-portal/src/app/(app)/page.tsx	api.get<ExpertProject[]>('/expert/projects').then(setProjects).catch((e) => toast.error(`加载项目失败: ${e.message}`)),
+S2	apps/expert-portal/src/app/(app)/page.tsx	catch (e: any) { toast.error(e.message || '投票失败'); }
+S2	apps/expert-portal/src/app/(app)/page.tsx	catch (e: any) { toast.error(e.message || '操作失败'); }
+S2	apps/expert-portal/src/app/(app)/page.tsx	} catch (e: any) { toast.error(e.message || '发起失败'); }
+S2	apps/expert-portal/src/app/(app)/page.tsx	} catch (e: any) { toast.error(e.message || '提交失败'); }
+S2	apps/expert-portal/src/app/(app)/profile/page.tsx	} catch (e: any) { toast.error(e.message || '更新失败'); }
+S2	apps/expert-portal/src/app/(app)/projects/page.tsx	.catch((e) => toast.error(`加载项目列表失败: ${e.message}`))
+S2	apps/expert-portal/src/app/(pair)/tablet/pair/page.tsx	toast.error(e?.message || '照片上传失败，可重试或跳过');
+S2	apps/expert-portal/src/app/(pair)/tablet/pair/page.tsx	toast.error(e?.message || '留档照登记失败——照片已上传，请重试登记', {
+S2	apps/expert-portal/src/app/(tablet)/tablet/evaluate/[id]/page.tsx	.catch((e: any) => toast.error(e?.message || '承诺状态保存失败，请重试'));
+S2	apps/expert-portal/src/app/(tablet)/tablet/evaluate/[id]/page.tsx	setLoadError(err?.message || '加载项目失败');
+S2	apps/expert-portal/src/app/(tablet)/tablet/evaluate/[id]/page.tsx	setRoomCodeError(e.message || '口令验证失败');
+S2	apps/expert-portal/src/app/(tablet)/tablet/evaluate/[id]/page.tsx	toast.error(e.message || '操作失败');
+S2	apps/expert-portal/src/app/(tablet)/tablet/evaluate/[id]/page.tsx	toast.error(e.message || '确认失败');
+S2	apps/expert-portal/src/app/(tablet)/tablet/evaluate/[id]/page.tsx	toast.error(e.message || '签到失败，请点击「确认签到」重试');
+S2	apps/expert-portal/src/app/(tablet)/tablet/page.tsx	.catch((e) => toast.error(`加载项目列表失败: ${e.message}`))
+S2	apps/expert-portal/src/app/invitation/[projectId]/page.tsx	setError(e?.message || '加载邀请信息失败');
+S2	apps/expert-portal/src/app/invitation/[projectId]/page.tsx	toast.error(e?.message || '操作失败');
+S2	apps/expert-portal/src/app/invitation/[projectId]/page.tsx	toast.error(e?.message || '确认失败');
+S2	apps/expert-portal/src/app/login/page.tsx	toast.error(e instanceof TypeError ? '网络异常，请检查网络后重试' : e.message || '登录失败');
+S2	apps/expert-portal/src/app/rsvp/page.tsx	setActionError(e instanceof TypeError ? '网络异常，请稍后重试' : e?.message || '操作失败');
+S2	apps/expert-portal/src/components/error-boundary.tsx	static getDerivedStateFromError(error: Error) { return { hasError: true, error: error.message }; }
+S2	apps/expert-portal/src/components/evaluate/assist/cross-bidder-layer.tsx	setError(e?.message || '加载失败');
+S2	apps/expert-portal/src/components/evaluate/assist/cross-bidder-layer.tsx	setError(e?.message || '加载失败');
+S2	apps/expert-portal/src/components/evaluate/assist/requirement-compare-panel.tsx	toast.error(e?.message || '备注保存失败，请重试');
+S2	apps/expert-portal/src/components/evaluate/assist/requirement-compare-panel.tsx	toast.error(e?.message || '投标文件读取失败，请稍后重试');
+S2	apps/expert-portal/src/components/evaluate/assist/requirement-compare-panel.tsx	toast.error(e?.message || '标注保存失败，已恢复原状');
+S2	apps/expert-portal/src/components/evaluate/verify-score-step.tsx	const msg = e instanceof Error ? e.message : '核对失败';
+S2	apps/expert-portal/src/components/memo/memo-panel.tsx	toast.error(err?.message || '保存失败');
+S2	apps/expert-portal/src/components/memo/memo-panel.tsx	toast.error(err?.message || '加载备忘失败');
+S2	apps/expert-portal/src/lib/calculator-core.ts	return { ok: false, error: e instanceof Error ? e.message : INCOMPLETE_MSG };
+S2	apps/mobile-portal/src/app/(main)/chat/page.tsx	: err instanceof ApiError && err.code !== "NETWORK_ERROR" ? err.message
+S2	apps/mobile-portal/src/app/(main)/dashboard/page.tsx	setError(err instanceof Error ? err.message : "加载仪表盘数据失败");
+S2	apps/mobile-portal/src/app/(main)/ledger/page.tsx	if (active) setError(err instanceof Error ? err.message : "加载台账失败");
+S2	apps/mobile-portal/src/app/(main)/progress/page.tsx	if (active) setError(err instanceof Error ? err.message : "加载进度统计失败");
+S2	apps/mobile-portal/src/app/login/page.tsx	setError(err instanceof Error ? err.message : "登录失败，请稍后重试");
+S2	apps/mobile-portal/src/app/login/page.tsx	setError(err instanceof Error ? err.message : "登录失败，请稍后重试");
+S2	apps/mobile-portal/src/app/login/page.tsx	setError(err instanceof Error ? err.message : "短信发送失败，请稍后重试");
+S2	apps/mobile-portal/src/app/login/page.tsx	setError(err instanceof Error ? err.message : "短信发送失败，请稍后重试");
+S2	apps/public-portal/src/app/announcements/[id]/page.tsx	.catch(e => toast.error(e instanceof Error ? e.message : '附件下载失败'));
+S2	apps/public-portal/src/app/contact/visitor/page.tsx	toast.error(e instanceof Error && e.message ? `提交失败：${e.message}` : '提交失败，请稍后重试');
+S2	apps/supplier-portal-next/src/app/(main)/announcements/[id]/page.tsx	toast.error(e?.message || "下载失败");
+S2	apps/supplier-portal-next/src/app/(main)/bids/[id]/clarifications/page.tsx	if (!e?.status && e?.message) toast.error(e.message);
+S2	apps/supplier-portal-next/src/app/(main)/bids/[id]/page.tsx	setBidDocError(e?.message || "采购文件暂时无法获取，请稍后重试");
+S2	apps/supplier-portal-next/src/app/(main)/bids/[id]/page.tsx	toast.error(e?.message || "下载失败");
+S2	apps/supplier-portal-next/src/app/(main)/bids/[id]/page.tsx	toast.error(e?.message || "回执获取失败，请重新展开重试");
+S2	apps/supplier-portal-next/src/app/(main)/my-bids/[projectId]/opening-hall/page.tsx	const msg = e instanceof ApiError ? e.message : e?.message || "加载开标大厅数据失败";
+S2	apps/supplier-portal-next/src/app/register-temporary/page.tsx	toast.error((error as Error)?.message || "验证码发送失败，请稍后重试");
+S2	apps/supplier-portal-next/src/app/register-temporary/page.tsx	toast.error(e?.message || "注册失败，请检查信息后重试");
+S2	apps/supplier-portal-next/src/components/auth/password-reset-request-dialog.tsx	setError(reason instanceof Error ? reason.message : "申请提交失败，请稍后重试");
+S2	apps/supplier-portal-next/src/components/auth/password-reset-request-dialog.tsx	setError(reason instanceof Error ? reason.message : "验证码发送失败，请稍后重试");
+S2	apps/supplier-portal-next/src/components/contracts/proof-upload-dialog.tsx	setError(reason instanceof Error ? reason.message : "上传失败，请重试");
+S2	apps/supplier-portal-next/src/components/invitation-docx-preview.tsx	if (!cancelled) { setError(e?.message || "预览加载失败"); setLoading(false); }
+S2	apps/supplier-portal-next/src/components/nego-download.tsx	toast.error(e instanceof Error ? e.message : "文件获取失败");
+S2	apps/supplier-portal-next/src/components/own-archives-panel.tsx	toast.error(err?.message || "上传失败，请重试");
+S2	apps/supplier-portal-next/src/components/prequal/prequal-application-dialog.tsx	setError(reason instanceof Error ? reason.message : "申请提交失败，请稍后重试");
+S2	apps/supplier-portal-next/src/components/profile/ca-selftest-dialog.tsx	setItem('enumerate', { status: 'fail', detail: e?.message ?? '没有读到证书' });
+S2	apps/supplier-portal-next/src/components/profile/ca-selftest-dialog.tsx	setItem('sign', { status: 'fail', detail: e?.message ?? '签名失败' });
+S2	apps/supplier-portal-next/src/components/shell/company-links-dialog.tsx	toast.error(e instanceof Error && e.message ? e.message : "提交失败，请稍后重试");
+S2	apps/supplier-portal-next/src/components/shell/company-links-dialog.tsx	toast.error(e instanceof Error && e.message ? e.message : "提交失败，请稍后重试");
+S2	apps/supplier-portal-next/src/lib/api.ts	else if (e.status === 400) toast.error(e.message || "请求参数错误");
+S2	apps/supplier-portal-next/src/lib/api.ts	else toast.error(e.message || "请求失败");
+S2	apps/supplier-portal-next/src/lib/api.ts	if (e.status === 403) toast.error(e.message || "无权访问");
+S2	apps/supplier-portal-next/src/lib/authed-file.ts	op.catch((e: unknown) => toast.error(e instanceof Error ? e.message : "文件获取失败"));
+S2	apps/supplier-portal-next/src/workers/crypto-worker.ts	post({ id, type: 'error', message: err instanceof Error ? err.message : String(err) });
+S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	setError((e as Error).message);
+S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	setError((e as Error).message);
+S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	setError((e as Error).message);
+S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	setError((e as Error).message);
+S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	setError((e as Error).message);
+S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	}).catch(e => setError((e as Error).message));
+S2	apps/web/src/app/(main)/admin/health/page.tsx	catch (e) { setError((e as Error).message); }
+S2	apps/web/src/app/(main)/clar-notice/page.tsx	toast.error(e?.message || '加载失败');
+S2	apps/web/src/app/(main)/clar-notice/page.tsx	toast.error(e?.message || '发布失败');
+S2	apps/web/src/app/(main)/company-info/page.tsx	setError((e as Error).message);
+S2	apps/web/src/app/(main)/company-info/page.tsx	toast.error((e as Error).message || '保存失败');
+S2	apps/web/src/app/(main)/expert/[id]/page.tsx	tasks.push(track(getRiskBrief(expertId).then(setRisk).catch((e: any) => { setRiskError(e?.message || '风险简报生成失败'); throw e; })));
+S2	apps/web/src/app/(main)/expert/[id]/page.tsx	} catch (e: any) { toast.error(e?.message || '保存失败'); }
+S2	apps/web/src/app/(main)/expert/[id]/page.tsx	} catch (e: any) { toast.error(e?.message || '揭示失败'); }
+S2	apps/web/src/app/(main)/expert/[id]/page.tsx	} catch (e: any) { toast.error(e?.message || '操作失败'); }
+S2	apps/web/src/app/(main)/expert/[id]/page.tsx	} catch (e: any) { toast.error(e?.message || '添加失败'); }
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	else toast.error(e?.message || '抽取失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	setError(e?.message || 'AI 分析失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	setError(e?.message || '创建项目失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	setError(e?.message || '抽取失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(`「${f.name}」上传失败：${e?.message || '未知错误'}`);
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || 'AI 分析失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || 'AI 组长选定失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || 'AI 配额推断失败，请手动配置', { id: 'ai-quota' });
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || '一键通知失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || '保存分工失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || '切换组长失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || '创建项目失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || '复盘生成失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || '录入失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(e?.message || '补选抽取失败');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	toast.error(err?.message || '代回应提交失败，请重试');
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	} catch (e: any) { toast.error(e?.message || '发送失败'); }
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	} catch (e: any) { toast.error(e?.message || '确认失败'); }
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	} catch (e: any) { toast.error(e?.message || '确认失败'); }
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	} catch (e: any) { toast.error(e?.message || '确认失败'); }
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	} catch (e: any) { toast.error(e?.message || '确认链接获取失败'); }
+S2	apps/web/src/app/(main)/expert/extract/page.tsx	} catch (e: any) { toast.error(e?.message || '通知发送失败'); }
+S2	apps/web/src/app/(main)/expert/ranking/page.tsx	toast.error(e?.message || '加载排名数据失败');
+S2	apps/web/src/app/(main)/expert/repository/page.tsx	setErrored(true); toast.error(err?.message || '加载专家列表失败');
+S2	apps/web/src/app/(main)/expert/repository/page.tsx	toast.error((e as Error)?.message || '清空失败');
+S2	apps/web/src/app/(main)/expert/repository/page.tsx	} catch (e: any) { toast.error(e?.message || '导出失败'); }
+S2	apps/web/src/app/(main)/expert/repository/page.tsx	} catch (e: any) { toast.error(e?.message || '批量操作失败'); }
+S2	apps/web/src/app/(main)/expert/repository/page.tsx	} catch (err: any) { toast.error(err?.message || '操作失败'); }
+S2	apps/web/src/app/(main)/expert/repository/page.tsx	} catch (err: any) { toast.error(err?.message || '操作失败'); }
+S2	apps/web/src/app/(main)/expert/statistics/page.tsx	catch (e: any) { setErrored(true); toast.error(e?.message || '加载统计数据失败'); }
+S2	apps/web/src/app/(main)/notice/[id]/page.tsx	.catch((e: any) => toast.error(e?.message || "隐藏失败"));
+S2	apps/web/src/app/(main)/notice/[id]/page.tsx	<span>定时发布已暂停，需要你处理：<strong>{viewDupPendingErr.message}</strong></span>
+S2	apps/web/src/app/(main)/notice/[id]/page.tsx	? <>被拒原因：<strong className="text-[var(--danger)]">{err.message}</strong>{err.at ? <>（首次失败 {new Date(err.at).toLocaleString('zh-CN', { hour12: false })}，每分钟自动重试）</> : null}。</>
+S2	apps/web/src/app/(main)/notice/[id]/page.tsx	catch (e: any) { toast.error(e?.message || '保存失败'); return null; }
+S2	apps/web/src/app/(main)/notice/[id]/page.tsx	toast.error(e?.message || '发布成交公告失败');
+S2	apps/web/src/app/(main)/notice/[id]/page.tsx	} catch (err: any) { toast.error(`${f.name}：${err?.message || "上传失败"}`); }
+S2	apps/web/src/app/(main)/notice/[id]/page.tsx	} catch (err: any) { toast.error(err?.message || "生成失败"); }
+S2	apps/web/src/app/(main)/notice/[id]/page.tsx	定时发布已暂停，需要你处理：<strong className="text-[var(--danger)]">{dupPendingErr.message}</strong>
+S2	apps/web/src/app/(main)/notice/new/page.tsx	catch (err: any) { toast.error(`${f.name}：${err?.message || '上传失败'}`); }
+S2	apps/web/src/app/(main)/notice/new/page.tsx	} catch (e: any) { toast.error(e?.message || '保存失败'); return null; }
+S2	apps/web/src/app/(main)/notice/page.tsx	? <span className="max-w-[220px] truncate text-[10px] leading-tight text-[var(--danger)]" title={`${err.message}${err.at ? `（首次失败 ${new Date(err.at).toLocaleString('zh-CN', { hour12: false })}）` : ''}`}>{err.message}</span>
+S2	apps/web/src/app/(main)/notice/page.tsx	catch (e: any) { toast.error(e?.message || '隐藏失败'); }
+S2	apps/web/src/app/(main)/notice/page.tsx	const reasonText = firstReason instanceof Error ? firstReason.message : '';
+S2	apps/web/src/app/(main)/notice/page.tsx	toast.error(e?.message || '草稿列表加载失败');
+S2	apps/web/src/app/(main)/notice/page.tsx	} catch (e: any) { if (rid === loadReqIdRef.current) toast.error(e?.message || '公告列表加载失败'); }
+S2	apps/web/src/app/(main)/notifications/page.tsx	catch (e: any) { toast.error(e?.message ?? '操作失败'); }
+S2	apps/web/src/app/(main)/procurements/page.tsx	alert(err instanceof Error ? err.message : '删除失败');
+S2	apps/web/src/app/(main)/procurements/page.tsx	alert(err instanceof Error ? err.message : '恢复失败');
+S2	apps/web/src/app/(main)/procurements/page.tsx	setLoadError(err instanceof Error ? err.message : '加载采购台账失败，请稍后重试');
+S2	apps/web/src/app/(main)/procurements/page.tsx	setRecycleError(err instanceof Error ? err.message : '操作失败');
+S2	apps/web/src/app/(main)/procurements/page.tsx	toast.error(err instanceof Error ? err.message : '分析数据加载失败');
+S2	apps/web/src/app/(main)/supplier/[id]/page.tsx	} catch (e: any) { toast.error(e?.message || '揭示失败'); }
+S2	apps/web/src/app/(main)/supplier/[id]/page.tsx	} catch (e: any) { toast.error(e?.message || '操作失败'); loadAll(); }
+S2	apps/web/src/app/(main)/supplier/[id]/page.tsx	} catch (e: any) { toast.error(e?.message || '操作失败'); }
+S2	apps/web/src/app/(main)/supplier/[id]/page.tsx	} catch (e: any) { toast.error(e?.response?.data?.error || e?.message || '更新失败'); }
+S2	apps/web/src/app/(main)/supplier/dashboard/page.tsx	toast.error(e?.message || '发送失败');
+S2	apps/web/src/app/(main)/supplier/repository/page.tsx	setError(e?.message || '供应商列表加载失败');
+S2	apps/web/src/app/(main)/supplier/repository/page.tsx	toast.error(e?.message || '导出失败');
+S2	apps/web/src/app/(main)/supplier/repository/page.tsx	} catch (e: any) { toast.error(e?.message || '操作失败'); }
+S2	apps/web/src/app/(main)/supplier/repository/page.tsx	} catch (e: any) { toast.error(e?.message || '生成失败'); }
+S2	apps/web/src/app/(main)/supplier/selection/page.tsx	toast.error(`「${f.name}」上传失败${e instanceof Error ? `：${e.message}` : ''}`);
+S2	apps/web/src/app/(main)/supplier/selection/page.tsx	toast.error(e?.message || '代回应提交失败，请重试');
+S2	apps/web/src/app/(main)/supplier/selection/page.tsx	toast.error(e?.message || '回执链接生成失败');
+S2	apps/web/src/app/(main)/supplier/selection/page.tsx	toast.error(e?.message || '配置下发失败');
+S2	apps/web/src/app/(main)/supplier/selection/page.tsx	} catch (e: any) { toast.error(e?.message || '增选失败'); }
+S2	apps/web/src/app/(main)/supplier/selection/page.tsx	} catch (e: any) { toast.error(e?.message || '智能推荐失败'); }
+S2	apps/web/src/app/(main)/supplier/selection/page.tsx	} catch (e: any) { toast.error(e?.message || '生成失败'); }
+S2	apps/web/src/app/(main)/supplier/selection/page.tsx	} catch (e: any) { toast.error(e?.message || '通知发送失败'); }
+S2	apps/web/src/app/(main)/supplier/selection/page.tsx	} catch (e: any) { toast.error(e?.message || '通知发送失败'); }
+S2	apps/web/src/app/(main)/tender-write/page.tsx	error instanceof Error ? error.message : "保存当前记录失败，请稍后重试。",
+S2	apps/web/src/app/(main)/tender-write/page.tsx	error instanceof Error ? error.message : "导出失败，请稍后重试。",
+S2	apps/web/src/components/admin/admin-cert-card.tsx	toast.error(e instanceof Error ? e.message : "更换证书失败");
+S2	apps/web/src/components/admin/companies-modal.tsx	setError((e as Error).message);
+S2	apps/web/src/components/admin/company-edit-dialog.tsx	toast.error((e as Error).message || '保存失败');
+S2	apps/web/src/components/admin/company-edit-dialog.tsx	toast.error((e as Error).message || '加载公司信息失败');
+S2	apps/web/src/components/admin/health/operation-log-tab.tsx	setError((e as Error)?.message ?? '查询失败');
+S2	apps/web/src/components/admin/health/overview-tab.tsx	catch (e) { setActionError((e as Error).message); setErrDetail((s) => ({ ...s, loading: false })); }
+S2	apps/web/src/components/admin/health/overview-tab.tsx	} catch (e) { setActionError((e as Error).message); }
+S2	apps/web/src/components/admin/password-requests-panel.tsx	toast.error(error instanceof Error ? error.message : "审批失败，请稍后重试。");
+S2	apps/web/src/components/admin/password-requests-panel.tsx	toast.error(error instanceof Error ? error.message : "审批失败，请稍后重试。");
+S2	apps/web/src/components/admin/password-requests-panel.tsx	toast.error(error instanceof Error ? error.message : "拒绝失败，请稍后重试。");
+S2	apps/web/src/components/admin/password-requests-panel.tsx	toast.error(error instanceof Error ? error.message : "拒绝申请失败，请稍后重试。");
+S2	apps/web/src/components/admin/password-requests-panel.tsx	toast.error(error instanceof Error ? error.message : "拒绝重置申请失败，请稍后重试。");
+S2	apps/web/src/components/admin/password-requests-panel.tsx	toast.error(error instanceof Error ? error.message : "重置密码失败，请稍后重试。");
+S2	apps/web/src/components/admin/registration-review-panel.tsx	setErrorMessage(e instanceof Error ? e.message : "加载审核数据失败");
+S2	apps/web/src/components/admin/registration-review-panel.tsx	toast.error(e instanceof Error ? e.message : "审批失败");
+S2	apps/web/src/components/admin/registration-review-panel.tsx	toast.error(e instanceof Error ? e.message : "拒绝失败");
+S2	apps/web/src/components/assistant/knowledge-panel.tsx	catch (e) { toast.error(e instanceof Error ? e.message : '删除失败'); }
+S2	apps/web/src/components/assistant/knowledge-panel.tsx	catch (e) { toast.error(e instanceof Error ? e.message : '删除失败'); }
+S2	apps/web/src/components/assistant/knowledge-panel.tsx	catch (e) { toast.error(e instanceof Error ? e.message : '重新收录失败，请稍后重试'); }
+S2	apps/web/src/components/assistant/knowledge-panel.tsx	if (!silent) toast.error(e instanceof Error ? e.message : '知识库加载失败');
+S2	apps/web/src/components/assistant/knowledge-panel.tsx	toast.error(e instanceof Error ? e.message : '上传失败');
+S2	apps/web/src/components/assistant/knowledge-panel.tsx	toast.error(e instanceof Error ? e.message : '创建失败');
+S2	apps/web/src/components/assistant/knowledge-panel.tsx	toast.error(e instanceof Error ? e.message : '重试失败');
+S2	apps/web/src/components/chat/chat-dialog.tsx	if (!cancelled) setError(e instanceof Error ? e.message : '加载失败');
+S2	apps/web/src/components/chat/member-list-dialog.tsx	if (!cancelled) setError(e instanceof Error ? e.message : '加载失败');
+S2	apps/web/src/components/company/company-entry-list-card.tsx	toast.error((e as Error).message || '操作失败');
+S2	apps/web/src/components/company/company-entry-list-card.tsx	toast.error((e as Error).message || '添加失败');
+S2	apps/web/src/components/contracts/contract-stage-modal.tsx	.catch((e: any) => toast.error(e?.message || '创建失败'))
+S2	apps/web/src/components/contracts/contract-stage-modal.tsx	catch (e: any) { toast.error(e?.message || '操作失败'); }
+S2	apps/web/src/components/copy-icon-button.tsx	toast.error(err?.message || `${label}复制失败`);
+S2	apps/web/src/components/expert/expert-csv-actions.tsx	toast.error(e?.message || '一键启用失败，可在专家库中逐个审核入库');
+S2	apps/web/src/components/expert/expert-csv-actions.tsx	toast.error(err?.message || '导入失败');
+S2	apps/web/src/components/expert/expert-entry-dialog.tsx	const msg = err?.message || '';
+S2	apps/web/src/components/expert/expert-entry-dialog.tsx	setServerError(e?.message || '录入失败');
+S2	apps/web/src/components/expert/expert-evaluation-dialog.tsx	.catch((e: { message?: string }) => setProjectsError(e?.message || '参评项目加载失败'))
+S2	apps/web/src/components/expert/expert-evaluation-dialog.tsx	.catch((e: { message?: string }) => { if (!cancelled) setError(e?.message || '评标结果加载失败'); })
+S2	apps/web/src/components/expert/expert-evaluation-dialog.tsx	.catch((e: { message?: string }) => { if (!cancelled) setProjectsError(e?.message || '参评项目加载失败'); })
+S2	apps/web/src/components/expert/expert-evaluation-dialog.tsx	setAiError(e?.message || 'AI 分析失败');
+S2	apps/web/src/components/expert/expert-evaluation-dialog.tsx	setAiError(e?.message || 'AI 行为分析失败');
+S2	apps/web/src/components/expert/expert-evaluation-dialog.tsx	} catch (e: any) { toast.error(e?.message || '评价失败'); }
+S2	apps/web/src/components/login/forgot-password-dialog.tsx	? error.message
+S2	apps/web/src/components/login/forgot-password-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : "验证码发送失败");
+S2	apps/web/src/components/login/login-experience.tsx	error instanceof Error ? error.message : "登录失败，请稍后重试。",
+S2	apps/web/src/components/login/register-dialog.tsx	error instanceof Error ? error.message : "注册失败，请稍后重试",
+S2	apps/web/src/components/login/register-dialog.tsx	error instanceof Error ? error.message : "验证码发送失败",
+S2	apps/web/src/components/notice/announcement-history-modal.tsx	.catch((e) => setError(e instanceof Error ? e.message : "加载历史失败"));
+S2	apps/web/src/components/notice/announcement-history-modal.tsx	setError(e instanceof Error ? e.message : "加载历史失败");
+S2	apps/web/src/components/notice/announcement-recycle-modal.tsx	} catch (e: any) { toast.error(e?.message || '删除失败'); }
+S2	apps/web/src/components/notice/announcement-recycle-modal.tsx	} catch (e: any) { toast.error(e?.message || '恢复失败'); }
+S2	apps/web/src/components/notice/bid-doc-edit-section.tsx	catch (e: any) { toast.error(e?.message || "保存失败"); }
+S2	apps/web/src/components/notice/bid-doc-edit-section.tsx	catch (e: any) { toast.error(e?.message || '保存失败'); }
+S2	apps/web/src/components/notice/bid-doc-edit-section.tsx	const confirmPay = async (id: string) => { if (!annId) return; try { await confirmBidDocPayment(annId, id); toast.success("已确认"); onChanged(); } catch (e: any) { toast.error(e?.message || "失败"); } };
+S2	apps/web/src/components/notice/bid-doc-edit-section.tsx	const removeDoc = async () => { if (!bidDoc || !annId || !(await confirm({ message: "删除？", danger: true }))) return; try { await removeBidDocument(annId); toast.success("已删除"); onChanged(); } catch (e: any) { toast.error(e?.message || "失败"); } };
+S2	apps/web/src/components/notice/bid-doc-edit-section.tsx	try { await removeBidDocument(annId); toast.success('已删除'); onChanged(); } catch (e: any) { toast.error(e?.message || '失败'); }
+S2	apps/web/src/components/notice/bid-doc-edit-section.tsx	} catch (e: any) { toast.error(e?.message || "上传失败"); }
+S2	apps/web/src/components/notice/bid-doc-edit-section.tsx	} catch (e: any) { toast.error(e?.message || '上传失败'); }
+S2	apps/web/src/components/notice/objection-board-modal.tsx	} catch (e: any) { toast.error(e?.message || '操作失败'); } finally { setBusy(false); }
+S2	apps/web/src/components/notice/objection-board-modal.tsx	} catch (e: any) { toast.error(e?.message || '操作失败'); } finally { setBusy(false); }
+S2	apps/web/src/components/notice/objection-board-modal.tsx	} catch (e: any) { toast.error(e?.message || '答复失败'); } finally { setBusy(false); }
+S2	apps/web/src/components/procurements/archive-detail-modal.tsx	setError(err instanceof Error ? err.message : '加载失败');
+S2	apps/web/src/components/procurements/archive-volume-modal.tsx	setLoadError(e instanceof Error ? e.message : "归档卷加载失败");
+S2	apps/web/src/components/procurements/archive-volume-modal.tsx	setToast(e instanceof Error ? e.message : "上传失败");
+S2	apps/web/src/components/procurements/archive-volume-modal.tsx	setToast(e instanceof Error ? e.message : "保存失败");
+S2	apps/web/src/components/procurements/archive-volume-modal.tsx	setToast(e instanceof Error ? e.message : "导出失败");
+S2	apps/web/src/components/procurements/archive-volume-modal.tsx	setToast(e instanceof Error ? e.message : "检测失败");
+S2	apps/web/src/components/procurements/sasac-extract-modal.tsx	setError(e instanceof Error ? e.message : "提取失败");
+S2	apps/web/src/components/profile/tab-basic-info.tsx	} catch (err) { setError(err instanceof Error ? err.message : '提交失败'); }
+S2	apps/web/src/components/profile/tab-basic-info.tsx	} catch (err) { setPwdError(err instanceof Error ? err.message : '提交失败'); }
+S2	apps/web/src/components/progress/progress-content.tsx	} catch (err) { setError(err instanceof Error ? err.message : "项目进度汇总加载失败"); }
+S2	apps/web/src/components/projects/abort-restart-dialog.tsx	toast.error(`新轮阶段已生成，但文件回传「${START_OPTIONS.find((o) => o.key === startStage)?.label}」阶段失败：${e instanceof Error ? e.message : '请手动补传'}`);
+S2	apps/web/src/components/projects/abort-restart-dialog.tsx	toast.error(e instanceof Error ? e.message : 'AI 优化失败，请稍后重试');
+S2	apps/web/src/components/projects/abort-restart-dialog.tsx	toast.error(e instanceof Error ? e.message : '文件解析失败，请重试');
+S2	apps/web/src/components/projects/abort-restart-dialog.tsx	toast.error(e instanceof Error ? e.message : '重启失败');
+S2	apps/web/src/components/projects/announcement-publish-wizard.tsx	toast.error((e as Error).message || '发布失败');
+S2	apps/web/src/components/projects/announcement-publish-wizard.tsx	toast.error((e as Error).message || '生成公告预览失败');
+S2	apps/web/src/components/projects/announcement-publish-wizard.tsx	toast.error(`公告文件上传到阶段失败：${(e as Error).message}`);
+S2	apps/web/src/components/projects/announcement-publish-wizard.tsx	toast.error(`附件上传失败：${item.file.name} ${(e as Error).message}`);
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	error: e instanceof Error ? e.message : '开标准备未完成',
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	setDeliverError(error instanceof Error ? error.message : '中标通知书发出失败，请重试');
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	setError(e instanceof Error ? e.message : '加载失败');
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	setReplaceModalError(err?.message || '替换失败，请刷新后重试');
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	showToast(e instanceof Error ? e.message : '导出失败', 'err');
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	showToast(e instanceof Error ? e.message : '操作失败', 'err');
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	showToast(e instanceof Error ? e.message : errMsg, 'err');
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	showToast(err?.message || '替换失败', 'err');
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	} catch (e: any) { showToast(e?.message || '导出失败', 'err'); }
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	} catch (e: any) { showToast(e?.message || '导出失败', 'err'); }
+S2	apps/web/src/components/projects/bid-confirm-panel.tsx	} catch (e: any) { showToast(e?.message || '移交失败', 'err'); }
+S2	apps/web/src/components/projects/bid-confirm/abort-dialog.tsx	setDealError(e instanceof Error ? e.message : '登记失败');
+S2	apps/web/src/components/projects/bid-confirm/abort-dialog.tsx	setError(e instanceof Error ? e.message : '操作失败');
+S2	apps/web/src/components/projects/bid-confirm/archive-block.tsx	showToast(e instanceof Error ? e.message : 'JSON 导出失败', 'err');
+S2	apps/web/src/components/projects/bid-confirm/archive-block.tsx	showToast(e instanceof Error ? e.message : '归档失败', 'err');
+S2	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	setError(e instanceof Error ? e.message : '回流包获取失败');
+S2	apps/web/src/components/projects/bid-confirm/nudge-unsubmitted-modal.tsx	else toast.error(e?.message || '发送失败');
+S2	apps/web/src/components/projects/bid-confirm/nudge-unsubmitted-modal.tsx	else toast.error(e?.message || '设定定时失败');
+S2	apps/web/src/components/projects/bid-confirm/nudge-unsubmitted-modal.tsx	toast.error(e instanceof Error ? e.message : 'AI 生成失败');
+S2	apps/web/src/components/projects/bid-confirm/nudge-unsubmitted-modal.tsx	toast.error(e instanceof Error ? e.message : '加载催促状态失败');
+S2	apps/web/src/components/projects/bid-confirm/nudge-unsubmitted-modal.tsx	toast.error(e instanceof Error ? e.message : '取消失败');
+S2	apps/web/src/components/projects/change-modal.tsx	toast.error((e as Error).message || 'AI 提取失败');
+S2	apps/web/src/components/projects/change-modal.tsx	toast.error((e as Error).message || '操作失败');
+S2	apps/web/src/components/projects/change-modal.tsx	toast.error((e as Error).message || '登记失败');
+S2	apps/web/src/components/projects/create-project-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : 'AI 优化失败，请稍后重试。');
+S2	apps/web/src/components/projects/create-project-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : '创建项目失败，请稍后重试。');
+S2	apps/web/src/components/projects/create-project-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : '立项文件解析失败，请稍后重试。');
+S2	apps/web/src/components/projects/create-project-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : '需求文件解析失败，请稍后重试。');
+S2	apps/web/src/components/projects/direct-filing-dialog.tsx	toast.error(e instanceof Error ? e.message : '备案表生成失败');
+S2	apps/web/src/components/projects/direct-talk-report-dialog.tsx	toast.error(e instanceof Error ? e.message : 'AI 生成失败，请稍后重试');
+S2	apps/web/src/components/projects/direct-talk-report-dialog.tsx	toast.error(e instanceof Error ? e.message : '上传失败');
+S2	apps/web/src/components/projects/file-preview-pane.tsx	if (!cancelled) setLoadError(e instanceof Error ? e.message : '文档解析失败');
+S2	apps/web/src/components/projects/official-tender-wizard.tsx	toast.error(e instanceof Error ? e.message : '上传失败');
+S2	apps/web/src/components/projects/official-tender-wizard.tsx	toast.error(e instanceof Error ? e.message : '标记正式文件失败');
+S2	apps/web/src/components/projects/opening-field-config-card.tsx	toast.error(e instanceof Error ? e.message : '保存失败');
+S2	apps/web/src/components/projects/opening-template-library-dialog.tsx	toast.error(e instanceof Error ? e.message : '保存失败');
+S2	apps/web/src/components/projects/opening-template-library-dialog.tsx	toast.error(e instanceof Error ? e.message : '保存失败');
+S2	apps/web/src/components/projects/opening-template-library-dialog.tsx	toast.error(e instanceof Error ? e.message : '删除失败');
+S2	apps/web/src/components/projects/opening-template-library-dialog.tsx	toast.error(e instanceof Error ? e.message : '应用失败');
+S2	apps/web/src/components/projects/opening-template-library-dialog.tsx	toast.error(e instanceof Error ? e.message : '设置失败');
+S2	apps/web/src/components/projects/price-config-card.tsx	toast.error(e?.message || "保存失败");
+S2	apps/web/src/components/projects/project-detail-panel.tsx	.catch((e) => { if (stageStillSelected()) setAnalysisError(e instanceof Error ? e.message : 'AI 分析暂不可用。'); })
+S2	apps/web/src/components/projects/project-detail-panel.tsx	const message = error instanceof Error ? error.message : '更新阶段失败。';
+S2	apps/web/src/components/projects/project-detail-panel.tsx	if (itemIdRef.current === item.id) toast.error(e instanceof Error ? e.message : '综合分析失败，请重试');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setAnalysisError(analysisErr instanceof Error ? analysisErr.message : 'AI 分析暂不可用。');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setAnalysisError(error instanceof Error ? error.message : 'AI 分析暂不可用。');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setErrorMessage(e instanceof Error ? e.message : '清空提取信息失败');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setErrorMessage(e instanceof Error ? e.message : '重开步骤失败');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setErrorMessage(error instanceof Error ? error.message : '保存失败。');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setErrorMessage(error instanceof Error ? error.message : '归档失败。');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setErrorMessage(error instanceof Error ? error.message : '项目归档失败。');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setErrorMessage(error instanceof Error ? error.message : '项目终止失败。');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setStepAnalysisError(error instanceof Error ? error.message : '步骤分析暂不可用。');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	setWaiveTarget({ stageKey: stage.stageKey, round: stage.round ?? 1, nextStageKey, message: error instanceof Error ? error.message : '' });
+S2	apps/web/src/components/projects/project-detail-panel.tsx	toast.error(`公告已发布，但变更登记失败：${err.message}（请在记录中重试登记）`);
+S2	apps/web/src/components/projects/project-detail-panel.tsx	toast.error(e instanceof Error ? e.message : '优化失败，请稍后重试');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	toast.error(e instanceof Error ? e.message : '信息保存失败');
+S2	apps/web/src/components/projects/project-detail-panel.tsx	toast.error(error instanceof Error ? error.message : '豁免失败');
+S2	apps/web/src/components/projects/project-management-page.tsx	setErrorMessage(error instanceof Error ? error.message : '加载项目失败。');
+S2	apps/web/src/components/projects/project-management-page.tsx	setErrorMessage(error instanceof Error ? error.message : '移除项目失败。');
+S2	apps/web/src/components/projects/score-standard-card.tsx	setLinkError(e?.message || '关联开评标项目失败');
+S2	apps/web/src/components/projects/score-standard/save-template-dialog.tsx	toast.error(e instanceof Error ? e.message : '保存失败');
+S2	apps/web/src/components/projects/score-standard/score-points-editor.tsx	setExtractError(e?.message ?? 'AI 提取暂时不可用,请稍后重试或手动添加。');
+S2	apps/web/src/components/projects/score-standard/score-points-editor.tsx	toast.error(e?.message ?? '保存得分点失败，请重试');
+S2	apps/web/src/components/projects/score-standard/score-points-editor.tsx	toast.error(e?.message ?? '保存映射失败');
+S2	apps/web/src/components/projects/score-standard/score-points-editor.tsx	toast.error(e?.message ?? '修改得分点满分失败，请重试');
+S2	apps/web/src/components/projects/score-standard/score-points-editor.tsx	toast.error(e?.message ?? '切换客观/主观失败，请重试');
+S2	apps/web/src/components/projects/score-standard/score-points-editor.tsx	toast.error(e?.message ?? '删除得分点失败，请重试');
+S2	apps/web/src/components/projects/score-standard/score-points-editor.tsx	toast.error(e?.message ?? '导入失败，请重试');
+S2	apps/web/src/components/projects/score-standard/score-points-editor.tsx	toast.error(e?.message ?? '添加得分点失败，请重试');
+S2	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	toast.error(e instanceof Error ? e.message : '保存失败');
+S2	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	toast.error(e instanceof Error ? e.message : '删除失败');
+S2	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	toast.error(e instanceof Error ? e.message : '新增失败');
+S2	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	toast.error(e instanceof Error ? e.message : '校验失败');
+S2	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	toast.error(e?.message ?? 'AI 提取暂时不可用，请稍后重试或逐项提取。');
+S2	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	toast.error(r.reason instanceof Error ? r.reason.message : '部分得分点导入失败');
+S2	apps/web/src/components/projects/score-standard/template-library-dialog.tsx	toast.error(e instanceof Error ? e.message : '删除失败');
+S2	apps/web/src/components/projects/score-standard/template-library-dialog.tsx	toast.error(e instanceof Error ? e.message : '应用失败');
+S2	apps/web/src/components/projects/score-standard/template-library-dialog.tsx	toast.error(e instanceof Error ? e.message : '应用失败');
+S2	apps/web/src/components/projects/stage-file-list.tsx	toast.error(error instanceof Error ? error.message : '删除文件失败');
+S2	apps/web/src/components/projects/tender-file-editor-modal.tsx	.catch(e => toast.error(e instanceof Error ? e.message : '加载失败'))
+S2	apps/web/src/components/projects/tender-file-editor-modal.tsx	toast.error(e instanceof Error ? e.message : 'AI 修改失败'); setAiData(p => p ? { ...p, busy: false } : null);
+S2	apps/web/src/components/projects/tender-file-editor-modal.tsx	toast.error(e instanceof Error ? e.message : '保存失败');
+S2	apps/web/src/components/projects/tender-file-editor-modal.tsx	toast.error(e instanceof Error ? e.message : '历史加载失败');
+S2	apps/web/src/components/projects/tender-file-editor-modal.tsx	toast.error(err instanceof Error ? err.message : '导入失败');
+S2	apps/web/src/components/projects/tender-write-modal.tsx	setErrorMessage(err instanceof Error ? err.message : '导出失败');
+S2	apps/web/src/components/projects/tender-write-modal.tsx	toast.error(e instanceof Error ? e.message : '删除版本失败');
+S2	apps/web/src/components/projects/tender-write-modal.tsx	toast.error(e instanceof Error ? e.message : '获取上一轮采购文件失败');
+S2	apps/web/src/components/projects/tender-write-modal.tsx	toast.error(err instanceof Error ? err.message : '导出失败');
+S2	apps/web/src/components/projects/tender-write-modal.tsx	toast.error(err instanceof Error ? err.message : '提交失败');
+S2	apps/web/src/components/supplier/business-tag-review.tsx	toast.error(e?.message || '操作失败');
+S2	apps/web/src/components/supplier/change-review-panel.tsx	toast.error(e instanceof Error ? e.message : '审批失败，请稍后重试');
+S2	apps/web/src/components/supplier/change-review-panel.tsx	toast.error(e instanceof Error ? e.message : '操作失败，请稍后重试');
+S2	apps/web/src/components/supplier/invitation-letter-modal.tsx	toast.error(e instanceof Error ? e.message : 'AI 起草失败，请稍后重试');
+S2	apps/web/src/components/supplier/invitation-letter-modal.tsx	toast.error(e instanceof Error ? e.message : '导出失败，请稍后重试');
+S2	apps/web/src/components/supplier/password-reset-panel.tsx	toast.error(e instanceof Error ? e.message : '审批失败，请稍后重试');
+S2	apps/web/src/components/supplier/password-reset-panel.tsx	toast.error(e instanceof Error ? e.message : '操作失败，请稍后重试');
+S2	apps/web/src/components/supplier/portrait-tab.tsx	.catch((e) => setError(e?.message || '分析失败'))
+S2	apps/web/src/components/supplier/qualification-analysis-panel.tsx	toast.error(e instanceof Error ? e.message : '分析失败，请稍候重试');
+S2	apps/web/src/components/supplier/review-center-modal.tsx	toast.error((e as Error)?.message || '操作失败');
+S2	apps/web/src/components/supplier/review-center-modal.tsx	toast.error((e as Error)?.message || '操作失败');
+S2	apps/web/src/components/supplier/review-center-modal.tsx	toast.error(`「${f.name}」上传失败：${(err as Error)?.message || '未知错误'}`);
+S2	apps/web/src/components/supplier/selection-history-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : "删除失败");
+S2	apps/web/src/components/supplier/selection-history-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : "加载历史记录失败");
+S2	apps/web/src/components/supplier/supplier-evaluation-dialog.tsx	setAiError(e?.message || 'AI 分析失败，请手动评分');
+S2	apps/web/src/components/supplier/supplier-evaluation-dialog.tsx	} catch (e: any) { toast.error(e?.message || '评价提交失败'); }
+S2	apps/web/src/components/tender-review/files-panel-compact.tsx	toast.error(`上传失败：${err instanceof Error ? err.message : '请重试'}`, { id: 'upload-progress' });
+S2	apps/web/src/components/tender-review/files-panel-compact.tsx	toast.error(err instanceof Error ? err.message : '重试失败');
+S2	apps/web/src/components/tender-review/project-review-flow.tsx	toast.error(err instanceof Error ? err.message : '停止失败');
+S2	apps/web/src/components/tender-review/project-review-flow.tsx	toast.error(err instanceof Error ? err.message : '启动审查失败');
+S2	apps/web/src/components/tender-review/project-review-flow.tsx	toast.error(err instanceof Error ? err.message : '审查状态查询失败');
+S2	apps/web/src/components/tender-review/report-context-bar.tsx	toast.error(e instanceof Error ? e.message : '报告下载失败');
+S2	apps/web/src/components/tender-review/rules-panel-compact.tsx	toast.error(err instanceof Error && err.message ? err.message : '规则提取失败，请重试');
+S2	apps/web/src/components/tender-review/tender-review-provider.tsx	const msg = err instanceof Error ? err.message : '加载审查任务失败';
+S2	apps/web/src/components/tender-review/tender-review-provider.tsx	const msg = err instanceof Error ? err.message : '加载知识库失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '上传失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '上传文档失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '停止任务失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '创建失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '创建审查任务失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '删除任务失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '删除失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '删除失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '更新失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '获取任务失败';
+S2	apps/web/src/components/tender-review/use-tender-review.ts	const msg = err instanceof Error ? err.message : '重新收录失败';
+S2	apps/web/src/components/tender-write/announcement-dialog.tsx	error instanceof Error ? error.message : "导出失败，请稍后重试。",
+S2	apps/web/src/components/tender-write/announcement-dialog.tsx	setAiError(error instanceof Error ? error.message : "AI生成失败，请稍后重试");
+S2	apps/web/src/components/tender-write/announcement-dialog.tsx	setAiError(error instanceof Error ? error.message : "导入失败，请稍后重试。");
+S2	apps/web/src/components/tender-write/announcement-dialog.tsx	toast.error(e instanceof Error ? e.message : '核对失败');
+S2	apps/web/src/components/tender-write/import-autofill-dialog.tsx	err instanceof Error ? err.message : '分析失败，请稍后重试。',
+S2	apps/web/src/components/tender-write/ledger-preview-dialog.tsx	error instanceof Error ? error.message : "加载台账失败",
+S2	apps/web/src/components/tender-write/ledger-preview-dialog.tsx	error instanceof Error ? error.message : "导出失败",
+S2	apps/web/src/components/tender-write/notification-letter-dialog.tsx	error instanceof Error ? error.message : "提取失败，请稍后重试。",
+S2	apps/web/src/components/tender-write/notification-letter-dialog.tsx	setErrorMessage(e instanceof Error ? e.message : "导出失败，请稍后重试");
+S2	apps/web/src/components/tender-write/notification-letter-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : '自动填入失败，请改用上传审批表或手动填写');
+S2	apps/web/src/components/tender-write/notification-letter-dialog.tsx	setPublishError(error instanceof Error ? error.message : '发出失败，请重试');
+S2	apps/web/src/components/tender-write/notification-letter-dialog.tsx	toast.error(`通知书已发出供应商门户，但回传「定标」阶段附件失败：${e instanceof Error ? e.message : '请手动补传'}`);
+S2	apps/web/src/components/tender-write/supplier-select-modal.tsx	.catch((e) => { if (seq !== reqSeqRef.current) return; setError(e instanceof Error ? e.message : '推荐请求失败'); })
+S2	apps/web/src/components/tender-write/supplier-select-modal.tsx	.catch((e) => { if (seq !== reqSeqRef.current) return; setError(e instanceof Error ? e.message : '推荐请求失败'); })
+S2	apps/web/src/components/tender-write/tender-history-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : "删除失败");
+S2	apps/web/src/components/tender-write/tender-history-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : "加载历史记录失败");
+S2	apps/web/src/components/tender-write/tender-history-dialog.tsx	setErrorMessage(error instanceof Error ? error.message : "清空历史失败");
+S2	apps/web/src/components/tender-write/tender-section-editor.tsx	setAiError(error instanceof Error ? error.message : 'AI生成失败，请稍后重试');
+S2	apps/web/src/components/tender-write/tender-section-editor.tsx	setAiError(error instanceof Error ? error.message : 'AI生成失败，请稍后重试');
+S2	apps/web/src/components/tender-write/tender-section-editor.tsx	setScoringError(error instanceof Error ? error.message : 'AI 生成失败，请稍后重试');
+S2	apps/web/src/components/work-arrangements/overdue-tasks-dialog.tsx	toast.error('取消任务失败：' + (error instanceof Error ? error.message : '未知错误'));
+S2	apps/web/src/components/work-arrangements/overdue-tasks-dialog.tsx	toast.error('推迟任务失败：' + (error instanceof Error ? error.message : '未知错误'));
+S2	apps/web/src/components/work-arrangements/overdue-tasks-dialog.tsx	toast.error('标记完成失败：' + (error instanceof Error ? error.message : '未知错误'));
+S2	apps/web/src/components/work-arrangements/work-arrangements-page-chairman.tsx	setErrorMessage(error instanceof Error ? error.message : "保存失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page-chairman.tsx	setErrorMessage(error instanceof Error ? error.message : "删除失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page-chairman.tsx	setErrorMessage(error instanceof Error ? error.message : "刷新任务失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page-chairman.tsx	setErrorMessage(error instanceof Error ? error.message : "刷新简报失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page-chairman.tsx	setErrorMessage(error instanceof Error ? error.message : "加载数据失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page-chairman.tsx	setErrorMessage(error instanceof Error ? error.message : "更新状态失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page-chairman.tsx	setErrorMessage(error instanceof Error ? error.message : "添加备注失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : "保存工作安排失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : "删除工作安排失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : "刷新任务列表失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : "加载 AI 建议失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : "加载工作安排失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : "添加记录失败。");
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : '取消任务失败。');
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : '延后提醒失败。');
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : '延后提醒失败。');
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : '恢复任务失败。');
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : '新设提醒失败。');
+S2	apps/web/src/components/work-arrangements/work-arrangements-page.tsx	setErrorMessage(error instanceof Error ? error.message : '更新工作状态失败。');
+S2	apps/web/src/lib/api/auth.ts	const message = error.message.trim();
+S2	apps/web/src/lib/notice/schedule.ts	? { message: e.message, code: typeof e.code === 'string' ? e.code : null, at: typeof e.at === 'string' ? e.at : '' }
+S2	apps/web/src/lib/upload/use-file-uploads.ts	patch(item.id, { status: 'failed', error: e instanceof Error ? e.message : '上传失败' });
+S3	apps/bid-portal/src/components/opening-hall.tsx	<span className="ml-1 inline-flex items-center" title="唱标值来自加密承诺，自动公布">
+S3	apps/bid-portal/src/components/workspace/dispute-block.tsx	title="评标期间流标，不可恢复，须填写书面理由；家数不足时上方横幅另有建议"
+S3	apps/bid-portal/src/components/workspace/dispute-block.tsx	title="采纳异议并把所选供应商置为废标"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	<span className="bid-pill shrink-0" data-invite="declined" title="已婉拒邀请；正选缺席时由候补递补">
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	<span className="ml-2 text-[10px] font-normal text-[var(--accent)]" title="评标委员会分工 · 在采购管理工作台开标确认流程中配置">
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="主持人核验登记：本人↔证件↔名单三对照，登记后专家方可签到"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="候补专家不参与评分、报告确认与签字；正选缺席时递补后参与"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="向未签到正选专家发送签到催促（站内信+邮件）"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="向评分未完成的专家发送评分催促（站内信+邮件）"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="摄像头故障等情况下，主持人可现场确认签到（需登记理由备查）"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="撤销误登记，原因必填；已签到的专家不可撤销"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="登记人证不符、照片异常或到场异常，将记入监督日志"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="该专家配对平板时需补拍留档照；摄像头不可用等情形经现场确认可豁免，需登记理由"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="误报更正：追加更正日志，不删除原记录"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="账号已登录锁定；专家换设备时现场核身后解除"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="轮换后所有专家需重新验证口令"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="远程解除该专家的平板配对：平板即时断开并回到配对页，继续使用需桌面端重新出码；操作记入监督日志"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title="重新生成将覆盖现有结果，已生成的签字包将作废"
+S3	apps/bid-portal/src/components/workspace/evaluation-view.tsx	title={`平板已解绑或配对过期——最近一张配对留档照留档备查${row.pairingPhoto.at ? ` · ${new Date(row.pairingPhoto.at).toLocaleString('zh-CN', { hour12: false })}` : ''}`}
+S3	apps/bid-portal/src/components/workspace/signing-tab.tsx	title="一~九节为章末附注段，十节内容续写进本节正文"
+S3	apps/bid-portal/src/components/workspace/signing-tab.tsx	title="多选扫描件一次上传，按文件名自动分配去向，含主持人/监督人/专家名；主报告页须签字包生成后回传"
+S3	apps/bid-portal/src/components/workspace/signing-tab.tsx	title="撤销仅适用于主持登记的纸质签字；电子签名撤销须「重新生成」整包"
+S3	apps/bid-portal/src/components/workspace/signing-tab.tsx	title="数据修正流程：解除签字确认并让全员重新签字；慎用，操作将记入监督日志"
+S3	apps/bid-portal/src/components/workspace/signing-tab.tsx	title="编辑《评标报告》十项法定内容的章节附注；生成签字包时取库内最新值"
+S3	apps/bid-portal/src/components/workspace/signing-tab.tsx	title="编辑《评标报告》十项法定内容的章节附注；重新生成签字包时取库内最新值"
+S3	apps/bid-portal/src/components/workspace/signing-tab.tsx	title="评标委员会分工 · 在采购管理工作台开标确认流程中配置，写入评标报告名单"
+S3	apps/bid-portal/src/components/workspace/signing-tab.tsx	title="选 1 份合并扫描 PDF → 自动应用到所有签字项；选多份 → 按文件名自动分配去向，含主持人/监督人/报告/专家名"
+S3	apps/expert-portal/src/components/app-shell.tsx	title="临时需求方代表账号：仅本项目评标期间可用，项目结束、归档、流标、终止后自动失效"
+S3	apps/expert-portal/src/components/evaluate/assist/requirement-compare-panel.tsx	title="查看 AI 对本条款的判断（仅供参考）"
+S3	apps/supplier-portal-next/src/app/(main)/bids/[id]/page.tsx	{negoWinState === "before" && <BAlert type="info" title="采购文件获取尚未开始，请于窗口开启后下载" />}
+S3	apps/supplier-portal-next/src/app/(main)/bids/[id]/submit/page.tsx	: <BAlert type="success" className="mt-4" title="检查通过。确认后需输入 U盾 PIN，随后开始双层加密与盾签名，期间请勿关闭页面" />}
+S3	apps/supplier-portal-next/src/app/(main)/bids/[id]/submit/page.tsx	<BAlert type="warning" className="mb-5" title={`投标截止：${project.deadline ? dayjs(project.deadline).format("YYYY年MM月DD日 HH:mm") : "--"}，请在截止前完成提交。`} />
+S3	apps/supplier-portal-next/src/app/(main)/bids/[id]/submit/page.tsx	title="标书文件由贵司 U盾双层加密，开标时由贵司解密；提交时需输入 U盾 PIN 完成盾签名"
+S3	apps/supplier-portal-next/src/app/(main)/contracts/page.tsx	title="将该节点履约信息作为业绩行提交变更申请（审批后计入企业资料）"
+S3	apps/supplier-portal-next/src/app/register/page.tsx	<span className="reg-permanent-cell inline-flex items-center gap-1 whitespace-nowrap text-xs" title="若非永久填写为永久，则可能会被停用">
+S3	apps/supplier-portal-next/src/components/own-archives-panel.tsx	title="将该合同的履约信息作为业绩行提交变更申请（审批后计入企业资料）"
+S3	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	<button onClick={() => void initFromBuiltin()} className="neu-btn-xs" disabled={busy} title="将内置规则导入数据库，行内编辑或停用时自动保存">
+S3	apps/web/src/app/(main)/company-info/page.tsx	title="项目编号首段（编号格式：公司编码-方式前缀-日期序号，全局唯一）；修改将同步更新本公司在办项目编号，归档/回收项目不动。大写字母/数字，≤20 字符"
+S3	apps/web/src/app/(main)/expert/[id]/page.tsx	<NeuSelect value={editForm.expertLevel} onChange={e => setEditForm(prev => ({ ...prev, expertLevel: e.target.value }))} title="专家库档案等级（区别于履职评价等级），抽取配额可按此过滤">
+S3	apps/web/src/app/(main)/expert/[id]/page.tsx	title="专家编号：公司编码-入库序号（如设计院 SWHI-0001）"
+S3	apps/web/src/app/(main)/expert/[id]/page.tsx	title="工作人员代为变更邀请，必填理由并全程留痕"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话/线下核实后代为确认（必填理由，留痕展示）">代确认</button>
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话或线下核实后代为确认，必填理由并留痕">代确认</button>
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为婉拒（必填理由；正选婉拒触发递补）">代婉拒</button>
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为婉拒，必填理由；正选婉拒将触发递补">代婉拒</button>
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={aiQuota} disabled={quotaAnalyzing || !pid} className="neu-btn-xs is-info" title="读取项目需求/立项/采购文件生成专业配额">
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	<span key={p.userId} title="手动录入的库外人员：临时账号，仅本项目评标期间可登录专家门户，项目结束后自动失效"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="专业可多选：候选专家来自所选专业的合并范围，清空则不限专业"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="专业（可多选，名额按所选的几个专业合并计算）"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="专业（可多选，名额按所选的几个专业合并计算）；清空表示专业不限"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="保存评委分组/职责分工；「不设置」＝本次不提交该项（保留现值）；「清除」＝置空已保存分工"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="公司（可多选）：本配额从所选公司并集的专家库抽取；清空=不限公司"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="公司（可多选）：本配额从所选公司并集的专家库抽取；清空=不限公司"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="在所选部门内按专业进一步筛选；再点当前项则恢复专业不限"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="抽取公司：默认本公司，可选其他公司（公司主数据，附搜索）"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="组内职责（主审/复核/成员）；「不设置」＝ 本次不提交该项（保留现值）；「清除」＝ 置空已保存职责"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="评审分组（技术组/商务组/综合组）；「不设置」＝ 本次不提交该项（保留现值）；「清除」＝ 置空已保存分组"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="需求方代表所在部门（所选公司专家库内真部门；再点当前项=回全公司）"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	title={`公司（可多选）：本配额从所选公司并集的专家库抽取（${qcNames || '不限'}）`}
+S3	apps/web/src/app/(main)/expert/repository/page.tsx	return <td className="text-center" title="该专家有处于评标阶段的在途项目"><StatusBadge tone="orange">{four}</StatusBadge></td>;
+S3	apps/web/src/app/(main)/expert/repository/page.tsx	return <td className="text-center" title={`候补待命 · 在途项目 ${inFlight.length} 个，均为候补身份`}><StatusBadge tone="cyan">{four}</StatusBadge></td>;
+S3	apps/web/src/app/(main)/expert/repository/page.tsx	return <td className="text-center" title={`已被抽取 · 在途项目 ${inFlight.length} 个，未进入评标`}><StatusBadge tone="blue">{four}</StatusBadge></td>;
+S3	apps/web/src/app/(main)/notifications/page.tsx	title={`2 分钟内连发 ${group.length} 次（重复提交），已折叠显示`}>
+S3	apps/web/src/app/(main)/procurements/page.tsx	title="按国资监管九大领域业务数据指标库提取采购领域数据"
+S3	apps/web/src/app/(main)/supplier/repository/page.tsx	<button onClick={() => { setSearch(''); setAdvEnterpriseTypes([]); setAdvDateFrom(''); setAdvDateTo(''); setAdvEvalLevel(''); setAdvQualStatus(''); setPage(1); }} className="neu-btn-xs !h-7 ml-auto shrink-0 text-[11px]" title="清空搜索与筛选条件（保留当前状态标签）">重置筛选</button>
+S3	apps/web/src/app/(main)/supplier/repository/page.tsx	title={`按当前筛选条件导出全部 ${data.total} 家供应商，含编号、法定代表人、标签、评价等完整资料`}
+S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="代为拒绝参加，必填理由并留痕"
+S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="供应商回执确认参加达到该数量后，可在项目详情页标记「供应商邀请」阶段完成" />
+S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="全部供应商（正选+补选）确认参加达到该数量后，可在项目详情页标记「供应商邀请」阶段完成" />
+S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="回执轨迹：通知发送 → 供应商回执 → 工作人员变更，每次理由全量留痕"
+S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="工作人员代为变更回执，必填理由；由确认改为拒绝将通知供应商并计入其邀请回执经历"
+S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="电话或线下核实后代为确认参加，必填理由并留痕"
+S3	apps/web/src/app/(main)/supplier/selection/page.tsx	title="被条件筛选剔除的供应商（必须级不满足）——可复核是否误杀">
+S3	apps/web/src/components/admin/account-management-panel.tsx	<button type="button" onClick={() => setToolView("companies")} className="neu-btn-soft" title="公司信息与业绩维护（全部公司）">公司信息管理</button>
+S3	apps/web/src/components/admin/account-management-panel.tsx	title="检测不同供应商是否登录过相同 IP（串号预警）"
+S3	apps/web/src/components/admin/account-management-panel.tsx	title="这些账号未归属公司，在按公司展示的页面中不会出现——请在「修改」中补填公司"
+S3	apps/web/src/components/admin/admin-cert-card.tsx	<dd className="font-mono text-[12px] tracking-tight text-[color:var(--accent-strong)]" title="用于辨识证书唯一性的短指纹">
+S3	apps/web/src/components/admin/company-edit-dialog.tsx	title="保存基本信息（名称/简称/采购人地址）"
+S3	apps/web/src/components/admin/company-edit-dialog.tsx	title="公司编码（用于项目编号开头）由系统统一维护，此处不可修改"
+S3	apps/web/src/components/admin/registration-review-panel.tsx	title="当前没有待审核的注册申请"
+S3	apps/web/src/components/assistant/knowledge-panel.tsx	title="AI 暂时读不到这个文件，处理办法见文件列表下方的说明"
+S3	apps/web/src/components/assistant/knowledge-panel.tsx	title="让 AI 重新读一遍标了「AI 未收录」的文件（AI 服务恢复后再点）"
+S3	apps/web/src/components/company/company-entry-list-card.tsx	title="当前默认（点击取消默认；取消后编写不再预填此项）"
+S3	apps/web/src/components/company/company-entry-list-card.tsx	title="设为默认（编写采购文件时预填此项）"
+S3	apps/web/src/components/procurements/archive-volume-modal.tsx	title="重新封卷将覆盖旧包：整包指纹与导出时间更新，旧指纹失效"
+S3	apps/web/src/components/projects/bid-confirm-panel.tsx	title="生成 PDF 证明材料：本次专家抽取方式细节 + 各轮接受/婉拒记录 + 正选/候补专家详情表"
+S3	apps/web/src/components/projects/bid-confirm-panel.tsx	title="评审组长（专家抽取步骤第 5 步选定）"
+S3	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	<span className="inline-flex items-center gap-1.5" title="保密承诺 / 评标纪律 / AI 辅助声明 / 回避确认">
+S3	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	title="下载原始数据文件（与上方下载链接指向同一文件）"
+S3	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	title="回流包重新生成后会覆盖原下载地址，请重新加载获取最新内容"
+S3	apps/web/src/components/projects/bid-confirm/opening-progress-block.tsx	<ProgressStat icon={<AlertTriangle size={12} />} label="开标异议" done={disputed} total={total} plain tone={disputed > 0 ? 'danger' : 'success'} title="统计已提交开标异议、且尚未经主持人裁决的供应商家数；已裁决完毕的异议不计入此数" />
+S3	apps/web/src/components/projects/direct-filing-dialog.tsx	title="直接采购备案表 · 备案表编写"
+S3	apps/web/src/components/projects/direct-talk-report-dialog.tsx	title="AI 自动填充所有未填写的字段"
+S3	apps/web/src/components/projects/opening-field-config-card.tsx	<span className="flex items-center gap-1.5" title="法定字段：不可删除、类型锁定，仅可修改标签">
+S3	apps/web/src/components/projects/project-card.tsx	title={`前轮已流标，当前为第 ${round} 轮再次采购`}
+S3	apps/web/src/components/projects/project-change-entry.tsx	title="修改项目信息（登记轮次与理由）"
+S3	apps/web/src/components/projects/project-stage-timeline.tsx	<span className="inline-flex items-center rounded-full px-1.5 py-0 text-[9px] font-bold" style={{ background: 'color-mix(in oklch, var(--muted-foreground) 12%, transparent)', color: 'var(--muted-foreground)' }} title="除当前轮可回退外，该轮次已全部锁定，仅供查看">
+S3	apps/web/src/components/projects/project-stage-timeline.tsx	title="只读查看本轮评分标准与评标办法"
+S3	apps/web/src/components/projects/project-stage-timeline.tsx	title="开标已确认，前置步骤已锁定不可重开"
+S3	apps/web/src/components/projects/project-stage-timeline.tsx	title="点击可将该步骤重新设置为进行中"
+S3	apps/web/src/components/projects/project-stage-timeline.tsx	title="该步骤属已完成的历史轮次，仅供查看"
+S3	apps/web/src/components/projects/score-standard/score-points-editor.tsx	<span className={objPillCls(p.objective)} title="客观=专家勾选制；主观=专家直接给分">{p.objective ? '客观' : '主观'}</span>
+S3	apps/web/src/components/projects/score-standard/score-points-editor.tsx	title="关联招标条款（专家端条款核对就地打分/批注依据；可随时修改，不受发布锁限制）"
+S3	apps/web/src/components/projects/score-standard/score-points-editor.tsx	title="客观=专家勾选制；主观=专家直接给分"
+S3	apps/web/src/components/projects/score-standard/score-points-editor.tsx	title="编辑得分点名称与评审要点"
+S3	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	title={`当前版本已通过完整性校验（${new Date(validatedAt).toLocaleString('zh-CN')}）`}
+S3	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	title={`当前版本已通过完整性校验（${new Date(validatedAt).toLocaleString('zh-CN')}）；开标前仍可修改，修改后需重新校验`}
+S3	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	title={`打分项满分合计须为 100，且每个打分项的得分点满分之和等于该项满分（未达标项见名称列「合计 x/y」）。共 ${items.length} 项，其中 ${passFailCount} 项为通过性审查不计分`}
+S3	apps/web/src/components/projects/score-standard/template-library-dialog.tsx	title="通用模板：不限采购方式/项目类型，任何项目可用"
+S3	apps/web/src/components/projects/tender-write-modal.tsx	<button type="button" onClick={() => setImportDialogOpen(true)} disabled={!selectedType} className="neu-btn-xs gap-1" title="上传资料文件，AI 自动识别可填写的字段（支持 .docx / .pdf / .md / .txt）">
+S3	apps/web/src/components/supplier/approval-change-history.tsx	<span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_14%,transparent)] px-1.5 py-px text-[9px] font-bold text-[var(--accent)]" title="归属公司无在编 leader，平台 admin 代复审">代复审</span>
+S3	apps/web/src/components/supplier/review-center-modal.tsx	<button type="button" onClick={() => setHistoryOpen(true)} className="neu-btn-soft !h-[30px] !px-3 !text-xs" title="查看全流程审批记录（三级通过+驳回+退回补正）">
+S3	apps/web/src/components/supplier/review-center-modal.tsx	<label className="neu-btn-xs cursor-pointer" title="随本次审核意见上传佐证附件">
+S3	apps/web/src/components/supplier/review-center-modal.tsx	<span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_14%,transparent)] px-1.5 py-px text-[9px] font-bold text-[var(--accent)]" title="归属公司无在编 leader，平台 admin 代复审">代复审</span>
+S3	apps/web/src/components/tender-review/files-panel-compact.tsx	title="AI 暂时读不到这个文件，处理办法见文件列表下方的说明"
+S3	apps/web/src/components/tender-review/report-context-bar.tsx	title="下载已采纳修改建议的采购文件（docx）"
+S3	apps/web/src/components/tender-review/rules-panel-compact.tsx	title="单位由所选字段锁定（词表外字段可修改）"
+S3	apps/web/src/components/tender-write/announcement-dialog.tsx	title="AI 自动填充所有未填写的字段"
+S3	apps/web/src/components/tender-write/tender-editor-header.tsx	title="AI 自动填充所有未填写的字段"
+S3	apps/web/src/components/tender-write/tender-field-actions.tsx	title="AI 分析项目需求，智能推荐匹配供应商"
+S3	apps/web/src/components/tender-write/tender-field-actions.tsx	title="从公司维护的开标地点条目中选择"
+S3	apps/web/src/components/tender-write/tender-field-actions.tsx	title="从本公司联系人中多选监督人"
+S3	apps/web/src/components/tender-write/tender-preview-document.tsx	title="评审程序和评定成交的标准"
+S3	apps/web/src/components/tender-write/tender-preview-document.tsx	title="评审程序和评定成交的标准"
+S3	apps/web/src/components/tender-write/tender-preview-document.tsx	title="评标程序和评定成交的标准"
