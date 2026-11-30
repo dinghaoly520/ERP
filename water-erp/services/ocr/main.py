@@ -134,7 +134,7 @@ def _online_blocker() -> Optional[str]:
     报 enabled=true 会把排障的人带偏。在线只接在 _ocr_pdf 路径——opendataloader 引擎不启用。
     """
     if not ONLINE_SWITCH:
-        return "未开启（OCR_ONLINE_ENABLED=1 开启）"
+        return "未开启：设 OCR_ONLINE_ENABLED=1 启用"
     if not ONLINE_API_KEY:
         return "开关已开但未配置 DEEPSEEK_API_KEY"
     if ENGINE_NAME == "opendataloader":
