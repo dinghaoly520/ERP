@@ -26,14 +26,14 @@ describe('DocumentParserService onProgress 转发', () => {
     const cb = jest.fn();
     const text = await parser.parse(buf, 'application/pdf', 'scan.pdf', cb);
     expect(text).toContain('OCR 正文');
-    expect(ocr.ocrPdf).toHaveBeenCalledWith(expect.any(Buffer), OCR_UNLIMITED_PAGES, cb);
+    expect(ocr.ocrPdf).toHaveBeenCalledWith(expect.any(Buffer), OCR_UNLIMITED_PAGES, cb, undefined); // 第 4 参=engine 选项，未要求本机时为 undefined
   });
 
   it('parseWithOcr 同样转发 onProgress', async () => {
     const { parser, ocr } = mkParser();
     const cb = jest.fn();
     await parser.parseWithOcr(buf, 'application/pdf', 'scan.pdf', cb);
-    expect(ocr.ocrPdf).toHaveBeenCalledWith(expect.any(Buffer), OCR_UNLIMITED_PAGES, cb);
+    expect(ocr.ocrPdf).toHaveBeenCalledWith(expect.any(Buffer), OCR_UNLIMITED_PAGES, cb, undefined); // 第 4 参=engine 选项，未要求本机时为 undefined
   });
 });
 
@@ -139,5 +139,51 @@ describe('DocumentParserService strictOcr 严格模式（2026-11-10）', () => {
       parser.parse(buf, 'application/pdf', 'native.pdf', undefined, { strictOcr: true }),
     ).resolves.toBe('A'.repeat(500));
     expect(ocr.ocrPdf).not.toHaveBeenCalled();
+  });
+});
+
+/** engine 转发（2026-11-30 裁定 6：知识库解析恒走本机；审查文件上传/项目管理字段提取不传=按开关） */
+describe('DocumentParserService engine 转发（知识库不走在线）', () => {
+  const pdfParseMock = require('pdf-parse') as jest.Mock;
+  const mkParser = () => {
+    const ocr = {
+      isAvailable: jest.fn().mockResolvedValue(true),
+      ocrPdf: jest.fn().mockResolvedValue({
+        text: 'OCR 正文'.repeat(60),
+        processedPages: 100,
+        pageCount: 100,
+        pages: [],
+      }),
+      ocrImage: jest.fn(),
+    };
+    return { parser: new DocumentParserService(ocr as unknown as OcrService), ocr };
+  };
+
+  beforeEach(() => {
+    pdfParseMock.mockReset();
+    pdfParseMock.mockResolvedValue({ text: '稀', numpages: 100 }); // 稀疏扫描件 → OCR 路径
+  });
+
+  it('扫描件路径：engine local 作第 4 参转发给 ocrPdf', async () => {
+    const { parser, ocr } = mkParser();
+    await parser.parse(Buffer.from('scan'), 'application/pdf', 'scan.pdf', undefined, { strictOcr: true, engine: 'local' });
+    expect(ocr.ocrPdf).toHaveBeenCalledWith(expect.any(Buffer), OCR_UNLIMITED_PAGES, undefined, { engine: 'local' });
+  });
+
+  it('乱码恢复路径：engine local 同样转发', async () => {
+    pdfParseMock.mockResolvedValueOnce({ text: 'A'.repeat(500) + '\uFFFD', numpages: 5 }); // 密文本但含 U+FFFD → OCR 恢复
+    const { parser, ocr } = mkParser();
+    const text = await parser.parse(Buffer.from('garbled'), 'application/pdf', 'g.pdf', undefined, { strictOcr: true, engine: 'local' });
+    expect(text).toContain('OCR 正文');
+    expect(ocr.ocrPdf).toHaveBeenCalledWith(expect.any(Buffer), OCR_UNLIMITED_PAGES, undefined, { engine: 'local' });
+  });
+
+  it('调用方未要求本机：第 4 参为 undefined（审查上传/项目管理字段提取走按开关）', async () => {
+    const { parser, ocr } = mkParser();
+    await parser.parse(Buffer.from('scan'), 'application/pdf', 'scan.pdf');
+    await parser.parse(Buffer.from('scan2'), 'application/pdf', 'scan2.pdf', undefined, { strictOcr: true });
+    expect(ocr.ocrPdf).toHaveBeenCalledTimes(2);
+    expect(ocr.ocrPdf.mock.calls[0][3]).toBeUndefined();
+    expect(ocr.ocrPdf.mock.calls[1][3]).toBeUndefined();
   });
 });

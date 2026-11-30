@@ -23,9 +23,12 @@ export type ParseProgressFn = (processed: number, total: number) => void;
  *  直接抛错——由 KnowledgeParseProcessor 落 FAILED，前端展示「解析失败」徽章+一键重试。
  *  生产实录：476 页扫描件 OCR 批 fetch failed 被 parsePdf 吞掉，返回残稀文本被误标
  *  READY(1 chunk, indexed=true)，前端永无失败提示。
- *  默认 false：存量消费方（project-management 字段提取等）维持「OCR 失败退回 pdf-parse 残文本」的宽容降级。 */
+ *  默认 false：存量消费方（project-management 字段提取等）维持「OCR 失败退回 pdf-parse 残文本」的宽容降级。
+ *  engine 'local'（2026-11-30 裁定 6）：强制 OCR 走本机引擎——知识库解析用它，缓存只读本机桶；
+ *  未设置=按开关（审查文件上传、项目管理字段提取不受裁定 6 影响）。 */
 export interface ParseOptions {
   strictOcr?: boolean;
+  engine?: 'local';
 }
 
 /** 单发进度上报（非批循环路径）：消费端回调可能为异步，且其中检查点会抛协作式取消——
@@ -98,6 +101,12 @@ export class DocumentParserService {
     return this.parse(buffer, mimeType, fileName, onProgress);
   }
 
+  /** engine 选项解析（裁定 6）：调用方显式传 'local' 才强制本机；否则 undefined=按开关。
+   *  只在 knowledge-parse.processor 那一处传 'local'——本服务只转发，不做一刀切默认。 */
+  private ocrEngineOption(options?: ParseOptions): { engine: 'local' } | undefined {
+    return options?.engine === 'local' ? { engine: options.engine } : undefined;
+  }
+
   private async parseDocx(buffer: Buffer): Promise<string> {
     const result = await mammoth.extractRawText({ buffer });
     return result.value;
@@ -112,6 +121,8 @@ export class DocumentParserService {
     onProgress?: ParseProgressFn,
     options?: ParseOptions,
   ): Promise<string> {
+    // engine 选项原样转发给 OCR（裁定 6）：只在调用方显式传 'local' 时强制本机，其余按开关
+    const engineOption = this.ocrEngineOption(options);
     // First try pdf-parse for native PDF text.
     // 崩溃兜底（2026-11-19 扫描件准入修复）：部分 PDF（损坏/非常规结构）pdf-parse
     // 直接抛错，旧实现整单失败、OCR 永不被尝试——OCR 服务有独立渲染管线，大概率
@@ -149,6 +160,7 @@ export class DocumentParserService {
               buffer,
               OCR_UNLIMITED_PAGES,
               onProgress,
+              engineOption,
             );
             if (ocrResult.text.trim() && !this.hasGarbledText(ocrResult.text)) {
               this.logger.log(
@@ -180,6 +192,7 @@ export class DocumentParserService {
           buffer,
           OCR_UNLIMITED_PAGES,
           onProgress,
+          engineOption,
         );
       } catch (err) {
         if (options?.strictOcr) {
@@ -218,10 +231,12 @@ export class DocumentParserService {
     if (ocrAvailable) {
       try {
         this.logger.log('Using OCR for PDF analysis...');
+        // 无 options 入口：engine 选项恒 undefined（按开关，与 parsePdf 的第 4 参契约对齐）
         const ocrResult = await this.ocrService.ocrPdf(
           buffer,
           OCR_UNLIMITED_PAGES,
           onProgress,
+          undefined,
         );
         if (ocrResult.text.trim().length > 0) {
           this.logger.log(

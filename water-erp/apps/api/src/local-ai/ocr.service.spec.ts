@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { Provider, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { OcrService } from './ocr.service';
+import { OcrService, OCR_UNLIMITED_PAGES } from './ocr.service';
 
 const okJson = {
   text: 'hello',
@@ -121,7 +121,7 @@ function formOf(init: any): Record<string, string | null> {
   const fd = init?.body as FormData;
   const out: Record<string, string | null> = {};
   if (fd && typeof fd.get === 'function') {
-    for (const key of ['dpi', 'max_pages', 'page_range']) {
+    for (const key of ['dpi', 'max_pages', 'page_range', 'engine']) {
       const v = fd.get(key);
       out[key] = v == null ? null : String(v);
     }
@@ -129,9 +129,17 @@ function formOf(init: any): Record<string, string | null> {
   return out;
 }
 
-/** mock fetch：max_pages=0 探测调用返回 100 页；批量调用按 page_range 生成页 */
+/** /ocr 请求计数（排除模式探测的 /health——探测在 compute 内、只发一次且与 /ocr 断言无关） */
+const ocrCalls = () =>
+  (global as any).fetch.mock.calls.filter((c: any[]) => !String(c[0]).endsWith('/health')).length;
+
+/** mock fetch：max_pages=0 探测调用返回 100 页；批量调用按 page_range 生成页；
+ *  /health（模式探测）单独回应空体且不入 records——存量用例按 /ocr 请求计数 */
 function mockRecordingFetch(records: FetchRecord[], totalPages = 100) {
   return jest.fn(async (url: string, init: any) => {
+    if (String(url).endsWith('/health')) {
+      return { ok: true, json: async () => ({}), text: async () => '{}' };
+    }
     const form = formOf(init);
     records.push({ url, form });
     let payload: any;
@@ -278,7 +286,7 @@ describe('OCR 结果缓存', () => {
     const r1 = await svc.ocrPdf(Buffer.from('same-file'));
     const r2 = await svc.ocrPdf(Buffer.from('same-file'));
 
-    expect((global as any).fetch).toHaveBeenCalledTimes(1);
+    expect(ocrCalls()).toBe(1); // 二次调用命中缓存：仅首次 1 次 /ocr（模式探测 /health 不计）
     expect(redis.set).toHaveBeenCalledTimes(1);
     expect(r2.text).toBe(r1.text);
     expect(r2.processedPages).toBe(r1.processedPages);
@@ -292,7 +300,7 @@ describe('OCR 结果缓存', () => {
     await svc.ocrPdf(Buffer.from('same-file'));
     await svc.ocrPdf(Buffer.from('same-file'), 50);
 
-    expect((global as any).fetch).toHaveBeenCalledTimes(2);
+    expect(ocrCalls()).toBe(2); // 键不同两次 /ocr；探测在 TTL 内不重复
   });
 
   it('Redis get/set 双双抛异常 → 不崩、照常 fetch', async () => {
@@ -390,7 +398,7 @@ describe('批次级缓存与并发合并（2026-11-06 知识库 5 份重复实�
     // 5 份结果一致
     expect(new Set(results.map((r) => r.text)).size).toBe(1);
     // fetch 计数：1 次探测合并 + 3 批各合并一次 = 4（无合并时 = 5×(1+3)=20）
-    expect((global as any).fetch.mock.calls.length).toBe(4);
+    expect(ocrCalls()).toBe(4);
     expect(maxInFlight).toBe(1); // 计算流唯一：批次串行、无重复并发
   });
 });
@@ -455,5 +463,376 @@ describe('缓存命中补进度上报（2026-11-10：行上页数不再 0/?）',
     expect((global as any).fetch).not.toHaveBeenCalled(); // 整文件键直接命中
     expect(progress.length).toBeGreaterThan(0);
     expect(progress[progress.length - 1]).toEqual([100, 100]);
+  });
+});
+
+// ── 服务端模式分档 + 缓存引擎分桶 + 强制本机（2026-11-30 在线 OCR 12 并发裁决）──
+
+type OnlineHealthBody = {
+  enabled: boolean;
+  level: 'full' | 'degraded' | 'local';
+  concurrency: number;
+};
+
+/** mock fetch（模式感知用例）：/health 回应在线档位（online=null 时抛错模拟探测失败）；
+ *  /ocr 按 page_range 生成页；batchDelayFor 按起始页控制耗时（制造并发/乱序窗口）；
+ *  responseEngine 为函数时按请求表单决定响应 engine（模拟服务端 R-24 契约）。 */
+function mockModeFetch(opts: {
+  online?: OnlineHealthBody | null;
+  totalPages?: number;
+  batchDelayMs?: number;
+  batchDelayFor?: (startPage: number) => number;
+  responseEngine?: 'deepseek' | 'local' | ((form: Record<string, string | null>) => 'deepseek' | 'local');
+}) {
+  const ctl = { healthCalls: 0, records: [] as FetchRecord[], maxBatchInFlight: 0, fetch: jest.fn() };
+  let batchInFlight = 0;
+  ctl.fetch = jest.fn(async (url: string, init: any) => {
+    if (String(url).endsWith('/health')) {
+      ctl.healthCalls += 1;
+      if (opts.online === null) throw new Error('health down');
+      return { ok: true, json: async () => ({ online: opts.online ?? null }), text: async () => '{}' };
+    }
+    const form = formOf(init);
+    ctl.records.push({ url, form });
+    let payload: any;
+    if (form.max_pages === '0') {
+      payload = { text: '', page_count: opts.totalPages ?? 100, processed_pages: 0, pages: [] };
+    } else {
+      const [s, e] = (form.page_range ?? '1-1').split('-').map(Number);
+      batchInFlight += 1;
+      ctl.maxBatchInFlight = Math.max(ctl.maxBatchInFlight, batchInFlight);
+      const delay = opts.batchDelayFor ? opts.batchDelayFor(s) : (opts.batchDelayMs ?? 0);
+      if (delay) await new Promise((r) => setTimeout(r, delay));
+      batchInFlight -= 1;
+      const pages = Array.from({ length: e - s + 1 }, (_, i) => ({ page: i + 1, text: `p${s + i}` }));
+      const engine = typeof opts.responseEngine === 'function' ? opts.responseEngine(form) : opts.responseEngine;
+      payload = {
+        text: pages.map((p) => p.text).join('\n\n'),
+        page_count: opts.totalPages ?? 100,
+        processed_pages: pages.length,
+        pages,
+        ...(engine ? { engine } : {}),
+      };
+    }
+    return { ok: true, text: async () => JSON.stringify(payload), json: async () => payload };
+  });
+  return ctl;
+}
+
+describe('ocr 模式感知分档（在线 200 页×12 并发 / 本机 40 页串行）', () => {
+  it('在线档：200 页批、多批并行、乱序完成仍按页序拼装', async () => {
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({
+      online: { enabled: true, level: 'full', concurrency: 12 },
+      totalPages: 600,
+      batchDelayFor: (s) => (s === 1 ? 60 : s === 201 ? 30 : 0), // 完成顺序：批3→批2→批1
+    });
+    (global as any).fetch = ctl.fetch;
+    const r = await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    expect(ctl.healthCalls).toBe(1); // 模式探测一次
+    const batches = ctl.records.filter((x) => x.form.page_range);
+    expect(batches.map((b) => b.form.page_range)).toEqual(['1-200', '201-400', '401-600']);
+    expect(ctl.maxBatchInFlight).toBe(3); // 600 页 = 3 批全部并行
+    expect(r.processedPages).toBe(600);
+    // 并行完成乱序 → 最终文本必须按页序拼装
+    expect(r.text).toBe(Array.from({ length: 600 }, (_, i) => `p${i + 1}`).join('\n\n'));
+  });
+
+  it('本机档：40 页批、串行（无并行窗口）', async () => {
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({ online: { enabled: false, level: 'local', concurrency: 0 }, totalPages: 120, batchDelayMs: 10 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    const batches = ctl.records.filter((x) => x.form.page_range);
+    expect(batches.map((b) => b.form.page_range)).toEqual(['1-40', '41-80', '81-120']);
+    expect(ctl.maxBatchInFlight).toBe(1);
+  });
+
+  it('模式探测失败 → 保守回落本机档（40 页、串行）', async () => {
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({ online: null, totalPages: 120 }); // health 抛错
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    const batches = ctl.records.filter((x) => x.form.page_range);
+    expect(batches.map((b) => b.form.page_range)).toEqual(['1-40', '41-80', '81-120']);
+    expect(ctl.maxBatchInFlight).toBe(1);
+  });
+
+  it('缓存键按引擎分桶；auto 读序=deepseek 桶优先、未中再 local 桶', async () => {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const buf = Buffer.from('engine-bucket');
+    // 响应 engine=deepseek → 写在线桶
+    let ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, responseEngine: 'deepseek' });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(buf);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:[0-9a-f]{40}:/)]);
+    // 二次调用：deepseek 桶命中即返，不再读 local 桶
+    redis.get.mockClear();
+    await svc.ocrPdf(buf);
+    expect(redis.get.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:/)]);
+    // 响应缺 engine 字段（旧版服务）→ 按 local 落桶；auto 先查 deepseek 再查 local
+    const buf2 = Buffer.from('engine-bucket-2');
+    ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(buf2);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0]).pop()).toMatch(/^ocr:v2:pdf:local:/);
+    redis.get.mockClear();
+    await svc.ocrPdf(buf2);
+    const getKeys = redis.get.mock.calls.map((c: any[]) => c[0]);
+    expect(getKeys[0]).toMatch(/^ocr:v2:pdf:deepseek:/); // 先在线桶
+    expect(getKeys[1]).toMatch(/^ocr:v2:pdf:local:/);    // 未中再本机桶
+    expect(getKeys).toHaveLength(2);
+  });
+
+  it('模式探测 60s 内存缓存：连续调用只发一次 /health', async () => {
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.from('probe-cache-a'));
+    await svc.ocrPdf(Buffer.from('probe-cache-b'));
+    expect(ctl.healthCalls).toBe(1);
+  });
+
+  it('R-21：enabled 但档位已是 local（冷却期）→ 本机档旋钮、请求不带 engine 字段', async () => {
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'local', concurrency: 0 }, totalPages: 120 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    const batches = ctl.records.filter((x) => x.form.page_range);
+    expect(batches.map((b) => b.form.page_range)).toEqual(['1-40', '41-80', '81-120']); // 40 页批
+    expect(ctl.maxBatchInFlight).toBe(1); // 串行
+    expect(batches.every((b) => b.form.engine === null)).toBe(true); // 不带 engine 字段
+  });
+
+  it('R-21：degraded 档并发按服务端上报值封顶（8，不是 12）', async () => {
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'degraded', concurrency: 8 }, totalPages: 2000, batchDelayMs: 30 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    const batches = ctl.records.filter((x) => x.form.page_range);
+    expect(batches).toHaveLength(10); // 2000 页 / 200 = 10 批
+    expect(ctl.maxBatchInFlight).toBe(8); // 池 = min(12, 上报 8)
+  });
+
+  it('R-22：在线档批量请求用 OCR_ONLINE_BATCH_TIMEOUT_MS；本机档与强制本机用 OCR_BATCH_TIMEOUT_MS', async () => {
+    const timeoutSpy = jest.spyOn(AbortSignal, 'timeout');
+    // 在线档：health(3000) + 页数(300000) + 6 批(900000)
+    let svc = await makeService('http://a:8100');
+    let ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, totalPages: 1200 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    expect(timeoutSpy.mock.calls.map((c) => c[0]).filter((t) => t === 900000)).toHaveLength(6);
+    // 本机档：health(3000) + 页数(300000) + 3 批(300000)，无在线超时
+    timeoutSpy.mockClear();
+    svc = await makeService('http://a:8100');
+    ctl = mockModeFetch({ online: { enabled: false, level: 'local', concurrency: 0 }, totalPages: 120 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    const phase2 = timeoutSpy.mock.calls.map((c) => c[0]);
+    expect(phase2.filter((t) => t === 900000)).toHaveLength(0);
+    expect(phase2.filter((t) => t === 300000)).toHaveLength(4);
+    // 强制本机：不探测（无 health 超时）+ 全部请求 300000
+    timeoutSpy.mockClear();
+    svc = await makeService('http://a:8100');
+    ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, totalPages: 120 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024), 0, undefined, { engine: 'local' });
+    const phase3 = timeoutSpy.mock.calls.map((c) => c[0]);
+    expect(phase3.every((t) => t === 300000)).toBe(true);
+    expect(phase3).toHaveLength(4); // 页数 + 3 批
+    timeoutSpy.mockRestore();
+  });
+
+  it('R-23：页数探测键不分引擎——强制本机与 auto 共用一次探测', async () => {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const big = Buffer.alloc(21 * 1024 * 1024);
+    const respFn = (f: Record<string, string | null>) => (f.engine === 'local' ? 'local' : 'deepseek');
+    let ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, totalPages: 120, responseEngine: respFn });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(big, 0, undefined, { engine: 'local' }); // 强制本机先跑
+    const probeRecs = ctl.records.filter((r) => r.form.max_pages === '0');
+    expect(probeRecs).toHaveLength(1);
+    expect(probeRecs[0].form.engine).toBe('local'); // 强制本机的探测请求带 engine=local
+    // auto 再跑：探测缓存键命中（无 engine 段）→ 不再发探测请求
+    ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, totalPages: 120, responseEngine: respFn });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(big);
+    expect(ctl.records.filter((r) => r.form.max_pages === '0')).toHaveLength(0);
+    const probeKeys = redis.set.mock.calls.map((c: any[]) => c[0]).filter((k: string) => k.includes(':probe:'));
+    expect(probeKeys).toEqual([expect.stringMatching(/^ocr:v2:probe:[0-9a-f]{40}:0:all$/)]);
+  });
+
+  it('并行池协作式取消：onProgress 抛错即停派发，在飞批结束不产生未处理拒绝', async () => {
+    const svc = await makeService('http://a:8100', undefined, { OCR_ONLINE_BATCH_CONCURRENCY: '3' });
+    const ctl = mockModeFetch({
+      online: { enabled: true, level: 'full', concurrency: 12 },
+      totalPages: 1200,
+      batchDelayFor: (s) => (s === 1 ? 30 : 40), // 批1先完成 → 进度 200 放行、派发批4；批2 完成 → 进度 400 取消
+    });
+    (global as any).fetch = ctl.fetch;
+    const err = new Error('cancel by progress');
+    const swallowed: unknown[] = [];
+    const onUnhandled = (e: unknown) => swallowed.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    await expect(
+      svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024), 1200, async (processed: number) => {
+        if (processed >= 400) throw err;
+      }),
+    ).rejects.toThrow('cancel by progress');
+    process.off('unhandledRejection', onUnhandled);
+    // 池 3：批 1-3 并行；批 1 完成后派发批 4；批 2 完成后取消 → 批 5/6 永不派发
+    const batches = ctl.records.filter((r) => r.form.page_range);
+    expect(batches.map((b) => b.form.page_range)).toEqual(['1-200', '201-400', '401-600', '601-800']);
+    expect(swallowed).toHaveLength(0);
+  });
+
+  it('在线档 env 旋钮全带默认：设值生效 / 未设回落 200·12·900000·60000', async () => {
+    const timeoutSpy = jest.spyOn(AbortSignal, 'timeout');
+    // 设值：批 100 / 池 5 / 在线超时 123000
+    const svc = await makeService('http://a:8100', undefined, {
+      OCR_ONLINE_BATCH_PAGES: '100',
+      OCR_ONLINE_BATCH_CONCURRENCY: '5',
+      OCR_ONLINE_BATCH_TIMEOUT_MS: '123000',
+    });
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, totalPages: 300, batchDelayMs: 10 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    const batches = ctl.records.filter((r) => r.form.page_range);
+    expect(batches.map((b) => b.form.page_range)).toEqual(['1-100', '101-200', '201-300']); // 批 100
+    expect(ctl.maxBatchInFlight).toBe(3); // 池 min(5, 12)=5 ≥ 3 批全并发
+    expect(timeoutSpy.mock.calls.map((c) => c[0]).filter((t) => t === 123000)).toHaveLength(3);
+    // 探测 TTL 设 100ms：小文件验证窗口内复用与过期重探测（TTL 与批处理无关）
+    const svcTtl = await makeService('http://a:8100', undefined, { OCR_MODE_PROBE_TTL_MS: '100' });
+    const ctlTtl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
+    (global as any).fetch = ctlTtl.fetch;
+    await svcTtl.ocrPdf(Buffer.from('small-a'));
+    await svcTtl.ocrPdf(Buffer.from('small-b'));
+    expect(ctlTtl.healthCalls).toBe(1); // 窗口内复用
+    await new Promise((r) => setTimeout(r, 150)); // 越过 TTL 100ms
+    await svcTtl.ocrPdf(Buffer.from('small-c'));
+    expect(ctlTtl.healthCalls).toBe(2); // 过期重新探测
+    // 未设 env：批 200（超时 900000 由 R-22 用例钉住）
+    const svc2 = await makeService('http://a:8100');
+    const ctl2 = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, totalPages: 2400, batchDelayMs: 10 });
+    (global as any).fetch = ctl2.fetch;
+    await svc2.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    expect(ctl2.records.filter((r) => r.form.page_range)).toHaveLength(12); // 2400 / 200 = 12 批
+    expect(ctl2.maxBatchInFlight).toBe(12); // 默认并发 12：12 批全并行
+    timeoutSpy.mockRestore();
+  });
+});
+
+describe('ocr 强制本机（裁定 6：知识库永远不走在线）', () => {
+  it('请求带 engine=local 且跳过模式探测（零 /health）', async () => {
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, totalPages: 120 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024), 0, undefined, { engine: 'local' });
+    expect(ctl.healthCalls).toBe(0); // 强制本机不需要知道服务端模式
+    expect(ctl.records).toHaveLength(4); // 页数探测 + 3 批
+    expect(ctl.records.every((r) => r.form.engine === 'local')).toBe(true); // 每个 /ocr 请求都带
+  });
+
+  it('无视探测档位：恒本机档（40 页、串行）', async () => {
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, totalPages: 120, batchDelayMs: 10 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024), 0, undefined, { engine: 'local' });
+    const batches = ctl.records.filter((r) => r.form.page_range);
+    expect(batches.map((b) => b.form.page_range)).toEqual(['1-40', '41-80', '81-120']);
+    expect(ctl.maxBatchInFlight).toBe(1);
+  });
+
+  it('不读 deepseek 桶：在线结果已在缓存也不命中，须真发请求', async () => {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const buf = Buffer.from('kb-file');
+    const respFn = (f: Record<string, string | null>) => (f.engine === 'local' ? 'local' : 'deepseek');
+    // 预置在线结果：auto 调用写 deepseek 桶
+    let ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, responseEngine: respFn });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(buf);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:/)]);
+    // 强制本机：不得命中在线桶
+    redis.get.mockClear();
+    ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, responseEngine: respFn });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(buf, 0, undefined, { engine: 'local' });
+    expect(ctl.records).toHaveLength(1); // 真发请求
+    const getKeys = redis.get.mock.calls.map((c: any[]) => c[0]);
+    expect(getKeys.every((k: string) => !k.includes(':pdf:deepseek:'))).toBe(true); // 不读在线桶
+    expect(getKeys).toEqual([expect.stringMatching(/^ocr:v2:pdf:local:/)]);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0]).pop()).toMatch(/^ocr:v2:pdf:local:/); // 写本机桶
+  });
+
+  it('不复用同文件在飞的在线识别（in-flight 按引擎意向分开）', async () => {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const big = Buffer.alloc(21 * 1024 * 1024);
+    const respFn = (f: Record<string, string | null>) => (f.engine === 'local' ? 'local' : 'deepseek');
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, totalPages: 120, batchDelayMs: 50, responseEngine: respFn });
+    (global as any).fetch = ctl.fetch;
+    const autoP = svc.ocrPdf(big); // 按开关：在线识别在飞
+    await new Promise((r) => setTimeout(r, 10)); // 让 auto 先派发出第一批
+    const localP = svc.ocrPdf(big, OCR_UNLIMITED_PAGES, undefined, { engine: 'local' }); // 强制本机：另起本机请求
+    const [autoR, localR] = await Promise.all([autoP, localP]);
+    const autoBatches = ctl.records.filter((r) => r.form.page_range && r.form.engine === null);
+    const localBatches = ctl.records.filter((r) => r.form.page_range && r.form.engine === 'local');
+    expect(autoBatches).toHaveLength(1);  // 在线档 120 页 = 1 批
+    expect(localBatches).toHaveLength(3); // 本机档 120 页 = 3 批
+    expect(autoR.processedPages).toBe(120);
+    expect(localR.processedPages).toBe(120);
+  });
+
+  it('对照：不带 engine 的调用方照旧先命中在线桶', async () => {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const buf = Buffer.from('kb-file-2');
+    let ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, responseEngine: (f) => (f.engine === 'local' ? 'local' : 'deepseek') });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(buf);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:/)]);
+    redis.get.mockClear();
+    ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(buf);
+    expect(ctl.records).toHaveLength(0); // 零请求：在线桶命中
+    expect(redis.get.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:/)]);
+  });
+});
+
+describe('ocrImage 恒本机（2026-11-30 裁定：单页图片不走在线）', () => {
+  it('不探测服务端模式、请求不带 engine 字段', async () => {
+    const svc = await makeService('http://a:8100');
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrImage(Buffer.from('img'), 'image/png', 'a.png');
+    expect(ctl.healthCalls).toBe(0);
+    expect(ctl.records).toHaveLength(1);
+    expect(ctl.records[0].form.engine).toBeNull();
+  });
+
+  it('签名恒 3 参（buffer/mimeType/filename）——加第 4 参 engine 会在此编译期报错', async () => {
+    const arity: Parameters<OcrService['ocrImage']>['length'] = 3;
+    expect(arity).toBe(3);
+  });
+
+  it('只读写 ocr:v2:img:local:* 桶——即便存在 deepseek 桶键也不读', async () => {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
+    (global as any).fetch = ctl.fetch;
+    const img = Buffer.from('img-bytes');
+    await svc.ocrImage(img, 'image/png', 'a.png');
+    await svc.ocrImage(img, 'image/png', 'a.png'); // 二次命中本地桶
+    expect(ctl.records).toHaveLength(1);
+    const keys = [
+      ...redis.set.mock.calls.map((c: any[]) => c[0]),
+      ...redis.get.mock.calls.map((c: any[]) => c[0]),
+    ];
+    expect(keys.some((k: string) => k.includes(':img:deepseek:'))).toBe(false);
+    expect(keys.filter((k: string) => /^ocr:v2:img:local:/.test(k)).length).toBeGreaterThan(0);
   });
 });

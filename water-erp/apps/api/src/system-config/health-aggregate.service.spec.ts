@@ -214,3 +214,27 @@ describe('HealthAggregateService.read', () => {
     expect(r.components.db.versionRaw).toBe('');
   });
 });
+
+describe('ocr.online 透传（2026-11-30 在线 OCR 档位）', () => {
+  it('取第一个 ok 且带 online 段的副本', async () => {
+    const ocr = {
+      probeReplicas: async () => [
+        { url: 'http://a:8100', ok: true, latencyMs: 2, online: { enabled: true, level: 'degraded', concurrency: 8 } },
+        { url: 'http://b:8100', ok: true, latencyMs: 4, online: { enabled: true, level: 'full', concurrency: 12 } },
+      ],
+    };
+    const r = await mkSvc({ ocr }).read();
+    expect(r.components.ocr.online).toEqual({ enabled: true, level: 'degraded', concurrency: 8 });
+  });
+
+  it('无副本同时 ok 且带 online 段 → online 省略（不抛错）', async () => {
+    const ocr = {
+      probeReplicas: async () => [
+        { url: 'http://a:8100', ok: true, latencyMs: 2 }, // ok 但无 online（旧版服务）
+        { url: 'http://b:8100', ok: false, latencyMs: 4, online: { enabled: true, level: 'full', concurrency: 12 } }, // 有 online 但副本不 ok
+      ],
+    };
+    const r = await mkSvc({ ocr }).read();
+    expect(r.components.ocr.online).toBeUndefined();
+  });
+});

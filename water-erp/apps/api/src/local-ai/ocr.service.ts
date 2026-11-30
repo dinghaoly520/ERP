@@ -14,7 +14,17 @@ export interface OcrResult {
   pageCount: number;
   processedPages: number;
   pages?: Array<{ page: number; text: string }>;
+  /** 响应顶层 engine（Task 3 服务端契约）：'deepseek'=至少一页的最终文本来自在线（R-24，混合批也算）；
+   *  缺字段（旧版服务）按 'local' 落桶。仅 PDF 路径有意义。 */
+  engine?: 'deepseek' | 'local';
 }
+
+/** OCR 服务 /health 的在线档位段（Task 3 服务端契约；旧版服务无此段） */
+export type OcrOnlineMode = {
+  enabled: boolean;
+  level: 'full' | 'degraded' | 'local';
+  concurrency: number;
+};
 
 /**
  * 页数不截断哨兵（2026-11-05 用户裁定：文件有多少页就处理多少页）。
@@ -34,9 +44,10 @@ export class OcrService {
   private readonly logger = new Logger(OcrService.name);
 
   // ── 消费端 OCR 旋钮（2026-11-06 用户裁定推翻 11-05 零配置面，回归 env 装配）──
-  // 8 项全带默认=原常量值，env 缺省时零行为变化；非法值回落默认并 warn 一次。
+  // 9+4 项全带默认=原常量值，env 缺省时零行为变化；非法值回落默认并 warn 一次。
   // 单副本 OCR 服务有 2 个并行 worker，每批 40 页 = 每 worker 20 页；
   // OCR_SERVICE_URL 配逗号多副本时，各批再 round-robin 分发到不同副本（见 nextBaseUrl）
+  // 2026-11-30 在线 OCR 分档：OCR_BATCH_PAGES 语义=本机档批页数；在线档走 OCR_ONLINE_* 三项
   private readonly batchPages: number;
   private readonly batchTimeoutMs: number;
   private readonly imageTimeoutMs: number;
@@ -47,6 +58,11 @@ export class OcrService {
   private readonly cacheEnabled: boolean;
   private readonly cacheTtlSeconds: number;
   private readonly cacheMaxEntryBytes: number;
+  // 在线档旋钮（2026-11-30）：批页数/批并发上限/单批超时（R-22：在线读超时 240s+本机回落 ≈665s 必超 300s）
+  private readonly onlineBatchPages: number;
+  private readonly onlineBatchConcurrency: number;
+  private readonly onlineBatchTimeoutMs: number;
+  private readonly modeProbeTtlMs: number;
 
   constructor(
     private config: ConfigService,
@@ -76,6 +92,10 @@ export class OcrService {
     this.largeFileMb = this.readIntConfig('OCR_LARGE_FILE_MB', 20);
     this.cacheTtlSeconds = this.readIntConfig('OCR_CACHE_TTL_SECONDS', 7 * 24 * 3600);
     this.cacheMaxEntryBytes = this.readIntConfig('OCR_CACHE_MAX_ENTRY_KB', 2048) * 1024;
+    this.onlineBatchPages = this.readIntConfig('OCR_ONLINE_BATCH_PAGES', 200);
+    this.onlineBatchConcurrency = this.readIntConfig('OCR_ONLINE_BATCH_CONCURRENCY', 12);
+    this.onlineBatchTimeoutMs = this.readIntConfig('OCR_ONLINE_BATCH_TIMEOUT_MS', 900_000);
+    this.modeProbeTtlMs = this.readIntConfig('OCR_MODE_PROBE_TTL_MS', 60_000);
   }
 
   /** env 整数读取：缺失/非法/非正回落默认并 warn 一次（Number 严格解析，'20abc' 拒收） */
@@ -93,15 +113,19 @@ export class OcrService {
 
   // ── OCR 结果缓存（Redis）──
 
-  /** 缓存键：scope + 文件内容哈希 + 影响产出的请求参数（dpi 由服务端统一掌控，不入键） */
+  /** 缓存键：scope + 引擎桶 + 文件内容哈希 + 影响产出的请求参数（dpi 由服务端统一掌控，不入键）。
+   *  ocr:v2 起按引擎分桶（裁定 6：本机桶只允许「零在线产出」结果）；probe 不传 engine（R-23：
+   *  页数与引擎无关，所有调用方共用）；ocr:v1 旧键自然过期（TTL 7 天），不做迁移。 */
   private cacheKey(
     scope: 'pdf' | 'img' | 'probe' | 'pdfbatch',
     buffer: Buffer,
     maxPages: number = 0,
     pageRange: string | null = null,
+    engine?: 'deepseek' | 'local',
   ): string {
     const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 40);
-    return `ocr:v1:${scope}:${hash}:${maxPages}:${pageRange ?? 'all'}`;
+    const engineSeg = engine ? `:${engine}` : '';
+    return `ocr:v2:${scope}${engineSeg}:${hash}:${maxPages}:${pageRange ?? 'all'}`;
   }
 
   private async cacheGet(key: string): Promise<OcrResult | null> {
@@ -116,30 +140,37 @@ export class OcrService {
     }
   }
 
-  /** 同键并发合并 + 结果缓存（2026-11-06 知识库实录：代理重放致 5 份同文件并发 OCR） */
+  /** 同键并发合并 + 结果缓存（2026-11-06 知识库实录：代理重放致 5 份同文件并发 OCR）。
+   *  readKeys 按序查（auto 意向先在线桶后本机桶；强制本机只读本机桶）；
+   *  writeKey 按响应 engine 决定落桶（响应缺字段时 OcrResult.engine 已按 local 归一）；
+   *  inflightKey 含引擎意向——强制本机与「按开关」的请求互不复用（裁定 6）。 */
   private readonly inflight = new Map<string, Promise<OcrResult>>();
 
   private async ocrOnce(
-    key: string,
+    inflightKey: string,
     label: string,
+    readKeys: string[],
+    writeKey: (result: OcrResult) => string,
     compute: () => Promise<OcrResult>,
   ): Promise<OcrResult> {
-    const cached = await this.cacheGet(key);
-    if (cached) {
-      this.logger.log(`OCR cache hit (${label})`);
-      return cached;
+    for (const key of readKeys) {
+      const cached = await this.cacheGet(key);
+      if (cached) {
+        this.logger.log(`OCR cache hit (${label})`);
+        return cached;
+      }
     }
-    const existing = this.inflight.get(key);
+    const existing = this.inflight.get(inflightKey);
     if (existing) {
       this.logger.log(`OCR in-flight merge (${label})`);
       return existing;
     }
     const p = (async () => {
       const result = await compute();
-      await this.cacheSet(key, result);
+      await this.cacheSet(writeKey(result), result);
       return result;
-    })().finally(() => this.inflight.delete(key));
-    this.inflight.set(key, p);
+    })().finally(() => this.inflight.delete(inflightKey));
+    this.inflight.set(inflightKey, p);
     return p;
   }
 
@@ -179,6 +210,34 @@ export class OcrService {
     return url;
   }
 
+  /** 服务端模式探测：/health 的 online 段（Task 3 契约）。内存缓存 OCR_MODE_PROBE_TTL_MS（默认 60s）；
+   *  异常/缺字段 → 本机档。R-21：enabled===true 且 concurrency>0 才判在线档——档位已是 local 的
+   *  冷却期不算在线，否则 API 会按在线并行把请求压向串行的本机引擎（每批排到三十几分钟）。
+   *  只在 ocrOnce 的 compute 闭包内调用：缓存命中与 in-flight 合并路径不发任何请求。 */
+  private ocrModeCache: { at: number; value: { mode: 'online' | 'local'; concurrency: number } } | null = null;
+
+  private async getOcrMode(): Promise<{ mode: 'online' | 'local'; concurrency: number }> {
+    const now = Date.now();
+    if (this.ocrModeCache && now - this.ocrModeCache.at < this.modeProbeTtlMs) {
+      return this.ocrModeCache.value;
+    }
+    let mode: { mode: 'online' | 'local'; concurrency: number } = { mode: 'local', concurrency: 1 };
+    try {
+      const res = await fetch(`${this.nextBaseUrl()}/health`, { signal: AbortSignal.timeout(3000) });
+      if (res.ok) {
+        const body = typeof res.json === 'function' ? await res.json().catch(() => undefined) : undefined;
+        const online = body?.online;
+        if (online?.enabled === true && typeof online.concurrency === 'number' && online.concurrency > 0) {
+          mode = { mode: 'online', concurrency: online.concurrency };
+        }
+      }
+    } catch {
+      // 探测失败（网络/超时/非 JSON）→ 保守本机档，TTL 后重试
+    }
+    this.ocrModeCache = { at: Date.now(), value: mode };
+    return mode;
+  }
+
   async isAvailable(): Promise<boolean> {
     for (const base of this.baseUrls) {
       try {
@@ -193,13 +252,25 @@ export class OcrService {
     return false;
   }
 
-  /** 逐副本 healthz 探活（系统健康页用）：每副本可用性与延迟 */
-  async probeReplicas(): Promise<Array<{ url: string; ok: boolean; latencyMs: number }>> {
+  /** 逐副本 healthz 探活（系统健康页用）：每副本可用性与延迟；
+   *  ok 副本附 /health 响应体的 online 段（Task 3 契约）——解析失败/字段缺失/非 ok 副本 → online 省略，
+   *  不抛错：健康聚合不能因为一个副本的 health 体不合预期而整体失败 */
+  async probeReplicas(): Promise<Array<{ url: string; ok: boolean; latencyMs: number; online?: OcrOnlineMode }>> {
     return Promise.all(this.baseUrls.map(async (base) => {
       const t0 = Date.now();
       try {
         const res = await fetch(`${base}/health`, { signal: AbortSignal.timeout(3000) });
-        return { url: base, ok: res.ok, latencyMs: Date.now() - t0 };
+        const entry: { url: string; ok: boolean; latencyMs: number; online?: OcrOnlineMode } = {
+          url: base, ok: res.ok, latencyMs: Date.now() - t0,
+        };
+        if (res.ok) {
+          const body = typeof res.json === 'function' ? await res.json().catch(() => undefined) : undefined;
+          const online = body?.online;
+          if (online && typeof online.enabled === 'boolean' && typeof online.level === 'string' && typeof online.concurrency === 'number') {
+            entry.online = online;
+          }
+        }
+        return entry;
       } catch {
         return { url: base, ok: false, latencyMs: Date.now() - t0 };
       }
@@ -220,26 +291,54 @@ export class OcrService {
       /** 进度回调；类型保持 void（特例兼容同步任意返回/异步 Promise）——调用点 await，
      *  异步回调抛错=协作式取消（中止批循环，2026-11-09 删除解析中文件实录） */
     onProgress?: (processed: number, total: number) => void,
+    /** engine: 'local' = 强制本机（裁定 6，知识库解析）：不探测服务端模式、恒本机档旋钮、
+     *  每个 /ocr 请求带 engine=local、只读写本机桶。不传 = 按开关（探测服务端档位自动分档）。 */
+    options?: { engine?: 'local' },
   ): Promise<OcrResult> {
-    const key = this.cacheKey('pdf', buffer, maxPages, null);
-    const result = await this.ocrOnce(key, 'pdf', () =>
-      this.ocrPdfUncached(buffer, maxPages, onProgress),
-    );
+    const intent: 'auto' | 'local' = options?.engine === 'local' ? 'local' : 'auto';
+    const result = await this.ocrPdfCached(buffer, maxPages, onProgress, intent);
     // 缓存命中路径 compute 被跳过、onProgress 零调用（行上页数 0/? 显示缺口，2026-11-10）——
     // 无条件补报终值；compute 路径已按批报过，末次重复同值幂等无害
     await onProgress?.(result.processedPages, result.pageCount);
     return result;
   }
 
+  /** 整文件路径：按意向读桶（auto=deepseek→local，local=仅 local）、in-flight 按意向合并、按响应 engine 落桶 */
+  private ocrPdfCached(
+    buffer: Buffer,
+    maxPages: number,
+    onProgress?: (processed: number, total: number) => void | Promise<void>,
+    intent: 'auto' | 'local' = 'auto',
+  ): Promise<OcrResult> {
+    const localKey = this.cacheKey('pdf', buffer, maxPages, null, 'local');
+    const readKeys = intent === 'local'
+      ? [localKey]
+      : [this.cacheKey('pdf', buffer, maxPages, null, 'deepseek'), localKey];
+    const inflightKey = intent === 'local' ? localKey : this.cacheKey('pdf', buffer, maxPages, null, 'deepseek');
+    return this.ocrOnce(
+      inflightKey,
+      'pdf',
+      readKeys,
+      (r) => this.cacheKey('pdf', buffer, maxPages, null, r.engine ?? 'local'),
+      () => this.ocrPdfUncached(buffer, maxPages, onProgress, intent),
+    );
+  }
+
   private async ocrPdfUncached(
     buffer: Buffer,
     maxPages: number,
     onProgress?: (processed: number, total: number) => void | Promise<void>,
+    intent: 'auto' | 'local' = 'auto',
   ): Promise<OcrResult> {
     const fileSizeMB = buffer.length / (1024 * 1024);
 
     if (fileSizeMB <= this.largeFileMb) {
-      const result = await this.ocrPdfSingle(buffer, maxPages, null);
+      // 单请求路径：批大小/并发不适用，仅单批超时随档位（R-22）；强制本机不探测、恒本机超时
+      const mode = intent === 'local'
+        ? { mode: 'local' as const, concurrency: 1 }
+        : await this.getOcrMode();
+      const timeoutMs = mode.mode === 'online' ? this.onlineBatchTimeoutMs : this.batchTimeoutMs;
+      const result = await this.ocrPdfSingle(buffer, maxPages, null, intent === 'local' ? 'local' : undefined, timeoutMs);
       await onProgress?.(result.processedPages, result.pageCount);
       return result;
     }
@@ -248,7 +347,7 @@ export class OcrService {
     this.logger.log(
       `Large PDF (${fileSizeMB.toFixed(1)} MB), using batch processing with page_range`,
     );
-    return this.ocrPdfBatched(buffer, maxPages, onProgress);
+    return this.ocrPdfBatched(buffer, maxPages, onProgress, intent);
   }
 
   /**
@@ -258,12 +357,19 @@ export class OcrService {
     buffer: Buffer,
     maxPages: number,
     pageRange: string | null,
+    engine?: 'local',
+    timeoutMs?: number,
   ): Promise<OcrResult> {
     const formData = new FormData();
     formData.append('file', new Blob([toBlobPart(buffer)]), 'document.pdf');
     formData.append('max_pages', String(maxPages));
     if (pageRange) {
       formData.append('page_range', pageRange);
+    }
+    // 强制本机（裁定 6）请求带 engine=local；auto 不带（服务端缺省 auto，R-21 冷却期亦不带——
+    // 服务端升档后这批自然回到在线）
+    if (engine === 'local') {
+      formData.append('engine', 'local');
     }
 
     const rangeDesc = pageRange ? `pages ${pageRange}` : `${maxPages} pages`;
@@ -275,7 +381,9 @@ export class OcrService {
     const response = await fetch(`${ocrBase}/ocr`, {
       method: 'POST',
       body: formData,
-      signal: AbortSignal.timeout(this.batchTimeoutMs), // 单批超时（OCR_BATCH_TIMEOUT_MS，默认 5 分钟）
+      // 单批超时：在线档 OCR_ONLINE_BATCH_TIMEOUT_MS（R-22：在线读超时 240s+本机回落 ≈665s，
+      // 沿用 300s 则回落结果永远送不到）；本机档/页数探测用 OCR_BATCH_TIMEOUT_MS
+      signal: AbortSignal.timeout(timeoutMs ?? this.batchTimeoutMs),
     });
 
     if (!response.ok) {
@@ -294,60 +402,94 @@ export class OcrService {
       pageCount: data.page_count,
       processedPages: data.processed_pages,
       pages: data.pages,
+      // 响应 engine 是缓存路由键（R-24）：'deepseek'=至少一页最终文本来自在线（混合批也算）；
+      // 缺字段（旧版服务）→ 按 local 落桶
+      engine: data.engine === 'deepseek' ? 'deepseek' : 'local',
     };
   }
 
   /**
    * 分批 OCR 处理（大文件）
    *
-   * 使用 page_range 参数，每批只让 OCR 服务处理 40 页
-   * OCR 服务会在内部用 PyMuPDF 提取指定页面，再进行 OCR
+   * 使用 page_range 参数，每批只让 OCR 服务处理指定页数（档位决定：在线 200 / 本机 40）。
+   * 在线档多批并行（池=min(env 并发上限, 服务端上报并发)），本机档池=1 退化为串行。
    */
   private async ocrPdfBatched(
     buffer: Buffer,
     maxPages: number,
     onProgress?: (processed: number, total: number) => void | Promise<void>,
+    intent: 'auto' | 'local' = 'auto',
   ): Promise<OcrResult> {
-    const totalPages = await this.getPdfPageCount(buffer);
+    // 模式只决定三件事：批大小、批并发、单批超时。强制本机不探测、三件全本机档（裁定 6）。
+    const mode = intent === 'local'
+      ? { mode: 'local' as const, concurrency: 1 }
+      : await this.getOcrMode();
+    const engine = intent === 'local' ? 'local' as const : undefined;
+    const batchPages = mode.mode === 'online' ? this.onlineBatchPages : this.batchPages;
+    const poolSize = mode.mode === 'online' ? Math.min(this.onlineBatchConcurrency, mode.concurrency) : 1;
+    const batchTimeout = mode.mode === 'online' ? this.onlineBatchTimeoutMs : this.batchTimeoutMs;
+
+    const totalPages = await this.getPdfPageCount(buffer, engine);
     const effectivePages =
       maxPages > 0 ? Math.min(totalPages, maxPages) : totalPages;
-    const batches = Math.ceil(effectivePages / this.batchPages);
-    const allPages: Array<{ page: number; text: string }> = [];
+    const batches = Math.ceil(effectivePages / batchPages);
 
     // 页数探测完成即报总数（消费端可先渲染「x/y 页」分母）
     await onProgress?.(0, effectivePages);
 
     this.logger.log(
-      `Batch OCR: PDF has ${totalPages} pages, will process ${effectivePages} pages in ${batches} batches`,
+      `Batch OCR: PDF has ${totalPages} pages, will process ${effectivePages} pages in ${batches} batches (mode ${mode.mode}, pool ${poolSize})`,
     );
 
-    for (let batch = 0; batch < batches; batch++) {
-      const startPage = batch * this.batchPages + 1;
-      const endPage = Math.min((batch + 1) * this.batchPages, effectivePages);
-      const pageRange = `${startPage}-${endPage}`;
+    // 并行池（2026-11-30）：在线档多批并发；onProgress 抛错=协作式取消——立即停止派发新批、
+    // 在飞批结束后结果丢弃、整体以该错误拒绝；回调被 await，不留浮动 rejection（2026-11-09
+    // worker 进程崩溃实录）。任何一批最终失败 → 整体拒绝（与串行循环一致）。
+    const results: Array<OcrResult | null> = new Array(batches).fill(null);
+    let next = 0;
+    let completedPages = 0;
+    let cancelError: unknown = null;
+    const worker = async (): Promise<void> => {
+      while (next < batches && cancelError === null) {
+        const idx = next++;
+        const startPage = idx * batchPages + 1;
+        const endPage = Math.min((idx + 1) * batchPages, effectivePages);
+        const pageRange = `${startPage}-${endPage}`;
 
+        this.logger.log(
+          `Batch ${idx + 1}/${batches}: extracting pages ${pageRange}`,
+        );
+
+        const result = await this.ocrPdfBatchCached(
+          buffer,
+          endPage - startPage + 1,
+          pageRange,
+          idx + 1,
+          intent,
+          engine,
+          batchTimeout,
+        );
+        if (cancelError !== null) return; // 已取消：本批结果丢弃、不再报进度
+
+        results[idx] = result;
+        completedPages += result.processedPages;
+        try {
+          await onProgress?.(completedPages, effectivePages);
+        } catch (e) {
+          cancelError = e;
+          return;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: poolSize }, () => worker()));
+    if (cancelError !== null) throw cancelError;
+
+    // 并行完成乱序 → 按页序归位拼装
+    const allPages: Array<{ page: number; text: string }> = [];
+    for (let idx = 0; idx < batches; idx++) {
+      const startPage = idx * batchPages + 1;
+      allPages.push(...this.normalizeBatchPages(results[idx]!, startPage));
       this.logger.log(
-        `Batch ${batch + 1}/${batches}: extracting pages ${pageRange}`,
-      );
-
-      const result = await this.ocrOnce(
-        this.cacheKey('pdfbatch', buffer, endPage - startPage + 1, pageRange),
-        `batch ${pageRange}`,
-        () =>
-          this.ocrPdfBatchWithRetry(
-            buffer,
-            endPage - startPage + 1,
-            pageRange,
-            batch + 1,
-          ),
-      );
-
-      const pages = this.normalizeBatchPages(result, startPage);
-      allPages.push(...pages);
-      await onProgress?.(allPages.length, effectivePages);
-
-      this.logger.log(
-        `Batch ${batch + 1} complete: ${result.processedPages} pages, total accumulated: ${allPages.length}`,
+        `Batch ${idx + 1} complete: ${results[idx]!.processedPages} pages, total accumulated: ${allPages.length}`,
       );
     }
 
@@ -369,16 +511,46 @@ export class OcrService {
       pageCount: totalPages,
       processedPages: allPages.length,
       pages: allPages,
+      // 整文件结果的引擎归因同 R-24 口径：任一页来自在线即 deepseek——保证本机桶只含
+      // 「零在线产出」结果（裁定 6 缓存层保证的落点）
+      engine: results.some((r) => r?.engine === 'deepseek') ? 'deepseek' : 'local',
     };
   }
 
-  private async getPdfPageCount(buffer: Buffer): Promise<number> {
+  /** 单批：按意向读桶（auto=deepseek→local，local=仅 local）+ in-flight 按意向合并（互不复用）
+   *  + 按响应 engine 落桶 */
+  private ocrPdfBatchCached(
+    buffer: Buffer,
+    rangePages: number,
+    pageRange: string,
+    batchNumber: number,
+    intent: 'auto' | 'local',
+    engine: 'local' | undefined,
+    timeoutMs: number,
+  ): Promise<OcrResult> {
+    const localKey = this.cacheKey('pdfbatch', buffer, rangePages, pageRange, 'local');
+    const deepseekKey = this.cacheKey('pdfbatch', buffer, rangePages, pageRange, 'deepseek');
+    const readKeys = intent === 'local' ? [localKey] : [deepseekKey, localKey];
+    const inflightKey = intent === 'local' ? localKey : deepseekKey;
+    return this.ocrOnce(
+      inflightKey,
+      `batch ${pageRange}`,
+      readKeys,
+      (r) => this.cacheKey('pdfbatch', buffer, rangePages, pageRange, r.engine ?? 'local'),
+      () => this.ocrPdfBatchWithRetry(buffer, rangePages, pageRange, batchNumber, engine, timeoutMs),
+    );
+  }
+
+  private async getPdfPageCount(buffer: Buffer, engine?: 'local'): Promise<number> {
     // max_pages=0 且无 page_range：服务端零 OCR 早返回页数（原实现 OCR 第 1 页纯浪费）。
-    // ocrOnce 并发合并：重复上传不重复探测。
+    // ocrOnce 并发合并：重复上传不重复探测；探测键不分引擎（R-23：页数与引擎无关，所有调用方共用）。
+    const probeKey = this.cacheKey('probe', buffer);
     const probe = await this.ocrOnce(
-      this.cacheKey('probe', buffer),
+      probeKey,
       'probe',
-      () => this.probeWithRetry(buffer),
+      [probeKey],
+      () => probeKey,
+      () => this.probeWithRetry(buffer, engine),
     );
     if (!probe.pageCount || probe.pageCount < 1) {
       throw new ServiceUnavailableException(
@@ -388,12 +560,13 @@ export class OcrService {
     return probe.pageCount;
   }
 
-  /** 页数探测带重试（与批处理同权重：BATCH_RETRIES/RETRY_DELAY_MS） */
-  private async probeWithRetry(buffer: Buffer): Promise<OcrResult> {
+  /** 页数探测带重试（与批处理同权重：BATCH_RETRIES/RETRY_DELAY_MS）。
+   *  超时恒本机档 OCR_BATCH_TIMEOUT_MS——页数请求是轻量零 OCR 调用，与档位无关（R-22 只管识别批）。 */
+  private async probeWithRetry(buffer: Buffer, engine?: 'local'): Promise<OcrResult> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= this.batchRetries; attempt++) {
       try {
-        return await this.ocrPdfSingle(buffer, 0, null);
+        return await this.ocrPdfSingle(buffer, 0, null, engine);
       } catch (error) {
         lastError = error;
         this.logger.warn(
@@ -412,11 +585,13 @@ export class OcrService {
     maxPages: number,
     pageRange: string,
     batchNumber: number,
+    engine?: 'local',
+    timeoutMs?: number,
   ): Promise<OcrResult> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= this.batchRetries; attempt++) {
       try {
-        return await this.ocrPdfSingle(buffer, maxPages, pageRange);
+        return await this.ocrPdfSingle(buffer, maxPages, pageRange, engine, timeoutMs);
       } catch (error) {
         lastError = error;
         this.logger.warn(
@@ -475,7 +650,9 @@ export class OcrService {
     mimeType: string,
     filename: string,
   ): Promise<OcrResult> {
-    const key = this.cacheKey('img', buffer);
+    // 恒本机（2026-11-30 裁定：单页图片不走在线——本机单页 0.9s 快于在线 4.4s 且免费）：
+    // 不探测模式、请求不带 engine 字段、engine 段写死 local
+    const key = this.cacheKey('img', buffer, 0, null, 'local');
     const cached = await this.cacheGet(key);
     if (cached) {
       this.logger.log('OCR cache hit (img)');

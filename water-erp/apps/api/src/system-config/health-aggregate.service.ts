@@ -4,7 +4,7 @@ import { Job, Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import { OcrService } from '../local-ai/ocr.service';
+import { OcrService, OcrOnlineMode } from '../local-ai/ocr.service';
 import { QUEUE_NAMES } from '../ai-bid-analysis/queues/queue.module';
 import { dayKey, METRICS_KEYS, minuteKey } from '../metrics/metrics-keys.util';
 import { readWorkerHeartbeat } from '../metrics/worker-heartbeat.util';
@@ -22,7 +22,7 @@ export type HealthReport = {
     db: { ok: boolean; latencyMs: number; error?: string; activeConns: number; maxConns: number; sizeBytes: number; product: string; versionRaw: string };
     redis: { ok: boolean; latencyMs: number; error?: string; usedMemoryBytes: number; clients: number; uptimeSec: number };
     minio: { ok: boolean; latencyMs: number; error?: string };
-    ocr: { ok: boolean; upCount: number; total: number; replicas: Array<{ url: string; ok: boolean; latencyMs: number }> };
+    ocr: { ok: boolean; upCount: number; total: number; replicas: Awaited<ReturnType<OcrService['probeReplicas']>>; online?: OcrOnlineMode };
   };
   api24h: { total: number; errors: number; errorRate: number; p95ms: number; series: Array<{ hour: string; total: number; errors: number }> };
   /** label：这条路由「是哪个功能在做什么」的中文说法；看不出是哪个功能时为 null（2026-11-30 文案裁定） */
@@ -162,7 +162,7 @@ export class HealthAggregateService {
                (SELECT version()) AS "version"`),
       this.timed(() => this.redis.ping().then(() => this.redis.info())),
       this.timed(() => this.storage.ensureBucket()),
-      this.ocr.probeReplicas().catch(() => [] as Array<{ url: string; ok: boolean; latencyMs: number }>),
+      this.ocr.probeReplicas().catch(() => [] as Awaited<ReturnType<OcrService['probeReplicas']>>),
       this.apiMetrics(), this.topErrors(), this.topSlow(),
       this.queueSnapshot(this.tenderQueue), this.queueSnapshot(this.bidderQueue),
       readWorkerHeartbeat(this.redis).catch(() => ({ alive: false, count: 0, lastBeatAgoSec: null })),
@@ -189,6 +189,9 @@ export class HealthAggregateService {
         ocr: {
           ok: replicas.some((r) => r.ok), upCount: replicas.filter((r) => r.ok).length,
           total: replicas.length, replicas,
+          // 在线档位透传（2026-11-30）：取第一个 ok 且带 online 段的副本——与卡片探活
+          // find((r) => r.ok) 同一副本，状态行与延迟徽标说同一个副本
+          online: replicas.find((r) => r.ok && r.online)?.online,
         },
       },
       api24h: api,
