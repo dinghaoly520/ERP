@@ -13,6 +13,7 @@ import pymupdf
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import online_ocr  # noqa: E402
 from online_ocr import (  # noqa: E402
     DEFAULT_DEGRADED_CONCURRENCY,
     DEFAULT_FULL_CONCURRENCY,
@@ -1198,6 +1199,33 @@ class OnlineClientTest(unittest.TestCase):
         # 同批既有 429 又有 5xx：记的是 unavailable（降得深），档位停在 degraded（一批只记一次）
         for fragment in ("shards=4", "在线份数", "pages=2", "failed=2", "degrade=unavailable", "level=degraded"):
             self.assertIn(fragment, output[0])
+
+    # ── Task 3 §5 第 5 项：连接阶段单独超时 ───────────────────────────────────────
+
+    def test_connect_stage_has_its_own_timeout(self):
+        # 连接建立阶段单独 15 秒（连接卡住时不等单份总超时）；读 / 写 / 取连接仍是单份总超时
+        client = make_client(FakeEndpoint(), timeout_s=90)
+        timeout = client._http.timeout
+        asyncio.run(client.aclose())
+        self.assertEqual((timeout.connect, timeout.read, timeout.write, timeout.pool), (15.0, 90.0, 90.0, 90.0))
+        self.assertEqual(online_ocr.CONNECT_TIMEOUT_S, 15.0)
+
+    def test_connect_timeout_is_a_transport_error_not_a_timed_out_shard(self):
+        # 连接阶段超时抛 httpx.ConnectTimeout（属 HTTPError）：按传输错误归入 unavailable、照常降档，不记 timed_out
+        async def scenario():
+            endpoint = FakeEndpoint({"shard-0000-0000.pdf": raises(httpx.ConnectTimeout("timed out"))})
+            client = make_client(endpoint, shard_max_pages=1)
+            try:
+                result = await client.recognize_pdf(marker_pdf(1))
+            finally:
+                await client.aclose()
+            return client, result
+
+        client, result = asyncio.run(scenario())
+        self.assertEqual(failed_ranges(result), [(0, 0, "unavailable")])
+        self.assertNotIn("timed_out", result.failed[0])
+        self.assertIn("ConnectTimeout", result.failed[0]["detail"])
+        self.assertEqual((client.state.level, client.state.inflight), ("degraded", 0))
 
 
 # ── 复读页补救：纯函数 ───────────────────────────────────────────────────────────

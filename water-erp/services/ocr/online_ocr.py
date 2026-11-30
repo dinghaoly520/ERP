@@ -6,7 +6,9 @@
 - 分片：每份 ≤ shard_max_mb MiB 且 ≤ shard_max_pages 页（split_shards 纯函数）。
 - 并发：按 DegradeState 当前档位放行——full→full_concurrency、degraded→degraded_concurrency、
   local→0（一份都不发）。每次取额度重读档位：降档后排队的份按新档位走，已在飞的不打断。
-- 单份总超时 240s（服务端上限 180s；客户端多等一会拿到确定结果）。
+- 单份总超时 240s（服务端上限 180s；客户端多等一会拿到确定结果）；连接建立阶段单独 15s
+  （`CONNECT_TIMEOUT_S`）——生产网络对 DeepSeek 节点有过间歇拒连/超时，连接卡住时 15 秒内失败，
+  不等操作系统一两百秒后才报错（`httpx.ConnectTimeout` 属传输错误 → unavailable，不记 timed_out）。
 - 失败分级：HTTP 429 → rate_limit（只降一档到 degraded）；传输错/超时/5xx/401/403 →
   unavailable（降档）；其它 4xx（400 多余字段、413 超体积）与畸形 2xx/缺页 2xx → unavailable 但不计入降级。
 - 降级按批记（R-9）：份内失败不记降级，recognize_pdf 在**批结束**时至多记一次——同批有多份
@@ -41,6 +43,8 @@ DEFAULT_SHARD_MAX_MB = 40
 DEFAULT_SHARD_MAX_PAGES = 200
 # 单份总超时：服务端单请求上限 180s，客户端多等一截拿到确定结果（成功/失败），而不是悬挂
 SHARD_TIMEOUT_S = 240.0
+# 连接建立阶段单独超时：连接、读、写原本共用单份总超时；连接卡住时 15 秒内失败，不等操作系统一两百秒后才报错
+CONNECT_TIMEOUT_S = 15.0
 # 端点只收两个字段：purpose 与 file，多一个字段即 400
 OCR_PURPOSE = "text_recognition"
 # 复读页补救：版面识别重发的用途；PNG 重发渲染分辨率；补救请求并发上限（主批 12 + 3 = 账号上限 15）
@@ -187,7 +191,8 @@ class RecognizeResult:
     failed：失败区间 [{first, last, kind, detail, ...}]，first/last 是该区间覆盖的文档页号（闭区间）——
     2xx 却少页时按连续缺页段合并，故一条不一定是一整份。调用方补缺页用的两个附加字段（R-16）：
     kind == 'rate_limit' 的条目带 retry_after（Retry-After 是纯数字时为其秒数 float，缺失/HTTP-Date 为 None）；
-    单份超时的条目带 timed_out=True（补发无益，调用方直接落本机）。
+    等满单份总超时的条目带 timed_out=True（补发无益，调用方直接落本机）；连接阶段超时（ConnectTimeout）
+    与其它传输错误一样不带。
     单份失败不丢弃其它份的结果。
     """
 
@@ -380,7 +385,8 @@ class OnlineOcrClient:
             transport if transport is not None else httpx.AsyncHTTPTransport(trust_env=False)
         )
         self._http = httpx.AsyncClient(
-            transport=self._transport, trust_env=False, timeout=httpx.Timeout(self._timeout_s)
+            transport=self._transport, trust_env=False,
+            timeout=httpx.Timeout(self._timeout_s, connect=CONNECT_TIMEOUT_S),
         )
 
     async def _post_ocr(self, purpose: str, filename: str, data: bytes, content_type: str) -> httpx.Response:
