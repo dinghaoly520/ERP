@@ -384,7 +384,7 @@ curl localhost:8110/health
 > **在线识别的生产前置项（2026-11-30 起；五条均未验证，是上线闸门，不是已完成事项）**：
 > 1. OCR 容器出网到 `https://api.deepseek.com/v1/tools/ocr` 可达（生产出口有过拒连事件）；客户端直连、不读环境里的代理变量（§3.4）。
 > 2. 生产上行带宽实测（本机直连 9–23 MB/s；生产未量）。
-> 3. 重建 `erp-ocr` 镜像（本目录 `Dockerfile` 构建，须含 `online_ocr.py` 与 `httpx`），换新 tag 并设 `OCR_TAG`；API 侧本批也改了（在线分档、缓存分桶），`api` 与 `ai-worker` 镜像同批重建，且**先部署 OCR、再部署 API**（API 会读 `/health` 的 `online` 段，旧版 OCR 服务没有这一段——API 按本机档处理，不会出错，只是在线不生效）。开关留到两边都是新版本之后再打开——旧版 API 不会带 `engine=local`（知识库后台解析也会走在线），且它的单批超时缺省 300 秒、批 40 页，对不上在线分支「在线单份最长 240 秒 + 回落本机补识别」的耗时，端点迟迟不应答时单批可能超时。
+> 3. 重建 OCR 镜像（本目录 `Dockerfile` 构建，仓库编排里名为 `water-erp-ocr`，须含 `online_ocr.py` 与 `httpx`；生产侧镜像名以部署目录为准），换新 tag 并设 `OCR_TAG`；API 侧本批也改了（在线分档、缓存分桶），`api` 与 `ai-worker` 镜像同批重建，且**先部署 OCR、再部署 API**（API 会读 `/health` 的 `online` 段，旧版 OCR 服务没有这一段——API 按本机档处理，不会出错，只是在线不生效）。开关留到两边都是新版本之后再打开——旧版 API 不会带 `engine=local`（知识库后台解析也会走在线），且它的单批超时缺省 300 秒、批 40 页，对不上在线分支「在线单份最长 240 秒 + 回落本机补识别」的耗时，端点迟迟不应答时单批可能超时。
 > 4. 部署目录的 compose 插值文件里设 `OCR_ONLINE_ENABLED=1` 与 `DEEPSEEK_API_KEY`，并把 `docker-compose.ocr.yml` 的在线条目（`ocr.environment` 末尾八项）回灌到生产侧的 compose 覆盖层——生产容器不读 `services/ocr/.env`，条目不在覆盖层里就开不了。
 > 5. 部署后冒烟：开关关、开两态各验一次（`/health` 的 `online` 段、小标书 `/ocr` 响应的 `engine`、健康页卡片副行）。
 
