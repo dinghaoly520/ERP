@@ -4,6 +4,7 @@
  * （本地→MinIO 副本），recreate 后引用流程复活；双失仍 404 SOURCE_NOT_FOUND。
  */
 import { validateSync } from 'class-validator';
+import { PassThrough, Readable } from 'node:stream';
 import { AddAnnouncementAttachmentDto } from './dto/add-attachment.dto';
 import { AnnouncementAttachmentService } from './announcement-attachment.service';
 import { AttachFromObjectDto } from './dto/attach-from-object.dto';
@@ -262,5 +263,101 @@ describe('AnnouncementAttachmentService.remove — 只在文件确属这条挂�
   it('挂载不存在 → 404 NOT_FOUND', async () => {
     const { svc } = buildService();
     await expect(svc.remove('nope')).rejects.toMatchObject({ status: 404, response: { code: 'NOT_FOUND' } });
+  });
+});
+
+describe('AnnouncementAttachmentService.stream — 按文件头识别（审计第 5 处）', () => {
+  const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n');
+  const HTML = Buffer.from('<!DOCTYPE html><html><script>alert(1)</script></html>');
+  const SVG = Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  const DOCX = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('[Content_Types].xml'), Buffer.from('word/document.xml')]);
+  const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const statObject = minioClient.statObject as jest.Mock;
+  const getPartialObject = minioClient.getPartialObject as jest.Mock;
+  const getObject = minioClient.getObject as jest.Mock;
+
+  const LIVE_ANNOUNCEMENT = { id: 'ann-1', status: 'PUBLISHED', publicityEnd: null, dataClass: null, relatedProjectCode: null, metadata: {} };
+
+  /** 造一条已发布公告上的附件并下载；realSize 是对象存储里对象的真实大小 */
+  const serve = async (fileAsset: Record<string, unknown>, content: Buffer, realSize = content.length) => {
+    const { svc, prisma } = buildService();
+    prisma.announcementAttachment.findUnique.mockResolvedValue({ id: 'aa-1', fileAsset, announcement: LIVE_ANNOUNCEMENT });
+    statObject.mockResolvedValue({ size: realSize });
+    getPartialObject.mockResolvedValue(Readable.from([content]));
+    getObject.mockResolvedValue(Readable.from([content]));
+    const res = Object.assign(new PassThrough(), { setHeader: jest.fn() });
+    res.resume();
+    await svc.stream('aa-1', res, undefined);
+    return res;
+  };
+
+  beforeEach(() => {
+    [statObject, getPartialObject, getObject].forEach((mock) => mock.mockReset());
+  });
+
+  it('内容是 PDF → 内联打开；类型取识别结果，长度取对象实际大小而不是行内的 size', async () => {
+    const res = await serve({ id: 'fa-1', key: 'uploads/x.pdf', originalName: '附件.pdf', mimeType: 'application/pdf', size: 1 }, PDF);
+    expect(getPartialObject).toHaveBeenCalledWith('test-bucket', 'uploads/x.pdf', 0, PDF.length);
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/pdf');
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', 'inline; filename="%E9%99%84%E4%BB%B6.pdf"');
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Length', String(PDF.length));
+    expect(res.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+  });
+
+  it('行内自报的类型不可信：声明 octet-stream、内容是 PDF → 照样内联打开', async () => {
+    const res = await serve({ id: 'fa-1', key: 'k', originalName: 'a.pdf', mimeType: 'application/octet-stream', size: PDF.length }, PDF);
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/pdf');
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', expect.stringMatching(/^inline;/));
+  });
+
+  it.each([
+    ['自报 text/html 的 HTML', 'text/html', 'evil.pdf', HTML],
+    ['自报 image/svg+xml 的 SVG', 'image/svg+xml', 'evil.svg', SVG],
+    ['自报 application/pdf 的 HTML', 'application/pdf', 'evil.pdf', HTML],
+    ['Word 文档', DOCX_MIME, '文件.docx', DOCX],
+  ])('%s → 按附件下载', async (_name, declared, originalName, content) => {
+    const res = await serve({ id: 'fa-1', key: 'k', originalName, mimeType: declared, size: content.length }, content);
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/octet-stream');
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
+    expect(res.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+  });
+
+  it('只取文件头 4KB 来识别：大文件不会整个读进内存', async () => {
+    await serve({ id: 'fa-1', key: 'k', originalName: '大.pdf', mimeType: 'application/pdf', size: 99 }, PDF, 99 * 1024 * 1024);
+    expect(getPartialObject).toHaveBeenCalledWith('test-bucket', 'k', 0, 4096);
+  });
+
+  it('空文件：不取文件头，按附件下发、长度 0', async () => {
+    const res = await serve({ id: 'fa-1', key: 'k', originalName: '空.pdf', mimeType: 'application/pdf', size: 0 }, PDF, 0);
+    expect(getPartialObject).not.toHaveBeenCalled();
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/octet-stream');
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Length', '0');
+  });
+
+  it('对象已不在存储里 → 404 FILE_MISSING：不写任何响应头、不取对象', async () => {
+    const { svc, prisma } = buildService();
+    prisma.announcementAttachment.findUnique.mockResolvedValue({
+      id: 'aa-1',
+      fileAsset: { id: 'fa-1', key: 'gone.pdf', originalName: 'gone.pdf', mimeType: 'application/pdf', size: 5 },
+      announcement: LIVE_ANNOUNCEMENT,
+    });
+    statObject.mockRejectedValue(Object.assign(new Error('The specified key does not exist.'), { code: 'NoSuchKey' }));
+    const res = Object.assign(new PassThrough(), { setHeader: jest.fn() });
+    await expect(svc.stream('aa-1', res, undefined)).rejects.toMatchObject({ status: 404, response: { code: 'FILE_MISSING' } });
+    expect(res.setHeader).not.toHaveBeenCalled();
+    expect(getPartialObject).not.toHaveBeenCalled();
+    expect(getObject).not.toHaveBeenCalled();
+  });
+
+  it('公告已下线：可见性闸门在前，不碰对象存储（既有口径）', async () => {
+    const { svc, prisma } = buildService();
+    prisma.announcementAttachment.findUnique.mockResolvedValue({
+      id: 'aa-1',
+      fileAsset: { id: 'fa-1', key: 'k', originalName: 'a.pdf', mimeType: 'application/pdf', size: PDF.length },
+      announcement: { ...LIVE_ANNOUNCEMENT, status: 'ARCHIVED' },
+    });
+    const res = Object.assign(new PassThrough(), { setHeader: jest.fn() });
+    await expect(svc.stream('aa-1', res, undefined)).rejects.toMatchObject({ response: { code: 'OFFLINED' } });
+    expect(statObject).not.toHaveBeenCalled();
   });
 });

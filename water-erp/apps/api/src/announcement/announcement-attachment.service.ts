@@ -5,6 +5,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PUBLIC_VISIBLE_CLASSES } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
+import { detectMimeByMagic } from '../upload/file-content-policy';
+import { streamToBuffer } from './bid-document.crypto';
 import { ATTACHMENT_ASSET_CATEGORY, hasOtherReferences, isAssetAdoptable } from './attachment-adoption.util';
 import type { AssetReferenceCounts } from './attachment-adoption.util';
 
@@ -17,6 +19,10 @@ import type { AssetReferenceCounts } from './attachment-adoption.util';
  * 回流包/专家留痕等）由此天然全拒——挡「读得到但不该公开」的复制挂公告披露链。
  */
 const ALLOWED_SOURCE_PREFIXES = ['project-management/'];
+/** 下载时允许在浏览器里直接打开的类型——只认按文件头识别出的结果 */
+const PUBLIC_INLINE_MIME_TYPES: ReadonlySet<string> = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const SNIFF_BYTES = 4096;
+
 
 @Injectable()
 export class AnnouncementAttachmentService {
@@ -229,9 +235,24 @@ export class AnnouncementAttachmentService {
     if (!att) throw new NotFoundException({ error: '附件不存在', code: 'NOT_FOUND' });
     await this.assertDownloadable(att.announcement, user);
     const fa = att.fileAsset;
-    res.setHeader('Content-Type', fa.mimeType);
-    res.setHeader('Content-Length', String(fa.size));
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(fa.originalName)}"`);
+    // 长度取对象实际大小：存量行的 size 曾取自请求，与对象不符会让下载被截断或挂起
+    const stat = await minioClient.statObject(MINIO_BUCKET, fa.key).catch((e: { code?: string }) => {
+      if (e?.code === 'NoSuchKey' || e?.code === 'NotFound') {
+        throw new NotFoundException({ error: '附件文件不存在', code: 'FILE_MISSING' });
+      }
+      throw e;
+    });
+    const size = Number(stat.size ?? 0);
+    const head = size > 0
+      ? await streamToBuffer(await minioClient.getPartialObject(MINIO_BUCKET, fa.key, 0, Math.min(SNIFF_BYTES, size)))
+      : Buffer.alloc(0);
+    // 类型只认文件头：行内的 mimeType 是上传时的自报，存量行可能把网页脚本存成了「PDF」
+    const detected = detectMimeByMagic(head);
+    const inlineType = detected && PUBLIC_INLINE_MIME_TYPES.has(detected) ? detected : null;
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', inlineType ?? 'application/octet-stream');
+    res.setHeader('Content-Length', String(size));
+    res.setHeader('Content-Disposition', `${inlineType ? 'inline' : 'attachment'}; filename="${encodeURIComponent(fa.originalName)}"`);
     const stream = await minioClient.getObject(MINIO_BUCKET, fa.key);
     stream.pipe(res);
     return stream;
