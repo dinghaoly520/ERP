@@ -3,7 +3,8 @@ import { Type } from 'class-transformer';
 
 /** 发布入参（2026-11-30 spec §4）：三张表的行；只声明表格列——whitelist 自动剥除 id / archived / steps / isTemporary。
  *  字符串列上限放宽到 4000，指标库长度由完备性检查判定（超长=未完备项，不是 400）；
- *  数值列用 @Allow 放行任意标量（空串=未填写），类型由完备性检查判定。 */
+ *  数值列用 @Allow 放行任意标量（空串=未填写），类型由完备性检查判定。
+ *  三表必填、不给默认值（= [] 会让缺键在 transform 后通过 @IsArray，把空表发布出去）：缺键 → 400。 */
 
 const MAX_ROWS = 20_000;
 
@@ -50,13 +51,13 @@ export class SasacPublishDto {
   @IsOptional() @IsString() @MaxLength(64) companyId?: string;
 
   @IsArray() @ArrayMaxSize(MAX_ROWS) @ValidateNested({ each: true }) @Type(() => SasacProjectRowDto)
-  projects: SasacProjectRowDto[] = [];
+  projects!: SasacProjectRowDto[];
 
   @IsArray() @ArrayMaxSize(MAX_ROWS) @ValidateNested({ each: true }) @Type(() => SasacSupplierRowDto)
-  suppliers: SasacSupplierRowDto[] = [];
+  suppliers!: SasacSupplierRowDto[];
 
   @IsArray() @ArrayMaxSize(MAX_ROWS) @ValidateNested({ each: true }) @Type(() => SasacOrgTreeRowDto)
-  orgTree: SasacOrgTreeRowDto[] = [];
+  orgTree!: SasacOrgTreeRowDto[];
 }
 
 export class SasacPublishConfirmDto extends SasacPublishDto {
