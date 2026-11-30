@@ -1884,13 +1884,13 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                 <span>专家「{manualFor.expertName}」未能拍摄留档照，请<span className="font-semibold text-[var(--warning)]">现场核对其身份证件后</span>确认签到。</span>
                 <HelpTip text="确认操作将记入监督日志，并在签字包中披露。" className="mt-px shrink-0" />
               </p>
-              <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">降级理由（必填）</label>
+              <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">无法拍照的原因（必填）</label>
               <textarea
                 value={manualReason}
                 onChange={(e) => setManualReason(e.target.value)}
                 maxLength={200}
                 rows={2}
-                placeholder="如：摄像头故障 / 驱动异常……"
+                placeholder="如：摄像头故障、驱动异常"
                 className="workbench-input w-full resize-none"
               />
               <label className="mb-1.5 mt-4 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">核验证件类型（可选）</label>

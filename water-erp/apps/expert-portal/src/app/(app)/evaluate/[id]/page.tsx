@@ -1122,7 +1122,7 @@ export default function ExpertEvaluatePage() {
     const opened = await openExpertUkey(pin);
     // 软证书轨（mock）才支持创建；真 CA U盾（vendor）证书由 CA 签发，无创建语义
     if (!(opened.adapter instanceof MockUKeyAdapter)) {
-      throw new Error('真 CA U盾不支持创建平台自签软证书——专家证书请使用软证书轨道（拔出 U盾或关闭 U盾驱动服务后重试）');
+      throw new Error('检测到已插入 CA 签发的 U 盾：这种证书由 CA 提供，平台不能代为创建。请联系管理员处理；如需改用平台签发的签名证书，请拔出 U 盾后重试。');
     }
     // B1：证书 CN 沿用名册名（BidExpert.expertName）——本页拿不到 user.displayName
     // （后端 getProject 已剥离 myExpertRecord.user），后端 bindCert 已放宽为
@@ -2725,8 +2725,8 @@ export default function ExpertEvaluatePage() {
           busy={esignBusy}
           title={esignPinMode === 'create' ? '创建签名证书并签署' : '电子签署评标报告'}
           subtitle={esignPinMode === 'create'
-            ? '首次签署将创建平台自签 SM2 软证书，请设置证书口令（口令仅本次使用，不落盘，请牢记）'
-            : '请输入证书口令解锁数字证书，完成评标报告 SM2 签名'}
+            ? '第一次签署需要先创建一个电子签名证书。请设置证书口令（口令不会保存，请牢记）'
+            : '请输入证书口令，解锁您的数字证书，给评标报告签名'}
           confirmText={esignPinMode === 'create' ? '创建并签署' : '解锁并签署'}
           onClose={() => setEsignPinOpen(false)}
           onSubmit={handleEsignPinSubmit}

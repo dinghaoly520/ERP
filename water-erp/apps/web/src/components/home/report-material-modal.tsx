@@ -303,7 +303,7 @@ export function ReportMaterialModal({ open, onClose, data, companyId, currentUse
   const peak = S.reduce((m, t) => (t.amount > m.amount ? t : m), S[0] ?? { label: '—', amount: 0, count: 0 } as never);
   const lastActive = [...S].reverse().find(t => t.count > 0);
   const trendNote = S.length
-    ? `区间共 ${S.length} 个统计桶、采购 ${s.totalCount} 项、成交金额合计 ${totalAmount.toFixed(1)} 万元。成交金额峰值出现在 ${peak.label}（${peak.amount.toFixed(1)} 万元）；最近有采购活动的月份为 ${lastActive?.label ?? '—'}。副带柱体上行为立项节点、下行为归档节点，虚线阶梯为在执行净值（累计立项减累计归档）。`
+    ? `区间内有采购活动的共 ${S.length} 天，采购 ${s.totalCount} 项，成交金额合计 ${totalAmount.toFixed(1)} 万元。成交金额最多的一天是 ${peak.label}（${peak.amount.toFixed(1)} 万元）；最近一次采购在 ${lastActive?.label ?? '—'}。图中曲线是每天的成交金额；下方的短柱向上表示当天立项的项目数、向下表示当天归档的项目数，阶梯虚线是当时还在进行的项目数（累计立项减累计归档）。`
     : '区间内暂无采购活动。';
   const dimStats = isGroupView ? data.companyStats : data.departmentStats;
   const deptTop = dimStats[0];

@@ -141,8 +141,8 @@ export function ReportStep({ report, busy, onConfirmReport, evaluationOverdue = 
             <div className="min-w-0">
               <div className="text-sm font-bold text-[var(--foreground)]">评标报告电子签署</div>
               <div className="mt-0.5 text-xs leading-relaxed text-[var(--muted-foreground)]">
-                {esign.state === 'need-cert' && '尚未绑定数字证书——首次签署将创建平台自签 SM2 软证书（请设置并牢记证书口令）'}
-                {esign.state === 'ready' && '使用本人数字证书（SM2/SM3）对评标报告签名，签署后不可撤销'}
+                {esign.state === 'need-cert' && '还没有绑定数字证书——第一次签署时会为您创建一个电子签名证书（需要设置证书口令，请牢记）'}
+                {esign.state === 'ready' && '用本人的数字证书给评标报告签名，签署后不可撤销'}
                 {esign.state === 'wait-packet' && '签字包尚未生成——请等待主持人生成评标签字包后再签署'}
                 {esign.state === 'done-or-registered' && '已完成签署（或已登记纸质签署），以现场签字登记为准'}
               </div>

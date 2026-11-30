@@ -102,7 +102,7 @@ export async function fetchProgressInsightCache(
 
   const response = await apiFetch(url, { credentials: "include" });
   if (!response.ok) {
-    throw await toApiError(response, "加载进度洞察缓存失败");
+    throw await toApiError(response, "加载进度洞察失败");
   }
   return response.json();
 }

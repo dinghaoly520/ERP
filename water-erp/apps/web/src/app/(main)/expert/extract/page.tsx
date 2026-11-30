@@ -3572,7 +3572,7 @@ export function ExpertExtractPage({
                     selected={quotaSpecsOf(q)}
                     onChange={list => setAltQuotas(prev => prev!.map((x, i) => i === qi ? { ...x, specialties: list } : x))}
                     placeholder="专业不限"
-                    title="专业（可多选，相近专业并桶）：清空=专业不限"
+                    title="专业（可多选，名额按所选的几个专业合并计算）；清空表示专业不限"
                   />
                   <div className="flex items-center gap-1">
                     <button onClick={() => setAltQuotas(prev => prev!.map((x, i) => i === qi ? { ...x, count: x.count > 0 ? x.count - 1 : 0 } : x))} className="neu-btn-xs">−</button>
@@ -3633,7 +3633,7 @@ export function ExpertExtractPage({
                     selected={quotaSpecsOf(q)}
                     onChange={list => updateDraft({ quotas: reDraft.quotas.map((x, i) => i === qi ? { ...x, specialties: list } : x) })}
                     placeholder="选择专业"
-                    title="专业（可多选，相近专业并桶）"
+                    title="专业（可多选，名额按所选的几个专业合并计算）"
                   />
                   <div className="flex items-center gap-1">
                     <button onClick={() => updateDraft({ quotas: reDraft.quotas.map((x, i) => i === qi ? { ...x, count: x.count > 0 ? x.count - 1 : 0 } : x) })} className="neu-btn-xs">−</button>

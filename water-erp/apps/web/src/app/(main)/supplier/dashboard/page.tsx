@@ -65,7 +65,7 @@ function deriveInsights(
       type: 'info',
       title: `可用 ${approved} 家，非活跃 ${inactive} 家（${inactivePct.toFixed(0)}%）`,
       body: `资源池规模 ${total} 家，已入库 ${approved} 家处于正常运营状态。${pending > 0 ? `${pending} 家新注册待审批——建议尽快处理避免积压。` : '无待审核积压。'}`,
-      suggestion: `${pending > 10 ? `优先处理待审核队列。` : '可发起新供应商招募扩大资源池规模。'}`,
+      suggestion: `${pending > 10 ? `先处理待审核的新注册供应商，避免积压。` : '可发起新供应商招募扩大资源池规模。'}`,
     });
   }
 
