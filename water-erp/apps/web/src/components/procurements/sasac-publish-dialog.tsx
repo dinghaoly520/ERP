@@ -54,15 +54,16 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
     setError(null);
     try {
       const r = await publishSasac({ ...scope, confirmIncomplete: (check?.incompleteCount ?? 0) > 0 });
-      setPublished(r);
       onPublished(r);
+      setPublished(r);
       toast.success(`已发布 v${r.version}`);
-      await loadPublished();
       setPhase("published");
     } catch (e) {
       setError(e instanceof Error ? e.message : "发布失败");
       setPhase("confirm");
+      return;
     }
+    await loadPublished().catch(() => setError("接口信息加载失败"));
   };
 
   const generateCredential = async () => {
@@ -153,6 +154,9 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
           <div className="text-sm text-[var(--foreground)]">
             已发布 <span className="font-semibold text-[var(--accent)]">v{published?.version}</span> · {published ? formatPublishedAt(published.publishedAt) : ""}
           </div>
+          {error && (
+            <div className="mt-3 rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>
+          )}
           <KV label="接口地址" value={baseUrl} />
           <KV label="AppKey" value={appKey ?? ""} />
           {secret !== null && <KV label="AppSecret" value={secret} />}
