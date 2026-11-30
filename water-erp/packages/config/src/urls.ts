@@ -1,7 +1,8 @@
 import { PORTS, type AppName } from './ports';
 import { PORTAL_DOMAINS, inDomainFamily } from './domains';
 
-/** API 服务 origin —— 各门户 next.config rewrites / middleware 代理目标的唯一来源。
+/** API 服务 origin —— 各门户转发 `/api`、`/socket.io` 的目标地址唯一来源（proxy.ts、next.config rewrites、
+ *  src/app/api/[...path]/route.ts 都取这里）。
  *  环境变量 API_ORIGIN 可覆盖（生产指向真实后端域名）；默认本地端口（PORTS.api）。
  *  2026-08 审计 D：此前 7 个 next.config + vite + proxy.ts 各自硬编码 localhost:4001。 */
 export function apiOrigin(): string {

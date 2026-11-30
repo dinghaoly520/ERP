@@ -5,8 +5,8 @@ import { api } from '@/lib/api';
  *
  * 复用 `lib/api.ts` 的 fetch 封装：自带 `credentials: 'include'` 与
  * `X-Portal: 'bid'` 头（O9：原注释写 'web'，auth port-roles 迁移后的残留），
- * `/api` 前缀由 next.config rewrites 转发至
- * `apiOrigin()`（env `API_ORIGIN` 可覆盖，默认 `http://localhost:4001`）。失败时抛 `ApiError`（含 status/code）。
+ * `/api` 前缀由门户自己的转发带到接口（`src/app/api/[...path]/route.ts`，2026-11-30 起取代
+ * next.config rewrite；env `API_ORIGIN` 可覆盖，默认本机回环的 :4001）。失败时抛 `ApiError`（含 status/code）。
  *
  * 对应后端 `apps/api/src/opening-hall/opening-hall.controller.ts`。
  */

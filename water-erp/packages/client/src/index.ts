@@ -37,7 +37,7 @@ export class ApiError extends Error {
 export interface ApiClientOptions {
   /** 门户标识，注入 X-Portal 头（后端 cookie 命名空间与端口-角色校验依据） */
   portal: string;
-  /** API 基址；默认 '/api'（各 Next 门户经 rewrites/middleware 代理到 :4001） */
+  /** API 基址；默认 '/api'（各 Next 门户经自身的代理或转发带到 :4001） */
   baseUrl?: string;
   /**
    * 401 回调（通常是跳转登录页）。仅浏览器端触发；SSR 下由调用方 catch ApiError。
