@@ -139,6 +139,20 @@ describe('历史数据导入（台账向导）后端', () => {
       expect(llm.chatJson).not.toHaveBeenCalled();
     });
 
+    it('multipart 中文文件名 latin1 乱码归一（2026-11-30 生产实录：识别来源全乱码）', async () => {
+      const { service, llm, documentParser } = makeService();
+      documentParser.parse.mockResolvedValue('有内容的文本');
+      llm.chatJson.mockResolvedValue({});
+      const cleanName = '15、钻机购销合同（E202604062）.pdf';
+      const mangled = Buffer.from(cleanName, 'utf8').toString('latin1');
+
+      const { taskId } = await service.startImportExtract([mkFile(mangled)]);
+      await awaitTask(service, taskId);
+
+      const snapshot = service.getImportExtract(taskId) as { sources?: string[] };
+      expect(snapshot.sources).toEqual([cleanName]);
+    });
+
     it('未知/过期任务 404', async () => {
       const { service } = makeService();
       expect(() => service.getImportExtract('no-such-task')).toThrow(NotFoundException);

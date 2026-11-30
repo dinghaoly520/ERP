@@ -9,6 +9,7 @@ import { ResultStatus, SourceType, type Prisma } from '@prisma/client';
 import { BID_DEADLINE_BEFORE_OPENING_MS, STAGE_LABEL } from '@water-erp/shared';
 import { AiService, isDegradedFileAnalysis } from '../ai/ai.service';
 import { parseFlexibleDate } from '../common/parse-date.util';
+import { normalizeMultipartFilename } from '../common/filename-encoding.util';
 import { assertAttachmentRules } from '../upload/attachment-rules';
 import { generateProjectCode, generatePmiProjectCode, resolveHostedProjectCode, stageCodeFor } from '../common/project-code.util';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -1860,7 +1861,9 @@ ${shortlist}
   private async runImportExtract(usable: Express.Multer.File[]) {
     const docs = await Promise.all(
       usable.map(async (f) => ({
-        name: f.originalname,
+        // multipart 文件名 latin1 铁律（2026-11-13）：无落盘端点同样必须归一——
+        // 2026-11-30 生产实录「已识别文件」中文全乱码（ãé»…），即本端点漏接
+        name: normalizeMultipartFilename(f.originalname),
         text: await this.extractImportText(f.buffer!, f.mimetype, f.originalname),
       })),
     );

@@ -168,7 +168,7 @@ export function HistoryImportWizard({
   const [method, setMethod] = useState<ProcurementMethod | null>(null);
   const [aiMethod, setAiMethod] = useState<string | null>(null);
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
-  const [extracting, setExtracting] = useState<{ pct: number } | null>(null);
+  const [extracting, setExtracting] = useState<{ stage: 'upload'; pct: number } | { stage: 'analyzing'; startedAt: number } | null>(null);
   const [extractionSources, setExtractionSources] = useState<string[] | null>(null);
   const [fields, setFields] = useState<FieldValues>(EMPTY_FIELDS);
 
@@ -216,6 +216,17 @@ export function HistoryImportWizard({
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [step, phase]);
+
+  // 识别阶段计时（每秒走表）：识别无真实百分比，计时让「还在跑」可感知
+  const [analysisElapsed, setAnalysisElapsed] = useState(0);
+  useEffect(() => {
+    if (extracting?.stage !== 'analyzing') return;
+    const startedAt = (extracting as { stage: 'analyzing'; startedAt: number }).startedAt;
+    const timer = setInterval(() => {
+      setAnalysisElapsed(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [extracting]);
 
   const closePreview = () => {
     if (preview) URL.revokeObjectURL(preview.url);
@@ -289,10 +300,13 @@ export function HistoryImportWizard({
   const runExtraction = async () => {
     const picked = files.filter((f) => selectedCandidateIds.includes(f.id));
     if (picked.length === 0) return;
-    setExtracting({ pct: 0 });
+    setExtracting({ stage: 'upload', pct: 0 });
     try {
       const res = await extractImportFields(picked.map((f) => f.file), {
-        onProgress: (loaded, total) => setExtracting({ pct: total ? Math.round((loaded / total) * 100) : 0 }),
+        onProgress: (loaded, total) => setExtracting({ stage: 'upload', pct: total ? Math.round((loaded / total) * 100) : 0 }),
+        // 上传完成即转入识别态：小文件上传瞬时到 100% 不是整体进度——识别阶段无真实
+        // 百分比可报，改显示计时（2026-11-30 用户指出「点击即 100%」的误导设计）
+        onUploaded: () => { setAnalysisElapsed(0); setExtracting({ stage: 'analyzing', startedAt: Date.now() }); },
       });
       setExtractionSources(res.sources ?? []);
       if ((res.sources ?? []).length === 0) {
@@ -673,11 +687,22 @@ export function HistoryImportWizard({
                 <button type="button" onClick={runExtraction} disabled={selectedCandidateIds.length === 0 || !!extracting}
                   className="neu-btn-soft !h-8 !px-3 text-xs">
                   {extracting ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
-                  {extracting ? (extracting.pct >= 100 ? '识别中…' : `上传中 ${extracting.pct}%`) : extractionSources ? '重新识别' : '开始识别'}
+                  {extracting
+                    ? (extracting.stage === 'upload' ? `上传中 ${extracting.pct}%` : '识别中…')
+                    : extractionSources ? '重新识别' : '开始识别'}
                 </button>
               </>,
             )}
-            {extracting && <UploadProgressRow pct={extracting.pct} state="uploading" label={extracting.pct >= 100 ? '识别文件内容中' : '上传识别文件'} />}
+            {extracting?.stage === 'upload' && (
+              <UploadProgressRow pct={extracting.pct} state="uploading" label="上传识别文件" />
+            )}
+            {extracting?.stage === 'analyzing' && (
+              <div className="flex items-center gap-2 py-1 text-xs text-[color:var(--muted-foreground)]">
+                <Loader2 size={13} className="animate-spin text-[var(--accent)]" />
+                正在识别文件内容（取文与智能提取，可能需要一两分钟）
+                <span className="tabular-nums">{analysisElapsed}s</span>
+              </div>
+            )}
             {extractionSources && !extracting && (
               <div className="mb-2 text-xs text-[color:var(--muted-foreground)]">已识别文件：{extractionSources.join('、')}</div>
             )}

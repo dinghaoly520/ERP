@@ -208,7 +208,12 @@ export async function extractDemandFields(
  *  客户端走「上传启动（202 返 taskId）+ 2s 轮询」两段式（2026-11-30 生产实录）。 */
 export async function extractImportFields(
   files: File[],
-  opts?: { onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal },
+  opts?: {
+    onProgress?: (loaded: number, total: number) => void;
+    /** 上传完成（任务已启动）、进入识别轮询阶段时回调——供调用方切换进度形态 */
+    onUploaded?: () => void;
+    signal?: AbortSignal;
+  },
 ) {
   const formData = new FormData();
   for (const f of files) formData.append('files', f);
@@ -218,6 +223,7 @@ export async function extractImportFields(
     formData,
     opts,
   );
+  opts?.onUploaded?.();
 
   const POLL_INTERVAL_MS = 2000;
   const POLL_DEADLINE_MS = 5 * 60 * 1000; // OCR 多页扫描件可达分钟级
