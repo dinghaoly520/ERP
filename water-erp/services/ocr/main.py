@@ -563,7 +563,7 @@ async def _recognize_online(client: OnlineOcrClient, content: bytes, dpi: int, m
     doc, process_count = _open_pdf(content, max_pages)
     try:
         layer_pages, pending = _split_pages(doc, process_count)
-        final: dict = {}  # 文档页号 → (最终文本, 是否本机产出)
+        final: dict = {}  # 文档页号 → (最终文本, 产出方)；产出方 ∈ online / local / blank（见 _local_outcome）
         remediated: dict = {}  # 复读页的救回方式 → 页数
         if pending:  # 待识别页为空：不联系在线，直接拼响应
             final, remediated = await _recognize_pages_online(
@@ -575,17 +575,20 @@ async def _recognize_online(client: OnlineOcrClient, content: bytes, dpi: int, m
     pages = sorted(
         layer_pages + [{"page": number, "text": text, "source": "ocr"} for number, (text, _) in final.items()],
         key=lambda entry: entry["page"])
-    local_count = sum(1 for _, from_local in final.values() if from_local)
-    online_count = len(final) - local_count
-    # engine 是 API 的缓存路由键（R-24）：API 按它落桶，知识库（强制本机）只读本机桶。至少一页的最终文本
-    # 来自在线端点就是 deepseek——在线页与本机页混合的批次也是（含「删废字的半页因本机没认出字而被保留」的页）；
+    online_count = sum(1 for _, origin in final.values() if origin == "online")
+    local_count = sum(1 for _, origin in final.values() if origin == "local")
+    blank_count = len(final) - online_count - local_count
+    # engine 是 API 的缓存路由键（R-24）：API 按它落桶，知识库（强制本机）只读本机桶。至少一页的最终文本来自
+    # 在线端点就是 deepseek——在线页与本机页混合的批次也是（含「删废字的半页因本机没认出字而被保留」的页）；
     # 混合批次若标 local，会落进本机桶，被之后的知识库请求当成纯本机产出命中。一页在线产出都没有才是 local
-    # （全是文字层页、在线页全部失败后被本机重做）。精确构成由下面汇总行的 online= / local= 给出。
+    # （全是文字层页、在线页全部失败后被本机重做、只有空白页）。在线回了空文本的页先交本机复核，本机也认不出
+    # 才留空且不计入任何一方（R-27）——所以算在线产出的页都是非空文本。精确构成由汇总行的
+    # online= / local= / blank= 给出。
     engine = "deepseek" if online_count else "local"
     # 每个走在线的请求结束一行：只有计数与耗时，不记页文本、密钥、请求头
     logger.info(
-        "[online-ocr] engine=%s level=%s pages=%d text_layer=%d online=%d local=%d repeat=%d remediated=%s elapsed=%.1fs",
-        engine, client.state.level, process_count, len(layer_pages), online_count, local_count,
+        "[online-ocr] engine=%s level=%s pages=%d text_layer=%d online=%d local=%d blank=%d repeat=%d remediated=%s elapsed=%.1fs",
+        engine, client.state.level, process_count, len(layer_pages), online_count, local_count, blank_count,
         sum(remediated.values()), _remediated_label(remediated), time.monotonic() - started)
     return JSONResponse(
         {
@@ -613,23 +616,24 @@ def _split_pages(doc, process_count: int) -> tuple:
 
 async def _recognize_pages_online(client: OnlineOcrClient, doc, content: bytes, pending: list,
                                   dpi: int, filename: str, process_count: int) -> tuple:
-    """在线识别的第 2–5 步。返回 (final, remediated)：final = {文档页号: (最终文本, 是否本机产出)}。"""
+    """在线识别的第 2–5 步。返回 (final, remediated)：final = {文档页号: (最终文本, 产出方)}，产出方 ∈ online / local / blank。"""
     # 待识别页恰好是全部页时直接用原字节，省一次子 PDF 构建
     first_sub = content if len(pending) == len(doc) else _sub_pdf(doc, pending)
     online = await _upload_rounds(client, doc, pending, first_sub)
     online, halves, remediated = await _remediate_repeat_pages(client, doc, online)
-    # 仍未识别的页（含补救返回 None、档位已 local 而未补救的复读页）与待本机的半页合并，一并交本机。
-    # 已成功的页不重做——不重复计费。
-    local_texts = await _recognize_local_pages(
-        doc, sorted(set(pending) - set(online)), dpi, filename, process_count)
-    final = {number: (entry["text"], False) for number, entry in online.items()}
+    # 仍未识别的页（含补救返回 None、档位已 local 而未补救的复读页）、待本机的半页、在线回了空文本的页（R-27）
+    # 合并，一并交本机——同一次分块识别，不另起一次。已成功的页不重做——不重复计费。
+    blank_online = {number for number, entry in online.items() if not entry["text"].strip()}
+    local_pages = sorted((set(pending) - set(online)) | blank_online)
+    local_texts = await _recognize_local_pages(doc, local_pages, dpi, filename, process_count)
+    final = {number: (entry["text"], "online") for number, entry in online.items() if number not in blank_online}
     for number, text in local_texts.items():
         if number in halves and not text.strip():
             # 本机一个字也没认出：保留删废字后的半页（半页胜过空页），这一页仍算在线产出（R-17）
-            final[number] = (halves[number], False)
+            final[number] = (halves[number], "online")
             _bump(remediated, "trim")
         else:
-            final[number] = (text, True)
+            final[number] = _local_outcome(text)
             if number in halves:
                 _bump(remediated, "local")  # 半页不算救回：本机认出了字就用本机整页（R-17）
     return final, remediated
@@ -709,6 +713,14 @@ async def _recognize_local_pages(doc, page_numbers: list, dpi: int, filename: st
         detail = f"{filename} p{batch[0]}-{batch[-1]}({len(batch)}页本机补识别)/{process_count}"
         texts.update(zip(batch, await _run_ocr_batch(images, detail)))
     return texts
+
+
+def _local_outcome(text: str) -> tuple:
+    """本机补识别的一页：认出了字算本机产出；一个字也没认出留空串，哪一方都不算（空白页是中性页，R-27）。
+
+    不管这一页是因为在线没拿到、还是因为在线回了空文本才交本机的——空白页说明不了是哪一方认出来的。
+    """
+    return (text, "local") if text.strip() else ("", "blank")
 
 
 def _doc_page(sent: list, page: int) -> Optional[int]:

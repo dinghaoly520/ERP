@@ -295,7 +295,7 @@ def mixed_pdf(n: int, text_layer_pages) -> bytes:
 class _OnlineTestCase(unittest.TestCase):
     """在线分支用例的公共夹具。"""
 
-    SUMMARY_KEYS = ("engine", "level", "pages", "text_layer", "online", "local", "repeat", "remediated")
+    SUMMARY_KEYS = ("engine", "level", "pages", "text_layer", "online", "local", "blank", "repeat", "remediated")
 
     @staticmethod
     def run_async(coro):
@@ -574,7 +574,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3))
         self.assertEqual(self.summary_counts(logs), {
             "engine": "deepseek", "level": "local", "pages": "3", "text_layer": "0",
-            "online": "2", "local": "1", "repeat": "0", "remediated": "-"})
+            "online": "2", "local": "1", "blank": "0", "repeat": "0", "remediated": "-"})
 
     def test_batch_with_no_online_page_is_local(self):
         # R-24 的另一半：端点不可用、在线页全部失败（第一轮 + 补发一轮）后被本机重做——没有任何在线产出
@@ -596,7 +596,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
         self.assertEqual(self.summary_counts(logs), {
             "engine": "local", "level": "local", "pages": "3", "text_layer": "0",
-            "online": "0", "local": "3", "repeat": "0", "remediated": "-"})
+            "online": "0", "local": "3", "blank": "0", "repeat": "0", "remediated": "-"})
 
     # ── 档位已是 local 与升档时机（R-14）───────────────────────────────────────────
 
@@ -809,7 +809,7 @@ class OnlineBranchTest(_OnlineTestCase):
         # 每个走在线的请求结束打一行汇总（§7）：只有计数与耗时
         self.assertEqual(self.summary_counts(logs), {
             "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
-            "online": "2", "local": "0", "repeat": "1", "remediated": "rich_layout:1"})
+            "online": "2", "local": "0", "blank": "0", "repeat": "1", "remediated": "rich_layout:1"})
         self.assertNotIn(PREFIX[:12], "\n".join(logs.output))
 
     def _trimmed_half_page(self, local: _LocalOcr, pages: int = 1):
@@ -836,7 +836,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(body["engine"], "deepseek")  # 第 2 页的最终文本来自在线（R-24）
         self.assertEqual(self.summary_counts(logs), {
             "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
-            "online": "1", "local": "1", "repeat": "1", "remediated": "local:1"})
+            "online": "1", "local": "1", "blank": "0", "repeat": "1", "remediated": "local:1"})
 
     def test_discarded_half_page_does_not_count_as_online_output(self):
         # 同上但整份文档只有这一页：半页被弃用，没有任何一页的最终文本来自在线 → local（R-24 的另一半）。
@@ -849,7 +849,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(body["engine"], "local")
         self.assertEqual(self.summary_counts(logs), {
             "engine": "local", "level": "full", "pages": "1", "text_layer": "0",
-            "online": "0", "local": "1", "repeat": "1", "remediated": "local:1"})
+            "online": "0", "local": "1", "blank": "0", "repeat": "1", "remediated": "local:1"})
 
     def test_trimmed_half_page_is_kept_when_local_recognizes_nothing(self):
         local = _LocalOcr(text="  \n ", numbered=False)
@@ -859,7 +859,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(body["engine"], "deepseek")  # 这一页的最终文本来自在线
         self.assertEqual(self.summary_counts(logs), {
             "engine": "deepseek", "level": "full", "pages": "1", "text_layer": "0",
-            "online": "1", "local": "0", "repeat": "1", "remediated": "trim:1"})
+            "online": "1", "local": "0", "blank": "0", "repeat": "1", "remediated": "trim:1"})
 
     def test_exhausted_repeat_page_falls_back_to_local(self):
         endpoint = FakeEndpoint({
@@ -880,7 +880,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(body["engine"], "deepseek")  # 混合批次：第 1 页的最终文本来自在线（R-24）
         self.assertEqual(self.summary_counts(logs), {
             "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
-            "online": "1", "local": "1", "repeat": "1", "remediated": "local:1"})
+            "online": "1", "local": "1", "blank": "0", "repeat": "1", "remediated": "local:1"})
 
     def test_no_remediation_once_tier_is_local(self):
         async def scenario():
@@ -904,6 +904,91 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "LOCAL-0"), (2, "LOCAL-1")])
         self.assertNotIn(REPEAT_LOOP, body["text"])
         self.assertEqual(body["engine"], "local")
+
+    # ── 空白在线页（R-27）──────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _blank_first_page_endpoint(blank: str = "") -> FakeEndpoint:
+        """三页一份：第 1 页在线回空文本（blank 指定写法），第 2、3 页正常。"""
+        return FakeEndpoint({"shard-0001-0003.pdf": reply_json({"page_count": 3, "pages": [
+            {"index": 0, "text": blank, "finish_reason": "stop"},
+            {"index": 1, "text": "第二页", "finish_reason": "stop"},
+            {"index": 2, "text": "第三页", "finish_reason": "stop"}]})})
+
+    def test_blank_online_page_is_checked_by_local_engine(self):
+        # 2xx + stop + 空文本不等于空白页：先交本机复核。本机认出了字 → 用本机文本，这一页算本机产出
+        endpoint = self._blank_first_page_endpoint()
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(marker_pdf(3)))
+        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/3")], "只把这一页交本机")
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"], "空文本不是失败：不补发，在线只发了一轮")
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                         [(1, "LOCAL-0", "ocr"), (2, "第二页", "ocr"), (3, "第三页", "ocr")])
+        self.assertEqual(body["engine"], "deepseek")  # 其余两页的最终文本来自在线（R-24）
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "full", "pages": "3", "text_layer": "0",
+            "online": "2", "local": "1", "blank": "0", "repeat": "0", "remediated": "-"})
+
+    def test_blank_page_stays_empty_when_local_finds_nothing(self):
+        # 本机也一个字没认出 → 该页保持空串，哪一方都不算（空白页是中性页）。在线回的是纯空白，同样算空白页；
+        # 本机回的哪怕是纯空白，这一页也留空串
+        for local_text in ("", "  \n"):
+            with self.subTest(local_text=local_text):
+                self.install_client(self._blank_first_page_endpoint(blank=" \n\t"))
+                local = _LocalOcr(text=local_text, numbered=False)
+                with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+                    body = self.run_async(self.ocr(marker_pdf(3)))
+                self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/3")])
+                self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                                 [(1, "", "ocr"), (2, "第二页", "ocr"), (3, "第三页", "ocr")])
+                self.assertEqual(body["text"], "\n\n第二页\n\n第三页")
+                self.assertEqual(body["engine"], "deepseek")  # 其余两页的最终文本来自在线（R-24）
+                counts = self.summary_counts(logs)
+                self.assertEqual(counts, {
+                    "engine": "deepseek", "level": "full", "pages": "3", "text_layer": "0",
+                    "online": "2", "local": "0", "blank": "1", "repeat": "0", "remediated": "-"})
+                # 汇总行自洽：pages = 文字层页 + 在线产出 + 本机产出 + 空白页
+                self.assertEqual(int(counts["pages"]),
+                                 sum(int(counts[key]) for key in ("text_layer", "online", "local", "blank")))
+
+    def test_document_of_blank_pages_is_local(self):
+        # 只有一页、在线与本机都回空：没有非空的在线产出 → local
+        self.install_client(FakeEndpoint({"shard-0001-0001.pdf": reply_page("", "stop")}))
+        local = _LocalOcr(text="", numbered=False)
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(marker_pdf(1)))
+        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/1")], "空文本页先交本机复核")
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]], [(1, "", "ocr")])
+        self.assertEqual((body["engine"], body["text"]), ("local", ""))
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "local", "level": "full", "pages": "1", "text_layer": "0",
+            "online": "0", "local": "0", "blank": "1", "repeat": "0", "remediated": "-"})
+
+    def test_blank_online_page_shares_the_local_pass_with_missing_pages(self):
+        # 第 1 页两轮都没回（缺页）、第 2 页在线回空、第 3 页正常：前两页进同一次本机识别，不为本机另起一次
+        async def scenario():
+            missing_first = reply_json({"page_count": 3, "pages": [
+                {"index": 1, "text": "", "finish_reason": "stop"},
+                {"index": 2, "text": "第三页", "finish_reason": "stop"}]})
+            still_missing = reply_json({"page_count": 1, "pages": []})
+            endpoint = FakeEndpoint({"shard-0001-0003.pdf": missing_first, "shard-0001-0001.pdf": still_missing})
+            client = self.install_client(endpoint)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+                body = await self.ocr(marker_pdf(3))
+            return body, client, endpoint, local, logs
+
+        body, client, endpoint, local, logs = self.run_async(scenario())
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf", "shard-0001-0001.pdf"], "缺的页补发一轮；空文本页不补发")
+        self.assertEqual((client.state.level, client.state.last_failure_at), ("full", None), "缺页与空文本都不是端点不健康的证据")
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页本机补识别)/3")], "缺页与空白页同一次本机识别")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "LOCAL-0"), (2, "LOCAL-1"), (3, "第三页")])
+        self.assertEqual(body["engine"], "deepseek")
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "full", "pages": "3", "text_layer": "0",
+            "online": "1", "local": "2", "blank": "0", "repeat": "0", "remediated": "-"})
 
     # ── 未预期异常（R-18）─────────────────────────────────────────────────────────
 
