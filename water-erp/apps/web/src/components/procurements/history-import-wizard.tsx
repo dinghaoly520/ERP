@@ -75,7 +75,7 @@ const EMPTY_FIELDS: FieldValues = {
 type FieldDef = {
   key: keyof FieldValues;
   label: string;
-  kind: 'text' | 'textarea' | 'date' | 'number' | 'select' | 'datetime';
+  kind: 'text' | 'textarea' | 'date' | 'number' | 'select' | 'datetime' | 'supplierList' | 'expertList';
   placeholder?: string;
 };
 
@@ -104,13 +104,13 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
   // 步骤→受邀供应商（invitedSuppliers）；其余方式有「公告公示」步骤→参与供应商
   // （biddingUnits）——两组步骤互斥存在，无需按方式分支
   PUBLIC_ANNOUNCEMENT: [
-    { key: 'biddingUnits', label: '参与供应商', kind: 'textarea', placeholder: '多家用顿号分隔' },
+    { key: 'biddingUnits', label: '参与供应商', kind: 'supplierList' },
   ],
   SUPPLIER_INVITATION: [
-    { key: 'invitedSuppliers', label: '受邀供应商', kind: 'textarea', placeholder: '多家用顿号分隔' },
+    { key: 'invitedSuppliers', label: '受邀供应商', kind: 'supplierList' },
   ],
   EXPERT_SELECTION: [
-    { key: 'expertInfo', label: '评审专家名单', kind: 'textarea', placeholder: '每行一位：姓名|公司|专业|职称|角色' },
+    { key: 'expertInfo', label: '评审专家名单', kind: 'expertList' },
   ],
   BID_EVALUATION: [
     { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
@@ -153,6 +153,119 @@ const STEP_LABELS: Array<{ key: Step; label: string }> = [
 
 /** 相对路径 → 展示用目录（去根目录与文件名；根名与文件名在列表中重复占宽，2026-11-30 实录） */
 const displayDirOf = (relPath: string) => relPath.split('/').slice(1, -1).join('/');
+
+/* ── 名单行编辑器（2026-11-30 用户裁定：供应商/专家不用文本框，表格增减行输入）──
+ * 存储口径不变（供应商=顿号分隔串、专家=每行「姓名|公司|专业|职称|角色」），编辑面本地
+ * 行态、变更即序列化上行。须为模块级组件：定义在向导内部会随每渲染重建类型致输入态丢失。 */
+
+const parseSupplierRows = (value: string): string[] =>
+  value === '' ? [] : value.split(/[、，,;；\n]/).map((s) => s.trim());
+
+function SupplierRowsEditor({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  const [rows, setRows] = useState<string[]>(() => parseSupplierRows(value));
+  const push = (next: string[]) => { setRows(next); onChange(next.join('、')); };
+  return (
+    <div className="space-y-1.5">
+      {rows.length === 0 && (
+        <div className="rounded-[10px] border border-dashed px-3 py-2.5 text-center text-[11px] text-[color:var(--muted-foreground)]/70"
+          style={{ borderColor: 'oklch(0.7 0.03 258 / 0.4)' }}>
+          尚无{label}，点击下方按钮添加
+        </div>
+      )}
+      {rows.map((r, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] text-[9px] font-bold text-white tabular-nums"
+            style={{ background: 'linear-gradient(135deg, oklch(0.52 0.16 258), oklch(0.45 0.14 258))' }}>{i + 1}</span>
+          <input
+            type="text"
+            value={r}
+            onChange={(e) => push(rows.map((x, j) => (j === i ? e.target.value : x)))}
+            placeholder={`${label}名称`}
+            className="workbench-input workbench-input-sm min-w-0 flex-1"
+          />
+          <button type="button" className="neu-btn-xs !p-1.5" title={`删除第 ${i + 1} 行`}
+            onClick={() => push(rows.filter((_, j) => j !== i))}>
+            <X size={12} />
+          </button>
+        </div>
+      ))}
+      <button type="button" className="neu-btn-soft !h-7 !px-2.5 text-xs" onClick={() => push([...rows, ''])}>
+        添加{label}
+      </button>
+    </div>
+  );
+}
+
+type ExpertRow = [string, string, string, string, string]; // 姓名|公司|专业|职称|角色
+
+const parseExpertRows = (value: string): ExpertRow[] =>
+  value.split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
+    const p = line.split('|');
+    return [p[0]?.trim() ?? '', p[1]?.trim() ?? '', p[2]?.trim() ?? '', p[3]?.trim() ?? '', p[4]?.trim() ?? ''];
+  });
+
+/** 角色存储值 ⇄ 下拉短名（存储口径与名册写端一致：正选·组长/正选/候补/需求方代表） */
+const EXPERT_ROLE_STORE: Array<{ store: string; short: string }> = [
+  { store: '正选·组长', short: '组长' },
+  { store: '正选', short: '正选' },
+  { store: '候补', short: '候补' },
+  { store: '需求方代表', short: '需求方代表' },
+];
+
+function ExpertRowsEditor({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [rows, setRows] = useState<ExpertRow[]>(() => parseExpertRows(value));
+  const push = (next: ExpertRow[]) => {
+    setRows(next);
+    onChange(next.map((r) => r.map((c) => c.trim()).join('|')).join('\n'));
+  };
+  const update = (i: number, col: number, v: string) =>
+    push(rows.map((r, j) => (j === i ? r.map((c, k) => (k === col ? v : c)) as ExpertRow : r)));
+  return (
+    <div className="space-y-1.5">
+      <div className="grid items-center gap-2 text-[10px] font-semibold text-[color:var(--muted-foreground)]"
+        style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 92px 30px' }}>
+        <span>姓名</span><span>公司</span><span>专业</span><span>职称</span><span>角色</span><span />
+      </div>
+      {rows.length === 0 && (
+        <div className="rounded-[10px] border border-dashed px-3 py-2.5 text-center text-[11px] text-[color:var(--muted-foreground)]/70"
+          style={{ borderColor: 'oklch(0.7 0.03 258 / 0.4)' }}>
+          尚无专家，点击下方按钮添加
+        </div>
+      )}
+      {rows.map((r, i) => (
+        <div key={i} className="grid items-center gap-2"
+          style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 92px 30px' }}>
+          <input type="text" value={r[0]} onChange={(e) => update(i, 0, e.target.value)} placeholder="姓名" className="workbench-input workbench-input-sm min-w-0" />
+          <input type="text" value={r[1]} onChange={(e) => update(i, 1, e.target.value)} placeholder="所属公司" className="workbench-input workbench-input-sm min-w-0" />
+          <input type="text" value={r[2]} onChange={(e) => update(i, 2, e.target.value)} placeholder="专业" className="workbench-input workbench-input-sm min-w-0" />
+          <input type="text" value={r[3]} onChange={(e) => update(i, 3, e.target.value)} placeholder="职称" className="workbench-input workbench-input-sm min-w-0" />
+          <NeuSelect
+            value={EXPERT_ROLE_STORE.find((o) => o.store === r[4])?.short ?? r[4] ?? ''}
+            onChange={(e) => {
+              const short = e.target.value;
+              const store = EXPERT_ROLE_STORE.find((o) => o.short === short)?.store ?? short;
+              update(i, 4, store);
+            }}
+            className="min-w-0"
+          >
+            <option value="">未选</option>
+            {EXPERT_ROLE_STORE.map((o) => <option key={o.store} value={o.short}>{o.short}</option>)}
+            {/* 存量角色不在标准集（如历史自由文本）——按原值出选项，不静默改写 */}
+            {r[4] && !EXPERT_ROLE_STORE.some((o) => o.store === r[4]) && <option value={r[4]}>{r[4]}</option>}
+          </NeuSelect>
+          <button type="button" className="neu-btn-xs justify-self-end !p-1.5" title={`删除第 ${i + 1} 行`}
+            onClick={() => push(rows.filter((_, j) => j !== i))}>
+            <X size={12} />
+          </button>
+        </div>
+      ))}
+      <button type="button" className="neu-btn-soft !h-7 !px-2.5 text-xs"
+        onClick={() => push([...rows, ['', '', '', '', '正选']])}>
+        添加专家
+      </button>
+    </div>
+  );
+}
 
 const fmtSize = (n: number) =>
   n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
@@ -614,6 +727,14 @@ export function HistoryImportWizard({
         />
       );
     }
+    if (def.kind === 'supplierList') {
+      // 名单表格增减行（2026-11-30 用户裁定：非文本框）；字段值仍为顿号分隔串
+      return <SupplierRowsEditor value={String(value)} label={def.label} onChange={(v) => setFields((p) => ({ ...p, [def.key]: v }))} />;
+    }
+    if (def.kind === 'expertList') {
+      // 专家名单表格：每行 姓名|公司|专业|职称|角色，序列化口径与名册读端一致
+      return <ExpertRowsEditor value={String(value)} onChange={(v) => setFields((p) => ({ ...p, [def.key]: v }))} />;
+    }
     return (
       <input
         type={def.kind === 'date' ? 'date' : def.kind === 'number' ? 'number' : 'text'}
@@ -1049,7 +1170,7 @@ export function HistoryImportWizard({
                   <div className="space-y-3">
                     {fieldDefs.map((def) => (
                       <div key={def.key}
-                        className={`grid gap-2.5 ${def.kind === 'textarea' ? 'items-start' : 'items-center'}`}
+                        className={`grid gap-2.5 ${def.kind === 'textarea' || def.kind === 'supplierList' || def.kind === 'expertList' ? 'items-start' : 'items-center'}`}
                         style={{ gridTemplateColumns: 'var(--import-label-col) minmax(0, 1fr)' }}>
                         <label className={def.kind === 'textarea' ? 'pt-2 truncate text-xs font-semibold text-[color:var(--muted-foreground)]' : 'truncate text-xs font-semibold text-[color:var(--muted-foreground)]'} title={def.label}>
                           {def.label}
