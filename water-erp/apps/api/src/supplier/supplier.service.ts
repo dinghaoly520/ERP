@@ -348,11 +348,13 @@ export class SupplierService {
 
     // 手机号唯一绑定（2026-10-14）：主联系人手机号 = 短信验证手机号，盲索引查重（User.phoneIdx 唯一约束双保险）
     // F1：存量壳的 User 行 phoneIdx 未清洗仍残存——自排除壳自身 User。
+    // 撤回/驳回壳不占用手机号（2026-11-30 用户裁定：撤回 = 没注册成功）——按壳状态整体排除，他人壳持有的号也不拦。
     const registerPhoneIdx = blindIndexPii(dto.registrationPhone.trim());
     if (registerPhoneIdx) {
       const existingPhone = await this.prisma.user.findFirst({
         where: {
           phoneIdx: registerPhoneIdx,
+          supplier: { isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } },
           ...(existingSupplier ? { NOT: { id: existingSupplier.userId } } : {}),
         },
         select: { id: true },
@@ -818,9 +820,13 @@ export class SupplierService {
     if (existingUser) throw new BadRequestException({ error: '该机构代码已被注册为登录账号，请更换', code: 'DUPLICATE_USERNAME' });
 
     // 手机号唯一绑定（2026-10-14）：盲索引查重，防临时注册/转正引入重复手机号（User.phoneIdx 唯一约束双保险）
+    // 撤回/驳回壳的 User 不算占用（2026-11-30：撤回 = 没注册成功）
     const phoneIdx = blindIndexPii(dto.phone);
     if (phoneIdx) {
-      const existingPhone = await this.prisma.user.findFirst({ where: { phoneIdx }, select: { id: true } });
+      const existingPhone = await this.prisma.user.findFirst({
+        where: { phoneIdx, supplier: { isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } } },
+        select: { id: true },
+      });
       if (existingPhone) throw new BadRequestException({ error: '该手机号已绑定其他供应商账号，请更换', code: 'DUPLICATE_PHONE' });
     }
     // 法定代表人身份证号查重（对齐正式注册：同一法人身份证号不允许重复注册）
@@ -1848,20 +1854,25 @@ export class SupplierService {
     // 联系人手机号唯一性（2026-10-14 并行会话口径，同 register）：数组内查重 +
     // 主联系人全局占用（User.phoneIdx / 他供应商主联系人）——旧联系人行将被 deleteMany
     // 释放自身 phoneIdx，此处只拦被「其他」账号/供应商占用的手机号，给出明确错误而非裸撞唯一约束。
+    // 撤回/驳回壳不占用手机号（2026-11-30 用户裁定：撤回 = 没注册成功）——两处查重均按壳状态排除。
     assertContactsArrayPhonesUnique(dto.contacts);
     const primary = dto.contacts.find((c) => c.isPrimary);
     if (primary) {
       const primaryIdx = blindIndexPii(primary.phone.trim());
       if (primaryIdx) {
         const dupUser = await this.prisma.user.findFirst({
-          where: { phoneIdx: primaryIdx, NOT: { id: supplier.userId } },
+          where: {
+            phoneIdx: primaryIdx,
+            NOT: { id: supplier.userId },
+            supplier: { isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } },
+          },
           select: { id: true },
         });
         if (dupUser) {
           throw new BadRequestException({ error: '该手机号已绑定其他供应商账号，请更换', code: 'DUPLICATE_PHONE' });
         }
         const dupPrimaryContact = await this.prisma.supplierContact.findFirst({
-          where: { phoneIdx: primaryIdx, isPrimary: true, NOT: { supplierId: supplier.id } },
+          where: { phoneIdx: primaryIdx, isPrimary: true, NOT: { supplierId: supplier.id }, supplier: { status: { notIn: ['REJECTED', 'WITHDRAWN'] } } },
           select: { id: true },
         });
         if (dupPrimaryContact) {
@@ -2190,6 +2201,10 @@ export class SupplierService {
     };
 
     const creditCode = (fields.creditCode ?? '').trim().toUpperCase();
+    // 撤回/驳回壳（2026-11-30 用户裁定）：撤回 = 没注册成功——壳行保留的法人证号/联系人证号/手机号
+    // 不算「已注册占用」，按信用代码命中的壳在下方三项查重里自排除（register 的 F1 自排除同口径）。
+    // 撤回壳与驳回壳不同：purge 已清空驳回壳资料，撤回壳资料完整保留，不自排除必自命中。
+    let reopenShell: { id: string } | null = null;
     if (creditCode) {
       const hit = await this.prisma.supplier.findFirst({
         where: { creditCode },
@@ -2212,12 +2227,16 @@ export class SupplierService {
           : null;
         result.registeredElsewhere = link?.status !== 'APPROVED';
       }
+      if (hit && ['REJECTED', 'WITHDRAWN'].includes(hit.status)) reopenShell = hit;
     }
 
     const legalPersonIdCard = (fields.legalPersonIdCard ?? '').trim();
     if (legalPersonIdCard) {
       const hit = await this.prisma.supplier.findFirst({
-        where: { legalPersonIdCardIdx: blindIndexPii(legalPersonIdCard) ?? undefined }, // 密文列等值查重走盲索引
+        where: {
+          legalPersonIdCardIdx: blindIndexPii(legalPersonIdCard) ?? undefined, // 密文列等值查重走盲索引
+          ...(reopenShell ? { NOT: { id: reopenShell.id } } : {}),
+        },
         select: { id: true },
       });
       result.legalPersonIdCard = !!hit;
@@ -2226,7 +2245,10 @@ export class SupplierService {
     const contactIdCard = (fields.contactIdCard ?? '').trim();
     if (contactIdCard) {
       const hit = await this.prisma.supplierContact.findFirst({
-        where: { idCardIdx: blindIndexPii(contactIdCard) ?? undefined },
+        where: {
+          idCardIdx: blindIndexPii(contactIdCard) ?? undefined,
+          ...(reopenShell ? { NOT: { supplierId: reopenShell.id } } : {}),
+        },
         select: { id: true },
       });
       result.contactIdCard = !!hit;
@@ -2234,10 +2256,15 @@ export class SupplierService {
 
     // 手机号查重（2026-10-16）：与提交口径同路数（registerTemporary/register 的 User.phoneIdx 盲索引查重），
     // 失焦预检用——公开端点，仅回布尔，靠限流兜底防枚举。
+    // 撤回/驳回壳的 User 不算占用（其申请未成为账号；失焦预检不带信用代码无从自排除，按壳状态整体豁免）——
+    // 真被他人账号占用仍由 register 的 F1 查重 400 兜底。
     const phone = (fields.phone ?? '').trim();
     if (phone) {
       const hit = await this.prisma.user.findFirst({
-        where: { phoneIdx: blindIndexPii(phone) ?? undefined },
+        where: {
+          phoneIdx: blindIndexPii(phone) ?? undefined,
+          supplier: { isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } },
+        },
         select: { id: true },
       });
       result.phone = !!hit;

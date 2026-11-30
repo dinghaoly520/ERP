@@ -130,3 +130,18 @@ RETURNED（补正中） ──撤回──▶ WITHDRAWN                         
 - 实测（2026-11-30，dev 种子行 SUP-000504，SMS console 旁路，事后复原）：登录页 PENDING 命中 → 撤销按钮 →
   错号不发码 → 正确注册手机号发码（137****0231）→ 123456 → 已撤回态 + 重新申请链接 + 时间线「初审·撤回申请」；
   注册页 WITHDRAWN 横幅 → 加载之前填写的数据 → 错号不发码 → 正确手机号 → 回填信用代码成功；零页面错误。
+
+### 10.5 撤回后再注册：查重不拦（2026-11-30 用户裁定「撤回 = 没注册成功，不应该查重」）
+
+撤回壳与驳回壳不同：purge 已清空驳回壳资料，撤回壳**完整保留**法人证号/联系人证号/手机号盲索引——查重预检若不
+自排除，撤回后重新注册必被自己的旧数据拦死。口径：**壳（REJECTED/WITHDRAWN）不占用任何查重项**。
+
+- `checkDuplicate`（公开预检）：按信用代码命中的壳 → 法人证号 `NOT: { id: 壳 }`、联系人证号 `NOT: { supplierId: 壳 }`
+  自排除；手机号按壳状态整体排除 `User.supplier isNot status in (REJECTED, WITHDRAWN)`（失焦预检不带信用代码无从
+  自排除；无供应商的 User 如内部账号仍算占用）；`creditCodeStatus=WITHDRAWN` 透出供前端放行。
+- `register()` / `registerTemporary()` 的 `User.phoneIdx` 查重：同样排除壳 User（他人撤回壳持有的号也不拦；真被在库
+  账号占用仍 400 `DUPLICATE_PHONE`）；`submitCorrection` 两处手机号查重同口径。
+- :3004 注册页：信用代码失焦 `blocking` 对 WITHDRAWN 放行；提交前查重 WITHDRAWN 与 REJECTED 同待遇；手机号两处
+  豁免含 WITHDRAWN；撤回壳下法人证失焦带信用代码让后端自排除（信用代码未填则跳过）。
+- e2e `supplier.e2e-spec.ts` 全链末段：驳回壳重开 → 撤回 → 同手机号/法人证/联系人证 `check-duplicate` 四项不报占用
+  → 同号再注册 201（壳重开、withdrawCount 累计）。

@@ -444,7 +444,8 @@ export default function RegisterPage() {
         return;
       }
       // 2026-10-14：REJECTED=驳回壳可重注册（后端 register 原位覆盖）、RETURNED=退回补正流程接管——均不作阻塞重复
-      const blocking = res.creditCode && res.creditCodeStatus !== "REJECTED" && res.creditCodeStatus !== "RETURNED";
+      // 2026-11-30：WITHDRAWN=撤回壳同 REJECTED 可重注册（撤回=没注册成功）
+      const blocking = res.creditCode && !["REJECTED", "RETURNED", "WITHDRAWN"].includes(res.creditCodeStatus ?? "");
       setCreditCodeDuplicate(blocking);
       setCreditCodeHitStatus(res.creditCode ? res.creditCodeStatus : null);
       if (res.creditCodeStatus === "RETURNED") toast.info("该统一社会信用代码有退回补正中的申请，请在企业信息步通过「进入补正」完成验证后重新提交");
@@ -458,15 +459,15 @@ export default function RegisterPage() {
     } catch { /* 查重失败不阻塞 */ }
   }
   /* 注册手机号失焦查重（2026-10-16）：对齐法人证失焦预检口径。
-     驳回壳重开豁免：存量壳 User.phoneIdx 残存时本机手机号必自命中——前端无从分辨，
-     不置阻断标志不发警告，交提交时后端 F1 自排除裁决（他人占用仍在后端 400 拦截）。 */
+     驳回/撤回壳重开豁免：后端查重已按壳状态排除壳 User（撤回=没注册成功，不占用手机号，2026-11-30），
+     此处对已知壳状态双保险不置阻断标志；真被他人账号占用仍在后端 400 拦截。 */
   async function checkRegistrationPhoneDuplicate() {
     setPhoneDuplicate(false);
     const p = registrationPhone.trim();
     if (!/^1[3-9]\d{9}$/.test(p)) return;
     try {
       const res = await authApi.checkDuplicate({ phone: p });
-      if (res.phone && creditCodeHitStatus === "REJECTED") return;
+      if (res.phone && ["REJECTED", "WITHDRAWN"].includes(creditCodeHitStatus ?? "")) return;
       setPhoneDuplicate(res.phone);
       if (res.phone) toast.warning("该手机号已绑定其他供应商账号，请更换");
     } catch { /* 查重失败不阻塞 */ }
@@ -477,8 +478,12 @@ export default function RegisterPage() {
     setLegalIdCardDuplicate(false);
     const id = basic.legalPersonIdCard.trim();
     if (!/^\d{17}[\dXx]$/.test(id)) return;
+    // 撤回壳保留完整资料：带信用代码让后端自排除壳行（2026-11-30）；信用代码未填则无从自排除，跳过
+    const ownCreditCode = basic.creditCode.trim();
+    const hasCreditCode = /^[0-9A-Z]{18}$/.test(ownCreditCode);
+    if (correction.status === "WITHDRAWN" && !hasCreditCode) return;
     try {
-      const res = await authApi.checkDuplicate({ legalPersonIdCard: id });
+      const res = await authApi.checkDuplicate({ legalPersonIdCard: id, creditCode: hasCreditCode ? ownCreditCode : undefined });
       setLegalIdCardDuplicate(res.legalPersonIdCard);
       if (res.legalPersonIdCard) toast.warning("该法定代表人身份证号已用于其他供应商注册，请核对");
     } catch { /* 不阻塞 */ }
@@ -841,8 +846,9 @@ export default function RegisterPage() {
         }
         // REJECTED=驳回壳放行（2026-10-14 review）：交后端 register 壳重开原位覆盖重新建档——
         // 与横幅「可继续正常注册，提交时将重新建档」及失焦查重的放行口径一致
+        // 2026-11-30：WITHDRAWN=撤回壳同待遇（撤回=没注册成功）；法人证/联系人证查重后端已按信用代码自排除壳行
         // 2026-10-16：临时已过期（status 仍 APPROVED）→ 续期出路优先于「请核对后重试」
-        if (dup.creditCodeStatus !== "REJECTED") {
+        if (!["REJECTED", "WITHDRAWN"].includes(dup.creditCodeStatus ?? "")) {
           if (dup.creditCodeIsTemporary && dup.creditCodeTemporaryExpired) {
             toast.error("该企业临时供应商资格已过期，请到登录页凭新邀请码续期", {
               action: { label: "去续期", onClick: () => router.push("/login?reactivate=1") },
@@ -855,9 +861,9 @@ export default function RegisterPage() {
       }
       if (dup.legalPersonIdCard) { toast.warning("法定代表人身份证号已存在，请核对"); return; }
       if (dup.contactIdCard) { toast.warning("联系人身份证号已存在，请核对"); return; }
-      // 驳回壳重开豁免：壳自身残存 phoneIdx 自命中放行（后端 register 按 F1 自排除壳 User 裁决；
+      // 驳回/撤回壳重开豁免：壳自身残存 phoneIdx 自命中放行（后端 register 按 F1 自排除壳 User 裁决；
       // 若确为他人账号占用，后端 400 DUPLICATE_PHONE 兜底拦截）
-      if (dup.phone && dup.creditCodeStatus !== "REJECTED") { setPhoneDuplicate(true); toast.error("该手机号已绑定其他供应商账号，无法注册，请更换"); return; }
+      if (dup.phone && !["REJECTED", "WITHDRAWN"].includes(dup.creditCodeStatus ?? "")) { setPhoneDuplicate(true); toast.error("该手机号已绑定其他供应商账号，无法注册，请更换"); return; }
     } catch { /* 不阻塞 */ }
 
     setLoading(true);
