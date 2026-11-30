@@ -11,3 +11,4 @@ oh-package-lock.json5
 .cxx/
 /AppScope/build/
 /entry/build/
+.sign/
