@@ -317,6 +317,11 @@ class _OnlineTestCase(unittest.TestCase):
         self.patch_main("ONLINE_SWITCH", True)
         self.patch_main("ONLINE_API_KEY", API_KEY)
 
+    def disable_online(self):
+        """把环境钉在「未启用」：开关与密钥是导入时从 .env / 进程环境读入的模块常量，缺省态用例不得依赖运行环境恰好是关的。"""
+        self.patch_main("ONLINE_SWITCH", False)
+        self.patch_main("ONLINE_API_KEY", "")
+
     def install_client(self, endpoint=None, **kwargs) -> OnlineOcrClient:
         """把进程级在线单例换成带 MockTransport 的真实客户端（用例结束关闭连接池并复原）。"""
         client = make_client(endpoint if endpoint is not None else FakeEndpoint(), **kwargs)
@@ -338,7 +343,14 @@ class _OnlineTestCase(unittest.TestCase):
 
 
 class OnlineDefaultStateTest(_OnlineTestCase):
-    """未启用（缺省）= 现状：不建在线客户端、行为与开关引入前一致，/ocr 仅多一个顶层 engine 字段。"""
+    """未启用 = 现状：不建在线客户端、行为与开关引入前一致，/ocr 仅多一个顶层 engine 字段。
+
+    开关、密钥与并发是导入时从 .env / 进程环境读入的模块常量：这里一律 patch 钉死，不断言运行环境里的现值
+    （dev 的 .env 按计划会打开在线开关，依赖「环境恰好是关的」的用例到时在主工作区会红）。
+    """
+
+    def setUp(self):
+        self.disable_online()
 
     def test_off_by_default_pure_local(self):
         self.assertFalse(main._online_enabled())
@@ -353,10 +365,11 @@ class OnlineDefaultStateTest(_OnlineTestCase):
         self.assertEqual((body["engine"], body["processed_pages"], body["page_count"]), ("local", 2, 2))
 
     def test_health_reports_online_disabled_by_default(self):
+        self.patch_main("ONLINE_FULL_CONCURRENCY", 12)  # 钉住配置值：不从运行环境读 OCR_ONLINE_CONCURRENCY
         with patch.object(main, "_online_client", None):
             online = self.run_async(main.health())["online"]
             self.assertIsNone(main._online_client)
-        self.assertEqual(online, {"enabled": False, "level": "full", "concurrency": main.ONLINE_FULL_CONCURRENCY})
+        self.assertEqual(online, {"enabled": False, "level": "full", "concurrency": 12})
 
     def test_health_reports_configured_concurrency_while_disabled(self):
         # enabled=False 时 level/concurrency 只表示配置值（前端只看 enabled）
@@ -939,11 +952,11 @@ class OnlineBranchTest(_OnlineTestCase):
     # ── /health、单例客户端、不持锁、engine 表单参数 ───────────────────────────────
 
     def test_health_reports_online_segment(self):
+        self.patch_main("ONLINE_FULL_CONCURRENCY", 12)  # 钉住配置值：不从运行环境读 OCR_ONLINE_CONCURRENCY
         with patch.object(main, "_online_client", None):
             online = self.run_async(main.health())["online"]
             self.assertIsNone(main._online_client, "/health 只读，不为上报创建客户端")
         self.assertEqual(online, {"enabled": True, "level": "full", "concurrency": 12})
-        self.assertEqual(main.ONLINE_FULL_CONCURRENCY, 12)
 
     def test_health_reflects_degraded_and_local_levels(self):
         client = self.install_client(FakeEndpoint())
