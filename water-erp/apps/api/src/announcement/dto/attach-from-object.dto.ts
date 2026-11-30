@@ -2,8 +2,9 @@
  * I-1（2026-11-23 增量审查）：from-object 正式 DTO——objectKey 白名单校验。
  * 原实现为 controller 内联类型（ValidationPipe 对内联类型零校验），裸 body 键直传
  * readAttachmentBuffer（路径越界读→复制挂公告附件→公开披露链）。
+ * 类型与大小由服务端按内容判定（2026-11-30）：请求里的 mimeType、size 不再接收。
  */
-import { IsString, IsNotEmpty, IsOptional, IsInt, Min, Matches, MaxLength } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, Matches, MaxLength } from 'class-validator';
 import { ATTACHMENT_KEY_CHARSET_RE } from '../../common/attachment-key.util';
 
 export class AttachFromObjectDto {
@@ -23,10 +24,4 @@ export class AttachFromObjectDto {
 
   @IsString() @IsOptional() @MaxLength(255)
   title?: string;
-
-  @IsString() @IsOptional() @MaxLength(128)
-  mimeType?: string;
-
-  @IsInt() @Min(0) @IsOptional()
-  size?: number;
 }

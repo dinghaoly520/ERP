@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PUBLIC_VISIBLE_CLASSES } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
-import { detectMimeByMagic } from '../upload/file-content-policy';
+import { detectMimeByMagic, extensionForMime } from '../upload/file-content-policy';
 import { streamToBuffer } from './bid-document.crypto';
 import { ATTACHMENT_ASSET_CATEGORY, hasOtherReferences, isAssetAdoptable } from './attachment-adoption.util';
 import type { AssetReferenceCounts } from './attachment-adoption.util';
@@ -83,8 +83,6 @@ export class AnnouncementAttachmentService {
       objectKey: string;
       fileName?: string;
       title?: string;
-      mimeType?: string;
-      size?: number;
     },
     userId?: string,
   ) {
@@ -109,9 +107,9 @@ export class AnnouncementAttachmentService {
     const sha256 = createHash('sha256').update(buffer).digest('hex');
 
     const baseName = dto.fileName || dto.objectKey;
-    const ext = baseName.includes('.') ? baseName.split('.').pop()!.toLowerCase() : 'bin';
-    const key = `uploads/${new Date().toISOString().slice(0, 10)}/${randomUUID()}.${ext}`;
-    const mimeType = dto.mimeType || 'application/octet-stream';
+    // 类型只认文件头（审计第 5 处）：入参的 mimeType、size 不再参与
+    const mimeType = detectMimeByMagic(buffer) ?? 'application/octet-stream';
+    const key = `uploads/${new Date().toISOString().slice(0, 10)}/${randomUUID()}.${extensionForMime(mimeType) ?? 'bin'}`;
 
     await minioClient.putObject(MINIO_BUCKET, key, buffer, buffer.length, {
       'Content-Type': mimeType,
@@ -122,7 +120,7 @@ export class AnnouncementAttachmentService {
         key,
         originalName: baseName,
         mimeType,
-        size: dto.size ?? buffer.length,
+        size: buffer.length,
         sha256,
         category: 'announcement',
         uploaderId: userId,

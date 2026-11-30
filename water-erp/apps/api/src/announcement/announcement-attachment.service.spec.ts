@@ -75,8 +75,10 @@ describe('AnnouncementAttachmentService attachFromObject 双轨回退', () => {
     (minioClient.putObject as jest.Mock).mockReset();
   });
 
+  const DOCX = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('[Content_Types].xml'), Buffer.from('word/document.xml')]);
+
   it('本地 miss + MinIO 副本命中 → 引用成功（putObject + 落 FileAsset/AnnouncementAttachment）', async () => {
-    readBufferMock.mockResolvedValue(Buffer.from('docx-copy'));
+    readBufferMock.mockResolvedValue(DOCX);
     const svc = makeService();
 
     const out = await svc.attachFromObject('ann-1', DTO, 'u-1');
@@ -84,8 +86,8 @@ describe('AnnouncementAttachmentService attachFromObject 双轨回退', () => {
     expect(minioClient.putObject).toHaveBeenCalledWith(
       'test-bucket',
       expect.stringMatching(/^uploads\/\d{4}-\d{2}-\d{2}\/.+\.docx$/),
-      Buffer.from('docx-copy'),
-      9,
+      DOCX,
+      DOCX.length,
       expect.objectContaining({ 'Content-Type': DTO.mimeType }),
     );
     expect(out).toMatchObject({ id: 'aa-1' });
@@ -359,5 +361,58 @@ describe('AnnouncementAttachmentService.stream — 按文件头识别（审计�
     const res = Object.assign(new PassThrough(), { setHeader: jest.fn() });
     await expect(svc.stream('aa-1', res, undefined)).rejects.toMatchObject({ response: { code: 'OFFLINED' } });
     expect(statObject).not.toHaveBeenCalled();
+  });
+});
+
+describe('AnnouncementAttachmentService.attachFromObject — 类型、大小、键扩展名取自内容（审计第 5 处）', () => {
+  const readBufferMock = readAttachmentBuffer as unknown as jest.Mock;
+  const HTML = Buffer.from('<!DOCTYPE html><html><script>alert(1)</script></html>');
+  const DOCX = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('[Content_Types].xml'), Buffer.from('word/document.xml')]);
+  const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+  beforeEach(() => {
+    readBufferMock.mockReset();
+    (minioClient.putObject as jest.Mock).mockReset();
+  });
+
+  it('声明 text/html 的网页脚本：存成 octet-stream、键 .bin、大小取实际字节数（入参 size 被忽略）', async () => {
+    readBufferMock.mockResolvedValue(HTML);
+    const { svc, prisma } = buildService();
+    // 多带 mimeType、size 两个已作废的入参：旧客户端还会发它们
+    const dto = { objectKey: 'project-management/600-x-evil.pdf', fileName: 'evil.pdf', title: '采购文件', mimeType: 'text/html', size: 1 };
+
+    await svc.attachFromObject('ann-1', dto, 'u-1');
+
+    expect(minioClient.putObject).toHaveBeenCalledWith(
+      'test-bucket',
+      expect.stringMatching(/^uploads\/\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}\.bin$/),
+      HTML,
+      HTML.length,
+      { 'Content-Type': 'application/octet-stream' },
+    );
+    expect(prisma.fileAsset.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        mimeType: 'application/octet-stream', size: HTML.length, originalName: 'evil.pdf', category: 'announcement', uploaderId: 'u-1',
+      }),
+    });
+  });
+
+  it('内容是 Word 文档、文件名却叫 .pdf → 按 docx 存（键 .docx）', async () => {
+    readBufferMock.mockResolvedValue(DOCX);
+    const { svc } = buildService();
+    await svc.attachFromObject('ann-1', { objectKey: 'project-management/600-x-采购文件.pdf', fileName: '采购文件.pdf' }, 'u-1');
+    expect(minioClient.putObject).toHaveBeenCalledWith(
+      'test-bucket', expect.stringMatching(/\.docx$/), DOCX, DOCX.length, { 'Content-Type': DOCX_MIME },
+    );
+  });
+
+  it('内容是 PDF、声明却是 text/html → 仍按 PDF 存（内容优先）', async () => {
+    readBufferMock.mockResolvedValue(Buffer.from('%PDF-1.4\n%%EOF'));
+    const { svc } = buildService();
+    const dto = { objectKey: 'project-management/600-x-a.pdf', fileName: 'a.pdf', mimeType: 'text/html' };
+    await svc.attachFromObject('ann-1', dto, 'u-1');
+    expect(minioClient.putObject).toHaveBeenCalledWith(
+      'test-bucket', expect.stringMatching(/\.pdf$/), expect.any(Buffer), expect.any(Number), { 'Content-Type': 'application/pdf' },
+    );
   });
 });
