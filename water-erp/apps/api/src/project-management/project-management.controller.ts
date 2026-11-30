@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
   UploadedFile,
   UploadedFiles,
@@ -17,7 +18,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CompleteProjectDto } from './dto/complete-project.dto';
@@ -40,6 +41,9 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { UseGuards } from '@nestjs/common';
 import { CompanyScopeService } from '../company/company-scope';
 import { PmiOwnershipGuard } from './pmi-ownership.guard';
+import { PmiPending } from './pmi-pending.interceptor';
+import { PmiStageUploadService } from './pmi-stage-upload.service';
+import { ApiOperation } from '@nestjs/swagger';
 
 @Roles('leader', 'admin', 'staff')
 @UseGuards(PmiOwnershipGuard) // 读写分级（2026-10-10）：读=创建人+本公司 leader+admin；写=仅创建人
@@ -51,11 +55,13 @@ export class ProjectManagementController {
     private readonly timelineService: TimelineService,
     private readonly tenderDraftService: TenderDraftService,
     private readonly changeService: ProjectChangeService,
+    private readonly stageUpload: PmiStageUploadService,
   ) {}
 
   // ── 变更体系（2026-11-11 spec）：基本信息唯一人工编辑通道=变更登记；写=仅创建人（类级守卫），读=创建人+本公司 leader+admin ──
 
   @Post(':id/changes')
+  @ApiOperation({ summary: '登记项目变更' })
   registerChange(
     @Param('id') id: string,
     @Body() dto: RegisterChangeDto,
@@ -69,11 +75,13 @@ export class ProjectManagementController {
   }
 
   @Get(':id/changes')
+  @ApiOperation({ summary: '项目变更列表' })
   listChanges(@Param('id') id: string) {
     return this.changeService.list(id);
   }
 
   @Patch(':id/changes/:recordId/announcement')
+  @ApiOperation({ summary: '绑定变更公告' })
   bindChangeAnnouncement(@Param('recordId') recordId: string, @Body() dto: BindChangeAnnouncementDto) {
     // 路由含 :id（2026-11-12 安全修复）：PmiOwnershipGuard 按写口径校验——
     // 原裸 /changes/:recordId 无 :id 参数，守卫自动放行=任何人可回填任意记录
@@ -81,6 +89,7 @@ export class ProjectManagementController {
   }
 
   @Get()
+  @ApiOperation({ summary: 'PMI 项目列表' })
   list(
     @Query() query: QueryProjectManagementDto,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -91,6 +100,7 @@ export class ProjectManagementController {
   // 删除留痕（spec 2026-11-12 §4.5）：静态路由须在 :id 子路径路由之前声明（本控制器无裸
   // @Get(':id')，此处前置属双保险）。继承类级 @Roles，无写端点——记录天然不可删。
   @Get('deletion-records')
+  @ApiOperation({ summary: '删除留痕列表' })
   listDeletionRecords(
     @Query('companyId') companyId?: string,
     @CurrentUser() user?: AuthenticatedUser,
@@ -99,6 +109,7 @@ export class ProjectManagementController {
   }
 
   @Get('project-attributions')
+  @ApiOperation({ summary: '项目归属库列表' })
   getProjectAttributions(
     @Query('companyId') companyId?: string,
     @CurrentUser() user?: AuthenticatedUser,
@@ -109,12 +120,15 @@ export class ProjectManagementController {
 
   /** 按公司分组项目计数（公司下拉语境化计数：数据库/台账=已完成 ARCHIVED、进度=进行中 ACTIVE） */
   @Get('company-counts')
+  @ApiOperation({ summary: '项目按公司分组计数' })
   getCompanyCounts(@Query('status') status?: 'ACTIVE' | 'ARCHIVED', @CurrentUser() user?: AuthenticatedUser) {
     // 可见性收口（2026-10-28）：与 list() 同口径（leader/admin 公司视野、staff 本人）
     return this.projectManagementService.companyCounts(status, user);
   }
 
+  @PmiPending('extract-initiation')
   @Post('extract-initiation')
+  @ApiOperation({ summary: '上传立项文件提取信息' })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -135,7 +149,9 @@ export class ProjectManagementController {
     );
   }
 
+  @PmiPending('extract-demand')
   @Post('extract-demand')
+  @ApiOperation({ summary: '上传采购需求表提取信息' })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -178,6 +194,7 @@ export class ProjectManagementController {
   }
 
   @Post()
+  @ApiOperation({ summary: '新建项目' })
   async create(
     @Body() dto: CreateProjectFromInitiationDto,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -190,12 +207,16 @@ export class ProjectManagementController {
     return this.projectManagementService.createFromInitiation(dtoWithOwner, stamp);
   }
 
+  @PmiPending('ai-identify-field')
   @Post('ai-identify-field')
+  @ApiOperation({ summary: 'AI 识别字段' })
   aiIdentifyField(@Body() dto: { fieldName: string; documentText: string; topK?: number }) {
     return this.projectManagementService.aiIdentifyField(dto);
   }
 
+  @PmiPending('update-stage')
   @Patch(':id/stages/:stageKey')
+  @ApiOperation({ summary: '更新项目阶段' })
   updateStage(
     @Param('id') id: string,
     @Param('stageKey') stageKey: string,
@@ -206,6 +227,7 @@ export class ProjectManagementController {
 
   /** 重开已完成步骤：该步骤→进行中，后续步骤→待解锁；文件与分析内容保留。 */
   @Post(':id/stages/:stageKey/reopen')
+  @ApiOperation({ summary: '重开项目阶段' })
   reopenStage(
     @Param('id') id: string,
     @Param('stageKey') stageKey: string,
@@ -222,6 +244,7 @@ export class ProjectManagementController {
   /** 标记正式盖章版采购文件（2026-09-26）：03 完成向导 Step1 选定即落指针——
    *  指针即真相（不限文件类型），完成闸 OFFICIAL_TENDER_REQUIRED 读此指针 */
   @Post(':id/stages/:stageKey/official-tender')
+  @ApiOperation({ summary: '标记正式盖章版采购文件' })
   selectOfficialTender(
     @Param('id') id: string,
     @Param('stageKey') stageKey: string,
@@ -230,7 +253,10 @@ export class ProjectManagementController {
     return this.projectManagementService.selectOfficialTender(id, stageKey, dto);
   }
 
+  /** 阶段附件上传（2026-11-25 上传拆段）：落盘并建好附件记录即返回成功，正文提取限时等一会儿，等不到转后台。
+   *  不标 @PmiPending：三种结局都是 201，操作日志照旧在响应时记。 */
   @Post(':id/stages/:stageKey/attachments')
+  @ApiOperation({ summary: '上传阶段附件' })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -244,25 +270,30 @@ export class ProjectManagementController {
     @CurrentUser() user: AuthenticatedUser | undefined,
     /** 轮次（R6-1 修复）：多轮项目每轮各有一行同 stageKey 阶段，不带 round 会错挂
      *  任意行（实测 round-2 上传必落 round-1，selectOfficialTender 校验必拒→死锁）。
-     *  缺省时后端按 item.currentRound 定位（兼容存量调用）。 */
-    @Body() body?: { round?: number },
+     *  缺省时后端按 item.currentRound 定位（兼容存量调用）。文件拦截器跑完后请求体一定在，只是可能没有 round。 */
+    @Body() body: { round?: number },
+    /** 请求到达时刻由全局中间件打在请求上（request-arrival.middleware）：等待预算从请求到达起算 */
+    @Req() req: Request,
   ) {
     if (!file) {
       throw new BadRequestException('请上传阶段文件。');
     }
 
-    return this.projectManagementService.addStageAttachment(
+    return this.stageUpload.upload(
       id,
       stageKey,
       file,
       user?.sub,
       // R6 终审 P1-2：multipart 文本字段到达时是字符串 "2"——typeof number 恒 false，
-    // 显式 round 被静默丢弃（详情面板/向导传的 round 全部失效）。Number()+NaN 守卫。
-    Number.isFinite(Number(body?.round)) && Number(body?.round) > 0 ? Number(body?.round) : undefined,
+      // 显式 round 被静默丢弃（详情面板/向导传的 round 全部失效）。Number()+NaN 守卫。
+      Number.isFinite(Number(body?.round)) && Number(body?.round) > 0 ? Number(body?.round) : undefined,
+      { ownerId: user?.sub, arrivedAt: (req as Request & { arrivedAt?: number }).arrivedAt },
     );
   }
 
+  @PmiPending('analyze')
   @Post(':id/analyze')
+  @ApiOperation({ summary: 'AI 分析项目' })
   analyzeProject(
     @Param('id') id: string,
     @Query('stageKey') stageKey?: string,
@@ -271,7 +302,9 @@ export class ProjectManagementController {
     return this.projectManagementService.analyzeProject(id, stageKey, refresh === 'true');
   }
 
+  @PmiPending('analyze-step')
   @Post(':id/analyze-step')
+  @ApiOperation({ summary: 'AI 分析项目步骤' })
   analyzeStep(
     @Param('id') id: string,
     @Query('stageKey') stageKey: string,
@@ -282,13 +315,16 @@ export class ProjectManagementController {
     return this.projectManagementService.analyzeStep(id, stageKey, refresh === 'true', round ? Number(round) : undefined);
   }
 
+  @PmiPending('parse-announcement-fields')
   @Post(':id/parse-announcement-fields')
+  @ApiOperation({ summary: '解析公告字段' })
   parseAnnouncementFields(@Param('id') id: string) {
     return this.projectManagementService.parseAnnouncementFields(id);
   }
 
   /** 开标确认：获取（必要时创建）指定轮次的 BidProject */
   @Get(':id/bid-project')
+  @ApiOperation({ summary: '获取投标项目（必要时创建）' })
   getBidProject(@Param('id') id: string, @Query('round') round?: string) {
     const roundNum = round != null && round !== '' ? Number(round) : undefined;
     return this.projectManagementService.ensureBidProject(id, Number.isNaN(roundNum as number) ? undefined : roundNum);
@@ -297,51 +333,65 @@ export class ProjectManagementController {
   /** 只读：按轮解析 PMI 关联的 BidProject（不创建；创建仅经 ensureBidProject/公告/邀请流。
    *  抽屉级展示专用——误用 ensure 会在公告发布前批量误建 SUBMIT 项目，方案 v2 P0-1） */
   @Get(':id/bid-project-refs')
+  @ApiOperation({ summary: '投标项目引用列表（按轮）' })
   getBidProjectRefs(@Param('id') id: string) {
     return this.projectManagementService.listBidProjectRefs(id);
   }
 
   /** 流标后再次采购：按采购方式在定标后插入新一轮"采购文件→定标"阶段 */
+  @PmiPending('extract-tender-fields')
   @Post(':id/extract-tender-fields')
+  @ApiOperation({ summary: '提取采购文件字段' })
   extractTenderFields(@Param('id') id: string, @Query('field') field?: string, @Query('dryRun') dryRun?: string) {
     return this.projectManagementService.extractTenderFields(id, field, dryRun === 'true');
   }
 
   /** 直接采购 03（谈判文件）完成前综合分析（2026-11-18 用户裁定）：需求/立项/谈判文件
    *  三步骤当轮全部附件 → AI 写项目概况+开标时间；只返回不落库，确认弹窗展示可改 */
+  @PmiPending('analyze-direct-procurement')
   @Post(':id/analyze-direct-procurement')
+  @ApiOperation({ summary: '直接采购综合分析' })
   analyzeDirectProcurement(@Param('id') id: string, @Query('round') round?: string) {
     return this.projectManagementService.analyzeDirectProcurementCompletion(id, round ? Number(round) : undefined);
   }
 
   /** 直接采购：读取项目各阶段文档，AI 推荐 3-5 家供应商供用户选择 */
+  @PmiPending('recommend-suppliers')
   @Post(':id/recommend-suppliers')
+  @ApiOperation({ summary: 'AI 推荐供应商' })
   recommendSuppliersForProject(@Param('id') id: string) {
     return this.projectManagementService.recommendSuppliersForProject(id);
   }
 
   /** 拟定供应商核对：重解析采购文件提取当前供应商名，与项目已存值比对（只读） */
+  @PmiPending('check-supplier-change')
   @Post(':id/check-supplier-change')
+  @ApiOperation({ summary: '拟定供应商核对' })
   checkSupplierChange(@Param('id') id: string) {
     return this.projectManagementService.checkSupplierChange(id);
   }
 
+  @PmiPending('optimize-initiation')
   @Post(':id/optimize-initiation')
+  @ApiOperation({ summary: 'AI 优化立项信息' })
   optimizeInitiation(@Param('id') id: string) {
     return this.projectManagementService.optimizeInitiationFields(id);
   }
 
   @Post(':id/reproc')
+  @ApiOperation({ summary: '再次采购（插入新一轮）' })
   reproc(@Param('id') id: string, @Body() dto: ReprocDto) {
     return this.projectManagementService.reproc(id, dto);
   }
 
   @Get('archive/:procurementRoundId')
+  @ApiOperation({ summary: '归档详情' })
   getArchiveDetail(@Param('procurementRoundId') procurementRoundId: string) {
     return this.projectManagementService.getArchiveDetail(procurementRoundId);
   }
 
   @Get('archive-file/:procurementRoundId/:stageKey/:fileIndex')
+  @ApiOperation({ summary: '下载归档文件' })
   async getArchiveFile(
     @Param('procurementRoundId') procurementRoundId: string,
     @Param('stageKey') stageKey: string,
@@ -360,11 +410,13 @@ export class ProjectManagementController {
 
   /** B3（A-204）：项目时间信息轴——十类节点聚合（立项/公告发布/获取文件/截止/开标/评标结束/中标·流标公告/签约/归档） */
   @Get(':id/timeline')
+  @ApiOperation({ summary: '项目时间轴' })
   getTimeline(@Param('id') id: string) {
     return this.timelineService.getTimeline(id);
   }
 
   @Get(':id/summary')
+  @ApiOperation({ summary: '项目摘要' })
   getProjectSummary(@Param('id') id: string) {
     return this.projectManagementService.getProjectSummary(id);
   }
@@ -375,6 +427,7 @@ export class ProjectManagementController {
   // 2026-10-28 二轮隔离：六端点带可选 round（缺省=当前轮）——新一轮编写不回读旧轮草稿。
 
   @Get(':id/tender-draft')
+  @ApiOperation({ summary: '获取采购文件草稿' })
   getTenderDraft(
     @Param('id') id: string,
     @Query('round') round?: string,
@@ -383,6 +436,7 @@ export class ProjectManagementController {
   }
 
   @Put(':id/tender-draft')
+  @ApiOperation({ summary: '保存采购文件草稿' })
   saveTenderDraft(
     @Param('id') id: string,
     @Body() dto: SaveTenderDraftDto,
@@ -393,6 +447,7 @@ export class ProjectManagementController {
   }
 
   @Delete(':id/tender-draft')
+  @ApiOperation({ summary: '清除采购文件草稿' })
   clearTenderDraft(
     @Param('id') id: string,
     @Query('round') round?: string,
@@ -401,6 +456,7 @@ export class ProjectManagementController {
   }
 
   @Get(':id/tender-draft/versions')
+  @ApiOperation({ summary: '草稿版本列表' })
   listTenderDraftVersions(
     @Param('id') id: string,
     @Query('round') round?: string,
@@ -409,6 +465,7 @@ export class ProjectManagementController {
   }
 
   @Post(':id/tender-draft/versions')
+  @ApiOperation({ summary: '新增草稿版本' })
   addTenderDraftVersion(
     @Param('id') id: string,
     @Body() dto: CreateTenderDraftVersionDto,
@@ -418,6 +475,7 @@ export class ProjectManagementController {
   }
 
   @Delete(':id/tender-draft/versions')
+  @ApiOperation({ summary: '清除草稿版本' })
   clearTenderDraftVersions(
     @Param('id') id: string,
     @Query('round') round?: string,
@@ -426,6 +484,7 @@ export class ProjectManagementController {
   }
 
   @Delete(':id/tender-draft/versions/:versionId')
+  @ApiOperation({ summary: '删除草稿版本' })
   deleteTenderDraftVersion(
     @Param('id') id: string,
     @Param('versionId') versionId: string,
@@ -434,12 +493,15 @@ export class ProjectManagementController {
     return this.tenderDraftService.deleteVersion(id, versionId, round ? Number(round) : undefined);
   }
 
+  @PmiPending('refresh-summary')
   @Post(':id/refresh-summary')
+  @ApiOperation({ summary: '刷新项目摘要' })
   refreshProjectSummary(@Param('id') id: string) {
     return this.projectManagementService.refreshProjectAnalysis(id);
   }
 
   @Post(':id/terminate')
+  @ApiOperation({ summary: '终止项目' })
   terminate(
     @Param('id') id: string,
     @Body() dto: TerminateProjectDto,
@@ -449,6 +511,7 @@ export class ProjectManagementController {
   }
 
   @Delete(':id')
+  @ApiOperation({ summary: '永久删除项目' })
   deletePermanently(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -457,6 +520,7 @@ export class ProjectManagementController {
   }
 
   @Post(':id/complete')
+  @ApiOperation({ summary: '完成项目（归档）' })
   complete(
     @Param('id') id: string,
     @Body() dto: CompleteProjectDto,
@@ -466,6 +530,7 @@ export class ProjectManagementController {
   }
 
   @Delete(':id/attachments/:attachmentId')
+  @ApiOperation({ summary: '删除项目附件' })
   deleteAttachment(
     @Param('id') id: string,
     @Param('attachmentId') attachmentId: string,
@@ -478,6 +543,7 @@ export class ProjectManagementController {
    *  POST 被类级 PmiOwnershipGuard 按写口径（仅创建人）拦截——查重只在创建人上传
    *  流可达（前端 actionsDisabled 已挡），语义一致无越权面 */
   @Post(':id/attachments/check-duplicate')
+  @ApiOperation({ summary: '项目附件查重' })
   checkDuplicateAttachments(
     @Param('id') id: string,
     @Body() body?: { sha256s?: unknown },
@@ -494,6 +560,7 @@ export class ProjectManagementController {
   }
 
   @Patch(':id/extracted-info')
+  @ApiOperation({ summary: '更新提取信息' })
   updateExtractedInfo(
     @Param('id') id: string,
     @Body() dto: UpdateExtractedInfoDto,
@@ -512,6 +579,7 @@ export class ProjectManagementController {
 
   /** 直接返回附件原始文件（供 iframe 查看模式展示 Word 文档） */
   @Get(':id/attachment-file/:attachmentId')
+  @ApiOperation({ summary: '获取附件原始文件' })
   async serveAttachmentFile(
     @Param('id') _id: string,
     @Param('attachmentId') attachmentId: string,
@@ -525,6 +593,7 @@ export class ProjectManagementController {
 
   /** 获取 DOCX 附件中的段落列表（分段落结构化展示） */
   @Get(':id/attachment-paragraphs/:attachmentId')
+  @ApiOperation({ summary: '获取附件段落列表' })
   getAttachmentParagraphs(
     @Param('id') _id: string,
     @Param('attachmentId') attachmentId: string,
@@ -533,7 +602,9 @@ export class ProjectManagementController {
   }
 
   /** AI 辅助修改选中段落文本 */
+  @PmiPending('attachment-ai-polish')
   @Post(':id/attachment-ai-polish')
+  @ApiOperation({ summary: 'AI 润色附件段落' })
   aiPolishAttachmentSelection(
     @Param('id') projectId: string,
     @Body() dto: { text: string; instruction: string },
@@ -543,6 +614,7 @@ export class ProjectManagementController {
 
   /** 保存修改后的段落并替换原文件（保留 Word 格式） */
   @Post(':id/save-paragraphs')
+  @ApiOperation({ summary: '保存修改后的段落' })
   saveAttachmentParagraphs(
     @Param('id') projectId: string,
     @Body() dto: { attachmentId: string; paragraphs: Array<{ index: number; text: string; rawRange?: { from: number; to: number } }> },
@@ -557,6 +629,7 @@ export class ProjectManagementController {
 
   /** 获取 DOCX 附件的完整 HTML（mammoth 转换，图片 base64 内嵌），用于全文档预览编辑。 */
   @Get(':id/attachment-html/:attachmentId')
+  @ApiOperation({ summary: '获取附件完整 HTML' })
   getAttachmentHtml(
     @Param('id') _id: string,
     @Param('attachmentId') attachmentId: string,
@@ -566,6 +639,7 @@ export class ProjectManagementController {
 
   /** 将编辑后的 HTML 转回 DOCX 并保存替换原附件（patcher 路径需带 originalHash）。 */
   @Post(':id/save-attachment-html')
+  @ApiOperation({ summary: '保存编辑后的附件 HTML' })
   saveAttachmentHtml(
     @Param('id') projectId: string,
     @Body() dto: { attachmentId: string; html: string; originalHash?: string },
@@ -580,12 +654,14 @@ export class ProjectManagementController {
 
   /** 列出某附件的历史版本（patcher 保存前的旧版本归档）。 */
   @Get(':id/attachment/:attachmentId/versions')
+  @ApiOperation({ summary: '附件历史版本列表' })
   listAttachmentVersions(@Param('attachmentId') attachmentId: string) {
     return this.projectManagementService.listAttachmentVersions(attachmentId);
   }
 
   /** 导入审阅版 DOCX，返回带标注的 HTML 用于双屏对比。 */
   @Post(':id/import-review-file')
+  @ApiOperation({ summary: '导入审阅版文档' })
   @UseInterceptors(FileInterceptor('file'))
   importReviewFile(
     @Param('id') _projectId: string,
@@ -597,6 +673,7 @@ export class ProjectManagementController {
 
   /** 获取项目附件中文件的纯文本内容，供编辑修改使用 */
   @Get(':id/attachment-text/:attachmentId')
+  @ApiOperation({ summary: '获取附件纯文本内容' })
   getAttachmentTextForEditing(
     @Param('id') _id: string,
     @Param('attachmentId') attachmentId: string,
@@ -606,6 +683,7 @@ export class ProjectManagementController {
 
   /** 用修改后的文本替换附件中的文件内容 */
   @Post(':id/replace-attachment-text')
+  @ApiOperation({ summary: '替换附件文本内容' })
   replaceAttachmentText(
     @Param('id') projectId: string,
     @Body() dto: ReplaceAttachmentTextDto,

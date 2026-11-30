@@ -8,6 +8,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { Usb, ShieldCheck, KeyRound, LoaderCircle, ChevronRight, X, RefreshCw } from 'lucide-react';
 import * as scca from '@/utils/scca-ukey';
+import { NO_CERT_MESSAGE, ukeyErrorMessage } from '@/utils/ukey-error-message';
 import type { SccaDualCert } from '@water-erp/ukey';
 import { supplierApi } from '@/lib/api/supplier';
 import { ApiError } from '@water-erp/client';
@@ -68,10 +69,10 @@ export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
       setStep('probing');
       const online = await scca.probeScca();
       if (actionId !== actionIdRef.current) return;
-      if (!online) { setStep('failed'); setError('未检测到 U盾——请插入并启动证书助手'); return; }
+      if (!online) { setStep('failed'); setError('未检测到 U盾——请插入四川CA办理的 U 盾，并打开证书助手后重试'); return; }
       const list = await scca.listSccaCerts();
       if (actionId !== actionIdRef.current) return;
-      if (!list.length) { setStep('failed'); setError('U盾内未找到证书'); return; }
+      if (!list.length) { setStep('failed'); setError(NO_CERT_MESSAGE); return; }
       setCerts(list);
       setStep('select-cert');
     } catch (e: any) {
@@ -82,7 +83,7 @@ export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
       if (apiErr && data?.code === 'SESSION_REPLACED') {
         setError('登录已过期（账号在其他设备登录）——请刷新页面重新登录后再试');
       } else {
-        setError(apiErr ? (apiErr.message || '密码验证失败') : (e?.message ?? '操作失败'));
+        setError(ukeyErrorMessage(e, '没有验证成功，请重试'));
       }
     }
   }, [password]);
@@ -100,7 +101,7 @@ export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
     } catch (e: any) {
       if (actionId !== actionIdRef.current) return;
       setStep('failed');
-      setError(e instanceof ApiError ? (e.message || '获取绑定挑战失败') : (e?.message ?? '获取绑定挑战失败'));
+      setError(ukeyErrorMessage(e, '没有连上验证服务，请检查网络后重试'));
     }
   }, []);
 
@@ -132,7 +133,7 @@ export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
       if (actionId !== actionIdRef.current) return;
       setPin('');
       setStep('failed');
-      setError(e instanceof ApiError ? (e.message || '绑定失败') : (e?.message ?? '绑定失败'));
+      setError(ukeyErrorMessage(e, '绑定没有成功，请重试'));
     }
   }, [selected, challenge, pin, bound, onBound]);
 
@@ -156,8 +157,8 @@ export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
           <ShieldCheck size={14} strokeWidth={1.9} />
         </span>
         <div>
-          <div className="text-sm font-semibold text-[var(--ink)]">SCCA CA 证书绑定</div>
-          <div className="text-[11px] text-[var(--fg-3)]">四川CA 双证（签名证 + 加密证）——绑定后可用 CA 证书登录</div>
+          <div className="text-sm font-semibold text-[var(--ink)]">CA 证书绑定</div>
+          <div className="text-[11px] text-[var(--fg-3)]">使用四川CA签发的 U 盾（含签名证书和加密证书）——绑定后可用 CA 证书登录</div>
         </div>
       </div>
 
@@ -167,12 +168,12 @@ export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
         <div className="ca-bound-box rounded-xl bg-[var(--success-soft)] p-4">
           <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-[var(--success)]">
             <ShieldCheck size={15} strokeWidth={1.9} />
-            已绑定 SCCA CA 证书
+            已绑定 CA 证书
           </div>
           {bound.signingSerial && bound.signingSerial !== '（刚绑定）' && (
             <div className="text-xs text-[var(--fg-2)]">
-              签名证 <span className="font-mono">{bound.signingSerial.slice(0, 12)}…{bound.signingSerial.slice(-4)}</span>
-              {bound.encryptionSerial ? <> · 加密证 <span className="font-mono">{bound.encryptionSerial.slice(0, 12)}…</span></> : null}
+              签名证书 <span className="font-mono">{bound.signingSerial.slice(0, 12)}…{bound.signingSerial.slice(-4)}</span>
+              {bound.encryptionSerial ? <> · 加密证书 <span className="font-mono">{bound.encryptionSerial.slice(0, 12)}…</span></> : null}
               {bound.notAfter ? <> · 有效期至 {new Date(bound.notAfter).toLocaleDateString('zh-CN')}</> : null}
             </div>
           )}

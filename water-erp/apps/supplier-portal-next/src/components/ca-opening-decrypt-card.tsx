@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { supplierApi } from '@/lib/api/supplier';
 import * as scca from '@/utils/scca-ukey';
+import { ukeyErrorMessage } from '@/utils/ukey-error-message';
 import { assertSecureContext, buildDecryptProofCanonical, pickShieldByFingerprint } from '@/utils/dual-v3-client';
 import { getDefaultCryptoEngine } from '@/utils/crypto-engine';
 import { canonicalJson, computeV3FieldsCommit, sm4Decrypt } from '@water-erp/ukey';
@@ -152,7 +153,7 @@ export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
       onDecrypted?.({ decryptStatus: result?.decryptStatus ?? 'SUCCESS' });
     } catch (e: any) {
       // 取消走专用文案（terminate 的 reject/后续失败归并）——留在弹窗可重试
-      setError(cancelRef.current ? DECRYPT_CANCEL_MSG : (e?.message ?? '解密失败'));
+      setError(cancelRef.current ? DECRYPT_CANCEL_MSG : ukeyErrorMessage(e, '解密没有成功，请重试'));
     } finally {
       setBusy(false);
       setNote('');
@@ -169,7 +170,7 @@ export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
       <SpDialog
         open={open}
         onClose={() => !busy && setOpen(false)}
-        title="SCCA CA 开标解密（投标文件内层）"
+        title="开标解密（投标文件内层）"
         width={440}
         footer={
           <>

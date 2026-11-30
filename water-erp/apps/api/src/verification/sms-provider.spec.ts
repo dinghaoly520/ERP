@@ -1,5 +1,6 @@
+import { Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { RongyidaSmsProvider, resolveSmsProvider } from './sms-provider';
+import { HttpSmsProvider, RongyidaSmsProvider, resolveSmsProvider } from './sms-provider';
 
 /* 融易达 provider 单测：mock global.fetch。
    核心回归点（文档 V2.3 铁律）：sign = md5(appid+mobile+msg+appkey)，msg 以【原文】参与
@@ -149,5 +150,32 @@ describe('RongyidaSmsProvider', () => {
     process.env.SMS_PROVIDER = 'rongyida';
     expect(resolveSmsProvider().id).toBe('rongyida');
     delete process.env.SMS_PROVIDER;
+  });
+
+  it('控制台行的手机号随开关：默认明文、true 掩码', async () => {
+    mockFetchOnce({ resultCode: 0, taskId: 'T1' });
+    mockFetchOnce({ resultCode: 0, taskId: 'T2' });
+    const lines: string[] = [];
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation((m: unknown) => { lines.push(String(m)); });
+    try {
+      delete process.env.LOG_PII_MASK;
+      await provider.send('13800138000', '482913', 'supplier_registration');
+      process.env.LOG_PII_MASK = 'true';
+      await provider.send('13800138000', '482913', 'supplier_registration');
+    } finally { log.mockRestore(); delete process.env.LOG_PII_MASK; }
+    expect(lines[0]).toContain('→ 13800138000');
+    expect(lines[1]).toContain('→ 138****8000');
+  });
+
+  it('HttpSmsProvider 的控制台行同样随开关', async () => {
+    process.env.SMS_HTTP_ENDPOINT = 'http://sms.test/send';
+    mockFetchOnce({ requestId: 'R1' });
+    const lines: string[] = [];
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation((m: unknown) => { lines.push(String(m)); });
+    try {
+      delete process.env.LOG_PII_MASK;
+      await new HttpSmsProvider().send('13800138000', '482913', 'supplier_registration');
+    } finally { log.mockRestore(); delete process.env.LOG_PII_MASK; delete process.env.SMS_HTTP_ENDPOINT; }
+    expect(lines[0]).toContain('→ 13800138000');
   });
 });

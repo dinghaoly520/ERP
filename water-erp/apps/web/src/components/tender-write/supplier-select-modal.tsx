@@ -18,6 +18,9 @@ export function SupplierSelectModal({ isOpen, onClose, projectId, onSelect }: Pr
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loadedRef = useRef(false);
+  // 推荐可能转后台、晚几分钟才回来（2026-11-25）：按请求序号丢弃过期结果。关掉重开会清空名单并发
+  // 新请求，上一次的结果不能写进这一次——上一次的报错更会把新结果挡在后面（界面按「有报错」显示）
+  const reqSeqRef = useRef(0);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -31,17 +34,19 @@ export function SupplierSelectModal({ isOpen, onClose, projectId, onSelect }: Pr
     if (!isOpen || !projectId) return;
     if (loadedRef.current) return;
     loadedRef.current = true;
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     setError(null);
     setSelected(null);
     setSuppliers([]);
     recommendSuppliersForProject(projectId)
       .then((res) => {
+        if (seq !== reqSeqRef.current) return; // 已被新的请求取代：结果不写
         setSuppliers(res.suppliers || []);
         if (!res.suppliers?.length) setError('AI 未返回推荐结果，请检查项目是否已包含足够的采购信息');
       })
-      .catch((e) => setError(e instanceof Error ? e.message : '推荐请求失败'))
-      .finally(() => setLoading(false));
+      .catch((e) => { if (seq !== reqSeqRef.current) return; setError(e instanceof Error ? e.message : '推荐请求失败'); })
+      .finally(() => { if (seq === reqSeqRef.current) setLoading(false); });
   }, [isOpen, projectId]);
 
   // 重置缓存 flag
@@ -143,11 +148,11 @@ export function SupplierSelectModal({ isOpen, onClose, projectId, onSelect }: Pr
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => { loadedRef.current = false; setLoading(true); setError(null); setSelected(null); setSuppliers([]);
+                onClick={() => { loadedRef.current = false; const seq = ++reqSeqRef.current; setLoading(true); setError(null); setSelected(null); setSuppliers([]);
                   recommendSuppliersForProject(projectId)
-                    .then((res) => { setSuppliers(res.suppliers || []); if (!res.suppliers?.length) setError('AI 未返回推荐结果'); })
-                    .catch((e) => setError(e instanceof Error ? e.message : '推荐请求失败'))
-                    .finally(() => setLoading(false));
+                    .then((res) => { if (seq !== reqSeqRef.current) return; setSuppliers(res.suppliers || []); if (!res.suppliers?.length) setError('AI 未返回推荐结果'); })
+                    .catch((e) => { if (seq !== reqSeqRef.current) return; setError(e instanceof Error ? e.message : '推荐请求失败'); })
+                    .finally(() => { if (seq === reqSeqRef.current) setLoading(false); });
                 }}
                 className="neu-btn-xs gap-1.5"
               >

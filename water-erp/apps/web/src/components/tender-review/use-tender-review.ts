@@ -71,14 +71,14 @@ export function useKnowledgeBaseOps() {
       // 同步等待会击穿门户代理 120s 时限伪装成失败
       const res = await reindexKnowledgeBase(kbId);
       if (res.alreadyRunning) {
-        toast('重建已在后台进行中，请稍后刷新查看文件徽章变化');
+        toast('重新收录已在后台进行中，稍后刷新查看文件标记');
       } else if (res.pendingCount === 0) {
-        toast.success('所有文件均已索引，无需重建');
+        toast.success('所有文件 AI 都已收录，不用重新收录');
       } else {
-        toast.success(`重建索引已后台启动（待重建 ${res.pendingCount} 个文件），请稍后刷新查看「未索引」徽章变化`);
+        toast.success(`已开始在后台重新收录（共 ${res.pendingCount} 个文件），稍后刷新看「AI 未收录」标记有没有消失`);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '重建索引失败';
+      const msg = err instanceof Error ? err.message : '重新收录失败';
       toast.error(msg);
       throw err;
     }

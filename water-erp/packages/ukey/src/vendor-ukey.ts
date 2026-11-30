@@ -32,7 +32,8 @@ async function requestJson(
   try {
     // 中间件被杀/超时 abort/连接拒绝 → fetch 抛 TypeError/DOMException,统一转译中文(spec §6);probe 自己 catch 故不受影响
     const res = await fetch(url, { ...init, signal: ctrl.signal }).catch(() => {
-      throw new Error('U盾中间件连接失败或已退出，请重启驱动服务（pnpm dev:ukey-mw）');
+      // 报错会经门户界面显示给使用者：说怎么办，不写开发命令（2026-11-30 文案裁定）
+      throw new Error('U盾中间件连接失败或已退出，请重启 U 盾驱动服务后重试');
     });
     const body = await res.json().catch(() => null);
     return { status: res.status, body };
@@ -43,7 +44,7 @@ async function requestJson(
 
 function raise(status: number, body: any): never {
   const code = typeof body?.code === 'string' ? body.code : '';
-  throw new Error(CODE_MSG[code] ?? body?.error ?? `U盾中间件请求失败(HTTP ${status})`);
+  throw new Error(CODE_MSG[code] ?? body?.error ?? 'U 盾驱动服务的请求没有成功，请稍后重试');
 }
 
 const jsonInit = (payload: unknown): RequestInit => ({
@@ -96,7 +97,7 @@ export class VendorUKeyAdapter implements UKeyAdapter {
     const baseUrl = opts.baseUrl ?? VendorUKeyAdapter.VENDOR_BASE_URL;
     const probeInfo = await VendorUKeyAdapter.probe(300, baseUrl);
     if (!probeInfo) {
-      throw new Error('未检测到 U盾中间件——请插入 U盾并启动驱动服务(pnpm dev:ukey-mw)');
+      throw new Error('未检测到 U盾——请插入 U盾并启动 U 盾驱动服务后重试');
     }
     if (probeInfo.shields === 0) {
       throw new Error('未检测到 U盾——请插入 CA U盾(U盘)后重试');

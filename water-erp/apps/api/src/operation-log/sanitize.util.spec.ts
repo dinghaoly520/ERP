@@ -1,4 +1,4 @@
-import { sanitizeBody, sanitizeQueryString, truncateString } from './sanitize.util';
+import { bodyPreview, maskPiiForReader, sanitizeBody, sanitizeQueryString, truncateString } from './sanitize.util';
 
 describe('sanitizeBody', () => {
   it('凭证类字段 → ***（password/token/secret/key 等）', () => {
@@ -8,42 +8,42 @@ describe('sanitizeBody', () => {
   });
 
   it('手机号 → 前3后4 掩码', () => {
-    expect(sanitizeBody({ phone: '13812341234', mobile: '15800001111' })).toEqual({
+    expect(sanitizeBody({ phone: '13812341234', mobile: '15800001111' }, undefined, { maskPii: true })).toEqual({
       phone: '138****1234', mobile: '158****1111',
     });
   });
 
   it('身份证 → 前6后4 掩码', () => {
-    expect(sanitizeBody({ idCard: '510102199001011234' })).toEqual({
+    expect(sanitizeBody({ idCard: '510102199001011234' }, undefined, { maskPii: true })).toEqual({
       idCard: '510102********1234',
     });
   });
 
   it('银行卡 → 前4后4 掩码', () => {
-    expect(sanitizeBody({ bankCard: '6222020200012345678' })).toEqual({
+    expect(sanitizeBody({ bankCard: '6222020200012345678' }, undefined, { maskPii: true })).toEqual({
       bankCard: '6222****5678',
     });
   });
 
   it('银行账号键（accountNo 扁平 / bankAccounts 整组）→ 不落明文', () => {
     // 扁平 accountNo 键（注册 2.0 DTO 子对象内层键名）：前4后4 掩码
-    expect(sanitizeBody({ accountNo: '6222020200112233445' })).toEqual({ accountNo: '6222****3445' });
+    expect(sanitizeBody({ accountNo: '6222020200112233445' }, undefined, { maskPii: true })).toEqual({ accountNo: '6222****3445' });
     // 父键含 bankaccount 的整组值直接 ***（既有防泄漏语义：宁过度不遗漏）
-    expect(sanitizeBody({ bankAccounts: [{ accountNo: '6222020200112233445' }] })).toEqual({ bankAccounts: '***' });
+    expect(sanitizeBody({ bankAccounts: [{ accountNo: '6222020200112233445' }] }, undefined, { maskPii: true })).toEqual({ bankAccounts: '***' });
   });
 
   it('邮箱 → 本地首字符+***+域名保留', () => {
-    expect(sanitizeBody({ email: 'zhangsan@example.com' })).toEqual({
+    expect(sanitizeBody({ email: 'zhangsan@example.com' }, undefined, { maskPii: true })).toEqual({
       email: 'z***@example.com',
     });
   });
 
   it('长度不足掩码时回退 ***', () => {
-    expect(sanitizeBody({ phone: '123' })).toEqual({ phone: '***' });
+    expect(sanitizeBody({ phone: '123' }, undefined, { maskPii: true })).toEqual({ phone: '***' });
   });
 
   it('递归脱敏嵌套对象与数组', () => {
-    const out = sanitizeBody({ user: { password: 'p', contact: { mobile: '13812341234' } }, list: [{ token: 't' }] });
+    const out = sanitizeBody({ user: { password: 'p', contact: { mobile: '13812341234' } }, list: [{ token: 't' }] }, undefined, { maskPii: true });
     expect(out).toEqual({
       user: { password: '***', contact: { mobile: '138****1234' } },
       list: [{ token: '***' }],
@@ -108,5 +108,61 @@ describe('sanitizeQueryString', () => {
     const out = sanitizeQueryString(q, 100);
     expect(out.length).toBeLessThanOrEqual(120); // 含截断标记
     expect(out).toContain('…[截断]');
+  });
+});
+
+describe('明文开关与按路由敏感键（2026-11-26 日志完善）', () => {
+  afterEach(() => { delete process.env.LOG_PII_MASK; });
+
+  it('默认明文：手机号、身份证、银行卡、邮箱原样', () => {
+    const clear = { phone: '13812341234', idCard: '510102199001011234', bankCard: '6222020200012345678', email: 'zhangsan@example.com' };
+    expect(sanitizeBody(clear)).toEqual(clear);
+  });
+
+  it('环境变量与显式参数：显式 maskPii 优先于环境变量', () => {
+    process.env.LOG_PII_MASK = 'true';
+    expect(sanitizeBody({ phone: '13812341234' })).toEqual({ phone: '138****1234' });
+    expect(sanitizeBody({ phone: '13812341234' }, 4096, { maskPii: false })).toEqual({ phone: '13812341234' });
+    delete process.env.LOG_PII_MASK;
+    expect(sanitizeBody({ phone: '13812341234' }, 4096, { maskPii: true })).toEqual({ phone: '138****1234' });
+  });
+
+  it('登记键恒为 ***，嵌套里也盖得住；未登记路由的 code 原样', () => {
+    expect(sanitizeBody({ code: '654321', nested: { code: '654321' } }, 4096, { extraCredentialKeys: new Set(['code']) }))
+      .toEqual({ code: '***', nested: { code: '***' } });
+    expect(sanitizeBody({ code: 'SWHI-JJ-001' })).toEqual({ code: 'SWHI-JJ-001' });
+  });
+
+  it('查询串：登记键掩码，未登记时原样', () => {
+    expect(sanitizeQueryString('t=secret-token-123&page=2', 2048, new Set(['t']))).toBe('t=***&page=2');
+    expect(sanitizeQueryString('code=abc123')).toBe('code=abc123');
+  });
+
+  it('Buffer / 字符串 / 数组请求体：不抛异常且结果受限', () => {
+    expect((sanitizeBody(Buffer.alloc(5000, 0x41), 1024) as any)._truncated).toBe(true);
+    expect(sanitizeBody('x'.repeat(5000), 1024)).toMatchObject({ _truncated: true });
+    expect(sanitizeBody([{ phone: '13812341234' }], 4096, { maskPii: true })).toEqual([{ phone: '138****1234' }]);
+  });
+
+  it('bodyPreview：普通体取 JSON、截断体只取预览文本、空体为 null', () => {
+    expect(bodyPreview({ a: 1 }, 300)).toBe('{"a":1}');
+    expect(bodyPreview({ _truncated: true, preview: 'x'.repeat(500) }, 300)).toBe('x'.repeat(300) + '…[截断]');
+    expect(bodyPreview(null, 300)).toBeNull();
+  });
+
+  it('读端重新打码：明文打码，旧掩码值原样返回', () => {
+    const clear = { phone: '13812341234', mobile: '02812345678', idCard: '510102199001011234', bankCard: '6222020200012345678', accountNo: '6222020200112233445', email: 'zhangsan@example.com', telephone: '123' };
+    const once = maskPiiForReader(clear) as Record<string, unknown>;
+    expect(once).toEqual({ phone: '138****1234', mobile: '028****5678', idCard: '510102********1234', bankCard: '6222****5678', accountNo: '6222****3445', email: 'z***@example.com', telephone: '***' });
+    expect(maskPiiForReader(once)).toEqual(once);
+  });
+
+  it('读端重新打码：截断体的预览文本也盖得住，含值被截在一半的情况', () => {
+    const preview = JSON.stringify({ phone: '13812341234', idCard: '510102199001011234' }).slice(0, 43);
+    expect(preview).toBe('{"phone":"13812341234","idCard":"5101021990');
+    expect((maskPiiForReader({ _truncated: true, preview }) as { preview: string }).preview).toBe('{"phone":"138****1234","idCard":"510102****1990');
+    expect((maskPiiForReader({ _truncated: true, preview: '{"code":"654321","note":"x' }, new Set(['code'])) as { preview: string }).preview).toBe('{"code":"***","note":"x');
+    expect((maskPiiForReader({ _truncated: true, preview: '{"code":654321,"note":"x' }, new Set(['code'])) as { preview: string }).preview).toBe('{"code":"***","note":"x');
+    expect((maskPiiForReader({ _truncated: true, preview: '{"phone":13812341234}' }, new Set(['code'])) as { preview: string }).preview).toBe('{"phone":13812341234}');
   });
 });

@@ -246,9 +246,11 @@ Run: 同 Step 2。Expected: `Tests: 6 passed`。
 
 - [ ] **Step 5: 接进 `AppModule`**
 
-`api/src/app.module.ts`：从 `@nestjs/common` 追加导入 `MiddlewareConsumer`、`NestModule`；类改为 `export class AppModule implements NestModule { configure(consumer: MiddlewareConsumer) { consumer.apply(requestContextMiddleware).forRoutes('{*splat}'); } }`。
+`api/src/app.module.ts`：从 `@nestjs/common` 追加导入 `MiddlewareConsumer`、`NestModule`；类改为 `export class AppModule implements NestModule { configure(consumer: MiddlewareConsumer) { consumer.apply(requestContextMiddleware).forRoutes('/'); } }`。
 
-路由通配用 `'{*splat}'` 而不是设计稿写的 `'*'`：已装的 Express 5.2.1 遇到 `'*'` 会改写并打一条 LegacyRouteConverter 警告，`'{*splat}'` 是它的正式写法（探针已验证：未匹配路由同样进入上下文）。
+挂载面用单条 `'/'`：经全局前缀落成 `/api/`，同时覆盖裸 `/api`（真实公开路由，服务概览）、`/api/` 与全部更深路径，每个请求只进一次。设计稿原写的 `'*'` 会被 Nest 的平台适配器自动转换并打一条 LegacyRouteConverter 警告，`'{*splat}'` 落成 `/api/{*splat}`——两者都漏掉不带斜杠的裸 `/api`；写成两条（`['{*splat}', '/']`）会让中间件每个请求跑两遍。（原计划写的是 `'{*splat}'`，实施期评审发现挂载面缺口、内存派发实测后校正。）
+
+这条链到不了的请求（与改造前一致）：挂在 Nest 之前的 json/urlencoded 解析器直接拒掉的 400/413/415、OPTIONS 预检（CORS 当场 204）、非生产的 `/api/docs*` 与 swagger 静态件、`/api` 之外的路径。
 
 - [ ] **Step 6: 类型检查**
 
@@ -294,9 +296,15 @@ git commit -m "feat(logging): 请求上下文（请求号、门户、来源、IP
 - [ ] **Step 1: 写失败的测试** `api/src/logging/log-format.util.spec.ts`
 
 ```ts
-process.env.TZ = 'Asia/Shanghai';
+import { runInThisContext } from 'node:vm';
 import { roleLabelZh, portalLabelZh } from './labels';
 import { formatLogContextTag, formatLogTimestamp, identityLabel, sanitizeLogText, truncateLogText } from './log-format.util';
+
+// 时间断言落在 Asia/Shanghai 上，与机器时区无关（CI 是 UTC）。jest 沙箱里的 process.env 是副本，
+// 直接赋值不生效；要在真实进程里改，Date 的时区才会跟着变。用完复原，免得串给同一进程里后跑的 spec。
+const ORIGINAL_TZ = runInThisContext('process.env.TZ') as string | undefined;
+runInThisContext('process.env.TZ = "Asia/Shanghai"');
+afterAll(() => { runInThisContext(ORIGINAL_TZ === undefined ? 'delete process.env.TZ' : `process.env.TZ = ${JSON.stringify(ORIGINAL_TZ)}`); });
 
 describe('中文标签（设计稿附录 A）', () => {
   it('角色与门户用中文，未收录的原样返回', () => {
@@ -365,11 +373,24 @@ Expected: `Test suite failed to run`，`Cannot find module './labels'`。
 
 - [ ] **Step 3: 实现**
 
-`labels.ts` 两张表照设计稿附录 A 逐字写（角色七项含 `anonymous: '匿名'`，门户六项）。`sanitizeLogText` 把除 `\n`、`\t` 外的 C0、C1 控制字符与 DEL 替换为 `?`。`identityLabel` 在 `displayName` 存在且不等于 `username` 时输出 `姓名(账号)`，再接 `·角色`；姓名与账号先各过一遍 `sanitizeLogText`，并且换行也换成 `?`（身份只能占一行）。`formatLogContextTag` 由「`[req=…] 身份@门户`」与 IP 两段用空格拼成，哪段没有就省略。
+`labels.ts` 两张表照设计稿附录 A 逐字写（角色七项含 `anonymous: '匿名'`，门户六项）。`sanitizeLogText` 把除 `\n`、`\t` 外的 C0、C1 控制字符与 DEL 替换为 `?`。`identityLabel` 在 `displayName` 存在且不等于 `username` 时输出 `姓名(账号·角色)`；姓名与账号先各过一遍 `sanitizeLogText`，并且换行也换成 `?`（身份只能占一行）。`formatLogContextTag` 由「`[req=…] 身份@门户`」与 IP 两段用空格拼成，哪段没有就省略。
 
 - [ ] **Step 4: 跑，确认 GREEN**
 
 Run: 同 Step 2。Expected: `Tests: 8 passed`。
+
+- [ ] **Step 4b（实施期追加）: 上下文段里的门户与 IP 加长度上限**
+
+门户与 IP 来自请求头（`X-Portal` 原样返回、XFF 首段不校验），匿名可控，不设上限就能让该请求的每一行日志都拖上约 16KB。`formatLogContextTag` 里净化之后截断：门户 32 字、IP 64 字（`truncateLogText`）；身份段不设上限（来自已验签令牌，供应商账号是公司名）。在 `describe('行格式')` 末尾追加：
+
+```ts
+  it('上下文段里的门户与 IP 有长度上限（来自请求头，匿名可控）：门户 32 字、IP 64 字', () => {
+    expect(formatLogContextTag({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, portal: 'p'.repeat(40), ip: 'i'.repeat(80) }))
+      .toBe(`[req=7f3a9c12] 匿名@${'p'.repeat(32)}…[截断] ${'i'.repeat(64)}…[截断]`);
+  });
+```
+
+Run: 同 Step 2。Expected: `Tests: 9 passed`（默认时区与 `TZ=UTC` 各一次）。单独提交：`git commit -m "feat(logging): 上下文段里的门户与 IP 加长度上限" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"`。
 
 - [ ] **Step 5: 提交**
 
@@ -407,12 +428,14 @@ git commit -m "feat(logging): 统一行格式的纯函数与角色、门户中�
 - [ ] **Step 1: 写失败的测试** `api/src/logging/app-logger.spec.ts`
 
 ```ts
-process.env.TZ = 'Asia/Shanghai';
 import { Logger } from '@nestjs/common';
 import { AppLogger, createAppLogger, redirectConsoleToLogger, resolveLogLevels } from './app-logger';
+import { formatLogTimestamp } from './log-format.util';
 import { runWithLogContext } from './request-context.storage';
 
-const FIXED = '2026-11-26 10:29:08.412';
+// 时间段由任务 2 的 formatLogTimestamp 负责并已钉测试；这里只断言整行的拼装，所以期望值用它算出来，与机器时区无关
+const NOW = Date.UTC(2026, 10, 26, 2, 29, 8, 412);
+const FIXED = formatLogTimestamp(NOW);
 const ORIGINALS = { log: console.log, info: console.info, warn: console.warn, error: console.error, debug: console.debug, trace: console.trace };
 
 describe('AppLogger（2026-11-26 日志完善）', () => {
@@ -423,13 +446,13 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     const w = (s: unknown) => { out.push(String(s)); return true; };
     const so = jest.spyOn(process.stdout, 'write').mockImplementation(w as any);
     const se = jest.spyOn(process.stderr, 'write').mockImplementation(w as any);
-    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 26, 2, 29, 8, 412));
+    const now = jest.spyOn(Date, 'now').mockReturnValue(NOW);
     restore.push(() => so.mockRestore(), () => se.mockRestore(), () => now.mockRestore());
   });
   afterEach(() => {
     restore.splice(0).forEach((fn) => fn());
     Object.assign(console, ORIGINALS);
-    Logger.overrideLogger(undefined);
+    Logger.overrideLogger(false);
     delete process.env.LOG_NODE;
   });
 
@@ -503,6 +526,17 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     expect(out[2]).toBe(`${FIXED}  INFO api [req=7f3a9c12] 匿名@采购管理端 127.0.0.1 请求里出错\n`);
   });
 
+  it('console.trace 经接管发 VERBOSE：实现与 Nest 级别语义对齐（生产两级别都关、无行为差）', () => {
+    Logger.overrideLogger(new AppLogger({ processName: 'api', colors: false }));
+    redirectConsoleToLogger();
+    try {
+      console.trace('追踪');
+    } finally {
+      Object.assign(console, ORIGINALS);
+    }
+    expect(out).toEqual([`${FIXED} VERBOSE api 追踪\n`]);
+  });
+
   it('createAppLogger：api 与 ai-worker 两个进程名', () => {
     createAppLogger('ai-worker').log('任务开始', 'TenderProcessor');
     expect(out).toEqual([expect.stringMatching(/ INFO ai-worker \[TenderProcessor\] 任务开始\n$/)]);
@@ -524,6 +558,24 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     }
     expect(out).toEqual([expect.stringMatching(/ INFO api shown\n$/), expect.stringMatching(/DEBUG api dev shown\n$/)]);
   });
+
+  it('LOG_LEVELS 设了但全无效：回退环境默认级别并告警（终审 I-1）', () => {
+    const saved = { env: process.env.NODE_ENV, levels: process.env.LOG_LEVELS };
+    try {
+      process.env.LOG_LEVELS = 'nope,alsonope';
+      delete process.env.NODE_ENV;
+      expect(resolveLogLevels()).toEqual(['log', 'error', 'warn', 'debug', 'verbose', 'fatal']);
+      process.env.NODE_ENV = 'production';
+      expect(resolveLogLevels()).toEqual(['log', 'warn', 'error', 'fatal']);
+      expect(out).toEqual([
+        '[AppLogger] WARN LOG_LEVELS 里没有有效级别（nope,alsonope）——回退环境默认级别\n',
+        '[AppLogger] WARN LOG_LEVELS 里没有有效级别（nope,alsonope）——回退环境默认级别\n',
+      ]);
+    } finally {
+      if (saved.env === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = saved.env;
+      if (saved.levels === undefined) delete process.env.LOG_LEVELS; else process.env.LOG_LEVELS = saved.levels;
+    }
+  });
 });
 ```
 
@@ -534,11 +586,11 @@ Expected: `Test suite failed to run`，`Cannot find module './app-logger'`。
 
 - [ ] **Step 3: 实现**
 
-行由四段拼成：`formatLogTimestamp(Date.now())`、着色后的 5 字级别（`log` 显示 `INFO`）、`进程[@节点]` 加上下文段、Nest 传进来的 `contextMessage`（已含 `[模块] `，着色与否由它自带）、`this.stringifyMessage(message, logLevel)`，末尾接 `timestampDiff`。只覆盖 `formatMessage`；`printMessages`、堆栈打印、着色判断都用 Nest 自带的。构造时只在调用方显式给了 `colors` 才传给父类，否则沿用 Nest 的判断（终端着色、管道纯文本）。`redirectConsoleToLogger` 用 `util.format(...args)` 拼消息后交给一个无模块名的 `new Logger()`，带「正在输出」防递归标志，`args` 为空直接返回；内部不得调用 `console.*`。
+行由四段拼成：`formatLogTimestamp(Date.now())`、着色后的 5 字级别（`log` 显示 `INFO`）、`进程[@节点]` 加上下文段、Nest 传进来的 `contextMessage`（已含 `[模块] `，着色与否由它自带）、`this.stringifyMessage(message, logLevel)`，末尾接 `timestampDiff`。只覆盖 `formatMessage`；`printMessages`、堆栈打印、着色判断都用 Nest 自带的。构造时只在调用方显式给了 `colors` 才用它的值；否则按设计稿「终端着色、管道纯文本」自己判：`process.stdout.isTTY`（或调用方是 `stderr` 时看 `stderr`）且没有 `NO_COLOR` 才开色。**不要字面沿用 Nest 的判断**——已装 Nest 11.1 的 `isColorAllowed` 只看 `NO_COLOR`、不看 TTY，字面沿用会让管道输出也带 ANSI（R12）。`redirectConsoleToLogger` 用 `util.format(...args)` 拼消息后交给一个无模块名的 `new Logger()`，带「正在输出」防递归标志，`args` 为空直接返回；内部不得调用 `console.*`。**接管级别对应（终审 M-1 裁定，与 Nest 级别语义对齐）**：`log`/`info` → log，`warn` → warn，`error` → error，`debug` → debug，`trace` → verbose（Nest 自身的级别语义里 trace 归 verbose；生产默认两级别都关，无行为差）。
 
 - [ ] **Step 4: 跑，确认 GREEN**
 
-Run: 同 Step 2。Expected: `Tests: 9 passed`。
+Run: 同 Step 2。Expected: `Tests: 11 passed`（终审后 I-1 回退两形态与 trace→verbose 钉映射共 2 条新用例）。
 
 - [ ] **Step 5: 接入两个进程入口**
 
@@ -852,6 +904,9 @@ describe('明文开关与按路由敏感键（2026-11-26 日志完善）', () =>
     expect(preview).toBe('{"phone":"13812341234","idCard":"5101021990');
     expect((maskPiiForReader({ _truncated: true, preview }) as { preview: string }).preview).toBe('{"phone":"138****1234","idCard":"510102****1990');
     expect((maskPiiForReader({ _truncated: true, preview: '{"code":"654321","note":"x' }, new Set(['code'])) as { preview: string }).preview).toBe('{"code":"***","note":"x');
+    // R13：凭证键在预览里的数字形态也要盖（存量库有明文数字 code）；数字形态的 PII 键不受影响
+    expect((maskPiiForReader({ _truncated: true, preview: '{"code":654321,"note":"x' }, new Set(['code'])) as { preview: string }).preview).toBe('{"code":"***","note":"x');
+    expect((maskPiiForReader({ _truncated: true, preview: '{"phone":13812341234}' }, new Set(['code'])) as { preview: string }).preview).toBe('{"phone":13812341234}');
   });
 });
 ```
@@ -865,7 +920,7 @@ Expected: 前两个 `Cannot find module`；第三个 `Test suite failed to run`�
 
 `sensitive-routes.ts`：登记表照设计稿 6.8 的表逐行写；路径比较前先归一（补 `/api` 前缀、去结尾斜杠），带 `:参数` 的规则转成正则（每段 `[^/]+`）匹配。
 
-`sanitize.util.ts`：`sanitizeValue` 加 `opts`，凭证判断多一条 `opts?.extraCredentialKeys?.has(key.toLowerCase())`；个人信息四类只在 `maskPii` 为真时处理，默认值取 `piiMaskingEnabled()`；`sanitizeObject`、`sanitizeBody` 把 `opts` 传下去；`sanitizeQueryString` 多认一个 `extraCredentialKeys`。`bodyPreview` 对普通体做一次 `JSON.stringify` 后截断，对 `{ _truncated, preview }` 只截预览文本。`maskPiiForReader` 恒打码（不看环境变量）：普通体走 `sanitizeObject(body, { maskPii: true, extraCredentialKeys })`；截断体对预览文本按「键值对」处理——键命中个人信息或凭证的，值替换成同类掩码，值在结尾被截断、没有收尾引号的也要处理。掩码函数沿用现有的四个，它们对已掩码的值再算一次结果不变。
+`sanitize.util.ts`：`sanitizeValue` 加 `opts`，凭证判断多一条 `opts?.extraCredentialKeys?.has(key.toLowerCase())`；个人信息四类只在 `maskPii` 为真时处理，默认值取 `piiMaskingEnabled()`；`sanitizeObject`、`sanitizeBody` 把 `opts` 传下去；`sanitizeQueryString` 多认一个 `extraCredentialKeys`。`bodyPreview` 对普通体做一次 `JSON.stringify` 后截断，对 `{ _truncated, preview }` 只截预览文本。`maskPiiForReader` 恒打码（不看环境变量）：普通体走 `sanitizeObject(body, { maskPii: true, extraCredentialKeys })`；截断体对预览文本按「键值对」处理——键命中个人信息或凭证的，值替换成同类掩码，值在结尾被截断、没有收尾引号的也要处理。**凭证键在预览里的数字/布尔/null 形态同样盖成 `"key":"***"`（合法 JSON 片段）；PII 四类只盖字符串形态。**掩码函数沿用现有的四个，它们对已掩码的值再算一次结果不变。
 
 - [ ] **Step 4: 跑，确认 GREEN**
 
@@ -1004,9 +1059,10 @@ describe('元信息守卫（设计稿 6.5）', () => {
     guard.canActivate({ switchToHttp: () => ({ getRequest: () => req }), getHandler: () => handler, getClass: () => ProbeController } as unknown as ExecutionContext);
 
   it('一进来就把 控制器.方法、路由模式、中文动作挂到请求上，并放行', () => {
+    // 借用 /api/user-settings 这个带表内条目的路径：钉住「纠偏表压过摘要」（R14）
     const req: any = { method: 'GET', route: { path: '/api/user-settings' } };
     expect(run(req, ProbeController.prototype.load)).toBe(true);
-    expect(getHandlerMeta(req)).toEqual({ handler: 'ProbeController.load', route: '/api/user-settings', action: '真实摘要' });
+    expect(getHandlerMeta(req)).toEqual({ handler: 'ProbeController.load', route: '/api/user-settings', action: '读取个人设置' });
   });
 
   it('没有摘要的路由取纠偏表；没有路由信息时只挂处理器', () => {
@@ -1081,9 +1137,9 @@ Expected: 前两个 `Cannot find module`；第三个可运行，第一条失败�
 
 `action-labels.ts`：纠偏表 28 行照 Step 1 的清单与中文名写；`resolveActionLabel` 先归一路由，再查表、再取非空摘要。元信息键用字面量：`@nestjs/swagger` 11.4.4 的包导出表不开放 `DECORATORS`，深层导入在类型与运行时都走不通。
 
-`request-meta.guard.ts`：`canActivate` 里取 `req.route?.path` 当路由模式（Express 在进入路由前就挂好了，带 `/api` 前缀），`this.reflector.get(API_OPERATION_METADATA_KEY, handler)?.summary` 取摘要，`类名.方法名` 取处理器，`stampHandlerMeta` 后返回 `true`。
+`request-meta.guard.ts`：`canActivate` 里取 `req.route?.path` 当路由模式（Express 在进入路由前就挂好了，带 `/api` 前缀），`this.reflector.get(API_OPERATION_METADATA_KEY, handler)?.summary` 取摘要，`类名.方法名` 取处理器，`stampHandlerMeta` 后返回 `true`。动作名交给 `resolveActionLabel(method, route, summary)`——**纠偏表优先**（表的意义就是纠正英文/过长/技术化的摘要，三级来源编号即优先级；R14）。
 
-`auth/auth.guard.ts`：`select` 末尾加 `displayName: true`；查库那行之后、`if (!user || !user.isActive)` 之前加一行 `noteLogIdentity(identityFromToken({ ...payload, displayName: user?.displayName }));`，并带注释说明「日志身份，不影响下面的拒绝条件与顺序」。
+`auth/auth.guard.ts`：`select` 末尾加 `displayName: true`；查库那行之后、`if (!user || !user.isActive)` 之前加两行：`const identity = identityFromToken({ ...payload, displayName: user?.displayName });` 与 `if (identity) noteLogIdentity(identity);`，并带注释说明「日志身份，不影响下面的拒绝条件与顺序」。（`noteLogIdentity` 的形参不是可空的，`identityFromToken` 可能返回 `undefined`——先取值、判空、再记。）
 
 `app.module.ts`：`providers` 最前面加 `{ provide: APP_GUARD, useClass: RequestMetaGuard }`，注释写明恒放行、不是鉴权守卫。
 
@@ -1107,6 +1163,7 @@ git commit -m "feat(logging): 验签即记身份、请求元信息守卫与中�
 **Files:**
 - Create: `api/src/logging/request-line.util.ts`，Test: `api/src/logging/request-line.util.spec.ts`
 - Create: `api/src/logging/request-line.ts`，Test: `api/src/logging/request-line.spec.ts`
+- Modify: `api/src/logging/log-format.util.ts`，Test: `api/src/logging/log-format.util.spec.ts`（导出 `singleLineLogText`，加 1 个用例）
 - Modify: `api/src/operation-log/operation-log.types.ts`
 - Modify: `api/src/operation-log/log-entry.util.ts`，Test: `api/src/operation-log/log-entry.util.spec.ts`
 - Modify: `api/src/operation-log/operation-log.interceptor.ts`，Test: `api/src/operation-log/operation-log.interceptor.spec.ts`（新建）
@@ -1115,7 +1172,7 @@ git commit -m "feat(logging): 验签即记身份、请求元信息守卫与中�
 - Modify: `api/test/setup-throttle.ts`
 
 **Interfaces:**
-- Consumes: 任务 1 `currentLogContext`；任务 2 `sanitizeLogText`、`truncateLogText`；任务 4 `describeException`；任务 5 `sensitiveKeysFor`、`bodyPreview`、`SanitizeOptions`；任务 6 `getHandlerMeta`。
+- Consumes: 任务 1 `currentLogContext`；任务 2 `sanitizeLogText`、`truncateLogText`、`singleLineLogText`（模块内的 `singleLine`，本任务导出）；任务 4 `describeException`；任务 5 `sensitiveKeysFor`、`bodyPreview`、`SanitizeOptions`；任务 6 `getHandlerMeta`。
 - Produces:
 
   ```ts
@@ -1160,15 +1217,30 @@ describe('请求完成行排版（设计稿 6.1）', () => {
     })).toBe('→ 用户登录 POST /api/auth/login 401 6ms [UNAUTHORIZED] 用户名或密码错误 参数={"username":"a","password":"***"}');
   });
 
-  it('净化：控制字符替换；路径与查询串合计超 500 字截断', () => {
+  it('净化：控制字符替换、换行也换成 ?（一行只记一个请求）；路径与查询串合计超 500 字截断', () => {
     expect(formatRequestLine({ method: 'GET', path: '/api/x\u001b[31m', query: 'a\n1\u0000', statusCode: 200, durationMs: 1, action: null }))
-      .toBe('→ GET /api/x?[31m?a?\n1? 200 1ms');
+      .toBe('→ GET /api/x?[31m?a?1? 200 1ms');
     const long = formatRequestLine({ method: 'GET', path: '/api/x', query: 'k=' + 'v'.repeat(600), statusCode: 200, durationMs: 1, action: null });
     expect(long.startsWith('→ GET /api/x?k=vvvv')).toBe(true);
     expect(long).toContain('…[截断]');
     expect(long.length).toBeLessThan(540);
   });
+
+  it('原因里的换行与控制字符也被替换（原因可能嵌入调用方传入的内容）', () => {
+    expect(formatRequestLine({
+      method: 'GET', path: '/api/x', query: null, statusCode: 400, durationMs: 1, action: null, errorCode: 'BAD_FIELD',
+      message: '不支持的字段: a\n2026-11-26 10:00:00.000  INFO api 伪造行\u001b[0m',
+    })).toBe('→ GET /api/x 400 1ms [BAD_FIELD] 不支持的字段: a?2026-11-26 10:00:00.000  INFO api 伪造行?[0m');
+  });
 });
+```
+
+`api/src/logging/log-format.util.spec.ts`：导入行加上 `singleLineLogText`，在 `describe('行格式')` 末尾追加一条：
+
+```ts
+  it('singleLineLogText：控制字符与换行都换成 ?（只能占一行的片段用）', () => {
+    expect(singleLineLogText('a\nb\u001b')).toBe('a?b?');
+  });
 ```
 
 `api/src/logging/request-line.spec.ts`:
@@ -1212,7 +1284,7 @@ describe('printRequestLine（设计稿 6.3）', () => {
 
   it('params 为 false 时不带参数摘要', () => {
     printRequestLine(mk({ statusCode: 403 }), new ForbiddenException(), { params: false });
-    expect(spies.warn.mock.calls[0][0]).toBe('→ 读取 GET /api/x 403 5ms [FORBIDDEN] 无权访问该功能，请联系管理员开通权限');
+    expect(spies.warn.mock.calls[0][0]).toBe('→ 读取 GET /api/x 403 5ms [FORBIDDEN] 无权访问该功能');
   });
 
   it('HTTP_ACCESS_LOG=off 不打', () => {
@@ -1378,7 +1450,7 @@ it('标志未设 → 打一行请求完成行并补记；error 列存 [错误码
     filter.catch(new HttpException('Forbidden', HttpStatus.FORBIDDEN), makeHost());
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain('GET /api/x 403');
-    expect(oplog.create.mock.calls[0][0].error).toBe('[FORBIDDEN] 无权访问该功能，请联系管理员开通权限');
+    expect(oplog.create.mock.calls[0][0].error).toBe('[FORBIDDEN] 无权访问该功能');
   } finally { warn.mockRestore(); }
 });
 
@@ -1437,7 +1509,9 @@ Expected: `request-line.*` 两个 `Cannot find module`；`log-entry` 与过滤�
 
 - [ ] **Step 3: 实现**
 
-`request-line.util.ts`：`formatRequestLine` 先把路径与查询串合成一段，净化后截到 500 字，再拼 `→ [动作 ]方法 路径 状态 耗时ms`；状态码小于 400 到此为止，否则追加 `[错误码] 原因`，有参数摘要再追加 ` 参数=摘要`。
+`request-line.util.ts`：`formatRequestLine` 先把路径与查询串合成一段，净化后截到 500 字，再拼 `→ [动作 ]方法 路径 状态 耗时ms`；状态码小于 400 到此为止，否则追加 `[错误码] 原因`，有参数摘要再追加 ` 参数=摘要`。**一行只记一个请求**：行里每一段文本（动作名、路径与查询串、原因、参数摘要）都过 `singleLineLogText`——原因文本常嵌入调用方传入的内容（如「不支持的字段: x」），不能信它是单行的。
+
+`log-format.util.ts`：把模块内的 `singleLine` 改名为导出的 `singleLineLogText`，本文件三处调用跟着改，行为不变（净化 + 换行换 `?`）。请求完成行与行首的身份、门户、IP 用同一个函数，免得两处各写一份、日后走样。
 
 `request-line.ts`：模块级一个无模块名的 `new Logger()`；关着开关直接返回；状态码不小于 400 且传了异常时用 `describeException` 取日志码、原因、原文、堆栈；`opts.params` 不是 `false` 才取 `bodyPreview(entry.body, PARAMS_PREVIEW_MAX)`；2xx 走 `log`、4xx 走 `warn`、5xx 走 `error`（消息后换行接 `原始错误: …`，堆栈作第二个参数）。整个函数包在 `try/catch` 里，出错只 `warn` 一次。
 
@@ -1463,7 +1537,7 @@ Expected: 全过。
 Run: `cd "$API" && ./node_modules/.bin/tsc --noEmit`（Expected 无输出）
 
 ```bash
-cd "$WT" && git add water-erp/apps/api/src/logging/request-line.util.ts water-erp/apps/api/src/logging/request-line.util.spec.ts water-erp/apps/api/src/logging/request-line.ts water-erp/apps/api/src/logging/request-line.spec.ts water-erp/apps/api/src/operation-log/operation-log.types.ts water-erp/apps/api/src/operation-log/log-entry.util.ts water-erp/apps/api/src/operation-log/log-entry.util.spec.ts water-erp/apps/api/src/operation-log/operation-log.interceptor.ts water-erp/apps/api/src/operation-log/operation-log.interceptor.spec.ts water-erp/apps/api/src/common/filters/http-exception.filter.ts water-erp/apps/api/src/common/filters/http-exception.filter.spec.ts water-erp/apps/api/src/operation-log/operation-log.filter.ts water-erp/apps/api/src/operation-log/operation-log.filter.spec.ts water-erp/apps/api/test/setup-throttle.ts
+cd "$WT" && git add water-erp/apps/api/src/logging/request-line.util.ts water-erp/apps/api/src/logging/request-line.util.spec.ts water-erp/apps/api/src/logging/request-line.ts water-erp/apps/api/src/logging/request-line.spec.ts water-erp/apps/api/src/logging/log-format.util.ts water-erp/apps/api/src/logging/log-format.util.spec.ts water-erp/apps/api/src/operation-log/operation-log.types.ts water-erp/apps/api/src/operation-log/log-entry.util.ts water-erp/apps/api/src/operation-log/log-entry.util.spec.ts water-erp/apps/api/src/operation-log/operation-log.interceptor.ts water-erp/apps/api/src/operation-log/operation-log.interceptor.spec.ts water-erp/apps/api/src/common/filters/http-exception.filter.ts water-erp/apps/api/src/common/filters/http-exception.filter.spec.ts water-erp/apps/api/src/operation-log/operation-log.filter.ts water-erp/apps/api/src/operation-log/operation-log.filter.spec.ts water-erp/apps/api/test/setup-throttle.ts
 git commit -m "feat(logging): 每个请求一行完成行（动作、身份、状态、耗时、原因），耗时从进入时刻起算，角标轮询入排除表" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>"
 ```
 
@@ -1648,9 +1722,9 @@ Expected: `request-context` 报 `wsLogContext` 不存在（TS2552）；其余新
 
 `ws-context.util.ts` 照接口注释写；握手对象残缺时门户与 IP 取不到就省略。
 
-通知网关：`handleConnection` 改为 `return runWithLogContext(wsLogContext(client), () => this.authenticate(client))`，原方法体原样搬进私有方法 `authenticate`。验签成功后 `noteLogIdentity(identityFromToken(payload))`；带 `sid` 查库那支的 `select` 加 `displayName`，查到后把姓名并进去；两条 `debug` 末尾的 `→ user:${payload.sub}` 去掉（身份已在行首）。
+通知网关：`handleConnection` 改为 `return runWithLogContext(wsLogContext(client), () => this.authenticate(client))`，原方法体原样搬进私有方法 `authenticate`。验签成功后记身份：`const identity = identityFromToken(payload); if (identity) noteLogIdentity(identity);`（`noteLogIdentity` 的形参不可空，先取值、判空、再记）；带 `sid` 查库那支的 `select` 加 `displayName`，查到姓名后用覆盖写法再记一次完整的——`noteLogIdentity({ ...identity, displayName: user.displayName })`，不要去改已经记下的那个对象；两条 `debug` 末尾的 `→ user:${payload.sub}` 去掉（身份已在行首）。
 
-开标大厅网关：`handleConnection` 第一行改为 `const authReady = runWithLogContext(wsLogContext(socket), () => this.authenticateHandshake(socket));`，其余不动——`socket.data.authReady` 仍在第一个 `await` 之前挂上（2026-11-25 的入会竞态修复不许回退）。`authenticateHandshake` 里验签成功、`role` 与 `userId` 齐全之后记身份；带 `sid` 查库那支同样顺带取姓名。日志文字与级别都不动。
+开标大厅网关：`handleConnection` 第一行改为 `const authReady = runWithLogContext(wsLogContext(socket), () => this.authenticateHandshake(socket));`，其余不动——`socket.data.authReady` 仍在第一个 `await` 之前挂上（2026-11-25 的入会竞态修复不许回退）。`authenticateHandshake` 里验签成功、`role` 与 `userId` 齐全之后记身份（同样先取值、判空、再记）；带 `sid` 查库那支同样顺带取姓名，拿到后用覆盖写法再记一次。日志文字与级别都不动。
 
 聊天网关：包法同通知网关，验签成功后记身份。
 
@@ -2012,11 +2086,14 @@ it('已认证请求被记录：带请求号、处理器与中文动作', async (
 「受保护路由无 token → 401 并被补记」里的 `expect(row!.durationMs).toBe(0)` 改为 `toBeGreaterThanOrEqual(0)`。文件末尾追加七条：
 
 ```ts
-it('X-Request-Id 响应头：业务请求、404、非 API 路径都有 8 位十六进制请求号', async () => {
-  for (const url of ['/api/time', '/api/nope/zzz', '/']) {
+it('X-Request-Id 响应头：业务请求、404、裸 /api 都有 8 位十六进制请求号；/api 之外的路径没有', async () => {
+  // 中间件挂载面是 /api/。裸 /api 是真实公开路由（服务概览），曾经漏掉——这一条是它的回归锁
+  for (const url of ['/api/time', '/api/nope/zzz', '/api', '/api/']) {
     const res = await request(app.getHttpServer()).get(url);
     expect(res.headers['x-request-id']).toMatch(/^[0-9a-f]{8}$/);
   }
+  const outside = await request(app.getHttpServer()).get('/definitely-not-api');
+  expect(outside.headers['x-request-id']).toBeUndefined();
 });
 
 it('请求完成行带请求号，与响应头一致', async () => {
@@ -2222,11 +2299,11 @@ Expected: 同上。
 
 - [ ] **Step 5: 私有栈实走（控制台）**
 
-起私有 API（端口 4011，输出落文件）。按工作目录认进程，别用 `pkill -f "node dist/main.js"`——会误杀主工作区正在跑的开发 API。`wt_pids` 的定义每个命令块开头都带上（工具里的 shell 状态不跨命令保留）。
+起私有 API（端口 4011，输出落文件）。按工作目录认进程，别用 `pkill -f "node dist/main.js"`——会误杀主工作区正在跑的开发 API。`wt_pids` 同时看三样：命令行里是本 worktree 的 `dist/*.js`、工作目录是本 worktree 的 `apps/api`、命令行以 `node ` 开头——别用 `/proc/<pid>/comm` 判（Node 24 的主线程叫 `MainThread`，不叫 `node`，按它筛会一个都筛不出来、进程杀不掉；11-26 实跑踩过）；命令块自己的外层 shell 命令行里也带着这些路径，会自匹配，所以还要看命令行开头。`wt_pids` 的定义每个命令块开头都带上（工具里的 shell 状态不跨命令保留）。
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api
-wt_pids() { for p in $(pgrep -f 'dist/(main|ai-bid-analysis-worker)\.js'); do [ "$(cat /proc/$p/comm 2>/dev/null)" = node ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && echo "$p"; done; }
+wt_pids() { for p in $(pgrep -f "$API/dist/(main|ai-bid-analysis-worker)\.js"); do [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && [ "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-5)" = 'node ' ] && echo "$p"; done; }
 start_api() { (cd "$API" && PORT=4011 nohup setsid bash "$H/ns.sh" node "$API/dist/main.js" > "$H/api.log" 2>&1 &); }
 cd "$API" && ./node_modules/.bin/nest build && start_api
 sleep 10; curl --noproxy '*' -s -o /dev/null -D - http://127.0.0.1:4011/api/time | /usr/bin/grep -iE '^HTTP|x-request-id'
@@ -2239,39 +2316,42 @@ Expected: `HTTP/1.1 200 OK`、`X-Request-Id: <8 位十六进制>`；日志头几
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api
-B=http://127.0.0.1:4011; J='Content-Type: application/json'; C="curl --noproxy '*' -s -o /dev/null"
+B=http://127.0.0.1:4011; J='Content-Type: application/json'; C=(curl --noproxy '*' -s -o /dev/null)   # 数组形态：变量存命令带引号会在展开时把引号当字面量（11-26 实跑踩过）
 # ① 匿名 429（同一来源连打 4 次预检，限流 3 次/分钟）
-for i in 1 2 3 4; do $C -X POST $B/api/verification/check-registration-code -H "$J" -H 'X-Portal: public' -H 'X-Forwarded-For: 10.60.3.17' --data '{"phone":"13800001234","code":"000000"}'; done
+for i in 1 2 3 4; do "${C[@]}" -X POST $B/api/verification/check-registration-code -H "$J" -H 'X-Portal: public' -H 'X-Forwarded-For: 10.60.3.17' --data '{"phone":"13800001234","code":"000000"}'; done
 /usr/bin/grep -m1 'TOO_MANY_REQUESTS' "$H/api.log"
 # ② 登录失败
-$C -X POST $B/api/auth/login -H "$J" -H 'X-Portal: web' --data '{"username":"Swhi-CGZX-05","password":"wrong-password"}'
+"${C[@]}" -X POST $B/api/auth/login -H "$J" -H 'X-Portal: web' --data '{"username":"Swhi-CGZX-05","password":"wrong-password"}'
 /usr/bin/grep -m1 '/api/auth/login 401' "$H/api.log"
 # ③ 被顶下线，与随后的正常请求
 curl --noproxy '*' -s -c "$H/a.jar" -X POST $B/api/auth/login -H "$J" -H 'X-Portal: web' --data '{"username":"Swhi-CGZX-05","password":"Swhi-CGZX-05@2026"}' -o /dev/null
 curl --noproxy '*' -s -c "$H/b.jar" -X POST $B/api/auth/login -H "$J" -H 'X-Portal: web' --data '{"username":"Swhi-CGZX-05","password":"Swhi-CGZX-05@2026"}' -o /dev/null
-$C -b "$H/a.jar" $B/api/user-settings -H 'X-Portal: web'
-$C -b "$H/b.jar" $B/api/user-settings -H 'X-Portal: web'
+"${C[@]}" -b "$H/a.jar" $B/api/user-settings -H 'X-Portal: web'
+"${C[@]}" -b "$H/b.jar" $B/api/user-settings -H 'X-Portal: web'
 /usr/bin/grep '/api/user-settings' "$H/api.log" | tail -n 2
 # ④ 同一请求号串起请求内的业务日志（控制台短信桩，不发真实短信）
 RID=$(curl --noproxy '*' -s -D - -o /dev/null -X POST $B/api/auth/mobile/send-code -H "$J" -H 'X-Portal: web' --data '{"phone":"13368360619"}' | /usr/bin/grep -i '^x-request-id' | awk '{print $2}' | tr -d '\r')
 /usr/bin/grep "$RID" "$H/api.log"
-# ⑤ WS 握手行
+# ⑤ WS 握手行（三网关挂在命名空间上：bid/notifications/chat——必须连 /notifications，默认命名空间 `/` 没有任何处理器，连 io(url) 不出任何网关日志行，11-26 实跑踩过）
 cat > "$H/ws-probe.cjs" <<'EOF'
 const { io } = require('socket.io-client');
-const s = io('http://127.0.0.1:4011', { extraHeaders: { Cookie: process.argv[2], 'X-Portal': 'web' }, transports: ['websocket'] });
+const s = io('http://127.0.0.1:4011/notifications', { extraHeaders: { Cookie: process.argv[2], 'X-Portal': 'web' }, transports: ['websocket'] });
 setTimeout(() => { s.close(); }, 2000);
 EOF
 COOKIE=$(awk '$6=="token_web"{print "token_web="$7}' "$H/b.jar" | tail -n 1)
 NODE_PATH="$API/node_modules" node "$H/ws-probe.cjs" "$COOKIE"
 /usr/bin/grep 'ws=' "$H/api.log" | tail -n 1
-# ⑥ 不经 Logger 的裸 console 输出（私有栈没配 LLM，生成今日安排会失败）
-$C -b "$H/b.jar" --max-time 90 -X POST $B/api/work-arrangements/daily-plan/refresh -H 'X-Portal: web'
-/usr/bin/grep 'req=' "$H/api.log" | /usr/bin/grep 'AI daily plan generation failed' | tail -n 1
+# ⑥ 生成今日安排（ai.service 内部兜底：LLM 不可用时返回硬编码兜底文案、不抛错，
+#    work-arrangements.service 的 console.error 只在兜底自身再抛时才打——私有栈无 LLM 恒走兜底，
+#    断言完成行与响应体兜底文案；裸 console 带请求上下文的证据由 ④ 的 [SMS-STUB] 同请求号两行承担）
+"${C[@]}" -b "$H/b.jar" --max-time 90 -X POST $B/api/work-arrangements/daily-plan/refresh -H 'X-Portal: web'
+/usr/bin/grep 'daily-plan/refresh' "$H/api.log" | tail -n 1
+curl --noproxy '*' -s -b "$H/b.jar" --max-time 90 -X POST $B/api/work-arrangements/daily-plan/refresh -H 'X-Portal: web' | /usr/bin/grep -o '今天有[0-9]*项任务需要关注'
 # ⑦ 一次成功的写操作；改密申请成功、失败各一次（给页面「上次修改密码时间」备料）
-$C -b "$H/b.jar" -X PATCH $B/api/user-settings -H "$J" -H 'X-Portal: web' --data '{"theme":"dark"}'
-$C -b "$H/b.jar" -X POST $B/api/auth/password-change-requests -H "$J" -H 'X-Portal: web' --data '{"currentPassword":"Swhi-CGZX-05@2026","newPassword":"Swhi-CGZX-05@2027a"}'
+"${C[@]}" -b "$H/b.jar" -X PATCH $B/api/user-settings -H "$J" -H 'X-Portal: web' --data '{"theme":"dark"}'
+"${C[@]}" -b "$H/b.jar" -X POST $B/api/auth/password-change-requests -H "$J" -H 'X-Portal: web' --data '{"currentPassword":"Swhi-CGZX-05@2026","newPassword":"Swhi-CGZX-05@2027a"}'
 sleep $(( 62 - 10#$(date +%S) ))      # 等到下一分钟：页面按分钟显示时间
-$C -b "$H/b.jar" -X POST $B/api/auth/password-change-requests -H "$J" -H 'X-Portal: web' --data '{"currentPassword":"wrong-password","newPassword":"Swhi-CGZX-05@2027a"}'
+"${C[@]}" -b "$H/b.jar" -X POST $B/api/auth/password-change-requests -H "$J" -H 'X-Portal: web' --data '{"currentPassword":"wrong-password","newPassword":"Swhi-CGZX-05@2027a"}'
 /usr/bin/grep -E '保存个人设置|password-change-requests' "$H/api.log" | tail -n 3
 ```
 
@@ -2282,14 +2362,14 @@ Expected（时间与请求号取实际值）：
 - ③ 第一行 `…  WARN api [req=xxxxxxxx] 彭强(Swhi-CGZX-05·员工)@采购管理端 127.0.0.1 → 读取个人设置 GET /api/user-settings 401 Nms [SESSION_REPLACED] 该账号已在其他设备登录，请重新登录`；第二行同一个人、`INFO`、`200`。
 - ④ 同一个请求号两行：先是 `…  WARN api [req=xxxxxxxx] 匿名@采购管理端 127.0.0.1 [ConsoleSmsProvider] [SMS-STUB] 验证码: <六位数> → 13368360619（场景: mobile_login）`，后跟 `… INFO api [req=xxxxxxxx] 匿名@采购管理端 127.0.0.1 → :3011 发送移动驾驶舱登录短信验证码（仅白名单手机号） POST /api/auth/mobile/send-code 200 Nms`。`[SMS-STUB]` 这行是既有的开发桩（仅非生产可用），照旧打出验证码，本次不改。该端点没打出发码行时，换任意一个会在请求里打业务日志的接口，看同一个请求号是否串起两行以上。
 - ⑤ `… DEBUG api [ws=xxxxxxxx] 彭强(Swhi-CGZX-05·员工)@采购管理端 127.0.0.1 [NotificationGateway] WS 通知连接 <连接号>`
-- ⑥ `… ERROR api [req=xxxxxxxx] 彭强(Swhi-CGZX-05·员工)@采购管理端 127.0.0.1 AI daily plan generation failed: …`（这一行没有模块名方括号，因为来源是裸 `console`）。
+- ⑥ 完成行 `… INFO api [req=xxxxxxxx] 彭强(Swhi-CGZX-05·员工)@采购管理端 127.0.0.1 → 重新生成今日安排 POST /api/work-arrangements/daily-plan/refresh 201 Nms`，且响应体带兜底文案 `今天有N项任务需要关注`（`ERROR … AI daily plan generation failed` 那行在 ai.service 内部兜底后不可达，勿再等它）。
 - ⑦ 三行：`… INFO api [req=…] 彭强(…)@采购管理端 127.0.0.1 → 保存个人设置 PATCH /api/user-settings 200 Nms`；`… INFO api … → 提交修改密码申请（管理员审批后生效） POST /api/auth/password-change-requests 2xx Nms`；`… WARN api … → 提交修改密码申请（管理员审批后生效） POST /api/auth/password-change-requests 401 Nms [CURRENT_PASSWORD_WRONG] 当前密码不正确 参数={"currentPassword":"***","newPassword":"***"}`。
 
 worker 的行带进程名，最后把私有 API 与 worker 一起停掉：
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api
-wt_pids() { for p in $(pgrep -f 'dist/(main|ai-bid-analysis-worker)\.js'); do [ "$(cat /proc/$p/comm 2>/dev/null)" = node ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && echo "$p"; done; }
+wt_pids() { for p in $(pgrep -f "$API/dist/(main|ai-bid-analysis-worker)\.js"); do [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && [ "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-5)" = 'node ' ] && echo "$p"; done; }
 (cd "$API" && nohup setsid bash "$H/ns.sh" node "$API/dist/ai-bid-analysis-worker.js" > "$H/worker.log" 2>&1 &)
 sleep 8; head -n 3 "$H/worker.log"
 kill $(wt_pids | tr '\n' ' ') 2>/dev/null
@@ -2303,11 +2383,13 @@ Expected: `… INFO  ai-worker [AiBidAnalysisWorker] AI 投标分析 worker 已�
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api; WEB=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/web
-wt_pids() { for p in $(pgrep -f 'dist/(main|ai-bid-analysis-worker)\.js'); do [ "$(cat /proc/$p/comm 2>/dev/null)" = node ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && echo "$p"; done; }
-web_pids() { for p in $(pgrep -f 'next dev -p 3015|next-server'); do [ "$p" != "$$" ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$WEB" ] && echo "$p"; done; }
+wt_pids() { for p in $(pgrep -f "$API/dist/(main|ai-bid-analysis-worker)\.js"); do [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && [ "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-5)" = 'node ' ] && echo "$p"; done; }
+web_pids() { for p in $(pgrep -f 'next dev -p 3015|next-server'); do [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$WEB" ] && echo "$p"; done; }
 start_api() { (cd "$API" && PORT=4011 nohup setsid bash "$H/ns.sh" node "$API/dist/main.js" > "$H/api.log" 2>&1 &); }
 start_api; sleep 10          # 私有 API 重新起起来，这次走完再停
-(cd "$WEB" && API_ORIGIN=http://127.0.0.1:4011 nohup setsid ./node_modules/.bin/next dev -p 3015 > "$H/web.log" 2>&1 &)
+# NEXT_PUBLIC_WS_ORIGIN 必须用 localhost（页面在 localhost:3015）：写 127.0.0.1 时 WS 是跨站、
+# SameSite=Lax 的 token_web cookie 不随握手发出 → 网关逐个拒匿名连接、控制台 WS 错误刷屏（11-26 实跑踩过）
+(cd "$WEB" && API_ORIGIN=http://127.0.0.1:4011 NEXT_PUBLIC_WS_ORIGIN=http://localhost:4011 nohup setsid ./node_modules/.bin/next dev -p 3015 > "$H/web.log" 2>&1 &)
 sleep 15; curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://localhost:3015/login
 ```
 
@@ -2326,14 +2408,14 @@ Expected: `200`。Turbopack 在 worktree 里起不来（符号链接越出根目
 9. 展开「预检」那一行，参数里手机号是明文、`code` 是 `***`；改密申请那一行两个密码都是 `***`。
 10. 导出 txt，文件里有动作名与「请求号：…」。
 11. 浏览器控制台没有报错。
-12. 改用 `Swhi-CGZX-05` 登录，打开 `http://localhost:3015/profile`：「上次修改密码时间」是 ⑦ 里成功那一次的时间（按分钟），不是一分钟后的失败那次。
+12. 改用 `Swhi-CGZX-05` 登录，打开 `http://localhost:3015/profile`：「上次修改：0 天前」显示的是 ⑦ 里成功那一次（页面按天显示相对时间，不看分钟）；核对取数=页面请求 `/operation-log/my?path=/auth/password-change-requests&limit=1&statusClass=success` 的响应 items[0] 是 201 成功那行（requestId 170395a7、22:47），不是一分钟后的 401。
 
 `bid_host` 在页面上看不到这页（系统管理是管理员专属菜单），他读到的掩码由 e2e 与任务 13 第 6 步在接口上验证。
 
 ```bash
 H=/tmp/logging-upgrade; API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api; WEB=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/web
-wt_pids() { for p in $(pgrep -f 'dist/(main|ai-bid-analysis-worker)\.js'); do [ "$(cat /proc/$p/comm 2>/dev/null)" = node ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && echo "$p"; done; }
-web_pids() { for p in $(pgrep -f 'next dev -p 3015|next-server'); do [ "$p" != "$$" ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$WEB" ] && echo "$p"; done; }
+wt_pids() { for p in $(pgrep -f "$API/dist/(main|ai-bid-analysis-worker)\.js"); do [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$API" ] && [ "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-5)" = 'node ' ] && echo "$p"; done; }
+web_pids() { for p in $(pgrep -f 'next dev -p 3015|next-server'); do [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && [ "$(readlink /proc/$p/cwd 2>/dev/null)" = "$WEB" ] && echo "$p"; done; }
 kill $(wt_pids; web_pids) 2>/dev/null; sleep 1; ss -tlnH '( sport = :4011 or sport = :3015 )'      # 须无输出
 ```
 
@@ -2391,7 +2473,9 @@ set -euo pipefail
 API=/home/asus/桌面/ERP/.worktrees/logging-upgrade/water-erp/apps/api
 REAL=/home/asus/桌面/ERP/water-erp/apps/api/.env
 [ -f "$REAL" ] && /usr/bin/grep -qE '^DATABASE_URL=.*:54321/' "$REAL" && /usr/bin/grep -qE '^DIRECT_URL=.*:54321/' "$REAL" || { echo "DEV WRAPPER REFUSE: main .env does not point at :54321"; exit 1; }
-exec unshare -Urm bash -c 'set -e; mount --bind "$1" "$2"; cd "$(dirname "$2")"; exec "$@"' _ "$REAL" "$API/.env" "$@"
+exec unshare -Urm bash -c 'set -e; mount --bind "$1" "$2"; cd "$(dirname "$2")"; exec "${@:3}"' _ "$REAL" "$API/.env" "$@"
+# 注意 exec 必须是 "${@:3}"：内层 bash 的 "$@" 含 $1（REAL 的 .env 路径）与 $2，直接 exec "$@" 会试图「执行」.env 文件（无 x 位 → 权限不够）
+
 ```
 
 先让库自报身份，再做负对照：
@@ -2479,3 +2563,19 @@ docker rm -f water-erp-redis-e2e-log
 
 **不推送。**收尾时告诉用户三件事：main 领先远端多少个提交（等用户说了再推）；生产部署时新迁移随 `migrate deploy` 一并应用、`api` 与 `ai-worker` 两个镜像要一并重建（都换了日志器），可选加 `LOG_NODE`；设计稿第 9 节建议的日志轮转由用户在部署侧决定。
 
+
+---
+
+## 执行记录（2026-11-27）
+
+**整体评审**：fable 终审（范围 origin/main..分支 28 提交）= With fixes——0 Critical、1 Important（I-1 全无效 `LOG_LEVELS` 静默关全级别）、5 Minor。修一波 `fb86014b`（I-1 回退+warn+测试；M-2 身份段结构字符换 `?`；M-1 trace 归 verbose 同步设计稿/计划并钉测试），sonnet 复核三项全部 ADDRESSED、无新 Critical/Important。残余 Minor 判定：M-3（读端重打码不盖 query）接受为已知边界并写入 CLAUDE.md 注记；M-4（私有栈 9 分钟输出静默）生产观察项；M-5（表格 min-w 900）延后。台账 Task 3「全无效 LOG_LEVELS」一条随 I-1 收口，其余延后项维持。
+
+**变基**：两次。第一次 rebase origin/main（CI 绿），后因本地 main 多出另一会话 38 个未推送提交（pmi-pending「处理中」契约），合回前二次 rebase 本地 main（`caff951f6`），冲突仅 operation-log.interceptor ±spec（deferred 握手与完成行双 describe 合并；对方 2 条期望按新 error 列格式更新）。复验全绿：api tsc/jest 384 套件 5359 用例/eslint 0 error、web tsc/node:test 243 过、copy-lint、cgzxui 0 红牌、私有栈 e2e 26/251×2 时区。
+
+**私有栈实走（任务 12）**：控制台样本与设计稿 6.1/6.2 逐字吻合（含 WS `[ws=连接号]`、短信 `[SMS-STUB]`、SESSION_REPLACED、AI 兜底等 7 类样本）；:3005 页面 12/12 项核对（六列/身份/展开/复制 toast/筛选/角色下拉/预检参数/导出 txt）。Web 起服务须带 `NEXT_PUBLIC_WS_ORIGIN=http://localhost:4011`（跨站 cookie 会致 WS 匿名拒连循环）。
+
+**真实链路走查（任务 13 Step 6，只读+离线令牌）**：①bogus-sid staff 令牌 → 401 `SESSION_REPLACED`，开发库最新行三列带账号、`error`=`[SESSION_REPLACED] 登录已失效，请重新登录`、meta 四项齐；②admin 读行带 meta；③bid_host 读同一行 body 打码 `133****0619`、admin 明文——读端重打码实证；④页面在真实数据上复核列/展开（处理位置=处理器·路由）/复制 toast/只看失败 87482→1926/导出 txt（1926 条）。（无 sid 探针令牌致通知网关拒连 400 循环=预期行为，非缺陷。）
+
+**金仓开发库核对**：`20261126210456_operation_log_meta` 为唯一待应用迁移，db execute + resolve --applied 后 status up to date；父表与 5 个分区（2026_10/11/12、2027_01、default）全带 `meta jsonb`；核对 SQL 的 `like 'OperationLog%'` 会多计 OperationLogArchive（归档清单表，独立模型，不加列）——计数 7/6 的差即此，非缺列。计划里的 dev.sh 有 bug（内层 `exec "$@"` 含两个 .env 路径、会试图「执行」.env），已修 `exec "${@:3}"` 并同步计划正文。
+
+**没做的事**：未推送（main 领先远端，等用户指示）；ai-worker 换新日志器须重启 dev 链（用户终端 `pnpm dev:kill && pnpm dev`）；日志轮转是部署侧（设计稿 §9）；M-3 的 query 列重打码、M-5 的 min-w 收窄、存量旧行 meta 回填均延后；838 接口中文摘要补全非本计划目标。

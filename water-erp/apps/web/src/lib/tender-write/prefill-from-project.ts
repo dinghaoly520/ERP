@@ -251,3 +251,24 @@ export function mergePrefillFillingGaps<T extends object>(draft: T, prefill: Rec
   }
   return out as T;
 }
+
+/**
+ * 只写没动过的字段（2026-11-25，慢请求转后台后结果晚到）：`atRequest` 是请求发出时的那份数据，
+ * 当前值仍与它相同的字段才采用 `incoming` 的值；这期间变过的一律保留当前值——用户手改的、
+ * 用户清空的、别的写入方填的都算。空串与缺值算同一个值。
+ * 没有可写的字段时原样返回 `current`（同一个对象，调用方的 state 不必重渲染）。
+ */
+export function mergeIfUntouched<T extends Record<string, unknown>>(
+  current: T,
+  atRequest: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): T {
+  const same = (a: unknown, b: unknown) => (a ?? '') === (b ?? '');
+  let next: Record<string, unknown> | null = null;
+  for (const [k, v] of Object.entries(incoming)) {
+    if (!same(current[k], atRequest[k])) continue;
+    if (next === null) next = { ...current };
+    next[k] = v;
+  }
+  return (next ?? current) as T;
+}

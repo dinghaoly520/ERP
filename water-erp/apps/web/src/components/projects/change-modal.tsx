@@ -8,7 +8,7 @@
  * 字段控件分型（cgzxui）：采购类别=原生 select（7 项）；归属项目=SearchSelect（项目清单实体名单）。
  * 服务端为权威闸（白名单/阶段/开标锁/理由），前端禁用仅作引导。
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCcw, FilePlus2, X, Sparkles, Loader2, ScrollText, ChevronRight, PenLine } from 'lucide-react';
 // format-acquire-time 导入已随「文件获取时间」字段退役移除（2026-11-20）
 import { toast } from 'sonner';
@@ -143,23 +143,44 @@ export function ChangeModal({
     0,
   );
 
+  // AI 提取可能转后台、晚几分钟才回来（2026-11-25）。结果只属于发起它的那一次打开：关弹窗或换项目时
+  // 作废。aiBusy 的收尾照常——弹窗关着时状态留着，不收会让重开后的按钮一直转
+  const aiSeqRef = useRef(0);
+  useEffect(() => {
+    if (!isOpen) return;
+    return () => { aiSeqRef.current += 1; };
+  }, [isOpen, item.id]);
+  // 表单当前值的实时镜像：提取结果回来时据此判断字段这期间有没有被改过
+  const valuesRef = useRef(values);
+  useEffect(() => { valuesRef.current = values; }, [values]);
+  /** 提取值只填没动过的字段：当前值与请求发出时不同（用户已自己填了）就不写，也不提示「已提取」 */
+  const applyAiValue = (field: string, valueAtRequest: string, v: string) => {
+    setValues(prev => ((prev[field] ?? '') === valueAtRequest ? { ...prev, [field]: v } : prev));
+    if ((valuesRef.current[field] ?? '') === valueAtRequest) toast.success('已提取，请核对后登记');
+  };
+
   /** AI 预填（不落库）：提取值进表单由用户核对，登记时统一留痕 */
   const runAiAssist = async (field: string, source: 'tender-overview' | 'initiation') => {
+    const seq = aiSeqRef.current;
+    const valueAtRequest = values[field] ?? '';
     setAiBusy(field);
     try {
       if (source === 'tender-overview') {
         const r = await extractTenderFields(item.id, field, 150_000, true);
+        if (seq !== aiSeqRef.current) return; // 弹窗已关或已换项目：结果不写、不提示
         let v = r?.[field];
         if (v && field === 'bidOpeningTime') v = cnToDatetimeLocal(v); // 提取值为中文格式 → 控件值
-        if (v) { setValues(prev => ({ ...prev, [field]: v })); toast.success('已提取，请核对后登记'); }
+        if (v) applyAiValue(field, valueAtRequest, v);
         else toast.warning('AI 未能从采购文件中提取到该字段内容');
       } else {
         const r = await optimizeInitiationFields(item.id);
+        if (seq !== aiSeqRef.current) return; // 弹窗已关或已换项目：结果不写、不提示
         const v = (r as Record<string, string>)?.[field]?.trim();
-        if (v) { setValues(prev => ({ ...prev, [field]: v })); toast.success('已提取，请核对后登记'); }
+        if (v) applyAiValue(field, valueAtRequest, v);
         else toast.warning('AI 未能从采购需求/立项文件中提炼出相关内容');
       }
     } catch (e) {
+      if (seq !== aiSeqRef.current) return; // 已作废：不提示
       toast.error((e as Error).message || 'AI 提取失败');
     } finally {
       setAiBusy(null);

@@ -1,8 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException, ConflictException, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Logger,
+  NotFoundException, UnauthorizedException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { OperationLogService } from '../../operation-log/operation-log.service';
+import { runWithLogContext } from '../../logging/request-context.storage';
 
 describe('HttpExceptionFilter — operation-log 补记', () => {
   let filter: HttpExceptionFilter;
@@ -69,6 +73,13 @@ describe('HttpExceptionFilter — operation-log 补记', () => {
     expect(host._res.status).toHaveBeenCalledWith(500);
   });
 
+  // ── 2026-11-30 报错直出用户检查清单 漏点 8：path 此前回显完整请求地址（含查询串）──
+  it('path 只回显路由路径，不回显查询串（查询串里可能带令牌、口令、验证码）', () => {
+    const host = makeHost({ url: '/api/supplier/rsvp/verify?t=secret-token&code=123456', path: '/api/supplier/rsvp/verify' });
+    filter.catch(new HttpException('boom', HttpStatus.BAD_REQUEST), host);
+    expect(host._res.json.mock.calls[0][0].path).toBe('/api/supplier/rsvp/verify');
+  });
+
   // ── P2002 唯一冲突文案：约束列名 → 中文名（2026-10-16 映射表）──
 
   const p2002 = (target: unknown) =>
@@ -122,6 +133,54 @@ describe('HttpExceptionFilter — operation-log 补记', () => {
     const host2 = makeHost();
     filter.catch(new BadRequestException({ code: 'X', error: 'z' }), host2);
     expect(Object.keys(host2._res.json.mock.calls[0][0]).sort()).toEqual(['code', 'error', 'path', 'statusCode', 'timestamp']);
+  });
+
+  it('标志未设 → 打一行请求完成行并补记；error 列存 [错误码] 中文原因', () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      filter.catch(new HttpException('Forbidden', HttpStatus.FORBIDDEN), makeHost());
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain('GET /api/x 403');
+      expect(oplog.create.mock.calls[0][0].error).toBe('[FORBIDDEN] 无权访问该功能');
+    } finally { warn.mockRestore(); }
+  });
+
+  it('标志已设（拦截器已打）→ 不再打请求完成行', () => {
+    const quiet = ['log', 'warn', 'error'].map((m) => jest.spyOn(Logger.prototype, m as 'log').mockImplementation(() => undefined));
+    try {
+      filter.catch(new HttpException('boom', HttpStatus.BAD_REQUEST), makeHost({ __oplogRecorded: true }));
+      for (const s of quiet) expect(s).not.toHaveBeenCalled();
+    } finally { quiet.forEach((s) => s.mockRestore()); }
+  });
+
+  it('排除路径：打一行但不带参数摘要、不补记', () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const host = makeHost({ method: 'POST', url: '/api/docs', path: '/api/docs', body: { note: 'n' } });
+      filter.catch(new HttpException('boom', HttpStatus.INTERNAL_SERVER_ERROR), host);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0][0]).toContain('POST /api/docs 500');
+      expect(error.mock.calls[0][0]).not.toContain('参数=');
+      expect(oplog.create).not.toHaveBeenCalled();
+    } finally { error.mockRestore(); }
+  });
+
+  it('Prisma P2025：按映射后的 404 记录与打印', () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      filter.catch(new Prisma.PrismaClientKnownRequestError('record not found', { code: 'P2025', clientVersion: 'test' }), makeHost());
+      expect(oplog.create.mock.calls[0][0]).toMatchObject({ statusCode: 404, error: '[RECORD_NOT_FOUND] 操作的记录不存在或已被删除，请刷新后重试。' });
+      expect(warn.mock.calls[0][0]).toContain('GET /api/x 404');
+    } finally { warn.mockRestore(); }
+  });
+
+  it('有请求上下文：耗时从请求进入时刻起算，meta 带请求号', () => {
+    const quiet = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      runWithLogContext({ requestId: '4be10a77', kind: 'http', startedAt: Date.now() - 50 }, () => filter.catch(new HttpException('boom', 400), makeHost()));
+      expect(oplog.create.mock.calls[0][0]).toMatchObject({ meta: { requestId: '4be10a77' } });
+      expect(oplog.create.mock.calls[0][0].durationMs).toBeGreaterThanOrEqual(50);
+    } finally { quiet.mockRestore(); }
   });
 });
 
@@ -222,5 +281,91 @@ describe('HttpExceptionFilter — 报错信息中文化（2026-10-10 禁英文�
     const host = makeHost();
     filter.catch(new BadRequestException('DEEPSEEK_API_KEY 未配置，请在 .env 中设置'), host);
     expect(bodyOf(host).error).toBe('DEEPSEEK_API_KEY 未配置，请在 .env 中设置');
+  });
+});
+
+// ── 2026-11-30 报错直出用户检查清单 漏点 3：直链下载、预览出错时，新标签页里是一段原始 JSON ──
+describe('HttpExceptionFilter — 浏览器导航请求出错时回中文页面', () => {
+  let filter: HttpExceptionFilter;
+  // 浏览器导航（点链接、新标签页、地址栏、iframe）的 Accept；接口调用（fetch / XHR）的 Accept 不含 text/html
+  const NAV_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
+
+  const makeHost = (reqOver: any = {}) => {
+    const base: any = { method: 'GET', url: '/api/upload/files/f1', headers: {}, socket: {} };
+    const merged = { ...base, ...reqOver };
+    if (merged.path === undefined) merged.path = merged.url.split('?')[0];
+    const req: any = merged;
+    const res: any = {
+      status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(),
+      type: jest.fn().mockReturnThis(), send: jest.fn().mockReturnThis(),
+    };
+    return { switchToHttp: () => ({ getResponse: () => res, getRequest: () => req }), _req: req, _res: res } as any;
+  };
+
+  beforeEach(async () => {
+    const mod: TestingModule = await Test.createTestingModule({
+      providers: [HttpExceptionFilter, { provide: OperationLogService, useValue: { create: jest.fn().mockResolvedValue(undefined) } }],
+    }).compile();
+    filter = mod.get(HttpExceptionFilter);
+  });
+
+  const pageOf = (host: any): string => host._res.send.mock.calls[0]?.[0] ?? '';
+  /** <body> 里给人看的文字（去掉样式与标签） */
+  const bodyText = (html: string) =>
+    html.slice(html.indexOf('<body>')).replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ');
+
+  it('未登录点开直链（GET + 导航的 Accept）→ 状态码照旧，正文是一页中文说明并说明接下来怎么办', () => {
+    const host = makeHost({ headers: { accept: NAV_ACCEPT } });
+    filter.catch(new UnauthorizedException(), host);
+    expect(host._res.status).toHaveBeenCalledWith(401);
+    expect(host._res.type).toHaveBeenCalledWith('html');
+    const page = pageOf(host);
+    expect(page).toContain('未登录或登录已过期，请重新登录');
+    expect(page).toContain('重新登录');
+    expect(host._res.json).not.toHaveBeenCalled();
+  });
+
+  it('接口调用照常回 JSON：fetch 的 Accept、没带 Accept、POST 请求都不算页面导航', () => {
+    for (const over of [
+      {},
+      { headers: { accept: '*/*' } },
+      { headers: { accept: 'application/json, text/plain, */*' } },
+      { method: 'POST', headers: { accept: NAV_ACCEPT } },
+    ]) {
+      const host = makeHost(over);
+      filter.catch(new UnauthorizedException(), host);
+      expect(host._res.json).toHaveBeenCalledTimes(1);
+      expect(host._res.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('图片、脚本、样式这些子资源请求的 Accept 不带 text/html → 照常回 JSON', () => {
+    for (const accept of ['image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8', '*/*', 'text/css,*/*;q=0.1']) {
+      const host = makeHost({ headers: { accept } });
+      filter.catch(new NotFoundException(), host);
+      expect(host._res.json).toHaveBeenCalledTimes(1);
+      expect(host._res.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('页面自包含、不执行脚本：只显示中文说明与引导，不带状态字段、路由、英文', () => {
+    const host = makeHost({ url: '/api/archive/items/p1/package?token=abc', headers: { accept: NAV_ACCEPT } });
+    filter.catch(new ForbiddenException(), host);
+    const page = pageOf(host);
+    expect(page).toMatch(/^<!doctype html>/i);
+    expect(page).not.toMatch(/<(script|img|link|iframe|form)\b/i);
+    const text = bodyText(page);
+    expect(text).toMatch(/无权访问/);
+    expect(text).not.toMatch(/[A-Za-z\d]/);
+    expect(page).not.toContain('/api/archive');
+  });
+
+  it('说明里带 HTML 特殊字符时先转义再进页面', () => {
+    const host = makeHost({ headers: { accept: NAV_ACCEPT } });
+    filter.catch(new BadRequestException({ code: 'X', error: '名称 <img src=x onerror=alert(1)> «已有» & 不能为空' }), host);
+    const page = pageOf(host);
+    expect(page).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(page).not.toMatch(/<img\b/);
+    expect(page).toContain('&amp; 不能为空');
   });
 });

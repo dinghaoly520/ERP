@@ -16,6 +16,7 @@ import { SpPageHero } from "@/components/sp-page-hero";
 import { SpButton, SpInput, SpDialog, SpProgress, LoadingBlock } from "@/components/ui";
 import { serverNowMs, syncServerClock, formatBidPrice } from "@water-erp/shared";
 import * as scca from "@/utils/scca-ukey";
+import { NO_CERT_MESSAGE, ukeyErrorText } from "@/utils/ukey-error-message";
 import { encryptAndUploadV3, nextRevisionContext } from "@/utils/dual-v3-client";
 import { withCryptoOverlay } from "@/utils/crypto-overlay";
 import { getDefaultCryptoEngine } from "@/utils/crypto-engine";
@@ -280,7 +281,7 @@ function BidSubmitInner() {
       if (!allowed) {
         setSccaReason("新版加密投递通道尚未开放，请联系管理员");
       } else if (!binding || binding.kind !== "ca" || typeof fingerprint !== "string") {
-        setSccaReason("请先在「证书与U盾」页绑定 SCCA CA 证书后再投递");
+        setSccaReason("请先在「证书与U盾」页绑定 CA 证书后再投递");
         setSccaNeedBind(true);
       } else if (!(status as any)?.id) {
         setSccaReason("供应商身份信息获取失败，请刷新重试");
@@ -505,9 +506,9 @@ function BidSubmitInner() {
       setSubmitNote("正在读取 U盾…");
       const certs = await scca.listSccaCerts();
       const first = certs[0];
-      if (!first) throw new Error("U盾内未找到证书——请插入 SCCA CA U盾并启动证书助手");
+      if (!first) throw new Error(NO_CERT_MESSAGE);
       const encCertPem = first.enc?.pem;
-      if (!encCertPem) throw new Error("U盾证书缺少加密证（enc.pem）");
+      if (!encCertPem) throw new Error("U盾里的证书不完整（没有加密证书）——请确认插入的是办理投标用的那个 U盾");
       await scca.loginScca(first.container, pin);
 
       // ② 角色装配（镜像后端 normalizeBidFileAssets 口径：完整→technical；拆分 tech/biz/other
@@ -604,8 +605,10 @@ function BidSubmitInner() {
       // 信封组装/盾操作等本地错误（无 status）给 message；API 错误由全局 toast
       if (cryptoCancelled) {
         toast.info(CRYPTO_CANCEL_MSG); // 留在表单页可重投（finally 已复位 submitting/PIN）
-      } else if (!(err?.status) && err?.message && !String(err?.message).includes("Request failed")) {
-        toast.error(err.message);
+      } else if (!(err?.status)) {
+        // 信封组装、U 盾操作的本地报错：能给使用者看的才提示（浏览器原生的英文报错不提示，与此前一致）
+        const localMessage = ukeyErrorText(err);
+        if (localMessage) toast.error(localMessage);
       }
     } finally {
       setSubmitting(false);
@@ -655,7 +658,7 @@ function BidSubmitInner() {
               {sccaReason && canSubmit && (
                 <BAlert type="error" className="mb-5" title={sccaReason}>
                   <div className="flex flex-wrap items-center gap-3 text-xs">
-                    <span>投递需绑定 SCCA CA 证书：标书文件由贵司 U盾双层加密，开标时由贵司解密，信封由盾签名后递交。</span>
+                    <span>投递前需绑定 CA 证书：标书文件由贵司 U盾加密，开标时由贵司 U盾解密。</span>
                     {sccaNeedBind && <SpButton variant="xs" onClick={() => router.push("/profile/ukey")}>前往绑定</SpButton>}
                   </div>
                 </BAlert>

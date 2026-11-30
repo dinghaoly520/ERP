@@ -107,13 +107,13 @@ describe('assertBidStageTransition (bid-state)', () => {
     expect(() => assertBidStageTransition('ARCHIVED', 'OPENING')).toThrow(ConflictException);
   });
 
-  it('异常消息包含流转方向', () => {
+  it('异常消息包含流转方向（阶段写中文名，不写枚举值——2026-11-30 漏点 11）', () => {
     try {
       assertBidStageTransition('EVALUATING', 'SUBMIT');
       fail('应抛出 ConflictException');
     } catch (e) {
-      expect(e.message).toContain('EVALUATING');
-      expect(e.message).toContain('SUBMIT');
+      expect(e.message).toContain('专家评标');
+      expect(e.message).toContain('加密投递');
     }
   });
 });
@@ -3929,7 +3929,8 @@ describe('BidService — retryAiBidders', () => {
     const svc = module.get(BidService);
     await expect(svc.retryAiBidders('p1', undefined, 'u1')).rejects.toMatchObject({
       status: 503,
-      response: { code: 'QUEUE_UNAVAILABLE' },
+      // 文案说使用者能懂的事，不写队列、Redis、worker（2026-11-30）
+      response: { code: 'QUEUE_UNAVAILABLE', error: 'AI 分析任务暂时无法重试，请稍后重试或联系系统维护人员' },
     });
     expect(prisma.aiBidderResult.updateMany).not.toHaveBeenCalled();
     expect(prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled();
@@ -4113,7 +4114,7 @@ describe('BidService — rerunAiAnalysis (N8 存量补建)', () => {
     const svc = module.get(BidService);
     await expect(svc.rerunAiAnalysis('p1', 'u1')).rejects.toMatchObject({
       status: 503,
-      response: { code: 'QUEUE_UNAVAILABLE' },
+      response: { code: 'QUEUE_UNAVAILABLE', error: 'AI 分析任务暂时无法重新运行，请稍后重试或联系系统维护人员' },
     });
     // 旧实现：静默跳过入队却照常清空旧结果并返回 { taskId }——最坏路径已被拦死
     expect(prisma.aiBidderResult.deleteMany).not.toHaveBeenCalled();
@@ -6586,7 +6587,7 @@ describe('BidService — reopenExpertScoring', () => {
     );
   });
 
-  it('非评标阶段（ARCHIVED 终态证据不可动）→ 409 REOPEN_STAGE_REQUIRED', async () => {
+  it('非评标阶段（已归档项目的评审记录是归档证据，不可再改动）→ 409 REOPEN_STAGE_REQUIRED', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', stage: 'ARCHIVED', projectCode: 'GK-TEST' });
     await expect(service.reopenExpertScoring('p1', '评分复核', undefined, 'actor-1'))
       .rejects.toMatchObject({ response: { code: 'REOPEN_STAGE_REQUIRED' } });

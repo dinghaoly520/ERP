@@ -10,6 +10,7 @@ import { FileWarning, LoaderCircle, UploadCloud } from 'lucide-react';
 import { toast } from 'sonner';
 import { supplierApi } from '@/lib/api/supplier';
 import * as scca from '@/utils/scca-ukey';
+import { ukeyErrorMessage } from '@/utils/ukey-error-message';
 import { encryptAndUploadV3, unwrapSealedFields, nextRevisionContext, pickShieldByFingerprint } from '@/utils/dual-v3-client';
 import { withCryptoOverlay } from '@/utils/crypto-overlay';
 import { getDefaultCryptoEngine } from '@/utils/crypto-engine';
@@ -160,7 +161,7 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
     } catch (e: any) {
       // 取消走专用文案（留在弹窗可重投——finally 已复位 stage/note）；其余给 message
       if (cryptoCancelled) setError(CRYPTO_CANCEL_MSG);
-      else setError(e?.message ?? '补传失败');
+      else setError(ukeyErrorMessage(e, '补传没有成功，请重试'));
     } finally {
       setStage('ready');
       setNote('');
@@ -178,7 +179,7 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
       <SpDialog
         open={open}
         onClose={() => stage !== 'running' && setOpen(false)}
-        title="SCCA CA 开标期补传（重新加密上传）"
+        title="开标期补传（重新加密上传）"
         width={480}
         footer={
           <>

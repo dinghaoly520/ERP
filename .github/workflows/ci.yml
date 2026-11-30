@@ -78,6 +78,10 @@ jobs:
       - name: cgzxui red-card check (前端硬性红牌闸)
         run: bash scripts/check-cgzxui-redcards.sh --ci
 
+      # 2026-11-30：闸自己坏了会静默放行（copy-lint-allow 豁免曾因先剥注释而形同虚设，自测首日抓出）——先跑契约自测
+      - name: copy-lint selftest (文案巡检闸的契约自测)
+        run: bash scripts/copy-lint.selftest.sh
+
       - name: copy-lint (文案巡检闸——开发黑话/内部代号/AI 痕迹)
         run: bash scripts/copy-lint.sh --ci
 

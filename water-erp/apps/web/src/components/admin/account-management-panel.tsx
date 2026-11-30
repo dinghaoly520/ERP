@@ -278,7 +278,7 @@ export function AccountManagementPanel() {
       const r = await revealAccountPassword(id);
       setRevealed((prev) => ({ ...prev, [id]: r.password }));
       if (r.password === null) {
-        toast.info("该账号没有可查看的密码副本（改密早于本功能或非供应商账号），下次改密后可查看。");
+        toast.info("该账号没有存档的密码（密码是在本功能上线前改的，或者不是供应商账号），下次改密后可以查看。");
       }
     } catch (error) {
       toast.error(friendlyError(error, "获取密码失败。"));
@@ -1099,13 +1099,13 @@ function ResetPasswordModal({
         {/* 原密码：内凹展示盒（carved，与代码块同语言）+ 显隐切换 */}
         <div>
           <span className="mb-1.5 block text-xs font-medium text-[color:var(--muted-foreground)]">
-            原密码（密码副本解密）
+            原密码（系统存档的当前密码）
           </span>
           <div className="neu-pre flex items-center gap-2.5 rounded-[10px] px-3 py-2.5">
             <Fingerprint size={14} strokeWidth={1.9} className="shrink-0 text-[color:var(--muted-foreground)]" />
             {currentLoading ? (
               <span className="flex flex-1 items-center gap-2 text-xs text-[color:var(--muted-foreground)]">
-                <Loader2 size={12} className="animate-spin" /> 正在读取密码副本…
+                <Loader2 size={12} className="animate-spin" /> 正在读取存档的密码…
               </span>
             ) : currentPassword ? (
               <>
@@ -1123,7 +1123,7 @@ function ResetPasswordModal({
               </>
             ) : (
               <span className="flex-1 text-xs leading-5 text-[color:var(--muted-foreground)]">
-                无密码副本——该密码经旧审批流程修改或设置于本功能上线前，无法回显；重置一次后即可查看。
+                没有存档的密码——这个密码是在旧审批流程里改的，或在本功能上线前设置的，查不到；重置一次后就可以查看。
               </span>
             )}
           </div>

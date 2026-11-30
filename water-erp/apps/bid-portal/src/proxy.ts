@@ -15,9 +15,9 @@ import { apiLoopbackOrigin, portalOriginForHost } from '@water-erp/config';
  */
 const PORTAL = 'bid';
 const COOKIE = `token_${PORTAL}`;
-// bug#163（2026-11-17）：/socket.io 加入放行——轮询转发走 next.config rewrites（同 /api/*），
-// 鉴权由 API 网关在握手/连接层做（cookie 经 rewrites 原样透传）；不 bypass 的话每次轮询
-// 都会触发一次 /api/auth/me 鉴权回源，且匿名握手被 302 拦死。
+// bug#163（2026-11-17）：/socket.io 加入放行——轮询转发走 next.config rewrites（/api/* 则走
+// src/app/api/[...path]/route.ts，同样要放行，否则每次接口调用都触发一次 /api/auth/me 鉴权回源），
+// 鉴权由 API 网关在握手/连接层做（cookie 原样透传）；匿名握手若被 302 拦死就连不上。
 const publicPaths = ['/api', '/assets', '/socket.io'];
 const requestHost = (request: NextRequest) =>
   (request.headers.get('x-forwarded-host') || request.headers.get('host') || '')
@@ -32,7 +32,8 @@ const expertLoginUrl = (request: NextRequest) => {
 
 /** 鉴权回源请求头（2026-11-09 限流收口）：透传 X-Forwarded-For——生产 nginx 覆盖式写入
  *  真实客户端 IP，此处原样带给 API（限流/审计 IP 归位）；无 XFF（dev 直连）不设头，
- *  API 落 socket 地址，语义与改前一致。/api/* 数据面走 next.config rewrites 天然透传，无需处理。 */
+ *  API 落 socket 地址，语义与改前一致。/api/* 数据面走 src/app/api/[...path]/route.ts，
+ *  请求头原样透传（没带 X-Portal 时补 bid），无需处理。 */
 const authHeaders = (request: NextRequest, cookie: string) => {
   const h: Record<string, string> = { Cookie: cookie, 'X-Portal': PORTAL };
   const xff = request.headers.get('x-forwarded-for');

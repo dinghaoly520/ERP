@@ -768,8 +768,8 @@ export class AuthService {
     dto: { ticket: string; password: string },
     meta: { ip?: string | null; userAgent?: string | null },
   ) {
-    if (!this.redis) throw new ServiceUnavailableException('Redis 不可用');
-    if (!this.pairingRegistry) throw new ServiceUnavailableException('Redis 不可用，平板配对暂不可用');
+    // 依赖未就绪（配错环境才会走到）：说使用者能懂的事，不写产品名
+    if (!this.redis || !this.pairingRegistry) throw new ServiceUnavailableException('平板配对暂时无法使用，请稍后重试或联系系统维护人员');
     const key = `expert-transfer:${dto.ticket}`;
     // 并发互斥（严格审查修复，迁移制沿用）：get→校验→del 之间存在竞态窗口，两请求可同时
     // 持票通过（密码都对则双重登记，单次语义被破坏）。按票据互斥锁串行化领取全程。
@@ -796,7 +796,7 @@ export class AuthService {
     key: string,
   ) {
     const redis = this.redis;
-    if (!redis) throw new ServiceUnavailableException('Redis 不可用');
+    if (!redis) throw new ServiceUnavailableException('平板配对暂时无法使用，请稍后重试或联系系统维护人员');
     const raw = await redis.get(key);
     if (!raw) {
       throw new BadRequestException({ error: '配对码已过期或已使用，请在桌面端重新生成', code: 'TICKET_INVALID' });

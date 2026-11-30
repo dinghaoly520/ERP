@@ -25,6 +25,7 @@ import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
+import { userFacingReason } from '../common/filters/describe-exception.util';
 import { DocumentParserService } from '../knowledge/services/document-parser.service';
 import { RuleExtractorService } from './services/rule-extractor.service';
 import { FieldExtractorService } from './services/field-extractor.service';
@@ -60,6 +61,11 @@ import {
 import { lockReviewSourceRow, purgeUnreferencedReviewSourceFile } from './review-source-cleanup';
 
 const REVIEW_DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+/** 任务失败时落库的原因会在页面显示（规则提取的提示、审查任务栏）：抛出的是英文技术串时换成这两句，
+ *  原文只进日志（2026-11-30 报错直出用户检查清单 漏点 10）。 */
+const EXTRACT_FAILED_REASON = '规则提取未能完成，请稍后重试；如反复出现请联系管理员';
+const REVIEW_FAILED_REASON = '审查过程中出错，请重新提交；如反复出现请联系管理员';
 
 @ApiTags('Tender Review')
 @Controller('tender-review')
@@ -130,10 +136,11 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
             `Resuming interrupted extraction task ${task.id} for KB "${kb.name}" (${task.extractedCount ?? 0} rules already extracted)`,
           );
           this.runExtraction(task.id, kbId).catch(async (err) => {
+            this.logger.error(`续跑的提取任务 ${task.id} 失败: ${(err as Error)?.stack ?? err}`);
             await this.prisma.extractionTask
               .update({
                 where: { id: task.id },
-                data: { status: 'failed', error: String(err).slice(0, 500) },
+                data: { status: 'failed', error: this.failureReason(err, EXTRACT_FAILED_REASON) },
               })
               .catch(() => undefined);
           });
@@ -144,11 +151,15 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
           });
         }
       } catch (err) {
-        this.logger.warn(`Failed to resume extraction task ${task.id}: ${err}`);
+        this.logger.warn(`服务重启后恢复提取任务 ${task.id} 失败: ${(err as Error)?.stack ?? err}`);
+        const reason = this.failureReason(err, '');
         await this.prisma.extractionTask
           .update({
             where: { id: task.id },
-            data: { status: 'failed', error: `服务重启后恢复提取任务失败：${String(err).slice(0, 400)}` },
+            data: {
+              status: 'failed',
+              error: reason ? `服务重启后恢复提取任务失败：${reason}` : '服务重启后恢复提取任务失败，请重新发起提取',
+            },
           })
           .catch(() => undefined);
       }
@@ -286,7 +297,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
   @Roles('leader', 'admin', 'staff')
   @ApiOperation({
     summary:
-      'AI-assisted rule extraction from knowledge base (async)',
+      'AI 辅助从知识库提取规则（异步）',
   })
   async extractRules(
     @Body() dto: ExtractRulesDto,
@@ -315,9 +326,10 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
     });
 
     this.runExtraction(task.id, dto.knowledgeBaseId).catch(async (err) => {
+      this.logger.error(`提取任务 ${task.id} 失败: ${(err as Error)?.stack ?? err}`);
       await this.prisma.extractionTask.update({
         where: { id: task.id },
-        data: { status: 'failed', error: String(err).slice(0, 500) },
+        data: { status: 'failed', error: this.failureReason(err, EXTRACT_FAILED_REASON) },
       });
     });
 
@@ -326,7 +338,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('rules/extract/tasks/:taskId')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Poll extraction task status' })
+  @ApiOperation({ summary: '查询规则提取任务进度' })
   async getExtractionTask(@Param('taskId') taskId: string) {
     const task = await this.prisma.extractionTask.findUnique({
       where: { id: taskId },
@@ -337,7 +349,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('rules/extract/active')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Find active extraction task for a knowledge base' })
+  @ApiOperation({ summary: '查询知识库进行中的提取任务' })
   async getActiveExtraction(@Query('knowledgeBaseId') knowledgeBaseId: string) {
     const task = await this.prisma.extractionTask.findFirst({
       where: { knowledgeBaseId, status: 'running' },
@@ -348,7 +360,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Post('rules')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Create compliance rule' })
+  @ApiOperation({ summary: '新建合规规则' })
   async createRule(
     @Body() dto: CreateRuleDto,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -363,7 +375,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('rules')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'List compliance rules' })
+  @ApiOperation({ summary: '合规规则列表' })
   async listRules(
     @Query('knowledgeBaseId') knowledgeBaseId?: string,
     @CurrentUser() user?: AuthenticatedUser,
@@ -395,7 +407,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Put('rules/:id')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Update compliance rule' })
+  @ApiOperation({ summary: '更新合规规则' })
   async updateRule(
     @Param('id') id: string,
     @Body() dto: UpdateRuleDto,
@@ -428,7 +440,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Delete('rules/:id')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Delete compliance rule' })
+  @ApiOperation({ summary: '删除合规规则' })
   async deleteRule(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -446,7 +458,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
   @Post('review/upload')
   @Roles('leader', 'admin', 'staff')
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Upload tender document for review' })
+  @ApiOperation({ summary: '上传待审查采购文件' })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -551,7 +563,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Post('review/execute')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Execute compliance review' })
+  @ApiOperation({ summary: '执行合规审查' })
   async executeReview(
     @Body() dto: ExecuteReviewDto,
     @Body('documentContent') documentContent: string,
@@ -640,10 +652,11 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
    */
   private async markReviewInterrupted(taskId: string, ac: AbortController, err: unknown): Promise<void> {
     if (ac.signal.aborted) return;
+    this.logger.warn(`审查任务 ${taskId} 未完成: ${(err as Error)?.stack ?? err}`);
     await this.prisma.reviewTask
       .update({
         where: { id: taskId },
-        data: { status: 'failed', results: { error: this.sanitizeError(err) } as any },
+        data: { status: 'failed', results: { error: this.failureReason(err, REVIEW_FAILED_REASON) } as any },
       })
       .catch((updateErr: { code?: string }) => {
         if (updateErr?.code !== 'P2025') throw updateErr;
@@ -672,7 +685,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Post('review/tasks/:id/stop')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Stop a running review task' })
+  @ApiOperation({ summary: '停止进行中的审查任务' })
   async stopTask(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -694,7 +707,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Delete('review/tasks/:id')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Delete review task' })
+  @ApiOperation({ summary: '删除审查任务' })
   async deleteTask(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -723,7 +736,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('review/stats/today')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Get today\'s review stats for current user' })
+  @ApiOperation({ summary: '今日审查统计（当前用户）' })
   async getTodayStats(@CurrentUser() user: AuthenticatedUser | undefined) {
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -756,7 +769,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('review/tasks')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'List review tasks' })
+  @ApiOperation({ summary: '审查任务列表' })
   async listTasks(@CurrentUser() user: AuthenticatedUser | undefined) {
     // 管理员可以看到所有任务，普通用户只能看到自己的任务
     const where = canViewAllUserActivity(user?.role as any) ? {} : { userId: user?.sub };
@@ -769,7 +782,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('review/tasks/:id')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Get review task result' })
+  @ApiOperation({ summary: '审查任务结果' })
   async getTask(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -784,7 +797,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Patch('review/tasks/:id/issues/resolve')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Accept or reject an issue suggestion' })
+  @ApiOperation({ summary: '采纳或驳回问题修改建议' })
   async resolveIssue(
     @Param('id') id: string,
     @Body() dto: ResolveIssueDto,
@@ -1087,7 +1100,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('review/tasks/:id/download')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Download the modified document' })
+  @ApiOperation({ summary: '下载修改后的文档' })
   async downloadModifiedDocument(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -1327,8 +1340,13 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private sanitizeError(err: unknown): string {
-    const msg = String(err);
-    return msg.split('\n')[0]?.slice(0, 100) || '未知错误';
+  /**
+   * 任务失败时落库的原因（规则提取的提示、审查任务栏会显示）。只落中文：HttpException 取业务消息；
+   * 其他异常的消息含中文才保留（取第一行、截到 200 字）；英文技术串换成 fallback，原文由调用方记日志
+   * （2026-11-30 报错直出用户检查清单 漏点 10）。
+   */
+  private failureReason(err: unknown, fallback: string): string {
+    const firstLine = userFacingReason(err, fallback).split('\n')[0] ?? '';
+    return firstLine.slice(0, 200) || fallback;
   }
 }

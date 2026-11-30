@@ -762,6 +762,16 @@ export function AnnouncementDialog({
   }, [isOpen, embedded, initialCategory, initialDraft]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  // 拟定供应商核对可能转后台、晚几分钟才回来（2026-11-25）：核对期间字段还能改，回来时按当前的值比对；
+  // 弹窗关掉后（卸载——独立弹窗与向导第 1 步都是卸载）不再弹确认框、不再写字段、不再提示
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const draftRef = useRef(draft);
+  useEffect(() => { draftRef.current = draft; }, [draft]);
+
   const fields = useMemo(() => {
     if (!tenderType || !category) return [];
     return getAnnouncementFields(tenderType, category);
@@ -1314,20 +1324,25 @@ export function AnnouncementDialog({
     setSupplierChecking(true);
     try {
       const r = await checkSupplierChange(project.id);
+      if (!mountedRef.current) return; // 弹窗已关：不再弹确认框、不写字段、不提示
       if (!r.extracted) {
         setAiError(r.reason || '未能从采购文件中提取到供应商名称');
         setTimeout(() => setAiError(null), 5000);
         return;
       }
-      const draftRecord = (draft ?? {}) as Record<string, string>;
+      // 当前的值（不是点核对那一刻的）：等待期间用户可能改过字段
+      const draftRecord = (draftRef.current ?? {}) as Record<string, string>;
       const currentField = draftRecord.supplierName?.trim() ?? '';
       const normalize = (n: string) => n.replace(/\s+/g, '');
       // 供应商变更后地址联动（2026-09-11）：库内有注册地址→同步；库内无→清空旧供应商地址防误导
       const syncAddressFor = async (supplierName: string, force: boolean) => {
+        if (!mountedRef.current) return null;
         const addr = await lookupSupplierAddress(supplierName);
+        if (!mountedRef.current) return null;
+        const current = (draftRef.current ?? {}) as Record<string, string>;
         if (addr) {
           handleFieldChange('supplierAddress', addr);
-        } else if (force || draftRecord.supplierAddress?.trim()) {
+        } else if (force || current.supplierAddress?.trim()) {
           handleFieldChange('supplierAddress', '');
         }
         return addr;
@@ -1336,6 +1351,7 @@ export function AnnouncementDialog({
         // 未更换：字段值若为长文本（如论证段落），截成纯公司名；地址为空时顺带从库内补
         if (currentField !== r.extracted) handleFieldChange('supplierName', r.extracted);
         if (!draftRecord.supplierAddress?.trim()) await syncAddressFor(r.extracted, false);
+        if (!mountedRef.current) return;
         toast.success(`拟定供应商未更换：${r.extracted}`);
         return;
       }
@@ -1347,24 +1363,26 @@ export function AnnouncementDialog({
         confirmText: '更新为新供应商',
         cancelText: '保持不变',
       });
-      if (ok) {
-        handleFieldChange('supplierName', r.extracted);
-        // 2026-10-16 收口：不再写 PMI.awardedSupplier（中标单位开标评标前恒空）——
-        // 只更新公告草稿的「拟定供应商名称」字段，发布后由 BidSupplier 参与名单承载
-        handleFieldChange('supplierName', r.extracted);
-        const addr = await syncAddressFor(r.extracted, true);
-        toast.success(
-          addr
-            ? `拟定供应商已更新：${r.extracted}（地址已同步）`
-            : `拟定供应商已更新：${r.extracted}（供应商库中未找到注册地址，请补充「拟定供应商地址」）`,
-        );
-      }
+      // 选了「保持不变」不写；确认框还开着时公告弹窗被关掉，也不写
+      if (!ok || !mountedRef.current) return;
+      handleFieldChange('supplierName', r.extracted);
+      // 2026-10-16 收口：不再写 PMI.awardedSupplier（中标单位开标评标前恒空）——
+      // 只更新公告草稿的「拟定供应商名称」字段，发布后由 BidSupplier 参与名单承载
+      handleFieldChange('supplierName', r.extracted);
+      const addr = await syncAddressFor(r.extracted, true);
+      if (!mountedRef.current) return;
+      toast.success(
+        addr
+          ? `拟定供应商已更新：${r.extracted}（地址已同步）`
+          : `拟定供应商已更新：${r.extracted}（供应商库中未找到注册地址，请补充「拟定供应商地址」）`,
+      );
     } catch (e) {
+      if (!mountedRef.current) return; // 弹窗已关：不提示
       toast.error(e instanceof Error ? e.message : '核对失败');
     } finally {
       setSupplierChecking(false);
     }
-  }, [project?.id, draft, handleFieldChange, lookupSupplierAddress]);
+  }, [project?.id, handleFieldChange, lookupSupplierAddress]);
 
   // 联系人手输联动（2026-10-21 用户口径修正）：命中**公司信息管理·采购人条目**
   // （companyInfo.purchasers，与「联系人」选择器同源）→ 邮箱/电话为空时自动带出；

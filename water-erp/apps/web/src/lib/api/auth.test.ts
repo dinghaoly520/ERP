@@ -21,12 +21,42 @@ test("normalizeApiBaseUrl adds a protocol for localhost-style values", () => {
   );
 });
 
-test("normalizeRequestErrorMessage translates browser URL pattern failures", () => {
+// 两句话都会原样出现在登录页的报错框里：看的人是采购人员，不是运维——
+// 不能让人去「确认后端已启动」或「检查环境变量」（2026-11-30 文案裁定）
+test("normalizeRequestErrorMessage：连不上服务时只说重试或找管理员，不提后端", () => {
+  const expected = "无法连接到系统服务，请稍后重试或联系管理员";
+  for (const raw of [
+    "Failed to fetch",
+    "Load failed",
+    "NetworkError when attempting to fetch resource.",
+  ]) {
+    assert.equal(normalizeRequestErrorMessage(new Error(raw)), expected, raw);
+  }
+  // 没有任何说明的失败同样归到这一句
+  assert.equal(normalizeRequestErrorMessage(new Error("   ")), expected);
+  assert.equal(normalizeRequestErrorMessage("boom"), expected);
+  assert.equal(normalizeRequestErrorMessage(undefined), expected);
+});
+
+test("normalizeRequestErrorMessage：服务地址配错时只让找管理员，不让人查环境变量", () => {
+  const expected = "系统服务地址配置有误，请联系管理员";
   assert.equal(
     normalizeRequestErrorMessage(
       new Error("The string did not match the expected pattern."),
     ),
-    "接口地址配置无效，请检查前端环境变量 NEXT_PUBLIC_API_BASE_URL。",
+    expected,
+  );
+  assert.equal(normalizeRequestErrorMessage(new Error("Invalid URL")), expected);
+  assert.equal(
+    normalizeRequestErrorMessage(new Error("Failed to parse URL from x")),
+    expected,
+  );
+});
+
+test("normalizeRequestErrorMessage：其余报错原文照转，不改动", () => {
+  assert.equal(
+    normalizeRequestErrorMessage(new Error("用户名或密码错误")),
+    "用户名或密码错误",
   );
 });
 

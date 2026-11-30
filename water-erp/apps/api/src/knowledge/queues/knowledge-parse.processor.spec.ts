@@ -138,6 +138,15 @@ describe('KnowledgeParseProcessor 状态机', () => {
     expect(h.insertChunks).not.toHaveBeenCalled();
   });
 
+  // ── 2026-11-30 报错直出用户检查清单 漏点 10：FAILED 的 error 会在知识库文件列表里悬停显示 ──
+  it('解析抛出的是英文技术串且末次尝试 → FAILED 的 error 落中文说明，原文不落库', async () => {
+    const h = mkHarness({ parseImpl: async () => { throw new Error('Invalid PDF structure: unexpected EOF\n    at Object.readXRef'); } });
+    await expect(h.processor.process(mkJob('kf-1', 3, 3))).resolves.toBeUndefined();
+    const failed = h.update.mock.calls.map((c) => c[0].data).find((d) => d.status === 'FAILED');
+    expect(failed.error).toMatch(/[一-鿿]/);
+    expect(failed.error).not.toMatch(/[A-Za-z]{2,}/);
+  });
+
   describe('PARSING 死态清扫（评审 I-2：worker 被杀/入队失败 → job 丢失行永卡 PARSING）', () => {
     it('启动清扫：PARSING 行且队列无该 job → 重入队（jobId=fileId）', async () => {
       const h = mkHarness();

@@ -47,6 +47,11 @@ describe('shouldExclude', () => {
     expect(shouldExclude('GET', '/api/bid/projects/p1/ai-analysis-progress', DEFAULT_EXCLUDE_PATHS)).toBe(true);
   });
 
+  it('供应商角标轮询 my-pending-count 只排除 GET（2026-11-26）', () => {
+    expect(shouldExclude('GET', '/api/supplier/approvals/my-pending-count', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('POST', '/api/supplier/approvals/my-pending-count', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+  });
+
   it('方法限定：写操作仍被记录（GET-only 模式不吞写审计）', () => {
     // review/tasks 前缀下的 DELETE/stop/resolve
     expect(shouldExclude('DELETE', '/api/tender-review/review/tasks/x', DEFAULT_EXCLUDE_PATHS)).toBe(false);
@@ -89,6 +94,8 @@ describe('shouldExclude', () => {
     // 前缀不牵连管理端（/api/sasac/publish、/api/sasac/credential、/api/sasac/access-logs 等 admin 操作照常审计）
     expect(shouldExclude('POST', '/api/sasac/publish', DEFAULT_EXCLUDE_PATHS)).toBe(false);
     expect(shouldExclude('GET', '/api/sasac/access-logs', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('GET', '/api/project-management/pending-jobs/abc', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('POST', '/api/project-management/pending-jobs/abc', DEFAULT_EXCLUDE_PATHS)).toBe(false);
   });
 });
 

@@ -8,6 +8,7 @@ import { tokenFromRequest, portalFromRequest } from './portal-cookie';
 import { checkPortRole } from './port-roles';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExpertPairingRegistry } from './expert-pairing.registry';
+import { noteLogIdentity, identityFromToken } from '../logging/request-context.storage';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -55,8 +56,14 @@ export class AuthGuard implements CanActivate {
       // 此处即时止损，避免退役/停用用户的 JWT 在自然过期前继续有效。
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { isActive: true, isFrozen: true, isTempExpert: true, webSessionId: true, passwordChangedAt: true },
+        select: { isActive: true, isFrozen: true, isTempExpert: true, webSessionId: true, passwordChangedAt: true, displayName: true },
       });
+      // 验签成功、查到用户就立刻记日志身份（姓名来自同一次查询）——后面启用/冻结/会话/
+      // 改密/角色端口各项校验的 401/403 也因此看得出是谁。这只是日志身份，不影响下面的
+      // 拒绝条件与顺序（noteLogIdentity 形参不可空，identityFromToken 可能返回 undefined，
+      // 先取值、判空、再记）。
+      const identity = identityFromToken({ ...payload, displayName: user?.displayName });
+      if (identity) noteLogIdentity(identity);
       if (!user || !user.isActive) throw new UnauthorizedException();
       // 冻结账号即时止损：已签发的 token 立刻失效，登录端另行提示 ACCOUNT_FROZEN。
       if (user.isFrozen) {

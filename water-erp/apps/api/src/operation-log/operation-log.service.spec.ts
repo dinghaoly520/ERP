@@ -32,6 +32,15 @@ describe('OperationLogService', () => {
     expect(prisma.operationLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ path: '/api/bid/score', userId: 'u1' }) });
   });
 
+  it('create 带 meta 时落 meta 列；不带时没有这个键', async () => {
+    prisma.operationLog.create.mockResolvedValue({});
+    const meta = { requestId: '4be10a77', handler: 'AuthController.me', route: '/api/auth/me', action: '获取当前用户信息' };
+    await service.create({ ...sampleEntry, meta });
+    expect(prisma.operationLog.create.mock.calls[0][0].data.meta).toEqual(meta);
+    await service.create(sampleEntry);
+    expect('meta' in prisma.operationLog.create.mock.calls[1][0].data).toBe(false);
+  });
+
   it('create 失败只 warn 不抛', async () => {
     prisma.operationLog.create.mockRejectedValue(new Error('db down'));
     await expect(service.create(sampleEntry)).resolves.toBeUndefined();
@@ -40,7 +49,7 @@ describe('OperationLogService', () => {
   it('findAll 应用筛选 + 分页 + count', async () => {
     prisma.operationLog.findMany.mockResolvedValue([{ id: '1' }]);
     prisma.operationLog.count.mockResolvedValue(1);
-    const r = await service.findAll({ role: 'bid_expert', path: '/score', limit: 10, offset: 5 });
+    const r = await service.findAll({ role: 'bid_expert', path: '/score', limit: 10, offset: 5 }, 'admin');
     expect(prisma.operationLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ role: 'bid_expert', path: { contains: '/score' } }),
       take: 10, skip: 5,
@@ -51,16 +60,50 @@ describe('OperationLogService', () => {
   it('findMine 强制锁定 userId', async () => {
     prisma.operationLog.findMany.mockResolvedValue([]);
     prisma.operationLog.count.mockResolvedValue(0);
-    await service.findMine('u1', { userId: 'hacker' });
+    await service.findMine('u1', { userId: 'hacker' }, 'admin');
     expect(prisma.operationLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ userId: 'u1' }),
     }));
   });
 
+  it('ip / failed / writesOnly 进 where', async () => {
+    prisma.operationLog.findMany.mockResolvedValue([]);
+    prisma.operationLog.count.mockResolvedValue(0);
+    await service.findAll({ ip: '10.60.3.17', failed: true, writesOnly: true }, 'admin');
+    expect(prisma.operationLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ ipAddress: '10.60.3.17', statusCode: { gte: 400 }, method: { in: ['POST', 'PUT', 'PATCH', 'DELETE'] } }),
+    }));
+  });
+
+  it('只看失败优先于状态分类', async () => {
+    prisma.operationLog.findMany.mockResolvedValue([]);
+    prisma.operationLog.count.mockResolvedValue(0);
+    await service.findAll({ failed: true, statusClass: 'success' }, 'admin');
+    expect(prisma.operationLog.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ statusCode: { gte: 400 } }) }));
+  });
+
+  it('非 admin 读到的请求体重新打码；admin 原样', async () => {
+    prisma.operationLog.findMany.mockResolvedValue([
+      { id: '1', method: 'POST', path: '/api/x', body: { phone: '13812341234', note: 'a' } },
+      { id: '2', method: 'POST', path: '/api/verification/check-registration-code', meta: null, body: { _truncated: true, preview: '{"phone":"13812341234","code":"654321"}' } },
+    ]);
+    prisma.operationLog.count.mockResolvedValue(2);
+    expect(((await service.findAll({}, 'admin')).items[0].body as any).phone).toBe('13812341234');
+    const asHost = await service.findAll({}, 'bid_host');
+    expect((asHost.items[0].body as any).phone).toBe('138****1234');
+    expect((asHost.items[1].body as any).preview).toBe('{"phone":"138****1234","code":"***"}');
+  });
+
+  it('我的日志同样按角色打码', async () => {
+    prisma.operationLog.findMany.mockResolvedValue([{ id: '1', method: 'POST', path: '/api/x', body: { email: 'zhangsan@example.com' } }]);
+    prisma.operationLog.count.mockResolvedValue(1);
+    expect(((await service.findMine('u1', {}, 'staff')).items[0].body as any).email).toBe('z***@example.com');
+  });
+
   it('statusClass=server → statusCode gte 500 lt 600', async () => {
     prisma.operationLog.findMany.mockResolvedValue([]);
     prisma.operationLog.count.mockResolvedValue(0);
-    await service.findAll({ statusClass: 'server' });
+    await service.findAll({ statusClass: 'server' }, 'admin');
     expect(prisma.operationLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ statusCode: { gte: 500, lt: 600 } }),
     }));
@@ -69,7 +112,7 @@ describe('OperationLogService', () => {
   it('startTime/endTime → createdAt 范围', async () => {
     prisma.operationLog.findMany.mockResolvedValue([]);
     prisma.operationLog.count.mockResolvedValue(0);
-    await service.findAll({ startTime: '2026-01-01T00:00:00Z', endTime: '2026-02-01T00:00:00Z' });
+    await service.findAll({ startTime: '2026-01-01T00:00:00Z', endTime: '2026-02-01T00:00:00Z' }, 'admin');
     expect(prisma.operationLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ createdAt: { gte: new Date('2026-01-01T00:00:00Z'), lte: new Date('2026-02-01T00:00:00Z') } }),
     }));

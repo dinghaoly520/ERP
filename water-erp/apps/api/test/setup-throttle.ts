@@ -8,3 +8,7 @@ process.env.THROTTLE_LOGIN_LIMIT = '100';
 // 开发机可能被改为 false（真实短信调试），测试进程显式自洽——不依赖本机 .env 状态。
 // 生产不受影响（verification.service 对 NODE_ENV=production 双保险拒绝 bypass）。
 process.env.SMS_DEBUG_BYPASS = process.env.SMS_DEBUG_BYPASS ?? 'true';
+
+// 请求完成行默认关闭（任务 7，2026-11-26）：e2e 每个请求打一行会刷屏；
+// 需要断言完成行的用例自己置 process.env.HTTP_ACCESS_LOG 再复原。
+process.env.HTTP_ACCESS_LOG = process.env.HTTP_ACCESS_LOG ?? 'off';

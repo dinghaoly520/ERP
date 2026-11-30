@@ -3,6 +3,7 @@
 /**
  * 每文件上传行（spec §4.2）：状态图标 + 文件名(truncate) + 大小(font-mono) + 状态/百分比
  * + [重试]（failed/canceled），行下 WaterBar。状态机与 useFileUploads 的 UploadItem 对齐。
+ * 附件已传完、文字识别还在后台进行的行（recognizingIds）状态位显示「文字识别中…」。
  */
 import { AlertCircle, CheckCircle2, Circle, Loader2, RotateCcw } from 'lucide-react';
 import type { UploadItem } from '@/lib/upload/use-file-uploads';
@@ -13,10 +14,13 @@ export function UploadProgressList<T>({
   items,
   onRetry,
   retryDisabled,
+  recognizingIds,
 }: {
   items: UploadItem<T>[];
   onRetry?: (id: string) => void;
   retryDisabled?: boolean;
+  /** 已上传完成、文字识别仍在后台进行的条目 id（见 lib/api/pmi-extraction-tracker.ts） */
+  recognizingIds?: ReadonlySet<string>;
 }) {
   return (
     <div className="space-y-2">
@@ -44,7 +48,9 @@ export function UploadProgressList<T>({
               {it.status === 'uploading' ? (
                 <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-[var(--accent)]">{pct}%</span>
               ) : it.status === 'done' ? (
-                <span className="shrink-0 text-[11px] font-semibold text-[var(--success)]">已完成</span>
+                recognizingIds?.has(it.id)
+                  ? <span className="shrink-0 text-[11px] font-semibold text-[var(--accent)]">文字识别中…</span>
+                  : <span className="shrink-0 text-[11px] font-semibold text-[var(--success)]">已完成</span>
               ) : it.status === 'failed' ? (
                 <span className="flex min-w-0 shrink-0 items-center gap-1.5">
                   <span className="max-w-[180px] truncate text-[11px] font-semibold text-[var(--danger)]" title={it.error}>

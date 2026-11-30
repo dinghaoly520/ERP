@@ -92,7 +92,7 @@ export class BidController {
   }
 
   @Get('projects/dashboard')
-  @ApiOperation({ summary: 'Dashboard 聚合（bid portal 仅看派给自己的）' })
+  @ApiOperation({ summary: '任务板聚合（仅看派给自己的）' })
   getProjectsDashboard(
     @CurrentUser('sub') userId?: string,
     @Req() req?: any,

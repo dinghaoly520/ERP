@@ -27,6 +27,7 @@ import {
   type UploadStageAttachmentResult,
 } from '@/lib/api/project-management';
 import { sha256File } from '@/lib/sha256-file';
+import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
 import { getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidScoreItem } from '@/lib/api/bid';
 import { isPassFailCategory } from '@water-erp/shared';
 import { getProjectParticipants, type Participant } from '@/lib/api/announcement';
@@ -122,6 +123,13 @@ const STAGE_HERO_VISUAL: Record<string, { Icon: StageIcon; colorVar: string }> =
   DIRECT_PURCHASE_FILING: { Icon: FileCheck2, colorVar: 'var(--stage-filing)' },
 };
 
+/** 关不掉的弹窗里等慢请求的上限（2026-11-25）：转后台后最长可等 20 分钟，弹窗等待时长不能跟着任务
+ *  走——直接采购完成确认分析 180 秒（与改造前自带兜底同量级）、豁免/直采完成确认的写路径 120 秒
+ *  （与改造前代理档同量级）；到点抛「后台仍在执行」提示并放开弹窗——分析可重开（服务端缓存），
+ *  写路径在后台继续、稍后刷新可见 */
+const DIRECT_ANALYSIS_MAX_WAIT_MS = 180_000;
+const STAGE_COMPLETE_MAX_WAIT_MS = 120_000;
+
 // ─── 阶段应提供资料清单：当前步骤 hero 标题下提示（与阶段提示卡/归档闸门口径一致）───
 const STAGE_REQUIRED_MATERIALS: Record<string, string[]> = {
   PROCUREMENT_DEMAND: ['采购需求审批表', '业务部门需求说明', '市场调研情况'],
@@ -203,17 +211,38 @@ export function ProjectDetailPanel({
     setLocalItem(item);
   }, [item]);
 
+  // 提取信息的本地覆盖层，与合入它的函数。两样都声明在上传队列之前：队列回调和下方的订阅都要用
+  // 合入函数，前向引用会让 react-compiler 保不住记忆化（同 closeBidConfirm 处的说明）
+  const [extractedInfoOverride, setExtractedInfoOverride] = useState<Partial<ExtractedInfo> | null>(null);
+  /** 合入提取信息：只取非空字段，显示时覆盖在项目基本信息之上（上传即回与晚到的结果共用） */
+  const applyExtractedInfo = useCallback((info: ExtractedInfo) => {
+    setExtractedInfoOverride((prev) => {
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(info)) {
+        if (v !== null && v !== undefined && v !== '') {
+          next[k as keyof ExtractedInfo] = v as never;
+        }
+      }
+      return next;
+    });
+  }, []);
+
   // 上传队列（2026-11-06 上传进度条 spec §5）：顺序逐文件+字节进度+取消/重试；
   // uploading 由队列 running 派生（原布尔 state 移除）。ctx 快照在发起时落 ref——
   // 上传中切换阶段由 clear() 中止（spec §5.3），不会错挂新阶段。
   const uploadCtxRef = useRef<{ stageKey: ProjectWorkflowStageKey; round: number } | null>(null);
+  // 转后台的文字识别（2026-11-25）：附件已建好、识别在后台继续的上传，行上标「文字识别中…」，
+  // 结局由下方订阅处理。跟踪在封装层统一登记（uploadProjectStageAttachment），这里不轮询。
+  const [recognizingIds, setRecognizingIds] = useState<Set<string>>(new Set());
+  // 单号 → 上传条目 id：事件只带单号，收尾时靠它找回是哪一行
+  const extractionItemByJobRef = useRef<Map<string, string>>(new Map());
   const stageUploads = useFileUploads<UploadStageAttachmentResult>({
     uploadOne: (file, _id, onProgress, signal) => {
       const ctx = uploadCtxRef.current;
       if (!ctx) return Promise.reject(new Error('上传会话已失效，请重新发起上传'));
       return uploadProjectStageAttachment(item.id, ctx.stageKey, file, ctx.round, { onProgress, signal });
     },
-    onEachDone: ({ result }) => {
+    onEachDone: ({ id, result }) => {
       const key = uploadCtxRef.current?.stageKey ?? selectedStage.stageKey;
       // 立即注入本地附件列表（不等父组件刷新）
       if (result.objectKey) {
@@ -225,17 +254,14 @@ export function ProjectDetailPanel({
           return { ...prev, stages: newStages };
         });
       }
-      if (result.extractedInfo) {
-        const info = result.extractedInfo;
-        setExtractedInfoOverride((prev) => {
-          const next = { ...prev };
-          for (const [k, v] of Object.entries(info)) {
-            if (v !== null && v !== undefined && v !== '') {
-              next[k as keyof ExtractedInfo] = v as never;
-            }
-          }
-          return next;
-        });
+      if (result.extractedInfo) applyExtractedInfo(result.extractedInfo);
+      // 等待期内提取意外失败（后端 201 带 extractedFailed）：上传本身成功，但要让用户知道提取没成
+      // （与下方订阅里 failed 事件同款文案）——否则行上显示普通「已完成」、改造前同样的失败本会报错
+      if (result.extractedFailed) toast.warning('文字识别失败，可重新上传或使用 AI 提取');
+      // 提取转了后台：记住这一行对应哪个单号、标成「文字识别中」；标记由下方订阅在任务收尾时移除
+      if (result.extractedPending && result.pendingJobId) {
+        extractionItemByJobRef.current.set(result.pendingJobId, id);
+        setRecognizingIds((prev) => new Set(prev).add(id));
       }
     },
     onAllSettled: ({ done, failed }) => {
@@ -288,7 +314,35 @@ export function ProjectDetailPanel({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [extractedInfoOverride, setExtractedInfoOverride] = useState<Partial<ExtractedInfo> | null>(null);
+
+  // 识别结束后的回流推迟（2026-11-25 裁定 A，配套的派生布尔值与冲刷 effect 在「面板里此刻有没有
+  // 弹窗开着」处）：弹窗开着时立即回流父组件会换掉 item 引用，公告发布向导、流标决策向导、定标文件
+  // 制作等按 item/project 重跑初始化，把用户弹回第 1 步、清掉已填内容——先推迟，弹窗全关后再回流
+  // 一次。modalAnyOpenRef 是派生布尔值的实时镜像（本订阅早于全部弹窗状态声明，回调只能读 ref）。
+  const deferredRefreshRef = useRef(false);
+  const modalAnyOpenRef = useRef(false);
+
+  // 订阅转后台的文字识别（pmi-extraction-tracker）。started 不处理：它在封装层同步发出，早于
+  // onEachDone 记下「单号 → 上传条目 id」，「文字识别中」的标记由 onEachDone 自己加。
+  useEffect(() => subscribeStageExtraction((e) => {
+    if (e.type === 'started') return;
+    // 先撤标记再分流：面板实例被复用到别的项目时，上一个项目任务的收尾也要落到标记上，
+    // 否则那几行永远算在「识别中」
+    const itemId = extractionItemByJobRef.current.get(e.jobId);
+    if (itemId) {
+      extractionItemByJobRef.current.delete(e.jobId);
+      setRecognizingIds((prev) => { const next = new Set(prev); next.delete(itemId); return next; });
+    }
+    if (e.projectId !== item.id) return; // 别的项目的任务：只收尾标记，不动本项目的内容
+    if (e.type === 'settled') {
+      // 提取信息立即合入（本地覆盖层，不碰 item 引用）；回流父组件在弹窗开着时推迟到全关后
+      if (e.extractedInfo) applyExtractedInfo(e.extractedInfo);
+      if (modalAnyOpenRef.current) deferredRefreshRef.current = true;
+      else handleUpdated().catch(() => {});
+    } else {
+      toast.warning('文字识别失败，可重新上传或使用 AI 提取');
+    }
+  }), [item.id, applyExtractedInfo, handleUpdated]);
 
   // 归属自动补全（2026-10-14 重设计：UnitSearchSelect 同款瓷片渐变面板 + 面板内搜索行，
   // portal 挂 body 防窄列裁切；原「输入框即过滤 + absolute 列表」方案废弃）
@@ -588,6 +642,13 @@ export function ProjectDetailPanel({
   const selectedRoundRef = useRef(selectedRound);
   useEffect(() => { selectedStageKeyRef.current = selectedStageKey; }, [selectedStageKey]);
   useEffect(() => { selectedRoundRef.current = selectedRound; }, [selectedRound]);
+  // 当前项目 id 的实时值。慢请求转后台后可能晚几分钟才回来，届时面板实例可能已被复用到别的项目
+  //（深链直切详情不换实例）：晚到的结果据此丢弃，不写进别的项目（2026-11-25）
+  const itemIdRef = useRef(item.id);
+  useEffect(() => { itemIdRef.current = item.id; }, [item.id]);
+  /** 请求发出后用户没有换项目、换步骤：晚到的完成结果才替用户跳到下一步 */
+  const viewerStayed = (projectId: string, selectionAtRequest: string) =>
+    itemIdRef.current === projectId && `${selectedStageKeyRef.current}|${selectedRoundRef.current}` === selectionAtRequest;
   const tenderFileJustDeletedRef = useRef(false); // 删除采购文件时标记，阻止 useEffect[item] 恢复提取字段
 
   // Load project attributions for autocomplete
@@ -745,13 +806,14 @@ export function ProjectDetailPanel({
   const stepAnalysisSeqRef = useRef(0);
   const loadStepAnalysis = useCallback((refresh = false) => {
     // 步骤分析仅对「已完成」阶段开放：进行中/待解锁阶段数据未定，分析无意义且易误导
+    // 序号先取：切到未完成的步骤同样作废在途的请求，否则上一步骤晚到的分析会写进这一步
+    const seq = ++stepAnalysisSeqRef.current;
     if (selectedStage.status !== 'COMPLETED') {
       setStepAnalysisContent('');
       setStepAnalysisEmpty(true);
       setStepAnalysisError(null);
       return;
     }
-    const seq = ++stepAnalysisSeqRef.current;
     setStepAnalysisLoading(true);
     setStepAnalysisError(null);
     // 2026-10-28 二轮隔离：按选中轮取该轮步骤数据（历史轮查看不混入当前轮产物）
@@ -799,8 +861,9 @@ export function ProjectDetailPanel({
   }, [item.id]);
 
   /** 完成链主体（markStageCompleted 与 03 完成向导确认共用）：updateStage + 推进 + 豁免对话框。
-   *  返回结果供向导前台反馈（面板错误区在向导 overlay 后面，向导须自行 toast）。 */
-  const completeStageCore = async (stage: ProjectManagementStage, extra?: { directOverview?: string; directOpeningTime?: string }): Promise<{ ok: boolean; message?: string; waived?: boolean }> => {
+   *  返回结果供向导前台反馈（面板错误区在向导 overlay 后面，向导须自行 toast）。
+   *  waitMs：关不掉的弹窗（直接采购完成确认）里发起时传上限——等待时长不能跟着转后台的任务走 */
+  const completeStageCore = async (stage: ProjectManagementStage, extra?: { directOverview?: string; directOpeningTime?: string }, waitMs?: number): Promise<{ ok: boolean; message?: string; waived?: boolean }> => {
     setSubmitting(true);
     setErrorMessage(null);
     // Determine the next stage BEFORE try/catch so the catch (豁免对话框) block can also read it
@@ -808,6 +871,8 @@ export function ProjectDetailPanel({
       (s) => s.stageKey === stage.stageKey,
     );
     const nextStageKey: ProjectWorkflowStageKey | undefined = localItem.stages[currentIndex + 1]?.stageKey;
+    // 这次请求发出时的项目与所选步骤：标记完成可能转后台、晚几分钟才回来
+    const selectionAtRequest = `${selectedStageKeyRef.current}|${selectedRoundRef.current}`;
     try {
 
       // 供应商邀请阶段：带上确认页设置的满足数量（后端按回执实数核验，未达标返回 x/N 明确提示）；
@@ -819,15 +884,18 @@ export function ProjectDetailPanel({
         round: stage.round ?? 1, // 多轮项目按被点行的轮次落行（2026-09-24 I-1）
         ...(stage.stageKey === 'SUPPLIER_INVITATION' ? { confirmedThreshold: confirmThreshold } : {}),
         ...extra, // 直接采购 03 确认值（随完成调用落库，2026-11-18）
-      });
+      }, waitMs != null ? { maxWaitMs: waitMs } : undefined);
       await handleUpdated();
 
-      // Auto-advance to the next stage; useEffect on selectedStageKey triggers analysis
-      if (nextStageKey) {
+      // Auto-advance to the next stage; useEffect on selectedStageKey triggers analysis。
+      // 期间用户换了项目或步骤的，不替用户跳
+      if (nextStageKey && viewerStayed(item.id, selectionAtRequest)) {
         setSelectedStageKey(nextStageKey);
       }
       return { ok: true };
     } catch (error) {
+      // 期间面板已换到别的项目：不在别人的面板上弹豁免框、报错（在豁免框里点确认会落到新项目上）
+      if (itemIdRef.current !== item.id) return { ok: false };
       // 归档必选材料缺失 → 弹豁免对话框（而非裸抛后端报错文案）
       if ((error as Error & { code?: string }).code === 'ARCHIVE_GATE_MISSING') {
         setWaiveTarget({ stageKey: stage.stageKey, round: stage.round ?? 1, nextStageKey, message: error instanceof Error ? error.message : '' });
@@ -892,8 +960,11 @@ export function ProjectDetailPanel({
     setDirectOpeningTime('');
     setDirectFilesNote('');
     setDirectAnalysisLoading(true);
+    // 上限 180 秒（2026-11-25）：分析转后台后最长可等 20 分钟，本弹窗分析期间关不掉，等待时长不能跟着
+    // 任务走——与改造前自带的 180 秒兜底同量级；到点抛「后台仍在执行」提示并关掉弹窗，重开可走服务端缓存
     try {
-      const r = await analyzeDirectProcurement(item.id, round);
+      const r = await analyzeDirectProcurement(item.id, round, undefined, { maxWaitMs: DIRECT_ANALYSIS_MAX_WAIT_MS });
+      if (itemIdRef.current !== item.id) return; // 期间面板已换项目：不写，弹窗由 finally 关掉
       setDirectOverview(r.projectOverview ?? '');
       setDirectOpeningTime(zhToDatetimeLocal(r.bidOpeningTime) ?? '');
       // 缓存命中（文件未变更）：直接加载上次结果不重析（2026-11-18 用户裁定）
@@ -901,11 +972,18 @@ export function ProjectDetailPanel({
         ? '文件未变更，已加载上次分析结果'
         : r.filesAnalyzed?.length ? `已分析 ${r.filesAnalyzed.length} 个文件` : '';
       const failed = r.filesFailed?.length ? `${r.filesFailed.length} 个文件解析失败（已跳过）` : '';
-      setDirectFilesNote([base, failed].filter(Boolean).join(' · '));
+      // 上传的文字识别还在后台进行：说明一声。这里确认的值不会被它盖掉——
+      // 服务端的条件写入不覆盖任务开始后被人工改过的字段
+      const recognizing = recognizingIds.size > 0 || pendingStageExtractions(item.id) > 0
+        ? '文件文字识别仍在后台进行，不会覆盖本弹窗确认的内容'
+        : '';
+      setDirectFilesNote([base, failed, recognizing].filter(Boolean).join(' · '));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '综合分析失败，请重试');
+      if (itemIdRef.current === item.id) toast.error(e instanceof Error ? e.message : '综合分析失败，请重试');
       setDirectConfirmStage(null);
     } finally {
+      // 分析可能转后台、晚几分钟才回来：期间面板已换到别的项目，这个弹窗就不能再用了（确认会落到新项目上）
+      if (itemIdRef.current !== item.id) setDirectConfirmStage(null);
       setDirectAnalysisLoading(false);
     }
   };
@@ -916,13 +994,15 @@ export function ProjectDetailPanel({
   const confirmDirectCompletion = async () => {
     if (!directConfirmStage) return;
     setDirectCompleting(true);
+    // 上限 120 秒：提交期间弹窗关不掉，等待时长不能跟着转后台的任务走；到点抛「后台仍在执行」
+    // 提示、弹窗关闭——完成在后台继续，稍后刷新可见（与豁免完成同口径）
     try {
       const overview = directOverview.trim();
       const openingZh = datetimeLocalToZh(directOpeningTime) ?? '';
       const r = await completeStageCore(directConfirmStage, {
         ...(overview ? { directOverview: overview } : {}),
         ...(openingZh ? { directOpeningTime: openingZh } : {}),
-      });
+      }, STAGE_COMPLETE_MAX_WAIT_MS);
       if (!r.ok && r.message) toast.error(r.message);
       setDirectConfirmStage(null);
     } catch (e) {
@@ -965,15 +1045,20 @@ export function ProjectDetailPanel({
     if (!waiveTarget) return;
     if (!waiveNote.trim()) { toast.error('请填写豁免理由'); return; }
     setWaiving(true);
+    // 这次请求发出时的项目与所选步骤：豁免完成可能转后台、晚几分钟才回来。
+    // 上限 120 秒：本弹窗提交期间关不掉，等待时长不能跟着任务走（与改造前代理档同量级）；
+    // 到点抛「后台仍在执行」提示——完成在后台继续，稍后刷新可见
+    const selectionAtRequest = `${selectedStageKeyRef.current}|${selectedRoundRef.current}`;
     try {
       await updateProjectStage(item.id, waiveTarget.stageKey, {
         status: 'COMPLETED',
         round: waiveTarget.round, // 多轮项目按被点行的轮次落行（2026-09-24 I-1）
         waiveArchiveGate: true,
         note: waiveNote.trim(),
-      });
+      }, { maxWaitMs: STAGE_COMPLETE_MAX_WAIT_MS });
       await handleUpdated();
-      if (waiveTarget.nextStageKey) setSelectedStageKey(waiveTarget.nextStageKey);
+      // 期间用户换了项目或步骤的，不替用户跳
+      if (waiveTarget.nextStageKey && viewerStayed(item.id, selectionAtRequest)) setSelectedStageKey(waiveTarget.nextStageKey);
       setWaiveTarget(null);
       setWaiveNote('');
       toast.success('已豁免归档检查并完成该阶段');
@@ -1087,6 +1172,32 @@ export function ProjectDetailPanel({
   // 终止后编写的流标公告发布完成 → 不再进流标决策向导（项目已终止，继续/终止二选一无意义）
   const skipAbortRestartRef = useRef(false);
   const [terminating, setTerminating] = useState(false);
+
+  // ── 面板里此刻有没有弹窗/浮层开着（2026-11-25 裁定 A）──────────────────────────
+  // 识别晚到时立即回流父组件（handleUpdated）会换掉面板的 item 引用，公告发布向导、流标决策向导、
+  // 定标文件制作等按 item/project 重跑初始化——把用户弹回第 1 步、清掉已填内容。开着时把回流推迟
+  //（applyExtractedInfo 立即执行不受影响），全关后再回流一次；换项目时被推迟的那一轮作废。
+  const modalAnyOpen = Boolean(
+    errorMessage != null || timelineOpen || terminateOpen || supplierExtractOpen || expertExtractOpen
+    || changeModalOpen || announcementPublishOpen || abortRestartOpen || scorePanelRound != null
+    || directConfirmStage != null || tenderWizardRound != null || bidConfirmOpen || awardFileMakerOpen
+    || contractStageOpen || filingWriteOpen || aiResult != null || waiveTarget != null
+    || editingFile != null || tenderWriteStageAction != null || attrOpen,
+  );
+  // 订阅回调（早于此处声明）读的实时镜像
+  useEffect(() => { modalAnyOpenRef.current = modalAnyOpen; });
+  // 换项目：上一项目被推迟的回流作废（面板实例被复用，别把旧项目的回流打到新项目上）
+  useEffect(() => { deferredRefreshRef.current = false; }, [item.id]);
+  // 弹窗全关且有一轮回流被推迟：补一次回流
+  const prevModalOpenRef = useRef(modalAnyOpen);
+  useEffect(() => {
+    const wasOpen = prevModalOpenRef.current;
+    prevModalOpenRef.current = modalAnyOpen;
+    if (wasOpen && !modalAnyOpen && deferredRefreshRef.current) {
+      deferredRefreshRef.current = false;
+      handleUpdated().catch(() => {});
+    }
+  });
 
   const submitTerminate = async () => {
     if (!terminateReason.trim()) { toast.warning('请填写终止原因'); return; }
@@ -1233,9 +1344,10 @@ export function ProjectDetailPanel({
           ),
         }));
       }
-      // 实时判定（非闭包快照）：等待期间用户切换步骤，则不再往新步骤下写旧步骤的 UI 态
+      // 实时判定（非闭包快照）：等待期间用户切换步骤或面板换到别的项目，则不再往新步骤、新项目下写旧结果
       const stageStillSelected = () =>
-        selectedStageKeyRef.current === stageKey && selectedRoundRef.current === selectedRound;
+        selectedStageKeyRef.current === stageKey && selectedRoundRef.current === selectedRound
+        && itemIdRef.current === item.id;
       if (stageStillSelected()) {
         setAnalysisLoading(true);
         setAnalysisError(null);
@@ -1462,6 +1574,8 @@ export function ProjectDetailPanel({
                   setSummaryRefreshing(true);
                   refreshProjectSummary(item.id)
                     .then((result) => {
+                      // 刷新可能转后台、晚几分钟才回来：期间面板已换到别的项目，简报不写进别的项目
+                      if (itemIdRef.current !== item.id) return;
                       setAnalysis((prev) => ({
                         summary: { stageMatch: '项目简报', contentSummary: result.summary },
                         fileAnalyses: prev?.fileAnalyses ?? [],
@@ -2249,7 +2363,7 @@ export function ProjectDetailPanel({
                     状态/失败重试；失败/取消行保留至全部处理完或切换步骤 */}
                 {stageUploads.items.length > 0 && (
                   <div className="mt-3">
-                    <UploadProgressList items={stageUploads.items} onRetry={stageUploads.retry} retryDisabled={uploading} />
+                    <UploadProgressList items={stageUploads.items} onRetry={stageUploads.retry} retryDisabled={uploading} recognizingIds={recognizingIds} />
                   </div>
                 )}
 
@@ -2910,6 +3024,7 @@ export function ProjectDetailPanel({
             }}
             onClose={() => setTenderWizardRound(null)}
             onConfirm={async () => {
+              // eslint-disable-next-line react-hooks/refs -- 外层立即执行函数在渲染期被调用，校验器把闭包里的 completeStageCore 当成渲染期读 ref；实际确认后才读（2026-11-25）
               const r = await completeStageCore(wizardStage);
               // waived=true 时豁免对话框已弹出（workbench Modal z-[600] 盖过向导），不再重复提示
               if (!r.ok && r.message) toast.error(r.message);

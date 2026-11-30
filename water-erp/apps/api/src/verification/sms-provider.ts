@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { phoneForLog } from '../logging/pii-switch';
 
 /** SMS 验证码发送通道抽象——真实网关（泛型 HTTP）与本地控制台（仅非生产 debug）可替换。 */
 export interface SmsProvider {
@@ -39,12 +40,8 @@ export class HttpSmsProvider implements SmsProvider {
       throw new Error(`SMS 网关响应异常：HTTP ${res.status}`);
     }
     const data = (await res.json().catch(() => ({}))) as { requestId?: string };
-    this.logger.log(`SMS 已发送：${scene} → ${this.mask(phone)}${data.requestId ? `（${data.requestId}）` : ''}`);
+    this.logger.log(`SMS 已发送：${scene} → ${phoneForLog(phone)}${data.requestId ? `（${data.requestId}）` : ''}`);
     return data.requestId ? { requestId: data.requestId } : undefined;
-  }
-
-  private mask(phone: string): string {
-    return phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : '***';
   }
 }
 
@@ -127,12 +124,8 @@ export class RongyidaSmsProvider implements SmsProvider {
     // restNum=-1 表示不限条数；仅在有限余量时随日志透出（运维信号）
     const restHint =
       typeof data.restNum === 'number' && data.restNum >= 0 ? `，余量 ${data.restNum}` : '';
-    this.logger.log(`SMS 已发送：${scene} → ${this.mask(phone)}（taskId ${String(data.taskId ?? '')}${restHint}）`);
+    this.logger.log(`SMS 已发送：${scene} → ${phoneForLog(phone)}（taskId ${String(data.taskId ?? '')}${restHint}）`);
     return data.taskId ? { requestId: String(data.taskId) } : undefined;
-  }
-
-  private mask(phone: string): string {
-    return phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : '***';
   }
 }
 

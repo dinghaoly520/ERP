@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { apiLoopbackOrigin } from '@water-erp/config';
+import { apiLoopbackOrigin, renderErrorPage, wantsHtmlPage } from '@water-erp/config';
+import { upstreamFailureDetail, upstreamFailureMessage } from './lib/upstream-failure';
 
 const AUTH_COOKIE_NAME = 'token_web';
 
@@ -26,6 +27,22 @@ function tokenUsername(token: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+/** 回源失败的响应：接口调用拿 JSON 错误体；浏览器页面导航（点开直链下载、预览）拿一页中文说明。
+ *  2026-11-30 报错直出用户检查清单 漏点 3：此前导航请求看到的也是一段 JSON。页面与判定在
+ *  @water-erp/config 的 error-page，API 出错时回的是同一页。 */
+function upstreamFailureResponse(request: NextRequest, status: number, code: string, message: string): NextResponse {
+  if (wantsHtmlPage(request.method, request.headers.get('accept'))) {
+    return new NextResponse(renderErrorPage({ status, message }), {
+      status,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+  }
+  return new NextResponse(
+    JSON.stringify({ statusCode: status, code, error: message }),
+    { status, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 export async function proxy(request: NextRequest) {
@@ -70,11 +87,11 @@ export async function proxy(request: NextRequest) {
         statusText: upstream.statusText,
         headers: resHeaders,
       });
-    } catch {
-      return new NextResponse(
-        JSON.stringify({ statusCode: 502, code: 'PROXY_ERROR', error: '后端服务未启动' }),
-        { status: 502, headers: { 'Content-Type': 'application/json' } },
-      );
+    } catch (e) {
+      // 按真实原因分型（2026-10-30 裁定）：连不上才说「后端服务未启动或不可达」，超时、传输中断不往这上面说；
+      // 原始报错只进服务端日志
+      console.error(`[proxy] upstream 失败 ${request.method} ${targetUrl}:`, upstreamFailureDetail(e));
+      return upstreamFailureResponse(request, 502, 'PROXY_ERROR', upstreamFailureMessage(e));
     }
   }
 

@@ -11,6 +11,8 @@ import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExpertPairingRegistry } from '../auth/expert-pairing.registry';
 import { PORTS, portalFromHostname } from '@water-erp/config';
+import { identityFromToken, noteLogIdentity, runWithLogContext } from '../logging/request-context.storage';
+import { wsLogContext } from '../logging/ws-context.util';
 import {
   BID_EVENT,
   type DecryptStatusPayload,
@@ -196,7 +198,8 @@ export class BidGateway implements OnGatewayConnection, OnGatewayDisconnect {
     // 入会可能在握手鉴权完成前到达（2026-11-25 竞态修复）：鉴权 promise 必须在本方法的
     // 第一个 await 之前挂到连接上——Nest 在 connection 事件里同步调用本方法，而 CONNECT 包
     // 刚写入、客户端的任何消息都要晚一轮事件循环才到，所以入会处理执行时它一定在。
-    const authReady = this.authenticateHandshake(socket);
+    // 鉴权全程跑在连接级日志上下文里（连接号、门户、IP 来自握手）。
+    const authReady = runWithLogContext(wsLogContext(socket), () => this.authenticateHandshake(socket));
     (socket.data as any).authReady = authReady;
     await authReady;
   }
@@ -240,6 +243,9 @@ export class BidGateway implements OnGatewayConnection, OnGatewayDisconnect {
       socket.disconnect(true);
       return;
     }
+    // 验签成功且 role/userId 齐全：把身份并入当前连接的日志上下文（先取值、判空、再记）
+    const identity = identityFromToken(payload);
+    if (identity) noteLogIdentity(identity);
     // ── TAB-SYNC-01（Task 6，spec §10）：握手期会话/配对校验 ──
     // 存量缺口（评审事实更正）：此前 handleConnection 只验 JWT 签名，桌面登出/会话轮换后
     // 旧设备 socket 仍可凭未过期 JWT 自由重连（HTTP 面 AuthGuard 已拦、WS 面漏）。
@@ -250,11 +256,11 @@ export class BidGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // fail closed：@nestjs/websockets 订阅 handleConnection 无错误回调、返回 promise 被
       // 丢弃——findUnique 上抛 = socket 悬挂未认证 + unhandled rejection（默认 Node 语义
       // 终止进程；DB 瞬断 + WS 客户端自动重连 = API 崩溃向量）。异常一律拒连（fix round 1）。
-      let su: { webSessionId: string | null } | null = null;
+      let su: { webSessionId: string | null; displayName: string | null } | null = null;
       try {
         su = await this.prisma.user.findUnique({
           where: { id: userId },
-          select: { webSessionId: true },
+          select: { webSessionId: true, displayName: true },
         });
       } catch (err) {
         this.logger.warn(
@@ -268,6 +274,8 @@ export class BidGateway implements OnGatewayConnection, OnGatewayDisconnect {
         socket.disconnect(true);
         return;
       }
+      // 查库顺带取到姓名：覆盖写法再记一次完整身份（不改已记下的那个对象）
+      if (identity) noteLogIdentity({ ...identity, displayName: su?.displayName });
     }
     // ② 配对存活：scope=tablet-pairing 受限令牌逐连接核对 Redis 登记（解绑/过期/被新配对
     //    单飞替换即拒——AuthGuard 逐请求口径的 WS 面）。fail closed：registry 缺失（测试

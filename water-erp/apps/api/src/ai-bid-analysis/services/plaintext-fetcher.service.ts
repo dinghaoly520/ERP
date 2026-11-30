@@ -3,7 +3,7 @@
 // fetchBidderPlaintext：供应商投标文件（technical/business/coverLetter）
 // fetchTenderPlaintext：招标文件（BidDocument，链路见方案 4.1）；谈判采购项目公告轨恒空
 //   → 回退 Redis negotiation-config 轨（refFileKeys=PMI 阶段附件主轨 / FileAsset 兼容轨，2026-10-20）
-import { Injectable, NotFoundException, Optional, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional, Inject, Logger } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 import type Redis from 'ioredis';
@@ -18,6 +18,8 @@ export type BidderFileType = 'technical' | 'business' | 'coverLetter';
 
 @Injectable()
 export class PlaintextFetcherService {
+  private readonly logger = new Logger(PlaintextFetcherService.name);
+
   constructor(
     private prisma: PrismaService,
     @Optional() @Inject('REDIS_CLIENT') private readonly redis?: Redis,
@@ -41,7 +43,11 @@ export class PlaintextFetcherService {
       where: { id: bidSupplierId },
       select: { supplierId: true, projectId: true },
     });
-    if (!bs) throw new NotFoundException(`BidSupplier ${bidSupplierId} 不存在`);
+    if (!bs) {
+      // 这条 404 会带到专家端取标书的人面前：说人话，记录编号只进日志
+      this.logger.warn(`投标供应商记录不存在或已被删除（bidSupplierId=${bidSupplierId}）`);
+      throw new NotFoundException('投标供应商记录不存在或已被删除');
+    }
     if (!bs.supplierId) {
       throw new Error('供应商未关联系统账户，无法查询投标提交');
     }

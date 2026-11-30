@@ -902,18 +902,20 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
 
       {/* 进度四联 */}
       <div className="mb-3 flex flex-wrap gap-2.5">
+        {/* 副行写使用者关心的事（2026-11-30 文案裁定）：不写「格位」「分母」这类内部说法；
+            签到/确认直接报还差几位 */}
         <StatTile
           label="评分进度" value={`${scorePct}%`}
-          sub={`已评 ${scoredSlots}/${totalSlots} 格位${invalidInDenominator > 0 ? `（分母含 ${invalidInDenominator} 家已废标）` : ''}`}
+          sub={`已评 ${scoredSlots}/${totalSlots} 项评分${invalidInDenominator > 0 ? `（含 ${invalidInDenominator} 家已废标供应商）` : ''}`}
           pct={scorePct} color={scorePct >= 80 ? 'var(--success)' : scorePct >= 50 ? 'var(--accent)' : 'var(--warning)'}
         />
         <StatTile
-          label="专家签到" value={`${signedIn}/${regularExperts.length}`} sub="正选已签到 / 正选总数"
+          label="专家签到" value={`${signedIn}/${regularExperts.length}`} sub={`未签到 ${regularExperts.length - signedIn} 位 · 只算正选专家`}
           pct={regularExperts.length > 0 ? (signedIn / regularExperts.length) * 100 : 0}
           color={signedIn === regularExperts.length && regularExperts.length > 0 ? 'var(--success)' : 'var(--accent)'}
         />
         <StatTile
-          label="报告确认" value={`${reportsDone}/${regularExperts.length}`} sub="正选已确认 / 正选总数"
+          label="报告确认" value={`${reportsDone}/${regularExperts.length}`} sub={`未确认 ${unconfirmed.length} 位 · 只算正选专家`}
           pct={regularExperts.length > 0 ? (reportsDone / regularExperts.length) * 100 : 0}
           color={reportsDone === regularExperts.length && regularExperts.length > 0 ? 'var(--success)' : reportsDone > 0 ? 'var(--accent)' : 'var(--muted-foreground)'}
         />
@@ -1882,13 +1884,13 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                 <span>专家「{manualFor.expertName}」未能拍摄留档照，请<span className="font-semibold text-[var(--warning)]">现场核对其身份证件后</span>确认签到。</span>
                 <HelpTip text="确认操作将记入监督日志，并在签字包中披露。" className="mt-px shrink-0" />
               </p>
-              <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">降级理由（必填）</label>
+              <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">无法拍照的原因（必填）</label>
               <textarea
                 value={manualReason}
                 onChange={(e) => setManualReason(e.target.value)}
                 maxLength={200}
                 rows={2}
-                placeholder="如：摄像头故障 / 驱动异常……"
+                placeholder="如：摄像头故障、驱动异常"
                 className="workbench-input w-full resize-none"
               />
               <label className="mb-1.5 mt-4 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">核验证件类型（可选）</label>

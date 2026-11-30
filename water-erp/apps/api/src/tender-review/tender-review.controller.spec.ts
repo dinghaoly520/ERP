@@ -680,6 +680,96 @@ describe('TenderReviewController.executeReview — 审查失败时的回写', ()
     await expect((controller as any).markReviewInterrupted('t-1', ac, new Error('aborted'))).resolves.toBeUndefined();
     expect(prisma.reviewTask.update).not.toHaveBeenCalled();
   });
+
+  // ── 2026-11-30 报错直出用户检查清单 漏点 10：落库的失败原因会在审查任务栏显示 ──
+  it('审查出错原因是英文技术串 → 落库的失败原因是中文说明，原文只进日志', async () => {
+    const prisma: any = arrange();
+    const controller = buildControllerWith(prisma);
+    (controller as any).runReview.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.5:6379'));
+    await start(controller);
+    await settle();
+    const data = prisma.reviewTask.update.mock.calls[0][0].data;
+    expect(data.status).toBe('failed');
+    expect(data.results.error).toMatch(/[一-鿿]/);
+    expect(data.results.error).not.toMatch(/[A-Za-z]{2,}/);
+    expect((controller as any).logger.warn).toHaveBeenCalledWith(expect.stringContaining('ECONNREFUSED'));
+  });
+
+  it('审查出错原因是中文业务提示 → 失败原因照带这句（截到第一行）', async () => {
+    const prisma: any = arrange();
+    const controller = buildControllerWith(prisma);
+    (controller as any).runReview.mockRejectedValue(new Error('知识库检索失败：嵌入服务不可用\n第二行是堆栈，不落库'));
+    await start(controller);
+    await settle();
+    expect(prisma.reviewTask.update.mock.calls[0][0].data.results.error).toBe('知识库检索失败：嵌入服务不可用');
+  });
+});
+
+describe('TenderReviewController.extractRules / resumeInterruptedExtractions — 提取失败原因落库', () => {
+  const RAW = 'Invalid `prisma.extractionRule.create()` invocation in\n/src/tender-review/tender-review.controller.ts:1:1';
+  /** 提取是异步跑的：让出事件循环，等失败链路走完 */
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+  const arrange = () => {
+    const prisma: any = {
+      knowledgeBase: { findUnique: jest.fn().mockResolvedValue({ id: 'kb-1', ownerId: 'u1', isShared: true, name: '制度库' }) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      extractionTask: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockResolvedValue({ id: 'task-1', knowledgeBaseId: 'kb-1' }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
+    return prisma;
+  };
+  /** 最后一次写进提取任务行的失败原因 */
+  const written = (prisma: any) => prisma.extractionTask.update.mock.calls.at(-1)?.[0].data as { status: string; error: string };
+
+  it('extractRules：提取抛出英文技术串 → 落库的失败原因是中文说明，原文进日志', async () => {
+    const prisma: any = arrange();
+    const controller = buildControllerWith(prisma);
+    jest.spyOn(controller as any, 'runExtraction').mockRejectedValue(new Error(RAW));
+    await controller.extractRules({ knowledgeBaseId: 'kb-1' } as any, USER);
+    await settle();
+    expect(written(prisma).status).toBe('failed');
+    expect(written(prisma).error).toMatch(/[一-鿿]/);
+    expect(written(prisma).error).not.toMatch(/[A-Za-z`]/);
+    expect((controller as any).logger.error).toHaveBeenCalledWith(expect.stringContaining('prisma.extractionRule.create'));
+  });
+
+  it('extractRules：抛出的是中文业务提示 → 失败原因照带这句', async () => {
+    const prisma: any = arrange();
+    const controller = buildControllerWith(prisma);
+    jest.spyOn(controller as any, 'runExtraction').mockRejectedValue(new Error('知识库里没有可读取的文件，请先上传'));
+    await controller.extractRules({ knowledgeBaseId: 'kb-1' } as any, USER);
+    await settle();
+    expect(written(prisma).error).toBe('知识库里没有可读取的文件，请先上传');
+  });
+
+  it('服务重启后恢复提取：续跑抛出英文技术串 → 落库的失败原因是中文说明，原文进日志', async () => {
+    const prisma: any = arrange();
+    prisma.extractionTask.findMany.mockResolvedValue([{ id: 'task-1', knowledgeBaseId: 'kb-1' }]);
+    const controller = buildControllerWith(prisma);
+    jest.spyOn(controller as any, 'runExtraction').mockRejectedValue(new Error(RAW));
+    await (controller as any).resumeInterruptedExtractions();
+    await settle();
+    expect(written(prisma).status).toBe('failed');
+    expect(written(prisma).error).toMatch(/[一-鿿]/);
+    expect(written(prisma).error).not.toMatch(/[A-Za-z`]/);
+    expect((controller as any).logger.error).toHaveBeenCalledWith(expect.stringContaining('prisma.extractionRule.create'));
+  });
+
+  it('服务重启后恢复提取：恢复环节本身出错（英文技术串）→ 落库中文说明，不带原文', async () => {
+    const prisma: any = arrange();
+    prisma.extractionTask.findMany.mockResolvedValue([{ id: 'task-1', knowledgeBaseId: 'kb-1' }]);
+    prisma.knowledgeBase.findUnique.mockRejectedValue(new Error(RAW));
+    const controller = buildControllerWith(prisma);
+    await (controller as any).resumeInterruptedExtractions();
+    expect(written(prisma).status).toBe('failed');
+    expect(written(prisma).error).toMatch(/[一-鿿]/);
+    expect(written(prisma).error).not.toMatch(/[A-Za-z`]/);
+  });
 });
 
 describe('TenderReviewController.resolveIssue — 改写文件后同步文件记录（审计第 3 处跟进）', () => {

@@ -15,6 +15,7 @@ import {
 import type { DualV3Envelope, DualV3SealedFields, V3Fields, V3Role } from '@water-erp/ukey';
 import { getDefaultCryptoEngine } from './crypto-engine';
 import type { CryptoEngine } from './crypto-engine';
+import { NO_CERT_MESSAGE } from './ukey-error-message';
 
 export interface V3FileInput { role: V3Role; file: File }
 
@@ -50,10 +51,11 @@ export interface V3UploadDeps {
  *  哈希原语首触即抛裸 TypeError "reading 'digest'"（2026-10-16 02盾 LAN 投递实录）——入口转中文指引。 */
 export function assertSecureContext(): void {
   if (!globalThis.crypto?.subtle) {
+    // 说原因和办法，不写「非安全上下文」「WebCrypto」（2026-11-30 文案裁定）；浏览器开关是演示、测试环境唯一的办法，保留
     throw new Error(
-      '当前页面为非安全上下文（http 局域网地址），浏览器已禁用 WebCrypto，无法加解密。' +
-      '请改用 https 或 localhost 访问，或在测试机浏览器开启 ' +
-      'chrome://flags/#unsafely-treat-insecure-origin-as-secure（填本门户地址）并重启浏览器。',
+      '当前是用 http 局域网地址打开的，浏览器在这种地址下不允许加密，无法给投标文件加密。' +
+      '请改用 https 地址访问；演示或测试环境也可以在浏览器里打开 ' +
+      'chrome://flags/#unsafely-treat-insecure-origin-as-secure，填入本系统地址并重启浏览器。',
     );
   }
 }
@@ -89,7 +91,7 @@ export async function pickShieldByFingerprint(
   recipientCertFingerprint?: string | null,
 ): Promise<ShieldPickCandidate> {
   if (!certs.length) {
-    throw new Error('U盾内未找到证书——请插入 SCCA CA U盾并启动证书助手');
+    throw new Error(NO_CERT_MESSAGE);
   }
   if (!recipientCertFingerprint) return certs[0];
   for (const c of certs) {
@@ -97,8 +99,9 @@ export async function pickShieldByFingerprint(
   }
   const names = certs.map((c) => c.displayName || c.container).join('、');
   throw new Error(
-    `插错盾：当前插入的 U盾（${names}）与本标要求不符（要求的证书指纹 ${recipientCertFingerprint.slice(0, 16)}…），` +
-      '请换插投递本标时使用的原盾后重试',
+    // 不带证书指纹片段：对使用者它是噪音，换回原盾即可；哪个盾对哪个标，后台查得到
+    `插错 U 盾：当前插入的是「${names}」，和投递本标时使用的不是同一个。` +
+      '请换回投递本标时使用的 U 盾后重试',
   );
 }
 
@@ -153,7 +156,7 @@ export async function encryptAndUploadV3(
 
     const uploaded = await deps.uploadOuter(role, res.outerBlob, `${file.name}.outer`);
     if (uploaded.outerSha256 && uploaded.outerSha256 !== res.outerSha256) {
-      throw new Error(`outerSha256 不一致（服务端实算 ${uploaded.outerSha256.slice(0, 8)}… ≠ 本地 ${res.outerSha256.slice(0, 8)}…）——传输损坏或截断，请重试`);
+      throw new Error('上传后的文件与本地加密结果对不上（传输中损坏或没传完），请重新上传');
     }
 
     // kself=盾 P7 封装 DEK_S（供应商加密证书收件人）；kadmin=SM2 封装 DEK_A（管理方公钥+证书 id）

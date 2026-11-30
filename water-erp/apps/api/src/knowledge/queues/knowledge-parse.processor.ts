@@ -13,6 +13,7 @@ import { DocumentParserService } from '../services/document-parser.service';
 import { TextSplitterService } from '../services/text-splitter.service';
 import { EmbeddingService } from '../../local-ai/embedding.service';
 import { VectorSearchService } from '../services/vector-search.service';
+import { userFacingReason } from '../../common/filters/describe-exception.util';
 import { KNOWLEDGE_PARSE_QUEUE, parseJobOptions } from './knowledge-queue.module';
 
 /** 协作式取消（2026-11-09 实录：解析中删除文件，OCR 照跑 20 分钟白烧串行锁）——
@@ -26,6 +27,10 @@ class KnowledgeParseCancelledError extends Error {
 
 // 478 页扫描件实测 ~12min；lockDuration 15min 容忍长解析（BullMQ 处理期间自动续锁，
 // 该值防事件循环被大 buffer 同步操作长阻塞时误判 stalled）。并发默认 1：OCR 服务容量有限。
+/** 解析抛出英文技术串时落库的失败原因——FAILED 的 error 会在知识库文件列表里悬停显示，
+ *  原文只进日志（2026-11-30 报错直出用户检查清单 漏点 10）。 */
+const PARSE_FAILED_REASON = '文件解析失败，请检查文件是否损坏或加密后重试';
+
 @Processor(KNOWLEDGE_PARSE_QUEUE, {
   concurrency: Math.max(1, Number(process.env.KNOWLEDGE_PARSE_CONCURRENCY) || 1),
   lockDuration: 900_000,
@@ -171,7 +176,7 @@ export class KnowledgeParseProcessor extends WorkerHost {
       if (isFinal) {
         this.logger.error(`Knowledge parse FAILED (attempts ${job.attemptsMade}/${attempts}): ${message}`);
         await this.prisma.knowledgeFile
-          .update({ where: { id: fileId }, data: { status: 'FAILED', error: message } })
+          .update({ where: { id: fileId }, data: { status: 'FAILED', error: userFacingReason(err, PARSE_FAILED_REASON).slice(0, 500) } })
           .catch((e) => this.logger.error(`FAILED 状态回写亦失败: ${e}`));
         return; // 终局：不 rethrow（removeOnFail 已清 job，死信在 DB）
       }

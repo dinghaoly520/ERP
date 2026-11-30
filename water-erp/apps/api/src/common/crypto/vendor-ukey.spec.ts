@@ -4,7 +4,7 @@ import { AddressInfo } from 'net';
 import { VendorUKeyAdapter } from '@water-erp/ukey';
 
 /* 桩:mode 由各用例切换;模拟中间件的响应形状与错误码 */
-let mode: 'ok' | 'wrongPin' | 'lockedPin' | 'opError' | 'unreachable' = 'ok';
+let mode: 'ok' | 'wrongPin' | 'lockedPin' | 'opError' | 'unreachable' | 'httpError' = 'ok';
 
 const stub = http.createServer((req, res) => {
   const send = (status: number, body: unknown) => {
@@ -29,6 +29,8 @@ const stub = http.createServer((req, res) => {
     if (req.url === '/session/unlock') {
       if (mode === 'wrongPin') return send(200, { ok: true, unlocked: [], failed: [{ shieldId: 'SHD-X', retryLeft: 2 }] });
       if (mode === 'lockedPin') return send(200, { ok: true, unlocked: [], failed: [{ shieldId: 'SHD-X', retryLeft: 0, locked: true }] });
+      // 驱动服务回了错误状态、又没给错误码和说明（走 raise 的兜底文案）
+      if (mode === 'httpError') return send(500, { ok: false });
       return send(200, { ok: true, unlocked: ['SHD-AAAABBBB'], failed: [] });
     }
     if (req.url === '/sign') {
@@ -85,6 +87,13 @@ describe('VendorUKeyAdapter', () => {
     mode = 'opError';
     await expect(uk.sign('SHD-AAAABBBB', 'msg')).rejects.toThrow('未解锁');
     await expect(uk.decrypt('SHD-AAAABBBB', 'c')).rejects.toThrow('密文损坏');
+  });
+
+  it('文案不夹开发命令和 HTTP 状态码：探测不到、驱动服务报错都说使用者能懂的话', async () => {
+    // 这条轨的中间件已退役（2026-10-19），报错只在前端回落软证书之前的一瞬可能出现——但也不该让人去跑 pnpm 命令
+    await expect(VendorUKeyAdapter.open({ password: '123456', baseUrl: 'http://127.0.0.1:9' })).rejects.toThrow('未检测到 U盾——请插入 U盾');
+    mode = 'httpError';
+    await expect(VendorUKeyAdapter.open({ password: '123456', baseUrl: base })).rejects.toThrow('请求没有成功');
   });
 
   it('中间件中途退出:网络/超时异常转译中文(不漏原始 fetch failed)', async () => {

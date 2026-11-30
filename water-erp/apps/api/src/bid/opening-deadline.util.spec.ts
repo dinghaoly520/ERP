@@ -52,6 +52,34 @@ describe('opening-deadline.util', () => {
     expect(modeFor(future)).toBe('align');
     expect(modeFor(undefined)).toBe('align');
   });
+
+  // ── 2026-11-30 报错直出用户检查清单 漏点 11：提示里的「应为几点」是北京时间，不夹字段名 ──
+  const messageOf = (fn: () => void): string => {
+    try {
+      fn();
+    } catch (e: any) {
+      return String(e.getResponse().error);
+    }
+    throw new Error('应当被拒绝');
+  };
+  // base = 2026-09-01T10:00Z，即北京时间 18:00；间隔 10 分钟 → 截标应为 17:50
+
+  it('align：截标时间不合规 → 提示按北京时间给出应有的截标时间', () => {
+    const msg = messageOf(() => assertOpeningDeadlineRelation({
+      openTime: base, deadline: new Date(base.getTime() - (BID_DEADLINE_BEFORE_OPENING_MS - 2 * 60_000)), mode: 'align',
+    }));
+    expect(msg).toContain('17:50');
+    expect(msg).not.toMatch(/[A-Za-z]/);
+  });
+
+  it('frozen：开标时间早于「截标加间隔」→ 提示按北京时间给出最早的开标时间', () => {
+    const prev = { openTime: base, deadline: new Date(base.getTime() - BID_DEADLINE_BEFORE_OPENING_MS) };
+    const msg = messageOf(() => assertOpeningDeadlineRelation({
+      openTime: new Date(base.getTime() - 3_600_000), deadline: prev.deadline, prev, mode: 'frozen',
+    }));
+    expect(msg).toContain('18:00');
+    expect(msg).not.toMatch(/[A-Za-z]/);
+  });
 });
 
 describe('催促窗口（距开标不足间隔时长通道整体关闭，2026-09-01）', () => {

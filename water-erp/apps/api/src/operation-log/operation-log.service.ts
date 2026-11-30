@@ -1,10 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { Prisma } from '@prisma/client';
+import { OperationLog, Prisma } from '@prisma/client';
 import * as zlib from 'zlib';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
+import { maskPiiForReader } from './sanitize.util';
+import { sensitiveKeysFor } from './sensitive-routes';
 import type { OperationLogEntry, OperationLogQuery } from './operation-log.types';
 
 /** 月分区名后缀校验（YYYY_MM）——拼进 DDL 前防御性校验，值全部由代码生成 */
@@ -13,6 +15,15 @@ const PARTITION_NAME_RE = /^\d{4}_\d{2}$/;
 /** UTC 时间戳 → SQL 字符串字面量 'YYYY-MM-DD HH:MM:SS.mmm'（代码生成，无用户输入） */
 function tsLiteral(ms: number): string {
   return new Date(ms).toISOString().slice(0, 23).replace('T', ' ');
+}
+
+/** meta 列里的路由模式（任务 6 写入，带 :参数）；老行无 meta 时调用方退回具体路径 */
+function metaRoute(meta: unknown): string | null {
+  if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+    const route = (meta as { route?: unknown }).route;
+    if (typeof route === 'string') return route;
+  }
+  return null;
 }
 
 @Injectable()
@@ -52,6 +63,7 @@ export class OperationLogService {
           userAgent: entry.userAgent,
           referer: entry.referer,
           error: entry.error,
+          ...(entry.meta ? { meta: entry.meta as Prisma.InputJsonValue } : {}),
         },
       });
     } catch (err) {
@@ -196,7 +208,7 @@ export class OperationLogService {
     if (total > 0) this.logger.log(`OperationLog 清理：DEFAULT 分区删除 ${total} 条超过 ${this.retentionDays} 天的记录`);
   }
 
-  async findAll(q: OperationLogQuery) {
+  async findAll(q: OperationLogQuery, viewerRole: string | null | undefined) {
     const limit = Math.min(q.limit ?? 50, 100);
     const offset = q.offset ?? 0;
     const where = await this.buildWhere(q);
@@ -204,10 +216,10 @@ export class OperationLogService {
       this.prisma.operationLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: limit, skip: offset }),
       this.prisma.operationLog.count({ where }),
     ]);
-    return { items: await this.withDisplayNames(items), total };
+    return { items: await this.withDisplayNames(this.maskBodiesForReader(items, viewerRole)), total };
   }
 
-  async findMine(userId: string, q: OperationLogQuery) {
+  async findMine(userId: string, q: OperationLogQuery, viewerRole: string | null | undefined) {
     const limit = Math.min(q.limit ?? 50, 100);
     const offset = q.offset ?? 0;
     const where: Prisma.OperationLogWhereInput = { ...(await this.buildWhere(q)), userId };
@@ -215,7 +227,18 @@ export class OperationLogService {
       this.prisma.operationLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: limit, skip: offset }),
       this.prisma.operationLog.count({ where }),
     ]);
-    return { items: await this.withDisplayNames(items), total };
+    return { items: await this.withDisplayNames(this.maskBodiesForReader(items, viewerRole)), total };
+  }
+
+  /** 非 admin 读者逐行重新打码请求体（admin 读到落库原文；`body` 为空的行不动）。
+   *  敏感键按路由规则取：meta.route 是路由模式（带 :参数），老行无 meta 退回具体路径——两种都能对上规则表。 */
+  private maskBodiesForReader(items: OperationLog[], viewerRole: string | null | undefined): OperationLog[] {
+    if (viewerRole === 'admin') return items;
+    return items.map((row) => {
+      if (row.body === null || row.body === undefined) return row;
+      const keys = sensitiveKeysFor(row.method, metaRoute(row.meta) ?? row.path).body;
+      return { ...row, body: maskPiiForReader(row.body, keys) as Prisma.JsonValue };
+    });
   }
 
   /** 操作人姓名（2026-11-09 口径：操作人显示账号姓名而非账号名）——日志只存 userId/username
@@ -253,9 +276,12 @@ export class OperationLogService {
     }
     if (q.role) where.role = q.role;
     if (q.portal) where.portal = q.portal;
+    if (q.ip) where.ipAddress = q.ip;
     if (q.method) where.method = q.method.toUpperCase();
+    if (q.writesOnly) where.method = { in: ['POST', 'PUT', 'PATCH', 'DELETE'] };
     if (q.path) where.path = { contains: q.path };
-    if (q.statusCode) where.statusCode = q.statusCode;
+    if (q.failed) where.statusCode = { gte: 400 };
+    else if (q.statusCode) where.statusCode = q.statusCode;
     else if (q.statusClass === 'success') where.statusCode = { gte: 200, lt: 400 };
     else if (q.statusClass === 'client') where.statusCode = { gte: 400, lt: 500 };
     else if (q.statusClass === 'server') where.statusCode = { gte: 500, lt: 600 };

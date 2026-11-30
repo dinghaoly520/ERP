@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { NotificationChannel, DispatchPayload, ChannelSendResult } from './notification-channel.interface';
+import { phoneForLog } from '../../logging/pii-switch';
 
 /** 通知轨短信通道（2026-10-27 接融易达现役，替换 skipped 桩）：与验证码轨同账号
  *  （RYD_APPID/RYD_APPKEY/RYD_SIGN_NAME），直发成品全文（如 :3005 邀请固定语句）。
@@ -19,7 +20,7 @@ export class SmsChannel implements NotificationChannel {
       if (process.env.NODE_ENV === 'production') {
         return { status: 'failed', error: 'SMS_PROVIDER=console 不可在生产环境使用（通知轨短信）', phoneMasked: maskPhone(p.phone) };
       }
-      this.logger.warn(`[SMS-STUB] 通知: ${maskPhone(p.phone)} ← ${p.content}`);
+      this.logger.warn(`[SMS-STUB] 通知: ${phoneForLog(p.phone)} ← ${p.content}`);
       return { status: 'sent', providerRef: 'console-stub', phoneMasked: maskPhone(p.phone) };
     }
     const appid = process.env.RYD_APPID;
@@ -53,7 +54,7 @@ export class SmsChannel implements NotificationChannel {
         };
       }
       const restHint = typeof data.restNum === 'number' && data.restNum >= 0 ? `，余量 ${data.restNum}` : '';
-      this.logger.log(`[SMS] → ${maskPhone(p.phone)}（taskId ${String(data.taskId ?? '')}${restHint}）`);
+      this.logger.log(`[SMS] → ${phoneForLog(p.phone)}（taskId ${String(data.taskId ?? '')}${restHint}）`);
       return {
         status: 'sent',
         // taskId 落库（2026-11-10）：与融易达账单逐条对账；此前拿到即丢弃只能对总量

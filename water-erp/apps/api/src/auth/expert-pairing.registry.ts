@@ -45,7 +45,7 @@ export class ExpertPairingRegistry {
   ) {}
 
   private client(): Redis {
-    if (!this.redis) throw new ServiceUnavailableException('Redis 不可用，平板配对登记不可用');
+    if (!this.redis) throw new ServiceUnavailableException('平板配对暂时无法使用，请稍后重试或联系系统维护人员');
     return this.redis;
   }
 

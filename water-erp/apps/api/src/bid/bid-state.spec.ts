@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { assertArchiveScopeStage, assertBidStageTransition } from './bid-state';
+import { assertArchiveScopeStage, assertBidStageTransition, type BidStage } from './bid-state';
 
 describe('assertBidStageTransition — 单向棘轮语义', () => {
   it('同阶段幂等放行', () => {
@@ -70,5 +70,32 @@ describe('assertArchiveScopeStage — 归档 scope×stage 收口矩阵（P1-1，
   it('ARCHIVED 幂等放行（外层早退之外，并发第二笔归档在事务内复查不误炸）', () => {
     expect(() => assertArchiveScopeStage('opening', 'ARCHIVED')).not.toThrow();
     expect(() => assertArchiveScopeStage('full', 'ARCHIVED')).not.toThrow();
+  });
+});
+
+// ── 2026-11-30 报错直出用户检查清单 漏点 11：流转被拒的提示用用户语言，不夹阶段枚举名 ──
+describe('assertBidStageTransition — 拒绝时的提示', () => {
+  const messageOf = (from: BidStage, to: BidStage): string => {
+    try {
+      assertBidStageTransition(from, to);
+    } catch (e) {
+      // 内置异常把字符串包成 { message, error, statusCode }；基类 HttpException(str, status) 才原样是字符串
+      const res = (e as ConflictException).getResponse();
+      return typeof res === 'string' ? res : String((res as { message?: unknown }).message);
+    }
+    throw new Error('应当被拒绝');
+  };
+
+  it('回退被拒：说「只能前进、不能回退」，涉及的两个阶段用中文名', () => {
+    const msg = messageOf('EVALUATING', 'OPENING');
+    expect(msg).toContain('专家评标');
+    expect(msg).toContain('在线开标');
+    expect(msg).not.toMatch(/[A-Za-z]/);
+  });
+
+  it('已归档后改动被拒：说「已归档、不能再改」', () => {
+    const msg = messageOf('ARCHIVED', 'EVALUATING');
+    expect(msg).toContain('已归档');
+    expect(msg).not.toMatch(/[A-Za-z]/);
   });
 });

@@ -61,6 +61,7 @@ export class SupplierPortalController {
   
   /** W11-①（A-101）：取投标回执待签负载（canonical 字符串供 U盾签名） */
   @Get('bid-submissions/:submissionId/receipt-payload')
+  @ApiOperation({ summary: '获取投标回执待签负载' })
   async getReceiptPayload(@Param('submissionId') submissionId: string, @Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getReceiptPayloadFor(submissionId, supplierId);
@@ -68,6 +69,7 @@ export class SupplierPortalController {
 
   /** W11-①（A-101）：提交回执签名（服务端验签存档，幂等；dual-v3 P7 强签走 operationId+signP7） */
   @Post('bid-submissions/:submissionId/receipt-signature')
+  @ApiOperation({ summary: '提交投标回执签名' })
   async signReceipt(@Param('submissionId') submissionId: string, @Body() body: SignReceiptDto, @Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.signSubmissionReceipt(submissionId, supplierId, body?.signature ?? '', body);
@@ -75,12 +77,14 @@ export class SupplierPortalController {
 
   /** W11-①（A-101）：回执重验签——对存档签名负载只读复验，供核验面板显示结论徽标 */
   @Get('bid-submissions/:submissionId/receipt-verify')
+  @ApiOperation({ summary: '投标回执验签' })
   async verifyReceipt(@Param('submissionId') submissionId: string, @Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.verifySubmissionReceipt(submissionId, supplierId);
   }
 
   @Post('projects/:id/clarifications')
+  @ApiOperation({ summary: '供应商提出澄清问题' })
   async askClarification(
     @Param('id') id: string,
     @Body() dto: AskClarificationDto,
@@ -96,6 +100,7 @@ export class SupplierPortalController {
 
   /** A-85/A-86：下载澄清文件（下载即回执） */
   @Post('projects/:id/clarification-docs/:docId/download')
+  @ApiOperation({ summary: '下载澄清文件' })
   async downloadClarificationDoc(
     @Param('id') id: string,
     @Param('docId') docId: string,
@@ -111,6 +116,7 @@ export class SupplierPortalController {
 
   /** 供应商视角的澄清问答与澄清文件列表。 */
   @Get('projects/:id/clarifications')
+  @ApiOperation({ summary: '供应商澄清问答列表' })
   async listClarifications(@Param('id') id: string, @Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.clarifications.listForSupplier(id, supplierId);
@@ -120,6 +126,7 @@ export class SupplierPortalController {
 
   /** 寻址本司的评标澄清列表（仅本人可见；EVALUATING 可答，ARCHIVED 只读） */
   @Get('projects/:id/bid-clarifications')
+  @ApiOperation({ summary: '评标澄清列表（寻址本司）' })
   async listBidClarifications(@Param('id') id: string, @Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.listBidClarificationsForSupplier(id, supplierId);
@@ -127,6 +134,7 @@ export class SupplierPortalController {
 
   /** 取待签 canonical 串（前端 U盾直接对此串签名；无状态） */
   @Post('projects/:id/bid-clarifications/:cid/reply-payload')
+  @ApiOperation({ summary: '评标澄清答复待签负载' })
   async getClarificationReplyPayload(
     @Param('id') id: string, @Param('cid') cid: string,
     @Body() dto: ClarificationReplyDraftDto, @Request() req: any,
@@ -137,6 +145,7 @@ export class SupplierPortalController {
 
   /** 提交签名答复（服务端重算 canonical + SM2 验签 + 归档 + WS） */
   @Post('projects/:id/bid-clarifications/:cid/reply')
+  @ApiOperation({ summary: '提交评标澄清答复' })
   async submitClarificationReply(
     @Param('id') id: string, @Param('cid') cid: string,
     @Body() dto: SubmitClarificationReplyDto, @Request() req: any,
@@ -146,16 +155,19 @@ export class SupplierPortalController {
   }
 
   @Get('profile')
+  @ApiOperation({ summary: '供应商个人资料' })
   async getProfile(@Request() req: any) {
     return this.portalService.getMyProfile(req.user.sub);
   }
 
   @Get('status')
+  @ApiOperation({ summary: '供应商账户状态' })
   async getStatus(@Request() req: any) {
     return this.portalService.getMyStatus(req.user.sub);
   }
 
   @Get('dashboard-stats')
+  @ApiOperation({ summary: '供应商工作台统计' })
   async getDashboardStats(@Request() req: any) {
     return this.portalService.getDashboardStats(req.user.sub);
   }
@@ -164,11 +176,13 @@ export class SupplierPortalController {
 
   // 管理方加密证书公钥公开端点（投递端取用；类级 @Roles('supplier') 已覆盖）
   @Get('admin-cert')
+  @ApiOperation({ summary: '管理方加密证书公钥' })
   async getAdminCert() {
     return this.portalService.getActiveAdminCert();
   }
 
   @Get('profile/cert')
+  @ApiOperation({ summary: '我的证书列表' })
   async listMyCerts(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.listMyCerts(supplierId);
@@ -176,12 +190,14 @@ export class SupplierPortalController {
 
   /** 绑定 PoP 挑战：下发一次性 nonce（Redis 300s TTL），客户端 adapter.sign 后随绑定请求回传 */
   @Get('profile/cert/challenge')
+  @ApiOperation({ summary: '证书绑定挑战（nonce）' })
   async issueCertBindChallenge(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.issueCertBindChallenge(supplierId);
   }
 
   @Post('profile/cert')
+  @ApiOperation({ summary: '绑定数字证书' })
   async bindCert(
     @Request() req: any,
     @Body() body: {
@@ -194,6 +210,7 @@ export class SupplierPortalController {
   }
 
   @Delete('profile/cert/:id')
+  @ApiOperation({ summary: '撤销数字证书' })
   async revokeCert(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.revokeCert(supplierId, id);
@@ -202,18 +219,21 @@ export class SupplierPortalController {
   // Contacts
 
   @Get('contacts')
+  @ApiOperation({ summary: '联系人列表' })
   async listContacts(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.listContacts(supplierId);
   }
 
   @Post('contacts')
+  @ApiOperation({ summary: '新增联系人' })
   async addContact(@Request() req: any, @Body() dto: CreateContactDto) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.addContact(supplierId, dto);
   }
 
   @Put('contacts/:contactId')
+  @ApiOperation({ summary: '更新联系人' })
   async updateContact(
     @Request() req: any,
     @Param('contactId') contactId: string,
@@ -224,6 +244,7 @@ export class SupplierPortalController {
   }
 
   @Delete('contacts/:contactId')
+  @ApiOperation({ summary: '删除联系人' })
   async deleteContact(@Request() req: any, @Param('contactId') contactId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.deleteContact(supplierId, contactId);
@@ -232,18 +253,21 @@ export class SupplierPortalController {
   // Qualifications
 
   @Get('qualifications')
+  @ApiOperation({ summary: '资质列表' })
   async listQualifications(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.listQualifications(supplierId);
   }
 
   @Post('qualifications')
+  @ApiOperation({ summary: '新增资质' })
   async addQualification(@Request() req: any, @Body() dto: CreateQualificationDto) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.addQualification(supplierId, dto);
   }
 
   @Delete('qualifications/:qualificationId')
+  @ApiOperation({ summary: '删除资质' })
   async deleteQualification(@Request() req: any, @Param('qualificationId') qualificationId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.deleteQualification(supplierId, qualificationId);
@@ -252,24 +276,28 @@ export class SupplierPortalController {
   // Change Requests
 
   @Get('change-records')
+  @ApiOperation({ summary: '变更记录列表' })
   async listChangeRecords(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.listChangeRecords(supplierId);
   }
 
   @Post('change-requests')
+  @ApiOperation({ summary: '提交变更申请' })
   async createChangeRequest(@Request() req: any, @Body() dto: CreateChangeRequestDto) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.createChangeRequest(supplierId, req.user.sub, dto);
   }
 
   @Post('convert-request')
+  @ApiOperation({ summary: '临时转正式申请' })
   async convertToRegular(@Request() req: any, @Body() dto: ConvertToRegularDto) {
     return this.portalService.convertToRegular(req.user.sub, dto);
   }
 
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('reactivate')
+  @ApiOperation({ summary: '重新激活临时账号（公开）' })
   @Public()
   async reactivate(@Body() dto: ReactivateDto) {
     return this.portalService.reactivateTemporary(dto);
@@ -278,6 +306,7 @@ export class SupplierPortalController {
   // C6：异议/投诉（GB/T 43711 4.2.2 供应商在线提交）
 
   @Get('objections')
+  @ApiOperation({ summary: '我的异议列表' })
   async listMyObjections(
     @Request() req: any,
     @Query() q: { page?: string; pageSize?: string; status?: string },
@@ -297,6 +326,7 @@ export class SupplierPortalController {
   }
 
   @Post('objections')
+  @ApiOperation({ summary: '提交异议' })
   async createObjection(@Request() req: any, @Body() dto: CreateObjectionDto) { // P3-6：DTO 化（whitelist 生效，attachments 结构白名单）
     const supplier = await this.prisma.supplier.findUnique({
       where: { userId: req.user.sub },
@@ -309,12 +339,14 @@ export class SupplierPortalController {
   // B3：资格预审（GB/T 43711 7.2.3 供应商侧）
 
   @Get('prequals')
+  @ApiOperation({ summary: '资格预审列表' })
   async listPrequals(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.prequalService.listForSupplier(supplierId);
   }
 
   @Post('prequals/:id/apply')
+  @ApiOperation({ summary: '资格预审报名' })
   async applyPrequal(@Request() req: any, @Param('id') id: string, @Body() dto: { note?: string }) {
     const supplier = await this.prisma.supplier.findUnique({
       where: { userId: req.user.sub },
@@ -329,6 +361,7 @@ export class SupplierPortalController {
   // B4：我的框架协议（GB/T 43711 附录 D 供应商侧）
 
   @Get('framework-agreements')
+  @ApiOperation({ summary: '我的框架协议' })
   async myFrameworks(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.frameworkService.listForSupplier(supplierId);
@@ -337,6 +370,7 @@ export class SupplierPortalController {
   // C3：我的合同（GB/T 43711 7.5.4/7.6 供应商侧）
 
   @Get('contracts')
+  @ApiOperation({ summary: '我的合同' })
   async myContracts(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     const contracts = await this.prisma.contract.findMany({
@@ -399,6 +433,7 @@ export class SupplierPortalController {
 
   /** 供应商上传履约/验收证明（先走 /upload 拿 fileAssetId，再挂到履行节点） */
   @Post('contracts/:id/fulfillments/:fid/proof')
+  @ApiOperation({ summary: '上传履约证明' })
   async attachFulfillmentProof(@Request() req: any, @Param('id') id: string, @Param('fid') fid: string, @Body() dto: { proofAssetId: string }) {
     return this.portalService.attachContractFulfillmentProof(req.user.sub, id, fid, dto.proofAssetId);
   }
@@ -406,12 +441,14 @@ export class SupplierPortalController {
   // Evaluations
 
   @Get('evaluations')
+  @ApiOperation({ summary: '我的评价' })
   async listEvaluations(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.listMyEvaluations(supplierId);
   }
 
   @Get('evaluation-stats')
+  @ApiOperation({ summary: '评价统计' })
   async getEvaluationStats(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getEvaluationStats(supplierId);
@@ -420,6 +457,7 @@ export class SupplierPortalController {
   // Bid Projects (投标机会)
 
   @Get('bid-projects')
+  @ApiOperation({ summary: '投标机会列表' })
   async listBidProjects(
     @Request() req: any,
     @Query('page') page?: string,
@@ -437,18 +475,21 @@ export class SupplierPortalController {
   }
 
   @Get('bid-projects/:id')
+  @ApiOperation({ summary: '投标机会详情' })
   async getBidProject(@Request() req: any, @Param('id') id: string) {
     return this.portalService.getBidProject(id, await this.getSupplierId(req.user?.sub));
   }
 
   // 确认参与意向（2026-11-12 履约闭环）：仅公开项目；单向不可撤回；幂等
   @Post('bid-projects/:id/confirm-intent')
+  @ApiOperation({ summary: '确认参与意向' })
   async confirmBidIntent(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.confirmBidIntent(supplierId, id);
   }
 
   @Get('bid-projects/:id/overview')
+  @ApiOperation({ summary: '投标机会概览' })
   async getBidProjectOverview(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getBidProjectOverview(id, supplierId);
@@ -462,12 +503,14 @@ export class SupplierPortalController {
   }
 
   @Get('bid-projects/:id/bid-document')
+  @ApiOperation({ summary: '招标文件信息' })
   async getBidProjectDocument(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getBidProjectDocument(id, supplierId);
   }
 
   @Get('bid-projects/:id/negotiation-files')
+  @ApiOperation({ summary: '谈判采购文件列表' })
   async getNegotiationFiles(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getNegotiationFiles(id, supplierId);
@@ -475,6 +518,7 @@ export class SupplierPortalController {
 
   // 谈判采购文件逐个下载（PMI 附件 + FileAsset 兼容轨；受邀 + 获取窗口 + 解密密码三闸在服务内）
   @Get('bid-projects/:id/negotiation-files/:fileId/download')
+  @ApiOperation({ summary: '下载谈判采购文件' })
   async downloadNegotiationFile(
     @Request() req: any,
     @Param('id') id: string,
@@ -491,6 +535,7 @@ export class SupplierPortalController {
   // Bid Submissions
 
   @Get('completed-projects')
+  @ApiOperation({ summary: '已完成项目列表' })
   async listCompletedProjects(@Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.listCompletedProjects(supplierId);
@@ -506,6 +551,7 @@ export class SupplierPortalController {
   }
 
   @Get('bid-submissions/:projectId')
+  @ApiOperation({ summary: '投标记录详情' })
   async getBidSubmission(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getSubmission(supplierId, projectId);
@@ -513,6 +559,7 @@ export class SupplierPortalController {
 
   // A-94：草稿/递交 body 由 DTO 做 class-validator 格式校验（whitelist 防字段注入/剥落见 dto 注释）
   @Post('bid-submissions/:projectId/draft')
+  @ApiOperation({ summary: '保存投标草稿' })
   async saveBidDraft(
     @Request() req: any,
     @Param('projectId') projectId: string,
@@ -524,6 +571,7 @@ export class SupplierPortalController {
 
   /** A-88：删除未递交的投标草稿（已提交走撤回） */
   @Delete('bid-submissions/:projectId/draft')
+  @ApiOperation({ summary: '删除投标草稿' })
   async deleteBidDraft(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.deleteBidDraft(supplierId, projectId);
@@ -531,6 +579,7 @@ export class SupplierPortalController {
 
   // A-94：递交在草稿字段之上增加双信封 v2 信封与证书签名（服务层验签）
   @Post('bid-submissions/:projectId/submit')
+  @ApiOperation({ summary: '递交投标文件' })
   async submitBid(
     @Request() req: any,
     @Param('projectId') projectId: string,
@@ -543,6 +592,7 @@ export class SupplierPortalController {
   // 新轨补传（双信封 v2：解密异常恢复由供应商端双层重封）
   // file 字段收的是新 C_outer 密文（客户端重新双层加密产物，非明文）；envelope 为整体新信封 JSON string。
   @Post('bid-submissions/:projectId/reupload-dual')
+  @ApiOperation({ summary: '补传投标文件（双信封 v2）' })
   @Throttle({ default: { ttl: 60000, limit: 5 } }) // 旧轨 reupload 5/min 同款，防刷拦截路径灌监督日志
   // 全库 500MB 统一口径（对齐 attachment-rules.ts）；v2 信封实际 ≤50MB——统一上调防口径漂移
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 500 * 1024 * 1024 } }))
@@ -567,6 +617,7 @@ export class SupplierPortalController {
   }
 
   @Post('bid-submissions/:submissionId/withdraw')
+  @ApiOperation({ summary: '撤回投标' })
   async withdrawSubmission(@Request() req: any, @Param('submissionId') submissionId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.withdrawSubmission(supplierId, submissionId);
@@ -576,6 +627,7 @@ export class SupplierPortalController {
 
   /** 取开标解密包：C_inner 下载凭证 + K_self + sealedFields + 窗口状态（记 packageFetchedAt 归因锚点） */
   @Get('bid-submissions/:projectId/opening-package')
+  @ApiOperation({ summary: '获取开标解密包' })
   async getOpeningPackage(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getOpeningPackage(supplierId, projectId);
@@ -584,6 +636,7 @@ export class SupplierPortalController {
   /** dual-v3 补传锚点下发（阶段2.5 T1）——roles 明文哈希+sealedFields 自版本快照 */
   /** dual-v3 补传（阶段2.5 T2）：六闸+CAS 版本推进+解密状态重置 */
   @Post('bid-submissions/:projectId/reupload-v3')
+  @ApiOperation({ summary: '补传投标文件（dual-v3）' })
   @Roles('supplier')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   async reuploadV3(@Param('projectId') projectId: string, @Body() body: { operationId?: string; signatureFormat?: string; signP7?: string; baseRevision?: number }, @Request() req: any) {
@@ -596,6 +649,7 @@ export class SupplierPortalController {
     });
   }
   @Get('bid-submissions/:projectId/reupload-context')
+  @ApiOperation({ summary: '补传上下文（dual-v3 锚点）' })
   async getReuploadContext(@Param('projectId') projectId: string, @Request() req: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getReuploadContext(supplierId, projectId);
@@ -603,6 +657,7 @@ export class SupplierPortalController {
 
   /** 解密上传：各角色解密明文（file_* 四文件 optional）+ F+nonce 承诺（fieldsJson/nonce）——服务端双闸校验 */
   @Post('bid-submissions/:projectId/decrypt-upload')
+  @ApiOperation({ summary: '开标解密上传' })
   @Throttle({ default: { ttl: 60000, limit: 5 } }) // 与 reupload-dual 使用相同的请求频率限制。
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'file_technical', maxCount: 1 },
@@ -645,12 +700,14 @@ export class SupplierPortalController {
   // 开标确认（供应商侧）
 
   @Get('bid-submissions/:projectId/opening-record')
+  @ApiOperation({ summary: '我的开标记录' })
   async getMyOpeningRecord(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getMyOpeningRecord(supplierId, projectId);
   }
 
   @Get('bid-submissions/:projectId/opening-records')
+  @ApiOperation({ summary: '开标记录列表' })
   async listOpeningRecords(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.listOpeningRecords(supplierId, projectId);
@@ -658,6 +715,7 @@ export class SupplierPortalController {
 
   /** W-A114：取开标确认待签负载（记录待确认，或已确认未签名供补签） */
   @Get('bid-submissions/:projectId/opening-confirm-payload')
+  @ApiOperation({ summary: '开标确认待签负载' })
   async getOpeningConfirmPayload(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.getOpeningConfirmPayload(supplierId, projectId);
@@ -665,6 +723,7 @@ export class SupplierPortalController {
 
   // A-114：确认/补签单端点双语义（purpose 由记录态派生）——body 签名必填（DTO whitelist 防剥落）
   @Post('bid-submissions/:projectId/opening-confirm')
+  @ApiOperation({ summary: '开标确认' })
   async confirmOpening(
     @Request() req: any,
     @Param('projectId') projectId: string,
@@ -675,6 +734,7 @@ export class SupplierPortalController {
   }
 
   @Post('bid-submissions/:projectId/opening-dispute')
+  @ApiOperation({ summary: '开标异议' })
   async disputeOpening(
     @Request() req: any,
     @Param('projectId') projectId: string,
@@ -717,6 +777,7 @@ export class SupplierPortalController {
   // Password
 
   @Post('change-password')
+  @ApiOperation({ summary: '修改密码' })
   async changePassword(
     @Request() req: any,
     @Body() body: { oldPassword: string; newPassword: string },
@@ -752,18 +813,21 @@ export class SupplierPortalController {
   // 招标文件（加密 + 受控下载）
 
   @Get('bid-documents/:announcementId')
+  @ApiOperation({ summary: '招标文件信息（加密）' })
   async getBidDocument(@Request() req: any, @Param('announcementId') announcementId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.bidDocumentService.getForSupplier(announcementId, supplierId);
   }
 
   @Post('bid-documents/:announcementId/pay')
+  @ApiOperation({ summary: '支付招标文件费用' })
   async payBidDocument(@Request() req: any, @Param('announcementId') announcementId: string, @Body() body: { paymentRef?: string }) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.bidDocumentService.initiatePayment(announcementId, supplierId, body.paymentRef);
   }
 
   @Get('bid-documents/:announcementId/download')
+  @ApiOperation({ summary: '下载招标文件' })
   async downloadBidDocument(@Request() req: any, @Param('announcementId') announcementId: string, @Query('password') password: string | undefined, @Res() res: any) {
     const supplierId = await this.getSupplierId(req.user.sub);
     // W9-②（A-215）：黑名单主体禁止下载招标文件
@@ -781,11 +845,13 @@ export class SupplierPortalController {
   // A3: 中标通知书签收
 
   @Get('award-letters')
+  @ApiOperation({ summary: '中标通知书列表' })
   async listAwardLetters(@Request() req: any) {
     return this.portalService.listMyAwardLetters(req.user.sub);
   }
 
   @Post('award-letters/:id/sign')
+  @ApiOperation({ summary: '中标通知书签字' })
   async signAwardLetter(
     @Request() req: any,
     @Param('id') id: string,
@@ -795,6 +861,7 @@ export class SupplierPortalController {
   }
 
   @Post('award-letters/:id/received')
+  @ApiOperation({ summary: '确认中标通知书签收' })
   async markAwardLetterReceived(
     @Request() req: any,
     @Param('id') id: string,
@@ -806,6 +873,7 @@ export class SupplierPortalController {
   // P2c: 多轮报价(供应商端)
 
   @Get('projects/:projectId/my-bid-supplier')
+  @ApiOperation({ summary: '我的投标供应商信息' })
   async getMyBidSupplier(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     const bs = await this.prisma.bidSupplier.findFirst({
@@ -817,6 +885,7 @@ export class SupplierPortalController {
   }
 
   @Get('projects/:projectId/rounds')
+  @ApiOperation({ summary: '项目报价轮次列表' })
   async listProjectRounds(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     const member = await this.prisma.bidSupplier.findFirst({
@@ -832,6 +901,7 @@ export class SupplierPortalController {
   }
 
   @Get('projects/:projectId/my-quotes')
+  @ApiOperation({ summary: '我的报价' })
   async getMyQuotes(@Request() req: any, @Param('projectId') projectId: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     const member = await this.prisma.bidSupplier.findFirst({
@@ -847,6 +917,7 @@ export class SupplierPortalController {
   }
 
   @Post('projects/:projectId/rounds/:roundId/quote')
+  @ApiOperation({ summary: '提交报价' })
   async submitQuote(@Request() req: any, @Param('projectId') projectId: string, @Param('roundId') roundId: string, @Body() body: SubmitQuoteDto) {
     // SUP-P2-04：DTO 校验（正数+两位小数）后规整，防 0/负数/多位小数入库参与排名
     body.quotePrice = Math.round(body.quotePrice * 100) / 100;
@@ -906,6 +977,7 @@ export class SupplierPortalController {
   }
 
   @Get('projects/:projectId/rounds/:roundId/quotes')
+  @ApiOperation({ summary: '轮次报价列表（脱敏）' })
   async getRoundQuotes(@Request() req: any, @Param('projectId') projectId: string, @Param('roundId') roundId: string) {
     // 供应商只能看 published/closed 轮次的报价
     const round = await this.prisma.bidRound.findUnique({ where: { id: roundId } });

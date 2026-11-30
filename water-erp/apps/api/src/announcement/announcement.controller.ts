@@ -110,6 +110,7 @@ export class AnnouncementController {
 
   /** 按公司分组全量计数（admin 全部公司视图分组标题；与列表同筛选，排除回收站） */
   @Get('company-counts')
+  @ApiOperation({ summary: '公告按公司分组计数' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async companyCounts(
     @Query('type') type?: string,

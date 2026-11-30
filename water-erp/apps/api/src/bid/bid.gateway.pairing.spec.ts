@@ -66,7 +66,7 @@ describe('BidGateway handleConnection 握手校验（sid 一致 + 配对存活�
       { user: { webSessionId: 'sid-new' } },
     );
     await gw.handleConnection(socket);
-    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { webSessionId: true } });
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { webSessionId: true, displayName: true } });
     expect(socket.disconnect).toHaveBeenCalledWith(true);
     expect((socket.data as any).userId).toBeUndefined(); // 未进入连接就位流程
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('sid 失配'));

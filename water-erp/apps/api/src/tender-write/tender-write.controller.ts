@@ -19,6 +19,7 @@ import { TenderWriteService } from './tender-write.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { ApiOperation } from '@nestjs/swagger';
 
 @Roles('leader', 'admin', 'staff')
 @Controller('tender-write')
@@ -26,6 +27,7 @@ export class TenderWriteController {
   constructor(private readonly tenderWriteService: TenderWriteService) {}
 
   @Post('export')
+  @ApiOperation({ summary: '导出采购文件' })
   async export(
     @Body() dto: ExportTenderWriteDto,
     @CurrentUser() user: { sub?: string },
@@ -44,6 +46,7 @@ export class TenderWriteController {
   }
 
   @Post('export-announcement')
+  @ApiOperation({ summary: '导出公告文档' })
   async exportAnnouncement(
     @Body() dto: ExportAnnouncementDto,
     @CurrentUser() user: { sub?: string },
@@ -67,6 +70,7 @@ export class TenderWriteController {
   /** 生成公告 docx + 全文文本/正文 HTML（供项目管理公告发布向导：正文优先取 contentHtml
    *  ——表格保结构；textContent 供要素预检等纯文本消费方） */
   @Post('build-announcement')
+  @ApiOperation({ summary: '生成公告文档' })
   async buildAnnouncement(
     @Body() dto: ExportAnnouncementDto,
     @CurrentUser() user: { sub?: string },
@@ -84,6 +88,7 @@ export class TenderWriteController {
   /** 生成《直接采购备案表》docx（附件6）：供 09 备案表编写弹窗渲染并上传到阶段 */
   /** 生成《直接采购商谈报告》docx（2026-11-18）：直接采购开标确认第三区块表单 */
   @Post('build-direct-talk-report')
+  @ApiOperation({ summary: '生成直接采购商谈报告' })
   async buildDirectTalkReport(
     @Body() dto: ExportDirectTalkReportDto,
   ) {
@@ -95,6 +100,7 @@ export class TenderWriteController {
   }
 
   @Post('build-direct-filing')
+  @ApiOperation({ summary: '生成直接采购备案表' })
   async buildDirectFiling(
     @Body() dto: ExportDirectFilingDto,
     @CurrentUser() user: { sub?: string },
@@ -110,6 +116,7 @@ export class TenderWriteController {
   }
 
   @Post('import-autofill')
+  @ApiOperation({ summary: '导入采购文件自动回填' })
   @UseInterceptors(
     FilesInterceptor('files', 10, {
       limits: { fileSize: 20 * 1024 * 1024 },
@@ -136,6 +143,7 @@ export class TenderWriteController {
   /** 公告导入识别（2026-11-03）：与采购文件导入识别同链路——上传文件按当前公告
    *  类别（×采购方式）的字段表识别，前端逐字段确认后回填公告草稿。 */
   @Post('announcement-import-autofill')
+  @ApiOperation({ summary: '导入公告自动识别回填' })
   @UseInterceptors(
     FilesInterceptor('files', 10, {
       limits: { fileSize: 20 * 1024 * 1024 },
@@ -167,6 +175,7 @@ export class TenderWriteController {
   }
 
   @Post('import-winning-bid')
+  @ApiOperation({ summary: '导入定标审批表' })
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 20 * 1024 * 1024 },
@@ -187,6 +196,7 @@ export class TenderWriteController {
   }
 
   @Post('extract-notification-data')
+  @ApiOperation({ summary: '提取中标通知书数据' })
   @UseInterceptors(
     FileInterceptor('file', {
       // 定标审批表为扫描件——与全库单文件统一上限 500MB 对齐（2026-11-05）
@@ -210,6 +220,7 @@ export class TenderWriteController {
   }
 
   @Post('export-notification')
+  @ApiOperation({ summary: '导出中标通知书' })
   async exportNotification(
     @Body() dto: ExportNotificationLetterDto,
     @CurrentUser() user: { sub?: string },
@@ -229,6 +240,7 @@ export class TenderWriteController {
   }
 
   @Post('export-notification-ledger')
+  @ApiOperation({ summary: '导出中标通知书台账' })
   async exportNotificationLedger(
     @Body() dto: ExportNotificationLetterDto,
     @CurrentUser() user: { sub?: string },
@@ -248,11 +260,13 @@ export class TenderWriteController {
   }
 
   @Get('notification-ledger')
+  @ApiOperation({ summary: '中标通知书台账' })
   async getNotificationLedger() {
     return this.tenderWriteService.getNotificationLedger();
   }
 
   @Post('notification-ledger')
+  @ApiOperation({ summary: '更新并导出中标通知书台账' })
   async updateNotificationLedger(
     @Body() dto: { rows: unknown[][] },
     @Res() res: Response,

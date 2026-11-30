@@ -10,6 +10,7 @@ import { PenLine, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { supplierApi } from '@/lib/api/supplier';
 import * as scca from '@/utils/scca-ukey';
+import { NO_CERT_MESSAGE, ukeyErrorMessage } from '@/utils/ukey-error-message';
 import { SpButton, SpDialog } from '@/components/ui';
 
 export function CaReceiptSignButton({ projectId, submissionId, onSigned }: {
@@ -34,7 +35,7 @@ export function CaReceiptSignButton({ projectId, submissionId, onSigned }: {
       setNote('正在读取 U盾…');
       const certs = await scca.listSccaCerts();
       const first = certs[0];
-      if (!first) throw new Error('U盾内未找到证书——请插入 SCCA CA U盾');
+      if (!first) throw new Error(NO_CERT_MESSAGE);
       await scca.loginScca(first.container, pin);
       // ③ prepare → 盾签 → 提交（回执 v3 分支要求 operationId+signP7）
       setNote('正在用 U盾签署回执…');
@@ -51,7 +52,7 @@ export function CaReceiptSignButton({ projectId, submissionId, onSigned }: {
       setPin('');
       onSigned?.();
     } catch (e: any) {
-      setError(e?.message ?? '签署失败');
+      setError(ukeyErrorMessage(e, '签署没有成功，请重试'));
     } finally {
       setBusy(false);
       setNote('');
@@ -66,7 +67,7 @@ export function CaReceiptSignButton({ projectId, submissionId, onSigned }: {
       <SpDialog
         open={open}
         onClose={() => !busy && setOpen(false)}
-        title="SCCA CA 回执签署"
+        title="回执签署"
         width={420}
         footer={
           <>

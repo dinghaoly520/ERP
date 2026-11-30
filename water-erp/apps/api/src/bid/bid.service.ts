@@ -2591,7 +2591,7 @@ export class BidService {
     if (!tenderQueue) {
       if (opts?.force) {
         // 与 rerunAiAnalysis 的 F7 前置闸同口径：force 路径已清空旧结果，必须有人消费，不可假成功
-        throw new ServiceUnavailableException({ error: 'AI 分析队列不可用（Redis/worker 异常），无法入队', code: 'QUEUE_UNAVAILABLE' });
+        throw new ServiceUnavailableException({ error: 'AI 分析任务暂时无法提交，请稍后重试或联系系统维护人员', code: 'QUEUE_UNAVAILABLE' });
       }
       this.logger.warn(`tenderQueue 不可用，跳过 AI 分析入队 (project=${projectId})`);
       return false;
@@ -2642,7 +2642,7 @@ export class BidService {
         data: { status: 'FAILED' },
       }).catch(() => {});
       if (opts?.force) {
-        throw new BadRequestException({ error: '入队失败，任务已标记为 FAILED', code: 'ENQUEUE_FAILED' });
+        throw new BadRequestException({ error: '入队失败，任务已标记为失败', code: 'ENQUEUE_FAILED' });
       }
       return false;
     }
@@ -2681,7 +2681,7 @@ export class BidService {
     // 旧实现 if (this.tenderQueue) 静默跳过入队并照常返回 { taskId }，属最坏路径
     const tenderQueue = this.tenderQueue;
     if (!tenderQueue) {
-      throw new ServiceUnavailableException({ error: 'AI 分析队列不可用（Redis/worker 异常），无法重跑', code: 'QUEUE_UNAVAILABLE' });
+      throw new ServiceUnavailableException({ error: 'AI 分析任务暂时无法重新运行，请稍后重试或联系系统维护人员', code: 'QUEUE_UNAVAILABLE' });
     }
 
     let task = await this.prisma.aiBidAnalysisTask.findUnique({ where: { projectId } });
@@ -2818,7 +2818,7 @@ export class BidService {
     // 却无 job 消费，进度卡死在 allPending 停摆（假成功）
     const bidderQueue = this.bidderQueue;
     if (!bidderQueue) {
-      throw new ServiceUnavailableException({ error: 'AI 分析队列不可用（Redis/worker 异常），无法重试', code: 'QUEUE_UNAVAILABLE' });
+      throw new ServiceUnavailableException({ error: 'AI 分析任务暂时无法重试，请稍后重试或联系系统维护人员', code: 'QUEUE_UNAVAILABLE' });
     }
 
     // 顺序：先落库后入队——bidder.processor 认领守卫只认 PENDING 行，先入队会被 worker 抢跑看到
@@ -6906,7 +6906,7 @@ export class BidService {
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (project.stage !== 'EVALUATING') {
-      throw new ConflictException({ error: '仅评标阶段可重开评审确认（ARCHIVED 终态证据不可动）', code: 'REOPEN_STAGE_REQUIRED' });
+      throw new ConflictException({ error: '仅评标阶段可重开评审确认（已归档项目的评审记录是归档证据，不可再改动）', code: 'REOPEN_STAGE_REQUIRED' });
     }
     // 签字包已闭环=签字证据锁死：改分后重生成结果会被 SIGN_PACKET_CLOSED 拒收，
     // 须先由 admin 重开签字包（全员回 PENDING），避免签字与分数脱节。

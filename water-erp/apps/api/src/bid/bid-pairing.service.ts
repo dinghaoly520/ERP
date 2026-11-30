@@ -27,7 +27,7 @@ export class BidPairingService {
       select: { id: true, expertName: true },
     });
     if (!expert) throw new ForbiddenException({ error: '专家不在该项目', code: 'NOT_PROJECT_EXPERT' });
-    if (!this.pairingRegistry) throw new ServiceUnavailableException('Redis 不可用，解除配对暂不可用');
+    if (!this.pairingRegistry) throw new ServiceUnavailableException('暂时无法解除平板配对，请稍后重试或联系系统维护人员');
     const active = await this.pairingRegistry.getActive(expert.id, projectId);
     if (!active) return { ok: true };
     const revoked = await this.pairingRegistry.revoke(active.pairingId);

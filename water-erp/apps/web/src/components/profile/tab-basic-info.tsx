@@ -84,7 +84,7 @@ export function TabBasicInfo({ user, departments }: TabBasicInfoProps) {
 
   useEffect(() => {
     let cancelled = false;
-    api.get<{ items: OperationLogItem[] }>('/operation-log/my?path=/auth/password-change-requests&limit=1')
+    api.get<{ items: OperationLogItem[] }>('/operation-log/my?path=/auth/password-change-requests&limit=1&statusClass=success')
       .then(res => { if (!cancelled && res.items?.[0]) setLastPasswordChangeAt(res.items[0].createdAt); })
       .catch(() => {});
     return () => { cancelled = true; };

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getAiGenerationFields, buildPrefillFromProject, mergePrefillFillingGaps } from "./prefill-from-project";
+import { getAiGenerationFields, buildPrefillFromProject, mergePrefillFillingGaps, mergeIfUntouched } from "./prefill-from-project";
 import type { ProjectManagementItem } from "@/lib/types/project-management";
 import type { TenderDocumentType } from "@/lib/types/tender-write";
 
@@ -76,4 +76,37 @@ test("mergePrefillFillingGaps：非空草稿字段不被预填顶掉（projectNa
   );
   assert.equal(merged.projectName, "用户已改的名称");
   assert.equal((merged as Record<string, unknown>).maxPrice, "100");
+});
+
+// ── mergeIfUntouched：慢请求转后台后结果晚到，只写这期间没动过的字段（2026-11-25）──
+
+test("mergeIfUntouched：请求发出后没动过的字段采用新值，动过的（含清空）保留当前值", () => {
+  const atRequest = { contactName: "张三", contactPhone: "", remark: "旧备注", projectName: "原名称" };
+  const current = { contactName: "李四（用户改的）", contactPhone: "", remark: "", projectName: "原名称" };
+  const merged = mergeIfUntouched(current, atRequest, {
+    contactName: "王五", contactPhone: "028-123", remark: "解析备注", projectName: "新名称",
+  });
+  assert.equal(merged.contactName, "李四（用户改的）"); // 等待期间用户改过：不盖
+  assert.equal(merged.contactPhone, "028-123"); // 一直空着：补上
+  assert.equal(merged.remark, ""); // 等待期间用户清空了：尊重用户
+  assert.equal(merged.projectName, "新名称");
+});
+
+test("mergeIfUntouched：没人动过时与直接展开新值的结果一致（加守卫不改变原行为）", () => {
+  const current = { a: "1", b: "", c: "3" };
+  const incoming = { a: "x", b: "y", d: "z" };
+  assert.deepEqual(mergeIfUntouched(current, current, incoming), { ...current, ...incoming });
+});
+
+test("mergeIfUntouched：没有可写的字段时原样返回同一个对象，不改入参", () => {
+  const current = { a: "改过了", b: "保留" };
+  const incoming = { a: "新值" };
+  assert.equal(mergeIfUntouched(current, { a: "原值", b: "保留" }, incoming), current);
+  assert.deepEqual(current, { a: "改过了", b: "保留" });
+  assert.deepEqual(incoming, { a: "新值" });
+});
+
+test("mergeIfUntouched：空串与缺值算同一个值（表单里没填过与清空后没区别）", () => {
+  const merged = mergeIfUntouched({ note: "" }, { note: undefined }, { note: "解析值" });
+  assert.equal(merged.note, "解析值");
 });

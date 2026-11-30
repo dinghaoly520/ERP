@@ -15,27 +15,32 @@ export class WorkTemplateController {
     private readonly openingRecords: BidOpeningRecordService,
   ) {}
 
+  @ApiOperation({ summary: '模板列表（按类别）' })
   @Get(':kind')
   list(@Param('kind') kind: string) {
     return this.svc.listForKind(kind);
   }
 
+  @ApiOperation({ summary: '生效模板（按类别）' })
   @Get(':kind/active')
   active(@Param('kind') kind: string) {
     return this.svc.activeForKind(kind);
   }
 
+  @ApiOperation({ summary: '新建模板' })
   @Post()
   create(@Body() body: { kind: string; name: string; content: object }, @CurrentUser('sub') userId?: string) {
     return this.svc.create(body.kind, body.name, body.content, userId);
   }
 
+  @ApiOperation({ summary: '启用模板' })
   @Post(':id/activate')
   activate(@Param('id') id: string) {
     return this.svc.activate(id);
   }
 
   /** A-115：修改模板（name/content；kind 不可改） */
+  @ApiOperation({ summary: '修改模板（name/content；kind 不可改）' })
   @Patch(':id')
   update(@Param('id') id: string, @Body() body: { name?: string; content?: object }) {
     return this.svc.update(id, body);
@@ -56,6 +61,7 @@ export class WorkTemplateController {
   }
 
   /** A-115：删除模板（生效中禁删——监管导出正在使用） */
+  @ApiOperation({ summary: '删除模板（生效中禁删）' })
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.svc.remove(id);

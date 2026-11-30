@@ -98,7 +98,7 @@ export class ProcurementService {
   private assertStatusTransition(from: ProcurementStatus, to: ProcurementStatus) {
     const allowed = STATUS_TRANSITIONS[from] ?? [];
     if (!allowed.includes(to)) {
-      throw new ConflictException(`非法采购状态流转：${from} -> ${to}`);
+      throw new ConflictException('采购项目当前状态不允许这一步操作，请刷新页面查看最新状态');
     }
   }
 

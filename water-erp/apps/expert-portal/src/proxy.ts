@@ -22,7 +22,8 @@ const loginUrlFor = (request: NextRequest, pathname: string) => {
 
 /** 鉴权回源请求头（2026-11-09 限流收口）：透传 X-Forwarded-For——生产 nginx 覆盖式写入
  *  真实客户端 IP，此处原样带给 API（限流/审计 IP 归位）；无 XFF（dev 直连）不设头，
- *  API 落 socket 地址，语义与改前一致。/api/* 数据面走 next.config rewrites 天然透传，无需处理。 */
+ *  API 落 socket 地址，语义与改前一致。/api/* 数据面走 src/app/api/[...path]/route.ts，
+ *  请求头原样透传（没带 X-Portal 时补 expert），无需处理。 */
 const authHeaders = (request: NextRequest, cookie: string) => {
   const h: Record<string, string> = { Cookie: cookie, 'X-Portal': PORTAL };
   const xff = request.headers.get('x-forwarded-for');
@@ -37,9 +38,10 @@ export default async function proxy(request: NextRequest) {
   // Allow public assets without auth (images, css, js chunks)
   if (
     pathname.startsWith('/assets') ||
-    // bug#163（2026-11-17）：/socket.io 轮询放行——转发走 next.config rewrites（同 /api/*，
-    // matcher 的 (?!api 排除不到它），鉴权由 API 网关在握手层做（cookie 透传）；不 bypass
-    // 则每次轮询触发一次 /api/auth/me 回源，匿名握手被 302 拦死。
+    // bug#163（2026-11-17）：/socket.io 轮询放行——转发走 next.config rewrites（/api/* 则走
+    // src/app/api/[...path]/route.ts，本文件 matcher 已排除它；本条 matcher 排除不到 /socket.io，
+    // 故在此放行），鉴权由 API 网关在握手层做（cookie 透传）；不 bypass 则每次轮询触发一次
+    // /api/auth/me 回源，匿名握手被 302 拦死。
     pathname.startsWith('/socket.io') ||
     pathname.startsWith('/models') || // 2026-09-18 身份核验 R3：MediaPipe 模型/wasm 自托管静态件（Apache-2.0 无敏感信息）
     /\.(png|jpg|jpeg|gif|svg|ico|webp|css)$/i.test(pathname) ||

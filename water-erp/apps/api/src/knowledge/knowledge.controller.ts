@@ -34,7 +34,7 @@ export class KnowledgeController {
   constructor(private knowledge: KnowledgeService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Create knowledge base (ownerId = current user)' })
+  @ApiOperation({ summary: '新建知识库（属主=当前用户）' })
   create(
     @Body() dto: CreateKnowledgeBaseDto,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -44,7 +44,7 @@ export class KnowledgeController {
 
   @Get()
   @ApiOperation({
-    summary: 'List knowledge bases (自己创建的 + 别人共享的；admin 全部)',
+    summary: '知识库列表（自己创建的 + 别人共享的；admin 全部）',
   })
   findAll(@CurrentUser() user: AuthenticatedUser | undefined) {
     return this.knowledge.findAll(user);
@@ -58,7 +58,7 @@ export class KnowledgeController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get knowledge base detail (创建者/共享/admin 可见)' })
+  @ApiOperation({ summary: '知识库详情（创建者/共享/admin 可见）' })
   findOne(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -68,7 +68,7 @@ export class KnowledgeController {
 
   @Patch(':id')
   @ApiOperation({
-    summary: 'Update knowledge base (name/description/isShared/isActive；创建者/admin)',
+    summary: '更新知识库（name/description/isShared/isActive；创建者/admin）',
   })
   update(
     @Param('id') id: string,
@@ -79,7 +79,7 @@ export class KnowledgeController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Delete knowledge base (创建者/admin)' })
+  @ApiOperation({ summary: '删除知识库（创建者/admin）' })
   remove(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -90,7 +90,7 @@ export class KnowledgeController {
   @Post(':id/files')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Upload file to knowledge base (创建者/admin；202 收件即回，解析异步)' })
+  @ApiOperation({ summary: '上传知识库文件（创建者/admin；202 收件即回，解析异步）' })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -117,7 +117,7 @@ export class KnowledgeController {
 
   @Post(':id/files/:fileId/retry')
   @HttpCode(HttpStatus.ACCEPTED)
-  @ApiOperation({ summary: 'Retry failed parse (创建者/admin；FAILED→PARSING 重入队)' })
+  @ApiOperation({ summary: '重试失败解析（创建者/admin；FAILED→PARSING 重入队）' })
   retryFile(
     @Param('id') id: string,
     @Param('fileId') fileId: string,
@@ -127,7 +127,7 @@ export class KnowledgeController {
   }
 
   @Delete(':id/files/:fileId')
-  @ApiOperation({ summary: 'Delete file from knowledge base (创建者/admin)' })
+  @ApiOperation({ summary: '删除知识库文件（创建者/admin）' })
   deleteFile(
     @Param('id') id: string,
     @Param('fileId') fileId: string,
@@ -140,7 +140,7 @@ export class KnowledgeController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary:
-      'Reindex knowledge base（异步：立即返回 202，后台逐文件重建——2026-11-11 同步版击穿 120s 代理窗；?force=true 整库全量重建，默认增量只修 indexed=false）',
+      '重建知识库索引（异步：立即返回 202，后台逐文件重建——2026-11-11 同步版击穿 120s 代理窗；?force=true 整库全量重建，默认增量只修 indexed=false）',
   })
   reindex(
     @Param('id') id: string,

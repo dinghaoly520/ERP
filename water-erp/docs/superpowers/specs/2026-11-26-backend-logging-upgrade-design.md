@@ -133,7 +133,7 @@
 - **时间**：`YYYY-MM-DD HH:mm:ss.SSS`，进程本地时区（生产容器 `TZ=Asia/Shanghai`，即北京时间；美式 12 小时制去掉）。
 - **级别**：定宽 5 字符：`INFO` `WARN` `ERROR` `DEBUG` `VERBOSE` `FATAL`。
 - **进程**：`api`（`main.ts` 启动时传入）或 `ai-worker`（worker 入口传入）。设了环境变量 `LOG_NODE` 则带节点名，如 `api@生产`。
-- **请求上下文**：只在请求或 WS 连接内出现，格式 `[req=请求号] 身份[@门户] [IP]`。
+- **请求上下文**：只在请求或 WS 连接内出现，格式 `[req=请求号] 身份[@门户] [IP]`。身份、门户与 IP 里的控制字符与换行换成 `?`（身份只能占一行）；门户与 IP 来自请求头、匿名可控，净化后分别截到 32 字与 64 字（实施期裁定）。
   - 身份：`姓名(账号·角色)`；姓名与账号相同或没有姓名时只显示 `账号·角色`；没有身份显示 `匿名`。
   - 门户、IP：取得到才带。角色与门户用中文（名单见附录 A）。
   - WS 连接用 `[ws=连接号]`，没有 IP 时省略。
@@ -142,6 +142,7 @@
 
   ```
   → <中文动作> <方法> <路径>[?查询串] <状态> <耗时>ms [<错误码>] <原因>[ 参数=<摘要>]
+  - 一行只记一个请求：行内各段文本（动作名、路径与查询串、原因、参数摘要）里的控制字符**与换行**都换成 `?`——原因文本常嵌入调用方传入的内容（如「不支持的字段: x」），不换成单行就能用查询串或请求体伪造出一整行日志（实施期裁定）。
   ```
 
   - 成功：`INFO`，不带错误码、原因、参数。
@@ -149,7 +150,7 @@
   - 5xx：`ERROR`，第一行同上（原因用对外中文文案），其后照旧跟原始错误与堆栈。
   - 参数摘要：脱敏后的请求体前 300 字，与写库用同一份脱敏结果，不重复遍历。
   - 动作名为空（接口没有摘要也没登记）时省略这一段。
-- **净化**：路径、查询串、参数摘要里的控制字符（ESC 等）转义，换行保留；路径与查询串合计超过 500 字截断。防日志注入。
+- **净化（落库的值）**：路径、查询串、参数摘要里的控制字符（ESC 等）换成 `?`，换行保留；路径与查询串合计超过 500 字截断。防日志注入。写进控制台完成行的那一份见上一条——换行也换掉。
 - **着色**：终端 TTY 下保留 Nest 的级别着色，非 TTY 纯文本。
 - 实时性：请求完成行在该请求结束时打印，所以排在它触发的业务日志**之后**；按请求号搜才是一个请求的完整过程。
 
@@ -157,7 +158,7 @@
 
 **不经 Logger 的 32 处裸 `console.*`**（`knowledge/knowledge.service.ts` 9 处、`supplier/supplier.service.ts` 3 处、`common/office-to-pdf.util.ts` 3 处等，共约 15 个文件）：设计者代定，在两个进程入口（`main.ts`、worker 入口）接管全局 `console.log`、`info`、`warn`、`error`、`debug`、`trace`，转交同一格式器输出。理由：其中 18 处在请求路径上（知识库、工作安排、供应商链路的报错），正是出错时最需要知道「谁触发的」那些行；而逐处改写会铺开到十几个文件，其中有并行会话常改的大文件。
 
-- 级别对应：`error` → ERROR，`warn` → WARN，`log` 与 `info` → INFO，`debug` 与 `trace` → DEBUG。
+- 级别对应：`error` → ERROR，`warn` → WARN，`log` 与 `info` → INFO，`debug` → DEBUG，`trace` → VERBOSE（终审 M-1 裁定：Nest 自身的级别语义里 trace 归 verbose，实现与 Nest 对齐；生产默认两级别都关，无行为差）。
 - Nest 自带的日志器直接写输出流、不经 `console`，不会递归；反过来，`AppLogger` 内部不得调用 `console.*`。
 - 接管只发生在两个进程入口，单测里被监视的 `console.*` 不受影响。
 - `ca/ca-verification.service.ts:103` 的 `[CA-DEBUG]` 今天用 `console.error` 输出，生产关了 DEBUG 也照打。本次只给它加前缀，不改级别与内容（CA 线另有会话在改）。
@@ -165,9 +166,10 @@
 ### 6.2 请求上下文与身份
 
 - **存储**：模块级 `AsyncLocalStorage<LogContext>`，上下文形状：
-  `{ requestId, startedAt, identity?: { userId, username, role, displayName? }, portal?, source?, ip? }`。
+  `{ requestId, kind: 'http' | 'ws', startedAt, identity?: { userId, username, role, displayName? }, portal?, source?, ip? }`。
 - **中间件**：每个请求生成 8 位十六进制请求号（服务端生成，不信任入站头），写 `X-Request-Id` 响应头，把请求号、进入时刻、门户（`portalFromRequest`）、来源（`x-portal-source`）、IP（`getClientIp`）放进上下文后在上下文内放行。
-  - 经 `AppModule` 的 `NestModule.configure` 以 `forRoutes('*')` 注册，不在 `main.ts` 里手挂——这样 e2e（`Test.createTestingModule` 直接 `init`）与生产走同一条链路。
+  - 经 `AppModule` 的 `NestModule.configure` 以单条 `forRoutes('/')` 注册，不在 `main.ts` 里手挂——这样 e2e（`Test.createTestingModule` 直接 `init`）与生产走同一条链路。挂载面经全局前缀落成 `/api/`，同时覆盖裸 `/api`（真实公开路由）、`/api/` 与全部更深路径，每个请求只进一次；`'*'` 会被 Nest 平台适配器自动转换并打 LegacyRouteConverter 警告，`'{*splat}'` 落成 `/api/{*splat}`，两者都漏掉不带斜杠的裸 `/api`（实施期评审实测校正，原稿写的是 `'*'`）。
+  - 挂在这条链之前就应答的请求不进上下文、没有请求号（与改造前一致）：json/urlencoded 解析器直接拒掉的 400/413/415、OPTIONS 预检（CORS 当场 204）、非生产的 `/api/docs*` 与 swagger 静态件、`/api` 之外的路径。
 - **身份何时记下**：`AuthGuard` 在验签成功、查到用户之后**立刻**记下身份（`payload.sub`、`payload.username`、`payload.role`，外加同一次查询里的 `displayName`），然后才做启用、冻结、会话、改密、角色端口各项校验。
   - 改动只限两处：`select` 加 `displayName`；验签后写一次日志身份。拒绝条件与顺序不动。
   - 写的是模块级存储，不给 `AuthGuard` 增加构造依赖（它是全局守卫，加依赖要动模块作用域）。

@@ -16,7 +16,7 @@
 - 重取长轮询 `PM_PENDING_POLL_WAIT_MS` 默认 `10000`；在途任务上限 `PM_PENDING_MAX_RUNNING` 默认 `16`；已结束任务保留 `PM_PENDING_TTL_MS` 默认 `600000`。环境变量非正整数时回落默认并告警一次。
 - 响应契约：转后台的首次响应 `202 { pending: true, jobId }`；上传的状态码与今天一致（201）：等待上限内提取完成时 `{ ...附件记录, extractedInfo }`，没完成时 `{ ...附件记录, extractedInfo: null, extractedPending: true, pendingJobId }`，等待期内提取意外失败时 `{ ...附件记录, extractedInfo: null, extractedFailed: true }`；重取端点 `GET /api/project-management/pending-jobs/:jobId` 返回 `{ status: 'running' }` 或 `{ status: 'done', result }`；任务失败时重取端点直接抛出保存的原始异常，由全局异常过滤器格式化。
 - 错误码与文案：`PM_SYSTEM_BUSY`（503「系统繁忙，请稍后重试」）、`PM_JOB_NOT_FOUND`（404「处理任务不存在或已结束，请重新发起」）；前端 `PM_PENDING_TIMEOUT`（「处理时间过长，后台仍在执行，请稍后刷新查看结果」）、`PM_JOB_LOST`（「处理被中断，请重试」）。前端总时长上限 `20 * 60_000` 毫秒，两次重取间隔 `1000` 毫秒。
-- 字段写入规则（转后台任务）：任务开始执行时拍基线；只写当前值仍等于基线的字段；依赖步（`syncBidProjectOpeningFromPmi`）只在前一步真的写了才做；上传提取每次写入前确认自己的附件仍在。上传采购文件主文件时立即清掉项目的 `tender-text` 文本缓存；提取任务只在自己是该步骤最新的主文件时才回写缓存。
+- 字段写入规则（转后台任务）：任务开始执行时拍基线；只写当前值仍等于基线的字段；依赖步（`syncBidProjectOpeningFromPmi`）只在前一步真的写了才做；上传提取每次写入前确认自己的附件仍在。上传采购文件主文件时立即清掉项目的 `tender-text` 文本缓存；提取任务只在自己是该步骤最新的主文件时才回写缓存。项目行复读时 `status` 不是 ACTIVE（已归档、已终止、在回收站）也一步都不写——人工写入口都有 `assertPmiMutable` 前置闸，后台写入要跟上这道闸。
 - 提取失败不算上传失败：附件记录建成后，提取无论成败都不影响「上传成功」。上传的提取任务不计入在途任务上限，只持有文件元信息——计入的话一次批量上传就会占满名额，让别人的操作报「系统繁忙」。
 - 面向用户的文案不说 OCR、代理、大模型。提交前对改动文件跑 `bash scripts/copy-lint.sh <路径>`（在 `water-erp/` 下）。
 - `apps/web/src/proxy.ts` 只补注释，不新增档位。
@@ -117,7 +117,7 @@ git commit -m "feat(pmi): 处理中任务的等待预算与配置（等待上限
   - `const EXTRACTED_FIELD_KEYS = ['initiationDate','expertInfo','biddingUnits','awardedSupplier','contractAmount','contractNumber','projectOverview','bidOpeningTime','paymentPerformance'] as const`
   - `type ExtractedFieldKey`、`type ExtractedFieldValues = Partial<Record<ExtractedFieldKey, unknown>>`
   - `ExtractedFieldWriter.start(prisma: Pick<PrismaService, 'projectManagementItem' | 'attachment'>, projectId: string, opts?: { attachmentId?: string | null }): Promise<ExtractedFieldWriter>`
-  - `writer.update(data: ExtractedFieldValues): Promise<ExtractedFieldKey[]>`（返回真正写入的字段键；空数组表示一步都没写）
+  - `writer.update(data: ExtractedFieldValues): Promise<ExtractedFieldKey[]>`（返回真正写入的字段键；空数组表示一步都没写。项目行不存在或 `status` 不是 ACTIVE 时同样返回 `[]`）
   - `writer.isAlive(): Promise<boolean>`
   - `sameFieldValue(a: unknown, b: unknown): boolean`
 
@@ -128,7 +128,7 @@ import { ExtractedFieldWriter, sameFieldValue } from './extracted-field-writer';
 
 function makePrisma(row: Record<string, unknown>, attachment: { id: string } | null = { id: 'att-1' }) {
   return {
-    projectManagementItem: { findUnique: jest.fn().mockResolvedValue(row), update: jest.fn().mockResolvedValue({}) },
+    projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ status: 'ACTIVE', ...row }), update: jest.fn().mockResolvedValue({}) },
     attachment: { findUnique: jest.fn().mockResolvedValue(attachment) },
   };
 }
@@ -156,7 +156,7 @@ describe('ExtractedFieldWriter', () => {
   it('任务开始后被改过的字段不写；同一调用里没改过的照写', async () => {
     const prisma = makePrisma({ projectOverview: '旧概况', bidOpeningTime: null });
     const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
-    prisma.projectManagementItem.findUnique.mockResolvedValue({ projectOverview: '人工改过的概况', bidOpeningTime: null });
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', projectOverview: '人工改过的概况', bidOpeningTime: null });
     expect(await writer.update({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00' })).toEqual(['bidOpeningTime']);
     expect(prisma.projectManagementItem.update).toHaveBeenCalledWith({
       where: { id: 'pm-1' }, data: { bidOpeningTime: '2027-01-01 09:00' },
@@ -166,7 +166,7 @@ describe('ExtractedFieldWriter', () => {
   it('所有字段都被改过 → 不调 update', async () => {
     const prisma = makePrisma({ expertInfo: null });
     const writer = await ExtractedFieldWriter.start(prisma as never, 'pm-1');
-    prisma.projectManagementItem.findUnique.mockResolvedValue({ expertInfo: '人工填的' });
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE', expertInfo: '人工填的' });
     expect(await writer.update({ expertInfo: '机器提取的' })).toEqual([]);
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
   });
@@ -193,12 +193,12 @@ Expected: FAIL，找不到模块。
 
 - [ ] **Step 3: 实现 `extracted-field-writer.ts`**
 
-`start` 读一次项目行（只选 `EXTRACTED_FIELD_KEYS`）作基线。`update`：绑定了附件就先查 `attachment.findUnique`，查不到返回 `[]`；再读一次项目行，对 `data` 里每个键用 `sameFieldValue(当前值, 基线值)` 过滤；有剩才调一次 `projectManagementItem.update`，返回写入的键。写前复读后比对（不用原子 `updateMany`）：任务一跑几分钟，复读到写入之间的窗口只有毫秒级。
+`start` 读一次项目行（只选 `EXTRACTED_FIELD_KEYS`）作基线。`update`：绑定了附件就先查 `attachment.findUnique`，查不到返回 `[]`；再读一次项目行（连同 `status`），行不存在或 `status` 不是 ACTIVE（已归档、已终止、在回收站）就返回 `[]`——人工写入口有 `assertPmiMutable` 前置闸，后台写入的「检查到写入」间隔更长，必须在写入时再判一次；对 `data` 里每个键用 `sameFieldValue(当前值, 基线值)` 过滤；有剩才调一次 `projectManagementItem.update`，返回写入的键。写前复读后比对（不用原子 `updateMany`）：任务一跑几分钟，复读到写入之间的窗口只有毫秒级。
 
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/jest extracted-field-writer`
-Expected: PASS，6 个用例。
+Expected: PASS（简报 6 条；控制方在执行中追加的裁定另有用例，见台账）。
 
 - [ ] **Step 5: 提交**
 
@@ -317,10 +317,23 @@ describe('PmiPendingJobService', () => {
 
   it('已结束任务超过保留时长后被清理', async () => {
     const service = new PmiPendingJobService();
-    const outcome = await service.run('u1', 'fast', async () => 1);
-    if (outcome.pending) throw new Error('应同步完成');
-    await sleep(120);
-    await expect(service.waitJob(outcome.jobId, 'u1')).rejects.toBeInstanceOf(NotFoundException);
+    let release!: (v: number) => void;
+    const outcome = await service.run('u1', 'slow', () => new Promise<number>((resolve) => { release = resolve; }));
+    if (!outcome.pending) throw new Error('应转后台');
+    release(1);
+    // 对照：保留期内仍取得到结果
+    await expect(service.waitJob(outcome.jobId, 'u1')).resolves.toEqual({ settled: true, result: 1 });
+    // 在途任务不挂清理定时器，过了保留时长也还在（maxWaitMs 传 0：不等，直接问）
+    const stuck = await service.run('u2', 'stuck', never);
+    if (!stuck.pending) throw new Error('应转后台');
+    // 保留期是 60 毫秒；到这里离第一条任务结束已过约 40 毫秒，再等 200 毫秒，留足余量
+    await sleep(200);
+    await expect(service.waitJob(stuck.jobId, 'u2', 0)).resolves.toEqual({ settled: false });
+    // 被清理的单号与从未存在过的单号同一个答复
+    await expect(service.waitJob(outcome.jobId, 'u1')).rejects.toMatchObject({
+      status: 404,
+      response: { error: '处理任务不存在或已结束，请重新发起', code: 'PM_JOB_NOT_FOUND' },
+    });
   });
 
   it('onSettled 在任务结束时调用一次，带成败、状态码与耗时', async () => {
@@ -344,12 +357,26 @@ describe('PmiPendingJobService', () => {
     const service = new PmiPendingJobService();
     await service.run('u1', 'stuck', never);
     const logger = (service as unknown as { logger: { warn: (m: string) => void } }).logger;
-    const warn = jest.spyOn(logger, 'warn');
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
     service.onModuleDestroy();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('stuck'));
   });
 });
 ```
+
+### 执行中的补充裁定（2026-11-25，控制方；与简报同等约束力）
+
+- 上面的测试 9 是改写后的版本。原稿在 `{ pending: false; result }` 分支上取 `jobId`，过不了 ts-jest 的类型诊断，而且 `waitJob(undefined, …)` 不管记录在不在都是 404，是一条空断言。
+- 简报 12 条之外补 7 条，合计 19 条：
+  - 失败时抛出的是同一个错误对象：等待期内如此，转后台后重取时也如此（用 409 的 `HttpException` 钉住状态码与 `code` 原样）。
+  - 在途满员被拒：返回 503 `PM_SYSTEM_BUSY`，且 `compute` 根本没被调用（否则被拒的请求会留下没人取结果的副作用）。
+  - 配置只在构造时读一次；之后改环境变量不生效（任务 1 评审留给本任务的核对点）。
+  - `compute` 同步抛错也被接住：等待期内原样抛出，不留未处理的 rejection。
+  - `onSettled` 抛错（同步抛，或返回被拒的 Promise）不影响等待者拿到结果。
+  - 结束回调带耗时：`durationMs` 是从任务开始到结束的毫秒数，非负。
+  - 转后台之后（`run` 已返回单号）任务失败：结束时记一条 ERROR（标签、发起人、已运行时长、错误消息）。等待期内就失败的不记——那一路错误原样抛给调用方，异常过滤器会打。验收第 8 条要求有日志，而客户端在任务结束前离开时，不加这一行应用日志里对这次失败零记录。
+
+- 评审后补的两处（2026-11-25）：测试 12 的 `warn` spy 加静音，不往输出里刷告警；Step 3 增加了后台失败日志的错误描述口径。实现者另外多带的断言（已结束任务不占名额、等待定时器用 `pendingWaitBudgetMs` 的返回值、`runningCount` 结束后回到 0、长轮询启动先于结算、404 的消息与 code 原样）钉住的都是这里写明的行为，一并认可。
 
 - [ ] **Step 2: 跑测试确认失败**
 
@@ -360,7 +387,7 @@ Expected: FAIL，找不到模块。
 
 - `@Injectable()`。构造时读一次配置：`readPmiPendingConfig(process.env, (m) => this.logger.warn(m))`。
 - `run`：在途数达到上限抛 `ServiceUnavailableException({ error: '系统繁忙，请稍后重试', code: 'PM_SYSTEM_BUSY' })`。`exemptFromLimit` 为真的任务不计入在途数，也不受这条拒绝。建记录（`randomUUID`、`ownerId`、`label`、`startedAt`、一个在结束时 resolve 的内部 Promise）。`compute` 经 `Promise.resolve().then(compute)` 启动（同步抛错也接住），成败都只落进记录，绝不产生未处理的 rejection。按 `pendingWaitBudgetMs(opts?.arrivedAt, Date.now(), cfg)` 等待：期限内结束就返回结果或抛出原错误；否则返回单号。
-- 结束时：调一次 `onSettled`（状态码：成功 200，失败取 `getStatus()`，没有就 500）；起一个 `unref` 的定时器，到 `ttlMs` 删记录。
+- 结束时：调一次 `onSettled`（状态码：成功 200，失败取 `getStatus()`，没有就 500）；起一个 `unref` 的定时器，到 `ttlMs` 删记录。任务是在转后台之后（`run` 已返回单号）才失败的，再记一条 ERROR，带标签、发起人、已运行时长和错误描述；错误描述对 HTTP 异常读响应体——`code` 与 `error` 都是字符串时记成「用户文案（code）」，其余形态取 `message`（Nest 用字符串构造的异常，响应体是对象、文案在 `message` 上）。等待期内就失败的不记。
 - `waitJob`：记录不存在或 `ownerId` 不符 → `NotFoundException({ error: '处理任务不存在或已结束，请重新发起', code: 'PM_JOB_NOT_FOUND' })`。未结束则最多等 `maxWaitMs`（默认 `pollWaitMs`），仍未结束返回 `{ settled: false }`；成功返回结果，失败抛原错误。
 - `onModuleDestroy`：对每个在途任务打一条 WARN，含 `label` 与已运行毫秒数。
 - 所有 `setTimeout` 都 `unref()`。
@@ -368,7 +395,7 @@ Expected: FAIL，找不到模块。
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/jest pmi-pending-job.service`
-Expected: PASS，12 个用例。
+Expected: PASS，19 个用例。
 
 - [ ] **Step 5: 提交**
 
@@ -628,7 +655,8 @@ describe('PmiPending over HTTP', () => {
   });
 
   it.each(Object.entries(LABELS))('控制器方法 %s 标了 @PmiPending(%s)', (name, label) => {
-    const proto = ProjectManagementController.prototype as unknown as Record<string, unknown>;
+    // 值类型是 object 而不是 unknown：Reflect.getMetadata 的第二参要求 Object，unknown 传不进去（ts-jest 报 TS2345）
+    const proto = ProjectManagementController.prototype as unknown as Record<string, object>;
     expect(Reflect.getMetadata(PMI_PENDING_LABEL, proto[name])).toBe(label);
   });
 
@@ -640,6 +668,12 @@ describe('PmiPending over HTTP', () => {
 
 说明：POST 的默认状态码是 201，同步路径保持 201 不变。
 
+执行中认可的补充（2026-11-25，提交 `321718159`）：
+
+- 「后台失败」用例会让登记表打一条带堆栈的 ERROR（转后台后失败留痕是既定行为），spec 里照 `pmi-pending-job.service.spec.ts` 的做法把 `Logger.prototype.error` 静音，测试输出保持干净。
+- 变异检验显示下面几种改坏在原 19 条下存活，于是补了 7 条用例（共 26 条）：期限内完成的请求操作日志在响应时记响应的状态码 201、只记一条（标记若提前到 `run` 之前，只有它抓得到——后果是快请求记成 200）；等待期内处理函数抛业务异常照常 400 且当场记；登记表满员 503 照常抛出、不转后台；发起人、标签、到达时刻原样交给登记表；`extractInitiation` 与 `extractDemand` 的文件拦截器在外层、限时等待在内层；标了 `@PmiPending` 的恰好是这 14 个方法。
+- 读标签用 `getAllAndOverride(key, [handler, class])`（与本库守卫的既有写法一致）。
+
 - [ ] **Step 2: 跑测试确认失败**
 
 Run: `./node_modules/.bin/jest pmi-pending.interceptor`
@@ -647,7 +681,7 @@ Expected: FAIL，找不到模块。
 
 - [ ] **Step 3: 实现拦截器与装饰器**
 
-- `intercept`：取不到标签就 `return next.handle()`。否则把整条下游链包进任务，包在 `from(async () => …)` 里返回：
+- `intercept`：取不到标签就 `return next.handle()`。否则把整条下游链包进任务，包在 `from((async () => …)())` 里返回（`from` 只收 ObservableInput，传函数会被拒——入参是立即调用的 async 箭头函数的返回值）：
   `this.jobs.run(req.user?.sub, label, () => firstValueFrom(next.handle()), { arrivedAt, onSettled })`。`onSettled` 调 `settleDeferredOplog(req, { status: s.status, error: s.ok ? null : s.error })`。没转后台就原样返回 `outcome.result`；转后台则先 `markOplogDeferred(req)`，再 `res.status(202)`，返回 `{ pending: true, jobId }`。`arrivedAt` 取 `(req as Request & { arrivedAt?: number }).arrivedAt`（Task 9 的中间件会打这个点，现在为 `undefined`，等于取整段等待上限）。
 - `project-management.controller.ts`：给 `LABELS` 表里的 14 个方法加 `@PmiPending(<label>)`。装饰器写在各自装饰器栈的最上面（`@UseInterceptors(FileInterceptor(...))` 与 `@Post` 之上）。
 - `project-management.module.ts`：`providers` 追加 `PmiPendingJobService`。
@@ -655,7 +689,7 @@ Expected: FAIL，找不到模块。
 - [ ] **Step 4: 跑测试确认通过，并跑相关存量用例**
 
 Run: `./node_modules/.bin/jest "project-management/(pmi-pending|project-management.controller)"`
-Expected: PASS（拦截器 19 个用例 + 控制器存量用例）。
+Expected: PASS（拦截器 26 个用例 + 控制器存量用例）。
 
 Run: `./node_modules/.bin/tsc --noEmit -p tsconfig.json`
 Expected: 无输出。
@@ -722,7 +756,9 @@ Expected: FAIL，找不到模块。
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/jest pmi-pending-job.controller && ./node_modules/.bin/tsc --noEmit -p tsconfig.json`
-Expected: PASS，4 个用例；tsc 无输出。
+Expected: PASS，8 个用例（简报 4 条 + 下述补充 4 条）；tsc 无输出。
+
+执行中认可的补充（2026-11-26，提交 `41a510bb8`）：简报 4 条直接调方法，看不到路由是否存在、两个参数装饰器是否接对（名字写错 `tsc` 也抓不到，运行时拿到 `undefined`）、管道与限流是否挂上、模块是否登记——漏登记控制器不报错，路由直接不存在，启动冒烟也兜不住。于是补 4 条：登记在 `ProjectManagementModule` 的 `controllers` 里；进程内 Nest 应用发真实请求验单号与发起人原样交给登记表且响应体为 `{ status: 'done', result }`；单号不是 UUID 回 400 且不查登记表；长轮询不计入全局限流（限流器设成每分钟 1 次，连取 3 次都是 200，没标 `@SkipThrottle()` 的对照路由第 2 次是 429）。
 
 - [ ] **Step 5: 提交**
 
@@ -788,7 +824,7 @@ function armTenderExtract(service: ProjectManagementService, onNormalize?: () =>
 
 /** 内存里的项目行：findUnique 回它的快照，update 往里合并 */
 function inMemoryRow(prisma: { projectManagementItem: { findUnique: jest.Mock; update: jest.Mock } }, row: Record<string, unknown>) {
-  prisma.projectManagementItem.findUnique.mockImplementation(async () => ({ ...row, procurementMethod: '直接采购' }));
+  prisma.projectManagementItem.findUnique.mockImplementation(async () => ({ status: 'ACTIVE', ...row, procurementMethod: '直接采购' }));
   prisma.projectManagementItem.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => { Object.assign(row, data); return {}; });
   return row;
 }
@@ -926,13 +962,15 @@ Expected: FAIL——`addStageAttachment` 的返回里没有 `record`，`extractS
 Run: `./node_modules/.bin/jest "project-management/(stage-attachment-extraction|project-management.service)"`
 Expected: PASS（新用例 + 存量用例，包括「addStageAttachment 附件统一限制」四个）。
 
+执行中认可的补充（2026-11-26，提交 `aaa9052f8`）：新 spec 共 18 条——上面的 9 条原样、1 条前提断言、8 条补充：采购文件步骤里不是主文件的附件不清文本缓存；归档待办联动由定标、合同步骤的上传触发；定标审批表的投标单位与中标供应商经条件写入落库；立项申请表的回填与「仅空值回填」各一条；合同的编号、金额、支付履约与供应商合成一次条件写入；`tenderTextCachePathFor` 只算路径、`getTenderTextCachePath` 先建目录再返回同一个路径。测试替身与简报的出入：fs 替身默认回已解决的 Promise（不展开 `requireActual`，意外走到别的 fs 函数直接抛错），只静音 `Logger.prototype.log`，`makeService` 带可选的 `llm` 参数并返回 `archiveFlow` 替身。
+
 Run: `./node_modules/.bin/tsc --noEmit -p tsconfig.json`
 Expected: 无输出。
 
 - [ ] **Step 5: 提交**
 
 ```bash
-git add water-erp/apps/api/src/project-management/stage-extraction.types.ts water-erp/apps/api/src/project-management/project-management.service.ts water-erp/apps/api/src/project-management/stage-attachment-extraction.spec.ts
+git add water-erp/apps/api/src/project-management/stage-extraction.types.ts water-erp/apps/api/src/project-management/docx/file-utils.ts water-erp/apps/api/src/project-management/project-management.service.ts water-erp/apps/api/src/project-management/stage-attachment-extraction.spec.ts
 git commit -m "feat(pmi): 上传拆段——同步落盘即建附件记录，正文提取独立成可转后台的方法并走条件写入；上传主文件即清文本缓存"
 ```
 
@@ -953,11 +991,13 @@ git commit -m "feat(pmi): 上传拆段——同步落盘即建附件记录，正
 
 ```ts
 describe('extractTenderFields 落库', () => {
-  beforeEach(async () => {
-    // getTenderTextCachePath 内部会对 mkdir 的返回值调 .catch——替身必须回 Promise
-    const realFs = await jest.requireActual('node:fs/promises');
-    (mkdir as unknown as jest.Mock).mockImplementation(realFs.mkdir);
-    (readFile as unknown as jest.Mock).mockResolvedValue(TEXT); // 命中文本缓存，不去读附件
+  // 命中文本缓存：readFile 回正文，就不去找附件、不读文档。fs 替身是模块级的（任务 7 的 spec 约定：
+  // 默认回已解决的 Promise，文件顶部的 afterEach 只 mockClear），设了实现要自己还原，否则会漏到别的 describe
+  beforeEach(() => {
+    readFileMock.mockResolvedValue(TEXT);
+  });
+  afterEach(() => {
+    (readFileMock as jest.Mock).mockResolvedValue(undefined);
   });
 
   it('字段没被人动过 → 照写，并联动投标项目', async () => {
@@ -982,7 +1022,8 @@ describe('extractTenderFields 落库', () => {
 
 - [ ] **Step 2: 跑测试确认失败**
 
-Run: `./node_modules/.bin/jest "extractTenderFields 落库"`
+Run: `./node_modules/.bin/jest project-management/stage-attachment-extraction -t "extractTenderFields 落库"`
+（jest 的位置参数匹配的是文件路径，用例名要经 `-t` 给。）
 Expected: 第二个用例 FAIL（现在是无条件写入，人工值被覆盖，联动也照做）；第一个用例 PASS（它是对照）。
 
 - [ ] **Step 3: 改 `extractTenderFields`**
@@ -991,8 +1032,10 @@ Expected: 第二个用例 FAIL（现在是无条件写入，人工值被覆盖�
 
 - [ ] **Step 4: 跑测试确认通过**
 
-Run: `./node_modules/.bin/jest "project-management/stage-attachment-extraction" && ./node_modules/.bin/jest "extractTenderFields（AI提取"`
+Run: `./node_modules/.bin/jest project-management/stage-attachment-extraction && ./node_modules/.bin/jest project-management/project-management.service -t "extractTenderFields（AI提取"`
 Expected: PASS（新用例 + 存量用例「不提取/不写入 awardedSupplier」）。
+
+执行中认可的补充（2026-11-26，提交 `56b7d1c45`）：新 describe 共 4 条——上面的 2 条原样，另补 2 条：`dryRun` 只返回提取值、不落库不联动（服务层此前没有任何 `dryRun` 用例）；识别期间项目已归档则一步不写、不联动（条件写入器带来的项目状态闸，本任务给这个端点新增的行为）。上面的 `beforeEach` 也按任务 7 已提交的 spec 约定改写过（fs 替身是模块级的、默认回已解决的 Promise）。
 
 - [ ] **Step 5: 提交**
 
@@ -1011,6 +1054,7 @@ git commit -m "fix(pmi): AI 提取转后台后只写自任务启动以来未改�
 - Create: `water-erp/apps/api/src/common/request-arrival.middleware.ts`
 - Modify: `water-erp/apps/api/src/main.ts`（`app.use(json(...))` 之前挂中间件）
 - Modify: `water-erp/apps/api/src/project-management/project-management.controller.ts`（构造函数末位加依赖；`uploadStageAttachment`）
+- Modify: `water-erp/apps/api/src/project-management/project-management.controller.spec.ts`（三处手工 `new ProjectManagementController(…)` 补第 6 个占位参数；加一条转发用例）
 - Modify: `water-erp/apps/api/src/project-management/project-management.module.ts`（`providers` 追加）
 
 **Interfaces:**
@@ -1132,13 +1176,16 @@ Expected: FAIL，找不到模块。
 - 三种结局：期限内完成返回 `{ ...record, extractedInfo }`；转后台返回 `{ ...record, extractedInfo: null, extractedPending: true, pendingJobId }`；`jobs.run` 在等待期内抛错（提取意外失败）时记一条 WARN，返回 `{ ...record, extractedInfo: null, extractedFailed: true }`——附件已经建好，上传必须算成功，但要让前端知道提取没成。
 - `enqueue(projectId, task)`：每个项目一条 Promise 链（`Map<string, Promise<void>>`），新任务挂在前一个的后面，前一个成败都不影响后一个（用 `.then(task, task)`）；链尾结算后，若 Map 里仍是自己则删掉。
 - `markRequestArrival`：`(req as Request & { arrivedAt?: number }).arrivedAt = Date.now(); next();`。在 `main.ts` 的 `app.use(json({ limit: bodyLimit }))` 之前 `app.use(markRequestArrival)`。
-- `uploadStageAttachment`：加参数 `@Req() req: Request`，改调 `this.stageUpload.upload(id, stageKey, file, user?.sub, round, { ownerId: user?.sub, arrivedAt: (req as Request & { arrivedAt?: number }).arrivedAt })`。构造函数末位追加 `private readonly stageUpload: PmiStageUploadService`。
+- `uploadStageAttachment`：加参数 `@Req() req: Request`，改调 `this.stageUpload.upload(id, stageKey, file, user?.sub, round, { ownerId: user?.sub, arrivedAt: (req as Request & { arrivedAt?: number }).arrivedAt })`。构造函数末位追加 `private readonly stageUpload: PmiStageUploadService`。（必填的 `req` 不能跟在可选的 `@Body() body?` 之后——TS1016；所以 `body` 去掉可选标记：文件拦截器跑完后请求体一定在，运行时不变。）
 - `project-management.module.ts`：`providers` 追加 `PmiStageUploadService`。
+- `project-management.controller.spec.ts`：存量三处手工构造按位传参，构造函数多一个依赖后要在每处末尾补一个占位（`{} as never // PmiStageUploadService`），否则 TS2554、整套件编译不过。另加一条直接调方法的转发用例：`uploadStageAttachment('pm-01', 'TENDER_DOCUMENT', file, user, { round: 2 }, req)` → `stageUpload.upload` 收到 `('pm-01', 'TENDER_DOCUMENT', file, 'u1', 2, { ownerId: 'u1', arrivedAt: 123 })`。
 
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/jest "project-management/(pmi-stage-upload|project-management.controller)" && ./node_modules/.bin/tsc --noEmit -p tsconfig.json`
-Expected: PASS，9 个用例；tsc 无输出。
+Expected: PASS（协调服务 9 条 + 控制器存量用例与转发用例）；tsc 无输出。
+
+执行中认可的补充（2026-11-26，提交 `07a448513`）：共 24 条——协调服务 14 条（简报 9 条原样，另补 5 条：同步段与提取段的入参含轮次；交给登记表的只有发起人、到达时刻与「不占在途名额」，不带结束回调；同步段被拒原样抛出、不登记任务；队列里还有人排着时先结束的不清链尾；排空后清链尾），控制器 spec 10 条（存量 3 条 + 转发用例 + 模块登记 + HTTP 5 条：真实路由上三种结局都是 201 且 multipart 里的轮次文本转成数字；没等到时操作日志在响应时记一条 201、提取结束后不再记；等待期内意外失败仍 201 带 `extractedFailed`；到达时刻早于请求体读完；慢请求体把等待预算压到下限）。HTTP 这组用真实的控制器、中间件、协调服务与任务登记表，只有 `ProjectManagementService` 等依赖与操作日志的写入是替身。简报第 3 条用例的 WARN、第 8 条用例触发的登记表 ERROR（第一个提取是在转后台之后才失败的）都已静音并各自断言次数。
 
 - [ ] **Step 5: 后端全量回归**
 
@@ -1148,7 +1195,7 @@ Expected: 与开工前记录的基线一致，没有新增失败。
 - [ ] **Step 6: 提交**
 
 ```bash
-git add water-erp/apps/api/src/project-management/pmi-stage-upload.service.ts water-erp/apps/api/src/project-management/pmi-stage-upload.service.spec.ts water-erp/apps/api/src/common/request-arrival.middleware.ts water-erp/apps/api/src/main.ts water-erp/apps/api/src/project-management/project-management.controller.ts water-erp/apps/api/src/project-management/project-management.module.ts
+git add water-erp/apps/api/src/project-management/pmi-stage-upload.service.ts water-erp/apps/api/src/project-management/pmi-stage-upload.service.spec.ts water-erp/apps/api/src/common/request-arrival.middleware.ts water-erp/apps/api/src/main.ts water-erp/apps/api/src/project-management/project-management.controller.ts water-erp/apps/api/src/project-management/project-management.controller.spec.ts water-erp/apps/api/src/project-management/project-management.module.ts
 git commit -m "feat(pmi): 上传落盘即返回——提取按项目串行转后台、不占在途名额、只留文件元信息；请求到达打点供等待预算"
 ```
 
@@ -1170,6 +1217,7 @@ git commit -m "feat(pmi): 上传落盘即返回——提取按项目串行转后
   - `interface PendingPollOptions { signal?: AbortSignal; maxWaitMs?: number; gapMs?: number }`
   - `isPendingBody(body: unknown): body is { pending: true; jobId: string }`
   - `resolvePendingBody<T>(body: T, opts?: PendingPollOptions, deps?: PendingPollDeps): Promise<T>`（`deps` 仅供测试注入：`fetchJob`、`sleep`、`now`）
+  - `pollPendingJobWith<T>(jobId: string, opts: PendingPollOptions, deps: PendingPollDeps): Promise<T>`（重取循环本体，执行中认可导出：封装层的 `pollPendingJob` 直接进循环）
   - `pm-pending.ts`：`parseJsonWithPending<T>(response: Response, opts?: PendingPollOptions): Promise<T>`、`resolvePending<T>(body: T, opts?: PendingPollOptions): Promise<T>`、`pollPendingJob<T>(jobId: string, opts?: PendingPollOptions): Promise<T>`、`postJsonWithPending<T>(url: string, init: RequestInit, opts?: PendingPollOptions): Promise<T>`
 
 - [ ] **Step 1: 写失败的测试**
@@ -1191,7 +1239,8 @@ function deps(responses: Response[], now: () => number = () => 0) {
   const queue = [...responses];
   const state = { calls: 0, sleeps: [] as number[] };
   const d = {
-    fetchJob: async () => { state.calls += 1; return queue.length > 1 ? queue.shift()! : queue[0]!; },
+    // 用完后一直回最后一个：每次给一份副本——Response 的响应体只能读一次，回同一个对象的话第二次重取就读不到了
+    fetchJob: async () => { state.calls += 1; return queue.length > 1 ? queue.shift()! : queue[0]!.clone(); },
     sleep: async (ms: number) => { state.sleeps.push(ms); },
     now,
   };
@@ -1248,6 +1297,30 @@ test("调用方取消：停止重取，保持 AbortError", async () => {
     (err: unknown) => (err as Error).name === "AbortError",
   );
   assert.equal(state.calls, 0);
+});
+
+test("重取遇到瞬时故障（504）：等一个间隔再试，不算任务失败", async () => {
+  const { d, state } = deps([json(504, { statusCode: 504, code: "UPSTREAM_TIMEOUT", error: "后端响应超时" }), json(200, { status: "done", result: { ok: 4 } })]);
+  assert.deepEqual(await resolvePendingBody({ pending: true, jobId: "j1" }, { gapMs: 5 }, d), { ok: 4 });
+  assert.deepEqual(state.sleeps, [5]);
+});
+
+test("网络错误同样算瞬时故障", async () => {
+  let calls = 0;
+  const d = {
+    fetchJob: async () => { calls += 1; if (calls === 1) throw new ApiError(0, "NETWORK_ERROR", "网络异常或请求超时，请检查网络"); return json(200, { status: "done", result: { ok: 5 } }); },
+    sleep: async () => undefined,
+    now: () => 0,
+  };
+  assert.deepEqual(await resolvePendingBody({ pending: true, jobId: "j1" }, {}, d), { ok: 5 });
+});
+
+test("瞬时故障连续三次：抛出最后那个错误", async () => {
+  const { d } = deps([json(502, { statusCode: 502, code: "UPSTREAM_UNAVAILABLE", error: "后端服务未启动" })]);
+  await assert.rejects(
+    () => resolvePendingBody({ pending: true, jobId: "j1" }, { gapMs: 1 }, d),
+    (err: unknown) => err instanceof ApiError && err.status === 502 && err.message === "后端服务未启动",
+  );
 });
 ```
 
@@ -1317,12 +1390,23 @@ Expected: FAIL，找不到 `./pm-pending-core.ts` 与 `./pm-pending`。
 - [ ] **Step 3: 实现**
 
 - `pm-pending-core.ts` 只放纯逻辑，依赖全部经 `deps` 注入（不 import `apiFetch`，便于单测）。循环：先查 `signal.aborted`（为真抛 `new DOMException('Aborted', 'AbortError')`）→ `fetchJob(jobId, signal)` → 404 且 `code === 'PM_JOB_NOT_FOUND'` 抛 `new ApiError(404, 'PM_JOB_LOST', '处理被中断，请重试')` → 其他非 2xx 抛 `toApiError(res)` → 体里 `status === 'done'` 返回 `result` → 否则超过截止时刻抛 `new ApiError(0, 'PM_PENDING_TIMEOUT', '处理时间过长，后台仍在执行，请稍后刷新查看结果')`，没超就 `sleep(gapMs)` 再来。截止时刻 = 开始时 `now()` + `maxWaitMs`。
+- 瞬时故障（2026-11-26 控制方补充）：重取请求以 502 / 503 / 504 失败，或因网络错误根本没拿到响应（`fetchJob` 抛出 `status` 为 0 的 `ApiError`）时，不算任务失败——等一个间隔再试；连续 3 次仍是瞬时故障、或已过截止时刻，才把最后那个错误抛出去。其余失败（4xx、500、401 等）是任务自己的结局，立即抛出。为什么要分：重取要跨好几分钟，门户代理偶发超时或断网不该让一次终将成功的操作报失败；重取地址走的是门户代理默认的 15 秒档，长轮询默认 10 秒。
 - `pm-pending.ts`：`fetchJob` 用 `apiFetch(`${API_BASE}/project-management/pending-jobs/${jobId}`, { credentials: 'include', signal })`；`API_BASE` 与 `lib/api/project-management.ts` 同口径（`process.env.NEXT_PUBLIC_API_BASE_URL ?? '/api'`）。`pollPendingJob(jobId, opts)` 就是这套 `deps` 下的重取循环。`parseJsonWithPending`：`response.status === 202` 时解析出单号并走重取；非 2xx 抛 `toApiError(response, '请求失败，请稍后重试。')`；否则 `response.json()`。`resolvePending`：`isPendingBody` 为真就走重取，否则原样返回。`postJsonWithPending` = `apiFetch(url, init)` 后交给 `parseJsonWithPending`。
 
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `./node_modules/.bin/tsx --test "src/lib/api/pm-pending*.test.ts"`
-Expected: PASS，核心 6 个用例、封装 5 个用例。
+Expected: PASS，核心 24 个用例、封装 13 个用例。
+
+执行中认可的补充与修正（2026-11-26，提交 `8838758a8`）：
+
+- 测试夹具修正：上面的 `deps` 原本在响应用完后回同一个 `Response` 对象，而响应体只能读一次——「一直运行中」「瞬时故障连续三次」两条必红（第二次读响应体抛 `Body is unusable`）。改成每次回一份副本（`clone()`），断言一字未动。
+- 循环必须给 `opts` 兜底（`opts: PendingPollOptions = {}`）：上面的 14 条用例每次都带 `opts`，全绿时第一版实现仍有一个生产必现的缺陷——任务 11 的接法是 `parseJsonWithPending<T>(response)` 不传 `opts`，每个 202 都会抛 `TypeError`。由补充用例抓到并钉住。
+- 另补 23 条用例（核心 15、封装 8）：对外约定的常量；`isPendingBody` 只认 `pending === true` 且 `jobId` 是字符串；结果为空值时原样返回；默认间隔与默认总时长上限确实接上；已过截止时刻但这一轮正好结束照常拿到结果；瞬时故障「连续」的语义（两次后恢复、不连续不累计、断网与 5xx 计入同一个计数、过截止时刻不再试）；任务自己的失败（401 / 403 / 409 / 500）不重试；404 但不是 `PM_JOB_NOT_FOUND` 不算任务丢失；取消发生在重取途中与取数途中；是处理中却没给 `deps` 明确报错；封装层的非 2xx 分支与兜底文案、不是处理中的 202、重取请求经 `apiFetch` 带门户头与会话头、`resolvePending` / `pollPendingJob` / `postJsonWithPending` 三条路径。
+- 与计划字面的出入：核心多导出循环本体 `pollPendingJobWith(jobId, opts, deps)`（封装层的 `pollPendingJob` 直接进循环）；`pm-pending.ts` 再导出 `PendingPollOptions` 类型；`resolvePendingBody` 的 `deps` 保持可选，省略且遇到「处理中」时明确抛错。
+- 测试夹具加保险丝（评审修复轮，提交 `7425ce68c`；只动两个测试文件，断言与实现一字未动）：夹具的 `sleep` 只记数、时钟默认不走，循环的出口（识别 done、截止判断、取消判断、瞬时故障的放弃次数）一旦被改坏，用例会空转而不是变红——CI 跑 web 全量单测，一个文件空转就卡住整步。核心夹具的 `fetchJob` 重取超过 200 次抛普通 `Error`（既不是 `AbortError`，也不是 `status` 为 0 的 `ApiError`，循环不会把它当瞬时故障；合法的重取最多 7 次）；封装层的 `withFetch` 给单个用例的请求封顶 5 次，超了回 500 `TEST_FETCH_RUNAWAY`（不回 502/503/504、也不让 `fetch` 直接抛错——`apiFetch` 会把抛出的错误翻译成 `status` 为 0 的 `ApiError`，这两样循环都算瞬时故障）。变异检查：识别 done 改坏后核心文件 0.23 秒变红、封装文件约 20 秒变红。残余：两个出口同时被改坏仍可能空转。
+
+Task 10 的跨任务约束（来自任务 6、8、9 的评审）：重取地址不带尾斜杠——操作日志的排除正则 `[^/]+$` 吃的是 `req.path`，带尾斜杠对不上、轮询就会一条条进操作日志；「处理被中断」只认 404 且 `code === 'PM_JOB_NOT_FOUND'`（单号格式不对是 400 `Bad Request`、路由不存在是 `Not Found`，都不算）；`extractTenderFields` 的返回值在被条件写入挡下时仍是机器提取值，封装层只负责原样交回，消费点在任务 11–12 处理。
 
 - [ ] **Step 5: 提交**
 
@@ -1434,7 +1518,7 @@ git commit -m "feat(web): 项目管理封装层统一识别处理中并自动重
 - Modify（仅在核对后需要加守卫时）: Step 5 列出的调用方文件
 
 **Interfaces:**
-- Consumes: Task 10 的 `pollPendingJob`、`PendingPollOptions`；Task 11 的 `UploadStageAttachmentResult`。提取任务的结果是包了一层的 `{ extractedInfo }`（见 Task 7、Task 9），取值要再点一层。
+- Consumes: Task 10 的 `pollPendingJob`、`PendingPollOptions`、`postJsonWithPending`；Task 11 的 `UploadStageAttachmentResult`。提取任务的结果是包了一层的 `{ extractedInfo }`（见 Task 7、Task 9），取值要再点一层。两条来自前序任务评审的提醒：`UploadStageAttachmentResult` 的三个新字段之间不要插注释（`pm-pending-wiring.test.ts` 第 3 条的正则只允许空白）；`PM_JOB_LOST_CODE` 只从 `pm-pending-core.ts` 导出（`pm-pending.ts` 只再导出类型），本任务的跟踪器对任何失败都发 `failed`，用不到它。
 - Produces:
   - `interface StageExtractionEvent { type: 'started' | 'settled' | 'failed'; projectId: string; jobId: string; extractedInfo?: ExtractedInfo | null }`
   - `trackStageExtraction(projectId: string, jobId: string, opts?: PendingPollOptions): void`（同一单号只登记一次）
@@ -1444,7 +1528,7 @@ git commit -m "feat(web): 项目管理封装层统一识别处理中并自动重
 
 - [ ] **Step 1: 写失败的测试**
 
-跟踪器 `pmi-extraction-tracker.test.ts`（替换全局 `fetch`，做法同 `pm-pending.test.ts`；模块状态跨用例保留，每个用例用不同的单号）:
+跟踪器 `pmi-extraction-tracker.test.ts`（替换全局 `fetch`，做法同 `pm-pending.test.ts`；模块状态跨用例保留，每个用例用不同的单号）。两点沿用任务 10 修复轮的结论：`withFetch` 照 `pm-pending.test.ts` 现在的样子带保险丝（单个用例的请求超过 5 次回 500 `TEST_FETCH_RUNAWAY`，按用例计数）；跟踪器把重取发出去之后不等——**每个用例结束前要等这一轮重取落定**（等事件、等跟踪器的 Promise 都行，不要靠固定的 30 毫秒），否则 `globalThis.fetch` 还原之后循环还在跑，会打到真实的 `fetch`:
 
 ```ts
 import test from "node:test";
@@ -1566,6 +1650,13 @@ Expected: PASS。
 
 每一处回答两个问题：结果回来时页面是否还在等它（组件已卸载、弹窗已关、用户已切到别的项目或步骤）；不在等时把结果写进状态，会不会覆盖更新的内容或触发后续动作。有风险就加守卫：发请求时取一个序号（或记下当时的项目、步骤标识），回来时不一致就丢弃——`project-detail-panel.tsx` 的 `analysisSeqRef` 是现成例子；组件卸载时置失效标记也可。把结论写进提交说明，每个调用点一行（安全 / 已加守卫 / 为什么无风险）。
 
+任务 11 交接过来的核对起点（任务 11 的实现者与评审者只读核过、都没有改；行号是任务 11 提交后的）：
+
+- **公告发布向导** `announcement-publish-wizard.tsx`：`:1090` 无缓存路径整屏转圈到解析结束——`setLoading(false)` 只在 `.finally` 里，而 `loading` 盖着整个向导正文（今天 120 秒 504 后就放开，之后最长 20 分钟）；`:825` 缓存恢复路径先放开 `loading`，晚到的解析字段无条件并回草稿，盖掉用户这期间改过的值（基本信息没有权威开标时间时，开标时间也不受保护）。守卫按「请求发出时的值」比对：只写用户在这期间没动过的字段。
+- **采购文件编辑器** `tender-file-editor-modal.tsx`（最重的一处）：忙碌期间面板关得掉（遮罩、关闭、取消都没按 `busy` 禁用）。关掉后晚到的成功仍执行 `setAiPhase('diff')`，留下 `aiPhase='diff'` 而 `aiData=null`——划选监听从此直接返回，而唯一能复位的 `dismissAi` 只挂在已不渲染的面板上，划选工具条到关闭弹窗前都失效。关掉后重新划选打开面板：旧结果写进新的 `aiData`，对比视图成了「新选区对旧润色」，点「确认应用」会把旧选区的润色文本替换进新选区。「修改建议」那条：晚到的建议写进修改要求输入框，盖掉等待期间用户自己输入的内容。修法：`.then` 里按请求序号丢弃过期结果，并在 `dismissAi` 里经第三个参数的 `signal` 取消重取（`postJsonWithPending(url, init, opts)`）。
+- 其余待核：`app/(main)/supplier/selection/page.tsx:776`（晚到的结果整份替换候选名单，抹掉等待期间手动添加的供应商）；`project-detail-panel.tsx:853`（`openDirectConfirm`：分析期间确认弹窗关不掉，等待时长跟着任务走）；表单预填类 `create-project-dialog.tsx:248`、`:278`、`abort-restart-dialog.tsx:162`、`change-modal.tsx:151`、`:157`、`announcement-dialog.tsx:1322`；`project-detail-panel.tsx:1395`（晚到的简报写进当前的分析结果）。
+- 两条通则：①`extractTenderFields`、`analyzeDirectProcurement` 自带的 150 秒、180 秒兜底对转后台路径不再起作用（最长等 20 分钟）——各调用点要不要传较短的总时长上限（`maxWaitMs`），在这里定并写进提交说明；②被守卫丢弃的重取不会停（调用方没传取消信号，旧请求会重取到任务结束）——有明确归属的调用点顺手传 `signal`。
+
 - [ ] **Step 6: 跑测试与检查**
 
 Run: `./node_modules/.bin/tsx --test "src/**/*.test.ts"`
@@ -1640,4 +1731,5 @@ git commit -m "docs(web): 代理注释——项目管理慢接口已转后台，
 3. **标记完成**：对同一项目点「标记完成」。预期：界面保持等待不报超时；操作日志里这一条的状态码是最终码，不是 202。
 4. **操作日志**：查最近的操作日志，确认没有 `GET /api/project-management/pending-jobs/…` 的记录。
 5. **浏览器走一遍**（:3005 项目详情面板）：上传数字版文件照旧立即带出提取信息；上传扫描件显示「文字识别中…」，完成后提取信息自动出现；识别未完成时打开直接采购「谈判文件」的完成确认弹窗，能看到提示句。
+   - 晚到的结果（任务 12 加的守卫）：在采购文件编辑器里点「AI 修改」，等待中关掉面板再重新划选——旧润色不得写进新选区，划选工具条照常可用；公告发布向导打开后立刻改一个字段，等解析回来——改过的值不被盖掉，向导不整屏转圈。
 6. 测试项目与上传的附件用完即删，不留在实时库里。

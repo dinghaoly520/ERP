@@ -686,8 +686,8 @@ function RegistrationPanel({ myRole, onChanged, preselectId }: { myRole?: string
                       <span className="rc-stage-chip" style={{ '--rc-accent': meta.color } as React.CSSProperties}
                         title={(s as SupplierWithParts).delegatedReview
                           ? (st === 'STAFF'
-                            ? (myRole === 'leader' ? '归属公司无在编 staff，由您（同公司 leader）代初审' : '未归属公司的申请件，平台 admin 兜底审批')
-                            : '未归属公司的申请件，平台 admin 兜底审批')
+                            ? (myRole === 'leader' ? '这家供应商归属的公司没有采购经办人，由您（同公司的领导）代为初审' : '这家供应商没有归属公司，由平台管理员代为审批')
+                            : '这家供应商没有归属公司，由平台管理员代为审批')
                           : undefined}>
                         {(s as SupplierWithParts).delegatedReview ? (st === 'STAFF' ? '初审·代审' : '复审·代审') : meta.short}
                       </span>

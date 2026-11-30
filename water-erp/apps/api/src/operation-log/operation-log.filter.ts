@@ -29,6 +29,7 @@ export const DEFAULT_EXCLUDE_PATHS: ExcludePattern[] = [
   { method: 'GET', path: '/api/ai-bid-analysis/tasks' }, // 3s/1.5s 轮询分析进度（controller 待补，面向未来）
   { method: 'GET', path: /^\/api\/bid\/projects\/[^/]+\/ai-analysis-progress$/ }, // 3s 轮询 AI 评标进度（:3007 卡片）；同前缀写端点（retry/rerun）保留审计
   { method: 'GET', path: '/api/bid/projects/dashboard' }, // 30s 轮询开标任务板（:3007 O5，2026-08-28）；该路径无写端点，方法限定保持风格一致
+  { method: 'GET', path: '/api/supplier/approvals/my-pending-count' }, // 供应商角标轮询（2026-11-26，任务 7）；同前缀有写端点，只排除 GET
   { method: 'GET', path: /^\/api\/bid\/projects\/[^/]+\/expert-verification$/ }, // 30s 轮询核验矩阵（:3007，2026-09-18 身份核验设计 §4.5）；纯只读展示端点
   { method: 'GET', path: '/api/operation-log' }, // :3005 操作日志查询页翻页/筛选自查询（只读浏览非业务动作，2026-09-16）；前缀覆盖 /archive 归档清单与 verify（均 GET），日志页浏览自身不入日志防审计噪音
   // ── dual-v3（评审修复）：解密上传 multipart 含 fieldsJson+nonce——nonce 为唱标承诺随机数，
@@ -40,6 +41,9 @@ export const DEFAULT_EXCLUDE_PATHS: ExcludePattern[] = [
   // ── 国资监管对外提取接口（2026-11-30）：外部平台按需拉取，频次不受本系统控制；每次到达控制器的请求已由
   //    SasacOpenAccessLog 专门留痕（含 401/403/404），再落 OperationLog 只会重复膨胀。该前缀下全部是 GET 只读 ──
   { method: 'GET', path: '/api/sasac/open/' },
+  // ── 项目管理慢接口「处理中」（2026-11-25）：前端凭单号长轮询重取任务结果。这次操作已在任务结束时
+  //    记了最终结果，重取只是取回它，再记只会制造噪音 ──
+  { method: 'GET', path: /^\/api\/project-management\/pending-jobs\/[^/]+$/ },
 ];
 
 /**

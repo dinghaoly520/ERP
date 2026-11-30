@@ -2,6 +2,7 @@ import { Public } from './common/decorators/public.decorator';
 import { Controller, Get, Inject } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { PrismaService } from './prisma/prisma.service';
+import { ApiOperation } from '@nestjs/swagger';
 
 @Controller()
 export class AppController {
@@ -11,6 +12,7 @@ export class AppController {
   ) {}
 
   @Get()
+  @ApiOperation({ summary: '系统概览信息' })
   @Public()
   getOverview() {
     return {
@@ -25,12 +27,14 @@ export class AppController {
    * 客户端经 serverClock() 算 offset 后统一用 serverNow()，杜绝本地时间被篡改导致的截止误判。 */
   @Public()
   @Get('time')
+  @ApiOperation({ summary: '服务器标准时间' })
   getTime() {
     const now = Date.now();
     return { serverTime: now, iso: new Date(now).toISOString(), source: 'server-clock' };
   }
 
   @Get('health')
+  @ApiOperation({ summary: '系统健康检查' })
   @Public()
   async getHealth() {
     let dbOk = false;

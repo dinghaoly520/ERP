@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { Logger } from '@nestjs/common';
 import { SunshinePushService } from './sunshine-push.service';
 import { Prisma } from '@prisma/client';
 import { AnnouncementService } from './announcement.service';
@@ -739,6 +740,44 @@ describe('backlog A — 公告直建失败 projectSyncWarning（发布不阻塞�
     expect((res as any).projectSyncWarning).toBeTruthy();
     expect((res as any).projectSyncWarning).toContain('联动创建招标项目失败');
     expect(svc.syncBidProject).toHaveBeenCalled();
+  });
+
+  /** 建行后 get(result.id) 回同一对象——让 warning 随响应带回 */
+  const publishBidNotice = async () => {
+    const created = {
+      id: 'a1', title: 'T', type: 'BID_NOTICE', status: 'PUBLISHED', content: 'c',
+      publishDate: new Date(), metadata: { method: '公开招标', openTime: '2099-01-01T00:00:00Z', deadline: '2098-12-30T00:00:00Z' },
+      relatedProjectCode: null, authorId: 'u1', companyId: null, companyName: null,
+    };
+    prisma.announcement.create.mockResolvedValue(created);
+    prisma.announcement.findUnique.mockImplementation(async () => prisma.announcement.create.mock.results[0]?.value ?? created);
+    return svc.create({ title: 'T', type: 'BID_NOTICE', status: 'PUBLISHED', content: 'c',
+      metadata: { method: '公开招标', openTime: '2099-01-01T00:00:00Z', deadline: '2098-12-30T00:00:00Z' } } as any, 'u1');
+  };
+
+  // ── 2026-11-30 报错直出用户检查清单 漏点 9：发布成功的响应里不带原始异常 ──
+  it('联动失败原因是中文业务提示 → 警示里带上这句原因（发布人照着改）', async () => {
+    svc.syncBidProject.mockRejectedValue(new Error('截标须为开标前 10 分钟'));
+    const res = await publishBidNotice();
+    expect((res as any).projectSyncWarning).toContain('（截标须为开标前 10 分钟）');
+  });
+
+  it('联动失败原因是英文技术串（Prisma 调用错误、连接被拒）→ 警示里不带原文，原文只进日志', async () => {
+    for (const raw of [
+      'Invalid `prisma.bidProject.create()` invocation in\n/src/bid.service.ts:12:3\n  12 await tx.bidProject.create(',
+      'connect ECONNREFUSED 10.0.0.5:5432',
+    ]) {
+      svc.logger.error.mockClear();
+      svc.syncBidProject.mockRejectedValue(new Error(raw));
+      const res = await publishBidNotice();
+      const warning = (res as any).projectSyncWarning as string;
+      // 发布人仍知道「发布成功但联动没成、接下来怎么办」；英文、堆栈路径、内部地址一律不在
+      expect(warning).toContain('公告已发布');
+      expect(warning).toMatch(/——.*管理员$/);
+      expect(warning).not.toMatch(/[A-Za-z`]/);
+      expect(warning).not.toContain('10.0.0.5');
+      expect(svc.logger.error).toHaveBeenCalledWith(expect.stringContaining(raw));
+    }
   });
 });
 
@@ -2115,6 +2154,27 @@ describe('AnnouncementService — 流标公告发布联动流标（create/update
     await new Promise(r => setImmediate(r));
     expect((res as any).projectSyncWarning).toContain('联动流标未完成');
     expect((res as any).projectSyncWarning).toContain('官方评标结果');
+  });
+
+  // ── 2026-11-30 报错直出用户检查清单 漏点 9：create 与 update 两条发布路径同款 ──
+  it('联动流标失败原因是英文技术串 → 两条发布路径的流标警示里都不带原文，原文进日志', async () => {
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const raw = 'connect ECONNREFUSED 10.0.0.5:5432';
+      const bidService = bidServiceBase();
+      bidService.abortBidProject = jest.fn().mockRejectedValue(new Error(raw));
+      const { service } = await makePublishSvc(bidService);
+      const viaCreate = await service.create(failedBidDto, 'author-1', {});
+      const viaUpdate = await service.update('ann-fb', { status: 'PUBLISHED' } as any);
+      for (const res of [viaCreate, viaUpdate]) {
+        const warning = (res as any).projectSyncWarning as string;
+        expect(warning).toContain('流标公告已发布');
+        expect(warning).toContain('请联系管理员');
+        expect(warning).not.toMatch(/[A-Za-z]/);
+        expect(warning).not.toContain('10.0.0.5');
+      }
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining(raw));
+    } finally { logged.mockRestore(); }
   });
 });
 

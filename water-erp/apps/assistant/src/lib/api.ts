@@ -7,15 +7,20 @@ const BASE = '/api';
 const PORTAL = 'assistant';
 
 export class ApiError extends Error {
-  constructor(
-    public readonly status: number,
-    public readonly code: string,
-    message: string,
-  ) {
+  // 显式字段而非构造器参数属性：本文件要能被 Node 原生类型剥离直接加载（node --test 单测）
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
     super(message);
     this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
   }
 }
+
+/** 回给访客的网络失败提示。浏览器与解析器的原始报错只进控制台，不进提示（漏点 6）。 */
+export const NETWORK_FAILURE_MESSAGE = '网络请求失败，请检查网络后重试';
 
 /** per-call overrides */
 export interface FetchOptions {
@@ -127,7 +132,10 @@ async function fetchApi<T>(
         throw new ApiError(res.status, code, message);
       }
 
-      return res.json();
+      // 必须在 try 里 await：直接 return 的话，响应体不是 JSON 时的解析错误不进下方 catch，
+      // 原始 SyntaxError（带响应正文片段）会直抛到聊天页。
+      const data = await res.json();
+      return data;
     } catch (e) {
       if (timeoutId) clearTimeout(timeoutId);
       userSignal?.removeEventListener('abort', onUserAbort);
@@ -158,9 +166,11 @@ async function fetchApi<T>(
         continue;
       }
 
-      // Re-throw on last attempt or unknown error
+      // 重试耗尽或未知错误：回给访客的只写中文提示，原始报错（Failed to fetch、Unexpected token…）
+      // 只进控制台——聊天页会把 message 原样 toast（2026-11-30 报错直出用户检查清单 漏点 6）。
+      console.warn('[api] 请求失败，原始报错:', e);
       if (e instanceof Error && !(e instanceof ApiError)) {
-        throw new ApiError(0, 'NETWORK_ERROR', `网络请求失败: ${e.message}`);
+        throw new ApiError(0, 'NETWORK_ERROR', NETWORK_FAILURE_MESSAGE);
       }
       throw e;
     }

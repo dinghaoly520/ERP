@@ -96,12 +96,16 @@ export interface OperationLogExportEntry {
   statusCode: number;
   durationMs?: number | null;
   ip?: string | null;
+  /** 中文动作（meta.action，任务 11）；老行没有则不输出 */
+  action?: string | null;
+  /** 请求号（meta.requestId）；老行没有则不输出 */
+  requestId?: string | null;
 }
 
 const PORTAL_LABELS: Record<string, string> = {
   web: '采购管理端', bid: '开评标端', supplier: '供应商门户',
   expert: '专家门户', public: '信息门户', mobile: '移动驾驶舱',
-  assistant: '智能助手', mall: '采购商城',
+  assistant: '水叮当助手',
 };
 
 /** 生成请求日志 txt：头块（筛选摘要/条数）+ 逐行请求记录（新→旧原序，时间正序呈现） */
@@ -121,7 +125,9 @@ export function buildOperationLogTxt(scope: string, entries: OperationLogExportE
     const mmdd = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
     const head = `[${mmdd} ${fmtTime(e.at)}] ${[e.operator, e.role, e.portal ? PORTAL_LABELS[e.portal] ?? e.portal : null].filter(Boolean).join(' · ') || '匿名请求'}`;
     lines.push(`${head}`);
+    if (e.action) lines.push(`    ${e.action}`);
     lines.push(`    ${e.method} ${e.path}${e.query ? `?${e.query}` : ''} → ${e.statusCode}${e.durationMs != null ? `（${e.durationMs}ms）` : ''}${e.ip ? ` · ${e.ip}` : ''}`);
+    if (e.requestId) lines.push(`    请求号：${e.requestId}`);
   }
   return lines.join('\n') + '\n';
 }

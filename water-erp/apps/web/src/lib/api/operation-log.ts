@@ -1,5 +1,8 @@
 import { api } from "@/lib/api";
 
+/** 日志行补充元信息（任务 6 起落库）：请求号来自请求上下文，处理器三项来自路由元信息 */
+export type OperationLogMeta = { requestId?: string; handler?: string; route?: string; action?: string; source?: string } | null;
+
 /** OperationLog 行（apps/api/src/operation-log/operation-log.types.ts Entry 的落库形态） */
 export type OperationLogRow = {
   id: string;
@@ -20,6 +23,7 @@ export type OperationLogRow = {
   referer: string | null;
   error: string | null;
   createdAt: string;
+  meta?: OperationLogMeta;
 };
 
 export type OperationLogList = { items: OperationLogRow[]; total: number };

@@ -27,11 +27,13 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
   const [needPin, setNeedPin] = useState(false);
   const [certs, setCerts] = useState<SccaDualCert[]>([]);
   const [selected, setSelected] = useState<SccaDualCert | null>(null);
+  // 行名与说明写给供应商看（2026-11-30 文案裁定）：回答「我的 U盾 能不能用」，
+  // 不写枚举、封装往返、GM/T 0010 这类协议术语；检测细节留给下方说明句。
   const [items, setItems] = useState<SelftestItem[]>([
-    { key: 'connect', label: '本机连接（证书助手）', status: 'pending', detail: 'wss://localhost:36171' },
-    { key: 'enumerate', label: '双证枚举', status: 'pending', detail: '签名证 + 加密证' },
-    { key: 'sign', label: '盾内数字签名', status: 'pending', detail: 'SM2/SM3 附加式签名' },
-    { key: 'wrap', label: '密钥封装往返', status: 'pending', detail: 'GM/T 0010 数字信封加解封比对' },
+    { key: 'connect', label: '连接证书助手', status: 'pending', detail: '请先启动证书助手并插入 U盾' },
+    { key: 'enumerate', label: '读取 U盾证书', status: 'pending', detail: '应有签名证书和加密证书' },
+    { key: 'sign', label: '签名测试', status: 'pending', detail: '检查签名证书能不能用' },
+    { key: 'wrap', label: '加解密测试', status: 'pending', detail: '检查加密证书能不能用' },
   ]);
   const actionIdRef = useRef(0);
 
@@ -58,13 +60,13 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
       list = await scca.listSccaCerts();
     } catch (e: any) {
       if (actionId !== actionIdRef.current) return;
-      setItem('enumerate', { status: 'fail', detail: e?.message ?? '枚举失败' });
+      setItem('enumerate', { status: 'fail', detail: e?.message ?? '没有读到证书' });
       setRunning(false); return;
     }
     if (actionId !== actionIdRef.current) return;
     if (!list.length) { setItem('enumerate', { status: 'fail', detail: '未找到证书' }); setRunning(false); return; }
     setCerts(list);
-    setItem('enumerate', { status: 'pass', detail: `${list.length} 个容器（双证同容器）` });
+    setItem('enumerate', { status: 'pass', detail: `找到 ${list.length} 组证书（签名证书 + 加密证书）` });
 
     // ③④ 需要 PIN——弹 PIN 输入
     setSelected(list[0]!);
@@ -82,8 +84,8 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
       setItem('sign', { status: 'running' });
       const p7 = await scca.signSccaP7(selected.container, SIGN_TEXT);
       if (actionId !== actionIdRef.current) return;
-      if (!p7 || p7.length < 100) { setItem('sign', { status: 'fail', detail: '签名值异常' }); setRunning(false); return; }
-      setItem('sign', { status: 'pass', detail: `${p7.length} 字符 P7（GM/T 0010 格式，签名真伪以服务端验签为准）` });
+      if (!p7 || p7.length < 100) { setItem('sign', { status: 'fail', detail: '签名结果异常' }); setRunning(false); return; }
+      setItem('sign', { status: 'pass', detail: '签名成功' });
 
       // ④ 封装往返
       setItem('wrap', { status: 'running' });
@@ -93,14 +95,14 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
       // unwrap 返回 base64 明文——与 WRAP_JSON 的 base64 比对
       const expected = (await import('@/utils/scca-ukey')).b64Of(WRAP_JSON);
       if (unwrapped === expected) {
-        setItem('wrap', { status: 'pass', detail: '密文可解且明文一致（接收方=加密证书）' });
+        setItem('wrap', { status: 'pass', detail: '加解密正常' });
       } else {
-        setItem('wrap', { status: 'fail', detail: '往返明文不一致' });
+        setItem('wrap', { status: 'fail', detail: '解密结果与原文不一致' });
       }
     } catch (e: any) {
       if (actionId !== actionIdRef.current) return;
       setItem('sign', { status: 'fail', detail: e?.message ?? '签名失败' });
-      setItem('wrap', { status: 'fail', detail: '未执行（签名失败）' });
+      setItem('wrap', { status: 'fail', detail: '未测（签名测试没有通过）' });
     } finally {
       setRunning(false);
     }
@@ -144,7 +146,7 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
           <div className="mt-4">
             <div className="mb-2 flex items-center gap-2 text-sm text-[var(--fg-2)]">
               <TriangleAlert size={14} className="text-[var(--warning)]" strokeWidth={1.9} />
-              签名与封装需解锁 U盾——请输入 PIN：
+              签名测试和加解密测试要先解锁 U盾，请输入 PIN：
             </div>
             <div className="flex items-center gap-3">
               <input type="password" value={pin} autoFocus
@@ -159,7 +161,7 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
 
         <div className="mt-4 flex items-start gap-2 rounded-[10px] bg-[var(--warning-soft)] px-3 py-2.5 text-xs text-[var(--warning)]">
           <TriangleAlert size={13} className="mt-0.5 shrink-0" strokeWidth={1.9} />
-          <span>自检覆盖本机链（连接/枚举/盾内签名/密钥封装往返）。签名真伪与证书可信状态由服务端在登录/绑定时验证——自检通过不代表服务端验签通过。</span>
+          <span>自检只检查这台电脑上的 U盾能不能连接、读证书、签名和加解密。证书是否有效由平台在登录或绑定时核验：自检通过，不等于一定能通过平台验证。</span>
         </div>
 
         <div className="mt-4 flex justify-end">

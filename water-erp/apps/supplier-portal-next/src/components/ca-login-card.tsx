@@ -11,6 +11,13 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { Usb, ShieldCheck, X, ChevronRight, LoaderCircle } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import * as scca from '@/utils/scca-ukey';
+import { NO_CERT_MESSAGE, ukeyErrorMessage } from '@/utils/ukey-error-message';
+
+/** 接口没给出中文说明时的那句话（非 JSON 响应、网关错误页）——不把「HTTP 500」摆给使用者 */
+function serverMessage(body: unknown, fallback: string): string {
+  const error = (body as { error?: unknown } | null)?.error;
+  return typeof error === 'string' && error ? error : fallback;
+}
 import type { SccaDualCert } from '@water-erp/ukey';
 
 type Step = 'idle' | 'probing' | 'select-cert' | 'challenge' | 'awaiting-pin' | 'verifying' | 'success' | 'failed';
@@ -32,15 +39,15 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
     try {
       const online = await scca.probeScca();
       if (actionId !== actionIdRef.current) return;
-      if (!online) { setStep('failed'); setError('未检测到 U盾——请插入 SCCA CA U盾并启动证书助手'); return; }
+      if (!online) { setStep('failed'); setError('未检测到 U盾——请插入四川CA办理的 U 盾，并打开证书助手后重试'); return; }
       const list = await scca.listSccaCerts();
       if (actionId !== actionIdRef.current) return;
-      if (!list.length) { setStep('failed'); setError('U盾内未找到证书'); return; }
+      if (!list.length) { setStep('failed'); setError(NO_CERT_MESSAGE); return; }
       setCerts(list);
       setStep('select-cert');
     } catch (e: any) {
       if (actionId !== actionIdRef.current) return;
-      setStep('failed'); setError(e?.message ?? 'U盾探测失败');
+      setStep('failed'); setError(ukeyErrorMessage(e, '检测 U 盾失败，请稍后重试'));
     }
   }, []);
 
@@ -63,15 +70,15 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
       });
       if (actionId !== actionIdRef.current) return;
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: '挑战请求失败' }));
-        throw new Error(err.error ?? `HTTP ${res.status}`);
+        const body = await res.json().catch(() => null);
+        throw new Error(serverMessage(body, '登录服务暂时不可用，请稍后重试'));
       }
       const data = await res.json();
       setChallengeData({ challengeId: data.challengeId, toSign: data.toSign });
       setStep('awaiting-pin');
     } catch (e: any) {
       if (actionId !== actionIdRef.current) return;
-      setStep('failed'); setError(e?.message ?? '获取挑战失败');
+      setStep('failed'); setError(ukeyErrorMessage(e, '连接登录服务失败，请检查网络后重试'));
     }
   }, []);
 
@@ -91,8 +98,8 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
       });
       if (actionId !== actionIdRef.current) return;
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: '登录失败' }));
-        throw new Error(err.error ?? `HTTP ${res.status}`);
+        const body = await res.json().catch(() => null);
+        throw new Error(serverMessage(body, '登录服务暂时不可用，请稍后重试'));
       }
       const data = await res.json();
       setStep('success');
@@ -103,7 +110,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
     } catch (e: any) {
       if (actionId !== actionIdRef.current) return;
       setPin('');
-      setStep('failed'); setError(e?.message ?? '签名验证失败');
+      setStep('failed'); setError(ukeyErrorMessage(e, '登录没有成功，请稍后重试'));
     }
   }, [selected, challengeData, pin, redirect]);
 
@@ -130,7 +137,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
         </span>
         <div>
           <div className="text-sm font-semibold text-[var(--ink)]">CA 证书登录</div>
-          <div className="text-[11px] text-[var(--fg-3)]">四川CA U盾数字证书</div>
+          <div className="text-[11px] text-[var(--fg-3)]">使用四川CA办理的 U 盾登录</div>
         </div>
       </div>
 
@@ -162,8 +169,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
                   active:translate-y-0 active:[box-shadow:inset_2px_2px_5px_oklch(0.55_0.03_258/0.15),inset_-2px_-2px_5px_oklch(1_0_0/0.5)]
                   motion-reduce:transition-none">
                 <span className="truncate font-medium">{certName(c)}</span>
-                <span className="flex items-center gap-1.5 text-xs text-[var(--fg-3)]">
-                  <span className="font-mono">{c.container.slice(0, 12)}…</span>
+                <span className="flex items-center text-xs text-[var(--fg-3)]">
                   <ChevronRight size={14} className="transition-transform group-hover:translate-x-0.5" />
                 </span>
               </button>
@@ -176,7 +182,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
       {step === 'challenge' && (
         <div className="flex items-center gap-2.5 py-2 text-sm text-[var(--fg-2)]">
           <LoaderCircle size={15} className="animate-spin" strokeWidth={1.9} />
-          正在获取登录挑战…
+          正在准备登录验证…
         </div>
       )}
 

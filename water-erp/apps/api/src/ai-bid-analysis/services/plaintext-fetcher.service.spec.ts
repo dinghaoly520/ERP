@@ -340,4 +340,12 @@ describe('PlaintextFetcherService — 解密双格式测试 (C12)', () => {
       expect(redis.get).not.toHaveBeenCalled();
     });
   });
+
+  // ── 2026-11-30 报错直出用户检查清单 漏点 11：这条 404 会带到专家端取标书的人面前 ──
+  it('投标供应商记录不存在时的提示用用户语言，不出现表名与记录编号', async () => {
+    prisma.bidSupplier.findUnique.mockResolvedValue(null);
+    await expect(service.fetchBidderPlaintext('bs-missing', 'technical')).rejects.toMatchObject({
+      status: 404, message: expect.not.stringMatching(/[A-Za-z]/),
+    });
+  });
 });

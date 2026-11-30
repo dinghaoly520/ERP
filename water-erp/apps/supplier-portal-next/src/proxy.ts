@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { apiLoopbackOrigin } from '@water-erp/config';
+import { apiLoopbackOrigin, renderErrorPage, wantsHtmlPage } from '@water-erp/config';
+import { upstreamFailureDetail, upstreamFailureMessage } from './lib/upstream-failure';
 
 // 供应商门户（supplier-portal-next）API 代理 + 登录门禁
 // 方案移植自 apps/web/src/proxy.ts；差异点：cookie 名 token_supplier、门户头 supplier，
@@ -24,6 +25,22 @@ function isInFlowNavigation(request: NextRequest): boolean {
   } catch {
     return false;
   }
+}
+
+/** 回源失败的响应：接口调用拿 JSON 错误体；浏览器页面导航（点开直链下载、预览）拿一页中文说明。
+ *  2026-11-30 报错直出用户检查清单 漏点 3：此前导航请求看到的也是一段 JSON。页面与判定在
+ *  @water-erp/config 的 error-page，API 出错时回的是同一页。 */
+function upstreamFailureResponse(request: NextRequest, status: number, code: string, message: string): NextResponse {
+  if (wantsHtmlPage(request.method, request.headers.get('accept'))) {
+    return new NextResponse(renderErrorPage({ status, message }), {
+      status,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+  }
+  return new NextResponse(
+    JSON.stringify({ statusCode: status, code, error: message }),
+    { status, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 export async function proxy(request: NextRequest) {
@@ -81,11 +98,10 @@ export async function proxy(request: NextRequest) {
         headers: resHeaders,
       });
     } catch (e) {
-      const err = e as Error & { cause?: Error };
-      return new NextResponse(
-        JSON.stringify({ statusCode: 502, code: 'PROXY_ERROR', error: `服务暂时不可用（${err?.message ?? String(e)}${err?.cause?.message ? ' / cause: ' + err.cause.message : ''}）` }),
-        { status: 502, headers: { 'Content-Type': 'application/json' } },
-      );
+      // 回给页面的只写中文分型文案：页面会把 error 直接 toast 给供应商（lib/authed-file.ts 等），
+      // 原始报错会带出英文与内部回环地址（2026-11-30 漏点 1）。原文只进服务端日志。
+      console.error(`[proxy] upstream 失败 ${request.method} ${targetUrl}:`, upstreamFailureDetail(e));
+      return upstreamFailureResponse(request, 502, 'PROXY_ERROR', upstreamFailureMessage(e));
     }
   }
 

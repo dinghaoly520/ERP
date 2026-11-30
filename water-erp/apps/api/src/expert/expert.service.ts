@@ -3075,7 +3075,7 @@ export class ExpertService {
 
   /** E：桌面端「去打分平板」跨设备联动——写入 focus hint（Redis，TTL 120s）。 */
   async setFocusHint(userId: string, projectId: string, body: { supplierId: string; scoreItemId?: string; pointId?: string }) {
-    if (!this.redis) throw new BadRequestException({ error: 'Redis 未配置，跨设备联动不可用', code: 'REDIS_UNAVAILABLE' });
+    if (!this.redis) throw new BadRequestException({ error: '暂时无法同步到平板，请稍后重试或联系系统维护人员', code: 'REDIS_UNAVAILABLE' });
     await assertEvaluationStarted(this.prisma, projectId); // 启动闸（2026-10-21）：打分定位联动属评分工作流（写端）
     const expert = await this.prisma.bidExpert.findFirst({ where: { userId, projectId }, select: { id: true } });
     if (!expert) throw new ForbiddenException({ error: '您不是该项目的评审专家', code: 'NOT_PROJECT_EXPERT' });
@@ -3813,7 +3813,7 @@ export class ExpertService {
     await this.assertRoomUnlocked(projectId, userId); // 评标室口令已验（未启用口令的项目恒放行）
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { webSessionId: true } });
     if (!user?.webSessionId) throw new ConflictException({ error: '当前无活动会话，无法配对', code: 'NO_SESSION' });
-    if (!this.redis) throw new ServiceUnavailableException('Redis 不可用，配对码暂不可用');
+    if (!this.redis) throw new ServiceUnavailableException('暂时无法生成配对码，请稍后重试或联系系统维护人员');
     const ticket = randomBytes(32).toString('base64url');
     const ticketId = randomBytes(8).toString('hex');
     const payload = JSON.stringify({ userId, expertId: expert.id, expertName: expert.expertName, projectId, sid: user.webSessionId, ticketId });
@@ -3829,7 +3829,7 @@ export class ExpertService {
    *  配对制下桌面会话不亡，仍保留 @Public 免 token 形态与迁移制一致）
    *  ticketId 为 16 hex 随机且短时效，仅暴露 pending/paired/expired，无敏感信息。 */
   async pairingTicketStatus(ticketId: string) {
-    if (!this.redis) throw new ServiceUnavailableException('Redis 不可用');
+    if (!this.redis) throw new ServiceUnavailableException('暂时无法查询配对状态，请稍后重试或联系系统维护人员');
     const raw = await this.redis.get(`expert-transfer-status:${ticketId}`);
     if (!raw) return { status: 'expired' as const };
     const parsed = JSON.parse(raw) as { status: string };
@@ -3907,7 +3907,7 @@ export class ExpertService {
       select: { id: true },
     });
     if (!expert) throw new ForbiddenException({ error: '专家不在该项目', code: 'NOT_PROJECT_EXPERT' });
-    if (!this.pairingRegistry) throw new ServiceUnavailableException('Redis 不可用，配对状态暂不可用');
+    if (!this.pairingRegistry) throw new ServiceUnavailableException('暂时无法查询配对状态，请稍后重试或联系系统维护人员');
     const active = await this.pairingRegistry.getActive(expert.id, projectId);
     // TAB-SYNC-02 P2-3：聚合配对在线态（网关 scoped 连接表；WS pairing:presence 事件驱动 live
     // 更新）。无活动配对恒 false——吊销即踢连接（P2-2），true 只会是踢除竞态的瞬态假象
@@ -3924,7 +3924,7 @@ export class ExpertService {
       select: { id: true, expertName: true },
     });
     if (!expert) throw new ForbiddenException({ error: '专家不在该项目', code: 'NOT_PROJECT_EXPERT' });
-    if (!this.pairingRegistry) throw new ServiceUnavailableException('Redis 不可用，解除配对暂不可用');
+    if (!this.pairingRegistry) throw new ServiceUnavailableException('暂时无法解除平板配对，请稍后重试或联系系统维护人员');
     const active = await this.pairingRegistry.getActive(expert.id, projectId);
     if (!active) return { ok: true };
     const revoked = await this.pairingRegistry.revoke(active.pairingId);

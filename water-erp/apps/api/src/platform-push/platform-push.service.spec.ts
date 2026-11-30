@@ -49,6 +49,7 @@ const PENALTY = {
 function makeSvc(ov: {
   bidProject?: unknown; announcements?: unknown[]; contracts?: unknown[]; penalties?: unknown[];
   fulfillments?: unknown[]; existingLogs?: unknown[]; evalResults?: unknown[]; uploadError?: Error;
+  mockChannel?: MockChannel;
 } = {}) {
   const created = { pushLogs: [] as any[], supervisionLogs: [] as any[], auditLogs: [] as any[], fileAssets: [] as any[] };
   const prisma = {
@@ -78,7 +79,7 @@ function makeSvc(ov: {
   const svc = new PlatformPushService(
     prisma as never,
     new ScProvinceChannel(), new CebNationalChannel(), new MwrWaterChannel(),
-    new MockChannel(), new OfflineExportChannel(prisma as never, storage as never),
+    ov.mockChannel ?? new MockChannel(), new OfflineExportChannel(prisma as never, storage as never),
   );
   return { svc, created };
 }
@@ -366,7 +367,10 @@ describe('PlatformPushService.exportItems（offline 三件套）', () => {
     expect(created.fileAssets[0].key).toMatch(/^platform-push\/p1\/contract-\d+\.json$/);
   });
 
-  it('通道异常（MinIO 不可用）→ FAILED 台账行且不丢留痕', async () => {
+  // ── 2026-11-30 报错直出用户检查清单 漏点 10：台账行的失败原因会上页面（推送台账悬浮、失败提示）──
+  const NO_ENGLISH = /^[^A-Za-z]*$/;
+
+  it('导出通道异常（MinIO 不可用，英文原文）→ FAILED 台账行不丢留痕，失败原因落中文、原文不落库', async () => {
     const { svc, created } = makeSvc({ uploadError: new Error('minio down') });
     const hash = (await svc.preview({ itemIds: ['announcement:a1'] })).items[0].payloadHash;
     const r = await svc.exportItems({
@@ -375,6 +379,33 @@ describe('PlatformPushService.exportItems（offline 三件套）', () => {
     }, 'u1');
     expect(r.results[0].status).toBe('FAILED');
     expect(created.pushLogs[0].status).toBe('FAILED');
-    expect(created.pushLogs[0].errorMessage).toContain('minio down');
+    expect(created.pushLogs[0].errorMessage).toMatch(/[\u4e00-\u9fff]/);
+    expect(created.pushLogs[0].errorMessage).toMatch(NO_ENGLISH);
+  });
+
+  it('在线通道请求抛出英文异常（fetch failed / 超时）→ 台账行失败原因落中文，原文不落库', async () => {
+    for (const raw of [new TypeError('fetch failed'), new DOMException('The operation was aborted due to timeout', 'TimeoutError')]) {
+      const failing = Object.assign(new MockChannel(), { dispatch: async () => { throw raw; } });
+      const { svc, created } = makeSvc({ mockChannel: failing });
+      const hash = (await svc.preview({ itemIds: ['announcement:a1'] })).items[0].payloadHash;
+      const r = await svc.dispatch({
+        channel: 'mock', itemIds: ['announcement:a1'], payloadHashes: [{ itemId: 'announcement:a1', payloadHash: hash }],
+      }, 'u1');
+      expect(r.results[0].status).toBe('FAILED');
+      expect(created.pushLogs[created.pushLogs.length - 1].errorMessage).toMatch(/[\u4e00-\u9fff]/);
+      expect(created.pushLogs[created.pushLogs.length - 1].errorMessage).toMatch(NO_ENGLISH);
+    }
+  });
+
+  it('通道抛出的是中文业务提示（脱敏未生效、签名失败等）→ 失败原因照带这句', async () => {
+    const failing = Object.assign(new MockChannel(), {
+      dispatch: async () => { throw new Error('签名失败：管理方证书私钥不可用'); },
+    });
+    const { svc, created } = makeSvc({ mockChannel: failing });
+    const hash = (await svc.preview({ itemIds: ['announcement:a1'] })).items[0].payloadHash;
+    await svc.dispatch({
+      channel: 'mock', itemIds: ['announcement:a1'], payloadHashes: [{ itemId: 'announcement:a1', payloadHash: hash }],
+    }, 'u1');
+    expect(created.pushLogs[created.pushLogs.length - 1].errorMessage).toBe('签名失败：管理方证书私钥不可用');
   });
 });

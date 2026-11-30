@@ -40,16 +40,18 @@ export function LiveStatusBoard({ connection, lastEventAt, onReconnect, aggregat
     connection === 'connected' ? 'var(--success)' :
     connection === 'reconnecting' ? 'var(--warning)' : 'var(--danger)';
 
+  // 三态用语与供应商聊天面板、开标大厅、开评标交流抽屉统一（2026-11-30 文案裁定）；
+  // 悬浮说明沿用评标页横幅的两句话，把后果说出来
   const label =
     connection === 'connected' ? '实时' :
-    connection === 'reconnecting' ? '重连中' : '已断开';
+    connection === 'reconnecting' ? '正在重连…' : '已断开';
 
   const tooltip =
     connection === 'connected'
       ? `实时连接 · 最近事件 ${lastEventAt ? new Date(lastEventAt).toLocaleTimeString('zh-CN') : '—'}`
       : connection === 'reconnecting'
-      ? '重连中…'
-      : '连接已断开';
+      ? '实时连接中断，正在重连…'
+      : '实时连接已断开，数据可能不是最新，点此重连';
 
   return (
     <div className="relative flex items-center gap-2.5">

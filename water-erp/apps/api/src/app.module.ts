@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD, APP_FILTER } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
@@ -62,6 +62,8 @@ import { SystemConfigModule } from './system-config/system-config.module';
 import { BadgeModule } from './badge/badge.module';
 import { AppController } from './app.controller';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { requestContextMiddleware } from './logging/request-context.middleware';
+import { RequestMetaGuard } from './logging/request-meta.guard';
 
 @Module({
   imports: [
@@ -130,6 +132,10 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
   ],
     controllers: [AppController],
   providers: [
+    // 请求元信息守卫：恒放行、不是鉴权守卫——一进来就把「控制器.方法、路由模式、中文动作」
+    // 挂到请求上，让后面的守卫抛 401/403 时日志完成行也写得出这条请求在做什么。必须排
+    // providers 最前，先于一切守卫执行。
+    { provide: APP_GUARD, useClass: RequestMetaGuard },
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: PortRouteGuard },
@@ -139,4 +145,12 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
     { provide: APP_GUARD, useClass: PairingScopeGuard },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    // 写 '/'：Nest 拼上全局前缀后落到 Express 的挂载面是 /api/，同时覆盖裸 /api、/api/ 与更深路径，
+    // 每个请求只进一次。别的写法都漏裸 /api（app.controller 的 @Get() 同时服务 /api 与 /api/）：
+    // '{*splat}' 落成 /api/{*splat}；'*' 会被 Nest 的 LegacyRouteConverter 自动转换并打一条警告，
+    // 转换后同样要 /api/ 之后还有一段才命中。也别写两条，中间件会每请求跑两遍。
+    consumer.apply(requestContextMiddleware).forRoutes('/');
+  }
+}

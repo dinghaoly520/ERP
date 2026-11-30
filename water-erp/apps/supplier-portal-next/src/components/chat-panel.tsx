@@ -217,10 +217,15 @@ export function ChatPanel({ projectId, supplierId, supplierName: _supplierName, 
             <button type="button" className={`cp-tab${tab === "PRIVATE" ? " on" : ""}`} onClick={() => switchTab("PRIVATE")}>与主持人私聊</button>
             {privateUnread > 0 && <span className="cp-badge">{privateUnread > 99 ? "99+" : privateUnread}</span>}
           </span>
-          {/* R10：连接态徽标；断开时给手动重连入口 */}
-          <span className={`conn conn-${connection}`}>
+          {/* R10：连接态徽标；断开时给手动重连入口。
+              三态用语与开评标交流抽屉、开标大厅、专家实时状态条统一（2026-11-30 文案裁定），
+              悬浮说明沿用专家评标页横幅的两句话，把后果说出来 */}
+          <span
+            className={`conn conn-${connection}`}
+            title={connection === "reconnecting" ? "实时连接中断，正在重连…" : connection === "disconnected" ? "实时连接已断开，显示的可能不是最新消息，请点「重连」" : undefined}
+          >
             <span className="conn-dot" />
-            {connection === "connected" ? "实时已连" : connection === "reconnecting" ? "重连中…" : "已断开"}
+            {connection === "connected" ? "实时" : connection === "reconnecting" ? "正在重连…" : "已断开"}
             {connection === "disconnected" && (
               <button type="button" className="cp-reconnect" onClick={reconnectNow}>重连</button>
             )}

@@ -2253,7 +2253,7 @@ export class ExpertAdminService {
     const sameSlot = recent.find((e) => (e.projectId ?? null) === (dto.projectId ?? null));
     if (!sameSlot && recent.length > 0 && !reevalAllowed(actor?.role, dto.reviewReason)) {
       throw new BadRequestException({
-        error: '7 天内已评价过该专家，再次评价须填写复评事由（或由 leader/admin 发起）',
+        error: '7 天内已评价过该专家，再次评价须填写复评事由（或由领导、管理员发起）',
         code: 'EVALUATION_TOO_FREQUENT',
       });
     }
@@ -3274,11 +3274,13 @@ export class ExpertAdminService {
   /* AI 深化能力（OCR 录入 / 风险预警 / 抽取复盘，均带规则兜底降级） */
 
   /** 资质 OCR 自动录入：识别证书/证件图片 → LLM 结构化 → 返回表单字段供前端回填。
-   *  OCR 服务不可用时抛 503 友好提示；LLM 不可用时返回原始识别文本（降级）。 */
+   *  OCR 服务不可用时抛 503 友好提示；LLM 不可用时返回原始识别文本（降级）。
+   *  这句报错会原样出现在「录入专家」弹窗里，只能说操作人做得到的事（2026-11-30 文案裁定）。 */
   async ocrIntake(imageBase64: string, mimeType = 'image/jpeg', filename = 'cert.jpg') {
     if (!imageBase64) throw new BadRequestException({ error: '请提供证件图片', code: 'NO_IMAGE' });
     if (!(await this.ocr.isAvailable())) {
-      throw new ServiceUnavailableException({ error: 'OCR 服务不可用，请启动 OCR 微服务（pnpm dev:ocr）或手动填写', code: 'OCR_UNAVAILABLE' });
+      // isAvailable=false 只说明各副本的健康检查都没通过（停了、连不上或响应慢），不一定是「没启动」
+      throw new ServiceUnavailableException({ error: '文字识别服务暂时不可用，请手动填写或稍后重试', code: 'OCR_UNAVAILABLE' });
     }
     const buffer = Buffer.from(imageBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
     let text = '';

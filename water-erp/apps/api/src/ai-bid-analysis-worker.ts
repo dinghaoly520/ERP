@@ -5,11 +5,17 @@ import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 import { AiBidAnalysisWorkerModule } from './ai-bid-analysis-worker.module';
+import { createAppLogger, redirectConsoleToLogger } from './logging/app-logger';
 
 async function bootstrap() {
+  // 与主进程同款：统一行格式日志器 + 裸 console.* 接管
+  const appLogger = createAppLogger('ai-worker');
+  Logger.overrideLogger(appLogger);
+  redirectConsoleToLogger();
   const logger = new Logger('AiBidAnalysisWorker');
   const app = await NestFactory.createApplicationContext(
     AiBidAnalysisWorkerModule,
+    { logger: appLogger },
   );
   logger.log('AI 投标分析 worker 已启动（消费 tender/bidder 队列）');
 

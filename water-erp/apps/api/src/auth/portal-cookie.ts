@@ -76,8 +76,9 @@ const HOSTNAME_PORTAL: Partial<Record<AppName, string>> = {
  * 再按域名家族子域反查（生产 *.scsfjt.com 无端口，2026-11-09），均失败返回 undefined。
  *
  * 域名子域回退镜像 WS 握手 `portalFromHandshake` 的同款收口。触发场景：门户页
- * `<a href="/api/...">` 直链下载/预览（next.config rewrites 与门户 nginx 反代均不注入
- * X-Portal，浏览器 GET 导航不带 Origin、仅无端口 Referer）——无此回退则取不到
+ * `<a href="/api/...">` 直链下载/预览（门户 nginx 反代不注入 X-Portal，浏览器 GET 导航不带
+ * Origin、仅无端口 Referer；端口/IP 模式下四个门户自己的转发会补上，见各门户 src/lib/api-forward.ts）
+ * ——无此回退则取不到
  * 按门户命名的 cookie、回退旧版 token → 401「未登录或登录已过期」
  * （2026-11-09 生产实录：专家门户「标书获取」预览谈判采购文件）。
  * 安全口径与 WS 端一致：门户值仅作 cookie 名选择器（伪造只能选用自己浏览器里

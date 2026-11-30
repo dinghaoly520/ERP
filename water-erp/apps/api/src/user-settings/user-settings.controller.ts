@@ -6,6 +6,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { UserSettingsService } from './user-settings.service';
 import { UpdateUserSettingsDto } from './dto/update-user-settings.dto';
 import { AuditService } from '../audit/audit.service';
+import { ApiOperation } from '@nestjs/swagger';
 
 @Controller('user-settings')
 @Roles(...AUTHENTICATED_ROLES)
@@ -16,11 +17,13 @@ export class UserSettingsController {
   ) {}
 
   @Get()
+  @ApiOperation({ summary: '获取用户设置' })
   async getSettings(@CurrentUser() user: AuthenticatedUser) {
     return this.userSettings.getOrCreateSettings(user.sub);
   }
 
   @Patch()
+  @ApiOperation({ summary: '更新用户设置' })
   async updateSettings(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UpdateUserSettingsDto,
