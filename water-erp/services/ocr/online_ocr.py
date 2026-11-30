@@ -104,6 +104,15 @@ class DegradeState:
         self.full_concurrency = full
         self.degraded_concurrency = degraded
 
+    @staticmethod
+    def now_ms() -> float:
+        """状态机的时间基准：单调时钟、毫秒（与 recover_ms 同单位）。
+
+        record_failure 的缺省时间戳与 try_recover 的入参必须出自这里——拿 time.monotonic()（秒）当入参，
+        冷却会差一千倍（5 分钟变成 83 小时）。
+        """
+        return time.monotonic() * 1000
+
     def effective_concurrency(self) -> int:
         if self.level == "full":
             return self.full_concurrency
@@ -131,7 +140,7 @@ class DegradeState:
 
     def record_failure(self, kind: FailureKind, now: Optional[float] = None) -> None:
         """记一次失败：先结算上一次升档的成败，刷新 last_failure_at（不降档时也刷新——冷却从最近一次失败起算），再降一档。"""
-        now = time.monotonic() if now is None else now
+        now = self.now_ms() if now is None else now
         self._settle_last_recovery_on_failure(now)
         self.last_failure_at = now
         if self.level == "local":

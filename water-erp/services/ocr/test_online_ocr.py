@@ -341,6 +341,18 @@ class DegradeStateTest(unittest.TestCase):
         state.record_failure("unavailable")
         self.assertGreaterEqual(state.last_failure_at, before)
 
+    def test_real_clock_recovers_after_cooldown(self):
+        # 状态机的时间基准是毫秒（与 recover_ms 同单位）：record_failure 的缺省时间戳与 try_recover 的入参
+        # 必须出自同一个时钟。拿 time.monotonic()（秒）当入参，冷却会差一千倍（5 分钟变成 83 小时）——
+        # 上面各条用例喂的都是合成的毫秒时刻，只有这条走真时钟（main.py 就是真时钟的调用方）。
+        state = DegradeState(recover_ms=50)
+        state.record_failure("unavailable")
+        self.assertFalse(state.try_recover(state.now_ms()), "冷却未满：不升档")
+        self.assertEqual(state.level, "degraded")
+        time.sleep(0.08)
+        self.assertTrue(state.try_recover(state.now_ms()))
+        self.assertEqual(state.level, "full")
+
     def test_inflight_counter_increment_decrement_and_floor(self):
         state = DegradeState()
         state.begin_upload()
