@@ -2012,7 +2012,7 @@ Expected: 这一次提交只含 `CLAUDE.md`。
 
 三条都是只读查询，部署前后各跑一次（表名、列名按 Prisma 模型默认，带引号）：
 
-部署面：本处只改 API——前端零改动、没有迁移、没有脚本。ai-bid worker 不调用这些代码（`file-content-policy.ts` 只是追加了导出），按惯例与 API 镜像一并重建即可。
+部署面：本处只改 API——前端零改动、没有脚本。ai-bid worker 不调用这些代码（`file-content-policy.ts` 只是追加了导出），按惯例与 API 镜像一并重建即可。**2026-11-30 起多了一条迁移**（用户裁定加的唯一约束，`20261130210000_announcement_attachment_fileasset_id_unique`）：先跑下面的核对、③ 为 0，再 `prisma migrate deploy`，然后换 API 镜像——migrate 先于 recreate api+ai-worker。③ 不为 0 时迁移在建索引这一步失败、整次 deploy 中止（不会删任何行）；先在管理页把多余的挂载删掉（只解挂，不动文件）再部署。
 
 ```sql
 -- ① 已挂载的公告附件按文件类目分组。announcement 之外的行是修复前挂进来的共享型——修复后删除时只解挂，要不要主动下架由业务定
@@ -2024,7 +2024,7 @@ GROUP BY 1 ORDER BY 2 DESC;
 SELECT count(*) FROM "AnnouncementAttachment" aa JOIN "FileAsset" fa ON fa."id" = aa."fileAssetId"
 WHERE fa."mimeType" IN ('text/html', 'image/svg+xml', 'text/xml', 'application/xml', 'application/xhtml+xml');
 
--- ③ 同一个文件记录挂了多条公告。不为 0 说明存量里已有共享挂载（删除时只解挂，不影响使用）
+-- ③ 同一个文件记录挂了多条公告。**2026-11-30 起部署前必须为 0**：不为 0 时唯一约束的迁移建索引失败、整次 migrate deploy 中止——先在管理页解挂（只解挂，不动文件）再部署
 SELECT count(*) FROM (
   SELECT aa."fileAssetId" FROM "AnnouncementAttachment" aa GROUP BY 1 HAVING count(*) > 1
 ) t;
@@ -2046,9 +2046,9 @@ SELECT count(*) FROM (
 
 ## 留给用户裁定
 
-1. **`POST /announcements/:id/attachments/from-object` 要不要下线。** 自 2026-11-05（`eb79cd69d` 删掉工作台里唯一的调用）起没有任何前端调用方；设计选择加固保留，本计划照做。它出现在第三方测试交底附件的 API 清单与报价附录里——下线要同步改文档，所以留给用户定。
+1. **`POST /announcements/:id/attachments/from-object` 要不要下线。** 自 2026-11-05（`eb79cd69d` 删掉工作台里唯一的调用）起没有任何前端调用方；设计选择加固保留，本计划照做。它出现在第三方测试交底附件的 API 清单与报价附录里——下线要同步改文档，所以留给用户定。**2026-11-30 用户裁定：下线，已落地**（计划 `docs/superpowers/plans/2026-11-30-audit-batch1-05b-rulings.md`）；两份定稿快照未改，缘由记在那份计划的「执行记录」。
 2. **存量非公告类目的挂载怎么处置。** 修复后在管理页删除它们只解挂，源文件不受影响，可以放心下架；是否主动清理由业务定（上线前核对 ① 给出数量）。
-3. **要不要给 `AnnouncementAttachment.fileAssetId` 加唯一约束。** 挂载闸是先查后建，同一个人并发把同一个文件记录挂到两条公告在理论上仍可能（设计定了不写迁移，本计划没加）。以上线前核对 ③ 为 0 为前提，要加的话另出一处。
+3. **要不要给 `AnnouncementAttachment.fileAssetId` 加唯一约束。** 挂载闸是先查后建，同一个人并发把同一个文件记录挂到两条公告在理论上仍可能（设计定了不写迁移，本计划没加）。以上线前核对 ③ 为 0 为前提，要加的话另出一处。**2026-11-30 用户裁定：加，已落地**（计划 `docs/superpowers/plans/2026-11-30-audit-batch1-05b-rulings.md`，迁移 `20261130210000_announcement_attachment_fileasset_id_unique`）。核对 ③ 从此是部署的硬前提——见「上线前只读核对」。
 
 ## 已知残留（不在本处）
 
@@ -2181,5 +2181,5 @@ e2e 两轮后照旧查隔离库与 e2e 桶，无残留；主工作区 `.env` 未
 - **页面走查（只读）**：:4001 在合回后自动重启（16:46:15），:3002/:3004/:3005 全项 42/42 通过——:3002 列表 21 条与 7 个详情全部是白名单形状（在投 16 键、标题壳 17 键且 metadata 只有 projectCode/deadline、页面是提示页无附件区）、附件下载 PDF 内联带 nosniff、长度与对象实际大小一致、点按钮另存文件完整；:3004 公告中心 5 条全白名单带 visibility、详情同投影；:3005 管理端仍是整行、附件列表照常。护栏 0 写请求、控制台 0 报错、无 5xx。唯一走不到的一项：:3004 点附件下载——测试账号（四川省通信产业服务）所在公司没有带附件的在投公告，如实报告。两个账号走完即登出。
 - **清理**：worktree 与分支已删。
 - **不推送**：main 领先 origin/main 20 个提交（含别的会话的 9 个与本处的 11 个）。
-- 「留给用户裁定」三条仍待定（from-object 是否下线、存量非公告类目挂载处置、fileAssetId 唯一约束）；上线前核对 ① 非 0 必须处理。
+- 「留给用户裁定」三条仍待定（from-object 是否下线、存量非公告类目挂载处置、fileAssetId 唯一约束）；上线前核对 ① 非 0 必须处理。（同日晚更新：第 1、3 条已由用户裁定并落地，见 `docs/superpowers/plans/2026-11-30-audit-batch1-05b-rulings.md`；仍待定的只剩第 2 条。上线前核对 ① 非 0 必须处理；③ 不为 0 时那条迁移会失败。）
 
