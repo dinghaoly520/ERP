@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { apiLoopbackOrigin } from '@water-erp/config';
+import { upstreamFailureDetail, upstreamFailureMessage } from './lib/upstream-failure';
 
 const AUTH_COOKIE_NAME = 'token_web';
 
@@ -180,7 +181,8 @@ export async function proxy(request: NextRequest) {
       });
     } catch (err) {
       // 分型报真实原因（2026-10-30 用户裁定：不允许「后端服务未启动」假错误直抛）——
-      // 超时（AbortError）≠ 后端未启动；传输层失败报底层信息供定位
+      // 超时（AbortError）≠ 后端未启动；传输层失败按「连不上 / 其余」用中文分型，底层原因进日志。
+      // 回给页面的不拼原始报错（fetch failed 之类是英文，2026-11-30 漏点 2）。
       const isTimeout = err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
       if (isTimeout) {
         return new NextResponse(
@@ -192,10 +194,9 @@ export async function proxy(request: NextRequest) {
           { status: 504, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      const detail = err instanceof Error ? err.message : String(err);
-      console.error(`[proxy] upstream 失败 ${request.method} ${targetUrl}:`, detail);
+      console.error(`[proxy] upstream 失败 ${request.method} ${targetUrl}:`, upstreamFailureDetail(err));
       return new NextResponse(
-        JSON.stringify({ statusCode: 502, code: 'PROXY_ERROR', error: `后端请求失败：${detail}` }),
+        JSON.stringify({ statusCode: 502, code: 'PROXY_ERROR', error: upstreamFailureMessage(err) }),
         { status: 502, headers: { 'Content-Type': 'application/json' } },
       );
     }
