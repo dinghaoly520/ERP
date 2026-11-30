@@ -27,6 +27,7 @@ describe('国资监管数据提取接口 (e2e)', () => {
   const SCOPE = `e2e-sasac-scope-${ts}`;
   const NONE_SCOPE = `e2e-sasac-none-${ts}`;
   let credentialBackup: Array<{ id: string; appKey: string; appSecretEnc: string; createdAt: Date; createdBy: string | null; lastUsedAt: Date | null }> = [];
+  let backupCaptured = false; // 备份查询真正成功才置 true——afterAll 只在此时才允许动凭证表
   let appKey = '';
   let appSecret = '';
 
@@ -52,20 +53,32 @@ describe('国资监管数据提取接口 (e2e)', () => {
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     await app.init();
     prisma = app.get(PrismaService);
+    // 凭证备份是 beforeAll 的首条 DB 语句：之后的任何失败（建用户/登录抛错）都已持有备份，
+    // afterAll 的还原才有的可还；备份未取到则绝不动凭证表
+    credentialBackup = await prisma.sasacOpenCredential.findMany();
+    backupCaptured = true;
     await prisma.user.create({ data: { username: ADMIN, role: 'admin', isActive: true, passwordHash: hashSync(PASSWORD, 10), displayName: 'e2e-国资监管' } });
     cookie = await loginAs(app, ADMIN, PASSWORD);
-    credentialBackup = await prisma.sasacOpenCredential.findMany();
   }, 60_000);
 
   afterAll(async () => {
-    await prisma.sasacPublishedSnapshot.deleteMany({ where: { scopeKey: { in: [SCOPE, NONE_SCOPE] } } });
-    // 无签名请求的日志行 appKey 为空串，且开发者本机手工调试留下的行同样 appKey=''——
-    // 不能按 appKey='' 全删，只清本轮时间窗内、appKey 命中本次凭证或空串的行
-    await prisma.sasacOpenAccessLog.deleteMany({ where: { appKey: { in: [appKey, ''] }, createdAt: { gte: startedAt } } });
-    await prisma.sasacOpenCredential.deleteMany({});
-    if (credentialBackup.length > 0) await prisma.sasacOpenCredential.createMany({ data: credentialBackup });
-    await prisma.user.deleteMany({ where: { username: ADMIN } }).catch(() => undefined);
-    await app.close();
+    try {
+      await prisma.sasacPublishedSnapshot.deleteMany({ where: { scopeKey: { in: [SCOPE, NONE_SCOPE] } } });
+      // 无签名请求的日志行 appKey 为空串，且开发者本机手工调试留下的行同样 appKey=''——
+      // 不能按 appKey='' 全删，只清本轮时间窗内、appKey 命中本次凭证或空串的行
+      await prisma.sasacOpenAccessLog.deleteMany({ where: { appKey: { in: [appKey, ''] }, createdAt: { gte: startedAt } } });
+      await prisma.user.deleteMany({ where: { username: ADMIN } }).catch(() => undefined);
+    } finally {
+      try {
+        // 凭证还原不依赖上面清理是否成功；只在备份确实取到时执行——否则只删不还等于清空开发者凭证
+        if (backupCaptured) {
+          await prisma.sasacOpenCredential.deleteMany({});
+          if (credentialBackup.length > 0) await prisma.sasacOpenCredential.createMany({ data: credentialBackup });
+        }
+      } finally {
+        await app?.close();
+      }
+    }
   });
 
   it('无签名 → 401 SASAC_AUTH_FAILED', async () => {
