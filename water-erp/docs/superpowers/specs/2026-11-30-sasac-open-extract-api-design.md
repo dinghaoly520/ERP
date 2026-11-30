@@ -76,7 +76,7 @@ model SasacOpenAccessLog {
 
 | 方法 路径 | 入 | 出 |
 |---|---|---|
-| `POST /api/sasac/publish/check` | `{ companyId?: string, projects: Row[], suppliers: Row[], orgTree: Row[] }` | `{ incompleteCount, incomplete: Array<{ table, rowName, field, label, reason }>, counts: { projects, suppliers, orgTree } }` |
+| `POST /api/sasac/publish/check` | `{ companyId?: string, projects: Row[], suppliers: Row[], orgTree: Row[] }` | `{ incompleteCount, incomplete: Array<{ table, rowName, field, label, reason }>（最多 500 条，总数以 incompleteCount 为准）, counts: { projects, suppliers, orgTree } }` |
 | `POST /api/sasac/publish` | 同上 + `confirmIncomplete?: boolean` | `{ version, publishedAt, incompleteCount }` |
 | `GET /api/sasac/publish/latest?companyId=` | — | `{ version, publishedAt, publishedByName, incompleteCount, counts } \| null` |
 | `GET /api/sasac/config` | — | `{ baseUrl }` |
