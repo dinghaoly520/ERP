@@ -2983,6 +2983,40 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 }
 .lp-query__correct:hover { color: var(--brand-deep, oklch(0.42 0.16 258)); }
 
+/* 撤销申请（2026-11-30 用户裁定：入口在进度查询）：中性胶囊与催促并排；内联验证表单（手机号 → 验证码） */
+.lp-query__withdraw { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.lp-query__withdraw-btn,
+.lp-query__withdraw-confirm {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  min-height: 32px; padding: 0 14px; border: none; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 12px; font-weight: 700;
+  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease), color 0.2s var(--ease);
+}
+.lp-query__withdraw-btn {
+  color: oklch(0.45 0.03 258);
+  background: oklch(0.97 0.008 252);
+  box-shadow: 2px 2px 5px oklch(0.55 0.03 258 / 0.12), -2px -2px 5px oklch(1 0 0 / 0.85), inset 0 0 0 1px oklch(0.55 0.03 258 / 0.18);
+}
+.lp-query__withdraw-btn:hover { transform: translateY(-1px); color: oklch(0.42 0.1 27); box-shadow: 2px 2px 5px oklch(0.55 0.03 258 / 0.14), -2px -2px 5px oklch(1 0 0 / 0.9), inset 0 0 0 1px oklch(0.55 0.12 27 / 0.35); }
+.lp-query__withdraw-btn:active { transform: none; box-shadow: inset 2px 2px 5px oklch(0.55 0.03 258 / 0.14), inset -1px -1px 3px oklch(1 0 0 / 0.25); }
+.lp-query__withdraw-count { font-size: 12px; color: var(--muted); }
+.lp-query__withdraw-form {
+  flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px 12px; border-radius: 12px;
+  background: oklch(0.98 0.008 252);
+  box-shadow: inset 2px 2px 5px oklch(0.55 0.03 258 / 0.08), inset -2px -2px 5px oklch(1 0 0 / 0.8);
+}
+.lp-query__withdraw-form p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.lp-query__withdraw-form .lp-query-input { height: 36px; font-size: 13px; }
+.lp-query__withdraw-code { max-width: 140px; }
+.lp-query__withdraw-confirm {
+  min-height: 36px; border-radius: 10px; color: #fff;
+  background: oklch(0.55 0.19 27); /* 暖红——不可逆动作语义，与催促的暖橙同族加深 */
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.3), 2px 2px 5px oklch(0.4 0.12 27 / 0.25), -1px -1px 3px oklch(1 0 0 / 0.5);
+}
+.lp-query__withdraw-confirm:hover:not(:disabled) { transform: translateY(-1px); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.35), 3px 3px 8px oklch(0.4 0.12 27 / 0.3), -2px -2px 5px oklch(1 0 0 / 0.55); }
+.lp-query__withdraw-confirm:active:not(:disabled) { transform: none; box-shadow: inset 2px 2px 5px oklch(0.35 0.12 27 / 0.4), inset -1px -1px 3px oklch(1 0 0 / 0.25); }
+.lp-query__withdraw-confirm:disabled { cursor: not-allowed; opacity: 0.55; }
+
 @media (prefers-reduced-motion: reduce) {
   .lp-card, .lp-head, .lp-field, .lp-primary, .lp-foot { animation: none; }
   .lp-card:hover, .lp-primary:hover, .lp-secondary:hover { transform: none; }

@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import { toast } from "sonner";
@@ -227,9 +228,9 @@ export default function RegisterPage() {
   const [creditCodeHitStatus, setCreditCodeHitStatus] = useState<string | null>(null);
   const [legalIdCardDuplicate, setLegalIdCardDuplicate] = useState(false);
   const [phoneDuplicate, setPhoneDuplicate] = useState(false); // 注册手机号失焦查重（2026-10-16）
-  // 退回补正 / 驳回重注册 / 撤销申请 检测（2026-10-14 / 2026-11-25）：公司名失焦查公开状态——
+  // 退回补正 / 驳回重注册 / 撤回壳回填 检测（2026-10-14 / 2026-11-25）：公司名失焦查公开状态——
   // RETURNED→横幅引导进入补正（主联系人短信验证→回填→原位重提）；REJECTED→提示可正常重注册（后端壳重开）；
-  // PENDING→审核中（可撤销申请）；WITHDRAWN→已撤回（可加载撤回前数据重报）
+  // PENDING→审核中提示（撤销入口在登录页进度查询，2026-11-30 用户裁定）；WITHDRAWN→已撤回（可加载撤回前数据重报）
   const [correction, setCorrection] = useState<{
     status: "RETURNED" | "REJECTED" | "PENDING" | "WITHDRAWN" | null;
     reason?: string;
@@ -245,12 +246,13 @@ export default function RegisterPage() {
   const [correctionSending, setCorrectionSending] = useState(false);
   const [correctionCooldown, setCorrectionCooldown] = useState(0);
   const [correctionLoading, setCorrectionLoading] = useState(false);
-  // 撤销申请小流（2026-11-25）：发码→输码→确认撤回；WITHDRAWN 态复用同一验证链路回填撤回前数据
+  // 撤回壳回填小流：填注册手机号→发码→输码→验证并回填（与登录页撤销申请共用发码端点，手机号须与主联系人一致）
   const [withdrawCode, setWithdrawCode] = useState("");
+  const [withdrawPhone, setWithdrawPhone] = useState("");
   const [withdrawSending, setWithdrawSending] = useState(false);
   const [withdrawCooldown, setWithdrawCooldown] = useState(0);
   const [withdrawLoading, setWithdrawLoading] = useState(false);
-  const [withdrawConfirming, setWithdrawConfirming] = useState(false);
+  const [withdrawFormOpen, setWithdrawFormOpen] = useState(false);
   // 撤回壳回填会话激活（回填后查重必命中自身撤回壳行，豁免同补正）
   const inWithdrawReload = correction.status === "WITHDRAWN" && !!correction.withdrawToken;
 
@@ -544,15 +546,19 @@ export default function RegisterPage() {
     }
   }
 
-  /* 供应商撤销申请（2026-11-25 spec）：审核中/补正中可自撤（限 3 次，跨轮累计）；已撤回壳凭信用代码回填重报 */
+  /* 撤回壳回填发码（2026-11-25 spec / 2026-11-30 修订）：撤销申请入口已迁至登录页进度查询；
+     此处只服务已撤回壳的数据回填——供应商填注册手机号，与主联系人一致才发码 */
   async function startWithdrawCode() {
     if (!correction.name || !correction.creditCode) { toast.warning("请先填写完整的公司名称与统一社会信用代码"); return; }
+    const phone = withdrawPhone.trim();
+    if (!/^1[3-9]\d{9}$/.test(phone)) { toast.warning("请输入注册时的 11 位手机号"); return; }
     setWithdrawSending(true);
     try {
-      const res = await authApi.requestWithdraw(correction.name, correction.creditCode);
-      if (!res.maskedPhone) { toast.error("未找到对应的注册申请，请核对公司名称与信用代码"); return; }
+      const res = await authApi.requestWithdraw(correction.name, correction.creditCode, phone);
+      // 不符/未命中同形返回（防枚举主联系人手机号），提示不区分是哪一种
+      if (!res.maskedPhone) { toast.error("手机号与申请主联系人不一致，或未找到对应的申请，请核对后重试"); return; }
       setCorrection((c) => ({ ...c, withdrawMaskedPhone: res.maskedPhone }));
-      toast.success("验证码已发送至主联系人手机号");
+      toast.success("验证码已发送至注册时的手机号");
       setWithdrawCooldown(60);
       const timer = setInterval(() => {
         setWithdrawCooldown((n) => { if (n <= 1) { clearInterval(timer); return 0; } return n - 1; });
@@ -561,25 +567,6 @@ export default function RegisterPage() {
       toast.error(getErrorMessage(e, "验证码发送失败"));
     } finally {
       setWithdrawSending(false);
-    }
-  }
-
-  async function confirmWithdraw() {
-    if (!correction.name || !correction.creditCode) return;
-    setWithdrawLoading(true);
-    try {
-      const v = await authApi.verifyWithdraw(correction.name, correction.creditCode, withdrawCode.trim());
-      await authApi.submitWithdraw(v.withdrawToken, correction.name, correction.creditCode);
-      toast.success("申请已撤回，本次申请作废；可重新填报提交");
-      setCorrection({ status: null });
-      setWithdrawConfirming(false);
-      setWithdrawCode("");
-      // 重新检测 → 横幅转「已撤回」态（展示重新申请/回填引导）
-      setTimeout(() => { void checkNameForCorrection(); }, 0);
-    } catch (e) {
-      toast.error(getErrorMessage(e, "撤回失败，请核对验证码"));
-    } finally {
-      setWithdrawLoading(false);
     }
   }
 
@@ -1128,37 +1115,18 @@ export default function RegisterPage() {
               <p>可继续正常注册，提交时将重新建档。</p>
             </div>
           )}
-          {/* 撤销申请（2026-11-25）：审核中/补正中可自撤（限 3 次，跨轮累计） */}
+          {/* 审核中提示（2026-11-30）：撤销申请入口在登录页「查询审核进度」（须填注册手机号 + 短信验证码确认本人） */}
           {(correction.status === "PENDING" || correction.status === "RETURNED") && (
             <div className="reg-correction-banner" role="status">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  {correction.status === "PENDING" ? "您的申请正在审核中。" : "您的申请处于退回补正中。"}
-                  不想继续本次申请？可撤销后重新填报。
-                  {typeof correction.withdrawCount === "number" && <span className="opacity-70">（已撤回 {correction.withdrawCount}/{SUPPLIER_WITHDRAW_LIMIT}）</span>}
-                </span>
-                {(correction.withdrawCount ?? 0) < SUPPLIER_WITHDRAW_LIMIT && (
-                  <button type="button" className="neu-btn-xs" onClick={() => setWithdrawConfirming((v) => !v)}>撤销申请</button>
-                )}
-              </div>
-              {withdrawConfirming && (correction.withdrawCount ?? 0) < SUPPLIER_WITHDRAW_LIMIT && (
-                <div className="reg-correction-verify">
-                  {correction.withdrawMaskedPhone
-                    ? <span className="text-xs opacity-80">验证码已发送至 {correction.withdrawMaskedPhone}</span>
-                    : <button type="button" className="neu-btn-xs" disabled={withdrawSending || withdrawCooldown > 0} onClick={() => void startWithdrawCode()}>
-                        {withdrawSending ? "发送中…" : withdrawCooldown > 0 ? `重新发送（${withdrawCooldown}s）` : "发送验证码"}
-                      </button>}
-                  <input value={withdrawCode} onChange={(e) => setWithdrawCode(e.target.value)} maxLength={6}
-                    placeholder="6 位验证码" inputMode="numeric" aria-label="撤销申请验证码"
-                    className="reg-inp rounded-[10px] border border-[color-mix(in_oklch,var(--foreground)_10%,transparent)] bg-[var(--surface)] px-2 py-1 text-[13px] outline-none focus:border-[var(--accent)]" />
-                  <button type="button" disabled={withdrawLoading || withdrawCode.trim().length !== 6}
-                    className="neu-btn-xs is-danger" onClick={() => void confirmWithdraw()}>确认撤回</button>
-                  <span className="text-[11px] opacity-70">撤回后本次申请作废，可重新填报提交（累计限 {SUPPLIER_WITHDRAW_LIMIT} 次）</span>
-                </div>
-              )}
+              <span>
+                {correction.status === "PENDING" ? "您的申请正在审核中。" : "您的申请处于退回补正中。"}
+                不想继续本次申请？请到
+                <Link href="/login" className="mx-1 underline underline-offset-2">登录页「查询审核进度」</Link>
+                中撤销后重新填报。
+              </span>
             </div>
           )}
-          {/* 已撤回：重新申请引导 + 凭信用代码回填撤回前数据 */}
+          {/* 已撤回：重新申请引导 + 填注册手机号验证后回填撤回前数据 */}
           {correction.status === "WITHDRAWN" && (
             <div className="reg-correction-banner" role="status">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1167,20 +1135,34 @@ export default function RegisterPage() {
                   {!correction.withdrawToken && "也可加载撤回前填写的数据，修改后提交。"}
                 </span>
                 {!correction.withdrawToken && (
-                  <button type="button" className="neu-btn-xs" disabled={withdrawSending || withdrawCooldown > 0} onClick={() => void startWithdrawCode()}>
-                    {withdrawSending ? "发送中…" : withdrawCooldown > 0 ? `重新发送（${withdrawCooldown}s）` : "加载之前填写的数据"}
+                  <button type="button" className="neu-btn-xs" aria-expanded={withdrawFormOpen} onClick={() => setWithdrawFormOpen((v) => !v)}>
+                    加载之前填写的数据
                   </button>
                 )}
               </div>
-              {!correction.withdrawToken && correction.withdrawMaskedPhone && (
+              {!correction.withdrawToken && withdrawFormOpen && (
                 <div className="reg-correction-verify">
-                  <span className="text-xs opacity-80">验证码已发送至 {correction.withdrawMaskedPhone}</span>
-                  <input value={withdrawCode} onChange={(e) => setWithdrawCode(e.target.value)} maxLength={6}
-                    placeholder="6 位验证码" inputMode="numeric" aria-label="回填验证码"
+                  <input value={withdrawPhone} maxLength={11} inputMode="tel" autoComplete="tel" disabled={!!correction.withdrawMaskedPhone}
+                    onChange={(e) => { setWithdrawPhone(e.target.value.replace(/\D/g, "")); setCorrection((c) => ({ ...c, withdrawMaskedPhone: undefined })); setWithdrawCode(""); }}
+                    placeholder="注册时的手机号" aria-label="注册时的手机号"
                     className="reg-inp rounded-[10px] border border-[color-mix(in_oklch,var(--foreground)_10%,transparent)] bg-[var(--surface)] px-2 py-1 text-[13px] outline-none focus:border-[var(--accent)]" />
-                  <button type="button" disabled={withdrawLoading || withdrawCode.trim().length !== 6}
-                    className="neu-btn-xs" onClick={() => void loadWithdrawDraft()}>验证并回填</button>
+                  <button type="button" className="neu-btn-xs" disabled={withdrawSending || withdrawCooldown > 0} onClick={() => void startWithdrawCode()}>
+                    {withdrawSending ? "发送中…" : withdrawCooldown > 0 ? `重新发送（${withdrawCooldown}s）` : correction.withdrawMaskedPhone ? "重新发送验证码" : "发送验证码"}
+                  </button>
+                  {correction.withdrawMaskedPhone && (
+                    <>
+                      <span className="text-xs opacity-80">验证码已发送至 {correction.withdrawMaskedPhone}</span>
+                      <input value={withdrawCode} onChange={(e) => setWithdrawCode(e.target.value)} maxLength={6}
+                        placeholder="6 位验证码" inputMode="numeric" aria-label="回填验证码"
+                        className="reg-inp rounded-[10px] border border-[color-mix(in_oklch,var(--foreground)_10%,transparent)] bg-[var(--surface)] px-2 py-1 text-[13px] outline-none focus:border-[var(--accent)]" />
+                      <button type="button" disabled={withdrawLoading || withdrawCode.trim().length !== 6}
+                        className="neu-btn-xs" onClick={() => void loadWithdrawDraft()}>验证并回填</button>
+                    </>
+                  )}
                 </div>
+              )}
+              {!correction.withdrawToken && !withdrawFormOpen && (
+                <span className="text-[11px] opacity-70">加载须验证注册时的手机号</span>
               )}
             </div>
           )}
