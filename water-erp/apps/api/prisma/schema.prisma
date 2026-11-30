@@ -3746,6 +3746,9 @@ model SasacPublishedSnapshot {
   projects        Json // 采购项目行（19 列）
   suppliers       Json // 供应商行（7 列）
   orgTree         Json // 组织结构树行（4 列；本次恒 []）
+  projectCount  Int @default(0) // 行数统计：版本列表/最新读取免解 JSON
+  supplierCount Int @default(0)
+  orgTreeCount  Int @default(0)
   incompleteCount Int // 发布时未完备项数（确认发布时 >0）
   publishedById   String?
   publishedByName String? // 操作人显示名快照

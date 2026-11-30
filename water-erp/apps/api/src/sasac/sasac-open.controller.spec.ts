@@ -79,4 +79,17 @@ describe('SasacOpenController', () => {
       appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/versions`, version: 3, rowCount: 2, statusCode: 200, durationMs: expect.any(Number),
     });
   });
+
+  it('companyId 重复出现（?companyId=a&companyId=b → Express 解析为数组）→ 只取首个，不把数组透传给服务层', async () => {
+    sasac.getSnapshot.mockResolvedValue(SNAP);
+    await ctl.extract(fakeReq(`${BASE}/extract`), ['co-a', 'co-b']);
+    await ctl.versions(fakeReq(`${BASE}/versions`), ['co-a', 'co-b']);
+    await ctl.byVersion(fakeReq(`${BASE}/versions/7`), '7', ['co-a', 'co-b']);
+    expect(sasac.getSnapshot.mock.calls.map((c) => c[0])).toEqual(['co-a', 'co-a']);
+    expect(sasac.listVersions).toHaveBeenCalledWith('co-a');
+    // 单值 / 缺省不受影响
+    await ctl.extract(fakeReq(`${BASE}/extract`), 'co-1');
+    await ctl.extract(fakeReq(`${BASE}/extract`), undefined);
+    expect(sasac.getSnapshot.mock.calls.slice(2).map((c) => c[0])).toEqual(['co-1', undefined]);
+  });
 });

@@ -68,14 +68,17 @@ export interface IncompleteItem {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TABLES: SasacTable[] = ['projects', 'suppliers', 'orgTree'];
 
-/** 行归一：只保留表格列（id / archived / steps / isTemporary 一并剥除）；非标量与 undefined → null。
+/** 行归一：只保留表格列（id / archived / steps / isTemporary 一并剥除）——比「剥内部字段」更严的白名单口径；
+ *  非标量与 undefined → null；字符串 trim 后入库，纯空白视为未填写 → null（接口说明「未填写的单元格为 null」）。
  *  入参用 object 而非 Record——控制器传入的是 DTO 类实例，类类型不可赋给 Record<string, unknown>。 */
 export function sanitizeRow(table: SasacTable, raw: object | null | undefined): SasacRow {
   const row: SasacRow = {};
   const src = raw as Record<string, unknown> | null | undefined;
   for (const f of SASAC_FIELDS[table]) {
     const v = src?.[f.key];
-    row[f.key] = typeof v === 'string' || typeof v === 'number' ? v : null;
+    if (typeof v === 'number') row[f.key] = v;
+    else if (typeof v === 'string') row[f.key] = v.trim() || null;
+    else row[f.key] = null;
   }
   return row;
 }

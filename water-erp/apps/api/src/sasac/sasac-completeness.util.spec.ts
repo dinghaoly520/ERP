@@ -57,4 +57,14 @@ describe('sasac-completeness.util', () => {
     expect(row.budgetAmount).toBeNull();
     expect(Object.keys(row)).toEqual(SASAC_FIELDS.projects.map((f) => f.key));
   });
+
+  it('sanitizeRow：纯空白 → null（接口说明「未填写的单元格为 null」）；非空字符串 trim 后入库；数值原样', () => {
+    const row = sanitizeRow('projects', { ...completeProject, contact: '  ', purchaserName: '  甲公司  ', category: '\t\n', budgetAmount: 1000000 });
+    expect(row.contact).toBeNull();
+    expect(row.purchaserName).toBe('甲公司');
+    expect(row.category).toBeNull();
+    expect(row.budgetAmount).toBe(1000000);
+    // 完备性判定口径不变：空白归 null 后仍判 empty（原空白串同样判 empty）
+    expect(checkCompleteness({ ...none, projects: [row] }).map((x) => [x.field, x.reason])).toEqual([['contact', 'empty'], ['category', 'empty']]);
+  });
 });

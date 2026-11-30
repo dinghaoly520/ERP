@@ -5,6 +5,9 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { SasacService } from './sasac.service';
 import { SasacPublishConfirmDto, SasacPublishDto } from './dto/sasac.dto';
 
+/** 同名查询参数出现多次时 Express 解析为数组（?companyId=a&companyId=b）——只取首个，避免下游 .trim() 撞数组 500 */
+const first = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
+
 /** 国资监管数据发布管理端（2026-11-30 spec §4）——仅管理员（与数据提取端点同口径） */
 @Controller('sasac')
 @Roles('admin')
@@ -22,8 +25,8 @@ export class SasacPublishController {
   }
 
   @Get('publish/latest')
-  latest(@Query('companyId') companyId?: string) {
-    return this.sasac.latest(companyId);
+  latest(@Query('companyId') companyId?: string | string[]) {
+    return this.sasac.latest(first(companyId));
   }
 
   @Get('config')
@@ -42,7 +45,8 @@ export class SasacPublishController {
   }
 
   @Get('access-logs')
-  accessLogs(@Query('limit') limit?: string) {
-    return this.sasac.accessLogs(limit ? Number(limit) : 20);
+  accessLogs(@Query('limit') limit?: string | string[]) {
+    const l = first(limit);
+    return this.sasac.accessLogs(l ? Number(l) : 20);
   }
 }

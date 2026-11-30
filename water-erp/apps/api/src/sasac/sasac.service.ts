@@ -12,6 +12,8 @@ import { checkCompleteness, sanitizeRow, type IncompleteItem, type SasacRow, typ
 export const SASAC_ALL_SCOPE = 'ALL';
 const INCOMPLETE_LIST_CAP = 500;
 const ACCESS_LOG_RETENTION_DAYS = 180;
+const ACCESS_LOG_APPKEY_MAX = 64; // 访问日志 appKey / path 截断上限——两者均由请求方控制（头 / 路径），不得无限长入库
+const ACCESS_LOG_PATH_MAX = 256;
 const DEFAULT_BASE_URL = '/api/sasac/open/v1';
 
 export interface SasacPublishInput {
@@ -30,17 +32,21 @@ export interface SasacSnapshotView {
   orgTree: SasacRow[];
 }
 
-type SnapshotRow = {
+/** 版本列表 / 最新版本只读元信息列（含三张表的行数统计列）——不解 JSON 载荷；只有 getSnapshot 读整行 */
+const SNAPSHOT_META_SELECT = {
+  version: true, publishedAt: true, publishedByName: true, incompleteCount: true,
+  projectCount: true, supplierCount: true, orgTreeCount: true,
+} satisfies Prisma.SasacPublishedSnapshotSelect;
+
+type SnapshotMeta = {
   version: number;
   publishedAt: Date;
   publishedByName: string | null;
   incompleteCount: number;
-  projects: unknown;
-  suppliers: unknown;
-  orgTree: unknown;
+  projectCount: number;
+  supplierCount: number;
+  orgTreeCount: number;
 };
-
-const len = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
 
 /** Date → ISO 8601 带 +08:00（北京墙钟口径） */
 export function toBeijingIso(d: Date): string {
@@ -81,12 +87,16 @@ export class SasacService {
   }
 
   /** 发布：未完备须显式确认（confirmIncomplete）；版本=同范围 max+1，唯一冲突重试一次 */
-  async publish(input: SasacPublishInput, user: { sub: string; username: string; name?: string }) {
+  async publish(input: SasacPublishInput, user: { sub: string; username: string }) {
     const p = this.prepare(input);
     if (p.incompleteCount > 0 && !input.confirmIncomplete) {
       throw new BadRequestException({ error: '存在未完备项，确认后才能发布', code: 'SASAC_INCOMPLETE', incompleteCount: p.incompleteCount });
     }
     const scopeKey = SasacService.scopeKeyOf(input.companyId);
+    // 操作人显示名快照：JWT 载荷只签 { sub, username, role, sid }（AuthenticatedUser.name 从未填入），
+    // 按 sub 查库取 displayName；查不到 / 查询失败回退用户名（留痕口径：操作人一律 displayName）
+    const u = await this.prisma.user.findUnique({ where: { id: user.sub }, select: { displayName: true } }).catch(() => null);
+    const publishedByName = u?.displayName || user.username;
     for (let attempt = 0; ; attempt++) {
       const version = await this.nextVersion(scopeKey);
       try {
@@ -97,9 +107,12 @@ export class SasacService {
             projects: p.rows.projects as unknown as Prisma.InputJsonValue,
             suppliers: p.rows.suppliers as unknown as Prisma.InputJsonValue,
             orgTree: p.rows.orgTree as unknown as Prisma.InputJsonValue,
+            projectCount: p.counts.projects,
+            supplierCount: p.counts.suppliers,
+            orgTreeCount: p.counts.orgTree,
             incompleteCount: p.incompleteCount,
             publishedById: user.sub,
-            publishedByName: user.name ?? user.username,
+            publishedByName,
           },
         });
         return { version: row.version, publishedAt: toBeijingIso(row.publishedAt), incompleteCount: row.incompleteCount };
@@ -115,18 +128,22 @@ export class SasacService {
     return (agg._max.version ?? 0) + 1;
   }
 
+  /** 最新版本元信息（只读统计列，不解三张表的 JSON） */
   async latest(companyId?: string) {
     const row = await this.prisma.sasacPublishedSnapshot.findFirst({
       where: { scopeKey: SasacService.scopeKeyOf(companyId) },
       orderBy: { version: 'desc' },
+      select: SNAPSHOT_META_SELECT,
     });
     return row ? this.toMeta(row) : null;
   }
 
+  /** 版本列表（只读统计列） */
   async listVersions(companyId?: string) {
     const rows = await this.prisma.sasacPublishedSnapshot.findMany({
       where: { scopeKey: SasacService.scopeKeyOf(companyId) },
       orderBy: { version: 'desc' },
+      select: SNAPSHOT_META_SELECT,
     });
     return { versions: rows.map((r) => ({ version: r.version, publishedAt: toBeijingIso(r.publishedAt), counts: this.countsOf(r) })) };
   }
@@ -147,7 +164,7 @@ export class SasacService {
     };
   }
 
-  private toMeta(row: SnapshotRow) {
+  private toMeta(row: SnapshotMeta) {
     return {
       version: row.version,
       publishedAt: toBeijingIso(row.publishedAt),
@@ -157,16 +174,19 @@ export class SasacService {
     };
   }
 
-  private countsOf(row: Pick<SnapshotRow, 'projects' | 'suppliers' | 'orgTree'>): Record<SasacTable, number> {
-    return { projects: len(row.projects), suppliers: len(row.suppliers), orgTree: len(row.orgTree) };
+  /** 行数统计取发布时落列的计数列（projectCount 等），不再解 JSON 数组 */
+  private countsOf(row: Pick<SnapshotMeta, 'projectCount' | 'supplierCount' | 'orgTreeCount'>): Record<SasacTable, number> {
+    return { projects: row.projectCount, suppliers: row.supplierCount, orgTree: row.orgTreeCount };
   }
 
   // ── 访问日志 ──
 
-  /** 对外接口访问留痕（失败不抛——日志尽力而为） */
+  /** 对外接口访问留痕（失败不抛——日志尽力而为）；appKey / path 为请求方可控值，截断后入库 */
   async recordAccess(log: { appKey: string; ip?: string; method: string; path: string; version?: number; rowCount?: number; statusCode: number; durationMs: number }): Promise<void> {
     try {
-      await this.prisma.sasacOpenAccessLog.create({ data: log });
+      await this.prisma.sasacOpenAccessLog.create({
+        data: { ...log, appKey: log.appKey.slice(0, ACCESS_LOG_APPKEY_MAX), path: log.path.slice(0, ACCESS_LOG_PATH_MAX) },
+      });
     } catch (e) {
       this.logger.warn(`国资监管访问日志写入失败: ${(e as Error).message}`);
     }
@@ -210,12 +230,19 @@ export class SasacService {
     return { appKey, appSecret };
   }
 
-  /** 守卫用：按 appKey 取明文 Secret（找不到 → null）；命中即更新 lastUsedAt */
+  /** 守卫用：按 appKey 取明文 Secret（找不到 → null）；命中即更新 lastUsedAt。
+   *  密文不可解（密钥轮换缺 FIELD_ENC_SECRET_OLD / 密文损坏）同样回 null——守卫据此答 401 并落访问日志，
+   *  不让 openPii 的内部错误以 500 外泄到对外接口。 */
   async findSecretByKey(appKey: string): Promise<string | null> {
     const c = await this.prisma.sasacOpenCredential.findUnique({ where: { appKey } });
     if (!c) return null;
     await this.prisma.sasacOpenCredential.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
-    return openPii(c.appSecretEnc);
+    try {
+      return openPii(c.appSecretEnc);
+    } catch (e) {
+      this.logger.error(`国资监管凭证密文无法解密（检查 FIELD_ENC_SECRET / FIELD_ENC_SECRET_OLD）: ${(e as Error).message}`);
+      return null;
+    }
   }
 
   /** 发布窗显示用接口基址 */

@@ -81,25 +81,29 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
 
   const incomplete = check?.incomplete ?? [];
   const incompleteCount = check?.incompleteCount ?? 0;
+  // 凭证生成中禁止关闭：AppSecret 明文只在生成响应里出现一次，关掉弹窗就丢了（ESC / 遮罩 / 关闭钮 / 完成一并锁住）
+  const close = () => { if (!busy) onClose(); };
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
+      closeOnEsc={!busy}
+      closeOnBackdrop={!busy}
       size="lg"
       icon={<Send size={14} />}
       title={<span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">发送监管平台</span>}
       footer={
         phase === "confirm" || phase === "publishing" ? (
           <>
-            <button type="button" onClick={onClose} disabled={phase === "publishing"} className="neu-btn-soft">返回</button>
+            <button type="button" onClick={close} disabled={phase === "publishing"} className="neu-btn-soft">返回</button>
             <button type="button" onClick={() => void publish()} disabled={phase === "publishing" || !check} className="neu-btn-primary">
               {phase === "publishing" ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
               {incompleteCount > 0 ? "确认发布" : "发布"}
             </button>
           </>
         ) : (
-          <button type="button" onClick={onClose} className="neu-btn-primary">完成</button>
+          <button type="button" onClick={close} disabled={busy} className="neu-btn-primary">完成</button>
         )
       }
     >
@@ -158,7 +162,7 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
             <div className="mt-3 rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>
           )}
           <KV label="接口地址" value={baseUrl} />
-          <KV label="AppKey" value={appKey ?? ""} />
+          {appKey && <KV label="AppKey" value={appKey} />}
           {secret !== null && <KV label="AppSecret" value={secret} />}
           <div className="mt-3">
             <button type="button" onClick={() => void generateCredential()} disabled={busy} className="neu-btn-soft !h-8 gap-1.5 text-xs">
@@ -173,23 +177,23 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
               <table className="neu-table w-full min-w-[560px]">
                 <thead>
                   <tr>
-                    <th style={{ width: 150 }}>时间</th>
-                    <th style={{ width: 130 }}>IP</th>
-                    <th>路径</th>
-                    <th style={{ width: 70 }}>版本</th>
-                    <th style={{ width: 70 }}>行数</th>
-                    <th style={{ width: 70 }}>结果</th>
+                    <th className="whitespace-nowrap" style={{ width: 150 }}>时间</th>
+                    <th className="whitespace-nowrap" style={{ width: 130 }}>IP</th>
+                    <th className="whitespace-nowrap">路径</th>
+                    <th className="whitespace-nowrap" style={{ width: 70 }}>版本</th>
+                    <th className="whitespace-nowrap" style={{ width: 70 }}>行数</th>
+                    <th className="whitespace-nowrap" style={{ width: 70 }}>结果</th>
                   </tr>
                 </thead>
                 <tbody>
                   {logs.map((l, i) => (
                     <tr key={`${l.at}-${i}`}>
-                      <td className="tabular-nums">{formatPublishedAt(l.at)}</td>
-                      <td className="tabular-nums">{l.ip ?? "—"}</td>
-                      <td className="font-mono text-[11px]">{l.path}</td>
-                      <td className="tabular-nums">{l.version ?? "—"}</td>
-                      <td className="tabular-nums">{l.rowCount ?? "—"}</td>
-                      <td className={l.statusCode === 200 ? "text-[var(--success)]" : "text-[var(--danger)]"}>{l.statusCode}</td>
+                      <td className="whitespace-nowrap tabular-nums">{formatPublishedAt(l.at)}</td>
+                      <td className="whitespace-nowrap tabular-nums">{l.ip ?? "—"}</td>
+                      <td className="whitespace-nowrap font-mono text-[11px]">{l.path}</td>
+                      <td className="whitespace-nowrap tabular-nums">{l.version ?? "—"}</td>
+                      <td className="whitespace-nowrap tabular-nums">{l.rowCount ?? "—"}</td>
+                      <td className={"whitespace-nowrap " + (l.statusCode === 200 ? "text-[var(--success)]" : "text-[var(--danger)]")}>{l.statusCode}</td>
                     </tr>
                   ))}
                   {logs.length === 0 && (

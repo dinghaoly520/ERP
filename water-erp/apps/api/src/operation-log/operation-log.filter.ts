@@ -37,6 +37,9 @@ export const DEFAULT_EXCLUDE_PATHS: ExcludePattern[] = [
   // ── TAB-SYNC-01（spec §11.4）：评分草稿双端 2s 防抖自动保存噪音；真评分审计在
   //    BidScoreRecordHistory 快照+监督日志，草稿写不承载审计职责 ──
   { method: 'POST', path: /^\/api\/expert\/projects\/[^/]+\/score-draft$/ },
+  // ── 国资监管对外提取接口（2026-11-30）：外部平台按需拉取，频次不受本系统控制；每次到达控制器的请求已由
+  //    SasacOpenAccessLog 专门留痕（含 401/403/404），再落 OperationLog 只会重复膨胀。该前缀下全部是 GET 只读 ──
+  { method: 'GET', path: '/api/sasac/open/' },
 ];
 
 /**

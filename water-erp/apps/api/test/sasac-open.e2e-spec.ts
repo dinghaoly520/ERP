@@ -103,12 +103,23 @@ describe('国资监管数据提取接口 (e2e)', () => {
     expect(v2.body.version).toBe(2);
   });
 
-  it('非 admin 不得发布', async () => {
+  it('未登录不得调用发布端点', async () => {
     const r = await request(app.getHttpServer()).post('/api/sasac/publish/check').send(body());
     expect(r.status).toBe(401);
   });
 
-  it('生成凭证 → 带签名提取：版本 2、行数一致、内部字段已剥除', async () => {
+  it('发布人快照取显示名（非登录用户名）；latest 的行数统计来自快照计数列', async () => {
+    const r = await request(app.getHttpServer()).get('/api/sasac/publish/latest').query({ companyId: SCOPE }).set('Cookie', cookie).set('X-Portal', 'web');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ version: 2, publishedByName: 'e2e-国资监管', incompleteCount: 0, counts: { projects: 1, suppliers: 0, orgTree: 0 } });
+    expect(r.body.publishedByName).not.toBe(ADMIN);
+    // 库中计数列与 JSON 行数一致（版本列表 / latest 读列，extract 读 JSON——两条路径同值）
+    const row = await prisma.sasacPublishedSnapshot.findFirst({ where: { scopeKey: SCOPE, version: 2 } });
+    expect(row).toMatchObject({ publishedByName: 'e2e-国资监管', projectCount: 1, supplierCount: 0, orgTreeCount: 0 });
+    expect(row!.projects).toHaveLength(1);
+  });
+
+  it('生成凭证 → 带签名提取：版本 2、行数一致、恰好 19 列、内部字段已剥除', async () => {
     const c = await request(app.getHttpServer()).post('/api/sasac/credential').set('Cookie', cookie).set('X-Portal', 'web').send();
     expect(c.status).toBe(201);
     appKey = c.body.appKey;
@@ -119,8 +130,14 @@ describe('国资监管数据提取接口 (e2e)', () => {
     expect(r.body.version).toBe(2);
     expect(r.body.projects).toHaveLength(1);
     expect(r.body.projects[0].name).toBe(project.name);
-    expect(r.body.projects[0]).not.toHaveProperty('id');
-    expect(r.body.projects[0]).not.toHaveProperty('steps');
+    // 恰好 spec §5.2 的 19 列（排序后键数组全等）：无 id / archived / steps 内部字段，亦无漏列
+    expect(Object.keys(r.body.projects[0]).sort()).toEqual([
+      'awardAmount', 'awardDate', 'budgetAmount', 'category', 'centralized', 'contact', 'method', 'name',
+      'procurementDate', 'publicityPeriodNote', 'publicityPeriodOk', 'publishForm', 'purchaserCode', 'purchaserName',
+      'salePeriodNote', 'salePeriodOk', 'stage', 'wonSupplierCode', 'wonSupplierName',
+    ]);
+    expect(Object.keys(r.body.projects[0])).toHaveLength(19);
+    expect(r.body.projects[0].awardAmount).toBe(900000);
     expect(r.body).not.toHaveProperty('incompleteCount');
   });
 
