@@ -8,7 +8,9 @@
 # 与 docker-compose.ocr.yml（生产覆盖层）的分工：
 #   本文件 = 自足（build: . 自动构建、无外部依赖），本机/新机快速起服用；
 #   覆盖层 = 配生产 docker-compose.backend.yml 双 -f 合并用（api 注入 OCR_SERVICE_URL、
-#           water-erp-backend 网络），生产部署专用。两者配置口径保持同步。
+#           water-erp-backend 网络），生产部署专用。两者配置口径保持同步（含在线识别八项）。
+#   注：本文件里 ${VAR:-缺省} 的取值走 compose 插值——默认读自本目录 .env（docker compose 的默认插值
+#       文件，dev 链实例读的也是这一份），也可用 shell 环境变量或 --env-file 给。
 # =============================================================================
 services:
   ocr:
@@ -26,6 +28,16 @@ services:
       OCR_NUM_WORKERS: "2"
       OCR_INTRA_THREADS: "3"
       OCR_INTER_THREADS: "1"
+      # 在线识别（缺省关闭；启用见同目录 .env.example「在线识别」一节）。
+      # 密钥放部署目录的 compose 插值文件，不写进仓库、不进镜像；要求镜像含 online_ocr.py（2026-11-30 之后的构建）
+      OCR_ONLINE_ENABLED: ${OCR_ONLINE_ENABLED:-0}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_OCR_URL: ${DEEPSEEK_OCR_URL:-https://api.deepseek.com/v1/tools/ocr}
+      OCR_ONLINE_CONCURRENCY: "${OCR_ONLINE_CONCURRENCY:-12}"
+      OCR_ONLINE_CONCURRENCY_DEGRADED: "${OCR_ONLINE_CONCURRENCY_DEGRADED:-8}"
+      OCR_ONLINE_SHARD_MAX_MB: "${OCR_ONLINE_SHARD_MAX_MB:-40}"
+      OCR_ONLINE_SHARD_MAX_PAGES: "${OCR_ONLINE_SHARD_MAX_PAGES:-200}"
+      OCR_ONLINE_RECOVER_MS: "${OCR_ONLINE_RECOVER_MS:-300000}"
     ports:
       - "${OCR_PORT_MAP:-18100}:8100"        # 宿主机端口可覆盖：OCR_PORT_MAP=18200 docker compose up -d
     healthcheck:

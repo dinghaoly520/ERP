@@ -50,10 +50,11 @@
 
 调用方：apps/api NestJS `local-ai/ocr.service.ts`
   · `OCR_SERVICE_URL=http://localhost:8110`（ERP 自管实例，2026-11-04 接管）
-  · 大 PDF 分批提交（page_range，每批 40 页，代码常量）
-  · 消费端零配置面（2026-11-05 裁定）：.env 仅 OCR_SERVICE_URL 一项；dpi 不上送、
-    走服务端 OCR_DEFAULT_DPI 单一权威；页数探测走 max_pages=0 零 OCR
-  · 结果 Redis 缓存（内容哈希键，rerun/重试零重复计算，故障不阻断；TTL/上限为代码常量）
+  · 大 PDF 分批提交（page_range）；批页数按服务端模式分档：本机档 40 页 / 在线档 200 页（`OCR_BATCH_PAGES` /
+    `OCR_ONLINE_BATCH_PAGES` 可调；带 `engine=local` 的请求恒本机档）
+  · 消费端配置面（2026-11-06 裁定，推翻 11-05 的零配置面）：.env 为 `OCR_SERVICE_URL` + 13 个整数旋钮，
+    全带默认值（见 6.1）；dpi 不上送、走服务端 OCR_DEFAULT_DPI 单一权威；页数探测走 max_pages=0 零 OCR
+  · 结果 Redis 缓存（内容哈希键，rerun/重试零重复计算，故障不阻断；TTL 与单条上限是 env 旋钮，见 6.1）
   · 失败由 BullMQ 队列重试 → 与 watchdog 自愈配合
 
 GPU 上其余常驻：bge-m3 embedding vLLM (:8003, pnpm dev 链 dev:embedding 守护)
@@ -86,13 +87,14 @@ procurement 项目已停用（2026-11-16）——其 PM2 全家桶（:8100 OCR /
 ### 3.1 入口路由（`main.py:79-102`）
 
 ```
-POST /ocr  {file, dpi=150, max_pages=200, page_range=None}
+POST /ocr  {file, dpi=150, max_pages=200, page_range=None, engine=auto}
     │
     ├── 文件是 PDF？
     │   ├── 是 + ENGINE_NAME == "opendataloader"
     │   │       → _parse_pdf_opendataloader(content, max_pages, page_range)
     │   └── 是 + 其他引擎（rapid / easy）
-    │           → _ocr_pdf(content, dpi, max_pages, page_range)
+    │           → engine=auto 且在线识别已启用：_ocr_pdf_online(content, dpi, max_pages, page_range)（见 3.4；缺省未启用）
+    │           → 其余（engine=local / 未启用）：_ocr_pdf(content, dpi, max_pages, page_range)
     └── 否（图片）→ _ocr_image(content)
 ```
 
@@ -385,7 +387,7 @@ curl localhost:8110/health
 
 ### 8.3 NestJS 调用方（`apps/api/src/local-ai/ocr.service.ts`）
 
-- 上传 PDF > 阈值时**客户端分批**：`page_range` 每批 40 页（常量），不携带 dpi（服务端 `OCR_DEFAULT_DPI` 唯一权威）；
+- 上传 PDF > 阈值时**客户端分批**：`page_range`，批页数按服务端模式分档——本机档 `OCR_BATCH_PAGES`（缺省 40 页）/ 在线档 `OCR_ONLINE_BATCH_PAGES`（缺省 200 页），不携带 dpi（服务端 `OCR_DEFAULT_DPI` 唯一权威）；
 - 服务端另有 `OCR_CHUNK_PAGES` 分块渲染兜底，两层分批互补；
 - 请求失败由 BullMQ 队列重试，与 watchdog 自愈闭环配合。
 
