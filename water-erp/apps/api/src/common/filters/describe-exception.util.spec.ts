@@ -1,17 +1,37 @@
-import { BadRequestException, ConflictException, HttpException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { describeException, formatErrorForLog, statusDefaultCode } from './describe-exception.util';
 
 describe('describeException（2026-11-26 日志完善）', () => {
   it('状态码通用码', () => {
-    expect([400, 401, 403, 404, 409, 429, 413, 500].map(statusDefaultCode))
-      .toEqual(['BAD_REQUEST', 'UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'TOO_MANY_REQUESTS', 'INTERNAL_ERROR', 'INTERNAL_ERROR']);
+    expect([400, 401, 403, 404, 405, 408, 409, 410, 413, 415, 422, 429, 500, 503, 504].map(statusDefaultCode)).toEqual([
+      'BAD_REQUEST', 'UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND', 'METHOD_NOT_ALLOWED', 'REQUEST_TIMEOUT', 'CONFLICT', 'GONE',
+      'PAYLOAD_TOO_LARGE', 'UNSUPPORTED_MEDIA_TYPE', 'UNPROCESSABLE_ENTITY', 'TOO_MANY_REQUESTS', 'INTERNAL_ERROR',
+      'SERVICE_UNAVAILABLE', 'GATEWAY_TIMEOUT',
+    ]);
   });
 
-  it('字符串 401：响应契约不变，日志码按状态码取，不保留原文', () => {
+  it('字符串 401：响应码按状态码取通用码（此前落在初值 INTERNAL_ERROR，与状态码对不上），日志码同值，不保留原文', () => {
     expect(describeException(new HttpException('Unauthorized', 401))).toMatchObject({
-      status: 401, code: 'INTERNAL_ERROR', message: '未登录或登录已过期，请重新登录', logCode: 'UNAUTHORIZED', rawMessage: null,
+      status: 401, code: 'UNAUTHORIZED', message: '未登录或登录已过期，请重新登录', logCode: 'UNAUTHORIZED', rawMessage: null,
     });
+  });
+
+  // ── 2026-11-30 报错直出用户检查清单 漏点 8：响应 code 字段此前是英文 ──
+  it('响应码与日志码恒相等：没自带业务码的异常一律按状态码取通用码，英文不进响应', () => {
+    // Nest 内置异常带出的类名式 error 值（'Not Found' / 'Bad Request' / 'Conflict' / 'Payload Too Large'）
+    expect(describeException(new NotFoundException('记录不存在')).code).toBe('NOT_FOUND');
+    expect(describeException(new BadRequestException('raw')).code).toBe('BAD_REQUEST');
+    expect(describeException(new ConflictException('raw')).code).toBe('CONFLICT');
+    // 守卫里不带参数的 UnauthorizedException()：response 里没有 error 键，此前落在初值 INTERNAL_ERROR
+    expect(describeException(new UnauthorizedException()).code).toBe('UNAUTHORIZED');
+    const tooLarge: any = new Error('request entity too large');
+    tooLarge.statusCode = 413;
+    for (const exc of [new NotFoundException('记录不存在'), new UnauthorizedException(), new Error('kaboom'), tooLarge]) {
+      const d = describeException(exc);
+      expect(d.code).toBe(d.logCode);
+      expect(d.code).toMatch(/^[A-Z][A-Z_]+$/);
+    }
   });
 
   it('自带业务错误码：响应与日志都用它', () => {
@@ -43,7 +63,7 @@ describe('describeException（2026-11-26 日志完善）', () => {
   it('body-parser 413', () => {
     const err: any = new Error('request entity too large');
     err.statusCode = 413;
-    expect(describeException(err)).toMatchObject({ status: 413, message: '上传内容超出大小限制', logCode: 'INTERNAL_ERROR' });
+    expect(describeException(err)).toMatchObject({ status: 413, code: 'PAYLOAD_TOO_LARGE', message: '上传内容超出大小限制', logCode: 'PAYLOAD_TOO_LARGE' });
   });
 
   it('K4 附加键随 extra 带出', () => {

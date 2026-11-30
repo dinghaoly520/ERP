@@ -62,7 +62,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
       code: described.code,
       error: described.message,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      // 只回显路由路径，不带查询串——查询串里可能有令牌、口令、验证码（2026-11-30 报错直出用户检查清单 漏点 8）
+      path: request.path,
       ...described.extra,
     });
   }

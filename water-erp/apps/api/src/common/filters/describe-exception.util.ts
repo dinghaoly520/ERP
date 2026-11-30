@@ -4,25 +4,26 @@ import { Prisma } from '@prisma/client';
 /**
  * 异常 → 对外响应四项（status/code/message/extra）的映射，从 HttpExceptionFilter 抄出的纯函数
  * （2026-11-26 日志完善：过滤器到任务 7 才切到本函数，此前两边保持逐字一致）。
- * 相比过滤器多记三件日志要用的事：
+ * 相比过滤器多记两件日志要用的事：
  * - logCode：自带业务错误码的沿用（{ code, error }、嵌套形态、校验数组、限流、Prisma 各分支），
- *   否则按状态码取通用码——Nest 内置异常带出的类名式 error 值（'Bad Request' 等）与初值
- *   INTERNAL_ERROR 不算自带，这类日志行用 statusDefaultCode 的码；
+ *   否则按状态码取通用码。2026-11-30（报错直出用户检查清单 漏点 8）起响应的 code 与它恒相等——
+ *   此前没自带业务码的异常，响应 code 是 Nest 内置异常带出的类名式 error 值（'Bad Request'、
+ *   'Not Found'）或初值 INTERNAL_ERROR（未登录的 401 即是，与状态码对不上）；
  * - rawMessage：非 HttpException 的原始消息（HttpException 恒 null）——对外已中文化，
  *   原始英文串只进日志，不丢排查线索；
  * - stack：Error 的堆栈。
  */
 export interface ExceptionDescription {
   status: number;
-  code: string;
+  code: string; // 对外响应的错误码：业务码或状态码通用码，只含大写字母与下划线
   message: string;
   extra: Record<string, unknown>; // 对外响应四项，与改造前逐键一致
-  logCode: string; // 只用于日志：自带业务错误码沿用，否则按状态码取通用码
+  logCode: string; // 日志用的码：自带业务错误码沿用，否则按状态码取通用码（与 code 同值）
   rawMessage: string | null; // 非 HttpException 的原始消息；HttpException 为 null
   stack: string | undefined;
 }
 
-/** 状态码 → 通用日志码。只覆盖常见的几档，其余（含 413/500）统一 INTERNAL_ERROR。 */
+/** 状态码 → 通用码（响应与日志共用）。没列到的状态码统一 INTERNAL_ERROR。 */
 export function statusDefaultCode(status: number): string {
   switch (status) {
     case 400:
@@ -33,10 +34,26 @@ export function statusDefaultCode(status: number): string {
       return 'FORBIDDEN';
     case 404:
       return 'NOT_FOUND';
+    case 405:
+      return 'METHOD_NOT_ALLOWED';
+    case 408:
+      return 'REQUEST_TIMEOUT';
     case 409:
       return 'CONFLICT';
+    case 410:
+      return 'GONE';
+    case 413:
+      return 'PAYLOAD_TOO_LARGE';
+    case 415:
+      return 'UNSUPPORTED_MEDIA_TYPE';
+    case 422:
+      return 'UNPROCESSABLE_ENTITY';
     case 429:
       return 'TOO_MANY_REQUESTS';
+    case 503:
+      return 'SERVICE_UNAVAILABLE';
+    case 504:
+      return 'GATEWAY_TIMEOUT';
     default:
       return 'INTERNAL_ERROR';
   }
@@ -253,13 +270,13 @@ function translateValidationMessage(raw: string): string {
 }
 
 /** 把任意抛出的异常映射成对外响应四项 + 日志三件套（logCode/rawMessage/stack）。
- *  映射逻辑与 HttpExceptionFilter.catch 261–355 行逐字一致，行为一字不改。 */
+ *  code 只在「自带业务错误码」的分支里赋值；其余异常的 code 在返回处按状态码取通用码。 */
 export function describeException(exception: unknown): ExceptionDescription {
   let status = HttpStatus.INTERNAL_SERVER_ERROR;
   let message = '服务器内部错误';
-  let code = 'INTERNAL_ERROR';
-  // 业务错误码是否自带：自带时日志码沿用，否则按状态码取通用码。
-  // 初值 INTERNAL_ERROR 与内置异常带出的类名式 error 值（'Bad Request' 等）不算自带
+  let code: string | null = null;
+  // 业务错误码是否自带：自带时响应码与日志码都用它，否则按状态码取通用码。
+  // Nest 内置异常带出的类名式 error 值（'Bad Request' 等）不算自带，不进响应
   let logCode: string | null = null;
   // 对接专项 Phase 2 K4：结构化附加键（加法契约）——业务异常携 itemIds/items 数组时透传进响应体
   const extra: Record<string, unknown> = {};
@@ -306,13 +323,11 @@ export function describeException(exception: unknown): ExceptionDescription {
           logCode = code;
         } else {
           message = exception.message;
-          code = (obj.error as string) || code;
         }
       } else {
         // NestJS convention: { message: '...', error: 'ErrorName' }
-        // （数组形态已在上方提前分支处理）
+        // （数组形态已在上方提前分支处理；error 的类名式英文值不进响应）
         message = (obj.message as string) || exception.message;
-        code = (obj.error as string) || code;
       }
     }
   } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
@@ -353,12 +368,15 @@ export function describeException(exception: unknown): ExceptionDescription {
     message = FRAMEWORK_DEFAULT_ZH[message.trim()] ?? statusFallbackZh(status);
   }
 
+  // 没自带业务码的异常：响应码与日志码都按状态码取通用码
+  const finalCode = logCode ?? statusDefaultCode(status);
+
   return {
     status,
-    code,
+    code: finalCode,
     message,
     extra,
-    logCode: logCode ?? statusDefaultCode(status),
+    logCode: finalCode,
     rawMessage:
       exception instanceof HttpException
         ? null

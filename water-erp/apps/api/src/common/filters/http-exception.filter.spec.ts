@@ -70,6 +70,13 @@ describe('HttpExceptionFilter — operation-log 补记', () => {
     expect(host._res.status).toHaveBeenCalledWith(500);
   });
 
+  // ── 2026-11-30 报错直出用户检查清单 漏点 8：path 此前回显完整请求地址（含查询串）──
+  it('path 只回显路由路径，不回显查询串（查询串里可能带令牌、口令、验证码）', () => {
+    const host = makeHost({ url: '/api/supplier/rsvp/verify?t=secret-token&code=123456', path: '/api/supplier/rsvp/verify' });
+    filter.catch(new HttpException('boom', HttpStatus.BAD_REQUEST), host);
+    expect(host._res.json.mock.calls[0][0].path).toBe('/api/supplier/rsvp/verify');
+  });
+
   // ── P2002 唯一冲突文案：约束列名 → 中文名（2026-10-16 映射表）──
 
   const p2002 = (target: unknown) =>
