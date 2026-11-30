@@ -79,11 +79,12 @@ type FieldDef = {
   placeholder?: string;
 };
 
-/** 确认阶段的「步骤 → 相关字段」分组（展示分组；全部写 PMI 行，非步骤行） */
+/** 确认阶段的「步骤 → 相关字段」分组（展示分组；全部写 PMI 行，非步骤行）。
+ *  标签保持短名（对齐定宽标签列），格式口径放 placeholder。 */
 const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
   PROCUREMENT_DEMAND: [
     { key: 'procurementCategory', label: '采购类别', kind: 'select' },
-    { key: 'supplierRequirements', label: '对供方的主要要求', kind: 'textarea' },
+    { key: 'supplierRequirements', label: '对供方要求', kind: 'textarea' },
   ],
   INITIATION: [
     { key: 'requesterName', label: '申请人', kind: 'text' },
@@ -98,24 +99,24 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
   ],
   PUBLIC_ANNOUNCEMENT: [],
   SUPPLIER_INVITATION: [
-    { key: 'invitedSuppliers', label: '受邀供应商（顿号分隔）', kind: 'textarea' },
-    { key: 'biddingUnits', label: '参与的供应商（顿号分隔）', kind: 'textarea' },
+    { key: 'invitedSuppliers', label: '受邀供应商', kind: 'textarea', placeholder: '多家用顿号分隔' },
+    { key: 'biddingUnits', label: '参与供应商', kind: 'textarea', placeholder: '多家用顿号分隔' },
   ],
   EXPERT_SELECTION: [
-    { key: 'expertInfo', label: '评审专家名单（每行：姓名|公司|专业|职称|角色）', kind: 'textarea' },
+    { key: 'expertInfo', label: '评审专家名单', kind: 'textarea', placeholder: '每行一位：姓名|公司|专业|职称|角色' },
   ],
   BID_EVALUATION: [
     { key: 'bidOpeningTime', label: '开标时间', kind: 'text' },
   ],
   AWARD_DECISION: [
-    { key: 'awardedSupplier', label: '中标或成交供应商', kind: 'text' },
-    { key: 'procurementDate', label: '成交日期（台账采购日期）', kind: 'date' },
+    { key: 'awardedSupplier', label: '中标供应商', kind: 'text' },
+    { key: 'procurementDate', label: '成交日期', kind: 'date' },
   ],
   CONTRACT: [
     { key: 'contractNumber', label: '合同编号', kind: 'text' },
     { key: 'contractAmount', label: '合同金额（元）', kind: 'number' },
     { key: 'implementerName', label: '实施负责人', kind: 'text' },
-    { key: 'paymentPerformance', label: '付款与履约要点', kind: 'textarea' },
+    { key: 'paymentPerformance', label: '付款履约要点', kind: 'textarea' },
   ],
   DIRECT_PURCHASE_FILING: [],
 };
@@ -953,9 +954,13 @@ export function HistoryImportWizard({
   const renderStepConfirm = () => {
     const active = activeConfirmStage ?? stages[0]?.key ?? null;
     const activeStage = stages.find((s) => s.key === active);
+    const activeIdx = active ? stages.findIndex((s) => s.key === active) : -1;
     const fieldDefs = active ? STAGE_FIELD_GROUPS[active] ?? [] : [];
+    const activeFiles = active ? filesOfStage(active) : [];
+    const isActiveConfirmed = active ? confirmedStages.has(active) : false;
     const poolLeft = poolFiles.length;
     const allConfirmed = stages.every((s) => confirmedStages.has(s.key));
+    const remaining = stages.length - confirmedStages.size;
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[color:var(--muted-foreground)]">
@@ -963,9 +968,10 @@ export function HistoryImportWizard({
           {poolLeft > 0 && <span style={{ color: 'oklch(0.55 0.13 70)' }}>{poolLeft} 个文件未归集，不会写入项目</span>}
           <span>逐个步骤核对文件与字段后确认</span>
         </div>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_1fr]">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[230px_1fr]">
+          {/* 左：步骤导航轨 */}
           <div className="space-y-1">
-            {stages.map((s) => (
+            {stages.map((s, i) => (
               <button key={s.key} type="button" onClick={() => setActiveConfirmStage(s.key)}
                 className={`flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-xs ${active === s.key ? 'font-semibold' : ''}`}
                 style={{
@@ -974,35 +980,78 @@ export function HistoryImportWizard({
                 }}>
                 {confirmedStages.has(s.key)
                   ? <Check size={13} className="shrink-0" style={{ color: 'oklch(0.6 0.13 164)' }} />
-                  : <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: 'oklch(0.75 0.02 258)' }} />}
+                  : <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[8px] font-bold tabular-nums text-[color:var(--muted-foreground)]" style={{ background: 'oklch(0.88 0.02 258)' }}>{i + 1}</span>}
                 <span className="min-w-0 flex-1 truncate">{s.label}</span>
                 <span className="shrink-0 tabular-nums text-[10px] text-[color:var(--muted-foreground)]">{filesOfStage(s.key).length}</span>
               </button>
             ))}
           </div>
-          <div className="rounded-[14px] p-4" style={{ background: 'oklch(1 0 0 / 0.36)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.55)' }}>
-            <div className="mb-2 text-sm font-semibold">{activeStage?.label}</div>
-            <div className="mb-4 space-y-1">
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">文件（{active ? filesOfStage(active).length : 0}）</div>
-              {active && filesOfStage(active).length === 0 && (
-                <div className="px-1 py-2 text-xs text-[color:var(--muted-foreground)]/70">本步骤无文件，确认后按无文件处理</div>
-              )}
-              {active && filesOfStage(active).map((f) => fileRow(f, { onRemove: () => removeOneFromStage(active, f.id) }))}
+
+          {/* 右：当前步骤确认面板（头/体/底三段式，弹窗 A 版同构） */}
+          <div className="flex max-h-[58vh] flex-col overflow-hidden rounded-[16px]"
+            style={{ background: 'oklch(1 0 0 / 0.38)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.55), 2px 2px 6px oklch(0.55 0.03 258 / 0.06)' }}>
+            {/* 头：步骤编号 + 名称 + 确认状态 */}
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b px-4 py-3" style={{ borderColor: 'oklch(0.6 0.04 258 / 0.16)' }}>
+              <span className="flex h-6 w-6 items-center justify-center rounded-[8px] text-[10px] font-bold text-white tabular-nums"
+                style={{ background: 'linear-gradient(135deg, oklch(0.52 0.16 258), oklch(0.45 0.14 258))' }}>{activeIdx + 1}</span>
+              <span className="text-sm font-bold tracking-[-0.02em]">{activeStage?.label}</span>
+              <span className="text-[11px] tabular-nums text-[color:var(--muted-foreground)]">第 {activeIdx + 1} / {stages.length} 步 · {activeFiles.length} 个文件</span>
+              <span className="ml-auto rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                style={isActiveConfirmed
+                  ? { background: 'oklch(0.97 0.04 164 / 0.35)', color: 'oklch(0.5 0.12 164)' }
+                  : { background: 'oklch(0.96 0.05 85 / 0.4)', color: 'oklch(0.5 0.12 85)' }}>
+                {isActiveConfirmed ? '已确认' : '待确认'}
+              </span>
             </div>
-            <div className="space-y-3">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">字段内容</div>
-              {fieldDefs.length === 0 && <div className="text-xs text-[color:var(--muted-foreground)]/70">本步骤仅确认文件</div>}
-              {fieldDefs.map((def) => (
-                <div key={def.key} className="space-y-1">
-                  <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
-                  {renderFieldInput(def)}
-                </div>
-              ))}
+
+            {/* 体：文件 + 字段（与第 2 步同款分节范式） */}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
+              <section>
+                {renderSectionHead('文件', activeFiles.length > 0 ? '查阅核对；移回待归集需重新确认' : undefined)}
+                {activeFiles.length === 0 ? (
+                  <div className="rounded-[10px] border border-dashed px-3 py-3 text-center text-xs text-[color:var(--muted-foreground)]/70"
+                    style={{ borderColor: 'oklch(0.7 0.03 258 / 0.4)' }}>
+                    本步骤无文件，确认后按无文件处理
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {activeFiles.map((f) => fileRow(f, { onRemove: () => active && removeOneFromStage(active, f.id) }))}
+                  </div>
+                )}
+              </section>
+              {fieldDefs.length > 0 && <div className="wb-section-rule" />}
+              <section style={{ '--import-label-col': '104px' } as React.CSSProperties}>
+                {renderSectionHead('字段内容', fieldDefs.length > 0 ? '可直接编辑' : undefined)}
+                {fieldDefs.length === 0 ? (
+                  <div className="rounded-[10px] border border-dashed px-3 py-3 text-center text-xs text-[color:var(--muted-foreground)]/70"
+                    style={{ borderColor: 'oklch(0.7 0.03 258 / 0.4)' }}>
+                    本步骤仅确认文件
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {fieldDefs.map((def) => (
+                      <div key={def.key}
+                        className={`grid gap-2.5 ${def.kind === 'textarea' ? 'items-start' : 'items-center'}`}
+                        style={{ gridTemplateColumns: 'var(--import-label-col) minmax(0, 1fr)' }}>
+                        <label className={def.kind === 'textarea' ? 'pt-2 truncate text-xs font-semibold text-[color:var(--muted-foreground)]' : 'truncate text-xs font-semibold text-[color:var(--muted-foreground)]'} title={def.label}>
+                          {def.label}
+                        </label>
+                        {renderFieldInput(def)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
-            <div className="mt-4 flex justify-end">
-              <button type="button" onClick={confirmStage} className="neu-btn-soft !h-9 !px-4 text-xs">
-                {active && confirmedStages.has(active) ? '已确认，继续下一步' : '确认本阶段'}
-                <ChevronRight size={13} />
+
+            {/* 底：进度提示 + 确认动作（主操作未确认时用品牌主钮） */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-3" style={{ borderColor: 'oklch(0.6 0.04 258 / 0.16)' }}>
+              <span className="text-[11px] text-[color:var(--muted-foreground)]">
+                {allConfirmed ? '全部步骤已确认，可开始导入' : `还剩 ${remaining} 个步骤待确认`}
+              </span>
+              <button type="button" onClick={confirmStage} className={isActiveConfirmed ? 'neu-btn-soft !h-[38px]' : 'neu-btn-primary !h-[38px]'}>
+                {isActiveConfirmed ? '已确认，继续下一步' : '确认本阶段'}
+                <ChevronRight size={14} />
               </button>
             </div>
           </div>
