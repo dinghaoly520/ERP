@@ -77,6 +77,8 @@ type FieldDef = {
   label: string;
   kind: 'text' | 'textarea' | 'date' | 'number' | 'select' | 'datetime' | 'supplierList' | 'expertList';
   placeholder?: string;
+  /** 输入框下方的联动/口径提示（如跨步骤共用字段） */
+  note?: string;
 };
 
 /** 确认阶段的「步骤 → 相关字段」分组（展示分组；全部写 PMI 行，非步骤行）。
@@ -97,7 +99,7 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
     { key: 'evaluationMethod', label: '评审办法', kind: 'text' },
     // 开标时间（2026-11-30 用户要求）：招标文件载明，确认 03 时即可填写——与开标评标步
     // 共用同一字段（写 PMI 行 bidOpeningTime），两处编辑同值；时间选择器同项目管理
-    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
+    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime', note: '与「开标评标」步骤联动，两处同值' },
     { key: 'projectOverview', label: '项目概况', kind: 'textarea' },
   ],
   // 供应商名单按方式族拆位（2026-11-30 用户裁定）：邀请招标/直接采购有「供应商邀请」
@@ -113,7 +115,7 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
     { key: 'expertInfo', label: '评审专家名单', kind: 'expertList' },
   ],
   BID_EVALUATION: [
-    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
+    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime', note: '与「招标文件」步骤联动，两处同值' },
   ],
   AWARD_DECISION: [
     { key: 'awardedSupplier', label: '中标供应商', kind: 'text' },
@@ -1176,6 +1178,9 @@ export function HistoryImportWizard({
                           {def.label}
                         </label>
                         {renderFieldInput(def)}
+                        {def.note && (
+                          <div className="col-span-2 text-[10px] text-[color:var(--muted-foreground)]/80">{def.note}</div>
+                        )}
                       </div>
                     ))}
                   </div>
