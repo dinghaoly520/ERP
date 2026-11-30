@@ -60,7 +60,7 @@ export function assertArchiveScopeStage(scope: 'opening' | 'full', stage: BidSta
     throw new ConflictException(
       stage === 'EVALUATING'
         ? {
-            error: '项目正在评标，开标归档不可用——请走完整归档（scope=full，须评标结果+签字闭环+评标回流包）',
+            error: '项目正在评标，开标归档不可用——请走完整归档（须评标结果+签字闭环+评标回流包）',
             code: 'ARCHIVE_EVALUATING_NOT_OPENING',
           }
         : { error: '开标归档要求项目已进入开标阶段', code: 'ARCHIVE_NOT_OPENED' },
@@ -70,10 +70,10 @@ export function assertArchiveScopeStage(scope: 'opening' | 'full', stage: BidSta
   throw new ConflictException(
     stage === 'ABORTED'
       ? {
-          error: '项目已流标，完整归档不可用（防从已作废评标结果派生公示/定标）——请改用开标归档（scope=opening）收尾',
+          error: '项目已流标，完整归档不可用（防从已作废评标结果派生公示/定标）——请改用开标归档收尾',
           code: 'ARCHIVE_ABORTED_NOT_FULL',
         }
-      : { error: '完整归档要求项目处于评标阶段；开标后不评标请改用开标归档（scope=opening）', code: 'ARCHIVE_NOT_EVALUATING' },
+      : { error: '完整归档要求项目处于评标阶段；开标后不评标请改用开标归档', code: 'ARCHIVE_NOT_EVALUATING' },
   );
 }
 

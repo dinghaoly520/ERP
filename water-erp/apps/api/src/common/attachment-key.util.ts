@@ -42,7 +42,7 @@ export function assertPmiAttachmentSourceKey(objectKey: string): void {
   logger.warn(`[PMI_SOURCE_KEY] 拒绝引用：code=${code} key=${JSON.stringify(objectKey).slice(0, 120)}`);
   if (code === 'FORBIDDEN_SOURCE_KEY') {
     throw new BadRequestException({
-      error: '禁止引用该对象（objectKey 须以 project-management/ 开头——仅允许引用 PMI 阶段附件）',
+      error: '只能引用项目阶段附件里已有的文件',
       code,
     });
   }

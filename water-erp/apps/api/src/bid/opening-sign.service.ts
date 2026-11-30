@@ -99,7 +99,7 @@ export class OpeningSignService {
       ONSITE_CONVERT_OVERRIDES,
     );
     // 转换拿不到结果有两种原因：LibreOffice 不可用，或并发已满等槽超时（见 convertOfficeToPdf）——文案不能把原因说死
-    if (!pdf) throw new BadRequestException({ error: '签字页 PDF 转换失败（LibreOffice 不可用或转换繁忙），请稍后重试', code: 'PDF_CONVERT_FAILED' });
+    if (!pdf) throw new BadRequestException({ error: '签字页 PDF 生成失败（文档转换服务不可用或繁忙），请稍后重试', code: 'PDF_CONVERT_FAILED' });
 
     const buffer = pdf.buffer;
     const objectKey = `opening-sign-page/${projectId}.pdf`;

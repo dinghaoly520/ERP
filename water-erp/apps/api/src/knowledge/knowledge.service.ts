@@ -36,7 +36,7 @@ export class KnowledgeService {
 
   async assertEditable(kbId: string, user: User) {
     const kb = await this.prisma.knowledgeBase.findUnique({ where: { id: kbId } });
-    if (!kb) throw new NotFoundException(`知识库不存在或已被删除（id：${kbId}）`);
+    if (!kb) throw new NotFoundException(`知识库不存在或已被删除`);
     if (!this.canEdit(kb, user)) throw new ForbiddenException('无权维护该知识库（仅创建者或管理员）');
     return kb;
   }
@@ -77,7 +77,7 @@ export class KnowledgeService {
       where: { id },
       include: { files: { orderBy: { createdAt: 'desc' } } },
     });
-    if (!kb) throw new NotFoundException(`知识库不存在或已被删除（id：${id}）`);
+    if (!kb) throw new NotFoundException(`知识库不存在或已被删除`);
     if (!this.canUse(kb, user)) throw new ForbiddenException('无权访问该知识库');
     return kb;
   }
@@ -242,7 +242,7 @@ export class KnowledgeService {
       where: { id: kbId },
       include: { files: { orderBy: { createdAt: 'desc' } } },
     });
-    if (!kb) throw new NotFoundException(`知识库不存在或已被删除（id：${kbId}）`);
+    if (!kb) throw new NotFoundException(`知识库不存在或已被删除`);
 
     const targets = kb.files.filter(
       (f): f is typeof f & { content: string } =>

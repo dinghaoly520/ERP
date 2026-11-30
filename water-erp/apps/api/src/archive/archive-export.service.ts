@@ -26,7 +26,7 @@ export function assertNoMissingRefs(refIds: ReadonlySet<string>, foundIds: Reado
   const missing = [...refIds].filter((id) => !foundIds.has(id));
   if (missing.length > 0) {
     throw new BadRequestException({
-      error: `开评标引用件缺失 ${missing.length} 件（FileAsset 行不存在）：${missing.slice(0, 3).join('、')}${missing.length > 3 ? '…' : ''}，已中止导出（防止缺件残包）`,
+      error: `开评标引用文件缺失 ${missing.length} 件（文件记录不存在）：${missing.slice(0, 3).join('、')}${missing.length > 3 ? '…' : ''}，已中止导出（防止缺件残包）`,
       code: 'ARCHIVE_HANDOVER_FETCH_FAILED',
     });
   }

@@ -27,7 +27,7 @@ export class DeepSeekProvider extends AssistantModelProvider {
     },
   ): Promise<ModelResponse> {
     if (!this.llm.getModel()) {
-      throw new Error('DeepSeek API Key 未配置，请在 .env 中设置 DEEPSEEK_API_KEY');
+      throw new Error('AI 服务未配置，请联系管理员');
     }
 
     try {

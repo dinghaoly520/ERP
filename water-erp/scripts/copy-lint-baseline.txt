@@ -1,11 +1,7 @@
 # 文案巡检结构规则基线（只减不增）——scripts/copy-lint.sh 消费，规则见 scripts/copy-lint-structure.py
 # 一行一条：规则\t文件\t代码行。代码改掉之后跑 `bash scripts/copy-lint.sh --prune-baseline` 删掉对应条目。
 # 不要手工加行：新命中应当改写法；确属误报的在代码行尾加 copy-lint-allow 并写明理由。
-A1	apps/api/src/ai/ai.service.ts	return new Error('AI 服务认证失败（API Key 无效），请联系管理员检查配置');
-A1	apps/api/src/ai/ai.service.ts	return new Error('AI 服务账户余额不足（DeepSeek 402），请联系管理员充值后重试');
-A1	apps/api/src/announcement/sunshine-push.service.ts	results: [{ iface: '-', path: '-', status: -1, message: '推送未启用或 env 未配置（SUNSHINE_PUSH_ENABLED/SUNSHINE_API_URL/SUNSHINE_IDENTITY）' }],
 A1	apps/api/src/assistant/model/deepseek.provider.ts	'DeepSeek 返回了空内容，可能是内容安全过滤或模型异常，请稍后重试',
-A1	apps/api/src/assistant/model/deepseek.provider.ts	throw new Error('DeepSeek API Key 未配置，请在 .env 中设置 DEEPSEEK_API_KEY');
 A1	apps/api/src/bid/bid.gateway.ts	if (!alive) return { error: 'PAIRING_REVOKED' };
 A1	apps/api/src/bid/bid.gateway.ts	if (!assigned) return { error: 'NOT_ASSIGNED_EXPERT' };
 A1	apps/api/src/bid/bid.gateway.ts	if (!member) return { error: 'NOT_PROJECT_MEMBER' };
@@ -19,7 +15,6 @@ A1	apps/api/src/bid/bid.gateway.ts	if (this.closedDuringJoin(client)) return { e
 A1	apps/api/src/bid/bid.gateway.ts	return { ok: false, error: 'COMPANY_SCOPE_FORBIDDEN' };
 A1	apps/api/src/bid/bid.service.ts	error: `事务内复查：开标尚未完成，${txNotReady.map(s => s.supplierName).join('、')} 未到终局态`,
 A1	apps/api/src/bid/bid.service.ts	error: `开标尚未完成，以下供应商未到终局态（解密/确认/异议未结）：${notReady.join('、')}`,
-A1	apps/api/src/bid/opening-sign.service.ts	if (!pdf) throw new BadRequestException({ error: '签字页 PDF 转换失败（LibreOffice 不可用或转换繁忙），请稍后重试', code: 'PDF_CONVERT_FAILED' });
 A1	apps/api/src/ca/ca-auth.controller.ts	throw new ForbiddenException({ error: '生产环境未配置 CA_ALLOWED_ORIGINS，已拒绝放行', code: 'ORIGIN_NOT_CONFIGURED' });
 A1	apps/api/src/ca/ca-bid-operation.controller.ts	if (op.status !== 'VERIFYING' && op.status !== 'PAYLOAD_READY') throw new ConflictException({ error: '操作状态不允许提交载荷', code: 'OPERATION_STATE_INVALID' });
 A1	apps/api/src/ca/ca-bid-operation.controller.ts	throw new BadRequestException({ error: `purpose='${op.purpose}' 不通过此端点提交信封`, code: 'PURPOSE_NOT_ENVELOPE' });
@@ -40,7 +35,6 @@ A1	apps/api/src/expert/expert-extraction-ai.service.ts	if (!apiKey) throw new Er
 A1	apps/api/src/expert/expert.service.ts	throw new BadRequestException({ error: '电子签名验证失败，请对最新载荷重新签名', code: 'EXPERT_ESIGN_INVALID' });
 A1	apps/api/src/local-ai/embedding.service.ts	'Embedding service unavailable. Please check vLLM status.',
 A1	apps/api/src/local-ai/llm.service.ts	'DeepSeek LLM not configured. Set DEEPSEEK_API_KEY in .env',
-A1	apps/api/src/local-ai/llm.service.ts	'LLM 返回空内容（DeepSeek JSON mode 已知问题），将重试',
 A1	apps/api/src/local-ai/llm.service.ts	`DeepSeek LLM network error: ${String((err as Error)?.message ?? err).slice(0, 200)}`,
 A1	apps/api/src/local-ai/llm.service.ts	`DeepSeek LLM request timed out after ${p.timeoutMs}ms`,
 A1	apps/api/src/notification/channels/sms.channel.ts	error: `融易达 ${data.resultCode ?? `HTTP ${res.status}`} ${data.resultMsg ?? ''}`.trim(),
@@ -51,7 +45,6 @@ A1	apps/api/src/operation-log/operation-log.service.ts	if (!rec) throw new Error
 A1	apps/api/src/platform-push/platform-push.service.ts	error: `以下数据项在通道 ${channel} 已成功推送或已导出过（相同载荷）：${ids.join('、')}——如需重发请先修改数据或等待内容变化`,
 A1	apps/api/src/platform-push/platform-push.service.ts	error: `数据项 ${p.item.itemId} 在通道 ${channel} 已按相同载荷处理过（幂等三元组重复）`,
 A1	apps/api/src/platform-push/platform-push.service.ts	error: `载荷指纹不一致（${drift.join('、')}）——预览后数据已变化，请重新预览确认`,
-A1	apps/api/src/platform-push/platform-push.service.ts	throw new BadRequestException({ error: '离线通道请使用「离线导出」端点（POST /platform-push/export）', code: 'OFFLINE_USE_EXPORT' });
 A1	apps/api/src/project-management/project-management.service.ts	setTimeout(() => reject(new Error('AI_GROUPING_TIMEOUT')), 8000),
 A1	apps/api/src/supervision-push/supervision-push.service.ts	throw new BadRequestException({ error: '监督推送未启用或未配置端点（管理端「监督推送」配置）', code: 'SUPERVISION_PUSH_DISABLED' });
 A1	apps/api/src/supervision-push/supervision-push.service.ts	throw new BadRequestException({ error: `载荷类型 ${payloadType} 待接入省级公共服务平台后启用`, code: 'PAYLOAD_TYPE_NOT_READY' });

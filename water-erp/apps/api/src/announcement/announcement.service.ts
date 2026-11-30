@@ -90,7 +90,7 @@ export class AnnouncementService {
       }
     }
     throw new BadRequestException({
-      error: '项目未取得国标采购编码（gbProcureCode）且自动补码失败——请稍后重试，或由管理员执行 apps/api/scripts/backfill-gb-codes.ts --execute 补码后发布',
+      error: '项目未取得国标采购编码，自动补录失败——请稍后重试，或联系管理员补录后发布',
       code: 'GB_CODE_REQUIRED',
     });
   }
