@@ -9,7 +9,7 @@
  * 跨设备恢复无意义——刷新即重来，beforeunload 兜底提醒）。
  * 三项用户裁定（2026-11-30）：导入完成直接归档；未归集文件排除并明示；放弃自动删除半成品。
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Check, ChevronLeft, ChevronRight, Eye, FolderOpen, Loader2, RefreshCw, Search, Undo2, X,
 } from 'lucide-react';
@@ -134,6 +134,18 @@ const candidatePriority = (relPath: string) => {
   if (/(公告|公示)/.test(s)) return 4;
   return 9;
 };
+
+/** 五步导航（2026-11-30 排版优化：向导内容区顶部步骤条，公告向导进度条范式变体） */
+const STEP_LABELS: Array<{ key: Step; label: string }> = [
+  { key: 'folder', label: '选择文件夹' },
+  { key: 'method', label: '方式与识别' },
+  { key: 'organize', label: '归集文件' },
+  { key: 'confirm', label: '逐步确认' },
+  { key: 'apply', label: '执行导入' },
+];
+
+/** 相对路径 → 展示用目录（去根目录与文件名；根名与文件名在列表中重复占宽，2026-11-30 实录） */
+const displayDirOf = (relPath: string) => relPath.split('/').slice(1, -1).join('/');
 
 const fmtSize = (n: number) =>
   n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
@@ -496,6 +508,51 @@ export function HistoryImportWizard({
 
   const stepIndex = { folder: 1, method: 2, organize: 3, confirm: 4, apply: 5 }[step];
 
+  /** 步骤条：完成步打勾（绿）、当前步品牌蓝描边、未来步灰 */
+  const renderStepRail = () => {
+    const curIdx = STEP_LABELS.findIndex((s) => s.key === step);
+    return (
+      <div className="mb-4 flex flex-wrap items-center gap-1">
+        {STEP_LABELS.map((s, i) => {
+          const state = i < curIdx || phase === 'done' ? 'done' : i === curIdx ? 'active' : 'pending';
+          return (
+            <div key={s.key} className="flex min-w-0 items-center gap-1">
+              {i > 0 && (
+                <div className="h-px w-3.5 shrink-0" style={{ background: state === 'pending' ? 'oklch(0.8 0.02 258)' : 'oklch(0.55 0.1 258 / 0.45)' }} />
+              )}
+              <span
+                className="flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[10px] font-semibold"
+                style={
+                  state === 'active'
+                    ? { background: 'color-mix(in oklch, var(--accent) 12%, oklch(1 0 0 / 0.6))', color: 'var(--accent)', boxShadow: 'inset 0 0 0 1px color-mix(in oklch, var(--accent) 35%, transparent)' }
+                    : state === 'done'
+                      ? { background: 'oklch(0.97 0.04 164 / 0.35)', color: 'oklch(0.5 0.12 164)' }
+                      : { background: 'oklch(1 0 0 / 0.32)', color: 'var(--muted-foreground)' }
+                }
+              >
+                {state === 'done' ? <Check size={10} strokeWidth={2.6} /> : <span className="tabular-nums">{i + 1}</span>}
+                <span className="whitespace-nowrap">{s.label}</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  /** 小节眉题（公告编写向导「编辑区」眉题范式） */
+  const renderSectionHead = (title: string, hint?: string, right?: ReactNode) => (
+    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'color-mix(in oklch, var(--accent) 55%, transparent)' }}>
+        {title}
+      </div>
+      <div className="flex items-center gap-2.5">
+        {hint && <span className="text-[11px] text-[color:var(--muted-foreground)]">{hint}</span>}
+        {right}
+      </div>
+    </div>
+  );
+
   const renderFieldInput = (def: FieldDef) => {
     const value = fields[def.key];
     const common = 'workbench-input workbench-input-sm';
@@ -569,105 +626,134 @@ export function HistoryImportWizard({
     [files],
   );
 
-  const renderStepMethod = () => (
-    <div className="space-y-5">
-      <div className="space-y-2">
-        <label className="text-sm font-semibold">采购方式（必选）</label>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          {PROCUREMENT_METHODS.map((m) => (
-            <button key={m} type="button" onClick={() => setMethod(m)}
-              className={`neu-opt px-4 py-2.5 text-xs font-medium ${method === m ? 'is-on' : ''}`}>
-              {m}
-            </button>
-          ))}
-        </div>
-        {aiMethod && method && aiMethod !== method && (
-          <div className="text-xs text-[color:var(--muted-foreground)]">
-            识别到的方式：{aiMethod}
-            {(PROCUREMENT_METHODS as readonly string[]).includes(aiMethod) && (
-              <button type="button" className="ml-2 text-[var(--accent)] underline underline-offset-2" onClick={() => setMethod(aiMethod as ProcurementMethod)}>改用此方式</button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {candidates.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label className="text-sm font-semibold">识别文件（最多选 4 个）</label>
-            <button type="button" onClick={runExtraction} disabled={selectedCandidateIds.length === 0 || !!extracting}
-              className="neu-btn-soft !h-8 !px-3 text-xs">
-              {extracting ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
-              {extracting ? (extracting.pct >= 100 ? '识别中…' : `上传中 ${extracting.pct}%`) : extractionSources ? '重新识别' : '开始识别'}
-            </button>
-          </div>
-          {extracting && <UploadProgressRow pct={extracting.pct} state="uploading" label={extracting.pct >= 100 ? '识别文件内容中' : '上传识别文件'} />}
-          {extractionSources && !extracting && (
-            <div className="text-xs text-[color:var(--muted-foreground)]">已识别文件：{extractionSources.join('、')}</div>
-          )}
-          <div className="max-h-[150px] space-y-1 overflow-y-auto rounded-[10px] p-2" style={{ background: 'oklch(1 0 0 / 0.32)' }}>
-            {candidates.slice(0, 50).map((f) => (
-              <label key={f.id} className="flex cursor-pointer items-center gap-2 px-1 py-1 text-xs">
-                <input type="checkbox" checked={selectedCandidateIds.includes(f.id)} onChange={() => toggleCandidate(f.id)} className="accent-[var(--accent)]" />
-                <span className="min-w-0 flex-1 truncate" title={f.relPath}>{f.relPath}</span>
-                <span className="shrink-0 text-[color:var(--muted-foreground)]">{fmtSize(f.size)}</span>
-              </label>
+  const renderStepMethod = () => {
+    // 候选列表：已选置顶（稳定排序），行内只显文件名+目录徽标+大小（整路径进 title）
+    const selectedSet = new Set(selectedCandidateIds);
+    const orderedCandidates = [...candidates].sort(
+      (a, b) => Number(selectedSet.has(b.id)) - Number(selectedSet.has(a.id)),
+    );
+    return (
+      <div className="space-y-5">
+        {/* 一、采购方式 */}
+        <section>
+          {renderSectionHead('一、采购方式', method ? undefined : '必选')}
+          <div className="grid grid-cols-3 gap-2 md:grid-cols-6">
+            {PROCUREMENT_METHODS.map((m) => (
+              <button key={m} type="button" onClick={() => setMethod(m)}
+                className={`neu-opt px-3 py-2.5 text-xs font-medium ${method === m ? 'is-on' : ''}`}>
+                {m}
+              </button>
             ))}
           </div>
-          <div className="text-xs text-[color:var(--muted-foreground)]">识别用于预填下方字段，识别不到的请人工填写</div>
-        </div>
-      )}
+          {aiMethod && method && aiMethod !== method && (
+            <div className="mt-2 text-xs text-[color:var(--muted-foreground)]">
+              识别到的方式：{aiMethod}
+              {(PROCUREMENT_METHODS as readonly string[]).includes(aiMethod) && (
+                <button type="button" className="ml-2 text-[var(--accent)] underline underline-offset-2" onClick={() => setMethod(aiMethod as ProcurementMethod)}>改用此方式</button>
+              )}
+            </div>
+          )}
+        </section>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {([
-          { key: 'requesterName', label: '申请人（必填）', kind: 'text' },
-          { key: 'requesterDepartment', label: '申请部门（必填）', kind: 'text' },
-        ] as FieldDef[]).map((def) => (
-          <div key={def.key} className="space-y-1">
-            <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
-            {renderFieldInput(def)}
+        <div className="wb-section-rule" />
+
+        {/* 二、识别文件 */}
+        {candidates.length > 0 && (
+          <section>
+            {renderSectionHead(
+              '二、识别文件',
+              '识别结果仅预填下方字段',
+              <>
+                <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums"
+                  style={{ background: selectedCandidateIds.length > 0 ? 'color-mix(in oklch, var(--accent) 10%, oklch(1 0 0 / 0.5))' : 'oklch(1 0 0 / 0.35)', color: 'var(--muted-foreground)' }}>
+                  已选 {selectedCandidateIds.length}/4
+                </span>
+                <button type="button" onClick={runExtraction} disabled={selectedCandidateIds.length === 0 || !!extracting}
+                  className="neu-btn-soft !h-8 !px-3 text-xs">
+                  {extracting ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
+                  {extracting ? (extracting.pct >= 100 ? '识别中…' : `上传中 ${extracting.pct}%`) : extractionSources ? '重新识别' : '开始识别'}
+                </button>
+              </>,
+            )}
+            {extracting && <UploadProgressRow pct={extracting.pct} state="uploading" label={extracting.pct >= 100 ? '识别文件内容中' : '上传识别文件'} />}
+            {extractionSources && !extracting && (
+              <div className="mb-2 text-xs text-[color:var(--muted-foreground)]">已识别文件：{extractionSources.join('、')}</div>
+            )}
+            <div className="max-h-[210px] space-y-1 overflow-y-auto rounded-[10px] p-1.5" style={{ background: 'oklch(1 0 0 / 0.32)' }}>
+              {orderedCandidates.slice(0, 60).map((f) => {
+                const checked = selectedSet.has(f.id);
+                const dir = displayDirOf(f.relPath);
+                return (
+                  <label key={f.id} title={f.relPath}
+                    className="flex cursor-pointer items-center gap-2 rounded-[8px] px-1.5 py-1.5 text-xs transition-colors"
+                    style={checked ? { background: 'color-mix(in oklch, var(--accent) 7%, transparent)' } : undefined}>
+                    <input type="checkbox" checked={checked} onChange={() => toggleCandidate(f.id)} className="accent-[var(--accent)]" />
+                    <span className="min-w-0 shrink truncate font-medium text-[color:var(--foreground)]">{f.name}</span>
+                    {dir && (
+                      <span className="min-w-0 max-w-[40%] shrink truncate text-[10px] text-[color:var(--muted-foreground)]/70">
+                        <FolderOpen size={9} className="mr-0.5 inline shrink-0 align-[-1px]" />{dir}
+                      </span>
+                    )}
+                    <span className="ml-auto shrink-0 tabular-nums text-[color:var(--muted-foreground)]">{fmtSize(f.size)}</span>
+                  </label>
+                );
+              })}
+              {orderedCandidates.length > 60 && (
+                <div className="px-1.5 py-1.5 text-center text-[10px] text-[color:var(--muted-foreground)]">仅显示前 60 个</div>
+              )}
+            </div>
+          </section>
+        )}
+
+        <div className="wb-section-rule" />
+
+        {/* 三、项目基本信息 */}
+        <section>
+          {renderSectionHead('三、项目基本信息', '标 * 为必填')}
+          <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
+            {([
+              { key: 'requesterName', label: '申请人', kind: 'text', required: true },
+              { key: 'requesterDepartment', label: '申请部门', kind: 'text', required: true },
+              { key: 'budgetAmount', label: '预算金额（元）', kind: 'number', required: true },
+              { key: 'initiationDate', label: '立项日期', kind: 'date' },
+              { key: 'procurementCategory', label: '采购类别', kind: 'select' },
+              { key: 'procurementOrganizationForm', label: '采购组织形式', kind: 'text' },
+            ] as Array<FieldDef & { required?: boolean }>).map((def) => (
+              <div key={def.key} className="space-y-1">
+                <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">
+                  {def.label}
+                  {def.required && <span className="ml-0.5" style={{ color: 'var(--danger)' }}>*</span>}
+                </label>
+                {renderFieldInput(def)}
+              </div>
+            ))}
+            <div className="space-y-1 md:col-span-2">
+              <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">
+                采购事项名称<span className="ml-0.5" style={{ color: 'var(--danger)' }}>*</span>
+              </label>
+              {renderFieldInput({ key: 'procurementTitle', label: '', kind: 'text' })}
+            </div>
+            <label className="flex items-center gap-2 text-xs text-[color:var(--foreground)] md:col-span-2">
+              <input type="checkbox" checked={fields.isAnnualBudget} onChange={(e) => setFields((p) => ({ ...p, isAnnualBudget: e.target.checked }))} className="accent-[var(--accent)]" />
+              年度预算内项目
+            </label>
+            {([
+              { key: 'projectReason', label: '立项事由', kind: 'textarea' },
+              { key: 'supplierRequirements', label: '对供方的主要要求', kind: 'textarea' },
+            ] as FieldDef[]).map((def) => (
+              <div key={def.key} className="space-y-1 md:col-span-2">
+                <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
+                {renderFieldInput(def)}
+              </div>
+            ))}
           </div>
-        ))}
-        <div className="space-y-1 md:col-span-2">
-          <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">采购事项名称（必填）</label>
-          {renderFieldInput({ key: 'procurementTitle', label: '', kind: 'text' })}
-        </div>
-        {([
-          { key: 'budgetAmount', label: '预算金额（元，必填）', kind: 'number' },
-          { key: 'initiationDate', label: '立项日期', kind: 'date' },
-        ] as FieldDef[]).map((def) => (
-          <div key={def.key} className="space-y-1">
-            <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
-            {renderFieldInput(def)}
-          </div>
-        ))}
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">采购类别</label>
-          {renderFieldInput({ key: 'procurementCategory', label: '', kind: 'select' })}
-        </div>
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">采购组织形式</label>
-          {renderFieldInput({ key: 'procurementOrganizationForm', label: '', kind: 'text' })}
-        </div>
-        <label className="flex items-center gap-2 text-sm md:col-span-2">
-          <input type="checkbox" checked={fields.isAnnualBudget} onChange={(e) => setFields((p) => ({ ...p, isAnnualBudget: e.target.checked }))} className="accent-[var(--accent)]" />
-          年度预算内项目
-        </label>
-        {([
-          { key: 'projectReason', label: '立项事由', kind: 'textarea' },
-          { key: 'supplierRequirements', label: '对供方的主要要求', kind: 'textarea' },
-        ] as FieldDef[]).map((def) => (
-          <div key={def.key} className="space-y-1 md:col-span-2">
-            <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
-            {renderFieldInput(def)}
-          </div>
-        ))}
+          {method && !methodStepValid && (
+            <div className="mt-3 text-xs" style={{ color: 'oklch(0.5 0.13 70)' }}>请补全带 * 的必填项后继续</div>
+          )}
+        </section>
       </div>
-      {!methodStepValid && method && (
-        <div className="text-xs text-[color:var(--foreground)]">请补全必填项：申请人、申请部门、采购事项名称、预算金额</div>
-      )}
-    </div>
-  );
+    );
+  };
 
   const fileRow = (f: ImportFile, opts: { onRemove?: () => void; checked?: boolean; onCheck?: () => void }) => (
     <div
@@ -917,7 +1003,7 @@ export function HistoryImportWizard({
 
   const footer = (
     <div className="flex items-center justify-between">
-      <div className="text-[10px] uppercase tracking-[0.1em] text-[color:var(--muted-foreground)]">第 {stepIndex} / 5 步</div>
+      <div className="text-[10px] text-[color:var(--muted-foreground)]">历史数据导入 · {STEP_LABELS[stepIndex - 1].label}</div>
       <div className="flex gap-3">
         {step === 'apply' ? (
           <>
@@ -974,6 +1060,7 @@ export function HistoryImportWizard({
         description={step === 'folder' ? '将历史项目的文件夹归档导入平台，形成与手工办理一致的台账记录' : undefined}
         footer={footer}
       >
+        {renderStepRail()}
         {stepBody}
       </Modal>
 
