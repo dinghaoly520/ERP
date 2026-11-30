@@ -902,18 +902,20 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
 
       {/* 进度四联 */}
       <div className="mb-3 flex flex-wrap gap-2.5">
+        {/* 副行写使用者关心的事（2026-11-30 文案裁定）：不写「格位」「分母」这类内部说法；
+            签到/确认直接报还差几位 */}
         <StatTile
           label="评分进度" value={`${scorePct}%`}
-          sub={`已评 ${scoredSlots}/${totalSlots} 格位${invalidInDenominator > 0 ? `（分母含 ${invalidInDenominator} 家已废标）` : ''}`}
+          sub={`已评 ${scoredSlots}/${totalSlots} 项评分${invalidInDenominator > 0 ? `（含 ${invalidInDenominator} 家已废标供应商）` : ''}`}
           pct={scorePct} color={scorePct >= 80 ? 'var(--success)' : scorePct >= 50 ? 'var(--accent)' : 'var(--warning)'}
         />
         <StatTile
-          label="专家签到" value={`${signedIn}/${regularExperts.length}`} sub="正选已签到 / 正选总数"
+          label="专家签到" value={`${signedIn}/${regularExperts.length}`} sub={`未签到 ${regularExperts.length - signedIn} 位 · 只算正选专家`}
           pct={regularExperts.length > 0 ? (signedIn / regularExperts.length) * 100 : 0}
           color={signedIn === regularExperts.length && regularExperts.length > 0 ? 'var(--success)' : 'var(--accent)'}
         />
         <StatTile
-          label="报告确认" value={`${reportsDone}/${regularExperts.length}`} sub="正选已确认 / 正选总数"
+          label="报告确认" value={`${reportsDone}/${regularExperts.length}`} sub={`未确认 ${unconfirmed.length} 位 · 只算正选专家`}
           pct={regularExperts.length > 0 ? (reportsDone / regularExperts.length) * 100 : 0}
           color={reportsDone === regularExperts.length && regularExperts.length > 0 ? 'var(--success)' : reportsDone > 0 ? 'var(--accent)' : 'var(--muted-foreground)'}
         />
