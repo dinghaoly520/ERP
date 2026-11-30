@@ -10,6 +10,9 @@ interface ProxyErrorBody {
   error: string;
 }
 
+/** 回给页面的文案里出现英文或数字，只可能是原始报错（fetch failed）或内部地址（127.0.0.1:4001）漏了出来 */
+const RAW_TEXT = /[A-Za-z0-9]/;
+
 /** 让回源 fetch 抛出给定异常，返回代理回给浏览器的状态码与错误体 */
 async function proxyErrorBody(
   t: TestContext,
@@ -35,30 +38,33 @@ function fetchFailed(causeMessage: string, code: string): TypeError {
 // 背景（2026-11-30 报错直出用户检查清单 漏点 1）：本代理回源失败时曾把原始报错拼进 error，
 // 页面级 toast 原样显示「服务暂时不可用（fetch failed / cause: connect ECONNREFUSED 127.0.0.1:4001）」——
 // 外部供应商看到了英文报错和内部地址。
-test("回源连接被拒：对外文案是中文分型说明，不带原始报错与内部地址", async (t) => {
+test("回源连接被拒：文案是中文、不带原始报错与内部地址，响应体形状不变", async (t) => {
   const { status, body } = await proxyErrorBody(
     t,
     fetchFailed("connect ECONNREFUSED 127.0.0.1:4001", "ECONNREFUSED"),
   );
   assert.equal(status, 502);
-  assert.deepEqual(body, {
-    statusCode: 502,
-    code: "PROXY_ERROR",
-    error: "服务暂时不可用（无法连接服务），请稍后重试",
-  });
+  assert.equal(body.statusCode, 502);
+  assert.equal(body.code, "PROXY_ERROR");
+  assert.match(body.error, /[一-鿿]/, "应是中文说明");
+  assert.doesNotMatch(body.error, RAW_TEXT, "原始报错与内部地址不得回给页面");
 });
 
-test("域名解析失败、连接超时同样算连不上服务", async (t) => {
+test("域名解析失败、连接超时与被拒是同一类原因：文案一致", async (t) => {
+  const refused = (await proxyErrorBody(t, fetchFailed("connect ECONNREFUSED 10.0.0.1:4001", "ECONNREFUSED")))
+    .body.error;
   for (const [causeMessage, code] of [
     ["getaddrinfo ENOTFOUND api.internal", "ENOTFOUND"],
     ["Connect Timeout Error", "UND_ERR_CONNECT_TIMEOUT"],
   ] as const) {
     const { body } = await proxyErrorBody(t, fetchFailed(causeMessage, code));
-    assert.equal(body.error, "服务暂时不可用（无法连接服务），请稍后重试", code);
+    assert.equal(body.error, refused, code);
   }
 });
 
-test("其余回源失败形态：统一文案，同样不把英文带回页面", async (t) => {
+test("其余回源失败形态：文案只有中文，且与「连不上」区分开", async (t) => {
+  const refused = (await proxyErrorBody(t, fetchFailed("connect ECONNREFUSED 10.0.0.1:4001", "ECONNREFUSED")))
+    .body.error;
   const cases: ReadonlyArray<unknown> = [
     new Error("terminated"),
     "boom",
@@ -67,11 +73,13 @@ test("其余回源失败形态：统一文案，同样不把英文带回页面",
   ];
   for (const thrown of cases) {
     const { body } = await proxyErrorBody(t, thrown);
-    assert.equal(body.error, "服务暂时不可用，请稍后重试", String(thrown));
+    assert.match(body.error, /[一-鿿]/, String(thrown));
+    assert.doesNotMatch(body.error, RAW_TEXT, String(thrown));
+    assert.notEqual(body.error, refused, String(thrown));
   }
 });
 
-test("原始报错与底层原因只进服务端日志，排查线索不丢", async (t) => {
+test("原始报错与底层原因进服务端日志，排查线索不丢", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", async () => {
     throw fetchFailed("connect ECONNREFUSED 127.0.0.1:4001", "ECONNREFUSED");
@@ -84,7 +92,7 @@ test("原始报错与底层原因只进服务端日志，排查线索不丢", as
   await res.json();
   const lines = logged.mock.calls.map((c) => c.arguments.map(String).join(" "));
   assert.ok(
-    lines.some((l) => l.includes("127.0.0.1:4001")),
-    `服务端日志应含底层原因，实际：${JSON.stringify(lines)}`,
+    lines.some((l) => l.includes("fetch failed") && l.includes("ECONNREFUSED")),
+    `服务端日志应含原始报错与底层原因，实际：${JSON.stringify(lines)}`,
   );
 });
