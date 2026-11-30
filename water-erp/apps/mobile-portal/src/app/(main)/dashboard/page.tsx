@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnalysisZone, ZoneRow } from "@/components/m/analysis-zone";
-import { fetchAnnouncements, fetchAnnouncementDetail, ANNOUNCEMENT_TABS, typeOf, matchesTab, type AnnouncementItem, type AnnouncementDetail } from "@/lib/api/announcement";
+import { fetchAnnouncements, fetchAnnouncementDetail, ANNOUNCEMENT_TABS, typeOf, matchesTab, ANNOUNCEMENT_TYPE_META, formatMetaValue, type AnnouncementItem, type AnnouncementDetail, type AnnouncementMetaField } from "@/lib/api/announcement";
 import { normalizeAnnouncementContentHtml } from "@/lib/announcement-prose";
 import {
   fetchSupplierLibrary,
@@ -2293,6 +2293,76 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
             {annDetail.relatedProjectCode ? <span className="text-[12px] tabular-nums text-[var(--muted-foreground)]">{annDetail.relatedProjectCode}</span> : null}
             <span className="ml-auto text-[12px] tabular-nums text-[var(--muted-foreground)]">{annDetail.publishedAt?.slice(0, 10)}</span>
           </div>
+          {/* 关键信息芯片（2026-11-30 用户裁定补齐：与 :3002/:3004 同款）——按公告类型字段表
+              从 metadata 取值，基本信息/时间节点两组芯片 + 面积型字段块；项目编号不进芯片区
+              （上方元信息行已示，2026-11-23 裁定）；金额走 formatYuanExact 精确轨 */}
+          {(() => {
+            const meta = annDetail.metadata ?? {};
+            const fields = (ANNOUNCEMENT_TYPE_META[annDetail.type] ?? []).filter((f) => f.key !== "projectCode" && meta[f.key]);
+            if (!fields.length) return null;
+            const shortFields = fields.filter((f) => !f.area);
+            const areaFields = fields.filter((f) => f.area);
+            const base = shortFields.filter((f) => !f.date);
+            const times = shortFields.filter((f) => f.date);
+            const chipOf = (f: AnnouncementMetaField) => {
+              const isCode = f.key === "docNo";
+              const isMoney = f.key === "budget" || f.key === "amount";
+              const labelColor = isCode ? "#064ea2" : isMoney ? "#18a56c" : f.date ? "#f5a623" : "#8a96aa";
+              const valueColor = isCode ? "#064ea2" : isMoney ? "#18a56c" : "#26364e";
+              let value: string;
+              if (f.key === "downloadDeadline") {
+                // 区间/止点为已格式化中文串——直出原文，不走日期解析（date 标记会判 NaN 成「待定」）
+                const raw = meta.downloadPeriod ?? meta.downloadDeadline;
+                value = raw == null ? "" : String(raw);
+              } else if (f.key === "publicityPeriod") {
+                // 值为向导格式化文本——直出防「待定」
+                value = String(meta.publicityPeriod ?? "");
+              } else if (f.key === "downloadMode") {
+                const v = String(meta.downloadMode ?? "");
+                value = v === "encrypted" ? "解密下载" : v === "paid" ? "付费下载" : "免费下载";
+              } else {
+                value = formatMetaValue(f, meta[f.key]);
+              }
+              return (
+                <span key={f.key} className="announce-meta-chip inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1">
+                  <span className="shrink-0 text-[11px] font-bold tracking-wide" style={{ color: labelColor }}>{f.label}</span>
+                  <span className="text-[12.5px] font-semibold tabular-nums" style={{ color: valueColor }}>{value}</span>
+                </span>
+              );
+            };
+            return (
+              <div>
+                {shortFields.length > 0 && (
+                  <div className="mb-2 flex items-center gap-2.5">
+                    <span className="text-[12px] font-extrabold tracking-[0.1em] text-[var(--foreground)]">关键信息</span>
+                    <span className="h-px flex-1 bg-[color-mix(in_oklch,var(--muted-foreground)_22%,transparent)]" aria-hidden />
+                  </div>
+                )}
+                {shortFields.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    {base.length > 0 && (
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-bold tracking-[0.08em] text-[var(--muted-foreground)]">基本信息</span>
+                        {base.map(chipOf)}
+                      </span>
+                    )}
+                    {times.length > 0 && (
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-bold tracking-[0.08em] text-[var(--muted-foreground)]">时间节点</span>
+                        {times.map(chipOf)}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {areaFields.map((f) => (
+                  <div key={f.key} className="announce-note-tint mt-2 rounded-[10px] px-3 py-2.5">
+                    <span className="text-[11px] font-bold tracking-wide" style={{ color: "#064ea2" }}>{f.label}</span>
+                    <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed" style={{ color: "#26364e" }}>{String(meta[f.key] ?? "")}</p>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
           {annDetail.content ? (
             <div className="rounded-[12px] m-tile px-3.5 py-3">
               {/* 正文 = :3002 公文排版同轨（2026-11-30 用户裁定「显示效果完全一致」）：

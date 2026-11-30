@@ -1707,3 +1707,13 @@ body.m-kb-open .m-chat-shell {
   line-height: 1.7;
   text-align: inherit;
 }
+
+/* 关键信息芯片 / 面积型字段块（:3002 announce-meta-chip / announce-note-tint 同名移植） */
+.announce-meta-chip {
+  background: oklch(1 0 0 / 0.55);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.7), 1px 1px 2px oklch(0.55 0.03 258 / 0.08);
+}
+.announce-note-tint {
+  background: oklch(0.5 0.16 258 / 0.06);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.5);
+}
