@@ -49,6 +49,41 @@ export const fmtAgo = (iso: string | null): string => {
   return h < 24 ? `${h} 小时前` : `${Math.floor(h / 24)} 天前`;
 };
 
-/** 秒距 → 人话（渲染期纯算术，不取当前时刻） */
-export const fmtSecAgo = (s: number): string =>
-  s < 90 ? `${s} 秒前` : s < 5400 ? `${Math.round(s / 60)} 分钟前` : `${Math.round(s / 3600)} 小时前`;
+/** 分析服务瓷片的徽标与副行（2026-11-30 文案裁定）：回答「我提交的 AI 分析有没有人在处理」。
+ *  不写心跳秒数与进程数——心跳只证明进程在、不证明在处理，进程数恒为 1 不携带信息。
+ *  处理进度只看队列快照：都读不到时只说读不到；只读到一部分时点明哪一类读不到——不虚构「空闲」。 */
+const ANALYSIS_QUEUE_NAMES: ReadonlyArray<{ key: 'tenderProcessing' | 'bidderProcessing'; name: string }> = [
+  // 名称与运行总览「AI 分析任务队列」表的行名一致
+  { key: 'tenderProcessing', name: '招标文件解析' },
+  { key: 'bidderProcessing', name: '投标书逐项分析' },
+];
+
+export const analysisServiceView = (
+  worker: HealthReport['worker'], queues: HealthReport['queues'],
+): { pill: string; sub: string } => {
+  type Readable = { name: string; q: NonNullable<HealthReport['queues']['tenderProcessing']> };
+  const pill = worker.alive ? '运行中' : '未运行';
+  const snapshots = ANALYSIS_QUEUE_NAMES.map((a) => ({ name: a.name, q: queues[a.key] }));
+  const known = snapshots.filter((s): s is Readable => s.q != null);
+  if (known.length === 0) return { pill, sub: '任务情况暂时读不到' };
+  const unreadable = snapshots.filter((s) => s.q == null).map((s) => s.name).join('、');
+  const note = unreadable ? `（${unreadable}的任务情况读不到）` : '';
+  const active = known.reduce((s, a) => s + a.q.active, 0);
+  const waiting = known.reduce((s, a) => s + a.q.waiting, 0);
+  if (!worker.alive) {
+    // 服务没在跑时，「执行中」的任务同样没做完——一并计入等待数
+    const unfinished = waiting + active;
+    return { pill, sub: (unfinished > 0 ? `有 ${unfinished} 个分析任务在等待` : '当前没有待处理的分析任务') + note };
+  }
+  if (active > 0) {
+    return { pill, sub: (waiting > 0 ? `正在处理 ${active} 个分析任务，另有 ${waiting} 个在等待` : `正在处理 ${active} 个分析任务`) + note };
+  }
+  if (waiting > 0) return { pill, sub: `有 ${waiting} 个分析任务在等待${note}` };
+  // 有一类读不到时不带「最近完成」——那只是读得到的那一类的半截信息
+  if (note) return { pill, sub: `暂无待处理任务${note}` };
+  const lastFin = known.reduce<string | null>((m, a) => {
+    if (!a.q.lastFinishedAt) return m;
+    return !m || Date.parse(a.q.lastFinishedAt) > Date.parse(m) ? a.q.lastFinishedAt : m;
+  }, null);
+  return { pill, sub: lastFin ? `暂无待处理任务 · 最近完成 ${fmtAgo(lastFin)}` : '暂无待处理任务' };
+};

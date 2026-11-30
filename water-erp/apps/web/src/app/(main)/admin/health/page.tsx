@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Activity, AlertTriangle, Cpu, Database, Gauge, HardDrive, RefreshCw, ScanText, ScrollText, Server } from 'lucide-react';
 import { fetchCurrentUser } from '@/lib/api/auth';
-import { fmtAgo, fmtBytes, fmtSecAgo, healthApi, type HealthReport } from '@/components/admin/health/health-api';
+import { analysisServiceView, fmtBytes, healthApi, type HealthReport } from '@/components/admin/health/health-api';
 import { StatusBadge } from '@/components/workbench';
 import { OverviewTab } from '@/components/admin/health/overview-tab';
 import { OperationLogTab } from '@/components/admin/health/operation-log-tab';
@@ -45,21 +45,6 @@ function ProbeTile({ icon, name, nameTitle, probe, sub, pill }: {
 
 type TabKey = 'overview' | 'log';
 
-/** 分析服务副行三态（2026-11-02 文案修正）：心跳只证明进程存活、不证明在消费——
- *  消费态看队列快照（active/waiting），快照不可用时只陈述「在线」，不虚构消费。 */
-function workerSub(data: HealthReport): string {
-  const known = [data.queues.tenderProcessing, data.queues.bidderProcessing].filter((q): q is NonNullable<typeof q> => q != null);
-  if (known.length === 0) return `共 ${data.worker.count} 个进程在线`;
-  const active = known.reduce((s, q) => s + q.active, 0);
-  const waiting = known.reduce((s, q) => s + q.waiting, 0);
-  if (active > 0) return `共 ${data.worker.count} 个进程 · 正在处理 ${active} 个（等待 ${waiting} 个）`;
-  const lastFin = known.reduce<string | null>((m, q) => {
-    if (!q.lastFinishedAt) return m;
-    return !m || Date.parse(q.lastFinishedAt) > Date.parse(m) ? q.lastFinishedAt : m;
-  }, null);
-  return `共 ${data.worker.count} 个进程在线 · 队列空闲${lastFin ? ` · 最近完成 ${fmtAgo(lastFin)}` : ''}`;
-}
-
 function HealthPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -92,6 +77,8 @@ function HealthPageInner() {
     ? [data.components.db, data.components.redis, data.components.minio, data.components.ocr]
     : [], [data]);
   const failCount = probes.filter((p) => p && !p.ok).length;
+  // 分析服务：徽标与副行只说在不在跑、有没有任务在处理（进程数恒为 1，多于 1 个才在顶部徽标里显示）
+  const analysis = data ? analysisServiceView(data.worker, data.queues) : undefined;
 
   return (
     <div className="space-y-5">
@@ -111,7 +98,7 @@ function HealthPageInner() {
               : <StatusBadge tone="green">组件 {probes.length - failCount}/{probes.length} 正常</StatusBadge>)}
             {data && (
               <StatusBadge tone={data.worker.alive ? 'green' : 'red'}>
-                {data.worker.alive ? `分析服务运行中（${data.worker.count} 个）` : '分析服务未运行'}
+                {data.worker.alive ? `分析服务运行中${data.worker.count > 1 ? `（${data.worker.count} 个）` : ''}` : '分析服务未运行'}
               </StatusBadge>
             )}
           </div>
@@ -128,10 +115,7 @@ function HealthPageInner() {
             pill={data && data.components.ocr.ok ? `${data.components.ocr.replicas.find((r) => r.ok)?.latencyMs ?? 0}ms` : undefined}
             sub={data ? `副本 ${data.components.ocr.upCount}/${data.components.ocr.total} 可用` : undefined} />
           <ProbeTile icon={<Cpu size={11} />} name="分析服务" probe={data ? { ok: data.worker.alive, latencyMs: 0 } : undefined}
-            pill={data ? (data.worker.alive ? `心跳 ${data.worker.lastBeatAgoSec ?? 0} 秒前` : '未运行') : undefined}
-            sub={data ? (data.worker.alive
-              ? workerSub(data)
-              : `最后心跳 ${data.worker.lastBeatAgoSec != null ? fmtSecAgo(data.worker.lastBeatAgoSec) : '无记录'}，任务将积压`) : undefined} />
+            pill={analysis?.pill} sub={analysis?.sub} />
         </div>
       </div>
 

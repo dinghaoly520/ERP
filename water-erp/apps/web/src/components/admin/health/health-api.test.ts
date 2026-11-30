@@ -1,0 +1,110 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { analysisServiceView, type HealthReport } from "./health-api";
+
+/* 分析服务瓷片的徽标与副行（2026-11-30 文案裁定）：回答「我提交的 AI 分析有没有人在处理」。
+   不写心跳秒数和进程数——心跳只证明进程在，不证明在干活；进程数恒为 1 不携带信息。 */
+
+type Snapshot = NonNullable<HealthReport["queues"]["tenderProcessing"]>;
+const snapshot = (p: Partial<Snapshot> = {}): Snapshot => ({
+  waiting: 0, active: 0, failed: 0, lastFinishedAt: null, failedJobs: [], ...p,
+});
+const alive = { alive: true, count: 1, lastBeatAgoSec: 12 };
+const dead = { alive: false, count: 0, lastBeatAgoSec: null };
+
+test("分析服务瓷片：在跑且有任务在处理——说处理几个，另有几个在等待", () => {
+  const view = analysisServiceView(alive, {
+    tenderProcessing: snapshot({ active: 2, waiting: 1 }),
+    bidderProcessing: snapshot({ active: 0, waiting: 4 }),
+  });
+  assert.deepEqual(view, { pill: "运行中", sub: "正在处理 2 个分析任务，另有 5 个在等待" });
+});
+
+test("分析服务瓷片：在跑、没有排队——只说处理几个", () => {
+  const view = analysisServiceView(alive, {
+    tenderProcessing: snapshot({ active: 1 }),
+    bidderProcessing: snapshot(),
+  });
+  assert.equal(view.sub, "正在处理 1 个分析任务");
+});
+
+test("分析服务瓷片：在跑但只有等待、没有在处理的——只陈述等待数，不说「正在处理」", () => {
+  const view = analysisServiceView(alive, {
+    tenderProcessing: snapshot({ waiting: 3 }),
+    bidderProcessing: snapshot(),
+  });
+  assert.equal(view.sub, "有 3 个分析任务在等待");
+});
+
+test("分析服务瓷片：在跑且空闲——说没有待处理任务，不编「最近完成」", () => {
+  const view = analysisServiceView(alive, {
+    tenderProcessing: snapshot(),
+    bidderProcessing: snapshot(),
+  });
+  assert.deepEqual(view, { pill: "运行中", sub: "暂无待处理任务" });
+});
+
+test("分析服务瓷片：在跑且空闲、有过完成记录——带最近完成时间", () => {
+  const threeMinutesAgo = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  const view = analysisServiceView(alive, {
+    tenderProcessing: snapshot({ lastFinishedAt: new Date(Date.now() - 9 * 60 * 1000).toISOString() }),
+    bidderProcessing: snapshot({ lastFinishedAt: threeMinutesAgo }),
+  });
+  assert.equal(view.sub, "暂无待处理任务 · 最近完成 3 分钟前");
+});
+
+test("分析服务瓷片：在跑但队列读不到——不虚构「空闲」", () => {
+  const view = analysisServiceView(alive, { tenderProcessing: null, bidderProcessing: null });
+  assert.deepEqual(view, { pill: "运行中", sub: "任务情况暂时读不到" });
+});
+
+test("分析服务瓷片：两个队列只读到一个——按读到的那个算，并点明另一类读不到", () => {
+  // 读不到的那一类里有没有任务无从得知——不能让「暂无待处理任务」盖住它
+  const view = analysisServiceView(alive, { tenderProcessing: snapshot({ active: 1, waiting: 2 }), bidderProcessing: null });
+  assert.equal(view.sub, "正在处理 1 个分析任务，另有 2 个在等待（投标书逐项分析的任务情况读不到）");
+});
+
+test("分析服务瓷片：只读到的那个空闲——不说笼统的「暂无待处理任务」", () => {
+  const view = analysisServiceView(alive, { tenderProcessing: null, bidderProcessing: snapshot() });
+  assert.equal(view.sub, "暂无待处理任务（招标文件解析的任务情况读不到）");
+});
+
+test("分析服务瓷片：只读到的那个空闲且有过完成记录——不带「最近完成」，那只是半截信息", () => {
+  const view = analysisServiceView(alive, {
+    tenderProcessing: null,
+    bidderProcessing: snapshot({ lastFinishedAt: new Date(Date.now() - 3 * 60 * 1000).toISOString() }),
+  });
+  assert.equal(view.sub, "暂无待处理任务（招标文件解析的任务情况读不到）");
+});
+
+test("分析服务瓷片：没在跑且只读到一个队列——同样点明读不到的那一类", () => {
+  const view = analysisServiceView(dead, { tenderProcessing: null, bidderProcessing: snapshot({ waiting: 4 }) });
+  assert.deepEqual(view, { pill: "未运行", sub: "有 4 个分析任务在等待（招标文件解析的任务情况读不到）" });
+});
+
+test("分析服务瓷片：没在跑、有任务在等——徽标未运行，副行说几个在等", () => {
+  const view = analysisServiceView(dead, {
+    tenderProcessing: snapshot({ waiting: 7 }),
+    bidderProcessing: snapshot(),
+  });
+  assert.deepEqual(view, { pill: "未运行", sub: "有 7 个分析任务在等待" });
+});
+
+test("分析服务瓷片：没在跑时，停在半途的任务也算在等待", () => {
+  // 服务刚崩溃时，执行中的任务在队列里仍记为「执行中」——对使用者它们同样是没做完的
+  const view = analysisServiceView(dead, {
+    tenderProcessing: snapshot({ active: 2 }),
+    bidderProcessing: snapshot({ waiting: 1 }),
+  });
+  assert.deepEqual(view, { pill: "未运行", sub: "有 3 个分析任务在等待" });
+});
+
+test("分析服务瓷片：没在跑、也没有任务——说当前没有待处理任务", () => {
+  const view = analysisServiceView(dead, { tenderProcessing: snapshot(), bidderProcessing: snapshot() });
+  assert.deepEqual(view, { pill: "未运行", sub: "当前没有待处理的分析任务" });
+});
+
+test("分析服务瓷片：没在跑、队列也读不到——同样不虚构", () => {
+  const view = analysisServiceView(dead, { tenderProcessing: null, bidderProcessing: null });
+  assert.deepEqual(view, { pill: "未运行", sub: "任务情况暂时读不到" });
+});
