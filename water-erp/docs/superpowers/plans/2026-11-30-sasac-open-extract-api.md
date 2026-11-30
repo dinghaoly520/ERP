@@ -2091,7 +2091,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - [ ] §4 七个管理端点、§5.1 三个对外端点与 spec 表一致（`npx tsx scripts/list-uncovered-routes.ts` 无 sasac 未覆盖）
 - [ ] `pnpm --filter api test -- sasac` 全绿；`pnpm --filter api test:e2e -- sasac-open` 全绿；`pnpm --filter web test` 全绿
 - [ ] 对外响应不含 `id` / `archived` / `steps` / `isTemporary` / `incompleteCount`（e2e 已锁）
-- [ ] 生产：env `SASAC_OPEN_BASE_URL=https://ssyc.scsfjt.com/api/sasac/open/v1`；`curl -i https://ssyc.scsfjt.com/api/sasac/open/v1/extract` 得 401 `SASAC_AUTH_FAILED`（若为门户 404 → 改 api-ssyc 子域并同步文档）；`OPERATION_LOG_EXCLUDE` 追加 `/api/sasac/open/`
+- [ ] 生产：env `SASAC_OPEN_BASE_URL=https://ssyc.scsfjt.com/api/sasac/open/v1`；`curl -i https://ssyc.scsfjt.com/api/sasac/open/v1/extract` 得 401 `SASAC_AUTH_FAILED`（若为门户 404 → 改 api-ssyc 子域并同步文档）；`/api/sasac/open/` 已由代码默认排除 GET（`operation-log.filter.ts`），无需再设 env
 
 ---
 

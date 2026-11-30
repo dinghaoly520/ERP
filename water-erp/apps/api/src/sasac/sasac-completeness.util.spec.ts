@@ -67,4 +67,13 @@ describe('sasac-completeness.util', () => {
     // 完备性判定口径不变：空白归 null 后仍判 empty（原空白串同样判 empty）
     expect(checkCompleteness({ ...none, projects: [row] }).map((x) => [x.field, x.reason])).toEqual([['contact', 'empty'], ['category', 'empty']]);
   });
+
+  it('sanitizeRow：长度判定针对去除首尾空白后的值（与实际发布值一致）——原始长度超限但 trim 后恰达上限 → 不报 length', () => {
+    const row = sanitizeRow('projects', { ...completeProject, category: ' ' + 'x'.repeat(64) + ' ' }); // 原始 66 字符 > C64
+    expect(row.category).toBe('x'.repeat(64));
+    expect(checkCompleteness({ ...none, projects: [row] })).toEqual([]);
+    // trim 后仍超限照报
+    expect(checkCompleteness({ ...none, projects: [sanitizeRow('projects', { ...completeProject, category: ' ' + 'x'.repeat(65) + ' ' })] }).map((x) => [x.field, x.reason]))
+      .toEqual([['category', 'length']]);
+  });
 });

@@ -179,7 +179,8 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
                   <tr>
                     <th className="whitespace-nowrap" style={{ width: 150 }}>时间</th>
                     <th className="whitespace-nowrap" style={{ width: 130 }}>IP</th>
-                    <th className="whitespace-nowrap">路径</th>
+                    {/* 路径列不锁 nowrap：长路径按字符换行，把宽度让给右侧「结果」列——否则六列全 nowrap 时表格宽于 lg 弹窗，结果列被挤出视口 */}
+                    <th>路径</th>
                     <th className="whitespace-nowrap" style={{ width: 70 }}>版本</th>
                     <th className="whitespace-nowrap" style={{ width: 70 }}>行数</th>
                     <th className="whitespace-nowrap" style={{ width: 70 }}>结果</th>
@@ -190,7 +191,7 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
                     <tr key={`${l.at}-${i}`}>
                       <td className="whitespace-nowrap tabular-nums">{formatPublishedAt(l.at)}</td>
                       <td className="whitespace-nowrap tabular-nums">{l.ip ?? "—"}</td>
-                      <td className="whitespace-nowrap font-mono text-[11px]">{l.path}</td>
+                      <td className="break-all font-mono text-[11px]">{l.path}</td>
                       <td className="whitespace-nowrap tabular-nums">{l.version ?? "—"}</td>
                       <td className="whitespace-nowrap tabular-nums">{l.rowCount ?? "—"}</td>
                       <td className={"whitespace-nowrap " + (l.statusCode === 200 ? "text-[var(--success)]" : "text-[var(--danger)]")}>{l.statusCode}</td>

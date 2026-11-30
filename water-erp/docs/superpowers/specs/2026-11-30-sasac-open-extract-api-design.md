@@ -192,7 +192,7 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
 
 - env：`SASAC_OPEN_BASE_URL=https://ssyc.scsfjt.com/api/sasac/open/v1`；`SASAC_OPEN_IP_ALLOWLIST=`（可选）。
 - 前提：`https://ssyc.scsfjt.com/api/*` 须反代到 API。上线验证 `curl -i https://ssyc.scsfjt.com/api/sasac/open/v1/extract`，期望 401 `SASAC_AUTH_FAILED`；若返回门户 404，改用 `https://api-ssyc.scsfjt.com/api/sasac/open/v1`，并同步 env 与接口说明。
-- `OPERATION_LOG_EXCLUDE` 建议追加 `/api/sasac/open/`（外部拉取不入操作日志，访问日志表已留痕）。
+- 操作日志：已由代码默认排除 GET `/api/sasac/open/`（`operation-log.filter.ts` 的 `DEFAULT_EXCLUDE_PATHS`，GET-only），无需再设 `OPERATION_LOG_EXCLUDE`（外部拉取不入操作日志，访问日志表已留痕）。
 - 交付对方的《国资监管数据提取接口说明 V1.0》（`docs/国资监管数据提取接口说明-V1.0.md`）：路径、鉴权、字段表、示例、错误码。
 
 ## 10. 不做
@@ -205,7 +205,7 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
 
 - **§3 补充——行数统计列**：`SasacPublishedSnapshot` 增 `projectCount / supplierCount / orgTreeCount`（`Int @default(0)`，迁移 `20261130150000_sasac_snapshot_counts` 回填存量行）。`publish()` 写入；`latest()` / `listVersions()` 只 `select` 元信息列（含三列计数）不再加载三张表的 JSON，只有 `getSnapshot()` 读整行载荷。
 - **§7——`stripInternalFields()` 未单独实现**：由更严的 `sanitizeRow()` 白名单替代（只保留 §5.2 表格列，`id / archived / steps / isTemporary` 与一切未知键天然剥除）。
-- **§4 / §5.2——空白单元格发布为 `null`**：`sanitizeRow()` 对字符串 trim 后入库，纯空白视为未填写 → `null`（与接口说明「未填写的单元格为 null」一致）；完备性判定口径不变（空白仍判 `empty`）。
+- **§4 / §5.2——空白单元格发布为 `null`**：`sanitizeRow()` 对字符串 trim 后入库，纯空白视为未填写 → `null`（与接口说明「未填写的单元格为 null」一致）；完备性判定针对去除首尾空白后的值（与实际发布值一致——空白仍判 `empty`，长度上限按 trim 后字符数计）。
 - **§5.1——`/versions/:version` 路径参数正则 `/^[1-9]\d{0,8}$/`**：无前导零、1–9 位；越界 / `01` / `1.0` / `1e3` 等一律 404 `SASAC_VERSION_NOT_FOUND`（不查库，仍落 404 访问日志）。
 - **§4——DTO 三表必填**：`projects / suppliers / orgTree` 无默认值，缺键 → 400（`@IsArray`），不会被兜成空表发布出去；`confirmIncomplete` 走 `SasacPublishConfirmDto` 子类。
 - **§6——发布窗细节以实现为准**：已有凭证时按钮文案「重置凭证」；提取记录表增「路径」列（时间 / IP / 路径 / 版本 / 行数 / 结果）；凭证生成中弹窗禁止关闭（ESC / 遮罩 / 关闭钮 / 完成均锁住——AppSecret 明文只出现一次）；无凭证时不渲染 AppKey 行。
