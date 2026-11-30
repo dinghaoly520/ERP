@@ -64,6 +64,7 @@ TEXT_LAYER_MAX_IMAGE_RATIO = 0.10
 # 单页图片恒走本机；在线等待期间不持 _ocr_lock（/health 的 busy 只反映本机引擎）。
 ONLINE_SWITCH = os.environ.get("OCR_ONLINE_ENABLED") == "1"
 ONLINE_API_KEY = (os.environ.get("DEEPSEEK_API_KEY") or "").strip()
+# 端点地址须为 https：不是 https 按未启用处理（_online_blocker，R-48）——密钥随请求明文外送
 ONLINE_OCR_URL = (os.environ.get("DEEPSEEK_OCR_URL") or "").strip() or "https://api.deepseek.com/v1/tools/ocr"
 ONLINE_FULL_CONCURRENCY = _resolve_int_env(os.environ, "OCR_ONLINE_CONCURRENCY", DEFAULT_FULL_CONCURRENCY, minimum=1)
 ONLINE_DEGRADED_CONCURRENCY = _resolve_int_env(
@@ -132,6 +133,8 @@ def _online_blocker() -> Optional[str]:
 
     /health 的 online.enabled 与「本请求是否走在线」都只看这一处（R-15）：配置残缺时实际在识别的是本机，
     报 enabled=true 会把排障的人带偏。在线只接在 _ocr_pdf 路径——opendataloader 引擎不启用。
+    端点地址必须是 https（R-48）：这把密钥是账号级密钥，明文外送的代价高于「内网 http 中继配置被拒」——
+    不给回环地址例外。
     """
     if not ONLINE_SWITCH:
         return "未开启：设 OCR_ONLINE_ENABLED=1 启用"
@@ -139,7 +142,17 @@ def _online_blocker() -> Optional[str]:
         return "开关已开但未配置 DEEPSEEK_API_KEY"
     if ENGINE_NAME == "opendataloader":
         return "opendataloader 引擎不接在线识别"
+    if not _https_endpoint():
+        return "DEEPSEEK_OCR_URL 不是 https 地址"
     return None
+
+
+def _https_endpoint() -> bool:
+    """端点地址是不是 https；解析不了的地址同样不算。"""
+    try:
+        return urlsplit(ONLINE_OCR_URL).scheme == "https"
+    except ValueError:
+        return False
 
 
 def _online_enabled() -> bool:
@@ -617,7 +630,9 @@ def _split_pages(doc, process_count: int) -> tuple:
 async def _recognize_pages_online(client: OnlineOcrClient, doc, content: bytes, pending: list,
                                   dpi: int, filename: str, process_count: int) -> tuple:
     """在线识别的第 2–5 步。返回 (final, remediated)：final = {文档页号: (最终文本, 产出方)}，产出方 ∈ online / local / blank。"""
-    # 待识别页恰好是全部页时直接用原字节，省一次子 PDF 构建
+    # 待识别页恰好是全部页时把原字节直接交给客户端，省一次子 PDF 构建。这不外发原文件：客户端分份时每份都会
+    # 重建成新的子 PDF（online_ocr._build_sub_pdf），原文件的元数据（作者、标题、关键词）与内嵌文件不上传——
+    # test_main 有 wire 级用例钉着这一点
     first_sub = content if len(pending) == len(doc) else _sub_pdf(doc, pending)
     online = await _upload_rounds(client, doc, pending, first_sub)
     online, halves, remediated = await _remediate_repeat_pages(client, doc, online)

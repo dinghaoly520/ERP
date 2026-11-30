@@ -143,11 +143,12 @@ PDF 字节流
 
 缺省关闭，开关与参数全在 env（§6.1），改后重启生效。启用后只接管 **PDF 里需要识别的页**，是增益不是替换：在线没拿到文本的页一律由本机引擎补识别。
 
-**启用判定**（`_online_blocker()`——`/health` 的 `online.enabled` 与「本请求是否走在线」都只看这一处），三条同时满足才算启用：
+**启用判定**（`_online_blocker()`——`/health` 的 `online.enabled` 与「本请求是否走在线」都只看这一处），四条同时满足才算启用：
 
 - `OCR_ONLINE_ENABLED=1`（只有字面量 `1` 算开）；
 - `DEEPSEEK_API_KEY` 非空——开关开了但密钥为空 = 仍按本机运行，启动日志多一条 WARNING；
-- `OCR_ENGINE` 不是 `opendataloader`——该引擎不接在线识别。
+- `OCR_ENGINE` 不是 `opendataloader`——该引擎不接在线识别；
+- `DEEPSEEK_OCR_URL` 是 `https` 地址——不是的话（含解析不了的地址）按未启用处理，开关开着时启动日志多一条 WARNING，不给回环地址例外：这把密钥是账号级密钥，明文外送的代价高于「内网 http 中继配置被拒」。
 
 **路由**（`ocr_file()`）：PDF 请求的表单参数 `engine` 取 `auto`（缺省）且已启用 → 走本分支；取 `local` → 强制走现有本机路径 `_ocr_pdf()`，不联系在线端点（API 侧知识库后台解析固定传它）。非 PDF 请求恒走 `_ocr_image()`，没有在线分支。
 
@@ -161,7 +162,8 @@ PDF 字节流（engine=auto、在线已启用）
     │     · 其余页 → pending（待识别页的文档页号，升序）
     │
     ③ _upload_rounds()：在线两轮（OnlineOcrClient.recognize_pdf）
-    │     · 待识别页抽成子 PDF（恰好是全部页时直接用原字节）→ 按份上传：每份 ≤ OCR_ONLINE_SHARD_MAX_MB
+    │     · 待识别页交给客户端（恰好是全部页时直接给原字节，省一次重建）→ 客户端按份重建成新的子 PDF
+    │       上传（原文件的元数据与内嵌文件不上传）：每份 ≤ OCR_ONLINE_SHARD_MAX_MB
     │       且 ≤ OCR_ONLINE_SHARD_MAX_PAGES 页，并发按 DegradeState 当前档位（local 档一份都不发）
     │     · 第一轮有缺页 → 至多补发一轮（出现 429 时先按 Retry-After 等一下）；等满单份总超时的区间不补发；
     │       补发一轮不重复记不可用证据（一次请求至多记一次）
@@ -311,7 +313,7 @@ patch hybrid_server.py < ../../../../patches/hybrid_server_rapidocr.patch
 | `OCR_HYBRID_DEVICE` | `cuda` | hybrid 声明参数 |
 | `OCR_ONLINE_ENABLED` | 未设=关 | 在线识别开关（`main.py`）：字面量 `1` 才开启；未设 / 其它值 = 纯本机，与没有该功能时行为一致。详见 §3.4 |
 | `DEEPSEEK_API_KEY` | 空 | 在线端点访问密钥，只用于 OCR 专用端点 `/v1/tools/ocr`；开关开了但为空 → 不启用，按本机运行并打一条 WARNING |
-| `DEEPSEEK_OCR_URL` | `https://api.deepseek.com/v1/tools/ocr` | 在线端点完整地址，原样 POST |
+| `DEEPSEEK_OCR_URL` | `https://api.deepseek.com/v1/tools/ocr` | 在线端点完整地址，原样 POST；须为 `https` 地址，否则按未启用处理（见 §3.4 启用判定） |
 | `OCR_ONLINE_CONCURRENCY` | `12` | 满档并发（同时在飞的在线上传份数），下限 1 |
 | `OCR_ONLINE_CONCURRENCY_DEGRADED` | `8` | 降一档后的并发，下限 1；大于满档并发时按满档生效并告警一次 |
 | `OCR_ONLINE_SHARD_MAX_MB` | `40` | 每份体积上限（MiB），下限 1 |
@@ -449,7 +451,7 @@ easy     仅在需要多语言混排且接受安装 easyocr/torch 时考虑
 | Hybrid 服务器离线 | 子进程崩溃 | `curl localhost:5002/health`；看 dev 链面板 `[ocr]` 前缀日志 |
 | httpx 代理报错 | `socks://` 不被识别 | 生产 env 已设 `socks5://`；代码侧自动改写子进程代理 |
 | GPU OOM / 显存争抢 | 多模型共存 | `nvidia-smi`；OCR 当前 CPU 模式不占显存 |
-| 想知道此刻由谁识别 | — | `curl …/health` 看 `online` 段：`enabled=false` = 未开启（或密钥为空、`opendataloader` 引擎——原因见启动日志的 `OCR online status:` 行）；`enabled=true` 时看 `level`——`full` / `degraded` 按对应并发走在线，`local` = 在线已回落本机（冷却期满自动升档）；`concurrency` 是此刻生效的并发。系统健康页「文字识别」瓷片的副行（悬浮名称「OCR 识别服务」）与它同源 |
+| 想知道此刻由谁识别 | — | `curl …/health` 看 `online` 段：`enabled=false` = 未开启（或密钥为空、端点地址不是 `https`、`opendataloader` 引擎——原因见启动日志的 `OCR online status:` 行）；`enabled=true` 时看 `level`——`full` / `degraded` 按对应并发走在线，`local` = 在线已回落本机（冷却期满自动升档）；`concurrency` 是此刻生效的并发。系统健康页「文字识别」瓷片的副行（悬浮名称「OCR 识别服务」）与它同源 |
 | 开关开了却没走在线 | 未启用 / 档位已是 local / 该请求本就恒用本机 / API 侧缓存 | 看启动日志的 WARNING「在线识别未启用：…」与 `/health` 的 `online.level`；带 `engine=local` 的请求、单页图片、文字层可信的页本来就不进在线（§3.4）；API 侧的模式探测结果缓存 `OCR_MODE_PROBE_TTL_MS`（缺省 60 秒）、识别结果缓存 7 天——刚打开的开关最长一分钟后才被 API 看到，重跑已识别过的文件直接命中缓存、不发请求 |
 | 日志前缀 `[online-ocr]` | 正常 | 每个走在线的请求结束打一行汇总（`engine= level= pages= text_layer= online= local= blank= repeat= remediated= elapsed=`），每个在线批次一行（`shards=` 在线份数、`pages=`、`failed=`、`degrade=`、`level=`）——只有计数与耗时。有失败的批次另有一行 WARNING `[online-ocr] batch failures failed=N <原因>=条数[细节] … degrade= level=`：原因取自封闭集合（`http_429` / `http_auth` / `http_5xx` / `http_4xx` / `transport_error` / `timeout` / `missing_pages` / `bad_json` / `bad_payload` / `gate_local`），方括号里 HTTP 失败是状态码、传输错是异常类名、缺页是缺的页数——入口已是 `local` 档时同样有一行（`gate_local=1 level=local`）。全部日志都不含响应体、页文本、密钥、请求头；复读页补救的行以 `remediate page=` 开头，非 2xx 只记状态码、畸形 2xx 只记载荷形状 |
 | 日志 `[online-ocr] batch failures` | 该批次有页没拿到在线文本 | 按原因对号：`http_auth` = 密钥无效或无权限；`transport_error` = 连接被拒 / 断开 / 读超时等传输层错误（异常类名在方括号里）；`http_5xx` = 端点服务端错误；`http_4xx`（常见 413）= 份超体积或请求有误，可调小 `OCR_ONLINE_SHARD_MAX_MB` / `OCR_ONLINE_SHARD_MAX_PAGES`；`http_429` = 并发超限，满档时自动降到 `degraded`（8 路）；`timeout` = 单份等满 240 秒；`missing_pages` / `bad_json` / `bad_payload` = 端点回了 2xx 但内容不全或不对；`gate_local` = 档位已是 `local`，这一批没有发出。没拿到的页都由本机引擎补识别，识别未中断 |

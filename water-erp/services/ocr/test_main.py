@@ -29,6 +29,7 @@ from test_online_ocr import (
     FakeEndpoint,
     make_client,
     marker_pdf,
+    multipart_parts,
     ok_from_upload,
     page_markers,
     page_response,
@@ -426,10 +427,37 @@ class OnlineBranchTest(_OnlineTestCase):
         endpoint = FakeEndpoint()
         self.install_client(endpoint)
         body = self.run_async(self.ocr(marker_pdf(3)))
-        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"], "整本识别：page_offset=1，直接用原文档字节")
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"], "整本识别：page_offset=1，上传的是重建的子 PDF")
         self.assertEqual([p["page"] for p in body["pages"]], [1, 2, 3])
         self.assertEqual([p["text"] for p in body["pages"]], [f"shard-0001-0003.pdf#p{i}" for i in range(3)])
         self.assertEqual(body["engine"], "deepseek")
+
+    def test_upload_is_always_a_rebuilt_sub_pdf_without_document_metadata_or_embedded_files(self):
+        # 原文件带作者 / 标题 / 关键词元数据和一个内嵌文件（PDF 里附带的表格）；待识别页恰好是全部页——此前
+        # 这条路径直接上传原字节，这些东西随文件发往外部端点。在线识别只需要页
+        sentinels = ("SENTINEL-AUTHOR", "SENTINEL-TITLE", "SENTINEL-KEYWORDS", "SENTINEL-ATTACHMENT", "SENTINEL-EMBEDDED")
+        source = fitz.open()
+        for index in range(3):
+            source.new_page().insert_text((72, 96), f"MARK-{index}")
+        source.set_metadata({"author": sentinels[0], "title": sentinels[1], "keywords": sentinels[2]})
+        source.embfile_add(f"{sentinels[3]}.xlsx", sentinels[4].encode())
+        content = source.tobytes()
+        source.close()
+
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        body = self.run_async(self.ocr(content))
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3), "布置自证：三页全部在线")
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"])
+        uploaded = multipart_parts(endpoint.requests[0])["file"][2]
+        with fitz.open(stream=uploaded, filetype="pdf") as doc:
+            self.assertEqual(len(doc), 3, "页数等于待识别页数")
+            self.assertEqual(doc.embfile_count(), 0, "内嵌文件不随上传外发")
+            metadata = doc.metadata or {}
+            self.assertEqual([key for key, value in metadata.items() if key != "format" and value], [],
+                             "元数据为空（format 是 PDF 结构自带的版本号）")
+        for sentinel in sentinels:
+            self.assertNotIn(sentinel.encode(), uploaded, sentinel)
 
     def test_duplicate_page_numbers_from_endpoint_collapse_to_the_last_one(self):
         # 端点偶尔回重复 index：同页号后者覆盖前者，响应里不得有重复页号
@@ -1226,6 +1254,35 @@ class OnlineBranchTest(_OnlineTestCase):
             self.run_async(main._warmup())
         self.assertEqual(len(logs.output), 1)
         self.assertIn("DEEPSEEK_API_KEY", logs.output[0])
+
+    def test_non_https_endpoint_url_counts_as_not_enabled(self):
+        # R-48：http:// 的端点地址会把密钥明文外送——按未启用处理，不给回环地址例外
+        self.patch_main("ONLINE_OCR_URL", "http://ocr.example.invalid/v1/tools/ocr")
+        self.assertFalse(main._online_enabled())
+        self.assertIn("https", main._online_blocker())
+        online = self.run_async(main.health())["online"]
+        self.assertEqual(online, {"enabled": False, "level": "full", "concurrency": main.ONLINE_FULL_CONCURRENCY})
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch.object(main, "_run_ocr_batch", local):
+            body = self.run_async(self.ocr(marker_pdf(2)))
+        self.assertEqual(endpoint.requests, [], "一个请求都不发")
+        self.assertEqual((local.calls, body["engine"], body["processed_pages"]),
+                         ([(2, "scan.pdf p1-2(2页OCR)/2")], "local", 2))
+        # 启动状态行照「未开启」的路径给出原因：状态行 enabled=False 带原因，再一条 WARNING
+        with patch.object(main, "get_engine"), self.assertLogs("main", level="INFO") as logs:
+            self.run_async(main._warmup())
+        warning = [line for line in logs.output if "在线识别未启用" in line]
+        self.assertEqual(len(warning), 1, logs.output)
+        self.assertIn("https", warning[0])
+        self.assertTrue(any("enabled=False" in line and "https" in line for line in logs.output), logs.output)
+
+    def test_unparseable_endpoint_url_counts_as_not_enabled_instead_of_raising(self):
+        # 地址连 urlsplit 都解析不了（残缺的 IPv6 字面量）：同样是「不是 https」，不抛
+        self.patch_main("ONLINE_OCR_URL", "http://[::1/v1/tools/ocr")
+        self.assertFalse(main._online_enabled())
+        self.assertEqual(self.run_async(main.health())["online"]["enabled"], False)
 
     def test_online_never_holds_ocr_lock(self):
         async def scenario():

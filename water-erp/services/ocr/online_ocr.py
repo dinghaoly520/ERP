@@ -3,7 +3,9 @@
 本模块只负责两件事：与在线端点通信、记录端点健康。`/ocr` 在线分支、回落本机与
 复读页补救的调用由 main.py 编排。
 
-- 分片：每份 ≤ shard_max_mb MiB 且 ≤ shard_max_pages 页（split_shards 纯函数）。
+- 分片：每份 ≤ shard_max_mb MiB 且 ≤ shard_max_pages 页（split_shards 纯函数）。每份都是重建成的新 PDF（insert_pdf）：
+  传进来的字节带什么元数据（作者、标题、关键词）与内嵌文件，都不随上传外发——main.py 因此可以把原字节直接交给
+  recognize_pdf（test_main 有 wire 级用例钉着这一点）。
 - 并发：按 DegradeState 当前档位放行——full→full_concurrency、degraded→degraded_concurrency、
   local→0（一份都不发）。每次取额度重读档位：降档后排队的份按新档位走，已在飞的不打断。
 - 单份总超时 240s（服务端上限 180s；客户端多等一会拿到确定结果）；连接建立阶段单独 15s
