@@ -77,8 +77,6 @@ type FieldDef = {
   label: string;
   kind: 'text' | 'textarea' | 'date' | 'number' | 'select' | 'datetime' | 'supplierList' | 'expertList';
   placeholder?: string;
-  /** 输入框下方的联动/口径提示（如跨步骤共用字段） */
-  note?: string;
 };
 
 /** 确认阶段的「步骤 → 相关字段」分组（展示分组；全部写 PMI 行，非步骤行）。
@@ -99,7 +97,7 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
     { key: 'evaluationMethod', label: '评审办法', kind: 'text' },
     // 开标时间（2026-11-30 用户要求）：招标文件载明，确认 03 时即可填写——与开标评标步
     // 共用同一字段（写 PMI 行 bidOpeningTime），两处编辑同值；时间选择器同项目管理
-    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime', note: '与「开标评标」步骤联动，两处同值' },
+    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
     { key: 'projectOverview', label: '项目概况', kind: 'textarea' },
   ],
   // 供应商名单按方式族拆位（2026-11-30 用户裁定）：邀请招标/直接采购有「供应商邀请」
@@ -115,7 +113,7 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
     { key: 'expertInfo', label: '评审专家名单', kind: 'expertList' },
   ],
   BID_EVALUATION: [
-    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime', note: '与「招标文件」步骤联动，两处同值' },
+    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
   ],
   AWARD_DECISION: [
     { key: 'awardedSupplier', label: '中标供应商', kind: 'text' },
@@ -171,7 +169,7 @@ function SupplierRowsEditor({ value, onChange, label }: { value: string; onChang
       {rows.length === 0 && (
         <div className="rounded-[10px] border border-dashed px-3 py-2.5 text-center text-[11px] text-[color:var(--muted-foreground)]/70"
           style={{ borderColor: 'oklch(0.7 0.03 258 / 0.4)' }}>
-          尚无{label}，点击下方按钮添加
+          尚无{label}
         </div>
       )}
       {rows.map((r, i) => (
@@ -231,7 +229,7 @@ function ExpertRowsEditor({ value, onChange }: { value: string; onChange: (v: st
       {rows.length === 0 && (
         <div className="rounded-[10px] border border-dashed px-3 py-2.5 text-center text-[11px] text-[color:var(--muted-foreground)]/70"
           style={{ borderColor: 'oklch(0.7 0.03 258 / 0.4)' }}>
-          尚无专家，点击下方按钮添加
+          尚无专家
         </div>
       )}
       {rows.map((r, i) => (
@@ -820,7 +818,7 @@ export function HistoryImportWizard({
           <section>
             {renderSectionHead(
               '二、识别文件',
-              '识别结果仅预填下方字段',
+              undefined,
               <>
                 <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums"
                   style={{ background: selectedCandidateIds.length > 0 ? 'color-mix(in oklch, var(--accent) 10%, oklch(1 0 0 / 0.5))' : 'oklch(1 0 0 / 0.35)', color: 'var(--muted-foreground)' }}>
@@ -841,7 +839,7 @@ export function HistoryImportWizard({
             {extracting?.stage === 'analyzing' && (
               <div className="flex items-center gap-2 py-1 text-xs text-[color:var(--muted-foreground)]">
                 <Loader2 size={13} className="animate-spin text-[var(--accent)]" />
-                正在识别文件内容（取文与智能提取，可能需要一两分钟）
+                正在识别文件内容，可能需要一两分钟
                 <span className="tabular-nums">{analysisElapsed}s</span>
               </div>
             )}
@@ -993,7 +991,7 @@ export function HistoryImportWizard({
           <div className="flex max-h-[58vh] flex-col rounded-[14px] p-3" style={{ background: 'oklch(1 0 0 / 0.32)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.55)' }}>
             <div className="mb-2 flex items-center gap-2">
               <span className="text-xs font-semibold">全部文件（{files.length}）</span>
-              {poolChecked.size > 0 && <span className="text-[10px] text-[color:var(--muted-foreground)]">已勾选 {poolChecked.size}，可按右侧「归入选中」</span>}
+              {poolChecked.size > 0 && <span className="text-[10px] text-[color:var(--muted-foreground)]">已勾选 {poolChecked.size}</span>}
             </div>
             <div className="relative mb-2">
               <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[color:var(--muted-foreground)]" />
@@ -1107,7 +1105,6 @@ export function HistoryImportWizard({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[color:var(--muted-foreground)]">
           <span>已确认 {confirmedStages.size}/{stages.length} 个步骤</span>
           {poolLeft > 0 && <span style={{ color: 'oklch(0.55 0.13 70)' }}>{poolLeft} 个文件未归集，不会写入项目</span>}
-          <span>逐个步骤核对文件与字段后确认</span>
         </div>
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-[230px_1fr]">
           {/* 左：步骤导航轨 */}
@@ -1148,7 +1145,7 @@ export function HistoryImportWizard({
             {/* 体：文件 + 字段（与第 2 步同款分节范式） */}
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
               <section>
-                {renderSectionHead('文件', activeFiles.length > 0 ? '查阅核对；移回待归集需重新确认' : undefined)}
+                {renderSectionHead('文件', undefined)}
                 {activeFiles.length === 0 ? (
                   <div className="rounded-[10px] border border-dashed px-3 py-3 text-center text-xs text-[color:var(--muted-foreground)]/70"
                     style={{ borderColor: 'oklch(0.7 0.03 258 / 0.4)' }}>
@@ -1162,7 +1159,7 @@ export function HistoryImportWizard({
               </section>
               {fieldDefs.length > 0 && <div className="wb-section-rule" />}
               <section style={{ '--import-label-col': '104px' } as React.CSSProperties}>
-                {renderSectionHead('字段内容', fieldDefs.length > 0 ? '可直接编辑' : undefined)}
+                {renderSectionHead('字段内容', undefined)}
                 {fieldDefs.length === 0 ? (
                   <div className="rounded-[10px] border border-dashed px-3 py-3 text-center text-xs text-[color:var(--muted-foreground)]/70"
                     style={{ borderColor: 'oklch(0.7 0.03 258 / 0.4)' }}>
@@ -1178,9 +1175,6 @@ export function HistoryImportWizard({
                           {def.label}
                         </label>
                         {renderFieldInput(def)}
-                        {def.note && (
-                          <div className="col-span-2 text-[10px] text-[color:var(--muted-foreground)]/80">{def.note}</div>
-                        )}
                       </div>
                     ))}
                   </div>
@@ -1200,7 +1194,6 @@ export function HistoryImportWizard({
             </div>
           </div>
         </div>
-        {!allConfirmed && <div className="text-xs text-[color:var(--foreground)]">全部步骤确认后才能开始导入</div>}
       </div>
     );
   };
