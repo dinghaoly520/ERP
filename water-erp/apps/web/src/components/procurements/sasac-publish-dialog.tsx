@@ -18,7 +18,7 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
   open: boolean;
   onClose: () => void;
   scope: SasacPublishScope;
-  onPublished: (r: { version: number; publishedAt: string }) => void;
+  onPublished: (r: { version: number; publishedAt: string; incompleteCount: number }) => void;
 }) {
   const [phase, setPhase] = useState<Phase>("checking");
   const [check, setCheck] = useState<SasacCheckResult | null>(null);
@@ -108,15 +108,17 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
         </div>
       ) : phase === "confirm" || phase === "publishing" ? (
         <>
-          <div className="text-sm text-[var(--foreground)]">
-            采购项目 {check?.counts.projects ?? 0} 条 · 供应商 {check?.counts.suppliers ?? 0} 条
-          </div>
+          {check && (
+            <div className="text-sm text-[var(--foreground)]">
+              采购项目 {check.counts.projects} 条 · 供应商 {check.counts.suppliers} 条
+            </div>
+          )}
           {error && (
             <div className="mt-3 rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>
           )}
-          {incompleteCount === 0 ? (
+          {check && incompleteCount === 0 ? (
             <div className="mt-3 text-sm font-semibold text-[var(--success)]">所有信息已完备</div>
-          ) : (
+          ) : check && incompleteCount > 0 ? (
             <>
               <div className="mt-3 text-sm font-semibold text-[var(--warning)]">未完备 {incompleteCount} 项</div>
               <div className="neu-table-card mt-2">
@@ -144,7 +146,7 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
                 </div>
               </div>
             </>
-          )}
+          ) : null}
         </>
       ) : (
         <>

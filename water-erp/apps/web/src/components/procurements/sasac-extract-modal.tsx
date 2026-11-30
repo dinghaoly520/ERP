@@ -680,7 +680,15 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
           open
           scope={publishScope}
           onClose={() => setPublishScope(null)}
-          onPublished={(r) => setLatest((prev) => (prev ? { ...prev, version: r.version, publishedAt: r.publishedAt } : prev))}
+          onPublished={(r) =>
+            setLatest((prev) => ({
+              version: r.version,
+              publishedAt: r.publishedAt,
+              incompleteCount: r.incompleteCount,
+              publishedByName: prev?.publishedByName ?? null,
+              counts: { projects: projects.length, suppliers: suppliers.length, orgTree: 0 },
+            }))
+          }
         />
       )}
     </Modal>
