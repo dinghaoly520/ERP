@@ -207,3 +207,60 @@ describe('AddAnnouncementAttachmentDto（审计第 5 处：请求体从内联类
     expect(errorsOf({ fileAssetId: 'cmabc', title: '标'.repeat(256) })).not.toHaveLength(0);
   });
 });
+
+describe('AnnouncementAttachmentService.remove — 只在文件确属这条挂载独占时才删源文件（审计第 5 处）', () => {
+  const OWN = { id: 'fa-1', key: 'uploads/2026-11-30/a.pdf', category: 'announcement' };
+  const mount = (fileAsset: Record<string, unknown>) => ({ id: 'aa-1', fileAssetId: 'fa-1', fileAsset });
+  const removeObject = minioClient.removeObject as jest.Mock;
+
+  beforeEach(() => {
+    removeObject.mockReset();
+    removeObject.mockResolvedValue(undefined);
+  });
+
+  it('本人独占的公告附件：删挂载 → 删对象 → 删文件记录', async () => {
+    const { svc, prisma } = buildService();
+    prisma.announcementAttachment.findUnique.mockResolvedValue(mount(OWN));
+    await expect(svc.remove('aa-1')).resolves.toEqual({ deleted: true });
+    expect(prisma.announcementAttachment.delete).toHaveBeenCalledWith({ where: { id: 'aa-1' } });
+    expect(removeObject).toHaveBeenCalledWith('test-bucket', OWN.key);
+    expect(prisma.fileAsset.delete).toHaveBeenCalledWith({ where: { id: 'fa-1' } });
+  });
+
+  it.each([
+    ['别的类目（修复前挂进来的证据件）', { id: 'fa-1', key: 'evidence/x.pdf', category: 'bid_evaluation_handover' }, {}],
+    ['公告类目，但删掉本挂载后仍被招标文件引用', OWN, { bidDocuments: 1 }],
+    ['公告类目，但删掉本挂载后仍有别的公告引用', OWN, { announcementAttachments: 1 }],
+  ])('%s → 只解挂：不删对象、不删文件记录', async (_name, fileAsset, refs) => {
+    const { svc, prisma } = buildService({ refs });
+    prisma.announcementAttachment.findUnique.mockResolvedValue(mount(fileAsset));
+    await expect(svc.remove('aa-1')).resolves.toEqual({ deleted: true });
+    expect(prisma.announcementAttachment.delete).toHaveBeenCalledWith({ where: { id: 'aa-1' } });
+    expect(removeObject).not.toHaveBeenCalled();
+    expect(prisma.fileAsset.delete).not.toHaveBeenCalled();
+  });
+
+  it('对象删不掉 → 保留文件记录并告警（不留一个查不到的孤儿对象）', async () => {
+    const { svc, prisma } = buildService();
+    prisma.announcementAttachment.findUnique.mockResolvedValue(mount(OWN));
+    removeObject.mockRejectedValueOnce(new Error('对象存储不可用'));
+    const warn = jest.spyOn((svc as any).logger, 'warn').mockImplementation(() => undefined);
+    await expect(svc.remove('aa-1')).resolves.toEqual({ deleted: true });
+    expect(prisma.fileAsset.delete).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('对象已删、文件记录删不掉 → 仍返回已删除并告警（挂载行已删，附件对使用者已经不在）', async () => {
+    const { svc, prisma } = buildService();
+    prisma.announcementAttachment.findUnique.mockResolvedValue(mount(OWN));
+    prisma.fileAsset.delete.mockRejectedValueOnce(new Error('数据库不可用'));
+    const warn = jest.spyOn((svc as any).logger, 'warn').mockImplementation(() => undefined);
+    await expect(svc.remove('aa-1')).resolves.toEqual({ deleted: true });
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('挂载不存在 → 404 NOT_FOUND', async () => {
+    const { svc } = buildService();
+    await expect(svc.remove('nope')).rejects.toMatchObject({ status: 404, response: { code: 'NOT_FOUND' } });
+  });
+});

@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PUBLIC_VISIBLE_CLASSES } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
-import { isAssetAdoptable } from './attachment-adoption.util';
+import { ATTACHMENT_ASSET_CATEGORY, hasOtherReferences, isAssetAdoptable } from './attachment-adoption.util';
 import type { AssetReferenceCounts } from './attachment-adoption.util';
 
 /** 普通公告附件（公开可下载，无加密/权限/付费）—— 复用既有 FileAsset */
@@ -133,19 +133,30 @@ export class AnnouncementAttachmentService {
     });
   }
 
+  /**
+   * 删除挂载（2026-11-24 审计第 5 处）：只有这条挂载独占的公告附件才删对象存储里的对象与文件记录。
+   * 别的类目（修复前挂进来的证据件），或删掉本挂载后仍被招标文件、别的公告、聊天、专家备忘、
+   * 归档元数据引用的——只解挂。此前无条件删对象再删记录，等于绕过上传端点的删除保护销毁证据件。
+   * 三步都不放进数据库事务（对象存储不在事务里）；对象删不掉就保留文件记录，不留查不到的孤儿对象。
+   */
   async remove(attachmentId: string) {
     const att = await this.prisma.announcementAttachment.findUnique({ where: { id: attachmentId }, include: { fileAsset: true } });
     if (!att) throw new NotFoundException({ error: '附件不存在', code: 'NOT_FOUND' });
     await this.prisma.announcementAttachment.delete({ where: { id: attachmentId } });
-    // 清理 MinIO 对象，再清理 FileAsset 记录
-    if (att.fileAsset) {
-      try {
-        await minioClient.removeObject(MINIO_BUCKET, att.fileAsset.key);
-      } catch (e) {
-        this.logger.warn(`MinIO 对象删除失败 ${att.fileAsset.key}: ${(e as Error).message}`);
-      }
+    const asset = att.fileAsset;
+    // 没有文件记录、类目不是公告附件、或本挂载之外还有引用：到此为止，只解挂
+    if (!asset || asset.category !== ATTACHMENT_ASSET_CATEGORY) return { deleted: true };
+    if (hasOtherReferences(await this.countReferences(asset.id))) return { deleted: true };
+    // 这条挂载独占该文件：先删对象，成功了再删文件记录
+    try {
+      await minioClient.removeObject(MINIO_BUCKET, asset.key);
+    } catch (e) {
+      this.logger.warn(`MinIO 对象删除失败，保留文件记录 ${asset.key}: ${(e as Error).message}`);
+      return { deleted: true };
     }
-    await this.prisma.fileAsset.delete({ where: { id: att.fileAssetId } }).catch(() => {});
+    await this.prisma.fileAsset.delete({ where: { id: asset.id } }).catch((e: unknown) => {
+      this.logger.warn(`附件对象已删，文件记录删除失败 ${asset.key}: ${(e as Error).message}`);
+    });
     return { deleted: true };
   }
 
