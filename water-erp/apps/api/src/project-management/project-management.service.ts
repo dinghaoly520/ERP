@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile, copyFile, access, stat, rename } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { createReadStream } from 'node:fs';
 import JSZip = require('jszip');
@@ -1783,10 +1783,22 @@ ${shortlist}
     };
   }
 
-  /** 历史数据导入·字段草稿（2026-11-30 台账「历史数据导入」向导）：多文件合并一次 LLM 提取。
-   * 与 extract-initiation/extract-demand 不同——**不落盘**（文件归集未定，落盘必产生孤儿），
-   * 只取文 + 提取；正式持久化在向导终步经 addStageAttachment 逐阶段进行。 */
-  async extractImportFields(files: Express.Multer.File[]) {
+  /** 历史数据导入·识别任务登记表（进程内，向导会话级短任务）。同步长操作穿 :3005 代理
+   * 15 秒响应时限必 504（2026-11-30 生产实录）——照 knowledge reindex 先例改 202+后台
+   * 任务+轮询：POST 立即返 taskId，取文（含 OCR 兜底）与 LLM 提取在后台执行。 */
+  private importExtractTasks = new Map<string, {
+    status: 'running' | 'done' | 'failed';
+    startedAt: number;
+    fields?: Record<string, unknown>;
+    sources?: string[];
+    error?: string;
+    /** 后台执行体（测试等待用；不进快照） */
+    running?: Promise<void>;
+  }>();
+
+  /** 启动识别任务：仅做同步校验（空文件/扩展名/大小），重活全部后台化。
+   *  并发守卫：OCR 与 LLM 均为重载，进程内同时最多 3 个任务，超出 409。 */
+  async startImportExtract(files: Express.Multer.File[]): Promise<{ taskId: string }> {
     const usable = files.filter((f) => f && f.buffer);
     if (usable.length === 0) {
       throw new BadRequestException('请选择用于识别的文件。');
@@ -1794,6 +1806,58 @@ ${shortlist}
     for (const file of usable) {
       assertAttachmentRules(file, 'announcement');
     }
+    const TTL_MS = 30 * 60 * 1000;
+    for (const [key, task] of this.importExtractTasks) {
+      if (Date.now() - task.startedAt > TTL_MS) this.importExtractTasks.delete(key);
+    }
+    const runningCount = [...this.importExtractTasks.values()].filter((t) => t.status === 'running').length;
+    if (runningCount >= 3) {
+      throw new ConflictException({ error: '识别任务较多，请稍后再试', code: 'IMPORT_EXTRACT_BUSY' });
+    }
+    const taskId = randomUUID();
+    const task: {
+      status: 'running' | 'done' | 'failed';
+      startedAt: number;
+      fields?: Record<string, unknown>;
+      sources?: string[];
+      error?: string;
+      running?: Promise<void>;
+    } = { status: 'running', startedAt: Date.now() };
+    this.importExtractTasks.set(taskId, task);
+    // 后台执行体：闭包持有 multer 缓冲区（内存存储，响应返回后仍存活）；顶层兜底不外抛
+    task.running = (async () => {
+      try {
+        const res = await this.runImportExtract(usable);
+        task.fields = res.fields;
+        task.sources = res.sources;
+        task.status = 'done';
+      } catch (error) {
+        task.error = error instanceof Error ? error.message : '识别失败';
+        task.status = 'failed';
+      }
+    })();
+    task.running.catch(() => undefined);
+    return { taskId };
+  }
+
+  /** 识别任务快照（轮询读端）；未知/过期任务 404 */
+  getImportExtract(taskId: string) {
+    const task = this.importExtractTasks.get(taskId);
+    if (!task) {
+      throw new NotFoundException('识别任务不存在或已过期，请重新识别。');
+    }
+    return {
+      status: task.status,
+      ...(task.fields ? { fields: task.fields } : {}),
+      ...(task.sources ? { sources: task.sources } : {}),
+      ...(task.error ? { error: task.error } : {}),
+    };
+  }
+
+  /** 历史数据导入·字段草稿（2026-11-30 台账「历史数据导入」向导）：多文件合并一次 LLM 提取。
+   * 与 extract-initiation/extract-demand 不同——**不落盘**（文件归集未定，落盘必产生孤儿），
+   * 只取文 + 提取；正式持久化在向导终步经 addStageAttachment 逐阶段进行。 */
+  private async runImportExtract(usable: Express.Multer.File[]) {
     const docs = await Promise.all(
       usable.map(async (f) => ({
         name: f.originalname,

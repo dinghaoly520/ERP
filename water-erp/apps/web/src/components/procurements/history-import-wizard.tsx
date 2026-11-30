@@ -598,10 +598,10 @@ export function HistoryImportWizard({
             <button type="button" onClick={runExtraction} disabled={selectedCandidateIds.length === 0 || !!extracting}
               className="neu-btn-soft !h-8 !px-3 text-xs">
               {extracting ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
-              {extracting ? `识别中 ${extracting.pct}%` : extractionSources ? '重新识别' : '开始识别'}
+              {extracting ? (extracting.pct >= 100 ? '识别中…' : `上传中 ${extracting.pct}%`) : extractionSources ? '重新识别' : '开始识别'}
             </button>
           </div>
-          {extracting && <UploadProgressRow pct={extracting.pct} state="uploading" label="上传识别文件" />}
+          {extracting && <UploadProgressRow pct={extracting.pct} state="uploading" label={extracting.pct >= 100 ? '识别文件内容中' : '上传识别文件'} />}
           {extractionSources && !extracting && (
             <div className="text-xs text-[color:var(--muted-foreground)]">已识别文件：{extractionSources.join('、')}</div>
           )}

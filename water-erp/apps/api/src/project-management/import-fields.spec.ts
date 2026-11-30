@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ProjectManagementService } from './project-management.service';
 import { TimelineService } from './timeline.service';
 
@@ -59,18 +59,34 @@ describe('历史数据导入（台账向导）后端', () => {
   const mkFile = (name: string, buffer = Buffer.from('x')) =>
     ({ originalname: name, mimetype: 'application/pdf', size: buffer.length, buffer }) as Express.Multer.File;
 
-  describe('extractImportFields 字段草稿', () => {
-    it('无文件请求 400', async () => {
+  describe('extractImportFields 识别任务（202+后台+轮询，穿 15 秒代理时限）', () => {
+    /** 等待后台任务执行体结束（测试直达任务登记表） */
+    const awaitTask = async (service: ProjectManagementService, taskId: string) => {
+      const task = (service as unknown as { importExtractTasks: Map<string, { running?: Promise<void> }> })
+        .importExtractTasks.get(taskId);
+      await task?.running;
+    };
+
+    it('无文件请求 400（同步校验，不产生任务）', async () => {
       const { service } = makeService();
-      await expect(service.extractImportFields([])).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.startImportExtract([])).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('白名单外扩展名拒绝（同阶段附件口径）', async () => {
       const { service } = makeService();
-      await expect(service.extractImportFields([mkFile('需求.exe')])).rejects.toThrow(BadRequestException);
+      await expect(service.startImportExtract([mkFile('需求.exe')])).rejects.toThrow(BadRequestException);
     });
 
-    it('归一化：未知键剔除、空串丢弃、金额字符串转数字', async () => {
+    it('并发守卫：已有 3 个运行中任务时 409', async () => {
+      const { service, documentParser } = makeService();
+      documentParser.parse.mockImplementation(() => new Promise(() => undefined)); // 永不完成
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i++) ids.push((await service.startImportExtract([mkFile(`f${i}.pdf`)])).taskId);
+      await expect(service.startImportExtract([mkFile('f3.pdf')])).rejects.toBeInstanceOf(ConflictException);
+      void ids;
+    });
+
+    it('归一化：未知键剔除、空串丢弃、金额字符串转数字（任务完成后经轮询读端返回）', async () => {
       const { service, llm, documentParser } = makeService();
       documentParser.parse.mockResolvedValue('采购事项名称：办公家具采购 预算 484000 元');
       llm.chatJson.mockResolvedValue({
@@ -81,27 +97,34 @@ describe('历史数据导入（台账向导）后端', () => {
         hackedField: '应该被剔除',
       });
 
-      const res = await service.extractImportFields([mkFile('采购文件.pdf')]);
+      const { taskId } = await service.startImportExtract([mkFile('采购文件.pdf')]);
+      expect(service.getImportExtract(taskId)).toEqual({ status: 'running' }); // 启动即返回
+      await awaitTask(service, taskId);
 
-      expect(res.fields).toEqual({
-        procurementTitle: '办公家具采购',
-        budgetAmount: 484000,
+      expect(service.getImportExtract(taskId)).toEqual({
+        status: 'done',
+        fields: { procurementTitle: '办公家具采购', budgetAmount: 484000 },
+        sources: ['采购文件.pdf'],
       });
-      expect(res.sources).toEqual(['采购文件.pdf']);
       const [system, user] = llm.chatJson.mock.calls[0];
       expect(system).toContain('只输出 json');
       expect(user).toContain('【文件1：采购文件.pdf】');
       expect(user).toContain('金额一律为元');
     });
 
-    it('LLM 失败回退空草稿（人工填写），不中断向导', async () => {
+    it('LLM 失败回退空草稿（人工填写），任务仍 done 不中断向导', async () => {
       const { service, llm, documentParser } = makeService();
       documentParser.parse.mockResolvedValue('有内容的文本');
       llm.chatJson.mockRejectedValue(new Error('timeout'));
 
-      const res = await service.extractImportFields([mkFile('合同.pdf')]);
-      expect(res.fields).toEqual({});
-      expect(res.sources).toEqual(['合同.pdf']);
+      const { taskId } = await service.startImportExtract([mkFile('合同.pdf')]);
+      await awaitTask(service, taskId);
+
+      expect(service.getImportExtract(taskId)).toEqual({
+        status: 'done',
+        fields: {},
+        sources: ['合同.pdf'],
+      });
     });
 
     it('全部取文失败返回空 sources（字段留人工），不调 LLM', async () => {
@@ -109,10 +132,16 @@ describe('历史数据导入（台账向导）后端', () => {
       documentParser.parse.mockResolvedValue('');
       documentParser.parseWithOcr.mockResolvedValue('');
 
-      const res = await service.extractImportFields([mkFile('扫描件.pdf')]);
-      expect(res.fields).toEqual({});
-      expect(res.sources).toEqual([]);
+      const { taskId } = await service.startImportExtract([mkFile('扫描件.pdf')]);
+      await awaitTask(service, taskId);
+
+      expect(service.getImportExtract(taskId)).toEqual({ status: 'done', fields: {}, sources: [] });
       expect(llm.chatJson).not.toHaveBeenCalled();
+    });
+
+    it('未知/过期任务 404', async () => {
+      const { service } = makeService();
+      expect(() => service.getImportExtract('no-such-task')).toThrow(NotFoundException);
     });
   });
 

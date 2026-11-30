@@ -144,6 +144,14 @@ LLM 提示词输出形状与上表同键（含 procurementMethod 建议）；金
   api tsc 0 / 全量 5170 用例绿 / lint 0 errors。
 
 ### 遗留注记
+- **识别端点为异步任务（2026-11-30 生产实录修订）**：同步长操作（多文件取文+OCR 兜底+LLM）
+  穿 :3005 代理 15 秒响应时限必 504——已改 `POST extract-import-fields` 同步校验后 202 返
+  taskId + 后台执行（进程内任务表，并发上限 3、TTL 30 分钟），客户端 2s 轮询
+  `GET import-extract/:taskId` 至 done/failed（照 knowledge reindex 先例）。
+- **阶段附件上传的内联提取是既有慢点（未改动）**：`addStageAttachment` 的分阶段提取块为
+  内联 await（采购文件 AI 概况润色、合同 LLM 提取等），大文件/扫描件理论上同样可能穿
+  15 秒时限——手工面板同路径共存至今。向导侧失败可单文件重试且同名覆盖幂等，暂不改共享
+  端点语义；若向导实际使用中高频命中，再评估提取块后台化。
 - 生产部署：需先 `npx prisma migrate deploy`（迁移 20261130130000）再起新版 API；
   旧前端+新 API 兼容（新端点无人调用），新前端+旧 API 则导入按钮报 404——**前后端同批部署**。
 - 向导不接 UserDraft（D6）；执行期关页签会留下半成品 ACTIVE 项目（beforeunload 有提醒），

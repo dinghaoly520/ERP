@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   Put,
   Patch,
@@ -156,16 +157,24 @@ export class ProjectManagementController {
   }
 
   /** 历史数据导入（2026-11-30 台账向导）：识别文件提取台账字段草稿（不落盘，
-   * 正式持久化在终步经阶段附件端点进行） */
+   * 正式持久化在终步经阶段附件端点进行）。同步长操作穿 :3005 代理 15 秒时限必 504
+   * ——202+后台任务+轮询（照 knowledge reindex 先例），此处只做同步校验后立即返 taskId。 */
   @Post('extract-import-fields')
+  @HttpCode(202)
   @UseInterceptors(
     FilesInterceptor('files', 4, {
       storage: memoryStorage(),
       limits: { fileSize: 500 * 1024 * 1024 }, // 单文件统一 500MB（对齐 upload/attachment-rules.ts）
     }),
   )
-  extractImportFields(@UploadedFiles() files: Express.Multer.File[] = []) {
-    return this.projectManagementService.extractImportFields(files);
+  startImportExtract(@UploadedFiles() files: Express.Multer.File[] = []) {
+    return this.projectManagementService.startImportExtract(files);
+  }
+
+  /** 识别任务轮询读端（向导持 taskId 轮询至 done/failed） */
+  @Get('import-extract/:taskId')
+  getImportExtract(@Param('taskId') taskId: string) {
+    return this.projectManagementService.getImportExtract(taskId);
   }
 
   @Post()

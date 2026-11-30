@@ -203,7 +203,9 @@ export async function extractDemandFields(
 }
 
 /** 历史数据导入（2026-11-30 台账向导）：识别文件（≤4 件）提取台账字段草稿。
- *  服务端只取文不落盘——正式持久化在向导终步经阶段附件端点进行。 */
+ *  服务端只取文不落盘——正式持久化在向导终步经阶段附件端点进行。
+ *  取文（含 OCR）+LLM 是分钟级长操作，同步请求穿 :3005 代理 15 秒时限必 504——
+ *  客户端走「上传启动（202 返 taskId）+ 2s 轮询」两段式（2026-11-30 生产实录）。 */
 export async function extractImportFields(
   files: File[],
   opts?: { onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal },
@@ -211,11 +213,35 @@ export async function extractImportFields(
   const formData = new FormData();
   for (const f of files) formData.append('files', f);
 
-  return api.upload<{ fields: Record<string, unknown>; sources: string[] }>(
+  const start = await api.upload<{ taskId: string }>(
     '/project-management/extract-import-fields',
     formData,
     opts,
   );
+
+  const POLL_INTERVAL_MS = 2000;
+  const POLL_DEADLINE_MS = 5 * 60 * 1000; // OCR 多页扫描件可达分钟级
+  const deadline = Date.now() + POLL_DEADLINE_MS;
+  for (;;) {
+    if (opts?.signal?.aborted) throw new Error('已取消识别');
+    if (Date.now() > deadline) throw new Error('识别超时，请稍后重试或人工填写');
+    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+    const response = await apiFetch(`${API_BASE}/project-management/import-extract/${start.taskId}`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      throw await toApiError(response, '查询识别结果失败，请重试。');
+    }
+    const task = (await response.json()) as {
+      status: 'running' | 'done' | 'failed';
+      fields?: Record<string, unknown>;
+      sources?: string[];
+      error?: string;
+    };
+    if (task.status === 'done') return { fields: task.fields ?? {}, sources: task.sources ?? [] };
+    if (task.status === 'failed') throw new Error(task.error || '识别失败，请人工填写');
+  }
 }
 
 /** 历史数据导入终步字段回填：仅服务端 importedAt 标记项目放行（其余 403） */
