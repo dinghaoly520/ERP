@@ -31,12 +31,15 @@ from online_ocr import (  # noqa: E402
 
 
 def setUpModule():
-    # 全目录跑时别的测试模块经 main.py 做了 basicConfig(INFO)：本模块每份请求/每步补救都打 INFO，会刷满输出
-    logging.getLogger("online_ocr").setLevel(logging.WARNING)
+    # 全目录跑时别的测试模块经 main.py 做了 basicConfig(INFO)：本模块每份请求/每步补救都打 INFO，会刷满输出。
+    # httpx 自己也每份请求打一行——discover 先导入全部模块再按序跑，轮到本模块时 test_main 已把它复原，要再压一次
+    for name in ("online_ocr", "httpx"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def tearDownModule():
-    logging.getLogger("online_ocr").setLevel(logging.NOTSET)
+    for name in ("online_ocr", "httpx"):
+        logging.getLogger(name).setLevel(logging.NOTSET)
 
 API_KEY = "sk-test-key"
 ENDPOINT = "https://ocr.example.invalid/v1/tools/ocr"

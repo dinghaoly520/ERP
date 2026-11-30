@@ -3,6 +3,9 @@ import io
 import logging
 import os
 import time
+from typing import Optional
+from urllib.parse import urlsplit
+
 import numpy as np
 import fitz  # PyMuPDF
 
@@ -23,6 +26,15 @@ from ocr_engine import (
     ocr_images,
     start_hybrid_pool,
     stop_hybrid_server,
+)
+from online_ocr import (
+    DEFAULT_DEGRADED_CONCURRENCY,
+    DEFAULT_FULL_CONCURRENCY,
+    DEFAULT_RECOVER_MS,
+    DEFAULT_SHARD_MAX_MB,
+    DEFAULT_SHARD_MAX_PAGES,
+    OnlineOcrClient,
+    remediate_length_page,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,6 +57,25 @@ TEXT_LAYER_MIN_CHARS = _resolve_int_env(os.environ, "OCR_TEXT_LAYER_MIN_CHARS", 
 # 快速路径图像覆盖率护栏：页内嵌位图 bbox 面积占比超此值 → 该页回退 OCR
 # （数字标书页里嵌的扫描证书/证照是真实场景；logo 级小图不受影响）
 TEXT_LAYER_MAX_IMAGE_RATIO = 0.10
+
+# ── 在线识别（DeepSeek 专用 OCR 端点 /v1/tools/ocr）──────────────────────────────
+# 配置全留 env、不加界面。.env 已由 ocr_engine 在导入时载入，这里直接读 os.environ；改后重启本服务生效。
+# 缺省（未设开关）= 纯本机，行为与引入在线之前完全一致。在线只接在 _ocr_pdf 路径：文字层页照旧走快速路径、
+# 单页图片恒走本机；在线等待期间不持 _ocr_lock（/health 的 busy 只反映本机引擎）。
+ONLINE_SWITCH = os.environ.get("OCR_ONLINE_ENABLED") == "1"
+ONLINE_API_KEY = (os.environ.get("DEEPSEEK_API_KEY") or "").strip()
+ONLINE_OCR_URL = (os.environ.get("DEEPSEEK_OCR_URL") or "").strip() or "https://api.deepseek.com/v1/tools/ocr"
+ONLINE_FULL_CONCURRENCY = _resolve_int_env(os.environ, "OCR_ONLINE_CONCURRENCY", DEFAULT_FULL_CONCURRENCY, minimum=1)
+ONLINE_DEGRADED_CONCURRENCY = _resolve_int_env(
+    os.environ, "OCR_ONLINE_CONCURRENCY_DEGRADED", DEFAULT_DEGRADED_CONCURRENCY, minimum=1)
+ONLINE_SHARD_MAX_MB = _resolve_int_env(os.environ, "OCR_ONLINE_SHARD_MAX_MB", DEFAULT_SHARD_MAX_MB, minimum=1)
+ONLINE_SHARD_MAX_PAGES = _resolve_int_env(os.environ, "OCR_ONLINE_SHARD_MAX_PAGES", DEFAULT_SHARD_MAX_PAGES, minimum=1)
+ONLINE_RECOVER_MS = _resolve_int_env(os.environ, "OCR_ONLINE_RECOVER_MS", DEFAULT_RECOVER_MS, minimum=1)
+# 在线客户端全进程只建一个：降级档位挂在它的 state 上，按请求新建会出现「A 已降到 8 路、B 仍按 12 路发」。
+# 导入时不建（不联网），首次需要时才建；/health 只读不建。
+_online_client: Optional[OnlineOcrClient] = None
+# 进程内正在走在线路径的请求数——主批、补发一轮、复读页补救全程都算（R-14）。升档只在它为 0 时尝试。
+_online_requests = 0
 
 
 def _should_use_text_layer(text: str, min_chars: int) -> bool:
@@ -94,6 +125,81 @@ async def _run_ocr_single(img) -> str:
             _busy["active"] = False
 
 
+# ── 在线识别：启用判定、单例客户端、状态上报 ─────────────────────────────────────
+
+def _online_blocker() -> Optional[str]:
+    """在线识别未启用的原因（None = 已启用）。
+
+    /health 的 online.enabled 与「本请求是否走在线」都只看这一处（R-15）：配置残缺时实际在识别的是本机，
+    报 enabled=true 会把排障的人带偏。在线只接在 _ocr_pdf 路径——opendataloader 引擎不启用。
+    """
+    if not ONLINE_SWITCH:
+        return "未开启（OCR_ONLINE_ENABLED=1 开启）"
+    if not ONLINE_API_KEY:
+        return "开关已开但未配置 DEEPSEEK_API_KEY"
+    if ENGINE_NAME == "opendataloader":
+        return "opendataloader 引擎不接在线识别"
+    return None
+
+
+def _online_enabled() -> bool:
+    return _online_blocker() is None
+
+
+def _get_online_client() -> OnlineOcrClient:
+    """进程内首次需要时才建，之后复用同一个（降级档位挂在它的 state 上）。"""
+    global _online_client
+    if _online_client is None:
+        _online_client = OnlineOcrClient(
+            ONLINE_API_KEY,
+            ONLINE_OCR_URL,
+            concurrency=ONLINE_FULL_CONCURRENCY,
+            shard_max_mb=ONLINE_SHARD_MAX_MB,
+            shard_max_pages=ONLINE_SHARD_MAX_PAGES,
+            degraded_concurrency=ONLINE_DEGRADED_CONCURRENCY,
+            recover_ms=ONLINE_RECOVER_MS,
+        )
+    return _online_client
+
+
+def _online_health() -> dict:
+    """/health 的 online 段：只读、不建客户端、无网络 I/O。
+
+    enabled 不因降档变 False——开关是开的，只是在线此刻不可用；level/concurrency 说的是此刻的档位。
+    客户端尚未创建（还没有请求走过在线）时按 full 档与配置的并发上报。
+    """
+    if not _online_enabled():
+        return {"enabled": False, "level": "full", "concurrency": ONLINE_FULL_CONCURRENCY}
+    if _online_client is None:
+        return {"enabled": True, "level": "full", "concurrency": ONLINE_FULL_CONCURRENCY}
+    return {
+        "enabled": True,
+        "level": _online_client.state.level,
+        "concurrency": _online_client.state.effective_concurrency(),
+    }
+
+
+def _endpoint_host() -> str:
+    """端点主机名（日志用）：只取主机，不带路径与查询串。"""
+    try:
+        return urlsplit(ONLINE_OCR_URL).hostname or "unknown"
+    except ValueError:
+        return "unknown"
+
+
+def _log_online_status() -> None:
+    """启动时打一行在线状态（启用与否、档位、并发、端点主机；不含密钥）。开关开了却启用不了 → 再打一条 WARNING。"""
+    blocker = _online_blocker()
+    if blocker is None:
+        logger.info("OCR online status: enabled=True level=full concurrency=%d endpoint_host=%s",
+                    ONLINE_FULL_CONCURRENCY, _endpoint_host())
+        return
+    logger.info("OCR online status: enabled=False level=full concurrency=%d endpoint_host=%s (%s)",
+                ONLINE_FULL_CONCURRENCY, _endpoint_host(), blocker)
+    if ONLINE_SWITCH:
+        logger.warning("在线识别未启用：%s；按纯本机运行", blocker)
+
+
 @app.get("/health")
 async def health():
     hybrid_running = False
@@ -113,6 +219,8 @@ async def health():
         "intra_threads": OCR_INTRA_THREADS,
         "inter_threads": OCR_INTER_THREADS,
         "chunk_pages": OCR_CHUNK_PAGES,
+        # 在线识别状态（健康页「OCR 识别服务」卡片副行的唯一数据源）
+        "online": _online_health(),
     }
     if _busy["active"]:
         payload["busy_seconds"] = round(time.monotonic() - _busy["since"], 1)
@@ -126,7 +234,10 @@ async def ocr_file(
     dpi: int = Form(DEFAULT_DPI),
     max_pages: int = Form(DEFAULT_MAX_PAGES),
     page_range: str = Form(None),
+    engine: str = Form("auto"),
 ):
+    """engine 表单参数（只对 PDF 生效，非 PDF 请求忽略）：auto=按开关与当前档位决定；local=调用方强制本机——
+    在线开关开着也不联系在线服务（知识库后台解析恒用本机，后续裁定 6）。"""
     filename = file.filename or "unknown"
     content = await file.read()
 
@@ -139,8 +250,12 @@ async def ocr_file(
     )
 
     if is_pdf:
+        if engine not in ("auto", "local"):
+            raise HTTPException(status_code=400, detail="Invalid engine")
         if ENGINE_NAME == "opendataloader":
             return await _parse_pdf_opendataloader(content, max_pages, page_range)
+        if engine == "auto" and _online_enabled():
+            return await _ocr_pdf_online(content, dpi, max_pages, page_range, filename)
         return await _ocr_pdf(content, dpi, max_pages, page_range, filename)
     else:
         return await _ocr_image(content)
@@ -156,12 +271,15 @@ async def _warmup():
         get_pdf_parser()
     else:
         get_engine()
+    _log_online_status()
     logger.info(f"OCR engine warmup complete (engine={ENGINE_NAME})")
 
 
 @app.on_event("shutdown")
 async def _shutdown():
     stop_hybrid_server()
+    if _online_client is not None:
+        await _online_client.aclose()
 
 
 def _extract_page_range(content: bytes, page_range: str) -> bytes:
@@ -208,6 +326,61 @@ def _pdf_page_count(content: bytes) -> int:
     except Exception as e:
         logger.error(f"Failed to count PDF pages: {e}")
         raise HTTPException(status_code=422, detail=f"PDF page count failed: {e}") from e
+
+
+def _count_only_body(page_count: int) -> dict:
+    """只数页数的空响应（max_pages=0 且无 page_range）：没有任何一页交给在线，engine 恒为 local。"""
+    return {"text": "", "page_count": page_count, "processed_pages": 0, "pages": [], "engine": "local"}
+
+
+def _open_pdf(content: bytes, max_pages: int):
+    """打开 PDF 并按 max_pages 截断：返回 (doc, 实际要处理的页数 process_count)。调用方负责 doc.close()。"""
+    try:
+        doc = fitz.open(stream=content, filetype="pdf")
+        total = len(doc)
+    except Exception as e:
+        logger.error(f"PDF to image conversion failed: {e}")
+        raise HTTPException(status_code=422, detail=f"PDF conversion failed: {e}")
+    process_count = total
+    if max_pages and total > max_pages:
+        process_count = max_pages
+        logger.warning(f"Truncated PDF batch from {total} to {max_pages} pages")
+    return doc, process_count
+
+
+def _use_text_layer(page) -> bool:
+    """页级分流：文字层可信（够长、无乱码、位图占比不超护栏）→ 直接取文本免 OCR；否则进识别（本机或在线）。"""
+    return (
+        _should_use_text_layer(page.get_text("text"), TEXT_LAYER_MIN_CHARS)
+        and _page_image_ratio(page) <= TEXT_LAYER_MAX_IMAGE_RATIO
+    )
+
+
+def _text_layer_entry(page, page_number: int) -> dict:
+    return {"page": page_number, "text": page.get_text("text").strip(), "source": "text-layer"}
+
+
+def _render_page(page, dpi: int) -> Image.Image:
+    """渲染一页为 RGB 图像（本机 OCR 的输入）。"""
+    pix = page.get_pixmap(dpi=dpi)
+    return Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+
+
+def _sub_pdf(doc, page_numbers: list) -> bytes:
+    """把文档里指定的页（1-based 文档页号，升序）按页序抽成一个子 PDF，供在线端点当作一段连续页识别。"""
+    runs: list = []
+    for number in page_numbers:
+        if runs and number == runs[-1][1] + 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    sub = fitz.open()
+    try:
+        for first, last in runs:
+            sub.insert_pdf(doc, from_page=first - 1, to_page=last - 1)
+        return sub.tobytes()
+    finally:
+        sub.close()
 
 
 def _prepare_pdf(content: bytes, max_pages: int, page_range: str = None):
@@ -290,28 +463,12 @@ def _is_scanned(pages: list) -> bool:
 
 
 async def _ocr_pdf(content: bytes, dpi: int, max_pages: int, page_range: str = None, filename: str = "pdf") -> JSONResponse:
+    """本机路径：分块渲染 → RapidOCR（经 _run_ocr_batch，持 _ocr_lock）。engine 恒为 local。"""
     original_page_count, content = _prepare_pdf(content, max_pages, page_range)
     if content is None:
-        return JSONResponse(
-            {
-                "text": "",
-                "page_count": original_page_count,
-                "processed_pages": 0,
-                "pages": [],
-            }
-        )
+        return JSONResponse(_count_only_body(original_page_count))
 
-    try:
-        doc = fitz.open(stream=content, filetype="pdf")
-        total = len(doc)
-    except Exception as e:
-        logger.error(f"PDF to image conversion failed: {e}")
-        raise HTTPException(status_code=422, detail=f"PDF conversion failed: {e}")
-
-    process_count = total
-    if max_pages and total > max_pages:
-        process_count = max_pages
-        logger.warning(f"Truncated PDF batch from {total} to {max_pages} pages")
+    doc, process_count = _open_pdf(content, max_pages)
 
     # 分块：渲染 OCR_CHUNK_PAGES 页 → OCR → 释放像素，峰值内存 ≈ 单块大小。
     # 文字层快速路径：页内嵌文字层达 TEXT_LAYER_MIN_CHARS 直接取文本免 OCR（逐页分流）。
@@ -323,22 +480,11 @@ async def _ocr_pdf(content: bytes, dpi: int, max_pages: int, page_range: str = N
             images = []
             ocr_local_idx = []
             for page_idx in range(start, end):
-                layer_text = doc[page_idx].get_text("text")
-                if (
-                    _should_use_text_layer(layer_text, TEXT_LAYER_MIN_CHARS)
-                    and _page_image_ratio(doc[page_idx]) <= TEXT_LAYER_MAX_IMAGE_RATIO
-                ):
-                    chunk_pages[page_idx - start] = {
-                        "page": page_idx + 1,
-                        "text": layer_text.strip(),
-                        "source": "text-layer",
-                    }
+                page = doc[page_idx]
+                if _use_text_layer(page):
+                    chunk_pages[page_idx - start] = _text_layer_entry(page, page_idx + 1)
                 else:
-                    page = doc[page_idx]
-                    pix = page.get_pixmap(dpi=dpi)
-                    images.append(
-                        Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                    )
+                    images.append(_render_page(page, dpi))
                     ocr_local_idx.append(page_idx - start)
             if images:
                 # busy_detail 只报实际进 OCR 的页号段（文字层页不在内，防夸大）
@@ -365,8 +511,256 @@ async def _ocr_pdf(content: bytes, dpi: int, max_pages: int, page_range: str = N
             "page_count": original_page_count,
             "processed_pages": len(pages),
             "pages": pages,
+            "engine": "local",
         }
     )
+
+
+# ── 在线识别编排（engine="auto"、PDF、非 opendataloader 路径）────────────────────
+#
+# 页号约定：doc_page = 文档内 1-based 页号；端点回的页号是「子 PDF 内的序号 + page_offset」——待识别页不连续时
+# 二者不相等，一律经有序页表（sent）映射回去。全程不持 _ocr_lock；只有本机补识别经 _run_ocr_batch。
+# PyMuPDF 调用都在事件循环线程上同步做（本服务一贯如此，PyMuPDF 非线程安全）。
+
+
+async def _ocr_pdf_online(content: bytes, dpi: int, max_pages: int, page_range: str, filename: str) -> JSONResponse:
+    """在线主路径的入口：升档尝试、档位闸、未预期异常的整份回落都在这里。"""
+    global _online_requests
+    client = _get_online_client()
+    state = client.state
+    # ── 进在线前（同步段：到计数 +1 为止不得有 await）──
+    # 升档全进程只有这一个调用点，且只在没有任何在线请求进行时尝试（R-14）：账号并发上限 15，
+    # 升档瞬间「新请求 12 路 + 旧请求补救 3 路」正好顶到上限，吃到的 429 会被记成一次失败的升档。
+    if _online_requests == 0:
+        state.try_recover(state.now_ms())  # 状态机的时钟是毫秒——传秒会让冷却差一千倍
+    if state.effective_concurrency() <= 0:
+        # 档位已是 local：现有本机路径。不等冷却——不为升档让请求挂 5 分钟；也不占在线请求计数。
+        return await _ocr_pdf(content, dpi, max_pages, page_range, filename)
+    _online_requests += 1
+    try:
+        return await _recognize_online(client, content, dpi, max_pages, page_range, filename)
+    except HTTPException:
+        raise  # 页范围非法、PDF 读不了等既有 4xx：原样抛出（回落本机也只会再抛同一个错）
+    except Exception:
+        # 未预期异常（代码缺陷、加密 PDF 的 ValueError 等；端点失败不抛、都在 failed 里）：在线只是增益，
+        # 不能因在线分支的一个缺陷让识别整体失败——记 ERROR 后整份文档走现有本机路径。
+        # CancelledError 是 BaseException，不被这里吞掉。
+        logger.exception("[online-ocr] online branch failed unexpectedly; "
+                         "the whole document falls back to the local engine")
+    finally:
+        _online_requests -= 1
+    return await _ocr_pdf(content, dpi, max_pages, page_range, filename)
+
+
+async def _recognize_online(client: OnlineOcrClient, content: bytes, dpi: int, max_pages: int,
+                            page_range: str, filename: str) -> JSONResponse:
+    """在线识别一份 PDF：入口与 _ocr_pdf 一致 → 页级分流 → 在线两轮 → 复读页补救 → 缺页本机补识别 → 拼响应。"""
+    started = time.monotonic()
+    original_page_count, content = _prepare_pdf(content, max_pages, page_range)
+    if content is None:
+        return JSONResponse(_count_only_body(original_page_count))
+
+    doc, process_count = _open_pdf(content, max_pages)
+    try:
+        layer_pages, pending = _split_pages(doc, process_count)
+        final: dict = {}  # 文档页号 → (最终文本, 是否本机产出)
+        remediated: dict = {}  # 复读页的救回方式 → 页数
+        if pending:  # 待识别页为空：不联系在线，直接拼响应
+            final, remediated = await _recognize_pages_online(
+                client, doc, content, pending, dpi, filename, process_count)
+    finally:
+        doc.close()
+
+    # 页按文档页号升序（与 _ocr_pdf 同形）；OCR 页无论在线还是本机产出，source 都是 "ocr"
+    pages = sorted(
+        layer_pages + [{"page": number, "text": text, "source": "ocr"} for number, (text, _) in final.items()],
+        key=lambda entry: entry["page"])
+    local_count = sum(1 for _, from_local in final.values() if from_local)
+    # engine：至少一页交给了在线端点、且没有任何一页的最终文本来自本机才是 deepseek——如实反映。
+    # API 据此把结果放进本机缓存桶；报 deepseek 会让混有本机输出的结果被后续在线调用当成纯在线结果命中。
+    engine = "deepseek" if pending and not local_count else "local"
+    # 每个走在线的请求结束一行：只有计数与耗时，不记页文本、密钥、请求头
+    logger.info(
+        "[online-ocr] engine=%s level=%s pages=%d text_layer=%d online=%d local=%d repeat=%d remediated=%s elapsed=%.1fs",
+        engine, client.state.level, process_count, len(layer_pages), len(final) - local_count, local_count,
+        sum(remediated.values()), _remediated_label(remediated), time.monotonic() - started)
+    return JSONResponse(
+        {
+            "text": "\n\n".join(p["text"] for p in pages),
+            "page_count": original_page_count,
+            "processed_pages": len(pages),
+            "pages": pages,
+            "engine": engine,
+        }
+    )
+
+
+def _split_pages(doc, process_count: int) -> tuple:
+    """页级分流：返回 (文字层页的结果条目, 待识别页的文档页号——1-based、升序)。"""
+    layer_pages: list[dict] = []
+    pending: list[int] = []
+    for index in range(process_count):
+        page = doc[index]
+        if _use_text_layer(page):
+            layer_pages.append(_text_layer_entry(page, index + 1))
+        else:
+            pending.append(index + 1)
+    return layer_pages, pending
+
+
+async def _recognize_pages_online(client: OnlineOcrClient, doc, content: bytes, pending: list,
+                                  dpi: int, filename: str, process_count: int) -> tuple:
+    """在线识别的第 2–5 步。返回 (final, remediated)：final = {文档页号: (最终文本, 是否本机产出)}。"""
+    # 待识别页恰好是全部页时直接用原字节，省一次子 PDF 构建
+    first_sub = content if len(pending) == len(doc) else _sub_pdf(doc, pending)
+    online = await _upload_rounds(client, doc, pending, first_sub)
+    online, halves, remediated = await _remediate_repeat_pages(client, doc, online)
+    # 仍未识别的页（含补救返回 None、档位已 local 而未补救的复读页）与待本机的半页合并，一并交本机。
+    # 已成功的页不重做——不重复计费。
+    local_texts = await _recognize_local_pages(
+        doc, sorted(set(pending) - set(online)), dpi, filename, process_count)
+    final = {number: (entry["text"], False) for number, entry in online.items()}
+    for number, text in local_texts.items():
+        if number in halves and not text.strip():
+            # 本机一个字也没认出：保留删废字后的半页（半页胜过空页），这一页仍算在线产出（R-17）
+            final[number] = (halves[number], False)
+            _bump(remediated, "trim")
+        else:
+            final[number] = (text, True)
+            if number in halves:
+                _bump(remediated, "local")  # 半页不算救回：本机认出了字就用本机整页（R-17）
+    return final, remediated
+
+
+async def _upload_rounds(client: OnlineOcrClient, doc, pending: list, first_sub: bytes) -> dict:
+    """第一轮 + 至多一轮补发。返回 {文档页号: {"text", "finish_reason"}}——只含拿到了文本的页，其余由调用方落本机。
+
+    失败分级与降档记录都在客户端里做（kind / retry_after / timed_out），这里只消费 failed 补缺页。
+    """
+    state = client.state
+    online: dict = {}
+    sent = pending  # 有序页表：这一轮发出的子 PDF 里第 i 页（0-based）对应文档第 sent[i] 页
+    result = await client.recognize_pdf(first_sub, page_offset=sent[0])
+    _take_online_pages(online, result, sent)
+    failed_pages, timed_out, rate_limited = _failed_doc_pages(result, sent)
+    if not failed_pages or state.effective_concurrency() <= 0:
+        return online  # 没有缺页，或档位已到 local：不再向端点发任何请求
+    # 超时的区间不补发（R-16）：单份已等了 240 秒，再等一轮只会让调用方更晚拿到结果
+    resend = [page for page in sorted(failed_pages) if page not in timed_out]
+    if not resend:
+        return online
+    if rate_limited:
+        # 429 出现时同批其它份还在飞，份内立刻重试大概率再吃 429；第一轮打完、档位已降到 8 之后再补发
+        await _pause(_retry_pause(result.failed))
+    sent = resend
+    result = await client.recognize_pdf(_sub_pdf(doc, resend), page_offset=sent[0])
+    _take_online_pages(online, result, sent)  # 这一轮仍失败的区间全部算「仍未识别」
+    return online
+
+
+async def _remediate_repeat_pages(client: OnlineOcrClient, doc, online: dict) -> tuple:
+    """复读页（finish_reason=length）补救。复读的原样文本不得进下游：不成即从 online 摘掉、落本机。
+
+    返回 (online, halves, remediated)：
+    - online 里剩下的都是可用的在线整页（含版式 / PNG 重发救回的）；
+    - halves = {文档页号: 删废字后的半页}——算不算数由本机补识别决定（R-17），调用方把这一页一并交本机；
+    - remediated = {救回方式: 页数}；半页的 trim / local 归属在本机补识别之后结算，不在这里。
+    仅当档位仍可用才向端点发：档位已到 local 就不再发任何请求，复读页直接落本机。
+    """
+    repeat_items = []
+    for number in sorted(online):
+        if online[number].get("finish_reason") == "length":
+            repeat_items.append((number, online.pop(number)))
+    halves: dict = {}
+    remediated: dict = {}
+    if not repeat_items:
+        return online, halves, remediated
+    if client.state.effective_concurrency() <= 0:
+        remediated["local"] = len(repeat_items)
+        return online, halves, remediated
+    # 各抽单页 PDF 并发补救（函数内自带 3 路限流；端点失败只算本步不成，不抛、不记降级）
+    results = await asyncio.gather(*(
+        remediate_length_page(client, _sub_pdf(doc, [number]), number, text=entry["text"])
+        for number, entry in repeat_items))
+    for (number, _), fixed in zip(repeat_items, results):
+        if fixed is None:
+            _bump(remediated, "local")
+        elif fixed.get("incomplete"):
+            halves[number] = fixed["text"]
+        else:
+            online[number] = {"text": fixed["text"], "finish_reason": "stop"}
+            _bump(remediated, fixed.get("remediation") or "unknown")
+    return online, halves, remediated
+
+
+async def _recognize_local_pages(doc, page_numbers: list, dpi: int, filename: str, process_count: int) -> dict:
+    """缺页本机补识别：返回 {文档页号: 本机文本}。
+
+    与 _ocr_pdf 同一分块口径（OCR_CHUNK_PAGES 页渲染→识别→释放像素，避免整本 PDF 的像素图常驻内存——
+    端点整体不可用时这里可能是整份文档）；每块经 _run_ocr_batch（持 _ocr_lock、executor 里跑、设置 _busy）。
+    """
+    texts: dict = {}
+    for start in range(0, len(page_numbers), OCR_CHUNK_PAGES):
+        batch = page_numbers[start:start + OCR_CHUNK_PAGES]
+        images = [_render_page(doc[number - 1], dpi) for number in batch]
+        detail = f"{filename} p{batch[0]}-{batch[-1]}({len(batch)}页本机补识别)/{process_count}"
+        texts.update(zip(batch, await _run_ocr_batch(images, detail)))
+    return texts
+
+
+def _doc_page(sent: list, page: int) -> Optional[int]:
+    """端点回的页号 → 文档页号（经有序页表）。越界的页号不对应文档任何一页，丢弃。"""
+    index = page - sent[0]
+    return sent[index] if 0 <= index < len(sent) else None
+
+
+def _take_online_pages(online: dict, result, sent: list) -> None:
+    """把一轮结果里的成功页并入 online：端点偶尔回重复页号，后到的覆盖先到的。"""
+    for entry in result.pages:
+        number = _doc_page(sent, entry["page"])
+        if number is not None:
+            online[number] = {"text": entry["text"], "finish_reason": entry.get("finish_reason")}
+
+
+def _failed_doc_pages(result, sent: list) -> tuple:
+    """一轮的 failed → (覆盖的文档页号集合, 其中超时的页号集合, 是否有 429)。
+
+    failed 的区间可能是子份区间（2xx 却少页时按连续段合并）：按 first..last 逐页展开，不假设一条 = 一整份。
+    """
+    pages, timed_out, rate_limited = set(), set(), False
+    for entry in result.failed:
+        rate_limited = rate_limited or entry.get("kind") == "rate_limit"
+        for page in range(entry["first"], entry["last"] + 1):
+            number = _doc_page(sent, page)
+            if number is None:
+                continue
+            pages.add(number)
+            if entry.get("timed_out"):
+                timed_out.add(number)
+    return pages, timed_out, rate_limited
+
+
+def _retry_pause(failed: list) -> float:
+    """补发前的等待秒数（R-16）：429 条目 Retry-After 的最大值，缺失则 1 秒，封顶 5 秒。"""
+    waits = [entry["retry_after"] for entry in failed if entry.get("retry_after")]
+    return min(max(waits) if waits else 1.0, 5.0)
+
+
+async def _pause(seconds: float) -> None:
+    """补发前按 Retry-After 等待。单独成函数便于测试替换（不真等）；等待期间不持 _ocr_lock。"""
+    await asyncio.sleep(seconds)
+
+
+def _bump(counts: dict, key: str) -> None:
+    counts[key] = counts.get(key, 0) + 1
+
+
+def _remediated_label(counts: dict) -> str:
+    """汇总行里的 remediated=…：按补救链顺序列出有数的方式，没有则记 -。"""
+    known = ("rich_layout", "png", "trim", "local")
+    order = [key for key in known if counts.get(key)]
+    order += [key for key in counts if counts.get(key) and key not in known]
+    return ",".join(f"{key}:{counts[key]}" for key in order) or "-"
 
 
 async def _ocr_image(content: bytes) -> JSONResponse:
