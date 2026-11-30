@@ -26,7 +26,7 @@ import { classifyFileStage, isJunkPath, isSupportedExtension } from '@/lib/procu
 import {
   analyzeProjectManagementItem, applyImportFields, completeProjectManagementItem,
   createProjectManagementItem, deleteProjectAttachment, deleteProjectPermanently,
-  extractImportFields, uploadProjectStageAttachment,
+  extractImportFields, terminateProject, uploadProjectStageAttachment,
 } from '@/lib/api/project-management';
 import type { ProjectDetailAnalysis, ProjectManagementAttachment } from '@/lib/types/project-management';
 
@@ -724,7 +724,13 @@ export function HistoryImportWizard({
     if (!ok) return;
     setAborting(true);
     try {
-      if (createdProject?.id) await deleteProjectPermanently(createdProject.id);
+      if (createdProject?.id) {
+        // 直删四闸要求先终止再移除（进行中项目不可直删）——先终止（留痕），已终止则跳过
+        try {
+          await terminateProject(createdProject.id, '历史数据导入向导放弃', 'none');
+        } catch { /* 已终止等状态重复不阻断删除 */ }
+        await deleteProjectPermanently(createdProject.id);
+      }
       toast.info('已放弃导入，半成品项目已删除');
       onClose();
     } catch (err) {
