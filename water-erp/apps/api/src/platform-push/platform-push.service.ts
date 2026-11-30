@@ -5,6 +5,7 @@ import {
   BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { userFacingReason } from '../common/filters/describe-exception.util';
 import { PlatformPushLog as PlatformPushLogRow } from '@prisma/client';
 import {
   ANNOUNCEMENT_TYPE_TO_ITEM_TYPE, PUSHABLE_ANNOUNCEMENT_TYPES, payloadFingerprint,
@@ -77,6 +78,10 @@ interface PreparedItem { item: PushItem; envelope: PlatformPushEnvelope; hash: s
 
 const dec = (d: { toString(): string } | null | undefined): string | null => (d == null ? null : d.toString());
 const iso = (d: Date | null | undefined): string | null => (d == null ? null : d.toISOString());
+
+/** 通道请求抛出英文技术串（连接失败、超时）时落台账的失败原因——台账会上页面（推送台账悬浮、失败提示），
+ *  原文只进日志（2026-11-30 报错直出用户检查清单 漏点 10）。 */
+const CHANNEL_FAILURE_REASON = '通道请求失败，请稍后重试或联系管理员';
 
 @Injectable()
 export class PlatformPushService {
@@ -192,7 +197,8 @@ export class PlatformPushService {
       try {
         res = await channel.dispatch(this.toContext(p, actorId));
       } catch (e) {
-        res = { ok: false, errorMessage: ((e as Error).message ?? '通道异常').slice(0, 500) };
+        this.logger.warn(`平台推送通道 ${dto.channel} 请求异常（数据项 ${p.item.itemId}）: ${(e as Error)?.message ?? e}`);
+        res = { ok: false, errorMessage: userFacingReason(e, CHANNEL_FAILURE_REASON).slice(0, 500) };
       }
       const log = await this.writeLog(p, dto.channel, res.ok ? 'SUCCESS' : 'FAILED', actorId, {
         responseSnippet: res.responseSnippet, errorMessage: res.errorMessage, packetAssetId: res.packetAssetId,
@@ -218,7 +224,8 @@ export class PlatformPushService {
       try {
         res = await channel.dispatch(this.toContext(p, actorId));
       } catch (e) {
-        res = { ok: false, errorMessage: ((e as Error).message ?? '导出异常').slice(0, 500) };
+        this.logger.warn(`离线导出异常（数据项 ${p.item.itemId}）: ${(e as Error)?.message ?? e}`);
+        res = { ok: false, errorMessage: userFacingReason(e, CHANNEL_FAILURE_REASON).slice(0, 500) };
       }
       const log = await this.writeLog(p, 'offline', res.ok ? 'EXPORTED' : 'FAILED', actorId, {
         responseSnippet: res.responseSnippet, errorMessage: res.errorMessage, packetAssetId: res.packetAssetId,

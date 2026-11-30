@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { userFacingReason } from '../common/filters/describe-exception.util';
 import { ArchiveScopeService, ScopeMatchRow } from './archive-scope.service';
 import { collectBidEvidenceAssets } from './archive-evidence.collector';
 
@@ -53,6 +54,15 @@ export class ArchiveCheckService {
     private readonly storage: StorageService,
     private readonly scope: ArchiveScopeService,
   ) {}
+
+  /**
+   * 「不可读」检测项的说明——会显示在归档卷弹窗。原因本身是中文（如「文件为空」）才跟在冒号后；
+   * 对象存储、文件系统的英文原始报错只进日志（2026-11-30 报错直出用户检查清单 漏点 10）。
+   */
+  private unreadableMessage(err: unknown, head: string): string {
+    const reason = userFacingReason(err, '');
+    return reason ? `${head}：${reason}` : `${head}，请联系管理员检查文件存储`;
+  }
 
   async run(pmiId: string, ranById?: string) {
     const snapshot = await this.scope.snapshot(pmiId);
@@ -111,9 +121,11 @@ export class ArchiveCheckService {
             });
           }
         } catch (err: any) {
+          // 说明会显示在归档卷弹窗：带得上中文原因才带，对象存储的英文原始报错只进日志
+          this.logger.warn(`归档四性检测：证据件 ${fa.key} 不可读: ${err?.message ?? err}`);
           details.push({
             code: '-', materialName: label, check: '可用性-可读',
-            status: 'FAIL', message: `回流对象不可读：${err?.message ?? err}`,
+            status: 'FAIL', message: this.unreadableMessage(err, '回流对象不可读'),
           });
         }
       }
@@ -149,9 +161,10 @@ export class ArchiveCheckService {
             });
           }
         } catch (err: any) {
+          this.logger.warn(`归档四性检测：附件 ${att.objectKey} 不可读: ${err?.message ?? err}`);
           details.push({
             code: '-', materialName: label, check: '可用性-可读',
-            status: 'FAIL', message: `对象不可读：${err?.message ?? err}`,
+            status: 'FAIL', message: this.unreadableMessage(err, '对象不可读'),
           });
         }
       }

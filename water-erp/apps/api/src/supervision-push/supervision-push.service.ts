@@ -1,11 +1,12 @@
 // apps/api/src/supervision-push/supervision-push.service.ts
-import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { SystemConfigService } from '../system-config/system-config.service';
 import { BidSignPacketService } from '../bid/bid-sign-packet.service';
 import { PlatformSigningService } from './platform-signing.service';
+import { userFacingReason } from '../common/filters/describe-exception.util';
 import {
   buildPushEnvelope, envelopeFingerprint,
   SupervisionPayloadType, SupervisionPushEnvelope, SupervisionAttachmentRef,
@@ -13,6 +14,9 @@ import {
 import { SaveSupervisionConfigDto } from './dto/supervision-push.dto';
 
 const CONFIG_KEY = 'supervision_push_config';
+/** 推送请求抛出英文技术串（连接被拒、超时）时落台账的失败原因——台账与闸门原因都会上页面，
+ *  原文只进日志（2026-11-30 报错直出用户检查清单 漏点 10）。 */
+const CHANNEL_FAILURE_REASON = '推送通道请求失败，请稍后重试或联系管理员';
 
 export interface SupervisionPushConfig {
   enabled: boolean;
@@ -174,7 +178,8 @@ export class SupervisionPushService {
       if (!res.ok) { status = 'FAILED'; errorMessage = `HTTP ${res.status}`; }
     } catch (e) {
       status = 'FAILED';
-      errorMessage = ((e as Error).message ?? '网络错误').slice(0, 500);
+      this.logger.warn(`监督推送请求异常（项目 ${projectId}/${payloadType}）: ${(e as Error)?.message ?? e}`);
+      errorMessage = userFacingReason(e, CHANNEL_FAILURE_REASON).slice(0, 500);
     }
 
     const attemptNo = (await this.prisma.supervisionPushLog.count({ where: { projectId, payloadType } })) + 1;
@@ -250,10 +255,9 @@ export class SupervisionPushService {
       await this.loadEvaluationReport(projectId);
       gate = { ready: true, reason: null };
     } catch (e) {
-      // HttpException 以 { error: '业务中文文本', code } 构造时 e.message 只是类默认文案
-      // （如 'Conflict'）；gate.reason 面向前端展示，须取响应体里的业务错误文本。
-      const resp = e instanceof HttpException ? e.getResponse() : null;
-      const reason = (resp && typeof resp === 'object' && 'error' in resp ? String((resp as { error?: unknown }).error) : '') || (e as Error).message;
+      // gate.reason 面向前端展示：取业务错误文本（HttpException 以 { error, code } 构造时 e.message
+      // 只是类默认文案）；消息是英文技术串时换成中文兜底（2026-11-30 漏点 10）
+      const reason = userFacingReason(e, '暂时无法确认是否具备推送条件，请稍后重试');
       gate = { ready: false, reason };
     }
     const latest = await this.prisma.supervisionPushLog.findFirst({
