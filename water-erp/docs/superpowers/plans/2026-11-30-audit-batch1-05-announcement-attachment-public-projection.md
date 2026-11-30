@@ -219,7 +219,7 @@ Expected: FAIL —— `Cannot find module './attachment-adoption.util'`
 
 - [ ] **Step 3: 写失败的测试（服务与请求体）** —— 改 `announcement-attachment.service.spec.ts`
 
-分三处改，共四个代码块：把文件顶部的 `jest.mock('../upload/minio.client', …)` 整段换成第一块（后面的任务都要用这几个桩）；第二块里的 `import` 行放到文件顶部、与现有 import 并列，`NO_REFS` 与 `buildService` 放在 `makeService` 函数之后；最后两块（两个 describe）追加到文件末尾。
+分三处改，共三个代码块：把文件顶部的 `jest.mock('../upload/minio.client', …)` 整段换成第一块（后面的任务都要用这几个桩）；第二块里的 `import` 行放到文件顶部、与现有 import 并列，`NO_REFS` 与 `buildService` 放在 `makeService` 函数之后；第三块（两个 describe）追加到文件末尾。
 
 ```ts
 jest.mock('../upload/minio.client', () => ({
