@@ -562,3 +562,9 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 - **专家端**（:3006 标书获取「招标/采购文件」卡）：已适配（2026-10-20，SWHI-TP-2026102003 实录）——`resolveTenderDocumentMeta` 公告轨 miss 回退谈判轨（meta 带 `source:'negotiation'` + `files[]`）；下载端点 `GET /expert/projects/:id/negotiation-files/:fileId/download`（闸=评标室口令+专家五项核验+引用集 `FILE_NOT_IN_CONFIG`；docx 统一转 PDF 预览；监督日志「访问谈判采购文件」）。**勿给专家端加供应商获取窗口闸**——窗口面向供应商获取期，评标阶段核对原文是法定需要。
 - **AI 辅助评标 worker**（`plaintext-fetcher.fetchTenderPlaintext`）：已适配（2026-10-20 同日）——公告轨 miss 回退谈判轨，返回 `{buffer, fileName}` 供 processFile 按真实扩展名分派（docx=mammoth/pdf=pdftotext/扫描件=OCR）；FileAsset 兼容轨按 sealedPath/sealedKey 解封（general 类目受 UPLOAD_SERVER_SEAL 密封，裸读 key 吐密文——专家端下载端点同日加固）。
 - 公开/邀请/询比/竞价走 04 公告向导「引用采购文件」→ `attachFromObject` 建 BidDocument，专家端天然可见；直接采购同理（但当前 ZJ 项目 0 专家 0 公告，无实际爆发点，若将来配专家且未发公告同样断链）。
+
+## 国资监管数据提取·发送监管平台（2026-11-30，spec docs/superpowers/specs/2026-11-30-sasac-open-extract-api-design.md）
+
+- :3005 采购台账「国资监管数据生成」弹窗工具栏「发送监管平台」= 把弹窗当前三张表（含人工补录）**发布为版本**（`POST /api/sasac/publish`，admin）；发布前完备性检查（空值 / 类型 / 超长逐格判定，服务端单一实现 `sasac/sasac-completeness.util.ts`），有未完备项须 `confirmIncomplete=true` 才可发布。
+- 对方（另一套国资监管数据平台）**拉取**：`GET /api/sasac/open/v1/extract|versions|versions/:version`（`@Public()` + `SasacOpenAuthGuard`：`X-App-Key`/`X-Timestamp`/`X-Sign`=hex(HMAC-SHA256(AppSecret,"METHOD\n路径\n时间戳"))，±5 分钟，路径含 /api 前缀；限流 60/分钟；可选 `SASAC_OPEN_IP_ALLOWLIST`）。响应只含表格列 + version/publishedAt。
+- 凭证：发布窗生成/重置（AppSecret 密文落库、明文仅生成时返回一次）；每次提取落 `SasacOpenAccessLog`（保留 180 天）。对外基址显示取 `SASAC_OPEN_BASE_URL`（生产 `https://ssyc.scsfjt.com/api/sasac/open/v1`，前提根域 `/api/` 反代到 API）。与阳光采购 SCM 推送、platform-push（省公共资源交易平台）、supervision-push（监督平台）互不相干。
