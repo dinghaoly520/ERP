@@ -163,3 +163,9 @@ test("ocr engine sub does not invent a number for a level it does not know", () 
   // 新前端对旧服务混部、或日后新增档位：只说在线，不拼不认识的并发数
   assert.equal(ocrEngineSub({ ...up, online: { enabled: true, level: "mystery" as never, concurrency: 12 } }), "在线识别");
 });
+
+test("ocr engine sub takes the number from the reported concurrency", () => {
+  // 两个档位各用一个非常规的上报值：写死的数字（满档 12、降一档 8）在这里对不上
+  assert.equal(ocrEngineSub({ ...up, online: { enabled: true, level: "full", concurrency: 9 } }), "在线识别 · 9 路并发");
+  assert.equal(ocrEngineSub({ ...up, online: { enabled: true, level: "degraded", concurrency: 5 } }), "在线识别 · 已降至 5 路并发");
+});
