@@ -13,7 +13,10 @@
   unavailable（降档）；其它 4xx（400 多余字段、413 超体积）与畸形 2xx/缺页 2xx → unavailable 但不计入降级。
 - 降级按批记（R-9）：份内失败不记降级，recognize_pdf 在**批结束**时至多记一次——同批有多份
   unavailable 记 unavailable，否则有 rate_limit 记 rate_limit。一次网络抖动让同批几份同时失败只是
-  「一批失败」；按份记会让一批之内连降两档直落 local。落到 local 的是「连续两批 unavailable」。
+  「一批失败」；按份记会让一批之内连降两档直落 local。落到 local 的是「连续两次按批记的 unavailable」。
+- 一次请求至多记一次 unavailable（R-46）：main.py 给同一请求的补发一轮传 record_unavailable=False——
+  第一轮已记过就不再记（rate_limit 重复记无害，照记）。于是「连续两次」= 连续两个请求；不这样的话，
+  拒连、5xx 这类快速失败会在一秒内连记两次，一次抖动就把档位打到 local。
 - 升档：DegradeState.try_recover——冷却期满（距最近一次失败/升档 ≥ 生效冷却）且在飞清零才升一档；
   升档后窗口内又失败退回原档重计时，连续 3 次升档失败生效冷却翻倍（5→10→20 分钟封顶）。
 - 复读页补救链 remediate_length_page：rich_layout_recognition 单页重发 → 200 DPI PNG 单页重发 →
@@ -68,7 +71,8 @@ class DegradeState:
 
     降档——只降一档、同档幂等：
     - rate_limit（HTTP 429）：full → degraded；degraded 不再降（服务是好的、只是忙）。
-    - unavailable（传输错/超时/5xx/鉴权失败）：full → degraded → local；两次才回落本机（一次抖动不至于）。
+    - unavailable（传输错/超时/5xx/鉴权失败）：full → degraded → local；记两次才回落本机（一次抖动不至于）。
+      调用方保证一次请求至多记一次（R-46，见模块说明）——即连续两个请求不可用才回落。
     effective_concurrency：full→full_concurrency、degraded→degraded_concurrency、local→0（一份都不发）。
 
     升档（try_recover）：距最近一次失败/升档 ≥ 生效冷却 **且** 在飞清零，才升一档（local→degraded→full）。
@@ -193,11 +197,14 @@ class RecognizeResult:
     kind == 'rate_limit' 的条目带 retry_after（Retry-After 是纯数字时为其秒数 float，缺失/HTTP-Date 为 None）；
     等满单份总超时的条目带 timed_out=True（补发无益，调用方直接落本机）；连接阶段超时（ConnectTimeout）
     与其它传输错误一样不带。
+    degrade：本批记进状态机的失败种类（'unavailable' / 'rate_limit'），没记为 None——与每批 INFO 行的
+    degrade= 同值。调用方据此决定补发一轮还记不记 unavailable（R-46）。
     单份失败不丢弃其它份的结果。
     """
 
     pages: list[dict]
     failed: list[dict]
+    degrade: Optional[str] = None
 
 
 def _failure(first: int, last: int, kind: str, detail: str) -> dict:
@@ -406,11 +413,14 @@ class OnlineOcrClient:
         """关闭底层连接池（进程 shutdown 时调用）。"""
         await self._http.aclose()
 
-    async def recognize_pdf(self, content: bytes, page_offset: int = 0) -> RecognizeResult:
+    async def recognize_pdf(self, content: bytes, page_offset: int = 0, *,
+                            record_unavailable: bool = True) -> RecognizeResult:
         """识别一段 PDF：内部分片、并发上传、汇总为 RecognizeResult。
 
         单份失败只记入 failed，不影响其它份；只有整段无法进行（非法/加密 PDF）才抛 ValueError。
         档位已是 local 时一份都不发，整段记一条 failed 交调用方走本机。
+        record_unavailable=False（R-46）：本批的 unavailable 证据不记进状态机（rate_limit 照记）——调用方给
+        同一请求的补发一轮用：第一轮已记过 unavailable，补发不再记。
         """
         started = time.monotonic()
         doc = _open_pdf(content)
@@ -449,7 +459,7 @@ class OnlineOcrClient:
             failed.extend(shard_failed)
             if degrade_kind is not None:
                 degrade_kinds.add(degrade_kind)
-        recorded_kind = self._record_batch_failure(degrade_kinds)
+        recorded_kind = self._record_batch_failure(degrade_kinds, record_unavailable)
         # 每批一行、只有计数与耗时（不记页文本/密钥/请求头）：冒烟与排障靠它看到「在线份数」——份数只有这里知道
         logger.info("[online-ocr] batch shards=%d(在线份数) pages=%d failed=%d degrade=%s level=%s elapsed=%.1fs",
                     len(shards), len(pages), len(failed), recorded_kind or "none", self.state.level,
@@ -457,15 +467,17 @@ class OnlineOcrClient:
         if unexpected is not None:
             raise unexpected
         pages.sort(key=lambda page: page["page"])  # 各份乱序返回，按文档页号归位
-        return RecognizeResult(pages, failed)
+        return RecognizeResult(pages, failed, degrade=recorded_kind)
 
-    def _record_batch_failure(self, degrade_kinds: set) -> Optional[str]:
+    def _record_batch_failure(self, degrade_kinds: set, record_unavailable: bool) -> Optional[str]:
         """R-9：降级按批记、批结束记、至多一次（unavailable 降得深，二者都有时记它）。返回本批记下的种类，没记为 None。
 
         同批多份同时失败往往是一次网络抖动——按份记会让一批之内连降两档直落 local，再被 5 分钟冷却
         锁在本机。其它 4xx/畸形 2xx/缺页 2xx/闸门拒发不在 degrade_kinds 里：不是端点不健康的证据。
+        record_unavailable=False（R-46）：unavailable 证据不记、只看 rate_limit——补发一轮不替同一请求重复计证。
         """
-        kind = "unavailable" if "unavailable" in degrade_kinds else "rate_limit" if "rate_limit" in degrade_kinds else None
+        kind = ("unavailable" if "unavailable" in degrade_kinds and record_unavailable
+                else "rate_limit" if "rate_limit" in degrade_kinds else None)
         if kind is not None:
             self.state.record_failure(kind)
         return kind

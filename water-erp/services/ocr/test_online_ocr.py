@@ -912,7 +912,8 @@ class OnlineClientTest(unittest.TestCase):
         self.assertEqual(client.state.level, "local")
 
     def test_two_consecutive_batches_with_unavailable_reach_local(self):
-        # R-9 净语义：落到 local 的是「连续两批 unavailable」，不是一批里的两份
+        # R-9 净语义：落到 local 的是「连续两批 unavailable」，不是一批里的两份。一批至多记一次，调用方又保证
+        # 一次请求至多记一次（R-46）——所以这里的两批，在 /ocr 请求的层面就是连续两个请求
         async def scenario():
             endpoint = FakeEndpoint({"shard-0000-0000.pdf": reply(500, text="boom")})
             client = make_client(endpoint, shard_max_pages=1)
@@ -927,6 +928,55 @@ class OnlineClientTest(unittest.TestCase):
         client, after_first = asyncio.run(scenario())
         self.assertEqual(after_first, "degraded")
         self.assertEqual(client.state.level, "local")
+
+    # ── R-46：一次请求内 unavailable 证据至多记一次（补发一轮不重复计）────────────
+
+    def _recognize_resend(self, routes: dict, pages: int) -> tuple:
+        """以补发一轮的调用形态（record_unavailable=False）识别 pages 页；返回 (client, result, spy)。"""
+        async def scenario():
+            endpoint = FakeEndpoint(routes)
+            client = make_client(endpoint, shard_max_pages=1)
+            with spy_failures(client) as record:
+                try:
+                    result = await client.recognize_pdf(marker_pdf(pages), record_unavailable=False)
+                finally:
+                    await client.aclose()
+            return client, result, record
+
+        return asyncio.run(scenario())
+
+    def test_resend_round_records_no_unavailable_evidence(self):
+        # 第一轮已记过 unavailable，调用方给补发一轮传 record_unavailable=False：本批的 unavailable 证据不记
+        client, result, record = self._recognize_resend(
+            {f"shard-{i:04d}-{i:04d}.pdf": reply(500, text="boom") for i in range(3)}, 3)
+        self.assertEqual(failed_ranges(result), [(i, i, "unavailable") for i in range(3)])
+        self.assertIsNone(result.degrade, "本批什么都没记")
+        record.assert_not_called()
+        self.assertEqual((client.state.level, client.state.last_failure_at), ("full", None))
+
+    def test_resend_round_still_records_rate_limit(self):
+        # rate_limit 重复记无害：补发一轮里仍有 429 照记（同批的 unavailable 不记）
+        client, result, record = self._recognize_resend(
+            {"shard-0000-0000.pdf": reply(429, text="busy"),
+             "shard-0001-0001.pdf": reply(503, text="down")}, 2)
+        self.assertEqual(result.degrade, "rate_limit")
+        record.assert_called_once_with("rate_limit")
+        self.assertEqual(client.state.level, "degraded")
+
+    def test_batch_result_reports_what_it_recorded(self):
+        # RecognizeResult.degrade = 本批记进状态机的失败种类；调用方据此决定补发一轮还记不记 unavailable
+        client, result, record = self._recognize_with_spy(
+            {"shard-0000-0000.pdf": reply(500, text="boom")}, 1, shard_max_pages=1)
+        self.assertEqual(result.degrade, "unavailable")
+        record.assert_called_once_with("unavailable")
+        client, result, record = self._recognize_with_spy(
+            {"shard-0000-0000.pdf": reply(429, text="busy")}, 1, shard_max_pages=1)
+        self.assertEqual(result.degrade, "rate_limit")
+        client, result, record = self._recognize_with_spy({}, 1, shard_max_pages=1)
+        self.assertIsNone(result.degrade, "没有失败：没记")
+        client, result, record = self._recognize_with_spy(
+            {"shard-0000-0000.pdf": reply(413, text="big")}, 1, shard_max_pages=1)
+        self.assertIsNone(result.degrade, "不计降级的失败：没记")
 
     def test_demotion_to_local_mid_batch_keeps_inflight_and_skips_queued(self):
         # R-9：批内自己的失败要到批结束才记降级，批中降档只可能来自别处（别批上报）——

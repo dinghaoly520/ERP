@@ -643,11 +643,16 @@ async def _upload_rounds(client: OnlineOcrClient, doc, pending: list, first_sub:
     """第一轮 + 至多一轮补发。返回 {文档页号: {"text", "finish_reason"}}——只含拿到了文本的页，其余由调用方落本机。
 
     失败分级与降档记录都在客户端里做（kind / retry_after / timed_out），这里只消费 failed 补缺页。
+    降级证据按请求计（R-46）：一次请求内 unavailable 至多记一次——第一轮已记过，补发一轮不再记。
     """
     state = client.state
     online: dict = {}
     sent = pending  # 有序页表：这一轮发出的子 PDF 里第 i 页（0-based）对应文档第 sent[i] 页
     result = await client.recognize_pdf(first_sub, page_offset=sent[0])
+    # 第一轮记过 unavailable，补发一轮就不重复记（第一轮只有 429、补发才 unavailable 的照记——那是本请求的第一次）。
+    # 不这样的话，拒连 / 5xx 这类几毫秒就失败的种类会在同一个请求里连记两次：一次网络抖动直接把档位从
+    # full 打到 local，之后至少 5 分钟只走本机。「连续两次不可用 → 回落本机」自此指两个请求。
+    record_unavailable = result.degrade != "unavailable"
     _take_online_pages(online, result, sent)
     failed_pages, timed_out, rate_limited = _failed_doc_pages(result, sent)
     if not failed_pages or state.effective_concurrency() <= 0:
@@ -660,7 +665,8 @@ async def _upload_rounds(client: OnlineOcrClient, doc, pending: list, first_sub:
         # 429 出现时同批其它份还在飞，份内立刻重试大概率再吃 429；第一轮打完、档位已降到 8 之后再补发
         await _pause(_retry_pause(result.failed))
     sent = resend
-    result = await client.recognize_pdf(_sub_pdf(doc, resend), page_offset=sent[0])
+    result = await client.recognize_pdf(_sub_pdf(doc, resend), page_offset=sent[0],
+                                        record_unavailable=record_unavailable)
     _take_online_pages(online, result, sent)  # 这一轮仍失败的区间全部算「仍未识别」
     return online
 

@@ -8,7 +8,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import httpx
 from fastapi import HTTPException
@@ -494,7 +494,7 @@ class OnlineBranchTest(_OnlineTestCase):
                          ["shard-0001-0002.pdf#p0", "shard-0001-0002.pdf#p1"])
         self.assertEqual((body["page_count"], body["processed_pages"]), (6, 3))
 
-    # ── 429 降档与两次 unavailable 回落 ───────────────────────────────────────────
+    # ── 429 降档与两次 unavailable 回落（按请求计，R-46）─────────────────────────
 
     def test_429_degrades_to_8_without_abandoning_the_batch(self):
         async def scenario():
@@ -577,26 +577,81 @@ class OnlineBranchTest(_OnlineTestCase):
             "online": "2", "local": "1", "blank": "0", "repeat": "0", "remediated": "-"})
 
     def test_batch_with_no_online_page_is_local(self):
-        # R-24 的另一半：端点不可用、在线页全部失败（第一轮 + 补发一轮）后被本机重做——没有任何在线产出
+        # R-24 的另一半：端点不可用、在线页全部失败（第一轮 + 补发一轮）后被本机重做——没有任何在线产出。
+        # 降级按 R-46：一次请求内 unavailable 证据至多记一次（补发一轮不重复计）——起始 full 时这一个请求
+        # 之后只到 degraded，缺页照样全部由本机补齐；第二个同样的请求再记一次才到 local
         async def scenario():
             down = raises(httpx.ConnectError("[Errno 111] Connection refused"))
             endpoint = FakeEndpoint({"shard-0001-0003.pdf": down})
             client = self.install_client(endpoint)
             local = _LocalOcr()
-            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
-                body = await self.ocr(marker_pdf(3))
-            return body, client, endpoint, local, logs
+            with patch.object(main, "_run_ocr_batch", local), \
+                    patch.object(client.state, "record_failure", wraps=client.state.record_failure) as record:
+                with self.assertLogs("main", level="INFO") as first_logs:
+                    first = await self.ocr(marker_pdf(3))
+                level_after_first = client.state.level
+                calls_after_first = list(local.calls)
+                with self.assertLogs("main", level="INFO") as second_logs:
+                    second = await self.ocr(marker_pdf(3))
+            return (first, second, client, endpoint, local, first_logs, second_logs, level_after_first,
+                    calls_after_first, record)
 
-        body, client, endpoint, local, logs = self.run_async(scenario())
-        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"] * 2, "第一轮 + 补发一轮")
+        (first, second, client, endpoint, local, first_logs, second_logs, level_after_first, calls_after_first,
+         record) = self.run_async(scenario())
+        local_pages = [(1, "LOCAL-0", "ocr"), (2, "LOCAL-1", "ocr"), (3, "LOCAL-2", "ocr")]
+        # 第一个请求：第一轮与补发一轮都连不上，unavailable 只记一次——档位 full → degraded
+        self.assertEqual(endpoint.names()[:2], ["shard-0001-0003.pdf"] * 2, "第一个请求：第一轮 + 补发一轮")
+        self.assertEqual(level_after_first, "degraded")
+        self.assertEqual(calls_after_first, [(3, "scan.pdf p1-3(3页本机补识别)/3")])
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in first["pages"]], local_pages)
+        self.assertEqual((first["engine"], first["processed_pages"]), ("local", 3))
+        self.assertEqual(self.summary_counts(first_logs), {
+            "engine": "local", "level": "degraded", "pages": "3", "text_layer": "0",
+            "online": "0", "local": "3", "blank": "0", "repeat": "0", "remediated": "-"})
+        # 第二个请求：又一次 unavailable 才到 local；第一轮失败后档位已 local，不再补发
+        self.assertEqual(endpoint.names()[2:], ["shard-0001-0003.pdf"], "第二个请求只发第一轮")
         self.assertEqual((client.state.level, main._online_requests), ("local", 0))
-        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页本机补识别)/3")])
-        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
-                         [(1, "LOCAL-0", "ocr"), (2, "LOCAL-1", "ocr"), (3, "LOCAL-2", "ocr")])
-        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
-        self.assertEqual(self.summary_counts(logs), {
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页本机补识别)/3")] * 2)
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in second["pages"]], local_pages)
+        self.assertEqual((second["engine"], second["processed_pages"]), ("local", 3))
+        self.assertEqual(self.summary_counts(second_logs), {
             "engine": "local", "level": "local", "pages": "3", "text_layer": "0",
             "online": "0", "local": "3", "blank": "0", "repeat": "0", "remediated": "-"})
+        record.assert_has_calls([call("unavailable")] * 2)  # 两个请求各一次；补发一轮没有多记
+
+    def test_rate_limited_first_round_then_unavailable_resend_reaches_local_within_one_request(self):
+        # R-46 的另一半：第一轮全是 429（只记 rate_limit → degraded），补发一轮才出现 unavailable——那是本请求的
+        # 第一次 unavailable，照记：同一个请求之内到 local
+        async def scenario():
+            async def fake_pause(seconds):
+                pass  # 429 后补发前要等 Retry-After：不真等
+
+            hits = {"n": 0}
+
+            async def rate_limited_then_down(request, name):
+                # 每份一页：补发的两份文件名与第一轮相同，按调用次数区分
+                hits["n"] += 1
+                if hits["n"] <= 2:
+                    return httpx.Response(429, text="busy")
+                raise httpx.ConnectError("[Errno 111] Connection refused")
+
+            endpoint = FakeEndpoint({name: rate_limited_then_down for name in ("shard-0001-0001.pdf", "shard-0002-0002.pdf")})
+            client = self.install_client(endpoint, shard_max_pages=1)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), patch.object(main, "_pause", fake_pause), \
+                    patch.object(client.state, "record_failure", wraps=client.state.record_failure) as record:
+                body = await self.ocr(marker_pdf(2))
+            return body, client, endpoint, local, record
+
+        body, client, endpoint, local, record = self.run_async(scenario())
+        # 第一轮：两份都回 429；补发：同样两份，都拒连
+        self.assertEqual(endpoint.names(),
+                         ["shard-0001-0001.pdf", "shard-0002-0002.pdf"] * 2)
+        self.assertEqual(client.state.level, "local")
+        self.assertEqual(record.call_args_list, [call("rate_limit"), call("unavailable")])
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页本机补识别)/2")])
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "LOCAL-0"), (2, "LOCAL-1")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 2))
 
     # ── 档位已是 local 与升档时机（R-14）───────────────────────────────────────────
 
@@ -769,25 +824,38 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(body["engine"], "deepseek")  # 第 1 页本机、第 2 页在线：混合批次也是 deepseek（R-24）
 
     def test_local_fill_in_is_chunked_like_the_local_path(self):
-        # 第一轮与补发都连不上（连续两批 unavailable → local）：缺页就是整份文档。本机补识别与 _ocr_pdf 同一
-        # 分块口径（OCR_CHUNK_PAGES 页渲染→识别→释放），不把整本像素图一次渲染出来
+        # 端点连不上时缺页由本机补识别，与 _ocr_pdf 同一分块口径（OCR_CHUNK_PAGES 页渲染→识别→释放），
+        # 不把整本像素图一次渲染出来。第一个请求之后档位是 degraded（一次请求只记一次 unavailable，R-46）——
+        # 分块与本请求的档位无关，两个档位下都成立；第二个同样的请求之后档位是 local
         async def scenario():
             down = raises(httpx.ConnectError("[Errno 111] Connection refused"))
             endpoint = FakeEndpoint({"shard-0001-0005.pdf": down})
             client = self.install_client(endpoint)
             local = _LocalOcr()
             with patch.object(main, "OCR_CHUNK_PAGES", 2), patch.object(main, "_run_ocr_batch", local):
-                body = await self.ocr(marker_pdf(5))
-            return body, client, endpoint, local
+                first = await self.ocr(marker_pdf(5))
+                level_after_first = client.state.level
+                calls_after_first = list(local.calls)
+                second = await self.ocr(marker_pdf(5))
+            return first, second, client, endpoint, local, level_after_first, calls_after_first
 
-        body, client, endpoint, local = self.run_async(scenario())
-        self.assertEqual(endpoint.names(), ["shard-0001-0005.pdf"] * 2, "第一轮 + 补发一轮，至多一轮")
+        first, second, client, endpoint, local, level_after_first, calls_after_first = self.run_async(scenario())
+        chunks = [(2, "scan.pdf p1-2(2页本机补识别)/5"), (2, "scan.pdf p3-4(2页本机补识别)/5"),
+                  (1, "scan.pdf p5-5(1页本机补识别)/5")]
+        # 第一个请求：第一轮 + 补发一轮，至多一轮；档位 full → degraded
+        self.assertEqual(endpoint.names()[:2], ["shard-0001-0005.pdf"] * 2, "第一个请求：第一轮 + 补发一轮，至多一轮")
+        self.assertEqual(level_after_first, "degraded")
+        self.assertEqual(calls_after_first, chunks)
+        self.assertEqual([p["page"] for p in first["pages"]], [1, 2, 3, 4, 5])
+        self.assertTrue(all(p["text"].startswith("LOCAL-") for p in first["pages"]), first["pages"])
+        self.assertEqual((first["engine"], first["processed_pages"]), ("local", 5))
+        # 第二个请求：又一次 unavailable → local；档位 local 后不补发，缺页照旧分块由本机补齐
+        self.assertEqual(endpoint.names()[2:], ["shard-0001-0005.pdf"], "第二个请求只发第一轮")
         self.assertEqual(client.state.level, "local")
-        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页本机补识别)/5"), (2, "scan.pdf p3-4(2页本机补识别)/5"),
-                                       (1, "scan.pdf p5-5(1页本机补识别)/5")])
-        self.assertEqual([p["page"] for p in body["pages"]], [1, 2, 3, 4, 5])
-        self.assertTrue(all(p["text"].startswith("LOCAL-") for p in body["pages"]), body["pages"])
-        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 5))
+        self.assertEqual(local.calls, chunks * 2)
+        self.assertEqual([p["page"] for p in second["pages"]], [1, 2, 3, 4, 5])
+        self.assertTrue(all(p["text"].startswith("LOCAL-") for p in second["pages"]), second["pages"])
+        self.assertEqual((second["engine"], second["processed_pages"]), ("local", 5))
 
     # ── 复读页补救与半页处置（R-11 / R-17 / R-24）────────────────────────────────
 
