@@ -557,11 +557,13 @@ export function HistoryImportWizard({
     const value = fields[def.key];
     const common = 'workbench-input workbench-input-sm';
     if (def.kind === 'select') {
+      // NeuSelect 契约：className 只承载宽度约束，外观类（workbench-input 内凹盒）会被
+      // 触发器自带瓷片叠出「框中框」——宽度撑满单元格即可，视觉高 38px 由组件统一
       return (
         <NeuSelect
           value={String(value)}
           onChange={(e) => setFields((p) => ({ ...p, [def.key]: e.target.value }))}
-          className={common}
+          className="w-full"
         >
           <option value="">未选择</option>
           {PROCUREMENT_CATEGORY_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
