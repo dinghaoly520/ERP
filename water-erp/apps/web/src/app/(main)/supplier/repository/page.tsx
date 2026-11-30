@@ -469,7 +469,7 @@ function SupplierRepositoryPageInner() {
                 大号 mono 数值 + 小字标签 + 竖 hairline 分隔，零值照常呈现 */}
             <div className="mr-2 hidden items-center lg:flex">
               {([
-                { value: String(stats.total), unit: '家', label: '全库口径', color: 'var(--accent)' },
+                { value: String(stats.total), unit: '家', label: '全库合计', color: 'var(--accent)' },
                 { value: String(stats.approved), unit: '家', label: '已入库', color: 'var(--success)' },
                 { value: String(stats.temporaryApproved), unit: '家', label: '临时', color: 'var(--warning)' },
                 { value: String(stats.disabled), unit: '家', label: '已停用', color: 'var(--muted-foreground)' },

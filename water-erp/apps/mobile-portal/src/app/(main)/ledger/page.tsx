@@ -411,7 +411,7 @@ export default function LedgerPage() {
                   }
                 })
               }
-              ariaLabel={`公司口径：${companyLabel}`}
+              ariaLabel={`公司范围：${companyLabel}`}
             />
           </div>
         ) : null}        {dimensions && dimensions.departments.length > 0 ? (

@@ -324,7 +324,7 @@ export default function ProgressPage() {
                   saveFilters("progress", { companyIds: v });
                 }
               }}
-              ariaLabel="公司口径"
+              ariaLabel="公司范围"
             />
           ) : null}
           {dimensions && dimensions.departments.length > 0 ? (

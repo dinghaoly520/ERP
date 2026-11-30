@@ -556,7 +556,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
      问句带区间/公司口径语境（项目盘点为存量口径不带区间） */
   const kpiScope =
     companyIds.length > 0
-      ? `${companyLabel}口径下`
+      ? `${companyLabel}范围内`
       : rangeKey === "custom"
         ? "所选区间内"
         : rangeKey === "all"
@@ -869,7 +869,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
                     if (next.includes("all") && !hadAll) setCompanyIds([]); // 点「全部公司」→ 清空
                     else setCompanyIds(next.filter((v) => v !== "all")); // 其余增减；全撤=全部
                   }}
-                  ariaLabel={`公司口径：${companyLabel}`}
+                  ariaLabel={`公司范围：${companyLabel}`}
                 />
               ) : null}
             </>
@@ -1126,7 +1126,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
                 ...backendRows.filter((r) => !scopeCompanies.some((c) => c.id === r.companyId)).map((r) => ({ ...r, shortName: null as string | null })),
               ].sort((a, b) => b.awardAmount - a.awardAmount || a.company.localeCompare(b.company, "zh"));
               if (!rows.length) {
-                return !data ? <div className="py-2"><Skeleton lines={6} height={44} /></div> : <EmptyState text="当前口径下暂无公司数据" />;
+                return !data ? <div className="py-2"><Skeleton lines={6} height={44} /></div> : <EmptyState text="当前筛选范围内没有公司数据" />;
               }
               type CmpRow = (typeof rows)[number];
               const idOf = (r: CmpRow) => r.companyId || r.company;
@@ -1234,7 +1234,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
               }
             >
               {options.length < 2 ? (
-                <EmptyState text={`当前口径下只有 ${options.length} 家可比公司，选择更多公司后可对比`} />
+                <EmptyState text={`当前筛选范围内只有 ${options.length} 家公司可以对比，多选几家公司后再对比`} />
               ) : picks.length < 2 ? (
                 /* 0/1 家的引导态（2026-11-23 用户裁定：可清空，不再强制回填两家） */
                 <div className="rounded-[12px] m-tile px-3 py-6 text-center">
@@ -2787,7 +2787,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
                   if (next.includes("all") && !hadAll) setBidCompanyIds([]);
                   else setBidCompanyIds(next.filter((v) => v !== "all"));
                 }}
-                ariaLabel={`态势公司口径：${bidCompanyLabel}`}
+                ariaLabel={`态势图的公司范围：${bidCompanyLabel}`}
               />
             ) : null}
             {openingNow.length + evaluatingNow.length > 0 ? (

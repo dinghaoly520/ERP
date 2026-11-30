@@ -789,7 +789,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
       a.click();
       URL.revokeObjectURL(url);
       if (format === 'pdf' && result.format === 'docx') {
-        toast.warning('服务器未配置 PDF 转换环境，已回退导出 Word 文档');
+        toast.warning('系统暂时无法生成 PDF，已改为导出 Word 文档');
       }
       setSuccessMessage('导出成功');
       setTimeout(() => setSuccessMessage(null), 2000);

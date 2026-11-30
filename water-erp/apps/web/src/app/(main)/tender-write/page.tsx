@@ -553,7 +553,7 @@ export default function TenderWritePage() {
       const saved = await saveFileWithPicker(result.blob, result.fileName);
       if (saved) {
         if (format === 'pdf' && result.format === 'docx') {
-          setSuccessMessage("服务器未配置 PDF 转换环境，已回退导出 Word 文档；已自动保存到历史记录。");
+          setSuccessMessage("系统暂时无法生成 PDF，已改为导出 Word 文档；已自动保存到历史记录。");
         } else {
           setSuccessMessage("导出成功，已自动保存到历史记录。");
         }

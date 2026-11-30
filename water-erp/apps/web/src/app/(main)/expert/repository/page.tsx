@@ -499,7 +499,7 @@ export default function ExpertRepositoryPage() {
               {/* 库况全库口径（2026-11-18 修正）：三态+候补待命改读服务端阶段派生（busy），
                   此前当前页近似曾致 6 名在册只显 2；stats 未就绪时回退页内推导 */}
               {([
-                { value: String(expStats?.totalExperts ?? total), unit: '名', label: '全库口径', color: 'var(--accent)' },
+                { value: String(expStats?.totalExperts ?? total), unit: '名', label: '全库合计', color: 'var(--accent)' },
                 { value: String(expStats?.busy?.idle ?? idle), unit: '名', label: '空闲', color: 'var(--success)' },
                 { value: String(expStats?.busy?.assigned ?? assigned), unit: '名', label: '已被抽取', color: 'var(--accent)' },
                 { value: String(expStats?.busy?.evaluating ?? occupied), unit: '名', label: '正在评标', color: 'var(--warning)' },
