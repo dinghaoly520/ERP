@@ -342,7 +342,7 @@ export class LlmService {
           // 官方已知问题：JSON 输出偶发空 content → 可重试
           if (!r.content.trim()) {
             const e = new ServiceUnavailableException(
-              'LLM 返回空内容（DeepSeek JSON mode 已知问题），将重试',
+              'AI 服务返回空内容，请稍后重试',
             ) as ServiceUnavailableException & { retryable: boolean };
             e.retryable = true;
             throw e;
@@ -350,7 +350,7 @@ export class LlmService {
           // 截断检测：finish_reason=length → JSON 必不完整，重试（升级预算）
           if (r.finishReason === 'length') {
             throw new LlmTruncationError(
-              'LLM 输出被截断（finish_reason=length），将重试',
+              'AI 服务返回的内容不完整，请稍后重试',
             );
           }
           return r.content;

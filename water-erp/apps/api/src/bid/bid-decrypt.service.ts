@@ -169,7 +169,7 @@ export class BidDecryptService {
     try {
       adminPrivateKey = await this.adminKey.readPrivateKey(envelope.adminCertId);
     } catch {
-      throw new BadRequestException({ error: '管理方加密证书私钥不可用（keystore 缺失或未 bootstrap）', code: 'ADMIN_KEY_UNAVAILABLE' });
+      throw new BadRequestException({ error: '开标解密服务暂不可用（管理方证书私钥未就绪），请联系管理员', code: 'ADMIN_KEY_UNAVAILABLE' });
     }
 
     // ── ① 原子抢占（同 decryptSupplier phase-① 口径）：并发双击/批量重入只有一笔 count=1，
@@ -397,7 +397,7 @@ export class BidDecryptService {
         try {
           adminPrivateKey = await this.adminKey.readPrivateKey(entry.kadmin.adminCertId);
         } catch {
-          throw new BadRequestException({ error: '管理方加密证书私钥不可用（keystore 缺失或未 bootstrap）', code: 'ADMIN_KEY_UNAVAILABLE' });
+          throw new BadRequestException({ error: '开标解密服务暂不可用（管理方证书私钥未就绪），请联系管理员', code: 'ADMIN_KEY_UNAVAILABLE' });
         }
         const dek = await this.dualEnvelope.unwrapOuterDekV3(entry, adminPrivateKey);
         // pass2：二读 C_outer → 分块解密 → 无界队列桥 Readable → putObject 流式上传。

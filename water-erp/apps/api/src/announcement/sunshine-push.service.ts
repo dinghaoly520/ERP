@@ -111,7 +111,7 @@ export class SunshinePushService {
       if (!enabled || !base || !identity) {
         await this.record(announcement.id, meta, {
           at: new Date().toISOString(), baseUrl: base ?? '', ok: false, skipped: true,
-          results: [{ iface: '-', path: '-', status: -1, message: '推送未启用或 env 未配置（SUNSHINE_PUSH_ENABLED/SUNSHINE_API_URL/SUNSHINE_IDENTITY）' }],
+          results: [{ iface: '-', path: '-', status: -1, message: '推送未启用或未配置，请联系管理员' }],
         });
         return;
       }

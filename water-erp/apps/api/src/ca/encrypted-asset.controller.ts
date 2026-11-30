@@ -76,7 +76,7 @@ export class EncryptedAssetController {
     const outerSha256 = createHash('sha256').update(file.buffer).digest('hex');
     const outerBytes = file.buffer.length;
     if (outerBytes > MAX_OUTER_BYTES) {
-      throw new PayloadTooLargeException({ error: `密文超限（${outerBytes}B > ${MAX_OUTER_BYTES}B）`, code: 'OUTER_TOO_LARGE' });
+      throw new PayloadTooLargeException({ error: `文件超过大小上限，请压缩或分卷后重新上传`, code: 'OUTER_TOO_LARGE' });
     }
 
     // 暂存 24h（v3-staging/ 前缀 + createdAt 可计算过期；未投递残留由 MinIO 级清理脚本处理——

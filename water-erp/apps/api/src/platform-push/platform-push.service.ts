@@ -175,7 +175,7 @@ export class PlatformPushService {
     const channel = this.channels.get(dto.channel);
     if (!channel) throw new BadRequestException({ error: `未知通道：${dto.channel}`, code: 'INVALID_CHANNEL' });
     if (dto.channel === 'offline') {
-      throw new BadRequestException({ error: '离线通道请使用「离线导出」端点（POST /platform-push/export）', code: 'OFFLINE_USE_EXPORT' });
+      throw new BadRequestException({ error: '离线通道请使用「离线导出」', code: 'OFFLINE_USE_EXPORT' });
     }
     const prepared = await this.prepareConfirmed(dto, dto.channel);
 
@@ -186,7 +186,7 @@ export class PlatformPushService {
       }
       this.writeAudit(actorId, dto.channel, prepared, 'STUB_REFUSED');
       throw new HttpException({
-        error: `${channel.title}未连通（省平台接口规约未发布，Phase 2 联调后启用在线推送）；请使用「离线导出」完成报送`,
+        error: `${channel.title}未连通（省平台接口尚未启用在线报送）；请使用「离线导出」完成报送`,
         code: 'CHANNEL_NOT_CONNECTED',
       }, 501);
     }
@@ -548,7 +548,7 @@ export class PlatformPushService {
     const drift: string[] = [];
     for (const item of items) {
       if (!expected.has(item.itemId)) {
-        throw new BadRequestException({ error: `缺少 ${item.itemId} 的 payloadHash（人工确认制：必须携带 preview 返回的指纹）`, code: 'PAYLOAD_HASH_MISSING' });
+        throw new BadRequestException({ error: `推送前缺少「${item.itemId}」的数据指纹——请先预览再推送`, code: 'PAYLOAD_HASH_MISSING' });
       }
       const envelope = await this.serialize(item, dto.mask);
       const hash = payloadFingerprint(envelope);
