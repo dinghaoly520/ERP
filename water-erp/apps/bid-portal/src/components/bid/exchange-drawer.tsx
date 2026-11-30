@@ -400,11 +400,13 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
   // （2026-11-05：此前该态误显「尚未组建开标会话」，优先级与供应商端 ChatPanel 同序）
   const inputDisabled = (tab === 'PRIVATE' && !activeSupplier) || !sessionReady || stageClosed || sessionEnded || control === 'CLOSED';
   const inputHint = stageClosed ? '开标阶段已结束，互动已关闭' : sessionEnded ? '开标已结束，交流已关闭' : control === 'CLOSED' ? '主持人已关闭聊天大厅' : !sessionReady ? '尚未组建开标会话，会话组建后开放交流' : '';
+  // 三态用语与供应商聊天面板、开标大厅、专家实时状态条统一（2026-11-30 文案裁定）；
+  // 悬浮说明沿用专家评标页横幅的两句话，把后果说出来
   const connBadge = connection === 'connected'
-    ? { text: '实时已连', cls: 'text-[var(--success)]', dot: 'bg-[var(--success)]' }
+    ? { text: '实时', cls: 'text-[var(--success)]', dot: 'bg-[var(--success)]', hint: '实时连接正常' }
     : connection === 'reconnecting'
-      ? { text: '重连中…', cls: 'text-[var(--warning)]', dot: 'bg-[var(--warning)]' }
-      : { text: '已断开', cls: 'text-[var(--danger)]', dot: 'bg-[var(--danger)]' };
+      ? { text: '正在重连…', cls: 'text-[var(--warning)]', dot: 'bg-[var(--warning)]', hint: '实时连接中断，正在重连…' }
+      : { text: '已断开', cls: 'text-[var(--danger)]', dot: 'bg-[var(--danger)]', hint: '实时连接已断开，显示的可能不是最新消息，请点「重连」' };
 
   const segActive = SEG_ACTIVE;
 
@@ -532,7 +534,7 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-semibold text-[color:var(--foreground)]">会场交流</h3>
               {/* R10：连接态徽标；断开时给手动重连入口 */}
-              <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${connBadge.cls}`}>
+              <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${connBadge.cls}`} title={connBadge.hint}>
                 <span className={`h-1.5 w-1.5 rounded-full ${connBadge.dot}`} />
                 {connBadge.text}
                 {connection === 'disconnected' && (

@@ -329,10 +329,15 @@ export default function OpeningHallPage() {
                   <User size={14} strokeWidth={2} />
                   在线 <b className="num">{onlineCount}</b> 家
                 </span>
-                {/* X-P2-09/SUP-P3-06：连接状态徽标 + 手动刷新（断连期间数据静默陈旧，此前无任何指示） */}
-                <span className="presence" style={{ color: wsConnection === "connected" ? undefined : "var(--danger)" }}>
+                {/* X-P2-09/SUP-P3-06：连接状态徽标 + 手动刷新（断连期间数据静默陈旧，此前无任何指示）。
+                    三态用语与其他四处实时连接徽标统一（2026-11-30 文案裁定）；悬浮说明把后果说出来 */}
+                <span
+                  className="presence"
+                  style={{ color: wsConnection === "connected" ? undefined : "var(--danger)" }}
+                  title={wsConnection === "reconnecting" ? "实时连接中断，正在重连…" : wsConnection === "disconnected" ? "实时连接已断开，显示的可能不是最新数据，请点「刷新」" : undefined}
+                >
                   <Wifi size={14} strokeWidth={2} />
-                  {wsConnection === "connected" ? "实时" : wsConnection === "reconnecting" ? "重连中…" : "离线"}
+                  {wsConnection === "connected" ? "实时" : wsConnection === "reconnecting" ? "正在重连…" : "已断开"}
                 </span>
                 <button type="button" className="neu-btn-xs" onClick={() => { wsReconnectNow(); refresh().catch(() => {}); }}>
                   刷新
