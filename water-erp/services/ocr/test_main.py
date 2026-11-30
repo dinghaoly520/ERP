@@ -437,8 +437,10 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(body["engine"], "deepseek")
 
     def test_upload_is_always_a_rebuilt_sub_pdf_without_document_metadata_or_embedded_files(self):
-        # 原文件带作者 / 标题 / 关键词元数据和一个内嵌文件（PDF 里附带的表格）；待识别页恰好是全部页——此前
-        # 这条路径直接上传原字节，这些东西随文件发往外部端点。在线识别只需要页
+        # 原文件带作者 / 标题 / 关键词元数据和一个内嵌文件（PDF 里附带的表格）；待识别页恰好是全部页——main.py
+        # 这时把原字节直接交给客户端。上传的仍然只能是重建成的新 PDF：客户端分份时每份都 insert_pdf 重建
+        # （online_ocr._build_sub_pdf），这些东西不外发。这是一道回归闸：将来有人让客户端直接上传原字节，这条会红
+        # （把 _build_sub_pdf 临时改成返回 doc.tobytes()，红在「内嵌文件不随上传外发」）。在线识别只需要页
         sentinels = ("SENTINEL-AUTHOR", "SENTINEL-TITLE", "SENTINEL-KEYWORDS", "SENTINEL-ATTACHMENT", "SENTINEL-EMBEDDED")
         source = fitz.open()
         for index in range(3):
