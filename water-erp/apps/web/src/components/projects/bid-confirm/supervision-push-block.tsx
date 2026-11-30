@@ -161,7 +161,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
           <RadioTower size={15} />
         </div>
         <h3 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">监督推送</h3>
-        <span className="ml-auto text-[10px] text-[var(--muted-foreground)]">A-153 · 评标报告 → 公共服务平台监督通道</span>
+        <span className="ml-auto text-[10px] text-[var(--muted-foreground)]">把评标报告推送到公共服务平台</span>
       </div>
 
       {feedback && (
@@ -176,16 +176,16 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
         className={`mb-2.5 flex flex-wrap items-center text-xs ${gate == null ? 'wb-note px-3.5 py-2.5' : gate.ready ? 'wb-tone-banner wb-tone-banner--success' : 'wb-tone-banner wb-tone-banner--warning'}`}
       >
         {gate == null
-          ? <span className="font-semibold text-[var(--muted-foreground)]">推送前置状态加载中…</span>
+          ? <span className="font-semibold text-[var(--muted-foreground)]">正在检查推送条件…</span>
           : gate.ready ? (
             <>
               <CheckCircle2 size={13} className="shrink-0 text-[var(--success)]" />
-              <span className="font-semibold text-[var(--success)]">推送前置已满足（评标签字闭环 + 回流包已生成）</span>
+              <span className="font-semibold text-[var(--success)]">推送条件已满足（评标签字闭环 + 回流包已生成）</span>
             </>
           ) : (
             <>
               <AlertTriangle size={13} className="shrink-0 text-[var(--warning)]" />
-              <span className="font-semibold text-[var(--warning)]">推送前置未满足：{gate.reason ?? '原因未知'}</span>
+              <span className="font-semibold text-[var(--warning)]">推送条件未满足：{gate.reason ?? '原因未知'}</span>
             </>
           )}
       </div>
@@ -197,7 +197,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
           <span className={cfg?.enabled ? 'font-semibold text-[var(--success)]' : 'font-semibold text-[var(--foreground)]'}>
             {cfg ? (cfg.enabled ? '已启用' : '未启用') : '—'}
           </span>
-          {cfg?.enabled && cfg.endpoint ? ` · ${cfg.endpoint}` : cfg?.enabled ? ' · 端点走服务端缺省' : ''}
+          {cfg?.enabled && cfg.endpoint ? ` · ${cfg.endpoint}` : cfg?.enabled ? ' · 接收地址用系统默认' : ''}
         </span>
         {latest && (
           <span className={latest.status === 'SUCCESS' ? 'text-[var(--success)]' : 'text-[var(--danger)]'}>
@@ -214,7 +214,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
           className="neu-btn-soft !h-[32px] !text-xs"
           onClick={() => void handleVoucher()}
           disabled={busy || !gate?.ready}
-          title={gate?.ready ? '导出签名信封 + 尝试日志离线凭证（JSON）' : '推送条件未满足，暂不可导出'}
+          title={gate?.ready ? '导出离线凭证（已签名的评标报告和推送记录，JSON 文件）' : '推送条件未满足，暂不可导出'}
         >
           <FileDown size={13} /> 离线导出凭证
         </button>
@@ -231,13 +231,13 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
           className="neu-btn-primary !h-[32px] !text-xs shrink-0"
           onClick={() => void handlePush()}
           disabled={busy || !cfg?.enabled || !gate?.ready}
-          title={!cfg?.enabled ? '推送未启用（admin 可在「推送配置」开启）' : !gate?.ready ? '推送前置未满足' : '推送评标报告至公共服务平台'}
+          title={!cfg?.enabled ? '推送未启用（管理员可在「推送配置」里开启）' : !gate?.ready ? '推送条件未满足' : '把评标报告推送到公共服务平台'}
         >
           <CloudUpload size={13} /> {busy ? '处理中…' : '推送监督平台'}
         </button>
       </div>
       <p className="mt-2 text-[10px] text-[var(--muted-foreground)]">
-        推送结果不作为归档前置条件——外部平台未接入时不影响完整归档，可改用「离线导出凭证」线下报送。
+        推送不成功也不影响归档——外部平台没有接通时，可以改用「离线导出凭证」线下报送。
       </p>
 
       {/* 配置模态（admin only；全量替换保存）*/}
@@ -245,7 +245,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
         open={showConfig}
         onClose={() => setShowConfig(false)}
         title="监督推送配置"
-        description="公共服务平台监督通道对接参数（保存时整体覆盖；令牌留空则保持现有值）"
+        description="推送到公共服务平台的对接参数（保存时整体覆盖；令牌留空则保持现有值）"
         footer={
           <>
             <button type="button" className="neu-btn-soft !h-[36px] !text-xs" onClick={() => setShowConfig(false)}>取消</button>
@@ -265,7 +265,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
           启用推送（未启用时「推送监督平台」不可用）
         </label>
         <div>
-          <div className="mb-1.5 text-xs font-semibold text-[var(--foreground)]">推送端点 URL</div>
+          <div className="mb-1.5 text-xs font-semibold text-[var(--foreground)]">接收地址（URL）</div>
           <input
             className="workbench-input w-full"
             placeholder="https://psvp.sc.gov.cn/api/supervision（留空则使用系统默认地址）"
@@ -283,7 +283,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
           />
         </div>
         <div>
-          <div className="mb-1.5 text-xs font-semibold text-[var(--foreground)]">超时（毫秒，1000–60000，默认 8000）</div>
+          <div className="mb-1.5 text-xs font-semibold text-[var(--foreground)]">超时时间（毫秒，1000–60000，默认 8000）</div>
           <input
             className="workbench-input w-full"
             type="number"

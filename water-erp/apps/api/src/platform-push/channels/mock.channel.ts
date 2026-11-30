@@ -10,7 +10,7 @@ import {
 @Injectable()
 export class MockChannel implements PushChannel {
   readonly code: PushChannelCode = 'mock';
-  readonly title = '演示通道(mock)';
+  readonly title = '演示通道（不真正推送）';
   readonly connected = true;
 
   dispatch(_ctx: PushChannelDispatchContext): Promise<PushChannelDispatchResult> {

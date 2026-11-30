@@ -46,7 +46,7 @@ const ITEM_TYPE_ORDER: PushItemType[] = [
 /** 通道静态目录（connected 态以 pending.channels 后端返回为准合并） */
 const CHANNELS: { code: PushChannelCode; title: string }[] = [
   { code: 'offline', title: '离线导出（文件包）' },
-  { code: 'mock', title: '演示通道(mock)' },
+  { code: 'mock', title: '演示通道（不真正推送）' },
   { code: 'sc_province', title: '四川省公共资源交易平台' },
   { code: 'ceb_national', title: '中国招标投标公共服务平台' },
   { code: 'mwr_water', title: '全国水利建设市场监管平台' },
@@ -56,7 +56,7 @@ const PUSH_STATUS_LABELS: Record<string, string> = {
   SUCCESS: '成功',
   FAILED: '失败',
   EXPORTED: '已导出',
-  STUB_REFUSED: '拒送·未连通',
+  STUB_REFUSED: '未推送·平台未接通',
 };
 
 function formatDateTime(iso: string): string {
@@ -219,7 +219,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
           // 受保护下载禁用 noreferrer（丢 Referer → 门户识别失败 401）
           window.open(first.downloadUrl, '_blank', 'noopener');
         }
-        showToast(`已离线导出 ${okCount}/${res.results.length} 个数据项文件包${first ? '（首个已在新窗口打开，其余见推送台账）' : ''}`,
+        showToast(`已导出 ${okCount}/${res.results.length} 个数据项的文件包${first ? '（第一个已在新窗口打开，其余见推送台账）' : ''}`,
           okCount === res.results.length ? 'ok' : 'err');
       } else {
         const res = await platformPushApi.dispatch(channel, itemIds, payloadHashes, mask);
@@ -227,8 +227,8 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
         const bad = res.results.length - ok;
         const firstErr = res.results.find((r) => r.status !== 'SUCCESS')?.errorMessage;
         showToast(bad === 0
-          ? `推送完成（${channelTitle(channel)}）：成功 ${ok} 项`
-          : `推送完成（${channelTitle(channel)}）：成功 ${ok} 项、失败 ${bad} 项${firstErr ? `——${firstErr}` : ''}`,
+          ? `${channelTitle(channel)}：推送完成，成功 ${ok} 项`
+          : `${channelTitle(channel)}：推送完成，成功 ${ok} 项、失败 ${bad} 项${firstErr ? `——${firstErr}` : ''}`,
           bad === 0 ? 'ok' : 'err');
       }
       setConfirmOpen(false);
@@ -259,7 +259,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
           <Send size={15} />
         </div>
         <h3 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">上级平台推送</h3>
-        <span className="ml-auto text-[10px] text-[var(--muted-foreground)]">383号文十类 · 人工确认制</span>
+        <span className="ml-auto text-[10px] text-[var(--muted-foreground)]">383号文要求的十类信息 · 推送前须预览确认</span>
       </div>
 
       {feedback && (
@@ -296,19 +296,14 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
             return (
               <option key={c.code} value={c.code}>
                 {c.title}
-                {connected === false ? '（未连通）' : ''}
+                {connected === false ? '（未接通）' : ''}
               </option>
             );
           })}
         </NeuSelect>
-        {channel === 'mock' && (
-          <span className="rounded border border-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-            演示通道——非真实推送
-          </span>
-        )}
         {isStub && (
           <span className="text-[10px] font-semibold text-[var(--warning)]">
-            通道未连通（stub）——推送将收到 501 引导离线导出
+            该平台还没有接通，请用「离线导出」
           </span>
         )}
         <div className="ml-auto flex items-center gap-2">
@@ -320,7 +315,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
             className="neu-btn-primary !h-[32px] !text-xs shrink-0"
             onClick={openPreview}
             disabled={busy || selected.size === 0}
-            title={selected.size === 0 ? '先勾选可推数据项（待补全行禁勾）' : '预览中间信封（人工确认制第一步——推送前必经）'}
+            title={selected.size === 0 ? '先勾选要推送的数据项（信息不全的暂不能选）' : '推送前必须先预览要推送的内容'}
           >
             <Eye size={13} /> 预览选中{selected.size > 0 ? `（${selected.size}）` : ''}
           </button>
@@ -335,7 +330,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
               <th className="w-[36px]"></th>
               <th className="w-[110px]">信息类别</th>
               <th>标题</th>
-              <th className="w-[130px]">映射完整度</th>
+              <th className="w-[130px]">信息是否齐全</th>
               <th className="w-[170px]">最近推送</th>
             </tr>
           </thead>
@@ -385,7 +380,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
                       </td>
                       <td className="!py-2">
                         {row.ready ? (
-                          <span className="font-semibold text-[var(--success)]">完整</span>
+                          <span className="font-semibold text-[var(--success)]">齐全</span>
                         ) : (
                           /* bug#44→CR-08（2026-11-12 裁定 A）：待补全单元格本体显中文——label 由后端组装点随行
                               携带（MissingKey 穷举 Record 编译强制），title 保留原始字段 key 供排障 */
@@ -430,15 +425,15 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
 
       <p className="mt-2 flex items-start gap-1.5 text-[10px] text-[var(--muted-foreground)]">
         <ShieldAlert size={12} className="mt-0.5 shrink-0" />
-        人工确认制：推送前必经预览（指纹校验防预览后数据变化）；发布内容真实性、准确性、合法性由发布人负责；涉密信息须脱密脱敏后发布。
+        推送前必须先预览；预览之后数据如果有变化，会要求重新预览。发布内容的真实性、准确性、合法性由发布人负责；涉密信息须脱密脱敏后发布。
       </p>
 
       {/* 预览弹窗（人工确认制第一步：信封 JSON + 脱敏开关 + 指纹 + 责任提示） */}
       <Modal
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
-        title="推送内容预览（中间信封）"
-        description="推送/导出将校验下列逐项载荷指纹，预览后数据变化将被拒绝"
+        title="推送内容预览"
+        description="推送或导出时会逐项核对下面的内容指纹：预览之后数据有变化，会被拒绝，需要重新预览"
         size="xl"
         footer={
           <>
@@ -448,13 +443,13 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
               className={`!h-[36px] !text-xs shrink-0 ${isStub ? 'neu-btn-soft !text-[var(--warning)]' : 'neu-btn-primary'}`}
               onClick={() => setConfirmOpen(true)}
               disabled={busy || previewBusy || !previewData || previewData.items.length === 0 || !previewMatchesSelection}
-              title={!previewMatchesSelection ? '勾选已变化——请关闭预览后重新预览' : undefined}
+              title={!previewMatchesSelection ? '勾选的数据项有变化——请关闭预览后重新预览' : undefined}
             >
               {isOffline
                 ? <><FileDown size={13} /> 离线导出（{previewedIds.size} 项）</>
                 : isStub
-                  ? <><CloudUpload size={13} /> 推送·通道未连通（{previewedIds.size} 项）</>
-                  : <><CloudUpload size={13} /> 推送{channel === 'mock' ? '至演示通道' : ''}（{previewedIds.size} 项）</>}
+                  ? <><CloudUpload size={13} /> 推送（该平台未接通，{previewedIds.size} 项）</>
+                  : <><CloudUpload size={13} /> 推送（{previewedIds.size} 项）</>}
             </button>
           </>
         }
@@ -482,10 +477,10 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
             />
             合同金额置空（合同公告）
           </label>
-          <span className="text-[10px] text-[var(--muted-foreground)]">变更即重新预览——脱敏效果计入指纹校验</span>
+          <span className="text-[10px] text-[var(--muted-foreground)]">勾选或取消后会自动重新预览</span>
         </div>
 
-        {previewBusy && <p className="text-xs text-[var(--muted-foreground)]">信封生成中…</p>}
+        {previewBusy && <p className="text-xs text-[var(--muted-foreground)]">正在生成预览…</p>}
         {!previewBusy && previewData && previewData.items.map((p) => (
           <details key={p.itemId} open={previewData.items.length === 1} className="mb-2 rounded-xl border border-[var(--border)]">
             <summary className="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2 text-xs">
@@ -499,7 +494,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
             </summary>
             <div className="border-t border-[var(--border)] px-3 py-2">
               <div className="mb-1 text-[10px] text-[var(--muted-foreground)]">
-                载荷指纹（SHA-256）：<span className="font-mono break-all">{p.payloadHash}</span>
+                内容指纹（SHA-256）：<span className="font-mono break-all">{p.payloadHash}</span>
                 {p.envelope.masked.length > 0 && (
                   <span className="ml-2 font-semibold text-[var(--warning)]">已脱敏：{p.envelope.masked.join('、')}</span>
                 )}
@@ -525,7 +520,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         title={isOffline ? '确认离线导出' : '确认推送'}
-        description="人工确认制第二步——请核对通道与条数"
+        description="请核对推送到哪个平台、一共几条"
         footer={
           <>
             <button type="button" className="neu-btn-soft !h-[36px] !text-xs" onClick={() => setConfirmOpen(false)} disabled={busy}>取消</button>
@@ -537,16 +532,16 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
       >
         <div className="space-y-2 text-sm">
           <div className="flex items-center justify-between gap-4">
-            <span className="text-[var(--muted-foreground)]">推送通道</span>
+            <span className="text-[var(--muted-foreground)]">推送到</span>
             <span className="text-right font-semibold text-[var(--foreground)]">{channelTitle(channel)}</span>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <span className="text-[var(--muted-foreground)]">数据项数</span>
+            <span className="text-[var(--muted-foreground)]">条数</span>
             <span className="font-semibold tabular-nums text-[var(--foreground)]">{previewedIds.size} 项</span>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <span className="text-[var(--muted-foreground)]">载荷指纹校验</span>
-            <span className="text-right text-[var(--foreground)]">{previewedIds.size} 项载荷指纹（不一致将拒绝）</span>
+            <span className="text-[var(--muted-foreground)]">内容核对</span>
+            <span className="text-right text-[var(--foreground)]">逐项核对内容指纹，与预览不一致会拒绝推送</span>
           </div>
           <div className="flex items-center justify-between gap-4">
             <span className="text-[var(--muted-foreground)]">脱敏</span>
@@ -558,12 +553,12 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
           </div>
           {channel === 'mock' && (
             <div className="wb-tone-banner wb-tone-banner--info text-xs font-medium">
-              演示通道：非真实推送（回执前缀 MOCK-），仅用于验证人工确认制全链留痕。
+              这是演示通道：不会真正推送到任何平台，只在本系统里留一条推送记录，用来演练流程。
             </div>
           )}
           {isStub && (
             <div className="wb-tone-banner wb-tone-banner--warning text-xs font-medium">
-              该通道未连通（省平台接口规约未发布，Phase 2 联调后启用）——本次推送预期收到 501 并被引导改用「离线导出」。
+              该平台还没有接通（上级平台的接口规范尚未发布）。这次推送不会发出去，只会记一条「未推送」，请改用「离线导出」。
             </div>
           )}
         </div>
@@ -574,7 +569,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
         open={ledgerOpen}
         onClose={() => setLedgerOpen(false)}
         title="推送台账"
-        description="每次推送/导出/拒送各记一行（全局台账——含跨项目的处罚信息行）；最近 200 条"
+        description="每次推送、导出或被拒都记一行（全系统共用一份台账，含其他项目的处罚信息）；最近 200 条"
         size="lg"
       >
         <div className="mb-2.5 flex flex-wrap gap-2 text-xs">
@@ -601,9 +596,9 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
             <thead>
               <tr>
                 <th>时间</th>
-                <th>通道</th>
+                <th>接收平台</th>
                 <th>信息类别</th>
-                <th>数据项</th>
+                <th>数据项编号</th>
                 <th>第 N 次</th>
                 <th>状态</th>
                 <th>文件包</th>
