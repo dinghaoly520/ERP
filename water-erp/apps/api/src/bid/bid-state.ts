@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { STAGE_LABEL } from '@water-erp/shared';
 
 export type BidStage = 'DOWNLOAD' | 'SUBMIT' | 'OPENING' | 'EVALUATING' | 'ARCHIVED' | 'ABORTED';
 
@@ -31,11 +32,14 @@ export function assertBidStageTransition(from: BidStage, to: BidStage): void {
   // 旧实现仅按 STAGE_ORDER 比较，而 ABORTED(5) 排在 ARCHIVED(4) 之后，ARCHIVED→ABORTED
   // 被当作"前进"放行——已归档项目可经 abortBidProject 流标（终局被绕过、归档清单分裂、
   // 还能 reopen 出第二轮）。唯一合法的终局收尾是既有特例 ABORTED→ARCHIVED。
+  // 被拒的提示会直接到操作人眼前：阶段写中文名，不写枚举值（2026-11-30 报错直出用户检查清单 漏点 11）
   if (from === 'ARCHIVED') {
-    throw new ConflictException(`非法招标阶段流转：${from} -> ${to}（ARCHIVED 为不可逆终态，仅 ABORTED→ARCHIVED 收尾合法）`);
+    throw new ConflictException(`项目已归档，不能再改为「${STAGE_LABEL[to] ?? to}」阶段——归档是最终状态，请刷新页面查看项目最新进度`);
   }
   if (STAGE_ORDER[to] < STAGE_ORDER[from]) {
-    throw new ConflictException(`非法招标阶段流转：${from} -> ${to}（只允许前进，ARCHIVED 为终态）`);
+    throw new ConflictException(
+      `项目阶段只能前进、不能回退，不能从「${STAGE_LABEL[from] ?? from}」改为「${STAGE_LABEL[to] ?? to}」——请刷新页面查看项目最新进度后再操作`,
+    );
   }
 }
 

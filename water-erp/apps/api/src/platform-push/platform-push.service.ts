@@ -288,7 +288,7 @@ export class PlatformPushService {
         if (!p) throw new NotFoundException({ error: `招标计划项不存在（项目未找到）：${raw}`, code: 'ITEM_NOT_FOUND' });
         // stage 闸（与公告 PUBLISHED 校验对称）：防 dispatch 直传 plan: 绕过 pending 的开标前限定
         if (p.stage !== 'DOWNLOAD' && p.stage !== 'SUBMIT') {
-          throw new BadRequestException({ error: `招标计划项不在可推送范围（须为开标前 DOWNLOAD/SUBMIT 阶段；开标后由招标公告类信息承接）：${raw}`, code: 'ITEM_NOT_PUSHABLE' });
+          throw new BadRequestException({ error: `招标计划项不在可推送范围（须为开标前的项目；开标后由招标公告类信息承接）：${raw}`, code: 'ITEM_NOT_PUSHABLE' });
         }
         items.push(this.planToItem(p));
       } else {

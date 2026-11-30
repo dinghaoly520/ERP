@@ -228,7 +228,11 @@ describe('AiService', () => {
           supplierIds: ['sup-1'],
           projectId: null, validityDays: 1,
         }),
-      ).rejects.toThrow(/模板模式缺少必要字段：projectCode（项目编号）、procurementMethod（采购方式）/);
+      ).rejects.toMatchObject({
+        status: 400,
+        // 2026-11-30 漏点 11：缺的是哪几项用中文说，字段名（projectCode 这类）不进提示
+        message: expect.stringMatching(/^[^A-Za-z]*项目编号、采购方式/),
+      });
       expect(prisma.invitationRsvp.createMany).not.toHaveBeenCalled();
     });
   });

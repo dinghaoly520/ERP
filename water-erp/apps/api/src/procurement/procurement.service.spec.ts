@@ -72,4 +72,13 @@ describe('ProcurementService.createBid (G8)', () => {
     expect(prisma.bidProject.create.mock.calls[0][0].data.gbProcureCode).toBe('511510000261020001001');
     expect(prisma.bidProject.create.mock.calls[0][0].data.gbSectionCode).toBe('511510000261020001001001');
   });
+
+  // ── 2026-11-30 报错直出用户检查清单 漏点 11：状态不允许流转时的提示不夹状态枚举名 ──
+  it('当前状态不允许提交时的提示用用户语言', async () => {
+    prisma.procurementProject.findUnique.mockResolvedValue({
+      id: 'pp1', title: '采购', procurementMethod: '公开招标', status: 'CLOSED',
+    });
+    await expect(service.submit('pp1')).rejects.toMatchObject({ status: 409, message: expect.not.stringMatching(/[A-Za-z]/) });
+    expect(prisma.procurementProject.update).not.toHaveBeenCalled();
+  });
 });

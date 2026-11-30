@@ -252,7 +252,7 @@ export class BidSignPacketService {
     const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { stage: true } });
     if (!project) throw new NotFoundException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (project.stage !== 'EVALUATING') {
-      throw new ConflictException({ error: '仅评标阶段可重开签字包（ARCHIVED 终态证据不可动）', code: 'SIGN_PACKET_STAGE_REQUIRED' });
+      throw new ConflictException({ error: '仅评标阶段可重开签字包（已归档项目的签字包是归档证据，不可再改动）', code: 'SIGN_PACKET_STAGE_REQUIRED' });
     }
     const packet = await this.prisma.bidSignPacket.findUnique({ where: { projectId } });
     if (!packet) throw new ConflictException({ error: '签字包尚未生成，无需重开', code: 'SIGN_PACKET_NOT_GENERATED' });

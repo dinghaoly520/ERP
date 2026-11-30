@@ -2253,7 +2253,7 @@ export class ExpertAdminService {
     const sameSlot = recent.find((e) => (e.projectId ?? null) === (dto.projectId ?? null));
     if (!sameSlot && recent.length > 0 && !reevalAllowed(actor?.role, dto.reviewReason)) {
       throw new BadRequestException({
-        error: '7 天内已评价过该专家，再次评价须填写复评事由（或由 leader/admin 发起）',
+        error: '7 天内已评价过该专家，再次评价须填写复评事由（或由领导、管理员发起）',
         code: 'EVALUATION_TOO_FREQUENT',
       });
     }

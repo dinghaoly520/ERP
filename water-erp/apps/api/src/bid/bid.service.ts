@@ -2642,7 +2642,7 @@ export class BidService {
         data: { status: 'FAILED' },
       }).catch(() => {});
       if (opts?.force) {
-        throw new BadRequestException({ error: '入队失败，任务已标记为 FAILED', code: 'ENQUEUE_FAILED' });
+        throw new BadRequestException({ error: '入队失败，任务已标记为失败', code: 'ENQUEUE_FAILED' });
       }
       return false;
     }
@@ -6906,7 +6906,7 @@ export class BidService {
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (project.stage !== 'EVALUATING') {
-      throw new ConflictException({ error: '仅评标阶段可重开评审确认（ARCHIVED 终态证据不可动）', code: 'REOPEN_STAGE_REQUIRED' });
+      throw new ConflictException({ error: '仅评标阶段可重开评审确认（已归档项目的评审记录是归档证据，不可再改动）', code: 'REOPEN_STAGE_REQUIRED' });
     }
     // 签字包已闭环=签字证据锁死：改分后重生成结果会被 SIGN_PACKET_CLOSED 拒收，
     // 须先由 admin 重开签字包（全员回 PENDING），避免签字与分数脱节。

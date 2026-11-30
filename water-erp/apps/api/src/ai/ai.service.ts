@@ -361,13 +361,14 @@ export class AiService {
   }): Promise<{ title: string; body: string; rsvpTokens: Record<string, string>; invitationId: string | null }> {
     // 模板模式前置校验（2026-10-27）：必要字段缺失直接 400——置于 RSVP 签发之前，失败不产生任何副作用
     if (context.contentMode === 'template') {
+      // 缺的是哪几项用中文说——字段名不进提示（2026-11-30 报错直出用户检查清单 漏点 11）
       const missing = [
-        !context.projectName && 'projectName（项目名称）',
-        !context.projectCode && 'projectCode（项目编号）',
-        !context.procurementMethod && 'procurementMethod（采购方式）',
+        !context.projectName && '项目名称',
+        !context.projectCode && '项目编号',
+        !context.procurementMethod && '采购方式',
       ].filter(Boolean) as string[];
       if (missing.length > 0) {
-        throw new BadRequestException(`模板模式缺少必要字段：${missing.join('、')}`);
+        throw new BadRequestException(`邀请函模板缺少必要信息：${missing.join('、')}`);
       }
     }
     const ctxParts: string[] = [];
