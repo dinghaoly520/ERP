@@ -565,6 +565,6 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 
 ## 国资监管数据提取·发送监管平台（2026-11-30，spec docs/superpowers/specs/2026-11-30-sasac-open-extract-api-design.md）
 
-- :3005 采购台账「国资监管数据生成」弹窗工具栏「发送监管平台」= 把弹窗当前三张表（含人工补录）**发布为版本**（`POST /api/sasac/publish`，admin）；发布前完备性检查（空值 / 类型 / 超长逐格判定，服务端单一实现 `sasac/sasac-completeness.util.ts`），有未完备项须 `confirmIncomplete=true` 才可发布。
-- 对方（另一套国资监管数据平台）**拉取**：`GET /api/sasac/open/v1/extract|versions|versions/:version`（`@Public()` + `SasacOpenAuthGuard`：`X-App-Key`/`X-Timestamp`/`X-Sign`=hex(HMAC-SHA256(AppSecret,"METHOD\n路径\n时间戳"))，±5 分钟，路径含 /api 前缀；限流 60/分钟；可选 `SASAC_OPEN_IP_ALLOWLIST`）。响应只含表格列 + version/publishedAt。
-- 凭证：发布窗生成/重置（AppSecret 密文落库、明文仅生成时返回一次）；每次提取落 `SasacOpenAccessLog`（保留 180 天）。对外基址显示取 `SASAC_OPEN_BASE_URL`（生产 `https://ssyc.scsfjt.com/api/sasac/open/v1`，前提根域 `/api/` 反代到 API）。与阳光采购 SCM 推送、platform-push（省公共资源交易平台）、supervision-push（监督平台）互不相干。
+- :3005 采购台账「国资监管数据生成」弹窗工具栏「发送监管平台」= 把弹窗当前三张表（含人工补录）**发布为版本**（`POST /api/sasac/publish`，admin；快照行带 `projectCount/supplierCount/orgTreeCount` 三列行数统计——版本列表/最新读取只读列不解 JSON，`getSnapshot` 才读三张表载荷；发布人显示名按 `sub` 查库取 displayName，JWT 载荷无 name）；发布前完备性检查（空值 / 类型 / 超长逐格判定，服务端单一实现 `sasac/sasac-completeness.util.ts`；入库行经 `sanitizeRow` 白名单归一——纯空白单元格发布为 `null`、非空 trim），有未完备项须 `confirmIncomplete=true` 才可发布。
+- 对方（另一套国资监管数据平台）**拉取**：`GET /api/sasac/open/v1/extract|versions|versions/:version`（`@Public()` + `SasacOpenAuthGuard`：`X-App-Key`/`X-Timestamp`/`X-Sign`=hex(HMAC-SHA256(AppSecret,"METHOD\n路径\n时间戳"))，±5 分钟，路径含 /api 前缀；限流 60/分钟；可选 `SASAC_OPEN_IP_ALLOWLIST`；凭证密文不可解按 401 `SASAC_AUTH_FAILED` 处理并落访问日志，不 500 外泄）。响应只含表格列 + version/publishedAt。
+- 凭证：发布窗生成/重置（AppSecret 密文落库、明文仅生成时返回一次；生成中弹窗禁关）；每次到达控制器的提取请求落 `SasacOpenAccessLog`（限流 429 除外；保留 180 天；对外 GET 已默认排除出 OperationLog）。对外基址显示取 `SASAC_OPEN_BASE_URL`（生产 `https://ssyc.scsfjt.com/api/sasac/open/v1`，前提根域 `/api/` 反代到 API）。与阳光采购 SCM 推送、platform-push（省公共资源交易平台）、supervision-push（监督平台）互不相干。

@@ -2092,3 +2092,9 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 - [ ] `pnpm --filter api test -- sasac` 全绿；`pnpm --filter api test:e2e -- sasac-open` 全绿；`pnpm --filter web test` 全绿
 - [ ] 对外响应不含 `id` / `archived` / `steps` / `isTemporary` / `incompleteCount`（e2e 已锁）
 - [ ] 生产：env `SASAC_OPEN_BASE_URL=https://ssyc.scsfjt.com/api/sasac/open/v1`；`curl -i https://ssyc.scsfjt.com/api/sasac/open/v1/extract` 得 401 `SASAC_AUTH_FAILED`（若为门户 404 → 改 api-ssyc 子域并同步文档）；`OPERATION_LOG_EXCLUDE` 追加 `/api/sasac/open/`
+
+---
+
+## 执行期修订（2026-11-30）
+
+实施与终审（终审修复提交 `fix(sasac): 终审修复——…`）期间对本计划的偏离，**全部以 spec §11「执行期修订」为准**，此处只列条目名：快照行数统计列 `projectCount/supplierCount/orgTreeCount`（Task 1 迁移之后追加 `20261130150000_sasac_snapshot_counts`）；`stripInternalFields()` 由 `sanitizeRow()` 白名单替代（Task 2）；空白单元格发布为 `null`（Task 2）；`/versions/:version` 路径参数正则 `/^[1-9]\d{0,8}$/`（Task 5）；DTO 三表必填、不给默认值（Task 5）；发布窗「重置凭证」与提取记录「路径」列、凭证生成中禁关（Task 8）；对外 GET 默认排除出 OperationLog（Task 9 的 `OPERATION_LOG_EXCLUDE` 建议已落为代码默认）；发布人显示名按 `sub` 查库；凭证密文不可解 → 401 而非 500；访问日志 `appKey`/`path` 截断。

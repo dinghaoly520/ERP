@@ -198,3 +198,18 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
 ## 10. 不做
 
 实时接口；定时自动发布；组织结构树写入；增量拉取；多凭证管理界面（表结构支持，界面只维护一套）。
+
+## 11. 执行期修订（2026-11-30）
+
+实施与终审期间对本文的补充与偏离，以实现为准（原文章节保留不重写）：
+
+- **§3 补充——行数统计列**：`SasacPublishedSnapshot` 增 `projectCount / supplierCount / orgTreeCount`（`Int @default(0)`，迁移 `20261130150000_sasac_snapshot_counts` 回填存量行）。`publish()` 写入；`latest()` / `listVersions()` 只 `select` 元信息列（含三列计数）不再加载三张表的 JSON，只有 `getSnapshot()` 读整行载荷。
+- **§7——`stripInternalFields()` 未单独实现**：由更严的 `sanitizeRow()` 白名单替代（只保留 §5.2 表格列，`id / archived / steps / isTemporary` 与一切未知键天然剥除）。
+- **§4 / §5.2——空白单元格发布为 `null`**：`sanitizeRow()` 对字符串 trim 后入库，纯空白视为未填写 → `null`（与接口说明「未填写的单元格为 null」一致）；完备性判定口径不变（空白仍判 `empty`）。
+- **§5.1——`/versions/:version` 路径参数正则 `/^[1-9]\d{0,8}$/`**：无前导零、1–9 位；越界 / `01` / `1.0` / `1e3` 等一律 404 `SASAC_VERSION_NOT_FOUND`（不查库，仍落 404 访问日志）。
+- **§4——DTO 三表必填**：`projects / suppliers / orgTree` 无默认值，缺键 → 400（`@IsArray`），不会被兜成空表发布出去；`confirmIncomplete` 走 `SasacPublishConfirmDto` 子类。
+- **§6——发布窗细节以实现为准**：已有凭证时按钮文案「重置凭证」；提取记录表增「路径」列（时间 / IP / 路径 / 版本 / 行数 / 结果）；凭证生成中弹窗禁止关闭（ESC / 遮罩 / 关闭钮 / 完成均锁住——AppSecret 明文只出现一次）；无凭证时不渲染 AppKey 行。
+- **§9——`OPERATION_LOG_EXCLUDE` 建议追加 `/api/sasac/open/`**：已改为代码默认（`DEFAULT_EXCLUDE_PATHS` 增 GET-only 前缀 `/api/sasac/open/`），无需再配 env。
+- **§3——操作人显示名**：JWT 载荷不含 name，`publish()` 按 `sub` 查库取 `displayName` 落 `publishedByName`（查不到 / 查询失败回退用户名）。
+- **§5.1——凭证密文不可解**（密钥轮换缺 `FIELD_ENC_SECRET_OLD` / 密文损坏）：守卫按凭证不可用处理 → 401 `SASAC_AUTH_FAILED` 并落访问日志，不向外泄 500；服务端 `error` 日志提示检查密钥配置。
+- **访问日志字段截断**：`appKey` 截 64 字符、`path` 截 256 字符后入库（二者均由请求方控制）。
