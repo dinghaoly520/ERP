@@ -56,16 +56,30 @@ describe('供应商撤销申请（2026-11-25 spec）', () => {
     ...over,
   });
 
-  it('requestWithdraw：PENDING/RETURNED 命中 → 发码（注册场景）并回掩码手机', async () => {
+  it('requestWithdraw：PENDING/RETURNED 命中 + 注册手机号一致 → 发码（注册场景）并回掩码手机', async () => {
     const { svc, verification } = mkSvc({ findFirst: baseRow() });
-    const r = await svc.requestWithdraw('成都测试商贸有限公司', '91510100MA00000000', '127.0.0.1');
+    const r = await svc.requestWithdraw('成都测试商贸有限公司', '91510100MA00000000', ' 13800138000 ', '127.0.0.1');
     expect(r.maskedPhone).toBeTruthy();
     expect(verification.sendRegistrationCode).toHaveBeenCalledWith('13800138000', '127.0.0.1', 'supplier_registration');
   });
 
   it('requestWithdraw：未命中（已入库/不存在）→ 同形响应 maskedPhone:null，零发码', async () => {
     const { svc, verification } = mkSvc({ findFirst: null });
-    const r = await svc.requestWithdraw('不存在公司', '91510100MA00000000', 'ip');
+    const r = await svc.requestWithdraw('不存在公司', '91510100MA00000000', '13800138000', 'ip');
+    expect(r).toEqual({ maskedPhone: null });
+    expect(verification.sendRegistrationCode).not.toHaveBeenCalled();
+  });
+
+  it('requestWithdraw：注册手机号与主联系人不一致（2026-11-30 用户裁定）→ 与未命中同形 maskedPhone:null，零发码', async () => {
+    const { svc, verification } = mkSvc({ findFirst: baseRow() });
+    const r = await svc.requestWithdraw('成都测试商贸有限公司', '91510100MA00000000', '13900000000', 'ip');
+    expect(r).toEqual({ maskedPhone: null });
+    expect(verification.sendRegistrationCode).not.toHaveBeenCalled();
+  });
+
+  it('requestWithdraw：申请无主联系人行 → 同形 maskedPhone:null，零发码', async () => {
+    const { svc, verification } = mkSvc({ findFirst: baseRow({ contacts: [] }) });
+    const r = await svc.requestWithdraw('成都测试商贸有限公司', '91510100MA00000000', '13800138000', 'ip');
     expect(r).toEqual({ maskedPhone: null });
     expect(verification.sendRegistrationCode).not.toHaveBeenCalled();
   });

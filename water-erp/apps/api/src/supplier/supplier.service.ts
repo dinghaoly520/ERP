@@ -2005,14 +2005,23 @@ export class SupplierService {
     });
   }
 
-  async requestWithdraw(name: string, creditCode: string, clientIp: string) {
+  /** 发码前核验供应商填写的注册手机号（2026-11-30 用户裁定：凭注册时填写的手机号 + 短信验证码确认本人操作）。
+   *  注册口径「主联系人手机号 = 短信验证手机号」（REGISTRATION_PHONE_CONTACT_MISMATCH 闸），故比对主联系人即可。
+   *  不符/无联系人/未命中三者同形返回——对外不可区分，防枚举主联系人手机号。 */
+  private resolveWithdrawContactPhone(supplier: { contacts: Array<{ phone: string }> } | null, phone: string) {
+    if (!supplier || supplier.contacts.length === 0) return null;
+    const contactPhone = openPii(supplier.contacts[0].phone) as string;
+    return contactPhone === phone.trim() ? contactPhone : null;
+  }
+
+  async requestWithdraw(name: string, creditCode: string, phone: string, clientIp: string) {
     const supplier = await this.findWithdrawSessionSupplier(name, creditCode);
-    if (!supplier || supplier.contacts.length === 0) {
+    const contactPhone = this.resolveWithdrawContactPhone(supplier, phone);
+    if (!contactPhone) {
       return { maskedPhone: null as string | null }; // 同形响应防枚举
     }
-    const phone = openPii(supplier.contacts[0].phone) as string;
-    await this.verificationService.sendRegistrationCode(phone, clientIp, 'supplier_registration');
-    return { maskedPhone: maskPhone(phone) };
+    await this.verificationService.sendRegistrationCode(contactPhone, clientIp, 'supplier_registration');
+    return { maskedPhone: maskPhone(contactPhone) };
   }
 
   async verifyWithdraw(name: string, creditCode: string, code: string) {
