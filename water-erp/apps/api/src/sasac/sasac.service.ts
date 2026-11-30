@@ -179,10 +179,16 @@ export class SasacService {
     }));
   }
 
+  /** 每日清理 180 天前访问日志（失败不抛——cron 容错，但 warn 留痕不吞错） */
   @Cron('30 4 * * *')
   async purgeAccessLogs(): Promise<void> {
     const cutoff = new Date(Date.now() - ACCESS_LOG_RETENTION_DAYS * 86_400_000);
-    const r = await this.prisma.sasacOpenAccessLog.deleteMany({ where: { createdAt: { lt: cutoff } } }).catch(() => null);
+    let r: Prisma.BatchPayload | null = null;
+    try {
+      r = await this.prisma.sasacOpenAccessLog.deleteMany({ where: { createdAt: { lt: cutoff } } });
+    } catch (e) {
+      this.logger.warn(`国资监管访问日志清理失败: ${(e as Error).message}`);
+    }
     if (r && r.count > 0) this.logger.log(`国资监管访问日志清理 ${r.count} 条`);
   }
 

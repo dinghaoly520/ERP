@@ -109,6 +109,28 @@ describe('SasacService 发布', () => {
     expect(service.config()).toEqual({ baseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/v1' });
     delete process.env.SASAC_OPEN_BASE_URL;
   });
+
+  it('recordAccess：写入失败不抛，warn 留痕', async () => {
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+    prisma.sasacOpenAccessLog.create.mockRejectedValue(new Error('db down'));
+    await expect(service.recordAccess({ appKey: 'k', method: 'GET', path: '/api/sasac/open/v1/extract', statusCode: 200, durationMs: 1 })).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith('国资监管访问日志写入失败: db down');
+  });
+
+  it('purgeAccessLogs：清理失败不抛，warn 留痕', async () => {
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+    prisma.sasacOpenAccessLog.deleteMany.mockRejectedValue(new Error('db down'));
+    await expect(service.purgeAccessLogs()).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith('国资监管访问日志清理失败: db down');
+  });
+
+  it('purgeAccessLogs：按截止时间删除，有删除时记录条数', async () => {
+    const log = jest.spyOn((service as any).logger, 'log').mockImplementation(() => undefined);
+    prisma.sasacOpenAccessLog.deleteMany.mockResolvedValue({ count: 3 });
+    await service.purgeAccessLogs();
+    expect(prisma.sasacOpenAccessLog.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: expect.any(Date) } } });
+    expect(log).toHaveBeenCalledWith('国资监管访问日志清理 3 条');
+  });
 });
 
 describe('toBeijingIso', () => {
