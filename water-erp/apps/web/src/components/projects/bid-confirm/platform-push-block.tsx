@@ -14,7 +14,7 @@ import {
   AlertTriangle, CheckCircle2, CloudUpload, Eye, FileDown, History, Send, ShieldAlert,
 } from 'lucide-react';
 import { Modal, NeuSelect } from '@/components/workbench';
-import { ApiError } from '@/lib/api';
+import { pushFailureText } from '@/lib/push-error-text';
 import {
   platformPushApi, type ItemHashPair, type PendingItem, type PendingResponse,
   type PreviewResponse, type PushChannelCode, type PushItemType, type PushMaskOptions,
@@ -64,11 +64,6 @@ function formatDateTime(iso: string): string {
   if (Number.isNaN(d.getTime())) return '—';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function errText(e: unknown): string {
-  if (e instanceof ApiError) return `[${e.code}] ${e.message}`;
-  return e instanceof Error ? e.message : '操作失败';
 }
 
 const sameSet = (a: Set<string>, b: Set<string>) =>
@@ -188,7 +183,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
       setPreviewData(data);
       setPreviewedIds(new Set(ids));
     } catch (e) {
-      showToast(`预览失败：${errText(e)}`, 'err');
+      showToast(`预览失败：${pushFailureText(e)}`, 'err');
     } finally {
       setPreviewBusy(false);
     }
@@ -245,7 +240,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
       if (ledgerOpen) loadLedger();
     } catch (e) {
       // stub 通道 501 CHANNEL_NOT_CONNECTED / 幂等 409 ALREADY_PUSHED / 漂移 400 PAYLOAD_DRIFT 在此透出
-      showToast(errText(e), 'err');
+      showToast(pushFailureText(e), 'err');
       if (ledgerOpen) loadLedger();
     } finally {
       setBusy(false);

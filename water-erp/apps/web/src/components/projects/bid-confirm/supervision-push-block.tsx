@@ -18,6 +18,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import { Modal } from '@/components/workbench';
+import { pushFailureText } from '@/lib/push-error-text';
 import { supervisionApi, type SupervisionPushLogItem, type SupervisionPushStatus } from '@/lib/api/supervision';
 
 type Props = { bidProjectId: string; isAdmin: boolean };
@@ -78,7 +79,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
       else showToast(`推送失败：${log.errorMessage ?? `HTTP ${log.responseCode ?? '—'}`}`, 'err');
       load();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '推送失败', 'err');
+      showToast(pushFailureText(e, '推送失败'), 'err');
     } finally {
       setBusy(false);
     }
@@ -93,7 +94,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
       window.open(res.downloadUrl, '_blank', 'noopener');
       load();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '凭证导出失败', 'err');
+      showToast(pushFailureText(e, '凭证导出失败'), 'err');
     } finally {
       setBusy(false);
     }
@@ -128,7 +129,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
       setShowConfig(false);
       load();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '保存失败', 'err');
+      showToast(pushFailureText(e, '保存失败'), 'err');
     } finally {
       setBusy(false);
     }
