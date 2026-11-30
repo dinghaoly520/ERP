@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { apiLoopbackOrigin, renderErrorPage, wantsHtmlPage } from '@water-erp/config';
+import { upstreamFailureDetail, upstreamFailureMessage } from './lib/upstream-failure';
 
 const AUTH_COOKIE_NAME = 'token_web';
 
@@ -86,8 +87,11 @@ export async function proxy(request: NextRequest) {
         statusText: upstream.statusText,
         headers: resHeaders,
       });
-    } catch {
-      return upstreamFailureResponse(request, 502, 'PROXY_ERROR', '后端服务未启动');
+    } catch (e) {
+      // 按真实原因分型（2026-10-30 裁定）：连不上才说「后端服务未启动或不可达」，超时、传输中断不往这上面说；
+      // 原始报错只进服务端日志
+      console.error(`[proxy] upstream 失败 ${request.method} ${targetUrl}:`, upstreamFailureDetail(e));
+      return upstreamFailureResponse(request, 502, 'PROXY_ERROR', upstreamFailureMessage(e));
     }
   }
 
