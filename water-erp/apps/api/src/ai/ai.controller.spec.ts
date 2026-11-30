@@ -27,4 +27,17 @@ describe('AiController.getMobileBrief — 日期参数不合法时的提示', ()
   it('日期合法时不因校验被拒，照常去取数', async () => {
     await expect(mobileBriefWith('2026-11-30', '2026-12-01')).resolves.toEqual({ available: true, focus: null });
   });
+
+  // 2026-11-30 检查清单 5.4 第 5 条：new Date('2026-02-30') 不报无效，而是顺延成 3 月 2 日
+  it('「日」溢出算不合法日期，不被顺延成下个月；闰年 2 月 29 照常放行', async () => {
+    for (const bad of ['2026-02-30', '2026-04-31', '2025-02-29']) {
+      const err: any = await mobileBriefWith(bad, undefined).then(
+        () => { throw new Error('应当被拒绝'); },
+        (e) => e,
+      );
+      expect(err.getStatus()).toBe(400);
+      expect(err.message).not.toMatch(/[A-Za-z]/);
+    }
+    await expect(mobileBriefWith('2028-02-29', undefined)).resolves.toEqual({ available: true, focus: null });
+  });
 });
