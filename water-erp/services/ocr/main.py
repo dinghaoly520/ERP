@@ -539,7 +539,15 @@ async def _ocr_pdf(content: bytes, dpi: int, max_pages: int, page_range: str = N
 async def _ocr_pdf_online(content: bytes, dpi: int, max_pages: int, page_range: str, filename: str) -> JSONResponse:
     """在线主路径的入口：升档尝试、档位闸、未预期异常的整份回落都在这里。"""
     global _online_requests
-    client = _get_online_client()
+    try:
+        client = _get_online_client()
+    except Exception:
+        # 客户端构造失败（今天不可达：取值在导入时已校验）：与下面的未预期异常同一口径——在线只是增益，不能让
+        # 识别整体失败。此时还没有档位可看、也没占在线请求计数：记 ERROR 后整份文档走现有本机路径。
+        # CancelledError 是 BaseException，不被这里吞掉。
+        logger.exception("[online-ocr] online client construction failed unexpectedly; "
+                         "the whole document falls back to the local engine")
+        return await _ocr_pdf(content, dpi, max_pages, page_range, filename)
     state = client.state
     # ── 进在线前（同步段：到计数 +1 为止不得有 await）──
     # 升档全进程只有这一个调用点，且只在没有任何在线请求进行时尝试（R-14）：账号并发上限 15，
@@ -706,11 +714,20 @@ async def _remediate_repeat_pages(client: OnlineOcrClient, doc, online: dict) ->
     if client.state.effective_concurrency() <= 0:
         remediated["local"] = len(repeat_items)
         return online, halves, remediated
-    # 各抽单页 PDF 并发补救（函数内自带 3 路限流；端点失败只算本步不成，不抛、不记降级）
+    # 各抽单页 PDF 并发补救（函数内自带 3 路限流；端点失败只算本步不成，不抛、不记降级）。
+    # return_exceptions：某一页的补救抛了未预期异常时，其余页的补救不得脱队继续跑——等全部结束再逐页结算
     results = await asyncio.gather(*(
         remediate_length_page(client, _sub_pdf(doc, [number]), number, text=entry["text"])
-        for number, entry in repeat_items))
+        for number, entry in repeat_items), return_exceptions=True)
     for (number, _), fixed in zip(repeat_items, results):
+        if isinstance(fixed, BaseException):
+            if not isinstance(fixed, Exception):
+                raise fixed  # 取消等 BaseException：照常上抛，不吞
+            # 这一页的补救抛了未预期异常（代码缺陷）：只算这一页补救不成——落本机并计入 local，不影响其余页；
+            # 不记降级。异常消息里可能带页文本，只记异常类名
+            logger.warning("remediate page=%s raised %s; this page falls back to the local engine",
+                           number, type(fixed).__name__)
+            fixed = None
         if fixed is None:
             _bump(remediated, "local")
         elif fixed.get("incomplete"):

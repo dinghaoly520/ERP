@@ -172,7 +172,8 @@ PDF 字节流（engine=auto、在线已启用）
     ④ _remediate_repeat_pages()：复读页补救（finish_reason=length 的页，原样文本不得进下游）
     │     · 从在线结果里摘出，各抽单页并发补救：remediate_length_page()（限并发 3）
     │       版面识别单页重发 → 200 DPI PNG 单页重发 → 删废字兜底（半页胜过空页）→ 全败返回 None
-    │     · 档位已是 local 时不补救；补救失败的页、删废字得到的半页 → 并入 ⑤ 交本机
+    │     · 档位已是 local 时不补救；补救失败的页、删废字得到的半页、补救抛了未预期异常的页（一条 WARN，
+    │       只记页号与异常类名）→ 并入 ⑤ 交本机
     │
     ⑤ _recognize_local_pages()：本机补识别（缺页合并成一次，已成功的页不重做、不重复计费）
     │     · 仍未识别的页 + 待本机的半页 + 在线回了空文本的页（交本机复核）
@@ -188,7 +189,7 @@ PDF 字节流（engine=auto、在线已启用）
 - **`engine` 字段是 API 侧的缓存路由键**：至少一页的最终文本来自在线即 `deepseek`（在线页与本机页混合的批次也是）；一页在线产出都没有才是 `local`（全是文字层页、在线页全部失败后被本机重做、只有空白页）。API 按它给结果分桶，强制本机的请求只读本机桶。在线回了空文本的页先交本机复核，本机也认不出才算空白页、不计入任何一方。
 - **在线等待期间不持 `_ocr_lock`**：`/health` 的 `busy` 只反映本机引擎；只有 ⑤ 的本机补识别经 `_run_ocr_batch()` 持锁。
 - **降档与升档**：HTTP 429 降一档到 degraded（已降档后不再降）；传输错 / 超时 / 5xx / 鉴权失败每批降一档——一次请求里不可用证据至多记一次（第一轮已记过，补发一轮不重复记），所以从满档起连续两个请求不可用才降到 local，转由本机识别。冷却期满（`OCR_ONLINE_RECOVER_MS`，缺省 5 分钟）且没有在飞请求时自动升一档。档位全进程共用一份（`DegradeState`）；按批记失败、升档失败的冷却翻倍等规则见 `online_ocr.py` 的模块 docstring 与 `DegradeState` 类注释。档位已是 local 时请求直接走 `_ocr_pdf()`，不为升档等冷却。
-- **整份回落**：在线分支抛出未预期异常（代码缺陷、加密 PDF 等）时记一条 ERROR，整份文档改走 `_ocr_pdf()`——在线只是增益，不因它的缺陷让识别整体失败；页范围非法、PDF 读不了等既有 4xx 原样抛出。
+- **整份回落**：在线分支抛出未预期异常（代码缺陷、加密 PDF 等）时记一条 ERROR，整份文档改走 `_ocr_pdf()`——在线只是增益，不因它的缺陷让识别整体失败；页范围非法、PDF 读不了等既有 4xx 原样抛出。在线客户端构造失败同此（请求照常 200，不占在线请求计数）。某一页的复读补救抛未预期异常不算整份回落：只把这一页交本机、其余页照常，记一条 WARN，不记降级。
 - **直连**：在线请求走 `httpx.AsyncClient(trust_env=False)`，不读环境里的代理变量。
 - **日志不含敏感信息**：在线相关的日志只有计数、状态码与耗时（见 §12），不记响应体、页文本、密钥、请求头。
 
@@ -456,4 +457,6 @@ easy     仅在需要多语言混排且接受安装 easyocr/torch 时考虑
 | 日志前缀 `[online-ocr]` | 正常 | 每个走在线的请求结束打一行汇总（`engine= level= pages= text_layer= online= local= blank= repeat= remediated= elapsed=`），每个在线批次一行（`shards=` 在线份数、`pages=`、`failed=`、`degrade=`、`level=`）——只有计数与耗时。有失败的批次另有一行 WARNING `[online-ocr] batch failures failed=N <原因>=条数[细节] … degrade= level=`：原因取自封闭集合（`http_429` / `http_auth` / `http_5xx` / `http_4xx` / `transport_error` / `timeout` / `missing_pages` / `bad_json` / `bad_payload` / `gate_local`），方括号里 HTTP 失败是状态码、传输错是异常类名、缺页是缺的页数——入口已是 `local` 档时同样有一行（`gate_local=1 level=local`）。全部日志都不含响应体、页文本、密钥、请求头；复读页补救的行以 `remediate page=` 开头，非 2xx 只记状态码、畸形 2xx 只记载荷形状 |
 | 日志 `[online-ocr] batch failures` | 该批次有页没拿到在线文本 | 按原因对号：`http_auth` = 密钥无效或无权限；`transport_error` = 连接被拒 / 断开 / 读超时等传输层错误（异常类名在方括号里）；`http_5xx` = 端点服务端错误；`http_4xx`（常见 413）= 份超体积或请求有误，可调小 `OCR_ONLINE_SHARD_MAX_MB` / `OCR_ONLINE_SHARD_MAX_PAGES`；`http_429` = 并发超限，满档时自动降到 `degraded`（8 路）；`timeout` = 单份等满 240 秒；`missing_pages` / `bad_json` / `bad_payload` = 端点回了 2xx 但内容不全或不对；`gate_local` = 档位已是 `local`，这一批没有发出。没拿到的页都由本机引擎补识别，识别未中断 |
 | 日志 `[online-ocr] online branch failed unexpectedly` | 在线分支抛了未预期异常（代码缺陷、加密 PDF 等） | 该文档已整份回落本机、识别未中断；按同一条日志的堆栈定位 `main.py` 的在线编排（§3.4） |
+| 日志 `[online-ocr] online client construction failed unexpectedly` | 在线客户端构造抛错（配置取值在导入时已校验，正常不可达） | 同上：该文档已整份回落本机、请求照常 200；按同一条日志的堆栈定位 `main.py` 的 `_get_online_client` |
+| 日志 `remediate page=N raised <异常类名>` | 某一页的复读补救抛了未预期异常（代码缺陷） | 只有这一页交本机、其余页不受影响，不记降级；该行不带堆栈与异常消息，按页号查 `remediate_length_page`（§3.4） |
 | 线上开不了在线识别 | 生产容器不读 `services/ocr/.env`；compose 覆盖层没有在线条目；镜像不含 `online_ocr.py`；容器出网不通 | 逐条对照 §8.2「在线识别的生产前置项」：compose `environment` 条目、重建镜像、出网验证 |

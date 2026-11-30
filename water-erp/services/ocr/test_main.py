@@ -37,6 +37,7 @@ from test_online_ocr import (
     reply,
     reply_json,
     reply_page,
+    spy_failures,
     wait_until,
 )
 
@@ -1131,6 +1132,111 @@ class OnlineBranchTest(_OnlineTestCase):
 
         self.assertEqual(self.run_async(scenario()), 0)
         self.assertEqual(local.calls, [])
+
+    # ── 客户端构造失败、单页补救抛错（终审 F-8）────────────────────────────────────
+
+    def test_client_construction_failure_falls_back_to_local_without_failing_the_request(self):
+        # 在线客户端构造抛错（今天不可达：取值在导入时已校验）——在线只是增益：记一条 ERROR，整份文档走现有
+        # 本机路径，请求照常 200；不占在线请求计数
+        def broken():
+            raise RuntimeError("bug while constructing the client")
+
+        local = _LocalOcr()
+        with patch.object(main, "_get_online_client", broken), patch.object(main, "_run_ocr_batch", local), \
+                self.assertLogs("main", level="ERROR") as logs:
+            response = self.run_async(main.ocr_file(file=_Upload(marker_pdf(3)), dpi=150, max_pages=10,
+                                                    page_range=None, engine="auto"))
+            body = json.loads(response.body)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(logs.output), 1, logs.output)
+        self.assertIn("[online-ocr]", logs.output[0])
+        self.assertIn("RuntimeError", "\n".join(logs.output))
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页OCR)/3")], "整份文档走现有本机路径")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "LOCAL-0"), (2, "LOCAL-1"), (3, "LOCAL-2")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
+        self.assertEqual(main._online_requests, 0)
+
+    def _repeat_response(self, n: int):
+        return reply_json({"page_count": n, "pages": [
+            {"index": i, "text": PREFIX + REPEAT_LOOP * 3, "finish_reason": "length"} for i in range(n)]})
+
+    def test_one_page_remediation_raising_only_sends_that_page_to_local(self):
+        # 某一页的补救抛了未预期异常——只算这一页补救不成：落本机、计入 local；其余页的补救照常，请求等它们
+        # 全部结束（不脱队继续跑）；不记降级；一条 WARN，不带页文本
+        async def scenario():
+            async def hold(request, name):
+                arrived.set()
+                await released.wait()
+                return page_response("FIXED-3", "stop")
+
+            arrived, released = asyncio.Event(), asyncio.Event()
+            endpoint = FakeEndpoint({
+                "shard-0001-0003.pdf": self._repeat_response(3),
+                "page-0001.pdf": reply_page("FIXED-1", "stop"),
+                "page-0002.pdf": reply_page("FIXED-2", "stop"),
+                "page-0003.pdf": hold,  # 第 3 页的补救压住不放：请求不得在它结束前完成
+            })
+            client = self.install_client(endpoint)
+            real_remediate = main.remediate_length_page
+
+            async def flaky(client_, page_pdf, number, *, text=None):
+                if number == 2:
+                    raise RuntimeError("SENTINEL-EXC-WITH-PAGE-TEXT " + text[:12])
+                return await real_remediate(client_, page_pdf, number, text=text)
+
+            loop = asyncio.get_running_loop()
+            unhandled = []
+            loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
+            local = _LocalOcr()
+            try:
+                with patch.object(main, "remediate_length_page", flaky), \
+                        patch.object(main, "_run_ocr_batch", local), \
+                        spy_failures(client) as record, \
+                        self.assertLogs("main", level="INFO") as logs:
+                    task = asyncio.create_task(self.ocr(marker_pdf(3)))
+                    await asyncio.wait_for(arrived.wait(), 5)
+                    await asyncio.sleep(0.01)
+                    done_while_page_3_in_flight = task.done()
+                    released.set()
+                    body = await asyncio.wait_for(task, 5)
+            finally:
+                loop.set_exception_handler(None)
+            return (body, local, client, record, done_while_page_3_in_flight, unhandled, logs)
+
+        body, local, client, record, done_early, unhandled, logs = self.run_async(scenario())
+        self.assertFalse(done_early, "第 3 页的补救还在飞：请求必须等它，不得先返回")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "FIXED-1"), (2, "LOCAL-0"), (3, "FIXED-3")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3))
+        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/3")], "只有第 2 页交本机")
+        self.assertEqual(self.summary_counts(logs)["local"], "1")
+        warning = [line for line in logs.output if "remediate page=2 raised" in line]
+        self.assertEqual(len(warning), 1, logs.output)
+        self.assertIn("RuntimeError", warning[0])
+        self.assertNotIn("SENTINEL-EXC-WITH-PAGE-TEXT", warning[0])  # 不带异常消息：里面可能有页文本
+        record.assert_not_called()
+        self.assertEqual(client.state.level, "full")
+        self.assertEqual(unhandled, [], "没有未处理的异常")
+
+    def test_cancellation_raised_inside_a_remediation_is_not_swallowed(self):
+        # 补救协程自己抛 CancelledError（BaseException）：不得按「这一页补救不成」吞掉去跑本机
+        async def scenario():
+            endpoint = FakeEndpoint({"shard-0001-0002.pdf": self._repeat_response(2)})
+            client = self.install_client(endpoint)
+
+            async def cancelled(client_, page_pdf, number, *, text=None):
+                raise asyncio.CancelledError()
+
+            local = _LocalOcr()
+            with patch.object(main, "remediate_length_page", cancelled), \
+                    patch.object(main, "_run_ocr_batch", local):
+                task = asyncio.create_task(self.ocr(marker_pdf(2)))
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            return main._online_requests, local.calls, client.state.level
+
+        self.assertEqual(self.run_async(scenario()), (0, [], "full"))
 
     # ── 日志不含响应体（终审 F-2）────────────────────────────────────────────────
 
