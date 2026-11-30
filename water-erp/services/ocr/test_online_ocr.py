@@ -1062,6 +1062,128 @@ class OnlineClientTest(unittest.TestCase):
         asyncio.run(client.aclose())
         self.assertTrue(client._http.is_closed)
 
+    # ── Task 3 §5：供 main.py 补缺页的条目字段、畸形页文本、每批一行 INFO ───────────
+
+    def test_non_string_page_text_counts_as_missing(self):
+        # 页文本既不是 str 也不是 None（数字/列表）：按「未返回」处理——计入缺页区间，不进 pages；
+        # 端点有响应，不计入降级。None 仍照旧回空串。
+        async def scenario():
+            pages = [{"index": 0, "text": 123, "finish_reason": "stop"},
+                     {"index": 1, "text": ["a", "b"], "finish_reason": "stop"},
+                     {"index": 2, "text": None, "finish_reason": "stop"},
+                     {"index": 3, "text": "ok", "finish_reason": "stop"}]
+            endpoint = FakeEndpoint({"shard-0000-0003.pdf": reply_json({"page_count": 4, "pages": pages})})
+            client = make_client(endpoint)
+            try:
+                result = await client.recognize_pdf(marker_pdf(4))
+            finally:
+                await client.aclose()
+            return client, result
+
+        client, result = asyncio.run(scenario())
+        self.assertEqual([(p["page"], p["text"]) for p in result.pages], [(2, ""), (3, "ok")])
+        self.assertEqual(failed_ranges(result), [(0, 1, "unavailable")])
+        self.assertIn("缺页", result.failed[0]["detail"])
+        self.assertEqual((client.state.level, client.state.last_failure_at), ("full", None))
+
+    def test_429_entry_carries_numeric_retry_after(self):
+        # R-16：Retry-After 是纯数字 → 秒数（float）；缺失、HTTP-Date、非数字 → None
+        cases = [("3", 3.0), ("0", 0.0), (None, None), ("Wed, 21 Oct 2015 07:28:00 GMT", None), ("soon", None)]
+        for value, expected in cases:
+            with self.subTest(retry_after=value):
+                async def scenario():
+                    headers = {"Retry-After": value} if value is not None else {}
+                    endpoint = FakeEndpoint({"shard-0000-0000.pdf": reply(429, headers=headers, text="busy")})
+                    client = make_client(endpoint, shard_max_pages=1)
+                    try:
+                        result = await client.recognize_pdf(marker_pdf(1))
+                    finally:
+                        await client.aclose()
+                    return result
+
+                entry = asyncio.run(scenario()).failed[0]
+                self.assertEqual(entry["kind"], "rate_limit")
+                self.assertIn("retry_after", entry)
+                if expected is None:
+                    self.assertIsNone(entry["retry_after"])
+                else:
+                    self.assertIsInstance(entry["retry_after"], float)
+                    self.assertEqual(entry["retry_after"], expected)
+
+    def test_timeout_entry_is_flagged_timed_out(self):
+        async def scenario():
+            async def hang(request, name):
+                await asyncio.sleep(5)
+
+            endpoint = FakeEndpoint({"shard-0000-0000.pdf": hang})
+            client = make_client(endpoint, shard_max_pages=1, timeout_s=0.05)
+            try:
+                result = await client.recognize_pdf(marker_pdf(1))
+            finally:
+                await client.aclose()
+            return result
+
+        entry = asyncio.run(scenario()).failed[0]
+        self.assertEqual(entry["kind"], "unavailable")
+        self.assertIs(entry["timed_out"], True)
+
+    def test_other_failure_kinds_carry_neither_timed_out_nor_retry_after(self):
+        # 两个字段各只属于一种失败：传输错/5xx/429 都不是「超时」，补发等待只跟 429 走
+        failures = {
+            "transport": raises(httpx.ConnectError("[Errno 111] Connection refused")),
+            "server_error": reply(503, text="down"),
+            "rate_limit": reply(429, text="busy"),
+        }
+        for label, failure in failures.items():
+            with self.subTest(failure=label):
+                async def scenario():
+                    endpoint = FakeEndpoint({"shard-0000-0000.pdf": failure})
+                    client = make_client(endpoint, shard_max_pages=1)
+                    try:
+                        result = await client.recognize_pdf(marker_pdf(1))
+                    finally:
+                        await client.aclose()
+                    return result
+
+                entry = asyncio.run(scenario()).failed[0]
+                self.assertNotIn("timed_out", entry)
+                if label != "rate_limit":
+                    self.assertNotIn("retry_after", entry)
+
+    def _recognize_with_info_log(self, routes: dict, pages: int) -> tuple:
+        """识别 pages 页并收集 online_ocr 的 INFO 行；返回 (INFO 行, client, result)。"""
+        async def scenario():
+            endpoint = FakeEndpoint(routes)
+            client = make_client(endpoint, shard_max_pages=1)
+            try:
+                with self.assertLogs("online_ocr", level="INFO") as logs:
+                    result = await client.recognize_pdf(marker_pdf(pages))
+            finally:
+                await client.aclose()
+            return logs.output, client, result
+
+        return asyncio.run(scenario())
+
+    def test_recognize_logs_one_info_line_per_clean_batch(self):
+        output, client, result = self._recognize_with_info_log({}, 3)
+        self.assertEqual(result.failed, [])
+        self.assertEqual(len(output), 1, output)  # 每批一行
+        line = output[0]
+        for fragment in ("[online-ocr] batch", "shards=3", "在线份数", "pages=3", "failed=0",
+                         "degrade=none", "level=full", "elapsed="):
+            self.assertIn(fragment, line)
+        self.assertNotIn("MARK-", line)  # 只有计数与耗时，不记页文本
+
+    def test_recognize_logs_one_info_line_per_failing_batch(self):
+        routes = {"shard-0000-0000.pdf": reply(429, headers={"Retry-After": "3"}, text="busy"),
+                  "shard-0002-0002.pdf": reply(500, text="boom")}
+        output, client, result = self._recognize_with_info_log(routes, 4)
+        self.assertEqual(len(result.failed), 2)
+        self.assertEqual(len(output), 1, output)
+        # 同批既有 429 又有 5xx：记的是 unavailable（降得深），档位停在 degraded（一批只记一次）
+        for fragment in ("shards=4", "在线份数", "pages=2", "failed=2", "degrade=unavailable", "level=degraded"):
+            self.assertIn(fragment, output[0])
+
 
 # ── 复读页补救：纯函数 ───────────────────────────────────────────────────────────
 
@@ -1321,6 +1443,26 @@ class RemediateTest(unittest.TestCase):
         self.assertEqual([r["remediation"] for r in results], ["rich_layout"] * 6)
         self.assertEqual(sorted(r["page"] for r in results), list(range(6)))
         self.assertEqual(inflight, 0, "补救请求不计入主批在飞数")
+
+    # ── Task 3 §5：单页响应的页文本非字符串 ────────────────────────────────────────
+
+    def test_non_string_text_in_single_page_response_counts_as_malformed(self):
+        # text 既不是 str 也不是 None（数字/列表/对象）：与畸形响应同待——本步不成，走下一步；不原样外传
+        for bad in (123, ["a"], {"text": "a"}):
+            with self.subTest(text=bad):
+                body = {"page_count": 1, "pages": [{"index": 0, "text": bad, "finish_reason": "stop"}]}
+                endpoint = FakeEndpoint({"page-0007.pdf": reply_json(body),
+                                         "page-0007.png": reply_page("图片结果", "stop")})
+                result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
+                self.assertEqual((result["text"], result["remediation"]), ("图片结果", "png"))
+
+    def test_non_string_text_exhausts_chain_when_nothing_else_works(self):
+        # 两次重发都回非字符串、原文本又是纯循环（删废字为空）：全败 → None，交本机引擎
+        body = {"page_count": 1, "pages": [{"index": 0, "text": 42, "finish_reason": "stop"}]}
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_json(body), "page-0007.png": reply_json(body)})
+        with self.assertLogs("online_ocr", level="WARNING"):
+            result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=REPEAT_LOOP * 4))
+        self.assertIsNone(result)
 
 
 if __name__ == "__main__":

@@ -175,7 +175,10 @@ class RecognizeResult:
     """一次 recognize_pdf 的结果。
 
     pages：成功页 [{page, text, finish_reason}]，按页号升序；page 是文档页号 = page_offset + 份内 index。
-    failed：失败份 [{first, last, kind, detail}]，first/last 是该份覆盖的文档页号（闭区间）。
+    failed：失败区间 [{first, last, kind, detail, ...}]，first/last 是该区间覆盖的文档页号（闭区间）——
+    2xx 却少页时按连续缺页段合并，故一条不一定是一整份。调用方补缺页用的两个附加字段（R-16）：
+    kind == 'rate_limit' 的条目带 retry_after（Retry-After 是纯数字时为其秒数 float，缺失/HTTP-Date 为 None）；
+    单份超时的条目带 timed_out=True（补发无益，调用方直接落本机）。
     单份失败不丢弃其它份的结果。
     """
 
@@ -185,6 +188,13 @@ class RecognizeResult:
 
 def _failure(first: int, last: int, kind: str, detail: str) -> dict:
     return {"first": first, "last": last, "kind": kind, "detail": detail}
+
+
+def _retry_after_seconds(value: Optional[str]) -> Optional[float]:
+    """Retry-After 只认纯数字（延迟秒数）→ float；缺失、HTTP-Date 等其它形态 → None。"""
+    if value is None or not value.strip().isdigit():
+        return None
+    return float(value.strip())
 
 
 # ── 分片 ────────────────────────────────────────────────────────────────────────
@@ -387,6 +397,7 @@ class OnlineOcrClient:
         单份失败只记入 failed，不影响其它份；只有整段无法进行（非法/加密 PDF）才抛 ValueError。
         档位已是 local 时一份都不发，整段记一条 failed 交调用方走本机。
         """
+        started = time.monotonic()
         doc = _open_pdf(content)
         try:
             total = len(doc)
@@ -423,22 +434,26 @@ class OnlineOcrClient:
             failed.extend(shard_failed)
             if degrade_kind is not None:
                 degrade_kinds.add(degrade_kind)
-        self._record_batch_failure(degrade_kinds)
+        recorded_kind = self._record_batch_failure(degrade_kinds)
+        # 每批一行、只有计数与耗时（不记页文本/密钥/请求头）：冒烟与排障靠它看到「在线份数」——份数只有这里知道
+        logger.info("[online-ocr] batch shards=%d(在线份数) pages=%d failed=%d degrade=%s level=%s elapsed=%.1fs",
+                    len(shards), len(pages), len(failed), recorded_kind or "none", self.state.level,
+                    time.monotonic() - started)
         if unexpected is not None:
             raise unexpected
         pages.sort(key=lambda page: page["page"])  # 各份乱序返回，按文档页号归位
         return RecognizeResult(pages, failed)
 
-    def _record_batch_failure(self, degrade_kinds: set) -> None:
-        """R-9：降级按批记、批结束记、至多一次（unavailable 降得深，二者都有时记它）。
+    def _record_batch_failure(self, degrade_kinds: set) -> Optional[str]:
+        """R-9：降级按批记、批结束记、至多一次（unavailable 降得深，二者都有时记它）。返回本批记下的种类，没记为 None。
 
         同批多份同时失败往往是一次网络抖动——按份记会让一批之内连降两档直落 local，再被 5 分钟冷却
         锁在本机。其它 4xx/畸形 2xx/缺页 2xx/闸门拒发不在 degrade_kinds 里：不是端点不健康的证据。
         """
-        if "unavailable" in degrade_kinds:
-            self.state.record_failure("unavailable")
-        elif "rate_limit" in degrade_kinds:
-            self.state.record_failure("rate_limit")
+        kind = "unavailable" if "unavailable" in degrade_kinds else "rate_limit" if "rate_limit" in degrade_kinds else None
+        if kind is not None:
+            self.state.record_failure(kind)
+        return kind
 
     async def _upload_shard(self, data: bytes, first: int, last: int) -> tuple[list[dict], list[dict], Optional[str]]:
         # 取额度即计在飞（begin_upload）；额度为 0（local）时不发请求——档位已 local，此失败不计入降级
@@ -455,7 +470,8 @@ class OnlineOcrClient:
         try:
             response = await self._post_ocr(OCR_PURPOSE, filename, data, "application/pdf")
         except asyncio.TimeoutError:
-            return self._endpoint_failure(first, last, "unavailable", f"单份上传超时（>{self._timeout_s:g}s）")
+            return self._endpoint_failure(first, last, "unavailable", f"单份上传超时（>{self._timeout_s:g}s）",
+                                          timed_out=True)
         except httpx.HTTPError as exc:
             return self._endpoint_failure(first, last, "unavailable",
                                           f"传输错误 {type(exc).__name__}: {exc}".rstrip())
@@ -464,7 +480,8 @@ class OnlineOcrClient:
         if status == 429:
             retry_after = response.headers.get("Retry-After")
             detail = _describe(response) + (f"（Retry-After={retry_after}）" if retry_after else "")
-            return self._endpoint_failure(first, last, "rate_limit", detail)
+            return self._endpoint_failure(first, last, "rate_limit", detail,
+                                          retry_after=_retry_after_seconds(retry_after))
         if status in (401, 403) or status >= 500:
             return self._endpoint_failure(first, last, "unavailable", _describe(response))
         if not 200 <= status < 300:
@@ -492,8 +509,10 @@ class OnlineOcrClient:
                 index = position  # 响应缺 index：按位置回位
             if index >= count:
                 continue  # 超出本份页数的条目不对应文档任何一页，丢弃
-            returned.add(index)
             text = entry.get("text")
+            if not isinstance(text, (str, type(None))):
+                continue  # 页文本不是字符串（数字/列表…）：按「未返回」处理，计入下面的缺页区间，不外传
+            returned.add(index)
             pages.append({
                 "page": first + index,
                 "text": "" if text is None else text,
@@ -508,9 +527,13 @@ class OnlineOcrClient:
         ]
         return pages, failed
 
-    def _endpoint_failure(self, first: int, last: int, kind: str, detail: str) -> tuple[list[dict], list[dict], str]:
-        """端点不健康的证据（传输错/超时/429/5xx/鉴权失败）：带上种类返回，由 recognize_pdf 按批汇总记一次（R-9）。"""
-        return [], [_failure(first, last, kind, detail)], kind
+    def _endpoint_failure(self, first: int, last: int, kind: str, detail: str,
+                          **fields) -> tuple[list[dict], list[dict], str]:
+        """端点不健康的证据（传输错/超时/429/5xx/鉴权失败）：带上种类返回，由 recognize_pdf 按批汇总记一次（R-9）。
+        fields 是并入失败条目的附加字段（429 的 retry_after、超时的 timed_out）。"""
+        entry = _failure(first, last, kind, detail)
+        entry.update(fields)
+        return [], [entry], kind
 
 
 def _runs(indices: list[int]) -> list[tuple]:
@@ -602,6 +625,8 @@ def _single_page_text(response: httpx.Response) -> Optional[tuple[str, Optional[
     if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
         return None
     text = entries[0].get("text")
+    if not isinstance(text, (str, type(None))):
+        return None  # 页文本不是字符串（数字/列表…）：与畸形响应同待
     return ("" if text is None else text), entries[0].get("finish_reason")
 
 
