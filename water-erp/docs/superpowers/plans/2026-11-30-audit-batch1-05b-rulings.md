@@ -270,3 +270,15 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 | 7 | `remove` 先删挂载行再计数，与并发 `add` 的竞态 | 上一批既有、良性，维持 | 并发时留下一个没人引用的对象，不丢数据 |
 | 8 | 设计稿 §3.5 仍写 from-object、收尾第 4 步没列 | 采纳，已加注记 | — |
 | 9 | 代码先于迁移部署 | 无害，维持；部署说明写的是 migrate 先于换镜像 | 并发窗口里回 500 |
+
+**合回与收尾（2026-11-30 23:24 合回后，全部做完）**
+
+- **合回 main**：主工作区仍只有用户已裁定不等的那个未提交文件（`project-management/attachment-duplicate-check.spec.ts`），main 仍在分支基点 `ac4695aa1`——守卫复核后 `merge --ff-only`，main → `156bb0ca7`（本处 4 个提交）。那个文件原样未动。
+- **开发库迁移**：先跑上一批计划的核对——① 3 行全是 `announcement` 类目、② 0、③ 0；`migrate status` 只有这一条待部署（库里另有两条 2026-10-21 标记为已回滚的旧记录，与本次无关）→ `migrate deploy` 成功（KingBase，252 条，唯一索引已在）→ `prisma generate`（主工作区）。
+- **KingBase 上补测搁置项 2**：在一个必然回滚的事务里，对一个已挂载的文件记录直插第二条——被拒，Prisma 报 `P2002`、`meta.target = ["fileAssetId"]`；前后都是 3 行，零写入。生产金仓与开发库不是同一实例，结论按同族引擎类推。
+- **开发环境验证**：:4001 在合回后自动重启（23:24:17）。未登录、登录（空闲账号 `Swhi-CGZX-05`，验完登出）两种情况 `POST …/attachments/from-object` 都是 404 `NOT_FOUND`；同一会话取管理端详情 200（1 个附件）。
+- **CLAUDE.md 注记**：合回后用脚本改，单独提交 `d61e28ce8`，只含 CLAUDE.md。
+- **清理**：worktree 与分支已删。
+- **不推送**：本地 main 领先 origin/main 27 个（含本记录这一个提交）、落后 59 个。
+- **与远端的关系**：origin/main 上有 59 个本地没有的提交（最晚 11-30 16:18）。只读预演（git 2.34 的旧式 `merge-tree`）显示本地 main 与 origin/main 合并没有文本冲突——只看了文本，没跑合并后的测试。本处动到的 `schema.prisma` 与 `announcement-attachment.service.ts` 远端也改过：前者是三条迁移（`20261130120000`/`130000`/`150000`），不碰 `AnnouncementAttachment` 段，本处迁移的时间戳 `210000` 排在它们之后。
+- **留给用户**：① 两份定稿快照仍列着已下线的端点（执行中的裁定 5，等一句话）；② 裁定 2「存量非公告类目挂载怎么处置」仍待定（上一批计划核对 ① 给出数量）；③ 生产发版前核对 ③ 必须为 0，migrate 先于换 API 镜像。
