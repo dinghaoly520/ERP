@@ -6,6 +6,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from typing import get_args
 from unittest.mock import patch
 
 import httpx
@@ -33,9 +34,11 @@ from online_ocr import (  # noqa: E402
 
 def setUpModule():
     # 全目录跑时别的测试模块经 main.py 做了 basicConfig(INFO)：本模块每份请求/每步补救都打 INFO，会刷满输出。
-    # httpx 自己也每份请求打一行——discover 先导入全部模块再按序跑，轮到本模块时 test_main 已把它复原，要再压一次
-    for name in ("online_ocr", "httpx"):
-        logging.getLogger(name).setLevel(logging.WARNING)
+    # httpx 自己也每份请求打一行——discover 先导入全部模块再按序跑，轮到本模块时 test_main 已把它复原，要再压一次。
+    # online_ocr 压到 ERROR 而不是 WARNING：有失败的一批有一行告警（F-2），本模块大半用例都在造失败——不压会
+    # 刷满输出。要断言日志的用例自己用 assertLogs 捕获：它自带级别与处理器，不受这里压到的级别影响
+    logging.getLogger("online_ocr").setLevel(logging.ERROR)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def tearDownModule():
@@ -978,6 +981,174 @@ class OnlineClientTest(unittest.TestCase):
             {"shard-0000-0000.pdf": reply(413, text="big")}, 1, shard_max_pages=1)
         self.assertIsNone(result.degrade, "不计降级的失败：没记")
 
+    # ── F-2：失败原因可见化（机器可读的 reason、每批一行告警）；日志不含响应体 ──────────
+
+    def test_failed_entries_carry_a_reason_from_a_closed_set(self):
+        # 每个失败条目带封闭集合 FailureReason 里的 reason（排障按它计数）；HTTP 失败另带 status，
+        # 传输错另带 error（异常类名）。每一种构造失败条目的地方都要归入集合——所以最后核对「全部出现过」
+        seen = set()
+        http_expectations = {
+            429: ("rate_limit", "http_429"), 401: ("unavailable", "http_auth"), 403: ("unavailable", "http_auth"),
+            500: ("unavailable", "http_5xx"), 502: ("unavailable", "http_5xx"), 503: ("unavailable", "http_5xx"),
+            400: ("unavailable", "http_4xx"), 404: ("unavailable", "http_4xx"), 413: ("unavailable", "http_4xx"),
+        }
+        for status, (kind, reason) in http_expectations.items():
+            with self.subTest(status=status):
+                _, result, _ = self._recognize_with_spy(
+                    {"shard-0000-0000.pdf": reply(status, text="err")}, 1, shard_max_pages=1)
+                self.assertEqual([(e["kind"], e["reason"], e["status"]) for e in result.failed],
+                                 [(kind, reason, status)])
+                self.assertNotIn("error", result.failed[0], "HTTP 失败没有异常类名")
+                seen.add(reason)
+
+        transport_errors = {
+            "ConnectError": httpx.ConnectError("[Errno 111] Connection refused"),
+            "ConnectTimeout": httpx.ConnectTimeout("timed out"),
+            "ReadTimeout": httpx.ReadTimeout("read timed out"),
+        }
+        for class_name, exc in transport_errors.items():
+            with self.subTest(transport=class_name):
+                _, result, _ = self._recognize_with_spy(
+                    {"shard-0000-0000.pdf": raises(exc)}, 1, shard_max_pages=1)
+                self.assertEqual([(e["kind"], e["reason"], e["error"]) for e in result.failed],
+                                 [("unavailable", "transport_error", class_name)])
+                self.assertNotIn("status", result.failed[0], "传输错没有 HTTP 状态码")
+        seen.add("transport_error")
+
+        async def hang(request, name):
+            await asyncio.sleep(5)
+
+        _, result, _ = self._recognize_with_spy({"shard-0000-0000.pdf": hang}, 1, shard_max_pages=1, timeout_s=0.05)
+        self.assertEqual([(e["kind"], e["reason"], e["timed_out"]) for e in result.failed],
+                         [("unavailable", "timeout", True)])
+        seen.add("timeout")
+
+        payload_cases = [
+            ({"shard-0000-0000.pdf": reply(200, text="<html>oops</html>")}, 1, "bad_json"),
+            ({"shard-0000-0000.pdf": reply_json([])}, 1, "bad_payload"),
+            ({"shard-0000-0000.pdf": reply_json({"page_count": 1})}, 1, "bad_payload"),  # 没有 pages 键
+            ({"shard-0000-0000.pdf": reply_json({"pages": "nope"})}, 1, "bad_payload"),
+            ({"shard-0000-0000.pdf": reply_json({"pages": [1]})}, 1, "bad_payload"),  # 页条目不是对象
+            ({"shard-0000-0001.pdf": reply_json({"page_count": 2, "pages": [
+                {"index": 0, "text": "a", "finish_reason": "stop"}]})}, 2, "missing_pages"),
+        ]
+        for routes, pages, reason in payload_cases:
+            with self.subTest(reason=reason, pages=pages):
+                _, result, _ = self._recognize_with_spy(routes, pages)
+                self.assertEqual({e["reason"] for e in result.failed}, {reason})
+                seen.add(reason)
+
+        # 档位闸拒发：入口已是 local，整段记一条
+        def to_local(client: OnlineOcrClient) -> None:
+            client.state.record_failure("unavailable")
+            client.state.record_failure("unavailable")
+
+        output, result = self._failing_batch_warning({}, 2, prepare=to_local, shard_max_pages=1)
+        self.assertEqual([(e["kind"], e["reason"]) for e in result.failed], [("unavailable", "gate_local")])
+        seen.add("gate_local")
+        # 入口已是 local：页确实转由本机识别了，同样一行告警（没有「批」，故没有每批 INFO 行）
+        self.assertEqual(len(output), 1, output)
+        for fragment in ("[online-ocr]", "failed=1", "gate_local=1", "degrade=none", "level=local"):
+            self.assertIn(fragment, output[0])
+
+        self.assertEqual(seen, set(get_args(online_ocr.FailureReason)),
+                         "封闭集合里的每一种都在上面出现过；新增构造失败条目的地方必须归入其一")
+
+    def _failing_batch_warning(self, routes: dict, pages: int, prepare=None, **client_kwargs) -> tuple:
+        """识别一批并收集 online_ocr 的 WARNING 行。prepare(client) 可在识别前布置档位。
+        返回 (WARNING 行, 结果)；每批 INFO 行不在其内。"""
+        async def scenario():
+            endpoint = FakeEndpoint(routes)
+            client = make_client(endpoint, **client_kwargs)
+            if prepare is not None:
+                prepare(client)
+            try:
+                with self.assertLogs("online_ocr", level="WARNING") as logs:
+                    result = await client.recognize_pdf(marker_pdf(pages))
+            finally:
+                await client.aclose()
+            return logs.output, result
+
+        return asyncio.run(scenario())
+
+    def test_failed_batch_logs_one_warning_with_counts_per_reason(self):
+        # 一批里一份 413、一份 503：恰好一行 WARN，按 reason 计数两种各 1，行尾是当前档位
+        output, _ = self._failing_batch_warning(
+            {"shard-0000-0000.pdf": reply(413, text="big"),
+             "shard-0001-0001.pdf": reply(503, text="down")}, 3, shard_max_pages=1)
+        self.assertEqual(len(output), 1, output)
+        self.assertIn("[online-ocr]", output[0])
+        for fragment in ("failed=2", "http_4xx=1", "http_5xx=1", "level=degraded"):  # 503 计入降级：full → degraded
+            self.assertIn(fragment, output[0])
+
+    def test_warning_line_adds_statuses_exception_classes_and_missing_page_counts(self):
+        # 计数之外只带排障要用的三类细节：HTTP 状态码、传输错的异常类名、缺页数
+        short = reply_json({"page_count": 2, "pages": [{"index": 0, "text": "a", "finish_reason": "stop"}]})
+        output, _ = self._failing_batch_warning({
+            "shard-0000-0001.pdf": raises(httpx.ConnectError("[Errno 111] Connection refused")),
+            "shard-0002-0003.pdf": raises(httpx.ReadTimeout("read timed out")),
+            "shard-0004-0005.pdf": reply(503, text="down"),
+            "shard-0006-0007.pdf": short,  # 发 2 页只回 1 页
+        }, 8, shard_max_pages=2)
+        self.assertEqual(len(output), 1, output)
+        for fragment in ("failed=4", "transport_error=2[ConnectError,ReadTimeout]", "http_5xx=1[503]",
+                         "missing_pages=1[1页]", "level=degraded"):
+            self.assertIn(fragment, output[0])
+
+    def test_warning_line_counts_each_failed_page_range_once_even_when_not_degrading(self):
+        # 不计降级的失败（缺页 2xx）此前把页交给本机时一行日志都没有；现在同样一行 WARN，档位不动
+        short = reply_json({"page_count": 3, "pages": [
+            {"index": 0, "text": "a", "finish_reason": "stop"},
+            {"index": 2, "text": "c", "finish_reason": "stop"}]})  # 缺中间一页
+        output, _ = self._failing_batch_warning({"shard-0000-0002.pdf": short}, 3)
+        self.assertEqual(len(output), 1, output)
+        for fragment in ("failed=1", "missing_pages=1[1页]", "degrade=none", "level=full"):
+            self.assertIn(fragment, output[0])
+
+    def test_clean_batch_logs_no_warning(self):
+        # 没有失败的一批只有每批 INFO 行：告警只在有失败时出现
+        async def scenario():
+            client = make_client(FakeEndpoint(), shard_max_pages=1)
+            try:
+                with self.assertNoLogs("online_ocr", level="WARNING"):
+                    result = await client.recognize_pdf(marker_pdf(3))
+            finally:
+                await client.aclose()
+            return result
+
+        self.assertEqual(asyncio.run(scenario()).failed, [])
+
+    def test_logs_and_failure_details_never_carry_response_bodies(self):
+        # 哨兵：鉴权失败的服务商错误体、非 JSON 的 2xx 体、畸形 2xx 体里各放一个独一无二的串——这次识别期间
+        # 本模块与 httpx 的全部日志记录里不得出现任何一个；失败条目的 detail 只有状态码
+        sentinels = ("SENTINEL-AUTH-BODY", "SENTINEL-HTML-BODY", "SENTINEL-PAYLOAD-BODY")
+
+        async def scenario():
+            endpoint = FakeEndpoint({
+                "shard-0000-0000.pdf": reply(401, json={"error": {"message": f"bad key {sentinels[0]}"}}),
+                "shard-0001-0001.pdf": reply(200, text=f"<html>{sentinels[1]}</html>"),
+                "shard-0002-0002.pdf": reply_json({"pages": "nope", "echo": sentinels[2]}),
+            })
+            client = make_client(endpoint, shard_max_pages=1)
+            try:
+                with self.assertLogs("online_ocr", level="INFO") as own, \
+                        self.assertLogs("httpx", level="INFO") as transport_logs:
+                    result = await client.recognize_pdf(marker_pdf(3))
+            finally:
+                await client.aclose()
+            return own.output, transport_logs.output, result
+
+        own, transport_logs, result = asyncio.run(scenario())
+        self.assertEqual([e["reason"] for e in result.failed], ["http_auth", "bad_json", "bad_payload"])
+        # 两类行都真的打过：每批一行 INFO、有失败的一批一行告警；httpx 每个请求一行
+        self.assertTrue(any("[online-ocr] batch shards=" in line for line in own), own)
+        self.assertTrue(any("[online-ocr] batch failures" in line for line in own), own)
+        self.assertEqual(len(transport_logs), 3, transport_logs)
+        for sentinel in sentinels:
+            self.assertNotIn(sentinel, "\n".join(own + transport_logs))
+        # 失败详情只有状态码：鉴权失败时服务商的错误体可能带回显的密钥片段
+        self.assertEqual(result.failed[0]["detail"], "HTTP 401")
+
     def test_demotion_to_local_mid_batch_keeps_inflight_and_skips_queued(self):
         # R-9：批内自己的失败要到批结束才记降级，批中降档只可能来自别处（别批上报）——
         # 这里让第 0 份在飞时「另一批结束并上报 unavailable」，考的是闸门：排队的份按新档位走、在飞的不打断
@@ -1017,6 +1188,7 @@ class OnlineClientTest(unittest.TestCase):
         self.assertEqual(failed_ranges(result), [(0, 0, "unavailable"), (2, 2, "unavailable")])
         self.assertIn("500", result.failed[0]["detail"])
         self.assertIn("local", result.failed[1]["detail"])
+        self.assertEqual([f["reason"] for f in result.failed], ["http_5xx", "gate_local"])  # 排队份被闸门拒发：也是一种原因
         self.assertEqual(client.state.inflight, 0)
         # 批结束只记第 0 份的 500 这一次；第 2 份的闸门拒发不另记
         record.assert_called_once_with("unavailable")
@@ -1245,10 +1417,12 @@ class OnlineClientTest(unittest.TestCase):
                   "shard-0002-0002.pdf": reply(500, text="boom")}
         output, client, result = self._recognize_with_info_log(routes, 4)
         self.assertEqual(len(result.failed), 2)
-        self.assertEqual(len(output), 1, output)
+        batch = [line for line in output if "[online-ocr] batch shards=" in line]
+        self.assertEqual(len(batch), 1, output)  # 每批一行 INFO；有失败时另有 F-2 的一行告警，此外没有别的
+        self.assertEqual(len(output), 2, output)
         # 同批既有 429 又有 5xx：记的是 unavailable（降得深），档位停在 degraded（一批只记一次）
         for fragment in ("shards=4", "在线份数", "pages=2", "failed=2", "degrade=unavailable", "level=degraded"):
-            self.assertIn(fragment, output[0])
+            self.assertIn(fragment, batch[0])
 
     # ── Task 3 §5 第 5 项：连接阶段单独超时 ───────────────────────────────────────
 
@@ -1556,6 +1730,51 @@ class RemediateTest(unittest.TestCase):
         with self.assertLogs("online_ocr", level="WARNING"):
             result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=REPEAT_LOOP * 4))
         self.assertIsNone(result)
+
+    # ── F-2：补救路径的日志不含响应体 ─────────────────────────────────────────────
+
+    def test_remediation_logs_non_2xx_as_status_only_with_retry_after_seconds_for_429(self):
+        # 非 2xx 只记 HTTP 状态码（429 另记 Retry-After 的秒数）——不记响应体：鉴权失败时是服务商的错误体，
+        # 可能带回显的密钥片段
+        cases = [({"Retry-After": "3"}, "HTTP 429, Retry-After=3s"),
+                 ({}, "HTTP 429, Retry-After=-"),  # 没给
+                 ({"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}, "HTTP 429, Retry-After=-")]  # 不是秒数
+        for headers, expected in cases:
+            with self.subTest(headers=headers):
+                endpoint = FakeEndpoint({"page-0007.pdf": reply(429, headers=headers, text="SENTINEL-RATE-LIMIT-BODY"),
+                                         "page-0007.png": reply_page("图片结果", "stop")})
+                with self.assertLogs("online_ocr", level="INFO") as logs:
+                    result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
+                self.assertIn(f"rich_layout resend failed ({expected})", logs.output[0], logs.output)
+                self.assertNotIn("SENTINEL", "\n".join(logs.output))
+        endpoint = FakeEndpoint({"page-0007.pdf": reply(401, json={"error": {"message": "SENTINEL-AUTH-BODY"}}),
+                                 "page-0007.png": reply_page("图片结果", "stop")})
+        with self.assertLogs("online_ocr", level="INFO") as logs:
+            result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
+        self.assertIn("rich_layout resend failed (HTTP 401)", logs.output[0], logs.output)
+        self.assertNotIn("SENTINEL", "\n".join(logs.output))
+
+    def test_remediation_logs_malformed_2xx_as_payload_shape_only(self):
+        # 畸形 2xx 只记载荷的形状（类型名、键在不在），不记内容——识别响应体里可能就是页文本
+        shapes = [
+            (reply(200, text="<html>SENTINEL-HTML-BODY</html>"), "not JSON"),
+            (reply_json(["SENTINEL-LIST-BODY"]), "payload is list"),
+            (reply_json({"echo": "SENTINEL-NO-PAGES"}), "pages missing"),
+            (reply_json({"pages": "SENTINEL-PAGES-STRING"}), "pages is str"),
+            (reply_json({"pages": []}), "pages is empty"),
+            (reply_json({"pages": [7]}), "pages[0] is int"),
+            (reply_json({"pages": [{"index": 0, "text": 123}]}), "pages[0].text is int"),
+        ]
+        for route, shape in shapes:
+            with self.subTest(shape=shape):
+                endpoint = FakeEndpoint({"page-0007.pdf": route, "page-0007.png": reply_page("图片结果", "stop")})
+                with self.assertLogs("online_ocr", level="INFO") as logs:
+                    result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
+                self.assertEqual(result["remediation"], "png")
+                malformed = [line for line in logs.output if "malformed response" in line]
+                self.assertEqual(len(malformed), 1, logs.output)
+                self.assertIn(f"rich_layout malformed response ({shape})", malformed[0])
+                self.assertNotIn("SENTINEL", "\n".join(logs.output))
 
 
 if __name__ == "__main__":

@@ -17,6 +17,10 @@
 - 一次请求至多记一次 unavailable（R-46）：main.py 给同一请求的补发一轮传 record_unavailable=False——
   第一轮已记过就不再记（rate_limit 重复记无害，照记）。于是「连续两次」= 连续两个请求；不这样的话，
   拒连、5xx 这类快速失败会在一秒内连记两次，一次抖动就把档位打到 local。
+- 失败原因可见：每个失败条目带机器可读的 reason（FailureReason 封闭集合；HTTP 失败另带 status、传输错另带
+  error=异常类名），detail 只写状态码/种类。有失败的一批在每批 INFO 行之后补一行 WARNING，按 reason 计数
+  （`[online-ocr] batch failures …`）。日志与条目都不带响应体——鉴权失败时服务商的错误体会回显密钥片段，
+  畸形 2xx 的响应体可能就是页文本。
 - 升档：DegradeState.try_recover——冷却期满（距最近一次失败/升档 ≥ 生效冷却）且在飞清零才升一档；
   升档后窗口内又失败退回原档重计时，连续 3 次升档失败生效冷却翻倍（5→10→20 分钟封顶）。
 - 复读页补救链 remediate_length_page：rich_layout_recognition 单页重发 → 200 DPI PNG 单页重发 →
@@ -62,6 +66,20 @@ BACKOFF_MAX_DOUBLINGS = 2
 
 Level = Literal["full", "degraded", "local"]
 FailureKind = Literal["rate_limit", "unavailable"]
+# 失败条目的机器可读原因（封闭集合）。kind 只分降级语义；排障要的分因（密钥无效 / 出口被拦 / 端点 5xx / 份超体积 /
+# 缺页 / 档位拒发）靠 reason。新增构造失败条目的地方必须归入其一——test_online_ocr 有用例核对每一种都出现过。
+FailureReason = Literal[
+    "http_429",         # 429 限流
+    "http_auth",        # 401 / 403：密钥无效或无权限
+    "http_5xx",         # 端点服务端错误
+    "http_4xx",         # 其它 4xx：份超体积（413）、请求有误等——调用方的问题
+    "transport_error",  # 连接被拒 / 断开 / 读超时等传输错（另带 error = 异常类名）
+    "timeout",          # 等满单份总超时（另带 timed_out=True）
+    "missing_pages",    # 2xx 却少页
+    "bad_json",         # 2xx 但不是合法 JSON（网关 / WAF 替换页等）
+    "bad_payload",      # 2xx 的 JSON 里没有 pages 列表
+    "gate_local",       # 档位已是 local，整段 / 本份没有发出
+]
 
 
 # ── 降级状态 ────────────────────────────────────────────────────────────────────
@@ -192,8 +210,9 @@ class RecognizeResult:
     """一次 recognize_pdf 的结果。
 
     pages：成功页 [{page, text, finish_reason}]，按页号升序；page 是文档页号 = page_offset + 份内 index。
-    failed：失败区间 [{first, last, kind, detail, ...}]，first/last 是该区间覆盖的文档页号（闭区间）——
-    2xx 却少页时按连续缺页段合并，故一条不一定是一整份。调用方补缺页用的两个附加字段（R-16）：
+    failed：失败区间 [{first, last, kind, reason, detail, ...}]，first/last 是该区间覆盖的文档页号（闭区间）——
+    2xx 却少页时按连续缺页段合并，故一条不一定是一整份。kind 是降级语义，reason 是具体原因（FailureReason）；
+    HTTP 失败另带 status，传输错另带 error（异常类名）。调用方补缺页用的两个附加字段（R-16）：
     kind == 'rate_limit' 的条目带 retry_after（Retry-After 是纯数字时为其秒数 float，缺失/HTTP-Date 为 None）；
     等满单份总超时的条目带 timed_out=True（补发无益，调用方直接落本机）；连接阶段超时（ConnectTimeout）
     与其它传输错误一样不带。
@@ -207,8 +226,24 @@ class RecognizeResult:
     degrade: Optional[str] = None
 
 
-def _failure(first: int, last: int, kind: str, detail: str) -> dict:
-    return {"first": first, "last": last, "kind": kind, "detail": detail}
+def _failure(first: int, last: int, kind: str, reason: FailureReason, detail: str,
+             status: Optional[int] = None) -> dict:
+    """失败条目。detail 是给人看的说明，只写状态码 / 种类——不写响应体（鉴权失败时服务商会回显密钥片段）。"""
+    entry = {"first": first, "last": last, "kind": kind, "reason": reason, "detail": detail}
+    if status is not None:
+        entry["status"] = status
+    return entry
+
+
+def _http_reason(status: int) -> FailureReason:
+    """HTTP 状态码 → 失败原因（非 2xx 才调用）。"""
+    if status == 429:
+        return "http_429"
+    if status in (401, 403):
+        return "http_auth"
+    if status >= 500:
+        return "http_5xx"
+    return "http_4xx"
 
 
 def _retry_after_seconds(value: Optional[str]) -> Optional[float]:
@@ -429,10 +464,10 @@ class OnlineOcrClient:
             if total == 0:
                 return RecognizeResult([], [])
             if self.state.effective_concurrency() <= 0:
-                return RecognizeResult([], [
-                    _failure(page_offset, page_offset + total - 1, "unavailable",
-                             "在线档位为 local（已回落本机），整段未向在线端点发送"),
-                ])
+                entry = _failure(page_offset, page_offset + total - 1, "unavailable", "gate_local",
+                                 "在线档位为 local（已回落本机），整段未向在线端点发送")
+                self._log_failures([entry], None)
+                return RecognizeResult([], [entry])
             # 切分是同步 CPU 操作（insert_pdf + tobytes）。PyMuPDF 非线程安全，本服务全部 PyMuPDF
             # 调用都在事件循环线程上（main.py 亦然），故不下放 executor。
             shards = _split_doc(doc, self.shard_max_mb, self.shard_max_pages)
@@ -464,10 +499,25 @@ class OnlineOcrClient:
         logger.info("[online-ocr] batch shards=%d(在线份数) pages=%d failed=%d degrade=%s level=%s elapsed=%.1fs",
                     len(shards), len(pages), len(failed), recorded_kind or "none", self.state.level,
                     time.monotonic() - started)
+        if failed:
+            self._log_failures(failed, recorded_kind)
         if unexpected is not None:
             raise unexpected
         pages.sort(key=lambda page: page["page"])  # 各份乱序返回，按文档页号归位
         return RecognizeResult(pages, failed, degrade=recorded_kind)
+
+    def _log_failures(self, failed: list, recorded_kind: Optional[str]) -> None:
+        """有失败的一批补一行告警：失败条数、按 reason 的计数、本批记下的降级种类、当前档位。
+
+        计数之外只带排障要用的三类细节（HTTP 状态码、传输错的异常类名、缺页的页数）。不带响应体——鉴权失败时
+        服务商的错误体会回显密钥片段；也不带页文本、请求头。
+        """
+        parts = []
+        for reason in sorted({entry["reason"] for entry in failed}):
+            entries = [entry for entry in failed if entry["reason"] == reason]
+            parts.append(f"{reason}={len(entries)}{_reason_detail(entries)}")
+        logger.warning("[online-ocr] batch failures failed=%d %s degrade=%s level=%s",
+                       len(failed), " ".join(parts), recorded_kind or "none", self.state.level)
 
     def _record_batch_failure(self, degrade_kinds: set, record_unavailable: bool) -> Optional[str]:
         """R-9：降级按批记、批结束记、至多一次（unavailable 降得深，二者都有时记它）。返回本批记下的种类，没记为 None。
@@ -485,7 +535,8 @@ class OnlineOcrClient:
     async def _upload_shard(self, data: bytes, first: int, last: int) -> tuple[list[dict], list[dict], Optional[str]]:
         # 取额度即计在飞（begin_upload）；额度为 0（local）时不发请求——档位已 local，此失败不计入降级
         if not await self._gate.acquire():
-            return [], [_failure(first, last, "unavailable", "在线档位降为 local（回落本机），本份未发送")], None
+            return [], [_failure(first, last, "unavailable", "gate_local",
+                                 "在线档位降为 local（回落本机），本份未发送")], None
         try:
             return await self._send_shard(data, first, last)
         finally:
@@ -497,24 +548,28 @@ class OnlineOcrClient:
         try:
             response = await self._post_ocr(OCR_PURPOSE, filename, data, "application/pdf")
         except asyncio.TimeoutError:
-            return self._endpoint_failure(first, last, "unavailable", f"单份上传超时（>{self._timeout_s:g}s）",
-                                          timed_out=True)
+            return self._endpoint_failure(first, last, "unavailable", "timeout",
+                                          f"单份上传超时（>{self._timeout_s:g}s）", timed_out=True)
         except httpx.HTTPError as exc:
-            return self._endpoint_failure(first, last, "unavailable",
-                                          f"传输错误 {type(exc).__name__}: {exc}".rstrip())
+            return self._endpoint_failure(first, last, "unavailable", "transport_error",
+                                          f"传输错误 {type(exc).__name__}: {exc}".rstrip(),
+                                          error=type(exc).__name__)
 
+        # detail 只写状态码（429 附 Retry-After 原值），不带响应体
         status = response.status_code
+        reason = _http_reason(status)
+        detail = f"HTTP {status}"
         if status == 429:
             retry_after = response.headers.get("Retry-After")
-            detail = _describe(response) + (f"（Retry-After={retry_after}）" if retry_after else "")
-            return self._endpoint_failure(first, last, "rate_limit", detail,
-                                          retry_after=_retry_after_seconds(retry_after))
+            return self._endpoint_failure(first, last, "rate_limit", reason,
+                                          detail + (f"（Retry-After={retry_after}）" if retry_after else ""),
+                                          status=status, retry_after=_retry_after_seconds(retry_after))
         if status in (401, 403) or status >= 500:
-            return self._endpoint_failure(first, last, "unavailable", _describe(response))
+            return self._endpoint_failure(first, last, "unavailable", reason, detail, status=status)
         if not 200 <= status < 300:
             # 其它 4xx（400 多了字段 / 413 份超体积 等）：请求本身有误，是调用方的 bug，
             # 不是「端点不可用」的证据——记失败但不计入降级。鉴权失败/5xx/传输错才计入。
-            return [], [_failure(first, last, "unavailable", _describe(response))], None
+            return [], [_failure(first, last, "unavailable", reason, detail, status=status)], None
         pages, failed = self._parse_response(response, first, last)
         return pages, failed, None
 
@@ -522,10 +577,10 @@ class OnlineOcrClient:
         try:
             payload = response.json()
         except ValueError:
-            return [], [_failure(first, last, "unavailable", "响应不是合法 JSON")]
+            return [], [_failure(first, last, "unavailable", "bad_json", "响应不是合法 JSON")]
         entries = payload.get("pages") if isinstance(payload, dict) else None
         if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
-            return [], [_failure(first, last, "unavailable", "响应缺少 pages 列表")]
+            return [], [_failure(first, last, "unavailable", "bad_payload", "响应缺少 pages 列表")]
 
         count = last - first + 1
         pages: list[dict] = []
@@ -548,17 +603,17 @@ class OnlineOcrClient:
         # 2xx 却少页：端点有响应、不算不可用（不计入降级），但缺的页必须报出来交调用方补，不得静默丢
         missing = [i for i in range(count) if i not in returned]
         failed = [
-            _failure(first + run_first, first + run_last, "unavailable",
+            _failure(first + run_first, first + run_last, "unavailable", "missing_pages",
                      f"响应缺页（本份 {count} 页仅回 {len(returned)} 页）")
             for run_first, run_last in _runs(missing)
         ]
         return pages, failed
 
-    def _endpoint_failure(self, first: int, last: int, kind: str, detail: str,
+    def _endpoint_failure(self, first: int, last: int, kind: str, reason: FailureReason, detail: str,
                           **fields) -> tuple[list[dict], list[dict], str]:
         """端点不健康的证据（传输错/超时/429/5xx/鉴权失败）：带上种类返回，由 recognize_pdf 按批汇总记一次（R-9）。
-        fields 是并入失败条目的附加字段（429 的 retry_after、超时的 timed_out）。"""
-        entry = _failure(first, last, kind, detail)
+        fields 是并入失败条目的附加字段（status、429 的 retry_after、超时的 timed_out、传输错的 error）。"""
+        entry = _failure(first, last, kind, reason, detail)
         entry.update(fields)
         return [], [entry], kind
 
@@ -574,10 +629,18 @@ def _runs(indices: list[int]) -> list[tuple]:
     return [(first, last) for first, last in runs]
 
 
-def _describe(response: httpx.Response, limit: int = 200) -> str:
-    """失败详情：状态码 + 响应体摘录（nginx/WAF 错误页、端点 JSON 错误均可见）。"""
-    excerpt = " ".join(response.text.split())[:limit]
-    return f"HTTP {response.status_code} {excerpt}".rstrip()
+def _reason_detail(entries: list) -> str:
+    """告警行里同一原因各条目的方括号细节（空串 = 没有）：HTTP 失败列状态码、传输错列异常类名（按出现顺序
+    去重），缺页给缺的页数。只有这些——不带响应体。entries 是同一 reason 的条目。"""
+    if all("status" in entry for entry in entries):
+        values = (entry["status"] for entry in entries)
+    elif all("error" in entry for entry in entries):
+        values = (entry["error"] for entry in entries)
+    elif entries[0]["reason"] == "missing_pages":
+        return f"[{sum(entry['last'] - entry['first'] + 1 for entry in entries)}页]"
+    else:
+        return ""
+    return "[" + ",".join(dict.fromkeys(str(value) for value in values)) + "]"
 
 
 # ── 复读页补救 ──────────────────────────────────────────────────────────────────
@@ -642,19 +705,36 @@ def _render_page_png(page_pdf_bytes: bytes, dpi: int = REMEDIATE_PNG_DPI) -> byt
         doc.close()
 
 
-def _single_page_text(response: httpx.Response) -> Optional[tuple[str, Optional[str]]]:
-    """从单页上传的 2xx 响应取 (text, finish_reason)；响应畸形返回 None。"""
+def _parse_single_page(response: httpx.Response) -> tuple[Optional[tuple[str, Optional[str]]], str]:
+    """从单页上传的 2xx 响应取 (页结果, 形状说明)。页结果 = (text, finish_reason)，响应畸形为 None——此时形状说明
+    指出是哪里不对：只有类型名与键名，供日志使用，不带载荷内容（识别响应体可能就是页文本）。"""
     try:
         payload = response.json()
     except ValueError:
-        return None
-    entries = payload.get("pages") if isinstance(payload, dict) else None
-    if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
-        return None
+        return None, "not JSON"
+    if not isinstance(payload, dict):
+        return None, f"payload is {type(payload).__name__}"
+    if "pages" not in payload:
+        return None, "pages missing"
+    entries = payload["pages"]
+    if not isinstance(entries, list):
+        return None, f"pages is {type(entries).__name__}"
+    if not entries:
+        return None, "pages is empty"
+    if not isinstance(entries[0], dict):
+        return None, f"pages[0] is {type(entries[0]).__name__}"
     text = entries[0].get("text")
     if not isinstance(text, (str, type(None))):
-        return None  # 页文本不是字符串（数字/列表…）：与畸形响应同待
-    return ("" if text is None else text), entries[0].get("finish_reason")
+        return None, f"pages[0].text is {type(text).__name__}"  # 页文本不是字符串（数字/列表…）：与畸形响应同待
+    return ("" if text is None else text, entries[0].get("finish_reason")), ""
+
+
+def _retry_after_label(status: int, value: Optional[str]) -> str:
+    """补救日志里 429 的 Retry-After 附注：纯数字 → 秒数，没给或不是纯数字 → '-'；非 429 为空串。"""
+    if status != 429:
+        return ""
+    seconds = _retry_after_seconds(value)
+    return ", Retry-After=-" if seconds is None else f", Retry-After={seconds:g}s"
 
 
 async def _remediate_resend(client: OnlineOcrClient, filename: str, data: bytes, content_type: str,
@@ -668,12 +748,16 @@ async def _remediate_resend(client: OnlineOcrClient, filename: str, data: bytes,
         logger.info("remediate page=%s: %s resend failed (%s: %s)", page_no, step, type(exc).__name__,
                     str(exc).rstrip() or "-")
         return None
-    if not 200 <= response.status_code < 300:
-        logger.info("remediate page=%s: %s resend failed (%s)", page_no, step, _describe(response))
+    status = response.status_code
+    if not 200 <= status < 300:
+        # 只记状态码（429 另记 Retry-After 的秒数），不记响应体：鉴权失败时是服务商的错误体，可能带回显的密钥片段
+        logger.info("remediate page=%s: %s resend failed (HTTP %d%s)", page_no, step, status,
+                    _retry_after_label(status, response.headers.get("Retry-After")))
         return None
-    parsed = _single_page_text(response)
+    parsed, shape = _parse_single_page(response)
     if parsed is None:
-        logger.info("remediate page=%s: %s malformed response (%s)", page_no, step, _describe(response))
+        # 畸形 2xx 只记载荷形状：识别响应体可能就是页文本
+        logger.info("remediate page=%s: %s malformed response (%s)", page_no, step, shape)
         return None
     text, finish_reason = parsed
     if purpose == LAYOUT_PURPOSE:

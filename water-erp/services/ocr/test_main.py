@@ -42,9 +42,11 @@ from test_online_ocr import (
 
 def setUpModule():
     # 本模块导入 main.py 时做了 logging.basicConfig(INFO)（现状，不为此改 main.py）：在线用例经 MockTransport，
-    # httpx 每次请求、在线客户端与编排各自的 INFO 行都会进测试输出——测试期间压到 WARNING，模块结束后复原
-    for name in ("httpx", "online_ocr", "main"):
+    # httpx 每次请求、在线客户端与编排各自的 INFO 行都会进测试输出——测试期间压到 WARNING，模块结束后复原。
+    # online_ocr 压到 ERROR：有失败的一批有一行告警（F-2），造失败的在线用例不捕获它，会进测试输出
+    for name in ("httpx", "main"):
         logging.getLogger(name).setLevel(logging.WARNING)
+    logging.getLogger("online_ocr").setLevel(logging.ERROR)
 
 
 def tearDownModule():
@@ -1101,6 +1103,53 @@ class OnlineBranchTest(_OnlineTestCase):
 
         self.assertEqual(self.run_async(scenario()), 0)
         self.assertEqual(local.calls, [])
+
+    # ── 日志不含响应体（终审 F-2）────────────────────────────────────────────────
+
+    def test_no_log_line_during_an_online_request_carries_a_response_body(self):
+        # 哨兵：主批的 413 HTML 体、补救重发的 401 错误体、补救重发的畸形 2xx 体里各放一个独一无二的串——
+        # 这次 /ocr 请求期间 main / online_ocr / httpx 三个记录器的全部日志记录里不得出现任何一个
+        sentinels = ("SENTINEL-413-BODY", "SENTINEL-401-BODY", "SENTINEL-MALFORMED-BODY")
+        hits = {"n": 0}
+
+        async def too_big_once(request, name):
+            # 单页补发的文件名与第一轮相同（按页号起名）：按调用次数分路——第一次 413，补发成功
+            hits["n"] += 1
+            if hits["n"] == 1:
+                return httpx.Response(413, text=f"<html>{sentinels[0]}</html>")
+            return await ok_from_upload(request, name)
+
+        async def scenario():
+            endpoint = FakeEndpoint({
+                "shard-0001-0001.pdf": reply_page(PREFIX + REPEAT_LOOP * 3, "length"),  # 复读页 → 进补救
+                "shard-0002-0002.pdf": too_big_once,  # 不计降级的失败
+                "page-0001.pdf": reply(401, json={"error": {"message": f"bad key {sentinels[1]}"}}),
+                "page-0001.png": reply(200, text=f"<html>{sentinels[2]}</html>"),
+            })
+            self.install_client(endpoint, shard_max_pages=1)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), \
+                    self.assertLogs("main", level="INFO") as main_logs, \
+                    self.assertLogs("online_ocr", level="INFO") as client_logs, \
+                    self.assertLogs("httpx", level="INFO") as transport_logs:
+                body = await self.ocr(marker_pdf(2))
+            return body, endpoint, local, main_logs.output, client_logs.output, transport_logs.output
+
+        body, endpoint, local, main_logs, client_logs, transport_logs = self.run_async(scenario())
+        # 布置自证：主批一份复读、一份 413 后补发成功；复读页两次重发都不成，交本机
+        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "shard-0002-0002.pdf", "shard-0002-0002.pdf",
+                                            "page-0001.pdf", "page-0001.png"])
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "LOCAL-0"), (2, "shard-0002-0002.pdf#p0")])
+        # 三类日志都真的打过：汇总行、每批告警（只有第一轮有失败）、补救行、httpx 每请求一行
+        self.assertTrue(any("[online-ocr] engine=" in line for line in main_logs), main_logs)
+        warning = [line for line in client_logs if "[online-ocr] batch failures" in line]
+        self.assertEqual(len(warning), 1, client_logs)
+        self.assertIn("http_4xx=1[413]", warning[0])
+        self.assertTrue(any("remediate page=1" in line for line in client_logs), client_logs)
+        self.assertEqual(len(transport_logs), len(endpoint.requests))
+        for sentinel in sentinels:
+            self.assertNotIn(sentinel, "\n".join(main_logs + client_logs + transport_logs))
 
     # ── /health、单例客户端、不持锁、engine 表单参数 ───────────────────────────────
 
