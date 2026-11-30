@@ -61,12 +61,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     // 浏览器页面导航（门户里的下载、预览直链）出错：回一页能读的中文说明，而不是原始 JSON。
     // 接口调用（fetch / XHR）的 Accept 不含 text/html，照常回 JSON——两者靠 Accept 区分，
-    // 判定规则与页面在 @water-erp/config 的 error-page（门户代理回源失败时用的是同一页）
+    // 判定规则与页面在 @water-erp/config 的 error-page（门户代理回源失败时用的是同一页）。
+    // 「返回门户首页」按 Host 拼到门户根：域名部署时门户子域带 Cookie 才有效，指向 API 自身域名反而点不动。
     if (wantsHtmlPage(request.method, request.headers.accept)) {
+      const host = request.headers.host;
+      const homeHref = host && /^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host) ? `//${host}/` : '/';
       response
         .status(described.status)
         .type('html')
-        .send(renderErrorPage({ status: described.status, message: described.message }));
+        .send(renderErrorPage({ status: described.status, message: described.message, homeHref }));
       return;
     }
 

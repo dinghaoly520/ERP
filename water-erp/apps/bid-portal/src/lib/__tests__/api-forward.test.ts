@@ -189,6 +189,8 @@ test("后端连不上、点开的是直链：回一页中文说明，说法与�
   const page = await res.text();
   assert.match(page, /后端连接失败：后端服务未启动或不可达，请稍后重试或联系管理员/);
   assert.doesNotMatch(page, /statusCode|PROXY_ERROR|ECONNREFUSED|127\.0\.0\.1|<script\b/);
+  assert.match(page, /智慧水发/);
+  assert.match(page, /返回门户首页/);
 });
 
 test("连上了但传输中断等其余失败：回中性的一句，不把中断说成后端没启动", async (t) => {

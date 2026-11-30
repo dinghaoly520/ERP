@@ -118,6 +118,7 @@ test("点开直链时后端连不上：回一页中文说明，不是 JSON；说
   assert.match(page, /未启动或不可达/, "页面上的说明应与接口调用拿到的一致");
   assert.doesNotMatch(page, /statusCode|PROXY_ERROR|ECONNREFUSED|127\.0\.0\.1/, "不带 JSON 字段、错误码、原始报错与内部地址");
   assert.doesNotMatch(page, /<script\b/, "页面不执行脚本");
+  assert.match(page, /智慧水发/, "页面带门户品牌落款");
 });
 
 test("点开直链时后端迟迟不回包（代理计时器到点）：同样回一页中文说明", async (t) => {

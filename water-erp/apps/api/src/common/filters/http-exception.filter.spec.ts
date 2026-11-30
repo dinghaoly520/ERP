@@ -360,6 +360,23 @@ describe('HttpExceptionFilter — 浏览器导航请求出错时回中文页面'
     expect(page).not.toContain('/api/archive');
   });
 
+  it('页面带门户品牌样式：品牌落款、回首页链接，仍不带脚本与外链资源', () => {
+    const host = makeHost({ headers: { accept: NAV_ACCEPT } });
+    filter.catch(new NotFoundException(), host);
+    const page = pageOf(host);
+    expect(page).toContain('智慧水发');
+    expect(page).toContain('返回门户首页');
+    expect(page).toContain('class="error-card"');
+    expect(page).toContain('href="/"');
+    expect(page).not.toMatch(/<(script|img|link|iframe|form)\b/i);
+  });
+
+  it('经门户反代（带 Host 头）时：回首页链接指向门户自身', () => {
+    const host = makeHost({ headers: { accept: NAV_ACCEPT, host: 'supplier-ssyc.scsfjt.com' } });
+    filter.catch(new NotFoundException(), host);
+    expect(pageOf(host)).toContain('href="//supplier-ssyc.scsfjt.com/"');
+  });
+
   it('说明里带 HTML 特殊字符时先转义再进页面', () => {
     const host = makeHost({ headers: { accept: NAV_ACCEPT } });
     filter.catch(new BadRequestException({ code: 'X', error: '名称 <img src=x onerror=alert(1)> «已有» & 不能为空' }), host);
