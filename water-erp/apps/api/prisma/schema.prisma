@@ -3737,6 +3737,53 @@ model PlatformPushLog {
   @@index([itemType])
 }
 
+/// 国资监管数据发布快照（2026-11-30）：发布=弹窗当前三张表整版落库，对外接口恒返回最新版本
+model SasacPublishedSnapshot {
+  id              String   @id @default(cuid())
+  scopeKey        String // 发布范围：'ALL'=全部公司，否则 companyId
+  version         Int // 范围内自增
+  projects        Json // 采购项目行（19 列）
+  suppliers       Json // 供应商行（7 列）
+  orgTree         Json // 组织结构树行（4 列；本次恒 []）
+  incompleteCount Int // 发布时未完备项数（确认发布时 >0）
+  publishedById   String?
+  publishedByName String? // 操作人显示名快照
+  publishedAt     DateTime @default(now())
+
+  @@unique([scopeKey, version])
+  @@index([publishedAt])
+  @@map("sasac_published_snapshots")
+}
+
+/// 国资监管对外提取接口凭证：AppSecret 密文落库（sealPii），仅生成时明文返回一次
+model SasacOpenCredential {
+  id           String    @id @default(cuid())
+  appKey       String    @unique // 24 位随机 hex
+  appSecretEnc String // sm1: 密文
+  createdAt    DateTime  @default(now())
+  createdBy    String?
+  lastUsedAt   DateTime?
+
+  @@map("sasac_open_credentials")
+}
+
+/// 国资监管对外提取访问日志：每次请求（含鉴权失败）一条，保留 180 天
+model SasacOpenAccessLog {
+  id         String   @id @default(cuid())
+  appKey     String
+  ip         String?
+  method     String
+  path       String
+  version    Int?
+  rowCount   Int?
+  statusCode Int
+  durationMs Int
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("sasac_open_access_logs")
+}
+
 /// A-102：保证金到账台账（资金级登记——缴纳人/金额/到账时间/收款账户/支付形式；一家一条幂等）
 model BidBondLedger {
   id           String     @id @default(cuid())
