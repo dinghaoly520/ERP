@@ -1,6 +1,6 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
+import { Job, Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -8,6 +8,7 @@ import { OcrService } from '../local-ai/ocr.service';
 import { QUEUE_NAMES } from '../ai-bid-analysis/queues/queue.module';
 import { dayKey, METRICS_KEYS, minuteKey } from '../metrics/metrics-keys.util';
 import { readWorkerHeartbeat } from '../metrics/worker-heartbeat.util';
+import { logRowLabel, routeSubjectLabel } from '../logging/action-labels';
 
 export type QueueSnapshot = {
   waiting: number; active: number; failed: number;
@@ -24,8 +25,9 @@ export type HealthReport = {
     ocr: { ok: boolean; upCount: number; total: number; replicas: Array<{ url: string; ok: boolean; latencyMs: number }> };
   };
   api24h: { total: number; errors: number; errorRate: number; p95ms: number; series: Array<{ hour: string; total: number; errors: number }> };
-  topErrors: Array<{ method: string; route: string; count: number; lastAt: string | null }>;
-  topSlow: Array<{ method: string; path: string; count: number; p95ms: number; maxMs: number }>;
+  /** label：这条路由「是哪个功能在做什么」的中文说法；看不出是哪个功能时为 null（2026-11-30 文案裁定） */
+  topErrors: Array<{ method: string; route: string; count: number; lastAt: string | null; label: string | null }>;
+  topSlow: Array<{ method: string; path: string; count: number; p95ms: number; maxMs: number; label: string | null }>;
   queues: { tenderProcessing: QueueSnapshot | null; bidderProcessing: QueueSnapshot | null };
   worker: { alive: boolean; count: number; lastBeatAgoSec: number | null };
 };
@@ -42,6 +44,7 @@ export class HealthAggregateService {
     @InjectQueue(QUEUE_NAMES.TENDER_PROCESSING) private readonly tenderQueue: Queue,
     @InjectQueue(QUEUE_NAMES.BIDDER_PROCESSING) private readonly bidderQueue: Queue,
   ) {}
+  private readonly logger = new Logger(HealthAggregateService.name);
 
   private async timed<T>(fn: () => Promise<T>): Promise<{ ok: boolean; latencyMs: number; error?: string; value?: T }> {
     const t0 = Date.now();
@@ -106,26 +109,32 @@ export class HealthAggregateService {
     return Object.entries(errCounts)
       .map(([field, count]) => {
         const sp = field.indexOf(' ');
-        return { method: field.slice(0, sp), route: field.slice(sp + 1), count: Number(count) || 0, lastAt: lastAt[field] ?? null };
+        const method = field.slice(0, sp);
+        const route = field.slice(sp + 1);
+        return { method, route, count: Number(count) || 0, lastAt: lastAt[field] ?? null, label: routeSubjectLabel(method, route) ?? null };
       })
       .sort((a, b) => b.count - a.count)
       .slice(0, 8);
   }
 
   private async topSlow() {
-    return this.prisma.$queryRaw<HealthReport['topSlow']>`
+    // 同一实际路径的请求共用一个路由模式，取出来才能对上中文动作名（老行没有 meta，取到 null）
+    const rows = await this.prisma.$queryRaw<Array<{ method: string; path: string; count: number; p95ms: number; maxMs: number; routePattern: string | null }>>`
       SELECT "method", "path", COUNT(*)::int AS "count",
              COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY "durationMs"), 0)::int AS "p95ms",
-             MAX("durationMs")::int AS "maxMs"
+             MAX("durationMs")::int AS "maxMs",
+             MAX("meta"->>'route') AS "routePattern"
       FROM "OperationLog" WHERE "createdAt" > now() - interval '24 hours'
-      GROUP BY "method", "path" ORDER BY "p95ms" DESC LIMIT 8`.catch(() => [] as HealthReport['topSlow']);
+      GROUP BY "method", "path" ORDER BY "p95ms" DESC LIMIT 8`.catch(() => [] as Array<{ method: string; path: string; count: number; p95ms: number; maxMs: number; routePattern: string | null }>);
+    return rows.map(({ routePattern, ...row }) => ({ ...row, label: logRowLabel(row.method, row.path, { route: routePattern }) }));
   }
 
   private async queueSnapshot(q: Queue): Promise<QueueSnapshot | null> {
     try {
       const counts = await q.getJobCounts('waiting', 'active', 'failed');
-      const completed = await q.getJobs('completed', 0, 4);
-      const failed = await q.getJobs('failed', 0, 9);
+      // 清单里可能有空位（任务编号还在、任务记录已不在）——跳过，不让一条残留把整类任务的情况拖成「读不到」
+      const completed = (await q.getJobs('completed', 0, 4)).filter((j): j is Job => j != null);
+      const failed = (await q.getJobs('failed', 0, 9)).filter((j): j is Job => j != null);
       const lastFinishedMs = Math.max(0, ...completed.map((j) => j.finishedOn ?? 0));
       return {
         waiting: counts.waiting ?? 0, active: counts.active ?? 0, failed: counts.failed ?? 0,
@@ -137,7 +146,11 @@ export class HealthAggregateService {
           attempts: j.attemptsMade ?? 0,
         })),
       };
-    } catch { return null; }
+    } catch (e) {
+      // 页面上只显示「任务情况暂时读不到」；读不到的原因（连接断了、任务记录损坏）只进日志，给维护人员排查用
+      this.logger.warn(`分析任务情况读取失败（${q.name}）：${(e as Error).message}`);
+      return null;
+    }
   }
 
   async read(): Promise<HealthReport> {
@@ -190,13 +203,14 @@ export class HealthAggregateService {
   private queueByName(name: string): Queue {
     if (name === 'tender') return this.tenderQueue;
     if (name === 'bidder') return this.bidderQueue;
-    throw new BadRequestException({ error: '未知队列', code: 'UNKNOWN_QUEUE' });
+    throw new BadRequestException({ error: '没有这种类型的分析任务', code: 'UNKNOWN_QUEUE' });
   }
 
   /** 重试失败任务：单次至多最新 500 个；重试失败计入 skipped */
   async retryFailed(name: string): Promise<{ retried: number; skipped: number }> {
     const q = this.queueByName(name);
-    const jobs = await q.getJobs('failed', 0, 499);
+    // 空位（任务记录已不在）不是「无法重试」的任务，不计入 skipped
+    const jobs = (await q.getJobs('failed', 0, 499)).filter((j): j is Job => j != null);
     let retried = 0, skipped = 0;
     for (const j of jobs) {
       try { await j.retry(); retried++; } catch { skipped++; }
@@ -215,11 +229,13 @@ export class HealthAggregateService {
   async recentErrors(limit = 20) {
     const n = Number.isFinite(limit) ? Math.floor(limit) : 20;
     const take = Math.min(100, Math.max(1, n));
-    return this.prisma.operationLog.findMany({
+    const rows = await this.prisma.operationLog.findMany({
       where: { statusCode: { gte: 400 }, createdAt: { gt: new Date(Date.now() - 24 * 3600 * 1000) } },
       orderBy: { createdAt: 'desc' },
       take,
-      select: { method: true, path: true, statusCode: true, durationMs: true, createdAt: true, ipAddress: true },
+      select: { method: true, path: true, statusCode: true, durationMs: true, createdAt: true, ipAddress: true, meta: true },
     });
+    // meta 只用来取中文说法，不随行返回（里面有请求号、处理器名等排查信息）
+    return rows.map(({ meta, ...row }) => ({ ...row, label: logRowLabel(row.method, row.path, meta) }));
   }
 }

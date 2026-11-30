@@ -81,3 +81,91 @@ export function resolveActionLabel(
   }
   return summary || undefined;
 }
+
+/**
+ * 路径第一段（控制器前缀）→ 所属功能的中文名。
+ * 中文动作名只覆盖一部分路由，其余的接口路径（/api/expert-admin/:id）对看健康页的人来说读不懂，
+ * 至少要说出是哪个功能在报错、变慢（2026-11-30 文案裁定）。
+ * 键是 @Controller('…') 的第一段；新增控制器时须补一行——action-labels.spec 会扫源码核对。
+ */
+export const ROUTE_MODULE_LABELS: Readonly<Record<string, string>> = {
+  ai: 'AI 投标分析',
+  alerts: '提醒',
+  announcements: '公告',
+  archive: '归档',
+  assistant: '智能助手',
+  'audit-log': '审计日志',
+  auth: '登录与账号',
+  badge: '未读角标',
+  bid: '开评标',
+  ca: '数字证书',
+  chat: '在线交流',
+  companies: '公司',
+  contracts: '合同',
+  dashboard: '首页驾驶舱',
+  drafts: '草稿',
+  expert: '专家评审',
+  'expert-admin': '专家管理',
+  knowledge: '知识库',
+  notifications: '通知',
+  objections: '异议',
+  'opening-hall': '开标大厅',
+  'operation-log': '操作日志',
+  performance: '质效指标',
+  'platform-push': '平台推送',
+  procurement: '采购台账',
+  procurements: '采购台账',
+  progress: '项目进度',
+  'project-management': '项目管理',
+  search: '全局搜索',
+  'stage-compliance': '阶段合规检查',
+  supplier: '供应商管理',
+  'supplier-portal': '供应商门户',
+  'supervision-push': '监督推送',
+  'system-config': '系统配置',
+  time: '服务器时间',
+  'tender-history': '历史采购文件',
+  'tender-review': '文档审查',
+  'tender-sample': '范文库',
+  'tender-write': '采购文件编写',
+  upload: '文件上传下载',
+  'user-settings': '个人设置',
+  verification: '短信验证码',
+  visitor: '来访接待',
+  'work-arrangements': '工作安排',
+  'work-templates': '工作模板',
+  workflow: '流程',
+};
+
+/** 路由所属功能的中文名：路径第一段对不上任何功能时返回 undefined */
+export function routeModuleLabel(route: string | null | undefined): string | undefined {
+  const normalized = normalizeRoutePattern(route);
+  if (!normalized) return undefined;
+  const segment = normalized.slice('/api/'.length).split('/')[0];
+  if (!segment || !Object.prototype.hasOwnProperty.call(ROUTE_MODULE_LABELS, segment)) return undefined;
+  return ROUTE_MODULE_LABELS[segment];
+}
+
+/**
+ * 这条路由「是哪个功能在做什么」的中文说法：中文动作名 → 所属功能 → undefined。
+ * 供健康页的报错榜、慢接口榜、最近错误明细用；调用方拿到 undefined 时显示原始路径。
+ */
+export function routeSubjectLabel(method: string, route: string | null | undefined): string | undefined {
+  return resolveActionLabel(method, route, undefined) ?? routeModuleLabel(route);
+}
+
+/**
+ * 一条请求记录的中文说法（慢接口榜、最近错误明细用）：先按路由模式找中文动作名或所属功能，
+ * 再按实际路径找；都看不出是哪个功能返回 null。
+ * 请求当时记下的动作名（OperationLog.meta.action）这里**不用**——它是接口摘要，多数是写给开发看的
+ * （「可配置阶段清单（内置表全部 stageKey）」「…（2026-09-20 spec §4）」），只取 meta.route（路由模式）。
+ * meta 形状不对、老行没有 meta，都按没有路由模式处理。
+ */
+export function logRowLabel(
+  method: string,
+  path: string | null | undefined,
+  meta: unknown,
+): string | null {
+  const m = meta && typeof meta === 'object' ? (meta as { route?: unknown }) : {};
+  return routeSubjectLabel(method, typeof m.route === 'string' ? m.route : undefined) ?? routeSubjectLabel(method, path) ?? null;
+}

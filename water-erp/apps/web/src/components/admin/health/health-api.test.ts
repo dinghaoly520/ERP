@@ -1,6 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analysisServiceView, type HealthReport } from "./health-api";
+import { analysisServiceView, fmtDuration, type HealthReport } from "./health-api";
+
+/* 耗时（2026-11-30 文案裁定）：慢接口榜原来写「27143 ms」，看的人要自己换算。
+   一秒以内说毫秒，一分钟以内说秒，再长说几分钟几秒。 */
+test("fmtDuration：不到一秒说毫秒，保留整数", () => {
+  assert.equal(fmtDuration(0), "0 毫秒");
+  assert.equal(fmtDuration(29), "29 毫秒");
+  assert.equal(fmtDuration(999), "999 毫秒");
+});
+
+test("fmtDuration：一分钟以内说秒，最多一位小数、整数不带小数点", () => {
+  assert.equal(fmtDuration(1000), "1 秒");
+  assert.equal(fmtDuration(17541), "17.5 秒");
+  assert.equal(fmtDuration(2200), "2.2 秒");
+  assert.equal(fmtDuration(59999), "60 秒");
+});
+
+test("fmtDuration：一分钟以上说几分钟几秒，整分不带秒", () => {
+  assert.equal(fmtDuration(60000), "1 分钟");
+  assert.equal(fmtDuration(120500), "2 分钟 1 秒");
+  assert.equal(fmtDuration(3600000), "60 分钟");
+});
 
 /* 分析服务瓷片的徽标与副行（2026-11-30 文案裁定）：回答「我提交的 AI 分析有没有人在处理」。
    不写心跳秒数和进程数——心跳只证明进程在，不证明在干活；进程数恒为 1 不携带信息。 */

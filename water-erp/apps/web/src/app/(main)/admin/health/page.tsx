@@ -17,27 +17,37 @@ import { OperationLogTab } from '@/components/admin/health/operation-log-tab';
      操作日志 = 全站操作审计查询（admin 可见，首次激活才加载）
    ═══════════════════════════════════════════════════════════════ */
 
-/** 探活瓷片：label + 状态徽标（pill 可覆盖）+ 实质指标副行 */
-function ProbeTile({ icon, name, nameTitle, probe, sub, pill }: {
+/** 探活瓷片：名称 + 状态徽标（pill 可覆盖）+ 实质指标副行。
+ *  探活失败时正文只说「哪个服务访问不了」（2026-11-30 文案裁定）——原始报错是给维护人员看的排查线索
+ *  （连接被拒、名称解析失败，还带内网地址和端口），只放进悬浮提示，且只给管理员看（detail）。
+ *  status：徽标与正文完全由调用方给出的瓷片（分析服务——在不在跑要用任务情况说话，不适用上面的默认说法）。 */
+function ProbeTile({ icon, name, nameTitle, probe, sub, pill, detail, status }: {
   icon: React.ReactNode; name: string; nameTitle?: string;
   probe?: { ok: boolean; latencyMs: number; error?: string };
-  sub?: string; pill?: string;
+  sub?: string; pill?: string; detail?: string | null;
+  status?: { pill: string; sub: string };
 }) {
+  const pillText = !probe ? null
+    : probe.ok ? (status?.pill ?? pill ?? `${probe.latencyMs}ms`)
+    : (status?.pill ?? '异常');
+  const body = !probe ? '检测中…'
+    : probe.ok ? (status?.sub ?? sub ?? '运行正常')
+    : (status?.sub ?? `${name}无法访问`);
   return (
     <div className="kpi-card flex h-full flex-col gap-1.5 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]" title={nameTitle}>
           {icon} {name}
         </span>
-        {probe && (
-          <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${probe.ok ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}>
-            <span className={`h-1 w-1 rounded-full ${probe.ok ? 'bg-[var(--success)]' : 'bg-[var(--danger)]'}`} />
-            {probe.ok ? (pill ?? `${probe.latencyMs}ms`) : '异常'}
+        {pillText && (
+          <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${probe!.ok ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}>
+            <span className={`h-1 w-1 rounded-full ${probe!.ok ? 'bg-[var(--success)]' : 'bg-[var(--danger)]'}`} />
+            {pillText}
           </span>
         )}
       </div>
-      <span className="text-xs font-medium text-[var(--foreground)]" title={probe && !probe.ok ? probe.error : undefined}>
-        {probe ? (probe.ok ? (sub ?? '运行正常') : (probe.error ?? sub ?? '不可用')) : '检测中…'}
+      <span className="text-xs font-medium text-[var(--foreground)]" title={probe && !probe.ok ? (detail || undefined) : undefined}>
+        {body}
       </span>
     </div>
   );
@@ -89,13 +99,14 @@ function HealthPageInner() {
             <div className="page-hero__icon"><Activity size={17} strokeWidth={1.9} /></div>
             <div>
               <div className="page-hero__title">系统健康</div>
-              <div className="page-hero__sub">各服务组件运行状态、接口表现、分析任务与全站操作审计</div>
+              <div className="page-hero__sub">各项服务的运行状态、报错与响应快慢、AI 分析任务、全站操作审计</div>
             </div>
           </div>
           <div className="page-hero__right">
+            {/* 全部正常时「4/4」是恒定数字，不写；有异常才报几项（2026-11-30 文案裁定） */}
             {data && (failCount > 0
-              ? <StatusBadge tone="red">组件异常 {failCount}</StatusBadge>
-              : <StatusBadge tone="green">组件 {probes.length - failCount}/{probes.length} 正常</StatusBadge>)}
+              ? <StatusBadge tone="red">{failCount} 项服务异常</StatusBadge>
+              : <StatusBadge tone="green">各项服务正常</StatusBadge>)}
             {data && (
               <StatusBadge tone={data.worker.alive ? 'green' : 'red'}>
                 {data.worker.alive ? `分析服务运行中${data.worker.count > 1 ? `（${data.worker.count} 个）` : ''}` : '分析服务未运行'}
@@ -105,17 +116,21 @@ function HealthPageInner() {
         </div>
         <div className="page-hero__divider" />
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          <ProbeTile icon={<Database size={11} />} name={data?.components.db.product ?? '数据库'} nameTitle={data?.components.db.versionRaw || undefined} probe={data?.components.db}
-            sub={data ? `连接 ${data.components.db.activeConns}/${data.components.db.maxConns} · 数据 ${fmtBytes(data.components.db.sizeBytes)}` : undefined} />
-          <ProbeTile icon={<Server size={11} />} name="Redis" probe={data?.components.redis}
-            sub={data ? `内存 ${fmtBytes(data.components.redis.usedMemoryBytes)} · 连接 ${data.components.redis.clients}` : undefined} />
-          <ProbeTile icon={<HardDrive size={11} />} name="MinIO 对象存储" probe={data?.components.minio} />
-          <ProbeTile icon={<ScanText size={11} />} name="OCR 识别服务"
+          {/* 瓷片名称写功能、不写产品名（2026-11-30 文案裁定）：产品与版本放进悬浮提示 */}
+          <ProbeTile icon={<Database size={11} />} name="数据库"
+            nameTitle={data ? [data.components.db.product, data.components.db.versionRaw].filter(Boolean).join(' · ') || undefined : undefined}
+            probe={data?.components.db} detail={isAdmin ? data?.components.db.error : null}
+            sub={data ? `连接数 ${data.components.db.activeConns}/${data.components.db.maxConns} · 数据量 ${fmtBytes(data.components.db.sizeBytes)}` : undefined} />
+          <ProbeTile icon={<Server size={11} />} name="缓存服务" nameTitle="Redis" probe={data?.components.redis} detail={isAdmin ? data?.components.redis.error : null}
+            sub={data ? `占用内存 ${fmtBytes(data.components.redis.usedMemoryBytes)} · 连接数 ${data.components.redis.clients}` : undefined} />
+          <ProbeTile icon={<HardDrive size={11} />} name="文件存储" nameTitle="MinIO 对象存储" probe={data?.components.minio} detail={isAdmin ? data?.components.minio.error : null} />
+          {/* 识别服务副行由在线识别计划改写（docs/superpowers/plans/2026-11-30-ocr-online-deepseek-12-degrade-plan.md），这里不动 */}
+          <ProbeTile icon={<ScanText size={11} />} name="文字识别" nameTitle="OCR 识别服务"
             probe={data ? { ok: data.components.ocr.ok, latencyMs: data.components.ocr.replicas.find((r) => r.ok)?.latencyMs ?? 0 } : undefined}
             pill={data && data.components.ocr.ok ? `${data.components.ocr.replicas.find((r) => r.ok)?.latencyMs ?? 0}ms` : undefined}
             sub={data ? `副本 ${data.components.ocr.upCount}/${data.components.ocr.total} 可用` : undefined} />
           <ProbeTile icon={<Cpu size={11} />} name="分析服务" probe={data ? { ok: data.worker.alive, latencyMs: 0 } : undefined}
-            pill={analysis?.pill} sub={analysis?.sub} />
+            status={analysis} />
         </div>
       </div>
 

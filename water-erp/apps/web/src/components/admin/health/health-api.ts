@@ -15,15 +15,16 @@ export type HealthReport = {
     ocr: { ok: boolean; upCount: number; total: number; replicas: Array<{ url: string; ok: boolean; latencyMs: number }> };
   };
   api24h: { total: number; errors: number; errorRate: number; p95ms: number; series: Array<{ hour: string; total: number; errors: number }> };
-  topErrors: Array<{ method: string; route: string; count: number; lastAt: string | null }>;
-  topSlow: Array<{ method: string; path: string; count: number; p95ms: number; maxMs: number }>;
+  // label：这条路由「是哪个功能在做什么」的中文说法（后端给）；看不出是哪个功能、或后端还没升级时没有
+  topErrors: Array<{ method: string; route: string; count: number; lastAt: string | null; label?: string | null }>;
+  topSlow: Array<{ method: string; path: string; count: number; p95ms: number; maxMs: number; label?: string | null }>;
   queues: Record<'tenderProcessing' | 'bidderProcessing', {
     waiting: number; active: number; failed: number; lastFinishedAt: string | null;
     failedJobs: Array<{ id: string; name: string; failedReason: string; failedAt: string | null; attempts: number }>;
   } | null>;
   worker: { alive: boolean; count: number; lastBeatAgoSec: number | null };
 };
-export type RecentError = { method: string; path: string; statusCode: number; durationMs: number; createdAt: string; ipAddress: string | null };
+export type RecentError = { method: string; path: string; statusCode: number; durationMs: number; createdAt: string; ipAddress: string | null; label?: string | null };
 
 export async function healthApi<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await apiFetch(`/api/system-config${path}`, {
@@ -39,6 +40,16 @@ export async function healthApi<T>(path: string, init?: RequestInit): Promise<T>
 
 export const fmtBytes = (n: number): string =>
   n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(0)} MB` : `${(n / 1024).toFixed(0)} KB`;
+
+/** 耗时的人话（2026-11-30 文案裁定）：不到一秒说毫秒，一分钟以内说秒（最多一位小数），再长说几分钟几秒。 */
+export const fmtDuration = (ms: number): string => {
+  if (!Number.isFinite(ms) || ms < 1000) return `${Math.max(0, Math.round(ms))} 毫秒`;
+  if (ms < 60000) return `${Number((ms / 1000).toFixed(1))} 秒`;
+  const totalSec = Math.round(ms / 1000);
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return sec ? `${min} 分钟 ${sec} 秒` : `${min} 分钟`;
+};
 
 export const fmtAgo = (iso: string | null): string => {
   if (!iso) return '—';

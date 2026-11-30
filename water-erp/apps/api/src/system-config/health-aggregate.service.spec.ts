@@ -77,6 +77,13 @@ describe('HealthAggregateService.read', () => {
     await expect(svc.retryFailed('nope')).rejects.toThrow();
   });
 
+  it('retryFailed：失败清单里有空位——不算作「无法重试」', async () => {
+    const retried: string[] = [];
+    const queue: any = { getJobs: async () => [undefined, { id: 'j1', retry: async () => { retried.push('j1'); } }] };
+    expect(await mkSvc({ tender: queue }).retryFailed('tender')).toEqual({ retried: 1, skipped: 0 });
+    expect(retried).toEqual(['j1']);
+  });
+
   it('clearFailed：clean 全部 failed 并返回数量', async () => {
     const queue: any = { clean: async () => ['a', 'b', 'c'] };
     const svc = mkSvc({ tender: queue });
@@ -88,10 +95,90 @@ describe('HealthAggregateService.read', () => {
     const prisma: any = { operationLog: { findMany: jest.fn().mockResolvedValue(rows) }, $queryRaw: jest.fn().mockResolvedValue([]) };
     const svc = mkSvc({ prisma });
     const r = await svc.recentErrors(500);
-    expect(r).toEqual(rows);
+    expect(r).toEqual(rows.map((row) => ({ ...row, label: null })));
     const arg = (prisma.operationLog.findMany as jest.Mock).mock.calls[0][0];
     expect(arg.take).toBe(100);
     expect(arg.where.statusCode.gte).toBe(400);
+  });
+
+  // ── 中文说法（2026-11-30 文案裁定）：健康页三个榜原来直接列接口路径，看的人读不懂 ──
+  it('报错榜每行带中文说法 label：有中文动作名说动作，没有的说所属功能，都看不出留 null', async () => {
+    const redis = {
+      ping: async () => 'PONG', info: async () => '', scan: async () => ['0', []], mget: async () => [],
+      hgetall: jest.fn().mockImplementation(async (key: string) => {
+        if (key === METRICS_KEYS.minutesHash) return mkMinutesHash();
+        if (key.startsWith('sys:metrics:routes:err:')) {
+          // 指标里的键是「方法 + 路由模式」，不带 /api 前缀
+          return { 'GET /project-management': '7', 'POST /expert-admin/ocr-intake': '3', 'GET /nope-xyz': '1' };
+        }
+        return {};
+      }),
+    };
+    const r = await mkSvc({ redis }).read();
+    expect(r.topErrors.map((e) => [e.method, e.route, e.label])).toEqual([
+      ['GET', '/project-management', '项目列表'],
+      ['POST', '/expert-admin/ocr-intake', '专家管理'],
+      ['GET', '/nope-xyz', null],
+    ]);
+  });
+
+  it('慢接口榜每行带中文说法 label：路由模式对上中文动作名就说动作，否则说所属功能；接口摘要不拿来当说法', async () => {
+    const dbRow = { activeConns: 3, maxConns: 200, sizeBytes: 1n, version: 'PostgreSQL 16' };
+    const slowRows = [
+      { method: 'POST', path: '/api/knowledge/k1/files', count: 1, p95ms: 300, maxMs: 300, routePattern: '/knowledge/:id/files' },
+      { method: 'GET', path: '/api/work-arrangements/daily-plan', count: 2, p95ms: 200, maxMs: 220, routePattern: '/work-arrangements/daily-plan' },
+      { method: 'GET', path: '/api/auth/admin/accounts/suppliers', count: 1, p95ms: 150, maxMs: 150, routePattern: '/auth/admin/accounts/suppliers' },
+      { method: 'GET', path: '/api/thing/x', count: 1, p95ms: 50, maxMs: 50, routePattern: '/thing/:id' },
+      { method: 'GET', path: '/api/nope-xyz', count: 1, p95ms: 10, maxMs: 10, routePattern: null },
+    ];
+    const $queryRaw = jest.fn().mockImplementation(async (strings: TemplateStringsArray) =>
+      strings.join('?').includes('GROUP BY') ? slowRows : [dbRow]);
+    const r = await mkSvc({ prisma: { $queryRaw, operationLog: { findMany: jest.fn().mockResolvedValue([]) } } }).read();
+    expect(r.topSlow.map((s) => [s.method, s.path, s.label])).toEqual([
+      ['POST', '/api/knowledge/k1/files', '知识库'],
+      ['GET', '/api/work-arrangements/daily-plan', '今日安排'],
+      ['GET', '/api/auth/admin/accounts/suppliers', '登录与账号'],
+      ['GET', '/api/thing/x', null], // /thing 不在功能表里
+      ['GET', '/api/nope-xyz', null],
+    ]);
+  });
+
+  it('最近错误明细每行带中文说法 label；请求元信息里的其余内容不随行返回', async () => {
+    const rows = [
+      { method: 'GET', path: '/api/work-arrangements/daily-plan', statusCode: 500, durationMs: 3, createdAt: new Date(), ipAddress: null, meta: { action: '今日安排', route: '/work-arrangements/daily-plan', requestId: 'req-1', handler: 'WorkArrangementsController.dailyPlan' } },
+      { method: 'POST', path: '/api/expert-admin/ocr-intake', statusCode: 503, durationMs: 3, createdAt: new Date(), ipAddress: null, meta: { action: 'Upload image', route: '/expert-admin/ocr-intake' } },
+      { method: 'GET', path: '/api/upload/files/nope', statusCode: 401, durationMs: 1, createdAt: new Date(), ipAddress: '127.0.0.1', meta: null },
+      { method: 'GET', path: '/api/nope', statusCode: 404, durationMs: 1, createdAt: new Date(), ipAddress: null, meta: 'not-an-object' },
+    ];
+    const prisma: any = { operationLog: { findMany: jest.fn().mockResolvedValue(rows) }, $queryRaw: jest.fn().mockResolvedValue([]) };
+    const r = await mkSvc({ prisma }).recentErrors(20);
+    expect(r).toEqual([
+      { method: 'GET', path: '/api/work-arrangements/daily-plan', statusCode: 500, durationMs: 3, createdAt: rows[0].createdAt, ipAddress: null, label: '今日安排' },
+      { method: 'POST', path: '/api/expert-admin/ocr-intake', statusCode: 503, durationMs: 3, createdAt: rows[1].createdAt, ipAddress: null, label: '专家管理' },
+      { method: 'GET', path: '/api/upload/files/nope', statusCode: 401, durationMs: 1, createdAt: rows[2].createdAt, ipAddress: '127.0.0.1', label: '文件上传下载' },
+      { method: 'GET', path: '/api/nope', statusCode: 404, durationMs: 1, createdAt: rows[3].createdAt, ipAddress: null, label: null },
+    ]);
+  });
+
+  it('已完成、失败清单里有空位（任务编号还在、任务记录已不在）——跳过空位，照常给出任务情况', async () => {
+    // 实录（2026-11-30）：一条这样的残留让整类任务显示「任务情况暂时读不到」，真实的等待数、失败数全被盖住
+    const queue: any = {
+      getJobCounts: async () => ({ waiting: 2, active: 1, failed: 1 }),
+      getJobs: jest.fn().mockImplementation(async (type: string) =>
+        type === 'completed' ? [undefined, { finishedOn: Date.now() - 5000 }]
+          : [undefined, { id: 'j9', name: 'process', failedReason: 'x', finishedOn: Date.now() - 1000, attemptsMade: 2 }]),
+    };
+    const svc = mkSvc({ tender: queue, bidder: queue });
+    const r = await svc.read();
+    expect(r.queues.tenderProcessing).toMatchObject({ waiting: 2, active: 1, failed: 1 });
+    expect(r.queues.tenderProcessing!.failedJobs.map((j) => j.id)).toEqual(['j9']);
+    expect(r.queues.tenderProcessing!.lastFinishedAt).toBeTruthy();
+  });
+
+  it('重试、清除失败任务时类型名不对：提示说「没有这种类型的分析任务」，不写「队列」', async () => {
+    const svc = mkSvc();
+    await expect(svc.retryFailed('nope')).rejects.toMatchObject({ status: 400, response: { code: 'UNKNOWN_QUEUE', error: '没有这种类型的分析任务' } });
+    await expect(svc.clearFailed('nope')).rejects.toMatchObject({ response: { code: 'UNKNOWN_QUEUE', error: '没有这种类型的分析任务' } });
   });
 
   it('recentErrors：limit 非法值（NaN/小数）兜底 20 取整——不触发 Prisma 校验错 500', async () => {
