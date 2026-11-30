@@ -4,6 +4,7 @@
  * （本地→MinIO 副本），recreate 后引用流程复活；双失仍 404 SOURCE_NOT_FOUND。
  */
 import { validateSync } from 'class-validator';
+import { AddAnnouncementAttachmentDto } from './dto/add-attachment.dto';
 import { AnnouncementAttachmentService } from './announcement-attachment.service';
 import { AttachFromObjectDto } from './dto/attach-from-object.dto';
 import { readAttachmentBuffer } from '../common/attachment-object-store';
@@ -15,7 +16,13 @@ jest.mock('../common/attachment-object-store', () => ({
   removeAttachmentCopy: jest.fn(),
 }));
 jest.mock('../upload/minio.client', () => ({
-  minioClient: { putObject: jest.fn() },
+  minioClient: {
+    putObject: jest.fn(),
+    getObject: jest.fn(),
+    getPartialObject: jest.fn(),
+    statObject: jest.fn(),
+    removeObject: jest.fn(),
+  },
   MINIO_BUCKET: 'test-bucket',
 }));
 
@@ -25,6 +32,37 @@ const makeService = () =>
     fileAsset: { create: jest.fn().mockResolvedValue({ id: 'fa-1' }) },
     announcementAttachment: { create: jest.fn().mockResolvedValue({ id: 'aa-1', fileAssetId: 'fa-1' }) },
   } as never);
+
+/** 收编、删除、下载用例共用的构造器：fileAsset.findUnique 带不带 _count 回不同的结果 */
+const NO_REFS = { announcementAttachments: 0, bidDocuments: 0, chatMessages: 0, expertMemos: 0 };
+
+function buildService(opts: {
+  asset?: Record<string, unknown> | null;
+  refs?: Partial<typeof NO_REFS>;
+  archiveMeta?: { id: string } | null;
+} = {}) {
+  const prisma = {
+    announcement: { findUnique: jest.fn().mockResolvedValue({ id: 'ann-1' }) },
+    fileAsset: {
+      findUnique: jest.fn().mockImplementation((args: any) =>
+        args?.select?._count
+          ? Promise.resolve({ _count: { ...NO_REFS, ...opts.refs }, archiveMeta: opts.archiveMeta ?? null })
+          : Promise.resolve(
+              opts.asset === undefined
+                ? { id: 'fa-1', category: 'announcement', uploaderId: 'u-1', originalName: '原文件名.pdf' }
+                : opts.asset,
+            )),
+      create: jest.fn().mockResolvedValue({ id: 'fa-new' }),
+      delete: jest.fn().mockResolvedValue({}),
+    },
+    announcementAttachment: {
+      findUnique: jest.fn(),
+      create: jest.fn().mockResolvedValue({ id: 'aa-1' }),
+      delete: jest.fn().mockResolvedValue({}),
+    },
+  };
+  return { svc: new AnnouncementAttachmentService(prisma as never), prisma };
+}
 
 const DTO = { objectKey: 'project-management/600-x-采购文件.docx', fileName: '采购文件.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 
@@ -108,5 +146,64 @@ describe('AnnouncementAttachmentService.attachFromObject — I-1 引用源白名
       /* 后续 minio 断言细节归既有用例——此处只断言读取轨被触达 */
     }
     expect(readBufferMock).toHaveBeenCalledWith(DTO.objectKey);
+  });
+});
+
+describe('AnnouncementAttachmentService.add — 挂载收编（审计第 5 处）', () => {
+  it('本人上传、未被引用的公告类目文件 → 建挂载；标题为空时回落原文件名', async () => {
+    const { svc, prisma } = buildService();
+    await expect(svc.add('ann-1', 'fa-1', '', 'u-1')).resolves.toMatchObject({ id: 'aa-1' });
+    expect(prisma.announcementAttachment.create).toHaveBeenCalledWith({
+      data: { announcementId: 'ann-1', fileAssetId: 'fa-1', title: '原文件名.pdf' },
+      include: { fileAsset: { select: { id: true, originalName: true, size: true, mimeType: true } } },
+    });
+  });
+
+  it.each([
+    ['非公告类目', { category: 'bid_evaluation_handover', uploaderId: 'u-1' }, {}],
+    ['他人上传', { category: 'announcement', uploaderId: 'u-2' }, {}],
+    ['已被别的公告引用', { category: 'announcement', uploaderId: 'u-1' }, { announcementAttachments: 1 }],
+    ['已被招标文件引用', { category: 'announcement', uploaderId: 'u-1' }, { bidDocuments: 1 }],
+  ])('%s → 400 ATTACHMENT_ASSET_NOT_ADOPTABLE，不建挂载', async (_name, asset, refs) => {
+    const { svc, prisma } = buildService({ asset, refs });
+    await expect(svc.add('ann-1', 'fa-1', '', 'u-1')).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'ATTACHMENT_ASSET_NOT_ADOPTABLE' },
+    });
+    expect(prisma.announcementAttachment.create).not.toHaveBeenCalled();
+  });
+
+  it('已有归档记录的文件 → 同样不能挂载', async () => {
+    const { svc } = buildService({ archiveMeta: { id: 'arc-1' } });
+    await expect(svc.add('ann-1', 'fa-1', '', 'u-1')).rejects.toMatchObject({
+      response: { code: 'ATTACHMENT_ASSET_NOT_ADOPTABLE' },
+    });
+  });
+
+  it('文件记录不存在 → 404 FILE_NOT_FOUND（既有语义不变）', async () => {
+    const { svc, prisma } = buildService({ asset: null });
+    await expect(svc.add('ann-1', 'nope', '', 'u-1')).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'FILE_NOT_FOUND' },
+    });
+    expect(prisma.announcementAttachment.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('AddAnnouncementAttachmentDto（审计第 5 处：请求体从内联类型改为 DTO）', () => {
+  const errorsOf = (body: Record<string, unknown>) => {
+    const dto = new AddAnnouncementAttachmentDto();
+    Object.assign(dto, body);
+    return validateSync(dto, { whitelist: true });
+  };
+
+  it('只带 fileAssetId 通过；缺它、或它不是字符串 → 报错', () => {
+    expect(errorsOf({ fileAssetId: 'cmabc' })).toHaveLength(0);
+    expect(errorsOf({ title: '只有标题' })).not.toHaveLength(0);
+    expect(errorsOf({ fileAssetId: 123 })).not.toHaveLength(0);
+  });
+
+  it('标题超过 255 字 → 报错', () => {
+    expect(errorsOf({ fileAssetId: 'cmabc', title: '标'.repeat(256) })).not.toHaveLength(0);
   });
 });

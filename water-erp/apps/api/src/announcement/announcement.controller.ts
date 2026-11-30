@@ -14,6 +14,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CreateAnnouncementDto, UpdateAnnouncementDto } from './dto/create-announcement.dto';
 import { AttachFromObjectDto } from './dto/attach-from-object.dto';
+import { AddAnnouncementAttachmentDto } from './dto/add-attachment.dto';
 import { AnnouncementHistoryService } from './announcement-history.service';
 import { CompanyScopeService } from '../company/company-scope';
 import { PrismaService } from '../prisma/prisma.service';
@@ -152,9 +153,9 @@ export class AnnouncementController {
   @Post(':id/attachments')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @ApiOperation({ summary: '添加公告附件' })
-  async addAttachment(@Param('id') id: string, @Body() body: { fileAssetId: string; title?: string }, @CurrentUser() user: AuthenticatedUser | undefined) {
+  async addAttachment(@Param('id') id: string, @Body() body: AddAnnouncementAttachmentDto, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
-    return this.attachmentService.add(id, body.fileAssetId, body.title || '');
+    return this.attachmentService.add(id, body.fileAssetId, body.title ?? '', user?.sub ?? '');
   }
 
   @Post(':id/attachments/from-object')

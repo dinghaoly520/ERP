@@ -5,6 +5,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PUBLIC_VISIBLE_CLASSES } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
+import { isAssetAdoptable } from './attachment-adoption.util';
+import type { AssetReferenceCounts } from './attachment-adoption.util';
 
 /** 普通公告附件（公开可下载，无加密/权限/付费）—— 复用既有 FileAsset */
 /**
@@ -29,15 +31,40 @@ export class AnnouncementAttachmentService {
     });
   }
 
-  async add(announcementId: string, fileAssetId: string, title: string) {
+  async add(announcementId: string, fileAssetId: string, title: string, operatorId: string) {
     const announcement = await this.prisma.announcement.findUnique({ where: { id: announcementId } });
     if (!announcement) throw new NotFoundException({ error: '公告不存在', code: 'NOT_FOUND' });
     const fileAsset = await this.prisma.fileAsset.findUnique({ where: { id: fileAssetId } });
     if (!fileAsset) throw new NotFoundException({ error: '文件不存在', code: 'FILE_NOT_FOUND' });
+    // 挂载收编（2026-11-24 审计第 5 处）：只收本人上传、公告类目、没有任何业务引用的文件记录
+    if (!isAssetAdoptable(fileAsset, await this.countReferences(fileAssetId), operatorId)) {
+      throw new BadRequestException({
+        error: '只能挂载本人上传的公告附件，且不能是已被其它公告或业务引用的文件',
+        code: 'ATTACHMENT_ASSET_NOT_ADOPTABLE',
+      });
+    }
     return this.prisma.announcementAttachment.create({
       data: { announcementId, fileAssetId, title: title || fileAsset.originalName },
       include: { fileAsset: { select: { id: true, originalName: true, size: true, mimeType: true } } },
     });
+  }
+
+  /** 文件记录在各业务关系上的引用数——挂载与删除共用这一个口径 */
+  private async countReferences(fileAssetId: string): Promise<AssetReferenceCounts> {
+    const row = await this.prisma.fileAsset.findUnique({
+      where: { id: fileAssetId },
+      select: {
+        _count: { select: { announcementAttachments: true, bidDocuments: true, chatMessages: true, expertMemos: true } },
+        archiveMeta: { select: { id: true } },
+      },
+    });
+    return {
+      announcementAttachments: row?._count.announcementAttachments ?? 0,
+      bidDocuments: row?._count.bidDocuments ?? 0,
+      chatMessages: row?._count.chatMessages ?? 0,
+      expertMemos: row?._count.expertMemos ?? 0,
+      archiveMeta: row?.archiveMeta ? 1 : 0,
+    };
   }
 
   /**
