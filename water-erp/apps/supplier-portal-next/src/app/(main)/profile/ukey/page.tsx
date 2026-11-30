@@ -146,7 +146,7 @@ export default function UkeyManagePage() {
           <span className="kpi-card__value" style={sccaOnline ? { "--kpi-tone": "var(--success)" } as React.CSSProperties : undefined}>
             {sccaOnline === null ? "检测中" : sccaOnline ? "证书助手在线" : "未连接"}
           </span>
-          <span className="kpi-card__sub">{sccaOnline ? "wss://localhost:36171" : "请启动证书助手并插入 U盾"}</span>
+          <span className="kpi-card__sub">{sccaOnline ? "wss://localhost:36171" : "请打开证书助手并插入 U盾"}</span>
         </div>
         <div className="kpi-card">
           <span className="kpi-card__label">绑定状态</span>
@@ -209,7 +209,7 @@ export default function UkeyManagePage() {
       {!isBound && (
         <div className="flex items-start gap-2 rounded-[10px] bg-[var(--warning-soft)] px-3 py-2.5 text-sm text-[var(--warning)]">
           <TriangleAlert size={15} className="mt-0.5 shrink-0" strokeWidth={1.9} />
-          <span>尚未绑定 SCCA CA 证书——完成上方绑定后，即可使用 CA 证书登录供应商门户并参与双信封投标。</span>
+          <span>尚未绑定 CA 证书——完成上方绑定后，即可使用 CA 证书登录供应商门户并参与双信封投标。</span>
         </div>
       )}
     </>

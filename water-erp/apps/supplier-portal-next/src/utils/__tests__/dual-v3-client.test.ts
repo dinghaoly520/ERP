@@ -208,7 +208,8 @@ test('服务端实算 outerSha256 与本地不一致 → 抛错（防传输损�
       { uploadOuter: async () => ({ fileAssetId: 'fa-x', outerSha256: 'deadbeef'.padEnd(64, '0'), outerBytes: 1 }) },
       { supplierId: 'sup-1', submissionId: '', revision: 1, signingBindingId: 'b', signingCertFingerprint: 'c' },
     ),
-    /outerSha256/,
+    // 文案说使用者能懂的事并告诉怎么办，不写字段名和哈希片段（2026-11-30 文案裁定）
+    /对不上.*请重新上传/,
   );
 });
 
@@ -256,8 +257,8 @@ test('非安全上下文（浏览器禁用 crypto.subtle，http 局域网访问�
         { uploadOuter: async () => ({ fileAssetId: 'fa', outerSha256: '', outerBytes: 1 }) },
         { supplierId: 'sup-1', submissionId: '', revision: 1, signingBindingId: 'b', signingCertFingerprint: 'c' },
       ),
-      (e: Error) => e.message.includes('安全上下文') && e.message.includes('https'),
-      'LAN http 下须给出 https/localhost 指引，而非 reading (digest) 裸 TypeError',
+      (e: Error) => e.message.includes('http 局域网地址') && e.message.includes('https') && !e.message.includes('WebCrypto'),
+      'LAN http 下须说明原因并给出 https 指引，而非 reading (digest) 裸 TypeError，也不写「非安全上下文」「WebCrypto」',
     );
   } finally {
     Object.defineProperty(globalThis, 'crypto', orig);
@@ -319,7 +320,7 @@ test('pickShieldByFingerprint：指纹全不匹配 → 抛「插错盾」并点�
   const fpOther = await sha256Hex(new TextEncoder().encode('OTHER'));
   await assert.rejects(
     pickShieldByFingerprint(mkShieldCerts(), fpOther),
-    /插错盾.*盾甲.*盾乙/,
+    (e: Error) => /插错 U 盾.*盾甲.*盾乙/.test(e.message) && e.message.includes('投递本标') && !e.message.includes('指纹'),
   );
 });
 
@@ -331,5 +332,5 @@ test('pickShieldByFingerprint：指纹缺省（旧包未携带）→ 回退第�
 
 test('pickShieldByFingerprint：无证书 → 保留原文案提示插盾', async () => {
   const { pickShieldByFingerprint } = await import('../dual-v3-client');
-  await assert.rejects(pickShieldByFingerprint([], 'ab'.repeat(32)), /U盾内未找到证书/);
+  await assert.rejects(pickShieldByFingerprint([], 'ab'.repeat(32)), /没有找到证书.*打开证书助手/);
 });

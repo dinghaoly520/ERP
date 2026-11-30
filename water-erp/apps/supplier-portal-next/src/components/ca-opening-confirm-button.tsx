@@ -10,6 +10,7 @@ import { CheckCircle2, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { supplierApi } from '@/lib/api/supplier';
 import * as scca from '@/utils/scca-ukey';
+import { NO_CERT_MESSAGE, ukeyErrorMessage } from '@/utils/ukey-error-message';
 import { SpButton, SpDialog } from '@/components/ui';
 
 export function CaOpeningConfirmButton({ projectId, onConfirmed, overrideLabel }: {
@@ -33,7 +34,7 @@ export function CaOpeningConfirmButton({ projectId, onConfirmed, overrideLabel }
       setNote('正在读取 U盾…');
       const certs = await scca.listSccaCerts();
       const first = certs[0];
-      if (!first) throw new Error('U盾内未找到证书——请插入 SCCA CA U盾');
+      if (!first) throw new Error(NO_CERT_MESSAGE);
       await scca.loginScca(first.container, pin);
       // ③ prepare → 盾签 canonical → 提交
       setNote('盾签名确认记录（P7）…');
@@ -48,7 +49,7 @@ export function CaOpeningConfirmButton({ projectId, onConfirmed, overrideLabel }
       setPin('');
       onConfirmed?.();
     } catch (e: any) {
-      toast.error(e?.message || '确认失败');
+      toast.error(ukeyErrorMessage(e, '确认没有成功，请重试'));
     } finally {
       setBusy(false);
       setNote('');

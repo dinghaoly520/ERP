@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { bidApi } from '@/lib/api/bid';
 import { supplierApi } from '@/lib/api/supplier';
 import * as scca from '@/utils/scca-ukey';
+import { NO_CERT_MESSAGE, ukeyErrorMessage } from '@/utils/ukey-error-message';
 import { SpButton, SpDialog } from '@/components/ui';
 
 export interface CaClarificationSignTarget {
@@ -55,7 +56,7 @@ export function CaClarificationSignDialog({ open, onClose, projectId, clarificat
       });
       const certs = await scca.listSccaCerts();
       const first = certs[0];
-      if (!first) throw new Error('U盾内未找到证书——请插入 SCCA CA U盾');
+      if (!first) throw new Error(NO_CERT_MESSAGE);
       await scca.loginScca(first.container, pin);
       // ② prepare → 盾签 → ③ 提交（v3 分支要求 operationId+signP7）
       setNote('正在用 U盾签名澄清答复…');
@@ -73,7 +74,7 @@ export function CaClarificationSignDialog({ open, onClose, projectId, clarificat
       onClose();
       onSubmitted?.();
     } catch (e: any) {
-      setError(e?.message ?? '签署失败');
+      setError(ukeyErrorMessage(e, '签署没有成功，请重试'));
     } finally {
       setBusy(false);
       setNote('');
@@ -84,7 +85,7 @@ export function CaClarificationSignDialog({ open, onClose, projectId, clarificat
     <SpDialog
       open={open && !!clarification}
       onClose={close}
-      title="SCCA CA 澄清答复签署"
+      title="澄清答复签署"
       icon={PenLine}
       width={420}
       footer={
