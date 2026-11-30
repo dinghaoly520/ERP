@@ -12,6 +12,7 @@ import {
   type BidScoreItem,
 } from '@/lib/api/bid';
 import { Modal } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 interface Props {
   open: boolean;
@@ -60,7 +61,7 @@ export function TemplateLibraryDialog({
       toast.success('已应用标准评分模板');
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '应用失败');
+      toast.error(userFacingMessage(e, '应用失败'));
     } finally {
       setApplyingStandard(false);
     }
@@ -74,7 +75,7 @@ export function TemplateLibraryDialog({
       toast.success(`已应用模板「${t.name}」`);
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '应用失败');
+      toast.error(userFacingMessage(e, '应用失败'));
     } finally {
       setApplyingId(null);
     }
@@ -88,7 +89,7 @@ export function TemplateLibraryDialog({
       setTemplates((prev) => prev.filter((t) => t.id !== target.id));
       toast.success('已删除');
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '删除失败');
+      toast.error(userFacingMessage(e, '删除失败'));
     } finally {
       setDeleteTarget(null);
     }

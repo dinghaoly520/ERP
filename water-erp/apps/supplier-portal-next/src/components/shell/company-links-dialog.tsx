@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { UnitSearchSelect } from "@/components/registration/unit-search-select";
 import { SpButton, SpDialog, SpSelect } from "@/components/ui";
 import { supplierCompanyLinksApi, type CompanyLinkView } from "@/lib/api/supplier";
+import { userFacingMessage } from '@water-erp/client';
 
 const STAGES: Array<{ key: string; label: string }> = [
   { key: "STAFF", label: "初审" },
@@ -83,7 +84,7 @@ export function CompanyLinkChangeDialog({
         onClose();
         onApplied?.();
       } catch (e) {
-        toast.error(e instanceof Error && e.message ? e.message : "提交失败，请稍后重试");
+        toast.error(userFacingMessage(e, "提交失败，请稍后重试"));
       } finally {
         setSubmitting(false);
       }
@@ -104,7 +105,7 @@ export function CompanyLinkChangeDialog({
       onClose();
       onApplied?.();
     } catch (e) {
-      toast.error(e instanceof Error && e.message ? e.message : "提交失败，请稍后重试");
+      toast.error(userFacingMessage(e, "提交失败，请稍后重试"));
     } finally {
       setSubmitting(false);
     }

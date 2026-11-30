@@ -22,6 +22,7 @@ import { useAssistant } from "@/components/assistant/assistant-provider";
 import { isGroupedCompanyView, CompanySelect, readInitialCompanyId } from "@/components/company/company-select";
 import { CompanySectionHeader, buildCompanyCounts, useCompanyName } from "@/components/company/company-tag";
 import { NeuSelect } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 export function ProjectManagementPage() {
   const [items, setItems] = useState<ProjectManagementItem[]>([]);
@@ -65,7 +66,7 @@ export function ProjectManagementPage() {
       setTerminatedItems(terminated);
       setDeletionRecords(records);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '加载项目失败。');
+      setErrorMessage(userFacingMessage(error, '加载项目失败。'));
     } finally {
       setLoading(false);
     }
@@ -261,7 +262,7 @@ export function ProjectManagementPage() {
       await deleteProjectPermanently(projectId);
       await loadItems();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '移除项目失败。');
+      setErrorMessage(userFacingMessage(error, '移除项目失败。'));
     } finally {
       setRemovingId(null);
     }

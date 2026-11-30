@@ -6,6 +6,7 @@ import { Download, Loader2, Mail, RefreshCw, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { uploadProjectStageAttachment } from '@/lib/api/project-management';
 import { apiFetch } from '@/lib/api/api-fetch';
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 采购邀请书（供应商邀请·第 5 步附件选择）：
@@ -69,7 +70,7 @@ export function InvitationLetterModal({
       setResult(res);
       setBodyText(res.paragraphs.join('\n\n'));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'AI 起草失败，请稍后重试');
+      toast.error(userFacingMessage(e, 'AI 起草失败，请稍后重试'));
     } finally {
       setLoading(false);
     }
@@ -134,7 +135,7 @@ export function InvitationLetterModal({
       toast.success(`采购邀请书已导出并加入附件清单${pmiId ? '，同步至「供应商邀请」阶段供文件分析' : ''}`);
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '导出失败，请稍后重试');
+      toast.error(userFacingMessage(e, '导出失败，请稍后重试'));
     } finally {
       setExporting(false);
     }

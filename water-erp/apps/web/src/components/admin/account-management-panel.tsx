@@ -24,6 +24,7 @@ import {
 import { Modal } from "@/components/workbench";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
+import { userFacingMessage } from "@water-erp/client";
 import { fetchCurrentUser, type AuthRole } from "@/lib/api/auth";
 import { RegistrationReviewPanel } from "@/components/admin/registration-review-panel";
 import { UnitSearchSelect } from "@/components/login/unit-search-select";
@@ -139,7 +140,7 @@ function friendlyError(e: unknown, fallback: string): string {
   if (e instanceof ApiError && e.status === 403) {
     return "当前会话身份已变化（可能被其他标签页的登录覆盖），请刷新页面后重试。";
   }
-  return e instanceof Error ? e.message : fallback;
+  return userFacingMessage(e, fallback);
 }
 
 export function AccountManagementPanel() {

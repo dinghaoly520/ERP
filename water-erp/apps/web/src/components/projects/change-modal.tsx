@@ -18,6 +18,7 @@ import { SearchSelect, type SearchSelectOption } from '@/components/workbench/se
 import { fetchProjectAttributions, extractTenderFields, optimizeInitiationFields } from '@/lib/api/project-management';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
 import { NeuSelect , DatetimeInput } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 type Step = 'type' | 'form' | 'records';
 
@@ -181,7 +182,7 @@ export function ChangeModal({
       }
     } catch (e) {
       if (seq !== aiSeqRef.current) return; // 已作废：不提示
-      toast.error((e as Error).message || 'AI 提取失败');
+      toast.error(userFacingMessage(e, 'AI 提取失败'));
     } finally {
       setAiBusy(null);
     }
@@ -256,7 +257,7 @@ export function ChangeModal({
       }, false);
       onClose();
     } catch (e) {
-      toast.error((e as Error).message || '登记失败');
+      toast.error(userFacingMessage(e, '登记失败'));
     } finally {
       setSaving(false);
     }
@@ -301,7 +302,7 @@ export function ChangeModal({
       }, true, payload);
       onClose();
     } catch (e) {
-      toast.error((e as Error).message || '操作失败');
+      toast.error(userFacingMessage(e, '操作失败'));
     } finally {
       setSaving(false);
     }

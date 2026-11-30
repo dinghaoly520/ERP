@@ -17,6 +17,7 @@ import { fetchCurrentUser } from "@/lib/api/auth";
 import { fetchAdminCert, generateAdminCert, type AdminCertInfo } from "@/lib/api/admin-cert";
 import { useConfirm } from "@/components/workbench/use-confirm";
 import { StatusBadge } from "@/components/workbench";
+import { userFacingMessage } from '@water-erp/client';
 
 export function AdminCertPage() {
   const [cert, setCert] = useState<AdminCertInfo | null | undefined>(undefined); // undefined = 加载中
@@ -55,7 +56,7 @@ export function AdminCertPage() {
       toast.success("证书已更换，新证书已生效");
       await load();
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "更换证书失败");
+      toast.error(userFacingMessage(e, "更换证书失败"));
     } finally {
       setGenerating(false);
     }

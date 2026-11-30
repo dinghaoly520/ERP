@@ -15,6 +15,7 @@ import {
   type WorkArrangementItem,
   type WorkArrangementStatus,
 } from '@/lib/types/work-arrangements';
+import { userFacingMessage } from '@water-erp/client';
 
 // ── 样式映射 ──
 
@@ -118,7 +119,7 @@ export function OverdueTasksDialog({
       await onStatusUpdate(id, 'COMPLETED');
     } catch (error: unknown) {
       const { toast } = await import('sonner');
-      toast.error('标记完成失败：' + (error instanceof Error ? error.message : '未知错误'));
+      toast.error('标记完成失败：' + (userFacingMessage(error, '未知错误')));
     } finally {
       setActionLoading((prev) => ({ ...prev, [id]: null }));
     }
@@ -130,7 +131,7 @@ export function OverdueTasksDialog({
       await onStatusUpdate(id, 'CANCELLED');
     } catch (error: unknown) {
       const { toast } = await import('sonner');
-      toast.error('取消任务失败：' + (error instanceof Error ? error.message : '未知错误'));
+      toast.error('取消任务失败：' + (userFacingMessage(error, '未知错误')));
     } finally {
       setActionLoading((prev) => ({ ...prev, [id]: null }));
     }
@@ -142,7 +143,7 @@ export function OverdueTasksDialog({
       await onPostpone(id);
     } catch (error: unknown) {
       const { toast } = await import('sonner');
-      toast.error('推迟任务失败：' + (error instanceof Error ? error.message : '未知错误'));
+      toast.error('推迟任务失败：' + (userFacingMessage(error, '未知错误')));
     } finally {
       setActionLoading((prev) => ({ ...prev, [id]: null }));
     }

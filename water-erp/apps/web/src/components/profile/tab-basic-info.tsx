@@ -11,6 +11,7 @@ import { DepartmentCombobox } from '@/components/profile/department-combobox';
 import type { AuthUser, DepartmentItem, ProfileChangePayload } from '@/lib/api/auth';
 import { api } from '@/lib/api';
 import { NeuSelect } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -133,7 +134,7 @@ export function TabBasicInfo({ user, departments }: TabBasicInfoProps) {
       setDepartmentInput(user.department?.name ?? '');
       setAvatar(user.avatar ?? '');
       setSuccess('资料变更申请已提交，等待管理员审批后生效'); setTimeout(() => setSuccess(null), 4000);
-    } catch (err) { setError(err instanceof Error ? err.message : '提交失败'); }
+    } catch (err) { setError(userFacingMessage(err, '提交失败')); }
     finally { setSaving(false); }
   };
 
@@ -148,7 +149,7 @@ export function TabBasicInfo({ user, departments }: TabBasicInfoProps) {
       await requestPasswordChange({ currentPassword, newPassword });
       setPwdSuccess('申请已提交，等待管理员审批通过后新密码才会生效。');
       setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
-    } catch (err) { setPwdError(err instanceof Error ? err.message : '提交失败'); }
+    } catch (err) { setPwdError(userFacingMessage(err, '提交失败')); }
     finally { setPwdSubmitting(false); }
   };
 

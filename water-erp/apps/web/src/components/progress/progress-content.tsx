@@ -45,6 +45,7 @@ import {
   getStagesForMethod,
   type ProcurementMethod,
 } from "@/lib/types/project-management";
+import { userFacingMessage } from '@water-erp/client';
 
 const easeOutQuint: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const PAGE_SIZE = 20;
@@ -547,7 +548,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
     try {
       const data = await fetchProgressStats(undefined, undefined, cid ?? companyId); setStats(data);
       setLastRefreshedAt(new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()));
-    } catch (err) { setError(err instanceof Error ? err.message : "项目进度汇总加载失败"); }
+    } catch (err) { setError(userFacingMessage(err, "项目进度汇总加载失败")); }
     finally { setLoading(false); }
   };
 

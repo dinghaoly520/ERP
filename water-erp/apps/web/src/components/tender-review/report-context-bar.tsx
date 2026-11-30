@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import type { ReviewTask, Issue, ReviewReport, LlmFreeIssue } from '@/lib/types/tender-review';
 import { getDownloadUrl, getReportDocxUrl } from '@/lib/api/review';
 import { apiFetch } from '@/lib/api/api-fetch';
+import { userFacingMessage } from '@water-erp/client';
 
 /** 文档名编号分离（2026-11-12；2026-11-18 自 report-view-combined 迁入本文件供两处共用）：
  *  形如「SWHI-TP-2026111201-名称…」/「TP-2026101901-名称…」——前段 字母数字(-字母2-4)?-数字4+
@@ -133,7 +134,7 @@ export default function ReportContextBar({ task, onBack }: { task: ReviewTask; o
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '报告下载失败');
+      toast.error(userFacingMessage(e, '报告下载失败'));
     }
   }
 

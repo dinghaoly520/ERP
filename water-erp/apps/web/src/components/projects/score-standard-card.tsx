@@ -8,6 +8,7 @@ import { ensureBidProject, type BidProjectDetail, type BidProjectRef } from '@/l
 import { ScoreStandardEditor } from './score-standard/score-standard-editor';
 import { EvaluationBasisFields } from './price-config-card';
 import { SectionCard } from './section-card';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   project: ProjectManagementItem;
@@ -65,7 +66,7 @@ export function ScoreStandardCard({ project, round, bidProject, detail, priceIte
       toast.success('已创建并关联开评标项目，可开始配置评分标准与评标办法');
       onChanged(); // 触发抽屉级重拉 refs → bidProject 落地前由 loading 分支兜住（防空文闪现）
     } catch (e: any) {
-      setLinkError(e?.message || '关联开评标项目失败');
+      setLinkError(userFacingMessage(e, '关联开评标项目失败'));
     }
   }
 

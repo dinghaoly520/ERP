@@ -18,6 +18,7 @@ import { fetchCurrentUser } from '@/lib/api/auth';
 import { UsersRound, PlusCircle, Search, RefreshCw, X, ChevronLeft, ChevronRight, Download, TrendingUp, Trophy, AlertTriangle, History, FileText } from 'lucide-react';
 import { SpecialtyBadge } from '@/components/expert/specialty-badge';
 import { LEVEL_COLOR, LEVEL_LABEL, busyStateOf, LIFECYCLE_LABELS } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 
 
@@ -108,7 +109,7 @@ export default function ExpertRepositoryPage() {
       toast.success(entryEdit.target === 'RETIRED' ? '已退库，事由已留痕' : '已恢复入库，事由已留痕');
       setEntryEdit(null); setEntryReason('');
       load(); void refreshExpStats();
-    } catch (err: any) { toast.error(err?.message || '操作失败'); }
+    } catch (err: any) { toast.error(userFacingMessage(err, '操作失败')); }
     setEntryBusy(false);
   };
   const handleEntryStatus = (e: ExpertListItem, target: 'ACTIVE' | 'RETIRED') => {
@@ -157,7 +158,7 @@ export default function ExpertRepositoryPage() {
       load();
       refreshExpStats(); // hero 库况四联随清空归零（变更类操作后手动刷，同三审 P2-3 口径）
     } catch (e) {
-      toast.error((e as Error)?.message || '清空失败');
+      toast.error(userFacingMessage(e, '清空失败'));
     } finally {
       setClearing(false);
     }
@@ -179,7 +180,7 @@ export default function ExpertRepositoryPage() {
       }
     } catch (err: any) {
       if (rid !== loadReqIdRef.current) return;
-      setErrored(true); toast.error(err?.message || '加载专家列表失败');
+      setErrored(true); toast.error(userFacingMessage(err, '加载专家列表失败'));
     }
     setLoading(false);
   }, [query, page, companyId, statusTab]);
@@ -207,7 +208,7 @@ export default function ExpertRepositoryPage() {
       toast.success(target.isActive ? '已停用' : '已启用');
       setConfirmToggle(null);
       load(); void refreshExpStats();
-    } catch (err: any) { toast.error(err?.message || '操作失败'); }
+    } catch (err: any) { toast.error(userFacingMessage(err, '操作失败')); }
     setToggling(false);
   };
 
@@ -222,7 +223,7 @@ export default function ExpertRepositoryPage() {
       await batchOperation({ action: batchAction, ids: [...selectedIds], reason: batchAction === 'disable' && batchReason ? batchReason : undefined });
       toast.success(`${batchAction === 'enable' ? '启用' : '停用'} ${selectedIds.size} 位专家${batchAction === 'disable' && batchReason.trim() ? `（原因：${batchReason.trim()}）` : ''}，已记录至操作日志`);
       setConfirmBatch(false); setSelectedIds(new Set()); setBatchReason(''); load(); void refreshExpStats();
-    } catch (e: any) { toast.error(e?.message || '批量操作失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '批量操作失败')); }
     setBatchSaving(false);
   };
   const doExport = async () => {
@@ -232,7 +233,7 @@ export default function ExpertRepositoryPage() {
       // 平铺 xlsx：列名列序与导入模板一致，可直接回导（2026-11-05 用户裁定）
       await exportExpertsToExcel(data);
       toast.success(`已导出 ${data.length} 人，格式与导入模板一致，可直接回导`);
-    } catch (e: any) { toast.error(e?.message || '导出失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '导出失败')); }
   };
   const { sortKey, sortDir, toggle: sortToggle, sorted } = useSort<ExpertListItem>('displayName', 'asc');
   const filteredExperts = useMemo(() => sorted(experts), [sorted]);

@@ -12,6 +12,7 @@ import { PROCUREMENT_METHODS, PROCUREMENT_CATEGORY_OPTIONS } from "@/lib/types/p
 import { SASAC_UNITS } from "@/lib/data/sasac-units";
 import * as XLSX from "xlsx-js-style";
 import { NeuSelect } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 国资监管九大领域业务数据指标库·采购领域提取（2026-09-16，表格版）。
@@ -295,7 +296,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
       setSuppliers(r.suppliers ?? []);
       setDirtyIds(new Set());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "提取失败");
+      setError(userFacingMessage(e, "提取失败"));
     } finally {
       setLoading(false);
     }

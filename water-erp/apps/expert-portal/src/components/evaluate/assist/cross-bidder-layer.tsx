@@ -13,6 +13,7 @@ import { ScoreBarChart } from './charts/score-bar-chart';
 import type { ScoreBarChartData } from './charts/score-bar-chart';
 import { PriceComparisonChart } from './charts/price-comparison-chart';
 import { FraudReviewCard } from './fraud-review-card';
+import { userFacingMessage } from '@water-erp/client';
 
 const SCORE_CATEGORIES = ['BUSINESS', 'TECHNICAL', 'PRICE'];
 
@@ -42,7 +43,7 @@ export function CrossBidderLayer({
       .catch((e) => {
         if (!cancelled) {
           setLoading(false);
-          setError(e?.message || '加载失败');
+          setError(userFacingMessage(e, '加载失败'));
         }
       });
     return () => {
@@ -72,7 +73,7 @@ export function CrossBidderLayer({
               })
               .catch((e) => {
                 setLoading(false);
-                setError(e?.message || '加载失败');
+                setError(userFacingMessage(e, '加载失败'));
               });
           }}
           className="neu-btn-xs is-info"

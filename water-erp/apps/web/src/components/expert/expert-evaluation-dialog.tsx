@@ -10,6 +10,7 @@ import type { ExpertListItem, ExpertEvaluationProject, EvaluationProjectDetail, 
 import { StatusBadge, Modal, NeuSelect } from '@/components/workbench';
 import { Sparkles, Loader2, Brain, FileSearch, TrendingUp, TrendingDown } from 'lucide-react';
 import { LEVEL_LABEL, LEVEL_WEIGHT, STAGE_LABEL } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 const GRADE_OPTIONS = ['A', 'B', 'C', 'D', 'E'] as const;
 const GRADE_COLOR: Record<string, string> = { A: '#059669', B: '#0a5eb8', C: '#d97706', D: '#ca8a04', E: '#dc2626' };
@@ -76,7 +77,7 @@ export function ExpertEvaluationDialog({
     setProjectsError('');
     getEvaluationProjects(expertId)
       .then(setProjects)
-      .catch((e: { message?: string }) => setProjectsError(e?.message || '参评项目加载失败'))
+      .catch((e: { message?: string }) => setProjectsError(userFacingMessage(e, '参评项目加载失败')))
       .finally(() => setProjectsLoading(false));
   };
 
@@ -99,7 +100,7 @@ export function ExpertEvaluationDialog({
     let cancelled = false;
     getEvaluationProjects(expert.id)
       .then(list => { if (!cancelled) setProjects(list); })
-      .catch((e: { message?: string }) => { if (!cancelled) setProjectsError(e?.message || '参评项目加载失败'); })
+      .catch((e: { message?: string }) => { if (!cancelled) setProjectsError(userFacingMessage(e, '参评项目加载失败')); })
       .finally(() => { if (!cancelled) setProjectsLoading(false); });
     return () => { cancelled = true; };
   }, [expert]);
@@ -130,7 +131,7 @@ export function ExpertEvaluationDialog({
       setAiSuggested(true);
       toast.success(res.engine === 'ai' ? 'AI 分析完成，已自动选择等级并写入评价说明' : '规则分析已写入评价说明（AI 暂不可用）');
     } catch (e: any) {
-      setAiError(e?.message || 'AI 分析失败');
+      setAiError(userFacingMessage(e, 'AI 分析失败'));
     }
     setAiLoading(false);
   };
@@ -154,7 +155,7 @@ export function ExpertEvaluationDialog({
       toast.success('评价已提交');
       onSubmitted?.();
       onClose();
-    } catch (e: any) { toast.error(e?.message || '评价失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '评价失败')); }
     setSaving(false);
   };
 
@@ -319,7 +320,7 @@ function EvaluationResultModal({
     let cancelled = false;
     getEvaluationProjectDetail(expertId, projectId)
       .then(d => { if (!cancelled) setDetail(d); })
-      .catch((e: { message?: string }) => { if (!cancelled) setError(e?.message || '评标结果加载失败'); })
+      .catch((e: { message?: string }) => { if (!cancelled) setError(userFacingMessage(e, '评标结果加载失败')); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [expertId, projectId]);
@@ -330,7 +331,7 @@ function EvaluationResultModal({
     try {
       setAi(await analyzeExpertBehavior(expertId, projectId));
     } catch (e: any) {
-      setAiError(e?.message || 'AI 行为分析失败');
+      setAiError(userFacingMessage(e, 'AI 行为分析失败'));
     }
     setAiLoading(false);
   };

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 通用条目卡（采购人/开标地点/监督举报三处同构）：默认单选（设默认自动取消其他），
@@ -83,7 +84,7 @@ export function EntryListCard({
       await onReload();
       toast.success('条目已添加');
     } catch (e) {
-      toast.error((e as Error).message || '添加失败');
+      toast.error(userFacingMessage(e, '添加失败'));
     } finally {
       setBusy(null);
     }
@@ -99,7 +100,7 @@ export function EntryListCard({
       if (successMessage) toast.success(successMessage);
       return true;
     } catch (e) {
-      toast.error((e as Error).message || '操作失败');
+      toast.error(userFacingMessage(e, '操作失败'));
       return false;
     } finally {
       setBusy(null);

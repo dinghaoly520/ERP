@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useTenderReview } from './tender-review-context';
 import { createKnowledgeBase, deleteKnowledgeBase, uploadKnowledgeFile, deleteKnowledgeFile, reindexKnowledgeBase, updateKnowledgeBase } from '@/lib/api/knowledge';
 import { uploadReviewDocument, executeReview, stopReviewTask, deleteReviewTask, fetchReviewTask } from '@/lib/api/review';
+import { userFacingMessage } from '@water-erp/client';
 
 // Re-export the context hook for convenience
 export { useTenderReview } from './tender-review-context';
@@ -20,7 +21,7 @@ export function useKnowledgeBaseOps() {
       setSelectedKbId(kb.id);
       return kb;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '创建失败';
+      const msg = userFacingMessage(err, '创建失败');
       toast.error(msg);
       throw err;
     }
@@ -35,7 +36,7 @@ export function useKnowledgeBaseOps() {
       }
       await refreshKnowledgeBases();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '删除失败';
+      const msg = userFacingMessage(err, '删除失败');
       toast.error(msg);
       throw err;
     }
@@ -47,7 +48,7 @@ export function useKnowledgeBaseOps() {
       await refreshKnowledgeBases();
       return row;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '上传失败';
+      const msg = userFacingMessage(err, '上传失败');
       toast.error(msg);
       throw err;
     }
@@ -59,7 +60,7 @@ export function useKnowledgeBaseOps() {
       toast.success('文件已删除');
       await refreshKnowledgeBases();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '删除失败';
+      const msg = userFacingMessage(err, '删除失败');
       toast.error(msg);
       throw err;
     }
@@ -78,7 +79,7 @@ export function useKnowledgeBaseOps() {
         toast.success(`已开始在后台重新收录（共 ${res.pendingCount} 个文件），稍后刷新看「AI 未收录」标记有没有消失`);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '重新收录失败';
+      const msg = userFacingMessage(err, '重新收录失败');
       toast.error(msg);
       throw err;
     }
@@ -90,7 +91,7 @@ export function useKnowledgeBaseOps() {
       toast.success('已更新');
       await refreshKnowledgeBases();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '更新失败';
+      const msg = userFacingMessage(err, '更新失败');
       toast.error(msg);
       throw err;
     }
@@ -114,7 +115,7 @@ export function useReviewOps() {
       const result = await uploadReviewDocument(file, opts);
       return result;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '上传文档失败';
+      const msg = userFacingMessage(err, '上传文档失败');
       toast.error(msg);
       throw err;
     }
@@ -133,7 +134,7 @@ export function useReviewOps() {
       await refreshTasks();
       return result;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '创建审查任务失败';
+      const msg = userFacingMessage(err, '创建审查任务失败');
       toast.error(msg);
       throw err;
     }
@@ -145,7 +146,7 @@ export function useReviewOps() {
       toast.success('任务已停止');
       await refreshTasks();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '停止任务失败';
+      const msg = userFacingMessage(err, '停止任务失败');
       toast.error(msg);
       throw err;
     }
@@ -157,7 +158,7 @@ export function useReviewOps() {
       toast.success('任务已删除');
       await refreshTasks();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '删除任务失败';
+      const msg = userFacingMessage(err, '删除任务失败');
       toast.error(msg);
       throw err;
     }
@@ -167,7 +168,7 @@ export function useReviewOps() {
     try {
       return await fetchReviewTask(taskId);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '获取任务失败';
+      const msg = userFacingMessage(err, '获取任务失败');
       toast.error(msg);
       throw err;
     }

@@ -21,6 +21,7 @@ import { MemoPanel } from '@/components/memo/memo-panel';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { useExpertWebSocket } from '@/hooks/use-expert-websocket';
 import { SyncConflictModal } from '@/components/evaluate/sync-conflict-modal';
+import { userFacingMessage } from '@water-erp/client';
 
 const scoreKey = (supplierId: string, scoreItemId: string) => `${supplierId}:${scoreItemId}`;
 
@@ -178,7 +179,7 @@ export default function TabletEvaluatePage() {
       .catch(e => {
         if (silent) return; // 静默轮询失败不打扰（下次轮询重试）
         const err = e as { message?: string };
-        setLoadError(err?.message || '加载项目失败'); // P1-16：记录错误态供重试
+        setLoadError(userFacingMessage(err, '加载项目失败')); // P1-16：记录错误态供重试
       })
       .finally(() => { if (!silent) setLoading(false); });
   }, [projectId, router]);
@@ -442,7 +443,7 @@ export default function TabletEvaluatePage() {
       loadProject();
     } catch (e: any) {
       if (e?.code === 'INVALID_SIGNIN_PHOTO') lastSigninPhotoRef.current = null;
-      toast.error(e.message || '签到失败，请点击「确认签到」重试');
+      toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));
     } finally {
       setFaceVerifying(false);
     }
@@ -453,7 +454,7 @@ export default function TabletEvaluatePage() {
     else setDisciplineAgreed(value);
     // TAB-SYNC-02 ③：静默吞改 toast——全量令牌路径真实错误可见（scoped 路径已由上方引导卡拦截）
     api.patch(`/expert/projects/${projectId}/agreements`, { [key]: value })
-      .catch((e: any) => toast.error(e?.message || '承诺状态保存失败，请重试'));
+      .catch((e: any) => toast.error(userFacingMessage(e, '承诺状态保存失败，请重试')));
   };
 
   const handleConfirmAiConsent = async () => {
@@ -464,7 +465,7 @@ export default function TabletEvaluatePage() {
       loadProject();
       toast.success('AI 辅助评标声明已确认');
     } catch (e: any) {
-      toast.error(e.message || '确认失败');
+      toast.error(userFacingMessage(e, '确认失败'));
     }
     setConsentBusy(false);
   };
@@ -478,7 +479,7 @@ export default function TabletEvaluatePage() {
         : '回避声明已确认：与全部投标单位无利益冲突');
       await loadProject();
     } catch (e: any) {
-      toast.error(e.message || '操作失败');
+      toast.error(userFacingMessage(e, '操作失败'));
     } finally {
       setAvoiding(false);
     }
@@ -512,7 +513,7 @@ export default function TabletEvaluatePage() {
       setRoomCodeInput('');
       loadProject();
     } catch (e: any) {
-      setRoomCodeError(e.message || '口令验证失败');
+      setRoomCodeError(userFacingMessage(e, '口令验证失败'));
     } finally {
       setRoomCodeBusy(false);
     }

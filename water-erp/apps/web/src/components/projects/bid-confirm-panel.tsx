@@ -53,7 +53,7 @@ import {
   type AwardLetterStatus,
   type PublicityStatus,
 } from '@/lib/api/bid';
-import { ApiError } from '@water-erp/client';
+import { ApiError, userFacingMessage } from '@water-erp/client';
 import { getRsvpList, downloadParticipationExport, type RsvpListItem, type RsvpListResult } from '@/lib/api/supplier';
 import { downloadExtractionExport } from '@/lib/api/expert';
 import { registerArchiveTransfer, downloadRegulatoryExport } from '@/lib/api/bid';
@@ -315,7 +315,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
       // 同步确认参加/已投递的供应商+专家组到项目基本信息（FE-2：抽为 syncProjectInfo 复用）
       syncProjectInfo(ws, rsvpLocal, onSyncRef.current);
     } catch (e) {
-      setError(e instanceof Error ? e.message : '加载失败');
+      setError(userFacingMessage(e, '加载失败'));
     } finally {
       setLoading(false);
     }
@@ -461,12 +461,12 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
         // 开标准备清单未通过：弹窗列出缺失项（toast 短提示易错过，清单明细须长反馈）
         const data = (e as { data?: { items?: unknown } })?.data;
         blockedChecklistRef.current = {
-          error: e instanceof Error ? e.message : '开标准备未完成',
+          error: userFacingMessage(e, '开标准备未完成'),
           items: Array.isArray(data?.items) ? data.items.filter((x): x is string => typeof x === 'string') : [],
         };
         return 'checklist';
       }
-      showToast(e instanceof Error ? e.message : '操作失败', 'err');
+      showToast(userFacingMessage(e, '操作失败'), 'err');
       return 'failed';
     }
   }, [bpId, decisionModal, showToast]);
@@ -518,7 +518,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
     try {
       await fn();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : errMsg, 'err');
+      showToast(userFacingMessage(e, errMsg), 'err');
       onErr?.(e);
     } finally {
       setBusy(false);
@@ -734,7 +734,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                             await downloadParticipationExport(bpId!, bidProject?.name);
                             showToast('供应商参标情况已导出（PDF）');
                           } catch (e) {
-                            showToast(e instanceof Error ? e.message : '导出失败', 'err');
+                            showToast(userFacingMessage(e, '导出失败'), 'err');
                           } finally {
                             setExportBusy(false);
                           }
@@ -834,7 +834,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                             setExportBusy(true);
                             await downloadExtractionExport(workspace.project.id, workspace.project.name);
                             showToast('专家抽取情况已导出（PDF）');
-                          } catch (e: any) { showToast(e?.message || '导出失败', 'err'); }
+                          } catch (e: any) { showToast(userFacingMessage(e, '导出失败'), 'err'); }
                           finally { setExportBusy(false); }
                         })();
                       }}
@@ -1046,8 +1046,8 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                   // FE-2：替换成功后即时同步 PMI 专家信息（此前仅 load() 同步，落库陈旧至下次全量加载）
                                   void refreshWorkspace().then(ws => { if (ws) syncProjectInfo(ws, rsvpMap, onSyncProjectInfo); });
                                 } catch (err: any) {
-                                  showToast(err?.message || '替换失败', 'err');
-                                  setReplaceModalError(err?.message || '替换失败，请刷新后重试');
+                                  showToast(userFacingMessage(err, '替换失败'), 'err');
+                                  setReplaceModalError(userFacingMessage(err, '替换失败，请刷新后重试'));
                                 }
                                 setBusy(false);
                               }}
@@ -1183,7 +1183,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                               await registerArchiveTransfer(bpId, { receivedByName, confirm: true });
                               showToast('档案移交已登记（含清单快照与签收留痕）');
                               void load();
-                            } catch (e: any) { showToast(e?.message || '移交失败', 'err'); }
+                            } catch (e: any) { showToast(userFacingMessage(e, '移交失败'), 'err'); }
                           }}>档案移交</button>
                           <button type="button" className="neu-btn-xs !text-[10px]" onClick={async () => {
                             try {
@@ -1193,7 +1193,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                               const a = document.createElement('a');
                               a.href = url; a.download = `supervision-${bpId}.json`; a.click();
                               URL.revokeObjectURL(url);
-                            } catch (e: any) { showToast(e?.message || '导出失败', 'err'); }
+                            } catch (e: any) { showToast(userFacingMessage(e, '导出失败'), 'err'); }
                           }}>监管数据包</button>
                         </>
                       )}
@@ -1639,7 +1639,7 @@ function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detai
       setLetterFile(null);
       refresh();
     } catch (error) {
-      setDeliverError(error instanceof Error ? error.message : '中标通知书发出失败，请重试');
+      setDeliverError(userFacingMessage(error, '中标通知书发出失败，请重试'));
     }
     finally { setDelivering(false); }
   };

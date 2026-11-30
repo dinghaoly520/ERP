@@ -27,6 +27,7 @@ import {
   type PendingProfileChange,
 } from "@/lib/api/auth";
 import { Modal } from "@/components/workbench";
+import { userFacingMessage } from '@water-erp/client';
 
 /** 资料字段中文名（审批对照展示用） */
 const PROFILE_FIELD_LABELS: Record<string, string> = {
@@ -215,7 +216,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success("已批准修改密码申请，新密码已生效，该用户已登录会话已下线。");
         onChanged?.();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "审批失败，请稍后重试。");
+        toast.error(userFacingMessage(error, "审批失败，请稍后重试。"));
       }
       setConfirmState(null);
     });
@@ -229,7 +230,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success("已拒绝该修改密码申请。");
         onChanged?.();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "拒绝申请失败，请稍后重试。");
+        toast.error(userFacingMessage(error, "拒绝申请失败，请稍后重试。"));
       }
       setConfirmState(null);
     });
@@ -244,7 +245,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success(`已批准「${result.requestedUsername}」的忘记密码申请（申请人：${resetRequest?.applicantName ?? "未知"}）。该账号密码已按提交内容更新，请通知其尽快登录后修改。`);
         onChanged?.();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "重置密码失败，请稍后重试。");
+        toast.error(userFacingMessage(error, "重置密码失败，请稍后重试。"));
       }
       setConfirmState(null);
     });
@@ -258,7 +259,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success("已拒绝该密码重置申请。");
         onChanged?.();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "拒绝重置申请失败，请稍后重试。");
+        toast.error(userFacingMessage(error, "拒绝重置申请失败，请稍后重试。"));
       }
       setConfirmState(null);
     });
@@ -272,7 +273,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success(`已通过「${result.username}」的资料变更，新资料已生效并已通知申请人。`);
         onChanged?.();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "审批失败，请稍后重试。");
+        toast.error(userFacingMessage(error, "审批失败，请稍后重试。"));
       }
       setConfirmState(null);
     });
@@ -286,7 +287,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success("已拒绝该资料变更申请，申请人当前资料保持不变。");
         onChanged?.();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "拒绝失败，请稍后重试。");
+        toast.error(userFacingMessage(error, "拒绝失败，请稍后重试。"));
       }
       setConfirmState(null);
     });

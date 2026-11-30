@@ -14,6 +14,7 @@ import type {
   HallExchangeControlPayload,
   StageChangePayload,
 } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 type Msg = { id: string; senderRole: string; senderName: string; content: string; createdAt: string };
 type Session = { supplierId: string; supplierName: string; checkInAt: string | null; unread: number };
@@ -356,7 +357,7 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
       setInput('');
     } catch (e: any) {
       // U9：alert → sonner toast（页面级 Toaster 已挂载）
-      toast.error(e?.message || '操作失败');
+      toast.error(userFacingMessage(e, '操作失败'));
     } finally {
       setSending(false);
     }
@@ -369,7 +370,7 @@ export function ExchangeDrawer({ projectId, initialStageClosed, sessionActive = 
       setControl(next);
     } catch (e: any) {
       // U9：alert → sonner toast
-      toast.error(e?.message || '操作失败');
+      toast.error(userFacingMessage(e, '操作失败'));
     }
   }
 

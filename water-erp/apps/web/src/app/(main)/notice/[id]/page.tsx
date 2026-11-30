@@ -27,6 +27,7 @@ import { ANN_TYPE_LABEL, ANN_STATUS_LABEL, ANN_STATUS_TONE } from '@/lib/announc
 import { isOverdueScheduledDraft, scheduledPublishErrorOf, scheduledDuplicatePendingErrorOf } from '@/lib/notice/schedule';
 import { formatYuanExact } from '@/lib/format';
 import { normalizeAnnouncementContentHtml } from '@/lib/announcement-prose';
+import { userFacingMessage } from '@water-erp/client';
 
 /* 正文公文排版（2026-11-23 用户裁定，与 :3002/:3004 详情页及发布预览同款）：
    粘连标题拆分居中、「一、」节标题加粗+缩进 2 字符、正文首行缩进 2 字符、
@@ -154,7 +155,7 @@ export default function NoticeDetailPage() {
     if (!ann || !(await confirm({ message: `确认隐藏「${ann.title}」？隐藏后进入回收站，可在公告发布中心右上角回收站中恢复。`, danger: true }))) return;
     hideAnnouncement(ann.id)
       .then(() => { toast.success("已隐藏，可在回收站中恢复"); router.push("/notice"); })
-      .catch((e: any) => toast.error(e?.message || "隐藏失败"));
+      .catch((e: any) => toast.error(userFacingMessage(e, "隐藏失败")));
   };
 
   if (!ann) return (
@@ -389,7 +390,7 @@ function ConfirmWinnerButton({ ann }: { ann: AnnouncementListItem }) {
       toast.success('成交公告已发布');
       router.push(`/notice/${winnerNotice.id}`);
     } catch (e: any) {
-      toast.error(e?.message || '发布成交公告失败');
+      toast.error(userFacingMessage(e, '发布成交公告失败'));
     } finally {
       setBusy(false);
     }
@@ -439,7 +440,7 @@ function ReadOnlyView({ ann }: { ann: AnnouncementListItem }) {
       const result = await generateSummary(ann.id);
       if (result.aiSummary) { setLocalAiSummary(result.aiSummary); toast.success("摘要已生成"); }
       else { toast.error("AI 返回空摘要"); }
-    } catch (err: any) { toast.error(err?.message || "生成失败"); }
+    } catch (err: any) { toast.error(userFacingMessage(err, "生成失败")); }
     finally { btn.disabled = false; }
   };
 
@@ -652,7 +653,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
     const finalMeta = configToMetadata(publishConfig, meta, { draft: targetStatus === 'DRAFT' });
     const payload = { title, content, type, summary, status: actualStatus, isTop, publishDate, metadata: finalMeta, ...(type === 'BID_NOTICE' || type === 'ADDENDUM' || type === 'PREQUAL_NOTICE' ? { relatedProjectCode: meta.projectCode || null } : {}) };
     try { return await updateAnnouncement(ann.id, payload as any); }
-    catch (e: any) { toast.error(e?.message || '保存失败'); return null; }
+    catch (e: any) { toast.error(userFacingMessage(e, '保存失败')); return null; }
     finally { setBusy(false); }
   };
 
@@ -881,7 +882,7 @@ function AttachmentEditSection({ annId, attachments, onChanged }: { annId: strin
           });
           await addAttachment(annId, asset.id, title || f.name);
           done++;
-        } catch (err: any) { toast.error(`${f.name}：${err?.message || "上传失败"}`); }
+        } catch (err: any) { toast.error(`${f.name}：${userFacingMessage(err, "上传失败")}`); }
       }
       setTitle("");
       setFiles([]);

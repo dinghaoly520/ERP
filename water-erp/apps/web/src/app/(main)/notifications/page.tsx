@@ -22,6 +22,7 @@ import {
   ChevronLeft, ChevronRight, Download, Search, X,
 } from 'lucide-react';
 import { downloadHistoryTxt } from '@/lib/history-export';
+import { userFacingMessage } from '@water-erp/client';
 
 /* ════════════════════════════════════════════════════════════════
  * 通知中心（2026-09-26 五段状态重构）
@@ -910,7 +911,7 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
   const act = async (fn: () => Promise<unknown>, okMsg: string) => {
     setBusy(true);
     try { await fn(); if (okMsg) toast.success(okMsg); onDone(); } // 空消息=fn 内已按结果区分 toast
-    catch (e: any) { toast.error(e?.message ?? '操作失败'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
     setBusy(false);
   };
 

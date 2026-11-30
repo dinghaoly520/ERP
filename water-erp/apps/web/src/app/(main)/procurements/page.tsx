@@ -63,6 +63,7 @@ import { apiFetch } from '@/lib/api/api-fetch';
 import { formatWan } from '@/lib/format';
 import { toast } from "sonner";
 import { NeuSelect } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 const accentMap = {
   blue: "rgba(96,139,239,1)",
@@ -882,7 +883,7 @@ export default function ProcurementsPage() {
       setRecycleTarget(null);
       await loadData();
     } catch (err) {
-      setRecycleError(err instanceof Error ? err.message : '操作失败');
+      setRecycleError(userFacingMessage(err, '操作失败'));
     } finally {
       setMovingToRecycleBinId(null);
     }
@@ -894,7 +895,7 @@ export default function ProcurementsPage() {
       await restoreProcurementFromRecycleBin(item.id);
       await loadData();
     } catch (err) {
-      alert(err instanceof Error ? err.message : '恢复失败');
+      alert(userFacingMessage(err, '恢复失败'));
     } finally {
       setMovingToRecycleBinId(null);
     }
@@ -908,7 +909,7 @@ export default function ProcurementsPage() {
       await deleteProcurementPermanently(item.id);
       await loadData();
     } catch (err) {
-      alert(err instanceof Error ? err.message : '删除失败');
+      alert(userFacingMessage(err, '删除失败'));
     } finally {
       setMovingToRecycleBinId(null);
     }
@@ -1024,7 +1025,7 @@ export default function ProcurementsPage() {
       setMethods(methodsRes);
       setCompanyCounts(countsRes);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : '加载采购台账失败，请稍后重试');
+      setLoadError(userFacingMessage(err, '加载采购台账失败，请稍后重试'));
     } finally {
       setLoading(false);
       dataLoadedOnceRef.current = true; // 归档深链匹配门控（首帧数据就绪）
@@ -1130,7 +1131,7 @@ export default function ProcurementsPage() {
       setSelectedAnalysisIds(new Set());
       setShowAnalysisSelection(true);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '分析数据加载失败');
+      toast.error(userFacingMessage(err, '分析数据加载失败'));
       console.error("Failed to fetch for analysis:", err);
     }
   };

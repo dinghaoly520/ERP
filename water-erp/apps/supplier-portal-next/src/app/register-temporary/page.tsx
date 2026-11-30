@@ -15,6 +15,7 @@ import { PasswordField } from "@/components/registration/password-field";
 import { BusinessTagField } from "@/components/registration/business-tag-field";
 import { UnitSearchSelect } from "@/components/registration/unit-search-select";
 import "@/styles/pages/register2.css";
+import { userFacingMessage } from '@water-erp/client';
 
 /** 临时供应商注册：邀请码校验、协议确认与三查重项失焦预检（信用代码=状态感知引导，法人证/手机号=提示）。 */
 export default function RegisterTemporaryPage() {
@@ -83,7 +84,7 @@ export default function RegisterTemporaryPage() {
         setCodeCooldown((c) => { if (c <= 1) { clearInterval(timer); return 0; } return c - 1; });
       }, 1000);
     } catch (error: unknown) {
-      toast.error((error as Error)?.message || "验证码发送失败，请稍后重试");
+      toast.error(userFacingMessage(error, "验证码发送失败，请稍后重试"));
     } finally {
       setCodeSending(false);
     }
@@ -240,7 +241,7 @@ export default function RegisterTemporaryPage() {
       toast.success("注册申请已提交，等待采购中心审核");
       router.push("/login");
     } catch (e: any) {
-      toast.error(e?.message || "注册失败，请检查信息后重试");
+      toast.error(userFacingMessage(e, "注册失败，请检查信息后重试"));
     } finally {
       setSubmitting(false);
     }

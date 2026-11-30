@@ -72,6 +72,7 @@ import { Modal, StatusBadge, NeuSelect , DatetimeInput } from '@/components/work
 import { useConfirm } from '@/components/workbench/use-confirm';
 import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/lib/upload-rules';
 import { syncConfirmThresholdFromServer } from '@/lib/supplier-confirm-threshold';
+import { userFacingMessage } from '@water-erp/client';
 
 // Extracted Info Field Components
 
@@ -287,7 +288,7 @@ export function ProjectDetailPanel({
           }
         } catch (analysisErr) {
           if (uploadSeq === analysisSeqRef.current) {
-            setAnalysisError(analysisErr instanceof Error ? analysisErr.message : 'AI 分析暂不可用。');
+            setAnalysisError(userFacingMessage(analysisErr, 'AI 分析暂不可用。'));
           }
         } finally {
           if (uploadSeq === analysisSeqRef.current) {
@@ -778,7 +779,7 @@ export function ProjectDetailPanel({
       })
       .catch((error) => {
         if (seq !== analysisSeqRef.current) return;
-        setAnalysisError(error instanceof Error ? error.message : 'AI 分析暂不可用。');
+        setAnalysisError(userFacingMessage(error, 'AI 分析暂不可用。'));
       })
       .finally(() => {
         if (seq !== analysisSeqRef.current) return;
@@ -825,7 +826,7 @@ export function ProjectDetailPanel({
       })
       .catch((error) => {
         if (seq !== stepAnalysisSeqRef.current) return;
-        setStepAnalysisError(error instanceof Error ? error.message : '步骤分析暂不可用。');
+        setStepAnalysisError(userFacingMessage(error, '步骤分析暂不可用。'));
         setStepAnalysisContent('');
         setStepAnalysisEmpty(false);
       })
@@ -898,11 +899,11 @@ export function ProjectDetailPanel({
       if (itemIdRef.current !== item.id) return { ok: false };
       // 归档必选材料缺失 → 弹豁免对话框（而非裸抛后端报错文案）
       if ((error as Error & { code?: string }).code === 'ARCHIVE_GATE_MISSING') {
-        setWaiveTarget({ stageKey: stage.stageKey, round: stage.round ?? 1, nextStageKey, message: error instanceof Error ? error.message : '' });
+        setWaiveTarget({ stageKey: stage.stageKey, round: stage.round ?? 1, nextStageKey, message: userFacingMessage(error, '') });
         setWaiveNote('');
         return { ok: false, waived: true };
       }
-      const message = error instanceof Error ? error.message : '更新阶段失败。';
+      const message = userFacingMessage(error, '更新阶段失败。');
       setErrorMessage(message);
       return { ok: false, message };
     } finally {
@@ -941,7 +942,7 @@ export function ProjectDetailPanel({
       });
       setDirectOverview(polished);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '优化失败，请稍后重试');
+      toast.error(userFacingMessage(e, '优化失败，请稍后重试'));
     } finally {
       setDirectPolishing(false);
     }
@@ -979,7 +980,7 @@ export function ProjectDetailPanel({
         : '';
       setDirectFilesNote([base, failed, recognizing].filter(Boolean).join(' · '));
     } catch (e) {
-      if (itemIdRef.current === item.id) toast.error(e instanceof Error ? e.message : '综合分析失败，请重试');
+      if (itemIdRef.current === item.id) toast.error(userFacingMessage(e, '综合分析失败，请重试'));
       setDirectConfirmStage(null);
     } finally {
       // 分析可能转后台、晚几分钟才回来：期间面板已换到别的项目，这个弹窗就不能再用了（确认会落到新项目上）
@@ -1006,7 +1007,7 @@ export function ProjectDetailPanel({
       if (!r.ok && r.message) toast.error(r.message);
       setDirectConfirmStage(null);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '信息保存失败');
+      toast.error(userFacingMessage(e, '信息保存失败'));
     } finally {
       setDirectCompleting(false);
     }
@@ -1063,7 +1064,7 @@ export function ProjectDetailPanel({
       setWaiveNote('');
       toast.success('已豁免归档检查并完成该阶段');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '豁免失败');
+      toast.error(userFacingMessage(error, '豁免失败'));
     } finally {
       setWaiving(false);
     }
@@ -1137,7 +1138,7 @@ export function ProjectDetailPanel({
       toast.success('项目已归档至「已完成」列表，可在项目管理页面查看');
       onClose();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '项目归档失败。');
+      setErrorMessage(userFacingMessage(error, '项目归档失败。'));
     } finally {
       setSubmitting(false);
     }
@@ -1151,7 +1152,7 @@ export function ProjectDetailPanel({
       await completeProjectManagementItem(item.id, true);
       await handleUpdated();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '归档失败。');
+      setErrorMessage(userFacingMessage(error, '归档失败。'));
     } finally {
       setSubmitting(false);
     }
@@ -1220,7 +1221,7 @@ export function ProjectDetailPanel({
       }
       setTerminateFailedBid(false);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '项目终止失败。');
+      setErrorMessage(userFacingMessage(error, '项目终止失败。'));
     } finally {
       setTerminating(false);
     }
@@ -1311,7 +1312,7 @@ export function ProjectDetailPanel({
       });
       await handleUpdated();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '保存失败。');
+      setErrorMessage(userFacingMessage(error, '保存失败。'));
     }
   };
 
@@ -1354,7 +1355,7 @@ export function ProjectDetailPanel({
       }
       analyzeProjectManagementItem(item.id, stageKey)
         .then((next) => { if (stageStillSelected()) setAnalysis(next); })
-        .catch((e) => { if (stageStillSelected()) setAnalysisError(e instanceof Error ? e.message : 'AI 分析暂不可用。'); })
+        .catch((e) => { if (stageStillSelected()) setAnalysisError(userFacingMessage(e, 'AI 分析暂不可用。')); })
         .finally(() => { if (stageStillSelected()) setAnalysisLoading(false); });
     },
     [item.id, selectedRound],
@@ -1663,7 +1664,7 @@ export function ProjectDetailPanel({
                   setSelectedRound(round);
                   await handleUpdated();
                 } catch (e) {
-                  setErrorMessage(e instanceof Error ? e.message : '重开步骤失败');
+                  setErrorMessage(userFacingMessage(e, '重开步骤失败'));
                 }
               }}
               isStageLocked={isLockedByBid}
@@ -2303,7 +2304,7 @@ export function ProjectDetailPanel({
                     try {
                       await updateProjectExtractedInfo(item.id, { projectOverview: '', bidOpeningTime: '', evaluationMethod: '' });
                     } catch (e) {
-                      setErrorMessage(e instanceof Error ? e.message : '清空提取信息失败');
+                      setErrorMessage(userFacingMessage(e, '清空提取信息失败'));
                     }
                     // 前端立即清空 localItem（乐观更新，不等 onUpdated）
                     setLocalItem((prev) => prev ? {

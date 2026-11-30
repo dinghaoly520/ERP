@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { deleteProjectAttachment } from "@/lib/api/project-management";
 import type { ProjectManagementAttachment } from "@/lib/types/project-management";
-import { FilePreviewPane, attachmentFileUrl, getFileKind } from "./file-preview-pane";;
+import { FilePreviewPane, attachmentFileUrl, getFileKind } from "./file-preview-pane";
+import { userFacingMessage } from '@water-erp/client';;
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '/api';
 
@@ -140,7 +141,7 @@ export function StageFileList({
       onDeleted?.(objectKey);
       toast.success('文件已删除');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '删除文件失败');
+      toast.error(userFacingMessage(error, '删除文件失败'));
     } finally {
       setDeletingId(null);
     }

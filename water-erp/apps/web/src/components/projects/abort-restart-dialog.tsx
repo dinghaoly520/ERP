@@ -39,6 +39,7 @@ import {
   type FieldCandidate,
   type ProjectManagementItem,
 } from '@/lib/types/project-management';
+import { userFacingMessage } from '@water-erp/client';
 
 type Step = 'ask' | 'start' | 'upload' | 'info';
 
@@ -212,7 +213,7 @@ export function AbortRestartDialog({
       toast.success(`已读取《${file.name}》${count > 0 ? `，更新 ${count} 项信息` : '（信息与当前一致）'}，请核对`);
     } catch (e) {
       if (session !== sessionSeqRef.current) return; // 已作废（含取消）：不提示
-      toast.error(e instanceof Error ? e.message : '文件解析失败，请重试');
+      toast.error(userFacingMessage(e, '文件解析失败，请重试'));
     } finally {
       if (session === sessionSeqRef.current) setUploading(false);
     }
@@ -259,7 +260,7 @@ export function AbortRestartDialog({
       setForm((prev) => ({ ...prev, [field]: polished }));
       toast.success('AI 优化完成');
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'AI 优化失败，请稍后重试');
+      toast.error(userFacingMessage(e, 'AI 优化失败，请稍后重试'));
     } finally {
       setPolishing((prev) => ({ ...prev, [field]: false }));
     }
@@ -299,14 +300,14 @@ export function AbortRestartDialog({
         try {
           await uploadProjectStageAttachment(item.id, startStage, uploadedFile, res.round);
         } catch (e) {
-          toast.error(`新轮阶段已生成，但文件回传「${START_OPTIONS.find((o) => o.key === startStage)?.label}」阶段失败：${e instanceof Error ? e.message : '请手动补传'}`);
+          toast.error(`新轮阶段已生成，但文件回传「${START_OPTIONS.find((o) => o.key === startStage)?.label}」阶段失败：${userFacingMessage(e, '请手动补传')}`);
         }
       }
       toast.success(`已开启第 ${res.round} 轮采购（${res.inserted} 个阶段），当前步骤：${START_OPTIONS.find((o) => o.key === startStage)?.label ?? ''}`);
       onRestarted();
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '重启失败');
+      toast.error(userFacingMessage(e, '重启失败'));
     } finally {
       setBusy(false);
     }

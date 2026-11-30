@@ -33,6 +33,7 @@ import { CopyIconButton } from '@/components/copy-icon-button';
 import { api } from '@/lib/api';
 import { SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
 import { tenderDraftStorageKey } from '@/lib/tender-write/storage';
+import { userFacingMessage } from '@water-erp/client';
 
 const scoreVar = (s: number): string => (s >= 85 ? 'var(--success)' : s >= 70 ? 'var(--accent)' : s >= 55 ? 'var(--warning)' : 'var(--danger)');
 const scoreLabel = (s: number) => (s >= 85 ? '强匹配' : s >= 70 ? '较匹配' : s >= 55 ? '可考虑' : '弱匹配');
@@ -1042,7 +1043,7 @@ export function SupplierSelectionPage({
       const { getSelectionHistory } = await import('@/lib/api/supplier');
       const history = await getSelectionHistory().catch(() => []);
       if (history.length > 0) setSavedHistoryId(history[0].id);
-    } catch (e: any) { toast.error(e?.message || '智能推荐失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '智能推荐失败')); }
     setLoading(false);
   };
 
@@ -1073,7 +1074,7 @@ export function SupplierSelectionPage({
       } else {
         toast.warning('未找到新的候选供应商');
       }
-    } catch (e: any) { toast.error(e?.message || '增选失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '增选失败')); }
     setAddMoreLoading(false);
   };
 
@@ -1184,7 +1185,7 @@ export function SupplierSelectionPage({
       parsePolishedResult(res.polished);
       if (hardRes?.hardConditions && !hardCondUserEditedRef.current) setHardConditions(hardRes.hardConditions);
       toast.success(hasContent ? '需求已润色' : '需求已生成');
-    } catch (e: any) { toast.error(e?.message || '生成失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '生成失败')); }
     setReqGenerating(false);
   }, [project, fileAnalysisContext, selectedProject, defaultProjectTitle, buildRequirement, parsePolishedResult, hardVocab, hardConditions]);
 
@@ -1345,7 +1346,7 @@ export function SupplierSelectionPage({
       if (res.rsvpTokens) setNotifyRsvpTokens(prev => ({ ...prev, ...res.rsvpTokens }));
       return res.rsvpTokens || {};
     } catch (e: any) {
-      toast.error(e?.message || '回执链接生成失败');
+      toast.error(userFacingMessage(e, '回执链接生成失败'));
       return {};
     } finally {
       tokenFetchRef.current = false;
@@ -1444,7 +1445,7 @@ export function SupplierSelectionPage({
       setConfirmations(new Map([...shortlist.keys()].map(sid => [sid, 'pending' as const])));
       setStep(neg ? attachStep : baseConfirmStep);
       void loadRsvpList();
-    } catch (e: any) { toast.error(e?.message || '通知发送失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '通知发送失败')); }
     setNotifySending(false);
   };
 
@@ -1552,7 +1553,7 @@ export function SupplierSelectionPage({
         });
         setAttachFiles(prev => [...prev, { id: data.id, name: data.originalName || f.name, size: data.size || f.size }]);
       } catch (e) {
-        toast.error(`「${f.name}」上传失败${e instanceof Error ? `：${e.message}` : ''}`);
+        toast.error(`「${f.name}」上传失败：${userFacingMessage(e, '请稍后重试')}`);
       }
     }
     setAttachUploading(false);
@@ -1579,7 +1580,7 @@ export function SupplierSelectionPage({
       setConfigSent(true);
       toast.success('谈判配置已下发，供应商可在供应商端查看');
     } catch (e: any) {
-      toast.error(e?.message || '配置下发失败');
+      toast.error(userFacingMessage(e, '配置下发失败'));
     }
     setConfigSending(false);
   };
@@ -1709,7 +1710,7 @@ export function SupplierSelectionPage({
       toast.success(`已通知 ${totalSent} 家补选供应商${totalNotFound > 0 ? `，${totalNotFound} 家未找到关联账户` : ''}`);
       setStep(finalConfirmStep);
       void loadRsvpList();
-    } catch (e: any) { toast.error(e?.message || '通知发送失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '通知发送失败')); }
     setRerunNotifySending(false);
   };
 
@@ -1817,7 +1818,7 @@ export function SupplierSelectionPage({
       setProxyMark(null);
       void loadRsvpList();
     } catch (e: any) {
-      toast.error(e?.message || '代回应提交失败，请重试');
+      toast.error(userFacingMessage(e, '代回应提交失败，请重试'));
     } finally {
       setProxySubmitting(false);
     }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 值右侧统一复制图标按钮（2026-11-09 用户裁定：身份证号/手机号/邮箱/统一社会信用代码
@@ -51,7 +52,7 @@ export function CopyIconButton({ value, getText, label, successHint, className =
         setState("idle");
       }
     } catch (err: any) {
-      toast.error(err?.message || `${label}复制失败`);
+      toast.error(userFacingMessage(err, `${label}复制失败`));
       setState("idle");
     }
   }

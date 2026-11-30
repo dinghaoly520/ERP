@@ -27,6 +27,7 @@ import {
 } from '@/lib/api/bid';
 import { generateNotificationContent } from '@/lib/api/supplier';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   isOpen: boolean;
@@ -73,7 +74,7 @@ export function NudgeUnsubmittedModal({ isOpen, onClose, project, bidProjectId, 
       setStatus(s);
       if (s.channels?.length) setChannels(s.channels);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '加载催促状态失败');
+      toast.error(userFacingMessage(e, '加载催促状态失败'));
     } finally {
       setLoading(false);
     }
@@ -148,7 +149,7 @@ export function NudgeUnsubmittedModal({ isOpen, onClose, project, bidProjectId, 
       setMessages(next);
       toast.success('AI 已为每家供应商生成催促通知');
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'AI 生成失败');
+      toast.error(userFacingMessage(e, 'AI 生成失败'));
     } finally {
       setAiLoading(false);
     }
@@ -178,7 +179,7 @@ export function NudgeUnsubmittedModal({ isOpen, onClose, project, bidProjectId, 
       const code = e?.code;
       if (code === 'NUDGE_ALREADY_SENT') toast.error('该项目已催促过，仅可催促一次');
       else if (code === 'NUDGE_WINDOW_CLOSED') toast.error(`距开标已不足 ${GAP_LABEL}，催促通道已关闭`);
-      else toast.error(e?.message || '发送失败');
+      else toast.error(userFacingMessage(e, '发送失败'));
       await load();
     } finally {
       setSending(false);
@@ -200,7 +201,7 @@ export function NudgeUnsubmittedModal({ isOpen, onClose, project, bidProjectId, 
     } catch (e: any) {
       const code = e?.code;
       if (code === 'NUDGE_ALREADY_SENT') toast.error('该项目已催促过，无法再设定时');
-      else toast.error(e?.message || '设定定时失败');
+      else toast.error(userFacingMessage(e, '设定定时失败'));
       await load();
     } finally {
       setScheduling(false);
@@ -215,7 +216,7 @@ export function NudgeUnsubmittedModal({ isOpen, onClose, project, bidProjectId, 
       await load();
       onChanged?.();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '取消失败');
+      toast.error(userFacingMessage(e, '取消失败'));
     } finally {
       setBusy(false);
     }

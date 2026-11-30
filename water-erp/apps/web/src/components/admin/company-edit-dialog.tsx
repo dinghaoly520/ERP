@@ -19,6 +19,7 @@ import {
   updateCompanySupervision,
   type CompanyInfo,
 } from '@/lib/api/company-info';
+import { userFacingMessage } from '@water-erp/client';
 
 /* ═══════════════════════════════════════════════════════════════
    公司信息编辑窗口（2026-10-12）——账号管理「公司信息管理」弹窗内嵌套打开，
@@ -51,7 +52,7 @@ export function CompanyEditDialog({
       const data = await fetchCompanyInfoById(company.id);
       setInfo(data);
     } catch (e) {
-      toast.error((e as Error).message || '加载公司信息失败');
+      toast.error(userFacingMessage(e, '加载公司信息失败'));
     } finally {
       setLoading(false);
     }
@@ -79,7 +80,7 @@ export function CompanyEditDialog({
       onChanged?.();
       await load();
     } catch (e) {
-      toast.error((e as Error).message || '保存失败');
+      toast.error(userFacingMessage(e, '保存失败'));
     } finally {
       setSaving(false);
     }

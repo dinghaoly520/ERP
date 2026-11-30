@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { verifyRsvp, respondRsvp, type RsvpView } from "@/lib/api/rsvp";
 import { ApiError } from "@/lib/api";
+import { userFacingMessage } from '@water-erp/client';
 
 const SUMMARY_LABEL: Record<string, string> = {
   项目名称: "采购项目", 项目编号: "项目编号", 采购方式: "采购方式", 采购类别: "采购类别",
@@ -51,7 +52,7 @@ function RsvpInner() {
       setErrMsg(
         code === "RSVP_EXPIRED"
           ? "该回执链接已超过24小时有效期，已自动视为放弃。如有疑问请致电四川水发集团采购中心。"
-          : err?.message || "回执链接无效或已失效，请从最新通知中的链接打开。",
+          : userFacingMessage(err, "回执链接无效或已失效，请从最新通知中的链接打开。"),
       );
     }
   }, [token]);
@@ -74,7 +75,7 @@ function RsvpInner() {
           ? "回执链接已超过24小时有效期，已自动视为放弃"
           : code === "RSVP_ALREADY_RESPONDED"
             ? "回执已提交，不可变更"
-            : err?.message || "提交失败，请稍后重试",
+            : userFacingMessage(err, "提交失败，请稍后重试"),
       );
     } finally {
       setSubmitting(false);

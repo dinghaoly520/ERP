@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { registerSign, type SignPacketExpertRow, type SignPacketResponse } from '@/lib/api/sign-packet';
+import { userFacingMessage } from '@water-erp/client';
 
 type StatusChoice = 'SIGNED' | 'REFUSED_DISSENT' | 'DEEMED_AGREED';
 
@@ -37,7 +38,7 @@ export default function SignRegisterDialog({
       });
       onDone(res);
     } catch (e: any) {
-      setError(e?.message ?? '登记失败');
+      setError(userFacingMessage(e, '登记失败'));
     } finally {
       setBusy(null);
     }

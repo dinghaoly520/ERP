@@ -10,6 +10,7 @@ import { FileText, Loader2, ZoomIn, ZoomOut, File as FileIcon } from "lucide-rea
 import { useEffect, useRef, useState } from "react";
 import type { ProjectManagementAttachment } from "@/lib/types/project-management";
 import { apiFetch } from '@/lib/api/api-fetch';
+import { userFacingMessage } from '@water-erp/client';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '/api';
 
@@ -89,7 +90,7 @@ export function FilePreviewPane({
           if (getComputedStyle(p).textAlign === 'justify') p.style.textAlign = 'left';
         });
       } catch (e) {
-        if (!cancelled) setLoadError(e instanceof Error ? e.message : '文档解析失败');
+        if (!cancelled) setLoadError(userFacingMessage(e, '文档解析失败'));
       } finally {
         if (!cancelled) setLoading(false);
       }

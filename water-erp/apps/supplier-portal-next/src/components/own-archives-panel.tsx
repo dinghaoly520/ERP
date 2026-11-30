@@ -9,6 +9,7 @@ import { uploadFile } from "@/lib/api/upload";
 import { EmptyState, SpButton, SpDateInput, SpDialog, SpInput, SpTextarea } from "@/components/ui";
 import { useConfirm } from "@/components/use-confirm";
 import { PerformanceTransferDialog, type PerformanceTransferSeed } from "@/components/performance-transfer-dialog";
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 供应商自有档案面板（:3004 我的合同 / 框架协议页）——供应商自己上传留存的资料：
@@ -101,7 +102,7 @@ function FilesInput({ value, onChange, inputId, label = "上传附件" }: {
       const asset = await uploadFile(file, "general");
       onChange([...value, { name: asset.originalName || file.name, url: asset.url }]);
     } catch (err: any) {
-      toast.error(err?.message || "上传失败，请重试");
+      toast.error(userFacingMessage(err, "上传失败，请重试"));
     } finally {
       setBusy(false);
     }

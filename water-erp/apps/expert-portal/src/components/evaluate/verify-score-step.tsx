@@ -11,6 +11,7 @@ import {
   CATEGORY_COLOR,
   type BidScoreItem,
 } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 interface Props {
   projectId: string;
@@ -68,7 +69,7 @@ export function VerifyScoreStep({
         : `${supplierName} 评分核对已确认`);
       onVerified();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : '核对失败';
+      const msg = userFacingMessage(e, '核对失败');
       toast.error(msg);
     } finally {
       setBusy(false);

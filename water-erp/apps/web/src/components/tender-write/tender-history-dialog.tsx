@@ -12,6 +12,7 @@ import type {
   TenderDocumentType,
   TenderHistoryRecord,
 } from "@/lib/types/tender-write";
+import { userFacingMessage } from '@water-erp/client';
 
 /** 与项目侧弹窗 MAX_HISTORY 同源的服务端记录上限（tender-history.service MAX_RECORDS_PER_TYPE）。 */
 const MAX_RECORDS = 20;
@@ -57,7 +58,7 @@ export function TenderHistoryDialog({
       const data = await fetchTenderHistory(documentType);
       setRecords(data);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "加载历史记录失败");
+      setErrorMessage(userFacingMessage(error, "加载历史记录失败"));
     } finally {
       setLoading(false);
     }
@@ -77,7 +78,7 @@ export function TenderHistoryDialog({
       await deleteTenderHistory(id);
       setRecords((prev) => prev.filter((r) => r.id !== id));
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "删除失败");
+      setErrorMessage(userFacingMessage(error, "删除失败"));
     } finally {
       setDeletingId(null);
     }
@@ -91,7 +92,7 @@ export function TenderHistoryDialog({
       setRecords([]);
       toast.success("已清空历史记录");
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "清空历史失败");
+      setErrorMessage(userFacingMessage(error, "清空历史失败"));
     } finally {
       setClearing(false);
     }

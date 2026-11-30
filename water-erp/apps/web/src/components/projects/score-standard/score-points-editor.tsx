@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/bid';
 import { Modal } from '@/components/workbench';
 import { SuggestionRow } from './suggestion-row';
+import { userFacingMessage } from '@water-erp/client';
 
 // Phase 1：条款类别标签（与 requirement-matcher 的 category 一致）
 const REQ_CAT_LABEL: Record<string, string> = { qualification: '资格', technical: '技术', commercial: '商务' };
@@ -84,7 +85,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
       onChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
     } catch (e: any) {
-      toast.error(e?.message ?? '保存得分点失败，请重试');
+      toast.error(userFacingMessage(e, '保存得分点失败，请重试'));
     }
   }
 
@@ -121,7 +122,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
       if (e?.name === 'AbortError') {
         setExtractError(`AI 提取超时（${timeoutMs / 1000}s），正式盖章版扫描件 OCR 较慢，请稍后重试`);
       } else {
-        setExtractError(e?.message ?? 'AI 提取暂时不可用,请稍后重试或手动添加。');
+        setExtractError(userFacingMessage(e, 'AI 提取暂时不可用,请稍后重试或手动添加。'));
       }
     } finally {
       clearTimeout(timer);
@@ -138,7 +139,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
       onChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
     } catch (e: any) {
-      toast.error(e?.message ?? '导入失败，请重试');
+      toast.error(userFacingMessage(e, '导入失败，请重试'));
     }
   }
 
@@ -164,7 +165,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
       onChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
     } catch (e: any) {
-      toast.error(e?.message ?? '添加得分点失败，请重试');
+      toast.error(userFacingMessage(e, '添加得分点失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -178,7 +179,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 失败回滚乐观更新
     } catch (e: any) {
       setLocalPoints((prev) => prev.map((x) => (x.id === p.id ? { ...x, objective: p.objective } : x)));
-      toast.error(e?.message ?? '切换客观/主观失败，请重试');
+      toast.error(userFacingMessage(e, '切换客观/主观失败，请重试'));
     }
   }
 
@@ -190,7 +191,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 失败回滚乐观更新
     } catch (e: any) {
       setLocalPoints((prev) => [...prev, p]);
-      toast.error(e?.message ?? '删除得分点失败，请重试');
+      toast.error(userFacingMessage(e, '删除得分点失败，请重试'));
     }
   }
 
@@ -212,7 +213,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
     } catch (e: any) {
       setLocalPoints((prev) => prev.map((x) => (x.id === p.id ? { ...x, fullScore: p.fullScore } : x)));
       revertInput();
-      toast.error(e?.message ?? '修改得分点满分失败，请重试');
+      toast.error(userFacingMessage(e, '修改得分点满分失败，请重试'));
     }
   }
 
@@ -255,7 +256,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
     } catch (e: any) {
       setLocalPoints((prev) => prev.map((x) => (x.id === linkingPoint.id ? { ...x, linkedRequirementIds: prevLinked } : x)));
-      toast.error(e?.message ?? '保存映射失败');
+      toast.error(userFacingMessage(e, '保存映射失败'));
     }
   }
 

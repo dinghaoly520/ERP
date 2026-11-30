@@ -18,6 +18,7 @@ import { ScoreStandardCard } from './score-standard-card';
 import { FilePreviewPane, getFileKind } from './file-preview-pane';
 import { UploadProgressRow } from '../upload/upload-progress-row';
 import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/lib/upload-rules';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   project: ProjectManagementItem;
@@ -91,7 +92,7 @@ export function OfficialTenderWizard({
       await selectOfficialTender(project.id, 'TENDER_DOCUMENT', { attachmentId, round });
       onChanged(); // 刷新抽屉数据（指针回显）
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '标记正式文件失败');
+      toast.error(userFacingMessage(e, '标记正式文件失败'));
       setSelectedId(initialOfficialId ?? null); // 回滚
     } finally {
       setSelecting(false);
@@ -120,7 +121,7 @@ export function OfficialTenderWizard({
         await persistSelection(uploaded.id); // 上传即选定为正式文件（用户意图明确）
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '上传失败');
+      toast.error(userFacingMessage(e, '上传失败'));
     } finally {
       setUploading(false);
     }

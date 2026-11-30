@@ -19,6 +19,7 @@ import {
   type DashboardAnalysisPayload, type DashboardAnalysisResult,
 } from "@/lib/api/ai";
 import { Modal, StatusBadge } from "@/components/workbench";
+import { userFacingMessage } from '@water-erp/client';
 
 /** 结果构成状态→色（评审 F6：原四面板各复制一份，改名曾需四处同步） */
 const statusColor = (s: string) =>
@@ -639,7 +640,7 @@ export function DashboardHome({ currentUserRole }: DashboardHomeProps) {
     void (async () => {
       setAlErr(null); setAlLoading(true);
       try { const r = await fetchDashboardAnalysis(bap(data), companyId); setAnalysis(r); }
-      catch (err) { setAlErr(err instanceof Error ? err.message : "分析请求失败，请稍后重试"); }
+      catch (err) { setAlErr(userFacingMessage(err, "分析请求失败，请稍后重试")); }
       finally { setAlLoading(false); }
     })();
   }, [data, cacheChecked, companyId, analysis, alLoading, bap]);
@@ -649,7 +650,7 @@ export function DashboardHome({ currentUserRole }: DashboardHomeProps) {
     if (!data) return;
     setAnalysis(null); setAlErr(null); setAlLoading(true);
     try { const r = await fetchDashboardAnalysis(bap(data), companyId); setAnalysis(r); }
-    catch (err) { setAlErr(err instanceof Error ? err.message : "分析请求失败，请稍后重试"); }
+    catch (err) { setAlErr(userFacingMessage(err, "分析请求失败，请稍后重试")); }
     finally { setAlLoading(false); }
   }, [data, bap, companyId]);
 
@@ -658,7 +659,7 @@ export function DashboardHome({ currentUserRole }: DashboardHomeProps) {
   // 注意 ld 不再 setAnalysis(null)（2026-11-12 竞态修复）：分析生命周期归缓存读取/
   // 生成效应管（公司/区间变化由其 deps 自动重置）——ld 迟到完成时清分析会把
   // 已命中的缓存内容抹掉、再触发一次误生成
-  const ld = useCallback(async(s?:string,e?:string,c?:string)=>{setLoading(true);setLoadErr(null);try{const d=await fetchDashboardData(s,e,c);setData(d);setDataCompanyId(c??"all");}catch(err){setLoadErr(err instanceof Error?err.message:"加载仪表盘数据失败");}finally{setLoading(false);}},[],);
+  const ld = useCallback(async(s?:string,e?:string,c?:string)=>{setLoading(true);setLoadErr(null);try{const d=await fetchDashboardData(s,e,c);setData(d);setDataCompanyId(c??"all");}catch(err){setLoadErr(userFacingMessage(err, "加载仪表盘数据失败"));}finally{setLoading(false);}},[],);
   useEffect(()=>{ld();},[ld]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(()=>{ld(startDate||undefined,endDate||undefined,companyId);},[companyId]);

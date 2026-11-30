@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, CheckCircle2, CircleDashed, HelpCircle, Loader2, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
 import { api } from '@/lib/api';
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 供应商资格符合性分析面板（详情页右栏内嵌）：
@@ -63,7 +64,7 @@ export function QualificationAnalysisPanel({
       // 此前失败后 result 仍 null、loading 复位 → 自动触发效应条件再次成立 → 无限重试
       // （实测同一秒连发十余次，把全局限流打爆后所有请求 429 风暴自我维持）
       setFailed(true);
-      toast.error(e instanceof Error ? e.message : '分析失败，请稍候重试');
+      toast.error(userFacingMessage(e, '分析失败，请稍候重试'));
     } finally {
       setLoading(false);
     }

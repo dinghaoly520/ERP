@@ -30,6 +30,7 @@ import {
   type CompanyPurchaserEntry,
   type CompanySupervisionEntry,
 } from '@/lib/api/company-info';
+import { userFacingMessage } from '@water-erp/client';
 
 /* ═══════════════════════════════════════════════════════════════
    公司信息管理（2026-10-10 条目化；2026-11-06 版式重设计）
@@ -113,7 +114,7 @@ export default function CompanyInfoPage() {
         toast.success('公司信息已保存，后续采购文件与公告编写将按此带入');
       }
     } catch (e) {
-      toast.error((e as Error).message || '保存失败');
+      toast.error(userFacingMessage(e, '保存失败'));
     } finally {
       setSaving(false);
     }
