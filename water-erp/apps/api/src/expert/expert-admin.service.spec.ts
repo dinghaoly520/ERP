@@ -1423,6 +1423,20 @@ describe('ExpertAdminService', () => {
     });
   });
 
+  // 证件识别录入（2026-11-30 文案裁定）：报错会原样出现在「录入专家」弹窗里，看的人是采购人员
+  describe('ocrIntake（证件识别自动录入）', () => {
+    it('识别服务不可用：503 OCR_UNAVAILABLE，只说手动填写或稍后重试，不带启动命令', async () => {
+      // 本 describe 统一注入的 OcrService 桩：isAvailable 恒为 false
+      await expect(service.ocrIntake('data:image/jpeg;base64,/9j/4AAQ')).rejects.toMatchObject({
+        status: 503,
+        response: {
+          code: 'OCR_UNAVAILABLE',
+          error: '文字识别服务暂时不可用，请手动填写或稍后重试',
+        },
+      });
+    });
+  });
+
 });
 
 

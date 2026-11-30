@@ -143,9 +143,9 @@ export function ExpertEntryDialog({ open, onClose, onSubmitted }: ExpertEntryDia
       else { setForm(prev => ({ ...prev, ...map })); toast.success(`已识别并填充 ${filled} 个字段，请核对后保存`); }
     } catch (err: any) {
       const msg = err?.message || '';
-      if (msg.includes('OCR 服务不可用') || msg.includes('OCR_UNAVAILABLE')) {
-        toast.error('文字识别服务未启动，请手动填写信息');
-      } else if (msg.includes('未识别到文字') || msg.includes('OCR_EMPTY')) {
+      // 识别服务不可用（OCR_UNAVAILABLE）不在这里另写一句：后端那句已是给操作人看的话
+      // （2026-11-30 起），走最后的原文显示——两处各写一句曾各说各的
+      if (msg.includes('未识别到文字') || msg.includes('OCR_EMPTY')) {
         toast.error('未识别到文字：请确认图片清晰、完整且为证件/证书照');
       } else if (msg.includes('识别失败') || msg.includes('OCR_FAILED')) {
         toast.error('识别失败：图片模糊或格式不支持，请更换图片或手动填写');
