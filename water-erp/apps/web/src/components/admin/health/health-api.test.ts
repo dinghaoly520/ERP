@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analysisServiceView, fmtDuration, type HealthReport } from "./health-api";
+import { analysisServiceView, fmtDuration, ocrEngineSub, type HealthReport } from "./health-api";
 
 /* 耗时（2026-11-30 文案裁定）：慢接口榜原来写「27143 ms」，看的人要自己换算。
    一秒以内说毫秒，一分钟以内说秒，再长说几分钟几秒。 */
@@ -128,4 +128,38 @@ test("分析服务瓷片：没在跑、也没有任务——说当前没有待�
 test("分析服务瓷片：没在跑、队列也读不到——同样不虚构", () => {
   const view = analysisServiceView(dead, { tenderProcessing: null, bidderProcessing: null });
   assert.deepEqual(view, { pill: "未运行", sub: "任务情况暂时读不到" });
+});
+
+/* OCR 识别服务瓷片的副行（2026-11-30 文案裁定）：回答「扫描件现在由谁识别」。
+   不写副本数——单实例下恒为 1/1、不携带信息，且与瓷片右上角的徽标重复。 */
+
+const up = { ok: true, upCount: 1, total: 1, replicas: [] };
+
+test("ocr engine sub says local when online is off or absent", () => {
+  // 现状（开关缺省关闭）与旧版 OCR 服务的 health（没有 online 段）都落到这一句
+  assert.equal(ocrEngineSub({ ...up }), "本机识别");
+  assert.equal(ocrEngineSub({ ...up, online: { enabled: false, level: "full", concurrency: 12 } }), "本机识别");
+});
+
+test("ocr engine sub names the concurrency at the full tier", () => {
+  assert.equal(ocrEngineSub({ ...up, online: { enabled: true, level: "full", concurrency: 12 } }), "在线识别 · 12 路并发");
+});
+
+test("ocr engine sub says the tier dropped, in plain words", () => {
+  assert.equal(ocrEngineSub({ ...up, online: { enabled: true, level: "degraded", concurrency: 8 } }), "在线识别 · 已降至 8 路并发");
+});
+
+test("ocr engine sub says work moved to the local engine", () => {
+  assert.equal(ocrEngineSub({ ...up, online: { enabled: true, level: "local", concurrency: 0 } }), "在线识别暂不可用，已转本机识别");
+});
+
+test("ocr engine sub says nothing when the service cannot be reached", () => {
+  // 服务探不到：不对够不到的服务声称任何档位；返回 undefined 后 ProbeTile 落默认的「不可用」
+  assert.equal(ocrEngineSub({ ok: false, upCount: 0, total: 2, replicas: [] }), undefined);
+  assert.equal(ocrEngineSub({ ok: false, upCount: 0, total: 2, replicas: [], online: { enabled: true, level: "full", concurrency: 12 } }), undefined);
+});
+
+test("ocr engine sub does not invent a number for a level it does not know", () => {
+  // 新前端对旧服务混部、或日后新增档位：只说在线，不拼不认识的并发数
+  assert.equal(ocrEngineSub({ ...up, online: { enabled: true, level: "mystery" as never, concurrency: 12 } }), "在线识别");
 });
