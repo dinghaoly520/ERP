@@ -23,6 +23,16 @@ const STAGE_RULES: ReadonlyArray<{ stageKey: string; keywords: string[] }> = [
 /** 垃圾文件判定：隐藏段（. 开头目录/文件）、macOS 资源叉、Office 临时锁、系统缩略库。 */
 const JUNK_NAMES = new Set(['thumbs.db', 'desktop.ini', '.ds_store']);
 
+/** 可上传扩展名（2026-11-30）：镜像后端 upload/attachment-rules.ts 的 10 扩展白名单——
+ *  文件夹扫描时白名单外文件计入「不支持的格式」不进清单（上传端会拒收）。 */
+export const SUPPORTED_EXTENSIONS = ['png', 'jpg', 'jpeg', 'doc', 'docx', 'xls', 'xlsx', 'pdf', 'zip', 'rar'] as const;
+
+export function isSupportedExtension(fileName: string): boolean {
+  const idx = fileName.lastIndexOf('.');
+  if (idx <= 0) return false;
+  return (SUPPORTED_EXTENSIONS as readonly string[]).includes(fileName.slice(idx + 1).toLowerCase());
+}
+
 export function isJunkPath(relativePath: string): boolean {
   const segments = relativePath.split('/').filter(Boolean);
   if (segments.length === 0) return true;

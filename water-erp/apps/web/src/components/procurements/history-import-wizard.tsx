@@ -1,0 +1,1004 @@
+'use client';
+
+/**
+ * 采购台账「历史数据导入」向导（2026-11-30，spec
+ * docs/superpowers/specs/2026-11-30-ledger-history-import-design.md）：
+ * 选文件夹 → 确定采购方式 + AI 字段草稿 → 归集工作窗口（拖拽调整）→ 逐步骤确认 →
+ * 执行（建项→回填→逐文件挂阶段→归档落台账行）。单次会话一个项目；文件在工作窗口期
+ * 只留浏览器（提交才上传，零服务端孤儿）；草稿不接 UserDraft（File 不可序列化，
+ * 跨设备恢复无意义——刷新即重来，beforeunload 兜底提醒）。
+ * 三项用户裁定（2026-11-30）：导入完成直接归档；未归集文件排除并明示；放弃自动删除半成品。
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check, ChevronLeft, ChevronRight, Eye, FolderOpen, Loader2, RefreshCw, Search, Undo2, X,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Modal, NeuSelect } from '@/components/workbench';
+import { useConfirm } from '@/components/workbench/use-confirm';
+import { UploadProgressRow } from '@/components/upload/upload-progress-row';
+import { FilePreviewPane } from '@/components/projects/file-preview-pane';
+import {
+  PROCUREMENT_CATEGORY_OPTIONS, PROCUREMENT_METHODS, PROCUREMENT_METHOD_STAGES,
+  type ProcurementMethod, type ProjectWorkflowStageKey, type StageConfig,
+} from '@/lib/types/project-management';
+import { classifyFileStage, isJunkPath, isSupportedExtension } from '@/lib/procurement-import/stage-classify';
+import {
+  applyImportFields, completeProjectManagementItem, createProjectManagementItem,
+  deleteProjectPermanently, extractImportFields, uploadProjectStageAttachment,
+} from '@/lib/api/project-management';
+import type { ProjectManagementAttachment } from '@/lib/types/project-management';
+
+type Step = 'folder' | 'method' | 'organize' | 'confirm' | 'apply';
+
+type ImportFile = {
+  id: string; // 相对路径（同文件夹内天然唯一）
+  relPath: string;
+  name: string;
+  size: number;
+  file: File;
+};
+
+/** 字段面（表单态全字符串/布尔，载荷时再转数字）——键集 = 创建承载字段 ∪ 回填端点字段 */
+type FieldValues = {
+  requesterName: string;
+  requesterDepartment: string;
+  procurementTitle: string;
+  procurementCategory: string;
+  procurementOrganizationForm: string;
+  budgetAmount: string;
+  projectReason: string;
+  supplierRequirements: string;
+  initiationDate: string;
+  evaluationMethod: string;
+  expertInfo: string;
+  biddingUnits: string;
+  invitedSuppliers: string;
+  awardedSupplier: string;
+  contractAmount: string;
+  contractNumber: string;
+  projectOverview: string;
+  bidOpeningTime: string;
+  paymentPerformance: string;
+  implementerName: string;
+  procurementDate: string;
+  isAnnualBudget: boolean;
+};
+
+const EMPTY_FIELDS: FieldValues = {
+  requesterName: '', requesterDepartment: '', procurementTitle: '', procurementCategory: '',
+  procurementOrganizationForm: '自行招标', budgetAmount: '', projectReason: '', supplierRequirements: '',
+  initiationDate: '', evaluationMethod: '', expertInfo: '', biddingUnits: '', invitedSuppliers: '',
+  awardedSupplier: '', contractAmount: '', contractNumber: '', projectOverview: '', bidOpeningTime: '',
+  paymentPerformance: '', implementerName: '', procurementDate: '', isAnnualBudget: false,
+};
+
+type FieldDef = {
+  key: keyof FieldValues;
+  label: string;
+  kind: 'text' | 'textarea' | 'date' | 'number' | 'select';
+  placeholder?: string;
+};
+
+/** 确认阶段的「步骤 → 相关字段」分组（展示分组；全部写 PMI 行，非步骤行） */
+const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
+  PROCUREMENT_DEMAND: [
+    { key: 'procurementCategory', label: '采购类别', kind: 'select' },
+    { key: 'supplierRequirements', label: '对供方的主要要求', kind: 'textarea' },
+  ],
+  INITIATION: [
+    { key: 'requesterName', label: '申请人', kind: 'text' },
+    { key: 'requesterDepartment', label: '申请部门', kind: 'text' },
+    { key: 'initiationDate', label: '立项日期', kind: 'date' },
+    { key: 'budgetAmount', label: '预算金额（元）', kind: 'number' },
+    { key: 'projectReason', label: '立项事由', kind: 'textarea' },
+  ],
+  TENDER_DOCUMENT: [
+    { key: 'evaluationMethod', label: '评审办法', kind: 'text' },
+    { key: 'projectOverview', label: '项目概况', kind: 'textarea' },
+  ],
+  PUBLIC_ANNOUNCEMENT: [],
+  SUPPLIER_INVITATION: [
+    { key: 'invitedSuppliers', label: '受邀供应商（顿号分隔）', kind: 'textarea' },
+    { key: 'biddingUnits', label: '参与的供应商（顿号分隔）', kind: 'textarea' },
+  ],
+  EXPERT_SELECTION: [
+    { key: 'expertInfo', label: '评审专家名单（每行：姓名|公司|专业|职称|角色）', kind: 'textarea' },
+  ],
+  BID_EVALUATION: [
+    { key: 'bidOpeningTime', label: '开标时间', kind: 'text' },
+  ],
+  AWARD_DECISION: [
+    { key: 'awardedSupplier', label: '中标或成交供应商', kind: 'text' },
+    { key: 'procurementDate', label: '成交日期（台账采购日期）', kind: 'date' },
+  ],
+  CONTRACT: [
+    { key: 'contractNumber', label: '合同编号', kind: 'text' },
+    { key: 'contractAmount', label: '合同金额（元）', kind: 'number' },
+    { key: 'implementerName', label: '实施负责人', kind: 'text' },
+    { key: 'paymentPerformance', label: '付款与履约要点', kind: 'textarea' },
+  ],
+  DIRECT_PURCHASE_FILING: [],
+};
+
+/** 识别文件候选的解析扩展名（document-parser 支持 docx/doc/pdf/图片 OCR） */
+const PARSEABLE_EXT = /\.(docx?|pdf|jpe?g|png)$/i;
+
+/** 识别候选优先级：采购文件 > 合同 > 立项审批 > 中标成交 > 公告（先命中先小） */
+const candidatePriority = (relPath: string) => {
+  const s = relPath.toLowerCase();
+  if (/(招标文件|采购文件|谈判文件|询比|竞价)/.test(s)) return 0;
+  if (/(合同|协议)/.test(s)) return 1;
+  if (/(立项|审批|请示)/.test(s)) return 2;
+  if (/(中标|成交|定标)/.test(s)) return 3;
+  if (/(公告|公示)/.test(s)) return 4;
+  return 9;
+};
+
+const fmtSize = (n: number) =>
+  n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
+
+export function HistoryImportWizard({
+  open, onClose, onImported,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** 导入成功后回调（父页刷新台账列表） */
+  onImported?: () => void;
+}) {
+  const { dialog: confirmDialog, confirm } = useConfirm({ mountToBody: true });
+
+  const [step, setStep] = useState<Step>('folder');
+  const [files, setFiles] = useState<ImportFile[]>([]);
+  const [skippedCount, setSkippedCount] = useState({ junk: 0, unsupported: 0 });
+  const [rootName, setRootName] = useState('');
+
+  const [method, setMethod] = useState<ProcurementMethod | null>(null);
+  const [aiMethod, setAiMethod] = useState<string | null>(null);
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
+  const [extracting, setExtracting] = useState<{ pct: number } | null>(null);
+  const [extractionSources, setExtractionSources] = useState<string[] | null>(null);
+  const [fields, setFields] = useState<FieldValues>(EMPTY_FIELDS);
+
+  const [assignments, setAssignments] = useState<Record<string, string | null>>({});
+  const [poolSearch, setPoolSearch] = useState('');
+  const [poolChecked, setPoolChecked] = useState<Set<string>>(new Set());
+  const [dragOver, setDragOver] = useState<string | null>(null); // 'pool' | stageKey
+
+  const [activeConfirmStage, setActiveConfirmStage] = useState<string | null>(null);
+  const [confirmedStages, setConfirmedStages] = useState<Set<string>>(new Set());
+
+  const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
+
+  // 执行期状态
+  const [phase, setPhase] = useState<'idle' | 'creating' | 'fields' | 'uploading' | 'completing' | 'done' | 'failed'>('idle');
+  const [failedPhase, setFailedPhase] = useState<'creating' | 'fields' | 'uploading' | 'completing' | null>(null);
+  const [phaseError, setPhaseError] = useState<string | null>(null);
+  const [uploadRows, setUploadRows] = useState<Array<{ id: string; name: string; stageLabel: string; state: 'pending' | 'uploading' | 'done' | 'failed'; pct: number }>>([]);
+  const [createdProject, setCreatedProject] = useState<{ id: string; projectCode?: string | null; title?: string | null } | null>(null);
+  const createdRef = useRef(false); // ①② 已完成（重试只重传文件）
+  const applyingRef = useRef(false);
+  const [aborting, setAborting] = useState(false);
+
+  const stages: StageConfig[] = useMemo(
+    () => (method ? PROCUREMENT_METHOD_STAGES[method] : []),
+    [method],
+  );
+  const methodStageKeys = useMemo(() => stages.map((s) => s.key), [stages]);
+
+  const assignedCount = useMemo(
+    () => files.filter((f) => assignments[f.id]).length,
+    [files, assignments],
+  );
+  const poolFiles = useMemo(
+    () => files.filter((f) => !assignments[f.id]),
+    [files, assignments],
+  );
+  const filesOfStage = (stageKey: string) => files.filter((f) => assignments[f.id] === stageKey);
+
+  // 离开页面提醒（文件在浏览器内存，刷新即全丢——D6 裁定；组件由父级条件挂载，
+  // 打开即全新会话，无需 open 重置效应）
+  useEffect(() => {
+    if (step === 'folder' || phase === 'done') return;
+    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [step, phase]);
+
+  const closePreview = () => {
+    if (preview) URL.revokeObjectURL(preview.url);
+    setPreview(null);
+  };
+  const openPreview = (f: ImportFile) => {
+    if (preview) URL.revokeObjectURL(preview.url);
+    setPreview({ name: f.name, url: URL.createObjectURL(f.file) });
+  };
+
+  const handleFolderPicked = (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const kept: ImportFile[] = [];
+    let junk = 0; let unsupported = 0; let firstSeg = '';
+    for (const file of Array.from(list)) {
+      const rel = file.webkitRelativePath || file.name;
+      const segs = rel.split('/');
+      if (!firstSeg && segs.length > 1) firstSeg = segs[0];
+      if (isJunkPath(rel)) { junk += 1; continue; }
+      if (!isSupportedExtension(file.name)) { unsupported += 1; continue; }
+      kept.push({ id: rel, relPath: rel, name: file.name, size: file.size, file });
+    }
+    setFiles(kept);
+    setSkippedCount({ junk, unsupported });
+    setRootName(firstSeg);
+    // 识别候选自动预选：可解析扩展名按 关键词优先级+大小 排序取前 4（用户可改选）
+    setSelectedCandidateIds(
+      kept
+        .filter((f) => PARSEABLE_EXT.test(f.name))
+        .sort((a, b) => candidatePriority(a.relPath) - candidatePriority(b.relPath) || b.size - a.size)
+        .slice(0, 4)
+        .map((f) => f.id),
+    );
+  };
+
+  const runAutoAssign = (fileList: ImportFile[], keys: string[]) => {
+    const next: Record<string, string | null> = {};
+    for (const f of fileList) next[f.id] = classifyFileStage(f.relPath, keys);
+    setAssignments(next);
+    setConfirmedStages(new Set());
+  };
+
+  /** 进入归集步：先跑自动归集 + 准备识别候选 */
+  const enterOrganize = () => {
+    runAutoAssign(files, methodStageKeys);
+    setPoolChecked(new Set());
+    setStep('organize');
+  };
+
+  const assignFiles = (ids: string[], stageKey: string | null) => {
+    setAssignments((prev) => {
+      const next = { ...prev };
+      for (const id of ids) next[id] = stageKey;
+      return next;
+    });
+  };
+  /** 确认步移回单个文件：该文件回池 + 本步骤取消确认（须重新确认） */
+  const removeOneFromStage = (stageKey: string, id: string) => {
+    setAssignments((prev) => ({ ...prev, [id]: null }));
+    setConfirmedStages((prev) => { const n = new Set(prev); n.delete(stageKey); return n; });
+  };
+
+  const toggleCandidate = (id: string) => {
+    setSelectedCandidateIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 4) { toast.info('一次最多识别 4 个文件'); return prev; }
+      return [...prev, id];
+    });
+  };
+
+  const runExtraction = async () => {
+    const picked = files.filter((f) => selectedCandidateIds.includes(f.id));
+    if (picked.length === 0) return;
+    setExtracting({ pct: 0 });
+    try {
+      const res = await extractImportFields(picked.map((f) => f.file), {
+        onProgress: (loaded, total) => setExtracting({ pct: total ? Math.round((loaded / total) * 100) : 0 }),
+      });
+      setExtractionSources(res.sources ?? []);
+      if ((res.sources ?? []).length === 0) {
+        toast.info('未能从所选文件中读取到文字，字段请人工填写');
+      } else {
+        toast.success(`已从 ${res.sources.length} 个文件识别字段草稿`);
+      }
+      const draft = res.fields ?? {};
+      setFields((prev) => {
+        const next = { ...prev };
+        for (const [k, v] of Object.entries(draft)) {
+          if (!(k in next)) continue;
+          const cur = (next as unknown as Record<string, unknown>)[k];
+          const sv = typeof v === 'number' ? String(v) : String(v ?? '').trim();
+          if (sv && !(typeof cur === 'string' ? cur.trim() : cur)) {
+            (next as unknown as Record<string, unknown>)[k] = sv;
+          }
+        }
+        return next;
+      });
+      const m = typeof draft.procurementMethod === 'string' ? draft.procurementMethod.trim() : '';
+      if (m) setAiMethod(m);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '识别失败，请人工填写');
+    } finally {
+      setExtracting(null);
+    }
+  };
+
+  const methodStepValid =
+    !!method &&
+    fields.requesterName.trim() && fields.requesterDepartment.trim() && fields.procurementTitle.trim() &&
+    fields.budgetAmount.trim() !== '' && Number.isFinite(Number(fields.budgetAmount)) && Number(fields.budgetAmount) >= 0;
+
+  // ─── 执行编排（§5）──────────────────────────────────────────
+
+  /** 同步骤同名防覆盖（附件端点对同名是覆盖语义）：重名改用去根相对路径，仍冲突加序号 */
+  const buildUploadFile = (stageKey: string, used: Set<string>, f: ImportFile): File => {
+    const base = f.name;
+    const withoutRoot = f.relPath.split('/').slice(1).join('/') || base;
+    let chosen = !used.has(base) ? base : !used.has(withoutRoot) ? withoutRoot : '';
+    if (!chosen) {
+      const dot = base.lastIndexOf('.');
+      const stem = dot > 0 ? base.slice(0, dot) : base;
+      const ext = dot > 0 ? base.slice(dot) : '';
+      for (let i = 2; ; i++) {
+        const cand = `${stem}(${i})${ext}`;
+        if (!used.has(cand)) { chosen = cand; break; }
+      }
+    }
+    used.add(chosen);
+    return new File([f.file], chosen, { type: f.file.type });
+  };
+
+  const numberOrUndefined = (s: string) => {
+    const v = Number(s);
+    return s.trim() !== '' && Number.isFinite(v) && v >= 0 ? v : undefined;
+  };
+  const trimmedOrUndefined = (s: string) => (s.trim() ? s.trim() : undefined);
+
+  const runApply = async () => {
+    if (applyingRef.current) return;
+    applyingRef.current = true;
+    setPhaseError(null);
+    setFailedPhase(null);
+
+    // 阶段顺序快照（按方式模板序）
+    const ordered: Array<{ key: string; label: string; files: ImportFile[] }> = stages.map((s) => ({
+      key: s.key, label: s.label, files: files.filter((f) => assignments[f.id] === s.key),
+    }));
+    const uploads = ordered.filter((s) => s.files.length > 0).flatMap((s) => s.files.map((f) => ({ id: f.id, name: f.name, stageLabel: s.label })));
+
+    // 本轮局部变量：setCreatedProject 是异步的，后续步骤须读局部值（闭包旧值陷阱）
+    let projectId = createdProject?.id as string | undefined;
+
+    try {
+      // ① 创建项目（含导入标记；重试不重复建）+ ② 回填确认字段（先于上传——上传期
+      // 各阶段 AI 提取块「空值才写」，确认值即权威）
+      if (!createdRef.current) {
+        setPhase('creating');
+        const created = await createProjectManagementItem({
+          requesterName: fields.requesterName.trim(),
+          requesterDepartment: fields.requesterDepartment.trim(),
+          procurementTitle: fields.procurementTitle.trim(),
+          procurementMethod: method as ProcurementMethod,
+          procurementCategory: fields.procurementCategory.trim(),
+          procurementOrganizationForm: fields.procurementOrganizationForm.trim() || '自行招标',
+          budgetAmount: numberOrUndefined(fields.budgetAmount) ?? 0,
+          projectReason: fields.projectReason.trim(),
+          supplierRequirements: fields.supplierRequirements.trim(),
+          isAnnualBudget: fields.isAnnualBudget,
+          hasProcurementDemand: false,
+          initiationDate: trimmedOrUndefined(fields.initiationDate),
+          isHistoricalImport: true,
+        });
+        projectId = created.id;
+        setCreatedProject({ id: created.id, projectCode: created.projectCode, title: created.title });
+        setPhase('fields');
+        await applyImportFields(created.id, {
+          requesterName: fields.requesterName.trim(),
+          requesterDepartment: fields.requesterDepartment.trim(),
+          procurementCategory: trimmedOrUndefined(fields.procurementCategory),
+          budgetAmount: numberOrUndefined(fields.budgetAmount),
+          projectReason: trimmedOrUndefined(fields.projectReason),
+          supplierRequirements: trimmedOrUndefined(fields.supplierRequirements),
+          initiationDate: trimmedOrUndefined(fields.initiationDate),
+          evaluationMethod: trimmedOrUndefined(fields.evaluationMethod),
+          expertInfo: trimmedOrUndefined(fields.expertInfo),
+          biddingUnits: trimmedOrUndefined(fields.biddingUnits),
+          invitedSuppliers: trimmedOrUndefined(fields.invitedSuppliers),
+          awardedSupplier: trimmedOrUndefined(fields.awardedSupplier),
+          contractAmount: numberOrUndefined(fields.contractAmount),
+          contractNumber: trimmedOrUndefined(fields.contractNumber),
+          projectOverview: trimmedOrUndefined(fields.projectOverview),
+          bidOpeningTime: trimmedOrUndefined(fields.bidOpeningTime),
+          paymentPerformance: trimmedOrUndefined(fields.paymentPerformance),
+          implementerName: trimmedOrUndefined(fields.implementerName),
+        });
+        createdRef.current = true;
+      }
+      if (!projectId) throw new Error('项目尚未创建');
+
+      // ③ 逐文件上传（失败计数走局部变量——state 闭包读不到刚写入的值；单文件失败不中断）。
+      // 重试只传失败件：doneIds 跳过其实际上传，但改名序列对全量文件按序推进（确定性重放，
+      // 保证重试件取到的名字与首轮一致——附件端点对同阶段同名是覆盖语义，错位会吃掉已传文件）
+      if (uploads.length > 0) {
+        setPhase('uploading');
+        setUploadRows((prev) => (prev.length ? prev.map((r) => (r.state === 'done' ? r : { ...r, state: 'pending', pct: 0 })) : uploads.map((u) => ({ ...u, state: 'pending' as const, pct: 0 }))));
+        const doneIds = new Set(uploadRows.filter((r) => r.state === 'done').map((r) => r.id));
+        let failedCount = 0;
+        let lastError: string | null = null;
+        for (const stage of ordered) {
+          if (stage.files.length === 0) continue;
+          const used = new Set<string>();
+          for (const f of stage.files) {
+            const uploadFile = buildUploadFile(stage.key, used, f);
+            if (doneIds.has(f.id)) continue;
+            setUploadRows((prev) => prev.map((r) => (r.id === f.id ? { ...r, state: 'uploading', pct: 0 } : r)));
+            try {
+              await uploadProjectStageAttachment(projectId, stage.key as ProjectWorkflowStageKey, uploadFile, undefined, {
+                onProgress: (loaded, total) => setUploadRows((prev) => prev.map((r) => (r.id === f.id ? { ...r, pct: total ? Math.round((loaded / total) * 100) : 0 } : r))),
+              });
+              setUploadRows((prev) => prev.map((r) => (r.id === f.id ? { ...r, state: 'done', pct: 100 } : r)));
+            } catch (err) {
+              failedCount += 1;
+              lastError = err instanceof Error ? err.message : '上传失败';
+              setUploadRows((prev) => prev.map((r) => (r.id === f.id ? { ...r, state: 'failed' } : r)));
+            }
+          }
+        }
+        if (failedCount > 0) {
+          setPhase('failed');
+          setFailedPhase('uploading');
+          setPhaseError(`有 ${failedCount} 个文件上传失败，可重试或放弃导入。${lastError ? `（最后错误：${lastError}）` : ''}`);
+          return;
+        }
+      }
+
+      // ④ 归档落台账行（用户裁定 2026-11-30：导入完成直接归档；采购日期直传仅导入项目生效）
+      setPhase('completing');
+      await completeProjectManagementItem(projectId, true, trimmedOrUndefined(fields.procurementDate));
+      setPhase('done');
+      onImported?.();
+      toast.success(`已导入并归档：${createdProject?.projectCode ?? fields.procurementTitle}`);
+    } catch (err) {
+      setFailedPhase(phase === 'creating' ? 'creating' : phase === 'fields' ? 'fields' : phase === 'uploading' ? 'uploading' : 'completing');
+      setPhase('failed');
+      setPhaseError(err instanceof Error ? err.message : '导入失败');
+    } finally {
+      applyingRef.current = false;
+    }
+  };
+
+  const abortImport = async () => {
+    const ok = await confirm({
+      title: '放弃导入',
+      message: '将删除已创建的半成品项目与其文件记录，确定放弃？',
+      danger: true,
+    });
+    if (!ok) return;
+    setAborting(true);
+    try {
+      if (createdProject?.id) await deleteProjectPermanently(createdProject.id);
+      toast.info('已放弃导入，半成品项目已删除');
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? `${err.message}（可在项目管理页手动删除）` : '删除失败，请在项目管理页手动删除');
+    } finally {
+      setAborting(false);
+    }
+  };
+
+  const handleWizardClose = async () => {
+    // 执行期禁止直接关闭（ESC/背景点击已被 Modal 参数禁掉，此处拦页头 X）
+    if (step === 'apply' && ['creating', 'fields', 'uploading', 'completing'].includes(phase)) {
+      toast.info('正在执行导入，请等待完成或选择放弃');
+      return;
+    }
+    // apply 步的失败/完成态与中途退出统一走裁定口径：失败放弃=删除半成品；完成=直接关
+    if (step === 'apply') {
+      if (phase === 'done') { onClose(); return; }
+      await abortImport();
+      return;
+    }
+    if (step !== 'folder' && files.length > 0) {
+      const ok = await confirm({ title: '退出导入', message: '退出后本次选择的文件夹与归集结果不会保留，确定退出？', danger: true });
+      if (!ok) return;
+    }
+    onClose();
+  };
+
+  // ─── 渲染 ───────────────────────────────────────────
+
+  const stepIndex = { folder: 1, method: 2, organize: 3, confirm: 4, apply: 5 }[step];
+
+  const renderFieldInput = (def: FieldDef) => {
+    const value = fields[def.key];
+    const common = 'workbench-input workbench-input-sm';
+    if (def.kind === 'select') {
+      return (
+        <NeuSelect
+          value={String(value)}
+          onChange={(e) => setFields((p) => ({ ...p, [def.key]: e.target.value }))}
+          className={common}
+        >
+          <option value="">未选择</option>
+          {PROCUREMENT_CATEGORY_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+        </NeuSelect>
+      );
+    }
+    if (def.kind === 'textarea') {
+      return (
+        <textarea
+          value={String(value)}
+          onChange={(e) => setFields((p) => ({ ...p, [def.key]: e.target.value }))}
+          rows={3}
+          placeholder={def.placeholder}
+          className={`${common} min-h-[72px] resize-y`}
+        />
+      );
+    }
+    return (
+      <input
+        type={def.kind === 'date' ? 'date' : def.kind === 'number' ? 'number' : 'text'}
+        value={String(value)}
+        onChange={(e) => setFields((p) => ({ ...p, [def.key]: e.target.value }))}
+        placeholder={def.placeholder}
+        className={common}
+      />
+    );
+  };
+
+  const renderStepFolder = () => (
+    <div className="space-y-4">
+      <label className="neu-drop flex min-h-[160px] cursor-pointer flex-col items-center justify-center gap-2 text-center">
+        <FolderOpen size={22} className="text-[var(--accent)]" />
+        <span className="text-sm font-semibold">选择项目文件夹</span>
+        <span className="text-xs text-[color:var(--muted-foreground)]">将读取文件夹内全部层级的文件，每次导入一个项目</span>
+        <input
+          type="file"
+          className="hidden"
+          // @ts-expect-error webkitdirectory 非标准属性（Chrome/Edge 支持，目录选择必需）
+          webkitdirectory=""
+          multiple
+          onChange={(e) => handleFolderPicked(e.target.files)}
+        />
+      </label>
+      {files.length > 0 && (
+        <div className="rounded-[14px] px-4 py-3 text-sm" style={{ background: 'oklch(1 0 0 / 0.4)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.55)' }}>
+          <div className="font-semibold">{rootName || '已选择文件夹'}</div>
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[color:var(--muted-foreground)]">
+            <span>文件 {files.length} 个 · 共 {fmtSize(files.reduce((s, f) => s + f.size, 0))}</span>
+            {skippedCount.junk > 0 && <span>跳过系统文件 {skippedCount.junk} 个</span>}
+            {skippedCount.unsupported > 0 && <span>不支持的格式 {skippedCount.unsupported} 个（支持 Word/PDF/Excel/图片/压缩包）</span>}
+          </div>
+          {files.length > 200 && (
+            <div className="mt-2 text-xs text-[color:var(--foreground)]">文件较多，上传耗时相应较长</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const candidates = useMemo(
+    () => files.filter((f) => PARSEABLE_EXT.test(f.name)),
+    [files],
+  );
+
+  const renderStepMethod = () => (
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <label className="text-sm font-semibold">采购方式（必选）</label>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          {PROCUREMENT_METHODS.map((m) => (
+            <button key={m} type="button" onClick={() => setMethod(m)}
+              className={`neu-opt px-4 py-2.5 text-xs font-medium ${method === m ? 'is-on' : ''}`}>
+              {m}
+            </button>
+          ))}
+        </div>
+        {aiMethod && method && aiMethod !== method && (
+          <div className="text-xs text-[color:var(--muted-foreground)]">
+            识别到的方式：{aiMethod}
+            {(PROCUREMENT_METHODS as readonly string[]).includes(aiMethod) && (
+              <button type="button" className="ml-2 text-[var(--accent)] underline underline-offset-2" onClick={() => setMethod(aiMethod as ProcurementMethod)}>改用此方式</button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {candidates.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-sm font-semibold">识别文件（最多选 4 个）</label>
+            <button type="button" onClick={runExtraction} disabled={selectedCandidateIds.length === 0 || !!extracting}
+              className="neu-btn-soft !h-8 !px-3 text-xs">
+              {extracting ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
+              {extracting ? `识别中 ${extracting.pct}%` : extractionSources ? '重新识别' : '开始识别'}
+            </button>
+          </div>
+          {extracting && <UploadProgressRow pct={extracting.pct} state="uploading" label="上传识别文件" />}
+          {extractionSources && !extracting && (
+            <div className="text-xs text-[color:var(--muted-foreground)]">已识别文件：{extractionSources.join('、')}</div>
+          )}
+          <div className="max-h-[150px] space-y-1 overflow-y-auto rounded-[10px] p-2" style={{ background: 'oklch(1 0 0 / 0.32)' }}>
+            {candidates.slice(0, 50).map((f) => (
+              <label key={f.id} className="flex cursor-pointer items-center gap-2 px-1 py-1 text-xs">
+                <input type="checkbox" checked={selectedCandidateIds.includes(f.id)} onChange={() => toggleCandidate(f.id)} className="accent-[var(--accent)]" />
+                <span className="min-w-0 flex-1 truncate" title={f.relPath}>{f.relPath}</span>
+                <span className="shrink-0 text-[color:var(--muted-foreground)]">{fmtSize(f.size)}</span>
+              </label>
+            ))}
+          </div>
+          <div className="text-xs text-[color:var(--muted-foreground)]">识别用于预填下方字段，识别不到的请人工填写</div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {([
+          { key: 'requesterName', label: '申请人（必填）', kind: 'text' },
+          { key: 'requesterDepartment', label: '申请部门（必填）', kind: 'text' },
+        ] as FieldDef[]).map((def) => (
+          <div key={def.key} className="space-y-1">
+            <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
+            {renderFieldInput(def)}
+          </div>
+        ))}
+        <div className="space-y-1 md:col-span-2">
+          <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">采购事项名称（必填）</label>
+          {renderFieldInput({ key: 'procurementTitle', label: '', kind: 'text' })}
+        </div>
+        {([
+          { key: 'budgetAmount', label: '预算金额（元，必填）', kind: 'number' },
+          { key: 'initiationDate', label: '立项日期', kind: 'date' },
+        ] as FieldDef[]).map((def) => (
+          <div key={def.key} className="space-y-1">
+            <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
+            {renderFieldInput(def)}
+          </div>
+        ))}
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">采购类别</label>
+          {renderFieldInput({ key: 'procurementCategory', label: '', kind: 'select' })}
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">采购组织形式</label>
+          {renderFieldInput({ key: 'procurementOrganizationForm', label: '', kind: 'text' })}
+        </div>
+        <label className="flex items-center gap-2 text-sm md:col-span-2">
+          <input type="checkbox" checked={fields.isAnnualBudget} onChange={(e) => setFields((p) => ({ ...p, isAnnualBudget: e.target.checked }))} className="accent-[var(--accent)]" />
+          年度预算内项目
+        </label>
+        {([
+          { key: 'projectReason', label: '立项事由', kind: 'textarea' },
+          { key: 'supplierRequirements', label: '对供方的主要要求', kind: 'textarea' },
+        ] as FieldDef[]).map((def) => (
+          <div key={def.key} className="space-y-1 md:col-span-2">
+            <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
+            {renderFieldInput(def)}
+          </div>
+        ))}
+      </div>
+      {!methodStepValid && method && (
+        <div className="text-xs text-[color:var(--foreground)]">请补全必填项：申请人、申请部门、采购事项名称、预算金额</div>
+      )}
+    </div>
+  );
+
+  const fileRow = (f: ImportFile, opts: { onRemove?: () => void; checked?: boolean; onCheck?: () => void }) => (
+    <div
+      key={f.id}
+      draggable
+      onDragStart={(e) => { e.dataTransfer.setData('text/plain', f.id); e.dataTransfer.effectAllowed = 'move'; }}
+      className="group flex items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-xs"
+      style={{ background: 'oklch(1 0 0 / 0.42)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}
+    >
+      {opts.onCheck && (
+        <input type="checkbox" checked={!!opts.checked} onChange={opts.onCheck} className="accent-[var(--accent)]" />
+      )}
+      <span className="min-w-0 flex-1 truncate font-medium" title={f.relPath}>{f.name}</span>
+      <span className="shrink-0 tabular-nums text-[color:var(--muted-foreground)]">{fmtSize(f.size)}</span>
+      <button type="button" onClick={() => openPreview(f)} className="neu-btn-xs !p-1.5" title="查阅"><Eye size={12} /></button>
+      {opts.onRemove && (
+        <button type="button" onClick={opts.onRemove} className="neu-btn-xs !p-1.5" title="移回待归集"><Undo2 size={12} /></button>
+      )}
+    </div>
+  );
+
+  const renderStepOrganize = () => {
+    const shownPool = poolFiles.filter((f) => !poolSearch || f.relPath.toLowerCase().includes(poolSearch.toLowerCase()));
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[color:var(--muted-foreground)]">
+          <span>共 {files.length} 个文件 · 已归集 {assignedCount} · 待归集 {poolFiles.length}</span>
+          <button type="button" className="neu-btn-soft !h-7 !px-2.5 text-xs"
+            onClick={async () => {
+              const ok = await confirm({ title: '重新自动归集', message: '将按文件名规则重新归集全部文件，现有手动调整会被覆盖，确定？' });
+              if (ok) runAutoAssign(files, methodStageKeys);
+            }}>
+            <RefreshCw size={12} /> 重新自动归集
+          </button>
+          <span>拖拽文件到对应步骤，或在待归集区勾选后按步骤「归入」</span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(260px,1fr)_2fr]">
+          {/* 待归集池 */}
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDragOver('pool'); }}
+            onDragLeave={() => setDragOver(null)}
+            onDrop={(e) => { e.preventDefault(); setDragOver(null); const id = e.dataTransfer.getData('text/plain'); if (id) assignFiles([id], null); }}
+            className="flex max-h-[52vh] flex-col rounded-[14px] p-3"
+            style={{
+              background: 'oklch(1 0 0 / 0.32)',
+              boxShadow: dragOver === 'pool' ? 'inset 0 0 0 2px var(--accent)' : 'inset 0 1px 0 oklch(1 0 0 / 0.55)',
+            }}
+          >
+            <div className="mb-2 flex items-center gap-2">
+              <span className="text-xs font-semibold">待归集（{poolFiles.length}）</span>
+              {poolChecked.size > 0 && <span className="text-[10px] text-[color:var(--muted-foreground)]">已勾选 {poolChecked.size}</span>}
+            </div>
+            <div className="relative mb-2">
+              <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[color:var(--muted-foreground)]" />
+              <input value={poolSearch} onChange={(e) => setPoolSearch(e.target.value)} placeholder="搜索文件" className="workbench-input workbench-input-sm !pl-7" />
+            </div>
+            <div className="flex-1 space-y-1 overflow-y-auto">
+              {shownPool.length === 0 && <div className="px-1 py-4 text-center text-xs text-[color:var(--muted-foreground)]/60">{poolFiles.length === 0 ? '全部文件已归集' : '无匹配文件'}</div>}
+              {shownPool.slice(0, 200).map((f) => fileRow(f, {
+                checked: poolChecked.has(f.id),
+                onCheck: () => setPoolChecked((prev) => { const n = new Set(prev); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n; }),
+              }))}
+              {shownPool.length > 200 && <div className="px-1 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]">仅显示前 200 个</div>}
+            </div>
+          </div>
+
+          {/* 步骤卡列表 */}
+          <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
+            {stages.map((s, i) => {
+              const stageFiles = filesOfStage(s.key);
+              return (
+                <div
+                  key={s.key}
+                  onDragOver={(e) => { e.preventDefault(); setDragOver(s.key); }}
+                  onDragLeave={() => setDragOver(null)}
+                  onDrop={(e) => { e.preventDefault(); setDragOver(null); const id = e.dataTransfer.getData('text/plain'); if (id) assignFiles([id], s.key); }}
+                  className="rounded-[14px] p-3"
+                  style={{
+                    background: 'oklch(1 0 0 / 0.32)',
+                    boxShadow: dragOver === s.key ? 'inset 0 0 0 2px var(--accent)' : 'inset 0 1px 0 oklch(1 0 0 / 0.55)',
+                  }}
+                >
+                  <div className="mb-2 flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-[6px] text-[9px] font-bold text-white tabular-nums"
+                      style={{ background: 'linear-gradient(135deg, oklch(0.52 0.16 258), oklch(0.45 0.14 258))' }}>{i + 1}</span>
+                    <span className="text-xs font-semibold">{s.label}</span>
+                    <span className="text-[10px] text-[color:var(--muted-foreground)]">{stageFiles.length} 个文件</span>
+                    {poolChecked.size > 0 && (
+                      <button type="button" className="neu-btn-soft ml-auto !h-7 !px-2.5 text-xs"
+                        onClick={() => { assignFiles(Array.from(poolChecked), s.key); setPoolChecked(new Set()); }}>
+                        归入选中（{poolChecked.size}）
+                      </button>
+                    )}
+                  </div>
+                  {stageFiles.length === 0 ? (
+                    <div className="px-1 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]/60">可拖入文件</div>
+                  ) : (
+                    <div className="space-y-1">
+                      {stageFiles.map((f) => fileRow(f, { onRemove: () => assignFiles([f.id], null) }))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  /** 确认当前步骤并跳到下一个未确认步骤 */
+  const confirmStage = () => {
+    const cur = activeConfirmStage ?? stages[0]?.key ?? null;
+    if (!cur) return;
+    setConfirmedStages((prev) => new Set(prev).add(cur));
+    const next = stages.findIndex((s) => s.key === cur) + 1;
+    const target = stages.slice(next).find((s) => !confirmedStages.has(s.key))?.key ?? stages[Math.min(next, stages.length - 1)]?.key ?? cur;
+    setActiveConfirmStage(target);
+  };
+
+  const renderStepConfirm = () => {
+    const active = activeConfirmStage ?? stages[0]?.key ?? null;
+    const activeStage = stages.find((s) => s.key === active);
+    const fieldDefs = active ? STAGE_FIELD_GROUPS[active] ?? [] : [];
+    const poolLeft = poolFiles.length;
+    const allConfirmed = stages.every((s) => confirmedStages.has(s.key));
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[color:var(--muted-foreground)]">
+          <span>已确认 {confirmedStages.size}/{stages.length} 个步骤</span>
+          {poolLeft > 0 && <span style={{ color: 'oklch(0.55 0.13 70)' }}>{poolLeft} 个文件未归集，不会写入项目</span>}
+          <span>逐个步骤核对文件与字段后确认</span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_1fr]">
+          <div className="space-y-1">
+            {stages.map((s) => (
+              <button key={s.key} type="button" onClick={() => setActiveConfirmStage(s.key)}
+                className={`flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-xs ${active === s.key ? 'font-semibold' : ''}`}
+                style={{
+                  background: active === s.key ? 'color-mix(in oklch, var(--accent) 10%, oklch(1 0 0 / 0.5))' : 'oklch(1 0 0 / 0.32)',
+                  boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)',
+                }}>
+                {confirmedStages.has(s.key)
+                  ? <Check size={13} className="shrink-0" style={{ color: 'oklch(0.6 0.13 164)' }} />
+                  : <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: 'oklch(0.75 0.02 258)' }} />}
+                <span className="min-w-0 flex-1 truncate">{s.label}</span>
+                <span className="shrink-0 tabular-nums text-[10px] text-[color:var(--muted-foreground)]">{filesOfStage(s.key).length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="rounded-[14px] p-4" style={{ background: 'oklch(1 0 0 / 0.36)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.55)' }}>
+            <div className="mb-2 text-sm font-semibold">{activeStage?.label}</div>
+            <div className="mb-4 space-y-1">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">文件（{active ? filesOfStage(active).length : 0}）</div>
+              {active && filesOfStage(active).length === 0 && (
+                <div className="px-1 py-2 text-xs text-[color:var(--muted-foreground)]/70">本步骤无文件，确认后按无文件处理</div>
+              )}
+              {active && filesOfStage(active).map((f) => fileRow(f, { onRemove: () => removeOneFromStage(active, f.id) }))}
+            </div>
+            <div className="space-y-3">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">字段内容</div>
+              {fieldDefs.length === 0 && <div className="text-xs text-[color:var(--muted-foreground)]/70">本步骤仅确认文件</div>}
+              {fieldDefs.map((def) => (
+                <div key={def.key} className="space-y-1">
+                  <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
+                  {renderFieldInput(def)}
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex justify-end">
+              <button type="button" onClick={confirmStage} className="neu-btn-soft !h-9 !px-4 text-xs">
+                {active && confirmedStages.has(active) ? '已确认，继续下一步' : '确认本阶段'}
+                <ChevronRight size={13} />
+              </button>
+            </div>
+          </div>
+        </div>
+        {!allConfirmed && <div className="text-xs text-[color:var(--foreground)]">全部步骤确认后才能开始导入</div>}
+      </div>
+    );
+  };
+
+  const renderStepApply = () => {
+    const totalDone = uploadRows.filter((r) => r.state === 'done').length;
+    return (
+      <div className="space-y-4">
+        <div className="space-y-1.5 text-sm">
+          {([
+            { key: 'creating', label: '创建项目' },
+            { key: 'fields', label: '写入字段' },
+            { key: 'uploading', label: `上传文件（${totalDone}/${uploadRows.length || 0}）` },
+            { key: 'completing', label: '完成归档' },
+          ] as const).map((ph) => {
+            const order = ['creating', 'fields', 'uploading', 'completing', 'done'];
+            const phIdx = order.indexOf(ph.key);
+            if (phase === 'failed' && failedPhase === ph.key) {
+              return (
+                <div key={ph.key} className="flex items-center gap-2" style={{ color: 'oklch(0.5 0.14 70)' }}>
+                  <X size={14} /><span className="font-semibold">{ph.label}（失败）</span>
+                </div>
+              );
+            }
+            const curIdx = phase === 'failed' ? order.indexOf(failedPhase ?? 'completing') : order.indexOf(phase === 'done' ? 'done' : phase);
+            const state = phase === 'done' || phIdx < curIdx ? 'done' : phIdx === curIdx ? 'active' : 'pending';
+            return (
+              <div key={ph.key} className="flex items-center gap-2">
+                {state === 'done' ? <Check size={14} style={{ color: 'oklch(0.6 0.13 164)' }} /> : state === 'active' ? <Loader2 size={14} className="animate-spin text-[var(--accent)]" /> : <span className="h-3.5 w-3.5 rounded-full" style={{ background: 'oklch(0.85 0.02 258)' }} />}
+                <span className={state === 'active' ? 'font-semibold' : 'text-[color:var(--muted-foreground)]'}>{ph.label}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {uploadRows.length > 0 && (
+          <div className="max-h-[40vh] space-y-1.5 overflow-y-auto rounded-[12px] p-3" style={{ background: 'oklch(1 0 0 / 0.32)' }}>
+            {uploadRows.map((r) => (
+              <UploadProgressRow key={r.id} label={`${r.stageLabel} · ${r.name}`} pct={r.pct} state={r.state} />
+            ))}
+          </div>
+        )}
+
+        {phaseError && (
+          <div className="rounded-[10px] px-3 py-2 text-xs" style={{ background: 'oklch(0.97 0.03 70 / 0.5)', color: 'oklch(0.45 0.12 70)' }}>{phaseError}</div>
+        )}
+
+        {phase === 'done' && createdProject && (
+          <div className="rounded-[12px] px-4 py-3 text-sm" style={{ background: 'oklch(0.97 0.04 164 / 0.35)' }}>
+            <div className="font-semibold">导入完成，已归档并入台账</div>
+            <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
+              项目编号 {createdProject.projectCode ?? '—'} · {createdProject.title ?? fields.procurementTitle}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const stepBody = {
+    folder: renderStepFolder,
+    method: renderStepMethod,
+    organize: renderStepOrganize,
+    confirm: renderStepConfirm,
+    apply: renderStepApply,
+  }[step]();
+
+  const executing = step === 'apply' && ['creating', 'fields', 'uploading', 'completing'].includes(phase);
+
+  const footer = (
+    <div className="flex items-center justify-between">
+      <div className="text-[10px] uppercase tracking-[0.1em] text-[color:var(--muted-foreground)]">第 {stepIndex} / 5 步</div>
+      <div className="flex gap-3">
+        {step === 'apply' ? (
+          <>
+            {phase === 'failed' && (
+              <button type="button" onClick={runApply} className="neu-btn-soft !h-[38px]">重试失败文件</button>
+            )}
+            {(phase === 'failed' || (phase !== 'done' && phase !== 'idle')) && (
+              <button type="button" onClick={abortImport} disabled={aborting} className="neu-btn-soft !h-[38px] is-danger">
+                {aborting ? <Loader2 size={13} className="animate-spin" /> : null}放弃导入
+              </button>
+            )}
+            {phase === 'done' && (
+              <button type="button" onClick={() => onClose()} className="neu-btn-primary !h-[38px]">完成</button>
+            )}
+          </>
+        ) : (
+          <>
+            {step !== 'folder' && phase !== 'uploading' && (
+              <button type="button" className="neu-btn-soft !h-[38px]" onClick={() => setStep(step === 'method' ? 'folder' : step === 'organize' ? 'method' : 'organize')}>
+                <ChevronLeft size={14} /> 上一步
+              </button>
+            )}
+            {step === 'folder' && (
+              <button type="button" className="neu-btn-soft !h-[38px]" onClick={onClose}>取消</button>
+            )}
+            {step === 'folder' && (
+              <button type="button" disabled={files.length === 0} onClick={() => setStep('method')} className="neu-btn-primary !h-[38px]">下一步<ChevronRight size={14} /></button>
+            )}
+            {step === 'method' && (
+              <button type="button" disabled={!methodStepValid} onClick={enterOrganize} className="neu-btn-primary !h-[38px]">下一步<ChevronRight size={14} /></button>
+            )}
+            {step === 'organize' && (
+              <button type="button" onClick={() => { setActiveConfirmStage(null); setStep('confirm'); }} className="neu-btn-primary !h-[38px]">下一步<ChevronRight size={14} /></button>
+            )}
+            {step === 'confirm' && (
+              <button type="button" disabled={!stages.every((s) => confirmedStages.has(s.key))} onClick={() => { setStep('apply'); void runApply(); }} className="neu-btn-primary !h-[38px]">开始导入</button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      <Modal
+        open={open}
+        onClose={handleWizardClose}
+        size="4xl"
+        closeOnBackdrop={!executing}
+        closeOnEsc={!executing}
+        icon={<FolderOpen size={14} />}
+        title="历史数据导入"
+        description={step === 'folder' ? '将历史项目的文件夹归档导入平台，形成与手工办理一致的台账记录' : undefined}
+        footer={footer}
+      >
+        {stepBody}
+      </Modal>
+
+      {preview && (
+        <div className="fixed inset-0 z-[660] flex flex-col">
+          <div className="wb-overlay-backdrop" onClick={closePreview} />
+          <div className="relative m-4 flex h-[calc(100%-2rem)] flex-col overflow-hidden wb-modal-shell">
+            <div className="flex shrink-0 items-center gap-3 px-6 pt-5 pb-4">
+              <span className="neu-icon-well inline-flex h-7 w-7 items-center justify-center rounded-[9px] text-[var(--accent)]"><Eye size={14} /></span>
+              <span className="min-w-0 flex-1 truncate text-base font-bold">{preview.name}</span>
+              <button type="button" onClick={closePreview} className="neu-btn-xs !p-1.5"><X size={14} /></button>
+            </div>
+            <div className="mx-6 h-px" style={{ background: 'oklch(0.6 0.04 258 / 0.16)' }} />
+            <div className="min-h-0 flex-1 overflow-auto p-4">
+              <FilePreviewPane
+                projectId="history-import"
+                file={{ fileName: preview.name } as ProjectManagementAttachment}
+                urlOverride={preview.url}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDialog}
+    </>
+  );
+}

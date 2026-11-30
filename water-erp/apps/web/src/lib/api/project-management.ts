@@ -63,6 +63,9 @@ export type InitiationFields = {
   sectionPlan?: string;
   activitySchedule?: string;
   riskMeasures?: string;
+  /** 历史数据导入（2026-11-30 台账向导）：服务端打 importedAt 标记——导入回填与
+   *  归档日期直传仅认带标记项目 */
+  isHistoricalImport?: boolean;
 };
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
@@ -197,6 +200,34 @@ export async function extractDemandFields(
     attachment: ProjectManagementAttachment;
     extractedText: string;
   }>('/project-management/extract-demand', formData, opts);
+}
+
+/** 历史数据导入（2026-11-30 台账向导）：识别文件（≤4 件）提取台账字段草稿。
+ *  服务端只取文不落盘——正式持久化在向导终步经阶段附件端点进行。 */
+export async function extractImportFields(
+  files: File[],
+  opts?: { onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal },
+) {
+  const formData = new FormData();
+  for (const f of files) formData.append('files', f);
+
+  return api.upload<{ fields: Record<string, unknown>; sources: string[] }>(
+    '/project-management/extract-import-fields',
+    formData,
+    opts,
+  );
+}
+
+/** 历史数据导入终步字段回填：仅服务端 importedAt 标记项目放行（其余 403） */
+export async function applyImportFields(projectId: string, payload: Record<string, unknown>) {
+  const response = await apiFetch(`${API_BASE}/project-management/${projectId}/import-fields`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  return parseJsonResponse<{ ok: boolean }>(response);
 }
 
 export async function aiIdentifyField(fieldName: string, documentText: string, topK?: number) {
@@ -444,12 +475,21 @@ export async function analyzeProjectManagementItem(
   return parseJsonResponse<ProjectDetailAnalysis>(response);
 }
 
-export async function completeProjectManagementItem(projectId: string, allowIncomplete?: boolean) {
+export async function completeProjectManagementItem(
+  projectId: string,
+  allowIncomplete?: boolean,
+  /** 历史数据导入（2026-11-30）：成交/合同日期直传，仅 importedAt 标记项目生效 */
+  procurementDate?: string,
+) {
   const response = await apiFetch(`${API_BASE}/project-management/${projectId}/complete`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirmedCompleted: true, allowIncomplete: !!allowIncomplete }),
+    body: JSON.stringify({
+      confirmedCompleted: true,
+      allowIncomplete: !!allowIncomplete,
+      ...(procurementDate ? { procurementDate } : {}),
+    }),
   });
 
   return parseJsonResponse<ProjectManagementItem>(response);
