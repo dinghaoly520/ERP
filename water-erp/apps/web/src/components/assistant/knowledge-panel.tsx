@@ -52,7 +52,7 @@ function FileStatusChip({ f }: { f: KbFile }) {
       <span
         className="shrink-0 rounded-[6px] px-1.5 py-0.5 text-[10px]"
         style={{ background: 'color-mix(in oklch, var(--warning) 12%, transparent)', color: 'var(--warning)' }}
-        title="文件已上传，但 AI 暂时检索不到它；AI 检索服务恢复后请点「重建索引」"
+        title="AI 暂时读不到这个文件，处理办法见文件列表下方的说明"
       >
         AI 未收录
       </span>
@@ -170,16 +170,16 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
             <button
               type="button"
               className="neu-btn-xs gap-1"
-              title="让 AI 补读标记为「AI 未收录」的文件；要等 AI 检索服务恢复后再点"
+              title="让 AI 重新读一遍标了「AI 未收录」的文件（AI 服务恢复后再点）"
               onClick={async () => {
                 setBusyId(kb.id);
                 // 后台逐文件重建、接口立即返回——不能说「已重建」
-                try { await reindexKnowledgeBase(kb.id); toast.success('已开始在后台重建索引，稍后刷新查看「AI 未收录」标记'); await load(); }
-                catch (e) { toast.error(e instanceof Error ? e.message : '重建失败'); }
+                try { await reindexKnowledgeBase(kb.id); toast.success('已开始在后台重新收录，稍后刷新看「AI 未收录」标记有没有消失'); await load(); }
+                catch (e) { toast.error(e instanceof Error ? e.message : '重新收录失败，请稍后重试'); }
                 finally { setBusyId(null); }
               }}
             >
-              <RefreshCw size={13} />重建索引
+              <RefreshCw size={13} />重新收录
             </button>
             <button
               type="button"
@@ -210,7 +210,7 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
             >
               <span className="min-w-0 flex-1 truncate font-medium text-[color:var(--foreground)]">{f.fileName}</span>
               <FileStatusChip f={f} />
-              <span className="tabular-nums text-[var(--muted-foreground)]">{(f.fileSize / 1024).toFixed(0)}KB · {f.chunkCount} 块</span>
+              <span className="tabular-nums text-[var(--muted-foreground)]">{(f.fileSize / 1024).toFixed(0)}KB{f.totalPages ? ` · 共 ${f.totalPages} 页` : ''}</span>
               {editable && f.status === 'FAILED' && (
                 <button
                   type="button"
@@ -239,6 +239,12 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
               )}
             </div>
           ))}
+          {/* 「AI 未收录」的处理办法写在正文里——只放悬浮提示等于没解释 */}
+          {kb.files.some((f) => f.status === 'READY' && f.indexed === false) && (
+            <p className="pt-1 text-[11px] leading-5 text-[var(--muted-foreground)]">
+              标了「AI 未收录」的文件，AI 暂时读不到。等 AI 服务恢复后{editable ? '点「重新收录」' : '由这个库的主人点「重新收录」'}。
+            </p>
+          )}
         </div>
       )}
     </div>

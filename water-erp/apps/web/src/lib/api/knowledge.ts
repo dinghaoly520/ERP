@@ -135,6 +135,6 @@ export async function reindexKnowledgeBase(kbId: string, force = false): Promise
       credentials: 'include',
     },
   );
-  if (!res.ok) throw await toApiError(res, '重建索引失败');
+  if (!res.ok) throw await toApiError(res, '重新收录失败');
   return res.json();
 }

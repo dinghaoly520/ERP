@@ -47,7 +47,7 @@ function ParseStatusBadge({ file }: { file: KnowledgeFile }) {
       <span
         className="shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px]"
         style={{ background: 'color-mix(in oklch, var(--warning) 12%, transparent)', color: 'var(--warning)' }}
-        title="文件已上传，但 AI 暂时检索不到它；AI 检索服务恢复后请点「重建索引」"
+        title="AI 暂时读不到这个文件，处理办法见文件列表下方的说明"
       >
         AI 未收录
       </span>
@@ -200,7 +200,7 @@ export default function FilesPanelCompact() {
           ) : (
             <RefreshCw className="h-4 w-4" />
           )}
-          重建索引
+          重新收录
         </button>
       </div>
 
@@ -254,9 +254,13 @@ export default function FilesPanelCompact() {
                     <div className="flex items-center gap-2 mt-0.5 text-xs text-[var(--muted-foreground)]">
                       <span>{(file.fileSize / 1024).toFixed(1)} KB</span>
                       <span>·</span>
-                      <span>{file.chunkCount} 个文本块</span>
-                      <span>·</span>
-                      <span>{new Date(file.createdAt).toLocaleDateString('zh-CN')}</span>
+                      <span>{file.totalPages ? `共 ${file.totalPages} 页` : new Date(file.createdAt).toLocaleDateString('zh-CN')}</span>
+                      {file.totalPages && (
+                        <>
+                          <span>·</span>
+                          <span>{new Date(file.createdAt).toLocaleDateString('zh-CN')}</span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <ParseStatusBadge file={file} />
@@ -282,6 +286,12 @@ export default function FilesPanelCompact() {
               </motion.div>
             ))}
           </div>
+          {/* 「AI 未收录」的处理办法写在正文里——只放悬浮提示等于没解释 */}
+          {selectedKb.files.some((f) => f.status === 'READY' && f.indexed === false) && (
+            <p className="text-xs leading-5 text-[var(--muted-foreground)]">
+              标了「AI 未收录」的文件，AI 暂时读不到。等 AI 服务恢复后点「重新收录」。
+            </p>
+          )}
         </div>
       ) : (
         <div className="text-center py-12 text-[var(--muted-foreground)]">
