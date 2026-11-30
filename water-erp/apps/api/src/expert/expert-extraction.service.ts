@@ -1061,17 +1061,27 @@ export class ExpertExtractionService {
       return hit ? hit.raw : sp; // 严格配额：候选库无此专业时保留原配额名，draw 阶段该组为空将报短缺
     };
     const merged = new Map<string, LlmSpecialtyQuota>();
+    // 公司白名单并集（2026-11-30 修复）：同键多行合并只累加席数会静默丢弃后行的
+    // companyIds——用户按多公司合计人数配的席，合并后只剩首行公司，池子被砍窄直接
+    // 引发③层跨专业补位（实录：水利工程×4亭子口+×2集团=6席，两公司合计水利5人
+    // 足额，合并后却全按亭子口单公司抽，集团水利专家从未入池，4 人跨专业补入）。
+    const unionCompanyIds = (a?: string[], b?: string[]) =>
+      [...new Set([...(a ?? []), ...(b ?? [])])];
     for (const q of quotas) {
       if (q.specialties.length === 0) { // 「不选择」=不限专业桶，直通保留（多条并入同一桶）
         const ex = merged.get('');
-        if (ex) ex.count += q.count; else merged.set('', { ...q });
+        if (ex) { ex.count += q.count; ex.companyIds = unionCompanyIds(ex.companyIds, q.companyIds); }
+        else merged.set('', { ...q });
         continue;
       }
       // 行内逐专业白名单纠偏（能对上候选库的换成库内原词），相同专业集合的行并桶累加席数
       const specs = [...new Set(q.specialties.map(matchOne))];
       const key = specs.join('、');
       const ex = merged.get(key);
-      if (ex) ex.count += q.count;
+      if (ex) {
+        ex.count += q.count;
+        ex.companyIds = unionCompanyIds(ex.companyIds, q.companyIds);
+      }
       else merged.set(key, { ...q, specialties: specs, specialty: specs[0] });
     }
     return [...merged.values()];
