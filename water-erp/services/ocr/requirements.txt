@@ -8,3 +8,4 @@ opendataloader-pdf[hybrid]
 PyMuPDF
 python-dotenv
 socksio
+httpx  # 在线 OCR（DeepSeek 专用端点）直连客户端，online_ocr.py

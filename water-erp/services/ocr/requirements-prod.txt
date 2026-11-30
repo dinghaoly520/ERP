@@ -12,3 +12,4 @@ Pillow>=11.0.0
 numpy
 PyMuPDF
 python-dotenv
+httpx  # 在线 OCR（DeepSeek 专用端点）直连客户端，online_ocr.py；dev/prod 同有
