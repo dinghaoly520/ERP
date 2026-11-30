@@ -418,15 +418,28 @@ export class SupplierService {
       registrationAssetRequirements.map(({ id }) => id),
     ));
 
+    // 壳重开附件（2026-11-30）：撤回壳保留的旧附件已归壳 User（uploaderId=壳 userId）——注册页回填撤回前
+    // 资料后原样提交须放行，对齐补正流 keepIds/claimIds 口径（旧附件保留、只认领新上传）；新上传仍走
+    // 「匿名 + 本手机号命名空间」闸。两类都按 category 校验；他人账号已认领的资产两类都不命中 → 无效。
+    const freshAssetScope = {
+      uploaderId: null,
+      key: { startsWith: `${registrationUploadNamespace(dto.registrationPhone)}/` },
+    } as const;
+    let assets: Array<{ id: string; category: string; uploaderId: string | null }> = [];
     if (registrationAssetIds.length > 0) {
-      const assets = await this.prisma.fileAsset.findMany({
-        where: {
-          id: { in: registrationAssetIds },
-          uploaderId: null,
-          category: { in: ['qualification', 'general'] },
-          key: { startsWith: `${registrationUploadNamespace(dto.registrationPhone)}/` },
-        },
-        select: { id: true, category: true },
+      assets = await this.prisma.fileAsset.findMany({
+        where: existingSupplier
+          ? {
+              id: { in: registrationAssetIds },
+              category: { in: ['qualification', 'general'] },
+              OR: [freshAssetScope, { uploaderId: existingSupplier.userId }],
+            }
+          : {
+              id: { in: registrationAssetIds },
+              category: { in: ['qualification', 'general'] },
+              ...freshAssetScope,
+            },
+        select: { id: true, category: true, uploaderId: true },
       });
       const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
       const hasInvalidAsset = registrationAssetRequirements.some(({ id, category }) =>
@@ -436,6 +449,8 @@ export class SupplierService {
         throw new BadRequestException({ error: '注册附件无效或不属于当前验证手机号', code: 'REGISTRATION_ASSET_INVALID' });
       }
     }
+    // 仍匿名的子集才在事务内认领（旧附件已有主=本行复用的 User，不重复认领）
+    const unclaimedAssetIds = assets.filter((asset) => !asset.uploaderId).map((asset) => asset.id);
 
     // 所有字段和附件通过校验后再消费验证凭据，减少校验错误导致凭据无谓失效。
     // token 轨消费注册会话（一次性）；旧轨消费短信码（e2e/兼容路径不变）。
@@ -550,12 +565,12 @@ export class SupplierService {
           },
         });
 
-        if (registrationAssetIds.length > 0) {
+        if (unclaimedAssetIds.length > 0) {
           const claimed = await tx.fileAsset.updateMany({
-            where: { id: { in: registrationAssetIds }, uploaderId: null },
+            where: { id: { in: unclaimedAssetIds }, uploaderId: null },
             data: { uploaderId: user.id },
           });
-          if (claimed.count !== registrationAssetIds.length) {
+          if (claimed.count !== unclaimedAssetIds.length) {
             throw new ConflictException({ error: '注册附件已被其他申请占用，请重新上传', code: 'REGISTRATION_ASSET_ALREADY_CLAIMED' });
           }
         }
@@ -602,12 +617,12 @@ export class SupplierService {
         },
       });
 
-      if (registrationAssetIds.length > 0) {
+      if (unclaimedAssetIds.length > 0) {
         const claimed = await tx.fileAsset.updateMany({
-          where: { id: { in: registrationAssetIds }, uploaderId: null },
+          where: { id: { in: unclaimedAssetIds }, uploaderId: null },
           data: { uploaderId: user.id },
         });
-        if (claimed.count !== registrationAssetIds.length) {
+        if (claimed.count !== unclaimedAssetIds.length) {
           throw new ConflictException({ error: '注册附件已被其他申请占用，请重新上传', code: 'REGISTRATION_ASSET_ALREADY_CLAIMED' });
         }
       }
@@ -1742,7 +1757,8 @@ export class SupplierService {
     return this.buildCorrectionDraft(supplier.id);
   }
 
-  /** 补正草稿：解封 PII（本人场景），形状对齐注册提交字段 + 补正原因/当前级。 */
+  /** 补正草稿：解封 PII（本人场景），形状对齐注册提交字段 + 补正原因/当前级。
+   *  拆封走容错 openPiiForMask：存量未密封行（明文）原样回填，严格 openPii 会抛错 → 回填端点 500（2026-11-30）。 */
   private async buildCorrectionDraft(supplierId: string) {
     const full = await this.prisma.supplier.findUnique({
       where: { id: supplierId },
@@ -1759,8 +1775,8 @@ export class SupplierService {
       creditCode: full.creditCode,
       enterpriseType: full.enterpriseType,
       legalPerson: full.legalPerson,
-      legalPersonIdCard: openPii(full.legalPersonIdCard),
-      legalPersonPhone: full.legalPersonPhone ? openPii(full.legalPersonPhone) : undefined,
+      legalPersonIdCard: openPiiForMask(full.legalPersonIdCard),
+      legalPersonPhone: full.legalPersonPhone ? openPiiForMask(full.legalPersonPhone) : undefined,
       registeredAddress: full.registeredAddress,
       detailedAddress: full.detailedAddress ?? undefined,
       businessScope: full.businessScope,
@@ -1778,8 +1794,8 @@ export class SupplierService {
       tags: full.tags,
       contacts: full.contacts.map((c) => ({
         name: c.name, gender: c.gender ?? undefined,
-        phone: openPii(c.phone), idCard: c.idCard ? openPii(c.idCard) : undefined,
-        email: c.email ? openPii(c.email) : undefined, position: c.position ?? undefined, isPrimary: c.isPrimary,
+        phone: openPiiForMask(c.phone), idCard: c.idCard ? openPiiForMask(c.idCard) : undefined,
+        email: c.email ? openPiiForMask(c.email) : undefined, position: c.position ?? undefined, isPrimary: c.isPrimary,
       })),
       qualifications: full.qualifications.map((q) => ({
         type: q.type, name: q.name, fileUrl: q.fileUrl,
@@ -1788,7 +1804,7 @@ export class SupplierService {
       })),
       bankAccounts: full.bankAccounts.map((b) => ({
         accountName: b.accountName, bankName: b.bankName, bankBranch: b.bankBranch ?? undefined,
-        accountNo: openPii(b.accountNo), isDefault: b.isDefault,
+        accountNo: openPiiForMask(b.accountNo), isDefault: b.isDefault,
       })),
       performances: full.performances.map((p) => ({
         projectName: p.projectName, clientName: p.clientName ?? undefined,
@@ -2018,10 +2034,12 @@ export class SupplierService {
 
   /** 发码前核验供应商填写的注册手机号（2026-11-30 用户裁定：凭注册时填写的手机号 + 短信验证码确认本人操作）。
    *  注册口径「主联系人手机号 = 短信验证手机号」（REGISTRATION_PHONE_CONTACT_MISMATCH 闸），故比对主联系人即可。
-   *  不符/无联系人/未命中三者同形返回——对外不可区分，防枚举主联系人手机号。 */
+   *  不符/无联系人/未命中三者同形返回——对外不可区分，防枚举主联系人手机号。
+   *  撤回链路拆封一律走容错 openPiiForMask（严格 openPii 遇存量未密封行会抛错 → 公开端点 500）；
+   *  仅作比对/定位，不放宽任何闸。 */
   private resolveWithdrawContactPhone(supplier: { contacts: Array<{ phone: string }> } | null, phone: string) {
     if (!supplier || supplier.contacts.length === 0) return null;
-    const contactPhone = openPii(supplier.contacts[0].phone) as string;
+    const contactPhone = openPiiForMask(supplier.contacts[0].phone) as string;
     return contactPhone === phone.trim() ? contactPhone : null;
   }
 
@@ -2040,7 +2058,7 @@ export class SupplierService {
     if (!supplier || supplier.contacts.length === 0) {
       throw new BadRequestException({ error: '未找到对应的注册申请', code: 'WITHDRAW_NOT_FOUND' });
     }
-    const phone = openPii(supplier.contacts[0].phone) as string;
+    const phone = openPiiForMask(supplier.contacts[0].phone) as string;
     const { token, expiresIn } = await this.verificationService.verifyAndStartRegistrationSession(phone, code);
     return { withdrawToken: token, expiresIn };
   }
@@ -2054,7 +2072,7 @@ export class SupplierService {
     if (!supplier || supplier.contacts.length === 0 || !['PENDING', 'RETURNED'].includes(supplier.status)) {
       throw new BadRequestException({ error: '未找到可撤销的注册申请', code: 'WITHDRAW_NOT_FOUND' });
     }
-    if (openPii(supplier.contacts[0].phone) !== phone) {
+    if (openPiiForMask(supplier.contacts[0].phone) !== phone) {
       throw new BadRequestException({ error: '验证手机号与申请主联系人手机号不一致', code: 'WITHDRAW_PHONE_MISMATCH' });
     }
     if ((supplier.withdrawCount ?? 0) >= SUPPLIER_WITHDRAW_LIMIT) {
@@ -2100,7 +2118,7 @@ export class SupplierService {
     if (!supplier || supplier.contacts.length === 0) {
       throw new BadRequestException({ error: '未找到已撤回的申请', code: 'WITHDRAW_NOT_FOUND' });
     }
-    if (openPii(supplier.contacts[0].phone) !== phone) {
+    if (openPiiForMask(supplier.contacts[0].phone) !== phone) {
       throw new BadRequestException({ error: '验证手机号与申请主联系人手机号不一致', code: 'WITHDRAW_PHONE_MISMATCH' });
     }
     return this.buildCorrectionDraft(supplier.id);

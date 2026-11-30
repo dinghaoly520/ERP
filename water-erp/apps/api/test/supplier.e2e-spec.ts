@@ -587,12 +587,13 @@ describe('Supplier (e2e)', () => {
         phone: false,
       });
 
-      // 9b. 同手机号 + 同法人证 + 同联系人证再注册 → 201（壳重开，非 DUPLICATE_PHONE / DUPLICATE_LEGAL_ID_CARD）
-      const reRegisteredFile = await uploadLicense();
+      // 9b. 同手机号 + 同法人证 + 同联系人证 + **复用壳的旧执照**（注册页回填撤回前资料的真实形态：旧附件
+      //     已归壳 User，不重传）再注册 → 201（壳重开，非 DUPLICATE_PHONE / DUPLICATE_LEGAL_ID_CARD /
+      //     REGISTRATION_ASSET_INVALID——旧附件按「归壳 User」放行，对齐补正流 keepIds/claimIds）
       const reRegistered = await request(app.getHttpServer())
         .post('/api/supplier/register')
         .set('X-Portal', 'public')
-        .send(registerPayload(reRegisteredFile, `${supplierName}（撤回后重报）`))
+        .send(registerPayload(reopenedFile, `${supplierName}（撤回后重报）`))
         .expect(201);
       expect(reRegistered.body.supplier.id).toBe(supplierId);
       expect(await prisma.supplier.findUnique({ where: { creditCode } })).toMatchObject({

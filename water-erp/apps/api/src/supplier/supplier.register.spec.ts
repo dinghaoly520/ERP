@@ -132,7 +132,7 @@ describe('SupplierService.register — P1-13 注册手机验证前置', () => {
         category: { in: ['qualification', 'general'] },
         key: { startsWith: `${registrationUploadNamespace('13800138000')}/` },
       },
-      select: { id: true, category: true },
+      select: { id: true, category: true, uploaderId: true },
     });
     expect(claimAssets).toHaveBeenCalledWith({
       where: { id: { in: ['asset-1'] }, uploaderId: null },
@@ -350,6 +350,56 @@ describe('SupplierService.register — P1-13 注册手机验证前置', () => {
         where?.phoneIdx !== undefined ? { id: 'u-other' } : null);
       await expect(service.register({ ...validDto }))
         .rejects.toMatchObject({ response: { code: 'DUPLICATE_PHONE' } });
+    });
+
+    // ── 壳重开附件（2026-11-30）：撤回壳保留的旧附件已归壳 User——回填后原样提交须放行（对齐补正流 keepIds/claimIds） ──
+
+    it('壳重开：旧附件（uploaderId=壳 User）+ 新上传混用 → 放行，只认领新上传的', async () => {
+      prisma.supplier.findUnique.mockResolvedValue({ id: 's1', userId: 'u1', status: 'WITHDRAWN', supplierNo: 'SUP-000001' });
+      prisma.user.findFirst.mockImplementation(async ({ where }: any) =>
+        where?.phoneIdx !== undefined ? null : { id: 'u1', username: '91510000MA62K5XX0X', role: 'supplier' });
+      // mock 按 where 语义：旧附件归壳 User（u1）命中「已归壳」分支，新附件未认领命中「本手机号命名空间」分支
+      prisma.fileAsset.findMany.mockResolvedValue([
+        { id: 'old-asset', category: 'qualification', uploaderId: 'u1' },
+        { id: 'new-asset', category: 'qualification', uploaderId: null },
+      ]);
+      prisma.$transaction = shellReopenTx(jest.fn().mockResolvedValue({ id: 's1', userId: 'u1', contacts: [], qualifications: [], bankAccounts: [], performances: [] }));
+
+      await expect(service.register({
+        ...validDto,
+        qualifications: [
+          { type: '营业执照', name: '企业法人营业执照', fileUrl: '/api/upload/files/old-asset' },
+          { type: 'ISO9001', name: '质量体系认证', fileUrl: '/api/upload/files/new-asset' },
+        ],
+      })).resolves.toBeTruthy();
+
+      expect(prisma.fileAsset.findMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ['old-asset', 'new-asset'] },
+          category: { in: ['qualification', 'general'] },
+          OR: [
+            { uploaderId: null, key: { startsWith: `${registrationUploadNamespace('13800138000')}/` } },
+            { uploaderId: 'u1' },
+          ],
+        },
+        select: { id: true, category: true, uploaderId: true },
+      });
+      // 只认领仍匿名的（新上传）；旧附件已有主（壳 User=本行复用的 User）不重复认领
+      expect(claimAssets).toHaveBeenCalledWith({
+        where: { id: { in: ['new-asset'] }, uploaderId: null },
+        data: { uploaderId: 'u1' },
+      });
+    });
+
+    it('壳重开：引用他人账号（非壳自身）已认领的附件 → 400 REGISTRATION_ASSET_INVALID', async () => {
+      prisma.supplier.findUnique.mockResolvedValue({ id: 's1', userId: 'u1', status: 'WITHDRAWN', supplierNo: 'SUP-000001' });
+      prisma.user.findFirst.mockImplementation(async ({ where }: any) =>
+        where?.phoneIdx !== undefined ? null : { id: 'u1', username: '91510000MA62K5XX0X', role: 'supplier' });
+      // mock 按 where 语义：他人已认领的资产既不在「匿名+本手机号命名空间」也不在「归壳 User」→ 查不到
+      prisma.fileAsset.findMany.mockResolvedValue([]);
+      await expect(service.register({ ...validDto }))
+        .rejects.toMatchObject({ response: { code: 'REGISTRATION_ASSET_INVALID' } });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
   });
 

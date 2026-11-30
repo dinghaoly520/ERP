@@ -77,6 +77,13 @@ describe('供应商撤销申请（2026-11-25 spec）', () => {
     expect(verification.sendRegistrationCode).not.toHaveBeenCalled();
   });
 
+  it('requestWithdraw：主联系人手机号为存量明文（未密封）→ 容错拆封仍可核验发码（不 500）', async () => {
+    const { svc, verification } = mkSvc({ findFirst: baseRow({ contacts: [{ isPrimary: true, phone: '13800138000' }] }) });
+    const r = await svc.requestWithdraw('成都测试商贸有限公司', '91510100MA00000000', '13800138000', 'ip');
+    expect(r.maskedPhone).toBeTruthy();
+    expect(verification.sendRegistrationCode).toHaveBeenCalledWith('13800138000', 'ip', 'supplier_registration');
+  });
+
   it('requestWithdraw：申请无主联系人行 → 同形 maskedPhone:null，零发码', async () => {
     const { svc, verification } = mkSvc({ findFirst: baseRow({ contacts: [] }) });
     const r = await svc.requestWithdraw('成都测试商贸有限公司', '91510100MA00000000', '13800138000', 'ip');
@@ -157,6 +164,20 @@ describe('供应商撤销申请（2026-11-25 spec）', () => {
     expect(d.name).toBe('成都测试商贸有限公司');
     expect(d.contacts).toHaveLength(1);
     expect(d.contacts[0].phone).toBe('13800138000');
+  });
+
+  it('getWithdrawDraft：存量未密封行（明文法人证/联系人手机/银行账号）→ 容错拆封回填，不 500', async () => {
+    const { svc } = mkSvc({
+      findUnique: baseRow({ status: 'WITHDRAWN', returnReason: null,
+        enterpriseType: '有限责任公司', legalPerson: '张三', legalPersonIdCard: '510104199001011234',
+        registeredAddress: '成都市', businessScope: '销售',
+        contacts: [{ name: '张三', phone: '13800138000', idCard: '510104199001011234', email: null, isPrimary: true, position: '联系人' }],
+        bankAccounts: [{ accountName: '张三', bankName: '测试银行', bankBranch: null, accountNo: '6222000000000001', isDefault: true }] }),
+    });
+    const d = await svc.getWithdrawDraft(TOKEN, '成都测试商贸有限公司', '91510100MA00000000');
+    expect(d.legalPersonIdCard).toBe('510104199001011234');
+    expect(d.contacts[0].phone).toBe('13800138000');
+    expect(d.bankAccounts[0].accountNo).toBe('6222000000000001');
   });
 
   it('getWithdrawDraft：非 WITHDRAWN → 400', async () => {

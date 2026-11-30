@@ -253,6 +253,13 @@ export default function RegisterPage() {
   const [withdrawCooldown, setWithdrawCooldown] = useState(0);
   const [withdrawLoading, setWithdrawLoading] = useState(false);
   const [withdrawFormOpen, setWithdrawFormOpen] = useState(false);
+  // 回填小流在途守卫：同步 ref 挡状态更新前的连点；correctionKeyRef 跟踪当前目标（信用代码）——
+  // 途中公司名失焦换了目标（checkNameForCorrection 重建 correction）后到达的响应一律丢弃，
+  // 否则旧申请的「验证码已发送至」会挂到新目标上
+  const withdrawSendInFlight = useRef(false);
+  const withdrawLoadInFlight = useRef(false);
+  const correctionKeyRef = useRef<string | undefined>(undefined);
+  useEffect(() => { correctionKeyRef.current = correction.creditCode; }, [correction.creditCode]);
   // 撤回壳回填会话激活（回填后查重必命中自身撤回壳行，豁免同补正）
   const inWithdrawReload = correction.status === "WITHDRAWN" && !!correction.withdrawToken;
 
@@ -478,7 +485,8 @@ export default function RegisterPage() {
     setLegalIdCardDuplicate(false);
     const id = basic.legalPersonIdCard.trim();
     if (!/^\d{17}[\dXx]$/.test(id)) return;
-    // 撤回壳保留完整资料：带信用代码让后端自排除壳行（2026-11-30）；信用代码未填则无从自排除，跳过
+    // 壳（撤回/驳回）保留资料时法人证号必自命中：只要信用代码已填就一并带上，后端仅在命中壳时自排除壳行
+    //（普通注册零影响）；公司名已识别为撤回壳但信用代码未填则无从自排除，跳过（2026-11-30）
     const ownCreditCode = basic.creditCode.trim();
     const hasCreditCode = /^[0-9A-Z]{18}$/.test(ownCreditCode);
     if (correction.status === "WITHDRAWN" && !hasCreditCode) return;
@@ -557,38 +565,49 @@ export default function RegisterPage() {
     if (!correction.name || !correction.creditCode) { toast.warning("请先填写完整的公司名称与统一社会信用代码"); return; }
     const phone = withdrawPhone.trim();
     if (!/^1[3-9]\d{9}$/.test(phone)) { toast.warning("请输入注册时的 11 位手机号"); return; }
+    if (withdrawSendInFlight.current) return;
+    withdrawSendInFlight.current = true;
+    const target = { name: correction.name, creditCode: correction.creditCode };
     setWithdrawSending(true);
     try {
-      const res = await authApi.requestWithdraw(correction.name, correction.creditCode, phone);
+      const res = await authApi.requestWithdraw(target.name, target.creditCode, phone);
+      if (correctionKeyRef.current !== target.creditCode) return; // 途中已换目标：响应作废
       // 不符/未命中同形返回（防枚举主联系人手机号），提示不区分是哪一种
-      if (!res.maskedPhone) { toast.error("手机号与申请主联系人不一致，或未找到对应的申请，请核对后重试"); return; }
-      setCorrection((c) => ({ ...c, withdrawMaskedPhone: res.maskedPhone }));
+      if (!res.maskedPhone) { toast.error("手机号与申请主联系人不一致，或未找到对应的申请，请核对后重试；如有疑问请联系采购中心"); return; }
+      setCorrection((c) => (c.creditCode === target.creditCode ? { ...c, withdrawMaskedPhone: res.maskedPhone } : c));
       toast.success("验证码已发送至注册时的手机号");
       setWithdrawCooldown(60);
       const timer = setInterval(() => {
         setWithdrawCooldown((n) => { if (n <= 1) { clearInterval(timer); return 0; } return n - 1; });
       }, 1000);
     } catch (e) {
-      toast.error(getErrorMessage(e, "验证码发送失败"));
+      if (correctionKeyRef.current === target.creditCode) toast.error(getErrorMessage(e, "验证码发送失败"));
     } finally {
+      withdrawSendInFlight.current = false;
       setWithdrawSending(false);
     }
   }
 
   async function loadWithdrawDraft() {
     if (!correction.name || !correction.creditCode) return;
+    if (withdrawLoadInFlight.current) return;
+    withdrawLoadInFlight.current = true;
+    const target = { name: correction.name, creditCode: correction.creditCode };
     setWithdrawLoading(true);
     try {
-      const v = await authApi.verifyWithdraw(correction.name, correction.creditCode, withdrawCode.trim());
-      setCorrection((c) => ({ ...c, withdrawToken: v.withdrawToken }));
-      const draftRes = await authApi.getWithdrawDraft(v.withdrawToken, correction.name, correction.creditCode);
+      const v = await authApi.verifyWithdraw(target.name, target.creditCode, withdrawCode.trim());
+      if (correctionKeyRef.current !== target.creditCode) return;
+      const draftRes = await authApi.getWithdrawDraft(v.withdrawToken, target.name, target.creditCode);
+      if (correctionKeyRef.current !== target.creditCode) return;
+      setCorrection((c) => (c.creditCode === target.creditCode ? { ...c, withdrawToken: v.withdrawToken } : c));
       applyCorrectionDraft(draftRes);
       setCreditCodeDuplicate(false);
       setLegalIdCardDuplicate(false);
       toast.success("已填入撤回前填写的资料，请核对修改后提交");
     } catch (e) {
-      toast.error(getErrorMessage(e, "验证失败，请核对验证码"));
+      if (correctionKeyRef.current === target.creditCode) toast.error(getErrorMessage(e, "验证失败，请核对验证码"));
     } finally {
+      withdrawLoadInFlight.current = false;
       setWithdrawLoading(false);
     }
   }

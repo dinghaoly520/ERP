@@ -81,7 +81,9 @@ function LoginForm() {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // 撤销申请（2026-11-30 用户裁定：入口在进度查询）：填注册手机号 → 发码 → 输码 → 确认撤回。
-  // 目标锁定当前查询命中行；换查询词/重新查询即整段重置（验证码不得跨申请复用）
+  // 目标锁定当前查询命中行；换查询词/重新查询即整段重置（验证码不得跨申请复用）。
+  // 在途请求守卫：epoch 随每次重置递增，重置后才返回的响应一律丢弃——否则旧申请的「验证码已发送至」
+  // 会挂到新目标上；同步 ref 挡住状态更新前的连点（服务端 60s 冷却虽兜底，但会在成功 toast 后再弹一条错误）
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawPhone, setWithdrawPhone] = useState("");
   const [withdrawMaskedPhone, setWithdrawMaskedPhone] = useState<string | null>(null);
@@ -89,7 +91,11 @@ function LoginForm() {
   const [withdrawSending, setWithdrawSending] = useState(false);
   const [withdrawCooldown, setWithdrawCooldown] = useState(0);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const withdrawEpoch = useRef(0);
+  const withdrawSendInFlight = useRef(false);
+  const withdrawConfirmInFlight = useRef(false);
   const resetWithdrawForm = () => {
+    withdrawEpoch.current += 1;
     setWithdrawOpen(false);
     setWithdrawPhone("");
     setWithdrawMaskedPhone(null);
@@ -179,9 +185,13 @@ function LoginForm() {
   }
 
   async function handleQueryStatus() {
-    const raw = queryCode.trim();
+    await runQueryStatus(queryCode.trim());
+  }
+
+  /** 进度查询核心：18 位大写字母数字 = 信用代码精确查询；否则按企业名称查询（2026-10-14）。
+   *  撤回成功后按目标信用代码重查（不经查询输入框——请求途中输入框可能已被改动）。 */
+  async function runQueryStatus(raw: string) {
     if (!raw) { toast.warning("请输入统一社会信用代码或企业名称"); return; }
-    // 18 位大写字母数字 = 信用代码精确查询；否则按企业名称查询（2026-10-14）
     const isCreditCode = /^[0-9A-Z]{18}$/.test(raw.toUpperCase());
     setQuerying(true);
     setQueryResult(null);
@@ -200,11 +210,15 @@ function LoginForm() {
     if (!withdrawTarget) return;
     const phone = withdrawPhone.trim();
     if (!/^1[3-9]\d{9}$/.test(phone)) { toast.warning("请输入注册时的 11 位手机号"); return; }
+    if (withdrawSendInFlight.current) return;
+    withdrawSendInFlight.current = true;
+    const epoch = withdrawEpoch.current;
     setWithdrawSending(true);
     try {
       const res = await authApi.requestWithdraw(withdrawTarget.name, withdrawTarget.creditCode, phone);
+      if (epoch !== withdrawEpoch.current) return; // 途中已换目标/重查：响应作废
       // 不符/未命中/无联系人同形返回（防枚举主联系人手机号），提示不区分是哪一种
-      if (!res.maskedPhone) { toast.error("手机号与申请主联系人不一致，或未找到对应申请，请核对后重试"); return; }
+      if (!res.maskedPhone) { toast.error("手机号与申请主联系人不一致，或未找到对应申请，请核对后重试；如有疑问请联系采购中心"); return; }
       setWithdrawMaskedPhone(res.maskedPhone);
       toast.success("验证码已发送至注册时的手机号");
       setWithdrawCooldown(60);
@@ -212,24 +226,30 @@ function LoginForm() {
         setWithdrawCooldown((n) => { if (n <= 1) { clearInterval(timer); return 0; } return n - 1; });
       }, 1000);
     } catch (error: unknown) {
-      toast.error(getErrorMessage(error, "验证码发送失败"));
+      if (epoch === withdrawEpoch.current) toast.error(getErrorMessage(error, "验证码发送失败"));
     } finally {
+      withdrawSendInFlight.current = false;
       setWithdrawSending(false);
     }
   }
 
   async function handleWithdrawConfirm() {
     if (!withdrawTarget) return;
+    if (withdrawConfirmInFlight.current) return;
+    withdrawConfirmInFlight.current = true;
+    const target = withdrawTarget; // 固化目标：途中换目标不得把重查指向别家
+    const epoch = withdrawEpoch.current;
     setWithdrawBusy(true);
     try {
-      const v = await authApi.verifyWithdraw(withdrawTarget.name, withdrawTarget.creditCode, withdrawCode.trim());
-      await authApi.submitWithdraw(v.withdrawToken, withdrawTarget.name, withdrawTarget.creditCode);
+      const v = await authApi.verifyWithdraw(target.name, target.creditCode, withdrawCode.trim());
+      await authApi.submitWithdraw(v.withdrawToken, target.name, target.creditCode);
       toast.success("申请已撤回，可重新注册");
-      // 重新查询 → 结果转「已撤回」态（展示重新注册引导）
-      await handleQueryStatus();
+      // 重新查询 → 结果转「已撤回」态（展示重新注册引导）；按目标信用代码精确重查
+      await runQueryStatus(target.creditCode);
     } catch (error: unknown) {
-      toast.error(getErrorMessage(error, "撤回失败，请核对验证码"));
+      if (epoch === withdrawEpoch.current) toast.error(getErrorMessage(error, "撤回失败，请核对验证码"));
     } finally {
+      withdrawConfirmInFlight.current = false;
       setWithdrawBusy(false);
     }
   }
