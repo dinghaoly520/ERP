@@ -80,8 +80,9 @@ export type OfficeConvertOverrides = Partial<Pick<OfficeConvertLimits, 'slotWait
 
 /**
  * 开评标现场两条路径（开标记录签字页、评标签字包）的等槽时间。
- * 这两处在 :3007 现场用，门户经 next.config rewrites 回源，没有 :3005 代理那 15 秒超时
- * （回源上限是 bid-portal next.config 的 experimental.proxyTimeout，现为 300 秒；Next 不设即 30 秒）；
+ * 这两处在 :3007 现场用，门户经自身的流式转发回源（src/app/api/[...path]/route.ts →
+ * src/lib/api-forward.ts，2026-11-30 起取代 next.config rewrites），没有 :3005 代理那 15 秒超时
+ * （回源空闲上限 300 秒，写在 route.ts 的 IDLE_TIMEOUT_MS；它不是总时长上限，数据一直在流动就不掐）；
  * 而在这里拿不到 PDF 的代价是当场报「转换繁忙」、或把签字包永久存成 DOCX，所以值得多等。
  * 取 30 秒：任意登录角色（含供应商、专家）的两个大 Word 最长各占一个槽 60 秒，30 秒能覆盖
  * 绝大多数争用，同时给网关常见的 60 秒读超时留出余量。
