@@ -4,6 +4,7 @@ import { Request } from 'express';
 import { Public } from '../common/decorators/public.decorator';
 import { IsString, IsNotEmpty, IsOptional, IsIn, Matches } from 'class-validator';
 import { VerificationService } from './verification.service';
+import { ApiOperation } from '@nestjs/swagger';
 
 class SendRegistrationCodeDto {
   @IsString()
@@ -34,6 +35,7 @@ export class VerificationController {
   // ── 注册专用（公开，无需登录）──
 
   @Post('send-registration-code')
+  @ApiOperation({ summary: '发送注册验证码' })
   @Public()
   @Throttle({ default: { limit: 3, ttl: 60000 } })
   sendRegistrationCode(
@@ -51,6 +53,7 @@ export class VerificationController {
    * 六步向导后续上传/最终提交凭 token，不再要求验证码存活（2026-10-09 修复上传营业执照报验证码过期）。
    */
   @Post('verify-registration-code')
+  @ApiOperation({ summary: '校验注册验证码（签发注册会话）' })
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   verifyRegistrationCode(@Body() dto: VerifyRegistrationCodeDto) {
@@ -59,6 +62,7 @@ export class VerificationController {
 
   /** 验证码预检（不消费）：注册页输满 6 位即时反馈；错误同样计入 5 次尝试上限。 */
   @Post('check-registration-code')
+  @ApiOperation({ summary: '注册验证码预检（不消费）' })
   @Public()
   @Throttle({ default: { limit: 3, ttl: 60000 } })
   checkRegistrationCode(@Body() dto: VerifyRegistrationCodeDto) {

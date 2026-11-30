@@ -7,6 +7,7 @@ import { MarkReadDto } from './dto/mark-read.dto';
 import { ExchangeControlDto } from './dto/exchange-control.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { portalFromRequest } from '../auth/portal-cookie';
+import { ApiOperation } from '@nestjs/swagger';
 
 @Controller('opening-hall')
 export class OpeningHallController {
@@ -31,6 +32,7 @@ export class OpeningHallController {
   }
 
   @Post(':projectId/check-in')
+  @ApiOperation({ summary: '开标大厅签到（供应商）' })
   @Roles('supplier')
   async checkIn(@Request() req: any, @Param('projectId') projectId: string) {
     const ip = req.ip ?? req.connection?.remoteAddress;
@@ -39,12 +41,14 @@ export class OpeningHallController {
   }
 
   @Get(':projectId/presence')
+  @ApiOperation({ summary: '开标大厅在场名单' })
   @Roles('supplier', 'admin', 'bid_host', 'leader', 'staff')
   async presence(@Request() req: any, @Param('projectId') projectId: string) {
     return this.svc.presence(projectId, await this.actor(req));
   }
 
   @Post(':projectId/messages')
+  @ApiOperation({ summary: '发送开标大厅消息' })
   @Roles('supplier', 'admin', 'bid_host', 'leader', 'staff')
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   async send(@Request() req: any, @Param('projectId') projectId: string, @Body() dto: SendMessageDto) {
@@ -52,6 +56,7 @@ export class OpeningHallController {
   }
 
   @Get(':projectId/messages')
+  @ApiOperation({ summary: '开标大厅消息列表' })
   @Roles('supplier', 'admin', 'bid_host', 'leader', 'staff')
   async list(
     @Request() req: any,
@@ -70,18 +75,21 @@ export class OpeningHallController {
   }
 
   @Get(':projectId/unread')
+  @ApiOperation({ summary: '开标大厅未读消息数' })
   @Roles('supplier', 'admin', 'bid_host', 'leader', 'staff')
   async unread(@Request() req: any, @Param('projectId') projectId: string) {
     return this.svc.unreadCounts(await this.actor(req), projectId);
   }
 
   @Post(':projectId/read')
+  @ApiOperation({ summary: '标记开标大厅消息已读' })
   @Roles('supplier', 'admin', 'bid_host', 'leader', 'staff')
   async read(@Request() req: any, @Param('projectId') projectId: string, @Body() dto: MarkReadDto) {
     return this.svc.markRead(await this.actor(req), projectId, dto.roomKey, dto.lastMessageId);
   }
 
   @Patch(':projectId/exchange-control')
+  @ApiOperation({ summary: '开标大厅交流管控' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async control(@Request() req: any, @Param('projectId') projectId: string, @Body() dto: ExchangeControlDto) {
     // byName 给监督日志留痕；actorUserId（JWT sub）作 SYSTEM 提示消息的 senderId

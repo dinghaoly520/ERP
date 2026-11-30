@@ -116,33 +116,39 @@ export class ExpertController {
   }
 
   @Get('profile')
+  @ApiOperation({ summary: '专家个人资料' })
   getProfile(@CurrentUser('sub') userId: string) {
     return this.expertService.getProfile(userId);
   }
 
   @Patch('profile')
+  @ApiOperation({ summary: '更新专家个人资料' })
   updateProfile(@CurrentUser('sub') userId: string, @Body() dto: UpdateExpertProfileDto) {
     return this.expertService.updateProfile(userId, dto);
   }
 
   @Get('profile/contact-check')
+  @ApiOperation({ summary: '联系方式核验状态' })
   getContactCheck(@CurrentUser('sub') userId: string) {
     return this.expertService.getContactCheck(userId);
   }
 
   @Post('profile/confirm-contact')
+  @ApiOperation({ summary: '确认联系方式' })
   confirmContact(@CurrentUser('sub') userId: string, @Body() dto: ConfirmContactDto) {
     return this.expertService.confirmContact(userId, dto);
   }
 
   /* 统计概览 */
   @Get('statistics')
+  @ApiOperation({ summary: '专家统计概览' })
   getStatistics(@CurrentUser('sub') userId: string) {
     return this.expertService.getStatistics(userId);
   }
 
   /* 项目列表 */
   @Get('projects')
+  @ApiOperation({ summary: '专家项目列表' })
   listProjects(@CurrentUser('sub') userId: string, @Req() req?: any) {
     // TAB-SYNC-01：scoped（平板配对）会话的项目宇宙收口——service 过滤为仅配对项目
     return this.expertService.listProjects(userId, req?.pairingScope);
@@ -150,16 +156,19 @@ export class ExpertController {
 
   /* 评审邀请确认（通知链接落地页用，专家操作本人邀请） */
   @Get('projects/:projectId/invitation')
+  @ApiOperation({ summary: '我的评审邀请' })
   getMyInvitation(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.getMyInvitation(userId, projectId);
   }
 
   @Post('projects/:projectId/invitation/confirm')
+  @ApiOperation({ summary: '确认评审邀请' })
   confirmMyInvitation(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertAdminService.selfConfirmInvitation(projectId, userId);
   }
 
   @Post('projects/:projectId/invitation/decline')
+  @ApiOperation({ summary: '婉拒评审邀请' })
   declineMyInvitation(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertAdminService.declineInvitation(projectId, userId);
   }
@@ -308,6 +317,7 @@ export class ExpertController {
   }
 
   @Get('projects/:projectId')
+  @ApiOperation({ summary: '评标项目详情' })
   getProject(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string, @Req() req: any) {
     // TAB-SYNC-02 ③：pairingScope 透传（scoped 平板核验死端引导数据面；照 listProjects 口径）
     return this.expertService.getProject(userId, projectId, req?.pairingScope);
@@ -315,6 +325,7 @@ export class ExpertController {
 
   /* 身份核验 */
   @Post('projects/:projectId/sign-in')
+  @ApiOperation({ summary: '专家签到（身份核验）' })
   signIn(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -338,11 +349,13 @@ export class ExpertController {
   }
 
   @Post('projects/:projectId/avoidance')
+  @ApiOperation({ summary: '回避申报确认' })
   confirmAvoidance(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string, @Body() body?: ConfirmAvoidanceDto) {
     return this.expertService.confirmAvoidance(userId, projectId, body?.conflictedSupplierIds);
   }
 
   @Post('projects/:projectId/ai-consent')
+  @ApiOperation({ summary: 'AI 辅助评标知情同意确认' })
   confirmAiConsent(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.confirmAiConsent(userId, projectId);
   }
@@ -359,6 +372,7 @@ export class ExpertController {
 
   /* 标书解密获取 */
   @Get('projects/:projectId/documents/:supplierId')
+  @ApiOperation({ summary: '标书解密获取（按供应商）' })
   getDecryptedDocuments(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -465,6 +479,7 @@ export class ExpertController {
 
   /** 跨供应商对比概览 — 必须在 :supplierId 路由前注册，否则 "compare" 会被当作 supplierId */
   @Get('projects/:projectId/assist/compare')
+  @ApiOperation({ summary: '辅助评标跨供应商对比' })
   getAssistCompare(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -474,6 +489,7 @@ export class ExpertController {
 
   /** 多轮报价历史（专家只读，仅 published/closed 轮次） */
   @Get('projects/:projectId/quote-history')
+  @ApiOperation({ summary: '多轮报价历史（专家只读）' })
   getQuoteHistory(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -482,6 +498,7 @@ export class ExpertController {
   }
 
   @Get('projects/:projectId/assist/:supplierId')
+  @ApiOperation({ summary: '辅助评标数据（按供应商）' })
   getAssistData(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -503,7 +520,7 @@ export class ExpertController {
     return this.expertService.listRequirementReviews(userId, projectId, supplierId);
   }
 
-  @ApiOperation({ summary: 'Upsert 本人条款标注（幂等：同一 requirementId 覆盖）' })
+  @ApiOperation({ summary: '保存本人条款标注（幂等：同一 requirementId 覆盖）' })
   @Post('projects/:projectId/assist/:supplierId/reviews')
   upsertReview(
     @CurrentUser('sub') userId: string,
@@ -538,6 +555,7 @@ export class ExpertController {
   }
 
   @Get('projects/:projectId/my-scores')
+  @ApiOperation({ summary: '我的评分' })
   getMyScores(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.getMyScores(userId, projectId);
   }
@@ -600,6 +618,7 @@ export class ExpertController {
   /* G3: 评分草稿持久化 */
 
   @Post('projects/:projectId/score-draft')
+  @ApiOperation({ summary: '保存评分草稿' })
   async saveScoreDraft(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -620,6 +639,7 @@ export class ExpertController {
   }
 
   @Get('projects/:projectId/score-draft')
+  @ApiOperation({ summary: '获取评分草稿' })
   getScoreDraft(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -684,11 +704,13 @@ export class ExpertController {
 
   /* 澄清答疑 */
   @Get('projects/:projectId/clarifications')
+  @ApiOperation({ summary: '澄清答疑列表' })
   listClarifications(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.listClarifications(userId, projectId);
   }
 
   @Post('projects/:projectId/clarifications')
+  @ApiOperation({ summary: '发起澄清答疑' })
   createClarification(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -701,11 +723,13 @@ export class ExpertController {
 
   /* 评审报告 */
   @Get('projects/:projectId/report')
+  @ApiOperation({ summary: '评审报告' })
   getReport(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.getReport(userId, projectId);
   }
 
   @Post('projects/:projectId/report/confirm')
+  @ApiOperation({ summary: '确认评审报告' })
   confirmReport(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,

@@ -286,7 +286,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
   @Roles('leader', 'admin', 'staff')
   @ApiOperation({
     summary:
-      'AI-assisted rule extraction from knowledge base (async)',
+      'AI 辅助从知识库提取规则（异步）',
   })
   async extractRules(
     @Body() dto: ExtractRulesDto,
@@ -326,7 +326,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('rules/extract/tasks/:taskId')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Poll extraction task status' })
+  @ApiOperation({ summary: '查询规则提取任务进度' })
   async getExtractionTask(@Param('taskId') taskId: string) {
     const task = await this.prisma.extractionTask.findUnique({
       where: { id: taskId },
@@ -337,7 +337,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('rules/extract/active')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Find active extraction task for a knowledge base' })
+  @ApiOperation({ summary: '查询知识库进行中的提取任务' })
   async getActiveExtraction(@Query('knowledgeBaseId') knowledgeBaseId: string) {
     const task = await this.prisma.extractionTask.findFirst({
       where: { knowledgeBaseId, status: 'running' },
@@ -348,7 +348,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Post('rules')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Create compliance rule' })
+  @ApiOperation({ summary: '新建合规规则' })
   async createRule(
     @Body() dto: CreateRuleDto,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -363,7 +363,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('rules')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'List compliance rules' })
+  @ApiOperation({ summary: '合规规则列表' })
   async listRules(
     @Query('knowledgeBaseId') knowledgeBaseId?: string,
     @CurrentUser() user?: AuthenticatedUser,
@@ -395,7 +395,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Put('rules/:id')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Update compliance rule' })
+  @ApiOperation({ summary: '更新合规规则' })
   async updateRule(
     @Param('id') id: string,
     @Body() dto: UpdateRuleDto,
@@ -428,7 +428,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Delete('rules/:id')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Delete compliance rule' })
+  @ApiOperation({ summary: '删除合规规则' })
   async deleteRule(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -446,7 +446,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
   @Post('review/upload')
   @Roles('leader', 'admin', 'staff')
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Upload tender document for review' })
+  @ApiOperation({ summary: '上传待审查采购文件' })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -551,7 +551,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Post('review/execute')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Execute compliance review' })
+  @ApiOperation({ summary: '执行合规审查' })
   async executeReview(
     @Body() dto: ExecuteReviewDto,
     @Body('documentContent') documentContent: string,
@@ -672,7 +672,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Post('review/tasks/:id/stop')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Stop a running review task' })
+  @ApiOperation({ summary: '停止进行中的审查任务' })
   async stopTask(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -694,7 +694,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Delete('review/tasks/:id')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Delete review task' })
+  @ApiOperation({ summary: '删除审查任务' })
   async deleteTask(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -723,7 +723,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('review/stats/today')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Get today\'s review stats for current user' })
+  @ApiOperation({ summary: '今日审查统计（当前用户）' })
   async getTodayStats(@CurrentUser() user: AuthenticatedUser | undefined) {
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -756,7 +756,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('review/tasks')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'List review tasks' })
+  @ApiOperation({ summary: '审查任务列表' })
   async listTasks(@CurrentUser() user: AuthenticatedUser | undefined) {
     // 管理员可以看到所有任务，普通用户只能看到自己的任务
     const where = canViewAllUserActivity(user?.role as any) ? {} : { userId: user?.sub };
@@ -769,7 +769,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('review/tasks/:id')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Get review task result' })
+  @ApiOperation({ summary: '审查任务结果' })
   async getTask(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,
@@ -784,7 +784,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Patch('review/tasks/:id/issues/resolve')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Accept or reject an issue suggestion' })
+  @ApiOperation({ summary: '采纳或驳回问题修改建议' })
   async resolveIssue(
     @Param('id') id: string,
     @Body() dto: ResolveIssueDto,
@@ -1087,7 +1087,7 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
 
   @Get('review/tasks/:id/download')
   @Roles('leader', 'admin', 'staff')
-  @ApiOperation({ summary: 'Download the modified document' })
+  @ApiOperation({ summary: '下载修改后的文档' })
   async downloadModifiedDocument(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser | undefined,

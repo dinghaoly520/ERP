@@ -18,6 +18,7 @@ export class ProgressController {
   ) {}
 
   @Get('stats')
+  @ApiOperation({ summary: '采购进度统计' })
   async getProgressStats(
     @CurrentUser() user: AuthenticatedUser,
     @Query('userId') userId?: string,
@@ -33,6 +34,7 @@ export class ProgressController {
   }
 
   @Get('ai-insights')
+  @ApiOperation({ summary: '进度 AI 洞察' })
   async getAiInsights(
     @CurrentUser() user: AuthenticatedUser,
     @Query('userId') userId?: string,

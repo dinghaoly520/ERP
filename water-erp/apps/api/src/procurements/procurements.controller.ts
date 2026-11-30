@@ -23,6 +23,7 @@ import { QueryProcurementsDto } from './dto/query-procurements.dto';
 import { CompanyScopeService } from '../company/company-scope';
 import { canViewGlobalBusinessData } from '../auth/auth-scope';
 import { portalSourceOf } from '../common/portal-source.util';
+import { ApiOperation } from '@nestjs/swagger';
 
 @Controller('procurements')
 export class ProcurementsController {
@@ -32,6 +33,7 @@ export class ProcurementsController {
   ) {}
 
   @Get()
+  @ApiOperation({ summary: '采购台账列表' })
   @Roles('leader', 'admin')
   async findAll(
     @Query() query: QueryProcurementsDto,
@@ -48,6 +50,7 @@ export class ProcurementsController {
 
   /** 按采购单位（创建人所属公司）全量分组计数——「按采购单位规整」chip 的全量口径（与列表同 where） */
   @Get('company-counts')
+  @ApiOperation({ summary: '采购台账按采购单位分组计数' })
   @Roles('leader', 'admin')
   async getCompanyCounts(
     @Query() query: QueryProcurementsDto,
@@ -62,6 +65,7 @@ export class ProcurementsController {
   }
 
   @Get('stats')
+  @ApiOperation({ summary: '采购台账统计' })
   @Roles('leader', 'admin')
   async getStats(
     @Query('startDate') startDate?: string,
@@ -97,6 +101,7 @@ export class ProcurementsController {
   }
 
   @Get('methods')
+  @ApiOperation({ summary: '采购方式枚举' })
   @Roles('leader', 'admin', 'bid_host', 'staff')
   getMethods() {
     return this.procurementsService.getProcurementMethods();
@@ -104,6 +109,7 @@ export class ProcurementsController {
 
   /** 台账筛选项枚举（:3011，2026-11-19）：部门 + 经办人（公司口径收口） */
   @Get('filter-dimensions')
+  @ApiOperation({ summary: '台账筛选项枚举（部门+经办人）' })
   @Roles('leader', 'admin', 'bid_host', 'staff')
   getFilterDimensions(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
     return this.companyScope
@@ -114,6 +120,7 @@ export class ProcurementsController {
   /** 国资监管采购领域数据提取：项目 18 项、供应商 7 项；组织结构树写入逻辑待确认。
    *  仅管理员可调用；canViewGlobalBusinessData 对 leader 的放行不适用于此端点。 */
   @Get('sasac-extract')
+  @ApiOperation({ summary: '国资监管采购数据提取（admin）' })
   @Roles('admin')
   async sasacExtract(@Query('companyId') companyId: string | undefined, @CurrentUser() user: AuthenticatedUser) {
     if (!canViewGlobalBusinessData(user.role)) {
@@ -124,6 +131,7 @@ export class ProcurementsController {
   }
 
   @Get(':id')
+  @ApiOperation({ summary: '采购轮次详情' })
   @Roles('leader', 'admin', 'bid_host', 'staff')
   async findOne(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const scope = await this.companyScope.resolveScope(user);
@@ -131,6 +139,7 @@ export class ProcurementsController {
   }
 
   @Post()
+  @ApiOperation({ summary: '新建采购轮次' })
   @Roles('leader', 'admin', 'bid_host', 'staff')
   async create(
     @Body() createDto: CreateProcurementRoundDto,
@@ -141,6 +150,7 @@ export class ProcurementsController {
   }
 
   @Put(':id')
+  @ApiOperation({ summary: '更新采购轮次' })
   @Roles('leader', 'admin', 'bid_host', 'staff')
   async update(
     @Param('id') id: string,
@@ -152,6 +162,7 @@ export class ProcurementsController {
   }
 
   @Post(':id/recycle')
+  @ApiOperation({ summary: '采购轮次移入回收站' })
   @Roles('leader', 'admin', 'bid_host', 'staff')
   async moveToRecycleBin(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const scope = await this.companyScope.resolveScope(user);
@@ -159,6 +170,7 @@ export class ProcurementsController {
   }
 
   @Post(':id/restore')
+  @ApiOperation({ summary: '采购轮次从回收站恢复' })
   @Roles('leader', 'admin', 'bid_host', 'staff')
   async restoreFromRecycleBin(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const scope = await this.companyScope.resolveScope(user);
@@ -166,6 +178,7 @@ export class ProcurementsController {
   }
 
   @Delete(':id')
+  @ApiOperation({ summary: '删除采购轮次' })
   @Roles('leader', 'admin', 'bid_host', 'staff')
   async remove(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const scope = await this.companyScope.resolveScope(user);

@@ -4,6 +4,7 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { AUTHENTICATED_ROLES } from '../auth/auth-scope';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AuditService } from './audit.service';
+import { ApiOperation } from '@nestjs/swagger';
 
 @Controller('audit-log')
 @Roles(...AUTHENTICATED_ROLES)
@@ -11,6 +12,7 @@ export class AuditController {
   constructor(private readonly auditLog: AuditService) {}
 
   @Get('my-activities')
+  @ApiOperation({ summary: '我的操作留痕' })
   async getMyActivities(
     @CurrentUser() user: AuthenticatedUser,
     @Query('limit') limit?: string,
@@ -44,6 +46,7 @@ export class AuditController {
    * 与 canViewAllUserActivity（tender 域 admin 专用闸）口径不同，勿合并。
    */
   @Get('all-activities')
+  @ApiOperation({ summary: '全中心操作留痕（leader/admin）' })
   @Roles('leader', 'admin')
   async getAllActivities(
     @CurrentUser() _user: AuthenticatedUser,
