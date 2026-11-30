@@ -836,3 +836,232 @@ describe('ocrImage 恒本机（2026-11-30 裁定：单页图片不走在线）',
     expect(keys.filter((k: string) => /^ocr:v2:img:local:/.test(k)).length).toBeGreaterThan(0);
   });
 });
+
+// ── R-33 在飞请求体字节预算 + 批量路径共用上传 Blob（2026-11-30 评审 Important #1 → 裁决 R-33）──
+
+const MB = 1024 * 1024;
+const ONLINE_FULL: OnlineHealthBody = { enabled: true, level: 'full', concurrency: 12 };
+/** 批量路径专用 env：3 MB 文件要走分批路径，把分批阈值降到 2 MB；预算单位 MB */
+const budgetEnv = (inflightMb: number, extra: Record<string, string> = {}) => ({
+  OCR_LARGE_FILE_MB: '2',
+  OCR_ONLINE_MAX_INFLIGHT_MB: String(inflightMb),
+  ...extra,
+});
+/** 3 MB 测试文件（seed 区分内容 → 缓存哈希不同） */
+const file3Mb = (seed: number) => Buffer.alloc(3 * MB, seed);
+const pageOrderText = (pages: number) =>
+  Array.from({ length: pages }, (_, i) => `p${i + 1}`).join('\n\n');
+type ModeFetchCtl = ReturnType<typeof mockModeFetch>;
+
+/** 在 mockModeFetch 外包一层：捕获每个 /ocr 请求的原始 FormData（比上传体用） */
+function captureBodies(ctl: ModeFetchCtl): FormData[] {
+  const bodies: FormData[] = [];
+  const inner = ctl.fetch.getMockImplementation() as (url: string, init: any) => Promise<any>;
+  ctl.fetch.mockImplementation(async (url: string, init: any) => {
+    if (!String(url).endsWith('/health')) bodies.push(init.body);
+    return inner(url, init);
+  });
+  return bodies;
+}
+
+/** 在 mockModeFetch 外包一层失败注入：命中的 /ocr 请求回 HTTP 500（仍计入 records，可数重试次数）；
+ *  返回同一个 ctl，便于内联 */
+function failRequests(
+  ctl: ModeFetchCtl,
+  failFor: (form: Record<string, string | null>) => boolean,
+): ModeFetchCtl {
+  const inner = ctl.fetch.getMockImplementation() as (url: string, init: any) => Promise<any>;
+  ctl.fetch.mockImplementation(async (url: string, init: any) => {
+    const form = formOf(init);
+    if (!String(url).endsWith('/health') && failFor(form)) {
+      ctl.records.push({ url, form });
+      return { ok: false, status: 500, text: async () => 'OCR service exploded' };
+    }
+    return inner(url, init);
+  });
+  return ctl;
+}
+
+const RealBlob = globalThis.Blob;
+
+/** 数全局 Blob 被构造了几次（钉「整次计算只建一个上传 Blob」）。jest.spyOn 对类不可用——spy 不支持 new；
+ *  这里用 construct 拦截的 Proxy 顶替全局，造出来的仍是真 Blob。afterEach 统一换回。 */
+function countBlobConstructions(): { built: () => number; reset: () => void } {
+  let built = 0;
+  (globalThis as any).Blob = new Proxy(RealBlob, {
+    construct(target, args) {
+      built += 1;
+      return Reflect.construct(target, args, target);
+    },
+  });
+  return { built: () => built, reset: () => void (built = 0) };
+}
+
+describe('ocr 在飞请求体字节预算（R-33：只作用于在线档批量路径）', () => {
+  // spy 与顶替的全局一律在这里还原：用例中途断言失败时，行内的还原走不到，会漏给同文件后面的用例
+  afterEach(() => {
+    (globalThis as any).Blob = RealBlob;
+    jest.restoreAllMocks();
+  });
+
+  it('online batches wait for the in-flight byte budget', async () => {
+    // 预算 1 MB < 单份 3 MB：在飞为 0 才放行 → 一次一批（档位并发是 12）
+    const svc = await makeService('http://a:8100', undefined, budgetEnv(1));
+    const ctl = mockModeFetch({ online: ONLINE_FULL, totalPages: 1200, batchDelayMs: 10 });
+    (global as any).fetch = ctl.fetch;
+    const r = await svc.ocrPdf(file3Mb(1));
+    const batches = ctl.records.filter((x) => x.form.page_range);
+    expect(batches.map((b) => b.form.page_range)).toEqual(['1-200', '201-400', '401-600', '601-800', '801-1000', '1001-1200']);
+    expect(ctl.maxBatchInFlight).toBe(1);
+    expect(r.processedPages).toBe(1200);
+    expect(r.text).toBe(pageOrderText(1200)); // 6 批全部完成，按页序
+  });
+
+  it('budget admits as many batches as fit', async () => {
+    // 预算 7 MB：放得下 2 份 3 MB（3+3≤7），第 3 份要等
+    const svc = await makeService('http://a:8100', undefined, budgetEnv(7));
+    const ctl = mockModeFetch({ online: ONLINE_FULL, totalPages: 1200, batchDelayMs: 10 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(file3Mb(2));
+    expect(ctl.maxBatchInFlight).toBe(2);
+    // 边界：恰好装满（3+3=6）也算放得下——准入是「≤」不是「<」
+    const svcExact = await makeService('http://a:8100', undefined, budgetEnv(6));
+    const ctlExact = mockModeFetch({ online: ONLINE_FULL, totalPages: 1200, batchDelayMs: 10 });
+    (global as any).fetch = ctlExact.fetch;
+    await svcExact.ocrPdf(file3Mb(2));
+    expect(ctlExact.maxBatchInFlight).toBe(2);
+  });
+
+  it('budget is shared by concurrent computes', async () => {
+    // 同一实例、两个不同的 3 MB 文件同时跑、预算 6 MB：合计峰值 2（预算是实例级的，不是每个计算各一份）
+    const svc = await makeService('http://a:8100', undefined, budgetEnv(6));
+    const ctl = mockModeFetch({ online: ONLINE_FULL, totalPages: 1200, batchDelayMs: 10 });
+    (global as any).fetch = ctl.fetch;
+    const [ra, rb] = await Promise.all([svc.ocrPdf(file3Mb(3)), svc.ocrPdf(file3Mb(4))]);
+    expect(ctl.maxBatchInFlight).toBe(2);
+    expect([ra.processedPages, rb.processedPages]).toEqual([1200, 1200]);
+  });
+
+  it('a batch waiting for the budget is not sent after cancel', async () => {
+    // 6 批、池 4、预算 7 MB 只够 2 批在飞：另 2 个 worker 在等额度
+    const svc = await makeService('http://a:8100', undefined, budgetEnv(7, { OCR_ONLINE_BATCH_CONCURRENCY: '4' }));
+    const ctl = mockModeFetch({
+      online: ONLINE_FULL,
+      totalPages: 1200,
+      batchDelayFor: (s) => (s === 1 ? 10 : 60), // 批 1 先完成：此刻批 2 仍在飞、worker 3/4 在等额度
+    });
+    (global as any).fetch = ctl.fetch;
+    const swallowed: unknown[] = [];
+    const onUnhandled = (e: unknown) => swallowed.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    await expect(
+      svc.ocrPdf(file3Mb(5), 0, async (processed: number) => {
+        if (processed >= 200) throw new Error('cancel while waiting for budget');
+      }),
+    ).rejects.toThrow('cancel while waiting for budget');
+    process.off('unhandledRejection', onUnhandled);
+    // 只有取消前已在飞的两批发出了请求：等额度的 worker 被唤醒后一个都没发
+    expect(ctl.records.filter((r) => r.form.page_range).map((r) => r.form.page_range)).toEqual(['1-200', '201-400']);
+    expect(swallowed).toHaveLength(0);
+    expect((svc as any).inflightBodyBytes).toBe(0); // 在飞批落定后额度全部归还
+    // 之后新的计算拿到全额：预算够 2 份 → 峰值 2
+    const ctl2 = mockModeFetch({ online: ONLINE_FULL, totalPages: 1200, batchDelayMs: 10 });
+    (global as any).fetch = ctl2.fetch;
+    await svc.ocrPdf(file3Mb(6));
+    expect(ctl2.maxBatchInFlight).toBe(2);
+  });
+
+  it('budget is released when a batch fails', async () => {
+    const svc = await makeService('http://a:8100', undefined, budgetEnv(7, { OCR_RETRY_DELAY_MS: '1' }));
+    // 唯一的一批（200 页）重试耗尽：几次重试都在同一次占用内，最终失败后额度必须归还
+    let ctl = failRequests(mockModeFetch({ online: ONLINE_FULL, totalPages: 200 }), (f) => f.page_range !== null);
+    (global as any).fetch = ctl.fetch;
+    await expect(svc.ocrPdf(file3Mb(7))).rejects.toThrow(ServiceUnavailableException);
+    expect(ctl.records.filter((r) => r.form.page_range)).toHaveLength(3); // 3 次尝试都失败
+    expect((svc as any).inflightBodyBytes).toBe(0);
+    // 页数探测重试耗尽同样归还
+    ctl = failRequests(mockModeFetch({ online: ONLINE_FULL, totalPages: 200 }), (f) => f.max_pages === '0');
+    (global as any).fetch = ctl.fetch;
+    await expect(svc.ocrPdf(file3Mb(8))).rejects.toThrow(ServiceUnavailableException);
+    expect((svc as any).inflightBodyBytes).toBe(0);
+    // 后续计算不受影响：预算够 2 份 → 峰值 2
+    ctl = mockModeFetch({ online: ONLINE_FULL, totalPages: 1200, batchDelayMs: 10 });
+    (global as any).fetch = ctl.fetch;
+    const r = await svc.ocrPdf(file3Mb(9));
+    expect(ctl.maxBatchInFlight).toBe(2);
+    expect(r.processedPages).toBe(1200);
+  });
+
+  it('default in-flight budget is 1000 MB', async () => {
+    const byDefault = await makeService('http://a:8100');
+    expect((byDefault as any).onlineMaxInflightBytes).toBe(1000 * 1024 * 1024);
+    const configured = await makeService('http://a:8100', undefined, { OCR_ONLINE_MAX_INFLIGHT_MB: '7' });
+    expect((configured as any).onlineMaxInflightBytes).toBe(7 * 1024 * 1024);
+    const invalid = await makeService('http://a:8100', undefined, { OCR_ONLINE_MAX_INFLIGHT_MB: 'abc' });
+    expect((invalid as any).onlineMaxInflightBytes).toBe(1000 * 1024 * 1024); // 非法值回落默认（readIntConfig 同款）
+  });
+
+  it('batched compute reuses one upload blob', async () => {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const ctl = mockModeFetch({ online: ONLINE_FULL, totalPages: 600 });
+    const bodies = captureBodies(ctl);
+    (global as any).fetch = ctl.fetch;
+    const blob = countBlobConstructions();
+    const big = Buffer.alloc(21 * MB);
+    await svc.ocrPdf(big);
+    // 页数探测 + 3 批 = 4 个请求，每个都带整文件分片
+    expect(bodies).toHaveLength(4);
+    expect(bodies.every((fd) => (fd.get('file') as File).size === big.length)).toBe(true);
+    // 整次计算只构造了一个上传 Blob。不能比 fd.get('file') 的引用：Node 的 FormData.append 会按规范
+    // 给每个请求另包新的 File（只引用底层数据、不拷贝），所以数构造次数
+    expect(blob.built()).toBe(1);
+    // 整文件键命中缓存 → 零请求，也不建 Blob（惰性：第一次真要发请求时才建）
+    await svc.ocrPdf(big);
+    expect(bodies).toHaveLength(4);
+    expect(blob.built()).toBe(1);
+    // 批量路径里全部命中缓存才是惰性建的落点：换 maxPages 让整文件键不中，页数探测与 3 批都中
+    // → 进了批量函数却一个请求都不发，同样不建 Blob
+    await svc.ocrPdf(big, 600);
+    expect(bodies).toHaveLength(4);
+    expect(blob.built()).toBe(1);
+    // 本机档（服务端未开启在线）走同一条代码路径：页数探测 + 3 批（40 页批）同样只建一个
+    const localSvc = await makeService('http://a:8100');
+    const localCtl = mockModeFetch({ online: { enabled: false, level: 'local', concurrency: 0 }, totalPages: 120 });
+    const localBodies = captureBodies(localCtl);
+    (global as any).fetch = localCtl.fetch;
+    blob.reset();
+    await localSvc.ocrPdf(Buffer.alloc(21 * MB, 3));
+    expect(localBodies).toHaveLength(4);
+    expect(localBodies.every((fd) => (fd.get('file') as File).size === 21 * MB)).toBe(true);
+    expect(blob.built()).toBe(1);
+  });
+
+  it('只有在线档批量路径取额度：本机档/强制本机/单请求路径/ocrImage 不取（行为不变）', async () => {
+    const svc = await makeService('http://a:8100', undefined, budgetEnv(1000));
+    const acquire = jest.spyOn(svc as any, 'acquireInflightBudget');
+    // 单请求路径（≤ 分批阈值，在线档）
+    let ctl = mockModeFetch({ online: ONLINE_FULL });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.from('small-file'));
+    // 强制本机的批量路径
+    ctl = mockModeFetch({ online: ONLINE_FULL, totalPages: 200 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(file3Mb(10), 0, undefined, { engine: 'local' });
+    // 单页图片
+    await svc.ocrImage(Buffer.from('img'), 'image/png', 'a.png');
+    expect(acquire).not.toHaveBeenCalled();
+    // 在线档批量路径：页数探测 1 次 + 每批 1 次
+    ctl = mockModeFetch({ online: ONLINE_FULL, totalPages: 600 });
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(file3Mb(11));
+    expect(acquire).toHaveBeenCalledTimes(1 + 3);
+    // 本机档（服务端未开启在线）的批量路径
+    const localSvc = await makeService('http://a:8100', undefined, budgetEnv(1000));
+    const localAcquire = jest.spyOn(localSvc as any, 'acquireInflightBudget');
+    ctl = mockModeFetch({ online: { enabled: false, level: 'local', concurrency: 0 }, totalPages: 200 });
+    (global as any).fetch = ctl.fetch;
+    await localSvc.ocrPdf(file3Mb(12));
+    expect(localAcquire).not.toHaveBeenCalled();
+  });
+});

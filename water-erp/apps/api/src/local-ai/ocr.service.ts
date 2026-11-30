@@ -37,6 +37,27 @@ function toBlobPart(buffer: Buffer): Uint8Array<ArrayBuffer> {
   return new Uint8Array(buffer);
 }
 
+/** 整文件上传体的惰性构造器（R-33）：第一次真要发请求时才建，之后每次返回同一个 Blob */
+type UploadBlobFactory = () => Blob;
+
+/** 批量路径的整文件上传体（R-33，2026-11-30 评审 Important #1）：整次计算只建一个，页数探测与各批复用。
+ *  惰性——全部命中缓存、一个请求都不发时不建。
+ *  依据：toBlobPart 的 new Uint8Array(buffer) 整份拷贝一次、new Blob([...]) 再拷一次；此前每个在飞
+ *  批次各建一个，池 12 时仅此一项常驻就是文件大小的 12 倍（500 MB 上传上限 → 约 6 GB）。
+ *  复用是安全的：Node 的 FormData.append(name, blob, filename) 只给 Blob 另包新的 File（引用同一份数据，
+ *  不拷贝），同一个 Blob 可以放进多个请求。
+ *  共用只省掉每个在飞批次自己那一份，不是全部：fetch 自身还会给每个未应答的请求保留一份完整请求体
+ *  （2026-12-01 实测，Node v24.16.0），所以真正的上限是下方的在飞请求体字节预算。 */
+function lazyUploadBlob(buffer: Buffer): UploadBlobFactory {
+  let blob: Blob | null = null;
+  return () => {
+    if (!blob) {
+      blob = new Blob([toBlobPart(buffer)]);
+    }
+    return blob;
+  };
+}
+
 @Injectable()
 export class OcrService {
   private readonly baseUrls: string[];
@@ -44,10 +65,10 @@ export class OcrService {
   private readonly logger = new Logger(OcrService.name);
 
   // ── 消费端 OCR 旋钮（2026-11-06 用户裁定推翻 11-05 零配置面，回归 env 装配）──
-  // 9+4 项全带默认=原常量值，env 缺省时零行为变化；非法值回落默认并 warn 一次。
+  // 9+5 项全带默认=原常量值，env 缺省时零行为变化；非法值回落默认并 warn 一次。
   // 单副本 OCR 服务有 2 个并行 worker，每批 40 页 = 每 worker 20 页；
   // OCR_SERVICE_URL 配逗号多副本时，各批再 round-robin 分发到不同副本（见 nextBaseUrl）
-  // 2026-11-30 在线 OCR 分档：OCR_BATCH_PAGES 语义=本机档批页数；在线档走 OCR_ONLINE_* 三项
+  // 2026-11-30 在线 OCR 分档：OCR_BATCH_PAGES 语义=本机档批页数；在线档走 OCR_ONLINE_* 四项
   private readonly batchPages: number;
   private readonly batchTimeoutMs: number;
   private readonly imageTimeoutMs: number;
@@ -63,6 +84,8 @@ export class OcrService {
   private readonly onlineBatchConcurrency: number;
   private readonly onlineBatchTimeoutMs: number;
   private readonly modeProbeTtlMs: number;
+  // 在飞请求体字节预算（R-33）：在线档批量路径同一时刻已发出、未落定的整文件请求体总字节上限
+  private readonly onlineMaxInflightBytes: number;
 
   constructor(
     private config: ConfigService,
@@ -96,6 +119,7 @@ export class OcrService {
     this.onlineBatchConcurrency = this.readIntConfig('OCR_ONLINE_BATCH_CONCURRENCY', 12);
     this.onlineBatchTimeoutMs = this.readIntConfig('OCR_ONLINE_BATCH_TIMEOUT_MS', 900_000);
     this.modeProbeTtlMs = this.readIntConfig('OCR_MODE_PROBE_TTL_MS', 60_000);
+    this.onlineMaxInflightBytes = this.readIntConfig('OCR_ONLINE_MAX_INFLIGHT_MB', 1000) * 1024 * 1024;
   }
 
   /** env 整数读取：缺失/非法/非正回落默认并 warn 一次（Number 严格解析，'20abc' 拒收） */
@@ -238,6 +262,59 @@ export class OcrService {
     return mode;
   }
 
+  // ── 在飞请求体字节预算（R-33，2026-11-30 评审 Important #1）──
+  // 在线档批量路径的每个 /ocr 请求都带整文件，池 12 时多份整文件同时在路上，大文件并发足以撑爆进程。
+  // 预算是 OcrService 实例级的（生产=进程级，API 与 worker 各一份）、该实例的所有计算共用——只按单个
+  // 计算限池不够：worker 默认 2 个任务并行，大文件并发是常态。
+  // 只管「此刻最多几个整文件请求体在路上」，不改并行度：poolSize 仍 = min(并发上限, 服务端上报并发)。
+  // 额度按请求体字节计，不等于内存：实测（2026-12-01）在飞 N 份、文件大小 S 时，等待应答期间常驻约
+  // (1+N)×S、上传瞬时峰值约 (1+2N)×S（多出的一份是共用上传体）——调缺省值时按峰值估。
+  private inflightBodyBytes = 0;
+  private readonly inflightBodyWaiters: Array<{ bytes: number; admit: () => void }> = [];
+
+  /** 放不放得下：在飞为 0 必放行（单份就达到或超过预算的文件退化为一次一批，不会死锁）；
+   *  否则 在飞字节数 + bytes ≤ 预算 才放行 */
+  private fitsInflightBudget(bytes: number): boolean {
+    return this.inflightBodyBytes === 0
+      || this.inflightBodyBytes + bytes <= this.onlineMaxInflightBytes;
+  }
+
+  /** 取一份额度，取到才返回。放得下且没人在等 → 立即放行；否则排到队尾（新来的不插队）。 */
+  private async acquireInflightBudget(bytes: number): Promise<void> {
+    if (this.inflightBodyWaiters.length === 0 && this.fitsInflightBudget(bytes)) {
+      this.inflightBodyBytes += bytes;
+      return;
+    }
+    const since = Date.now();
+    await new Promise<void>((admit) => this.inflightBodyWaiters.push({ bytes, admit }));
+    this.logger.log(
+      `OCR 在飞请求体额度：等待 ${Date.now() - since}ms 后放行（本份 ${(bytes / 1024 / 1024).toFixed(1)} MB，` +
+        `预算 ${Math.round(this.onlineMaxInflightBytes / 1024 / 1024)} MB）`,
+    );
+  }
+
+  /** 归还一份额度，并从队头起连续放行到放不下为止（严格先进先出：队头放不下，后面的也不插队） */
+  private releaseInflightBudget(bytes: number): void {
+    this.inflightBodyBytes -= bytes;
+    while (this.inflightBodyWaiters.length > 0) {
+      const head = this.inflightBodyWaiters[0];
+      if (!this.fitsInflightBudget(head.bytes)) break;
+      this.inflightBodyWaiters.shift();
+      this.inflightBodyBytes += head.bytes;
+      head.admit();
+    }
+  }
+
+  /** 占一份请求体额度执行 fn：成功、失败、重试耗尽、取消一律在 finally 归还，不泄漏额度 */
+  private async withInflightBudget<T>(bytes: number, fn: () => Promise<T>): Promise<T> {
+    await this.acquireInflightBudget(bytes);
+    try {
+      return await fn();
+    } finally {
+      this.releaseInflightBudget(bytes);
+    }
+  }
+
   async isAvailable(): Promise<boolean> {
     for (const base of this.baseUrls) {
       try {
@@ -352,6 +429,8 @@ export class OcrService {
 
   /**
    * 单次 OCR 调用（不携带 dpi——服务端默认生效）
+   *
+   * uploadBlob（R-33）：批量路径传入整次计算共用的整文件上传体；不传则每次请求各建一个（现状）
    */
   private async ocrPdfSingle(
     buffer: Buffer,
@@ -359,9 +438,14 @@ export class OcrService {
     pageRange: string | null,
     engine?: 'local',
     timeoutMs?: number,
+    uploadBlob?: UploadBlobFactory,
   ): Promise<OcrResult> {
     const formData = new FormData();
-    formData.append('file', new Blob([toBlobPart(buffer)]), 'document.pdf');
+    formData.append(
+      'file',
+      uploadBlob ? uploadBlob() : new Blob([toBlobPart(buffer)]),
+      'document.pdf',
+    );
     formData.append('max_pages', String(maxPages));
     if (pageRange) {
       formData.append('page_range', pageRange);
@@ -413,6 +497,7 @@ export class OcrService {
    *
    * 使用 page_range 参数，每批只让 OCR 服务处理指定页数（档位决定：在线 200 / 本机 40）。
    * 在线档多批并行（池=min(env 并发上限, 服务端上报并发)），本机档池=1 退化为串行。
+   * 两个档位共用同一个整文件上传 Blob（R-33）；在线档另受在飞请求体字节预算约束（见 guarded）。
    */
   private async ocrPdfBatched(
     buffer: Buffer,
@@ -429,7 +514,16 @@ export class OcrService {
     const poolSize = mode.mode === 'online' ? Math.min(this.onlineBatchConcurrency, mode.concurrency) : 1;
     const batchTimeout = mode.mode === 'online' ? this.onlineBatchTimeoutMs : this.batchTimeoutMs;
 
-    const totalPages = await this.getPdfPageCount(buffer, engine);
+    // R-33 在飞请求体字节预算：只作用于在线档批量路径（full 与 degraded 都算）。本机档与强制本机
+    // 池=1、不取额度（budgetBytes=0 → guarded 直通），行为不变。
+    const budgetBytes = mode.mode === 'online' ? buffer.length : 0;
+    const guarded = <T>(fn: () => Promise<T>): Promise<T> =>
+      budgetBytes > 0 ? this.withInflightBudget(budgetBytes, fn) : fn();
+    // 整文件上传体整次计算只建一个（惰性），页数探测与各批复用同一实例
+    const uploadBlob = lazyUploadBlob(buffer);
+
+    // 页数探测同样「先取额度后发」；探测经 ocrOnce 命中缓存/合并时会短暂占额——宁可多算不可少算
+    const totalPages = await guarded(() => this.getPdfPageCount(buffer, engine, uploadBlob));
     const effectivePages =
       maxPages > 0 ? Math.min(totalPages, maxPages) : totalPages;
     const batches = Math.ceil(effectivePages / batchPages);
@@ -455,29 +549,35 @@ export class OcrService {
         const endPage = Math.min((idx + 1) * batchPages, effectivePages);
         const pageRange = `${startPage}-${endPage}`;
 
-        this.logger.log(
-          `Batch ${idx + 1}/${batches}: extracting pages ${pageRange}`,
-        );
+        // 额度取在 worker 循环里（不进 ocrOnce 的 compute 闭包）：这一批连同它的几次重试占一份额度
+        await guarded(async () => {
+          if (cancelError !== null) return; // 等额度期间已取消：不发请求，额度随 finally 归还
 
-        const result = await this.ocrPdfBatchCached(
-          buffer,
-          endPage - startPage + 1,
-          pageRange,
-          idx + 1,
-          intent,
-          engine,
-          batchTimeout,
-        );
-        if (cancelError !== null) return; // 已取消：本批结果丢弃、不再报进度
+          this.logger.log(
+            `Batch ${idx + 1}/${batches}: extracting pages ${pageRange}`,
+          );
 
-        results[idx] = result;
-        completedPages += result.processedPages;
-        try {
-          await onProgress?.(completedPages, effectivePages);
-        } catch (e) {
-          cancelError = e;
-          return;
-        }
+          const result = await this.ocrPdfBatchCached(
+            buffer,
+            endPage - startPage + 1,
+            pageRange,
+            idx + 1,
+            intent,
+            engine,
+            batchTimeout,
+            uploadBlob,
+          );
+          if (cancelError !== null) return; // 已取消：本批结果丢弃、不再报进度
+
+          results[idx] = result;
+          completedPages += result.processedPages;
+          try {
+            await onProgress?.(completedPages, effectivePages);
+          } catch (e) {
+            cancelError = e;
+            return;
+          }
+        });
       }
     };
     await Promise.all(Array.from({ length: poolSize }, () => worker()));
@@ -527,6 +627,7 @@ export class OcrService {
     intent: 'auto' | 'local',
     engine: 'local' | undefined,
     timeoutMs: number,
+    uploadBlob?: UploadBlobFactory,
   ): Promise<OcrResult> {
     const localKey = this.cacheKey('pdfbatch', buffer, rangePages, pageRange, 'local');
     const deepseekKey = this.cacheKey('pdfbatch', buffer, rangePages, pageRange, 'deepseek');
@@ -537,11 +638,15 @@ export class OcrService {
       `batch ${pageRange}`,
       readKeys,
       (r) => this.cacheKey('pdfbatch', buffer, rangePages, pageRange, r.engine ?? 'local'),
-      () => this.ocrPdfBatchWithRetry(buffer, rangePages, pageRange, batchNumber, engine, timeoutMs),
+      () => this.ocrPdfBatchWithRetry(buffer, rangePages, pageRange, batchNumber, engine, timeoutMs, uploadBlob),
     );
   }
 
-  private async getPdfPageCount(buffer: Buffer, engine?: 'local'): Promise<number> {
+  private async getPdfPageCount(
+    buffer: Buffer,
+    engine?: 'local',
+    uploadBlob?: UploadBlobFactory,
+  ): Promise<number> {
     // max_pages=0 且无 page_range：服务端零 OCR 早返回页数（原实现 OCR 第 1 页纯浪费）。
     // ocrOnce 并发合并：重复上传不重复探测；探测键不分引擎（R-23：页数与引擎无关，所有调用方共用）。
     const probeKey = this.cacheKey('probe', buffer);
@@ -550,7 +655,7 @@ export class OcrService {
       'probe',
       [probeKey],
       () => probeKey,
-      () => this.probeWithRetry(buffer, engine),
+      () => this.probeWithRetry(buffer, engine, uploadBlob),
     );
     if (!probe.pageCount || probe.pageCount < 1) {
       throw new ServiceUnavailableException(
@@ -562,11 +667,15 @@ export class OcrService {
 
   /** 页数探测带重试（与批处理同权重：BATCH_RETRIES/RETRY_DELAY_MS）。
    *  超时恒本机档 OCR_BATCH_TIMEOUT_MS——页数请求是轻量零 OCR 调用，与档位无关（R-22 只管识别批）。 */
-  private async probeWithRetry(buffer: Buffer, engine?: 'local'): Promise<OcrResult> {
+  private async probeWithRetry(
+    buffer: Buffer,
+    engine?: 'local',
+    uploadBlob?: UploadBlobFactory,
+  ): Promise<OcrResult> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= this.batchRetries; attempt++) {
       try {
-        return await this.ocrPdfSingle(buffer, 0, null, engine);
+        return await this.ocrPdfSingle(buffer, 0, null, engine, undefined, uploadBlob);
       } catch (error) {
         lastError = error;
         this.logger.warn(
@@ -587,11 +696,12 @@ export class OcrService {
     batchNumber: number,
     engine?: 'local',
     timeoutMs?: number,
+    uploadBlob?: UploadBlobFactory,
   ): Promise<OcrResult> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= this.batchRetries; attempt++) {
       try {
-        return await this.ocrPdfSingle(buffer, maxPages, pageRange, engine, timeoutMs);
+        return await this.ocrPdfSingle(buffer, maxPages, pageRange, engine, timeoutMs, uploadBlob);
       } catch (error) {
         lastError = error;
         this.logger.warn(
