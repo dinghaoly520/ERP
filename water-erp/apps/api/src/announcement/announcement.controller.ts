@@ -13,7 +13,6 @@ import { OptionalAuth } from '../common/decorators/optional-auth.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CreateAnnouncementDto, UpdateAnnouncementDto } from './dto/create-announcement.dto';
-import { AttachFromObjectDto } from './dto/attach-from-object.dto';
 import { AddAnnouncementAttachmentDto } from './dto/add-attachment.dto';
 import { AnnouncementHistoryService } from './announcement-history.service';
 import { CompanyScopeService } from '../company/company-scope';
@@ -156,18 +155,6 @@ export class AnnouncementController {
   async addAttachment(@Param('id') id: string, @Body() body: AddAnnouncementAttachmentDto, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
     return this.attachmentService.add(id, body.fileAssetId, body.title ?? '', user?.sub ?? '');
-  }
-
-  @Post(':id/attachments/from-object')
-  @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '从已有对象挂载公告附件（引用项目采购文件）' })
-  async attachFromObject(
-    @Param('id') id: string,
-    @Body() body: AttachFromObjectDto,
-    @CurrentUser() user: AuthenticatedUser | undefined,
-  ) {
-    await this.assertAnnouncementScope(id, user);
-    return this.attachmentService.attachFromObject(id, body, user?.sub);
   }
 
   @Delete('attachments/:aid')

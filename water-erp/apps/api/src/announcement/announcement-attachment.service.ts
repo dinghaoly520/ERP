@@ -1,24 +1,13 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
-import { resolve } from 'node:path';
-import { readAttachmentBuffer } from '../common/attachment-object-store';
-import { createHash, randomUUID } from 'node:crypto';
 import { PUBLIC_VISIBLE_CLASSES } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
-import { detectMimeByMagic, extensionForMime } from '../upload/file-content-policy';
+import { detectMimeByMagic } from '../upload/file-content-policy';
 import { streamToBuffer } from './bid-document.crypto';
 import { ATTACHMENT_ASSET_CATEGORY, hasOtherReferences, isAssetAdoptable } from './attachment-adoption.util';
 import type { AssetReferenceCounts } from './attachment-adoption.util';
 
 /** 普通公告附件（公开可下载，无加密/权限/付费）—— 复用既有 FileAsset */
-/**
- * I-1（2026-11-23 增量审查）：from-object 引用源白名单——「引用采购文件」唯一合法键空间
- * = PMI 阶段附件轨（project-management/<Date.now>-<prefix>-<sanitize>，前端向导
- * selectedTenderObjectKey 即此轨）。白名单制（非 denylist）：未来新增敏感命名空间默认拒，
- * 新增合法引用源须显式扩此清单过评审。加密/证据类键（v3-staging/sealed-backup/签字包/
- * 回流包/专家留痕等）由此天然全拒——挡「读得到但不该公开」的复制挂公告披露链。
- */
-const ALLOWED_SOURCE_PREFIXES = ['project-management/'];
 /** 下载时允许在浏览器里直接打开的类型——只认按文件头识别出的结果 */
 const PUBLIC_INLINE_MIME_TYPES: ReadonlySet<string> = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const SNIFF_BYTES = 4096;
@@ -85,73 +74,10 @@ export class AnnouncementAttachmentService {
   }
 
   /**
-   * 从已有本地对象挂载公告附件（用于「引用项目采购文件」）。
-   * 读取 uploads/<objectKey> 本地文件 → 复制到 MinIO → 建 FileAsset + AnnouncementAttachment。
-   */
-  async attachFromObject(
-    announcementId: string,
-    dto: {
-      objectKey: string;
-      fileName?: string;
-      title?: string;
-    },
-    userId?: string,
-  ) {
-    const announcement = await this.prisma.announcement.findUnique({ where: { id: announcementId } });
-    if (!announcement) {
-      throw new NotFoundException({ error: '公告不存在', code: 'NOT_FOUND' });
-    }
-
-    // I-1：引用源白名单闸（DTO 正则已挡穿越；此闸挡合法 MinIO 键的越权公开复制）
-    if (!ALLOWED_SOURCE_PREFIXES.some(prefix => dto.objectKey.startsWith(prefix))) {
-      throw new BadRequestException({
-        error: `只能引用项目阶段附件里已有的文件`,
-        code: 'FORBIDDEN_SOURCE_KEY',
-      });
-    }
-
-    // 双轨（终审 I4）：本地 miss 回退 MinIO 副本——公告向导「引用采购文件」在容器重建后不再断供
-    const buffer = await readAttachmentBuffer(dto.objectKey);
-    if (!buffer) {
-      throw new NotFoundException({ error: '源文件不存在', code: 'SOURCE_NOT_FOUND' });
-    }
-    const sha256 = createHash('sha256').update(buffer).digest('hex');
-
-    const baseName = dto.fileName || dto.objectKey;
-    // 类型只认文件头（审计第 5 处）：入参的 mimeType、size 不再参与
-    const mimeType = detectMimeByMagic(buffer) ?? 'application/octet-stream';
-    const key = `uploads/${new Date().toISOString().slice(0, 10)}/${randomUUID()}.${extensionForMime(mimeType) ?? 'bin'}`;
-
-    await minioClient.putObject(MINIO_BUCKET, key, buffer, buffer.length, {
-      'Content-Type': mimeType,
-    });
-
-    const fileAsset = await this.prisma.fileAsset.create({
-      data: {
-        key,
-        originalName: baseName,
-        mimeType,
-        size: buffer.length,
-        sha256,
-        category: 'announcement',
-        uploaderId: userId,
-      },
-    });
-
-    return this.prisma.announcementAttachment.create({
-      data: {
-        announcementId,
-        fileAssetId: fileAsset.id,
-        title: dto.title || baseName,
-      },
-      include: { fileAsset: { select: { id: true, originalName: true, size: true, mimeType: true } } },
-    });
-  }
-
-  /**
    * 删除挂载（2026-11-24 审计第 5 处）：只有这条挂载独占的公告附件才删对象存储里的对象与文件记录。
-   * 别的类目（修复前挂进来的证据件），或删掉本挂载后仍被招标文件、别的公告、聊天、专家备忘、
-   * 归档元数据引用的——只解挂。此前无条件删对象再删记录，等于绕过上传端点的删除保护销毁证据件。
+   * 别的类目（修复前挂进来的证据件），或删掉本挂载后仍被招标文件、聊天、专家备忘、归档元数据引用的
+   * ——只解挂（同一条公告挂载之外的共享在 2026-11-30 加唯一约束后已不可能）。此前无条件删对象再删
+   * 记录，等于绕过上传端点的删除保护销毁证据件。
    * 三步都不放进数据库事务（对象存储不在事务里）；对象删不掉就保留文件记录，不留查不到的孤儿对象。
    */
   async remove(attachmentId: string) {

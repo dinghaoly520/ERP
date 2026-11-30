@@ -17,8 +17,6 @@ const MARK = 'E2E公告附件公开面-';
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n');
 const HTML = Buffer.from('<!DOCTYPE html><html><body><script>alert(1)</script></body></html>');
 const SVG = Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
-const DOCX = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('[Content_Types].xml'), Buffer.from('word/document.xml'), Buffer.alloc(64)]);
-const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 /** 不该出现在任何公开响应里的值 */
 const SECRET = `E2E内部值-不得外泄-${Date.now()}`;
 
@@ -278,32 +276,16 @@ describe('公告附件与公开投影 (e2e)', () => {
     expect((dl.body as Buffer).equals(content)).toBe(true);
   });
 
-  it('⑥ 引用采购文件：类型、大小、键扩展名取自内容，匿名可下', async () => {
-    const ts = Date.now();
-    const cases = [
-      { objectKey: `project-management/e2e-${ts}-采购文件.docx`, content: DOCX, fileName: '采购文件.docx', mime: DOCX_MIME, ext: '.docx' },
-      { objectKey: `project-management/e2e-${ts}-evil.pdf`, content: HTML, fileName: 'evil.pdf', mime: 'application/octet-stream', ext: '.bin' },
-    ];
-    for (const c of cases) {
-      await minioClient.putObject(MINIO_BUCKET, c.objectKey, c.content, c.content.length, { 'Content-Type': 'application/octet-stream' });
-      objectKeys.push(c.objectKey);
-      // 多带 mimeType、size：旧客户端还会发，必须被忽略
-      const mounted = await request(app.getHttpServer())
-        .post(`/api/announcements/${annA}/attachments/from-object`)
-        .set({ Cookie: staffCookie, 'X-Portal': 'web' })
-        .send({ objectKey: c.objectKey, fileName: c.fileName, title: c.fileName, mimeType: 'text/html', size: 1 })
-        .expect(201);
-      const asset = await prisma.fileAsset.findUnique({ where: { id: mounted.body.fileAsset.id } });
-      assetIds.push(asset!.id);
-      objectKeys.push(asset!.key);
-      expect(asset).toMatchObject({ mimeType: c.mime, size: c.content.length, originalName: c.fileName, category: 'announcement' });
-      expect(asset!.key.endsWith(c.ext)).toBe(true);
-      const dl = await asBuffer(request(app.getHttpServer()).get(`/api/announcements/attachments/${mounted.body.id}/download`))
-        .expect(200)
-        .expect('Content-Disposition', `attachment; filename="${encodeURIComponent(c.fileName)}"`);
-      expect(dl.headers['content-type']).toBe('application/octet-stream');
-      expect((dl.body as Buffer).equals(c.content)).toBe(true);
-    }
+  it('⑥ from-object 已下线：POST 回 404（招标文件轨不受影响）', async () => {
+    // 把源对象放进存储：修复前这条路由会 201（旧客户端语义），下线后无论对象在不在都是 404
+    const key = `project-management/e2e-gone-${Date.now()}.pdf`;
+    await minioClient.putObject(MINIO_BUCKET, key, PDF, PDF.length, { 'Content-Type': 'application/pdf' });
+    objectKeys.push(key);
+    await request(app.getHttpServer())
+      .post(`/api/announcements/${annA}/attachments/from-object`)
+      .set({ Cookie: staffCookie, 'X-Portal': 'web' })
+      .send({ objectKey: key, fileName: 'gone.pdf' })
+      .expect(404);
   });
 
   it('⑦ 公开投影：匿名列表与详情只出白名单字段；管理端详情照旧是整行', async () => {
