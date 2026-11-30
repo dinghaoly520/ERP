@@ -24,10 +24,11 @@ import {
 } from '@/lib/types/project-management';
 import { classifyFileStage, isJunkPath, isSupportedExtension } from '@/lib/procurement-import/stage-classify';
 import {
-  applyImportFields, completeProjectManagementItem, createProjectManagementItem,
-  deleteProjectPermanently, extractImportFields, uploadProjectStageAttachment,
+  analyzeProjectManagementItem, applyImportFields, completeProjectManagementItem,
+  createProjectManagementItem, deleteProjectAttachment, deleteProjectPermanently,
+  extractImportFields, uploadProjectStageAttachment,
 } from '@/lib/api/project-management';
-import type { ProjectManagementAttachment } from '@/lib/types/project-management';
+import type { ProjectDetailAnalysis, ProjectManagementAttachment } from '@/lib/types/project-management';
 
 type Step = 'folder' | 'method' | 'organize' | 'confirm' | 'apply';
 
@@ -302,15 +303,24 @@ export function HistoryImportWizard({
 
   const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
 
-  // 执行期状态
-  const [phase, setPhase] = useState<'idle' | 'creating' | 'fields' | 'uploading' | 'completing' | 'done' | 'failed'>('idle');
-  const [failedPhase, setFailedPhase] = useState<'creating' | 'fields' | 'uploading' | 'completing' | null>(null);
-  const [phaseError, setPhaseError] = useState<string | null>(null);
+  // 准备期状态（建项→回填→上传，进入第 4 步即执行——阶段分析要求附件已落库）
+  const [prepPhase, setPrepPhase] = useState<'idle' | 'creating' | 'fields' | 'uploading' | 'ready' | 'stale' | 'failed'>('idle');
+  const [prepFailedPhase, setPrepFailedPhase] = useState<'creating' | 'fields' | 'uploading' | null>(null);
+  const [prepError, setPrepError] = useState<string | null>(null);
   const [uploadRows, setUploadRows] = useState<Array<{ id: string; name: string; stageLabel: string; state: 'pending' | 'uploading' | 'done' | 'failed'; pct: number }>>([]);
   const [createdProject, setCreatedProject] = useState<{ id: string; projectCode?: string | null; title?: string | null } | null>(null);
-  const createdRef = useRef(false); // ①② 已完成（重试只重传文件）
+  const createdRef = useRef(false);
   const applyingRef = useRef(false);
   const [aborting, setAborting] = useState(false);
+  // 已上传附件台账（fileId → 服务端落位）：确认步移回/改归属时对账（删旧附件/补传新位）
+  const uploadStateRef = useRef<Record<string, { stageKey: string; attachmentId: string; name: string }>>({});
+  // 各步骤 AI 分析（项目管理同款：POST /analyze?stageKey= 的 fileAnalyses 逐文件摘要）
+  const [stageAnalysis, setStageAnalysis] = useState<Record<string, { status: 'loading' | 'done' | 'failed'; data?: ProjectDetailAnalysis; error?: string }>>({});
+
+  // 归档期状态（第 5 步：写最终字段 + 完成归档）
+  const [archivePhase, setArchivePhase] = useState<'idle' | 'fields' | 'completing' | 'done' | 'failed'>('idle');
+  const [archiveFailedAt, setArchiveFailedAt] = useState<'fields' | 'completing' | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const stages: StageConfig[] = useMemo(
     () => (method ? PROCUREMENT_METHOD_STAGES[method] : []),
@@ -331,11 +341,11 @@ export function HistoryImportWizard({
   // 离开页面提醒（文件在浏览器内存，刷新即全丢——D6 裁定；组件由父级条件挂载，
   // 打开即全新会话，无需 open 重置效应）
   useEffect(() => {
-    if (step === 'folder' || phase === 'done') return;
+    if (step === 'folder' || archivePhase === 'done') return;
     const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
-  }, [step, phase]);
+  }, [step, archivePhase]);
 
   // 识别阶段计时（每秒走表）：识别无真实百分比，计时让「还在跑」可感知
   const [analysisElapsed, setAnalysisElapsed] = useState(0);
@@ -403,10 +413,12 @@ export function HistoryImportWizard({
       return next;
     });
   };
-  /** 确认步移回单个文件：该文件回池 + 本步骤取消确认（须重新确认） */
+  /** 确认步移回单个文件：该文件回池 + 本步骤取消确认（须重新确认）；
+   *  附件已上传后置 stale——下次 runPrepare 对账删除服务端附件并重分析 */
   const removeOneFromStage = (stageKey: string, id: string) => {
     setAssignments((prev) => ({ ...prev, [id]: null }));
     setConfirmedStages((prev) => { const n = new Set(prev); n.delete(stageKey); return n; });
+    if (createdRef.current) setPrepPhase((prev) => (prev === 'ready' ? 'stale' : prev));
   };
 
   const toggleCandidate = (id: string) => {
@@ -487,26 +499,28 @@ export function HistoryImportWizard({
   };
   const trimmedOrUndefined = (s: string) => (s.trim() ? s.trim() : undefined);
 
-  const runApply = async () => {
-    if (applyingRef.current) return;
+  /** 准备期（进入第 4 步即执行）：建项 → 回填字段 → 附件对账上传。阶段 AI 分析要求
+   *  附件已落库（项目管理同款 POST /analyze?stageKey= 读已传附件），故上传前移至此。
+   *  幂等：已建项跳过①②；对账只处理「当前归属 ≠ 已上传落位」的文件（确认步移回/
+   *  改归属后置 stale，删除旧位附件、补传新位）。返回是否就绪。 */
+  const runPrepare = async (): Promise<boolean> => {
+    if (applyingRef.current) return false;
     applyingRef.current = true;
-    setPhaseError(null);
-    setFailedPhase(null);
+    setPrepError(null);
+    setPrepFailedPhase(null);
 
     // 阶段顺序快照（按方式模板序）
     const ordered: Array<{ key: string; label: string; files: ImportFile[] }> = stages.map((s) => ({
       key: s.key, label: s.label, files: files.filter((f) => assignments[f.id] === s.key),
     }));
-    const uploads = ordered.filter((s) => s.files.length > 0).flatMap((s) => s.files.map((f) => ({ id: f.id, name: f.name, stageLabel: s.label })));
-
-    // 本轮局部变量：setCreatedProject 是异步的，后续步骤须读局部值（闭包旧值陷阱）
     let projectId = createdProject?.id as string | undefined;
+    const changedStages = new Set<string>();
 
     try {
-      // ① 创建项目（含导入标记；重试不重复建）+ ② 回填确认字段（先于上传——上传期
-      // 各阶段 AI 提取块「空值才写」，确认值即权威）
+      // ① 创建项目（含导入标记；重试不重复建）+ ② 回填字段（先于上传——上传期各阶段
+      // AI 提取块「空值才写」，确认值即权威）
       if (!createdRef.current) {
-        setPhase('creating');
+        setPrepPhase('creating');
         const created = await createProjectManagementItem({
           requesterName: fields.requesterName.trim(),
           requesterDepartment: fields.requesterDepartment.trim(),
@@ -525,7 +539,7 @@ export function HistoryImportWizard({
         });
         projectId = created.id;
         setCreatedProject({ id: created.id, projectCode: created.projectCode, title: created.title });
-        setPhase('fields');
+        setPrepPhase('fields');
         await applyImportFields(created.id, {
           requesterName: fields.requesterName.trim(),
           requesterDepartment: fields.requesterDepartment.trim(),
@@ -550,26 +564,52 @@ export function HistoryImportWizard({
       }
       if (!projectId) throw new Error('项目尚未创建');
 
-      // ③ 逐文件上传（失败计数走局部变量——state 闭包读不到刚写入的值；单文件失败不中断）。
-      // 重试只传失败件：doneIds 跳过其实际上传，但改名序列对全量文件按序推进（确定性重放，
-      // 保证重试件取到的名字与首轮一致——附件端点对同阶段同名是覆盖语义，错位会吃掉已传文件）
-      if (uploads.length > 0) {
-        setPhase('uploading');
-        setUploadRows((prev) => (prev.length ? prev.map((r) => (r.state === 'done' ? r : { ...r, state: 'pending', pct: 0 })) : uploads.map((u) => ({ ...u, state: 'pending' as const, pct: 0 }))));
-        const doneIds = new Set(uploadRows.filter((r) => r.state === 'done').map((r) => r.id));
+      // ③ 附件对账：当前归属 vs 已上传落位（uploadStateRef），差异=删旧位附件 + 补传新位。
+      // 改名确定性：同步骤内以「已用名集合」推进（含已传件的记录名），新件沿用同名防覆盖口径
+      const uploads: Array<{ id: string; name: string; stageLabel: string; stageKey: string; file: ImportFile }> = [];
+      const toDelete: string[] = [];
+      for (const f of files) {
+        const uploaded = uploadStateRef.current[f.id];
+        const want = assignments[f.id] ?? null;
+        if (uploaded && want !== uploaded.stageKey) {
+          toDelete.push(uploaded.attachmentId);
+          delete uploadStateRef.current[f.id];
+          changedStages.add(uploaded.stageKey);
+        }
+        if (!uploaded && want) {
+          const stage = ordered.find((s) => s.key === want);
+          if (stage) uploads.push({ id: f.id, name: f.name, stageLabel: stage.label, stageKey: stage.key, file: f });
+        }
+      }
+      for (const attachmentId of toDelete) {
+        try { await deleteProjectAttachment(projectId, attachmentId); }
+        catch { /* 删除旧位失败不阻断补传——同阶段同名覆盖语义兜底 */ }
+      }
+      if (toDelete.length > 0) changedStages.add('__any__');
+
+      if (uploads.length > 0 || toDelete.length > 0) {
+        setPrepPhase('uploading');
+        setUploadRows(ordered.filter((s) => s.files.length > 0).flatMap((s) => s.files.map((f) => ({
+          id: f.id, name: f.name, stageLabel: s.label,
+          state: uploadStateRef.current[f.id] ? ('done' as const) : ('pending' as const), pct: 0,
+        }))));
         let failedCount = 0;
         let lastError: string | null = null;
         for (const stage of ordered) {
-          if (stage.files.length === 0) continue;
-          const used = new Set<string>();
+          const used = new Set<string>(
+            Object.values(uploadStateRef.current).filter((u) => u.stageKey === stage.key).map((u) => u.name),
+          );
           for (const f of stage.files) {
+            if (uploadStateRef.current[f.id]) continue; // 已落位同名同步骤
             const uploadFile = buildUploadFile(stage.key, used, f);
-            if (doneIds.has(f.id)) continue;
             setUploadRows((prev) => prev.map((r) => (r.id === f.id ? { ...r, state: 'uploading', pct: 0 } : r)));
             try {
-              await uploadProjectStageAttachment(projectId, stage.key as ProjectWorkflowStageKey, uploadFile, undefined, {
+              const result = await uploadProjectStageAttachment(projectId, stage.key as ProjectWorkflowStageKey, uploadFile, undefined, {
                 onProgress: (loaded, total) => setUploadRows((prev) => prev.map((r) => (r.id === f.id ? { ...r, pct: total ? Math.round((loaded / total) * 100) : 0 } : r))),
               });
+              if (!result?.id) throw new Error('附件编号缺失');
+              uploadStateRef.current[f.id] = { stageKey: stage.key, attachmentId: result.id, name: uploadFile.name };
+              changedStages.add(stage.key);
               setUploadRows((prev) => prev.map((r) => (r.id === f.id ? { ...r, state: 'done', pct: 100 } : r)));
             } catch (err) {
               failedCount += 1;
@@ -579,25 +619,99 @@ export function HistoryImportWizard({
           }
         }
         if (failedCount > 0) {
-          setPhase('failed');
-          setFailedPhase('uploading');
-          setPhaseError(`有 ${failedCount} 个文件上传失败，可重试或放弃导入。${lastError ? `（最后错误：${lastError}）` : ''}`);
-          return;
+          setPrepPhase('failed');
+          setPrepFailedPhase('uploading');
+          setPrepError(`有 ${failedCount} 个文件上传失败，可重试或放弃导入。${lastError ? `（最后错误：${lastError}）` : ''}`);
+          return false;
         }
       }
 
-      // ④ 归档落台账行（用户裁定 2026-11-30：导入完成直接归档；采购日期直传仅导入项目生效）
-      setPhase('completing');
+      setPrepPhase('ready');
+      // 各步骤文件 AI 分析（项目管理同款）：逐阶段后台串行生成，就绪即入确认面板
+      const stagesToAnalyze = ordered
+        .filter((s) => s.files.length > 0)
+        .map((s) => s.key)
+        .filter((key) => changedStages.has(key) || changedStages.has('__any__') || !stageAnalysis[key]);
+      if (stagesToAnalyze.length > 0) startStageAnalyses(projectId, stagesToAnalyze);
+      return true;
+    } catch (err) {
+      setPrepFailedPhase(prepPhase === 'fields' ? 'fields' : prepPhase === 'uploading' ? 'uploading' : 'creating');
+      setPrepPhase('failed');
+      setPrepError(err instanceof Error ? err.message : '准备失败');
+      return false;
+    } finally {
+      applyingRef.current = false;
+    }
+  };
+
+  /** 逐阶段串行分析（后台流式就绪；LLM/OCR 按阶段逐个跑，不并发轰击） */
+  const startStageAnalyses = (projectId: string, stageKeys: string[]) => {
+    for (const key of stageKeys) {
+      setStageAnalysis((prev) => ({ ...prev, [key]: { status: 'loading' } }));
+    }
+    void (async () => {
+      for (const key of stageKeys) {
+        try {
+          const data = await analyzeProjectManagementItem(projectId, key as ProjectWorkflowStageKey);
+          setStageAnalysis((prev) => ({ ...prev, [key]: { status: 'done', data } }));
+        } catch (err) {
+          setStageAnalysis((prev) => ({ ...prev, [key]: { status: 'failed', error: err instanceof Error ? err.message : '分析失败' } }));
+        }
+      }
+    })().catch(() => undefined);
+  };
+
+  const retryStageAnalysis = async (stageKey: string) => {
+    if (!createdProject?.id) return;
+    setStageAnalysis((prev) => ({ ...prev, [stageKey]: { status: 'loading' } }));
+    try {
+      const data = await analyzeProjectManagementItem(createdProject.id, stageKey as ProjectWorkflowStageKey);
+      setStageAnalysis((prev) => ({ ...prev, [stageKey]: { status: 'done', data } }));
+    } catch (err) {
+      setStageAnalysis((prev) => ({ ...prev, [stageKey]: { status: 'failed', error: err instanceof Error ? err.message : '分析失败' } }));
+    }
+  };
+
+  /** 第 5 步执行：确认字段终值回填 + 归档落台账行（准备在进入第 4 步时已完成） */
+  const runApply = async () => {
+    const ok = await runPrepare();
+    if (!ok) return;
+    const projectId = createdProject?.id;
+    if (!projectId) return;
+    setArchiveError(null);
+    try {
+      // 确认阶段的字段终值（第 4 步内编辑的名单/金额/日期等）在此写入
+      setArchivePhase('fields');
+      await applyImportFields(projectId, {
+        requesterName: fields.requesterName.trim(),
+        requesterDepartment: fields.requesterDepartment.trim(),
+        procurementCategory: trimmedOrUndefined(fields.procurementCategory),
+        budgetAmount: numberOrUndefined(fields.budgetAmount),
+        projectReason: trimmedOrUndefined(fields.projectReason),
+        supplierRequirements: trimmedOrUndefined(fields.supplierRequirements),
+        initiationDate: trimmedOrUndefined(fields.initiationDate),
+        evaluationMethod: trimmedOrUndefined(fields.evaluationMethod),
+        expertInfo: trimmedOrUndefined(fields.expertInfo),
+        biddingUnits: trimmedOrUndefined(fields.biddingUnits),
+        invitedSuppliers: trimmedOrUndefined(fields.invitedSuppliers),
+        awardedSupplier: trimmedOrUndefined(fields.awardedSupplier),
+        contractAmount: numberOrUndefined(fields.contractAmount),
+        contractNumber: trimmedOrUndefined(fields.contractNumber),
+        projectOverview: trimmedOrUndefined(fields.projectOverview),
+        bidOpeningTime: trimmedOrUndefined(fields.bidOpeningTime),
+        paymentPerformance: trimmedOrUndefined(fields.paymentPerformance),
+        implementerName: trimmedOrUndefined(fields.implementerName),
+      });
+      // 归档落台账行（用户裁定 2026-11-30：导入完成直接归档；采购日期直传仅导入项目生效）
+      setArchivePhase('completing');
       await completeProjectManagementItem(projectId, true, trimmedOrUndefined(fields.procurementDate));
-      setPhase('done');
+      setArchivePhase('done');
       onImported?.();
       toast.success(`已导入并归档：${createdProject?.projectCode ?? fields.procurementTitle}`);
     } catch (err) {
-      setFailedPhase(phase === 'creating' ? 'creating' : phase === 'fields' ? 'fields' : phase === 'uploading' ? 'uploading' : 'completing');
-      setPhase('failed');
-      setPhaseError(err instanceof Error ? err.message : '导入失败');
-    } finally {
-      applyingRef.current = false;
+      setArchiveFailedAt(archivePhase === 'fields' ? 'fields' : 'completing');
+      setArchivePhase('failed');
+      setArchiveError(err instanceof Error ? err.message : '归档失败');
     }
   };
 
@@ -620,15 +734,17 @@ export function HistoryImportWizard({
     }
   };
 
+  const executing = ['creating', 'fields', 'uploading'].includes(prepPhase) || archivePhase === 'completing';
+
   const handleWizardClose = async () => {
     // 执行期禁止直接关闭（ESC/背景点击已被 Modal 参数禁掉，此处拦页头 X）
-    if (step === 'apply' && ['creating', 'fields', 'uploading', 'completing'].includes(phase)) {
+    if (executing) {
       toast.info('正在执行导入，请等待完成或选择放弃');
       return;
     }
-    // apply 步的失败/完成态与中途退出统一走裁定口径：失败放弃=删除半成品；完成=直接关
-    if (step === 'apply') {
-      if (phase === 'done') { onClose(); return; }
+    // 已归档=直接关；已建项（含准备失败/待对账）=放弃并删半成品；未建项=确认退出
+    if (archivePhase === 'done') { onClose(); return; }
+    if (createdRef.current || prepPhase !== 'idle') {
       await abortImport();
       return;
     }
@@ -649,7 +765,7 @@ export function HistoryImportWizard({
     return (
       <div className="mb-4 flex flex-wrap items-center gap-1">
         {STEP_LABELS.map((s, i) => {
-          const state = i < curIdx || phase === 'done' ? 'done' : i === curIdx ? 'active' : 'pending';
+          const state = i < curIdx || archivePhase === 'done' ? 'done' : i === curIdx ? 'active' : 'pending';
           return (
             <div key={s.key} className="flex min-w-0 items-center gap-1">
               {i > 0 && (
@@ -1090,7 +1206,55 @@ export function HistoryImportWizard({
     setActiveConfirmStage(target);
   };
 
+  /** 准备进度块（确认步就绪前显示）：建项→回填→上传（各步骤分析在就绪后后台生成） */
+  const renderPrepBlock = () => {
+    const totalDone = uploadRows.filter((r) => r.state === 'done').length;
+    return (
+      <div className="space-y-4">
+        <div className="space-y-1.5 text-sm">
+          {([
+            { key: 'creating', label: '创建项目' },
+            { key: 'fields', label: '写入字段' },
+            { key: 'uploading', label: `上传文件（${totalDone}/${uploadRows.length || 0}）` },
+          ] as const).map((ph) => {
+            const order = ['creating', 'fields', 'uploading'];
+            const phIdx = order.indexOf(ph.key);
+            if (prepPhase === 'failed' && prepFailedPhase === ph.key) {
+              return (
+                <div key={ph.key} className="flex items-center gap-2" style={{ color: 'oklch(0.5 0.14 70)' }}>
+                  <X size={14} /><span className="font-semibold">{ph.label}（失败）</span>
+                </div>
+              );
+            }
+            const curIdx = prepPhase === 'failed' ? order.indexOf(prepFailedPhase ?? 'creating') : order.indexOf(prepPhase === 'ready' || prepPhase === 'stale' ? 'uploading' : prepPhase);
+            const state = prepPhase === 'ready' || prepPhase === 'stale' || phIdx < curIdx ? 'done' : phIdx === curIdx ? 'active' : 'pending';
+            return (
+              <div key={ph.key} className="flex items-center gap-2">
+                {state === 'done' ? <Check size={14} style={{ color: 'oklch(0.6 0.13 164)' }} /> : state === 'active' ? <Loader2 size={14} className="animate-spin text-[var(--accent)]" /> : <span className="h-3.5 w-3.5 rounded-full" style={{ background: 'oklch(0.85 0.02 258)' }} />}
+                <span className={state === 'active' ? 'font-semibold' : 'text-[color:var(--muted-foreground)]'}>{ph.label}</span>
+              </div>
+            );
+          })}
+        </div>
+        {uploadRows.length > 0 && (
+          <div className="max-h-[40vh] space-y-1.5 overflow-y-auto rounded-[12px] p-3" style={{ background: 'oklch(1 0 0 / 0.32)' }}>
+            {uploadRows.map((r) => (
+              <UploadProgressRow key={r.id} label={`${r.stageLabel} · ${r.name}`} pct={r.pct} state={r.state} />
+            ))}
+          </div>
+        )}
+        {prepError && (
+          <div className="rounded-[10px] px-3 py-2 text-xs" style={{ background: 'oklch(0.97 0.03 70 / 0.5)', color: 'oklch(0.45 0.12 70)' }}>{prepError}</div>
+        )}
+      </div>
+    );
+  };
+
   const renderStepConfirm = () => {
+    // 准备期（建项/回填/上传/失败）：确认面板待就绪，先显示进度
+    if (prepPhase !== 'ready' && prepPhase !== 'stale') {
+      return renderPrepBlock();
+    }
     const active = activeConfirmStage ?? stages[0]?.key ?? null;
     const activeStage = stages.find((s) => s.key === active);
     const activeIdx = active ? stages.findIndex((s) => s.key === active) : -1;
@@ -1153,7 +1317,42 @@ export function HistoryImportWizard({
                   </div>
                 ) : (
                   <div className="space-y-1">
-                    {activeFiles.map((f) => fileRow(f, { onRemove: () => active && removeOneFromStage(active, f.id) }))}
+                    {activeFiles.map((f) => {
+                      // 各文件 AI 分析（项目管理同款卡片）：按上传名匹配 fileAnalyses
+                      const analysis = active ? stageAnalysis[active] : undefined;
+                      const uploadedName = uploadStateRef.current[f.id]?.name ?? f.name;
+                      const fa = analysis?.data?.fileAnalyses?.find((item) => item.fileName === uploadedName);
+                      return (
+                        <div key={f.id} className="space-y-1">
+                          {fileRow(f, { onRemove: () => active && removeOneFromStage(active, f.id) })}
+                          {analysis?.status === 'loading' && (
+                            <div className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-xs text-[color:var(--muted-foreground)]" style={{ background: 'oklch(1 0 0 / 0.4)' }}>
+                              <Loader2 size={12} className="animate-spin text-[var(--accent)]" />
+                              正在生成该文件的分析…
+                            </div>
+                          )}
+                          {fa && (
+                            <div className="rounded-[10px] px-3 py-2.5" style={{ background: 'oklch(1 0 0 / 0.45)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
+                              <div className="text-[11px] font-semibold tracking-[0.14em] text-[color:var(--muted-foreground)]">与当前步骤是否匹配</div>
+                              <div className="mt-1 text-xs leading-5 text-[color:var(--foreground)]">{fa.stageMatch}</div>
+                              <div className="mt-2 text-[11px] font-semibold tracking-[0.14em] text-[color:var(--muted-foreground)]">核心内容摘要</div>
+                              <div className="mt-1 text-xs leading-5 text-[color:var(--foreground)] whitespace-pre-wrap">{fa.contentSummary}</div>
+                            </div>
+                          )}
+                          {analysis?.status === 'done' && !fa && (
+                            <div className="rounded-[10px] px-3 py-2 text-xs text-[color:var(--muted-foreground)]/70" style={{ background: 'oklch(1 0 0 / 0.35)' }}>
+                              该文件未进入本步骤分析范围
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {active && stageAnalysis[active]?.status === 'failed' && (
+                      <div className="flex items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-xs" style={{ background: 'oklch(0.97 0.03 70 / 0.5)', color: 'oklch(0.45 0.12 70)' }}>
+                        <span>本步骤文件分析未生成：{stageAnalysis[active]?.error ?? '未知原因'}</span>
+                        <button type="button" className="neu-btn-soft !h-7 !px-2.5 text-xs shrink-0" onClick={() => void retryStageAnalysis(active)}>重新分析</button>
+                      </div>
+                    )}
                   </div>
                 )}
               </section>
@@ -1199,27 +1398,25 @@ export function HistoryImportWizard({
   };
 
   const renderStepApply = () => {
-    const totalDone = uploadRows.filter((r) => r.state === 'done').length;
     return (
       <div className="space-y-4">
         <div className="space-y-1.5 text-sm">
           {([
-            { key: 'creating', label: '创建项目' },
-            { key: 'fields', label: '写入字段' },
-            { key: 'uploading', label: `上传文件（${totalDone}/${uploadRows.length || 0}）` },
+            { key: 'fields', label: '写入确认字段' },
             { key: 'completing', label: '完成归档' },
           ] as const).map((ph) => {
-            const order = ['creating', 'fields', 'uploading', 'completing', 'done'];
+            const order = ['fields', 'completing', 'done'];
             const phIdx = order.indexOf(ph.key);
-            if (phase === 'failed' && failedPhase === ph.key) {
+            const failedHere = archivePhase === 'failed' && archiveFailedAt === ph.key;
+            if (failedHere) {
               return (
                 <div key={ph.key} className="flex items-center gap-2" style={{ color: 'oklch(0.5 0.14 70)' }}>
                   <X size={14} /><span className="font-semibold">{ph.label}（失败）</span>
                 </div>
               );
             }
-            const curIdx = phase === 'failed' ? order.indexOf(failedPhase ?? 'completing') : order.indexOf(phase === 'done' ? 'done' : phase);
-            const state = phase === 'done' || phIdx < curIdx ? 'done' : phIdx === curIdx ? 'active' : 'pending';
+            const curIdx = archivePhase === 'failed' ? order.indexOf(archiveFailedAt ?? 'completing') : order.indexOf(archivePhase === 'done' ? 'done' : archivePhase);
+            const state = archivePhase === 'done' || phIdx < curIdx ? 'done' : phIdx === curIdx ? 'active' : 'pending';
             return (
               <div key={ph.key} className="flex items-center gap-2">
                 {state === 'done' ? <Check size={14} style={{ color: 'oklch(0.6 0.13 164)' }} /> : state === 'active' ? <Loader2 size={14} className="animate-spin text-[var(--accent)]" /> : <span className="h-3.5 w-3.5 rounded-full" style={{ background: 'oklch(0.85 0.02 258)' }} />}
@@ -1229,19 +1426,11 @@ export function HistoryImportWizard({
           })}
         </div>
 
-        {uploadRows.length > 0 && (
-          <div className="max-h-[40vh] space-y-1.5 overflow-y-auto rounded-[12px] p-3" style={{ background: 'oklch(1 0 0 / 0.32)' }}>
-            {uploadRows.map((r) => (
-              <UploadProgressRow key={r.id} label={`${r.stageLabel} · ${r.name}`} pct={r.pct} state={r.state} />
-            ))}
-          </div>
+        {archiveError && (
+          <div className="rounded-[10px] px-3 py-2 text-xs" style={{ background: 'oklch(0.97 0.03 70 / 0.5)', color: 'oklch(0.45 0.12 70)' }}>{archiveError}</div>
         )}
 
-        {phaseError && (
-          <div className="rounded-[10px] px-3 py-2 text-xs" style={{ background: 'oklch(0.97 0.03 70 / 0.5)', color: 'oklch(0.45 0.12 70)' }}>{phaseError}</div>
-        )}
-
-        {phase === 'done' && createdProject && (
+        {archivePhase === 'done' && createdProject && (
           <div className="rounded-[12px] px-4 py-3 text-sm" style={{ background: 'oklch(0.97 0.04 164 / 0.35)' }}>
             <div className="font-semibold">导入完成，已归档并入台账</div>
             <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
@@ -1261,30 +1450,37 @@ export function HistoryImportWizard({
     apply: renderStepApply,
   }[step]();
 
-  const executing = step === 'apply' && ['creating', 'fields', 'uploading', 'completing'].includes(phase);
-
   const footer = (
     <div className="flex items-center justify-between">
       <div className="text-[10px] text-[color:var(--muted-foreground)]">历史数据导入 · {STEP_LABELS[stepIndex - 1].label}</div>
       <div className="flex gap-3">
         {step === 'apply' ? (
           <>
-            {phase === 'failed' && (
-              <button type="button" onClick={runApply} className="neu-btn-soft !h-[38px]">重试失败文件</button>
+            {archivePhase === 'failed' && (
+              <>
+                <button type="button" onClick={() => void runApply()} className="neu-btn-soft !h-[38px]">重试归档</button>
+                <button type="button" onClick={abortImport} disabled={aborting} className="neu-btn-soft !h-[38px] is-danger">
+                  {aborting ? <Loader2 size={13} className="animate-spin" /> : null}放弃导入
+                </button>
+              </>
             )}
-            {(phase === 'failed' || (phase !== 'done' && phase !== 'idle')) && (
-              <button type="button" onClick={abortImport} disabled={aborting} className="neu-btn-soft !h-[38px] is-danger">
-                {aborting ? <Loader2 size={13} className="animate-spin" /> : null}放弃导入
-              </button>
-            )}
-            {phase === 'done' && (
+            {archivePhase === 'done' && (
               <button type="button" onClick={() => onClose()} className="neu-btn-primary !h-[38px]">完成</button>
             )}
           </>
+        ) : step === 'confirm' && prepPhase === 'failed' ? (
+          <>
+            <button type="button" onClick={() => void runPrepare()} className="neu-btn-soft !h-[38px]">重试</button>
+            <button type="button" onClick={abortImport} disabled={aborting} className="neu-btn-soft !h-[38px] is-danger">
+              {aborting ? <Loader2 size={13} className="animate-spin" /> : null}放弃导入
+            </button>
+          </>
         ) : (
           <>
-            {step !== 'folder' && phase !== 'uploading' && (
-              <button type="button" className="neu-btn-soft !h-[38px]" onClick={() => setStep(step === 'method' ? 'folder' : step === 'organize' ? 'method' : 'organize')}>
+            {/* 附件一旦上传（建项完成），文件集已落库——确认步不可回归集步改归属，
+                改归属走确认步「移回」触发下次对账 */}
+            {step !== 'folder' && step !== 'confirm' && (
+              <button type="button" className="neu-btn-soft !h-[38px]" onClick={() => setStep(step === 'method' ? 'folder' : 'organize')}>
                 <ChevronLeft size={14} /> 上一步
               </button>
             )}
@@ -1298,10 +1494,12 @@ export function HistoryImportWizard({
               <button type="button" disabled={!methodStepValid} onClick={enterOrganize} className="neu-btn-primary !h-[38px]">下一步<ChevronRight size={14} /></button>
             )}
             {step === 'organize' && (
-              <button type="button" onClick={() => { setActiveConfirmStage(null); setStep('confirm'); }} className="neu-btn-primary !h-[38px]">下一步<ChevronRight size={14} /></button>
+              <button type="button" onClick={() => { setActiveConfirmStage(stages[0]?.key ?? null); setStep('confirm'); void runPrepare(); }} className="neu-btn-primary !h-[38px]">下一步<ChevronRight size={14} /></button>
             )}
             {step === 'confirm' && (
-              <button type="button" disabled={!stages.every((s) => confirmedStages.has(s.key))} onClick={() => { setStep('apply'); void runApply(); }} className="neu-btn-primary !h-[38px]">开始导入</button>
+              <button type="button"
+                disabled={!(prepPhase === 'ready' || prepPhase === 'stale') || !stages.every((s) => confirmedStages.has(s.key))}
+                onClick={() => { setStep('apply'); void runApply(); }} className="neu-btn-primary !h-[38px]">开始导入</button>
             )}
           </>
         )}

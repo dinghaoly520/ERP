@@ -74,22 +74,24 @@
    `project.importedAt && dto.procurementDate` 才覆盖节点推导。
 6. `import-fields.spec.ts` 11 用例（三闸 + 归一 + 日期覆盖/不覆盖）。
 
-## 5. 执行期编排（向导第 5 步）
+## 5. 执行期编排（2026-11-30 修订：准备前移到第 4 步入口）
 
 ```
-① 创建项目    POST /project-management（含 isHistoricalImport:true、四必填+基础字段）
-② 回填字段    POST /:id/import-fields（确认阶段的全量字段值）
-③ 逐文件上传  按方式阶段顺序：uploadProjectStageAttachment(projectId, stageKey, 改名后 File)
-              ——既有端点自动完成双轨落盘、Attachment 行、sha256、按阶段的 AI 提取块
-④ 完成归档    POST /:id/complete {confirmedCompleted:true, allowIncomplete:true, procurementDate}
-              → 全阶段收口 COMPLETED + 建 Project + 建 ProcurementRound（台账行）+ PMI ARCHIVED
+第 4 步入口 runPrepare：① 创建项目（isHistoricalImport:true）→ ② 回填字段 →
+③ 附件对账上传（uploadState 台账比对：新归属/移回 → 补传/删旧位附件）
+→ 逐阶段后台串行 AI 分析（POST /:id/analyze?stageKey=，项目管理同款 fileAnalyses）
+第 4 步确认面板：每文件行下挂分析卡（与当前步骤是否匹配 + 核心内容摘要），
+分析失败可单步骤「重新分析」；确认步移回文件置 stale → 开始导入时对账
+第 5 步 runApply：确认字段终值回填（import-fields）→ 完成归档
+（POST /:id/complete {confirmedCompleted:true, allowIncomplete:true, procurementDate}
+→ 全阶段收口 COMPLETED + 建 Project + 建 ProcurementRound + PMI ARCHIVED）
 ```
 
-失败处理：③ 中单文件失败不中断后续，结束展示失败清单（可单文件重试，仅重传失败件）；
-「放弃导入」调 `DELETE /project-management/:id`（既有直删，导入项目未归档/无关联投标，
-四闸可通过）删除半成品。①② 失败直接终止（无落库半成品或仅空壳，同走放弃）。
-中途关窗（执行期）：ESC/背景关闭在执行步被禁用；页头 X 仍可关——残留半成品项目可在
-项目管理页删除（向导不承诺跨会话恢复，D6）。
+失败处理：上传失败单文件不中断，结束列失败清单可重试（只补失败件）；准备失败在
+第 4 步底部给「重试/放弃导入」；放弃调 `DELETE /project-management/:id` 删半成品。
+附件上传后确认步不可回第 3 步（文件集已落库，改归属走确认步移回+对账）。
+分析请求为分钟级长操作，穿 15 秒代理时限可能 504——后端继续执行并落缓存，
+「重新分析」重试即命中缓存收敛（同 extract-import-fields 的既有语义）。
 
 ## 6. 字段 → 步骤映射（确认阶段按步骤分组展示，全部写 PMI 行）
 
