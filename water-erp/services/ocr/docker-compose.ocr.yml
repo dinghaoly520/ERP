@@ -11,6 +11,11 @@
 # 网络：ocr 与 api 同在 backend 网络（water-erp-backend），互访走服务名 http://ocr:8100
 # 镜像：本目录 Dockerfile 构建（docker build -t water-erp-ocr:1.3.0 .），
 #       离线部署线 docker save/load（见 Dockerfile 头注释）
+#
+# 在线识别（2026-11-30 新增）：ocr.environment 末尾新增在线识别八项（OCR_ONLINE_* / DEEPSEEK_*），功能缺省关闭。
+#   生产容器不读 services/ocr/.env（.dockerignore 排除、镜像内没有），这几项只能经本文件的
+#   environment 注入——生产侧的 compose 覆盖层必须同步加上这一组条目，否则线上开不了在线识别。
+#   密钥放部署目录的 compose 插值文件（不写进仓库、不进镜像）；启用前须重建镜像（含 online_ocr.py）。
 # =============================================================================
 
 services:
@@ -30,6 +35,16 @@ services:
       OCR_NUM_WORKERS: "2"
       OCR_INTRA_THREADS: "3"
       OCR_INTER_THREADS: "1"
+      # 在线识别（缺省关闭；启用见同目录 .env.example「在线识别」一节）。
+      # 密钥放部署目录的 compose 插值文件，不写进仓库、不进镜像；要求镜像含 online_ocr.py（2026-11-30 之后的构建）
+      OCR_ONLINE_ENABLED: ${OCR_ONLINE_ENABLED:-0}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_OCR_URL: ${DEEPSEEK_OCR_URL:-https://api.deepseek.com/v1/tools/ocr}
+      OCR_ONLINE_CONCURRENCY: "${OCR_ONLINE_CONCURRENCY:-12}"
+      OCR_ONLINE_CONCURRENCY_DEGRADED: "${OCR_ONLINE_CONCURRENCY_DEGRADED:-8}"
+      OCR_ONLINE_SHARD_MAX_MB: "${OCR_ONLINE_SHARD_MAX_MB:-40}"
+      OCR_ONLINE_SHARD_MAX_PAGES: "${OCR_ONLINE_SHARD_MAX_PAGES:-200}"
+      OCR_ONLINE_RECOVER_MS: "${OCR_ONLINE_RECOVER_MS:-300000}"
     ports:
       - "${OCR_PORT_MAP:-18100}:8100"        # 宿主机避让端口；仅运维直查用，api 走内网 http://ocr:8100
     healthcheck:
