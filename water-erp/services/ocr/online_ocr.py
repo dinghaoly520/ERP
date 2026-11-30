@@ -14,8 +14,9 @@
   「一批失败」；按份记会让一批之内连降两档直落 local。落到 local 的是「连续两批 unavailable」。
 - 升档：DegradeState.try_recover——冷却期满（距最近一次失败/升档 ≥ 生效冷却）且在飞清零才升一档；
   升档后窗口内又失败退回原档重计时，连续 3 次升档失败生效冷却翻倍（5→10→20 分钟封顶）。
-- 复读页补救链 remediate_length_page：删废字 → rich_layout_recognition 单页重发 → 200 DPI PNG 单页重发
-  → 全败返回 None。补救请求走同一客户端/端点/两字段，限并发 3（主批 12 + 3 = 账号上限 15），
+- 复读页补救链 remediate_length_page：rich_layout_recognition 单页重发 → 200 DPI PNG 单页重发 →
+  删废字兜底（incomplete=True，半页胜过空页）→ 全败返回 None。重发在前：复读循环点之前的文本实测只有半页，
+  重发才拿得到整页。补救请求走同一客户端/端点/两字段，限并发 3（主批 12 + 3 = 账号上限 15），
   429/传输错只算本步失败：不抛、不记降级。
 - 所有请求走 httpx.AsyncClient(trust_env=False) 直连：dev 进程继承 shell 代理变量，不得走代理。
 """
@@ -87,14 +88,21 @@ class DegradeState:
         self.last_recover_at: Optional[float] = None
         self.recover_ms = recover_ms
         self.failed_recoveries = 0
-        self.full_concurrency = max(1, int(full_concurrency))
-        self.degraded_concurrency = max(1, int(degraded_concurrency))
-        if self.degraded_concurrency > self.full_concurrency:
-            # R-10：降档反而放宽上限，配置自相矛盾——构造即拒
-            raise ValueError(
-                f"degraded_concurrency={self.degraded_concurrency} 不得大于 "
-                f"full_concurrency={self.full_concurrency}（降档必须收紧并发）"
-            )
+        full = int(full_concurrency)
+        degraded = int(degraded_concurrency)
+        # R-13：根本不可用的值才拒——并发 0 份（或负数）等于一份都不发
+        if full < 1:
+            raise ValueError(f"full_concurrency={full_concurrency!r} 不可用：至少为 1")
+        if degraded < 1:
+            raise ValueError(f"degraded_concurrency={degraded_concurrency!r} 不可用：至少为 1")
+        if degraded > full:
+            # 降档不得放宽上限：按 full 生效并告警一次（点名两值）。不抛——「小机器只把 full 调低」是合法配置，
+            # 缺省 degraded=8 会自然高过它；此时 degraded 与 full 同值，降档只是不再往上探。
+            logger.warning("degraded_concurrency=%d 大于 full_concurrency=%d，按 %d 生效（降档不得放宽上限）",
+                           degraded, full, full)
+            degraded = full
+        self.full_concurrency = full
+        self.degraded_concurrency = degraded
 
     def effective_concurrency(self) -> int:
         if self.level == "full":
@@ -525,8 +533,8 @@ def _describe(response: httpx.Response, limit: int = 200) -> str:
 # ── 复读页补救 ──────────────────────────────────────────────────────────────────
 #
 # 端点偶发对某页「复读」：同一段文字反复输出直到撞上输出上限（finish_reason=length）；原样重发无效，
-# 要换输入形态重试。补救链三步，任一步拿到「finish_reason=stop 且去空白后非空」即止；全败返回 None，
-# 调用方把这一页落本机引擎。
+# 要换输入形态重试。补救链：两次重发在前（拿到「finish_reason=stop 且去空白后非空」即止），删废字只在
+# 两次重发都不成时兜底；全败返回 None，调用方把这一页落本机引擎。
 
 
 def find_repeat_loop_start(text: str, min_len: int = REPEAT_MIN_LEN) -> Optional[int]:
@@ -627,40 +635,48 @@ async def _remediate_resend(client: OnlineOcrClient, filename: str, data: bytes,
 
 async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, page_no: int, *,
                                 text: Optional[str] = None) -> Optional[dict]:
-    """复读页（finish_reason=length）补救链。
+    """复读页（finish_reason=length）补救链——重发在前、删废字兜底（R-11）。
 
-    成功返回页条目 {page, text, finish_reason: "stop", remediation}（remediation ∈ trim / rich_layout / png，
-    说明这一页是怎么救回来的）；三步全败返回 None，调用方把这一页落本机引擎。
+    成功返回页条目 {page, text, finish_reason: "stop", remediation, incomplete}：remediation ∈ rich_layout /
+    png / trim 说明这一页是怎么救回来的，incomplete=True 只在删废字兜底时出现（文本可能只有半页）。
+    全败返回 None，调用方把这一页落本机引擎。
 
-    ① 删废字：调用方把端点原样返回的复读文本经 text 传入才有字可删——在循环起点截断、留真实前缀
-       （trim_repeat_loop）。注意删出来的前缀可能不完整（模型在读完页面前就开始复读），拿不到完整性
-       保证；因不发请求、零成本而排第一。
-    ② 版面识别单页重发（purpose=rich_layout_recognition，同一端点、同两字段）：输出带 <｜ref｜>/<｜box｜>
+    ① 版面识别单页重发（purpose=rich_layout_recognition，同一端点、同两字段）：输出带 <｜ref｜>/<｜box｜>
        标注，去掉后取可见文字。
-    ③ 200 DPI PNG 单页重发（purpose=text_recognition，image/png）：换一种输入形态，复读常随之消失。
-    每步「成功」= 该步输出 finish_reason=stop 且去空白后非空。补救请求的 429/传输错只算本步失败，不记降级。
+    ② 200 DPI PNG 单页重发（purpose=text_recognition，image/png）：换一种输入形态，复读常随之消失。
+       渲染不出 PNG 不提前返回——继续走 ③，删废字可能还有半页。
+    ③ 仅当两次重发都不成、且调用方经 text 传入了端点原样返回的复读文本：trim_repeat_loop 在循环起点截断、
+       留真实前缀，非空即作兜底（半页胜过空页），带 incomplete=True。实测复读循环点之前的文本中位只有
+       345 字（≈半页），所以删废字不得排在重发前面——重发才拿得到整页。
+    每步重发「成功」= 输出 finish_reason=stop 且去空白后非空。补救请求的 429/传输错只算本步失败，不记降级。
     page_no 只用于日志与结果条目。
     """
-    if text is not None:
-        trimmed = trim_repeat_loop(text)
-        if trimmed.strip():
-            logger.info("remediate page=%s: trimmed usable (%d -> %d chars)", page_no, len(text), len(trimmed))
-            return {"page": page_no, "text": trimmed, "finish_reason": "stop", "remediation": "trim"}
     stem = f"page-{page_no:04d}"
     recovered = await _remediate_resend(client, f"{stem}.pdf", page_pdf_bytes, "application/pdf",
                                         LAYOUT_PURPOSE, page_no, "rich_layout")
     if recovered is not None:
         logger.info("remediate page=%s: rich_layout resend ok (%d chars)", page_no, len(recovered))
-        return {"page": page_no, "text": recovered, "finish_reason": "stop", "remediation": "rich_layout"}
+        return _remediated(page_no, recovered, "rich_layout")
     try:
         png = _render_page_png(page_pdf_bytes)
-    except Exception as exc:  # 渲染不出（页面损坏等）：链到此为止，交本机引擎；不吞取消（CancelledError 非 Exception）
-        logger.warning("remediate page=%s: PNG render failed (%s: %s), falling back to local",
+    except Exception as exc:  # 渲染不出（零页/页面损坏等）：不停链，交给 ③ 兜底；不吞取消（CancelledError 非 Exception）
+        logger.warning("remediate page=%s: PNG render failed (%s: %s), trying trimmed fallback",
                        page_no, type(exc).__name__, exc)
-        return None
-    recovered = await _remediate_resend(client, f"{stem}.png", png, "image/png", OCR_PURPOSE, page_no, "png")
-    if recovered is not None:
-        logger.info("remediate page=%s: png resend ok (%d chars)", page_no, len(recovered))
-        return {"page": page_no, "text": recovered, "finish_reason": "stop", "remediation": "png"}
+    else:
+        recovered = await _remediate_resend(client, f"{stem}.png", png, "image/png", OCR_PURPOSE, page_no, "png")
+        if recovered is not None:
+            logger.info("remediate page=%s: png resend ok (%d chars)", page_no, len(recovered))
+            return _remediated(page_no, recovered, "png")
+    if text is not None:
+        trimmed = trim_repeat_loop(text)
+        if trimmed.strip():
+            logger.info("remediate page=%s: resends failed, trimmed fallback (%d -> %d chars, incomplete)",
+                        page_no, len(text), len(trimmed))
+            return _remediated(page_no, trimmed, "trim", incomplete=True)
     logger.warning("remediate page=%s: all steps failed, falling back to local", page_no)
     return None
+
+
+def _remediated(page_no: int, text: str, remediation: str, incomplete: bool = False) -> dict:
+    """补救成功的页条目：与 RecognizeResult.pages 同形的 page/text/finish_reason，外加救回方式与完整性标记。"""
+    return {"page": page_no, "text": text, "finish_reason": "stop", "remediation": remediation, "incomplete": incomplete}

@@ -209,11 +209,11 @@ def reply_page(text: str, finish_reason: str):
     return route
 
 
-async def run_remediate(endpoint: FakeEndpoint, page_no: int = 7, text=None, **client_kwargs):
-    """对一页文字 PDF 跑补救链；返回 (结果, client)。client 与调用同一事件循环。"""
+async def run_remediate(endpoint: FakeEndpoint, page_no: int = 7, text=None, page_pdf: bytes = None, **client_kwargs):
+    """对一页文字 PDF（或指定 page_pdf）跑补救链；返回 (结果, client)。client 与调用同一事件循环。"""
     client = make_client(endpoint, **client_kwargs)
     try:
-        return await remediate_length_page(client, marker_pdf(1), page_no, text=text), client
+        return await remediate_length_page(client, marker_pdf(1) if page_pdf is None else page_pdf, page_no, text=text), client
     finally:
         await client.aclose()
 
@@ -352,14 +352,42 @@ class DegradeStateTest(unittest.TestCase):
         state.end_upload()  # finally 里多调一次不得为负
         self.assertEqual(state.inflight, 0)
 
-    def test_degraded_concurrency_above_full_is_rejected(self):
-        # R-10：degraded > full 意味着降档反而放宽上限——构造即拒
+    def test_degraded_concurrency_above_full_is_clamped_with_warning(self):
+        # R-13：降档不得放宽上限——degraded > full 时按 full 生效并告警一次（点名两值），不抛：
+        # 「小机器把并发调低」只改 full 是合法配置
+        with self.assertLogs("online_ocr", level="WARNING") as logs:
+            state = DegradeState(full_concurrency=4, degraded_concurrency=6)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("degraded_concurrency=6", logs.output[0])
+        self.assertIn("full_concurrency=4", logs.output[0])
+        self.assertEqual((state.full_concurrency, state.degraded_concurrency), (4, 4))
+        state.record_failure("rate_limit")  # full → degraded：上限不动、更不会升
+        self.assertEqual((state.level, state.effective_concurrency()), ("degraded", 4))
+
+    def test_client_with_small_concurrency_clamps_default_degraded(self):
+        async def scenario():
+            with self.assertLogs("online_ocr", level="WARNING") as logs:
+                client = make_client(FakeEndpoint(), concurrency=3, shard_max_pages=1)
+            try:
+                self.assertEqual(len(logs.output), 1)
+                self.assertIn("degraded_concurrency=8", logs.output[0])
+                self.assertIn("full_concurrency=3", logs.output[0])
+                self.assertEqual((client.state.full_concurrency, client.state.degraded_concurrency), (3, 3))
+            finally:
+                await client.aclose()
+
+        asyncio.run(scenario())
+
+    def test_unusable_concurrencies_are_rejected(self):
+        # 根本不可用的值才抛：full < 1 或 degraded < 1
+        for kwargs in ({"full_concurrency": 0}, {"full_concurrency": -1},
+                       {"degraded_concurrency": 0}, {"degraded_concurrency": -3}):
+            with self.subTest(**kwargs), self.assertRaises(ValueError):
+                DegradeState(**kwargs)
         with self.assertRaises(ValueError):
-            DegradeState(full_concurrency=4, degraded_concurrency=5)
-        with self.assertRaises(ValueError):
-            OnlineOcrClient(API_KEY, ENDPOINT, concurrency=4, degraded_concurrency=6)
-        DegradeState(full_concurrency=5, degraded_concurrency=5)  # 相等可以
-        DegradeState(full_concurrency=0, degraded_concurrency=0)  # 归一后 1/1
+            OnlineOcrClient(API_KEY, ENDPOINT, concurrency=0)
+        with self.assertNoLogs("online_ocr", level="WARNING"):
+            DegradeState(full_concurrency=5, degraded_concurrency=5)  # 相等：不抛也不告警
 
     # ── 升档判定：冷却期满 且 在飞清零，一次只升一档 ─────────────────────────────
 
@@ -614,7 +642,9 @@ class OnlineClientTest(unittest.TestCase):
                 return await ok_from_upload(request, name)
 
             endpoint = FakeEndpoint({f"shard-000{i}-000{i}.pdf": hold for i in range(5)})
-            client = make_client(endpoint, concurrency=2, degraded_concurrency=2, shard_max_pages=1)  # R-10：降档上限须 ≤ full
+            # 小机器只调低 full 是合法配置（R-13）：缺省 degraded 8 被夹到 2 并告警一次，不抛
+            with self.assertLogs("online_ocr", level="WARNING"):
+                client = make_client(endpoint, concurrency=2, shard_max_pages=1)
             try:
                 task = asyncio.create_task(client.recognize_pdf(marker_pdf(5)))
                 await wait_until(lambda: len(endpoint.requests) == 2)
@@ -1095,35 +1125,71 @@ class LayoutMarkupTest(unittest.TestCase):
 # ── 复读页补救链 ────────────────────────────────────────────────────────────────
 
 class RemediateTest(unittest.TestCase):
-    def test_trim_recovers_without_any_request(self):
-        prefix = RepeatTrimTest.PREFIX
-        endpoint = FakeEndpoint()
-        result, client = asyncio.run(run_remediate(endpoint, page_no=7, text=prefix + REPEAT_LOOP * 3))
-        self.assertEqual(result, {"page": 7, "text": prefix, "finish_reason": "stop", "remediation": "trim"})
-        self.assertEqual(endpoint.requests, [])
+    # R-11：重发在前、删废字兜底——复读页循环点之前的文本实测只有半页（中位 345 字），重发才拿得到整页；
+    # 删废字不得抢先。只有两次重发都不成且调用方给了 text，才拿删废字的结果当「半页胜过空页」的兜底。
+    PREFIX = RepeatTrimTest.PREFIX
 
-    def test_no_loop_text_is_used_as_is(self):
-        text = "第一条 为了规范招标投标活动。第二条 本法适用于中华人民共和国境内的招标投标活动。第三条 任何单位和个人不得违法限制或者排斥本地区、本系统以外的法人参加投标。"
-        endpoint = FakeEndpoint()
-        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=text))
-        self.assertEqual(result, {"page": 7, "text": text, "finish_reason": "stop", "remediation": "trim"})
-        self.assertEqual(endpoint.requests, [])
-
-    def test_trim_to_empty_falls_through_to_rich_layout_resend(self):
-        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("版面重发结果", "stop")})
-        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=REPEAT_LOOP * 4))  # 纯循环、无前缀
-        self.assertEqual(result, {"page": 7, "text": "版面重发结果", "finish_reason": "stop", "remediation": "rich_layout"})
-        self.assertEqual(endpoint.names(), ["page-0007.pdf"])
+    def test_rich_layout_resend_wins_over_non_empty_trim(self):
+        # 删废字明明有结果，但版面重发成功：回来的是重发的完整文本，不是截断的半页
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("完整重发结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=self.PREFIX + REPEAT_LOOP * 3))
+        self.assertEqual(result, {"page": 7, "text": "完整重发结果", "finish_reason": "stop",
+                                  "remediation": "rich_layout", "incomplete": False})
+        self.assertEqual(endpoint.names(), ["page-0007.pdf"])  # 版面重发成功即止，不发 PNG
         parts = multipart_parts(endpoint.requests[0])
         self.assertEqual(parts["purpose"], (None, None, b"rich_layout_recognition"))
         self.assertEqual(parts["file"][1], "application/pdf")
         self.assertEqual(page_markers(parts["file"][2]), ["MARK-0"])
 
+    def test_png_resend_wins_over_non_empty_trim(self):
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
+                                 "page-0007.png": reply_page("完整图片结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=self.PREFIX + REPEAT_LOOP * 3))
+        self.assertEqual(result, {"page": 7, "text": "完整图片结果", "finish_reason": "stop",
+                                  "remediation": "png", "incomplete": False})
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"])
+
+    def test_trim_is_last_resort_when_both_resends_fail(self):
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
+                                 "page-0007.png": reply_page("", "length")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=self.PREFIX + REPEAT_LOOP * 3))
+        self.assertEqual(result, {"page": 7, "text": self.PREFIX, "finish_reason": "stop",
+                                  "remediation": "trim", "incomplete": True})
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"], "两次重发都发过了才轮到删废字")
+
+    def test_no_loop_text_is_trim_fallback_as_is_when_resends_fail(self):
+        text = "第一条 为了规范招标投标活动。第二条 本法适用于中华人民共和国境内的招标投标活动。第三条 任何单位和个人不得违法限制或者排斥本地区、本系统以外的法人参加投标。"
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length"),
+                                 "page-0007.png": reply_page("", "length")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=text))
+        self.assertEqual(result, {"page": 7, "text": text, "finish_reason": "stop",
+                                  "remediation": "trim", "incomplete": True})
+
+    def test_trim_fallback_is_empty_when_text_is_pure_loop(self):
+        # 纯循环、无前缀：删废字为空——半页也没有，交本机引擎
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length"),
+                                 "page-0007.png": reply_page("", "length")})
+        with self.assertLogs("online_ocr", level="WARNING"):
+            result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=REPEAT_LOOP * 4))
+        self.assertIsNone(result)
+
+    def test_png_render_failure_still_tries_trim_fallback(self):
+        # 渲染不出 PNG 不能提前返回 None：删废字兜底可能还有半页
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length")})
+        with self.assertLogs("online_ocr", level="WARNING") as logs:
+            result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=self.PREFIX + REPEAT_LOOP * 3,
+                                                  page_pdf=ZERO_PAGE_PDF))
+        self.assertEqual(result, {"page": 7, "text": self.PREFIX, "finish_reason": "stop",
+                                  "remediation": "trim", "incomplete": True})
+        self.assertEqual(endpoint.names(), ["page-0007.pdf"], "零页 PDF 渲染失败，PNG 不发")
+        self.assertTrue(any("render failed" in line for line in logs.output), logs.output)
+
     def test_rich_layout_length_then_png_resend_recovers(self):
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
                                  "page-0007.png": reply_page("图片重发结果", "stop")})
-        result, _ = asyncio.run(run_remediate(endpoint, page_no=7))  # 不带 text：无字可删，直接重发
-        self.assertEqual(result, {"page": 7, "text": "图片重发结果", "finish_reason": "stop", "remediation": "png"})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7))  # 不带 text：重发不成也没有兜底
+        self.assertEqual(result, {"page": 7, "text": "图片重发结果", "finish_reason": "stop",
+                                  "remediation": "png", "incomplete": False})
         # 两次请求：同端点、同鉴权、恰好两个字段；第二次是 200 DPI 的 PNG 单页、用途回到 text_recognition
         self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"])
         parts = [multipart_parts(r) for r in endpoint.requests]
@@ -1150,6 +1216,7 @@ class RemediateTest(unittest.TestCase):
         result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
         self.assertEqual(result["text"], "图片结果")
         self.assertEqual(result["remediation"], "png")
+        self.assertIs(result["incomplete"], False)
         self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"])
 
     def test_layout_markup_is_stripped_from_rich_layout_text(self):
@@ -1158,13 +1225,14 @@ class RemediateTest(unittest.TestCase):
         result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
         self.assertEqual(result["text"], "你好世界")
         self.assertEqual(result["remediation"], "rich_layout")
+        self.assertIs(result["incomplete"], False)
         self.assertEqual(endpoint.names(), ["page-0007.pdf"])
 
     def test_markup_only_layout_response_counts_as_empty(self):
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("<｜ref｜>text<｜/ref｜><｜box｜>(1,2),(3,4)<｜/box｜>", "stop"),
                                  "page-0007.png": reply_page("图片结果", "stop")})
         result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
-        self.assertEqual((result["text"], result["remediation"]), ("图片结果", "png"))
+        self.assertEqual((result["text"], result["remediation"], result["incomplete"]), ("图片结果", "png", False))
 
     def test_exhausted_returns_none(self):
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length"),
