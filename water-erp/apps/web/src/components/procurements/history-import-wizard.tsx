@@ -782,7 +782,13 @@ export function HistoryImportWizard({
     );
   };
 
-  const fileRow = (f: ImportFile, opts: { onRemove?: () => void; checked?: boolean; onCheck?: () => void }) => (
+  const fileRow = (f: ImportFile, opts: {
+    onRemove?: () => void;
+    checked?: boolean;
+    onCheck?: () => void;
+    /** 归集徽标（第 3 步全量清单）：assigned 时点击可移回待归集 */
+    badge?: { label: string; assigned: boolean; onClear?: () => void };
+  }) => (
     <div
       key={f.id}
       draggable
@@ -794,6 +800,20 @@ export function HistoryImportWizard({
         <input type="checkbox" checked={!!opts.checked} onChange={opts.onCheck} className="accent-[var(--accent)]" />
       )}
       <span className="min-w-0 flex-1 truncate font-medium" title={f.relPath}>{f.name}</span>
+      {opts.badge && (
+        <button
+          type="button"
+          onClick={opts.badge.onClear}
+          disabled={!opts.badge.onClear}
+          title={opts.badge.assigned ? '移回待归集' : undefined}
+          className="max-w-[130px] shrink-0 truncate rounded-full px-2 py-0.5 text-[10px] font-semibold"
+          style={opts.badge.assigned
+            ? { background: 'color-mix(in oklch, var(--accent) 10%, oklch(1 0 0 / 0.5))', color: 'var(--accent)' }
+            : { background: 'oklch(0.93 0.02 258)', color: 'var(--muted-foreground)' }}
+        >
+          {opts.badge.label}
+        </button>
+      )}
       <span className="shrink-0 tabular-nums text-[color:var(--muted-foreground)]">{fmtSize(f.size)}</span>
       <button type="button" onClick={() => openPreview(f)} className="neu-btn-xs !p-1.5" title="查阅"><Eye size={12} /></button>
       {opts.onRemove && (
@@ -803,7 +823,16 @@ export function HistoryImportWizard({
   );
 
   const renderStepOrganize = () => {
-    const shownPool = poolFiles.filter((f) => !poolSearch || f.relPath.toLowerCase().includes(poolSearch.toLowerCase()));
+    // 左侧全量清单（2026-11-30 用户裁定：所有文件都在左侧，已归集的标步骤徽标；
+    // 拖到右侧步骤卡改变归属）：待归集置顶，其余按步骤序
+    const q = poolSearch.trim().toLowerCase();
+    const stageRank = (stageKey: string | null) => {
+      if (!stageKey) return -1;
+      const idx = stages.findIndex((s) => s.key === stageKey);
+      return idx < 0 ? 99 : idx;
+    };
+    const sortedAll = [...files].sort((a, b) => stageRank(assignments[a.id] ?? null) - stageRank(assignments[b.id] ?? null));
+    const shownAll = sortedAll.filter((f) => !q || f.relPath.toLowerCase().includes(q));
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[color:var(--muted-foreground)]">
@@ -815,40 +844,54 @@ export function HistoryImportWizard({
             }}>
             <RefreshCw size={12} /> 重新自动归集
           </button>
-          <span>拖拽文件到对应步骤，或在待归集区勾选后按步骤「归入」</span>
+          <span>拖动文件到右侧步骤卡改变归属，点已归集徽标移回待归集</span>
         </div>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(260px,1fr)_2fr]">
-          {/* 待归集池 */}
-          <div
-            onDragOver={(e) => { e.preventDefault(); setDragOver('pool'); }}
-            onDragLeave={() => setDragOver(null)}
-            onDrop={(e) => { e.preventDefault(); setDragOver(null); const id = e.dataTransfer.getData('text/plain'); if (id) assignFiles([id], null); }}
-            className="flex max-h-[52vh] flex-col rounded-[14px] p-3"
-            style={{
-              background: 'oklch(1 0 0 / 0.32)',
-              boxShadow: dragOver === 'pool' ? 'inset 0 0 0 2px var(--accent)' : 'inset 0 1px 0 oklch(1 0 0 / 0.55)',
-            }}
-          >
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[7fr_5fr]">
+          {/* 左：全量文件清单（含已归集，徽标标注步骤） */}
+          <div className="flex max-h-[58vh] flex-col rounded-[14px] p-3" style={{ background: 'oklch(1 0 0 / 0.32)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.55)' }}>
             <div className="mb-2 flex items-center gap-2">
-              <span className="text-xs font-semibold">待归集（{poolFiles.length}）</span>
-              {poolChecked.size > 0 && <span className="text-[10px] text-[color:var(--muted-foreground)]">已勾选 {poolChecked.size}</span>}
+              <span className="text-xs font-semibold">全部文件（{files.length}）</span>
+              {poolChecked.size > 0 && <span className="text-[10px] text-[color:var(--muted-foreground)]">已勾选 {poolChecked.size}，可按右侧「归入选中」</span>}
             </div>
             <div className="relative mb-2">
               <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[color:var(--muted-foreground)]" />
               <input value={poolSearch} onChange={(e) => setPoolSearch(e.target.value)} placeholder="搜索文件" className="workbench-input workbench-input-sm !pl-7" />
             </div>
             <div className="flex-1 space-y-1 overflow-y-auto">
-              {shownPool.length === 0 && <div className="px-1 py-4 text-center text-xs text-[color:var(--muted-foreground)]/60">{poolFiles.length === 0 ? '全部文件已归集' : '无匹配文件'}</div>}
-              {shownPool.slice(0, 200).map((f) => fileRow(f, {
-                checked: poolChecked.has(f.id),
-                onCheck: () => setPoolChecked((prev) => { const n = new Set(prev); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n; }),
-              }))}
-              {shownPool.length > 200 && <div className="px-1 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]">仅显示前 200 个</div>}
+              {shownAll.length === 0 && <div className="px-1 py-4 text-center text-xs text-[color:var(--muted-foreground)]/60">无匹配文件</div>}
+              {shownAll.slice(0, 250).map((f) => {
+                const stageKey = assignments[f.id] ?? null;
+                const stage = stages.find((s) => s.key === stageKey);
+                return fileRow(f, {
+                  checked: poolChecked.has(f.id),
+                  onCheck: () => setPoolChecked((prev) => { const n = new Set(prev); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n; }),
+                  badge: {
+                    label: stage ? stage.label : '待归集',
+                    assigned: !!stage,
+                    onClear: stage ? () => assignFiles([f.id], null) : undefined,
+                  },
+                });
+              })}
+              {shownAll.length > 250 && <div className="px-1 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]">仅显示前 250 个，可搜索定位</div>}
             </div>
           </div>
 
-          {/* 步骤卡列表 */}
-          <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
+          {/* 右：步骤放置卡（拖到卡上即归入该步骤） */}
+          <div className="max-h-[58vh] space-y-2 overflow-y-auto pr-1">
+            {/* 待归集放置卡：拖回此处取消归集 */}
+            <div
+              onDragOver={(e) => { e.preventDefault(); setDragOver('pool'); }}
+              onDragLeave={() => setDragOver(null)}
+              onDrop={(e) => { e.preventDefault(); setDragOver(null); const id = e.dataTransfer.getData('text/plain'); if (id) assignFiles([id], null); }}
+              className="flex items-center justify-between rounded-[12px] border border-dashed px-3 py-2"
+              style={{
+                borderColor: dragOver === 'pool' ? 'var(--accent)' : 'oklch(0.7 0.03 258 / 0.4)',
+                background: dragOver === 'pool' ? 'color-mix(in oklch, var(--accent) 6%, transparent)' : 'transparent',
+              }}
+            >
+              <span className="text-xs font-semibold text-[color:var(--muted-foreground)]">拖到此处移回待归集</span>
+              <span className="text-[10px] tabular-nums text-[color:var(--muted-foreground)]">待归集 {poolFiles.length}</span>
+            </div>
             {stages.map((s, i) => {
               const stageFiles = filesOfStage(s.key);
               return (
@@ -867,7 +910,7 @@ export function HistoryImportWizard({
                     <span className="flex h-5 w-5 items-center justify-center rounded-[6px] text-[9px] font-bold text-white tabular-nums"
                       style={{ background: 'linear-gradient(135deg, oklch(0.52 0.16 258), oklch(0.45 0.14 258))' }}>{i + 1}</span>
                     <span className="text-xs font-semibold">{s.label}</span>
-                    <span className="text-[10px] text-[color:var(--muted-foreground)]">{stageFiles.length} 个文件</span>
+                    <span className="text-[10px] tabular-nums text-[color:var(--muted-foreground)]">{stageFiles.length} 个文件</span>
                     {poolChecked.size > 0 && (
                       <button type="button" className="neu-btn-soft ml-auto !h-7 !px-2.5 text-xs"
                         onClick={() => { assignFiles(Array.from(poolChecked), s.key); setPoolChecked(new Set()); }}>
@@ -876,10 +919,21 @@ export function HistoryImportWizard({
                     )}
                   </div>
                   {stageFiles.length === 0 ? (
-                    <div className="px-1 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]/60">可拖入文件</div>
+                    <div className="px-1 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]/60">拖入文件归入本步骤</div>
                   ) : (
-                    <div className="space-y-1">
-                      {stageFiles.map((f) => fileRow(f, { onRemove: () => assignFiles([f.id], null) }))}
+                    <div className="flex flex-wrap gap-1.5">
+                      {stageFiles.slice(0, 10).map((f) => (
+                        <span key={f.id} title={f.relPath}
+                          className="max-w-[170px] truncate rounded-full px-2 py-0.5 text-[10px] text-[color:var(--foreground)]"
+                          style={{ background: 'oklch(1 0 0 / 0.5)' }}>
+                          {f.name}
+                        </span>
+                      ))}
+                      {stageFiles.length > 10 && (
+                        <span className="rounded-full px-2 py-0.5 text-[10px] text-[color:var(--muted-foreground)]" style={{ background: 'oklch(1 0 0 / 0.35)' }}>
+                          +{stageFiles.length - 10}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
