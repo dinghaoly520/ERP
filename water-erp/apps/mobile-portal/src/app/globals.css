@@ -1614,3 +1614,96 @@ body.m-kb-open .m-chat-shell {
 
 /* cache-bust 2026-11-25: 聊天页宽屏工具类重发 */
 /* cache-bust 2026-11-25b: 总览值自适应字号 min-480 重发 */
+
+/* ── 公告详情弹层正文（2026-11-30 用户裁定「与 :3002 公告显示效果完全一致」）——
+   :3002 globals.css 同名类逐字移植（公文排版：标题居中、「一、」节标题加粗、
+   正文首行缩进 2 字符、Times 西文/数字栈、表格发丝线）。改一处须同步 :3002。 */
+.announcement-detail-content h2 {
+  margin: 0 0 18px;
+  font-size: 24px;
+  font-weight: 900;
+  color: #18243a;
+  line-height: 1.45;
+}
+
+.announcement-detail-content h3 {
+  margin: 28px 0 12px;
+  padding-left: 12px;
+  border-left: 4px solid #064ea2;
+  font-size: 17px;
+  font-weight: 800;
+  color: #123a6e;
+  line-height: 1.5;
+}
+
+.announcement-detail-content h4 {
+  margin: 18px 0 8px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #26364e;
+}
+
+.announcement-detail-content p {
+  margin: 0 0 14px;
+  font-size: 15px;
+  line-height: 2;
+  color: #26364e;
+  /* 2026-10-30 用户裁定：正文居左（justify 会把长数字/ASCII 串两端拉伸出大空隙） */
+  text-align: left;
+}
+
+/* ── 公文排版（2026-11-23 用户裁定）：标题居中、「一、」节标题加粗+缩进 2 字符、
+   正文首行缩进 2 字符、数字/西文 Times New Roman（Times 置前——CJK 字形回落既有中文字体栈） ── */
+.announcement-detail-content {
+  font-family: "Times New Roman", "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+}
+.announcement-detail-content p {
+  text-indent: 2em;
+}
+.announcement-detail-content .ann-prose-title {
+  text-indent: 0;
+  text-align: center;
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.6;
+  color: #18243a;
+}
+.announcement-detail-content .ann-prose-h {
+  font-weight: 700;
+}
+
+.announcement-detail-content ul,
+.announcement-detail-content ol {
+  margin: 0 0 16px 1.2em;
+  line-height: 2;
+  color: #26364e;
+}
+
+/* 公告正文表格（2026-10-19）：发布向导正文改走 mammoth convertToHtml（表格保结构），
+   中标公告投标单位/报价等表格按 1px 发丝线 + 冰蓝表头渲染，与供应商门户同口径 */
+.announcement-detail-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0 18px;
+}
+
+.announcement-detail-content td,
+.announcement-detail-content th {
+  border: 1px solid #dbe4ef;
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #26364e;
+}
+
+.announcement-detail-content th {
+  background: rgba(240, 245, 255, 0.55);
+  font-weight: 700;
+  text-align: center;
+}
+
+.announcement-detail-content td p {
+  margin: 0;
+  line-height: 1.7;
+  text-align: inherit;
+}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnalysisZone, ZoneRow } from "@/components/m/analysis-zone";
 import { fetchAnnouncements, fetchAnnouncementDetail, ANNOUNCEMENT_TABS, typeOf, matchesTab, type AnnouncementItem, type AnnouncementDetail } from "@/lib/api/announcement";
+import { normalizeAnnouncementContentHtml } from "@/lib/announcement-prose";
 import {
   fetchSupplierLibrary,
   fetchSupplierLibraryStats,
@@ -2294,7 +2295,13 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
           </div>
           {annDetail.content ? (
             <div className="rounded-[12px] m-tile px-3.5 py-3">
-              <p className="whitespace-pre-line text-[14px] leading-relaxed text-[var(--foreground)]">{annDetail.content}</p>
+              {/* 正文 = :3002 公文排版同轨（2026-11-30 用户裁定「显示效果完全一致」）：
+                  content 是写时消毒的 HTML——此前纯文本渲染把 <p>/<strong> 标签整段裸露
+                  （「严重格式问题」根因），现 normalize 后按 HTML 渲染 */}
+              <div
+                className="announcement-detail-content"
+                dangerouslySetInnerHTML={{ __html: normalizeAnnouncementContentHtml(annDetail.content, annDetail.title) }}
+              />
             </div>
           ) : (
             <EmptyState text="该公告暂无正文内容" />
