@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { apiLoopbackOrigin } from '@water-erp/config';
+import { apiLoopbackOrigin, renderErrorPage, wantsHtmlPage } from '@water-erp/config';
 import { upstreamFailureDetail, upstreamFailureMessage } from './lib/upstream-failure';
 
 const AUTH_COOKIE_NAME = 'token_web';
@@ -139,6 +139,22 @@ export async function fetchUpstreamBuffered(
   }
 }
 
+/** 回源失败的响应：接口调用拿 JSON 错误体；浏览器页面导航（点开直链下载、预览）拿一页中文说明。
+ *  2026-11-30 报错直出用户检查清单 漏点 3：此前导航请求看到的也是一段 JSON。页面与判定在
+ *  @water-erp/config 的 error-page，API 出错时回的是同一页。 */
+function upstreamFailureResponse(request: NextRequest, status: number, code: string, message: string): NextResponse {
+  if (wantsHtmlPage(request.method, request.headers.get('accept'))) {
+    return new NextResponse(renderErrorPage({ status, message }), {
+      status,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+  }
+  return new NextResponse(
+    JSON.stringify({ statusCode: status, code, error: message }),
+    { status, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
 export async function proxy(request: NextRequest) {
   // ★ API proxy: forward /api/* to NestJS with full cookie passthrough
   // bug#163（2026-11-17）：/socket.io 同道转发（同源反代——生产门户 vhost nginx 无此 location）；
@@ -185,20 +201,15 @@ export async function proxy(request: NextRequest) {
       // 回给页面的不拼原始报错（fetch failed 之类是英文，2026-11-30 漏点 2）。
       const isTimeout = err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
       if (isTimeout) {
-        return new NextResponse(
-          JSON.stringify({
-            statusCode: 504,
-            code: 'UPSTREAM_TIMEOUT',
-            error: `后端响应超时：${request.nextUrl.pathname} 超过 ${upstreamTimeoutFor(request.nextUrl.pathname) / 1000} 秒代理时限——耗时操作（批量导入、文档解析、AI 分析等）后端通常仍在执行，请稍后刷新查看结果，勿立即重试`,
-          }),
-          { status: 504, headers: { 'Content-Type': 'application/json' } },
+        return upstreamFailureResponse(
+          request,
+          504,
+          'UPSTREAM_TIMEOUT',
+          `后端响应超时：${request.nextUrl.pathname} 超过 ${upstreamTimeoutFor(request.nextUrl.pathname) / 1000} 秒代理时限——耗时操作（批量导入、文档解析、AI 分析等）后端通常仍在执行，请稍后刷新查看结果，勿立即重试`,
         );
       }
       console.error(`[proxy] upstream 失败 ${request.method} ${targetUrl}:`, upstreamFailureDetail(err));
-      return new NextResponse(
-        JSON.stringify({ statusCode: 502, code: 'PROXY_ERROR', error: upstreamFailureMessage(err) }),
-        { status: 502, headers: { 'Content-Type': 'application/json' } },
-      );
+      return upstreamFailureResponse(request, 502, 'PROXY_ERROR', upstreamFailureMessage(err));
     }
   }
 

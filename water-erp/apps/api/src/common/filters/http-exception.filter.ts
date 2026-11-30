@@ -5,6 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Response, Request } from 'express';
+import { renderErrorPage, wantsHtmlPage } from '@water-erp/config';
 import { OperationLogService } from '../../operation-log/operation-log.service';
 import { buildLogEntry } from '../../operation-log/log-entry.util';
 import { DEFAULT_EXCLUDE_PATHS, parseExcludePaths, shouldExclude, type ExcludePattern } from '../../operation-log/operation-log.filter';
@@ -16,6 +17,7 @@ import { printRequestLine } from '../../logging/request-line';
  * 全量异常过滤器：对外把异常映射成标准响应（{ statusCode, code, error, timestamp, path, …附加键 }），
  * 映射逻辑已收敛到 describeException（任务 4 抄出的纯函数，任务 7 起过滤器与日志共用同一份，
  * 旧映射表与各分支的 logger.error/warn 一并删除）；
+ * 浏览器页面导航请求（Accept 带 text/html）出错时改回一页中文说明（2026-11-30 漏点 3）；
  * 对内补记拦截器没打到的失败（guard 在拦截器之前拒绝、拦截器对排除表路径直接放行的异常）。
  */
 @Catch()
@@ -55,6 +57,17 @@ export class HttpExceptionFilter implements ExceptionFilter {
       } catch (e) {
         this.logger.warn(`OperationLog(filter) 构建失败: ${e?.message ?? e}`);
       }
+    }
+
+    // 浏览器页面导航（门户里的下载、预览直链）出错：回一页能读的中文说明，而不是原始 JSON。
+    // 接口调用（fetch / XHR）的 Accept 不含 text/html，照常回 JSON——两者靠 Accept 区分，
+    // 判定规则与页面在 @water-erp/config 的 error-page（门户代理回源失败时用的是同一页）
+    if (wantsHtmlPage(request.method, request.headers.accept)) {
+      response
+        .status(described.status)
+        .type('html')
+        .send(renderErrorPage({ status: described.status, message: described.message }));
+      return;
     }
 
     response.status(described.status).json({

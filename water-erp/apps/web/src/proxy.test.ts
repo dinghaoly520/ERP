@@ -20,25 +20,34 @@ function fetchFailed(causeMessage: string, code: string): TypeError {
 /** 让事件循环把已排队的微任务跑完（不动计时器） */
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+// 浏览器导航（点开直链下载、新标签页预览）的 Accept；接口调用的 Accept 不含 text/html
+const NAV_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
+
 /** 后端一直连不上：代理会按 400/1000/3000/8000 毫秒重试四次，这里用假计时器把等待跳过 */
-async function connectRefused(t: TestContext): Promise<{ status: number; body: ProxyErrorBody; logged: string[] }> {
+async function connectRefusedResponse(
+  t: TestContext,
+  request: NextRequest = new NextRequest(`${ORIGIN}/api/project-management/x/analyze`),
+): Promise<{ res: Response; logged: string[] }> {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   t.mock.method(console, "warn", () => {});
   const errors = t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", async () => {
     throw fetchFailed("connect ECONNREFUSED 127.0.0.1:4001", "ECONNREFUSED");
   });
-  const pending = proxy(new NextRequest(`${ORIGIN}/api/project-management/x/analyze`));
+  const pending = proxy(request);
   for (const delay of [400, 1000, 3000, 8000]) {
     await flush();
     t.mock.timers.tick(delay);
   }
-  const res = await pending;
   return {
-    status: res.status,
-    body: (await res.json()) as ProxyErrorBody,
+    res: await pending,
     logged: errors.mock.calls.map((c) => c.arguments.map(String).join(" ")),
   };
+}
+
+async function connectRefused(t: TestContext): Promise<{ status: number; body: ProxyErrorBody; logged: string[] }> {
+  const { res, logged } = await connectRefusedResponse(t);
+  return { status: res.status, body: (await res.json()) as ProxyErrorBody, logged };
 }
 
 // 背景（2026-11-30 报错直出用户检查清单 漏点 2）：回源失败时曾把传输层原始报错拼进 error，
@@ -94,4 +103,46 @@ test("底层失败原因进服务端日志，排查线索不丢", async (t) => {
     logged.some((line) => line.includes("fetch failed") && line.includes("ECONNREFUSED")),
     `服务端日志应含原始报错与底层原因，实际：${JSON.stringify(logged)}`,
   );
+});
+
+// 2026-11-30 漏点 3：门户里约 10 处下载、预览是 <a href="/api/…"> 直链。后端没起时点开，
+// 新标签页里是一段 JSON（statusCode / code / path）。导航请求应回一页能读的中文说明。
+test("点开直链时后端连不上：回一页中文说明，不是 JSON；说明与接口调用拿到的是同一句", async (t) => {
+  const { res } = await connectRefusedResponse(
+    t,
+    new NextRequest(`${ORIGIN}/api/upload/files/f1`, { headers: { accept: NAV_ACCEPT } }),
+  );
+  const page = await res.text();
+  assert.equal(res.status, 502);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(page, /未启动或不可达/, "页面上的说明应与接口调用拿到的一致");
+  assert.doesNotMatch(page, /statusCode|PROXY_ERROR|ECONNREFUSED|127\.0\.0\.1/, "不带 JSON 字段、错误码、原始报错与内部地址");
+  assert.doesNotMatch(page, /<script\b/, "页面不执行脚本");
+});
+
+test("点开直链时后端迟迟不回包（代理计时器到点）：同样回一页中文说明", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "error", () => {});
+  // 回源 fetch 挂起到代理的计时器把它中止为止
+  t.mock.method(
+    globalThis,
+    "fetch",
+    (_url: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init.signal?.addEventListener("abort", () => {
+          const aborted = new Error("This operation was aborted");
+          aborted.name = "AbortError";
+          reject(aborted);
+        });
+      }),
+  );
+  const pending = proxy(new NextRequest(`${ORIGIN}/api/upload/files/f1`, { headers: { accept: NAV_ACCEPT } }));
+  await flush();
+  t.mock.timers.tick(15_000);
+  const res = await pending;
+  const page = await res.text();
+  assert.equal(res.status, 504);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(page, /超时/, "仍是超时这一种原因，不串成别的");
+  assert.doesNotMatch(page, /statusCode|UPSTREAM_TIMEOUT/, "不带 JSON 字段与错误码");
 });

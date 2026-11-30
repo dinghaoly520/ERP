@@ -96,3 +96,27 @@ test("原始报错与底层原因进服务端日志，排查线索不丢", async
     `服务端日志应含原始报错与底层原因，实际：${JSON.stringify(lines)}`,
   );
 });
+
+// 2026-11-30 漏点 3：标书、附件有几处是 <a href="/api/…"> 直链下载/预览。后端没起时点开，
+// 新标签页里是一段 JSON（statusCode / code / path）。导航请求应回一页能读的中文说明。
+test("点开直链时后端连不上：回一页中文说明，不是 JSON；说明与接口调用拿到的是同一句", async (t) => {
+  const viaApi = (await proxyErrorBody(t, fetchFailed("connect ECONNREFUSED 127.0.0.1:4001", "ECONNREFUSED"))).body.error;
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async () => {
+    throw fetchFailed("connect ECONNREFUSED 127.0.0.1:4001", "ECONNREFUSED");
+  });
+  const res = await proxy(
+    new NextRequest("http://localhost:3004/api/supplier-portal/projects/p1/files/f1/download", {
+      headers: {
+        cookie: "token_supplier=x",
+        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+      },
+    }),
+  );
+  const page = await res.text();
+  assert.equal(res.status, 502);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  assert.ok(page.includes(viaApi), `页面上的说明应与接口调用拿到的一致（${viaApi}）`);
+  assert.doesNotMatch(page, /statusCode|PROXY_ERROR|ECONNREFUSED|127\.0\.0\.1/, "不带 JSON 字段、错误码、原始报错与内部地址");
+  assert.doesNotMatch(page, /<script\b/, "页面不执行脚本");
+});
