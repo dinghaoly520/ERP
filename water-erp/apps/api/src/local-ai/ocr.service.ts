@@ -33,6 +33,10 @@ export type OcrOnlineMode = {
  */
 export const OCR_UNLIMITED_PAGES = 1_000_000;
 
+/** 服务端模式探测**失败**结果的缓存上限（毫秒）：只短缓存，尽快重探。实际时长 = min(本值, OCR_MODE_PROBE_TTL_MS)；
+ *  探测成功的缓存时长不受它影响。常量、不设 env 旋钮。 */
+const MODE_PROBE_FAILURE_TTL_MS = 5_000;
+
 function toBlobPart(buffer: Buffer): Uint8Array<ArrayBuffer> {
   return new Uint8Array(buffer);
 }
@@ -237,28 +241,52 @@ export class OcrService {
   /** 服务端模式探测：/health 的 online 段（Task 3 契约）。内存缓存 OCR_MODE_PROBE_TTL_MS（默认 60s）；
    *  异常/缺字段 → 本机档。R-21：enabled===true 且 concurrency>0 才判在线档——档位已是 local 的
    *  冷却期不算在线，否则 API 会按在线并行把请求压向串行的本机引擎（每批排到三十几分钟）。
-   *  只在 ocrOnce 的 compute 闭包内调用：缓存命中与 in-flight 合并路径不发任何请求。 */
-  private ocrModeCache: { at: number; value: { mode: 'online' | 'local'; concurrency: number } } | null = null;
+   *  只在 ocrOnce 的 compute 闭包内调用：缓存命中与 in-flight 合并路径不发任何请求。
+   *  探测失败（非 2xx / 响应不是 JSON 对象 / 超时等请求被拒）只短缓存 MODE_PROBE_FAILURE_TTL_MS，
+   *  并在记下缓存的那一刻告警一条：服务刚起、刚打开开关或一次网络抖动时，把失败按整个 TTL 缓存会让请求
+   *  在本机档上压满一个 TTL（缺省 60 秒）而无人知晓。探测成功的缓存时长不变。 */
+  private ocrModeCache: {
+    at: number;
+    ttlMs: number;
+    value: { mode: 'online' | 'local'; concurrency: number };
+  } | null = null;
 
   private async getOcrMode(): Promise<{ mode: 'online' | 'local'; concurrency: number }> {
     const now = Date.now();
-    if (this.ocrModeCache && now - this.ocrModeCache.at < this.modeProbeTtlMs) {
+    if (this.ocrModeCache && now - this.ocrModeCache.at < this.ocrModeCache.ttlMs) {
       return this.ocrModeCache.value;
     }
     let mode: { mode: 'online' | 'local'; concurrency: number } = { mode: 'local', concurrency: 1 };
+    let failure: string | null = null;
     try {
       const res = await fetch(`${this.nextBaseUrl()}/health`, { signal: AbortSignal.timeout(3000) });
-      if (res.ok) {
+      if (!res.ok) {
+        failure = `HTTP ${res.status}`;
+      } else {
         const body = typeof res.json === 'function' ? await res.json().catch(() => undefined) : undefined;
-        const online = body?.online;
-        if (online?.enabled === true && typeof online.concurrency === 'number' && online.concurrency > 0) {
-          mode = { mode: 'online', concurrency: online.concurrency };
+        if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+          failure = '响应不是 JSON 对象';
+        } else {
+          const online = body.online;
+          if (online?.enabled === true && typeof online.concurrency === 'number' && online.concurrency > 0) {
+            mode = { mode: 'online', concurrency: online.concurrency };
+          }
         }
       }
-    } catch {
-      // 探测失败（网络/超时/非 JSON）→ 保守本机档，TTL 后重试
+    } catch (e) {
+      // AbortSignal.timeout 到点抛 TimeoutError；连不上等传输错误走这里（fetch failed，原因码在 cause.code）
+      const err = e as { name?: string; cause?: { code?: string } } | null;
+      failure = `请求失败 ${err?.name ?? 'Error'}${err?.cause?.code ? ` ${err.cause.code}` : ''}`;
     }
-    this.ocrModeCache = { at: Date.now(), value: mode };
+    const ttlMs = failure === null
+      ? this.modeProbeTtlMs
+      : Math.min(MODE_PROBE_FAILURE_TTL_MS, this.modeProbeTtlMs);
+    this.ocrModeCache = { at: Date.now(), ttlMs, value: mode };
+    if (failure !== null) {
+      // 失败记下缓存的这一刻告警一条；短缓存期内的命中在上面直接返回，不再重复打
+      const wait = ttlMs < 1000 ? `${ttlMs} 毫秒` : `${Math.round(ttlMs / 1000)} 秒`;
+      this.logger.warn(`OCR 模式探测失败（${failure}），暂按本机档处理，${wait}后重新探测`);
+    }
     return mode;
   }
 

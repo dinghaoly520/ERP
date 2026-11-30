@@ -724,6 +724,108 @@ describe('ocr 模式感知分档（在线 200 页×12 并发 / 本机 40 页串�
   });
 });
 
+// ── 模式探测失败：只短缓存并告警一次（终审 F-5）──
+
+/** 在 mockModeFetch 外包一层：/health 改由给定桩回应（造探测失败），/ocr 一切照旧；返回同一个 ctl */
+function withHealth(ctl: ModeFetchCtl, health: () => Promise<any>): ModeFetchCtl {
+  const inner = ctl.fetch.getMockImplementation() as (url: string, init: any) => Promise<any>;
+  ctl.fetch.mockImplementation(async (url: string, init: any) => {
+    if (String(url).endsWith('/health')) {
+      ctl.healthCalls += 1;
+      return health();
+    }
+    return inner(url, init);
+  });
+  return ctl;
+}
+
+/** 四种探测失败：非 2xx / 响应不是 JSON / 是 JSON 但不是对象 / 超时（fetch 拒绝）。第三项是告警里应出现的片段 */
+const healthFailures: Array<[string, () => Promise<any>, string]> = [
+  ['非 2xx', async () => ({ ok: false, status: 503 }), 'HTTP 503'],
+  [
+    '非 JSON',
+    async () => ({ ok: true, json: async () => { throw new SyntaxError('Unexpected token <'); } }),
+    'JSON',
+  ],
+  ['JSON 但不是对象', async () => ({ ok: true, json: async () => [] }), 'JSON'],
+  [
+    '超时',
+    async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); },
+    'TimeoutError',
+  ],
+];
+
+describe('ocr 模式探测失败：只短缓存并告警一次（终审 F-5）', () => {
+  it.each(healthFailures)('%s：请求按本机档发，告警恰好一条', async (_label, health, reason) => {
+    const svc = await makeService('http://a:8100');
+    const warn = jest.spyOn((svc as any).logger, 'warn');
+    const ctl = withHealth(mockModeFetch({ totalPages: 120, batchDelayMs: 5 }), health);
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    expect(ctl.healthCalls).toBe(1);
+    expect(pageRangesSent(ctl)).toEqual(['1-40', '41-80', '81-120']); // 本机档：40 页批、串行
+    expect(ctl.maxBatchInFlight).toBe(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('模式探测失败');
+    expect(String(warn.mock.calls[0][0])).toContain(reason);
+    // 短缓存期内的命中：不再探测，也不再告警
+    await svc.ocrPdf(Buffer.from('small'));
+    expect([ctl.healthCalls, warn.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('失败只缓存 min(5 秒, 探测 TTL)；成功探测仍缓存整个 TTL', async () => {
+    let now = 1_700_000_000_000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now); // 探测缓存只看 Date.now
+    try {
+      const svc = await makeService('http://a:8100'); // 探测 TTL 缺省 60000
+      const warn = jest.spyOn((svc as any).logger, 'warn');
+      let up = false;
+      const ctl = withHealth(mockModeFetch({ online: ONLINE_FULL }), async () =>
+        up ? { ok: true, json: async () => ({ online: ONLINE_FULL }), text: async () => '{}' } : { ok: false, status: 503 });
+      (global as any).fetch = ctl.fetch;
+      const cache = () => (svc as any).ocrModeCache;
+      await svc.ocrPdf(Buffer.from('a')); // 探测 1：失败
+      expect([ctl.healthCalls, warn.mock.calls.length, cache().ttlMs]).toEqual([1, 1, 5000]);
+      now += 4999;
+      await svc.ocrPdf(Buffer.from('b')); // 5 秒内：命中
+      expect(ctl.healthCalls).toBe(1);
+      now += 1;
+      await svc.ocrPdf(Buffer.from('c')); // 满 5 秒：探测 2，仍失败 → 再记一条
+      expect([ctl.healthCalls, warn.mock.calls.length]).toEqual([2, 2]);
+      up = true;
+      await svc.ocrPdf(Buffer.from('d')); // 第二次失败的短缓存还在：不探测
+      expect(ctl.healthCalls).toBe(2);
+      now += 5000;
+      await svc.ocrPdf(Buffer.from('e')); // 探测 3：成功 → 不告警，按整个 TTL 缓存
+      expect([ctl.healthCalls, warn.mock.calls.length, cache().ttlMs, cache().value.mode]).toEqual([
+        3, 2, 60000, 'online',
+      ]);
+      now += 59_999;
+      await svc.ocrPdf(Buffer.from('f'));
+      expect(ctl.healthCalls).toBe(3);
+      now += 1;
+      await svc.ocrPdf(Buffer.from('g')); // 满 60 秒：探测 4
+      expect(ctl.healthCalls).toBe(4);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('探测 TTL 设 100 毫秒时失败也只缓存 100 毫秒：过期后下一次计算重新探测（真计时器）', async () => {
+    const svc = await makeService('http://a:8100', undefined, { OCR_MODE_PROBE_TTL_MS: '100' });
+    const warn = jest.spyOn((svc as any).logger, 'warn');
+    const ctl = withHealth(mockModeFetch({}), async () => ({ ok: false, status: 503 }));
+    (global as any).fetch = ctl.fetch;
+    await svc.ocrPdf(Buffer.from('a'));
+    await svc.ocrPdf(Buffer.from('b'));
+    expect([ctl.healthCalls, warn.mock.calls.length]).toEqual([1, 1]);
+    await new Promise((r) => setTimeout(r, 150)); // 越过 100ms
+    await svc.ocrPdf(Buffer.from('c'));
+    expect([ctl.healthCalls, warn.mock.calls.length]).toEqual([2, 2]);
+    expect((svc as any).ocrModeCache.ttlMs).toBe(100);
+  });
+});
+
 describe('ocr 强制本机（裁定 6：知识库永远不走在线）', () => {
   it('请求带 engine=local 且跳过模式探测（零 /health）', async () => {
     const svc = await makeService('http://a:8100');
