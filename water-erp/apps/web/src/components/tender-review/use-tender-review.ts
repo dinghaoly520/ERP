@@ -75,7 +75,7 @@ export function useKnowledgeBaseOps() {
       } else if (res.pendingCount === 0) {
         toast.success('所有文件均已索引，无需重建');
       } else {
-        toast.success(`重建索引已后台启动（待重建 ${res.pendingCount} 个文件），请稍后刷新查看「未索引」徽章变化`);
+        toast.success(`重建索引已后台启动（待重建 ${res.pendingCount} 个文件），请稍后刷新查看「AI 未收录」标记变化`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '重建索引失败';

@@ -52,9 +52,9 @@ function FileStatusChip({ f }: { f: KbFile }) {
       <span
         className="shrink-0 rounded-[6px] px-1.5 py-0.5 text-[10px]"
         style={{ background: 'color-mix(in oklch, var(--warning) 12%, transparent)', color: 'var(--warning)' }}
-        title="嵌入服务未运行，文件已入库；恢复后请点「重建索引」"
+        title="文件已上传，但 AI 暂时检索不到它；AI 检索服务恢复后请点「重建索引」"
       >
-        未索引
+        AI 未收录
       </span>
     );
   }
@@ -170,10 +170,11 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
             <button
               type="button"
               className="neu-btn-xs gap-1"
-              title="嵌入服务恢复后补建向量索引"
+              title="让 AI 补读标记为「AI 未收录」的文件；要等 AI 检索服务恢复后再点"
               onClick={async () => {
                 setBusyId(kb.id);
-                try { await reindexKnowledgeBase(kb.id); toast.success('索引已重建'); await load(); }
+                // 后台逐文件重建、接口立即返回——不能说「已重建」
+                try { await reindexKnowledgeBase(kb.id); toast.success('已开始在后台重建索引，稍后刷新查看「AI 未收录」标记'); await load(); }
                 catch (e) { toast.error(e instanceof Error ? e.message : '重建失败'); }
                 finally { setBusyId(null); }
               }}

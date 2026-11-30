@@ -47,9 +47,9 @@ function ParseStatusBadge({ file }: { file: KnowledgeFile }) {
       <span
         className="shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px]"
         style={{ background: 'color-mix(in oklch, var(--warning) 12%, transparent)', color: 'var(--warning)' }}
-        title="嵌入服务未运行，文件已入库；恢复后请点「重建索引」"
+        title="文件已上传，但 AI 暂时检索不到它；AI 检索服务恢复后请点「重建索引」"
       >
-        未索引
+        AI 未收录
       </span>
     );
   }
