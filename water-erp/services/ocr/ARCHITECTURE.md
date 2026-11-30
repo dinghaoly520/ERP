@@ -20,10 +20,13 @@
 │                                                                        │
 │  POST /ocr                                 GET /health                 │
 │    {file, dpi=150, max_pages=200,           {status, engine, hybrid,   │
-│     page_range=None}                         workers, busy,            │
-│    │                                         busy_seconds, detail}     │
+│     page_range=None, engine=auto}            workers, busy,            │
+│    │                                         busy_seconds, detail,     │
+│    │                                         online}                   │
 │    │                                                                   │
 │    ├── PDF? ── engine=rapid ──── _ocr_pdf()                            │
+│    │            │  engine=auto 且在线识别已启用 → _ocr_pdf_online()    │
+│    │            │  （rapid / easy 同此；缺省未启用，见 3.4）           │
 │    │            │                                                      │
 │    │            ├─ 文字层快速路径：页 get_text ≥ OCR_TEXT_LAYER_MIN_CHARS │
 │    │            │  且无 U+FFFD 乱码、位图占比≤10% → 免 OCR（毫秒级）    │
@@ -118,7 +121,7 @@ PDF 字节流
     │     · ThreadPoolExecutor(NUM_WORKERS=2) 逐页 recognize()
     │     · 每页 recognize 由 watchdog 计时（见 §4.3）
     │
-    ④ JSON 响应 {text, page_count, processed_pages, pages:[{page,text}]}
+    ④ JSON 响应 {text, page_count, processed_pages, pages:[{page,text}], engine}（本路径的 engine 恒为 "local"）
 ```
 
 ### 3.3 `_parse_pdf_opendataloader()` 路径（`main.py:186-235`）
