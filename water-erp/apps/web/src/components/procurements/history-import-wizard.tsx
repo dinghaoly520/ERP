@@ -922,18 +922,13 @@ export function HistoryImportWizard({
                     <div className="px-1 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]/60">拖入文件归入本步骤</div>
                   ) : (
                     <div className="flex flex-wrap gap-1.5">
-                      {stageFiles.slice(0, 10).map((f) => (
+                      {stageFiles.map((f) => (
                         <span key={f.id} title={f.relPath}
-                          className="max-w-[170px] truncate rounded-full px-2 py-0.5 text-[10px] text-[color:var(--foreground)]"
+                          className="rounded-full px-2 py-0.5 text-[10px] text-[color:var(--foreground)]"
                           style={{ background: 'oklch(1 0 0 / 0.5)' }}>
                           {f.name}
                         </span>
                       ))}
-                      {stageFiles.length > 10 && (
-                        <span className="rounded-full px-2 py-0.5 text-[10px] text-[color:var(--muted-foreground)]" style={{ background: 'oklch(1 0 0 / 0.35)' }}>
-                          +{stageFiles.length - 10}
-                        </span>
-                      )}
                     </div>
                   )}
                 </div>
