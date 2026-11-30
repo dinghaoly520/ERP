@@ -2591,7 +2591,7 @@ export class BidService {
     if (!tenderQueue) {
       if (opts?.force) {
         // 与 rerunAiAnalysis 的 F7 前置闸同口径：force 路径已清空旧结果，必须有人消费，不可假成功
-        throw new ServiceUnavailableException({ error: 'AI 分析队列不可用（Redis/worker 异常），无法入队', code: 'QUEUE_UNAVAILABLE' });
+        throw new ServiceUnavailableException({ error: 'AI 分析任务暂时无法提交，请稍后重试或联系系统维护人员', code: 'QUEUE_UNAVAILABLE' });
       }
       this.logger.warn(`tenderQueue 不可用，跳过 AI 分析入队 (project=${projectId})`);
       return false;
@@ -2681,7 +2681,7 @@ export class BidService {
     // 旧实现 if (this.tenderQueue) 静默跳过入队并照常返回 { taskId }，属最坏路径
     const tenderQueue = this.tenderQueue;
     if (!tenderQueue) {
-      throw new ServiceUnavailableException({ error: 'AI 分析队列不可用（Redis/worker 异常），无法重跑', code: 'QUEUE_UNAVAILABLE' });
+      throw new ServiceUnavailableException({ error: 'AI 分析任务暂时无法重新运行，请稍后重试或联系系统维护人员', code: 'QUEUE_UNAVAILABLE' });
     }
 
     let task = await this.prisma.aiBidAnalysisTask.findUnique({ where: { projectId } });
@@ -2818,7 +2818,7 @@ export class BidService {
     // 却无 job 消费，进度卡死在 allPending 停摆（假成功）
     const bidderQueue = this.bidderQueue;
     if (!bidderQueue) {
-      throw new ServiceUnavailableException({ error: 'AI 分析队列不可用（Redis/worker 异常），无法重试', code: 'QUEUE_UNAVAILABLE' });
+      throw new ServiceUnavailableException({ error: 'AI 分析任务暂时无法重试，请稍后重试或联系系统维护人员', code: 'QUEUE_UNAVAILABLE' });
     }
 
     // 顺序：先落库后入队——bidder.processor 认领守卫只认 PENDING 行，先入队会被 worker 抢跑看到
