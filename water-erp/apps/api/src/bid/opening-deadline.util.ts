@@ -12,6 +12,13 @@ export function deriveDeadlineFromOpenTime(openTime: Date): Date {
 export function deriveOpenTimeFromDeadline(deadline: Date): Date {
   return new Date(deadline.getTime() + BID_DEADLINE_BEFORE_OPENING_MS);
 }
+
+/** 提示里「应为几点」按北京时间显示（固定 +08，不取进程时区——与页面上的时间一致） */
+function formatBeijing(d: Date): string {
+  const p = (x: number) => String(x).padStart(2, '0');
+  const bj = new Date(d.getTime() + 8 * 3600_000);
+  return `${bj.getUTCFullYear()}-${p(bj.getUTCMonth() + 1)}-${p(bj.getUTCDate())} ${p(bj.getUTCHours())}:${p(bj.getUTCMinutes())}`;
+}
 export function modeFor(prevDeadline: Date | undefined, now: Date = new Date()): DeadlineOpenMode {
   return prevDeadline && prevDeadline.getTime() < now.getTime() ? 'frozen' : 'align';
 }
@@ -42,7 +49,7 @@ export function assertOpeningDeadlineRelation(opts: {
     }
     if (openTime.getTime() < deadline.getTime() + BID_DEADLINE_BEFORE_OPENING_MS) {
       throw new BadRequestException({
-        error: `开标时间须不早于截标后 ${GAP_LABEL}（期望 ≥ ${deriveOpenTimeFromDeadline(deadline).toISOString()}）`,
+        error: `开标时间须不早于截标后 ${GAP_LABEL}（按截标时间推算，开标时间应不早于北京时间 ${formatBeijing(deriveOpenTimeFromDeadline(deadline))}）`,
         code: 'DEADLINE_OPENING_GAP_INVALID',
       });
     }
@@ -51,7 +58,7 @@ export function assertOpeningDeadlineRelation(opts: {
   const expected = deriveDeadlineFromOpenTime(openTime).getTime();
   if (Math.abs(deadline.getTime() - expected) > BID_OPENING_GAP_TOLERANCE_MS) {
     throw new BadRequestException({
-      error: `截标须为开标前 ${GAP_LABEL}（期望 deadline = ${new Date(expected).toISOString()}）`,
+      error: `截标时间须比开标时间早 ${GAP_LABEL}（按开标时间推算，截标时间应为北京时间 ${formatBeijing(new Date(expected))}）`,
       code: 'DEADLINE_OPENING_GAP_INVALID',
     });
   }
