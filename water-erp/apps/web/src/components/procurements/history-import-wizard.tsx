@@ -707,10 +707,14 @@ export function HistoryImportWizard({
 
         <div className="wb-section-rule" />
 
-        {/* 三、项目基本信息 */}
+        {/* 三、项目基本信息（列对齐：字段=定宽标签列+输入列，两字段一行 →
+            标签/输入四列纵向对齐，不受下拉/日期/文本控件差异影响，2026-11-30 用户要求） */}
         <section>
           {renderSectionHead('三、项目基本信息', '标 * 为必填')}
-          <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
+          <div
+            className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2"
+            style={{ '--import-label-col': '112px' } as React.CSSProperties}
+          >
             {([
               { key: 'requesterName', label: '申请人', kind: 'text', required: true },
               { key: 'requesterDepartment', label: '申请部门', kind: 'text', required: true },
@@ -719,21 +723,21 @@ export function HistoryImportWizard({
               { key: 'procurementCategory', label: '采购类别', kind: 'select' },
               { key: 'procurementOrganizationForm', label: '采购组织形式', kind: 'text' },
             ] as Array<FieldDef & { required?: boolean }>).map((def) => (
-              <div key={def.key} className="space-y-1">
-                <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">
+              <div key={def.key} className="grid items-center gap-2.5" style={{ gridTemplateColumns: 'var(--import-label-col) minmax(0, 1fr)' }}>
+                <label className="truncate text-xs font-semibold text-[color:var(--muted-foreground)]" title={def.label}>
                   {def.label}
                   {def.required && <span className="ml-0.5" style={{ color: 'var(--danger)' }}>*</span>}
                 </label>
                 {renderFieldInput(def)}
               </div>
             ))}
-            <div className="space-y-1 md:col-span-2">
-              <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">
+            <div className="grid items-center gap-2.5 md:col-span-2" style={{ gridTemplateColumns: 'var(--import-label-col) minmax(0, 1fr)' }}>
+              <label className="truncate text-xs font-semibold text-[color:var(--muted-foreground)]">
                 采购事项名称<span className="ml-0.5" style={{ color: 'var(--danger)' }}>*</span>
               </label>
               {renderFieldInput({ key: 'procurementTitle', label: '', kind: 'text' })}
             </div>
-            <label className="flex items-center gap-2 text-xs text-[color:var(--foreground)] md:col-span-2">
+            <label className="flex items-center gap-2 text-xs text-[color:var(--foreground)] md:col-span-2 md:pl-[var(--import-label-col)]">
               <input type="checkbox" checked={fields.isAnnualBudget} onChange={(e) => setFields((p) => ({ ...p, isAnnualBudget: e.target.checked }))} className="accent-[var(--accent)]" />
               年度预算内项目
             </label>
@@ -741,8 +745,8 @@ export function HistoryImportWizard({
               { key: 'projectReason', label: '立项事由', kind: 'textarea' },
               { key: 'supplierRequirements', label: '对供方的主要要求', kind: 'textarea' },
             ] as FieldDef[]).map((def) => (
-              <div key={def.key} className="space-y-1 md:col-span-2">
-                <label className="text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
+              <div key={def.key} className="grid items-start gap-2.5 md:col-span-2" style={{ gridTemplateColumns: 'var(--import-label-col) minmax(0, 1fr)' }}>
+                <label className="pt-2 text-xs font-semibold text-[color:var(--muted-foreground)]">{def.label}</label>
                 {renderFieldInput(def)}
               </div>
             ))}
