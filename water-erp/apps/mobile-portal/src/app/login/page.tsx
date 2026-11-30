@@ -17,6 +17,8 @@ import { clearWebToken } from "@/lib/session-store";
  * · 13368360619 → 固定密码 123456（不走短信）
  * · 名单外手机号：获取验证码即报「该手机号不在登录名单中，无法接收短信验证码」
  * 白名单与账号 find-or-create 在后端（/auth/mobile/*，见 auth.service）。
+ * 登录成功即把手机号记入本机 localStorage，下次进登录页直填（2026-11-30 用户裁定
+ * 「识别本机号码直接写入」的可行承接——浏览器与鸿蒙 NEXT 三方 SDK 均不暴露设备号码）。
  */
 
 const loginSplashPalette = ["#7aa8ff", "#f0c676", "#72c7b3"] as const;
@@ -26,6 +28,18 @@ const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 /** 固定密码白名单号（不走短信；口令由用户输入） */
 const PASSWORD_PHONE = "13368360619";
 const PHONE_RE = /^1\d{10}$/;
+
+/** 本机记住的上次登录手机号（localStorage；换号手输后随下次登录覆盖） */
+const REMEMBER_PHONE_KEY = "ssyc:login-phone";
+
+/** 登录成功即记本机（下次进登录页直填；存储不可用时静默忽略） */
+function rememberPhone(v: string) {
+  try {
+    window.localStorage.setItem(REMEMBER_PHONE_KEY, v.trim());
+  } catch {
+    /* localStorage 不可用——忽略 */
+  }
+}
 
 function subscribeReducedMotion(onChange: () => void) {
   const mq = window.matchMedia(REDUCED_MOTION_QUERY);
@@ -57,6 +71,18 @@ export default function LoginPage() {
   const [denied, setDenied] = useState(false);
   useEffect(() => {
     setDenied(new URLSearchParams(window.location.search).get("denied") === "1");
+  }, []);
+
+  /* 上次登录手机号直填（2026-11-30 用户裁定「识别本机号码直接写入」）：设备浏览器/
+   * WebView 沙箱不暴露 SIM 本机号码（鸿蒙 NEXT 三方 SDK 亦无号码 API，已实证）——
+   * 以本机记住 + 挂载直填承接；首次登录仍手输，之后免输 */
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(REMEMBER_PHONE_KEY) ?? "";
+      if (/^1\d{10}$/.test(saved)) setPhone(saved);
+    } catch {
+      /* localStorage 不可用——保持手输 */
+    }
   }, []);
 
   /* 验证码冷却倒计时（纯客户端计时；服务端 60s 冷却为准，倒计时到 0 才亮重发） */
@@ -133,6 +159,7 @@ export default function LoginPage() {
         setError("该账号无权访问移动驾驶舱");
         return;
       }
+      rememberPhone(phone);
       handleRedirect();
     } catch (err) {
       setError(err instanceof Error ? err.message : "登录失败，请稍后重试");
@@ -158,6 +185,7 @@ export default function LoginPage() {
         setError("该账号无权访问移动驾驶舱");
         return;
       }
+      rememberPhone(phone);
       handleRedirect();
     } catch (err) {
       setError(err instanceof Error ? err.message : "登录失败，请稍后重试");
