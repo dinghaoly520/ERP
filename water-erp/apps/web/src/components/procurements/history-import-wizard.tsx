@@ -39,13 +39,13 @@ type ImportFile = {
   file: File;
 };
 
-/** 字段面（表单态全字符串/布尔，载荷时再转数字）——键集 = 创建承载字段 ∪ 回填端点字段 */
+/** 字段面（表单态全字符串，载荷时再转数字）——键集 = 创建承载字段 ∪ 回填端点字段。
+ *  年度预算标识与采购组织形式不采集（2026-11-30 用户裁定：向导删两控件），载荷恒定值见 runApply。 */
 type FieldValues = {
   requesterName: string;
   requesterDepartment: string;
   procurementTitle: string;
   procurementCategory: string;
-  procurementOrganizationForm: string;
   budgetAmount: string;
   projectReason: string;
   supplierRequirements: string;
@@ -62,15 +62,14 @@ type FieldValues = {
   paymentPerformance: string;
   implementerName: string;
   procurementDate: string;
-  isAnnualBudget: boolean;
 };
 
 const EMPTY_FIELDS: FieldValues = {
   requesterName: '', requesterDepartment: '', procurementTitle: '', procurementCategory: '',
-  procurementOrganizationForm: '自行招标', budgetAmount: '', projectReason: '', supplierRequirements: '',
+  budgetAmount: '', projectReason: '', supplierRequirements: '',
   initiationDate: '', evaluationMethod: '', expertInfo: '', biddingUnits: '', invitedSuppliers: '',
   awardedSupplier: '', contractAmount: '', contractNumber: '', projectOverview: '', bidOpeningTime: '',
-  paymentPerformance: '', implementerName: '', procurementDate: '', isAnnualBudget: false,
+  paymentPerformance: '', implementerName: '', procurementDate: '',
 };
 
 type FieldDef = {
@@ -393,11 +392,12 @@ export function HistoryImportWizard({
           procurementTitle: fields.procurementTitle.trim(),
           procurementMethod: method as ProcurementMethod,
           procurementCategory: fields.procurementCategory.trim(),
-          procurementOrganizationForm: fields.procurementOrganizationForm.trim() || '自行招标',
+          procurementOrganizationForm: '自行招标',
           budgetAmount: numberOrUndefined(fields.budgetAmount) ?? 0,
           projectReason: fields.projectReason.trim(),
           supplierRequirements: fields.supplierRequirements.trim(),
-          isAnnualBudget: fields.isAnnualBudget,
+          // 年度预算标识不采集（2026-11-30 用户裁定：向导删「年度预算内项目」勾选），恒 false
+          isAnnualBudget: false,
           hasProcurementDemand: false,
           initiationDate: trimmedOrUndefined(fields.initiationDate),
           isHistoricalImport: true,
@@ -747,8 +747,8 @@ export function HistoryImportWizard({
               { key: 'requesterDepartment', label: '申请部门', kind: 'text', required: true },
               { key: 'budgetAmount', label: '预算金额（元）', kind: 'number', required: true },
               { key: 'initiationDate', label: '立项日期', kind: 'date' },
+              // 采购组织形式不采集（2026-11-30 用户裁定：向导删除该字段），创建载荷恒「自行招标」
               { key: 'procurementCategory', label: '采购类别', kind: 'select' },
-              { key: 'procurementOrganizationForm', label: '采购组织形式', kind: 'text' },
             ] as Array<FieldDef & { required?: boolean }>).map((def) => (
               <div key={def.key} className="grid items-center gap-2.5" style={{ gridTemplateColumns: 'var(--import-label-col) minmax(0, 1fr)' }}>
                 <label className="truncate text-xs font-semibold text-[color:var(--muted-foreground)]" title={def.label}>
@@ -764,10 +764,6 @@ export function HistoryImportWizard({
               </label>
               {renderFieldInput({ key: 'procurementTitle', label: '', kind: 'text' })}
             </div>
-            <label className="flex items-center gap-2 text-xs text-[color:var(--foreground)] md:col-span-2 md:pl-[var(--import-label-col)]">
-              <input type="checkbox" checked={fields.isAnnualBudget} onChange={(e) => setFields((p) => ({ ...p, isAnnualBudget: e.target.checked }))} className="accent-[var(--accent)]" />
-              年度预算内项目
-            </label>
             {([
               { key: 'projectReason', label: '立项事由', kind: 'textarea' },
               { key: 'supplierRequirements', label: '对供方的主要要求', kind: 'textarea' },
