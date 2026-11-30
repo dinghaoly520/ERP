@@ -11,6 +11,7 @@ import { CreateAnnouncementDto, UpdateAnnouncementDto } from './dto/create-annou
 import { AnnouncementAiService } from './announcement-ai.service';
 import { SunshinePushService } from './sunshine-push.service';
 import { AnnouncementHistoryService } from './announcement-history.service';
+import { projectForPublic, titleOnlyShellForPublic } from './public-projection';
 import { normalizeScheduledPublishMetadata, parseScheduledPublishDate, isPendingScheduledDraft, scheduledDuplicateKey, formatScheduledPublishDate, SCHEDULED_DUPLICATE_PENDING_CODE } from './scheduled-publish.util';
 import { deriveDeadlineFromOpenTime } from '../bid/opening-deadline.util';
 import { BidService } from '../bid/bid.service';
@@ -614,7 +615,7 @@ export class AnnouncementService {
     const res = await this.list({ ...params, status: 'PUBLISHED,ARCHIVED' }, {}, { publicVisibilityOnly: true });
     return { ...res, items: res.items
       .filter((a: any) => a.metadata?.visibility !== 'RESTRICTED')
-      .map((a: any) => this.isOfflined(a) ? this.titleOnlyStub(a) : this.stripForPublic(a)) };
+      .map((a: any) => this.toPublicView(a)) };
   }
 
   /** 供应商视角列表（:3004 公告中心，2026-09-29 spec）——公开 ∪ 定向命中本供应商。
@@ -659,10 +660,9 @@ export class AnnouncementService {
         },
       },
     );
-    return { ...res, items: res.items.map((a: any) => {
-      const base = this.isOfflined(a) ? this.titleOnlyStub(a) : this.stripForPublic(a);
-      return { ...base, visibility: (a.metadata as Record<string, any>)?.visibility === 'RESTRICTED' ? 'RESTRICTED' : 'PUBLIC' };
-    }) };
+    return { ...res, items: res.items.map((a: any) => this.toPublicView(a, {
+      visibility: (a.metadata as Record<string, any>)?.visibility === 'RESTRICTED' ? 'RESTRICTED' : 'PUBLIC',
+    })) };
   }
 
   /** 已下线判定：公示期满（有 publicityEnd 才会到期；政策/平台等无公示期永不过期）或存量 ARCHIVED */
@@ -681,12 +681,11 @@ export class AnnouncementService {
     return null;
   }
 
-  /** 已下线标题壳：保留标题/类型/时间等元信息，正文与摘要置空（内容不可看，v2 拍板）；
-   *  附件/招标文件一并剥除（2026-10-20：正文不可看则附件亦不可下载），
-   *  带 offlinedReason 供门户详情提示页渲染 */
-  private titleOnlyStub(a: any) {
-    const { attachments, ...base } = this.stripForPublic(a) as any;
-    return { ...base, content: '', summary: null, aiSummary: null, titleOnly: true, offlinedReason: this.offlinedReason(a) ?? 'OFFLINED' };
+  /** 公开端出口统一走白名单投影（审计第 5 处）：已下线出标题壳，否则出在投公告；visibility 只有供应商视角列表带 */
+  private toPublicView(a: any, overrides: { visibility?: 'PUBLIC' | 'RESTRICTED' } = {}) {
+    return this.isOfflined(a)
+      ? titleOnlyShellForPublic(a, this.offlinedReason(a) ?? 'OFFLINED', overrides)
+      : projectForPublic(a, { content: this.normalizePublicContent(a.content), ...overrides });
   }
 
   async get(id: string) {
@@ -735,7 +734,7 @@ export class AnnouncementService {
       // 2026-11-16 用户裁定：回收站（HIDDEN）同出标题壳（RECYCLED）——门户渲染
       // 「该公告已失效」红图标提示页（通知/历史里的旧链接点进去不再是「公告未发布」裸错误）
       if (announcement.status === 'ARCHIVED' || announcement.status === 'HIDDEN') {
-        return this.titleOnlyStub(announcement);
+        return this.toPublicView(announcement);
       }
       throw new BadRequestException({ error: '公告未发布', code: 'NOT_PUBLISHED' });
     }
@@ -744,20 +743,14 @@ export class AnnouncementService {
     // 公示期满仅作用于公告渠道——供应商「项目机会」详情须持续显示原文与采购文件
     // （resolveOwnAnnouncement 只硬过滤 status）。
     if (announcement.publicityEnd && new Date(announcement.publicityEnd).getTime() < Date.now()) {
-      return this.titleOnlyStub(announcement);
+      return this.toPublicView(announcement);
     }
     await this.prisma.announcement.update({
       where: { id },
       data: { viewCount: { increment: 1 } },
     });
-    // 公开端剔除招标文件，仅保留普通附件
-    return this.stripForPublic(announcement);
-  }
-
-  /** 移除招标文件信息（首页/公开端不暴露） */
-  private stripForPublic(a: any) {
-    const { bidDocument, ...rest } = a;
-    return { ...rest, content: this.normalizePublicContent(a.content as string | null) };
+    // 公开端只出白名单字段（审计第 5 处）：招标文件与整行的其余列都不外发
+    return this.toPublicView(announcement);
   }
 
   /**
