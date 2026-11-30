@@ -2076,7 +2076,7 @@ model Announcement {
 model AnnouncementAttachment {
   id             String   @id @default(cuid())
   announcementId String
-  fileAssetId    String
+  fileAssetId    String   @unique
   title          String
   createdAt      DateTime @default(now())
 

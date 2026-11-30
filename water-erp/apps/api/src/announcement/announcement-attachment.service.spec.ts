@@ -191,6 +191,17 @@ describe('AnnouncementAttachmentService.add — 挂载收编（审计第 5 处�
     });
     expect(prisma.announcementAttachment.create).not.toHaveBeenCalled();
   });
+
+  it('预检通过但建行撞唯一约束（并发挂同一文件）：回 400，不透出 500', async () => {
+    const { svc, prisma } = buildService();
+    (prisma.announcementAttachment.create as jest.Mock).mockRejectedValue(
+      Object.assign(new Error('Unique constraint failed on the fields: (`fileAssetId`)'), { code: 'P2002' }),
+    );
+    await expect(svc.add('ann-1', 'fa-1', '', 'u-1')).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'ATTACHMENT_ASSET_NOT_ADOPTABLE' },
+    });
+  });
 });
 
 describe('AddAnnouncementAttachmentDto（审计第 5 处：请求体从内联类型改为 DTO）', () => {

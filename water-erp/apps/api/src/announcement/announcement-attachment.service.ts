@@ -49,10 +49,21 @@ export class AnnouncementAttachmentService {
         code: 'ATTACHMENT_ASSET_NOT_ADOPTABLE',
       });
     }
-    return this.prisma.announcementAttachment.create({
-      data: { announcementId, fileAssetId, title: title || fileAsset.originalName },
-      include: { fileAsset: { select: { id: true, originalName: true, size: true, mimeType: true } } },
-    });
+    // 唯一约束（2026-11-30 用户裁定）是「先查后建」的数据库兜底：并发挂同一文件撞 P2002 时给同样的 400，不裸 500
+    try {
+      return await this.prisma.announcementAttachment.create({
+        data: { announcementId, fileAssetId, title: title || fileAsset.originalName },
+        include: { fileAsset: { select: { id: true, originalName: true, size: true, mimeType: true } } },
+      });
+    } catch (e: unknown) {
+      if ((e as { code?: string })?.code === 'P2002') {
+        throw new BadRequestException({
+          error: '只能挂载本人上传的公告附件，且不能是已被其它公告或业务引用的文件',
+          code: 'ATTACHMENT_ASSET_NOT_ADOPTABLE',
+        });
+      }
+      throw e;
+    }
   }
 
   /** 文件记录在各业务关系上的引用数——挂载与删除共用这一个口径 */

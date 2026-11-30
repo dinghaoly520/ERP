@@ -208,6 +208,32 @@ describe('公告附件与公开投影 (e2e)', () => {
     expect(await mountedCount()).toBe(before + 1);
   });
 
+  it('②b 数据库层唯一约束：同一文件记录直插第二条挂载被数据库拒绝（绕开应用层预检）', async () => {
+    const asset = await prisma.fileAsset.create({
+      data: {
+        key: `uploads/e2e-unique-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.pdf`,
+        originalName: 'unique.pdf',
+        mimeType: 'application/pdf',
+        size: PDF.length,
+        sha256: sha256(PDF),
+        category: 'announcement',
+        uploaderId: staffId,
+      },
+    });
+    assetIds.push(asset.id);
+    objectKeys.push(asset.key);
+    await minioClient.putObject(MINIO_BUCKET, asset.key, PDF, PDF.length, { 'Content-Type': 'application/pdf' });
+    await request(app.getHttpServer())
+      .post(`/api/announcements/${annA}/attachments`)
+      .set({ Cookie: staffCookie, 'X-Portal': 'web' })
+      .send({ fileAssetId: asset.id, title: '第一条' })
+      .expect(201);
+    // 直插绕开服务层闸：唯一约束必须在这里兜住
+    await expect(
+      prisma.announcementAttachment.create({ data: { announcementId: annB, fileAssetId: asset.id, title: '共享挂载' } }),
+    ).rejects.toMatchObject({ code: 'P2002' });
+  });
+
   it('③ 存量的他类目挂载：删除只解挂——文件记录与对象都还在，原下载口照常可下', async () => {
     const { attachmentId, assetId } = await legacyMount(annA, PDF, 'application/pdf', '存量附件.pdf', 'procurement_document');
     await request(app.getHttpServer())
