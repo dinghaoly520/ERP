@@ -826,6 +826,52 @@ describe('ocr 模式探测失败：只短缓存并告警一次（终审 F-5）',
   });
 });
 
+// ── 整文件引擎归因与落桶（R-29）：批量路径（> 分批阈值、多批）的整文件结果，任一批来自在线即 deepseek ──
+// 单请求路径的同一口径由上面「缓存键按引擎分桶」一组用例钉着；这里走的是 >20 MB 的分批路径
+
+describe('ocr 批量路径：整文件结果的引擎归因与落桶（R-29）', () => {
+  /** 21 MB（> 阈值）、400 页 = 两批；responseEngine 决定各批响应的 engine。返回结果、两批的 page_range、
+   *  Redis 里落下的键 */
+  async function runBatched(responseEngine: (form: Record<string, string | null>) => 'deepseek' | 'local') {
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const ctl = mockModeFetch({ online: ONLINE_FULL, totalPages: 400, responseEngine });
+    (global as any).fetch = ctl.fetch;
+    const result = await svc.ocrPdf(Buffer.alloc(21 * 1024 * 1024));
+    const keys = redis.set.mock.calls.map((c: any[]) => c[0] as string);
+    return {
+      result,
+      ranges: pageRangesSent(ctl),
+      batchKeys: keys.filter((k) => k.includes(':pdfbatch:')),
+      wholeFileKeys: keys.filter((k) => k.includes(':pdf:')),
+    };
+  }
+
+  it('各批 engine 不同（一批 deepseek、其余 local）→ 整文件 engine=deepseek，落 deepseek 桶', async () => {
+    const { result, ranges, batchKeys, wholeFileKeys } = await runBatched(
+      (f) => (f.page_range === '201-400' ? 'deepseek' : 'local'),
+    );
+    expect(ranges).toEqual(['1-200', '201-400']); // 布置自证：走了分批路径、两批
+    expect(batchKeys).toEqual([
+      expect.stringMatching(/^ocr:v2:pdfbatch:local:/),
+      expect.stringMatching(/^ocr:v2:pdfbatch:deepseek:/),
+    ]);
+    expect(result.engine).toBe('deepseek');
+    expect(wholeFileKeys).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:[0-9a-f]{40}:\d+:all$/)]);
+  });
+
+  it('各批全是 local → 整文件 engine=local，落 local 桶', async () => {
+    const { result, ranges, batchKeys, wholeFileKeys } = await runBatched(() => 'local');
+    expect(ranges).toEqual(['1-200', '201-400']);
+    expect(batchKeys).toEqual([
+      expect.stringMatching(/^ocr:v2:pdfbatch:local:/),
+      expect.stringMatching(/^ocr:v2:pdfbatch:local:/),
+    ]);
+    expect(result.engine).toBe('local');
+    expect(wholeFileKeys).toEqual([expect.stringMatching(/^ocr:v2:pdf:local:[0-9a-f]{40}:\d+:all$/)]);
+  });
+});
+
 describe('ocr 强制本机（裁定 6：知识库永远不走在线）', () => {
   it('请求带 engine=local 且跳过模式探测（零 /health）', async () => {
     const svc = await makeService('http://a:8100');
@@ -1044,6 +1090,45 @@ describe('ocr 在飞请求体字节预算（R-33：只作用于在线档批量�
     expect([ra.processedPages, rb.processedPages]).toEqual([1200, 1200]);
   });
 
+  it('budget queue is strictly first-in-first-out: a later, smaller waiter does not overtake the head', async () => {
+    // 预算 9.5 MB。三份 2.5 / 3 / 3.5 MB 的页数探测在飞（合计 9 MB，应答都扣着不放）；随后 4 MB 的排队
+    // （放不下），再来 2.25 MB 的。放行第一份后余 6.5 MB：队头 4 MB 放不下，2.25 MB 本身放得下——但队头
+    // 没放行，它不得插队；再放行一份后队头放得下 → 4 MB 的先发出，此时余量又不够 2.25 MB，它继续等
+    const svc = await makeService('http://a:8100', undefined, budgetEnv(9.5));
+    const ctl = mockModeFetch({ online: ONLINE_FULL, totalPages: 200 }); // 每份 200 页 = 1 批
+    const gate = gateByFileSize(ctl);
+    (global as any).fetch = ctl.fetch;
+    const MB = 1024 * 1024;
+    const [a, b, c, d, e] = [2.5, 3, 3.5, 4, 2.25].map((n) => Buffer.alloc(Math.round(n * MB), 7));
+    const size = (f: Buffer) => f.length;
+    const held = [svc.ocrPdf(a), svc.ocrPdf(b), svc.ocrPdf(c)];
+    await waitUntil(() => gate.sent().length === 3); // 三份页数探测都已发出（各占着额度，应答被扣）
+    const fourth = svc.ocrPdf(d);
+    const fifth = svc.ocrPdf(e);
+    await flush();
+    expect(gate.sent()).toEqual([a, b, c].map(size)); // 4 MB 与 2.25 MB 的探测都在排队：一个都没发出
+
+    gate.release(size(a));
+    await flush();
+    expect(gate.sent()).toEqual([a, b, c].map(size)); // 队头（4 MB）放不下：放得下的 2.25 MB 也不插队
+
+    gate.release(size(b));
+    await flush();
+    expect(gate.sent()).toEqual([a, b, c, d].map(size)); // 队头放得下了：4 MB 的探测发出；余量不够 2.25 MB，继续等
+
+    // 收尾：逐个放行直到五份计算全部结束（每次放行后有的计算会再为它的批请求排队，所以循环放行）
+    let settled = 0;
+    const track = (p: Promise<unknown>) => p.then(() => { settled += 1; });
+    const all = Promise.all([...held, fourth, fifth].map(track));
+    for (let i = 0; i < 200 && settled < 5; i++) {
+      [a, b, c, d, e].forEach((f) => gate.release(size(f)));
+      await flush();
+    }
+    await all;
+    expect(settled).toBe(5);
+    expect((svc as any).inflightBodyBytes).toBe(0);
+  });
+
   it('a batch waiting for the budget is not sent after cancel', async () => {
     // 6 批、池 4、预算 7 MB 只够 2 批在飞：另 2 个 worker 在等额度
     const svc = await makeService('http://a:8100', undefined, budgetEnv(7, { OCR_ONLINE_BATCH_CONCURRENCY: '4' }));
@@ -1201,6 +1286,35 @@ function holdRequests(ctl: ModeFetchCtl, pageRange: string): { release: () => vo
   });
   return { release: open, settled: () => done };
 }
+
+/** 在 mockModeFetch 外再包一层按文件大小开的闸门：每个 /ocr 请求照常发出（计入 records），只把它的**应答**
+ *  扣住，直到对这个大小调用 release——同一份文件的页数探测与各批请求都按上传体大小辨认。用来让几份计算
+ *  各自「占着额度不放」，再观察后到的谁被放行、谁还在排队。返回「已发出的各请求的文件大小」（发出顺序）。 */
+function gateByFileSize(ctl: ModeFetchCtl): { sent: () => number[]; release: (size: number) => void } {
+  const waiting = new Map<number, Array<() => void>>();
+  const sent: number[] = [];
+  const inner = ctl.fetch.getMockImplementation() as (url: string, init: any) => Promise<any>;
+  ctl.fetch.mockImplementation(async (url: string, init: any) => {
+    if (String(url).endsWith('/health')) return inner(url, init);
+    const size = ((init.body as FormData).get('file') as File).size;
+    sent.push(size);
+    const pending = inner(url, init);
+    pending.catch(() => undefined); // 扣住应答期间先挂上处理器，内层若拒绝不至于被记成未处理拒绝
+    await new Promise<void>((open) => {
+      const queue = waiting.get(size) ?? [];
+      queue.push(open);
+      waiting.set(size, queue);
+    });
+    return pending;
+  });
+  return {
+    sent: () => [...sent],
+    release: (size: number) => (waiting.get(size) ?? []).splice(0).forEach((open) => open()),
+  };
+}
+
+/** 让排队的微任务跑几轮（等额度、续跑都是微任务，不靠计时） */
+const flush = () => new Promise<void>((r) => setTimeout(r, 5));
 
 describe('ocr 并行池：某批最终失败即停止派发（R-34）', () => {
   it('a fatal batch failure stops the pool from dispatching further batches', async () => {

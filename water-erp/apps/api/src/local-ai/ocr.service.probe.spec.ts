@@ -1,7 +1,11 @@
 import { OcrService } from './ocr.service';
 
 function mkService(urls: string) {
-  return new OcrService({ get: () => urls } as any);
+  // 只对 OCR_SERVICE_URL 给副本地址串，其余键返回调用方传入的默认值（=「未设」）。此前每个旋钮都读到
+  // 地址串、各打一条「非法，回落默认」的 WARN——每次构造 13 条，是与断言无关的噪音
+  return new OcrService({
+    get: (key: string, def?: string) => (key === 'OCR_SERVICE_URL' ? urls : def),
+  } as any);
 }
 
 describe('OcrService.probeReplicas', () => {

@@ -227,6 +227,19 @@ describe('ocr.online 透传（2026-11-30 在线 OCR 档位）', () => {
     expect(r.components.ocr.online).toEqual({ enabled: true, level: 'degraded', concurrency: 8 });
   });
 
+  it('第一个可用副本没有 online 段（旧版服务）、后面的副本有 → 取到后面副本的 online 段', async () => {
+    const ocr = {
+      probeReplicas: async () => [
+        { url: 'http://a:8100', ok: true, latencyMs: 2 }, // 可用，但旧版服务没有 online 段
+        { url: 'http://b:8100', ok: false, latencyMs: 4, online: { enabled: true, level: 'full', concurrency: 12 } }, // 有段但不可用
+        { url: 'http://c:8100', ok: true, latencyMs: 6, online: { enabled: true, level: 'degraded', concurrency: 8 } },
+      ],
+    };
+    const r = await mkSvc({ ocr }).read();
+    expect(r.components.ocr).toMatchObject({ ok: true, upCount: 2, total: 3 });
+    expect(r.components.ocr.online).toEqual({ enabled: true, level: 'degraded', concurrency: 8 });
+  });
+
   it('无副本同时 ok 且带 online 段 → online 省略（不抛错）', async () => {
     const ocr = {
       probeReplicas: async () => [
