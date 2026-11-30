@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useCallback } from 'react';
-import { api, ApiError } from './api';
+import { api, ApiError, NETWORK_FAILURE_MESSAGE } from './api';
 import type { ChatResponse } from './types';
 
 interface UseChatRequestOptions {
@@ -88,10 +88,13 @@ export function useChatRequest(opts: UseChatRequestOptions): UseChatRequest {
 
           if (e instanceof ApiError && e.code === 'CANCELLED') return;
 
+          // 客户端抛出的都是 ApiError；走到这里的是意外值——提示只给中文，原值进控制台
+          // （此前把 String(e) 拼进提示，解析器原始报错会原样 toast 给访客）
+          if (!(e instanceof ApiError)) console.warn('[chat] 请求意外失败，原始值:', e);
           const apiError =
             e instanceof ApiError
               ? e
-              : new ApiError(0, 'NETWORK_ERROR', `网络请求失败: ${String(e)}`);
+              : new ApiError(0, 'NETWORK_ERROR', NETWORK_FAILURE_MESSAGE);
 
           setError(apiError);
           optsRef.current.onError?.(apiError);
