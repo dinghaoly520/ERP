@@ -576,13 +576,16 @@ async def _recognize_online(client: OnlineOcrClient, content: bytes, dpi: int, m
         layer_pages + [{"page": number, "text": text, "source": "ocr"} for number, (text, _) in final.items()],
         key=lambda entry: entry["page"])
     local_count = sum(1 for _, from_local in final.values() if from_local)
-    # engine：至少一页交给了在线端点、且没有任何一页的最终文本来自本机才是 deepseek——如实反映。
-    # API 据此把结果放进本机缓存桶；报 deepseek 会让混有本机输出的结果被后续在线调用当成纯在线结果命中。
-    engine = "deepseek" if pending and not local_count else "local"
+    online_count = len(final) - local_count
+    # engine 是 API 的缓存路由键（R-24）：API 按它落桶，知识库（强制本机）只读本机桶。至少一页的最终文本
+    # 来自在线端点就是 deepseek——在线页与本机页混合的批次也是（含「删废字的半页因本机没认出字而被保留」的页）；
+    # 混合批次若标 local，会落进本机桶，被之后的知识库请求当成纯本机产出命中。一页在线产出都没有才是 local
+    # （全是文字层页、在线页全部失败后被本机重做）。精确构成由下面汇总行的 online= / local= 给出。
+    engine = "deepseek" if online_count else "local"
     # 每个走在线的请求结束一行：只有计数与耗时，不记页文本、密钥、请求头
     logger.info(
         "[online-ocr] engine=%s level=%s pages=%d text_layer=%d online=%d local=%d repeat=%d remediated=%s elapsed=%.1fs",
-        engine, client.state.level, process_count, len(layer_pages), len(final) - local_count, local_count,
+        engine, client.state.level, process_count, len(layer_pages), online_count, local_count,
         sum(remediated.values()), _remediated_label(remediated), time.monotonic() - started)
     return JSONResponse(
         {

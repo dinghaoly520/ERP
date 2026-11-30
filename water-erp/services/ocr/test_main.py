@@ -438,7 +438,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(body, {"text": "", "page_count": 4, "processed_pages": 0, "pages": [], "engine": "local"})
 
     def test_all_text_layer_pages_answer_without_contacting_online(self):
-        # P 为空：不联系在线，直接拼响应；engine 仍是 local（没有任何一页交给在线）
+        # P 为空：不联系在线，直接拼响应；engine 仍是 local（没有任何在线产出）
         endpoint = FakeEndpoint()
         client = self.install_client(endpoint)
         with patch.object(main, "_run_ocr_batch", _forbid_local), \
@@ -543,11 +543,11 @@ class OnlineBranchTest(_OnlineTestCase):
             client = self.install_client(endpoint, shard_max_pages=1)
             client.state.record_failure("unavailable")  # 预置 degraded：这一批再 unavailable 就到 local
             local = _LocalOcr()
-            with patch.object(main, "_run_ocr_batch", local):
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
                 body = await self.ocr(marker_pdf(3))
-            return body, client, endpoint, local
+            return body, client, endpoint, local, logs
 
-        body, client, endpoint, local = self.run_async(scenario())
+        body, client, endpoint, local, logs = self.run_async(scenario())
         self.assertEqual(client.state.level, "local")
         # 已识别成功的页原样保留（不重做、不重复计费）：三份各只上传一次，没有补发
         self.assertEqual(sorted(endpoint.names()),
@@ -557,7 +557,33 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
                          [(1, "shard-0001-0001.pdf#p0", "ocr"), (2, "LOCAL-0", "ocr"),
                           (3, "shard-0003-0003.pdf#p0", "ocr")])
+        # 在线页与本机页混合的批次也是 deepseek（R-24：至少一页的最终文本来自在线）；构成由汇总行如实给出
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3))
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "local", "pages": "3", "text_layer": "0",
+            "online": "2", "local": "1", "repeat": "0", "remediated": "-"})
+
+    def test_batch_with_no_online_page_is_local(self):
+        # R-24 的另一半：端点不可用、在线页全部失败（第一轮 + 补发一轮）后被本机重做——没有任何在线产出
+        async def scenario():
+            down = raises(httpx.ConnectError("[Errno 111] Connection refused"))
+            endpoint = FakeEndpoint({"shard-0001-0003.pdf": down})
+            client = self.install_client(endpoint)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+                body = await self.ocr(marker_pdf(3))
+            return body, client, endpoint, local, logs
+
+        body, client, endpoint, local, logs = self.run_async(scenario())
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"] * 2, "第一轮 + 补发一轮")
+        self.assertEqual((client.state.level, main._online_requests), ("local", 0))
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页本机补识别)/3")])
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                         [(1, "LOCAL-0", "ocr"), (2, "LOCAL-1", "ocr"), (3, "LOCAL-2", "ocr")])
         self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "local", "level": "local", "pages": "3", "text_layer": "0",
+            "online": "0", "local": "3", "repeat": "0", "remediated": "-"})
 
     # ── 档位已是 local 与升档时机（R-14）───────────────────────────────────────────
 
@@ -727,7 +753,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/2")])
         self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
                          [(1, "LOCAL-0"), (2, "shard-0002-0002.pdf#p0")])
-        self.assertEqual(body["engine"], "local")
+        self.assertEqual(body["engine"], "deepseek")  # 第 1 页本机、第 2 页在线：混合批次也是 deepseek（R-24）
 
     def test_local_fill_in_is_chunked_like_the_local_path(self):
         # 第一轮与补发都连不上（连续两批 unavailable → local）：缺页就是整份文档。本机补识别与 _ocr_pdf 同一
@@ -750,7 +776,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertTrue(all(p["text"].startswith("LOCAL-") for p in body["pages"]), body["pages"])
         self.assertEqual((body["engine"], body["processed_pages"]), ("local", 5))
 
-    # ── 复读页补救与半页处置（R-11 / R-17 / R-19）────────────────────────────────
+    # ── 复读页补救与半页处置（R-11 / R-17 / R-24）────────────────────────────────
 
     def test_repeat_page_is_remediated_not_passed_down_raw(self):
         repeated = PREFIX + REPEAT_LOOP * 3
@@ -773,25 +799,41 @@ class OnlineBranchTest(_OnlineTestCase):
             "online": "2", "local": "0", "repeat": "1", "remediated": "rich_layout:1"})
         self.assertNotIn(PREFIX[:12], "\n".join(logs.output))
 
-    def _trimmed_half_page(self, local: _LocalOcr):
-        """两次重发都败、删废字得半页的布置：返回 (endpoint, 响应体, main 的 INFO 日志)。"""
+    def _trimmed_half_page(self, local: _LocalOcr, pages: int = 1):
+        """第 1 页两次重发都败、删废字得半页的布置（每页一份，第 2 页起在线成功）：返回 (endpoint, 响应体, main 的 INFO 日志)。"""
         endpoint = FakeEndpoint({
             "shard-0001-0001.pdf": reply_page(PREFIX + REPEAT_LOOP * 3, "length"),
             "page-0001.pdf": reply_page("…", "length"),
             "page-0001.png": reply_page("", "length"),
         })
-        self.install_client(endpoint)
+        self.install_client(endpoint, shard_max_pages=1)
         with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
-            body = self.run_async(self.ocr(marker_pdf(1)))
+            body = self.run_async(self.ocr(marker_pdf(pages)))
         return endpoint, body, logs
 
     def test_trimmed_half_page_is_replaced_by_local_full_page(self):
+        # 混合批次：第 1 页弃用半页、改用本机整页，第 2 页在线成功
         local = _LocalOcr()
-        endpoint, body, logs = self._trimmed_half_page(local)
+        endpoint, body, logs = self._trimmed_half_page(local, pages=2)
+        self.assertEqual(sorted(endpoint.names()), ["page-0001.pdf", "page-0001.png", "shard-0001-0001.pdf",
+                                                    "shard-0002-0002.pdf"], "主批两份各一次 + 复读页两次重发")
+        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/2")])
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                         [(1, "LOCAL-0", "ocr"), (2, "shard-0002-0002.pdf#p0", "ocr")])
+        self.assertEqual(body["engine"], "deepseek")  # 第 2 页的最终文本来自在线（R-24）
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
+            "online": "1", "local": "1", "repeat": "1", "remediated": "local:1"})
+
+    def test_discarded_half_page_does_not_count_as_online_output(self):
+        # 同上但整份文档只有这一页：半页被弃用，没有任何一页的最终文本来自在线 → local（R-24 的另一半）。
+        # 只有「因本机没认出字而被保留的半页」才算在线产出（见下一个用例）
+        local = _LocalOcr()
+        endpoint, body, logs = self._trimmed_half_page(local, pages=1)
         self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "page-0001.pdf", "page-0001.png"])
         self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/1")])
         self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]], [(1, "LOCAL-0", "ocr")])
-        self.assertEqual(body["engine"], "local")  # 本批有页由本机产出即报 local
+        self.assertEqual(body["engine"], "local")
         self.assertEqual(self.summary_counts(logs), {
             "engine": "local", "level": "full", "pages": "1", "text_layer": "0",
             "online": "0", "local": "1", "repeat": "1", "remediated": "local:1"})
@@ -822,9 +864,9 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf", "page-0002.pdf", "page-0002.png"])
         self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/2")], "只补这一页")
         self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "第一页"), (2, "LOCAL-0")])
-        self.assertEqual(body["engine"], "local")
+        self.assertEqual(body["engine"], "deepseek")  # 混合批次：第 1 页的最终文本来自在线（R-24）
         self.assertEqual(self.summary_counts(logs), {
-            "engine": "local", "level": "full", "pages": "2", "text_layer": "0",
+            "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
             "online": "1", "local": "1", "repeat": "1", "remediated": "local:1"})
 
     def test_no_remediation_once_tier_is_local(self):
