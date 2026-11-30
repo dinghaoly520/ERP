@@ -8,8 +8,9 @@ ArkWeb WebView 壳载入 `:3011` 移动驾驶舱——**零后端改动、零 We
 1. **DevEco Studio 26.x**（自带 SDK HarmonyOS 26.0.1 / API 26，hvigor 6.26+）打开本目录
    （独立工程，不在 pnpm workspace 内）
 2. 首次打开提示同步 hvigor/SDK → 允许
-3. `File > Project Structure > Signing Configs` 勾选 **Automatically generate signature**
-   （需登录华为账号；真机调试签名免费）
+3. `File > Project Structure`（快捷键 **⌘ ;**）→ 左栏 **Signing Configs**（在 Project 分类下）
+   勾选 **Automatically generate signature** → 弹 **Sign In** 登录华为开发者账号
+   → 选个人/团队 → OK 自动生成调试证书与 Profile（真机调试签名免费）
 4. 连接鸿蒙真机（或模拟器）→ Run
 
 > **工程结构要点（2026-11-25 DevEco 26 实测）**：新结构要求 `hvigor/hvigor-config.json5`
@@ -21,17 +22,17 @@ ArkWeb WebView 壳载入 `:3011` 移动驾驶舱——**零后端改动、零 We
 > `Settings > HarmonyOS SDK` 补装 5.0.0(12) 并把 `compatibleSdkVersion` 改回
 > `"5.0.0(12)"`（模拟器 26.0.1 不受影响）。
 
-## 上线前必改一处
+## 服务地址（APP_URL）
 
 `entry/src/main/ets/pages/Index.ets` 顶部：
 
 ```ts
-const APP_URL: string = 'http://192.168.1.10:3011';   // ← 改成目标地址
+const APP_URL: string = 'https://mobile-ssyc.scsfjt.com';   // 2026-11-30 已切生产
 ```
 
-- 联调：局域网 `http://<本机IP>:3011`（明文 http 仅限内网开发）
 - 生产：`https://mobile-ssyc.scsfjt.com`（**必须 https**——生产 cookie 恒 `Secure`，
   http 载入会丢登录态；上架 AppGallery 审核同样要求 https）
+- 联调：局域网 `http://<本机IP>:3011`（明文 http 仅限内网开发；需联调时临时改回此常量）
 
 ## 壳内已内置
 
