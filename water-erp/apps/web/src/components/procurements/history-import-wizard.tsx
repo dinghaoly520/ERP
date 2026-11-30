@@ -14,7 +14,7 @@ import {
   Check, ChevronLeft, ChevronRight, Eye, FolderOpen, Loader2, RefreshCw, Search, Undo2, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Modal, NeuSelect } from '@/components/workbench';
+import { Modal, NeuSelect, DatetimeInput } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
 import { FilePreviewPane } from '@/components/projects/file-preview-pane';
@@ -75,7 +75,7 @@ const EMPTY_FIELDS: FieldValues = {
 type FieldDef = {
   key: keyof FieldValues;
   label: string;
-  kind: 'text' | 'textarea' | 'date' | 'number' | 'select';
+  kind: 'text' | 'textarea' | 'date' | 'number' | 'select' | 'datetime';
   placeholder?: string;
 };
 
@@ -96,8 +96,8 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
   TENDER_DOCUMENT: [
     { key: 'evaluationMethod', label: '评审办法', kind: 'text' },
     // 开标时间（2026-11-30 用户要求）：招标文件载明，确认 03 时即可填写——与开标评标步
-    // 共用同一字段（写 PMI 行 bidOpeningTime），两处编辑同值
-    { key: 'bidOpeningTime', label: '开标时间', kind: 'text' },
+    // 共用同一字段（写 PMI 行 bidOpeningTime），两处编辑同值；时间选择器同项目管理
+    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
     { key: 'projectOverview', label: '项目概况', kind: 'textarea' },
   ],
   PUBLIC_ANNOUNCEMENT: [],
@@ -109,7 +109,7 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
     { key: 'expertInfo', label: '评审专家名单', kind: 'textarea', placeholder: '每行一位：姓名|公司|专业|职称|角色' },
   ],
   BID_EVALUATION: [
-    { key: 'bidOpeningTime', label: '开标时间', kind: 'text' },
+    { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
   ],
   AWARD_DECISION: [
     { key: 'awardedSupplier', label: '中标供应商', kind: 'text' },
@@ -596,6 +596,17 @@ export function HistoryImportWizard({
           rows={3}
           placeholder={def.placeholder}
           className={`${common} min-h-[72px] resize-y`}
+        />
+      );
+    }
+    if (def.kind === 'datetime') {
+      // 开标时间：与项目管理详情同款 DatetimeInput（Chrome 原生 datetime-local /
+      // Safari 增强，值契约 YYYY-MM-DDTHH:mm，2026-11-30 用户要求同设计）
+      return (
+        <DatetimeInput
+          value={String(value)}
+          onChange={(v) => setFields((p) => ({ ...p, [def.key]: v }))}
+          className={`${common} flex-1`}
         />
       );
     }

@@ -1881,7 +1881,7 @@ ${shortlist}
         '{"procurementTitle":"采购事项名称","procurementMethod":"六选一：谈判采购/竞价采购/直接采购/邀请招标/公开招标/询比采购",',
         '"procurementCategory":"采购类别","requesterName":"申请人","requesterDepartment":"申请部门",',
         '"budgetAmount":123456.78,"projectReason":"立项事由","supplierRequirements":"对供方的主要要求",',
-        '"initiationDate":"YYYY-MM-DD","bidOpeningTime":"开标时间","evaluationMethod":"评审办法",',
+        '"initiationDate":"YYYY-MM-DD","bidOpeningTime":"YYYY-MM-DDTHH:mm（如 2026-04-17T09:30）","evaluationMethod":"评审办法",',
         '"expertInfo":"每行一位专家：姓名|公司|专业|职称|角色","biddingUnits":"参与的供应商，顿号分隔",',
         '"invitedSuppliers":"受邀供应商，顿号分隔","awardedSupplier":"中标或成交供应商",',
         '"contractAmount":98765.43,"contractNumber":"合同编号","projectOverview":"项目概况",',
