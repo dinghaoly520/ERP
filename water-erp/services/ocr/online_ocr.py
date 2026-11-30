@@ -1,24 +1,37 @@
 """DeepSeek 专用 OCR 端点在线客户端（`/v1/tools/ocr`）与降级状态。
 
 本模块只负责两件事：与在线端点通信、记录端点健康。`/ocr` 在线分支、回落本机与
-复读页补救由 main.py 编排。
+复读页补救的调用由 main.py 编排。
 
 - 分片：每份 ≤ shard_max_mb MiB 且 ≤ shard_max_pages 页（split_shards 纯函数）。
 - 并发：按 DegradeState 当前档位放行——full→full_concurrency、degraded→degraded_concurrency、
   local→0（一份都不发）。每次取额度重读档位：降档后排队的份按新档位走，已在飞的不打断。
 - 单份总超时 240s（服务端上限 180s；客户端多等一会拿到确定结果）。
 - 失败分级：HTTP 429 → rate_limit（只降一档到 degraded）；传输错/超时/5xx/401/403 →
-  unavailable（降档）；其它 4xx（400 多余字段、413 超体积）与畸形 2xx → unavailable 但不计入降级。
+  unavailable（降档）；其它 4xx（400 多余字段、413 超体积）与畸形 2xx/缺页 2xx → unavailable 但不计入降级。
+- 降级按批记（R-9）：份内失败不记降级，recognize_pdf 在**批结束**时至多记一次——同批有多份
+  unavailable 记 unavailable，否则有 rate_limit 记 rate_limit。一次网络抖动让同批几份同时失败只是
+  「一批失败」；按份记会让一批之内连降两档直落 local。落到 local 的是「连续两批 unavailable」。
+- 升档：DegradeState.try_recover——冷却期满（距最近一次失败/升档 ≥ 生效冷却）且在飞清零才升一档；
+  升档后窗口内又失败退回原档重计时，连续 3 次升档失败生效冷却翻倍（5→10→20 分钟封顶）。
+- 复读页补救链 remediate_length_page：删废字 → rich_layout_recognition 单页重发 → 200 DPI PNG 单页重发
+  → 全败返回 None。补救请求走同一客户端/端点/两字段，限并发 3（主批 12 + 3 = 账号上限 15），
+  429/传输错只算本步失败：不抛、不记降级。
 - 所有请求走 httpx.AsyncClient(trust_env=False) 直连：dev 进程继承 shell 代理变量，不得走代理。
 """
 
 import asyncio
+import bisect
+import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Literal, Optional
 
 import httpx
 import pymupdf
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_FULL_CONCURRENCY = 12
 DEFAULT_DEGRADED_CONCURRENCY = 8
@@ -29,6 +42,15 @@ DEFAULT_SHARD_MAX_PAGES = 200
 SHARD_TIMEOUT_S = 240.0
 # 端点只收两个字段：purpose 与 file，多一个字段即 400
 OCR_PURPOSE = "text_recognition"
+# 复读页补救：版面识别重发的用途；PNG 重发渲染分辨率；补救请求并发上限（主批 12 + 3 = 账号上限 15）
+LAYOUT_PURPOSE = "rich_layout_recognition"
+REMEDIATE_PNG_DPI = 200
+REMEDIATE_MAX_CONCURRENCY = 3
+# 判定复读循环的最短片段长度：更短的重复（法条套话、表头）是正常文本，不作循环起点
+REPEAT_MIN_LEN = 64
+# 连续升档失败每满多少次把生效冷却翻倍一次；最多翻两倍（×4 封顶）
+BACKOFF_EVERY_N_FAILED_RECOVERIES = 3
+BACKOFF_MAX_DOUBLINGS = 2
 
 Level = Literal["full", "degraded", "local"]
 FailureKind = Literal["rate_limit", "unavailable"]
@@ -39,10 +61,18 @@ FailureKind = Literal["rate_limit", "unavailable"]
 class DegradeState:
     """在线端点健康档位（进程级共用：所有 /ocr 请求同一份——各持一份会出现 A 降了档 B 仍按 12 发）。
 
-    只降一档、同档幂等：
+    降档——只降一档、同档幂等：
     - rate_limit（HTTP 429）：full → degraded；degraded 不再降（服务是好的、只是忙）。
     - unavailable（传输错/超时/5xx/鉴权失败）：full → degraded → local；两次才回落本机（一次抖动不至于）。
     effective_concurrency：full→full_concurrency、degraded→degraded_concurrency、local→0（一份都不发）。
+
+    升档（try_recover）：距最近一次失败/升档 ≥ 生效冷却 **且** 在飞清零，才升一档（local→degraded→full）。
+    - 升档后窗口内又失败 = 这次升档失败：按上面的降档规则退回（rate_limit 撞 degraded 停在 degraded——
+      端点答了 429 就是活着），计时从这次失败重新起算，连续失败计数 +1。
+    - 连续升档失败每满 3 次生效冷却翻倍（5→10→20 分钟封顶），端点长时间不稳时不要每 5 分钟去撞一次。
+    - **计数与冷却的复位点 = 上一次升档安稳度过整个生效窗口**（期间无失败）。只在两处结算：
+      record_failure（窗口外到来的新失败）与 try_recover 的成功路径（干净窗口后的下一次升档）——
+      只有这两处能观察到「距升档已满窗口且期间无失败」；try_recover 返回 False 时一字不改。
     """
 
     def __init__(
@@ -56,8 +86,15 @@ class DegradeState:
         self.last_failure_at: Optional[float] = None
         self.last_recover_at: Optional[float] = None
         self.recover_ms = recover_ms
+        self.failed_recoveries = 0
         self.full_concurrency = max(1, int(full_concurrency))
         self.degraded_concurrency = max(1, int(degraded_concurrency))
+        if self.degraded_concurrency > self.full_concurrency:
+            # R-10：降档反而放宽上限，配置自相矛盾——构造即拒
+            raise ValueError(
+                f"degraded_concurrency={self.degraded_concurrency} 不得大于 "
+                f"full_concurrency={self.full_concurrency}（降档必须收紧并发）"
+            )
 
     def effective_concurrency(self) -> int:
         if self.level == "full":
@@ -66,9 +103,29 @@ class DegradeState:
             return self.degraded_concurrency
         return 0
 
+    def effective_recover_ms(self) -> int:
+        """生效冷却 = recover_ms × 2^min(连续升档失败 // 3, 2)：5 → 10 → 20 分钟封顶。基础 recover_ms 不动。"""
+        return self.recover_ms * (2 ** min(self.failed_recoveries // BACKOFF_EVERY_N_FAILED_RECOVERIES,
+                                           BACKOFF_MAX_DOUBLINGS))
+
+    def _has_failure_since_last_recovery(self) -> bool:
+        return self.last_recover_at is not None and self.last_failure_at is not None \
+            and self.last_failure_at > self.last_recover_at
+
+    def _settle_last_recovery_on_failure(self, now: float) -> None:
+        """一记失败到来时结算上一次升档：只有「升档后的第一记失败」才说明这次升档的成败。"""
+        if self.last_recover_at is None or self._has_failure_since_last_recovery():
+            return  # 没升过档 / 上一记失败已经结算过（成败已定）
+        if now - self.last_recover_at < self.effective_recover_ms():
+            self.failed_recoveries += 1  # 升档后窗口内又失败：这次升档失败
+        else:
+            self.failed_recoveries = 0  # 安稳度过整个窗口后才有失败：端点已稳，计数复位
+
     def record_failure(self, kind: FailureKind, now: Optional[float] = None) -> None:
-        """记一次失败：刷新 last_failure_at（不降档时也刷新——冷却从最近一次失败起算），再降一档。"""
-        self.last_failure_at = time.monotonic() if now is None else now
+        """记一次失败：先结算上一次升档的成败，刷新 last_failure_at（不降档时也刷新——冷却从最近一次失败起算），再降一档。"""
+        now = time.monotonic() if now is None else now
+        self._settle_last_recovery_on_failure(now)
+        self.last_failure_at = now
         if self.level == "local":
             return
         if self.level == "degraded":
@@ -85,12 +142,22 @@ class DegradeState:
         self.inflight = max(0, self.inflight - 1)
 
     def try_recover(self, now: float) -> bool:
-        """升档钩子——本任务恒返回 False、不改状态。
+        """升档：冷却期满且在飞清零 → 升一档、记下升档时刻，返回 True；否则返回 False、状态一字不改。
 
-        冷却期满 + 在飞清零的升档判定（含升档后窗口内再失败退回重计时、连续失败冷却翻倍）
-        由 Task 2 实现；Task 3 在每次取并发额度前调用。
+        Task 3 在每次取并发额度之前调用——那是唯一能观察到「在飞清零 + 冷却期满」的时机，不需要定时器。
+        「等当前任务结束」= 等进程内全部在飞上传清零（inflight == 0），不是等触发失败的那一份：
+        一份触发时同批其余份仍在按旧并发跑，只等那一份等于没等。
         """
-        return False
+        if self.level == "full" or self.inflight != 0:
+            return False
+        anchors = [t for t in (self.last_failure_at, self.last_recover_at) if t is not None]
+        if not anchors or now - max(anchors) < self.effective_recover_ms():
+            return False
+        if self.last_recover_at is not None and not self._has_failure_since_last_recovery():
+            self.failed_recoveries = 0  # 上一次升档后整个窗口无失败：端点已稳，计数复位（冷却随之回基础值）
+        self.level = "degraded" if self.level == "local" else "full"
+        self.last_recover_at = now
+        return True
 
 
 # ── 结果对象 ────────────────────────────────────────────────────────────────────
@@ -213,6 +280,39 @@ class _TierGate:
                 waiter.set_result(None)
 
 
+class _SlotGate:
+    """固定上限的在飞闸（复读页补救请求限并发 3）。
+
+    不用 asyncio.Semaphore：后者首次争用即绑定事件循环，客户端跨多个事件循环复用（单测多次 asyncio.run）
+    会报绑错循环——同 _TierGate，每次等待新建 Future、唤醒后重读在飞数。用法：async with gate: ...
+    """
+
+    def __init__(self, limit: int) -> None:
+        self.limit = max(1, int(limit))
+        self.inflight = 0
+        self._waiters: list[asyncio.Future] = []
+
+    async def __aenter__(self) -> "_SlotGate":
+        while self.inflight >= self.limit:
+            waiter = asyncio.get_running_loop().create_future()
+            self._waiters.append(waiter)
+            try:
+                await waiter
+            except asyncio.CancelledError:
+                if waiter in self._waiters:
+                    self._waiters.remove(waiter)
+                raise
+        self.inflight += 1
+        return self
+
+    async def __aexit__(self, *exc_info) -> None:
+        self.inflight -= 1
+        waiters, self._waiters = self._waiters, []
+        for waiter in waiters:  # 唤醒全部：各自重读在飞数，额度不够的再睡
+            if not waiter.done():
+                waiter.set_result(None)
+
+
 # ── 客户端 ──────────────────────────────────────────────────────────────────────
 
 class OnlineOcrClient:
@@ -246,6 +346,7 @@ class OnlineOcrClient:
             recover_ms=recover_ms,
         )
         self._gate = _TierGate(self.state)
+        self._remediate_gate = _SlotGate(REMEDIATE_MAX_CONCURRENCY)
         # 显式建传输层再注入：缺省 AsyncHTTPTransport(trust_env=False)；测试注入 MockTransport。
         # 两层都 trust_env=False：客户端层不读环境代理变量，传输层不读环境 CA 包——dev 进程继承 shell 代理，必须直连。
         self._transport = (
@@ -253,6 +354,19 @@ class OnlineOcrClient:
         )
         self._http = httpx.AsyncClient(
             transport=self._transport, trust_env=False, timeout=httpx.Timeout(self._timeout_s)
+        )
+
+    async def _post_ocr(self, purpose: str, filename: str, data: bytes, content_type: str) -> httpx.Response:
+        """POST 端点：multipart 恰好两个字段（purpose、file）+ Bearer 鉴权；超时抛 asyncio.TimeoutError、
+        传输错抛 httpx.HTTPError，由调用方归类。主批分片与复读页补救重发共用这一处，保证两条路径同形。"""
+        return await asyncio.wait_for(
+            self._http.post(
+                self._base_url,
+                data={"purpose": purpose},
+                files={"file": (filename, data, content_type)},
+                headers={"Authorization": f"Bearer {self._api_key}"},
+            ),
+            self._timeout_s,
         )
 
     async def aclose(self) -> None:
@@ -288,55 +402,69 @@ class OnlineOcrClient:
         )
         pages: list[dict] = []
         failed: list[dict] = []
+        degrade_kinds: set[str] = set()
+        unexpected: Optional[BaseException] = None
         for item in results:
             if isinstance(item, BaseException):
-                # 非预期异常（代码 bug）：不冒充「端点不可用」，原样上抛
-                raise item
-            shard_pages, shard_failed = item
+                # 非预期异常（代码 bug）：不冒充「端点不可用」，汇总完其余份的真实证据后原样上抛
+                if unexpected is None:
+                    unexpected = item
+                continue
+            shard_pages, shard_failed, degrade_kind = item
             pages.extend(shard_pages)
             failed.extend(shard_failed)
+            if degrade_kind is not None:
+                degrade_kinds.add(degrade_kind)
+        self._record_batch_failure(degrade_kinds)
+        if unexpected is not None:
+            raise unexpected
         pages.sort(key=lambda page: page["page"])  # 各份乱序返回，按文档页号归位
         return RecognizeResult(pages, failed)
 
-    async def _upload_shard(self, data: bytes, first: int, last: int) -> tuple[list[dict], list[dict]]:
-        # 取额度即计在飞（begin_upload）；额度为 0（local）时不发请求
+    def _record_batch_failure(self, degrade_kinds: set) -> None:
+        """R-9：降级按批记、批结束记、至多一次（unavailable 降得深，二者都有时记它）。
+
+        同批多份同时失败往往是一次网络抖动——按份记会让一批之内连降两档直落 local，再被 5 分钟冷却
+        锁在本机。其它 4xx/畸形 2xx/缺页 2xx/闸门拒发不在 degrade_kinds 里：不是端点不健康的证据。
+        """
+        if "unavailable" in degrade_kinds:
+            self.state.record_failure("unavailable")
+        elif "rate_limit" in degrade_kinds:
+            self.state.record_failure("rate_limit")
+
+    async def _upload_shard(self, data: bytes, first: int, last: int) -> tuple[list[dict], list[dict], Optional[str]]:
+        # 取额度即计在飞（begin_upload）；额度为 0（local）时不发请求——档位已 local，此失败不计入降级
         if not await self._gate.acquire():
-            return [], [_failure(first, last, "unavailable", "在线档位降为 local（回落本机），本份未发送")]
+            return [], [_failure(first, last, "unavailable", "在线档位降为 local（回落本机），本份未发送")], None
         try:
             return await self._send_shard(data, first, last)
         finally:
             self._gate.release()  # end_upload，并唤醒排队的份重读档位
 
-    async def _send_shard(self, data: bytes, first: int, last: int) -> tuple[list[dict], list[dict]]:
+    async def _send_shard(self, data: bytes, first: int, last: int) -> tuple[list[dict], list[dict], Optional[str]]:
+        """返回 (成功页, 失败条目, 计入降级的种类|None)。种类由 recognize_pdf 按批汇总后记一次（R-9）。"""
         filename = f"shard-{first:04d}-{last:04d}.pdf"
         try:
-            response = await asyncio.wait_for(
-                self._http.post(
-                    self._base_url,
-                    data={"purpose": OCR_PURPOSE},
-                    files={"file": (filename, data, "application/pdf")},
-                    headers={"Authorization": f"Bearer {self._api_key}"},
-                ),
-                self._timeout_s,
-            )
+            response = await self._post_ocr(OCR_PURPOSE, filename, data, "application/pdf")
         except asyncio.TimeoutError:
-            return [], self._degrade(first, last, "unavailable", f"单份上传超时（>{self._timeout_s:g}s）")
+            return self._endpoint_failure(first, last, "unavailable", f"单份上传超时（>{self._timeout_s:g}s）")
         except httpx.HTTPError as exc:
-            return [], self._degrade(first, last, "unavailable",
-                                     f"传输错误 {type(exc).__name__}: {exc}".rstrip())
+            return self._endpoint_failure(first, last, "unavailable",
+                                          f"传输错误 {type(exc).__name__}: {exc}".rstrip())
 
         status = response.status_code
         if status == 429:
             retry_after = response.headers.get("Retry-After")
             detail = _describe(response) + (f"（Retry-After={retry_after}）" if retry_after else "")
-            return [], self._degrade(first, last, "rate_limit", detail)
+            return self._endpoint_failure(first, last, "rate_limit", detail)
         if status in (401, 403) or status >= 500:
-            return [], self._degrade(first, last, "unavailable", _describe(response))
+            return self._endpoint_failure(first, last, "unavailable", _describe(response))
         if not 200 <= status < 300:
             # 其它 4xx（400 多了字段 / 413 份超体积 等）：请求本身有误，是调用方的 bug，
             # 不是「端点不可用」的证据——记失败但不计入降级。鉴权失败/5xx/传输错才计入。
-            return [], [_failure(first, last, "unavailable", _describe(response))]
-        return self._parse_response(response, first, last)
+            return [], [_failure(first, last, "unavailable", _describe(response))], None
+        pages, failed = self._parse_response(response, first, last)
+        return pages, failed, None
 
     def _parse_response(self, response: httpx.Response, first: int, last: int) -> tuple[list[dict], list[dict]]:
         try:
@@ -372,9 +500,9 @@ class OnlineOcrClient:
         ]
         return pages, failed
 
-    def _degrade(self, first: int, last: int, kind: str, detail: str) -> list[dict]:
-        self.state.record_failure(kind)
-        return [_failure(first, last, kind, detail)]
+    def _endpoint_failure(self, first: int, last: int, kind: str, detail: str) -> tuple[list[dict], list[dict], str]:
+        """端点不健康的证据（传输错/超时/429/5xx/鉴权失败）：带上种类返回，由 recognize_pdf 按批汇总记一次（R-9）。"""
+        return [], [_failure(first, last, kind, detail)], kind
 
 
 def _runs(indices: list[int]) -> list[tuple]:
@@ -392,3 +520,147 @@ def _describe(response: httpx.Response, limit: int = 200) -> str:
     """失败详情：状态码 + 响应体摘录（nginx/WAF 错误页、端点 JSON 错误均可见）。"""
     excerpt = " ".join(response.text.split())[:limit]
     return f"HTTP {response.status_code} {excerpt}".rstrip()
+
+
+# ── 复读页补救 ──────────────────────────────────────────────────────────────────
+#
+# 端点偶发对某页「复读」：同一段文字反复输出直到撞上输出上限（finish_reason=length）；原样重发无效，
+# 要换输入形态重试。补救链三步，任一步拿到「finish_reason=stop 且去空白后非空」即止；全败返回 None，
+# 调用方把这一页落本机引擎。
+
+
+def find_repeat_loop_start(text: str, min_len: int = REPEAT_MIN_LEN) -> Optional[int]:
+    """定位复读循环起点：返回最小的 c 使 text[c:c+L] == text[c+L:c+2L]（L ≥ min_len）；无则 None。纯函数。
+
+    text = 真实前缀 + 循环段 × N 时返回 len(前缀)。做法：先建 min_len 长 n-gram → 出现位置索引，
+    再按首现位置 c 升序找第二个出现处 q（q ≥ c + min_len），核对整段 text[c:c+L] == text[q:q+L]。
+    循环段本身短于 min_len 时（如 30 字一句反复），n-gram 跨周期仍能在 q = c + k×周期 处命中；
+    法条套话、表头这类短重复因不足 min_len 不算循环；同一段话隔开重复（非紧邻）整段核对不上。
+    """
+    n = len(text)
+    if n < 2 * min_len:
+        return None
+    index: dict[str, list[int]] = {}
+    for j in range(n - min_len + 1):
+        index.setdefault(text[j:j + min_len], []).append(j)
+    for c in range(n - 2 * min_len + 1):
+        positions = index[text[c:c + min_len]]
+        for q in positions[bisect.bisect_left(positions, c + min_len):]:
+            length = q - c
+            if text[c:c + length] == text[q:q + length]:
+                return c
+    return None
+
+
+def trim_repeat_loop(text: str, min_len: int = REPEAT_MIN_LEN) -> str:
+    """删废字：在循环起点截断、保留真实前缀；找不到循环原样返回。纯函数。"""
+    start = find_repeat_loop_start(text, min_len)
+    return text if start is None else text[:start]
+
+
+# rich_layout_recognition 输出的标注前缀：<｜ref｜>类型<｜/ref｜><｜box｜>坐标<｜/box｜>
+# （竖线是全角 ｜；正则逐位兼容半角 |）。先摘完整配对，再清残留的孤立标签（至少带一根竖线才算标记）。
+_LAYOUT_MARKUP_PAIR_RE = re.compile(r"<[|｜]ref[|｜]>[^<]*<[|｜]/ref[|｜]>\s*<[|｜]box[|｜]>[^<]*<[|｜]/box[|｜]>")
+_LAYOUT_MARKUP_TOKEN_RE = re.compile(r"<[|｜]/?(?:ref|box)[|｜]?>|<[|｜]?/?(?:ref|box)[|｜]>")
+
+
+def strip_layout_markup(text: str) -> str:
+    """去掉版面识别输出的 <｜ref｜>类型<｜/ref｜><｜box｜>坐标<｜/box｜> 标注，只留可见文字。纯函数。"""
+    return _LAYOUT_MARKUP_TOKEN_RE.sub("", _LAYOUT_MARKUP_PAIR_RE.sub("", text))
+
+
+def _render_page_png(page_pdf_bytes: bytes, dpi: int = REMEDIATE_PNG_DPI) -> bytes:
+    """单页 PDF 渲染为 PNG（缺省 200 DPI）。
+
+    同步 CPU 操作、在事件循环线程上执行（PyMuPDF 非线程安全，本服务全部 PyMuPDF 调用同一口径，见
+    recognize_pdf 内注）；单页一次约百毫秒级，且只在补救链末步触发。
+    """
+    doc = _open_pdf(page_pdf_bytes)
+    try:
+        if len(doc) == 0:
+            raise ValueError("PDF 无页面，无法渲染")
+        return doc[0].get_pixmap(dpi=dpi).tobytes("png")
+    finally:
+        doc.close()
+
+
+def _single_page_text(response: httpx.Response) -> Optional[tuple[str, Optional[str]]]:
+    """从单页上传的 2xx 响应取 (text, finish_reason)；响应畸形返回 None。"""
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    entries = payload.get("pages") if isinstance(payload, dict) else None
+    if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
+        return None
+    text = entries[0].get("text")
+    return ("" if text is None else text), entries[0].get("finish_reason")
+
+
+async def _remediate_resend(client: OnlineOcrClient, filename: str, data: bytes, content_type: str,
+                            purpose: str, page_no: int, step: str) -> Optional[str]:
+    """补救链一步重发：限并发 3。任何不成（429/传输错/超时/非 2xx/响应畸形/非 stop/无可见文字）都只算
+    本步失败、返回 None——不抛、不记降级（页级重试不是端点健康的独立证据）。成功返回可见文字。"""
+    try:
+        async with client._remediate_gate:
+            response = await client._post_ocr(purpose, filename, data, content_type)
+    except (asyncio.TimeoutError, httpx.HTTPError) as exc:
+        logger.info("remediate page=%s: %s resend failed (%s: %s)", page_no, step, type(exc).__name__,
+                    str(exc).rstrip() or "-")
+        return None
+    if not 200 <= response.status_code < 300:
+        logger.info("remediate page=%s: %s resend failed (%s)", page_no, step, _describe(response))
+        return None
+    parsed = _single_page_text(response)
+    if parsed is None:
+        logger.info("remediate page=%s: %s malformed response (%s)", page_no, step, _describe(response))
+        return None
+    text, finish_reason = parsed
+    if purpose == LAYOUT_PURPOSE:
+        text = strip_layout_markup(text)
+    # 实测版面端点会回 finish_reason=stop 却零字符：只看 finish_reason 不够
+    if finish_reason != "stop" or not text.strip():
+        logger.info("remediate page=%s: %s unusable (finish_reason=%s, %d chars)", page_no, step, finish_reason, len(text))
+        return None
+    return text
+
+
+async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, page_no: int, *,
+                                text: Optional[str] = None) -> Optional[dict]:
+    """复读页（finish_reason=length）补救链。
+
+    成功返回页条目 {page, text, finish_reason: "stop", remediation}（remediation ∈ trim / rich_layout / png，
+    说明这一页是怎么救回来的）；三步全败返回 None，调用方把这一页落本机引擎。
+
+    ① 删废字：调用方把端点原样返回的复读文本经 text 传入才有字可删——在循环起点截断、留真实前缀
+       （trim_repeat_loop）。注意删出来的前缀可能不完整（模型在读完页面前就开始复读），拿不到完整性
+       保证；因不发请求、零成本而排第一。
+    ② 版面识别单页重发（purpose=rich_layout_recognition，同一端点、同两字段）：输出带 <｜ref｜>/<｜box｜>
+       标注，去掉后取可见文字。
+    ③ 200 DPI PNG 单页重发（purpose=text_recognition，image/png）：换一种输入形态，复读常随之消失。
+    每步「成功」= 该步输出 finish_reason=stop 且去空白后非空。补救请求的 429/传输错只算本步失败，不记降级。
+    page_no 只用于日志与结果条目。
+    """
+    if text is not None:
+        trimmed = trim_repeat_loop(text)
+        if trimmed.strip():
+            logger.info("remediate page=%s: trimmed usable (%d -> %d chars)", page_no, len(text), len(trimmed))
+            return {"page": page_no, "text": trimmed, "finish_reason": "stop", "remediation": "trim"}
+    stem = f"page-{page_no:04d}"
+    recovered = await _remediate_resend(client, f"{stem}.pdf", page_pdf_bytes, "application/pdf",
+                                        LAYOUT_PURPOSE, page_no, "rich_layout")
+    if recovered is not None:
+        logger.info("remediate page=%s: rich_layout resend ok (%d chars)", page_no, len(recovered))
+        return {"page": page_no, "text": recovered, "finish_reason": "stop", "remediation": "rich_layout"}
+    try:
+        png = _render_page_png(page_pdf_bytes)
+    except Exception as exc:  # 渲染不出（页面损坏等）：链到此为止，交本机引擎；不吞取消（CancelledError 非 Exception）
+        logger.warning("remediate page=%s: PNG render failed (%s: %s), falling back to local",
+                       page_no, type(exc).__name__, exc)
+        return None
+    recovered = await _remediate_resend(client, f"{stem}.png", png, "image/png", OCR_PURPOSE, page_no, "png")
+    if recovered is not None:
+        logger.info("remediate page=%s: png resend ok (%d chars)", page_no, len(recovered))
+        return {"page": page_no, "text": recovered, "finish_reason": "stop", "remediation": "png"}
+    logger.warning("remediate page=%s: all steps failed, falling back to local", page_no)
+    return None

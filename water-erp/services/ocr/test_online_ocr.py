@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import re
 import sys
@@ -18,8 +19,24 @@ from online_ocr import (  # noqa: E402
     DEFAULT_RECOVER_MS,
     DegradeState,
     OnlineOcrClient,
+    REMEDIATE_MAX_CONCURRENCY,
+    REMEDIATE_PNG_DPI,
+    REPEAT_MIN_LEN,
+    find_repeat_loop_start,
+    remediate_length_page,
     split_shards,
+    strip_layout_markup,
+    trim_repeat_loop,
 )
+
+
+def setUpModule():
+    # 全目录跑时别的测试模块经 main.py 做了 basicConfig(INFO)：本模块每份请求/每步补救都打 INFO，会刷满输出
+    logging.getLogger("online_ocr").setLevel(logging.WARNING)
+
+
+def tearDownModule():
+    logging.getLogger("online_ocr").setLevel(logging.NOTSET)
 
 API_KEY = "sk-test-key"
 ENDPOINT = "https://ocr.example.invalid/v1/tools/ocr"
@@ -175,6 +192,39 @@ def failed_ranges(result) -> list:
     return [(f["first"], f["last"], f["kind"]) for f in result.failed]
 
 
+def spy_failures(client: OnlineOcrClient):
+    """包住 state.record_failure 计次（仍调用真实现）：R-9 断言「每批至多记一次」。"""
+    return patch.object(client.state, "record_failure", wraps=client.state.record_failure)
+
+
+def page_response(text: str, finish_reason: str) -> httpx.Response:
+    """单页上传的成功响应。"""
+    return httpx.Response(200, json={"page_count": 1, "pages": [{"index": 0, "text": text, "finish_reason": finish_reason}]})
+
+
+def reply_page(text: str, finish_reason: str):
+    """预设路由：回单页响应。"""
+    async def route(request, name):
+        return page_response(text, finish_reason)
+    return route
+
+
+async def run_remediate(endpoint: FakeEndpoint, page_no: int = 7, text=None, **client_kwargs):
+    """对一页文字 PDF 跑补救链；返回 (结果, client)。client 与调用同一事件循环。"""
+    client = make_client(endpoint, **client_kwargs)
+    try:
+        return await remediate_length_page(client, marker_pdf(1), page_no, text=text), client
+    finally:
+        await client.aclose()
+
+
+# 复读循环段：≥ 64 字的一段法条文本（测试断言其长度）
+REPEAT_LOOP = (
+    "第一章 总则 第一条 为规范招标投标活动，保护国家利益、社会公共利益和招标投标活动当事人的合法权益，"
+    "提高经济效益，保证项目质量，制定本法。第二条 在中华人民共和国境内进行招标投标活动，适用本法。"
+)
+
+
 # ── 分片 ────────────────────────────────────────────────────────────────────────
 
 class ShardSplitTest(unittest.TestCase):
@@ -302,18 +352,162 @@ class DegradeStateTest(unittest.TestCase):
         state.end_upload()  # finally 里多调一次不得为负
         self.assertEqual(state.inflight, 0)
 
-    def test_try_recover_is_a_stub_for_now(self):
-        # 冷却期满 + 在飞清零也不升档：升档判定（含退回重计时、连续失败翻倍）由 Task 2 实现
+    def test_degraded_concurrency_above_full_is_rejected(self):
+        # R-10：degraded > full 意味着降档反而放宽上限——构造即拒
+        with self.assertRaises(ValueError):
+            DegradeState(full_concurrency=4, degraded_concurrency=5)
+        with self.assertRaises(ValueError):
+            OnlineOcrClient(API_KEY, ENDPOINT, concurrency=4, degraded_concurrency=6)
+        DegradeState(full_concurrency=5, degraded_concurrency=5)  # 相等可以
+        DegradeState(full_concurrency=0, degraded_concurrency=0)  # 归一后 1/1
+
+    # ── 升档判定：冷却期满 且 在飞清零，一次只升一档 ─────────────────────────────
+
+    def test_recover_waits_for_cooldown_window(self):
+        state = DegradeState(recover_ms=1000)
+        state.record_failure("rate_limit", now=10.0)  # → degraded
+        before = (state.level, state.last_failure_at, state.last_recover_at, state.failed_recoveries)
+        self.assertFalse(state.try_recover(10.0 + 999))  # 差 1ms 未满窗口
+        self.assertEqual((state.level, state.last_failure_at, state.last_recover_at, state.failed_recoveries), before,
+                         "返回 False 时状态一字不改")
+        self.assertTrue(state.try_recover(10.0 + 1000))  # 恰满窗口即可升
+        self.assertEqual((state.level, state.effective_concurrency()), ("full", 12))
+        self.assertEqual(state.last_recover_at, 1010.0)
+
+    def test_recover_waits_for_inflight_uploads_to_drain(self):
+        # 「等当前任务结束」= 进程内全部在飞上传清零，不是等触发失败的那一份
         state = DegradeState(recover_ms=1000)
         state.record_failure("unavailable", now=10.0)
-        self.assertFalse(state.try_recover(10.0 + 10_000))
+        for _ in range(3):
+            state.begin_upload()
+        self.assertFalse(state.try_recover(10.0 + 5000))  # 冷却早已期满，但同批其余 3 份仍在飞
         self.assertEqual(state.level, "degraded")
+        for remaining in (2, 1):
+            state.end_upload()
+            self.assertEqual(state.inflight, remaining)
+            self.assertFalse(state.try_recover(10.0 + 6000 + remaining))
+            self.assertEqual(state.level, "degraded")
         self.assertIsNone(state.last_recover_at)
-        state.record_failure("unavailable", now=20.0)
-        self.assertFalse(state.try_recover(20.0 + 10_000))
+        state.end_upload()
+        self.assertTrue(state.try_recover(10.0 + 7000))
+        self.assertEqual(state.level, "full")
+
+    def test_recover_climbs_one_tier_at_a_time(self):
+        # 从「在线不可用」直接跳 12 路 = 拿 12 路去探一个刚挂掉的服务：分两步，各等一个完整窗口
+        state = DegradeState(recover_ms=1000)
+        state.record_failure("unavailable", now=0.0)
+        state.record_failure("unavailable", now=0.0)  # local
+        self.assertTrue(state.try_recover(1000.0))
+        self.assertEqual((state.level, state.effective_concurrency()), ("degraded", 8))
+        self.assertFalse(state.try_recover(1999.0))  # 距上次升档未满一个窗口
+        self.assertEqual(state.level, "degraded")
+        self.assertTrue(state.try_recover(2000.0))
+        self.assertEqual((state.level, state.effective_concurrency()), ("full", 12))
+        self.assertFalse(state.try_recover(99999.0))  # 已满档，无事可升
+        self.assertEqual(state.last_recover_at, 2000.0)
+
+    def test_failure_right_after_recovery_reverts_and_restarts_clock(self):
+        state = DegradeState(recover_ms=1000)
+        state.record_failure("rate_limit", now=0.0)  # degraded
+        self.assertTrue(state.try_recover(1000.0))  # full @1000
+        state.record_failure("rate_limit", now=1060.0)  # 升档后 1 分钟又 429 → 退回 degraded
+        self.assertEqual((state.level, state.effective_concurrency()), ("degraded", 8))
+        # 计时从这次失败重新起算：距升档已满窗口、距失败未满 → 不升
+        self.assertFalse(state.try_recover(2000.0))
+        self.assertTrue(state.try_recover(2060.0))
+        self.assertEqual(state.level, "full")
+
+    def test_unavailable_right_after_recovery_from_local_reverts_to_local(self):
+        state = DegradeState(recover_ms=1000)
+        state.record_failure("unavailable", now=0.0)
+        state.record_failure("unavailable", now=0.0)  # local
+        self.assertTrue(state.try_recover(1000.0))  # degraded
+        state.record_failure("unavailable", now=1030.0)  # 窗口内又 unavailable → 退回 local
         self.assertEqual(state.level, "local")
-        self.assertIsNone(state.last_recover_at)
-        self.assertIs(DegradeState().try_recover(0.0), False)
+        self.assertFalse(state.try_recover(2029.0))
+        self.assertTrue(state.try_recover(2030.0))
+        self.assertEqual(state.level, "degraded")
+
+    def test_rate_limit_right_after_recovery_from_local_stays_degraded(self):
+        # 「退回原档」撞上「429 永不落到 local」：端点答了 429 说明它活着、只是忙——停在 degraded
+        state = DegradeState(recover_ms=1000)
+        state.record_failure("unavailable", now=0.0)
+        state.record_failure("unavailable", now=0.0)  # local
+        self.assertTrue(state.try_recover(1000.0))  # degraded
+        state.record_failure("rate_limit", now=1030.0)
+        self.assertEqual((state.level, state.effective_concurrency()), ("degraded", 8))
+
+    def test_repeated_failed_recoveries_back_off(self):
+        # 连续 3 次「升档后窗口内又失败」→ 生效冷却 2×（10 分钟）；再 3 次 → 20 分钟封顶
+        state = DegradeState()
+        state.record_failure("unavailable", now=0.0)  # degraded @0
+        t = 0.0
+        expected = (300_000, 300_000, 600_000, 600_000, 600_000, 1_200_000)
+        for i in range(6):
+            t += state.effective_recover_ms()
+            self.assertTrue(state.try_recover(t), f"第 {i + 1} 次升档应成功")
+            self.assertEqual(state.level, "full")
+            state.record_failure("rate_limit", now=t + 30_000)  # 升档 30s 后又失败 → 退回 degraded
+            self.assertEqual(state.level, "degraded")
+            self.assertEqual(state.effective_recover_ms(), expected[i], f"第 {i + 1} 次升档失败后")
+            t += 30_000
+        # 封顶：第 7 次失败也不再翻倍；基础值不变
+        t += state.effective_recover_ms()
+        self.assertTrue(state.try_recover(t))
+        state.record_failure("rate_limit", now=t + 30_000)
+        self.assertEqual(state.effective_recover_ms(), 1_200_000)
+        self.assertEqual(state.recover_ms, 300_000)
+        # 生效冷却 20 分钟：19:59.999 不升、20:00 升
+        self.assertFalse(state.try_recover(t + 30_000 + 1_199_999))
+        self.assertTrue(state.try_recover(t + 30_000 + 1_200_000))
+
+    def test_counter_resets_when_a_recovery_survives_a_full_window(self):
+        # 升档后安稳度过整个窗口 = 端点已稳：连续失败计数与生效冷却回到初始（在下一记失败时结算）
+        state = DegradeState(recover_ms=1000)
+        state.record_failure("unavailable", now=0.0)
+        for i in range(3):
+            self.assertTrue(state.try_recover(i * 1030.0 + 1000.0))
+            state.record_failure("rate_limit", now=i * 1030.0 + 1030.0)  # 每次升档 30s 后又失败
+        self.assertEqual((state.failed_recoveries, state.effective_recover_ms()), (3, 2000))
+        self.assertTrue(state.try_recover(3 * 1030.0 + 2000.0))  # 窗口已翻倍，按 2000 等
+        self.assertFalse(state.try_recover(3 * 1030.0 + 2000.0 + 1999.0))  # 已 full：无事可升
+        state.record_failure("unavailable", now=3 * 1030.0 + 2000.0 + 5000.0)  # 5s 无事后的一次新失败
+        self.assertEqual((state.failed_recoveries, state.effective_recover_ms()), (0, 1000))
+        self.assertEqual(state.level, "degraded")
+        self.assertFalse(state.try_recover(3 * 1030.0 + 2000.0 + 5000.0 + 999.0))
+        self.assertTrue(state.try_recover(3 * 1030.0 + 2000.0 + 5000.0 + 1000.0))
+
+    def test_counter_resets_at_promotion_after_previous_recovery_survived(self):
+        # local→degraded 的升档安稳度过窗口后，下一次升 degraded→full 时计数已清零：
+        # 紧接着的失败是新账的第 1 次，不是旧账的第 4 次
+        state = DegradeState(recover_ms=1000)
+        state.record_failure("unavailable", now=0.0)
+        for i in range(3):
+            self.assertTrue(state.try_recover(i * 1030.0 + 1000.0))
+            state.record_failure("rate_limit", now=i * 1030.0 + 1030.0)
+        self.assertEqual(state.effective_recover_ms(), 2000)
+        state.record_failure("unavailable", now=3 * 1030.0 + 1031.0)  # degraded → local
+        self.assertTrue(state.try_recover(3 * 1030.0 + 1031.0 + 2000.0))  # local → degraded，计数未动（期间有过失败）
+        self.assertEqual(state.failed_recoveries, 3)
+        self.assertTrue(state.try_recover(3 * 1030.0 + 1031.0 + 4000.0))  # degraded → full：上一升档已安稳度过窗口
+        self.assertEqual(state.failed_recoveries, 0)
+        state.record_failure("rate_limit", now=3 * 1030.0 + 1031.0 + 4000.0 + 30.0)
+        self.assertEqual((state.failed_recoveries, state.effective_recover_ms()), (1, 1000))
+
+    def test_second_failure_without_intervening_recovery_is_not_another_failed_recovery(self):
+        # 升档后批 A 失败、还没来得及再升档批 B 又失败：B 不是「升档失败」，计数不涨
+        state = DegradeState(recover_ms=1000)
+        state.record_failure("unavailable", now=0.0)
+        self.assertTrue(state.try_recover(1000.0))
+        state.record_failure("unavailable", now=1030.0)  # 批 A：full → degraded
+        state.record_failure("unavailable", now=1040.0)  # 批 B：degraded → local
+        self.assertEqual((state.level, state.failed_recoveries), ("local", 1))
+
+    def test_full_tier_never_recovers_and_never_mutates(self):
+        state = DegradeState(recover_ms=1000)
+        self.assertFalse(state.try_recover(0.0))
+        self.assertFalse(state.try_recover(1e9))
+        self.assertEqual((state.level, state.last_recover_at, state.failed_recoveries), ("full", None, 0))
 
 
 # ── 在线客户端 ──────────────────────────────────────────────────────────────────
@@ -420,7 +614,7 @@ class OnlineClientTest(unittest.TestCase):
                 return await ok_from_upload(request, name)
 
             endpoint = FakeEndpoint({f"shard-000{i}-000{i}.pdf": hold for i in range(5)})
-            client = make_client(endpoint, concurrency=2, shard_max_pages=1)
+            client = make_client(endpoint, concurrency=2, degraded_concurrency=2, shard_max_pages=1)  # R-10：降档上限须 ≤ full
             try:
                 task = asyncio.create_task(client.recognize_pdf(marker_pdf(5)))
                 await wait_until(lambda: len(endpoint.requests) == 2)
@@ -590,52 +784,167 @@ class OnlineClientTest(unittest.TestCase):
         self.assertEqual(failed_ranges(result), [(10, 12, "unavailable")])
         self.assertIn("local", result.failed[0]["detail"])
 
+    # ── R-9：降级按批记、批结束记、至多一次 ───────────────────────────────────────
+
+    def _recognize_with_spy(self, routes: dict, pages: int, **client_kwargs):
+        """建客户端 + record_failure 间谍，识别 pages 页；返回 (client, result, spy)。"""
+        async def scenario():
+            endpoint = FakeEndpoint(routes)
+            client = make_client(endpoint, **client_kwargs)
+            with spy_failures(client) as record:
+                try:
+                    result = await client.recognize_pdf(marker_pdf(pages))
+                finally:
+                    await client.aclose()
+            return client, result, record
+
+        return asyncio.run(scenario())
+
+    def test_three_simultaneous_timeouts_in_one_batch_leave_level_degraded(self):
+        # 一次网络抖动让同批 3 份同时超时，只是「一批失败」：只降一档，不得批内直落 local
+        async def hang(request, name):
+            await asyncio.sleep(5)
+
+        client, result, record = self._recognize_with_spy(
+            {f"shard-000{i}-000{i}.pdf": hang for i in range(3)}, 3, shard_max_pages=1, timeout_s=0.05)
+        self.assertEqual(failed_ranges(result), [(i, i, "unavailable") for i in range(3)])
+        self.assertEqual((client.state.level, client.state.effective_concurrency()), ("degraded", 8))
+        record.assert_called_once_with("unavailable")
+        self.assertEqual(client.state.inflight, 0)
+
+    def test_batch_mixing_unavailable_and_rate_limit_records_unavailable_once(self):
+        client, result, record = self._recognize_with_spy(
+            {"shard-0000-0000.pdf": reply(429, text="busy"),
+             "shard-0001-0001.pdf": reply(503, text="down")}, 3, shard_max_pages=1)
+        self.assertEqual(failed_ranges(result), [(0, 0, "rate_limit"), (1, 1, "unavailable")])
+        self.assertEqual([p["page"] for p in result.pages], [2])
+        record.assert_called_once_with("unavailable")  # unavailable 降得深：二者都有时记它
+        self.assertEqual(client.state.level, "degraded")
+
+    def test_429_storm_in_one_batch_records_rate_limit_once(self):
+        client, result, record = self._recognize_with_spy(
+            {f"shard-{i:04d}-{i:04d}.pdf": reply(429, text="busy") for i in range(5)}, 5, shard_max_pages=1)
+        self.assertEqual(failed_ranges(result), [(i, i, "rate_limit") for i in range(5)])
+        record.assert_called_once_with("rate_limit")
+        self.assertEqual((client.state.level, client.state.effective_concurrency()), ("degraded", 8))
+
+    def test_batch_of_non_degradable_failures_records_nothing(self):
+        # 413（调用方的 bug）与畸形 2xx 同批：都不是端点不健康的证据，一次也不记
+        client, result, record = self._recognize_with_spy(
+            {"shard-0000-0000.pdf": reply(413, text="big"),
+             "shard-0001-0001.pdf": reply(200, text="<html>oops</html>")}, 2, shard_max_pages=1)
+        self.assertEqual(failed_ranges(result), [(0, 0, "unavailable"), (1, 1, "unavailable")])
+        record.assert_not_called()
+        self.assertEqual((client.state.level, client.state.last_failure_at), ("full", None))
+
+        # 2xx 缺页：端点有响应，同样不计入
+        pages = [{"index": 0, "text": "a", "finish_reason": "stop"}]
+        client, result, record = self._recognize_with_spy(
+            {"shard-0000-0001.pdf": reply_json({"page_count": 2, "pages": pages})}, 2)
+        self.assertEqual(failed_ranges(result), [(1, 1, "unavailable")])
+        record.assert_not_called()
+        self.assertEqual(client.state.level, "full")
+
+    def test_local_tier_rejections_do_not_record_failure(self):
+        # 入口已是 local：整段按一个区间报失败、一份都不发；档位已 local，没有可记的降级
+        async def scenario():
+            endpoint = FakeEndpoint()
+            client = make_client(endpoint, shard_max_pages=1)
+            client.state.record_failure("unavailable")
+            client.state.record_failure("unavailable")
+            with spy_failures(client) as record:
+                try:
+                    result = await client.recognize_pdf(marker_pdf(2))
+                finally:
+                    await client.aclose()
+            return endpoint, client, result, record
+
+        endpoint, client, result, record = asyncio.run(scenario())
+        self.assertEqual(endpoint.requests, [])
+        self.assertEqual(failed_ranges(result), [(0, 1, "unavailable")])
+        record.assert_not_called()
+        self.assertEqual(client.state.level, "local")
+
+    def test_two_consecutive_batches_with_unavailable_reach_local(self):
+        # R-9 净语义：落到 local 的是「连续两批 unavailable」，不是一批里的两份
+        async def scenario():
+            endpoint = FakeEndpoint({"shard-0000-0000.pdf": reply(500, text="boom")})
+            client = make_client(endpoint, shard_max_pages=1)
+            try:
+                await client.recognize_pdf(marker_pdf(1))
+                after_first = client.state.level
+                await client.recognize_pdf(marker_pdf(1))
+            finally:
+                await client.aclose()
+            return client, after_first
+
+        client, after_first = asyncio.run(scenario())
+        self.assertEqual(after_first, "degraded")
+        self.assertEqual(client.state.level, "local")
+
     def test_demotion_to_local_mid_batch_keeps_inflight_and_skips_queued(self):
+        # R-9：批内自己的失败要到批结束才记降级，批中降档只可能来自别处（别批上报）——
+        # 这里让第 0 份在飞时「另一批结束并上报 unavailable」，考的是闸门：排队的份按新档位走、在飞的不打断
         async def scenario():
             go = asyncio.Event()
+            holder = {}
 
             async def hold(request, name):
                 await go.wait()
                 return await ok_from_upload(request, name)
 
-            endpoint = FakeEndpoint({"shard-0000-0000.pdf": reply(500, text="boom"),
+            async def other_batch_reports_then_500(request, name):
+                holder["report"]("unavailable")  # 别批上报：degraded → local（走真方法，不经间谍）
+                return httpx.Response(500, text="boom")
+
+            endpoint = FakeEndpoint({"shard-0000-0000.pdf": other_batch_reports_then_500,
                                      "shard-0001-0001.pdf": hold})
             client = make_client(endpoint, concurrency=2, degraded_concurrency=2, shard_max_pages=1)
             client.state.record_failure("unavailable")  # 预置 degraded（上限 2）：第 0、1 份同时在飞，第 2 份排队
-            try:
-                task = asyncio.create_task(client.recognize_pdf(marker_pdf(3)))
-                await wait_until(lambda: client.state.level == "local")  # 第 0 份 500 → degraded → local
-                await asyncio.sleep(0.01)
-                self.assertEqual(endpoint.names(), ["shard-0000-0000.pdf", "shard-0001-0001.pdf"])
-                self.assertEqual(client.state.inflight, 1)
-                go.set()
-                result = await task
-            finally:
-                await client.aclose()
-            return endpoint, client, result
+            holder["report"] = client.state.record_failure
+            with spy_failures(client) as record:
+                try:
+                    task = asyncio.create_task(client.recognize_pdf(marker_pdf(3)))
+                    await wait_until(lambda: client.state.level == "local")  # 别批上报 → degraded → local
+                    await asyncio.sleep(0.01)
+                    self.assertEqual(endpoint.names(), ["shard-0000-0000.pdf", "shard-0001-0001.pdf"])
+                    self.assertEqual(client.state.inflight, 1)
+                    go.set()
+                    result = await task
+                finally:
+                    await client.aclose()
+            return endpoint, client, result, record
 
-        endpoint, client, result = asyncio.run(scenario())
+        endpoint, client, result, record = asyncio.run(scenario())
         self.assertEqual(endpoint.names(), ["shard-0000-0000.pdf", "shard-0001-0001.pdf"], "第 2 份不得发出")
         self.assertEqual([p["page"] for p in result.pages], [1], "降档时在飞的第 1 份不打断、结果保留")
         self.assertEqual(failed_ranges(result), [(0, 0, "unavailable"), (2, 2, "unavailable")])
         self.assertIn("500", result.failed[0]["detail"])
         self.assertIn("local", result.failed[1]["detail"])
         self.assertEqual(client.state.inflight, 0)
+        # 批结束只记第 0 份的 500 这一次；第 2 份的闸门拒发不另记
+        record.assert_called_once_with("unavailable")
 
     def test_demotion_to_degraded_applies_to_shards_not_yet_started(self):
         async def scenario():
             go = asyncio.Event()
+            holder = {}
 
             async def hold(request, name):
                 await go.wait()
                 return await ok_from_upload(request, name)
 
-            endpoint = FakeEndpoint({"shard-0000-0000.pdf": reply(500, text="boom"),
+            async def other_batch_reports_then_500(request, name):
+                holder["state"].record_failure("unavailable")  # 别批上报：full → degraded（此处上限 1）
+                return httpx.Response(500, text="boom")
+
+            endpoint = FakeEndpoint({"shard-0000-0000.pdf": other_batch_reports_then_500,
                                      "shard-0001-0001.pdf": hold})
             client = make_client(endpoint, concurrency=2, degraded_concurrency=1, shard_max_pages=1)
+            holder["state"] = client.state
             try:
                 task = asyncio.create_task(client.recognize_pdf(marker_pdf(3)))
-                await wait_until(lambda: client.state.level == "degraded")  # 第 0 份 500 → 降档（此处上限 1）
+                await wait_until(lambda: client.state.level == "degraded")
                 await asyncio.sleep(0.01)
                 self.assertEqual(endpoint.names(), ["shard-0000-0000.pdf", "shard-0001-0001.pdf"],
                                  "降档后上限 1、第 1 份在飞：第 2 份必须排队等待")
@@ -722,6 +1031,228 @@ class OnlineClientTest(unittest.TestCase):
         self.assertFalse(client._http.is_closed)
         asyncio.run(client.aclose())
         self.assertTrue(client._http.is_closed)
+
+
+# ── 复读页补救：纯函数 ───────────────────────────────────────────────────────────
+
+class RepeatTrimTest(unittest.TestCase):
+    # 前缀末字「宜」≠ 循环段末字「。」：两者的周期边界不重叠，截断点恰在前缀之后
+    PREFIX = "真实前缀：本项目为智慧水务平台建设，采购人系四川省水利发展集团有限公司，现委托代理机构组织采购事宜"
+
+    def test_prefix_plus_loop_three_times_trims_to_prefix(self):
+        text = self.PREFIX + REPEAT_LOOP * 3
+        self.assertGreaterEqual(len(REPEAT_LOOP), REPEAT_MIN_LEN)
+        self.assertEqual(find_repeat_loop_start(text), len(self.PREFIX))
+        self.assertEqual(trim_repeat_loop(text), self.PREFIX)
+
+    def test_prefix_tail_matching_loop_tail_is_cut_at_earliest_periodic_position(self):
+        # 前缀以「。」收尾、循环段也以「。」收尾：从前缀末字起的 64 字窗口在每两个循环段之间照样出现——
+        # 按规则「首个连续两次出现的片段」起点落在这里，前缀末字随循环段一起被截掉
+        prefix = self.PREFIX + "。"
+        self.assertEqual(find_repeat_loop_start(prefix + REPEAT_LOOP * 3), len(self.PREFIX))
+        self.assertEqual(trim_repeat_loop(prefix + REPEAT_LOOP * 3), self.PREFIX)
+
+    def test_text_without_loop_is_unchanged(self):
+        text = "".join(f"第{i}条 在中华人民共和国境内进行招标投标活动，适用本法，任何单位不得违法限制。" for i in range(1, 6))
+        self.assertGreater(len(text), 2 * REPEAT_MIN_LEN)
+        self.assertIsNone(find_repeat_loop_start(text))
+        self.assertEqual(trim_repeat_loop(text), text)
+
+    def test_empty_text_stays_empty(self):
+        self.assertEqual(trim_repeat_loop(""), "")
+        self.assertIsNone(find_repeat_loop_start(""))
+
+    def test_short_period_loop_is_still_detected(self):
+        # 循环段本身 < 64 字：按 ≥64 的窗口看仍是「连续两次出现」→ 在起点截断（前缀为空）
+        text = "第X条 投标人应当具备承担招标项目的能力。" * 20
+        self.assertEqual(trim_repeat_loop(text), "")
+
+    def test_short_phrase_repeated_in_genuine_text_is_not_a_loop(self):
+        # 法条套话反复出现但不足 64 字：正常文本，不截
+        text = "".join(f"第{i}条 在中华人民共和国境内进行招标投标活动，适用本法。" for i in range(1, 8))
+        self.assertEqual(trim_repeat_loop(text), text)
+
+    def test_loop_with_fewer_than_two_full_copies_is_not_cut(self):
+        text = REPEAT_LOOP + REPEAT_LOOP[:30]  # 一次完整 + 一小截：谈不上「连续两次出现」
+        self.assertEqual(trim_repeat_loop(text), text)
+
+
+class LayoutMarkupTest(unittest.TestCase):
+    def test_ref_box_prefixes_are_stripped_visible_text_kept(self):
+        text = ("<｜ref｜>text<｜/ref｜><｜box｜>(1,2),(3,4)<｜/box｜>你好\n"
+                "<｜ref｜>title<｜/ref｜><｜box｜>(5,6),(7,8)<｜/box｜>世界")
+        self.assertEqual(strip_layout_markup(text), "你好\n世界")
+
+    def test_ascii_bar_variant_and_stray_tokens_are_stripped(self):
+        text = "<|ref|>text<|/ref|><|box｜>(1,2),(3,4)<|/box｜>残留<｜ref｜>孤立"
+        self.assertEqual(strip_layout_markup(text), "残留孤立")
+
+    def test_plain_text_unchanged(self):
+        text = "第一条 为了规范招标投标活动。\n第二条 适用本法。"
+        self.assertEqual(strip_layout_markup(text), text)
+
+
+# ── 复读页补救链 ────────────────────────────────────────────────────────────────
+
+class RemediateTest(unittest.TestCase):
+    def test_trim_recovers_without_any_request(self):
+        prefix = RepeatTrimTest.PREFIX
+        endpoint = FakeEndpoint()
+        result, client = asyncio.run(run_remediate(endpoint, page_no=7, text=prefix + REPEAT_LOOP * 3))
+        self.assertEqual(result, {"page": 7, "text": prefix, "finish_reason": "stop", "remediation": "trim"})
+        self.assertEqual(endpoint.requests, [])
+
+    def test_no_loop_text_is_used_as_is(self):
+        text = "第一条 为了规范招标投标活动。第二条 本法适用于中华人民共和国境内的招标投标活动。第三条 任何单位和个人不得违法限制或者排斥本地区、本系统以外的法人参加投标。"
+        endpoint = FakeEndpoint()
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=text))
+        self.assertEqual(result, {"page": 7, "text": text, "finish_reason": "stop", "remediation": "trim"})
+        self.assertEqual(endpoint.requests, [])
+
+    def test_trim_to_empty_falls_through_to_rich_layout_resend(self):
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("版面重发结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=REPEAT_LOOP * 4))  # 纯循环、无前缀
+        self.assertEqual(result, {"page": 7, "text": "版面重发结果", "finish_reason": "stop", "remediation": "rich_layout"})
+        self.assertEqual(endpoint.names(), ["page-0007.pdf"])
+        parts = multipart_parts(endpoint.requests[0])
+        self.assertEqual(parts["purpose"], (None, None, b"rich_layout_recognition"))
+        self.assertEqual(parts["file"][1], "application/pdf")
+        self.assertEqual(page_markers(parts["file"][2]), ["MARK-0"])
+
+    def test_rich_layout_length_then_png_resend_recovers(self):
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
+                                 "page-0007.png": reply_page("图片重发结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7))  # 不带 text：无字可删，直接重发
+        self.assertEqual(result, {"page": 7, "text": "图片重发结果", "finish_reason": "stop", "remediation": "png"})
+        # 两次请求：同端点、同鉴权、恰好两个字段；第二次是 200 DPI 的 PNG 单页、用途回到 text_recognition
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"])
+        parts = [multipart_parts(r) for r in endpoint.requests]
+        for request, part in zip(endpoint.requests, parts):
+            self.assertEqual(str(request.url), ENDPOINT)
+            self.assertEqual(request.headers["authorization"], f"Bearer {API_KEY}")
+            self.assertEqual(set(part), {"purpose", "file"})
+        self.assertEqual([p["purpose"][2] for p in parts], [b"rich_layout_recognition", b"text_recognition"])
+        self.assertEqual([p["file"][1] for p in parts], ["application/pdf", "image/png"])
+        png = pymupdf.Pixmap(parts[1]["file"][2])  # 非法 PNG 在此抛错
+        self.assertEqual(png.n, 3)
+        source = pymupdf.open(stream=marker_pdf(1), filetype="pdf")  # 与源页尺寸对照：像素/点 ≈ dpi/72
+        try:
+            rect = source[0].rect
+        finally:
+            source.close()
+        self.assertAlmostEqual(png.width / rect.width, REMEDIATE_PNG_DPI / 72, delta=0.01)
+        self.assertAlmostEqual(png.height / rect.height, REMEDIATE_PNG_DPI / 72, delta=0.01)
+
+    def test_rich_layout_stop_with_zero_chars_is_not_recovered(self):
+        # 版面端点实测会回 finish_reason=stop 却零字符：只看 finish_reason 不够
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "stop"),
+                                 "page-0007.png": reply_page("图片结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
+        self.assertEqual(result["text"], "图片结果")
+        self.assertEqual(result["remediation"], "png")
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"])
+
+    def test_layout_markup_is_stripped_from_rich_layout_text(self):
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page(
+            "<｜ref｜>text<｜/ref｜><｜box｜>(1,2),(3,4)<｜/box｜>你好<｜ref｜>text<｜/ref｜><｜box｜>(5,6),(7,8)<｜/box｜>世界", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
+        self.assertEqual(result["text"], "你好世界")
+        self.assertEqual(result["remediation"], "rich_layout")
+        self.assertEqual(endpoint.names(), ["page-0007.pdf"])
+
+    def test_markup_only_layout_response_counts_as_empty(self):
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("<｜ref｜>text<｜/ref｜><｜box｜>(1,2),(3,4)<｜/box｜>", "stop"),
+                                 "page-0007.png": reply_page("图片结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
+        self.assertEqual((result["text"], result["remediation"]), ("图片结果", "png"))
+
+    def test_exhausted_returns_none(self):
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length"),
+                                 "page-0007.png": reply_page("", "length")})
+        with self.assertLogs("online_ocr", level="WARNING") as logs:
+            result, client = asyncio.run(run_remediate(endpoint, page_no=7))
+        self.assertIsNone(result)
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"])
+        self.assertEqual(client.state.level, "full")
+        self.assertTrue(any("all steps failed" in line and "page=7" in line for line in logs.output), logs.output)
+
+    def test_429_or_transport_error_in_remediation_moves_to_next_step(self):
+        failures = {
+            "429": reply(429, text="busy"),
+            "transport": raises(httpx.ConnectError("[Errno 111] Connection refused")),
+            "read_timeout": raises(httpx.ReadTimeout("read timed out")),
+        }
+        for label, failure in failures.items():
+            with self.subTest(step_failure=label):
+                endpoint = FakeEndpoint({"page-0007.pdf": failure,
+                                         "page-0007.png": reply_page("图片结果", "stop")})
+                result, client = asyncio.run(run_remediate(endpoint, page_no=7))
+                self.assertEqual((result["text"], result["remediation"]), ("图片结果", "png"))
+                self.assertEqual(client.state.level, "full")
+                self.assertIsNone(client.state.last_failure_at)  # 页级重试不是端点健康的独立证据
+
+    def test_every_step_failing_returns_none_without_raising_or_degrading(self):
+        async def scenario():
+            endpoint = FakeEndpoint({"page-0007.pdf": raises(httpx.ConnectError("refused")),
+                                     "page-0007.png": reply(429, text="busy")})
+            client = make_client(endpoint)
+            with spy_failures(client) as record, self.assertLogs("online_ocr", level="WARNING"):
+                try:
+                    result = await remediate_length_page(client, marker_pdf(1), 7)
+                finally:
+                    await client.aclose()
+            return result, client, record
+
+        result, client, record = asyncio.run(scenario())
+        self.assertIsNone(result)
+        record.assert_not_called()
+        self.assertEqual(client.state.level, "full")
+
+    def test_timeout_in_remediation_moves_to_next_step(self):
+        async def hang(request, name):
+            await asyncio.sleep(5)
+
+        endpoint = FakeEndpoint({"page-0007.pdf": hang, "page-0007.png": reply_page("图片结果", "stop")})
+        started = time.monotonic()
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, timeout_s=0.05))
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual(result["remediation"], "png")
+
+    def test_remediation_concurrency_capped_at_three(self):
+        # 补救请求限并发 3：不占主批 12 路的预算（账号上限 15）
+        self.assertEqual(REMEDIATE_MAX_CONCURRENCY, 3)
+        self.assertEqual(DEFAULT_FULL_CONCURRENCY + REMEDIATE_MAX_CONCURRENCY, 15)
+
+        async def scenario():
+            go = asyncio.Event()
+            inflight = {"now": 0, "max": 0}
+
+            async def hold(request, name):
+                inflight["now"] += 1
+                inflight["max"] = max(inflight["max"], inflight["now"])
+                await go.wait()
+                inflight["now"] -= 1
+                return page_response(name, "stop")
+
+            endpoint = FakeEndpoint({f"page-{i:04d}.pdf": hold for i in range(6)})
+            client = make_client(endpoint)
+            try:
+                tasks = [asyncio.create_task(remediate_length_page(client, marker_pdf(1), i)) for i in range(6)]
+                await wait_until(lambda: len(endpoint.requests) == 3)
+                await asyncio.sleep(0.01)  # 再让出几轮：第 4 份必须还在排队
+                self.assertEqual(len(endpoint.requests), 3)
+                go.set()
+                results = await asyncio.gather(*tasks)
+            finally:
+                await client.aclose()
+            return endpoint, results, inflight["max"], client.state.inflight
+
+        endpoint, results, peak, inflight = asyncio.run(scenario())
+        self.assertEqual(peak, 3)
+        self.assertEqual(len(endpoint.requests), 6)
+        self.assertEqual([r["remediation"] for r in results], ["rich_layout"] * 6)
+        self.assertEqual(sorted(r["page"] for r in results), list(range(6)))
+        self.assertEqual(inflight, 0, "补救请求不计入主批在飞数")
 
 
 if __name__ == "__main__":
