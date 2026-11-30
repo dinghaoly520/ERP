@@ -1065,3 +1065,130 @@ describe('ocr 在飞请求体字节预算（R-33：只作用于在线档批量�
     expect(localAcquire).not.toHaveBeenCalled();
   });
 });
+
+// ── R-34 某批最终失败 = 与取消同等的停止条件（补充裁决 §7.6：控制者 2026-12-01 采纳修复报告第 6 点）──
+
+/** 轮询到条件成立。真计时器；超时抛错，不让断言静默变成「等到了」 */
+async function waitUntil(cond: () => boolean, timeoutMs = 3000): Promise<void> {
+  const t0 = Date.now();
+  while (!cond()) {
+    if (Date.now() - t0 > timeoutMs) throw new Error('waitUntil 超时：条件始终未成立');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+const pageRangesSent = (ctl: ModeFetchCtl) =>
+  ctl.records.filter((r) => r.form.page_range).map((r) => r.form.page_range);
+
+/** 在 mockModeFetch/failRequests 外再包一层闸门：指定 page_range 的请求照常发出（计入 records、照常
+ *  成功或失败），只把它的**应答**扣住——闸门打开前这个请求一直在飞。「仍在飞」由测试自己掌握，不靠计时去凑。
+ *  返回放行函数与「该请求是否已落定」的读法。 */
+function holdRequests(ctl: ModeFetchCtl, pageRange: string): { release: () => void; settled: () => boolean } {
+  let open!: () => void;
+  const gate = new Promise<void>((r) => { open = r; });
+  let done = false;
+  const inner = ctl.fetch.getMockImplementation() as (url: string, init: any) => Promise<any>;
+  ctl.fetch.mockImplementation(async (url: string, init: any) => {
+    const held = formOf(init).page_range === pageRange;
+    const pending = inner(url, init);
+    pending.catch(() => undefined); // 扣住应答期间先挂上处理器，内层若拒绝不至于被记成未处理拒绝
+    if (held) await gate;
+    const res = await pending;
+    if (held) done = true;
+    return res;
+  });
+  return { release: open, settled: () => done };
+}
+
+describe('ocr 并行池：某批最终失败即停止派发（R-34）', () => {
+  it('a fatal batch failure stops the pool from dispatching further batches', async () => {
+    // 池 4、6 批、预算 7 MB 只够 2 批在飞：批 1 重试耗尽失败时批 2 仍挂起，worker 3/4 在等额度
+    const redis = makeRedisMock();
+    const svc = await makeService(
+      'http://a:8100',
+      redis,
+      budgetEnv(7, { OCR_ONLINE_BATCH_CONCURRENCY: '4', OCR_RETRY_DELAY_MS: '1' }),
+    );
+    const ctl = failRequests(
+      mockModeFetch({ online: ONLINE_FULL, totalPages: 1200 }),
+      (f) => f.page_range === '1-200', // 批 1 每次尝试都 500 → 3 次后重试耗尽
+    );
+    const batch2 = holdRequests(ctl, '201-400');
+    (global as any).fetch = ctl.fetch;
+    const swallowed: unknown[] = [];
+    const onUnhandled = (e: unknown) => swallowed.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    const progress: Array<[number, number]> = [];
+    try {
+      await expect(
+        svc.ocrPdf(file3Mb(13), 0, async (processed: number, total: number) => {
+          progress.push([processed, total]);
+        }),
+      ).rejects.toThrow(ServiceUnavailableException); // 整体以该批的错误拒绝
+      // 调用方立即拿到错误：没等在飞的批 2，它仍占着额度（在飞批不中断）
+      expect(batch2.settled()).toBe(false);
+      expect((svc as any).inflightBodyBytes).toBeGreaterThanOrEqual(3 * MB);
+      // 失败之后不再出现新的 /ocr 请求——等额度的 worker 3/4 被唤醒后也不发（6 批只发出过前 2 批）。
+      // 先后：批 1 第 1 次尝试 → 批 2 发出 → 批 1 第 2、3 次重试（重试要等真计时器，落在批 2 之后）
+      expect(pageRangesSent(ctl)).toEqual(['1-200', '201-400', '1-200', '1-200']);
+      // 失败之后没有再调用 onProgress：只有页数探测后那一次总数上报
+      expect(progress).toEqual([[0, 1200]]);
+      // 放行批 2：让它跑完——结果照常进缓存，本次计算丢弃；额度最终回到 0
+      batch2.release();
+      await waitUntil(() => (svc as any).inflightBodyBytes === 0);
+      expect(batch2.settled()).toBe(true);
+      expect((svc as any).inflightBodyWaiters).toHaveLength(0);
+      const cachedKeys: string[] = redis.set.mock.calls.map((c: any[]) => c[0]);
+      expect(cachedKeys).toContainEqual(expect.stringMatching(/^ocr:v2:pdfbatch:[a-z]+:[0-9a-f]{40}:200:201-400$/));
+      // 全部落定之后再核对一遍：没有新请求、没有新的进度上报、没有未处理拒绝
+      expect(pageRangesSent(ctl)).toEqual(['1-200', '201-400', '1-200', '1-200']);
+      expect(progress).toEqual([[0, 1200]]);
+      expect(swallowed).toEqual([]);
+      // 调用方重试：批 2 直接命中缓存，不再为它发请求；其余 5 批照常发出
+      const ctl2 = mockModeFetch({ online: ONLINE_FULL, totalPages: 1200 });
+      (global as any).fetch = ctl2.fetch;
+      const r = await svc.ocrPdf(file3Mb(13));
+      expect(pageRangesSent(ctl2)).toEqual(['1-200', '401-600', '601-800', '801-1000', '1001-1200']);
+      expect(r.processedPages).toBe(1200);
+      expect(r.text).toBe(pageOrderText(1200));
+      expect(swallowed).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('取消在先、随后某批最终失败：仍抛取消错误（先发生的说了算）', async () => {
+    // 池 2、3 批：批 1 完成 → 进度上报抛错取消；在飞的批 2 此后才重试耗尽
+    const svc = await makeService(
+      'http://a:8100',
+      undefined,
+      budgetEnv(1000, { OCR_ONLINE_BATCH_CONCURRENCY: '2', OCR_RETRY_DELAY_MS: '1' }),
+    );
+    const ctl = failRequests(
+      mockModeFetch({ online: ONLINE_FULL, totalPages: 600 }),
+      (f) => f.page_range === '201-400',
+    );
+    const batch2 = holdRequests(ctl, '201-400');
+    (global as any).fetch = ctl.fetch;
+    const swallowed: unknown[] = [];
+    const onUnhandled = (e: unknown) => swallowed.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      await expect(
+        svc.ocrPdf(file3Mb(14), 0, async (processed: number) => {
+          if (processed >= 200) {
+            // 取消即将记下（本回调抛错）后才放批 2 去失败；它的重试之间有真计时器，必然晚于这一轮微任务
+            batch2.release();
+            throw new Error('cancel first');
+          }
+        }),
+      ).rejects.toThrow('cancel first');
+      await waitUntil(() => (svc as any).inflightBodyBytes === 0);
+      // 批 2 确实失败过（3 次尝试都发出）；批 3 在取消之后从未派发
+      expect(pageRangesSent(ctl)).toEqual(['1-200', '201-400', '201-400', '201-400']);
+      expect(swallowed).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+});

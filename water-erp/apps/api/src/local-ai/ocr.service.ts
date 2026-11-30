@@ -361,6 +361,9 @@ export class OcrService {
    * 这样避免了每次都处理整个 PDF 文件
    *
    * dpi 不再由消费端指定——统一走服务端 OCR_DEFAULT_DPI（单一配置面，2026-11-05 裁定）
+   *
+   * 批量路径里某一批最终失败（重试耗尽）：停止派发其余批次，本方法立即以该错误拒绝；在飞的批次
+   * 不中断，跑完的结果照常进缓存（R-34）。协作式取消见 onProgress。
    */
   async ocrPdf(
     buffer: Buffer,
@@ -535,15 +538,18 @@ export class OcrService {
       `Batch OCR: PDF has ${totalPages} pages, will process ${effectivePages} pages in ${batches} batches (mode ${mode.mode}, pool ${poolSize})`,
     );
 
-    // 并行池（2026-11-30）：在线档多批并发；onProgress 抛错=协作式取消——立即停止派发新批、
-    // 在飞批结束后结果丢弃、整体以该错误拒绝；回调被 await，不留浮动 rejection（2026-11-09
-    // worker 进程崩溃实录）。任何一批最终失败 → 整体拒绝（与串行循环一致）。
+    // 并行池（2026-11-30）：在线档多批并发。两个停止条件共用一个标志 stopError，记先发生的那个（R-34）：
+    //  · 协作式取消——onProgress 抛错：立即停止派发新批、不再报进度；等在飞批结束后整体以该错误拒绝
+    //    （回调被 await，不留浮动 rejection——2026-11-09 worker 进程崩溃实录）；
+    //  · 某批最终失败（重试耗尽）：同样停止派发、不再报进度，但调用方**立即**收到该错误——在飞的批次
+    //    不中断，跑完的结果照常进缓存（调用方重试时直接命中），本次计算丢弃它们。此前其余 worker 不看
+    //    失败、把剩下的批次继续派完：调用方已拿到错误，这次计算却还在占额度、发请求。
     const results: Array<OcrResult | null> = new Array(batches).fill(null);
     let next = 0;
     let completedPages = 0;
-    let cancelError: unknown = null;
+    let stopError: unknown = null;
     const worker = async (): Promise<void> => {
-      while (next < batches && cancelError === null) {
+      while (next < batches && stopError === null) {
         const idx = next++;
         const startPage = idx * batchPages + 1;
         const endPage = Math.min((idx + 1) * batchPages, effectivePages);
@@ -551,37 +557,54 @@ export class OcrService {
 
         // 额度取在 worker 循环里（不进 ocrOnce 的 compute 闭包）：这一批连同它的几次重试占一份额度
         await guarded(async () => {
-          if (cancelError !== null) return; // 等额度期间已取消：不发请求，额度随 finally 归还
+          if (stopError !== null) return; // 等额度期间已停止：不发请求，额度随 finally 归还
 
           this.logger.log(
             `Batch ${idx + 1}/${batches}: extracting pages ${pageRange}`,
           );
 
-          const result = await this.ocrPdfBatchCached(
-            buffer,
-            endPage - startPage + 1,
-            pageRange,
-            idx + 1,
-            intent,
-            engine,
-            batchTimeout,
-            uploadBlob,
-          );
-          if (cancelError !== null) return; // 已取消：本批结果丢弃、不再报进度
+          let result: OcrResult;
+          try {
+            result = await this.ocrPdfBatchCached(
+              buffer,
+              endPage - startPage + 1,
+              pageRange,
+              idx + 1,
+              intent,
+              engine,
+              batchTimeout,
+              uploadBlob,
+            );
+          } catch (e) {
+            // 这一批重试耗尽：与取消同等的停止条件。只记第一个——失败与取消先后都发生时，抛先发生的那个
+            if (stopError === null) {
+              stopError = e;
+              this.logger.warn(
+                `Batch ${idx + 1}/${batches} failed for good: no further batches will be dispatched, ` +
+                  `in-flight batches finish and their results are discarded`,
+              );
+            }
+            throw e; // 这个 worker 到此为止；它的 promise 在下面的 Promise.all 里，不会成为未处理拒绝
+          }
+          if (stopError !== null) return; // 已停止：结果已进缓存，本次丢弃、不再报进度
 
           results[idx] = result;
           completedPages += result.processedPages;
           try {
             await onProgress?.(completedPages, effectivePages);
           } catch (e) {
-            cancelError = e;
+            if (stopError === null) stopError = e;
             return;
           }
         });
       }
     };
-    await Promise.all(Array.from({ length: poolSize }, () => worker()));
-    if (cancelError !== null) throw cancelError;
+    // 失败：那个 worker 一抛，Promise.all 立即拒绝 → 调用方立即拿到错误（其余 worker 在后台把在飞批跑完）。
+    // 取消：worker 不抛，等在飞批结束、Promise.all 兑现后在下一条语句抛。两条路径抛的都是 stopError。
+    await Promise.all(Array.from({ length: poolSize }, () => worker())).catch((e: unknown) => {
+      if (stopError === null) stopError = e; // 兜底：worker 里只有「某批最终失败」会抛，抛之前已经记下
+    });
+    if (stopError !== null) throw stopError;
 
     // 并行完成乱序 → 按页序归位拼装
     const allPages: Array<{ page: number; text: string }> = [];
