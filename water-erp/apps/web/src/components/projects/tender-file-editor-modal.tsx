@@ -7,6 +7,7 @@ import { useDraftAutosave, loadDraft, clearDraft } from '../../hooks/projects/us
 import { apiFetch } from '@/lib/api/api-fetch';
 import { api } from '@/lib/api';
 import { postJsonWithPending } from '@/lib/api/pm-pending';
+import { userFacingMessage } from '@water-erp/client';
 
 const API_BASE = '/api';
 
@@ -103,7 +104,7 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
         operatorName: v.createdBy?.displayName || v.createdBy?.username || '未知用户',
       })));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '历史加载失败');
+      toast.error(userFacingMessage(e, '历史加载失败'));
       setHistoryOpen(false);
     } finally { setHistoryLoading(false); }
   }, [projectId, attachmentId]);
@@ -184,7 +185,7 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
           });
         }
       })
-      .catch(e => toast.error(e instanceof Error ? e.message : '加载失败'))
+      .catch(e => toast.error(userFacingMessage(e, '加载失败')))
       .finally(() => setLoading(false));
   }, [isOpen, projectId, attachmentId]);
 
@@ -346,7 +347,7 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
       setReviewFileName(file.name);
       toast.success(`已导入审阅版：${file.name}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '导入失败');
+      toast.error(userFacingMessage(err, '导入失败'));
     } finally {
       setReviewImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -698,7 +699,7 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
       await onFileReplaced();
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '保存失败');
+      toast.error(userFacingMessage(e, '保存失败'));
     } finally { setSaving(false); }
   }, [projectId, attachmentId, onFileReplaced, onClose]);
 
@@ -786,7 +787,7 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
       setAiData(p => p ? { ...p, busy: false, polishedText: result.polished } : null); setEditorVersion(v => v + 1); setAiPhase('diff');
     } catch (e) {
       if (request.isStale()) return; // 已作废（含取消）：不提示
-      toast.error(e instanceof Error ? e.message : 'AI 修改失败'); setAiData(p => p ? { ...p, busy: false } : null);
+      toast.error(userFacingMessage(e, 'AI 修改失败')); setAiData(p => p ? { ...p, busy: false } : null);
     }
   }, [aiData, projectId, beginAiRequest]);
 

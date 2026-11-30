@@ -54,6 +54,7 @@ import {
   payloadFromEditor,
   type WorkArrangementEditorState as EditorState,
 } from "@/lib/work-arrangements/editor";
+import { userFacingMessage } from '@water-erp/client';
 
 export function WorkArrangementsPageChairman({
   initialProjectManagementItemId,
@@ -180,7 +181,7 @@ export function WorkArrangementsPageChairman({
         setDailyPlan(plan);
       } catch { /* 静默失败 */ }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "加载数据失败。");
+      setErrorMessage(userFacingMessage(error, "加载数据失败。"));
     }
   };
 
@@ -216,7 +217,7 @@ export function WorkArrangementsPageChairman({
       const items = await fetchWorkArrangements({});
       setAllItems(items);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "刷新任务失败。");
+      setErrorMessage(userFacingMessage(error, "刷新任务失败。"));
     }
   };
 
@@ -226,7 +227,7 @@ export function WorkArrangementsPageChairman({
       const plan = await refreshWorkArrangementDailyPlan();
       setDailyPlan(plan);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "刷新简报失败。");
+      setErrorMessage(userFacingMessage(error, "刷新简报失败。"));
     } finally {
       setRefreshingPlan(false);
     }
@@ -271,7 +272,7 @@ export function WorkArrangementsPageChairman({
       await refreshTasksOnly();
       await handleRefreshPlan();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "保存失败。");
+      setErrorMessage(userFacingMessage(error, "保存失败。"));
     } finally {
       setSaving(false);
     }
@@ -287,7 +288,7 @@ export function WorkArrangementsPageChairman({
       await refreshTasksOnly();
       await handleRefreshPlan();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "删除失败。");
+      setErrorMessage(userFacingMessage(error, "删除失败。"));
     } finally {
       setSaving(false);
     }
@@ -301,7 +302,7 @@ export function WorkArrangementsPageChairman({
       setNoteDraft("");
       await refreshTasksOnly();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "添加备注失败。");
+      setErrorMessage(userFacingMessage(error, "添加备注失败。"));
     } finally {
       setNoteSubmitting(false);
     }
@@ -320,7 +321,7 @@ export function WorkArrangementsPageChairman({
       });
       await refreshTasksOnly();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "更新状态失败。");
+      setErrorMessage(userFacingMessage(error, "更新状态失败。"));
     }
   };
 

@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { Ban, Loader2, CheckCircle2, AlertTriangle, ArrowRightLeft, Megaphone } from 'lucide-react';
 import { abortBidProject, archiveAll, getNonTenderDeal, registerNonTenderDeal, type NonTenderDealRecord } from '@/lib/api/bid';
 import { Modal, NeuSelect } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   bidProjectId: string;
@@ -59,7 +60,7 @@ export function AbortDialog({ bidProjectId, projectName, projectCode, isOpen, on
       setDeal(r);
       setDealFormOpen(false);
     } catch (e: unknown) {
-      setDealError(e instanceof Error ? e.message : '登记失败');
+      setDealError(userFacingMessage(e, '登记失败'));
     } finally {
       setDealBusy(false);
     }
@@ -81,7 +82,7 @@ export function AbortDialog({ bidProjectId, projectName, projectCode, isOpen, on
       setStep('done');
       onChanged();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '操作失败');
+      setError(userFacingMessage(e, '操作失败'));
       setStep('error');
     }
   };

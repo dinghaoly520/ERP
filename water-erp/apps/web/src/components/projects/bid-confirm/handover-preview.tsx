@@ -34,6 +34,7 @@ import {
   StickyNote,
   X,
 } from 'lucide-react';
+import { userFacingMessage } from '@water-erp/client';
 
 /* ── 包类型（宽松可选；权威见 api 端 generateHandover） ── */
 
@@ -992,7 +993,7 @@ export function HandoverPreview({ downloadUrl }: { downloadUrl: string }) {
           setPkg(j);
         })
         .catch((e) => {
-          setError(e instanceof Error ? e.message : '回流包获取失败');
+          setError(userFacingMessage(e, '回流包获取失败'));
         })
         .finally(() => {
           loadingRef.current = false;

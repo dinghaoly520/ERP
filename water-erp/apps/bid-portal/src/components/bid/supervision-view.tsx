@@ -15,6 +15,7 @@ import { getSupervisionAnnotations, upsertSupervisionAnnotation, deleteSupervisi
 import { Shield, AlertTriangle, Eye, Download, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { SEG_ACTIVE } from '@/components/bid/exchange-drawer';
+import { userFacingMessage } from '@water-erp/client';
 
 /** cgzxui 面板——无边框玻璃静态卡 + hairline 标题行 */
 function Panel({ title, children, className = '' }: { title?: string; children: React.ReactNode; className?: string }) {
@@ -110,7 +111,7 @@ export function SupervisionView({ projectId, project, liveLogs, anomalyEvents }:
       }
     } catch (e: any) {
       // L7：落库失败不再静默——乐观态回滚为服务端真值并提示（监督留痕可信度）
-      toast.error(`批注保存失败：${e?.message || '请稍后重试'}`);
+      toast.error(`批注保存失败：${userFacingMessage(e, '请稍后重试')}`);
       void loadAnnotations();
     }
   };

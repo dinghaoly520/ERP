@@ -13,6 +13,7 @@ import {
   createRound, closeRound, listRounds, publishRound, sealRound,
 } from '@/lib/api/bid';
 import type { BidProjectDetail } from '@/lib/types';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   bidProjectId: string;
@@ -79,7 +80,7 @@ export function RoundBlock({ bidProjectId, detail, onChanged }: Props) {
   const withBusy = async (fn: () => Promise<void>) => {
     setBusy(true);
     try { await fn(); await load(); onChanged(); }
-    catch (e: any) { toast.error(e?.message || '操作失败，请重试'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '操作失败，请重试')); }
     finally { setBusy(false); }
   };
 

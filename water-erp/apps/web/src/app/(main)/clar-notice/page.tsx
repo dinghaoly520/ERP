@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Save, MessageSquare, PhoneCall } from 'lucide-react';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { getClarificationNotice, updateClarificationNotice, getObjectionContact, updateObjectionContact } from '@/lib/api/system-config';
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 澄清说明文案编辑发布页。
@@ -27,7 +28,7 @@ export default function ClarificationNoticePage() {
         setContent(r.value || '');
         setObjectionContact(oc.value || '');
       } catch (e: any) {
-        toast.error(e?.message || '加载失败');
+        toast.error(userFacingMessage(e, '加载失败'));
       } finally {
         setLoading(false);
       }
@@ -48,7 +49,7 @@ export default function ClarificationNoticePage() {
         toast.error(`部分保存失败：${failed}（其余已保存）`);
       }
     } catch (e: any) {
-      toast.error(e?.message || '发布失败');
+      toast.error(userFacingMessage(e, '发布失败'));
     } finally {
       setSaving(false);
     }

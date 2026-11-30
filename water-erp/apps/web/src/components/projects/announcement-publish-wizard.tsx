@@ -65,6 +65,7 @@ import { FilePreviewPane } from './file-preview-pane';
 import { openingTimeFromSources, toDatetimeLocalValue as toDatetimeLocal, toDateInputValue as toDateInput } from '@/lib/tender-write/opening-time';
 import { tenderDraftStorageKey } from '@/lib/tender-write/storage';
 import { restoreSyncedDraft, createDraftPusher } from '@/lib/api/drafts';
+import { userFacingMessage } from '@water-erp/client';
 
 /** 各采购方式「采购文件编写草稿」中承载开标时间的字段键（localStorage tender-write 草稿段）
  *  INQUIRY_PURCHASE 2026-10-29 模板 v2 起与竞价对齐为 responseSubmissionTime（此处曾漏改，
@@ -1305,7 +1306,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       });
       setStep(3);
     } catch (e) {
-      toast.error((e as Error).message || '生成公告预览失败');
+      toast.error(userFacingMessage(e, '生成公告预览失败'));
     } finally {
       setBusy(false);
     }
@@ -1652,7 +1653,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       onPublished({ id });
       onClose();
     } catch (e) {
-      toast.error((e as Error).message || '发布失败');
+      toast.error(userFacingMessage(e, '发布失败'));
     } finally {
       setBusy(false);
     }

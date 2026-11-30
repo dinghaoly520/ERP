@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { ArrowRight, Smartphone } from 'lucide-react';
 import { api } from '@/lib/api';
 import { SigninCamera } from '@/components/signin-camera';
+import { userFacingMessage } from '@water-erp/client';
 
 function PairFlow() {
   const router = useRouter();
@@ -68,7 +69,7 @@ function PairFlow() {
         // 2026-11-18 用户裁定①：登记失败不再静默吞后跳走——照片已上传、登记被吞=再产孤儿资产
         // （本 bug 的边角路径）。留在原地给重试；放弃走「暂不拍摄」入口（skipped 如实留痕）。
         setPhotoBusy(false);
-        toast.error(e?.message || '留档照登记失败——照片已上传，请重试登记', {
+        toast.error(userFacingMessage(e, '留档照登记失败——照片已上传，请重试登记'), {
           duration: 10000,
           action: { label: '重试', onClick: () => void finish(payload) },
         });
@@ -83,7 +84,7 @@ function PairFlow() {
         const asset = await api.upload<{ id: string }>('/upload?category=expert_signin_photo', fd);
         await finish({ photoAssetId: asset.id, occlusion });
       } catch (e: any) {
-        toast.error(e?.message || '照片上传失败，可重试或跳过');
+        toast.error(userFacingMessage(e, '照片上传失败，可重试或跳过'));
         setPhotoBusy(false);
       }
     };
@@ -138,7 +139,7 @@ function PairFlow() {
         code === 'TICKET_INVALID' ? '配对码已过期或已使用——请回桌面端重新生成'
         : code === 'TICKET_STALE' ? '桌面会话已变化，配对码失效——请回桌面端重新生成'
         : code === 'TICKET_BURNED' ? '密码连续错误 3 次，配对码已作废——请回桌面端重新生成'
-        : e?.message || '配对失败',
+        : userFacingMessage(e, '配对失败'),
       );
     } finally {
       setBusy(false);

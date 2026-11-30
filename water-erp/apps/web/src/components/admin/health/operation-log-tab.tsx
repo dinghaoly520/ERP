@@ -12,6 +12,7 @@ import {
   buildOperationLogParams, portalNameOf, roleLabelOf, type OperationLogFilters,
 } from '@/lib/operation-log-view';
 import { OperationLogTableRow } from './operation-log-row';
+import { userFacingMessage } from '@water-erp/client';
 
 /* ═══════════════════════════════════════════════════════════════
    系统健康 · 操作日志 Tab（2026-10-30 自 /admin/operation-log 平移）
@@ -57,7 +58,7 @@ export function OperationLogTab({ active }: { active: boolean }) {
       setExpandedId(null);
     } catch (e) {
       if (rid !== loadReqIdRef.current) return;
-      setError((e as Error)?.message ?? '查询失败');
+      setError(userFacingMessage(e, '查询失败'));
     } finally {
       setLoading(false);
     }

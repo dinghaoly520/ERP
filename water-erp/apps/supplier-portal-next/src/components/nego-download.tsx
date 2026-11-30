@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { SpButton, SpDialog, SpInput } from "@/components/ui";
 import { fetchAuthedFile, saveBlob } from "@/lib/authed-file";
+import { userFacingMessage } from '@water-erp/client';
 
 export interface NegoFileEntry { url?: string; name?: string }
 export interface NegoFilesMeta { downloadMode?: string; files?: NegoFileEntry[] }
@@ -37,7 +38,7 @@ export async function downloadNegotiationFilesGated(meta: NegoFilesMeta, passwor
   } catch (e: unknown) {
     // 首个失败即中止：后续文件不再重试（密码错误/越权等场景整批停止）
     if (done > 0) toast.warning(`已下载 ${done} 个文件，余下因错误中止`);
-    toast.error(e instanceof Error ? e.message : "文件获取失败");
+    toast.error(userFacingMessage(e, "文件获取失败"));
   }
 }
 

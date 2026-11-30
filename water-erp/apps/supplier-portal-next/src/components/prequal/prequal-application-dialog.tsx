@@ -6,6 +6,7 @@ import { BadgeCheck, CheckCircle2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { prequalApi, type PrequalListItem } from "@/lib/api/prequal";
 import { SpButton, SpDialog, SpTextarea } from "@/components/ui";
+import { userFacingMessage } from '@water-erp/client';
 
 export function normalizeOptionalApplicationNote(note: string): string | undefined {
   return note.trim() || undefined;
@@ -54,7 +55,7 @@ export function PrequalApplicationDialog({
         toast.warning("申请已提交，列表刷新失败，请稍后重试");
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "申请提交失败，请稍后重试");
+      setError(userFacingMessage(reason, "申请提交失败，请稍后重试"));
     } finally {
       setSubmitting(false);
     }

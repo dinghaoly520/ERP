@@ -10,6 +10,7 @@ import { SASAC_UNITS } from '@/lib/data/sasac-units';
 import { rankCompaniesBySimilarity } from '@/lib/company-name-similarity';
 import { Workbook } from 'exceljs';
 import { Download, Upload, Loader2, Eye, ChevronDown } from 'lucide-react';
+import { userFacingMessage } from '@water-erp/client';
 
 const CSV_HEADERS = ['姓名', '专业领域', '职称', '执业资格', '工作单位', '所属部门', '联系电话', '电子邮箱', '身份证号', '民族', '学历', '执业资格证号', '备注'];
 // 示例行与表头逐列对齐（账号/密码列删除后的存量行曾多两个旧值，整行左错位）
@@ -338,12 +339,12 @@ export function ExpertCsvActions({ onImported }: ExpertCsvActionsProps) {
             toast.success(`已启用 ${r.enabled} 位专家（审核入库）`);
             onImported?.();
           } catch (e: any) {
-            toast.error(e?.message || '一键启用失败，可在专家库中逐个审核入库');
+            toast.error(userFacingMessage(e, '一键启用失败，可在专家库中逐个审核入库'));
           }
         }
       }
     } catch (err: any) {
-      toast.error(err?.message || '导入失败');
+      toast.error(userFacingMessage(err, '导入失败'));
     }
     done();
   };

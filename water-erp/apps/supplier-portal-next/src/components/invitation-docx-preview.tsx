@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Loader2, TriangleAlert } from "lucide-react";
 import { fetchAuthedFile, downloadAuthedFile } from "@/lib/authed-file";
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 采购邀请书 DOCX 在线预览（移植 :3005 stage-file-list 的 docx-preview 模式）。
@@ -47,7 +48,7 @@ export function InvitationDocxPreview({ url, fileName }: { url: string; fileName
         }
         if (!cancelled) setLoading(false);
       } catch (e: any) {
-        if (!cancelled) { setError(e?.message || "预览加载失败"); setLoading(false); }
+        if (!cancelled) { setError(userFacingMessage(e, "预览加载失败")); setLoading(false); }
       }
     })();
     return () => { cancelled = true; };

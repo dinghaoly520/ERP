@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/m/skeleton";
 import { PullIndicator } from "@/components/m/pull-indicator";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { readSavedFilters, saveFilters } from "@/lib/filter-store";
+import { userFacingMessage } from '@water-erp/client';
 
 /* ── 阶段元数据（移植自 web progress-content STAGE_META——oklch 阶段色令牌）── */
 
@@ -234,7 +235,7 @@ export default function ProgressPage() {
         if (active) setStats(s);
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "加载进度统计失败");
+        if (active) setError(userFacingMessage(err, "加载进度统计失败"));
       })
       .finally(() => {
         if (active) setLoading(false);

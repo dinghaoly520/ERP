@@ -8,6 +8,7 @@ import { CATEGORY_COLOR, CATEGORY_LABEL, isPassFailCategory } from '@water-erp/s
 import { api } from '@/lib/api';
 import { buildReqToPointIndex } from '@/lib/requirement-dispute-link';
 import { PointChecklistScoring, type PointDecisionValue } from '@/components/evaluate/point-checklist-scoring';
+import { userFacingMessage } from '@water-erp/client';
 
 /** 桌面端评分条目态（与 @/lib/score-validation 的 ScoreEntry 对齐，只取 panel 需要的字段） */
 type ScoreVal = { score: number; reason: string; passed?: boolean; points?: Record<string, PointDecisionValue> };
@@ -147,7 +148,7 @@ export function RequirementComparePanel({
       const prefer = docs.find((d) => (d.originalName ?? d.name).includes('技术')) ?? docs[0];
       setManualDocUrl(prefer.downloadUrl);
     } catch (e: any) {
-      toast.error(e?.message || '投标文件读取失败，请稍后重试');
+      toast.error(userFacingMessage(e, '投标文件读取失败，请稍后重试'));
     } finally {
       setManualLoading(false);
     }
@@ -230,7 +231,7 @@ export function RequirementComparePanel({
       setLocal((cur) => ({ ...cur, [item.id]: prevReview }));
       // EXP-P1-01（2026-09-29 审查修复）：本门户 lib/api.ts 并无「全局 toast 拦截器」——
       // 静默回滚=保存失败无声无息，就地报错并保持 touched 促使重同步
-      toast.error(e?.message || '标注保存失败，已恢复原状');
+      toast.error(userFacingMessage(e, '标注保存失败，已恢复原状'));
     }
   };
 
@@ -256,7 +257,7 @@ export function RequirementComparePanel({
     } catch (e: any) {
       // EXP-P1-01：此前 catch 静默——本地保留新值、服务端无值、touchedRef 阻止回同步，
       // 刷新后备注无声消失（异议备注是打分理由「插入异议」与报告披露的数据源）
-      toast.error(e?.message || '备注保存失败，请重试');
+      toast.error(userFacingMessage(e, '备注保存失败，请重试'));
       touchedRef.current.add(item.id);
     }
   };

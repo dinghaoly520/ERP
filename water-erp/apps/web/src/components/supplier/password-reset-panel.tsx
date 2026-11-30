@@ -10,6 +10,7 @@ import {
   rejectSupplierPasswordReset,
   type SupplierPasswordResetRequest,
 } from '@/lib/api/supplier';
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 供应商密码重置审批（2026-09-03）：供应商门户「忘记密码」提交的重置申请在此审批
@@ -39,7 +40,7 @@ export function SupplierPasswordResetPanel() {
       toast.success(`已通过 ${row.requestedUsername} 的密码重置`);
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '审批失败，请稍后重试');
+      toast.error(userFacingMessage(e, '审批失败，请稍后重试'));
     } finally {
       setBusyId(null);
     }
@@ -55,7 +56,7 @@ export function SupplierPasswordResetPanel() {
       setRejectNote('');
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '操作失败，请稍后重试');
+      toast.error(userFacingMessage(e, '操作失败，请稍后重试'));
     } finally {
       setBusyId(null);
     }

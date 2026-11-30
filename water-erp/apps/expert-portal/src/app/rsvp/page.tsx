@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import './rsvp.css';
+import { userFacingMessage } from '@water-erp/client';
 
 const fmt = (iso: string) => iso ? new Date(iso).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -39,7 +40,7 @@ function ExpertRsvpPage() {
       const res = await fetch(`/api/expert/rsvp/verify?t=${encodeURIComponent(token)}`);
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e?.error || '链接无效'); }
       setView(await res.json()); setPhase('ready');
-    } catch (e: any) { setPhase('invalid'); setErrMsg(e instanceof TypeError ? '网络异常，请稍后重试' : e?.message || '加载失败'); }
+    } catch (e: any) { setPhase('invalid'); setErrMsg(e instanceof TypeError ? '网络异常，请稍后重试' : userFacingMessage(e, '加载失败')); }
   }, [token]);
   useEffect(() => { load(); }, [load]);
 
@@ -50,7 +51,7 @@ function ExpertRsvpPage() {
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e?.error || '操作失败'); }
       await load();
     } catch (e: any) {
-      setActionError(e instanceof TypeError ? '网络异常，请稍后重试' : e?.message || '操作失败');
+      setActionError(e instanceof TypeError ? '网络异常，请稍后重试' : userFacingMessage(e, '操作失败'));
     }
     setBusy(false);
   };

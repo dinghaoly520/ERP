@@ -54,6 +54,7 @@ import { getSupplierList } from "@/lib/api/supplier";
 import { confirmDialog } from "@/components/catalog/confirm-dialog";
 import { tenderDraftStorageKey } from "@/lib/tender-write/storage";
 import { DatetimeInput } from "@/components/workbench/datetime-input";
+import { userFacingMessage } from '@water-erp/client';
 
 function downloadBlobFile(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -1092,7 +1093,7 @@ export function AnnouncementDialog({
         context: { generatedAt: new Date().toISOString(), prompt: aiPrompt },
       });
     } catch (error) {
-      setAiError(error instanceof Error ? error.message : "AI生成失败，请稍后重试");
+      setAiError(userFacingMessage(error, "AI生成失败，请稍后重试"));
       setTimeout(() => setAiError(null), 5000);
     } finally {
       setGeneratingStates((prev) => ({ ...prev, [fieldKey]: false }));
@@ -1378,7 +1379,7 @@ export function AnnouncementDialog({
       );
     } catch (e) {
       if (!mountedRef.current) return; // 弹窗已关：不提示
-      toast.error(e instanceof Error ? e.message : '核对失败');
+      toast.error(userFacingMessage(e, '核对失败'));
     } finally {
       setSupplierChecking(false);
     }
@@ -1483,7 +1484,7 @@ export function AnnouncementDialog({
       setSuccessMessage(`已导入 ${bidders.length} 家投标单位。`);
       setTimeout(() => setSuccessMessage(null), 2000);
     } catch (error) {
-      setAiError(error instanceof Error ? error.message : "导入失败，请稍后重试。");
+      setAiError(userFacingMessage(error, "导入失败，请稍后重试。"));
       setTimeout(() => setAiError(null), 5000);
     } finally {
       setImportingBidders(false);
@@ -1516,7 +1517,7 @@ export function AnnouncementDialog({
       }
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "导出失败，请稍后重试。",
+        userFacingMessage(error, "导出失败，请稍后重试。"),
       );
     } finally {
       setExporting(false);

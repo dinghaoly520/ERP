@@ -14,6 +14,7 @@ import { FeedbackBanner, FEEDBACK_AUTOHIDE_MS } from './shared';
 import { useConfirm } from '@/components/use-confirm';
 import type { BidProjectDetail } from '@/lib/types';
 import { NeuSelect } from '@/components/neu-select';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   bidProjectId: string;
@@ -109,7 +110,7 @@ export function DisputeBlock({ bidProjectId, detail, onChanged, refreshSignal }:
       setResponseById((prev) => { const n = { ...prev }; delete n[disputeId]; return n; });
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '裁决失败', 'err');
+      showToast(userFacingMessage(e, '裁决失败'), 'err');
     } finally {
       setBusyId(null);
     }
@@ -133,7 +134,7 @@ export function DisputeBlock({ bidProjectId, detail, onChanged, refreshSignal }:
       showToast('已流标');
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '流标失败', 'err');
+      showToast(userFacingMessage(e, '流标失败'), 'err');
     } finally {
       setBusyId(null);
     }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useRouter, useParams } from 'next/navigation';
-import { api, ApiError, listMemos, getExpertCert, bindExpertCert, getExpertEsignPayload, submitExpertEsign } from '@/lib/api';
+import { api, listMemos, getExpertCert, bindExpertCert, getExpertEsignPayload, submitExpertEsign } from '@/lib/api';
 import { toast } from 'sonner';
 import { useExpertWebSocket } from '@/hooks/use-expert-websocket';
 import { LiveStatusBoard } from '@/components/live-status-board';
@@ -37,6 +37,7 @@ import { SyncConflictModal } from '@/components/evaluate/sync-conflict-modal';
 import { ScoreHistoryDrawer } from '@/components/evaluate/score-history-drawer';
 import { isActiveProjectStage } from '@/components/project-overview-modal';
 import { NeuSelect } from '@/components/neu-select';
+import { userFacingMessage } from '@water-erp/client';
 
 type Step = 'verify' | 'documents' | 'assist' | 'compare' | 'scoring' | 'verify-score' | 'report';
 const STEPS: { key: Step; label: string; Icon: React.ComponentType<{ size?: number; strokeWidth?: number }> }[] = [
@@ -456,7 +457,7 @@ export default function ExpertEvaluatePage() {
         // P3-4（2026-09-21）：未签到跳过——服务端 403 只是控制台噪音（评分区本就锁定），闸门保留作纵深防御。
         if (p.myExpertRecord?.signedIn) void loadMyScores(projectId, p.scoreItems ?? [], p.myScores);
       })
-      .catch((e: any) => setLoadError(e?.message || '加载项目失败')) // P1-16：记录错误态供重试
+      .catch((e: any) => setLoadError(userFacingMessage(e, '加载项目失败'))) // P1-16：记录错误态供重试
       .finally(() => setLoading(false));
   }, [projectId, loadMyScores]);
 
@@ -722,7 +723,7 @@ export default function ExpertEvaluatePage() {
       setPairingCountdown(r.expiresInSeconds);
       setPairingOpen(true);
     } catch (e: any) {
-      toast.error(e?.message || '配对码签发失败');
+      toast.error(userFacingMessage(e, '配对码签发失败'));
     } finally {
       setPairingBusy(false);
     }
@@ -756,7 +757,7 @@ export default function ExpertEvaluatePage() {
       setPairingOpen(false);
       refreshPairing();
     } catch (e: any) {
-      toast.error(e?.message || '解除配对失败');
+      toast.error(userFacingMessage(e, '解除配对失败'));
     } finally {
       setUnpairBusy(false);
     }
@@ -778,7 +779,7 @@ export default function ExpertEvaluatePage() {
       setRoomCodeInput('');
       loadProject();
     } catch (e: any) {
-      setRoomCodeError(e.message || '口令验证失败');
+      setRoomCodeError(userFacingMessage(e, '口令验证失败'));
     } finally {
       setRoomCodeBusy(false);
     }
@@ -814,7 +815,7 @@ export default function ExpertEvaluatePage() {
       loadProject();
     } catch (e: any) {
       if (e?.code === 'INVALID_SIGNIN_PHOTO') lastSigninPhotoRef.current = null;
-      toast.error(e.message || '签到失败，请点击「确认签到」重试');
+      toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));
     } finally {
       setFaceVerifying(false);
     }
@@ -830,7 +831,7 @@ export default function ExpertEvaluatePage() {
         : '回避声明已确认：与全部投标单位无利益冲突');
       await loadProject(); // 等 refresh 落库后再放开按钮，避免「已确认」态闪回可点击
     }
-    catch (e: any) { toast.error(e.message || '操作失败'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
     finally { setAvoiding(false); }
   };
 
@@ -842,7 +843,7 @@ export default function ExpertEvaluatePage() {
       loadProject();
       toast.success('AI 辅助评标声明已确认');
     } catch (e: any) {
-      toast.error(e.message || '确认失败');
+      toast.error(userFacingMessage(e, '确认失败'));
     }
     setBusy(false);
   };
@@ -853,7 +854,7 @@ export default function ExpertEvaluatePage() {
       const data = await api.get<DecryptedDocuments>(`/expert/projects/${projectId}/documents/${sid}`);
       if (seq === docSeqRef.current || sharedSeq !== undefined) setDocuments(prev => ({ ...prev, [sid]: data }));
     }
-    catch (e: any) { if (seq === docSeqRef.current || sharedSeq !== undefined) toast.error(e.message || '加载标书失败'); }
+    catch (e: any) { if (seq === docSeqRef.current || sharedSeq !== undefined) toast.error(userFacingMessage(e, '加载标书失败')); }
   };
 
   const loadAllDocuments = async () => {
@@ -878,7 +879,7 @@ export default function ExpertEvaluatePage() {
         toast.message(`${tenderDocumentLabel(data.procurementMethod)}可能未上传，请联系管理员`);
       }
     } catch (e: any) {
-      toast.error(e?.message || '刷新失败');
+      toast.error(userFacingMessage(e, '刷新失败'));
     }
     setRefreshingDocs(false);
   };
@@ -893,7 +894,7 @@ export default function ExpertEvaluatePage() {
     if (!clarSupplier) { toast.error('请选择目标供应商'); return; }
     setClarPosting(true);
     try { await api.post(`/expert/projects/${projectId}/clarifications`, { question: clarQuestion, supplierName: clarSupplier, supplierId: clarSupplierId || undefined }); toast.success('澄清已发起'); setClarQuestion(''); loadClarifications(); }
-    catch (e: any) { toast.error(e.message || '发起失败'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '发起失败')); }
     setClarPosting(false);
   };
 
@@ -907,7 +908,7 @@ export default function ExpertEvaluatePage() {
       const data = await api.get<AssistData>(`/expert/projects/${projectId}/assist/${sid}`);
       if (seq === assistSeqRef.current) { setAssistData(data); setAssistDataFor(sid); setAssistLoading(false); }
     }
-    catch (e: any) { if (seq === assistSeqRef.current) { setAssistFailed(true); toast.error(e.message || '加载AI数据失败'); setAssistLoading(false); } }
+    catch (e: any) { if (seq === assistSeqRef.current) { setAssistFailed(true); toast.error(userFacingMessage(e, '加载AI数据失败')); setAssistLoading(false); } }
   };
 
   useEffect(() => {
@@ -928,7 +929,7 @@ export default function ExpertEvaluatePage() {
       setLeadReviewQueue(prev => prev.filter(r => r.invalidBidId !== invalidBidId));
       loadProject(activeSupplier ?? undefined);
     } catch (e: any) {
-      toast.error(e.message || '发起失败');
+      toast.error(userFacingMessage(e, '发起失败'));
     }
     setReviewBusy(false);
   };
@@ -1015,13 +1016,13 @@ export default function ExpertEvaluatePage() {
       clearDraftBanner();
       loadProject(activeSupplier);
       toast.success(`${supplierName} 评分提交成功`);
-    } catch (e: any) { toast.error(e.message || '提交失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '提交失败')); }
     setBusy(false);
   };
 
   const loadReport = async () => {
     try { setReport(await api.get<EvaluationReport>(`/expert/projects/${projectId}/report`)); }
-    catch (e: any) { toast.error(e.message || '加载报告失败'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '加载报告失败')); }
   };
 
   useEffect(() => { if (step === 'report') loadReport(); }, [step]);
@@ -1048,7 +1049,7 @@ export default function ExpertEvaluatePage() {
         toast.success('组长末签完成');
       }
     }
-    catch (e: any) { toast.error(e.message || (kind === 'report' ? '确认失败' : '末签失败')); }
+    catch (e: any) { toast.error(userFacingMessage(e, (kind === 'report' ? '确认失败' : '末签失败'))); }
     setBusy(false);
   };
   const isLead = !!expert?.isLead;
@@ -1104,7 +1105,7 @@ export default function ExpertEvaluatePage() {
     else if (code === 'EXPERT_CERT_NOT_ACTIVE') { toast.error('尚未绑定有效数字证书，请先创建绑定'); setEsignState('need-cert'); }
     else if (code === 'SM2_PUBLIC_KEY_INVALID') toast.error('证书公钥格式无效，请重新创建证书');
     else if (code === 'CERT_SN_EXISTS') toast.error('该证书序列号已被绑定，请勿重复绑定（或先在 U盾管理解绑）');
-    else toast.error(e?.message || '签署失败');
+    else toast.error(userFacingMessage(e, '签署失败'));
   };
 
   /** 取载荷（服务端以 DB 为准重建 canonical）→ U盾签名 → 提交（供应商 doConfirmSign 同序列） */

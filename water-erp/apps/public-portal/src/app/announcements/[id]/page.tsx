@@ -8,6 +8,7 @@ import { fetchPublicAnnouncement, downloadAnnouncementAttachment, type Announcem
 import { normalizeAnnouncementContentHtml } from '@/lib/announcement-prose';
 import { UnifiedHeader } from '@/components/unified-header';
 import { FlowBackdrop } from '@/components/flow-stage';
+import { userFacingMessage } from '@water-erp/client';
 
 export default function AnnouncementDetailPage() {
   const router = useRouter();
@@ -31,7 +32,7 @@ export default function AnnouncementDetailPage() {
         // 直接透出后端业务文案（如「该公告已下线」）
         if (!cancelled) {
           setItem(null);
-          setErrMsg(e instanceof Error ? e.message : '公告加载失败');
+          setErrMsg(userFacingMessage(e, '公告加载失败'));
         }
       })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -219,7 +220,7 @@ export default function AnnouncementDetailPage() {
                     type="button"
                     onClick={() => {
                       downloadAnnouncementAttachment(att)
-                        .catch(e => toast.error(e instanceof Error ? e.message : '附件下载失败'));
+                        .catch(e => toast.error(userFacingMessage(e, '附件下载失败')));
                     }}
                     className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-[oklch(0.5_0.16_258/0.06)] active:bg-[oklch(0.5_0.16_258/0.1)]"
                   >

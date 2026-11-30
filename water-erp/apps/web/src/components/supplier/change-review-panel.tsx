@@ -10,6 +10,7 @@ import {
   rejectSupplierChange,
   type SupplierChangePendingRow,
 } from '@/lib/api/supplier';
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 供应商资料变更审批：:3004 供应商门户「资料变更」提交（字段白名单内 oldValue→newValue + 理由），
@@ -38,7 +39,7 @@ export function ChangeReviewPanel() {
       toast.success(`已通过「${row.supplier?.name ?? ''}」的资料变更`);
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '审批失败，请稍后重试');
+      toast.error(userFacingMessage(e, '审批失败，请稍后重试'));
     } finally {
       setBusyId(null);
     }
@@ -54,7 +55,7 @@ export function ChangeReviewPanel() {
       setRejectReason('');
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '操作失败，请稍后重试');
+      toast.error(userFacingMessage(e, '操作失败，请稍后重试'));
     } finally {
       setBusyId(null);
     }

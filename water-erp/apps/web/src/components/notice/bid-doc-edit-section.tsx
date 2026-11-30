@@ -10,6 +10,7 @@ import { getSupplierList } from '@/lib/api/supplier';
 import type { Supplier } from '@/lib/types';
 import { StatusBadge } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
+import { userFacingMessage } from '@water-erp/client';
 
 /** 采购文件管理段（2026-11-06 自 notice/[id] 编辑页抽出共享）：
  *  采购公告（BID_NOTICE）与补遗公告（ADDENDUM 引用采购文件，2026-11-06 用户裁定）同链——
@@ -104,7 +105,7 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
         onProgress: (l, t) => setDocUpPct(t > 0 ? Math.round((l / t) * 100) : 0),
       });
       toast.success("已加密上传"); setFile(null); setDocUpPct(null); onChanged();
-    } catch (e: any) { toast.error(e?.message || "上传失败"); }
+    } catch (e: any) { toast.error(userFacingMessage(e, "上传失败")); }
     finally { setBusy(false); setDocUpPct(null); }
   };
   const saveConfig = async () => {
@@ -112,11 +113,11 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
     if (dlMode === 'encrypted' && !dlPassword) { toast.error("解密下载需先设置下载密码"); return; }
     setBusy(true);
     try { await updateBidDocumentConfig(annId, { accessScope: scope, requirePayment: false, allowedSupplierIds: scope === "INVITED" ? selected : undefined, downloadMode: dlMode, downloadPassword: dlMode === 'encrypted' ? dlPassword : undefined }); toast.success("配置已保存"); onChanged(); }
-    catch (e: any) { toast.error(e?.message || "保存失败"); }
+    catch (e: any) { toast.error(userFacingMessage(e, "保存失败")); }
     finally { setBusy(false); }
   };
-  const confirmPay = async (id: string) => { if (!annId) return; try { await confirmBidDocPayment(annId, id); toast.success("已确认"); onChanged(); } catch (e: any) { toast.error(e?.message || "失败"); } };
-  const removeDoc = async () => { if (!bidDoc || !annId || !(await confirm({ message: "删除？", danger: true }))) return; try { await removeBidDocument(annId); toast.success("已删除"); onChanged(); } catch (e: any) { toast.error(e?.message || "失败"); } };
+  const confirmPay = async (id: string) => { if (!annId) return; try { await confirmBidDocPayment(annId, id); toast.success("已确认"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
+  const removeDoc = async () => { if (!bidDoc || !annId || !(await confirm({ message: "删除？", danger: true }))) return; try { await removeBidDocument(annId); toast.success("已删除"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
 
   return (
     <div className="neu-table-card p-4 text-sm w-full max-w-[640px]">
@@ -222,7 +223,7 @@ export function AddendumRefDocSection({ annId, bidDoc, onChanged, ensureAnnId }:
         onProgress: (l, t) => setPct(t > 0 ? Math.round((l / t) * 100) : 0),
       });
       toast.success('已加密上传'); setFile(null); setPct(null); onChanged();
-    } catch (e: any) { toast.error(e?.message || '上传失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '上传失败')); }
     finally { setBusy(false); setPct(null); }
   };
   const saveConfig = async () => {
@@ -230,12 +231,12 @@ export function AddendumRefDocSection({ annId, bidDoc, onChanged, ensureAnnId }:
     if (dlMode === 'encrypted' && !dlPassword) { toast.error('解密下载需先设置下载密码'); return; }
     setBusy(true);
     try { await updateBidDocumentConfig(annId, { accessScope: 'OPEN', requirePayment: false, downloadMode: dlMode, downloadPassword: dlMode === 'encrypted' ? dlPassword : undefined }); toast.success('配置已保存'); onChanged(); }
-    catch (e: any) { toast.error(e?.message || '保存失败'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '保存失败')); }
     finally { setBusy(false); }
   };
   const removeDoc = async () => {
     if (!bidDoc || !annId || !(await confirm({ message: '删除引用的采购文件？', danger: true }))) return;
-    try { await removeBidDocument(annId); toast.success('已删除'); onChanged(); } catch (e: any) { toast.error(e?.message || '失败'); }
+    try { await removeBidDocument(annId); toast.success('已删除'); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, '失败')); }
   };
 
   return (

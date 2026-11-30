@@ -20,6 +20,7 @@ import {
   type KbCard,
   type KbFile,
 } from '@/lib/api/knowledge';
+import { userFacingMessage } from '@water-erp/client';
 
 const MAX_SIZE = 50 * 1024 * 1024;
 const ACCEPT = '.pdf,.doc,.docx,.txt,.md';
@@ -81,7 +82,7 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
       setMine(r.mine);
       setShared(r.shared);
     } catch (e) {
-      if (!silent) toast.error(e instanceof Error ? e.message : '知识库加载失败');
+      if (!silent) toast.error(userFacingMessage(e, '知识库加载失败'));
     } finally {
       if (!silent) setLoading(false);
     }
@@ -108,7 +109,7 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
       setNewShared(false);
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '创建失败');
+      toast.error(userFacingMessage(e, '创建失败'));
     } finally {
       setCreating(false);
     }
@@ -129,7 +130,7 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
       }
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '上传失败');
+      toast.error(userFacingMessage(e, '上传失败'));
     } finally {
       setBusyId(null);
     }
@@ -142,7 +143,7 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
       toast.success('已重新入队解析');
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '重试失败');
+      toast.error(userFacingMessage(e, '重试失败'));
     } finally {
       setBusyId(null);
     }
@@ -175,7 +176,7 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
                 setBusyId(kb.id);
                 // 后台逐文件重建、接口立即返回——不能说「已重建」
                 try { await reindexKnowledgeBase(kb.id); toast.success('已开始在后台重新收录，稍后刷新看「AI 未收录」标记有没有消失'); await load(); }
-                catch (e) { toast.error(e instanceof Error ? e.message : '重新收录失败，请稍后重试'); }
+                catch (e) { toast.error(userFacingMessage(e, '重新收录失败，请稍后重试')); }
                 finally { setBusyId(null); }
               }}
             >
@@ -189,7 +190,7 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
                 if (!(await confirmDialog({ title: '删除知识库', message: `确认删除知识库「${kb.name}」及其全部文件？删除后不可恢复。`, confirmText: '删除', danger: true }))) return;
                 setBusyId(kb.id);
                 try { await deleteKnowledgeBase(kb.id); toast.success('已删除'); await load(); }
-                catch (e) { toast.error(e instanceof Error ? e.message : '删除失败'); }
+                catch (e) { toast.error(userFacingMessage(e, '删除失败')); }
                 finally { setBusyId(null); }
               }}
             >
@@ -230,7 +231,7 @@ export function KnowledgePanel({ open, onClose }: { open: boolean; onClose: () =
                     if (!(await confirmDialog({ title: '删除文件', message: `确认删除《${f.fileName}》？删除后不可恢复。`, confirmText: '删除', danger: true }))) return;
                     setBusyId(kb.id);
                     try { await deleteKnowledgeFile(kb.id, f.id); toast.success('已删除'); await load(); }
-                    catch (e) { toast.error(e instanceof Error ? e.message : '删除失败'); }
+                    catch (e) { toast.error(userFacingMessage(e, '删除失败')); }
                     finally { setBusyId(null); }
                   }}
                 >

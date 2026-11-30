@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/auth";
 import { sanitizePhoneInput } from "@/lib/phone-input";
 import { REGISTER_AGREEMENT_TITLE, REGISTER_AGREEMENT } from "./register-agreement";
+import { userFacingMessage } from '@water-erp/client';
 
 type RegisterDialogProps = {
   isOpen: boolean;
@@ -131,7 +132,7 @@ export function RegisterDialog({ isOpen, onClose }: RegisterDialogProps) {
       }, 1000);
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "验证码发送失败",
+        userFacingMessage(error, "验证码发送失败"),
       );
     } finally {
       setCodeSending(false);
@@ -198,7 +199,7 @@ export function RegisterDialog({ isOpen, onClose }: RegisterDialogProps) {
       setSuccess(true);
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "注册失败，请稍后重试",
+        userFacingMessage(error, "注册失败，请稍后重试"),
       );
     } finally {
       setSubmitting(false);

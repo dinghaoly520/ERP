@@ -128,6 +128,7 @@ import {
   payloadFromEditor,
   type WorkArrangementEditorState as EditorState,
 } from "@/lib/work-arrangements/editor";
+import { userFacingMessage } from '@water-erp/client';
 
 export function WorkArrangementsPage({
   initialProjectManagementItemId = "",
@@ -345,7 +346,7 @@ export function WorkArrangementsPage({
       const userId = workspaceCache.user?.id;
       if (userId) saveDailyPlanToStorage(userId, nextPlan);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "加载 AI 建议失败。");
+      setErrorMessage(userFacingMessage(error, "加载 AI 建议失败。"));
     } finally {
       setRefreshingPlan(false);
     }
@@ -368,7 +369,7 @@ export function WorkArrangementsPage({
         syncEditorToTask(tasks.find((task) => task.id === nextSelectedId) ?? null);
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "刷新任务列表失败。");
+      setErrorMessage(userFacingMessage(error, "刷新任务列表失败。"));
     }
   };
 
@@ -420,7 +421,7 @@ export function WorkArrangementsPage({
       setSelectedItemId(nextSelectedId);
       syncEditorToTask(tasks.find((task) => task.id === nextSelectedId) ?? null);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "加载工作安排失败。");
+      setErrorMessage(userFacingMessage(error, "加载工作安排失败。"));
     } finally {
       setLoading(false);
     }
@@ -600,7 +601,7 @@ export function WorkArrangementsPage({
         setSelectedItemId(selectedItemId);
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "保存工作安排失败。");
+      setErrorMessage(userFacingMessage(error, "保存工作安排失败。"));
     } finally {
       setSaving(false);
     }
@@ -627,7 +628,7 @@ export function WorkArrangementsPage({
       setCreating(false);
       await loadWorkspace(false, true); // 删除任务：完整刷新（含 AI 排程）
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "删除工作安排失败。");
+      setErrorMessage(userFacingMessage(error, "删除工作安排失败。"));
     } finally {
       setSaving(false);
     }
@@ -649,7 +650,7 @@ export function WorkArrangementsPage({
       await refreshTasksOnly(); // 添加记录：轻量级刷新
       setSelectedItemId(selectedItemId);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "添加记录失败。");
+      setErrorMessage(userFacingMessage(error, "添加记录失败。"));
     } finally {
       setNoteSubmitting(false);
     }
@@ -671,7 +672,7 @@ export function WorkArrangementsPage({
       await refreshTasksOnly(); // 状态变更：轻量级刷新（不含 AI）
       setSelectedItemId(selectedItemId);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '更新工作状态失败。');
+      setErrorMessage(userFacingMessage(error, '更新工作状态失败。'));
     } finally {
       setSaving(false);
     }
@@ -686,7 +687,7 @@ export function WorkArrangementsPage({
       await refreshTasksOnly();
       setSelectedItemId(selectedItemId);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '恢复任务失败。');
+      setErrorMessage(userFacingMessage(error, '恢复任务失败。'));
     } finally {
       setSaving(false);
     }
@@ -701,7 +702,7 @@ export function WorkArrangementsPage({
       await refreshTasksOnly();
       setSelectedItemId(selectedItemId);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '取消任务失败。');
+      setErrorMessage(userFacingMessage(error, '取消任务失败。'));
     } finally {
       setSaving(false);
     }
@@ -726,7 +727,7 @@ export function WorkArrangementsPage({
       // 从活动提醒中移除
       removeActiveReminder(selectedItemId);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '延后提醒失败。');
+      setErrorMessage(userFacingMessage(error, '延后提醒失败。'));
     } finally {
       setSaving(false);
     }
@@ -745,7 +746,7 @@ export function WorkArrangementsPage({
       setSelectedItemId(selectedItemId);
       removeActiveReminder(selectedItemId);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '新设提醒失败。');
+      setErrorMessage(userFacingMessage(error, '新设提醒失败。'));
     } finally {
       setSaving(false);
     }
@@ -804,7 +805,7 @@ export function WorkArrangementsPage({
       await refreshTasksOnly();
       removeActiveReminder(taskId);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '延后提醒失败。');
+      setErrorMessage(userFacingMessage(error, '延后提醒失败。'));
     } finally {
       setSaving(false);
     }

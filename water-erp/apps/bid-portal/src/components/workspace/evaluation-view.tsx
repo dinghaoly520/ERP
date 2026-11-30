@@ -50,6 +50,7 @@ import { Ring, FeedbackBanner, FEEDBACK_AUTOHIDE_MS } from './shared';
 import { useBidUser } from '@/hooks/use-bid-user';
 import { HelpTip } from '@/components/help-tip';
 import { NeuSelect } from '@/components/neu-select';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   projectId: string;
@@ -353,7 +354,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       getExpertVerification(projectId).then(setVerification).catch(() => {});
       onChanged?.();
     } catch (e: any) {
-      showToast(e?.message || '登记失败，请重试', 'err');
+      showToast(userFacingMessage(e, '登记失败，请重试'), 'err');
     } finally {
       setVerifyBusy(false);
     }
@@ -371,7 +372,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       getExpertVerification(projectId).then(setVerification).catch(() => {});
       onChanged?.();
     } catch (e: any) {
-      showToast(e?.message || '撤销失败，请重试', 'err');
+      showToast(userFacingMessage(e, '撤销失败，请重试'), 'err');
     } finally {
       setUnverifyBusy(false);
     }
@@ -393,7 +394,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       getExpertVerification(projectId).then(setVerification).catch(() => {});
       onChanged?.();
     } catch (e: any) {
-      showToast(e?.message || '确认失败，请重试', 'err');
+      showToast(userFacingMessage(e, '确认失败，请重试'), 'err');
     } finally {
       setManualBusy(false);
     }
@@ -411,7 +412,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       getExpertVerification(projectId).then(setVerification).catch(() => {});
       onChanged?.();
     } catch (e: any) {
-      showToast(e?.message || '豁免失败，请重试', 'err');
+      showToast(userFacingMessage(e, '豁免失败，请重试'), 'err');
     } finally {
       setExemptBusy(false);
     }
@@ -429,7 +430,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       getExpertVerification(projectId).then(setVerification).catch(() => {});
       onChanged?.();
     } catch (e: any) {
-      showToast(e?.message || '解绑失败，请重试', 'err');
+      showToast(userFacingMessage(e, '解绑失败，请重试'), 'err');
     } finally {
       setUnpairBusy(false);
     }
@@ -444,7 +445,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       showToast('评标室口令已生成/轮换，专家需重新验证进入', 'ok');
       onChanged?.();
     } catch (e: any) {
-      showToast(e?.message || '口令轮换失败', 'err');
+      showToast(userFacingMessage(e, '口令轮换失败'), 'err');
     } finally {
       setRoomCodeBusy(false);
     }
@@ -461,7 +462,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       setReleaseReason('');
       onChanged?.();
     } catch (e: any) {
-      showToast(e?.message || '解除失败，请重试', 'err');
+      showToast(userFacingMessage(e, '解除失败，请重试'), 'err');
     } finally {
       setReleaseBusy(false);
     }
@@ -479,7 +480,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       getExpertVerification(projectId).then(setVerification).catch(() => {});
       onChanged?.();
     } catch (e: any) {
-      showToast(e?.message || '登记失败，请重试', 'err');
+      showToast(userFacingMessage(e, '登记失败，请重试'), 'err');
     } finally {
       setRejectBusy(false);
     }
@@ -497,7 +498,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       getExpertVerification(projectId).then(setVerification).catch(() => {});
       onChanged?.();
     } catch (e: any) {
-      showToast(e?.message || '撤销失败，请重试', 'err');
+      showToast(userFacingMessage(e, '撤销失败，请重试'), 'err');
     } finally {
       setUnrejectBusy(false);
     }
@@ -711,7 +712,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       showToast(`评标已启动，评标时限 ${hours} 小时，项目进入评标阶段`);
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '启动评标失败', 'err');
+      showToast(userFacingMessage(e, '启动评标失败'), 'err');
     } finally {
       setBusy(false);
     }
@@ -730,7 +731,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       showToast(`评标延期审批通过：延长 ${extendHours} 小时，新截止 ${new Date(r.evaluationDeadline).toLocaleString('zh-CN')}`);
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '评标延期审批失败', 'err');
+      showToast(userFacingMessage(e, '评标延期审批失败'), 'err');
     } finally {
       setExtendBusy(false);
     }
@@ -743,7 +744,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       showToast(r.reached > 0 ? `已通知 ${r.reached} 位专家` : '当前没有待催办的专家');
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '催促发送失败', 'err');
+      showToast(userFacingMessage(e, '催促发送失败'), 'err');
     } finally {
       setNudgeBusy(null);
     }
@@ -762,7 +763,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       showToast(`已重开评审确认：${r.reopenedExpertNames}，评分保留，可改分后重新确认`);
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '重开评审确认失败', 'err');
+      showToast(userFacingMessage(e, '重开评审确认失败'), 'err');
     } finally {
       setReopenBusy(false);
     }
@@ -779,7 +780,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       showToast('评标结果已生成');
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '生成评标结果失败', 'err');
+      showToast(userFacingMessage(e, '生成评标结果失败'), 'err');
     } finally {
       setBusy(false);
     }

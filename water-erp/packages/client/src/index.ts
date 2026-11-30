@@ -107,6 +107,34 @@ export async function toApiError(res: Response, fallback?: string): Promise<ApiE
   return new ApiError(res.status, code, message, data);
 }
 
+/** 消息里有没有中文（与接口侧 describe-exception.util 的判据一致） */
+const HAS_CJK = /[一-鿿]/;
+
+/**
+ * 页面提示里显示的失败说明（2026-11-30 报错直出用户检查清单 5.4 第 3 条）。
+ * 页面上不要写 `e instanceof Error ? e.message : '兜底'`——落到 `e.message` 的是浏览器原生报错
+ * （断网的 Failed to fetch、被取消的 The user aborted a request、解析失败的 Unexpected token…），
+ * 会原样到用户眼前。提示一律经这里取：
+ *  - 接口错误对象（ApiError）：接口给的中文说明；
+ *  - 其他异常：消息本身含中文的视为已本地化，原样保留（页面自己抛的 Error 常带中文业务提示）；
+ *    英文技术串、空消息换成调用方的 fallback。
+ * 与接口侧 `userFacingReason` 同一套口径。原始报错不从这里返回——要留排查线索的由调用方打控制台。
+ * 兼容别处转交的「带 message 的普通对象」（不是 Error 实例）：按同一条含中文的规则处理。
+ */
+export function userFacingMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) return error.message.trim() || fallback;
+  const own = error instanceof Error ? error.message : typeof error === 'string' ? error : ownMessageOf(error);
+  const text = typeof own === 'string' ? own.trim() : '';
+  return text && HAS_CJK.test(text) ? text : fallback;
+}
+
+/** 普通对象上的 message 属性（字符串才是）；其余情形返回 undefined */
+function ownMessageOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === 'string' ? message : undefined;
+}
+
 export function createApiClient(options: ApiClientOptions): ApiClient {
   const base = (options.baseUrl ?? '/api').replace(/\/$/, '');
   const isBrowser = typeof window !== 'undefined';

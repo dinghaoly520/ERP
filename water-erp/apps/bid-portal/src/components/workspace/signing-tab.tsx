@@ -17,6 +17,7 @@ import SignRegisterDialog from './sign-register-dialog';
 import { OpeningSignBlock } from '../opening-hall-sign-block';
 import { useBidUser } from '@/hooks/use-bid-user';
 import { NeuSelect } from '@/components/neu-select';
+import { userFacingMessage } from '@water-erp/client';
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: '待签', SIGNED: '已签字', REFUSED_DISSENT: '拒绝·有异议', DEEMED_AGREED: '视为同意',
@@ -172,7 +173,7 @@ export default function SigningTab({ projectId, stage, refreshSignal, assignedHo
     const apply = async (label: string, fn: () => Promise<unknown>, tolerate?: string) => {
       try { await fn(); results.push({ file: file.name, target: label, status: 'ok' }); }
       catch (e: any) {
-        const msg: string = e?.message ?? '失败';
+        const msg: string = userFacingMessage(e, '失败');
         if (tolerate && msg.includes(tolerate)) { results.push({ file: file.name, target: label, status: 'ok', note: '不适用，跳过' }); return; }
         results.push({ file: file.name, target: label, status: 'fail', note: msg });
       }
@@ -210,7 +211,7 @@ export default function SigningTab({ projectId, stage, refreshSignal, assignedHo
       setData(await getSignPacket(projectId));
       setError(null);
     } catch (e: any) {
-      setError(e?.message ?? '加载失败');
+      setError(userFacingMessage(e, '加载失败'));
     } finally {
       setLoading(false);
     }
@@ -223,7 +224,7 @@ export default function SigningTab({ projectId, stage, refreshSignal, assignedHo
   const run = useCallback(async (label: string, fn: () => Promise<SignPacketResponse>) => {
     setBusy(label);
     setError(null);
-    try { setData(await fn()); } catch (e: any) { setError(e?.message ?? '操作失败'); } finally { setBusy(null); }
+    try { setData(await fn()); } catch (e: any) { setError(userFacingMessage(e, '操作失败')); } finally { setBusy(null); }
   }, []);
 
   // 复制必须给反馈（2026-10-16）：http 环境 navigator.clipboard undefined，原实现未捕获=点击无反应
@@ -764,7 +765,7 @@ function ReportNotesDialog({ projectId, onClose }: { projectId: string; onClose:
         setLoaded(true);
         setError(null);
       } catch (e: any) {
-        if (alive) setError(e?.message ?? '附注加载失败');
+        if (alive) setError(userFacingMessage(e, '附注加载失败'));
       } finally {
         if (alive) setLoading(false);
       }
@@ -781,7 +782,7 @@ function ReportNotesDialog({ projectId, onClose }: { projectId: string; onClose:
       toast.success('报告附注已保存');
       onClose();
     } catch (e: any) {
-      setError(e?.message ?? '保存失败');
+      setError(userFacingMessage(e, '保存失败'));
       setBusy(false);
     }
   };

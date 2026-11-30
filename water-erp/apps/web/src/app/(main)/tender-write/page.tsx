@@ -88,6 +88,7 @@ import type {
   TenderSectionKey,
 } from "@/lib/types/tender-write";
 import { tenderSectionPrereq } from "@/lib/tender-write/progress";
+import { userFacingMessage } from '@water-erp/client';
 
 const easeOutQuint: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -491,7 +492,7 @@ export default function TenderWritePage() {
       setTimeout(() => setSuccessMessage(null), 2000);
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "保存当前记录失败，请稍后重试。",
+        userFacingMessage(error, "保存当前记录失败，请稍后重试。"),
       );
     } finally {
       setSavingHistory(false);
@@ -561,7 +562,7 @@ export default function TenderWritePage() {
       }
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "导出失败，请稍后重试。",
+        userFacingMessage(error, "导出失败，请稍后重试。"),
       );
     } finally {
       setExporting(false);

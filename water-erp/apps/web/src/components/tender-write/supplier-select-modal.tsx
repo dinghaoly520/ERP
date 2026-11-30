@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Building2, Loader2, X, Check, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { recommendSuppliersForProject } from '@/lib/api/project-management';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   isOpen: boolean;
@@ -45,7 +46,7 @@ export function SupplierSelectModal({ isOpen, onClose, projectId, onSelect }: Pr
         setSuppliers(res.suppliers || []);
         if (!res.suppliers?.length) setError('AI 未返回推荐结果，请检查项目是否已包含足够的采购信息');
       })
-      .catch((e) => { if (seq !== reqSeqRef.current) return; setError(e instanceof Error ? e.message : '推荐请求失败'); })
+      .catch((e) => { if (seq !== reqSeqRef.current) return; setError(userFacingMessage(e, '推荐请求失败')); })
       .finally(() => { if (seq === reqSeqRef.current) setLoading(false); });
   }, [isOpen, projectId]);
 
@@ -151,7 +152,7 @@ export function SupplierSelectModal({ isOpen, onClose, projectId, onSelect }: Pr
                 onClick={() => { loadedRef.current = false; const seq = ++reqSeqRef.current; setLoading(true); setError(null); setSelected(null); setSuppliers([]);
                   recommendSuppliersForProject(projectId)
                     .then((res) => { if (seq !== reqSeqRef.current) return; setSuppliers(res.suppliers || []); if (!res.suppliers?.length) setError('AI 未返回推荐结果'); })
-                    .catch((e) => { if (seq !== reqSeqRef.current) return; setError(e instanceof Error ? e.message : '推荐请求失败'); })
+                    .catch((e) => { if (seq !== reqSeqRef.current) return; setError(userFacingMessage(e, '推荐请求失败')); })
                     .finally(() => { if (seq === reqSeqRef.current) setLoading(false); });
                 }}
                 className="neu-btn-xs gap-1.5"

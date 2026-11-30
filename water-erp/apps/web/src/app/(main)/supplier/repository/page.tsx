@@ -30,6 +30,7 @@ import { normalizeEnterpriseType } from '@/lib/utils/enterprise-type';
 import { LEVEL_LABEL, LEVEL_COLOR, SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
 import type { AuthUser } from '@/lib/api/auth';
 import { fetchCurrentUser } from '@/lib/api/auth';
+import { userFacingMessage } from '@water-erp/client';
 
 function SupplierRepositoryPageInner() {
   const router = useRouter();
@@ -159,7 +160,7 @@ function SupplierRepositoryPageInner() {
       toast.success('邀请码已生成');
       setInvForm(f => ({ validityDays: f.validityDays, note: '', boundCreditCode: '' }));
       await loadInvitations();
-    } catch (e: any) { toast.error(e?.message || '生成失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '生成失败')); }
     finally { setInvCreating(false); }
   };
   const handleRevokeInvitation = async (id: string) => {
@@ -194,7 +195,7 @@ function SupplierRepositoryPageInner() {
       setData(res);
     } catch (e: any) {
       // B13：区分「真空」与「接口挂掉」——失败时显示错误态+重试，而非静默显示空表。
-      setError(e?.message || '供应商列表加载失败');
+      setError(userFacingMessage(e, '供应商列表加载失败'));
     }
     setLoading(false);
   }, [effectiveStatus, filterStatus, filterIsTemporary, search, page, pageSize, sortMode, advEnterpriseTypes, advDateFrom, advDateTo, advEvalLevel, advQualStatus, companyId]);
@@ -255,7 +256,7 @@ function SupplierRepositoryPageInner() {
       await exportAllFilteredSuppliersToExcel(params, data.total);
       toast.success(`已导出 ${data.total} 家供应商`);
     } catch (e: any) {
-      toast.error(e?.message || '导出失败');
+      toast.error(userFacingMessage(e, '导出失败'));
     } finally {
       setExporting(false);
     }
@@ -279,7 +280,7 @@ function SupplierRepositoryPageInner() {
         toast.success(statusModal.type === 'disable' ? '已停用' : '已加入黑名单');
       }
       setStatusModal(null); setStatusReason(''); loadData();
-    } catch (e: any) { toast.error(e?.message || '操作失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
     setStatusLoading(false);
   };
 

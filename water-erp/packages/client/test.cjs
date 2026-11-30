@@ -6,9 +6,12 @@
  * 语境中文）→ `请求失败 (status)`；原始错误体整包挂 ApiError.data 供排查。
  * 2026-09-30 起因：web 门户 lib/api 多处把响应体原文塞进 Error message，
  * 用户看到裸 JSON（P2022 事件）——收敛为共享 toApiError 统一提取人类可读消息。
+ *
+ * userFacingMessage 契约测试（2026-11-30 报错直出用户检查清单 5.4 第 3 条）：页面上显示的
+ * 失败说明只取接口给的（ApiError），其余异常的消息含中文才保留，否则回调用方的中文兜底。
  */
 const assert = require('node:assert/strict');
-const { ApiError, toApiError } = require('./dist/index.js');
+const { ApiError, toApiError, userFacingMessage } = require('./dist/index.js');
 
 async function main() {
   assert.equal(typeof toApiError, 'function', 'toApiError 必须从包导出');
@@ -64,6 +67,38 @@ async function main() {
   console.log('toApiError: 9 cases passed');
 
   await testUpload();
+  testUserFacingMessage();
+}
+
+/** userFacingMessage：页面提示里显示的失败说明。
+ *  浏览器原生报错（断网的 Failed to fetch、被取消的 The user aborted a request、解析失败的
+ *  Unexpected token…、代码缺陷的 Cannot read properties of undefined）不得原样到用户眼前。 */
+function testUserFacingMessage() {
+  assert.equal(typeof userFacingMessage, 'function', 'userFacingMessage 必须从包导出');
+  const F = '保存失败，请稍后重试';
+  const cases = [
+    ['接口错误对象：原样显示接口给的说明', new ApiError(409, 'BID_IN_PROGRESS', '项目已进入投标阶段，不能删除'), '项目已进入投标阶段，不能删除'],
+    ['接口错误对象：断网时客户端自造的中文说明', new ApiError(0, 'NETWORK_ERROR', '网络异常或请求超时，请检查网络'), '网络异常或请求超时，请检查网络'],
+    ['接口错误对象：说明为空时用兜底', new ApiError(500, 'X', '   '), F],
+    ['自己抛的中文业务提示：保留', new Error('请先选择至少一家供应商'), '请先选择至少一家供应商'],
+    ['中文提示两头的空白去掉', new Error('  文件超过大小限制  '), '文件超过大小限制'],
+    ['断网的浏览器原生报错：用兜底', new TypeError('Failed to fetch'), F],
+    ['请求被取消的浏览器原生报错：用兜底', new DOMException('The user aborted a request.', 'AbortError'), F],
+    ['解析失败的浏览器原生报错：用兜底', new SyntaxError('Unexpected token < in JSON at position 0'), F],
+    ['代码缺陷的报错：用兜底', new TypeError("Cannot read properties of undefined (reading 'map')"), F],
+    ['空消息：用兜底', new Error(''), F],
+    ['抛出的是中文字符串：保留', '请先登录', '请先登录'],
+    ['抛出的是英文字符串：用兜底', 'something broke', F],
+    ['不是 Error 对象、但带中文说明的（别处转交的失败结果）：与旧写法一致，照常显示', { message: '投标文件尚未密封' }, '投标文件尚未密封'],
+    ['不是 Error 对象、带的是英文说明：用兜底', { message: 'quota exceeded' }, F],
+    ['抛出的是对象、空值：用兜底', { code: 'X' }, F],
+    ['抛出 null：用兜底', null, F],
+    ['没有参数：用兜底', undefined, F],
+  ];
+  for (const [name, error, expected] of cases) {
+    assert.equal(userFacingMessage(error, F), expected, name);
+  }
+  console.log(`userFacingMessage: ${cases.length} cases passed`);
 }
 
 /** upload() 契约（2026-11-06 上传进度条）：XHR stub 注入 globalThis——进度回调/头注入/

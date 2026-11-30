@@ -16,6 +16,7 @@ import { portalURL } from '@water-erp/config';
 import { useBidUser } from '@/hooks/use-bid-user';
 import { useConfirm } from '@/components/use-confirm';
 import { NeuSelect } from '@/components/neu-select';
+import { userFacingMessage } from '@water-erp/client';
 // 注：开标记录签字卡在「评标签字」tab（评标结束一次性办理的运营口径），本组件不再渲染
 
 /** cgzxui 裸面板——无边框玻璃静态卡 */
@@ -252,7 +253,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
       }
       onRefresh();
     } catch (e: any) {
-      toast.error(e?.message || '解外层失败');
+      toast.error(userFacingMessage(e, '解外层失败'));
       onRefresh();
     } finally {
       setOuterDecrypting(prev => { const n = new Set(prev); n.delete(sid); return n; });
@@ -292,7 +293,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
           }
         } catch (e: any) {
           counts.failed += 1;
-          toast.error(`${s.supplierName}：${e?.message || '解外层失败'}`);
+          toast.error(`${s.supplierName}：${userFacingMessage(e, '解外层失败')}`);
         } finally {
           setOuterDecrypting(prev => { const n = new Set(prev); n.delete(s.id); return n; });
         }
@@ -335,11 +336,11 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
         toast.error('解密窗口已关闭，请先延长解密窗口再重置解密机会');
       } else if (e?.code === 'NOT_UNKNOWN') {
         // 惰性归因已在请求内先行执行（如矩阵行 3 自动落 BIDDER）——刷新呈现终局
-        toast.error(e?.message || '该供应商无需裁决');
+        toast.error(userFacingMessage(e, '该供应商无需裁决'));
         setAdjudgeTarget(null);
         onRefresh();
       } else {
-        toast.error(e?.message || '裁决失败');
+        toast.error(userFacingMessage(e, '裁决失败'));
       }
     } finally {
       setAdjudgeSubmitting(false);
@@ -492,7 +493,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
     } catch (err: any) {
       // M9：失败时面板不收起、按钮解锁；非异议态记录后端返回 400 code=DISPUTE_NOT_PENDING
       if (err?.code === 'DISPUTE_NOT_PENDING') toast.error('该异议已被处理');
-      else toast.error(err?.message || '处理异议失败');
+      else toast.error(userFacingMessage(err, '处理异议失败'));
     } finally {
       setDisputeSubmitting(false);
     }
@@ -507,7 +508,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
       toast.success('开标资料已移交采购管理工作台');
       onRefresh();
     } catch (e: any) {
-      toast.error(e?.message || '移交失败');
+      toast.error(userFacingMessage(e, '移交失败'));
     } finally {
       setHandingOver(false);
     }
@@ -598,7 +599,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
         }
         return;
       }
-      toast.error(e?.message || '录入失败');
+      toast.error(userFacingMessage(e, '录入失败'));
     }
   };
 
@@ -612,7 +613,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
     try {
       setBondLedger(await listBondLedger(projectId));
     } catch (e: any) {
-      setBondLedgerError(e?.message || '加载失败');
+      setBondLedgerError(userFacingMessage(e, '加载失败'));
     } finally {
       setBondLedgerLoading(false);
     }
@@ -644,7 +645,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
       await loadBondLedger();
       onRefresh();
     } catch (e: any) {
-      toast.error(e?.message || '登记失败');
+      toast.error(userFacingMessage(e, '登记失败'));
     } finally {
       setBondLedgerSubmitting(false);
     }
@@ -660,7 +661,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
       await loadBondLedger();
       onRefresh();
     } catch (e: any) {
-      toast.error(e?.message || '删除失败');
+      toast.error(userFacingMessage(e, '删除失败'));
     } finally {
       setBondLedgerDeleting(prev => { const n = new Set(prev); n.delete(row.id); return n; });
     }
@@ -842,7 +843,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                       });
                       toast.success('解密窗口已延长 15 分钟');
                       onRefresh();
-                    } catch (e: any) { toast.error(e?.message || '延长失败'); }
+                    } catch (e: any) { toast.error(userFacingMessage(e, '延长失败')); }
                   }}
                 ><Clock size={13} className="mr-1 inline" />延长 +15分钟</button>
                 )}
@@ -865,7 +866,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                     onClick={async () => {
                       setResuming(true);
                       try { await resumeOpening(projectId); toast.success('开标已恢复，窗口已补偿'); onRefresh(); }
-                      catch (e: any) { toast.error(e?.message || '恢复失败'); }
+                      catch (e: any) { toast.error(userFacingMessage(e, '恢复失败')); }
                       finally { setResuming(false); }
                     }}
                   ><CheckCircle size={13} className="mr-1 inline" />恢复开标</button>
@@ -1647,7 +1648,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                     setReasonDialog(null);
                     setReasonText('');
                   } catch (e) {
-                    toast.error(e instanceof Error ? e.message : '操作失败');
+                    toast.error(userFacingMessage(e, '操作失败'));
                   } finally {
                     setReasonBusy(false);
                   }

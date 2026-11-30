@@ -8,6 +8,7 @@ import type { Supplier, SupplierEvaluation } from '@/lib/types';
 import { StatusBadge, Modal, NeuSelect } from '@/components/workbench';
 import { Sparkles, Loader2, Brain } from 'lucide-react';
 import { LEVEL_LABEL, LEVEL_COLOR, STAGE_LABEL } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 const GRADES = ['A', 'B', 'C', 'D', 'E'] as const;
 
@@ -106,7 +107,7 @@ export function SupplierEvaluationDialog({
       setComment(`${aiSummary}\n\n综合建议等级：${LEVEL_LABEL[res.overallGrade] || res.overallGrade} 级\n${res.summary}`);
       toast.success(`AI 已自动选择等级并写入评价说明（综合建议 ${LEVEL_LABEL[res.overallGrade] || res.overallGrade} 级）`);
     } catch (e: any) {
-      setAiError(e?.message || 'AI 分析失败，请手动评分');
+      setAiError(userFacingMessage(e, 'AI 分析失败，请手动评分'));
       toast.error('AI 分析失败，可继续手动评分');
     }
     setAiLoading(false);
@@ -129,7 +130,7 @@ export function SupplierEvaluationDialog({
       setHistory(await getSupplierEvaluations(supplier.id));
       onSubmitted?.();
       onClose();
-    } catch (e: any) { toast.error(e?.message || '评价提交失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '评价提交失败')); }
     setSaving(false);
   };
 

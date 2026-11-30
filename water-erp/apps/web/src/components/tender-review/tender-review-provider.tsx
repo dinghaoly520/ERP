@@ -7,6 +7,7 @@ import { fetchKnowledgeBases } from '@/lib/api/knowledge';
 import { fetchCurrentUser } from '@/lib/api/auth';
 import { fetchReviewTasks, fetchTodayStats, type TodayStats } from '@/lib/api/review';
 import type { KnowledgeBase, ReviewTask } from '@/lib/types/tender-review';
+import { userFacingMessage } from '@water-erp/client';
 
 interface Props {
   children: React.ReactNode;
@@ -70,7 +71,7 @@ export function TenderReviewProvider({ children, onReviewComplete }: Props) {
       const data = await fetchKnowledgeBases();
       setKnowledgeBases(data);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '加载知识库失败';
+      const msg = userFacingMessage(err, '加载知识库失败');
       if (!silent) {
         setError(prev => ({ ...prev, kbs: msg }));
         toast.error(msg);
@@ -92,7 +93,7 @@ export function TenderReviewProvider({ children, onReviewComplete }: Props) {
       const data = await fetchReviewTasks();
       setTasks(data);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '加载审查任务失败';
+      const msg = userFacingMessage(err, '加载审查任务失败');
       if (!silent) setError(prev => ({ ...prev, tasks: msg }));
     } finally {
       if (!silent) setLoading(prev => ({ ...prev, tasks: false }));

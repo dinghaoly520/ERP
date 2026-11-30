@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { getSupplierPortraitAnalysis } from '@/lib/api/supplier';
 import type { SupplierPortraitAnalysis } from '@/lib/api/supplier';
 import { Loader2, Brain, Sparkles, AlertTriangle } from 'lucide-react';
+import { userFacingMessage } from '@water-erp/client';
 
 export function PortraitTab({ supplierId }: { supplierId: string }) {
   const [data, setData] = useState<SupplierPortraitAnalysis | null>(null);
@@ -17,7 +18,7 @@ export function PortraitTab({ supplierId }: { supplierId: string }) {
 
     getSupplierPortraitAnalysis(supplierId, forceRefresh)
       .then(setData)
-      .catch((e) => setError(e?.message || '分析失败'))
+      .catch((e) => setError(userFacingMessage(e, '分析失败')))
       .finally(() => setLoading(false));
   }, [supplierId]);
 

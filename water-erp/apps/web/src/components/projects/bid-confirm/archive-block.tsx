@@ -23,6 +23,7 @@ import {
 } from '@/lib/api/bid';
 import { Modal } from '@/components/workbench';
 import { copyToClipboard } from '@/lib/copy-to-clipboard';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   bidProjectId: string;
@@ -104,7 +105,7 @@ export function ArchiveBlock({ bidProjectId, detail, onChanged }: Props) {
       showToast(scope === 'opening' ? '开标归档完成' : '完整归档完成');
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '归档失败', 'err');
+      showToast(userFacingMessage(e, '归档失败'), 'err');
     } finally {
       setBusy(false);
     }
@@ -128,7 +129,7 @@ export function ArchiveBlock({ bidProjectId, detail, onChanged }: Props) {
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'JSON 导出失败', 'err');
+      showToast(userFacingMessage(e, 'JSON 导出失败'), 'err');
     }
   }
 

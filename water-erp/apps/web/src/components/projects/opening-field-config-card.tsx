@@ -21,6 +21,7 @@ import {
 } from '@/lib/api/bid';
 import { Modal, NeuSelect } from '@/components/workbench';
 import { OpeningTemplateLibraryDialog } from './opening-template-library-dialog';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   bidProject: { id: string; stage: BidStage; openingFieldConfig?: { fields?: OpeningFieldDef[] } | null };
@@ -139,7 +140,7 @@ export function OpeningFieldConfigCard({ bidProject, onChanged }: Props) {
       toast.success('唱标字段配置已保存，开标开始后锁定');
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '保存失败');
+      toast.error(userFacingMessage(e, '保存失败'));
     } finally {
       setSaving(false);
     }

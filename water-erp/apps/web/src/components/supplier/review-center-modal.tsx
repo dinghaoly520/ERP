@@ -38,6 +38,7 @@ import type { Supplier, SupplierListResponse } from '@/lib/types';
 import { normalizeEnterpriseType } from '@/lib/utils/enterprise-type';
 import type { AuthUser } from '@/lib/api/auth';
 import { fetchCurrentUser } from '@/lib/api/auth';
+import { userFacingMessage } from '@water-erp/client';
 
 type SupplierWithParts = Supplier & {
   contacts?: Array<{ id: string; name: string; phone: string; position?: string | null; isPrimary?: boolean }>;
@@ -281,7 +282,7 @@ function CompanyLinksPanel({ myRole, onChanged }: { myRole?: string; onChanged: 
       load(); onChanged();
     } catch (e: unknown) {
       // 409 并发已审 / 403 非本级——服务端消息自含口径；toast 后刷新列表与角标对齐真实状态
-      toast.error((e as Error)?.message || '操作失败');
+      toast.error(userFacingMessage(e, '操作失败'));
       load(); onChanged();
     } finally {
       setConfirming(false);
@@ -612,7 +613,7 @@ function RegistrationPanel({ myRole, onChanged, preselectId }: { myRole?: string
       setSelected(null); setReason(''); setPendingAtts([]);
       loadData(); loadCounts(); onChanged();
     } catch (e: unknown) {
-      toast.error((e as Error)?.message || '操作失败');
+      toast.error(userFacingMessage(e, '操作失败'));
     } finally {
       setBusy(false);
     }
@@ -1060,7 +1061,7 @@ function RegistrationPanel({ myRole, onChanged, preselectId }: { myRole?: string
                           return n;
                         }),
                       }).then(r => ({ id: r.id, name: r.originalName, size: r.size })).catch(err => {
-                        toast.error(`「${f.name}」上传失败：${(err as Error)?.message || '未知错误'}`);
+                        toast.error(`「${f.name}」上传失败：${userFacingMessage(err, '未知错误')}`);
                         return null;
                       })))
                         .then(added => {

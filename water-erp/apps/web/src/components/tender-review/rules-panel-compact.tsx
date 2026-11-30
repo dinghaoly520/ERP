@@ -9,7 +9,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ApiError } from '@water-erp/client';
+import { ApiError, userFacingMessage } from '@water-erp/client';
 import {
   RULE_UNITS,
   RULE_OPERATORS,
@@ -493,7 +493,7 @@ export default function RulesPanelCompact({ knowledgeBaseId, knowledgeBaseName, 
         setPrevRuleIds(new Set());
         return;
       }
-      toast.error(err instanceof Error && err.message ? err.message : '规则提取失败，请重试');
+      toast.error(userFacingMessage(err, '规则提取失败，请重试'));
       setExtracting(false);
       setPrevRuleIds(new Set());
     }

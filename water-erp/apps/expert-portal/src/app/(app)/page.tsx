@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import type { ExpertProject, User } from '@/lib/types';
 import { STAGE_LABEL, STAGE_COLOR } from '@water-erp/shared';
 import { NeuSelect } from '@/components/neu-select';
+import { userFacingMessage } from '@water-erp/client';
 
 const VOTE_LABEL: Record<string, string> = { approve: '赞成', reject: '反对', abstain: '弃权' };
 
@@ -100,7 +101,7 @@ export default function ExpertDashboardPage() {
       await api.post(`/expert/projects/${motionForm.projectId}/motions`, { title: motionForm.title, description: motionForm.description, type: 'other' });
       setMotionForm({ projectId: '', title: '', description: '' }); setShowMotionForm(false);
       toast.success('表决已发起'); reloadTasks();
-    } catch (e: any) { toast.error(e.message || '发起失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '发起失败')); }
     finally { setBusy(false); }
   }
   async function handleDisputeSubmit() {
@@ -110,7 +111,7 @@ export default function ExpertDashboardPage() {
       await api.post(`/expert/projects/${disputeForm.projectId}/disputes`, { title: disputeForm.title, content: disputeForm.content, type: 'scoring' });
       setDisputeForm({ projectId: '', title: '', content: '' }); setShowDisputeForm(false);
       toast.success('异议已提交'); reloadTasks();
-    } catch (e: any) { toast.error(e.message || '提交失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '提交失败')); }
     finally { setBusy(false); }
   }
   function reloadTasks() {
@@ -119,13 +120,13 @@ export default function ExpertDashboardPage() {
   async function handleVote(motionId: string, vote: string) {
     setBusy(true);
     try { await api.post(`/expert/motions/${motionId}/vote`, { vote }); toast.success('投票成功'); reloadTasks(); }
-    catch (e: any) { toast.error(e.message || '投票失败'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '投票失败')); }
     finally { setBusy(false); }
   }
   async function handleCloseMotion(motionId: string) {
     setBusy(true);
     try { await api.post(`/expert/motions/${motionId}/close`, {}); toast.success('决议已形成'); reloadTasks(); }
-    catch (e: any) { toast.error(e.message || '操作失败'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
     finally { setBusy(false); }
   }
 

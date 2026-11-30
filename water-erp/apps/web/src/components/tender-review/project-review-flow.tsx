@@ -20,6 +20,7 @@ import { isScoringRequiredType } from '@/lib/tender-write/templates';
 import type { ScoringItem } from '@/lib/types/tender-write';
 import { fetchUserSettings } from '@/lib/api/user-settings';
 import { NeuSelect } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 type Phase = 'checking' | 'config' | 'starting' | 'running' | 'result' | 'failed';
 type ReviewMode = 'strict' | 'general';
@@ -80,7 +81,7 @@ export default function ProjectReviewFlow({ projectId, documentType, answers, pr
           setPhase('config');
         }
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : '审查状态查询失败');
+        toast.error(userFacingMessage(err, '审查状态查询失败'));
         setPhase('config');
       }
     })();
@@ -153,7 +154,7 @@ export default function ProjectReviewFlow({ projectId, documentType, answers, pr
       setPollTaskId(exec.taskId);
       setPhase('running');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '启动审查失败');
+      toast.error(userFacingMessage(err, '启动审查失败'));
       setPhase('config');
     }
   }, [kbId, mode, documentType, answers, projectCode, projectId, fingerprint]);
@@ -165,7 +166,7 @@ export default function ProjectReviewFlow({ projectId, documentType, answers, pr
       await stopReviewTask(id);
       setPhase('failed');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '停止失败');
+      toast.error(userFacingMessage(err, '停止失败'));
     }
   }, [pollTaskId, task?.id]);
 

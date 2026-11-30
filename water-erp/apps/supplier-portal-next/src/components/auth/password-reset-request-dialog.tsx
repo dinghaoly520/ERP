@@ -9,6 +9,7 @@ import {
   type PasswordResetRequestInput,
 } from "@/lib/password-reset";
 import { SpButton, SpDialog, SpInput } from "@/components/ui";
+import { userFacingMessage } from '@water-erp/client';
 
 interface PasswordResetRequestDialogProps {
   open: boolean;
@@ -104,7 +105,7 @@ export function PasswordResetRequestDialog({ open, onClose, initialUsername = ""
       setError("验证码已发送到该手机号，请查收");
       startCooldown();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "验证码发送失败，请稍后重试");
+      setError(userFacingMessage(reason, "验证码发送失败，请稍后重试"));
     } finally {
       setSendingCode(false);
     }
@@ -127,7 +128,7 @@ export function PasswordResetRequestDialog({ open, onClose, initialUsername = ""
       await authApi.requestPasswordReset(normalizePasswordResetRequest(form));
       setSubmitted(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "申请提交失败，请稍后重试");
+      setError(userFacingMessage(reason, "申请提交失败，请稍后重试"));
     } finally {
       setSubmitting(false);
     }

@@ -21,6 +21,7 @@ import { Modal } from "@/components/workbench";
 import { ScoreSnapshotSection } from "@/components/projects/bid-confirm/handover-preview";
 import { fmtAcquireRangeISO } from '@/lib/utils/format-acquire-time';
 import { apiFetch } from '@/lib/api/api-fetch';
+import { userFacingMessage } from '@water-erp/client';
 
 // Animation utilities
 const easeOutQuint: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -278,7 +279,7 @@ export function ArchiveDetailModal({ procurementRoundId, onClose }: ArchiveDetai
           setSelectedStageKey(`${firstStageWithFiles.stageKey}@${firstStageWithFiles.round ?? 1}`);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : '加载失败');
+        setError(userFacingMessage(err, '加载失败'));
       } finally {
         setLoading(false);
       }

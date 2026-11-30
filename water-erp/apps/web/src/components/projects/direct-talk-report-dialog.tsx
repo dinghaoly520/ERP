@@ -30,6 +30,7 @@ import type { TenderFieldKey } from '@/lib/types/tender-write';
 import { buildDirectTalkReport, type DirectTalkReportDraft } from '@/lib/api/announcement';
 import { polishInitiationField, uploadProjectStageAttachment } from '@/lib/api/project-management';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   isOpen: boolean;
@@ -389,7 +390,7 @@ export function DirectTalkReportDialog(props: Props) {
       }).catch(() => {});
       toast.success(currentValue.trim() ? 'AI 优化完成' : 'AI 生成完成');
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'AI 生成失败，请稍后重试');
+      toast.error(userFacingMessage(e, 'AI 生成失败，请稍后重试'));
     } finally {
       setGeneratingStates(prev => ({ ...prev, [fieldKey]: false }));
     }
@@ -458,7 +459,7 @@ export function DirectTalkReportDialog(props: Props) {
       onUploaded?.();
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '上传失败');
+      toast.error(userFacingMessage(e, '上传失败'));
     } finally {
       setBusy(false);
     }

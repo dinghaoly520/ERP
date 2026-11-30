@@ -5,6 +5,7 @@ import { AlertTriangle, Clock3, Download, FileArchive, History, ShieldCheck, Upl
 import { Modal } from "@/components/workbench";
 import { apiFetch } from "@/lib/api/api-fetch";
 import { api as apiClient } from "@/lib/api";
+import { userFacingMessage } from '@water-erp/client';
 
 /* ═══════════════════════════════════════════════════════════════
    归档卷弹窗（DA/T 103-2024）——自 /archive 独立页迁入采购台账卡片。
@@ -117,7 +118,7 @@ export function ArchiveVolumeModal({
       api<AuditRow[]>(`/items/${target.pmiId}/audit`).then(setAuditRows).catch(() => setAuditRows(null));
       setRegistrationKey(target.archiveRegistrationKey ?? null);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : "归档卷加载失败");
+      setLoadError(userFacingMessage(e, "归档卷加载失败"));
     } finally {
       setBusy(false);
     }
@@ -141,7 +142,7 @@ export function ArchiveVolumeModal({
       setRegistrationKey(body.objectKey);
       setToast("登记表扫描件已回传（纸电关联闭环）");
     } catch (e) {
-      setToast(e instanceof Error ? e.message : "上传失败");
+      setToast(userFacingMessage(e, "上传失败"));
     } finally {
       setBusy(false);
     }
@@ -154,7 +155,7 @@ export function ArchiveVolumeModal({
       setCheck(result);
       setToast(`检测完成：${result.overall === "PASSED" ? "全部通过" : `${result.failedCount} 项不合格`}`);
     } catch (e) {
-      setToast(e instanceof Error ? e.message : "检测失败");
+      setToast(userFacingMessage(e, "检测失败"));
     } finally {
       setBusy(false);
     }
@@ -175,7 +176,7 @@ export function ArchiveVolumeModal({
       onExported?.();
       void load(); // 重拉快照/检测/审计
     } catch (e) {
-      setToast(e instanceof Error ? e.message : "导出失败");
+      setToast(userFacingMessage(e, "导出失败"));
     } finally {
       setBusy(false);
     }
@@ -198,7 +199,7 @@ export function ArchiveVolumeModal({
       setRetentionOpen(false);
       onRetentionSaved?.();
     } catch (e) {
-      setToast(e instanceof Error ? e.message : "保存失败");
+      setToast(userFacingMessage(e, "保存失败"));
     } finally {
       setRetentionSaving(false);
     }

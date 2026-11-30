@@ -20,6 +20,7 @@ import {
   type WorkTemplateRef,
 } from '@/lib/api/bid';
 import { Modal } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   open: boolean;
@@ -89,7 +90,7 @@ export function OpeningTemplateLibraryDialog({
       onChanged();
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '应用失败');
+      toast.error(userFacingMessage(e, '应用失败'));
     } finally {
       setApplyingId(null);
     }
@@ -102,7 +103,7 @@ export function OpeningTemplateLibraryDialog({
       toast.success(`模板「${t.name}」已设为生效（监管导出按此模板输出）`);
       await reload();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '设置失败');
+      toast.error(userFacingMessage(e, '设置失败'));
     } finally {
       setActivatingId(null);
     }
@@ -116,7 +117,7 @@ export function OpeningTemplateLibraryDialog({
       setTemplates((prev) => prev.filter((t) => t.id !== target.id));
       toast.success(`已删除模板「${target.name}」`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '删除失败');
+      toast.error(userFacingMessage(e, '删除失败'));
     } finally {
       setDeleteTarget(null);
     }
@@ -162,7 +163,7 @@ export function OpeningTemplateLibraryDialog({
       setEditing(null);
       await reload();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '保存失败');
+      toast.error(userFacingMessage(e, '保存失败'));
     }
   };
 
@@ -176,7 +177,7 @@ export function OpeningTemplateLibraryDialog({
       setSaveName('');
       await reload();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '保存失败');
+      toast.error(userFacingMessage(e, '保存失败'));
     } finally {
       setSavingTpl(false);
     }

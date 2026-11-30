@@ -20,6 +20,7 @@ import { localDateInputValue } from '@/lib/local-date';
 import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/lib/upload-rules';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
 import { fetchCurrentUser } from '@/lib/api/auth';
+import { userFacingMessage } from '@water-erp/client';
 
 /** 可手工新建的公告类型。
  *  采购公告（BID_NOTICE）、流标公告（FAILED_BID_NOTICE）、中标公告（WIN_BID_NOTICE）
@@ -298,7 +299,7 @@ export default function NewNoticePage() {
       setAnnId(saved.id);
       savedResultRef.current = saved;
       return saved.id;
-    } catch (e: any) { toast.error(e?.message || '保存失败'); return null; }
+    } catch (e: any) { toast.error(userFacingMessage(e, '保存失败')); return null; }
     finally { setBusy(false); }
   };
 
@@ -665,7 +666,7 @@ function AttachmentUploader({ annId, ensureAnnId, attachments, onChanged }: { an
         });
         await addAttachment(targetId, asset.id, title || f.name); done++;
       }
-      catch (err: any) { toast.error(`${f.name}：${err?.message || '上传失败'}`); }
+      catch (err: any) { toast.error(`${f.name}：${userFacingMessage(err, '上传失败')}`); }
     }
     if (done > 0) { setTitle(''); toast.success(`已添加 ${done} 个附件`); }
     setUploading(false); setUpRows([]); e.target.value = ''; onChanged();

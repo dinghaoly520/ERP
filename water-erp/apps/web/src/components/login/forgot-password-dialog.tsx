@@ -8,6 +8,7 @@ import {
   normalizePasswordResetRequest,
   validatePasswordResetRequest,
 } from "@/lib/password-reset";
+import { userFacingMessage } from '@water-erp/client';
 
 type ForgotPasswordDialogProps = {
   isOpen: boolean;
@@ -88,7 +89,7 @@ export function ForgotPasswordDialog({
       setErrorMessage("验证码已发送，请查收");
       startCooldown();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "验证码发送失败");
+      setErrorMessage(userFacingMessage(error, "验证码发送失败"));
     } finally {
       setCodeSending(false);
     }
@@ -141,9 +142,7 @@ export function ForgotPasswordDialog({
       setConfirmPassword("");
     } catch (error) {
       setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "提交重置申请失败，请稍后重试。",
+        userFacingMessage(error, "提交重置申请失败，请稍后重试。"),
       );
     } finally {
       setSubmitting(false);

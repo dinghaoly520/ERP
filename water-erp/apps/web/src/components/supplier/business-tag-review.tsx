@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Building2, Check, Loader2, Tags, X } from 'lucide-react';
 import { approveBusinessTag, listBusinessTags, rejectBusinessTag, type BusinessTagRow } from '@/lib/api/supplier';
+import { userFacingMessage } from '@water-erp/client';
 
 
 /**
@@ -41,7 +42,7 @@ export function BusinessTagReview({ onChanged }: { onChanged?: () => void }) {
       await load(view);
       onChanged?.();
     } catch (e: any) {
-      toast.error(e?.message || '操作失败');
+      toast.error(userFacingMessage(e, '操作失败'));
     } finally {
       setBusyId(null);
     }

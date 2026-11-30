@@ -109,6 +109,7 @@ import { SupplierDetailSheet } from "@/components/m/supplier-detail-sheet";
 import { PullIndicator } from "@/components/m/pull-indicator";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { usePolling } from "@/hooks/use-polling";
+import { userFacingMessage } from '@water-erp/client';
 
 export type AnalysisTileKey = "ledger" | "progress" | "trend" | "ranking" | "composition" | "company" | "risk" | "supplier" | "experts";
 export const ANALYSIS_TILES: Array<{
@@ -504,7 +505,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
         setYoy(y?.summary ?? null);
       })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "加载仪表盘数据失败");
+        setError(userFacingMessage(err, "加载仪表盘数据失败"));
       })
       .finally(() => setLoading(false));
     /* retryTick 不入 deps（R1-3）：下拉回调已直接调 loadData()，若 deps 含 retryTick，
