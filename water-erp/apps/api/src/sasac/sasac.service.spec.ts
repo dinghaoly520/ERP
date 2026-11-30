@@ -139,3 +139,57 @@ describe('toBeijingIso', () => {
     expect(toBeijingIso(new Date('2026-12-31T16:00:00Z'))).toBe('2027-01-01T00:00:00+08:00');
   });
 });
+
+describe('SasacService 凭证', () => {
+  let service: SasacService;
+  const prisma = {
+    sasacPublishedSnapshot: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
+    sasacOpenCredential: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), deleteMany: jest.fn(), update: jest.fn() },
+    sasacOpenAccessLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn(), deleteMany: jest.fn() },
+  };
+  // Jest 不加载 .env：凭证用例会调 sealPii/openPii，仅在本 describe 内提供 FIELD_ENC_SECRET（避免 dev 回退钥 console.warn 污染输出），结束后还原
+  const prevSecret = process.env.FIELD_ENC_SECRET;
+  beforeAll(() => { process.env.FIELD_ENC_SECRET = 'unit-test-field-enc-secret-0123456789abcd'; });
+  afterAll(() => {
+    if (prevSecret === undefined) delete process.env.FIELD_ENC_SECRET;
+    else process.env.FIELD_ENC_SECRET = prevSecret;
+  });
+  beforeEach(async () => {
+    const mod = await Test.createTestingModule({
+      providers: [SasacService, { provide: PrismaService, useValue: prisma }],
+    }).compile();
+    service = mod.get(SasacService);
+    Object.values(prisma).forEach((g) => Object.values(g as Record<string, jest.Mock>).forEach((m) => m.mockReset()));
+    prisma.sasacOpenCredential.create.mockImplementation(async ({ data }: any) => ({ id: 'c1', ...data }));
+  });
+
+  it('createCredential：旧钥先删；appKey 24 位、appSecret 48 位 hex；库中为密文不含明文', async () => {
+    prisma.sasacOpenCredential.deleteMany.mockResolvedValue({ count: 1 });
+    const r = await service.createCredential({ sub: 'u1' });
+    expect(r.appKey).toMatch(/^[0-9a-f]{24}$/);
+    expect(r.appSecret).toMatch(/^[0-9a-f]{48}$/);
+    expect(prisma.sasacOpenCredential.deleteMany).toHaveBeenCalledWith({});
+    const data = prisma.sasacOpenCredential.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ appKey: r.appKey, createdBy: 'u1' });
+    expect(data.appSecretEnc).toMatch(/^sm1:/);
+    expect(data.appSecretEnc).not.toContain(r.appSecret);
+  });
+
+  it('findSecretByKey：解密返回明文并更新 lastUsedAt；未知 appKey → null', async () => {
+    const r = await service.createCredential({ sub: 'u1' });
+    const stored = prisma.sasacOpenCredential.create.mock.calls[0][0].data.appSecretEnc;
+    prisma.sasacOpenCredential.findUnique.mockResolvedValue({ id: 'c1', appKey: r.appKey, appSecretEnc: stored });
+    prisma.sasacOpenCredential.update.mockResolvedValue({});
+    await expect(service.findSecretByKey(r.appKey)).resolves.toBe(r.appSecret);
+    expect(prisma.sasacOpenCredential.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'c1' }, data: { lastUsedAt: expect.any(Date) } }));
+    prisma.sasacOpenCredential.findUnique.mockResolvedValue(null);
+    await expect(service.findSecretByKey('nope')).resolves.toBeNull();
+  });
+
+  it('getCredential：无 → null；有 → 脱敏视图（不带密文）', async () => {
+    prisma.sasacOpenCredential.findFirst.mockResolvedValue(null);
+    expect(await service.getCredential()).toBeNull();
+    prisma.sasacOpenCredential.findFirst.mockResolvedValue({ appKey: 'k1', appSecretEnc: 'sm1:x', createdAt: new Date('2026-11-30T06:02:11Z'), lastUsedAt: null });
+    expect(await service.getCredential()).toEqual({ appKey: 'k1', createdAt: '2026-11-30T14:02:11+08:00', lastUsedAt: null });
+  });
+});

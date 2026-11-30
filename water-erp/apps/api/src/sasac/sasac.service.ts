@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
+import { openPii, sealPii } from '../common/crypto/sm-field-crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { checkCompleteness, sanitizeRow, type IncompleteItem, type SasacRow, type SasacTable } from './sasac-completeness.util';
 
@@ -190,6 +192,30 @@ export class SasacService {
       this.logger.warn(`国资监管访问日志清理失败: ${(e as Error).message}`);
     }
     if (r && r.count > 0) this.logger.log(`国资监管访问日志清理 ${r.count} 条`);
+  }
+
+  // ── 凭证 ──
+
+  async getCredential() {
+    const c = await this.prisma.sasacOpenCredential.findFirst({ orderBy: { createdAt: 'desc' } });
+    return c ? { appKey: c.appKey, createdAt: toBeijingIso(c.createdAt), lastUsedAt: c.lastUsedAt ? toBeijingIso(c.lastUsedAt) : null } : null;
+  }
+
+  /** 生成或重置（界面只维护一套）：旧钥先删即失效；AppSecret 明文只在本响应出现一次 */
+  async createCredential(user: { sub: string }) {
+    const appKey = randomBytes(12).toString('hex'); // 24 位
+    const appSecret = randomBytes(24).toString('hex'); // 48 位
+    await this.prisma.sasacOpenCredential.deleteMany({});
+    await this.prisma.sasacOpenCredential.create({ data: { appKey, appSecretEnc: sealPii(appSecret) ?? '', createdBy: user.sub } });
+    return { appKey, appSecret };
+  }
+
+  /** 守卫用：按 appKey 取明文 Secret（找不到 → null）；命中即更新 lastUsedAt */
+  async findSecretByKey(appKey: string): Promise<string | null> {
+    const c = await this.prisma.sasacOpenCredential.findUnique({ where: { appKey } });
+    if (!c) return null;
+    await this.prisma.sasacOpenCredential.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
+    return openPii(c.appSecretEnc);
   }
 
   /** 发布窗显示用接口基址 */
