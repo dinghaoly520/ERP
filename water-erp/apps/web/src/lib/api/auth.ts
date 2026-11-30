@@ -97,6 +97,12 @@ export async function parseJsonResponse<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+// 浏览器的英文网络报错在这里换成中文；换出来的话会原样出现在登录页的报错框里，
+// 看的人是采购人员——只能说他们做得到的事（重试、找管理员），
+// 不能让人去「确认后端已启动」「检查环境变量」（2026-11-30 文案裁定）
+const REQUEST_UNREACHABLE_MESSAGE = "无法连接到系统服务，请稍后重试或联系管理员";
+const REQUEST_ADDRESS_INVALID_MESSAGE = "系统服务地址配置有误，请联系管理员";
+
 export function normalizeRequestErrorMessage(error: unknown) {
   if (error instanceof Error) {
     const message = error.message.trim();
@@ -107,25 +113,25 @@ export function normalizeRequestErrorMessage(error: unknown) {
         normalized === "failed to fetch" ||
         normalized === "networkerror when attempting to fetch resource."
       ) {
-        return "无法连接到服务，请确认后端已启动。";
+        return REQUEST_UNREACHABLE_MESSAGE;
       }
 
       if (normalized === "the string did not match the expected pattern.") {
-        return "接口地址配置无效，请检查前端环境变量 NEXT_PUBLIC_API_BASE_URL。";
+        return REQUEST_ADDRESS_INVALID_MESSAGE;
       }
 
       if (
         normalized.includes("invalid url") ||
         normalized.includes("failed to parse url")
       ) {
-        return "接口地址配置无效，请检查前端环境变量 NEXT_PUBLIC_API_BASE_URL。";
+        return REQUEST_ADDRESS_INVALID_MESSAGE;
       }
 
       return message;
     }
   }
 
-  return "无法连接到服务，请确认后端已启动。";
+  return REQUEST_UNREACHABLE_MESSAGE;
 }
 
 async function requestJson<T>(input: RequestInfo | URL, init?: RequestInit) {
