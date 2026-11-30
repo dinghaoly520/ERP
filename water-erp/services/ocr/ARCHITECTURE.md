@@ -201,7 +201,7 @@ PDF 字节流（engine=auto、在线已启用）
 
 - OCR 是 CPU 密集同步操作，全部丢进 `run_in_executor` → **`/health` 永远可响应**，可区分"在处理"（`busy=true` + `busy_seconds`）与"挂死"。
 - `asyncio.Lock` 保证同一时刻至多一个 OCR 批次：避免跨请求 OMP/GIL 争用与内存叠加（也是 OMP 死锁的诱因治理）。
-- `/health`（`main.py:58-76`）返回：`status, engine, hybrid, workers, busy, busy_seconds, busy_detail`（如 `xxx.pdf p17-32/191`）。
+- `/health`（`main.py:58-76`）返回：`status, engine, hybrid, workers, busy, busy_seconds, busy_detail`（如 `xxx.pdf p17-32/191`）、`online`（在线识别状态段，见 §3.4 与 §12）。
 
 ### 4.2 分块渲染（`main.py:34-35, 272-286`）
 
@@ -373,9 +373,11 @@ pnpm dev:ocr        # → bash services/ocr/start.sh
                      #   首次自动建 venv（.venv/.ready 标记）、.env；
                      #   requirements.txt 变更后自动重建 venv
 
-# 本机常驻（2026-11-16 起 PM2 退役）：随 pnpm dev 全链启动
+# 本机常驻（2026-11-16 起 PM2 退役）：由 scripts/services-up.sh 拉起（pnpm dev 的 dev:ocr / dev:embedding
+#   成员只「确保常驻后退出」，重启 dev 链不连带）
 #   守护器 scripts/dev-supervise.sh（崩溃 5s 重启、TERM 整链退出）；单独拉起即 pnpm dev:ocr，
-#   日志带 [ocr] 前缀输出在 dev 链面板；全链清理 pnpm dev:kill（含 :8110/:8003 与守护器）
+#   日志带 [ocr] 前缀输出在 dev 链面板；pnpm dev:kill 默认不清这两个常驻服务（:8110/:8003 与守护器），
+#   要一起清须 pnpm dev:kill --all（全量）或 --services（只清常驻服务）
 
 # 健康检查（含生效配置上报）
 curl localhost:8110/health
@@ -385,12 +387,16 @@ curl localhost:8110/health
 > **接管记录（2026-11-04）**：ERP API `OCR_SERVICE_URL` 由 procurement :8100 切至自管 `erp-ocr` :8110；procurement-ocr（:8100）属 procurement 项目、继续自用。生产部署为 Docker（麒麟 x86_64、8 核、6 核预算、无 GPU），本机调试完成后整体替换。
 > **2026-11-16**：procurement 项目停用（:8100/:8003 随之退役）；erp-ocr 改由 `pnpm dev` 链 dev-supervise 守护，PM2 轨整体退役（`ecosystem.config.js` 删除）。
 
-> **在线识别的生产前置项（2026-11-30 起；五条均未验证，是上线闸门，不是已完成事项）**：
+> **在线识别的生产前置项（2026-11-30 起；是上线闸门，不是已完成事项。1–5 均未验证；6–9 是 2026-12-01 终审补记的四条关系——启用生产前分别要裁定、要看、要量、要确认）**：
 > 1. OCR 容器出网到 `https://api.deepseek.com/v1/tools/ocr` 可达（生产出口有过拒连事件）；客户端直连、不读环境里的代理变量（§3.4）。
 > 2. 生产上行带宽实测（本机直连 9–23 MB/s；生产未量）。
 > 3. 重建 OCR 镜像（本目录 `Dockerfile` 构建，仓库编排里名为 `water-erp-ocr`，须含 `online_ocr.py` 与 `httpx`；生产侧镜像名以部署目录为准），换新 tag 并设 `OCR_TAG`；API 侧本批也改了（在线分档、缓存分桶），`api` 与 `ai-worker` 镜像同批重建，且**先部署 OCR、再部署 API**（API 会读 `/health` 的 `online` 段，旧版 OCR 服务没有这一段——API 按本机档处理，不会出错，只是在线不生效）。开关留到两边都是新版本之后再打开——旧版 API 不会带 `engine=local`（知识库后台解析也会走在线），且它的单批超时缺省 300 秒、批 40 页，对不上在线分支「在线单份最长 240 秒 + 回落本机补识别」的耗时，端点迟迟不应答时单批可能超时。
 > 4. 部署目录的 compose 插值文件里设 `OCR_ONLINE_ENABLED=1` 与 `DEEPSEEK_API_KEY`，并把 `docker-compose.ocr.yml` 的在线条目（`ocr.environment` 末尾八项）回灌到生产侧的 compose 覆盖层——生产容器不读 `services/ocr/.env`，条目不在覆盖层里就开不了。
 > 5. 部署后冒烟：开关关、开两态各验一次（`/health` 的 `online` 段、小标书 `/ocr` 响应的 `engine`、健康页卡片副行）。
+> 6. **要裁定——缓存条目上限与 200 页在线批**：API 侧 `OCR_CACHE_MAX_ENTRY_KB` 缺省 2048，批结果的缓存条目里文本存了两遍（整批 `text` 与 `pages[]` 各页文本），文字密集的 200 页在线批会超限而不留存（日志一条 `OCR cache skip store`），重跑或重试要重新识别（在线按页计费）。调高上限、还是让批条目不重复存文本，**待用户裁定**；裁定前这类批吃不到缓存。本项只记关系，不改代码。
+> 7. **要看——API 进程内存与在飞请求体**：`OCR_ONLINE_MAX_INFLIGHT_MB`（缺省 1000）计的是请求体字节而不是内存，且**每个进程各一份预算**；API 与 ai-bid worker 是两个进程、各建一个 `OcrService`，缺省下两个进程合计可有约 2 GB 请求体同时在途（发往在线端点的份数不因此翻倍——OCR 服务按档位放行）。本机 2026-12-01 实测（单进程、缺省预算）：等待应答期间常驻约 1.1–1.5 GB、上传瞬时峰值约 2.1–3.0 GB——Node 内置 fetch 给每个未应答的请求保留一份完整请求体。生产按机器实际内存定这项预算，两个进程合起来看。
+> 8. **要量——冒烟不只验开关**：在第 5 条之外，12 路并发、真实体量文档下量 `/health` 的时延与 OCR 容器内存。本服务全部 PyMuPDF 调用（打开文档、逐页取文字层与位图占比、切份 `insert_pdf` + `tobytes`、单页渲染）都在事件循环线程上同步执行，期间 `/health` 与其它请求排队；排队多久、内存涨到多少没有量过。
+> 9. **要确认——账号并发上限是否与对话流量共用**：在线识别满档 12 路，复读页补救另有 3 路；对话模型调用另受 `LLM_MAX_CONCURRENCY`（缺省 10，也是每进程一份）约束。OCR 端点与对话端点是否共用同一个账号级并发上限，离线无法核实；若共用，生产上两边会互相挤占，在线侧被挤表现为 429 降档。启用前向服务商确认，必要时按合计路数下调 `OCR_ONLINE_CONCURRENCY`。
 
 ### 8.3 NestJS 调用方（`apps/api/src/local-ai/ocr.service.ts`）
 

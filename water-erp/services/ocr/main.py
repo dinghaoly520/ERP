@@ -7,7 +7,7 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 import numpy as np
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF：新导入名（1.24.3 起有）；本文件其余处仍写 fitz.
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse

@@ -105,7 +105,8 @@ export const analysisServiceView = (
 
 /** OCR 识别服务瓷片的副行（2026-11-30 文案裁定）：回答「扫描件现在由谁识别」。
  *  不写副本数——单实例下恒为 1/1、不携带信息，且与瓷片右上角的徽标重复。
- *  并发数取自接口上报的值。服务探不到时不对够不到的服务声称任何档位：返回 undefined，瓷片落它默认的「不可用」。 */
+ *  并发数取自接口上报的值。够不到服务时不声称任何档位：返回 undefined——副行随后显示什么由瓷片自己决定。
+ *  服务够得到但在线没开（含旧版服务没有 online 段）时说「本机识别」。 */
 export const ocrEngineSub = (ocr: HealthReport['components']['ocr']): string | undefined => {
   if (!ocr.ok) return undefined;
   const online = ocr.online;

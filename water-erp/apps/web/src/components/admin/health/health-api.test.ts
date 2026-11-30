@@ -154,7 +154,7 @@ test("ocr engine sub says work moved to the local engine", () => {
 });
 
 test("ocr engine sub says nothing when the service cannot be reached", () => {
-  // 服务探不到：不对够不到的服务声称任何档位；返回 undefined 后 ProbeTile 落默认的「不可用」
+  // 服务探不到：不对够不到的服务声称任何档位，返回 undefined；副行随后显示什么由瓷片自己决定
   assert.equal(ocrEngineSub({ ok: false, upCount: 0, total: 2, replicas: [] }), undefined);
   assert.equal(ocrEngineSub({ ok: false, upCount: 0, total: 2, replicas: [], online: { enabled: true, level: "full", concurrency: 12 } }), undefined);
 });

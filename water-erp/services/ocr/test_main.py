@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-import fitz
+import pymupdf as fitz  # PyMuPDF：新导入名，同 main.py（旧名 import fitz 会打一行弃用警告）
 
 import main
 from main import _should_use_text_layer
@@ -204,8 +204,9 @@ class MaxPagesDefaultGuardTest(unittest.TestCase):
             text=True,
         )
         self.assertEqual(r.returncode, 0, r.stderr[-300:])
-        # 只比较 stdout 的最后一行：`import fitz` 会向 stdout 打一条弃用警告，混在被断言的输出前面
-        self.assertEqual(r.stdout.strip().splitlines()[-1:], ["200"], r.stdout)
+        # stdout 只有这一行：`import main` 不再打 PyMuPDF 弃用警告（旧名 `import fitz` 会往 stdout 打一行，
+        # 混在被断言的输出前面——2026-12-01 改用新导入名后没有）
+        self.assertEqual(r.stdout.strip(), "200", r.stdout)
 
 
 class BusyDetailScopeTest(unittest.TestCase):
