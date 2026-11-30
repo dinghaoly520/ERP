@@ -100,10 +100,14 @@ const STAGE_FIELD_GROUPS: Record<string, FieldDef[]> = {
     { key: 'bidOpeningTime', label: '开标时间', kind: 'datetime' },
     { key: 'projectOverview', label: '项目概况', kind: 'textarea' },
   ],
-  PUBLIC_ANNOUNCEMENT: [],
+  // 供应商名单按方式族拆位（2026-11-30 用户裁定）：邀请招标/直接采购有「供应商邀请」
+  // 步骤→受邀供应商（invitedSuppliers）；其余方式有「公告公示」步骤→参与供应商
+  // （biddingUnits）——两组步骤互斥存在，无需按方式分支
+  PUBLIC_ANNOUNCEMENT: [
+    { key: 'biddingUnits', label: '参与供应商', kind: 'textarea', placeholder: '多家用顿号分隔' },
+  ],
   SUPPLIER_INVITATION: [
     { key: 'invitedSuppliers', label: '受邀供应商', kind: 'textarea', placeholder: '多家用顿号分隔' },
-    { key: 'biddingUnits', label: '参与供应商', kind: 'textarea', placeholder: '多家用顿号分隔' },
   ],
   EXPERT_SELECTION: [
     { key: 'expertInfo', label: '评审专家名单', kind: 'textarea', placeholder: '每行一位：姓名|公司|专业|职称|角色' },
