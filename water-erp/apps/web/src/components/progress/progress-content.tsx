@@ -421,7 +421,13 @@ function ProjectCard({ project, index, reducedMotion }: { project: DerivedProjec
               const conn = isDone ? "done" : isCur ? "active" : "idle";
 
               return (
-                <div key={stage.key} className="flex flex-1 min-w-0">
+                <div
+                  key={stage.key}
+                  className="flex flex-1 min-w-0"
+                  // 完成态用阶段自身颜色（2026-11-30 用户裁定：不统一绿色）；变量挂在
+                  // 包装层，胶囊与右侧连接线（--done 同色）共同继承
+                  style={isDone ? ({ "--stage-c": sm.color } as React.CSSProperties) : undefined}
+                >
                   <div className={`stage-pill stage-pill--${state} relative`}>
                     {isCur && (
                       <div className="stage-pill__indicator">
