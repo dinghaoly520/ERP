@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { assertBidNoticeTiming } from '../bid/bid-timing-rules';
 import { parseFlexibleDate } from '../common/parse-date.util';
+import { userFacingReason } from '../common/filters/describe-exception.util';
 import { joinSoftWrappedPlainText } from '../tender-write/announcement-content-html.util';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -301,9 +302,7 @@ export class AnnouncementService {
         // backlog §2.1：公告直建项目失败此前仅 error log——发布人不知情、公告却已发布。
         // 发布仍成功（不回滚），但响应带警示供 :3005 展示（前端三消费面：发布向导/编辑页/批量发布）。
         this.logger.error(`公告发布联动创建项目失败 (announcementId=${result.id}): ${(e as Error).message}`);
-        (result as any).projectSyncWarning = isFailedBidPublish
-          ? `流标公告已发布，但联动流标未完成（${(e as Error).message}）——项目仍为活动态，收尾决策与再次采购将受阻，请联系管理员处理`
-          : `公告已发布，但联动创建招标项目失败（${(e as Error).message}）——请检查元数据时间并重试或联系管理员`;
+        (result as any).projectSyncWarning = this.buildProjectSyncWarning(e, isFailedBidPublish);
       }
     }
     // 变更采购文件（2026-11-20 用户裁定）：变更公告发布且引用新采购文件 → 换源联动
@@ -353,6 +352,19 @@ export class AnnouncementService {
     }
 
     return Object.assign(result, { checklistWarnings, ...supersedeNote });
+  }
+
+  /**
+   * 发布成功但联动项目失败时，随响应带给 :3005 的警示（backlog §2.1；前端三处直接 toast）。
+   * 失败原因只有本身是中文业务提示时才带进括号——英文技术串（Prisma 调用错误、连接被拒）
+   * 只进日志，发布人看到的是「已发布但联动没成、该找谁」（2026-11-30 报错直出用户检查清单 漏点 9）。
+   */
+  private buildProjectSyncWarning(e: unknown, isFailedBidPublish: boolean): string {
+    const reason = userFacingReason(e, '');
+    const detail = reason ? `（${reason}）` : '';
+    return isFailedBidPublish
+      ? `流标公告已发布，但联动流标未完成${detail}——项目仍为活动态，收尾决策与再次采购将受阻，请联系管理员处理`
+      : `公告已发布，但联动创建招标项目失败${detail}——请检查元数据时间并重试或联系管理员`;
   }
 
   /** 摘要后台补写（2026-11-13）：LLM 慢（预算 90s）不挡发布/编辑响应——异步生成后回写；
@@ -1096,9 +1108,7 @@ export class AnnouncementService {
       } catch (e) {
         // backlog §2.1：与 create 路径同款——发布成功但响应带 projectSyncWarning
         this.logger.error(`公告发布联动创建项目失败 (announcementId=${id}): ${(e as Error).message}`);
-        (result as any).projectSyncWarning = isFailedBidPublish
-          ? `流标公告已发布，但联动流标未完成（${(e as Error).message}）——项目仍为活动态，收尾决策与再次采购将受阻，请联系管理员处理`
-          : `公告已发布，但联动创建招标项目失败（${(e as Error).message}）——请检查元数据时间并重试或联系管理员`;
+        (result as any).projectSyncWarning = this.buildProjectSyncWarning(e, isFailedBidPublish);
       }
     }
     // 变更采购文件（2026-11-20）：定时/编辑发布同联动（create 路径同款，best-effort）

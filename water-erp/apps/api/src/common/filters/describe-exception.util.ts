@@ -396,3 +396,26 @@ export function formatErrorForLog(d: ExceptionDescription): string {
   if (d.status >= 500 && d.rawMessage) line += ` | 原始: ${d.rawMessage}`;
   return line.length > 1024 ? line.slice(0, 1024) : line;
 }
+
+/** 调用方自己给的兜底含英文时用它（结果一定是中文） */
+const NEUTRAL_REASON = '操作未完成，请稍后重试';
+
+/**
+ * 会被用户看到的「失败原因」。HTTP 错误响应之外还有两类出口会把异常消息送到用户眼前：
+ * 发布成功的响应里附带的警示（200 响应）、落库后上页面的失败原因字段——出口闸只管 HTTP
+ * 错误响应，管不到它们，所以写这两类字段之前先过这里（2026-11-30 报错直出用户检查清单 漏点 9、10）。
+ * - HttpException：业务消息，或出口同款中文兜底（与错误响应里的 error 一致）；
+ * - 其他异常：消息本身含中文的视为已本地化，原样保留（自己抛的 Error 常带中文业务提示）；
+ *   英文技术串、空消息换成调用方的 fallback。
+ * fallback 传空串表示「没有可带的原因」：此时返回空串，由调用方省掉「（原因）」这一段
+ * （HttpException 仍回出口中文，不会是空串）。调用方给的兜底自己含英文时换成一句中性的中文。
+ * 原始报错不从这里返回——需要留排查线索的由调用方记日志。
+ * 已知边界：中文里夹着原始英文串的消息（「中文前缀: fetch failed」）会原样保留，这类要在抛出点改。
+ */
+export function userFacingReason(exception: unknown, fallback: string): string {
+  const safeFallback = fallback === '' || HAS_CJK.test(fallback) ? fallback : NEUTRAL_REASON;
+  if (exception instanceof HttpException) return describeException(exception).message;
+  const own = exception instanceof Error ? exception.message : typeof exception === 'string' ? exception : '';
+  const text = own.trim();
+  return text && HAS_CJK.test(text) ? text : safeFallback;
+}

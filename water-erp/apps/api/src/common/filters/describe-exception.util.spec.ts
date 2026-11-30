@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { describeException, formatErrorForLog, statusDefaultCode } from './describe-exception.util';
+import { describeException, formatErrorForLog, statusDefaultCode, userFacingReason } from './describe-exception.util';
 
 describe('describeException（2026-11-26 日志完善）', () => {
   it('状态码通用码', () => {
@@ -74,5 +74,55 @@ describe('describeException（2026-11-26 日志完善）', () => {
     expect(formatErrorForLog(describeException(new UnauthorizedException({ code: 'SESSION_REPLACED', error: '该账号已在其他设备登录，请重新登录' }))))
       .toBe('[SESSION_REPLACED] 该账号已在其他设备登录，请重新登录');
     expect(formatErrorForLog(describeException(new Error('kaboom')))).toBe('[INTERNAL_ERROR] 服务器内部错误，请稍后重试或联系管理员 | 原始: kaboom');
+  });
+});
+
+// ── 2026-11-30 报错直出用户检查清单 漏点 9、10：HTTP 错误响应之外的用户可见出口 ──
+describe('userFacingReason——放进 200 响应或落库字段的失败原因', () => {
+  const ASCII_WORD = /[A-Za-z]{2,}/;
+
+  it('HttpException：取业务消息，与错误响应里的 error 一致', () => {
+    expect(userFacingReason(new ConflictException({ code: 'OFFICIAL_TENDER_MISMATCH', error: '正式盖章版与引用的采购文件不一致' }), '兜底'))
+      .toBe('正式盖章版与引用的采购文件不一致');
+  });
+
+  it('HttpException 带英文消息：出口同款中文兜底，英文不外露', () => {
+    const text = userFacingReason(new NotFoundException('BidSupplier abc not found'), '兜底');
+    expect(text).not.toMatch(ASCII_WORD);
+    expect(text).not.toBe('兜底'); // 取的是出口闸的中文，不是调用方的兜底
+  });
+
+  it('普通异常的消息本身是中文：原样保留（自己抛的 Error 常带中文业务提示）', () => {
+    expect(userFacingReason(new Error('截标须为开标前 10 分钟'), '兜底')).toBe('截标须为开标前 10 分钟');
+  });
+
+  it('普通异常是英文技术串（Prisma 调用错误、fetch failed、连接被拒）：换成调用方的中文兜底，原文不出现', () => {
+    const raw = [
+      'Invalid `prisma.bidProject.create()` invocation in\n/src/x.ts:12:3\n  Argument createdAt: missing',
+      'fetch failed',
+      'connect ECONNREFUSED 10.0.0.5:5432',
+      'request entity too large',
+    ];
+    for (const message of raw) {
+      const text = userFacingReason(Object.assign(new Error(message), { status: 400 }), '联动未完成，请联系管理员');
+      expect(text).toBe('联动未完成，请联系管理员');
+      expect(text).not.toMatch(ASCII_WORD);
+    }
+  });
+
+  it('抛出的不是 Error：中文字符串保留，英文字符串、空值、对象都用调用方的中文兜底', () => {
+    expect(userFacingReason('配置缺失', '兜底')).toBe('配置缺失');
+    for (const weird of ['boom', '', undefined, null, { code: 'X' }, 42]) {
+      expect(userFacingReason(weird, '兜底')).toBe('兜底');
+    }
+  });
+
+  it('调用方兜底也含英文时同样不外露：一律回「操作未完成，请稍后重试」', () => {
+    expect(userFacingReason(new Error('fetch failed'), 'export failed')).toBe('操作未完成，请稍后重试');
+  });
+
+  it('调用方传空串=没有可带的原因时就不附带：返回空串，由调用方省掉「（原因）」这段', () => {
+    expect(userFacingReason(new Error('fetch failed'), '')).toBe('');
+    expect(userFacingReason(new NotFoundException('not found'), '')).not.toBe(''); // HttpException 仍有出口中文
   });
 });
