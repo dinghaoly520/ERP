@@ -2636,10 +2636,10 @@ export class BidService {
       return true;
     } catch (err) {
       this.logger.error(`Failed to enqueue AI analysis task ${aiTask.id}: ${(err as Error).message}`);
-      // 入队失败则将任务标记为 FAILED，避免永久 PENDING
+      // 入队失败则将任务标记为 FAILED，避免永久 PENDING；原因一并写明（确定的结论，不带阶段）
       await this.prisma.aiBidAnalysisTask.update({
         where: { id: aiTask.id },
-        data: { status: 'FAILED' },
+        data: { status: 'FAILED', failureReason: 'AI 分析任务未能提交，请重新分析' },
       }).catch(() => {});
       if (opts?.force) {
         throw new BadRequestException({ error: '入队失败，任务已标记为失败', code: 'ENQUEUE_FAILED' });
@@ -2738,10 +2738,11 @@ export class BidService {
       await tx.aiBidReport.deleteMany({ where: { taskId } });
       await tx.aiConcordanceResult.deleteMany({ where: { taskId } });
       await tx.aiBidderResult.deleteMany({ where: { taskId } });
-      // 重置 task 为 PENDING
+      // 重置 task 为 PENDING。只重置状态并清空失败原因——requirements、aiProvenance、llmUsage 都不动
+      // （条款不重提，招标阶段的用量与提示词版本记录仍然对应现存条款）
       await tx.aiBidAnalysisTask.update({
         where: { id: taskId },
-        data: { status: 'PENDING', completedAt: null },
+        data: { status: 'PENDING', completedAt: null, failureReason: null },
       });
       // 重新创建 evaluable bidderResult
       const evaluableSuppliers = await tx.bidSupplier.findMany({
@@ -2826,7 +2827,7 @@ export class BidService {
     await this.prisma.$transaction(async (tx) => {
       await tx.aiBidderResult.updateMany({
         where: { id: { in: targets.map((t) => t.id) } },
-        data: { status: 'PENDING', processedAt: null },
+        data: { status: 'PENDING', processedAt: null, failureReason: null },
       });
       await tx.aiBidAnalysisTask.update({ where: { id: task.id }, data: { status: 'ANALYZING', completedAt: null } });
     });
@@ -2848,12 +2849,19 @@ export class BidService {
       }
     } catch (err) {
       this.logger.error(`Failed to enqueue retry for task ${task.id}: ${(err as Error).message}`);
-      // 回滚：按原状态分组还原 targets + task（worker 未消费时 DB 完全复原；若有 job 在 remove/add
-      // 间隙被抢跑，其后续状态写入会覆盖回滚值，收敛到终态而非停摆）
-      const rollback = new Map<AiBidderStatus, string[]>();
-      for (const t of targets) rollback.set(t.status, [...(rollback.get(t.status) ?? []), t.id]);
-      for (const [status, ids] of rollback) {
-        await this.prisma.aiBidderResult.updateMany({ where: { id: { in: ids } }, data: { status } }).catch(() => {});
+      // 回滚：按「原状态 + 原失败原因」分组还原 targets + task（worker 未消费时 DB 完全复原；若有 job 在
+      // remove/add 间隙被抢跑，其后续状态写入会覆盖回滚值，收敛到终态而非停摆）。
+      // 上面的重置清掉了失败原因，回滚必须连原因一起还原，否则会留下「失败却没有原因」的行。
+      const rollback = new Map<string, { status: AiBidderStatus; failureReason: string | null; ids: string[] }>();
+      for (const t of targets) {
+        const failureReason = t.failureReason ?? null;
+        const key = `${t.status}\u0000${failureReason}`;
+        const group = rollback.get(key) ?? { status: t.status, failureReason, ids: [] };
+        group.ids.push(t.id);
+        rollback.set(key, group);
+      }
+      for (const { status, failureReason, ids } of rollback.values()) {
+        await this.prisma.aiBidderResult.updateMany({ where: { id: { in: ids } }, data: { status, failureReason } }).catch(() => {});
       }
       await this.prisma.aiBidAnalysisTask.update({
         where: { id: task.id },
@@ -2880,7 +2888,16 @@ export class BidService {
    * `now` 可注入以便测试。
    */
   async getAiAnalysisProgress(projectId: string, now: Date = new Date()) {
-    const emptyAnomaly = { hasAnomaly: false, failedNames: [] as string[], stuckNames: [] as string[], taskFailed: false, allPending: false, workerIdle: false };
+    const emptyAnomaly = {
+      hasAnomaly: false,
+      failedNames: [] as string[],
+      stuckNames: [] as string[],
+      taskFailed: false,
+      taskFailureReason: null as string | null,
+      failedReasons: [] as string[],
+      allPending: false,
+      workerIdle: false,
+    };
     const task = await this.prisma.aiBidAnalysisTask.findUnique({
       where: { projectId },
       include: { bidderResults: { include: { bidSupplier: { select: { supplierName: true } } } } },
@@ -2917,6 +2934,9 @@ export class BidService {
       failedNames: failed.map((b) => b.bidSupplier.supplierName),
       stuckNames: stuck.map((b) => b.bidSupplier.supplierName),
       taskFailed,
+      // 失败原因：任务级只在任务失败时带出；供应商级取失败家的原因，去重保序（没留下原因的家不占位）
+      taskFailureReason: taskFailed ? task.failureReason ?? null : null,
+      failedReasons: [...new Set(failed.map((b) => b.failureReason).filter((r): r is string => !!r))],
       allPending,
       workerIdle,
     };

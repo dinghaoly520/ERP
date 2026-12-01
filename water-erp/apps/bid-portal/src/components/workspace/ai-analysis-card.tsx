@@ -24,6 +24,7 @@ import {
   type AiAnalysisProgress,
 } from '@/lib/api/bid';
 import { Ring } from './shared';
+import { failureReasonSuffix } from '@/lib/ai-failure-reason';
 import { userFacingMessage } from '@water-erp/client';
 
 const POLL_MS = 3000;
@@ -229,7 +230,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
         <div className="min-w-0 flex-1 space-y-1.5 text-[12px] leading-relaxed text-[color:var(--muted-foreground)]">
           <div>
           {anomaly.taskFailed ? (
-            <span className="font-semibold text-[var(--danger)]">招标文件处理失败——需重新分析</span>
+            <span className="font-semibold text-[var(--danger)]">招标文件处理失败——需重新分析{failureReasonSuffix([anomaly.taskFailureReason])}</span>
           ) : anomaly.workerIdle ? (
             <span className="font-semibold text-[oklch(0.64_0.16_82)]">分析服务未响应——请联系管理员重启；恢复后点击重试或重新分析</span>
           ) : zeroStalled ? (
@@ -237,7 +238,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
           ) : anomaly.allPending ? (
             <span className="font-semibold text-[oklch(0.64_0.16_82)]">分析尚未启动——请联系管理员检查分析服务；恢复后点击重新分析</span>
           ) : anomaly.failedNames.length > 0 ? (
-            <span><span className="font-semibold text-[var(--danger)]">{failed} 家分析失败：</span>{anomaly.failedNames.join('、')}</span>
+            <span><span className="font-semibold text-[var(--danger)]">{failed} 家分析失败：</span>{anomaly.failedNames.join('、')}{failureReasonSuffix(anomaly.failedReasons)}</span>
           ) : anomaly.stuckNames.length > 0 ? (
             <span><span className="font-semibold text-[oklch(0.64_0.16_82)]">卡住无进展：</span>{anomaly.stuckNames.join('、')}（超过 30 分钟，可重新分析或联系管理员）</span>
           ) : (

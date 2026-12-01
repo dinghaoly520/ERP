@@ -324,6 +324,9 @@ export interface AiAnalysisProgress {
     allPending: boolean;
     /** F14：队列探测确认无人消费（即时，不等 30 分钟停摆兜底） */
     workerIdle?: boolean;
+    /** 失败原因（给人看的中文）：任务级只在任务失败时有值；供应商级取失败家的原因，去重保序。旧版接口不返回 */
+    taskFailureReason?: string | null;
+    failedReasons?: string[];
   };
 }
 

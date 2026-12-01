@@ -3799,6 +3799,46 @@ describe('BidService — getAiAnalysisProgress', () => {
     expect(bidderQ.getJob).toHaveBeenCalledWith('bidderResult-br1'); // F7 确定性 jobId
     expect(tenderQ.getJobCounts).not.toHaveBeenCalled(); // ANALYZING 只查 bidder 队列
   });
+
+  /* ── P0（2026-12-01）：失败原因随进度聚合带出（评标管理进度卡显示） ── */
+  it('进度聚合带出任务级与供应商级失败原因（没留下原因的失败家不占位）', async () => {
+    const TASK_REASON = '提取招标条款未完成：文档过大，超出 AI 模型单次处理上限，本次未做 AI 分析';
+    const BIDDER_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'FAILED', failureReason: TASK_REASON, bidderResults: [
+        mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: BIDDER_REASON }),
+        mkBidder({ id: 'br2', status: 'FAILED', bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' }, failureReason: null }),
+      ],
+    }));
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+    expect(res.anomaly.taskFailureReason).toBe(TASK_REASON);
+    expect(res.anomaly.failedReasons).toEqual([BIDDER_REASON]);
+    expect(res.anomaly.taskFailed).toBe(true);
+  });
+
+  it('供应商失败原因去重保序；任务未失败时任务级原因恒为空', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS', failureReason: '不该出现的残留值', bidderResults: [
+        mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: '乙原因' }),
+        mkBidder({ id: 'br2', status: 'FAILED', bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' }, failureReason: '甲原因' }),
+        mkBidder({ id: 'br3', status: 'FAILED', bidSupplierId: 'bs3', bidSupplier: { supplierName: '丙公司' }, failureReason: '乙原因' }),
+        mkBidder({ id: 'br4', status: 'FAILED', bidSupplierId: 'bs4', bidSupplier: { supplierName: '丁公司' }, failureReason: '甲原因' }),
+      ],
+    }));
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+    expect(res.anomaly.taskFailureReason).toBeNull();
+    expect(res.anomaly.failedReasons).toEqual(['乙原因', '甲原因']);
+  });
+
+  it('没有分析任务、或任务失败但没留下原因（旧数据）→ 两个原因字段为空值', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(null);
+    const none = await service.getAiAnalysisProgress('p1', NOW);
+    expect(none.anomaly).toMatchObject({ hasAnomaly: false, taskFailureReason: null, failedReasons: [] });
+
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'FAILED', bidderResults: [] }));
+    const legacy = await service.getAiAnalysisProgress('p1', NOW);
+    expect(legacy.anomaly).toMatchObject({ taskFailed: true, hasAnomaly: true, taskFailureReason: null, failedReasons: [] });
+  });
 });
 
 /* ── AI 单家重试（retryAiBidders）── */
@@ -3897,12 +3937,13 @@ describe('BidService — retryAiBidders', () => {
   });
 
   it('入队失败（Redis 异常）→ ENQUEUE_FAILED + 回滚本次 PENDING/ANALYZING 重置（不留假成功停摆）', async () => {
-    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({ id: 't1', projectId: 'p1', status: 'COMPLETED_WITH_ERRORS', completedAt: new Date(NOW - 60_000), bidderResults: [mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' } })] });
+    const ORIGINAL_REASON = '提取标书关键信息未完成：AI 分析服务繁忙，请稍后重试';
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({ id: 't1', projectId: 'p1', status: 'COMPLETED_WITH_ERRORS', completedAt: new Date(NOW - 60_000), bidderResults: [mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: ORIGINAL_REASON })] });
     bidderQueue.add.mockRejectedValueOnce(new Error('ECONNREFUSED'));
     await expect(service.retryAiBidders('p1', undefined, 'u1')).rejects.toMatchObject({ message: expect.stringContaining('入队失败') });
-    // 回滚：行还原 FAILED、task 还原 COMPLETED_WITH_ERRORS（含原 completedAt），且不写成功日志/审计
+    // 回滚：行还原 FAILED（连同原失败原因）、task 还原 COMPLETED_WITH_ERRORS（含原 completedAt），且不写成功日志/审计
     expect(prisma.aiBidderResult.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: { id: { in: ['br1'] } }, data: { status: 'FAILED' } }),
+      expect.objectContaining({ where: { id: { in: ['br1'] } }, data: { status: 'FAILED', failureReason: ORIGINAL_REASON } }),
     );
     expect(prisma.aiBidAnalysisTask.update).toHaveBeenLastCalledWith(
       expect.objectContaining({ where: { id: 't1' }, data: expect.objectContaining({ status: 'COMPLETED_WITH_ERRORS' }) }),
@@ -3961,6 +4002,37 @@ describe('BidService — retryAiBidders', () => {
     await expect(service.retryAiBidders('p1', undefined, 'u1')).rejects.toMatchObject({
       response: { code: 'NO_RETRYABLE_BIDDERS' },
     });
+  });
+
+  /* ── P0（2026-12-01）：失败原因随重试清空、入队失败回滚时还原 ── */
+  it('单家重试重置投标行时清空失败原因', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({ id: 't1', projectId: 'p1', status: 'COMPLETED_WITH_ERRORS', bidderResults: [
+      mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: '上次失败的原因' }),
+    ] });
+    await service.retryAiBidders('p1', ['br1'], 'u1');
+    expect(prisma.aiBidderResult.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: { in: ['br1'] } },
+      data: { status: 'PENDING', processedAt: null, failureReason: null },
+    });
+  });
+
+  it('单家重试入队失败 → 回滚还原原状态与原失败原因（原因不同的家分组还原）', async () => {
+    const A = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+    const B = '提取标书关键信息未完成：AI 分析服务繁忙，请稍后重试';
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({ id: 't1', projectId: 'p1', status: 'COMPLETED_WITH_ERRORS', bidderResults: [
+      mkBidder({ id: 'br1', status: 'FAILED', bidSupplierId: 'bs1', bidSupplier: { supplierName: '甲公司' }, failureReason: A }),
+      mkBidder({ id: 'br2', status: 'FAILED', bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' }, failureReason: B }),
+      mkBidder({ id: 'br3', status: 'FAILED', bidSupplierId: 'bs3', bidSupplier: { supplierName: '丙公司' }, failureReason: null }),
+    ] });
+    bidderQueue.add.mockResolvedValueOnce({ id: 'job' }).mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    await expect(service.retryAiBidders('p1', undefined, 'u1')).rejects.toMatchObject({ message: expect.stringContaining('入队失败') });
+    // 第 1 次是事务里的重置，其余是回滚：每家的状态与原因都回到原值
+    const restores = prisma.aiBidderResult.updateMany.mock.calls.slice(1).map(([c]: any[]) => c);
+    expect(restores).toEqual([
+      { where: { id: { in: ['br1'] } }, data: { status: 'FAILED', failureReason: A } },
+      { where: { id: { in: ['br2'] } }, data: { status: 'FAILED', failureReason: B } },
+      { where: { id: { in: ['br3'] } }, data: { status: 'FAILED', failureReason: null } },
+    ]);
   });
 
 });
@@ -4127,8 +4199,36 @@ describe('BidService — rerunAiAnalysis (N8 存量补建)', () => {
       response: { code: 'ENQUEUE_FAILED' },
     });
     expect(prisma.aiBidAnalysisTask.update).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: { id: 't1' }, data: { status: 'FAILED' } }),
+      expect.objectContaining({ where: { id: 't1' }, data: { status: 'FAILED', failureReason: 'AI 分析任务未能提交，请重新分析' } }),
     );
+  });
+
+  /* ── P0（2026-12-01）：失败原因随重新分析清空；入队失败写明原因 ── */
+  it('重新分析重置任务时清空失败原因，不动条款、用量与版本记录', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({
+      id: 't1', projectId: 'p1', status: 'FAILED', failureReason: '上次失败的原因',
+      requirements: { technicalRequirements: [{ id: 't1', content: '条款' }] },
+      aiProvenance: { model: '当初的模型', promptVersions: { tenderRequirements: 'single-2bdc9cb3' } },
+      llmUsage: { tenderExtraction: { calls: 3 } },
+    });
+    await expect(service.rerunAiAnalysis('p1', 'u1')).resolves.toEqual({ taskId: 't1' });
+    // 写入的数据恰为这三项：没有 requirements、aiProvenance、llmUsage
+    expect(prisma.aiBidAnalysisTask.update).toHaveBeenCalledTimes(1);
+    expect(prisma.aiBidAnalysisTask.update).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: { status: 'PENDING', completedAt: null, failureReason: null },
+    });
+  });
+
+  it('入队失败时写明原因', async () => {
+    tenderQueue.add.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    await expect(service.ensureTenderAnalysis('p1', { force: true })).rejects.toMatchObject({
+      response: { code: 'ENQUEUE_FAILED' },
+    });
+    expect(prisma.aiBidAnalysisTask.update).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: { status: 'FAILED', failureReason: 'AI 分析任务未能提交，请重新分析' },
+    });
   });
 
   /* ── F15（2026-08-28）：进行中禁重跑 + 补审计 ── */
