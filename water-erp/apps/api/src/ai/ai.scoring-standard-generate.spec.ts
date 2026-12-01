@@ -1,0 +1,56 @@
+import { BadRequestException } from '@nestjs/common';
+import { AiService } from './ai.service';
+
+describe('AiService.generateScoringStandard', () => {
+  const llm = { chatJson: jest.fn() };
+  const service = new AiService(
+    {} as any, {} as any, llm as any, {} as any, {} as any, {} as any,
+  );
+
+  beforeEach(() => jest.clearAllMocks());
+
+  const good = {
+    items: [
+      { category: 'TECHNICAL', name: '技术方案', maxScore: 50, scoringCriteria: '完全响应满分', points: [{ name: '施工组织', fullScore: 50 }] },
+      { category: 'PRICE', name: '价格部分', maxScore: 50, scoringCriteria: '价格分=（评审基准价/评审报价）×50', points: [{ name: '价格分', fullScore: 50 }] },
+    ],
+  };
+
+  it('首次即合规 → 直接返回快照', async () => {
+    llm.chatJson.mockResolvedValueOnce(good);
+    const snap = await service.generateScoringStandard({ documentType: 'INQUIRY_PURCHASE', projectName: '测试' });
+    expect(snap.items).toHaveLength(2);
+    expect(llm.chatJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('Σ≠100 → 携问题重试修正后返回', async () => {
+    llm.chatJson.mockResolvedValueOnce({ items: [{ category: 'TECHNICAL', name: '技术', maxScore: 90, points: [{ name: 'a', fullScore: 90 }] }] });
+    llm.chatJson.mockResolvedValueOnce(good);
+    const snap = await service.generateScoringStandard({ documentType: 'INQUIRY_PURCHASE' });
+    expect(snap.items).toHaveLength(2);
+    expect(llm.chatJson).toHaveBeenCalledTimes(2);
+    // 重试 prompt 必须带上首轮问题清单（修正引导）
+    expect(String(llm.chatJson.mock.calls[1][1])).toContain('90');
+  });
+
+  it('三次均不合规 → 400 SCORING_AI_INVALID（不静默吞）', async () => {
+    llm.chatJson.mockResolvedValue({ junk: true });
+    await expect(
+      service.generateScoringStandard({ documentType: 'INQUIRY_PURCHASE' }),
+    ).rejects.toMatchObject({ response: { code: 'SCORING_AI_INVALID' } });
+    expect(llm.chatJson).toHaveBeenCalledTimes(3);
+  });
+
+  it('不可解析输出同样计入重试', async () => {
+    llm.chatJson.mockResolvedValueOnce('纯文本不是 JSON');
+    llm.chatJson.mockResolvedValueOnce(good);
+    await expect(service.generateScoringStandard({ documentType: 'INQUIRY_PURCHASE' })).resolves.toBeDefined();
+  });
+
+  it('documentType 非评分必填类型 → 400', async () => {
+    await expect(
+      service.generateScoringStandard({ documentType: 'SINGLE_SOURCE' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(llm.chatJson).not.toHaveBeenCalled();
+  });
+});

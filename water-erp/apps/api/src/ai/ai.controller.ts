@@ -17,6 +17,7 @@ import { portalSourceOf } from '../common/portal-source.util';
 import { ProcurementAnalysisDto } from './dto/procurement-analysis.dto';
 import { TenderFieldGenerateDto } from './dto/tender-field-generate.dto';
 import { ReferenceBudgetDto } from './dto/reference-budget.dto';
+import { ScoringStandardGenerateDto } from './dto/scoring-standard-generate.dto';
 import { Throttle } from '@nestjs/throttler';
 import { sanitizeHardConditions } from './supplier-hard-conditions';
 
@@ -258,6 +259,13 @@ export class AiController {
       throw new BadRequestException({ error: '项目名称不支持 AI 生成——已按项目信息预填，如需调整请在编辑器中直接修改', code: 'PROJECT_NAME_NO_AI' });
     }
     return this.aiService.generateTenderFieldContent(payload);
+  }
+
+  @Post('scoring-standard-generate')
+  @ApiOperation({ summary: 'AI生成综合评分法评审标准（结构化）' })
+  @Roles('admin', 'bid_host', 'leader', 'staff')
+  async generateScoringStandard(@Body() payload: ScoringStandardGenerateDto) {
+    return this.aiService.generateScoringStandard(payload);
   }
 
   @Post('generate-notification')
