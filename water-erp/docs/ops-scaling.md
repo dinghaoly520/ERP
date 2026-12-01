@@ -17,6 +17,7 @@ pnpm --filter api start:worker:ai-bid-analysis &
 
 - 单进程内并发：`AI_BID_WORKER_CONCURRENCY`（默认 2，bidder 队列 DeepSeek + OCR 并行）。
 - tender 队列并发固定 1（文档级任务，串行即可）。
+- 招标条款分块提取开关：`AI_TENDER_EXTRACT_CHUNK_PAGES`（worker 进程的环境变量，改后重启 worker）。未设 = 开；设为 `0` = 关，回到整份单发提取。**只作开/关用**：分块规格是固定的（每块最多 80 页、同时不超过 48,000 字，相邻块重叠 3 页），填别的数不会改变块大小。
 - PM2 示例：
 
 ```js
