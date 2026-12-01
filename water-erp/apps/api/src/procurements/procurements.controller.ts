@@ -117,19 +117,6 @@ export class ProcurementsController {
       .then((scope) => this.procurementsService.getFilterDimensions(this.companyScope.filter(scope)));
   }
 
-  /** 国资监管采购领域数据提取：项目 18 项、供应商 7 项；组织结构树写入逻辑待确认。
-   *  仅管理员可调用；canViewGlobalBusinessData 对 leader 的放行不适用于此端点。 */
-  @Get('sasac-extract')
-  @ApiOperation({ summary: '国资监管采购数据提取（admin）' })
-  @Roles('admin')
-  async sasacExtract(@Query('companyId') companyId: string | undefined, @CurrentUser() user: AuthenticatedUser) {
-    if (!canViewGlobalBusinessData(user.role)) {
-      throw new ForbiddenException('普通账号无法查看采购台账。');
-    }
-    const scope = await this.companyScope.resolveScope(user, companyId);
-    return this.procurementsService.sasacExtract(this.companyScope.filter(scope));
-  }
-
   @Get(':id')
   @ApiOperation({ summary: '采购轮次详情' })
   @Roles('leader', 'admin', 'bid_host', 'staff')

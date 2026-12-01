@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import { SasacOpenController } from './sasac-open.controller';
+import { SasacOpenController, SasacOpenShuiliController } from './sasac-open.controller';
 import type { SasacSnapshotView } from './sasac.service';
 
 const BASE = '/api/sasac/open/v1';
@@ -21,9 +21,11 @@ const VERSION_NOT_FOUND = { status: 404, response: expect.objectContaining({ cod
 
 describe('SasacOpenController', () => {
   let ctl: SasacOpenController;
+  let shuiliCtl: SasacOpenShuiliController;
   const sasac = { getSnapshot: jest.fn(), listVersions: jest.fn(), recordAccess: jest.fn() };
   beforeEach(() => {
     ctl = new SasacOpenController(sasac as never);
+    shuiliCtl = new SasacOpenShuiliController(sasac as never);
     sasac.getSnapshot.mockReset().mockResolvedValue(null);
     sasac.listVersions.mockReset().mockResolvedValue({ versions: [] });
     sasac.recordAccess.mockReset().mockResolvedValue(undefined);
@@ -43,7 +45,7 @@ describe('SasacOpenController', () => {
 
   it('byVersion：格式合法但查无此版 → 404 SASAC_VERSION_NOT_FOUND + 404 访问日志', async () => {
     await expect(ctl.byVersion(fakeReq(`${BASE}/versions/7`), '7', 'co-1')).rejects.toMatchObject(VERSION_NOT_FOUND);
-    expect(sasac.getSnapshot).toHaveBeenCalledWith('co-1', 7);
+    expect(sasac.getSnapshot).toHaveBeenCalledWith('co-1', 7, 'SASAC');
     expect(sasac.recordAccess).toHaveBeenCalledTimes(1);
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({ path: `${BASE}/versions/7`, statusCode: 404 });
   });
@@ -53,7 +55,7 @@ describe('SasacOpenController', () => {
     const r = await ctl.byVersion(fakeReq(`${BASE}/versions/7`), '7', undefined);
     expect(r).toEqual(SNAP);
     expect(Object.keys(r).sort()).toEqual(['orgTree', 'projects', 'publishedAt', 'suppliers', 'version']);
-    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, 7);
+    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, 7, 'SASAC');
     expect(sasac.recordAccess).toHaveBeenCalledTimes(1);
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({
       appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/versions/7`, version: 7, rowCount: 4, statusCode: 200, durationMs: expect.any(Number),
@@ -64,20 +66,21 @@ describe('SasacOpenController', () => {
     await expect(ctl.extract(fakeReq(`${BASE}/extract`), undefined)).rejects.toMatchObject({
       status: 404, response: expect.objectContaining({ code: 'SASAC_NOT_PUBLISHED' }),
     });
-    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, undefined);
+    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, undefined, 'SASAC');
     expect(sasac.recordAccess).toHaveBeenCalledTimes(1);
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({ appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/extract`, statusCode: 404 });
   });
 
-  it('versions：回版本列表并落 200 日志（version=最新版，rowCount=版本数）', async () => {
+  it('versions：回版本列表并落 200 日志（version=最新版；不记 rowCount——版本清单不是数据行）', async () => {
     sasac.listVersions.mockResolvedValue({ versions: [{ version: 3, publishedAt: 'x', counts: {} }, { version: 2, publishedAt: 'y', counts: {} }] });
     const r = await ctl.versions(fakeReq(`${BASE}/versions`), 'co-1');
     expect(r.versions).toHaveLength(2);
-    expect(sasac.listVersions).toHaveBeenCalledWith('co-1');
+    expect(sasac.listVersions).toHaveBeenCalledWith('co-1', 'SASAC');
     expect(sasac.recordAccess).toHaveBeenCalledTimes(1);
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({
-      appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/versions`, version: 3, rowCount: 2, statusCode: 200, durationMs: expect.any(Number),
+      appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/versions`, version: 3, statusCode: 200, durationMs: expect.any(Number),
     });
+    expect(sasac.recordAccess.mock.calls[0][0].rowCount).toBeUndefined();
   });
 
   it('companyId 重复出现（?companyId=a&companyId=b → Express 解析为数组）→ 只取首个，不把数组透传给服务层', async () => {
@@ -86,10 +89,25 @@ describe('SasacOpenController', () => {
     await ctl.versions(fakeReq(`${BASE}/versions`), ['co-a', 'co-b']);
     await ctl.byVersion(fakeReq(`${BASE}/versions/7`), '7', ['co-a', 'co-b']);
     expect(sasac.getSnapshot.mock.calls.map((c) => c[0])).toEqual(['co-a', 'co-a']);
-    expect(sasac.listVersions).toHaveBeenCalledWith('co-a');
+    expect(sasac.listVersions).toHaveBeenCalledWith('co-a', 'SASAC');
     // 单值 / 缺省不受影响
     await ctl.extract(fakeReq(`${BASE}/extract`), 'co-1');
     await ctl.extract(fakeReq(`${BASE}/extract`), undefined);
     expect(sasac.getSnapshot.mock.calls.slice(2).map((c) => c[0])).toEqual(['co-1', undefined]);
+  });
+
+  it('水利厅是独立接口（sasac/open/shuili/v1）：子类控制器按 SHUILI 取数并落带 profile 的访问日志；国资委控制器不受影响', async () => {
+    sasac.getSnapshot.mockResolvedValue({ version: 2, publishedAt: '2026-12-01T14:00:00+08:00', shuiliProjects: [{ name: 'A' }], shuiliProcess: [{ name: 'A' }, { name: 'B' }], shuiliSuppliers: [{ name: 'S' }] });
+    const r = await shuiliCtl.extract(fakeReq(`/api/sasac/open/shuili/v1/extract`), undefined);
+    expect(r).toMatchObject({ version: 2, shuiliProjects: [{ name: 'A' }] });
+    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, undefined, 'SHUILI');
+    expect(sasac.recordAccess).toHaveBeenCalledWith(expect.objectContaining({ profile: 'SHUILI', path: '/api/sasac/open/shuili/v1/extract', rowCount: 4, statusCode: 200 }));
+    await shuiliCtl.versions(fakeReq(`/api/sasac/open/shuili/v1/versions`), 'co-1');
+    expect(sasac.listVersions).toHaveBeenCalledWith('co-1', 'SHUILI');
+    await shuiliCtl.byVersion(fakeReq(`/api/sasac/open/shuili/v1/versions/5`), '5', undefined);
+    expect(sasac.getSnapshot).toHaveBeenLastCalledWith(undefined, 5, 'SHUILI');
+    // 国资委控制器：恒 SASAC
+    await ctl.extract(fakeReq(`${BASE}/extract`), undefined);
+    expect(sasac.getSnapshot).toHaveBeenLastCalledWith(undefined, undefined, 'SASAC');
   });
 });

@@ -59,10 +59,23 @@ export type SasacRow = Record<string, string | number | null>;
 export type IncompleteReason = 'empty' | 'type' | 'length';
 export interface IncompleteItem {
   table: SasacTable;
+  rowIndex: number;
   rowName: string;
   field: string;
   label: string;
   reason: IncompleteReason;
+}
+export interface IncompleteReasonCount {
+  reason: IncompleteReason;
+  count: number;
+}
+/** 按指标汇总条目（发布窗只提示「哪些信息需要完善」，不逐行列明细——2026-12-01 用户裁定） */
+export interface IncompleteSummaryItem {
+  table: SasacTable;
+  field: string;
+  label: string;
+  count: number;
+  reasons: IncompleteReasonCount[];
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -100,13 +113,58 @@ export function checkCompleteness(rows: Record<SasacTable, SasacRow[]>): Incompl
   const out: IncompleteItem[] = [];
   for (const table of TABLES) {
     const defs = SASAC_FIELDS[table];
-    for (const row of rows[table] ?? []) {
+    (rows[table] ?? []).forEach((row, rowIndex) => {
       const rowName = String(row[defs[0].key] ?? '') || '（未命名）';
       for (const f of defs) {
         const reason = checkCell(f, row[f.key]);
-        if (reason) out.push({ table, rowName, field: f.key, label: f.label, reason });
+        if (reason) out.push({ table, rowIndex, rowName, field: f.key, label: f.label, reason });
+      }
+    });
+  }
+  return out;
+}
+
+/** 按指标汇总：同表同指标合并、原因分计；顺序 = 表序 → 条数降序 → 首次出现（sort 稳定） */
+export function summarizeIncomplete(items: IncompleteItem[]): IncompleteSummaryItem[] {
+  const merged = new Map<string, { item: IncompleteSummaryItem; reasons: Map<IncompleteReason, number> }>();
+  for (const it of items) {
+    const key = `${it.table}\u0000${it.field}`;
+    let m = merged.get(key);
+    if (!m) {
+      m = { item: { table: it.table, field: it.field, label: it.label, count: 0, reasons: [] }, reasons: new Map() };
+      merged.set(key, m);
+    }
+    m.item.count += 1;
+    m.reasons.set(it.reason, (m.reasons.get(it.reason) ?? 0) + 1);
+  }
+  return [...merged.values()]
+    .map((m) => ({ ...m.item, reasons: [...m.reasons.entries()].map(([reason, count]) => ({ reason, count })) }))
+    .sort((a, b) => TABLES.indexOf(a.table) - TABLES.indexOf(b.table) || b.count - a.count);
+}
+
+/** 受影响行数（按表）：至少有一格未完备的行 */
+export function countAffectedRows(items: IncompleteItem[]): Record<SasacTable, number> {
+  const sets: Record<SasacTable, Set<number>> = { projects: new Set(), suppliers: new Set(), orgTree: new Set() };
+  for (const it of items) sets[it.table].add(it.rowIndex);
+  return { projects: sets.projects.size, suppliers: sets.suppliers.size, orgTree: sets.orgTree.size };
+}
+
+/** 提取行合并补录值（2026-12-01 用户裁定「改写的值必须保存」）：按行 id 命中，只覆盖表内列、
+ *  且补录值为字符串/数值的键；补录值原样覆盖系统值（空串不会存入——saveOverride 已转为删键）。 */
+export function applyRowOverrides(
+  table: SasacTable,
+  rows: Array<{ id: string }>,
+  overrides: Array<{ rowKey: string; values: unknown }>,
+): void {
+  const byKey = new Map(overrides.map((o) => [o.rowKey, o.values]));
+  const keys = new Set(SASAC_FIELDS[table].map((f) => f.key));
+  for (const row of rows) {
+    const v = byKey.get(row.id);
+    if (!v || typeof v !== 'object') continue;
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      if (keys.has(k) && (typeof val === 'string' || typeof val === 'number')) {
+        (row as Record<string, unknown>)[k] = val;
       }
     }
   }
-  return out;
 }

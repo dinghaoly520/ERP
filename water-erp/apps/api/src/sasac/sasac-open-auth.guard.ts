@@ -2,6 +2,13 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Unauthor
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Request } from 'express';
 import { SasacService } from './sasac.service';
+import type { SasacProfile } from './sasac-profiles';
+
+/** 接口口径由路径决定（2026-12-01 用户裁定「水利厅的和国资委的应该做成不同的接口，不能混用」）：
+ *  …/sasac/open/shuili/… = SHUILI；其余 = SASAC。凭证按口径各发各的，A 口径的钥匙打不开 B 口径。 */
+export function profileOfPath(path: string): SasacProfile {
+  return /\/sasac\/open\/shuili(\/|$)/.test(path) ? 'SHUILI' : 'SASAC';
+}
 
 /** 对外提取接口签名守卫（2026-11-30 spec §5.1）：
  *  X-App-Key + X-Timestamp（毫秒，±5 分钟）+ X-Sign = hex(HMAC-SHA256(AppSecret, "METHOD\n路径\n时间戳"))
@@ -22,9 +29,10 @@ export class SasacOpenAuthGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
     const started = Date.now();
+    const profile = profileOfPath(req.path);
     const appKey = header(req, 'x-app-key');
     const reject = async (ex: UnauthorizedException | ForbiddenException): Promise<never> => {
-      await this.sasac.recordAccess({ appKey, ip: req.ip, method: req.method, path: req.path, statusCode: ex.getStatus(), durationMs: Date.now() - started });
+      await this.sasac.recordAccess({ profile, appKey, ip: req.ip, method: req.method, path: req.path, statusCode: ex.getStatus(), durationMs: Date.now() - started });
       throw ex;
     };
 
@@ -38,7 +46,7 @@ export class SasacOpenAuthGuard implements CanActivate {
     if (!appKey || !/^\d+$/.test(ts) || !/^[0-9a-f]{64}$/.test(sign)) return reject(new UnauthorizedException(AUTH_FAILED));
     if (Math.abs(Date.now() - Number(ts)) > TIMESTAMP_WINDOW_MS) return reject(new UnauthorizedException(AUTH_FAILED));
 
-    const secret = await this.sasac.findSecretByKey(appKey);
+    const secret = await this.sasac.findSecretByKey(appKey, profile);
     if (!secret) return reject(new UnauthorizedException(AUTH_FAILED));
     const expected = createHmac('sha256', secret).update(`${req.method}\n${req.path}\n${ts}`).digest();
     if (!timingSafeEqual(expected, Buffer.from(sign, 'hex'))) return reject(new UnauthorizedException(AUTH_FAILED));

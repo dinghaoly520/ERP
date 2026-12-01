@@ -15,9 +15,6 @@ import {
   uploadReviewDocument,
 } from '@/lib/api/review';
 import { exportTenderDocument } from '@/lib/api/tender-write';
-import { hasValidScoringRows } from '@/components/tender-write/scoring-items-editor';
-import { isScoringRequiredType } from '@/lib/tender-write/templates';
-import type { ScoringItem } from '@/lib/types/tender-write';
 import { fetchUserSettings } from '@/lib/api/user-settings';
 import { NeuSelect } from '@/components/workbench';
 import { userFacingMessage } from '@water-erp/client';
@@ -27,6 +24,8 @@ type ReviewMode = 'strict' | 'general';
 
 interface ProjectReviewFlowProps {
   projectId: string;
+  /** 项目当前轮次——审查导出按 (项目, 轮次) 读评分标准权威源（弹窗恒 live，草稿评分恒空） */
+  round?: number;
   documentType: ReadyTenderDocumentType;
   answers: ReadyTenderDraft;
   projectCode?: string;
@@ -38,7 +37,7 @@ const MODE_OPTIONS: Array<{ value: ReviewMode; label: string; desc: string }> = 
 ];
 
 /** 项目管理场景的审查三态流：配置卡 → 进度 → 结果（spec §7） */
-export default function ProjectReviewFlow({ projectId, documentType, answers, projectCode }: ProjectReviewFlowProps) {
+export default function ProjectReviewFlow({ projectId, round, documentType, answers, projectCode }: ProjectReviewFlowProps) {
   const { knowledgeBases } = useTenderReview();
   const [phase, setPhase] = useState<Phase>('checking');
   const [fingerprint, setFingerprint] = useState('');
@@ -126,17 +125,11 @@ export default function ProjectReviewFlow({ projectId, documentType, answers, pr
   // ---------- 开始审查（导出 → 上传 → execute） ----------
   const handleStart = useCallback(async () => {
     if (!kbId) { toast.error('请选择知识库'); return; }
-    // 询比 v2：评审方法固定综合评分法——评分标准未填有效行不导出（与其他导出入口同闸门）
-    if (
-      isScoringRequiredType(documentType) &&
-      !hasValidScoringRows((answers as { scoringItems?: ScoringItem[] }).scoringItems)
-    ) {
-      toast.error('综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再开始审查');
-      return;
-    }
+    // 评分标准闸交服务端权威判定（2026-12-01 一体化，弹窗恒 live 草稿评分恒空，前端草稿闸会拦死）：
+    // 导出携 pmiProjectId+round，服务端按 (项目, 轮次) 读 BP 快照过三闸，未填/不完整 400 带中文文案
     setPhase('starting');
     try {
-      const exported = await exportTenderDocument({ documentType, answers, projectCode });
+      const exported = await exportTenderDocument({ documentType, answers, projectCode, pmiProjectId: projectId, round });
       const file = new File([exported.blob], exported.fileName, {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       });
@@ -157,7 +150,7 @@ export default function ProjectReviewFlow({ projectId, documentType, answers, pr
       toast.error(userFacingMessage(err, '启动审查失败'));
       setPhase('config');
     }
-  }, [kbId, mode, documentType, answers, projectCode, projectId, fingerprint]);
+  }, [kbId, mode, documentType, answers, projectCode, projectId, round, fingerprint]);
 
   const handleStop = useCallback(async () => {
     const id = pollTaskId ?? task?.id;

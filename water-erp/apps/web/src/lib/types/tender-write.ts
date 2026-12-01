@@ -1,3 +1,5 @@
+import type { LegacyScoringItemRow, ScoringStandardSnapshot } from '@water-erp/shared';
+
 export type CompetitiveNegotiationSectionKey =
   | "cover"
   | "invitation"
@@ -142,15 +144,6 @@ export type SingleSourceFieldKey =
   | "quotationLetter"
   | "quotationLetterType";
 
-/** 综合评分法评审标准行（询比 v2：评审方法固定综合评分法）——id 仅供列表 key */
-export type ScoringItem = {
-  id: string;
-  factor: string; // 评分因素
-  score: string; // 分值
-  criteria: string; // 评分标准
-  note: string; // 说明
-};
-
 /**
  * 询比字段键（2026-10-29 模板 v2）：与 InternalBiddingFieldKey 同构，
  * 去 evaluationMethod/evaluationCommitteeCount；scoringItems 走 Draft 附加属性。
@@ -263,8 +256,10 @@ export type CompetitiveNegotiationDraft = Record<
   string
 > & {
   quotationLetterTable?: TableData;
-  /** 综合评分法评分行（2026-11-24 用户裁定：谈判评审办法固定综合评分法并必填评分标准） */
-  scoringItems?: ScoringItem[];
+  /** 综合评分法评分标准（2026-11-24 用户裁定：谈判评审办法固定综合评分法并必填评分标准）。
+   *  过渡期联合（2026-12-01 一体化 spec）：v2 快照为现行形状，旧四列行为存量——读端一律经
+   *  ensureScoringSnapshotV2 归一，勿裸读裸判 */
+  scoringItems?: ScoringStandardSnapshot | LegacyScoringItemRow[];
 };
 
 export type SingleSourceDraft = Record<SingleSourceFieldKey, string> & {
@@ -273,14 +268,14 @@ export type SingleSourceDraft = Record<SingleSourceFieldKey, string> & {
 
 export type InquiryPurchaseDraft = Record<InquiryPurchaseFieldKey, string> & {
   quotationLetterTable?: TableData;
-  scoringItems?: ScoringItem[];
+  scoringItems?: ScoringStandardSnapshot | LegacyScoringItemRow[];
 };
 
 export type InternalBiddingDraft = Record<InternalBiddingFieldKey, string> & {
   quotationLetterTable?: TableData;
-  /** 综合评分法评分行（2026-11-24 用户裁定：邀请/公开招标评标方法固定综合评分法并必填
-   *  评分标准；竞价 INTERNAL_BIDDING 不使用、恒空） */
-  scoringItems?: ScoringItem[];
+  /** 综合评分法评分标准（2026-11-24 用户裁定：邀请/公开招标评标方法固定综合评分法并必填
+   *  评分标准；竞价 INTERNAL_BIDDING 不使用、恒空）。过渡期联合，同上 */
+  scoringItems?: ScoringStandardSnapshot | LegacyScoringItemRow[];
 };
 
 export type InvitedBiddingDraft = InternalBiddingDraft;

@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/bid';
 import { Modal } from '@/components/workbench';
 import { SuggestionRow } from './suggestion-row';
+import type { LocalPointOps } from './use-score-standard';
 import { userFacingMessage } from '@water-erp/client';
 
 // Phase 1：条款类别标签（与 requirement-matcher 的 category 一致）
@@ -31,10 +32,11 @@ const objPillCls = (objective: boolean) =>
   }`;
 
 interface Props {
-  projectId: string;
+  /** BidProject id（live 模式必传）；local 模式不传——AI 补充建议 / 关联招标条款两按钮随之隐藏 */
+  projectId?: string;
   item: BidScoreItem;
   points: BidScorePoint[];
-  onChanged: () => void; // 增删改后通知父组件刷新
+  onChanged: () => void; // 增删改后通知父组件刷新（local 模式不调用：父级经 onChange 回写草稿即重渲染）
   locked?: boolean; // 项目已进 OPENING/EVALUATING/ARCHIVED 时禁用修改（校验标记不锁编辑，锁编辑的是阶段闸）
   /** 提取源（2026-09-26）：完成向导=正式盖章版（isOfficial）；「评分标准」面板=用户多文件时
    *  选定的源（isOfficial 缺省——非正式文件时文案不得冒称"正式盖章版"） */
@@ -43,6 +45,9 @@ interface Props {
    *  单文件/已选源直接返回；多文件未选时弹同一选择器，选定落定、取消返回 null（中止提取）。
    *  null 返回后不再静默走后端「该轮最新附件」兜底。 */
   resolveSource?: () => Promise<{ attachmentId: string; fileName: string } | null>;
+  /** local 模式写操作面（一体化 spec Task 7）：提供时增删改全部走它（带 item.id 前参），
+   *  不走 bid API——与 projectId 二选一，由挂载方保证其一存在 */
+  pointOps?: LocalPointOps;
 }
 
 /**
@@ -50,7 +55,7 @@ interface Props {
  * 全部收编——行=半透白凸面、按钮=neu-btn-xs、输入=workbench-input 紧凑变体、
  * 两弹窗=workbench Modal（token 蒙层+focus trap+Esc；z-[600] 盖过 z-[500] 评分面板）。
  */
-export function ScorePointsEditor({ projectId, item, points, onChanged, locked, extractSource, resolveSource }: Props) {
+export function ScorePointsEditor({ projectId, item, points, onChanged, locked, extractSource, resolveSource, pointOps }: Props) {
   const isPassFail = item.category === 'QUALIFICATION' || item.category === 'RESPONSIVE';
   const isPrice = item.category === 'PRICE'; // 价格分按公式计算,不提取得分点
   const [draft, setDraft] = useState({ name: '', fullScore: 0, evidenceHint: '', objective: true });
@@ -58,6 +63,17 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
   const [extracting, setExtracting] = useState(false);
   const [suggestions, setSuggestions] = useState<(ScorePointSuggestion & { selected: boolean })[] | null>(null);
   const [extractError, setExtractError] = useState<string | null>(null);
+
+  // 写路径分派（一体化 spec Task 7）：pointOps 存在走 local（带 item.id 前参），否则走 bid API。
+  // live 分支的 projectId 由挂载方保证（视图仅在有写路径时展开本面板），此处非空断言只为类型收窄
+  const doCreate = (data: Parameters<LocalPointOps['create']>[1]) =>
+    pointOps ? pointOps.create(item.id, data) : createScorePoint(projectId!, item.id, data);
+  const doUpdate = (pid: string, data: Parameters<LocalPointOps['update']>[2]) =>
+    pointOps ? pointOps.update(item.id, pid, data) : updateScorePoint(projectId!, item.id, pid, data);
+  const doRemove = (pid: string) =>
+    pointOps ? pointOps.remove(item.id, pid) : deleteScorePoint(projectId!, item.id, pid);
+  // local 模式父级经 onChange 回写草稿即重渲染，无需再通知刷新
+  const notifyChanged = () => { if (!pointOps) onChanged(); };
 
   // ── 本地得分点状态：增删改立即更新，避免父组件 reload 导致 DOM 重建 + 滚动跳顶 ──
   const [localPoints, setLocalPoints] = useState<BidScorePoint[]>(() => points);
@@ -79,10 +95,10 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
     if (!name) { toast.error('得分点名称不能为空'); return; }
     const evidenceHint = editingPoint.evidenceHint.trim();
     try {
-      await updateScorePoint(projectId, item.id, editingPoint.id, { name, evidenceHint });
+      await doUpdate(editingPoint.id, { name, evidenceHint });
       setLocalPoints((prev) => prev.map((x) => (x.id === editingPoint.id ? { ...x, name, evidenceHint } : x)));
       setEditingPoint(null);
-      onChanged();
+      notifyChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
     } catch (e: any) {
       toast.error(userFacingMessage(e, '保存得分点失败，请重试'));
@@ -90,6 +106,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
   }
 
   async function handleExtract() {
+    if (!projectId) return; // local 模式按钮已隐藏，守卫只为类型收窄
     setExtracting(true);
     setExtractError(null);
     // 取源（2026-09-27 用户裁定：与一键提取同口径）——面板多文件未选时先弹选择器；
@@ -131,12 +148,13 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
   }
 
   async function handleImportSelected() {
+    if (!projectId) return; // 同上：仅 live 有提取建议弹窗
     const picked = (suggestions ?? []).filter((s) => s.selected);
     if (picked.length === 0) { setSuggestions(null); return; }
     try {
       await batchCreateScorePoints(projectId, item.id, picked);
       setSuggestions(null);
-      onChanged();
+      notifyChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
     } catch (e: any) {
       toast.error(userFacingMessage(e, '导入失败，请重试'));
@@ -154,7 +172,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
     }
     setBusy(true);
     try {
-      const created = await createScorePoint(projectId, item.id, {
+      const created = await doCreate({
         name: draft.name.trim(),
         fullScore: isPassFail ? 0 : Number(draft.fullScore),
         evidenceHint: draft.evidenceHint.trim() || undefined,
@@ -162,7 +180,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
       });
       setLocalPoints((prev) => [...prev, created]);
       setDraft({ name: '', fullScore: 0, evidenceHint: '', objective: true });
-      onChanged();
+      notifyChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
     } catch (e: any) {
       toast.error(userFacingMessage(e, '添加得分点失败，请重试'));
@@ -174,8 +192,8 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
   async function toggleObjective(p: BidScorePoint) {
     setLocalPoints((prev) => prev.map((x) => (x.id === p.id ? { ...x, objective: !p.objective } : x)));
     try {
-      await updateScorePoint(projectId, item.id, p.id, { objective: !p.objective });
-      onChanged();
+      await doUpdate(p.id, { objective: !p.objective });
+      notifyChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 失败回滚乐观更新
     } catch (e: any) {
       setLocalPoints((prev) => prev.map((x) => (x.id === p.id ? { ...x, objective: p.objective } : x)));
@@ -186,8 +204,8 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
   async function remove(p: BidScorePoint) {
     setLocalPoints((prev) => prev.filter((x) => x.id !== p.id));
     try {
-      await deleteScorePoint(projectId, item.id, p.id);
-      onChanged();
+      await doRemove(p.id);
+      notifyChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 失败回滚乐观更新
     } catch (e: any) {
       setLocalPoints((prev) => [...prev, p]);
@@ -207,8 +225,8 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
     }
     setLocalPoints((prev) => prev.map((x) => (x.id === p.id ? { ...x, fullScore: String(v) } : x)));
     try {
-      await updateScorePoint(projectId, item.id, p.id, { fullScore: v });
-      onChanged();
+      await doUpdate(p.id, { fullScore: v });
+      notifyChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 失败回滚乐观更新+输入显值
     } catch (e: any) {
       setLocalPoints((prev) => prev.map((x) => (x.id === p.id ? { ...x, fullScore: p.fullScore } : x)));
@@ -224,6 +242,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
   const [linkDraft, setLinkDraft] = useState<Record<string, boolean>>({});
 
   async function openLinks(p: BidScorePoint) {
+    if (!projectId) return; // local 模式按钮已隐藏，守卫只为类型收窄
     setLinkingPoint(p);
     const init: Record<string, boolean> = {};
     (p.linkedRequirementIds ?? []).forEach((id) => { init[id] = true; });
@@ -242,7 +261,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
   }
 
   async function saveLinks() {
-    if (!linkingPoint) return;
+    if (!linkingPoint || !projectId) return;
     const ids = Object.keys(linkDraft).filter((k) => linkDraft[k]);
     const prevLinked = linkingPoint.linkedRequirementIds ?? [];
     // 乐观更新本地 + 反映 count 徽标
@@ -251,7 +270,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
     if (ids.length === prevLinked.length && ids.every((id) => prevLinked.includes(id))) return; // 无变化
     try {
       await updateLinkedRequirements(projectId, item.id, linkingPoint.id, ids);
-      onChanged();
+      notifyChanged();
       toast.success(`已关联 ${ids.length} 条招标条款`);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
     } catch (e: any) {
@@ -278,8 +297,9 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
         ) : <span />}
         <div className="flex items-center gap-2">
         {/* AI 补充建议对价格项同样开放（2026-09-28：与批量「AI 全部提取」对齐——后端 E5 撤除
-            PRICE 排除后批量已含价格项；得分点名称/评审要点仍需 AI 代拟，计分方式与此无关） */}
-          {!locked && (
+            PRICE 排除后批量已含价格项；得分点名称/评审要点仍需 AI 代拟，计分方式与此无关）；
+            local 模式（无 projectId）无提取源，按钮不出现 */}
+          {!locked && !!projectId && (
           <button
             onClick={handleExtract}
             disabled={extracting}
@@ -337,7 +357,9 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
                   {p.evidenceHint && (
                     <span className="min-w-0 flex-[1.8] truncate text-left text-xs text-[var(--muted-foreground)]">{p.evidenceHint}</span>
                   )}
-                  {/* 关联招标条款（映射编辑不受发布锁限制；专家端条款核对就地打分/批注的依据） */}
+                  {/* 关联招标条款（映射编辑不受发布锁限制；专家端条款核对就地打分/批注的依据）；
+                      条款挂在 BidProject 上，local 模式（无 projectId）不出现 */}
+                  {!!projectId && (
                   <button
                     onClick={() => openLinks(p)}
                     className="neu-btn-xs !h-6 shrink-0 gap-1 !px-1.5 !text-[11px]"
@@ -346,6 +368,7 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
                     <Link2 size={12} />
                     {(p.linkedRequirementIds?.length ?? 0) > 0 ? `${p.linkedRequirementIds!.length} 条款` : '关联条款'}
                   </button>
+                  )}
                   {/* I-1（终审 2026-11-23）：客观/主观、改满分、删除三控件此前未被 locked 门控
                       （阶段锁时代靠后端 OPENING+ 409 兜底；viewOnly 面板在 DOWNLOAD/SUBMIT 时点
                       后端不设防——「查看」入口一键不可逆删点并作废校验标记）。动作件（编辑/删除）

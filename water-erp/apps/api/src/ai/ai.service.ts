@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, ServiceUnavailableException } 
 import { ConfigService } from '@nestjs/config';
 import { createId } from '@paralleldrive/cuid2';
 import { randomBytes } from 'node:crypto';
+import { coerceScoringSnapshot, validateScoringSnapshot } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { readInsightCache, writeInsightCache } from '../common/company-data-fingerprint';
 import { LlmService } from '../local-ai/llm.service';
@@ -2763,6 +2764,66 @@ stageMatch 字段需要输出两部分判断结果：
       );
     }
     throw new Error('AI 生成失败，请稍后重试');
+  }
+
+  /** 评分标准结构化生成（2026-12-01 一体化 spec Task 3）：替代旧四列文本通路——
+   *  LLM 输出 {items:[...]} 快照，coerce 防御归一后按共享校验器验三条闸，
+   *  不合规携问题清单重试（上限 3 次），仍不合规明确报错不静默。
+   *  chatJson 抛错（坏 JSON/传输类）与形状不合规同计入 3 次预算；末次抛错原样重抛
+   *  不包装成 400——LlmService 内部已有 429/5xx 重试梯，此处不叠加。 */
+  async generateScoringStandard(payload: {
+    documentType: string;
+    projectName?: string;
+    procurementMethod?: string;
+    procurementDemand?: string;
+  }) {
+    const REQUIRED = ['INQUIRY_PURCHASE', 'INVITED_BIDDING', 'PUBLIC_BIDDING', 'COMPETITIVE_NEGOTIATION'];
+    if (!REQUIRED.includes(payload.documentType)) {
+      throw new BadRequestException({ error: '该采购方式不使用综合评分法，无需生成评分标准', code: 'SCORING_TYPE_NOT_REQUIRED' });
+    }
+    const methodLabel = payload.documentType === 'COMPETITIVE_NEGOTIATION' ? '竞争性谈判' : payload.documentType === 'INQUIRY_PURCHASE' ? '询比采购' : '招标';
+    const systemPrompt = [
+      `你是政府采购文件编制专家。请为一场${methodLabel}采购生成「综合评分法评审标准」。`,
+      '只输出一个 JSON 对象，不要任何解释文字或 Markdown 代码块，形状为：',
+      '{"items":[{"category":"QUALIFICATION|RESPONSIVE|BUSINESS|TECHNICAL|PRICE","name":"评分项名称","maxScore":数字,"scoringCriteria":"评分细则（具体打分规则与计算公式）","evidenceHint":"评审依据或证明材料要求","points":[{"name":"得分点名称","fullScore":数字,"evidenceHint":"要点","objective":true}]}]}',
+      '硬性要求：',
+      '1. QUALIFICATION（资格审查）与 RESPONSIVE（响应性评审）是通过性审查，maxScore 恒为 0，points 为空数组；',
+      '2. BUSINESS/TECHNICAL/PRICE 为打分类，全部 maxScore 合计必须正好等于 100；',
+      '3. 每个打分类项必须至少 1 个得分点，且得分点 fullScore 合计等于该项 maxScore；',
+      '4. 打分类产出 4-8 个评分项，覆盖价格、技术、商务维度；价格项细则给公式（如 价格分=（评审基准价/评审报价）×分值，四舍五入保留两位小数）；',
+      '5. scoringCriteria 写具体可执行的打分规则，禁止出现「待定」「另行约定」或下划线占位；evidenceHint 写评审依据，无则写「/」。',
+    ].join('\n');
+    const userBase = [
+      payload.projectName ? `项目名称：${payload.projectName}` : '',
+      payload.procurementMethod ? `采购方式：${payload.procurementMethod}` : '',
+      payload.procurementDemand ? `采购需求（商务/技术要求摘要）：\n${payload.procurementDemand.slice(0, 4000)}` : '',
+    ].filter(Boolean).join('\n');
+    let problems: string[] = [];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const userPrompt = problems.length
+        ? `${userBase}\n\n上一轮输出未通过校验，问题如下，请修正后重新输出完整 JSON：\n${problems.map((p, i) => `${i + 1}. ${p}`).join('\n')}`
+        : userBase;
+      let raw: unknown;
+      try {
+        raw = await this.llm.chatJson<unknown>(systemPrompt, userPrompt, 0);
+      } catch (e) {
+        if (attempt === 2) throw e; // 末次失败原样重抛——保留 LlmService 类型化异常（传输类走全局过滤器），不_mask 成 400
+        problems = ['AI 返回内容无法解析为评分标准结构'];
+        continue;
+      }
+      const snapshot = coerceScoringSnapshot(raw);
+      if (!snapshot) {
+        problems = ['AI 返回内容无法解析为评分标准结构'];
+        continue;
+      }
+      const verdict = validateScoringSnapshot(snapshot);
+      if (verdict.ok) return snapshot;
+      problems = verdict.problems.map((p) => p.message);
+    }
+    throw new BadRequestException({
+      error: `AI 生成的评分标准未通过完整性校验：${problems.slice(0, 3).join('；')}。请重试或手工编制`,
+      code: 'SCORING_AI_INVALID',
+    });
   }
 
   /** 参考预算生成 */

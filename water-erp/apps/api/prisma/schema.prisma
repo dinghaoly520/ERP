@@ -3758,27 +3758,72 @@ model SasacPublishedSnapshot {
   publishedById   String?
   publishedByName String? // 操作人显示名快照
   publishedAt     DateTime @default(now())
+  trigger         String @default("MANUAL") // MANUAL 手动 | ARCHIVE 归档自动（2026-12-01 用户裁定）| SCHEDULED 每日定时
+  triggerDetail   String? // 自动触发来源（归档项目名等）
+  contentHash     String? // 三张表内容指纹（自动发布「无变化不重复发版」判据；手动发布也落）
+  profile         String @default("SASAC") // 报送口径：SASAC 国资委 | SHUILI 水利厅（2026-12-01）；版本号按 profile+范围各自自增
+  payload         Json? // SHUILI 专用的三张表载荷 { shuiliProjects, shuiliProcess, shuiliSuppliers }（代码化后的报送值）；SASAC 走上面三列
 
-  @@unique([scopeKey, version])
+  @@unique([profile, scopeKey, version])
   @@index([publishedAt])
   @@map("sasac_published_snapshots")
+}
+
+/// 水利厅口径设置（单行 id=default，2026-12-01）：所属集团名称/编码（27 位采购项目编号前 10 位取集团编码后 10 位）、
+/// 「是否」类字段导出形态（YN=维度代码表 / CN=指标说明文字）
+model SasacProfileSetting {
+  id        String   @id
+  groupName String
+  groupCode String
+  yesNoMode String @default("YN") // YN | CN
+  updatedAt DateTime @updatedAt
+
+  @@map("sasac_profile_settings")
+}
+
+/// 水利厅 27 位采购项目编号（登记顺序分配、稳定不复用）：集团编码后10位 + 采购单位代码后10位 + 类别代码 + 4 位流水
+model SasacShuiliProjectCode {
+  projectKey String @id // 提取行 id（台账轮次 id / pmi-<项目id>）
+  code String @unique
+  createdAt DateTime @default(now())
+
+  @@map("sasac_shuili_project_codes")
+}
+
+/// 国资监管提取补录值（2026-12-01 用户裁定「改写的值必须保存而不是舍弃」）：
+/// 提取弹窗里手改的单元格按行保存，提取时合并——手动发布与归档/定时自动发布同源。
+model SasacRowOverride {
+  id             String   @id @default(cuid())
+  table          String // 'projects' | 'suppliers'（提取行所在表）
+  rowKey         String // 提取行 id（台账轮次 id / pmi-<项目id> / 供应商 id）
+  values         Json // { 字段: 值 }，只存补录过的格子；清空=删键
+  updatedById    String?
+  updatedByName  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([table, rowKey])
+  @@map("sasac_row_overrides")
 }
 
 /// 国资监管对外提取接口凭证：AppSecret 密文落库（sealPii），仅生成时明文返回一次
 model SasacOpenCredential {
   id           String    @id @default(cuid())
-  appKey       String    @unique // 24 位随机 hex
+  profile      String    @default("SASAC") // 报送口径：SASAC 国资委 | SHUILI 水利厅——两套接口各发各的凭证，不混用（2026-12-01 用户裁定）
+  appKey       String    // 24 位随机 hex
   appSecretEnc String // sm1: 密文
   createdAt    DateTime  @default(now())
   createdBy    String?
   lastUsedAt   DateTime?
 
+  @@unique([profile, appKey])
   @@map("sasac_open_credentials")
 }
 
 /// 国资监管对外提取访问日志：每次请求（含鉴权失败）一条，保留 180 天
 model SasacOpenAccessLog {
   id         String   @id @default(cuid())
+  profile    String   @default("SASAC") // 请求命中的接口口径
   appKey     String
   ip         String?
   method     String
@@ -3790,6 +3835,7 @@ model SasacOpenAccessLog {
   createdAt  DateTime @default(now())
 
   @@index([createdAt])
+  @@index([profile, createdAt])
   @@map("sasac_open_access_logs")
 }
 

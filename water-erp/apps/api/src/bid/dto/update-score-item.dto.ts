@@ -18,4 +18,14 @@ export class UpdateScoreItemDto {
   @Max(9999.9)
   @IsOptional()
   maxScore?: number;
+
+  @EmptyAsUndefined()
+  @IsString()
+  @IsOptional()
+  scoringCriteria?: string;
+
+  @EmptyAsUndefined()
+  @IsString()
+  @IsOptional()
+  evidenceHint?: string;
 }

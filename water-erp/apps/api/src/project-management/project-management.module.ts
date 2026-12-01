@@ -18,10 +18,11 @@ import { PmiStageUploadService } from './pmi-stage-upload.service';
 import { TenderDraftService } from './tender-draft.service';
 import { GbCodeService } from '../common/gb-code.service';
 import { NotificationModule } from '../notification/notification.module';
+import { SasacModule } from '../sasac/sasac.module';
 import { BidModule } from '../bid/bid.module'; // ScoreStandardValidator（评分标准闸，2026-09-24）——已核无反向依赖，无环
 
 @Module({
-  imports: [AiModule, AuthModule, KnowledgeModule, LocalAiModule, PrismaModule, StorageModule, ArchiveModule, NotificationModule, BidModule],
+  imports: [AiModule, AuthModule, KnowledgeModule, LocalAiModule, PrismaModule, StorageModule, ArchiveModule, NotificationModule, BidModule, SasacModule],
   controllers: [StageComplianceController, ProjectManagementController, PmiPendingJobController],
   providers: [
     TimelineService,

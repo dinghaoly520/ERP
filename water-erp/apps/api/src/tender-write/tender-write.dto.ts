@@ -1,4 +1,4 @@
-import { IsIn, IsObject, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsNumber, IsObject, IsOptional, IsString, Min } from 'class-validator';
 import { EmptyAsUndefined } from '../common/decorators/empty-as-undefined.decorator';
 
 export class ExportTenderWriteDto {
@@ -26,6 +26,18 @@ export class ExportTenderWriteDto {
   @IsIn(['docx', 'pdf'])
   @IsOptional()
   format?: 'docx' | 'pdf';
+
+  /** 评分标准权威源（2026-12-01 一体化）：PMI 项目 id——弹窗导出携带；服务端按
+   *  (projectManagementItemId, round) 只查不建地解析 BP（幽灵 BP 防呆）读 BidScoreItem
+   *  渲染评分表；解析不到回退 answers.scoringItems 草稿快照。 */
+  @IsString()
+  @IsOptional()
+  pmiProjectId?: string;
+
+  @IsNumber()
+  @Min(1)
+  @IsOptional()
+  round?: number;
 
   /** 项目编号（统一命名用，项目绑定场景由前端传入） */
   @IsString()

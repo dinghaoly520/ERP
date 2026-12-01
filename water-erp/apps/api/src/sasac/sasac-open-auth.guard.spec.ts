@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { SasacOpenAuthGuard } from './sasac-open-auth.guard';
+import { SasacOpenAuthGuard, profileOfPath } from './sasac-open-auth.guard';
 
 const PATH = '/api/sasac/open/v1/extract';
 const SECRET = 'unit-test-secret';
@@ -14,6 +14,9 @@ function signed(secret: string, ts = String(Date.now()), path = PATH): Record<st
 
 function ctx(headers: Record<string, string>) {
   const req = { method: 'GET', path: PATH, ip: '10.0.0.9', headers };
+  return { switchToHttp: () => ({ getRequest: () => req }) } as never;
+}
+function ctxOf(req: unknown) {
   return { switchToHttp: () => ({ getRequest: () => req }) } as never;
 }
 
@@ -65,5 +68,18 @@ describe('SasacOpenAuthGuard', () => {
     process.env.SASAC_OPEN_IP_ALLOWLIST = '10.0.0.1';
     await expect(guard.canActivate(ctx(signed(SECRET)))).rejects.toMatchObject({ status: 403, response: expect.objectContaining({ code: 'SASAC_IP_FORBIDDEN' }) });
     delete process.env.SASAC_OPEN_IP_ALLOWLIST;
+  });
+
+  it('口径由路径决定：…/sasac/open/shuili/… → 按 SHUILI 查凭证并落 profile；国资委钥匙打不开水利厅接口', async () => {
+    expect(profileOfPath('/api/sasac/open/shuili/v1/extract')).toBe('SHUILI');
+    expect(profileOfPath('/api/sasac/open/v1/extract')).toBe('SASAC');
+    const shuiliPath = '/api/sasac/open/shuili/v1/extract';
+    const req = { method: 'GET', path: shuiliPath, ip: '10.0.0.9', headers: signed(SECRET, String(Date.now()), shuiliPath) };
+    sasac.findSecretByKey.mockResolvedValue(null); // 该 appKey 在 SHUILI 口径下没有凭证
+    await expect(guard.canActivate(ctxOf(req))).rejects.toMatchObject({ status: 401 });
+    expect(sasac.findSecretByKey).toHaveBeenCalledWith('k1', 'SHUILI');
+    expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({ profile: 'SHUILI', statusCode: 401 });
+    sasac.findSecretByKey.mockResolvedValue(SECRET);
+    await expect(guard.canActivate(ctxOf(req))).resolves.toBe(true);
   });
 });

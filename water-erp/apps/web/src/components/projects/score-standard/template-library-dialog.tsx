@@ -17,16 +17,21 @@ import { userFacingMessage } from '@water-erp/client';
 interface Props {
   open: boolean;
   onClose: () => void;
-  projectId: string;
+  /** BidProject 应用/删除所需；local 草稿模式（onApplyLocal 存在）不传——标准模板按钮与删除随之隐藏 */
+  projectId?: string;
   locked: boolean;
   onChanged: (items: BidScoreItem[]) => void;
+  /** local 应用（Task 11 模板库 local 侧）：存在时「应用」改走本回调（草稿合入），不再调 bid API；
+   *  维度过滤 props 不传即全量列表（local 无项目维度）。
+   *  返回是否成功：仅 true 才关闭弹窗，失败/抛错保持打开（与 live 路径一致） */
+  onApplyLocal?: (tpl: ScoreTemplateRef) => Promise<boolean>;
   /** A-147：当前项目维度（宿主传入，与保存时服务端快照同源）；缺省则不过滤（现状全量） */
   procurementMethod?: string;
   projectCategory?: string;
 }
 
 export function TemplateLibraryDialog({
-  open, onClose, projectId, locked, onChanged, procurementMethod, projectCategory,
+  open, onClose, projectId, locked, onChanged, onApplyLocal, procurementMethod, projectCategory,
 }: Props) {
   const [templates, setTemplates] = useState<ScoreTemplateRef[]>([]);
   const [loading, setLoading] = useState(false);
@@ -54,6 +59,7 @@ export function TemplateLibraryDialog({
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const handleApplyStandard = async () => {
+    if (!projectId) return;
     setApplyingStandard(true);
     try {
       const updated = await applyScoreTemplate(projectId);
@@ -68,6 +74,20 @@ export function TemplateLibraryDialog({
   };
 
   const handleApply = async (t: ScoreTemplateRef) => {
+    // local 草稿应用：不走 bid API，成败提示（含新增/跳过计数）由宿主回调给出。
+    // 失败（返回 false / 抛错）不关弹窗，用户可更换模板重试——与 live 路径出错保持打开同口径
+    if (onApplyLocal) {
+      setApplyingId(t.id);
+      try {
+        if (await onApplyLocal(t)) onClose();
+      } catch {
+        // 错误提示由调用方处理
+      } finally {
+        setApplyingId(null);
+      }
+      return;
+    }
+    if (!projectId) return;
     setApplyingId(t.id);
     try {
       const updated = await applySavedScoreTemplate(projectId, t.id);
@@ -108,7 +128,7 @@ export function TemplateLibraryDialog({
             <span className="pm-help-anchor" tabIndex={0}>
               <span className="pm-help-dot" aria-label="模板应用规则说明" role="img">?</span>
               <span className="pm-help-tip" role="tooltip">
-                应用按名称合并到当前项目（已存在的项不重复添加），不会覆盖或删除已有项。
+                应用按名称合并到{onApplyLocal ? '当前评分标准' : '当前项目'}（已存在的项不重复添加），不会覆盖或删除已有项。
                 {procurementMethod || projectCategory ? '列表已按当前项目维度筛选（通用模板始终显示）。' : ''}
               </span>
             </span>
@@ -131,7 +151,8 @@ export function TemplateLibraryDialog({
           <div className="py-10 text-center text-sm text-[#8a96aa]">加载中…</div>
         ) : (
           <div className="space-y-1.5">
-            {/* 系统内置标准模板（置顶） */}
+            {/* 系统内置标准模板（置顶）——绑定 BidProject 应用，local 草稿模式无 BP 语义不展示 */}
+            {!onApplyLocal && (
             <div className="flex items-center gap-3 rounded-lg border border-[#dce6f3] bg-[#f8fbff] px-3 py-2.5">
               <FileSpreadsheet size={16} strokeWidth={1.5} className="shrink-0 text-[#064ea2]" />
               <div className="min-w-0 flex-1">
@@ -154,6 +175,7 @@ export function TemplateLibraryDialog({
                 {applyingStandard ? '应用中…' : '应用'}
               </button>
             </div>
+            )}
 
             {/* 已保存模板（「仅显示通用」= 本地隐藏带维度行；跨方式复用合法，维度仅提示不硬拦） */}
             {(() => {
@@ -164,7 +186,7 @@ export function TemplateLibraryDialog({
                 return (
                   <div className="py-6 text-center text-sm text-[#8a96aa]">
                     {templates.length === 0
-                      ? '尚无保存的模板。可在评分项页用「存为模板」创建。'
+                      ? (onApplyLocal ? '尚无可用模板。' : '尚无保存的模板。可在评分项页用「存为模板」创建。')
                       : '当前筛选下无模板。'}
                   </div>
                 );
@@ -229,13 +251,16 @@ export function TemplateLibraryDialog({
                       >
                         {applyingId === t.id ? '应用中…' : '应用'}
                       </button>
-                      <button
-                        onClick={() => setDeleteTarget(t)}
-                        title={mine ? '删除模板' : '删除公共模板（仅管理员可成功）'}
-                        className="rounded-lg p-1.5 text-[#5a6d8a] transition hover:bg-[#fef2f2] hover:text-[#e74c3c]"
-                      >
-                        <Trash2 size={14} strokeWidth={1.5} />
-                      </button>
+                      {/* 删除走 bid API 且按 BP/归属判权——local 草稿模式无此语义，按钮不展示 */}
+                      {!onApplyLocal && (
+                        <button
+                          onClick={() => setDeleteTarget(t)}
+                          title={mine ? '删除模板' : '删除公共模板（仅管理员可成功）'}
+                          className="rounded-lg p-1.5 text-[#5a6d8a] transition hover:bg-[#fef2f2] hover:text-[#e74c3c]"
+                        >
+                          <Trash2 size={14} strokeWidth={1.5} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

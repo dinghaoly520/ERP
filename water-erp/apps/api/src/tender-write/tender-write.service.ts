@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,7 +13,14 @@ import * as mammoth from 'mammoth';
 import pdfParse = require('pdf-parse');
 import * as XLSX from 'xlsx';
 import { ExportTenderWriteDto, ExportAnnouncementDto, ExportNotificationLetterDto, ExportDirectFilingDto, ExportDirectTalkReportDto } from './tender-write.dto';
-import { buildStandardFileName, beijingMinuteStamp } from '@water-erp/shared';
+import {
+  buildStandardFileName,
+  beijingMinuteStamp,
+  draftScoringToSnapshot,
+  hasMeaningfulScoringSnapshot,
+  validateScoringSnapshot,
+  type ScoringStandardSnapshot,
+} from '@water-erp/shared';
 import { convertOfficeToPdf } from '../common/office-to-pdf.util';
 import {
   buildCompetitiveNegotiationReplacementPlan,
@@ -187,35 +195,118 @@ export class TenderWriteService {
     });
   }
 
+  /** 草稿评分快照解析：v2 直用 / 旧四列懒迁移 / 畸形拒识 */
+  resolveDraftScoringSnapshot(answers: Record<string, unknown>): ScoringStandardSnapshot | null {
+    return draftScoringToSnapshot((answers as { scoringItems?: unknown }).scoringItems);
+  }
+
+  /** PMI 归属闸（审查 I-1，2026-12-01）：pmiProjectId 由前端携带，裸读会让 A 公司 staff 把
+   *  B 公司评分标准渲染进 docx。口径照抄 BidCompanyScopeGuard——admin 全量放行；其余仅限
+   *  PMI.companyId === 登录人 companyId，任一侧为 null（存量无归属 / 账号未挂公司）即 403。
+   *  本端点类级 @Roles 只放 leader/admin/staff，故不设守卫里「供应商/专家走既有授权」的旁路。
+   *  无登录上下文（user/sub 缺省）跳过校验放行——该分支在守卫之后理论不可达，留 warn 排查。 */
+  private async assertPmiInCompanyScope(pmiProjectId: string, user?: { sub?: string }): Promise<void> {
+    if (!user?.sub) {
+      this.logger.warn(`PMI 评分标准读取缺登录上下文，跳过归属校验（pmiProjectId=${pmiProjectId}）`);
+      return;
+    }
+    const me = await this.prisma.user.findUnique({
+      where: { id: user.sub },
+      select: { companyId: true, role: true },
+    });
+    if (me?.role === 'admin') return;
+    const pmi = await this.prisma.projectManagementItem.findUnique({
+      where: { id: pmiProjectId },
+      select: { companyId: true },
+    });
+    if (me?.companyId && pmi?.companyId === me.companyId) return;
+    throw new ForbiddenException({
+      error: '该项目不属于本公司',
+      code: 'COMPANY_SCOPE_FORBIDDEN',
+    });
+  }
+
+  /** PMI 权威评分快照：按 (projectManagementItemId, round) 只查不建解析 BP（幽灵 BP 防呆），
+   *  读 BidScoreItem+Points 归一快照；无 BP/无评分项返回 null（回退草稿）。
+   *  读评分项前先过归属闸（登录人公司 vs PMI 归属，跨公司 403）。
+   *  排序与评分标准页面读路径 listScoreItems 同口径（类目法定序：资格→响应→商务→技术→价格，
+   *  同类目按创建序）——导出的法定文书与屏上同序，而非裸创建序。 */
+  async tryLoadScoringSnapshotFromPmi(
+    pmiProjectId: string,
+    round: number,
+    user?: { sub?: string },
+  ): Promise<ScoringStandardSnapshot | null> {
+    const bp = await this.prisma.bidProject.findFirst({
+      where: { projectManagementItemId: pmiProjectId, round },
+      select: { id: true },
+    });
+    if (!bp) return null;
+    await this.assertPmiInCompanyScope(pmiProjectId, user);
+    const items = await this.prisma.bidScoreItem.findMany({
+      where: { projectId: bp.id },
+      orderBy: [{ category: 'asc' }, { createdAt: 'asc' }],
+      include: { points: { orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }] } },
+    });
+    if (!items.length) return null;
+    return {
+      items: items.map((it) => ({
+        category: it.category,
+        name: it.name,
+        maxScore: Number(it.maxScore),
+        scoringCriteria: it.scoringCriteria ?? undefined,
+        evidenceHint: it.evidenceHint ?? undefined,
+        points: (it.points ?? []).map((p) => ({
+          name: p.name,
+          fullScore: Number(p.fullScore),
+          evidenceHint: p.evidenceHint ?? undefined,
+          objective: p.objective,
+        })),
+      })),
+    };
+  }
+
+  /** 导出闸（四评分必填类型）：快照口径——未填/不完整均拦，报文取首条校验问题。
+   *  响应体同时带 message 键：Nest 以 response.message 推导异常自身的 message（对象式
+   *  响应缺省落到类名 'Bad Request'）；对外 JSON 由过滤器按 {code, error} 取值，不受影响。 */
+  assertExportScoringReady(snapshot: ScoringStandardSnapshot | null): void {
+    if (!snapshot || !hasMeaningfulScoringSnapshot(snapshot)) {
+      const error =
+        '综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出';
+      throw new BadRequestException({ error, code: 'SCORING_NOT_FILLED', message: error });
+    }
+    const verdict = validateScoringSnapshot(snapshot);
+    if (!verdict.ok) {
+      const error = `评分标准不完整，暂不能导出：${verdict.problems[0].message}`;
+      throw new BadRequestException({ error, code: 'SCORING_NOT_FILLED', message: error });
+    }
+  }
+
   async exportDocument(dto: ExportTenderWriteDto, user?: { sub?: string }) {
-    // 询比 v2（2026-10-29 裁定「导出前拦截」）：评审方法固定综合评分法，评分标准为
-    // 法定必备内容——有效行（评分因素或评分标准非空）为 0 时拒绝导出。
-    // 2026-11-24 用户裁定扩面：邀请招标/公开招标/谈判采购同口径（评审方法固定综合评分法）。
+    // 四评分必填类型（评审方法固定综合评分法）：询比 v2 2026-10-29 裁定「导出前拦截」，
+    // 2026-11-24 用户裁定扩面邀请招标/公开招标/谈判采购。
+    // 2026-12-01 一体化：
+    // ① PMI 权威优先——弹窗导出携带 pmiProjectId 时解析 BP 读 BidScoreItem 覆写
+    //    answers.scoringItems（后续模板提取同源）；解析不到回退草稿快照。
+    //    仅四类型生效（同日裁量 B 收口）：竞价等非综合评分法文件即使携带 pmiProjectId
+    //    也不查 BP、不覆写——其评分表对空快照保持原样。
+    //    读评分项前过 PMI 归属闸（登录人公司 vs PMI 归属，跨公司 403 COMPANY_SCOPE_FORBIDDEN）。
+    // ② 闸门由「有效行非空」升级为快照三闸（未填 / 打分类满分合计≠100 / 得分点未配满 /
+    //    通过性满分非 0 均拦），与评分标准编制页同校验同文案。
     // 前端 /tender-write、项目管理内嵌导出与审查流三处均有同口径闸门与友好提示，
-    // 此处为兜底（API 直调 / 审查链路漏改时也拦得住），防止空表法定文件流出。
+    // 此处为兜底（API 直调 / 审查链路漏改时也拦得住），防止不完整的法定文件流出。
     if (
       dto.documentType === 'INQUIRY_PURCHASE' ||
       dto.documentType === 'INVITED_BIDDING' ||
       dto.documentType === 'PUBLIC_BIDDING' ||
       dto.documentType === 'COMPETITIVE_NEGOTIATION'
     ) {
-      const items = (dto.answers as Record<string, unknown>).scoringItems;
-      const hasValidRow = Array.isArray(items)
-        ? items.some(
-            (it) =>
-              it &&
-              typeof it === 'object' &&
-              (String((it as Record<string, unknown>).factor ?? '').trim() ||
-                String((it as Record<string, unknown>).criteria ?? '').trim()),
-          )
-        : false;
-      if (!hasValidRow) {
-        throw new BadRequestException({
-          error:
-            '综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出',
-          code: 'SCORING_NOT_FILLED',
-        });
+      if (dto.pmiProjectId) {
+        const authoritative = await this.tryLoadScoringSnapshotFromPmi(dto.pmiProjectId, dto.round ?? 1, user);
+        if (authoritative) {
+          (dto.answers as Record<string, unknown>).scoringItems = authoritative.items;
+        }
       }
+      this.assertExportScoringReady(this.resolveDraftScoringSnapshot(dto.answers as Record<string, unknown>));
     }
 
     // 邀请/公开招标（2026-11-24 用户裁定）：评标方法固定综合评分法——问卷已无选择器，

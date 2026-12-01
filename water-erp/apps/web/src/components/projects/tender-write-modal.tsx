@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { TenderExportFormatDialog } from '@/components/tender-write/export-format-dialog';
 import { apiFetch } from '@/lib/api/api-fetch';
 import { TenderWriteWorkspace } from '@/components/tender-write/tender-write-workspace';
+import type { TenderScoringMount } from '@/components/tender-write/tender-section-editor';
 import { mapProcurementMethodToTenderType } from '@/lib/tender-write/procurement-method-map';
 import {
   COMPETITIVE_NEGOTIATION_SECTIONS,
@@ -26,7 +27,8 @@ import {
   isScoringRequiredType,
 } from '@/lib/tender-write/templates';
 import { exportTenderDocument } from '@/lib/api/tender-write';
-import { hasValidScoringRows } from '@/components/tender-write/scoring-items-editor';
+import { ensureBidProject, getBidProjectDetail } from '@/lib/api/bid';
+import { recordScoringExport } from '@/lib/tender-write/scoring-export-record';
 import { tenderSectionPrereq } from '@/lib/tender-write/progress';
 import { sanitizeTenderDraftsState } from '@/lib/tender-write/storage';
 import { mergePrefillFillingGaps } from '@/lib/tender-write/prefill-from-project';
@@ -71,10 +73,10 @@ import type {
   TenderFieldKey,
   TenderSectionConfig,
   TenderSectionKey,
-  ScoringItem,
   TableData,
 } from '@/lib/types/tender-write';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
+import type { LegacyScoringItemRow, ScoringStandardSnapshot } from '@water-erp/shared';
 import { userFacingMessage } from '@water-erp/client';
 
 // ── 草稿持久化：服务器为准（跨设备同步，2026-09-09），localStorage 降级为离线缓存 ──
@@ -523,12 +525,26 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
     return createEmptyCompetitiveNegotiationDraft();
   }, [selectedType, drafts]);
 
+  // 评分标准 live 挂载（一体化）：编辑器直连权威 BidScoreItem、不经草稿——进度闸门与下方
+  // Workspace 挂载同源。终审 3-1：live 下草稿 scoringItems 永不被写，若按草稿判「已填写」则
+  // 「采购文件审查」恒被拦、与字段卡芯片「live 恒绿」互相矛盾，故 live 时评分字段按已填计
+  // （实际完整性由评分编辑器闸 + 服务端导出闸兜底）
+  const scoringMount = useMemo<TenderScoringMount | undefined>(
+    () => (project && selectedType ? { kind: 'live', project, round, documentType: selectedType } : undefined),
+    [project, selectedType, round],
+  );
+
   /** 所有章节是否已全部填完（进度计算与侧边栏导航保持一致）。 */
   const isDraftComplete = useMemo(() => {
     if (!selectedType || !currentSections.length) return false;
-    const progress = buildTenderSectionProgress(currentSections, currentDraft, activeSectionKey);
+    const progress = buildTenderSectionProgress(
+      currentSections,
+      currentDraft,
+      activeSectionKey,
+      scoringMount?.kind === 'live' ? { scoringFilled: true } : undefined,
+    );
     return progress.every((p) => p.state === 'completed' || p.state === 'active-complete');
-  }, [currentSections, currentDraft, activeSectionKey, selectedType]);
+  }, [currentSections, currentDraft, activeSectionKey, selectedType, scoringMount]);
 
   const updateDraft = useCallback(
     (key: TenderFieldKey, value: string) => {
@@ -570,20 +586,24 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedType, currentDraft]);
 
-  // 综合评分法评审标准（询比 v2）：结构化评分行写入询比草稿
+  // 综合评分法评审/评标标准：评分标准写入当前类型草稿（形状参数直存——v2 快照为现行形状，
+  // 过渡期联合见 types/tender-write.ts）。弹窗已挂 live 编辑器（直连权威、不经草稿），本回调
+  // 实际不再被触发，保留以维持 Workspace 契约。写入闸按四类必填类型放行（2026-12-01 修复）。
   const updateDraftScoringItems = useCallback(
-    (items: ScoringItem[] | undefined) => {
-      if (selectedType !== 'INQUIRY_PURCHASE') return;
-      setDrafts((prev) => ({
-        ...prev,
-        INQUIRY_PURCHASE: {
-          ...createEmptyInquiryPurchaseDraft(),
-          ...(prev.INQUIRY_PURCHASE ?? {}),
-          scoringItems: items,
-        },
-      }));
+    (items: ScoringStandardSnapshot | LegacyScoringItemRow[] | undefined) => {
+      if (!isScoringRequiredType(selectedType)) return;
+      setDrafts((prev) => {
+        const typeKey = selectedType as keyof TenderDraftsState;
+        return {
+          ...prev,
+          [typeKey]: {
+            ...(prev[typeKey] ?? {}),
+            scoringItems: items,
+          },
+        };
+      });
     },
-    [],
+    [selectedType],
   );
 
   const updateDraftTable = useCallback(
@@ -761,19 +781,29 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
 
   // ---------- 导出 / 审查 ----------
 
-  /** 导出前置校验（询比评分闸）——通过后弹格式选择（2026-11-12：Word/PDF 二选一）。 */
+  /** 盖章版一致性记录（一体化 spec §6 简化口径，Task 10）：导出采购文件成功后按 BP 记下「导出时
+   *  校验戳」，评分标准编辑器（03 面板/弹窗内）据此提示「导出后已变更，请重新导出并更新盖章版」。
+   *  仅四评分必填类型——文件内有评分表才有一致性可言，也不为直接采购/竞价导出凭空建 BP；
+   *  ensure 幂等（(itemId, round) 查重）；记录链路失败不影响导出结果。 */
+  const recordScoringExportForProject = useCallback(async () => {
+    if (!project || !selectedType || !isScoringRequiredType(selectedType)) return;
+    try {
+      const bp = await ensureBidProject(project.id, round);
+      const detail = await getBidProjectDetail(bp.id);
+      recordScoringExport(bp.id, detail.scoreStandardPublishedAt ?? null);
+    } catch {
+      /* 提示链路，静默 */
+    }
+  }, [project, selectedType, round]);
+
+  /** 导出入口：弹格式选择（2026-11-12：Word/PDF 二选一）。
+   *  评分标准闸不在此处（2026-12-01 一体化）：弹窗恒 live——评分标准直连 BidProject 权威、草稿恒空，
+   *  前端草稿闸会把填好的标准也拦死；导出携带 pmiProjectId+round，由服务端读 BP 快照过三闸
+   *  （未填/不完整 400，文案经 userFacingMessage 呈现在导出错误位）。 */
   const handleExportClick = useCallback(() => {
     if (!selectedType || !project) return;
-    // 询比 v2：评审方法固定综合评分法——评分标准未填有效行阻止导出（与 /tender-write 同闸门）
-    if (
-      isScoringRequiredType(selectedType) &&
-      !hasValidScoringRows((currentDraft as { scoringItems?: ScoringItem[] }).scoringItems)
-    ) {
-      setErrorMessage('综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出');
-      return;
-    }
     setExportFormatOpen(true);
-  }, [selectedType, project, currentDraft]);
+  }, [selectedType, project]);
 
   /** 直接导出：下载文件 + 上传至项目采购文件阶段。 */
   const handleDirectExport = useCallback(async (format: 'docx' | 'pdf') => {
@@ -781,7 +811,17 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
     setExporting(true);
     setErrorMessage(null);
     try {
-      const result = await exportTenderDocument({ documentType: selectedType, answers: currentDraft, projectCode: project?.projectCode || undefined, format });
+      // pmiProjectId+round 必带（T4 契约）：服务端按 (项目, 轮次) 读 BP 评分快照渲染评分表并过闸；
+      // round 漏传会取到第 1 轮旧标准
+      const result = await exportTenderDocument({
+        documentType: selectedType,
+        answers: currentDraft,
+        projectCode: project.projectCode || undefined,
+        format,
+        pmiProjectId: project.id,
+        round,
+      });
+      void recordScoringExportForProject();
       // 下载
       const url = URL.createObjectURL(result.blob);
       const a = document.createElement('a');
@@ -817,7 +857,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
     } finally {
       setExporting(false);
     }
-  }, [selectedType, currentDraft, project, onAttachmentUploaded, onUpdated]);
+  }, [selectedType, currentDraft, project, round, recordScoringExportForProject, onAttachmentUploaded, onUpdated]);
 
   /** 审查完成 → 取「已应用接受修改」的审查任务文件，由用户决定是否上传至项目采购文件阶段。
    *  闭环修复（2026-09-28 审计 #15）：审查中逐条"接受"的修改由后端写入审查任务自己的
@@ -825,7 +865,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
    *  接受的修改进不了正式提交的文件。现优先下载审查任务最新文件（= 本次导出稿 + 已
    *  接受修改；未接受任何修改时即原导出稿），仅在任务文件不可得时回退重新导出草稿。 */
   const handleReviewComplete = useCallback(async (task: ReviewTask) => {
-    if (!selectedType) return;
+    if (!selectedType || !project) return;
     try {
       let blob: Blob | null = null;
       let fileName = '';
@@ -844,26 +884,27 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
         }
       } catch { /* 任务文件不可得 → 回退重导出 */ }
       if (!blob) {
-        // 询比 v2：回退重导出同样过评分标准闸门（与直接导出同口径）
-        if (
-          isScoringRequiredType(selectedType) &&
-          !hasValidScoringRows((currentDraft as { scoringItems?: ScoringItem[] }).scoringItems)
-        ) {
-          toast.error('综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出');
-          return;
-        }
         // 回退必须显式告知——静默回退时提交稿不含已接受的修改，而弹窗文案承诺包含（二审 P1）
         toast.warning('审查文件获取失败，本次提交的将是当前编辑草稿（不含审查中接受的修改建议）');
-        const result = await exportTenderDocument({ documentType: selectedType, answers: currentDraft, projectCode: project?.projectCode || undefined });
+        // 评分标准闸同样交服务端权威判定（与直接导出同口径，见 handleExportClick 注）
+        const result = await exportTenderDocument({
+          documentType: selectedType,
+          answers: currentDraft,
+          projectCode: project.projectCode || undefined,
+          pmiProjectId: project.id,
+          round,
+        });
         blob = result.blob;
         fileName = result.fileName;
       }
+      // 两条路径产出的都是本项目的采购文件（审查稿/回退草稿稿）——同样记盖章版一致性记录
+      void recordScoringExportForProject();
       reviewPendingFileRef.current = { blob, fileName };
       setShowReviewUploadDialog(true);
     } catch (err) {
       toast.error(userFacingMessage(err, '导出失败'));
     }
-  }, [selectedType, currentDraft]);
+  }, [selectedType, currentDraft, project, round, recordScoringExportForProject]);
 
   /** 审查完成后用户确认上传 */
   const handleConfirmReviewUpload = useCallback(async () => {
@@ -1098,6 +1139,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
               onChange={updateDraft}
               onTableChange={updateDraftTable}
               onScoringItemsChange={updateDraftScoringItems}
+              scoringMount={scoringMount}
               sectionGate={sectionGate}
               onOpenSupplierSelect={() => setSupplierSelectOpen(true)}
               onAutoFillAll={handleAutoFillAll}
@@ -1172,9 +1214,10 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
                   {project && selectedType && (
                     <ProjectReviewFlow
                       projectId={project.id}
+                      round={round}
                       documentType={selectedType}
                       answers={currentDraft}
-                      projectCode={project?.projectCode || undefined}
+                      projectCode={project.projectCode || undefined}
                     />
                   )}
                 </div>

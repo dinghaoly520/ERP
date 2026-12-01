@@ -314,8 +314,9 @@ describe('single-source tender template helpers', () => {
     } as any);
     const scoringEntry = plan.find((r) => r.targetText === '综合评分法评审标准');
     expect(scoringEntry).toBeTruthy();
+    // 2026-12-01 一体化：旧四列懒迁移后按快照口径渲染——类目前缀 + 得分点圈号行追加在细则后
     expect(scoringEntry?.scoringRows).toEqual([
-      { factor: '价格', score: '40', criteria: '报价得分=（评审基准价/最后报价）×40', note: '/' },
+      { factor: '价格评审·价格', score: '40', criteria: '报价得分=（评审基准价/最后报价）×40\n①价格（满分40）', note: '/' },
     ]);
   });
 
@@ -423,9 +424,10 @@ describe('single-source tender template helpers', () => {
     } as any);
     const scoringEntry = plan.find((r) => r.targetText === '综合评分法评审标准');
     expect(scoringEntry).toBeTruthy();
+    // 2026-12-01 一体化：旧四列懒迁移后按快照口径渲染——类目前缀 + 得分点圈号行追加在细则后
     expect(scoringEntry?.scoringRows).toEqual([
-      { factor: '价格', score: '30', criteria: '报价得分=（评审基准价/评审报价）×30', note: '/' },
-      { factor: '技术', score: '70', criteria: '完全响应得满分', note: '/' },
+      { factor: '价格评审·价格', score: '30', criteria: '报价得分=（评审基准价/评审报价）×30\n①价格（满分30）', note: '/' },
+      { factor: '技术评审·技术', score: '70', criteria: '完全响应得满分\n①技术（满分70）', note: '/' },
     ]);
   });
 

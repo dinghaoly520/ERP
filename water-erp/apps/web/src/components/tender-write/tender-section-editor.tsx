@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { DatetimeInput } from '@/components/workbench/datetime-input';
+import { ScoreStandardEditor, ScoreStandardLocalEditor } from '@/components/projects/score-standard/score-standard-editor';
 import type {
   ReadyTenderDraft,
-  ScoringItem,
+  ReadyTenderDocumentType,
   TableData as TableDataType,
   TenderFieldKey,
   TenderSectionConfig,
 } from '@/lib/types/tender-write';
+import type { ProjectManagementItem } from '@/lib/types/project-management';
 import { TenderFieldActions } from './tender-field-actions';
 import { TenderFieldSampleDialog } from './tender-field-sample-drawer';
 import { PurchaserPickerDialog } from './purchaser-picker-dialog';
@@ -20,11 +22,6 @@ import {
   type TableData,
 } from './quotation-table-editor';
 import {
-  ScoringItemsEditor,
-  hasValidScoringRows,
-  parseScoringTextToItems,
-} from './scoring-items-editor';
-import {
   createFieldSample,
   toggleFieldSampleFavorite,
   generateFieldContent,
@@ -36,11 +33,18 @@ import {
   serializeTableToText,
   tableHasDataRows,
 } from '@/lib/tender-write/quotation-table-text';
+import { ensureScoringSnapshotV2 } from '@/lib/tender-write/scoring-snapshot';
+import { hasMeaningfulScoringSnapshot, type LegacyScoringItemRow, type ScoringStandardSnapshot } from '@water-erp/shared';
 import { userFacingMessage } from '@water-erp/client';
+
+/** 评分标准一体化挂载形态（2026-12-01）：live=项目弹窗（权威 BidScoreItem 直连，documentType 供
+ *  AI 生成上下文）；local=全局台草稿。缺省与 local 同款（旧四列编辑器已退役）。 */
+export type TenderScoringMount =
+  | { kind: 'live'; project: ProjectManagementItem; round: number; documentType: string }
+  | { kind: 'local' };
 
 // 后端瞬时不可达（watch 重编译/守护恢复窗口）：代理层已快重试，此处再做耐心重试
 // （3 次 × 10s）桥接恢复窗口——2026-10-29 用户裁定，不允许「后端服务未启动」直抛用户
-// （handleAiGenerate 内为同款内联实现；此提出来供评分标准 AI 生成复用）
 const isTransportError = (e: unknown) => {
   const err = e as { status?: number; code?: string };
   return err?.status === 502 || err?.code === 'PROXY_ERROR';
@@ -282,6 +286,8 @@ export function TenderSectionEditor({
   onSampleOpen,
   onOpenSupplierSelect,
   fieldLabelMap,
+  scoringMount,
+  documentType,
 }: {
   section: TenderSectionConfig;
   /** 全部章节的字段键→标签映射（评分标准 AI 生成上下文用跨章节中文名） */
@@ -289,10 +295,16 @@ export function TenderSectionEditor({
   draft: ReadyTenderDraft;
   onChange: (key: TenderFieldKey, value: string) => void;
   onTableChange?: (tableData: TableDataType | undefined) => void;
-  onScoringItemsChange?: (items: ScoringItem[] | undefined) => void;
+  /** 评分标准回写草稿（local）：形状参数直存——v2 快照为现行形状；写入闸按 isScoringRequiredType 在上层放行 */
+  onScoringItemsChange?: (items: ScoringStandardSnapshot | LegacyScoringItemRow[] | undefined) => void;
   onFieldFocus?: (fieldKey: TenderFieldKey) => void;
   onSampleOpen?: (fieldKey: TenderFieldKey, fieldLabel: string) => void;
   onOpenSupplierSelect?: () => void;
+  /** 评分标准一体化挂载形态：live=项目弹窗（五类目编辑器直连权威）；local=全局台草稿；
+   *  缺省与 local 同款。见 TenderScoringMount。 */
+  scoringMount?: TenderScoringMount;
+  /** 当前文书类型（local 分支 AI 生成上下文的 documentType；live 自带）。未传则 local 不显示「AI 生成标准」入口 */
+  documentType?: ReadyTenderDocumentType;
 }) {
   const [sampleDrawerState, setSampleDrawerState] = useState<{
     isOpen: boolean;
@@ -503,49 +515,6 @@ export function TenderSectionEditor({
       setTimeout(() => setAiError(null), 5000);
     } finally {
       setGeneratingStates((prev) => ({ ...prev, quotationLetter: false }));
-    }
-  };
-
-  // ── 综合评分法评审标准 AI 生成（询比 v2）──
-  // 结构化行不走 handleAiGenerate 的字符串通路：取字段配置 aiPrompt 产出
-  // Tab 分隔行 → parseScoringTextToItems 解析入表（与报价表 AI 转表同模式）
-  const [scoringGenerating, setScoringGenerating] = useState(false);
-  const [scoringError, setScoringError] = useState<string | null>(null);
-  const handleScoringAiGenerate = async () => {
-    if (!onScoringItemsChange) return;
-    const scoringField = section?.fields.find((f) => f.scoring);
-    setScoringGenerating(true);
-    setScoringError(null);
-    try {
-      const context: Record<string, string> = {};
-      for (const [key, v] of Object.entries(draft)) {
-        if (typeof v === 'string' && v.trim() && key !== 'scoringItems') {
-          const cfg = section?.fields.find((f) => String(f.key) === key);
-          context[cfg?.label ?? fieldLabelMap?.[key] ?? key] = v;
-        }
-      }
-      const result = await generateFieldContentWithRetry({
-        fieldKey: 'scoringItems',
-        fieldLabel: '综合评分法评审标准',
-        currentValue: '',
-        aiPrompt: scoringField?.aiPrompt,
-        context,
-      });
-      const items = parseScoringTextToItems(result.content ?? '');
-      if (!items) throw new Error('AI 返回内容无法解析为评分标准行，请重试或手工填写');
-      onScoringItemsChange(items);
-      await createFieldSample({
-        fieldKey: 'scoringItems',
-        content: result.content,
-        sourceType: 'ai_generated',
-        context: { generatedAt: new Date().toISOString(), prompt: scoringField?.aiPrompt },
-      });
-    } catch (error) {
-      console.error('Failed to generate scoring items:', error);
-      setScoringError(userFacingMessage(error, 'AI 生成失败，请稍后重试'));
-      setTimeout(() => setScoringError(null), 6000);
-    } finally {
-      setScoringGenerating(false);
     }
   };
 
@@ -965,7 +934,6 @@ export function TenderSectionEditor({
             if (field.toggle) {
               const typeFieldKey = field.typeKey;
               const typeValue = typeFieldKey ? (draft as Record<string, string>)[typeFieldKey] : undefined;
-              const hasTypeSelected = typeValue !== undefined && typeValue !== '';
 
               // 只有当 typeKey 存在时，才使用 typeValue 来判断选中状态
               // 如果没有 typeKey，则使用原来的逻辑（通过 value 判断）
@@ -1127,10 +1095,26 @@ export function TenderSectionEditor({
               );
             }
 
-            // 综合评分法评审标准（询比 v2）：专用结构化评分行编辑器
+            // 综合评分法评审/评标标准（2026-12-01 一体化）：live（项目弹窗）直连权威 BidScoreItem，
+            // local（全局台；scoringMount 缺省亦走此路）受控于草稿快照——旧四列草稿经
+            // ensureScoringSnapshotV2 读时归一，首次回写即落定为 v2
             if (field.scoring) {
-              const items = (draft as { scoringItems?: ScoringItem[] }).scoringItems ?? [];
-              const scoringValid = hasValidScoringRows(items);
+              const live = scoringMount?.kind === 'live' ? scoringMount : null;
+              const { snapshot } = ensureScoringSnapshotV2((draft as { scoringItems?: unknown }).scoringItems);
+              // 已填写口径：live 权威直连，无草稿形态可言（进度置已填，实际闸在编辑器内）；local 按快照
+              const scoringValid = live ? true : hasMeaningfulScoringSnapshot(snapshot);
+              // AI 生成上下文与 03 面板同款形状——采购需求取草稿商务/技术要求两字段拼接
+              // （SingleSource 草稿无此二键，按可选读取）
+              const aiContextFor = (docType: string) => ({
+                documentType: docType,
+                projectName: draft.projectName,
+                procurementDemand: [
+                  (draft as { businessRequirements?: string }).businessRequirements,
+                  (draft as { technicalRequirements?: string }).technicalRequirements,
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+              });
               return (
                 <div key={field.key} className={getFieldCardClassName(field.key, scoringValid)}>
                   <div className="flex items-start justify-between gap-3">
@@ -1150,15 +1134,27 @@ export function TenderSectionEditor({
                       {scoringValid ? '已填写' : '待填写'}
                     </span>
                   </div>
-                  <ScoringItemsEditor
-                    value={items}
-                    onChange={(next) => onScoringItemsChange?.(next)}
-                    onAiGenerate={handleScoringAiGenerate}
-                    isGenerating={scoringGenerating}
-                    aiError={scoringError}
-                  />
+                  {live ? (
+                    // live（项目弹窗）：五类目评分标准编辑器直连 BidScoreItem；embedded 变体不渲染大卡头，
+                    // 上方字段卡片头即标题
+                    <ScoreStandardEditor
+                      variant="embedded"
+                      project={live.project}
+                      round={live.round}
+                      aiContext={aiContextFor(live.documentType)}
+                    />
+                  ) : (
+                    // local（全局台）：受控于草稿快照，增删改/AI 采纳经 onScoringItemsChange 回写草稿；
+                    // 未传 documentType 则不显示「AI 生成标准」入口（挂载方按四评分必填类型门控）
+                    <ScoreStandardLocalEditor
+                      variant="embedded"
+                      value={snapshot}
+                      onChange={(next) => onScoringItemsChange?.(next)}
+                      aiContext={documentType ? aiContextFor(documentType) : undefined}
+                    />
+                  )}
                   <p className="px-1 text-[11px] leading-relaxed text-[color:var(--muted-foreground)]">
-                    评审方法已固定为综合评分法；各行分值合计应为 100，评分标准将写入采购文件第三章「六、综合评分法评审标准」表。
+                    评审方法已固定为综合评分法；打分项满分合计应为 100，评分标准将写入采购文件第三章「六、综合评分法评审标准」表。
                   </p>
                 </div>
               );

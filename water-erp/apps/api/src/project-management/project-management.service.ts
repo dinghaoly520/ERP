@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile, copyFile, access, stat, rename } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -35,6 +35,7 @@ import { ArchiveFlowService } from '../archive/archive-flow.service';
 import { NotificationService } from '../notification/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CompanyScopeService } from '../company/company-scope';
+import { SasacService } from '../sasac/sasac.service';
 import { TimelineService } from './timeline.service';
 import { CompleteProjectDto } from './dto/complete-project.dto';
 import { CreateProjectFromInitiationDto } from './dto/create-project-from-initiation.dto';
@@ -378,6 +379,7 @@ export class ProjectManagementService {
     private readonly notificationService: NotificationService,
     private readonly scoreStandardValidator: ScoreStandardValidator,
     private readonly companyScope: CompanyScopeService, // 末位追加（2026-10-10 leader 公司视野）：构造器 12 参，三个 spec 按位同步
+    @Optional() private readonly sasac?: SasacService, // 末位可选追加（2026-12-01）：归档后国资监管自动发布；spec 按位构造不受影响
   ) {
     /* 时间轴（2026-11-04 审查 B-5）：归档联动建台账轮次补采购日期——公告发布/邀请
      * 节点推导，同 ProcurementsService.procurementDateOfPmi 口径；体内实例化避免
@@ -4725,6 +4727,10 @@ ${JSON.stringify(algorithmResult, null, 2)}
       where: { id: projectId },
       data: { archiveHook },
     });
+
+    // 国资监管自动发布（2026-12-01 用户裁定「每归档一个项目则自动推送一次」）：归档落库后全量提取并发布新版本；
+    // fire-and-forget——不阻塞归档响应，失败由 SasacService 落日志并通知管理员
+    void this.sasac?.autoPublish('ARCHIVE', `项目归档：${project.title}`);
 
     return result;
   }

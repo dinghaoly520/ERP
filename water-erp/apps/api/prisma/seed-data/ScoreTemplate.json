@@ -1,205 +1,552 @@
 [
- {
-  "name": "谈判采购·合格最低价模板",
-  "createdById": null,
-  "createdByName": "系统",
-  "procurementMethod": "谈判采购",
-  "projectCategory": null,
-  "payload": {
-   "items": [
-    {
-     "category": "QUALIFICATION",
-     "name": "资格性审查",
-     "maxScore": 0
-    },
-    {
-     "category": "RESPONSIVE",
-     "name": "符合性审查",
-     "maxScore": 0
-    },
-    {
-     "category": "BUSINESS",
-     "name": "商务评分",
-     "maxScore": 30,
-     "points": [
-      {
-       "name": "商务响应与合同条款",
-       "fullScore": 15,
-       "evidenceHint": "见投标文件商务部分",
-       "objective": false
-      },
-      {
-       "name": "类似项目业绩与信誉",
-       "fullScore": 15,
-       "evidenceHint": "业绩合同/获奖证明",
-       "objective": false
-      }
-     ]
-    },
-    {
-     "category": "TECHNICAL",
-     "name": "技术评分",
-     "maxScore": 70,
-     "points": [
-      {
-       "name": "技术方案完整性",
-       "fullScore": 40,
-       "evidenceHint": "见投标文件技术部分",
-       "objective": false
-      },
-      {
-       "name": "实施方案与进度保障",
-       "fullScore": 30,
-       "evidenceHint": "施工组织设计/进度计划",
-       "objective": false
-      }
-     ]
+  {
+    "name": "货物采购·综合评分法（通用）",
+    "createdById": null,
+    "createdByName": null,
+    "procurementMethod": null,
+    "projectCategory": null,
+    "createdAt": "2026-12-01T09:00:00+08:00",
+    "payload": {
+      "items": [
+        {
+          "category": "QUALIFICATION",
+          "name": "资格性审查",
+          "maxScore": 0,
+          "scoringCriteria": "逐项对照采购文件资格审查标准，全部条款通过为「通过」；任一项不通过的，其投标不进入后续评审。"
+        },
+        {
+          "category": "RESPONSIVE",
+          "name": "符合性审查",
+          "maxScore": 0,
+          "scoringCriteria": "逐项对照采购文件实质性条款（技术要求、商务条款、报价范围等）审查响应情况，全部实质性条款响应为「通过」；任一项未实质性响应的，其投标不进入后续评审。"
+        },
+        {
+          "category": "BUSINESS",
+          "name": "商务分",
+          "maxScore": 20,
+          "scoringCriteria": "类似项目业绩按有效合同个数计分：近三年每提供 1 个同类货物合同业绩得 4 分，最多计 3 个（满分 12 分）；售后服务方案按服务体系完整性、响应时限承诺、培训与备品备件安排综合评分（满分 8 分）。",
+          "evidenceHint": "见投标文件商务部分",
+          "points": [
+            {
+              "name": "类似项目业绩",
+              "fullScore": 12,
+              "evidenceHint": "合同或中标通知书复印件（附签订时间）",
+              "objective": true
+            },
+            {
+              "name": "售后服务方案",
+              "fullScore": 8,
+              "evidenceHint": "售后服务体系、响应时限、培训与备品备件安排",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "TECHNICAL",
+          "name": "技术分",
+          "maxScore": 40,
+          "scoringCriteria": "技术参数响应：完全响应得满分 20 分，一般参数（非「★」参数）每偏离一项扣 2 分，「★」参数每偏离一项扣 5 分，扣完为止；供货方案与质量保证按优劣分档评分。",
+          "evidenceHint": "见投标文件技术部分",
+          "points": [
+            {
+              "name": "技术参数响应程度",
+              "fullScore": 20,
+              "evidenceHint": "技术参数响应/偏离表",
+              "objective": false
+            },
+            {
+              "name": "供货方案",
+              "fullScore": 12,
+              "evidenceHint": "供货计划、包装运输与到货验收安排",
+              "objective": false
+            },
+            {
+              "name": "质量保证措施",
+              "fullScore": 8,
+              "evidenceHint": "质保期承诺、检验检测报告、质量保障体系",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "PRICE",
+          "name": "价格分",
+          "maxScore": 40,
+          "scoringCriteria": "以通过资格性审查和符合性审查的有效投标报价中最低者为评标基准价，价格分＝（评标基准价÷投标报价）×40，四舍五入保留两位小数；投标报价超过最高限价（如有）的，该投标无效。",
+          "points": [
+            {
+              "name": "投标报价得分",
+              "fullScore": 40,
+              "evidenceHint": "开标一览表报价（价格分按公式计算）",
+              "objective": true
+            }
+          ]
+        }
+      ]
     }
-   ]
-  }
- },
- {
-  "name": "邀请招标·综合评估模板",
-  "createdById": null,
-  "createdByName": "系统",
-  "procurementMethod": "邀请招标",
-  "projectCategory": null,
-  "payload": {
-   "items": [
-    {
-     "category": "QUALIFICATION",
-     "name": "资格性审查",
-     "maxScore": 0
-    },
-    {
-     "category": "RESPONSIVE",
-     "name": "符合性审查",
-     "maxScore": 0
-    },
-    {
-     "category": "BUSINESS",
-     "name": "商务评分",
-     "maxScore": 20,
-     "points": [
-      {
-       "name": "商务响应与合同条款",
-       "fullScore": 10,
-       "evidenceHint": "见投标文件商务部分",
-       "objective": false
-      },
-      {
-       "name": "类似项目业绩与信誉",
-       "fullScore": 10,
-       "evidenceHint": "业绩合同/获奖证明",
-       "objective": false
-      }
-     ]
-    },
-    {
-     "category": "TECHNICAL",
-     "name": "技术评分",
-     "maxScore": 50,
-     "points": [
-      {
-       "name": "技术方案完整性",
-       "fullScore": 30,
-       "evidenceHint": "见投标文件技术部分",
-       "objective": false
-      },
-      {
-       "name": "实施方案与进度保障",
-       "fullScore": 20,
-       "evidenceHint": "施工组织设计/进度计划",
-       "objective": false
-      }
-     ]
-    },
-    {
-     "category": "PRICE",
-     "name": "价格评分",
-     "maxScore": 30,
-     "points": [
-      {
-       "name": "投标报价得分",
-       "fullScore": 30,
-       "evidenceHint": "价格分公式自动计算",
-       "objective": true
-      }
-     ]
+  },
+  {
+    "name": "服务采购·综合评分法（通用）",
+    "createdById": null,
+    "createdByName": null,
+    "procurementMethod": null,
+    "projectCategory": null,
+    "createdAt": "2026-12-01T08:40:00+08:00",
+    "payload": {
+      "items": [
+        {
+          "category": "QUALIFICATION",
+          "name": "资格性审查",
+          "maxScore": 0,
+          "scoringCriteria": "逐项对照采购文件资格审查标准，全部条款通过为「通过」；任一项不通过的，其投标不进入后续评审。"
+        },
+        {
+          "category": "RESPONSIVE",
+          "name": "符合性审查",
+          "maxScore": 0,
+          "scoringCriteria": "逐项对照采购文件实质性条款（服务范围、服务期限、商务条款等）审查响应情况，全部实质性条款响应为「通过」；任一项未实质性响应的，其投标不进入后续评审。"
+        },
+        {
+          "category": "BUSINESS",
+          "name": "商务分",
+          "maxScore": 20,
+          "scoringCriteria": "类似项目业绩按有效合同个数计分：近三年每提供 1 个同类服务合同业绩得 4 分，最多计 3 个（满分 12 分）；企业信誉与荣誉按获奖情况、信用记录综合评分（满分 8 分）。",
+          "evidenceHint": "见投标文件商务部分",
+          "points": [
+            {
+              "name": "类似项目业绩",
+              "fullScore": 12,
+              "evidenceHint": "合同或中标通知书复印件（附签订时间）",
+              "objective": true
+            },
+            {
+              "name": "企业信誉与荣誉",
+              "fullScore": 8,
+              "evidenceHint": "获奖证书、信用中国查询记录",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "TECHNICAL",
+          "name": "技术分",
+          "maxScore": 50,
+          "scoringCriteria": "服务方案（22 分）：按对采购需求的理解、服务思路与措施的针对性、可操作性分档评分；人员配置（16 分）：拟派项目负责人及主要人员的资历、执业资格与类似经验；服务进度与保障措施（12 分）：进度计划合理性与人员、应急等保障安排。",
+          "evidenceHint": "见投标文件技术部分",
+          "points": [
+            {
+              "name": "服务方案",
+              "fullScore": 22,
+              "evidenceHint": "服务方案、需求理解与响应措施",
+              "objective": false
+            },
+            {
+              "name": "人员配置",
+              "fullScore": 16,
+              "evidenceHint": "拟派人员一览表、资历与执业资格证明",
+              "objective": false
+            },
+            {
+              "name": "服务进度与保障措施",
+              "fullScore": 12,
+              "evidenceHint": "进度计划、人员保障与应急预案",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "PRICE",
+          "name": "价格分",
+          "maxScore": 30,
+          "scoringCriteria": "以通过资格性审查和符合性审查的有效投标报价中最低者为评标基准价，价格分＝（评标基准价÷投标报价）×30，四舍五入保留两位小数；投标报价超过最高限价（如有）的，该投标无效。",
+          "points": [
+            {
+              "name": "投标报价得分",
+              "fullScore": 30,
+              "evidenceHint": "开标一览表报价（价格分按公式计算）",
+              "objective": true
+            }
+          ]
+        }
+      ]
     }
-   ]
-  }
- },
- {
-  "name": "通用·综合评估模板",
-  "createdById": null,
-  "createdByName": "系统",
-  "procurementMethod": null,
-  "projectCategory": null,
-  "payload": {
-   "items": [
-    {
-     "category": "QUALIFICATION",
-     "name": "资格性审查",
-     "maxScore": 0
-    },
-    {
-     "category": "RESPONSIVE",
-     "name": "符合性审查",
-     "maxScore": 0
-    },
-    {
-     "category": "BUSINESS",
-     "name": "商务评分",
-     "maxScore": 20,
-     "points": [
-      {
-       "name": "商务响应与合同条款",
-       "fullScore": 10,
-       "evidenceHint": "见投标文件商务部分",
-       "objective": false
-      },
-      {
-       "name": "类似项目业绩与信誉",
-       "fullScore": 10,
-       "evidenceHint": "业绩合同/获奖证明",
-       "objective": false
-      }
-     ]
-    },
-    {
-     "category": "TECHNICAL",
-     "name": "技术评分",
-     "maxScore": 50,
-     "points": [
-      {
-       "name": "技术方案完整性",
-       "fullScore": 30,
-       "evidenceHint": "见投标文件技术部分",
-       "objective": false
-      },
-      {
-       "name": "实施方案与进度保障",
-       "fullScore": 20,
-       "evidenceHint": "施工组织设计/进度计划",
-       "objective": false
-      }
-     ]
-    },
-    {
-     "category": "PRICE",
-     "name": "价格评分",
-     "maxScore": 30,
-     "points": [
-      {
-       "name": "投标报价得分",
-       "fullScore": 30,
-       "evidenceHint": "价格分公式自动计算",
-       "objective": true
-      }
-     ]
+  },
+  {
+    "name": "工程采购·综合评分法（通用）",
+    "createdById": null,
+    "createdByName": null,
+    "procurementMethod": null,
+    "projectCategory": null,
+    "createdAt": "2026-12-01T08:20:00+08:00",
+    "payload": {
+      "items": [
+        {
+          "category": "QUALIFICATION",
+          "name": "资格性审查",
+          "maxScore": 0,
+          "scoringCriteria": "逐项对照采购文件资格审查标准（资质等级、安全生产许可证、项目负责人资格等），全部条款通过为「通过」；任一项不通过的，其投标不进入后续评审。"
+        },
+        {
+          "category": "RESPONSIVE",
+          "name": "符合性审查",
+          "maxScore": 0,
+          "scoringCriteria": "逐项对照采购文件实质性条款（工期、质量标准、报价范围、主要合同条款等）审查响应情况，全部实质性条款响应为「通过」；任一项未实质性响应的，其投标不进入后续评审。"
+        },
+        {
+          "category": "BUSINESS",
+          "name": "商务分",
+          "maxScore": 15,
+          "scoringCriteria": "类似工程业绩按有效合同个数计分：近五年每提供 1 个同类工程合同业绩得 3 分，最多计 3 个（满分 9 分）；企业信誉按信用记录、获奖情况综合评分（满分 6 分）。",
+          "evidenceHint": "见投标文件商务部分",
+          "points": [
+            {
+              "name": "类似工程业绩",
+              "fullScore": 9,
+              "evidenceHint": "合同或中标通知书复印件、竣工验收证明",
+              "objective": true
+            },
+            {
+              "name": "企业信誉",
+              "fullScore": 6,
+              "evidenceHint": "获奖证书、信用中国查询记录",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "TECHNICAL",
+          "name": "技术分",
+          "maxScore": 45,
+          "scoringCriteria": "施工组织设计（20 分）：施工方案与工艺、总平面布置、进度计划的完整性与可行性；质量保证措施（13 分）：质量管理体系、关键工序质量控制、检测试验安排；安全文明施工措施（12 分）：安全管理体系、危大工程管控、文明施工与环境保护安排。",
+          "evidenceHint": "见投标文件技术部分（施工组织设计）",
+          "points": [
+            {
+              "name": "施工组织设计",
+              "fullScore": 20,
+              "evidenceHint": "施工方案、进度计划与总平面布置",
+              "objective": false
+            },
+            {
+              "name": "质量保证措施",
+              "fullScore": 13,
+              "evidenceHint": "质量管理体系与关键工序控制措施",
+              "objective": false
+            },
+            {
+              "name": "安全文明施工措施",
+              "fullScore": 12,
+              "evidenceHint": "安全管理体系、危大工程管控与文明施工安排",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "PRICE",
+          "name": "价格分",
+          "maxScore": 40,
+          "scoringCriteria": "以通过资格性审查和符合性审查的有效投标报价中最低者为评标基准价，价格分＝（评标基准价÷投标报价）×40，四舍五入保留两位小数；投标报价超过最高限价（如有）的，该投标无效。",
+          "points": [
+            {
+              "name": "投标报价得分",
+              "fullScore": 40,
+              "evidenceHint": "已标价工程量清单报价（价格分按公式计算）",
+              "objective": true
+            }
+          ]
+        }
+      ]
     }
-   ]
+  },
+  {
+    "name": "信息化建设·综合评分法（通用）",
+    "createdById": null,
+    "createdByName": null,
+    "procurementMethod": null,
+    "projectCategory": null,
+    "createdAt": "2026-12-01T08:00:00+08:00",
+    "payload": {
+      "items": [
+        {
+          "category": "QUALIFICATION",
+          "name": "资格性审查",
+          "maxScore": 0,
+          "scoringCriteria": "逐项对照采购文件资格审查标准，全部条款通过为「通过」；任一项不通过的，其投标不进入后续评审。"
+        },
+        {
+          "category": "RESPONSIVE",
+          "name": "符合性审查",
+          "maxScore": 0,
+          "scoringCriteria": "逐项对照采购文件实质性条款（建设范围、技术标准、服务期限、商务条款等）审查响应情况，全部实质性条款响应为「通过」；任一项未实质性响应的，其投标不进入后续评审。"
+        },
+        {
+          "category": "BUSINESS",
+          "name": "商务分",
+          "maxScore": 15,
+          "scoringCriteria": "类似项目业绩按有效合同个数计分：近三年每提供 1 个同类信息化项目合同业绩得 3 分，最多计 3 个（满分 9 分）；企业资质与信誉按行业资质、信用记录综合评分（满分 6 分）。",
+          "evidenceHint": "见投标文件商务部分",
+          "points": [
+            {
+              "name": "类似项目业绩",
+              "fullScore": 9,
+              "evidenceHint": "合同或中标通知书复印件（附签订时间）",
+              "objective": true
+            },
+            {
+              "name": "企业资质与信誉",
+              "fullScore": 6,
+              "evidenceHint": "行业资质证书、信用中国查询记录",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "TECHNICAL",
+          "name": "技术分",
+          "maxScore": 55,
+          "scoringCriteria": "技术方案（25 分）：总体架构、功能实现路径、技术选型与采购需求的匹配度、可扩展性；项目实施与人员配置（16 分）：实施方案、进度计划、拟派项目负责人及团队资历；售后运维服务（14 分）：运维方案、故障响应与恢复时限、培训与知识转移安排。",
+          "evidenceHint": "见投标文件技术部分",
+          "points": [
+            {
+              "name": "技术方案",
+              "fullScore": 25,
+              "evidenceHint": "总体架构、功能与技术选型说明",
+              "objective": false
+            },
+            {
+              "name": "项目实施与人员配置",
+              "fullScore": 16,
+              "evidenceHint": "实施方案、进度计划、拟派人员一览表",
+              "objective": false
+            },
+            {
+              "name": "售后运维服务",
+              "fullScore": 14,
+              "evidenceHint": "运维方案、响应时限与培训承诺",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "PRICE",
+          "name": "价格分",
+          "maxScore": 30,
+          "scoringCriteria": "以通过资格性审查和符合性审查的有效投标报价中最低者为评标基准价，价格分＝（评标基准价÷投标报价）×30，四舍五入保留两位小数；投标报价超过最高限价（如有）的，该投标无效。",
+          "points": [
+            {
+              "name": "投标报价得分",
+              "fullScore": 30,
+              "evidenceHint": "开标一览表报价（价格分按公式计算）",
+              "objective": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "谈判采购·合格最低价模板",
+    "createdById": null,
+    "createdByName": "系统",
+    "procurementMethod": "谈判采购",
+    "projectCategory": null,
+    "createdAt": "2026-12-01T07:40:00+08:00",
+    "payload": {
+      "items": [
+        {
+          "category": "QUALIFICATION",
+          "name": "资格性审查",
+          "maxScore": 0
+        },
+        {
+          "category": "RESPONSIVE",
+          "name": "符合性审查",
+          "maxScore": 0
+        },
+        {
+          "category": "BUSINESS",
+          "name": "商务评分",
+          "maxScore": 30,
+          "points": [
+            {
+              "name": "商务响应与合同条款",
+              "fullScore": 15,
+              "evidenceHint": "见投标文件商务部分",
+              "objective": false
+            },
+            {
+              "name": "类似项目业绩与信誉",
+              "fullScore": 15,
+              "evidenceHint": "业绩合同/获奖证明",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "TECHNICAL",
+          "name": "技术评分",
+          "maxScore": 70,
+          "points": [
+            {
+              "name": "技术方案完整性",
+              "fullScore": 40,
+              "evidenceHint": "见投标文件技术部分",
+              "objective": false
+            },
+            {
+              "name": "实施方案与进度保障",
+              "fullScore": 30,
+              "evidenceHint": "施工组织设计/进度计划",
+              "objective": false
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "邀请招标·综合评估模板",
+    "createdById": null,
+    "createdByName": "系统",
+    "procurementMethod": "邀请招标",
+    "projectCategory": null,
+    "createdAt": "2026-12-01T07:20:00+08:00",
+    "payload": {
+      "items": [
+        {
+          "category": "QUALIFICATION",
+          "name": "资格性审查",
+          "maxScore": 0
+        },
+        {
+          "category": "RESPONSIVE",
+          "name": "符合性审查",
+          "maxScore": 0
+        },
+        {
+          "category": "BUSINESS",
+          "name": "商务评分",
+          "maxScore": 20,
+          "points": [
+            {
+              "name": "商务响应与合同条款",
+              "fullScore": 10,
+              "evidenceHint": "见投标文件商务部分",
+              "objective": false
+            },
+            {
+              "name": "类似项目业绩与信誉",
+              "fullScore": 10,
+              "evidenceHint": "业绩合同/获奖证明",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "TECHNICAL",
+          "name": "技术评分",
+          "maxScore": 50,
+          "points": [
+            {
+              "name": "技术方案完整性",
+              "fullScore": 30,
+              "evidenceHint": "见投标文件技术部分",
+              "objective": false
+            },
+            {
+              "name": "实施方案与进度保障",
+              "fullScore": 20,
+              "evidenceHint": "施工组织设计/进度计划",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "PRICE",
+          "name": "价格评分",
+          "maxScore": 30,
+          "points": [
+            {
+              "name": "投标报价得分",
+              "fullScore": 30,
+              "evidenceHint": "价格分公式自动计算",
+              "objective": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "通用·综合评估模板",
+    "createdById": null,
+    "createdByName": "系统",
+    "procurementMethod": null,
+    "projectCategory": null,
+    "createdAt": "2026-12-01T07:00:00+08:00",
+    "payload": {
+      "items": [
+        {
+          "category": "QUALIFICATION",
+          "name": "资格性审查",
+          "maxScore": 0
+        },
+        {
+          "category": "RESPONSIVE",
+          "name": "符合性审查",
+          "maxScore": 0
+        },
+        {
+          "category": "BUSINESS",
+          "name": "商务评分",
+          "maxScore": 20,
+          "points": [
+            {
+              "name": "商务响应与合同条款",
+              "fullScore": 10,
+              "evidenceHint": "见投标文件商务部分",
+              "objective": false
+            },
+            {
+              "name": "类似项目业绩与信誉",
+              "fullScore": 10,
+              "evidenceHint": "业绩合同/获奖证明",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "TECHNICAL",
+          "name": "技术评分",
+          "maxScore": 50,
+          "points": [
+            {
+              "name": "技术方案完整性",
+              "fullScore": 30,
+              "evidenceHint": "见投标文件技术部分",
+              "objective": false
+            },
+            {
+              "name": "实施方案与进度保障",
+              "fullScore": 20,
+              "evidenceHint": "施工组织设计/进度计划",
+              "objective": false
+            }
+          ]
+        },
+        {
+          "category": "PRICE",
+          "name": "价格评分",
+          "maxScore": 30,
+          "points": [
+            {
+              "name": "投标报价得分",
+              "fullScore": 30,
+              "evidenceHint": "价格分公式自动计算",
+              "objective": true
+            }
+          ]
+        }
+      ]
+    }
   }
- }
 ]

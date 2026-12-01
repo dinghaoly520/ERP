@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
+import type { LegacyScoringItemRow, ScoringStandardSnapshot } from '@water-erp/shared';
 import {
   getAdjacentTenderSectionKey,
   buildTenderSectionProgress,
@@ -7,7 +8,6 @@ import {
 import type {
   ReadyTenderDraft,
   ReadyTenderDocumentType,
-  ScoringItem,
   TableData,
   TenderDocumentTypeMeta,
   TenderFieldKey,
@@ -16,6 +16,7 @@ import type {
 } from '../../lib/types/tender-write';
 import { TenderEditorHeader } from './tender-editor-header';
 import { TenderQuestionnaire } from './tender-questionnaire';
+import type { TenderScoringMount } from './tender-section-editor';
 import { TenderPreviewPane } from './tender-preview-pane';
 import { TenderSectionNav } from './tender-section-nav';
 import { TenderFieldSampleDialog } from './tender-field-sample-drawer';
@@ -41,6 +42,7 @@ export function TenderWriteWorkspace({
   batchFilling,
   sectionGate,
   projectCode,
+  scoringMount,
 }: {
   documentType: ReadyTenderDocumentType;
   draft: ReadyTenderDraft;
@@ -50,12 +52,14 @@ export function TenderWriteWorkspace({
   onSectionSelect: (key: TenderSectionKey) => void;
   onChange: (key: TenderFieldKey, value: string) => void;
   onTableChange?: (tableData: TableData | undefined) => void;
-  onScoringItemsChange?: (items: ScoringItem[] | undefined) => void;
+  onScoringItemsChange?: (items: ScoringStandardSnapshot | LegacyScoringItemRow[] | undefined) => void;
   onOpenSupplierSelect?: () => void;
   onAutoFillAll?: () => void;
   batchFilling?: boolean;
   /** 项目编号（2026-11-12）：封面名称下方裸编号，透传至预览 */
   projectCode?: string;
+  /** 评分标准一体化挂载形态（透传至章节编辑器）：项目弹窗传 live、全局台传 local；缺省与 local 同款 */
+  scoringMount?: TenderScoringMount;
   /** 前置章节闸（询比评分标准章节）：未满足时该节可进入但只渲染解锁提示 */
   sectionGate?: {
     key: TenderSectionKey;
@@ -127,14 +131,23 @@ export function TenderWriteWorkspace({
     onChange(fieldKey, value);
   };
 
+  // 评分字段 live 挂载时按已填计（与字段卡芯片「live 恒绿」同口径；终审 3-1）——live 下草稿
+  // scoringItems 永不被写，若按草稿判定则导航与芯片矛盾。依赖取派生布尔而非对象身份：全局台
+  // 传内联 { kind: 'local' }，按身份会让 memo 每渲染失效
+  const scoringLive = scoringMount?.kind === 'live';
   const progress = useMemo(
     () =>
-      buildTenderSectionProgress(sections, draft, activeSectionKey).map((item) =>
+      buildTenderSectionProgress(
+        sections,
+        draft,
+        activeSectionKey,
+        scoringLive ? { scoringFilled: true } : undefined,
+      ).map((item) =>
         sectionGate && item.key === sectionGate.key && sectionGate.locked
           ? { ...item, locked: true }
           : item,
       ),
-    [sections, draft, activeSectionKey, sectionGate],
+    [sections, draft, activeSectionKey, sectionGate, scoringLive],
   );
 
   // 全章节字段键→标签映射：评分标准 AI 生成上下文跨章节取中文名（避免英文键弱化参考效果）
@@ -242,6 +255,8 @@ export function TenderWriteWorkspace({
                   onFieldFocus={handleFieldFocus}
                   onSampleOpen={handleSampleOpen}
                   onOpenSupplierSelect={onOpenSupplierSelect}
+                  scoringMount={scoringMount}
+                  documentType={documentType}
                 />
                 )}
               </div>

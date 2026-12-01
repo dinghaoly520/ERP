@@ -4,7 +4,6 @@ import type {
   InquiryPurchaseDraft,
   ReadyTenderDocumentType,
   ReadyTenderDraft,
-  ScoringItem,
   SingleSourceDraft,
   InternalBiddingDraft,
   TenderSectionKey,
@@ -12,7 +11,8 @@ import type {
 } from '../../lib/types/tender-write';
 import type { TableData, TableCell } from './quotation-table-editor';
 import { createDefaultQuotationTable } from './quotation-table-editor';
-import { hasValidScoringRows, scoringTotal } from './scoring-items-editor';
+import { hasMeaningfulScoringSnapshot, scoringScoredTotal, scoringSnapshotToDocxRows } from '@water-erp/shared';
+import { ensureScoringSnapshotV2 } from '@/lib/tender-write/scoring-snapshot';
 import { numberToChineseAmount } from '@/lib/tender-write/announcement-templates';
 import { useCompanyInfo } from '@/lib/api/company-info';
 
@@ -450,6 +450,11 @@ function CompetitiveNegotiationPreview({
   );
 
   const submissionRequirementsType = (draft as Record<string, string>).submissionRequirementsType;
+  // 评分标准预览与导出 docx 评分表同口径（一体化 spec §3.4）：草稿归一为 v2 快照后经
+  // scoringSnapshotToDocxRows 渲染四列——类目前缀/通过制/得分点圈号逐条；旧四列草稿读时迁移
+  const scoringSnapshot = ensureScoringSnapshotV2(draft.scoringItems).snapshot;
+  const scoringRows = scoringSnapshotToDocxRows(scoringSnapshot);
+  const scoringTotalValue = scoringScoredTotal(scoringSnapshot);
 
   return (
     <div className="pb-4">
@@ -688,10 +693,7 @@ function CompetitiveNegotiationPreview({
               <p className="mt-4 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">综合评分法评审标准</p>
             </div>
             {(() => {
-              const rows = (draft.scoringItems ?? []).filter(
-                (it) => it.factor.trim() || it.criteria.trim(),
-              );
-              if (rows.length === 0) {
+              if (scoringRows.length === 0) {
                 return (
                   <p className="mt-3 ml-4">
                     <span className="rounded-[10px] bg-[rgba(234,188,110,0.12)] px-2 py-1 text-[rgba(178,124,42,1)]">评分标准待填写（在左侧「评审程序和评定成交的标准」中填写）</span>
@@ -709,8 +711,8 @@ function CompetitiveNegotiationPreview({
                         <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center">评分标准</td>
                         <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center w-[16%]">说明</td>
                       </tr>
-                      {rows.map((item, i) => (
-                        <tr key={item.id} className="text-sm">
+                      {scoringRows.map((item, i) => (
+                        <tr key={i} className="text-sm">
                           <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center">{i + 1}</td>
                           <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center">{item.factor}</td>
                           <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center tabular-nums">{item.score}</td>
@@ -720,7 +722,7 @@ function CompetitiveNegotiationPreview({
                       ))}
                       <tr className="bg-[oklch(0.55 0.05 258/0.04)] text-sm font-semibold">
                         <td colSpan={2} className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center">合计</td>
-                        <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center tabular-nums">{scoringTotal(draft.scoringItems) ?? "—"}</td>
+                        <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center tabular-nums">{scoringTotalValue ?? "—"}</td>
                         <td colSpan={2} className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2" />
                       </tr>
                     </tbody>
@@ -1196,10 +1198,10 @@ function InquiryPurchasePreview({
 }) {
   // 询比 v2（2026-10-29 模板）：与竞价预览同构的五章制；术语恒为询比口径
   const T = { docTitle: '询比采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人' };
-  const scoringItems = (draft as { scoringItems?: ScoringItem[] }).scoringItems;
-  const validScoringRows = (scoringItems ?? []).filter(
-    (it) => it.factor.trim() || it.criteria.trim(),
-  );
+  // 评分标准预览与导出 docx 评分表同口径（一体化 spec §3.4）：草稿归一为 v2 快照后渲染四列
+  const scoringSnapshot = ensureScoringSnapshotV2(draft.scoringItems).snapshot;
+  const validScoringRows = scoringSnapshotToDocxRows(scoringSnapshot);
+  const scoringTotalValue = scoringScoredTotal(scoringSnapshot);
 
   return (
     <div className="pb-4">
@@ -1515,7 +1517,7 @@ function InquiryPurchasePreview({
               <p className="ml-4 mt-2">☑综合评分法，见《综合评分法评审标准》，采购文件中没有规定的评审标准不得作为评审的依据。</p>
               <p className="mt-4 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--muted-foreground)]">六、综合评分法评审标准</p>
             </div>
-            {hasValidScoringRows(scoringItems) ? (
+            {hasMeaningfulScoringSnapshot(scoringSnapshot) ? (
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full border-collapse border border-[oklch(0.55_0.05_258_/_0.2)]">
                   <tbody>
@@ -1527,7 +1529,7 @@ function InquiryPurchasePreview({
                       <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-2 py-2 text-center w-[16%]">说明</td>
                     </tr>
                     {validScoringRows.map((item, i) => (
-                      <tr key={item.id} className="text-sm">
+                      <tr key={i} className="text-sm">
                         <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-2 py-2 text-center">{i + 1}</td>
                         <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-2 py-2 text-center">{item.factor}</td>
                         <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-2 py-2 text-center tabular-nums">{item.score}</td>
@@ -1537,7 +1539,7 @@ function InquiryPurchasePreview({
                     ))}
                     <tr className="bg-[oklch(0.55_0.05_258_/_0.04)] text-sm font-semibold">
                       <td colSpan={2} className="border border-[oklch(0.55_0.05_258_/_0.2)] px-2 py-2 text-center">合计</td>
-                      <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-2 py-2 text-center tabular-nums">{scoringTotal(scoringItems) ?? "—"}</td>
+                      <td className="border border-[oklch(0.55_0.05_258_/_0.2)] px-2 py-2 text-center tabular-nums">{scoringTotalValue ?? "—"}</td>
                       <td colSpan={2} className="border border-[oklch(0.55_0.05_258_/_0.2)] px-2 py-2" />
                     </tr>
                   </tbody>
@@ -1671,6 +1673,11 @@ function InternalBiddingPreview({
     : variant === 'public'
       ? { docTitle: '招标文件', party: '投标人', file: '投标文件', chapter: '招标公告', buyer: '招标人' }
       : { docTitle: '竞价采购文件', party: '供应商', file: '响应文件', chapter: '采购邀请', buyer: '采购人' };
+  // 评分标准预览与导出 docx 评分表同口径（一体化 spec §3.4）：草稿归一为 v2 快照后渲染四列；
+  // 竞价（internal）不评分、评分表不渲染，快照恒空无碍
+  const scoringSnapshot = ensureScoringSnapshotV2(draft.scoringItems).snapshot;
+  const scoringRows = scoringSnapshotToDocxRows(scoringSnapshot);
+  const scoringTotalValue = scoringScoredTotal(scoringSnapshot);
 
   return (
     <div className="pb-4">
@@ -2015,10 +2022,7 @@ function InternalBiddingPreview({
             </div>
             {variant !== 'internal' && (
               (() => {
-                const rows = (draft.scoringItems ?? []).filter(
-                  (it) => it.factor.trim() || it.criteria.trim(),
-                );
-                if (rows.length === 0) {
+                if (scoringRows.length === 0) {
                   return (
                     <p className="mt-3 ml-4">
                       <span className="rounded-[10px] bg-[rgba(234,188,110,0.12)] px-2 py-1 text-[rgba(178,124,42,1)]">评分标准待填写（在左侧「评标程序和评定成交的标准」中填写）</span>
@@ -2036,8 +2040,8 @@ function InternalBiddingPreview({
                           <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center">评分标准</td>
                           <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center w-[16%]">说明</td>
                         </tr>
-                        {rows.map((item, i) => (
-                          <tr key={item.id} className="text-sm">
+                        {scoringRows.map((item, i) => (
+                          <tr key={i} className="text-sm">
                             <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center">{i + 1}</td>
                             <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center">{item.factor}</td>
                             <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center tabular-nums">{item.score}</td>
@@ -2047,7 +2051,7 @@ function InternalBiddingPreview({
                         ))}
                         <tr className="bg-[oklch(0.55 0.05 258/0.04)] text-sm font-semibold">
                           <td colSpan={2} className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center">合计</td>
-                          <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center tabular-nums">{scoringTotal(draft.scoringItems) ?? "—"}</td>
+                          <td className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2 text-center tabular-nums">{scoringTotalValue ?? "—"}</td>
                           <td colSpan={2} className="border border-[oklch(0.55 0.05 258/0.2)] px-2 py-2" />
                         </tr>
                       </tbody>

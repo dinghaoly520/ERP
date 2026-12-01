@@ -5,7 +5,7 @@
 
 ## 1. 结论
 
-- 入口：:3005 采购台账「国资监管数据生成」弹窗工具栏，「导出 Excel」右侧新增主按钮「发送监管平台」。
+- 入口：:3005 采购台账「国资监管数据对接」弹窗（按钮名 2026-12-01 由「国资监管数据生成」改）工具栏，「导出 Excel」右侧新增主按钮「发送监管平台」。
 - 发布 = 把弹窗当前三张表（含人工补录）存为一个版本；对方通过固定接口随时提取最新版本。
 - 对外只新增三个只读端点，签名鉴权；其余端点均为登录态 admin。
 
@@ -213,3 +213,56 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
 - **§3——操作人显示名**：JWT 载荷不含 name，`publish()` 按 `sub` 查库取 `displayName` 落 `publishedByName`（查不到 / 查询失败回退用户名）。
 - **§5.1——凭证密文不可解**（密钥轮换缺 `FIELD_ENC_SECRET_OLD` / 密文损坏）：守卫按凭证不可用处理 → 401 `SASAC_AUTH_FAILED` 并落访问日志，不向外泄 500；服务端 `error` 日志提示检查密钥配置。
 - **访问日志字段截断**：`appKey` 截 64 字符、`path` 截 256 字符后入库（二者均由请求方控制）。
+- **§4 / §6——发布窗按指标汇总提示（2026-12-01 用户裁定「直接提示哪些信息还需要完善，而不是再把表格呈现一遍」）**：`POST /sasac/publish/check` 响应改为 `{ incompleteCount, affectedRows: { projects, suppliers, orgTree }, summary: Array<{ table, field, label, count, reasons: Array<{ reason, count }> }>, counts }`（服务端对全部未完备项汇总，不逐行、不截断；顺序=表序 → 条数降序）；发布窗确认态显示「未完备 N 项 / 涉及采购项目 X 条 · 供应商 Y 条」+ 表（分区 / 需要完善的信息 / 未完备=原因分计「未填写 170 条 · 格式不符 3 条」），不再列逐行明细。
+
+## 12. 界面重设计：一个按钮、一个弹窗（2026-12-01 用户裁定：方案 A 拆分 → 同日再裁定合并）
+
+用户反馈原已发布态「把发布结果、对接配置、访问日志混在一起，日志是原始形态，不适合用户使用」。拆为两个界面：
+
+- **发布窗**（`sasac-publish-dialog.tsx`）：检查 → 确认（§11 按指标汇总）→ 已发布，只报结果：`✓ 已发布 vN`、发布时间、`采购项目 X 条 · 供应商 Y 条`，按钮「监管平台对接」「完成」。不再承载接口地址 / 凭证 / 提取记录。
+- **合并（2026-12-01 二次裁定「两个合并到一个按钮」；同日三次裁定改页签为步骤；同日四次裁定重排按钮）**：工具栏只留「导出 Excel」「发送监管平台」两个按钮，状态条与「监管平台对接」按钮均取消；「发送监管平台」弹窗为**步骤流**（标题栏右侧 `● 发布数据 → ○ 对接信息` 步骤指示，公告向导同款图标语汇）——步骤①「发布数据」（顶部一行「最近发布 时间 · 方式」，打开即检查，按指标汇总提示 → 发布 →「已发布」+ 时间）。**界面不显示版本号（2026-12-01 用户裁定「进行全局统一」）**：版本随归档/每日自动发布单调递增、数字累积过大，最近发布 / 最近提取 / 发布记录 / 提取记录 / 已发布提示一律按时间标识，不出现 vN；`version` 只作后端主键与对外接口字段（对方接口响应、`/versions/:version` 不变）。→ 步骤②「对接信息」（首次进入才加载，之后保持挂载——切步骤不丢只显示一次的 AppSecret；`SasacIntegrationPanel`，凭证生成中锁住弹窗关闭）。**footer 每状态单主按钮（四次裁定「确认发布和流程格格不入」）**：检查中=「关闭」；确认态=「返回」+「发布/确认发布」（未完备时按钮名即确认——2026-11-30 完备性确认裁定的载体；确认态不放「下一步」，发布是步骤①唯一推进）；已发布=「完成」（软）+「下一步 · 对接信息」（主，发布后的自然去向；水利厅另有「导出 Excel」软钮）；步骤②=「上一步 / 完成」。发布成功与重新打开经 `refreshKey` 让面板重拉版本/提取统计（不重置一次性 AppSecret）。对接信息步骤自上而下：
+  1. 概览：`最近发布 2026-12-01 18:24 · 手动发布`（无 → 尚未发布）、`最近提取 12-01 14:20 · 687 行`（无 → 尚无）、`累计提取 成功 N 次 · 被拒绝 M 次 · 未取到 K 次`（K=0 不显示）。数据源 `GET /api/sasac/access-stats?profile=` → `{ successCount(200), rejectedCount(401/403), missedCount(404), lastSuccess: { at, version, rowCount, ip } | null }`。
+  2. 对接信息：接口地址（按口径 `SASAC_OPEN_BASE_URL` / `…/shuili/v1`，复制）；访问凭证——未生成 →「生成访问凭证」，已生成 → AppKey（复制）+「重置凭证」+ 生成时间，生成/重置后 AppSecret 明文显示一次；「复制对接信息」一键复制文本块（标题 / 接口地址 / AppKey / AppSecret（仅本次会话生成过才有）/ 鉴权方式 / 文档名），供直接发给对方；**「阅读接口文档 / 下载接口文档」按钮**（2026-12-01 用户裁定）——`GET /api/sasac/interface-doc`（admin）读 `docs/国资监管数据提取接口说明-V1.0.md` 原文返回 `{ filename, markdown }`；阅读=嵌套 Modal react-markdown 渲染（表格按 neu-table 渲染，不用聊天窗的表格转文本降级）、下载=Blob 按服务端文件名另存；文件路径可用 `SASAC_INTERFACE_DOC_PATH` 覆盖，缺失 404。
+  3. 提取记录：只逐条列成功提取（时间 / 结果 / 内容 / 行数，`access-logs?status=success&limit=20&profile=`）；「被拒绝的访问 N 次」合并一行，展开后显示 时间 / 来源 IP / 路径 / 结果（`status=rejected&limit=50&profile=`）。**行数语义收口（2026-12-01 用户质询「行数怎么是 1 2」）**：`rowCount` 只对取数接口（`/extract`、`/versions/:version`）记录三张表行数合计；`/versions` 版本清单调用不记 `rowCount`（版本个数不是数据行——曾混记致「行数 1」被读成只取到一行），前端按 path 尾缀区分「内容」列=版本列表 / 提取数据，版本列表行数显示「—」。
+- **接口补充**：`GET /api/sasac/access-stats`（admin）；`GET /api/sasac/access-logs?status=success|rejected|missed`（admin，`status` 非法值按全部处理）；访问日志 `ip` 入库前与读取时去掉 IPv4 映射前缀（`::ffff:1.2.3.4 → 1.2.3.4`）。
+- 弹窗内仍不写解释性文字（仅标签、计数、按钮）。
+
+## 13. 补录值持久化 + 自动发布（2026-12-01 用户裁定「可以自动推送吗…每归档一个项目则自动推送一次」「改写的值必须保存而不是舍弃」）
+
+拉取模式不变（对方随时来取）；「推送」在本节指自动发布新版本。
+
+- **补录值持久化**：提取弹窗里改写的单元格按行保存到 `sasac_row_overrides`（`table` ∈ projects/suppliers、`rowKey`=提取行 id、`values`={字段: 值}），`PUT /api/sasac/overrides/:table/:rowKey`（admin）按行合并；空串/null = 撤销该格补录（回到系统值），整行无剩余补录即删行；只接受表内列的字符串/数值（trim）。`ProcurementsService.sasacExtract` 提取时经 `applyRowOverrides` 合并——手动发布、归档自动发布、每日定时发布同源。前端改写即存（同一行 600ms 合并一次；关闭弹窗时冲刷未落盘改动；失败 toast），底栏「已补录 N 条」。
+- **自动发布**：`SasacService.autoPublish(trigger, detail)` = 全量提取（已含补录值）→ 发布全部公司范围新版本，`confirmIncomplete=true`（未完备照常发布，裁定 A），操作人 `系统`，版本落 `trigger`（ARCHIVE / SCHEDULED）与 `triggerDetail`（归档项目名）。永不抛出：失败 `error` 日志 + 站内通知全体 admin（`SASAC_AUTO_PUBLISH_FAILED`，链接 `/procurements`）；成功不打扰。
+  - 归档触发：`ProjectManagementService.completeProject` 归档事务提交后 fire-and-forget 调用（`@Optional()` 注入 `SasacService`，不阻塞归档响应）。
+  - 定时兜底：`@Cron('0 2 * * *', { timeZone: 'Asia/Shanghai' })` 每日 02:00。
+- **快照补充列**：`trigger`（默认 MANUAL）、`triggerDetail`；迁移 `20261201100000_sasac_overrides_auto_publish`。
+- **界面**：发布窗「最近发布」行带发布方式（手动发布 / 归档自动发布 · 项目归档：xxx / 每日定时发布）；对接信息步骤增「发布记录」（时间 / 方式 / 发布人 / 未完备，最近 10 版，`GET /api/sasac/publish/versions`；**不显示版本号**——2026-12-01 用户裁定「不要用版本 vx 来表示，这样会累积很大的数字」：版本随归档/每日自动发布单调递增，记录以时间为标识，`version` 只作主键与对外接口字段）。手动发布入口保留。
+
+### 13.1 稳健性加固（2026-12-01，用户「确保稳健」）
+
+- **补录值按列类型校验**（`saveOverride`）：数值列=有限非负数（数字串转数值）、日期列=`YYYY-MM-DD`、字符串列 ≤ 1000 字符；不合规 400 `SASAC_INVALID_VALUE`，不落库——补录值会随自动发布发出去，脏值不能进快照。
+- **无变化不重复发版**：`prepare()` 计算三张表内容指纹（sanitizeRow 键序固定 → sha256 确定性），快照落 `contentHash`（迁移 `20261201110000_sasac_snapshot_content_hash`）。`autoPublish` 带 `skipUnchanged`：指纹与范围内最新版本相同 → 不建新版（返回 `skipped=true`）；手动发布恒发。归档不改表格内容、每日定时空转时不再堆同内容版本。存量快照无指纹 → 首次自动发布照发，之后生效。
+- **空库不发**：库内无项目且无供应商 → 自动发布跳过（warn 日志），不向对方发空数据。
+- **自动发布串行化**：进程内 promise 链排队——归档与定时撞车、短时间连续归档多个项目时依次执行，不并发跑多次全量提取；版本号唯一冲突仍由 `publish()` 的 P2002 单次重试兜底。多实例部署下每日定时会在每个实例各触发一次（与仓库既有 cron 同特性，无分布式锁）。
+- **重新提取前冲刷补录**：弹窗 600ms 防抖窗内未落盘的改动，点「重新提取」前立刻写完并等待返回，避免提取回旧值、用户刚改的内容看着像丢了；关闭弹窗时同样冲刷（不等待）。
+- 通知类型 `SASAC_AUTO_PUBLISH_FAILED` 在消解覆盖守护中按 PERSONAL 出口声明（管理员去采购台账手动发布或排障，本人办结即收口）。
+
+## 14. 双口径：国资委 / 水利厅（2026-12-01 用户裁定「按照现在的格式，做成两个部分，分别满足各自要求的字段内容和格式」）
+
+「国资监管数据对接」弹窗顶部切换 **国资委 ｜ 水利厅**，两边的检查 / 补录即存 / 发布 / 发布记录机制共用，表格与格式各自独立。
+
+### 14.1 水利厅口径（《水利厅_采购指标指标采集说明_2026-11-25》+ 指标维度表）
+
+- 三张表（都挂在 27 位采购项目编号下）：采购项目基础信息 15 项 / 采购项目过程信息 15 项 / 采购供应商 10 项。列定义单一实现 `sasac-profiles.ts`（前端镜像 `lib/sasac-publish.ts` `SHUILI_TABLE_DEFS`，改一处须同步）。
+- **行内存中文值，代码转换只在导出/发布时**（`toExportValue`）：类别 M01–M03、方式 M01–M06、发布形式 M01/M02、阶段 1–10/-1/-2；「是否」类按设置切 **Y/N（默认，维度代码表）或 是/否（说明文字）**——对方两处不一致，设置项可切。
+- **必填按阶段**（过程信息 `RequiredRule`）：采购日期 阶段 3–10/-1/-2；文件发售期是否满足 6–10；候选人公示期是否满足、中标日期、中标/投标供应商代码、合同编码 10；中标金额 8–10；详情类在「否」时必填（说明文字写「为"是"时必填」，按常理实现，口径待对方确认）。
+- 数据来源：在国资委提取结果之上重组（`SasacShuiliExtractService.extract`）——27 位编号 = 集团编码后 10 位 + 采购单位代码后 10 位 + 类别代码 + 4 位流水（按登记顺序分配、稳定不复用，表 `sasac_shuili_project_codes`）；阶段 = 第一个未完成步骤（归档→招标完成、终止→终止招标、流标→流标）；阶段产生时间 = 上一完成步骤时间；是否未闭环按采集说明的工作日规则自动判定；采购人联系电话取公司信息管理 `purchaserPhone`；投标供应商 = 最新轮唱标记录 / 投递报价 / 轮次参与名单（金额取唱标记录→解密报价，统一万元），直接采购等无投标记录的至少挂中标供应商、金额留空待补录；数据日期 = 当月最后一天。
+- 存量归一：台账 `续约` / `直接委托` → 直接采购；采购类别列存量多为方式名——按项目名推断 工程 / 服务，货物不猜（判格式不符待补录）。
+- 设置（`sasac_profile_settings` 单行 default）：所属集团名称 / 编码（默认四川省水利发展集团有限公司 / 91510000MA68PD9A66，取自 2026-08-31 全级次企业名单；编码按统一社会信用代码理解，27 位编号取后 10 位）。
+- **对外接口两个口径各自独立（2026-12-01 用户裁定「水利厅的和国资委的应该做成不同的接口，不能混用」，推翻早前「同一套接口 + ?profile= 查询参数」设计）**：国资委 `GET /api/sasac/open/v1/*`，水利厅 `GET /api/sasac/open/shuili/v1/*`（extract / versions / versions/{version} 三端点同构）；控制器抽象基类 `SasacOpenRoutes` + 两个显式构造子类（Nest DI 需显式 constructor，缺则 500）；guard 以 `profileOfPath(/\/sasac\/open\/shuili(\/|$)/)` 判口径。**凭证按口径各一套**（`(profile, appKey)` 唯一，一方的钥匙打不开另一方，e2e 有断言）；访问日志带 `profile` 分口径统计；`GET /sasac/config` 返回 `{ baseUrl, shuiliBaseUrl }`；管理端 credential / access-logs / access-stats 带 `?profile=`。水利厅响应 `{ version, publishedAt, shuiliProjects, shuiliProcess, shuiliSuppliers }` 代码化报送值，版本序列独立。水利厅实际以接口还是模板报送仍待对方确认，导出 Excel（sheet=资源名称、表头=指标名称、代码已转换）保留。水利厅设置（集团名称 / 编码 / 是否格式）不设工具栏按钮（用户裁定删除），并入「对接信息」步骤。迁移 `20261201140000_sasac_profile_split_open`（credential 唯一键改复合、日志加 profile+索引）。
+
+### 14.2 接口与数据
+
+- `GET /api/sasac/extract?profile=SASAC|SHUILI&companyId=`（admin；取代 `/procurements/sasac-extract`）；`POST /sasac/publish/check`、`POST /sasac/publish` 的 body 带 `profile` 与 `shuiliProjects/shuiliProcess/shuiliSuppliers`；`GET /sasac/publish/latest|versions?profile=`；`GET/PUT /sasac/profile/settings`；`PUT /sasac/overrides/:table/:rowKey` 的表名含水利厅三张表。
+- 快照增 `profile`（默认 SASAC）与 `payload Json?`；唯一键改 `(profile, scopeKey, version)`；迁移 `20261201120000_sasac_profile_shuili`、`20261201130000_sasac_snapshot_payload`。对外拉取接口分口径两套（见 14.1 末条）；自动发布（归档 / 定时）只针对 SASAC。
+- 补录校验扩展到 code（须可映射的中文值）/ yesno（须 是/否）列。
