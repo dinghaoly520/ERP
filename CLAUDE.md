@@ -366,6 +366,8 @@ pnpm --filter api start:worker:ai-bid-analysis # run the pre-built worker
 
 > **Operational gotcha:** worker 不带 watch——改 `ai-bid-analysis` 源码后，`pnpm dev` 里 API `--watch` 重启**不会**带动 worker，需杀掉 worker（`pkill -f ai-bid-analysis-worker`）后单独重跑上述命令（concurrently 不会自动拉起退出的命令）。Re-running analysis creates new jobs — don't rely on a stable `jobId`.
 
+> **长文档与失败原因（2026-12-01）**：①把整份文档送进模型的调用点都在 ai-bid-analysis 里——招标条款提取（单发与分块）、条款比对、标书关键信息四处，调用前都过 `ai-bid-analysis/utils/token-budget.ts` 的闸（前三处 `assertInputWithinBudget`，标书正文在 `bidder.processor` 按同一口径 `estimateInputTokens > MAX_INPUT_TOKENS` 超限跳过）；**新增同类调用照此接入**。②招标条款提取已按页分块：每块最多 80 页 / 48,000 字、相邻块重叠 3 页、合并去重并把跨块的半句并入；提示词版本按内容哈希记在 `aiProvenance`。③数字版 PDF 逐页切分，文字不足 100 字的页交识别服务补——混排文件（专家自定义抽取、得分点提取、AI 分析）从此依赖识别服务可用，不可用时前两条回 503、分析任务记失败原因。④失败原因走 `failureReasonFor`（模型服务错误按类型归类，不解析报错文字），落任务/结果行的 `failureReason` 列，在 :3006 辅助评标与 :3007 进度卡显示；重新分析、重试会清空它。⑤存量项目「重新分析」不重提条款，只补标书侧。⑥`AI_TENDER_EXTRACT_CHUNK_PAGES=0` 回到整份单发提取（只作开/关，见 `docs/ops-scaling.md`）。
+
 ### ENV Configuration
 
 `apps/api/.env` (the only `.env` file in the project):
