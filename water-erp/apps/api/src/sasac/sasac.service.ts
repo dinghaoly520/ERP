@@ -1,9 +1,8 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { openPii, sealPii } from '../common/crypto/sm-field-crypto';
-import type { CompanyWhere } from '../company/company-scope';
 import { NotificationService } from '../notification/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProcurementsService } from '../procurements/procurements.service';
@@ -44,7 +43,12 @@ export interface SasacPublishInput {
   confirmIncomplete?: boolean;
   trigger?: SasacPublishTrigger;
   triggerDetail?: string;
+  /** 自动发布用：内容指纹与范围内最新版本相同则不发新版（手动发布恒发） */
+  skipUnchanged?: boolean;
 }
+
+/** 补录字符串长度上限（防把整篇文本塞进一个单元格；各列自身的指标库上限由完备性检查判定） */
+const OVERRIDE_STRING_MAX = 1000;
 
 export interface SasacSnapshotView {
   version: number;
@@ -105,11 +109,14 @@ export class SasacService {
       orgTree: (input.orgTree ?? []).map((r) => sanitizeRow('orgTree', r)),
     };
     const incomplete = checkCompleteness(rows);
+    // 内容指纹：sanitizeRow 输出键序固定，JSON 串行确定——同内容同指纹（自动发布「无变化不重复发版」判据）
+    const contentHash = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
     return {
       rows,
       incomplete,
       incompleteCount: incomplete.length,
       counts: { projects: rows.projects.length, suppliers: rows.suppliers.length, orgTree: rows.orgTree.length },
+      contentHash,
     };
   }
 
@@ -136,6 +143,14 @@ export class SasacService {
       throw new BadRequestException({ error: '存在未完备项，确认后才能发布', code: 'SASAC_INCOMPLETE', incompleteCount: p.incompleteCount });
     }
     const scopeKey = SasacService.scopeKeyOf(input.companyId);
+    if (input.skipUnchanged) {
+      const latestRow = await this.prisma.sasacPublishedSnapshot.findFirst({
+        where: { scopeKey }, orderBy: { version: 'desc' }, select: { version: true, contentHash: true },
+      });
+      if (latestRow?.contentHash && latestRow.contentHash === p.contentHash) {
+        return { version: latestRow.version, publishedAt: '', incompleteCount: p.incompleteCount, trigger: (input.trigger ?? 'MANUAL') as SasacPublishTrigger, triggerDetail: input.triggerDetail ?? null, skipped: true as const };
+      }
+    }
     // 操作人显示名快照：JWT 载荷只签 { sub, username, role, sid }（AuthenticatedUser.name 从未填入），
     // 按 sub 查库取 displayName；查不到 / 查询失败回退用户名（留痕口径：操作人一律 displayName）
     const u = await this.prisma.user.findUnique({ where: { id: user.sub }, select: { displayName: true } }).catch(() => null);
@@ -158,6 +173,7 @@ export class SasacService {
             publishedByName,
             trigger: input.trigger ?? 'MANUAL',
             triggerDetail: input.triggerDetail?.slice(0, 200) || null,
+            contentHash: p.contentHash,
           },
         });
         return {
@@ -166,6 +182,7 @@ export class SasacService {
           incompleteCount: row.incompleteCount,
           trigger: row.trigger as SasacPublishTrigger,
           triggerDetail: row.triggerDetail,
+          skipped: false as const,
         };
       } catch (e) {
         if (attempt === 0 && (e as { code?: string }).code === 'P2002') continue;
@@ -254,14 +271,30 @@ export class SasacService {
     user: { sub: string; username: string },
   ) {
     if (table !== 'projects' && table !== 'suppliers') throw new BadRequestException({ error: '补录表无效', code: 'SASAC_INVALID_TABLE' });
-    const keys = new Set(SASAC_FIELDS[table].map((f) => f.key));
+    const byKey = new Map(SASAC_FIELDS[table].map((f) => [f.key, f]));
     const patch: Record<string, string | number> = {};
     const cleared = new Set<string>();
-    for (const [k, v] of Object.entries(values ?? {})) {
-      if (!keys.has(k)) continue;
-      if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) cleared.add(k);
-      else if (typeof v === 'string' || typeof v === 'number') patch[k] = typeof v === 'string' ? v.trim() : v;
-      else throw new BadRequestException({ error: `补录值类型无效：${k}`, code: 'SASAC_INVALID_VALUE' });
+    for (const [k, raw] of Object.entries(values ?? {})) {
+      const def = byKey.get(k);
+      if (!def) continue;
+      if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) { cleared.add(k); continue; }
+      // 按列类型校验（稳健性：补录值会随自动发布发出去，脏值不能入库）：
+      // 数值列=有限非负数（数字串转数值）；日期列=YYYY-MM-DD；字符串列=≤1000 字符
+      if (typeof raw !== 'string' && typeof raw !== 'number') {
+        throw new BadRequestException({ error: `补录值类型无效：${def.label}`, code: 'SASAC_INVALID_VALUE' });
+      }
+      const value = String(raw).trim();
+      if (def.kind === 'number') {
+        const n = typeof raw === 'number' ? raw : Number(value);
+        if (!Number.isFinite(n) || n < 0) throw new BadRequestException({ error: `${def.label}须为数值`, code: 'SASAC_INVALID_VALUE' });
+        patch[k] = n;
+      } else if (def.kind === 'date') {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException({ error: `${def.label}须为 YYYY-MM-DD 日期`, code: 'SASAC_INVALID_VALUE' });
+        patch[k] = value;
+      } else {
+        if (value.length > OVERRIDE_STRING_MAX) throw new BadRequestException({ error: `${def.label}超过 ${OVERRIDE_STRING_MAX} 字符`, code: 'SASAC_INVALID_VALUE' });
+        patch[k] = value;
+      }
     }
     const existing = await this.prisma.sasacRowOverride.findUnique({ where: { table_rowKey: { table, rowKey } } });
     const merged: Record<string, string | number> = { ...((existing?.values as Record<string, string | number>) ?? {}) };
@@ -281,10 +314,25 @@ export class SasacService {
 
   // ── 自动发布（2026-12-01 用户裁定：归档一个项目自动发布一次 + 每日定时兜底；未完备照常发布） ──
 
-  /** 全量提取（已合并补录值）→ 发布全部公司范围新版本。永不抛出：失败落 error 日志并通知管理员。 */
-  async autoPublish(trigger: 'ARCHIVE' | 'SCHEDULED', detail?: string): Promise<{ version: number; incompleteCount: number } | null> {
+  /** 自动发布串行化：归档与定时撞车、短时间连续归档多个项目时排队执行，不并发跑多次全量提取 */
+  private autoPublishChain: Promise<unknown> = Promise.resolve();
+
+  /** 全量提取（已合并补录值）→ 发布全部公司范围新版本。永不抛出：失败落 error 日志并通知管理员。
+   *  不发新版的两种情况：库内无任何项目/供应商（null）；内容指纹与最新版本相同（skipped=true）。 */
+  autoPublish(trigger: 'ARCHIVE' | 'SCHEDULED', detail?: string): Promise<{ version: number; incompleteCount: number; skipped: boolean } | null> {
+    const run = () => this.autoPublishNow(trigger, detail);
+    const next = this.autoPublishChain.then(run, run);
+    this.autoPublishChain = next.catch(() => undefined);
+    return next;
+  }
+
+  private async autoPublishNow(trigger: 'ARCHIVE' | 'SCHEDULED', detail?: string): Promise<{ version: number; incompleteCount: number; skipped: boolean } | null> {
     try {
-      const data = await this.procurements.sasacExtract({} as CompanyWhere);
+      const data = await this.procurements.sasacExtract({});
+      if (data.projects.length === 0 && data.suppliers.length === 0) {
+        this.logger.warn(`国资监管自动发布跳过：库内无项目与供应商 (trigger=${trigger})`);
+        return null;
+      }
       const r = await this.publish(
         {
           projects: data.projects as object[],
@@ -293,11 +341,16 @@ export class SasacService {
           confirmIncomplete: true,
           trigger,
           triggerDetail: detail?.slice(0, 200),
+          skipUnchanged: true,
         },
         SYSTEM_OPERATOR,
       );
+      if (r.skipped) {
+        this.logger.log(`国资监管自动发布跳过：内容与 v${r.version} 相同 (trigger=${trigger}${detail ? `, ${detail}` : ''})`);
+        return { version: r.version, incompleteCount: r.incompleteCount, skipped: true };
+      }
       this.logger.log(`国资监管自动发布完成 (trigger=${trigger}${detail ? `, ${detail}` : ''}): v${r.version}, 未完备 ${r.incompleteCount}`);
-      return r;
+      return { version: r.version, incompleteCount: r.incompleteCount, skipped: false };
     } catch (e) {
       const msg = (e as Error).message ?? String(e);
       this.logger.error(`国资监管自动发布失败 (trigger=${trigger}${detail ? `, ${detail}` : ''}): ${msg}`);

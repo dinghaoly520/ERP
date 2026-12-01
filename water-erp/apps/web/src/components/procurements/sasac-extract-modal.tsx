@@ -293,9 +293,53 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     };
   }, [centerBands, tab, loading, open]);
 
+  // 补录保存：同一行连续改动 600ms 内合并为一次写；关闭弹窗时立即冲刷未落盘的改动
+  const overrideTimers = useRef<Map<string, number>>(new Map());
+  const pendingValues = useRef<Map<string, Record<string, unknown>>>(new Map());
+  const flushOverride = (k: string, table: "projects" | "suppliers", rowId: string) => {
+    const values = pendingValues.current.get(k);
+    pendingValues.current.delete(k);
+    if (!values || Object.keys(values).length === 0) return;
+    void saveSasacOverride(table, rowId, values).catch((e: unknown) =>
+      toast.error(`补录保存失败：${e instanceof Error ? e.message : "请重试"}`));
+  };
+  const queueOverride = (table: "projects" | "suppliers", rowId: string, values: Record<string, unknown>) => {
+    const k = `${table}:${rowId}`;
+    pendingValues.current.set(k, { ...(pendingValues.current.get(k) ?? {}), ...values });
+    const prev = overrideTimers.current.get(k);
+    if (prev !== undefined) window.clearTimeout(prev);
+    overrideTimers.current.set(
+      k,
+      window.setTimeout(() => {
+        overrideTimers.current.delete(k);
+        flushOverride(k, table, rowId);
+      }, 600),
+    );
+  };
+  /** 冲刷全部未落盘的补录（返回可等待的 Promise；卸载时不等待） */
+  const flushAllOverrides = async () => {
+    const jobs: Promise<unknown>[] = [];
+    overrideTimers.current.forEach((t, k) => {
+      window.clearTimeout(t);
+      const [table, rowId] = k.split(":") as ["projects" | "suppliers", string];
+      const values = pendingValues.current.get(k);
+      pendingValues.current.delete(k);
+      overrideTimers.current.delete(k);
+      if (!values || Object.keys(values).length === 0) return;
+      jobs.push(
+        saveSasacOverride(table, rowId, values).catch((e: unknown) =>
+          toast.error(`补录保存失败：${e instanceof Error ? e.message : "请重试"}`)),
+      );
+    });
+    await Promise.all(jobs);
+  };
+  useEffect(() => () => { void flushAllOverrides(); }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    // 重新提取前先把 600ms 防抖窗内未落盘的补录立刻写完——否则提取回来的是旧值，用户刚改的内容看着像丢了
+    await flushAllOverrides();
     try {
       const r = await fetchSasacExtract(companyId);
       setProjects(r.projects ?? []);
@@ -391,39 +435,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     XLSX.writeFile(wb, `国资监管数据提取-采购领域-${day}.xlsx`);
   };
 
-  // 补录保存：同一行连续改动 600ms 内合并为一次写；关闭弹窗时立即冲刷未落盘的改动
-  const overrideTimers = useRef<Map<string, number>>(new Map());
-  const pendingValues = useRef<Map<string, Record<string, unknown>>>(new Map());
-  const flushOverride = (k: string, table: "projects" | "suppliers", rowId: string) => {
-    const values = pendingValues.current.get(k);
-    pendingValues.current.delete(k);
-    if (!values || Object.keys(values).length === 0) return;
-    void saveSasacOverride(table, rowId, values).catch((e: unknown) =>
-      toast.error(`补录保存失败：${e instanceof Error ? e.message : "请重试"}`));
-  };
-  const queueOverride = (table: "projects" | "suppliers", rowId: string, values: Record<string, unknown>) => {
-    const k = `${table}:${rowId}`;
-    pendingValues.current.set(k, { ...(pendingValues.current.get(k) ?? {}), ...values });
-    const prev = overrideTimers.current.get(k);
-    if (prev !== undefined) window.clearTimeout(prev);
-    overrideTimers.current.set(
-      k,
-      window.setTimeout(() => {
-        overrideTimers.current.delete(k);
-        flushOverride(k, table, rowId);
-      }, 600),
-    );
-  };
-  useEffect(
-    () => () => {
-      overrideTimers.current.forEach((t, k) => {
-        window.clearTimeout(t);
-        const [table, rowId] = k.split(":") as ["projects" | "suppliers", string];
-        flushOverride(k, table, rowId);
-      });
-    },
-    [],
-  );
 
   const patchProject = (id: string, key: keyof SasacProjectRow, v: string) => {
     const value = key.includes("Amount") && v !== "" ? Number(v) : v;
