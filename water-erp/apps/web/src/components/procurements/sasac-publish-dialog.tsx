@@ -98,11 +98,11 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
       title={<span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">发送监管平台</span>}
       footer={
         tab === "integration" ? (
-          <button type="button" onClick={close} disabled={integrationBusy} className="neu-btn-primary">关闭</button>
+          <button type="button" onClick={close} disabled={integrationBusy} className="neu-btn-primary !h-[38px]">关闭</button>
         ) : phase === "confirm" || phase === "publishing" ? (
           <>
             <button type="button" onClick={close} disabled={phase === "publishing"} className="neu-btn-soft">返回</button>
-            <button type="button" onClick={() => void publish()} disabled={phase === "publishing" || !check} className="neu-btn-primary">
+            <button type="button" onClick={() => void publish()} disabled={phase === "publishing" || !check} className="neu-btn-primary !h-[38px]">
               {phase === "publishing" ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
               {incompleteCount > 0 ? "确认发布" : "发布"}
             </button>
@@ -114,10 +114,10 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
             ) : (
               <button type="button" onClick={onIntegrationTab} className="neu-btn-soft">对接信息</button>
             )}
-            <button type="button" onClick={close} className="neu-btn-primary">完成</button>
+            <button type="button" onClick={close} className="neu-btn-primary !h-[38px]">完成</button>
           </>
         ) : (
-          <button type="button" onClick={close} className="neu-btn-primary">完成</button>
+          <button type="button" onClick={close} className="neu-btn-primary !h-[38px]">完成</button>
         )
       }
     >

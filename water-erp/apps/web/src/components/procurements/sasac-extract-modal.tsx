@@ -399,7 +399,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
             {loading ? <Loader2 size={14} className="animate-spin" /> : null}
             重新提取
           </button>
-          <button type="button" onClick={onClose} className="neu-btn-primary">
+          <button type="button" onClick={onClose} className="neu-btn-primary !h-[38px]">
             完成
           </button>
         </>
@@ -664,7 +664,7 @@ function IndicatorSheetModal({ onClose }: { onClose: () => void }) {
         </span>
       }
       description="《四川省国资监管九大领域业务数据指标库》业务指标表原文（采购领域 29 项）"
-      footer={<button type="button" onClick={onClose} className="neu-btn-primary">关闭</button>}
+      footer={<button type="button" onClick={onClose} className="neu-btn-primary !h-[38px]">关闭</button>}
     >
       <div className="neu-tab-bar mb-3">
         {catalogs.map((c) => (
@@ -750,7 +750,7 @@ function ShuiliSettingsModal({ settings, onClose, onSaved }: {
       footer={
         <>
           <button type="button" onClick={onClose} disabled={saving} className="neu-btn-soft">取消</button>
-          <button type="button" onClick={() => void save()} disabled={saving} className="neu-btn-primary">
+          <button type="button" onClick={() => void save()} disabled={saving} className="neu-btn-primary !h-[38px]">
             {saving ? <Loader2 size={14} className="animate-spin" /> : null}
             保存
           </button>
@@ -766,13 +766,18 @@ function ShuiliSettingsModal({ settings, onClose, onSaved }: {
           <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">所属集团编码</span>
           <input className={`${inputCls} font-mono`} value={groupCode} onChange={(e) => setGroupCode(e.target.value)} />
         </label>
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">是否类字段格式</span>
-          <NeuSelect className={inputCls} value={yesNoMode} onChange={(e) => setYesNoMode(e.target.value as "YN" | "CN")}>
-            <option value="YN">Y / N</option>
-            <option value="CN">是 / 否</option>
-          </NeuSelect>
-        </label>
+          {/* 二选一用分段控件，不在输入框里嵌下拉（2026-12-01 用户指正） */}
+          <div className="neu-segment" role="group" aria-label="是否类字段格式" data-count="2" data-index={yesNoMode === "CN" ? "1" : "0"}>
+            <span className="neu-segment-thumb" aria-hidden="true" />
+            {(["YN", "CN"] as const).map((m) => (
+              <button key={m} type="button" className="neu-segment-btn" aria-pressed={yesNoMode === m} onClick={() => setYesNoMode(m)}>
+                {m === "YN" ? "Y / N" : "是 / 否"}
+              </button>
+            ))}
+          </div>
+        </div>
         {error && <div className="rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>}
       </div>
     </Modal>
