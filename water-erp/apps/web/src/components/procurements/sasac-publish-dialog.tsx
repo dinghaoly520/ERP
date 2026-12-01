@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
+import { userFacingMessage } from "@water-erp/client";
 import { Modal } from "@/components/workbench";
 import { CopyIconButton } from "@/components/copy-icon-button";
 import {
@@ -36,7 +37,7 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
     try {
       setCheck(await checkSasacPublish(scope));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "检查失败");
+      setError(userFacingMessage(e, "检查失败"));
     }
     setPhase("confirm");
   }, [scope]);
@@ -59,7 +60,7 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
       toast.success(`已发布 v${r.version}`);
       setPhase("published");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "发布失败");
+      setError(userFacingMessage(e, "发布失败"));
       setPhase("confirm");
       return;
     }
@@ -73,7 +74,7 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
       setAppKey(r.appKey);
       setSecret(r.appSecret);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "生成失败");
+      toast.error(userFacingMessage(e, "生成失败"));
     } finally {
       setBusy(false);
     }

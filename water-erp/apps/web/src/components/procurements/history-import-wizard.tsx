@@ -14,6 +14,7 @@ import {
   Check, ChevronLeft, ChevronRight, Eye, FolderOpen, Loader2, RefreshCw, Search, Undo2, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { userFacingMessage } from '@water-erp/client';
 import { Modal, NeuSelect, DatetimeInput } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
@@ -462,7 +463,7 @@ export function HistoryImportWizard({
       const m = typeof draft.procurementMethod === 'string' ? draft.procurementMethod.trim() : '';
       if (m) setAiMethod(m);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '识别失败，请人工填写');
+      toast.error(userFacingMessage(err, '识别失败，请人工填写'));
     } finally {
       setExtracting(null);
     }
@@ -637,7 +638,7 @@ export function HistoryImportWizard({
     } catch (err) {
       setPrepFailedPhase(prepPhase === 'fields' ? 'fields' : prepPhase === 'uploading' ? 'uploading' : 'creating');
       setPrepPhase('failed');
-      setPrepError(err instanceof Error ? err.message : '准备失败');
+      setPrepError(userFacingMessage(err, '准备失败'));
       return false;
     } finally {
       applyingRef.current = false;
@@ -655,7 +656,7 @@ export function HistoryImportWizard({
           const data = await analyzeProjectManagementItem(projectId, key as ProjectWorkflowStageKey);
           setStageAnalysis((prev) => ({ ...prev, [key]: { status: 'done', data } }));
         } catch (err) {
-          setStageAnalysis((prev) => ({ ...prev, [key]: { status: 'failed', error: err instanceof Error ? err.message : '分析失败' } }));
+          setStageAnalysis((prev) => ({ ...prev, [key]: { status: 'failed', error: userFacingMessage(err, '分析失败') } }));
         }
       }
     })().catch(() => undefined);
@@ -668,7 +669,7 @@ export function HistoryImportWizard({
       const data = await analyzeProjectManagementItem(createdProject.id, stageKey as ProjectWorkflowStageKey);
       setStageAnalysis((prev) => ({ ...prev, [stageKey]: { status: 'done', data } }));
     } catch (err) {
-      setStageAnalysis((prev) => ({ ...prev, [stageKey]: { status: 'failed', error: err instanceof Error ? err.message : '分析失败' } }));
+      setStageAnalysis((prev) => ({ ...prev, [stageKey]: { status: 'failed', error: userFacingMessage(err, '分析失败') } }));
     }
   };
 
@@ -711,7 +712,7 @@ export function HistoryImportWizard({
     } catch (err) {
       setArchiveFailedAt(archivePhase === 'fields' ? 'fields' : 'completing');
       setArchivePhase('failed');
-      setArchiveError(err instanceof Error ? err.message : '归档失败');
+      setArchiveError(userFacingMessage(err, '归档失败'));
     }
   };
 
@@ -734,7 +735,7 @@ export function HistoryImportWizard({
       toast.info('已放弃导入，半成品项目已删除');
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? `${err.message}（可在项目管理页手动删除）` : '删除失败，请在项目管理页手动删除');
+      toast.error(`${userFacingMessage(err, '删除失败')}（可在项目管理页手动删除）`);
     } finally {
       setAborting(false);
     }
