@@ -433,17 +433,21 @@ export default function TenderWritePage() {
     }
   };
 
-  // 综合评分法评审标准（询比 v2）：结构化评分行写入询比草稿（其他类型无此字段）
+  // 综合评分法评审/评标标准：结构化评分行写入当前类型草稿。评分编辑器在四类必填类型
+  // （询比/谈判/邀请/公开招标）下都渲染，写入须同面放行——此前只放行询比，其余三类型
+  // 添加行/AI 生成被静默丢弃（2026-12-01 修复）。
   const updateDraftScoringItems = (items: ScoringItem[] | undefined) => {
-    if (selectedType !== "INQUIRY_PURCHASE") return;
-    setDrafts((previous) => ({
-      ...previous,
-      INQUIRY_PURCHASE: {
-        ...createEmptyInquiryPurchaseDraft(),
-        ...previous.INQUIRY_PURCHASE,
-        scoringItems: items,
-      },
-    }));
+    if (!isScoringRequiredType(selectedType)) return;
+    setDrafts((previous) => {
+      const typeKey = selectedType as keyof TenderDraftsState;
+      return {
+        ...previous,
+        [typeKey]: {
+          ...(previous[typeKey] ?? {}),
+          scoringItems: items,
+        },
+      };
+    });
   };
 
   const handleSelectType = (type: TenderDocumentType) => {

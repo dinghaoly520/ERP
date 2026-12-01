@@ -570,20 +570,24 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedType, currentDraft]);
 
-  // 综合评分法评审标准（询比 v2）：结构化评分行写入询比草稿
+  // 综合评分法评审/评标标准：结构化评分行写入当前类型草稿。评分编辑器在四类必填类型
+  // （询比/谈判/邀请/公开招标）下都渲染，写入须同面放行——此前只放行询比，其余三类型
+  // 添加行/AI 生成被静默丢弃（2026-12-01 修复）。
   const updateDraftScoringItems = useCallback(
     (items: ScoringItem[] | undefined) => {
-      if (selectedType !== 'INQUIRY_PURCHASE') return;
-      setDrafts((prev) => ({
-        ...prev,
-        INQUIRY_PURCHASE: {
-          ...createEmptyInquiryPurchaseDraft(),
-          ...(prev.INQUIRY_PURCHASE ?? {}),
-          scoringItems: items,
-        },
-      }));
+      if (!isScoringRequiredType(selectedType)) return;
+      setDrafts((prev) => {
+        const typeKey = selectedType as keyof TenderDraftsState;
+        return {
+          ...prev,
+          [typeKey]: {
+            ...(prev[typeKey] ?? {}),
+            scoringItems: items,
+          },
+        };
+      });
     },
-    [],
+    [selectedType],
   );
 
   const updateDraftTable = useCallback(
