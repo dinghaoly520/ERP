@@ -336,14 +336,15 @@ function BidSubmitInner() {
           toast.warning("无法读取已保存的草稿/已提交记录；若您已提交过，请勿重复提交");
         }
         // 拟参与意向闸（2026-11-12）：未确认先回详情页确认（省得白输 PIN；后端投递闸 INTENT_REQUIRED 兜底）。
-        // 先读投递记录再判（禅道 #136）：已提交者进本页是看只读摘要，不拦——与详情页同一判定
+        // 先读投递记录再判（禅道 #136）：已提交者进本页只是看已递交的标书，不拦——与详情页同一判定。
+        // 读不到投递记录时照拦（后端到提交那一步才校验意向，放进来的话输完 PIN、传完文件才被拒）
         if (intentGateBlocks(p, subLocal)) {
           toast.warning("请先确认参与意向，再投递标书");
           router.push(`/bids/${projectId}`);
           return;
         }
-        // 已提交：本页是只读摘要——不弹本地草稿恢复，也不查 U 盾环境（免得在已提交的页面上
-        // 出现「请先绑定证书」这类与当前状态无关的提示）
+        // 已提交：本页不能再投（双信封轨是只读摘要，旧轨存量行是禁用表单）——不弹本地草稿恢复，
+        // 也不查 U 盾环境（免得在已提交的页面上出现「请先绑定证书」这类与当前状态无关的提示）
         if (subLocal?.status !== "submitted") {
           const ts = readDraftTs(draftKeyRef.current);
           if (draftApiRef.current.restoreDraft() && ts && (!subLocal || ts > new Date(subLocal.updatedAt).getTime())) {
@@ -392,7 +393,7 @@ function BidSubmitInner() {
           });
         }
       } catch { /* ignore */ }
-      // 已提交时本页是只读摘要，用不到 U 盾环境（同初始加载）
+      // 已提交时本页不能再投，用不到 U 盾环境（同初始加载）
       if (subLocal?.status !== "submitted") await loadSccaContext();
     } catch {
       setError(true);

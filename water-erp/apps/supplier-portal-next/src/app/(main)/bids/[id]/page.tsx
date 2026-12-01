@@ -377,7 +377,7 @@ function BidDetailInner() {
       return;
     }
     // 履约闸引导（2026-11-12）：未确认意向先弹确认，确认后直跳投递页（后端 INTENT_REQUIRED 兜底）
-    // 已提交者点进来是看只读摘要，不再过意向闸（与提交页共用同一判定）
+    // 已提交者点进来是看已递交的标书，不再过意向闸（与提交页共用同一判定）
     if (intentGateBlocks({ intentApplicable: project?.intentApplicable, myIntentConfirmedAt }, submission)) {
       intentThenSubmitRef.current = true;
       setIntentOpen(true);
