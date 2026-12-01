@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -199,16 +200,48 @@ export class TenderWriteService {
     return draftScoringToSnapshot((answers as { scoringItems?: unknown }).scoringItems);
   }
 
+  /** PMI 归属闸（审查 I-1，2026-12-01）：pmiProjectId 由前端携带，裸读会让 A 公司 staff 把
+   *  B 公司评分标准渲染进 docx。口径照抄 BidCompanyScopeGuard——admin 全量放行；其余仅限
+   *  PMI.companyId === 登录人 companyId，任一侧为 null（存量无归属 / 账号未挂公司）即 403。
+   *  本端点类级 @Roles 只放 leader/admin/staff，故不设守卫里「供应商/专家走既有授权」的旁路。
+   *  无登录上下文（user/sub 缺省）跳过校验放行——该分支在守卫之后理论不可达，留 warn 排查。 */
+  private async assertPmiInCompanyScope(pmiProjectId: string, user?: { sub?: string }): Promise<void> {
+    if (!user?.sub) {
+      this.logger.warn(`PMI 评分标准读取缺登录上下文，跳过归属校验（pmiProjectId=${pmiProjectId}）`);
+      return;
+    }
+    const me = await this.prisma.user.findUnique({
+      where: { id: user.sub },
+      select: { companyId: true, role: true },
+    });
+    if (me?.role === 'admin') return;
+    const pmi = await this.prisma.projectManagementItem.findUnique({
+      where: { id: pmiProjectId },
+      select: { companyId: true },
+    });
+    if (me?.companyId && pmi?.companyId === me.companyId) return;
+    throw new ForbiddenException({
+      error: '该项目不属于本公司',
+      code: 'COMPANY_SCOPE_FORBIDDEN',
+    });
+  }
+
   /** PMI 权威评分快照：按 (projectManagementItemId, round) 只查不建解析 BP（幽灵 BP 防呆），
    *  读 BidScoreItem+Points 归一快照；无 BP/无评分项返回 null（回退草稿）。
+   *  读评分项前先过归属闸（登录人公司 vs PMI 归属，跨公司 403）。
    *  排序与评分标准页面读路径 listScoreItems 同口径（类目法定序：资格→响应→商务→技术→价格，
    *  同类目按创建序）——导出的法定文书与屏上同序，而非裸创建序。 */
-  async tryLoadScoringSnapshotFromPmi(pmiProjectId: string, round: number): Promise<ScoringStandardSnapshot | null> {
+  async tryLoadScoringSnapshotFromPmi(
+    pmiProjectId: string,
+    round: number,
+    user?: { sub?: string },
+  ): Promise<ScoringStandardSnapshot | null> {
     const bp = await this.prisma.bidProject.findFirst({
       where: { projectManagementItemId: pmiProjectId, round },
       select: { id: true },
     });
     if (!bp) return null;
+    await this.assertPmiInCompanyScope(pmiProjectId, user);
     const items = await this.prisma.bidScoreItem.findMany({
       where: { projectId: bp.id },
       orderBy: [{ category: 'asc' }, { createdAt: 'asc' }],
@@ -256,6 +289,7 @@ export class TenderWriteService {
     //    answers.scoringItems（后续模板提取同源）；解析不到回退草稿快照。
     //    仅四类型生效（同日裁量 B 收口）：竞价等非综合评分法文件即使携带 pmiProjectId
     //    也不查 BP、不覆写——其评分表对空快照保持原样。
+    //    读评分项前过 PMI 归属闸（登录人公司 vs PMI 归属，跨公司 403 COMPANY_SCOPE_FORBIDDEN）。
     // ② 闸门由「有效行非空」升级为快照三闸（未填 / 打分类满分合计≠100 / 得分点未配满 /
     //    通过性满分非 0 均拦），与评分标准编制页同校验同文案。
     // 前端 /tender-write、项目管理内嵌导出与审查流三处均有同口径闸门与友好提示，
@@ -267,7 +301,7 @@ export class TenderWriteService {
       dto.documentType === 'COMPETITIVE_NEGOTIATION'
     ) {
       if (dto.pmiProjectId) {
-        const authoritative = await this.tryLoadScoringSnapshotFromPmi(dto.pmiProjectId, dto.round ?? 1);
+        const authoritative = await this.tryLoadScoringSnapshotFromPmi(dto.pmiProjectId, dto.round ?? 1, user);
         if (authoritative) {
           (dto.answers as Record<string, unknown>).scoringItems = authoritative.items;
         }

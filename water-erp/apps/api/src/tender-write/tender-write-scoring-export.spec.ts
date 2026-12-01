@@ -118,4 +118,53 @@ describe('TenderWriteService exportDocument PMI 覆写接线', () => {
     expect(prisma.bidScoreItem.findMany).not.toHaveBeenCalled();
     expect(answers.scoringItems).toBe(draft);
   });
+
+  /** 审查 I-1（修复轮 1）：pmiProjectId 由前端携带，裸读可让 A 公司 staff 把 B 公司评分标准渲染进 docx。
+   *  归属闸口径照抄 BidCompanyScopeGuard：admin 全量放行；其余仅限 PMI.companyId === 登录人公司，
+   *  任一侧为 null（存量无归属 / 账号未挂公司）即 403。 */
+  it('归属闸：staff 跨公司 → 403 COMPANY_SCOPE_FORBIDDEN 且不读评分项；PMI 无归属 → 403；admin 跨公司 → 放行', async () => {
+    // staff（A 公司）读 B 公司 PMI：拒，且评分项零读取
+    const staffPrisma = {
+      ...prismaWithBp(),
+      user: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-A', role: 'staff' }) },
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-B' }) },
+    };
+    await expect(
+      build(staffPrisma).exportDocument(
+        { documentType: 'INQUIRY_PURCHASE', answers: { ...base, scoringItems: [] }, pmiProjectId: 'pmi-1' } as never,
+        { sub: 'u-staff' },
+      ),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'COMPANY_SCOPE_FORBIDDEN', error: '该项目不属于本公司' } });
+    expect(staffPrisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u-staff' }, select: { companyId: true, role: true } });
+    expect(staffPrisma.projectManagementItem.findUnique).toHaveBeenCalledWith({ where: { id: 'pmi-1' }, select: { companyId: true } });
+    expect(staffPrisma.bidScoreItem.findMany).not.toHaveBeenCalled();
+
+    // PMI 存量无归属（companyId null）：对非 admin 同样 403（BidCompanyScopeGuard 既有 null 语义）
+    const orphanPrisma = {
+      ...staffPrisma,
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ companyId: null }) },
+      bidScoreItem: { findMany: jest.fn() },
+    };
+    await expect(
+      build(orphanPrisma).exportDocument(
+        { documentType: 'INQUIRY_PURCHASE', answers: { ...base, scoringItems: [] }, pmiProjectId: 'pmi-1' } as never,
+        { sub: 'u-staff' },
+      ),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'COMPANY_SCOPE_FORBIDDEN' } });
+    expect(orphanPrisma.bidScoreItem.findMany).not.toHaveBeenCalled();
+
+    // admin 跨公司：全量放行，不查 PMI 归属，评分项照读
+    const adminPrisma = {
+      ...prismaWithBp(),
+      user: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-A', role: 'admin' }) },
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-B' }) },
+    };
+    const r = await build(adminPrisma).exportDocument(
+      { documentType: 'INQUIRY_PURCHASE', answers: { ...base, scoringItems: [] }, pmiProjectId: 'pmi-1' } as never,
+      { sub: 'u-admin' },
+    );
+    expect(r.format).toBe('docx');
+    expect(adminPrisma.bidScoreItem.findMany).toHaveBeenCalledTimes(1);
+    expect(adminPrisma.projectManagementItem.findUnique).not.toHaveBeenCalled();
+  });
 });
