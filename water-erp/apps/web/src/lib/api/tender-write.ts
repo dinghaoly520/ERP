@@ -27,6 +27,10 @@ export async function exportTenderDocument(payload: {
   answers: ReadyTenderDraft;
   /** 项目编号（统一命名用，项目绑定场景传入） */
   projectCode?: string;
+  /** 评分标准权威源（2026-12-01 一体化）：弹窗导出携带 PMI 项目 id+轮次，服务端读
+   *  BidScoreItem 渲染评分表；全局台不携带走草稿快照。 */
+  pmiProjectId?: string;
+  round?: number;
   /** 导出格式（2026-11-12）：pdf 走服务器 LibreOffice 转换，不可用回退 docx——回读 format 知实际产物 */
   format?: 'docx' | 'pdf';
 }) {

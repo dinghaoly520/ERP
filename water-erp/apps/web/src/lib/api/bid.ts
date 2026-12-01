@@ -148,7 +148,13 @@ export function listScoreItems(bidProjectId: string) {
 
 export function createScoreItem(
   bidProjectId: string,
-  data: { category: ScoreCategory; name: string; maxScore: number },
+  data: {
+    category: ScoreCategory;
+    name: string;
+    maxScore: number;
+    scoringCriteria?: string;
+    evidenceHint?: string;
+  },
 ) {
   return api.post<BidScoreItem>(`/bid/projects/${bidProjectId}/score-items`, data);
 }
@@ -156,7 +162,13 @@ export function createScoreItem(
 export function updateScoreItem(
   bidProjectId: string,
   itemId: string,
-  data: { category?: ScoreCategory; name?: string; maxScore?: number },
+  data: {
+    category?: ScoreCategory;
+    name?: string;
+    maxScore?: number;
+    scoringCriteria?: string;
+    evidenceHint?: string;
+  },
 ) {
   return api.patch<BidScoreItem>(`/bid/projects/${bidProjectId}/score-items/${itemId}`, data);
 }
