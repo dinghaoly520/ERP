@@ -3,6 +3,8 @@
  * 这三项文字——提交页此前在已提交状态仍渲染一张空的禁用表单。现改为只读摘要。
  * 夹具取真实形态（本机库一条已提交行的信封结构）：files 以角色为键、每项带 plainBytes；
  * 回执编号由读投递记录的接口并入。时间断言与组件用同一进程时区格式化，不写死钟点。
+ * 页面本身带路由和接口，跑不了行为测试——页面一侧的约定用「读源码、按代码行断言」守着
+ * （断言写成代码行的样子，注释里出现同一句话不算数）。
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -27,10 +29,20 @@ const DIRECT_SUBMIT: SubmittedBidRecord = {
   envelope: { files: { technical: { assetId: 'a1', plainBytes: 207243, outerBytes: 207264, innerBytes: 207248 } } },
 };
 
+type SummaryProps = Parameters<typeof SubmittedBidSummary>[0];
+const noop = () => undefined;
 const render = (submission: SubmittedBidRecord, nowMs = BEFORE_DEADLINE) =>
   renderToStaticMarkup(createElement(SubmittedBidSummary, {
-    submission, deadline: DEADLINE, nowMs, onBackToDetail: () => undefined, onGoMyBids: () => undefined,
+    submission, deadline: DEADLINE, nowMs, onBackToDetail: noop, onGoMyBids: noop,
   }));
+/** 只换个别入参的渲染（拿不到截止时间等情况） */
+const renderWith = (overrides: Partial<SummaryProps>): string => {
+  const props: SummaryProps = {
+    submission: DIRECT_SUBMIT, deadline: DEADLINE, nowMs: BEFORE_DEADLINE,
+    onBackToDetail: noop, onGoMyBids: noop, ...overrides,
+  };
+  return renderToStaticMarkup(createElement(SubmittedBidSummary, props));
+};
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 test('摘要列出回执编号、递交时间、平台确认时间、版本号', () => {
@@ -45,10 +57,31 @@ test('摘要列出回执编号、递交时间、平台确认时间、版本号',
   assert.ok(t.includes('版本号') && t.includes('第 1 版'), '版本号用中文表述');
 });
 
+test('版本号：撤回重投后照实显示第 2 版；投递记录上没有版本号就不出这一格', () => {
+  assert.ok(text(render({ ...DIRECT_SUBMIT, revision: 2 })).includes('版本号 第 2 版'), '撤回重投后的版本号');
+  assert.ok(!text(renderWith({ submission: { ...DIRECT_SUBMIT, revision: undefined } })).includes('版本号'), '没有版本号');
+});
+
+test('回执还没生成、信封里没记原文件大小：如实写「待生成」「已加密上传」', () => {
+  const t = text(render({ ...DIRECT_SUBMIT, receiptNo: null, envelope: { files: { technical: {} } } }));
+  assert.ok(t.includes('回执编号 待生成'), `回执编号：${t}`);
+  assert.ok(t.includes('标书文件 已加密上传'), `文件行：${t}`);
+  assert.ok(!t.includes('原文件大小'), `没有大小就不编一个：${t}`);
+});
+
+test('拿不到截止时间：不下「是否已截止」的结论，两个按钮都给', () => {
+  for (const deadline of [undefined, null, '', '不是时间']) {
+    const t = text(renderWith({ deadline }));
+    assert.ok(!t.includes('撤回后重新提交') && !t.includes('不能再修改'), `不下结论：${t}`);
+    assert.ok(t.includes('前往我的投标') && t.includes('返回项目详情'), `两个按钮都在：${t}`);
+  }
+});
+
 test('已加密上传的文件按角色列出并带原文件大小，顺序固定', () => {
   const four = { bond: { plainBytes: 51200 }, technical: { plainBytes: 207243 }, business: { plainBytes: 1048576 }, coverLetter: { plainBytes: 2048 } };
   const t = text(render({ ...DIRECT_SUBMIT, envelope: { files: four } }));
-  const order = ['标书文件', '商务文件', '投标函', '保证金凭证'].map((label) => t.indexOf(label));
+  // 拆分上传时「其他材料」在没传投标函的情况下也归到这一个角色（信封不记原文件名），叫法要两种都说得通
+  const order = ['标书文件', '商务文件', '投标函/其他材料', '保证金凭证'].map((label) => t.indexOf(label));
   assert.ok(order.every((i) => i >= 0), `四个角色都在：${t}`);
   assert.deepEqual([...order].sort((a, b) => a - b), order, '不依赖对象键序');
   assert.ok(t.includes('已加密上传的文件'), '小标题');
@@ -84,9 +117,26 @@ test('早期双信封投递（无版本号、信封里没有文件清单）：�
   assert.ok(t.includes('TB-20261105-619'), '回执编号照常');
 });
 
+test('提示条正文用常规文字色：浅底上的灰色/橙色小字对比度不到 WCAG AA（4.5:1）', () => {
+  // 截止前有两条提示（封存说明、撤回指引），都要带「正文可读」修饰类
+  const alerts = render(DIRECT_SUBMIT, BEFORE_DEADLINE).match(/<div class="b-alert b-alert--(?:info|warning)[^"]*"/g) ?? [];
+  assert.equal(alerts.length, 2, `截止前两条提示：${alerts}`);
+  assert.ok(alerts.every((a) => a.includes(' b-alert--readable ')), `提示条都带修饰类：${alerts}`);
+  const afterDeadline = render(DIRECT_SUBMIT, AFTER_DEADLINE).match(/<div class="b-alert b-alert--(?:info|warning)[^"]*"/g) ?? [];
+  assert.ok(afterDeadline.length > 0 && afterDeadline.every((a) => a.includes(' b-alert--readable ')), `截止后同样：${afterDeadline}`);
+});
+
+test('样式表：「正文可读」修饰类把提示条正文颜色设为常规文字色', () => {
+  const css = readFileSync(new URL('../../styles/pages/bids.css', import.meta.url), 'utf8');
+  assert.match(css, /\n\.b-alert--readable\s*\{\s*color:\s*var\(--foreground\);\s*\}/);
+});
+
 test('界面文案不夹内部术语', () => {
-  const html = render({ ...DIRECT_SUBMIT, envelope: { files: { technical: { plainBytes: 207243 } } } }, AFTER_DEADLINE);
-  for (const term of ['dual-v3', 'revision', 'envelope', 'plainBytes', 'technical']) {
+  const html = render(
+    { ...DIRECT_SUBMIT, envelope: { files: { technical: { plainBytes: 207243 }, coverLetter: { plainBytes: 1 }, business: {}, bond: {} } } },
+    AFTER_DEADLINE,
+  );
+  for (const term of ['dual-v3', 'revision', 'envelope', 'plainBytes', 'technical', 'business', 'coverLetter', 'bond']) {
     assert.ok(!html.includes(term), `不应出现 ${term}`);
   }
 });
@@ -98,6 +148,7 @@ test('summarizeSubmittedFiles：按角色取原文件大小，缺大小的如实
     { role: 'business', label: '商务文件', plainBytes: 5 },
   ]);
   assert.deepEqual(summarizeSubmittedFiles({ files: { technical: {} } }), [{ role: 'technical', label: '标书文件', plainBytes: null }]);
+  assert.deepEqual(summarizeSubmittedFiles({ files: { coverLetter: { plainBytes: 4 } } }), [{ role: 'coverLetter', label: '投标函/其他材料', plainBytes: 4 }]);
   assert.deepEqual(summarizeSubmittedFiles({ files: { other: { plainBytes: 4 } } }), [{ role: 'other', label: 'other', plainBytes: 4 }]);
 });
 
@@ -123,9 +174,10 @@ test('intentGateBlocks：未确认意向的拦下；已提交者进提交页只�
   assert.equal(intentGateBlocks(null, null), false);
 });
 
+const submitSrc = readFileSync(new URL('../../app/(main)/bids/[id]/submit/page.tsx', import.meta.url), 'utf8');
+const detailSrc = readFileSync(new URL('../../app/(main)/bids/[id]/page.tsx', import.meta.url), 'utf8');
+
 test('页面接线：提交页已提交态渲染摘要、不再渲染表单；详情页按钮改「查看已提交标书」', () => {
-  const submitSrc = readFileSync(new URL('../../app/(main)/bids/[id]/submit/page.tsx', import.meta.url), 'utf8');
-  const detailSrc = readFileSync(new URL('../../app/(main)/bids/[id]/page.tsx', import.meta.url), 'utf8');
   assert.ok(submitSrc.includes('<SubmittedBidSummary'), '提交页挂载摘要组件');
   assert.ok(
     submitSrc.includes('const sealedSubmitted = isSealedSubmission(existingSubmission);'),
@@ -137,10 +189,34 @@ test('页面接线：提交页已提交态渲染摘要、不再渲染表单；�
   const readSubmission = submitSrc.indexOf('supplierApi.getBidSubmission(projectId)', load);
   const gate = submitSrc.indexOf('intentGateBlocks(p, subLocal)', load);
   assert.ok(load > 0 && readSubmission > load && gate > readSubmission, '初始加载里先读投递记录、后过意向闸');
+  // 「读不到投递记录」的提示排在意向闸之后：没确认意向的人被弹回时只看到「请先确认参与意向」，不叠出三条
+  const readFailedToast = submitSrc.indexOf('toast.warning("无法读取已保存的草稿/已提交记录', load);
+  assert.ok(readFailedToast > gate, '「无法读取」提示在意向闸之后');
   assert.ok(
     detailSrc.includes('if (intentGateBlocks({ intentApplicable: project?.intentApplicable, myIntentConfirmedAt }, submission))'),
     '详情页与提交页共用同一判定',
   );
-  assert.ok(detailSrc.includes('查看已提交标书'), '详情页按钮文案');
+  // 按代码行断言：注释里也写着「查看已提交标书」，只搜字符串会被注释满足
+  assert.ok(
+    /\{submitted \? "查看已提交标书" : canSubmit \? "提交标书" : "不可投标"\}/.test(detailSrc),
+    '详情页按钮文案',
+  );
   assert.ok(detailSrc.includes('disabled={!canSubmit && !submitted}'), '已提交后仍可点进去看');
+  assert.ok(
+    detailSrc.includes('const submitted = submission?.status === "submitted"\n    && ["DOWNLOAD", "SUBMIT"].includes(project?.stage ?? "");'),
+    '按钮只在下载/递交阶段改「查看已提交标书」——开标后提交页不开放',
+  );
+});
+
+test('页面接线：已提交后不再显示与投递相关的三条提示，也不做草稿恢复和 U 盾环境检查', () => {
+  // 三条提示（不可投标／截止提醒／U 盾未就绪）都以「未提交」为条件——已提交的人进来看摘要，这些都不相干
+  for (const guard of ['{!canSubmit && !isSubmitted && (', '{canSubmit && !isSubmitted && (', '{sccaReason && canSubmit && !isSubmitted && (']) {
+    assert.ok(submitSrc.includes(guard), `提示的渲染条件：${guard}`);
+  }
+  const load = submitSrc.indexOf('useEffect(() => {\n    let cancelled = false;');
+  const initialLoad = submitSrc.slice(load, submitSrc.indexOf('async function retryLoad()', load));
+  assert.ok(
+    initialLoad.includes('if (subLocal?.status !== "submitted") {'),
+    '初始加载：已提交的不弹本地草稿恢复、不查 U 盾环境',
+  );
 });

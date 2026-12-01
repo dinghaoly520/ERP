@@ -755,6 +755,9 @@
 .b-alert--success .b-alert-title, .b-alert--success .b-alert-ico { color: #67c23a; }
 .b-alert--error   { background: #fef0f0; color: #f56c6c; }
 .b-alert--error .b-alert-title, .b-alert--error .b-alert-ico { color: #f56c6c; }
+/* 正文可读版：四色调的正文色是给图标和短标题用的，整句正文用它对比度不到 WCAG AA
+   （灰约 2.8:1、橙约 2.0:1，要求 4.5:1）——正文改常规文字色，图标仍是色调色。 */
+.b-alert--readable { color: var(--foreground); }
 
 /* ── el-tag（small · plain）→ 原生 ── */
 .b-tag {

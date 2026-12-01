@@ -47,9 +47,11 @@ export function intentGateBlocks(
   return !!project?.intentApplicable && !project.myIntentConfirmedAt && submission?.status !== "submitted";
 }
 
-/** 信封里的文件角色 → 提交表单上的叫法 */
+/** 信封里的文件角色 → 提交表单上的叫法。
+ *  信封只记角色、不记原文件名和上传栏目：拆分上传时没传投标函的话，「其他材料」也归到
+ *  coverLetter 这一个角色，所以这一格两种叫法都写上，不说成人家没传过的「投标函」。 */
 const ROLE_LABEL: Record<string, string> = {
-  technical: "标书文件", business: "商务文件", coverLetter: "投标函", bond: "保证金凭证",
+  technical: "标书文件", business: "商务文件", coverLetter: "投标函/其他材料", bond: "保证金凭证",
 };
 const ROLE_ORDER: string[] = ["technical", "business", "coverLetter", "bond"];
 
@@ -89,14 +91,16 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/** 与提交页 BAlert 同款样式的提示条（BAlert 定义在页面文件里，页面文件不能导出别的名字） */
+/** 与提交页 BAlert 同款样式的提示条（BAlert 定义在页面文件里，页面文件不能导出别的名字）。
+ *  多带一个「正文可读」修饰类：四色调的正文色是给图标和短标题用的，整句正文用它对比度
+ *  不到 WCAG AA；修饰类把正文换成常规文字色，图标仍是色调色（规则在 styles/pages/bids.css）。 */
 function Notice({ type, icon: Icon, children }: {
   type: "info" | "warning";
   icon: typeof Info;
   children: React.ReactNode;
 }) {
   return (
-    <div className={`b-alert b-alert--${type} mt-4`}>
+    <div className={`b-alert b-alert--${type} b-alert--readable mt-4`}>
       <span className="b-alert-ico"><Icon size={15} strokeWidth={2} /></span>
       <div className="b-alert-body">{children}</div>
     </div>

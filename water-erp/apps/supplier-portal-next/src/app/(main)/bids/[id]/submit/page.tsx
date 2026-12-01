@@ -308,6 +308,7 @@ function BidSubmitInner() {
     let cancelled = false;
     (async () => {
       let subLocal: LoadedSubmission | null = null;
+      let submissionReadFailed = false;
       try {
         const [p, prof] = await Promise.all([bidApi.getProject(projectId), supplierApi.getProfile()]);
         if (cancelled) return;
@@ -332,8 +333,9 @@ function BidSubmitInner() {
             });
           }
         } catch {
-          // 草稿/已提交记录读取失败须提示，否则用户以为没填过、重填后被 ALREADY_SUBMITTED 拦截。
-          toast.warning("无法读取已保存的草稿/已提交记录；若您已提交过，请勿重复提交");
+          // 先记下、过了意向闸再提示：没确认意向的人接着就被弹回详情页，这里当场弹一条「无法读取」，
+          // 会和接口报错、意向提示叠成三条
+          submissionReadFailed = true;
         }
         // 拟参与意向闸（2026-11-12）：未确认先回详情页确认（省得白输 PIN；后端投递闸 INTENT_REQUIRED 兜底）。
         // 先读投递记录再判（禅道 #136）：已提交者进本页只是看已递交的标书，不拦——与详情页同一判定。
@@ -342,6 +344,10 @@ function BidSubmitInner() {
           toast.warning("请先确认参与意向，再投递标书");
           router.push(`/bids/${projectId}`);
           return;
+        }
+        // 草稿/已提交记录读取失败须提示，否则用户以为没填过、重填后被 ALREADY_SUBMITTED 拦截。
+        if (submissionReadFailed) {
+          toast.warning("无法读取已保存的草稿/已提交记录；若您已提交过，请勿重复提交");
         }
         // 已提交：本页不能再投（双信封轨是只读摘要，旧轨存量行是禁用表单）——不弹本地草稿恢复，
         // 也不查 U 盾环境（免得在已提交的页面上出现「请先绑定证书」这类与当前状态无关的提示）
