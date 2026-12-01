@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { openPii, sealPii } from '../common/crypto/sm-field-crypto';
@@ -510,11 +512,12 @@ export class SasacService {
 
   /** 对外接口访问留痕（失败不抛——日志尽力而为）；appKey / path 为请求方可控值，截断后入库；
    *  ip 去掉 IPv4 映射前缀（::ffff:1.2.3.4 → 1.2.3.4），对接面板直接可读 */
-  async recordAccess(log: { appKey: string; ip?: string; method: string; path: string; version?: number; rowCount?: number; statusCode: number; durationMs: number }): Promise<void> {
+  async recordAccess(log: { profile: SasacProfile; appKey: string; ip?: string; method: string; path: string; version?: number; rowCount?: number; statusCode: number; durationMs: number }): Promise<void> {
     try {
       await this.prisma.sasacOpenAccessLog.create({
         data: {
           ...log,
+          profile: log.profile,
           ip: normalizeIp(log.ip),
           appKey: log.appKey.slice(0, ACCESS_LOG_APPKEY_MAX),
           path: log.path.slice(0, ACCESS_LOG_PATH_MAX),
@@ -526,10 +529,10 @@ export class SasacService {
   }
 
   /** 访问结果分类（对接面板口径）：success=取到数据；rejected=鉴权被拒（401/403）；missed=请求合法但无数据可取（404） */
-  async accessLogs(limit = 20, status?: SasacAccessStatus) {
+  async accessLogs(profile: SasacProfile, limit = 20, status?: SasacAccessStatus) {
     const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), 100);
     const rows = await this.prisma.sasacOpenAccessLog.findMany({
-      ...(status ? { where: ACCESS_STATUS_WHERE[status] } : {}),
+      where: { profile, ...(status ? ACCESS_STATUS_WHERE[status] : {}) },
       orderBy: { createdAt: 'desc' },
       take,
     });
@@ -540,12 +543,13 @@ export class SasacService {
   }
 
   /** 对接面板顶部统计：三类计数 + 最近一次成功提取 */
-  async accessStats() {
+  async accessStats(profile: SasacProfile) {
+    const w = (s: SasacAccessStatus) => ({ profile, ...ACCESS_STATUS_WHERE[s] });
     const [successCount, rejectedCount, missedCount, last] = await Promise.all([
-      this.prisma.sasacOpenAccessLog.count({ where: ACCESS_STATUS_WHERE.success }),
-      this.prisma.sasacOpenAccessLog.count({ where: ACCESS_STATUS_WHERE.rejected }),
-      this.prisma.sasacOpenAccessLog.count({ where: ACCESS_STATUS_WHERE.missed }),
-      this.prisma.sasacOpenAccessLog.findFirst({ where: ACCESS_STATUS_WHERE.success, orderBy: { createdAt: 'desc' } }),
+      this.prisma.sasacOpenAccessLog.count({ where: w('success') }),
+      this.prisma.sasacOpenAccessLog.count({ where: w('rejected') }),
+      this.prisma.sasacOpenAccessLog.count({ where: w('missed') }),
+      this.prisma.sasacOpenAccessLog.findFirst({ where: w('success'), orderBy: { createdAt: 'desc' } }),
     ]);
     return {
       successCount,
@@ -572,25 +576,26 @@ export class SasacService {
 
   // ── 凭证 ──
 
-  async getCredential() {
-    const c = await this.prisma.sasacOpenCredential.findFirst({ orderBy: { createdAt: 'desc' } });
+  /** 每个口径一套凭证（国资委 / 水利厅是两个不同的对接方，不共用钥匙） */
+  async getCredential(profile: SasacProfile) {
+    const c = await this.prisma.sasacOpenCredential.findFirst({ where: { profile }, orderBy: { createdAt: 'desc' } });
     return c ? { appKey: c.appKey, createdAt: toBeijingIso(c.createdAt), lastUsedAt: c.lastUsedAt ? toBeijingIso(c.lastUsedAt) : null } : null;
   }
 
-  /** 生成或重置（界面只维护一套）：旧钥先删即失效；AppSecret 明文只在本响应出现一次 */
-  async createCredential(user: { sub: string }) {
+  /** 生成或重置该口径的凭证（每口径只维护一套）：旧钥先删即失效；AppSecret 明文只在本响应出现一次 */
+  async createCredential(profile: SasacProfile, user: { sub: string }) {
     const appKey = randomBytes(12).toString('hex'); // 24 位
     const appSecret = randomBytes(24).toString('hex'); // 48 位
-    await this.prisma.sasacOpenCredential.deleteMany({});
-    await this.prisma.sasacOpenCredential.create({ data: { appKey, appSecretEnc: sealPii(appSecret) ?? '', createdBy: user.sub } });
+    await this.prisma.sasacOpenCredential.deleteMany({ where: { profile } });
+    await this.prisma.sasacOpenCredential.create({ data: { profile, appKey, appSecretEnc: sealPii(appSecret) ?? '', createdBy: user.sub } });
     return { appKey, appSecret };
   }
 
-  /** 守卫用：按 appKey 取明文 Secret（找不到 → null）；命中即更新 lastUsedAt。
+  /** 守卫用：按（口径, appKey）取明文 Secret（找不到 → null）；命中即更新 lastUsedAt。
    *  密文不可解（密钥轮换缺 FIELD_ENC_SECRET_OLD / 密文损坏）同样回 null——守卫据此答 401 并落访问日志，
    *  不让 openPii 的内部错误以 500 外泄到对外接口。 */
-  async findSecretByKey(appKey: string): Promise<string | null> {
-    const c = await this.prisma.sasacOpenCredential.findUnique({ where: { appKey } });
+  async findSecretByKey(appKey: string, profile: SasacProfile): Promise<string | null> {
+    const c = await this.prisma.sasacOpenCredential.findUnique({ where: { profile_appKey: { profile, appKey } } });
     if (!c) return null;
     await this.prisma.sasacOpenCredential.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
     try {
@@ -603,6 +608,20 @@ export class SasacService {
 
   /** 发布窗显示用接口基址 */
   config() {
-    return { baseUrl: (process.env.SASAC_OPEN_BASE_URL ?? '').trim() || DEFAULT_BASE_URL };
+    const base = (process.env.SASAC_OPEN_BASE_URL ?? '').trim() || DEFAULT_BASE_URL;
+    // 水利厅是独立接口（2026-12-01 用户裁定「不能混用」）：…/sasac/open/shuili/v1
+    return { baseUrl: base, shuiliBaseUrl: `${base.replace(/\/v1$/, '')}/shuili/v1` };
+  }
+
+  /** 对外接口文档原文（「对接信息」步骤的阅读 / 下载按钮共用；admin 才能到这） */
+  interfaceDoc(): { filename: string; markdown: string } {
+    const filename = '国资监管数据提取接口说明-V1.0.md';
+    const file = process.env.SASAC_INTERFACE_DOC_PATH?.trim() || resolve(process.cwd(), '..', '..', 'docs', filename);
+    try {
+      return { filename, markdown: readFileSync(file, 'utf8') };
+    } catch (e) {
+      this.logger.warn(`接口文档读取失败（${file}）：${(e as Error).message}`);
+      throw new NotFoundException('接口文档文件不存在');
+    }
   }
 }

@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Copy, KeyRound, Loader2 } from "lucide-react";
+import { BookOpenText, ChevronDown, ChevronRight, Copy, Download, KeyRound, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { CopyIconButton } from "@/components/copy-icon-button";
+import { SasacInterfaceDocModal } from "@/components/procurements/sasac-interface-doc-modal";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import {
-  createSasacCredential, fetchSasacAccessLogs, fetchSasacAccessStats, fetchSasacConfig, fetchSasacCredential, fetchSasacLatest,
+  createSasacCredential, fetchSasacAccessLogs, fetchSasacAccessStats, fetchSasacConfig, fetchSasacCredential, fetchSasacInterfaceDoc, fetchSasacLatest,
   fetchSasacVersionHistory, fetchShuiliSettings, saveShuiliSettings,
   type SasacAccessLog, type SasacAccessStats, type SasacLatest, type SasacShuiliSettings, type SasacVersionRecord,
 } from "@/lib/api/sasac";
@@ -33,6 +34,9 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChan
   const [credentialAt, setCredentialAt] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [doc, setDoc] = useState<{ filename: string; markdown: string } | null>(null);
+  const [docOpen, setDocOpen] = useState(false);
+  const [docBusy, setDocBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -40,15 +44,15 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChan
     try {
       const [cfg, cred, st, ok, rejected, lat, hist, sh] = await Promise.all([
         fetchSasacConfig(),
-        fetchSasacCredential(),
-        fetchSasacAccessStats(),
-        fetchSasacAccessLogs("success"),
-        fetchSasacAccessLogs("rejected", 50),
+        fetchSasacCredential(profile),
+        fetchSasacAccessStats(profile),
+        fetchSasacAccessLogs("success", 20, profile),
+        fetchSasacAccessLogs("rejected", 50, profile),
         fetchSasacLatest(companyId, profile).catch(() => null),
         fetchSasacVersionHistory(10, profile),
         ...(profile === "SHUILI" ? [fetchShuiliSettings()] : [Promise.resolve(null)]),
       ]);
-      setBaseUrl(cfg.baseUrl);
+      setBaseUrl(shuili ? cfg.shuiliBaseUrl : cfg.baseUrl);
       setAppKey(cred?.appKey ?? null);
       setCredentialAt(cred?.createdAt ?? null);
       setStats(st);
@@ -65,17 +69,17 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChan
     } finally {
       setLoading(false);
     }
-  }, [companyId]);
+  }, [companyId, profile, shuili]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { onBusyChange(busy); }, [busy, onBusyChange]);
 
   const generateCredential = async () => {
     setBusy(true);
     try {
-      const r = await createSasacCredential();
+      const r = await createSasacCredential(profile);
       setAppKey(r.appKey);
       setSecret(r.appSecret);
-      const cred = await fetchSasacCredential().catch(() => null);
+      const cred = await fetchSasacCredential(profile).catch(() => null);
       setCredentialAt(cred?.createdAt ?? null);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "生成失败");
@@ -89,6 +93,41 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChan
     const ok = await copyToClipboard(buildIntegrationText({ baseUrl, appKey, appSecret: secret, profile }));
     if (ok) toast.success("对接信息已复制");
     else toast.error("复制失败，请手动选择复制");
+  };
+
+  /** 接口文档：首次点击拉取原文，之后复用；阅读=弹窗渲染，下载=按服务端文件名另存 */
+  const ensureDoc = async () => {
+    if (doc) return doc;
+    const d = await fetchSasacInterfaceDoc();
+    setDoc(d);
+    return d;
+  };
+  const openDoc = async () => {
+    setDocBusy(true);
+    try {
+      await ensureDoc();
+      setDocOpen(true);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "文档加载失败");
+    } finally {
+      setDocBusy(false);
+    }
+  };
+  const downloadDoc = async () => {
+    setDocBusy(true);
+    try {
+      const d = await ensureDoc();
+      const url = URL.createObjectURL(new Blob([d.markdown], { type: "text/markdown;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = d.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "下载失败");
+    } finally {
+      setDocBusy(false);
+    }
   };
 
   const saveSettings = async () => {
@@ -119,7 +158,6 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChan
   return (
     <>
       <Stat label="当前版本" value={latest ? `v${latest.version} · ${formatPublishedAt(latest.publishedAt)} · ${SASAC_TRIGGER_LABEL[latest.trigger] ?? ""}` : "尚未发布"} />
-      {shuili && <Stat label="取数口径" value="extract?profile=SHUILI（与国资委共用接口与凭证）" />}
       <Stat label="最近提取" value={stats?.lastSuccess ? formatLastSuccess(stats.lastSuccess) : "尚无"} />
       <Stat
         label="累计提取"
@@ -142,6 +180,14 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChan
             复制对接信息
           </button>
         )}
+        <button type="button" onClick={() => void openDoc()} disabled={docBusy} className="neu-btn-soft !h-8 gap-1.5 text-xs">
+          {docBusy ? <Loader2 size={13} className="animate-spin" /> : <BookOpenText size={13} />}
+          阅读接口文档
+        </button>
+        <button type="button" onClick={() => void downloadDoc()} disabled={docBusy} className="neu-btn-soft !h-8 gap-1.5 text-xs">
+          <Download size={13} />
+          下载接口文档
+        </button>
         {appKey && credentialAt && <span className="text-[11px] text-[color:var(--muted-foreground)]">生成于 {formatPublishedAt(credentialAt)}</span>}
       </div>
 
@@ -269,6 +315,10 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChan
             </div>
           )}
         </div>
+      )}
+
+      {doc && (
+        <SasacInterfaceDocModal open={docOpen} onClose={() => setDocOpen(false)} markdown={doc.markdown} onDownload={() => void downloadDoc()} />
       )}
     </>
   );

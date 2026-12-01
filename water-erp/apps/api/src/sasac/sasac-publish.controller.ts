@@ -54,21 +54,28 @@ export class SasacPublishController {
     return this.sasac.config();
   }
 
+  /** 对外接口文档（.md 原文）：「对接信息」步骤阅读 / 下载按钮共用 */
+  @Get('interface-doc')
+  interfaceDoc() {
+    return this.sasac.interfaceDoc();
+  }
+
+  /** 凭证按口径各一套（国资委 / 水利厅是两个对接方，不共用钥匙） */
   @Get('credential')
-  credential() {
-    return this.sasac.getCredential();
+  credential(@Query('profile') profile?: string | string[]) {
+    return this.sasac.getCredential(profileOf(profile));
   }
 
   @Post('credential')
-  createCredential(@CurrentUser() user: AuthenticatedUser) {
-    return this.sasac.createCredential({ sub: user.sub });
+  createCredential(@CurrentUser() user: AuthenticatedUser, @Query('profile') profile?: string | string[]) {
+    return this.sasac.createCredential(profileOf(profile), { sub: user.sub });
   }
 
   @Get('access-logs')
-  accessLogs(@Query('limit') limit?: string | string[], @Query('status') status?: string | string[]) {
+  accessLogs(@Query('limit') limit?: string | string[], @Query('status') status?: string | string[], @Query('profile') profile?: string | string[]) {
     const l = first(limit);
     const s = first(status);
-    return this.sasac.accessLogs(l ? Number(l) : 20, isAccessStatus(s) ? s : undefined);
+    return this.sasac.accessLogs(profileOf(profile), l ? Number(l) : 20, isAccessStatus(s) ? s : undefined);
   }
 
   /** 发布记录（全部公司范围最近若干版：手动 / 归档自动 / 定时） */
@@ -86,8 +93,8 @@ export class SasacPublishController {
 
   /** 对接面板统计（成功 / 被拒绝 / 未取到 计数 + 最近一次成功） */
   @Get('access-stats')
-  accessStats() {
-    return this.sasac.accessStats();
+  accessStats(@Query('profile') profile?: string | string[]) {
+    return this.sasac.accessStats(profileOf(profile));
   }
 }
 

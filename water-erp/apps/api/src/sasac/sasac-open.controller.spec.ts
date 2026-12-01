@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import { SasacOpenController } from './sasac-open.controller';
+import { SasacOpenController, SasacOpenShuiliController } from './sasac-open.controller';
 import type { SasacSnapshotView } from './sasac.service';
 
 const BASE = '/api/sasac/open/v1';
@@ -21,9 +21,11 @@ const VERSION_NOT_FOUND = { status: 404, response: expect.objectContaining({ cod
 
 describe('SasacOpenController', () => {
   let ctl: SasacOpenController;
+  let shuiliCtl: SasacOpenShuiliController;
   const sasac = { getSnapshot: jest.fn(), listVersions: jest.fn(), recordAccess: jest.fn() };
   beforeEach(() => {
     ctl = new SasacOpenController(sasac as never);
+    shuiliCtl = new SasacOpenShuiliController(sasac as never);
     sasac.getSnapshot.mockReset().mockResolvedValue(null);
     sasac.listVersions.mockReset().mockResolvedValue({ versions: [] });
     sasac.recordAccess.mockReset().mockResolvedValue(undefined);
@@ -93,21 +95,18 @@ describe('SasacOpenController', () => {
     expect(sasac.getSnapshot.mock.calls.slice(2).map((c) => c[0])).toEqual(['co-1', undefined]);
   });
 
-  it('profile=SHUILI：按水利厅口径取数（三张表），访问日志路径带 ?profile=SHUILI；缺省/非法 profile 按 SASAC', async () => {
+  it('水利厅是独立接口（sasac/open/shuili/v1）：子类控制器按 SHUILI 取数并落带 profile 的访问日志；国资委控制器不受影响', async () => {
     sasac.getSnapshot.mockResolvedValue({ version: 2, publishedAt: '2026-12-01T14:00:00+08:00', shuiliProjects: [{ name: 'A' }], shuiliProcess: [{ name: 'A' }, { name: 'B' }], shuiliSuppliers: [{ name: 'S' }] });
-    const r = await ctl.extract(fakeReq(`${BASE}/extract`), undefined, 'SHUILI');
+    const r = await shuiliCtl.extract(fakeReq(`/api/sasac/open/shuili/v1/extract`), undefined);
     expect(r).toMatchObject({ version: 2, shuiliProjects: [{ name: 'A' }] });
     expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, undefined, 'SHUILI');
-    expect(sasac.recordAccess).toHaveBeenCalledWith(expect.objectContaining({ path: `${BASE}/extract?profile=SHUILI`, rowCount: 4, statusCode: 200 }));
-
-    await ctl.extract(fakeReq(`${BASE}/extract`), undefined, undefined);
-    expect(sasac.getSnapshot).toHaveBeenLastCalledWith(undefined, undefined, 'SASAC');
-    await ctl.extract(fakeReq(`${BASE}/extract`), undefined, 'bogus');
-    expect(sasac.getSnapshot).toHaveBeenLastCalledWith(undefined, undefined, 'SASAC');
-    await ctl.versions(fakeReq(`${BASE}/versions`), undefined, ['SHUILI', 'SASAC']);
-    expect(sasac.listVersions).toHaveBeenCalledWith(undefined, 'SHUILI');
-    sasac.getSnapshot.mockResolvedValue({ version: 5, publishedAt: '2026-12-01T14:00:00+08:00', shuiliProjects: [], shuiliProcess: [], shuiliSuppliers: [] });
-    await ctl.byVersion(fakeReq(`${BASE}/versions/5`), '5', undefined, 'SHUILI');
+    expect(sasac.recordAccess).toHaveBeenCalledWith(expect.objectContaining({ profile: 'SHUILI', path: '/api/sasac/open/shuili/v1/extract', rowCount: 4, statusCode: 200 }));
+    await shuiliCtl.versions(fakeReq(`/api/sasac/open/shuili/v1/versions`), 'co-1');
+    expect(sasac.listVersions).toHaveBeenCalledWith('co-1', 'SHUILI');
+    await shuiliCtl.byVersion(fakeReq(`/api/sasac/open/shuili/v1/versions/5`), '5', undefined);
     expect(sasac.getSnapshot).toHaveBeenLastCalledWith(undefined, 5, 'SHUILI');
+    // 国资委控制器：恒 SASAC
+    await ctl.extract(fakeReq(`${BASE}/extract`), undefined);
+    expect(sasac.getSnapshot).toHaveBeenLastCalledWith(undefined, undefined, 'SASAC');
   });
 });

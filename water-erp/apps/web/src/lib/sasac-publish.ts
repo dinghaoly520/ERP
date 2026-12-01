@@ -53,13 +53,13 @@ export function formatLastSuccess(s: { at: string; version: number | null; rowCo
   return parts.join(" · ");
 }
 
-/** 「复制对接信息」文本：直接发给监管平台对接人员的一段话；AppSecret 只在本次会话生成过才有 */
+/** 「复制对接信息」文本：直接发给监管平台对接人员的一段话；AppSecret 只在本次会话生成过才有。
+ *  两口径是独立接口与独立凭证（2026-12-01 用户裁定「不能混用」）——baseUrl 由调用方按口径传入。 */
 export function buildIntegrationText(o: { baseUrl: string; appKey: string; appSecret: string | null; profile?: SasacProfile }): string {
   const shuili = o.profile === "SHUILI";
   return [
     `【国资监管数据提取接口对接信息 · ${shuili ? "水利厅" : "国资委"}】`,
-    // 两口径共用一套接口与凭证：水利厅数据在 extract 加 ?profile=SHUILI（查询参数不参与签名）
-    `接口地址：${o.baseUrl}${shuili ? "（水利厅数据：/extract?profile=SHUILI，versions 同）" : ""}`,
+    `接口地址：${o.baseUrl}`,
     `AppKey：${o.appKey}`,
     o.appSecret ? `AppSecret：${o.appSecret}` : "AppSecret：未在本次会话生成，如需提供给对方请先重置凭证",
     "鉴权方式：请求头 X-App-Key、X-Timestamp（毫秒时间戳）、X-Sign（HMAC-SHA256 签名）",

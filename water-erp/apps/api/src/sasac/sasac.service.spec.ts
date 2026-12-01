@@ -362,23 +362,33 @@ describe('SasacService 发布', () => {
     prisma.sasacOpenAccessLog.findMany.mockResolvedValue([
       { at: 0, ip: '10.0.0.1', method: 'GET', path: '/api/sasac/open/v1/extract', version: 1, rowCount: 3, statusCode: 200, durationMs: 12, createdAt: new Date('2026-11-30T06:02:11Z') },
     ]);
-    await service.accessLogs(999);
-    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenCalledWith({ orderBy: { createdAt: 'desc' }, take: 100 });
-    await service.accessLogs(0);
-    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ orderBy: { createdAt: 'desc' }, take: 1 });
-    expect((await service.accessLogs(20))[0]).toMatchObject({ at: '2026-11-30T14:02:11+08:00', rowCount: 3 });
+    await service.accessLogs('SASAC', 999);
+    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenCalledWith({ where: { profile: 'SASAC' }, orderBy: { createdAt: 'desc' }, take: 100 });
+    await service.accessLogs('SASAC', 0);
+    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { profile: 'SASAC' }, orderBy: { createdAt: 'desc' }, take: 1 });
+    expect((await service.accessLogs('SASAC', 20))[0]).toMatchObject({ at: '2026-11-30T14:02:11+08:00', rowCount: 3 });
 
     delete process.env.SASAC_OPEN_BASE_URL;
-    expect(service.config()).toEqual({ baseUrl: '/api/sasac/open/v1' });
+    expect(service.config()).toEqual({ baseUrl: '/api/sasac/open/v1', shuiliBaseUrl: '/api/sasac/open/shuili/v1' });
     process.env.SASAC_OPEN_BASE_URL = 'https://ssyc.scsfjt.com/api/sasac/open/v1';
-    expect(service.config()).toEqual({ baseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/v1' });
+    expect(service.config()).toEqual({ baseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/v1', shuiliBaseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/shuili/v1' });
     delete process.env.SASAC_OPEN_BASE_URL;
+  });
+
+  it('interfaceDoc：读 docs/ 下接口说明原文（含水利厅独立接口节）；文件缺失 404 不 500', () => {
+    const d = service.interfaceDoc();
+    expect(d.filename).toBe('国资监管数据提取接口说明-V1.0.md');
+    expect(d.markdown).toContain('# 国资监管数据提取接口说明');
+    expect(d.markdown).toContain('/api/sasac/open/shuili/v1');
+    process.env.SASAC_INTERFACE_DOC_PATH = '/nonexistent/doc.md';
+    expect(() => service.interfaceDoc()).toThrow('接口文档文件不存在');
+    delete process.env.SASAC_INTERFACE_DOC_PATH;
   });
 
   it('recordAccess：写入失败不抛，warn 留痕', async () => {
     const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
     prisma.sasacOpenAccessLog.create.mockRejectedValue(new Error('db down'));
-    await expect(service.recordAccess({ appKey: 'k', method: 'GET', path: '/api/sasac/open/v1/extract', statusCode: 200, durationMs: 1 })).resolves.toBeUndefined();
+    await expect(service.recordAccess({ profile: 'SASAC', appKey: 'k', method: 'GET', path: '/api/sasac/open/v1/extract', statusCode: 200, durationMs: 1 })).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith('国资监管访问日志写入失败: db down');
   });
 
@@ -386,39 +396,39 @@ describe('SasacService 发布', () => {
     prisma.sasacOpenAccessLog.findMany.mockResolvedValue([
       { at: 0, ip: '::ffff:127.0.0.1', method: 'GET', path: '/api/sasac/open/v1/extract', version: 2, rowCount: 7, statusCode: 200, durationMs: 3, createdAt: new Date('2026-12-01T06:20:00Z') },
     ]);
-    await service.accessLogs(20, 'success');
-    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { statusCode: 200 }, orderBy: { createdAt: 'desc' }, take: 20 });
-    await service.accessLogs(50, 'rejected');
-    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { statusCode: { in: [401, 403] } }, orderBy: { createdAt: 'desc' }, take: 50 });
-    await service.accessLogs(10, 'missed');
-    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { statusCode: 404 }, orderBy: { createdAt: 'desc' }, take: 10 });
-    expect((await service.accessLogs(20, 'success'))[0].ip).toBe('127.0.0.1');
+    await service.accessLogs('SASAC', 20, 'success');
+    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { profile: 'SASAC', statusCode: 200 }, orderBy: { createdAt: 'desc' }, take: 20 });
+    await service.accessLogs('SASAC', 50, 'rejected');
+    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { profile: 'SASAC', statusCode: { in: [401, 403] } }, orderBy: { createdAt: 'desc' }, take: 50 });
+    await service.accessLogs('SASAC', 10, 'missed');
+    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { profile: 'SASAC', statusCode: 404 }, orderBy: { createdAt: 'desc' }, take: 10 });
+    expect((await service.accessLogs('SASAC', 20, 'success'))[0].ip).toBe('127.0.0.1');
   });
 
   it('recordAccess：ip 的 IPv4 映射前缀入库前去掉', async () => {
-    await service.recordAccess({ appKey: 'k', ip: '::ffff:10.0.0.9', method: 'GET', path: '/api/sasac/open/v1/extract', statusCode: 401, durationMs: 1 });
+    await service.recordAccess({ profile: 'SASAC', appKey: 'k', ip: '::ffff:10.0.0.9', method: 'GET', path: '/api/sasac/open/v1/extract', statusCode: 401, durationMs: 1 });
     expect(prisma.sasacOpenAccessLog.create.mock.calls[0][0].data.ip).toBe('10.0.0.9');
   });
 
   it('accessStats：三类计数 + 最近一次成功（无成功 → null）', async () => {
     prisma.sasacOpenAccessLog.count.mockImplementation(async ({ where }: any) => (where.statusCode === 200 ? 4 : where.statusCode === 404 ? 1 : 9));
     prisma.sasacOpenAccessLog.findFirst.mockResolvedValue({ createdAt: new Date('2026-12-01T06:20:00Z'), version: 2, rowCount: 687, ip: '::ffff:10.0.0.9' });
-    expect(await service.accessStats()).toEqual({
+    expect(await service.accessStats('SASAC')).toEqual({
       successCount: 4, rejectedCount: 9, missedCount: 1,
       lastSuccess: { at: '2026-12-01T14:20:00+08:00', version: 2, rowCount: 687, ip: '10.0.0.9' },
     });
     prisma.sasacOpenAccessLog.findFirst.mockResolvedValue(null);
-    expect((await service.accessStats()).lastSuccess).toBeNull();
+    expect((await service.accessStats('SASAC')).lastSuccess).toBeNull();
   });
 
   it('recordAccess：appKey 截 64 字符、path 截 256 字符（请求方可控值不无限长入库），其余字段原样', async () => {
-    await service.recordAccess({ appKey: 'k'.repeat(100), ip: '10.0.0.1', method: 'GET', path: '/p'.repeat(200), version: 3, rowCount: 7, statusCode: 200, durationMs: 5 });
+    await service.recordAccess({ profile: 'SASAC', appKey: 'k'.repeat(100), ip: '10.0.0.1', method: 'GET', path: '/p'.repeat(200), version: 3, rowCount: 7, statusCode: 200, durationMs: 5 });
     const data = prisma.sasacOpenAccessLog.create.mock.calls[0][0].data;
-    expect(data).toEqual({ appKey: 'k'.repeat(64), ip: '10.0.0.1', method: 'GET', path: '/p'.repeat(128), version: 3, rowCount: 7, statusCode: 200, durationMs: 5 });
+    expect(data).toEqual({ profile: 'SASAC', appKey: 'k'.repeat(64), ip: '10.0.0.1', method: 'GET', path: '/p'.repeat(128), version: 3, rowCount: 7, statusCode: 200, durationMs: 5 });
     expect(data.appKey).toHaveLength(64);
     expect(data.path).toHaveLength(256);
     // 未超长的不动
-    await service.recordAccess({ appKey: 'k1', method: 'GET', path: '/api/sasac/open/v1/extract', statusCode: 401, durationMs: 1 });
+    await service.recordAccess({ profile: 'SASAC', appKey: 'k1', method: 'GET', path: '/api/sasac/open/v1/extract', statusCode: 401, durationMs: 1 });
     expect(prisma.sasacOpenAccessLog.create.mock.calls[1][0].data).toMatchObject({ appKey: 'k1', path: '/api/sasac/open/v1/extract' });
   });
 
@@ -476,32 +486,32 @@ describe('SasacService 凭证', () => {
 
   it('createCredential：旧钥先删；appKey 24 位、appSecret 48 位 hex；库中为密文不含明文', async () => {
     prisma.sasacOpenCredential.deleteMany.mockResolvedValue({ count: 1 });
-    const r = await service.createCredential({ sub: 'u1' });
+    const r = await service.createCredential('SASAC', { sub: 'u1' });
     expect(r.appKey).toMatch(/^[0-9a-f]{24}$/);
     expect(r.appSecret).toMatch(/^[0-9a-f]{48}$/);
-    expect(prisma.sasacOpenCredential.deleteMany).toHaveBeenCalledWith({});
+    expect(prisma.sasacOpenCredential.deleteMany).toHaveBeenCalledWith({ where: { profile: 'SASAC' } });
     const data = prisma.sasacOpenCredential.create.mock.calls[0][0].data;
-    expect(data).toMatchObject({ appKey: r.appKey, createdBy: 'u1' });
+    expect(data).toMatchObject({ profile: 'SASAC', appKey: r.appKey, createdBy: 'u1' });
     expect(data.appSecretEnc).toMatch(/^sm1:/);
     expect(data.appSecretEnc).not.toContain(r.appSecret);
   });
 
   it('findSecretByKey：解密返回明文并更新 lastUsedAt；未知 appKey → null', async () => {
-    const r = await service.createCredential({ sub: 'u1' });
+    const r = await service.createCredential('SASAC', { sub: 'u1' });
     const stored = prisma.sasacOpenCredential.create.mock.calls[0][0].data.appSecretEnc;
     prisma.sasacOpenCredential.findUnique.mockResolvedValue({ id: 'c1', appKey: r.appKey, appSecretEnc: stored });
     prisma.sasacOpenCredential.update.mockResolvedValue({});
-    await expect(service.findSecretByKey(r.appKey)).resolves.toBe(r.appSecret);
+    await expect(service.findSecretByKey(r.appKey, 'SASAC')).resolves.toBe(r.appSecret);
     expect(prisma.sasacOpenCredential.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'c1' }, data: { lastUsedAt: expect.any(Date) } }));
     prisma.sasacOpenCredential.findUnique.mockResolvedValue(null);
-    await expect(service.findSecretByKey('nope')).resolves.toBeNull();
+    await expect(service.findSecretByKey('nope', 'SASAC')).resolves.toBeNull();
   });
 
   it('findSecretByKey：密文格式损坏 → null（不抛）+ error 留痕——守卫据此答 401，不让内部错误 500 外泄', async () => {
     const error = jest.spyOn((service as any).logger, 'error').mockImplementation(() => undefined);
     prisma.sasacOpenCredential.findUnique.mockResolvedValue({ id: 'c9', appKey: 'k9', appSecretEnc: 'sm1:broken-ciphertext' });
     prisma.sasacOpenCredential.update.mockResolvedValue({});
-    await expect(service.findSecretByKey('k9')).resolves.toBeNull();
+    await expect(service.findSecretByKey('k9', 'SASAC')).resolves.toBeNull();
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0][0]).toContain('国资监管凭证密文无法解密');
   });
@@ -516,13 +526,13 @@ describe('SasacService 凭证', () => {
     })();
     delete process.env.FIELD_ENC_SECRET_OLD;
     prisma.sasacOpenCredential.findUnique.mockResolvedValue({ id: 'c10', appKey: 'k10', appSecretEnc: sealed });
-    await expect(service.findSecretByKey('k10')).resolves.toBeNull();
+    await expect(service.findSecretByKey('k10', 'SASAC')).resolves.toBeNull();
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0][0]).toContain('FIELD_ENC_SECRET_OLD');
     // 配上旧钥即可解回明文（轮转恢复路径）
     process.env.FIELD_ENC_SECRET_OLD = 'unit-test-old-secret-0123456789abcdefghijkl';
     try {
-      await expect(service.findSecretByKey('k10')).resolves.toBe('s3cr3t');
+      await expect(service.findSecretByKey('k10', 'SASAC')).resolves.toBe('s3cr3t');
     } finally {
       delete process.env.FIELD_ENC_SECRET_OLD;
       process.env.FIELD_ENC_SECRET = 'unit-test-field-enc-secret-0123456789abcd';
@@ -531,8 +541,28 @@ describe('SasacService 凭证', () => {
 
   it('getCredential：无 → null；有 → 脱敏视图（不带密文）', async () => {
     prisma.sasacOpenCredential.findFirst.mockResolvedValue(null);
-    expect(await service.getCredential()).toBeNull();
+    expect(await service.getCredential('SASAC')).toBeNull();
     prisma.sasacOpenCredential.findFirst.mockResolvedValue({ appKey: 'k1', appSecretEnc: 'sm1:x', createdAt: new Date('2026-11-30T06:02:11Z'), lastUsedAt: null });
-    expect(await service.getCredential()).toEqual({ appKey: 'k1', createdAt: '2026-11-30T14:02:11+08:00', lastUsedAt: null });
+    expect(await service.getCredential('SASAC')).toEqual({ appKey: 'k1', createdAt: '2026-11-30T14:02:11+08:00', lastUsedAt: null });
+  });
+
+  it('两口径凭证互不串：SHUILI 的 createCredential 只删本口径旧钥；findSecretByKey 按 (profile, appKey) 查', async () => {
+    prisma.sasacOpenCredential.deleteMany.mockResolvedValue({ count: 1 });
+    prisma.sasacOpenCredential.create.mockImplementation(async ({ data }: any) => ({ id: 'c2', ...data }));
+    prisma.user.findUnique.mockResolvedValue(null);
+    const shuili = await service.createCredential('SHUILI', { sub: 'u1' });
+    expect(prisma.sasacOpenCredential.deleteMany).toHaveBeenLastCalledWith({ where: { profile: 'SHUILI' } });
+    expect(prisma.sasacOpenCredential.create.mock.calls[0][0].data).toMatchObject({ profile: 'SHUILI', appKey: shuili.appKey });
+    prisma.sasacOpenCredential.findUnique.mockResolvedValue({ id: 'c2', appKey: shuili.appKey, appSecretEnc: prisma.sasacOpenCredential.create.mock.calls[0][0].data.appSecretEnc });
+    prisma.sasacOpenCredential.update.mockResolvedValue({});
+    await expect(service.findSecretByKey(shuili.appKey, 'SHUILI')).resolves.toBe(shuili.appSecret);
+    expect(prisma.sasacOpenCredential.findUnique).toHaveBeenLastCalledWith({ where: { profile_appKey: { profile: 'SHUILI', appKey: shuili.appKey } } });
+    // 访问统计与日志按口径过滤
+    prisma.sasacOpenAccessLog.count.mockImplementation(async ({ where }: any) => (where.profile === 'SHUILI' ? 4 : 0));
+    expect(await service.accessStats('SHUILI')).toMatchObject({ successCount: 4 });
+    expect(await service.accessStats('SASAC')).toMatchObject({ successCount: 0 });
+    prisma.sasacOpenAccessLog.findMany.mockResolvedValue([]);
+    await service.accessLogs('SHUILI', 20, 'success');
+    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { profile: 'SHUILI', statusCode: 200 }, orderBy: { createdAt: 'desc' }, take: 20 });
   });
 });

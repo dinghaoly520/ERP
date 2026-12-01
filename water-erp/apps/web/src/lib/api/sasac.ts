@@ -98,15 +98,22 @@ export const fetchShuiliSettings = () => api.get<SasacShuiliSettings>("/sasac/pr
 export const saveShuiliSettings = (body: Partial<SasacShuiliSettings>) =>
   api.put<SasacShuiliSettings>("/sasac/profile/settings", body);
 
-export const fetchSasacConfig = () => api.get<{ baseUrl: string }>("/sasac/config");
+/** 接口地址（两口径各自独立：baseUrl=国资委 /shuiliBaseUrl=水利厅） */
+export const fetchSasacConfig = () => api.get<{ baseUrl: string; shuiliBaseUrl: string }>("/sasac/config");
 
-export const fetchSasacCredential = () =>
-  api.get<{ appKey: string; createdAt: string; lastUsedAt: string | null } | null>("/sasac/credential");
+/** 凭证按口径各一套（国资委 / 水利厅是两个对接方，不共用钥匙） */
+export const fetchSasacCredential = (profile: SasacProfile = "SASAC") =>
+  api.get<{ appKey: string; createdAt: string; lastUsedAt: string | null } | null>(`/sasac/credential?profile=${profile}`);
 
-export const createSasacCredential = () =>
-  api.post<{ appKey: string; appSecret: string }>("/sasac/credential");
+export const createSasacCredential = (profile: SasacProfile = "SASAC") =>
+  api.post<{ appKey: string; appSecret: string }>(`/sasac/credential?profile=${profile}`);
 
-export const fetchSasacAccessStats = () => api.get<SasacAccessStats>("/sasac/access-stats");
+export const fetchSasacAccessStats = (profile: SasacProfile = "SASAC") =>
+  api.get<SasacAccessStats>(`/sasac/access-stats?profile=${profile}`);
+
+/** 接口文档（对外 .md 原文）：阅读与下载共用 */
+export const fetchSasacInterfaceDoc = () =>
+  api.get<{ filename: string; markdown: string }>("/sasac/interface-doc");
 
 export const fetchSasacVersionHistory = (limit = 10, profile: SasacProfile = "SASAC") =>
   api.get<SasacVersionRecord[]>(`/sasac/publish/versions?limit=${limit}&profile=${profile}`);
@@ -115,5 +122,5 @@ export const fetchSasacVersionHistory = (limit = 10, profile: SasacProfile = "SA
 export const saveSasacOverride = (table: string, rowKey: string, values: Record<string, unknown>) =>
   api.put<{ table: string; rowKey: string; values: Record<string, string | number> }>(`/sasac/overrides/${table}/${encodeURIComponent(rowKey)}`, { values });
 
-export const fetchSasacAccessLogs = (status?: SasacAccessStatus, limit = 20) =>
-  api.get<SasacAccessLog[]>(`/sasac/access-logs?limit=${limit}${status ? `&status=${status}` : ""}`);
+export const fetchSasacAccessLogs = (status?: SasacAccessStatus, limit = 20, profile: SasacProfile = "SASAC") =>
+  api.get<SasacAccessLog[]>(`/sasac/access-logs?limit=${limit}${status ? `&status=${status}` : ""}&profile=${profile}`);

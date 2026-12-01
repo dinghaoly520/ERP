@@ -155,31 +155,55 @@ describe('国资监管数据提取接口 (e2e)', () => {
     expect(none.body.code).toBe('SASAC_NOT_PUBLISHED');
   });
 
-  it('水利厅口径：发布三张表 → 带 ?profile=SHUILI 签名提取（代码化报送值）；与国资委版本序列互不影响', async () => {
+  it('水利厅是独立接口（sasac/open/shuili/v1）：独立凭证——国资委钥匙打不开；发布三张表后带签名可取；版本序列互不影响', async () => {
     const shuiliProject = { id: 'sp1', groupName: '集团', groupCode: '91510000MA68PD9A66', name: '水利厅项目', projectCode: 'MA68PD9A662068004920M020001', purchaserName: '单位', purchaserCode: '915101002068004920', contact: '张三', purchaserPhone: '13800000000', budgetAmount: 1, category: '货物', method: '询比采购', publishForm: '公开', isExternal: '是', centralized: '否', dataDate: '2026-12-31' };
     const shuiliProcess = { id: 'sq1', projectCode: 'MA68PD9A662068004920M020001', phase: '已开标', phaseTime: '2026-12-01', unclosed: '否', procurementDate: '2026-11-01', salePeriodOk: '是', publicityPeriodOk: '', awardAmount: null, awardDate: null, wonSupplierCodes: '', bidSupplierCodes: '', contractCode: '', dataDate: '2026-12-31' };
-    const check = await request(app.getHttpServer()).post('/api/sasac/publish/check').set('Cookie', cookie).set('X-Portal', 'web')
-      .send({ profile: 'SHUILI', companyId: SCOPE, projects: [], suppliers: [], orgTree: [], shuiliProjects: [shuiliProject], shuiliProcess: [shuiliProcess], shuiliSuppliers: [] });
+    const shuiliBody = { profile: 'SHUILI', companyId: SCOPE, projects: [], suppliers: [], orgTree: [], shuiliProjects: [shuiliProject], shuiliProcess: [shuiliProcess], shuiliSuppliers: [] };
+    const check = await request(app.getHttpServer()).post('/api/sasac/publish/check').set('Cookie', cookie).set('X-Portal', 'web').send(shuiliBody);
     expect(check.status).toBe(201);
     expect(check.body).toMatchObject({ incompleteCount: 0, counts: { shuiliProjects: 1, shuiliProcess: 1, shuiliSuppliers: 0 } });
-    const pub = await request(app.getHttpServer()).post('/api/sasac/publish').set('Cookie', cookie).set('X-Portal', 'web')
-      .send({ profile: 'SHUILI', companyId: SCOPE, projects: [], suppliers: [], orgTree: [], shuiliProjects: [shuiliProject], shuiliProcess: [shuiliProcess], shuiliSuppliers: [] });
+    const pub = await request(app.getHttpServer()).post('/api/sasac/publish').set('Cookie', cookie).set('X-Portal', 'web').send(shuiliBody);
     expect(pub.status).toBe(201);
     expect(pub.body).toMatchObject({ version: 1 }); // 水利厅版本序列独立：国资委已是 v2，这里仍从 v1 起
 
-    const path = '/api/sasac/open/v1/extract';
-    const r = await request(app.getHttpServer()).get(path).query({ companyId: SCOPE, profile: 'SHUILI' }).set(signed(path));
+    const shuiliPath = '/api/sasac/open/shuili/v1/extract';
+    // 国资委凭证（appKey/appSecret）打不开水利厅接口
+    const wrongKey = await request(app.getHttpServer()).get(shuiliPath).query({ companyId: SCOPE }).set(signed(shuiliPath));
+    expect(wrongKey.status).toBe(401);
+    expect(wrongKey.body.code).toBe('SASAC_AUTH_FAILED');
+    // 水利厅自己的凭证
+    const cred = await request(app.getHttpServer()).post('/api/sasac/credential?profile=SHUILI').set('Cookie', cookie).set('X-Portal', 'web').send();
+    expect(cred.status).toBe(201);
+    const signWith = (secret: string, path: string) => {
+      const t = String(Date.now());
+      return { 'X-App-Key': cred.body.appKey, 'X-Timestamp': t, 'X-Sign': createHmac('sha256', secret).update(`GET\n${path}\n${t}`).digest('hex') };
+    };
+    const r = await request(app.getHttpServer()).get(shuiliPath).query({ companyId: SCOPE }).set(signWith(cred.body.appSecret, shuiliPath));
     expect(r.status).toBe(200);
     expect(r.body.version).toBe(1);
     expect(r.body.shuiliProjects[0]).toMatchObject({ category: 'M02', method: 'M03', publishForm: 'M01', isExternal: 'Y', centralized: 'N' });
     expect(r.body.shuiliProcess[0]).toMatchObject({ phase: '6', unclosed: 'N' });
     expect(r.body).not.toHaveProperty('projects');
-    // 不带 profile 仍是国资委口径（v2），两边互不串
-    const sasac = await request(app.getHttpServer()).get(path).query({ companyId: SCOPE }).set(signed(path));
+    // 国资委凭证仍打国资委接口（v2），两边互不串
+    const sasac = await request(app.getHttpServer()).get('/api/sasac/open/v1/extract').query({ companyId: SCOPE }).set(signed('/api/sasac/open/v1/extract'));
     expect(sasac.body.version).toBe(2);
     expect(sasac.body).toHaveProperty('projects');
-    const list = await request(app.getHttpServer()).get('/api/sasac/open/v1/versions').query({ companyId: SCOPE, profile: 'SHUILI' }).set(signed('/api/sasac/open/v1/versions'));
+    const list = await request(app.getHttpServer()).get('/api/sasac/open/shuili/v1/versions').query({ companyId: SCOPE }).set(signWith(cred.body.appSecret, '/api/sasac/open/shuili/v1/versions'));
     expect(list.body.versions.map((v: { version: number }) => v.version)).toEqual([1]);
+    // 提取记录按口径分
+    const logs = await request(app.getHttpServer()).get('/api/sasac/access-logs?profile=SHUILI').set('Cookie', cookie).set('X-Portal', 'web');
+    expect(logs.body.some((l: { statusCode: number }) => l.statusCode === 200)).toBe(true);
+    const logsSasac = await request(app.getHttpServer()).get('/api/sasac/access-logs').set('Cookie', cookie).set('X-Portal', 'web');
+    expect(logsSasac.body.every((l: { path: string }) => !l.path.includes('/shuili/'))).toBe(true);
+  });
+
+  it('接口文档（对接信息步骤阅读/下载）：admin 可取原文且含水利厅独立接口；未登录 401', async () => {
+    const r = await request(app.getHttpServer()).get('/api/sasac/interface-doc').set('Cookie', cookie).set('X-Portal', 'web');
+    expect(r.status).toBe(200);
+    expect(r.body.filename).toBe('国资监管数据提取接口说明-V1.0.md');
+    expect(r.body.markdown).toContain('/api/sasac/open/shuili/v1');
+    const anon = await request(app.getHttpServer()).get('/api/sasac/interface-doc');
+    expect(anon.status).toBe(401);
   });
 
   it('提取记录含本次成功与失败请求', async () => {

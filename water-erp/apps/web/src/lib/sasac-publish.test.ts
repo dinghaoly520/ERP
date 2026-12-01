@@ -61,10 +61,11 @@ test("水利厅导出值：代码列查表、是否类按设置切 Y/N 或保留
   assert.equal(SHUILI_TABLE_DEFS.map((d) => d.fields.length).join(","), "15,15,10");
 });
 
-test("复制对接信息（水利厅）：标题带口径、接口地址注明 ?profile=SHUILI", () => {
-  const t = buildIntegrationText({ baseUrl: "/api/sasac/open/v1", appKey: "k", appSecret: null, profile: "SHUILI" });
+test("复制对接信息（水利厅）：标题带口径、接口地址为水利厅独立地址", () => {
+  const t = buildIntegrationText({ baseUrl: "/api/sasac/open/shuili/v1", appKey: "k", appSecret: null, profile: "SHUILI" });
   assert.ok(t.startsWith("【国资监管数据提取接口对接信息 · 水利厅】"));
-  assert.ok(t.includes("接口地址：/api/sasac/open/v1（水利厅数据：/extract?profile=SHUILI，versions 同）"));
+  assert.ok(t.includes("接口地址：/api/sasac/open/shuili/v1"));
+  assert.ok(!t.includes("profile="));
   const c = buildIntegrationText({ baseUrl: "/api/sasac/open/v1", appKey: "k", appSecret: null });
   assert.ok(c.startsWith("【国资监管数据提取接口对接信息 · 国资委】"));
 });

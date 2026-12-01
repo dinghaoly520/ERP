@@ -12,10 +12,10 @@ import { SHUILI_TABLE_DEFS, tableLabel, formatReasonCounts, formatPublishedAt, f
 import { exportShuiliWorkbook } from "@/lib/sasac-shuili-export";
 
 type Phase = "checking" | "confirm" | "publishing" | "published";
-type Tab = "publish" | "integration";
 
-/** 「发送监管平台」弹窗（spec §12，2026-12-01 用户裁定：一个按钮、一个弹窗）：
- *  页签「发布数据」（默认；顶部显示当前版本，打开即检查，按指标汇总提示 → 发布 → 已发布）与「对接信息」（SasacIntegrationPanel）。 */
+/** 「发送监管平台」弹窗（spec §12；2026-12-01 用户裁定：一个按钮、一个弹窗、多步骤而非两个分割的页签）：
+ *  步骤① 发布数据（顶部显示当前版本，打开即检查，按指标汇总提示 → 发布 → 已发布）→ 步骤② 对接信息（SasacIntegrationPanel）。
+ *  对接信息首次进入后保持挂载：来回切步骤不丢刚生成、只显示一次的 AppSecret。 */
 export function SasacPublishDialog({ open, onClose, scope, companyId, onPublished }: {
   open: boolean;
   onClose: () => void;
@@ -23,7 +23,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
   companyId?: string;
   onPublished?: (r: { version: number; publishedAt: string; incompleteCount: number; trigger: "MANUAL" | "ARCHIVE" | "SCHEDULED"; triggerDetail: string | null }) => void;
 }) {
-  const [tab, setTab] = useState<Tab>("publish");
+  const [step, setStep] = useState<1 | 2>(1);
   const [integrationMounted, setIntegrationMounted] = useState(false);
   const [integrationBusy, setIntegrationBusy] = useState(false);
   const [phase, setPhase] = useState<Phase>("checking");
@@ -46,7 +46,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
   }, [scope]);
   useEffect(() => {
     if (!open) return;
-    setTab("publish");
+    setStep(1);
     void runCheck();
     void fetchSasacLatest(companyId, profile).then(setLatest).catch(() => null);
     if (profile === "SHUILI") void fetchShuiliSettings().then(setShuiliSettings).catch(() => null);
@@ -85,7 +85,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
   // 凭证生成中 / 发布中禁止关闭（AppSecret 明文只在生成响应里出现一次）
   const locked = integrationBusy || phase === "publishing";
   const close = () => { if (!locked) onClose(); };
-  const onIntegrationTab = () => { setTab("integration"); setIntegrationMounted(true); };
+  const goStep2 = () => { setStep(2); setIntegrationMounted(true); };
 
   return (
     <Modal
@@ -96,12 +96,25 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
       size="lg"
       icon={<Send size={14} />}
       title={<span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">发送监管平台</span>}
+      headerExtra={
+        <div className="flex items-center gap-2">
+          <span className={`text-xs font-semibold ${step === 1 ? "text-[var(--accent)]" : "text-[color:var(--muted-foreground)]"}`}>● 发布数据</span>
+          <span className="text-xs text-[color:var(--muted-foreground)]">→</span>
+          <span className={`text-xs font-semibold ${step === 2 ? "text-[var(--accent)]" : "text-[color:var(--muted-foreground)]"}`}>○ 对接信息</span>
+        </div>
+      }
       footer={
-        tab === "integration" ? (
-          <button type="button" onClick={close} disabled={integrationBusy} className="neu-btn-primary !h-[38px]">关闭</button>
+        step === 2 ? (
+          <>
+            <button type="button" onClick={() => setStep(1)} disabled={integrationBusy} className="neu-btn-soft">上一步</button>
+            <button type="button" onClick={close} disabled={integrationBusy} className="neu-btn-primary !h-[38px]">关闭</button>
+          </>
         ) : phase === "confirm" || phase === "publishing" ? (
           <>
             <button type="button" onClick={close} disabled={phase === "publishing"} className="neu-btn-soft">返回</button>
+            {phase === "confirm" && (
+              <button type="button" onClick={goStep2} className="neu-btn-soft">下一步 · 对接信息</button>
+            )}
             <button type="button" onClick={() => void publish()} disabled={phase === "publishing" || !check} className="neu-btn-primary !h-[38px]">
               {phase === "publishing" ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
               {incompleteCount > 0 ? "确认发布" : "发布"}
@@ -112,7 +125,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
             {profile === "SHUILI" && (
               <button type="button" onClick={exportShuili} className="neu-btn-soft">导出 Excel</button>
             )}
-            <button type="button" onClick={onIntegrationTab} className="neu-btn-soft">对接信息</button>
+            <button type="button" onClick={goStep2} className="neu-btn-soft">下一步 · 对接信息</button>
             <button type="button" onClick={close} className="neu-btn-primary !h-[38px]">完成</button>
           </>
         ) : (
@@ -120,12 +133,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
         )
       }
     >
-      <div className="neu-tab-bar mb-3">
-        <button type="button" className={`neu-tab ${tab === "publish" ? "is-active" : ""}`} onClick={() => setTab("publish")}>发布数据</button>
-        <button type="button" className={`neu-tab ${tab === "integration" ? "is-active" : ""}`} onClick={onIntegrationTab}>对接信息</button>
-      </div>
-
-      {tab === "publish" && (
+      {step === 1 && (
         phase === "checking" ? (
           <div className="flex min-h-[160px] items-center justify-center gap-3 text-sm text-[color:var(--muted-foreground)]">
             <Loader2 size={18} className="animate-spin" /> 正在检查
@@ -194,8 +202,8 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
           </div>
         )
       )}
-      {/* 对接信息页签首次打开后保持挂载：来回切换不丢刚生成、只显示一次的 AppSecret */}
-      <div className={tab === "integration" ? "" : "hidden"}>
+      {/* 对接信息步骤首次进入后保持挂载：来回切步骤不丢刚生成、只显示一次的 AppSecret */}
+      <div className={step === 2 ? "" : "hidden"}>
         {integrationMounted && <SasacIntegrationPanel companyId={companyId} profile={profile} onBusyChange={setIntegrationBusy} />}
       </div>
     </Modal>
