@@ -16,41 +16,107 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { CATEGORY_COLOR, CATEGORY_LABEL, STAGE_LABEL, isPassFailCategory } from '@water-erp/shared';
+import { CATEGORY_COLOR, CATEGORY_LABEL, STAGE_LABEL, isPassFailCategory, type ScoringStandardSnapshot } from '@water-erp/shared';
 import { type BidProjectRef, type BidScoreItem, type ScoreCategory } from '@/lib/api/bid';
+import { generateScoringStandard } from '@/lib/api/scoring-standard';
 import type { ProjectManagementAttachment, ProjectManagementItem } from '@/lib/types/project-management';
+import { userFacingMessage } from '@water-erp/client';
 import { Modal, TableSkeleton, NeuSelect } from '@/components/workbench';
 import { ScorePointsEditor } from './score-points-editor';
 import { SaveTemplateDialog } from './save-template-dialog';
 import { TemplateLibraryDialog } from './template-library-dialog';
 import { BulkExtractReviewDialog } from './bulk-extract-review-dialog';
 import { ExtractSourcePickerDialog } from './extract-source-picker-dialog';
-import { ZERO_MAX_SCORE_MSG, useLiveScoreStandard } from './use-score-standard';
+import { ScoringAiPreviewDialog } from './scoring-ai-preview-dialog';
+import { ZERO_MAX_SCORE_MSG, useLiveScoreStandard, useLocalScoreStandard, type ScoreStandardController } from './use-score-standard';
 
 const CATEGORY_OPTIONS: ScoreCategory[] = ['QUALIFICATION', 'RESPONSIVE', 'BUSINESS', 'TECHNICAL', 'PRICE'];
 const inputCls = 'workbench-input';
 
-type Props = {
+/** AI 结构化生成的入参上下文（一体化 spec §5；形状即 generateScoringStandard 载荷）。
+ *  documentType 由挂载方保证落在后端四评分必填类型内（视图不判类型）；不传即不显示「AI 生成标准」入口。 */
+export interface ScoringAiContext {
+  documentType: string;
+  projectName?: string;
+  procurementMethod?: string;
+  procurementDemand?: string;
+}
+
+type Variant = 'standalone' | 'embedded';
+type ExtractSource = { attachmentId: string; fileName: string; isOfficial?: boolean } | null;
+
+export type LiveEditorProps = {
   project: ProjectManagementItem;
   round?: number;
   bidProject?: BidProjectRef | null;
   onChanged?: () => void;
-  variant?: 'standalone' | 'embedded';
+  variant?: Variant;
   /** 提取源（2026-09-26 双入口分流）：
    *  - 显式对象 = 03 完成向导 Step2：固定提取正式盖章版采购文件（OCR，isOfficial=true）
    *  - undefined = 「评分标准」按钮面板：自动——唯一文件直用；多文件弹选择器由用户指定，
    *    选过一次后面板内后续提取（含逐项）沿用同一源 */
-  extractSource?: { attachmentId: string; fileName: string; isOfficial?: boolean } | null;
+  extractSource?: ExtractSource;
   /** 该轮「采购文件」步骤附件（extractSource 未定时作提取源候选） */
   tenderCandidates?: ProjectManagementAttachment[];
   /** U1（2026-11-23）：查看模式——步骤已完成后的只读回看入口用。与阶段锁同一门控（locked 合成），
    *  但锁定提示语义不同（查看模式 vs 已开标锁定）；且不走 ensureBidProject 兜底（防查看动作
    *  凭空建 SUBMIT 幽灵 BP——无 BP 场景由外层卡片拦截不渲染本编辑器）。 */
   viewOnly?: boolean;
+  /** AI 生成上下文（一体化 spec Task 7）：传入才显示「AI 生成标准」，采纳走 bid API */
+  aiContext?: ScoringAiContext;
 };
 
-export function ScoreStandardEditor({ project, round, bidProject, onChanged, variant = 'standalone', extractSource, tenderCandidates, viewOnly }: Props) {
+/** local 形态（全局台，一体化 spec §3.3）：受控于草稿快照 value/onChange，其余与 live 同一视图。 */
+export type LocalEditorProps = {
+  value: ScoringStandardSnapshot | null | undefined;
+  onChange: (next: ScoringStandardSnapshot | undefined) => void;
+  viewOnly?: boolean;
+  variant?: Variant;
+  /** AI 生成上下文：传入才显示「AI 生成标准」，采纳经 onChange 回写草稿 */
+  aiContext?: ScoringAiContext;
+  /** 任一写操作后回调（草稿回写本身走 onChange） */
+  onChanged?: () => void;
+};
+
+/** live 入口（03 面板 / 项目弹窗）：props 签名与抽取前一致，内部拆为 hook + 视图。 */
+export function ScoreStandardEditor({ project, round, bidProject, onChanged, variant = 'standalone', extractSource, tenderCandidates, viewOnly, aiContext }: LiveEditorProps) {
   const c = useLiveScoreStandard({ project, round, bidProject, viewOnly, onChanged, extractSource, tenderCandidates });
+  // 表单态（新增行/编辑态）随项目/轮次/BP 身份或阶段变化收起——与数据层载入 effect 同依赖，
+  // 保证重置与载入在同一提交的被动 effect 批内落地（晚一帧会先画出旧表单态再收起）
+  const formResetKey = `${project.id}|${round ?? ''}|${bidProject?.id ?? ''}|${bidProject?.stage ?? ''}`;
+  return (
+    <ScoreStandardEditorView
+      controller={c}
+      formResetKey={formResetKey}
+      variant={variant}
+      viewOnly={viewOnly}
+      extractSource={extractSource}
+      tenderCandidates={tenderCandidates}
+      aiContext={aiContext}
+    />
+  );
+}
+
+/** local 入口（全局台）：内部 local hook + 同一视图。 */
+export function ScoreStandardLocalEditor({ value, onChange, viewOnly, variant, aiContext, onChanged }: LocalEditorProps) {
+  const c = useLocalScoreStandard({ value, onChange, viewOnly, onChanged });
+  return <ScoreStandardEditorView controller={c} variant={variant} viewOnly={viewOnly} aiContext={aiContext} />;
+}
+
+type ViewProps = {
+  controller: ScoreStandardController;
+  /** 变化即收起表单态（live 传项目/轮次/BP 身份与阶段的编码；local 受控于草稿不需要） */
+  formResetKey?: string;
+  variant?: Variant;
+  viewOnly?: boolean;
+  extractSource?: ExtractSource;
+  tenderCandidates?: ProjectManagementAttachment[];
+  aiContext?: ScoringAiContext;
+};
+
+/** 视图主体（一体化 spec §4.3）：数据与动作全部由 controller 注入，不直连 bid API；
+ *  live / local 两入口挂同一视图。 */
+export function ScoreStandardEditorView({ controller: c, formResetKey, variant = 'standalone', viewOnly, extractSource, tenderCandidates, aiContext }: ViewProps) {
   const {
     items, bpId, stage, validatedAt, loading, locked, tplDims, showSourcePicker, bulkGroups, sourceLabel, extractingAll,
     pickedSource, scoredTotal, passFailCount, sumOk, pointsIncompleteCount, gateWarnText,
@@ -63,18 +129,19 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [showSaveTpl, setShowSaveTpl] = useState(false);
   const [showLib, setShowLib] = useState(false);
+  // AI 生成（一体化 spec §5）：生成→预览弹窗→确认后经 controller 采纳；aiGenerating 覆盖生成与写入两段
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiSnapshot, setAiSnapshot] = useState<ScoringStandardSnapshot | null>(null);
 
-  // 与 useLiveScoreStandard 的载入 effect 同依赖（项目/轮次/BP id/BP stage）：载入即收起新增行与编辑态。
-  // 两处 setState 属表单态故留在视图；两 effect 在同一提交的被动 effect 批内先后执行，重置与载入同时落地。
+  // 两处 setState 属表单态故留在视图（数据层载入 effect 与之同依赖）。
   /* eslint-disable react-hooks/set-state-in-effect -- 弹窗打开加载 / 关闭重置，符合模态惯例 */
   useEffect(() => {
     setShowAdd(false);
     setEditingId(null);
-  }, [project.id, round, bidProject?.id, bidProject?.stage]);
+  }, [formResetKey]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const handleCreate = async () => {
-    if (!bpId) return;
     if (!draft.name.trim()) {
       toast.error('请填写评分项名称');
       return;
@@ -96,7 +163,6 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
   };
 
   const handleSaveEdit = async (id: string) => {
-    if (!bpId) return;
     if (!editDraft.name.trim()) {
       toast.error('请填写评分项名称');
       return;
@@ -112,9 +178,36 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
   };
 
   const confirmDelete = async () => {
-    if (!bpId || !deleteConfirm) return;
+    if (!deleteConfirm) return;
     await c.deleteItem(deleteConfirm.id);
     setDeleteConfirm(null);
+  };
+
+  const handleAiGenerate = async () => {
+    if (!aiContext) return;
+    setAiGenerating(true);
+    try {
+      const snap = await generateScoringStandard(aiContext);
+      setAiSnapshot(snap);
+    } catch (e) {
+      toast.error(userFacingMessage(e, 'AI 生成失败，请稍后重试'));
+    } finally {
+      setAiGenerating(false);
+    }
+  };
+
+  const handleAiConfirm = async () => {
+    if (!aiSnapshot) return;
+    setAiGenerating(true);
+    try {
+      const { created, skipped } = await c.applyAiSnapshot(aiSnapshot);
+      setAiSnapshot(null);
+      toast.success(skipped.length ? `已写入 ${created} 项；同名跳过：${skipped.join('、')}` : `已写入 ${created} 项评分标准`);
+    } catch (e) {
+      toast.error(userFacingMessage(e, '写入失败，请重试'));
+    } finally {
+      setAiGenerating(false);
+    }
   };
 
   const CategoryBadge = ({ category }: { category: string }) => {
@@ -133,14 +226,22 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       {/* 左侧：模板与提取（viewOnly 全隐藏——应用模板是写操作，存为模板对纯查看属噪音） */}
       <div className="flex flex-wrap items-center gap-2">
-        {!viewOnly && items.length > 0 && (
+        {/* 模板库两入口绑定 BidProject（存/应用均走 bid API）——local 无 BP 不挂载弹窗，按钮同步不出现 */}
+        {!viewOnly && !!bpId && items.length > 0 && (
           <button onClick={() => setShowSaveTpl(true)} className="neu-btn-xs gap-1.5">
             <Save size={13} />存为模板
           </button>
         )}
-        {!viewOnly && (
+        {!viewOnly && !!bpId && (
           <button onClick={() => setShowLib(true)} className="neu-btn-xs gap-1.5">
             <FileSpreadsheet size={13} />应用模板
+          </button>
+        )}
+        {/* AI 生成标准（一体化 spec §5）：挂载方给了 aiContext 才出现，与模板库、OCR 提取并列为三入口 */}
+        {aiContext && !locked && (
+          <button onClick={handleAiGenerate} disabled={aiGenerating} className="neu-btn-xs gap-1.5 is-info">
+            <Sparkles size={13} />
+            {aiGenerating ? '生成中…' : 'AI 生成标准'}
           </button>
         )}
         {/* 无提取源（既无显式 extractSource 也无「采购文件」附件）时整个入口收起——原先点了只会 toast「采购文件未就绪」 */}
@@ -243,7 +344,10 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
           <div className="py-14 text-center">
             <p className="text-sm text-[var(--muted-foreground)]/70">该项目尚未编制评分标准。</p>
             <p className="mt-1 text-xs text-[var(--muted-foreground)]/50">
-              评分项是评标的前置条件——无评分项则专家无法打分。请点击「应用模板」选用标准模板，或手动新增。
+              评分项是评标的前置条件——无评分项则专家无法打分。
+              {/* 模板库绑定 BidProject；local 无 BP 时只留手动/AI 两条路 */}
+              {bpId ? '请点击「应用模板」选用标准模板，或手动新增。' : '请手动新增评分项。'}
+              {aiContext && !locked ? '也可点击上方「AI 生成标准」按项目信息自动产出。' : ''}
             </p>
           </div>
         ) : (
@@ -281,9 +385,9 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
                             onChange={(e) => setEditDraft((d) => ({ ...d, category: e.target.value as ScoreCategory }))}
                             className="w-full"
                           >
-                            {CATEGORY_OPTIONS.map((c) => (
-                              <option key={c} value={c}>
-                                {CATEGORY_LABEL[c]}
+                            {CATEGORY_OPTIONS.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {CATEGORY_LABEL[cat]}
                               </option>
                             ))}
                           </NeuSelect>
@@ -372,17 +476,19 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
                         </div>
                       </td>
                     </tr>
-                    {open && !isEdit && bpId && (
+                    {/* 展开行得分点面板：live 需已关联 BP，local 由 localPointOps 提供写路径（二者其一才挂载） */}
+                    {open && !isEdit && (!!bpId || !!c.localPointOps) && (
                       <tr className="bg-[oklch(0.985_0.003_265)]">
                         <td colSpan={5} className="px-4 pb-4 pt-1">
                           <ScorePointsEditor
-                            projectId={bpId}
+                            projectId={bpId ?? undefined}
                             item={it}
                             points={points}
                             onChanged={c.reloadItems}
                             locked={locked}
                             extractSource={extractSource ?? pickedSource}
                             resolveSource={c.resolveSourceForItem}
+                            pointOps={c.localPointOps}
                           />
                         </td>
                       </tr>
@@ -401,9 +507,9 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
                       onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value as ScoreCategory }))}
                       className="w-full"
                     >
-                      {CATEGORY_OPTIONS.map((c) => (
-                        <option key={c} value={c}>
-                          {CATEGORY_LABEL[c]}
+                      {CATEGORY_OPTIONS.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {CATEGORY_LABEL[cat]}
                         </option>
                       ))}
                     </NeuSelect>
@@ -509,6 +615,16 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
           确定要删除评分项「{deleteConfirm?.name}」吗？此操作不可撤销。
         </p>
       </Modal>
+
+      {/* AI 生成结果预览确认（一体化 spec §5「预览确认后写入」）；写入中不可关 */}
+      {aiSnapshot && (
+        <ScoringAiPreviewDialog
+          snapshot={aiSnapshot}
+          applying={aiGenerating}
+          onConfirm={handleAiConfirm}
+          onClose={() => { if (!aiGenerating) setAiSnapshot(null); }}
+        />
+      )}
 
       {bpId && (
         <SaveTemplateDialog

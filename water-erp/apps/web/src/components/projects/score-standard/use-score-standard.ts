@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { isPassFailCategory } from '@water-erp/shared';
+import {
+  validateScoringSnapshot,
+  type ScoringSnapshotItem,
+  type ScoringStandardSnapshot,
+} from '@water-erp/shared';
 import {
   batchCreateScorePoints,
   updatePriceConfig,
@@ -16,9 +20,11 @@ import {
   updateScoreItem,
   type BidProjectRef,
   type BidScoreItem,
+  type BidScorePoint,
   type ScoreCategory,
 } from '@/lib/api/bid';
 import type { ProjectManagementAttachment, ProjectManagementItem } from '@/lib/types/project-management';
+import { snapshotToViewItems, viewItemsToSnapshot } from '@/lib/tender-write/scoring-snapshot';
 import type { EditableGroup } from './bulk-extract-review-dialog';
 import { userFacingMessage } from '@water-erp/client';
 
@@ -33,7 +39,46 @@ export interface ScoreItemInput {
   evidenceHint?: string;
 }
 
-/** 评分标准编辑器的数据层契约（一体化 spec Task 6）：live（已关联 BidProject）与 local（全局台草稿）
+/** local 模式得分点写操作（一体化 spec Task 7）：签名对齐 bid API 的 create/update/deleteScorePoint
+ *  去掉 bpId 前参——视图展开行把它与 projectId 二选一传给 ScorePointsEditor。 */
+export interface LocalPointOps {
+  create(itemId: string, data: { name: string; fullScore: number; evidenceHint?: string; objective?: boolean }): Promise<BidScorePoint>;
+  update(itemId: string, pointId: string, data: { name?: string; fullScore?: number; evidenceHint?: string; objective?: boolean }): Promise<BidScorePoint>;
+  remove(itemId: string, pointId: string): Promise<void>;
+}
+
+/** 活合计与两条硬闸的派生指标（live/local 共用纯函数；工具行 chip 与校验预检同口径）。 */
+export function computeDerived(items: BidScoreItem[]) {
+  const scoredTotal = items.filter((i) => Number(i.maxScore) > 0).reduce((s, i) => s + Number(i.maxScore), 0);
+  // 活合计（P1-1/P1-2，2026-09-28：原摘要条 + 底部合计条合并入工具行；Σ 与得分点完整性
+  // 是 SCORE_STANDARD_REQUIRED / 启动评标 G9 硬闸口径，不达标就地显差额/缺项）
+  const passFailCount = items.length - items.filter((i) => Number(i.maxScore) > 0).length;
+  const sumOk = scoredTotal === 100;
+  const sumDiff = 100 - scoredTotal;
+  // 得分点未配满（2026-09-28 与后端 POINTS_SUM_BELOW_MAX 同口径）：无得分点，或 ΣfullScore ≠ 项满分
+  // （容差 0.05）——差额未分配时有效满分 <100，Σ=100 的表象下校验也必须拦
+  const pointsIncomplete = items.filter((i) => {
+    if (!(Number(i.maxScore) > 0)) return false;
+    const pts = i.points ?? [];
+    if (pts.length === 0) return true;
+    const s = pts.reduce((acc, p) => acc + Number(p.fullScore), 0);
+    return Math.abs(s - Number(i.maxScore)) > 0.05;
+  });
+  const pointsIncompleteCount = pointsIncomplete.length;
+  // 得分点合计（打分类 Σpoints——「有效满分」）：Σ=100 但配不满时，100 只是申报值，
+  // 实际可得 = Σpoints（chip 自解释用：100/100 与「未配满」并列不再像矛盾）
+  const pointsTotal = items
+    .filter((i) => Number(i.maxScore) > 0)
+    .reduce((s, i) => s + (i.points ?? []).reduce((a, p) => a + Number(p.fullScore), 0), 0);
+  const gateWarnText = !sumOk
+    ? (sumDiff > 0 ? `差 ${sumDiff} 分` : `超 ${-sumDiff} 分`)
+    : pointsIncompleteCount > 0
+      ? `得分点合计 ${pointsTotal}/100（${pointsIncompleteCount} 项未配满）`
+      : null;
+  return { scoredTotal, passFailCount, sumOk, sumDiff, pointsIncomplete, pointsIncompleteCount, pointsTotal, gateWarnText };
+}
+
+/** 评分标准编辑器的数据层契约（一体化 spec Task 6/7）：live（已关联 BidProject）与 local（全局台草稿）
  *  两实现同接口，视图 `score-standard-editor.tsx` 只消费本接口、不直连 bid API。 */
 export interface ScoreStandardController {
   bpId: string | null;
@@ -73,6 +118,10 @@ export interface ScoreStandardController {
   closeSourcePicker(): void;
   pickSource(source: { attachmentId: string; fileName: string }): void;
   resolveSourceForItem(): Promise<{ attachmentId: string; fileName: string } | null>;
+  /** AI 生成结果采纳（预览确认后调用，一体化 spec §5）：与现有评分项同名的跳过，其余逐项写入 */
+  applyAiSnapshot(snapshot: ScoringStandardSnapshot): Promise<{ created: number; skipped: string[] }>;
+  /** local 模式得分点写操作；live 恒 undefined（展开行走 bid API） */
+  localPointOps?: LocalPointOps;
 }
 
 /** live 实现：评分标准挂在已关联的 BidProject 上，读写直连 bid API。
@@ -142,38 +191,7 @@ export function useLiveScoreStandard(opts: {
   // 开标（OPENING）后锁定；校验不锁定——通过后开标前仍可修改（修改即作废校验标记，需重新校验）。
   // viewOnly（U1，2026-11-23）与阶段锁同一门控——查看模式下全部写入口（增删改/校验/模板/AI 提取）收起。
   const locked = viewOnly || stage === 'OPENING' || stage === 'EVALUATING' || stage === 'ARCHIVED';
-  const scoredTotal = useMemo(
-    () => items.filter((i) => Number(i.maxScore) > 0).reduce((s, i) => s + Number(i.maxScore), 0),
-    [items],
-  );
-  // 活合计（P1-1/P1-2，2026-09-28：原摘要条 + 底部合计条合并入工具行；Σ 与得分点完整性
-  // 是 SCORE_STANDARD_REQUIRED / 启动评标 G9 硬闸口径，不达标就地显差额/缺项）
-  const passFailCount = items.length - items.filter((i) => Number(i.maxScore) > 0).length;
-  const sumOk = scoredTotal === 100;
-  const sumDiff = 100 - scoredTotal;
-  // 得分点未配满（2026-09-28 与后端 POINTS_SUM_BELOW_MAX 同口径）：无得分点，或 ΣfullScore ≠ 项满分
-  // （容差 0.05）——差额未分配时有效满分 <100，Σ=100 的表象下校验也必须拦
-  const pointsIncomplete = items.filter((i) => {
-    if (!(Number(i.maxScore) > 0)) return false;
-    const pts = i.points ?? [];
-    if (pts.length === 0) return true;
-    const s = pts.reduce((acc, p) => acc + Number(p.fullScore), 0);
-    return Math.abs(s - Number(i.maxScore)) > 0.05;
-  });
-  const pointsIncompleteCount = pointsIncomplete.length;
-  // 得分点合计（打分类 Σpoints——「有效满分」）：Σ=100 但配不满时，100 只是申报值，
-  // 实际可得 = Σpoints（chip 自解释用：100/100 与「未配满」并列不再像矛盾）
-  const pointsTotal = useMemo(
-    () => items
-      .filter((i) => Number(i.maxScore) > 0)
-      .reduce((s, i) => s + (i.points ?? []).reduce((a, p) => a + Number(p.fullScore), 0), 0),
-    [items],
-  );
-  const gateWarnText = !sumOk
-    ? (sumDiff > 0 ? `差 ${sumDiff} 分` : `超 ${-sumDiff} 分`)
-    : pointsIncompleteCount > 0
-      ? `得分点合计 ${pointsTotal}/100（${pointsIncompleteCount} 项未配满）`
-      : null;
+  const derived = useMemo(() => computeDerived(items), [items]);
   // 有无可提取的源（显式 extractSource 或「采购文件」步骤有附件）——无源时「AI 全部提取」入口收起
   const extractCapability = !!(extractSource || (tenderCandidates?.length ?? 0) > 0);
 
@@ -195,20 +213,11 @@ export function useLiveScoreStandard(opts: {
    *  完整性校验并盖时间戳，纯前端语义调整，零后端改动；校验非破坏性，无需确认框）。 */
   const handleValidate = async () => {
     if (!bpId) return;
-    // N10：打分类 0 满分「空项」不得通过校验（英雄项目「法」）
-    const zeroMaxScored = items.find((i) => !isPassFailCategory(i.category) && Number(i.maxScore) <= 0);
-    if (zeroMaxScored) {
-      toast.error(ZERO_MAX_SCORE_MSG(zeroMaxScored.name));
-      return;
-    }
-    const scoredSum = items.filter((i) => Number(i.maxScore) > 0).reduce((s, i) => s + Number(i.maxScore), 0);
-    if (scoredSum !== 100 || pointsIncompleteCount > 0) {
-      // 未配满明细点名前两项（与后端 POINTS_SUM_BELOW_MAX/EXCEEDS 同口径）
-      const detail = pointsIncomplete.slice(0, 2).map((i) => {
-        const s = (i.points ?? []).reduce((acc, p) => acc + Number(p.fullScore), 0);
-        return `「${i.name}」${(i.points ?? []).length === 0 ? '无得分点' : `得分点合计 ${s}/${i.maxScore}`}`;
-      }).join('、');
-      toast.error(`校验未通过:打分项满分合计须=100(当前 ${scoredSum}),且每个打分项的得分点须配满${detail ? `（${detail}）` : ''}`);
+    // 前置预检（一体化 spec Task 7）：改用 shared validateScoringSnapshot——三条规则与后端
+    // ScoreStandardValidator 同口径同文案（N10 打分类 0 满分含在 SCORE_ITEM_ZERO_MAX 内）
+    const verdict = validateScoringSnapshot(viewItemsToSnapshot(items));
+    if (!verdict.ok) {
+      toast.error(verdict.problems[0].message);
       return;
     }
     try {
@@ -398,6 +407,42 @@ export function useLiveScoreStandard(opts: {
     onChanged?.();
   };
 
+  /** AI 生成结果采纳（预览确认后）：同名项跳过（@@unique([projectId, name]) 兜底，快照内重名亦跳），
+   *  其余逐项 createScoreItem（带细则）+ batchCreateScorePoints；中途失败也整表刷新（已写入项不丢显），
+   *  错误照常抛给调用方提示。 */
+  const applyAiSnapshot = async (snapshot: ScoringStandardSnapshot): Promise<{ created: number; skipped: string[] }> => {
+    if (!bpId) return { created: 0, skipped: [] };
+    const existing = new Set(items.map((it) => it.name.trim()));
+    const skipped: string[] = [];
+    let created = 0;
+    try {
+      for (const it of snapshot.items) {
+        const name = it.name.trim();
+        if (existing.has(name)) { skipped.push(it.name); continue; }
+        existing.add(name);
+        const item = await createScoreItem(bpId, {
+          category: it.category,
+          name,
+          maxScore: it.maxScore,
+          scoringCriteria: it.scoringCriteria,
+          evidenceHint: it.evidenceHint,
+        });
+        if (it.points?.length) {
+          await batchCreateScorePoints(bpId, item.id, it.points.map((p) => ({
+            name: p.name,
+            fullScore: p.fullScore,
+            evidenceHint: p.evidenceHint,
+            objective: p.objective !== false,
+          })));
+        }
+        created++;
+      }
+    } finally {
+      await reloadItems();
+    }
+    return { created, skipped };
+  };
+
   const closeSourcePicker = () => {
     setShowSourcePicker(false);
     if (pickerForRef.current === 'item') {
@@ -427,14 +472,7 @@ export function useLiveScoreStandard(opts: {
     loading,
     items,
     locked,
-    scoredTotal,
-    passFailCount,
-    sumOk,
-    sumDiff,
-    pointsIncomplete,
-    pointsIncompleteCount,
-    pointsTotal,
-    gateWarnText,
+    ...derived,
     tplDims,
     extractCapability,
     extractingAll,
@@ -454,5 +492,152 @@ export function useLiveScoreStandard(opts: {
     closeSourcePicker,
     pickSource,
     resolveSourceForItem,
+    applyAiSnapshot,
+  };
+}
+
+/** local 实现（全局台，一体化 spec §3.3）：同接口纯前端态——受控于挂载方的草稿快照（value/onChange），
+ *  视图行用合成 id 方言（snapshotToViewItems，commit 后按序号重编、不落库），任何变更经
+ *  viewItemsToSnapshot 回写草稿。bpId=null/stage=''/validatedAt=null：模板库、OCR 提取、提取源
+ *  选择器等 BidProject 绑定能力一律惰性（视图据此不挂载对应弹窗）。 */
+export function useLocalScoreStandard(opts: {
+  value: ScoringStandardSnapshot | null | undefined;
+  onChange: (next: ScoringStandardSnapshot | undefined) => void;
+  viewOnly?: boolean;
+  onChanged?: () => void;
+}): ScoreStandardController {
+  const { value, onChange, viewOnly, onChanged } = opts;
+  const items = useMemo(() => snapshotToViewItems(value), [value]);
+  const locked = !!viewOnly;
+  const commit = useCallback(
+    (nextItems: BidScoreItem[]) => {
+      onChange(viewItemsToSnapshot(nextItems));
+      onChanged?.();
+    },
+    [onChange, onChanged],
+  );
+  const derived = useMemo(() => computeDerived(items), [items]);
+
+  // 合成 id 只在一次操作内有效（commit 后即被快照桥按序号重编）；单调计数防同一拍内撞 key
+  const localIdRef = useRef(0);
+  const nextLocalId = (prefix: string) => `${prefix}-${++localIdRef.current}`;
+
+  const localPointOps: LocalPointOps = {
+    // 签名对齐 bid API（去掉 bpId 前参）：按 itemId 在 items 树上定位后 commit
+    create: async (itemId, data) => {
+      const target = items.find((it) => it.id === itemId);
+      if (!target) throw new Error('评分项不存在，请刷新后重试');
+      const created: BidScorePoint = {
+        id: nextLocalId('local-p'),
+        scoreItemId: itemId,
+        name: data.name,
+        fullScore: String(data.fullScore ?? 0),
+        seq: (target.points ?? []).length,
+        evidenceHint: data.evidenceHint ?? null,
+        objective: data.objective !== false,
+        createdAt: '',
+      };
+      commit(items.map((it) => (it.id === itemId ? { ...it, points: [...(it.points ?? []), created] } : it)));
+      return created;
+    },
+    update: async (itemId, pointId, data) => {
+      const current = items.find((it) => it.id === itemId)?.points?.find((p) => p.id === pointId);
+      if (!current) throw new Error('得分点不存在，请刷新后重试');
+      const next: BidScorePoint = {
+        ...current,
+        ...data,
+        fullScore: data.fullScore !== undefined ? String(data.fullScore) : current.fullScore,
+      };
+      commit(items.map((it) => (it.id === itemId
+        ? { ...it, points: (it.points ?? []).map((p) => (p.id === pointId ? next : p)) }
+        : it)));
+      return next;
+    },
+    remove: async (itemId, pointId) => {
+      commit(items.map((it) => (it.id === itemId ? { ...it, points: (it.points ?? []).filter((p) => p.id !== pointId) } : it)));
+    },
+  };
+
+  return {
+    bpId: null,
+    stage: '',
+    validatedAt: null,
+    loading: false,
+    items,
+    locked,
+    ...derived,
+    tplDims: { procurementMethod: '', projectCategory: '' },
+    extractCapability: false,
+    extractingAll: false,
+    bulkGroups: null,
+    pickedSource: null,
+    sourceLabel: null,
+    showSourcePicker: false,
+    reloadItems: async () => {
+      /* 受控态无远端可刷：父级 onChange 回写即重渲染 */
+    },
+    handleValidate: async () => {
+      // local 预检（一体化 spec §4.2）：shared 校验器与后端同口径同文案，只提示不落库
+      const verdict = validateScoringSnapshot(value);
+      if (verdict.ok) toast.success('评分标准校验通过');
+      else toast.error(verdict.problems[0].message);
+    },
+    createItem: async (input) => {
+      const created: BidScoreItem = {
+        id: nextLocalId('local-item'),
+        projectId: 'local',
+        category: input.category,
+        name: input.name,
+        maxScore: String(input.maxScore),
+        scoringCriteria: input.scoringCriteria ?? null,
+        evidenceHint: input.evidenceHint ?? null,
+        criteriaSource: 'manual',
+        points: [],
+        createdAt: '',
+      };
+      commit([...items, created]);
+      toast.success('评分项已新增');
+      return true;
+    },
+    saveItemEdit: async (id, input) => {
+      commit(items.map((it) => (it.id === id ? { ...it, ...input, maxScore: String(input.maxScore) } : it)));
+      toast.success('已保存');
+      return true;
+    },
+    deleteItem: async (id) => {
+      commit(items.filter((it) => it.id !== id));
+      toast.success('已删除');
+      return true;
+    },
+    handleBulkExtract: async () => {
+      /* local 无提取源，视图不挂载入口 */
+    },
+    handleBulkImport: async () => {
+      /* 同上 */
+    },
+    closeBulkReview: () => {},
+    applyTemplateResult: (updated) => {
+      // 接口补齐：与模板库合并规则同口径——同名跳过、其余追加后回写草稿
+      // （当前视图仅在 live 挂载模板库弹窗，local 不会触发）
+      const existing = new Set(items.map((it) => it.name.trim()));
+      const merged = updated.filter((it) => !existing.has(it.name.trim()));
+      if (merged.length) commit([...items, ...merged]);
+    },
+    closeSourcePicker: () => {},
+    pickSource: () => {},
+    resolveSourceForItem: async () => null,
+    applyAiSnapshot: async (snapshot) => {
+      const existing = new Set(items.map((it) => it.name.trim()));
+      const accepted: ScoringSnapshotItem[] = [];
+      const skipped: string[] = [];
+      for (const it of snapshot.items) {
+        if (existing.has(it.name.trim())) { skipped.push(it.name); continue; }
+        existing.add(it.name.trim());
+        accepted.push(it);
+      }
+      if (accepted.length) commit([...items, ...snapshotToViewItems({ items: accepted })]);
+      return { created: accepted.length, skipped };
+    },
+    localPointOps,
   };
 }
