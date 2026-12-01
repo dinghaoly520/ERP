@@ -19,10 +19,13 @@ import { ReportGeneratorService } from '../services/report-generator.service';
 import { DocxGeneratorService } from '../services/docx-generator.service';
 import { RequirementMatcherService } from '../services/requirement-matcher.service';
 import { minioClient, MINIO_BUCKET, ensureBucket } from '../../upload/minio.client';
-import { AiBidderStatus } from '@prisma/client';
+import { AiBidderStatus, Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
 import { QUEUE_NAMES } from './queue.module';
 import { processFile } from '../utils/file-processor';
+import { UsageSnapshot, createUsageAccumulator, mergeStageUsage } from '../utils/usage-accumulator';
+import { failureReasonFor } from '../utils/failure-reason';
+import { MAX_INPUT_TOKENS, estimateInputTokens } from '../utils/token-budget';
 import { neutralizeRecommendationText } from '../utils/neutralize';
 import { resolveQualification } from '../utils/qualification';
 import { buildStandardFileName } from '@water-erp/shared';
@@ -30,6 +33,28 @@ import { buildStandardFileName } from '@water-erp/shared';
 interface BidderJobData {
   bidderResultId: string;
   taskId: string;
+}
+
+/** 投标行上按阶段记用量的两个阶段名 */
+const KEY_INFO_USAGE_STAGE = 'keyInfoExtraction';
+const MATCH_USAGE_STAGE = 'requirementMatching';
+/** 标书正文超窗时的结论：确定的（不是某一步没跑完），所以不带阶段 */
+const BIDDER_TOO_LARGE_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+
+/**
+ * 把各阶段的用量快照并到投标行既有的 llmUsage 上，返回可直接写入的 JSON 值。
+ * 一次应答都没拿到的阶段不写（那一格的旧值不动）；各阶段都没有 → 返回 undefined（不写这一列）。
+ */
+function mergeBidderUsage(
+  existing: unknown,
+  stages: Array<[string, UsageSnapshot]>,
+): Prisma.InputJsonValue | undefined {
+  let merged: Record<string, unknown> | null = null;
+  for (const [stage, snapshot] of stages) {
+    if (snapshot.calls === 0) continue;
+    merged = mergeStageUsage(merged ?? existing, stage, snapshot);
+  }
+  return (merged ?? undefined) as Prisma.InputJsonValue | undefined;
 }
 
 // concurrency 默认 2（AI_BID_WORKER_CONCURRENCY 可调）— DeepSeek + rapid OCR 并行；lockDuration 10min 容忍 LLM/OCR 慢
@@ -63,6 +88,12 @@ export class BidderProcessor extends WorkerHost {
     const { bidderResultId, taskId } = job.data;
     this.logger.log(`Processing bidderResult ${bidderResultId} for task ${taskId}`);
 
+    // 失败时写进投标行的原因按阶段组织：读取标书文件 → 提取标书关键信息 → 评分与报告
+    // （条款比对的单批失败本来就被吞掉，不单独成阶段）
+    let stage = '读取标书文件';
+    let bidderRow: { llmUsage: unknown } | null = null;
+    const keyInfoAcc = createUsageAccumulator();
+    const matchAcc = createUsageAccumulator();
     try {
       const bidderResult = await this.prisma.aiBidderResult.findUnique({
         where: { id: bidderResultId },
@@ -74,6 +105,7 @@ export class BidderProcessor extends WorkerHost {
       if (!bidderResult) {
         throw new Error(`投标分析结果不存在或已被删除（id：${bidderResultId}）`);
       }
+      bidderRow = bidderResult;
 
       const bidSupplierId = bidderResult.bidSupplierId;
       const task = bidderResult.task;
@@ -124,6 +156,21 @@ export class BidderProcessor extends WorkerHost {
 
       await this.updateBidderStatus(bidderResultId, AiBidderStatus.OCR_COMPLETED);
 
+      // 识别之后、提取之前：标书正文超窗 → 确定性跳过（FAILED + 原因），不再吃队列的 3 次重试。
+      // 关键信息提取是整份单发，超窗的标书必被模型拒收；不在这里设「识别前按文件字节预闸」（PDF 字节与文本长度无关）。
+      if (estimateInputTokens(techOcr.text) > MAX_INPUT_TOKENS) {
+        this.logger.warn(
+          `bidderResult ${bidderResultId}: 标书正文超出模型单次处理上限（估计 ${estimateInputTokens(techOcr.text)} tokens），未做本家 AI 分析`,
+        );
+        await this.updateBidderStatus(bidderResultId, AiBidderStatus.FAILED, {
+          failureReason: BIDDER_TOO_LARGE_REASON,
+        });
+        // 其余家若都已终态，任务终态要在这里流转
+        await this.checkTaskCompletion(taskId);
+        return { skipped: true, bidderResultId, reason: 'over_context' };
+      }
+
+      stage = '提取标书关键信息';
       // 2. 提取投标单位关键信息（LLM）
       await this.updateBidderStatus(bidderResultId, AiBidderStatus.EXTRACTING);
 
@@ -132,8 +179,12 @@ export class BidderProcessor extends WorkerHost {
         bidderResult.bidSupplier.supplierName,
         task.requirements as any,
         taskId,
+        { onUsage: keyInfoAcc.onUsage },
       );
 
+      const keyInfoUsage = mergeBidderUsage(bidderResult.llmUsage, [
+        [KEY_INFO_USAGE_STAGE, keyInfoAcc.snapshot()],
+      ]);
       await this.prisma.aiBidderResult.update({
         where: { id: bidderResultId },
         data: {
@@ -141,10 +192,15 @@ export class BidderProcessor extends WorkerHost {
           businessText,
           extractedInfo: extractedInfo as any,
           keyInfo: keyInfo as any,
+          ...(keyInfoUsage ? { llmUsage: keyInfoUsage } : {}),
         },
       });
+      // 后面的阶段往同一个对象上续写；提取没回报用量时沿用行上原值
+      const usageAfterKeyInfo: unknown = keyInfoUsage ?? bidderResult.llmUsage;
 
       await this.updateBidderStatus(bidderResultId, AiBidderStatus.EXTRACTED);
+
+      stage = '评分与报告';
 
       // 3. SystemData 聚合 + 双源一致性校验
       await this.updateBidderStatus(
@@ -295,6 +351,7 @@ export class BidderProcessor extends WorkerHost {
             [...techPages, ...bizPages],
             { technical: techFileId, business: bizFileId },
             taskId,
+            matchAcc.onUsage,
           );
         }
       } catch (e) {
@@ -304,9 +361,11 @@ export class BidderProcessor extends WorkerHost {
         );
       }
 
+      const finalUsage = mergeBidderUsage(usageAfterKeyInfo, [[MATCH_USAGE_STAGE, matchAcc.snapshot()]]);
       await this.prisma.aiBidderResult.update({
         where: { id: bidderResultId },
         data: {
+          ...(finalUsage ? { llmUsage: finalUsage } : {}),
           systemInfo: systemData as any,
           scoreItems: scoreResult.scoreItems as any,
           categoryTotals: scoreResult.categoryTotals as any,
@@ -344,8 +403,15 @@ export class BidderProcessor extends WorkerHost {
 
       return { success: true, bidderResultId, totalScore: scoreResult.totalScore };
     } catch (error) {
-      this.logger.error(`Failed bidderResult ${bidderResultId}: ${error}`);
-      await this.updateBidderStatus(bidderResultId, AiBidderStatus.FAILED);
+      this.logger.error(`Failed bidderResult ${bidderResultId} at stage "${stage}": ${error}`);
+      // 原始报错只进日志；写进投标行的是给人看的原因，带出错阶段。已花掉的用量一并落库
+      await this.updateBidderStatus(bidderResultId, AiBidderStatus.FAILED, {
+        failureReason: failureReasonFor(error, stage),
+        llmUsage: mergeBidderUsage(bidderRow?.llmUsage, [
+          [KEY_INFO_USAGE_STAGE, keyInfoAcc.snapshot()],
+          [MATCH_USAGE_STAGE, matchAcc.snapshot()],
+        ]),
+      });
       // 15.6: 即使失败也检查任务终态（部分失败容忍）
       await this.checkTaskCompletion(taskId);
       throw error;
@@ -579,10 +645,19 @@ export class BidderProcessor extends WorkerHost {
     }
   }
 
-  private async updateBidderStatus(bidderResultId: string, status: AiBidderStatus) {
-    await this.prisma.aiBidderResult.update({
-      where: { id: bidderResultId },
-      data: { status },
-    });
+  private async updateBidderStatus(
+    bidderResultId: string,
+    status: AiBidderStatus,
+    extra?: { failureReason?: string; llmUsage?: Prisma.InputJsonValue },
+  ) {
+    const data: Prisma.AiBidderResultUpdateInput = {
+      status,
+      // 只有 FAILED 带原因；其余状态一律清空（重试回到处理中时旧原因即清）
+      failureReason: status === AiBidderStatus.FAILED ? extra?.failureReason ?? null : null,
+    };
+    if (extra?.llmUsage) {
+      data.llmUsage = extra.llmUsage;
+    }
+    await this.prisma.aiBidderResult.update({ where: { id: bidderResultId }, data });
   }
 }

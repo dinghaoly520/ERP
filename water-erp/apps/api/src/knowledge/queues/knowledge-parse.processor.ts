@@ -92,7 +92,9 @@ export class KnowledgeParseProcessor extends WorkerHost {
         if (alive === 0) throw new KnowledgeParseCancelledError();
       };
       // strictOcr=true（2026-11-10 生产实录）：扫描件 OCR 失败/空结果必须抛错落 FAILED——
-      // 此前宽容降级返回 pdf-parse 残稀文本，被误标 READY(1 chunk)，前端永无失败提示
+      // 此前宽容降级返回 pdf-parse 残稀文本，被误标 READY(1 chunk)，前端永无失败提示。
+      // engine='local'（2026-11-30 裁定 6）：知识库解析恒走本机引擎——在线文本带 Markdown/HTML
+      // 标记且按次计费，知识库分块/检索不需要；缓存只读本机桶，绝不命中别的调用方缓存的在线结果
       const content = await this.parser.parse(buffer, file.mimeType, file.fileName, async (processed, total) => {
         // 进度回写失败不得中断解析（fire-and-forget）；processedPages 仅展示用，乱序无害
         void this.prisma.knowledgeFile
@@ -102,7 +104,7 @@ export class KnowledgeParseProcessor extends WorkerHost {
           })
           .catch(() => undefined);
         await assertAlive();
-      }, { strictOcr: true });
+      }, { strictOcr: true, engine: 'local' });
 
       // 空内容防线（2026-11-19 扫描件准入修复）：任何路径产出空文本都不得 READY
       // ——空白 docx/txt、OCR 空结果的图片等；落 FAILED 让用户可见可重试，

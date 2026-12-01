@@ -13,6 +13,8 @@
 #   - 细粒度配置面：OCR_NUM_WORKERS/OCR_INTRA_THREADS 等（线程铁律 2×3≤核预算，
 #     全量旋钮见 .env.example；compose -e 注入优先）
 #   - 文字层快速路径 + 三护栏 / health 上报生效配置
+# 2026-11-30：COPY 增加 online_ocr.py（在线识别客户端，main.py 顶层 import——漏拷则容器启动即
+#   ModuleNotFoundError；依赖 httpx 已在 requirements-prod.txt）。早于该日期构建的镜像不含此文件。
 # =============================================================================
 ARG BASE_IMAGE=python:3.10-slim
 FROM ${BASE_IMAGE}
@@ -46,7 +48,7 @@ RUN set -eux; \
         pip install --no-cache-dir --index-url ${PIP_INDEX_URL} "opendataloader-pdf[hybrid]"; \
     fi
 
-COPY main.py ocr_engine.py config_gpu.yaml ./
+COPY main.py ocr_engine.py online_ocr.py config_gpu.yaml ./
 
 # 镜像出厂默认 rapid/CPU + 8 核机 6 核预算预设；compose 覆盖层 env 优先级更高
 ENV OCR_ENGINE=rapid \

@@ -12,7 +12,11 @@ export type HealthReport = {
     db: Probe & { activeConns: number; maxConns: number; sizeBytes: number; product: string; versionRaw: string };
     redis: Probe & { usedMemoryBytes: number; clients: number; uptimeSec: number };
     minio: Probe;
-    ocr: { ok: boolean; upCount: number; total: number; replicas: Array<{ url: string; ok: boolean; latencyMs: number }> };
+    ocr: {
+      ok: boolean; upCount: number; total: number; replicas: Array<{ url: string; ok: boolean; latencyMs: number }>;
+      // 在线识别档位：旧版 OCR 服务的 health 没有这一段、探不到时也什么都不上报——所以可选
+      online?: { enabled: boolean; level: 'full' | 'degraded' | 'local'; concurrency: number };
+    };
   };
   api24h: { total: number; errors: number; errorRate: number; p95ms: number; series: Array<{ hour: string; total: number; errors: number }> };
   // label：这条路由「是哪个功能在做什么」的中文说法（后端给）；看不出是哪个功能、或后端还没升级时没有
@@ -97,4 +101,23 @@ export const analysisServiceView = (
     return !m || Date.parse(a.q.lastFinishedAt) > Date.parse(m) ? a.q.lastFinishedAt : m;
   }, null);
   return { pill, sub: lastFin ? `暂无待处理任务 · 最近完成 ${fmtAgo(lastFin)}` : '暂无待处理任务' };
+};
+
+/** OCR 识别服务瓷片的副行（2026-11-30 文案裁定）：回答「扫描件现在由谁识别」。
+ *  不写副本数——单实例下恒为 1/1、不携带信息，且与瓷片右上角的徽标重复。
+ *  并发数取自接口上报的值。够不到服务时不声称任何档位：返回 undefined——副行随后显示什么由瓷片自己决定。
+ *  服务够得到但在线没开（含旧版服务没有 online 段）时说「本机识别」。 */
+export const ocrEngineSub = (ocr: HealthReport['components']['ocr']): string | undefined => {
+  if (!ocr.ok) return undefined;
+  const online = ocr.online;
+  // 开关没开（含旧版服务没有 online 段）：在识别的是本机。开关关闭时上报的并发数只是配置值，所以先看开关
+  if (!online?.enabled) return '本机识别';
+  switch (online.level) {
+    case 'full': return `在线识别 · ${online.concurrency} 路并发`;
+    case 'degraded': return `在线识别 · 已降至 ${online.concurrency} 路并发`;
+    // 开关开着、只是此刻在线不可用——已转由本机识别
+    case 'local': return '在线识别暂不可用，已转本机识别';
+    // 前端不认识的档位值（服务端日后新增档位）：只说在线，不拼不认识的并发数
+    default: return '在线识别';
+  }
 };

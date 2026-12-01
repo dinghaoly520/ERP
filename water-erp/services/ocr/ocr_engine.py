@@ -71,7 +71,7 @@ OCR_INTRA_THREADS = _resolve_int_env(os.environ, "OCR_INTRA_THREADS", 0)
 OCR_INTER_THREADS = _resolve_int_env(os.environ, "OCR_INTER_THREADS", 0)
 MAX_SIDE = int(os.environ.get("OCR_MAX_SIDE", "3000"))
 # 挂死自愈：单页 recognize 超过该秒数（onnxruntime 死角死锁，线程无法取消），
-# watchdog 守护线程直接终止进程，交由 PM2 约 5s 自动拉起、上游 BullMQ 重试。
+# watchdog 守护线程直接终止进程，交由守护器自动拉起（dev 下是 dev-supervise 守护循环，约 5s）、上游 BullMQ 重试。
 # 把"永久挂死需人工 kill"收敛为"≤N 秒自愈"。设 OCR_WATCHDOG=0 可禁用。
 OCR_PAGE_TIMEOUT = float(os.environ.get("OCR_PAGE_TIMEOUT", "180"))
 OCR_WATCHDOG = os.environ.get("OCR_WATCHDOG", "1") != "0"
@@ -186,10 +186,10 @@ class HybridServer:
     def _resolve_hybrid_bin(name: str) -> str:
         """Resolve hybrid binary to its absolute path, falling back to bare name.
 
-        When PM2 or a systemd unit starts uvicorn directly without the venv bin
-        on PATH, subprocess.Popen cannot find the hybrid binary. Resolve it
-        relative to the current Python interpreter (which lives in the same
-        venv bin directory)."""
+        When a systemd unit or a manually run `.venv/bin/python -m uvicorn`
+        starts uvicorn without the venv bin on PATH, subprocess.Popen cannot
+        find the hybrid binary. Resolve it relative to the current Python
+        interpreter (which lives in the same venv bin directory)."""
         bin_dir = os.path.dirname(sys.executable)
         candidate = os.path.join(bin_dir, name)
         if os.path.isfile(candidate):
@@ -360,7 +360,7 @@ class OpendataloaderPdfParser:
 
     def _parallel_ocr(self, content: bytes, total_pages: int) -> Tuple[str, List[Dict]]:
         """Distribute pages across multiple hybrid servers."""
-        import fitz  # PyMuPDF
+        import pymupdf as fitz  # PyMuPDF：新导入名，同 main.py（旧名 import fitz 会打一行弃用警告）
 
         num_workers = len(self._server_ports)
         pages_per_worker = math.ceil(total_pages / num_workers)
@@ -651,7 +651,7 @@ def _watchdog_loop() -> None:
         if elapsed > OCR_PAGE_TIMEOUT:
             logger.critical(
                 f"OCR watchdog: recognize({_wd_state['label']}) 卡死 {elapsed:.0f}s"
-                f"（阈值 {OCR_PAGE_TIMEOUT:.0f}s），自杀交 PM2 重启"
+                f"（阈值 {OCR_PAGE_TIMEOUT:.0f}s），自杀交守护器重启"
             )
             try:
                 sys.stdout.flush()

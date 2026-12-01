@@ -786,6 +786,8 @@ describe('ExpertService', () => {
       // 4.5: AiBidderResult 未就绪 → 降级走规则引擎（ai.analyzeBid）
       // （2026-10-21 修正：原 mock OPENING 期望成功=编码了「启动评标前即可取辅助数据」bug）
       prisma.aiBidderResult.findFirst.mockResolvedValue(null);
+      // 兜底分支会查任务行的失败原因（没有任务行 = 没有原因）
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockResolvedValue(null) };
       ai.analyzeBid.mockResolvedValue({ supplierName: '川水建设', keyPoints: [] });
 
       const result = await service.getAssistData('user-1', 'proj-1', 'sup-1');
@@ -858,6 +860,112 @@ describe('ExpertService', () => {
 
       const out = await service.getAssistData('u1', 'proj-1', 'sup-1') as any;
       expect(out.keyObservations).toEqual([]);
+    });
+
+    /* ── P0（2026-12-01）：兜底视图带出 AI 分析的失败原因（专家端显示，免得只看到「尚未完成」） ── */
+    const TASK_REASON = '提取招标条款未完成：AI 分析服务账户余额不足，请联系系统维护人员';
+    const ROW_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+    const readyForFallback = () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
+      prisma.bidExpert.findFirst.mockResolvedValue({ ...mockExpert, signedIn: true, avoidanceConfirmed: true, aiConsentConfirmed: true, confidentialityAgreed: true, disciplineAgreed: true });
+      ai.analyzeBid.mockResolvedValue({ supplierName: '川水建设', keyPoints: [] });
+    };
+
+    it('兜底携带任务级失败原因（任务级优先于供应商级），规则引擎结果照常并入', async () => {
+      readyForFallback();
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockResolvedValue({ status: 'FAILED', failureReason: TASK_REASON }) };
+      // 第 1 次：找 COMPLETED 行（没有）→ 兜底；第 2 次：该供应商最新一行
+      prisma.aiBidderResult.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: 'FAILED', failureReason: ROW_REASON });
+
+      const result = await service.getAssistData('user-1', 'proj-1', 'sup-1') as any;
+
+      expect(result.source).toBe('rules_fallback');
+      expect(result.analysisFailureReason).toBe(TASK_REASON);
+      expect(result.supplierName).toBe('川水建设');
+      expect(prisma.aiBidAnalysisTask.findUnique).toHaveBeenCalledWith({
+        where: { projectId: 'proj-1' },
+        select: { status: true, failureReason: true },
+      });
+      expect(prisma.aiBidderResult.findFirst).toHaveBeenLastCalledWith({
+        where: { bidSupplierId: 'sup-1' },
+        orderBy: { createdAt: 'desc' },
+        select: { status: true, failureReason: true },
+      });
+    });
+
+    it('最新一行不是 FAILED 时不显示旧原因（重试中/重试成功后）', async () => {
+      readyForFallback();
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockResolvedValue({ status: 'COMPLETED_WITH_ERRORS', failureReason: null }) };
+      prisma.aiBidderResult.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: 'PENDING', failureReason: '旧原因' });
+
+      const result = await service.getAssistData('user-1', 'proj-1', 'sup-1') as any;
+
+      expect(result.source).toBe('rules_fallback');
+      expect(result.analysisFailureReason).toBeNull();
+    });
+
+    it('最新一行是 FAILED 时取其原因（任务行不存在也照常）', async () => {
+      readyForFallback();
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockResolvedValue(null) };
+      prisma.aiBidderResult.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: 'FAILED', failureReason: ROW_REASON });
+
+      const result = await service.getAssistData('user-1', 'proj-1', 'sup-1') as any;
+
+      expect(result.analysisFailureReason).toBe(ROW_REASON);
+    });
+
+    it('任务未失败时，任务行上即使留着原因也不取', async () => {
+      readyForFallback();
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockResolvedValue({ status: 'ANALYZING', failureReason: '不该出现的残留值' }) };
+      prisma.aiBidderResult.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+      const result = await service.getAssistData('user-1', 'proj-1', 'sup-1') as any;
+
+      expect(result.analysisFailureReason).toBeNull();
+    });
+
+    it('两处原因都没有（任务行与投标行都没留原因）→ 空值，不是 undefined', async () => {
+      readyForFallback();
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockResolvedValue({ status: 'FAILED', failureReason: null }) };
+      prisma.aiBidderResult.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: 'FAILED', failureReason: null });
+
+      const result = await service.getAssistData('user-1', 'proj-1', 'sup-1') as any;
+
+      expect(result).toHaveProperty('analysisFailureReason', null);
+    });
+
+    it('任务行与投标行都不存在 → 原因为 null（不是 undefined，前端按空处理）', async () => {
+      readyForFallback();
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockResolvedValue(null) };
+      prisma.aiBidderResult.findFirst.mockResolvedValue(null);
+
+      const result = await service.getAssistData('user-1', 'proj-1', 'sup-1') as any;
+
+      expect(result.source).toBe('rules_fallback');
+      expect(result.analysisFailureReason).toBeNull();
+    });
+
+    it('原因查询出错不影响兜底视图：另一处查到的原因照常带出', async () => {
+      readyForFallback();
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockRejectedValue(new Error('db down')) };
+      prisma.aiBidderResult.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: 'FAILED', failureReason: ROW_REASON });
+
+      const result = await service.getAssistData('user-1', 'proj-1', 'sup-1') as any;
+
+      expect(result.source).toBe('rules_fallback');
+      expect(result.analysisFailureReason).toBe(ROW_REASON);
+    });
+
+    it('原因查询都出错 → 兜底视图照常返回，原因记空', async () => {
+      readyForFallback();
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockRejectedValue(new Error('db down')) };
+      prisma.aiBidderResult.findFirst.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('db down'));
+
+      const result = await service.getAssistData('user-1', 'proj-1', 'sup-1') as any;
+
+      expect(result.source).toBe('rules_fallback');
+      expect(result.supplierName).toBe('川水建设');
+      expect(result.analysisFailureReason).toBeNull();
     });
   });
 
@@ -4095,6 +4203,7 @@ describe('ExpertService', () => {
       prisma.bidProject.findUnique.mockResolvedValue({ id: 'proj-1', stage: 'EVALUATING' });
       prisma.bidExpert.findFirst.mockResolvedValue(verifiedExpert);
       prisma.aiBidderResult.findFirst.mockResolvedValue(null); // 降级规则引擎
+      prisma.aiBidAnalysisTask = { findUnique: jest.fn().mockResolvedValue(null) }; // 兜底分支会查任务行的失败原因
       ai.analyzeBid.mockResolvedValue({ overall: { score: 80 } });
       const res = await service.getAssistData('user-1', 'proj-1', 'sup-1');
       expect(res.source).toBe('rules_fallback');

@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Activity, AlertTriangle, Cpu, Database, Gauge, HardDrive, RefreshCw, ScanText, ScrollText, Server } from 'lucide-react';
 import { fetchCurrentUser } from '@/lib/api/auth';
-import { analysisServiceView, fmtBytes, healthApi, type HealthReport } from '@/components/admin/health/health-api';
+import { analysisServiceView, fmtBytes, healthApi, ocrEngineSub, type HealthReport } from '@/components/admin/health/health-api';
 import { StatusBadge } from '@/components/workbench';
 import { OverviewTab } from '@/components/admin/health/overview-tab';
 import { OperationLogTab } from '@/components/admin/health/operation-log-tab';
@@ -124,11 +124,10 @@ function HealthPageInner() {
           <ProbeTile icon={<Server size={11} />} name="缓存服务" nameTitle={"Redis" /* copy-lint-allow: 产品名只放进悬浮提示，给维护人员对照用 */} probe={data?.components.redis} detail={isAdmin ? data?.components.redis.error : null}
             sub={data ? `占用内存 ${fmtBytes(data.components.redis.usedMemoryBytes)} · 连接数 ${data.components.redis.clients}` : undefined} />
           <ProbeTile icon={<HardDrive size={11} />} name="文件存储" nameTitle={"MinIO 对象存储" /* copy-lint-allow: 产品名只放进悬浮提示，给维护人员对照用 */} probe={data?.components.minio} detail={isAdmin ? data?.components.minio.error : null} />
-          {/* 识别服务副行由在线识别计划改写（docs/superpowers/plans/2026-11-30-ocr-online-deepseek-12-degrade-plan.md），这里不动 */}
           <ProbeTile icon={<ScanText size={11} />} name="文字识别" nameTitle="OCR 识别服务"
             probe={data ? { ok: data.components.ocr.ok, latencyMs: data.components.ocr.replicas.find((r) => r.ok)?.latencyMs ?? 0 } : undefined}
             pill={data && data.components.ocr.ok ? `${data.components.ocr.replicas.find((r) => r.ok)?.latencyMs ?? 0}ms` : undefined}
-            sub={data ? `副本 ${data.components.ocr.upCount}/${data.components.ocr.total} 可用` : undefined /* copy-lint-allow: 副行由在线识别计划改写（见上方注释），在那之前保持原样 */} />
+            sub={data ? ocrEngineSub(data.components.ocr) : undefined} />
           <ProbeTile icon={<Cpu size={11} />} name="分析服务" probe={data ? { ok: data.worker.alive, latencyMs: 0 } : undefined}
             status={analysis} />
         </div>

@@ -356,6 +356,9 @@ export interface AssistData {
   requirements?: any;
   requirementResponses?: RequirementResponse[];
   reviews?: BidRequirementReview[];
+  /** 兜底（rules_fallback）时带出：这家为什么没有 AI 深度分析结果——任务级或该供应商最新一行的失败原因
+   *  （给人看的中文）；没有原因、或不是兜底时为空 */
+  analysisFailureReason?: string | null;
 }
 
 export interface EvaluationReport {

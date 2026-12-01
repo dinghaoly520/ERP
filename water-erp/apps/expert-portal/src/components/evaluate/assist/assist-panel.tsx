@@ -2,6 +2,7 @@
 
 import { Sparkles, AlertCircle } from 'lucide-react';
 import type { AssistData } from '@water-erp/shared';
+import { assistFallbackCopy } from '@/lib/assist-fallback-copy';
 import { StatusBar } from './status-bar';
 import { GateLayer } from './gate-layer';
 import { EvidenceLayer } from './evidence-layer';
@@ -79,13 +80,15 @@ export function AssistPanel({
 
   // ── 规则降级模式 ──
   if (assistData.source !== 'ai_bidder_result') {
+    // 有失败原因时说明行换成「请独立评审」的口径并给出原因；没有原因时两行文案照旧
+    const fallbackCopy = assistFallbackCopy(assistData.analysisFailureReason);
     return (
       <div className="p-5">
         <div className="neu-card-static p-8 text-center">
           <AlertCircle size={32} strokeWidth={1} className="mx-auto mb-3 text-[var(--warning)]" />
-          <p className="text-sm text-[var(--muted-foreground)]">AI 深度分析尚未完成，当前显示按规则计算的结果</p>
+          <p className="text-sm text-[var(--muted-foreground)]">{fallbackCopy.summary}</p>
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-            请等待 AI 分析完成或联系管理员触发分析任务
+            {fallbackCopy.hint}
           </p>
           <button
             onClick={onRetry}

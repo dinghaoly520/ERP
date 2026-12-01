@@ -1,7 +1,49 @@
 // Shared file→text helper used by controller, TenderProcessor, and BidderProcessor
 import * as mammoth from 'mammoth';
 import { execFileSync } from 'node:child_process';
+import { TenderPage } from '../types';
 import { OCR_UNLIMITED_PAGES, OcrService } from '../../local-ai/ocr.service';
+
+/** 文字层不足这么多字的页视为稀疏页（多半是扫描页，或只有页码、水印），交给识别服务补 */
+export const SPARSE_PAGE_MIN_CHARS = 100;
+
+/** 去掉空白后不足 SPARSE_PAGE_MIN_CHARS 字 */
+export function isSparsePage(text: string): boolean {
+  return text.replace(/\s+/g, '').length < SPARSE_PAGE_MIN_CHARS;
+}
+
+/**
+ * 把 pdftotext 给出的整份文字层按换页符切成页。每页去首尾空白；只丢末尾的空段，
+ * 中间的空页（扫描页）保留，页码才对得上文件里的实际页码。无换页符或全空 → 单页。
+ */
+export function splitTextLayerToPages(text: string): TenderPage[] {
+  const parts = text
+    .split('\f')
+    .map((p) => p.trim())
+    .filter((p, i, all) => p !== '' || all.slice(i + 1).some((later) => later !== ''));
+  if (parts.every((p) => p === '')) return [{ page: 1, text: '' }];
+  return parts.map((text, i) => ({ page: i + 1, text }));
+}
+
+/**
+ * 把稀疏页换成识别服务的结果：整份文件交给识别服务走一遍（它逐页分流，数字页不做识别），
+ * 只采用稀疏页里识别出非空白文字的那些，其余页原样保留。识别服务出错原样上抛——
+ * 混排文件退回「只有文字层」等于悄悄丢页。
+ */
+export async function fillSparsePages(
+  ocrService: OcrService,
+  buffer: Buffer,
+  pages: TenderPage[],
+  maxPages: number,
+): Promise<TenderPage[]> {
+  const ocrResult = await ocrService.ocrPdf(buffer, maxPages);
+  const byPage = new Map((ocrResult.pages ?? []).map((p) => [p.page, p.text]));
+  return pages.map((p) => {
+    if (!isSparsePage(p.text)) return p;
+    const ocrText = (byPage.get(p.page) ?? '').trim();
+    return ocrText ? { page: p.page, text: ocrText } : p;
+  });
+}
 
 /**
  * 尝试用 pdftotext 从 PDF 文本层提取文字（数字 PDF 秒级，比逐页 RapidOCR 快几个量级）。
@@ -50,10 +92,16 @@ export async function processFile(
   if (ext === 'pdf') {
     const textLayer = tryPdfTextLayer(buffer);
     if (textLayer) {
+      // 文字层按页切开，pages 是唯一真源（text 由它拼出）。夹着扫描页（封面、盖章页）时，
+      // 这些页的文字层不足 100 字——交给识别服务只补这几页；此前整页丢失且没有任何提示。
+      let pages = splitTextLayerToPages(textLayer);
+      if (pages.some((p) => isSparsePage(p.text))) {
+        pages = await fillSparsePages(ocrService, buffer, pages, maxPages);
+      }
       return {
-        text: textLayer,
-        pages: [{ page: 1, text: textLayer }],
-        pageCount: 1,
+        text: pages.map((p) => p.text).join('\n\n'),
+        pages,
+        pageCount: pages.length,
       };
     }
   }

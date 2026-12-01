@@ -1,5 +1,11 @@
 // apps/api/src/ai-bid-analysis/types/index.ts
 
+/** 文档的一页文本：page 从 1 起、与文件里的实际页码一致；text 可以是空的（扫描页的文字层为空） */
+export interface TenderPage {
+  page: number;
+  text: string;
+}
+
 export interface BidderDocumentMetadata {
   author?: string;
   creator?: string;

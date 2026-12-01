@@ -31,6 +31,16 @@ export interface ChatMessage {
   content: string;
 }
 
+/** 一次模型调用的用量（token）：随每个 2xx 响应经 onUsage 回调一次 */
+export interface LlmUsage {
+  promptTokens: number;
+  completionTokens: number;
+  promptCacheHitTokens: number;
+  promptCacheMissTokens: number;
+  /** 本次请求实际发出的模型名（不是响应里的字段） */
+  model: string | null;
+}
+
 export interface LlmCallOptions {
   /** 本次调用模型覆盖（默认 env DEEPSEEK_MODEL）——供 flash/chat 等不同档位的调用点使用 */
   model?: string;
@@ -43,18 +53,43 @@ export interface LlmCallOptions {
    *  连接建立阶段失败（ECONNREFUSED 等，请求未发出）另走 LLM_CONNECT_RETRIES 预算，
    *  仅 retries: 0（延迟敏感、明确放弃重试）连连接预算一并关闭——见 withRetry。 */
   retries?: number;
+  /** 用量记账：每收到一个 HTTP 2xx 响应回调一次（重试多次回调多次，调用方自行累加）；
+   *  响应体没有 usage 时也回调（四项为 0）；非 2xx 不回调。回调抛错不影响调用本身。 */
+  onUsage?: (usage: LlmUsage) => void;
 }
 
-/** HTTP 失败：429/5xx 可重试，携带 Retry-After（毫秒，已解析） */
-export class LlmHttpError extends ServiceUnavailableException {
+/** 模型服务出错的类别：失败原因按它归类，不看报错文字 */
+export type LlmErrorKind = 'http' | 'truncated' | 'not_configured' | 'unavailable';
+
+/**
+ * 模型服务出错基类（2026-11-30）：对外仍是 503 的 ServiceUnavailableException——
+ * 存量按 `instanceof ServiceUnavailableException` 判断的调用点不受影响；
+ * 多带一个 kind，供调用方按类型写「失败原因」，不必去解析报错文字。
+ * retryable / connectCode 仍由抛出点按需赋值（做法不变）。
+ */
+export class LlmServiceError extends ServiceUnavailableException {
+  constructor(
+    message: string,
+    readonly kind: LlmErrorKind = 'unavailable',
+  ) {
+    super(message);
+  }
+}
+
+/** HTTP 失败：429/5xx 可重试，携带上游状态码与 Retry-After（毫秒，已解析） */
+export class LlmHttpError extends LlmServiceError {
   readonly retryable: boolean;
   readonly retryAfterMs?: number;
+  /** 上游 HTTP 状态码（402 余额不足、400 请求被拒、429/5xx 繁忙） */
+  readonly upstreamStatus: number;
   constructor(status: number, body: string, retryAfterMs?: number) {
     super(
       `DeepSeek LLM request failed: ${status} ${body.slice(0, 200)}`,
+      'http',
     );
     this.retryable = status === 429 || status >= 500;
     this.retryAfterMs = retryAfterMs;
+    this.upstreamStatus = status;
   }
 }
 
@@ -63,8 +98,12 @@ export class LlmHttpError extends ServiceUnavailableException {
  * 类型化标记（2026-11-05）：requestOnce 的网络兜底 catch 曾把本类误包成
  * "DeepSeek LLM network error" 前缀（截断≠网络故障，排障误导）——现按类型透传。
  */
-export class LlmTruncationError extends ServiceUnavailableException {
+export class LlmTruncationError extends LlmServiceError {
   readonly retryable = true;
+
+  constructor(message: string) {
+    super(message, 'truncated');
+  }
 }
 
 /** 请求目标：base URL + API 路径解析出的协议/主机/端口/路径 */
@@ -125,6 +164,30 @@ function parseRetryAfter(header: string | null): number | undefined {
   const date = Date.parse(header);
   if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
   return undefined;
+}
+
+/** 响应体里 usage 的四个 token 计数；没有 usage 对象时为 null */
+interface RawLlmUsage {
+  promptTokens: number;
+  completionTokens: number;
+  promptCacheHitTokens: number;
+  promptCacheMissTokens: number;
+}
+
+/** 取响应体顶层的 usage：不是对象 → null；各项不是非负有限数 → 0 */
+function readLlmUsage(body: unknown): RawLlmUsage | null {
+  const usage = (body as { usage?: unknown } | null)?.usage;
+  if (!usage || typeof usage !== 'object') return null;
+  const count = (key: string): number => {
+    const v = (usage as Record<string, unknown>)[key];
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0;
+  };
+  return {
+    promptTokens: count('prompt_tokens'),
+    completionTokens: count('completion_tokens'),
+    promptCacheHitTokens: count('prompt_cache_hit_tokens'),
+    promptCacheMissTokens: count('prompt_cache_miss_tokens'),
+  };
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -262,8 +325,9 @@ export class LlmService {
 
   private getPrimary(): DeepSeekConfig {
     if (!this.deepseek) {
-      throw new ServiceUnavailableException(
+      throw new LlmServiceError(
         'DeepSeek LLM not configured. Set DEEPSEEK_API_KEY in .env',
+        'not_configured',
       );
     }
     return this.deepseek;
@@ -296,6 +360,7 @@ export class LlmService {
           model: options?.model,
           seed,
           signal,
+          onUsage: options?.onUsage,
         }),
       options?.maxTokens ?? 16384,
       options,
@@ -338,12 +403,13 @@ export class LlmService {
           seed,
           signal,
           responseFormat: { type: 'json_object' },
+          onUsage: options?.onUsage,
         }).then((r) => {
           // 官方已知问题：JSON 输出偶发空 content → 可重试
           if (!r.content.trim()) {
-            const e = new ServiceUnavailableException(
+            const e = new LlmServiceError(
               'AI 服务返回空内容，请稍后重试',
-            ) as ServiceUnavailableException & { retryable: boolean };
+            ) as LlmServiceError & { retryable: boolean };
             e.retryable = true;
             throw e;
           }
@@ -393,6 +459,7 @@ export class LlmService {
           model: options?.model,
           seed: options?.seed,
           signal: options?.signal,
+          onUsage: options?.onUsage,
         }),
       options?.maxTokens ?? 8192,
       options,
@@ -503,6 +570,7 @@ export class LlmService {
     finishReason: string | null;
     errorText: string;
     retryAfter: string | null;
+    usage: RawLlmUsage | null;
   }> {
     return new Promise((resolve, reject) => {
       const target = resolveLlmRequestTarget(baseUrl, '/chat/completions');
@@ -526,12 +594,14 @@ export class LlmService {
           let content = '';
           let reasoningContent = '';
           let finishReason: string | null = null;
+          let usage: RawLlmUsage | null = null;
           try {
             const parsed = JSON.parse(data);
             const msg = parsed.choices?.[0]?.message;
             content = msg?.content ?? '';
             reasoningContent = msg?.reasoning_content ?? '';
             finishReason = parsed.choices?.[0]?.finish_reason ?? null;
+            usage = readLlmUsage(parsed);
           } catch {
             // 非 JSON 响应体：content 留空，由上层按错误处理
           }
@@ -543,6 +613,7 @@ export class LlmService {
             finishReason,
             errorText: data,
             retryAfter: res.headers['retry-after'] ?? null,
+            usage,
           });
         });
       });
@@ -577,6 +648,7 @@ export class LlmService {
     seed?: number;
     signal?: AbortSignal;
     responseFormat?: { type: 'json_object' };
+    onUsage?: (usage: LlmUsage) => void;
   }): Promise<{ content: string; finishReason: string | null }> {
     const provider = this.getPrimary();
     // 调用方已取消：快速失败，不发起请求
@@ -614,6 +686,24 @@ export class LlmService {
         );
       }
 
+      // 用量记账：2xx 校验通过之后回调，此后不论正文是否完整都会记上这一次的花费。
+      // 记账是旁路——回调自己出错只记日志，不影响本次调用，也不触发重试。
+      if (p.onUsage) {
+        try {
+          p.onUsage({
+            promptTokens: response.usage?.promptTokens ?? 0,
+            completionTokens: response.usage?.completionTokens ?? 0,
+            promptCacheHitTokens: response.usage?.promptCacheHitTokens ?? 0,
+            promptCacheMissTokens: response.usage?.promptCacheMissTokens ?? 0,
+            model: p.model ?? provider.model,
+          });
+        } catch (err) {
+          this.logger.warn(
+            `onUsage 回调出错（不影响本次调用）：${String((err as Error)?.message ?? err).slice(0, 200)}`,
+          );
+        }
+      }
+
       // 推理型模型预算截断（2026-09-11）：思维链与正文共享 max_tokens——reasoning 波动超预算时
       // finish_reason=length 且 content 为空。此时回退 reasoning_content 只会拿到思维链文本
       // （上层摘要场景即此前「指令复述」入库的来源），正确处置是视为可重试：重试常能赶上
@@ -647,16 +737,16 @@ export class LlmService {
       // 调用方主动取消：原样上抛（不重试）
       if (p.signal?.aborted) throw err;
       if (timedOut || (err as Error)?.name === 'AbortError') {
-        const e = new ServiceUnavailableException(
+        const e = new LlmServiceError(
           `DeepSeek LLM request timed out after ${p.timeoutMs}ms`,
-        ) as ServiceUnavailableException & { retryable: boolean };
+        ) as LlmServiceError & { retryable: boolean };
         e.retryable = true;
         throw e;
       }
       // 网络层失败（fetch failed 等）
-      const e = new ServiceUnavailableException(
+      const e = new LlmServiceError(
         `DeepSeek LLM network error: ${String((err as Error)?.message ?? err).slice(0, 200)}`,
-      ) as ServiceUnavailableException & { retryable: boolean; connectCode?: string };
+      ) as LlmServiceError & { retryable: boolean; connectCode?: string };
       e.retryable = true;
       // 连接建立阶段失败打标（请求未发出）——withRetry 据此切到独立重试预算
       const code = (err as NodeJS.ErrnoException)?.code;
@@ -674,7 +764,7 @@ export class LlmService {
     cleaned = cleaned.replace(/```(?:json)?/g, '`').replace(/`/g, '').trim();
     if (!cleaned) {
       this.logger.warn('JSON parse failed: content is empty');
-      throw new ServiceUnavailableException(
+      throw new LlmServiceError(
         'LLM 返回内容为空，无法解析为 JSON，请重试或检查模型配置',
       );
     }
@@ -699,7 +789,7 @@ export class LlmService {
       this.logger.error(
         `JSON parse failed for content: ${cleaned.slice(0, 200)}...`,
       );
-      throw new ServiceUnavailableException(
+      throw new LlmServiceError(
         'LLM 返回内容无法解析为 JSON 格式，请重试或检查模型配置',
       );
     }

@@ -1,8 +1,9 @@
 # OCR 服务架构文档
 
-> 最后更新：2026-11-16
-> 适用版本：`services/ocr/` v1.3.0（`main.py:27`）
+> 最后更新：2026-12-01
+> 适用版本：`services/ocr/` v1.3.0（`main.py:44`；文中 `文件:行号` 按 2026-12-01 的代码核对——`main.py` 833 行、`ocr_engine.py` 711 行，代码改动后行号会漂）
 > 当前引擎：`OCR_ENGINE=rapid`（RapidOCR PP-OCRv4，**CPU 模式**，GPU 自动检测未触发）
+> 变更摘要（2026-11-30，在线识别）：`/ocr` 新增**可选**的在线识别分支（`online_ocr.py`；缺省关闭，开关与参数全在 env）——扫描件 PDF 里需要识别的页先交在线端点（满档 12 路并发，回 429 降到 8 路，连续两个请求不可用转由本机识别，冷却后自动升回），没拿到文本的页由本机引擎补识别；单页图片与带 `engine=local` 的请求（API 侧知识库后台解析）恒用本机。见 §3.4、§6.1、§8.2、§12。生产启用前置项**均未验证**，列在 §8.2。
 > 变更摘要（2026-11-16）：**PM2 轨退役**——dev 托管收编 water-erp `pnpm dev` 链（`scripts/dev-supervise.sh` 守护，崩溃 5s 重启，watchdog 自杀→拉起语义保留）；procurement 项目已停用（其 :8100 OCR 与 :8003 bge-m3 宿主职责由本链接管）；`ecosystem.config.js` 删除。
 > 变更摘要（相对 v1.2）：**ERP 全面接管**——本目录升为主副本，PM2 `erp-ocr` 独立实例 ：8110，procurement :8100 不再复用；细粒度配置面（workers/线程/dpi/页数全 env 化，线程铁律）；文字层快速路径（数字原生 PDF 提速一个量级，实测 450×）。
 > 变更摘要（相对 v1.1）：GLM-OCR 引擎已整体移除；新增 watchdog 挂死自愈、PDF 分块渲染、事件循环解锁 + 请求串行化、ONNX CUDA GPU 误判防护。
@@ -17,12 +18,15 @@
 │                    FastAPI + uvicorn (单 worker)                       │
 ├────────────────────────────────────────────────────────────────────────┤
 │                                                                        │
-│  POST /ocr                                 GET /health                 │
-│    {file, dpi=150, max_pages=200,           {status, engine, hybrid,   │
-│     page_range=None}                         workers, busy,            │
-│    │                                         busy_seconds, detail}     │
-│    │                                                                   │
+│  POST /ocr                                     GET /health             │
+│    {file, dpi=150, max_pages=200,   {status, engine, hybrid,           │
+│     page_range=None, engine=auto}   workers, busy, num_workers,        │
+│    │                                intra_threads, inter_threads,      │
+│    │                                chunk_pages, online}               │
+│    │                                (busy_seconds, busy_detail if busy)│
 │    ├── PDF? ── engine=rapid ──── _ocr_pdf()                            │
+│    │            │  engine=auto 且在线识别已启用 → _ocr_pdf_online()    │
+│    │            │  （rapid / easy 同此；缺省未启用，见 3.4）           │
 │    │            │                                                      │
 │    │            ├─ 文字层快速路径：页 get_text ≥ OCR_TEXT_LAYER_MIN_CHARS │
 │    │            │  且无 U+FFFD 乱码、位图占比≤10% → 免 OCR（毫秒级）    │
@@ -49,10 +53,11 @@
 
 调用方：apps/api NestJS `local-ai/ocr.service.ts`
   · `OCR_SERVICE_URL=http://localhost:8110`（ERP 自管实例，2026-11-04 接管）
-  · 大 PDF 分批提交（page_range，每批 40 页，代码常量）
-  · 消费端零配置面（2026-11-05 裁定）：.env 仅 OCR_SERVICE_URL 一项；dpi 不上送、
-    走服务端 OCR_DEFAULT_DPI 单一权威；页数探测走 max_pages=0 零 OCR
-  · 结果 Redis 缓存（内容哈希键，rerun/重试零重复计算，故障不阻断；TTL/上限为代码常量）
+  · 大 PDF 分批提交（page_range）；批页数按服务端模式分档：本机档 40 页 / 在线档 200 页（`OCR_BATCH_PAGES` /
+    `OCR_ONLINE_BATCH_PAGES` 可调；带 `engine=local` 的请求恒本机档）
+  · 消费端配置面（2026-11-06 裁定，推翻 11-05 的零配置面）：.env 为 `OCR_SERVICE_URL` + 13 个整数旋钮，
+    全带默认值（见 6.1）；dpi 不上送、走服务端 OCR_DEFAULT_DPI 单一权威；页数探测走 max_pages=0 零 OCR
+  · 结果 Redis 缓存（内容哈希键，rerun/重试零重复计算，故障不阻断；TTL 与单条上限是 env 旋钮，见 6.1）
   · 失败由 BullMQ 队列重试 → 与 watchdog 自愈配合
 
 GPU 上其余常驻：bge-m3 embedding vLLM (:8003, pnpm dev 链 dev:embedding 守护)
@@ -82,43 +87,44 @@ procurement 项目已停用（2026-11-16）——其 PM2 全家桶（:8100 OCR /
 
 ## 3. 请求处理流程
 
-### 3.1 入口路由（`main.py:79-102`）
+### 3.1 入口路由（`main.py:245-275`）
 
 ```
-POST /ocr  {file, dpi=150, max_pages=200, page_range=None}
+POST /ocr  {file, dpi=150, max_pages=200, page_range=None, engine=auto}
     │
     ├── 文件是 PDF？
     │   ├── 是 + ENGINE_NAME == "opendataloader"
     │   │       → _parse_pdf_opendataloader(content, max_pages, page_range)
     │   └── 是 + 其他引擎（rapid / easy）
-    │           → _ocr_pdf(content, dpi, max_pages, page_range)
+    │           → engine=auto 且在线识别已启用：_ocr_pdf_online(content, dpi, max_pages, page_range)（见 3.4；缺省未启用）
+    │           → 其余（engine=local / 未启用）：_ocr_pdf(content, dpi, max_pages, page_range)
     └── 否（图片）→ _ocr_image(content)
 ```
 
-### 3.2 `_ocr_pdf()` — rapid/easy 通用路径（`main.py:248-298`）
+### 3.2 `_ocr_pdf()` — rapid/easy 通用路径（`main.py:477-528`）
 
 ```
 PDF 字节流
     │
-    ① _prepare_pdf()（main.py:169）
+    ① _prepare_pdf()（main.py:398-412）
     │     · max_pages=0 且无 page_range → 只返回页数，不解析
     │     · page_range="3-10" → fitz 截取子文档
     │
-    ② 分块渲染循环（main.py:275，块大小 OCR_CHUNK_PAGES=16）
+    ② 分块渲染循环（main.py:489-514，块大小 OCR_CHUNK_PAGES=16）
     │     for 每块 16 页：
     │        渲染 dpi=150 → PIL Image 列表
     │        _run_ocr_batch(images)  ← asyncio.Lock 串行 + executor
     │        del images  ← 立即释放像素，峰值内存 ≈ 单块
     │
-    ③ ocr_images()（ocr_engine.py:634）
+    ③ ocr_images()（ocr_engine.py:689）
     │     · _to_array()：长边 > MAX_SIDE=3000 则 LANCZOS 缩放
     │     · ThreadPoolExecutor(NUM_WORKERS=2) 逐页 recognize()
     │     · 每页 recognize 由 watchdog 计时（见 §4.3）
     │
-    ④ JSON 响应 {text, page_count, processed_pages, pages:[{page,text}]}
+    ④ JSON 响应 {text, page_count, processed_pages, pages:[{page,text}], engine}（本路径的 engine 恒为 "local"）
 ```
 
-### 3.3 `_parse_pdf_opendataloader()` 路径（`main.py:186-235`）
+### 3.3 `_parse_pdf_opendataloader()` 路径（`main.py:415-464`）
 
 ```
 PDF 字节流
@@ -133,21 +139,88 @@ PDF 字节流
             └── 按页数均分 → 各 hybrid 子进程并行 OCR → 合并
 ```
 
+### 3.4 在线识别分支（可选）——`_ocr_pdf_online()`（`main.py`；端点客户端与降级状态在 `online_ocr.py`）
+
+缺省关闭，开关与参数全在 env（§6.1），改后重启生效。启用后只接管 **PDF 里需要识别的页**，是增益不是替换：在线没拿到文本的页一律由本机引擎补识别。
+
+**启用判定**（`_online_blocker()`——`/health` 的 `online.enabled` 与「本请求是否走在线」都只看这一处），四条同时满足才算启用：
+
+- `OCR_ONLINE_ENABLED=1`（只有字面量 `1` 算开）；
+- `DEEPSEEK_API_KEY` 非空——开关开了但密钥为空 = 仍按本机运行，启动日志多一条 WARNING；
+- `OCR_ENGINE` 不是 `opendataloader`——该引擎不接在线识别；
+- `DEEPSEEK_OCR_URL` 是 `https` 地址——不是的话（含解析不了的地址）按未启用处理，开关开着时启动日志多一条 WARNING，不给回环地址例外：这把密钥是账号级密钥，明文外送的代价高于「内网 http 中继配置被拒」。
+
+**路由**（`ocr_file()`）：PDF 请求的表单参数 `engine` 取 `auto`（缺省）且已启用 → 走本分支；取 `local` → 强制走现有本机路径 `_ocr_pdf()`，不联系在线端点（API 侧知识库后台解析固定传它）。非 PDF 请求恒走 `_ocr_image()`，没有在线分支。
+
+```
+PDF 字节流（engine=auto、在线已启用）
+    │
+    ① _prepare_pdf() / _open_pdf()：与 _ocr_pdf 同一入口（只数页数、page_range 截取、max_pages 截断）
+    │
+    ② _split_pages()：页级分流，判定与 _ocr_pdf 相同（_use_text_layer），快速路径不变
+    │     · 文字层可信的页 → source=text-layer，直接取文本（不进在线）
+    │     · 其余页 → pending（待识别页的文档页号，升序）
+    │
+    ③ _upload_rounds()：在线两轮（OnlineOcrClient.recognize_pdf）
+    │     · 待识别页交给客户端（恰好是全部页时直接给原字节，省一次重建）→ 客户端按份经 build_upload_pdf
+    │       重建成新的子 PDF 再上传（不带什么见本节末「上传的子 PDF」）：每份 ≤ OCR_ONLINE_SHARD_MAX_MB
+    │       且 ≤ OCR_ONLINE_SHARD_MAX_PAGES 页，并发按 DegradeState 当前档位（local 档一份都不发）
+    │     · 第一轮有缺页 → 至多补发一轮（出现 429 时先按 Retry-After 等一下）；等满单份总超时的区间不补发；
+    │       补发一轮不重复记不可用证据（一次请求至多记一次）
+    │     · 档位已是 local：不再向端点发任何请求
+    │
+    ④ _remediate_repeat_pages()：复读页补救（finish_reason=length 的页，原样文本不得进下游）
+    │     · 从在线结果里摘出，各抽单页并发补救：remediate_length_page()（限并发 3）
+    │       版面识别单页重发 → 200 DPI PNG 单页重发 → 删废字兜底（半页胜过空页）→ 全败返回 None
+    │     · 档位已是 local 时不补救；补救失败的页、删废字得到的半页、补救抛了未预期异常的页（一条 WARN，
+    │       只记页号与异常类名）→ 并入 ⑤ 交本机
+    │
+    ⑤ _recognize_local_pages()：本机补识别（缺页合并成一次，已成功的页不重做、不重复计费）
+    │     · 仍未识别的页 + 待本机的半页 + 在线回了空文本的页（交本机复核）
+    │     · 半页的结算：本机认出了字就用本机整页；一个字也没认出就保留半页（仍算在线产出）
+    │     · 按 OCR_CHUNK_PAGES 分块，每块经 _run_ocr_batch()——持 _ocr_lock、executor 里跑、设置 _busy
+    │
+    ⑥ 响应 {text, page_count, processed_pages, pages:[{page,text,source}], engine}
+          页按文档页号升序；识别页无论谁产出，source 都是 "ocr"
+```
+
+**约定与边界**：
+
+- **`engine` 字段是 API 侧的缓存路由键**：至少一页的最终文本来自在线即 `deepseek`（在线页与本机页混合的批次也是）；一页在线产出都没有才是 `local`（全是文字层页、在线页全部失败后被本机重做、只有空白页）。API 按它给结果分桶，强制本机的请求只读本机桶。在线回了空文本的页先交本机复核，本机也认不出才算空白页、不计入任何一方。
+- **在线等待期间不持 `_ocr_lock`**：`/health` 的 `busy` 只反映本机引擎；只有 ⑤ 的本机补识别经 `_run_ocr_batch()` 持锁。
+- **降档与升档**：HTTP 429 降一档到 degraded（已降档后不再降）；传输错 / 超时 / 5xx / 鉴权失败每批降一档——一次请求里不可用证据至多记一次（第一轮已记过，补发一轮不重复记），所以从满档起连续两个请求不可用才降到 local，转由本机识别。冷却期满（`OCR_ONLINE_RECOVER_MS`，缺省 5 分钟）且没有在飞请求时自动升一档。档位全进程共用一份（`DegradeState`）；按批记失败、升档失败的冷却翻倍等规则见 `online_ocr.py` 的模块 docstring 与 `DegradeState` 类注释。档位已是 local 时请求直接走 `_ocr_pdf()`，不为升档等冷却。
+- **整份回落**：在线分支抛出未预期异常（代码缺陷、加密 PDF 等）时记一条 ERROR，整份文档改走 `_ocr_pdf()`——在线只是增益，不因它的缺陷让识别整体失败；页范围非法、PDF 读不了等既有 4xx 原样抛出。在线客户端构造失败同此（请求照常 200，不占在线请求计数）。某一页的复读补救抛未预期异常不算整份回落：只把这一页交本机、其余页照常，记一条 WARN，不记降级。
+- **直连**：在线请求走 `httpx.AsyncClient(trust_env=False)`，不读环境里的代理变量。
+- **日志不含敏感信息**：在线相关的日志只有计数、状态码与耗时（见 §12），不记响应体、页文本、密钥、请求头。
+- **上传的子 PDF 不带什么**（`online_ocr.build_upload_pdf`；发给端点的每一份 PDF 都出自它——分份、第一轮待识别页只是部分页时的子 PDF `_sub_pdf()`、复读页补救的单页子 PDF 三个上传点共用）：
+  - 文档元数据（作者、标题、关键词）与文档级内嵌文件；
+  - 整条不带的注释：链接、便签（Text）、Popup、页面文件附件（FileAttachment）、多媒体类（Screen 等），以及任何没列进白名单的类型——不认识的类型默认不带；
+  - 不显示的注释，整条不带：注释标志（`/F`）带 Invisible、Hidden、NoView 任一位的——隐藏的自由文本文字画在外观流里，隐藏的表单字段填写值与外观流都在，去掉几个键拦不住。表单字段也只看注释标志：字段标志（`/Ff`）里没有隐藏位，值 2 是 Required（必填），带它的字段照常显示、照常带。属于图层的也整条不带：注释对象带 `/OC`（可选内容——所属图层或图层成员字典）的，不论图层开没开——上传件不带 `OCProperties`（图层配置在文档目录上，不跟着页走），没有判断开没开的依据，带上就会在识别端被当成显示中的画出来；本机 796 份真实 PDF 里带图层的 0 份；
+  - 字段类型读不出来就抛错，不当作「不是签名域」：`/FT` 所指的对象打不开；或没有 `/FT`、所指不是名字，而它的 `/V` 是签名字典或签名流（签名值可以沿 `/Parent` 继承）——都上抛，整份文档落本机引擎、一个请求都不发。没有 `/FT`、所指不是名字的字段带着字符串填写值的照常处理、照常带（这一族只有带着签名值的才拦）；`/FT` 所指对象打不开的不看 `/V`，一律上抛——要读的那个地方本身就是坏的；
+  - 留下来的注释（表单字段，与留下可见笔迹的 FreeText、Ink、Stamp、Square、Circle、Line、Polygon、PolyLine、Highlight、Underline、Squiggly、StrikeOut、Caret、Redact）去掉动作与脚本（`/A`、`/AA`）、悬浮说明（`/TU`，表单字段的另有 `/Contents`、`/RC`）、时间戳、关联文件（`/AF`、`/FS`）、注释名（`/NM`，标识注释用的——本机真实标书里保留的方框批注个个带着自动编号）、外部数据字典（`/ExData`）；非表单的另去掉批注文字（`/Contents`）、批注人（`/T`）、富文本与主题（`/RC`、`/Subj`）、回复关系（`/IRT`、`/RT`）、配套 Popup（`/Popup`、`/CA`）；表单字段（含上级字段）另去掉富文本值（`/RV`，填写值的富文本写法——页面上画出来的内容在外观流里）；
+  - 留下来的表单字段上看不见的：签名域（自己的 `/FT` 是 `/Sig`，或沿 `/Parent` 继承到的 `/FT` 是 `/Sig`）的签名值（`/V`——签名字典：签署人、签署时间、原因、地点、联系方式、签名令牌与证书、厂商扩展），换成一个空的签名字典 `<< /Type /Sig >>`；种子值（`/SV`）与缺省值（`/DV`），字段与它们的上级字段上的都置 null。真实标书里留下来的表单字段几乎只有签名域一种，签章图样在它的外观流里。签名值不能直接置 null：MuPDF 见签名域没有签名值，会丢开它自己的外观流、另生成一个只写着 SIGN 的，签章图样就从页面上消失了。没有签名值的签名域（未签名：`/V` 没有，或显式为 null）不动——MuPDF 给它画的是自己的占位样子，换成空签名字典反倒与源文档画得不一样；`/V` 畸形地写成字典、流以外的（页面上不显示）置 null；
+  - 表单字典上除显示所需以外的键：只留 `Fields`（已收口）、`DR`、`DA`、`NeedAppearances`、`Q`、`SigFlags`，其余（`XFA`——整份表单的 XML 定义、关联文件 `AF`、计算顺序 `CO`，以及任何没列进来的）置 null；
+  - 没被追加的页上的表单字段（追加时随上级字段一起带进来的兄弟字段，连同它们的填写值、悬浮说明与脚本）；
+  - 照旧保留：正文与图片、文字层、显示中的表单字段的字段名（`/T`）与填写值（`/V`，签名域的除外）、注释与签章的外观流。上面「非表单的批注去掉 `/Contents`」有一处例外：没有外观流的自由文本，它页面上显示的就是 `/Contents` 那段文字——显示中的留下，带隐藏标志的整条不留；
+  - 重建不改动调用方给的源文档：PyMuPDF 1.28.2 的 `insert_pdf` 不是只读的——源文档的表单字典是间接对象时，它会把这个字典里的 `Fields` 清空，同一份源文档第二次重建起表单字段就没了（分份时第 2 份起、`_sub_pdf()` 对同一份文档的第二次调用起）；它还会去掉被追加页上注释的 `/P` 与 `/Popup`。`build_upload_pdf` 在每次追加前把这几个对象原样抄下、追加后写回，所以同一份源文档可以连续重建任意多次，之后交本机引擎渲染没识别出来的页（`_recognize_local_pages`）时它还是原样；
+  - 两处是 `insert_pdf` 的既有行为，不是处理加的：带回复关系（`/IRT`）的批注本来就不带，上传件里页面上会少这一条；一次构建里有多段时（待识别页不连续），后几段里与前面重名的上级字段会被 PyMuPDF 改名（`group` → `group [79]`），字段名跟着变、显示不受影响。
+  处理过程中抛错就不上传：异常上抛，整份文档落本机引擎（含上一条「字段类型读不出来」）。钉着这些的用例：`test_main.OnlineUploadContentTest`（经整条 `/ocr` 看端点实际收到的字节，三个上传点各一条，另有分份与补救时对同一份源文档的第二次重建两条）与 `test_online_ocr.UploadSubPdfTest`（直接调 `build_upload_pdf`，把注释类型铺全，另查源文档不被改动）。
+
 ---
 
 ## 4. v1.2.0 稳定性设计（核心变更）
 
-### 4.1 事件循环解锁 + 批次串行化（`main.py:32-55`）
+### 4.1 事件循环解锁 + 批次串行化（`main.py:46-50, 110-117`）
 
 - OCR 是 CPU 密集同步操作，全部丢进 `run_in_executor` → **`/health` 永远可响应**，可区分"在处理"（`busy=true` + `busy_seconds`）与"挂死"。
 - `asyncio.Lock` 保证同一时刻至多一个 OCR 批次：避免跨请求 OMP/GIL 争用与内存叠加（也是 OMP 死锁的诱因治理）。
-- `/health`（`main.py:58-76`）返回：`status, engine, hybrid, workers, busy, busy_seconds, busy_detail`（如 `xxx.pdf p17-32/191`）。
+- `/health`（`main.py` 的 `health()`）恒带：`status, engine, hybrid, workers, busy`，生效配置四项 `num_workers, intra_threads, inter_threads, chunk_pages`，以及 `online`（在线识别状态段，见 §3.4 与 §12）。仅 `busy=true` 时另带 `busy_seconds` 与 `busy_detail`（如 `xxx.pdf p17-32/191`）。
 
-### 4.2 分块渲染（`main.py:34-35, 272-286`）
+### 4.2 分块渲染（`main.py:51-52, 489-514`）
 
 `OCR_CHUNK_PAGES=16`（env 可调）：渲染→OCR→释放 循环。此前整本 PDF 像素图常驻内存（191 页需数 GB），现峰值 ≈ 单块大小。进程若仍 OOM 崩溃，由 dev-supervise 守护循环 5s 拉起（PM2 `max_memory_restart` 语义随 PM2 退役移除）。
 
-### 4.3 Watchdog 挂死自愈（`ocr_engine.py:573-610`）
+### 4.3 Watchdog 挂死自愈（`ocr_engine.py:630-686`）
 
 ```
 _ocr_single()/ocr_image() 每次调用：
@@ -163,7 +236,7 @@ watchdog 守护线程（每 5s 巡检，OCR_WATCHDOG=1 默认开）：
 
 把"永久挂死需人工 kill"收敛为"≤ 阈值+5s 自愈"。设 `OCR_WATCHDOG=0` 可禁用。
 
-### 4.4 GPU 误判防护（`ocr_engine.py:57-75`）
+### 4.4 GPU 误判防护（`ocr_engine.py:100-105, 129-133`）
 
 `onnxruntime-gpu` 即使机器没有可用 CUDA 也会把 `CUDAExecutionProvider` 列进 `get_available_providers()`，运行时才在加载 `libonnxruntime_providers_cuda.so` 时报错回退（每次调用刷屏 + 变慢）。因此 GPU 判定需**同时满足三个条件**：
 
@@ -183,7 +256,7 @@ watchdog 守护线程（每 5s 巡检，OCR_WATCHDOG=1 默认开）：
 
 ## 5. 引擎实现细节
 
-### 5.1 RapidOcrEngine（`ocr_engine.py:65-99`）
+### 5.1 RapidOcrEngine（`ocr_engine.py:108-154`）
 
 ```python
 use_gpu = CUDAExecutionProvider 可用 且 config_gpu.yaml 存在 且 cudart 可找到
@@ -200,21 +273,21 @@ recognize(arr) → result 每行 r[1] 用 \n 连接
 - 模型：det `ch_PP-OCRv4_det_infer` / cls `ch_ppocr_mobile_v2.0` / rec `ch_PP-OCRv4_rec_infer`（rapidocr 包内置；`config_gpu.yaml` 中为相对路径）
 - 输入图片先缩放到 `MAX_SIDE=3000`
 
-### 5.2 EasyOcrEngine（`ocr_engine.py:104-115`）
+### 5.2 EasyOcrEngine（`ocr_engine.py:159-170`）
 
 代码保留但 **easyocr 未安装**（venv 无此包）。`.env` 设 `easy` 会在 warmup 抛 ImportError → 守护器重启循环。需要时先 `.venv/bin/pip install easyocr`。
 
-### 5.3 OpenDataLoader / hybrid（`ocr_engine.py:120-445`）
+### 5.3 OpenDataLoader / hybrid（`ocr_engine.py:175-500`）
 
 ```
-HybridServerPool（ocr_engine.py:226）
+HybridServerPool（ocr_engine.py:281）
   └── N 个 HybridServer 子进程（默认 HYBRID_WORKERS=2，端口 5002、5003）
         命令：opendataloader-pdf-hybrid --port 5002 --force-ocr
               --ocr-lang ch_sim,en --ocr-backend rapidocr
         就绪探测：轮询 /health（120s 超时）
         socks:// 代理自动改写为 socks5://（子进程 httpx 兼容）
 
-OpendataloaderPdfParser（ocr_engine.py:270）
+OpendataloaderPdfParser（ocr_engine.py:325）
   ├── parse_pdf_local()           ← docling 本地，无 OCR
   ├── parse_pdf_hybrid()          ← 单服务器
   └── parse_pdf_hybrid_parallel() ← 页数均分 → ThreadPool 提交各服务器
@@ -252,11 +325,21 @@ patch hybrid_server.py < ../../../../patches/hybrid_server_rapidocr.patch
 | `OCR_HYBRID_LANG` | `ch_sim,en` | hybrid OCR 语言 |
 | `OCR_HYBRID_OCR_ENGINE` | `rapidocr` | hybrid 后端（需补丁） |
 | `OCR_HYBRID_DEVICE` | `cuda` | hybrid 声明参数 |
+| `OCR_ONLINE_ENABLED` | 未设=关 | 在线识别开关（`main.py`）：字面量 `1` 才开启；未设 / 其它值 = 纯本机，与没有该功能时行为一致。详见 §3.4 |
+| `DEEPSEEK_API_KEY` | 空 | 在线端点访问密钥，只用于 OCR 专用端点 `/v1/tools/ocr`；开关开了但为空 → 不启用，按本机运行并打一条 WARNING |
+| `DEEPSEEK_OCR_URL` | `https://api.deepseek.com/v1/tools/ocr` | 在线端点完整地址，原样 POST；须为 `https` 地址，否则按未启用处理（见 §3.4 启用判定） |
+| `OCR_ONLINE_CONCURRENCY` | `12` | 满档并发（同时在飞的在线上传份数），下限 1 |
+| `OCR_ONLINE_CONCURRENCY_DEGRADED` | `8` | 降一档后的并发，下限 1；大于满档并发时按满档生效并告警一次 |
+| `OCR_ONLINE_SHARD_MAX_MB` | `40` | 每份体积上限（MiB），下限 1 |
+| `OCR_ONLINE_SHARD_MAX_PAGES` | `200` | 每份页数上限，下限 1 |
+| `OCR_ONLINE_RECOVER_MS` | `300000` | 降档后尝试升回的冷却（毫秒），下限 1；升档条件与连续升档失败的冷却翻倍见 `DegradeState` |
 
 **线程铁律（低配生产机）**：`OCR_NUM_WORKERS × OCR_INTRA_THREADS ≤ 分配给 OCR 的核数`。生产机（麒麟 x86_64，8 核分 6 核给 OCR）预设 `2×3`——实测 :8110 总线程 86 vs 无限制 :8100 117，预算真实收窄线程池且同材料 OCR 反而更快（3.8s vs 5.8s，超额抢占本就吃亏）。非法 env 值一律回落默认 + warn，不崩启动。
 
 NestJS 消费端 env（`apps/api/.env`）9 项（2026-11-06 用户裁定推翻 11-05 零配置面，恢复 env 装配；全部带默认值，缺省零行为变化）：
 `OCR_SERVICE_URL`（:8110）、`OCR_BATCH_PAGES`（40）、`OCR_BATCH_TIMEOUT_MS`（300000）、`OCR_IMAGE_TIMEOUT_MS`（120000）、`OCR_BATCH_RETRIES`（3）、`OCR_RETRY_DELAY_MS`（500）、`OCR_LARGE_FILE_MB`（20）、`OCR_CACHE_TTL_SECONDS`（604800）、`OCR_CACHE_MAX_ENTRY_KB`（2048）。非法值回落默认并 warn；服务端引擎调参仍在 services/ocr/.env。
+
+2026-11-30 随在线识别新增 5 项（逐项说明见 `apps/api/.env.example`）：`OCR_ONLINE_BATCH_PAGES`（200，在线档批页数——`OCR_BATCH_PAGES` 自此只是本机档批页数）、`OCR_ONLINE_BATCH_CONCURRENCY`（12，在线档批并发上限；实际并发 = min(本项, 服务端 `/health` 上报的 `online.concurrency`)）、`OCR_ONLINE_BATCH_TIMEOUT_MS`（900000，在线档单请求超时）、`OCR_MODE_PROBE_TTL_MS`（60000，服务端模式探测结果的内存缓存时长）、`OCR_ONLINE_MAX_INFLIGHT_MB`（1000，在线档在飞请求体字节预算——单位是请求体字节，不是内存上限）。服务端模式由 `/health` 的 `online` 段决定：`enabled=true` 且 `concurrency>0` 才按在线档，否则（未开启、已回落本机、旧版服务没有这一段）按本机档。
 
 ### 6.2 托管参数（dev 链守护器，2026-11-16 起）
 
@@ -284,28 +367,44 @@ GLM-OCR vLLM（原 :8101，~2.2GB）已下线，相关 vLLM 环境适配补丁�
 |---|---|
 | `main.py` | FastAPI 入口（路由、分块渲染、锁与 busy 状态） |
 | `ocr_engine.py` | 引擎工厂 + watchdog + hybrid pool + opendataloader 解析 |
+| `online_ocr.py` | 在线识别端点客户端（`/v1/tools/ocr` 直连、分片、按档位并发）与降级状态机 `DegradeState`；复读页补救链 `remediate_length_page`。依赖 `httpx`（两份 requirements 均已列） |
 | `config_gpu.yaml` | RapidOCR CUDA 配置（GPU 模式自动启用） |
-| `start.sh` | 开发启动：建 `.env`/`.venv` → uvicorn :8110（`pnpm dev:ocr`，经 dev-supervise 守护） |
+| `start.sh` | 启动脚本：建 `.env`/`.venv`（`requirements.txt` 更新即重建）→ uvicorn :8110（`--workers 1`，不带 `--reload`）。平时不直接跑——常驻由 `scripts/services-up.sh ocr`（即 `pnpm dev:ocr`）拉起的守护器逐轮调用；端口/地址可用 `OCR_PORT`/`OCR_HOST` 改 |
 | `requirements.txt` | Python 依赖（PyMuPDF 为 PDF 渲染器；pdf2image 已移除） |
 | `patches/hybrid_server_rapidocr.patch` | venv 内 opendataloader 补丁的留档，升级后重放 |
 | `test_main.py` | 单元测试（max_pages=0 只返回页数） |
 | `test_ocr.py` | opendataloader hybrid 路径手动诊断脚本（`python test_ocr.py <pdf>`） |
 | `test_config.py` | 配置解析单测（resolve_* / v5 kwargs） |
+| `test_online_ocr.py` | 在线识别单元测试：分片、降级状态机、端点客户端、复读页补救链（假端点注入，不联网）；`/ocr` 在线分支编排的用例在 `test_main.py` |
 | `.env.example` | 全量配置旋钮契约（含 6 核预算预设注释） |
 
 ### 8.2 启动方式
 
 ```bash
-# 开发（根 package.json；端口可参数化 OCR_PORT/OCR_HOST，与常驻实例并存验证用）
-pnpm dev:ocr        # → bash services/ocr/start.sh
-                     #   首次自动建 venv（.venv/.ready 标记）、.env；
-                     #   requirements.txt 变更后自动重建 venv
+# 本机常驻（dev 与日常都走这条）。根 package.json：dev:ocr = bash scripts/services-up.sh ocr——
+#   「确保常驻后退出」，不是直接起服务：
+pnpm dev:ocr        # 同 label 守护器已在跑 → 跳过（按进程判定，不按端口）；
+                     #   :8110 被无守护器的裸实例占着 → 跳过并提示（不接管不叠树）；
+                     #   否则 setsid 脱离终端拉起守护器
+                     #   scripts/dev-supervise.sh ocr 8110 5 bash services/ocr/start.sh
+                     #   （子进程崩溃 5s 重启、TERM 整链退出不复活）。pnpm dev 的 dev:ocr / dev:embedding
+                     #   成员就是这一条——重启 dev 链不连带这两个常驻服务（2026-11-19 起）
+                     #   日志 /tmp/water-erp-service-ocr.log：[ocr] 前缀的是守护器行，其余是服务自身输出；
+                     #   不在 dev 链面板里
 
-# 本机常驻（2026-11-16 起 PM2 退役）：随 pnpm dev 全链启动
-#   守护器 scripts/dev-supervise.sh（崩溃 5s 重启、TERM 整链退出）；单独拉起即 pnpm dev:ocr，
-#   日志带 [ocr] 前缀输出在 dev 链面板；全链清理 pnpm dev:kill（含 :8110/:8003 与守护器）
+# start.sh（守护器逐轮调用，也可手动跑）：缺 .env 则从 .env.example 复制；缺 .venv/.ready 或
+#   requirements.txt 比它新 → 重建 venv；最后 exec uvicorn main:app（--workers 1，不带 --reload）
+OCR_PORT=8111 bash services/ocr/start.sh   # 端口/地址可参数化（OCR_PORT/OCR_HOST），与常驻实例并存验证用
 
-# 健康检查（含生效配置上报）
+# 改了 services/ocr/.env 或本目录代码：进程不会自己重载，pnpm dev:ocr 对已在跑的实例也只是确认常驻——
+#   直接结束 :8110 的 uvicorn 进程，守护器 5s 后按新配置拉起
+# 停：pnpm services:down（= dev-kill --services，只停常驻服务）；pnpm dev:kill 默认不清常驻服务，
+#   --all 全量连清；--list 干跑
+
+# 前台调试想盯着跑（不经 services-up）
+bash scripts/dev-supervise.sh ocr 8110 5 bash services/ocr/start.sh
+
+# 健康检查（含生效配置与在线识别档位上报）
 curl localhost:8110/health
 # {"status":"ok","engine":"rapid","num_workers":2,"intra_threads":3,...}
 ```
@@ -313,15 +412,26 @@ curl localhost:8110/health
 > **接管记录（2026-11-04）**：ERP API `OCR_SERVICE_URL` 由 procurement :8100 切至自管 `erp-ocr` :8110；procurement-ocr（:8100）属 procurement 项目、继续自用。生产部署为 Docker（麒麟 x86_64、8 核、6 核预算、无 GPU），本机调试完成后整体替换。
 > **2026-11-16**：procurement 项目停用（:8100/:8003 随之退役）；erp-ocr 改由 `pnpm dev` 链 dev-supervise 守护，PM2 轨整体退役（`ecosystem.config.js` 删除）。
 
+> **在线识别的生产前置项（2026-11-30 起；是上线闸门，不是已完成事项。1–5 均未验证；6–9 是 2026-12-01 终审补记的四条关系——启用生产前分别要裁定、要看、要量、要确认，其中第 6 条同日已裁定：先不动、启用后看日志再定）**：
+> 1. OCR 容器出网到 `https://api.deepseek.com/v1/tools/ocr` 可达（生产出口有过拒连事件）；客户端直连、不读环境里的代理变量（§3.4）。
+> 2. 生产上行带宽实测（本机直连 9–23 MB/s；生产未量）。
+> 3. 重建 OCR 镜像（本目录 `Dockerfile` 构建，仓库编排里名为 `water-erp-ocr`，须含 `online_ocr.py` 与 `httpx`；生产侧镜像名以部署目录为准），换新 tag 并设 `OCR_TAG`；API 侧本批也改了（在线分档、缓存分桶），`api` 与 `ai-worker` 镜像同批重建，且**先部署 OCR、再部署 API**（API 会读 `/health` 的 `online` 段，旧版 OCR 服务没有这一段——API 按本机档处理，不会出错，只是在线不生效）。开关留到两边都是新版本之后再打开——旧版 API 不会带 `engine=local`（知识库后台解析也会走在线），且它的单批超时缺省 300 秒、批 40 页，对不上在线分支「在线单份最长 240 秒 + 回落本机补识别」的耗时，端点迟迟不应答时单批可能超时。
+> 4. 部署目录的 compose 插值文件里设 `OCR_ONLINE_ENABLED=1` 与 `DEEPSEEK_API_KEY`，并把 `docker-compose.ocr.yml` 的在线条目（`ocr.environment` 末尾八项）回灌到生产侧的 compose 覆盖层——生产容器不读 `services/ocr/.env`，条目不在覆盖层里就开不了。
+> 5. 部署后冒烟：开关关、开两态各验一次（`/health` 的 `online` 段、小标书 `/ocr` 响应的 `engine`、健康页卡片副行）。
+> 6. **已裁定（2026-12-01）——缓存条目上限与 200 页在线批**：API 侧 `OCR_CACHE_MAX_ENTRY_KB` 缺省 2048，批结果的缓存条目里文本存了两遍（整批 `text` 与 `pages[]` 各页文本），文字密集的 200 页在线批会超限而不留存（日志一条 `OCR cache skip store`），重跑或重试要重新识别（在线按页计费）。用户已裁定（2026-12-01）：**先都不动，启用生产后看日志里 `OCR cache skip store` 出现的频率再定**；届时两条路——在 API 的环境配置里调高 `OCR_CACHE_MAX_ENTRY_KB`，或让批条目不重复存文本。在那之前这类批吃不到缓存。本项只记关系，不改代码。
+> 7. **要看——API 进程内存与在飞请求体**：`OCR_ONLINE_MAX_INFLIGHT_MB`（缺省 1000）计的是请求体字节而不是内存，且**每个进程各一份预算**；API 与 ai-bid worker 是两个进程、各建一个 `OcrService`，缺省下两个进程合计可有约 2 GB 请求体同时在途（发往在线端点的份数不因此翻倍——OCR 服务按档位放行）。本机 2026-12-01 实测（单进程、缺省预算）：等待应答期间常驻约 1.1–1.5 GB、上传瞬时峰值约 2.1–3.0 GB——Node 内置 fetch 给每个未应答的请求保留一份完整请求体。生产按机器实际内存定这项预算，两个进程合起来看。
+> 8. **要量——冒烟不只验开关**：在第 5 条之外，12 路并发、真实体量文档下量 `/health` 的时延与 OCR 容器内存。本服务全部 PyMuPDF 调用（打开文档、逐页取文字层与位图占比、切份 `insert_pdf` + `tobytes`、单页渲染）都在事件循环线程上同步执行，期间 `/health` 与其它请求排队；排队多久、内存涨到多少没有量过。
+> 9. **要确认——账号并发上限是否与对话流量共用**：在线识别满档 12 路，复读页补救另有 3 路；对话模型调用另受 `LLM_MAX_CONCURRENCY`（缺省 10，也是每进程一份）约束。OCR 端点与对话端点是否共用同一个账号级并发上限，离线无法核实；若共用，生产上两边会互相挤占，在线侧被挤表现为 429 降档。启用前向服务商确认，必要时按合计路数下调 `OCR_ONLINE_CONCURRENCY`。
+
 ### 8.3 NestJS 调用方（`apps/api/src/local-ai/ocr.service.ts`）
 
-- 上传 PDF > 阈值时**客户端分批**：`page_range` 每批 40 页（常量），不携带 dpi（服务端 `OCR_DEFAULT_DPI` 唯一权威）；
+- 上传 PDF > 阈值时**客户端分批**：`page_range`，批页数按服务端模式分档——本机档 `OCR_BATCH_PAGES`（缺省 40 页）/ 在线档 `OCR_ONLINE_BATCH_PAGES`（缺省 200 页），不携带 dpi（服务端 `OCR_DEFAULT_DPI` 唯一权威）；
 - 服务端另有 `OCR_CHUNK_PAGES` 分块渲染兜底，两层分批互补；
 - 请求失败由 BullMQ 队列重试，与 watchdog 自愈闭环配合。
 
 ---
 
-## 9. 扫描件判断逻辑（`main.py:238-245`、`ocr_engine.py:448-456`）
+## 9. 扫描件判断逻辑（`main.py:467-474`、`ocr_engine.py:503-511`）
 
 ```python
 def _is_scanned(pages) -> bool:
@@ -370,6 +480,14 @@ easy     仅在需要多语言混排且接受安装 easyocr/torch 时考虑
 | 日志 `Using PP-OCRv4 default models` | 正常 | v5 模型未装；要 v5 需放 `~/.rapidocr/models/v5/` |
 | 选 `easy` 后守护器重启循环 | easyocr 未安装 | `.venv/bin/pip install easyocr` 或改回 `rapid` |
 | hybrid 启动失败 / 无 `--ocr-backend` | pip 升级后 venv 补丁丢失 | 重放 `patches/hybrid_server_rapidocr.patch`（§5.3） |
-| Hybrid 服务器离线 | 子进程崩溃 | `curl localhost:5002/health`；看 dev 链面板 `[ocr]` 前缀日志 |
+| Hybrid 服务器离线 | 子进程崩溃 | `curl localhost:5002/health`；看 `/tmp/water-erp-service-ocr.log`（常驻后不在 dev 链面板） |
 | httpx 代理报错 | `socks://` 不被识别 | 生产 env 已设 `socks5://`；代码侧自动改写子进程代理 |
 | GPU OOM / 显存争抢 | 多模型共存 | `nvidia-smi`；OCR 当前 CPU 模式不占显存 |
+| 想知道此刻由谁识别 | — | `curl …/health` 看 `online` 段：`enabled=false` = 未开启（或密钥为空、端点地址不是 `https`、`opendataloader` 引擎——原因见启动日志的 `OCR online status:` 行）；`enabled=true` 时看 `level`——`full` / `degraded` 按对应并发走在线，`local` = 在线已回落本机（冷却期满自动升档）；`concurrency` 是此刻生效的并发。系统健康页「文字识别」瓷片的副行（悬浮名称「OCR 识别服务」）与它同源 |
+| 开关开了却没走在线 | 未启用 / 档位已是 local / 该请求本就恒用本机 / API 侧缓存 | 看启动日志的 WARNING「在线识别未启用：…」与 `/health` 的 `online.level`；带 `engine=local` 的请求、单页图片、文字层可信的页本来就不进在线（§3.4）；API 侧的模式探测结果缓存 `OCR_MODE_PROBE_TTL_MS`（缺省 60 秒；探测**失败**的结果只缓存 5 秒并打一条 WARN）、识别结果缓存 7 天——刚打开的开关最长一分钟后才被 API 看到，重跑已识别过的文件直接命中缓存、不发请求 |
+| 日志前缀 `[online-ocr]` | 正常 | 每个走在线的请求结束打一行汇总（`engine= level= pages= text_layer= online= local= blank= repeat= remediated= elapsed=`），每个在线批次一行（`shards=` 在线份数、`pages=`、`failed=`、`degrade=`、`level=`）——只有计数与耗时。有失败的批次另有一行 WARNING `[online-ocr] batch failures failed=N <原因>=条数[细节] … degrade= level=`：原因取自封闭集合（`http_429` / `http_auth` / `http_5xx` / `http_4xx` / `transport_error` / `timeout` / `missing_pages` / `bad_json` / `bad_payload` / `gate_local`），方括号里 HTTP 失败是状态码、传输错是异常类名、缺页是缺的页数——入口已是 `local` 档时同样有一行（`gate_local=1 level=local`）。全部日志都不含响应体、页文本、密钥、请求头；复读页补救的行以 `remediate page=` 开头，非 2xx 只记状态码、畸形 2xx 只记载荷形状 |
+| 日志 `[online-ocr] batch failures` | 该批次有页没拿到在线文本 | 按原因对号：`http_auth` = 密钥无效或无权限；`transport_error` = 连接被拒 / 断开 / 读超时等传输层错误（异常类名在方括号里）；`http_5xx` = 端点服务端错误；`http_4xx`（常见 413）= 份超体积或请求有误，可调小 `OCR_ONLINE_SHARD_MAX_MB` / `OCR_ONLINE_SHARD_MAX_PAGES`；`http_429` = 并发超限，满档时自动降到 `degraded`（8 路）；`timeout` = 单份等满 240 秒；`missing_pages` / `bad_json` / `bad_payload` = 端点回了 2xx 但内容不全或不对；`gate_local` = 档位已是 `local`，这一批没有发出。没拿到的页都由本机引擎补识别，识别未中断 |
+| 日志 `[online-ocr] online branch failed unexpectedly` | 在线分支抛了未预期异常（代码缺陷、加密 PDF 等） | 该文档已整份回落本机、识别未中断；按同一条日志的堆栈定位 `main.py` 的在线编排（§3.4） |
+| 日志 `[online-ocr] online client construction failed unexpectedly` | 在线客户端构造抛错（配置取值在导入时已校验，正常不可达） | 同上：该文档已整份回落本机、请求照常 200；按同一条日志的堆栈定位 `main.py` 的 `_get_online_client` |
+| 日志 `remediate page=N raised <异常类名>` | 某一页的复读补救抛了未预期异常（代码缺陷） | 只有这一页交本机、其余页不受影响，不记降级；该行不带堆栈与异常消息，按页号查 `remediate_length_page`（§3.4） |
+| 线上开不了在线识别 | 生产容器不读 `services/ocr/.env`；compose 覆盖层没有在线条目；镜像不含 `online_ocr.py`；容器出网不通 | 逐条对照 §8.2「在线识别的生产前置项」：compose `environment` 条目、重建镜像、出网验证 |

@@ -4,7 +4,14 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import * as https from 'https';
 import * as http from 'http';
-import { LlmService, resolveLlmRequestTarget } from './llm.service';
+import {
+  LlmHttpError,
+  LlmService,
+  LlmServiceError,
+  LlmTruncationError,
+  LlmUsage,
+  resolveLlmRequestTarget,
+} from './llm.service';
 
 /* =====================================================================
    传输 mock 基础设施：LlmService 经 node:http(s) 直连 OpenAI 兼容端点
@@ -23,6 +30,8 @@ interface ResponseSpec {
   finishReason?: string;
   rawBody?: string;
   retryAfter?: string;
+  /** 响应体顶层 usage 的原始字段（prompt_tokens 等）；有值时放进响应体 */
+  usage?: Record<string, unknown>;
 }
 
 const okRes = (content: string): ResponseSpec => ({ status: 200, content });
@@ -100,6 +109,7 @@ class TransportMock {
             ...(spec.finishReason ? { finish_reason: spec.finishReason } : {}),
           },
         ],
+        ...(spec.usage ? { usage: spec.usage } : {}),
       });
     const res = new EventEmitter() as any;
     res.statusCode = spec.status ?? 200;
@@ -472,5 +482,183 @@ describe('LlmSemaphore', () => {
     httpsMock.calls[0].req.respond(okRes('first'));
     await expect(p1).resolves.toBe('first');
     expect(httpsMock.request).toHaveBeenCalledTimes(1); // p2 从未执行
+  });
+});
+
+describe('LlmService 用量记账（onUsage）', () => {
+  let service: LlmService;
+  let httpsMock: TransportMock;
+
+  beforeEach(async () => {
+    service = await makeService();
+    httpsMock = new TransportMock(https, () => okRes('hello'));
+  });
+  afterEach(() => {
+    (https as any).request = origHttpsRequest;
+    (http as any).request = origHttpRequest;
+  });
+
+  it('onUsage 在成功调用后回调一次并携带 usage 数字', async () => {
+    const seen: LlmUsage[] = [];
+    httpsMock = new TransportMock(https, () => ({
+      status: 200,
+      content: 'x',
+      usage: { prompt_tokens: 100, completion_tokens: 5, prompt_cache_hit_tokens: 90, prompt_cache_miss_tokens: 10 },
+    }));
+    await service.chat('s', 'u', 0, undefined, undefined, { onUsage: (u) => seen.push(u) });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      promptTokens: 100,
+      completionTokens: 5,
+      promptCacheHitTokens: 90,
+      promptCacheMissTokens: 10,
+      model: 'deepseek-v4-pro',
+    });
+  });
+
+  it('响应缺 usage 时回调零值不抛错', async () => {
+    const seen: LlmUsage[] = [];
+    await service.chat('s', 'u', 0, undefined, undefined, { onUsage: (u) => seen.push(u) });
+    expect(seen[0]).toMatchObject({ promptTokens: 0, completionTokens: 0, promptCacheHitTokens: 0, promptCacheMissTokens: 0 });
+  });
+
+  it('HTTP 400 不回调（失败调用没有用量）', async () => {
+    const seen: LlmUsage[] = [];
+    httpsMock = new TransportMock(https, () => errRes(400));
+    await expect(service.chat('s', 'u', 0, undefined, undefined, { onUsage: (u) => seen.push(u) })).rejects.toThrow();
+    expect(seen).toHaveLength(0);
+  });
+
+  it('重试多次回调多次：每个 2xx 响应各记一次，由调用方累加', async () => {
+    const seen: LlmUsage[] = [];
+    // 第 1 次正文不是合法 JSON（解析失败可重试），第 2 次成功
+    httpsMock = new TransportMock(https, (i) => ({
+      status: 200,
+      content: i === 0 ? '这不是 JSON' : '{"ok":true}',
+      usage: { prompt_tokens: 10 * (i + 1), completion_tokens: 1 },
+    }));
+    await expect(service.chatJson('s', 'u', 0, undefined, undefined, { onUsage: (u) => seen.push(u) })).resolves.toEqual({ ok: true });
+    expect(seen.map((u) => u.promptTokens)).toEqual([10, 20]);
+  });
+
+  it('截断后升级预算重试：截断那一次也是 2xx，同样回调', async () => {
+    const seen: LlmUsage[] = [];
+    httpsMock = new TransportMock(https, (i) => (i === 0 ? { ...truncRes(), usage: { prompt_tokens: 7 } } : { ...okRes('{"ok":true}'), usage: { prompt_tokens: 8 } }));
+    await expect(service.chatJson('s', 'u', 0, undefined, undefined, { onUsage: (u) => seen.push(u) })).resolves.toEqual({ ok: true });
+    expect(seen.map((u) => u.promptTokens)).toEqual([7, 8]);
+  });
+
+  it('model 是本次请求实际发出的模型名（单次覆盖时不是默认模型）', async () => {
+    const seen: LlmUsage[] = [];
+    await service.chat('s', 'u', 0, undefined, undefined, { model: 'other-model', onUsage: (u) => seen.push(u) });
+    expect(httpsMock.calls[0].payload.model).toBe('other-model');
+    expect(seen[0].model).toBe('other-model');
+  });
+
+  it('chatMessages 同样回调', async () => {
+    const seen: LlmUsage[] = [];
+    httpsMock = new TransportMock(https, () => ({ ...okRes('hi'), usage: { prompt_tokens: 3, completion_tokens: 4 } }));
+    await service.chatMessages([{ role: 'user', content: 'u' }], { onUsage: (u) => seen.push(u) });
+    expect(seen).toEqual([
+      { promptTokens: 3, completionTokens: 4, promptCacheHitTokens: 0, promptCacheMissTokens: 0, model: 'deepseek-v4-pro' },
+    ]);
+  });
+
+  it('usage 里有字段不是数字 → 该项按 0 计', async () => {
+    const seen: LlmUsage[] = [];
+    httpsMock = new TransportMock(https, () => ({ ...okRes('x'), usage: { prompt_tokens: 'abc', completion_tokens: 7, prompt_cache_hit_tokens: null } }));
+    await service.chat('s', 'u', 0, undefined, undefined, { onUsage: (u) => seen.push(u) });
+    expect(seen[0]).toMatchObject({ promptTokens: 0, completionTokens: 7, promptCacheHitTokens: 0 });
+  });
+
+  it('回调自己抛错不影响调用结果（记账是旁路）', async () => {
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+    await expect(service.chat('s', 'u', 0, undefined, undefined, { onUsage: () => { throw new Error('记账出错了'); } })).resolves.toBe('hello');
+    expect(warn).toHaveBeenCalled();
+    expect(httpsMock.request).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
+
+describe('LlmService 错误类型', () => {
+  let service: LlmService;
+  let httpsMock: TransportMock;
+
+  beforeEach(async () => {
+    service = await makeService();
+    httpsMock = new TransportMock(https, () => okRes('hello'));
+  });
+  afterEach(() => {
+    (https as any).request = origHttpsRequest;
+    (http as any).request = origHttpRequest;
+  });
+
+  it('HTTP 失败带上游状态码，对外仍是 503 的 ServiceUnavailableException', () => {
+    const e = new LlmHttpError(402, 'body');
+    expect([e.upstreamStatus, e.kind, e.retryable, e.getStatus(), e instanceof ServiceUnavailableException]).toEqual([
+      402,
+      'http',
+      false,
+      503,
+      true,
+    ]);
+    expect(e).toBeInstanceOf(LlmServiceError);
+  });
+
+  it('HTTP 失败仍带重试信息（429/5xx 可重试、Retry-After）', () => {
+    const busy = new LlmHttpError(429, 'body', 1500);
+    expect([busy.retryable, busy.retryAfterMs, busy.upstreamStatus]).toEqual([true, 1500, 429]);
+    expect(new LlmHttpError(500, 'body').retryable).toBe(true);
+    expect(new LlmHttpError(404, 'body').retryable).toBe(false);
+  });
+
+  it('未配置 → LlmServiceError（kind=not_configured）', async () => {
+    const noKey = await makeService({ DEEPSEEK_API_KEY: '' });
+    await expect(noKey.chat('s', 'u')).rejects.toMatchObject({ kind: 'not_configured' });
+    await expect(noKey.chatJson('s', 'u')).rejects.toMatchObject({ kind: 'not_configured' });
+  });
+
+  it('超时 → LlmServiceError（kind=unavailable），可重试标记保留', async () => {
+    httpsMock = new TransportMock(https, () => HANG);
+    await expect(service.chat('s', 'u', 0, undefined, undefined, { timeoutMs: 10, retries: 0 })).rejects.toMatchObject({
+      kind: 'unavailable',
+      retryable: true,
+    });
+    expect(httpsMock.request).toHaveBeenCalledTimes(1);
+  });
+
+  it('网络层失败 → LlmServiceError（kind=unavailable），可重试标记与连接阶段标记保留', async () => {
+    httpsMock = new TransportMock(https, () => connectError('ECONNREFUSED'));
+    await expect(service.chat('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({
+      kind: 'unavailable',
+      retryable: true,
+      connectCode: 'ECONNREFUSED',
+    });
+  });
+
+  it('空内容、结果不是合法 JSON → LlmServiceError（kind=unavailable），可重试标记保留', async () => {
+    httpsMock = new TransportMock(https, () => okRes('   '));
+    await expect(service.chatJson('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({
+      kind: 'unavailable',
+      retryable: true,
+    });
+    httpsMock = new TransportMock(https, () => okRes('这不是 JSON'));
+    await expect(service.chatJson('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({
+      kind: 'unavailable',
+      retryable: true,
+    });
+  });
+
+  it('输出截断 → LlmTruncationError（kind=truncated）', () => {
+    expect(new LlmTruncationError('x')).toMatchObject({ kind: 'truncated', retryable: true });
+    expect(new LlmTruncationError('x')).toBeInstanceOf(LlmServiceError);
+    expect(new LlmServiceError('x').kind).toBe('unavailable');
+  });
+
+  it('传输里抛出的截断错误带 kind=truncated', async () => {
+    httpsMock = new TransportMock(https, () => truncRes());
+    await expect(service.chat('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({ kind: 'truncated' });
+    httpsMock = new TransportMock(https, () => ({ ...okRes('{"a":'), finishReason: 'length' }));
+    await expect(service.chatJson('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({ kind: 'truncated' });
   });
 });

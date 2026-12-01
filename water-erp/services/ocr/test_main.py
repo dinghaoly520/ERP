@@ -1,21 +1,75 @@
 import asyncio
 import io
 import json
+import logging
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
+import httpx
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-import fitz
+import pymupdf as fitz  # PyMuPDF：新导入名，同 main.py（旧名 import fitz 会打一行弃用警告）
 
 import main
 from main import _should_use_text_layer
+from online_ocr import OnlineOcrClient, RecognizeResult
+from test_online_ocr import (
+    API_KEY,
+    ENDPOINT,
+    FIELD_VALUES,
+    KEEP_PAGE,
+    LAYER_KEEPS,
+    LAYER_LEAKS,
+    field_pairs,
+    layer_pdf,
+    layer_rows,
+    REPEAT_LOOP,
+    UPLOAD_KEEPS,
+    UPLOAD_LEAKS,
+    FakeEndpoint,
+    annotated_pdf,
+    assert_source_carries_every_sentinel,
+    make_client,
+    marker_pdf,
+    multipart_parts,
+    object_hits,
+    ok_from_upload,
+    page_markers,
+    page_response,
+    quiet_mupdf,
+    raises,
+    reply,
+    reply_json,
+    reply_page,
+    signature_type_pdf,
+    spy_failures,
+    untyped_signature_pdf,
+    wait_until,
+    widgets_by_page,
+)
+
+
+def setUpModule():
+    # 本模块导入 main.py 时做了 logging.basicConfig(INFO)（现状，不为此改 main.py）：在线用例经 MockTransport，
+    # httpx 每次请求、在线客户端与编排各自的 INFO 行都会进测试输出——测试期间压到 WARNING，模块结束后复原。
+    # online_ocr 压到 ERROR：有失败的一批有一行告警（F-2），造失败的在线用例不捕获它，会进测试输出
+    for name in ("httpx", "main"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    logging.getLogger("online_ocr").setLevel(logging.ERROR)
+
+
+def tearDownModule():
+    for name in ("httpx", "online_ocr", "main"):
+        logging.getLogger(name).setLevel(logging.NOTSET)
 
 
 class ParsePdfOpenDataLoaderTest(unittest.TestCase):
@@ -166,7 +220,9 @@ class MaxPagesDefaultGuardTest(unittest.TestCase):
             text=True,
         )
         self.assertEqual(r.returncode, 0, r.stderr[-300:])
-        self.assertEqual(r.stdout.strip(), "200")
+        # stdout 只有这一行：`import main` 不再打 PyMuPDF 弃用警告（旧名 `import fitz` 会往 stdout 打一行，
+        # 混在被断言的输出前面——2026-12-01 改用新导入名后没有）
+        self.assertEqual(r.stdout.strip(), "200", r.stdout)
 
 
 class BusyDetailScopeTest(unittest.TestCase):
@@ -194,6 +250,1587 @@ class BusyDetailScopeTest(unittest.TestCase):
         self.assertEqual(len(details), 1)
         self.assertIn("p2-3", details[0])
         self.assertNotIn("p1-3", details[0])
+
+
+# ── 在线分支（Task 3）────────────────────────────────────────────────────────────
+#
+# 开关与密钥是 main.py 导入时读入的模块常量（.env 由 ocr_engine 在导入时载入）：需要在线的用例显式布置、结束复原，
+# 不依赖用例顺序。降档 / 回落类用例走真实客户端 + FakeEndpoint——429、超时与档位迁移是被真实验证的，不 patch recognize_pdf。
+
+# 复读循环段之前的真实前缀（循环段见 test_online_ocr.REPEAT_LOOP）。末字「宜」≠ 循环段末字「。」：
+# 删废字在循环起点截断，前缀一字不丢
+PREFIX = "真实前缀：本项目为智慧水务平台建设，采购人系四川省水利发展集团有限公司，现委托代理机构组织采购事宜"
+
+
+class _Upload:
+    """UploadFile 替身：/ocr 处理器只用到 filename / content_type / read()。"""
+
+    def __init__(self, content: bytes, filename: str = "scan.pdf", content_type: str = "application/pdf"):
+        self.filename = filename
+        self.content_type = content_type
+        self._content = content
+
+    async def read(self) -> bytes:
+        return self._content
+
+
+class _LocalOcr:
+    """替换 main._run_ocr_batch：记录每次调用的 (页数, detail)，调用内按页返回 {text}-0、{text}-1…
+    （numbered=False 时每页原样返回 text——用来给「本机一个字也没认出」的空白结果）"""
+
+    def __init__(self, text: str = "LOCAL", numbered: bool = True):
+        self.text = text
+        self.numbered = numbered
+        self.calls = []
+
+    async def __call__(self, images, detail):
+        self.calls.append((len(images), detail))
+        if not self.numbered:
+            return [self.text] * len(images)
+        return [f"{self.text}-{i}" for i in range(len(images))]
+
+
+async def _forbid_local(images, detail):
+    raise AssertionError("本机 OCR 不应被调用：这一用例的待识别页应全部由在线产出")
+
+
+async def _forbid_single(img):
+    raise AssertionError("单页图片用例不应真的跑本机引擎")
+
+
+def mixed_pdf(n: int, text_layer_pages) -> bytes:
+    """n 页 PDF：text_layer_pages（1-based）是 ≥100 字符的文字层页（走快速路径），其余页只有一行短标记（进识别）。"""
+    doc = fitz.open()
+    for i in range(1, n + 1):
+        page = doc.new_page()
+        if i in text_layer_pages:
+            for j, y in enumerate((80, 100, 120)):  # 分 3 行注入——单行超页宽会截断
+                page.insert_text((72, y), f"LAYER-{i}-{j}-" + "x" * 40)
+        else:
+            page.insert_text((72, 96), f"MARK-{i - 1}")
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+class _OnlineTestCase(unittest.TestCase):
+    """在线分支用例的公共夹具。"""
+
+    SUMMARY_KEYS = ("engine", "level", "pages", "text_layer", "online", "local", "blank", "repeat", "remediated")
+
+    @staticmethod
+    def run_async(coro):
+        return asyncio.run(coro)
+
+    @staticmethod
+    async def ocr(content: bytes, **form) -> dict:
+        """直接调 /ocr 处理器（文件名 scan.pdf），返回解析后的响应体。"""
+        form = {"dpi": 150, "max_pages": 10, "page_range": None, "engine": "auto", **form}
+        response = await main.ocr_file(file=_Upload(content), **form)
+        return json.loads(response.body)
+
+    def patch_main(self, name, value):
+        patcher = patch.object(main, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def enable_online(self):
+        self.patch_main("ONLINE_SWITCH", True)
+        self.patch_main("ONLINE_API_KEY", API_KEY)
+        # 引擎名也钉住：环境里 OCR_ENGINE=opendataloader 时在线不启用，全部在线用例会被静默跳过在线路径
+        self.patch_main("ENGINE_NAME", "rapid")
+        # 端点地址同样钉成 https 的测试端点：环境里 DEEPSEEK_OCR_URL 是 http:// 地址时在线同样不启用
+        self.patch_main("ONLINE_OCR_URL", ENDPOINT)
+
+    def disable_online(self):
+        """把环境钉在「未启用」：开关与密钥是导入时从 .env / 进程环境读入的模块常量，缺省态用例不得依赖运行环境恰好是关的。"""
+        self.patch_main("ONLINE_SWITCH", False)
+        self.patch_main("ONLINE_API_KEY", "")
+
+    def install_client(self, endpoint=None, **kwargs) -> OnlineOcrClient:
+        """把进程级在线单例换成带 MockTransport 的真实客户端（用例结束关闭连接池并复原）。"""
+        client = make_client(endpoint if endpoint is not None else FakeEndpoint(), **kwargs)
+        self.patch_main("_online_client", client)
+        self.addCleanup(self.run_async, client.aclose())
+        return client
+
+    @staticmethod
+    def expire_cooldown(client: OnlineOcrClient) -> None:
+        """把最近一次失败的时刻拨回一个冷却窗口之前（状态机的时钟是毫秒）：模拟「冷却已满」。"""
+        client.state.last_failure_at = client.state.now_ms() - client.state.effective_recover_ms() - 1
+
+    def summary_counts(self, logs) -> dict:
+        """从 assertLogs 捕获的 main 日志里取唯一一行 [online-ocr] 汇总，解析出各计数字段。"""
+        lines = [line for line in logs.output if "[online-ocr]" in line]
+        self.assertEqual(len(lines), 1, logs.output)
+        summary = dict(part.split("=", 1) for part in lines[0].split("[online-ocr]", 1)[1].split())
+        return {key: summary[key] for key in self.SUMMARY_KEYS}
+
+
+class OnlineDefaultStateTest(_OnlineTestCase):
+    """未启用 = 现状：不建在线客户端、行为与开关引入前一致，/ocr 仅多一个顶层 engine 字段。
+
+    开关、密钥与并发是导入时从 .env / 进程环境读入的模块常量：这里一律 patch 钉死，不断言运行环境里的现值
+    （dev 的 .env 按计划会打开在线开关，依赖「环境恰好是关的」的用例到时在主工作区会红）。
+    """
+
+    def setUp(self):
+        self.disable_online()
+
+    def test_off_by_default_pure_local(self):
+        self.assertFalse(main._online_enabled())
+        local = _LocalOcr()
+        with patch.object(main, "_run_ocr_batch", local), patch.object(main, "_online_client", None), \
+                patch.object(main, "_ocr_pdf", wraps=main._ocr_pdf) as local_path:
+            body = self.run_async(self.ocr(marker_pdf(2)))
+            self.assertIsNone(main._online_client, "未启用不建在线客户端")
+        self.assertEqual(local_path.call_count, 1, "走现有本机路径 _ocr_pdf")
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页OCR)/2")])
+        self.assertEqual(set(body), {"text", "page_count", "processed_pages", "pages", "engine"})
+        self.assertEqual((body["engine"], body["processed_pages"], body["page_count"]), ("local", 2, 2))
+
+    def test_health_reports_online_disabled_by_default(self):
+        self.patch_main("ONLINE_FULL_CONCURRENCY", 12)  # 钉住配置值：不从运行环境读 OCR_ONLINE_CONCURRENCY
+        with patch.object(main, "_online_client", None):
+            online = self.run_async(main.health())["online"]
+            self.assertIsNone(main._online_client)
+        self.assertEqual(online, {"enabled": False, "level": "full", "concurrency": 12})
+
+    def test_health_reports_configured_concurrency_while_disabled(self):
+        # enabled=False 时 level/concurrency 只表示配置值（前端只看 enabled）
+        self.patch_main("ONLINE_FULL_CONCURRENCY", 5)
+        online = self.run_async(main.health())["online"]
+        self.assertEqual(online, {"enabled": False, "level": "full", "concurrency": 5})
+
+
+class OnlineBranchTest(_OnlineTestCase):
+    def setUp(self):
+        self.enable_online()
+
+    # ── 组装与页号 ────────────────────────────────────────────────────────────────
+
+    def test_online_pages_get_engine_field(self):
+        endpoint = FakeEndpoint()
+        client = self.install_client(endpoint)
+        calls = []
+
+        async def fake_recognize(content, page_offset=0):
+            calls.append((page_markers(content), page_offset))
+            return RecognizeResult(
+                pages=[{"page": 2, "text": "ON-2", "finish_reason": "stop"},
+                       {"page": 3, "text": "ON-3", "finish_reason": "stop"}],
+                failed=[])
+
+        with patch.object(client, "recognize_pdf", fake_recognize):
+            body = self.run_async(self.ocr(mixed_pdf(3, text_layer_pages={1})))
+        self.assertEqual(calls, [(["MARK-1", "MARK-2"], 2)], "只抽待识别页；page_offset 是首页的 1-based 文档页号")
+        self.assertEqual([(p["page"], p["source"]) for p in body["pages"]],
+                         [(1, "text-layer"), (2, "ocr"), (3, "ocr")])
+        self.assertIn("LAYER-1-0-", body["pages"][0]["text"])
+        self.assertEqual([p["text"] for p in body["pages"][1:]], ["ON-2", "ON-3"])
+        self.assertEqual(body["text"], "\n\n".join(p["text"] for p in body["pages"]))
+        self.assertEqual((body["page_count"], body["processed_pages"], body["engine"]), (3, 3, "deepseek"))
+
+    def test_online_pages_keep_document_page_numbers_when_ocr_pages_are_not_contiguous(self):
+        # 第 1、3 页是文字层，第 2 / 4 / 5 页在线：端点回的页号是「子 PDF 内的序号 + page_offset」(2/3/4)，
+        # 须经有序页表映射回文档页号 2/4/5（R-8）
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        body = self.run_async(self.ocr(mixed_pdf(5, text_layer_pages={1, 3})))
+        self.assertEqual(endpoint.names(), ["shard-0002-0004.pdf"])
+        self.assertEqual([p["page"] for p in body["pages"]], [1, 2, 3, 4, 5])
+        self.assertEqual([p["source"] for p in body["pages"]],
+                         ["text-layer", "ocr", "text-layer", "ocr", "ocr"])
+        self.assertEqual([body["pages"][i]["text"] for i in (1, 3, 4)],
+                         [f"shard-0002-0004.pdf#p{i}" for i in range(3)])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 5))
+
+    def test_whole_document_online_pages_start_at_one(self):
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        body = self.run_async(self.ocr(marker_pdf(3)))
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"], "整本识别：page_offset=1，上传的是重建的子 PDF")
+        self.assertEqual([p["page"] for p in body["pages"]], [1, 2, 3])
+        self.assertEqual([p["text"] for p in body["pages"]], [f"shard-0001-0003.pdf#p{i}" for i in range(3)])
+        self.assertEqual(body["engine"], "deepseek")
+
+    def test_upload_is_always_a_rebuilt_sub_pdf_without_document_metadata_or_embedded_files(self):
+        # 原文件带作者 / 标题 / 关键词元数据和一个内嵌文件（PDF 里附带的表格）；待识别页恰好是全部页——main.py
+        # 这时把原字节直接交给客户端。上传的仍然只能是重建成的新 PDF：客户端分份时每份都经
+        # online_ocr.build_upload_pdf 重建，文档元数据与文档级内嵌文件不随上传外发。这是一道回归闸：将来有人让
+        # 客户端直接上传原字节，这条会红（把 build_upload_pdf 临时改成返回 doc.tobytes()，红在「内嵌文件不随上传
+        # 外发」）。页面注释里页面上看不见的信息（批注文字、链接、页面附件、表单动作等）另由
+        # OnlineUploadContentTest 钉着
+        sentinels = ("SENTINEL-AUTHOR", "SENTINEL-TITLE", "SENTINEL-KEYWORDS", "SENTINEL-ATTACHMENT", "SENTINEL-EMBEDDED")
+        source = fitz.open()
+        for index in range(3):
+            source.new_page().insert_text((72, 96), f"MARK-{index}")
+        source.set_metadata({"author": sentinels[0], "title": sentinels[1], "keywords": sentinels[2]})
+        source.embfile_add(f"{sentinels[3]}.xlsx", sentinels[4].encode())
+        content = source.tobytes()
+        source.close()
+
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        body = self.run_async(self.ocr(content))
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3), "布置自证：三页全部在线")
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"])
+        uploaded = multipart_parts(endpoint.requests[0])["file"][2]
+        with fitz.open(stream=uploaded, filetype="pdf") as doc:
+            self.assertEqual(len(doc), 3, "页数等于待识别页数")
+            self.assertEqual(doc.embfile_count(), 0, "内嵌文件不随上传外发")
+            metadata = doc.metadata or {}
+            self.assertEqual([key for key, value in metadata.items() if key != "format" and value], [],
+                             "元数据为空（format 是 PDF 结构自带的版本号）")
+        for sentinel in sentinels:
+            self.assertNotIn(sentinel.encode(), uploaded, sentinel)
+
+    def test_duplicate_page_numbers_from_endpoint_collapse_to_the_last_one(self):
+        # 端点偶尔回重复 index：同页号后者覆盖前者，响应里不得有重复页号
+        pages = [{"index": 0, "text": "第一条", "finish_reason": "stop"},
+                 {"index": 1, "text": "第二页", "finish_reason": "stop"},
+                 {"index": 0, "text": "重复的后一条", "finish_reason": "stop"}]
+        self.install_client(FakeEndpoint({"shard-0001-0002.pdf": reply_json({"page_count": 2, "pages": pages})}))
+        body = self.run_async(self.ocr(marker_pdf(2)))
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "重复的后一条"), (2, "第二页")])
+        self.assertEqual((body["processed_pages"], body["engine"]), (2, "deepseek"))
+
+    def test_count_only_response_carries_engine_local(self):
+        client = self.install_client(FakeEndpoint())
+        client.state.record_failure("rate_limit")  # 在线状态照常参与：只数页数不联系在线
+
+        async def forbidden(content, page_offset=0):
+            raise AssertionError("只数页数的请求不应联系在线")
+
+        with patch.object(client, "recognize_pdf", forbidden), patch.object(main, "_run_ocr_batch", _forbid_local):
+            body = self.run_async(self.ocr(marker_pdf(4), max_pages=0))
+        self.assertEqual(body, {"text": "", "page_count": 4, "processed_pages": 0, "pages": [], "engine": "local"})
+
+    def test_all_text_layer_pages_answer_without_contacting_online(self):
+        # P 为空：不联系在线，直接拼响应；engine 仍是 local（没有任何在线产出）
+        endpoint = FakeEndpoint()
+        client = self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local), \
+                patch.object(client, "recognize_pdf", wraps=client.recognize_pdf) as recognize:
+            body = self.run_async(self.ocr(mixed_pdf(3, text_layer_pages={1, 2, 3})))
+        recognize.assert_not_called()
+        self.assertEqual(endpoint.requests, [])
+        self.assertEqual([p["source"] for p in body["pages"]], ["text-layer"] * 3)
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
+
+    def test_online_path_honors_max_pages_and_page_range(self):
+        async def truncated():
+            endpoint = FakeEndpoint()
+            self.install_client(endpoint)
+            with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="WARNING") as logs:
+                body = await self.ocr(marker_pdf(5), max_pages=2)
+            return body, endpoint, logs.output
+
+        body, endpoint, warnings = self.run_async(truncated())
+        self.assertEqual([p["page"] for p in body["pages"]], [1, 2])
+        self.assertEqual((body["page_count"], body["processed_pages"], body["engine"]), (5, 2, "deepseek"))
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf"])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Truncated PDF batch from 5 to 2 pages", warnings[0])
+
+        async def ranged():
+            endpoint = FakeEndpoint()
+            self.install_client(endpoint)
+            with patch.object(main, "_run_ocr_batch", _forbid_local):
+                return await self.ocr(mixed_pdf(6, text_layer_pages={4}), page_range="3-5"), endpoint
+
+        body, endpoint = self.run_async(ranged())
+        # 第 3–5 页抽出后按新文档 1..3 编号（与 _ocr_pdf 同口径）：原第 4 页是文字层，待识别页为第 1 / 3 页。
+        # 上传文件名按子 PDF 内的序号从 page_offset 起算：两页 → shard-0001-0002
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf"])
+        self.assertEqual([p["page"] for p in body["pages"]], [1, 2, 3])
+        self.assertEqual([p["source"] for p in body["pages"]], ["ocr", "text-layer", "ocr"])
+        self.assertIn("LAYER-4-0-", body["pages"][1]["text"])
+        self.assertEqual([body["pages"][0]["text"], body["pages"][2]["text"]],
+                         ["shard-0001-0002.pdf#p0", "shard-0001-0002.pdf#p1"])
+        self.assertEqual((body["page_count"], body["processed_pages"]), (6, 3))
+
+    # ── 429 降档与两次 unavailable 回落（按请求计，R-46）─────────────────────────
+
+    def test_429_degrades_to_8_without_abandoning_the_batch(self):
+        async def scenario():
+            inflight_seen = []
+            limited = []  # 吃 429 的份
+            pauses = []
+
+            async def rate_limited_by_arrival(request, name):
+                arrival = len(endpoint.requests)  # FakeEndpoint 调路由前已把请求记入：这就是到达序号
+                await wait_until(lambda: len(endpoint.requests) >= 12)  # 12 份都已在飞才放行
+                inflight_seen.append(client.state.inflight)
+                if arrival in (2, 4, 6, 8, 10):  # 429 出现时同批其余份仍在飞
+                    limited.append(name)
+                    return httpx.Response(429, text="busy")
+                return await ok_from_upload(request, name)
+
+            names = [f"shard-{i:04d}-{i:04d}.pdf" for i in range(16)]
+            endpoint = FakeEndpoint({name: rate_limited_by_arrival for name in names})
+            client = self.install_client(endpoint, shard_max_pages=1)
+
+            async def fake_pause(seconds):
+                pauses.append((seconds, len(endpoint.requests)))
+
+            with patch.object(main, "_run_ocr_batch", _forbid_local), patch.object(main, "_pause", fake_pause), \
+                    patch.object(client.state, "record_failure", wraps=client.state.record_failure) as record:
+                body = await self.ocr(marker_pdf(16), max_pages=100)
+            return body, client, record, endpoint.names(), inflight_seen, sorted(limited), pauses
+
+        body, client, record, uploaded, inflight_seen, limited, pauses = self.run_async(scenario())
+
+        # 12 份在飞、其中 5 份回 429
+        self.assertEqual(len(limited), 5)
+        self.assertEqual(max(inflight_seen), 12)
+        # ① 吃 429 的那几份在第一轮结束后（16 份都已发出）等完 Retry-After（缺失 → 1 秒）被补发并成功。
+        #    补发的那一份子 PDF 页号从缺页首页起算，上传文件名随之而变（shard-0004…），文本里的名字要跟着对上
+        limited_pages = [int(name[6:10]) for name in limited]
+        offset = limited_pages[0]
+        expected = []
+        for page in range(1, 17):
+            if page in limited_pages:
+                shard = offset + limited_pages.index(page)
+                expected.append(f"shard-{shard:04d}-{shard:04d}.pdf#p0")
+            else:
+                expected.append(f"shard-{page:04d}-{page:04d}.pdf#p0")
+        self.assertEqual(pauses, [(1.0, 16)])
+        self.assertEqual(sorted(uploaded[:16]), [f"shard-{i:04d}-{i:04d}.pdf" for i in range(1, 17)], "第一轮：16 份各上传一次")
+        self.assertEqual(len(uploaded[16:]), 5, "补发：只重发吃 429 的 5 份")
+        self.assertEqual([p["text"] for p in body["pages"]], expected)
+        # ② 只降到 degraded（生效 8），不是 local；④ 同批 5 份 429 也只记一次、不连降
+        self.assertEqual((client.state.level, client.state.effective_concurrency()), ("degraded", 8))
+        record.assert_called_once_with("rate_limit")
+        # ③ 其余 11 份的结果全部保留，整批完整
+        self.assertEqual([p["page"] for p in body["pages"]], list(range(1, 17)))
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 16))
+
+    def test_second_unavailable_failure_falls_back_and_keeps_finished_pages(self):
+        async def scenario():
+            endpoint = FakeEndpoint({"shard-0002-0002.pdf": raises(httpx.ConnectError("[Errno 111] Connection refused"))})
+            client = self.install_client(endpoint, shard_max_pages=1)
+            client.state.record_failure("unavailable")  # 预置 degraded：这一批再 unavailable 就到 local
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+                body = await self.ocr(marker_pdf(3))
+            return body, client, endpoint, local, logs
+
+        body, client, endpoint, local, logs = self.run_async(scenario())
+        self.assertEqual(client.state.level, "local")
+        # 已识别成功的页原样保留（不重做、不重复计费）：三份各只上传一次，没有补发
+        self.assertEqual(sorted(endpoint.names()),
+                         ["shard-0001-0001.pdf", "shard-0002-0002.pdf", "shard-0003-0003.pdf"])
+        # 只有缺失的页走本机
+        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/3")])
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                         [(1, "shard-0001-0001.pdf#p0", "ocr"), (2, "LOCAL-0", "ocr"),
+                          (3, "shard-0003-0003.pdf#p0", "ocr")])
+        # 在线页与本机页混合的批次也是 deepseek（R-24：至少一页的最终文本来自在线）；构成由汇总行如实给出
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3))
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "local", "pages": "3", "text_layer": "0",
+            "online": "2", "local": "1", "blank": "0", "repeat": "0", "remediated": "-"})
+
+    def test_batch_with_no_online_page_is_local(self):
+        # R-24 的另一半：端点不可用、在线页全部失败（第一轮 + 补发一轮）后被本机重做——没有任何在线产出。
+        # 降级按 R-46：一次请求内 unavailable 证据至多记一次（补发一轮不重复计）——起始 full 时这一个请求
+        # 之后只到 degraded，缺页照样全部由本机补齐；第二个同样的请求再记一次才到 local
+        async def scenario():
+            down = raises(httpx.ConnectError("[Errno 111] Connection refused"))
+            endpoint = FakeEndpoint({"shard-0001-0003.pdf": down})
+            client = self.install_client(endpoint)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), \
+                    patch.object(client.state, "record_failure", wraps=client.state.record_failure) as record:
+                with self.assertLogs("main", level="INFO") as first_logs:
+                    first = await self.ocr(marker_pdf(3))
+                level_after_first = client.state.level
+                calls_after_first = list(local.calls)
+                with self.assertLogs("main", level="INFO") as second_logs:
+                    second = await self.ocr(marker_pdf(3))
+            return (first, second, client, endpoint, local, first_logs, second_logs, level_after_first,
+                    calls_after_first, record)
+
+        (first, second, client, endpoint, local, first_logs, second_logs, level_after_first, calls_after_first,
+         record) = self.run_async(scenario())
+        local_pages = [(1, "LOCAL-0", "ocr"), (2, "LOCAL-1", "ocr"), (3, "LOCAL-2", "ocr")]
+        # 第一个请求：第一轮与补发一轮都连不上，unavailable 只记一次——档位 full → degraded
+        self.assertEqual(endpoint.names()[:2], ["shard-0001-0003.pdf"] * 2, "第一个请求：第一轮 + 补发一轮")
+        self.assertEqual(level_after_first, "degraded")
+        self.assertEqual(calls_after_first, [(3, "scan.pdf p1-3(3页本机补识别)/3")])
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in first["pages"]], local_pages)
+        self.assertEqual((first["engine"], first["processed_pages"]), ("local", 3))
+        self.assertEqual(self.summary_counts(first_logs), {
+            "engine": "local", "level": "degraded", "pages": "3", "text_layer": "0",
+            "online": "0", "local": "3", "blank": "0", "repeat": "0", "remediated": "-"})
+        # 第二个请求：又一次 unavailable 才到 local；第一轮失败后档位已 local，不再补发
+        self.assertEqual(endpoint.names()[2:], ["shard-0001-0003.pdf"], "第二个请求只发第一轮")
+        self.assertEqual((client.state.level, main._online_requests), ("local", 0))
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页本机补识别)/3")] * 2)
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in second["pages"]], local_pages)
+        self.assertEqual((second["engine"], second["processed_pages"]), ("local", 3))
+        self.assertEqual(self.summary_counts(second_logs), {
+            "engine": "local", "level": "local", "pages": "3", "text_layer": "0",
+            "online": "0", "local": "3", "blank": "0", "repeat": "0", "remediated": "-"})
+        record.assert_has_calls([call("unavailable")] * 2)  # 两个请求各一次；补发一轮没有多记
+
+    def test_rate_limited_first_round_then_unavailable_resend_reaches_local_within_one_request(self):
+        # R-46 的另一半：第一轮全是 429（只记 rate_limit → degraded），补发一轮才出现 unavailable——那是本请求的
+        # 第一次 unavailable，照记：同一个请求之内到 local
+        async def scenario():
+            async def fake_pause(seconds):
+                pass  # 429 后补发前要等 Retry-After：不真等
+
+            hits = {"n": 0}
+
+            async def rate_limited_then_down(request, name):
+                # 每份一页：补发的两份文件名与第一轮相同，按调用次数区分
+                hits["n"] += 1
+                if hits["n"] <= 2:
+                    return httpx.Response(429, text="busy")
+                raise httpx.ConnectError("[Errno 111] Connection refused")
+
+            endpoint = FakeEndpoint({name: rate_limited_then_down for name in ("shard-0001-0001.pdf", "shard-0002-0002.pdf")})
+            client = self.install_client(endpoint, shard_max_pages=1)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), patch.object(main, "_pause", fake_pause), \
+                    patch.object(client.state, "record_failure", wraps=client.state.record_failure) as record:
+                body = await self.ocr(marker_pdf(2))
+            return body, client, endpoint, local, record
+
+        body, client, endpoint, local, record = self.run_async(scenario())
+        # 第一轮：两份都回 429；补发：同样两份，都拒连
+        self.assertEqual(endpoint.names(),
+                         ["shard-0001-0001.pdf", "shard-0002-0002.pdf"] * 2)
+        self.assertEqual(client.state.level, "local")
+        self.assertEqual(record.call_args_list, [call("rate_limit"), call("unavailable")])
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页本机补识别)/2")])
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "LOCAL-0"), (2, "LOCAL-1")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 2))
+
+    # ── 档位已是 local 与升档时机（R-14）───────────────────────────────────────────
+
+    def test_local_tier_requests_use_local_engine_without_calling_online(self):
+        endpoint = FakeEndpoint()
+        client = self.install_client(endpoint)
+        client.state.record_failure("unavailable")
+        client.state.record_failure("unavailable")
+        local = _LocalOcr()
+        with patch.object(main, "_run_ocr_batch", local), \
+                patch.object(main, "_ocr_pdf", wraps=main._ocr_pdf) as local_path:
+            started = time.monotonic()
+            body = self.run_async(self.ocr(marker_pdf(2)))
+            elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 1.0, "不等冷却——不为升档让请求挂 5 分钟")
+        self.assertEqual(local_path.call_count, 1, "直接走现有本机路径")
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页OCR)/2")])
+        self.assertEqual(endpoint.requests, [])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 2))
+        self.assertEqual((client.state.level, main._online_requests), ("local", 0))
+
+    def test_recovery_is_attempted_before_taking_a_slot(self):
+        def scenario(other_upload_in_flight: bool):
+            levels_at_upload = []
+
+            async def record_level(request, name):
+                levels_at_upload.append(client.state.level)
+                return await ok_from_upload(request, name)
+
+            client = self.install_client(FakeEndpoint({"shard-0001-0002.pdf": record_level}))
+            client.state.record_failure("unavailable")
+            client.state.record_failure("unavailable")
+            self.expire_cooldown(client)  # 冷却已满
+            if other_upload_in_flight:
+                client.state.inflight = 1  # 另一请求的上传仍在飞
+            local = _LocalOcr()
+
+            async def run():
+                with patch.object(client.state, "try_recover", wraps=client.state.try_recover) as recover, \
+                        patch.object(main, "_run_ocr_batch", local):
+                    started = time.monotonic()
+                    body = await self.ocr(marker_pdf(2))
+                    elapsed = time.monotonic() - started
+                    recover_calls = recover.call_count
+                return body, elapsed, recover_calls
+
+            return client, local, levels_at_upload, *self.run_async(run())
+
+        # 冷却已满、在飞清零：进在线前先升档，本请求按 8 路走在线
+        client, local, levels, body, _, recover_calls = scenario(other_upload_in_flight=False)
+        self.assertEqual(recover_calls, 1)
+        self.assertEqual(levels, ["degraded"], "升档发生在上传起步之前；一次只升一档")
+        self.assertEqual((client.state.level, client.state.effective_concurrency()), ("degraded", 8))
+        self.assertEqual(local.calls, [])
+        self.assertEqual([p["text"] for p in body["pages"]], ["shard-0001-0002.pdf#p0", "shard-0001-0002.pdf#p1"])
+        self.assertEqual(body["engine"], "deepseek")
+
+        # 对照：另一请求的上传仍在飞 → 不升档、仍走本机、不等待
+        client, local, levels, body, elapsed, recover_calls = scenario(other_upload_in_flight=True)
+        self.assertEqual(recover_calls, 1)
+        self.assertEqual(levels, [])
+        self.assertEqual((client.state.level, client.state.last_recover_at), ("local", None))
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页OCR)/2")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 2))
+        self.assertLess(elapsed, 1.0)
+
+    def test_recovery_waits_while_another_request_is_still_remediating(self):
+        async def scenario():
+            remediating = asyncio.Event()
+            release = asyncio.Event()
+
+            async def hold_remediation(request, name):
+                remediating.set()
+                await release.wait()
+                return page_response("补救重发结果", "stop")
+
+            endpoint = FakeEndpoint({
+                "shard-0001-0001.pdf": reply_page(PREFIX + REPEAT_LOOP * 3, "length"),
+                "page-0001.pdf": hold_remediation,
+            })
+            client = self.install_client(endpoint, shard_max_pages=1)
+            client.state.record_failure("unavailable")  # 预置 degraded
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local):
+                request_a = asyncio.create_task(self.ocr(marker_pdf(2)))
+                await asyncio.wait_for(remediating.wait(), 5)
+                # A：主批已回、补救未决——在线请求计数仍为 1，而在飞上传已是 0
+                self.assertEqual((main._online_requests, client.state.inflight), (1, 0))
+                requests_before = len(endpoint.requests)
+                client.state.record_failure("unavailable")  # 另一批上报 unavailable：degraded → local
+                self.expire_cooldown(client)  # 冷却已满
+                with patch.object(client.state, "try_recover", wraps=client.state.try_recover) as recover:
+                    body_c = await self.ocr(marker_pdf(2))
+                    recover_calls = recover.call_count
+                requests_from_c = len(endpoint.requests) - requests_before
+                level_after_c = client.state.level
+                release.set()
+                body_a = await asyncio.wait_for(request_a, 5)
+            return body_a, body_c, recover_calls, requests_from_c, level_after_c, local
+
+        body_a, body_c, recover_calls, requests_from_c, level_after_c, local = self.run_async(scenario())
+        self.assertEqual(recover_calls, 0, "还有请求在补救阶段：不尝试升档")
+        self.assertEqual((level_after_c, requests_from_c), ("local", 0))
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页OCR)/2")])
+        self.assertEqual(body_c["engine"], "local")
+        # 补救在飞的那一个请求照常收尾：补救结果仍是在线产出
+        self.assertEqual([(p["page"], p["text"]) for p in body_a["pages"]],
+                         [(1, "补救重发结果"), (2, "shard-0002-0002.pdf#p0")])
+        self.assertEqual(body_a["engine"], "deepseek")
+        self.assertEqual(main._online_requests, 0)
+
+    # ── 补发一轮（R-16）──────────────────────────────────────────────────────────
+
+    def test_rate_limited_pages_are_resent_after_retry_after(self):
+        cases = [({"Retry-After": "2"}, 2.0), ({}, 1.0), ({"Retry-After": "60"}, 5.0)]
+        for headers, expected in cases:
+            with self.subTest(headers=headers):
+                async def scenario():
+                    hit = {"n": 0}
+                    pauses = []
+
+                    async def rate_limited_once(request, name):
+                        hit["n"] += 1
+                        if hit["n"] > 1:  # 补发那一次（文件名与第一轮相同，按调用次数区分）
+                            return await ok_from_upload(request, name)
+                        return httpx.Response(429, headers=headers, text="busy")
+
+                    async def fake_pause(seconds):
+                        pauses.append((seconds, len(endpoint.requests)))
+
+                    endpoint = FakeEndpoint({"shard-0001-0001.pdf": rate_limited_once})
+                    client = self.install_client(endpoint, shard_max_pages=1)
+                    with patch.object(main, "_run_ocr_batch", _forbid_local), patch.object(main, "_pause", fake_pause):
+                        body = await self.ocr(marker_pdf(2))
+                    return body, client, endpoint, pauses
+
+                body, client, endpoint, pauses = self.run_async(scenario())
+                # 补发前确有等待：等的是 Retry-After（缺失 1 秒、封顶 5 秒），且发生在第一轮全部回来之后
+                self.assertEqual(pauses, [(expected, 2)])
+                self.assertEqual(sorted(endpoint.names()[:2]), ["shard-0001-0001.pdf", "shard-0002-0002.pdf"])
+                self.assertEqual(endpoint.names()[2:], ["shard-0001-0001.pdf"], "只补发吃 429 的那一份")
+                self.assertEqual([p["text"] for p in body["pages"]],
+                                 ["shard-0001-0001.pdf#p0", "shard-0002-0002.pdf#p0"])
+                self.assertEqual((client.state.level, body["engine"]), ("degraded", "deepseek"))
+
+    def test_timed_out_pages_are_not_resent_online(self):
+        async def scenario():
+            async def hang(request, name):
+                await asyncio.sleep(5)
+
+            endpoint = FakeEndpoint({"shard-0001-0001.pdf": hang})
+            client = self.install_client(endpoint, shard_max_pages=1, timeout_s=0.05)
+            local = _LocalOcr()
+            pauses = []
+
+            async def fake_pause(seconds):
+                pauses.append(seconds)
+
+            with patch.object(main, "_run_ocr_batch", local), patch.object(main, "_pause", fake_pause):
+                body = await self.ocr(marker_pdf(2))
+            return body, client, endpoint, local, pauses
+
+        body, client, endpoint, local, pauses = self.run_async(scenario())
+        self.assertEqual(client.state.level, "degraded", "档位仍可用——不补发不是因为档位，是因为超时")
+        self.assertEqual(sorted(endpoint.names()), ["shard-0001-0001.pdf", "shard-0002-0002.pdf"], "在线只发了一轮")
+        self.assertEqual(pauses, [])
+        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/2")])
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "LOCAL-0"), (2, "shard-0002-0002.pdf#p0")])
+        self.assertEqual(body["engine"], "deepseek")  # 第 1 页本机、第 2 页在线：混合批次也是 deepseek（R-24）
+
+    def test_resend_of_non_contiguous_pages_keeps_document_page_numbers(self):
+        # 第 1、3 页没拿到、第 2 页保留：补发的子 PDF 只含第 1、3 页（不连续），端点回的份内序号仍要经
+        # 有序页表映射回文档页号 1、3（1-based）
+        async def scenario():
+            short = reply_json({"page_count": 3, "pages": [
+                {"index": 1, "text": "KEPT-2", "finish_reason": "stop"}]})  # 只回第 2 页
+            captured = []
+
+            async def resent(request, name):
+                captured.append(page_markers(multipart_parts(request)["file"][2]))
+                return await reply_json({"page_count": 2, "pages": [
+                    {"index": 0, "text": "RESENT-1", "finish_reason": "stop"},
+                    {"index": 1, "text": "RESENT-3", "finish_reason": "stop"}]})(request, name)
+
+            endpoint = FakeEndpoint({"shard-0001-0003.pdf": short, "shard-0001-0002.pdf": resent})
+            client = self.install_client(endpoint)
+            with patch.object(main, "_run_ocr_batch", _forbid_local):
+                body = await self.ocr(marker_pdf(3))
+            return body, client, endpoint, captured
+
+        body, client, endpoint, captured = self.run_async(scenario())
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf", "shard-0001-0002.pdf"], "第一轮一份 + 补发一份")
+        self.assertEqual(captured, [["MARK-0", "MARK-2"]], "补发的子 PDF 只含第 1、3 页")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "RESENT-1"), (2, "KEPT-2"), (3, "RESENT-3")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3))
+        self.assertEqual(client.state.level, "full")  # 缺页不是端点不健康的证据：不降档
+
+    def test_pages_missing_after_the_resend_too_go_to_the_local_engine(self):
+        # 短份 2xx：一份发出去 1 页、只回 0 页；补发那一轮还是短份 → 缺的页落本机。缺页不计降级：档位不动
+        async def scenario():
+            endpoint = FakeEndpoint({"shard-0002-0002.pdf": reply_json({"page_count": 1, "pages": []})})
+            client = self.install_client(endpoint, shard_max_pages=1)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local):
+                body = await self.ocr(marker_pdf(2))
+            return body, client, endpoint, local
+
+        body, client, endpoint, local = self.run_async(scenario())
+        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "shard-0002-0002.pdf", "shard-0002-0002.pdf"],
+                         "第一轮两份 + 缺页那一份的补发")
+        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/2")])
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "shard-0001-0001.pdf#p0"), (2, "LOCAL-0")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 2))  # 混合批次（R-24）
+        self.assertEqual((client.state.level, client.state.last_failure_at), ("full", None))
+
+    def test_repeat_page_returned_by_the_resend_is_removed_and_falls_back_to_local(self):
+        # 补发一轮拿回的页也会复读（finish_reason=length）：同样从在线结果里摘掉——原样复读文本不得进下游；
+        # 两次重发都不成（401）→ 落本机并计入 local
+        async def scenario():
+            async def fail_once_then_repeat(request, name):
+                hit["n"] += 1
+                if hit["n"] == 1:
+                    return httpx.Response(500, text="boom")
+                return page_response(PREFIX + REPEAT_LOOP * 3, "length")
+
+            hit = {"n": 0}
+            endpoint = FakeEndpoint({
+                "shard-0002-0002.pdf": fail_once_then_repeat,
+                "page-0002.pdf": reply(401, json={"error": "nope"}),
+                "page-0002.png": reply(401, json={"error": "nope"}),
+            })
+            client = self.install_client(endpoint, shard_max_pages=1)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+                body = await self.ocr(marker_pdf(2))
+            return body, client, endpoint, local, logs
+
+        body, client, endpoint, local, logs = self.run_async(scenario())
+        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "shard-0002-0002.pdf", "shard-0002-0002.pdf",
+                                            "page-0002.pdf", "page-0002.png"],
+                         "第一轮 + 补发 + 第 2 页的两次补救重发")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "shard-0001-0001.pdf#p0"), (2, "LOCAL-0")])
+        for forbidden in (PREFIX, REPEAT_LOOP):  # 复读页的原样文本没有进响应
+            self.assertNotIn(forbidden, body["text"])
+        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/2")])
+        counts = self.summary_counts(logs)
+        self.assertEqual((counts["repeat"], counts["remediated"]), ("1", "local:1"))
+        self.assertEqual(body["engine"], "deepseek")  # 第 1 页来自在线：混合批次（R-24）
+        self.assertEqual(client.state.level, "degraded")  # 500 记一次 unavailable；补发与补救都不再记
+
+    def test_local_fill_in_is_chunked_like_the_local_path(self):
+        # 端点连不上时缺页由本机补识别，与 _ocr_pdf 同一分块口径（OCR_CHUNK_PAGES 页渲染→识别→释放），
+        # 不把整本像素图一次渲染出来。第一个请求之后档位是 degraded（一次请求只记一次 unavailable，R-46）——
+        # 分块与本请求的档位无关，两个档位下都成立；第二个同样的请求之后档位是 local
+        async def scenario():
+            down = raises(httpx.ConnectError("[Errno 111] Connection refused"))
+            endpoint = FakeEndpoint({"shard-0001-0005.pdf": down})
+            client = self.install_client(endpoint)
+            local = _LocalOcr()
+            with patch.object(main, "OCR_CHUNK_PAGES", 2), patch.object(main, "_run_ocr_batch", local):
+                first = await self.ocr(marker_pdf(5))
+                level_after_first = client.state.level
+                calls_after_first = list(local.calls)
+                second = await self.ocr(marker_pdf(5))
+            return first, second, client, endpoint, local, level_after_first, calls_after_first
+
+        first, second, client, endpoint, local, level_after_first, calls_after_first = self.run_async(scenario())
+        chunks = [(2, "scan.pdf p1-2(2页本机补识别)/5"), (2, "scan.pdf p3-4(2页本机补识别)/5"),
+                  (1, "scan.pdf p5-5(1页本机补识别)/5")]
+        # 第一个请求：第一轮 + 补发一轮，至多一轮；档位 full → degraded
+        self.assertEqual(endpoint.names()[:2], ["shard-0001-0005.pdf"] * 2, "第一个请求：第一轮 + 补发一轮，至多一轮")
+        self.assertEqual(level_after_first, "degraded")
+        self.assertEqual(calls_after_first, chunks)
+        self.assertEqual([p["page"] for p in first["pages"]], [1, 2, 3, 4, 5])
+        self.assertTrue(all(p["text"].startswith("LOCAL-") for p in first["pages"]), first["pages"])
+        self.assertEqual((first["engine"], first["processed_pages"]), ("local", 5))
+        # 第二个请求：又一次 unavailable → local；档位 local 后不补发，缺页照旧分块由本机补齐
+        self.assertEqual(endpoint.names()[2:], ["shard-0001-0005.pdf"], "第二个请求只发第一轮")
+        self.assertEqual(client.state.level, "local")
+        self.assertEqual(local.calls, chunks * 2)
+        self.assertEqual([p["page"] for p in second["pages"]], [1, 2, 3, 4, 5])
+        self.assertTrue(all(p["text"].startswith("LOCAL-") for p in second["pages"]), second["pages"])
+        self.assertEqual((second["engine"], second["processed_pages"]), ("local", 5))
+
+    # ── 复读页补救与半页处置（R-11 / R-17 / R-24）────────────────────────────────
+
+    def test_repeat_page_is_remediated_not_passed_down_raw(self):
+        repeated = PREFIX + REPEAT_LOOP * 3
+        endpoint = FakeEndpoint({
+            "shard-0001-0002.pdf": reply_json({"page_count": 2, "pages": [
+                {"index": 0, "text": repeated, "finish_reason": "length"},
+                {"index": 1, "text": "第二页", "finish_reason": "stop"}]}),
+            "page-0001.pdf": reply_page("整页重发结果", "stop"),
+        })
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(marker_pdf(2)))
+        self.assertEqual([p["text"] for p in body["pages"]], ["整页重发结果", "第二页"])
+        self.assertNotIn(REPEAT_LOOP, body["text"])
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf", "page-0001.pdf"], "版面重发成功即止")
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 2))
+        # 每个走在线的请求结束打一行汇总（§7）：只有计数与耗时
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
+            "online": "2", "local": "0", "blank": "0", "repeat": "1", "remediated": "rich_layout:1"})
+        self.assertNotIn(PREFIX[:12], "\n".join(logs.output))
+
+    def _trimmed_half_page(self, local: _LocalOcr, pages: int = 1):
+        """第 1 页两次重发都败、删废字得半页的布置（每页一份，第 2 页起在线成功）：返回 (endpoint, 响应体, main 的 INFO 日志)。"""
+        endpoint = FakeEndpoint({
+            "shard-0001-0001.pdf": reply_page(PREFIX + REPEAT_LOOP * 3, "length"),
+            "page-0001.pdf": reply_page("…", "length"),
+            "page-0001.png": reply_page("", "length"),
+        })
+        self.install_client(endpoint, shard_max_pages=1)
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(marker_pdf(pages)))
+        return endpoint, body, logs
+
+    def test_trimmed_half_page_is_replaced_by_local_full_page(self):
+        # 混合批次：第 1 页弃用半页、改用本机整页，第 2 页在线成功
+        local = _LocalOcr()
+        endpoint, body, logs = self._trimmed_half_page(local, pages=2)
+        self.assertEqual(sorted(endpoint.names()), ["page-0001.pdf", "page-0001.png", "shard-0001-0001.pdf",
+                                                    "shard-0002-0002.pdf"], "主批两份各一次 + 复读页两次重发")
+        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/2")])
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                         [(1, "LOCAL-0", "ocr"), (2, "shard-0002-0002.pdf#p0", "ocr")])
+        self.assertEqual(body["engine"], "deepseek")  # 第 2 页的最终文本来自在线（R-24）
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
+            "online": "1", "local": "1", "blank": "0", "repeat": "1", "remediated": "local:1"})
+
+    def test_discarded_half_page_does_not_count_as_online_output(self):
+        # 同上但整份文档只有这一页：半页被弃用，没有任何一页的最终文本来自在线 → local（R-24 的另一半）。
+        # 只有「因本机没认出字而被保留的半页」才算在线产出（见下一个用例）
+        local = _LocalOcr()
+        endpoint, body, logs = self._trimmed_half_page(local, pages=1)
+        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "page-0001.pdf", "page-0001.png"])
+        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/1")])
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]], [(1, "LOCAL-0", "ocr")])
+        self.assertEqual(body["engine"], "local")
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "local", "level": "full", "pages": "1", "text_layer": "0",
+            "online": "0", "local": "1", "blank": "0", "repeat": "1", "remediated": "local:1"})
+
+    def test_trimmed_half_page_is_kept_when_local_recognizes_nothing(self):
+        local = _LocalOcr(text="  \n ", numbered=False)
+        endpoint, body, logs = self._trimmed_half_page(local)
+        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/1")], "半页先交本机试一遍")
+        self.assertEqual(body["pages"][0]["text"], PREFIX, "本机一个字也没认出：保留删废字后的半页")
+        self.assertEqual(body["engine"], "deepseek")  # 这一页的最终文本来自在线
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "full", "pages": "1", "text_layer": "0",
+            "online": "1", "local": "0", "blank": "0", "repeat": "1", "remediated": "trim:1"})
+
+    def test_exhausted_repeat_page_falls_back_to_local(self):
+        endpoint = FakeEndpoint({
+            "shard-0001-0002.pdf": reply_json({"page_count": 2, "pages": [
+                {"index": 0, "text": "第一页", "finish_reason": "stop"},
+                {"index": 1, "text": REPEAT_LOOP * 4, "finish_reason": "length"}]}),  # 纯循环：删废字为空
+            "page-0002.pdf": reply_page("", "length"),
+            "page-0002.png": reply_page("", "length"),
+        })
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs, \
+                self.assertLogs("online_ocr", level="WARNING"):
+            body = self.run_async(self.ocr(marker_pdf(2)))
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf", "page-0002.pdf", "page-0002.png"])
+        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/2")], "只补这一页")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "第一页"), (2, "LOCAL-0")])
+        self.assertEqual(body["engine"], "deepseek")  # 混合批次：第 1 页的最终文本来自在线（R-24）
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
+            "online": "1", "local": "1", "blank": "0", "repeat": "1", "remediated": "local:1"})
+
+    def test_no_remediation_once_tier_is_local(self):
+        async def scenario():
+            endpoint = FakeEndpoint({
+                "shard-0001-0001.pdf": reply_page(PREFIX + REPEAT_LOOP * 3, "length"),
+                "shard-0002-0002.pdf": raises(httpx.ConnectError("[Errno 111] Connection refused")),
+            })
+            client = self.install_client(endpoint, shard_max_pages=1)
+            client.state.record_failure("unavailable")  # 预置 degraded：这一批再 unavailable 就到 local
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local):
+                body = await self.ocr(marker_pdf(2))
+            return body, client, endpoint, local
+
+        body, client, endpoint, local = self.run_async(scenario())
+        self.assertEqual(client.state.level, "local")
+        # 档位已到 local：不再向端点发任何请求——不补发，复读页也不重发
+        self.assertEqual(sorted(endpoint.names()), ["shard-0001-0001.pdf", "shard-0002-0002.pdf"])
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页本机补识别)/2")])
+        # 复读页的原样文本不得进下游：这一页是本机文本
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "LOCAL-0"), (2, "LOCAL-1")])
+        self.assertNotIn(REPEAT_LOOP, body["text"])
+        self.assertEqual(body["engine"], "local")
+
+    # ── 空白在线页（R-27）──────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _blank_first_page_endpoint(blank: str = "") -> FakeEndpoint:
+        """三页一份：第 1 页在线回空文本（blank 指定写法），第 2、3 页正常。"""
+        return FakeEndpoint({"shard-0001-0003.pdf": reply_json({"page_count": 3, "pages": [
+            {"index": 0, "text": blank, "finish_reason": "stop"},
+            {"index": 1, "text": "第二页", "finish_reason": "stop"},
+            {"index": 2, "text": "第三页", "finish_reason": "stop"}]})})
+
+    def test_blank_online_page_is_checked_by_local_engine(self):
+        # 2xx + stop + 空文本不等于空白页：先交本机复核。本机认出了字 → 用本机文本，这一页算本机产出
+        endpoint = self._blank_first_page_endpoint()
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(marker_pdf(3)))
+        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/3")], "只把这一页交本机")
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"], "空文本不是失败：不补发，在线只发了一轮")
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                         [(1, "LOCAL-0", "ocr"), (2, "第二页", "ocr"), (3, "第三页", "ocr")])
+        self.assertEqual(body["engine"], "deepseek")  # 其余两页的最终文本来自在线（R-24）
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "full", "pages": "3", "text_layer": "0",
+            "online": "2", "local": "1", "blank": "0", "repeat": "0", "remediated": "-"})
+
+    def test_blank_page_stays_empty_when_local_finds_nothing(self):
+        # 本机也一个字没认出 → 该页保持空串，哪一方都不算（空白页是中性页）。在线回的是纯空白，同样算空白页；
+        # 本机回的哪怕是纯空白，这一页也留空串
+        for local_text in ("", "  \n"):
+            with self.subTest(local_text=local_text):
+                self.install_client(self._blank_first_page_endpoint(blank=" \n\t"))
+                local = _LocalOcr(text=local_text, numbered=False)
+                with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+                    body = self.run_async(self.ocr(marker_pdf(3)))
+                self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/3")])
+                self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                                 [(1, "", "ocr"), (2, "第二页", "ocr"), (3, "第三页", "ocr")])
+                self.assertEqual(body["text"], "\n\n第二页\n\n第三页")
+                self.assertEqual(body["engine"], "deepseek")  # 其余两页的最终文本来自在线（R-24）
+                counts = self.summary_counts(logs)
+                self.assertEqual(counts, {
+                    "engine": "deepseek", "level": "full", "pages": "3", "text_layer": "0",
+                    "online": "2", "local": "0", "blank": "1", "repeat": "0", "remediated": "-"})
+                # 汇总行自洽：pages = 文字层页 + 在线产出 + 本机产出 + 空白页
+                self.assertEqual(int(counts["pages"]),
+                                 sum(int(counts[key]) for key in ("text_layer", "online", "local", "blank")))
+
+    def test_document_of_blank_pages_is_local(self):
+        # 只有一页、在线与本机都回空：没有非空的在线产出 → local
+        self.install_client(FakeEndpoint({"shard-0001-0001.pdf": reply_page("", "stop")}))
+        local = _LocalOcr(text="", numbered=False)
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(marker_pdf(1)))
+        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/1")], "空文本页先交本机复核")
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]], [(1, "", "ocr")])
+        self.assertEqual((body["engine"], body["text"]), ("local", ""))
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "local", "level": "full", "pages": "1", "text_layer": "0",
+            "online": "0", "local": "0", "blank": "1", "repeat": "0", "remediated": "-"})
+
+    def test_blank_online_page_shares_the_local_pass_with_missing_pages(self):
+        # 第 1 页两轮都没回（缺页）、第 2 页在线回空、第 3 页正常：前两页进同一次本机识别，不为本机另起一次
+        async def scenario():
+            missing_first = reply_json({"page_count": 3, "pages": [
+                {"index": 1, "text": "", "finish_reason": "stop"},
+                {"index": 2, "text": "第三页", "finish_reason": "stop"}]})
+            still_missing = reply_json({"page_count": 1, "pages": []})
+            endpoint = FakeEndpoint({"shard-0001-0003.pdf": missing_first, "shard-0001-0001.pdf": still_missing})
+            client = self.install_client(endpoint)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+                body = await self.ocr(marker_pdf(3))
+            return body, client, endpoint, local, logs
+
+        body, client, endpoint, local, logs = self.run_async(scenario())
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf", "shard-0001-0001.pdf"], "缺的页补发一轮；空文本页不补发")
+        self.assertEqual((client.state.level, client.state.last_failure_at), ("full", None), "缺页与空文本都不是端点不健康的证据")
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页本机补识别)/3")], "缺页与空白页同一次本机识别")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "LOCAL-0"), (2, "LOCAL-1"), (3, "第三页")])
+        self.assertEqual(body["engine"], "deepseek")
+        self.assertEqual(self.summary_counts(logs), {
+            "engine": "deepseek", "level": "full", "pages": "3", "text_layer": "0",
+            "online": "1", "local": "2", "blank": "0", "repeat": "0", "remediated": "-"})
+
+    # ── 未预期异常（R-18）─────────────────────────────────────────────────────────
+
+    def test_unexpected_online_exception_falls_back_to_local_for_the_whole_document(self):
+        client = self.install_client(FakeEndpoint())
+
+        async def boom(content, page_offset=0):
+            raise RuntimeError("bug in the online branch")
+
+        local = _LocalOcr()
+        with patch.object(client, "recognize_pdf", boom), patch.object(main, "_run_ocr_batch", local), \
+                self.assertLogs("main", level="ERROR") as logs:
+            body = self.run_async(self.ocr(marker_pdf(3)))
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("[online-ocr]", logs.output[0])
+        self.assertIn("RuntimeError", "\n".join(logs.output))
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页OCR)/3")], "整份文档走现有本机路径")
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                         [(1, "LOCAL-0", "ocr"), (2, "LOCAL-1", "ocr"), (3, "LOCAL-2", "ocr")])
+        self.assertEqual((body["engine"], body["processed_pages"], body["page_count"]), ("local", 3, 3))
+        self.assertEqual((main._online_requests, client.state.level), (0, "full"))
+
+    def test_cancellation_is_not_swallowed_by_the_fallback(self):
+        # CancelledError 是 BaseException：在线分支不得吞掉它去跑整份文档的本机识别
+        client = self.install_client(FakeEndpoint())
+        local = _LocalOcr()
+
+        async def scenario():
+            entered = asyncio.Event()
+
+            async def hang(content, page_offset=0):
+                entered.set()
+                await asyncio.sleep(5)
+
+            with patch.object(client, "recognize_pdf", hang), patch.object(main, "_run_ocr_batch", local):
+                task = asyncio.create_task(self.ocr(marker_pdf(2)))
+                await asyncio.wait_for(entered.wait(), 5)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            return main._online_requests
+
+        self.assertEqual(self.run_async(scenario()), 0)
+        self.assertEqual(local.calls, [])
+
+    # ── 客户端构造失败、单页补救抛错（终审 F-8）────────────────────────────────────
+
+    def test_client_construction_failure_falls_back_to_local_without_failing_the_request(self):
+        # 在线客户端构造抛错（今天不可达：取值在导入时已校验）——在线只是增益：记一条 ERROR，整份文档走现有
+        # 本机路径，请求照常 200；不占在线请求计数
+        def broken():
+            raise RuntimeError("bug while constructing the client")
+
+        local = _LocalOcr()
+        with patch.object(main, "_get_online_client", broken), patch.object(main, "_run_ocr_batch", local), \
+                self.assertLogs("main", level="ERROR") as logs:
+            response = self.run_async(main.ocr_file(file=_Upload(marker_pdf(3)), dpi=150, max_pages=10,
+                                                    page_range=None, engine="auto"))
+            body = json.loads(response.body)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(logs.output), 1, logs.output)
+        self.assertIn("[online-ocr]", logs.output[0])
+        self.assertIn("RuntimeError", "\n".join(logs.output))
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页OCR)/3")], "整份文档走现有本机路径")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "LOCAL-0"), (2, "LOCAL-1"), (3, "LOCAL-2")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
+        self.assertEqual(main._online_requests, 0)
+
+    def _repeat_response(self, n: int):
+        return reply_json({"page_count": n, "pages": [
+            {"index": i, "text": PREFIX + REPEAT_LOOP * 3, "finish_reason": "length"} for i in range(n)]})
+
+    def test_one_page_remediation_raising_only_sends_that_page_to_local(self):
+        # 某一页的补救抛了未预期异常——只算这一页补救不成：落本机、计入 local；其余页的补救照常，请求等它们
+        # 全部结束（不脱队继续跑）；不记降级；一条 WARN，不带页文本
+        async def scenario():
+            async def hold(request, name):
+                arrived.set()
+                await released.wait()
+                return page_response("FIXED-3", "stop")
+
+            arrived, released = asyncio.Event(), asyncio.Event()
+            endpoint = FakeEndpoint({
+                "shard-0001-0003.pdf": self._repeat_response(3),
+                "page-0001.pdf": reply_page("FIXED-1", "stop"),
+                "page-0002.pdf": reply_page("FIXED-2", "stop"),
+                "page-0003.pdf": hold,  # 第 3 页的补救压住不放：请求不得在它结束前完成
+            })
+            client = self.install_client(endpoint)
+            real_remediate = main.remediate_length_page
+
+            async def flaky(client_, page_pdf, number, *, text=None):
+                if number == 2:
+                    raise RuntimeError("SENTINEL-EXC-WITH-PAGE-TEXT " + text[:12])
+                return await real_remediate(client_, page_pdf, number, text=text)
+
+            loop = asyncio.get_running_loop()
+            unhandled = []
+            loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
+            local = _LocalOcr()
+            try:
+                with patch.object(main, "remediate_length_page", flaky), \
+                        patch.object(main, "_run_ocr_batch", local), \
+                        spy_failures(client) as record, \
+                        self.assertLogs("main", level="INFO") as logs:
+                    task = asyncio.create_task(self.ocr(marker_pdf(3)))
+                    await asyncio.wait_for(arrived.wait(), 5)
+                    await asyncio.sleep(0.01)
+                    done_while_page_3_in_flight = task.done()
+                    released.set()
+                    body = await asyncio.wait_for(task, 5)
+            finally:
+                loop.set_exception_handler(None)
+            return (body, local, client, record, done_while_page_3_in_flight, unhandled, logs)
+
+        body, local, client, record, done_early, unhandled, logs = self.run_async(scenario())
+        self.assertFalse(done_early, "第 3 页的补救还在飞：请求必须等它，不得先返回")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "FIXED-1"), (2, "LOCAL-0"), (3, "FIXED-3")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3))
+        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/3")], "只有第 2 页交本机")
+        self.assertEqual(self.summary_counts(logs)["local"], "1")
+        warning = [line for line in logs.output if "remediate page=2 raised" in line]
+        self.assertEqual(len(warning), 1, logs.output)
+        self.assertIn("RuntimeError", warning[0])
+        self.assertNotIn("SENTINEL-EXC-WITH-PAGE-TEXT", warning[0])  # 不带异常消息：里面可能有页文本
+        record.assert_not_called()
+        self.assertEqual(client.state.level, "full")
+        self.assertEqual(unhandled, [], "没有未处理的异常")
+
+    def test_cancellation_raised_inside_a_remediation_is_not_swallowed(self):
+        # 补救协程自己抛 CancelledError（BaseException）：不得按「这一页补救不成」吞掉去跑本机
+        async def scenario():
+            endpoint = FakeEndpoint({"shard-0001-0002.pdf": self._repeat_response(2)})
+            client = self.install_client(endpoint)
+
+            async def cancelled(client_, page_pdf, number, *, text=None):
+                raise asyncio.CancelledError()
+
+            local = _LocalOcr()
+            with patch.object(main, "remediate_length_page", cancelled), \
+                    patch.object(main, "_run_ocr_batch", local):
+                task = asyncio.create_task(self.ocr(marker_pdf(2)))
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            return main._online_requests, local.calls, client.state.level
+
+        self.assertEqual(self.run_async(scenario()), (0, [], "full"))
+
+    # ── 日志不含响应体（终审 F-2）────────────────────────────────────────────────
+
+    def test_no_log_line_during_an_online_request_carries_a_response_body(self):
+        # 哨兵：主批的 413 HTML 体、补救重发的 401 错误体、补救重发的畸形 2xx 体里各放一个独一无二的串——
+        # 这次 /ocr 请求期间 main / online_ocr / httpx 三个记录器的全部日志记录里不得出现任何一个
+        sentinels = ("SENTINEL-413-BODY", "SENTINEL-401-BODY", "SENTINEL-MALFORMED-BODY")
+        hits = {"n": 0}
+
+        async def too_big_once(request, name):
+            # 单页补发的文件名与第一轮相同（按页号起名）：按调用次数分路——第一次 413，补发成功
+            hits["n"] += 1
+            if hits["n"] == 1:
+                return httpx.Response(413, text=f"<html>{sentinels[0]}</html>")
+            return await ok_from_upload(request, name)
+
+        async def scenario():
+            endpoint = FakeEndpoint({
+                "shard-0001-0001.pdf": reply_page(PREFIX + REPEAT_LOOP * 3, "length"),  # 复读页 → 进补救
+                "shard-0002-0002.pdf": too_big_once,  # 不计降级的失败
+                "page-0001.pdf": reply(401, json={"error": {"message": f"bad key {sentinels[1]}"}}),
+                "page-0001.png": reply(200, text=f"<html>{sentinels[2]}</html>"),
+            })
+            self.install_client(endpoint, shard_max_pages=1)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), \
+                    self.assertLogs("main", level="INFO") as main_logs, \
+                    self.assertLogs("online_ocr", level="INFO") as client_logs, \
+                    self.assertLogs("httpx", level="INFO") as transport_logs:
+                body = await self.ocr(marker_pdf(2))
+            return body, endpoint, local, main_logs.output, client_logs.output, transport_logs.output
+
+        body, endpoint, local, main_logs, client_logs, transport_logs = self.run_async(scenario())
+        # 布置自证：主批一份复读、一份 413 后补发成功；复读页两次重发都不成，交本机
+        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "shard-0002-0002.pdf", "shard-0002-0002.pdf",
+                                            "page-0001.pdf", "page-0001.png"])
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
+                         [(1, "LOCAL-0"), (2, "shard-0002-0002.pdf#p0")])
+        # 三类日志都真的打过：汇总行、每批告警（只有第一轮有失败）、补救行、httpx 每请求一行
+        self.assertTrue(any("[online-ocr] engine=" in line for line in main_logs), main_logs)
+        warning = [line for line in client_logs if "[online-ocr] batch failures" in line]
+        self.assertEqual(len(warning), 1, client_logs)
+        self.assertIn("http_4xx=1[413]", warning[0])
+        self.assertTrue(any("remediate page=1" in line for line in client_logs), client_logs)
+        self.assertEqual(len(transport_logs), len(endpoint.requests))
+        for sentinel in sentinels:
+            self.assertNotIn(sentinel, "\n".join(main_logs + client_logs + transport_logs))
+
+    # ── /health、单例客户端、不持锁、engine 表单参数 ───────────────────────────────
+
+    def test_health_reports_online_segment(self):
+        self.patch_main("ONLINE_FULL_CONCURRENCY", 12)  # 钉住配置值：不从运行环境读 OCR_ONLINE_CONCURRENCY
+        with patch.object(main, "_online_client", None):
+            online = self.run_async(main.health())["online"]
+            self.assertIsNone(main._online_client, "/health 只读，不为上报创建客户端")
+        self.assertEqual(online, {"enabled": True, "level": "full", "concurrency": 12})
+
+    def test_health_reflects_degraded_and_local_levels(self):
+        client = self.install_client(FakeEndpoint())
+
+        def online():
+            return self.run_async(main.health())["online"]
+
+        self.assertEqual(online(), {"enabled": True, "level": "full", "concurrency": 12})
+        client.state.record_failure("rate_limit")
+        self.assertEqual(online(), {"enabled": True, "level": "degraded", "concurrency": 8})
+        client.state.record_failure("unavailable")
+        # enabled 仍为 True：开关是开的，只是在线此刻不可用
+        self.assertEqual(online(), {"enabled": True, "level": "local", "concurrency": 0})
+
+    def test_client_is_created_lazily_once_from_config(self):
+        self.patch_main("ONLINE_FULL_CONCURRENCY", 5)
+        self.patch_main("ONLINE_DEGRADED_CONCURRENCY", 3)
+        self.patch_main("ONLINE_SHARD_MAX_MB", 20)
+        self.patch_main("ONLINE_SHARD_MAX_PAGES", 50)
+        self.patch_main("ONLINE_RECOVER_MS", 60_000)
+        self.patch_main("ONLINE_OCR_URL", ENDPOINT)
+        with patch.object(main, "_online_client", None):
+            first = main._get_online_client()
+            self.assertIs(main._get_online_client(), first, "全进程只建一个：降级档位挂在它身上")
+            self.assertIs(main._online_client, first)
+        self.addCleanup(self.run_async, first.aclose())
+        self.assertEqual((first.state.full_concurrency, first.state.degraded_concurrency, first.state.recover_ms),
+                         (5, 3, 60_000))
+        self.assertEqual((first.shard_max_mb, first.shard_max_pages), (20, 50))
+        self.assertEqual((first._api_key, first._base_url), (API_KEY, ENDPOINT))
+
+    def test_shutdown_closes_the_online_client_if_created(self):
+        client = self.install_client(FakeEndpoint())
+        with patch.object(main, "stop_hybrid_server"):
+            self.run_async(main._shutdown())
+        self.assertTrue(client._http.is_closed)
+
+    def test_shutdown_without_online_client_is_a_noop(self):
+        with patch.object(main, "_online_client", None), patch.object(main, "stop_hybrid_server"):
+            self.run_async(main._shutdown())
+
+    def test_startup_logs_online_status_without_the_key(self):
+        self.patch_main("ONLINE_OCR_URL", ENDPOINT)
+        self.patch_main("ONLINE_FULL_CONCURRENCY", 12)  # 钉住配置值：不从运行环境读 OCR_ONLINE_CONCURRENCY
+        with patch.object(main, "get_engine"), self.assertLogs("main", level="INFO") as logs:
+            self.run_async(main._warmup())
+        status = [line for line in logs.output if "online status" in line]
+        self.assertEqual(len(status), 1, logs.output)
+        for fragment in ("enabled=True", "level=full", "concurrency=12", "endpoint_host=ocr.example.invalid"):
+            self.assertIn(fragment, status[0])
+        self.assertNotIn(API_KEY, "\n".join(logs.output))
+
+    def test_enabled_switch_without_api_key_stays_local(self):
+        self.patch_main("ONLINE_API_KEY", "")
+        self.patch_main("ONLINE_FULL_CONCURRENCY", 12)  # 钉住配置值：不从运行环境读 OCR_ONLINE_CONCURRENCY
+        self.assertFalse(main._online_enabled())
+        online = self.run_async(main.health())["online"]
+        self.assertEqual(online, {"enabled": False, "level": "full", "concurrency": 12})
+        local = _LocalOcr()
+        with patch.object(main, "_online_client", None), patch.object(main, "_run_ocr_batch", local):
+            body = self.run_async(self.ocr(marker_pdf(2)))
+            self.assertIsNone(main._online_client, "开关开了但没密钥：不建客户端")
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页OCR)/2")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 2))
+        with patch.object(main, "get_engine"), self.assertLogs("main", level="WARNING") as logs:
+            self.run_async(main._warmup())
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("DEEPSEEK_API_KEY", logs.output[0])
+
+    def test_non_https_endpoint_url_counts_as_not_enabled(self):
+        # R-48：http:// 的端点地址会把密钥明文外送——按未启用处理，不给回环地址例外
+        self.patch_main("ONLINE_OCR_URL", "http://ocr.example.invalid/v1/tools/ocr")
+        self.patch_main("ONLINE_FULL_CONCURRENCY", 12)  # 钉住配置值：不从运行环境读 OCR_ONLINE_CONCURRENCY
+        self.assertFalse(main._online_enabled())
+        self.assertIn("https", main._online_blocker())
+        online = self.run_async(main.health())["online"]
+        self.assertEqual(online, {"enabled": False, "level": "full", "concurrency": 12})
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch.object(main, "_run_ocr_batch", local):
+            body = self.run_async(self.ocr(marker_pdf(2)))
+        self.assertEqual(endpoint.requests, [], "一个请求都不发")
+        self.assertEqual((local.calls, body["engine"], body["processed_pages"]),
+                         ([(2, "scan.pdf p1-2(2页OCR)/2")], "local", 2))
+        # 启动状态行照「未开启」的路径给出原因：状态行 enabled=False 带原因，再一条 WARNING
+        with patch.object(main, "get_engine"), self.assertLogs("main", level="INFO") as logs:
+            self.run_async(main._warmup())
+        warning = [line for line in logs.output if "在线识别未启用" in line]
+        self.assertEqual(len(warning), 1, logs.output)
+        self.assertIn("https", warning[0])
+        self.assertTrue(any("enabled=False" in line and "https" in line for line in logs.output), logs.output)
+
+    def test_unparseable_endpoint_url_counts_as_not_enabled_instead_of_raising(self):
+        # 地址连 urlsplit 都解析不了（残缺的 IPv6 字面量）：同样是「不是 https」，不抛
+        self.patch_main("ONLINE_OCR_URL", "http://[::1/v1/tools/ocr")
+        self.assertFalse(main._online_enabled())
+        self.assertEqual(self.run_async(main.health())["online"]["enabled"], False)
+
+    def test_online_never_holds_ocr_lock(self):
+        async def scenario():
+            arrived = asyncio.Event()
+            release = asyncio.Event()
+
+            async def hold(request, name):
+                arrived.set()
+                await release.wait()
+                return await ok_from_upload(request, name)
+
+            self.install_client(FakeEndpoint({"shard-0001-0003.pdf": hold}))
+            with patch.object(main, "_run_ocr_batch", _forbid_local):
+                task = asyncio.create_task(self.ocr(marker_pdf(3)))
+                await asyncio.wait_for(arrived.wait(), 5)
+                pending = await main.health()  # 在线识别进行中（异步未决）
+                lock_held = main._ocr_lock.locked()
+                release.set()
+                body = await asyncio.wait_for(task, 5)
+            return pending, lock_held, body
+
+        pending, lock_held, body = self.run_async(scenario())
+        self.assertIs(pending["busy"], False)
+        self.assertNotIn("busy_detail", pending)
+        self.assertFalse(lock_held)
+        self.assertEqual(pending["online"], {"enabled": True, "level": "full", "concurrency": 12})
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3))
+
+    def test_request_engine_local_bypasses_online_even_when_enabled(self):
+        # 后续裁定 6（知识库不走在线）的服务端一半：engine=local 不碰在线客户端、不调 try_recover、不占在线请求计数
+        client = self.install_client(FakeEndpoint())
+        client.state.record_failure("unavailable")  # degraded 且冷却已满：engine=auto 本会升档走在线
+        self.expire_cooldown(client)
+
+        async def forbidden(content, page_offset=0):
+            raise AssertionError("engine=local 不得联系在线端点")
+
+        local = _LocalOcr()
+        counter_seen = []
+
+        async def fake_batch(images, detail):
+            counter_seen.append(main._online_requests)
+            return await local(images, detail)
+
+        with patch.object(client, "recognize_pdf", forbidden), \
+                patch.object(client.state, "try_recover", wraps=client.state.try_recover) as recover, \
+                patch.object(main, "_run_ocr_batch", fake_batch):
+            body = self.run_async(self.ocr(marker_pdf(2), engine="local"))
+        recover.assert_not_called()
+        self.assertEqual(counter_seen, [0])
+        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页OCR)/2")])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 2))
+        self.assertEqual((client.state.level, client.state.last_recover_at), ("degraded", None))  # 档位不变
+
+    def test_engine_form_param_rejects_unknown_value(self):
+        local = _LocalOcr()
+        for value in ("fast", "Auto", "LOCAL", ""):  # 区分大小写
+            with self.subTest(engine=value), patch.object(main, "_run_ocr_batch", local):
+                with self.assertRaises(HTTPException) as raised:
+                    self.run_async(self.ocr(marker_pdf(2), engine=value))
+                self.assertEqual((raised.exception.status_code, raised.exception.detail), (400, "Invalid engine"))
+        self.assertEqual(local.calls, [])
+
+
+class OnlineUploadContentTest(_OnlineTestCase):
+    """端点实际收到的上传字节（R-52）：三个上传点都只带页面上看得见的内容。源 PDF「什么都带」，哨兵表在 test_online_ocr。"""
+
+    def setUp(self):
+        self.enable_online()
+
+    def assert_upload_carries_only_visible_content(self, source: bytes, uploaded: bytes, pages: list, label: str) -> None:
+        """pages = 这一份上传里应有的文档页号（1-based）：不该外发的一个都不在；这些页上的表单字段原样在；
+        别的页上的表单字段不跟来；打开、取文字、渲染都不产生 MuPDF 告警。"""
+        for name, needle in UPLOAD_LEAKS.items():
+            self.assertNotIn(needle, uploaded, f"{label}：{name}")
+        self.assertEqual(object_hits(uploaded, UPLOAD_LEAKS), [], f"{label}：解压后逐对象查")
+        for number, value in enumerate(FIELD_VALUES, start=1):
+            if number in pages:
+                self.assertIn(value.encode(), uploaded, f"{label}：第 {number} 页的表单填写值要在")
+            else:
+                self.assertNotIn(value.encode(), uploaded, f"{label}：第 {number} 页不在这一份里，它的表单字段不得跟来")
+        for name, needle in UPLOAD_KEEPS.items():
+            if KEEP_PAGE[name] in pages:
+                self.assertIn(needle, uploaded, f"{label}：{name}")
+            else:
+                self.assertNotIn(needle, uploaded, f"{label}：第 {KEEP_PAGE[name]} 页不在这一份里，它的内容不得跟来（{name}）")
+        fitz.TOOLS.reset_mupdf_warnings()
+        with fitz.open(stream=uploaded, filetype="pdf") as doc:
+            self.assertEqual(len(doc), len(pages), label)
+            widgets = [pair for page in doc for pair in field_pairs(page.widgets())]
+            for page in doc:
+                page.get_text()
+                page.get_pixmap(dpi=72)
+            self.assertEqual(fitz.TOOLS.mupdf_warnings(), "", label)
+        expected = [entry for number, entries in widgets_by_page(source).items() if number in pages for entry in entries]
+        self.assertEqual(widgets, expected, f"{label}：表单字段的（字段名，填写值）原样")
+
+    # ── 三个上传点各一条 ──────────────────────────────────────────────────────────
+
+    def test_whole_document_upload_carries_only_what_is_visible_on_the_pages(self):
+        # 上传点一：待识别页恰好是全部页——main 把原字节交给客户端，客户端分份时每份都重建（_split_doc）
+        source = annotated_pdf()
+        assert_source_carries_every_sentinel(self, source)
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3), "布置自证：三页全部在线")
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"])
+        self.assert_upload_carries_only_visible_content(source, multipart_parts(endpoint.requests[0])["file"][2], [1, 2, 3],
+                                                        "shard-0001-0003.pdf")
+
+    def test_partial_pages_upload_carries_only_what_is_visible_on_the_pages(self):
+        # 上传点二：待识别页只是部分页（第 3 页是文字层）——main._sub_pdf 先抽一份子 PDF，客户端分份时再重建一次
+        source = annotated_pdf(text_layer_pages=(3,))
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual([p["source"] for p in body["pages"]], ["ocr", "ocr", "text-layer"], "布置自证：第 3 页不进识别")
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf"])
+        self.assert_upload_carries_only_visible_content(source, multipart_parts(endpoint.requests[0])["file"][2], [1, 2],
+                                                        "shard-0001-0002.pdf")
+        # main._sub_pdf 的产物本身（第一轮交给客户端的那一份；复读页补救直接上传的也是它）
+        with fitz.open(stream=source, filetype="pdf") as doc:
+            first_sub = main._sub_pdf(doc, [1, 2])
+        self.assert_upload_carries_only_visible_content(source, first_sub, [1, 2], "main._sub_pdf(doc, [1, 2])")
+
+    def test_remediation_resend_uploads_only_what_is_visible_on_that_page(self):
+        # 上传点三：复读页补救。端点对第 1 页回 finish_reason=length → remediate_length_page 做版面识别重发——
+        # 那份单页子 PDF 是 main._sub_pdf 的产物，直接上传，不再经客户端重建
+        source = annotated_pdf()
+        endpoint = FakeEndpoint({
+            "shard-0001-0003.pdf": reply_json({"page_count": 3, "pages": [
+                {"index": 0, "text": PREFIX + REPEAT_LOOP * 3, "finish_reason": "length"},
+                {"index": 1, "text": "第二页", "finish_reason": "stop"},
+                {"index": 2, "text": "第三页", "finish_reason": "stop"}]}),
+            "page-0001.pdf": reply_page("整页重发结果", "stop"),
+        })
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(source))
+        self.assertEqual([p["text"] for p in body["pages"]], ["整页重发结果", "第二页", "第三页"], "布置自证：第 1 页经版面重发救回")
+        self.assertEqual(self.summary_counts(logs)["remediated"], "rich_layout:1")
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf", "page-0001.pdf"], "版面重发成功即止")
+        shard, resend = (multipart_parts(request)["file"][2] for request in endpoint.requests)
+        self.assert_upload_carries_only_visible_content(source, shard, [1, 2, 3], "shard-0001-0003.pdf")
+        self.assert_upload_carries_only_visible_content(source, resend, [1], "page-0001.pdf")
+
+    # ── 图层里的内容 ─────────────────────────────────────────────────────────────
+
+    def test_content_in_a_layer_is_never_uploaded(self):
+        # 属于图层的注释与表单字段（注释对象带 /OC）整条不带：关闭图层里的在源页面上不显示，上传件不带 OCProperties，
+        # 照留的话到了识别端就显示出来了；打开图层里的也一并去掉
+        source = layer_pdf()
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 1), "布置自证：这一页在线识别")
+        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf"])
+        uploaded = multipart_parts(endpoint.requests[0])["file"][2]
+        for name, needle in LAYER_LEAKS.items():
+            self.assertNotIn(needle, uploaded, name)
+        self.assertEqual(object_hits(uploaded, LAYER_LEAKS), [], "解压后逐对象查")
+        self.assertEqual(sorted(object_hits(uploaded, LAYER_KEEPS)), sorted(LAYER_KEEPS), "不在图层里的照常带")
+        self.assertEqual(layer_rows(uploaded), ["normal-freetext", "null-oc-freetext", "normal-field"], "页上只剩不在图层里的三条")
+        with fitz.open(stream=uploaded, filetype="pdf") as doc:
+            self.assertEqual(doc.xref_get_key(doc.pdf_catalog(), "OCProperties")[0], "null", "上传件不带图层配置")
+            self.assertEqual(field_pairs(doc[0].widgets()), [("layer_group.layer_normal", LAYER_KEEPS["field-value"].decode())],
+                             "页上只剩不在图层里的那个字段")
+
+    # ── 同一份源文档上的第二次重建 ─────────────────────────────────────────────────
+
+    def test_every_shard_carries_its_own_fields(self):
+        # 分份时每份都从同一份源文档重建：第 2 份起字段不能丢（PyMuPDF 的 insert_pdf 会清空源文档表单字典里的 Fields）
+        source = annotated_pdf()
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint, shard_max_pages=1)
+        with patch.object(main, "_run_ocr_batch", _forbid_local):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3), "布置自证：三页全部在线")
+        names = ["shard-0001-0001.pdf", "shard-0002-0002.pdf", "shard-0003-0003.pdf"]
+        self.assertEqual(endpoint.names(), names, "布置自证：每页一份")
+        for number, request in enumerate(endpoint.requests, start=1):
+            self.assert_upload_carries_only_visible_content(source, multipart_parts(request)["file"][2], [number], names[number - 1])
+
+    def test_a_resend_built_after_the_first_round_keeps_its_fields(self):
+        # 第一轮的子 PDF 与复读页补救的单页子 PDF 都由 main._sub_pdf 从同一份文档抽：第二次调用不能丢字段
+        source = annotated_pdf(text_layer_pages=(3,))
+        endpoint = FakeEndpoint({
+            "shard-0001-0002.pdf": reply_json({"page_count": 2, "pages": [
+                {"index": 0, "text": PREFIX + REPEAT_LOOP * 3, "finish_reason": "length"},
+                {"index": 1, "text": "第二页", "finish_reason": "stop"}]}),
+            "page-0001.pdf": reply_page("整页重发结果", "stop"),
+        })
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO"):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual([p["source"] for p in body["pages"]], ["ocr", "ocr", "text-layer"], "布置自证：第 1、2 页在线")
+        self.assertEqual(body["pages"][0]["text"], "整页重发结果", "布置自证：第 1 页经版面重发救回")
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf", "page-0001.pdf"])
+        shard, resend = (multipart_parts(request)["file"][2] for request in endpoint.requests)
+        self.assert_upload_carries_only_visible_content(source, shard, [1, 2], "shard-0001-0002.pdf")
+        self.assert_upload_carries_only_visible_content(source, resend, [1], "page-0001.pdf")
+
+    # ── 处理失败就不上传 ─────────────────────────────────────────────────────────
+
+    def test_nothing_is_uploaded_when_the_annotation_treatment_fails(self):
+        # 处理过程中抛错：整本这条路在第一份发出去之前就抛（分份在发之前），整份文档落本机引擎
+        source = annotated_pdf()
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch.object(fitz.Document, "xref_set_key", side_effect=RuntimeError("改写对象失败")), \
+                patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="ERROR") as logs:
+            body = self.run_async(self.ocr(source))
+        self.assertEqual(endpoint.requests, [], "一个请求都不发")
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页OCR)/3")], "整份文档走现有本机路径")
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("RuntimeError", logs.output[0])
+
+    def test_nothing_is_uploaded_when_a_field_type_cannot_be_read(self):
+        # 签名域的类型读不出来：就不知道 /V 是不是签名值，处理抛错——一个请求都不发，整份文档落本机引擎。/FT 写成间接引用
+        # 而所指对象读不出来（自己带的、上级字段的；读不出来、从未定义）；没有 /FT、/FT 所指是空对象或不是名字，字段却
+        # 带着签名字典或签名流（含沿 /Parent 继承的），各一种
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        sources = [(f"间接引用 {own_type} {state}", signature_type_pdf(own_type, state))
+                   for own_type, state in ((True, "unloadable"), (True, "undefined"), (False, "unloadable"), (False, "undefined"))]
+        sources += [(f"读不出名字 {case}", untyped_signature_pdf(case))
+                    for case in ("absent", "null-object", "not-a-name", "stream", "inherited")]
+        sources += [(f"间接引用 {own_type} 读不出来、没有签名值", signature_type_pdf(own_type, "unloadable", signature_value=False))
+                    for own_type in (True, False)]
+        with quiet_mupdf(), patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="ERROR") as logs:
+            for label, source in sources:
+                with self.subTest(source=label):
+                    sent, recognized = len(endpoint.requests), len(local.calls)
+                    body = self.run_async(self.ocr(source))
+                    self.assertEqual(len(endpoint.requests) - sent, 0, "一个请求都不发")
+                    self.assertEqual(len(local.calls) - recognized, 1, "整份文档走现有本机路径")
+                    self.assertEqual((body["engine"], body["processed_pages"]), ("local", 1))
+                    self.assertEqual([p["text"] for p in body["pages"]], ["LOCAL-0"])
+        self.assertEqual(len(logs.output), len(sources), "每一份各记一条 ERROR")
+        for line in logs.output:  # 所指对象打不开的是 MuPDF 的 RuntimeError，其余是这里抛的 ValueError
+            self.assertRegex(line, r"(RuntimeError|ValueError): ")
+
+    def test_a_remediation_upload_that_cannot_be_treated_is_never_sent(self):
+        # 复读页补救里处理那份单页子 PDF 失败：这一份不发给端点。异常在补救开始之前就上抛（它发生在给
+        # remediate_length_page 准备参数的时候，不在某一页的补救协程里），整份文档落本机引擎——与其它未预期异常同口径
+        source = annotated_pdf()
+        original = fitz.Document.xref_set_key
+
+        def broken_on_single_page_documents(doc, xref, key, value):
+            if doc.page_count == 1:  # 复读页补救的单页子 PDF；第一轮的那一份是三页，照常处理
+                raise RuntimeError("改写对象失败")
+            return original(doc, xref, key, value)
+
+        endpoint = FakeEndpoint({
+            "shard-0001-0003.pdf": reply_json({"page_count": 3, "pages": [
+                {"index": 0, "text": PREFIX + REPEAT_LOOP * 3, "finish_reason": "length"},
+                {"index": 1, "text": "第二页", "finish_reason": "stop"},
+                {"index": 2, "text": "第三页", "finish_reason": "stop"}]}),
+            "page-0001.pdf": reply_page("整页重发结果", "stop"),
+        })
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch.object(fitz.Document, "xref_set_key", broken_on_single_page_documents), \
+                patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="ERROR") as logs:
+            body = self.run_async(self.ocr(source))
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"], "补救的那一份没有发出去")
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页OCR)/3")], "整份文档走现有本机路径")
+        self.assertEqual([p["text"] for p in body["pages"]], ["LOCAL-0", "LOCAL-1", "LOCAL-2"])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("RuntimeError", logs.output[0])
+
+
+class OnlineHttpWiringTest(_OnlineTestCase):
+    """经真实表单解析走一遍 /ocr：engine 表单参数的缺省与取值、非 PDF 请求忽略该参数。"""
+
+    def post(self, data=None, filename="scan.pdf", content=None, content_type="application/pdf", single=None):
+        """经真实的 multipart 表单解析 POST /ocr（不触发 startup：不加载本机引擎）。"""
+        local = _LocalOcr()
+        with patch.object(main, "_run_ocr_batch", local), patch.object(main, "_run_ocr_single", single or _forbid_single):
+            response = TestClient(main.app).post("/ocr", files={"file": (filename, content, content_type)},
+                                                 data=data or {})
+        return response, local
+
+    def test_engine_form_field_defaults_to_auto_over_http(self):
+        self.enable_online()
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        response, local = self.post(content=marker_pdf(2))  # 不带 engine 字段
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["engine"], "deepseek")
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf"])
+        self.assertEqual(local.calls, [])
+
+    def test_engine_form_field_rejects_unknown_value_over_http(self):
+        local = None
+        for value in ("fast", "Auto"):
+            with self.subTest(engine=value):
+                response, local = self.post(data={"engine": value}, content=marker_pdf(2))
+                self.assertEqual((response.status_code, response.json()), (400, {"detail": "Invalid engine"}))
+        self.assertEqual(local.calls, [])
+
+    def test_image_request_ignores_engine_param(self):
+        self.enable_online()
+        endpoint = FakeEndpoint()
+        client = self.install_client(endpoint)
+        png = io.BytesIO()
+        Image.new("RGB", (8, 8), "white").save(png, "PNG")
+        seen = []
+
+        async def fake_single(img):
+            seen.append(img.size)
+            return "图片文字"
+
+        for value in ("local", "fast"):
+            with self.subTest(engine=value):
+                response, local = self.post(data={"engine": value}, filename="id.png",
+                                            content=png.getvalue(), content_type="image/png", single=fake_single)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(local.calls, [])
+                self.assertEqual(response.json(), {"text": "图片文字", "page_count": 1, "processed_pages": 1,
+                                                   "pages": [{"page": 1, "text": "图片文字"}]})
+        self.assertEqual(seen, [(8, 8), (8, 8)])
+        self.assertEqual(endpoint.requests, [])
+        self.assertEqual((client.state.level, client.state.last_failure_at), ("full", None))
 
 
 if __name__ == "__main__":

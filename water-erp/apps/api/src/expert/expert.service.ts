@@ -1585,7 +1585,33 @@ export class ExpertService {
       source: 'rules_fallback',
       finalQuotePrice,
       ...(await this.aiService.analyzeBid(projectId, supplierId, expert.id)),
+      // 这家为什么没有 AI 深度分析结果（没有原因时为空，前端照旧只说「尚未完成」）
+      analysisFailureReason: await this.readAssistFailureReason(projectId, supplierId),
     };
+  }
+
+  /**
+   * 兜底视图用的 AI 分析失败原因：任务行失败时的原因优先，其次该供应商最新一行本身是 FAILED 时的原因。
+   * 最新一行不是 FAILED（重试中、重试成功后）就不取旧原因。原因只是补充说明——
+   * 查不到、或查询出错，都记空，不影响兜底视图本身。
+   */
+  private async readAssistFailureReason(projectId: string, supplierId: string): Promise<string | null> {
+    const none = () => null;
+    const [task, latestRow] = await Promise.all([
+      this.prisma.aiBidAnalysisTask
+        .findUnique({ where: { projectId }, select: { status: true, failureReason: true } })
+        .catch(none),
+      this.prisma.aiBidderResult
+        .findFirst({
+          where: { bidSupplierId: supplierId },
+          orderBy: { createdAt: 'desc' },
+          select: { status: true, failureReason: true },
+        })
+        .catch(none),
+    ]);
+    const taskReason = task?.status === 'FAILED' ? task.failureReason : null;
+    const rowReason = latestRow?.status === 'FAILED' ? latestRow.failureReason : null;
+    return taskReason ?? rowReason;
   }
 
   /** 跨供应商对比概览 — 返回项目下所有已完成 AI 分析的供应商摘要 */
