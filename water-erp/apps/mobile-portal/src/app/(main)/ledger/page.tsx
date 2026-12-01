@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/m/skeleton";
 import { PullIndicator } from "@/components/m/pull-indicator";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { readSavedFilters, saveFilters } from "@/lib/filter-store";
+import { userFacingMessage } from '@water-erp/client';
 
 const PAGE_SIZE = 15;
 
@@ -250,7 +251,7 @@ export default function LedgerPage() {
         setItems((prev) => (page === 1 ? res.data : [...prev, ...res.data]));
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "加载台账失败");
+        if (active) setError(userFacingMessage(err, "加载台账失败"));
       })
       .finally(() => {
         if (active) {

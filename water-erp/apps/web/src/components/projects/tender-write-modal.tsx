@@ -75,6 +75,7 @@ import type {
   TableData,
 } from '@/lib/types/tender-write';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
+import { userFacingMessage } from '@water-erp/client';
 
 // ── 草稿持久化：服务器为准（跨设备同步，2026-09-09），localStorage 降级为离线缓存 ──
 // 此前仅存本机（按设备隔离，换机不可见）；现打开时服务器优先、本地兜底（自动上云迁移），
@@ -286,7 +287,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
         setPrevRoundImportFiles([file]);
         setImportDialogOpen(true);
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : '获取上一轮采购文件失败');
+        toast.error(userFacingMessage(e, '获取上一轮采购文件失败'));
       } finally {
         setPrevRoundFetching(false);
       }
@@ -729,7 +730,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
       setHistoryEntries((prev) => prev.filter((e) => e.id !== versionId));
       toast.success('已删除该版本');
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '删除版本失败');
+      toast.error(userFacingMessage(e, '删除版本失败'));
     } finally {
       setDeletingVersionId(null);
     }
@@ -812,7 +813,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
         // 上传失败不阻塞导出
       }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : '导出失败');
+      setErrorMessage(userFacingMessage(err, '导出失败'));
     } finally {
       setExporting(false);
     }
@@ -860,7 +861,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
       reviewPendingFileRef.current = { blob, fileName };
       setShowReviewUploadDialog(true);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '导出失败');
+      toast.error(userFacingMessage(err, '导出失败'));
     }
   }, [selectedType, currentDraft]);
 
@@ -881,7 +882,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
       setShowReview(false);
       reviewPendingFileRef.current = null;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '提交失败');
+      toast.error(userFacingMessage(err, '提交失败'));
     } finally {
       setReviewUploading(false);
     }

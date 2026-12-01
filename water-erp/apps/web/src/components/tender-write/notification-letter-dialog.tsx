@@ -37,6 +37,7 @@ import type { FieldCandidate, ProjectManagementItem } from "@/lib/types/project-
 import { ANNOUNCEMENT_TYPE_LABELS } from "@water-erp/shared";
 import { PurchaserPickerDialog } from "./purchaser-picker-dialog";
 import { fetchCurrentUser } from "@/lib/api/auth";
+import { userFacingMessage } from '@water-erp/client';
 
 /** 公示载体公告类型 → 中文名（publicity-status.announcement.type 展示用；系统实际只有中标公告一轨） */
 /** 公示载体类型名——用 shared 单一来源标签表（2026-11-09：本地残缺映射致存量
@@ -184,7 +185,7 @@ export function NotificationLetterDialog({
       const { blob, fileName } = await exportNotificationLetter(draft);
       await saveFileWithPicker(blob, fileName, ["docx"]);
     } catch (e) {
-      setErrorMessage(e instanceof Error ? e.message : "导出失败，请稍后重试");
+      setErrorMessage(userFacingMessage(e, "导出失败，请稍后重试"));
     } finally {
       setExporting(false);
     }
@@ -222,7 +223,7 @@ export function NotificationLetterDialog({
       setFileName('已按项目数据与评标结果自动填入');
       setStep('edit');
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '自动填入失败，请改用上传审批表或手动填写');
+      setErrorMessage(userFacingMessage(error, '自动填入失败，请改用上传审批表或手动填写'));
     } finally {
       setAutoFilling(false);
     }
@@ -286,7 +287,7 @@ export function NotificationLetterDialog({
       try {
         await uploadProjectStageAttachment(project.id, 'AWARD_DECISION', file, p.currentRound ?? 1);
       } catch (e) {
-        toast.error(`通知书已发出供应商门户，但回传「定标」阶段附件失败：${e instanceof Error ? e.message : '请手动补传'}`);
+        toast.error(`通知书已发出供应商门户，但回传「定标」阶段附件失败：${userFacingMessage(e, '请手动补传')}`);
       }
       // 4. 台账导出留档（R6-8②：后端仅内存加工模板返回下载流、不回写——此前此处
       // 连返回的 blob 都丢弃，是纯浪费调用且"写入台账"承诺失实；真持久化待产品拍板后做）
@@ -294,7 +295,7 @@ export function NotificationLetterDialog({
       onPublished?.();
       onClose();
     } catch (error) {
-      setPublishError(error instanceof Error ? error.message : '发出失败，请重试');
+      setPublishError(userFacingMessage(error, '发出失败，请重试'));
     } finally {
       setPublishing(false);
     }
@@ -371,7 +372,7 @@ export function NotificationLetterDialog({
       setStep("edit");
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "提取失败，请稍后重试。",
+        userFacingMessage(error, "提取失败，请稍后重试。"),
       );
     } finally {
       setExtracting(false);

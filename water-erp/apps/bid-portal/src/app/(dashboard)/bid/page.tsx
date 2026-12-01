@@ -10,6 +10,7 @@ import { useRef, useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { RefreshCw, Clock, KeyRound, FileCheck, UserCheck, Shield, AlertTriangle, ChevronRight, LayoutDashboard } from 'lucide-react';
 import { getProjectsDashboard, type DashboardProject } from '@/lib/api/bid';
+import { userFacingMessage } from '@water-erp/client';
 
 function fmt(iso: string): string {
   const d = new Date(iso);
@@ -52,7 +53,7 @@ export default function BidTaskBoard() {
       .catch((e: any) => {
         if (seq !== loadSeqRef.current) return;
         // O6：不再把故障吞成「暂无项目」空态误导排障（已有数据保留展示）
-        setError(e?.message || '开标任务加载失败');
+        setError(userFacingMessage(e, '开标任务加载失败'));
       })
       .finally(() => { if (seq === loadSeqRef.current) setLoading(false); });
   }, []);

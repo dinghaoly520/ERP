@@ -8,6 +8,7 @@ import { StatusBadge, TableSkeleton } from '@/components/workbench';
 import { Crown, Medal, RefreshCw, Trophy, AlertTriangle, Activity } from 'lucide-react';
 import { SpecialtyBadge } from '@/components/expert/specialty-badge';
 import { toast } from 'sonner';
+import { userFacingMessage } from '@water-erp/client';
 
 const PERIOD_LABELS: Record<string, string> = { month: '近一月', quarter: '近一季', all: '累计' };
 
@@ -35,7 +36,7 @@ export default function ExpertRankingPage() {
       setLoadData(l);
     } catch (e: any) {
       setErrored(true);
-      toast.error(e?.message || '加载排名数据失败');
+      toast.error(userFacingMessage(e, '加载排名数据失败'));
     }
     setLoading(false);
   };

@@ -19,6 +19,7 @@ import {
   canRegisterContractSigning, formatContractProofMetadata, uploadContractProof,
   CONTRACT_STATUS_LABEL, FULFILLMENT_LABEL, type Contract, type ContractFulfillment, type ContractProofAsset, type BondReturnRow,
 } from '@/lib/api/contract';
+import { userFacingMessage } from '@water-erp/client';
 
 interface Props {
   open: boolean;
@@ -148,7 +149,7 @@ export function ContractStageModal({ open, onClose, item, onUpdated }: Props) {
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
     try { await fn(); toast.success(ok); load(); onUpdated?.(); }
-    catch (e: any) { toast.error(e?.message || '操作失败'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
     finally { setBusy(false); setProofUpPct(0); }
   };
 
@@ -169,7 +170,7 @@ export function ContractStageModal({ open, onClose, item, onUpdated }: Props) {
         setForm({ supplierName: '', amount: '', signDeadline: '' });
         load();
       })
-      .catch((e: any) => toast.error(e?.message || '创建失败'))
+      .catch((e: any) => toast.error(userFacingMessage(e, '创建失败')))
       .finally(() => setBusy(false));
   };
 

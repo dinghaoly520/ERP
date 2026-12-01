@@ -8,7 +8,7 @@
  *  - 默认 15s 超时（上传等长请求可传 timeout 覆盖）
  * 调用方需要自行处理错误展示时传 { silent: true }（如登录页、查重软提示）。
  */
-import { createApiClient, ApiError } from "@water-erp/client";
+import { createApiClient, ApiError, userFacingMessage } from "@water-erp/client";
 import { toast } from "sonner";
 import { showSessionReplacedOverlay, showFrozenOverlay } from "./session-kick";
 import { getSupplierToken } from "./session-store";
@@ -75,10 +75,10 @@ async function guard<T>(p: Promise<T>, path: string, opts: ReqOpts = {}): Promis
           }
         }
       } else if (!opts.silent) {
-        if (e.status === 403) toast.error(e.message || "无权访问");
-        else if (e.status === 400) toast.error(e.message || "请求参数错误");
+        if (e.status === 403) toast.error(userFacingMessage(e, "无权访问"));
+        else if (e.status === 400) toast.error(userFacingMessage(e, "请求参数错误"));
         else if (e.status >= 500) toast.error("服务器错误，请稍后重试");
-        else toast.error(e.message || "请求失败");
+        else toast.error(userFacingMessage(e, "请求失败"));
       }
       throw e;
     }

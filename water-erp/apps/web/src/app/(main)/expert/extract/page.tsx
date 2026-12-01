@@ -20,6 +20,7 @@ import { CopyIconButton } from '@/components/copy-icon-button';
 import { Sparkles, ShieldCheck, AlertTriangle, Check, X, RefreshCw, UsersRound, Info, MessageSquare, Bell, Plus, Clock, FileText, UserCircle, UserRoundPlus, Search, ClipboardList, Upload, Loader2, Brain, Send, MapPin } from 'lucide-react';
 import { EXPERT_TITLES, EXPERT_QUALIFICATIONS } from '@/lib/expert-standard-options';
 import { STAGE_LABEL } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 /** 兼容新旧 API：新版返回 { total, items }，旧版返回数组 */
 function unwrapList<T>(res: T[] | { total: number; items: T[] }): { items: T[]; total: number } {
@@ -326,7 +327,7 @@ export function ExpertExtractPage({
       setExtRepForm(EMPTY_EXT_REP_FORM);
       toast.success(`${res.reused ? '已复用既有临时账号' : '临时账号已创建'}：${res.name}`, { description: '专家门户登录名为其姓名、初始口令为其身份证号；仅本项目评标期间可登录，项目结束后自动失效' });
     } catch (e: any) {
-      toast.error(e?.message || '录入失败');
+      toast.error(userFacingMessage(e, '录入失败'));
     } finally {
       setExtRepSaving(false);
     }
@@ -475,7 +476,7 @@ export function ExpertExtractPage({
       setExProxy(null); setExProxyReason('');
       setInvitationData(await getProjectInvitations(pid));
     } catch (err: any) {
-      toast.error(err?.message || '代回应提交失败，请重试');
+      toast.error(userFacingMessage(err, '代回应提交失败，请重试'));
     } finally {
       setExProxyBusy(false);
     }
@@ -1268,7 +1269,7 @@ export function ExpertExtractPage({
         toast.warning('库内无匹配专业，请手动配置', { id: 'ai-quota' });
       }
     } catch (e: any) {
-      toast.error(e?.message || 'AI 配额推断失败，请手动配置', { id: 'ai-quota' });
+      toast.error(userFacingMessage(e, 'AI 配额推断失败，请手动配置'), { id: 'ai-quota' });
     } finally {
       setQuotaAnalyzing(false);
     }
@@ -1316,7 +1317,7 @@ export function ExpertExtractPage({
         setCustomFiles(prev => [...prev, { id: res.id, name: res.originalName, size: res.size }]);
         okCount++;
       } catch (e: any) {
-        toast.error(`「${f.name}」上传失败：${e?.message || '未知错误'}`);
+        toast.error(`「${f.name}」上传失败：${userFacingMessage(e, '未知错误')}`);
       }
     }
     if (okCount > 0) toast.success(`已上传 ${okCount} 个文件`);
@@ -1335,8 +1336,8 @@ export function ExpertExtractPage({
       setCustomMethod(res.procurementType || '公开招标');
       toast.success(res.engine === 'ai' ? 'AI 分析完成，请核对推断结果' : '已给出默认推断（AI 暂不可用），请手动调整');
     } catch (e: any) {
-      setError(e?.message || 'AI 分析失败');
-      toast.error(e?.message || 'AI 分析失败');
+      setError(userFacingMessage(e, 'AI 分析失败'));
+      toast.error(userFacingMessage(e, 'AI 分析失败'));
     }
     setAnalyzing(false);
   };
@@ -1360,8 +1361,8 @@ export function ExpertExtractPage({
       setPid(res.projectId); // 触发 [pid] effect 加载影子项目详情（留在步骤1，展开配置区）
       toast.success('已根据文件分析预填专业配额，可在下方配置后开始抽取');
     } catch (e: any) {
-      setError(e?.message || '创建项目失败');
-      toast.error(e?.message || '创建项目失败');
+      setError(userFacingMessage(e, '创建项目失败'));
+      toast.error(userFacingMessage(e, '创建项目失败'));
     }
     setCreatingProject(false);
   };
@@ -1429,7 +1430,7 @@ export function ExpertExtractPage({
       toast.dismiss('extract-loading');
     } catch (e: any) {
       toast.dismiss('extract-loading');
-      setError(e?.message || '抽取失败');
+      setError(userFacingMessage(e, '抽取失败'));
     } finally {
       setLoading(false);
     }
@@ -1558,7 +1559,7 @@ export function ExpertExtractPage({
       setStep5LeaderId(res.leaderId);
       toast.success(`AI 已选定 ${res.leaderName} 为评审组长`, { description: res.reason });
     } catch (e: any) {
-      toast.error(e?.message || 'AI 组长选定失败');
+      toast.error(userFacingMessage(e, 'AI 组长选定失败'));
     } finally {
       setAiSelectingLeader(false);
     }
@@ -1574,7 +1575,7 @@ export function ExpertExtractPage({
       const expert = invitationData?.experts.find(e => e.userId === userId);
       toast.success(`已切换 ${expert?.expertName || '专家'} 为评审组长`);
     } catch (e: any) {
-      toast.error(e?.message || '切换组长失败');
+      toast.error(userFacingMessage(e, '切换组长失败'));
     }
   };
 
@@ -1599,7 +1600,7 @@ export function ExpertExtractPage({
       setInvitationData(await getProjectInvitations(pid));
       toast.success(`评委分工已保存（${assignments.length} 人），将写入评标报告委员会名单`);
     } catch (e: any) {
-      toast.error(e?.message || '保存分工失败');
+      toast.error(userFacingMessage(e, '保存分工失败'));
     } finally {
       setSavingCommittee(false);
     }
@@ -1629,7 +1630,7 @@ export function ExpertExtractPage({
       setNotifyExpertList(notifyList);
       setStep3Confirmed(true);
       toast.success(`专家组已确认（${exps.length} 人），可进入下一步发送通知`);
-    } catch (e: any) { toast.error(e?.message || '确认失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '确认失败')); }
     setConfirming(false);
   };
 
@@ -1835,7 +1836,7 @@ export function ExpertExtractPage({
       }
       if (result.suggestedLeaderId) setLeadExpertId(result.suggestedLeaderId);
     } catch (e: any) {
-      toast.error(e?.message || '补选抽取失败');
+      toast.error(userFacingMessage(e, '补选抽取失败'));
       updateDraft({ phase: 'configuring' });
     }
   };
@@ -1866,7 +1867,7 @@ export function ExpertExtractPage({
       const linksRes = await prepRsvpLinks(pid).catch(() => ({ links: {} as Record<string, string> }));
       if (linksRes.links) setRsvpLinks(prev => ({ ...prev, ...linksRes.links }));
       toast.success(`第${reDraft.roundNo}次补选专家组已确认（${exps.length} 人），可一键通知`);
-    } catch (e: any) { toast.error(e?.message || '确认失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '确认失败')); }
     setConfirming(false);
   };
 
@@ -1901,7 +1902,7 @@ export function ExpertExtractPage({
       setReHistory(prev => prev.map(h => h.roundNo === reDraft.roundNo ? { ...h, notified: true } : h));
       toast.success(`已一键通知 ${tasks.length} 名补选专家`);
     } catch (e: any) {
-      toast.error(e?.message || '一键通知失败');
+      toast.error(userFacingMessage(e, '一键通知失败'));
       updateDraft({ phase: 'review' });
     } finally {
       setNotifying(false);
@@ -1973,7 +1974,7 @@ export function ExpertExtractPage({
       // 候补池枯竭：候补为可选席位（2026-10-20 用户裁定「允许没有候补专家」）——软空态而非报错；
       // 正选抽取（步骤1 开始抽取）不经过本函数，NO_ELIGIBLE_EXPERTS 在那里仍是硬错误
       if (e?.code === 'NO_ELIGIBLE_EXPERTS') { setAltExhausted(true); toast.info('专家库已无可抽候补专家，本次不设候补（不影响评审组组建）'); }
-      else toast.error(e?.message || '抽取失败');
+      else toast.error(userFacingMessage(e, '抽取失败'));
     }
     setAltExtracting(false);
   };
@@ -2013,7 +2014,7 @@ export function ExpertExtractPage({
       setDone(true);
       setStep(3);
       toast.success(`专家组已确认（${exps.length} 人），未发通知，可稍后补发`);
-    } catch (e: any) { toast.error(e?.message || '确认失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '确认失败')); }
     setConfirming(false);
   };
 
@@ -2075,7 +2076,7 @@ export function ExpertExtractPage({
       } else {
         toast.warning(`通知部分成功：成功 ${okCount} 名，失败 ${failCount} 名（可稍后重试失败项）`);
       }
-    } catch (e: any) { toast.error(e?.message || '通知发送失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '通知发送失败')); }
     finally { setNotifying(false); }
   };
 
@@ -2105,7 +2106,7 @@ export function ExpertExtractPage({
       const data = await retrospectExtraction(projectId);
       setRetrospect({ loading: false, data });
     } catch (e: any) {
-      toast.error(e?.message || '复盘生成失败');
+      toast.error(userFacingMessage(e, '复盘生成失败'));
       setRetrospect(null);
     }
   };
@@ -2857,7 +2858,7 @@ export function ExpertExtractPage({
                         setRsvpLinks(links);
                         setReInviteArmed(true); // 换发即重邀：允许再发一轮通知
                         toast.success('确认链接已重新生成（未回复专家换新链接，已回复者保持原链接）');
-                      } catch (e: any) { toast.error(e?.message || '确认链接获取失败'); }
+                      } catch (e: any) { toast.error(userFacingMessage(e, '确认链接获取失败')); }
                     }}
                     className="neu-btn-xs is-info"
                   >
@@ -3507,7 +3508,7 @@ export function ExpertExtractPage({
                           isAlt: true,
                         }]);
                         toast.success(`候补通知已发送（${tasks.length} 名专家）`);
-                      } catch (e: any) { toast.error(e?.message || '发送失败'); }
+                      } catch (e: any) { toast.error(userFacingMessage(e, '发送失败')); }
                       setAltNotifying(false);
                     }} disabled={altNotifying} className="neu-btn-soft is-success">
                       {altNotifying ? '发送中...' : '确认并通知候补专家'}

@@ -7,6 +7,7 @@ import { portalURL } from '@water-erp/config';
 import SplashCursor from '@/components/SplashCursor';
 import TrueFocus from '@/components/TrueFocus';
 import './login.css';
+import { userFacingMessage } from '@water-erp/client';
 
 /** 鼠标流体炫彩调色板（与 web :3005 登录页 loginSplashPalette 同款） */
 const loginSplashPalette = ['#7aa8ff', '#f0c676', '#72c7b3'] as const;
@@ -118,7 +119,7 @@ function ExpertLoginPage() {
       }
     } catch (e: any) {
       // 断网时 fetch 抛 TypeError（"Failed to fetch"）——翻译为中文；其余沿用后端中文 error
-      toast.error(e instanceof TypeError ? '网络异常，请检查网络后重试' : e.message || '登录失败');
+      toast.error(e instanceof TypeError ? '网络异常，请检查网络后重试' : userFacingMessage(e, '登录失败'));
     }
     setLoading(false);
   };

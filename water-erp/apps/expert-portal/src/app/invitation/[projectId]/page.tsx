@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Check, X, Calendar, Clock, FileText, ArrowLeft, ShieldCheck, Loader2, Gavel, CheckCircle2, XCircle } from 'lucide-react';
 import { getMyInvitation, confirmMyInvitation, declineMyInvitation, type MyInvitation } from '@/lib/api';
+import { userFacingMessage } from '@water-erp/client';
 
 const fmt = (iso: string) =>
   iso
@@ -32,7 +33,7 @@ export default function InvitationConfirmPage() {
     try {
       setInv(await getMyInvitation(projectId));
     } catch (e: any) {
-      setError(e?.message || '加载邀请信息失败');
+      setError(userFacingMessage(e, '加载邀请信息失败'));
     }
     setLoading(false);
   }, [projectId]);
@@ -46,7 +47,7 @@ export default function InvitationConfirmPage() {
       toast.success('已确认参加本次评审');
       await load();
     } catch (e: any) {
-      toast.error(e?.message || '确认失败');
+      toast.error(userFacingMessage(e, '确认失败'));
     }
     setBusy(false);
   };
@@ -62,7 +63,7 @@ export default function InvitationConfirmPage() {
       toast.success(res.promoted ? '已婉拒，系统已自动递补候补专家' : '已婉拒本次评审邀请');
       await load();
     } catch (e: any) {
-      toast.error(e?.message || '操作失败');
+      toast.error(userFacingMessage(e, '操作失败'));
     }
     setBusy(false);
   };

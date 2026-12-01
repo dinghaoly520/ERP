@@ -63,7 +63,7 @@ export class AnnouncementAttachmentService {
     // I-1：引用源白名单闸（DTO 正则已挡穿越；此闸挡合法 MinIO 键的越权公开复制）
     if (!ALLOWED_SOURCE_PREFIXES.some(prefix => dto.objectKey.startsWith(prefix))) {
       throw new BadRequestException({
-        error: `禁止引用该对象（objectKey 须以 ${ALLOWED_SOURCE_PREFIXES.join('/')} 之一开头——仅允许引用 PMI 阶段附件）`,
+        error: `只能引用项目阶段附件里已有的文件`,
         code: 'FORBIDDEN_SOURCE_KEY',
       });
     }

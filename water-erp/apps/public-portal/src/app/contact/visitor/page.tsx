@@ -6,6 +6,7 @@ import { FlowBackdrop } from '@/components/flow-stage';
 import { UnitSearchSelect } from '@/components/unit-search-select';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { userFacingMessage } from '@water-erp/client';
 
 /* ═══════════════════════════════════════
    供应商来访接待登记 — 采购办
@@ -48,7 +49,7 @@ export default function VisitorPage() {
       toast.success('登记成功！我们会尽快与您联系');
       setForm({ name: '', phone: '', organization: '', visitUnit: '', visitorCount: '', visitDate: '', purpose: '', remark: '' });
     } catch (e) {
-      toast.error(e instanceof Error && e.message ? `提交失败：${e.message}` : '提交失败，请稍后重试');
+      toast.error(`提交失败：${userFacingMessage(e, '请稍后重试')}`);
     }
     setSubmitting(false);
   };

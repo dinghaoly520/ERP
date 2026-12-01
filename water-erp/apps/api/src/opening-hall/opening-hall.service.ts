@@ -57,7 +57,7 @@ export class OpeningHallService {
     if (actor.portal === 'bid' && proj.assignedHostUserId === actor.userId) return;
     const me = await this.prisma.user.findUnique({ where: { id: actor.userId }, select: { companyId: true } });
     if (me?.companyId && proj.companyId === me.companyId) return;
-    throw new ForbiddenException({ error: '该项目归属其他公司，无权访问开标大厅 host 面', code: 'COMPANY_SCOPE_FORBIDDEN' });
+    throw new ForbiddenException({ error: '该项目归属其他公司，无权访问开标大厅主持人视图', code: 'COMPANY_SCOPE_FORBIDDEN' });
   }
 
   private async loadGate(projectId: string) {

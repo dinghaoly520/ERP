@@ -9,6 +9,7 @@
  */
 import { toast } from "sonner";
 import { getSupplierToken } from "./session-store";
+import { userFacingMessage } from '@water-erp/client';
 
 export function authedHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "X-Portal": "supplier" };
@@ -62,5 +63,5 @@ export async function saveBlob(blob: Blob, fileName?: string): Promise<void> {
 /** 页面 onClick 便捷封装：view=新标签预览 / download=保存；失败统一 toast（带后端文案） */
 export function authedFileAction(url: string, mode: "view" | "download", fileName?: string): void {
   const op = mode === "view" ? openAuthedFile(url) : downloadAuthedFile(url, fileName);
-  op.catch((e: unknown) => toast.error(e instanceof Error ? e.message : "文件获取失败"));
+  op.catch((e: unknown) => toast.error(userFacingMessage(e, "文件获取失败")));
 }

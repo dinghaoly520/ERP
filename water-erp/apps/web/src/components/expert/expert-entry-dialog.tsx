@@ -10,6 +10,7 @@ import { UserPlus, ScanLine, RefreshCw } from 'lucide-react';
 import { TypeaheadCombobox } from '@/components/workbench/typeahead-combobox';
 
 import { EXPERT_TITLES as TITLES, EXPERT_QUALIFICATIONS as QUALIFICATIONS } from '@/lib/expert-standard-options';
+import { userFacingMessage } from '@water-erp/client';
 
 const EDUCATIONS = ['博士','硕士','本科','大专','其他'];
 const ETHNICITIES = ['汉族','蒙古族','回族','藏族','维吾尔族','苗族','彝族','壮族','布依族','朝鲜族','满族','侗族','瑶族','白族','土家族','其他'];
@@ -110,7 +111,7 @@ export function ExpertEntryDialog({ open, onClose, onSubmitted }: ExpertEntryDia
       onSubmitted?.();
       onClose();
     } catch (e: any) {
-      setServerError(e?.message || '录入失败');
+      setServerError(userFacingMessage(e, '录入失败'));
     }
     setSaving(false);
   };

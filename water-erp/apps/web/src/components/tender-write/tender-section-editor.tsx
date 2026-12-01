@@ -36,6 +36,7 @@ import {
   serializeTableToText,
   tableHasDataRows,
 } from '@/lib/tender-write/quotation-table-text';
+import { userFacingMessage } from '@water-erp/client';
 
 // 后端瞬时不可达（watch 重编译/守护恢复窗口）：代理层已快重试，此处再做耐心重试
 // （3 次 × 10s）桥接恢复窗口——2026-10-29 用户裁定，不允许「后端服务未启动」直抛用户
@@ -454,7 +455,7 @@ export function TenderSectionEditor({
       });
     } catch (error) {
       console.error('Failed to generate content:', error);
-      setAiError(error instanceof Error ? error.message : 'AI生成失败，请稍后重试');
+      setAiError(userFacingMessage(error, 'AI生成失败，请稍后重试'));
       // Auto-hide error after 5 seconds
       setTimeout(() => setAiError(null), 5000);
     } finally {
@@ -498,7 +499,7 @@ export function TenderSectionEditor({
       });
     } catch (error) {
       console.error('Failed to generate quotation table:', error);
-      setAiError(error instanceof Error ? error.message : 'AI生成失败，请稍后重试');
+      setAiError(userFacingMessage(error, 'AI生成失败，请稍后重试'));
       setTimeout(() => setAiError(null), 5000);
     } finally {
       setGeneratingStates((prev) => ({ ...prev, quotationLetter: false }));
@@ -541,7 +542,7 @@ export function TenderSectionEditor({
       });
     } catch (error) {
       console.error('Failed to generate scoring items:', error);
-      setScoringError(error instanceof Error ? error.message : 'AI 生成失败，请稍后重试');
+      setScoringError(userFacingMessage(error, 'AI 生成失败，请稍后重试'));
       setTimeout(() => setScoringError(null), 6000);
     } finally {
       setScoringGenerating(false);

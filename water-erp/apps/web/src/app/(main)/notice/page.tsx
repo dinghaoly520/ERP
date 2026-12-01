@@ -24,6 +24,7 @@ import {
 import { AnnouncementHistoryModal, AllAnnouncementHistoriesModal } from '@/components/notice/announcement-history-modal';
 import { AnnouncementRecycleModal } from '@/components/notice/announcement-recycle-modal';
 import { ANN_TYPE_LABEL, ANN_TYPE_TONE, ANN_STATUS_LABEL, ANN_STATUS_TONE } from '@/lib/announcement-meta';
+import { userFacingMessage } from '@water-erp/client';
 
 /* ── 类型/状态映射 ── */
 // 2026-09-09 拍板：公告类型入口收敛为 6 类（删中标公示/成交/合同/履行结果/流标/中标公告 tab，与公开端一致；
@@ -125,7 +126,7 @@ export default function NoticePage() {
       const res = await listAnnouncements({ type: filterType === 'ALL' ? undefined : filterType, status: filterStatus || undefined, search: search || undefined, page, pageSize: 15, companyId, sortBy: sortKey ?? undefined, sortOrder: sortKey ? sortDir : undefined });
       if (rid !== loadReqIdRef.current) return;
       setData({ total: res.total, items: res.items });
-    } catch (e: any) { if (rid === loadReqIdRef.current) toast.error(e?.message || '公告列表加载失败'); } // R7-3⑥：接口挂不再伪装成空态
+    } catch (e: any) { if (rid === loadReqIdRef.current) toast.error(userFacingMessage(e, '公告列表加载失败')); } // R7-3⑥：接口挂不再伪装成空态
     // KPI 全量口径与列表并行拉取，失败保持上次值（不阻塞列表）
     getAnnouncementStats(companyId).then(setStats).catch(() => {});
     setLoading(false);
@@ -150,7 +151,7 @@ export default function NoticePage() {
       const res = await listAnnouncements({ status: 'DRAFT', page: 1, pageSize: 50, companyId });
       setDraftsList(res.items || []);
     } catch (e: any) {
-      toast.error(e?.message || '草稿列表加载失败');
+      toast.error(userFacingMessage(e, '草稿列表加载失败'));
       setDraftsList([]);
     } finally {
       setDraftsLoading(false);
@@ -353,7 +354,7 @@ export default function NoticePage() {
     // 失败原因不吞（2026-11-24 审查）：此前只报条数——如「同项目同类型已有定时待发公告」这类
     // 需要经办人处理的拒绝，只报「失败 1 条」等于没说。多条失败只亮第一条，避免提示刷屏
     const firstReason = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason;
-    const reasonText = firstReason instanceof Error ? firstReason.message : '';
+    const reasonText = userFacingMessage(firstReason, '');
     if (reasonText) toast.error(`${label}未成功 ${fail} 条：${reasonText}`);
     // 联动失败不静默（2026-10-30）：批量发布中联动（建项/流标置 ABORTED）失败的服务端警示逐条亮出
     for (const r of results) {
@@ -367,7 +368,7 @@ export default function NoticePage() {
   const hideRow = async (a: AnnouncementListItem) => {
     if (!(await confirm({ message: `确认隐藏「${a.title}」？隐藏后进入回收站，可在右上角回收站中恢复。`, danger: true }))) return;
     try { await hideAnnouncement(a.id); toast.success(`已隐藏「${a.title}」，可在回收站中恢复`); load(); }
-    catch (e: any) { toast.error(e?.message || '隐藏失败'); }
+    catch (e: any) { toast.error(userFacingMessage(e, '隐藏失败')); }
   };
 
   /* ── 统计 ── */

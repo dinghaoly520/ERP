@@ -10,6 +10,7 @@ import { Modal } from '@/components/workbench';
 import { StatusBadge } from '@/components/workbench';
 import { listObjections, answerObjection, escalateObjection, closeObjection, type SupplierObjectionItem } from '@/lib/api/objection';
 import { toast } from 'sonner';
+import { userFacingMessage } from '@water-erp/client';
 
 const PHASE_LABEL: Record<string, string> = { document: '采购文件', prequalification: '资格预审', result: '采购结果', procedure: '开标程序', evaluation: '评标过程', contract: '合同履约', service: '服务投诉', other: '其他' };
 const STATUS_LABEL: Record<string, { label: string; tone: 'orange' | 'green' | 'red' | 'gray' }> = {
@@ -42,7 +43,7 @@ export function ObjectionBoardModal({ onClose }: { onClose: () => void }) {
       toast.success('已答复并通知供应商');
       setAnswerDraft(d => ({ ...d, [o.id]: '' }));
       load();
-    } catch (e: any) { toast.error(e?.message || '答复失败'); } finally { setBusy(false); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '答复失败')); } finally { setBusy(false); }
   };
 
   const handleEscalate = async (o: SupplierObjectionItem) => {
@@ -53,7 +54,7 @@ export function ObjectionBoardModal({ onClose }: { onClose: () => void }) {
       await escalateObjection(o.id, note);
       toast.success('已登记转投诉');
       load();
-    } catch (e: any) { toast.error(e?.message || '操作失败'); } finally { setBusy(false); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); } finally { setBusy(false); }
   };
 
   const handleClose = async (o: SupplierObjectionItem) => {
@@ -64,7 +65,7 @@ export function ObjectionBoardModal({ onClose }: { onClose: () => void }) {
       await closeObjection(o.id, note);
       toast.success('已登记处理结果并办结');
       load();
-    } catch (e: any) { toast.error(e?.message || '操作失败'); } finally { setBusy(false); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); } finally { setBusy(false); }
   };
 
   return (

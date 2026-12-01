@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Usb, ShieldCheck, LoaderCircle, X, Check, TriangleAlert, KeyRound } from 'lucide-react';
 import * as scca from '@/utils/scca-ukey';
+import { ukeyErrorMessage } from '@/utils/ukey-error-message';
 import type { SccaDualCert } from '@water-erp/ukey';
 import { SpDialog } from '@/components/ui';
 
@@ -60,7 +61,7 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
       list = await scca.listSccaCerts();
     } catch (e: any) {
       if (actionId !== actionIdRef.current) return;
-      setItem('enumerate', { status: 'fail', detail: e?.message ?? '没有读到证书' });
+      setItem('enumerate', { status: 'fail', detail: ukeyErrorMessage(e, '没有读到证书') });
       setRunning(false); return;
     }
     if (actionId !== actionIdRef.current) return;
@@ -101,7 +102,7 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
       }
     } catch (e: any) {
       if (actionId !== actionIdRef.current) return;
-      setItem('sign', { status: 'fail', detail: e?.message ?? '签名失败' });
+      setItem('sign', { status: 'fail', detail: ukeyErrorMessage(e, '签名失败') });
       setItem('wrap', { status: 'fail', detail: '未测（签名测试没有通过）' });
     } finally {
       setRunning(false);

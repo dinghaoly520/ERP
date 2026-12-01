@@ -39,6 +39,7 @@ import { SaveTemplateDialog } from './save-template-dialog';
 import { TemplateLibraryDialog } from './template-library-dialog';
 import { BulkExtractReviewDialog, type EditableGroup } from './bulk-extract-review-dialog';
 import { ExtractSourcePickerDialog } from './extract-source-picker-dialog';
+import { userFacingMessage } from '@water-erp/client';
 
 const CATEGORY_OPTIONS: ScoreCategory[] = ['QUALIFICATION', 'RESPONSIVE', 'BUSINESS', 'TECHNICAL', 'PRICE'];
 const inputCls = 'workbench-input';
@@ -203,7 +204,7 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
       toast.success('评分标准校验通过');
       onChanged?.();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '校验失败');
+      toast.error(userFacingMessage(e, '校验失败'));
     }
   };
 
@@ -274,7 +275,7 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
       if (e?.name === 'AbortError') {
         toast.error('AI 提取超时（600 秒）：盖章版扫描件识别较慢，请稍后重试；重复提取会直接使用已识别的内容，不会重新识别');
       } else {
-        toast.error(e?.message ?? 'AI 提取暂时不可用，请稍后重试或逐项提取。');
+        toast.error(userFacingMessage(e, 'AI 提取暂时不可用，请稍后重试或逐项提取。'));
       }
     } finally {
       clearTimeout(timer);
@@ -356,7 +357,7 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
       toast.success('评分项已新增');
       onChanged?.();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '新增失败');
+      toast.error(userFacingMessage(e, '新增失败'));
     }
   };
 
@@ -388,7 +389,7 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
       toast.success('已保存');
       onChanged?.();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '保存失败');
+      toast.error(userFacingMessage(e, '保存失败'));
     }
   };
 
@@ -402,7 +403,7 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
       toast.success('已删除');
       onChanged?.();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '删除失败');
+      toast.error(userFacingMessage(e, '删除失败'));
     }
     setDeleteConfirm(null);
   };

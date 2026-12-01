@@ -22,6 +22,7 @@ import type { AnomalyDetectedPayload } from '@water-erp/shared';
 import { STAGE_LABEL } from '@water-erp/shared';
 import { FolderOpen, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import { userFacingMessage } from '@water-erp/client';
 
 /* 面包屑末段标签：工作区 tab key → 中文名（对齐 :3004 sp-breadcrumb 语义）*/
 const TAB_LABELS: Record<TabDef['key'], string> = {
@@ -73,7 +74,7 @@ function WorkspaceInner() {
       const p = await api.get<BidProjectDetail>(`/bid/projects/${projectId}`);
       setProject(p);
     } catch (e: any) {
-      setError(e?.message || '加载项目数据失败');
+      setError(userFacingMessage(e, '加载项目数据失败'));
     } finally {
       setLoading(false);
     }

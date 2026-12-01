@@ -10,6 +10,7 @@ import type {
   ImportAutofillFieldResult,
 } from '@/lib/types/tender-write-import';
 import { importAutofill, announcementImportAutofill } from '@/lib/api/tender-write-import';
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 导入识别弹窗（2026-11-11 全系统弹窗规范 A 版定版标本）：
@@ -240,7 +241,7 @@ export function ImportAutofillDialog({
       setActiveSection(null);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : '分析失败，请稍后重试。',
+        userFacingMessage(err, '分析失败，请稍后重试。'),
       );
     } finally {
       setLoading(false);

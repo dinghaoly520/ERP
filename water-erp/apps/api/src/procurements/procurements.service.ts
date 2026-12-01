@@ -578,7 +578,7 @@ export class ProcurementsService {
     });
 
     if (!round) {
-      throw new NotFoundException(`采购轮次不存在或已被删除（id：${id}）`);
+      throw new NotFoundException(`采购轮次不存在或已被删除`);
     }
 
     this.checkOwnership(round, user, companyFilter);
@@ -709,7 +709,7 @@ export class ProcurementsService {
     });
 
     if (!existing) {
-      throw new NotFoundException(`采购轮次不存在或已被删除（id：${id}）`);
+      throw new NotFoundException(`采购轮次不存在或已被删除`);
     }
 
     this.checkOwnership(existing, user, companyFilter);
@@ -768,7 +768,7 @@ export class ProcurementsService {
     });
 
     if (!existing) {
-      throw new NotFoundException(`采购轮次不存在或已被删除（id：${id}）`);
+      throw new NotFoundException(`采购轮次不存在或已被删除`);
     }
 
     this.checkOwnership(existing, user, companyFilter);
@@ -785,7 +785,7 @@ export class ProcurementsService {
     });
 
     if (!existing) {
-      throw new NotFoundException(`采购轮次不存在或已被删除（id：${id}）`);
+      throw new NotFoundException(`采购轮次不存在或已被删除`);
     }
 
     this.checkOwnership(existing, user, companyFilter);
@@ -802,7 +802,7 @@ export class ProcurementsService {
     });
 
     if (!existing) {
-      throw new NotFoundException(`采购轮次不存在或已被删除（id：${id}）`);
+      throw new NotFoundException(`采购轮次不存在或已被删除`);
     }
 
     this.checkOwnership(existing, user, companyFilter);

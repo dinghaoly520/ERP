@@ -11,6 +11,7 @@ import {
   type AnnouncementHistoryItem,
   type AnnouncementHistoryAction,
 } from "@/lib/api/announcement";
+import { userFacingMessage } from '@water-erp/client';
 
 const ACTION_META: Record<AnnouncementHistoryAction, { label: string; icon: typeof FileText; cls: string }> = {
   CREATE: { label: "新建", icon: FileText, cls: "text-[var(--accent)] bg-[color-mix(in_oklch,var(--accent)_10%,transparent)]" },
@@ -120,7 +121,7 @@ export function AnnouncementHistoryModal({ announcementId, onClose }: { announce
   useEffect(() => {
     fetchAnnouncementHistory(announcementId)
       .then(setItems)
-      .catch((e) => setError(e instanceof Error ? e.message : "加载历史失败"));
+      .catch((e) => setError(userFacingMessage(e, "加载历史失败")));
   }, [announcementId]);
 
   // 按天分组（后端 timeline 返回旧→新，反转为新→旧便于阅读）。
@@ -252,7 +253,7 @@ export function AllAnnouncementHistoriesModal({ onClose }: { onClose: () => void
       setData({ items: res.items, total: res.total });
       setPage(res.page);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "加载历史失败");
+      setError(userFacingMessage(e, "加载历史失败"));
     } finally {
       setLoading(false);
     }

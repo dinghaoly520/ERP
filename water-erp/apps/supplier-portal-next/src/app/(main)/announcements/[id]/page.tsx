@@ -11,6 +11,7 @@ import { SpPageHero } from "@/components/sp-page-hero";
 import { LoadingBlock, SpButton, SpInput } from "@/components/ui";
 import { normalizeAnnouncementContentHtml } from "@/lib/announcement-prose";
 import "@/styles/pages/announcements.css";
+import { userFacingMessage } from '@water-erp/client';
 
 // B4-4（2026-09-30）：与列表页 typeTagMap 全量对齐——此前缺 PREQUAL_NOTICE（详情徽标渲染
 // 英文枚举）且 ADDENDUM/CONTRACT_NOTICE/PERFORMANCE_NOTICE 无配色（降级 info，与列表不一致）
@@ -212,7 +213,7 @@ export default function AnnouncementDetailPage() {
       const fresh = await announcementApi.getAnnouncementBidDocument(id).catch(() => null);
       if (fresh) setRefDoc(fresh);
     } catch (e: any) {
-      toast.error(e?.message || "下载失败");
+      toast.error(userFacingMessage(e, "下载失败"));
     }
     setRefDlBusy(false);
   }

@@ -23,6 +23,7 @@ import { ParticipationTab } from '@/components/supplier/participation-tab';
 import { MediaThumb } from '@/components/supplier/media-thumb';
 import { normalizeEnterpriseType } from '@/lib/utils/enterprise-type';
 import { CopyIconButton } from '@/components/copy-icon-button';
+import { userFacingMessage } from '@water-erp/client';
 
 // 2026-10-23 板块合并（11→5）+ 2026-11-23（6→5，用户裁定）：rsvp 邀请回执经历并入 participation
 // 参与情况（同域：受邀响应/意向/投递履约闭环）；旧深链键经 MERGED_TAB 归组映射
@@ -159,7 +160,7 @@ export default function SupplierDetailPage() {
       const v = r.value;
       if (v) { setRevealedPii(prev => ({ ...prev, [key]: v })); toast.success('已揭示（本次揭示已留审计日志）'); }
       else toast.error('该项暂无内容');
-    } catch (e: any) { toast.error(e?.message || '揭示失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '揭示失败')); }
     setRevealingPii(null);
   };
   const PiiRevealBtn = ({ entity, targetId, field }: { entity: 'supplier' | 'contact' | 'bankAccount'; targetId?: string; field: string }) => (
@@ -273,7 +274,7 @@ export default function SupplierDetailPage() {
       else if (approvalMode === 'reject') await rejectSupplier(supplier.id, approvalReason);
       else if (approvalMode === 'return') await returnSupplier(supplier.id, approvalReason);
       loadAll();
-    } catch (e: any) { toast.error(e?.message || '操作失败'); loadAll(); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); loadAll(); }
     setApprovalLoading(false);
   };
 
@@ -296,7 +297,7 @@ export default function SupplierDetailPage() {
         toast.success('已解除黑名单，恢复入库');
       }
       setActionModal(null); setActionReason(''); loadAll();
-    } catch (e: any) { toast.error(e?.message || '操作失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
     setActionLoading(false);
   };
 

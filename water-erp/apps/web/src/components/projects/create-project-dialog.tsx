@@ -28,6 +28,7 @@ import { fetchCurrentUser, type AuthUser } from '@/lib/api/auth';
 import { LoginErrorDialog } from '@/components/login/login-error-dialog';
 import { SearchSelect } from '@/components/workbench/search-select';
 import { NeuSelect } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 type Step = 'upload' | 'compare' | 'review';
 
@@ -279,7 +280,7 @@ export function CreateProjectDialog({
       setDemandExtracted(true);
     } catch (error) {
       if (session !== sessionSeqRef.current) return; // 已作废（含取消）：不报错
-      setErrorMessage(error instanceof Error ? error.message : '需求文件解析失败，请稍后重试。');
+      setErrorMessage(userFacingMessage(error, '需求文件解析失败，请稍后重试。'));
     } finally {
       if (session === sessionSeqRef.current) setExtractingDemand(false);
     }
@@ -325,7 +326,7 @@ export function CreateProjectDialog({
       setInitiationExtracted(true);
     } catch (error) {
       if (session !== sessionSeqRef.current) return; // 已作废（含取消）：不报错
-      setErrorMessage(error instanceof Error ? error.message : '立项文件解析失败，请稍后重试。');
+      setErrorMessage(userFacingMessage(error, '立项文件解析失败，请稍后重试。'));
     } finally {
       if (session === sessionSeqRef.current) setExtractingInitiation(false);
     }
@@ -457,7 +458,7 @@ export function CreateProjectDialog({
       onClose();
       resetState();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '创建项目失败，请稍后重试。');
+      setErrorMessage(userFacingMessage(error, '创建项目失败，请稍后重试。'));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -785,7 +786,7 @@ export function CreateProjectDialog({
         prev.map((c) => (c.fieldName === field ? { ...c, selectedValue: polished } : c)),
       );
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'AI 优化失败，请稍后重试。');
+      setErrorMessage(userFacingMessage(error, 'AI 优化失败，请稍后重试。'));
     } finally {
       setPolishing((prev) => ({ ...prev, [field]: false }));
     }

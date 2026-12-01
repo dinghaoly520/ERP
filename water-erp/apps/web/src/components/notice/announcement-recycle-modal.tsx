@@ -11,6 +11,7 @@ import { EyeOff, RotateCcw, FileText, ExternalLink, Trash2 } from 'lucide-react'
 import { ANN_TYPE_LABEL, ANN_TYPE_TONE, ANN_STATUS_LABEL } from '@/lib/announcement-meta';
 import { scheduledPublishDue } from '@/lib/notice/schedule';
 import { useConfirm } from '@/components/workbench/use-confirm';
+import { userFacingMessage } from '@water-erp/client';
 
 const PAGE_SIZE = 15;
 
@@ -51,7 +52,7 @@ export function AnnouncementRecycleModal({ onClose, onChanged }: { onClose: () =
       toast.success(`已恢复「${a.title}」`);
       await load(1);
       onChanged();
-    } catch (e: any) { toast.error(e?.message || '恢复失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '恢复失败')); }
   };
 
   const remove = async (a: AnnouncementListItem) => {
@@ -65,7 +66,7 @@ export function AnnouncementRecycleModal({ onClose, onChanged }: { onClose: () =
       toast.success(`已永久删除「${a.title}」`);
       await load(page);
       onChanged();
-    } catch (e: any) { toast.error(e?.message || '删除失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '删除失败')); }
   };
 
   return (

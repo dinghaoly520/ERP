@@ -7,6 +7,7 @@ import {
   fetchNotificationLedger,
   updateNotificationLedger,
 } from "@/lib/api/announcement";
+import { userFacingMessage } from '@water-erp/client';
 
 function downloadBlobFile(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -61,7 +62,7 @@ export function LedgerPreviewDialog({
       setRows(strRows);
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "加载台账失败",
+        userFacingMessage(error, "加载台账失败"),
       );
     } finally {
       setLoading(false);
@@ -112,7 +113,7 @@ export function LedgerPreviewDialog({
       loadLedger();
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "导出失败",
+        userFacingMessage(error, "导出失败"),
       );
     } finally {
       setExporting(false);

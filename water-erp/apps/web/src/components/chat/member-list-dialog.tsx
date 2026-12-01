@@ -6,6 +6,7 @@ import { Search, X, UserRound, Loader2, Star, NotebookPen } from 'lucide-react';
 import { fetchChatUsers, getChatSocket, type ChatUser } from '@/lib/api/chat';
 import { ROLE_LABELS } from '@/lib/role-labels';
 import { apiFetch } from '@/lib/api/api-fetch';
+import { userFacingMessage } from '@water-erp/client';
 
 interface MemberListDialogProps {
   onClose: () => void;
@@ -41,7 +42,7 @@ export function MemberListDialog({ onClose, onSelectPeer }: MemberListDialogProp
         setError(null);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : '加载失败');
+        if (!cancelled) setError(userFacingMessage(e, '加载失败'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

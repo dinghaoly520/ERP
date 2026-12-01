@@ -13,6 +13,7 @@ import {
   createMemo, deleteMemo, getMemoInkUrl, listMemos,
 } from '@/lib/api';
 import type { ExpertMemo } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 interface MemoPanelProps {
   projectId: string;
@@ -96,7 +97,7 @@ export function MemoPanel({
       setMemos(list);
     } catch (e) {
       const err = e as { message?: string };
-      toast.error(err?.message || '加载备忘失败');
+      toast.error(userFacingMessage(err, '加载备忘失败'));
     } finally {
       setLoading(false);
     }
@@ -329,7 +330,7 @@ export function MemoPanel({
       await load();
     } catch (e) {
       const err = e as { message?: string };
-      toast.error(err?.message || '保存失败');
+      toast.error(userFacingMessage(err, '保存失败'));
     } finally {
       setSaving(false);
     }

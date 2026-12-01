@@ -16,6 +16,7 @@ import { numberToChineseAmount } from '@/lib/tender-write/announcement-templates
 import { buildDirectFiling, type DirectFilingDraft } from '@/lib/api/announcement';
 import { uploadProjectStageAttachment } from '@/lib/api/project-management';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
+import { userFacingMessage } from '@water-erp/client';
 
 /** 项目数据 → 备案表草稿预填：金额/名称/经办人等在前序步骤已定，备案只做核对勾选 */
 function buildPrefill(project: ProjectManagementItem): DirectFilingDraft {
@@ -126,7 +127,7 @@ export function DirectFilingDialog({
       onUploaded();
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '备案表生成失败');
+      toast.error(userFacingMessage(e, '备案表生成失败'));
     } finally {
       setBusy(false);
     }

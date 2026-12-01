@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { BarChart3, RefreshCw, AlertTriangle, Layers, Award, TrendingUp, Activity } from 'lucide-react';
 import { LEVEL_LABEL } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 export default function ExpertStatisticsPage() {
   const router = useRouter();
@@ -21,7 +22,7 @@ export default function ExpertStatisticsPage() {
   const load = async () => {
     setLoading(true); setErrored(false);
     try { setData(await getExpertStatistics(companyId)); }
-    catch (e: any) { setErrored(true); toast.error(e?.message || '加载统计数据失败'); }
+    catch (e: any) { setErrored(true); toast.error(userFacingMessage(e, '加载统计数据失败')); }
     setLoading(false);
   };
   useEffect(() => { load(); }, [companyId]);

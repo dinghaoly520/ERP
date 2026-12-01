@@ -17,6 +17,7 @@ import { Lock } from "lucide-react";
 import { toast } from "sonner";
 import { updatePriceConfig, type BidProjectDetail } from "@/lib/api/bid";
 import { NeuSelect } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 const EVAL_METHOD_OPTIONS: { value: string; label: string; hint: string }[] = [
   { value: "comprehensive", label: "综合评估法", hint: "资格+符合性+商务+技术+价格" },
@@ -218,7 +219,7 @@ export function EvaluationBasisFields({
       toast.success("评标办法与价格分配置已保存");
       onChanged();
     } catch (e: any) {
-      toast.error(e?.message || "保存失败");
+      toast.error(userFacingMessage(e, "保存失败"));
     } finally {
       setSaving(false);
     }

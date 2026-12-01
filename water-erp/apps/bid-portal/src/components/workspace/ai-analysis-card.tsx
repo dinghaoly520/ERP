@@ -24,6 +24,7 @@ import {
   type AiAnalysisProgress,
 } from '@/lib/api/bid';
 import { Ring } from './shared';
+import { userFacingMessage } from '@water-erp/client';
 
 const POLL_MS = 3000;
 /** F13：异常终态降频间隔（用户点重试/重新分析后状态复位，下一 tick 拉到进行中态即回 POLL_MS） */
@@ -145,7 +146,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
       await load();
       setPollEpoch((e) => e + 1); // 轮询可能已被 F13 ②停掉——重挂 effect 复活节奏
     } catch (e: any) {
-      toast.error(e?.message || '重试失败');
+      toast.error(userFacingMessage(e, '重试失败'));
     } finally {
       setBusy(null);
     }
@@ -161,7 +162,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
       await load();
       setPollEpoch((e) => e + 1); // F13 ①无任务/②完成态均已停轮询——重挂 effect 复活节奏（修 N8 冻结存量坑）
     } catch (e: any) {
-      toast.error(e?.message || '重新分析失败');
+      toast.error(userFacingMessage(e, '重新分析失败'));
     } finally {
       setBusy(null);
     }

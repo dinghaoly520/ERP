@@ -18,6 +18,7 @@ import { UploadProgressRow } from '../upload/upload-progress-row';
 import { useTenderReview, useKnowledgeBaseOps } from './use-tender-review';
 import { retryKnowledgeFile } from '@/lib/api/knowledge';
 import type { KnowledgeFile } from '@/lib/types/tender-review';
+import { userFacingMessage } from '@water-erp/client';
 
 /** 解析状态徽章（2026-11-06 异步化）：PARSING=页进度、FAILED=可重试、READY+未索引=待重建 */
 function ParseStatusBadge({ file }: { file: KnowledgeFile }) {
@@ -105,7 +106,7 @@ export default function FilesPanelCompact() {
         setShowRuleTip(true);
       }
     } catch (err) {
-      toast.error(`上传失败：${err instanceof Error ? err.message : '请重试'}`, { id: 'upload-progress' });
+      toast.error(`上传失败：${userFacingMessage(err, '请重试')}`, { id: 'upload-progress' });
     } finally {
       setUploading(false);
       setUpRows([]);
@@ -119,7 +120,7 @@ export default function FilesPanelCompact() {
       await refreshKnowledgeBases();
       toast.success('已重新入队解析');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '重试失败');
+      toast.error(userFacingMessage(err, '重试失败'));
     }
   };
 

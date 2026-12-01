@@ -643,7 +643,7 @@ export class SupplierPortalService {
         include: { signingCaCertificate: true },
       });
       if (!binding?.signingCaCertificate) {
-        throw new BadRequestException({ error: '未绑定 SCCA CA 证书', code: 'CA_NOT_BOUND' });
+        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
       }
       const verification = await this.caVerificationService!.verifySignature({
         p7B64: v3.signP7,
@@ -688,7 +688,7 @@ export class SupplierPortalService {
     // I8（评审）：v3 轨不降级——已绑 SCCA 盾的 v3 投递，回执必须 P7 强签（A-101 防抵赖）；
     // 免签兼容分支仅保留给 legacy/dual-v2 行
     if (sub.envelopeVersion === 'dual-v3') {
-      throw new BadRequestException({ error: '回执须以 SCCA 盾 P7 签署', code: 'RECEIPT_P7_REQUIRED' });
+      throw new BadRequestException({ error: '回执须以 U盾 P7 签名签署', code: 'RECEIPT_P7_REQUIRED' });
     }
 
     // SCCA 全面适配（2026-10-14）：旧轨免签——signature 空则跳过验签，证据标记 unsigned-legacy
@@ -2467,7 +2467,7 @@ export class SupplierPortalService {
     //      存量 legacy 行仅作历史证据读，不再产生新义务。BID_DUAL_ENVELOPE 应急退回开关废弃 ═══
     if (!dual) {
       throw new BadRequestException({
-        error: '原投递方式（平台代解密）已停用——请绑定 SCCA CA U盾，使用新版双信封加密投递',
+        error: '原投递方式（平台代解密）已停用——请绑定 CA U盾，使用新版双信封加密投递',
         code: 'LEGACY_TRACK_CLOSED',
       });
     }
@@ -2612,7 +2612,7 @@ export class SupplierPortalService {
           const clientDek = data.clientDeks?.[assetId];
           if (!clientDek) {
             throw new BadRequestException({
-              error: `客户端加密文件缺少 DEK (assetId: ${assetId})`,
+              error: `投标加密文件缺少密钥信息，请重新生成后投递`,
               code: 'MISSING_CLIENT_DEK',
             });
           }
@@ -2620,7 +2620,7 @@ export class SupplierPortalService {
           const parts = clientDek.split(':');
           if (parts.length !== 3 || parts.some(p => !/^[0-9a-f]+$/i.test(p))) {
             throw new BadRequestException({
-              error: `客户端 DEK 格式无效 (assetId: ${assetId})`,
+              error: `投标加密文件的密钥信息格式不对，请重新生成后投递`,
               code: 'INVALID_CLIENT_DEK',
             });
           }
@@ -2969,7 +2969,7 @@ export class SupplierPortalService {
       include: { signingCaCertificate: true },
     });
     if (!binding?.signingCaCertificate) {
-      throw new BadRequestException({ error: '未绑定 SCCA CA 证书', code: 'CA_NOT_BOUND' });
+      throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
     }
     const verification = await this.caVerificationService!.verifySignature({
       p7B64: data.signP7,
@@ -3185,7 +3185,7 @@ export class SupplierPortalService {
       }
       if (wrongCategory) {
         throw new BadRequestException({
-          error: '投标文件须引用本项目的密文暂存件（category=bid_document），不可引用其他业务文件',
+          error: '投标文件须引用本项目已上传的加密件，不可引用其他业务文件',
           code: 'INVALID_BID_FILE',
         });
       }
@@ -3197,7 +3197,7 @@ export class SupplierPortalService {
       include: { signingCaCertificate: true },
     });
     if (!binding?.signingCaCertificate) {
-      throw new BadRequestException({ error: '未绑定 SCCA CA 证书', code: 'CA_NOT_BOUND' });
+      throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
     }
 
     // CA 验签在事务外
@@ -3434,7 +3434,7 @@ export class SupplierPortalService {
       }
       envelope = parsed;
     } catch {
-      throw new BadRequestException({ error: '信封格式无效（须为 dual-v2 JSON）', code: 'INVALID_ENVELOPE' });
+      throw new BadRequestException({ error: '投标文件数据格式不对，请重新生成后投递', code: 'INVALID_ENVELOPE' });
     }
 
     // SHA-256 安全闸门：新信封声明的新明文哈希必须与原始标书明文一致（密文可重封、明文不可替换）
@@ -3828,7 +3828,7 @@ export class SupplierPortalService {
         include: { signingCaCertificate: true },
       });
       if (!binding?.signingCaCertificate) {
-        throw new BadRequestException({ error: '未绑定 SCCA CA 证书', code: 'CA_NOT_BOUND' });
+        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
       }
       const env3 = envelope as unknown as DualV3Envelope;
       const plainSha256ByRole: Record<string, string> = {};
@@ -4803,7 +4803,7 @@ export class SupplierPortalService {
         include: { signingCaCertificate: true },
       });
       if (!binding?.signingCaCertificate) {
-        throw new BadRequestException({ error: '未绑定 SCCA CA 证书', code: 'CA_NOT_BOUND' });
+        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
       }
       const v2 = await this.buildOpeningConfirmV2(supplierId, projectId, purpose, record);
       const verification = await this.caVerificationService!.verifySignature({
@@ -4833,7 +4833,7 @@ export class SupplierPortalService {
     } else {
       // I8（评审）：v3 轨不降级——开标确认必须 P7（A-114 防抵赖）
       if (submissionTrack === 'dual-v3') {
-        throw new BadRequestException({ error: '开标确认须以 SCCA 盾 P7 签署', code: 'OPENING_CONFIRM_P7_REQUIRED' });
+        throw new BadRequestException({ error: '开标确认须以 U盾 P7 签名签署', code: 'OPENING_CONFIRM_P7_REQUIRED' });
       }
       // ── 旧轨：v1 canonical 重建 + SM2 验签（空=unsigned-legacy）──
       const canonical = buildOpeningConfirmCanonical({
@@ -5354,7 +5354,7 @@ export class SupplierPortalService {
         include: { signingCaCertificate: true },
       });
       if (!binding?.signingCaCertificate) {
-        throw new BadRequestException({ error: '未绑定 SCCA CA 证书', code: 'CA_NOT_BOUND' });
+        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
       }
       const canonical = buildClarificationReplyCanonicalV2({
         clarificationId: cid, projectId, supplierId,
@@ -5384,7 +5384,7 @@ export class SupplierPortalService {
       pendingOpCommit = { id: dto.operationId, result: { success: true, projectId, clarificationId: cid } as any };
     } else {
       if (trackSub?.envelopeVersion === 'dual-v3') {
-        throw new BadRequestException({ error: '澄清答复须以 SCCA 盾 P7 签署', code: 'CLARIFICATION_P7_REQUIRED' });
+        throw new BadRequestException({ error: '澄清答复须以 U盾 P7 签名签署', code: 'CLARIFICATION_P7_REQUIRED' });
       }
       // ── 旧轨：v1 canonical + SM2 验签（SCCA 全面适配：空签免验照走）──
       // SCCA 全面适配（2026-10-14）：旧轨免签——signature/certSn 空则跳过证书校验与验签

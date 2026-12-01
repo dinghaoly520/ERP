@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { saveScoreTemplate } from '@/lib/api/bid';
 import { Modal } from '@/components/workbench';
+import { userFacingMessage } from '@water-erp/client';
 
 interface Props {
   open: boolean;
@@ -35,7 +36,7 @@ export function SaveTemplateDialog({ open, onClose, projectId, procurementMethod
       setName('');
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '保存失败');
+      toast.error(userFacingMessage(e, '保存失败'));
     } finally {
       setBusy(false);
     }

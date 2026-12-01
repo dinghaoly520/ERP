@@ -5,6 +5,7 @@ import { Clock3, History, Loader2, Trash2, Search, RotateCcw, X } from "lucide-r
 import { getSelectionHistory, deleteSelectionHistory, restoreShortlist } from "@/lib/api/supplier";
 import type { SupplierSelectionHistoryRecord, SupplierRecommendation } from "@/lib/api/supplier";
 import { Modal } from "@/components/workbench";
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   isOpen: boolean;
@@ -28,7 +29,7 @@ export function SelectionHistoryDialog({ isOpen, onApply, onApplyShortlist, onCl
       const data = await getSelectionHistory();
       setRecords(data);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "加载历史记录失败");
+      setErrorMessage(userFacingMessage(error, "加载历史记录失败"));
     } finally {
       setLoading(false);
     }
@@ -46,7 +47,7 @@ export function SelectionHistoryDialog({ isOpen, onApply, onApplyShortlist, onCl
       await deleteSelectionHistory(id);
       setRecords((prev) => prev.filter((r) => r.id !== id));
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "删除失败");
+      setErrorMessage(userFacingMessage(error, "删除失败"));
     } finally {
       setDeletingId(null);
     }

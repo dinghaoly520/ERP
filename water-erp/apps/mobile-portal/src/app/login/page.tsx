@@ -8,6 +8,7 @@ import SplashCursor from "@/components/m/splash-cursor";
 import { TrueFocus } from "@/components/m/true-focus";
 import { mobileLogin, mobilePasswordLogin, sendMobileLoginCode } from "@/lib/api/auth";
 import { clearWebToken } from "@/lib/session-store";
+import { userFacingMessage } from '@water-erp/client';
 
 /**
  * 登录页（2026-11-23 用户裁定：手机号+短信验证码登录）——视觉整套保留 2026-11-19 重制版
@@ -121,7 +122,7 @@ export default function LoginPage() {
       setMode("sms");
       setCountdown(60);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "短信发送失败，请稍后重试");
+      setError(userFacingMessage(err, "短信发送失败，请稍后重试"));
     } finally {
       setLoading(false);
     }
@@ -136,7 +137,7 @@ export default function LoginPage() {
       await sendMobileLoginCode(phone.trim());
       setCountdown(60);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "短信发送失败，请稍后重试");
+      setError(userFacingMessage(err, "短信发送失败，请稍后重试"));
     } finally {
       setLoading(false);
     }
@@ -162,7 +163,7 @@ export default function LoginPage() {
       rememberPhone(phone);
       handleRedirect();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "登录失败，请稍后重试");
+      setError(userFacingMessage(err, "登录失败，请稍后重试"));
     } finally {
       setLoading(false);
     }
@@ -188,7 +189,7 @@ export default function LoginPage() {
       rememberPhone(phone);
       handleRedirect();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "登录失败，请稍后重试");
+      setError(userFacingMessage(err, "登录失败，请稍后重试"));
     } finally {
       setLoading(false);
     }

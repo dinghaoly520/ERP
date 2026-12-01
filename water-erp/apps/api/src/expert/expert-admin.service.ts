@@ -940,7 +940,7 @@ export class ExpertAdminService {
       users = JSON.parse(readFileSync(join(seedDir, 'User.json'), 'utf-8')) as any[];
       profiles = JSON.parse(readFileSync(join(seedDir, 'ExpertProfile.json'), 'utf-8')) as any[];
     } catch {
-      throw new BadRequestException('种子数据文件不存在，请先运行 dump 导出快照');
+      throw new BadRequestException('专家名单数据文件不存在，请联系管理员生成名单后重试');
     }
 
     const expertProfileUserIds = new Set(profiles.map((p: any) => p.userId));

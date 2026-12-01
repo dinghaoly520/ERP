@@ -158,7 +158,7 @@ export class UploadService implements OnModuleInit {
         });
       }
       if (clientPlaintextSha256 && !/^[a-f0-9]{64}$/i.test(clientPlaintextSha256)) {
-        throw new BadRequestException({ error: 'plaintextSha256 须为 64 位 hex', code: 'BAD_SHA256' });
+        throw new BadRequestException({ error: '投标文件的完整性校验值格式不对，请重新生成后上传', code: 'BAD_SHA256' });
       }
     } else {
       this.validateFile(file, category);

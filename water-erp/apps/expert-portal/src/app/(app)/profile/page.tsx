@@ -9,6 +9,7 @@ import { ProjectOverviewModal, isActiveProjectStage } from '@/components/project
 import { EXPERT_TITLES, EXPERT_SPECIALTIES } from '@/lib/expert-standard-options';
 import { toast } from 'sonner';
 import { STAGE_LABEL, STAGE_COLOR } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 interface ExpertProfile {
   id: string; username: string; displayName: string; email: string; role: string; isActive: boolean;
@@ -68,7 +69,7 @@ export default function ExpertProfilePage() {
       setProfile(data);
       fillForm(data);
       setEditing(false);
-    } catch (e: any) { toast.error(e.message || '更新失败'); } // P2-2：透出服务端校验消息（如「姓名不能为空」）
+    } catch (e: any) { toast.error(userFacingMessage(e, '更新失败')); } // P2-2：透出服务端校验消息（如「姓名不能为空」）
     setSaving(false);
   };
 

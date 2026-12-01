@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '@/lib/api';
+import { userFacingMessage } from '@water-erp/client';
 
 interface Props {
   open: boolean;
@@ -61,7 +62,7 @@ export default function StartOpeningDialog({ open, projectId, onClose, onStarted
       });
       onStarted();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '组建开标会话失败');
+      setError(userFacingMessage(e, '组建开标会话失败'));
     } finally {
       setSubmitting(false);
     }

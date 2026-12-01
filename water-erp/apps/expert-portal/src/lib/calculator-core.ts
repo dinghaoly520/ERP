@@ -1,3 +1,4 @@
+import { userFacingMessage } from '@water-erp/client';
 /**
  * 通用计算器核心 v3（2026-11-20）——评标工作台「表达式计算器」求值引擎。
  * 用户裁定（推翻 v1~v2.2 即时执行状态机）：算式完整可编辑、点击 = 才求值、键盘原生输入。
@@ -267,6 +268,6 @@ export function evaluateCalc(expr: string, angleMode: AngleMode = 'DEG'): EvalRe
   } catch (e) {
     // 终审#3：深嵌套（~1500+ 层括号）触发解析器递归栈溢出——归一为中文消息
     if (e instanceof RangeError) return { ok: false, error: '算式过于复杂' };
-    return { ok: false, error: e instanceof Error ? e.message : INCOMPLETE_MSG };
+    return { ok: false, error: userFacingMessage(e, INCOMPLETE_MSG) };
   }
 }

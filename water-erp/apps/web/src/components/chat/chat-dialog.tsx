@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/chat';
 import { ROLE_LABELS } from '@/lib/role-labels';
 import { apiFetch } from '@/lib/api/api-fetch';
+import { userFacingMessage } from '@water-erp/client';
 
 interface ChatDialogProps {
   peerId: string;
@@ -99,7 +100,7 @@ export function ChatDialog({ peerId, onClose, onBack }: ChatDialogProps) {
         setError(null);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : '加载失败');
+        if (!cancelled) setError(userFacingMessage(e, '加载失败'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

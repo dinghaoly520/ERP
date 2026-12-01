@@ -19,6 +19,7 @@ import {
   type RegistrationReview,
 } from "@/lib/api/auth";
 import { Modal } from "@/components/workbench";
+import { userFacingMessage } from '@water-erp/client';
 
 const ROLE_LABEL: Record<string, string> = {
   management: "管理权限",
@@ -174,7 +175,7 @@ export function RegistrationReviewPanel({
       setPending(p);
       setReviews(h);
     } catch (e) {
-      setErrorMessage(e instanceof Error ? e.message : "加载审核数据失败");
+      setErrorMessage(userFacingMessage(e, "加载审核数据失败"));
     }
   }, []);
 
@@ -197,7 +198,7 @@ export function RegistrationReviewPanel({
         await load();
         onAccountsChanged?.();
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : "审批失败");
+        toast.error(userFacingMessage(e, "审批失败"));
       }
       setConfirm(null);
     });
@@ -215,7 +216,7 @@ export function RegistrationReviewPanel({
         await load();
         onAccountsChanged?.();
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : "拒绝失败");
+        toast.error(userFacingMessage(e, "拒绝失败"));
       }
       setConfirm(null);
     });

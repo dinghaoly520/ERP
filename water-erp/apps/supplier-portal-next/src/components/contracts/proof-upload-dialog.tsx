@@ -6,6 +6,7 @@ import { contractApi, type SpContractFulfillment } from "@/lib/api/contract";
 import { uploadFile } from "@/lib/api/upload";
 import { validateProofFile } from "@/lib/contract-forms";
 import { SpButton, SpDialog, SpProgress } from "@/components/ui";
+import { userFacingMessage } from '@water-erp/client';
 
 interface ProofUploadDialogProps {
   open: boolean;
@@ -63,7 +64,7 @@ export function ProofUploadDialog({
       await onComplete();
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "上传失败，请重试");
+      setError(userFacingMessage(reason, "上传失败，请重试"));
     } finally {
       setSubmitting(false);
     }

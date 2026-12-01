@@ -14,6 +14,7 @@ import { Modal } from '@/components/workbench';
 import { CompanySelect, readInitialCompanyId } from '@/components/company/company-select';
 import { fetchCurrentUser } from '@/lib/api/auth';
 import Link from 'next/link';
+import { userFacingMessage } from '@water-erp/client';
 
 /* ─────────────── 供应结构分析（纯客户端规则推导，非 AI）─────────────── */
 interface PortfolioInsight {
@@ -339,7 +340,7 @@ export default function SupplierDashboardPage() {
       setAlertNotifiedIds(s => new Set(s).add(id));
       toast.success(`已发送维护提醒「${name}」`);
     } catch (e: any) {
-      toast.error(e?.message || '发送失败');
+      toast.error(userFacingMessage(e, '发送失败'));
     } finally {
       setAlertSending(null);
     }

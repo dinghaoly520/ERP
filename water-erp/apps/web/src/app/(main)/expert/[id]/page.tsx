@@ -65,6 +65,7 @@ const stateBadgeOf = (e: ExpertDetail | null): { tone: string; label: string } |
 };
 
 import { RingGauge, GRADE_SCORE, type WidgetTone } from '@/components/detail/data-widgets';
+import { userFacingMessage } from '@water-erp/client';
 
 const STAGE_FALLBACK_COLOR = 'var(--muted-foreground)';
 const levelTone: Record<string, 'green' | 'blue' | 'orange' | 'red'> = { A: 'green', B: 'blue', C: 'orange', D: 'orange', E: 'red' };
@@ -159,7 +160,7 @@ export default function ExpertDetailPage() {
       toast.success(r.changed ? (inviteProxy.target === 'confirmed' ? '已代为确认' : '已代为婉拒') : '状态未变化，无需重复操作');
       setInviteProxy(null); setInviteProxyReason('');
       reload();
-    } catch (e: any) { toast.error(e?.message || '操作失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
     finally { setInviteProxyBusy(false); }
   };
   const [loading, setLoading] = useState(true);
@@ -216,7 +217,7 @@ export default function ExpertDetailPage() {
       const v = r.value;
       if (v) { setRevealedPii(prev => ({ ...prev, [field]: v })); toast.success('已揭示（本次揭示已留审计日志）'); }
       else toast.error('该项暂无内容');
-    } catch (e: any) { toast.error(e?.message || '揭示失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '揭示失败')); }
     setRevealingPii(null);
   };
   const PiiRevealBtn = ({ field }: { field: 'idNumber' | 'phone' | 'email' }) => (
@@ -266,7 +267,7 @@ export default function ExpertDetailPage() {
     }
     if (tab === 'evaluations') tasks.push(track(getExpertEvaluations(expertId).then(setEvaluations)));
     if (tab === 'risk') {
-      tasks.push(track(getRiskBrief(expertId).then(setRisk).catch((e: any) => { setRiskError(e?.message || '风险简报生成失败'); throw e; })));
+      tasks.push(track(getRiskBrief(expertId).then(setRisk).catch((e: any) => { setRiskError(userFacingMessage(e, '风险简报生成失败')); throw e; })));
       // 违规记录并入「风险与违规」（2026-11-23）
       tasks.push(track(getViolations(expertId).then(setViolations)));
     }
@@ -300,7 +301,7 @@ export default function ExpertDetailPage() {
       toast.success('违规记录已添加');
       setShowViolationForm(false); setVioType(''); setVioDetail('');
       getViolations(expertId).then(setViolations).catch(() => {});
-    } catch (e: any) { toast.error(e?.message || '添加失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '添加失败')); }
     setVioSaving(false);
   };
 
@@ -354,7 +355,7 @@ export default function ExpertDetailPage() {
       toast.success('专家资料已保存');
       setShowEditModal(false);
       reload();
-    } catch (e: any) { toast.error(e?.message || '保存失败'); }
+    } catch (e: any) { toast.error(userFacingMessage(e, '保存失败')); }
     setEditSaving(false);
   };
 

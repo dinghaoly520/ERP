@@ -55,12 +55,20 @@ export class AiController {
     @Query('rangeKey') rangeKey?: string,
   ) {
     // 日期裸 string 直入 new Date() 会产出 Invalid Date → Prisma 校验错 500；
-    // 形状（ISO）+ 日历有效性双校验——「2026-13-45」形状合法但 Invalid Date（评审 F9）
-    const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+    // 形状（ISO）+ 日历有效性双校验——「2026-13-45」形状合法但 Invalid Date（评审 F9）；
+    // new Date('2026-02-30') 不报无效、顺延成 3 月 2 日（检查清单 5.4 第 5 条），
+    // 故按年月日分量构造再对照原值，对不上即「日」溢出
+    const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
     const assertValidDate = (label: string, v?: string) => {
       if (v == null || v === '') return;
-      if (!ISO_DATE.test(v) || Number.isNaN(new Date(v).getTime())) {
+      const m = ISO_DATE.exec(v);
+      if (!m) {
         throw new BadRequestException(`${label}格式不正确，应写成 2026-01-31 这样的日期`);
+      }
+      const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+      const dt = new Date(year, month - 1, day);
+      if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+        throw new BadRequestException(`${label}不是有效日期，请核对后重试`);
       }
     };
     assertValidDate('开始日期', startDate);

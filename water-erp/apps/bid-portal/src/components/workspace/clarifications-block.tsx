@@ -19,6 +19,7 @@ import {
 import { FeedbackBanner, FEEDBACK_AUTOHIDE_MS } from './shared';
 import type { BidProjectDetail } from '@/lib/types';
 import { NeuSelect } from '@/components/neu-select';
+import { userFacingMessage } from '@water-erp/client';
 
 type Props = {
   bidProjectId: string;
@@ -99,7 +100,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
         showToast('AI 暂无法生成摘要');
       }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'AI 摘要失败', 'err');
+      showToast(userFacingMessage(e, 'AI 摘要失败'), 'err');
     } finally {
       setSummarizing(null);
     }
@@ -124,7 +125,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
       load();
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '发起失败', 'err');
+      showToast(userFacingMessage(e, '发起失败'), 'err');
     } finally {
       setBusy(false);
     }
@@ -140,7 +141,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
       load();
       onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '回复失败', 'err');
+      showToast(userFacingMessage(e, '回复失败'), 'err');
     } finally {
       setBusy(false);
     }
@@ -156,7 +157,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
       setOfflineFor(null); setOfflineReply(''); setOfflineReason('');
       load(); onChanged();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '登记失败', 'err');
+      showToast(userFacingMessage(e, '登记失败'), 'err');
     } finally {
       setBusy(false);
     }
@@ -171,7 +172,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
       else showToast(`签名核验未通过（证书状态 ${res.bindingStatus}）`, 'err');
       load();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '核验失败', 'err');
+      showToast(userFacingMessage(e, '核验失败'), 'err');
     } finally {
       setVerifying(null);
     }

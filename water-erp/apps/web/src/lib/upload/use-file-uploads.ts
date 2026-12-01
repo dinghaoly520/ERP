@@ -9,6 +9,7 @@
  *  - 速度：2s 滑动窗字节差，窗 <400ms 不出值（防起始抖动）。
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { userFacingMessage } from '@water-erp/client';
 
 export type UploadItemStatus = 'pending' | 'uploading' | 'done' | 'failed' | 'canceled';
 
@@ -85,7 +86,7 @@ export function useFileUploads<T = unknown>(opts: {
           patch(item.id, { status: 'canceled' });
           return 'canceled';
         }
-        patch(item.id, { status: 'failed', error: e instanceof Error ? e.message : '上传失败' });
+        patch(item.id, { status: 'failed', error: userFacingMessage(e, '上传失败') });
         return 'failed';
       }
     },

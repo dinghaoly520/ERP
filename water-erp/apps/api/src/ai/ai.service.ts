@@ -3063,7 +3063,7 @@ ${fileAnalysisText || '（暂无文件分析结果）'}
 function toFriendlyLlmError(err: Error): Error {
   const msg = err.message || '';
   if (/402/.test(msg) && /insufficient\s*balance/i.test(msg)) {
-    return new Error('AI 服务账户余额不足（DeepSeek 402），请联系管理员充值后重试');
+    return new Error('AI 服务账户余额不足，请联系管理员充值后重试');
   }
   if (/429|rate\s*limit|too many requests/i.test(msg)) {
     return new Error('AI 服务繁忙（触发限流），请稍后再试');
@@ -3075,7 +3075,7 @@ function toFriendlyLlmError(err: Error): Error {
     return new Error('AI 服务连接失败，请检查网络或稍后重试');
   }
   if (/401|invalid.*api.*key|authentication/i.test(msg)) {
-    return new Error('AI 服务认证失败（API Key 无效），请联系管理员检查配置');
+    return new Error('AI 服务认证失败，请联系管理员检查配置');
   }
   // 未知错误：保留原始消息便于诊断，但截断冗长 JSON 体
   return new Error(`AI 生成失败：${msg.slice(0, 150)}`);

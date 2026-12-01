@@ -13,6 +13,7 @@ import { portalURL } from '@water-erp/config';
 import { getProjectsDashboard, type DashboardProject } from '@/lib/api/bid';
 import DateRangeFilter from '@/components/date-range-filter';
 import { Pagination } from '@/components/pagination';
+import { userFacingMessage } from '@water-erp/client';
 
 const PAGE_SIZE = 10;
 
@@ -41,7 +42,7 @@ export default function BidArchivePage() {
       .catch((e: any) => {
         if (seq !== loadSeqRef.current) return;
         // O6（2026-08-28）：不再把故障吞成「暂无已归档项目」空态误导排障（已有数据保留展示）
-        setError(e?.message || '归档项目加载失败');
+        setError(userFacingMessage(e, '归档项目加载失败'));
       })
       .finally(() => { if (seq === loadSeqRef.current) setLoading(false); });
   }, []);

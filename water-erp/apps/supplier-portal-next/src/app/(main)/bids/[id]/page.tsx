@@ -47,6 +47,7 @@ function BAlert({ type, title, children, style }: {
 }
 
 import { STAGE_LABEL } from "@water-erp/shared";
+import { userFacingMessage } from '@water-erp/client';
 
 const STAGES = ["DOWNLOAD", "SUBMIT", "OPENING", "EVALUATING", "ARCHIVED"] as const;
 // X-P2-03：label 收敛 @water-erp/shared STAGE_LABEL（消除「已归档/资料归档」漂移），补 ABORTED（流标徽标不再空白）
@@ -268,7 +269,7 @@ function BidDetailInner() {
       setBidDoc(await bidApi.getProjectBidDocument(projectId));
     } catch (e: any) {
       setBidDoc(null);
-      setBidDocError(e?.message || "采购文件暂时无法获取，请稍后重试");
+      setBidDocError(userFacingMessage(e, "采购文件暂时无法获取，请稍后重试"));
     }
     setBidDocLoading(false);
   }, [projectId]);
@@ -359,7 +360,7 @@ function BidDetailInner() {
       setPwdDialog(false);
       await loadBidDoc();
     } catch (e: any) {
-      toast.error(e?.message || "下载失败");
+      toast.error(userFacingMessage(e, "下载失败"));
     }
     setDownloading(false);
   }
@@ -397,7 +398,7 @@ function BidDetailInner() {
         setPayloadFailed("unbound"); // 确定性失败：面板解释 + 去绑定，不弹 toast、不误导为可重试
       } else {
         setPayloadFailed("retry");
-        toast.error(e?.message || "回执获取失败，请重新展开重试"); // 瞬时故障保留 toast 反馈（原全局 toast 同等语义）
+        toast.error(userFacingMessage(e, "回执获取失败，请重新展开重试")); // 瞬时故障保留 toast 反馈（原全局 toast 同等语义）
       }
     }
     finally { setPayloadLoading(false); }

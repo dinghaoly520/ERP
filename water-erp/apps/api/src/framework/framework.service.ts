@@ -158,7 +158,7 @@ export class FrameworkService {
     });
     if (!check.passed && !dto.overrideReason?.trim()) {
       throw new BadRequestException({
-        error: `${check.detail}——如确需放行请填写放行理由（overrideReason）`,
+        error: `${check.detail}——如确需放行请填写放行理由`,
         code: 'ELIMINATION_RATIO',
       });
     }

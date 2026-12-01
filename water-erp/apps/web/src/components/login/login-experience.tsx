@@ -26,6 +26,7 @@ import { fetchUserSettings } from "@/lib/api/user-settings";
 import { getPostLoginDestination, getHomePageRoute } from "@/lib/login/login-routing";
 import { getWorkbenchProfile } from "@/lib/workbench-profiles";
 import { beginTenderWriteSession, createTenderWriteSessionId } from "@/lib/tender-write/storage";
+import { userFacingMessage } from '@water-erp/client';
 
 type LoginFormValues = {
   username: string;
@@ -155,7 +156,7 @@ export function LoginExperience({ redirectTo }: LoginExperienceProps) {
       });
     } catch (error) {
       setLoginErrorMessage(
-        error instanceof Error ? error.message : "登录失败，请稍后重试。",
+        userFacingMessage(error, "登录失败，请稍后重试。"),
       );
     } finally {
       setSubmitting(false);
