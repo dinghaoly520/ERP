@@ -30,9 +30,10 @@ abstract class SasacOpenRoutes {
   async versions(@Req() req: Request, @Query('companyId') companyId?: string | string[]) {
     const started = Date.now();
     const r = await this.sasac.listVersions(first(companyId), this.profile);
+    // 版本清单不是数据行——不记 rowCount（对接面板「行数」只对数据提取有意义，2026-12-01 用户质询「行数怎么是 1 2」定案）
     await this.sasac.recordAccess({
       profile: this.profile, appKey: req.header('x-app-key') ?? '', ip: req.ip, method: req.method, path: req.path,
-      version: r.versions[0]?.version, rowCount: r.versions.length, statusCode: 200, durationMs: Date.now() - started,
+      version: r.versions[0]?.version, statusCode: 200, durationMs: Date.now() - started,
     });
     return r;
   }

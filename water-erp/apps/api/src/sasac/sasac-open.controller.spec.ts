@@ -71,15 +71,16 @@ describe('SasacOpenController', () => {
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({ appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/extract`, statusCode: 404 });
   });
 
-  it('versions：回版本列表并落 200 日志（version=最新版，rowCount=版本数）', async () => {
+  it('versions：回版本列表并落 200 日志（version=最新版；不记 rowCount——版本清单不是数据行）', async () => {
     sasac.listVersions.mockResolvedValue({ versions: [{ version: 3, publishedAt: 'x', counts: {} }, { version: 2, publishedAt: 'y', counts: {} }] });
     const r = await ctl.versions(fakeReq(`${BASE}/versions`), 'co-1');
     expect(r.versions).toHaveLength(2);
     expect(sasac.listVersions).toHaveBeenCalledWith('co-1', 'SASAC');
     expect(sasac.recordAccess).toHaveBeenCalledTimes(1);
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({
-      appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/versions`, version: 3, rowCount: 2, statusCode: 200, durationMs: expect.any(Number),
+      appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/versions`, version: 3, statusCode: 200, durationMs: expect.any(Number),
     });
+    expect(sasac.recordAccess.mock.calls[0][0].rowCount).toBeUndefined();
   });
 
   it('companyId 重复出现（?companyId=a&companyId=b → Express 解析为数组）→ 只取首个，不把数组透传给服务层', async () => {

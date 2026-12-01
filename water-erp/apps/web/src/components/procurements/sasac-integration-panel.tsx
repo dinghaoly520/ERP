@@ -272,6 +272,7 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
             <tr>
               <th className="whitespace-nowrap" style={{ width: 150 }}>时间</th>
               <th className="whitespace-nowrap" style={{ width: 90 }}>结果</th>
+              <th className="whitespace-nowrap" style={{ width: 90 }}>内容</th>
               <th className="whitespace-nowrap" style={{ width: 80 }}>版本</th>
               <th className="whitespace-nowrap" style={{ width: 90 }}>行数</th>
             </tr>
@@ -281,12 +282,13 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
               <tr key={`${l.at}-${i}`}>
                 <td className="whitespace-nowrap tabular-nums">{formatPublishedAt(l.at)}</td>
                 <td className="whitespace-nowrap text-[var(--success)]">成功</td>
+                <td className="whitespace-nowrap">{l.path.endsWith("/versions") ? "版本列表" : "提取数据"}</td>
                 <td className="whitespace-nowrap tabular-nums">{l.version !== null ? `v${l.version}` : "—"}</td>
                 <td className="whitespace-nowrap tabular-nums">{l.rowCount ?? "—"}</td>
               </tr>
             ))}
             {successLogs.length === 0 && (
-              <tr><td colSpan={4} className="py-6 text-center text-sm text-[color:var(--muted-foreground)]">尚无成功提取</td></tr>
+              <tr><td colSpan={5} className="py-6 text-center text-sm text-[color:var(--muted-foreground)]">尚无成功提取</td></tr>
             )}
           </tbody>
         </table>

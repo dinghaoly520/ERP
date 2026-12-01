@@ -211,7 +211,7 @@ describe('国资监管数据提取接口 (e2e)', () => {
     expect(r.status).toBe(200);
     const statuses = r.body.map((l: { statusCode: number }) => l.statusCode);
     expect(statuses).toEqual(expect.arrayContaining([200, 401, 404]));
-    // 版本列表请求也记 version=最新版（rowCount=版本数），且晚于提取——须按 path 定位到提取行
+    // 版本列表请求也记 version=最新版（不记行数），且晚于提取——须按 path 定位到提取行
     expect(r.body.find((l: { version?: number; path?: string }) => l.version === 2 && l.path === '/api/sasac/open/v1/extract')).toMatchObject({ rowCount: 1, path: '/api/sasac/open/v1/extract' });
   });
 });
