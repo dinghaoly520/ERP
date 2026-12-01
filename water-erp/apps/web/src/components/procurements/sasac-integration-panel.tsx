@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpenText, ChevronDown, ChevronRight, Copy, Download, KeyRound, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { CopyIconButton } from "@/components/copy-icon-button";
@@ -16,7 +16,7 @@ import { SASAC_TRIGGER_LABEL, buildIntegrationText, formatLastSuccess, formatPub
 /** 「对接信息」页签内容（spec §12，2026-12-01 用户裁定：与发送合并为一个弹窗）：当前版本 / 最近提取 / 累计提取 →
  *  对接信息（接口地址、访问凭证、复制对接信息）→ 提取记录（成功逐条；被拒绝的访问合并一行可展开）。
  *  挂载时加载一次；凭证生成中通过 onBusyChange 通知外层锁住弹窗关闭。 */
-export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChange }: { companyId?: string; profile?: SasacProfile; onBusyChange: (busy: boolean) => void }) {
+export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey = 0, onBusyChange }: { companyId?: string; profile?: SasacProfile; refreshKey?: number; onBusyChange: (busy: boolean) => void }) {
   const shuili = profile === "SHUILI";
   const [settings, setSettings] = useState<SasacShuiliSettings | null>(null);
   const [draft, setDraft] = useState<{ groupName: string; groupCode: string; yesNoMode: "YN" | "CN" } | null>(null);
@@ -71,6 +71,15 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChan
     }
   }, [companyId, profile, shuili]);
   useEffect(() => { void load(); }, [load]);
+  // 发布成功 / 弹窗重新打开后重拉版本与提取统计（外层 refreshKey 变化）；首拉由上面的挂载 effect 负责，跳过首次
+  const firstRefresh = useRef(true);
+  useEffect(() => {
+    if (firstRefresh.current) {
+      firstRefresh.current = false;
+      return;
+    }
+    void load();
+  }, [refreshKey, load]);
   useEffect(() => { onBusyChange(busy); }, [busy, onBusyChange]);
 
   const generateCredential = async () => {
