@@ -385,7 +385,7 @@ describe('Supplier (e2e)', () => {
       tags: ['物资供应', '工程服务'],
     });
 
-    it('注册 → 退回 → 补正回填 → 重提 → 驳回清洗 → 壳重开', async () => {
+    it('注册 → 退回 → 补正回填 → 重提 → 驳回清洗 → 壳重开 → 撤回 → 同手机号/法人证/联系人证重报', async () => {
       // 1. 注册：先传营业执照（真实附件轨）再提交 → 201，PENDING / STAFF
       const fileUrl = await uploadLicense();
       const reg = await request(app.getHttpServer())
@@ -541,6 +541,66 @@ describe('Supplier (e2e)', () => {
         rejectReason: null,
         returnReason: null,
         name: `${supplierName}（重开）`,
+        supplierNo: shell!.supplierNo,
+      });
+
+      // 9. 撤回（2026-11-25 spec / 2026-11-30 修订：登录页进度查询凭注册手机号自撤）→ 壳保留完整资料
+      //     步骤 3 刚向同一手机发过补正码，注册场景发码 60s 冷却未过——清掉 Redis 冷却键（真实场景撤回与补正间隔远超 60s）
+      await app.get('REDIS_CLIENT').del(`verification:cooldown:registration:${phone}`);
+      const wdReq = await request(app.getHttpServer())
+        .post('/api/supplier/register/withdraw/request')
+        .set('X-Portal', 'public')
+        .send({ name: `${supplierName}（重开）`, creditCode, phone })
+        .expect(201);
+      expect(wdReq.body.maskedPhone).toBeTruthy();
+      // 错号不发码（与未命中同形）
+      const wdMiss = await request(app.getHttpServer())
+        .post('/api/supplier/register/withdraw/request')
+        .set('X-Portal', 'public')
+        .send({ name: `${supplierName}（重开）`, creditCode, phone: '13900000000' })
+        .expect(201);
+      expect(wdMiss.body).toEqual({ maskedPhone: null });
+      const wdVerify = await request(app.getHttpServer())
+        .post('/api/supplier/register/withdraw/verify')
+        .set('X-Portal', 'public')
+        .send({ name: `${supplierName}（重开）`, creditCode, code: '123456' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post('/api/supplier/register/withdraw/submit')
+        .set('X-Portal', 'public')
+        .send({ token: wdVerify.body.withdrawToken, name: `${supplierName}（重开）`, creditCode })
+        .expect(201);
+      expect(await prisma.supplier.findUnique({ where: { creditCode } })).toMatchObject({ status: 'WITHDRAWN', withdrawCount: 1 });
+
+      // 9a. 查重放行（2026-11-30 用户裁定：撤回 = 没注册成功，壳不占用）——与驳回壳不同，撤回壳的
+      //     法人证/联系人证/手机号盲索引全部保留，查重须按信用代码命中的壳自排除，四项均不得报占用
+      const wdDup = await request(app.getHttpServer())
+        .get('/api/supplier/register/check-duplicate')
+        .query({ creditCode, legalPersonIdCard, contactIdCard, phone })
+        .set('X-Portal', 'public')
+        .expect(200);
+      expect(wdDup.body).toMatchObject({
+        creditCode: true,
+        creditCodeStatus: 'WITHDRAWN',
+        legalPersonIdCard: false,
+        contactIdCard: false,
+        phone: false,
+      });
+
+      // 9b. 同手机号 + 同法人证 + 同联系人证 + **复用壳的旧执照**（注册页回填撤回前资料的真实形态：旧附件
+      //     已归壳 User，不重传）再注册 → 201（壳重开，非 DUPLICATE_PHONE / DUPLICATE_LEGAL_ID_CARD /
+      //     REGISTRATION_ASSET_INVALID——旧附件按「归壳 User」放行，对齐补正流 keepIds/claimIds）
+      const reRegistered = await request(app.getHttpServer())
+        .post('/api/supplier/register')
+        .set('X-Portal', 'public')
+        .send(registerPayload(reopenedFile, `${supplierName}（撤回后重报）`))
+        .expect(201);
+      expect(reRegistered.body.supplier.id).toBe(supplierId);
+      expect(await prisma.supplier.findUnique({ where: { creditCode } })).toMatchObject({
+        status: 'PENDING',
+        reviewStage: 'STAFF',
+        withdrawCount: 1, // 跨轮累计不清零
+        name: `${supplierName}（撤回后重报）`,
         supplierNo: shell!.supplierNo,
       });
     });

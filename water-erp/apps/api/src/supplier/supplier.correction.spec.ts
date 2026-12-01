@@ -428,6 +428,10 @@ describe('SupplierService 补正回填（request/verify/draft/submit）', () => 
       .rejects.toMatchObject({ response: { code: 'DUPLICATE_PHONE' } });
 
     expect(prisma.supplier.updateMany).not.toHaveBeenCalled();
+    // 撤回/驳回壳的 User 不算占用（2026-11-30：撤回 = 没注册成功）
+    expect(prisma.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ supplier: { isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } } }),
+    }));
   });
 
   it('submit：主联系人手机号已是其他供应商主联系人 → 400 DUPLICATE_CONTACT_PHONE', async () => {
@@ -440,6 +444,9 @@ describe('SupplierService 补正回填（request/verify/draft/submit）', () => 
       .rejects.toMatchObject({ response: { code: 'DUPLICATE_CONTACT_PHONE' } });
 
     expect(prisma.supplier.updateMany).not.toHaveBeenCalled();
+    // 撤回/驳回壳的主联系人不占用手机号——where 限定供应商状态非壳
+    const phoneWhere = prisma.supplierContact.findFirst.mock.calls.map((c: any[]) => c[0]?.where).find((w: any) => w?.phoneIdx !== undefined);
+    expect(phoneWhere.supplier).toEqual({ status: { notIn: ['REJECTED', 'WITHDRAWN'] } });
   });
 
   it('submit：附件 URL 不符合注册上传命名空间 → 400 REGISTRATION_ASSET_URL_INVALID', async () => {
