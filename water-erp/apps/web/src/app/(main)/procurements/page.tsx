@@ -213,7 +213,7 @@ function PageHero({
             title="按国资监管九大领域业务数据指标库提取采购领域数据"
           >
             <ClipboardCheck size={14} strokeWidth={1.9} className="text-[var(--accent)]" />
-            国资监管数据生成
+            国资监管数据对接
           </button>
           )}
         </div>
