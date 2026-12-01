@@ -177,10 +177,12 @@ test('intentGateBlocks：未确认意向的拦下；已提交者进提交页只�
 const submitSrc = readFileSync(new URL('../../app/(main)/bids/[id]/submit/page.tsx', import.meta.url), 'utf8');
 const detailSrc = readFileSync(new URL('../../app/(main)/bids/[id]/page.tsx', import.meta.url), 'utf8');
 
-/** 提交页读项目之后的那一段加载（初始加载与「重新加载」共用）：从函数开头到成功返回处 */
+/** 提交页读项目之后的那一段加载（初始加载与「重新加载」共用）：从函数开头到成功返回的那一行（含） */
+const SHARED_LOAD_END = 'return { ok: true, submission: subLocal };';
 const sharedLoadStart = submitSrc.indexOf('const loadSubmissionWithGates = async (');
-const sharedLoadEnd = submitSrc.indexOf('return { ok: true, submission: subLocal };', sharedLoadStart);
-const sharedLoad = sharedLoadStart > 0 && sharedLoadEnd > sharedLoadStart ? submitSrc.slice(sharedLoadStart, sharedLoadEnd) : '';
+const sharedLoadEnd = submitSrc.indexOf(SHARED_LOAD_END, sharedLoadStart);
+const sharedLoad = sharedLoadStart > 0 && sharedLoadEnd > sharedLoadStart
+  ? submitSrc.slice(sharedLoadStart, sharedLoadEnd + SHARED_LOAD_END.length) : '';
 
 test('页面接线：提交页已提交态渲染摘要、不再渲染表单；详情页按钮改「查看已提交标书」', () => {
   assert.ok(submitSrc.includes('<SubmittedBidSummary'), '提交页挂载摘要组件');
@@ -201,8 +203,11 @@ test('页面接线：提交页已提交态渲染摘要、不再渲染表单；�
     sharedLoad.indexOf('if (p && !["DOWNLOAD", "SUBMIT"].includes(p.stage)) {') === stageGate - 'if (p && !["DOWNLOAD", "SUBMIT"].includes(p.stage)) {\n      '.length,
     '阶段闸的条件按代码行写：项目读到了、且不在下载／递交阶段才拦',
   );
-  // 意向闸直接用共用判定，不另加条件（加条件会让某类投递绕过去）
-  assert.ok(gate > 0 && sharedLoad.includes('if (intentGateBlocks(p, subLocal)) {'), '意向闸直接用共用判定');
+  // 意向闸直接用共用判定：是共用段顶层的一条整行语句——里面不追加条件、外面不再包一层（任一种都会让某类投递绕过去）
+  assert.ok(gate > 0 && /^ {4}if \(intentGateBlocks\(p, subLocal\)\) \{$/m.test(sharedLoad), '意向闸直接用共用判定');
+  // 共用段只在末尾成功返回一次，返回的就是读到的投递记录
+  assert.equal(sharedLoad.split('return { ok: true').length - 1, 1, '共用段只成功返回一处');
+  assert.ok(sharedLoad.endsWith(SHARED_LOAD_END), '成功返回的是读到的投递记录');
   // 「读不到投递记录」的提示只发一处，排在意向闸之后，并且读取失败时确实会发：没确认意向的人被弹回时
   // 只看到「请先确认参与意向」，不叠出三条；没被弹回的人照常得到这条提示
   const toastCall = 'toast.warning("无法读取已保存的草稿/已提交记录';
