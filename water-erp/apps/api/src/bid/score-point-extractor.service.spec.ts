@@ -7,6 +7,7 @@ jest.mock('node:fs/promises', () => ({
   readFile: jest.fn().mockResolvedValue(Buffer.from('tender-text')),
 }));
 
+import { ServiceUnavailableException } from '@nestjs/common';
 import { ScorePointExtractorService, filterNoteLikeSuggestions } from './score-point-extractor.service';
 
 describe('ScorePointExtractorService', () => {
@@ -356,5 +357,17 @@ describe('ScorePointExtractorService', () => {
     ] });
     const out = await service.extractScorePoints('p1', 'i-1');
     expect(out.map((p) => p.name)).toEqual(['履约经验']);
+  });
+
+  // ───────── 识别服务故障的出口口径（混排采购文件依赖识别服务，故障不能冒充「文件没文字」） ─────────
+  it('识别服务不可用 → 503 说服务故障，不冒充「采购文件未就绪」也不裸 500', async () => {
+    prisma.bidScoreItem.findFirst.mockResolvedValue({ id: 'i1', projectId: 'p1', category: 'TECHNICAL', name: '技术评分', maxScore: 40, points: [] });
+    mockAutoSource('tender-text');
+    const { processFile } = require('../ai-bid-analysis/utils/file-processor');
+    (processFile as jest.Mock).mockRejectedValueOnce(new ServiceUnavailableException('OCR 服务请求失败（连接被拒）'));
+    await expect(service.extractScorePoints('p1', 'i1')).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'OCR_UNAVAILABLE', error: '文字识别服务暂时不可用，请稍后重试或联系系统维护人员' },
+    });
   });
 });

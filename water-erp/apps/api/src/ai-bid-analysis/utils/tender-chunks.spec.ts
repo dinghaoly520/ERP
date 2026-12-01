@@ -42,6 +42,16 @@ describe('planTenderChunks', () => {
     expect(cs.every((c) => c.pages.reduce((s, p) => s + p.text.length, 0) <= 48_000)).toBe(true);
     expect(new Set(cs.flatMap((c) => c.pages.map((p) => p.page))).size).toBe(200);
   });
+  it('页数不一、3 页重叠连新页一起放不下时逐页让出：每块仍 ≤ 48000 字、页码覆盖齐全', () => {
+    // 等长页的输入进不了让出循环（它的重叠上限来自「前一块页数−1」）；这条用非等长页真正驱动循环：
+    // 第 2 块若带满 3 页重叠是 49000 字，必须从最早的重叠页起让出一页才装得下新页
+    const lens = [1_000, 1_000, 1_000, 20_000, 20_000, 8_000, 100];
+    const cs = planTenderChunks(lens.map((l, i) => pg(i + 1, '字'.repeat(l))));
+    expect(shape(cs)).toEqual([[5, 1, 5, 0], [3, 4, 6, 2], [3, 5, 7, 2]]);
+    expect(cs.map((c) => c.pages.reduce((s, p) => s + p.text.length, 0))).toEqual([43_000, 48_000, 28_100]);
+    expect(cs.every((c) => c.pages.reduce((s, p) => s + p.text.length, 0) <= 48_000)).toBe(true);
+    expect(new Set(cs.flatMap((c) => c.pages.map((p) => p.page))).size).toBe(7);
+  });
   it('单页超长（docx 伪页）按空行段落切片，内容不丢', () => {
     const text = Array.from({ length: 110 }, () => '段'.repeat(1000)).join('\n\n');
     const cs = planTenderChunks([pg(1, text)]);

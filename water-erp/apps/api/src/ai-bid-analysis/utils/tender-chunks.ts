@@ -109,7 +109,8 @@ export function planTenderChunks(
       // 前一块不足 2 页时不重叠（整块都是重复就没有意义）。
       const n = Math.min(overlap, Math.max(0, prevTail.length - 1));
       let seed = n > 0 ? prevTail.slice(-n) : [];
-      // 重叠页计入新块的两个上限：放不下就从最早的重叠页起逐页让出
+      // 重叠页计入新块的两个上限：放不下就从最早的重叠页起逐页让出。
+      //（maxPages 那一项是构造不变量的防守——seed 最多 prevTail−1 ≤ maxPages−1 页，实际会触发的只有字数上限）
       while (
         seed.length &&
         (seed.length + 1 > maxPages || sumChars(seed) + text.length > maxChars)

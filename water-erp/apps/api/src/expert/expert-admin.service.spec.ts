@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException, BadRequestException } from '@nestjs/common';
+import { NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { ExpertAdminService, expertBreachEventsFromLogs } from './expert-admin.service';
 import { ExpertExtractionService } from './expert-extraction.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -1436,6 +1436,16 @@ describe('ExpertAdminService', () => {
       });
     });
   });
+  // ───────── 自定义抽取：识别服务故障的出口口径（不能把服务故障说成文件不清晰） ─────────
+  it('自定义抽取：识别服务不可用 → 503 说服务故障，不误导成「请确认文件清晰」', async () => {
+    const spy = jest.spyOn(service as unknown as { readAssetText: () => Promise<string> }, 'readAssetText')
+      .mockRejectedValue(new ServiceUnavailableException('OCR 服务请求失败（连接被拒）'));
+    await expect(service.analyzeExtractionFiles(['fa-1'], 'op-1')).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'OCR_UNAVAILABLE', error: '文字识别服务暂时不可用，请稍后重试或联系系统维护人员' },
+    });
+    spy.mockRestore();
+  });
 
 });
 
@@ -1703,6 +1713,5 @@ describe('expertBreachEventsFromLogs（毁约归因）', () => {
     expect(out).toHaveLength(1);
     expect(out[0].reason).toBe('第一次毁约');
   });
-
 
 });

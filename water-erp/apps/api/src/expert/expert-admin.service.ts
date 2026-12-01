@@ -3477,6 +3477,14 @@ ${context}${poolHint}`,
       } catch (err) {
         // 越权访问不静默吞掉，直接抛出；其余识别失败 per-file 跳过
         if (err instanceof ForbiddenException) throw err;
+        // 识别服务故障不是文件的问题——直接说明，别让「请确认文件清晰」引导经办人换文件重传
+        if (err instanceof ServiceUnavailableException) {
+          new Logger(ExpertAdminService.name).warn(`文件 ${id} 读取失败（识别服务不可用）: ${(err as Error)?.message ?? err}`);
+          throw new ServiceUnavailableException({
+            code: 'OCR_UNAVAILABLE',
+            error: '文字识别服务暂时不可用，请稍后重试或联系系统维护人员',
+          });
+        }
         new Logger(ExpertAdminService.name).warn(`文件 ${id} 读取/识别失败: ${(err as Error)?.message ?? err}`);
       }
     }

@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { LlmService } from '../local-ai/llm.service';
 import { LlmOutputValidator } from '../local-ai/llm-output-validator';
 import { OcrService } from '../local-ai/ocr.service';
@@ -418,7 +418,19 @@ export class ScorePointExtractorService {
       return att.extractedText;
     }
 
-    const processed = await processFile(this.ocr, att.buffer, att.fileName);
+    let processed: Awaited<ReturnType<typeof processFile>>;
+    try {
+      processed = await processFile(this.ocr, att.buffer, att.fileName);
+    } catch (err) {
+      // 识别服务故障 ≠ 采购文件没文字——说明白是服务的问题，别让 500 引导经办人去换文件
+      if (err instanceof ServiceUnavailableException) {
+        throw new ServiceUnavailableException({
+          code: 'OCR_UNAVAILABLE',
+          error: '文字识别服务暂时不可用，请稍后重试或联系系统维护人员',
+        });
+      }
+      throw err;
+    }
     this.tenderTextCache.set(cacheKey, { text: processed.text, expiresAt: Date.now() + ScorePointExtractorService.CACHE_TTL_MS });
     // 提取文本落库懒缓存（fire-and-forget；失败不影响本次提取）
     if (processed.text.trim().length > 0) {
