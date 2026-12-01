@@ -1102,6 +1102,11 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
               onChange={updateDraft}
               onTableChange={updateDraftTable}
               onScoringItemsChange={updateDraftScoringItems}
+              scoringMount={
+                project && selectedType
+                  ? { kind: 'live', project, round, documentType: selectedType }
+                  : undefined
+              }
               sectionGate={sectionGate}
               onOpenSupplierSelect={() => setSupplierSelectOpen(true)}
               onAutoFillAll={handleAutoFillAll}

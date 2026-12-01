@@ -6,7 +6,7 @@ import type {
   TenderSectionConfig,
   TenderSectionKey,
 } from '../../lib/types/tender-write';
-import { TenderSectionEditor } from './tender-section-editor';
+import { TenderSectionEditor, type TenderScoringMount } from './tender-section-editor';
 
 export function TenderQuestionnaire({
   draft,
@@ -19,6 +19,7 @@ export function TenderQuestionnaire({
   onSampleOpen,
   onOpenSupplierSelect,
   fieldLabelMap,
+  scoringMount,
 }: {
   /** 全部章节的字段键→标签映射（评分标准 AI 生成上下文用跨章节中文名） */
   fieldLabelMap?: Record<string, string>;
@@ -31,6 +32,8 @@ export function TenderQuestionnaire({
   onFieldFocus?: (fieldKey: TenderFieldKey) => void;
   onSampleOpen?: (fieldKey: TenderFieldKey, fieldLabel: string) => void;
   onOpenSupplierSelect?: () => void;
+  /** 评分标准一体化挂载形态（透传至章节编辑器；缺省=旧四列编辑器） */
+  scoringMount?: TenderScoringMount;
 }) {
   const section =
     sections.find((item) => item.key === activeSectionKey) ?? sections[0];
@@ -47,6 +50,7 @@ export function TenderQuestionnaire({
         onFieldFocus={onFieldFocus}
         onSampleOpen={onSampleOpen}
         onOpenSupplierSelect={onOpenSupplierSelect}
+        scoringMount={scoringMount}
       />
     </div>
   );

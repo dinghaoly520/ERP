@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { DatetimeInput } from '@/components/workbench/datetime-input';
+import { ScoreStandardEditor } from '@/components/projects/score-standard/score-standard-editor';
 import type {
   ReadyTenderDraft,
   ScoringItem,
@@ -7,6 +8,7 @@ import type {
   TenderFieldKey,
   TenderSectionConfig,
 } from '@/lib/types/tender-write';
+import type { ProjectManagementItem } from '@/lib/types/project-management';
 import { TenderFieldActions } from './tender-field-actions';
 import { TenderFieldSampleDialog } from './tender-field-sample-drawer';
 import { PurchaserPickerDialog } from './purchaser-picker-dialog';
@@ -36,7 +38,15 @@ import {
   serializeTableToText,
   tableHasDataRows,
 } from '@/lib/tender-write/quotation-table-text';
+import { ensureScoringSnapshotV2 } from '@/lib/tender-write/scoring-snapshot';
+import { hasMeaningfulScoringSnapshot } from '@water-erp/shared';
 import { userFacingMessage } from '@water-erp/client';
+
+/** 评分标准一体化挂载形态（2026-12-01）：live=项目弹窗（权威 BidScoreItem 直连，documentType 供
+ *  AI 生成上下文）；local=全局台草稿。缺省=旧四列编辑器（过渡期）。 */
+export type TenderScoringMount =
+  | { kind: 'live'; project: ProjectManagementItem; round: number; documentType: string }
+  | { kind: 'local' };
 
 // 后端瞬时不可达（watch 重编译/守护恢复窗口）：代理层已快重试，此处再做耐心重试
 // （3 次 × 10s）桥接恢复窗口——2026-10-29 用户裁定，不允许「后端服务未启动」直抛用户
@@ -282,6 +292,7 @@ export function TenderSectionEditor({
   onSampleOpen,
   onOpenSupplierSelect,
   fieldLabelMap,
+  scoringMount,
 }: {
   section: TenderSectionConfig;
   /** 全部章节的字段键→标签映射（评分标准 AI 生成上下文用跨章节中文名） */
@@ -293,6 +304,9 @@ export function TenderSectionEditor({
   onFieldFocus?: (fieldKey: TenderFieldKey) => void;
   onSampleOpen?: (fieldKey: TenderFieldKey, fieldLabel: string) => void;
   onOpenSupplierSelect?: () => void;
+  /** 评分标准一体化挂载形态：live=项目弹窗（五类目编辑器直连权威）；local=全局台草稿；
+   *  缺省=旧四列编辑器（过渡期）。见 TenderScoringMount。 */
+  scoringMount?: TenderScoringMount;
 }) {
   const [sampleDrawerState, setSampleDrawerState] = useState<{
     isOpen: boolean;
@@ -1130,7 +1144,12 @@ export function TenderSectionEditor({
             // 综合评分法评审标准（询比 v2）：专用结构化评分行编辑器
             if (field.scoring) {
               const items = (draft as { scoringItems?: ScoringItem[] }).scoringItems ?? [];
-              const scoringValid = hasValidScoringRows(items);
+              const live = scoringMount?.kind === 'live' ? scoringMount : null;
+              const scoringValid = !scoringMount
+                ? hasValidScoringRows(items) // 过渡期旧编辑器：任一行有内容即视为已填写
+                : live
+                  ? true // live 权威直连，无草稿形态可言（进度置已填，实际闸在编辑器内）
+                  : hasMeaningfulScoringSnapshot(ensureScoringSnapshotV2(items).snapshot); // local：快照口径
               return (
                 <div key={field.key} className={getFieldCardClassName(field.key, scoringValid)}>
                   <div className="flex items-start justify-between gap-3">
@@ -1150,13 +1169,35 @@ export function TenderSectionEditor({
                       {scoringValid ? '已填写' : '待填写'}
                     </span>
                   </div>
-                  <ScoringItemsEditor
-                    value={items}
-                    onChange={(next) => onScoringItemsChange?.(next)}
-                    onAiGenerate={handleScoringAiGenerate}
-                    isGenerating={scoringGenerating}
-                    aiError={scoringError}
-                  />
+                  {live ? (
+                    // live（项目弹窗）：五类目评分标准编辑器直连 BidScoreItem；embedded 变体不渲染大卡头，
+                    // 上方字段卡片头即标题。AI 生成上下文与 03 面板同款形状——采购需求取草稿商务/技术要求
+                    // 两字段拼接（SingleSource 草稿无此二键，按可选读取）
+                    <ScoreStandardEditor
+                      variant="embedded"
+                      project={live.project}
+                      round={live.round}
+                      aiContext={{
+                        documentType: live.documentType,
+                        projectName: draft.projectName,
+                        procurementDemand: [
+                          (draft as { businessRequirements?: string }).businessRequirements,
+                          (draft as { technicalRequirements?: string }).technicalRequirements,
+                        ]
+                          .filter(Boolean)
+                          .join('\n'),
+                      }}
+                    />
+                  ) : (
+                    // 过渡期兜底：缺省（全局台）与 local（T9 实装前暂走此路）均渲染旧四列编辑器
+                    <ScoringItemsEditor
+                      value={items}
+                      onChange={(next) => onScoringItemsChange?.(next)}
+                      onAiGenerate={handleScoringAiGenerate}
+                      isGenerating={scoringGenerating}
+                      aiError={scoringError}
+                    />
+                  )}
                   <p className="px-1 text-[11px] leading-relaxed text-[color:var(--muted-foreground)]">
                     评审方法已固定为综合评分法；各行分值合计应为 100，评分标准将写入采购文件第三章「六、综合评分法评审标准」表。
                   </p>

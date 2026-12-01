@@ -222,6 +222,11 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
     );
   };
 
+  // AI 生成入口三条件：挂载方给了 aiContext、未锁定、且有可写入的载体——live 须 BP 已载入（载入中/失败
+  // 时 applyAiSnapshot 对 null bpId 直接空返，按钮与空态提示一并收起，防「生成成功却零写入」的假成功）、
+  // local 走 localPointOps。工具行按钮与空态文案同读此值。
+  const aiEntryReady = !!aiContext && !locked && (!!bpId || !!c.localPointOps);
+
   const toolbar = (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       {/* 左侧：模板与提取（viewOnly 全隐藏——应用模板是写操作，存为模板对纯查看属噪音） */}
@@ -238,7 +243,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
           </button>
         )}
         {/* AI 生成标准（一体化 spec §5）：挂载方给了 aiContext 才出现，与模板库、OCR 提取并列为三入口 */}
-        {aiContext && !locked && (
+        {aiEntryReady && (
           <button onClick={handleAiGenerate} disabled={aiGenerating} className="neu-btn-xs gap-1.5 is-info">
             <Sparkles size={13} />
             {aiGenerating ? '生成中…' : 'AI 生成标准'}
@@ -347,7 +352,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
               评分项是评标的前置条件——无评分项则专家无法打分。
               {/* 模板库绑定 BidProject；local 无 BP 时只留手动/AI 两条路 */}
               {bpId ? '请点击「应用模板」选用标准模板，或手动新增。' : '请手动新增评分项。'}
-              {aiContext && !locked ? '也可点击上方「AI 生成标准」按项目信息自动产出。' : ''}
+              {aiEntryReady ? '也可点击上方「AI 生成标准」按项目信息自动产出。' : ''}
             </p>
           </div>
         ) : (
