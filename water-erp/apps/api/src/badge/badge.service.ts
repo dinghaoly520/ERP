@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   BADGE_DEFINITIONS,
+  APPROVAL_AUDIT_ACTIONS,
   resolveLevel,
   LEVEL_ORDER,
   type BadgeLevel,
@@ -26,29 +27,8 @@ export class BadgeService {
 
   /** 全量重算（写入 BadgeDefinition + 所有 UserBadge） */
   async recomputeAll() {
-    // 1. 确保 BadgeDefinition 全部入库
-    for (const def of BADGE_DEFINITIONS) {
-      await this.prisma.badgeDefinition.upsert({
-        where: { code: def.code },
-        update: {
-          name: def.name,
-          category: def.category,
-          description: def.description,
-          iconKey: def.iconKey,
-          unit: def.unit,
-          levelThresholds: def.levelThresholds as any,
-        },
-        create: {
-          code: def.code,
-          name: def.name,
-          category: def.category,
-          description: def.description,
-          iconKey: def.iconKey,
-          unit: def.unit,
-          levelThresholds: def.levelThresholds as any,
-        },
-      });
-    }
+    // 1. 确保 BadgeDefinition 全部入库（含字段级更新，见 ensureDefinitions 注）
+    await this.ensureDefinitions();
 
     // 1.5 清理已下线的印记（如 2026-11-03 退役的 no_return）——残留行会继续出现在个人中心
     const liveCodes = BADGE_DEFINITIONS.map(d => d.code);
@@ -117,24 +97,26 @@ export class BadgeService {
   ): Promise<number> {
     switch (code) {
       case 'approval_master':
+        // 终审入库 + 初审/复审通过都计入（动作集口径见 APPROVAL_AUDIT_ACTIONS 注）
         return this.prisma.auditLog.count({
-          where: {
-            userId,
-            action: { in: ['SUPPLIER_APPROVED', 'SUPPLIER_APPROVE'] },
-          },
+          where: { userId, action: { in: [...APPROVAL_AUDIT_ACTIONS] } },
         });
 
       case 'publish_master':
         // 2026-11-03 修正：原口径统计 AuditLog.ANNOUNCEMENT_CREATE/PUBLISH——公告域从不写这两个动作
         // （发布留痕在 Notification，AuditLog 零条），恒为 0 的死口径。真数据=本人署名已发布公告数。
+        // 2026-11-30 联动修复：对齐公告中心「已发布可见集」——PUBLISHED=在公示、ARCHIVED=公示期满
+        // 归档、OFFLINE=下架（仅已发布可下架，都「发布过」）；HIDDEN=回收站（任意状态可入，含从未
+        // 发布的 DRAFT，无法区分）不计。
         return this.prisma.announcement.count({
-          where: { authorId: userId, status: 'PUBLISHED' },
+          where: { authorId: userId, status: { in: ['PUBLISHED', 'ARCHIVED', 'OFFLINE'] } },
         });
 
       case 'project_master':
-        // 用户创建的项目数（ProjectManagementItem.createdById）
+        // 用户创建的项目数（ProjectManagementItem.createdById）；回收站件不算操盘履历，
+        // 终止/流标仍是真实经手项目照计
         return this.prisma.projectManagementItem.count({
-          where: { createdById: userId },
+          where: { createdById: userId, recycledAt: null },
         });
 
       case 'tenure': {
@@ -153,10 +135,18 @@ export class BadgeService {
     }
   }
 
-  /** 获取用户的印记列表（含定义） */
+  /** 获取用户的印记列表（含定义）——读取即重算（2026-11-30 联动修复：原仅每日 3:30 cron
+   *  落库，当天新建项目/发布公告次日才上屏、坚守者恒差一天；现个人中心每次打开都按真库
+   *  刷新，cron 保留作全库兜底）。并发读取安全：upsert 幂等且算的是同一组值。 */
   async getUserBadges(userId: string) {
-    // 先确保定义存在
+    // 新定义先行入库（UserBadge.badgeCode 有 FK——新引入印记时旧库无此行即撞约束）
     await this.ensureDefinitions();
+    const u = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, createdAt: true },
+    });
+    if (!u) return [];
+    await this.recomputeUser(u.id, u.createdAt);
 
     const rows = await this.prisma.userBadge.findMany({
       // 仅返回现行印记（已下线 code 的存量行不外露，清理见 recomputeAll）
@@ -196,28 +186,20 @@ export class BadgeService {
     ];
   }
 
-  /** 手动重算当前用户（2026-11-03：原控制器「已请求后台重算」是空操作假反馈） */
-  async recomputeCurrentUser(userId: string) {
-    const u = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, createdAt: true },
-    });
-    if (!u) return { ok: false as const, badges: [] };
-    // 新定义先行入库（UserBadge.badgeCode 有 FK——首次引入 evaluation_master 时旧库无此行即撞约束）
-    await this.ensureDefinitions();
-    // 顺带清理本人已下线印记行；BadgeDefinition 层面的清理只在全量路径（recomputeAll）做——
-    // 其他用户的 UserBadge 仍引用旧定义行，单用户路径删定义必撞 FK
-    const liveCodes = BADGE_DEFINITIONS.map(d => d.code);
-    await this.prisma.userBadge.deleteMany({ where: { userId, badgeCode: { notIn: liveCodes } } });
-    await this.recomputeUser(u.id, u.createdAt);
-    return { ok: true as const, badges: await this.getUserBadges(userId) };
-  }
-
   private async ensureDefinitions() {
+    // update 分支带全字段（2026-11-30 联动修复：原 update:{} 使定义文案/阈值变更只在新库
+    // 生效，存量 BadgeDefinition 行卡旧描述直到次日 cron 全量重算）——读路径也能即时传播
     for (const def of BADGE_DEFINITIONS) {
       await this.prisma.badgeDefinition.upsert({
         where: { code: def.code },
-        update: {},
+        update: {
+          name: def.name,
+          category: def.category,
+          description: def.description,
+          iconKey: def.iconKey,
+          unit: def.unit,
+          levelThresholds: def.levelThresholds as any,
+        },
         create: {
           code: def.code,
           name: def.name,

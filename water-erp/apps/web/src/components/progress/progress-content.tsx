@@ -79,7 +79,9 @@ const STAGE_META: Record<ProjectWorkflowStageKey, StageMeta> = {
   PROCUREMENT_DEMAND:   { label: "采购需求",   color: "var(--stage-demand)",     softColor: "var(--stage-demand-soft)" },
   INITIATION:           { label: "采购立项",   color: "var(--stage-initiation)",  softColor: "var(--stage-initiation-soft)" },
   TENDER_DOCUMENT:      { label: "采购文件",   color: "var(--stage-tender)",      softColor: "var(--stage-tender-soft)" },
-  SUPPLIER_INVITATION:  { label: "供应商邀请", color: "var(--stage-announce)",    softColor: "var(--stage-announce-soft)" },
+  // 供应商邀请=--stage-supplier（2026-11-30 用户裁定：进度页阶段色与项目管理对齐——
+  // 原误指 --stage-announce 与采购公告公示撞色；项目管理全链（详情面板/卡片/时间线）同款）
+  SUPPLIER_INVITATION:  { label: "供应商邀请", color: "var(--stage-supplier)",     softColor: "var(--stage-supplier-soft)" },
   PUBLIC_ANNOUNCEMENT:  { label: "采购公告公示", color: "var(--stage-announce)",  softColor: "var(--stage-announce-soft)" },
   EXPERT_SELECTION:     { label: "专家抽取",   color: "var(--stage-expert)",      softColor: "var(--stage-expert-soft)" },
   BID_EVALUATION:       { label: "开标评标",   color: "var(--stage-evaluation)",  softColor: "var(--stage-evaluation-soft)" },
@@ -422,7 +424,13 @@ function ProjectCard({ project, index, reducedMotion }: { project: DerivedProjec
               const conn = isDone ? "done" : isCur ? "active" : "idle";
 
               return (
-                <div key={stage.key} className="flex flex-1 min-w-0">
+                <div
+                  key={stage.key}
+                  className="flex flex-1 min-w-0"
+                  // 完成态用阶段自身颜色（2026-11-30 用户裁定：不统一绿色）；变量挂在
+                  // 包装层，胶囊与右侧连接线（--done 同色）共同继承
+                  style={isDone ? ({ "--stage-c": sm.color } as React.CSSProperties) : undefined}
+                >
                   <div className={`stage-pill stage-pill--${state} relative`}>
                     {isCur && (
                       <div className="stage-pill__indicator">

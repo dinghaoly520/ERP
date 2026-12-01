@@ -109,6 +109,13 @@ export class CreateProjectFromInitiationDto {
   @IsNotEmpty({ message: '需求申请人不能为空' })
   requesterName!: string;
 
+  /** 历史数据导入（2026-11-30 台账向导）：打 importedAt 标记——导入回填字段端点与
+   * 归档采购日期直传仅对带标记项目放行，防止成为绕过「变更/补遗」留痕的旁路。 */
+  @Type(() => Boolean)
+  @IsBoolean()
+  @IsOptional()
+  isHistoricalImport?: boolean;
+
   @IsString({ message: '需求部门应为文本' })
   @IsNotEmpty({ message: '需求部门不能为空' })
   requesterDepartment!: string;

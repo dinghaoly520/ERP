@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   Put,
   Patch,
@@ -12,14 +13,16 @@ import {
   Req,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CompleteProjectDto } from './dto/complete-project.dto';
+import { ApplyImportFieldsDto } from './dto/apply-import-fields.dto';
 import { CreateProjectFromInitiationDto } from './dto/create-project-from-initiation.dto';
 import { QueryProjectManagementDto } from './dto/query-project-management.dto';
 import { ReprocDto } from './dto/reproc.dto';
@@ -167,6 +170,27 @@ export class ProjectManagementController {
       file,
       user?.sub,
     );
+  }
+
+  /** 历史数据导入（2026-11-30 台账向导）：识别文件提取台账字段草稿（不落盘，
+   * 正式持久化在终步经阶段附件端点进行）。同步长操作穿 :3005 代理 15 秒时限必 504
+   * ——202+后台任务+轮询（照 knowledge reindex 先例），此处只做同步校验后立即返 taskId。 */
+  @Post('extract-import-fields')
+  @HttpCode(202)
+  @UseInterceptors(
+    FilesInterceptor('files', 4, {
+      storage: memoryStorage(),
+      limits: { fileSize: 500 * 1024 * 1024 }, // 单文件统一 500MB（对齐 upload/attachment-rules.ts）
+    }),
+  )
+  startImportExtract(@UploadedFiles() files: Express.Multer.File[] = []) {
+    return this.projectManagementService.startImportExtract(files);
+  }
+
+  /** 识别任务轮询读端（向导持 taskId 轮询至 done/failed） */
+  @Get('import-extract/:taskId')
+  getImportExtract(@Param('taskId') taskId: string) {
+    return this.projectManagementService.getImportExtract(taskId);
   }
 
   @Post()
@@ -542,6 +566,15 @@ export class ProjectManagementController {
     @Body() dto: UpdateExtractedInfoDto,
   ) {
     return this.projectManagementService.updateExtractedInfo(id, dto);
+  }
+
+  /** 历史数据导入（2026-11-30 台账向导）终步回填：仅 importedAt 标记项目放行 */
+  @Post(':id/import-fields')
+  applyImportFields(
+    @Param('id') id: string,
+    @Body() dto: ApplyImportFieldsDto,
+  ) {
+    return this.projectManagementService.applyImportFields(id, dto);
   }
 
   /** 直接返回附件原始文件（供 iframe 查看模式展示 Word 文档） */

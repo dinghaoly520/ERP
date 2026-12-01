@@ -3,10 +3,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Loader2, Network, PencilLine, Search,
+  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Loader2, Network, PencilLine, Search, Send,
 } from "lucide-react";
 import { Modal } from "@/components/workbench";
+import { SasacPublishDialog } from "@/components/procurements/sasac-publish-dialog";
 import { fetchSasacExtract, type SasacProjectRow, type SasacSupplierRow } from "@/lib/api/procurements";
+import { fetchSasacLatest, type SasacLatest, type SasacPublishScope } from "@/lib/api/sasac";
+import { formatPublishedChip } from "@/lib/sasac-publish";
 import { SASAC_INDICATORS } from "@/lib/data/sasac-indicators";
 import { PROCUREMENT_METHODS, PROCUREMENT_CATEGORY_OPTIONS } from "@/lib/types/project-management";
 import { SASAC_UNITS } from "@/lib/data/sasac-units";
@@ -251,6 +254,9 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
   const [suppliers, setSuppliers] = useState<SasacSupplierRow[]>([]);
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [publishScope, setPublishScope] = useState<SasacPublishScope | null>(null);
+  const [latest, setLatest] = useState<SasacLatest | null>(null);
+  const scopeCompanyId = companyId && companyId !== "all" ? companyId : undefined;
 
   // 分组带标签「屏幕居中」：横向滚动时实时钉在可视区中央（纯 CSS sticky 百分比相对表格宽，做不到）
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -295,12 +301,13 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
       setProjects(r.projects ?? []);
       setSuppliers(r.suppliers ?? []);
       setDirtyIds(new Set());
+      setLatest(await fetchSasacLatest(scopeCompanyId).catch(() => null));
     } catch (e) {
       setError(userFacingMessage(e, "提取失败"));
     } finally {
       setLoading(false);
     }
-  }, [companyId]);
+  }, [companyId, scopeCompanyId]);
 
   useEffect(() => {
     if (open) void load();
@@ -400,7 +407,9 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     markDirty(id);
   };
   const patchSupplier = (id: string, key: keyof SasacSupplierRow, v: string) => {
-    setSuppliers((prev) => prev.map((s) => (s.id === id ? { ...s, [key]: v } : s)));
+    setSuppliers((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, [key]: key === "registeredCapital" && v !== "" ? Number(v) : v } : s)),
+    );
     markDirty(id);
   };
 
@@ -468,10 +477,25 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
                 </button>
               ))}
             </div>
-            <button type="button" onClick={exportExcel} className="neu-btn-primary !h-9 gap-1.5 text-xs">
-              <FileSpreadsheet size={14} strokeWidth={1.9} />
-              导出 Excel
-            </button>
+            <div className="flex items-center gap-2">
+              {latest && (
+                <span className="text-[11px] text-[color:var(--muted-foreground)]">
+                  {`已发布 v${latest.version} · ${formatPublishedChip(latest.publishedAt)}`}
+                </span>
+              )}
+              <button type="button" onClick={exportExcel} className="neu-btn-primary !h-9 gap-1.5 text-xs">
+                <FileSpreadsheet size={14} strokeWidth={1.9} />
+                导出 Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => setPublishScope({ companyId: scopeCompanyId, projects, suppliers, orgTree: [] })}
+                className="neu-btn-primary !h-9 gap-1.5 text-xs"
+              >
+                <Send size={14} strokeWidth={1.9} />
+                发送监管平台
+              </button>
+            </div>
           </div>
 
           {tab === "org" ? (
@@ -652,6 +676,22 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
         </>
       )}
       {sheetOpen && <IndicatorSheetModal onClose={() => setSheetOpen(false)} />}
+      {publishScope && (
+        <SasacPublishDialog
+          open
+          scope={publishScope}
+          onClose={() => setPublishScope(null)}
+          onPublished={(r) =>
+            setLatest((prev) => ({
+              version: r.version,
+              publishedAt: r.publishedAt,
+              incompleteCount: r.incompleteCount,
+              publishedByName: prev?.publishedByName ?? null,
+              counts: { projects: projects.length, suppliers: suppliers.length, orgTree: 0 },
+            }))
+          }
+        />
+      )}
     </Modal>
   );
 }

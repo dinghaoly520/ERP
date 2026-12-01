@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { isGroupedCompanyView, CompanySelect, readInitialCompanyId } from "@/components/company/company-select";
 import { StatusBadge as WbStatusBadge } from "@/components/workbench"; // 别名避开本页台账结果 StatusBadge
 import { SasacExtractModal } from "@/components/procurements/sasac-extract-modal";
+import { HistoryImportWizard } from "@/components/procurements/history-import-wizard";
 import { ProjectTimelineDialog } from "@/components/projects/project-timeline-dialog";
 import { ExpertInfoField, BiddingUnitsField } from "@/components/projects/project-roster-fields";
 import { listChanges, type ProjectChangeRecord } from "@/lib/api/project-changes";
@@ -35,6 +36,7 @@ import {
   RotateCcw,
   ClipboardCheck,
   FileArchive,
+  FolderInput,
 } from "lucide-react";
 import { CompanySectionHeader, buildCompanyCounts, useCompanyName } from "@/components/company/company-tag";
 import type { ProcurementRoundItem, ResultStatusKey, LedgerFilterState } from "@/lib/types/procurement";
@@ -132,6 +134,8 @@ function PageHero({
   onCompanyChange,
   onOpenExtract,
   isAdmin,
+  isLeader,
+  onOpenImport,
   abnormalTotal,
   departments,
 }: {
@@ -151,6 +155,8 @@ function PageHero({
   onCompanyChange: (value: string) => void;
   onOpenExtract: () => void;
   isAdmin: boolean;
+  isLeader: boolean;
+  onOpenImport: () => void;
   abnormalTotal?: number;
   departments: Array<{ id: string; name: string }>;
 }) {
@@ -186,6 +192,19 @@ function PageHero({
           {/* 计数口径=轮次数（2026-11-10 用户裁定：台账页内容是采购轮次，与列表同源
               /procurements/company-counts；原 PMI 已归档计数致页面有数据而下拉 0 家） */}
           <CompanySelect value={companyId} onChange={onCompanyChange} countMode="rounds" />
+          {/* 历史数据导入（2026-11-30 用户需求）：leader 专属——把历史项目文件夹归档成
+              与手工办理等效的台账记录（spec 2026-11-30-ledger-history-import-design） */}
+          {isLeader && (
+          <button
+            type="button"
+            onClick={onOpenImport}
+            className="neu-btn-soft !h-9 !px-3 gap-1.5 text-xs"
+            title="把历史项目的文件夹导入平台，形成台账记录"
+          >
+            <FolderInput size={14} strokeWidth={1.9} className="text-[var(--accent)]" />
+            历史数据导入
+          </button>
+          )}
           {isAdmin && (
           <button
             type="button"
@@ -805,6 +824,8 @@ export default function ProcurementsPage() {
 
   // Admin check + 驾驶舱权限守卫（办公权限 staff 重定向到工作台）
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isLeader, setIsLeader] = useState(false); // 历史数据导入按钮门（2026-11-30 用户需求：leader 账号）
+  const [importOpen, setImportOpen] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [companyId, setCompanyId] = useState('all');
   // 按采购单位全量计数（后端聚合，与列表同 where）——分组标题显示全量口径，分页不失真
@@ -831,9 +852,11 @@ export default function ProcurementsPage() {
           return;
         }
         setIsAdmin(user.role === 'admin');
+        setIsLeader(user.role === 'leader');
         setCurrentUserId(user.id); // 归档卷属主判定（后端 assertItemScope 同口径）
       } catch {
         setIsAdmin(false);
+        setIsLeader(false);
       } finally {
         setAuthChecked(true);
       }
@@ -1216,6 +1239,8 @@ export default function ProcurementsPage() {
             companyId={companyId}
           onOpenExtract={() => setExtractOpen(true)}
           isAdmin={isAdmin}
+          isLeader={isLeader}
+          onOpenImport={() => setImportOpen(true)}
           abnormalTotal={abnormalTotal}
           departments={departments}
             onCompanyChange={(v) => { setCompanyId(v); setPagination(prev => ({ ...prev, page: 1 })); }} /* 切公司重置页码（审计 P1-A：第 3 页切小公司显示误导性空态） */
@@ -1383,6 +1408,9 @@ export default function ProcurementsPage() {
 
         {dialog}
         <SasacExtractModal open={extractOpen} onClose={() => setExtractOpen(false)} companyId={companyId} />
+        {importOpen && (
+          <HistoryImportWizard open onClose={() => setImportOpen(false)} onImported={() => void loadData()} />
+        )}
       </div>
   );
 }

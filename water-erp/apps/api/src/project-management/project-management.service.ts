@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { mkdir, readFile, unlink, writeFile, copyFile, access, stat, rename } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { createReadStream } from 'node:fs';
 import JSZip = require('jszip');
@@ -9,6 +9,7 @@ import { ResultStatus, SourceType, type Attachment, type Prisma } from '@prisma/
 import { BID_DEADLINE_BEFORE_OPENING_MS, STAGE_LABEL } from '@water-erp/shared';
 import { AiService, isDegradedFileAnalysis } from '../ai/ai.service';
 import { parseFlexibleDate } from '../common/parse-date.util';
+import { normalizeMultipartFilename } from '../common/filename-encoding.util';
 import { assertAttachmentRules } from '../upload/attachment-rules';
 import { generateProjectCode, generatePmiProjectCode, resolveHostedProjectCode, stageCodeFor } from '../common/project-code.util';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -25,6 +26,7 @@ import { patchDocx, ConcurrentEditError } from './docx/html-to-docx.patcher';
 import { Document, Packer } from 'docx';
 import { DocumentParserService } from '../knowledge/services/document-parser.service';
 import { LlmService } from '../local-ai/llm.service';
+import { ApplyImportFieldsDto } from './dto/apply-import-fields.dto';
 import { StorageService } from '../storage/storage.service';
 import { GbCodeService } from '../common/gb-code.service';
 import { ArchiveScopeService } from '../archive/archive-scope.service';
@@ -1633,6 +1635,9 @@ ${shortlist}
             : null,
           currentStage: firstActiveStage,
           status: PROJECT_MANAGEMENT_STATUS.ACTIVE,
+          // 历史数据导入（2026-11-30 台账向导）：打标记——后续 import-fields 回填端点与
+          // 归档采购日期直传仅认带标记项目，防其成为绕过「变更/补遗」留痕的旁路
+          importedAt: dto.isHistoricalImport === true ? now : null,
           createdById: dto.createdById,
           companyId: companyStamp.companyId ?? null,
           companyName: companyStamp.companyName ?? null,
@@ -1789,7 +1794,197 @@ ${shortlist}
     };
   }
 
-  /**
+  /** 历史数据导入·识别任务登记表（进程内，向导会话级短任务）。同步长操作穿 :3005 代理
+   * 15 秒响应时限必 504（2026-11-30 生产实录）——照 knowledge reindex 先例改 202+后台
+   * 任务+轮询：POST 立即返 taskId，取文（含 OCR 兜底）与 LLM 提取在后台执行。 */
+  private importExtractTasks = new Map<string, {
+    status: 'running' | 'done' | 'failed';
+    startedAt: number;
+    fields?: Record<string, unknown>;
+    sources?: string[];
+    error?: string;
+    /** 后台执行体（测试等待用；不进快照） */
+    running?: Promise<void>;
+  }>();
+
+  /** 启动识别任务：仅做同步校验（空文件/扩展名/大小），重活全部后台化。
+   *  并发守卫：OCR 与 LLM 均为重载，进程内同时最多 3 个任务，超出 409。 */
+  async startImportExtract(files: Express.Multer.File[]): Promise<{ taskId: string }> {
+    const usable = files.filter((f) => f && f.buffer);
+    if (usable.length === 0) {
+      throw new BadRequestException('请选择用于识别的文件。');
+    }
+    for (const file of usable) {
+      assertAttachmentRules(file, 'announcement');
+    }
+    const TTL_MS = 30 * 60 * 1000;
+    for (const [key, task] of this.importExtractTasks) {
+      if (Date.now() - task.startedAt > TTL_MS) this.importExtractTasks.delete(key);
+    }
+    const runningCount = [...this.importExtractTasks.values()].filter((t) => t.status === 'running').length;
+    if (runningCount >= 3) {
+      throw new ConflictException({ error: '识别任务较多，请稍后再试', code: 'IMPORT_EXTRACT_BUSY' });
+    }
+    const taskId = randomUUID();
+    const task: {
+      status: 'running' | 'done' | 'failed';
+      startedAt: number;
+      fields?: Record<string, unknown>;
+      sources?: string[];
+      error?: string;
+      running?: Promise<void>;
+    } = { status: 'running', startedAt: Date.now() };
+    this.importExtractTasks.set(taskId, task);
+    // 后台执行体：闭包持有 multer 缓冲区（内存存储，响应返回后仍存活）；顶层兜底不外抛
+    task.running = (async () => {
+      try {
+        const res = await this.runImportExtract(usable);
+        task.fields = res.fields;
+        task.sources = res.sources;
+        task.status = 'done';
+      } catch (error) {
+        task.error = error instanceof Error ? error.message : '识别失败';
+        task.status = 'failed';
+      }
+    })();
+    task.running.catch(() => undefined);
+    return { taskId };
+  }
+
+  /** 识别任务快照（轮询读端）；未知/过期任务 404 */
+  getImportExtract(taskId: string) {
+    const task = this.importExtractTasks.get(taskId);
+    if (!task) {
+      throw new NotFoundException('识别任务不存在或已过期，请重新识别。');
+    }
+    return {
+      status: task.status,
+      ...(task.fields ? { fields: task.fields } : {}),
+      ...(task.sources ? { sources: task.sources } : {}),
+      ...(task.error ? { error: task.error } : {}),
+    };
+  }
+
+  /** 历史数据导入·字段草稿（2026-11-30 台账「历史数据导入」向导）：多文件合并一次 LLM 提取。
+   * 与 extract-initiation/extract-demand 不同——**不落盘**（文件归集未定，落盘必产生孤儿），
+   * 只取文 + 提取；正式持久化在向导终步经 addStageAttachment 逐阶段进行。 */
+  private async runImportExtract(usable: Express.Multer.File[]) {
+    const docs = await Promise.all(
+      usable.map(async (f) => ({
+        // multipart 文件名 latin1 铁律（2026-11-13）：无落盘端点同样必须归一——
+        // 2026-11-30 生产实录「已识别文件」中文全乱码（ãé»…），即本端点漏接
+        name: normalizeMultipartFilename(f.originalname),
+        text: await this.extractImportText(f.buffer!, f.mimetype, f.originalname),
+      })),
+    );
+    const corpus = docs.filter((d) => d.text.trim().length > 0);
+    if (corpus.length === 0) {
+      // 全部取文失败（如纯图片扫描且 OCR 不可用）——字段留给人工填写，不报错中断向导
+      return { fields: {}, sources: [] as string[] };
+    }
+
+    const userPrompt = [
+      '以下是某历史采购项目的归档文件内容，请提取采购台账登记所需的字段。',
+      ...corpus.map((d, i) => `【文件${i + 1}：${d.name}】\n${d.text}`),
+      [
+        '只输出一个 json 对象，字段与下例一致；无法从文件确定的字段直接省略，不要编造：',
+        '{"procurementTitle":"采购事项名称","procurementMethod":"六选一：谈判采购/竞价采购/直接采购/邀请招标/公开招标/询比采购",',
+        '"procurementCategory":"采购类别","requesterName":"申请人","requesterDepartment":"申请部门",',
+        '"budgetAmount":123456.78,"projectReason":"立项事由","supplierRequirements":"对供方的主要要求",',
+        '"initiationDate":"YYYY-MM-DD","bidOpeningTime":"YYYY-MM-DDTHH:mm（如 2026-04-17T09:30）","evaluationMethod":"评审办法",',
+        '"expertInfo":"每行一位专家：姓名|公司|专业|职称|角色","biddingUnits":"参与的供应商，顿号分隔",',
+        '"invitedSuppliers":"受邀供应商，顿号分隔","awardedSupplier":"中标或成交供应商",',
+        '"contractAmount":98765.43,"contractNumber":"合同编号","projectOverview":"项目概况",',
+        '"paymentPerformance":"付款与履约要点","implementerName":"实施负责人","procurementDate":"成交或合同日期 YYYY-MM-DD"}',
+        '金额一律为元（数字，不带单位与千分位）；日期一律 YYYY-MM-DD。',
+      ].join('\n'),
+    ].join('\n\n');
+
+    let raw: Record<string, unknown> = {};
+    try {
+      raw = (await this.llm.chatJson<Record<string, unknown>>(
+        '你是采购档案信息提取助手，只输出 json，不添加任何解释。',
+        userPrompt,
+        0.1,
+        undefined,
+        undefined,
+        { timeoutMs: 60_000, retries: 1 },
+      )) ?? {};
+    } catch (error) {
+      // 提取失败不阻断向导——返回空草稿走人工填写（与上方取文失败同语义）
+      this.logger.warn(`[extractImportFields] LLM 提取失败，回退人工填写: ${(error as Error).message}`);
+      raw = {};
+    }
+    return { fields: this.normalizeImportFieldDraft(raw), sources: corpus.map((d) => d.name) };
+  }
+
+  /** 历史数据导入·确认字段回填：仅 importedAt 标记项目放行，内部走
+   * updateExtractedInfo(internal:true)——常规项目人工改字段必须走「变更/补遗」留痕。
+   * 载荷原样透传（ValidationPipe 白名单已剥未知键；空串按 updateExtractedInfo 语义清空）。 */
+  async applyImportFields(projectId: string, dto: ApplyImportFieldsDto) {
+    const project = await this.prisma.projectManagementItem.findUnique({
+      where: { id: projectId },
+      select: { importedAt: true },
+    });
+    if (!project) {
+      throw new NotFoundException('未找到对应项目。');
+    }
+    if (!project.importedAt) {
+      throw new ForbiddenException({
+        error: '该端点仅用于历史数据导入项目的字段回填',
+        code: 'IMPORT_PROJECT_ONLY',
+      });
+    }
+    await this.updateExtractedInfo(projectId, { ...dto, internal: true });
+    return { ok: true };
+  }
+
+  /** LLM 字段草稿归一：字符串去空、金额收敛为非负有限数、未知键剔除（仅提取路径用；
+   * 回填路径透传，空串清空语义见 applyImportFields）。 */
+  private normalizeImportFieldDraft(raw: Record<string, unknown>): Record<string, unknown> {
+    const STRING_KEYS = [
+      'procurementTitle', 'procurementMethod', 'procurementCategory', 'requesterName', 'requesterDepartment',
+      'projectReason', 'supplierRequirements', 'initiationDate', 'bidOpeningTime', 'evaluationMethod',
+      'expertInfo', 'biddingUnits', 'invitedSuppliers', 'awardedSupplier', 'contractNumber',
+      'departmentNumber', 'projectOverview', 'paymentPerformance', 'implementerName', 'procurementDate',
+    ] as const;
+    const NUMBER_KEYS = ['budgetAmount', 'contractAmount'] as const;
+    const out: Record<string, unknown> = {};
+    for (const key of STRING_KEYS) {
+      const v = raw[key];
+      if (typeof v === 'string' && v.trim()) out[key] = v.trim();
+    }
+    for (const key of NUMBER_KEYS) {
+      const v = typeof raw[key] === 'string' ? Number(raw[key]) : raw[key];
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[key] = v;
+    }
+    return out;
+  }
+
+  /** 缓冲区取文（不落盘）：parse→有效性判定（>50 字且 U+FFFD<0.5%）→OCR 兜底，口径同
+   * extractFileText，仅截 6000 字/件（导入草稿提示词预算）。 */
+  private async extractImportText(buffer: Buffer, mimeType: string, fileName: string): Promise<string> {
+    try {
+      const text = await this.documentParser.parse(buffer, mimeType, fileName);
+      const garbledRatio = (text.match(/�/g) || []).length / Math.max(1, text.length);
+      if (text.trim().length > 50 && garbledRatio < 0.005) {
+        return text.slice(0, 6000);
+      }
+      const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName);
+      const ocrGarbledRatio = (ocrText.match(/�/g) || []).length / Math.max(1, ocrText.length);
+      if (ocrText.trim().length > text.trim().length && ocrGarbledRatio <= garbledRatio) {
+        return ocrText.slice(0, 6000);
+      }
+      return text.slice(0, 6000);
+    } catch {
+      try {
+        return (await this.documentParser.parseWithOcr(buffer, mimeType, fileName)).slice(0, 6000);
+      } catch {
+        return '';
+      }
+    }
+  }
+
    * 上传阶段附件的同步段（2026-11-25 上传拆段）：规则校验 → 可变性与轮次定位 → 同名覆盖 → 落盘 →
    * 建附件记录，到这里就返回。正文提取不在本请求里做——扫描件 OCR 可达两三分钟，请求早被门户代理
    * 的 15 秒上限掐断，用户看到「上传失败」而附件其实已经落库。提取另由 extractStageAttachmentFields
@@ -4323,6 +4518,12 @@ ${JSON.stringify(algorithmResult, null, 2)}
       throw new BadRequestException('请先确认项目已完成。');
     }
 
+    // 历史数据导入（2026-11-30）：导入项目无公告发布/邀请节点可推导采购日期，向导按
+    // 成交/合同日期直传；格式在此前置校验。仅对 importedAt 标记项目生效（下方取值处闸）。
+    if (dto.procurementDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(dto.procurementDate)) {
+      throw new BadRequestException('采购日期应为 YYYY-MM-DD 格式。');
+    }
+
     const project = await this.prisma.projectManagementItem.findUnique({
       where: { id: projectId },
     });
@@ -4417,8 +4618,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
       /* 采购日期（2026-11-04 审查 B-5）：此前 PMI 归档轮次恒无 procurementDate——
        * 台账默认排序 NULLS FIRST 置顶 + 带日期区间的驾驶舱/移动端统计整体漏掉这些轮次。
-       * 时间轴口径：公告发布节点优先、回退供应商邀请节点（同 procurementDateOfPmi） */
-      const pmProcurementDate = await this.pmProcurementDateOf(projectId);
+       * 时间轴口径：公告发布节点优先、回退供应商邀请节点（同 procurementDateOfPmi）。
+       * 历史导入项目（importedAt 标记）优先采用向导直传的成交/合同日期。 */
+      const pmProcurementDate = project.importedAt && dto.procurementDate
+        ? dto.procurementDate
+        : await this.pmProcurementDateOf(projectId);
       const procurementRound = await tx.procurementRound.create({
         data: {
           projectId: createdProject.id,

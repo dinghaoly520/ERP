@@ -85,7 +85,15 @@ describe('shouldExclude', () => {
     expect(shouldExclude('POST', '/api/expert/projects/p1/score-draft/extra', DEFAULT_EXCLUDE_PATHS)).toBe(false);
   });
 
-  it('处理中任务重取 GET 排除（2026-11-25：长轮询不入操作日志）', () => {
+  it('国资监管对外提取 GET 排除（2026-11-30：外部平台拉取已由 SasacOpenAccessLog 留痕，不重复入操作日志）；管理端 sasac 路径不受牵连', () => {
+    expect(shouldExclude('GET', '/api/sasac/open/v1/extract', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/sasac/open/v1/versions', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/sasac/open/v1/versions/3', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    // 方法限定：非 GET（如探路 POST）仍记录
+    expect(shouldExclude('POST', '/api/sasac/open/v1/extract', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 前缀不牵连管理端（/api/sasac/publish、/api/sasac/credential、/api/sasac/access-logs 等 admin 操作照常审计）
+    expect(shouldExclude('POST', '/api/sasac/publish', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('GET', '/api/sasac/access-logs', DEFAULT_EXCLUDE_PATHS)).toBe(false);
     expect(shouldExclude('GET', '/api/project-management/pending-jobs/abc', DEFAULT_EXCLUDE_PATHS)).toBe(true);
     expect(shouldExclude('POST', '/api/project-management/pending-jobs/abc', DEFAULT_EXCLUDE_PATHS)).toBe(false);
   });

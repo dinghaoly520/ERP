@@ -9,7 +9,10 @@
     "installationFree": false,
     "pages": "$profile:main_pages",
     /* 壳应用唯一权限：网络（system_grant 免弹窗）。登录短信/推送等系统能力
-       均由 :3011 Web 侧经服务端完成，无需额外权限 */
+       均由 :3011 Web 侧经服务端完成，无需额外权限。
+       （2026-11-30 实证：SIM 本机号码 API 在 HarmonyOS NEXT 三方 SDK 已整体裁除——
+       @ohos.telephony.sim 全函数面无任何号码读取接口，装 GET_TELEPHONY_STATE 亦无效；
+       「识别本机号码」由 :3011 登录页「记住上次登录手机号」直填承接，壳零改动） */
     "requestPermissions": [
       { "name": "ohos.permission.INTERNET" }
     ],

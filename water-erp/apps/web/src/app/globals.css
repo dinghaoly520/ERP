@@ -6044,9 +6044,11 @@ select.workbench-input {
   transition: border-color 0.25s ease, background 0.25s ease;
 }
 .stage-pill--completed {
-  border-color: color-mix(in oklch, var(--success) 35%, transparent);
-  background: color-mix(in oklch, var(--success) 10%, transparent);
-  color: var(--success);
+  /* 2026-11-30 用户裁定：完成态不再统一绿色，用各阶段自身颜色（--stage-c 由
+     progress-content 按阶段色下传；缺省回退绿作防御） */
+  border-color: color-mix(in oklch, var(--stage-c, var(--success)) 35%, transparent);
+  background: color-mix(in oklch, var(--stage-c, var(--success)) 10%, transparent);
+  color: var(--stage-c, var(--success));
 }
 .stage-pill--current {
   border-color: color-mix(in oklch, var(--accent) 35%, transparent);
@@ -6074,7 +6076,7 @@ select.workbench-input {
 
 .stage-connector { display: flex; align-items: center; padding: 0 1px; flex-shrink: 1; min-width: 6px; }
 .stage-connector__line { height: 1px; width: 100%; }
-.stage-connector__line--done   { background: color-mix(in oklch, var(--success) 30%, transparent); }
+.stage-connector__line--done   { background: color-mix(in oklch, var(--stage-c, var(--success)) 30%, transparent); }
 .stage-connector__line--active { background: color-mix(in oklch, var(--muted-foreground) 18%, transparent); }
 .stage-connector__line--idle   { background: color-mix(in oklch, var(--muted-foreground) 14%, transparent); }
 
