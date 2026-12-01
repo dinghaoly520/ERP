@@ -281,7 +281,8 @@ _UPLOAD_FIELD_DROP_KEYS = ("Contents", "RC", "A", "AA", "TU", "TM", "M", "Creati
 # 上传件的表单字典只留显示字段要用的键。表单字典是 PyMuPDF 从源文档整个拷过来的，其余的键——XFA（整份表单的 XML
 # 定义）、关联文件 /AF、计算顺序 /CO，以及任何没列进来的——不显示任何东西，置 null
 _UPLOAD_ACROFORM_KEEP_KEYS = frozenset({"Fields", "DR", "DA", "NeedAppearances", "Q", "SigFlags"})
-# 注释标志位（/F）：带 Invisible、Hidden、NoView 任一位的注释不显示
+# 注释标志位（/F）：带 Invisible、Hidden、NoView 任一位的注释不显示。表单字段也只看它——字段标志 /Ff 里没有隐藏位
+# （值 2 是 Required，必填的字段照常显示）
 _ANNOT_INVISIBLE, _ANNOT_HIDDEN, _ANNOT_NO_VIEW = 0x1, 0x2, 0x20
 _INDIRECT_REF_RE = re.compile(r"(\d+)\s+\d+\s+R\b")
 
@@ -370,8 +371,8 @@ def _save_for_upload(sub) -> bytes:
 
 
 def _strip_invisible_annotation_info(sub) -> None:
-    """逐页把注释列表改写成白名单里的那些、清掉保留项上看不见的键；再把表单字段树收口到留下的字段上。
-    只读写对象，不加载页面。"""
+    """逐页把注释列表改写成「白名单里、且在页面上显示」的那些、清掉保留项上看不见的键；再把表单字典与字段树收口到
+    留下的字段上。只读写对象，不加载页面。"""
     widgets = []
     for index in range(sub.page_count):
         page_xref = sub.page_xref(index)
@@ -381,8 +382,8 @@ def _strip_invisible_annotation_info(sub) -> None:
         keep = []
         for xref in _indirect_refs(sub, annots):
             subtype = _annot_subtype(sub, xref)
-            if subtype not in _UPLOAD_KEEP_SUBTYPES:
-                continue  # 不在白名单：整条不带（注释对象此后无人引用，保存时回收）
+            if subtype not in _UPLOAD_KEEP_SUBTYPES or _annotation_is_hidden(sub, xref):
+                continue  # 不在白名单、或带隐藏标志：整条不带（注释对象此后无人引用，保存时回收）
             if subtype == "Widget":
                 widgets.append(xref)
                 drop = _UPLOAD_FIELD_DROP_KEYS
@@ -438,14 +439,28 @@ def _strip_acroform(sub) -> int:
     return acroform
 
 
-def _freetext_text_is_drawn(doc, xref: int) -> bool:
-    """没有外观流的自由文本：页面上显示的就是 /Contents 这段文字（阅读器现画），这段要留；带隐藏标志的不显示，
-    不留。有外观流的，显示的是外观流里的内容，/Contents 照样去掉。"""
-    if doc.xref_get_key(xref, "AP")[0] != "null":
-        return False
+def _annotation_is_hidden(doc, xref: int) -> bool:
+    """注释在页面上不显示：注释标志 /F 带 Invisible、Hidden、NoView 任一位。这样的注释整条不带——隐藏的自由文本
+    文字画在外观流里，隐藏的表单字段填写值与外观流都在，去掉几个键拦不住。"""
+    return bool(_annot_flags(doc, xref) & (_ANNOT_INVISIBLE | _ANNOT_HIDDEN | _ANNOT_NO_VIEW))
+
+
+def _annot_flags(doc, xref: int) -> int:
+    """注释标志 /F 的整数值；没有、或读不出整数的（写成间接引用的解一层）算 0——等于「没有不显示的标志」。"""
+    target = _referenced_xref(doc, xref, "F")
+    if target:
+        try:
+            return int(doc.xref_object(target, compressed=True).strip())
+        except Exception:
+            return 0
     kind, value = doc.xref_get_key(xref, "F")
-    flags = int(value) if kind == "int" else 0
-    return not flags & (_ANNOT_INVISIBLE | _ANNOT_HIDDEN | _ANNOT_NO_VIEW)
+    return int(value) if kind == "int" else 0
+
+
+def _freetext_text_is_drawn(doc, xref: int) -> bool:
+    """没有外观流的自由文本：页面上显示的就是 /Contents 这段文字（阅读器现画），这段要留。有外观流的，显示的是
+    外观流里的内容，/Contents 照样去掉。带隐藏标志的到不了这里——整条不带（见 _annotation_is_hidden）。"""
+    return doc.xref_get_key(xref, "AP")[0] == "null"
 
 
 def _annot_subtype(doc, xref: int) -> Optional[str]:

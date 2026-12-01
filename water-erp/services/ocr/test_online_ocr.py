@@ -1813,6 +1813,18 @@ PAGE_MARKS = (
 MARKUP_SUBTYPES = tuple(subtype for _, subtype, _ in PAGE_MARKS) + ("FreeText",)
 # 三页各一个表单字段的填写值；三个字段同属一个上级字段 group
 FIELD_VALUES = ("FORM-VALUE-KEEP", "SIBLING-VALUE-PAGE-2", "SIBLING-VALUE-PAGE-3")
+# 不显示的东西：带隐藏注释标志的自由文本（Invisible、Hidden、NoView 各一条，都有外观流——文字画在外观流里）、注释标志
+# Hidden 的表单字段。另有一个字段标志 /Ff 值 2 的字段：那是 Required（必填），不是隐藏位，它正常显示
+HIDDEN_FREETEXTS = (
+    (0x1, "SENTINEL-HIDDEN-FREETEXT-INVISIBLE-TEXT"),
+    (0x2, "SENTINEL-HIDDEN-FREETEXT-HIDDEN-TEXT"),
+    (0x20, "SENTINEL-HIDDEN-FREETEXT-NOVIEW-TEXT"),
+)
+HIDDEN_FIELD_VALUE = "SENTINEL-HIDDEN-FIELD-VALUE"
+REQUIRED_FIELD_VALUE = "REQUIRED-FIELD-VALUE-KEEP"
+# 上面两个字段在各自页上的位置（第 1 页的隐藏字段、第 2 页的必填字段），周围没有别的注释
+HIDDEN_FIELD_RECT = pymupdf.Rect(430, 540, 580, 570)
+REQUIRED_FIELD_RECT = pymupdf.Rect(72, 500, 400, 530)
 # 页面上看不见、不该随任何一次上传外发的哨兵（名字 → 字节）。全用 ASCII：PDF 的文字串原样落盘，非 ASCII 会被转义，
 # 按原始字节就找不到
 UPLOAD_LEAKS = {
@@ -1854,8 +1866,14 @@ UPLOAD_LEAKS = {
     "freetext-modified": b"SENTINEL-FREETEXT-M",
     "no-appearance-freetext-author": b"SENTINEL-FREETEXT-NOAP-AUTHOR",
     "no-appearance-freetext-tooltip": b"SENTINEL-FREETEXT-NOAP-TOOLTIP",
-    # 隐藏起来的自由文本的正文：类型在白名单里，但它不显示
+    # 隐藏起来的自由文本的正文：类型在白名单里，但它不显示。一条没有外观流（正文在 /Contents 里），
+    # 三条有外观流（文字画在外观流里，去掉 /Contents 拦不住）
     "hidden-freetext-text": b"SENTINEL-HIDDEN-FREETEXT-TEXT",
+    "hidden-freetext-invisible-text": HIDDEN_FREETEXTS[0][1].encode(),
+    "hidden-freetext-hidden-text": HIDDEN_FREETEXTS[1][1].encode(),
+    "hidden-freetext-noview-text": HIDDEN_FREETEXTS[2][1].encode(),
+    # 注释标志 Hidden 的表单字段：填写值（外观流里画的也是它）
+    "hidden-field-value": HIDDEN_FIELD_VALUE.encode(),
     # 关联文件（/AF、/FS）：挂在留下来的高亮批注、自由文本与表单字段上
     "associated-file-name": b"SENTINEL-ASSOCIATED-FILE.txt",
     "associated-file-bytes": ASSOCIATED_BYTES,
@@ -1890,15 +1908,19 @@ for _subtype in MARKUP_SUBTYPES[:-1]:  # 自由文本的正文是页面上的文
 for _subtype in DROPPED_SUBTYPES:
     UPLOAD_LEAKS[f"{_subtype.lower()}-contents"] = f"RAW-{_subtype}-CONTENTS".encode()
     UPLOAD_LEAKS[f"{_subtype.lower()}-author"] = f"RAW-{_subtype}-AUTHOR".encode()
-# 识别要用、第 1 页在上传里时必须留在上传里的东西：表单填写值、自由文本的文字（一条有外观流、一条没有）
+# 识别要用、所在的页在上传里时必须留在上传里的东西（名字 → 字节），KEEP_PAGE 是它所在的文档页（1-based）：
+# 表单填写值、自由文本的文字（一条有外观流、一条没有）、必填字段的填写值
 UPLOAD_KEEPS = {
     "form-value": FIELD_VALUES[0].encode(),
     "freetext-text": b"FREETEXT-KEEP",
     "freetext-text-without-appearance": b"FREETEXT-NOAP-KEEP",
+    "required-field-value": REQUIRED_FIELD_VALUE.encode(),
 }
-# 处理后第 1 页上应剩的注释（按顺序）：每种可见批注各一条、另放的两条没有外观流的自由文本（一条显示、一条隐藏），
-# 最后是表单字段（insert_pdf 把它追加在页上注释的末尾）。那条回复高亮不在此列——见 UPLOAD_LEAKS 里的 reply- 两项
-KEPT_SUBTYPES = list(MARKUP_SUBTYPES) + ["FreeText", "FreeText", "Widget"]
+KEEP_PAGE = {"form-value": 1, "freetext-text": 1, "freetext-text-without-appearance": 1, "required-field-value": 2}
+# 处理后第 1 页上应剩的注释（按顺序）：每种可见批注各一条、另放的那条显示中的没有外观流的自由文本，最后是表单字段
+# （insert_pdf 把它追加在页上注释的末尾）。那条回复高亮与隐藏起来的注释不在此列——见 UPLOAD_LEAKS 里的 reply-、
+# hidden- 各项
+KEPT_SUBTYPES = list(MARKUP_SUBTYPES) + ["FreeText", "Widget"]
 # 看不见的信息所在的键——工作说明第 4、5 条各列的那一份，这里测试自己再列一遍（不引用实现里的常量），
 # 另加实测会随页带出来的关联文件 /AF、/FS
 MARKUP_HIDDEN_KEYS = {
@@ -1909,6 +1931,8 @@ FIELD_HIDDEN_KEYS = {"Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate
 # 上传件的表单字典只留显示字段要用的键（测试自己再列一遍，不引用实现里的常量）
 ACROFORM_KEEP_KEYS = {"Fields", "DR", "DA", "NeedAppearances", "Q", "SigFlags"}
 _INDIRECT_REF_RE = re.compile(r"(\d+)\s+\d+\s+R\b")
+# 注释标志位里「不显示」的三位（测试常量：Invisible、Hidden、NoView），夹具与「布置自证」用
+_ANNOT_HIDDEN = 0x2
 
 
 def _javascript(sentinel: str) -> str:
@@ -1921,9 +1945,23 @@ def _set_keys(doc, xref: int, pairs) -> None:
         doc.xref_set_key(xref, key, value)
 
 
-def _add_invisible_info(doc, made: dict, widgets: list) -> int:
+def _add_text_widget(page, name: str, value: str, rect: pymupdf.Rect) -> int:
+    """经 PyMuPDF 接口加一个文本字段（带外观流），返回它的对象号——新加的注释排在页上注释的末尾。"""
+    widget = pymupdf.Widget()
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.field_name = name
+    widget.field_value = value
+    widget.rect = rect
+    widget.text_fontsize = 14
+    page.add_widget(widget)
+    xref = page.annot_xrefs()[-1][0]
+    assert page.parent.xref_get_key(xref, "Subtype")[1] == "/Widget", "新加的字段应当排在页上注释的末尾"
+    return xref
+
+
+def _add_invisible_info(doc, made: dict, widgets: list, hidden_field: int, hidden_annots: list, required_field: int) -> int:
     """直接改对象：给留下来的表单字段、上级字段、高亮批注、自由文本挂上看不见的信息（含一个关联文件，
-    文件内容是哨兵）；给三个字段接上同一个上级字段。"""
+    文件内容是哨兵）；给三个字段接上同一个上级字段；给不显示的注释与字段打上标志，表单字典上放齐该放的键。"""
     leaf1, leaf2, leaf3 = widgets
     highlight, free_text = made["Highlight"], made["FreeText"]
     _set_keys(doc, leaf1, (
@@ -1940,10 +1978,19 @@ def _add_invisible_info(doc, made: dict, widgets: list) -> int:
     doc.xref_set_key(parent, "AA", _javascript("SENTINEL-PARENT-SCRIPT"))
     for xref in widgets:
         doc.xref_set_key(xref, "Parent", f"{parent} 0 R")
+    # 不显示的：注释标志 /F——Hidden 的表单字段（挂在另一个上级字段下，它的上级字段随它一起不该出现在上传件里）、
+    # Invisible / Hidden / NoView 的自由文本。必填字段的字段标志 /Ff 值 2 照规范设上
+    hidden_parent = doc.get_new_xref()
+    doc.update_object(hidden_parent, f"<< /T (hidden_group) /Kids [{hidden_field} 0 R] >>")
+    doc.xref_set_key(hidden_field, "Parent", f"{hidden_parent} 0 R")
+    doc.xref_set_key(hidden_field, "F", str(_ANNOT_HIDDEN))
+    for xref, flags in zip(hidden_annots, (flags for flags, _ in HIDDEN_FREETEXTS)):
+        doc.xref_set_key(xref, "F", str(flags))
+    doc.xref_set_key(required_field, "Ff", "2")
     # 表单字典写成间接对象（PyMuPDF 自己建表单时是写在目录里的）。PyMuPDF 1.28.2 的 insert_pdf 只在前一种写法下
     # 会把源文档表单字典里的 Fields 清空——同一份源文档第二次重建起表单字段就没了，见 UploadSubPdfTest「源文档」一组
     acroform = doc.get_new_xref()
-    doc.update_object(acroform, f"<< /Fields [{parent} 0 R] >>")
+    doc.update_object(acroform, f"<< /Fields [{parent} 0 R {hidden_parent} 0 R] >>")
     doc.xref_set_key(doc.pdf_catalog(), "AcroForm", f"{acroform} 0 R")
     file_stream = doc.get_new_xref()
     doc.update_object(file_stream, "<<>>")
@@ -2003,7 +2050,7 @@ def _add_raw_annotations(doc, page_xref: int, annots: str, highlight: int) -> No
     extra.append(doc.get_new_xref())
     doc.update_object(extra[-1], "<< /Type /Annot /Subtype /Text /Rect [540 80 560 100] /F 4 /AP << /N "
                                  f"{icon} 0 R >> /Contents (SENTINEL-NOTE-TEXT) /T (SENTINEL-NOTE-AUTHOR) >>")
-    # 两条没有外观流的自由文本：页面上显示的就是 /Contents 这段文字（阅读器现画）。一条显示，一条带隐藏标志
+    # 两条没有外观流的自由文本：页面上显示的就是 /Contents 这段文字（阅读器现画）。一条显示，一条带隐藏标志（整条不带）
     appearance = "/DA (/Helv 12 Tf 0 g)"
     for flags, rest in (
         (4, "/Contents (FREETEXT-NOAP-KEEP) /T (SENTINEL-FREETEXT-NOAP-AUTHOR) /TU (SENTINEL-FREETEXT-NOAP-TOOLTIP)"),
@@ -2017,7 +2064,9 @@ def _add_raw_annotations(doc, page_xref: int, annots: str, highlight: int) -> No
 
 def annotated_pdf(text_layer_pages=()) -> bytes:
     """三页「什么都带」的源 PDF。第 1 页：一个带悬浮说明与脚本的表单字段、每种可见批注各一条（另带批注文字、批注人等）、
-    两条便签、两个链接、一个页面附件、每种不带的类型各一条；第 2、3 页各有一个与它同组的兄弟字段；表单字典是间接对象。
+    两条便签、两个链接、一个页面附件、每种不带的类型各一条、一条隐藏的没有外观流的自由文本、三条隐藏的有外观流的
+    自由文本、一个隐藏的表单字段；第 2、3 页各有一个与它同组的兄弟字段，第 2 页另有一个必填（字段标志值 2）、正常
+    显示的字段；表单字典是间接对象，上面放齐了该带的与不该带的键。
     text_layer_pages（1-based）里的页写成长文字层（走快速路径，不进识别），其余页只有一行短标记。
     文档另带元数据与一个内嵌文件。"""
     doc = pymupdf.open()
@@ -2045,6 +2094,9 @@ def annotated_pdf(text_layer_pages=()) -> bytes:
         page.add_widget(widget)
         widgets.append([entry[0] for entry in page.annot_xrefs()
                         if doc.xref_get_key(entry[0], "Subtype")[1] == "/Widget"][0])
+    # 两块空白位置（页面上没有别的注释）：不显示的字段放在这里，「它确实没画出来」才验得干净
+    hidden_field = _add_text_widget(doc[0], "hidden_by_flag", HIDDEN_FIELD_VALUE, HIDDEN_FIELD_RECT)
+    required_field = _add_text_widget(doc[1], "required_field", REQUIRED_FIELD_VALUE, REQUIRED_FIELD_RECT)
     first = doc[0]
     made = {}
     for method, subtype, args in PAGE_MARKS:
@@ -2059,6 +2111,11 @@ def annotated_pdf(text_layer_pages=()) -> bytes:
     free_text = first.add_freetext_annot(pymupdf.Rect(72, 440, 400, 465), "FREETEXT-KEEP", fontsize=12)
     free_text.update()
     made["FreeText"] = free_text.xref
+    hidden_annots = []
+    for _, text in HIDDEN_FREETEXTS:  # PyMuPDF 建自由文本时就生成外观流，文字在外观流里；隐藏标志在直接改对象那一步打
+        annot = first.add_freetext_annot(pymupdf.Rect(400, 440, 580, 465), text, fontsize=12)
+        annot.update()
+        hidden_annots.append(annot.xref)
     note = first.add_text_annot(pymupdf.Point(500, 90), "SENTINEL-NOTE-POPUP-TEXT")  # PyMuPDF 把正文放进配套的 Popup
     note.set_info(title="SENTINEL-NOTE-POPUP-AUTHOR")
     note.update()
@@ -2071,7 +2128,7 @@ def annotated_pdf(text_layer_pages=()) -> bytes:
     page_xref = first.xref
     annots = doc.xref_get_key(page_xref, "Annots")[1]
 
-    _add_invisible_info(doc, made, widgets)
+    _add_invisible_info(doc, made, widgets, hidden_field, hidden_annots, required_field)
     _add_raw_annotations(doc, page_xref, annots, made["Highlight"])
     data = doc.tobytes()
     doc.close()
@@ -2169,12 +2226,33 @@ def annotation_rect(keys: dict, page) -> pymupdf.Rect:
     return pymupdf.Rect(x0, page.rect.height - y1, x1, page.rect.height - y0)
 
 
+def shown_widgets(page):
+    """页面上显示的表单字段（注释标志不带 Invisible、Hidden、NoView 的），按页上的顺序。"""
+    for widget in page.widgets():
+        kind, value = page.parent.xref_get_key(widget.xref, "F")
+        if kind == "int" and int(value) & (0x1 | 0x2 | 0x20):
+            continue
+        yield widget
+
+
 def widgets_by_page(pdf_bytes: bytes) -> dict:
-    """{文档页号（1-based）: [(字段名, 填写值)]}。"""
+    """{文档页号（1-based）: [(字段名, 填写值)]}，只算显示的字段。"""
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
-        return {number: [(widget.field_name, widget.field_value) for widget in page.widgets()]
+        return {number: [(widget.field_name, widget.field_value) for widget in shown_widgets(page)]
                 for number, page in enumerate(doc, start=1)}
+    finally:
+        doc.close()
+
+
+def drawn_somewhere_in(pdf_bytes: bytes, page_index: int, rect: pymupdf.Rect) -> bool:
+    """这一页的这块位置上有没有画注释：带着注释渲染与不带注释渲染的像素不同即为有。"""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        page = doc[page_index]
+        with_annots = page.get_pixmap(dpi=72, clip=rect)
+        without = page.get_pixmap(dpi=72, clip=rect, annots=False)
+        return with_annots.samples != without.samples
     finally:
         doc.close()
 
@@ -2368,8 +2446,7 @@ class UploadSubPdfTest(unittest.TestCase):
         self.assertEqual(set(form_tree(upload)["acroform"]), ACROFORM_KEEP_KEYS)
         self.assertEqual(object_hits(upload, {name: UPLOAD_LEAKS[name] for name in (
             "form-xfa", "form-dictionary-af", "form-dictionary-note", "associated-file-name", "associated-file-bytes")}), [])
-        self.assertEqual([(widget.field_name, widget.field_value) for page in self.open(upload) for widget in page.widgets()],
-                         [(widget.field_name, widget.field_value) for page in self.open(source) for widget in page.widgets()])
+        self.assertEqual(widgets_by_page(upload), widgets_by_page(source), "表单字段（字段名、填写值）原样")
 
     def test_form_dictionary_keys_that_displaying_the_fields_needs_are_kept_as_they_are(self):
         # 白名单里的键原值留下——/NeedAppearances 是 true 也照留。/Fields 指向的对象号在上传件里另编，不比它的值
@@ -2395,8 +2472,11 @@ class UploadSubPdfTest(unittest.TestCase):
                 nodes = {xref for xref in tree if xref != "acroform"}
                 on_page = upload_annotations(upload)
                 widgets = {xref for _, subtype, _, xref in on_page if subtype == "Widget"}
-                parents = {int(keys["Parent"].split()[0]) for _, subtype, keys, _ in on_page if subtype == "Widget"}
-                self.assertEqual(nodes, widgets | parents, "树上的节点 = 页上的字段 + 它们的上级字段，不多不少")
+                parents = {int(keys["Parent"].split()[0]) for _, subtype, keys, _ in on_page
+                           if subtype == "Widget" and "Parent" in keys}
+                # 不挂在字段树上、表单字典 /Fields 里也没有它的字段（夹具第 2 页的必填字段）不在树上
+                unlisted = {xref for _, subtype, _, xref in on_page if subtype == "Widget" and xref not in nodes}
+                self.assertEqual(nodes, widgets - unlisted | parents, "树上的节点 = 页上的字段 + 它们的上级字段，不多不少")
                 for xref in parents:
                     self.assertTrue(set(indirect_refs(tree[xref]["Kids"])) <= widgets, (xref, tree[xref]["Kids"]))
                 for xref, keys in tree.items():
@@ -2407,10 +2487,100 @@ class UploadSubPdfTest(unittest.TestCase):
 
     def test_freetext_keeps_its_displayed_text_only_when_that_text_is_what_the_page_shows(self):
         upload = self.build(annotated_pdf(), (0, 0))
-        shown, hidden = self.of_subtype(upload, "FreeText")[-2:]  # 源 PDF 最后放的两条：一条显示、一条带隐藏标志
+        shown = self.of_subtype(upload, "FreeText")[-1]  # 源 PDF 最后放的那条显示中的、没有外观流的自由文本
         self.assertEqual((shown[2]["F"], shown[2]["Contents"]), ("4", "FREETEXT-NOAP-KEEP"), "显示的那条：正文留下")
         self.assertEqual((MARKUP_HIDDEN_KEYS - {"Contents"}) & set(shown[2]), set(), "批注人与悬浮说明照样去掉")
-        self.assertEqual((hidden[2]["F"], "Contents" in hidden[2]), ("2", False), "隐藏的那条：正文不带")
+
+    # ── 不显示的注释与表单字段 ──────────────────────────────────────────────────────
+
+    HIDDEN_TEXTS = ("hidden-freetext-text", "hidden-freetext-invisible-text", "hidden-freetext-hidden-text", "hidden-freetext-noview-text")
+    NOT_DISPLAYED = 0x1 | 0x2 | 0x20  # 注释标志：Invisible、Hidden、NoView
+
+    def assert_nothing_not_displayed_is_left(self, upload: bytes, label: str) -> None:
+        for _, subtype, keys, _ in upload_annotations(upload):
+            self.assertEqual(int(keys["F"]) & self.NOT_DISPLAYED if "F" in keys else 0, 0, f"{label}：{subtype} 带着不显示的标志")
+
+    def test_annotations_that_are_not_displayed_are_not_carried(self):
+        # 注释标志 /F 带 Invisible、Hidden、NoView 任一位的注释整条不带。这个版本的 PyMuPDF 建自由文本时就生成外观流，
+        # 文字在外观流里——只去掉 /Contents 拦不住，所以整条不带；按解压后的内容查
+        source = annotated_pdf()
+        untreated = plain_rebuild(source, (0, 0))
+        self.assertEqual(len(self.of_subtype(untreated, "FreeText")), 6, "布置自证：不处理的话，六条自由文本都在")
+        self.assertEqual(sorted(object_hits(untreated, {name: UPLOAD_LEAKS[name] for name in self.HIDDEN_TEXTS})), sorted(self.HIDDEN_TEXTS),
+                         "布置自证：不处理的话，隐藏的文字都在上传件里（解压后）")
+        upload = self.build(source, (0, 0))
+        self.assertEqual(object_hits(upload, {name: UPLOAD_LEAKS[name] for name in self.HIDDEN_TEXTS}), [])
+        self.assertEqual([(keys["F"], keys.get("Contents")) for _, _, keys, _ in self.of_subtype(upload, "FreeText")],
+                         [("4", None), ("4", "FREETEXT-NOAP-KEEP")], "同一页上正常显示的两条自由文本仍在")
+        self.assert_nothing_not_displayed_is_left(upload, "第 1 页")
+
+    def test_form_fields_that_are_not_displayed_are_not_carried(self):
+        # 注释标志 Hidden 的表单字段整条不带：填写值与外观流都不带。字段树随之收口——它的上级字段不进 /Fields
+        source = annotated_pdf()
+        self.assertFalse(drawn_somewhere_in(source, 0, HIDDEN_FIELD_RECT), "布置自证：隐藏的字段在页面上确实没画出来")
+        untreated = plain_rebuild(source, (0, 0))
+        self.assertEqual(object_hits(untreated, {"hidden-field-value": UPLOAD_LEAKS["hidden-field-value"]}),
+                         ["hidden-field-value"], "布置自证：不处理的话，隐藏字段的填写值在上传件里")
+        upload = self.build(source, (0, 0))
+        self.assertEqual(object_hits(upload, {"hidden-field-value": UPLOAD_LEAKS["hidden-field-value"]}), [])
+        self.assertEqual([(widget.field_name, widget.field_value) for widget in self.open(upload)[0].widgets()],
+                         [("group.leaf1", "FORM-VALUE-KEEP")], "同一页上正常显示的字段仍在")
+        self.assertNotIn("hidden_group", [keys.get("T") for keys in form_tree(upload).values()], "隐藏字段的上级字段不在字段树上")
+        self.assert_nothing_not_displayed_is_left(upload, "第 1 页")
+
+    def test_fields_that_are_required_are_displayed_and_so_are_carried(self):
+        # 字段标志 /Ff 里没有隐藏位：值 2 是 Required（必填），带它的字段照常显示（PDF 规范 ISO 32000-1 表 221）。
+        # 页面上看得见的填写值要留给识别——表单字段带不带，也只看注释标志 /F
+        source = annotated_pdf()
+        self.assertTrue(drawn_somewhere_in(source, 1, REQUIRED_FIELD_RECT), "布置自证：必填的字段在页面上画出来了")
+        upload = self.build(source, (1, 1))
+        self.assertEqual(widgets_by_page(upload), {1: [("group.leaf2", "SIBLING-VALUE-PAGE-2"), ("required_field", REQUIRED_FIELD_VALUE)]})
+        self.assertIn(REQUIRED_FIELD_VALUE.encode(), upload)
+        self.assertTrue(drawn_somewhere_in(upload, 0, REQUIRED_FIELD_RECT), "上传件里它也画得出来")
+
+    def test_when_every_field_on_the_page_is_hidden_the_form_dictionary_still_gets_treated(self):
+        # 页上的字段全被摘掉时，追加时带进上传件的表单字典还在（连同它的 XFA）：照样按白名单收，/Fields 收成空数组。
+        # 表单字典不整个删——没有外观流的自由文本要靠它 /DR 里的字体现画
+        doc = pymupdf.open()
+        page = doc.new_page()
+        hidden = _add_text_widget(page, "only_field", "HIDDEN-ONLY-VALUE", pymupdf.Rect(72, 200, 400, 240))
+        doc.xref_set_key(hidden, "F", "2")
+        catalog = doc.pdf_catalog()
+        xfa = doc.get_new_xref()
+        doc.update_object(xfa, "<<>>")
+        doc.update_stream(xfa, XFA_BYTES)
+        acroform = doc.get_new_xref()
+        doc.update_object(acroform, doc.xref_get_key(catalog, "AcroForm")[1])
+        doc.xref_set_key(acroform, "XFA", f"{xfa} 0 R")
+        doc.xref_set_key(catalog, "AcroForm", f"{acroform} 0 R")
+        source = doc.tobytes()
+        doc.close()
+        self.assertEqual(len(self.of_subtype(plain_rebuild(source, (0, 0)), "Widget")), 1, "布置自证：不处理的话，隐藏的字段在上传件里")
+
+        upload = self.build(source, (0, 0))
+        self.assertEqual(upload_annotations(upload), [], "页上没有留下任何注释")
+        self.assertEqual(form_tree(upload)["acroform"]["Fields"], "[]")
+        self.assertEqual(object_hits(upload, {"form-xfa": UPLOAD_LEAKS["form-xfa"]}), [])
+
+    def test_only_the_three_hidden_bits_decide_that_an_annotation_is_not_displayed(self):
+        # 注释标志的其余位不影响屏幕上显示不显示（Print、NoZoom、NoRotate、ToggleNoView……）；隐藏标志写成间接引用也认
+        doc = pymupdf.open()
+        page = doc.new_page()
+        xrefs = []
+        for number in range(5):
+            annot = page.add_freetext_annot(pymupdf.Rect(72, 100 + 40 * number, 400, 130 + 40 * number), f"TEXT-{number}", fontsize=12)
+            annot.update()
+            xrefs.append(annot.xref)
+        for xref, flags in zip(xrefs, (0, 8, 256, 4 + 8 + 16)):
+            doc.xref_set_key(xref, "F", str(flags))
+        hidden = doc.get_new_xref()
+        doc.update_object(hidden, "2")
+        doc.xref_set_key(xrefs[4], "F", f"{hidden} 0 R")
+        source = doc.tobytes()
+        doc.close()
+
+        upload = self.build(source, (0, 0))
+        self.assertEqual([keys["F"] for _, _, keys, _ in upload_annotations(upload)], ["0", "8", "256", "28"], "只少了隐藏的那一条")
 
     # ── 假修防线、保真 ──────────────────────────────────────────────────────────
 
@@ -2540,7 +2710,7 @@ class UploadSubPdfTest(unittest.TestCase):
             self.build_from(doc, (0, 0), (2, 2))
             self.build_from(doc, (1, 1))
             self.assertEqual(object_sources(doc), before)
-            self.assertEqual([(widget.field_name, widget.field_value) for page in doc for widget in page.widgets()], fields)
+            self.assertEqual([(widget.field_name, widget.field_value) for page in doc for widget in shown_widgets(page)], fields)
         finally:
             doc.close()
 

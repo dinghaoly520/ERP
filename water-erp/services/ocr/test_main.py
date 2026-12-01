@@ -26,6 +26,7 @@ from test_online_ocr import (
     API_KEY,
     ENDPOINT,
     FIELD_VALUES,
+    KEEP_PAGE,
     REPEAT_LOOP,
     UPLOAD_KEEPS,
     UPLOAD_LEAKS,
@@ -1571,9 +1572,11 @@ class OnlineUploadContentTest(_OnlineTestCase):
                 self.assertIn(value.encode(), uploaded, f"{label}：第 {number} 页的表单填写值要在")
             else:
                 self.assertNotIn(value.encode(), uploaded, f"{label}：第 {number} 页不在这一份里，它的表单字段不得跟来")
-        if 1 in pages:
-            for name, needle in UPLOAD_KEEPS.items():
+        for name, needle in UPLOAD_KEEPS.items():
+            if KEEP_PAGE[name] in pages:
                 self.assertIn(needle, uploaded, f"{label}：{name}")
+            else:
+                self.assertNotIn(needle, uploaded, f"{label}：第 {KEEP_PAGE[name]} 页不在这一份里，它的内容不得跟来（{name}）")
         fitz.TOOLS.reset_mupdf_warnings()
         with fitz.open(stream=uploaded, filetype="pdf") as doc:
             self.assertEqual(len(doc), len(pages), label)
