@@ -33,7 +33,8 @@ export const bidApi = {
     return api.get<any>(`/supplier-portal/bid-projects/${id}/overview`);
   },
   // 招标文件（通过项目 → 公告 relatedProjectCode 关联）
-  // 下载截止、没有文件都回 400；调用方自己显示原因时传 { silent: true }，不叠全局提示
+  // 下载截止、临时供应商过期等情形回 400（没有关联公告或文件时回空值）；调用方自己显示原因时传
+  // { silent: true }，不叠全局提示
   getProjectBidDocument(projectId: string, opts?: { silent?: boolean }) {
     return api.get<any>(`/supplier-portal/bid-projects/${projectId}/bid-document`, opts);
   },

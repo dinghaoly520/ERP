@@ -268,13 +268,13 @@ function BidDetailInner() {
     INVITED: { label: "受邀 · 未投递", cls: "var(--fg-3, gray)" },
     ABORTED: { label: "项目流标", cls: "var(--danger)" },
   };
-  const loadBidDoc = useCallback(async () => {
+  /** 读采购文件元信息。进页面那一次传静默：读不到的常见原因是下载已截止，原因显示在采购文件卡片里，
+   *  不叠全局提示；付款、下载之后的刷新不传，读不到时照旧由接口层提示（2026-12-01） */
+  const loadBidDoc = useCallback(async (opts?: { silent?: boolean }) => {
     setBidDocLoading(true);
     setBidDocError(null);
     try {
-      // 进页面读不到采购文件是常见情形（下载截止、没有文件），原因显示在下方采购文件卡片里，
-      // 不再弹全局提示（2026-12-01）
-      setBidDoc(await bidApi.getProjectBidDocument(projectId, { silent: true }));
+      setBidDoc(await bidApi.getProjectBidDocument(projectId, opts));
     } catch (e: any) {
       setBidDoc(null);
       setBidDocError(userFacingMessage(e, "采购文件暂时无法获取，请稍后重试"));
@@ -325,7 +325,7 @@ function BidDetailInner() {
         setBidDoc(null);
         setBidDocError("项目已完结归档，采购文件获取窗口已结束");
       } else {
-        loadBidDoc();
+        loadBidDoc({ silent: true });
       }
       void loadOutcome();
       // A-101 回执卡：仅已入库（APPROVED）供应商拉本人递交记录——临时/待审供应商

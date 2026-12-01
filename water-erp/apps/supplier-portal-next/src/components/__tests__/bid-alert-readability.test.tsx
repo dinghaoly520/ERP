@@ -6,7 +6,7 @@
  *
  * 页面本身带路由和接口，跑不了行为测试——用「读源码、按代码行断言」守着：样式规则按整条断言
  * 并钉住先后顺序，页面断言组件根节点那一行。顺带守着详情页进页面读采购文件元信息时不弹全局提示
- * （下载截止是常见情形，原因显示在卡片里）。
+ * （下载截止是常见情形，原因显示在卡片里；付款、下载之后的刷新照旧提示）。
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -65,9 +65,37 @@ test('详情页：提示条组件的根节点带可读修饰类，页面里的�
   assert.equal((detailSrc.match(/<BAlert[\s>]/g) ?? []).length, 6, '详情页六处提示条都经组件渲染');
 });
 
-test('详情页：进页面读采购文件元信息不弹全局提示，原因显示在卡片里', () => {
-  const readLine = '      setBidDoc(await bidApi.getProjectBidDocument(projectId, { silent: true }));';
-  assert.equal(detailSrc.split(readLine).length - 1, 1, '读元信息这一处传静默选项（按代码行，只此一处）');
+/** 按代码行计数：注释里出现同一句话不算数 */
+const codeLines = (re: RegExp) => (detailSrc.match(re) ?? []).length;
+
+test('样式：给短标题设颜色的规则只有四条色调规则加这一条（后面再补一条同权重的会悄悄盖回去）', () => {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => /\.b-alert-title/.test(m[1]) && /(^|[;\s])color\s*:/.test(m[2]))
+    .map((m) => m[1].trim());
+  assert.deepEqual(rules, [
+    '.b-alert--info .b-alert-title, .b-alert--info .b-alert-ico',
+    '.b-alert--warning .b-alert-title, .b-alert--warning .b-alert-ico',
+    '.b-alert--success .b-alert-title, .b-alert--success .b-alert-ico',
+    '.b-alert--error .b-alert-title, .b-alert--error .b-alert-ico',
+    '.b-alert--readable .b-alert-title',
+  ]);
+});
+
+test('详情页：进页面读采购文件元信息不弹全局提示，原因显示在卡片里；付款、下载后的刷新照旧提示', () => {
+  // 读函数把调用方给的选项透传给请求
+  assert.ok(
+    detailSrc.includes('      setBidDoc(await bidApi.getProjectBidDocument(projectId, opts));'),
+    '读函数透传选项',
+  );
+  assert.ok(
+    detailSrc.includes('  const loadBidDoc = useCallback(async (opts?: { silent?: boolean }) => {'),
+    '读函数收一个可选的静默选项',
+  );
+  // 进页面那一次传静默：读不到采购文件（下载截止等）是常见情形，原因显示在卡片里
+  assert.equal(codeLines(/^ *loadBidDoc\(\{ silent: true \}\);$/gm), 1, '进页面那一次传静默选项，只此一处');
+  // 付款、下载之后的两次刷新不传：读不到时照旧由接口层弹提示，用户正看着卡片等结果
+  assert.equal(codeLines(/^ *await loadBidDoc\(\);$/gm), 2, '付款后、下载后的两次刷新不带静默选项');
+  assert.equal((detailSrc.match(/loadBidDoc\(/g) ?? []).length, 3, '读函数一共三个调用点，没有漏掉的');
   assert.ok(
     detailSrc.includes('      setBidDocError(userFacingMessage(e, "采购文件暂时无法获取，请稍后重试"));'),
     '读取失败的原因仍交给页面状态',
