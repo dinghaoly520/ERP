@@ -4,7 +4,14 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import * as https from 'https';
 import * as http from 'http';
-import { LlmService, LlmUsage, resolveLlmRequestTarget } from './llm.service';
+import {
+  LlmHttpError,
+  LlmService,
+  LlmServiceError,
+  LlmTruncationError,
+  LlmUsage,
+  resolveLlmRequestTarget,
+} from './llm.service';
 
 /* =====================================================================
    传输 mock 基础设施：LlmService 经 node:http(s) 直连 OpenAI 兼容端点
@@ -570,5 +577,88 @@ describe('LlmService 用量记账（onUsage）', () => {
     expect(warn).toHaveBeenCalled();
     expect(httpsMock.request).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+});
+
+describe('LlmService 错误类型', () => {
+  let service: LlmService;
+  let httpsMock: TransportMock;
+
+  beforeEach(async () => {
+    service = await makeService();
+    httpsMock = new TransportMock(https, () => okRes('hello'));
+  });
+  afterEach(() => {
+    (https as any).request = origHttpsRequest;
+    (http as any).request = origHttpRequest;
+  });
+
+  it('HTTP 失败带上游状态码，对外仍是 503 的 ServiceUnavailableException', () => {
+    const e = new LlmHttpError(402, 'body');
+    expect([e.upstreamStatus, e.kind, e.retryable, e.getStatus(), e instanceof ServiceUnavailableException]).toEqual([
+      402,
+      'http',
+      false,
+      503,
+      true,
+    ]);
+    expect(e).toBeInstanceOf(LlmServiceError);
+  });
+
+  it('HTTP 失败仍带重试信息（429/5xx 可重试、Retry-After）', () => {
+    const busy = new LlmHttpError(429, 'body', 1500);
+    expect([busy.retryable, busy.retryAfterMs, busy.upstreamStatus]).toEqual([true, 1500, 429]);
+    expect(new LlmHttpError(500, 'body').retryable).toBe(true);
+    expect(new LlmHttpError(404, 'body').retryable).toBe(false);
+  });
+
+  it('未配置 → LlmServiceError（kind=not_configured）', async () => {
+    const noKey = await makeService({ DEEPSEEK_API_KEY: '' });
+    await expect(noKey.chat('s', 'u')).rejects.toMatchObject({ kind: 'not_configured' });
+    await expect(noKey.chatJson('s', 'u')).rejects.toMatchObject({ kind: 'not_configured' });
+  });
+
+  it('超时 → LlmServiceError（kind=unavailable），可重试标记保留', async () => {
+    httpsMock = new TransportMock(https, () => HANG);
+    await expect(service.chat('s', 'u', 0, undefined, undefined, { timeoutMs: 10, retries: 0 })).rejects.toMatchObject({
+      kind: 'unavailable',
+      retryable: true,
+    });
+    expect(httpsMock.request).toHaveBeenCalledTimes(1);
+  });
+
+  it('网络层失败 → LlmServiceError（kind=unavailable），可重试标记与连接阶段标记保留', async () => {
+    httpsMock = new TransportMock(https, () => connectError('ECONNREFUSED'));
+    await expect(service.chat('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({
+      kind: 'unavailable',
+      retryable: true,
+      connectCode: 'ECONNREFUSED',
+    });
+  });
+
+  it('空内容、结果不是合法 JSON → LlmServiceError（kind=unavailable），可重试标记保留', async () => {
+    httpsMock = new TransportMock(https, () => okRes('   '));
+    await expect(service.chatJson('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({
+      kind: 'unavailable',
+      retryable: true,
+    });
+    httpsMock = new TransportMock(https, () => okRes('这不是 JSON'));
+    await expect(service.chatJson('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({
+      kind: 'unavailable',
+      retryable: true,
+    });
+  });
+
+  it('输出截断 → LlmTruncationError（kind=truncated）', () => {
+    expect(new LlmTruncationError('x')).toMatchObject({ kind: 'truncated', retryable: true });
+    expect(new LlmTruncationError('x')).toBeInstanceOf(LlmServiceError);
+    expect(new LlmServiceError('x').kind).toBe('unavailable');
+  });
+
+  it('传输里抛出的截断错误带 kind=truncated', async () => {
+    httpsMock = new TransportMock(https, () => truncRes());
+    await expect(service.chat('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({ kind: 'truncated' });
+    httpsMock = new TransportMock(https, () => ({ ...okRes('{"a":'), finishReason: 'length' }));
+    await expect(service.chatJson('s', 'u', 0, undefined, undefined, { retries: 0 })).rejects.toMatchObject({ kind: 'truncated' });
   });
 });

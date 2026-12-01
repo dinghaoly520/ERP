@@ -58,16 +58,38 @@ export interface LlmCallOptions {
   onUsage?: (usage: LlmUsage) => void;
 }
 
-/** HTTP 失败：429/5xx 可重试，携带 Retry-After（毫秒，已解析） */
-export class LlmHttpError extends ServiceUnavailableException {
+/** 模型服务出错的类别：失败原因按它归类，不看报错文字 */
+export type LlmErrorKind = 'http' | 'truncated' | 'not_configured' | 'unavailable';
+
+/**
+ * 模型服务出错基类（2026-11-30）：对外仍是 503 的 ServiceUnavailableException——
+ * 存量按 `instanceof ServiceUnavailableException` 判断的调用点不受影响；
+ * 多带一个 kind，供调用方按类型写「失败原因」，不必去解析报错文字。
+ * retryable / connectCode 仍由抛出点按需赋值（做法不变）。
+ */
+export class LlmServiceError extends ServiceUnavailableException {
+  constructor(
+    message: string,
+    readonly kind: LlmErrorKind = 'unavailable',
+  ) {
+    super(message);
+  }
+}
+
+/** HTTP 失败：429/5xx 可重试，携带上游状态码与 Retry-After（毫秒，已解析） */
+export class LlmHttpError extends LlmServiceError {
   readonly retryable: boolean;
   readonly retryAfterMs?: number;
+  /** 上游 HTTP 状态码（402 余额不足、400 请求被拒、429/5xx 繁忙） */
+  readonly upstreamStatus: number;
   constructor(status: number, body: string, retryAfterMs?: number) {
     super(
       `DeepSeek LLM request failed: ${status} ${body.slice(0, 200)}`,
+      'http',
     );
     this.retryable = status === 429 || status >= 500;
     this.retryAfterMs = retryAfterMs;
+    this.upstreamStatus = status;
   }
 }
 
@@ -76,8 +98,12 @@ export class LlmHttpError extends ServiceUnavailableException {
  * 类型化标记（2026-11-05）：requestOnce 的网络兜底 catch 曾把本类误包成
  * "DeepSeek LLM network error" 前缀（截断≠网络故障，排障误导）——现按类型透传。
  */
-export class LlmTruncationError extends ServiceUnavailableException {
+export class LlmTruncationError extends LlmServiceError {
   readonly retryable = true;
+
+  constructor(message: string) {
+    super(message, 'truncated');
+  }
 }
 
 /** 请求目标：base URL + API 路径解析出的协议/主机/端口/路径 */
@@ -299,8 +325,9 @@ export class LlmService {
 
   private getPrimary(): DeepSeekConfig {
     if (!this.deepseek) {
-      throw new ServiceUnavailableException(
+      throw new LlmServiceError(
         'DeepSeek LLM not configured. Set DEEPSEEK_API_KEY in .env',
+        'not_configured',
       );
     }
     return this.deepseek;
@@ -380,9 +407,9 @@ export class LlmService {
         }).then((r) => {
           // 官方已知问题：JSON 输出偶发空 content → 可重试
           if (!r.content.trim()) {
-            const e = new ServiceUnavailableException(
+            const e = new LlmServiceError(
               'AI 服务返回空内容，请稍后重试',
-            ) as ServiceUnavailableException & { retryable: boolean };
+            ) as LlmServiceError & { retryable: boolean };
             e.retryable = true;
             throw e;
           }
@@ -710,16 +737,16 @@ export class LlmService {
       // 调用方主动取消：原样上抛（不重试）
       if (p.signal?.aborted) throw err;
       if (timedOut || (err as Error)?.name === 'AbortError') {
-        const e = new ServiceUnavailableException(
+        const e = new LlmServiceError(
           `DeepSeek LLM request timed out after ${p.timeoutMs}ms`,
-        ) as ServiceUnavailableException & { retryable: boolean };
+        ) as LlmServiceError & { retryable: boolean };
         e.retryable = true;
         throw e;
       }
       // 网络层失败（fetch failed 等）
-      const e = new ServiceUnavailableException(
+      const e = new LlmServiceError(
         `DeepSeek LLM network error: ${String((err as Error)?.message ?? err).slice(0, 200)}`,
-      ) as ServiceUnavailableException & { retryable: boolean; connectCode?: string };
+      ) as LlmServiceError & { retryable: boolean; connectCode?: string };
       e.retryable = true;
       // 连接建立阶段失败打标（请求未发出）——withRetry 据此切到独立重试预算
       const code = (err as NodeJS.ErrnoException)?.code;
@@ -737,7 +764,7 @@ export class LlmService {
     cleaned = cleaned.replace(/```(?:json)?/g, '`').replace(/`/g, '').trim();
     if (!cleaned) {
       this.logger.warn('JSON parse failed: content is empty');
-      throw new ServiceUnavailableException(
+      throw new LlmServiceError(
         'LLM 返回内容为空，无法解析为 JSON，请重试或检查模型配置',
       );
     }
@@ -762,7 +789,7 @@ export class LlmService {
       this.logger.error(
         `JSON parse failed for content: ${cleaned.slice(0, 200)}...`,
       );
-      throw new ServiceUnavailableException(
+      throw new LlmServiceError(
         'LLM 返回内容无法解析为 JSON 格式，请重试或检查模型配置',
       );
     }
