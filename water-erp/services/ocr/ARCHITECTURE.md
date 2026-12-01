@@ -1,7 +1,7 @@
 # OCR 服务架构文档
 
 > 最后更新：2026-12-01
-> 适用版本：`services/ocr/` v1.3.0（`main.py:27`）
+> 适用版本：`services/ocr/` v1.3.0（`main.py:44`；文中 `文件:行号` 按 2026-12-01 的代码核对——`main.py` 833 行、`ocr_engine.py` 711 行，代码改动后行号会漂）
 > 当前引擎：`OCR_ENGINE=rapid`（RapidOCR PP-OCRv4，**CPU 模式**，GPU 自动检测未触发）
 > 变更摘要（2026-11-30，在线识别）：`/ocr` 新增**可选**的在线识别分支（`online_ocr.py`；缺省关闭，开关与参数全在 env）——扫描件 PDF 里需要识别的页先交在线端点（满档 12 路并发，回 429 降到 8 路，连续两个请求不可用转由本机识别，冷却后自动升回），没拿到文本的页由本机引擎补识别；单页图片与带 `engine=local` 的请求（API 侧知识库后台解析）恒用本机。见 §3.4、§6.1、§8.2、§12。生产启用前置项**均未验证**，列在 §8.2。
 > 变更摘要（2026-11-16）：**PM2 轨退役**——dev 托管收编 water-erp `pnpm dev` 链（`scripts/dev-supervise.sh` 守护，崩溃 5s 重启，watchdog 自杀→拉起语义保留）；procurement 项目已停用（其 :8100 OCR 与 :8003 bge-m3 宿主职责由本链接管）；`ecosystem.config.js` 删除。
@@ -87,7 +87,7 @@ procurement 项目已停用（2026-11-16）——其 PM2 全家桶（:8100 OCR /
 
 ## 3. 请求处理流程
 
-### 3.1 入口路由（`main.py:79-102`）
+### 3.1 入口路由（`main.py:245-275`）
 
 ```
 POST /ocr  {file, dpi=150, max_pages=200, page_range=None, engine=auto}
@@ -101,22 +101,22 @@ POST /ocr  {file, dpi=150, max_pages=200, page_range=None, engine=auto}
     └── 否（图片）→ _ocr_image(content)
 ```
 
-### 3.2 `_ocr_pdf()` — rapid/easy 通用路径（`main.py:248-298`）
+### 3.2 `_ocr_pdf()` — rapid/easy 通用路径（`main.py:477-528`）
 
 ```
 PDF 字节流
     │
-    ① _prepare_pdf()（main.py:169）
+    ① _prepare_pdf()（main.py:398-412）
     │     · max_pages=0 且无 page_range → 只返回页数，不解析
     │     · page_range="3-10" → fitz 截取子文档
     │
-    ② 分块渲染循环（main.py:275，块大小 OCR_CHUNK_PAGES=16）
+    ② 分块渲染循环（main.py:489-514，块大小 OCR_CHUNK_PAGES=16）
     │     for 每块 16 页：
     │        渲染 dpi=150 → PIL Image 列表
     │        _run_ocr_batch(images)  ← asyncio.Lock 串行 + executor
     │        del images  ← 立即释放像素，峰值内存 ≈ 单块
     │
-    ③ ocr_images()（ocr_engine.py:634）
+    ③ ocr_images()（ocr_engine.py:689）
     │     · _to_array()：长边 > MAX_SIDE=3000 则 LANCZOS 缩放
     │     · ThreadPoolExecutor(NUM_WORKERS=2) 逐页 recognize()
     │     · 每页 recognize 由 watchdog 计时（见 §4.3）
@@ -124,7 +124,7 @@ PDF 字节流
     ④ JSON 响应 {text, page_count, processed_pages, pages:[{page,text}], engine}（本路径的 engine 恒为 "local"）
 ```
 
-### 3.3 `_parse_pdf_opendataloader()` 路径（`main.py:186-235`）
+### 3.3 `_parse_pdf_opendataloader()` 路径（`main.py:415-464`）
 
 ```
 PDF 字节流
@@ -210,17 +210,17 @@ PDF 字节流（engine=auto、在线已启用）
 
 ## 4. v1.2.0 稳定性设计（核心变更）
 
-### 4.1 事件循环解锁 + 批次串行化（`main.py:32-55`）
+### 4.1 事件循环解锁 + 批次串行化（`main.py:46-50, 110-117`）
 
 - OCR 是 CPU 密集同步操作，全部丢进 `run_in_executor` → **`/health` 永远可响应**，可区分"在处理"（`busy=true` + `busy_seconds`）与"挂死"。
 - `asyncio.Lock` 保证同一时刻至多一个 OCR 批次：避免跨请求 OMP/GIL 争用与内存叠加（也是 OMP 死锁的诱因治理）。
 - `/health`（`main.py` 的 `health()`）恒带：`status, engine, hybrid, workers, busy`，生效配置四项 `num_workers, intra_threads, inter_threads, chunk_pages`，以及 `online`（在线识别状态段，见 §3.4 与 §12）。仅 `busy=true` 时另带 `busy_seconds` 与 `busy_detail`（如 `xxx.pdf p17-32/191`）。
 
-### 4.2 分块渲染（`main.py:34-35, 272-286`）
+### 4.2 分块渲染（`main.py:51-52, 489-514`）
 
 `OCR_CHUNK_PAGES=16`（env 可调）：渲染→OCR→释放 循环。此前整本 PDF 像素图常驻内存（191 页需数 GB），现峰值 ≈ 单块大小。进程若仍 OOM 崩溃，由 dev-supervise 守护循环 5s 拉起（PM2 `max_memory_restart` 语义随 PM2 退役移除）。
 
-### 4.3 Watchdog 挂死自愈（`ocr_engine.py:573-610`）
+### 4.3 Watchdog 挂死自愈（`ocr_engine.py:630-686`）
 
 ```
 _ocr_single()/ocr_image() 每次调用：
@@ -236,7 +236,7 @@ watchdog 守护线程（每 5s 巡检，OCR_WATCHDOG=1 默认开）：
 
 把"永久挂死需人工 kill"收敛为"≤ 阈值+5s 自愈"。设 `OCR_WATCHDOG=0` 可禁用。
 
-### 4.4 GPU 误判防护（`ocr_engine.py:57-75`）
+### 4.4 GPU 误判防护（`ocr_engine.py:100-105, 129-133`）
 
 `onnxruntime-gpu` 即使机器没有可用 CUDA 也会把 `CUDAExecutionProvider` 列进 `get_available_providers()`，运行时才在加载 `libonnxruntime_providers_cuda.so` 时报错回退（每次调用刷屏 + 变慢）。因此 GPU 判定需**同时满足三个条件**：
 
@@ -256,7 +256,7 @@ watchdog 守护线程（每 5s 巡检，OCR_WATCHDOG=1 默认开）：
 
 ## 5. 引擎实现细节
 
-### 5.1 RapidOcrEngine（`ocr_engine.py:65-99`）
+### 5.1 RapidOcrEngine（`ocr_engine.py:108-154`）
 
 ```python
 use_gpu = CUDAExecutionProvider 可用 且 config_gpu.yaml 存在 且 cudart 可找到
@@ -273,21 +273,21 @@ recognize(arr) → result 每行 r[1] 用 \n 连接
 - 模型：det `ch_PP-OCRv4_det_infer` / cls `ch_ppocr_mobile_v2.0` / rec `ch_PP-OCRv4_rec_infer`（rapidocr 包内置；`config_gpu.yaml` 中为相对路径）
 - 输入图片先缩放到 `MAX_SIDE=3000`
 
-### 5.2 EasyOcrEngine（`ocr_engine.py:104-115`）
+### 5.2 EasyOcrEngine（`ocr_engine.py:159-170`）
 
 代码保留但 **easyocr 未安装**（venv 无此包）。`.env` 设 `easy` 会在 warmup 抛 ImportError → 守护器重启循环。需要时先 `.venv/bin/pip install easyocr`。
 
-### 5.3 OpenDataLoader / hybrid（`ocr_engine.py:120-445`）
+### 5.3 OpenDataLoader / hybrid（`ocr_engine.py:175-500`）
 
 ```
-HybridServerPool（ocr_engine.py:226）
+HybridServerPool（ocr_engine.py:281）
   └── N 个 HybridServer 子进程（默认 HYBRID_WORKERS=2，端口 5002、5003）
         命令：opendataloader-pdf-hybrid --port 5002 --force-ocr
               --ocr-lang ch_sim,en --ocr-backend rapidocr
         就绪探测：轮询 /health（120s 超时）
         socks:// 代理自动改写为 socks5://（子进程 httpx 兼容）
 
-OpendataloaderPdfParser（ocr_engine.py:270）
+OpendataloaderPdfParser（ocr_engine.py:325）
   ├── parse_pdf_local()           ← docling 本地，无 OCR
   ├── parse_pdf_hybrid()          ← 单服务器
   └── parse_pdf_hybrid_parallel() ← 页数均分 → ThreadPool 提交各服务器
@@ -431,7 +431,7 @@ curl localhost:8110/health
 
 ---
 
-## 9. 扫描件判断逻辑（`main.py:238-245`、`ocr_engine.py:448-456`）
+## 9. 扫描件判断逻辑（`main.py:467-474`、`ocr_engine.py:503-511`）
 
 ```python
 def _is_scanned(pages) -> bool:
