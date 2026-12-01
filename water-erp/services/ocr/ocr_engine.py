@@ -186,10 +186,10 @@ class HybridServer:
     def _resolve_hybrid_bin(name: str) -> str:
         """Resolve hybrid binary to its absolute path, falling back to bare name.
 
-        When PM2 or a systemd unit starts uvicorn directly without the venv bin
-        on PATH, subprocess.Popen cannot find the hybrid binary. Resolve it
-        relative to the current Python interpreter (which lives in the same
-        venv bin directory)."""
+        When a systemd unit or a manually run `.venv/bin/python -m uvicorn`
+        starts uvicorn without the venv bin on PATH, subprocess.Popen cannot
+        find the hybrid binary. Resolve it relative to the current Python
+        interpreter (which lives in the same venv bin directory)."""
         bin_dir = os.path.dirname(sys.executable)
         candidate = os.path.join(bin_dir, name)
         if os.path.isfile(candidate):
