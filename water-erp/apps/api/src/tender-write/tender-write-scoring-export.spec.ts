@@ -67,3 +67,55 @@ describe('TenderWriteService 评分导出链', () => {
     expect(rows[0].note).toBe('/');
   });
 });
+
+/** exportDocument 的 PMI 覆写接线（2026-12-01 裁量 B）：覆写收口到四评分必填类型——
+ *  非四类型（竞价）即使携带 pmiProjectId 也不查 BP、不覆写 answers.scoringItems。 */
+describe('TenderWriteService exportDocument PMI 覆写接线', () => {
+  const build = (prisma: Record<string, any>) =>
+    new TenderWriteService({} as any, {} as any, prisma as any);
+
+  const authoritativeRows = [
+    { category: 'PRICE', name: '价格部分', maxScore: '40', scoringCriteria: '价格公式', evidenceHint: null,
+      points: [{ name: '价格分', fullScore: '40', evidenceHint: null, objective: true, seq: 0 }] },
+    { category: 'TECHNICAL', name: '技术方案', maxScore: '60', scoringCriteria: '细则', evidenceHint: null,
+      points: [{ name: '施工组织', fullScore: '60', evidenceHint: null, objective: true, seq: 0 }] },
+  ];
+  const prismaWithBp = () => ({
+    user: { findUnique: jest.fn().mockResolvedValue(null) },
+    company: { findUnique: jest.fn().mockResolvedValue(null) },
+    bidProject: { findFirst: jest.fn().mockResolvedValue({ id: 'bp1' }) },
+    bidScoreItem: { findMany: jest.fn().mockResolvedValue(authoritativeRows) },
+  });
+  // 够过真模板渲染的最小答案集（占位符缺省留空，不抛）
+  const base = {
+    projectName: '测试项目', coverDate: '2026-06-02', projectOverview: '概况', procurementContent: '内容',
+    maxPrice: '1000', qualificationRequirements: '资质', consortiumForm: '', consortiumFormType: 'reject',
+    documentPrice: '0', responseSubmissionTime: '2026-06-04', contactName: '张三', contactPhone: '13800000000',
+    contactEmail: 'a@b.c', responseDepositType: 'none', responseDepositAmount: '', responseDepositForm: 'cash',
+    responseDepositBankInfo: '', responseDepositOtherForm: '', responseDepositOtherRequirement: '/',
+    responseDepositOtherRequirementType: 'none', responseDepositNonRefundType: 'none', responseDepositNonRefundContent: '',
+    performanceDepositType: 'none', performanceDepositAmount: '', performanceDepositForm: 'cash', performanceDepositOtherForm: '',
+    evaluationMethod: '综合评分法', contractSubcontracting: '', contractSubcontractingType: 'none', siteSurvey: '/',
+    siteSurveyType: 'none', copyCount: '4', evaluationCommitteeCount: '5', businessRequirements: '商务', technicalRequirements: '技术',
+    submissionRequirements: '', submissionRequirementsType: 'none', quotationLetterType: 'table', quotationLetter: '',
+  } as Record<string, unknown>;
+
+  it('四类型（询比）携 pmiProjectId：查 BP、覆写草稿、过三闸出 docx', async () => {
+    const prisma = prismaWithBp();
+    const answers = { ...base, scoringItems: [] }; // 草稿为空：无覆写必被闸拦
+    const r = await build(prisma).exportDocument({ documentType: 'INQUIRY_PURCHASE', answers, pmiProjectId: 'pmi-1', round: 3 } as never);
+    expect(prisma.bidProject.findFirst).toHaveBeenCalledTimes(1);
+    expect((answers.scoringItems as Array<Record<string, unknown>>).map((it) => it.name)).toEqual(['价格部分', '技术方案']);
+    expect(r.format).toBe('docx');
+  });
+
+  it('非四类型（竞价）携 pmiProjectId：不查 BP、answers.scoringItems 原样', async () => {
+    const prisma = prismaWithBp();
+    const draft = [{ factor: '价格', score: '100', criteria: 'x', note: '/' }];
+    const answers = { ...base, scoringItems: draft };
+    await build(prisma).exportDocument({ documentType: 'INTERNAL_BIDDING', answers, pmiProjectId: 'pmi-1', round: 1 } as never);
+    expect(prisma.bidProject.findFirst).not.toHaveBeenCalled();
+    expect(prisma.bidScoreItem.findMany).not.toHaveBeenCalled();
+    expect(answers.scoringItems).toBe(draft);
+  });
+});

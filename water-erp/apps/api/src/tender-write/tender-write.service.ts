@@ -249,20 +249,15 @@ export class TenderWriteService {
   }
 
   async exportDocument(dto: ExportTenderWriteDto, user?: { sub?: string }) {
-    // 评分标准一体化（2026-12-01）：PMI 权威优先——弹窗导出携带 pmiProjectId 时解析 BP
-    // 读 BidScoreItem 覆写 answers.scoringItems（后续模板提取同源）；解析不到回退草稿。
-    const pmiRound = dto.round ?? 1;
-    if (dto.pmiProjectId) {
-      const authoritative = await this.tryLoadScoringSnapshotFromPmi(dto.pmiProjectId, pmiRound);
-      if (authoritative) {
-        (dto.answers as Record<string, unknown>).scoringItems = authoritative.items;
-      }
-    }
-
-    // 询比 v2（2026-10-29 裁定「导出前拦截」）：评审方法固定综合评分法，评分标准为
-    // 法定必备内容。2026-11-24 用户裁定扩面：邀请招标/公开招标/谈判采购同口径。
-    // 2026-12-01 一体化：闸门由「有效行非空」升级为快照三闸（未填 / 打分类满分合计≠100 /
-    // 得分点未配满 / 通过性满分非 0 均拦），与评分标准编制页同校验同文案。
+    // 四评分必填类型（评审方法固定综合评分法）：询比 v2 2026-10-29 裁定「导出前拦截」，
+    // 2026-11-24 用户裁定扩面邀请招标/公开招标/谈判采购。
+    // 2026-12-01 一体化：
+    // ① PMI 权威优先——弹窗导出携带 pmiProjectId 时解析 BP 读 BidScoreItem 覆写
+    //    answers.scoringItems（后续模板提取同源）；解析不到回退草稿快照。
+    //    仅四类型生效（同日裁量 B 收口）：竞价等非综合评分法文件即使携带 pmiProjectId
+    //    也不查 BP、不覆写——其评分表对空快照保持原样。
+    // ② 闸门由「有效行非空」升级为快照三闸（未填 / 打分类满分合计≠100 / 得分点未配满 /
+    //    通过性满分非 0 均拦），与评分标准编制页同校验同文案。
     // 前端 /tender-write、项目管理内嵌导出与审查流三处均有同口径闸门与友好提示，
     // 此处为兜底（API 直调 / 审查链路漏改时也拦得住），防止不完整的法定文件流出。
     if (
@@ -271,6 +266,12 @@ export class TenderWriteService {
       dto.documentType === 'PUBLIC_BIDDING' ||
       dto.documentType === 'COMPETITIVE_NEGOTIATION'
     ) {
+      if (dto.pmiProjectId) {
+        const authoritative = await this.tryLoadScoringSnapshotFromPmi(dto.pmiProjectId, dto.round ?? 1);
+        if (authoritative) {
+          (dto.answers as Record<string, unknown>).scoringItems = authoritative.items;
+        }
+      }
       this.assertExportScoringReady(this.resolveDraftScoringSnapshot(dto.answers as Record<string, unknown>));
     }
 
