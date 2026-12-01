@@ -40,8 +40,10 @@ export interface ScoreItemInput {
   category: ScoreCategory;
   name: string;
   maxScore: number;
-  scoringCriteria?: string;
-  evidenceHint?: string;
+  /** null = 显式清空：live 端 DTO 的 @EmptyAsUndefined 把空串归一为 undefined（=不修改），
+   *  用户清空输入框必须送 null 才真正落库清除；local 直接透传 null 同样覆盖为空 */
+  scoringCriteria?: string | null;
+  evidenceHint?: string | null;
 }
 
 /** local 模式得分点写操作（一体化 spec Task 7）：签名对齐 bid API 的 create/update/deleteScorePoint
@@ -128,6 +130,8 @@ export interface ScoreStandardController {
   resolveSourceForItem(): Promise<{ attachmentId: string; fileName: string } | null>;
   /** AI 生成结果采纳（预览确认后调用，一体化 spec §5）：与现有评分项同名的跳过，其余逐项写入 */
   applyAiSnapshot(snapshot: ScoringStandardSnapshot): Promise<{ created: number; skipped: string[] }>;
+  /** 模板库 local 应用（Task 11）：快照同名跳过合入草稿；live 恒 undefined（走 bid API 应用） */
+  applySnapshotAdditive?(snapshot: ScoringStandardSnapshot): Promise<{ created: number; skipped: string[] }>;
   /** local 模式得分点写操作；live 恒 undefined（展开行走 bid API） */
   localPointOps?: LocalPointOps;
 }
@@ -581,6 +585,21 @@ export function useLocalScoreStandard(opts: {
     },
   };
 
+  /** 快照同名跳过合入草稿（Task 11）：AI 采纳与模板库 local 应用两入口同一语义，
+   *  镜像 live 端 applyScoreTemplateById / applyAiSnapshot 的合并规则。 */
+  const applySnapshotAdditive = async (snapshot: ScoringStandardSnapshot): Promise<{ created: number; skipped: string[] }> => {
+    const existing = new Set(items.map((it) => it.name.trim()));
+    const accepted: ScoringSnapshotItem[] = [];
+    const skipped: string[] = [];
+    for (const it of snapshot.items) {
+      if (existing.has(it.name.trim())) { skipped.push(it.name); continue; }
+      existing.add(it.name.trim());
+      accepted.push(it);
+    }
+    if (accepted.length) commit([...items, ...snapshotToViewItems({ items: accepted })]);
+    return { created: accepted.length, skipped };
+  };
+
   return {
     bpId: null,
     stage: '',
@@ -650,18 +669,8 @@ export function useLocalScoreStandard(opts: {
     closeSourcePicker: () => {},
     pickSource: () => {},
     resolveSourceForItem: async () => null,
-    applyAiSnapshot: async (snapshot) => {
-      const existing = new Set(items.map((it) => it.name.trim()));
-      const accepted: ScoringSnapshotItem[] = [];
-      const skipped: string[] = [];
-      for (const it of snapshot.items) {
-        if (existing.has(it.name.trim())) { skipped.push(it.name); continue; }
-        existing.add(it.name.trim());
-        accepted.push(it);
-      }
-      if (accepted.length) commit([...items, ...snapshotToViewItems({ items: accepted })]);
-      return { created: accepted.length, skipped };
-    },
+    applyAiSnapshot: applySnapshotAdditive,
+    applySnapshotAdditive,
     localPointOps,
   };
 }

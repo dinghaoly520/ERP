@@ -17,8 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { CATEGORY_COLOR, CATEGORY_LABEL, STAGE_LABEL, isPassFailCategory, type ScoringStandardSnapshot } from '@water-erp/shared';
-import { type BidProjectRef, type BidScoreItem, type ScoreCategory } from '@/lib/api/bid';
+import { CATEGORY_COLOR, CATEGORY_LABEL, STAGE_LABEL, coerceScoringSnapshot, isPassFailCategory, type ScoringStandardSnapshot } from '@water-erp/shared';
+import { type BidProjectRef, type BidScoreItem, type ScoreCategory, type ScoreTemplateRef } from '@/lib/api/bid';
 import { generateScoringStandard } from '@/lib/api/scoring-standard';
 import type { ProjectManagementAttachment, ProjectManagementItem } from '@/lib/types/project-management';
 import { userFacingMessage } from '@water-erp/client';
@@ -35,6 +35,16 @@ import { ZERO_MAX_SCORE_MSG, useLiveScoreStandard, useLocalScoreStandard, type S
 
 const CATEGORY_OPTIONS: ScoreCategory[] = ['QUALIFICATION', 'RESPONSIVE', 'BUSINESS', 'TECHNICAL', 'PRICE'];
 const inputCls = 'workbench-input';
+
+/** 新增/编辑行共用表单态（Task 11：补项级评分细则与评审要点两字段） */
+type ItemFormDraft = {
+  category: ScoreCategory;
+  name: string;
+  maxScore: number;
+  scoringCriteria: string;
+  evidenceHint: string;
+};
+const emptyItemDraft = (): ItemFormDraft => ({ category: 'TECHNICAL', name: '', maxScore: 0, scoringCriteria: '', evidenceHint: '' });
 
 /** AI 结构化生成的入参上下文（一体化 spec §5；形状即 generateScoringStandard 载荷）。
  *  documentType 由挂载方保证落在后端四评分必填类型内（视图不判类型）；不传即不显示「AI 生成标准」入口。 */
@@ -146,9 +156,9 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
     pickedSource, scoredTotal, passFailCount, sumOk, pointsIncompleteCount, gateWarnText, staleExportHint,
   } = c;
   const [showAdd, setShowAdd] = useState(false);
-  const [draft, setDraft] = useState<{ category: ScoreCategory; name: string; maxScore: number }>({ category: 'TECHNICAL', name: '', maxScore: 0 });
+  const [draft, setDraft] = useState<ItemFormDraft>(emptyItemDraft());
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState<{ category: ScoreCategory; name: string; maxScore: number }>({ category: 'TECHNICAL', name: '', maxScore: 0 });
+  const [editDraft, setEditDraft] = useState<ItemFormDraft>(emptyItemDraft());
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [showSaveTpl, setShowSaveTpl] = useState(false);
@@ -175,15 +185,27 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
       toast.error(ZERO_MAX_SCORE_MSG(draft.name.trim()));
       return;
     }
-    if (await c.createItem({ category: draft.category, name: draft.name.trim(), maxScore: isPassFailCategory(draft.category) ? 0 : Number(draft.maxScore) })) {
-      setDraft({ category: 'TECHNICAL', name: '', maxScore: 0 });
+    if (await c.createItem({
+      category: draft.category,
+      name: draft.name.trim(),
+      maxScore: isPassFailCategory(draft.category) ? 0 : Number(draft.maxScore),
+      scoringCriteria: draft.scoringCriteria.trim() || null,
+      evidenceHint: draft.evidenceHint.trim() || null,
+    })) {
+      setDraft(emptyItemDraft());
       setShowAdd(false);
     }
   };
 
   const startEdit = (it: BidScoreItem) => {
     setEditingId(it.id);
-    setEditDraft({ category: it.category, name: it.name, maxScore: Number(it.maxScore) });
+    setEditDraft({
+      category: it.category,
+      name: it.name,
+      maxScore: Number(it.maxScore),
+      scoringCriteria: it.scoringCriteria ?? '',
+      evidenceHint: it.evidenceHint ?? '',
+    });
   };
 
   const handleSaveEdit = async (id: string) => {
@@ -196,7 +218,15 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
       toast.error(ZERO_MAX_SCORE_MSG(editDraft.name.trim()));
       return;
     }
-    if (await c.saveItemEdit(id, { category: editDraft.category, name: editDraft.name.trim(), maxScore: isPassFailCategory(editDraft.category) ? 0 : Number(editDraft.maxScore) })) {
+    if (await c.saveItemEdit(id, {
+      category: editDraft.category,
+      name: editDraft.name.trim(),
+      maxScore: isPassFailCategory(editDraft.category) ? 0 : Number(editDraft.maxScore),
+      // 清空语义=送 null：空串会被 live 端 @EmptyAsUndefined 归一为 undefined（=不修改），
+      // 用户清空输入框须落 null 才真正清除（local 透传 null 同样覆盖为空）
+      scoringCriteria: editDraft.scoringCriteria.trim() || null,
+      evidenceHint: editDraft.evidenceHint.trim() || null,
+    })) {
       setEditingId(null);
     }
   };
@@ -234,6 +264,21 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
     }
   };
 
+  /** 模板库 local 应用（Task 11）：模板载荷经 shared 归一后同名跳过合入草稿——
+   *  语义镜像后端 applyScoreTemplateById 的合并规则（不覆盖、不删除已有项） */
+  const handleApplyTemplateLocal = async (tpl: ScoreTemplateRef) => {
+    const snapshot = coerceScoringSnapshot(tpl.payload);
+    if (!snapshot) {
+      toast.error('模板内容为空或无法读取，请更换模板');
+      return;
+    }
+    const res = await c.applySnapshotAdditive?.(snapshot);
+    if (!res) return;
+    toast.success(res.skipped.length
+      ? `已应用模板「${tpl.name}」（新增 ${res.created} 项，同名跳过 ${res.skipped.length} 项）`
+      : `已应用模板「${tpl.name}」（新增 ${res.created} 项）`);
+  };
+
   const CategoryBadge = ({ category }: { category: string }) => {
     const color = CATEGORY_COLOR[category] || '#94a3b8';
     return (
@@ -246,22 +291,57 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
     );
   };
 
+  /** 编辑/新增行的第二行：项级「评分细则 / 评审要点」录入（Task 11 手工路径）。
+   *  打分项细则同时是 docx 评分标准列的说明来源（无细则时该列仅剩得分点行）。 */
+  const renderCriteriaRow = (d: ItemFormDraft, patch: (p: Partial<ItemFormDraft>) => void) => (
+    <tr className="bg-[oklch(0.985_0.003_265)]">
+      <td colSpan={5} className="px-4 pb-4 pt-0">
+        <div className="flex items-start gap-3">
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <span className="shrink-0 pt-2 text-xs font-semibold text-[var(--muted-foreground)]">评分细则</span>
+            <textarea
+              rows={2}
+              placeholder="如：技术参数完全响应得满分，一般偏离一项扣2分"
+              value={d.scoringCriteria}
+              onChange={(e) => patch({ scoringCriteria: e.target.value })}
+              className={`${inputCls} min-h-[64px] w-full resize-none !py-2 leading-relaxed`}
+            />
+          </div>
+          <div className="flex w-[320px] shrink-0 items-start gap-2">
+            <span className="shrink-0 pt-2 text-xs font-semibold text-[var(--muted-foreground)]">评审要点</span>
+            <input
+              type="text"
+              placeholder="评审依据/证明材料要求，可留空"
+              value={d.evidenceHint}
+              onChange={(e) => patch({ evidenceHint: e.target.value })}
+              className={`${inputCls} w-full`}
+            />
+          </div>
+        </div>
+      </td>
+    </tr>
+  );
+
   // AI 生成入口三条件：挂载方给了 aiContext、未锁定、且有可写入的载体——live 须 BP 已载入（载入中/失败
   // 时 applyAiSnapshot 对 null bpId 直接空返，按钮与空态提示一并收起，防「生成成功却零写入」的假成功）、
   // local 走 localPointOps。工具行按钮与空态文案同读此值。
   const aiEntryReady = !!aiContext && !locked && (!!bpId || !!c.localPointOps);
+  // 模板库「应用」入口（Task 11 local 侧）：live 走 bid API 须 BP，local 走 onApplyLocal 合入草稿——
+  // 与 aiEntryReady 同口径；「存为模板」仍绑定 BidProject（快照走 bid API）恒 bpId only。
+  const tplEntryReady = !!bpId || !!c.localPointOps;
 
   const toolbar = (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       {/* 左侧：模板与提取（viewOnly 全隐藏——应用模板是写操作，存为模板对纯查看属噪音） */}
       <div className="flex flex-wrap items-center gap-2">
-        {/* 模板库两入口绑定 BidProject（存/应用均走 bid API）——local 无 BP 不挂载弹窗，按钮同步不出现 */}
+        {/* 「存为模板」绑定 BidProject（快照走 bid API）——local 无 BP 不出现；
+            「应用模板」live 走 bid API、local 走草稿合入（Task 11），两形态都可用 */}
         {!viewOnly && !!bpId && items.length > 0 && (
           <button onClick={() => setShowSaveTpl(true)} className="neu-btn-xs gap-1.5">
             <Save size={13} />存为模板
           </button>
         )}
-        {!viewOnly && !!bpId && (
+        {!viewOnly && tplEntryReady && (
           <button onClick={() => setShowLib(true)} className="neu-btn-xs gap-1.5">
             <FileSpreadsheet size={13} />应用模板
           </button>
@@ -324,7 +404,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
         )}
         {!locked ? (
           <>
-            <button onClick={() => { setShowAdd(true); setDraft({ category: 'TECHNICAL', name: '', maxScore: 0 }); }} className="neu-btn-soft gap-1.5">
+            <button onClick={() => { setShowAdd(true); setDraft(emptyItemDraft()); }} className="neu-btn-soft gap-1.5">
               <Plus size={14} />新增评分项
             </button>
             {validatedAt ? (
@@ -374,8 +454,8 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
             <p className="text-sm text-[var(--muted-foreground)]/70">该项目尚未编制评分标准。</p>
             <p className="mt-1 text-xs text-[var(--muted-foreground)]/50">
               评分项是评标的前置条件——无评分项则专家无法打分。
-              {/* 模板库绑定 BidProject；local 无 BP 时只留手动/AI 两条路 */}
-              {bpId ? '请点击「应用模板」选用标准模板，或手动新增。' : '请手动新增评分项。'}
+              {/* 模板库应用入口 live/local 均可用（Task 11）；两者皆无载体时只剩手动 */}
+              {tplEntryReady ? '请点击「应用模板」选用标准模板，或手动新增。' : '请手动新增评分项。'}
               {aiEntryReady ? '也可点击上方「AI 生成标准」按项目信息自动产出。' : ''}
             </p>
           </div>
@@ -456,6 +536,15 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                                   </span>
                                 );
                               })()}
+                            {/* 项级评分细则（Task 11）：单行截断 muted 小字，悬停看全文；无则不加行 */}
+                            {it.scoringCriteria && (
+                              <span
+                                className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]/70"
+                                title={it.scoringCriteria}
+                              >
+                                细则：{it.scoringCriteria}
+                              </span>
+                            )}
                           </div>
                         )}
                       </td>
@@ -505,6 +594,9 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                         </div>
                       </td>
                     </tr>
+                    {/* 编辑行第二行：项级评分细则/评审要点（Task 11） */}
+                    {isEdit &&
+                      renderCriteriaRow(editDraft, (p) => setEditDraft((d) => ({ ...d, ...p })))}
                     {/* 展开行得分点面板：live 需已关联 BP，local 由 localPointOps 提供写路径（二者其一才挂载） */}
                     {open && !isEdit && (!!bpId || !!c.localPointOps) && (
                       <tr className="bg-[oklch(0.985_0.003_265)]">
@@ -526,8 +618,9 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                 );
               })}
 
-              {/* ── Add row ── */}
+              {/* ── Add row（两行式：主行 + 细则行，Task 11）── */}
               {showAdd && (
+                <>
                 <tr className="border-t-2 border-[oklch(0.5_0.16_258_/_0.15)]">
                   <td className="px-2 py-3"></td>
                   <td className="px-4 py-3">
@@ -577,6 +670,8 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                     </div>
                   </td>
                 </tr>
+                {renderCriteriaRow(draft, (p) => setDraft((d) => ({ ...d, ...p })))}
+                </>
               )}
             </tbody>
           </table>
@@ -672,15 +767,18 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
           projectCategory={tplDims.projectCategory}
         />
       )}
-      {bpId && (
+      {/* 模板库：live 绑定 BP 走 bid API；local（全局台草稿）无 BP——标准模板/删除隐藏，
+          「应用」经 onApplyLocal 用模板载荷合入草稿（Task 11 local 侧） */}
+      {(bpId || c.localPointOps) && (
         <TemplateLibraryDialog
           open={showLib}
           onClose={() => setShowLib(false)}
-          projectId={bpId}
+          projectId={bpId ?? undefined}
           locked={locked}
-          procurementMethod={tplDims.procurementMethod}
-          projectCategory={tplDims.projectCategory}
+          procurementMethod={bpId ? tplDims.procurementMethod : undefined}
+          projectCategory={bpId ? tplDims.projectCategory : undefined}
           onChanged={c.applyTemplateResult}
+          onApplyLocal={c.localPointOps ? handleApplyTemplateLocal : undefined}
         />
       )}
       {bulkGroups && bpId && (

@@ -448,6 +448,8 @@ export class BidScoreStandardService {
         category: it.category,
         name: it.name,
         maxScore: Number(it.maxScore),
+        scoringCriteria: it.scoringCriteria,
+        evidenceHint: it.evidenceHint,
         points: it.points.map((p) => ({
           name: p.name,
           fullScore: Number(p.fullScore),
@@ -489,6 +491,9 @@ export class BidScoreStandardService {
       select: {
         id: true, name: true, createdById: true, createdByName: true, createdAt: true,
         procurementMethod: true, projectCategory: true,
+        // Task 11：列表连带载荷（模板 JSON 很小）——local 草稿侧应用模板直接用 payload 合入，
+        // 免去逐模板取详情的端点
+        payload: true,
       },
     });
   }
@@ -509,6 +514,8 @@ export class BidScoreStandardService {
         category: ScoreCategory;
         name: string;
         maxScore: number;
+        scoringCriteria?: string | null;
+        evidenceHint?: string | null;
         points?: Array<{ name: string; fullScore: number; evidenceHint?: string | null; objective?: boolean }>;
       }>;
     };
@@ -525,7 +532,12 @@ export class BidScoreStandardService {
 
       for (const it of toCreate) {
         const item = await tx.bidScoreItem.create({
-          data: { projectId, category: it.category, name: it.name, maxScore: it.maxScore },
+          data: {
+            projectId, category: it.category, name: it.name, maxScore: it.maxScore,
+            // Task 11：模板载荷的项级细则/要点随行落库（此前静默丢弃）
+            scoringCriteria: it.scoringCriteria ?? null,
+            evidenceHint: it.evidenceHint ?? null,
+          },
         });
         if (it.points && it.points.length > 0) {
           await tx.bidScorePoint.createMany({

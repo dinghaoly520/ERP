@@ -152,8 +152,8 @@ export function createScoreItem(
     category: ScoreCategory;
     name: string;
     maxScore: number;
-    scoringCriteria?: string;
-    evidenceHint?: string;
+    scoringCriteria?: string | null;
+    evidenceHint?: string | null;
   },
 ) {
   return api.post<BidScoreItem>(`/bid/projects/${bidProjectId}/score-items`, data);
@@ -166,8 +166,9 @@ export function updateScoreItem(
     category?: ScoreCategory;
     name?: string;
     maxScore?: number;
-    scoringCriteria?: string;
-    evidenceHint?: string;
+    /** null = 清空（空串会被后端 @EmptyAsUndefined 归一为「不修改」） */
+    scoringCriteria?: string | null;
+    evidenceHint?: string | null;
   },
 ) {
   return api.patch<BidScoreItem>(`/bid/projects/${bidProjectId}/score-items/${itemId}`, data);
@@ -307,6 +308,18 @@ export interface ScoreTemplateRef {
   /** A-147 维度快照：保存时服务端自动从项目取；null = 通用模板（任何方式/类型可用） */
   procurementMethod?: string | null;
   projectCategory?: string | null;
+  /** 整套模板载荷（Task 11 起列表随行返回）：local 草稿侧应用模板直接以 payload 合入，
+   *  形状即保存侧快照（scoringCriteria/evidenceHint 为项级细则/要点） */
+  payload?: {
+    items: Array<{
+      category: string;
+      name: string;
+      maxScore: number;
+      scoringCriteria?: string;
+      evidenceHint?: string;
+      points?: Array<{ name: string; fullScore: number; evidenceHint?: string; objective?: boolean }>;
+    }>;
+  };
 }
 
 /** 列出模板（自己 + 公共）；传维度时后端放行「通用(null) + 精确匹配」，空参省略 */
