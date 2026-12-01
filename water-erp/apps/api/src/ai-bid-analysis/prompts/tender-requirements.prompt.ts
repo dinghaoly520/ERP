@@ -121,25 +121,3 @@ export const TENDER_REQUIREMENTS_PROMPT_VERSION = promptVersion('single', TENDER
 
 /** 分块提示词的版本（随分析结果留档，用 aiProvenance 记） */
 export const TENDER_REQUIREMENTS_CHUNK_PROMPT_VERSION = promptVersion('chunked', TENDER_REQUIREMENTS_CHUNK_PROMPT);
-
-export const REQUIREMENT_VALIDATION_PROMPT = `你是一个招标文件审核专家。请审查以下已提取的招标条款清单，判断每条是否属于「可供专家逐条核对投标响应的评审条款」。
-
-## 条款清单
-{{ITEMS}}
-
-## 剔除规则（仅剔除以下类型，不得扩大范围）
-1. **跨章节引用**：仅表述"满足第X章要求"或"详见合同附件"，无具体内容
-2. **法律兜底**：纯法律法规兜底描述，如"法律、行政法规规定的其他条件"，无具体门槛
-3. **流程说明**：描述文件提交方式、密封要求、开标流程等非评审条款
-4. **空/过短**：content 少于 5 个汉字
-
-## 保护规则（以下类型绝不剔除）
-- ★实质性条款（isStarred=true）：绝不剔除
-- 含量化阈值（如"≥95%""近5年""至少2项""500万以上"）：绝不剔除
-- 含具体期限（如"2026年4月10日前""合同签订后15日"）：绝不剔除
-- 含具体资质/证书名称：绝不剔除
-
-## 输出格式
-{ "keep": ["id1","id2",...] }  // 仅列出**保留**的条目 id（其余剔除）
-
-逐条判断，宁留勿删。`;

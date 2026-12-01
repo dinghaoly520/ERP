@@ -253,6 +253,7 @@ export class TenderExtractorService {
     taskId?: string,
     onUsage?: (usage: LlmUsage) => void,
   ): Promise<ChunkedExtractionResult> {
+    const startedAt = Date.now();
     const chunks = planTenderChunks(pages);
     const clarifications = clarificationsText?.trim()
       ? `\n\n=== 澄清答疑 ===\n${clarificationsText.trim()}`
@@ -318,7 +319,9 @@ export class TenderExtractorService {
         merged.requirements.qualificationRequirements.length +
         merged.requirements.technicalRequirements.length +
         merged.requirements.commercialRequirements.length
-      } 条（跨块去重 ${merged.exactDuplicates}、半句并入 ${merged.containedMerged}）`,
+      } 条（跨块去重 ${merged.exactDuplicates}、半句并入 ${merged.containedMerged}），用时 ${
+        Date.now() - startedAt
+      } ms`,
     );
     return {
       requirements: merged.requirements,

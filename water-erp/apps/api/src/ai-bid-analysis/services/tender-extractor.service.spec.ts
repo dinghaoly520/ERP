@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { TenderExtractorService } from './tender-extractor.service';
 import { stableReqId } from '../utils/requirement-id';
 import { LlmService, LlmUsage } from '../../local-ai/llm.service';
@@ -418,5 +419,24 @@ describe('tender-requirements prompts', () => {
     expect(TENDER_REQUIREMENTS_PROMPT_VERSION).toMatch(/^[a-z]+-[0-9a-f]{8}$/);
     expect(TENDER_REQUIREMENTS_CHUNK_PROMPT_VERSION).toMatch(/^[a-z]+-[0-9a-f]{8}$/);
     expect(TENDER_REQUIREMENTS_PROMPT_VERSION).not.toBe(TENDER_REQUIREMENTS_CHUNK_PROMPT_VERSION);
+  });
+});
+
+// ───────── 分块提取的汇总日志（部署后第一个项目靠这一行确认新管线在跑） ─────────
+describe('extractChunked 汇总日志', () => {
+  it('完成时打一行：页数、块数、条款数、去重与并入条数、用时', async () => {
+    const { svc } = stubLLM(() => ({}));
+    const lines: string[] = [];
+    const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    });
+    try {
+      await svc.extractChunked(pagesOf(500), null, 'task-1');
+    } finally {
+      logSpy.mockRestore();
+    }
+    const summary = lines.filter((line) => line.includes('招标条款分块提取完成'));
+    expect(summary).toHaveLength(1);
+    expect(summary[0]).toMatch(/^招标条款分块提取完成：500 页 \/ \d+ 块；条款 \d+ 条（跨块去重 \d+、半句并入 \d+），用时 \d+ ms$/);
   });
 });
