@@ -360,7 +360,7 @@ class OpendataloaderPdfParser:
 
     def _parallel_ocr(self, content: bytes, total_pages: int) -> Tuple[str, List[Dict]]:
         """Distribute pages across multiple hybrid servers."""
-        import fitz  # PyMuPDF
+        import pymupdf as fitz  # PyMuPDF：新导入名，同 main.py（旧名 import fitz 会打一行弃用警告）
 
         num_workers = len(self._server_ports)
         pages_per_worker = math.ceil(total_pages / num_workers)

@@ -189,8 +189,9 @@ export class HealthAggregateService {
         ocr: {
           ok: replicas.some((r) => r.ok), upCount: replicas.filter((r) => r.ok).length,
           total: replicas.length, replicas,
-          // 在线档位透传（2026-11-30）：取第一个 ok 且带 online 段的副本——与卡片探活
-          // find((r) => r.ok) 同一副本，状态行与延迟徽标说同一个副本
+          // 在线档位透传（2026-11-30）：取第一个 ok 且带 online 段的副本。卡片延迟徽标取的是第一个
+          // ok 的副本（admin/health/page.tsx）——副本都是带 online 段的新版服务时二者是同一个；
+          // 新旧混布、排在前面的 ok 副本不带 online 段时，状态行说的是后面那个副本
           online: replicas.find((r) => r.ok && r.online)?.online,
         },
       },

@@ -18,12 +18,12 @@
 │                    FastAPI + uvicorn (单 worker)                       │
 ├────────────────────────────────────────────────────────────────────────┤
 │                                                                        │
-│  POST /ocr                                 GET /health                 │
-│    {file, dpi=150, max_pages=200,           {status, engine, hybrid,   │
-│     page_range=None, engine=auto}            workers, busy,            │
-│    │                                         busy_seconds, detail,     │
-│    │                                         online}                   │
-│    │                                                                   │
+│  POST /ocr                                     GET /health             │
+│    {file, dpi=150, max_pages=200,   {status, engine, hybrid,           │
+│     page_range=None, engine=auto}   workers, busy, num_workers,        │
+│    │                                intra_threads, inter_threads,      │
+│    │                                chunk_pages, online}               │
+│    │                                (busy_seconds, busy_detail if busy)│
 │    ├── PDF? ── engine=rapid ──── _ocr_pdf()                            │
 │    │            │  engine=auto 且在线识别已启用 → _ocr_pdf_online()    │
 │    │            │  （rapid / easy 同此；缺省未启用，见 3.4）           │
@@ -214,7 +214,7 @@ PDF 字节流（engine=auto、在线已启用）
 
 - OCR 是 CPU 密集同步操作，全部丢进 `run_in_executor` → **`/health` 永远可响应**，可区分"在处理"（`busy=true` + `busy_seconds`）与"挂死"。
 - `asyncio.Lock` 保证同一时刻至多一个 OCR 批次：避免跨请求 OMP/GIL 争用与内存叠加（也是 OMP 死锁的诱因治理）。
-- `/health`（`main.py:58-76`）返回：`status, engine, hybrid, workers, busy, busy_seconds, busy_detail`（如 `xxx.pdf p17-32/191`）、`online`（在线识别状态段，见 §3.4 与 §12）。
+- `/health`（`main.py` 的 `health()`）恒带：`status, engine, hybrid, workers, busy`，生效配置四项 `num_workers, intra_threads, inter_threads, chunk_pages`，以及 `online`（在线识别状态段，见 §3.4 与 §12）。仅 `busy=true` 时另带 `busy_seconds` 与 `busy_detail`（如 `xxx.pdf p17-32/191`）。
 
 ### 4.2 分块渲染（`main.py:34-35, 272-286`）
 
@@ -369,7 +369,7 @@ GLM-OCR vLLM（原 :8101，~2.2GB）已下线，相关 vLLM 环境适配补丁�
 | `ocr_engine.py` | 引擎工厂 + watchdog + hybrid pool + opendataloader 解析 |
 | `online_ocr.py` | 在线识别端点客户端（`/v1/tools/ocr` 直连、分片、按档位并发）与降级状态机 `DegradeState`；复读页补救链 `remediate_length_page`。依赖 `httpx`（两份 requirements 均已列） |
 | `config_gpu.yaml` | RapidOCR CUDA 配置（GPU 模式自动启用） |
-| `start.sh` | 开发启动：建 `.env`/`.venv` → uvicorn :8110（`pnpm dev:ocr`，经 dev-supervise 守护） |
+| `start.sh` | 启动脚本：建 `.env`/`.venv`（`requirements.txt` 更新即重建）→ uvicorn :8110（`--workers 1`，不带 `--reload`）。平时不直接跑——常驻由 `scripts/services-up.sh ocr`（即 `pnpm dev:ocr`）拉起的守护器逐轮调用；端口/地址可用 `OCR_PORT`/`OCR_HOST` 改 |
 | `requirements.txt` | Python 依赖（PyMuPDF 为 PDF 渲染器；pdf2image 已移除） |
 | `patches/hybrid_server_rapidocr.patch` | venv 内 opendataloader 补丁的留档，升级后重放 |
 | `test_main.py` | 单元测试（max_pages=0 只返回页数） |
@@ -381,18 +381,30 @@ GLM-OCR vLLM（原 :8101，~2.2GB）已下线，相关 vLLM 环境适配补丁�
 ### 8.2 启动方式
 
 ```bash
-# 开发（根 package.json；端口可参数化 OCR_PORT/OCR_HOST，与常驻实例并存验证用）
-pnpm dev:ocr        # → bash services/ocr/start.sh
-                     #   首次自动建 venv（.venv/.ready 标记）、.env；
-                     #   requirements.txt 变更后自动重建 venv
+# 本机常驻（dev 与日常都走这条）。根 package.json：dev:ocr = bash scripts/services-up.sh ocr——
+#   「确保常驻后退出」，不是直接起服务：
+pnpm dev:ocr        # 同 label 守护器已在跑 → 跳过（按进程判定，不按端口）；
+                     #   :8110 被无守护器的裸实例占着 → 跳过并提示（不接管不叠树）；
+                     #   否则 setsid 脱离终端拉起守护器
+                     #   scripts/dev-supervise.sh ocr 8110 5 bash services/ocr/start.sh
+                     #   （子进程崩溃 5s 重启、TERM 整链退出不复活）。pnpm dev 的 dev:ocr / dev:embedding
+                     #   成员就是这一条——重启 dev 链不连带这两个常驻服务（2026-11-19 起）
+                     #   日志 /tmp/water-erp-service-ocr.log：[ocr] 前缀的是守护器行，其余是服务自身输出；
+                     #   不在 dev 链面板里
 
-# 本机常驻（2026-11-16 起 PM2 退役）：由 scripts/services-up.sh 拉起（pnpm dev 的 dev:ocr / dev:embedding
-#   成员只「确保常驻后退出」，重启 dev 链不连带）
-#   守护器 scripts/dev-supervise.sh（崩溃 5s 重启、TERM 整链退出）；单独拉起即 pnpm dev:ocr，
-#   日志带 [ocr] 前缀输出在 dev 链面板；pnpm dev:kill 默认不清这两个常驻服务（:8110/:8003 与守护器），
-#   要一起清须 pnpm dev:kill --all（全量）或 --services（只清常驻服务）
+# start.sh（守护器逐轮调用，也可手动跑）：缺 .env 则从 .env.example 复制；缺 .venv/.ready 或
+#   requirements.txt 比它新 → 重建 venv；最后 exec uvicorn main:app（--workers 1，不带 --reload）
+OCR_PORT=8111 bash services/ocr/start.sh   # 端口/地址可参数化（OCR_PORT/OCR_HOST），与常驻实例并存验证用
 
-# 健康检查（含生效配置上报）
+# 改了 services/ocr/.env 或本目录代码：进程不会自己重载，pnpm dev:ocr 对已在跑的实例也只是确认常驻——
+#   直接结束 :8110 的 uvicorn 进程，守护器 5s 后按新配置拉起
+# 停：pnpm services:down（= dev-kill --services，只停常驻服务）；pnpm dev:kill 默认不清常驻服务，
+#   --all 全量连清；--list 干跑
+
+# 前台调试想盯着跑（不经 services-up）
+bash scripts/dev-supervise.sh ocr 8110 5 bash services/ocr/start.sh
+
+# 健康检查（含生效配置与在线识别档位上报）
 curl localhost:8110/health
 # {"status":"ok","engine":"rapid","num_workers":2,"intra_threads":3,...}
 ```
@@ -468,7 +480,7 @@ easy     仅在需要多语言混排且接受安装 easyocr/torch 时考虑
 | 日志 `Using PP-OCRv4 default models` | 正常 | v5 模型未装；要 v5 需放 `~/.rapidocr/models/v5/` |
 | 选 `easy` 后守护器重启循环 | easyocr 未安装 | `.venv/bin/pip install easyocr` 或改回 `rapid` |
 | hybrid 启动失败 / 无 `--ocr-backend` | pip 升级后 venv 补丁丢失 | 重放 `patches/hybrid_server_rapidocr.patch`（§5.3） |
-| Hybrid 服务器离线 | 子进程崩溃 | `curl localhost:5002/health`；看 dev 链面板 `[ocr]` 前缀日志 |
+| Hybrid 服务器离线 | 子进程崩溃 | `curl localhost:5002/health`；看 `/tmp/water-erp-service-ocr.log`（常驻后不在 dev 链面板） |
 | httpx 代理报错 | `socks://` 不被识别 | 生产 env 已设 `socks5://`；代码侧自动改写子进程代理 |
 | GPU OOM / 显存争抢 | 多模型共存 | `nvidia-smi`；OCR 当前 CPU 模式不占显存 |
 | 想知道此刻由谁识别 | — | `curl …/health` 看 `online` 段：`enabled=false` = 未开启（或密钥为空、端点地址不是 `https`、`opendataloader` 引擎——原因见启动日志的 `OCR online status:` 行）；`enabled=true` 时看 `level`——`full` / `degraded` 按对应并发走在线，`local` = 在线已回落本机（冷却期满自动升档）；`concurrency` 是此刻生效的并发。系统健康页「文字识别」瓷片的副行（悬浮名称「OCR 识别服务」）与它同源 |
