@@ -59,7 +59,7 @@
 2. 六个调用点加 `await`；相关单测里对它的桩改成可 `await` 的值。
 3. `upload.service.ts` 的 `generateKey`：扩展名须匹配 `^[a-z0-9]{1,8}$`，否则取 `bin`。今天扩展名也取自上传文件名并进对象存储键。
 4. `bid-document.service.ts` 的 `attachFromObject`：
-   - 源键须以 `project-management/` 开头并过键字符集校验。校验器从 `announcement/dto/attach-from-object.dto.ts` 的正则抽到共用位置，两处同源。
+   - 源键须以 `project-management/` 开头并过键字符集校验。校验器从 `announcement/dto/attach-from-object.dto.ts` 的正则抽到共用位置，两处同源。（2026-11-30：该 DTO 已随 `from-object` 端点下线一并删除，校验器只剩共用位置 `common/attachment-key.util.ts` 一处。）
    - 读取统一走 `readAttachmentBuffer`（本地读取有越界拦截，对象存储回退限前缀，见 3.2）。删掉「按任意键读对象存储」和裸 `readFile` 两步。
    - **不合规时的表现**：`attachFromObject` 抛 400，但它的三个调用点（`announcement.service.ts` 的 create、update 含定时发布、`syncChangeDocument`）都是尽力而为——捕获后只打警告。所以结果是公告照常发布、不产生招标文件。本批不在发布入口另加预检：那要动公告服务的三处入口，而该文件正被另一会话修改。警告日志带上错误码，便于发现篡改。
 
@@ -201,6 +201,8 @@
 ### 3.5 第 5 处：公告附件与公开投影
 
 封 I4-1（P0）；I3-1、I5-1（P1）；I3-2（P2）。
+
+> **2026-11-30 后续裁定（已落地）**：下面「设计」第 3 点里的 `attachFromObject` 条目与「验收」里带 `from-object` 的两行已随端点下线作废——`POST /announcements/:id/attachments/from-object` 自 2026-11-05 起没有前端调用方，用户裁定下线，端点、DTO 与服务方法已删除（POST 回 404）；公告附件只走「上传后按文件记录 id 挂」。向导「引用采购文件」建的是招标文件（`bidDocumentService.attachFromObject`），不经这个端点，不受影响。另按用户裁定给 `AnnouncementAttachment.fileAssetId` 加了唯一约束——设计第 1 点「未被任何 announcementAttachments…引用」从此有数据库兜底；**部署前「同一文件记录挂了多条公告」的行数必须为 0**。实施与部署前提见 `docs/superpowers/plans/2026-11-30-audit-batch1-05b-rulings.md`。
 
 **现状**
 

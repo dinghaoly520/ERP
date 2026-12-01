@@ -82,6 +82,8 @@
 
 ## §4 后端改动（仅采购文件引用需要）
 
+> **2026-11-30 注**：§4.1 的 `from-object` 端点与 §4.3 的前端客户端函数已下线——工作台里唯一的调用已于 2026-11-05（`eb79cd69d`）删除，2026-11-30 审计第 5 处收尾时按用户裁定把端点一并删除（POST 回 404），本节保留作历史记录。公告附件一律经上传口登记；向导「引用采购文件」建的是招标文件（`bidDocumentService.attachFromObject`），不经这个端点、不受影响。
+
 ### 4.1 新接口 `POST /announcements/:id/attachments/from-object`
 
 - **Controller** `apps/api/src/announcement/announcement.controller.ts`：新增 `@Post(':id/attachments/from-object')`，内联 body 类型 `{ objectKey: string; fileName?: string; title?: string; mimeType?: string; size?: number }`（与既有 `addAttachment` 一致的 inline-body 风格），`@Roles('admin','bid_host','procurement_staff','leader','staff')`，`@CurrentUser() user` 取 `user?.sub` 作 `uploaderId`。需新增 import：`CurrentUser`（`../auth/current-user.decorator`）、`AuthenticatedUser`（`../auth/auth.types`）。

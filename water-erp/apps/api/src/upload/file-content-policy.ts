@@ -54,3 +54,55 @@ export const PDF_IMAGE_MIME_TYPES = [
 ] as const;
 
 export const IMAGE_MIME_TYPES = ['image/jpeg', 'image/png'] as const;
+
+/** 识别得出的十种类型（pdf、四种图片、doc、docx、xls、xlsx、zip） */
+export type DetectedMime =
+  | 'application/pdf'
+  | 'image/png'
+  | 'image/jpeg'
+  | 'image/gif'
+  | 'image/webp'
+  | 'application/msword'
+  | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  | 'application/vnd.ms-excel'
+  | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  | 'application/zip';
+
+const OLE2_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+const ZIP_MAGICS = ['PK\x03\x04', 'PK\x05\x06', 'PK\x07\x08'];
+
+export function detectMimeByMagic(buffer: Buffer): DetectedMime | null {
+  if (buffer.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf';
+  if (hasPrefix(buffer, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (hasPrefix(buffer, [0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (['GIF87a', 'GIF89a'].includes(buffer.subarray(0, 6).toString('latin1'))) return 'image/gif';
+  if (buffer.subarray(0, 4).toString('latin1') === 'RIFF' && buffer.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  if (hasPrefix(buffer, OLE2_MAGIC)) {
+    return buffer.includes(Buffer.from('Workbook', 'utf16le')) ? 'application/vnd.ms-excel' : 'application/msword';
+  }
+  if (ZIP_MAGICS.includes(buffer.subarray(0, 4).toString('latin1'))) {
+    if (buffer.includes(Buffer.from('[Content_Types].xml'))) {
+      if (buffer.includes(Buffer.from('word/'))) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      if (buffer.includes(Buffer.from('xl/'))) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    }
+    return 'application/zip';
+  }
+  return null;
+}
+
+const EXTENSION_BY_MIME: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/zip': 'zip',
+};
+
+export function extensionForMime(mime: string): string | null {
+  return EXTENSION_BY_MIME[mime] ?? null;
+}

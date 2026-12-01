@@ -1933,7 +1933,7 @@ ${shortlist}
     }
     if (!project.importedAt) {
       throw new ForbiddenException({
-        error: '该端点仅用于历史数据导入项目的字段回填',
+        error: '这项操作只用于给历史数据导入的项目回填字段',
         code: 'IMPORT_PROJECT_ONLY',
       });
     }

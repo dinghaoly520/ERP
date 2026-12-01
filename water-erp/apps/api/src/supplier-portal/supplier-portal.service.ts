@@ -4217,7 +4217,7 @@ export class SupplierPortalService {
 
   /**
    * 已完成项目：该供应商参与（曾进入候选名单）且项目已完结（ARCHIVED 归档 / ABORTED 流标）的
-   * 合作历史。含本人投递状态与中标结果（ProcurementRound.awardedSupplierId 命中即中标）。
+   * 合作历史。含本人投递状态与中标结果（中标结果取自 assembleOutcomeFacts：评标结果与中标通知书投递）。
    */
   async listCompletedProjects(supplierId: string) {
     const rows = await this.prisma.bidSupplier.findMany({
@@ -4277,14 +4277,25 @@ export class SupplierPortalService {
    *  此前以 ProcurementRound.awardedSupplierId 判「我是否中标」——该表 projectId 外键引 legacy
    *  Project 表，与 BidProject id 空间零交集（实测库内 7 轮全属 legacy 域、bid 模块从不建轮），
    *  bid 项目恒不命中（已完成列表「中标」列因此恒空的潜在缺陷，本次一并修复）。
-   *  金额口径（金额链地图）：BidEvaluationResult.bidPrice 为元侧，直显不换算。 */
+   *  金额口径（金额链地图）：BidEvaluationResult.bidPrice 为元侧，直显不换算。
+   *
+   *  键域（2026-12-01，禅道 #81）：两张表的 supplierId 存的是名册行 id（BidSupplier.id）——
+   *  结果行取自 aggregateSupplierScores 的名册行、通知书收件人取自结果行（写入见
+   *  bid-evaluation-results.service.ts generateEvaluationResults、bid.service.ts deliverAwardLetter）。
+   *  登录供应商手里的是 Supplier.id，须先查本人的名册行再比对；此前直接拿 Supplier.id 去比，
+   *  真实流程生成的数据恒不命中，没有供应商能显示中标。 */
   private async assembleOutcomeFacts(supplierId: string, projectIds: string[]) {
     const empty = new Map<string, {
       awarded: boolean; myRank: number | null; myScore: number | null;
       myEvalBidPrice: number | null; winnerBidPrice: number | null; myDisqualified: boolean;
     }>();
     if (projectIds.length === 0) return empty;
-    const [results, letters] = await Promise.all([
+    const [roster, results, letters] = await Promise.all([
+      // 本人在这些项目下的名册行（BidSupplier.supplierId 列才是 Supplier.id）
+      this.prisma.bidSupplier.findMany({
+        where: { supplierId, projectId: { in: projectIds } },
+        select: { id: true },
+      }),
       this.prisma.bidEvaluationResult.findMany({
         where: { projectId: { in: projectIds } },
         select: {
@@ -4293,11 +4304,15 @@ export class SupplierPortalService {
         },
       }),
       this.prisma.awardLetterDelivery.findMany({
-        where: { projectId: { in: projectIds }, supplierId },
-        select: { projectId: true },
+        where: { projectId: { in: projectIds } },
+        select: { projectId: true, supplierId: true },
       }),
     ]);
-    const letterSet = new Set(letters.map((l) => l.projectId));
+    // 两张表的 supplierId 都是名册行 id：只认落在本人名册行上的行
+    const rosterIds = new Set(roster.map((r) => r.id));
+    const letterSet = new Set(
+      letters.filter((l) => rosterIds.has(l.supplierId)).map((l) => l.projectId),
+    );
     const byProject = new Map<string, typeof results>();
     for (const r of results) {
       const list = byProject.get(r.projectId) ?? [];
@@ -4307,13 +4322,19 @@ export class SupplierPortalService {
     const facts = empty;
     for (const pid of projectIds) {
       const rows = byProject.get(pid) ?? [];
-      const mine = rows.find((r) => r.supplierId === supplierId) ?? null;
+      // 本人在同一项目可能有多条名册行：取名次最好的一条，不依赖数据库返回顺序
+      const mine = rows
+        .filter((r) => rosterIds.has(r.supplierId))
+        .sort((a, b) => a.rank - b.rank)[0] ?? null;
       const winner = rows
         .filter((r) => !r.disqualified)
         .slice()
         .sort((a, b) => a.rank - b.rank)[0] ?? null;
       facts.set(pid, {
-        awarded: letterSet.has(pid) || (!!mine && !mine.disqualified && (mine.rank === 1 || mine.recommended)),
+        // 中标人 = 本人名册行收到中标通知书，或本人结果行排名第一且被推荐且未废标——与
+        // deliverAwardLetter、公示、合同各读端同一判据。recommended 是「中标候选人」标记
+        // （见 getWinnerCount：最低价类办法与直接采购 1 名，其余默认 3 名），不等于中标人。
+        awarded: letterSet.has(pid) || (!!mine && mine.recommended && !mine.disqualified && mine.rank === 1),
         myRank: mine?.rank ?? null,
         myScore: mine ? Number(mine.averageScore) : null,
         myEvalBidPrice: mine?.bidPrice != null ? Number(mine.bidPrice) : null,

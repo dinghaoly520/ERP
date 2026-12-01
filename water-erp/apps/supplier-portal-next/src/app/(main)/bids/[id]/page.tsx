@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import dayjs from "dayjs";
 import {
   FileText, TriangleAlert, Lock, Upload, Download, ArrowLeft,
-  CircleX, CircleCheck, Info, KeyRound, Copy, Check, Coins, Trophy, Paperclip,
+  CircleX, CircleCheck, Info, KeyRound, Copy, Check, Coins, Trophy, Paperclip, FileCheck,
 } from "lucide-react";
 import { bidApi } from "@/lib/api/bid";
 import { TenderClarificationCard } from "@/components/tender-clarification-card";
@@ -21,6 +21,7 @@ import { downloadNegotiationFilesGated, NegoPasswordDialog, type NegoFilesMeta }
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { InvitationDocxPreview } from "@/components/invitation-docx-preview";
 import { BidIntentDialog } from "@/components/bid-intent-dialog";
+import { intentGateBlocks } from "@/components/submitted-bid-summary";
 import { SpButton, SpInput, SpDialog, LoadingBlock } from "@/components/ui";
 import { HelpTip } from "@/components/help-tip";
 import { ServerClock } from "@/components/server-clock";
@@ -188,6 +189,11 @@ function BidDetailInner() {
   const canSubmit = !!project && isApproved
     && ["DOWNLOAD", "SUBMIT"].includes(project.stage)
     && new Date(project.deadline).getTime() > serverNowMs();
+  // 已提交且项目仍在投标期内（下载/递交阶段）：按钮改为「查看已提交标书」（禅道 #136——
+  // 此前已提交后按钮照旧叫「提交标书」，点进去是一张空的禁用表单）。开标后提交页不开放，
+  // 维持原样；那时的回执信息在页面底部的投标回执卡。
+  const submitted = submission?.status === "submitted"
+    && ["DOWNLOAD", "SUBMIT"].includes(project?.stage ?? "");
   // ── 拟参与意向（2026-11-12 履约闭环）：未确认前不可投递 ──
   const [intentOpen, setIntentOpen] = useState(false);
   const [intentOverride, setIntentOverride] = useState<string | null>(null); // 确认后即时态（loadAll 会带 myIntentConfirmedAt，重载后自然对齐）
@@ -371,7 +377,8 @@ function BidDetailInner() {
       return;
     }
     // 履约闸引导（2026-11-12）：未确认意向先弹确认，确认后直跳投递页（后端 INTENT_REQUIRED 兜底）
-    if (project?.intentApplicable && !myIntentConfirmedAt) {
+    // 已提交者点进来是看已递交的标书，不再过意向闸（与提交页共用同一判定）
+    if (intentGateBlocks({ intentApplicable: project?.intentApplicable, myIntentConfirmedAt }, submission)) {
       intentThenSubmitRef.current = true;
       setIntentOpen(true);
       return;
@@ -526,13 +533,15 @@ function BidDetailInner() {
                   <button
                     type="button"
                     className="neu-btn-primary is-water"
-                    disabled={!canSubmit}
+                    disabled={!canSubmit && !submitted}
                     onClick={goToSubmit}
                   >
-                    {canSubmit
-                      ? <Upload size={14} strokeWidth={1.75} />
-                      : <Lock size={14} strokeWidth={1.75} />}
-                    {canSubmit ? "提交标书" : "不可投标"}
+                    {submitted
+                      ? <FileCheck size={14} strokeWidth={1.75} />
+                      : canSubmit
+                        ? <Upload size={14} strokeWidth={1.75} />
+                        : <Lock size={14} strokeWidth={1.75} />}
+                    {submitted ? "查看已提交标书" : canSubmit ? "提交标书" : "不可投标"}
                   </button>
                   {/* 2c: 多轮报价入口——仅谈判采购（roundMode=negotiation）；竞价采购 sealed_auction 为单轮唱标模式。
                       B4-1（2026-09-30）：加成员/参与门槛——非参与供应商点了只会看到 403 空态 */}

@@ -1,0 +1,302 @@
+{
+  "capturedAt": "2026-12-01T03:40:26.053Z",
+  "note": "只读复核：离线短时令牌，未登录。L1=候选人当中标人；L2=无评标结果行的投递人「我的报价」为空",
+  "L1": {
+    "portrait·四川弘沣（评标第 2 名、中标候选人）": {
+      "status": 200,
+      "body": {
+        "supplierId": "cmv0obbb000o8uuq254hjkkcw",
+        "name": "四川弘沣汽车服务有限责任公司",
+        "participationCount": 6,
+        "winCount": 1,
+        "winRate": 0.167,
+        "avgGradeScore": null,
+        "evalCount": 0,
+        "performanceTrend": "stable",
+        "levelCounts": {
+          "A": 0,
+          "B": 0,
+          "C": 0,
+          "D": 0,
+          "E": 0
+        },
+        "priceDeviation": null
+      }
+    },
+    "portrait·自贡市烨友腾隽（已投递、无评标结果行）": {
+      "status": 200,
+      "body": {
+        "supplierId": "cmv0oz3p000u0uuq2ff7aaopj",
+        "name": "自贡市烨友腾隽汽车销售有限公司",
+        "participationCount": 6,
+        "winCount": 0,
+        "winRate": 0,
+        "avgGradeScore": null,
+        "evalCount": 0,
+        "performanceTrend": "stable",
+        "levelCounts": {
+          "A": 0,
+          "B": 0,
+          "C": 0,
+          "D": 0,
+          "E": 0
+        },
+        "priceDeviation": null
+      }
+    },
+    "evaluation-projects·四川弘沣（移动端供应商详情弹层数据源）": {
+      "status": 200,
+      "body": [
+        {
+          "projectId": "cmw2x1my700atuu9bkvfahx72",
+          "project": {
+            "id": "cmw2x1my700atuu9bkvfahx72",
+            "name": "1105谈判采购001",
+            "stage": "ABORTED",
+            "procurementMethod": "谈判采购",
+            "openTime": "2026-11-05T02:40:00.000Z",
+            "deadline": "2026-11-05T02:30:00.000Z"
+          },
+          "downloadStatus": "待下载",
+          "submitStatus": "已提交",
+          "decryptStatus": "SUCCESS",
+          "confirmStatus": "CONFIRMED",
+          "result": null
+        },
+        {
+          "projectId": "cmvulgs7o01geuudiz5c3s1xt",
+          "project": {
+            "id": "cmvulgs7o01geuudiz5c3s1xt",
+            "name": "1030谈判采购003",
+            "stage": "EVALUATING",
+            "procurementMethod": "谈判采购",
+            "openTime": "2026-10-30T06:53:00.000Z",
+            "deadline": "2026-10-30T06:43:00.000Z"
+          },
+          "downloadStatus": "待下载",
+          "submitStatus": "已提交",
+          "decryptStatus": "SUCCESS",
+          "confirmStatus": "CONFIRMED",
+          "result": null
+        },
+        {
+          "projectId": "cmvugj0ip00jwuu6q3o816y6m",
+          "project": {
+            "id": "cmvugj0ip00jwuu6q3o816y6m",
+            "name": "1030谈判采购002",
+            "stage": "ABORTED",
+            "procurementMethod": "谈判采购",
+            "openTime": "2026-10-30T04:42:00.000Z",
+            "deadline": "2026-10-30T04:32:00.000Z"
+          },
+          "downloadStatus": "待下载",
+          "submitStatus": "已提交",
+          "decryptStatus": "SUCCESS",
+          "confirmStatus": "CONFIRMED",
+          "result": null
+        },
+        {
+          "projectId": "cmvuf89tt000iuu6qt44sj36d",
+          "project": {
+            "id": "cmvuf89tt000iuu6qt44sj36d",
+            "name": "1030谈判采购003",
+            "stage": "ARCHIVED",
+            "procurementMethod": "谈判采购",
+            "openTime": "2026-10-26T04:00:00.000Z",
+            "deadline": "2026-10-26T03:50:00.000Z"
+          },
+          "downloadStatus": "待下载",
+          "submitStatus": "待提交",
+          "decryptStatus": "PENDING",
+          "confirmStatus": "PENDING",
+          "result": null
+        },
+        {
+          "projectId": "cmvuesqwm02deuu7j6ekmgt0a",
+          "project": {
+            "id": "cmvuesqwm02deuu7j6ekmgt0a",
+            "name": "1030谈判采购002",
+            "stage": "ARCHIVED",
+            "procurementMethod": "谈判采购",
+            "openTime": "2026-10-30T03:42:00.000Z",
+            "deadline": "2026-10-30T03:32:00.000Z"
+          },
+          "downloadStatus": "待下载",
+          "submitStatus": "待提交",
+          "decryptStatus": "PENDING",
+          "confirmStatus": "PENDING",
+          "result": null
+        },
+        {
+          "projectId": "cmvt53q8a02teuur8dh289kvk",
+          "project": {
+            "id": "cmvt53q8a02teuur8dh289kvk",
+            "name": "邀请招标公告 — 合同及编",
+            "stage": "ARCHIVED",
+            "procurementMethod": "邀请招标",
+            "openTime": "2026-10-29T07:30:00.000Z",
+            "deadline": "2026-10-29T07:20:00.000Z"
+          },
+          "downloadStatus": "已下载",
+          "submitStatus": "已提交",
+          "decryptStatus": "SUCCESS",
+          "confirmStatus": "CONFIRMED",
+          "result": {
+            "rank": 2,
+            "recommended": true,
+            "disqualified": false,
+            "bidPrice": 10000,
+            "generatedAt": "2026-10-29T08:53:04.469Z"
+          }
+        }
+      ]
+    }
+  },
+  "L2": {
+    "自贡·my-outcome（已归档项目，无评标结果行）": {
+      "status": 200,
+      "body": {
+        "stage": "ARCHIVED",
+        "outcome": "PARTICIPATED",
+        "awardAmount": 10000,
+        "myRank": null,
+        "myScore": null,
+        "myBidPrice": null,
+        "submittedAt": "2026-10-29T06:39:03.801Z",
+        "submitStatus": "已提交",
+        "completedAt": "2026-10-29T09:09:37.819Z",
+        "disqualified": false
+      }
+    },
+    "自贡·completed-projects": {
+      "status": 200,
+      "body": [
+        {
+          "projectId": "cmw2x1my700atuu9bkvfahx72",
+          "projectCode": "DMGY-TP-2026110501",
+          "name": "1105谈判采购001",
+          "procurementMethod": "谈判采购",
+          "stage": "ABORTED",
+          "completedAt": "2026-11-05T03:08:31.720Z",
+          "outcome": "ABORTED",
+          "awardAmount": null,
+          "awardRoundNo": null,
+          "myBidPrice": null,
+          "submittedAt": "2026-11-05T02:29:14.881Z",
+          "submitStatus": "已提交"
+        },
+        {
+          "projectId": "cmvugj0ip00jwuu6q3o816y6m",
+          "projectCode": "DMGY-TP-2026103005",
+          "name": "1030谈判采购002",
+          "procurementMethod": "谈判采购",
+          "stage": "ABORTED",
+          "completedAt": "2026-10-30T06:05:28.767Z",
+          "outcome": "ABORTED",
+          "awardAmount": null,
+          "awardRoundNo": null,
+          "myBidPrice": null,
+          "submittedAt": "2026-10-30T04:17:19.978Z",
+          "submitStatus": "已提交"
+        },
+        {
+          "projectId": "cmvuf89tt000iuu6qt44sj36d",
+          "projectCode": "DMGY-TP-2026103004",
+          "name": "1030谈判采购003",
+          "procurementMethod": "谈判采购",
+          "stage": "ARCHIVED",
+          "completedAt": "2026-11-19T06:51:45.411Z",
+          "outcome": "INVITED",
+          "awardAmount": null,
+          "awardRoundNo": null,
+          "myBidPrice": null,
+          "submittedAt": null,
+          "submitStatus": "待提交"
+        },
+        {
+          "projectId": "cmvuesqwm02deuu7j6ekmgt0a",
+          "projectCode": "DMGY-TP-2026103003",
+          "name": "1030谈判采购002",
+          "procurementMethod": "谈判采购",
+          "stage": "ARCHIVED",
+          "completedAt": "2026-11-19T06:51:45.391Z",
+          "outcome": "INVITED",
+          "awardAmount": null,
+          "awardRoundNo": null,
+          "myBidPrice": null,
+          "submittedAt": null,
+          "submitStatus": "待提交"
+        },
+        {
+          "projectId": "cmvt53q8a02teuur8dh289kvk",
+          "projectCode": "DMGY-YQ-2026102901",
+          "name": "邀请招标公告 — 合同及编",
+          "procurementMethod": "邀请招标",
+          "stage": "ARCHIVED",
+          "completedAt": "2026-10-29T09:09:37.819Z",
+          "outcome": "PARTICIPATED",
+          "awardAmount": 10000,
+          "awardRoundNo": null,
+          "myBidPrice": null,
+          "submittedAt": "2026-10-29T06:39:03.801Z",
+          "submitStatus": "已提交"
+        }
+      ]
+    },
+    "自贡·opening-record（同项目，兄弟读端）": {
+      "status": 200,
+      "body": {
+        "amount": "1",
+        "amountUnit": "万元",
+        "decryptResult": "解密成功",
+        "confirmStatus": "异议已处理-确认",
+        "submitted": {
+          "envelopeVersion": "dual-v3",
+          "bidPrice": "1",
+          "bidPriceUnit": "万元",
+          "bidPriceInYuan": 10000,
+          "deliveryPeriod": "2",
+          "qualityCommitment": "3",
+          "priceMismatch": false,
+          "periodMismatch": false
+        }
+      },
+      "trimmed": "只留金额与 submitted 段；签名、操作人、异议处理等字段从略"
+    },
+    "四川弘沣·my-outcome（流标项目）": {
+      "status": 200,
+      "body": {
+        "stage": "ABORTED",
+        "outcome": "ABORTED",
+        "awardAmount": null,
+        "myRank": null,
+        "myScore": null,
+        "myBidPrice": null,
+        "submittedAt": "2026-11-05T02:26:18.696Z",
+        "submitStatus": "已提交",
+        "completedAt": "2026-11-05T03:08:31.720Z",
+        "disqualified": false
+      }
+    },
+    "四川弘沣·opening-record（同项目，兄弟读端）": {
+      "status": 200,
+      "body": {
+        "amount": "11111",
+        "amountUnit": "万元",
+        "decryptResult": "解密成功",
+        "confirmStatus": "供应商已确认",
+        "submitted": {
+          "envelopeVersion": "dual-v3",
+          "bidPrice": "11111",
+          "bidPriceUnit": "万元",
+          "bidPriceInYuan": 111110000,
+          "deliveryPeriod": "1111",
+          "qualityCommitment": "cs ",
+          "priceMismatch": false,
+          "periodMismatch": false
+        }
+      },
+      "trimmed": "只留金额与 submitted 段；签名、操作人、异议处理等字段从略"
+    }
+  }
+}

@@ -13,6 +13,8 @@ import { supplierApi } from "@/lib/api/supplier";
 import { useAutoSave } from "@/hooks/use-auto-save";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { SpPageHero } from "@/components/sp-page-hero";
+import { SubmittedBidSummary, intentGateBlocks, isSealedSubmission } from "@/components/submitted-bid-summary";
+import type { SubmittedBidRecord } from "@/components/submitted-bid-summary";
 import { SpButton, SpInput, SpDialog, SpProgress, LoadingBlock } from "@/components/ui";
 import { serverNowMs, syncServerClock, formatBidPrice } from "@water-erp/shared";
 import * as scca from "@/utils/scca-ukey";
@@ -23,6 +25,9 @@ import { getDefaultCryptoEngine } from "@/utils/crypto-engine";
 import type { V3Fields, V3Role } from "@water-erp/ukey";
 import "@/styles/pages/bids.css";
 import "@/styles/pages/shared.css"; // 跨页面共用的卡片与骨架屏样式。
+
+/** 读投递记录接口的返回在本页用到的字段（接口原样返回整行，带更新时间） */
+type LoadedSubmission = SubmittedBidRecord & { updatedAt: string };
 
 /** ③ 加密/上传段遮罩取消文案（cancel 置旗 + terminate 引擎后 catch 兜底展示） */
 const CRYPTO_CANCEL_MSG = "已取消加密，文件未提交";
@@ -302,7 +307,8 @@ function BidSubmitInner() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      let subLocal: any = null;
+      let subLocal: LoadedSubmission | null = null;
+      let submissionReadFailed = false;
       try {
         const [p, prof] = await Promise.all([bidApi.getProject(projectId), supplierApi.getProfile()]);
         if (cancelled) return;
@@ -313,14 +319,8 @@ function BidSubmitInner() {
           router.push(`/bids/${projectId}`); // 草稿保存后的跳转保留原逻辑
           return;
         }
-        // 拟参与意向闸（2026-11-12）：未确认先回详情页确认（省得白输 PIN；后端投递闸 INTENT_REQUIRED 兜底）
-        if (p && p.intentApplicable && !p.myIntentConfirmedAt) {
-          toast.warning("请先确认参与意向，再投递标书");
-          router.push(`/bids/${projectId}`);
-          return;
-        }
         try {
-          const sub: any = await supplierApi.getBidSubmission(projectId);
+          const sub: LoadedSubmission = await supplierApi.getBidSubmission(projectId);
           if (cancelled) return;
           if (sub) {
             subLocal = sub;
@@ -333,15 +333,32 @@ function BidSubmitInner() {
             });
           }
         } catch {
-          // 草稿/已提交记录读取失败须提示，否则用户以为没填过、重填后被 ALREADY_SUBMITTED 拦截。
+          // 先记下、过了意向闸再提示：没确认意向的人接着就被弹回详情页，这里当场弹一条「无法读取」，
+          // 会和接口报错、意向提示叠成三条
+          submissionReadFailed = true;
+        }
+        // 拟参与意向闸（2026-11-12）：未确认先回详情页确认（省得白输 PIN；后端投递闸 INTENT_REQUIRED 兜底）。
+        // 先读投递记录再判（禅道 #136）：已提交者进本页只是看已递交的标书，不拦——与详情页同一判定。
+        // 读不到投递记录时照拦（后端到提交那一步才校验意向，放进来的话输完 PIN、传完文件才被拒）
+        if (intentGateBlocks(p, subLocal)) {
+          toast.warning("请先确认参与意向，再投递标书");
+          router.push(`/bids/${projectId}`);
+          return;
+        }
+        // 草稿/已提交记录读取失败须提示，否则用户以为没填过、重填后被 ALREADY_SUBMITTED 拦截。
+        if (submissionReadFailed) {
           toast.warning("无法读取已保存的草稿/已提交记录；若您已提交过，请勿重复提交");
         }
-        const ts = readDraftTs(draftKeyRef.current);
-        if (draftApiRef.current.restoreDraft() && ts && (!subLocal || ts > new Date(subLocal.updatedAt).getTime())) {
-          setRecoveryTs(ts);
-          setShowRecovery(true);
+        // 已提交：本页不能再投（双信封轨是只读摘要，旧轨存量行是禁用表单）——不弹本地草稿恢复，
+        // 也不查 U 盾环境（免得在已提交的页面上出现「请先绑定证书」这类与当前状态无关的提示）
+        if (subLocal?.status !== "submitted") {
+          const ts = readDraftTs(draftKeyRef.current);
+          if (draftApiRef.current.restoreDraft() && ts && (!subLocal || ts > new Date(subLocal.updatedAt).getTime())) {
+            setRecoveryTs(ts);
+            setShowRecovery(true);
+          }
+          await loadSccaContext();
         }
-        await loadSccaContext();
       } catch {
         if (!cancelled) setError(true);
       } finally {
@@ -369,9 +386,11 @@ function BidSubmitInner() {
       const [p, prof] = await Promise.all([bidApi.getProject(projectId), supplierApi.getProfile()]);
       setProject(p);
       setProfile(prof);
+      let subLocal: LoadedSubmission | null = null;
       try {
-        const sub: any = await supplierApi.getBidSubmission(projectId);
+        const sub: LoadedSubmission = await supplierApi.getBidSubmission(projectId);
         if (sub) {
+          subLocal = sub;
           setExistingSubmission(sub);
           setForm({
             bidPrice: sub.bidPrice || "",
@@ -380,7 +399,8 @@ function BidSubmitInner() {
           });
         }
       } catch { /* ignore */ }
-      await loadSccaContext();
+      // 已提交时本页不能再投，用不到 U 盾环境（同初始加载）
+      if (subLocal?.status !== "submitted") await loadSccaContext();
     } catch {
       setError(true);
     } finally {
@@ -393,6 +413,10 @@ function BidSubmitInner() {
     && ["DOWNLOAD", "SUBMIT"].includes(project.stage)
     && new Date(project.deadline).getTime() > nowMs;
   const formDisabled = !canSubmit || existingSubmission?.status === "submitted" || submitting;
+  // 已提交：不再渲染（空的、禁用的）表单，改为只读摘要（禅道 #136）
+  const isSubmitted = existingSubmission?.status === "submitted";
+  // 摘要只给双信封轨的投递；旧轨存量行的报价等就存在投递行上，照旧用表单回显
+  const sealedSubmitted = isSealedSubmission(existingSubmission);
 
   async function saveDraft() {
     setSaving(true);
@@ -636,10 +660,10 @@ function BidSubmitInner() {
             </div>
           ) : project ? (
             <>
-              {!canSubmit && (
+              {!canSubmit && !isSubmitted && (
                 <BAlert type="error" className="mb-5" title={!isApproved ? "供应商账号尚未通过审核，无法投标" : "该项目当前不可投标"} />
               )}
-              {canSubmit && (
+              {canSubmit && !isSubmitted && (
                 <BAlert type="warning" className="mb-5" title={`投标截止：${project.deadline ? dayjs(project.deadline).format("YYYY年MM月DD日 HH:mm") : "--"}，请在截止前完成提交。`} />
               )}
               {showRecovery && (
@@ -655,7 +679,7 @@ function BidSubmitInner() {
                   </div>
                 </BAlert>
               )}
-              {sccaReason && canSubmit && (
+              {sccaReason && canSubmit && !isSubmitted && (
                 <BAlert type="error" className="mb-5" title={sccaReason}>
                   <div className="flex flex-wrap items-center gap-3 text-xs">
                     <span>投递前需绑定 CA 证书：标书文件由贵司 U盾加密，开标时由贵司 U盾解密。</span>
@@ -676,137 +700,147 @@ function BidSubmitInner() {
                   )}
                 </div>
 
-                <div className={`b-form${formDisabled ? " is-disabled" : ""}`}>
-                  <div className="b-form-item">
-                    <label className="b-required">投标报价</label>
-                    <div className="b-form-content">
-                      <div className="b-inp-group">
-                        <input
-                          type="number"
-                          min={0}
-                          value={form.bidPrice}
-                          disabled={formDisabled}
-                          onChange={(e) => updateForm({ bidPrice: e.target.value })}
-                          placeholder="报价金额（万元），如：1260"
-                        />
-                        <span className="b-inp-addon">万元</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="b-form-item">
-                    <label className="b-required">交货/工期</label>
-                    <div className="b-form-content">
-                      <SpInput value={form.deliveryPeriod} disabled={formDisabled} onChange={(e) => updateForm({ deliveryPeriod: e.target.value })} placeholder="例如：120日历天" />
-                    </div>
-                  </div>
-                  <div className="b-form-item">
-                    <label>质量承诺</label>
-                    <div className="b-form-content">
-                      <SpInput value={form.qualityCommitment} disabled={formDisabled} onChange={(e) => updateForm({ qualityCommitment: e.target.value })} placeholder="选填，如：满足招标文件要求，一次验收合格" />
-                    </div>
-                  </div>
-
-                  {/* 提交模式选择 */}
-                  <div className="b-form-item">
-                    <label className="b-required">提交方式</label>
-                    <div className="b-form-content">
-                      <div className="mode-selector">
-                        {/* SUP-P3-01：切换时清另一模式残留——完整/拆分互斥，避免残留文件被信封漏带 */}
-                        <button type="button" className={`neu-tab mode-tab ${submissionMode === "full" ? "active is-active" : ""}`} onClick={() => { if (submissionMode !== "full") { setSubmissionMode("full"); setSplitCats({ tech: { ...EMPTY_SPLIT_CATS.tech }, biz: { ...EMPTY_SPLIT_CATS.biz }, other: { ...EMPTY_SPLIT_CATS.other } }); } }}>完整标书</button>
-                        <button type="button" className={`neu-tab mode-tab ${submissionMode === "split" ? "active is-active" : ""}`} onClick={() => { if (submissionMode !== "split") { setSubmissionMode("split"); setFullBidFile(null); } }}>拆分文件</button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 完整标书：单个文件（本地暂存——提交时统一双层加密） */}
-                  {submissionMode === "full" && (
+                {sealedSubmitted ? (
+                  <SubmittedBidSummary
+                    submission={existingSubmission}
+                    deadline={project.deadline}
+                    nowMs={nowMs}
+                    onBackToDetail={backToDetail}
+                    onGoMyBids={() => router.push("/my-bids")}
+                  />
+                ) : (
+                  <div className={`b-form${formDisabled ? " is-disabled" : ""}`}>
                     <div className="b-form-item">
-                      <label className="b-required">标书文件</label>
+                      <label className="b-required">投标报价</label>
                       <div className="b-form-content">
-                        <div className="file-area">
-                          <UploadZone accept=".pdf,.zip,.rar" disabled={formDisabled} onFile={handleFullBidStage} label="上传完整标书" />
-                          <span className="file-hint">PDF/ZIP（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 提交时由 U盾双层加密</span>
-                          {fullBidFile && (
-                            <span className="file-chip">
-                              {fullBidFile.name}（{formatSize(fullBidFile.size)}）
-                              <button type="button" className="file-chip-remove" disabled={formDisabled} onClick={() => setFullBidFile(null)}>×</button>
-                            </span>
-                          )}
+                        <div className="b-inp-group">
+                          <input
+                            type="number"
+                            min={0}
+                            value={form.bidPrice}
+                            disabled={formDisabled}
+                            onChange={(e) => updateForm({ bidPrice: e.target.value })}
+                            placeholder="报价金额（万元），如：1260"
+                          />
+                          <span className="b-inp-addon">万元</span>
                         </div>
                       </div>
                     </div>
-                  )}
-
-                  {/* 拆分文件：三个分类——每类仅第一个文件参检（collectDeclaredAssetIds/normalizeBidFileAssets
-                      同口径取每类首个），达 1 个即停加并明示，消除多文件静默丢弃（SUP-P1-01） */}
-                  {submissionMode === "split" && SPLIT_KEYS.map((cat) => (
-                    <div className="b-form-item" key={cat}>
-                      <label className={cat === "tech" ? "b-required" : undefined}>{splitCats[cat].label}</label>
+                    <div className="b-form-item">
+                      <label className="b-required">交货/工期</label>
                       <div className="b-form-content">
-                        <div className="split-cat">
-                          <div className="split-cat-head">
-                            <AddFileButton
-                              accept=".pdf,.zip,.rar"
-                              disabled={formDisabled || !!splitCats[cat].file}
-                              onFile={(f) => handleSplitStage(cat, f)}
-                            />
-                            <span className="file-hint">
-                              {splitCats[cat].description} · PDF/ZIP（Office 请先转 PDF） · ≤{maxUploadSizeMB}MB
-                              {splitCats[cat].file ? " · 每类仅第一个文件参与评审与密封，多文件请合并后重新选择" : " · 每类仅第一个文件参检"}
-                            </span>
+                        <SpInput value={form.deliveryPeriod} disabled={formDisabled} onChange={(e) => updateForm({ deliveryPeriod: e.target.value })} placeholder="例如：120日历天" />
+                      </div>
+                    </div>
+                    <div className="b-form-item">
+                      <label>质量承诺</label>
+                      <div className="b-form-content">
+                        <SpInput value={form.qualityCommitment} disabled={formDisabled} onChange={(e) => updateForm({ qualityCommitment: e.target.value })} placeholder="选填，如：满足招标文件要求，一次验收合格" />
+                      </div>
+                    </div>
+
+                    {/* 提交模式选择 */}
+                    <div className="b-form-item">
+                      <label className="b-required">提交方式</label>
+                      <div className="b-form-content">
+                        <div className="mode-selector">
+                          {/* SUP-P3-01：切换时清另一模式残留——完整/拆分互斥，避免残留文件被信封漏带 */}
+                          <button type="button" className={`neu-tab mode-tab ${submissionMode === "full" ? "active is-active" : ""}`} onClick={() => { if (submissionMode !== "full") { setSubmissionMode("full"); setSplitCats({ tech: { ...EMPTY_SPLIT_CATS.tech }, biz: { ...EMPTY_SPLIT_CATS.biz }, other: { ...EMPTY_SPLIT_CATS.other } }); } }}>完整标书</button>
+                          <button type="button" className={`neu-tab mode-tab ${submissionMode === "split" ? "active is-active" : ""}`} onClick={() => { if (submissionMode !== "split") { setSubmissionMode("split"); setFullBidFile(null); } }}>拆分文件</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 完整标书：单个文件（本地暂存——提交时统一双层加密） */}
+                    {submissionMode === "full" && (
+                      <div className="b-form-item">
+                        <label className="b-required">标书文件</label>
+                        <div className="b-form-content">
+                          <div className="file-area">
+                            <UploadZone accept=".pdf,.zip,.rar" disabled={formDisabled} onFile={handleFullBidStage} label="上传完整标书" />
+                            <span className="file-hint">PDF/ZIP（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 提交时由 U盾双层加密</span>
+                            {fullBidFile && (
+                              <span className="file-chip">
+                                {fullBidFile.name}（{formatSize(fullBidFile.size)}）
+                                <button type="button" className="file-chip-remove" disabled={formDisabled} onClick={() => setFullBidFile(null)}>×</button>
+                              </span>
+                            )}
                           </div>
-                          {splitCats[cat].file && (
-                            <div className="split-files">
-                              <div className="split-file-row">
-                                <span className="split-file-name">{splitCats[cat].file!.name}</span>
-                                <span className="split-file-size">{formatSize(splitCats[cat].file!.size)}</span>
-                                <button type="button" className="neu-btn-xs is-danger" disabled={formDisabled} onClick={() => setSplitCats((prev) => ({ ...prev, [cat]: { ...prev[cat], file: null } }))}>
-                                  <Trash2 size={11} strokeWidth={1.75} />
-                                </button>
-                              </div>
-                            </div>
-                          )}
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    )}
 
-                  {/* 保证金 */}
-                  {project?.bondRequired && (
+                    {/* 拆分文件：三个分类——每类仅第一个文件参检（collectDeclaredAssetIds/normalizeBidFileAssets
+                        同口径取每类首个），达 1 个即停加并明示，消除多文件静默丢弃（SUP-P1-01） */}
+                    {submissionMode === "split" && SPLIT_KEYS.map((cat) => (
+                      <div className="b-form-item" key={cat}>
+                        <label className={cat === "tech" ? "b-required" : undefined}>{splitCats[cat].label}</label>
+                        <div className="b-form-content">
+                          <div className="split-cat">
+                            <div className="split-cat-head">
+                              <AddFileButton
+                                accept=".pdf,.zip,.rar"
+                                disabled={formDisabled || !!splitCats[cat].file}
+                                onFile={(f) => handleSplitStage(cat, f)}
+                              />
+                              <span className="file-hint">
+                                {splitCats[cat].description} · PDF/ZIP（Office 请先转 PDF） · ≤{maxUploadSizeMB}MB
+                                {splitCats[cat].file ? " · 每类仅第一个文件参与评审与密封，多文件请合并后重新选择" : " · 每类仅第一个文件参检"}
+                              </span>
+                            </div>
+                            {splitCats[cat].file && (
+                              <div className="split-files">
+                                <div className="split-file-row">
+                                  <span className="split-file-name">{splitCats[cat].file!.name}</span>
+                                  <span className="split-file-size">{formatSize(splitCats[cat].file!.size)}</span>
+                                  <button type="button" className="neu-btn-xs is-danger" disabled={formDisabled} onClick={() => setSplitCats((prev) => ({ ...prev, [cat]: { ...prev[cat], file: null } }))}>
+                                    <Trash2 size={11} strokeWidth={1.75} />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+
+                    {/* 保证金 */}
+                    {project?.bondRequired && (
+                      <div className="b-form-item">
+                        <label className="b-required">保证金凭证</label>
+                        <div className="b-form-content">
+                          <div className="file-area">
+                            <UploadZone accept=".pdf,.jpg,.png" disabled={formDisabled} onFile={handleBondStage} label="上传保证金缴纳凭证" />
+                            <span className="file-hint">银行回单/保函，PDF/JPG ≤{maxUploadSizeMB}MB · 提交时随信封加密</span>
+                            {bondFile && (
+                              <span className="file-chip">
+                                {bondFile.name}（{formatSize(bondFile.size)}）
+                                <button type="button" className="file-chip-remove" disabled={formDisabled} onClick={() => setBondFile(null)}>×</button>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 投标函（文件模式——dual-v3 信封仅承载文件角色，文字投标函已随旧轨移除） */}
                     <div className="b-form-item">
-                      <label className="b-required">保证金凭证</label>
+                      <label>投标函</label>
                       <div className="b-form-content">
                         <div className="file-area">
-                          <UploadZone accept=".pdf,.jpg,.png" disabled={formDisabled} onFile={handleBondStage} label="上传保证金缴纳凭证" />
-                          <span className="file-hint">银行回单/保函，PDF/JPG ≤{maxUploadSizeMB}MB · 提交时随信封加密</span>
-                          {bondFile && (
+                          <UploadZone accept=".pdf" disabled={formDisabled} onFile={handleCoverLetterStage} label="上传投标函文件" />
+                          <span className="file-hint">PDF（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 选填</span>
+                          {coverLetterFile && (
                             <span className="file-chip">
-                              {bondFile.name}（{formatSize(bondFile.size)}）
-                              <button type="button" className="file-chip-remove" disabled={formDisabled} onClick={() => setBondFile(null)}>×</button>
+                              {coverLetterFile.name}（{formatSize(coverLetterFile.size)}）
+                              <button type="button" className="file-chip-remove" disabled={formDisabled} onClick={() => setCoverLetterFile(null)}>×</button>
                             </span>
                           )}
                         </div>
                       </div>
                     </div>
-                  )}
-
-                  {/* 投标函（文件模式——dual-v3 信封仅承载文件角色，文字投标函已随旧轨移除） */}
-                  <div className="b-form-item">
-                    <label>投标函</label>
-                    <div className="b-form-content">
-                      <div className="file-area">
-                        <UploadZone accept=".pdf" disabled={formDisabled} onFile={handleCoverLetterStage} label="上传投标函文件" />
-                        <span className="file-hint">PDF（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 选填</span>
-                        {coverLetterFile && (
-                          <span className="file-chip">
-                            {coverLetterFile.name}（{formatSize(coverLetterFile.size)}）
-                            <button type="button" className="file-chip-remove" disabled={formDisabled} onClick={() => setCoverLetterFile(null)}>×</button>
-                          </span>
-                        )}
-                      </div>
-                    </div>
                   </div>
-                </div>
+                )}
 
                 {canSubmit && existingSubmission?.status !== "submitted" && (
                   <div className="submit-actions">

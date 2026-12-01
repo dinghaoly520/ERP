@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronRight, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
+import { userFacingMessage } from "@water-erp/client";
 import { Modal } from "@/components/workbench";
 import { SasacIntegrationPanel } from "@/components/procurements/sasac-integration-panel";
 import {
@@ -44,7 +45,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
     try {
       setCheck(await checkSasacPublish(scope));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "检查失败");
+      setError(userFacingMessage(e, "检查失败"));
     }
     setPhase("confirm");
   }, [scope]);
@@ -77,7 +78,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
       setRefreshKey((k) => k + 1);
       setPhase("published");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "发布失败");
+      setError(userFacingMessage(e, "发布失败"));
       setPhase("confirm");
     }
   };

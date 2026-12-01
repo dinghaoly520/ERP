@@ -199,7 +199,7 @@ function PageHero({
             type="button"
             onClick={onOpenImport}
             className="neu-btn-soft !h-9 !px-3 gap-1.5 text-xs"
-            title="把历史项目的文件夹导入平台，形成台账记录"
+            title="把历史项目的文件夹导入平台，形成台账记录" /* copy-lint-allow: 按钮有可见文字「历史数据导入」，这句只是悬浮补充说明；具体做法在点开的向导里 */
           >
             <FolderInput size={14} strokeWidth={1.9} className="text-[var(--accent)]" />
             历史数据导入

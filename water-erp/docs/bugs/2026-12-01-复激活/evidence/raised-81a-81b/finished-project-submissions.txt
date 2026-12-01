@@ -1,0 +1,27 @@
+# 立票复核 · 金仓只读查询（本机 dev 库 water_erp）；2026-12-01 11:42 CST
+# 已完结（已归档/流标）项目里状态为 submitted 的投递行：信封版本、旧轨列 bidPrice 是否为空、decryptedPrice（万元）、该投递人在本项目有无评标结果行
+
+SELECT p."projectCode", p.stage, s."envelopeVersion" AS env,
+       (s."bidPrice" IS NULL) AS "bidPriceNull", s."decryptedPrice" AS "decryptedPrice(万元)",
+       EXISTS (SELECT 1 FROM "BidEvaluationResult" r WHERE r."projectId" = s."projectId" AND r."supplierId" = b.id) AS "hasResultRow",
+       left(c.name, 16) AS supplier
+FROM "SupplierBidSubmission" s
+JOIN "BidProject" p ON p.id = s."projectId"
+JOIN "BidSupplier" b ON b."projectId" = s."projectId" AND b."supplierId" = s."supplierId"
+JOIN "Supplier" c ON c.id = s."supplierId"
+WHERE s.status = 'submitted' AND p.stage IN ('ARCHIVED','ABORTED')
+ORDER BY p."projectCode", c.name;
+
+    projectCode     |  stage   |   env   | bidPriceNull | decryptedPrice(万元) | hasResultRow |            supplier            
+--------------------+----------+---------+--------------+----------------------+--------------+--------------------------------
+ DMGY-TP-2026103005 | ABORTED  | dual-v3 | t            | 33                   | f            | 四川弘沣汽车服务有限责任公司
+ DMGY-TP-2026103005 | ABORTED  | dual-v3 | t            | 22                   | f            | 成都世纪远景汽车贸易有限公司
+ DMGY-TP-2026103005 | ABORTED  | dual-v3 | t            | 11                   | f            | 自贡市烨友腾隽汽车销售有限公司
+ DMGY-TP-2026110501 | ABORTED  | dual-v3 | t            | 11111                | f            | 四川弘沣汽车服务有限责任公司
+ DMGY-TP-2026110501 | ABORTED  | dual-v3 | t            | 33                   | f            | 成都世纪远景汽车贸易有限公司
+ DMGY-TP-2026110501 | ABORTED  | dual-v3 | t            | 22                   | f            | 自贡市烨友腾隽汽车销售有限公司
+ DMGY-YQ-2026102901 | ARCHIVED | dual-v3 | t            | 1                    | t            | 四川弘沣汽车服务有限责任公司
+ DMGY-YQ-2026102901 | ARCHIVED | dual-v3 | t            | 1                    | t            | 成都世纪远景汽车贸易有限公司
+ DMGY-YQ-2026102901 | ARCHIVED | dual-v3 | t            | 1                    | f            | 自贡市烨友腾隽汽车销售有限公司
+(9 rows)
+

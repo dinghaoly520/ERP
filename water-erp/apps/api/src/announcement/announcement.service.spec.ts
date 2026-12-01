@@ -1277,7 +1277,7 @@ describe('AnnouncementService — supplierList 供应商视角（公开 ∪ 定�
     expect(res.total).toBe(1);
     expect(res.items).toHaveLength(1);
     expect(res.items[0].visibility).toBe('RESTRICTED');
-    expect(res.items[0].bidDocument).toBeUndefined();
+    expect(res.items[0]).not.toHaveProperty('bidDocument');
     expect(res.items[0].content).toContain('<p>');
   });
 
@@ -3288,5 +3288,108 @@ describe('AnnouncementService — 发布入口项目归属校验（2026-11-24 �
     prisma.announcement.findUnique.mockResolvedValue(draftOf('u-me'));
     await expect(service.update('d1', { metadata: { scheduledPublishDate: '2099-01-01T09:00' } }, mine, 'u-me')).rejects.toMatchObject({ response: { code: 'COMPANY_SCOPE_FORBIDDEN' } });
     expect(tx.announcement.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('AnnouncementService — 公开端白名单投影（审计第 5 处）', () => {
+  let service: AnnouncementService;
+  let prisma: any;
+
+  /** 一条「什么都有」的公告行：管理端才该见的列、敏感的 metadata、招标文件、带存储键的附件 */
+  const FULL_ROW = {
+    id: 'w1', title: '标题', type: 'BID_NOTICE', status: 'PUBLISHED',
+    content: '<p>正文</p><p>第二段</p>', summary: '摘要', aiSummary: 'AI 摘要',
+    publishDate: new Date('2026-11-01T00:00:00Z'), publicityEnd: null, viewCount: 7,
+    relatedProjectCode: 'P-1', companyName: '某公司', isTop: true, createdAt: new Date('2026-11-01T00:00:00Z'),
+    updatedAt: new Date('2026-11-02T00:00:00Z'), authorId: 'u-9', companyId: 'co-9', dataClass: 'public_mandatory', dataDomain: 'trade',
+    metadata: { projectCode: 'P-1', budget: '100', deadline: '2026-12-01T00:00:00Z', downloadPassword: 'pw', restrictedSupplierIds: ['S1'], recycle: { by: '张三' } },
+    attachments: [{ id: 'att1', title: '附件', announcementId: 'w1', fileAssetId: 'fa1', createdAt: 'x', fileAsset: { id: 'fa1', key: 'uploads/x.pdf', originalName: 'x.pdf', size: 3, mimeType: 'application/pdf' } }],
+    bidDocument: { id: 'bd', title: '招标文件' },
+  };
+  const sortedKeys = (row: object) => Object.keys(row).sort();
+  const LIVE_KEYS = ['id', 'title', 'type', 'status', 'summary', 'content', 'aiSummary', 'publishDate', 'publicityEnd', 'viewCount', 'relatedProjectCode', 'companyName', 'isTop', 'createdAt', 'attachments', 'metadata'].sort();
+  const SHELL_KEYS = ['id', 'title', 'type', 'status', 'summary', 'content', 'aiSummary', 'publishDate', 'publicityEnd', 'viewCount', 'relatedProjectCode', 'companyName', 'isTop', 'createdAt', 'metadata', 'titleOnly', 'offlinedReason'].sort();
+  const KEEP = { projectCode: 'P-1', budget: '100', deadline: '2026-12-01T00:00:00Z' };
+  /** 修复前会随整行外发的东西 */
+  const LEAKS = ['downloadPassword', 'restrictedSupplierIds', 'recycle', 'uploads/x.pdf', 'authorId', 'companyId', 'bidDocument', 'updatedAt'];
+
+  beforeEach(async () => {
+    prisma = {
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null) },
+      announcement: { findUnique: jest.fn(), count: jest.fn().mockResolvedValue(1), findMany: jest.fn(), update: jest.fn().mockResolvedValue({}) },
+      supplierCompanyLink: { findMany: jest.fn().mockResolvedValue([{ companyId: 'co-9' }]) },
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        AnnouncementService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: AnnouncementAiService, useValue: {} },
+        { provide: SunshinePushService, useValue: { onPublish: jest.fn() } },
+      ],
+    }).compile();
+    service = module.get(AnnouncementService);
+  });
+
+  it('publicList：顶层只出白名单字段，metadata 只留白名单键，附件不带存储键', async () => {
+    prisma.announcement.findMany.mockResolvedValue([FULL_ROW]);
+    const res = await service.publicList({});
+    expect(sortedKeys(res.items[0])).toEqual(LIVE_KEYS);
+    expect(res.items[0].metadata).toEqual(KEEP);
+    expect(res.items[0].attachments).toEqual([{ id: 'att1', title: '附件', fileAsset: { id: 'fa1', originalName: 'x.pdf', size: 3, mimeType: 'application/pdf' } }]);
+    expect(res.items[0].content).toBe('<p>正文</p><p>第二段</p>');
+    for (const leak of LEAKS) expect(JSON.stringify(res)).not.toContain(leak);
+  });
+
+  it('getPublic：匿名详情是同一投影', async () => {
+    prisma.announcement.findUnique.mockResolvedValue(FULL_ROW);
+    const detail = await service.getPublic('w1');
+    expect(sortedKeys(detail)).toEqual(LIVE_KEYS);
+    expect(detail.metadata).toEqual(KEEP);
+    for (const leak of LEAKS) expect(JSON.stringify(detail)).not.toContain(leak);
+  });
+
+  it.each([
+    ['公示期满', { publicityEnd: new Date(Date.now() - 1000) }, 'PUBLICITY_ENDED'],
+    ['已下线（ARCHIVED）', { status: 'ARCHIVED' }, 'OFFLINED'],
+    ['回收站（HIDDEN）', { status: 'HIDDEN' }, 'RECYCLED'],
+  ])('getPublic：%s → 精简标题壳，不计浏览', async (_name, patch, reason) => {
+    prisma.announcement.findUnique.mockResolvedValue({ ...FULL_ROW, ...patch });
+    const shell = await service.getPublic('w1');
+    expect(sortedKeys(shell)).toEqual(SHELL_KEYS);
+    expect(shell).toMatchObject({ titleOnly: true, offlinedReason: reason, content: '', summary: null, aiSummary: null });
+    expect(shell.metadata).toEqual({ projectCode: 'P-1', deadline: '2026-12-01T00:00:00Z' });
+    expect(prisma.announcement.update).not.toHaveBeenCalled();
+  });
+
+  it('publicList：已下线的行同样出精简标题壳', async () => {
+    prisma.announcement.findMany.mockResolvedValue([{ ...FULL_ROW, status: 'ARCHIVED' }]);
+    const shell = (await service.publicList({})).items[0];
+    expect(sortedKeys(shell)).toEqual(SHELL_KEYS);
+    expect(shell.metadata).toEqual({ projectCode: 'P-1', deadline: '2026-12-01T00:00:00Z' });
+  });
+
+  it('supplierList：公开公告带 visibility=PUBLIC，其余与匿名投影一致', async () => {
+    prisma.announcement.findMany.mockImplementation((args: any) => Promise.resolve(args?.select?.id ? [] : [FULL_ROW]));
+    const res = await service.supplierList({}, 'S1');
+    expect(sortedKeys(res.items[0])).toEqual([...LIVE_KEYS, 'visibility'].sort());
+    expect(res.items[0].visibility).toBe('PUBLIC');
+    expect(res.items[0].metadata).toEqual(KEEP);
+    for (const leak of LEAKS) expect(JSON.stringify(res)).not.toContain(leak);
+  });
+
+  it('supplierList：定向公告对被点名的供应商出 RESTRICTED 标记，点名名单本身不出', async () => {
+    const restricted = { ...FULL_ROW, metadata: { ...FULL_ROW.metadata, visibility: 'RESTRICTED', restrictedSupplierIds: ['S1'] } };
+    prisma.announcement.findMany.mockImplementation((args: any) => Promise.resolve(args?.select?.id ? [{ id: 'w1', metadata: restricted.metadata }] : [restricted]));
+    const res = await service.supplierList({}, 'S1');
+    expect(res.items[0].visibility).toBe('RESTRICTED');
+    expect(res.items[0].metadata).toEqual(KEEP);
+    expect(JSON.stringify(res)).not.toContain('restrictedSupplierIds');
+  });
+
+  it('管理端接口不受影响：list 与 get 照旧返回整行', async () => {
+    prisma.announcement.findMany.mockResolvedValue([FULL_ROW]);
+    prisma.announcement.findUnique.mockResolvedValue(FULL_ROW);
+    expect(Object.keys((await service.list({})).items[0])).toContain('authorId');
+    expect(Object.keys(await service.get('w1'))).toContain('bidDocument');
   });
 });
