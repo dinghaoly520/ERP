@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * 表单本地自动保存（localStorage 草稿）— 移植自 Vue useAutoSave composable。
  * key：草稿键（通常含 projectId）；data：被监听的表单对象（每次渲染传入最新引用）。
  * 深比较走 JSON.stringify，无变化不落盘；debounce 后写入 { v:1, ts, data }。
+ * 哪些变化算「新改动」由 judgeAutoSave 判：自动保存刚启用（挂载后第一次，或停用后恢复）时
+ * 的内容是读来的，记作基线，不落盘。
  */
 const PREFIX = "supplier_draft:";
 
@@ -25,6 +27,42 @@ function readBlob<T>(key: string): Blob<T> | null {
   } catch {
     return null;
   }
+}
+
+/** 落盘判定用的状态（每个 useAutoSave 实例一份） */
+export interface AutoSaveBaseline {
+  /** 上一次判过的表单内容（JSON）；null = 还没记过 */
+  lastJson: string | null;
+  /** 上一次判定时自动保存是否启用 */
+  wasEnabled: boolean;
+  /** 清除草稿后置真：吞掉紧接着的第一次变化 */
+  suppressNext: boolean;
+}
+
+/** off = 自动保存未启用；baseline = 刚启用，记基线；swallowed = 清除草稿后的第一次变化；unchanged = 内容没变；save = 落盘 */
+export type AutoSaveVerdict = "off" | "baseline" | "swallowed" | "unchanged" | "save";
+
+/** 自动保存每次重跑时的判定——纯函数，不依赖 React，便于单测。
+ *  未启用期间什么都不记，下一次启用以当时的内容为基线：页面把读来的表单文字回填之后
+ *  再启用自动保存，回填的内容就不会被当成新改动存成本地草稿。 */
+export function judgeAutoSave(b: AutoSaveBaseline, enabled: boolean, json: string): AutoSaveVerdict {
+  if (!enabled) {
+    b.wasEnabled = false;
+    return "off";
+  }
+  if (!b.wasEnabled) {
+    b.wasEnabled = true;
+    b.lastJson = json;
+    return "baseline";
+  }
+  if (b.suppressNext) {
+    b.suppressNext = false;
+    b.lastJson = json;
+    return "swallowed";
+  }
+  if (json === b.lastJson) return "unchanged";
+  b.lastJson = json;
+  return "save";
 }
 
 export interface UseAutoSaveReturn {
@@ -59,24 +97,11 @@ export function useAutoSave<T extends object>(
   }, [key]);
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastJson = useRef<string | null>(null);
-  // clearDraft 后抑制首次变更落盘（删除草稿 → 表单清空的防抖回写会制造幻影草稿）
-  const suppressNext = useRef(false);
+  const baseline = useRef<AutoSaveBaseline>({ lastJson: null, wasEnabled: false, suppressNext: false });
 
   useEffect(() => {
-    if (options.enabled === false) return;
     const json = JSON.stringify(data);
-    if (lastJson.current === null) {
-      lastJson.current = json;
-      return; // 首次渲染（恢复草稿回填本身触发的那次）不算 dirty
-    }
-    if (suppressNext.current) {
-      suppressNext.current = false;
-      lastJson.current = json;
-      return; // 显式清除后的首次变更不落盘（删除草稿后空表单回写会制造幻影草稿）
-    }
-    if (json === lastJson.current) return;
-    lastJson.current = json;
+    if (judgeAutoSave(baseline.current, options.enabled !== false, json) !== "save") return;
     setDirty(true);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
@@ -101,7 +126,7 @@ export function useAutoSave<T extends object>(
 
   const clearDraft = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
-    suppressNext.current = true;
+    baseline.current.suppressNext = true; // 清除后表单清空的回写不制造幻影草稿
     try {
       localStorage.removeItem(PREFIX + key);
     } catch { /* ignore */ }
