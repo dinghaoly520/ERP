@@ -213,3 +213,4 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
 - **§3——操作人显示名**：JWT 载荷不含 name，`publish()` 按 `sub` 查库取 `displayName` 落 `publishedByName`（查不到 / 查询失败回退用户名）。
 - **§5.1——凭证密文不可解**（密钥轮换缺 `FIELD_ENC_SECRET_OLD` / 密文损坏）：守卫按凭证不可用处理 → 401 `SASAC_AUTH_FAILED` 并落访问日志，不向外泄 500；服务端 `error` 日志提示检查密钥配置。
 - **访问日志字段截断**：`appKey` 截 64 字符、`path` 截 256 字符后入库（二者均由请求方控制）。
+- **§4 / §6——发布窗按指标汇总提示（2026-12-01 用户裁定「直接提示哪些信息还需要完善，而不是再把表格呈现一遍」）**：`POST /sasac/publish/check` 响应改为 `{ incompleteCount, affectedRows: { projects, suppliers, orgTree }, summary: Array<{ table, field, label, count, reasons: Array<{ reason, count }> }>, counts }`（服务端对全部未完备项汇总，不逐行、不截断；顺序=表序 → 条数降序）；发布窗确认态显示「未完备 N 项 / 涉及采购项目 X 条 · 供应商 Y 条」+ 表（分区 / 需要完善的信息 / 未完备=原因分计「未填写 170 条 · 格式不符 3 条」），不再列逐行明细。

@@ -2,12 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 // @ts-expect-error Node 原生 --test 的 ESM 解析需要显式 .ts 扩展；tsc（bundler 分辨）不接受——压此行（须单行 import：指令只作用于下一行）
-import { formatIncompleteReason, formatPublishedAt, formatPublishedChip, SASAC_TABLE_LABEL } from "./sasac-publish.ts";
+import { formatIncompleteReason, formatReasonCounts, formatPublishedAt, formatPublishedChip, SASAC_TABLE_LABEL } from "./sasac-publish.ts";
 
 test("未完备原因文案", () => {
   assert.equal(formatIncompleteReason("empty"), "未填写");
   assert.equal(formatIncompleteReason("type"), "格式不符");
   assert.equal(formatIncompleteReason("length"), "超长");
+});
+
+test("原因分计文案：单原因 / 多原因用 · 连接 / 空数组", () => {
+  assert.equal(formatReasonCounts([{ reason: "empty", count: 173 }]), "未填写 173 条");
+  assert.equal(formatReasonCounts([{ reason: "empty", count: 170 }, { reason: "type", count: 3 }]), "未填写 170 条 · 格式不符 3 条");
+  assert.equal(formatReasonCounts([]), "");
 });
 
 test("分区名", () => {

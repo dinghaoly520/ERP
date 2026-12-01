@@ -4,13 +4,15 @@ import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { openPii, sealPii } from '../common/crypto/sm-field-crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { checkCompleteness, sanitizeRow, type IncompleteItem, type SasacRow, type SasacTable } from './sasac-completeness.util';
+import {
+  checkCompleteness, countAffectedRows, sanitizeRow, summarizeIncomplete,
+  type IncompleteSummaryItem, type SasacRow, type SasacTable,
+} from './sasac-completeness.util';
 
 /** 国资监管数据发布（2026-11-30 spec §3/§4）：发布=弹窗当前三张表整版落库；
  *  版本按范围（'ALL'=全部公司 / companyId）自增；对外接口只读最新版本。 */
 
 export const SASAC_ALL_SCOPE = 'ALL';
-const INCOMPLETE_LIST_CAP = 500;
 const ACCESS_LOG_RETENTION_DAYS = 180;
 const ACCESS_LOG_APPKEY_MAX = 64; // 访问日志 appKey / path 截断上限——两者均由请求方控制（头 / 路径），不得无限长入库
 const ACCESS_LOG_PATH_MAX = 256;
@@ -81,9 +83,20 @@ export class SasacService {
     };
   }
 
-  async check(input: SasacPublishInput): Promise<{ incompleteCount: number; incomplete: IncompleteItem[]; counts: Record<SasacTable, number> }> {
+  /** 完备性检查结果：按指标汇总（不逐行列明细、不截断——2026-12-01 用户裁定「直接提示哪些信息还需要完善」） */
+  async check(input: SasacPublishInput): Promise<{
+    incompleteCount: number;
+    affectedRows: Record<SasacTable, number>;
+    summary: IncompleteSummaryItem[];
+    counts: Record<SasacTable, number>;
+  }> {
     const p = this.prepare(input);
-    return { incompleteCount: p.incompleteCount, incomplete: p.incomplete.slice(0, INCOMPLETE_LIST_CAP), counts: p.counts };
+    return {
+      incompleteCount: p.incompleteCount,
+      affectedRows: countAffectedRows(p.incomplete),
+      summary: summarizeIncomplete(p.incomplete),
+      counts: p.counts,
+    };
   }
 
   /** 发布：未完备须显式确认（confirmIncomplete）；版本=同范围 max+1，唯一冲突重试一次 */

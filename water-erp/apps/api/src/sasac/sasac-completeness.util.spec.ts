@@ -1,4 +1,4 @@
-import { SASAC_FIELDS, checkCompleteness, sanitizeRow } from './sasac-completeness.util';
+import { SASAC_FIELDS, checkCompleteness, countAffectedRows, sanitizeRow, summarizeIncomplete } from './sasac-completeness.util';
 
 const completeProject = {
   name: '钻机采购', purchaserName: '四川水发建设有限公司', purchaserCode: '915101002068004920',
@@ -75,5 +75,40 @@ describe('sasac-completeness.util', () => {
     // trim 后仍超限照报
     expect(checkCompleteness({ ...none, projects: [sanitizeRow('projects', { ...completeProject, category: ' ' + 'x'.repeat(65) + ' ' })] }).map((x) => [x.field, x.reason]))
       .toEqual([['category', 'length']]);
+  });
+
+  it('IncompleteItem 带 rowIndex（受影响行数统计用）', () => {
+    const r = checkCompleteness({
+      ...none,
+      projects: [completeProject, { ...completeProject, awardDate: '' }, { ...completeProject, contact: '', awardDate: '' }],
+    });
+    expect(r.map((x) => [x.rowIndex, x.field])).toEqual([[1, 'awardDate'], [2, 'contact'], [2, 'awardDate']]);
+  });
+
+  it('summarizeIncomplete：同表同指标合并、原因分计；顺序=表序 → 条数降序（同条数保持首次出现）', () => {
+    const items = checkCompleteness({
+      ...none,
+      projects: [
+        { ...completeProject, contact: '', awardDate: '', category: 'x'.repeat(65) },
+        { ...completeProject, awardDate: '2026/11/20', contact: '' },
+      ],
+      suppliers: [{ ...completeSupplier, foundingDate: '', profile: 'x'.repeat(256) }],
+    });
+    expect(summarizeIncomplete(items)).toEqual([
+      { table: 'projects', field: 'contact', label: '采购联系人', count: 2, reasons: [{ reason: 'empty', count: 2 }] },
+      { table: 'projects', field: 'awardDate', label: '中标日期', count: 2, reasons: [{ reason: 'empty', count: 1 }, { reason: 'type', count: 1 }] },
+      { table: 'projects', field: 'category', label: '采购类别', count: 1, reasons: [{ reason: 'length', count: 1 }] },
+      { table: 'suppliers', field: 'foundingDate', label: '成立日期', count: 1, reasons: [{ reason: 'empty', count: 1 }] },
+      { table: 'suppliers', field: 'profile', label: '企业简介', count: 1, reasons: [{ reason: 'length', count: 1 }] },
+    ]);
+  });
+
+  it('countAffectedRows：每表至少一格未完备的行数（同一行多格只计一次）', () => {
+    const items = checkCompleteness({
+      ...none,
+      projects: [{ ...completeProject, contact: '', awardDate: '' }, completeProject, { ...completeProject, awardDate: '' }],
+      suppliers: [{ ...completeSupplier, foundingDate: '' }],
+    });
+    expect(countAffectedRows(items)).toEqual({ projects: 2, suppliers: 1, orgTree: 0 });
   });
 });

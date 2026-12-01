@@ -3,12 +3,18 @@
 export type SasacTableKey = "projects" | "suppliers" | "orgTree";
 export type SasacIncompleteReason = "empty" | "type" | "length";
 
-export interface SasacIncompleteItem {
+export interface SasacIncompleteReasonCount {
+  reason: SasacIncompleteReason;
+  count: number;
+}
+
+/** 按指标汇总条目（服务端 POST /sasac/publish/check 返回；发布窗只提示哪些信息需要完善，不逐行列明细） */
+export interface SasacIncompleteSummaryItem {
   table: SasacTableKey;
-  rowName: string;
   field: string;
   label: string;
-  reason: SasacIncompleteReason;
+  count: number;
+  reasons: SasacIncompleteReasonCount[];
 }
 
 export const SASAC_TABLE_LABEL: Record<SasacTableKey, string> = {
@@ -19,6 +25,11 @@ export const SASAC_TABLE_LABEL: Record<SasacTableKey, string> = {
 
 export function formatIncompleteReason(reason: SasacIncompleteReason): string {
   return reason === "empty" ? "未填写" : reason === "type" ? "格式不符" : "超长";
+}
+
+/** 原因分计文案：「未填写 170 条 · 格式不符 3 条」 */
+export function formatReasonCounts(reasons: SasacIncompleteReasonCount[]): string {
+  return reasons.map((r) => `${formatIncompleteReason(r.reason)} ${r.count} 条`).join(" · ");
 }
 
 /** ISO(+08:00) → 「11-30 14:02」 */

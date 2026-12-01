@@ -117,12 +117,19 @@ describe('SasacService 发布', () => {
     expect(prisma.sasacPublishedSnapshot.findFirst.mock.calls[3][0]).not.toHaveProperty('select');
   });
 
-  it('check：incomplete 最多返回 500 条，counts 按行数', async () => {
-    const projects = Array.from({ length: 600 }, () => ({ ...completeProject, awardDate: '' }));
-    const r = await service.check({ ...none, projects });
-    expect(r.incompleteCount).toBe(600);
-    expect(r.incomplete).toHaveLength(500);
-    expect(r.counts).toEqual({ projects: 600, suppliers: 0, orgTree: 0 });
+  it('check：按指标汇总（不逐行、不截断）+ 受影响行数 + counts', async () => {
+    const projects = Array.from({ length: 600 }, (_, i) => ({ ...completeProject, awardDate: '', ...(i < 5 ? { category: 'x'.repeat(65) } : {}) }));
+    const supplier = { name: '某公司', creditCode: '915100000000000001', mainBusiness: '钻机', foundingDate: '', industry: '制造业', profile: '简介', registeredCapital: 500 };
+    const r = await service.check({ ...none, projects, suppliers: [supplier] });
+    expect(r.incompleteCount).toBe(606);
+    expect(r.affectedRows).toEqual({ projects: 600, suppliers: 1, orgTree: 0 });
+    expect(r.summary).toEqual([
+      { table: 'projects', field: 'awardDate', label: '中标日期', count: 600, reasons: [{ reason: 'empty', count: 600 }] },
+      { table: 'projects', field: 'category', label: '采购类别', count: 5, reasons: [{ reason: 'length', count: 5 }] },
+      { table: 'suppliers', field: 'foundingDate', label: '成立日期', count: 1, reasons: [{ reason: 'empty', count: 1 }] },
+    ]);
+    expect(r.counts).toEqual({ projects: 600, suppliers: 1, orgTree: 0 });
+    expect(r).not.toHaveProperty('incomplete');
   });
 
   it('accessLogs：limit 夹在 1..100，时间转北京 ISO；config 读 env', async () => {

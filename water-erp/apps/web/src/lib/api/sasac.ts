@@ -1,5 +1,5 @@
 import { api } from "../api";
-import type { SasacIncompleteItem, SasacTableKey } from "../sasac-publish";
+import type { SasacIncompleteSummaryItem, SasacTableKey } from "../sasac-publish";
 
 // ── 国资监管「发送监管平台」（2026-11-30）：发布快照 / 对外接口凭证 / 提取记录 ──
 
@@ -13,7 +13,9 @@ export interface SasacPublishScope {
 
 export interface SasacCheckResult {
   incompleteCount: number;
-  incomplete: SasacIncompleteItem[];
+  /** 至少一格未完备的行数（按表） */
+  affectedRows: Record<SasacTableKey, number>;
+  summary: SasacIncompleteSummaryItem[];
   counts: Record<SasacTableKey, number>;
 }
 

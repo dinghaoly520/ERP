@@ -9,11 +9,11 @@ import {
   checkSasacPublish, publishSasac, fetchSasacConfig, fetchSasacCredential, createSasacCredential, fetchSasacAccessLogs,
   type SasacAccessLog, type SasacCheckResult, type SasacPublishScope,
 } from "@/lib/api/sasac";
-import { SASAC_TABLE_LABEL, formatIncompleteReason, formatPublishedAt } from "@/lib/sasac-publish";
+import { SASAC_TABLE_LABEL, formatReasonCounts, formatPublishedAt } from "@/lib/sasac-publish";
 
 type Phase = "checking" | "confirm" | "publishing" | "published";
 
-/** 「发送监管平台」发布窗（2026-11-30 spec §6）：检查 → 确认（未完备明细）→ 发布 → 已发布（版本 / 接口地址 / 凭证 / 提取记录） */
+/** 「发送监管平台」发布窗（2026-11-30 spec §6）：检查 → 确认（按指标汇总提示需要完善的信息）→ 发布 → 已发布（版本 / 接口地址 / 凭证 / 提取记录） */
 export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
   open: boolean;
   onClose: () => void;
@@ -79,8 +79,8 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
     }
   };
 
-  const incomplete = check?.incomplete ?? [];
   const incompleteCount = check?.incompleteCount ?? 0;
+  const summary = check?.summary ?? [];
   // 凭证生成中禁止关闭：AppSecret 明文只在生成响应里出现一次，关掉弹窗就丢了（ESC / 遮罩 / 关闭钮 / 完成一并锁住）
   const close = () => { if (!busy) onClose(); };
 
@@ -126,24 +126,25 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
           ) : check && incompleteCount > 0 ? (
             <>
               <div className="mt-3 text-sm font-semibold text-[var(--warning)]">未完备 {incompleteCount} 项</div>
+              <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
+                涉及采购项目 {check.affectedRows?.projects ?? 0} 条 · 供应商 {check.affectedRows?.suppliers ?? 0} 条
+              </div>
               <div className="neu-table-card mt-2">
-                <div className="max-h-[320px] overflow-y-auto">
+                <div className="max-h-[360px] overflow-y-auto">
                   <table className="neu-table w-full">
                     <thead>
                       <tr>
                         <th style={{ width: 120 }}>分区</th>
-                        <th>行</th>
-                        <th style={{ width: 230 }}>指标</th>
-                        <th style={{ width: 90 }}>原因</th>
+                        <th>需要完善的信息</th>
+                        <th style={{ width: 260 }}>未完备</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {incomplete.slice(0, 200).map((it, i) => (
-                        <tr key={`${it.table}-${it.rowName}-${it.field}-${i}`}>
+                      {summary.map((it) => (
+                        <tr key={`${it.table}-${it.field}`}>
                           <td>{SASAC_TABLE_LABEL[it.table]}</td>
-                          <td className="text-left">{it.rowName}</td>
-                          <td>{it.label}</td>
-                          <td className="text-[var(--warning)]">{formatIncompleteReason(it.reason)}</td>
+                          <td className="text-left">{it.label}</td>
+                          <td className="whitespace-nowrap text-[var(--warning)]">{formatReasonCounts(it.reasons)}</td>
                         </tr>
                       ))}
                     </tbody>
