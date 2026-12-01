@@ -1,11 +1,11 @@
 import type {
   CompetitiveNegotiationAnswers,
   InquiryPurchaseAnswers,
-  ScoringItem,
   SingleSourceAnswers,
   InternalBiddingAnswers,
   TableData,
 } from './tender-write.types';
+import { draftScoringToSnapshot, scoringSnapshotToDocxRows } from '@water-erp/shared';
 
 /** 保证金形式多选（2026-11-24 用户裁定）：值为逗号串（存量单值兼容）——拆分为成员集 */
 const selectedDepositForms = (value?: string | null): string[] =>
@@ -594,25 +594,12 @@ export function buildCompetitiveNegotiationReplacementPlan(
   answers: CompetitiveNegotiationAnswers,
 ): TemplateReplacement[] {
   answers = applyTimeFallbacks(answers);
-  // 综合评分法评分行（2026-11-24 用户裁定：谈判也固定综合评分法）——防御遍历同竞价/询比口径
-  const negScoringRows = (
-    ((answers as Record<string, unknown>).scoringItems as Array<Record<string, unknown>> | undefined) ?? []
-  )
-    .filter(
-      (it): it is Required<ScoringItem> =>
-        !!it && typeof it === 'object' && typeof it.factor === 'string',
-    )
-    .filter(
-      (it) =>
-        it.factor.trim() ||
-        (typeof it.criteria === 'string' && it.criteria.trim()),
-    )
-    .map((it) => ({
-      factor: it.factor.trim(),
-      score: (typeof it.score === 'string' ? it.score : '').trim(),
-      criteria: (typeof it.criteria === 'string' ? it.criteria : '').trim(),
-      note: (typeof it.note === 'string' ? it.note : '').trim(),
-    }));
+  // 综合评分法评分行（2026-11-24 用户裁定：谈判也固定综合评分法）——
+  // 2026-12-01 一体化：草稿/PMI 权威快照统一经 shared 归一后渲染（旧四列懒迁移、
+  // v2 直用、畸形拒识；类目前缀/通过制/得分点圈号同口径），空快照不注入
+  const negScoringRows = scoringSnapshotToDocxRows(
+    draftScoringToSnapshot((answers as Record<string, unknown>).scoringItems),
+  );
   // Handle quotation letter - could be text or table
   // 2026-09-09 拍板：优先表格——未显式选择且无文字存量时默认表格模式
   const isQuotationText = resolveQuotationMode(answers) !== 'table';
@@ -1035,23 +1022,11 @@ export function buildInquiryPurchaseReplacementPlan(
 
   // 综合评分法评审标准（2026-10-29 模板 v2：评审方法固定综合评分法）——
   // 评分行注入 docx「六、综合评分法评审标准」表；空行不注入（表格原样，前端闸门负责拦截）
-  // 防御遍历：DTO 对 answers 内部字段零校验，畸形行（缺字段/非对象）跳过而非 500
-  const scoringRows = (answers.scoringItems ?? [])
-    .filter(
-      (it): it is Required<ScoringItem> =>
-        !!it && typeof it === 'object' && typeof it.factor === 'string',
-    )
-    .filter(
-      (it) =>
-        it.factor.trim() ||
-        (typeof it.criteria === 'string' && it.criteria.trim()),
-    )
-    .map((it) => ({
-      factor: it.factor.trim(),
-      score: (typeof it.score === 'string' ? it.score : '').trim(),
-      criteria: (typeof it.criteria === 'string' ? it.criteria : '').trim(),
-      note: (typeof it.note === 'string' ? it.note : '').trim(),
-    }));
+  // 2026-12-01 一体化：草稿/PMI 权威快照统一经 shared 归一后渲染（旧四列懒迁移、
+  // v2 直用、畸形拒识——DTO 对 answers 内部字段零校验，畸形行跳过而非 500）
+  const scoringRows = scoringSnapshotToDocxRows(
+    draftScoringToSnapshot((answers as Record<string, unknown>).scoringItems),
+  );
   const scoringReplacement: TemplateReplacement = {
     targetText: '综合评分法评审标准',
     replacementText: '',
@@ -1204,25 +1179,11 @@ export function buildInternalBiddingReplacementPlan(
   answers: InternalBiddingAnswers,
 ): TemplateReplacement[] {
   answers = applyTimeFallbacks(answers);
-  // 综合评分法评分行（防御遍历：DTO 零校验，畸形行跳过而非 500——与询比同口径）
-  const internalScoringRows = (
-    ((answers as Record<string, unknown>).scoringItems as Array<Record<string, unknown>> | undefined) ?? []
-  )
-    .filter(
-      (it): it is Required<ScoringItem> =>
-        !!it && typeof it === 'object' && typeof it.factor === 'string',
-    )
-    .filter(
-      (it) =>
-        it.factor.trim() ||
-        (typeof it.criteria === 'string' && it.criteria.trim()),
-    )
-    .map((it) => ({
-      factor: it.factor.trim(),
-      score: (typeof it.score === 'string' ? it.score : '').trim(),
-      criteria: (typeof it.criteria === 'string' ? it.criteria : '').trim(),
-      note: (typeof it.note === 'string' ? it.note : '').trim(),
-    }));
+  // 综合评分法评分行——2026-12-01 一体化：草稿/PMI 权威快照统一经 shared 归一后渲染
+  // （旧四列懒迁移、v2 直用、畸形拒识跳过而非 500——与询比同口径）；竞价无快照即空、不注入
+  const internalScoringRows = scoringSnapshotToDocxRows(
+    draftScoringToSnapshot((answers as Record<string, unknown>).scoringItems),
+  );
   // Handle quotation letter - could be text or table
   // 2026-09-09 拍板：优先表格——未显式选择且无文字存量时默认表格模式
   const isQuotationText = resolveQuotationMode(answers) !== 'table';
