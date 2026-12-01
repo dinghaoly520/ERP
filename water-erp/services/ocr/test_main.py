@@ -330,6 +330,8 @@ class _OnlineTestCase(unittest.TestCase):
         self.patch_main("ONLINE_API_KEY", API_KEY)
         # 引擎名也钉住：环境里 OCR_ENGINE=opendataloader 时在线不启用，全部在线用例会被静默跳过在线路径
         self.patch_main("ENGINE_NAME", "rapid")
+        # 端点地址同样钉成 https 的测试端点：环境里 DEEPSEEK_OCR_URL 是 http:// 地址时在线同样不启用
+        self.patch_main("ONLINE_OCR_URL", ENDPOINT)
 
     def disable_online(self):
         """把环境钉在「未启用」：开关与密钥是导入时从 .env / 进程环境读入的模块常量，缺省态用例不得依赖运行环境恰好是关的。"""
