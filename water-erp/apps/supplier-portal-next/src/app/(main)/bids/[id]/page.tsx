@@ -37,7 +37,7 @@ function BAlert({ type, title, children, style }: {
 }) {
   const Icon = type === "error" ? CircleX : type === "warning" ? TriangleAlert : type === "success" ? CircleCheck : Info;
   return (
-    <div className={`b-alert b-alert--${type}`} style={style}>
+    <div className={`b-alert b-alert--${type} b-alert--readable`} style={style}>
       <span className="b-alert-ico"><Icon size={15} strokeWidth={2} /></span>
       <div className="b-alert-body">
         {title !== undefined && <span className="b-alert-title">{title}</span>}
@@ -272,7 +272,9 @@ function BidDetailInner() {
     setBidDocLoading(true);
     setBidDocError(null);
     try {
-      setBidDoc(await bidApi.getProjectBidDocument(projectId));
+      // 进页面读不到采购文件是常见情形（下载截止、没有文件），原因显示在下方采购文件卡片里，
+      // 不再弹全局提示（2026-12-01）
+      setBidDoc(await bidApi.getProjectBidDocument(projectId, { silent: true }));
     } catch (e: any) {
       setBidDoc(null);
       setBidDocError(userFacingMessage(e, "采购文件暂时无法获取，请稍后重试"));

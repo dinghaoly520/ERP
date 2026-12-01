@@ -33,8 +33,9 @@ export const bidApi = {
     return api.get<any>(`/supplier-portal/bid-projects/${id}/overview`);
   },
   // 招标文件（通过项目 → 公告 relatedProjectCode 关联）
-  getProjectBidDocument(projectId: string) {
-    return api.get<any>(`/supplier-portal/bid-projects/${projectId}/bid-document`);
+  // 下载截止、没有文件都回 400；调用方自己显示原因时传 { silent: true }，不叠全局提示
+  getProjectBidDocument(projectId: string, opts?: { silent?: boolean }) {
+    return api.get<any>(`/supplier-portal/bid-projects/${projectId}/bid-document`, opts);
   },
   // 已完结项目的我的结果（2026-10-23：详情页结果卡——outcome/金额/轮次；进行中 outcome=null）
   getMyOutcome(projectId: string) {
