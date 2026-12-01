@@ -10,6 +10,14 @@ import {
   SASAC_FIELDS, checkCompleteness, countAffectedRows, sanitizeRow, summarizeIncomplete,
   type IncompleteSummaryItem, type SasacRow, type SasacTable,
 } from './sasac-completeness.util';
+import {
+  PROFILES, SHUILI_TABLES, isSasacProfile, toExportValue, type ProfileField, type ProfileTable, type SasacProfile, type ShuiliTable,
+} from './sasac-profiles';
+import {
+  checkProfileTable, countProfileAffectedRows, sanitizeProfileRow, summarizeProfileIncomplete,
+  type ProfileIncompleteItem, type ProfileRow,
+} from './sasac-profile-completeness.util';
+import { SasacShuiliExtractService, type ShuiliSettings } from './sasac-shuili.extract';
 
 /** 国资监管数据发布（2026-11-30 spec §3/§4）：发布=弹窗当前三张表整版落库；
  *  版本按范围（'ALL'=全部公司 / companyId）自增；对外接口只读最新版本。 */
@@ -40,6 +48,10 @@ export interface SasacPublishInput {
   projects: object[];
   suppliers: object[];
   orgTree: object[];
+  /** SHUILI 专用水利厅三张表（SASAC 忽略） */
+  shuiliProjects?: object[];
+  shuiliProcess?: object[];
+  shuiliSuppliers?: object[];
   confirmIncomplete?: boolean;
   trigger?: SasacPublishTrigger;
   triggerDetail?: string;
@@ -95,7 +107,28 @@ export class SasacService {
     private readonly prisma: PrismaService,
     private readonly procurements: ProcurementsService,
     private readonly notification: NotificationService,
+    private readonly shuili: SasacShuiliExtractService,
   ) {}
+
+  /** 提取（已合并补录值）：SASAC=国资委三张表；SHUILI=水利厅三张表（在国资委提取结果之上重组） */
+  async extract(profile: SasacProfile, companyWhere: { companyId?: string | { in: string[] } } = {}) {
+    const base = await this.procurements.sasacExtract(companyWhere);
+    if (profile === 'SASAC') return { profile, ...base };
+    return { profile, ...(await this.shuili.extract(base)) };
+  }
+
+  /** 水利厅口径设置（集团名称/编码、是否类字段导出形态） */
+  shuiliSettings(): Promise<ShuiliSettings> {
+    return this.shuili.settings();
+  }
+
+  saveShuiliSettings(input: { groupName?: string; groupCode?: string; yesNoMode?: 'YN' | 'CN' }): Promise<ShuiliSettings> {
+    return this.shuili.saveSettings(input);
+  }
+
+  profileTables(profile: SasacProfile): ProfileTable[] {
+    return PROFILES[profile].tables;
+  }
 
   static scopeKeyOf(companyId?: string): string {
     return companyId?.trim() || SASAC_ALL_SCOPE;
@@ -121,12 +154,21 @@ export class SasacService {
   }
 
   /** 完备性检查结果：按指标汇总（不逐行列明细、不截断——2026-12-01 用户裁定「直接提示哪些信息还需要完善」） */
-  async check(input: SasacPublishInput): Promise<{
+  async check(input: SasacPublishInput, profile: SasacProfile = 'SASAC'): Promise<{
     incompleteCount: number;
-    affectedRows: Record<SasacTable, number>;
+    affectedRows: Record<string, number>;
     summary: IncompleteSummaryItem[];
-    counts: Record<SasacTable, number>;
+    counts: Record<string, number>;
   }> {
+    if (profile === 'SHUILI') {
+      const p = this.prepareShuili(input);
+      return {
+        incompleteCount: p.incompleteCount,
+        affectedRows: countProfileAffectedRows(SHUILI_TABLES, p.incomplete),
+        summary: summarizeProfileIncomplete(SHUILI_TABLES, p.incomplete) as IncompleteSummaryItem[],
+        counts: p.counts,
+      };
+    }
     const p = this.prepare(input);
     return {
       incompleteCount: p.incompleteCount,
@@ -136,19 +178,66 @@ export class SasacService {
     };
   }
 
-  /** 发布：未完备须显式确认（confirmIncomplete）；版本=同范围 max+1，唯一冲突重试一次 */
-  async publish(input: SasacPublishInput, user: { sub: string; username: string }) {
-    const p = this.prepare(input);
+  /** 水利厅三张表归一 + 检查（check 与 publish 共用）；行内中文值，代码转换在导出时 */
+  private prepareShuili(input: SasacPublishInput) {
+    const rowsOf = (table: ProfileTable, raw: object[] | undefined) => (raw ?? []).map((r) => sanitizeProfileRow(table, r, String((r as { id?: unknown }).id ?? '')));
+    const rows: Record<ShuiliTable, ProfileRow[]> = {
+      shuiliProjects: rowsOf(SHUILI_TABLES[0], input.shuiliProjects),
+      shuiliProcess: rowsOf(SHUILI_TABLES[1], input.shuiliProcess),
+      shuiliSuppliers: rowsOf(SHUILI_TABLES[2], input.shuiliSuppliers),
+    };
+    const incomplete: ProfileIncompleteItem[] = SHUILI_TABLES.flatMap((t) => checkProfileTable(t, rows[t.key as ShuiliTable]));
+    return {
+      rows,
+      incomplete,
+      incompleteCount: incomplete.length,
+      counts: { shuiliProjects: rows.shuiliProjects.length, shuiliProcess: rows.shuiliProcess.length, shuiliSuppliers: rows.shuiliSuppliers.length },
+    };
+  }
+
+  /** 水利厅发布：行内中文 → 报送值（代码 / Y/N）后整版落 payload；计数列映射 基础信息→projectCount、采购供应商→supplierCount、过程信息→orgTreeCount */
+  private async publishShuili(input: SasacPublishInput, user: { sub: string; username: string }) {
+    const p = this.prepareShuili(input);
     if (p.incompleteCount > 0 && !input.confirmIncomplete) {
       throw new BadRequestException({ error: '存在未完备项，确认后才能发布', code: 'SASAC_INCOMPLETE', incompleteCount: p.incompleteCount });
     }
-    const scopeKey = SasacService.scopeKeyOf(input.companyId);
-    if (input.skipUnchanged) {
+    const settings = await this.shuili.settings();
+    const convert = (table: ProfileTable, rows: ProfileRow[]) => rows.map((r) => {
+      const out: Record<string, string | number | null> = {};
+      for (const f of table.fields) out[f.key] = toExportValue(f, r[f.key], settings.yesNoMode);
+      return out;
+    });
+    const payload = {
+      shuiliProjects: convert(SHUILI_TABLES[0], p.rows.shuiliProjects),
+      shuiliProcess: convert(SHUILI_TABLES[1], p.rows.shuiliProcess),
+      shuiliSuppliers: convert(SHUILI_TABLES[2], p.rows.shuiliSuppliers),
+    };
+    const contentHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    const r = await this.createVersion('SHUILI', SasacService.scopeKeyOf(input.companyId), user, {
+      counts: { projects: p.counts.shuiliProjects, suppliers: p.counts.shuiliSuppliers, orgTree: p.counts.shuiliProcess },
+      incompleteCount: p.incompleteCount,
+      contentHash,
+      trigger: input.trigger ?? 'MANUAL',
+      triggerDetail: input.triggerDetail,
+      skipUnchanged: !!input.skipUnchanged,
+      data: { projects: [], suppliers: [], orgTree: [], payload: payload as unknown as Prisma.InputJsonValue },
+    });
+    return r;
+  }
+
+  /** 建版本的核心：范围 + profile 内 max+1，唯一冲突重试一次；skipUnchanged 命中指纹 → 不建 */
+  private async createVersion(
+    profile: SasacProfile,
+    scopeKey: string,
+    user: { sub: string; username: string },
+    o: { counts: Record<SasacTable, number>; incompleteCount: number; contentHash: string; trigger: SasacPublishTrigger; triggerDetail?: string; skipUnchanged: boolean; data: Record<string, unknown> },
+  ) {
+    if (o.skipUnchanged) {
       const latestRow = await this.prisma.sasacPublishedSnapshot.findFirst({
-        where: { scopeKey }, orderBy: { version: 'desc' }, select: { version: true, contentHash: true },
+        where: { profile, scopeKey }, orderBy: { version: 'desc' }, select: { version: true, contentHash: true },
       });
-      if (latestRow?.contentHash && latestRow.contentHash === p.contentHash) {
-        return { version: latestRow.version, publishedAt: '', incompleteCount: p.incompleteCount, trigger: (input.trigger ?? 'MANUAL') as SasacPublishTrigger, triggerDetail: input.triggerDetail ?? null, skipped: true as const };
+      if (latestRow?.contentHash && latestRow.contentHash === o.contentHash) {
+        return { version: latestRow.version, publishedAt: '', incompleteCount: o.incompleteCount, trigger: o.trigger, triggerDetail: o.triggerDetail ?? null, skipped: true as const };
       }
     }
     // 操作人显示名快照：JWT 载荷只签 { sub, username, role, sid }（AuthenticatedUser.name 从未填入），
@@ -156,25 +245,25 @@ export class SasacService {
     const u = await this.prisma.user.findUnique({ where: { id: user.sub }, select: { displayName: true } }).catch(() => null);
     const publishedByName = u?.displayName || user.username;
     for (let attempt = 0; ; attempt++) {
-      const version = await this.nextVersion(scopeKey);
+      const agg = await this.prisma.sasacPublishedSnapshot.aggregate({ where: { profile, scopeKey }, _max: { version: true } });
+      const version = (agg._max.version ?? 0) + 1;
       try {
         const row = await this.prisma.sasacPublishedSnapshot.create({
           data: {
+            profile,
             scopeKey,
             version,
-            projects: p.rows.projects as unknown as Prisma.InputJsonValue,
-            suppliers: p.rows.suppliers as unknown as Prisma.InputJsonValue,
-            orgTree: p.rows.orgTree as unknown as Prisma.InputJsonValue,
-            projectCount: p.counts.projects,
-            supplierCount: p.counts.suppliers,
-            orgTreeCount: p.counts.orgTree,
-            incompleteCount: p.incompleteCount,
+            ...o.data,
+            projectCount: o.counts.projects,
+            supplierCount: o.counts.suppliers,
+            orgTreeCount: o.counts.orgTree,
+            incompleteCount: o.incompleteCount,
             publishedById: user.sub,
             publishedByName,
-            trigger: input.trigger ?? 'MANUAL',
-            triggerDetail: input.triggerDetail?.slice(0, 200) || null,
-            contentHash: p.contentHash,
-          },
+            trigger: o.trigger,
+            triggerDetail: o.triggerDetail?.slice(0, 200) || null,
+            contentHash: o.contentHash,
+          } as Prisma.SasacPublishedSnapshotUncheckedCreateInput,
         });
         return {
           version: row.version,
@@ -191,15 +280,32 @@ export class SasacService {
     }
   }
 
-  private async nextVersion(scopeKey: string): Promise<number> {
-    const agg = await this.prisma.sasacPublishedSnapshot.aggregate({ where: { scopeKey }, _max: { version: true } });
-    return (agg._max.version ?? 0) + 1;
+  /** 发布：未完备须显式确认（confirmIncomplete）；版本=同 profile 同范围 max+1，唯一冲突重试一次 */
+  async publish(input: SasacPublishInput, user: { sub: string; username: string }, profile: SasacProfile = 'SASAC') {
+    if (profile === 'SHUILI') return this.publishShuili(input, user);
+    const p = this.prepare(input);
+    if (p.incompleteCount > 0 && !input.confirmIncomplete) {
+      throw new BadRequestException({ error: '存在未完备项，确认后才能发布', code: 'SASAC_INCOMPLETE', incompleteCount: p.incompleteCount });
+    }
+    return this.createVersion('SASAC', SasacService.scopeKeyOf(input.companyId), user, {
+      counts: p.counts,
+      incompleteCount: p.incompleteCount,
+      contentHash: p.contentHash,
+      trigger: input.trigger ?? 'MANUAL',
+      triggerDetail: input.triggerDetail,
+      skipUnchanged: !!input.skipUnchanged,
+      data: {
+        projects: p.rows.projects as unknown as Prisma.InputJsonValue,
+        suppliers: p.rows.suppliers as unknown as Prisma.InputJsonValue,
+        orgTree: p.rows.orgTree as unknown as Prisma.InputJsonValue,
+      },
+    });
   }
 
   /** 最新版本元信息（只读统计列，不解三张表的 JSON） */
-  async latest(companyId?: string) {
+  async latest(companyId?: string, profile: SasacProfile = 'SASAC') {
     const row = await this.prisma.sasacPublishedSnapshot.findFirst({
-      where: { scopeKey: SasacService.scopeKeyOf(companyId) },
+      where: { profile, scopeKey: SasacService.scopeKeyOf(companyId) },
       orderBy: { version: 'desc' },
       select: SNAPSHOT_META_SELECT,
     });
@@ -208,8 +314,9 @@ export class SasacService {
 
   /** 版本列表（只读统计列） */
   async listVersions(companyId?: string) {
+    // 对外接口只服务国资委口径（水利厅报送方式未定，无对外接口）
     const rows = await this.prisma.sasacPublishedSnapshot.findMany({
-      where: { scopeKey: SasacService.scopeKeyOf(companyId) },
+      where: { profile: 'SASAC', scopeKey: SasacService.scopeKeyOf(companyId) },
       orderBy: { version: 'desc' },
       select: SNAPSHOT_META_SELECT,
     });
@@ -219,7 +326,7 @@ export class SasacService {
   /** 对外读取：缺省最新版本；不存在 → null（404 由控制器判定） */
   async getSnapshot(companyId: string | undefined, version?: number): Promise<SasacSnapshotView | null> {
     const row = await this.prisma.sasacPublishedSnapshot.findFirst({
-      where: { scopeKey: SasacService.scopeKeyOf(companyId), ...(version !== undefined ? { version } : {}) },
+      where: { profile: 'SASAC', scopeKey: SasacService.scopeKeyOf(companyId), ...(version !== undefined ? { version } : {}) },
       orderBy: { version: 'desc' },
     });
     if (!row) return null;
@@ -245,9 +352,9 @@ export class SasacService {
   }
 
   /** 全部公司范围的最近若干版本（对接信息页签「发布记录」）：手动 / 归档自动 / 定时 一目了然 */
-  async versionHistory(limit = 10) {
+  async versionHistory(limit = 10, profile: SasacProfile = 'SASAC') {
     const rows = await this.prisma.sasacPublishedSnapshot.findMany({
-      where: { scopeKey: SASAC_ALL_SCOPE },
+      where: { profile, scopeKey: SASAC_ALL_SCOPE },
       select: SNAPSHOT_META_SELECT,
       orderBy: { version: 'desc' },
       take: Math.min(Math.max(Math.trunc(limit) || 10, 1), 50),
@@ -265,13 +372,17 @@ export class SasacService {
   /** 保存单元格补录（按行合并）：只接受表内列的字符串/数值；空串/ null = 撤销该格补录（回到系统值）；
    *  整行无剩余补录时删行。返回该行当前生效的补录值。 */
   async saveOverride(
-    table: 'projects' | 'suppliers',
+    table: string,
     rowKey: string,
     values: Record<string, unknown>,
     user: { sub: string; username: string },
   ) {
-    if (table !== 'projects' && table !== 'suppliers') throw new BadRequestException({ error: '补录表无效', code: 'SASAC_INVALID_TABLE' });
-    const byKey = new Map(SASAC_FIELDS[table].map((f) => [f.key, f]));
+    // 表定义：国资委 projects/suppliers（SASAC_FIELDS）或水利厅三张表（profile 列定义）
+    const shuiliTable = SHUILI_TABLES.find((t) => t.key === table);
+    const sasacDef = table === 'projects' || table === 'suppliers' ? SASAC_FIELDS[table] : undefined;
+    if (!sasacDef && !shuiliTable) throw new BadRequestException({ error: '补录表无效', code: 'SASAC_INVALID_TABLE' });
+    const defs: Array<{ key: string; label: string; kind: string; limit?: number; codeMap?: Readonly<Record<string, string>> }> = shuiliTable ? shuiliTable.fields : sasacDef!;
+    const byKey = new Map(defs.map((f) => [f.key, f]));
     const patch: Record<string, string | number> = {};
     const cleared = new Set<string>();
     for (const [k, raw] of Object.entries(values ?? {})) {
@@ -290,6 +401,12 @@ export class SasacService {
         patch[k] = n;
       } else if (def.kind === 'date') {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException({ error: `${def.label}须为 YYYY-MM-DD 日期`, code: 'SASAC_INVALID_VALUE' });
+        patch[k] = value;
+      } else if (def.kind === 'code') {
+        if (def.codeMap?.[value] === undefined) throw new BadRequestException({ error: `${def.label}须为：${Object.keys(def.codeMap ?? {}).join(' / ')}`, code: 'SASAC_INVALID_VALUE' });
+        patch[k] = value;
+      } else if (def.kind === 'yesno') {
+        if (value !== '是' && value !== '否') throw new BadRequestException({ error: `${def.label}须为 是 / 否`, code: 'SASAC_INVALID_VALUE' });
         patch[k] = value;
       } else {
         if (value.length > OVERRIDE_STRING_MAX) throw new BadRequestException({ error: `${def.label}超过 ${OVERRIDE_STRING_MAX} 字符`, code: 'SASAC_INVALID_VALUE' });

@@ -1,22 +1,43 @@
 import { api } from "../api";
-import type { SasacIncompleteSummaryItem, SasacTableKey } from "../sasac-publish";
+import type { SasacIncompleteSummaryItem, SasacProfile, SasacTableKey } from "../sasac-publish";
 
 // ── 国资监管「发送监管平台」（2026-11-30）：发布快照 / 对外接口凭证 / 提取记录 ──
 
 export interface SasacPublishScope {
   /** 缺省=全部公司 */
   companyId?: string;
+  /** 缺省=国资委（SASAC）；水利厅传 SHUILI 并带三张表 */
+  profile?: SasacProfile;
   projects: unknown[];
   suppliers: unknown[];
   orgTree: unknown[];
+  shuiliProjects?: unknown[];
+  shuiliProcess?: unknown[];
+  shuiliSuppliers?: unknown[];
 }
 
 export interface SasacCheckResult {
   incompleteCount: number;
-  /** 至少一格未完备的行数（按表） */
-  affectedRows: Record<SasacTableKey, number>;
+  /** 至少一格未完备的行数（按表；水利厅表键为 shuiliProjects 等） */
+  affectedRows: Record<string, number>;
   summary: SasacIncompleteSummaryItem[];
-  counts: Record<SasacTableKey, number>;
+  counts: Record<string, number>;
+}
+
+/** 水利厅口径：三张表（行内中文值；导出时转代码） */
+export type SasacShuiliRow = Record<string, string | number | null> & { id: string };
+export interface SasacShuiliExtract {
+  profile: "SHUILI";
+  shuiliProjects: SasacShuiliRow[];
+  shuiliProcess: SasacShuiliRow[];
+  shuiliSuppliers: SasacShuiliRow[];
+}
+
+/** 水利厅设置：集团名称 / 集团编码（27 位项目编号取后 10 位）/ 是否类字段导出形态 */
+export interface SasacShuiliSettings {
+  groupName: string;
+  groupCode: string;
+  yesNoMode: "YN" | "CN";
 }
 
 /** 发布触发方式：MANUAL=发布窗手动；ARCHIVE=项目归档后自动；SCHEDULED=每日定时 */
@@ -63,8 +84,19 @@ export const checkSasacPublish = (body: SasacPublishScope) =>
 export const publishSasac = (body: SasacPublishScope & { confirmIncomplete: boolean }) =>
   api.post<{ version: number; publishedAt: string; incompleteCount: number; trigger: SasacPublishTrigger; triggerDetail: string | null }>("/sasac/publish", body);
 
-export const fetchSasacLatest = (companyId?: string) =>
-  api.get<SasacLatest | null>(`/sasac/publish/latest${q(companyId)}`);
+export const fetchSasacLatest = (companyId?: string, profile: SasacProfile = "SASAC") =>
+  api.get<SasacLatest | null>(`/sasac/publish/latest${q(companyId)}${profile === "SHUILI" ? `${companyId ? "&" : "?"}profile=SHUILI` : ""}`);
+
+/** 提取（已合并补录值）：国资委三张表或水利厅三张表 */
+/** 提取（已合并补录值）：国资委三张表或水利厅三张表；companyId 为 'all'（页面默认）=全部公司 */
+export const fetchSasacExtract = (companyId?: string, profile: SasacProfile = "SASAC"): Promise<SasacShuiliExtract> => {
+  const id = companyId && companyId !== "all" ? companyId : undefined;
+  return api.get<SasacShuiliExtract>(`/sasac/extract${q(id)}${profile === "SHUILI" ? `${id ? "&" : "?"}profile=SHUILI` : ""}`);
+};
+
+export const fetchShuiliSettings = () => api.get<SasacShuiliSettings>("/sasac/profile/settings");
+export const saveShuiliSettings = (body: Partial<SasacShuiliSettings>) =>
+  api.put<SasacShuiliSettings>("/sasac/profile/settings", body);
 
 export const fetchSasacConfig = () => api.get<{ baseUrl: string }>("/sasac/config");
 
@@ -76,10 +108,11 @@ export const createSasacCredential = () =>
 
 export const fetchSasacAccessStats = () => api.get<SasacAccessStats>("/sasac/access-stats");
 
-export const fetchSasacVersionHistory = (limit = 10) => api.get<SasacVersionRecord[]>(`/sasac/publish/versions?limit=${limit}`);
+export const fetchSasacVersionHistory = (limit = 10, profile: SasacProfile = "SASAC") =>
+  api.get<SasacVersionRecord[]>(`/sasac/publish/versions?limit=${limit}&profile=${profile}`);
 
 /** 单元格补录保存（按行合并；空值=撤销该格补录，回到系统值） */
-export const saveSasacOverride = (table: "projects" | "suppliers", rowKey: string, values: Record<string, unknown>) =>
+export const saveSasacOverride = (table: string, rowKey: string, values: Record<string, unknown>) =>
   api.put<{ table: string; rowKey: string; values: Record<string, string | number> }>(`/sasac/overrides/${table}/${encodeURIComponent(rowKey)}`, { values });
 
 export const fetchSasacAccessLogs = (status?: SasacAccessStatus, limit = 20) =>

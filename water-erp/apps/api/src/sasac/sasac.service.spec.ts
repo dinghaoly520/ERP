@@ -3,11 +3,17 @@ import { sealPii } from '../common/crypto/sm-field-crypto';
 import { NotificationService } from '../notification/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProcurementsService } from '../procurements/procurements.service';
+import { SasacShuiliExtractService } from './sasac-shuili.extract';
 import { SASAC_ALL_SCOPE, SasacService, toBeijingIso } from './sasac.service';
 
 /** 自动发布的协作者：全量提取（已含补录值）与管理员通知 */
 const procurements = { sasacExtract: jest.fn() };
 const notification = { sendToRole: jest.fn().mockResolvedValue(undefined) };
+/** 水利厅提取协作者：设置 + 三张表重组（本文件只验证派发，重组逻辑见 sasac-shuili.extract.spec.ts） */
+const shuili = {
+  settings: jest.fn(),
+  extract: jest.fn(),
+};
 
 const completeProject = {
   name: '钻机采购', purchaserName: '四川水发建设有限公司', purchaserCode: '915101002068004920',
@@ -31,11 +37,13 @@ describe('SasacService 发布', () => {
   };
   beforeEach(async () => {
     const mod = await Test.createTestingModule({
-      providers: [SasacService, { provide: PrismaService, useValue: prisma }, { provide: ProcurementsService, useValue: procurements }, { provide: NotificationService, useValue: notification }],
+      providers: [SasacService, { provide: PrismaService, useValue: prisma }, { provide: ProcurementsService, useValue: procurements }, { provide: NotificationService, useValue: notification }, { provide: SasacShuiliExtractService, useValue: shuili }],
     }).compile();
     service = mod.get(SasacService);
     procurements.sasacExtract.mockReset();
     notification.sendToRole.mockReset().mockResolvedValue(undefined);
+    shuili.settings.mockReset().mockResolvedValue({ groupName: '四川省水利发展集团有限公司', groupCode: '91510000MA68PD9A66', yesNoMode: 'YN' });
+    shuili.extract.mockReset();
     Object.values(prisma).forEach((g) => Object.values(g as Record<string, jest.Mock>).forEach((m) => m.mockReset()));
     prisma.sasacOpenAccessLog.create.mockResolvedValue({});
     prisma.user.findUnique.mockResolvedValue(null);
@@ -79,7 +87,7 @@ describe('SasacService 发布', () => {
       { version: 3, publishedAt: new Date('2026-12-01T02:00:00Z'), publishedByName: '系统', incompleteCount: 1, projectCount: 5, supplierCount: 0, orgTreeCount: 0, trigger: 'SCHEDULED', triggerDetail: null },
     ]);
     const r = await service.versionHistory(999);
-    expect(prisma.sasacPublishedSnapshot.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { scopeKey: SASAC_ALL_SCOPE }, take: 50, orderBy: { version: 'desc' } }));
+    expect(prisma.sasacPublishedSnapshot.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { profile: 'SASAC', scopeKey: SASAC_ALL_SCOPE }, take: 50, orderBy: { version: 'desc' } }));
     expect(r[0]).toMatchObject({ version: 3, publishedByName: '系统', trigger: 'SCHEDULED', counts: { projects: 5, suppliers: 0, orgTree: 0 } });
   });
 
@@ -121,6 +129,72 @@ describe('SasacService 发布', () => {
     await invalid({ awardDate: '2026/11/20' });
     await invalid({ contact: 'x'.repeat(1001) });
     expect(prisma.sasacRowOverride.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('extract：SASAC 直接返回国资委提取；SHUILI 在其上重组（派发给 SasacShuiliExtractService）', async () => {
+    procurements.sasacExtract.mockResolvedValue({ projects: [], suppliers: [], orgTree: {} });
+    shuili.extract.mockResolvedValue({ shuiliProjects: [], shuiliProcess: [], shuiliSuppliers: [] });
+    expect(await service.extract('SASAC', { companyId: 'c1' })).toMatchObject({ profile: 'SASAC' });
+    expect(shuili.extract).not.toHaveBeenCalled();
+    expect(await service.extract('SHUILI')).toMatchObject({ profile: 'SHUILI', shuiliProjects: [] });
+    expect(shuili.extract).toHaveBeenCalledWith({ projects: [], suppliers: [], orgTree: {} });
+  });
+
+  it('check（SHUILI）：按水利厅三张表的有条件必填检查并汇总；affectedRows/counts 按表', async () => {
+    const r = await service.check({
+      projects: [], suppliers: [], orgTree: [],
+      shuiliProjects: [{ id: 'a', groupName: '集团', groupCode: '91510000MA68PD9A66', name: '项目', projectCode: 'X', purchaserName: '单位', purchaserCode: 'U', contact: '张三', purchaserPhone: '1', budgetAmount: 1, category: '货物', method: '询比采购', publishForm: '公开', isExternal: '是', centralized: '否', dataDate: '2026-12-31' }],
+      shuiliProcess: [{ id: 'p', projectCode: 'X', phase: '招标完成', phaseTime: '2026-11-20', unclosed: '否', procurementDate: '2026-10-01', salePeriodOk: '是', publicityPeriodOk: '是', awardAmount: null, awardDate: null, wonSupplierCodes: '', bidSupplierCodes: '', contractCode: '', dataDate: '2026-12-31' }],
+      shuiliSuppliers: [],
+    }, 'SHUILI');
+    expect(r.incompleteCount).toBe(5);
+    expect(r.affectedRows).toEqual({ shuiliProjects: 0, shuiliProcess: 1, shuiliSuppliers: 0 });
+    expect(r.summary.map((x) => [x.table, x.field, x.count])).toEqual([
+      ['shuiliProcess', 'awardAmount', 1], ['shuiliProcess', 'awardDate', 1], ['shuiliProcess', 'wonSupplierCodes', 1], ['shuiliProcess', 'bidSupplierCodes', 1], ['shuiliProcess', 'contractCode', 1],
+    ]);
+    expect(r.counts).toEqual({ shuiliProjects: 1, shuiliProcess: 1, shuiliSuppliers: 0 });
+  });
+
+  it('publish（SHUILI）：中文值转代码 / Y-N 后落 payload；版本按 profile 独立；未完备须确认', async () => {
+    const input = {
+      projects: [], suppliers: [], orgTree: [],
+      shuiliProjects: [{ id: 'a', groupName: '集团', groupCode: '91510000MA68PD9A66', name: '项目', projectCode: 'X', purchaserName: '单位', purchaserCode: 'U', contact: '张三', purchaserPhone: '1', budgetAmount: 1, category: '货物', method: '询比采购', publishForm: '公开', isExternal: '是', centralized: '否', dataDate: '2026-12-31' }],
+      shuiliProcess: [{ id: 'p', projectCode: 'X', phase: '已开标', phaseTime: '2026-11-20', unclosed: '否', procurementDate: '2026-10-01', salePeriodOk: '', publicityPeriodOk: '', awardAmount: null, awardDate: null, wonSupplierCodes: '', bidSupplierCodes: '', contractCode: '', dataDate: '2026-12-31' }],
+      shuiliSuppliers: [],
+    };
+    await expect(service.publish({ ...input }, ADMIN, 'SHUILI')).rejects.toMatchObject({ status: 400, response: expect.objectContaining({ code: 'SASAC_INCOMPLETE' }) });
+    prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: null } });
+    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's20', ...data, publishedAt: new Date('2026-12-01T03:00:00Z') }));
+    prisma.user.findUnique.mockResolvedValue(null);
+    const r = await service.publish({ ...input, shuiliProcess: [{ ...(input.shuiliProcess as object[])[0], salePeriodOk: '是' }], confirmIncomplete: true }, ADMIN, 'SHUILI');
+    expect(r).toMatchObject({ version: 1, skipped: false, trigger: 'MANUAL' });
+    const data = prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ profile: 'SHUILI', scopeKey: SASAC_ALL_SCOPE, projectCount: 1, supplierCount: 0, orgTreeCount: 1 });
+    expect(data.payload.shuiliProjects[0]).toMatchObject({ category: 'M02', method: 'M03', publishForm: 'M01', isExternal: 'Y', centralized: 'N' });
+    expect(data.payload.shuiliProcess[0]).toMatchObject({ phase: '6', unclosed: 'N', salePeriodOk: 'Y', publicityPeriodOk: null });
+    expect(prisma.sasacPublishedSnapshot.aggregate).toHaveBeenCalledWith({ where: { profile: 'SHUILI', scopeKey: SASAC_ALL_SCOPE }, _max: { version: true } });
+  });
+
+  it('latest / versionHistory / listVersions：按 profile 过滤（对外接口口径恒 SASAC）', async () => {
+    prisma.sasacPublishedSnapshot.findFirst.mockResolvedValue(null);
+    await service.latest(undefined, 'SHUILI');
+    expect(prisma.sasacPublishedSnapshot.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { profile: 'SHUILI', scopeKey: SASAC_ALL_SCOPE } }));
+    prisma.sasacPublishedSnapshot.findMany.mockResolvedValue([]);
+    await service.versionHistory(5, 'SHUILI');
+    expect(prisma.sasacPublishedSnapshot.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { profile: 'SHUILI', scopeKey: SASAC_ALL_SCOPE }, take: 5 }));
+    await service.listVersions();
+    expect(prisma.sasacPublishedSnapshot.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { profile: 'SASAC', scopeKey: SASAC_ALL_SCOPE } }));
+  });
+
+  it('saveOverride：水利厅表——code 列必须是可映射的中文值、yesno 列必须是 是/否，否则 400', async () => {
+    prisma.sasacRowOverride.findUnique.mockResolvedValue(null);
+    prisma.sasacRowOverride.create.mockImplementation(async ({ data }: any) => ({ id: 'o5', ...data }));
+    prisma.user.findUnique.mockResolvedValue(null);
+    const ok = await service.saveOverride('shuiliProjects', 'round-1', { category: '货物', isExternal: '否', projectCode: 'MA68PD9A662068004920M020001' }, ADMIN);
+    expect(ok.values).toEqual({ category: '货物', isExternal: '否', projectCode: 'MA68PD9A662068004920M020001' });
+    await expect(service.saveOverride('shuiliProjects', 'round-1', { category: '杂项' }, ADMIN)).rejects.toMatchObject({ status: 400, response: expect.objectContaining({ code: 'SASAC_INVALID_VALUE' }) });
+    await expect(service.saveOverride('shuiliProcess', 'round-1', { unclosed: 'Y' }, ADMIN)).rejects.toMatchObject({ status: 400, response: expect.objectContaining({ code: 'SASAC_INVALID_VALUE' }) });
+    await expect(service.saveOverride('shuiliProcess', 'round-1', { phase: '已评标' }, ADMIN)).resolves.toMatchObject({ values: { phase: '已评标' } });
   });
 
   it('publish：skipUnchanged——范围内最新版本内容指纹相同 → 不建新版（skipped=true，返回该版本号）；指纹不同/无指纹 → 照发', async () => {
@@ -208,7 +282,7 @@ describe('SasacService 发布', () => {
     prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: null } });
     prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's2', ...data, publishedAt: new Date() }));
     await service.publish({ companyId: 'co-x', ...none, projects: [] }, ADMIN);
-    expect(prisma.sasacPublishedSnapshot.aggregate).toHaveBeenCalledWith({ where: { scopeKey: 'co-x' }, _max: { version: true } });
+    expect(prisma.sasacPublishedSnapshot.aggregate).toHaveBeenCalledWith({ where: { profile: 'SASAC', scopeKey: 'co-x' }, _max: { version: true } });
     expect(prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data).toMatchObject({ scopeKey: 'co-x', version: 1 });
   });
 
@@ -381,7 +455,7 @@ describe('SasacService 凭证', () => {
   });
   beforeEach(async () => {
     const mod = await Test.createTestingModule({
-      providers: [SasacService, { provide: PrismaService, useValue: prisma }, { provide: ProcurementsService, useValue: procurements }, { provide: NotificationService, useValue: notification }],
+      providers: [SasacService, { provide: PrismaService, useValue: prisma }, { provide: ProcurementsService, useValue: procurements }, { provide: NotificationService, useValue: notification }, { provide: SasacShuiliExtractService, useValue: shuili }],
     }).compile();
     service = mod.get(SasacService);
     Object.values(prisma).forEach((g) => Object.values(g as Record<string, jest.Mock>).forEach((m) => m.mockReset()));

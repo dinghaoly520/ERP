@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 // @ts-expect-error Node 原生 --test 的 ESM 解析需要显式 .ts 扩展；tsc（bundler 分辨）不接受——压此行（须单行 import：指令只作用于下一行）
-import { buildIntegrationText, formatIncompleteReason, formatLastSuccess, formatReasonCounts, formatPublishedAt, formatPublishedChip, formatTrigger, SASAC_TABLE_LABEL } from "./sasac-publish.ts";
+import { SHUILI_TABLE_DEFS, buildIntegrationText, buildShuiliSheetRows, formatIncompleteReason, formatLastSuccess, formatReasonCounts, formatPublishedAt, formatPublishedChip, formatTrigger, SASAC_TABLE_LABEL } from "./sasac-publish.ts";
 
 test("未完备原因文案", () => {
   assert.equal(formatIncompleteReason("empty"), "未填写");
@@ -44,4 +44,19 @@ test("发布方式文案：手动不带来源；自动带来源；定时无来�
   assert.equal(formatTrigger("MANUAL", "项目归档：某项目"), "手动发布");
   assert.equal(formatTrigger("ARCHIVE", "项目归档：某项目"), "归档自动发布 · 项目归档：某项目");
   assert.equal(formatTrigger("SCHEDULED", null), "每日定时发布");
+});
+
+test("水利厅导出值：代码列查表、是否类按设置切 Y/N 或保留中文、空值导出为空串", () => {
+  const def = SHUILI_TABLE_DEFS[0];
+  const row = { category: "货物", method: "询比采购", publishForm: "公开", isExternal: "是", centralized: "否", budgetAmount: 100, contact: "" };
+  const [header, ...body] = buildShuiliSheetRows(def, [row], "YN");
+  assert.equal(header.length, 15);
+  const byLabel = Object.fromEntries(header.map((h, i) => [h, body[0][i]]));
+  assert.deepEqual(byLabel, {
+    所属集团名称: "", 所属集团编码: "", 采购项目名称: "", 采购项目编号: "", 采购单位名称: "", 采购单位代码: "", 采购联系人: "",
+    采购人联系电话: "", "采购预算金额（元）": 100, 采购类别: "M02", 采购方式: "M03", 发布形式: "M01", 是否对外公开: "Y", 是否集中采购: "N", 数据日期: "",
+  });
+  const [, cnBody] = buildShuiliSheetRows(def, [row], "CN");
+  assert.equal(cnBody[12], "是");
+  assert.equal(SHUILI_TABLE_DEFS.map((d) => d.fields.length).join(","), "15,15,10");
 });

@@ -6,9 +6,10 @@ import { toast } from "sonner";
 import { Modal } from "@/components/workbench";
 import { SasacIntegrationPanel } from "@/components/procurements/sasac-integration-panel";
 import {
-  checkSasacPublish, fetchSasacLatest, publishSasac, type SasacCheckResult, type SasacLatest, type SasacPublishScope,
+  checkSasacPublish, fetchSasacLatest, fetchShuiliSettings, publishSasac, type SasacCheckResult, type SasacLatest, type SasacPublishScope, type SasacShuiliSettings,
 } from "@/lib/api/sasac";
-import { SASAC_TABLE_LABEL, formatReasonCounts, formatPublishedAt, formatTrigger } from "@/lib/sasac-publish";
+import { SHUILI_TABLE_DEFS, tableLabel, formatReasonCounts, formatPublishedAt, formatTrigger, type ShuiliTableKey } from "@/lib/sasac-publish";
+import { exportShuiliWorkbook } from "@/lib/sasac-shuili-export";
 
 type Phase = "checking" | "confirm" | "publishing" | "published";
 type Tab = "publish" | "integration";
@@ -29,6 +30,8 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
   const [check, setCheck] = useState<SasacCheckResult | null>(null);
   const [latest, setLatest] = useState<SasacLatest | null>(null);
   const [published, setPublished] = useState<{ version: number; publishedAt: string } | null>(null);
+  const [shuiliSettings, setShuiliSettings] = useState<SasacShuiliSettings | null>(null);
+  const profile = scope.profile ?? "SASAC";
   const [error, setError] = useState<string | null>(null);
 
   const runCheck = useCallback(async () => {
@@ -45,8 +48,9 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
     if (!open) return;
     setTab("publish");
     void runCheck();
-    void fetchSasacLatest(companyId).then(setLatest).catch(() => null);
-  }, [open, runCheck, companyId]);
+    void fetchSasacLatest(companyId, profile).then(setLatest).catch(() => null);
+    if (profile === "SHUILI") void fetchShuiliSettings().then(setShuiliSettings).catch(() => null);
+  }, [open, runCheck, companyId, profile]);
 
   const publish = async () => {
     setPhase("publishing");
@@ -74,6 +78,10 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
 
   const incompleteCount = check?.incompleteCount ?? 0;
   const summary = check?.summary ?? [];
+  const exportShuili = () => {
+    const t = (k: ShuiliTableKey) => (scope[k] ?? []) as Array<Record<string, string | number | null> & { id: string }>;
+    exportShuiliWorkbook({ shuiliProjects: t("shuiliProjects"), shuiliProcess: t("shuiliProcess"), shuiliSuppliers: t("shuiliSuppliers") }, shuiliSettings?.yesNoMode ?? "YN");
+  };
   // 凭证生成中 / 发布中禁止关闭（AppSecret 明文只在生成响应里出现一次）
   const locked = integrationBusy || phase === "publishing";
   const close = () => { if (!locked) onClose(); };
@@ -101,7 +109,11 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
           </>
         ) : phase === "published" ? (
           <>
-            <button type="button" onClick={onIntegrationTab} className="neu-btn-soft">对接信息</button>
+            {profile === "SHUILI" ? (
+              <button type="button" onClick={exportShuili} className="neu-btn-soft">导出 Excel</button>
+            ) : (
+              <button type="button" onClick={onIntegrationTab} className="neu-btn-soft">对接信息</button>
+            )}
             <button type="button" onClick={close} className="neu-btn-primary">完成</button>
           </>
         ) : (
@@ -111,7 +123,9 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
     >
       <div className="neu-tab-bar mb-3">
         <button type="button" className={`neu-tab ${tab === "publish" ? "is-active" : ""}`} onClick={() => setTab("publish")}>发布数据</button>
-        <button type="button" className={`neu-tab ${tab === "integration" ? "is-active" : ""}`} onClick={onIntegrationTab}>对接信息</button>
+        {profile === "SASAC" && (
+          <button type="button" className={`neu-tab ${tab === "integration" ? "is-active" : ""}`} onClick={onIntegrationTab}>对接信息</button>
+        )}
       </div>
 
       {tab === "publish" && (
@@ -129,7 +143,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
             {check && incompleteCount === 0 && (
               <>
                 <div className="text-sm text-[var(--foreground)]">
-                  采购项目 {check.counts.projects} 条 · 供应商 {check.counts.suppliers} 条
+                  {Object.entries(check.counts ?? {}).map(([k, n]) => `${tableLabel(k)} ${n} 条`).join(" · ")}
                 </div>
                 <div className="mt-3 text-sm font-semibold text-[var(--success)]">所有信息已完备</div>
               </>
@@ -141,7 +155,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
               <>
                 <div className="text-sm font-semibold text-[var(--warning)]">未完备 {incompleteCount} 项</div>
                 <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
-                  涉及采购项目 {check.affectedRows?.projects ?? 0} 条 · 供应商 {check.affectedRows?.suppliers ?? 0} 条
+                  {Object.entries(check.affectedRows ?? {}).filter(([, n]) => (n as number) > 0).map(([k, n]) => `${tableLabel(k)} ${n} 条`).join(" · ") || "无受影响的行"}
                 </div>
                 <div className="neu-table-card mt-2">
                   <div className="max-h-[360px] overflow-y-auto">
@@ -156,7 +170,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
                       <tbody>
                         {summary.map((it) => (
                           <tr key={`${it.table}-${it.field}`}>
-                            <td className="text-center">{SASAC_TABLE_LABEL[it.table]}</td>
+                            <td className="whitespace-nowrap text-center">{tableLabel(it.table)}</td>
                             <td className="text-center">{it.label}</td>
                             <td className="whitespace-nowrap text-center text-[var(--warning)]">{formatReasonCounts(it.reasons)}</td>
                           </tr>
@@ -175,7 +189,9 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
               <div className="text-base font-semibold tracking-[-0.02em] text-[var(--foreground)]">已发布 v{published?.version}</div>
               <div className="mt-1 text-sm text-[color:var(--muted-foreground)]">{published ? formatPublishedAt(published.publishedAt) : ""}</div>
               <div className="mt-1 text-sm text-[var(--foreground)]">
-                采购项目 {scope.projects.length} 条 · 供应商 {scope.suppliers.length} 条
+                {profile === "SHUILI"
+                  ? SHUILI_TABLE_DEFS.map((d) => `${d.label} ${(scope[d.key] as unknown[] | undefined)?.length ?? 0} 条`).join(" · ")
+                  : `采购项目 ${scope.projects.length} 条 · 供应商 ${scope.suppliers.length} 条`}
               </div>
             </div>
           </div>

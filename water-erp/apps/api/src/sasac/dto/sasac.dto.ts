@@ -60,6 +60,20 @@ export class SasacPublishDto {
   orgTree!: SasacOrgTreeRowDto[];
 }
 
-export class SasacPublishConfirmDto extends SasacPublishDto {
+/** 水利厅三张表（行形状由 sasac-profiles 列定义在服务端归一校验，此处只约束数组与规模） */
+export class SasacPublishProfileDto extends SasacPublishDto {
+  @IsOptional() @IsString() @MaxLength(16) profile?: string; // SASAC（默认）| SHUILI
+
+  @IsArray() @ArrayMaxSize(MAX_ROWS) @IsOptional()
+  shuiliProjects?: object[];
+
+  @IsArray() @ArrayMaxSize(MAX_ROWS) @IsOptional()
+  shuiliProcess?: object[];
+
+  @IsArray() @ArrayMaxSize(MAX_ROWS) @IsOptional()
+  shuiliSuppliers?: object[];
+}
+
+export class SasacPublishConfirmDto extends SasacPublishProfileDto {
   @IsOptional() @IsBoolean() confirmIncomplete?: boolean;
 }

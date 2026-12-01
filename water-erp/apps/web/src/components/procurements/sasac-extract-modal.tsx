@@ -3,11 +3,19 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Loader2, Network, PencilLine, Search, Send,
+  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Loader2, Network, PencilLine, Search, Send, Settings2,
 } from "lucide-react";
 import { Modal } from "@/components/workbench";
 import { SasacPublishDialog } from "@/components/procurements/sasac-publish-dialog";
-import { fetchSasacExtract, type SasacProjectRow, type SasacSupplierRow } from "@/lib/api/procurements";
+import { Cell, SelectCell, YesNoCell } from "@/components/procurements/sasac-cells";
+import { type SasacProjectRow, type SasacSupplierRow } from "@/lib/api/procurements";
+import {
+  fetchSasacExtract, fetchShuiliSettings, saveShuiliSettings,
+  type SasacShuiliExtract, type SasacShuiliSettings,
+} from "@/lib/api/sasac";
+import { SHUILI_TABLE_DEFS, type SasacProfile, type ShuiliTableKey } from "@/lib/sasac-publish";
+import { ShuiliTable } from "@/components/procurements/sasac-shuili-table";
+import { exportShuiliWorkbook } from "@/lib/sasac-shuili-export";
 import { saveSasacOverride, type SasacPublishScope } from "@/lib/api/sasac";
 import { toast } from "sonner";
 import { SASAC_INDICATORS } from "@/lib/data/sasac-indicators";
@@ -92,165 +100,17 @@ const METHOD_OPTIONS = [...PROCUREMENT_METHODS];
 const CATEGORY_OPTIONS = PROCUREMENT_CATEGORY_OPTIONS;
 const PUBLISH_FORM_OPTIONS = ["公告公示", "供应商邀请"];
 
-/** 通用下拉单元格（支持搜索）：点击展开面板，首行搜索框实时过滤选项；
- *  选项少（≤8）时不显示搜索框。空值红底待补录；当前值不在选项中附加保留。 */
-function SelectCell({
-  value, options, onChange,
-}: { value: string; options: string[]; onChange: (v: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const anchorRef = useRef<HTMLDivElement>(null);
-  const popRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
-  const empty = !value;
-  const POP_H = 220;
-  const keep = value && !options.includes(value) ? [value] : [];
-  const filtered = [...keep, ...options].filter((o) => !q.trim() || o.toLowerCase().includes(q.trim().toLowerCase()));
-  const showSearch = options.length > 8;
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!popRef.current?.contains(t) && !anchorRef.current?.contains(t)) { setOpen(false); setQ(""); }
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); setQ(""); } };
-    const away = () => { setOpen(false); setQ(""); };
-    document.addEventListener("mousedown", onDoc);
-    document.addEventListener("keydown", onKey);
-    // 面板内部滚动不关闭（capture 捕获自身滚动曾致"无法滚动查看"）；仅外部滚动关闭
-    const onScrollAway = (e: Event) => {
-      if (popRef.current?.contains(e.target as Node)) return;
-      away();
-    };
-    window.addEventListener("scroll", onScrollAway, true);
-    window.addEventListener("resize", away);
-    return () => {
-      document.removeEventListener("mousedown", onDoc);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScrollAway, true);
-      window.removeEventListener("resize", away);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (open) searchRef.current?.focus();
-  }, [open]);
-
-  const pick = (v: string) => { setOpen(false); setQ(""); onChange(v); };
-
-  return (
-    <div
-      ref={anchorRef}
-      className={`relative flex items-center justify-center rounded-[7px] px-1 py-1 transition-colors ${empty ? "bg-[color-mix(in_oklch,var(--danger)_9%,transparent)]" : open ? "bg-[color-mix(in_oklch,var(--accent)_8%,transparent)]" : "hover:bg-[color-mix(in_oklch,var(--accent)_5%,transparent)]"}`}
-    >
-      <button
-        type="button"
-        onClick={() => {
-          if (!open) {
-            const r = anchorRef.current?.getBoundingClientRect();
-            if (r) {
-              const flip = r.bottom + POP_H + 8 > window.innerHeight && r.top > POP_H + 16;
-              setRect({ top: flip ? r.top - POP_H - 8 : r.bottom + 8, left: r.left, width: Math.max(r.width, 200) });
-            }
-          }
-          setOpen((o) => !o);
-        }}
-        className={`flex w-full items-center justify-center gap-1 truncate text-[11px] font-medium outline-none ${empty ? "font-bold text-[color:var(--danger)]" : "text-[color:var(--foreground)]"}`}
-        aria-label="选择指标值"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-      >
-        <span className="truncate">{value || "待补录"}</span>
-        <ChevronDown size={10} strokeWidth={2} className={`shrink-0 text-[color:var(--muted-foreground)] transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-      {open && rect && createPortal(
-        <div
-          ref={popRef}
-          role="listbox"
-          style={{ position: "fixed", top: rect.top, left: rect.left, width: rect.width, zIndex: 700, maxHeight: POP_H, overflowY: "auto", borderRadius: 16, padding: "0 6px 6px", background: "linear-gradient(145deg, oklch(1 0 0) 0%, oklch(0.965 0.012 258) 100%)", boxShadow: "6px 6px 18px oklch(0.55 0.03 258 / 0.16), -3px -3px 10px oklch(1 0 0 / 0.9), inset 0 1px 0 oklch(1 0 0 / 0.9)" }}
-        >
-          {showSearch && (
-            <div className="sticky top-0 z-10 mb-1 px-1 pb-1.5 pt-1.5" style={{ background: "linear-gradient(145deg, oklch(1 0 0) 0%, oklch(0.965 0.012 258) 100%)", borderRadius: "16px 16px 0 0", boxShadow: "0 2px 4px -2px oklch(0.55 0.03 258 / 0.18)" }}>
-              <div className="relative">
-                <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[color:var(--muted-foreground)]" />
-                <input
-                  ref={searchRef}
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  placeholder={`搜索 ${options.length} 项…`}
-                  className="h-[30px] w-full rounded-[8px] pl-[26px] pr-2 text-[11px] text-[var(--foreground)] outline-none"
-                  style={{ background: "var(--surface)", border: "none", boxShadow: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.12), inset -2px -2px 5px oklch(1 0 0 / 0.85)" }}
-                />
-              </div>
-            </div>
-          )}
-          {value ? (
-            <button type="button" role="option" aria-selected onClick={() => pick(value)} className="mb-0.5 flex w-full items-center justify-between rounded-[10px] px-2.5 py-[7px] text-center text-[11px] font-bold text-[var(--accent)]" style={{ background: "oklch(1 0 0)", boxShadow: "inset 0 1px 0 oklch(1 0 0 / 0.95), 2px 2px 6px oklch(0.55 0.03 258 / 0.16), -1px -1px 2px oklch(1 0 0 / 0.9)" }}>
-              <span className="truncate">{value}</span>
-              <Check size={11} strokeWidth={2.4} className="shrink-0" />
-            </button>
-          ) : (
-            <div className="px-2 py-1 text-center text-[10px] font-bold text-[color:var(--danger)]">待补录</div>
-          )}
-          {filtered.filter((o) => o !== value).map((o) => (
-            <button key={o} type="button" role="option" aria-selected={false} onClick={() => pick(o)} className="w-full truncate rounded-[8px] px-2 py-1.5 text-center text-[11px] text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]">
-              {o}
-            </button>
-          ))}
-          {filtered.length === 0 && <div className="px-2 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]">无匹配项</div>}
-        </div>,
-        document.body,
-      )}
-    </div>
-  );
-}
-
-/** 是/否 下拉单元格：空值红底待补录；选「是」绿调、「否」琥珀调轻提示 */
-function YesNoCell({
-  value, onChange,
-}: { value: string; onChange: (v: string) => void }) {
-  const empty = value !== "是" && value !== "否";
-  return (
-    <div className={`relative flex items-center justify-center rounded-[7px] px-1 py-1 transition-colors ${empty ? "bg-[color-mix(in_oklch,var(--danger)_9%,transparent)]" : "hover:bg-[color-mix(in_oklch,var(--accent)_5%,transparent)]"}`}>
-      <NeuSelect
-        value={empty ? "" : value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`w-full min-w-0 bg-transparent text-center text-[11px] font-medium outline-none ${empty ? "text-[color:var(--danger)]" : value === "是" ? "text-[var(--success)]" : "text-[color:var(--warning)]"}`}
-        aria-label="选择 是/否"
-      >
-        <option value="" disabled className="font-bold">待补录</option>
-        <option value="是">是</option>
-        <option value="否">否</option>
-      </NeuSelect>
-    </div>
-  );
-}
-
-/** 内联可编辑单元格：空值琥珀底「待补录」、改过蓝点标记 */
-function Cell({
-  value, type, dirty, onChange,
-}: { value: string; type?: FieldType; dirty: boolean; onChange: (v: string) => void }) {
-  const empty = value === "" || value === null || value === undefined;
-  return (
-    <div className={`relative flex items-center justify-center rounded-[7px] px-1.5 py-1 transition-colors ${empty ? "bg-[color-mix(in_oklch,var(--danger)_9%,transparent)]" : "hover:bg-[color-mix(in_oklch,var(--accent)_5%,transparent)]"}`}>
-      {dirty && <span className="absolute left-0.5 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" title="已补录" />}
-      <input
-        type={type === "number" ? "number" : type === "date" ? "date" : "text"}
-        value={value ?? ""}
-        placeholder={empty ? "待补录" : ""}
-        onChange={(e) => onChange(e.target.value)}
-        className={`w-full min-w-0 bg-transparent text-center text-[11px] outline-none placeholder:font-bold placeholder:text-[color-mix(in_oklch,var(--danger)_75%,transparent)] focus:text-[var(--accent)] ${dirty ? "font-semibold text-[var(--accent)]" : "text-[color:var(--foreground)]"}`}
-      />
-    </div>
-  );
-}
+type TabKey = "projects" | "suppliers" | "org" | ShuiliTableKey;
 
 export function SasacExtractModal({ open, onClose, companyId }: { open: boolean; onClose: () => void; companyId: string }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"projects" | "suppliers" | "org">("projects");
+  // 报送口径（2026-12-01 用户裁定「做成国资委和水利厅两个部分」）：切换即重新提取，各自的表格与格式独立
+  const [profile, setProfile] = useState<SasacProfile>("SASAC");
+  const [tab, setTab] = useState<TabKey>("projects");
+  const [shuili, setShuili] = useState<SasacShuiliExtract | null>(null);
+  const [shuiliSettings, setShuiliSettings] = useState<SasacShuiliSettings | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [projects, setProjects] = useState<SasacProjectRow[]>([]);
   const [suppliers, setSuppliers] = useState<SasacSupplierRow[]>([]);
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
@@ -296,14 +156,14 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
   // 补录保存：同一行连续改动 600ms 内合并为一次写；关闭弹窗时立即冲刷未落盘的改动
   const overrideTimers = useRef<Map<string, number>>(new Map());
   const pendingValues = useRef<Map<string, Record<string, unknown>>>(new Map());
-  const flushOverride = (k: string, table: "projects" | "suppliers", rowId: string) => {
+  const flushOverride = (k: string, table: string, rowId: string) => {
     const values = pendingValues.current.get(k);
     pendingValues.current.delete(k);
     if (!values || Object.keys(values).length === 0) return;
     void saveSasacOverride(table, rowId, values).catch((e: unknown) =>
       toast.error(`补录保存失败：${e instanceof Error ? e.message : "请重试"}`));
   };
-  const queueOverride = (table: "projects" | "suppliers", rowId: string, values: Record<string, unknown>) => {
+  const queueOverride = (table: string, rowId: string, values: Record<string, unknown>) => {
     const k = `${table}:${rowId}`;
     pendingValues.current.set(k, { ...(pendingValues.current.get(k) ?? {}), ...values });
     const prev = overrideTimers.current.get(k);
@@ -321,7 +181,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     const jobs: Promise<unknown>[] = [];
     overrideTimers.current.forEach((t, k) => {
       window.clearTimeout(t);
-      const [table, rowId] = k.split(":") as ["projects" | "suppliers", string];
+      const [table, rowId] = k.split(":") as [string, string];
       const values = pendingValues.current.get(k);
       pendingValues.current.delete(k);
       overrideTimers.current.delete(k);
@@ -341,16 +201,22 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     // 重新提取前先把 600ms 防抖窗内未落盘的补录立刻写完——否则提取回来的是旧值，用户刚改的内容看着像丢了
     await flushAllOverrides();
     try {
-      const r = await fetchSasacExtract(companyId);
-      setProjects(r.projects ?? []);
-      setSuppliers(r.suppliers ?? []);
+      const r = await fetchSasacExtract(companyId, profile);
+      if (profile === "SHUILI") {
+        setShuili(r);
+        setShuiliSettings(await fetchShuiliSettings().catch(() => null));
+      } else {
+        const base = r as unknown as { projects?: SasacProjectRow[]; suppliers?: SasacSupplierRow[] };
+        setProjects(base.projects ?? []);
+        setSuppliers(base.suppliers ?? []);
+      }
       setDirtyIds(new Set());
     } catch (e) {
       setError(userFacingMessage(e, "提取失败"));
     } finally {
       setLoading(false);
     }
-  }, [companyId, scopeCompanyId]);
+  }, [companyId, scopeCompanyId, profile]);
 
   useEffect(() => {
     if (open) void load();
@@ -365,6 +231,13 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
    *  样式（xlsx-js-style）：全表居中+自动换行；表头加粗+淡蓝底；未填项红底深红字；阶段列逐行换行。
    */
   const exportExcel = () => {
+    if (profile === "SHUILI") {
+      if (shuili) exportShuiliWorkbook(
+        { shuiliProjects: shuili.shuiliProjects, shuiliProcess: shuili.shuiliProcess, shuiliSuppliers: shuili.shuiliSuppliers },
+        shuiliSettings?.yesNoMode ?? "YN",
+      );
+      return;
+    }
     const CENTER = { alignment: { horizontal: "center", vertical: "center", wrapText: true } as const };
     const HEADER_S = { ...CENTER, font: { bold: true, sz: 11 }, fill: { fgColor: { rgb: "FFDCE9F7" } } };
     const EMPTY_S = { ...CENTER, fill: { fgColor: { rgb: "FFFFC7CE" } }, font: { color: { rgb: "FF9C0006" } } };
@@ -465,11 +338,25 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     return [...g.entries()];
   }, [defs]);
 
-  const tabs: Array<{ key: typeof tab; label: string; count?: number }> = [
-    { key: "projects", label: "采购项目", count: projects.length },
-    { key: "suppliers", label: "供应商", count: suppliers.length },
-    { key: "org", label: "采购组织结构树" },
-  ];
+  const patchShuili = (table: ShuiliTableKey, rowId: string, key: string, v: string) => {
+    const field = SHUILI_TABLE_DEFS.find((d) => d.key === table)?.fields.find((f) => f.key === key);
+    const value = field?.kind === "number" && v !== "" ? Number(v) : v;
+    setShuili((prev) => (prev ? { ...prev, [table]: prev[table].map((r) => (r.id === rowId ? { ...r, [key]: value } : r)) } : prev));
+    queueOverride(table, rowId, { [key]: value });
+    markDirty(rowId);
+  };
+  const switchProfile = (p: SasacProfile) => {
+    setProfile(p);
+    setTab(p === "SHUILI" ? "shuiliProjects" : "projects");
+  };
+
+  const tabs: Array<{ key: TabKey; label: string; count?: number }> = profile === "SHUILI"
+    ? SHUILI_TABLE_DEFS.map((d) => ({ key: d.key, label: d.label, count: shuili?.[d.key].length ?? 0 }))
+    : [
+      { key: "projects", label: "采购项目", count: projects.length },
+      { key: "suppliers", label: "供应商", count: suppliers.length },
+      { key: "org", label: "采购组织结构树" },
+    ];
 
   return (
     <Modal
@@ -490,10 +377,12 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
                 <PencilLine size={11} /> 已补录 {dirtyIds.size} 条
               </span>
             )}
-            <button type="button" onClick={() => setSheetOpen(true)} className="neu-btn-soft !h-8 gap-1.5 text-xs">
-              <BookOpen size={13} strokeWidth={1.9} className="text-[var(--accent)]" />
-              业务指标表
-            </button>
+            {profile === "SASAC" && (
+              <button type="button" onClick={() => setSheetOpen(true)} className="neu-btn-soft !h-8 gap-1.5 text-xs">
+                <BookOpen size={13} strokeWidth={1.9} className="text-[var(--accent)]" />
+                业务指标表
+              </button>
+            )}
           </span>
           <button type="button" onClick={() => void load()} disabled={loading} className="neu-btn-soft">
             {loading ? <Loader2 size={14} className="animate-spin" /> : null}
@@ -514,6 +403,14 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+            <div className="neu-tab-bar">
+              {(["SASAC", "SHUILI"] as const).map((p) => (
+                <button key={p} type="button" className={`neu-tab ${profile === p ? "is-active" : ""}`} onClick={() => switchProfile(p)}>
+                  {p === "SASAC" ? "国资委" : "水利厅"}
+                </button>
+              ))}
+            </div>
             <div className="neu-tab-bar">
               {tabs.map((t) => (
                 <button key={t.key} type="button" className={`neu-tab ${tab === t.key ? "is-active" : ""}`} onClick={() => setTab(t.key)}>
@@ -522,14 +419,24 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
                 </button>
               ))}
             </div>
+            </div>
             <div className="flex items-center gap-2">
+              {profile === "SHUILI" && (
+                <button type="button" onClick={() => setSettingsOpen(true)} className="neu-btn-soft !h-9 gap-1.5 text-xs">
+                  <Settings2 size={14} strokeWidth={1.9} className="text-[var(--accent)]" />
+                  设置
+                </button>
+              )}
               <button type="button" onClick={exportExcel} className="neu-btn-primary !h-9 gap-1.5 text-xs">
                 <FileSpreadsheet size={14} strokeWidth={1.9} />
                 导出 Excel
               </button>
               <button
                 type="button"
-                onClick={() => setPublishScope({ companyId: scopeCompanyId, projects, suppliers, orgTree: [] })}
+                onClick={() => setPublishScope({
+                  companyId: scopeCompanyId, profile, projects, suppliers, orgTree: [],
+                  ...(profile === "SHUILI" && shuili ? { shuiliProjects: shuili.shuiliProjects, shuiliProcess: shuili.shuiliProcess, shuiliSuppliers: shuili.shuiliSuppliers } : {}),
+                })}
                 className="neu-btn-primary !h-9 gap-1.5 text-xs"
               >
                 <Send size={14} strokeWidth={1.9} />
@@ -538,7 +445,14 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
             </div>
           </div>
 
-          {tab === "org" ? (
+          {profile === "SHUILI" && tab !== "org" ? (
+            <ShuiliTable
+              def={SHUILI_TABLE_DEFS.find((d) => d.key === tab)!}
+              rows={shuili?.[tab as ShuiliTableKey] ?? []}
+              dirtyIds={dirtyIds}
+              onPatch={patchShuili}
+            />
+          ) : tab === "org" ? (
             <div className="flex min-h-[320px] flex-col items-center justify-center rounded-[16px] bg-[color-mix(in_oklch,var(--muted-foreground)_4%,transparent)] py-14 text-center">
               <span className="neu-icon-well mb-3 inline-flex h-12 w-12 items-center justify-center rounded-[16px] text-[color:var(--muted-foreground)]">
                 <Network size={20} strokeWidth={1.6} />
@@ -716,6 +630,9 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
         </>
       )}
       {sheetOpen && <IndicatorSheetModal onClose={() => setSheetOpen(false)} />}
+      {settingsOpen && (
+        <ShuiliSettingsModal settings={shuiliSettings} onClose={() => setSettingsOpen(false)} onSaved={async (s) => { setShuiliSettings(s); setSettingsOpen(false); await load(); }} />
+      )}
       {publishScope && (
         <SasacPublishDialog
           open
@@ -790,6 +707,71 @@ function IndicatorSheetModal({ onClose }: { onClose: () => void }) {
             </tbody>
           </table>
         </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** 水利厅设置（2026-12-01）：所属集团名称 / 编码（27 位项目编号取编码后 10 位）、是否类字段导出形态 */
+function ShuiliSettingsModal({ settings, onClose, onSaved }: {
+  settings: SasacShuiliSettings | null;
+  onClose: () => void;
+  onSaved: (s: SasacShuiliSettings) => Promise<void>;
+}) {
+  const [groupName, setGroupName] = useState(settings?.groupName ?? "");
+  const [groupCode, setGroupCode] = useState(settings?.groupCode ?? "");
+  const [yesNoMode, setYesNoMode] = useState<"YN" | "CN">(settings?.yesNoMode ?? "YN");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputCls = "neu-input !h-9 w-full text-sm";
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const s = await saveShuiliSettings({ groupName, groupCode, yesNoMode });
+      await onSaved(s);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "保存失败");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      icon={<Settings2 size={14} />}
+      title={<span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">水利厅设置</span>}
+      footer={
+        <>
+          <button type="button" onClick={onClose} disabled={saving} className="neu-btn-soft">取消</button>
+          <button type="button" onClick={() => void save()} disabled={saving} className="neu-btn-primary">
+            {saving ? <Loader2 size={14} className="animate-spin" /> : null}
+            保存
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">所属集团名称</span>
+          <input className={inputCls} value={groupName} onChange={(e) => setGroupName(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">所属集团编码</span>
+          <input className={`${inputCls} font-mono`} value={groupCode} onChange={(e) => setGroupCode(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">是否类字段格式</span>
+          <NeuSelect className={inputCls} value={yesNoMode} onChange={(e) => setYesNoMode(e.target.value as "YN" | "CN")}>
+            <option value="YN">Y / N</option>
+            <option value="CN">是 / 否</option>
+          </NeuSelect>
+        </label>
+        {error && <div className="rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>}
       </div>
     </Modal>
   );
