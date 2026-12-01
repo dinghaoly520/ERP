@@ -3,9 +3,12 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { openPii, sealPii } from '../common/crypto/sm-field-crypto';
+import type { CompanyWhere } from '../company/company-scope';
+import { NotificationService } from '../notification/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProcurementsService } from '../procurements/procurements.service';
 import {
-  checkCompleteness, countAffectedRows, sanitizeRow, summarizeIncomplete,
+  SASAC_FIELDS, checkCompleteness, countAffectedRows, sanitizeRow, summarizeIncomplete,
   type IncompleteSummaryItem, type SasacRow, type SasacTable,
 } from './sasac-completeness.util';
 
@@ -30,12 +33,17 @@ export function normalizeIp(ip: string | null | undefined): string | null {
   return ip ? ip.replace(/^::ffff:/i, '') : null;
 }
 
+/** 发布触发方式：MANUAL=发布窗手动；ARCHIVE=项目归档后自动；SCHEDULED=每日定时（2026-12-01 用户裁定） */
+export type SasacPublishTrigger = 'MANUAL' | 'ARCHIVE' | 'SCHEDULED';
+
 export interface SasacPublishInput {
   companyId?: string;
   projects: object[];
   suppliers: object[];
   orgTree: object[];
   confirmIncomplete?: boolean;
+  trigger?: SasacPublishTrigger;
+  triggerDetail?: string;
 }
 
 export interface SasacSnapshotView {
@@ -50,6 +58,7 @@ export interface SasacSnapshotView {
 const SNAPSHOT_META_SELECT = {
   version: true, publishedAt: true, publishedByName: true, incompleteCount: true,
   projectCount: true, supplierCount: true, orgTreeCount: true,
+  trigger: true, triggerDetail: true,
 } satisfies Prisma.SasacPublishedSnapshotSelect;
 
 type SnapshotMeta = {
@@ -60,7 +69,12 @@ type SnapshotMeta = {
   projectCount: number;
   supplierCount: number;
   orgTreeCount: number;
+  trigger: string;
+  triggerDetail: string | null;
 };
+
+/** 自动发布的操作人标识（publishedById 落此值，publishedByName=「系统」） */
+const SYSTEM_OPERATOR = { sub: 'system', username: '系统' };
 
 /** Date → ISO 8601 带 +08:00（北京墙钟口径） */
 export function toBeijingIso(d: Date): string {
@@ -73,7 +87,11 @@ export function toBeijingIso(d: Date): string {
 export class SasacService {
   private readonly logger = new Logger(SasacService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly procurements: ProcurementsService,
+    private readonly notification: NotificationService,
+  ) {}
 
   static scopeKeyOf(companyId?: string): string {
     return companyId?.trim() || SASAC_ALL_SCOPE;
@@ -138,9 +156,17 @@ export class SasacService {
             incompleteCount: p.incompleteCount,
             publishedById: user.sub,
             publishedByName,
+            trigger: input.trigger ?? 'MANUAL',
+            triggerDetail: input.triggerDetail?.slice(0, 200) || null,
           },
         });
-        return { version: row.version, publishedAt: toBeijingIso(row.publishedAt), incompleteCount: row.incompleteCount };
+        return {
+          version: row.version,
+          publishedAt: toBeijingIso(row.publishedAt),
+          incompleteCount: row.incompleteCount,
+          trigger: row.trigger as SasacPublishTrigger,
+          triggerDetail: row.triggerDetail,
+        };
       } catch (e) {
         if (attempt === 0 && (e as { code?: string }).code === 'P2002') continue;
         throw e;
@@ -195,13 +221,100 @@ export class SasacService {
       publishedAt: toBeijingIso(row.publishedAt),
       publishedByName: row.publishedByName,
       incompleteCount: row.incompleteCount,
+      trigger: row.trigger as SasacPublishTrigger,
+      triggerDetail: row.triggerDetail,
       counts: this.countsOf(row),
     };
+  }
+
+  /** 全部公司范围的最近若干版本（对接信息页签「发布记录」）：手动 / 归档自动 / 定时 一目了然 */
+  async versionHistory(limit = 10) {
+    const rows = await this.prisma.sasacPublishedSnapshot.findMany({
+      where: { scopeKey: SASAC_ALL_SCOPE },
+      select: SNAPSHOT_META_SELECT,
+      orderBy: { version: 'desc' },
+      take: Math.min(Math.max(Math.trunc(limit) || 10, 1), 50),
+    });
+    return rows.map((r) => this.toMeta(r));
   }
 
   /** 行数统计取发布时落列的计数列（projectCount 等），不再解 JSON 数组 */
   private countsOf(row: Pick<SnapshotMeta, 'projectCount' | 'supplierCount' | 'orgTreeCount'>): Record<SasacTable, number> {
     return { projects: row.projectCount, suppliers: row.supplierCount, orgTree: row.orgTreeCount };
+  }
+
+  // ── 补录值 ──
+
+  /** 保存单元格补录（按行合并）：只接受表内列的字符串/数值；空串/ null = 撤销该格补录（回到系统值）；
+   *  整行无剩余补录时删行。返回该行当前生效的补录值。 */
+  async saveOverride(
+    table: 'projects' | 'suppliers',
+    rowKey: string,
+    values: Record<string, unknown>,
+    user: { sub: string; username: string },
+  ) {
+    if (table !== 'projects' && table !== 'suppliers') throw new BadRequestException({ error: '补录表无效', code: 'SASAC_INVALID_TABLE' });
+    const keys = new Set(SASAC_FIELDS[table].map((f) => f.key));
+    const patch: Record<string, string | number> = {};
+    const cleared = new Set<string>();
+    for (const [k, v] of Object.entries(values ?? {})) {
+      if (!keys.has(k)) continue;
+      if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) cleared.add(k);
+      else if (typeof v === 'string' || typeof v === 'number') patch[k] = typeof v === 'string' ? v.trim() : v;
+      else throw new BadRequestException({ error: `补录值类型无效：${k}`, code: 'SASAC_INVALID_VALUE' });
+    }
+    const existing = await this.prisma.sasacRowOverride.findUnique({ where: { table_rowKey: { table, rowKey } } });
+    const merged: Record<string, string | number> = { ...((existing?.values as Record<string, string | number>) ?? {}) };
+    for (const k of cleared) delete merged[k];
+    Object.assign(merged, patch);
+    if (Object.keys(merged).length === 0) {
+      if (existing) await this.prisma.sasacRowOverride.delete({ where: { id: existing.id } });
+      return { table, rowKey, values: {} };
+    }
+    const u = await this.prisma.user.findUnique({ where: { id: user.sub }, select: { displayName: true } }).catch(() => null);
+    const data = { values: merged as unknown as Prisma.InputJsonValue, updatedById: user.sub, updatedByName: u?.displayName || user.username };
+    await (existing
+      ? this.prisma.sasacRowOverride.update({ where: { id: existing.id }, data })
+      : this.prisma.sasacRowOverride.create({ data: { table, rowKey, ...data } }));
+    return { table, rowKey, values: merged };
+  }
+
+  // ── 自动发布（2026-12-01 用户裁定：归档一个项目自动发布一次 + 每日定时兜底；未完备照常发布） ──
+
+  /** 全量提取（已合并补录值）→ 发布全部公司范围新版本。永不抛出：失败落 error 日志并通知管理员。 */
+  async autoPublish(trigger: 'ARCHIVE' | 'SCHEDULED', detail?: string): Promise<{ version: number; incompleteCount: number } | null> {
+    try {
+      const data = await this.procurements.sasacExtract({} as CompanyWhere);
+      const r = await this.publish(
+        {
+          projects: data.projects as object[],
+          suppliers: data.suppliers as object[],
+          orgTree: [],
+          confirmIncomplete: true,
+          trigger,
+          triggerDetail: detail?.slice(0, 200),
+        },
+        SYSTEM_OPERATOR,
+      );
+      this.logger.log(`国资监管自动发布完成 (trigger=${trigger}${detail ? `, ${detail}` : ''}): v${r.version}, 未完备 ${r.incompleteCount}`);
+      return r;
+    } catch (e) {
+      const msg = (e as Error).message ?? String(e);
+      this.logger.error(`国资监管自动发布失败 (trigger=${trigger}${detail ? `, ${detail}` : ''}): ${msg}`);
+      await this.notification.sendToRole('admin', {
+        type: 'SASAC_AUTO_PUBLISH_FAILED',
+        title: '国资监管自动发布失败',
+        content: `${trigger === 'ARCHIVE' ? '项目归档后' : '每日定时'}自动发布未成功：${msg}${detail ? `（${detail}）` : ''}`,
+        link: '/procurements',
+      }).catch((ne: Error) => this.logger.error(`国资监管自动发布失败通知发送失败: ${ne.message}`));
+      return null;
+    }
+  }
+
+  /** 每日 02:00（北京时间）定时兜底：归档之外的数据变动（如供应商资料更新）也会同步出去 */
+  @Cron('0 2 * * *', { timeZone: 'Asia/Shanghai' })
+  async scheduledPublish(): Promise<void> {
+    await this.autoPublish('SCHEDULED');
   }
 
   // ── 访问日志 ──

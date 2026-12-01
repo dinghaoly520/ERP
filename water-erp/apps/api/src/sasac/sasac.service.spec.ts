@@ -1,7 +1,13 @@
 import { Test } from '@nestjs/testing';
 import { sealPii } from '../common/crypto/sm-field-crypto';
+import { NotificationService } from '../notification/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProcurementsService } from '../procurements/procurements.service';
 import { SASAC_ALL_SCOPE, SasacService, toBeijingIso } from './sasac.service';
+
+/** 自动发布的协作者：全量提取（已含补录值）与管理员通知 */
+const procurements = { sasacExtract: jest.fn() };
+const notification = { sendToRole: jest.fn().mockResolvedValue(undefined) };
 
 const completeProject = {
   name: '钻机采购', purchaserName: '四川水发建设有限公司', purchaserCode: '915101002068004920',
@@ -18,13 +24,14 @@ describe('SasacService 发布', () => {
   let service: SasacService;
   const prisma = {
     sasacPublishedSnapshot: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
+    sasacRowOverride: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
     sasacOpenCredential: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), deleteMany: jest.fn(), update: jest.fn() },
     sasacOpenAccessLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn(), findFirst: jest.fn(), count: jest.fn(), deleteMany: jest.fn() },
     user: { findUnique: jest.fn() },
   };
   beforeEach(async () => {
     const mod = await Test.createTestingModule({
-      providers: [SasacService, { provide: PrismaService, useValue: prisma }],
+      providers: [SasacService, { provide: PrismaService, useValue: prisma }, { provide: ProcurementsService, useValue: procurements }, { provide: NotificationService, useValue: notification }],
     }).compile();
     service = mod.get(SasacService);
     Object.values(prisma).forEach((g) => Object.values(g as Record<string, jest.Mock>).forEach((m) => m.mockReset()));
@@ -44,7 +51,7 @@ describe('SasacService 发布', () => {
     prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's1', ...data, publishedAt: new Date('2026-11-30T06:02:11Z') }));
     prisma.user.findUnique.mockResolvedValue({ displayName: '管理员' });
     const r = await service.publish({ ...none, projects: [completeProject], confirmIncomplete: true }, ADMIN);
-    expect(r).toEqual({ version: 3, publishedAt: '2026-11-30T14:02:11+08:00', incompleteCount: 0 });
+    expect(r).toEqual({ version: 3, publishedAt: '2026-11-30T14:02:11+08:00', incompleteCount: 0, trigger: 'MANUAL', triggerDetail: null });
     expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { displayName: true } });
     const data = prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data;
     expect(data.scopeKey).toBe(SASAC_ALL_SCOPE);
@@ -52,6 +59,76 @@ describe('SasacService 发布', () => {
     expect(data.publishedById).toBe('u1');
     expect(data).toMatchObject({ projectCount: 1, supplierCount: 0, orgTreeCount: 0 });
     expect((data.projects as unknown[]).slice(0, 1)[0]).not.toHaveProperty('id');
+    expect(data).toMatchObject({ trigger: 'MANUAL', triggerDetail: null });
+  });
+
+  it('publish：带 trigger/triggerDetail 落库并随结果返回（自动发布用）', async () => {
+    prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: 4 } });
+    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's9', ...data, publishedAt: new Date('2026-12-01T02:00:00Z') }));
+    prisma.user.findUnique.mockResolvedValue(null);
+    const r = await service.publish({ ...none, projects: [], confirmIncomplete: true, trigger: 'ARCHIVE', triggerDetail: '项目归档：某项目' }, { sub: 'system', username: '系统' });
+    expect(r).toMatchObject({ version: 5, trigger: 'ARCHIVE', triggerDetail: '项目归档：某项目' });
+    expect(prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data).toMatchObject({ trigger: 'ARCHIVE', publishedByName: '系统', publishedById: 'system' });
+  });
+
+  it('versionHistory：全部公司范围、按版本降序、带触发方式', async () => {
+    prisma.sasacPublishedSnapshot.findMany.mockResolvedValue([
+      { version: 3, publishedAt: new Date('2026-12-01T02:00:00Z'), publishedByName: '系统', incompleteCount: 1, projectCount: 5, supplierCount: 0, orgTreeCount: 0, trigger: 'SCHEDULED', triggerDetail: null },
+    ]);
+    const r = await service.versionHistory(999);
+    expect(prisma.sasacPublishedSnapshot.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { scopeKey: SASAC_ALL_SCOPE }, take: 50, orderBy: { version: 'desc' } }));
+    expect(r[0]).toMatchObject({ version: 3, publishedByName: '系统', trigger: 'SCHEDULED', counts: { projects: 5, suppliers: 0, orgTree: 0 } });
+  });
+
+  it('saveOverride：按行合并、空值撤键、无剩余删行；非表内列忽略；非法类型/非法值报错', async () => {
+    prisma.sasacRowOverride.findUnique.mockResolvedValue(null);
+    prisma.sasacRowOverride.create.mockImplementation(async ({ data }: any) => ({ id: 'o1', ...data }));
+    prisma.user.findUnique.mockResolvedValue({ displayName: '管理员' });
+    const r1 = await service.saveOverride('projects', 'pmi-1', { contact: '  李四  ', salePeriodOk: '是', bogus: 'x' }, ADMIN);
+    expect(r1.values).toEqual({ contact: '李四', salePeriodOk: '是' }); // trim；非表内列 bogus 丢弃
+    expect(prisma.sasacRowOverride.create.mock.calls[0][0].data).toMatchObject({ table: 'projects', rowKey: 'pmi-1', updatedByName: '管理员' });
+
+    // 已有行：合并 + 清空 salePeriodOk（=删键）
+    prisma.sasacRowOverride.findUnique.mockResolvedValue({ id: 'o1', values: { contact: '李四', salePeriodOk: '是' } });
+    const r2 = await service.saveOverride('projects', 'pmi-1', { salePeriodOk: '', centralized: '否' }, ADMIN);
+    expect(r2.values).toEqual({ contact: '李四', centralized: '否' });
+    expect(prisma.sasacRowOverride.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'o1' } }));
+
+    // 全部清空 → 删行
+    prisma.sasacRowOverride.findUnique.mockResolvedValue({ id: 'o1', values: { centralized: '否' } });
+    prisma.sasacRowOverride.delete.mockResolvedValue({});
+    expect((await service.saveOverride('projects', 'pmi-1', { centralized: ' ' }, ADMIN)).values).toEqual({});
+    expect(prisma.sasacRowOverride.delete).toHaveBeenCalledWith({ where: { id: 'o1' } });
+
+    await expect(service.saveOverride('orgTree' as never, 'x', { a: '1' }, ADMIN)).rejects.toMatchObject({ status: 400, response: expect.objectContaining({ code: 'SASAC_INVALID_TABLE' }) });
+    await expect(service.saveOverride('projects', 'pmi-1', { contact: { nested: true } }, ADMIN)).rejects.toMatchObject({ status: 400, response: expect.objectContaining({ code: 'SASAC_INVALID_VALUE' }) });
+  });
+
+  it('autoPublish：全量提取（已含补录值）→ 未完备也发布，trigger 与来源落库，操作人为系统', async () => {
+    procurements.sasacExtract.mockResolvedValue({ projects: [{ id: 'pmi-1', ...completeProject }], suppliers: [], orgTree: [] });
+    prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: 1 } });
+    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's10', ...data, publishedAt: new Date('2026-12-01T02:00:00Z') }));
+    prisma.user.findUnique.mockResolvedValue(null);
+    const r = await service.autoPublish('ARCHIVE', '项目归档：钻机采购');
+    expect(procurements.sasacExtract).toHaveBeenCalledWith({});
+    expect(r).toMatchObject({ version: 2, trigger: 'ARCHIVE', triggerDetail: '项目归档：钻机采购' });
+    expect(prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data).toMatchObject({ trigger: 'ARCHIVE', publishedByName: '系统' });
+    expect(notification.sendToRole).not.toHaveBeenCalled();
+  });
+
+  it('autoPublish：失败不抛——error 日志 + 通知 admin；scheduledPublish 走 SCHEDULED', async () => {
+    const error = jest.spyOn((service as any).logger, 'error').mockImplementation(() => undefined);
+    procurements.sasacExtract.mockRejectedValue(new Error('db down'));
+    expect(await service.autoPublish('SCHEDULED')).toBeNull();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('国资监管自动发布失败 (trigger=SCHEDULED)'));
+    expect(notification.sendToRole).toHaveBeenCalledWith('admin', expect.objectContaining({ type: 'SASAC_AUTO_PUBLISH_FAILED', link: '/procurements' }));
+    expect(notification.sendToRole.mock.calls[0][1].content).toContain('每日定时自动发布未成功：db down');
+
+    procurements.sasacExtract.mockResolvedValue({ projects: [], suppliers: [], orgTree: [] });
+    prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: null } });
+    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's11', ...data, publishedAt: new Date() }));
+    expect(await service.scheduledPublish()).toBeUndefined();
+    expect(prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data).toMatchObject({ trigger: 'SCHEDULED' });
   });
 
   it('publish：显示名查不到（null）或查询失败 → 回退用户名，发布不中断', async () => {
@@ -94,9 +171,10 @@ describe('SasacService 发布', () => {
     const meta = {
       id: 's4', scopeKey: SASAC_ALL_SCOPE, version: 1, publishedAt: new Date('2026-11-30T06:02:11Z'),
       publishedByName: '管理员', incompleteCount: 2, projectCount: 1, supplierCount: 2, orgTreeCount: 0,
+      trigger: 'ARCHIVE', triggerDetail: '项目归档：钻机采购',
     };
     const metaSelect = prisma.sasacPublishedSnapshot.findFirst.mock.calls[0][0].select;
-    expect(Object.keys(metaSelect).sort()).toEqual(['incompleteCount', 'orgTreeCount', 'projectCount', 'publishedAt', 'publishedByName', 'supplierCount', 'version']);
+    expect(Object.keys(metaSelect).sort()).toEqual(['incompleteCount', 'orgTreeCount', 'projectCount', 'publishedAt', 'publishedByName', 'supplierCount', 'trigger', 'triggerDetail', 'version']);
     expect(metaSelect).not.toHaveProperty('projects');
     expect(metaSelect).not.toHaveProperty('suppliers');
     expect(metaSelect).not.toHaveProperty('orgTree');
@@ -105,6 +183,7 @@ describe('SasacService 发布', () => {
     prisma.sasacPublishedSnapshot.findMany.mockResolvedValue([meta]);
     expect(await service.latest()).toEqual({
       version: 1, publishedAt: '2026-11-30T14:02:11+08:00', publishedByName: '管理员', incompleteCount: 2,
+      trigger: 'ARCHIVE', triggerDetail: '项目归档：钻机采购',
       counts: { projects: 1, suppliers: 2, orgTree: 0 },
     });
     expect(await service.listVersions()).toEqual({ versions: [{ version: 1, publishedAt: '2026-11-30T14:02:11+08:00', counts: { projects: 1, suppliers: 2, orgTree: 0 } }] });
@@ -223,6 +302,7 @@ describe('SasacService 凭证', () => {
   let service: SasacService;
   const prisma = {
     sasacPublishedSnapshot: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
+    sasacRowOverride: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
     sasacOpenCredential: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), deleteMany: jest.fn(), update: jest.fn() },
     sasacOpenAccessLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn(), findFirst: jest.fn(), count: jest.fn(), deleteMany: jest.fn() },
     user: { findUnique: jest.fn() },
@@ -239,7 +319,7 @@ describe('SasacService 凭证', () => {
   });
   beforeEach(async () => {
     const mod = await Test.createTestingModule({
-      providers: [SasacService, { provide: PrismaService, useValue: prisma }],
+      providers: [SasacService, { provide: PrismaService, useValue: prisma }, { provide: ProcurementsService, useValue: procurements }, { provide: NotificationService, useValue: notification }],
     }).compile();
     service = mod.get(SasacService);
     Object.values(prisma).forEach((g) => Object.values(g as Record<string, jest.Mock>).forEach((m) => m.mockReset()));

@@ -226,3 +226,14 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
   3. 提取记录：只逐条列成功提取（时间 / 结果 / 版本 / 行数，`access-logs?status=success&limit=20`）；「被拒绝的访问 N 次」合并一行，展开后显示 时间 / 来源 IP / 路径 / 结果（`status=rejected&limit=50`）。
 - **接口补充**：`GET /api/sasac/access-stats`（admin）；`GET /api/sasac/access-logs?status=success|rejected|missed`（admin，`status` 非法值按全部处理）；访问日志 `ip` 入库前与读取时去掉 IPv4 映射前缀（`::ffff:1.2.3.4 → 1.2.3.4`）。
 - 弹窗内仍不写解释性文字（仅标签、计数、按钮）。
+
+## 13. 补录值持久化 + 自动发布（2026-12-01 用户裁定「可以自动推送吗…每归档一个项目则自动推送一次」「改写的值必须保存而不是舍弃」）
+
+拉取模式不变（对方随时来取）；「推送」在本节指自动发布新版本。
+
+- **补录值持久化**：提取弹窗里改写的单元格按行保存到 `sasac_row_overrides`（`table` ∈ projects/suppliers、`rowKey`=提取行 id、`values`={字段: 值}），`PUT /api/sasac/overrides/:table/:rowKey`（admin）按行合并；空串/null = 撤销该格补录（回到系统值），整行无剩余补录即删行；只接受表内列的字符串/数值（trim）。`ProcurementsService.sasacExtract` 提取时经 `applyRowOverrides` 合并——手动发布、归档自动发布、每日定时发布同源。前端改写即存（同一行 600ms 合并一次；关闭弹窗时冲刷未落盘改动；失败 toast），底栏「已补录 N 条」。
+- **自动发布**：`SasacService.autoPublish(trigger, detail)` = 全量提取（已含补录值）→ 发布全部公司范围新版本，`confirmIncomplete=true`（未完备照常发布，裁定 A），操作人 `系统`，版本落 `trigger`（ARCHIVE / SCHEDULED）与 `triggerDetail`（归档项目名）。永不抛出：失败 `error` 日志 + 站内通知全体 admin（`SASAC_AUTO_PUBLISH_FAILED`，链接 `/procurements`）；成功不打扰。
+  - 归档触发：`ProjectManagementService.completeProject` 归档事务提交后 fire-and-forget 调用（`@Optional()` 注入 `SasacService`，不阻塞归档响应）。
+  - 定时兜底：`@Cron('0 2 * * *', { timeZone: 'Asia/Shanghai' })` 每日 02:00。
+- **快照补充列**：`trigger`（默认 MANUAL）、`triggerDetail`；迁移 `20261201100000_sasac_overrides_auto_publish`。
+- **界面**：发布窗「当前版本」行带发布方式（手动发布 / 归档自动发布 · 项目归档：xxx / 每日定时发布）；对接信息页签增「发布记录」（版本 / 时间 / 方式 / 发布人 / 未完备，最近 10 版，`GET /api/sasac/publish/versions`）。手动发布入口保留。

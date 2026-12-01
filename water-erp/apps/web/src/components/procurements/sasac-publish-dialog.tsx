@@ -8,7 +8,7 @@ import { SasacIntegrationPanel } from "@/components/procurements/sasac-integrati
 import {
   checkSasacPublish, fetchSasacLatest, publishSasac, type SasacCheckResult, type SasacLatest, type SasacPublishScope,
 } from "@/lib/api/sasac";
-import { SASAC_TABLE_LABEL, formatReasonCounts, formatPublishedAt } from "@/lib/sasac-publish";
+import { SASAC_TABLE_LABEL, formatReasonCounts, formatPublishedAt, formatTrigger } from "@/lib/sasac-publish";
 
 type Phase = "checking" | "confirm" | "publishing" | "published";
 type Tab = "publish" | "integration";
@@ -20,7 +20,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
   onClose: () => void;
   scope: SasacPublishScope;
   companyId?: string;
-  onPublished?: (r: { version: number; publishedAt: string; incompleteCount: number }) => void;
+  onPublished?: (r: { version: number; publishedAt: string; incompleteCount: number; trigger: "MANUAL" | "ARCHIVE" | "SCHEDULED"; triggerDetail: string | null }) => void;
 }) {
   const [tab, setTab] = useState<Tab>("publish");
   const [integrationMounted, setIntegrationMounted] = useState(false);
@@ -59,6 +59,8 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
         version: r.version,
         publishedAt: r.publishedAt,
         incompleteCount: r.incompleteCount,
+        trigger: r.trigger ?? "MANUAL",
+        triggerDetail: r.triggerDetail ?? null,
         publishedByName: prev?.publishedByName ?? null,
         counts: { projects: scope.projects.length, suppliers: scope.suppliers.length, orgTree: 0 },
       }));
@@ -121,7 +123,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
           <>
             {latest && (
               <div className="mb-3 text-xs text-[color:var(--muted-foreground)]">
-                当前版本 v{latest.version} · {formatPublishedAt(latest.publishedAt)}
+                当前版本 v{latest.version} · {formatPublishedAt(latest.publishedAt)} · {formatTrigger(latest.trigger, latest.triggerDetail)}
               </div>
             )}
             {check && incompleteCount === 0 && (

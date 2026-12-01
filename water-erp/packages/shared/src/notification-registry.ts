@@ -621,6 +621,7 @@ const ANNOUNCEMENT_SPECS: NotificationTypeSpec[] = [
 ];
 
 const SYSTEM_SPECS: NotificationTypeSpec[] = [
+  { code: 'SASAC_AUTO_PUBLISH_FAILED', label: '国资监管自动发布失败', domain: 'system', icon: 'Send', tone: 'red', actionable: true, audiences: [{ kind: 'ROLE', roles: ['admin'] }], channels: IN_APP, link: () => '/procurements' }, // 2026-12-01 归档/定时自动发布失败告警（仅失败通知，成功不打扰）
   // legacy 垃圾桶：5 处产生点语义各异（资格预审结果/定时任务/bid），拆解归入具体类型待其余域解冻
   { code: 'SYSTEM', label: '系统通知', domain: 'system', icon: 'Bell', tone: 'gray', actionable: false, audiences: LEGACY('catch-all，待拆解'), channels: IN_APP },
   // 历史类型：代码已不产生，仅为存量数据显示

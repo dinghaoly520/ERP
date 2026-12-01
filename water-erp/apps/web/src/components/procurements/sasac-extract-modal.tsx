@@ -8,7 +8,8 @@ import {
 import { Modal } from "@/components/workbench";
 import { SasacPublishDialog } from "@/components/procurements/sasac-publish-dialog";
 import { fetchSasacExtract, type SasacProjectRow, type SasacSupplierRow } from "@/lib/api/procurements";
-import { type SasacPublishScope } from "@/lib/api/sasac";
+import { saveSasacOverride, type SasacPublishScope } from "@/lib/api/sasac";
+import { toast } from "sonner";
 import { SASAC_INDICATORS } from "@/lib/data/sasac-indicators";
 import { PROCUREMENT_METHODS, PROCUREMENT_CATEGORY_OPTIONS } from "@/lib/types/project-management";
 import { SASAC_UNITS } from "@/lib/data/sasac-units";
@@ -20,7 +21,8 @@ import { userFacingMessage } from '@water-erp/client';
  * 国资监管九大领域业务数据指标库·采购领域提取（2026-09-16，表格版）。
  * 三分区 tab：采购项目（17+1 指标列）/ 供应商（7 指标列）/ 采购组织结构树（待确认，留空）。
  * 表格形态：行=记录、列=指标；双行表头（指标分组 + 指标名）；单元格内联编辑；
- * 空值=待补录（琥珀底提示）、修改过的单元格标品牌蓝。修改仅本次会话，不写回业务系统。
+ * 空值=待补录（琥珀底提示）、修改过的单元格标品牌蓝。补录值改写即存（2026-12-01 用户裁定「改写的值必须保存」）：
+ * 按行合并到 sasac_row_overrides，提取时自动合并——手动发布与归档/定时自动发布同源。
  */
 
 type FieldType = "text" | "number" | "date";
@@ -233,7 +235,7 @@ function Cell({
   const empty = value === "" || value === null || value === undefined;
   return (
     <div className={`relative flex items-center justify-center rounded-[7px] px-1.5 py-1 transition-colors ${empty ? "bg-[color-mix(in_oklch,var(--danger)_9%,transparent)]" : "hover:bg-[color-mix(in_oklch,var(--accent)_5%,transparent)]"}`}>
-      {dirty && <span className="absolute left-0.5 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" title="已修改" />}
+      {dirty && <span className="absolute left-0.5 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" title="已补录" />}
       <input
         type={type === "number" ? "number" : type === "date" ? "date" : "text"}
         value={value ?? ""}
@@ -389,24 +391,59 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     XLSX.writeFile(wb, `国资监管数据提取-采购领域-${day}.xlsx`);
   };
 
+  // 补录保存：同一行连续改动 600ms 内合并为一次写；关闭弹窗时立即冲刷未落盘的改动
+  const overrideTimers = useRef<Map<string, number>>(new Map());
+  const pendingValues = useRef<Map<string, Record<string, unknown>>>(new Map());
+  const flushOverride = (k: string, table: "projects" | "suppliers", rowId: string) => {
+    const values = pendingValues.current.get(k);
+    pendingValues.current.delete(k);
+    if (!values || Object.keys(values).length === 0) return;
+    void saveSasacOverride(table, rowId, values).catch((e: unknown) =>
+      toast.error(`补录保存失败：${e instanceof Error ? e.message : "请重试"}`));
+  };
+  const queueOverride = (table: "projects" | "suppliers", rowId: string, values: Record<string, unknown>) => {
+    const k = `${table}:${rowId}`;
+    pendingValues.current.set(k, { ...(pendingValues.current.get(k) ?? {}), ...values });
+    const prev = overrideTimers.current.get(k);
+    if (prev !== undefined) window.clearTimeout(prev);
+    overrideTimers.current.set(
+      k,
+      window.setTimeout(() => {
+        overrideTimers.current.delete(k);
+        flushOverride(k, table, rowId);
+      }, 600),
+    );
+  };
+  useEffect(
+    () => () => {
+      overrideTimers.current.forEach((t, k) => {
+        window.clearTimeout(t);
+        const [table, rowId] = k.split(":") as ["projects" | "suppliers", string];
+        flushOverride(k, table, rowId);
+      });
+    },
+    [],
+  );
+
   const patchProject = (id: string, key: keyof SasacProjectRow, v: string) => {
+    const value = key.includes("Amount") && v !== "" ? Number(v) : v;
+    const linked = key === "purchaserName" ? SASAC_UNITS.find((u) => u.name === v)?.code ?? "" : undefined;
     setProjects((prev) =>
       prev.map((p) => {
         if (p.id !== id) return p;
-        const next = { ...p, [key]: key.includes("Amount") && v !== "" ? Number(v) : v } as SasacProjectRow;
+        const next = { ...p, [key]: value } as SasacProjectRow;
         // 采购单位名称联动：选名单内单位自动带出统一身份代码
-        if (key === "purchaserName") {
-          next.purchaserCode = SASAC_UNITS.find((u) => u.name === v)?.code ?? "";
-        }
+        if (linked !== undefined) next.purchaserCode = linked;
         return next;
       }),
     );
+    queueOverride("projects", id, linked !== undefined ? { [key]: value, purchaserCode: linked } : { [key]: value });
     markDirty(id);
   };
   const patchSupplier = (id: string, key: keyof SasacSupplierRow, v: string) => {
-    setSuppliers((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, [key]: key === "registeredCapital" && v !== "" ? Number(v) : v } : s)),
-    );
+    const value = key === "registeredCapital" && v !== "" ? Number(v) : v;
+    setSuppliers((prev) => prev.map((s) => (s.id === id ? { ...s, [key]: value } : s)));
+    queueOverride("suppliers", id, { [key]: value });
     markDirty(id);
   };
 
@@ -439,7 +476,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
           <span className="mr-auto flex items-center gap-3">
             {dirtyIds.size > 0 && (
               <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)]">
-                <PencilLine size={11} /> 已修改 {dirtyIds.size} 条
+                <PencilLine size={11} /> 已补录 {dirtyIds.size} 条
               </span>
             )}
             <button type="button" onClick={() => setSheetOpen(true)} className="neu-btn-soft !h-8 gap-1.5 text-xs">

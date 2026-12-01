@@ -1,6 +1,7 @@
 /** 国资监管「发送监管平台」发布窗纯函数（2026-11-30 spec §6）——无 DOM 依赖，node:test 可测 */
 
 export type SasacTableKey = "projects" | "suppliers" | "orgTree";
+export type SasacPublishTrigger = "MANUAL" | "ARCHIVE" | "SCHEDULED";
 export type SasacIncompleteReason = "empty" | "type" | "length";
 
 export interface SasacIncompleteReasonCount {
@@ -62,4 +63,16 @@ export function buildIntegrationText(o: { baseUrl: string; appKey: string; appSe
     "鉴权方式：请求头 X-App-Key、X-Timestamp（毫秒时间戳）、X-Sign（HMAC-SHA256 签名）",
     "字段与签名算法详见《国资监管数据提取接口说明 V1.0》",
   ].join("\n");
+}
+
+/** 发布方式文案：当前版本行 / 发布记录 */
+export const SASAC_TRIGGER_LABEL: Record<SasacPublishTrigger, string> = {
+  MANUAL: "手动发布",
+  ARCHIVE: "归档自动发布",
+  SCHEDULED: "每日定时发布",
+};
+
+/** 「手动发布」或「归档自动发布 · 项目归档：xxx」（定时无来源） */
+export function formatTrigger(trigger: SasacPublishTrigger, detail?: string | null): string {
+  return detail && trigger !== "MANUAL" ? `${SASAC_TRIGGER_LABEL[trigger]} · ${detail}` : SASAC_TRIGGER_LABEL[trigger];
 }

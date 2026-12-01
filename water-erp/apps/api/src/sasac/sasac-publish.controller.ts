@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -49,6 +49,22 @@ export class SasacPublishController {
     const l = first(limit);
     const s = first(status);
     return this.sasac.accessLogs(l ? Number(l) : 20, isAccessStatus(s) ? s : undefined);
+  }
+
+  /** 发布记录（全部公司范围最近若干版：手动 / 归档自动 / 定时） */
+  @Get('publish/versions')
+  versionHistory(@Query('limit') limit?: string | string[]) {
+    const l = first(limit);
+    return this.sasac.versionHistory(l ? Number(l) : 10);
+  }
+
+  /** 单元格补录保存（按行合并；空值=撤销该格补录）——提取弹窗改写即存，手动/自动发布同源 */
+  @Put('overrides/:table/:rowKey')
+  saveOverride(@Param('table') table: string, @Param('rowKey') rowKey: string, @Body() body: { values?: Record<string, unknown> }, @CurrentUser() user: AuthenticatedUser) {
+    if (table !== 'projects' && table !== 'suppliers') {
+      throw new BadRequestException({ error: '补录表无效', code: 'SASAC_INVALID_TABLE' });
+    }
+    return this.sasac.saveOverride(table, rowKey, body?.values ?? {}, user);
   }
 
   /** 对接面板统计（成功 / 被拒绝 / 未取到 计数 + 最近一次成功） */

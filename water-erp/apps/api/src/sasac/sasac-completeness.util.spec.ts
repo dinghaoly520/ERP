@@ -1,4 +1,4 @@
-import { SASAC_FIELDS, checkCompleteness, countAffectedRows, sanitizeRow, summarizeIncomplete } from './sasac-completeness.util';
+import { SASAC_FIELDS, applyRowOverrides, checkCompleteness, countAffectedRows, sanitizeRow, summarizeIncomplete } from './sasac-completeness.util';
 
 const completeProject = {
   name: '钻机采购', purchaserName: '四川水发建设有限公司', purchaserCode: '915101002068004920',
@@ -101,6 +101,15 @@ describe('sasac-completeness.util', () => {
       { table: 'suppliers', field: 'foundingDate', label: '成立日期', count: 1, reasons: [{ reason: 'empty', count: 1 }] },
       { table: 'suppliers', field: 'profile', label: '企业简介', count: 1, reasons: [{ reason: 'length', count: 1 }] },
     ]);
+  });
+
+  it('applyRowOverrides：按行 id 覆盖表内列；非表内列 / 非标量值 / 未命中行不动', () => {
+    const rows = [{ id: 'a', contact: '张三', budgetAmount: 1 }, { id: 'b', contact: '李四' }];
+    applyRowOverrides('projects', rows, [
+      { rowKey: 'a', values: { contact: '王五', bogus: 'x', budgetAmount: { nested: true } } },
+      { rowKey: 'zzz', values: { contact: '赵六' } },
+    ]);
+    expect(rows).toEqual([{ id: 'a', contact: '王五', budgetAmount: 1 }, { id: 'b', contact: '李四' }]);
   });
 
   it('countAffectedRows：每表至少一格未完备的行数（同一行多格只计一次）', () => {

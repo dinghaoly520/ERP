@@ -14,6 +14,7 @@ import { QueryProcurementsDto } from './dto/query-procurements.dto';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { createHash } from 'node:crypto';
 import type { CompanyWhere } from '../company/company-scope';
+import { applyRowOverrides } from '../sasac/sasac-completeness.util';
 
 /** 台账「异常」四态（hero/汇总条/异常筛选三处共用口径；2026-11-03 提升为模块级导出） */
 export const ABNORMAL_RESULT_STATES = [
@@ -275,6 +276,11 @@ export class ProcurementsService {
     })));
     const projects = [...roundProjects, ...ongoingProjects];
 
+    // 补录值合并（2026-12-01 用户裁定「改写的值必须保存」）：提取弹窗里手改过的格子按行覆盖系统值，
+    // 手动发布与归档/定时自动发布同源——见 sasac/sasac-completeness.util.ts applyRowOverrides
+    const overrides = await this.prisma.sasacRowOverride.findMany({ select: { table: true, rowKey: true, values: true } });
+    applyRowOverrides('projects', projects, overrides.filter((o) => o.table === 'projects'));
+
     const suppliers = await this.prisma.supplier.findMany({
       orderBy: { createdAt: 'asc' },
       select: {
@@ -297,6 +303,7 @@ export class ProcurementsService {
       })(),
       isTemporary: s.isTemporary,
     }));
+    applyRowOverrides('suppliers', supplierRows, overrides.filter((o) => o.table === 'suppliers'));
 
     return {
       projects,

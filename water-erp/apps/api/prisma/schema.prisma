@@ -3754,10 +3754,28 @@ model SasacPublishedSnapshot {
   publishedById   String?
   publishedByName String? // 操作人显示名快照
   publishedAt     DateTime @default(now())
+  trigger         String @default("MANUAL") // MANUAL 手动 | ARCHIVE 归档自动（2026-12-01 用户裁定）| SCHEDULED 每日定时
+  triggerDetail   String? // 自动触发来源（归档项目名等）
 
   @@unique([scopeKey, version])
   @@index([publishedAt])
   @@map("sasac_published_snapshots")
+}
+
+/// 国资监管提取补录值（2026-12-01 用户裁定「改写的值必须保存而不是舍弃」）：
+/// 提取弹窗里手改的单元格按行保存，提取时合并——手动发布与归档/定时自动发布同源。
+model SasacRowOverride {
+  id             String   @id @default(cuid())
+  table          String // 'projects' | 'suppliers'（提取行所在表）
+  rowKey         String // 提取行 id（台账轮次 id / pmi-<项目id> / 供应商 id）
+  values         Json // { 字段: 值 }，只存补录过的格子；清空=删键
+  updatedById    String?
+  updatedByName  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([table, rowKey])
+  @@map("sasac_row_overrides")
 }
 
 /// 国资监管对外提取接口凭证：AppSecret 密文落库（sealPii），仅生成时明文返回一次

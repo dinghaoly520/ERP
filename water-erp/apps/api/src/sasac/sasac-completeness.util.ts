@@ -148,3 +148,23 @@ export function countAffectedRows(items: IncompleteItem[]): Record<SasacTable, n
   for (const it of items) sets[it.table].add(it.rowIndex);
   return { projects: sets.projects.size, suppliers: sets.suppliers.size, orgTree: sets.orgTree.size };
 }
+
+/** 提取行合并补录值（2026-12-01 用户裁定「改写的值必须保存」）：按行 id 命中，只覆盖表内列、
+ *  且补录值为字符串/数值的键；补录值原样覆盖系统值（空串不会存入——saveOverride 已转为删键）。 */
+export function applyRowOverrides(
+  table: SasacTable,
+  rows: Array<{ id: string }>,
+  overrides: Array<{ rowKey: string; values: unknown }>,
+): void {
+  const byKey = new Map(overrides.map((o) => [o.rowKey, o.values]));
+  const keys = new Set(SASAC_FIELDS[table].map((f) => f.key));
+  for (const row of rows) {
+    const v = byKey.get(row.id);
+    if (!v || typeof v !== 'object') continue;
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      if (keys.has(k) && (typeof val === 'string' || typeof val === 'number')) {
+        (row as Record<string, unknown>)[k] = val;
+      }
+    }
+  }
+}

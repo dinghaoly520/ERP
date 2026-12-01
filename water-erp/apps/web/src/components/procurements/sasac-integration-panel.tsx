@@ -7,9 +7,10 @@ import { CopyIconButton } from "@/components/copy-icon-button";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import {
   createSasacCredential, fetchSasacAccessLogs, fetchSasacAccessStats, fetchSasacConfig, fetchSasacCredential, fetchSasacLatest,
-  type SasacAccessLog, type SasacAccessStats, type SasacLatest,
+  fetchSasacVersionHistory,
+  type SasacAccessLog, type SasacAccessStats, type SasacLatest, type SasacVersionRecord,
 } from "@/lib/api/sasac";
-import { buildIntegrationText, formatLastSuccess, formatPublishedAt } from "@/lib/sasac-publish";
+import { SASAC_TRIGGER_LABEL, buildIntegrationText, formatLastSuccess, formatPublishedAt } from "@/lib/sasac-publish";
 
 /** 「对接信息」页签内容（spec §12，2026-12-01 用户裁定：与发送合并为一个弹窗）：当前版本 / 最近提取 / 累计提取 →
  *  对接信息（接口地址、访问凭证、复制对接信息）→ 提取记录（成功逐条；被拒绝的访问合并一行可展开）。
@@ -22,6 +23,7 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
   const [successLogs, setSuccessLogs] = useState<SasacAccessLog[]>([]);
   const [rejectedLogs, setRejectedLogs] = useState<SasacAccessLog[]>([]);
   const [rejectedOpen, setRejectedOpen] = useState(false);
+  const [history, setHistory] = useState<SasacVersionRecord[]>([]);
   const [baseUrl, setBaseUrl] = useState("");
   const [appKey, setAppKey] = useState<string | null>(null);
   const [credentialAt, setCredentialAt] = useState<string | null>(null);
@@ -32,13 +34,14 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
     setLoading(true);
     setError(null);
     try {
-      const [cfg, cred, st, ok, rejected, lat] = await Promise.all([
+      const [cfg, cred, st, ok, rejected, lat, hist] = await Promise.all([
         fetchSasacConfig(),
         fetchSasacCredential(),
         fetchSasacAccessStats(),
         fetchSasacAccessLogs("success"),
         fetchSasacAccessLogs("rejected", 50),
         fetchSasacLatest(companyId).catch(() => null),
+        fetchSasacVersionHistory(10),
       ]);
       setBaseUrl(cfg.baseUrl);
       setAppKey(cred?.appKey ?? null);
@@ -47,6 +50,7 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
       setSuccessLogs(ok);
       setRejectedLogs(rejected);
       setLatest(lat);
+      setHistory(hist);
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
     } finally {
@@ -92,7 +96,7 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
   }
   return (
     <>
-      <Stat label="当前版本" value={latest ? `v${latest.version} · ${formatPublishedAt(latest.publishedAt)}` : "尚未发布"} />
+      <Stat label="当前版本" value={latest ? `v${latest.version} · ${formatPublishedAt(latest.publishedAt)} · ${SASAC_TRIGGER_LABEL[latest.trigger] ?? ""}` : "尚未发布"} />
       <Stat label="最近提取" value={stats?.lastSuccess ? formatLastSuccess(stats.lastSuccess) : "尚无"} />
       <Stat
         label="累计提取"
@@ -116,6 +120,36 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
           </button>
         )}
         {appKey && credentialAt && <span className="text-[11px] text-[color:var(--muted-foreground)]">生成于 {formatPublishedAt(credentialAt)}</span>}
+      </div>
+
+      <div className="wb-section-rule my-3" />
+      <SectionTitle>发布记录</SectionTitle>
+      <div className="neu-table-card mt-2">
+        <table className="neu-table w-full">
+          <thead>
+            <tr>
+              <th className="whitespace-nowrap" style={{ width: 70 }}>版本</th>
+              <th className="whitespace-nowrap" style={{ width: 150 }}>时间</th>
+              <th className="whitespace-nowrap" style={{ width: 120 }}>方式</th>
+              <th>发布人</th>
+              <th className="whitespace-nowrap" style={{ width: 90 }}>未完备</th>
+            </tr>
+          </thead>
+          <tbody>
+            {history.map((h) => (
+              <tr key={h.version}>
+                <td className="whitespace-nowrap tabular-nums">v{h.version}</td>
+                <td className="whitespace-nowrap tabular-nums">{formatPublishedAt(h.publishedAt)}</td>
+                <td className="whitespace-nowrap">{SASAC_TRIGGER_LABEL[h.trigger] ?? h.trigger}</td>
+                <td className="whitespace-nowrap">{h.publishedByName ?? "—"}</td>
+                <td className="whitespace-nowrap tabular-nums">{h.incompleteCount}</td>
+              </tr>
+            ))}
+            {history.length === 0 && (
+              <tr><td colSpan={5} className="py-6 text-center text-sm text-[color:var(--muted-foreground)]">尚无发布</td></tr>
+            )}
+          </tbody>
+        </table>
       </div>
 
       <div className="wb-section-rule my-3" />

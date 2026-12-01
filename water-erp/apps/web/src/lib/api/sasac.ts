@@ -19,13 +19,20 @@ export interface SasacCheckResult {
   counts: Record<SasacTableKey, number>;
 }
 
+/** 发布触发方式：MANUAL=发布窗手动；ARCHIVE=项目归档后自动；SCHEDULED=每日定时 */
+export type SasacPublishTrigger = "MANUAL" | "ARCHIVE" | "SCHEDULED";
+
 export interface SasacLatest {
   version: number;
   publishedAt: string;
   publishedByName: string | null;
   incompleteCount: number;
+  trigger: SasacPublishTrigger;
+  triggerDetail: string | null;
   counts: Record<SasacTableKey, number>;
 }
+
+export type SasacVersionRecord = SasacLatest;
 
 export interface SasacAccessLog {
   at: string;
@@ -54,7 +61,7 @@ export const checkSasacPublish = (body: SasacPublishScope) =>
   api.post<SasacCheckResult>("/sasac/publish/check", body);
 
 export const publishSasac = (body: SasacPublishScope & { confirmIncomplete: boolean }) =>
-  api.post<{ version: number; publishedAt: string; incompleteCount: number }>("/sasac/publish", body);
+  api.post<{ version: number; publishedAt: string; incompleteCount: number; trigger: SasacPublishTrigger; triggerDetail: string | null }>("/sasac/publish", body);
 
 export const fetchSasacLatest = (companyId?: string) =>
   api.get<SasacLatest | null>(`/sasac/publish/latest${q(companyId)}`);
@@ -68,6 +75,12 @@ export const createSasacCredential = () =>
   api.post<{ appKey: string; appSecret: string }>("/sasac/credential");
 
 export const fetchSasacAccessStats = () => api.get<SasacAccessStats>("/sasac/access-stats");
+
+export const fetchSasacVersionHistory = (limit = 10) => api.get<SasacVersionRecord[]>(`/sasac/publish/versions?limit=${limit}`);
+
+/** 单元格补录保存（按行合并；空值=撤销该格补录，回到系统值） */
+export const saveSasacOverride = (table: "projects" | "suppliers", rowKey: string, values: Record<string, unknown>) =>
+  api.put<{ table: string; rowKey: string; values: Record<string, string | number> }>(`/sasac/overrides/${table}/${encodeURIComponent(rowKey)}`, { values });
 
 export const fetchSasacAccessLogs = (status?: SasacAccessStatus, limit = 20) =>
   api.get<SasacAccessLog[]>(`/sasac/access-logs?limit=${limit}${status ? `&status=${status}` : ""}`);

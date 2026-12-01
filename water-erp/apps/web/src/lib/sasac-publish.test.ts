@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 // @ts-expect-error Node 原生 --test 的 ESM 解析需要显式 .ts 扩展；tsc（bundler 分辨）不接受——压此行（须单行 import：指令只作用于下一行）
-import { buildIntegrationText, formatIncompleteReason, formatLastSuccess, formatReasonCounts, formatPublishedAt, formatPublishedChip, SASAC_TABLE_LABEL } from "./sasac-publish.ts";
+import { buildIntegrationText, formatIncompleteReason, formatLastSuccess, formatReasonCounts, formatPublishedAt, formatPublishedChip, formatTrigger, SASAC_TABLE_LABEL } from "./sasac-publish.ts";
 
 test("未完备原因文案", () => {
   assert.equal(formatIncompleteReason("empty"), "未填写");
@@ -38,4 +38,10 @@ test("发布时间：ISO(+08:00) → 11-30 14:02 / 2026-11-30 14:02；非 ISO �
   assert.equal(formatPublishedAt("2026-11-30T14:02:11+08:00"), "2026-11-30 14:02");
   assert.equal(formatPublishedChip("x"), "x");
   assert.equal(formatPublishedAt(""), "");
+});
+
+test("发布方式文案：手动不带来源；自动带来源；定时无来源只显示方式", () => {
+  assert.equal(formatTrigger("MANUAL", "项目归档：某项目"), "手动发布");
+  assert.equal(formatTrigger("ARCHIVE", "项目归档：某项目"), "归档自动发布 · 项目归档：某项目");
+  assert.equal(formatTrigger("SCHEDULED", null), "每日定时发布");
 });
