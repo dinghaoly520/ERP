@@ -113,19 +113,20 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
         </div>
       ) : phase === "confirm" || phase === "publishing" ? (
         <>
-          {check && (
-            <div className="text-sm text-[var(--foreground)]">
-              采购项目 {check.counts.projects} 条 · 供应商 {check.counts.suppliers} 条
-            </div>
+          {check && incompleteCount === 0 && (
+            <>
+              <div className="text-sm text-[var(--foreground)]">
+                采购项目 {check.counts.projects} 条 · 供应商 {check.counts.suppliers} 条
+              </div>
+              <div className="mt-3 text-sm font-semibold text-[var(--success)]">所有信息已完备</div>
+            </>
           )}
           {error && (
             <div className="mt-3 rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>
           )}
-          {check && incompleteCount === 0 ? (
-            <div className="mt-3 text-sm font-semibold text-[var(--success)]">所有信息已完备</div>
-          ) : check && incompleteCount > 0 ? (
+          {check && incompleteCount > 0 && (
             <>
-              <div className="mt-3 text-sm font-semibold text-[var(--warning)]">未完备 {incompleteCount} 项</div>
+              <div className="text-sm font-semibold text-[var(--warning)]">未完备 {incompleteCount} 项</div>
               <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
                 涉及采购项目 {check.affectedRows?.projects ?? 0} 条 · 供应商 {check.affectedRows?.suppliers ?? 0} 条
               </div>
@@ -142,9 +143,9 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
                     <tbody>
                       {summary.map((it) => (
                         <tr key={`${it.table}-${it.field}`}>
-                          <td>{SASAC_TABLE_LABEL[it.table]}</td>
-                          <td className="text-left">{it.label}</td>
-                          <td className="whitespace-nowrap text-[var(--warning)]">{formatReasonCounts(it.reasons)}</td>
+                          <td className="text-center">{SASAC_TABLE_LABEL[it.table]}</td>
+                          <td className="text-center">{it.label}</td>
+                          <td className="whitespace-nowrap text-center text-[var(--warning)]">{formatReasonCounts(it.reasons)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -152,7 +153,7 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
                 </div>
               </div>
             </>
-          ) : null}
+          )}
         </>
       ) : (
         <>
