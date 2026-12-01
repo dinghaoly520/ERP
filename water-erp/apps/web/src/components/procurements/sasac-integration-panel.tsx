@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpenText, ChevronDown, ChevronRight, Copy, Download, KeyRound, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { userFacingMessage } from "@water-erp/client";
 import { CopyIconButton } from "@/components/copy-icon-button";
 import { SasacInterfaceDocModal } from "@/components/procurements/sasac-interface-doc-modal";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
@@ -65,7 +66,7 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
         setDraft({ groupName: sh.groupName, groupCode: sh.groupCode, yesNoMode: sh.yesNoMode });
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "加载失败");
+      setError(userFacingMessage(e, "加载失败"));
     } finally {
       setLoading(false);
     }
@@ -91,7 +92,7 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
       const cred = await fetchSasacCredential(profile).catch(() => null);
       setCredentialAt(cred?.createdAt ?? null);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "生成失败");
+      toast.error(userFacingMessage(e, "生成失败"));
     } finally {
       setBusy(false);
     }
@@ -118,7 +119,7 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
       await ensureDoc();
       setDocOpen(true);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "文档加载失败");
+      toast.error(userFacingMessage(e, "文档加载失败"));
     } finally {
       setDocBusy(false);
     }
@@ -134,7 +135,7 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "下载失败");
+      toast.error(userFacingMessage(e, "下载失败"));
     } finally {
       setDocBusy(false);
     }
@@ -148,7 +149,7 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
       setSettings(saved);
       toast.success("设置已保存");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "保存失败");
+      toast.error(userFacingMessage(e, "保存失败"));
     } finally {
       setSavingSettings(false);
     }

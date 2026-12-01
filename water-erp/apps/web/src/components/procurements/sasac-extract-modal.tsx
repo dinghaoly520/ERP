@@ -185,7 +185,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
       if (!values || Object.keys(values).length === 0) return;
       jobs.push(
         saveSasacOverride(table, rowId, values).catch((e: unknown) =>
-          toast.error(`补录保存失败：${e instanceof Error ? e.message : "请重试"}`)),
+          toast.error(userFacingMessage(e, "补录保存失败"))),
       );
     });
     await Promise.all(jobs);
