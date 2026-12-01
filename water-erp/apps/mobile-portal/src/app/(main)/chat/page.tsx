@@ -14,7 +14,10 @@ import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { ApiError } from "@water-erp/client";
 
 const CONV_KEY = "m-shuidingdang-conversation";
-const QUICK_QUESTIONS = ["本月成交总额多少", "当前最大风险是什么", "节资排名前三", "哪个阶段最堵"];
+/* 快捷提问（2026-12-01 用户裁定重拟「董事长真正感兴趣」四维）：成交动态 / 供应商
+   格局 / 异常风险 / 全年趋势——每问对应水叮当真卡（procurement list/suppliers/
+   abnormal/monthly），不再与首页瓷片重复（原「本月成交总额」首页一眼可见） */
+const QUICK_QUESTIONS = ["最近定标项目和成交价", "供应商中标金额排名", "异常和延期的项目有哪些", "全年采购金额月度走势"];
 
 /** 追问 chip（2026-11-19 四件套，本地启发式——同 :3005 思路移动端适配）：
  *  数据类回答给趋势/风险两个方向；长文给简明化；短答给展开 */
