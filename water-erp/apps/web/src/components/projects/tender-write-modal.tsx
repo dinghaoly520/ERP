@@ -75,6 +75,7 @@ import type {
   TableData,
 } from '@/lib/types/tender-write';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
+import type { LegacyScoringItemRow, ScoringStandardSnapshot } from '@water-erp/shared';
 import { userFacingMessage } from '@water-erp/client';
 
 // ── 草稿持久化：服务器为准（跨设备同步，2026-09-09），localStorage 降级为离线缓存 ──
@@ -570,11 +571,11 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedType, currentDraft]);
 
-  // 综合评分法评审/评标标准：结构化评分行写入当前类型草稿。评分编辑器在四类必填类型
-  // （询比/谈判/邀请/公开招标）下都渲染，写入须同面放行——此前只放行询比，其余三类型
-  // 添加行/AI 生成被静默丢弃（2026-12-01 修复）。
+  // 综合评分法评审/评标标准：评分标准写入当前类型草稿（形状参数直存——v2 快照为现行形状，
+  // 过渡期联合见 types/tender-write.ts）。弹窗已挂 live 编辑器（直连权威、不经草稿），本回调
+  // 实际不再被触发，保留以维持 Workspace 契约。写入闸按四类必填类型放行（2026-12-01 修复）。
   const updateDraftScoringItems = useCallback(
-    (items: ScoringItem[] | undefined) => {
+    (items: ScoringStandardSnapshot | LegacyScoringItemRow[] | undefined) => {
       if (!isScoringRequiredType(selectedType)) return;
       setDrafts((prev) => {
         const typeKey = selectedType as keyof TenderDraftsState;

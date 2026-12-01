@@ -52,8 +52,9 @@ import {
   TENDER_DOCUMENT_TYPES,
   migrateInquiryDraft,
 } from "@/lib/tender-write/templates";
-import { hasValidScoringRows } from "@/components/tender-write/scoring-items-editor";
 import { isScoringRequiredType } from "@/lib/tender-write/templates";
+import { ensureScoringSnapshotV2 } from "@/lib/tender-write/scoring-snapshot";
+import { hasMeaningfulScoringSnapshot, validateScoringSnapshot, type LegacyScoringItemRow, type ScoringStandardSnapshot } from '@water-erp/shared';
 import {
   readTenderWriteState,
   tenderWriteLocalSyncRaw,
@@ -78,7 +79,7 @@ import type {
   InternalBiddingFieldKey,
   InvitedBiddingDraft,
   InvitedBiddingFieldKey,
-  ScoringItem,
+  PublicBiddingDraft,
   TableData,
   TenderDocumentType,
   TenderDraftRecord,
@@ -140,6 +141,13 @@ async function saveFileWithPicker(blob: Blob, suggestedName: string): Promise<bo
   }
   downloadBlobFile(blob, suggestedName);
   return true;
+}
+
+/** 评分标准读时懒迁移（一体化 spec §3.2）：旧四列草稿在内存即转 v2 快照，下一次任何写回
+ *  即持久化为 v2；v2 直用；畸形/空表（snapshot 为 null）保留原值不动。 */
+function withScoringV2<T extends ReadyTenderDraft>(base: T): T {
+  const { snapshot } = ensureScoringSnapshotV2((base as { scoringItems?: unknown }).scoringItems);
+  return snapshot ? { ...base, scoringItems: snapshot } : base;
 }
 
 export default function TenderWritePage() {
@@ -273,12 +281,14 @@ export default function TenderWritePage() {
     return [];
   }, [selectedType]);
 
+  // 四评分必填类型（谈判/询比/邀请/公开招标）的草稿经 withScoringV2 读时归一：旧四列
+  // 评分行打开即转 v2 快照（无感），下游编辑器/进度/预览/导出闸统一按快照口径读取
   const currentDraft: ReadyTenderDraft = useMemo(() => {
     if (selectedType === "COMPETITIVE_NEGOTIATION") {
-      return {
+      return withScoringV2({
         ...createEmptyCompetitiveNegotiationDraft(),
         ...(drafts.COMPETITIVE_NEGOTIATION ?? {}),
-      };
+      } as CompetitiveNegotiationDraft);
     }
     if (selectedType === "SINGLE_SOURCE") {
       return {
@@ -288,10 +298,10 @@ export default function TenderWritePage() {
     }
     if (selectedType === "INQUIRY_PURCHASE") {
       // 存量草稿迁移：v2 前旧键（项目介绍/限价/开标时间）搬入新键后合并
-      return {
+      return withScoringV2({
         ...createEmptyInquiryPurchaseDraft(),
         ...migrateInquiryDraft((drafts.INQUIRY_PURCHASE ?? {}) as Record<string, unknown>),
-      } as InquiryPurchaseDraft;
+      } as InquiryPurchaseDraft);
     }
     if (selectedType === "INTERNAL_BIDDING") {
       return {
@@ -300,16 +310,16 @@ export default function TenderWritePage() {
       };
     }
     if (selectedType === "INVITED_BIDDING") {
-      return {
+      return withScoringV2({
         ...createEmptyInvitedBiddingDraft(),
         ...(drafts.INVITED_BIDDING ?? {}),
-      };
+      } as InvitedBiddingDraft);
     }
     if (selectedType === "PUBLIC_BIDDING") {
-      return {
+      return withScoringV2({
         ...createEmptyPublicBiddingDraft(),
         ...(drafts.PUBLIC_BIDDING ?? {}),
-      };
+      } as PublicBiddingDraft);
     }
     return createEmptyCompetitiveNegotiationDraft();
   }, [selectedType, drafts]);
@@ -433,10 +443,11 @@ export default function TenderWritePage() {
     }
   };
 
-  // 综合评分法评审/评标标准：结构化评分行写入当前类型草稿。评分编辑器在四类必填类型
+  // 综合评分法评审/评标标准：评分标准写入当前类型草稿（形状参数直存——local 编辑器回写的
+  // v2 快照即持久化形状；过渡期联合见 types/tender-write.ts）。评分编辑器在四类必填类型
   // （询比/谈判/邀请/公开招标）下都渲染，写入须同面放行——此前只放行询比，其余三类型
   // 添加行/AI 生成被静默丢弃（2026-12-01 修复）。
-  const updateDraftScoringItems = (items: ScoringItem[] | undefined) => {
+  const updateDraftScoringItems = (items: ScoringStandardSnapshot | LegacyScoringItemRow[] | undefined) => {
     if (!isScoringRequiredType(selectedType)) return;
     setDrafts((previous) => {
       const typeKey = selectedType as keyof TenderDraftsState;
@@ -522,14 +533,21 @@ export default function TenderWritePage() {
       return;
     }
 
-    // 询比 v2：评审方法固定综合评分法，评分标准是法定必备内容——未填有效行阻止导出
-    if (
-      isScoringRequiredType(selectedType) &&
-      !hasValidScoringRows((currentDraft as { scoringItems?: ScoringItem[] }).scoringItems)
-    ) {
-      setErrorMessage("综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出");
-      setTimeout(() => setErrorMessage(null), 4000);
-      return;
+    // 评分标准导出预检（2026-12-01 一体化 v2 口径，与后端导出闸同源）：未填有效项按「未填写」
+    // 引导；已填则按完整性标准（打分类 Σ=100 且每打分项 ≥1 得分点并配满）拦截——旧四列草稿
+    // 已经 currentDraft 懒迁移归一
+    if (isScoringRequiredType(selectedType)) {
+      const { snapshot } = ensureScoringSnapshotV2((currentDraft as { scoringItems?: unknown }).scoringItems);
+      if (!snapshot || !hasMeaningfulScoringSnapshot(snapshot)) {
+        setErrorMessage("综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出");
+        setTimeout(() => setErrorMessage(null), 4000);
+        return;
+      }
+      if (!validateScoringSnapshot(snapshot).ok) {
+        setErrorMessage("评分标准不完整：打分项满分合计须为 100，且每个打分项须设置得分点并配满——请在评分标准章节调整后再导出");
+        setTimeout(() => setErrorMessage(null), 4000);
+        return;
+      }
     }
 
     setShowExportFormat(true);
@@ -677,6 +695,7 @@ export default function TenderWritePage() {
             onTableChange={updateDraftTable}
             onScoringItemsChange={updateDraftScoringItems}
             sectionGate={sectionGate}
+            scoringMount={isScoringRequiredType(selectedType) ? { kind: 'local' } : undefined}
           />) : (
             <div className="flex flex-1 items-center justify-center wb-panel">
               <div className="flex flex-col items-center gap-3">

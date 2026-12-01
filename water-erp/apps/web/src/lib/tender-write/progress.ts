@@ -1,6 +1,7 @@
+import { hasMeaningfulScoringSnapshot } from '@water-erp/shared';
+import { ensureScoringSnapshotV2 } from '@/lib/tender-write/scoring-snapshot';
 import type {
   ReadyTenderDraft,
-  ScoringItem,
   TenderSectionConfig,
   TenderSectionKey,
   TenderSectionProgress,
@@ -48,11 +49,11 @@ export function buildTenderSectionProgress(
         }
       }
 
-      // 综合评分法评审标准（询比 v2）：任一行评分因素或评分标准非空即视为已填写
-      // （与导出闸门 hasValidScoringRows 同口径）
+      // 综合评分法评审/评标标准（2026-12-01 一体化）：v2 快照任一评分项名称非空即已填写
+      // （与导出预检 hasMeaningfulScoringSnapshot 同口径；旧四列草稿经懒迁移归一后判定）
       if (field.scoring) {
-        const items = (draft as { scoringItems?: ScoringItem[] }).scoringItems;
-        return !!items?.some((it) => it.factor.trim() || it.criteria.trim());
+        const { snapshot } = ensureScoringSnapshotV2((draft as { scoringItems?: unknown }).scoringItems);
+        return hasMeaningfulScoringSnapshot(snapshot);
       }
 
       if (field.select) {

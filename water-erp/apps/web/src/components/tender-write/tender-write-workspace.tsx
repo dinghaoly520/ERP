@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
+import type { LegacyScoringItemRow, ScoringStandardSnapshot } from '@water-erp/shared';
 import {
   getAdjacentTenderSectionKey,
   buildTenderSectionProgress,
@@ -7,7 +8,6 @@ import {
 import type {
   ReadyTenderDraft,
   ReadyTenderDocumentType,
-  ScoringItem,
   TableData,
   TenderDocumentTypeMeta,
   TenderFieldKey,
@@ -52,13 +52,13 @@ export function TenderWriteWorkspace({
   onSectionSelect: (key: TenderSectionKey) => void;
   onChange: (key: TenderFieldKey, value: string) => void;
   onTableChange?: (tableData: TableData | undefined) => void;
-  onScoringItemsChange?: (items: ScoringItem[] | undefined) => void;
+  onScoringItemsChange?: (items: ScoringStandardSnapshot | LegacyScoringItemRow[] | undefined) => void;
   onOpenSupplierSelect?: () => void;
   onAutoFillAll?: () => void;
   batchFilling?: boolean;
   /** 项目编号（2026-11-12）：封面名称下方裸编号，透传至预览 */
   projectCode?: string;
-  /** 评分标准一体化挂载形态（透传至章节编辑器）：项目弹窗传 live、全局台传 local；缺省=旧四列编辑器 */
+  /** 评分标准一体化挂载形态（透传至章节编辑器）：项目弹窗传 live、全局台传 local；缺省与 local 同款 */
   scoringMount?: TenderScoringMount;
   /** 前置章节闸（询比评分标准章节）：未满足时该节可进入但只渲染解锁提示 */
   sectionGate?: {
@@ -247,6 +247,7 @@ export function TenderWriteWorkspace({
                   onSampleOpen={handleSampleOpen}
                   onOpenSupplierSelect={onOpenSupplierSelect}
                   scoringMount={scoringMount}
+                  documentType={documentType}
                 />
                 )}
               </div>

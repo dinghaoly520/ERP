@@ -1,11 +1,12 @@
 'use client';
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronDown,
   ChevronRight,
   FileSpreadsheet,
+  FolderOpen,
   Lock,
   Pencil,
   Plus,
@@ -28,6 +29,8 @@ import { TemplateLibraryDialog } from './template-library-dialog';
 import { BulkExtractReviewDialog } from './bulk-extract-review-dialog';
 import { ExtractSourcePickerDialog } from './extract-source-picker-dialog';
 import { ScoringAiPreviewDialog } from './scoring-ai-preview-dialog';
+import { BringToProjectDialog } from './bring-to-project-dialog';
+import { viewItemsToSnapshot } from '@/lib/tender-write/scoring-snapshot';
 import { ZERO_MAX_SCORE_MSG, useLiveScoreStandard, useLocalScoreStandard, type ScoreStandardController } from './use-score-standard';
 
 const CATEGORY_OPTIONS: ScoreCategory[] = ['QUALIFICATION', 'RESPONSIVE', 'BUSINESS', 'TECHNICAL', 'PRICE'];
@@ -97,10 +100,31 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
   );
 }
 
-/** local 入口（全局台）：内部 local hook + 同一视图。 */
+/** local 入口（全局台）：内部 local hook + 同一视图。非查看态在视图工具条上方挂「未关联项目」
+ *  徽标行与「带入项目」入口（一体化 spec §3.3）——live 两处（03 面板/项目弹窗）不渲染该行。 */
 export function ScoreStandardLocalEditor({ value, onChange, viewOnly, variant, aiContext, onChanged }: LocalEditorProps) {
   const c = useLocalScoreStandard({ value, onChange, viewOnly, onChanged });
-  return <ScoreStandardEditorView controller={c} variant={variant} viewOnly={viewOnly} aiContext={aiContext} />;
+  const [showBring, setShowBring] = useState(false);
+  // 带入载荷取视图行回转的快照（与草稿 onChange 同一出口口径）：受控值经桥接层一来一回已归一，
+  // 合成 id 不入载荷；空表不可带（按钮置灰）
+  const localValue = useMemo(() => viewItemsToSnapshot(c.items), [c.items]);
+  const canBring = c.items.length > 0;
+  return (
+    <>
+      {!viewOnly && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-[12px] border border-[oklch(0.6_0.04_258_/_0.2)] bg-[oklch(1_0_0_/_0.4)] px-3 py-2 text-xs text-[var(--muted-foreground)]">
+          <span>当前为草稿评分标准，尚未关联采购项目。</span>
+          <button onClick={() => setShowBring(true)} disabled={!canBring} className="neu-btn-xs gap-1">
+            <FolderOpen size={12} />带入项目
+          </button>
+        </div>
+      )}
+      {showBring && (
+        <BringToProjectDialog snapshot={localValue} onDone={() => onChanged?.()} onClose={() => setShowBring(false)} />
+      )}
+      <ScoreStandardEditorView controller={c} variant={variant} viewOnly={viewOnly} aiContext={aiContext} />
+    </>
+  );
 }
 
 type ViewProps = {
