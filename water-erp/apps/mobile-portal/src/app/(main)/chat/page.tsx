@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Bot, Check, Copy, History, Plus, RefreshCw, SendHorizonal, Sparkles, Square, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
+import { ArrowLeft, Bot, Check, Copy, History, Plus, RefreshCw, SendHorizonal, Sparkles, Square, ThumbsDown, ThumbsUp, Trash2, X } from "lucide-react";
 import { useAuth } from "@/components/m/auth-context";
 import { sendChat, sendFeedback, fetchMyFeedback, fetchConversation, fetchConversationList, removeConversation, type ChatMessage, type ConversationSummary } from "@/lib/api/assistant";
 import { Skeleton } from "@/components/m/skeleton";
@@ -40,6 +40,7 @@ export default function ChatPage() {
   const abortRef = useRef<AbortController | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [copyFailedIdx, setCopyFailedIdx] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<Record<string, "UP" | "DOWN">>({});
 
   /* 会话切换/载入后拉我的反馈回显（失败静默——回显缺失不影响主流程） */
@@ -127,6 +128,10 @@ export default function ChatPage() {
   }
 
   async function loadHistory(id: string) {
+    /* 在途回答先中止（2026-12-01 审查）：否则响应落到已切换的线程里、还会把
+       conversationId/CONV_KEY 反向覆盖回旧会话（跨会话串话） */
+    abortRef.current?.abort();
+    abortRef.current = null;
     try {
       const c = await fetchConversation(id);
       if (!c) return;
@@ -202,6 +207,8 @@ export default function ChatPage() {
     if (!q) return;
     autoAskRef.current = true;
     ask(q);
+    // 读后清 ?ask=（同 ?q= 预填 R1-1 口径）：防刷新/历史返回重放同一问句再答一遍
+    window.history.replaceState(null, "", window.location.pathname);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, restoreSettled]);
 
@@ -275,7 +282,12 @@ export default function ChatPage() {
 
   async function copyAnswer(i: number, content: string) {
     const ok = await copyToClipboard(content);
-    if (!ok) return;
+    if (!ok) {
+      /* 按真实结果反馈（copy-to-clipboard 口径）：非安全上下文降级也失败时闪 ✗，不谎报已复制 */
+      setCopyFailedIdx(i);
+      window.setTimeout(() => setCopyFailedIdx((v) => (v === i ? null : v)), 1600);
+      return;
+    }
     setCopiedIdx(i);
     window.setTimeout(() => setCopiedIdx((v) => (v === i ? null : v)), 1600);
   }
@@ -287,8 +299,12 @@ export default function ChatPage() {
   }
 
   /* 新对话懒创建（2026-11-04 审查 D 批）：不再预建空会话（历史弹层堆积「（无标题）」
-   * 空行）；仅清本地态，首次提问时 sendChat 无 conversationId 由后端自动建会话 */
+   * 空行）；仅清本地态，首次提问时 sendChat 无 conversationId 由后端自动建会话。
+   * 在途回答先中止（2026-12-01 审查）：否则响应落到已清空的界面、conversationId/
+   * CONV_KEY 被旧会话反向覆盖——「新对话」里冒出一条孤儿回答 */
   function newConversation() {
+    abortRef.current?.abort();
+    abortRef.current = null;
     setConversationId(null);
     localStorage.removeItem(CONV_KEY);
     setMessages([]);
@@ -369,7 +385,7 @@ export default function ChatPage() {
                               onClick={() => void copyAnswer(i, m.content)}
                               className="flex h-8 w-8 items-center justify-center rounded-[9px] text-[var(--muted-foreground)] active:scale-90"
                             >
-                              {copiedIdx === i ? <Check size={13} className="text-[var(--success)]" /> : <Copy size={13} />}
+                              {copiedIdx === i ? <Check size={13} className="text-[var(--success)]" /> : copyFailedIdx === i ? <X size={13} className="text-[var(--danger)]" /> : <Copy size={13} />}
                             </button>
                             <button
                               type="button"
