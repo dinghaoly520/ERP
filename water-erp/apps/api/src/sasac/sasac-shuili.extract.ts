@@ -188,7 +188,14 @@ export class SasacShuiliExtractService {
     // 供应商代码索引：名称 → 信用代码（中标供应商）、id → 信用代码（投标供应商）
     const supplierDir = await this.prisma.supplier.findMany({ select: { id: true, name: true, creditCode: true } });
     const codeByName = new Map(supplierDir.map((s) => [s.name.trim(), s.creditCode]));
-    const codeById = new Map(supplierDir.map((s) => [s.id, s.creditCode]));
+    const codeById = new Map(supplierDir.map((s) => [s.id, s.creditCode] as const));
+    /** 中标供应商名 → 供应商库记录：精确匹配优先，回退双向包含（与国资委提取 codeByName 同口径——库存全称 vs 记录简称） */
+    const dirByName = (nameRaw: string | null | undefined) => {
+      const name = (nameRaw ?? '').trim();
+      if (!name) return undefined;
+      return supplierDir.find((s) => s.name.trim() === name)
+        ?? supplierDir.find((s) => s.name.includes(name) || name.includes(s.name));
+    };
 
     // ── 采购项目基础信息 ──
     const projectRows: ProfileRow[] = [];
@@ -224,7 +231,7 @@ export class SasacShuiliExtractService {
     const wonCodeOf = (row: BaseProjectRow, pmi: typeof pmis[number] | undefined): string => {
       if (row.wonSupplierCode) return row.wonSupplierCode;
       const name = row.wonSupplierName || pmi?.awardedSupplier || '';
-      return name ? codeByName.get(name.trim()) ?? '' : '';
+      return name ? dirByName(name)?.creditCode ?? '' : '';
     };
     for (const row of projects) {
       const pmi = pmiIdOfRow(row) ? pmiById.get(pmiIdOfRow(row) as string) : undefined;
@@ -252,15 +259,22 @@ export class SasacShuiliExtractService {
 
     // ── 采购供应商（按项目挂接） ──
     const supplierRows: ProfileRow[] = [];
+    const unmatchedWinners = new Set<string>();
     const supplierById = new Map(base.suppliers.map((s) => [s.id, s] as const));
     for (const row of projects) {
       const pmi = pmiIdOfRow(row) ? pmiById.get(pmiIdOfRow(row) as string) : undefined;
       const bps = pmi ? bpByPmi.get(pmi.id) ?? [] : [];
       const found = this.collectBidSuppliers(row.id, bps, participantsByRound.get(row.id) ?? []);
-      // 直接采购等无投标记录的：至少把中标供应商挂上（金额留空待补录）
-      if (found.size === 0 && row.wonSupplierName) {
-        const dir = supplierDir.find((s) => s.name.trim() === row.wonSupplierName.trim());
-        if (dir) found.set(dir.id, { bidAmount: null });
+      // 中标供应商不在投标记录里（直接采购 / 邀请制无投标 / 台账存量）：按名称挂上——库内有记录带出档案，
+      // 库内没有的也挂一行（只有名字，其余列留空 → 发布前判未完备待补录），不让「库外」供应商从表里消失
+      const winnerName = (row.wonSupplierName || pmi?.awardedSupplier || '').trim();
+      if (winnerName && ![...found.keys()].some((id) => supplierById.get(id)?.name.trim() === winnerName)) {
+        const dir = dirByName(winnerName);
+        if (dir) {
+          if (!found.has(dir.id)) found.set(dir.id, { bidAmount: null });
+        } else {
+          unmatchedWinners.add(`${row.id}\u0000${winnerName}`);
+        }
       }
       for (const [supplierId, info] of found) {
         const s = supplierById.get(supplierId);
@@ -278,6 +292,14 @@ export class SasacShuiliExtractService {
           dataDate,
         }, `${row.id}:${supplierId}`));
       }
+    }
+    // 库外中标供应商：占位行（行 id 以 winner: 标识，补录按行保存）
+    for (const key of unmatchedWinners) {
+      const [rowId, name] = key.split('\u0000');
+      supplierRows.push(sanitizeProfileRow(SHUILI_TABLES[2], {
+        projectCode: codeByRow.get(rowId), name, creditCode: '', mainBusiness: '', foundingDate: '', industry: '', profile: '',
+        registeredCapital: null, bidAmount: null, dataDate,
+      }, `${rowId}:winner:${name}`));
     }
 
     // ── 合并补录值 ──

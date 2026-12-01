@@ -94,6 +94,25 @@ describe('SasacShuiliExtractService', () => {
     expect(r.shuiliSuppliers[0]).toMatchObject({ id: 'round-1:s1', projectCode: 'MA68PD9A662068004920M020001', name: '某公司', creditCode: '915100000000000001', bidAmount: null });
   });
 
+  it('extract：中标供应商对不上供应商库 → 仍按项目挂占位行（只有名字，其余留空）；近似匹配（简称 vs 全称）能对上', async () => {
+    prisma.projectManagementItem.findMany.mockResolvedValue([]);
+    prisma.sasacShuiliProjectCode.create.mockImplementation(async ({ data }: any) => data);
+    prisma.supplier.findMany.mockResolvedValue([{ id: 's1', name: '四川省某某建设集团有限公司', creditCode: 'C1' }]);
+    const base: SasacBaseExtract = {
+      projects: [
+        { ...baseProject({ id: 'round-1', wonSupplierName: '某某建设集团', wonSupplierCode: '', steps: [] }) },
+        { ...baseProject({ id: 'round-2', wonSupplierName: '库外供应商甲', wonSupplierCode: '', steps: [] }) },
+      ],
+      suppliers: [{ id: 's1', name: '四川省某某建设集团有限公司', creditCode: 'C1', mainBusiness: 'm', foundingDate: '', industry: 'i', profile: 'p', registeredCapital: 1, isTemporary: false }],
+    };
+    const r = await service.extract(base);
+    expect(r.shuiliProcess.find((x) => x.id === 'round-1')).toMatchObject({ wonSupplierCodes: 'C1' }); // 近似匹配取到代码
+    expect(r.shuiliSuppliers.map((x) => [x.id, x.name, x.creditCode])).toEqual([
+      ['round-1:s1', '四川省某某建设集团有限公司', 'C1'],
+      ['round-2:winner:库外供应商甲', '库外供应商甲', null], // 库外：占位行，待补录
+    ]);
+  });
+
   it('extract：已归档项目阶段=招标完成；终止项目=终止招标；流标（取消）=流标；投标供应商与金额（万元）来自唱标记录，缺唱标取投递报价', async () => {
     prisma.projectManagementItem.findMany.mockResolvedValue([
       pmi({ id: 'pmi-a', status: 'ARCHIVED', archivedAt: new Date('2026-11-20T02:00:00Z'), archivedProcurementRoundId: 'round-a' }),
