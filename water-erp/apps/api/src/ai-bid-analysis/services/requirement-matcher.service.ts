@@ -10,6 +10,14 @@ import { assertInputWithinBudget, estimateInputTokens } from '../utils/token-bud
 interface PageInput { file: string; page: number; text: string }
 interface FileIdMap { technical: string | null; business: string | null }
 
+/**
+ * 占位符一次性填入：填进去的内容不再被扫描，其中的 $$、$& 等也不当成替换符——
+ * 标书正文是不可信内容，不能让它改写提示词的别的部分。
+ */
+export function fillPrompt(template: string, slots: Record<string, string>): string {
+  return template.replace(/\{\{([A-Z_]+)\}\}/g, (placeholder, key: string) => (key in slots ? slots[key] : placeholder));
+}
+
 @Injectable()
 export class RequirementMatcherService {
   private readonly logger = new Logger(RequirementMatcherService.name);
@@ -32,9 +40,12 @@ export class RequirementMatcherService {
     const batchSize = Math.max(1, Number(process.env.AI_REQ_MATCH_BATCH ?? '11') || 11);
     const allResponses: Array<{ seq: number; status: any; excerpt: string; file: string | null; page: number | null; confidence: number }> = [];
     for (let i = 0; i < flat.length; i += batchSize) {
-      const prompt = REQUIREMENT_MATCHING_PROMPT
-        .replace('{{REQUIREMENTS}}', JSON.stringify(flat.slice(i, i + batchSize).map((f) => ({ seq: f.seq, content: f.tenderContent, isStarred: f.isStarred }))))
-        .replace('{{PAGES}}', JSON.stringify(pages));
+      // 标书全文在前、本批条款在后：标书这一段各批都相同，是提示词的前缀，第 2 批起能吃到模型服务的前缀缓存
+      // （调序前后判定准确率不变；提示词的排列见 requirement-matching.prompt.ts）
+      const prompt = fillPrompt(REQUIREMENT_MATCHING_PROMPT, {
+        REQUIREMENTS: JSON.stringify(flat.slice(i, i + batchSize).map((f) => ({ seq: f.seq, content: f.tenderContent, isStarred: f.isStarred }))),
+        PAGES: JSON.stringify(pages),
+      });
       try {
         // 每批发之前过 token 闸：每一批都带着标书全文，上千页的标书必被模型拒收——
         // 不白发这个请求（也不计用量），记日志后跳过本批，其余批次与后续评分、报告不受影响

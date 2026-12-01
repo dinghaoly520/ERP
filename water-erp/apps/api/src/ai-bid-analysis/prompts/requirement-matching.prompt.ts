@@ -2,11 +2,11 @@
 export const REQUIREMENT_MATCHING_PROMPT = `你是招投标响应核查专家。下面给出【招标要求条目】（每条带 seq 序号）与【投标文件分页文本】。
 对每条招标要求，在投标文件中定位其响应内容，判定响应状态并摘录证据。
 
-## 招标要求条目（JSON，含 seq 序号）
-{{REQUIREMENTS}}
-
 ## 投标文件分页文本（每页含 file 标识与 page 页码）
 {{PAGES}}
+
+## 招标要求条目（JSON，含 seq 序号）
+{{REQUIREMENTS}}
 
 ## 任务
 逐条输出 responses 数组，每项：
