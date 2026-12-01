@@ -348,11 +348,13 @@ export class SupplierService {
 
     // 手机号唯一绑定（2026-10-14）：主联系人手机号 = 短信验证手机号，盲索引查重（User.phoneIdx 唯一约束双保险）
     // F1：存量壳的 User 行 phoneIdx 未清洗仍残存——自排除壳自身 User。
+    // 撤回/驳回壳不占用手机号（2026-11-30 用户裁定：撤回 = 没注册成功）——按壳状态整体排除，他人壳持有的号也不拦。
     const registerPhoneIdx = blindIndexPii(dto.registrationPhone.trim());
     if (registerPhoneIdx) {
       const existingPhone = await this.prisma.user.findFirst({
         where: {
           phoneIdx: registerPhoneIdx,
+          supplier: { isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } },
           ...(existingSupplier ? { NOT: { id: existingSupplier.userId } } : {}),
         },
         select: { id: true },
@@ -416,15 +418,28 @@ export class SupplierService {
       registrationAssetRequirements.map(({ id }) => id),
     ));
 
+    // 壳重开附件（2026-11-30）：撤回壳保留的旧附件已归壳 User（uploaderId=壳 userId）——注册页回填撤回前
+    // 资料后原样提交须放行，对齐补正流 keepIds/claimIds 口径（旧附件保留、只认领新上传）；新上传仍走
+    // 「匿名 + 本手机号命名空间」闸。两类都按 category 校验；他人账号已认领的资产两类都不命中 → 无效。
+    const freshAssetScope = {
+      uploaderId: null,
+      key: { startsWith: `${registrationUploadNamespace(dto.registrationPhone)}/` },
+    } as const;
+    let assets: Array<{ id: string; category: string; uploaderId: string | null }> = [];
     if (registrationAssetIds.length > 0) {
-      const assets = await this.prisma.fileAsset.findMany({
-        where: {
-          id: { in: registrationAssetIds },
-          uploaderId: null,
-          category: { in: ['qualification', 'general'] },
-          key: { startsWith: `${registrationUploadNamespace(dto.registrationPhone)}/` },
-        },
-        select: { id: true, category: true },
+      assets = await this.prisma.fileAsset.findMany({
+        where: existingSupplier
+          ? {
+              id: { in: registrationAssetIds },
+              category: { in: ['qualification', 'general'] },
+              OR: [freshAssetScope, { uploaderId: existingSupplier.userId }],
+            }
+          : {
+              id: { in: registrationAssetIds },
+              category: { in: ['qualification', 'general'] },
+              ...freshAssetScope,
+            },
+        select: { id: true, category: true, uploaderId: true },
       });
       const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
       const hasInvalidAsset = registrationAssetRequirements.some(({ id, category }) =>
@@ -434,6 +449,8 @@ export class SupplierService {
         throw new BadRequestException({ error: '注册附件无效或不属于当前验证手机号', code: 'REGISTRATION_ASSET_INVALID' });
       }
     }
+    // 仍匿名的子集才在事务内认领（旧附件已有主=本行复用的 User，不重复认领）
+    const unclaimedAssetIds = assets.filter((asset) => !asset.uploaderId).map((asset) => asset.id);
 
     // 所有字段和附件通过校验后再消费验证凭据，减少校验错误导致凭据无谓失效。
     // token 轨消费注册会话（一次性）；旧轨消费短信码（e2e/兼容路径不变）。
@@ -548,12 +565,12 @@ export class SupplierService {
           },
         });
 
-        if (registrationAssetIds.length > 0) {
+        if (unclaimedAssetIds.length > 0) {
           const claimed = await tx.fileAsset.updateMany({
-            where: { id: { in: registrationAssetIds }, uploaderId: null },
+            where: { id: { in: unclaimedAssetIds }, uploaderId: null },
             data: { uploaderId: user.id },
           });
-          if (claimed.count !== registrationAssetIds.length) {
+          if (claimed.count !== unclaimedAssetIds.length) {
             throw new ConflictException({ error: '注册附件已被其他申请占用，请重新上传', code: 'REGISTRATION_ASSET_ALREADY_CLAIMED' });
           }
         }
@@ -600,12 +617,12 @@ export class SupplierService {
         },
       });
 
-      if (registrationAssetIds.length > 0) {
+      if (unclaimedAssetIds.length > 0) {
         const claimed = await tx.fileAsset.updateMany({
-          where: { id: { in: registrationAssetIds }, uploaderId: null },
+          where: { id: { in: unclaimedAssetIds }, uploaderId: null },
           data: { uploaderId: user.id },
         });
-        if (claimed.count !== registrationAssetIds.length) {
+        if (claimed.count !== unclaimedAssetIds.length) {
           throw new ConflictException({ error: '注册附件已被其他申请占用，请重新上传', code: 'REGISTRATION_ASSET_ALREADY_CLAIMED' });
         }
       }
@@ -818,9 +835,13 @@ export class SupplierService {
     if (existingUser) throw new BadRequestException({ error: '该机构代码已被注册为登录账号，请更换', code: 'DUPLICATE_USERNAME' });
 
     // 手机号唯一绑定（2026-10-14）：盲索引查重，防临时注册/转正引入重复手机号（User.phoneIdx 唯一约束双保险）
+    // 撤回/驳回壳的 User 不算占用（2026-11-30：撤回 = 没注册成功）
     const phoneIdx = blindIndexPii(dto.phone);
     if (phoneIdx) {
-      const existingPhone = await this.prisma.user.findFirst({ where: { phoneIdx }, select: { id: true } });
+      const existingPhone = await this.prisma.user.findFirst({
+        where: { phoneIdx, supplier: { isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } } },
+        select: { id: true },
+      });
       if (existingPhone) throw new BadRequestException({ error: '该手机号已绑定其他供应商账号，请更换', code: 'DUPLICATE_PHONE' });
     }
     // 法定代表人身份证号查重（对齐正式注册：同一法人身份证号不允许重复注册）
@@ -1736,7 +1757,8 @@ export class SupplierService {
     return this.buildCorrectionDraft(supplier.id);
   }
 
-  /** 补正草稿：解封 PII（本人场景），形状对齐注册提交字段 + 补正原因/当前级。 */
+  /** 补正草稿：解封 PII（本人场景），形状对齐注册提交字段 + 补正原因/当前级。
+   *  拆封走容错 openPiiForMask：存量未密封行（明文）原样回填，严格 openPii 会抛错 → 回填端点 500（2026-11-30）。 */
   private async buildCorrectionDraft(supplierId: string) {
     const full = await this.prisma.supplier.findUnique({
       where: { id: supplierId },
@@ -1753,8 +1775,8 @@ export class SupplierService {
       creditCode: full.creditCode,
       enterpriseType: full.enterpriseType,
       legalPerson: full.legalPerson,
-      legalPersonIdCard: openPii(full.legalPersonIdCard),
-      legalPersonPhone: full.legalPersonPhone ? openPii(full.legalPersonPhone) : undefined,
+      legalPersonIdCard: openPiiForMask(full.legalPersonIdCard),
+      legalPersonPhone: full.legalPersonPhone ? openPiiForMask(full.legalPersonPhone) : undefined,
       registeredAddress: full.registeredAddress,
       detailedAddress: full.detailedAddress ?? undefined,
       businessScope: full.businessScope,
@@ -1772,8 +1794,8 @@ export class SupplierService {
       tags: full.tags,
       contacts: full.contacts.map((c) => ({
         name: c.name, gender: c.gender ?? undefined,
-        phone: openPii(c.phone), idCard: c.idCard ? openPii(c.idCard) : undefined,
-        email: c.email ? openPii(c.email) : undefined, position: c.position ?? undefined, isPrimary: c.isPrimary,
+        phone: openPiiForMask(c.phone), idCard: c.idCard ? openPiiForMask(c.idCard) : undefined,
+        email: c.email ? openPiiForMask(c.email) : undefined, position: c.position ?? undefined, isPrimary: c.isPrimary,
       })),
       qualifications: full.qualifications.map((q) => ({
         type: q.type, name: q.name, fileUrl: q.fileUrl,
@@ -1782,7 +1804,7 @@ export class SupplierService {
       })),
       bankAccounts: full.bankAccounts.map((b) => ({
         accountName: b.accountName, bankName: b.bankName, bankBranch: b.bankBranch ?? undefined,
-        accountNo: openPii(b.accountNo), isDefault: b.isDefault,
+        accountNo: openPiiForMask(b.accountNo), isDefault: b.isDefault,
       })),
       performances: full.performances.map((p) => ({
         projectName: p.projectName, clientName: p.clientName ?? undefined,
@@ -1848,20 +1870,25 @@ export class SupplierService {
     // 联系人手机号唯一性（2026-10-14 并行会话口径，同 register）：数组内查重 +
     // 主联系人全局占用（User.phoneIdx / 他供应商主联系人）——旧联系人行将被 deleteMany
     // 释放自身 phoneIdx，此处只拦被「其他」账号/供应商占用的手机号，给出明确错误而非裸撞唯一约束。
+    // 撤回/驳回壳不占用手机号（2026-11-30 用户裁定：撤回 = 没注册成功）——两处查重均按壳状态排除。
     assertContactsArrayPhonesUnique(dto.contacts);
     const primary = dto.contacts.find((c) => c.isPrimary);
     if (primary) {
       const primaryIdx = blindIndexPii(primary.phone.trim());
       if (primaryIdx) {
         const dupUser = await this.prisma.user.findFirst({
-          where: { phoneIdx: primaryIdx, NOT: { id: supplier.userId } },
+          where: {
+            phoneIdx: primaryIdx,
+            NOT: { id: supplier.userId },
+            supplier: { isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } },
+          },
           select: { id: true },
         });
         if (dupUser) {
           throw new BadRequestException({ error: '该手机号已绑定其他供应商账号，请更换', code: 'DUPLICATE_PHONE' });
         }
         const dupPrimaryContact = await this.prisma.supplierContact.findFirst({
-          where: { phoneIdx: primaryIdx, isPrimary: true, NOT: { supplierId: supplier.id } },
+          where: { phoneIdx: primaryIdx, isPrimary: true, NOT: { supplierId: supplier.id }, supplier: { status: { notIn: ['REJECTED', 'WITHDRAWN'] } } },
           select: { id: true },
         });
         if (dupPrimaryContact) {
@@ -2005,14 +2032,25 @@ export class SupplierService {
     });
   }
 
-  async requestWithdraw(name: string, creditCode: string, clientIp: string) {
+  /** 发码前核验供应商填写的注册手机号（2026-11-30 用户裁定：凭注册时填写的手机号 + 短信验证码确认本人操作）。
+   *  注册口径「主联系人手机号 = 短信验证手机号」（REGISTRATION_PHONE_CONTACT_MISMATCH 闸），故比对主联系人即可。
+   *  不符/无联系人/未命中三者同形返回——对外不可区分，防枚举主联系人手机号。
+   *  撤回链路拆封一律走容错 openPiiForMask（严格 openPii 遇存量未密封行会抛错 → 公开端点 500）；
+   *  仅作比对/定位，不放宽任何闸。 */
+  private resolveWithdrawContactPhone(supplier: { contacts: Array<{ phone: string }> } | null, phone: string) {
+    if (!supplier || supplier.contacts.length === 0) return null;
+    const contactPhone = openPiiForMask(supplier.contacts[0].phone) as string;
+    return contactPhone === phone.trim() ? contactPhone : null;
+  }
+
+  async requestWithdraw(name: string, creditCode: string, phone: string, clientIp: string) {
     const supplier = await this.findWithdrawSessionSupplier(name, creditCode);
-    if (!supplier || supplier.contacts.length === 0) {
+    const contactPhone = this.resolveWithdrawContactPhone(supplier, phone);
+    if (!contactPhone) {
       return { maskedPhone: null as string | null }; // 同形响应防枚举
     }
-    const phone = openPii(supplier.contacts[0].phone) as string;
-    await this.verificationService.sendRegistrationCode(phone, clientIp, 'supplier_registration');
-    return { maskedPhone: maskPhone(phone) };
+    await this.verificationService.sendRegistrationCode(contactPhone, clientIp, 'supplier_registration');
+    return { maskedPhone: maskPhone(contactPhone) };
   }
 
   async verifyWithdraw(name: string, creditCode: string, code: string) {
@@ -2020,7 +2058,7 @@ export class SupplierService {
     if (!supplier || supplier.contacts.length === 0) {
       throw new BadRequestException({ error: '未找到对应的注册申请', code: 'WITHDRAW_NOT_FOUND' });
     }
-    const phone = openPii(supplier.contacts[0].phone) as string;
+    const phone = openPiiForMask(supplier.contacts[0].phone) as string;
     const { token, expiresIn } = await this.verificationService.verifyAndStartRegistrationSession(phone, code);
     return { withdrawToken: token, expiresIn };
   }
@@ -2034,7 +2072,7 @@ export class SupplierService {
     if (!supplier || supplier.contacts.length === 0 || !['PENDING', 'RETURNED'].includes(supplier.status)) {
       throw new BadRequestException({ error: '未找到可撤销的注册申请', code: 'WITHDRAW_NOT_FOUND' });
     }
-    if (openPii(supplier.contacts[0].phone) !== phone) {
+    if (openPiiForMask(supplier.contacts[0].phone) !== phone) {
       throw new BadRequestException({ error: '验证手机号与申请主联系人手机号不一致', code: 'WITHDRAW_PHONE_MISMATCH' });
     }
     if ((supplier.withdrawCount ?? 0) >= SUPPLIER_WITHDRAW_LIMIT) {
@@ -2080,7 +2118,7 @@ export class SupplierService {
     if (!supplier || supplier.contacts.length === 0) {
       throw new BadRequestException({ error: '未找到已撤回的申请', code: 'WITHDRAW_NOT_FOUND' });
     }
-    if (openPii(supplier.contacts[0].phone) !== phone) {
+    if (openPiiForMask(supplier.contacts[0].phone) !== phone) {
       throw new BadRequestException({ error: '验证手机号与申请主联系人手机号不一致', code: 'WITHDRAW_PHONE_MISMATCH' });
     }
     return this.buildCorrectionDraft(supplier.id);
@@ -2181,6 +2219,10 @@ export class SupplierService {
     };
 
     const creditCode = (fields.creditCode ?? '').trim().toUpperCase();
+    // 撤回/驳回壳（2026-11-30 用户裁定）：撤回 = 没注册成功——壳行保留的法人证号/联系人证号/手机号
+    // 不算「已注册占用」，按信用代码命中的壳在下方三项查重里自排除（register 的 F1 自排除同口径）。
+    // 撤回壳与驳回壳不同：purge 已清空驳回壳资料，撤回壳资料完整保留，不自排除必自命中。
+    let reopenShell: { id: string } | null = null;
     if (creditCode) {
       const hit = await this.prisma.supplier.findFirst({
         where: { creditCode },
@@ -2203,12 +2245,16 @@ export class SupplierService {
           : null;
         result.registeredElsewhere = link?.status !== 'APPROVED';
       }
+      if (hit && ['REJECTED', 'WITHDRAWN'].includes(hit.status)) reopenShell = hit;
     }
 
     const legalPersonIdCard = (fields.legalPersonIdCard ?? '').trim();
     if (legalPersonIdCard) {
       const hit = await this.prisma.supplier.findFirst({
-        where: { legalPersonIdCardIdx: blindIndexPii(legalPersonIdCard) ?? undefined }, // 密文列等值查重走盲索引
+        where: {
+          legalPersonIdCardIdx: blindIndexPii(legalPersonIdCard) ?? undefined, // 密文列等值查重走盲索引
+          ...(reopenShell ? { NOT: { id: reopenShell.id } } : {}),
+        },
         select: { id: true },
       });
       result.legalPersonIdCard = !!hit;
@@ -2217,7 +2263,10 @@ export class SupplierService {
     const contactIdCard = (fields.contactIdCard ?? '').trim();
     if (contactIdCard) {
       const hit = await this.prisma.supplierContact.findFirst({
-        where: { idCardIdx: blindIndexPii(contactIdCard) ?? undefined },
+        where: {
+          idCardIdx: blindIndexPii(contactIdCard) ?? undefined,
+          ...(reopenShell ? { NOT: { supplierId: reopenShell.id } } : {}),
+        },
         select: { id: true },
       });
       result.contactIdCard = !!hit;
@@ -2225,10 +2274,15 @@ export class SupplierService {
 
     // 手机号查重（2026-10-16）：与提交口径同路数（registerTemporary/register 的 User.phoneIdx 盲索引查重），
     // 失焦预检用——公开端点，仅回布尔，靠限流兜底防枚举。
+    // 撤回/驳回壳的 User 不算占用（其申请未成为账号；失焦预检不带信用代码无从自排除，按壳状态整体豁免）——
+    // 真被他人账号占用仍由 register 的 F1 查重 400 兜底。
     const phone = (fields.phone ?? '').trim();
     if (phone) {
       const hit = await this.prisma.user.findFirst({
-        where: { phoneIdx: blindIndexPii(phone) ?? undefined },
+        where: {
+          phoneIdx: blindIndexPii(phone) ?? undefined,
+          supplier: { isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } },
+        },
         select: { id: true },
       });
       result.phone = !!hit;

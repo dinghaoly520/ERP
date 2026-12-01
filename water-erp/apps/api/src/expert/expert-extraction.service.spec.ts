@@ -558,5 +558,46 @@ describe('同日冲突硬排除（2026-11-16 用户裁定：同日已有评标�
     });
   });
 
+  describe('reconcileSpecialties — 同键多行合并的公司白名单（2026-11-30 修复）', () => {
+    it('不同公司同专业两行合并：公司白名单取并集、席数累加——后行公司不得静默丢弃（实录：水利×4亭子口+×2集团 曾只剩亭子口，集团专家从未入池，4 人被迫跨专业补位）', () => {
+      const out = (service as any).reconcileSpecialties(
+        [
+          { specialty: '水利工程', specialties: ['水利工程'], companyIds: ['tz'], count: 4 },
+          { specialty: '水利工程', specialties: ['水利工程'], companyIds: ['jt'], count: 2 },
+        ],
+        [{ specialty: '水利工程' }],
+      );
+      expect(out).toHaveLength(1);
+      expect(out[0].count).toBe(6);
+      expect([...out[0].companyIds].sort()).toEqual(['jt', 'tz']);
+    });
+
+    it('不限专业多行合并：空专业桶直通分支同病灶同修——companyIds 同样取并集', () => {
+      const out = (service as any).reconcileSpecialties(
+        [
+          { specialty: '', specialties: [], companyIds: ['a'], count: 3 },
+          { specialty: '', specialties: [], companyIds: ['b'], count: 2 },
+        ],
+        [{ specialty: '造价咨询' }],
+      );
+      expect(out).toHaveLength(1);
+      expect(out[0].count).toBe(5);
+      expect([...out[0].companyIds].sort()).toEqual(['a', 'b']);
+    });
+
+    it('不同专业的行不合并，各行公司约束原样保留', () => {
+      const out = (service as any).reconcileSpecialties(
+        [
+          { specialty: '水利工程', specialties: ['水利工程'], companyIds: ['a'], count: 2 },
+          { specialty: '地质勘查', specialties: ['地质勘查'], companyIds: ['b'], count: 1 },
+        ],
+        [{ specialty: '水利工程' }, { specialty: '地质勘查' }],
+      );
+      expect(out).toHaveLength(2);
+      expect(out.find((q: any) => q.specialties[0] === '水利工程').companyIds).toEqual(['a']);
+      expect(out.find((q: any) => q.specialties[0] === '地质勘查').companyIds).toEqual(['b']);
+    });
+  });
+
 });
 });

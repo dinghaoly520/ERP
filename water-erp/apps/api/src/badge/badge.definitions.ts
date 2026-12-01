@@ -5,9 +5,10 @@
 export const BADGE_DEFINITIONS = [
   {
     code: 'approval_master',
+    // 2026-11-30 联动修复：原只认终审入库动作，staff/leader 的初审/复审永不上屏
     name: '审批能手',
     category: 'quantity',
-    description: '累计审批供应商入库',
+    description: '累计完成供应商审批（初审/复审/终审）',
     iconKey: 'CheckCircle2',
     unit: '项',
     levelThresholds: { bronze: 50, silver: 200, gold: 500, platinum: 1000 },
@@ -50,6 +51,16 @@ export const BADGE_DEFINITIONS = [
     unit: '次',
     levelThresholds: { bronze: 10, silver: 50, gold: 200, platinum: 500 },
   },
+] as const;
+
+/** 审批能手的审计动作集（2026-11-30 联动修复）：终审入库（SUPPLIER_APPROVED，admin 三级
+ *  闭环）与初审/复审通过（supplier.service reviewSupplier 两级留痕）都计入——每家供应商
+ *  入库最多产生 3 条、分属 3 位审批人。旧动作名 SUPPLIER_APPROVE（无 D 尾）从未被任何
+ *  写入点使用，弃用不进集合。 */
+export const APPROVAL_AUDIT_ACTIONS = [
+  'SUPPLIER_APPROVED',
+  'SUPPLIER_REVIEW_PASSED_STAFF',
+  'SUPPLIER_REVIEW_PASSED_LEADER',
 ] as const;
 
 export type BadgeLevel = 'bronze' | 'silver' | 'gold' | 'platinum';

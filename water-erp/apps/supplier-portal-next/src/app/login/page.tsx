@@ -5,8 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, BellRing, Clock3, Eye, EyeOff, KeyRound, Lock, SearchCheck, ShieldCheck, Usb, User } from "lucide-react";
+import { ArrowRight, BellRing, Clock3, Eye, EyeOff, KeyRound, Lock, SearchCheck, ShieldCheck, Undo2, Usb, User } from "lucide-react";
 import { toast } from "sonner";
+import { SUPPLIER_WITHDRAW_LIMIT } from "@water-erp/shared";
 import { useAuth, type LoginResult } from "@/lib/auth-context";
 import { authApi } from "@/lib/api/auth";
 import { getErrorMessage, validateLoginCredentials } from "@/lib/registration-validation";
@@ -17,13 +18,15 @@ import { CaLoginCard } from '@/components/ca-login-card';
  * 品牌蓝 · 新拟态登录卡（lp-* 样式移植自 Vue Login.vue）。
  * 不预填任何演示账号——硬编码真实种子凭证会让访客一键登录他企，属安全事故。
  * ACCOUNT_PENDING → 查询审核进度面板；TEMPORARY_EXPIRED → 邀请码续期面板。
+ * 撤销申请入口在进度查询（2026-11-30 用户裁定）：审核中/退回补正的申请凭注册手机号 + 短信验证码自撤。
  */
 const STATUS_TEXT: Record<string, string> = {
   PENDING: "待审核：您的注册申请正在审核中，请耐心等待。",
-  RETURNED: "退回补正：申请被退回，请按原因补充材料后重新提交；如需放弃本次申请，可到注册页撤销后重新提交。",
+  RETURNED: "退回补正：申请被退回，请按原因补充材料后重新提交；如需放弃本次申请，可在下方撤销后重新注册。",
   APPROVED: "已通过：账号已激活，请使用注册账号登录。",
   DISABLED: "已停用：账号已被停用，如有疑问请联系采购中心。",
   BLACKLIST: "账号已列入不良供应商名单，如有异议请联系采购中心申诉。",
+  WITHDRAWN: "已撤回：本次申请已撤销，可重新注册；注册时填写公司名称可加载撤回前填写的资料。",
 };
 
 // 审批动作文案（2026-10-15）：时间线节点用
@@ -38,6 +41,7 @@ const APPROVAL_ACTION_TEXT: Record<string, string> = {
   APPROVED: "通过",
   REJECTED: "拒绝",
   RETURNED: "退回补正",
+  WITHDRAWN: "撤回申请",
 };
 
 // 三级审批阶段文案（2026-09-29）：PENDING 状态下展示当前所处环节
@@ -72,9 +76,38 @@ function LoginForm() {
   const [showQuery, setShowQuery] = useState(() => params.get("registered") === "1");
   const [queryCode, setQueryCode] = useState("");
   const [querying, setQuerying] = useState(false);
-  const [queryResult, setQueryResult] = useState<{ found: boolean; ambiguous?: boolean; closedAfterCompletion?: boolean; candidates?: Array<{ name: string; creditCodeMasked: string; status: string; reviewStage: string | null }>; timeline?: Array<{ stage: string | null; action: string; at: string; reason: string | null }>; creditCode?: string; name?: string | null; status?: string | null; reason?: string | null; reviewedAt?: string | null; reviewedAction?: string | null; urgedAt?: string | null; reviewStage?: string | null; reviewStageLabel?: string | null } | null>(null);
+  const [queryResult, setQueryResult] = useState<{ found: boolean; ambiguous?: boolean; closedAfterCompletion?: boolean; candidates?: Array<{ name: string; creditCodeMasked: string; status: string; reviewStage: string | null }>; timeline?: Array<{ stage: string | null; action: string; at: string; reason: string | null }>; creditCode?: string; name?: string | null; status?: string | null; reason?: string | null; reviewedAt?: string | null; reviewedAction?: string | null; urgedAt?: string | null; reviewStage?: string | null; reviewStageLabel?: string | null; withdrawCount?: number } | null>(null);
   const [urging, setUrging] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // 撤销申请（2026-11-30 用户裁定：入口在进度查询）：填注册手机号 → 发码 → 输码 → 确认撤回。
+  // 目标锁定当前查询命中行；换查询词/重新查询即整段重置（验证码不得跨申请复用）。
+  // 在途请求守卫：epoch 随每次重置递增，重置后才返回的响应一律丢弃——否则旧申请的「验证码已发送至」
+  // 会挂到新目标上；同步 ref 挡住状态更新前的连点（服务端 60s 冷却虽兜底，但会在成功 toast 后再弹一条错误）
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawPhone, setWithdrawPhone] = useState("");
+  const [withdrawMaskedPhone, setWithdrawMaskedPhone] = useState<string | null>(null);
+  const [withdrawCode, setWithdrawCode] = useState("");
+  const [withdrawSending, setWithdrawSending] = useState(false);
+  const [withdrawCooldown, setWithdrawCooldown] = useState(0);
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const withdrawEpoch = useRef(0);
+  const withdrawSendInFlight = useRef(false);
+  const withdrawConfirmInFlight = useRef(false);
+  const resetWithdrawForm = () => {
+    withdrawEpoch.current += 1;
+    setWithdrawOpen(false);
+    setWithdrawPhone("");
+    setWithdrawMaskedPhone(null);
+    setWithdrawCode("");
+    setWithdrawBusy(false);
+  };
+  // 名称查询命中时用返回的 creditCode（与催促审核同法）；信用代码查询用输入框原值
+  const withdrawTarget = queryResult?.found && !queryResult.ambiguous && !queryResult.closedAfterCompletion
+    && ["PENDING", "RETURNED"].includes(queryResult.status ?? "")
+    ? { name: queryResult.name ?? "", creditCode: (queryResult.creditCode || queryCode.trim()).toUpperCase() }
+    : null;
+  const withdrawLimitReached = !!withdrawTarget && (queryResult?.withdrawCount ?? 0) >= SUPPLIER_WITHDRAW_LIMIT;
 
   // 临时供应商过期续期（?reactivate=1：注册页查重引导「去登录续期」的落点，预展开面板）
   const [showReactivate, setShowReactivate] = useState(() => params.get("reactivate") === "1");
@@ -152,12 +185,17 @@ function LoginForm() {
   }
 
   async function handleQueryStatus() {
-    const raw = queryCode.trim();
+    await runQueryStatus(queryCode.trim());
+  }
+
+  /** 进度查询核心：18 位大写字母数字 = 信用代码精确查询；否则按企业名称查询（2026-10-14）。
+   *  撤回成功后按目标信用代码重查（不经查询输入框——请求途中输入框可能已被改动）。 */
+  async function runQueryStatus(raw: string) {
     if (!raw) { toast.warning("请输入统一社会信用代码或企业名称"); return; }
-    // 18 位大写字母数字 = 信用代码精确查询；否则按企业名称查询（2026-10-14）
     const isCreditCode = /^[0-9A-Z]{18}$/.test(raw.toUpperCase());
     setQuerying(true);
     setQueryResult(null);
+    resetWithdrawForm();
     try {
       setQueryResult(await authApi.getRegisterStatusPublic(isCreditCode ? raw.toUpperCase() : undefined, isCreditCode ? undefined : raw));
       setNowMs(Date.now());
@@ -165,6 +203,54 @@ function LoginForm() {
       toast.error("查询失败，请稍后重试");
     } finally {
       setQuerying(false);
+    }
+  }
+
+  async function handleWithdrawSend() {
+    if (!withdrawTarget) return;
+    const phone = withdrawPhone.trim();
+    if (!/^1[3-9]\d{9}$/.test(phone)) { toast.warning("请输入注册时的 11 位手机号"); return; }
+    if (withdrawSendInFlight.current) return;
+    withdrawSendInFlight.current = true;
+    const epoch = withdrawEpoch.current;
+    setWithdrawSending(true);
+    try {
+      const res = await authApi.requestWithdraw(withdrawTarget.name, withdrawTarget.creditCode, phone);
+      if (epoch !== withdrawEpoch.current) return; // 途中已换目标/重查：响应作废
+      // 不符/未命中/无联系人同形返回（防枚举主联系人手机号），提示不区分是哪一种
+      if (!res.maskedPhone) { toast.error("手机号与申请主联系人不一致，或未找到对应申请，请核对后重试；如有疑问请联系采购中心"); return; }
+      setWithdrawMaskedPhone(res.maskedPhone);
+      toast.success("验证码已发送至注册时的手机号");
+      setWithdrawCooldown(60);
+      const timer = setInterval(() => {
+        setWithdrawCooldown((n) => { if (n <= 1) { clearInterval(timer); return 0; } return n - 1; });
+      }, 1000);
+    } catch (error: unknown) {
+      if (epoch === withdrawEpoch.current) toast.error(getErrorMessage(error, "验证码发送失败"));
+    } finally {
+      withdrawSendInFlight.current = false;
+      setWithdrawSending(false);
+    }
+  }
+
+  async function handleWithdrawConfirm() {
+    if (!withdrawTarget) return;
+    if (withdrawConfirmInFlight.current) return;
+    withdrawConfirmInFlight.current = true;
+    const target = withdrawTarget; // 固化目标：途中换目标不得把重查指向别家
+    const epoch = withdrawEpoch.current;
+    setWithdrawBusy(true);
+    try {
+      const v = await authApi.verifyWithdraw(target.name, target.creditCode, withdrawCode.trim());
+      await authApi.submitWithdraw(v.withdrawToken, target.name, target.creditCode);
+      toast.success("申请已撤回，可重新注册");
+      // 重新查询 → 结果转「已撤回」态（展示重新注册引导）；按目标信用代码精确重查
+      await runQueryStatus(target.creditCode);
+    } catch (error: unknown) {
+      if (epoch === withdrawEpoch.current) toast.error(getErrorMessage(error, "撤回失败，请核对验证码"));
+    } finally {
+      withdrawConfirmInFlight.current = false;
+      setWithdrawBusy(false);
     }
   }
 
@@ -283,7 +369,7 @@ function LoginForm() {
                 <input
                   className="lp-query-input"
                   value={queryCode}
-                  onChange={(e) => setQueryCode(e.target.value)}
+                  onChange={(e) => { setQueryCode(e.target.value); resetWithdrawForm(); }}
                   placeholder="统一社会信用代码（18 位）或企业名称"
                   maxLength={100}
                   onKeyDown={(e) => { if (e.key === "Enter") handleQueryStatus(); }}
@@ -336,6 +422,11 @@ function LoginForm() {
                           前往注册页补正资料 →
                         </Link>
                       )}
+                      {queryResult.status === "WITHDRAWN" && (
+                        <Link href="/register" className="lp-query__correct">
+                          前往注册页重新申请 →
+                        </Link>
+                      )}
                       {/* 仍可催促的状态：未审核/退回/拒绝（APPROVED/DISABLED 无需催促） */}
                       {["PENDING", "RETURNED", "REJECTED"].includes(queryResult.status as string) && (
                         <button
@@ -347,6 +438,79 @@ function LoginForm() {
                           <BellRing size={13} strokeWidth={2} aria-hidden="true" />
                           {urging ? "催促中…" : queryResult.urgedAt ? "已催促" : "催促审核"}
                         </button>
+                      )}
+                      {/* 撤销申请（2026-11-30 用户裁定）：审核中/退回补正可自撤，凭注册手机号 + 短信验证码确认本人 */}
+                      {withdrawTarget && (
+                        withdrawLimitReached ? (
+                          <span className="lp-query__withdraw-count">撤回次数已达上限，如有疑问请联系采购中心</span>
+                        ) : (
+                          <div className="lp-query__withdraw">
+                            <button
+                              type="button"
+                              className="lp-query__withdraw-btn"
+                              aria-expanded={withdrawOpen}
+                              onClick={() => setWithdrawOpen((v) => !v)}
+                            >
+                              <Undo2 size={13} strokeWidth={2} aria-hidden="true" />
+                              撤销申请
+                            </button>
+                            {(queryResult?.withdrawCount ?? 0) > 0 && (
+                              <span className="lp-query__withdraw-count">已撤回 {queryResult?.withdrawCount}/{SUPPLIER_WITHDRAW_LIMIT}</span>
+                            )}
+                            {withdrawOpen && (
+                              <div className="lp-query__withdraw-form">
+                                <p>
+                                  撤回后本次申请作废，可重新注册（累计限 {SUPPLIER_WITHDRAW_LIMIT} 次）。
+                                  请填写注册时的手机号，验证码将发送至该手机。
+                                </p>
+                                <div className="lp-query">
+                                  <input
+                                    className="lp-query-input"
+                                    value={withdrawPhone}
+                                    maxLength={11}
+                                    inputMode="tel"
+                                    autoComplete="tel"
+                                    placeholder="注册时的手机号"
+                                    aria-label="注册时的手机号"
+                                    disabled={withdrawSending}
+                                    onChange={(e) => { setWithdrawPhone(e.target.value.replace(/\D/g, "")); setWithdrawMaskedPhone(null); setWithdrawCode(""); }}
+                                    onKeyDown={(e) => { if (e.key === "Enter" && !withdrawMaskedPhone) void handleWithdrawSend(); }}
+                                  />
+                                  <button type="button" className="lp-secondary" disabled={withdrawSending || withdrawCooldown > 0} onClick={() => void handleWithdrawSend()}>
+                                    {withdrawSending ? "发送中…" : withdrawCooldown > 0 ? `重新发送（${withdrawCooldown}s）` : "发送验证码"}
+                                  </button>
+                                </div>
+                                {withdrawMaskedPhone && (
+                                  <>
+                                    <span className="lp-query__withdraw-count">验证码已发送至 {withdrawMaskedPhone}</span>
+                                    <div className="lp-query">
+                                      <input
+                                        className="lp-query-input lp-query__withdraw-code"
+                                        value={withdrawCode}
+                                        maxLength={6}
+                                        inputMode="numeric"
+                                        autoComplete="one-time-code"
+                                        placeholder="6 位验证码"
+                                        aria-label="撤销申请短信验证码"
+                                        disabled={withdrawBusy}
+                                        onChange={(e) => setWithdrawCode(e.target.value.replace(/\D/g, ""))}
+                                        onKeyDown={(e) => { if (e.key === "Enter" && withdrawCode.length === 6) void handleWithdrawConfirm(); }}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="lp-query__withdraw-confirm"
+                                        disabled={withdrawBusy || withdrawCode.length !== 6}
+                                        onClick={() => void handleWithdrawConfirm()}
+                                      >
+                                        {withdrawBusy ? "撤回中…" : "确认撤回"}
+                                      </button>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )
                       )}
                     </>
                   ) : (

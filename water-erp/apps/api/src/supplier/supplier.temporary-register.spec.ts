@@ -198,6 +198,13 @@ describe('SupplierService.registerTemporary business tags', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('手机号查重排除撤回/驳回壳的 User（撤回=没注册成功，不占用，2026-11-30）', async () => {
+    prisma.user.findFirst.mockResolvedValue(null);
+    await service.registerTemporary({ ...dtoPayload } as RegisterTemporarySupplierDto).catch(() => undefined);
+    const phoneWhere = prisma.user.findFirst.mock.calls.map((c: any[]) => c[0]?.where).find((w: any) => w?.phoneIdx !== undefined);
+    expect(phoneWhere.supplier).toEqual({ isNot: { status: { in: ['REJECTED', 'WITHDRAWN'] } } });
+  });
+
   it('事务失败 → 验证码不消费（非消费校验 + 事务成功后消费，2026-10-14 修复「失败→重试验证码过期」）', async () => {
     tx.supplier.create.mockRejectedValueOnce(new Error('boom'));
     await expect(service.registerTemporary({ ...dtoPayload } as RegisterTemporarySupplierDto)).rejects.toThrow('boom');

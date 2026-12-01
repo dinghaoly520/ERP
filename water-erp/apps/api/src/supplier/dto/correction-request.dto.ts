@@ -14,6 +14,11 @@ export class CorrectionVerifyDto extends CorrectionRequestDto {
   @IsString() @IsNotEmpty() @Length(6, 6) code: string;
 }
 
+/** 撤销申请发码（2026-11-30）：供应商须填写注册时的手机号（= 主联系人手机号），不符不发码 */
+export class WithdrawRequestDto extends CorrectionRequestDto {
+  @IsString() @IsNotEmpty() @Matches(/^1[3-9]\d{9}$/, { message: '手机号格式不正确' }) phone: string;
+}
+
 export class CorrectionSubmitDto {
   @IsString() @IsNotEmpty() @MaxLength(128) token: string;
   @IsString() @IsNotEmpty() @MaxLength(100) name: string;

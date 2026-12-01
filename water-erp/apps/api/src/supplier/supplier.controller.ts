@@ -9,7 +9,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { AnyRole } from '../common/decorators/any-role.decorator';
 import { RegisterSupplierDto } from './dto/register-supplier.dto';
-import { CorrectionRequestDto, CorrectionVerifyDto, CorrectionSubmitDto, WithdrawSubmitDto } from './dto/correction-request.dto';
+import { CorrectionRequestDto, CorrectionVerifyDto, CorrectionSubmitDto, WithdrawRequestDto, WithdrawSubmitDto } from './dto/correction-request.dto';
 import { RevealSupplierFieldDto } from './dto/reveal-supplier-field.dto';
 import { CreateInvitationDto } from './dto/create-invitation.dto';
 import { RegisterTemporarySupplierDto } from './dto/register-temporary-supplier.dto';
@@ -259,9 +259,9 @@ export class SupplierController {
   @Post('register/withdraw/request')
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  @ApiOperation({ summary: '撤销申请：凭公司名+信用代码向主联系人手机发验证码' })
-  async requestWithdraw(@Body() dto: CorrectionRequestDto, @Request() req: any) {
-    return this.supplierService.requestWithdraw(dto.name, dto.creditCode, req.ip ?? '');
+  @ApiOperation({ summary: '撤销申请：凭公司名+信用代码+注册手机号核验后向该手机发验证码（不符不发码、同形响应）' })
+  async requestWithdraw(@Body() dto: WithdrawRequestDto, @Request() req: any) {
+    return this.supplierService.requestWithdraw(dto.name, dto.creditCode, dto.phone, req.ip ?? '');
   }
 
   @Post('register/withdraw/verify')

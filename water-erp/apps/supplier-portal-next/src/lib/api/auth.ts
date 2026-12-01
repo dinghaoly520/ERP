@@ -174,10 +174,11 @@ export const authApi = {
     return api.post<any>(`/supplier/register/correction/submit`, data, { silent: true });
   },
 
-  /** 撤销申请：凭公司名+信用代码向主联系人手机发验证码（审核中/补正中/已撤回均可发起——
-   *  撤回确认与撤回壳数据回填共用同一验证链路）。 */
-  requestWithdraw(name: string, creditCode: string) {
-    return api.post<any>(`/supplier/register/withdraw/request`, { name, creditCode }, { silent: true });
+  /** 撤销申请：凭公司名+信用代码+注册手机号发验证码（审核中/补正中/已撤回均可发起——
+   *  撤回确认与撤回壳数据回填共用同一验证链路）。手机号与主联系人不符时后端同形返回
+   *  maskedPhone:null（不发码、不可区分）。 */
+  requestWithdraw(name: string, creditCode: string, phone: string) {
+    return api.post<any>(`/supplier/register/withdraw/request`, { name, creditCode, phone }, { silent: true });
   },
   /** 撤销申请：校验验证码换发一次性撤回 token。 */
   verifyWithdraw(name: string, creditCode: string, code: string) {

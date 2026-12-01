@@ -1,0 +1,215 @@
+# 国资监管数据提取 ·「发送监管平台」（发布快照 + 对方随时提取接口）— 设计
+
+**日期**：2026-11-30
+**状态**：已批准（用户裁定：目标=另一套国资监管数据平台；拉取模式——我们提供接口、对方随时提取；只发送弹窗表格中的信息；发布前由用户确认信息是否完备；弹窗不写解释性文字；接口地址 `https://ssyc.scsfjt.com`）
+
+## 1. 结论
+
+- 入口：:3005 采购台账「国资监管数据生成」弹窗工具栏，「导出 Excel」右侧新增主按钮「发送监管平台」。
+- 发布 = 把弹窗当前三张表（含人工补录）存为一个版本；对方通过固定接口随时提取最新版本。
+- 对外只新增三个只读端点，签名鉴权；其余端点均为登录态 admin。
+
+## 2. 流程
+
+1. 点「发送监管平台」→ 前端把当前表格提交完备性检查 `POST /sasac/publish/check`。
+2. 未完备 0 项 → 确认窗「所有信息已完备」+「发布」；有未完备项 → 顶部「未完备 N 项」+ 明细（分区 · 行名 · 指标名 · 原因，最多显示 200 行）+「返回」「确认发布」。
+3. `POST /sasac/publish`：服务端复检；有未完备项且未带 `confirmIncomplete=true` → 400 `SASAC_INCOMPLETE`。通过则落快照，版本号 = 同范围上一版 +1。
+4. 成功态显示：版本号、发布时间、接口地址、凭证、提取记录。
+5. 提取弹窗 tab 栏右侧显示「已发布 vN · MM-DD HH:mm」。
+
+## 3. 数据模型
+
+```prisma
+/// 国资监管数据发布快照（2026-11-30）：发布=弹窗当前三张表整版落库，对外接口恒返回最新版本
+model SasacPublishedSnapshot {
+  id              String   @id @default(cuid())
+  scopeKey        String // 发布范围：'ALL'=全部公司，否则 companyId
+  version         Int // 范围内自增
+  projects        Json // 采购项目行（§5.2）
+  suppliers       Json // 供应商行
+  orgTree         Json // 组织结构树行（本次恒 []）
+  incompleteCount Int // 发布时未完备项数（确认发布时 >0）
+  publishedById   String?
+  publishedByName String? // 操作人显示名快照
+  publishedAt     DateTime @default(now())
+
+  @@unique([scopeKey, version])
+  @@index([publishedAt])
+  @@map("sasac_published_snapshots")
+}
+
+/// 对外提取接口凭证：AppSecret 密文落库（sealPii），仅生成时明文返回一次
+model SasacOpenCredential {
+  id           String    @id @default(cuid())
+  appKey       String    @unique // 24 位随机 hex
+  appSecretEnc String // sm1: 密文
+  createdAt    DateTime  @default(now())
+  createdBy    String?
+  lastUsedAt   DateTime?
+
+  @@map("sasac_open_credentials")
+}
+
+/// 对外提取访问日志：每次请求（含鉴权失败）一条，保留 180 天
+model SasacOpenAccessLog {
+  id         String   @id @default(cuid())
+  appKey     String
+  ip         String?
+  method     String
+  path       String
+  version    Int?
+  rowCount   Int?
+  statusCode Int
+  durationMs Int
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("sasac_open_access_logs")
+}
+```
+
+- 迁移 `20261130120000_sasac_open_extract`：三张 `CREATE TABLE` + 唯一约束 + 索引。
+- 版本分配：事务内取同范围 `max(version)+1`；唯一冲突（P2002）重试一次。
+- 访问日志清理：`@Cron('30 4 * * *')` 删除 180 天前的行。
+
+## 4. 管理端（登录态，`@Roles('admin')`）
+
+| 方法 路径 | 入 | 出 |
+|---|---|---|
+| `POST /api/sasac/publish/check` | `{ companyId?: string, projects: Row[], suppliers: Row[], orgTree: Row[] }` | `{ incompleteCount, incomplete: Array<{ table, rowName, field, label, reason }>（最多 500 条，总数以 incompleteCount 为准）, counts: { projects, suppliers, orgTree } }` |
+| `POST /api/sasac/publish` | 同上 + `confirmIncomplete?: boolean` | `{ version, publishedAt, incompleteCount }` |
+| `GET /api/sasac/publish/latest?companyId=` | — | `{ version, publishedAt, publishedByName, incompleteCount, counts } \| null` |
+| `GET /api/sasac/config` | — | `{ baseUrl }` |
+| `GET /api/sasac/credential` | — | `{ appKey, createdAt, lastUsedAt } \| null` |
+| `POST /api/sasac/credential` | — | `{ appKey, appSecret }`（生成或重置，旧钥立即失效） |
+| `GET /api/sasac/access-logs?limit=20` | — | `Array<{ at, ip, method, path, version, rowCount, statusCode, durationMs }>`（新→旧） |
+
+- 行校验：三个数组各 ≤ 20000 行；键白名单见 §5.2，未知键剥除；值 `string | number | null`。
+- 入库前剥除非表格字段：`id`、`archived`、`steps`、`isTemporary`。
+- `companyId` 缺省 = 全部公司（`scopeKey='ALL'`）。
+- `baseUrl` = env `SASAC_OPEN_BASE_URL`，未设为 `/api/sasac/open/v1`。
+- 访问日志：鉴权失败由守卫落（statusCode 401/403），成功由控制器落（带 version / rowCount / durationMs）。
+- `publishedAt` 输出 ISO 8601 带 `+08:00`。
+
+## 5. 对外接口（无登录，签名鉴权）
+
+### 5.1 路径与鉴权
+
+基址：`https://ssyc.scsfjt.com/api/sasac/open/v1`（部署前提见 §9）。全部 GET、UTF-8 JSON。
+
+| 路径 | 出 |
+|---|---|
+| `/extract?companyId=` | 最新版本 `{ version, publishedAt, projects, suppliers, orgTree }`；从未发布 → 404 `SASAC_NOT_PUBLISHED` |
+| `/versions?companyId=` | `{ versions: [{ version, publishedAt, counts: { projects, suppliers, orgTree } }] }`，新→旧 |
+| `/versions/:version?companyId=` | 同 `/extract`；无此版本 → 404 `SASAC_VERSION_NOT_FOUND` |
+
+`companyId` 省略 = 全部公司范围。
+
+请求头：
+
+- `X-App-Key`：AppKey
+- `X-Timestamp`：毫秒时间戳；与服务端时差超过 5 分钟 → 401
+- `X-Sign`：`hex(HMAC-SHA256(AppSecret, "METHOD\n路径\n时间戳"))`，小写；路径含全局前缀、不含查询串（如 `/api/sasac/open/v1/extract`）
+
+错误：鉴权失败统一 401 `{ statusCode:401, code:'SASAC_AUTH_FAILED', error:'签名校验失败' }`；IP 白名单未命中 403 `SASAC_IP_FORBIDDEN`；限流 60 次/分钟（429）。可选 IP 白名单：env `SASAC_OPEN_IP_ALLOWLIST`（逗号分隔，空=不启用）。
+
+每次请求写一条访问日志并更新 `lastUsedAt`。
+
+### 5.2 行字段（= 弹窗表格列）
+
+采购项目（19 列）：
+
+| key | 列名 | 规则 |
+|---|---|---|
+| name | 采购项目名称 | C512 |
+| purchaserName | 采购单位名称 | C512 |
+| purchaserCode | 统一身份代码 | C255（表格列，不在指标库 29 项内） |
+| contact | 采购联系人 | C255 |
+| category | 采购类别 | C64 |
+| method | 采购方式 | C64 |
+| publishForm | 发布形式 | C64 |
+| budgetAmount | 采购预算金额（元） | N |
+| awardAmount | 采购中标（成交）金额（元） | N |
+| procurementDate | 采购日期（采购公告日期） | D |
+| awardDate | 中标日期 | D |
+| centralized | 是否集中采购 | C522 |
+| salePeriodOk | 文件发售期是否满足要求 | C522 |
+| salePeriodNote | 发售期不满足要求详情 | C522 |
+| publicityPeriodOk | 候选人公示期是否满足要求 | C522 |
+| publicityPeriodNote | 公示期不满足要求详情 | C522 |
+| wonSupplierName | 中标供应商名称 | C255 |
+| wonSupplierCode | 中标供应商代码（统一社会信用代码） | C255 |
+| stage | 采购实施阶段名称 | C255 |
+
+供应商（7 列）：`name` 供应商名 C255 · `creditCode` 供应商统一信用代码 C255 · `mainBusiness` 主营业务 C255 · `foundingDate` 成立日期 D · `industry` 所属行业 C255 · `profile` 企业简介 C255 · `registeredCapital` 注册资金（万元）N。
+
+组织结构树（4 列）：`creditCode` 单位统一社会信用代码 C255 · `purchaserId` 采购单位ID C255 · `parentId` 上级单位ID C255 · `groupId` 所属集团ID C255。本次恒为空数组。
+
+C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
+
+### 5.3 完备性规则（服务端单一实现 `sasac-completeness.util.ts`）
+
+- 字符串：trim 后非空，长度 ≤ 上限。
+- 数值：有限数且 ≥ 0。
+- 日期：匹配 `/^\d{4}-\d{2}-\d{2}$/`。
+- `reason`：`empty`（未填写）| `type`（格式不符）| `length`（超长）。
+- 条目 `{ table: 'projects'|'suppliers'|'orgTree', rowName, field, label, reason }`；`rowName` 取行首列值（项目名 / 供应商名 / 单位代码）。
+
+## 6. 前端（:3005）
+
+- `sasac-extract-modal.tsx`：工具栏加主按钮「发送监管平台」（lucide `Send`），打开 `SasacPublishDialog`，传入 `companyId`（`'all'` → 不传）与当前 `projects` / `suppliers` / `orgTree`（恒 `[]`）。弹窗打开时取 `GET /sasac/publish/latest`，有则 tab 栏右侧显示「已发布 vN · MM-DD HH:mm」。
+- 新组件 `sasac-publish-dialog.tsx`（共享 Modal，size `lg`，icon `Send`）四态：
+  1. 检查中。
+  2. 确认：「采购项目 N 条 · 供应商 M 条」；未完备 0 → 「所有信息已完备」；否则「未完备 N 项」+ 明细表（分区 / 行 / 指标 / 原因：未填写 · 格式不符 · 超长，最多 200 行）。按钮「返回」「发布」（有未完备项时为「确认发布」）。
+  3. 发布中。
+  4. 已发布：「vN · 发布时间」；接口地址 + 复制；凭证区（无凭证 →「生成凭证」；有 → AppKey + 复制 +「重置」；生成/重置后 AppSecret 明文显示一次 + 复制）；「提取记录」最近 20 条（时间 / IP / 版本 / 行数 / 结果）。
+- 复制走 `copyToClipboard`，按真实结果 toast（sonner）。弹窗内不写解释性文字。
+- 纯函数放 `lib/sasac-publish.ts`：`formatIncompleteReason(reason)`（未填写 / 格式不符 / 超长）、`formatPublishedChip(iso)`（`已发布 v3 · 11-30 14:02`）、`TABLE_LABEL`（projects→采购项目、suppliers→供应商、orgTree→采购组织结构树）。
+- 接口客户端 `lib/api/sasac.ts`：`checkPublish` / `publish` / `latestPublish` / `getSasacConfig` / `getCredential` / `createCredential` / `getAccessLogs`。
+
+## 7. 后端结构
+
+新模块 `apps/api/src/sasac/`，注册到 `app.module.ts`：
+
+- `sasac.module.ts`：imports `PrismaModule`；providers `SasacService`、`SasacOpenAuthGuard`；controllers 两个。
+- `sasac-publish.controller.ts`：`@Controller('sasac')`（§4）。
+- `sasac-open.controller.ts`：`@Controller('sasac/open/v1')`，`@Public()` + `@UseGuards(SasacOpenAuthGuard)` + `@Throttle({ default: { limit: 60, ttl: 60_000 } })`（§5），处理后写访问日志。
+- `sasac-open-auth.guard.ts`：读三头 → appKey 查凭证 → `openPii` 解密 → 时间窗 → HMAC `timingSafeEqual` → IP 白名单。
+- `sasac.service.ts`：check / publish / latest / credential / accessLogs / getSnapshot / listVersions / 清理 cron。
+- `sasac-completeness.util.ts`：字段定义（key / label / kind / limit）+ `checkCompleteness()` + `stripInternalFields()`。
+- `dto/sasac.dto.ts`。
+
+## 8. 测试
+
+- 单测：
+  - `sasac-completeness.util.spec.ts`：空 / 类型 / 超长 / 日期 / 三张表 / 剥内部字段。
+  - `sasac-open-auth.guard.spec.ts`：合法签名放行；签名错、缺头、时间窗外、未知 appKey → 401 `SASAC_AUTH_FAILED`；IP 白名单 → 403。
+  - `sasac.service.spec.ts`：未完备且无确认 → 400 `SASAC_INCOMPLETE`；确认后落库、版本 +1；ALL 与公司范围互不影响；凭证生成 / 重置（库中密文、响应含明文）；latest。
+- e2e `test/sasac-open.e2e-spec.ts`：admin 登录 → 发布 → 无签名 401 → 带签名 200 且行数与发布一致 → 未发布范围 404。
+- web：`lib/sasac-publish.test.ts`（node:test）——未完备明细格式化、发布时间显示（纯函数）。
+
+## 9. 部署与配置
+
+- env：`SASAC_OPEN_BASE_URL=https://ssyc.scsfjt.com/api/sasac/open/v1`；`SASAC_OPEN_IP_ALLOWLIST=`（可选）。
+- 前提：`https://ssyc.scsfjt.com/api/*` 须反代到 API。上线验证 `curl -i https://ssyc.scsfjt.com/api/sasac/open/v1/extract`，期望 401 `SASAC_AUTH_FAILED`；若返回门户 404，改用 `https://api-ssyc.scsfjt.com/api/sasac/open/v1`，并同步 env 与接口说明。
+- 操作日志：已由代码默认排除 GET `/api/sasac/open/`（`operation-log.filter.ts` 的 `DEFAULT_EXCLUDE_PATHS`，GET-only），无需再设 `OPERATION_LOG_EXCLUDE`（外部拉取不入操作日志，访问日志表已留痕）。
+- 交付对方的《国资监管数据提取接口说明 V1.0》（`docs/国资监管数据提取接口说明-V1.0.md`）：路径、鉴权、字段表、示例、错误码。
+
+## 10. 不做
+
+实时接口；定时自动发布；组织结构树写入；增量拉取；多凭证管理界面（表结构支持，界面只维护一套）。
+
+## 11. 执行期修订（2026-11-30）
+
+实施与终审期间对本文的补充与偏离，以实现为准（原文章节保留不重写）：
+
+- **§3 补充——行数统计列**：`SasacPublishedSnapshot` 增 `projectCount / supplierCount / orgTreeCount`（`Int @default(0)`，迁移 `20261130150000_sasac_snapshot_counts` 回填存量行）。`publish()` 写入；`latest()` / `listVersions()` 只 `select` 元信息列（含三列计数）不再加载三张表的 JSON，只有 `getSnapshot()` 读整行载荷。
+- **§7——`stripInternalFields()` 未单独实现**：由更严的 `sanitizeRow()` 白名单替代（只保留 §5.2 表格列，`id / archived / steps / isTemporary` 与一切未知键天然剥除）。
+- **§4 / §5.2——空白单元格发布为 `null`**：`sanitizeRow()` 对字符串 trim 后入库，纯空白视为未填写 → `null`（与接口说明「未填写的单元格为 null」一致）；完备性判定针对去除首尾空白后的值（与实际发布值一致——空白仍判 `empty`，长度上限按 trim 后字符数计）。
+- **§5.1——`/versions/:version` 路径参数正则 `/^[1-9]\d{0,8}$/`**：无前导零、1–9 位；越界 / `01` / `1.0` / `1e3` 等一律 404 `SASAC_VERSION_NOT_FOUND`（不查库，仍落 404 访问日志）。
+- **§4——DTO 三表必填**：`projects / suppliers / orgTree` 无默认值，缺键 → 400（`@IsArray`），不会被兜成空表发布出去；`confirmIncomplete` 走 `SasacPublishConfirmDto` 子类。
+- **§6——发布窗细节以实现为准**：已有凭证时按钮文案「重置凭证」；提取记录表增「路径」列（时间 / IP / 路径 / 版本 / 行数 / 结果）；凭证生成中弹窗禁止关闭（ESC / 遮罩 / 关闭钮 / 完成均锁住——AppSecret 明文只出现一次）；无凭证时不渲染 AppKey 行。
+- **§9——`OPERATION_LOG_EXCLUDE` 建议追加 `/api/sasac/open/`**：已改为代码默认（`DEFAULT_EXCLUDE_PATHS` 增 GET-only 前缀 `/api/sasac/open/`），无需再配 env。
+- **§3——操作人显示名**：JWT 载荷不含 name，`publish()` 按 `sub` 查库取 `displayName` 落 `publishedByName`（查不到 / 查询失败回退用户名）。
+- **§5.1——凭证密文不可解**（密钥轮换缺 `FIELD_ENC_SECRET_OLD` / 密文损坏）：守卫按凭证不可用处理 → 401 `SASAC_AUTH_FAILED` 并落访问日志，不向外泄 500；服务端 `error` 日志提示检查密钥配置。
+- **访问日志字段截断**：`appKey` 截 64 字符、`path` 截 256 字符后入库（二者均由请求方控制）。

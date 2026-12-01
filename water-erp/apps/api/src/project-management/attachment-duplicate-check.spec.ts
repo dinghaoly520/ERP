@@ -9,7 +9,7 @@ jest.mock('node:fs', () => {
   const actual = jest.requireActual('node:fs');
   return { ...actual, createReadStream: jest.fn() };
 });
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+ 
 const { createReadStream } = require('node:fs') as { createReadStream: jest.Mock };
 
 /** 假文件流：单 chunk 异步可迭代（服务端 for-await 流式哈希消费） */

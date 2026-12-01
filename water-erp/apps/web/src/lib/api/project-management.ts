@@ -8,6 +8,7 @@ import type {
   FieldCandidate,
   FieldComparison,
 } from '@/lib/types/project-management';
+import { toApiError } from '@water-erp/client';
 import { apiFetch } from './api-fetch';
 import { parseJsonWithPending, resolvePending, type PendingPollOptions } from './pm-pending';
 import { trackStageExtraction } from './pmi-extraction-tracker';
@@ -64,6 +65,9 @@ export type InitiationFields = {
   sectionPlan?: string;
   activitySchedule?: string;
   riskMeasures?: string;
+  /** 历史数据导入（2026-11-30 台账向导）：服务端打 importedAt 标记——导入回填与
+   *  归档日期直传仅认带标记项目 */
+  isHistoricalImport?: boolean;
 };
 
 /**
@@ -203,6 +207,66 @@ export async function extractDemandFields(
     extractedText: string;
   }>('/project-management/extract-demand', formData, opts);
   return resolvePending(result, { signal: opts?.signal });
+}
+
+/** 历史数据导入（2026-11-30 台账向导）：识别文件（≤4 件）提取台账字段草稿。
+ *  服务端只取文不落盘——正式持久化在向导终步经阶段附件端点进行。
+ *  取文（含 OCR）+LLM 是分钟级长操作，同步请求穿 :3005 代理 15 秒时限必 504——
+ *  客户端走「上传启动（202 返 taskId）+ 2s 轮询」两段式（2026-11-30 生产实录）。 */
+export async function extractImportFields(
+  files: File[],
+  opts?: {
+    onProgress?: (loaded: number, total: number) => void;
+    /** 上传完成（任务已启动）、进入识别轮询阶段时回调——供调用方切换进度形态 */
+    onUploaded?: () => void;
+    signal?: AbortSignal;
+  },
+) {
+  const formData = new FormData();
+  for (const f of files) formData.append('files', f);
+
+  const start = await api.upload<{ taskId: string }>(
+    '/project-management/extract-import-fields',
+    formData,
+    opts,
+  );
+  opts?.onUploaded?.();
+
+  const POLL_INTERVAL_MS = 2000;
+  const POLL_DEADLINE_MS = 5 * 60 * 1000; // OCR 多页扫描件可达分钟级
+  const deadline = Date.now() + POLL_DEADLINE_MS;
+  for (;;) {
+    if (opts?.signal?.aborted) throw new Error('已取消识别');
+    if (Date.now() > deadline) throw new Error('识别超时，请稍后重试或人工填写');
+    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+    const response = await apiFetch(`${API_BASE}/project-management/import-extract/${start.taskId}`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      throw await toApiError(response, '查询识别结果失败，请重试。');
+    }
+    const task = (await response.json()) as {
+      status: 'running' | 'done' | 'failed';
+      fields?: Record<string, unknown>;
+      sources?: string[];
+      error?: string;
+    };
+    if (task.status === 'done') return { fields: task.fields ?? {}, sources: task.sources ?? [] };
+    if (task.status === 'failed') throw new Error(task.error || '识别失败，请人工填写');
+  }
+}
+
+/** 历史数据导入终步字段回填：仅服务端 importedAt 标记项目放行（其余 403） */
+export async function applyImportFields(projectId: string, payload: Record<string, unknown>) {
+  const response = await apiFetch(`${API_BASE}/project-management/${projectId}/import-fields`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  return parseJsonResponse<{ ok: boolean }>(response);
 }
 
 export async function aiIdentifyField(fieldName: string, documentText: string, topK?: number) {
@@ -464,12 +528,21 @@ export async function analyzeProjectManagementItem(
   return parseJsonResponse<ProjectDetailAnalysis>(response);
 }
 
-export async function completeProjectManagementItem(projectId: string, allowIncomplete?: boolean) {
+export async function completeProjectManagementItem(
+  projectId: string,
+  allowIncomplete?: boolean,
+  /** 历史数据导入（2026-11-30）：成交/合同日期直传，仅 importedAt 标记项目生效 */
+  procurementDate?: string,
+) {
   const response = await apiFetch(`${API_BASE}/project-management/${projectId}/complete`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirmedCompleted: true, allowIncomplete: !!allowIncomplete }),
+    body: JSON.stringify({
+      confirmedCompleted: true,
+      allowIncomplete: !!allowIncomplete,
+      ...(procurementDate ? { procurementDate } : {}),
+    }),
   });
 
   return parseJsonResponse<ProjectManagementItem>(response);
