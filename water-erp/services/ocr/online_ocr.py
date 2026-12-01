@@ -276,8 +276,12 @@ _UPLOAD_MARKUP_DROP_KEYS = (
 )
 # 同上、但留下批注文字：只用于没有外观流的自由文本（见 _freetext_text_is_drawn）
 _UPLOAD_MARKUP_DROP_KEYS_KEEPING_CONTENTS = tuple(key for key in _UPLOAD_MARKUP_DROP_KEYS if key != "Contents")
-# 表单字段要去掉的键：字段名 /T、填写值 /V、外观 /AP 与其余绘制相关的键保留
-_UPLOAD_FIELD_DROP_KEYS = ("Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS")
+# 表单字段要去掉的键：字段名 /T、填写值 /V、外观 /AP 与其余绘制相关的键保留。种子值 /SV（建议值、原因…）与缺省值 /DV
+# （不是显示中的值）也去掉；签名域的填写值 /V 另行换掉（见 _strip_field_tree）
+_UPLOAD_FIELD_DROP_KEYS = ("Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS", "SV", "DV")
+# 签名域的签名值换成它：一个不带任何内容的签名字典。不置 null——MuPDF 见签名域没有签名值，会丢开它自己的外观流、
+# 另生成一个只写着 SIGN 的，签章图样就从页面上消失了；签名值还在（只是空的），阅读器照旧画外观流
+_UPLOAD_EMPTY_SIGNATURE = "<< /Type /Sig >>"
 # 上传件的表单字典只留显示字段要用的键。表单字典是 PyMuPDF 从源文档整个拷过来的，其余的键——XFA（整份表单的 XML
 # 定义）、关联文件 /AF、计算顺序 /CO，以及任何没列进来的——不显示任何东西，置 null
 _UPLOAD_ACROFORM_KEEP_KEYS = frozenset({"Fields", "DR", "DA", "NeedAppearances", "Q", "SigFlags"})
@@ -400,7 +404,10 @@ def _strip_invisible_annotation_info(sub) -> None:
 def _strip_field_tree(sub, widgets: list) -> None:
     """表单字典与字段树：先按白名单收表单字典（见 _strip_acroform）；再收字段树——追加时 PyMuPDF 把字段的上级
     字段连同它的全部 /Kids 一起带进来（含没被追加的页上的兄弟字段），这里把留下的字段和它们沿 /Parent 往上的
-    上级字段清掉看不见的键，/Kids、/Fields 只留这些节点——别的页上的字段从此无人引用，保存时回收。"""
+    上级字段清掉看不见的键，/Kids、/Fields 只留这些节点——别的页上的字段从此无人引用，保存时回收。
+    签名域（自己的 /FT 是 /Sig，或沿 /Parent 继承到的 /FT 是 /Sig）的签名值 /V 换成一个空的签名字典：原先那是
+    签名值——签署人、签署时间、原因、地点、联系方式、证书与厂商扩展，页面上一样都看不到；签章图样在外观流 /AP 里。
+    上传件没有表单字典时什么都不做。"""
     acroform = _strip_acroform(sub)
     if not acroform:
         return
@@ -414,13 +421,34 @@ def _strip_field_tree(sub, widgets: list) -> None:
     for node in kept - set(widgets):  # 页上的字段在逐页处理时已经清过
         _null_keys(sub, node, _UPLOAD_FIELD_DROP_KEYS)
     for node in kept:
+        if _inherited_field_type(sub, node) == "/Sig" and "V" in sub.xref_get_keys(node):
+            sub.xref_set_key(node, "V", _UPLOAD_EMPTY_SIGNATURE)
+    for node in kept:
         kids = _key_source(sub, node, "Kids")
         if kids is not None:
             sub.xref_set_key(node, "Kids", _ref_array(xref for xref in _indirect_refs(sub, kids) if xref in kept))
-    if acroform:
-        fields = _key_source(sub, acroform, "Fields")
-        if fields is not None:
-            sub.xref_set_key(acroform, "Fields", _ref_array(xref for xref in _indirect_refs(sub, fields) if xref in kept))
+    fields = _key_source(sub, acroform, "Fields")
+    if fields is not None:
+        sub.xref_set_key(acroform, "Fields", _ref_array(xref for xref in _indirect_refs(sub, fields) if xref in kept))
+
+
+def _inherited_field_type(doc, xref: int) -> Optional[str]:
+    """字段类型 /FT（/Tx、/Sig……）：自己没有就沿 /Parent 取最近一级带 /FT 的上级字段的；都没有返回 None。写成间接
+    引用的解一层；/Parent 成环时走到重复处为止。"""
+    seen = set()
+    while xref and xref not in seen:
+        seen.add(xref)
+        target = _referenced_xref(doc, xref, "FT")
+        if target:
+            try:
+                return doc.xref_object(target, compressed=True).strip()
+            except Exception:
+                return None
+        kind, value = doc.xref_get_key(xref, "FT")
+        if kind != "null":
+            return value
+        xref = _referenced_xref(doc, xref, "Parent")
+    return None
 
 
 def _strip_acroform(sub) -> int:

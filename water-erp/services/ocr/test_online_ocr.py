@@ -1825,6 +1825,9 @@ REQUIRED_FIELD_VALUE = "REQUIRED-FIELD-VALUE-KEEP"
 # 上面两个字段在各自页上的位置（第 1 页的隐藏字段、第 2 页的必填字段），周围没有别的注释
 HIDDEN_FIELD_RECT = pymupdf.Rect(430, 540, 580, 570)
 REQUIRED_FIELD_RECT = pymupdf.Rect(72, 500, 400, 530)
+# 签名域两个，都在第 1 页：一个 /FT /Sig 写在字段自己身上、签名值 /V 是签名字典；一个 /FT /Sig 写在上级字段上
+# （自己没有 /FT）、签名值是一个流。签章图样在它们的外观流里（画着 SEAL-AP-KEEP）
+SIGNATURE_RECTS = (pymupdf.Rect(400, 200, 560, 260), pymupdf.Rect(400, 280, 560, 340))
 # 页面上看不见、不该随任何一次上传外发的哨兵（名字 → 字节）。全用 ASCII：PDF 的文字串原样落盘，非 ASCII 会被转义，
 # 按原始字节就找不到
 UPLOAD_LEAKS = {
@@ -1874,6 +1877,19 @@ UPLOAD_LEAKS = {
     "hidden-freetext-noview-text": HIDDEN_FREETEXTS[2][1].encode(),
     # 注释标志 Hidden 的表单字段：填写值（外观流里画的也是它）
     "hidden-field-value": HIDDEN_FIELD_VALUE.encode(),
+    # 签名域的签名值 /V——签名字典与签名流里的签署人、签署时间、原因、地点、联系方式、令牌；字段上的种子值 /SV、
+    # 缺省值 /DV（留下的文本字段、它的上级字段、签名域上各放一个）
+    "signature-signer": b"SENTINEL-SIGNATURE-SIGNER",
+    "signature-time": b"SENTINEL-SIGNATURE-TIME",
+    "signature-reason": b"SENTINEL-SIGNATURE-REASON",
+    "signature-location": b"SENTINEL-SIGNATURE-LOCATION",
+    "signature-contact": b"SENTINEL-SIGNATURE-CONTACT",
+    "signature-token": b"SENTINEL-SIGNATURE-TOKEN",
+    "signature-stream-value": b"SENTINEL-SIGNATURE-STREAM-VALUE",
+    "signature-seed-value": b"SENTINEL-SIGNATURE-SEED-VALUE",
+    "field-seed-value": b"SENTINEL-FIELD-SEED-VALUE",
+    "field-default-value": b"SENTINEL-FIELD-DEFAULT-VALUE",
+    "parent-default-value": b"SENTINEL-PARENT-DEFAULT-VALUE",
     # 关联文件（/AF、/FS）：挂在留下来的高亮批注、自由文本与表单字段上
     "associated-file-name": b"SENTINEL-ASSOCIATED-FILE.txt",
     "associated-file-bytes": ASSOCIATED_BYTES,
@@ -1915,19 +1931,20 @@ UPLOAD_KEEPS = {
     "freetext-text": b"FREETEXT-KEEP",
     "freetext-text-without-appearance": b"FREETEXT-NOAP-KEEP",
     "required-field-value": REQUIRED_FIELD_VALUE.encode(),
+    "seal-appearance": b"SEAL-AP-KEEP",  # 签章图样：签名域外观流里画的字
 }
-KEEP_PAGE = {"form-value": 1, "freetext-text": 1, "freetext-text-without-appearance": 1, "required-field-value": 2}
-# 处理后第 1 页上应剩的注释（按顺序）：每种可见批注各一条、另放的那条显示中的没有外观流的自由文本，最后是表单字段
-# （insert_pdf 把它追加在页上注释的末尾）。那条回复高亮与隐藏起来的注释不在此列——见 UPLOAD_LEAKS 里的 reply-、
-# hidden- 各项
-KEPT_SUBTYPES = list(MARKUP_SUBTYPES) + ["FreeText", "Widget"]
+KEEP_PAGE = {"form-value": 1, "freetext-text": 1, "freetext-text-without-appearance": 1, "required-field-value": 2, "seal-appearance": 1}
+# 处理后第 1 页上应剩的注释（按顺序）：每种可见批注各一条、另放的那条显示中的没有外观流的自由文本，最后是三个
+# 显示中的表单字段（insert_pdf 把它们追加在页上注释的末尾）。那条回复高亮与隐藏起来的注释不在此列——见 UPLOAD_LEAKS
+# 里的 reply-、hidden- 各项
+KEPT_SUBTYPES = list(MARKUP_SUBTYPES) + ["FreeText", "Widget", "Widget", "Widget"]
 # 看不见的信息所在的键——工作说明第 4、5 条各列的那一份，这里测试自己再列一遍（不引用实现里的常量），
 # 另加实测会随页带出来的关联文件 /AF、/FS
 MARKUP_HIDDEN_KEYS = {
     "Contents", "T", "RC", "Popup", "IRT", "RT", "A", "AA", "Subj", "M", "TU", "TM",
     "CreationDate", "ModDate", "CA", "AF", "FS",
 }
-FIELD_HIDDEN_KEYS = {"Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS"}
+FIELD_HIDDEN_KEYS = {"Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS", "SV", "DV"}
 # 上传件的表单字典只留显示字段要用的键（测试自己再列一遍，不引用实现里的常量）
 ACROFORM_KEEP_KEYS = {"Fields", "DR", "DA", "NeedAppearances", "Q", "SigFlags"}
 _INDIRECT_REF_RE = re.compile(r"(\d+)\s+\d+\s+R\b")
@@ -1959,16 +1976,19 @@ def _add_text_widget(page, name: str, value: str, rect: pymupdf.Rect) -> int:
     return xref
 
 
-def _add_invisible_info(doc, made: dict, widgets: list, hidden_field: int, hidden_annots: list, required_field: int) -> int:
+def _add_invisible_info(doc, made: dict, widgets: list, hidden_field: int, hidden_annots: list, required_field: int,
+                        signature_own: int, signature_kid: int) -> int:
     """直接改对象：给留下来的表单字段、上级字段、高亮批注、自由文本挂上看不见的信息（含一个关联文件，
-    文件内容是哨兵）；给三个字段接上同一个上级字段；给不显示的注释与字段打上标志，表单字典上放齐该放的键。"""
+    文件内容是哨兵）；给三个字段接上同一个上级字段；给不显示的注释与字段打上标志；放两个签名域；表单字典上放齐
+    该放的键。"""
     leaf1, leaf2, leaf3 = widgets
     highlight, free_text = made["Highlight"], made["FreeText"]
     _set_keys(doc, leaf1, (
         ("Contents", "(SENTINEL-FORM-CONTENTS)"), ("RC", "(SENTINEL-FORM-RICHTEXT)"),
         ("A", "<</S /JavaScript /JS (SENTINEL-FORM-ACTION) >>"), ("AA", _javascript("SENTINEL-FORM-SCRIPT")),
         ("TM", "(SENTINEL-FORM-TM)"), ("M", "(SENTINEL-FORM-M)"), ("CreationDate", "(SENTINEL-FORM-CREATIONDATE)"),
-        ("ModDate", "(SENTINEL-FORM-MODDATE)"),
+        ("ModDate", "(SENTINEL-FORM-MODDATE)"), ("SV", "<</V (SENTINEL-FIELD-SEED-VALUE) /Reason (SENTINEL-FIELD-SEED-REASON)>>"),
+        ("DV", "(SENTINEL-FIELD-DEFAULT-VALUE)"),
     ))
     doc.xref_set_key(leaf2, "AA", _javascript("SENTINEL-SIBLING-SCRIPT-2"))
     doc.xref_set_key(leaf3, "AA", "<</C << /S /JavaScript /JS (SENTINEL-SIBLING-SCRIPT-3) >> >>")  # 计算脚本：会进 AcroForm/CO
@@ -1976,8 +1996,27 @@ def _add_invisible_info(doc, made: dict, widgets: list, hidden_field: int, hidde
     kids = " ".join(f"{xref} 0 R" for xref in widgets)
     doc.update_object(parent, f"<< /T (group) /TU (SENTINEL-PARENT-TOOLTIP) /Kids [{kids}] >>")
     doc.xref_set_key(parent, "AA", _javascript("SENTINEL-PARENT-SCRIPT"))
+    doc.xref_set_key(parent, "DV", "(SENTINEL-PARENT-DEFAULT-VALUE)")
     for xref in widgets:
         doc.xref_set_key(xref, "Parent", f"{parent} 0 R")
+    # 签名域两个。签名字典里是签署人、签署时间、原因、地点、联系方式与签名令牌；上级字段 sig_group 自己也挂一个签名值
+    signature = doc.get_new_xref()
+    doc.update_object(signature, "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached "
+                                   "/Name (SENTINEL-SIGNATURE-SIGNER) /M (SENTINEL-SIGNATURE-TIME) "
+                                   "/Reason (SENTINEL-SIGNATURE-REASON) /Location (SENTINEL-SIGNATURE-LOCATION) "
+                                   "/ContactInfo (SENTINEL-SIGNATURE-CONTACT) /ByteRange [0 100 200 50] "
+                                   "/Contents (SENTINEL-SIGNATURE-TOKEN) >>")
+    doc.xref_set_key(signature_own, "FT", "/Sig")
+    doc.xref_set_key(signature_own, "V", f"{signature} 0 R")
+    doc.xref_set_key(signature_own, "SV", "<</V (SENTINEL-SIGNATURE-SEED-VALUE)>>")
+    signature_stream = doc.get_new_xref()
+    doc.update_object(signature_stream, "<<>>")
+    doc.update_stream(signature_stream, b"SENTINEL-SIGNATURE-STREAM-VALUE")
+    signature_group = doc.get_new_xref()
+    doc.update_object(signature_group, f"<< /FT /Sig /T (sig_group) /V {signature} 0 R /Kids [{signature_kid} 0 R] >>")
+    doc.xref_set_key(signature_kid, "Parent", f"{signature_group} 0 R")
+    doc.xref_set_key(signature_kid, "FT", "null")  # 类型从上级字段继承
+    doc.xref_set_key(signature_kid, "V", f"{signature_stream} 0 R")
     # 不显示的：注释标志 /F——Hidden 的表单字段（挂在另一个上级字段下，它的上级字段随它一起不该出现在上传件里）、
     # Invisible / Hidden / NoView 的自由文本。必填字段的字段标志 /Ff 值 2 照规范设上
     hidden_parent = doc.get_new_xref()
@@ -1990,7 +2029,7 @@ def _add_invisible_info(doc, made: dict, widgets: list, hidden_field: int, hidde
     # 表单字典写成间接对象（PyMuPDF 自己建表单时是写在目录里的）。PyMuPDF 1.28.2 的 insert_pdf 只在前一种写法下
     # 会把源文档表单字典里的 Fields 清空——同一份源文档第二次重建起表单字段就没了，见 UploadSubPdfTest「源文档」一组
     acroform = doc.get_new_xref()
-    doc.update_object(acroform, f"<< /Fields [{parent} 0 R {hidden_parent} 0 R] >>")
+    doc.update_object(acroform, f"<< /Fields [{parent} 0 R {hidden_parent} 0 R {signature_group} 0 R] >>")
     doc.xref_set_key(doc.pdf_catalog(), "AcroForm", f"{acroform} 0 R")
     file_stream = doc.get_new_xref()
     doc.update_object(file_stream, "<<>>")
@@ -2065,8 +2104,8 @@ def _add_raw_annotations(doc, page_xref: int, annots: str, highlight: int) -> No
 def annotated_pdf(text_layer_pages=()) -> bytes:
     """三页「什么都带」的源 PDF。第 1 页：一个带悬浮说明与脚本的表单字段、每种可见批注各一条（另带批注文字、批注人等）、
     两条便签、两个链接、一个页面附件、每种不带的类型各一条、一条隐藏的没有外观流的自由文本、三条隐藏的有外观流的
-    自由文本、一个隐藏的表单字段；第 2、3 页各有一个与它同组的兄弟字段，第 2 页另有一个必填（字段标志值 2）、正常
-    显示的字段；表单字典是间接对象，上面放齐了该带的与不该带的键。
+    自由文本、一个隐藏的表单字段、两个签名域（其中一个的类型写在上级字段上）；第 2、3 页各有一个与它同组的兄弟
+    字段，第 2 页另有一个必填（字段标志值 2）、正常显示的字段；表单字典是间接对象，上面放齐了该带的与不该带的键。
     text_layer_pages（1-based）里的页写成长文字层（走快速路径，不进识别），其余页只有一行短标记。
     文档另带元数据与一个内嵌文件。"""
     doc = pymupdf.open()
@@ -2097,6 +2136,8 @@ def annotated_pdf(text_layer_pages=()) -> bytes:
     # 两块空白位置（页面上没有别的注释）：不显示的字段放在这里，「它确实没画出来」才验得干净
     hidden_field = _add_text_widget(doc[0], "hidden_by_flag", HIDDEN_FIELD_VALUE, HIDDEN_FIELD_RECT)
     required_field = _add_text_widget(doc[1], "required_field", REQUIRED_FIELD_VALUE, REQUIRED_FIELD_RECT)
+    signature_own = _add_text_widget(doc[0], "sig_own", "SEAL-AP-KEEP", SIGNATURE_RECTS[0])
+    signature_kid = _add_text_widget(doc[0], "sig_inherited", "SEAL-AP-KEEP", SIGNATURE_RECTS[1])
     first = doc[0]
     made = {}
     for method, subtype, args in PAGE_MARKS:
@@ -2128,7 +2169,7 @@ def annotated_pdf(text_layer_pages=()) -> bytes:
     page_xref = first.xref
     annots = doc.xref_get_key(page_xref, "Annots")[1]
 
-    _add_invisible_info(doc, made, widgets, hidden_field, hidden_annots, required_field)
+    _add_invisible_info(doc, made, widgets, hidden_field, hidden_annots, required_field, signature_own, signature_kid)
     _add_raw_annotations(doc, page_xref, annots, made["Highlight"])
     data = doc.tobytes()
     doc.close()
@@ -2215,9 +2256,18 @@ def form_tree(pdf_bytes: bytes) -> dict:
         doc.close()
 
 
+EMPTY_SIGNATURE_KEYS = {"Type", "Sig"}  # 签名值被换成的那个空签名字典里有的键（只有这两个）
+
+
+def is_empty_signature(value: str) -> bool:
+    """一个值是不是「空的签名字典」：字典里只提到 /Type 与 /Sig 两个名字。"""
+    return value.startswith("<<") and set(re.findall(r"/([A-Za-z0-9]+)", value)) == EMPTY_SIGNATURE_KEYS
+
+
 def form_values(pdf_bytes: bytes) -> list:
-    """表单字段树上全部字段的填写值 /V——含没挂在任何页上的兄弟字段。"""
-    return sorted(keys["V"] for xref, keys in form_tree(pdf_bytes).items() if xref != "acroform" and "V" in keys)
+    """表单字段树上全部字段的填写值 /V——含没挂在任何页上的兄弟字段；签名域被换成的空签名字典不算填写值。"""
+    return sorted(keys["V"] for xref, keys in form_tree(pdf_bytes).items()
+                  if xref != "acroform" and "V" in keys and not is_empty_signature(keys["V"]))
 
 
 def annotation_rect(keys: dict, page) -> pymupdf.Rect:
@@ -2235,12 +2285,17 @@ def shown_widgets(page):
         yield widget
 
 
+def field_pairs(widgets) -> list:
+    """[(字段名, 填写值)]。签名域的填写值一律记 None——它的签名值 /V 不是页面上显示的东西，签章图样在外观流里。"""
+    return [(widget.field_name, None if widget.field_type == pymupdf.PDF_WIDGET_TYPE_SIGNATURE else widget.field_value)
+            for widget in widgets]
+
+
 def widgets_by_page(pdf_bytes: bytes) -> dict:
-    """{文档页号（1-based）: [(字段名, 填写值)]}，只算显示的字段。"""
+    """{文档页号（1-based）: [(字段名, 填写值)]}，只算显示的字段；签名域的填写值记 None（见 field_pairs）。"""
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
-        return {number: [(widget.field_name, widget.field_value) for widget in shown_widgets(page)]
-                for number, page in enumerate(doc, start=1)}
+        return {number: field_pairs(shown_widgets(page)) for number, page in enumerate(doc, start=1)}
     finally:
         doc.close()
 
@@ -2411,20 +2466,25 @@ class UploadSubPdfTest(unittest.TestCase):
 
     def test_widget_keeps_name_value_and_appearance_but_loses_actions_and_tooltips(self):
         upload = self.build(annotated_pdf(), (0, 0))
-        widget = self.of_subtype(upload, "Widget")
+        widget = [entry for entry in self.of_subtype(upload, "Widget") if entry[2]["T"] == "leaf1"]  # 另外两个是签名域
         self.assertEqual(len(widget), 1)
         keys, xref = widget[0][2], widget[0][3]
         self.assertEqual((keys["T"], keys["V"]), ("leaf1", "FORM-VALUE-KEEP"))
         self.assertIn("AP", keys, "外观还在")
         self.assertIn("Rect", keys, "位置还在")
         self.assertEqual(FIELD_HIDDEN_KEYS & set(keys), set(), sorted(FIELD_HIDDEN_KEYS & set(keys)))
-        # 上级字段跟着留下（字段名靠它拼出来），它上面的悬浮说明与脚本同样去掉；表单字典的 /Fields 只有它
+        # 上级字段跟着留下（字段名靠它拼出来），它上面的悬浮说明、脚本、种子值与缺省值同样去掉；表单字典的 /Fields 里
+        # 是它和另一个留下了字段的上级字段（签名域的 sig_group），别的上级字段（隐藏字段的）不在
         tree = form_tree(upload)
         parent = int(keys["Parent"].split()[0])
         self.assertEqual(tree[parent]["T"], "group")
         self.assertEqual(FIELD_HIDDEN_KEYS & set(tree[parent]), set())
         self.assertEqual(tree[parent]["Kids"], f"[{xref} 0 R]")
-        self.assertEqual(tree["acroform"]["Fields"], f"[{parent} 0 R]")
+        listed = set(indirect_refs(tree["acroform"]["Fields"]))
+        self.assertEqual(listed, {xref for xref, keys in tree.items() if xref != "acroform" and "Parent" not in keys},
+                         "表单字典的 /Fields 是树上没有上级字段的节点：它，另两个签名域自己的与上级的")
+        self.assertIn(parent, listed)
+        self.assertEqual({tree[xref]["T"] for xref in listed - {parent}}, {"sig_group", "sig_own"})
 
     def test_fields_of_pages_outside_the_upload_are_not_carried(self):
         # 追加第 1 页时 PyMuPDF 把它的上级字段连同全部 /Kids（第 2、3 页的兄弟字段）一起带进来
@@ -2523,8 +2583,8 @@ class UploadSubPdfTest(unittest.TestCase):
                          ["hidden-field-value"], "布置自证：不处理的话，隐藏字段的填写值在上传件里")
         upload = self.build(source, (0, 0))
         self.assertEqual(object_hits(upload, {"hidden-field-value": UPLOAD_LEAKS["hidden-field-value"]}), [])
-        self.assertEqual([(widget.field_name, widget.field_value) for widget in self.open(upload)[0].widgets()],
-                         [("group.leaf1", "FORM-VALUE-KEEP")], "同一页上正常显示的字段仍在")
+        self.assertEqual([widget.field_name for widget in self.open(upload)[0].widgets()],
+                         ["group.leaf1", "sig_own", "sig_group.sig_inherited"], "同一页上正常显示的字段仍在")
         self.assertNotIn("hidden_group", [keys.get("T") for keys in form_tree(upload).values()], "隐藏字段的上级字段不在字段树上")
         self.assert_nothing_not_displayed_is_left(upload, "第 1 页")
 
@@ -2561,6 +2621,63 @@ class UploadSubPdfTest(unittest.TestCase):
         self.assertEqual(upload_annotations(upload), [], "页上没有留下任何注释")
         self.assertEqual(form_tree(upload)["acroform"]["Fields"], "[]")
         self.assertEqual(object_hits(upload, {"form-xfa": UPLOAD_LEAKS["form-xfa"]}), [])
+
+    # ── 签名域的签名值 ────────────────────────────────────────────────────────────
+
+    SIGNATURE_LEAKS = ("signature-signer", "signature-time", "signature-reason", "signature-location", "signature-contact",
+                       "signature-token", "signature-stream-value", "signature-seed-value")
+
+    def test_the_signature_value_of_a_signature_field_is_not_carried(self):
+        # 签名域的 /V 是签名字典——签署人、签署时间、原因、地点、联系方式、证书与厂商扩展，页面上一样都看不到；签章图样
+        # 在 /AP 里。字段自己的 /FT 是 /Sig、或沿 /Parent 继承到的 /FT 是 /Sig，签名值都换成空的签名字典；签名域的
+        # 上级字段上的签名值同样换掉。签名流是压缩着存的，按解压后的内容查
+        source = annotated_pdf()
+        untreated = plain_rebuild(source, (0, 0))
+        self.assertEqual(sorted(object_hits(untreated, {name: UPLOAD_LEAKS[name] for name in self.SIGNATURE_LEAKS})),
+                         sorted(self.SIGNATURE_LEAKS), "布置自证：不处理的话，签名值都在上传件里（解压后）")
+        upload = self.build(source, (0, 0))
+        self.assertEqual(object_hits(upload, {name: UPLOAD_LEAKS[name] for name in self.SIGNATURE_LEAKS}), [])
+        widgets = {widget.field_name: widget for widget in self.open(upload)[0].widgets()}
+        text = widgets["group.leaf1"]
+        self.assertEqual((text.field_type_string, text.field_value), ("Text", "FORM-VALUE-KEEP"), "同页普通文本字段的填写值仍在")
+        for name in ("sig_own", "sig_group.sig_inherited"):
+            self.assertEqual((widgets[name].field_type_string, widgets[name].field_value), ("Signature", ""), f"{name}：还是签名域，签名值没了")
+        tree = form_tree(upload)
+        self.assertEqual(form_values(upload), ["FORM-VALUE-KEEP"], "字段树上的填写值只剩那个文本字段的")
+        signatures = [keys["V"] for xref, keys in tree.items()
+                      if xref != "acroform" and "V" in keys and keys["V"] != FIELD_VALUES[0]]
+        self.assertEqual(len(signatures), 3, "两个签名域与签名域的上级字段：三处签名值都换成了空签名字典")
+        for value in signatures:
+            self.assertTrue(is_empty_signature(value), value)
+        self.assertEqual(object_hits(upload, {"seal": UPLOAD_KEEPS["seal-appearance"]}), ["seal"], "签章图样（外观流）还在")
+        with self.open(upload) as doc:
+            for rect in SIGNATURE_RECTS:
+                self.assertEqual(doc[0].get_text(clip=rect).strip(), "SEAL-AP-KEEP", "MuPDF 在签名域的位置上画的还是签章图样")
+
+    def test_removing_the_signature_value_does_not_make_mupdf_draw_its_own_placeholder(self):
+        # 签名值不能置 null：MuPDF 见签名域没有签名值，会丢开它自己的外观流、另生成一个只写着 SIGN 的——签章图样就从
+        # 页面上消失了。换成空的签名字典之后，签名域那一块位置上逐像素与源 PDF 相同
+        source = annotated_pdf()
+        upload = self.build(source, (0, 0))
+        with self.open(source) as before, self.open(upload) as after:
+            for rect in SIGNATURE_RECTS:
+                old, new = before[0].get_pixmap(dpi=72, clip=rect), after[0].get_pixmap(dpi=72, clip=rect)
+                self.assertEqual((new.width, new.height), (old.width, old.height))
+                self.assertEqual(new.samples, old.samples, f"{rect}：签名域那一块的像素变了")
+
+    def test_seed_values_and_default_values_are_not_carried_from_any_field(self):
+        # /SV（种子值字典：建议值、原因…）与 /DV（缺省值，不是显示中的值）对所有留下的字段与它们的上级字段都置 null
+        names = ("field-seed-value", "field-default-value", "parent-default-value", "signature-seed-value")
+        source = annotated_pdf()
+        self.assertEqual(sorted(object_hits(plain_rebuild(source, (0, 0)), {name: UPLOAD_LEAKS[name] for name in names})), sorted(names),
+                         "布置自证：不处理的话，种子值与缺省值都在上传件里")
+        upload = self.build(source, (0, 0))
+        self.assertEqual(object_hits(upload, {name: UPLOAD_LEAKS[name] for name in names}), [])
+        for _, subtype, keys, _ in upload_annotations(upload):
+            if subtype == "Widget":
+                self.assertFalse({"SV", "DV"} & set(keys), sorted(keys))
+        for xref, keys in form_tree(upload).items():
+            self.assertFalse({"SV", "DV"} & set(keys), (xref, keys))
 
     def test_only_the_three_hidden_bits_decide_that_an_annotation_is_not_displayed(self):
         # 注释标志的其余位不影响屏幕上显示不显示（Print、NoZoom、NoRotate、ToggleNoView……）；隐藏标志写成间接引用也认
@@ -2710,7 +2827,7 @@ class UploadSubPdfTest(unittest.TestCase):
             self.build_from(doc, (0, 0), (2, 2))
             self.build_from(doc, (1, 1))
             self.assertEqual(object_sources(doc), before)
-            self.assertEqual([(widget.field_name, widget.field_value) for page in doc for widget in shown_widgets(page)], fields)
+            self.assertEqual([pair for page in doc for pair in field_pairs(shown_widgets(page))], fields)
         finally:
             doc.close()
 

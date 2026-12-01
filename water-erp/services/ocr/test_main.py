@@ -27,6 +27,7 @@ from test_online_ocr import (
     ENDPOINT,
     FIELD_VALUES,
     KEEP_PAGE,
+    field_pairs,
     REPEAT_LOOP,
     UPLOAD_KEEPS,
     UPLOAD_LEAKS,
@@ -1580,7 +1581,7 @@ class OnlineUploadContentTest(_OnlineTestCase):
         fitz.TOOLS.reset_mupdf_warnings()
         with fitz.open(stream=uploaded, filetype="pdf") as doc:
             self.assertEqual(len(doc), len(pages), label)
-            widgets = [(widget.field_name, widget.field_value) for page in doc for widget in page.widgets()]
+            widgets = [pair for page in doc for pair in field_pairs(page.widgets())]
             for page in doc:
                 page.get_text()
                 page.get_pixmap(dpi=72)
