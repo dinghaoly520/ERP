@@ -62,9 +62,19 @@ export default function ChatPage() {
     return () => document.removeEventListener("visibilitychange", refreshScope);
   }, [isAdmin]);
 
+  /* 会话恢复（挂载仅一次；restoreSettled 是 KPI 直达问询的前置闸——问句必须等恢复
+     整表替换完再入列，否则先入的用户气泡会被恢复结果冲掉，2026-12-01 实录：
+     首页 KPI 点进水叮当只见回答不见提问） */
+  const [restoreSettled, setRestoreSettled] = useState(false);
+  const restoreRef = useRef(false);
   useEffect(() => {
+    if (restoreRef.current) return;
+    restoreRef.current = true;
     const saved = localStorage.getItem(CONV_KEY);
-    if (!saved) return;
+    if (!saved) {
+      setRestoreSettled(true);
+      return;
+    }
     fetchConversation(saved)
       .then((c) => {
         // 后端对不存在/非属主会话返回 200 + null（不泄露存在性）——清本地续接键开新会话
@@ -78,7 +88,8 @@ export default function ChatPage() {
       .catch(() => {
         setConversationId(null);
         localStorage.removeItem(CONV_KEY);
-      });
+      })
+      .finally(() => setRestoreSettled(true));
   }, []);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, sending]);
@@ -180,16 +191,19 @@ export default function ChatPage() {
   }
 
   /* 驾驶舱 KPI 直达问询（2026-11-19 用户裁定）：/chat?ask=<问句> 挂载即自动发送一次
-   * （ref 闸防 StrictMode/重渲染双发；问句由驾驶舱按所点指标+口径生成） */
+   * （ref 闸防 StrictMode/重渲染双发；问句由驾驶舱按所点指标+口径生成）。
+   * 须等会话恢复落定（restoreSettled）再发——否则恢复整表替换会把先入的提问气泡
+   * 冲掉，且问句会落进新建会话而界面显示旧会话（2026-12-01 竞态修复） */
   const searchParams = useSearchParams();
   const autoAskRef = useRef(false);
   useEffect(() => {
+    if (!restoreSettled || autoAskRef.current) return;
     const q = searchParams.get("ask");
-    if (!q || autoAskRef.current) return;
+    if (!q) return;
     autoAskRef.current = true;
     ask(q);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, restoreSettled]);
 
   /* 发送核心（ask 与失败重试/重新生成共用——重试不重复追加用户气泡，R1-2）。
    * 稳健三件（2026-11-19 借鉴 :3005/:3008）：① 新提问自动中止在途请求（不卡等停止钮）；
