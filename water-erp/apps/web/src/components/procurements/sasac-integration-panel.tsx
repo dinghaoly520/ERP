@@ -235,12 +235,12 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
       )}
 
       <div className="wb-section-rule my-3" />
+      {/* 发布记录按时间标识、不显示版本号：版本随归档/定时自动发布单调递增，数字会累积得很大（2026-12-01 用户裁定） */}
       <SectionTitle>发布记录</SectionTitle>
       <div className="neu-table-card mt-2">
         <table className="neu-table w-full">
           <thead>
             <tr>
-              <th className="whitespace-nowrap" style={{ width: 70 }}>版本</th>
               <th className="whitespace-nowrap" style={{ width: 150 }}>时间</th>
               <th className="whitespace-nowrap" style={{ width: 120 }}>方式</th>
               <th>发布人</th>
@@ -250,7 +250,6 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
           <tbody>
             {history.map((h) => (
               <tr key={h.version}>
-                <td className="whitespace-nowrap tabular-nums">v{h.version}</td>
                 <td className="whitespace-nowrap tabular-nums">{formatPublishedAt(h.publishedAt)}</td>
                 <td className="whitespace-nowrap">{SASAC_TRIGGER_LABEL[h.trigger] ?? h.trigger}</td>
                 <td className="whitespace-nowrap">{h.publishedByName ?? "—"}</td>
@@ -258,7 +257,7 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
               </tr>
             ))}
             {history.length === 0 && (
-              <tr><td colSpan={5} className="py-6 text-center text-sm text-[color:var(--muted-foreground)]">尚无发布</td></tr>
+              <tr><td colSpan={4} className="py-6 text-center text-sm text-[color:var(--muted-foreground)]">尚无发布</td></tr>
             )}
           </tbody>
         </table>

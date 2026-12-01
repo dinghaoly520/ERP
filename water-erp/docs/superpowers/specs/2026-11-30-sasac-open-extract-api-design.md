@@ -236,7 +236,7 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
   - 归档触发：`ProjectManagementService.completeProject` 归档事务提交后 fire-and-forget 调用（`@Optional()` 注入 `SasacService`，不阻塞归档响应）。
   - 定时兜底：`@Cron('0 2 * * *', { timeZone: 'Asia/Shanghai' })` 每日 02:00。
 - **快照补充列**：`trigger`（默认 MANUAL）、`triggerDetail`；迁移 `20261201100000_sasac_overrides_auto_publish`。
-- **界面**：发布窗「当前版本」行带发布方式（手动发布 / 归档自动发布 · 项目归档：xxx / 每日定时发布）；对接信息步骤增「发布记录」（版本 / 时间 / 方式 / 发布人 / 未完备，最近 10 版，`GET /api/sasac/publish/versions`）。手动发布入口保留。
+- **界面**：发布窗「当前版本」行带发布方式（手动发布 / 归档自动发布 · 项目归档：xxx / 每日定时发布）；对接信息步骤增「发布记录」（时间 / 方式 / 发布人 / 未完备，最近 10 版，`GET /api/sasac/publish/versions`；**不显示版本号**——2026-12-01 用户裁定「不要用版本 vx 来表示，这样会累积很大的数字」：版本随归档/每日自动发布单调递增，记录以时间为标识，`version` 只作主键与对外接口字段）。手动发布入口保留。
 
 ### 13.1 稳健性加固（2026-12-01，用户「确保稳健」）
 
