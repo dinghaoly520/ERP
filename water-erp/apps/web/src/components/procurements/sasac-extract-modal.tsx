@@ -366,8 +366,19 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
       title={
         <span className="flex items-center gap-2.5">
           <ClipboardCheck size={18} className="text-[var(--accent)]" />
-          <span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">国资监管数据提取 · 采购领域</span>
+          <span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">国资监管数据对接</span>
         </span>
+      }
+      headerExtra={
+        // 报送口径是「窗口级」选择（上一层级），表格分区是口径内的下一层级——不与分区 tab 并排同款
+        <div className="neu-segment" role="group" aria-label="报送口径" data-count="2" data-index={profile === "SHUILI" ? "1" : "0"}>
+          <span className="neu-segment-thumb" aria-hidden="true" />
+          {(["SASAC", "SHUILI"] as const).map((p) => (
+            <button key={p} type="button" className="neu-segment-btn" aria-pressed={profile === p} onClick={() => switchProfile(p)}>
+              {p === "SASAC" ? "国资委" : "水利厅"}
+            </button>
+          ))}
+        </div>
       }
       footer={
         <>
@@ -403,14 +414,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-            <div className="neu-tab-bar">
-              {(["SASAC", "SHUILI"] as const).map((p) => (
-                <button key={p} type="button" className={`neu-tab ${profile === p ? "is-active" : ""}`} onClick={() => switchProfile(p)}>
-                  {p === "SASAC" ? "国资委" : "水利厅"}
-                </button>
-              ))}
-            </div>
             <div className="neu-tab-bar">
               {tabs.map((t) => (
                 <button key={t.key} type="button" className={`neu-tab ${tab === t.key ? "is-active" : ""}`} onClick={() => setTab(t.key)}>
@@ -418,7 +421,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
                   {t.count !== undefined && <span className="neu-tab-count">{t.count}</span>}
                 </button>
               ))}
-            </div>
             </div>
             <div className="flex items-center gap-2">
               {profile === "SHUILI" && (
