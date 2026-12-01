@@ -196,6 +196,13 @@ test('页面接线：提交页已提交态渲染摘要、不再渲染表单；�
   const readSubmission = sharedLoad.indexOf('supplierApi.getBidSubmission(projectId)');
   const gate = sharedLoad.indexOf('intentGateBlocks(p, subLocal)');
   assert.ok(stageGate > 0 && readSubmission > stageGate && gate > readSubmission, '共用段里先过阶段闸、再读投递记录、后过意向闸');
+  // 阶段闸以「项目读到了」为前提：读不到项目时不在这里报「不在投标阶段」（那是另一回事）
+  assert.ok(
+    sharedLoad.indexOf('if (p && !["DOWNLOAD", "SUBMIT"].includes(p.stage)) {') === stageGate - 'if (p && !["DOWNLOAD", "SUBMIT"].includes(p.stage)) {\n      '.length,
+    '阶段闸的条件按代码行写：项目读到了、且不在下载／递交阶段才拦',
+  );
+  // 意向闸直接用共用判定，不另加条件（加条件会让某类投递绕过去）
+  assert.ok(gate > 0 && sharedLoad.includes('if (intentGateBlocks(p, subLocal)) {'), '意向闸直接用共用判定');
   // 「读不到投递记录」的提示只发一处，排在意向闸之后，并且读取失败时确实会发：没确认意向的人被弹回时
   // 只看到「请先确认参与意向」，不叠出三条；没被弹回的人照常得到这条提示
   const toastCall = 'toast.warning("无法读取已保存的草稿/已提交记录';
@@ -251,6 +258,13 @@ test('页面接线：「重新加载」与初始加载走同一段加载，该�
   const loadCode = submitSrc.slice(sharedAt, retryEnd);
   assert.equal(loadCode.split(intentToast).length - 1, 1, '加载代码里意向闸提示只有一处');
   assert.equal(submitSrc.split(intentToast).length - 1, 2, '全页只有意向闸与提交时的后端拒绝提示两处');
+  // 共用段说「已拦下」（ok=false）就到此为止——两条路径都一样
+  for (const [name, code, call] of [
+    ['初始加载', initialLoad, 'await loadSubmissionWithGates(p, () => cancelled);'],
+    ['「重新加载」', retryLoad, 'await loadSubmissionWithGates(p, stale);'],
+  ] as const) {
+    assert.ok(code.indexOf(call) > 0 && code.indexOf('if (!loaded.ok) return;') > code.indexOf(call), `${name}：共用段拦下后不再往下走`);
+  }
   // 只读摘要页上不该有本地草稿、也不该触发离开提示：靠的是下一张用例的「不回填」，不是「标记已保存」——
   // 自动保存的钩子在回填提交之后才判改动，先标记也会被它重新判成未保存
   assert.equal(retryLoad.split('draft.markClean();').length - 1, 0, '「重新加载」里没有「标记已保存」（标了也不起作用，不留给后人误会）');
@@ -266,6 +280,8 @@ test('页面接线：已提交的双信封行不回填表单文字——摘要�
     '回填只对非双信封已提交的行做（草稿、已撤回、早期轨的存量行照常回填）',
   );
   assert.equal(submitSrc.split('bidPrice: sub.bidPrice || ""').length - 1, 1, '回填表单文字只有共用段这一处');
+  const loadCode = submitSrc.slice(sharedLoadStart, submitSrc.indexOf('const isApproved = profile?.status === "APPROVED";'));
+  assert.equal(loadCode.split('setForm(').length - 1, 1, '加载代码里回填表单只有共用段这一处（两条路径都不另回填）');
 });
 
 test('页面接线：「重新加载」加载途中离开本页后，迟到的结果不再提示、不再跳转', () => {
