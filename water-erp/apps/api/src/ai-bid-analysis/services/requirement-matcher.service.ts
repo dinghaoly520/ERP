@@ -1,10 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { LlmService } from '../../local-ai/llm.service';
+import { LlmService, LlmUsage } from '../../local-ai/llm.service';
 import { REQUIREMENT_MATCHING_PROMPT } from '../prompts/requirement-matching.prompt';
 import { deterministicSeed } from '../utils';
 import { verifyExcerpt, DEFAULT_VERIFY_THRESHOLD } from '../utils/excerpt-verify';
 import type { TenderRequirements } from '../types';
 import type { RequirementResponse } from '@water-erp/shared';
+import { assertInputWithinBudget, estimateInputTokens } from '../utils/token-budget';
 
 interface PageInput { file: string; page: number; text: string }
 interface FileIdMap { technical: string | null; business: string | null }
@@ -14,7 +15,13 @@ export class RequirementMatcherService {
   private readonly logger = new Logger(RequirementMatcherService.name);
   constructor(private llmService: LlmService) {}
 
-  async match(req: TenderRequirements, pages: PageInput[], fileIds: FileIdMap, taskId?: string): Promise<RequirementResponse[]> {
+  async match(
+    req: TenderRequirements,
+    pages: PageInput[],
+    fileIds: FileIdMap,
+    taskId?: string,
+    onUsage?: (usage: LlmUsage) => void,
+  ): Promise<RequirementResponse[]> {
     const flat = this.flattenRequirements(req); // [{ seq, requirementId(stable), category, tenderContent, isStarred }]
     if (flat.length === 0 || pages.length === 0) return [];
     const threshold = Number(process.env.AI_EXCERPT_VERIFY_THRESHOLD ?? DEFAULT_VERIFY_THRESHOLD);
@@ -29,10 +36,14 @@ export class RequirementMatcherService {
         .replace('{{REQUIREMENTS}}', JSON.stringify(flat.slice(i, i + batchSize).map((f) => ({ seq: f.seq, content: f.tenderContent, isStarred: f.isStarred }))))
         .replace('{{PAGES}}', JSON.stringify(pages));
       try {
+        // 每批发之前过 token 闸：每一批都带着标书全文，上千页的标书必被模型拒收——
+        // 不白发这个请求（也不计用量），记日志后跳过本批，其余批次与后续评分、报告不受影响
+        assertInputWithinBudget(estimateInputTokens(prompt));
         const result = await this.llmService.chatJson<{ responses: Array<{ seq: number; status: any; excerpt: string; file: string | null; page: number | null; confidence: number }> }>(
           '你是招投标响应核查专家。',
           prompt, 0, undefined,
           taskId ? deterministicSeed(taskId + ':req-match:' + i) : undefined,
+          { onUsage },
         );
         allResponses.push(...(result.responses ?? []));
       } catch (e) {

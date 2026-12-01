@@ -1,6 +1,11 @@
 // apps/api/src/ai-bid-analysis/queues/bidder.processor.spec.ts
 // recalculatePrices priceConflict 保护：一致性冲突置 0 的 PRICE 不应被公式重算
 import { Test } from '@nestjs/testing';
+import { ServiceUnavailableException } from '@nestjs/common';
+import { Job } from 'bullmq';
+import { LlmHttpError, LlmUsage } from '../../local-ai/llm.service';
+import { CHINESE_TOKEN_DENSITY, MAX_INPUT_TOKENS, estimateInputTokens } from '../utils/token-budget';
+import { processFile } from '../utils/file-processor';
 import { BidderProcessor } from './bidder.processor';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OcrService } from '../../local-ai/ocr.service';
@@ -15,6 +20,15 @@ import { CompetitiveAnalysisService } from '../services/competitive-analysis.ser
 import { ReportGeneratorService } from '../services/report-generator.service';
 import { DocxGeneratorService } from '../services/docx-generator.service';
 import { RequirementMatcherService } from '../services/requirement-matcher.service';
+
+// 文件识别可按用例替换；默认转调真实实现——上面两个既有 describe 走的就是真实实现
+jest.mock('../utils/file-processor', () => {
+  const actual = jest.requireActual('../utils/file-processor');
+  return {
+    ...actual,
+    processFile: jest.fn((...args: unknown[]) => actual.processFile(...args)),
+  };
+});
 
 describe('BidderProcessor — recalculatePrices priceConflict 保护', () => {
   let service: BidderProcessor;
@@ -232,5 +246,325 @@ describe('BidderProcessor — matcher 集成 requirementResponses', () => {
     });
     expect(plaintextFetcher.fetchBidderPlaintext).not.toHaveBeenCalled();
     expect(prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled(); // 不跑 checkTaskCompletion
+  });
+});
+
+/* ── P0（2026-12-01）：标书侧 token 闸、用量记账、失败原因与阶段 ── */
+describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
+  const TOO_LARGE = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+  const FALLBACK = 'AI 分析未完成，请重新分析；持续失败请联系系统维护人员';
+  const usageOf = (promptTokens: number): LlmUsage => ({
+    promptTokens,
+    completionTokens: 1,
+    promptCacheHitTokens: 0,
+    promptCacheMissTokens: promptTokens,
+    model: 'deepseek-v4-flash',
+  });
+  const KEY_INFO_SNAPSHOT = { ...usageOf(10), calls: 1 };
+  const MATCH_SNAPSHOT = { ...usageOf(7), calls: 1 };
+  const requirements = {
+    technicalRequirements: [{ id: 't1', category: '技术', content: '工期', isStarred: false }],
+  };
+  const processFileMock = processFile as jest.Mock;
+  const actualProcessFile = (...args: Parameters<typeof processFile>) =>
+    (jest.requireActual('../utils/file-processor') as typeof import('../utils/file-processor')).processFile(...args);
+
+  beforeEach(() => {
+    processFileMock.mockReset();
+  });
+  afterEach(() => {
+    processFileMock.mockReset();
+    processFileMock.mockImplementation(actualProcessFile);
+  });
+
+  async function build(opts: { techText?: string; row?: Record<string, unknown> } = {}) {
+    const techText = opts.techText ?? '技术标正文';
+    processFileMock.mockImplementation(async (_ocr, _buffer, name: string) =>
+      name === 'business.pdf'
+        ? { text: '商务标正文', pages: [{ page: 1, text: '商务标正文' }] }
+        : { text: techText, pages: [{ page: 1, text: techText }] },
+    );
+    const row = {
+      id: 'br-1',
+      bidSupplierId: 'bs-1',
+      llmUsage: null,
+      failureReason: null,
+      bidSupplier: { id: 'bs-1', supplierName: '测试供应商' },
+      task: { id: 't-1', projectId: 'p-1', requirements },
+      ...opts.row,
+    };
+    const prisma = {
+      aiBidderResult: {
+        // 查库给的是读出时的快照（副本）；写入落到内存行上，不会反过来改这份快照——与真实数据库一致
+        findUnique: jest.fn().mockImplementation(async () => ({ ...row })),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        // 写入落到这份内存行上：断言的是行上最后留下的值，而不是某一次写入的载荷
+        update: jest.fn().mockImplementation(async (args: { data: Record<string, unknown> }) => {
+          Object.assign(row, args.data);
+          return row;
+        }),
+        // 带状态列的查询来自终态检查；其余来自报价收集
+        findMany: jest.fn().mockImplementation(async (args: { select?: { status?: boolean } }) =>
+          args?.select?.status ? [{ status: 'COMPLETED' }] : [{ keyInfo: { quotePrice: 100 } }]),
+      },
+      aiConcordanceResult: { upsert: jest.fn().mockResolvedValue({}) },
+      bidScoreItem: { findMany: jest.fn().mockResolvedValue([]) },
+      aiBidAnalysisTask: { update: jest.fn().mockResolvedValue({}) },
+    };
+    const extractor = {
+      extract: jest.fn().mockImplementation(
+        async (_text: unknown, _name: unknown, _req: unknown, _taskId: unknown, options?: { onUsage?: (u: LlmUsage) => void }) => {
+          options?.onUsage?.(usageOf(10));
+          return { keyInfo: { quotePrice: 100 }, extractedInfo: { ok: true } };
+        },
+      ),
+    };
+    const matcher = {
+      match: jest.fn().mockImplementation(
+        async (_req: unknown, _pages: unknown, _ids: unknown, _taskId: unknown, onUsage?: (u: LlmUsage) => void) => {
+          onUsage?.(usageOf(7));
+          return [];
+        },
+      ),
+    };
+    const scorer = {
+      score: jest.fn().mockResolvedValue({
+        scoreItems: [],
+        categoryTotals: {},
+        starredResponse: {},
+        totalScore: 0,
+        overallComment: 'ok',
+      }),
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        BidderProcessor,
+        { provide: PrismaService, useValue: prisma },
+        { provide: OcrService, useValue: {} },
+        { provide: BidderExtractorService, useValue: extractor },
+        {
+          provide: PlaintextFetcherService,
+          useValue: {
+            fetchBidderPlaintext: jest
+              .fn()
+              .mockImplementation((_id: unknown, kind: string) =>
+                Promise.resolve({ buffer: Buffer.from(''), fileId: kind === 'technical' ? 'fa-tech' : 'fa-biz' }),
+              ),
+          },
+        },
+        { provide: SystemDataAggregatorService, useValue: { aggregate: jest.fn().mockResolvedValue({}) } },
+        {
+          provide: ConcordanceVerifierService,
+          useValue: {
+            verify: jest.fn().mockReturnValue({ overallStatus: 'pass', conflictCount: 0, warningCount: 0, checks: [] }),
+          },
+        },
+        { provide: GenericItemScorerService, useValue: scorer },
+        { provide: FraudDetectorService, useValue: {} },
+        { provide: ComparativeScoringService, useValue: {} },
+        {
+          provide: CompetitiveAnalysisService,
+          useValue: {
+            analyze: jest.fn().mockResolvedValue({ strengths: [], weaknesses: [], keyObservations: [], overallComment: '' }),
+          },
+        },
+        { provide: ReportGeneratorService, useValue: {} },
+        { provide: DocxGeneratorService, useValue: {} },
+        { provide: RequirementMatcherService, useValue: matcher },
+      ],
+    }).compile();
+    const job = { data: { bidderResultId: 'br-1', taskId: 't-1' } } as unknown as Job;
+    return { processor: module.get(BidderProcessor), job, prisma, extractor, matcher, scorer, row };
+  }
+
+  type UpdateCall = { where: { id: string }; data: Record<string, unknown> };
+  type PrismaStub = { aiBidderResult: { update: jest.Mock; findMany: jest.Mock } };
+  const updates = (prisma: PrismaStub): UpdateCall[] => prisma.aiBidderResult.update.mock.calls.map(([c]) => c);
+  const must = (data: Record<string, unknown> | undefined, what: string): Record<string, unknown> => {
+    if (!data) throw new Error(`没有找到「${what}」那次写入`);
+    return data;
+  };
+  /** 关键信息落库那次写入（带 extractedInfo） */
+  const keyInfoSave = (prisma: PrismaStub) => must(updates(prisma).find((c) => 'extractedInfo' in c.data)?.data, '关键信息落库');
+  /** 最终保存（状态改为 COMPLETED） */
+  const finalSave = (prisma: PrismaStub) => must(updates(prisma).find((c) => c.data.status === 'COMPLETED')?.data, '最终保存');
+  /** 标记失败那次写入 */
+  const failedWrite = (prisma: PrismaStub) => must(updates(prisma).find((c) => c.data.status === 'FAILED')?.data, '标记失败');
+  const completionChecked = (prisma: PrismaStub) =>
+    prisma.aiBidderResult.findMany.mock.calls.some(([args]) => args?.where?.taskId === 't-1' && args?.select?.status === true);
+
+  describe('识别之后、提取之前的 token 闸', () => {
+    it('技术标超闸 → FAILED + 原因含「过大」（不带阶段），不调提取与评分、补调终态检查、不抛错', async () => {
+      const { processor, job, prisma, extractor, matcher, scorer } = await build({ techText: '字'.repeat(1_600_000) });
+      await expect(processor.process(job)).resolves.toEqual({ skipped: true, bidderResultId: 'br-1', reason: 'over_context' });
+      expect(extractor.extract).not.toHaveBeenCalled();
+      expect(matcher.match).not.toHaveBeenCalled();
+      expect(scorer.score).not.toHaveBeenCalled();
+      expect(updates(prisma).some((c) => c.data.status === 'EXTRACTING')).toBe(false);
+      expect(prisma.aiBidderResult.update).toHaveBeenCalledWith({
+        where: { id: 'br-1' },
+        data: { status: 'FAILED', failureReason: TOO_LARGE },
+      });
+      expect(completionChecked(prisma)).toBe(true);
+    });
+
+    it('闸门边界：估计用量恰好等于上限照常分析，多一个 token 才跳过', async () => {
+      const justFits = Math.floor(MAX_INPUT_TOKENS / CHINESE_TOKEN_DENSITY);
+      expect(estimateInputTokens('字'.repeat(justFits))).toBe(MAX_INPUT_TOKENS);
+
+      const fits = await build({ techText: '字'.repeat(justFits) });
+      await expect(fits.processor.process(fits.job)).resolves.toEqual({ success: true, bidderResultId: 'br-1', totalScore: 0 });
+      expect(fits.extractor.extract).toHaveBeenCalledTimes(1);
+
+      const over = await build({ techText: '字'.repeat(justFits + 1) });
+      await expect(over.processor.process(over.job)).resolves.toEqual({ skipped: true, bidderResultId: 'br-1', reason: 'over_context' });
+      expect(over.extractor.extract).not.toHaveBeenCalled();
+    });
+
+    it('闸门只看技术标正文（商务标不参与关键信息提取），商务标再长也不跳过', async () => {
+      const { processor, job, extractor } = await build();
+      processFileMock.mockImplementation(async (_ocr, _buffer, name: string) => ({
+        text: name === 'business.pdf' ? '字'.repeat(2_000_000) : '技术标正文',
+        pages: [{ page: 1, text: '' }],
+      }));
+      await processor.process(job);
+      expect(extractor.extract).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('用量记账', () => {
+    it('正常路径两次保存都带 llmUsage：先记关键信息提取，再补条款比对', async () => {
+      const { processor, job, prisma, extractor, matcher } = await build();
+      await processor.process(job);
+      expect(typeof extractor.extract.mock.calls[0][4]?.onUsage).toBe('function');
+      expect(typeof matcher.match.mock.calls[0][4]).toBe('function');
+      expect(keyInfoSave(prisma).llmUsage).toEqual({ keyInfoExtraction: KEY_INFO_SNAPSHOT });
+      expect(finalSave(prisma).llmUsage).toEqual({
+        keyInfoExtraction: KEY_INFO_SNAPSHOT,
+        requirementMatching: MATCH_SNAPSHOT,
+      });
+    });
+
+    it('条款比对一次用量都没回报（比如各批都超窗被跳过）→ 不写 requirementMatching，已记的关键信息用量留在行上', async () => {
+      const { processor, job, prisma, matcher, row } = await build();
+      matcher.match.mockImplementation(async () => []);
+      await processor.process(job);
+      const wroteMatchKey = (data: Record<string, unknown>) =>
+        !!data.llmUsage && 'requirementMatching' in (data.llmUsage as object);
+      expect(updates(prisma).some((c) => wroteMatchKey(c.data))).toBe(false);
+      expect(row.llmUsage).toEqual({ keyInfoExtraction: KEY_INFO_SNAPSHOT });
+    });
+
+    it('关键信息提取没回报用量 → 两次保存都不动 keyInfoExtraction 的旧值', async () => {
+      const old = { keyInfoExtraction: { calls: 5, model: '当初的模型' }, legacyKey: { calls: 9 } };
+      const { processor, job, prisma, extractor, row } = await build({ row: { llmUsage: old } });
+      extractor.extract.mockResolvedValue({ keyInfo: { quotePrice: 100 }, extractedInfo: {} });
+      await processor.process(job);
+      expect(keyInfoSave(prisma)).not.toHaveProperty('llmUsage');
+      expect(row.llmUsage).toEqual({
+        legacyKey: { calls: 9 },
+        keyInfoExtraction: { calls: 5, model: '当初的模型' },
+        requirementMatching: MATCH_SNAPSHOT,
+      });
+      expect(old).toEqual({ keyInfoExtraction: { calls: 5, model: '当初的模型' }, legacyKey: { calls: 9 } });
+    });
+
+    it('行上其它键保留，本阶段换成这次的用量', async () => {
+      const { processor, job, prisma } = await build({
+        row: { llmUsage: { legacyKey: { calls: 9 }, keyInfoExtraction: { calls: 99 }, requirementMatching: { calls: 88 } } },
+      });
+      await processor.process(job);
+      expect(finalSave(prisma).llmUsage).toEqual({
+        legacyKey: { calls: 9 },
+        keyInfoExtraction: KEY_INFO_SNAPSHOT,
+        requirementMatching: MATCH_SNAPSHOT,
+      });
+    });
+  });
+
+  describe('失败原因与阶段', () => {
+    it('updateBidderStatus 到非 FAILED 状态时清空 failureReason；FAILED 没给原因则记空', async () => {
+      const { processor, prisma } = await build();
+      await (processor as unknown as { updateBidderStatus(id: string, status: string): Promise<void> }).updateBidderStatus('br-1', 'COMPLETED');
+      expect(prisma.aiBidderResult.update).toHaveBeenLastCalledWith({
+        where: { id: 'br-1' },
+        data: { status: 'COMPLETED', failureReason: null },
+      });
+      await (processor as unknown as { updateBidderStatus(id: string, status: string): Promise<void> }).updateBidderStatus('br-1', 'FAILED');
+      expect(prisma.aiBidderResult.update).toHaveBeenLastCalledWith({
+        where: { id: 'br-1' },
+        data: { status: 'FAILED', failureReason: null },
+      });
+    });
+
+    it('提取抛错（模型繁忙）→ FAILED，原因带阶段；不进评分，补调终态检查', async () => {
+      const { processor, job, prisma, extractor, scorer } = await build();
+      extractor.extract.mockRejectedValue(new LlmHttpError(429, 'x'));
+      await expect(processor.process(job)).rejects.toBeInstanceOf(LlmHttpError);
+      expect(failedWrite(prisma).failureReason).toBe('提取标书关键信息未完成：AI 分析服务繁忙，请稍后重试');
+      expect(scorer.score).not.toHaveBeenCalled();
+      expect(completionChecked(prisma)).toBe(true);
+      expect(updates(prisma).some((c) => c.data.status === 'COMPLETED')).toBe(false);
+    });
+
+    it('提取抛错时已花的用量也落库（只记提取阶段）', async () => {
+      const { processor, job, prisma, extractor } = await build();
+      extractor.extract.mockImplementation(async (_t: unknown, _n: unknown, _r: unknown, _taskId: unknown, options?: { onUsage?: (u: LlmUsage) => void }) => {
+        options?.onUsage?.(usageOf(10));
+        throw new LlmHttpError(500, 'x');
+      });
+      await expect(processor.process(job)).rejects.toBeInstanceOf(LlmHttpError);
+      expect(failedWrite(prisma).llmUsage).toEqual({ keyInfoExtraction: KEY_INFO_SNAPSHOT });
+    });
+
+    it('提取抛错且一次应答都没拿到 → 不写 llmUsage', async () => {
+      const { processor, job, prisma, extractor } = await build();
+      extractor.extract.mockRejectedValue(new Error('boom'));
+      await expect(processor.process(job)).rejects.toThrow('boom');
+      expect(failedWrite(prisma)).not.toHaveProperty('llmUsage');
+    });
+
+    it('读取标书文件时识别服务出错 → 原因带「读取标书文件」', async () => {
+      const { processor, job, prisma, extractor } = await build();
+      processFileMock.mockReset();
+      processFileMock.mockRejectedValue(new ServiceUnavailableException('OCR request failed: 500'));
+      await expect(processor.process(job)).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(failedWrite(prisma).failureReason).toBe('读取标书文件未完成：服务器内部错误，请稍后重试或联系管理员');
+      expect(extractor.extract).not.toHaveBeenCalled();
+    });
+
+    it('评分阶段出错 → 原因带「评分与报告」，已花的两段用量都落库', async () => {
+      const { processor, job, prisma, scorer } = await build();
+      scorer.score.mockRejectedValue(new Error('boom'));
+      await expect(processor.process(job)).rejects.toThrow('boom');
+      expect(failedWrite(prisma).failureReason).toBe(`评分与报告未完成：${FALLBACK}`);
+      expect(failedWrite(prisma).llmUsage).toEqual({ keyInfoExtraction: KEY_INFO_SNAPSHOT });
+    });
+  });
+
+  describe('沿用现状的两处', () => {
+    it('商务文件的识别失败：记一条告警后跳过商务文件，本家照常分析', async () => {
+      const { processor, job, prisma } = await build();
+      processFileMock.mockImplementation(async (_ocr, _buffer, name: string) => {
+        if (name === 'business.pdf') throw new ServiceUnavailableException('OCR request failed: 500');
+        return { text: '技术标正文', pages: [{ page: 1, text: '技术标正文' }] };
+      });
+      await expect(processor.process(job)).resolves.toEqual({ success: true, bidderResultId: 'br-1', totalScore: 0 });
+      expect(keyInfoSave(prisma).businessText).toBeNull();
+      expect(updates(prisma).some((c) => c.data.status === 'FAILED')).toBe(false);
+    });
+
+    it('条款比对整体抛错不致命：本家照常完成，比对阶段已花的用量仍落库', async () => {
+      const { processor, job, prisma, matcher } = await build();
+      matcher.match.mockImplementation(async (_r: unknown, _p: unknown, _ids: unknown, _t: unknown, onUsage?: (u: LlmUsage) => void) => {
+        onUsage?.(usageOf(7));
+        throw new Error('matcher down');
+      });
+      await expect(processor.process(job)).resolves.toEqual({ success: true, bidderResultId: 'br-1', totalScore: 0 });
+      expect(finalSave(prisma).llmUsage).toEqual({
+        keyInfoExtraction: KEY_INFO_SNAPSHOT,
+        requirementMatching: MATCH_SNAPSHOT,
+      });
+    });
   });
 });

@@ -1,5 +1,8 @@
 import { RequirementMatcherService } from './requirement-matcher.service';
 import type { TenderRequirements } from '../types';
+import { LlmUsage } from '../../local-ai/llm.service';
+import { deterministicSeed } from '../utils';
+import { CHINESE_TOKEN_DENSITY, MAX_INPUT_TOKENS, estimateInputTokens } from '../utils/token-budget';
 
 describe('RequirementMatcherService', () => {
   const req: TenderRequirements = {
@@ -135,4 +138,88 @@ describe('RequirementMatcherService', () => {
   async function svcMatch(llm: any) {
     return new RequirementMatcherService(llm).match(req, pages, { technical: 'fa-tech', business: 'fa-biz' }, 'task-1');
   }
+});
+
+// ───────── token 闸与用量回调（P0：千页标书） ─────────
+describe('RequirementMatcherService — token 闸与用量回调', () => {
+  const one: TenderRequirements = {
+    projectName: 'p', projectType: 't',
+    technicalRequirements: [{ id: 'T1', category: '技术', content: '工期不超过365日历天', isStarred: true, weight: 10 }],
+    qualificationRequirements: [], commercialRequirements: [],
+    priceEvaluationMethod: 'x',
+    scoringRules: { technicalMax:0, commercialMax:0, priceMax:0, technicalWeights:{}, commercialWeights:{}, priceMethod:'', notes:'' },
+  };
+  const many = (n: number): TenderRequirements => ({
+    ...one,
+    technicalRequirements: Array.from({ length: n }, (_, i) => ({
+      id: `T${i + 1}`, category: '技术', content: `要求${i + 1}`, isStarred: false, weight: 1,
+    })),
+  });
+  const fileIds = { technical: 'fa-tech', business: 'fa-biz' };
+  const pages = [{ file: 'technical', page: 1, text: '我司承诺工期 360 日历天完成全部施工。' }];
+  const usageOf = (n: number): LlmUsage => ({
+    promptTokens: 10 * n, completionTokens: 1, promptCacheHitTokens: 0, promptCacheMissTokens: 10 * n, model: 'm',
+  });
+  /** 按提示词里的 seq 回填的桩；第 failAt 次调用直接失败（不触发 onUsage） */
+  function stubLLM(onUsage?: (usage: LlmUsage) => void, failAt?: number) {
+    let call = 0;
+    const chatJson = jest.fn().mockImplementation((_sys: string, prompt: string, _t: number, _signal: unknown, _seed?: number, options?: { onUsage?: (u: LlmUsage) => void }) => {
+      call++;
+      if (call === failAt) return Promise.reject(new Error('LLM 输出被截断（finish_reason=length）'));
+      options?.onUsage?.(usageOf(call));
+      const seqs = [...prompt.matchAll(/"seq":(\d+)/g)].map((m) => Number(m[1]));
+      return Promise.resolve({
+        responses: seqs.map((seq) => ({ seq, status: 'met', excerpt: `摘录${seq}`, file: 'technical', page: 1, confidence: 0.9 })),
+      });
+    });
+    return { svc: new RequirementMatcherService({ chatJson } as any), chatJson };
+  }
+
+  it('标书页超窗 → 不发请求、返回空数组', async () => {
+    const { svc, chatJson } = stubLLM();
+    const out = await svc.match(one, [{ file: 'technical', page: 1, text: '字'.repeat(1_600_000) }], fileIds, 'task-1');
+    expect(chatJson.mock.calls.length).toBe(0);
+    expect(out).toEqual([]);
+  });
+
+  it('闸门按整份提示词算：正文单独估计刚好不超，加上提示词其余部分超窗 → 同样不发', async () => {
+    const justUnder = Math.floor(MAX_INPUT_TOKENS / CHINESE_TOKEN_DENSITY);
+    expect(estimateInputTokens('字'.repeat(justUnder))).toBeLessThanOrEqual(MAX_INPUT_TOKENS);
+    const { svc, chatJson } = stubLLM();
+    const out = await svc.match(one, [{ file: 'technical', page: 1, text: '字'.repeat(justUnder) }], fileIds, 'task-1');
+    expect(chatJson.mock.calls.length).toBe(0);
+    expect(out).toEqual([]);
+  });
+
+  it('正文不超窗时照常发请求（闸门不误伤）', async () => {
+    const near = Math.floor(MAX_INPUT_TOKENS / CHINESE_TOKEN_DENSITY) - 20_000;
+    const { svc, chatJson } = stubLLM();
+    const out = await svc.match(one, [{ file: 'technical', page: 1, text: '字'.repeat(near) }], fileIds, 'task-1');
+    expect(chatJson.mock.calls.length).toBe(1);
+    expect(out).toHaveLength(1);
+  });
+
+  it('onUsage 逐次透传：23 条分 3 批 → 回调 3 次，带回各自的用量', async () => {
+    const onUsage = jest.fn();
+    const { svc, chatJson } = stubLLM(onUsage);
+    const out = await svc.match(many(23), pages, fileIds, 'task-1', onUsage);
+    expect(chatJson).toHaveBeenCalledTimes(3);
+    expect(onUsage).toHaveBeenCalledTimes(3);
+    expect(onUsage.mock.calls.map(([u]) => (u as LlmUsage).promptTokens)).toEqual([10, 20, 30]);
+    // 第 5 个参数仍是任务号，种子不变
+    expect(chatJson.mock.calls.map((c) => c[4])).toEqual([
+      deterministicSeed('task-1:req-match:0'),
+      deterministicSeed('task-1:req-match:11'),
+      deterministicSeed('task-1:req-match:22'),
+    ]);
+    expect(out).toHaveLength(23);
+  });
+
+  it('某一批失败（没拿到应答）→ 不产生那一次的用量回调，其余批次照常', async () => {
+    const onUsage = jest.fn();
+    const { svc } = stubLLM(onUsage, 2);
+    const out = await svc.match(many(23), pages, fileIds, 'task-1', onUsage);
+    expect(onUsage).toHaveBeenCalledTimes(2);
+    expect(out).toHaveLength(12);
+  });
 });
