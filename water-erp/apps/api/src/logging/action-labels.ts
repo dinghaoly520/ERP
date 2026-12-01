@@ -117,6 +117,7 @@ export const ROUTE_MODULE_LABELS: Readonly<Record<string, string>> = {
   procurements: '采购台账',
   progress: '项目进度',
   'project-management': '项目管理',
+  sasac: '国资监管',
   search: '全局搜索',
   'stage-compliance': '阶段合规检查',
   supplier: '供应商管理',
