@@ -189,9 +189,13 @@ test('页面接线：提交页已提交态渲染摘要、不再渲染表单；�
   const readSubmission = submitSrc.indexOf('supplierApi.getBidSubmission(projectId)', load);
   const gate = submitSrc.indexOf('intentGateBlocks(p, subLocal)', load);
   assert.ok(load > 0 && readSubmission > load && gate > readSubmission, '初始加载里先读投递记录、后过意向闸');
-  // 「读不到投递记录」的提示排在意向闸之后：没确认意向的人被弹回时只看到「请先确认参与意向」，不叠出三条
-  const readFailedToast = submitSrc.indexOf('toast.warning("无法读取已保存的草稿/已提交记录', load);
-  assert.ok(readFailedToast > gate, '「无法读取」提示在意向闸之后');
+  // 「读不到投递记录」的提示排在意向闸之后，并且读取失败时确实会发：没确认意向的人被弹回时只看到
+  // 「请先确认参与意向」，不叠出三条；没被弹回的人照常得到这条提示
+  const readFailedToast = submitSrc.indexOf(
+    'if (submissionReadFailed) {\n          toast.warning("无法读取已保存的草稿/已提交记录；若您已提交过，请勿重复提交");',
+    load,
+  );
+  assert.ok(readFailedToast > gate, '「无法读取」提示在意向闸之后，且读取失败时确实会发');
   assert.ok(
     detailSrc.includes('if (intentGateBlocks({ intentApplicable: project?.intentApplicable, myIntentConfirmedAt }, submission))'),
     '详情页与提交页共用同一判定',
