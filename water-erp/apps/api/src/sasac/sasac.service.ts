@@ -70,6 +70,15 @@ export interface SasacSnapshotView {
   orgTree: SasacRow[];
 }
 
+/** 水利厅口径的对外读取形状（三张表，代码化报送值） */
+export interface SasacSnapshotViewShuili {
+  version: number;
+  publishedAt: string;
+  shuiliProjects: SasacRow[];
+  shuiliProcess: SasacRow[];
+  shuiliSuppliers: SasacRow[];
+}
+
 /** 版本列表 / 最新版本只读元信息列（含三张表的行数统计列）——不解 JSON 载荷；只有 getSnapshot 读整行 */
 const SNAPSHOT_META_SELECT = {
   version: true, publishedAt: true, publishedByName: true, incompleteCount: true,
@@ -312,24 +321,34 @@ export class SasacService {
     return row ? this.toMeta(row) : null;
   }
 
-  /** 版本列表（只读统计列） */
-  async listVersions(companyId?: string) {
-    // 对外接口只服务国资委口径（水利厅报送方式未定，无对外接口）
+  /** 版本列表（只读统计列）；对外接口按 profile 取（国资委 / 水利厅各自独立版本序列） */
+  async listVersions(companyId?: string, profile: SasacProfile = 'SASAC') {
     const rows = await this.prisma.sasacPublishedSnapshot.findMany({
-      where: { profile: 'SASAC', scopeKey: SasacService.scopeKeyOf(companyId) },
+      where: { profile, scopeKey: SasacService.scopeKeyOf(companyId) },
       orderBy: { version: 'desc' },
       select: SNAPSHOT_META_SELECT,
     });
     return { versions: rows.map((r) => ({ version: r.version, publishedAt: toBeijingIso(r.publishedAt), counts: this.countsOf(r) })) };
   }
 
-  /** 对外读取：缺省最新版本；不存在 → null（404 由控制器判定） */
-  async getSnapshot(companyId: string | undefined, version?: number): Promise<SasacSnapshotView | null> {
+  /** 对外读取：缺省最新版本；不存在 → null（404 由控制器判定）。
+   *  SASAC → { version, publishedAt, projects, suppliers, orgTree }；SHUILI → { version, publishedAt, shuiliProjects, shuiliProcess, shuiliSuppliers }（代码化报送值） */
+  async getSnapshot(companyId: string | undefined, version?: number, profile: SasacProfile = 'SASAC'): Promise<SasacSnapshotView | SasacSnapshotViewShuili | null> {
     const row = await this.prisma.sasacPublishedSnapshot.findFirst({
-      where: { profile: 'SASAC', scopeKey: SasacService.scopeKeyOf(companyId), ...(version !== undefined ? { version } : {}) },
+      where: { profile, scopeKey: SasacService.scopeKeyOf(companyId), ...(version !== undefined ? { version } : {}) },
       orderBy: { version: 'desc' },
     });
     if (!row) return null;
+    if (profile === 'SHUILI') {
+      const p = (row.payload ?? {}) as Partial<Record<ShuiliTable, SasacRow[]>>;
+      return {
+        version: row.version,
+        publishedAt: toBeijingIso(row.publishedAt),
+        shuiliProjects: Array.isArray(p.shuiliProjects) ? p.shuiliProjects : [],
+        shuiliProcess: Array.isArray(p.shuiliProcess) ? p.shuiliProcess : [],
+        shuiliSuppliers: Array.isArray(p.shuiliSuppliers) ? p.shuiliSuppliers : [],
+      };
+    }
     return {
       version: row.version,
       publishedAt: toBeijingIso(row.publishedAt),

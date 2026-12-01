@@ -109,11 +109,10 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
           </>
         ) : phase === "published" ? (
           <>
-            {profile === "SHUILI" ? (
+            {profile === "SHUILI" && (
               <button type="button" onClick={exportShuili} className="neu-btn-soft">导出 Excel</button>
-            ) : (
-              <button type="button" onClick={onIntegrationTab} className="neu-btn-soft">对接信息</button>
             )}
+            <button type="button" onClick={onIntegrationTab} className="neu-btn-soft">对接信息</button>
             <button type="button" onClick={close} className="neu-btn-primary !h-[38px]">完成</button>
           </>
         ) : (
@@ -123,9 +122,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
     >
       <div className="neu-tab-bar mb-3">
         <button type="button" className={`neu-tab ${tab === "publish" ? "is-active" : ""}`} onClick={() => setTab("publish")}>发布数据</button>
-        {profile === "SASAC" && (
-          <button type="button" className={`neu-tab ${tab === "integration" ? "is-active" : ""}`} onClick={onIntegrationTab}>对接信息</button>
-        )}
+        <button type="button" className={`neu-tab ${tab === "integration" ? "is-active" : ""}`} onClick={onIntegrationTab}>对接信息</button>
       </div>
 
       {tab === "publish" && (
@@ -199,7 +196,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
       )}
       {/* 对接信息页签首次打开后保持挂载：来回切换不丢刚生成、只显示一次的 AppSecret */}
       <div className={tab === "integration" ? "" : "hidden"}>
-        {integrationMounted && <SasacIntegrationPanel companyId={companyId} onBusyChange={setIntegrationBusy} />}
+        {integrationMounted && <SasacIntegrationPanel companyId={companyId} profile={profile} onBusyChange={setIntegrationBusy} />}
       </div>
     </Modal>
   );

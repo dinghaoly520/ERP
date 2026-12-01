@@ -7,15 +7,19 @@ import { CopyIconButton } from "@/components/copy-icon-button";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import {
   createSasacCredential, fetchSasacAccessLogs, fetchSasacAccessStats, fetchSasacConfig, fetchSasacCredential, fetchSasacLatest,
-  fetchSasacVersionHistory,
-  type SasacAccessLog, type SasacAccessStats, type SasacLatest, type SasacVersionRecord,
+  fetchSasacVersionHistory, fetchShuiliSettings, saveShuiliSettings,
+  type SasacAccessLog, type SasacAccessStats, type SasacLatest, type SasacShuiliSettings, type SasacVersionRecord,
 } from "@/lib/api/sasac";
-import { SASAC_TRIGGER_LABEL, buildIntegrationText, formatLastSuccess, formatPublishedAt } from "@/lib/sasac-publish";
+import { SASAC_TRIGGER_LABEL, buildIntegrationText, formatLastSuccess, formatPublishedAt, type SasacProfile } from "@/lib/sasac-publish";
 
 /** 「对接信息」页签内容（spec §12，2026-12-01 用户裁定：与发送合并为一个弹窗）：当前版本 / 最近提取 / 累计提取 →
  *  对接信息（接口地址、访问凭证、复制对接信息）→ 提取记录（成功逐条；被拒绝的访问合并一行可展开）。
  *  挂载时加载一次；凭证生成中通过 onBusyChange 通知外层锁住弹窗关闭。 */
-export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?: string; onBusyChange: (busy: boolean) => void }) {
+export function SasacIntegrationPanel({ companyId, profile = "SASAC", onBusyChange }: { companyId?: string; profile?: SasacProfile; onBusyChange: (busy: boolean) => void }) {
+  const shuili = profile === "SHUILI";
+  const [settings, setSettings] = useState<SasacShuiliSettings | null>(null);
+  const [draft, setDraft] = useState<{ groupName: string; groupCode: string; yesNoMode: "YN" | "CN" } | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [latest, setLatest] = useState<SasacLatest | null>(null);
@@ -34,14 +38,15 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
     setLoading(true);
     setError(null);
     try {
-      const [cfg, cred, st, ok, rejected, lat, hist] = await Promise.all([
+      const [cfg, cred, st, ok, rejected, lat, hist, sh] = await Promise.all([
         fetchSasacConfig(),
         fetchSasacCredential(),
         fetchSasacAccessStats(),
         fetchSasacAccessLogs("success"),
         fetchSasacAccessLogs("rejected", 50),
-        fetchSasacLatest(companyId).catch(() => null),
-        fetchSasacVersionHistory(10),
+        fetchSasacLatest(companyId, profile).catch(() => null),
+        fetchSasacVersionHistory(10, profile),
+        ...(profile === "SHUILI" ? [fetchShuiliSettings()] : [Promise.resolve(null)]),
       ]);
       setBaseUrl(cfg.baseUrl);
       setAppKey(cred?.appKey ?? null);
@@ -51,6 +56,10 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
       setRejectedLogs(rejected);
       setLatest(lat);
       setHistory(hist);
+      if (sh) {
+        setSettings(sh);
+        setDraft({ groupName: sh.groupName, groupCode: sh.groupCode, yesNoMode: sh.yesNoMode });
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
     } finally {
@@ -77,11 +86,24 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
 
   const copyIntegration = async () => {
     if (!appKey) return;
-    const ok = await copyToClipboard(buildIntegrationText({ baseUrl, appKey, appSecret: secret }));
+    const ok = await copyToClipboard(buildIntegrationText({ baseUrl, appKey, appSecret: secret, profile }));
     if (ok) toast.success("对接信息已复制");
     else toast.error("复制失败，请手动选择复制");
   };
 
+  const saveSettings = async () => {
+    if (!draft) return;
+    setSavingSettings(true);
+    try {
+      const saved = await saveShuiliSettings(draft);
+      setSettings(saved);
+      toast.success("设置已保存");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "保存失败");
+    } finally {
+      setSavingSettings(false);
+    }
+  };
   const rejectedTotal = stats?.rejectedCount ?? rejectedLogs.length;
 
   if (loading) {
@@ -97,6 +119,7 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
   return (
     <>
       <Stat label="当前版本" value={latest ? `v${latest.version} · ${formatPublishedAt(latest.publishedAt)} · ${SASAC_TRIGGER_LABEL[latest.trigger] ?? ""}` : "尚未发布"} />
+      {shuili && <Stat label="取数口径" value="extract?profile=SHUILI（与国资委共用接口与凭证）" />}
       <Stat label="最近提取" value={stats?.lastSuccess ? formatLastSuccess(stats.lastSuccess) : "尚无"} />
       <Stat
         label="累计提取"
@@ -121,6 +144,40 @@ export function SasacIntegrationPanel({ companyId, onBusyChange }: { companyId?:
         )}
         {appKey && credentialAt && <span className="text-[11px] text-[color:var(--muted-foreground)]">生成于 {formatPublishedAt(credentialAt)}</span>}
       </div>
+
+      {shuili && draft && (
+        <>
+          <div className="wb-section-rule my-3" />
+          <SectionTitle>水利厅设置</SectionTitle>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] text-[color:var(--muted-foreground)]">所属集团名称</span>
+              <input className="neu-input !h-8 text-xs" value={draft.groupName} onChange={(e) => setDraft({ ...draft, groupName: e.target.value })} />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] text-[color:var(--muted-foreground)]">所属集团编码</span>
+              <input className="neu-input !h-8 font-mono text-xs" value={draft.groupCode} onChange={(e) => setDraft({ ...draft, groupCode: e.target.value })} />
+            </label>
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] text-[color:var(--muted-foreground)]">是否类字段格式</span>
+              <div className="neu-segment" role="group" aria-label="是否类字段格式" data-count="2" data-index={draft.yesNoMode === "CN" ? "1" : "0"}>
+                <span className="neu-segment-thumb" aria-hidden="true" />
+                {(["YN", "CN"] as const).map((m) => (
+                  <button key={m} type="button" className="neu-segment-btn" aria-pressed={draft.yesNoMode === m} onClick={() => setDraft({ ...draft, yesNoMode: m })}>
+                    {m === "YN" ? "Y / N" : "是 / 否"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 flex justify-end">
+            <button type="button" onClick={() => void saveSettings()} disabled={savingSettings || !draft} className="neu-btn-soft !h-8 text-xs">
+              {savingSettings ? <Loader2 size={13} className="animate-spin" /> : null}
+              保存设置
+            </button>
+          </div>
+        </>
+      )}
 
       <div className="wb-section-rule my-3" />
       <SectionTitle>发布记录</SectionTitle>

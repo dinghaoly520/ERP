@@ -23,7 +23,7 @@ test("最近一次成功提取文案", () => {
 
 test("复制对接信息：含 / 不含 AppSecret 两种形态，首行标题", () => {
   const withSecret = buildIntegrationText({ baseUrl: "https://ssyc.scsfjt.com/api/sasac/open/v1", appKey: "k1", appSecret: "s1" });
-  assert.ok(withSecret.startsWith("【国资监管数据提取接口对接信息】\n接口地址：https://ssyc.scsfjt.com/api/sasac/open/v1\nAppKey：k1\nAppSecret：s1\n"));
+  assert.ok(withSecret.startsWith("【国资监管数据提取接口对接信息 · 国资委】\n接口地址：https://ssyc.scsfjt.com/api/sasac/open/v1\nAppKey：k1\nAppSecret：s1\n"));
   const noSecret = buildIntegrationText({ baseUrl: "/api/sasac/open/v1", appKey: "k1", appSecret: null });
   assert.ok(noSecret.includes("AppSecret：未在本次会话生成"));
   assert.ok(!noSecret.includes("AppSecret：s1"));
@@ -59,4 +59,12 @@ test("水利厅导出值：代码列查表、是否类按设置切 Y/N 或保留
   const [, cnBody] = buildShuiliSheetRows(def, [row], "CN");
   assert.equal(cnBody[12], "是");
   assert.equal(SHUILI_TABLE_DEFS.map((d) => d.fields.length).join(","), "15,15,10");
+});
+
+test("复制对接信息（水利厅）：标题带口径、接口地址注明 ?profile=SHUILI", () => {
+  const t = buildIntegrationText({ baseUrl: "/api/sasac/open/v1", appKey: "k", appSecret: null, profile: "SHUILI" });
+  assert.ok(t.startsWith("【国资监管数据提取接口对接信息 · 水利厅】"));
+  assert.ok(t.includes("接口地址：/api/sasac/open/v1（水利厅数据：/extract?profile=SHUILI，versions 同）"));
+  const c = buildIntegrationText({ baseUrl: "/api/sasac/open/v1", appKey: "k", appSecret: null });
+  assert.ok(c.startsWith("【国资监管数据提取接口对接信息 · 国资委】"));
 });

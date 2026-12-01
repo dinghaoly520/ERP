@@ -3,16 +3,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Loader2, Network, PencilLine, Search, Send, Settings2,
+  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Loader2, Network, PencilLine, Search, Send,
 } from "lucide-react";
 import { Modal } from "@/components/workbench";
 import { SasacPublishDialog } from "@/components/procurements/sasac-publish-dialog";
 import { Cell, SelectCell, YesNoCell } from "@/components/procurements/sasac-cells";
 import { type SasacProjectRow, type SasacSupplierRow } from "@/lib/api/procurements";
-import {
-  fetchSasacExtract, fetchShuiliSettings, saveShuiliSettings,
-  type SasacShuiliExtract, type SasacShuiliSettings,
-} from "@/lib/api/sasac";
+import { fetchSasacExtract, fetchShuiliSettings, type SasacShuiliExtract, type SasacShuiliSettings } from "@/lib/api/sasac";
 import { SHUILI_TABLE_DEFS, type SasacProfile, type ShuiliTableKey } from "@/lib/sasac-publish";
 import { ShuiliTable } from "@/components/procurements/sasac-shuili-table";
 import { exportShuiliWorkbook } from "@/lib/sasac-shuili-export";
@@ -109,8 +106,8 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
   const [profile, setProfile] = useState<SasacProfile>("SASAC");
   const [tab, setTab] = useState<TabKey>("projects");
   const [shuili, setShuili] = useState<SasacShuiliExtract | null>(null);
+  /** 水利厅设置只读缓存（导出 Excel 用是否格式）；维护入口在「发送监管平台 → 对接信息」页签 */
   const [shuiliSettings, setShuiliSettings] = useState<SasacShuiliSettings | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [projects, setProjects] = useState<SasacProjectRow[]>([]);
   const [suppliers, setSuppliers] = useState<SasacSupplierRow[]>([]);
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
@@ -423,12 +420,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
               ))}
             </div>
             <div className="flex items-center gap-2">
-              {profile === "SHUILI" && (
-                <button type="button" onClick={() => setSettingsOpen(true)} className="neu-btn-soft !h-9 gap-1.5 text-xs">
-                  <Settings2 size={14} strokeWidth={1.9} className="text-[var(--accent)]" />
-                  设置
-                </button>
-              )}
               <button type="button" onClick={exportExcel} className="neu-btn-primary !h-9 gap-1.5 text-xs">
                 <FileSpreadsheet size={14} strokeWidth={1.9} />
                 导出 Excel
@@ -632,9 +623,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
         </>
       )}
       {sheetOpen && <IndicatorSheetModal onClose={() => setSheetOpen(false)} />}
-      {settingsOpen && (
-        <ShuiliSettingsModal settings={shuiliSettings} onClose={() => setSettingsOpen(false)} onSaved={async (s) => { setShuiliSettings(s); setSettingsOpen(false); await load(); }} />
-      )}
       {publishScope && (
         <SasacPublishDialog
           open
@@ -709,76 +697,6 @@ function IndicatorSheetModal({ onClose }: { onClose: () => void }) {
             </tbody>
           </table>
         </div>
-      </div>
-    </Modal>
-  );
-}
-
-/** 水利厅设置（2026-12-01）：所属集团名称 / 编码（27 位项目编号取编码后 10 位）、是否类字段导出形态 */
-function ShuiliSettingsModal({ settings, onClose, onSaved }: {
-  settings: SasacShuiliSettings | null;
-  onClose: () => void;
-  onSaved: (s: SasacShuiliSettings) => Promise<void>;
-}) {
-  const [groupName, setGroupName] = useState(settings?.groupName ?? "");
-  const [groupCode, setGroupCode] = useState(settings?.groupCode ?? "");
-  const [yesNoMode, setYesNoMode] = useState<"YN" | "CN">(settings?.yesNoMode ?? "YN");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const inputCls = "neu-input !h-9 w-full text-sm";
-
-  const save = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const s = await saveShuiliSettings({ groupName, groupCode, yesNoMode });
-      await onSaved(s);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      size="sm"
-      icon={<Settings2 size={14} />}
-      title={<span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">水利厅设置</span>}
-      footer={
-        <>
-          <button type="button" onClick={onClose} disabled={saving} className="neu-btn-soft">取消</button>
-          <button type="button" onClick={() => void save()} disabled={saving} className="neu-btn-primary !h-[38px]">
-            {saving ? <Loader2 size={14} className="animate-spin" /> : null}
-            保存
-          </button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">所属集团名称</span>
-          <input className={inputCls} value={groupName} onChange={(e) => setGroupName(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">所属集团编码</span>
-          <input className={`${inputCls} font-mono`} value={groupCode} onChange={(e) => setGroupCode(e.target.value)} />
-        </label>
-        <div className="flex flex-col gap-1">
-          <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">是否类字段格式</span>
-          {/* 二选一用分段控件，不在输入框里嵌下拉（2026-12-01 用户指正） */}
-          <div className="neu-segment" role="group" aria-label="是否类字段格式" data-count="2" data-index={yesNoMode === "CN" ? "1" : "0"}>
-            <span className="neu-segment-thumb" aria-hidden="true" />
-            {(["YN", "CN"] as const).map((m) => (
-              <button key={m} type="button" className="neu-segment-btn" aria-pressed={yesNoMode === m} onClick={() => setYesNoMode(m)}>
-                {m === "YN" ? "Y / N" : "是 / 否"}
-              </button>
-            ))}
-          </div>
-        </div>
-        {error && <div className="rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>}
       </div>
     </Modal>
   );

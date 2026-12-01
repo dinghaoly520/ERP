@@ -155,6 +155,33 @@ describe('国资监管数据提取接口 (e2e)', () => {
     expect(none.body.code).toBe('SASAC_NOT_PUBLISHED');
   });
 
+  it('水利厅口径：发布三张表 → 带 ?profile=SHUILI 签名提取（代码化报送值）；与国资委版本序列互不影响', async () => {
+    const shuiliProject = { id: 'sp1', groupName: '集团', groupCode: '91510000MA68PD9A66', name: '水利厅项目', projectCode: 'MA68PD9A662068004920M020001', purchaserName: '单位', purchaserCode: '915101002068004920', contact: '张三', purchaserPhone: '13800000000', budgetAmount: 1, category: '货物', method: '询比采购', publishForm: '公开', isExternal: '是', centralized: '否', dataDate: '2026-12-31' };
+    const shuiliProcess = { id: 'sq1', projectCode: 'MA68PD9A662068004920M020001', phase: '已开标', phaseTime: '2026-12-01', unclosed: '否', procurementDate: '2026-11-01', salePeriodOk: '是', publicityPeriodOk: '', awardAmount: null, awardDate: null, wonSupplierCodes: '', bidSupplierCodes: '', contractCode: '', dataDate: '2026-12-31' };
+    const check = await request(app.getHttpServer()).post('/api/sasac/publish/check').set('Cookie', cookie).set('X-Portal', 'web')
+      .send({ profile: 'SHUILI', companyId: SCOPE, projects: [], suppliers: [], orgTree: [], shuiliProjects: [shuiliProject], shuiliProcess: [shuiliProcess], shuiliSuppliers: [] });
+    expect(check.status).toBe(201);
+    expect(check.body).toMatchObject({ incompleteCount: 0, counts: { shuiliProjects: 1, shuiliProcess: 1, shuiliSuppliers: 0 } });
+    const pub = await request(app.getHttpServer()).post('/api/sasac/publish').set('Cookie', cookie).set('X-Portal', 'web')
+      .send({ profile: 'SHUILI', companyId: SCOPE, projects: [], suppliers: [], orgTree: [], shuiliProjects: [shuiliProject], shuiliProcess: [shuiliProcess], shuiliSuppliers: [] });
+    expect(pub.status).toBe(201);
+    expect(pub.body).toMatchObject({ version: 1 }); // 水利厅版本序列独立：国资委已是 v2，这里仍从 v1 起
+
+    const path = '/api/sasac/open/v1/extract';
+    const r = await request(app.getHttpServer()).get(path).query({ companyId: SCOPE, profile: 'SHUILI' }).set(signed(path));
+    expect(r.status).toBe(200);
+    expect(r.body.version).toBe(1);
+    expect(r.body.shuiliProjects[0]).toMatchObject({ category: 'M02', method: 'M03', publishForm: 'M01', isExternal: 'Y', centralized: 'N' });
+    expect(r.body.shuiliProcess[0]).toMatchObject({ phase: '6', unclosed: 'N' });
+    expect(r.body).not.toHaveProperty('projects');
+    // 不带 profile 仍是国资委口径（v2），两边互不串
+    const sasac = await request(app.getHttpServer()).get(path).query({ companyId: SCOPE }).set(signed(path));
+    expect(sasac.body.version).toBe(2);
+    expect(sasac.body).toHaveProperty('projects');
+    const list = await request(app.getHttpServer()).get('/api/sasac/open/v1/versions').query({ companyId: SCOPE, profile: 'SHUILI' }).set(signed('/api/sasac/open/v1/versions'));
+    expect(list.body.versions.map((v: { version: number }) => v.version)).toEqual([1]);
+  });
+
   it('提取记录含本次成功与失败请求', async () => {
     const r = await request(app.getHttpServer()).get('/api/sasac/access-logs').set('Cookie', cookie).set('X-Portal', 'web');
     expect(r.status).toBe(200);

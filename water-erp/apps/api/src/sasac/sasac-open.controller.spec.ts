@@ -43,7 +43,7 @@ describe('SasacOpenController', () => {
 
   it('byVersion：格式合法但查无此版 → 404 SASAC_VERSION_NOT_FOUND + 404 访问日志', async () => {
     await expect(ctl.byVersion(fakeReq(`${BASE}/versions/7`), '7', 'co-1')).rejects.toMatchObject(VERSION_NOT_FOUND);
-    expect(sasac.getSnapshot).toHaveBeenCalledWith('co-1', 7);
+    expect(sasac.getSnapshot).toHaveBeenCalledWith('co-1', 7, 'SASAC');
     expect(sasac.recordAccess).toHaveBeenCalledTimes(1);
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({ path: `${BASE}/versions/7`, statusCode: 404 });
   });
@@ -53,7 +53,7 @@ describe('SasacOpenController', () => {
     const r = await ctl.byVersion(fakeReq(`${BASE}/versions/7`), '7', undefined);
     expect(r).toEqual(SNAP);
     expect(Object.keys(r).sort()).toEqual(['orgTree', 'projects', 'publishedAt', 'suppliers', 'version']);
-    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, 7);
+    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, 7, 'SASAC');
     expect(sasac.recordAccess).toHaveBeenCalledTimes(1);
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({
       appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/versions/7`, version: 7, rowCount: 4, statusCode: 200, durationMs: expect.any(Number),
@@ -64,7 +64,7 @@ describe('SasacOpenController', () => {
     await expect(ctl.extract(fakeReq(`${BASE}/extract`), undefined)).rejects.toMatchObject({
       status: 404, response: expect.objectContaining({ code: 'SASAC_NOT_PUBLISHED' }),
     });
-    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, undefined);
+    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, undefined, 'SASAC');
     expect(sasac.recordAccess).toHaveBeenCalledTimes(1);
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({ appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/extract`, statusCode: 404 });
   });
@@ -73,7 +73,7 @@ describe('SasacOpenController', () => {
     sasac.listVersions.mockResolvedValue({ versions: [{ version: 3, publishedAt: 'x', counts: {} }, { version: 2, publishedAt: 'y', counts: {} }] });
     const r = await ctl.versions(fakeReq(`${BASE}/versions`), 'co-1');
     expect(r.versions).toHaveLength(2);
-    expect(sasac.listVersions).toHaveBeenCalledWith('co-1');
+    expect(sasac.listVersions).toHaveBeenCalledWith('co-1', 'SASAC');
     expect(sasac.recordAccess).toHaveBeenCalledTimes(1);
     expect(sasac.recordAccess.mock.calls[0][0]).toMatchObject({
       appKey: 'k1', ip: '10.0.0.1', path: `${BASE}/versions`, version: 3, rowCount: 2, statusCode: 200, durationMs: expect.any(Number),
@@ -86,10 +86,28 @@ describe('SasacOpenController', () => {
     await ctl.versions(fakeReq(`${BASE}/versions`), ['co-a', 'co-b']);
     await ctl.byVersion(fakeReq(`${BASE}/versions/7`), '7', ['co-a', 'co-b']);
     expect(sasac.getSnapshot.mock.calls.map((c) => c[0])).toEqual(['co-a', 'co-a']);
-    expect(sasac.listVersions).toHaveBeenCalledWith('co-a');
+    expect(sasac.listVersions).toHaveBeenCalledWith('co-a', 'SASAC');
     // 单值 / 缺省不受影响
     await ctl.extract(fakeReq(`${BASE}/extract`), 'co-1');
     await ctl.extract(fakeReq(`${BASE}/extract`), undefined);
     expect(sasac.getSnapshot.mock.calls.slice(2).map((c) => c[0])).toEqual(['co-1', undefined]);
+  });
+
+  it('profile=SHUILI：按水利厅口径取数（三张表），访问日志路径带 ?profile=SHUILI；缺省/非法 profile 按 SASAC', async () => {
+    sasac.getSnapshot.mockResolvedValue({ version: 2, publishedAt: '2026-12-01T14:00:00+08:00', shuiliProjects: [{ name: 'A' }], shuiliProcess: [{ name: 'A' }, { name: 'B' }], shuiliSuppliers: [{ name: 'S' }] });
+    const r = await ctl.extract(fakeReq(`${BASE}/extract`), undefined, 'SHUILI');
+    expect(r).toMatchObject({ version: 2, shuiliProjects: [{ name: 'A' }] });
+    expect(sasac.getSnapshot).toHaveBeenCalledWith(undefined, undefined, 'SHUILI');
+    expect(sasac.recordAccess).toHaveBeenCalledWith(expect.objectContaining({ path: `${BASE}/extract?profile=SHUILI`, rowCount: 4, statusCode: 200 }));
+
+    await ctl.extract(fakeReq(`${BASE}/extract`), undefined, undefined);
+    expect(sasac.getSnapshot).toHaveBeenLastCalledWith(undefined, undefined, 'SASAC');
+    await ctl.extract(fakeReq(`${BASE}/extract`), undefined, 'bogus');
+    expect(sasac.getSnapshot).toHaveBeenLastCalledWith(undefined, undefined, 'SASAC');
+    await ctl.versions(fakeReq(`${BASE}/versions`), undefined, ['SHUILI', 'SASAC']);
+    expect(sasac.listVersions).toHaveBeenCalledWith(undefined, 'SHUILI');
+    sasac.getSnapshot.mockResolvedValue({ version: 5, publishedAt: '2026-12-01T14:00:00+08:00', shuiliProjects: [], shuiliProcess: [], shuiliSuppliers: [] });
+    await ctl.byVersion(fakeReq(`${BASE}/versions/5`), '5', undefined, 'SHUILI');
+    expect(sasac.getSnapshot).toHaveBeenLastCalledWith(undefined, 5, 'SHUILI');
   });
 });

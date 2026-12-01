@@ -175,7 +175,18 @@ describe('SasacService 发布', () => {
     expect(prisma.sasacPublishedSnapshot.aggregate).toHaveBeenCalledWith({ where: { profile: 'SHUILI', scopeKey: SASAC_ALL_SCOPE }, _max: { version: true } });
   });
 
-  it('latest / versionHistory / listVersions：按 profile 过滤（对外接口口径恒 SASAC）', async () => {
+  it('getSnapshot / listVersions（SHUILI）：对外读取 payload 三张表；版本列表按 profile', async () => {
+    prisma.sasacPublishedSnapshot.findFirst.mockResolvedValue({ version: 3, publishedAt: new Date('2026-12-01T06:00:00Z'), projects: [], suppliers: [], orgTree: [], payload: { shuiliProjects: [{ name: 'A' }], shuiliProcess: [], shuiliSuppliers: [{ name: 'S' }] } });
+    expect(await service.getSnapshot(undefined, undefined, 'SHUILI')).toEqual({
+      version: 3, publishedAt: '2026-12-01T14:00:00+08:00', shuiliProjects: [{ name: 'A' }], shuiliProcess: [], shuiliSuppliers: [{ name: 'S' }],
+    });
+    expect(prisma.sasacPublishedSnapshot.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { profile: 'SHUILI', scopeKey: SASAC_ALL_SCOPE } }));
+    prisma.sasacPublishedSnapshot.findMany.mockResolvedValue([]);
+    await service.listVersions(undefined, 'SHUILI');
+    expect(prisma.sasacPublishedSnapshot.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { profile: 'SHUILI', scopeKey: SASAC_ALL_SCOPE } }));
+  });
+
+  it('latest / versionHistory / listVersions：按 profile 过滤（listVersions 缺省 SASAC）', async () => {
     prisma.sasacPublishedSnapshot.findFirst.mockResolvedValue(null);
     await service.latest(undefined, 'SHUILI');
     expect(prisma.sasacPublishedSnapshot.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { profile: 'SHUILI', scopeKey: SASAC_ALL_SCOPE } }));
