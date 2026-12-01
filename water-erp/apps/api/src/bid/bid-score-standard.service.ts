@@ -94,7 +94,14 @@ export class BidScoreStandardService {
       // 修改作废已发布状态（开标前可改，需重新发布）
       await tx.bidProject.update({ where: { id: projectId }, data: { scoreStandardPublishedAt: null } });
       const item = await tx.bidScoreItem.create({
-        data: { projectId, category: dto.category, name: dto.name, maxScore: dto.maxScore },
+        data: {
+          projectId,
+          category: dto.category,
+          name: dto.name,
+          maxScore: dto.maxScore,
+          ...(dto.scoringCriteria !== undefined && dto.scoringCriteria !== '' && { scoringCriteria: dto.scoringCriteria }),
+          ...(dto.evidenceHint !== undefined && dto.evidenceHint !== '' && { evidenceHint: dto.evidenceHint }),
+        },
         // 返回体含 points（与 listScoreItems 同序）——前端编辑后直接以响应替换 state，
         // 缺关系会令行内「N 个得分点」与校验预检失真（2026-09-28 修）
         include: { points: { orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }] } },
@@ -129,6 +136,8 @@ export class BidScoreStandardService {
     if (dto.category !== undefined && dto.category !== existing.category) diffs.push(`category ${existing.category}→${dto.category}`);
     if (dto.name !== undefined && dto.name !== existing.name) diffs.push(`name ${existing.name}→${dto.name}`);
     if (dto.maxScore !== undefined && Number(dto.maxScore) !== Number(existing.maxScore)) diffs.push(`maxScore ${existing.maxScore}→${dto.maxScore}`);
+    if (dto.scoringCriteria !== undefined && dto.scoringCriteria !== (existing.scoringCriteria ?? '')) diffs.push('scoringCriteria 已更新');
+    if (dto.evidenceHint !== undefined && dto.evidenceHint !== (existing.evidenceHint ?? '')) diffs.push('evidenceHint 已更新');
 
     return this.prisma.$transaction(async (tx) => {
       await this.reassertScoreItemsEditableInTx(tx, projectId); // P1-17：事务内复查
@@ -140,6 +149,8 @@ export class BidScoreStandardService {
           ...(dto.category !== undefined && { category: dto.category }),
           ...(dto.name !== undefined && { name: dto.name }),
           ...(dto.maxScore !== undefined && { maxScore: dto.maxScore }),
+          ...(dto.scoringCriteria !== undefined && dto.scoringCriteria !== '' && { scoringCriteria: dto.scoringCriteria }),
+          ...(dto.evidenceHint !== undefined && dto.evidenceHint !== '' && { evidenceHint: dto.evidenceHint }),
         },
         // 返回体含 points（与 listScoreItems 同序）——updateScoreItem 不动 points，
         // 前端以响应替换 state 时须带回存量关系，否则「N 个得分点」行内计数与
