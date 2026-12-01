@@ -22,7 +22,9 @@ fail() {
 }
 # expect <用例名> <期望退出码；不判退出码写 -> [报告里应出现的原文]：不给原文时，要求报告里没有任何规则标签
 expect() {
-  local name="$1" want="$2" needle="${3:-}"
+  # 先声明再赋值：macOS 自带 bash 3.2 的 local 带值声明会把中文参数拆坏（2026-12-01 本机跑自测实录）
+  local name want needle
+  name="$1"; want="$2"; needle="${3:-}"
   if [[ "$want" != '-' && "$CODE" != "$want" ]]; then fail "$name：退出码 $CODE，期望 $want"; return; fi
   if [[ -n "$needle" ]]; then
     if ! grep -qF -- "$needle" <<< "$OUT"; then fail "$name：报告里没有「$needle」"; return; fi
@@ -38,7 +40,8 @@ has_not() {
 }
 # assert <用例名> <命令…>：直接断言文件内容
 assert() {
-  local name="$1"; shift
+  local name
+  name="$1"; shift
   if "$@"; then PASS=$((PASS + 1)); echo "  PASS $name"
   else echo "  FAIL $name：$*"; FAIL=$((FAIL + 1)); fi
 }

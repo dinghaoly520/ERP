@@ -95,7 +95,7 @@ S2	apps/web/src/components/expert/expert-entry-dialog.tsx	const msg = err?.messa
 S2	apps/web/src/components/projects/announcement-publish-wizard.tsx	toast.error(`公告文件上传到阶段失败：${(e as Error).message}`);
 S2	apps/web/src/components/projects/announcement-publish-wizard.tsx	toast.error(`附件上传失败：${item.file.name} ${(e as Error).message}`);
 S2	apps/web/src/components/projects/project-detail-panel.tsx	toast.error(`公告已发布，但变更登记失败：${err.message}（请在记录中重试登记）`);
-S2	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	toast.error(r.reason instanceof Error ? r.reason.message : '部分得分点导入失败');
+S2	apps/web/src/components/projects/score-standard/use-score-standard.ts	toast.error(r.reason instanceof Error ? r.reason.message : '部分得分点导入失败');
 S2	apps/web/src/lib/api/auth.ts	const message = error.message.trim();
 S2	apps/web/src/lib/notice/schedule.ts	? { message: e.message, code: typeof e.code === 'string' ? e.code : null, at: typeof e.at === 'string' ? e.at : '' }
 S3	apps/bid-portal/src/components/opening-hall.tsx	<span className="ml-1 inline-flex items-center" title="唱标值来自加密承诺，自动公布">
