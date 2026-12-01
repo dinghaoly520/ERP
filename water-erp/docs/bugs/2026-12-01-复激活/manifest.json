@@ -1,0 +1,29 @@
+{
+  "batch": "2026-12-01-复激活",
+  "exportedAt": "2026-12-01",
+  "baselineCommit": "40b6da92c",
+  "originMainCommit": "ca2242b3a",
+  "behindOriginMain": 70,
+  "files": {
+    "bug136_235.jpg": {
+      "md5": "c63cf545712014230dc597668e17a3e8",
+      "size": 56515
+    },
+    "bug136_288.png": {
+      "md5": "eb667afc386209cf9413fcb6c55a0836",
+      "size": 1229916
+    },
+    "bug136_289.png": {
+      "md5": "a947797abb97a1013b14060be0ea1932",
+      "size": 2690032
+    },
+    "bug81_144.png": {
+      "md5": "905439f85b966367c78c9b0fdcbec74a",
+      "size": 1013869
+    },
+    "bug81_290.png": {
+      "md5": "21db083f5fc46524b5dfdcefa2cdf65c",
+      "size": 1311031
+    }
+  }
+}
