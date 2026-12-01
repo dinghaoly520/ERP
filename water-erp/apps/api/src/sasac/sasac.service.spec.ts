@@ -19,7 +19,7 @@ describe('SasacService 发布', () => {
   const prisma = {
     sasacPublishedSnapshot: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
     sasacOpenCredential: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), deleteMany: jest.fn(), update: jest.fn() },
-    sasacOpenAccessLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn(), deleteMany: jest.fn() },
+    sasacOpenAccessLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn(), findFirst: jest.fn(), count: jest.fn(), deleteMany: jest.fn() },
     user: { findUnique: jest.fn() },
   };
   beforeEach(async () => {
@@ -156,6 +156,35 @@ describe('SasacService 发布', () => {
     expect(warn).toHaveBeenCalledWith('国资监管访问日志写入失败: db down');
   });
 
+  it('accessLogs：status 过滤映射到 statusCode（success=200 / rejected=401,403 / missed=404）；读取时 ip 去 ::ffff: 前缀', async () => {
+    prisma.sasacOpenAccessLog.findMany.mockResolvedValue([
+      { at: 0, ip: '::ffff:127.0.0.1', method: 'GET', path: '/api/sasac/open/v1/extract', version: 2, rowCount: 7, statusCode: 200, durationMs: 3, createdAt: new Date('2026-12-01T06:20:00Z') },
+    ]);
+    await service.accessLogs(20, 'success');
+    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { statusCode: 200 }, orderBy: { createdAt: 'desc' }, take: 20 });
+    await service.accessLogs(50, 'rejected');
+    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { statusCode: { in: [401, 403] } }, orderBy: { createdAt: 'desc' }, take: 50 });
+    await service.accessLogs(10, 'missed');
+    expect(prisma.sasacOpenAccessLog.findMany).toHaveBeenLastCalledWith({ where: { statusCode: 404 }, orderBy: { createdAt: 'desc' }, take: 10 });
+    expect((await service.accessLogs(20, 'success'))[0].ip).toBe('127.0.0.1');
+  });
+
+  it('recordAccess：ip 的 IPv4 映射前缀入库前去掉', async () => {
+    await service.recordAccess({ appKey: 'k', ip: '::ffff:10.0.0.9', method: 'GET', path: '/api/sasac/open/v1/extract', statusCode: 401, durationMs: 1 });
+    expect(prisma.sasacOpenAccessLog.create.mock.calls[0][0].data.ip).toBe('10.0.0.9');
+  });
+
+  it('accessStats：三类计数 + 最近一次成功（无成功 → null）', async () => {
+    prisma.sasacOpenAccessLog.count.mockImplementation(async ({ where }: any) => (where.statusCode === 200 ? 4 : where.statusCode === 404 ? 1 : 9));
+    prisma.sasacOpenAccessLog.findFirst.mockResolvedValue({ createdAt: new Date('2026-12-01T06:20:00Z'), version: 2, rowCount: 687, ip: '::ffff:10.0.0.9' });
+    expect(await service.accessStats()).toEqual({
+      successCount: 4, rejectedCount: 9, missedCount: 1,
+      lastSuccess: { at: '2026-12-01T14:20:00+08:00', version: 2, rowCount: 687, ip: '10.0.0.9' },
+    });
+    prisma.sasacOpenAccessLog.findFirst.mockResolvedValue(null);
+    expect((await service.accessStats()).lastSuccess).toBeNull();
+  });
+
   it('recordAccess：appKey 截 64 字符、path 截 256 字符（请求方可控值不无限长入库），其余字段原样', async () => {
     await service.recordAccess({ appKey: 'k'.repeat(100), ip: '10.0.0.1', method: 'GET', path: '/p'.repeat(200), version: 3, rowCount: 7, statusCode: 200, durationMs: 5 });
     const data = prisma.sasacOpenAccessLog.create.mock.calls[0][0].data;
@@ -195,7 +224,7 @@ describe('SasacService 凭证', () => {
   const prisma = {
     sasacPublishedSnapshot: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
     sasacOpenCredential: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), deleteMany: jest.fn(), update: jest.fn() },
-    sasacOpenAccessLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn(), deleteMany: jest.fn() },
+    sasacOpenAccessLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn(), findFirst: jest.fn(), count: jest.fn(), deleteMany: jest.fn() },
     user: { findUnique: jest.fn() },
   };
   // Jest 不加载 .env：凭证用例会调 sealPii/openPii，仅在本 describe 内提供 FIELD_ENC_SECRET（避免 dev 回退钥 console.warn 污染输出），结束后还原

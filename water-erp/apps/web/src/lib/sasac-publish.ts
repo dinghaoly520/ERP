@@ -43,3 +43,23 @@ export function formatPublishedAt(iso: string): string {
   const m = iso.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
   return m ? `${m[1]} ${m[2]}` : iso;
 }
+
+/** 最近一次成功提取：「12-01 14:20 · v1 · 687 行」 */
+export function formatLastSuccess(s: { at: string; version: number | null; rowCount: number | null }): string {
+  const parts = [formatPublishedChip(s.at)];
+  if (s.version !== null) parts.push(`v${s.version}`);
+  if (s.rowCount !== null) parts.push(`${s.rowCount} 行`);
+  return parts.join(" · ");
+}
+
+/** 「复制对接信息」文本：直接发给监管平台对接人员的一段话；AppSecret 只在本次会话生成过才有 */
+export function buildIntegrationText(o: { baseUrl: string; appKey: string; appSecret: string | null }): string {
+  return [
+    "【国资监管数据提取接口对接信息】",
+    `接口地址：${o.baseUrl}`,
+    `AppKey：${o.appKey}`,
+    o.appSecret ? `AppSecret：${o.appSecret}` : "AppSecret：未在本次会话生成，如需提供给对方请先重置凭证",
+    "鉴权方式：请求头 X-App-Key、X-Timestamp（毫秒时间戳）、X-Sign（HMAC-SHA256 签名）",
+    "字段与签名算法详见《国资监管数据提取接口说明 V1.0》",
+  ].join("\n");
+}

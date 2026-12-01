@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 // @ts-expect-error Node 原生 --test 的 ESM 解析需要显式 .ts 扩展；tsc（bundler 分辨）不接受——压此行（须单行 import：指令只作用于下一行）
-import { formatIncompleteReason, formatReasonCounts, formatPublishedAt, formatPublishedChip, SASAC_TABLE_LABEL } from "./sasac-publish.ts";
+import { buildIntegrationText, formatIncompleteReason, formatLastSuccess, formatReasonCounts, formatPublishedAt, formatPublishedChip, SASAC_TABLE_LABEL } from "./sasac-publish.ts";
 
 test("未完备原因文案", () => {
   assert.equal(formatIncompleteReason("empty"), "未填写");
@@ -14,6 +14,19 @@ test("原因分计文案：单原因 / 多原因用 · 连接 / 空数组", () =
   assert.equal(formatReasonCounts([{ reason: "empty", count: 173 }]), "未填写 173 条");
   assert.equal(formatReasonCounts([{ reason: "empty", count: 170 }, { reason: "type", count: 3 }]), "未填写 170 条 · 格式不符 3 条");
   assert.equal(formatReasonCounts([]), "");
+});
+
+test("最近一次成功提取文案", () => {
+  assert.equal(formatLastSuccess({ at: "2026-12-01T14:20:00+08:00", version: 1, rowCount: 687 }), "12-01 14:20 · v1 · 687 行");
+  assert.equal(formatLastSuccess({ at: "2026-12-01T14:20:00+08:00", version: null, rowCount: null }), "12-01 14:20");
+});
+
+test("复制对接信息：含 / 不含 AppSecret 两种形态，首行标题", () => {
+  const withSecret = buildIntegrationText({ baseUrl: "https://ssyc.scsfjt.com/api/sasac/open/v1", appKey: "k1", appSecret: "s1" });
+  assert.ok(withSecret.startsWith("【国资监管数据提取接口对接信息】\n接口地址：https://ssyc.scsfjt.com/api/sasac/open/v1\nAppKey：k1\nAppSecret：s1\n"));
+  const noSecret = buildIntegrationText({ baseUrl: "/api/sasac/open/v1", appKey: "k1", appSecret: null });
+  assert.ok(noSecret.includes("AppSecret：未在本次会话生成"));
+  assert.ok(!noSecret.includes("AppSecret：s1"));
 });
 
 test("分区名", () => {

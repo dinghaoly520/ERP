@@ -18,6 +18,18 @@ const ACCESS_LOG_APPKEY_MAX = 64; // 访问日志 appKey / path 截断上限—�
 const ACCESS_LOG_PATH_MAX = 256;
 const DEFAULT_BASE_URL = '/api/sasac/open/v1';
 
+export type SasacAccessStatus = 'success' | 'rejected' | 'missed';
+const ACCESS_STATUS_WHERE: Record<SasacAccessStatus, Prisma.SasacOpenAccessLogWhereInput> = {
+  success: { statusCode: 200 },
+  rejected: { statusCode: { in: [401, 403] } },
+  missed: { statusCode: 404 },
+};
+
+/** IPv4 映射地址（::ffff:1.2.3.4，Node 监听双栈时的回环/内网来源）→ 纯 IPv4，便于阅读 */
+export function normalizeIp(ip: string | null | undefined): string | null {
+  return ip ? ip.replace(/^::ffff:/i, '') : null;
+}
+
 export interface SasacPublishInput {
   companyId?: string;
   projects: object[];
@@ -194,24 +206,53 @@ export class SasacService {
 
   // ── 访问日志 ──
 
-  /** 对外接口访问留痕（失败不抛——日志尽力而为）；appKey / path 为请求方可控值，截断后入库 */
+  /** 对外接口访问留痕（失败不抛——日志尽力而为）；appKey / path 为请求方可控值，截断后入库；
+   *  ip 去掉 IPv4 映射前缀（::ffff:1.2.3.4 → 1.2.3.4），对接面板直接可读 */
   async recordAccess(log: { appKey: string; ip?: string; method: string; path: string; version?: number; rowCount?: number; statusCode: number; durationMs: number }): Promise<void> {
     try {
       await this.prisma.sasacOpenAccessLog.create({
-        data: { ...log, appKey: log.appKey.slice(0, ACCESS_LOG_APPKEY_MAX), path: log.path.slice(0, ACCESS_LOG_PATH_MAX) },
+        data: {
+          ...log,
+          ip: normalizeIp(log.ip),
+          appKey: log.appKey.slice(0, ACCESS_LOG_APPKEY_MAX),
+          path: log.path.slice(0, ACCESS_LOG_PATH_MAX),
+        },
       });
     } catch (e) {
       this.logger.warn(`国资监管访问日志写入失败: ${(e as Error).message}`);
     }
   }
 
-  async accessLogs(limit = 20) {
+  /** 访问结果分类（对接面板口径）：success=取到数据；rejected=鉴权被拒（401/403）；missed=请求合法但无数据可取（404） */
+  async accessLogs(limit = 20, status?: SasacAccessStatus) {
     const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), 100);
-    const rows = await this.prisma.sasacOpenAccessLog.findMany({ orderBy: { createdAt: 'desc' }, take });
+    const rows = await this.prisma.sasacOpenAccessLog.findMany({
+      ...(status ? { where: ACCESS_STATUS_WHERE[status] } : {}),
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
     return rows.map((r) => ({
-      at: toBeijingIso(r.createdAt), ip: r.ip, method: r.method, path: r.path,
+      at: toBeijingIso(r.createdAt), ip: normalizeIp(r.ip), method: r.method, path: r.path,
       version: r.version, rowCount: r.rowCount, statusCode: r.statusCode, durationMs: r.durationMs,
     }));
+  }
+
+  /** 对接面板顶部统计：三类计数 + 最近一次成功提取 */
+  async accessStats() {
+    const [successCount, rejectedCount, missedCount, last] = await Promise.all([
+      this.prisma.sasacOpenAccessLog.count({ where: ACCESS_STATUS_WHERE.success }),
+      this.prisma.sasacOpenAccessLog.count({ where: ACCESS_STATUS_WHERE.rejected }),
+      this.prisma.sasacOpenAccessLog.count({ where: ACCESS_STATUS_WHERE.missed }),
+      this.prisma.sasacOpenAccessLog.findFirst({ where: ACCESS_STATUS_WHERE.success, orderBy: { createdAt: 'desc' } }),
+    ]);
+    return {
+      successCount,
+      rejectedCount,
+      missedCount,
+      lastSuccess: last
+        ? { at: toBeijingIso(last.createdAt), version: last.version, rowCount: last.rowCount, ip: normalizeIp(last.ip) }
+        : null,
+    };
   }
 
   /** 每日清理 180 天前访问日志（失败不抛——cron 容错，但 warn 留痕不吞错） */

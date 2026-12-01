@@ -2,7 +2,7 @@ import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import { SasacService } from './sasac.service';
+import { SasacService, type SasacAccessStatus } from './sasac.service';
 import { SasacPublishConfirmDto, SasacPublishDto } from './dto/sasac.dto';
 
 /** 同名查询参数出现多次时 Express 解析为数组（?companyId=a&companyId=b）——只取首个，避免下游 .trim() 撞数组 500 */
@@ -45,8 +45,18 @@ export class SasacPublishController {
   }
 
   @Get('access-logs')
-  accessLogs(@Query('limit') limit?: string | string[]) {
+  accessLogs(@Query('limit') limit?: string | string[], @Query('status') status?: string | string[]) {
     const l = first(limit);
-    return this.sasac.accessLogs(l ? Number(l) : 20);
+    const s = first(status);
+    return this.sasac.accessLogs(l ? Number(l) : 20, isAccessStatus(s) ? s : undefined);
+  }
+
+  /** 对接面板统计（成功 / 被拒绝 / 未取到 计数 + 最近一次成功） */
+  @Get('access-stats')
+  accessStats() {
+    return this.sasac.accessStats();
   }
 }
+
+const ACCESS_STATUSES: ReadonlySet<string> = new Set<SasacAccessStatus>(['success', 'rejected', 'missed']);
+const isAccessStatus = (v: string | undefined): v is SasacAccessStatus => !!v && ACCESS_STATUSES.has(v);

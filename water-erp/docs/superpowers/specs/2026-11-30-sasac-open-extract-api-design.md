@@ -214,3 +214,15 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
 - **§5.1——凭证密文不可解**（密钥轮换缺 `FIELD_ENC_SECRET_OLD` / 密文损坏）：守卫按凭证不可用处理 → 401 `SASAC_AUTH_FAILED` 并落访问日志，不向外泄 500；服务端 `error` 日志提示检查密钥配置。
 - **访问日志字段截断**：`appKey` 截 64 字符、`path` 截 256 字符后入库（二者均由请求方控制）。
 - **§4 / §6——发布窗按指标汇总提示（2026-12-01 用户裁定「直接提示哪些信息还需要完善，而不是再把表格呈现一遍」）**：`POST /sasac/publish/check` 响应改为 `{ incompleteCount, affectedRows: { projects, suppliers, orgTree }, summary: Array<{ table, field, label, count, reasons: Array<{ reason, count }> }>, counts }`（服务端对全部未完备项汇总，不逐行、不截断；顺序=表序 → 条数降序）；发布窗确认态显示「未完备 N 项 / 涉及采购项目 X 条 · 供应商 Y 条」+ 表（分区 / 需要完善的信息 / 未完备=原因分计「未填写 170 条 · 格式不符 3 条」），不再列逐行明细。
+
+## 12. 界面重设计：发布窗与「监管平台对接」面板分离（2026-12-01 用户裁定方案 A）
+
+用户反馈原已发布态「把发布结果、对接配置、访问日志混在一起，日志是原始形态，不适合用户使用」。拆为两个界面：
+
+- **发布窗**（`sasac-publish-dialog.tsx`）：检查 → 确认（§11 按指标汇总）→ 已发布，只报结果：`✓ 已发布 vN`、发布时间、`采购项目 X 条 · 供应商 Y 条`，按钮「监管平台对接」「完成」。不再承载接口地址 / 凭证 / 提取记录。
+- **「监管平台对接」面板**（`sasac-integration-dialog.tsx`，提取弹窗工具栏按钮 + 发布结果页按钮打开），自上而下：
+  1. 概览：`当前版本 vN · 时间`（无 → 尚未发布）、`最近提取 12-01 14:20 · v1 · 687 行`（无 → 尚无）、`累计提取 成功 N 次 · 被拒绝 M 次 · 未取到 K 次`（K=0 不显示）。数据源 `GET /api/sasac/access-stats` → `{ successCount(200), rejectedCount(401/403), missedCount(404), lastSuccess: { at, version, rowCount, ip } | null }`。
+  2. 对接信息：接口地址（`SASAC_OPEN_BASE_URL`，复制）；访问凭证——未生成 →「生成访问凭证」，已生成 → AppKey（复制）+「重置凭证」+ 生成时间，生成/重置后 AppSecret 明文显示一次；「复制对接信息」一键复制文本块（标题 / 接口地址 / AppKey / AppSecret（仅本次会话生成过才有）/ 鉴权方式 / 文档名），供直接发给对方。
+  3. 提取记录：只逐条列成功提取（时间 / 结果 / 版本 / 行数，`access-logs?status=success&limit=20`）；「被拒绝的访问 N 次」合并一行，展开后显示 时间 / 来源 IP / 路径 / 结果（`status=rejected&limit=50`）。
+- **接口补充**：`GET /api/sasac/access-stats`（admin）；`GET /api/sasac/access-logs?status=success|rejected|missed`（admin，`status` 非法值按全部处理）；访问日志 `ip` 入库前与读取时去掉 IPv4 映射前缀（`::ffff:1.2.3.4 → 1.2.3.4`）。
+- 弹窗内仍不写解释性文字（仅标签、计数、按钮）。

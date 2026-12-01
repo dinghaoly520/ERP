@@ -38,6 +38,16 @@ export interface SasacAccessLog {
   durationMs: number;
 }
 
+/** 访问结果分类：success=取到数据；rejected=鉴权被拒（401/403）；missed=请求合法但无数据可取（404） */
+export type SasacAccessStatus = "success" | "rejected" | "missed";
+
+export interface SasacAccessStats {
+  successCount: number;
+  rejectedCount: number;
+  missedCount: number;
+  lastSuccess: { at: string; version: number | null; rowCount: number | null; ip: string | null } | null;
+}
+
 const q = (companyId?: string) => (companyId ? `?companyId=${encodeURIComponent(companyId)}` : "");
 
 export const checkSasacPublish = (body: SasacPublishScope) =>
@@ -57,4 +67,7 @@ export const fetchSasacCredential = () =>
 export const createSasacCredential = () =>
   api.post<{ appKey: string; appSecret: string }>("/sasac/credential");
 
-export const fetchSasacAccessLogs = () => api.get<SasacAccessLog[]>("/sasac/access-logs?limit=20");
+export const fetchSasacAccessStats = () => api.get<SasacAccessStats>("/sasac/access-stats");
+
+export const fetchSasacAccessLogs = (status?: SasacAccessStatus, limit = 20) =>
+  api.get<SasacAccessLog[]>(`/sasac/access-logs?limit=${limit}${status ? `&status=${status}` : ""}`);

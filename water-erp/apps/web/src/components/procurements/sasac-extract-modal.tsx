@@ -3,10 +3,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Loader2, Network, PencilLine, Search, Send,
+  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Link2, Loader2, Network, PencilLine, Search, Send,
 } from "lucide-react";
 import { Modal } from "@/components/workbench";
 import { SasacPublishDialog } from "@/components/procurements/sasac-publish-dialog";
+import { SasacIntegrationDialog } from "@/components/procurements/sasac-integration-dialog";
 import { fetchSasacExtract, type SasacProjectRow, type SasacSupplierRow } from "@/lib/api/procurements";
 import { fetchSasacLatest, type SasacLatest, type SasacPublishScope } from "@/lib/api/sasac";
 import { formatPublishedChip } from "@/lib/sasac-publish";
@@ -255,6 +256,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
   const [sheetOpen, setSheetOpen] = useState(false);
   const [publishScope, setPublishScope] = useState<SasacPublishScope | null>(null);
+  const [integrationOpen, setIntegrationOpen] = useState(false);
   const [latest, setLatest] = useState<SasacLatest | null>(null);
   const scopeCompanyId = companyId && companyId !== "all" ? companyId : undefined;
 
@@ -495,6 +497,10 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
                 <Send size={14} strokeWidth={1.9} />
                 发送监管平台
               </button>
+              <button type="button" onClick={() => setIntegrationOpen(true)} className="neu-btn-soft !h-9 gap-1.5 text-xs">
+                <Link2 size={14} strokeWidth={1.9} className="text-[var(--accent)]" />
+                监管平台对接
+              </button>
             </div>
           </div>
 
@@ -690,8 +696,10 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
               counts: { projects: projects.length, suppliers: suppliers.length, orgTree: 0 },
             }))
           }
+          onOpenIntegration={() => { setPublishScope(null); setIntegrationOpen(true); }}
         />
       )}
+      <SasacIntegrationDialog open={integrationOpen} onClose={() => setIntegrationOpen(false)} companyId={scopeCompanyId} />
     </Modal>
   );
 }
