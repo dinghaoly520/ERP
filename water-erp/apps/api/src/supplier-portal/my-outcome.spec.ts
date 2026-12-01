@@ -84,7 +84,7 @@ const mkService = (seed: Seed & { project?: unknown }) => {
   return new (SupplierPortalService as any)(db) as SupplierPortalService;
 };
 
-/** 已完结项目「我的结果」（2026-10-23）：中标事实源 = 评标结果（rank/recommended）
+/** 已完结项目「我的结果」（2026-10-23）：中标事实源 = 评标结果（排名第一且被推荐）
  *  + 中标通知书投递——ProcurementRound 属 legacy 域（projectId 引 Project 表），
  *  与 BidProject 零交集，此前据其判中标恒不命中（列表同源缺陷一并修复）。 */
 describe('SupplierPortalService.getMyOutcome', () => {
@@ -123,7 +123,7 @@ describe('SupplierPortalService.getMyOutcome', () => {
     expect(r.outcome).toBe('PARTICIPATED');
   });
 
-  it('rank=2 且被推荐（综合评估法前三名都是中标候选人）→ 不算中标；名次/得分/报价照常回显', async () => {
+  it('rank=2 且被推荐（中标候选人）→ 不算中标；名次/得分/报价照常回显', async () => {
     const r = await outcomeOf({
       roster: [rosterRow(MY_ROSTER, 'p1')],
       subs: [submission('p1')],
@@ -148,6 +148,44 @@ describe('SupplierPortalService.getMyOutcome', () => {
     expect(r.awardAmount).toBe(1500000);
     expect(r.myRank).toBe(1);
     expect(r.disqualified).toBe(true);
+  });
+
+  it('排名第一但未被推荐（真实流程写不出的存量形态；通知书、公示各读端同样不认）→ 不算中标', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 1, recommended: false, disqualified: false, bidPrice: 1500000, averageScore: 93 },
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 2, recommended: false, disqualified: false, bidPrice: 1600000, averageScore: 88 },
+      ],
+    });
+    expect(r).toMatchObject({ outcome: 'PARTICIPATED', myRank: 1 });
+  });
+
+  it('中标通知书投给本人名册行 → AWARDED，即使评标名次不是第一', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 2, recommended: true, disqualified: false, bidPrice: 1550000, averageScore: 90 },
+      ],
+      letters: [{ projectId: 'p1', supplierId: MY_ROSTER }],
+    });
+    expect(r).toMatchObject({ outcome: 'AWARDED', myRank: 2 });
+  });
+
+  it('本人在同一项目有多条名册行且都有结果行 → 取名次最好的一条，不依赖返回顺序', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1'), rosterRow('roster-me-2', 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 3, recommended: false, disqualified: false, bidPrice: 1580000, averageScore: 85 },
+        { projectId: 'p1', supplierId: 'roster-me-2', rank: 2, recommended: true, disqualified: false, bidPrice: 1550000, averageScore: 90 },
+      ],
+    });
+    expect(r).toMatchObject({ outcome: 'PARTICIPATED', myRank: 2, myScore: 90, myBidPrice: 1550000 });
   });
 
   it('ABORTED → 流标；进行中 → outcome=null；仅有名册 → INVITED', async () => {
@@ -176,7 +214,7 @@ describe('SupplierPortalService.getMyOutcome', () => {
 /** 已完成列表（禅道 #81 票面场景：中标单位在「我的投标·已完成」里显示未中标）。
  *  与 getMyOutcome 同源（assembleOutcomeFacts），键域同上。 */
 describe('SupplierPortalService.listCompletedProjects', () => {
-  // 综合评估法默认前三名都标为候选人（recommended）——真实结果行的形态
+  // 最低价类办法与直接采购之外的评标办法默认前三名都标为候选人（recommended）——真实结果行的形态
   const meRank = (rank: number, projectId: string, bidPrice: number, averageScore: number): EvalRow => ({
     projectId, supplierId: MY_ROSTER, rank, recommended: rank <= 3, disqualified: false, bidPrice, averageScore,
   });

@@ -4217,7 +4217,7 @@ export class SupplierPortalService {
 
   /**
    * 已完成项目：该供应商参与（曾进入候选名单）且项目已完结（ARCHIVED 归档 / ABORTED 流标）的
-   * 合作历史。含本人投递状态与中标结果（ProcurementRound.awardedSupplierId 命中即中标）。
+   * 合作历史。含本人投递状态与中标结果（中标结果取自 assembleOutcomeFacts：评标结果与中标通知书投递）。
    */
   async listCompletedProjects(supplierId: string) {
     const rows = await this.prisma.bidSupplier.findMany({
@@ -4322,16 +4322,19 @@ export class SupplierPortalService {
     const facts = empty;
     for (const pid of projectIds) {
       const rows = byProject.get(pid) ?? [];
-      const mine = rows.find((r) => rosterIds.has(r.supplierId)) ?? null;
+      // 本人在同一项目可能有多条名册行：取名次最好的一条，不依赖数据库返回顺序
+      const mine = rows
+        .filter((r) => rosterIds.has(r.supplierId))
+        .sort((a, b) => a.rank - b.rank)[0] ?? null;
       const winner = rows
         .filter((r) => !r.disqualified)
         .slice()
         .sort((a, b) => a.rank - b.rank)[0] ?? null;
       facts.set(pid, {
-        // 中标人 = 本人名册行收到中标通知书，或本人结果行排名第一且未废标（与 deliverAwardLetter、
-        // 公示、合同各读端同口径）。recommended 是「中标候选人」标记——综合评估法默认前三名
-        // 都标（见 getWinnerCount），不等于中标人。
-        awarded: letterSet.has(pid) || (!!mine && !mine.disqualified && mine.rank === 1),
+        // 中标人 = 本人名册行收到中标通知书，或本人结果行排名第一且被推荐且未废标——与
+        // deliverAwardLetter、公示、合同各读端同一判据。recommended 是「中标候选人」标记
+        // （见 getWinnerCount：最低价类办法与直接采购 1 名，其余默认 3 名），不等于中标人。
+        awarded: letterSet.has(pid) || (!!mine && mine.recommended && !mine.disqualified && mine.rank === 1),
         myRank: mine?.rank ?? null,
         myScore: mine ? Number(mine.averageScore) : null,
         myEvalBidPrice: mine?.bidPrice != null ? Number(mine.bidPrice) : null,
