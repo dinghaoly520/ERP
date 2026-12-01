@@ -15,9 +15,9 @@
     字段照常显示、照常带；
   · 表单上看不见的：签名域（/FT 为 /Sig，自己带的或沿 /Parent 继承的）的签名值 /V——签署人、时间、原因、地点、
     联系方式、证书与厂商扩展，换成一个空的签名字典（不置 null：MuPDF 见签名域没有签名值，会丢开它自己的外观流、
-    另画一个只写着 SIGN 的，签章图样就没了）；留下的字段与它们的上级字段上的种子值 /SV、缺省值 /DV；表单字典上
-    除显示所需的六个键（Fields、DR、DA、NeedAppearances、Q、SigFlags）以外的键——XFA（整份表单的 XML 定义）、
-    关联文件 /AF、计算顺序 /CO 等。
+    另画一个只写着 SIGN 的，签章图样就没了）；没有签名值的签名域（未签名）不动，/V 畸形地写成字典、流以外的置
+    null；留下的字段与它们的上级字段上的种子值 /SV、缺省值 /DV；表单字典上除显示所需的六个键（Fields、DR、DA、
+    NeedAppearances、Q、SigFlags）以外的键——XFA（整份表单的 XML 定义）、关联文件 /AF、计算顺序 /CO 等。
   正文与图片、文字层、显示中的表单字段的字段名与填写值、批注与签章的外观流照旧都在。
   两处是 PyMuPDF 的既有行为，不是这里加的：带回复关系（/IRT）的批注 insert_pdf 本来就不带；一次构建里有多段时，
   后几段里与前面重名的上级字段会被改名（group → "group [79]"），字段名跟着变，显示不受影响。
@@ -288,7 +288,7 @@ _UPLOAD_MARKUP_DROP_KEYS = (
 # 同上、但留下批注文字：只用于没有外观流的自由文本（见 _freetext_text_is_drawn）
 _UPLOAD_MARKUP_DROP_KEYS_KEEPING_CONTENTS = tuple(key for key in _UPLOAD_MARKUP_DROP_KEYS if key != "Contents")
 # 表单字段要去掉的键：字段名 /T、填写值 /V、外观 /AP 与其余绘制相关的键保留。种子值 /SV（建议值、原因…）与缺省值 /DV
-# （不是显示中的值）也去掉；签名域的填写值 /V 另行换掉（见 _strip_field_tree）
+# （不是显示中的值）也去掉；签名域的填写值 /V 另行换掉（见 _strip_signature_value）
 _UPLOAD_FIELD_DROP_KEYS = ("Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS", "SV", "DV")
 # 签名域的签名值换成它：一个不带任何内容的签名字典。不置 null——MuPDF 见签名域没有签名值，会丢开它自己的外观流、
 # 另生成一个只写着 SIGN 的，签章图样就从页面上消失了；签名值还在（只是空的），阅读器照旧画外观流
@@ -417,8 +417,8 @@ def _strip_field_tree(sub, widgets: list) -> None:
     字段连同它的全部 /Kids 一起带进来（含没被追加的页上的兄弟字段），这里把留下的字段和它们沿 /Parent 往上的
     上级字段清掉看不见的键，/Kids、/Fields 只留这些节点——别的页上的字段从此无人引用，保存时回收。
     签名域（自己的 /FT 是 /Sig，或沿 /Parent 继承到的 /FT 是 /Sig）的签名值 /V 换成一个空的签名字典：原先那是
-    签名值——签署人、签署时间、原因、地点、联系方式、证书与厂商扩展，页面上一样都看不到；签章图样在外观流 /AP 里。
-    上传件没有表单字典时什么都不做。"""
+    签名值——签署人、签署时间、原因、地点、联系方式、证书与厂商扩展，页面上一样都看不到；签章图样在外观流 /AP 里
+    （见 _strip_signature_value）。上传件没有表单字典时什么都不做。"""
     acroform = _strip_acroform(sub)
     if not acroform:
         return
@@ -432,8 +432,8 @@ def _strip_field_tree(sub, widgets: list) -> None:
     for node in kept - set(widgets):  # 页上的字段在逐页处理时已经清过
         _null_keys(sub, node, _UPLOAD_FIELD_DROP_KEYS)
     for node in kept:
-        if _inherited_field_type(sub, node) == "/Sig" and "V" in sub.xref_get_keys(node):
-            sub.xref_set_key(node, "V", _UPLOAD_EMPTY_SIGNATURE)
+        if _inherited_field_type(sub, node) == "/Sig":
+            _strip_signature_value(sub, node)
     for node in kept:
         kids = _key_source(sub, node, "Kids")
         if kids is not None:
@@ -441,6 +441,23 @@ def _strip_field_tree(sub, widgets: list) -> None:
     fields = _key_source(sub, acroform, "Fields")
     if fields is not None:
         sub.xref_set_key(acroform, "Fields", _ref_array(xref for xref in _indirect_refs(sub, fields) if xref in kept))
+
+
+def _strip_signature_value(doc, xref: int) -> None:
+    """签名域的签名值 /V 不外发。是签名字典或签名流（直接写着的，或间接引用指着的）就换成一个空的签名字典
+    （见 _UPLOAD_EMPTY_SIGNATURE）。其余按规矩是 null：没有、或显式为 null 的不动——未签名的签名域 MuPDF 画的是它自己的
+    占位样子，换成空签名字典反倒让它改画外观流，与源文档画得不一样；写成字典、流以外的（畸形地写了个字符串之类，
+    页面上不显示）置 null。"""
+    kind, value = doc.xref_get_key(xref, "V")
+    if kind == "null":
+        return
+    is_signature = kind == "dict"
+    if kind == "xref":
+        try:
+            is_signature = doc.xref_object(int(value.split()[0]), compressed=True).lstrip().startswith("<<")
+        except Exception:
+            is_signature = False
+    doc.xref_set_key(xref, "V", _UPLOAD_EMPTY_SIGNATURE if is_signature else "null")
 
 
 def _inherited_field_type(doc, xref: int) -> Optional[str]:

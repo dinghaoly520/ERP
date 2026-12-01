@@ -2654,6 +2654,36 @@ class UploadSubPdfTest(unittest.TestCase):
             for rect in SIGNATURE_RECTS:
                 self.assertEqual(doc[0].get_text(clip=rect).strip(), "SEAL-AP-KEEP", "MuPDF 在签名域的位置上画的还是签章图样")
 
+    def test_signature_fields_without_a_signature_value_are_left_alone(self):
+        # 没有签名值的签名域（未签名：/V 没有，或显式为 null）不动——MuPDF 给它画的是自己的占位样子，换成空签名字典
+        # 反倒会让它改画外观流，与源文档不一样。/V 写成字典、流以外的（畸形的，页面上不显示）置 null
+        rect = pymupdf.Rect(72, 200, 400, 240)
+        leftover = "(LEFTOVER-VALUE)"
+        cases = (("没有 /V", None, "null"), ("/V 显式为 null", "null", "null"), ("/V 是个字符串", leftover, "null"),
+                 ("/V 是个间接引用，指的不是字典", "indirect", "null"))
+        for label, value, expected in cases:
+            with self.subTest(value=label):
+                doc = pymupdf.open()
+                widget = _add_text_widget(doc.new_page(), "unsigned", "AP-TEXT", rect)
+                text_source = doc.xref_object(widget, compressed=True)
+                assert "/V(AP-TEXT)" in text_source, "布置自证：加进来的文本字段带着这个填写值"
+                doc.update_object(widget, text_source.replace("/V(AP-TEXT)", ""))  # 成了一个没有 /V 的签名域
+                doc.xref_set_key(widget, "FT", "/Sig")
+                if value == "indirect":
+                    target = doc.get_new_xref()
+                    doc.update_object(target, leftover)
+                    value = f"{target} 0 R"
+                if value is not None:
+                    doc.xref_set_key(widget, "V", value)
+                source = doc.tobytes()
+                doc.close()
+                upload = self.build(source, (0, 0))
+                xref = self.of_subtype(upload, "Widget")[0][3]
+                self.assertEqual(self.open(upload).xref_get_key(xref, "V")[0], expected)
+                self.assertNotIn(b"LEFTOVER-VALUE", upload, "签名域上那个不是签名值的填写值不带")
+                with self.open(plain_rebuild(source, (0, 0))) as before, self.open(upload) as after:
+                    self.assertEqual(after[0].get_text(clip=rect), before[0].get_text(clip=rect), "与不处理的重建画得一样")
+
     def test_removing_the_signature_value_does_not_make_mupdf_draw_its_own_placeholder(self):
         # 签名值不能置 null：MuPDF 见签名域没有签名值，会丢开它自己的外观流、另生成一个只写着 SIGN 的——签章图样就从
         # 页面上消失了。换成空的签名字典之后，签名域那一块位置上逐像素与源 PDF 相同
