@@ -17,8 +17,8 @@ test("原因分计文案：单原因 / 多原因用 · 连接 / 空数组", () =
 });
 
 test("最近一次成功提取文案", () => {
-  assert.equal(formatLastSuccess({ at: "2026-12-01T14:20:00+08:00", version: 1, rowCount: 687 }), "12-01 14:20 · v1 · 687 行");
-  assert.equal(formatLastSuccess({ at: "2026-12-01T14:20:00+08:00", version: null, rowCount: null }), "12-01 14:20");
+  assert.equal(formatLastSuccess({ at: "2026-12-01T14:20:00+08:00", rowCount: 687 }), "12-01 14:20 · 687 行");
+  assert.equal(formatLastSuccess({ at: "2026-12-01T14:20:00+08:00", rowCount: null }), "12-01 14:20");
 });
 
 test("复制对接信息：含 / 不含 AppSecret 两种形态，首行标题", () => {

@@ -15,7 +15,8 @@ import { exportShuiliWorkbook } from "@/lib/sasac-shuili-export";
 type Phase = "checking" | "confirm" | "publishing" | "published";
 
 /** 「发送监管平台」弹窗（spec §12；2026-12-01 用户裁定：一个按钮、一个弹窗、多步骤而非两个分割的页签）：
- *  步骤① 发布数据（顶部显示当前版本，打开即检查，按指标汇总提示 → 发布 → 已发布）→ 步骤② 对接信息（SasacIntegrationPanel）。
+ *  步骤① 发布数据（顶部显示最近发布时间，打开即检查，按指标汇总提示 → 发布 → 已发布）→ 步骤② 对接信息（SasacIntegrationPanel）。
+ *  版本号不在界面显示（2026-12-01 用户裁定「进行全局统一」：版本随自动发布累积过大）——最近发布 / 最近提取 / 发布记录 / 提取记录 / 已发布 一律按时间标识。
  *  按钮编排（同日二次裁定「确认发布和流程格格不入，重新编排」）：每个状态只有一个主按钮——检查中=关闭；
  *  确认态=返回+发布/确认发布（未完备时按钮即确认，2026-11-30 完备性确认裁定的载体）；已发布=完成+「下一步 · 对接信息」
  *  （发布后的自然去向）；步骤②=上一步+完成。对接信息首次进入后保持挂载：来回切步骤不丢刚生成、只显示一次的 AppSecret；
@@ -74,7 +75,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
         publishedByName: prev?.publishedByName ?? null,
         counts: { projects: scope.projects.length, suppliers: scope.suppliers.length, orgTree: 0 },
       }));
-      toast.success(`已发布 v${r.version}`);
+      toast.success("已发布");
       setRefreshKey((k) => k + 1);
       setPhase("published");
     } catch (e) {
@@ -149,7 +150,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
           <>
             {latest && (
               <div className="mb-3 text-xs text-[color:var(--muted-foreground)]">
-                当前版本 v{latest.version} · {formatPublishedAt(latest.publishedAt)} · {formatTrigger(latest.trigger, latest.triggerDetail)}
+                最近发布 {formatPublishedAt(latest.publishedAt)} · {formatTrigger(latest.trigger, latest.triggerDetail)}
               </div>
             )}
             {check && incompleteCount === 0 && (
@@ -198,7 +199,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
           <div className="flex items-start gap-3">
             <Check size={18} className="mt-0.5 shrink-0 text-[var(--success)]" />
             <div>
-              <div className="text-base font-semibold tracking-[-0.02em] text-[var(--foreground)]">已发布 v{published?.version}</div>
+              <div className="text-base font-semibold tracking-[-0.02em] text-[var(--foreground)]">已发布</div>
               <div className="mt-1 text-sm text-[color:var(--muted-foreground)]">{published ? formatPublishedAt(published.publishedAt) : ""}</div>
               <div className="mt-1 text-sm text-[var(--foreground)]">
                 {profile === "SHUILI"

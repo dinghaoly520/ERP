@@ -45,10 +45,9 @@ export function formatPublishedAt(iso: string): string {
   return m ? `${m[1]} ${m[2]}` : iso;
 }
 
-/** 最近一次成功提取：「12-01 14:20 · v1 · 687 行」 */
-export function formatLastSuccess(s: { at: string; version: number | null; rowCount: number | null }): string {
+/** 最近一次成功提取：「12-01 14:20 · 687 行」（不显示版本号——2026-12-01 用户裁定全局统一，版本随自动发布累积过大） */
+export function formatLastSuccess(s: { at: string; rowCount: number | null }): string {
   const parts = [formatPublishedChip(s.at)];
-  if (s.version !== null) parts.push(`v${s.version}`);
   if (s.rowCount !== null) parts.push(`${s.rowCount} 行`);
   return parts.join(" · ");
 }

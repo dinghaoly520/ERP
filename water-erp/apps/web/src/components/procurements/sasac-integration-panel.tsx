@@ -13,7 +13,7 @@ import {
 } from "@/lib/api/sasac";
 import { SASAC_TRIGGER_LABEL, buildIntegrationText, formatLastSuccess, formatPublishedAt, type SasacProfile } from "@/lib/sasac-publish";
 
-/** 「对接信息」页签内容（spec §12，2026-12-01 用户裁定：与发送合并为一个弹窗）：当前版本 / 最近提取 / 累计提取 →
+/** 「对接信息」页签内容（spec §12，2026-12-01 用户裁定：与发送合并为一个弹窗）：最近发布 / 最近提取 / 累计提取 →
  *  对接信息（接口地址、访问凭证、复制对接信息）→ 提取记录（成功逐条；被拒绝的访问合并一行可展开）。
  *  挂载时加载一次；凭证生成中通过 onBusyChange 通知外层锁住弹窗关闭。 */
 export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey = 0, onBusyChange }: { companyId?: string; profile?: SasacProfile; refreshKey?: number; onBusyChange: (busy: boolean) => void }) {
@@ -166,7 +166,7 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
   }
   return (
     <>
-      <Stat label="当前版本" value={latest ? `v${latest.version} · ${formatPublishedAt(latest.publishedAt)} · ${SASAC_TRIGGER_LABEL[latest.trigger] ?? ""}` : "尚未发布"} />
+      <Stat label="最近发布" value={latest ? `${formatPublishedAt(latest.publishedAt)} · ${SASAC_TRIGGER_LABEL[latest.trigger] ?? ""}` : "尚未发布"} />
       <Stat label="最近提取" value={stats?.lastSuccess ? formatLastSuccess(stats.lastSuccess) : "尚无"} />
       <Stat
         label="累计提取"
@@ -272,7 +272,6 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
               <th className="whitespace-nowrap" style={{ width: 150 }}>时间</th>
               <th className="whitespace-nowrap" style={{ width: 90 }}>结果</th>
               <th className="whitespace-nowrap" style={{ width: 90 }}>内容</th>
-              <th className="whitespace-nowrap" style={{ width: 80 }}>版本</th>
               <th className="whitespace-nowrap" style={{ width: 90 }}>行数</th>
             </tr>
           </thead>
@@ -282,12 +281,11 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
                 <td className="whitespace-nowrap tabular-nums">{formatPublishedAt(l.at)}</td>
                 <td className="whitespace-nowrap text-[var(--success)]">成功</td>
                 <td className="whitespace-nowrap">{l.path.endsWith("/versions") ? "版本列表" : "提取数据"}</td>
-                <td className="whitespace-nowrap tabular-nums">{l.version !== null ? `v${l.version}` : "—"}</td>
                 <td className="whitespace-nowrap tabular-nums">{l.rowCount ?? "—"}</td>
               </tr>
             ))}
             {successLogs.length === 0 && (
-              <tr><td colSpan={5} className="py-6 text-center text-sm text-[color:var(--muted-foreground)]">尚无成功提取</td></tr>
+              <tr><td colSpan={4} className="py-6 text-center text-sm text-[color:var(--muted-foreground)]">尚无成功提取</td></tr>
             )}
           </tbody>
         </table>
