@@ -1637,6 +1637,40 @@ class OnlineUploadContentTest(_OnlineTestCase):
         self.assert_upload_carries_only_visible_content(source, shard, [1, 2, 3], "shard-0001-0003.pdf")
         self.assert_upload_carries_only_visible_content(source, resend, [1], "page-0001.pdf")
 
+    # ── 同一份源文档上的第二次重建 ─────────────────────────────────────────────────
+
+    def test_every_shard_carries_its_own_fields(self):
+        # 分份时每份都从同一份源文档重建：第 2 份起字段不能丢（PyMuPDF 的 insert_pdf 会清空源文档表单字典里的 Fields）
+        source = annotated_pdf()
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint, shard_max_pages=1)
+        with patch.object(main, "_run_ocr_batch", _forbid_local):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3), "布置自证：三页全部在线")
+        names = ["shard-0001-0001.pdf", "shard-0002-0002.pdf", "shard-0003-0003.pdf"]
+        self.assertEqual(endpoint.names(), names, "布置自证：每页一份")
+        for number, request in enumerate(endpoint.requests, start=1):
+            self.assert_upload_carries_only_visible_content(source, multipart_parts(request)["file"][2], [number], names[number - 1])
+
+    def test_a_resend_built_after_the_first_round_keeps_its_fields(self):
+        # 第一轮的子 PDF 与复读页补救的单页子 PDF 都由 main._sub_pdf 从同一份文档抽：第二次调用不能丢字段
+        source = annotated_pdf(text_layer_pages=(3,))
+        endpoint = FakeEndpoint({
+            "shard-0001-0002.pdf": reply_json({"page_count": 2, "pages": [
+                {"index": 0, "text": PREFIX + REPEAT_LOOP * 3, "finish_reason": "length"},
+                {"index": 1, "text": "第二页", "finish_reason": "stop"}]}),
+            "page-0001.pdf": reply_page("整页重发结果", "stop"),
+        })
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO"):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual([p["source"] for p in body["pages"]], ["ocr", "ocr", "text-layer"], "布置自证：第 1、2 页在线")
+        self.assertEqual(body["pages"][0]["text"], "整页重发结果", "布置自证：第 1 页经版面重发救回")
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf", "page-0001.pdf"])
+        shard, resend = (multipart_parts(request)["file"][2] for request in endpoint.requests)
+        self.assert_upload_carries_only_visible_content(source, shard, [1, 2], "shard-0001-0002.pdf")
+        self.assert_upload_carries_only_visible_content(source, resend, [1], "page-0001.pdf")
+
     # ── 处理失败就不上传 ─────────────────────────────────────────────────────────
 
     def test_nothing_is_uploaded_when_the_annotation_treatment_fails(self):

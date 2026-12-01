@@ -290,6 +290,8 @@ def build_upload_pdf(doc, page_ranges) -> bytes:
     上传给端点的每一份 PDF 都只能出自这里——分份（_split_doc）、main.py 第一轮的子 PDF 与复读页补救的单页子 PDF
     （main._sub_pdf）三个上传点共用，新增调用点不必记得再做一遍。
     处理过程中任何一步抛错都原样上抛、不返回字节：未处理的内容不得发出去（调用方会把整份文档交本机引擎）。
+    不改传进来的 doc——PyMuPDF 的 insert_pdf 会顺手改源文档（表单字典、被追加页上的注释），这里原样写回（见
+    _append_pages_for_upload）；所以同一份 doc 上可以连续构建任意多次，每次的结果都与第一次相同。
     同步 CPU 操作，在事件循环线程上执行（PyMuPDF 非线程安全，见 recognize_pdf 内注）。
     """
     sub = pymupdf.open()
@@ -303,8 +305,58 @@ def build_upload_pdf(doc, page_ranges) -> bytes:
 
 def _append_pages_for_upload(sub, doc, first: int, last: int) -> None:
     """追加处理：把 doc 的 [first, last] 页追加进上传用子 PDF。链接注释不带（links=0）——链接整条不在白名单里，
-    保存前的处理也会把它丢掉，这里先不复制，省得白搬一遍。"""
-    sub.insert_pdf(doc, from_page=first, to_page=last, links=0)
+    保存前的处理也会把它丢掉，这里先不复制，省得白搬一遍。
+    追加前后记下、写回 PyMuPDF 会顺手改掉的源文档对象（见 _remember_source_objects）：不改调用方给的 doc。"""
+    written = _remember_source_objects(doc, first, last)
+    try:
+        sub.insert_pdf(doc, from_page=first, to_page=last, links=0)
+    finally:
+        _put_source_objects_back(doc, written)
+
+
+def _remember_source_objects(doc, first: int, last: int) -> dict:
+    """记下这一步追加会顺带改动的源文档对象，原样抄一份：{对象号: 对象源码}。
+
+    PyMuPDF 1.28.2 的 insert_pdf 不是只读的：
+    · 源文档的表单字典是间接对象时，「清空 Fields、CO，再按页回填」做在源文档上——此后同一份源文档再追加就找不到
+      表单字段（分份时第 2 份起、main._sub_pdf 对同一份文档的第二次调用起都丢字段）；
+    · 复制页面时把被追加页上的注释去掉 /P（所属页）与 /Popup；加载页面时还会就地修补个别注释对象。
+    所以抄的是表单字典、这一段的页面对象与它们 /Annots 里的注释对象。只读对象、不加载页面；读不出来的对象
+    （xref 表里登记了却打不开）不抄，写回时也就不管它。"""
+    xrefs = [_referenced_xref(doc, doc.pdf_catalog(), "AcroForm")]
+    for index in range(first, last + 1):
+        page_xref = doc.page_xref(index)
+        xrefs.append(page_xref)
+        annots = _readable_key_source(doc, page_xref, "Annots")
+        if annots:
+            xrefs.extend(_indirect_refs(doc, annots))
+    return {xref: source for xref in xrefs if xref and (source := _dict_source(doc, xref))}
+
+
+def _put_source_objects_back(doc, written: dict) -> None:
+    """把 _remember_source_objects 抄下来的对象写回被改动的那些；没动的不写。"""
+    for xref, source in written.items():
+        if doc.xref_object(xref) != source:
+            doc.update_object(xref, source)
+
+
+def _readable_key_source(doc, xref: int, key: str) -> Optional[str]:
+    """同 _key_source，用在调用方的源文档上：残缺文件里读不出来的键当作没有，不抛。"""
+    try:
+        return _key_source(doc, xref, key)
+    except Exception:
+        return None
+
+
+def _dict_source(doc, xref: int) -> Optional[str]:
+    """字典对象的源码；读不出来的、不是字典的（含流对象——写回流对象的字典会把流弄坏）返回 None。"""
+    try:
+        if doc.xref_is_stream(xref):
+            return None
+        source = doc.xref_object(xref)
+    except Exception:
+        return None
+    return source if source.startswith("<<") else None
 
 
 def _save_for_upload(sub) -> bytes:

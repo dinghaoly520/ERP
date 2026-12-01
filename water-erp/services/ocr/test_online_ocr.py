@@ -1931,7 +1931,11 @@ def _add_invisible_info(doc, made: dict, widgets: list) -> int:
     doc.xref_set_key(parent, "AA", _javascript("SENTINEL-PARENT-SCRIPT"))
     for xref in widgets:
         doc.xref_set_key(xref, "Parent", f"{parent} 0 R")
-    doc.xref_set_key(doc.pdf_catalog(), "AcroForm", f"<< /Fields [{parent} 0 R] >>")
+    # 表单字典写成间接对象（PyMuPDF 自己建表单时是写在目录里的）。PyMuPDF 1.28.2 的 insert_pdf 只在前一种写法下
+    # 会把源文档表单字典里的 Fields 清空——同一份源文档第二次重建起表单字段就没了，见 UploadSubPdfTest「源文档」一组
+    acroform = doc.get_new_xref()
+    doc.update_object(acroform, f"<< /Fields [{parent} 0 R] >>")
+    doc.xref_set_key(doc.pdf_catalog(), "AcroForm", f"{acroform} 0 R")
     file_stream = doc.get_new_xref()
     doc.update_object(file_stream, "<<>>")
     doc.update_stream(file_stream, ASSOCIATED_BYTES)
@@ -1991,7 +1995,7 @@ def _add_raw_annotations(doc, page_xref: int, annots: str, highlight: int) -> No
 
 def annotated_pdf(text_layer_pages=()) -> bytes:
     """三页「什么都带」的源 PDF。第 1 页：一个带悬浮说明与脚本的表单字段、每种可见批注各一条（另带批注文字、批注人等）、
-    两条便签、两个链接、一个页面附件、每种不带的类型各一条；第 2、3 页各有一个与它同组的兄弟字段。
+    两条便签、两个链接、一个页面附件、每种不带的类型各一条；第 2、3 页各有一个与它同组的兄弟字段；表单字典是间接对象。
     text_layer_pages（1-based）里的页写成长文字层（走快速路径，不进识别），其余页只有一行短标记。
     文档另带元数据与一个内嵌文件。"""
     doc = pymupdf.open()
@@ -2151,6 +2155,30 @@ def widgets_by_page(pdf_bytes: bytes) -> dict:
                 for number, page in enumerate(doc, start=1)}
     finally:
         doc.close()
+
+
+def field_appearances(pdf_bytes: bytes) -> list:
+    """各页表单字段外观流的内容：[(字段名, 外观流解压后的字节)]，按页序。只读对象，不加载页面。"""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        out = []
+        for index in range(doc.page_count):
+            annots = key_source(doc, doc.page_xref(index), "Annots") or ""
+            for xref in indirect_refs(annots):
+                keys = live_keys(doc, xref)
+                if keys.get("Subtype") != "/Widget":
+                    continue
+                kind, value = doc.xref_get_key(xref, "AP/N")
+                stream = int(value.split()[0]) if kind == "xref" else 0
+                out.append((keys.get("T"), doc.xref_stream(stream) if stream else None))
+        return out
+    finally:
+        doc.close()
+
+
+def object_sources(doc) -> dict:
+    """文档现有的全部对象：{对象号: 对象源码}。比对「文档有没有被改动」用。"""
+    return {xref: doc.xref_object(xref) for xref in range(1, doc.xref_length())}
 
 
 def object_hits(pdf_bytes: bytes, needles: dict) -> list:
@@ -2411,6 +2439,71 @@ class UploadSubPdfTest(unittest.TestCase):
         with patch.object(pymupdf.Document, "xref_set_key", side_effect=RuntimeError("改写对象失败")):
             with self.assertRaises(RuntimeError):
                 self.build(source, (0, 0))
+
+    # ── 源文档不被改动 ──────────────────────────────────────────────────────────
+
+    @staticmethod
+    def build_from(doc, *ranges) -> bytes:
+        """在调用方给定的、还开着的源文档上构建——main._sub_pdf 与分份 _split_doc 就是这样用的。"""
+        return online_ocr.build_upload_pdf(doc, ranges)
+
+    def test_each_later_build_from_the_same_source_document_keeps_its_fields(self):
+        # PyMuPDF 1.28.2 的 insert_pdf 在源文档表单字典是间接对象时，会把它的 Fields 清空——同一份源文档第二次重建起
+        # 就找不到表单字段。分份时第 2 份起、main._sub_pdf 对同一份文档的第二次调用起都会丢字段
+        source = annotated_pdf()
+        fields = widgets_by_page(source)
+        doc = pymupdf.open(stream=source, filetype="pdf")
+        try:
+            again = [self.build_from(doc, (index, index)) for index in range(3)]
+        finally:
+            doc.close()
+        for index, data in enumerate(again):
+            with self.subTest(build=f"同一份源文档的第 {index + 1} 次构建"):
+                reference = self.build(source, (index, index))  # 新开一份源文档再构建
+                self.assertEqual(widgets_by_page(data), {1: fields[index + 1]}, "字段名与填写值与源文档一致")
+                self.assertEqual(field_appearances(data), field_appearances(reference), "外观与「新开一份源文档再构建」一致")
+
+    def test_every_range_of_one_build_keeps_its_own_fields(self):
+        # 一次构建里有多段：第 2 段起也是对同一份源文档的又一次 insert_pdf
+        source = annotated_pdf()
+        upload = self.build(source, (0, 0), (1, 1), (2, 2))
+
+        def leaves(data):
+            # 多段拼在一份里时 PyMuPDF 会给后几段里重名的上级字段改名（group → "group [79]"），叶子字段名不变
+            return [(name.split(".")[-1], value) for entries in widgets_by_page(data).values() for name, value in entries]
+
+        self.assertEqual(leaves(upload), leaves(source))
+
+    def test_the_source_document_is_left_as_it_was(self):
+        # 调用前后逐对象一致：insert_pdf 会顺手改掉源文档的表单字典与被追加页上的注释（去 /P、/Popup），都原样写回
+        source = annotated_pdf()
+        fields = [entry for entries in widgets_by_page(source).values() for entry in entries]
+        doc = pymupdf.open(stream=source, filetype="pdf")
+        try:
+            before = object_sources(doc)
+            self.build_from(doc, (0, 0), (2, 2))
+            self.build_from(doc, (1, 1))
+            self.assertEqual(object_sources(doc), before)
+            self.assertEqual([(widget.field_name, widget.field_value) for page in doc for widget in page.widgets()], fields)
+        finally:
+            doc.close()
+
+    def test_a_failed_append_still_leaves_the_source_document_as_it_was(self):
+        source = annotated_pdf()
+        original = pymupdf.Document.insert_pdf
+        doc = pymupdf.open(stream=source, filetype="pdf")
+        before = object_sources(doc)
+
+        def append_then_fail(target, docsrc, *args, **kwargs):
+            original(target, docsrc, *args, **kwargs)
+            raise RuntimeError("追加之后出错")
+
+        try:
+            with patch.object(pymupdf.Document, "insert_pdf", append_then_fail), self.assertRaises(RuntimeError):
+                self.build_from(doc, (0, 0))
+            self.assertEqual(object_sources(doc), before)
+        finally:
+            doc.close()
 
 if __name__ == "__main__":
     unittest.main()
