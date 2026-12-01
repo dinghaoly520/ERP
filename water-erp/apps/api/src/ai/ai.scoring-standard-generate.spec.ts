@@ -47,6 +47,26 @@ describe('AiService.generateScoringStandard', () => {
     await expect(service.generateScoringStandard({ documentType: 'INQUIRY_PURCHASE' })).resolves.toBeDefined();
   });
 
+  it('chatJson 抛错计入重试预算：首次 reject、再次合规 → 成功且恰好调 2 次，错误不外泄', async () => {
+    llm.chatJson.mockRejectedValueOnce(new Error('LLM_TIMEOUT'));
+    llm.chatJson.mockResolvedValueOnce(good);
+    const snap = await service.generateScoringStandard({ documentType: 'INQUIRY_PURCHASE' });
+    expect(snap.items).toHaveLength(2);
+    expect(llm.chatJson).toHaveBeenCalledTimes(2);
+    // 抛错与形状不合规同语义：第二轮 prompt 携带首轮问题清单
+    expect(String(llm.chatJson.mock.calls[1][1])).toContain('AI 返回内容无法解析为评分标准结构');
+  });
+
+  it('三次全 reject → 原样重抛第三次的异常实例，不包装成 SCORING_AI_INVALID', async () => {
+    const third = new Error('LLM_TIMEOUT_3');
+    llm.chatJson.mockRejectedValueOnce(new Error('LLM_TIMEOUT_1'));
+    llm.chatJson.mockRejectedValueOnce(new Error('LLM_TIMEOUT_2'));
+    llm.chatJson.mockRejectedValueOnce(third);
+    await expect(service.generateScoringStandard({ documentType: 'INQUIRY_PURCHASE' })).rejects.toBe(third);
+    expect(third).not.toBeInstanceOf(BadRequestException);
+    expect(llm.chatJson).toHaveBeenCalledTimes(3);
+  });
+
   it('documentType 非评分必填类型 → 400', async () => {
     await expect(
       service.generateScoringStandard({ documentType: 'SINGLE_SOURCE' }),

@@ -2768,7 +2768,9 @@ stageMatch 字段需要输出两部分判断结果：
 
   /** 评分标准结构化生成（2026-12-01 一体化 spec Task 3）：替代旧四列文本通路——
    *  LLM 输出 {items:[...]} 快照，coerce 防御归一后按共享校验器验三条闸，
-   *  不合规携问题清单重试（上限 3 次），仍不合规明确报错不静默。 */
+   *  不合规携问题清单重试（上限 3 次），仍不合规明确报错不静默。
+   *  chatJson 抛错（坏 JSON/传输类）与形状不合规同计入 3 次预算；末次抛错原样重抛
+   *  不包装成 400——LlmService 内部已有 429/5xx 重试梯，此处不叠加。 */
   async generateScoringStandard(payload: {
     documentType: string;
     projectName?: string;
@@ -2801,7 +2803,14 @@ stageMatch 字段需要输出两部分判断结果：
       const userPrompt = problems.length
         ? `${userBase}\n\n上一轮输出未通过校验，问题如下，请修正后重新输出完整 JSON：\n${problems.map((p, i) => `${i + 1}. ${p}`).join('\n')}`
         : userBase;
-      const raw = await this.llm.chatJson<unknown>(systemPrompt, userPrompt, 0);
+      let raw: unknown;
+      try {
+        raw = await this.llm.chatJson<unknown>(systemPrompt, userPrompt, 0);
+      } catch (e) {
+        if (attempt === 2) throw e; // 末次失败原样重抛——保留 LlmService 类型化异常（传输类走全局过滤器），不_mask 成 400
+        problems = ['AI 返回内容无法解析为评分标准结构'];
+        continue;
+      }
       const snapshot = coerceScoringSnapshot(raw);
       if (!snapshot) {
         problems = ['AI 返回内容无法解析为评分标准结构'];
