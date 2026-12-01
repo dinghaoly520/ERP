@@ -265,18 +265,20 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
   };
 
   /** 模板库 local 应用（Task 11）：模板载荷经 shared 归一后同名跳过合入草稿——
-   *  语义镜像后端 applyScoreTemplateById 的合并规则（不覆盖、不删除已有项） */
-  const handleApplyTemplateLocal = async (tpl: ScoreTemplateRef) => {
+   *  语义镜像后端 applyScoreTemplateById 的合并规则（不覆盖、不删除已有项）。
+   *  返回是否成功：false 时模板库弹窗保持打开（与 live 路径一致） */
+  const handleApplyTemplateLocal = async (tpl: ScoreTemplateRef): Promise<boolean> => {
     const snapshot = coerceScoringSnapshot(tpl.payload);
     if (!snapshot) {
       toast.error('模板内容为空或无法读取，请更换模板');
-      return;
+      return false;
     }
     const res = await c.applySnapshotAdditive?.(snapshot);
-    if (!res) return;
+    if (!res) return false;
     toast.success(res.skipped.length
       ? `已应用模板「${tpl.name}」（新增 ${res.created} 项，同名跳过 ${res.skipped.length} 项）`
       : `已应用模板「${tpl.name}」（新增 ${res.created} 项）`);
+    return true;
   };
 
   const CategoryBadge = ({ category }: { category: string }) => {

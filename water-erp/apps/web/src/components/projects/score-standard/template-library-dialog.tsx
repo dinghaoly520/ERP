@@ -22,8 +22,9 @@ interface Props {
   locked: boolean;
   onChanged: (items: BidScoreItem[]) => void;
   /** local 应用（Task 11 模板库 local 侧）：存在时「应用」改走本回调（草稿合入），不再调 bid API；
-   *  维度过滤 props 不传即全量列表（local 无项目维度） */
-  onApplyLocal?: (tpl: ScoreTemplateRef) => void | Promise<void>;
+   *  维度过滤 props 不传即全量列表（local 无项目维度）。
+   *  返回是否成功：仅 true 才关闭弹窗，失败/抛错保持打开（与 live 路径一致） */
+  onApplyLocal?: (tpl: ScoreTemplateRef) => Promise<boolean>;
   /** A-147：当前项目维度（宿主传入，与保存时服务端快照同源）；缺省则不过滤（现状全量） */
   procurementMethod?: string;
   projectCategory?: string;
@@ -73,12 +74,12 @@ export function TemplateLibraryDialog({
   };
 
   const handleApply = async (t: ScoreTemplateRef) => {
-    // local 草稿应用：不走 bid API，成败提示（含新增/跳过计数）由宿主回调给出
+    // local 草稿应用：不走 bid API，成败提示（含新增/跳过计数）由宿主回调给出。
+    // 失败（返回 false / 抛错）不关弹窗，用户可更换模板重试——与 live 路径出错保持打开同口径
     if (onApplyLocal) {
       setApplyingId(t.id);
       try {
-        await onApplyLocal(t);
-        onClose();
+        if (await onApplyLocal(t)) onClose();
       } catch {
         // 错误提示由调用方处理
       } finally {
