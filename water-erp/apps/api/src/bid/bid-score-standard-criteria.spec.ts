@@ -44,5 +44,16 @@ describe('BidScoreStandardService 评分项细则字段', () => {
     expect(tx.bidScoreItem.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ scoringCriteria: '新细则' }),
     }));
+    expect(tx.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ result: expect.stringContaining('评分细则已更新') }),
+    }));
+  });
+
+  // review I-1：null 过 @IsOptional 到服务层仍是 null，与存量 null 相比是无变化——
+  // 旧判定 `null !== (existing ?? '')` 恒真，会给零变化写伪监督日志。
+  it('update 携 null 且存量亦 null（无变化）→ 不产生伪监督日志', async () => {
+    prisma.bidScoreItem.findFirst.mockResolvedValueOnce({ id: 'it1', projectId: 'bp1', category: 'TECHNICAL', name: '旧名', maxScore: 40, scoringCriteria: null, evidenceHint: null });
+    await service.updateScoreItem('bp1', 'it1', { scoringCriteria: null } as any, { userId: 'u1', role: 'staff' });
+    expect(tx.bidSupervisionLog.create).not.toHaveBeenCalled();
   });
 });

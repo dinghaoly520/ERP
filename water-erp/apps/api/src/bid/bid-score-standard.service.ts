@@ -136,8 +136,8 @@ export class BidScoreStandardService {
     if (dto.category !== undefined && dto.category !== existing.category) diffs.push(`category ${existing.category}→${dto.category}`);
     if (dto.name !== undefined && dto.name !== existing.name) diffs.push(`name ${existing.name}→${dto.name}`);
     if (dto.maxScore !== undefined && Number(dto.maxScore) !== Number(existing.maxScore)) diffs.push(`maxScore ${existing.maxScore}→${dto.maxScore}`);
-    if (dto.scoringCriteria !== undefined && dto.scoringCriteria !== (existing.scoringCriteria ?? '')) diffs.push('scoringCriteria 已更新');
-    if (dto.evidenceHint !== undefined && dto.evidenceHint !== (existing.evidenceHint ?? '')) diffs.push('evidenceHint 已更新');
+    if (dto.scoringCriteria !== undefined && dto.scoringCriteria !== existing.scoringCriteria) diffs.push('评分细则已更新');
+    if (dto.evidenceHint !== undefined && dto.evidenceHint !== existing.evidenceHint) diffs.push('评审要点已更新');
 
     return this.prisma.$transaction(async (tx) => {
       await this.reassertScoreItemsEditableInTx(tx, projectId); // P1-17：事务内复查
