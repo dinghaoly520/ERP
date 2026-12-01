@@ -14,7 +14,7 @@ type Phase = "checking" | "confirm" | "publishing" | "published";
 type Tab = "publish" | "integration";
 
 /** 「发送监管平台」弹窗（spec §12，2026-12-01 用户裁定：一个按钮、一个弹窗）：
- *  页签「发送数据」（默认；顶部显示当前版本，打开即检查，按指标汇总提示 → 发布 → 已发布）与「对接信息」（SasacIntegrationPanel）。 */
+ *  页签「发布数据」（默认；顶部显示当前版本，打开即检查，按指标汇总提示 → 发布 → 已发布）与「对接信息」（SasacIntegrationPanel）。 */
 export function SasacPublishDialog({ open, onClose, scope, companyId, onPublished }: {
   open: boolean;
   onClose: () => void;
@@ -108,7 +108,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
       }
     >
       <div className="neu-tab-bar mb-3">
-        <button type="button" className={`neu-tab ${tab === "publish" ? "is-active" : ""}`} onClick={() => setTab("publish")}>发送数据</button>
+        <button type="button" className={`neu-tab ${tab === "publish" ? "is-active" : ""}`} onClick={() => setTab("publish")}>发布数据</button>
         <button type="button" className={`neu-tab ${tab === "integration" ? "is-active" : ""}`} onClick={onIntegrationTab}>对接信息</button>
       </div>
 
