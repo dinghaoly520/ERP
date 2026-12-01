@@ -1786,6 +1786,9 @@ class RemediateTest(unittest.TestCase):
 # 两处文件内容用不可压缩的随机串：MuPDF 存内嵌文件流时不可压缩的才原样存，压缩流里「原始字节查不到」说明不了什么
 ATTACHMENT_BYTES = b"SENTINEL-PAGE-ATTACHMENT-BYTES" + os.urandom(2600)
 ASSOCIATED_BYTES = b"SENTINEL-ASSOCIATED-FILE-BYTES" + os.urandom(600)
+# 表单字典上的 XFA：整份表单的 XML 定义。存成压缩流——按原始字节在上传件里搜不到它，要打开读流才查得出
+XFA_BYTES = (b'<?xml version="1.0"?><xdp xmlns="http://ns.adobe.com/xdp/"><template><form><fields>'
+             b'<text name="SENTINEL-FORM-XFA"><value>SENTINEL-FORM-XFA-VALUE</value></text></fields></form></template></xdp>')
 # 整条不带的多媒体等类型（Subtype 名），源 PDF 第 1 页上各放一条。Cobalt 是 PDF 规范里没有的类型——不认识的类型默认不带
 DROPPED_SUBTYPES = (
     "Popup", "Screen", "Sound", "Movie", "RichMedia", "3D",
@@ -1876,6 +1879,10 @@ UPLOAD_LEAKS = {
     "sibling-script-3": b"SENTINEL-SIBLING-SCRIPT-3",
     # 多媒体注释里的脚本
     "screen-script": b"SENTINEL-SCREEN-SCRIPT",
+    # 表单字典上不显示任何东西的键：XFA（整份表单的 XML 定义，流对象里的）、关联文件、没列进白名单的键
+    "form-xfa": b"SENTINEL-FORM-XFA-VALUE",
+    "form-dictionary-af": b"SENTINEL-FORM-AF-DESCRIPTION",
+    "form-dictionary-note": b"SENTINEL-FORM-DICTIONARY-NOTE",
 }
 for _subtype in MARKUP_SUBTYPES[:-1]:  # 自由文本的正文是页面上的文字，另算
     UPLOAD_LEAKS[f"{_subtype.lower()}-comment"] = f"SENTINEL-{_subtype.upper()}-COMMENT".encode()
@@ -1899,6 +1906,8 @@ MARKUP_HIDDEN_KEYS = {
     "CreationDate", "ModDate", "CA", "AF", "FS",
 }
 FIELD_HIDDEN_KEYS = {"Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS"}
+# 上传件的表单字典只留显示字段要用的键（测试自己再列一遍，不引用实现里的常量）
+ACROFORM_KEEP_KEYS = {"Fields", "DR", "DA", "NeedAppearances", "Q", "SigFlags"}
 _INDIRECT_REF_RE = re.compile(r"(\d+)\s+\d+\s+R\b")
 
 
@@ -1951,6 +1960,19 @@ def _add_invisible_info(doc, made: dict, widgets: list) -> int:
         ("AF", f"[{file_spec} 0 R]"),
     ))
     doc.xref_set_key(leaf1, "AF", f"[{file_spec} 0 R]")
+    # 表单字典上的键：不显示任何东西的（XFA、关联文件、一个没列进白名单的自定义键）与显示字段要用的（/DR、/DA、
+    # /NeedAppearances、/Q、/SigFlags，它们要留下）各放齐
+    xfa = doc.get_new_xref()
+    doc.update_object(xfa, "<<>>")
+    doc.update_stream(xfa, XFA_BYTES)
+    form_file_spec = doc.get_new_xref()
+    doc.update_object(form_file_spec, "<< /Type /Filespec /F (SENTINEL-FORM-AF.txt) /UF (SENTINEL-FORM-AF.txt) "
+                                       f"/Desc (SENTINEL-FORM-AF-DESCRIPTION) /EF << /F {file_stream} 0 R >> >>")
+    _set_keys(doc, acroform, (
+        ("XFA", f"{xfa} 0 R"), ("AF", f"[{form_file_spec} 0 R]"), ("ZSNote", "(SENTINEL-FORM-DICTIONARY-NOTE)"),
+        ("DR", "<< /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>"), ("DA", "(0 g 0 T /Helv 12 Tf)"),
+        ("NeedAppearances", "false"), ("Q", "1"), ("SigFlags", "3"),
+    ))
     # 回复关系：/IRT 指向被回复的注释。带它的注释在重建时会被 PyMuPDF 丢掉（insert_pdf 的既有行为），所以不放在
     # 上面那条要留下来的高亮上，另起一条
     _set_keys(doc, made["Reply"], (("IRT", f"{made['Text']} 0 R"), ("RT", "/IR")))
@@ -2201,11 +2223,13 @@ def object_hits(pdf_bytes: bytes, needles: dict) -> list:
 
 
 def assert_source_carries_every_sentinel(case: unittest.TestCase, source: bytes) -> None:
-    """布置自证：每个哨兵都确实在源 PDF 的原始字节里——否则「上传里没有」什么也证明不了。"""
-    for name, needle in UPLOAD_LEAKS.items():
-        case.assertIn(needle, source, f"源 PDF 里应当有不该外发的哨兵 {name}")
-    for name, needle in UPLOAD_KEEPS.items():
-        case.assertIn(needle, source, f"源 PDF 里应当有要保留的哨兵 {name}")
+    """布置自证：每个哨兵都确实在源 PDF 里——否则「上传里没有」什么也证明不了。先按原始字节找，找不到的
+    （存在压缩流里的）打开读流再找。"""
+    needles = {**{f"不该外发的 {name}": needle for name, needle in UPLOAD_LEAKS.items()},
+               **{f"要保留的 {name}": needle for name, needle in UPLOAD_KEEPS.items()}}
+    in_raw = {label for label, needle in needles.items() if needle in source}
+    in_streams = object_hits(source, {label: needle for label, needle in needles.items() if label not in in_raw})
+    case.assertEqual(sorted(set(needles) - in_raw - set(in_streams)), [], "源 PDF 里找不到的哨兵（布置没生效）")
 
 
 class UploadSubPdfTest(unittest.TestCase):
@@ -2222,6 +2246,10 @@ class UploadSubPdfTest(unittest.TestCase):
     @staticmethod
     def of_subtype(uploaded: bytes, subtype: str) -> list:
         return [entry for entry in upload_annotations(uploaded) if entry[1] == subtype]
+
+    @staticmethod
+    def open(data: bytes):
+        return pymupdf.open(stream=data, filetype="pdf")
 
     # ── 类型矩阵 ────────────────────────────────────────────────────────────────
 
@@ -2329,6 +2357,34 @@ class UploadSubPdfTest(unittest.TestCase):
         upload = self.build(annotated_pdf(), (0, 0), (2, 2))  # 两段：第 1、3 页
         self.assertEqual(form_values(upload), ["FORM-VALUE-KEEP", "SIBLING-VALUE-PAGE-3"])
         self.assertNotIn(b"SIBLING-VALUE-PAGE-2", upload, "两段之间的第 2 页不在上传里")
+
+    def test_form_dictionary_keeps_only_what_displaying_the_fields_needs(self):
+        # 表单字典是 PyMuPDF 整个深拷贝过来的：上面的 XFA（整份表单的 XML 定义）、关联文件、没列进白名单的键都不显示
+        # 任何东西，不带；表单字段（字段名、填写值）原样
+        source = annotated_pdf()
+        untreated = form_tree(plain_rebuild(source, (0, 2)))["acroform"]
+        self.assertTrue({"XFA", "AF", "ZSNote", "CO"} <= set(untreated), "布置自证：不处理的话，XFA、关联文件、自定义键、计算顺序都在")
+        upload = self.build(source, (0, 2))
+        self.assertEqual(set(form_tree(upload)["acroform"]), ACROFORM_KEEP_KEYS)
+        self.assertEqual(object_hits(upload, {name: UPLOAD_LEAKS[name] for name in (
+            "form-xfa", "form-dictionary-af", "form-dictionary-note", "associated-file-name", "associated-file-bytes")}), [])
+        self.assertEqual([(widget.field_name, widget.field_value) for page in self.open(upload) for widget in page.widgets()],
+                         [(widget.field_name, widget.field_value) for page in self.open(source) for widget in page.widgets()])
+
+    def test_form_dictionary_keys_that_displaying_the_fields_needs_are_kept_as_they_are(self):
+        # 白名单里的键原值留下——/NeedAppearances 是 true 也照留。/Fields 指向的对象号在上传件里另编，不比它的值
+        values = ACROFORM_KEEP_KEYS - {"Fields"}
+        for need_appearances in ("false", "true"):
+            with self.subTest(need_appearances=need_appearances):
+                doc = pymupdf.open(stream=annotated_pdf(), filetype="pdf")
+                acroform = int(doc.xref_get_key(doc.pdf_catalog(), "AcroForm")[1].split()[0])
+                doc.xref_set_key(acroform, "NeedAppearances", need_appearances)
+                source = doc.tobytes()
+                doc.close()
+                before = form_tree(source)["acroform"]
+                self.assertEqual(set(before), ACROFORM_KEEP_KEYS | {"XFA", "AF", "ZSNote"}, "布置自证：源 PDF 的表单字典上该有的键都在")
+                kept = form_tree(self.build(source, (0, 0)))["acroform"]
+                self.assertEqual({key: kept[key] for key in values}, {key: before[key] for key in values})
 
     def test_form_dictionary_only_references_fields_that_are_still_on_the_pages(self):
         # 表单字典与字段树里的引用（/Fields、/CO、/Kids、/Parent）都落在保留下来的节点上，不指向别的对象

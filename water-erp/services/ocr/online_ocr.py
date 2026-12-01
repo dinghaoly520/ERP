@@ -278,6 +278,9 @@ _UPLOAD_MARKUP_DROP_KEYS = (
 _UPLOAD_MARKUP_DROP_KEYS_KEEPING_CONTENTS = tuple(key for key in _UPLOAD_MARKUP_DROP_KEYS if key != "Contents")
 # 表单字段要去掉的键：字段名 /T、填写值 /V、外观 /AP 与其余绘制相关的键保留
 _UPLOAD_FIELD_DROP_KEYS = ("Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS")
+# 上传件的表单字典只留显示字段要用的键。表单字典是 PyMuPDF 从源文档整个拷过来的，其余的键——XFA（整份表单的 XML
+# 定义）、关联文件 /AF、计算顺序 /CO，以及任何没列进来的——不显示任何东西，置 null
+_UPLOAD_ACROFORM_KEEP_KEYS = frozenset({"Fields", "DR", "DA", "NeedAppearances", "Q", "SigFlags"})
 # 注释标志位（/F）：带 Invisible、Hidden、NoView 任一位的注释不显示
 _ANNOT_INVISIBLE, _ANNOT_HIDDEN, _ANNOT_NO_VIEW = 0x1, 0x2, 0x20
 _INDIRECT_REF_RE = re.compile(r"(\d+)\s+\d+\s+R\b")
@@ -394,19 +397,12 @@ def _strip_invisible_annotation_info(sub) -> None:
 
 
 def _strip_field_tree(sub, widgets: list) -> None:
-    """表单字段树：追加时 PyMuPDF 把字段的上级字段连同它的全部 /Kids 一起带进来（含没被追加的页上的兄弟字段）。
-    这里把留下的字段和它们沿 /Parent 往上的上级字段清掉看不见的键，/Kids、/Fields 只留这些节点——别的页上的
-    字段从此无人引用，保存时回收。"""
-    if not widgets:
+    """表单字典与字段树：先按白名单收表单字典（见 _strip_acroform）；再收字段树——追加时 PyMuPDF 把字段的上级
+    字段连同它的全部 /Kids 一起带进来（含没被追加的页上的兄弟字段），这里把留下的字段和它们沿 /Parent 往上的
+    上级字段清掉看不见的键，/Kids、/Fields 只留这些节点——别的页上的字段从此无人引用，保存时回收。"""
+    acroform = _strip_acroform(sub)
+    if not acroform:
         return
-    catalog = sub.pdf_catalog()
-    kind, value = sub.xref_get_key(catalog, "AcroForm")
-    acroform = _valid_xref(sub, int(value.split()[0])) if kind == "xref" else 0  # 0 = 没有表单字典
-    if not acroform and kind not in ("xref", "null"):
-        # 字典直接写在目录里：改成间接对象再处理（insert_pdf 的产物不会这样，别的 PyMuPDF 版本不保证）
-        acroform = sub.get_new_xref()
-        sub.update_object(acroform, value)
-        sub.xref_set_key(catalog, "AcroForm", f"{acroform} 0 R")
     kept = set(widgets)
     pending = list(widgets)
     while pending:
@@ -424,6 +420,22 @@ def _strip_field_tree(sub, widgets: list) -> None:
         fields = _key_source(sub, acroform, "Fields")
         if fields is not None:
             sub.xref_set_key(acroform, "Fields", _ref_array(xref for xref in _indirect_refs(sub, fields) if xref in kept))
+
+
+def _strip_acroform(sub) -> int:
+    """上传件的表单字典只留显示字段要用的键（_UPLOAD_ACROFORM_KEEP_KEYS），其余置 null；返回表单字典的对象号，
+    上传件没有表单字典返回 0。字典直接写在目录里时先改成间接对象再改键。"""
+    catalog = sub.pdf_catalog()
+    kind, value = sub.xref_get_key(catalog, "AcroForm")
+    acroform = _valid_xref(sub, int(value.split()[0])) if kind == "xref" else 0
+    if not acroform:
+        if kind == "null":
+            return 0
+        acroform = sub.get_new_xref()
+        sub.update_object(acroform, value)
+        sub.xref_set_key(catalog, "AcroForm", f"{acroform} 0 R")
+    _null_keys(sub, acroform, [key for key in sub.xref_get_keys(acroform) if key not in _UPLOAD_ACROFORM_KEEP_KEYS])
+    return acroform
 
 
 def _freetext_text_is_drawn(doc, xref: int) -> bool:
