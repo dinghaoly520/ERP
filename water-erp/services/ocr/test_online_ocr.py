@@ -1826,6 +1826,7 @@ REQUIRED_FIELD_VALUE = "REQUIRED-FIELD-VALUE-KEEP"
 # 上面两个字段在各自页上的位置（第 1 页的隐藏字段、第 2 页的必填字段），周围没有别的注释
 HIDDEN_FIELD_RECT = pymupdf.Rect(430, 540, 580, 570)
 REQUIRED_FIELD_RECT = pymupdf.Rect(72, 500, 400, 530)
+FIELD_RECT = pymupdf.Rect(72, 560, 400, 590)  # 三页上各一个的兄弟字段（字段名 leaf1、leaf2、leaf3）在页上的位置
 # 签名域两个，都在第 1 页：一个 /FT /Sig 写在字段自己身上、签名值 /V 是签名字典；一个 /FT /Sig 写在上级字段上
 # （自己没有 /FT）、签名值是一个流。签章图样在它们的外观流里（画着 SEAL-AP-KEEP）
 SIGNATURE_RECTS = (pymupdf.Rect(400, 200, 560, 260), pymupdf.Rect(400, 280, 560, 340))
@@ -1904,6 +1905,15 @@ UPLOAD_LEAKS = {
     "form-modified": b"SENTINEL-FORM-M",
     "form-created": b"SENTINEL-FORM-CREATIONDATE",
     "form-moddate": b"SENTINEL-FORM-MODDATE",
+    # 不显示任何东西的键：注释名 /NM、外部数据字典 /ExData（留下来的批注与表单字段都去掉），表单字段另加富文本值
+    # /RV（不是显示中的那个值）。留下来的那条高亮批注、文本字段、它的上级字段上各放一个
+    "highlight-nm": b"SENTINEL-HIGHLIGHT-NM",
+    "highlight-exdata": b"SENTINEL-HIGHLIGHT-EXDATA",
+    "field-nm": b"SENTINEL-FIELD-NM",
+    "field-exdata": b"SENTINEL-FIELD-EXDATA",
+    "field-rv": b"SENTINEL-FIELD-RICHVALUE",
+    "parent-nm": b"SENTINEL-PARENT-NM",
+    "parent-rv": b"SENTINEL-PARENT-RICHVALUE",
     # 上级字段上的悬浮说明与脚本
     "parent-tooltip": b"SENTINEL-PARENT-TOOLTIP",
     "parent-script": b"SENTINEL-PARENT-SCRIPT",
@@ -1979,12 +1989,14 @@ LAYER_ROWS = tuple(LAYER_RECTS)  # 源页面上全部十条，按自上而下的
 # 里的 reply-、hidden- 各项
 KEPT_SUBTYPES = list(MARKUP_SUBTYPES) + ["FreeText", "Widget", "Widget", "Widget"]
 # 看不见的信息所在的键——工作说明第 4、5 条各列的那一份，这里测试自己再列一遍（不引用实现里的常量），
-# 另加实测会随页带出来的关联文件 /AF、/FS
+# 另加实测会随页带出来的关联文件 /AF、/FS，和不显示任何东西的注释名 /NM、外部数据 /ExData（表单字段另加
+# 富文本值 /RV）
 MARKUP_HIDDEN_KEYS = {
     "Contents", "T", "RC", "Popup", "IRT", "RT", "A", "AA", "Subj", "M", "TU", "TM",
-    "CreationDate", "ModDate", "CA", "AF", "FS",
+    "CreationDate", "ModDate", "CA", "AF", "FS", "NM", "ExData",
 }
-FIELD_HIDDEN_KEYS = {"Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS", "SV", "DV"}
+FIELD_HIDDEN_KEYS = {"Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS", "SV", "DV",
+                     "NM", "ExData", "RV"}
 # 上传件的表单字典只留显示字段要用的键（测试自己再列一遍，不引用实现里的常量）
 ACROFORM_KEEP_KEYS = {"Fields", "DR", "DA", "NeedAppearances", "Q", "SigFlags"}
 _INDIRECT_REF_RE = re.compile(r"(\d+)\s+\d+\s+R\b")
@@ -2029,6 +2041,9 @@ def _add_invisible_info(doc, made: dict, widgets: list, hidden_field: int, hidde
         ("TM", "(SENTINEL-FORM-TM)"), ("M", "(SENTINEL-FORM-M)"), ("CreationDate", "(SENTINEL-FORM-CREATIONDATE)"),
         ("ModDate", "(SENTINEL-FORM-MODDATE)"), ("SV", "<</V (SENTINEL-FIELD-SEED-VALUE) /Reason (SENTINEL-FIELD-SEED-REASON)>>"),
         ("DV", "(SENTINEL-FIELD-DEFAULT-VALUE)"),
+        # 注释名（PyMuPDF 加字段时本来就写了一个，这里换成哨兵）、外部数据字典、富文本值
+        ("NM", "(SENTINEL-FIELD-NM)"), ("ExData", "<</Type /ExData /NOTE (SENTINEL-FIELD-EXDATA)>>"),
+        ("RV", "<</V (SENTINEL-FIELD-RICHVALUE)>>"),
     ))
     doc.xref_set_key(leaf2, "AA", _javascript("SENTINEL-SIBLING-SCRIPT-2"))
     doc.xref_set_key(leaf3, "AA", "<</C << /S /JavaScript /JS (SENTINEL-SIBLING-SCRIPT-3) >> >>")  # 计算脚本：会进 AcroForm/CO
@@ -2037,6 +2052,8 @@ def _add_invisible_info(doc, made: dict, widgets: list, hidden_field: int, hidde
     doc.update_object(parent, f"<< /T (group) /TU (SENTINEL-PARENT-TOOLTIP) /Kids [{kids}] >>")
     doc.xref_set_key(parent, "AA", _javascript("SENTINEL-PARENT-SCRIPT"))
     doc.xref_set_key(parent, "DV", "(SENTINEL-PARENT-DEFAULT-VALUE)")
+    doc.xref_set_key(parent, "NM", "(SENTINEL-PARENT-NM)")
+    doc.xref_set_key(parent, "RV", "<</V (SENTINEL-PARENT-RICHVALUE)>>")
     for xref in widgets:
         doc.xref_set_key(xref, "Parent", f"{parent} 0 R")
     # 签名域两个。签名字典里是签署人、签署时间、原因、地点、联系方式与签名令牌；上级字段 sig_group 自己也挂一个签名值
@@ -2084,6 +2101,8 @@ def _add_invisible_info(doc, made: dict, widgets: list, hidden_field: int, hidde
         ("TM", "(SENTINEL-HIGHLIGHT-TM)"), ("TU", "(SENTINEL-HIGHLIGHT-TU)"),
         ("A", "<</S /JavaScript /JS (SENTINEL-HIGHLIGHT-ACTION) >>"), ("AA", _javascript("SENTINEL-HIGHLIGHT-SCRIPT")),
         ("AF", f"[{file_spec} 0 R]"),
+        # 注释名（PyMuPDF 建批注时本来就写了一个，这里换成哨兵）、外部数据字典
+        ("NM", "(SENTINEL-HIGHLIGHT-NM)"), ("ExData", "<</Type /ExData /NOTE (SENTINEL-HIGHLIGHT-EXDATA)>>"),
     ))
     doc.xref_set_key(leaf1, "AF", f"[{file_spec} 0 R]")
     # 表单字典上的键：不显示任何东西的（XFA、关联文件、一个没列进白名单的自定义键）与显示字段要用的（/DR、/DA、
@@ -2168,7 +2187,7 @@ def annotated_pdf(text_layer_pages=()) -> bytes:
         widget.field_name = f"leaf{number}"
         widget.field_value = FIELD_VALUES[number - 1]
         widget.field_label = "SENTINEL-FORM-TOOLTIP" if number == 1 else f"SENTINEL-SIBLING-TOOLTIP-{number}"  # 落在 /TU
-        widget.rect = pymupdf.Rect(72, 560, 400, 590)
+        widget.rect = FIELD_RECT
         widget.text_fontsize = 14
         page.add_widget(widget)
         widgets.append([entry[0] for entry in page.annot_xrefs()
@@ -2690,6 +2709,33 @@ class UploadSubPdfTest(unittest.TestCase):
                          "表单字典的 /Fields 是树上没有上级字段的节点：它，另两个签名域自己的与上级的")
         self.assertIn(parent, listed)
         self.assertEqual({tree[xref]["T"] for xref in listed - {parent}}, {"sig_group", "sig_own"})
+
+    HIDDEN_NAME_KEYS = ("highlight-nm", "highlight-exdata", "field-nm", "field-exdata", "field-rv", "parent-nm", "parent-rv")
+
+    def test_kept_annotations_lose_their_name_and_external_data_and_fields_also_their_rich_value(self):
+        # 不显示任何东西的键：注释名 /NM、外部数据字典 /ExData——留下来的批注与表单字段（含上级字段）都去掉；表单字段
+        # 另加富文本值 /RV（不是显示中的那个值）。按解压后的内容查；高亮的外观、字段的字段名与填写值照旧在
+        names = self.HIDDEN_NAME_KEYS
+        source = annotated_pdf()
+        assert_source_carries_every_sentinel(self, source)
+        self.assertEqual(sorted(object_hits(plain_rebuild(source, (0, 0)), {name: UPLOAD_LEAKS[name] for name in names})),
+                         sorted(names), "布置自证：不处理的话都在")
+        upload = self.build(source, (0, 0))
+        for name in names:
+            self.assertNotIn(UPLOAD_LEAKS[name], upload, name)
+        self.assertEqual(object_hits(upload, {name: UPLOAD_LEAKS[name] for name in names}), [], "解压后逐对象查")
+        highlight = self.of_subtype(upload, "Highlight")
+        self.assertEqual(len(highlight), 1)
+        self.assertIn("AP", highlight[0][2], "高亮的外观还在")
+        self.assertIn("Rect", highlight[0][2], "位置还在")
+        self.assertEqual({"NM", "ExData"} & set(highlight[0][2]), set())
+        widget = [entry for entry in self.of_subtype(upload, "Widget") if entry[2]["T"] == "leaf1"][0][2]  # 另外两个是签名域
+        self.assertEqual((widget["T"], widget["V"]), ("leaf1", "FORM-VALUE-KEEP"), "字段的字段名与填写值还在")
+        self.assertIn("AP", widget, "字段的外观还在")
+        self.assertEqual({"NM", "ExData", "RV"} & set(widget), set())
+        for xref, keys in form_tree(upload).items():
+            self.assertEqual({"NM", "ExData", "RV"} & set(keys), set(), (xref, keys))
+        self.assertTrue(drawn_somewhere_in(upload, 0, FIELD_RECT), "字段的填写值在页面上画得出来")
 
     def test_fields_of_pages_outside_the_upload_are_not_carried(self):
         # 追加第 1 页时 PyMuPDF 把它的上级字段连同全部 /Kids（第 2、3 页的兄弟字段）一起带进来

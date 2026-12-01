@@ -281,15 +281,19 @@ _UPLOAD_KEEP_SUBTYPES = frozenset({
     "Highlight", "Underline", "Squiggly", "StrikeOut", "Caret", "Redact",
 })
 # 保留下来的批注要去掉的键：批注文字 /Contents、批注人 /T、富文本 /RC、回复关系 /IRT /RT、配套的 Popup（/Popup）、
-# 动作 /A /AA（含 JavaScript）、主题 /Subj、悬浮说明 /TU、各色时间戳、Popup 标题 /CA、关联文件 /AF /FS
+# 动作 /A /AA（含 JavaScript）、主题 /Subj、悬浮说明 /TU、各色时间戳、Popup 标题 /CA、关联文件 /AF /FS、注释名 /NM
+# （标识注释用的，不是页面上显示的东西）、外部数据字典 /ExData
 _UPLOAD_MARKUP_DROP_KEYS = (
     "Contents", "T", "RC", "Popup", "IRT", "RT", "A", "AA", "Subj", "M", "TU", "TM", "CreationDate", "ModDate", "CA", "AF", "FS",
+    "NM", "ExData",
 )
 # 同上、但留下批注文字：只用于没有外观流的自由文本（见 _freetext_text_is_drawn）
 _UPLOAD_MARKUP_DROP_KEYS_KEEPING_CONTENTS = tuple(key for key in _UPLOAD_MARKUP_DROP_KEYS if key != "Contents")
 # 表单字段要去掉的键：字段名 /T、填写值 /V、外观 /AP 与其余绘制相关的键保留。种子值 /SV（建议值、原因…）与缺省值 /DV
-# （不是显示中的值）也去掉；签名域的填写值 /V 另行换掉（见 _strip_signature_value）
-_UPLOAD_FIELD_DROP_KEYS = ("Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS", "SV", "DV")
+# （不是显示中的值）也去掉；富文本值 /RV（填写值的富文本写法，页面上画出来的内容在外观流里）也去掉；签名域的填写值
+# /V 另行换掉（见 _strip_signature_value）
+_UPLOAD_FIELD_DROP_KEYS = ("Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS", "SV", "DV",
+                           "NM", "ExData", "RV")
 # 签名域的签名值换成它：一个不带任何内容的签名字典。不置 null——MuPDF 见签名域没有签名值，会丢开它自己的外观流、
 # 另生成一个只写着 SIGN 的，签章图样就从页面上消失了；签名值还在（只是空的），阅读器照旧画外观流
 _UPLOAD_EMPTY_SIGNATURE = "<< /Type /Sig >>"
