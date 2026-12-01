@@ -480,11 +480,11 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
               ))}
             </div>
             <div className="flex items-center gap-2">
-              {latest && (
-                <span className="text-[11px] text-[color:var(--muted-foreground)]">
-                  {`已发布 v${latest.version} · ${formatPublishedChip(latest.publishedAt)}`}
-                </span>
-              )}
+              {/* 对接面板入口 = 发布状态条本身（已发布显示版本与时间，未发布显示入口名），不再单设按钮 */}
+              <button type="button" onClick={() => setIntegrationOpen(true)} className="neu-btn-soft !h-9 gap-1.5 text-xs" title="监管平台对接">
+                <Link2 size={14} strokeWidth={1.9} className="text-[var(--accent)]" />
+                {latest ? `已发布 v${latest.version} · ${formatPublishedChip(latest.publishedAt)}` : "监管平台对接"}
+              </button>
               <button type="button" onClick={exportExcel} className="neu-btn-primary !h-9 gap-1.5 text-xs">
                 <FileSpreadsheet size={14} strokeWidth={1.9} />
                 导出 Excel
@@ -496,10 +496,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
               >
                 <Send size={14} strokeWidth={1.9} />
                 发送监管平台
-              </button>
-              <button type="button" onClick={() => setIntegrationOpen(true)} className="neu-btn-soft !h-9 gap-1.5 text-xs">
-                <Link2 size={14} strokeWidth={1.9} className="text-[var(--accent)]" />
-                监管平台对接
               </button>
             </div>
           </div>
