@@ -95,7 +95,7 @@ export function SelectCell({
                   ref={searchRef}
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  placeholder={`搜索 ${options.length} 项…`}
+                  placeholder="搜索"
                   className="h-[30px] w-full rounded-[8px] pl-[26px] pr-2 text-[11px] text-[var(--foreground)] outline-none"
                   style={{ background: "var(--surface)", border: "none", boxShadow: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.12), inset -2px -2px 5px oklch(1 0 0 / 0.85)" }}
                 />

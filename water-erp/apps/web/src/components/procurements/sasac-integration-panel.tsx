@@ -100,8 +100,9 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
   const copyIntegration = async () => {
     if (!appKey) return;
     const ok = await copyToClipboard(buildIntegrationText({ baseUrl, appKey, appSecret: secret, profile }));
-    if (ok) toast.success("对接信息已复制");
-    else toast.error("复制失败，请手动选择复制");
+    if (!ok) toast.error("复制失败，请手动选择复制");
+    else if (secret === null) toast.success("已复制，未含 AppSecret");
+    else toast.success("对接信息已复制");
   };
 
   /** 接口文档：首次点击拉取原文，之后复用；阅读=弹窗渲染，下载=按服务端文件名另存 */
@@ -343,7 +344,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function SectionTitle({ children }: { children: ReactNode }) {
-  return <div className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">{children}</div>;
+  return <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">{children}</div>;
 }
 
 /** 键值行：标签 + 只读输入（点击全选）+ 复制图标 */

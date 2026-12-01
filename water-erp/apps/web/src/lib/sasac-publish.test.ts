@@ -25,8 +25,7 @@ test("复制对接信息：含 / 不含 AppSecret 两种形态，首行标题", 
   const withSecret = buildIntegrationText({ baseUrl: "https://ssyc.scsfjt.com/api/sasac/open/v1", appKey: "k1", appSecret: "s1" });
   assert.ok(withSecret.startsWith("【国资监管数据提取接口对接信息 · 国资委】\n接口地址：https://ssyc.scsfjt.com/api/sasac/open/v1\nAppKey：k1\nAppSecret：s1\n"));
   const noSecret = buildIntegrationText({ baseUrl: "/api/sasac/open/v1", appKey: "k1", appSecret: null });
-  assert.ok(noSecret.includes("AppSecret：未在本次会话生成"));
-  assert.ok(!noSecret.includes("AppSecret：s1"));
+  assert.ok(!noSecret.includes("AppSecret"));
 });
 
 test("分区名", () => {

@@ -60,7 +60,8 @@ export function buildIntegrationText(o: { baseUrl: string; appKey: string; appSe
     `【国资监管数据提取接口对接信息 · ${shuili ? "水利厅" : "国资委"}】`,
     `接口地址：${o.baseUrl}`,
     `AppKey：${o.appKey}`,
-    o.appSecret ? `AppSecret：${o.appSecret}` : "AppSecret：未在本次会话生成，如需提供给对方请先重置凭证",
+    // 没有本次会话生成的 AppSecret 就不写这一行——这段话是发给对方的，不给对方看操作提示（缺密钥由复制时的提示告知经办人）
+    ...(o.appSecret ? [`AppSecret：${o.appSecret}`] : []),
     "鉴权方式：请求头 X-App-Key、X-Timestamp（毫秒时间戳）、X-Sign（HMAC-SHA256 签名）",
     "字段与签名算法详见《国资监管数据提取接口说明 V1.0》",
   ].join("\n");

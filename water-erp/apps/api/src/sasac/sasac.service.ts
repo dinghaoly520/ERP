@@ -5,6 +5,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { openPii, sealPii } from '../common/crypto/sm-field-crypto';
+import { userFacingReason } from '../common/filters/describe-exception.util';
 import { NotificationService } from '../notification/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProcurementsService } from '../procurements/procurements.service';
@@ -495,7 +496,7 @@ export class SasacService {
       await this.notification.sendToRole('admin', {
         type: 'SASAC_AUTO_PUBLISH_FAILED',
         title: '国资监管自动发布失败',
-        content: `${trigger === 'ARCHIVE' ? '项目归档后' : '每日定时'}自动发布未成功：${msg}${detail ? `（${detail}）` : ''}`,
+        content: `${trigger === 'ARCHIVE' ? '项目归档后' : '每日定时'}自动发布未成功：${userFacingReason(e, '原因未知')}${detail ? `（${detail}）` : ''}`,
         link: '/procurements',
       }).catch((ne: Error) => this.logger.error(`国资监管自动发布失败通知发送失败: ${ne.message}`));
       return null;
