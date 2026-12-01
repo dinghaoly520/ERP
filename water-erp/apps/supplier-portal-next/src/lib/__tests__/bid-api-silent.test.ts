@@ -13,6 +13,7 @@ import { bidApi } from "../api/bid";
  */
 
 const realFetch = globalThis.fetch;
+const realWindow = (globalThis as { window?: unknown }).window;
 const realToastError = toast.error;
 const realToastWarning = toast.warning;
 const toasts: string[] = [];
@@ -26,6 +27,7 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  (globalThis as { window?: unknown }).window = realWindow;
   toast.error = realToastError;
   toast.warning = realToastWarning;
 });

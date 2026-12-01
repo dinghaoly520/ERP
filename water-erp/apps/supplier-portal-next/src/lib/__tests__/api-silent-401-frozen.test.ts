@@ -24,7 +24,15 @@ function makeEl(tag: string): FakeEl {
     addEventListener() {},
   });
 }
-const textOf = (el: FakeEl): string => el.textContent + el.children.map(textOf).join("");
+/** 树里每个元素自己的文字（不含子节点）——遮罩的标题行、说明行各是一个元素，按整行精确比 */
+function ownTexts(el: FakeEl, out: string[] = []): string[] {
+  out.push(el.textContent);
+  for (const child of el.children) ownTexts(child, out);
+  return out;
+}
+
+/** 服务端给的原因：与遮罩标题「账号已被冻结」、缺省文案都不同，才分得出是哪一种遮罩、带没带原因 */
+const FROZEN_REASON = "存在逾期未结事项，暂停使用";
 
 const real = {
   fetch: globalThis.fetch,
@@ -56,9 +64,9 @@ afterEach(() => {
   toast.warning = real.toastWarning;
 });
 
-test("账号冻结：静默的请求也照样弹全屏遮罩，不弹提示、不立刻跳转", async () => {
+test("账号冻结：静默的请求也照样弹全屏遮罩，标题是「账号已被冻结」、说明是接口给的原因，不弹提示、不立刻跳转", async () => {
   g.fetch = (async () =>
-    new Response(JSON.stringify({ statusCode: 401, code: "ACCOUNT_FROZEN", error: "该账号已被冻结" }), {
+    new Response(JSON.stringify({ statusCode: 401, code: "ACCOUNT_FROZEN", error: FROZEN_REASON }), {
       status: 401,
       headers: { "Content-Type": "application/json" },
     })) as typeof fetch;
@@ -68,8 +76,9 @@ test("账号冻结：静默的请求也照样弹全屏遮罩，不弹提示、�
   );
   const body = g.document as { body: FakeEl };
   assert.equal(body.body.children.length, 1, "遮罩挂到页面上了");
-  const text = textOf(body.body.children[0]);
-  assert.ok(text.includes("账号已被冻结"), `遮罩标题：${text}`);
+  const texts = ownTexts(body.body.children[0]);
+  assert.ok(texts.includes("账号已被冻结"), `遮罩的标题行应是「账号已被冻结」：${texts.join("／")}`);
+  assert.ok(texts.includes(FROZEN_REASON), `遮罩的说明行应是接口给的原因：${texts.join("／")}`);
   const location = (g.window as { location: { href: string } }).location;
   assert.equal(location.href, "/bids/p1", "回不回登录页由遮罩上的按钮决定，这里没有跳");
 });

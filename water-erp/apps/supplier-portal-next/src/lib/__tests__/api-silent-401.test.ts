@@ -12,6 +12,7 @@ import { bidApi } from "../api/bid";
  *
  * 遮罩一个页面只出一次（模块里记着「已出过」），所以两个场景有先后：先普通 401，再被顶下线。
  * 页面环境用最小桩：元素只记子节点和文字，遮罩 20 秒后的强制跳转不真的排计时。
+ * 桩里服务端给的原因要选一句不会撞车的话：遮罩不带原因时显示自己的缺省文案，撞车了就分不出「带没带原因」。
  */
 
 type FakeEl = {
@@ -29,7 +30,12 @@ function makeEl(tag: string): FakeEl {
     addEventListener() {},
   });
 }
-const textOf = (el: FakeEl): string => el.textContent + el.children.map(textOf).join("");
+/** 树里每个元素自己的文字（不含子节点）——遮罩的标题行、说明行各是一个元素，按整行精确比 */
+function ownTexts(el: FakeEl, out: string[] = []): string[] {
+  out.push(el.textContent);
+  for (const child of el.children) ownTexts(child, out);
+  return out;
+}
 
 const real = {
   fetch: globalThis.fetch,
@@ -90,13 +96,16 @@ test("普通 401：不传静默选项的调用照旧弹「登录已过期」并�
   assert.equal(body.children.length, 0);
 });
 
-test("被顶下线：静默的请求也照样弹全屏遮罩，不弹提示、不立刻跳转", async () => {
-  stub401("SESSION_REPLACED", "该账号已在其他设备登录");
+/** 服务端给的原因：与遮罩的缺省文案「该账号已在其他设备登录」不同 */
+const REPLACED_REASON = "该会话已被新登录替换";
+
+test("被顶下线：静默的请求也照样弹全屏遮罩，带接口给的原因，不弹提示、不立刻跳转", async () => {
+  stub401("SESSION_REPLACED", REPLACED_REASON);
   await assert.rejects(bidApi.getProjectBidDocument("p1", { silent: true }), is401);
   assert.deepEqual(toasts, [], "不弹提示");
   assert.equal(body.children.length, 1, "遮罩挂到页面上了");
-  const text = textOf(body.children[0]);
-  assert.ok(text.includes("登录已失效"), `遮罩标题：${text}`);
-  assert.ok(text.includes("该账号已在其他设备登录"), `遮罩里带原因：${text}`);
+  const texts = ownTexts(body.children[0]);
+  assert.ok(texts.includes("登录已失效"), `遮罩的标题行应是「登录已失效」：${texts.join("／")}`);
+  assert.ok(texts.includes(`${REPLACED_REASON}。是否向管理员反馈？`), `遮罩的说明行应带接口给的原因：${texts.join("／")}`);
   assert.equal(location.href, "/bids/p1", "回不回登录页由遮罩上的按钮决定，这里没有跳");
 });

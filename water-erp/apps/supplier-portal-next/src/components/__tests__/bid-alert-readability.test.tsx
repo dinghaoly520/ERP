@@ -6,7 +6,7 @@
  *
  * 页面本身带路由和接口，跑不了行为测试——用「读源码、按代码行断言」守着：样式规则按整条断言
  * 并钉住先后顺序，页面断言组件根节点那一行。顺带守着详情页进页面读采购文件元信息时不弹全局提示
- * （下载截止是常见情形，原因显示在卡片里；付款、下载之后的刷新照旧提示）。
+ * （下载截止是常见情形，原因显示在卡片里；付款、下载之后的刷新照旧提示；已归档、已流标的项目不读）。
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -69,8 +69,13 @@ test('详情页：提示条组件的根节点带可读修饰类，页面里的�
 const codeLines = (re: RegExp) => (detailSrc.match(re) ?? []).length;
 
 test('样式：给短标题设颜色的规则只有四条色调规则加这一条（后面再补一条同权重的会悄悄盖回去）', () => {
-  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
-    .filter((m) => /\.b-alert-title/.test(m[1]) && /(^|[;\s])color\s*:/.test(m[2]))
+  const rules = [...css
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    // 去掉 @media、@supports 这类条件块的开头，块里的规则按顶层规则算——条件块里补一条同权重的规则同样盖得回去
+    .replace(/@[a-z-]+[^{};]*\{/gi, '')
+    .matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    // 属性名不分大小写；-webkit-text-fill-color 也会改文字的颜色
+    .filter((m) => /\.b-alert-title/.test(m[1]) && /(^|[;\s])(-webkit-)?(text-fill-)?color\s*:/i.test(m[2]))
     .map((m) => m[1].trim());
   assert.deepEqual(rules, [
     '.b-alert--info .b-alert-title, .b-alert--info .b-alert-ico',
@@ -101,4 +106,19 @@ test('详情页：进页面读采购文件元信息不弹全局提示，原因�
     '读取失败的原因仍交给页面状态',
   );
   assert.ok(detailSrc.includes('{bidDocError ? `采购文件不可获取：${bidDocError}` : "暂无采购文件"}'), '原因显示在采购文件卡片里');
+});
+
+test('详情页：进页面那一次的读取只在项目没完结时发——已归档、已流标的项目不读采购文件', () => {
+  // 整段钉住：条件、终态说明、否则分支里的读取。读取挪到判断之外，已完结项目又会去读（必回 400，卡片被改成「不可获取」）
+  assert.ok(
+    detailSrc.includes(
+      '      if (p.stage === "ARCHIVED" || p.stage === "ABORTED") {\n' +
+        '        setBidDoc(null);\n' +
+        '        setBidDocError("项目已完结归档，采购文件获取窗口已结束");\n' +
+        '      } else {\n' +
+        '        loadBidDoc({ silent: true });\n' +
+        '      }\n',
+    ),
+    '已归档、已流标时写终态说明，否则才读采购文件',
+  );
 });
