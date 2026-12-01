@@ -21,6 +21,7 @@ import { downloadNegotiationFilesGated, NegoPasswordDialog, type NegoFilesMeta }
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { InvitationDocxPreview } from "@/components/invitation-docx-preview";
 import { BidIntentDialog } from "@/components/bid-intent-dialog";
+import { intentGateBlocks } from "@/components/submitted-bid-summary";
 import { SpButton, SpInput, SpDialog, LoadingBlock } from "@/components/ui";
 import { HelpTip } from "@/components/help-tip";
 import { ServerClock } from "@/components/server-clock";
@@ -376,8 +377,8 @@ function BidDetailInner() {
       return;
     }
     // 履约闸引导（2026-11-12）：未确认意向先弹确认，确认后直跳投递页（后端 INTENT_REQUIRED 兜底）
-    // 已提交者点进来是看只读摘要，不再过意向闸
-    if (!submitted && project?.intentApplicable && !myIntentConfirmedAt) {
+    // 已提交者点进来是看只读摘要，不再过意向闸（与提交页共用同一判定）
+    if (intentGateBlocks({ intentApplicable: project?.intentApplicable, myIntentConfirmedAt }, submission)) {
       intentThenSubmitRef.current = true;
       setIntentOpen(true);
       return;

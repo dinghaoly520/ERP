@@ -5,6 +5,7 @@
    纯展示、不调接口——数据来自读投递记录的接口（回执编号由接口并入，文件大小取自信封）。
    投递行上若有文字（提交前存过的草稿，或开标解密后的回写）也不回显：前者可能与实际
    封存内容不一致，后者只在开标后才有——都不当作「已提交的报价」给人看。
+   只用于双信封轨的投递（信封版本非空，见 isSealedSubmission）。
    ================================================================= */
 "use client";
 import dayjs from "dayjs";
@@ -17,6 +18,7 @@ export interface SubmittedFile { role: string; label: string; plainBytes: number
 export interface SubmittedBidRecord {
   status?: string;
   revision?: number;
+  /** 信封版本：dual-v2 / dual-v3；旧轨存量行为空 */
   envelopeVersion?: string | null;
   submittedAt?: string | null;
   serverSubmittedAt?: string | null;
@@ -26,6 +28,23 @@ export interface SubmittedBidRecord {
   bidPrice?: string | null;
   deliveryPeriod?: string | null;
   qualityCommitment?: string | null;
+}
+
+/** 这条投递要不要用只读摘要：只看双信封轨的已提交投递（信封版本非空——与后端「无信封版本=旧轨」同口径）。
+ *  旧轨存量行的报价/工期/质量承诺就存在投递行上，提交页沿用原表单回显——换成摘要会把人自己
+ *  填的内容藏起来，还错说成「已随标书加密」。 */
+export function isSealedSubmission(submission: SubmittedBidRecord | null | undefined): boolean {
+  return submission?.status === "submitted" && !!submission.envelopeVersion;
+}
+
+/** 「确认参与意向」闸要不要拦（提交页与项目详情页共用）：未确认意向的不能投递；
+ *  已提交者进提交页只是看只读摘要，不拦——意向闸 2026-11-12 才上线，此前递交的投递没有意向记录，
+ *  截止后也补确认不了，拦了就是个进不去的按钮。 */
+export function intentGateBlocks(
+  project: { intentApplicable?: boolean; myIntentConfirmedAt?: string | null } | null | undefined,
+  submission: SubmittedBidRecord | null | undefined,
+): boolean {
+  return !!project?.intentApplicable && !project.myIntentConfirmedAt && submission?.status !== "submitted";
 }
 
 /** 信封里的文件角色 → 提交表单上的叫法 */

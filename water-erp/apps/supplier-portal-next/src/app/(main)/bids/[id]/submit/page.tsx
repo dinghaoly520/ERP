@@ -13,7 +13,8 @@ import { supplierApi } from "@/lib/api/supplier";
 import { useAutoSave } from "@/hooks/use-auto-save";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { SpPageHero } from "@/components/sp-page-hero";
-import { SubmittedBidSummary } from "@/components/submitted-bid-summary";
+import { SubmittedBidSummary, intentGateBlocks, isSealedSubmission } from "@/components/submitted-bid-summary";
+import type { SubmittedBidRecord } from "@/components/submitted-bid-summary";
 import { SpButton, SpInput, SpDialog, SpProgress, LoadingBlock } from "@/components/ui";
 import { serverNowMs, syncServerClock, formatBidPrice } from "@water-erp/shared";
 import * as scca from "@/utils/scca-ukey";
@@ -24,6 +25,9 @@ import { getDefaultCryptoEngine } from "@/utils/crypto-engine";
 import type { V3Fields, V3Role } from "@water-erp/ukey";
 import "@/styles/pages/bids.css";
 import "@/styles/pages/shared.css"; // 跨页面共用的卡片与骨架屏样式。
+
+/** 读投递记录接口的返回在本页用到的字段（接口原样返回整行，带更新时间） */
+type LoadedSubmission = SubmittedBidRecord & { updatedAt: string };
 
 /** ③ 加密/上传段遮罩取消文案（cancel 置旗 + terminate 引擎后 catch 兜底展示） */
 const CRYPTO_CANCEL_MSG = "已取消加密，文件未提交";
@@ -303,7 +307,7 @@ function BidSubmitInner() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      let subLocal: any = null;
+      let subLocal: LoadedSubmission | null = null;
       try {
         const [p, prof] = await Promise.all([bidApi.getProject(projectId), supplierApi.getProfile()]);
         if (cancelled) return;
@@ -314,14 +318,8 @@ function BidSubmitInner() {
           router.push(`/bids/${projectId}`); // 草稿保存后的跳转保留原逻辑
           return;
         }
-        // 拟参与意向闸（2026-11-12）：未确认先回详情页确认（省得白输 PIN；后端投递闸 INTENT_REQUIRED 兜底）
-        if (p && p.intentApplicable && !p.myIntentConfirmedAt) {
-          toast.warning("请先确认参与意向，再投递标书");
-          router.push(`/bids/${projectId}`);
-          return;
-        }
         try {
-          const sub: any = await supplierApi.getBidSubmission(projectId);
+          const sub: LoadedSubmission = await supplierApi.getBidSubmission(projectId);
           if (cancelled) return;
           if (sub) {
             subLocal = sub;
@@ -336,6 +334,13 @@ function BidSubmitInner() {
         } catch {
           // 草稿/已提交记录读取失败须提示，否则用户以为没填过、重填后被 ALREADY_SUBMITTED 拦截。
           toast.warning("无法读取已保存的草稿/已提交记录；若您已提交过，请勿重复提交");
+        }
+        // 拟参与意向闸（2026-11-12）：未确认先回详情页确认（省得白输 PIN；后端投递闸 INTENT_REQUIRED 兜底）。
+        // 先读投递记录再判（禅道 #136）：已提交者进本页是看只读摘要，不拦——与详情页同一判定
+        if (intentGateBlocks(p, subLocal)) {
+          toast.warning("请先确认参与意向，再投递标书");
+          router.push(`/bids/${projectId}`);
+          return;
         }
         // 已提交：本页是只读摘要——不弹本地草稿恢复，也不查 U 盾环境（免得在已提交的页面上
         // 出现「请先绑定证书」这类与当前状态无关的提示）
@@ -374,9 +379,9 @@ function BidSubmitInner() {
       const [p, prof] = await Promise.all([bidApi.getProject(projectId), supplierApi.getProfile()]);
       setProject(p);
       setProfile(prof);
-      let subLocal: { status?: string } | null = null;
+      let subLocal: LoadedSubmission | null = null;
       try {
-        const sub: any = await supplierApi.getBidSubmission(projectId);
+        const sub: LoadedSubmission = await supplierApi.getBidSubmission(projectId);
         if (sub) {
           subLocal = sub;
           setExistingSubmission(sub);
@@ -403,6 +408,8 @@ function BidSubmitInner() {
   const formDisabled = !canSubmit || existingSubmission?.status === "submitted" || submitting;
   // 已提交：不再渲染（空的、禁用的）表单，改为只读摘要（禅道 #136）
   const isSubmitted = existingSubmission?.status === "submitted";
+  // 摘要只给双信封轨的投递；旧轨存量行的报价等就存在投递行上，照旧用表单回显
+  const sealedSubmitted = isSealedSubmission(existingSubmission);
 
   async function saveDraft() {
     setSaving(true);
@@ -686,7 +693,7 @@ function BidSubmitInner() {
                   )}
                 </div>
 
-                {isSubmitted ? (
+                {sealedSubmitted ? (
                   <SubmittedBidSummary
                     submission={existingSubmission}
                     deadline={project.deadline}
