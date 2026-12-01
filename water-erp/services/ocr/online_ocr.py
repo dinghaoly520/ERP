@@ -293,6 +293,8 @@ _UPLOAD_FIELD_DROP_KEYS = ("Contents", "RC", "A", "AA", "TU", "TM", "M", "Creati
 # 签名域的签名值换成它：一个不带任何内容的签名字典。不置 null——MuPDF 见签名域没有签名值，会丢开它自己的外观流、
 # 另生成一个只写着 SIGN 的，签章图样就从页面上消失了；签名值还在（只是空的），阅读器照旧画外观流
 _UPLOAD_EMPTY_SIGNATURE = "<< /Type /Sig >>"
+# 字段类型读不出一个名字来、/V 却是签名字典或签名流时抛的错：是不是签名值无从判断，这份 PDF 不上传（处理抛错就不上传）
+_UPLOAD_UNREADABLE_FIELD_TYPE = "表单字段的类型读不出来，而它的填写值是一个签名字典——无从判断是不是签名值，这份 PDF 不上传"
 # 上传件的表单字典只留显示字段要用的键。表单字典是 PyMuPDF 从源文档整个拷过来的，其余的键——XFA（整份表单的 XML
 # 定义）、关联文件 /AF、计算顺序 /CO，以及任何没列进来的——不显示任何东西，置 null
 _UPLOAD_ACROFORM_KEEP_KEYS = frozenset({"Fields", "DR", "DA", "NeedAppearances", "Q", "SigFlags"})
@@ -419,7 +421,9 @@ def _strip_field_tree(sub, widgets: list) -> None:
     上级字段清掉看不见的键，/Kids、/Fields 只留这些节点——别的页上的字段从此无人引用，保存时回收。
     签名域（自己的 /FT 是 /Sig，或沿 /Parent 继承到的 /FT 是 /Sig）的签名值 /V 换成一个空的签名字典：原先那是
     签名值——签署人、签署时间、原因、地点、联系方式、证书与厂商扩展，页面上一样都看不到；签章图样在外观流 /AP 里
-    （见 _strip_signature_value）。上传件没有表单字典时什么都不做。"""
+    （见 _strip_signature_value）。字段类型读不出来的不猜：/FT 所指的对象打不开就抛错；读不出一个名字来（没有 /FT、
+    所指是空对象或不是名字）而 /V 是签名字典、签名流的也抛错——不当作「不是签名域」留下 /V，整份不上传。
+    上传件没有表单字典时什么都不做。"""
     acroform = _strip_acroform(sub)
     if not acroform:
         return
@@ -433,8 +437,11 @@ def _strip_field_tree(sub, widgets: list) -> None:
     for node in kept - set(widgets):  # 页上的字段在逐页处理时已经清过
         _null_keys(sub, node, _UPLOAD_FIELD_DROP_KEYS)
     for node in kept:
-        if _inherited_field_type(sub, node) == "/Sig":
+        field_type = _inherited_field_type(sub, node) or ""
+        if field_type == "/Sig":
             _strip_signature_value(sub, node)
+        elif not field_type.startswith("/") and _value_is_signature(sub, *sub.xref_get_key(node, "V")):
+            raise ValueError(_UPLOAD_UNREADABLE_FIELD_TYPE)
     for node in kept:
         kids = _key_source(sub, node, "Kids")
         if kids is not None:
@@ -452,27 +459,31 @@ def _strip_signature_value(doc, xref: int) -> None:
     kind, value = doc.xref_get_key(xref, "V")
     if kind == "null":
         return
-    is_signature = kind == "dict"
+    doc.xref_set_key(xref, "V", _UPLOAD_EMPTY_SIGNATURE if _value_is_signature(doc, kind, value) else "null")
+
+
+def _value_is_signature(doc, kind: str, value: str) -> bool:
+    """字段的填写值 /V 是不是签名字典或签名流：直接写成字典的，或写成间接引用、所指对象是字典或流的。写成字典、流以外
+    的不是；间接引用所指对象打不开的也不是——它的内容带不进上传件。kind、value 是 xref_get_key(xref, "V") 的一对返回值。"""
     if kind == "xref":
         try:
-            is_signature = doc.xref_object(int(value.split()[0]), compressed=True).lstrip().startswith("<<")
+            value = doc.xref_object(int(value.split()[0]), compressed=True)
         except Exception:
-            is_signature = False
-    doc.xref_set_key(xref, "V", _UPLOAD_EMPTY_SIGNATURE if is_signature else "null")
+            return False
+    return value.lstrip().startswith("<<")
 
 
 def _inherited_field_type(doc, xref: int) -> Optional[str]:
     """字段类型 /FT（/Tx、/Sig……）：自己没有就沿 /Parent 取最近一级带 /FT 的上级字段的；都没有返回 None。写成间接
-    引用的解一层；/Parent 成环时走到重复处为止。"""
+    引用的解一层——所指对象打不开的（xref 表里登记了却读不出来）直接抛错，不当作没有：类型读不出来就不知道 /V 是不是
+    签名值，调用方不接这个异常，整份不上传。解出来不是名字的（所指是个空对象之类）原样返回，由调用方当作类型读不出。
+    /Parent 成环时走到重复处为止。"""
     seen = set()
     while xref and xref not in seen:
         seen.add(xref)
         target = _referenced_xref(doc, xref, "FT")
         if target:
-            try:
-                return doc.xref_object(target, compressed=True).strip()
-            except Exception:
-                return None
+            return doc.xref_object(target, compressed=True).strip()
         kind, value = doc.xref_get_key(xref, "FT")
         if kind != "null":
             return value

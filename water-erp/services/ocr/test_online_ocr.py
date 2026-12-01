@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 import os
 import re
@@ -2277,6 +2278,102 @@ def layer_pdf() -> bytes:
     return data
 
 
+# 签名域的 /FT 写成间接引用时所指对象的几种情形（signature_type_pdf）；签名值里的哨兵
+UNREADABLE_TYPE_LEAKS = {
+    "unreadable-type-signer": b"SENTINEL-UNREADABLE-TYPE-SIGNER",
+    "unreadable-type-token": b"SENTINEL-UNREADABLE-TYPE-TOKEN",
+}
+
+
+@contextlib.contextmanager
+def quiet_mupdf():
+    """读残缺文件时 MuPDF 会往标准输出打错误行、往它的告警攒存里记几笔。这里把它打出来的关掉、攒存清空，退出时再清
+    ——别的用例断言过「没有 MuPDF 告警」。退出时清两遍：攒存清空之后，MuPDF 还会把这一轮攒下的「… repeated N times…」
+    汇总行补出来，先读走它再清一次。"""
+    shown = pymupdf.TOOLS.mupdf_display_errors()
+    pymupdf.TOOLS.mupdf_display_errors(False)
+    pymupdf.TOOLS.reset_mupdf_warnings()
+    try:
+        yield
+    finally:
+        pymupdf.TOOLS.reset_mupdf_warnings()
+        pymupdf.TOOLS.mupdf_warnings()
+        pymupdf.TOOLS.reset_mupdf_warnings()
+        pymupdf.TOOLS.mupdf_display_errors(shown)
+
+
+def signature_type_pdf(own_type: bool, state: str, signature_value: bool = True) -> bytes:
+    """一个字段的 /FT 写成间接引用的一页 PDF，另有一个正常的文本字段。own_type：/FT 写在字段自己身上（True），或写在它的
+    上级字段上、自己没有 /FT（False）。state 是所指对象的情形："readable"——一个写着 /Sig 的对象；"unloadable"——对象号
+    在 xref 表里登记着，文件里那一段却被抹成了注释，读不出来；"undefined"——对象号登记了却从未定义。signature_value
+    （缺省 True）：它的填写值是一个带着哨兵的签名字典；False：留着加字段时那个普通的字符串填写值。"""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    signature = _add_text_widget(page, "sig", "SEAL-AP-KEEP", pymupdf.Rect(72, 100, 300, 140))
+    text = _add_text_widget(page, "text", "TEXT-VALUE-KEEP", pymupdf.Rect(72, 200, 300, 240))
+    if signature_value:
+        value = doc.get_new_xref()
+        doc.update_object(value, "<< /Type /Sig /Name (SENTINEL-UNREADABLE-TYPE-SIGNER) /ByteRange [0 100 200 50] "
+                                   "/Contents (SENTINEL-UNREADABLE-TYPE-TOKEN) >>")
+        doc.xref_set_key(signature, "V", f"{value} 0 R")
+    type_object = doc.get_new_xref()
+    doc.update_object(type_object, "/Sig")
+    if own_type:
+        holder = signature
+    else:
+        holder = doc.get_new_xref()
+        doc.update_object(holder, f"<< /T (group) /Kids [{signature} 0 R] >>")
+        doc.xref_set_key(signature, "Parent", f"{holder} 0 R")
+        doc.xref_set_key(signature, "FT", "null")  # 类型从上级字段继承
+        doc.xref_set_key(doc.pdf_catalog(), "AcroForm/Fields", f"[{holder} 0 R {text} 0 R]")
+    if state == "undefined":
+        type_object = doc.get_new_xref()  # 登记一个对象号，不定义它
+    doc.xref_set_key(holder, "FT", f"{type_object} 0 R")
+    data = doc.tobytes()
+    doc.close()
+    if state == "unloadable":
+        # 把那个对象在文件里的那一段换成等长的注释：xref 表登记的位置上读不出对象来
+        source = data.decode("latin-1")
+        body = re.search(r"(?m)^%d 0 obj\n/Sig\nendobj" % type_object, source)
+        assert body, "夹具：找不到类型对象在文件里的那一段"
+        data = source.replace(body.group(0), "%" * len(body.group(0)), 1).encode("latin-1")
+    return data
+
+
+def untyped_signature_pdf(case: str) -> bytes:
+    """类型读不出一个名字来的字段带着签名值的一页 PDF（signature_type_pdf 之外的那几种写法）。case："absent"——没有 /FT；
+    "null-object"——/FT 所指是个空对象；"not-a-name"——/FT 所指是个字符串；"stream"——没有 /FT、/V 是一个签名流；
+    "inherited"——没有 /FT 的上级字段带着签名字典，子字段是 /Sig、自己没有 /V（/V 可以沿 /Parent 继承）。"""
+    doc = pymupdf.open()
+    signature = _add_text_widget(doc.new_page(), "sig", "SEAL-AP-KEEP", pymupdf.Rect(72, 100, 300, 140))
+    value = doc.get_new_xref()
+    doc.update_object(value, "<< /Type /Sig /Name (SENTINEL-UNREADABLE-TYPE-SIGNER) /ByteRange [0 100 200 50] "
+                               "/Contents (SENTINEL-UNREADABLE-TYPE-TOKEN) >>")
+    if case == "stream":
+        doc.update_object(value, "<<>>")
+        doc.update_stream(value, UNREADABLE_TYPE_LEAKS["unreadable-type-token"])
+    if case == "inherited":
+        group = doc.get_new_xref()
+        doc.update_object(group, f"<< /T (group) /V {value} 0 R /Kids [{signature} 0 R] >>")
+        doc.xref_set_key(signature, "Parent", f"{group} 0 R")
+        doc.xref_set_key(signature, "FT", "/Sig")
+        doc.xref_set_key(signature, "V", "null")
+        doc.xref_set_key(doc.pdf_catalog(), "AcroForm/Fields", f"[{group} 0 R]")
+    else:
+        doc.xref_set_key(signature, "V", f"{value} 0 R")
+        if case == "null-object":
+            doc.xref_set_key(signature, "FT", f"{doc.get_new_xref()} 0 R")
+            doc.update_object(int(doc.xref_get_key(signature, "FT")[1].split()[0]), "null")
+        elif case == "not-a-name":
+            doc.xref_set_key(signature, "FT", f"{doc.get_new_xref()} 0 R")
+            doc.update_object(int(doc.xref_get_key(signature, "FT")[1].split()[0]), "(Sig)")
+        else:
+            doc.xref_set_key(signature, "FT", "null")  # absent、stream：没有 /FT
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
 def plain_rebuild(source: bytes, *ranges) -> bytes:
     """处理之前的重建方式（insert_pdf 缺省参数 + 不回收的保存）——保真对照的基准。"""
     doc = pymupdf.open(stream=source, filetype="pdf")
@@ -2858,6 +2955,87 @@ class UploadSubPdfTest(unittest.TestCase):
                 self.assertNotIn(b"LEFTOVER-VALUE", upload, "签名域上那个不是签名值的填写值不带")
                 with self.open(plain_rebuild(source, (0, 0))) as before, self.open(upload) as after:
                     self.assertEqual(after[0].get_text(clip=rect), before[0].get_text(clip=rect), "与不处理的重建画得一样")
+
+    UNREADABLE_TYPES = ((True, "unloadable"), (True, "undefined"), (False, "unloadable"), (False, "undefined"))
+
+    def test_indirect_field_types_that_can_be_read_are_treated_like_direct_ones(self):
+        # /FT 写成间接引用、所指对象读得出来：与直接写 /Sig 一样，签名值换掉（这一条钉的是不误伤）
+        for own_type in (True, False):
+            with self.subTest(own_type=own_type):
+                source = signature_type_pdf(own_type, "readable")
+                self.assertEqual(sorted(object_hits(source, UNREADABLE_TYPE_LEAKS)), sorted(UNREADABLE_TYPE_LEAKS), "布置自证：哨兵在源 PDF 里")
+                upload = self.build(source, (0, 0))
+                self.assertEqual(object_hits(upload, UNREADABLE_TYPE_LEAKS), [], "签名值换掉了")
+                widgets = {widget.field_name: (widget.field_type_string, widget.field_value) for widget in self.open(upload)[0].widgets()}
+                self.assertEqual(widgets, {"sig" if own_type else "group.sig": ("Signature", ""), "text": ("Text", "TEXT-VALUE-KEEP")})
+
+    def test_signature_value_is_never_uploaded_when_the_field_type_cannot_be_read(self):
+        # /FT 写成间接引用、所指对象却读不出来：类型读不出来，就不知道 /V 是不是签名值——处理抛错、不出字节（调用方把
+        # 整份文档交本机引擎）。自己带的 /FT、上级字段的 /FT；所指对象读不出来、从未定义，各一种
+        for own_type, state in self.UNREADABLE_TYPES:
+            with self.subTest(own_type=own_type, state=state), quiet_mupdf():
+                source = signature_type_pdf(own_type, state)
+                xref = [xref for _, subtype, keys, xref in upload_annotations(source) if subtype == "Widget" and keys.get("T") == "sig"][0]
+                with self.open(source) as doc:  # 布置自证：/FT 所指的对象读不出类型来
+                    holder = xref if own_type else int(doc.xref_get_key(xref, "Parent")[1].split()[0])
+                    target = int(doc.xref_get_key(holder, "FT")[1].split()[0])
+                    try:
+                        resolved = doc.xref_object(target, compressed=True).strip()
+                    except Exception:
+                        resolved = None
+                    self.assertNotEqual(resolved, "/Sig")
+                self.assertEqual(sorted(object_hits(plain_rebuild(source, (0, 0)), UNREADABLE_TYPE_LEAKS)), sorted(UNREADABLE_TYPE_LEAKS),
+                                 "布置自证：不处理的话，签名值在上传件里")
+                with self.assertRaises(Exception) as raised:
+                    self.build(source, (0, 0))
+                self.assertNotIsInstance(raised.exception, AssertionError, "抛的不能是夹具自己的断言")
+
+    def test_a_field_type_object_that_cannot_be_read_raises_even_without_a_signature_value(self):
+        # /FT 所指的对象打不开：与这条减法路径上别的读不出来的对象一样上抛，不看 /V 是什么——要读的那个地方本身就是坏的
+        for own_type, state in self.UNREADABLE_TYPES:
+            with self.subTest(own_type=own_type, state=state), quiet_mupdf():
+                source = signature_type_pdf(own_type, state, signature_value=False)
+                self.assertEqual(object_hits(plain_rebuild(source, (0, 0)), {"value": b"SEAL-AP-KEEP"}), ["value"],
+                                 "布置自证：这个字段带着的是普通的填写值")
+                with self.assertRaises(Exception) as raised:
+                    self.build(source, (0, 0))
+                self.assertNotIsInstance(raised.exception, AssertionError, "抛的不能是夹具自己的断言")
+
+    UNTYPED_SIGNATURES = ("absent", "null-object", "not-a-name", "stream", "inherited")
+
+    def test_signature_value_on_a_field_whose_type_is_not_a_name_is_never_uploaded(self):
+        # 「读不出类型」不止「所指对象打不开」一种：没有 /FT、/FT 所指是个空对象、/FT 所指不是名字——字段却带着签名字典或
+        # 签名流，同样无从判断是不是签名值，同样抛错。/V 可以沿 /Parent 继承：没有类型的上级字段带着签名字典、它的子字段
+        # 是 /Sig，也算
+        token = {"token": UNREADABLE_TYPE_LEAKS["unreadable-type-token"]}
+        for case in self.UNTYPED_SIGNATURES:
+            with self.subTest(case=case), quiet_mupdf():
+                source = untyped_signature_pdf(case)
+                self.assertEqual(object_hits(source, token), ["token"], "布置自证：哨兵在源 PDF 里")
+                self.assertEqual(object_hits(plain_rebuild(source, (0, 0)), token), ["token"], "布置自证：不处理的话，签名值在上传件里")
+                with self.assertRaises(Exception) as raised:
+                    self.build(source, (0, 0))
+                self.assertNotIsInstance(raised.exception, AssertionError, "抛的不能是夹具自己的断言")
+
+    def test_fields_without_a_readable_type_are_uploaded_when_they_carry_no_signature_value(self):
+        # 不误伤：没有 /FT 的字段带着字符串填写值（不是签名字典、签名流）照常处理、照常带——带着签名值而无从判断时才抛
+        for inherited in (False, True):
+            with self.subTest(inherited=inherited):
+                doc = pymupdf.open()
+                field = _add_text_widget(doc.new_page(), "untyped", "UNTYPED-VALUE-KEEP", pymupdf.Rect(72, 100, 300, 140))
+                doc.xref_set_key(field, "FT", "null")
+                if inherited:  # 没有 /FT 的上级字段带着一个字符串填写值
+                    group = doc.get_new_xref()
+                    doc.update_object(group, "<< /T (group) /V (PARENT-VALUE-NOT-A-SIGNATURE)>>")
+                    doc.xref_set_key(group, "Kids", f"[{field} 0 R]")
+                    doc.xref_set_key(field, "Parent", f"{group} 0 R")
+                    doc.xref_set_key(doc.pdf_catalog(), "AcroForm/Fields", f"[{group} 0 R]")
+                source = doc.tobytes()
+                doc.close()
+                upload = self.build(source, (0, 0))
+                values = [keys.get("V", "") for keys in form_tree(upload).values()]
+                self.assertTrue(any("UNTYPED-VALUE-KEEP" in value for value in values), values)
+                self.assertEqual(any("PARENT-VALUE-NOT-A-SIGNATURE" in value for value in values), inherited, values)
 
     def test_removing_the_signature_value_does_not_make_mupdf_draw_its_own_placeholder(self):
         # 签名值不能置 null：MuPDF 见签名域没有签名值，会丢开它自己的外观流、另生成一个只写着 SIGN 的——签章图样就从

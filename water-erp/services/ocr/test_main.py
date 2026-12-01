@@ -45,11 +45,14 @@ from test_online_ocr import (
     ok_from_upload,
     page_markers,
     page_response,
+    quiet_mupdf,
     raises,
     reply,
     reply_json,
     reply_page,
+    signature_type_pdf,
     spy_failures,
+    untyped_signature_pdf,
     wait_until,
     widgets_by_page,
 )
@@ -1718,6 +1721,32 @@ class OnlineUploadContentTest(_OnlineTestCase):
         self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
         self.assertEqual(len(logs.output), 1)
         self.assertIn("RuntimeError", logs.output[0])
+
+    def test_nothing_is_uploaded_when_a_field_type_cannot_be_read(self):
+        # 签名域的类型读不出来：就不知道 /V 是不是签名值，处理抛错——一个请求都不发，整份文档落本机引擎。/FT 写成间接引用
+        # 而所指对象读不出来（自己带的、上级字段的；读不出来、从未定义）；没有 /FT、/FT 所指是空对象或不是名字，字段却
+        # 带着签名字典或签名流（含沿 /Parent 继承的），各一种
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        sources = [(f"间接引用 {own_type} {state}", signature_type_pdf(own_type, state))
+                   for own_type, state in ((True, "unloadable"), (True, "undefined"), (False, "unloadable"), (False, "undefined"))]
+        sources += [(f"读不出名字 {case}", untyped_signature_pdf(case))
+                    for case in ("absent", "null-object", "not-a-name", "stream", "inherited")]
+        sources += [(f"间接引用 {own_type} 读不出来、没有签名值", signature_type_pdf(own_type, "unloadable", signature_value=False))
+                    for own_type in (True, False)]
+        with quiet_mupdf(), patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="ERROR") as logs:
+            for label, source in sources:
+                with self.subTest(source=label):
+                    sent, recognized = len(endpoint.requests), len(local.calls)
+                    body = self.run_async(self.ocr(source))
+                    self.assertEqual(len(endpoint.requests) - sent, 0, "一个请求都不发")
+                    self.assertEqual(len(local.calls) - recognized, 1, "整份文档走现有本机路径")
+                    self.assertEqual((body["engine"], body["processed_pages"]), ("local", 1))
+                    self.assertEqual([p["text"] for p in body["pages"]], ["LOCAL-0"])
+        self.assertEqual(len(logs.output), len(sources), "每一份各记一条 ERROR")
+        for line in logs.output:  # 所指对象打不开的是 MuPDF 的 RuntimeError，其余是这里抛的 ValueError
+            self.assertRegex(line, r"(RuntimeError|ValueError): ")
 
     def test_a_remediation_upload_that_cannot_be_treated_is_never_sent(self):
         # 复读页补救里处理那份单页子 PDF 失败：这一份不发给端点。异常在补救开始之前就上抛（它发生在给
