@@ -297,8 +297,24 @@ test('页面接线：「重新加载」加载期间停用自动保存、结束�
     retryLoad.includes('} finally {\n      if (!stale()) {\n        setLoading(false);\n        setAutoSaveReady(true);\n      }\n    }'),
     '恢复写在收尾里（加载途中已离开本页就不必了）',
   );
-  assert.equal(submitSrc.split('setAutoSaveReady(false);').length - 1, 1, '停用自动保存只有「重新加载」这一处');
-  assert.equal(submitSrc.split('setAutoSaveReady(true);').length - 1, 2, '恢复只有两处：初始加载的收尾、「重新加载」的收尾');
+  // 按代码行数：注释里提到同一句话不算数
+  const codeLines = (re: RegExp) => (submitSrc.match(re) ?? []).length;
+  assert.equal(codeLines(/^ *setAutoSaveReady\(false\);$/gm), 1, '停用自动保存只有「重新加载」这一处');
+  assert.equal(codeLines(/^ *setAutoSaveReady\(true\);$/gm), 2, '恢复只有两处：初始加载的收尾、「重新加载」的收尾');
+});
+
+test('页面接线：自动保存的启用状态接进钩子；本地草稿恢复提示只在本地草稿比投递记录新时弹', () => {
+  // 「重新加载」停用、恢复自动保存，全靠这一行把启用状态交给钩子。写成恒启用的话，各处的启用切换都是空的，
+  // 回填的文字重新被存成本地草稿（本票要修的原缺陷）
+  assert.ok(/^ {2}const draft = useAutoSave\(draftKey, form, \{ enabled: autoSaveReady \}\);$/m.test(submitSrc), '自动保存的启用状态接进钩子');
+  // 恢复提示的条件按代码行写：有本地草稿、有存盘时间，并且没有投递记录、或本地草稿比投递记录新。
+  // 方向写反、有投递记录就不比时间、读投递记录失败过就不提示——都会让人手里更新的本地草稿没有机会恢复
+  assert.ok(
+    /^ {6}if \(draftApiRef\.current\.restoreDraft\(\) && ts && \(!subLocal \|\| ts > new Date\(subLocal\.updatedAt\)\.getTime\(\)\)\) \{$/m.test(sharedLoad),
+    '恢复提示的条件按代码行写：有本地草稿，且比投递记录新',
+  );
+  // 存盘时间经 ref 取最新的草稿键：两条加载路径拿到的都是某一回渲染的闭包，那时的草稿键还没有用户编号，直接读永远读不到草稿
+  assert.ok(/^ {6}const ts = readDraftTs\(draftKeyRef\.current\);$/m.test(sharedLoad), '读存盘时间用最新的草稿键');
 });
 
 test('页面接线：已提交的双信封行不回填表单文字——摘要用不到，回填会被自动保存当成新改动', () => {
