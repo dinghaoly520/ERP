@@ -1934,6 +1934,45 @@ UPLOAD_KEEPS = {
     "seal-appearance": b"SEAL-AP-KEEP",  # 签章图样：签名域外观流里画的字
 }
 KEEP_PAGE = {"form-value": 1, "freetext-text": 1, "freetext-text-without-appearance": 1, "required-field-value": 2, "seal-appearance": 1}
+# 图层（可选内容）：目录的 OCProperties 里一个关闭的图层、一个打开的图层，页上的注释经 /OC 挂进图层。带 /OC 的注释与
+# 表单字段整条不带——不论 /OC 指图层还是图层成员字典、不论图层开没开（上传件不带 OCProperties，没有判断可见性的依据）。
+# 下面是 layer_pdf（另一份源 PDF）里不该外发的哨兵（名字 → 字节）与必须留下的。两张表单独放着，不并进 UPLOAD_LEAKS /
+# UPLOAD_KEEPS——那两张表的「布置自证」是对 annotated_pdf 查的
+LAYER_OFF_NAME = "SENTINEL-LAYER-OFF-NAME"
+LAYER_ON_NAME = "SENTINEL-LAYER-ON-NAME"
+LAYER_INLINE_NAME = "SENTINEL-LAYER-INLINE-NAME"
+LAYER_CONFIG_NAME = "SENTINEL-LAYER-CONFIG-NAME"
+LAYER_LEAKS = {
+    # 关闭图层里的：带外观流的自由文本（文字画在外观流里）、没有外观流的自由文本（页面上显示的就是 /Contents）、
+    # 两个文本字段的填写值、其中一个独占的上级字段的字段名
+    "layer-off-freetext-text": b"SENTINEL-LAYER-OFF-FREETEXT-TEXT",
+    "layer-off-freetext-noap-text": b"SENTINEL-LAYER-OFF-NOAP-TEXT",
+    "layer-off-field-value": b"SENTINEL-LAYER-OFF-FIELD-VALUE",
+    "layer-off-field-own-value": b"SENTINEL-LAYER-OFF-FIELD-OWN-VALUE",
+    "layer-off-parent-name": b"SENTINEL-LAYER-OFF-PARENT",
+    # 打开图层里的自由文本、/OC 指图层成员字典的、/OC 直接写成字典的：一并去掉。源页面上看得见的文字（这三条与下面
+    # 要留下的三条）都取得短：这一页要进识别（文字层不到快速路径的门槛），端点才收得到它
+    "layer-on-freetext-text": b"ONLAYER-FT",
+    "layer-member-freetext-text": b"MEMBER-FT",
+    "layer-inline-freetext-text": b"INLINE-FT",
+    # 图层名与图层配置的名字：不是页面上显示的东西
+    "layer-name-off": LAYER_OFF_NAME.encode(),
+    "layer-name-on": LAYER_ON_NAME.encode(),
+    "layer-name-inline": LAYER_INLINE_NAME.encode(),
+    "layer-config-name": LAYER_CONFIG_NAME.encode(),
+}
+LAYER_KEEPS = {
+    "freetext-text": b"NORMAL-FT-KEEP",  # 同页不带 /OC 的自由文本
+    "freetext-null-oc-text": b"NULLOC-FT-KEEP",  # /OC 显式写成 null 的没有外观流的自由文本（等于没有 /OC）
+    "field-value": b"NORMAL-FD-KEEP",  # 与图层里的一个字段同属一个上级字段的正常字段
+}
+# layer_pdf 页上各条的位置，自上而下（标签 → 页面上的矩形）
+LAYER_RECTS = {label: pymupdf.Rect(72, top, 400, top + 22) for label, top in (
+    ("off-freetext", 60), ("off-freetext-noap", 90), ("off-field", 120), ("off-field-own", 150),
+    ("on-freetext", 190), ("member-freetext", 220), ("inline-freetext", 250),
+    ("normal-freetext", 290), ("null-oc-freetext", 320), ("normal-field", 350),
+)}
+LAYER_ROWS = tuple(LAYER_RECTS)  # 源页面上全部十条，按自上而下的顺序
 # 处理后第 1 页上应剩的注释（按顺序）：每种可见批注各一条、另放的那条显示中的没有外观流的自由文本，最后是三个
 # 显示中的表单字段（insert_pdf 把它们追加在页上注释的末尾）。那条回复高亮与隐藏起来的注释不在此列——见 UPLOAD_LEAKS
 # 里的 reply-、hidden- 各项
@@ -2176,6 +2215,68 @@ def annotated_pdf(text_layer_pages=()) -> bytes:
     return data
 
 
+def layer_pdf() -> bytes:
+    """一页带图层的源 PDF。目录的 OCProperties 记着两个图层，一个关闭、一个打开。页面上自上而下：关闭图层里一个带外观流
+    的自由文本、一个没有外观流的自由文本、两个文本字段（一个与下面的正常字段同属上级字段 layer_group，另一个独占一个
+    上级字段）；打开图层里一个自由文本；/OC 指图层成员字典的、/OC 直接写成字典的自由文本各一个；最后是不带 /OC 的
+    自由文本、/OC 显式写成 null 的没有外观流的自由文本、正常的文本字段。"""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 40), "MARK-L")  # 短标记：这一页的文字层不到快速路径的门槛，进识别（线上级用例要端点收得到它）
+    layer_off = doc.get_new_xref()
+    doc.update_object(layer_off, f"<< /Type /OCG /Name ({LAYER_OFF_NAME}) /Intent (/View) >>")
+    layer_on = doc.get_new_xref()
+    doc.update_object(layer_on, f"<< /Type /OCG /Name ({LAYER_ON_NAME}) >>")
+    membership = doc.get_new_xref()
+    doc.update_object(membership, f"<< /Type /OCMD /OCGs [{layer_off} 0 R] /P /AllOff >>")
+    doc.xref_set_key(doc.pdf_catalog(), "OCProperties",
+                     f"<< /OCGs [{layer_off} 0 R {layer_on} 0 R] /D << /Name ({LAYER_CONFIG_NAME}) /OFF [{layer_off} 0 R] "
+                     f"/ON [{layer_on} 0 R] >> >>")
+    # PyMuPDF 接口能添加的先添完：之后要直接改对象，改过之后已取出的 Page 对象失效
+    height = page.rect.height
+    made = {}
+    for label, leak in (("off-freetext", "layer-off-freetext-text"), ("on-freetext", "layer-on-freetext-text"),
+                        ("member-freetext", "layer-member-freetext-text"), ("inline-freetext", "layer-inline-freetext-text"),
+                        ("normal-freetext", None)):
+        text = LAYER_KEEPS["freetext-text"] if leak is None else LAYER_LEAKS[leak]
+        annot = page.add_freetext_annot(LAYER_RECTS[label], text.decode(), fontsize=11)
+        annot.update()  # PyMuPDF 建自由文本时就生成外观流，文字在外观流里
+        made[label] = annot.xref
+    off_field = _add_text_widget(page, "layer_hidden", LAYER_LEAKS["layer-off-field-value"].decode(), LAYER_RECTS["off-field"])
+    own_field = _add_text_widget(page, "layer_hidden_own", LAYER_LEAKS["layer-off-field-own-value"].decode(),
+                                 LAYER_RECTS["off-field-own"])
+    normal_field = _add_text_widget(page, "layer_normal", LAYER_KEEPS["field-value"].decode(), LAYER_RECTS["normal-field"])
+    page_xref = page.xref
+    annots = doc.xref_get_key(page_xref, "Annots")[1]
+    # /OC：指关闭的图层、打开的图层、图层成员字典（/OCMD），或直接写成字典
+    for label, value in (("off-freetext", f"{layer_off} 0 R"), ("on-freetext", f"{layer_on} 0 R"),
+                         ("member-freetext", f"{membership} 0 R"),
+                         ("inline-freetext", f"<< /Type /OCG /Name ({LAYER_INLINE_NAME}) >>")):
+        doc.xref_set_key(made[label], "OC", value)
+    for xref in (off_field, own_field):
+        doc.xref_set_key(xref, "OC", f"{layer_off} 0 R")
+    # 字段树：layer_group 下一个是图层里的、一个正常；另一个图层里的字段独占一个上级字段
+    group = doc.get_new_xref()
+    doc.update_object(group, f"<< /T (layer_group) /Kids [{off_field} 0 R {normal_field} 0 R] >>")
+    own_parent = doc.get_new_xref()
+    doc.update_object(own_parent, f"<< /T ({LAYER_LEAKS['layer-off-parent-name'].decode()}) /Kids [{own_field} 0 R] >>")
+    for xref, parent in ((off_field, group), (normal_field, group), (own_field, own_parent)):
+        doc.xref_set_key(xref, "Parent", f"{parent} 0 R")
+    doc.xref_set_key(doc.pdf_catalog(), "AcroForm/Fields", f"[{group} 0 R {own_parent} 0 R]")
+    # 两条没有外观流的自由文本：页面上显示的就是 /Contents 这段文字。一条 /OC 显式写成 null（等于没有 /OC），一条在关闭图层里
+    extra = []
+    for label, oc, text in (("null-oc-freetext", "null", LAYER_KEEPS["freetext-null-oc-text"]),
+                            ("off-freetext-noap", f"{layer_off} 0 R", LAYER_LEAKS["layer-off-freetext-noap-text"])):
+        extra.append(doc.get_new_xref())
+        x0, y0, x1, y1 = LAYER_RECTS[label]
+        doc.update_object(extra[-1], f"<< /Type /Annot /Subtype /FreeText /Rect [{x0:g} {height - y1:g} {x1:g} {height - y0:g}] "
+                                     f"/F 4 /DA (/Helv 11 Tf 0 g) /OC {oc} /Contents ({text.decode()}) >>")
+    doc.xref_set_key(page_xref, "Annots", annots.rstrip("]") + " " + " ".join(f"{xref} 0 R" for xref in extra) + "]")
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
 def plain_rebuild(source: bytes, *ranges) -> bytes:
     """处理之前的重建方式（insert_pdf 缺省参数 + 不回收的保存）——保真对照的基准。"""
     doc = pymupdf.open(stream=source, filetype="pdf")
@@ -2226,6 +2327,13 @@ def upload_annotations(pdf_bytes: bytes) -> list:
         return entries
     finally:
         doc.close()
+
+
+def layer_rows(pdf_bytes: bytes) -> list:
+    """layer_pdf 的页上留着的注释是哪几条（LAYER_RECTS 的标签，按页上的顺序）——按 /Rect 对回位置。"""
+    with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
+        tops = {round(rect.y0, 2): label for label, rect in LAYER_RECTS.items()}
+        return [tops[round(annotation_rect(keys, doc[index]).y0, 2)] for index, _, keys, _ in upload_annotations(pdf_bytes)]
 
 
 def form_tree(pdf_bytes: bytes) -> dict:
@@ -2621,6 +2729,73 @@ class UploadSubPdfTest(unittest.TestCase):
         self.assertEqual(upload_annotations(upload), [], "页上没有留下任何注释")
         self.assertEqual(form_tree(upload)["acroform"]["Fields"], "[]")
         self.assertEqual(object_hits(upload, {"form-xfa": UPLOAD_LEAKS["form-xfa"]}), [])
+
+    # ── 图层（可选内容）──────────────────────────────────────────────────────────
+
+    LAYER_CLOSED = ("off-freetext", "off-freetext-noap", "off-field", "off-field-own")  # 关闭图层里的四条
+    LAYER_DROPPED = LAYER_CLOSED + ("on-freetext", "member-freetext", "inline-freetext")  # 另加：打开图层里的、
+    # /OC 指图层成员字典的、/OC 直接写成字典的
+    LAYER_KEPT = ("normal-freetext", "null-oc-freetext", "normal-field")  # 处理后页上剩下的三条，按页上的顺序（表单字段排在末尾）
+
+    def test_a_closed_layer_is_invisible_in_the_source_and_shows_up_in_an_untreated_rebuild(self):
+        # 布置自证：关闭图层里的四条在源页面上没画出来；insert_pdf 之后的子 PDF 不带 OCProperties（图层配置在目录上，
+        # 不跟着页走），它们就都画出来了——只看注释标志 /F 拦不住
+        source = layer_pdf()
+        self.assertEqual(sorted(layer_rows(source)), sorted(LAYER_ROWS), "布置自证：十条都在源页面上")
+        self.assertEqual(sorted(object_hits(source, LAYER_LEAKS)), sorted(LAYER_LEAKS), "布置自证：不该外发的哨兵都在源 PDF 里")
+        self.assertEqual(sorted(object_hits(source, LAYER_KEEPS)), sorted(LAYER_KEEPS), "布置自证：要留下的也在源 PDF 里")
+        for label in LAYER_ROWS:
+            self.assertEqual(drawn_somewhere_in(source, 0, LAYER_RECTS[label]), label not in self.LAYER_CLOSED,
+                             f"布置自证：{label} 在源页面上{'没' if label in self.LAYER_CLOSED else '画'}出来")
+
+        untreated = plain_rebuild(source, (0, 0))
+        with self.open(untreated) as doc:
+            self.assertEqual(doc.xref_get_key(doc.pdf_catalog(), "OCProperties")[0], "null", "重建出来的子 PDF 不带图层配置")
+            self.assertEqual([doc[0].get_text(clip=LAYER_RECTS[label]).strip() for label in ("off-freetext", "off-freetext-noap")],
+                             [LAYER_LEAKS["layer-off-freetext-text"].decode(), LAYER_LEAKS["layer-off-freetext-noap-text"].decode()],
+                             "关闭图层里的两条自由文本画出来了")
+        # 图层配置名本来就不跟来（配置在源文档的目录上）；图层里的文字、填写值、经注释的 /OC 带过来的图层名都在
+        self.assertEqual(sorted(object_hits(untreated, LAYER_LEAKS)), sorted(set(LAYER_LEAKS) - {"layer-config-name"}),
+                         "布置自证：不处理的话，图层里的内容都在")
+
+    def test_annotations_in_a_layer_are_not_carried_whatever_the_layer_state(self):
+        # 带 /OC 的注释整条不带：关闭图层里的（照留的话到了识别端就显示出来了），打开图层里的、/OC 指图层成员字典的、
+        # /OC 直接写成字典的也一样——上传件不带 OCProperties，没有判断图层可见性的依据。/OC 显式写成 null 的等于没有 /OC
+        source = layer_pdf()
+        pymupdf.TOOLS.reset_mupdf_warnings()
+        upload = self.build(source, (0, 0))
+        self.assertEqual(layer_rows(upload), list(self.LAYER_KEPT), "页上只剩不在图层里的三条")
+        for name, needle in LAYER_LEAKS.items():
+            self.assertNotIn(needle, upload, name)
+        self.assertEqual(object_hits(upload, LAYER_LEAKS), [], "解压后逐对象查：图层里的文字与填写值、图层名都不在")
+        self.assertEqual(sorted(object_hits(upload, LAYER_KEEPS)), sorted(LAYER_KEEPS), "同页不在图层里的照常带")
+        with self.open(upload) as doc:
+            self.assertEqual(doc.xref_get_key(doc.pdf_catalog(), "OCProperties")[0], "null", "上传件不带图层配置")
+            for label in LAYER_ROWS:
+                self.assertEqual(drawn_somewhere_in(upload, 0, LAYER_RECTS[label]), label in self.LAYER_KEPT, label)
+            self.assertEqual(pymupdf.TOOLS.mupdf_warnings(), "", "构建、打开、渲染都不产生 MuPDF 告警")
+
+    def test_fields_in_a_layer_are_removed_from_the_field_tree(self):
+        # 字段树随之收口：图层里的字段不在页上，也就不在上级字段的 /Kids 里；它独占的上级字段不进 /Fields
+        source = layer_pdf()
+        self.assertEqual(sorted(name for name, _ in widgets_by_page(source)[1]),
+                         ["SENTINEL-LAYER-OFF-PARENT.layer_hidden_own", "layer_group.layer_hidden", "layer_group.layer_normal"],
+                         "布置自证：源 PDF 的页上三个字段都挂着（图层里的也在 /Annots 里）")
+        upload = self.build(source, (0, 0))
+        self.assertEqual(widgets_by_page(upload), {1: [("layer_group.layer_normal", LAYER_KEEPS["field-value"].decode())]})
+        tree = form_tree(upload)
+        names = {keys["T"] for keys in tree.values() if "T" in keys}
+        self.assertEqual(names, {"layer_group", "layer_normal"}, "字段树上的字段名")
+        listed = indirect_refs(tree["acroform"]["Fields"])
+        self.assertEqual([tree[xref]["T"] for xref in listed], ["layer_group"], "表单字典的 /Fields 里只剩 layer_group")
+        self.assertEqual([tree[xref]["T"] for xref in indirect_refs(tree[listed[0]]["Kids"])], ["layer_normal"],
+                         "layer_group 的 /Kids 里只剩正常的那个字段")
+        for xref, keys in tree.items():
+            self.assertNotIn("OC", keys, (xref, keys))
+        for _, _, keys, _ in upload_annotations(upload):
+            self.assertNotIn("OC", keys, sorted(keys))
+        for name in ("layer-off-field-value", "layer-off-field-own-value", "layer-off-parent-name"):
+            self.assertEqual(object_hits(upload, {name: LAYER_LEAKS[name]}), [], name)
 
     # ── 签名域的签名值 ────────────────────────────────────────────────────────────
 

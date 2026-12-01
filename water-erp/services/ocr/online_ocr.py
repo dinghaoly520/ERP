@@ -386,8 +386,8 @@ def _save_for_upload(sub) -> bytes:
 
 
 def _strip_invisible_annotation_info(sub) -> None:
-    """逐页把注释列表改写成「白名单里、且在页面上显示」的那些、清掉保留项上看不见的键；再把表单字典与字段树收口到
-    留下的字段上。只读写对象，不加载页面。"""
+    """逐页把注释列表改写成「白名单里、不带隐藏标志、不属于图层」的那些、清掉保留项上看不见的键；再把表单字典与
+    字段树收口到留下的字段上。只读写对象，不加载页面。"""
     widgets = []
     for index in range(sub.page_count):
         page_xref = sub.page_xref(index)
@@ -397,8 +397,9 @@ def _strip_invisible_annotation_info(sub) -> None:
         keep = []
         for xref in _indirect_refs(sub, annots):
             subtype = _annot_subtype(sub, xref)
-            if subtype not in _UPLOAD_KEEP_SUBTYPES or _annotation_is_hidden(sub, xref):
-                continue  # 不在白名单、或带隐藏标志：整条不带（注释对象此后无人引用，保存时回收）
+            if (subtype not in _UPLOAD_KEEP_SUBTYPES or _annotation_is_hidden(sub, xref)
+                    or _annotation_is_in_a_layer(sub, xref)):
+                continue  # 不在白名单、带隐藏标志、或属于图层：整条不带（注释对象此后无人引用，保存时回收）
             if subtype == "Widget":
                 widgets.append(xref)
                 drop = _UPLOAD_FIELD_DROP_KEYS
@@ -499,6 +500,13 @@ def _annotation_is_hidden(doc, xref: int) -> bool:
     """注释在页面上不显示：注释标志 /F 带 Invisible、Hidden、NoView 任一位。这样的注释整条不带——隐藏的自由文本
     文字画在外观流里，隐藏的表单字段填写值与外观流都在，去掉几个键拦不住。"""
     return bool(_annot_flags(doc, xref) & (_ANNOT_INVISIBLE | _ANNOT_HIDDEN | _ANNOT_NO_VIEW))
+
+
+def _annotation_is_in_a_layer(doc, xref: int) -> bool:
+    """注释对象带 /OC：属于某个图层（可选内容组），或图层成员字典。这样的注释与表单字段整条不带——不论 /OC 指图层
+    还是成员字典、不论图层开没开。不判断图层可见性：图层配置（OCProperties）在文档目录上，不跟着页走，上传件里没有
+    判断的依据；而关闭的图层里的注释在源页面上不显示，照留的话到了阅读器那里就显示出来了。/OC 显式写成 null 的等于没有。"""
+    return doc.xref_get_key(xref, "OC")[0] != "null"
 
 
 def _annot_flags(doc, xref: int) -> int:

@@ -27,7 +27,11 @@ from test_online_ocr import (
     ENDPOINT,
     FIELD_VALUES,
     KEEP_PAGE,
+    LAYER_KEEPS,
+    LAYER_LEAKS,
     field_pairs,
+    layer_pdf,
+    layer_rows,
     REPEAT_LOOP,
     UPLOAD_KEEPS,
     UPLOAD_LEAKS,
@@ -1640,6 +1644,29 @@ class OnlineUploadContentTest(_OnlineTestCase):
         shard, resend = (multipart_parts(request)["file"][2] for request in endpoint.requests)
         self.assert_upload_carries_only_visible_content(source, shard, [1, 2, 3], "shard-0001-0003.pdf")
         self.assert_upload_carries_only_visible_content(source, resend, [1], "page-0001.pdf")
+
+    # ── 图层里的内容 ─────────────────────────────────────────────────────────────
+
+    def test_content_in_a_layer_is_never_uploaded(self):
+        # 属于图层的注释与表单字段（注释对象带 /OC）整条不带：关闭图层里的在源页面上不显示，上传件不带 OCProperties，
+        # 照留的话到了识别端就显示出来了；打开图层里的也一并去掉
+        source = layer_pdf()
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 1), "布置自证：这一页在线识别")
+        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf"])
+        uploaded = multipart_parts(endpoint.requests[0])["file"][2]
+        for name, needle in LAYER_LEAKS.items():
+            self.assertNotIn(needle, uploaded, name)
+        self.assertEqual(object_hits(uploaded, LAYER_LEAKS), [], "解压后逐对象查")
+        self.assertEqual(sorted(object_hits(uploaded, LAYER_KEEPS)), sorted(LAYER_KEEPS), "不在图层里的照常带")
+        self.assertEqual(layer_rows(uploaded), ["normal-freetext", "null-oc-freetext", "normal-field"], "页上只剩不在图层里的三条")
+        with fitz.open(stream=uploaded, filetype="pdf") as doc:
+            self.assertEqual(doc.xref_get_key(doc.pdf_catalog(), "OCProperties")[0], "null", "上传件不带图层配置")
+            self.assertEqual(field_pairs(doc[0].widgets()), [("layer_group.layer_normal", LAYER_KEEPS["field-value"].decode())],
+                             "页上只剩不在图层里的那个字段")
 
     # ── 同一份源文档上的第二次重建 ─────────────────────────────────────────────────
 
