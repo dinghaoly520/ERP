@@ -177,6 +177,11 @@ test('intentGateBlocks：未确认意向的拦下；已提交者进提交页只�
 const submitSrc = readFileSync(new URL('../../app/(main)/bids/[id]/submit/page.tsx', import.meta.url), 'utf8');
 const detailSrc = readFileSync(new URL('../../app/(main)/bids/[id]/page.tsx', import.meta.url), 'utf8');
 
+/** 提交页读项目之后的那一段加载（初始加载与「重新加载」共用）：从函数开头到成功返回处 */
+const sharedLoadStart = submitSrc.indexOf('const loadSubmissionWithGates = async (');
+const sharedLoadEnd = submitSrc.indexOf('return { ok: true, submission: subLocal };', sharedLoadStart);
+const sharedLoad = sharedLoadStart > 0 && sharedLoadEnd > sharedLoadStart ? submitSrc.slice(sharedLoadStart, sharedLoadEnd) : '';
+
 test('页面接线：提交页已提交态渲染摘要、不再渲染表单；详情页按钮改「查看已提交标书」', () => {
   assert.ok(submitSrc.includes('<SubmittedBidSummary'), '提交页挂载摘要组件');
   assert.ok(
@@ -184,16 +189,18 @@ test('页面接线：提交页已提交态渲染摘要、不再渲染表单；�
     '摘要只给双信封轨的投递（旧轨存量行沿用表单）',
   );
   assert.ok(/\{sealedSubmitted \? \([\s\S]{0,300}<SubmittedBidSummary[\s\S]{0,600}\) : \(\s*<div className=\{`b-form\$\{formDisabled/.test(submitSrc), '表单只在非摘要态渲染');
-  // 意向闸：先读投递记录再判，已提交者不拦——否则详情页放行、提交页又把人弹回去
-  const load = submitSrc.indexOf('useEffect(() => {\n    let cancelled = false;');
-  const readSubmission = submitSrc.indexOf('supplierApi.getBidSubmission(projectId)', load);
-  const gate = submitSrc.indexOf('intentGateBlocks(p, subLocal)', load);
-  assert.ok(load > 0 && readSubmission > load && gate > readSubmission, '初始加载里先读投递记录、后过意向闸');
+  // 读投递记录与两道闸只有一份，两条加载路径共用：阶段闸 → 读投递记录 → 意向闸。
+  // 已提交者不拦——否则详情页放行、提交页又把人弹回去
+  assert.ok(sharedLoad, '提交页有两条加载路径共用的那一段');
+  const stageGate = sharedLoad.indexOf('toast.warning("该项目当前不在投标阶段")');
+  const readSubmission = sharedLoad.indexOf('supplierApi.getBidSubmission(projectId)');
+  const gate = sharedLoad.indexOf('intentGateBlocks(p, subLocal)');
+  assert.ok(stageGate > 0 && readSubmission > stageGate && gate > readSubmission, '共用段里先过阶段闸、再读投递记录、后过意向闸');
   // 「读不到投递记录」的提示只发一处，排在意向闸之后，并且读取失败时确实会发：没确认意向的人被弹回时
   // 只看到「请先确认参与意向」，不叠出三条；没被弹回的人照常得到这条提示
   const toastCall = 'toast.warning("无法读取已保存的草稿/已提交记录';
   assert.equal(submitSrc.split(toastCall).length - 1, 1, '「无法读取」提示只发一处（闸前不另发）');
-  const readFailedToast = submitSrc.indexOf(`if (submissionReadFailed) {\n          ${toastCall}；若您已提交过，请勿重复提交");`, load);
+  const readFailedToast = sharedLoad.indexOf(`if (submissionReadFailed) {\n      ${toastCall}；若您已提交过，请勿重复提交");`);
   assert.ok(readFailedToast > gate, '「无法读取」提示在意向闸之后，且读取失败时确实会发');
   assert.ok(
     detailSrc.includes('if (intentGateBlocks({ intentApplicable: project?.intentApplicable, myIntentConfirmedAt }, submission))'),
@@ -221,5 +228,67 @@ test('页面接线：已提交后不再显示与投递相关的三条提示，�
   assert.ok(
     initialLoad.includes('if (subLocal?.status !== "submitted") {'),
     '初始加载：已提交的不弹本地草稿恢复、不查 U 盾环境',
+  );
+});
+
+test('页面接线：「重新加载」与初始加载走同一段加载，该拦的拦下', () => {
+  const load = submitSrc.indexOf('useEffect(() => {\n    let cancelled = false;');
+  const sharedAt = submitSrc.indexOf('const loadSubmissionWithGates = async (');
+  const retryAt = submitSrc.indexOf('async function retryLoad()');
+  const retryEnd = submitSrc.indexOf('const isApproved = profile?.status === "APPROVED";', retryAt);
+  assert.ok(load > 0 && sharedAt > 0 && retryAt > load && retryEnd > retryAt, '两段加载代码都在');
+  const initialLoad = submitSrc.slice(load, retryAt);
+  const retryLoad = submitSrc.slice(retryAt, retryEnd);
+  assert.ok(initialLoad.includes('await loadSubmissionWithGates(p, () => cancelled);'), '初始加载走共用段');
+  // 此前「重新加载」另写了一份加载，漏了阶段闸和意向闸：第一次读取失败后点它，已开标或没确认意向的项目照样进得来
+  assert.ok(retryLoad.includes('await loadSubmissionWithGates(p, stale);'), '「重新加载」也走共用段');
+  // 阶段闸提示与读投递记录全页只有一处，免得哪条路径又另抄一份走样
+  for (const once of ['toast.warning("该项目当前不在投标阶段")', 'supplierApi.getBidSubmission(projectId)']) {
+    assert.equal(submitSrc.split(once).length - 1, 1, `只有一处：${once}`);
+  }
+  // 意向闸提示全页两处：加载段里的意向闸，和提交时后端拒绝（INTENT_REQUIRED）的提示——加载代码里只能有前一处
+  const intentToast = 'toast.warning("请先确认参与意向，再投递标书");';
+  const loadCode = submitSrc.slice(sharedAt, retryEnd);
+  assert.equal(loadCode.split(intentToast).length - 1, 1, '加载代码里意向闸提示只有一处');
+  assert.equal(submitSrc.split(intentToast).length - 1, 2, '全页只有意向闸与提交时的后端拒绝提示两处');
+  // 只读摘要页上不该有本地草稿、也不该触发离开提示：靠的是下一张用例的「不回填」，不是「标记已保存」——
+  // 自动保存的钩子在回填提交之后才判改动，先标记也会被它重新判成未保存
+  assert.equal(retryLoad.split('draft.markClean();').length - 1, 0, '「重新加载」里没有「标记已保存」（标了也不起作用，不留给后人误会）');
+  assert.ok(retryLoad.includes('if (subLocal?.status !== "submitted") await loadSccaContext();'), '「重新加载」：已提交的不查 U 盾环境');
+});
+
+test('页面接线：已提交的双信封行不回填表单文字——摘要用不到，回填会被自动保存当成新改动', () => {
+  // 提交页的自动保存以「启用时的表单内容」为基线。「重新加载」时它早已启用，回填的文字会被当成新改动：
+  // 往浏览器本地写一份草稿，离开时还拦人。只读摘要用不到表单文字，干脆不回填
+  assert.match(
+    sharedLoad,
+    /if \(!isSealedSubmission\(sub\)\) \{\s+setForm\(\{\s+bidPrice: sub\.bidPrice \|\| ""/,
+    '回填只对非双信封已提交的行做（草稿、已撤回、早期轨的存量行照常回填）',
+  );
+  assert.equal(submitSrc.split('bidPrice: sub.bidPrice || ""').length - 1, 1, '回填表单文字只有共用段这一处');
+});
+
+test('页面接线：「重新加载」加载途中离开本页后，迟到的结果不再提示、不再跳转', () => {
+  // 「重新加载」现在也过阶段闸和意向闸（提示并跳回详情页）。加载途中用户已从导航离开的话，
+  // 迟到的跳转会把人拽回来——和初始加载的取消标记同一待遇
+  const retryAt = submitSrc.indexOf('async function retryLoad()');
+  const retryLoad = submitSrc.slice(retryAt, submitSrc.indexOf('const isApproved = profile?.status === "APPROVED";', retryAt));
+  const seqRef = /const stale = \(\) => (\w+)\.current !== seq;/.exec(retryLoad)?.[1];
+  assert.ok(seqRef, '「重新加载」有失效判定（序号对不上即失效）');
+  assert.ok(retryLoad.includes('const seq = ++' + seqRef + '.current;'), '每次「重新加载」取一个新序号');
+  assert.ok(submitSrc.includes(`useEffect(() => () => { ${seqRef}.current += 1; }, []);`), '离开本页时让进行中的「重新加载」失效');
+  const readProject = retryLoad.indexOf('const [p, prof] = await Promise.all(');
+  const stopAfterRead = retryLoad.indexOf('if (stale()) return;', readProject);
+  assert.ok(readProject > 0 && stopAfterRead > readProject, '读完项目先判失效');
+  assert.ok(retryLoad.indexOf('setProject(p);') > stopAfterRead, '失效后不再写页面状态');
+  // 共用段在读完投递记录之后、提示与跳转之前用同一判定
+  assert.ok(sharedLoad.includes('if (isStale()) return { ok: false };'), '共用段：读完投递记录先判失效');
+  assert.ok(
+    sharedLoad.indexOf('if (isStale()) return { ok: false };') < sharedLoad.indexOf('intentGateBlocks(p, subLocal)'),
+    '共用段：失效判定在意向闸之前',
+  );
+  assert.ok(
+    retryLoad.includes('} catch {\n      if (!stale()) setError(true);\n    } finally {\n      if (!stale()) setLoading(false);\n    }'),
+    '失效后不报错、不动页面',
   );
 });
