@@ -602,8 +602,9 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
         </div>
       )}
       {/* 盖章版一致性（一体化 spec §6 简化口径，Task 10）：弹窗导出采购文件后校验戳已变——文件内评分表
-          可能已与现行评标标准不一致，引导重新导出；查看模式/已开标锁定不提示（无可操作意义） */}
-      {!locked && staleExportHint && (
+          可能已与现行评标标准不一致，引导重新导出；查看模式/已开标锁定不提示（无可操作意义）；
+          载入期不提示——03 面板传 bidProject 时 bpId 即时而校验戳初值 null≠记录值，会闪现（终审 3-2） */}
+      {!loading && !locked && staleExportHint && (
         <div className="wb-alert wb-alert--warning flex items-center gap-2 !text-sm">
           评分标准在导出采购文件后已有变更——请重新导出采购文件并更新盖章版，确保文件内评分表与评标标准一致。
         </div>

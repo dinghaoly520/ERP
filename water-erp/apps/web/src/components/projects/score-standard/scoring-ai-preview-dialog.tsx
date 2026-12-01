@@ -35,7 +35,7 @@ export function ScoringAiPreviewDialog({
           <button onClick={onClose} disabled={applying} className="neu-btn-soft !text-xs">
             取消
           </button>
-          <button onClick={onConfirm} disabled={applying} className="neu-btn-primary !h-[38px] !text-xs">
+          <button onClick={onConfirm} disabled={applying || snapshot.items.length === 0} className="neu-btn-primary !h-[38px] !text-xs">
             {applying ? '写入中…' : '确认写入'}
           </button>
         </div>

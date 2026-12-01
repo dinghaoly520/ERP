@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { TenderExportFormatDialog } from '@/components/tender-write/export-format-dialog';
 import { apiFetch } from '@/lib/api/api-fetch';
 import { TenderWriteWorkspace } from '@/components/tender-write/tender-write-workspace';
+import type { TenderScoringMount } from '@/components/tender-write/tender-section-editor';
 import { mapProcurementMethodToTenderType } from '@/lib/tender-write/procurement-method-map';
 import {
   COMPETITIVE_NEGOTIATION_SECTIONS,
@@ -524,12 +525,26 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
     return createEmptyCompetitiveNegotiationDraft();
   }, [selectedType, drafts]);
 
+  // 评分标准 live 挂载（一体化）：编辑器直连权威 BidScoreItem、不经草稿——进度闸门与下方
+  // Workspace 挂载同源。终审 3-1：live 下草稿 scoringItems 永不被写，若按草稿判「已填写」则
+  // 「采购文件审查」恒被拦、与字段卡芯片「live 恒绿」互相矛盾，故 live 时评分字段按已填计
+  // （实际完整性由评分编辑器闸 + 服务端导出闸兜底）
+  const scoringMount = useMemo<TenderScoringMount | undefined>(
+    () => (project && selectedType ? { kind: 'live', project, round, documentType: selectedType } : undefined),
+    [project, selectedType, round],
+  );
+
   /** 所有章节是否已全部填完（进度计算与侧边栏导航保持一致）。 */
   const isDraftComplete = useMemo(() => {
     if (!selectedType || !currentSections.length) return false;
-    const progress = buildTenderSectionProgress(currentSections, currentDraft, activeSectionKey);
+    const progress = buildTenderSectionProgress(
+      currentSections,
+      currentDraft,
+      activeSectionKey,
+      scoringMount?.kind === 'live' ? { scoringFilled: true } : undefined,
+    );
     return progress.every((p) => p.state === 'completed' || p.state === 'active-complete');
-  }, [currentSections, currentDraft, activeSectionKey, selectedType]);
+  }, [currentSections, currentDraft, activeSectionKey, selectedType, scoringMount]);
 
   const updateDraft = useCallback(
     (key: TenderFieldKey, value: string) => {
@@ -1124,11 +1139,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
               onChange={updateDraft}
               onTableChange={updateDraftTable}
               onScoringItemsChange={updateDraftScoringItems}
-              scoringMount={
-                project && selectedType
-                  ? { kind: 'live', project, round, documentType: selectedType }
-                  : undefined
-              }
+              scoringMount={scoringMount}
               sectionGate={sectionGate}
               onOpenSupplierSelect={() => setSupplierSelectOpen(true)}
               onAutoFillAll={handleAutoFillAll}

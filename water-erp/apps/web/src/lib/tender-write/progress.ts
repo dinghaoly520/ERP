@@ -7,10 +7,16 @@ import type {
   TenderSectionProgress,
 } from '@/lib/types/tender-write';
 
+/** 章节进度（字段已填判定与章节编辑器同口径）。
+ *  overrides：按权威数据覆盖字段判定——live 场景（项目弹窗）评分标准直连 BidScoreItem、草稿
+ *  scoringItems 永不被写，挂载方按 scoringMount 传 scoringFilled=true（与字段卡芯片「live 恒绿」
+ *  同口径；实际完整性由评分编辑器闸 + 服务端导出闸兜底）。不传则按草稿快照判定（全局台 /
+ *  前置闸 tenderSectionPrereq）。 */
 export function buildTenderSectionProgress(
   sections: TenderSectionConfig[],
   draft: ReadyTenderDraft,
   activeSectionKey: TenderSectionKey,
+  overrides?: { scoringFilled?: boolean },
 ): TenderSectionProgress[] {
   return sections.map((section) => {
     const filledFields = section.fields.filter((field) => {
@@ -50,10 +56,11 @@ export function buildTenderSectionProgress(
       }
 
       // 综合评分法评审/评标标准（2026-12-01 一体化）：v2 快照任一评分项名称非空即已填写
-      // （与导出预检 hasMeaningfulScoringSnapshot 同口径；旧四列草稿经懒迁移归一后判定）
+      // （与导出预检 hasMeaningfulScoringSnapshot 同口径；旧四列草稿经懒迁移归一后判定）；
+      // live 挂载方传 overrides.scoringFilled 时以其为准（终审 3-1）
       if (field.scoring) {
         const { snapshot } = ensureScoringSnapshotV2((draft as { scoringItems?: unknown }).scoringItems);
-        return hasMeaningfulScoringSnapshot(snapshot);
+        return overrides?.scoringFilled ?? hasMeaningfulScoringSnapshot(snapshot);
       }
 
       if (field.select) {
