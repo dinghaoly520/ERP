@@ -3,14 +3,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Link2, Loader2, Network, PencilLine, Search, Send,
+  BookOpen, Check, ChevronDown, ClipboardCheck, FileSpreadsheet, Loader2, Network, PencilLine, Search, Send,
 } from "lucide-react";
 import { Modal } from "@/components/workbench";
 import { SasacPublishDialog } from "@/components/procurements/sasac-publish-dialog";
-import { SasacIntegrationDialog } from "@/components/procurements/sasac-integration-dialog";
 import { fetchSasacExtract, type SasacProjectRow, type SasacSupplierRow } from "@/lib/api/procurements";
-import { fetchSasacLatest, type SasacLatest, type SasacPublishScope } from "@/lib/api/sasac";
-import { formatPublishedChip } from "@/lib/sasac-publish";
+import { type SasacPublishScope } from "@/lib/api/sasac";
 import { SASAC_INDICATORS } from "@/lib/data/sasac-indicators";
 import { PROCUREMENT_METHODS, PROCUREMENT_CATEGORY_OPTIONS } from "@/lib/types/project-management";
 import { SASAC_UNITS } from "@/lib/data/sasac-units";
@@ -256,8 +254,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
   const [sheetOpen, setSheetOpen] = useState(false);
   const [publishScope, setPublishScope] = useState<SasacPublishScope | null>(null);
-  const [integrationOpen, setIntegrationOpen] = useState(false);
-  const [latest, setLatest] = useState<SasacLatest | null>(null);
   const scopeCompanyId = companyId && companyId !== "all" ? companyId : undefined;
 
   // 分组带标签「屏幕居中」：横向滚动时实时钉在可视区中央（纯 CSS sticky 百分比相对表格宽，做不到）
@@ -303,7 +299,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
       setProjects(r.projects ?? []);
       setSuppliers(r.suppliers ?? []);
       setDirtyIds(new Set());
-      setLatest(await fetchSasacLatest(scopeCompanyId).catch(() => null));
     } catch (e) {
       setError(userFacingMessage(e, "提取失败"));
     } finally {
@@ -480,11 +475,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
               ))}
             </div>
             <div className="flex items-center gap-2">
-              {/* 对接面板入口 = 发布状态条本身（已发布显示版本与时间，未发布显示入口名），不再单设按钮 */}
-              <button type="button" onClick={() => setIntegrationOpen(true)} className="neu-btn-soft !h-9 gap-1.5 text-xs" title="监管平台对接">
-                <Link2 size={14} strokeWidth={1.9} className="text-[var(--accent)]" />
-                {latest ? `已发布 v${latest.version} · ${formatPublishedChip(latest.publishedAt)}` : "监管平台对接"}
-              </button>
               <button type="button" onClick={exportExcel} className="neu-btn-primary !h-9 gap-1.5 text-xs">
                 <FileSpreadsheet size={14} strokeWidth={1.9} />
                 导出 Excel
@@ -682,20 +672,10 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
         <SasacPublishDialog
           open
           scope={publishScope}
+          companyId={scopeCompanyId}
           onClose={() => setPublishScope(null)}
-          onPublished={(r) =>
-            setLatest((prev) => ({
-              version: r.version,
-              publishedAt: r.publishedAt,
-              incompleteCount: r.incompleteCount,
-              publishedByName: prev?.publishedByName ?? null,
-              counts: { projects: projects.length, suppliers: suppliers.length, orgTree: 0 },
-            }))
-          }
-          onOpenIntegration={() => { setPublishScope(null); setIntegrationOpen(true); }}
         />
       )}
-      <SasacIntegrationDialog open={integrationOpen} onClose={() => setIntegrationOpen(false)} companyId={scopeCompanyId} />
     </Modal>
   );
 }

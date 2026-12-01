@@ -4,22 +4,30 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Modal } from "@/components/workbench";
-import { checkSasacPublish, publishSasac, type SasacCheckResult, type SasacPublishScope } from "@/lib/api/sasac";
+import { SasacIntegrationPanel } from "@/components/procurements/sasac-integration-panel";
+import {
+  checkSasacPublish, fetchSasacLatest, publishSasac, type SasacCheckResult, type SasacLatest, type SasacPublishScope,
+} from "@/lib/api/sasac";
 import { SASAC_TABLE_LABEL, formatReasonCounts, formatPublishedAt } from "@/lib/sasac-publish";
 
 type Phase = "checking" | "confirm" | "publishing" | "published";
+type Tab = "publish" | "integration";
 
-/** 「发送监管平台」发布窗（spec §6 / §12）：检查 → 确认（按指标汇总提示需要完善的信息）→ 发布 → 已发布（只报结果）。
- *  接口地址 / 凭证 / 提取情况在「监管平台对接」面板（SasacIntegrationDialog）。 */
-export function SasacPublishDialog({ open, onClose, scope, onPublished, onOpenIntegration }: {
+/** 「发送监管平台」弹窗（spec §12，2026-12-01 用户裁定：一个按钮、一个弹窗）：
+ *  页签「发送数据」（默认；顶部显示当前版本，打开即检查，按指标汇总提示 → 发布 → 已发布）与「对接信息」（SasacIntegrationPanel）。 */
+export function SasacPublishDialog({ open, onClose, scope, companyId, onPublished }: {
   open: boolean;
   onClose: () => void;
   scope: SasacPublishScope;
-  onPublished: (r: { version: number; publishedAt: string; incompleteCount: number }) => void;
-  onOpenIntegration: () => void;
+  companyId?: string;
+  onPublished?: (r: { version: number; publishedAt: string; incompleteCount: number }) => void;
 }) {
+  const [tab, setTab] = useState<Tab>("publish");
+  const [integrationMounted, setIntegrationMounted] = useState(false);
+  const [integrationBusy, setIntegrationBusy] = useState(false);
   const [phase, setPhase] = useState<Phase>("checking");
   const [check, setCheck] = useState<SasacCheckResult | null>(null);
+  const [latest, setLatest] = useState<SasacLatest | null>(null);
   const [published, setPublished] = useState<{ version: number; publishedAt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,15 +41,27 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished, onOpenIn
     }
     setPhase("confirm");
   }, [scope]);
-  useEffect(() => { if (open) void runCheck(); }, [open, runCheck]);
+  useEffect(() => {
+    if (!open) return;
+    setTab("publish");
+    void runCheck();
+    void fetchSasacLatest(companyId).then(setLatest).catch(() => null);
+  }, [open, runCheck, companyId]);
 
   const publish = async () => {
     setPhase("publishing");
     setError(null);
     try {
       const r = await publishSasac({ ...scope, confirmIncomplete: (check?.incompleteCount ?? 0) > 0 });
-      onPublished(r);
+      onPublished?.(r);
       setPublished(r);
+      setLatest((prev) => ({
+        version: r.version,
+        publishedAt: r.publishedAt,
+        incompleteCount: r.incompleteCount,
+        publishedByName: prev?.publishedByName ?? null,
+        counts: { projects: scope.projects.length, suppliers: scope.suppliers.length, orgTree: 0 },
+      }));
       toast.success(`已发布 v${r.version}`);
       setPhase("published");
     } catch (e) {
@@ -52,20 +72,26 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished, onOpenIn
 
   const incompleteCount = check?.incompleteCount ?? 0;
   const summary = check?.summary ?? [];
+  // 凭证生成中 / 发布中禁止关闭（AppSecret 明文只在生成响应里出现一次）
+  const locked = integrationBusy || phase === "publishing";
+  const close = () => { if (!locked) onClose(); };
+  const onIntegrationTab = () => { setTab("integration"); setIntegrationMounted(true); };
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
-      closeOnEsc={phase !== "publishing"}
-      closeOnBackdrop={phase !== "publishing"}
+      onClose={close}
+      closeOnEsc={!locked}
+      closeOnBackdrop={!locked}
       size="lg"
       icon={<Send size={14} />}
       title={<span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">发送监管平台</span>}
       footer={
-        phase === "confirm" || phase === "publishing" ? (
+        tab === "integration" ? (
+          <button type="button" onClick={close} disabled={integrationBusy} className="neu-btn-primary">关闭</button>
+        ) : phase === "confirm" || phase === "publishing" ? (
           <>
-            <button type="button" onClick={onClose} disabled={phase === "publishing"} className="neu-btn-soft">返回</button>
+            <button type="button" onClick={close} disabled={phase === "publishing"} className="neu-btn-soft">返回</button>
             <button type="button" onClick={() => void publish()} disabled={phase === "publishing" || !check} className="neu-btn-primary">
               {phase === "publishing" ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
               {incompleteCount > 0 ? "确认发布" : "发布"}
@@ -73,74 +99,90 @@ export function SasacPublishDialog({ open, onClose, scope, onPublished, onOpenIn
           </>
         ) : phase === "published" ? (
           <>
-            <button type="button" onClick={onOpenIntegration} className="neu-btn-soft">监管平台对接</button>
-            <button type="button" onClick={onClose} className="neu-btn-primary">完成</button>
+            <button type="button" onClick={onIntegrationTab} className="neu-btn-soft">对接信息</button>
+            <button type="button" onClick={close} className="neu-btn-primary">完成</button>
           </>
         ) : (
-          <button type="button" onClick={onClose} className="neu-btn-primary">完成</button>
+          <button type="button" onClick={close} className="neu-btn-primary">完成</button>
         )
       }
     >
-      {phase === "checking" ? (
-        <div className="flex min-h-[160px] items-center justify-center gap-3 text-sm text-[color:var(--muted-foreground)]">
-          <Loader2 size={18} className="animate-spin" /> 正在检查
-        </div>
-      ) : phase === "confirm" || phase === "publishing" ? (
-        <>
-          {check && incompleteCount === 0 && (
-            <>
-              <div className="text-sm text-[var(--foreground)]">
-                采购项目 {check.counts.projects} 条 · 供应商 {check.counts.suppliers} 条
+      <div className="neu-tab-bar mb-3">
+        <button type="button" className={`neu-tab ${tab === "publish" ? "is-active" : ""}`} onClick={() => setTab("publish")}>发送数据</button>
+        <button type="button" className={`neu-tab ${tab === "integration" ? "is-active" : ""}`} onClick={onIntegrationTab}>对接信息</button>
+      </div>
+
+      {tab === "publish" && (
+        phase === "checking" ? (
+          <div className="flex min-h-[160px] items-center justify-center gap-3 text-sm text-[color:var(--muted-foreground)]">
+            <Loader2 size={18} className="animate-spin" /> 正在检查
+          </div>
+        ) : phase === "confirm" || phase === "publishing" ? (
+          <>
+            {latest && (
+              <div className="mb-3 text-xs text-[color:var(--muted-foreground)]">
+                当前版本 v{latest.version} · {formatPublishedAt(latest.publishedAt)}
               </div>
-              <div className="mt-3 text-sm font-semibold text-[var(--success)]">所有信息已完备</div>
-            </>
-          )}
-          {error && (
-            <div className="mt-3 rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>
-          )}
-          {check && incompleteCount > 0 && (
-            <>
-              <div className="text-sm font-semibold text-[var(--warning)]">未完备 {incompleteCount} 项</div>
-              <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
-                涉及采购项目 {check.affectedRows?.projects ?? 0} 条 · 供应商 {check.affectedRows?.suppliers ?? 0} 条
-              </div>
-              <div className="neu-table-card mt-2">
-                <div className="max-h-[360px] overflow-y-auto">
-                  <table className="neu-table w-full">
-                    <thead>
-                      <tr>
-                        <th style={{ width: 120 }}>分区</th>
-                        <th>需要完善的信息</th>
-                        <th style={{ width: 260 }}>未完备</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {summary.map((it) => (
-                        <tr key={`${it.table}-${it.field}`}>
-                          <td className="text-center">{SASAC_TABLE_LABEL[it.table]}</td>
-                          <td className="text-center">{it.label}</td>
-                          <td className="whitespace-nowrap text-center text-[var(--warning)]">{formatReasonCounts(it.reasons)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+            )}
+            {check && incompleteCount === 0 && (
+              <>
+                <div className="text-sm text-[var(--foreground)]">
+                  采购项目 {check.counts.projects} 条 · 供应商 {check.counts.suppliers} 条
                 </div>
+                <div className="mt-3 text-sm font-semibold text-[var(--success)]">所有信息已完备</div>
+              </>
+            )}
+            {error && (
+              <div className="mt-3 rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>
+            )}
+            {check && incompleteCount > 0 && (
+              <>
+                <div className="text-sm font-semibold text-[var(--warning)]">未完备 {incompleteCount} 项</div>
+                <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">
+                  涉及采购项目 {check.affectedRows?.projects ?? 0} 条 · 供应商 {check.affectedRows?.suppliers ?? 0} 条
+                </div>
+                <div className="neu-table-card mt-2">
+                  <div className="max-h-[360px] overflow-y-auto">
+                    <table className="neu-table w-full">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 120 }}>分区</th>
+                          <th>需要完善的信息</th>
+                          <th style={{ width: 260 }}>未完备</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary.map((it) => (
+                          <tr key={`${it.table}-${it.field}`}>
+                            <td className="text-center">{SASAC_TABLE_LABEL[it.table]}</td>
+                            <td className="text-center">{it.label}</td>
+                            <td className="whitespace-nowrap text-center text-[var(--warning)]">{formatReasonCounts(it.reasons)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
+          </>
+        ) : (
+          <div className="flex items-start gap-3">
+            <Check size={18} className="mt-0.5 shrink-0 text-[var(--success)]" />
+            <div>
+              <div className="text-base font-semibold tracking-[-0.02em] text-[var(--foreground)]">已发布 v{published?.version}</div>
+              <div className="mt-1 text-sm text-[color:var(--muted-foreground)]">{published ? formatPublishedAt(published.publishedAt) : ""}</div>
+              <div className="mt-1 text-sm text-[var(--foreground)]">
+                采购项目 {scope.projects.length} 条 · 供应商 {scope.suppliers.length} 条
               </div>
-            </>
-          )}
-        </>
-      ) : (
-        <div className="flex items-start gap-3">
-          <Check size={18} className="mt-0.5 shrink-0 text-[var(--success)]" />
-          <div>
-            <div className="text-base font-semibold tracking-[-0.02em] text-[var(--foreground)]">已发布 v{published?.version}</div>
-            <div className="mt-1 text-sm text-[color:var(--muted-foreground)]">{published ? formatPublishedAt(published.publishedAt) : ""}</div>
-            <div className="mt-1 text-sm text-[var(--foreground)]">
-              采购项目 {scope.projects.length} 条 · 供应商 {scope.suppliers.length} 条
             </div>
           </div>
-        </div>
+        )
       )}
+      {/* 对接信息页签首次打开后保持挂载：来回切换不丢刚生成、只显示一次的 AppSecret */}
+      <div className={tab === "integration" ? "" : "hidden"}>
+        {integrationMounted && <SasacIntegrationPanel companyId={companyId} onBusyChange={setIntegrationBusy} />}
+      </div>
     </Modal>
   );
 }
