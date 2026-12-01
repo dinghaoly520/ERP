@@ -934,7 +934,6 @@ export function TenderSectionEditor({
             if (field.toggle) {
               const typeFieldKey = field.typeKey;
               const typeValue = typeFieldKey ? (draft as Record<string, string>)[typeFieldKey] : undefined;
-              const hasTypeSelected = typeValue !== undefined && typeValue !== '';
 
               // 只有当 typeKey 存在时，才使用 typeValue 来判断选中状态
               // 如果没有 typeKey，则使用原来的逻辑（通过 value 判断）

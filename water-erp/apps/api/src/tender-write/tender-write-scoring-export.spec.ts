@@ -105,6 +105,10 @@ describe('TenderWriteService exportDocument PMI 覆写接线', () => {
     const answers = { ...base, scoringItems: [] }; // 草稿为空：无覆写必被闸拦
     const r = await build(prisma).exportDocument({ documentType: 'INQUIRY_PURCHASE', answers, pmiProjectId: 'pmi-1', round: 3 } as never);
     expect(prisma.bidProject.findFirst).toHaveBeenCalledTimes(1);
+    // T4 M-2：读评分项与 listScoreItems 同序（类目法定序→同类目创建序）——导出文书与评分标准页同序
+    expect(prisma.bidScoreItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { projectId: 'bp1' }, orderBy: [{ category: 'asc' }, { createdAt: 'asc' }] }),
+    );
     expect((answers.scoringItems as Array<Record<string, unknown>>).map((it) => it.name)).toEqual(['价格部分', '技术方案']);
     expect(r.format).toBe('docx');
   });

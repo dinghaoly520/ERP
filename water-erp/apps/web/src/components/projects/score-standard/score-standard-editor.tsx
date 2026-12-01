@@ -143,7 +143,7 @@ type ViewProps = {
 export function ScoreStandardEditorView({ controller: c, formResetKey, variant = 'standalone', viewOnly, extractSource, tenderCandidates, aiContext }: ViewProps) {
   const {
     items, bpId, stage, validatedAt, loading, locked, tplDims, showSourcePicker, bulkGroups, sourceLabel, extractingAll,
-    pickedSource, scoredTotal, passFailCount, sumOk, pointsIncompleteCount, gateWarnText,
+    pickedSource, scoredTotal, passFailCount, sumOk, pointsIncompleteCount, gateWarnText, staleExportHint,
   } = c;
   const [showAdd, setShowAdd] = useState(false);
   const [draft, setDraft] = useState<{ category: ScoreCategory; name: string; maxScore: number }>({ category: 'TECHNICAL', name: '', maxScore: 0 });
@@ -599,6 +599,13 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                 ? `评分标准最后校验通过于 ${new Date(validatedAt).toLocaleString('zh-CN')},项目已进入「${STAGE_LABEL[stage] || stage}」阶段,锁定不可修改。`
                 : `项目处于「${STAGE_LABEL[stage] || stage}」阶段,评分标准已锁定,不可修改。${stage === 'EVALUATING' ? ' 专家已开始打分。' : ''}`}
           </span>
+        </div>
+      )}
+      {/* 盖章版一致性（一体化 spec §6 简化口径，Task 10）：弹窗导出采购文件后校验戳已变——文件内评分表
+          可能已与现行评标标准不一致，引导重新导出；查看模式/已开标锁定不提示（无可操作意义） */}
+      {!locked && staleExportHint && (
+        <div className="wb-alert wb-alert--warning flex items-center gap-2 !text-sm">
+          评分标准在导出采购文件后已有变更——请重新导出采购文件并更新盖章版，确保文件内评分表与评标标准一致。
         </div>
       )}
 

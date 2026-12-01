@@ -1,12 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import {
   validateScoringSnapshot,
   type ScoringSnapshotItem,
   type ScoringStandardSnapshot,
 } from '@water-erp/shared';
+import {
+  parseScoringExportRecord,
+  readScoringExportRecordRaw,
+  subscribeScoringExportRecord,
+} from '@/lib/tender-write/scoring-export-record';
 import {
   batchCreateScorePoints,
   updatePriceConfig,
@@ -95,6 +100,9 @@ export interface ScoreStandardController {
   pointsIncompleteCount: number;
   pointsTotal: number;
   gateWarnText: string | null;
+  /** 盖章版一致性（一体化 spec §6 简化口径）：弹窗导出采购文件后评分标准校验戳已变（含 null↔值）
+   *  ——视图据此渲染「请重新导出并更新盖章版」琥珀提示；local 无导出记录恒 false */
+  staleExportHint: boolean;
   tplDims: { procurementMethod: string; projectCategory: string };
   extractCapability: boolean;
   extractingAll: boolean;
@@ -194,6 +202,20 @@ export function useLiveScoreStandard(opts: {
   const derived = useMemo(() => computeDerived(items), [items]);
   // 有无可提取的源（显式 extractSource 或「采购文件」步骤有附件）——无源时「AI 全部提取」入口收起
   const extractCapability = !!(extractSource || (tenderCandidates?.length ?? 0) > 0);
+
+  // 盖章版一致性提示（一体化 spec §6 简化口径）：弹窗导出采购文件成功时按 BP 记下「导出时校验戳」
+  // （localStorage），当前校验戳与记录不一致（含 null↔值）即「导出后有变更」。评分标准任何编辑都会
+  // 作废校验戳、校验/回读又换新戳——经 validatedAt 自然重算；记录本身由弹窗写入，localStorage 不可
+  // 订阅，故走 useSyncExternalStore 监听其同页广播（原始字符串按值比较，未变更不触发重渲染）。
+  const exportRecordRaw = useSyncExternalStore(
+    subscribeScoringExportRecord,
+    () => (bpId ? readScoringExportRecordRaw(bpId) : null),
+    () => null,
+  );
+  const staleExportHint = useMemo(() => {
+    const record = parseScoringExportRecord(exportRecordRaw);
+    return !!bpId && record !== null && record.validatedAt !== validatedAt;
+  }, [bpId, exportRecordRaw, validatedAt]);
 
   // 得分点增删改后刷新 items（含 points 字段）+ 同步阶段/校验态（修改会作废已校验状态）并通知父组件
   const reloadItems = useCallback(async () => {
@@ -473,6 +495,7 @@ export function useLiveScoreStandard(opts: {
     items,
     locked,
     ...derived,
+    staleExportHint,
     tplDims,
     extractCapability,
     extractingAll,
@@ -566,6 +589,7 @@ export function useLocalScoreStandard(opts: {
     items,
     locked,
     ...derived,
+    staleExportHint: false, // local 无 BidProject 亦无导出记录
     tplDims: { procurementMethod: '', projectCategory: '' },
     extractCapability: false,
     extractingAll: false,

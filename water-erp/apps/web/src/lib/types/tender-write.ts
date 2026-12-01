@@ -144,15 +144,6 @@ export type SingleSourceFieldKey =
   | "quotationLetter"
   | "quotationLetterType";
 
-/** 综合评分法评审标准行（询比 v2：评审方法固定综合评分法）——id 仅供列表 key */
-export type ScoringItem = {
-  id: string;
-  factor: string; // 评分因素
-  score: string; // 分值
-  criteria: string; // 评分标准
-  note: string; // 说明
-};
-
 /**
  * 询比字段键（2026-10-29 模板 v2）：与 InternalBiddingFieldKey 同构，
  * 去 evaluationMethod/evaluationCommitteeCount；scoringItems 走 Draft 附加属性。
