@@ -28,8 +28,6 @@ import "@/styles/pages/shared.css"; // 跨页面共用的卡片与骨架屏样�
 
 /** 读投递记录接口的返回在本页用到的字段（接口原样返回整行，带更新时间） */
 type LoadedSubmission = SubmittedBidRecord & { updatedAt: string };
-/** 共用加载段的结果：ok=false 表示已提示并弹回详情页（或页面已取消），调用方到此为止 */
-type SubmissionLoad = { ok: false } | { ok: true; submission: LoadedSubmission | null };
 
 /** ③ 加密/上传段遮罩取消文案（cancel 置旗 + terminate 引擎后 catch 兜底展示） */
 const CRYPTO_CANCEL_MSG = "已取消加密，文件未提交";
@@ -305,31 +303,32 @@ function BidSubmitInner() {
     }
   }
 
-  /** 读到项目之后的加载步骤——初始加载与「重新加载」共用这一段。
-   *  此前「重新加载」另写了一份，漏了两道闸：第一次读取失败后点它，已开标或没确认意向的项目照样进得来。
-   *  顺序：阶段闸 → 读投递记录 → 意向闸 →「无法读取」提示。
-   *  返回 ok=false 时已提示并弹回详情页（或页面已取消），调用方到此为止。 */
+  /** 读到项目之后的全部加载步骤——初始加载与「重新加载」共用这一段。
+   *  此前「重新加载」另写了一份，漏了两道闸：第一次读取失败后点它，已开标或没确认意向的项目照样进得来；
+   *  也没有本地草稿恢复提示。
+   *  顺序：阶段闸 → 读投递记录 → 意向闸 →「无法读取」提示 →（未提交）本地草稿恢复提示 → U 盾环境。
+   *  中途已提示并弹回详情页（或页面已取消）时直接返回，调用方到此为止。 */
   const loadSubmissionWithGates = async (
     p: Awaited<ReturnType<typeof bidApi.getProject>>,
     isStale: () => boolean,
-  ): Promise<SubmissionLoad> => {
+  ): Promise<void> => {
     if (p && !["DOWNLOAD", "SUBMIT"].includes(p.stage)) {
       toast.warning("该项目当前不在投标阶段");
       router.push(`/bids/${projectId}`); // 草稿保存后的跳转保留原逻辑
-      return { ok: false };
+      return;
     }
 
     let subLocal: LoadedSubmission | null = null;
     let submissionReadFailed = false;
     try {
       const sub: LoadedSubmission = await supplierApi.getBidSubmission(projectId);
-      if (isStale()) return { ok: false };
+      if (isStale()) return;
       if (sub) {
         subLocal = sub;
         setExistingSubmission(sub);
         // 文本字段回填（dual-v3 文件不落草稿——文件需重新选择）。
-        // 已提交的双信封行不回填：这时本页是只读摘要，用不到表单文字；回填会被自动保存当成新改动——
-        // 「重新加载」进来时自动保存早已启用，会把这份文字存成本地草稿，离开时还拦人
+        // 已提交的双信封行不回填：这时本页是只读摘要，用不到表单文字。不回填就没有内容变化，
+        // 也就不会被自动保存存成本地草稿（不依赖下面「重新加载」停用自动保存这一层）
         if (!isSealedSubmission(sub)) {
           setForm({
             bidPrice: sub.bidPrice || "",
@@ -349,16 +348,26 @@ function BidSubmitInner() {
     if (intentGateBlocks(p, subLocal)) {
       toast.warning("请先确认参与意向，再投递标书");
       router.push(`/bids/${projectId}`);
-      return { ok: false };
+      return;
     }
     // 草稿/已提交记录读取失败须提示，否则用户以为没填过、重填后被 ALREADY_SUBMITTED 拦截。
     if (submissionReadFailed) {
       toast.warning("无法读取已保存的草稿/已提交记录；若您已提交过，请勿重复提交");
     }
-    return { ok: true, submission: subLocal };
+    // 未提交的才继续：已提交者进本页只是看已递交的标书（双信封轨是只读摘要，早期轨存量行是禁用表单）——
+    // 不弹本地草稿恢复，也不查 U 盾环境（免得在已提交的页面上出现「请先绑定证书」这类与当前状态无关的提示）
+    if (subLocal?.status !== "submitted") {
+      const ts = readDraftTs(draftKeyRef.current);
+      if (draftApiRef.current.restoreDraft() && ts && (!subLocal || ts > new Date(subLocal.updatedAt).getTime())) {
+        setRecoveryTs(ts);
+        setShowRecovery(true);
+      }
+      await loadSccaContext();
+    }
   };
 
-  // 初始加载：项目 + 供应商档案 + 已有草稿/提交记录（两道闸）+ 本地草稿恢复提示 + SCCA 上下文
+  // 初始加载：项目 + 供应商档案，其余步骤在共用段里。自动保存读完了才启用——回填的表单文字是读来的内容，
+  // 启用时记作基线，不会被存成本地草稿
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -367,19 +376,7 @@ function BidSubmitInner() {
         if (cancelled) return;
         setProject(p);
         setProfile(prof);
-        const loaded = await loadSubmissionWithGates(p, () => cancelled);
-        if (!loaded.ok) return;
-        const subLocal = loaded.submission;
-        // 已提交：本页不能再投（双信封轨是只读摘要，旧轨存量行是禁用表单）——不弹本地草稿恢复，
-        // 也不查 U 盾环境（免得在已提交的页面上出现「请先绑定证书」这类与当前状态无关的提示）
-        if (subLocal?.status !== "submitted") {
-          const ts = readDraftTs(draftKeyRef.current);
-          if (draftApiRef.current.restoreDraft() && ts && (!subLocal || ts > new Date(subLocal.updatedAt).getTime())) {
-            setRecoveryTs(ts);
-            setShowRecovery(true);
-          }
-          await loadSccaContext();
-        }
+        await loadSubmissionWithGates(p, () => cancelled);
       } catch {
         if (!cancelled) setError(true);
       } finally {
@@ -404,26 +401,28 @@ function BidSubmitInner() {
   const retrySeq = useRef(0);
   useEffect(() => () => { retrySeq.current += 1; }, []);
 
-  /** 第一次读取失败后的「重新加载」：走与初始加载同一段（阶段闸、意向闸都在，见共用段） */
+  /** 第一次读取失败后的「重新加载」：走与初始加载同一段（阶段闸、意向闸、本地草稿恢复提示都在，见共用段）。
+   *  加载期间自动保存先停用、结束后恢复——此时自动保存早已启用，不停用的话回填的表单文字会被当成
+   *  新改动存成本地草稿（初始加载是读完了才启用，没有这个问题）；恢复时以回填后的内容为基线 */
   async function retryLoad() {
     const seq = ++retrySeq.current;
     const stale = () => retrySeq.current !== seq;
     setError(false);
     setLoading(true);
+    setAutoSaveReady(false);
     try {
       const [p, prof] = await Promise.all([bidApi.getProject(projectId), supplierApi.getProfile()]);
       if (stale()) return;
       setProject(p);
       setProfile(prof);
-      const loaded = await loadSubmissionWithGates(p, stale);
-      if (!loaded.ok) return;
-      const subLocal = loaded.submission;
-      // 已提交时本页不能再投，用不到 U 盾环境（同初始加载）
-      if (subLocal?.status !== "submitted") await loadSccaContext();
+      await loadSubmissionWithGates(p, stale);
     } catch {
       if (!stale()) setError(true);
     } finally {
-      if (!stale()) setLoading(false);
+      if (!stale()) {
+        setLoading(false);
+        setAutoSaveReady(true);
+      }
     }
   }
 
