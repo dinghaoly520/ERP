@@ -219,18 +219,17 @@ export function scoringScoredTotal(snapshot: ScoringStandardSnapshot | null | un
 
 /** v2 快照 → docx 评分表四列行（服务端导出与前端预览共用同一渲染口径）。
  *  列映射：评分因素=「类目·名称」、分值=通过性「通过制」/打分类满分、
- *  评分标准=细则+得分点圈号逐条（得分点未自带评审要点时继承所属评分项的）、
- *  说明=评审要点（空则「/」）。 */
+ *  评分标准=细则+得分点圈号逐条（点行要点只取得分点自身 evidenceHint，不继承评分项级——spec §3.4）、
+ *  说明=评审要点（评分项级 evidenceHint，空则「/」）。 */
 export function scoringSnapshotToDocxRows(
   snapshot: ScoringStandardSnapshot | null | undefined,
 ): Array<{ factor: string; score: string; criteria: string; note: string }> {
   if (!snapshot?.items?.length) return [];
   return snapshot.items.map((it) => {
     const passFail = PASS_FAIL.has(it.category);
-    const itemHint = it.evidenceHint?.trim();
     const pointLines = (it.points ?? []).map((p, i) => {
       const circled = SCORING_CIRCLED_DIGITS[i] ?? `(${i + 1})`;
-      const hint = p.evidenceHint?.trim() || itemHint;
+      const hint = p.evidenceHint?.trim();
       return `${circled}${p.name}（满分${p.fullScore}）${hint ? `：${hint}` : ''}`;
     });
     return {

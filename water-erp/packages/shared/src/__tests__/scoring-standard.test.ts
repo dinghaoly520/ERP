@@ -20,10 +20,9 @@ const valid: ScoringStandardSnapshot = {
     {
       category: 'TECHNICAL', name: '技术方案', maxScore: 40,
       scoringCriteria: '技术参数完全响应得满分，一般偏离一项扣 2 分',
-      evidenceHint: '技术偏离表',
       points: [
         { name: '施工组织设计', fullScore: 25, objective: true },
-        { name: '设备参数响应', fullScore: 15, objective: false },
+        { name: '设备参数响应', fullScore: 15, evidenceHint: '技术偏离表', objective: false },
       ],
     },
     { category: 'BUSINESS', name: '企业业绩', maxScore: 20, points: [{ name: '同类业绩', fullScore: 20 }] },
@@ -192,8 +191,19 @@ describe('draftScoringToSnapshot / scoringScoredTotal / scoringSnapshotToDocxRow
     assert.equal(rows[2].factor, '技术评审·技术方案');
     assert.equal(rows[2].score, '40');
     assert.ok(rows[2].criteria.startsWith('技术参数完全响应得满分'));
-    assert.ok(rows[2].criteria.includes('①施工组织设计（满分25）'));
-    assert.ok(rows[2].criteria.includes('②设备参数响应（满分15）：技术偏离表'));
+    const pointLines = rows[2].criteria.split('\n').slice(1);
+    assert.deepEqual(pointLines, [
+      '①施工组织设计（满分25）', // 无自身要点 → 行尾无尾注
+      '②设备参数响应（满分15）：技术偏离表', // 要点来自得分点自身
+    ]);
     assert.equal(rows[0].note, '/');
+  });
+
+  it('scoringSnapshotToDocxRows：项级 evidenceHint 只进说明列、不进得分点行（审查 I-1 裁定）', () => {
+    const rows = scoringSnapshotToDocxRows({
+      items: [{ category: 'TECHNICAL', name: '技术方案', maxScore: 40, evidenceHint: '技术偏离表', points: [{ name: '施工组织设计', fullScore: 40 }] }],
+    });
+    assert.equal(rows[0].note, '技术偏离表');
+    assert.equal(rows[0].criteria, '①施工组织设计（满分40）');
   });
 });
