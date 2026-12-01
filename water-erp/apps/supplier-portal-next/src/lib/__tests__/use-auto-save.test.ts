@@ -68,3 +68,8 @@ test('钩子接线：副作用里用这个判定，只有判「落盘」才标�
   assert.ok(markDirty > onlySave && write > markDirty, '标记未保存与写本地都在判定之后');
   assert.ok(hookSrc.includes('baseline.current.suppressNext = true;'), '清除草稿时置「吞掉下一次」');
 });
+
+test('钩子接线：落盘的副作用跟着「是否启用」和草稿键重跑', () => {
+  // 依赖里少了「是否启用」，停用再启用就不重跑：恢复启用时记不了基线，用户接下来的第一次改动被当成基线吞掉
+  assert.ok(hookSrc.includes('}, [key, JSON.stringify(data), options.enabled, debounce]);'), '依赖：草稿键、表单内容、是否启用、防抖时长');
+});
