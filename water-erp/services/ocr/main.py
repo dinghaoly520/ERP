@@ -34,6 +34,7 @@ from online_ocr import (
     DEFAULT_SHARD_MAX_MB,
     DEFAULT_SHARD_MAX_PAGES,
     OnlineOcrClient,
+    build_upload_pdf,
     remediate_length_page,
 )
 
@@ -380,20 +381,18 @@ def _render_page(page, dpi: int) -> Image.Image:
 
 
 def _sub_pdf(doc, page_numbers: list) -> bytes:
-    """把文档里指定的页（1-based 文档页号，升序）按页序抽成一个子 PDF，供在线端点当作一段连续页识别。"""
+    """把文档里指定的页（1-based 文档页号，升序）按页序抽成一个子 PDF，供在线端点当作一段连续页识别。
+
+    相邻的页并成一段。重建只经 online_ocr.build_upload_pdf——页面上看不见的注释信息在那里去掉；这份子 PDF 在复读页
+    补救里会直接上传，不再经客户端重建。
+    """
     runs: list = []
     for number in page_numbers:
         if runs and number == runs[-1][1] + 1:
             runs[-1][1] = number
         else:
             runs.append([number, number])
-    sub = fitz.open()
-    try:
-        for first, last in runs:
-            sub.insert_pdf(doc, from_page=first - 1, to_page=last - 1)
-        return sub.tobytes()
-    finally:
-        sub.close()
+    return build_upload_pdf(doc, [(first - 1, last - 1) for first, last in runs])
 
 
 def _prepare_pdf(content: bytes, max_pages: int, page_range: str = None):
@@ -638,9 +637,10 @@ def _split_pages(doc, process_count: int) -> tuple:
 async def _recognize_pages_online(client: OnlineOcrClient, doc, content: bytes, pending: list,
                                   dpi: int, filename: str, process_count: int) -> tuple:
     """在线识别的第 2–5 步。返回 (final, remediated)：final = {文档页号: (最终文本, 产出方)}，产出方 ∈ online / local / blank。"""
-    # 待识别页恰好是全部页时把原字节直接交给客户端，省一次子 PDF 构建。这不外发原文件：客户端分份时每份都会
-    # 重建成新的子 PDF（online_ocr._build_sub_pdf），原文件的元数据（作者、标题、关键词）与内嵌文件不上传——
-    # test_main 有 wire 级用例钉着这一点
+    # 待识别页恰好是全部页时把原字节直接交给客户端，省一次子 PDF 构建。这不外发原文件：客户端分份时每份都会经
+    # online_ocr.build_upload_pdf 重建成新的子 PDF，不带原文件的元数据（作者、标题、关键词）与内嵌文件，也不带
+    # 页面注释里页面上看不见的信息（链接、便签、页面附件、批注文字与批注人、表单动作等）——test_main 有 wire 级
+    # 用例钉着
     first_sub = content if len(pending) == len(doc) else _sub_pdf(doc, pending)
     online = await _upload_rounds(client, doc, pending, first_sub)
     online, halves, remediated = await _remediate_repeat_pages(client, doc, online)

@@ -162,8 +162,8 @@ PDF 字节流（engine=auto、在线已启用）
     │     · 其余页 → pending（待识别页的文档页号，升序）
     │
     ③ _upload_rounds()：在线两轮（OnlineOcrClient.recognize_pdf）
-    │     · 待识别页交给客户端（恰好是全部页时直接给原字节，省一次重建）→ 客户端按份重建成新的子 PDF
-    │       上传（原文件的元数据与内嵌文件不上传）：每份 ≤ OCR_ONLINE_SHARD_MAX_MB
+    │     · 待识别页交给客户端（恰好是全部页时直接给原字节，省一次重建）→ 客户端按份经 build_upload_pdf
+    │       重建成新的子 PDF 再上传（不带什么见本节末「上传的子 PDF」）：每份 ≤ OCR_ONLINE_SHARD_MAX_MB
     │       且 ≤ OCR_ONLINE_SHARD_MAX_PAGES 页，并发按 DegradeState 当前档位（local 档一份都不发）
     │     · 第一轮有缺页 → 至多补发一轮（出现 429 时先按 Retry-After 等一下）；等满单份总超时的区间不补发；
     │       补发一轮不重复记不可用证据（一次请求至多记一次）
@@ -192,6 +192,12 @@ PDF 字节流（engine=auto、在线已启用）
 - **整份回落**：在线分支抛出未预期异常（代码缺陷、加密 PDF 等）时记一条 ERROR，整份文档改走 `_ocr_pdf()`——在线只是增益，不因它的缺陷让识别整体失败；页范围非法、PDF 读不了等既有 4xx 原样抛出。在线客户端构造失败同此（请求照常 200，不占在线请求计数）。某一页的复读补救抛未预期异常不算整份回落：只把这一页交本机、其余页照常，记一条 WARN，不记降级。
 - **直连**：在线请求走 `httpx.AsyncClient(trust_env=False)`，不读环境里的代理变量。
 - **日志不含敏感信息**：在线相关的日志只有计数、状态码与耗时（见 §12），不记响应体、页文本、密钥、请求头。
+- **上传的子 PDF 不带什么**（`online_ocr.build_upload_pdf`；发给端点的每一份 PDF 都出自它——分份、第一轮待识别页只是部分页时的子 PDF `_sub_pdf()`、复读页补救的单页子 PDF 三个上传点共用）：
+  - 文档元数据（作者、标题、关键词）与文档级内嵌文件；
+  - 整条不带的注释：链接、便签（Text）、Popup、页面文件附件（FileAttachment）、多媒体类（Screen 等），以及任何没列进白名单的类型——不认识的类型默认不带；
+  - 留下来的注释（表单字段，与留下可见笔迹的 FreeText、Ink、Stamp、Square、Circle、Line、Polygon、PolyLine、Highlight、Underline、Squiggly、StrikeOut、Caret、Redact）去掉动作与脚本（`/A`、`/AA`）、悬浮说明（`/TU`，表单字段的另有 `/Contents`、`/RC`）、时间戳、关联文件（`/AF`、`/FS`）；非表单的另去掉批注文字（`/Contents`）、批注人（`/T`）、富文本与主题（`/RC`、`/Subj`）、回复关系（`/IRT`、`/RT`）、配套 Popup（`/Popup`、`/CA`）；
+  - 没被追加的页上的表单字段（追加时随上级字段一起带进来的兄弟字段，连同它们的填写值、悬浮说明与脚本）；
+  - 照旧保留：正文与图片、文字层、表单字段的字段名（`/T`）与填写值（`/V`）、注释的外观流。上面「非表单的批注去掉 `/Contents`」有一处例外：没有外观流的自由文本，它页面上显示的就是 `/Contents` 那段文字——显示中的留下，带隐藏标志（Invisible、Hidden、NoView）的不留。处理过程中抛错就不上传：异常上抛，整份文档落本机引擎。钉着这些的用例：`test_main.OnlineUploadContentTest`（经整条 `/ocr` 看端点实际收到的字节，三个上传点各一条）与 `test_online_ocr.UploadSubPdfTest`（直接调 `build_upload_pdf`，把注释类型铺全）。
 
 ---
 

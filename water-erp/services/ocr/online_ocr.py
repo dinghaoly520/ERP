@@ -3,9 +3,14 @@
 本模块只负责两件事：与在线端点通信、记录端点健康。`/ocr` 在线分支、回落本机与
 复读页补救的调用由 main.py 编排。
 
-- 分片：每份 ≤ shard_max_mb MiB 且 ≤ shard_max_pages 页（split_shards 纯函数）。每份都是重建成的新 PDF（insert_pdf）：
-  传进来的字节带什么元数据（作者、标题、关键词）与内嵌文件，都不随上传外发——main.py 因此可以把原字节直接交给
-  recognize_pdf（test_main 有 wire 级用例钉着这一点）。
+- 分片：每份 ≤ shard_max_mb MiB 且 ≤ shard_max_pages 页（split_shards 纯函数）。每份都由 build_upload_pdf 重建成
+  新的 PDF——main.py 因此可以把原字节直接交给 recognize_pdf（test_main 有 wire 级用例钉着）。重建后的子 PDF 不带：
+  · 文档元数据（作者、标题、关键词）与文档级内嵌文件；
+  · 页面注释里页面上看不见的信息——链接、便签、Popup、页面文件附件、多媒体类注释整条不带；留下来的批注去掉动作与
+    脚本、悬浮说明、时间戳、关联文件，非表单的批注另去掉批注文字、批注人与回复关系；没被追加的页上的表单字段
+    （上级字段带过来的兄弟字段）不带。
+  正文与图片、文字层、表单字段的字段名与填写值、批注的外观照旧都在。细节见 build_upload_pdf。
+  三个上传点（分份、main.py 第一轮的子 PDF、复读页补救的单页子 PDF）都只经它重建。
 - 并发：按 DegradeState 当前档位放行——full→full_concurrency、degraded→degraded_concurrency、
   local→0（一份都不发）。每次取额度重读档位：降档后排队的份按新档位走，已在飞的不打断。
 - 单份总超时 240s（服务端上限 180s；客户端多等一会拿到确定结果）；连接建立阶段单独 15s
@@ -255,6 +260,180 @@ def _retry_after_seconds(value: Optional[str]) -> Optional[float]:
     return float(value.strip())
 
 
+# ── 上传用子 PDF ────────────────────────────────────────────────────────────────
+
+# 上传给在线端点的子 PDF 里，注释按 Subtype 名白名单保留：表单字段（填写值靠它的外观显示在页面上）与会在页面上
+# 留下可见笔迹的批注。其余类型整条不带——便签、Popup、文件附件、多媒体、链接，以及任何没列进来的类型
+# （不认识的类型默认不带）
+_UPLOAD_KEEP_SUBTYPES = frozenset({
+    "Widget", "FreeText", "Ink", "Stamp", "Square", "Circle", "Line", "Polygon", "PolyLine",
+    "Highlight", "Underline", "Squiggly", "StrikeOut", "Caret", "Redact",
+})
+# 保留下来的批注要去掉的键：批注文字 /Contents、批注人 /T、富文本 /RC、回复关系 /IRT /RT、配套的 Popup（/Popup）、
+# 动作 /A /AA（含 JavaScript）、主题 /Subj、悬浮说明 /TU、各色时间戳、Popup 标题 /CA、关联文件 /AF /FS
+_UPLOAD_MARKUP_DROP_KEYS = (
+    "Contents", "T", "RC", "Popup", "IRT", "RT", "A", "AA", "Subj", "M", "TU", "TM", "CreationDate", "ModDate", "CA", "AF", "FS",
+)
+# 同上、但留下批注文字：只用于没有外观流的自由文本（见 _freetext_text_is_drawn）
+_UPLOAD_MARKUP_DROP_KEYS_KEEPING_CONTENTS = tuple(key for key in _UPLOAD_MARKUP_DROP_KEYS if key != "Contents")
+# 表单字段要去掉的键：字段名 /T、填写值 /V、外观 /AP 与其余绘制相关的键保留
+_UPLOAD_FIELD_DROP_KEYS = ("Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS")
+# 注释标志位（/F）：带 Invisible、Hidden、NoView 任一位的注释不显示
+_ANNOT_INVISIBLE, _ANNOT_HIDDEN, _ANNOT_NO_VIEW = 0x1, 0x2, 0x20
+_INDIRECT_REF_RE = re.compile(r"(\d+)\s+\d+\s+R\b")
+
+
+def build_upload_pdf(doc, page_ranges) -> bytes:
+    """把 doc 里的几段页重建成上传给在线端点的子 PDF：逐段追加处理，再做一次带回收的保存。
+
+    page_ranges：[(首页下标, 末页下标)]（0-based 闭区间），按给出的顺序追加。
+    上传给端点的每一份 PDF 都只能出自这里——分份（_split_doc）、main.py 第一轮的子 PDF 与复读页补救的单页子 PDF
+    （main._sub_pdf）三个上传点共用，新增调用点不必记得再做一遍。
+    处理过程中任何一步抛错都原样上抛、不返回字节：未处理的内容不得发出去（调用方会把整份文档交本机引擎）。
+    同步 CPU 操作，在事件循环线程上执行（PyMuPDF 非线程安全，见 recognize_pdf 内注）。
+    """
+    sub = pymupdf.open()
+    try:
+        for first, last in page_ranges:
+            _append_pages_for_upload(sub, doc, first, last)
+        return _save_for_upload(sub)
+    finally:
+        sub.close()
+
+
+def _append_pages_for_upload(sub, doc, first: int, last: int) -> None:
+    """追加处理：把 doc 的 [first, last] 页追加进上传用子 PDF。链接注释不带（links=0）——链接整条不在白名单里，
+    保存前的处理也会把它丢掉，这里先不复制，省得白搬一遍。"""
+    sub.insert_pdf(doc, from_page=first, to_page=last, links=0)
+
+
+def _save_for_upload(sub) -> bytes:
+    """带回收的保存：先去掉页面上看不见的注释信息，再回收无主对象。缺省的 tobytes() 不回收——被丢掉的注释、
+    被清掉的键原来指向的对象（批注正文、页面附件的文件字节…）会原样留在文件里。"""
+    _strip_invisible_annotation_info(sub)
+    return sub.tobytes(garbage=1)
+
+
+def _strip_invisible_annotation_info(sub) -> None:
+    """逐页把注释列表改写成白名单里的那些、清掉保留项上看不见的键；再把表单字段树收口到留下的字段上。
+    只读写对象，不加载页面。"""
+    widgets = []
+    for index in range(sub.page_count):
+        page_xref = sub.page_xref(index)
+        annots = _key_source(sub, page_xref, "Annots")
+        if annots is None:
+            continue
+        keep = []
+        for xref in _indirect_refs(sub, annots):
+            subtype = _annot_subtype(sub, xref)
+            if subtype not in _UPLOAD_KEEP_SUBTYPES:
+                continue  # 不在白名单：整条不带（注释对象此后无人引用，保存时回收）
+            if subtype == "Widget":
+                widgets.append(xref)
+                drop = _UPLOAD_FIELD_DROP_KEYS
+            elif subtype == "FreeText" and _freetext_text_is_drawn(sub, xref):
+                drop = _UPLOAD_MARKUP_DROP_KEYS_KEEPING_CONTENTS
+            else:
+                drop = _UPLOAD_MARKUP_DROP_KEYS
+            _null_keys(sub, xref, drop)
+            keep.append(xref)
+        sub.xref_set_key(page_xref, "Annots", _ref_array(keep) if keep else "null")
+    _strip_field_tree(sub, widgets)
+
+
+def _strip_field_tree(sub, widgets: list) -> None:
+    """表单字段树：追加时 PyMuPDF 把字段的上级字段连同它的全部 /Kids 一起带进来（含没被追加的页上的兄弟字段）。
+    这里把留下的字段和它们沿 /Parent 往上的上级字段清掉看不见的键，/Kids、/Fields 只留这些节点——别的页上的
+    字段从此无人引用，保存时回收。"""
+    if not widgets:
+        return
+    catalog = sub.pdf_catalog()
+    kind, value = sub.xref_get_key(catalog, "AcroForm")
+    acroform = _valid_xref(sub, int(value.split()[0])) if kind == "xref" else 0  # 0 = 没有表单字典
+    if not acroform and kind not in ("xref", "null"):
+        # 字典直接写在目录里：改成间接对象再处理（insert_pdf 的产物不会这样，别的 PyMuPDF 版本不保证）
+        acroform = sub.get_new_xref()
+        sub.update_object(acroform, value)
+        sub.xref_set_key(catalog, "AcroForm", f"{acroform} 0 R")
+    kept = set(widgets)
+    pending = list(widgets)
+    while pending:
+        parent = _referenced_xref(sub, pending.pop(), "Parent")
+        if parent and parent != acroform and parent not in kept:
+            kept.add(parent)
+            pending.append(parent)
+    for node in kept - set(widgets):  # 页上的字段在逐页处理时已经清过
+        _null_keys(sub, node, _UPLOAD_FIELD_DROP_KEYS)
+    for node in kept:
+        kids = _key_source(sub, node, "Kids")
+        if kids is not None:
+            sub.xref_set_key(node, "Kids", _ref_array(xref for xref in _indirect_refs(sub, kids) if xref in kept))
+    if acroform:
+        fields = _key_source(sub, acroform, "Fields")
+        if fields is not None:
+            sub.xref_set_key(acroform, "Fields", _ref_array(xref for xref in _indirect_refs(sub, fields) if xref in kept))
+
+
+def _freetext_text_is_drawn(doc, xref: int) -> bool:
+    """没有外观流的自由文本：页面上显示的就是 /Contents 这段文字（阅读器现画），这段要留；带隐藏标志的不显示，
+    不留。有外观流的，显示的是外观流里的内容，/Contents 照样去掉。"""
+    if doc.xref_get_key(xref, "AP")[0] != "null":
+        return False
+    kind, value = doc.xref_get_key(xref, "F")
+    flags = int(value) if kind == "int" else 0
+    return not flags & (_ANNOT_INVISIBLE | _ANNOT_HIDDEN | _ANNOT_NO_VIEW)
+
+
+def _annot_subtype(doc, xref: int) -> Optional[str]:
+    """注释的 Subtype 名（不带斜杠）。写成间接引用的解一层；取不到返回 None——等于不在白名单里，整条不带。"""
+    target = _referenced_xref(doc, xref, "Subtype")
+    if target:
+        value = doc.xref_object(target, compressed=True).strip()
+    else:
+        value = doc.xref_get_key(xref, "Subtype")[1]
+    return value[1:] if value.startswith("/") else None
+
+
+def _key_source(doc, xref: int, key: str) -> Optional[str]:
+    """对象某个键的值的源码：复合值（数组、字典）给源码，间接引用给所指对象的源码；键不存在（null）返回 None。"""
+    target = _referenced_xref(doc, xref, key)
+    if target:
+        return doc.xref_object(target, compressed=True)
+    kind, value = doc.xref_get_key(xref, key)
+    return None if kind == "null" else value
+
+
+def _referenced_xref(doc, xref: int, key: str) -> int:
+    """对象某个键是间接引用时返回所指的对象号（越出对象表的算没有）；其余返回 0。"""
+    kind, value = doc.xref_get_key(xref, key)
+    if kind == "xref":
+        return _valid_xref(doc, int(value.split()[0]))
+    return 0
+
+
+def _indirect_refs(doc, source: str) -> list:
+    """源码串里全部间接引用的对象号；越出对象表的引用（残缺文件里的悬空引用）丢掉——读它会抛错，所指的东西也并不存在。"""
+    limit = doc.xref_length()
+    return [number for number in (int(match.group(1)) for match in _INDIRECT_REF_RE.finditer(source)) if 0 < number < limit]
+
+
+def _valid_xref(doc, number: int) -> int:
+    """在对象表范围内的对象号原样返回，越界的返回 0。"""
+    return number if 0 < number < doc.xref_length() else 0
+
+
+def _null_keys(doc, xref: int, keys) -> None:
+    """把对象上实际存在的这些键置 null（置 null 即删除）；没有的键不写。"""
+    present = set(doc.xref_get_keys(xref))
+    for key in keys:
+        if key in present:
+            doc.xref_set_key(xref, key, "null")
+
+
+def _ref_array(xrefs) -> str:
+    return "[" + " ".join(f"{xref} 0 R" for xref in xrefs) + "]"
+
+
 # ── 分片 ────────────────────────────────────────────────────────────────────────
 
 def split_shards(doc_bytes: bytes, max_mb: int, max_pages: int) -> list[bytes]:
@@ -271,7 +450,8 @@ def split_shards(doc_bytes: bytes, max_mb: int, max_pages: int) -> list[bytes]:
 
 
 def _split_doc(doc, max_mb: int, max_pages: int) -> list[tuple]:
-    """在已打开的 doc 上切分，返回 [(首页下标, 末页下标, 子 PDF 字节)]，下标 0-based 闭区间。"""
+    """在已打开的 doc 上切分，返回 [(首页下标, 末页下标, 子 PDF 字节)]，下标 0-based 闭区间。
+    每份都经 build_upload_pdf 重建。"""
     max_bytes = max(1, int(max_mb)) * 1024 * 1024
     max_pages = max(1, int(max_pages))
     total = len(doc)
@@ -282,22 +462,13 @@ def _split_doc(doc, max_mb: int, max_pages: int) -> list[tuple]:
         # 先按页数上限整份构建；超字节上限再按体积比例缩页数（留 5% 余量、至少减 1 页）直到装得下，
         # 只剩一页仍超限则照单发出（见 split_shards 说明）。子 PDF 体积只有构建后才知道。
         while True:
-            data = _build_sub_pdf(doc, start, start + take - 1)
+            data = build_upload_pdf(doc, [(start, start + take - 1)])
             if len(data) <= max_bytes or take == 1:
                 break
             take = max(1, min(take - 1, int(take * max_bytes / len(data) * 0.95)))
         shards.append((start, start + take - 1, data))
         start += take
     return shards
-
-
-def _build_sub_pdf(doc, first: int, last: int) -> bytes:
-    sub = pymupdf.open()
-    try:
-        sub.insert_pdf(doc, from_page=first, to_page=last)
-        return sub.tobytes()
-    finally:
-        sub.close()
 
 
 def _open_pdf(doc_bytes: bytes):
@@ -470,7 +641,7 @@ class OnlineOcrClient:
                                  "在线档位为 local（已回落本机），整段未向在线端点发送")
                 self._log_failures([entry], None)
                 return RecognizeResult([], [entry])
-            # 切分是同步 CPU 操作（insert_pdf + tobytes）。PyMuPDF 非线程安全，本服务全部 PyMuPDF
+            # 切分是同步 CPU 操作（insert_pdf + 注释处理 + tobytes）。PyMuPDF 非线程安全，本服务全部 PyMuPDF
             # 调用都在事件循环线程上（main.py 亦然），故不下放 executor。
             shards = _split_doc(doc, self.shard_max_mb, self.shard_max_pages)
         finally:

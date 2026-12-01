@@ -25,11 +25,17 @@ from online_ocr import OnlineOcrClient, RecognizeResult
 from test_online_ocr import (
     API_KEY,
     ENDPOINT,
+    FIELD_VALUES,
     REPEAT_LOOP,
+    UPLOAD_KEEPS,
+    UPLOAD_LEAKS,
     FakeEndpoint,
+    annotated_pdf,
+    assert_source_carries_every_sentinel,
     make_client,
     marker_pdf,
     multipart_parts,
+    object_hits,
     ok_from_upload,
     page_markers,
     page_response,
@@ -39,6 +45,7 @@ from test_online_ocr import (
     reply_page,
     spy_failures,
     wait_until,
+    widgets_by_page,
 )
 
 
@@ -438,9 +445,11 @@ class OnlineBranchTest(_OnlineTestCase):
 
     def test_upload_is_always_a_rebuilt_sub_pdf_without_document_metadata_or_embedded_files(self):
         # 原文件带作者 / 标题 / 关键词元数据和一个内嵌文件（PDF 里附带的表格）；待识别页恰好是全部页——main.py
-        # 这时把原字节直接交给客户端。上传的仍然只能是重建成的新 PDF：客户端分份时每份都 insert_pdf 重建
-        # （online_ocr._build_sub_pdf），这些东西不外发。这是一道回归闸：将来有人让客户端直接上传原字节，这条会红
-        # （把 _build_sub_pdf 临时改成返回 doc.tobytes()，红在「内嵌文件不随上传外发」）。在线识别只需要页
+        # 这时把原字节直接交给客户端。上传的仍然只能是重建成的新 PDF：客户端分份时每份都经
+        # online_ocr.build_upload_pdf 重建，文档元数据与文档级内嵌文件不随上传外发。这是一道回归闸：将来有人让
+        # 客户端直接上传原字节，这条会红（把 build_upload_pdf 临时改成返回 doc.tobytes()，红在「内嵌文件不随上传
+        # 外发」）。页面注释里页面上看不见的信息（批注文字、链接、页面附件、表单动作等）另由
+        # OnlineUploadContentTest 钉着
         sentinels = ("SENTINEL-AUTHOR", "SENTINEL-TITLE", "SENTINEL-KEYWORDS", "SENTINEL-ATTACHMENT", "SENTINEL-EMBEDDED")
         source = fitz.open()
         for index in range(3):
@@ -1541,6 +1550,137 @@ class OnlineBranchTest(_OnlineTestCase):
                     self.run_async(self.ocr(marker_pdf(2), engine=value))
                 self.assertEqual((raised.exception.status_code, raised.exception.detail), (400, "Invalid engine"))
         self.assertEqual(local.calls, [])
+
+
+class OnlineUploadContentTest(_OnlineTestCase):
+    """端点实际收到的上传字节（R-52）：三个上传点都只带页面上看得见的内容。源 PDF「什么都带」，哨兵表在 test_online_ocr。"""
+
+    def setUp(self):
+        self.enable_online()
+
+    def assert_upload_carries_only_visible_content(self, source: bytes, uploaded: bytes, pages: list, label: str) -> None:
+        """pages = 这一份上传里应有的文档页号（1-based）：不该外发的一个都不在；这些页上的表单字段原样在；
+        别的页上的表单字段不跟来；打开、取文字、渲染都不产生 MuPDF 告警。"""
+        for name, needle in UPLOAD_LEAKS.items():
+            self.assertNotIn(needle, uploaded, f"{label}：{name}")
+        self.assertEqual(object_hits(uploaded, UPLOAD_LEAKS), [], f"{label}：解压后逐对象查")
+        for number, value in enumerate(FIELD_VALUES, start=1):
+            if number in pages:
+                self.assertIn(value.encode(), uploaded, f"{label}：第 {number} 页的表单填写值要在")
+            else:
+                self.assertNotIn(value.encode(), uploaded, f"{label}：第 {number} 页不在这一份里，它的表单字段不得跟来")
+        if 1 in pages:
+            for name, needle in UPLOAD_KEEPS.items():
+                self.assertIn(needle, uploaded, f"{label}：{name}")
+        fitz.TOOLS.reset_mupdf_warnings()
+        with fitz.open(stream=uploaded, filetype="pdf") as doc:
+            self.assertEqual(len(doc), len(pages), label)
+            widgets = [(widget.field_name, widget.field_value) for page in doc for widget in page.widgets()]
+            for page in doc:
+                page.get_text()
+                page.get_pixmap(dpi=72)
+            self.assertEqual(fitz.TOOLS.mupdf_warnings(), "", label)
+        expected = [entry for number, entries in widgets_by_page(source).items() if number in pages for entry in entries]
+        self.assertEqual(widgets, expected, f"{label}：表单字段的（字段名，填写值）原样")
+
+    # ── 三个上传点各一条 ──────────────────────────────────────────────────────────
+
+    def test_whole_document_upload_carries_only_what_is_visible_on_the_pages(self):
+        # 上传点一：待识别页恰好是全部页——main 把原字节交给客户端，客户端分份时每份都重建（_split_doc）
+        source = annotated_pdf()
+        assert_source_carries_every_sentinel(self, source)
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3), "布置自证：三页全部在线")
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"])
+        self.assert_upload_carries_only_visible_content(source, multipart_parts(endpoint.requests[0])["file"][2], [1, 2, 3],
+                                                        "shard-0001-0003.pdf")
+
+    def test_partial_pages_upload_carries_only_what_is_visible_on_the_pages(self):
+        # 上传点二：待识别页只是部分页（第 3 页是文字层）——main._sub_pdf 先抽一份子 PDF，客户端分份时再重建一次
+        source = annotated_pdf(text_layer_pages=(3,))
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local):
+            body = self.run_async(self.ocr(source))
+        self.assertEqual([p["source"] for p in body["pages"]], ["ocr", "ocr", "text-layer"], "布置自证：第 3 页不进识别")
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf"])
+        self.assert_upload_carries_only_visible_content(source, multipart_parts(endpoint.requests[0])["file"][2], [1, 2],
+                                                        "shard-0001-0002.pdf")
+        # main._sub_pdf 的产物本身（第一轮交给客户端的那一份；复读页补救直接上传的也是它）
+        with fitz.open(stream=source, filetype="pdf") as doc:
+            first_sub = main._sub_pdf(doc, [1, 2])
+        self.assert_upload_carries_only_visible_content(source, first_sub, [1, 2], "main._sub_pdf(doc, [1, 2])")
+
+    def test_remediation_resend_uploads_only_what_is_visible_on_that_page(self):
+        # 上传点三：复读页补救。端点对第 1 页回 finish_reason=length → remediate_length_page 做版面识别重发——
+        # 那份单页子 PDF 是 main._sub_pdf 的产物，直接上传，不再经客户端重建
+        source = annotated_pdf()
+        endpoint = FakeEndpoint({
+            "shard-0001-0003.pdf": reply_json({"page_count": 3, "pages": [
+                {"index": 0, "text": PREFIX + REPEAT_LOOP * 3, "finish_reason": "length"},
+                {"index": 1, "text": "第二页", "finish_reason": "stop"},
+                {"index": 2, "text": "第三页", "finish_reason": "stop"}]}),
+            "page-0001.pdf": reply_page("整页重发结果", "stop"),
+        })
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(source))
+        self.assertEqual([p["text"] for p in body["pages"]], ["整页重发结果", "第二页", "第三页"], "布置自证：第 1 页经版面重发救回")
+        self.assertEqual(self.summary_counts(logs)["remediated"], "rich_layout:1")
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf", "page-0001.pdf"], "版面重发成功即止")
+        shard, resend = (multipart_parts(request)["file"][2] for request in endpoint.requests)
+        self.assert_upload_carries_only_visible_content(source, shard, [1, 2, 3], "shard-0001-0003.pdf")
+        self.assert_upload_carries_only_visible_content(source, resend, [1], "page-0001.pdf")
+
+    # ── 处理失败就不上传 ─────────────────────────────────────────────────────────
+
+    def test_nothing_is_uploaded_when_the_annotation_treatment_fails(self):
+        # 处理过程中抛错：整本这条路在第一份发出去之前就抛（分份在发之前），整份文档落本机引擎
+        source = annotated_pdf()
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch.object(fitz.Document, "xref_set_key", side_effect=RuntimeError("改写对象失败")), \
+                patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="ERROR") as logs:
+            body = self.run_async(self.ocr(source))
+        self.assertEqual(endpoint.requests, [], "一个请求都不发")
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页OCR)/3")], "整份文档走现有本机路径")
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("RuntimeError", logs.output[0])
+
+    def test_a_remediation_upload_that_cannot_be_treated_is_never_sent(self):
+        # 复读页补救里处理那份单页子 PDF 失败：这一份不发给端点。异常在补救开始之前就上抛（它发生在给
+        # remediate_length_page 准备参数的时候，不在某一页的补救协程里），整份文档落本机引擎——与其它未预期异常同口径
+        source = annotated_pdf()
+        original = fitz.Document.xref_set_key
+
+        def broken_on_single_page_documents(doc, xref, key, value):
+            if doc.page_count == 1:  # 复读页补救的单页子 PDF；第一轮的那一份是三页，照常处理
+                raise RuntimeError("改写对象失败")
+            return original(doc, xref, key, value)
+
+        endpoint = FakeEndpoint({
+            "shard-0001-0003.pdf": reply_json({"page_count": 3, "pages": [
+                {"index": 0, "text": PREFIX + REPEAT_LOOP * 3, "finish_reason": "length"},
+                {"index": 1, "text": "第二页", "finish_reason": "stop"},
+                {"index": 2, "text": "第三页", "finish_reason": "stop"}]}),
+            "page-0001.pdf": reply_page("整页重发结果", "stop"),
+        })
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch.object(fitz.Document, "xref_set_key", broken_on_single_page_documents), \
+                patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="ERROR") as logs:
+            body = self.run_async(self.ocr(source))
+        self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"], "补救的那一份没有发出去")
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页OCR)/3")], "整份文档走现有本机路径")
+        self.assertEqual([p["text"] for p in body["pages"]], ["LOCAL-0", "LOCAL-1", "LOCAL-2"])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("RuntimeError", logs.output[0])
 
 
 class OnlineHttpWiringTest(_OnlineTestCase):

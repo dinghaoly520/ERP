@@ -1777,5 +1777,640 @@ class RemediateTest(unittest.TestCase):
                 self.assertNotIn("SENTINEL", "\n".join(logs.output))
 
 
+# ── 上传用子 PDF（R-52）─────────────────────────────────────────────────────────
+#
+# 上传到在线端点的每一份 PDF 都由 build_upload_pdf 重建：分份（_split_doc）、main.py 第一轮的子 PDF（_sub_pdf）、
+# 复读页补救的单页子 PDF（同一个 _sub_pdf，直接上传）三个上传点都只经它。下面这份「什么都带」的源 PDF 两处用：
+# 本模块直接调 build_upload_pdf 逐类看注释的去留；test_main 经整条 /ocr 看端点实际收到的字节。
+
+# 两处文件内容用不可压缩的随机串：MuPDF 存内嵌文件流时不可压缩的才原样存，压缩流里「原始字节查不到」说明不了什么
+ATTACHMENT_BYTES = b"SENTINEL-PAGE-ATTACHMENT-BYTES" + os.urandom(2600)
+ASSOCIATED_BYTES = b"SENTINEL-ASSOCIATED-FILE-BYTES" + os.urandom(600)
+# 整条不带的多媒体等类型（Subtype 名），源 PDF 第 1 页上各放一条。Cobalt 是 PDF 规范里没有的类型——不认识的类型默认不带
+DROPPED_SUBTYPES = (
+    "Popup", "Screen", "Sound", "Movie", "RichMedia", "3D",
+    "Projection", "Watermark", "PrinterMark", "TrapNet", "Cobalt",
+)
+# 第 1 页上留下可见笔迹的批注：(PyMuPDF 添加方法, Subtype 名, 参数)，顺序即页面上注释的顺序（表单字段排在它们前面）
+PAGE_MARKS = (
+    ("highlight_annot", "Highlight", (pymupdf.Rect(72, 80, 240, 100),)),
+    ("underline_annot", "Underline", (pymupdf.Rect(72, 106, 240, 120),)),
+    ("squiggly_annot", "Squiggly", (pymupdf.Rect(72, 126, 240, 140),)),
+    ("strikeout_annot", "StrikeOut", (pymupdf.Rect(72, 146, 240, 160),)),
+    ("caret_annot", "Caret", (pymupdf.Point(300, 171),)),
+    ("stamp_annot", "Stamp", (pymupdf.Rect(400, 160, 460, 210),)),
+    ("ink_annot", "Ink", ([[(72.0, 222.0), (120.0, 232.0), (160.0, 218.0)]],)),
+    ("line_annot", "Line", (pymupdf.Point(72, 250), pymupdf.Point(200, 270))),
+    ("rect_annot", "Square", (pymupdf.Rect(72, 280, 180, 340),)),
+    ("circle_annot", "Circle", (pymupdf.Rect(220, 280, 330, 340),)),
+    ("polygon_annot", "Polygon", ([pymupdf.Point(360, 340), pymupdf.Point(420, 350), pymupdf.Point(440, 300)],)),
+    ("polyline_annot", "PolyLine", ([pymupdf.Point(72, 370), pymupdf.Point(140, 390), pymupdf.Point(200, 360)],)),
+    ("redact_annot", "Redact", (pymupdf.Rect(72, 400, 300, 430),)),
+)
+MARKUP_SUBTYPES = tuple(subtype for _, subtype, _ in PAGE_MARKS) + ("FreeText",)
+# 三页各一个表单字段的填写值；三个字段同属一个上级字段 group
+FIELD_VALUES = ("FORM-VALUE-KEEP", "SIBLING-VALUE-PAGE-2", "SIBLING-VALUE-PAGE-3")
+# 页面上看不见、不该随任何一次上传外发的哨兵（名字 → 字节）。全用 ASCII：PDF 的文字串原样落盘，非 ASCII 会被转义，
+# 按原始字节就找不到
+UPLOAD_LEAKS = {
+    # 文档元数据与文档级内嵌文件
+    "doc-author": b"SENTINEL-DOC-AUTHOR",
+    "doc-title": b"SENTINEL-DOC-TITLE",
+    "doc-keywords": b"SENTINEL-DOC-KEYWORDS",
+    "doc-embedded-name": b"SENTINEL-DOC-EMBEDDED.xlsx",
+    "doc-embedded-bytes": b"SENTINEL-DOC-EMBEDDED-BYTES",
+    # 便签的正文与批注人：Acrobat 写法直接写在便签上，PyMuPDF 写法放在配套的 Popup 上
+    "note-text": b"SENTINEL-NOTE-TEXT",
+    "note-author": b"SENTINEL-NOTE-AUTHOR",
+    "popup-note-text": b"SENTINEL-NOTE-POPUP-TEXT",
+    "popup-note-author": b"SENTINEL-NOTE-POPUP-AUTHOR",
+    # 链接注释里的外链地址
+    "link-uri": b"SENTINEL-LINK-URI.example.invalid/secret",
+    # 挂在页面上的文件附件：文件名、文件内容、说明
+    "page-attachment-name": b"SENTINEL-PAGE-ATTACHMENT.bin",
+    "page-attachment-bytes": ATTACHMENT_BYTES,
+    "page-attachment-description": b"SENTINEL-PAGE-ATTACHMENT-DESCRIPTION",
+    # 留下来的那条高亮批注上另外挂的看不见的信息（批注文字、批注人见下面按类型的循环）
+    "highlight-subject": b"SENTINEL-HIGHLIGHT-SUBJECT",
+    "highlight-richtext": b"SENTINEL-HIGHLIGHT-RICHTEXT",
+    "highlight-popup-caption": b"SENTINEL-HIGHLIGHT-POPUP-CAPTION",
+    "highlight-modified": b"SENTINEL-HIGHLIGHT-M",
+    "highlight-tooltip": b"SENTINEL-HIGHLIGHT-TU",
+    "highlight-tm": b"SENTINEL-HIGHLIGHT-TM",
+    "highlight-created": b"SENTINEL-HIGHLIGHT-CREATIONDATE",
+    "highlight-moddate": b"SENTINEL-HIGHLIGHT-MODDATE",
+    "highlight-action": b"SENTINEL-HIGHLIGHT-ACTION",
+    "highlight-script": b"SENTINEL-HIGHLIGHT-SCRIPT",
+    # 对便签的一条回复（另一条高亮批注，带回复关系 /IRT）：重建时 PyMuPDF 就不带它，将来带了也不许带它的批注文字
+    "reply-comment": b"SENTINEL-REPLY-COMMENT",
+    "reply-author": b"SENTINEL-REPLY-AUTHOR",
+    # 留下来的自由文本上的批注人、悬浮说明、主题、时间
+    "freetext-author": b"SENTINEL-FREETEXT-AUTHOR",
+    "freetext-tooltip": b"SENTINEL-FREETEXT-TOOLTIP",
+    "freetext-subject": b"SENTINEL-FREETEXT-SUBJECT",
+    "freetext-modified": b"SENTINEL-FREETEXT-M",
+    "no-appearance-freetext-author": b"SENTINEL-FREETEXT-NOAP-AUTHOR",
+    "no-appearance-freetext-tooltip": b"SENTINEL-FREETEXT-NOAP-TOOLTIP",
+    # 隐藏起来的自由文本的正文：类型在白名单里，但它不显示
+    "hidden-freetext-text": b"SENTINEL-HIDDEN-FREETEXT-TEXT",
+    # 关联文件（/AF、/FS）：挂在留下来的高亮批注、自由文本与表单字段上
+    "associated-file-name": b"SENTINEL-ASSOCIATED-FILE.txt",
+    "associated-file-bytes": ASSOCIATED_BYTES,
+    # 表单字段（第 1 页）：悬浮说明 /TU、/Contents、富文本、动作、脚本、时间
+    "form-tooltip": b"SENTINEL-FORM-TOOLTIP",
+    "form-contents": b"SENTINEL-FORM-CONTENTS",
+    "form-richtext": b"SENTINEL-FORM-RICHTEXT",
+    "form-action": b"SENTINEL-FORM-ACTION",
+    "form-script": b"SENTINEL-FORM-SCRIPT",
+    "form-tm": b"SENTINEL-FORM-TM",
+    "form-modified": b"SENTINEL-FORM-M",
+    "form-created": b"SENTINEL-FORM-CREATIONDATE",
+    "form-moddate": b"SENTINEL-FORM-MODDATE",
+    # 上级字段上的悬浮说明与脚本
+    "parent-tooltip": b"SENTINEL-PARENT-TOOLTIP",
+    "parent-script": b"SENTINEL-PARENT-SCRIPT",
+    # 另外两页上兄弟字段的悬浮说明与脚本——那两页在上传里时也不带
+    "sibling-tooltip-2": b"SENTINEL-SIBLING-TOOLTIP-2",
+    "sibling-tooltip-3": b"SENTINEL-SIBLING-TOOLTIP-3",
+    "sibling-script-2": b"SENTINEL-SIBLING-SCRIPT-2",
+    "sibling-script-3": b"SENTINEL-SIBLING-SCRIPT-3",
+    # 多媒体注释里的脚本
+    "screen-script": b"SENTINEL-SCREEN-SCRIPT",
+}
+for _subtype in MARKUP_SUBTYPES[:-1]:  # 自由文本的正文是页面上的文字，另算
+    UPLOAD_LEAKS[f"{_subtype.lower()}-comment"] = f"SENTINEL-{_subtype.upper()}-COMMENT".encode()
+    UPLOAD_LEAKS[f"{_subtype.lower()}-author"] = f"SENTINEL-{_subtype.upper()}-AUTHOR".encode()
+for _subtype in DROPPED_SUBTYPES:
+    UPLOAD_LEAKS[f"{_subtype.lower()}-contents"] = f"RAW-{_subtype}-CONTENTS".encode()
+    UPLOAD_LEAKS[f"{_subtype.lower()}-author"] = f"RAW-{_subtype}-AUTHOR".encode()
+# 识别要用、第 1 页在上传里时必须留在上传里的东西：表单填写值、自由文本的文字（一条有外观流、一条没有）
+UPLOAD_KEEPS = {
+    "form-value": FIELD_VALUES[0].encode(),
+    "freetext-text": b"FREETEXT-KEEP",
+    "freetext-text-without-appearance": b"FREETEXT-NOAP-KEEP",
+}
+# 处理后第 1 页上应剩的注释（按顺序）：每种可见批注各一条、另放的两条没有外观流的自由文本（一条显示、一条隐藏），
+# 最后是表单字段（insert_pdf 把它追加在页上注释的末尾）。那条回复高亮不在此列——见 UPLOAD_LEAKS 里的 reply- 两项
+KEPT_SUBTYPES = list(MARKUP_SUBTYPES) + ["FreeText", "FreeText", "Widget"]
+# 看不见的信息所在的键——工作说明第 4、5 条各列的那一份，这里测试自己再列一遍（不引用实现里的常量），
+# 另加实测会随页带出来的关联文件 /AF、/FS
+MARKUP_HIDDEN_KEYS = {
+    "Contents", "T", "RC", "Popup", "IRT", "RT", "A", "AA", "Subj", "M", "TU", "TM",
+    "CreationDate", "ModDate", "CA", "AF", "FS",
+}
+FIELD_HIDDEN_KEYS = {"Contents", "RC", "A", "AA", "TU", "TM", "M", "CreationDate", "ModDate", "AF", "FS"}
+_INDIRECT_REF_RE = re.compile(r"(\d+)\s+\d+\s+R\b")
+
+
+def _javascript(sentinel: str) -> str:
+    """一段带哨兵的 JavaScript 动作字典的源码（触发时机 /F：字段值变化时）。"""
+    return f"<</F << /S /JavaScript /JS ({sentinel}) >> >>"
+
+
+def _set_keys(doc, xref: int, pairs) -> None:
+    for key, value in pairs:
+        doc.xref_set_key(xref, key, value)
+
+
+def _add_invisible_info(doc, made: dict, widgets: list) -> int:
+    """直接改对象：给留下来的表单字段、上级字段、高亮批注、自由文本挂上看不见的信息（含一个关联文件，
+    文件内容是哨兵）；给三个字段接上同一个上级字段。"""
+    leaf1, leaf2, leaf3 = widgets
+    highlight, free_text = made["Highlight"], made["FreeText"]
+    _set_keys(doc, leaf1, (
+        ("Contents", "(SENTINEL-FORM-CONTENTS)"), ("RC", "(SENTINEL-FORM-RICHTEXT)"),
+        ("A", "<</S /JavaScript /JS (SENTINEL-FORM-ACTION) >>"), ("AA", _javascript("SENTINEL-FORM-SCRIPT")),
+        ("TM", "(SENTINEL-FORM-TM)"), ("M", "(SENTINEL-FORM-M)"), ("CreationDate", "(SENTINEL-FORM-CREATIONDATE)"),
+        ("ModDate", "(SENTINEL-FORM-MODDATE)"),
+    ))
+    doc.xref_set_key(leaf2, "AA", _javascript("SENTINEL-SIBLING-SCRIPT-2"))
+    doc.xref_set_key(leaf3, "AA", "<</C << /S /JavaScript /JS (SENTINEL-SIBLING-SCRIPT-3) >> >>")  # 计算脚本：会进 AcroForm/CO
+    parent = doc.get_new_xref()
+    kids = " ".join(f"{xref} 0 R" for xref in widgets)
+    doc.update_object(parent, f"<< /T (group) /TU (SENTINEL-PARENT-TOOLTIP) /Kids [{kids}] >>")
+    doc.xref_set_key(parent, "AA", _javascript("SENTINEL-PARENT-SCRIPT"))
+    for xref in widgets:
+        doc.xref_set_key(xref, "Parent", f"{parent} 0 R")
+    doc.xref_set_key(doc.pdf_catalog(), "AcroForm", f"<< /Fields [{parent} 0 R] >>")
+    file_stream = doc.get_new_xref()
+    doc.update_object(file_stream, "<<>>")
+    doc.update_stream(file_stream, ASSOCIATED_BYTES)
+    file_spec = doc.get_new_xref()
+    doc.update_object(file_spec, "<< /Type /Filespec /F (SENTINEL-ASSOCIATED-FILE.txt) "
+                                 f"/UF (SENTINEL-ASSOCIATED-FILE.txt) /EF << /F {file_stream} 0 R >> >>")
+    _set_keys(doc, highlight, (
+        ("Subj", "(SENTINEL-HIGHLIGHT-SUBJECT)"), ("RC", "(SENTINEL-HIGHLIGHT-RICHTEXT)"),
+        ("CA", "(SENTINEL-HIGHLIGHT-POPUP-CAPTION)"), ("M", "(SENTINEL-HIGHLIGHT-M)"),
+        ("CreationDate", "(SENTINEL-HIGHLIGHT-CREATIONDATE)"), ("ModDate", "(SENTINEL-HIGHLIGHT-MODDATE)"),
+        ("TM", "(SENTINEL-HIGHLIGHT-TM)"), ("TU", "(SENTINEL-HIGHLIGHT-TU)"),
+        ("A", "<</S /JavaScript /JS (SENTINEL-HIGHLIGHT-ACTION) >>"), ("AA", _javascript("SENTINEL-HIGHLIGHT-SCRIPT")),
+        ("AF", f"[{file_spec} 0 R]"),
+    ))
+    doc.xref_set_key(leaf1, "AF", f"[{file_spec} 0 R]")
+    # 回复关系：/IRT 指向被回复的注释。带它的注释在重建时会被 PyMuPDF 丢掉（insert_pdf 的既有行为），所以不放在
+    # 上面那条要留下来的高亮上，另起一条
+    _set_keys(doc, made["Reply"], (("IRT", f"{made['Text']} 0 R"), ("RT", "/IR")))
+    _set_keys(doc, free_text, (
+        ("T", "(SENTINEL-FREETEXT-AUTHOR)"), ("TU", "(SENTINEL-FREETEXT-TOOLTIP)"),
+        ("Subj", "(SENTINEL-FREETEXT-SUBJECT)"), ("M", "(SENTINEL-FREETEXT-M)"), ("FS", f"{file_spec} 0 R"),
+    ))
+
+
+def _add_raw_annotations(doc, page_xref: int, annots: str, highlight: int) -> None:
+    """直接写对象往第 1 页上添注释：每种不带的类型各一条、一条 Acrobat 写法的便签、两条没有外观流的自由文本。"""
+    icon = doc.get_new_xref()  # 一个极简的外观流：没有外观流的注释会让 MuPDF 在加载页面时报错，测试输出就不再干净
+    doc.update_object(icon, "<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources << >> /Length 18 >>")
+    doc.update_stream(icon, b"0 0 1 RG 1 1 18 18 S")
+    extra = []
+    for subtype in DROPPED_SUBTYPES:
+        xref = doc.get_new_xref()
+        popup_parent = f"/Parent {highlight} 0 R " if subtype == "Popup" else ""
+        contents = f"/Contents (RAW-{subtype}-CONTENTS) /T (RAW-{subtype}-AUTHOR)"
+        doc.update_object(xref, f"<< /Type /Annot /Subtype /{subtype} /Rect [480 380 520 410] {popup_parent}"
+                                 f"/AP << /N {icon} 0 R >> {contents} >>")
+        if subtype == "Screen":
+            doc.xref_set_key(xref, "A", "<</S /JavaScript /JS (SENTINEL-SCREEN-SCRIPT) >>")
+        if subtype == "Popup":
+            doc.xref_set_key(highlight, "Popup", f"{xref} 0 R")
+        extra.append(xref)
+    # Acrobat 写法的便签：正文与批注人直接在便签上（高亮批注的 /IRT 指向它）
+    extra.append(doc.get_new_xref())
+    doc.update_object(extra[-1], "<< /Type /Annot /Subtype /Text /Rect [540 80 560 100] /F 4 /AP << /N "
+                                 f"{icon} 0 R >> /Contents (SENTINEL-NOTE-TEXT) /T (SENTINEL-NOTE-AUTHOR) >>")
+    # 两条没有外观流的自由文本：页面上显示的就是 /Contents 这段文字（阅读器现画）。一条显示，一条带隐藏标志
+    appearance = "/DA (/Helv 12 Tf 0 g)"
+    for flags, rest in (
+        (4, "/Contents (FREETEXT-NOAP-KEEP) /T (SENTINEL-FREETEXT-NOAP-AUTHOR) /TU (SENTINEL-FREETEXT-NOAP-TOOLTIP)"),
+        (2, "/Contents (SENTINEL-HIDDEN-FREETEXT-TEXT)"),
+    ):
+        extra.append(doc.get_new_xref())
+        doc.update_object(extra[-1], "<< /Type /Annot /Subtype /FreeText /Rect [72 347 400 372] "
+                                     f"/F {flags} {appearance} {rest} >>")
+    doc.xref_set_key(page_xref, "Annots", annots.rstrip("]") + " " + " ".join(f"{xref} 0 R" for xref in extra) + "]")
+
+
+def annotated_pdf(text_layer_pages=()) -> bytes:
+    """三页「什么都带」的源 PDF。第 1 页：一个带悬浮说明与脚本的表单字段、每种可见批注各一条（另带批注文字、批注人等）、
+    两条便签、两个链接、一个页面附件、每种不带的类型各一条；第 2、3 页各有一个与它同组的兄弟字段。
+    text_layer_pages（1-based）里的页写成长文字层（走快速路径，不进识别），其余页只有一行短标记。
+    文档另带元数据与一个内嵌文件。"""
+    doc = pymupdf.open()
+    doc.set_metadata({"author": "SENTINEL-DOC-AUTHOR", "title": "SENTINEL-DOC-TITLE",
+                      "keywords": "SENTINEL-DOC-KEYWORDS"})
+    doc.embfile_add("SENTINEL-DOC-EMBEDDED.xlsx", b"SENTINEL-DOC-EMBEDDED-BYTES")
+    for number in (1, 2, 3):
+        page = doc.new_page()
+        if number in text_layer_pages:
+            for line, y in enumerate((80, 100, 120)):  # 分 3 行注入——单行超页宽会截断
+                page.insert_text((72, y), f"LAYER-{number}-{line}-" + "x" * 40)
+        else:
+            page.insert_text((72, 96), f"MARK-{number - 1}")
+
+    # PyMuPDF 接口能添加的先添完：之后要直接改对象，改过之后已取出的 Page 对象失效
+    widgets = []
+    for number, page in enumerate(doc, start=1):
+        widget = pymupdf.Widget()
+        widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        widget.field_name = f"leaf{number}"
+        widget.field_value = FIELD_VALUES[number - 1]
+        widget.field_label = "SENTINEL-FORM-TOOLTIP" if number == 1 else f"SENTINEL-SIBLING-TOOLTIP-{number}"  # 落在 /TU
+        widget.rect = pymupdf.Rect(72, 560, 400, 590)
+        widget.text_fontsize = 14
+        page.add_widget(widget)
+        widgets.append([entry[0] for entry in page.annot_xrefs()
+                        if doc.xref_get_key(entry[0], "Subtype")[1] == "/Widget"][0])
+    first = doc[0]
+    made = {}
+    for method, subtype, args in PAGE_MARKS:
+        annot = getattr(first, f"add_{method}")(*args)
+        annot.set_info(content=f"SENTINEL-{subtype.upper()}-COMMENT", title=f"SENTINEL-{subtype.upper()}-AUTHOR")
+        annot.update()
+        made[subtype] = annot.xref
+    reply = first.add_highlight_annot(pymupdf.Rect(72, 102, 240, 112))  # 对便签的一条回复
+    reply.set_info(content="SENTINEL-REPLY-COMMENT", title="SENTINEL-REPLY-AUTHOR")
+    reply.update()
+    made["Reply"] = reply.xref
+    free_text = first.add_freetext_annot(pymupdf.Rect(72, 440, 400, 465), "FREETEXT-KEEP", fontsize=12)
+    free_text.update()
+    made["FreeText"] = free_text.xref
+    note = first.add_text_annot(pymupdf.Point(500, 90), "SENTINEL-NOTE-POPUP-TEXT")  # PyMuPDF 把正文放进配套的 Popup
+    note.set_info(title="SENTINEL-NOTE-POPUP-AUTHOR")
+    note.update()
+    made["Text"] = note.xref
+    first.insert_link({"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(72, 50, 200, 62),
+                       "uri": "https://SENTINEL-LINK-URI.example.invalid/secret"})
+    first.insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 64, 200, 76), "page": 1})
+    first.add_file_annot(pymupdf.Point(300, 520), ATTACHMENT_BYTES, filename="SENTINEL-PAGE-ATTACHMENT.bin",
+                         ufilename="SENTINEL-PAGE-ATTACHMENT.bin", desc="SENTINEL-PAGE-ATTACHMENT-DESCRIPTION")
+    page_xref = first.xref
+    annots = doc.xref_get_key(page_xref, "Annots")[1]
+
+    _add_invisible_info(doc, made, widgets)
+    _add_raw_annotations(doc, page_xref, annots, made["Highlight"])
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def plain_rebuild(source: bytes, *ranges) -> bytes:
+    """处理之前的重建方式（insert_pdf 缺省参数 + 不回收的保存）——保真对照的基准。"""
+    doc = pymupdf.open(stream=source, filetype="pdf")
+    sub = pymupdf.open()
+    try:
+        for first, last in ranges:
+            sub.insert_pdf(doc, from_page=first, to_page=last)
+        return sub.tobytes()
+    finally:
+        sub.close()
+        doc.close()
+
+
+def indirect_refs(source: str) -> list:
+    """PDF 源码串里全部间接引用的对象号（"12 0 R" → 12）。"""
+    return [int(match.group(1)) for match in _INDIRECT_REF_RE.finditer(source)]
+
+
+def key_source(doc, xref: int, key: str):
+    """对象某个键的值的源码：间接引用给所指对象的源码；键不存在（null）返回 None。"""
+    kind, value = doc.xref_get_key(xref, key)
+    if kind == "xref":
+        return doc.xref_object(int(value.split()[0]), compressed=True)
+    return None if kind == "null" else value
+
+
+def live_keys(doc, xref: int) -> dict:
+    """对象上未置 null 的键：{键: 值的源码}（置 null 即删除）。"""
+    keys = {}
+    for key in doc.xref_get_keys(xref):
+        kind, value = doc.xref_get_key(xref, key)
+        if kind != "null":
+            keys[key] = value
+    return keys
+
+
+def upload_annotations(pdf_bytes: bytes) -> list:
+    """页面上挂着的注释：[(页下标, Subtype 名, {未置 null 的键: 值}, xref)]，按页序、页内按 /Annots 的顺序。
+    只读对象，不加载页面。"""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        entries = []
+        for index in range(doc.page_count):
+            for xref in indirect_refs(key_source(doc, doc.page_xref(index), "Annots") or ""):
+                keys = live_keys(doc, xref)
+                subtype = keys.get("Subtype", "")
+                entries.append((index, subtype[1:] if subtype.startswith("/") else subtype, keys, xref))
+        return entries
+    finally:
+        doc.close()
+
+
+def form_tree(pdf_bytes: bytes) -> dict:
+    """表单字段树上的全部节点：{xref: {未置 null 的键: 值}}——/AcroForm 字典本身（键记作 "acroform"）、/Fields 起沿 /Kids
+    走得到的节点、页面上保留的表单字段沿 /Parent 往上的上级字段。没有表单时为空。"""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        kind, value = doc.xref_get_key(doc.pdf_catalog(), "AcroForm")
+        if kind != "xref":
+            return {}
+        acroform = int(value.split()[0])
+        widget_parents = " ".join(keys["Parent"] for _, subtype, keys, _ in upload_annotations(pdf_bytes)
+                                  if subtype == "Widget" and "Parent" in keys)
+        pending = [acroform] + indirect_refs(key_source(doc, acroform, "Fields") or "") + indirect_refs(widget_parents)
+        nodes = {}
+        while pending:
+            xref = pending.pop()
+            if xref in nodes:
+                continue
+            nodes[xref] = live_keys(doc, xref)
+            pending += indirect_refs(key_source(doc, xref, "Kids") or "")
+            kind, value = doc.xref_get_key(xref, "Parent")
+            if kind == "xref":
+                pending.append(int(value.split()[0]))
+        nodes["acroform"] = nodes.pop(acroform)
+        return nodes
+    finally:
+        doc.close()
+
+
+def form_values(pdf_bytes: bytes) -> list:
+    """表单字段树上全部字段的填写值 /V——含没挂在任何页上的兄弟字段。"""
+    return sorted(keys["V"] for xref, keys in form_tree(pdf_bytes).items() if xref != "acroform" and "V" in keys)
+
+
+def annotation_rect(keys: dict, page) -> pymupdf.Rect:
+    """注释的 /Rect（PDF 坐标，原点在左下）换算成页面坐标（原点在左上）。"""
+    x0, y0, x1, y1 = (float(value) for value in keys["Rect"].strip("[]").split())
+    return pymupdf.Rect(x0, page.rect.height - y1, x1, page.rect.height - y0)
+
+
+def widgets_by_page(pdf_bytes: bytes) -> dict:
+    """{文档页号（1-based）: [(字段名, 填写值)]}。"""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        return {number: [(widget.field_name, widget.field_value) for widget in page.widgets()]
+                for number, page in enumerate(doc, start=1)}
+    finally:
+        doc.close()
+
+
+def object_hits(pdf_bytes: bytes, needles: dict) -> list:
+    """解压后逐对象查哨兵：对象字典的源码 + 流的解压内容，返回命中的名字。
+    原始字节里查不到不等于没有——流可能是压缩的。"""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        chunks = []
+        for xref in range(1, doc.xref_length()):
+            source = doc.xref_object(xref, compressed=False)
+            if source == "null":
+                continue
+            chunks.append(source)
+            if doc.xref_is_stream(xref):
+                chunks.append(doc.xref_stream(xref).decode("latin-1"))
+        blob = "\n".join(chunks).encode("latin-1")
+    finally:
+        doc.close()
+    return [name for name, needle in needles.items() if needle in blob]
+
+
+def assert_source_carries_every_sentinel(case: unittest.TestCase, source: bytes) -> None:
+    """布置自证：每个哨兵都确实在源 PDF 的原始字节里——否则「上传里没有」什么也证明不了。"""
+    for name, needle in UPLOAD_LEAKS.items():
+        case.assertIn(needle, source, f"源 PDF 里应当有不该外发的哨兵 {name}")
+    for name, needle in UPLOAD_KEEPS.items():
+        case.assertIn(needle, source, f"源 PDF 里应当有要保留的哨兵 {name}")
+
+
+class UploadSubPdfTest(unittest.TestCase):
+    """build_upload_pdf：上传用子 PDF 里注释的去留（R-52）。直接调它把类型矩阵铺全；端点实际收到什么，
+    test_main 经整条 /ocr 另有线上级用例。"""
+
+    def build(self, source: bytes, *ranges) -> bytes:
+        doc = pymupdf.open(stream=source, filetype="pdf")
+        try:
+            return online_ocr.build_upload_pdf(doc, ranges)
+        finally:
+            doc.close()
+
+    @staticmethod
+    def of_subtype(uploaded: bytes, subtype: str) -> list:
+        return [entry for entry in upload_annotations(uploaded) if entry[1] == subtype]
+
+    # ── 类型矩阵 ────────────────────────────────────────────────────────────────
+
+    def test_whitelisted_markup_types_are_kept_and_lose_invisible_keys(self):
+        upload = self.build(annotated_pdf(), (0, 0))
+        entries = upload_annotations(upload)
+        self.assertEqual([subtype for _, subtype, _, _ in entries], KEPT_SUBTYPES)
+        for _, subtype, keys, _ in entries:
+            if subtype == "Widget":
+                continue  # 表单字段另有一条用例
+            with self.subTest(subtype=subtype):
+                hidden = MARKUP_HIDDEN_KEYS & set(keys)
+                if "AP" not in keys:
+                    # 没有外观流的自由文本：页面上显示的就是 /Contents 这段文字，这一条用例允许它留下
+                    # （显示的留下、隐藏的不留，另有一条用例）
+                    self.assertEqual(subtype, "FreeText")
+                    self.assertLessEqual(hidden, {"Contents"}, sorted(hidden))
+                else:
+                    self.assertEqual(hidden, set(), sorted(hidden))
+                    self.assertIn("Rect", keys, "位置还在")
+
+    def test_non_whitelisted_types_are_dropped_entirely(self):
+        upload = self.build(annotated_pdf(), (0, 0))
+        kept = {subtype for _, subtype, _, _ in upload_annotations(upload)}
+        for subtype in DROPPED_SUBTYPES + ("Text", "FileAttachment", "Link"):
+            with self.subTest(subtype=subtype):
+                self.assertNotIn(subtype, kept)
+        self.assertEqual(len(upload_annotations(upload)), len(KEPT_SUBTYPES), "页面上只剩白名单里的那些")
+
+    def test_unlisted_subtype_is_dropped_by_default(self):
+        # 白名单里没有的类型默认不带：/Watermark（PDF 规范里有）、/Cobalt（规范里没有，MuPDF 也不认识）
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text((72, 96), "MARK-0")
+        xrefs = []
+        for left in (72, 200, 340):
+            annot = page.add_freetext_annot(pymupdf.Rect(left, 200, left + 100, 220), "TEXT")
+            annot.update()
+            xrefs.append(annot.xref)
+        doc.xref_set_key(xrefs[1], "Subtype", "/Watermark")
+        doc.xref_set_key(xrefs[2], "Subtype", "/Cobalt")
+        source = doc.tobytes()
+        doc.close()
+
+        upload = self.build(source, (0, 0))
+        self.assertEqual([subtype for _, subtype, _, _ in upload_annotations(upload)], ["FreeText"], "只剩没改过类型的那一条")
+
+    def test_links_are_not_carried(self):
+        upload = self.build(annotated_pdf(), (0, 0))
+        self.assertNotIn("Link", {subtype for _, subtype, _, _ in upload_annotations(upload)})
+        self.assertNotIn(UPLOAD_LEAKS["link-uri"], upload, "外链地址")
+        self.assertEqual(object_hits(upload, {"link-uri": UPLOAD_LEAKS["link-uri"]}), [])
+        with pymupdf.open(stream=upload, filetype="pdf") as doc:
+            self.assertEqual(doc[0].get_links(), [])
+
+    def test_reply_annotations_never_carry_their_comment(self):
+        # 带回复关系（/IRT）的批注现在重建时就不被 insert_pdf 带过来（PyMuPDF 的既有行为，页面上会少这一条——
+        # 处理之前就是这样）；万一将来带过来了，批注文字、批注人与回复关系也得去掉
+        upload = self.build(annotated_pdf(), (0, 0))
+        self.assertNotIn(UPLOAD_LEAKS["reply-comment"], upload)
+        self.assertNotIn(UPLOAD_LEAKS["reply-author"], upload)
+        for _, _, keys, _ in upload_annotations(upload):
+            self.assertFalse({"IRT", "RT"} & set(keys), sorted(keys))
+
+    def test_pages_are_appended_without_links(self):
+        # 链接有两道闸：insert_pdf(links=0) 不带；白名单那一道也会把 /Link 当不在名单里的类型丢掉——所以去掉
+        # links=0 时「链接哨兵不在上传里」那条用例并不会红。这一条钉住 links=0 本身
+        calls = []
+        original = pymupdf.Document.insert_pdf
+
+        def spy(doc, docsrc, *args, **kwargs):
+            calls.append(kwargs)
+            return original(doc, docsrc, *args, **kwargs)
+
+        with patch.object(pymupdf.Document, "insert_pdf", spy):
+            self.build(annotated_pdf(), (0, 0), (2, 2))
+        self.assertEqual([(call["from_page"], call["to_page"], call.get("links")) for call in calls],
+                         [(0, 0, 0), (2, 2, 0)])
+
+    # ── 表单字段 ────────────────────────────────────────────────────────────────
+
+    def test_widget_keeps_name_value_and_appearance_but_loses_actions_and_tooltips(self):
+        upload = self.build(annotated_pdf(), (0, 0))
+        widget = self.of_subtype(upload, "Widget")
+        self.assertEqual(len(widget), 1)
+        keys, xref = widget[0][2], widget[0][3]
+        self.assertEqual((keys["T"], keys["V"]), ("leaf1", "FORM-VALUE-KEEP"))
+        self.assertIn("AP", keys, "外观还在")
+        self.assertIn("Rect", keys, "位置还在")
+        self.assertEqual(FIELD_HIDDEN_KEYS & set(keys), set(), sorted(FIELD_HIDDEN_KEYS & set(keys)))
+        # 上级字段跟着留下（字段名靠它拼出来），它上面的悬浮说明与脚本同样去掉；表单字典的 /Fields 只有它
+        tree = form_tree(upload)
+        parent = int(keys["Parent"].split()[0])
+        self.assertEqual(tree[parent]["T"], "group")
+        self.assertEqual(FIELD_HIDDEN_KEYS & set(tree[parent]), set())
+        self.assertEqual(tree[parent]["Kids"], f"[{xref} 0 R]")
+        self.assertEqual(tree["acroform"]["Fields"], f"[{parent} 0 R]")
+
+    def test_fields_of_pages_outside_the_upload_are_not_carried(self):
+        # 追加第 1 页时 PyMuPDF 把它的上级字段连同全部 /Kids（第 2、3 页的兄弟字段）一起带进来
+        upload = self.build(annotated_pdf(), (0, 0))
+        self.assertEqual(form_values(upload), ["FORM-VALUE-KEEP"])
+        self.assertEqual(object_hits(upload, {"sibling-value": b"SIBLING-VALUE-"}), [], "没被追加的页上的字段值")
+
+        upload = self.build(annotated_pdf(), (0, 0), (2, 2))  # 两段：第 1、3 页
+        self.assertEqual(form_values(upload), ["FORM-VALUE-KEEP", "SIBLING-VALUE-PAGE-3"])
+        self.assertNotIn(b"SIBLING-VALUE-PAGE-2", upload, "两段之间的第 2 页不在上传里")
+
+    def test_form_dictionary_only_references_fields_that_are_still_on_the_pages(self):
+        # 表单字典与字段树里的引用（/Fields、/CO、/Kids、/Parent）都落在保留下来的节点上，不指向别的对象
+        for ranges in (((0, 0),), ((0, 2),)):
+            with self.subTest(ranges=ranges):
+                upload = self.build(annotated_pdf(), *ranges)
+                tree = form_tree(upload)
+                nodes = {xref for xref in tree if xref != "acroform"}
+                on_page = upload_annotations(upload)
+                widgets = {xref for _, subtype, _, xref in on_page if subtype == "Widget"}
+                parents = {int(keys["Parent"].split()[0]) for _, subtype, keys, _ in on_page if subtype == "Widget"}
+                self.assertEqual(nodes, widgets | parents, "树上的节点 = 页上的字段 + 它们的上级字段，不多不少")
+                for xref in parents:
+                    self.assertTrue(set(indirect_refs(tree[xref]["Kids"])) <= widgets, (xref, tree[xref]["Kids"]))
+                for xref, keys in tree.items():
+                    for key in ("Fields", "CO", "Kids", "Parent"):
+                        self.assertTrue(set(indirect_refs(keys.get(key, ""))) <= nodes, (xref, key, keys.get(key)))
+
+    # ── 没有外观流的自由文本 ──────────────────────────────────────────────────────
+
+    def test_freetext_keeps_its_displayed_text_only_when_that_text_is_what_the_page_shows(self):
+        upload = self.build(annotated_pdf(), (0, 0))
+        shown, hidden = self.of_subtype(upload, "FreeText")[-2:]  # 源 PDF 最后放的两条：一条显示、一条带隐藏标志
+        self.assertEqual((shown[2]["F"], shown[2]["Contents"]), ("4", "FREETEXT-NOAP-KEEP"), "显示的那条：正文留下")
+        self.assertEqual((MARKUP_HIDDEN_KEYS - {"Contents"}) & set(shown[2]), set(), "批注人与悬浮说明照样去掉")
+        self.assertEqual((hidden[2]["F"], "Contents" in hidden[2]), ("2", False), "隐藏的那条：正文不带")
+
+    # ── 假修防线、保真 ──────────────────────────────────────────────────────────
+
+    def test_deleted_annotations_leave_no_bytes_behind(self):
+        # 假修防线：注释从页面上摘掉了，它的正文与附件字节却还留在文件里（保存时不回收无主对象）——按原始字节查
+        source = annotated_pdf()
+        assert_source_carries_every_sentinel(self, source)
+        upload = self.build(source, (0, 2))
+        for name, needle in UPLOAD_LEAKS.items():
+            self.assertNotIn(needle, upload, name)
+        self.assertEqual(object_hits(upload, UPLOAD_LEAKS), [])
+        for name, needle in UPLOAD_KEEPS.items():
+            self.assertIn(needle, upload, name)
+
+    def test_pages_read_and_look_the_same_as_a_plain_rebuild(self):
+        # 识别保真：与不处理、直接重建的结果比——页数、文字层、字段名与填写值不变；整页逐像素比，不同的只有
+        # 被删掉的注释原来占的那几块位置
+        source = annotated_pdf(text_layer_pages=(3,))
+        reference = plain_rebuild(source, (0, 2))
+        upload = self.build(source, (0, 2))
+        self.assertEqual(page_markers(upload), page_markers(reference))
+        self.assertEqual(widgets_by_page(upload), widgets_by_page(reference))
+        kept = {subtype for _, subtype, _, _ in upload_annotations(upload)}
+        dropped = [(index, keys) for index, subtype, keys, _ in upload_annotations(reference) if subtype not in kept]
+        self.assertTrue(dropped, "布置自证：对照里有被删掉的注释")
+        before_doc, after_doc = pymupdf.open(stream=reference, filetype="pdf"), pymupdf.open(stream=upload, filetype="pdf")
+        with before_doc as before, after_doc as after:
+            self.assertEqual(len(after), len(before))
+            for index in range(len(after)):
+                page = before[index]
+                # 被删注释的位置；四周留 1 点余量给边框的抗锯齿
+                removed = [annotation_rect(keys, page) + (-1, -1, 1, 1)
+                           for dropped_index, keys in dropped if dropped_index == index]
+                old, new = before[index].get_pixmap(dpi=72), after[index].get_pixmap(dpi=72)
+                self.assertEqual((new.width, new.height, new.n), (old.width, old.height, old.n))
+                width, colours = new.width, new.n
+                old_pixels, new_pixels = old.samples, new.samples  # .samples 每次取都整幅复制一遍，取一次存下来
+                for y in range(new.height):
+                    row = slice(y * width * colours, (y + 1) * width * colours)
+                    if old_pixels[row] == new_pixels[row]:
+                        continue
+                    for x in range(width):
+                        pixel = slice(x * colours, (x + 1) * colours)
+                        if old_pixels[row][pixel] != new_pixels[row][pixel]:
+                            point = pymupdf.Point(x + 0.5, y + 0.5)
+                            self.assertTrue(any(rect.contains(point) for rect in removed),
+                                            f"第 {index + 1} 页 ({x}, {y}) 这一像素变了，而它不在任何被删注释的位置上")
+
+    def test_processed_sub_pdf_opens_reads_and_renders_without_mupdf_warnings(self):
+        upload = self.build(annotated_pdf(), (0, 2))
+        pymupdf.TOOLS.reset_mupdf_warnings()
+        with pymupdf.open(stream=upload, filetype="pdf") as doc:
+            for page in doc:
+                page.get_text()
+                page.get_pixmap(dpi=72)
+                list(page.widgets())
+                list(page.annots())
+            self.assertEqual(pymupdf.TOOLS.mupdf_warnings(), "")
+
+    def test_pages_without_annotations_are_left_as_they_are(self):
+        upload = self.build(marker_pdf(3), (0, 2))
+        self.assertEqual(upload_annotations(upload), [])
+        self.assertEqual(form_tree(upload), {})
+        self.assertEqual(page_markers(upload), ["MARK-0", "MARK-1", "MARK-2"])
+
+    def test_building_twice_from_an_already_built_sub_pdf_changes_nothing(self):
+        # main.py 先抽一份子 PDF、客户端再对它分份重建：同一份内容过两遍处理，结果不变
+        def shape(data):
+            return ([(index, subtype, sorted(keys)) for index, subtype, keys, _ in upload_annotations(data)],
+                    form_values(data), widgets_by_page(data), page_markers(data))
+
+        first = self.build(annotated_pdf(text_layer_pages=(3,)), (0, 1))
+        second = self.build(first, (0, 1))
+        self.assertEqual(shape(second), shape(first))
+        self.assertEqual(object_hits(second, UPLOAD_LEAKS), [])
+
+    # ── 处理失败 ────────────────────────────────────────────────────────────────
+
+    def test_failure_during_the_treatment_raises_instead_of_returning_bytes(self):
+        # 处理过程中任何一步抛错都原样上抛：未处理的内容不得发出去（上层把整份文档交本机引擎）
+        source = annotated_pdf()
+        with patch.object(pymupdf.Document, "xref_set_key", side_effect=RuntimeError("改写对象失败")):
+            with self.assertRaises(RuntimeError):
+                self.build(source, (0, 0))
+
 if __name__ == "__main__":
     unittest.main()
