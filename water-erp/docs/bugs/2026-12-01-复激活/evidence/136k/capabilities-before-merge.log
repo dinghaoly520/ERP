@@ -1,0 +1,4 @@
+【直连 :4001 的真实返回】
+ 已绑定账号 capabilities: 200 {"provider":"scca","kind":"ca","allowedEnvelopeVersions":["dual-v2","dual-v3"],"hasFingerprint":"string"}
+ 未绑定账号 capabilities: 200 {"provider":"none","activeBinding":null,"allowedEnvelopeVersions":["dual-v2"]}
+ 平台加密证书: 200 {"adminCertId":"cmvhgq5wj0005uudrpv0jonff","hasPublicKey":"string"}
