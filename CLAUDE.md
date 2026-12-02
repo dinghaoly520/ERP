@@ -20,7 +20,7 @@ Run workspace commands from `water-erp/`.
 |-----|-----------|------|------|-------------|
 | **API** | `apps/api` | NestJS 11 + Prisma | 4001 | REST API backend; Swagger at `/api/docs` |
 | **信息门户** | `apps/public-portal` | Next.js 16 App Router | 3002 | Public landing page, announcements, policies, login entry for all roles |
-| **供应商门户** | `apps/supplier-portal-next` | Next.js 16 App Router | 3004 | Supplier self-service — registration 2.0（六部分向导）, bidding（dual-v2 双信封）, U盾管理, qualifications, profile |
+| **供应商门户** | `apps/supplier-portal-next` | Next.js 16 App Router | 3004 | Supplier self-service — registration 2.0（六部分向导）, bidding（dual-v2 双信封）, 证书与U盾, qualifications, profile |
 | **采购管理工作台** | `apps/web` | Next.js 16 App Router | 3005 | Admin/internal staff — announcements, supplier management, expert admin |
 | **专家门户** | `apps/expert-portal` | Next.js 16 App Router | 3006 | Bid expert workstation — project review, identity verification, scoring, reports |
 | **开评标管理端** | `apps/bid-portal` | Next.js 16 App Router | 3007 | **开标+评标全过程执行终端（现场）**：开标任务板 + 开标大厅（组建会话/解密/唱标/异议/监督视图）+ 评标管理（启动评标/评分矩阵/生成结果/异议裁决/澄清答疑）+ 评标签字包（打印·手写签字·回传登记）+ 评标回流包。评标前准备与评标后归档归 :3005 |
@@ -386,7 +386,7 @@ REDIS_URL=redis://localhost:6380   # BullMQ + ioredis；API 与 ai-bid worker �
 OCR_SERVICE_URL=http://localhost:8110  # OCR 微服务（services/ocr，dev 链 :8110，本机 .env 已显式设置），local-ai/OcrService 消费（后端内部依赖，浏览器零直连，无需域名）；生产分机部署（2026-10-26）：http://10.60.14.14:8100（生产 .env 设此项，B 机容器内 8100 口径）；代码缺省回落 localhost:8110（ocr.service.ts，2026-11-16 与 dev 链同口径；生产恒显式设置不受缺省影响）
 KMS_SECRET=...                     # 信封加密主密钥：见下方「投标文件密钥信封加密」；生产必填，空则抛错
 FIELD_ENC_SECRET=...               # 敏感字段国密加密主密钥（PII sm1: SM4-CBC+HMAC-SM3，等保+密评 2026-10；生产缺失/<32 拒绝启动；dev 回退固定钥；FIELD_ENC_SECRET_OLD 轮转旧钥）
-# BID_DUAL_ENVELOPE（已废弃 2026-10-14：旧轨投递整体封死，flag 不再提供退回语义，env 无此行）；CA_SUPPLIER_V3_ENABLED（已转正 2026-11-05：默认开含 dual-v3，仅显式 false 应急收窄，env 无此行）
+# BID_DUAL_ENVELOPE（已废弃 2026-10-14：旧轨投递整体封死，flag 不再提供退回语义，env 无此行）；CA_SUPPLIER_V3_ENABLED（已删除 2026-12-02：开关与 v3Enabled() 一并移除，env 若残留此行不起作用）
 UPLOAD_SERVER_SEAL=true            # 通用上传服务端密封（2026-10-12）：qualification/profile/general/contract_document/framework_document/performance_report 类目 AES-GCM 密文落 MinIO、DEK 经 KMS 包裹挂 FileAsset.sealedKey；false=应急明文回退；存量补封/密钥轮转见 scripts/seal-existing-uploads.ts 与 docs/crypto-key-rotation-runbook.md
 TRUSTED_CA_DIR=...                 # X.509 链校验信任锚目录（PEM/DER；空=跳过链闸，mock 兼容期默认空；真 CA 根证书落此即启用，apps/api/src/common/crypto/x509/）
 CERT_CHAIN_ENFORCE=true            # 链闸失败语义：默认拒绝；false=告警放行（灰度）
@@ -483,7 +483,7 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 - **.data/supervision/ 必须纳入备份**：监督推送平台签名私钥（A-153），与 ADMIN_KEYSTORE_DIR 同级；缺省 `SUPERVISION_KEYSTORE_DIR`。
 - **供应商门户须 https（或 localhost）**：`@water-erp/ukey`/WebCrypto（crypto.subtle）要求 secure context，局域网 http 直连会挂。
 - **clean-legacy-plaintext --execute 前**：先 dry-run 审阅清单；旧轨服务端密封资产的回看下载已支持 sealedPath 流式解密（streamFile，2026-08-21），执行后供应商回看/staff/专家下载不受影响。
-- **BID_DUAL_ENVELOPE 应急语义已废弃**（2026-10-14 用户裁定，2026-11-05 CLAUDE.md 落注）：旧轨（KMS 信封/clientDeks）投递通道整体封死（`LEGACY_TRACK_CLOSED`），flag 仅余 dual-v2/v3 内部分派作用且 env 已无此行。dual-v3 灰度开关 `CA_SUPPLIER_V3_ENABLED` 同日转正：默认开（未设即含 dual-v3），仅显式 `false` 可应急收窄回 dual-v2。
+- **BID_DUAL_ENVELOPE 应急语义已废弃**（2026-10-14 用户裁定，2026-11-05 CLAUDE.md 落注）：旧轨（KMS 信封/clientDeks）投递通道整体封死（`LEGACY_TRACK_CLOSED`），flag 仅余 dual-v2/v3 内部分派作用且 env 已无此行。dual-v3 灰度开关 `CA_SUPPLIER_V3_ENABLED` 2026-11-05 转正后已于 **2026-12-02 删除**（本地票 136k）：全后端只有能力接口一处读它、服务端投递入口从不看——设 false 只会让提交页全员不可投，直接调接口仍可交。能力接口的 `allowedEnvelopeVersions` 是给旧门户读的兼容字段，**恒列两种**（回答「平台收哪些方式」，与绑定无关——2026-12-02 之前的提交页拿它当第一道闸、不含新版就说「平台没开放」，回空会让先于门户上线的接口在旧页面上照旧误报）；**新代码勿再读它判能不能投，能不能投看 `activeBinding`**；要紧急停止投递应做在服务端投递入口（`submitBid` 对 `dual-v2` 仍放行是待办 `136m`，不是有意设计；读端的解密能力保留）。供应商提交页就绪判定＝已绑定 CA 证书 → 供应商身份 → 平台加密证书（`apps/supplier-portal-next/src/lib/submit-readiness.ts`，四种不能投各配文案；绑定判据唯一入口 `lib/ca-binding.ts`，绑定向导/证书页/补传卡/提交页共用）；验签失败的提示统一取自 `apps/api/src/ca/verification-failure-copy.ts`（八个出口共用一张「码→话」表，别再拼失败码；「证书不一致」按场景说——投递等六个出口指账号绑定的证书、绑定指本次提交的签名证书、证书登录指登录时选定的证书）。
 - **管理方密钥轮转**：`POST /api/bid/admin-cert/generate` 置旧证 inactive；历史信封按 `envelope.adminCertId` 定位旧私钥（keystore 目录每证一文件，保留至其覆盖提交全部归档）。
 - **供应商证书有效期与验签口径（2026-09-17）**：`SupplierCert.notBefore/expiresAt`（null=长期——mock 存量介质/旧中间件实例证书）；mock 新证书发行即带 60 天有效期（D1v2 用户裁定）。时点闸门=绑定（`BIND_CERT_EXPIRED`）与投递/补传验签（`CERT_EXPIRED`，`findActiveUnexpiredCert`），**历史签名复验不因嗣后过期/撤销失效**——复验走签时快照（`receiptSignature`/`confirmSignature` 增 `certSn/certPublicKey`，存量无快照回退 `Supplier.sm2PublicKey` 旧列，旧列已 @deprecated 仅回填+回退读）。回执/开标确认验签公钥已统一 ACTIVE SupplierCert（`findActiveCertForSigning`，不再读旧列——revoke 不清旧列的抵赖窗口就此关闭）。A-13 到期提醒=Scheduler `scanSupplierCertExpiry`（每日 08:15，30/7 天两档+过期补发，`expiryNotifyStage` 0/1/2 幂等）。运行中的 :17999 mock 中间件实例须重启后才会对**新生成**证书带有效期（存量盾文件向后兼容=长期）。
 
