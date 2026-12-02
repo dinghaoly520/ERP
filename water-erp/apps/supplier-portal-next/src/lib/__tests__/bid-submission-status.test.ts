@@ -62,13 +62,25 @@ test('页面接线：已撤回且还能投递时，标题卡与「标书信息�
   // 「还能投递」是条件的一部分：已截止、不可投时「直接重新提交」做不到，页面上另有不可投标的提示
   const banner = '{canSubmit && existingSubmission?.status === "withdrawn" && ('
     + ' <BAlert type="info" className="mt-5" title={WITHDRAWN_BID_HINT} /> )}';
-  const at = flat.indexOf(banner);
-  assert.ok(at > 0, `提示条按代码行断言：${banner}`);
-  const hero = flat.indexOf('<SpPageHero title={project.name} />');
-  const card = flat.indexOf('<div className="neu-card detail-card">');
-  assert.ok(hero > 0 && at > hero && card > at, '位置：标题卡之后、「标书信息」卡片之前');
+  // 三者紧挨着：提示条是标题卡与卡片之间独立的一块，不嵌在别的容器里——
+  // 套一层隐藏的容器，按行看还在，实际上不显示
+  assert.ok(
+    flat.includes('<SpPageHero title={project.name} /> ' + banner + ' <div className="neu-card detail-card">'),
+    `标题卡、提示条、「标书信息」卡片三者紧挨着，提示条不嵌在别的容器里：${banner}`,
+  );
   // 说明全页只渲染这一处：引入一行、渲染一行（别处再渲染一份就是第三处）
   assert.equal((submitCode.match(/WITHDRAWN_BID_HINT/g) ?? []).length, 2, '说明只引入一次、渲染一次');
+  // 这句话的字面文字不写进页面，只从常量取——否则页面上那份不受上一条整句断言约束
+  assert.ok(!submitCode.includes('标书已撤回'), '说明的字面文字不写进页面');
+});
+
+test('提示条组件：只传短标题也要出文字——短标题的渲染只看有没有传，不看有没有子节点', () => {
+  // 已撤回的说明只传了短标题。渲染条件要是添上「有子节点」，这句话就不显示了，
+  // 而页面上带子节点的提示条照常，看不出毛病
+  assert.ok(
+    submitCode.includes('{title !== undefined && <span className="b-alert-title">{title}</span>}'),
+    '短标题的渲染条件按代码行断言',
+  );
 });
 
 /** 操作栏里「保存草稿」按钮那一整段（缩进不受影响，内容与顺序按代码行断言） */
@@ -89,6 +101,15 @@ test('页面接线：已撤回时操作栏不出「保存草稿」；其余状�
   // 「保存草稿」全页只有这一个入口：函数定义一次、按钮引用一次。别处不再抄一个不受判定约束的
   //（箭头写法、键盘快捷键都算），也不在注释里留一份旧代码
   assert.equal((submitCode.match(/\bsaveDraft\b/g) ?? []).length, 2, 'saveDraft 只出现在定义和按钮引用两处');
+  // 保存草稿的接口全页只有一个调用点，在 saveDraft 里——别处直接调就绕开了按钮上的判定
+  assert.equal((submitCode.match(/supplierApi\.saveBidDraft\(/g) ?? []).length, 1, '保存草稿的接口只有一个调用点');
+});
+
+test('页面接线：「正式提交标书」的禁用条件只有 U 盾环境一项——提示叫已撤回的人直接重新提交，按钮不能对他们另加禁用', () => {
+  assert.ok(
+    flat.includes('disabled={!sccaCtx} onClick={() => setSubmitDialogVisible(true)}'),
+    '提交按钮的禁用条件与点击处理按代码行断言',
+  );
 });
 
 test('页面接线：已撤回的行操作栏照常出（里面有「正式提交标书」）——只排除已提交', () => {
