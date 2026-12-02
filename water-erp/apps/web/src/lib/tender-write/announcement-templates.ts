@@ -102,7 +102,9 @@ export const INVITED_OR_INTERNAL_BIDDING_ANNOUNCEMENT_FIELDS: AnnouncementFieldC
   {
     key: "maxPriceNumeric",
     label: "最高限价（小写）",
-    placeholder: "例如 350000",
+    // 2026-12-02 用户裁定：支持填文字（如「详见采购文件」）——填文字时公告不再套
+    // 「人民币…整（¥…）（含税价）」句式，整句直显「最高限价：原文」
+    placeholder: "数字或文字，如 350000、详见采购文件",
     autoFill: "maxPrice",
   },
   {
@@ -255,7 +257,8 @@ export const SINGLE_SOURCE_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
   {
     key: "maxPriceNumeric",
     label: "预算金额（小写）",
-    placeholder: "例如 680000",
+    // 同采购公告（2026-12-02）：支持填文字，文字时整句直显「拟采购货物预算金额：原文」
+    placeholder: "数字或文字，如 680000、详见采购文件",
     autoFill: "maxPrice",
   },
   {
@@ -387,7 +390,8 @@ export const WINNING_BID_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
   {
     key: "maxPrice",
     label: "最高限价（小写）",
-    placeholder: "例如 350000",
+    // 同采购公告（2026-12-02）：支持填文字，文字时整句直显「最高限价原文」
+    placeholder: "数字或文字，如 350000、详见采购文件",
     autoFill: "maxPrice",
   },
   {
@@ -702,11 +706,25 @@ export function applyAutoFill(
 }
 
 /**
+ * 金额文字模式判定（2026-12-02 用户裁定）：公告金额字段支持填文字（如「详见采购文件」「面议」）。
+ * 纯数字（整数/小数）走「人民币大写（¥小写）（含税价）」句式不变；含任何非数字字符即文字模式，
+ * 预览/导出整句直显原文（「最高限价：原文」），不再生成大写。预览组件与后端导出计划
+ * （tender-write.template.ts isTextAmount）双端同口径，勿单边改判定。
+ */
+export function isTextAmount(v?: string | null): boolean {
+  const t = (v ?? '').trim();
+  return t !== '' && !/^\d+(\.\d+)?$/.test(t);
+}
+
+/**
  * Convert numeric amount to Chinese uppercase (e.g. 1111.00 → 壹仟壹佰壹拾壹元)
  * - 小数点后全零则忽略，不读角分
  * - 不加"整"
+ * - 仅纯数字串换算（2026-12-02）：「132万」类文字此前 parseFloat=132 会生成假大写
+ *   （壹佰叁拾贰元）——文字金额走 isTextAmount 整句直显，此处返回空串
  */
 export function numberToChineseAmount(numStr: string): string {
+  if (!/^\s*\d+(\.\d+)?\s*$/.test(numStr ?? '')) return "";
   const amount = parseFloat(numStr);
   if (isNaN(amount) || amount < 0) return "";
   if (amount === 0) return "零元";
