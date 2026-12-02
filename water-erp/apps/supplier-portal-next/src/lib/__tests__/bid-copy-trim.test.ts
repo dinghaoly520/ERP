@@ -4,11 +4,17 @@
  * （`docs/bugs/2026-12-01-复激活/evidence/136a/README.md` 第七节）。
  * 有分支的那一条（提交前检查未通过的提示）抽成纯函数按行为测；其余是写死的句子——页面带路由和接口，
  * 跑不了行为测试，用「读源码、按代码行断言」守着：新说法在、接在哪一处也对，旧的解释性分句不在。
+ * 2026-12-02 评审后补：句子「长什么样」与「挂在哪、紧挨着谁」一起钉——只钉句子的话，挪了位置、
+ * 换了挂载条件用例都不会红；检查表与两张名单分处三地，另有一条互相对账的用例。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { preflightFailTitle } from '../submit-preflight-copy';
+
+const SUBMIT_PAGE = '../../app/(main)/bids/[id]/submit/page.tsx';
+const DETAIL_PAGE = '../../app/(main)/bids/[id]/page.tsx';
+const QUOTE_PAGE = '../../app/(main)/bids/[id]/round-quote/page.tsx';
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 /** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一句旧说法不算数 */
@@ -19,12 +25,37 @@ const stripComments = (src: string) => src
 /** 连续空白并成一个空格——断言不受缩进影响 */
 const flatOf = (src: string) => stripComments(src).replace(/\s+/g, ' ');
 
-const submit = flatOf(read('../../app/(main)/bids/[id]/submit/page.tsx'));
-const detail = flatOf(read('../../app/(main)/bids/[id]/page.tsx'));
-const quote = flatOf(read('../../app/(main)/bids/[id]/round-quote/page.tsx'));
+const submit = flatOf(read(SUBMIT_PAGE));
+const detail = flatOf(read(DETAIL_PAGE));
+const quote = flatOf(read(QUOTE_PAGE));
 
 /** 检查表里靠重新填写能解决的必填项（与提交页里那份名单一致，下面有断言） */
 const FIXABLE = new Set(['投标报价', '交货工期', '完整标书文件', '拆分标书文件', '投标保证金凭证']);
+
+/** 源码里一份写死的名单：取 `open` 到 `close` 之间所有的双引号串 */
+const readStringList = (src: string, open: string, close: string) => {
+  const at = src.indexOf(open);
+  assert.ok(at >= 0, `源码里找不到：${open}`);
+  return [...src.slice(at + open.length, src.indexOf(close, at)).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+};
+
+/**
+ * 从提交页源码里读出检查表：每一项的名字、是不是必填。
+ * 名字多半是一个字符串；「完整/拆分标书文件」那一项是二选一的表达式——比较的对象（"full"）不是名字，先去掉再取。
+ */
+const readChecklist = (raw: string) => {
+  const body = raw.slice(raw.indexOf('const preflightItems = (() => {'), raw.indexOf('const canConfirm = '));
+  const required = new Set<string>();
+  const optional = new Set<string>();
+  for (const chunk of body.split('label:').slice(1)) {
+    const expr = chunk.slice(0, chunk.indexOf(', detail:')).replace(/===\s*"[^"]*"/g, '');
+    const flagAt = chunk.indexOf('required:');
+    assert.ok(flagAt >= 0, `检查表这一项没写是不是必填：${chunk.slice(0, 40)}`);
+    const target = /required:\s*true/.test(chunk.slice(flagAt, flagAt + 'required: true'.length)) ? required : optional;
+    for (const m of expr.matchAll(/"([^"]+)"/g)) target.add(m[1]);
+  }
+  return { required, optional };
+};
 
 // ── 提交前检查未通过的提示：有分支，按行为测 ──
 
@@ -63,6 +94,17 @@ test('提交前检查未通过：名单外的必填项算不可修复，照实�
   );
 });
 
+test('提交前检查未通过：名单外的项与有现成原因的项同时出现——名单外那句跟在点名后面，不插到原因前面', () => {
+  assert.equal(
+    preflightFailTitle({ failedLabels: ['新加的一项', '投标截止'], fixableLabels: FIXABLE, hasOptionalFailed: false }),
+    '以下必填项未通过：新加的一项、投标截止；「新加的一项」无法通过重新填写解决；投标截止时间已过，重新填写无法解决。',
+  );
+  assert.equal(
+    preflightFailTitle({ failedLabels: ['投标截止', '新加的一项'], fixableLabels: FIXABLE, hasOptionalFailed: false }),
+    '以下必填项未通过：投标截止、新加的一项；「新加的一项」无法通过重新填写解决；投标截止时间已过，重新填写无法解决。',
+  );
+});
+
 // ── 页面接线：读源码、按代码行断言 ──
 
 test('提交页·提交前检查：没通过出红条（取自纯函数、入参接线固定），通过出绿条；两条的说法与顺序按代码行断言', () => {
@@ -81,10 +123,16 @@ test('提交页·提交前检查：没通过出红条（取自纯函数、入参
   // 上面钉串里「/> }」中间那个空格就是它被剥掉以后留下的；注释没了，那条规则会重新报这一行。
   // 这一条对着没剥注释的原文断言
   assert.ok(
-    read('../../app/(main)/bids/[id]/submit/page.tsx').includes(
+    read(SUBMIT_PAGE).includes(
       'title="检查通过。确认后需输入 U盾 PIN，期间请勿关闭页面" /> /* copy-lint-allow: BAlert 的 title 是提示条正文、页面上直接看得见，不是悬浮提示 */}',
     ),
     '绿条那一行带着文案闸的豁免注释，理由写的是它为什么不算悬浮提示',
+  );
+  // 红条点名的是哪几项：只取「必填、且没通过」的行，取名字——选填的橙色行不会被点成必填；
+  // 传过去的得是名字，原因表与能修复的名单都按名字查
+  assert.ok(
+    submit.includes('const failedRequiredLabels = preflightItems.filter((i) => i.required && !i.ok).map((i) => i.label);'),
+    '没通过的必填项怎么算出来的，按代码行断言',
   );
   // 「能修复」的名单：截止与资质不在里面，所以会被当作不可修复点名
   assert.ok(
@@ -96,14 +144,50 @@ test('提交页·提交前检查：没通过出红条（取自纯函数、入参
   }
 });
 
-test('提交页·截止提示条：只在可投递时出，只留时间，去掉「请在截止前完成提交」', () => {
+test('提交页·检查表与两张名单对得上：必填项要么靠重新填写能解决、要么有现成的原因；选填项不进能修复的名单', () => {
+  // 三份名单分处三地（检查表、能修复的名单、纯函数里的原因表），谁改了别处不会跟着变——
+  // 漏了的话红条会把能重填的项说成「无法通过重新填写解决」，或者把不可修复的项说成「请完善」那一类（bug#134 就是这么来的）
+  const raw = read(SUBMIT_PAGE);
+  const { required, optional } = readChecklist(raw);
+  // 解析读空了，下面每一条都会空过——先钉住它确实读到了检查表
+  assert.ok(
+    required.has('供应商资质') && required.has('投标截止') && optional.has('质量承诺'),
+    '检查表读得出来',
+  );
+  const fixableInPage = new Set(readStringList(raw, 'const PREFLIGHT_FIXABLE = new Set([', ']);'));
+  assert.deepEqual(fixableInPage, FIXABLE, '用例里的名单与页面里那份一致');
+  assert.deepEqual(
+    [...fixableInPage].filter((label) => !required.has(label)),
+    [],
+    '能修复的名单里每一项都是检查表上的必填项',
+  );
+  for (const label of optional) {
+    assert.ok(!fixableInPage.has(label), `选填项不该进能修复的名单：${label}`);
+  }
+  for (const label of required) {
+    if (fixableInPage.has(label)) continue; // 能靠重新填写解决的，单独在下面查
+    // 有现成原因的项不会落到「照实说是哪一项」那一句
+    const title = preflightFailTitle({ failedLabels: [label], fixableLabels: fixableInPage, hasOptionalFailed: false });
+    assert.ok(!title.includes(`「${label}」`), `必填项「${label}」靠重新填写解决不了，就得有现成的原因——没有的话红条只会干巴巴地说它「无法通过重新填写解决」`);
+  }
+  for (const label of fixableInPage) {
+    const title = preflightFailTitle({ failedLabels: [label], fixableLabels: fixableInPage, hasOptionalFailed: false });
+    assert.ok(!title.includes('重新填写无法解决'), `「${label}」靠重新填写能解决，不该再给它配一条「重新填写无法解决」的原因`);
+  }
+});
+
+test('提交页·截止提示条：在页面顶部几条提示的中间，只在可投递时出，只留时间，去掉「请在截止前完成提交」', () => {
   assert.ok(
     submit.includes(
-      '{canSubmit && !isSubmitted && ('
+      '{!canSubmit && !isSubmitted && ('
+      + ' <BAlert type="error" className="mb-5" title={!isApproved ? "供应商账号尚未通过审核，无法投标" : cannotSubmitTitle(project, nowMs)} />'
+      + ' )}'
+      + ' {canSubmit && !isSubmitted && ('
       + ' <BAlert type="warning" className="mb-5" title={`投标截止：${project.deadline ? dayjs(project.deadline).format("YYYY年MM月DD日 HH:mm") : "--"}`} />'
-      + ' )}',
+      + ' )}'
+      + ' {showRecovery && (',
     ),
-    '出现条件不变；时间与格式都不变，只去掉后面那半句',
+    '夹在「不能投递」那条与「检测到本地草稿」那条之间——出现条件不变；时间与格式都不变，只去掉后面那半句',
   );
   assert.ok(!submit.includes('请在截止前完成提交'));
 });
@@ -116,10 +200,10 @@ test('提交页·「正式提交标书」的悬浮提示：只说提交时要输
   assert.ok(!submit.includes('标书文件由贵司 U盾双层加密，开标时由贵司解密'));
 });
 
-test('提交页·拆分文件的提示：只说取第一个、多份要合并', () => {
+test('提交页·拆分文件的提示：只说取第一个、选了文件才说多份要合并', () => {
   assert.ok(
-    submit.includes('? " · 每类仅取第一个文件，多份请合并" : " · 每类仅取第一个文件"}'),
-    '选后、选前两种说法按代码行断言',
+    submit.includes('{splitCats[cat].file ? " · 每类仅取第一个文件，多份请合并" : " · 每类仅取第一个文件"}'),
+    '选后、选前两种说法按代码行断言——「多份请合并」挂在「这一类已经选了文件」上',
   );
   assert.ok(!submit.includes('参与评审与密封'));
   assert.ok(!submit.includes('每类仅第一个文件参检'));
@@ -137,26 +221,27 @@ test('详情页·投递回执核验的说明：已签署、未签署各一句，
   }
 });
 
-test('详情页·回执获取失败：未绑定时说原因，去掉「此操作无法通过重试解决」，下一步由跟在后面的按钮说', () => {
+test('详情页·回执获取失败：未绑定时说原因，「去绑定 U盾」紧跟在这句下面；去掉「此操作无法通过重试解决」', () => {
   assert.ok(
     detail.includes(
-      'payloadFailed === "unbound" ? ( <div className="!whitespace-normal"> <div>回执获取失败：尚未绑定 U盾 数字证书。</div>',
+      'payloadFailed === "unbound" ? ( <div className="!whitespace-normal"> <div>回执获取失败：尚未绑定 U盾 数字证书。</div>'
+      + ' <div className="mt-2"> <SpButton variant="primary" icon={KeyRound} onClick={() => router.push("/profile/ukey")}> 去绑定 U盾 </SpButton> </div> </div> )'
+      + ' : payloadFailed === "retry" ? "回执获取失败，请重新展开重试" : "展开后获取投递回执的存档信息"}',
     ),
-    '这句挂在「未绑定」那个分支上',
-  );
-  assert.ok(
-    detail.includes('<SpButton variant="primary" icon={KeyRound} onClick={() => router.push("/profile/ukey")}> 去绑定 U盾 </SpButton>'),
-    '「去绑定 U盾」按钮还在',
+    '原因那句与按钮同在「未绑定」分支里、按钮紧随其后；「请重试」分支与默认分支都不带按钮',
   );
   assert.ok(!detail.includes('此操作无法通过重试解决'));
 });
 
-test('多轮报价页：「提交后不可修改」只在确认弹窗里说一次，页内那条警示条删掉；截止那条不受影响', () => {
-  assert.ok(quote.includes('message: `请确认您的报价金额：'), '确认弹窗还在');
-  assert.ok(quote.includes('提交后不可修改，请确保价格准确无误。'), '确认弹窗里的提醒一字未改');
+test('多轮报价页：「提交后不可修改」整句留在确认弹窗里、整页只说这一次，页内那条警示条删掉；截止那条一字没动', () => {
+  assert.ok(
+    quote.includes('const confirmed = await confirm({ message: `请确认您的报价金额：\\n\\n¥${formatPrice(price)}\\n\\n提交后不可修改，请确保价格准确无误。`, })'),
+    '确认弹窗按代码行断言：仍是 confirm 弹窗、金额在前、提醒整句在同一条消息里',
+  );
+  assert.equal(quote.split('提交后不可修改').length - 1, 1, '整页只出现这一次');
   assert.ok(!quote.includes('请仔细核对金额后再提交'));
   assert.ok(
-    quote.includes('{deadlinePassed && ( <div className="rq-alert rq-alert--warning mb-4"> <AlertTriangle size={16} className="shrink-0" /> <span className="text-sm">本轮报价已截止（'),
-    '截止那条警示条按代码行断言',
+    quote.includes('{deadlinePassed && ( <div className="rq-alert rq-alert--warning mb-4"> <AlertTriangle size={16} className="shrink-0" /> <span className="text-sm">本轮报价已截止（{formatTime(currentOpenRound?.deadline ?? null)}），无法再提交，等待主持人封轮/公布。</span> </div> )}'),
+    '截止那条警示条整句按代码行断言——本票没动它',
   );
 });
