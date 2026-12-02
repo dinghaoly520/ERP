@@ -37,3 +37,17 @@ export function certValidityText(notAfter: string | null | undefined, nowMs: num
   const daysLeft = Math.ceil(msLeft / 86400000);
   return { text: `有效期至 ${until.format('YYYY-MM-DD')}（剩 ${daysLeft} 天）`, expired: false };
 }
+
+/**
+ * 「CA 证书绑定」面板在已绑定时的样子（同一页下面绑定向导的那块）。证书过期后绑定还在生效，
+ * 这块不能还用绿色的「已绑定 CA 证书」配一个已经过去的「有效期至」——与上面那张「绑定状态」卡对着说。
+ * 没有失效时间时不给有效期文字（照旧不显示）。
+ */
+export function boundPanel(
+  notAfter: string | null | undefined,
+  nowMs: number,
+): { expired: boolean; title: string; validity: string | null } {
+  if (!notAfter) return { expired: false, title: '已绑定 CA 证书', validity: null };
+  const validity = certValidityText(notAfter, nowMs);
+  return { expired: validity.expired, title: validity.expired ? '绑定的证书已过期' : '已绑定 CA 证书', validity: validity.text };
+}

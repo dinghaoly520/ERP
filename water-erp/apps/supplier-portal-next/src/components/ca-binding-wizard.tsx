@@ -6,17 +6,23 @@
    ================================================================= */
 'use client';
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { Usb, ShieldCheck, KeyRound, LoaderCircle, ChevronRight, X, RefreshCw } from 'lucide-react';
+import { Usb, ShieldCheck, KeyRound, LoaderCircle, ChevronRight, X, RefreshCw, TriangleAlert } from 'lucide-react';
 import * as scca from '@/utils/scca-ukey';
 import { NO_CERT_MESSAGE, ukeyErrorMessage } from '@/utils/ukey-error-message';
 import type { SccaDualCert } from '@water-erp/ukey';
 import { supplierApi } from '@/lib/api/supplier';
 import { getActiveCaBinding } from '@/lib/ca-binding';
+import { boundPanel } from '@/lib/ukey-status-copy';
+import { serverNowMs } from '@water-erp/shared';
 import { ApiError } from '@water-erp/client';
 
 type Step = 'idle' | 'reauth' | 'probing' | 'select-cert' | 'challenge' | 'awaiting-pin' | 'submitting' | 'success' | 'failed';
 
-export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
+export function CaBindingWizard({ onBound, nowMs }: {
+  onBound?: () => void;
+  /** 看证书过没过期用的时间（毫秒）；不传按服务器时钟 */
+  nowMs?: number;
+}) {
   const [step, setStep] = useState<Step>('idle');
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
@@ -152,6 +158,9 @@ export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
     return m ? m[1] : c.displayName;
   };
 
+  // 已绑定面板说什么、标什么色由文案模块判——证书过期后绑定还在生效，不能还用绿色的「已绑定 CA 证书」
+  const boundView = !loadingBound && bound && step !== 'success' ? boundPanel(bound.notAfter, nowMs ?? serverNowMs()) : null;
+
   return (
     <div className="neu-card p-5" data-testid="ca-binding-wizard">
       <div className="mb-3 flex items-center gap-2.5">
@@ -166,17 +175,17 @@ export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
 
       {loadingBound && <div className="py-2 text-sm text-[var(--fg-3)]">查询绑定状态…</div>}
 
-      {!loadingBound && bound && step !== 'success' && (
-        <div className="ca-bound-box rounded-xl bg-[var(--success-soft)] p-4">
-          <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-[var(--success)]">
-            <ShieldCheck size={15} strokeWidth={1.9} />
-            已绑定 CA 证书
+      {boundView && bound && (
+        <div className={`ca-bound-box rounded-xl p-4 ${boundView.expired ? "bg-[var(--warning-soft)]" : "bg-[var(--success-soft)]"}`}>
+          <div className={`mb-1 flex items-center gap-2 text-sm font-semibold ${boundView.expired ? "text-[var(--warning)]" : "text-[var(--success)]"}`}>
+            {boundView.expired ? <TriangleAlert size={15} strokeWidth={1.9} /> : <ShieldCheck size={15} strokeWidth={1.9} />}
+            {boundView.title}
           </div>
           {bound.signingSerial && bound.signingSerial !== '（刚绑定）' && (
             <div className="text-xs text-[var(--fg-2)]">
               签名证书 <span className="font-mono">{bound.signingSerial.slice(0, 12)}…{bound.signingSerial.slice(-4)}</span>
               {bound.encryptionSerial ? <> · 加密证书 <span className="font-mono">{bound.encryptionSerial.slice(0, 12)}…</span></> : null}
-              {bound.notAfter ? <> · 有效期至 {new Date(bound.notAfter).toLocaleDateString('zh-CN')}</> : null}
+              {boundView.validity ? <> · {boundView.validity}</> : null}
             </div>
           )}
           <button onClick={start} className="neu-btn-xs mt-3 justify-center gap-1.5">

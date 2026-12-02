@@ -5,12 +5,14 @@
  * 「本机连接」在线时副行写的是连接地址，检测中就在叫人打开证书助手；
  * 「绑定状态」已绑时副行写的是修订号，证书过期了还是绿色的「已绑定」；
  * 没绑时两张证书卡写「未提供」。
+ * 同一页下面绑定向导在已绑定时出的那块面板也算：证书过期了还用绿色的「已绑定 CA 证书」配一个已经过去的
+ * 「有效期至」，与上面黄色的「证书已过期，请换绑新证书」对着说。
  * 文字是纯函数，按行为测；页面接线用读源码断言守。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { bindingStatusCard, certValidityText, connectionSub } from '../ukey-status-copy';
+import { boundPanel, bindingStatusCard, certValidityText, connectionSub } from '../ukey-status-copy';
 
 /** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一段旧写法不算数 */
 const stripComments = (src: string) => src
@@ -118,6 +120,28 @@ test('证书有效期：日期读不出来时不说「剩 NaN 天」', () => {
   assert.deepEqual(certValidityText('不是时间', NOW), { text: '有效期未知', expired: false });
 });
 
+// ── 绑定向导的已绑定面板 ──
+
+test('绑定面板：证书有效——绿色的「已绑定 CA 证书」，有效期与上方证书卡同一个写法', () => {
+  assert.deepEqual(boundPanel('2027-10-16T07:41:32.000Z', NOW), { expired: false, title: '已绑定 CA 证书', validity: '有效期至 2027-10-16（剩 318 天）' });
+});
+
+test('绑定面板：证书已过期——不再写「已绑定 CA 证书」和一个已经过去的「有效期至」，改说过期', () => {
+  assert.deepEqual(boundPanel('2026-11-01T00:00:00.000Z', NOW), { expired: true, title: '绑定的证书已过期', validity: '已于 2026-11-01 过期' });
+});
+
+test('绑定面板：没有失效时间——照旧不显示有效期，按没过期处理', () => {
+  for (const none of [null, undefined, '']) {
+    assert.deepEqual(boundPanel(none, NOW), { expired: false, title: '已绑定 CA 证书', validity: null }, `notAfter=${String(none)}`);
+  }
+});
+
+test('绑定面板：过没过期与上面那张卡同一个判据——失效那一刻起就算过期', () => {
+  const until = new Date('2027-10-16T07:41:32.000Z').getTime();
+  assert.equal(boundPanel('2027-10-16T07:41:32.000Z', until).expired, true);
+  assert.equal(boundPanel('2027-10-16T07:41:32.000Z', until - 1).expired, false);
+});
+
 // ── 页面接线 ──
 
 const ukeyPage = stripComments(read('../../app/(main)/profile/ukey/page.tsx'));
@@ -133,9 +157,25 @@ test('证书页：那排卡的副行都取自这个模块；页面代码里不�
 test('证书页：时间取服务器时钟，渲染里不读本机时间——本机系统时间不对时，过没过期照样说得对', () => {
   assert.equal(count(ukeyPage, 'useState(() => serverNowMs())'), 1, '时间存进状态');
   assert.ok(ukeyPage.includes('void syncServerClock().then(() => setNowMs(serverNowMs()));'), '挂载时同步一次服务器时间');
-  assert.equal(count(ukeyPage, 'nowMs={nowMs}'), 2, '两张证书详情卡用同一份时间');
+  assert.equal(count(ukeyPage, 'nowMs={nowMs}'), 3, '两张证书详情卡与绑定向导用同一份时间');
   assert.equal(count(ukeyPage, 'bindingStatusCard(caps, nowMs)'), 1, '「绑定状态」也用它');
   assert.doesNotMatch(ukeyPage, /Date\.now\(/, '渲染里不读本机时间');
+});
+
+const wizard = stripComments(read('../../components/ca-binding-wizard.tsx'));
+
+test('绑定向导：已绑定面板的标题、颜色、有效期文字由文案模块判，向导里不再写死', () => {
+  assert.equal(count(wizard, 'boundPanel(bound.notAfter, nowMs ?? serverNowMs())'), 1, '过没过期、说什么都问文案模块');
+  assert.equal(count(wizard, '{boundView.title}'), 1, '标题取判定结果');
+  assert.equal(count(wizard, '{boundView.validity ? <> · {boundView.validity}</> : null}'), 1, '有效期文字取判定结果');
+  assert.ok(wizard.includes('${boundView.expired ? "bg-[var(--warning-soft)]" : "bg-[var(--success-soft)]"}'), '底色：过期用警示色');
+  assert.ok(wizard.includes('${boundView.expired ? "text-[var(--warning)]" : "text-[var(--success)]"}'), '标题色：过期用警示色');
+  assert.ok(wizard.includes('{boundView.expired ? <TriangleAlert'), '图标：过期用警示图标');
+  assert.doesNotMatch(wizard, /已绑定 CA 证书|有效期至|toLocaleDateString/, '面板上的文字与日期拼法不留在向导里');
+});
+
+test('证书页：绑定向导用的是页面那一份服务器时间', () => {
+  assert.equal(count(ukeyPage, '<CaBindingWizard onBound={() => { refreshCaps(); }} nowMs={nowMs} />'), 1);
 });
 
 test('证书页：「绑定状态」的颜色跟着判定结果走——证书过期时不再标绿', () => {

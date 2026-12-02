@@ -173,7 +173,7 @@ export default function UkeyManagePage() {
 
       {/* ═══ 绑定向导（未绑定→绑定；已绑定→详情+换绑）═══ */}
       <div className="mb-6 mt-4">
-        <CaBindingWizard onBound={() => { refreshCaps(); }} />
+        <CaBindingWizard onBound={() => { refreshCaps(); }} nowMs={nowMs} />
       </div>
 
       {/* ═══ 双证书卡 ═══ */}
