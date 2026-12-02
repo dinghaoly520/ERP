@@ -34,10 +34,25 @@ body.hall-resizing { user-select: none; cursor: col-resize; }
 /* 在场徽标：绿色浅底 hairline 药丸（徽标不用新拟态阴影，见 .impeccable.md 反模式），左对齐 */
 .presence { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: #f0f9eb; border: 1px solid #e1f3d8; color: #529b2e; font-size: 12px; font-weight: 600; }
 .presence .num { color: #529b2e; font-weight: 800; font-variant-numeric: tabular-nums; }
-.actions { margin-top: 16px; display: flex; gap: 8px; align-items: center; }
+/* 可换行：窄屏下按钮放不下时折行，不挤出卡片；下面的原因说明也靠它另起一行 */
+.actions { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 /* 按钮并排等高：primary(44px) 与 soft(38px) 并排不齐（cgzxui 反模式「保存高于取消」）——
    actions 区组合动态（签到/确认+异议/补签/U盾提示），CSS 统一收口为 38px（同 .neu-btn-group 语义） */
 .hall-card .actions .neu-btn-primary { height: 38px; font-size: 13px; padding: 0 20px; }
+/* 「开标期补传」置灰时跟着的原因说明（绑定的证书已过期，2026-12-02）：是 .actions 的直接子元素，
+   占满一行、排到按钮行之后（order）——按钮换不换行，说明都跟在按钮下面。
+   尺寸与提交页的提示条（bids.css 的 .b-alert）一致；底色与图标用警示令牌，文字用常规文字色（整句正文要读得清）。 */
+.hall-act-alert {
+  order: 10; flex: 0 0 100%;
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 9px 12px; border-radius: 8px;
+  background: var(--danger-soft); color: var(--foreground);
+  font-size: 13px; line-height: 1.6;
+}
+.hall-act-alert-ico { flex-shrink: 0; margin-top: 3px; display: flex; color: var(--danger); }
+.hall-act-alert-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.hall-act-alert-title { font-weight: 700; }
+.hall-act-alert-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 /* min-height 保底：矮视口下左列剩余空间不足时，卡不被 flex:1 压扁到只剩表头（2026-09-02）；
    溢出由下方 body 的 overflow-y 承接，左列整体在 .left 滚动 */
 .records-card { margin-top: 16px; flex: 1; min-height: 240px; display: flex; flex-direction: column; }

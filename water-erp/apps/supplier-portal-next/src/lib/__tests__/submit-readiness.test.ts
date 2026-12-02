@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { getActiveCaBinding, getSigningCertFingerprint, isSigningCertExpired } from '../ca-binding';
 import {
   judgeSubmitReadiness, submitBlockFor, SUBMIT_BLOCK_COPY, cannotSubmitTitle,
+  REUPLOAD_CERT_EXPIRED_COPY, reuploadBlockFor,
 } from '../submit-readiness';
 
 /** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一段旧代码不算数 */
@@ -192,6 +193,23 @@ test('「证书已过期」：说这张证书不能用了、去哪重新绑定�
   assert.equal(block.goToUkey, '前往重新绑定');
 });
 
+test('开标大厅的「开标期补传」遇到证书过期：和提交页说同一句——只把「提交标书」换成「补传标书」；大厅页没有表单，不带「可以先存草稿」那半句', () => {
+  const submit = SUBMIT_BLOCK_COPY['cert-expired'];
+  const reupload = REUPLOAD_CERT_EXPIRED_COPY;
+  assert.ok(reupload.body, '有正文');
+  assert.equal(reupload.title, submit.title.replace('提交标书', '补传标书'));
+  assert.equal(reupload.body, (submit.body ?? '').replace(/；在此之前可以先填写内容并保存草稿。$/, '。'));
+  assert.equal(reupload.goToUkey, submit.goToUkey, '按钮与提交页同名');
+});
+
+test('补传入口只在「证书已过期」时把原因说出来；其余情形不出这个入口（就绪照常可补传，没绑、取不到身份、平台证书没就位照旧不显示）', () => {
+  assert.equal(reuploadBlockFor({ kind: 'cert-expired' }), REUPLOAD_CERT_EXPIRED_COPY);
+  assert.equal(reuploadBlockFor(judge(BOUND)), null);
+  for (const kind of ['need-bind', 'identity-missing', 'platform-not-ready', 'load-failed'] as const) {
+    assert.equal(reuploadBlockFor({ kind }), null, `${kind} 不出提示`);
+  }
+});
+
 test('其余三种情形不带去证书页的按钮，也不挂「投递前需绑定 CA 证书」那句正文', () => {
   for (const kind of ['identity-missing', 'load-failed', 'platform-not-ready'] as const) {
     const block = SUBMIT_BLOCK_COPY[kind];
@@ -217,7 +235,9 @@ test('文案里没有内部说法（版本、通道、开关、字段、产品�
     const block = (SUBMIT_BLOCK_COPY as Record<string, { title: string; body?: string }>)[kind];
     assert.ok(block, `${kind} 有文案`);
     return block.title + (block.body ?? '');
-  }).join('\n');
+  }).join('\n')
+    // 开标大厅补传入口那一句不在这张表里，单独带上（这张表漏过「证书已过期」那一次的教训）
+    + '\n' + REUPLOAD_CERT_EXPIRED_COPY.title + (REUPLOAD_CERT_EXPIRED_COPY.body ?? '');
   assert.doesNotMatch(all, /新版|旧版|通道|尚未开放|能力查询|SCCA|四川CA|dual|v2|v3|P7|开关|信封|字段|接口/);
 });
 
@@ -275,11 +295,10 @@ test('「不再自己判」的两条正则：肯定、否定两种写法都拦�
   }
 });
 
-test('绑定向导、U盾页、补传卡都从这个模块取判据，不再各自读字段；提交页经判定函数用同一个判据', () => {
+test('绑定向导、U盾页从这个模块取判据，不再各自读字段；提交页、补传卡经判定函数用同一个判据', () => {
   const uses: Array<[string, number]> = [
     ['../../components/ca-binding-wizard.tsx', 1],
     ['../../app/(main)/profile/ukey/page.tsx', 1],
-    ['../../components/ca-bid-reupload-card.tsx', 1],
   ];
   for (const [file, n] of uses) {
     const code = stripComments(read(file));
@@ -290,6 +309,12 @@ test('绑定向导、U盾页、补传卡都从这个模块取判据，不再各�
   }
   const page = stripComments(read('../../app/(main)/bids/[id]/submit/page.tsx'));
   assert.equal(count(page, 'judgeSubmitReadiness('), 1, '提交页只有一处判定');
+  const card = stripComments(read('../../components/ca-bid-reupload-card.tsx'));
+  assert.equal(count(card, 'judgeSubmitReadiness('), 1, '补传卡只有一处判定');
+  assert.equal(count(card, 'getActiveCaBinding('), 0, '补传卡不再自己取绑定');
+  assert.equal(count(card, 'getSigningCertFingerprint('), 0, '补传卡不再自己取指纹');
+  assert.doesNotMatch(card, OWN_PROVIDER_CHECK, '补传卡不再自己判 provider');
+  assert.doesNotMatch(card, OWN_KIND_CHECK, '补传卡不再自己判 kind');
   assert.equal(count(read('../submit-readiness.ts'), 'getActiveCaBinding('), 1, '判定函数自己用共用判据（声明之外只有这一处调用）');
 });
 

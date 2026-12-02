@@ -4,6 +4,7 @@
  * 平台已全面开放加密投递，提交页只看一件事：有没有绑定 CA 证书。不能投的情形各配各的话，
  * 回答看页面的供应商想问的两个问题——为什么不能投、接下来做什么。
  * 判定是纯函数（`judgeSubmitReadiness`），页面只负责取接口、把结果转成提示（`submitBlockFor`）。
+ * 开标大厅的「开标期补传」入口用的是同一个判定——证书过期时按钮置灰、说出同一个原因（`reuploadBlockFor`）。
  */
 import dayjs from 'dayjs';
 import { getActiveCaBinding, getSigningCertFingerprint, isSigningCertExpired } from './ca-binding';
@@ -45,6 +46,10 @@ export interface SubmitBlock {
 /** 菜单上那一页的名字——提示里要点名页面时用它，别另写 */
 export const UKEY_PAGE_NAME = '证书与U盾';
 
+/** 「证书已过期」这句话的两半：为什么不能用、接下来怎么做。提交页和开标大厅的补传入口共用——两处说的是同一件事（2026-12-02 用户裁定） */
+const CERT_EXPIRED_WHY = '标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期';
+const CERT_EXPIRED_FIX = `请换发新证书，再到「${UKEY_PAGE_NAME}」页重新绑定`;
+
 export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
   'need-bind': {
     title: '尚未绑定 CA 证书，暂时无法提交标书',
@@ -53,7 +58,7 @@ export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
   },
   'cert-expired': {
     title: '绑定的证书已过期，暂时无法提交标书',
-    body: `标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期。请换发新证书，再到「${UKEY_PAGE_NAME}」页重新绑定；在此之前可以先填写内容并保存草稿。`,
+    body: `${CERT_EXPIRED_WHY}。${CERT_EXPIRED_FIX}；在此之前可以先填写内容并保存草稿。`,
     // 人已经绑过：按钮不能还叫「前往绑定」
     goToUkey: '前往重新绑定',
   },
@@ -103,6 +108,25 @@ export function judgeSubmitReadiness({ caps, status, adminCert, nowMs }: SubmitR
 /** 就绪时没有提示；其余情形取对应的那一条 */
 export function submitBlockFor(readiness: SubmitReadiness): SubmitBlock | null {
   return readiness.kind === 'ready' ? null : SUBMIT_BLOCK_COPY[readiness.kind];
+}
+
+/**
+ * 开标大厅「开标期补传」遇到证书过期时说的话：与提交页同一句——只把「提交标书」换成「补传标书」。
+ * 大厅页没有表单可填，所以不带「可以先填写内容并保存草稿」那半句。
+ */
+export const REUPLOAD_CERT_EXPIRED_COPY: SubmitBlock = {
+  title: '绑定的证书已过期，暂时无法补传标书',
+  body: `${CERT_EXPIRED_WHY}。${CERT_EXPIRED_FIX}。`,
+  goToUkey: '前往重新绑定',
+};
+
+/**
+ * 开标大厅的补传入口：不能投的几种情形里，只有「证书已过期」要把原因说出来——按钮置灰、原因常驻
+ * （2026-12-02 用户裁定；此前整张不出，供应商看不到补传入口、也不知道为什么）。
+ * 其余情形照旧不出这个入口。就绪时没有提示。
+ */
+export function reuploadBlockFor(readiness: SubmitReadiness): SubmitBlock | null {
+  return readiness.kind === 'cert-expired' ? REUPLOAD_CERT_EXPIRED_COPY : null;
 }
 
 /**

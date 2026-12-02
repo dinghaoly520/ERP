@@ -3,13 +3,16 @@
    交互（同解密卡模式）：按钮触发 → 弹窗（文件选择+PIN）→ 执行；完成后刷新。
    流程：取锚点（reupload-context）→ 盾复原 fields+nonce → 重选原文件 →
         reuseNonce 重封 → prepare(reupload) → 盾签 → reupload-v3。
+   绑定的签名证书已过期：按钮置灰、原因常驻（2026-12-02 用户裁定）——此前整张不出。
    ================================================================= */
 'use client';
-import { useState, useEffect } from 'react';
-import { FileWarning, LoaderCircle, UploadCloud } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { FileWarning, LoaderCircle, TriangleAlert, UploadCloud } from 'lucide-react';
 import { toast } from 'sonner';
+import { serverNowMs, syncServerClock } from '@water-erp/shared';
 import { supplierApi } from '@/lib/api/supplier';
-import { getActiveCaBinding, getSigningCertFingerprint } from '@/lib/ca-binding';
+import { judgeSubmitReadiness, reuploadBlockFor, type SubmitBlock } from '@/lib/submit-readiness';
 import * as scca from '@/utils/scca-ukey';
 import { ukeyErrorMessage } from '@/utils/ukey-error-message';
 import { encryptAndUploadV3, unwrapSealedFields, nextRevisionContext, pickShieldByFingerprint } from '@/utils/dual-v3-client';
@@ -21,7 +24,8 @@ import { SpButton, SpDialog } from '@/components/ui';
 /** ② 重封段遮罩取消文案（cancel 置旗 + terminate 引擎后 inline error 展示） */
 const CRYPTO_CANCEL_MSG = '已取消加密，文件未提交';
 
-type Stage = 'loading' | 'ready' | 'running';
+/** blocked＝绑定的签名证书已过期：不能补传，按钮置灰、原因常驻（2026-12-02 用户裁定） */
+type Stage = 'loading' | 'ready' | 'running' | 'blocked';
 
 interface CtxInfo {
   baseRevision: number;
@@ -42,6 +46,7 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
   onReuploaded?: () => void;
 }) {
   const [stage, setStage] = useState<Stage>('loading');
+  const [block, setBlock] = useState<SubmitBlock | null>(null);
   const [open, setOpen] = useState(false);
   const [ctx, setCtx] = useState<CtxInfo | null>(null);
   const [files, setFiles] = useState<Partial<Record<V3Role, File>>>({});
@@ -56,23 +61,32 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
         const [rc, caps, status, adminCert] = await Promise.all([
           supplierApi.getReuploadContext(projectId),
           supplierApi.caCapabilities(),
-          supplierApi.getStatus(),
-          supplierApi.getAdminCert(),
+          // 身份、平台加密证书这两样读不到，不让整段作废：证书过没过期排在它们前面（与提交页同一个顺序），
+          // 过期了先把「证书已过期」说出来；没过期才轮到它们——读不到就不出这个入口
+          supplierApi.getStatus().catch((e: unknown) => e),
+          supplierApi.getAdminCert().catch((e: unknown) => e),
+          // 判证书过没过期要用服务器时间：先同步一次（同步失败不抛，退回本机时间）
+          syncServerClock(),
         ]);
         if (!alive) return;
-        // 与提交页同一个判据：已绑定 CA 证书、签名证书带指纹；不满足（或读不到身份）就不出这张卡
-        const binding = getActiveCaBinding(caps);
-        const fingerprint = getSigningCertFingerprint(binding);
-        const supplierId = (status as { id?: unknown } | null)?.id;
-        if (!binding || !fingerprint || typeof supplierId !== 'string' || !supplierId) return;
+        // 与提交页同一个判定（绑定 → 证书有没有过期 → 供应商身份 → 平台加密证书）：
+        // 没绑、取不到身份、平台证书没就位——照旧不出这张卡
+        const readiness = judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() });
+        // 绑定还在生效不等于证书还能用：过期了接口会在传完文件后才拒——按钮置灰、把原因先说出来
+        if (readiness.kind === 'cert-expired') {
+          setBlock(reuploadBlockFor(readiness));
+          setStage('blocked');
+          return;
+        }
+        if (readiness.kind !== 'ready') return;
         setCtx({
           baseRevision: rc.baseRevision,
           roles: rc.roles,
           sealedFields: rc.sealedFields,
-          supplierId,
-          signingBindingId: binding.id ?? '',
-          signingCertFingerprint: fingerprint,
-          adminCert: { adminCertId: adminCert.adminCertId, publicKey: adminCert.publicKey },
+          supplierId: readiness.ctx.supplierId,
+          signingBindingId: readiness.ctx.signingBindingId,
+          signingCertFingerprint: readiness.ctx.signingCertFingerprint,
+          adminCert: readiness.ctx.adminCert,
         });
         setStage('ready');
       } catch { /* 服务端闸门拒收（阶段/轨道/快照）——不渲染 */ }
@@ -172,6 +186,8 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
   }
 
   if (stage === 'loading') return null;
+  // 证书过期：按钮置灰、原因常驻。弹窗整个不渲染——没有可以点开的地方
+  if (stage === 'blocked') return block ? <CaBidReuploadBlocked block={block} /> : null;
 
   return (
     <>
@@ -223,6 +239,38 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
           <div className="mt-3 text-xs text-[var(--danger)]" role="alert">{error}</div>
         )}
       </SpDialog>
+    </>
+  );
+}
+
+/** 证书过期时的补传入口。去证书页要用路由，所以单独一层；里面那层是纯展示，便于做渲染测试 */
+function CaBidReuploadBlocked({ block }: { block: SubmitBlock }) {
+  const router = useRouter();
+  return <CaBidReuploadBlockedView block={block} onGoUkey={() => router.push('/profile/ukey')} />;
+}
+
+/**
+ * 「开标期补传」置灰 ＋ 常驻的原因（原因与做法和提交页同一句话）。
+ * 原因写在页面文字里，不放进悬浮提示——触屏上看不到。
+ * 两样都是大厅操作行的直接子元素：原因占满一行、排在按钮行之后（样式见 opening.css 的 .hall-act-alert）。
+ */
+export function CaBidReuploadBlockedView({ block, onGoUkey }: { block: SubmitBlock; onGoUkey: () => void }) {
+  const noteId = useId();
+  return (
+    <>
+      <SpButton variant="primary" icon={FileWarning} disabled aria-describedby={noteId}>
+        开标期补传
+      </SpButton>
+      <div className="hall-act-alert" id={noteId}>
+        <TriangleAlert className="hall-act-alert-ico" size={15} strokeWidth={2} />
+        <div className="hall-act-alert-body">
+          <span className="hall-act-alert-title">{block.title}</span>
+          <div className="hall-act-alert-row">
+            <span>{block.body}</span>
+            {block.goToUkey && <SpButton variant="xs" onClick={onGoUkey}>{block.goToUkey}</SpButton>}
+          </div>
+        </div>
+      </div>
     </>
   );
 }
