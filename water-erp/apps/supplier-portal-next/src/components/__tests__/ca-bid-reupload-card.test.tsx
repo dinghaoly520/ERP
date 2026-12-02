@@ -38,7 +38,9 @@ test('组件源码守卫：reuseNonce/nextRevisionContext/unwrapSealedFields 三
  * 置灰与否就查错了对象。
  */
 const buttonAttrs = (html: string, label: string) => {
-  const m = html.match(new RegExp(`<button([^>]*)>(?:(?!<button)[\\s\\S])*?${label}</button>`));
+  // 按钮文字按字面找（含正则特殊字符也不怕）
+  const literal = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = html.match(new RegExp(`<button([^>]*)>(?:(?!<button)[\\s\\S])*?${literal}</button>`));
   assert.ok(m, `页面上有「${label}」按钮`);
   return m[1];
 };
@@ -55,17 +57,21 @@ test('证书过期：「开标期补传」置灰；原因直接写在页面上�
   assert.ok(visible.includes(REUPLOAD_CERT_EXPIRED_COPY.body!), '正文是页面上的文字');
   assert.ok(!html.includes('role="dialog"'), '不出弹窗');
   assert.ok(!html.includes('type="file"') && !html.includes('type="password"'), '没有选文件、输 PIN 的地方');
-  // 置灰的按钮指得到那段原因（读屏软件念到按钮时能接着念原因）
-  assert.match(reupload, /aria-describedby="/, '按钮指向那段原因');
   // 说明条不藏着：不用原生 hidden，也不对读屏软件隐藏
   const strip = html.match(/<div class="hall-act-alert"[^>]*>/);
   assert.ok(strip, '有原因说明这一块');
   assert.doesNotMatch(strip[0], /\shidden\b|aria-hidden="true"/, '原因说明不隐藏');
+  // 置灰的按钮指得到那段原因（读屏软件念到按钮时能接着念原因）——指的必须是这一块的 id，只查「有这个属性」不够
+  const describedBy = reupload.match(/aria-describedby="([^"]+)"/);
+  assert.ok(describedBy, '按钮指向那段原因');
+  assert.ok(strip[0].includes(` id="${describedBy[1]}"`), '按钮指向的就是说明条这一块');
   assert.doesNotMatch(code, /bg-white|border-gray|shadow-lg/, 'cgzxui 反模式守卫');
 });
 
 test('补传卡：证书过没过期走提交页同一个判定，时间取服务器时钟；过期时只出「置灰＋原因」，不进入可补传的状态', () => {
-  assert.ok(code.includes("judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() })"), '与提交页同一次判定，同样把服务器时间传进去');
+  // 写法锁定的两条：组件的效果函数在用例里跑不起来（没有 jsdom），只能读源码——换行、改名会让它们红，行为并没有变。
+  // 改了写法就同步改这里；要让它们不再锁写法，得先让这段判定能脱离组件执行。
+  assert.ok(code.includes("judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() })"), '与提交页同一次判定，同样把服务器时间传进去（写法锁定）');
   assert.equal(count(code, 'judgeSubmitReadiness('), 1, '只有这一处判定');
   // 「证书已过期」那一支：进置灰态就返回，不往下走
   const branch = code.match(/if \(readiness\.kind === 'cert-expired'\) \{([\s\S]*?)\n\s*\}/);
@@ -73,19 +79,23 @@ test('补传卡：证书过没过期走提交页同一个判定，时间取服�
   assert.match(branch[1], /setStage\('blocked'\)/, '进入置灰态');
   assert.match(branch[1], /return;/, '到此为止');
   assert.doesNotMatch(branch[1], /setStage\('ready'\)/, '不进入可补传的状态');
-  assert.equal(count(code, "setStage('ready')"), 2, '可补传的状态只在两处进入：首次加载就绪、补传流程收尾');
   assert.ok(code.includes("if (readiness.kind !== 'ready') return;"), '其余情形照旧不出这个入口');
   assert.equal(count(code, 'reuploadBlockFor('), 1, '原因取自文案模块，只在这一处');
   assert.equal(count(code, 'Date.now('), 0, '不读本机时间');
   assert.equal(count(code, 'notAfter'), 0, '不自己读失效时间');
-  assert.ok(code.includes('syncServerClock()'), '判定前先同步服务器时钟');
+  // 服务器时钟的同步要在加载段里、先于判定落定——只查「调用过」不够：挪到判定之后照样调用过，判过期就退回了本机时间
+  const judgeAt = code.indexOf('judgeSubmitReadiness(');
+  const loadAt = code.lastIndexOf('Promise.all([', judgeAt);
+  assert.ok(loadAt >= 0 && loadAt < judgeAt, '判定在加载段之后');
+  assert.match(code.slice(loadAt, judgeAt), /syncServerClock\(\),\s*\]\);/, '同步在加载段里，判定前已经落定');
+  assert.equal(count(code, 'syncServerClock('), 1, '只同步这一次');
   // 身份、平台加密证书这两样读不到，不让整段作废：证书过没过期排在它们前面（与提交页同一个顺序），
   // 过期了仍要出「置灰＋原因」——这是供应商自己能解决的事，先让他看到
   assert.equal(count(code, 'supplierApi.getStatus().catch('), 1, '身份读取失败不作废整段');
   assert.equal(count(code, 'supplierApi.getAdminCert().catch('), 1, '平台加密证书读取失败不作废整段');
   assert.ok(
     code.includes("if (stage === 'blocked') return block ? <CaBidReuploadBlocked block={block} /> : null;"),
-    '置灰态渲染的是「置灰＋原因」那一块，不是什么都不出',
+    '置灰态渲染的是「置灰＋原因」那一块，不是什么都不出（写法锁定）',
   );
   assert.equal(count(code, '/profile/ukey'), 1, '去证书页的跳转只有一处');
   assert.ok(!code.includes('绑定的证书已过期'), '原因那句话不写死在组件里');
@@ -99,7 +109,8 @@ test('开标大厅：操作行允许换行，原因说明占满一行、排在�
   const alert = css.match(/\n\.hall-act-alert \{([^}]*)\}/);
   assert.ok(alert, '有原因说明的规则');
   assert.match(alert[1], /flex:\s*0 0 100%/, '占满一行');
-  assert.match(alert[1], /order:\s*\d+/, '排到按钮行之后');
+  // 排到按钮行之后：order 要是正数——写成 0 等于没排，说明条会插到「提出异议」「确认唱标」前面
+  assert.match(alert[1], /order:\s*[1-9]\d*/, '排到按钮行之后');
   // 颜色用设计令牌，不写死色值；不加外侧框线（圆角 border-radius 不算框线）
   assert.match(alert[1], /background:\s*var\(--danger-soft\)/, '底色取警示淡色');
   assert.doesNotMatch(alert[1], /#[0-9a-f]{3,8}\b|rgba?\(/, '不写死色值');

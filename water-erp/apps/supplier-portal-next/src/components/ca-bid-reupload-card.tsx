@@ -60,6 +60,8 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
       try {
         const [rc, caps, status, adminCert] = await Promise.all([
           supplierApi.getReuploadContext(projectId),
+          // 补传锚点读不到则整段作废（保持原样）：锚点是服务端对「这笔投递现在能不能补传」的回答，
+          // 读不到就不出这个入口——哪怕证书已经过期，也不凭猜测说「可以补传、只是证书过期」
           supplierApi.caCapabilities(),
           // 身份、平台加密证书这两样读不到，不让整段作废：证书过没过期排在它们前面（与提交页同一个顺序），
           // 过期了先把「证书已过期」说出来；没过期才轮到它们——读不到就不出这个入口
