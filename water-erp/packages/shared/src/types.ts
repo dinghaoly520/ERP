@@ -10,6 +10,15 @@ export type BidStage = 'DOWNLOAD' | 'SUBMIT' | 'OPENING' | 'EVALUATING' | 'ARCHI
 
 /* ── AI 辅助评标 per-item（Phase 6）── */
 
+/** 价格评分项的计算依据（程序按评标办法算分后写入；模型的报价分析在 reason 里，不知道公式） */
+export interface AiPriceBasis {
+  /** project_formula=项目配置的公式；lowest_price_rule=最低价类办法；mean_deviation=报价偏离平均价估算 */
+  kind: 'project_formula' | 'lowest_price_rule' | 'mean_deviation';
+  label: string;
+  source: string;
+  note: string;
+}
+
 export interface AiScoreItem {
   scoreItemId: string;
   category: string;
@@ -19,13 +28,22 @@ export interface AiScoreItem {
   reason?: string;
   evidence?: string;
   confidence?: number;
-  pass?: boolean;
+  /** 审查项（资格、响应两类）的结论：true 通过、false 不通过、null 待核对；其它项可空 */
+  pass?: boolean | null;
   /** A2：多次采样差值大，提示专家重点复核 */
   unstable?: boolean;
   /** per-item 正向事实（引用标书原文）；LLM 评分项产出，价格项为空 */
   strengths?: string[];
   /** per-item 需关注事项（引用原文或缺失说明） */
   weaknesses?: string[];
+  /** 价格项的计算依据（仅 PRICE 项） */
+  priceBasis?: AiPriceBasis;
+}
+/** ★实质性条款响应核查：allMet 由程序按 unmet 是否为空得出；pending=需人工核对 */
+export interface AiStarredResponse {
+  allMet: boolean;
+  unmet?: string[];
+  pending?: string[];
 }
 export interface RequirementResponse {
   requirementId: string;
@@ -344,7 +362,7 @@ export interface AssistData {
   weaknesses?: any;
   overallComment?: string;
   keyObservations?: string[];
-  starredResponse?: { allMet: boolean; unmet?: string[] };
+  starredResponse?: AiStarredResponse;
   qualificationStatus?: string;
   riskLevel?: string;
   // ── rules_fallback（旧规则引擎结构，降级时用）──
