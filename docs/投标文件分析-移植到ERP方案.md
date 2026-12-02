@@ -982,6 +982,8 @@ model AiBidAnalysisTask {
 
 ### 15.9【C·方案】澄清答疑纳入需求提取
 
+> **已废止（2026-12-02 用户裁定）**：澄清答疑不再并入需求提取——澄清是评标阶段评委或主持人对某一家投标文件的提问，不是对所有供应商的采购要求，并入会让甲家的答复变成乙家的比对依据，也与「AI 辅助评标与专家评标互不参考」冲突。现行做法见仓库根 `CLAUDE.md`「价格分口径与先比对后评分」一段：条款提取只送采购文件本身（`tender.processor.ts` 不读澄清表，`extractChunked(pages, taskId, onUsage)`）。以下为历史留档。
+
 `BidClarification`（已回复的）可能实质修改招标要求。`TenderExtractorService` 输入增加澄清：
 
 ```typescript
