@@ -1,0 +1,105 @@
+【直连 :4001 的真实返回】弘沣 capabilities: 200 {"provider":"scca","kind":"ca","signingSerial":"3bf7e28c16256b0fb94c7fe932be1a76556fb35c","signingNotAfter":"2027-10-16T07:41:32.000Z","hasFingerprint":"string","encryptionNotAfter":"2027-10-16T07:41:32.000Z","revision":0}
+
+===== C1-证书页-已绑定-助手在线（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/profile/ukey",
+  "heroTitle": "证书与U盾",
+  "heroSub": "四川CA 数字证书与 U盾管理",
+  "toasts": [],
+  "observerOk": true,
+  "kpi": [
+    {
+      "label": "本机连接",
+      "value": "证书助手在线",
+      "valueColor": "lab(60.1467 -46.5208 27.9255)",
+      "sub": "wss://localhost:36171"
+    },
+    {
+      "label": "绑定状态",
+      "value": "已绑定",
+      "valueColor": "lab(60.1467 -46.5208 27.9255)",
+      "sub": "修订 v0"
+    },
+    {
+      "label": "签名证书",
+      "value": "3bf7e28c16…",
+      "valueColor": "lab(16.3477 -0.98893 -10.7631)",
+      "sub": "有效期至 2027-10-16（剩 319 天）"
+    },
+    {
+      "label": "加密证书",
+      "value": "37bf4bfda8…",
+      "valueColor": "lab(16.3477 -0.98893 -10.7631)",
+      "sub": "有效期至 2027-10-16（剩 319 天）"
+    }
+  ],
+  "wizardButtons": [
+    "更换证书（换绑）",
+    "连接与加解密自检"
+  ],
+  "boundBox": {
+    "text": "已绑定 CA 证书签名证书 3bf7e28c1625…b35c · 加密证书 37bf4bfda86b… · 有效期至 2027/10/16更换证书（换绑）",
+    "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+    "titleColor": "lab(60.1467 -46.5208 27.9255)"
+  },
+  "warning": null,
+  "afterClick": null,
+  "apiErrors": []
+}
+ 改写的读接口: []
+ 读过的接口: ["/ca/capabilities","/supplier-portal/status"]
+ 拦截的非 GET 请求: []
+ 控制台错误: []
+
+===== C3-证书页-已绑定-证书已过有效期（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/profile/ukey",
+  "heroTitle": "证书与U盾",
+  "heroSub": "四川CA 数字证书与 U盾管理",
+  "toasts": [],
+  "observerOk": true,
+  "kpi": [
+    {
+      "label": "本机连接",
+      "value": "证书助手在线",
+      "valueColor": "lab(60.1467 -46.5208 27.9255)",
+      "sub": "wss://localhost:36171"
+    },
+    {
+      "label": "绑定状态",
+      "value": "已绑定",
+      "valueColor": "lab(60.1467 -46.5208 27.9255)",
+      "sub": "修订 v0"
+    },
+    {
+      "label": "签名证书",
+      "value": "3bf7e28c16…",
+      "valueColor": "lab(16.3477 -0.98893 -10.7631)",
+      "sub": "已于 2026-11-02 过期"
+    },
+    {
+      "label": "加密证书",
+      "value": "37bf4bfda8…",
+      "valueColor": "lab(16.3477 -0.98893 -10.7631)",
+      "sub": "已于 2026-11-02 过期"
+    }
+  ],
+  "wizardButtons": [
+    "更换证书（换绑）",
+    "连接与加解密自检"
+  ],
+  "boundBox": {
+    "text": "已绑定 CA 证书签名证书 3bf7e28c1625…b35c · 加密证书 37bf4bfda86b… · 有效期至 2026/11/2更换证书（换绑）",
+    "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+    "titleColor": "lab(60.1467 -46.5208 27.9255)"
+  },
+  "warning": null,
+  "afterClick": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/ca/capabilities → 改写返回（签名证书的失效时间改为 30 天前）","/ca/capabilities → 改写返回（签名证书的失效时间改为 30 天前）","/ca/capabilities → 改写返回（签名证书的失效时间改为 30 天前）"]
+ 读过的接口: ["/ca/capabilities","/supplier-portal/status"]
+ 拦截的非 GET 请求: []
+ 控制台错误: []
+
+===== 汇总：2 个场景；拦截的非 GET 请求共 0 个 [] =====
