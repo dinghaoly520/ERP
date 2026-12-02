@@ -82,7 +82,8 @@ async function guard<T>(p: Promise<T>, path: string, opts: ReqOpts = {}): Promis
       }
       throw e;
     }
-    // 断网/超时（fetch 直接 reject，无 ApiError 包装）
+    // 走到这里的是没被包成接口错误的失败：响应不是合法 JSON、读响应体途中断连、调用方主动取消。
+    // 断网和超时已由共享客户端包成状态码 0 的接口错误，走上面那一支
     if (!opts.silent) toast.error("网络异常或请求超时，请检查网络");
     throw e;
   }

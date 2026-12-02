@@ -41,7 +41,7 @@ function BAlert({ type, title, children, className }: {
 }) {
   const Icon = type === "error" ? CircleX : type === "warning" ? TriangleAlert : type === "success" ? CircleCheck : Info;
   return (
-    <div className={`b-alert b-alert--${type}${className ? " " + className : ""}`}>
+    <div className={`b-alert b-alert--${type} b-alert--readable${className ? " " + className : ""}`}>
       <span className="b-alert-ico"><Icon size={15} strokeWidth={2} /></span>
       <div className="b-alert-body">
         {title !== undefined && <span className="b-alert-title">{title}</span>}
