@@ -37,6 +37,7 @@ import { isSealedFieldSm, openPiiForMask } from '../common/crypto/sm-field-crypt
 import { logSensitiveAccess } from '../common/sensitive-access.util';
 import { EVALUATION_COOLDOWN_MS, reevalAllowed, latestSupplierEvals } from '../common/evaluation-dedupe.util';
 import { openChangeValue, maskChangeValue } from './change-record-pii';
+import { captureChangeOldValue } from './change-old-value.util';
 import { maskPhone, maskIdNumber, maskEmail, maskBankAccount } from '../common/pii-mask';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
 
@@ -3012,7 +3013,8 @@ export class SupplierService {
       throw new BadRequestException({ error: '该字段已有待审核的变更申请，请等待审核结果', code: 'DUPLICATE_PENDING_CHANGE' });
     }
 
-    const oldValue = supplier[dto.fieldName as keyof typeof supplier] as string;
+    // 聚合字段（关系表/数组列）取不到列值——改取当前行快照作原值（2026-12-02，见 util 注释）
+    const oldValue = await captureChangeOldValue(this.prisma, supplierId, dto.fieldName, supplier[dto.fieldName as keyof typeof supplier]);
 
     const record = await this.prisma.supplierChangeRecord.create({
       data: {

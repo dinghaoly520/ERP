@@ -109,7 +109,7 @@ export function ProjectCard({
       <div className="mt-4 grid gap-2 text-sm text-[color:var(--muted-foreground)] sm:grid-cols-2">
         <div>采购方式：{item.procurementMethod || '待补充'}</div>
         <div>采购类别：{item.procurementCategory || '待补充'}</div>
-        <div>预算金额：{item.budgetAmount.toLocaleString('zh-CN')}</div>
+        <div>预算金额：{item.budgetAmountText?.trim() || `${item.budgetAmount.toLocaleString('zh-CN')} 元`}</div>
         <div>
           当前阶段：<span className="font-semibold" style={{ color: currentStageColor }}>{round > 1 ? `第 ${round} 轮 · ` : ''}{currentStage?.stageName ?? item.currentStage}</span>
         </div>

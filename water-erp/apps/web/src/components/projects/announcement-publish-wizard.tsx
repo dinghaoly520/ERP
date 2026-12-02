@@ -21,7 +21,7 @@ import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/li
 import { formatYuanExact } from '@/lib/format';
 import { normalizeAnnouncementContentHtml } from '@/lib/announcement-prose';
 import { UploadProgressRow } from '../upload/upload-progress-row';
-import { uploadProjectStageAttachment, getPmBidProject, type UploadStageAttachmentResult } from '@/lib/api/project-management';
+import { uploadProjectStageAttachment, getPmBidProject, pmiBudgetDisplay, type UploadStageAttachmentResult } from '@/lib/api/project-management';
 import { getBidProjectDetail } from '@/lib/api/bid';
 import { generateFieldContent } from '@/lib/api/tender-sample';
 import { getSupplierList } from '@/lib/api/supplier';
@@ -203,7 +203,7 @@ function buildCanonicalMeta(
     .join(' ');
   put('projectCode', project?.projectCode);
   put('method', project?.procurementMethod);
-  put('budget', d.maxPriceNumeric || (project?.budgetAmount != null ? String(project.budgetAmount) : undefined));
+  put('budget', d.maxPriceNumeric || pmiBudgetDisplay(project) || undefined);
   put('scope', d.projectOverview);
   // 直接采购（单一来源）无投标竞争，不发布「投标人资格要求」——供应商信息已在公告正文「拟定供应商信息」体现，
   // 把供应商名称写成资格要求不合理。
@@ -893,7 +893,11 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     let openSync = { source: '', applied: false }; // 开标时间同步结果（块内赋值，落缓存处消费）
     {
       const fd = filledDraft as Record<string, string>;
-      if (!fd.maxPriceNumeric?.trim() && project.budgetAmount != null) fd.maxPriceNumeric = String(project.budgetAmount);
+      // 预算文字形态（2026-12-02）：文字预算原文预填（公告金额字段支持文字直显）
+      if (!fd.maxPriceNumeric?.trim()) {
+        const budget = pmiBudgetDisplay(project);
+        if (budget) fd.maxPriceNumeric = budget;
+      }
       if (!fd.projectOverview?.trim() && project.projectOverview?.trim()) fd.projectOverview = project.projectOverview;
       if (!fd.qualificationRequirements?.trim() && project.supplierRequirements?.trim()) fd.qualificationRequirements = project.supplierRequirements;
       // 流标/中标公告「项目简要说明」（2026-11-16）：项目概况优先、采购事由兜底——
@@ -932,7 +936,11 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       // ★ 中标公告：直接从项目数据预填（字段键与采购公告不同——maxPrice 非 maxPriceNumeric、
       // 开标时间为 composite；投标单位/报价改由评标结果异步导入，这里只做无评标结果时的兜底）
       if (initialCategory === 'winning_bid') {
-        if (!fd.maxPrice?.trim() && project.budgetAmount != null) fd.maxPrice = String(project.budgetAmount);
+        if (!fd.maxPrice?.trim()) {
+          // 预算文字形态（2026-12-02）：文字预算原文预填（公告金额字段支持文字直显）
+          const budget = pmiBudgetDisplay(project);
+          if (budget) fd.maxPrice = budget;
+        }
         if (!fd.bidOpeningTime?.trim() && project.bidOpeningTime?.trim()) {
           fd.bidOpeningTime = toDatetimeLocalValue(project.bidOpeningTime);
           if (!fd.bidOpeningTimeType?.trim()) fd.bidOpeningTimeType = 'datetime';

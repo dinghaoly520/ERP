@@ -9,6 +9,7 @@ import type {
   AnnouncementFieldKey,
 } from "../../lib/types/announcement";
 import type { TenderDocumentType } from "../../lib/types/tender-write";
+import { isTextAmount } from "../../lib/tender-write/announcement-templates";
 import { useCompanyInfo } from "@/lib/api/company-info";
 
 /**
@@ -333,11 +334,19 @@ function InvitedOrInternalBiddingAnnouncementPreview({
           <p>
             {isPublic ? "1、招标内容包括：" : "1、采购内容包括："}{PV(draft.projectOverview, "{{项目概况和采购内容}}", "projectOverview", true)}
           </p>
-          <p>
-            2、最高限价：人民币
-            {PV(draft.maxPriceChinese, "{{最高限价（大写）}}", "maxPriceChinese")}整（¥
-            {PV(draft.maxPriceNumeric, "{{最高限价（小写）}}", "maxPriceNumeric")}）（含税价）。
-          </p>
+          {/* 金额文字模式（2026-12-02 用户裁定）：小写填文字（如「详见采购文件」）时整句直显，
+              不再套「人民币大写整（¥小写）（含税价）」句式——与导出端整段替换同口径 */}
+          {isTextAmount(draft.maxPriceNumeric) ? (
+            <p>
+              2、最高限价：{PV(draft.maxPriceNumeric, "{{最高限价（小写）}}", "maxPriceNumeric")}。
+            </p>
+          ) : (
+            <p>
+              2、最高限价：人民币
+              {PV(draft.maxPriceChinese, "{{最高限价（大写）}}", "maxPriceChinese")}整（¥
+              {PV(draft.maxPriceNumeric, "{{最高限价（小写）}}", "maxPriceNumeric")}）（含税价）。
+            </p>
+          )}
           {isPublic && (
             <p>
               3、资格审查方式：{PV((draft as Record<string, string>).qualificationReviewMethod, "{{资格审查方式}}", "qualificationReviewMethod")}
@@ -487,11 +496,18 @@ function SingleSourceAnnouncementPreview({
         </div>
         <div className="mt-2 space-y-1 text-[0.92rem] leading-8">
           <p>{PV(draft.projectOverview, "{{项目概况和采购内容}}", "projectOverview", true)}</p>
-          <p>
-            拟采购货物预算金额：人民币
-            {PV(draft.maxPriceChinese, "{{预算金额（大写）}}", "maxPriceChinese")}整（¥
-            {PV(draft.maxPriceNumeric, "{{预算金额（小写）}}", "maxPriceNumeric")}）（含税价）。
-          </p>
+          {/* 金额文字模式（2026-12-02）：同采购公告——文字直显，不套大写句式 */}
+          {isTextAmount(draft.maxPriceNumeric) ? (
+            <p>
+              拟采购货物预算金额：{PV(draft.maxPriceNumeric, "{{预算金额（小写）}}", "maxPriceNumeric")}。
+            </p>
+          ) : (
+            <p>
+              拟采购货物预算金额：人民币
+              {PV(draft.maxPriceChinese, "{{预算金额（大写）}}", "maxPriceChinese")}整（¥
+              {PV(draft.maxPriceNumeric, "{{预算金额（小写）}}", "maxPriceNumeric")}）（含税价）。
+            </p>
+          )}
         </div>
       </div>
 
@@ -697,12 +713,14 @@ function WinningBidAnnouncementPreview({
           <p>{PV(draft.projectBriefDescription, "{{项目简要说明}}", "projectBriefDescription", true)}</p>
         </div>
 
-        {/* 三 */}
+        {/* 三（金额文字模式 2026-12-02：小写填文字时直显，不套大写句式——与导出端同口径） */}
         <p>
           三、采购限价：
           <br />
-          最高限价人民币{PV((draft as Record<string, string>).maxPriceChinese ?? "", "{{最高限价（大写）}}", "maxPriceChinese" as AnnouncementFieldKey)}（¥
-          {PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}）（含税价）。
+          {isTextAmount(draft.maxPrice)
+            ? <>最高限价{PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}。</>
+            : <>最高限价人民币{PV((draft as Record<string, string>).maxPriceChinese ?? "", "{{最高限价（大写）}}", "maxPriceChinese" as AnnouncementFieldKey)}（¥
+              {PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}）（含税价）。</>}
         </p>
 
         {/* 四 */}
@@ -784,8 +802,10 @@ function WinningBidAnnouncementPreview({
             <p>现将本次项目的中标结果公示如下：</p>
             <p>
               {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
-              {draft.bidder1Name}，中标金额为人民币
-              {draft.bidder1Price}（¥{draft.bidder1Price}）（含税价）。
+              {draft.bidder1Name}，{isTextAmount(draft.bidder1Price)
+                ? <>中标金额为{draft.bidder1Price}。</>
+                : <>中标金额为人民币
+              {draft.bidder1Price}（¥{draft.bidder1Price}）（含税价）。</>}
             </p>
           </div>
         )}

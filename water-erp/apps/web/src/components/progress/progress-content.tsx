@@ -395,7 +395,7 @@ function ProjectCard({ project, index, reducedMotion }: { project: DerivedProjec
               <span style={{ color: "var(--gold)" }}>立项人：{project.requesterName || "未登记"}</span>
               <span style={{ color: "var(--gold)" }}>立项部门：{project.requesterDepartment || "未设置"}</span>
               <span style={{ color: "var(--accent-strong)" }}>采购方式：{project.procurementMethod || "未设置"}</span>
-              <span className="font-medium" style={{ color: "var(--muted-foreground)" }}>项目预算：{formatWan(project.budgetAmount)}</span>
+              <span className="font-medium" style={{ color: "var(--muted-foreground)" }}>项目预算：{project.budgetAmountText?.trim() || formatWan(project.budgetAmount)}</span>
             </div>
           </div>
           <div className="shrink-0 text-right">

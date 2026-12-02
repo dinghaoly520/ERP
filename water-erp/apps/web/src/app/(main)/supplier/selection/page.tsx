@@ -27,6 +27,7 @@ import { readConfirmThresholdLocal, writeConfirmThreshold, syncConfirmThresholdF
 import { QualificationAnalysisPanel } from '@/components/supplier/qualification-analysis-panel';
 import { ComparePanel } from '@/components/supplier/compare-panel';
 import { exportShortlistToExcel } from '@/lib/excel-export';
+import { summarizeChangeValue } from '@/lib/change-value-summary';
 import { StepTrack } from '@/components/step-track';
 import { apiFetch } from '@/lib/api/api-fetch';
 import { CopyIconButton } from '@/components/copy-icon-button';
@@ -4099,7 +4100,8 @@ export function SupplierSelectionPage({
                       <h4 className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--muted-foreground)]">资料变更记录（近 {detailData.changeRecords.length} 条）</h4>
                       {detailData.changeRecords.map((c: any, i: number) => (
                         <div key={i} className="text-[11px] text-[var(--muted-foreground)]">
-                          <span className="font-semibold text-[var(--foreground)]">{c.fieldLabel || '资料信息'}</span>：{c.oldValue || '（空）'} → {c.newValue || '（空）'}
+                          {/* 聚合字段（业绩/银行账户/标签）摘要化（2026-12-02）——原样渲染是压缩 JSON 串 */}
+                          <span className="font-semibold text-[var(--foreground)]">{c.fieldLabel || '资料信息'}</span>：{summarizeChangeValue(c.fieldName, c.oldValue)} → {summarizeChangeValue(c.fieldName, c.newValue, c.oldValue)}
                           <span className="ml-1.5">{c.status === 'APPROVED' ? '已通过' : c.status === 'REJECTED' ? '已拒绝' : '待审核'}</span>
                           {c.createdAt && <span className="tabular-nums"> · {c.createdAt.slice(0, 10)}</span>}
                         </div>

@@ -17,6 +17,8 @@ export interface ProjectWithCreator {
   currentRound: number | null;
   status: ProjectManagementStatus;
   budgetAmount: number;
+  /** 预算金额文字形态（2026-12-02）：填文字（如「详见采购文件」）时原文（数值列=0）——展示/AI 上下文优先 */
+  budgetAmountText?: string | null;
   createdAt: string;
   updatedAt: string;
   createdById: string | null;
@@ -482,7 +484,8 @@ export class ProgressService {
         采购方式: p.procurementMethod || '未设置',
         当前阶段: sc.round > 1 ? `第 ${sc.round} 轮 · ${stageLabel}` : stageLabel,
         完成度: `${sc.percent}%`,
-        预算: p.budgetAmount ? `${(p.budgetAmount / 10000).toFixed(1)}万` : '未设置',
+        // 预算文字形态（2026-12-02）：文字预算（如「详见采购文件」）原文进 AI 上下文
+        预算: p.budgetAmountText?.trim() || (p.budgetAmount ? `${(p.budgetAmount / 10000).toFixed(1)}万` : '未设置'),
         最近更新: daysSinceUpdate === 0 ? '今天有更新' : `${daysSinceUpdate}天未更新`,
         已完成阶段数: sc.completed,
         总阶段数: sc.total,

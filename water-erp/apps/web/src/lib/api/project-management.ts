@@ -45,6 +45,8 @@ export type InitiationFields = {
   procurementMethod: ProcurementMethod;
   procurementCategory: string;
   budgetAmount: number;
+  /** 预算金额文字形态（2026-12-02）：填文字（如「详见采购文件」）时原文落本列、budgetAmount 置 0 */
+  budgetAmountText?: string;
   projectReason: string;
   supplierRequirements: string;
   hasProcurementDemand: boolean;
@@ -88,6 +90,16 @@ export function buildProjectManagementCreatePayload(fields: InitiationFields) {
       ? { demandFields: { demandProject, demandContractNumber } }
       : {}),
   };
+}
+
+/** 预算展示/预填取值（2026-12-02 用户裁定）：预算支持填文字——文字列（budgetAmountText）
+ *  优先，回落数值列；两列皆空回空串。公告预填/详情展示等消费面统一走本口，勿裸读数值列。 */
+export function pmiBudgetDisplay(
+  p: { budgetAmountText?: string | null; budgetAmount?: number | null } | null | undefined,
+): string {
+  const t = p?.budgetAmountText?.trim();
+  if (t) return t;
+  return p?.budgetAmount != null ? String(p.budgetAmount) : '';
 }
 
 export async function fetchProjectManagementList(
@@ -304,7 +316,8 @@ export function compareFields(
     requesterDepartment?: string;
     procurementTitle?: string;
     procurementCategory?: string;
-    budgetAmount?: number;
+    /** 2026-12-02 预算文字形态：手填文字（如「详见采购文件」）原样参与比对（字符串化口径不变） */
+    budgetAmount?: number | string;
     projectReason?: string;
     supplierRequirements?: string;
     initiationDate?: string;
