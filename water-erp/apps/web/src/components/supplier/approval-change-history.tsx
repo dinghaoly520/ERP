@@ -8,6 +8,7 @@ import { ApprovalTimeline } from '@/components/workbench/approval-timeline';
 import { StatusBadge } from '@/components/workbench';
 import { CopyIconButton } from '@/components/copy-icon-button';
 import { Loader2, CheckCircle2, XCircle, RotateCcw, FileEdit, FileText, Paperclip } from 'lucide-react';
+import { summarizeChangeValue, parsePerformanceRows, diffPerformanceRows, type PerformanceRow } from '@/lib/change-value-summary';
 
 /**
  * 审核与变更记录（2026-11-09 用户裁定）：注册审核留痕（ApprovalRecord）与资料变更
@@ -145,7 +146,9 @@ function ChangeRow({ record: c, supplierName, expanded, onToggle, onReviewChange
 }) {
   const isConvert = c.fieldName === 'convertToRegular';
   const st = CHANGE_STATUS[c.status] || { label: c.status, tone: 'gray' as const };
-  const newVal = isConvert ? '企业资料+联系人+资质' : (c.newValue || '—');
+  // 聚合字段（业绩/银行账户/标签）的 JSON 载荷摘要化展示（2026-12-02）——原样渲染是压缩 JSON 串连排
+  const oldSummary = summarizeChangeValue(c.fieldName, c.oldValue);
+  const newSummary = isConvert ? '企业资料+联系人+资质' : summarizeChangeValue(c.fieldName, c.newValue, c.oldValue);
   return (
     <div className={`-mx-2 cursor-pointer rounded-xl px-2 py-1.5 transition-colors hover:bg-[color-mix(in_oklch,var(--foreground)_3%,transparent)] ${expanded ? 'bg-[color-mix(in_oklch,var(--foreground)_2%,transparent)]' : ''}`} onClick={onToggle}>
       <div className="flex items-center gap-3">
@@ -162,7 +165,7 @@ function ChangeRow({ record: c, supplierName, expanded, onToggle, onReviewChange
             <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
           </div>
           <div className="mt-0.5 truncate text-xs text-[var(--muted-foreground)]">
-            {supplierName} 提交 · {fmtDateTime(c.createdAt)} · {c.oldValue || '—'} → {newVal}
+            {supplierName} 提交 · {fmtDateTime(c.createdAt)} · {oldSummary} → {newSummary}
           </div>
         </div>
         {c.status === 'PENDING' && (
@@ -177,6 +180,7 @@ function ChangeRow({ record: c, supplierName, expanded, onToggle, onReviewChange
       {expanded && (
         <div className="mt-3 rounded-xl bg-[color-mix(in_oklch,var(--foreground)_1.5%,transparent)] px-4 py-3">
           {c.reason && <p className="mb-2.5 text-xs text-[var(--muted-foreground)]">变更原因：{c.reason}</p>}
+          {c.fieldName === 'performances' && <PerformanceChangeDetail oldValue={c.oldValue} newValue={c.newValue} />}
           <ApprovalTimeline compact events={[
             { action: '提交变更申请', actor: supplierName, time: c.createdAt, note: c.reason, outcome: 'pending' as const },
             ...(c.status !== 'PENDING' ? [{
@@ -190,6 +194,51 @@ function ChangeRow({ record: c, supplierName, expanded, onToggle, onReviewChange
           ]} />
         </div>
       )}
+    </div>
+  );
+}
+
+/** 业绩变更明细（2026-12-02）：聚合 JSON 结构化展示——有原值快照时按行级差异分「本次新增/移除」，存量无原值整表罗列 */
+function PerformanceChangeDetail({ oldValue, newValue }: { oldValue?: string | null; newValue?: string | null }) {
+  const rows = parsePerformanceRows(newValue);
+  if (!rows || rows.length === 0) return null;
+  // 原值缺失/解析失败不做行级差异（与摘要同口径），回退整表明细
+  const oldRows = parsePerformanceRows(oldValue);
+  const diff = oldRows ? diffPerformanceRows(oldValue, newValue) : null;
+  const sections: Array<{ label: string; rows: PerformanceRow[]; muted?: boolean }> =
+    diff && (diff.added.length > 0 || diff.removed.length > 0)
+      ? [
+        ...(diff.added.length > 0 ? [{ label: `本次新增（${diff.added.length} 项）`, rows: diff.added }] : []),
+        ...(diff.removed.length > 0 ? [{ label: `本次移除（${diff.removed.length} 项）`, rows: diff.removed, muted: true }] : []),
+      ]
+      : [{ label: `业绩明细（${rows.length} 项 · 整体更新）`, rows }];
+  return (
+    <div className="mb-2.5">
+      {sections.map(sec => (
+        <div key={sec.label} className={sec.muted ? 'opacity-60' : ''}>
+          <p className="mb-1.5 text-[11px] font-bold tracking-wider text-[var(--muted-foreground)]">{sec.label}</p>
+          <div className="space-y-1.5">
+            {sec.rows.map((p, i) => (
+              <div key={i} className="text-xs leading-5 text-[var(--muted-foreground)]">
+                <span className="font-semibold text-[var(--foreground)]">{p.projectName || '（未命名项目）'}</span>
+                {p.clientName ? ` · ${p.clientName}` : ''}
+                {p.contractAmount ? ` · ${p.contractAmount}` : ''}
+                {p.signDate ? ` · ${p.signDate}` : ''}
+                {p.description && <span className="block text-[11px]">{p.description}</span>}
+                {(p.proofFiles ?? []).filter((f): f is { name?: string; url: string } => !!f?.url).length > 0 && (
+                  <span className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5">
+                    {(p.proofFiles ?? []).filter((f): f is { name?: string; url: string } => !!f?.url).map((f, fi) => (
+                      <a key={fi} href={f.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-[var(--accent)] hover:underline">
+                        <Paperclip size={10} />{f.name || `证明材料 ${fi + 1}`}
+                      </a>
+                    ))}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

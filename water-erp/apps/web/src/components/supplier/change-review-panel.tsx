@@ -11,6 +11,7 @@ import {
   type SupplierChangePendingRow,
 } from '@/lib/api/supplier';
 import { userFacingMessage } from '@water-erp/client';
+import { summarizeChangeValue } from '@/lib/change-value-summary';
 
 /**
  * 供应商资料变更审批：:3004 供应商门户「资料变更」提交（字段白名单内 oldValue→newValue + 理由），
@@ -106,10 +107,13 @@ export function ChangeReviewPanel() {
                   </td>
                   <td style={{ textAlign: 'center' }}>{row.fieldLabel || '资料信息'}</td>
                   <td>
+                    {/* 聚合字段（业绩/银行账户/标签）摘要化（2026-12-02）——原样渲染是压缩 JSON 串连排截断 */}
                     <div className="flex items-center gap-1.5 min-w-0 max-w-[320px]">
-                      <span className="truncate text-[var(--muted-foreground)]" title={row.oldValue ?? ''}>{row.oldValue || '（空）'}</span>
+                      <span className="truncate text-[var(--muted-foreground)]">{summarizeChangeValue(row.fieldName, row.oldValue)}</span>
                       <ArrowRight size={12} className="shrink-0 text-[var(--accent)]" />
-                      <span className="truncate font-semibold" title={row.newValue ?? ''}>{row.newValue || '（空）'}</span>
+                      <span className="truncate font-semibold" title={summarizeChangeValue(row.fieldName, row.newValue, row.oldValue)}>
+                        {summarizeChangeValue(row.fieldName, row.newValue, row.oldValue)}
+                      </span>
                     </div>
                   </td>
                   <td className="max-w-[180px] truncate" title={row.reason ?? ''}>{row.reason || '—'}</td>

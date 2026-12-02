@@ -28,6 +28,7 @@ import { encryptBuffer, decryptBuffer, streamToBuffer } from '../announcement/bi
 import { wrapKey, unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
 import { sealField, openField } from '../common/crypto/field-crypto';
 import { sealChangeValue, openChangeValue } from '../supplier/change-record-pii';
+import { captureChangeOldValue } from '../supplier/change-old-value.util';
 import { openPii, openPiiForMask, sealPii, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { assertContactPhonesUnique, assertPrimaryContactMatchesAccount } from '../supplier/contact-phone-unique';
 import { SignatureService } from '../common/crypto/signature.service';
@@ -1309,7 +1310,8 @@ export class SupplierPortalService {
       await assertCreditCodeChangeable(this.prisma, supplier, dto.newValue);
     }
 
-    const oldValue = supplier[dto.fieldName as keyof typeof supplier] as string;
+    // 聚合字段（关系表/数组列）取不到列值——改取当前行快照作原值（2026-12-02，见 util 注释）
+    const oldValue = await captureChangeOldValue(this.prisma, supplierId, dto.fieldName, supplier[dto.fieldName as keyof typeof supplier]);
     const created = await this.prisma.supplierChangeRecord.create({
       data: {
         supplierId,
