@@ -266,3 +266,10 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
 - `GET /api/sasac/extract?profile=SASAC|SHUILI&companyId=`（admin；取代 `/procurements/sasac-extract`）；`POST /sasac/publish/check`、`POST /sasac/publish` 的 body 带 `profile` 与 `shuiliProjects/shuiliProcess/shuiliSuppliers`；`GET /sasac/publish/latest|versions?profile=`；`GET/PUT /sasac/profile/settings`；`PUT /sasac/overrides/:table/:rowKey` 的表名含水利厅三张表。
 - 快照增 `profile`（默认 SASAC）与 `payload Json?`；唯一键改 `(profile, scopeKey, version)`；迁移 `20261201120000_sasac_profile_shuili`、`20261201130000_sasac_snapshot_payload`。对外拉取接口分口径两套（见 14.1 末条）；自动发布（归档 / 定时）只针对 SASAC。
 - 补录校验扩展到 code（须可映射的中文值）/ yesno（须 是/否）列。
+
+## 15. 发布范围收口：弹窗固定全部公司（2026-12-02 用户裁定「一起改」）
+
+- **生产实录**：台账页公司选择器选着某家公司时点「发送监管平台 → 发布」，版本落成公司范围（`scopeKey=公司`）；对接信息顶部「最近发布」按同一范围查、有值，而对方不带 `?companyId=` 的缺省拉取与「发布记录」只看「全部公司」范围——`/versions` 回 `{"versions":[]}`、`/extract` 404 `SASAC_NOT_PUBLISHED`，界面与对外接口对不上。
+- **裁定**：国资委与水利厅两口径的提取弹窗**数据范围固定全部公司**，不再跟随台账页公司选择器——与归档/每日自动发布、对接信息「发布记录」、对方缺省拉取四处同口径，手动发布从此不再产生公司范围版本。`SasacExtractModal` / `SasacPublishDialog` / `SasacIntegrationPanel` 去掉 `companyId` 属性（`fetchSasacExtract(undefined, profile)`、`fetchSasacLatest(undefined, profile)`），台账页挂载处不再传 `companyId`。
+- **接口层不变**：`GET /api/sasac/extract|publish/latest|publish/versions?companyId=` 与对外 `?companyId=` 参数照旧可用（§9 口径：缺省全部公司、不合并各公司范围），`SasacPublishScope.companyId?` 保留在客户端类型里；只是界面不再设置它。存量公司范围版本不迁移、不出现在「发布记录」里，对方带 `?companyId=` 仍能取到。
+- 生产环境变量（`.env.example` 117–122 行已列）：`SASAC_OPEN_BASE_URL=https://ssyc.scsfjt.com/api/sasac/open/v1`（未设则发布窗显示相对路径 `/api/sasac/open/v1`，2026-12-02 生产实录）；`SASAC_OPEN_IP_ALLOWLIST`、`SASAC_INTERFACE_DOC_PATH` 可选。同源 `/api/` 的 404 到外网会被边缘层换成 HTML 页（接口 JSON 错误体到不了对方），已提请网络组关闭 `/api/` 的自定义错误页。
