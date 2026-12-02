@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { getActiveCaBinding, getSigningCertFingerprint } from '../ca-binding';
+import { getActiveCaBinding, getSigningCertFingerprint, isSigningCertExpired } from '../ca-binding';
 import {
   judgeSubmitReadiness, submitBlockFor, SUBMIT_BLOCK_COPY, cannotSubmitTitle,
 } from '../submit-readiness';
@@ -46,11 +46,20 @@ const UNBOUND = {
   allowedActions: [],
   allowedEnvelopeVersions: ['dual-v2'],
 };
+/** 签名证书的失效时间（BOUND 里那张证书的） */
+const VALID_UNTIL = new Date('2027-10-16T07:41:32.000Z').getTime();
+/** 已绑定、但签名证书已经过了有效期（绑定还在生效，接口照样回绑定） */
+const EXPIRED_BOUND = {
+  ...BOUND,
+  activeBinding: { ...BOUND.activeBinding, signingCert: { ...BOUND.activeBinding.signingCert, notAfter: '2026-09-28T07:50:00.000Z' } },
+};
 const STATUS = { id: 'sup-1', name: '某公司', status: 'APPROVED', createdAt: '2026-01-01T00:00:00.000Z' };
 const ADMIN_CERT = { adminCertId: 'admin-1', publicKey: 'PUBKEY', certDn: 'CN=平台' };
 
-const judge = (caps: unknown, status: unknown = STATUS, adminCert: unknown = ADMIN_CERT) =>
-  judgeSubmitReadiness({ caps, status, adminCert });
+const judge = (caps: unknown, status: unknown = STATUS, adminCert: unknown = ADMIN_CERT, nowMs?: number) =>
+  judgeSubmitReadiness({ caps, status, adminCert, nowMs });
+/** 判定用的时间：取在 VALID_UNTIL 之后 */
+const NOW = VALID_UNTIL + 24 * 3600_000;
 
 // ── 判定 ──
 
@@ -88,6 +97,29 @@ test('已绑定就绪与否只看绑定：不再读「可投递方式」那个�
   assert.equal(judge({ ...BOUND, allowedEnvelopeVersions: 'dual-v3' }).kind, 'ready');
 });
 
+test('已绑定、但签名证书已经过了有效期：单独一种情形，不算就绪（接口要等传完文件才拒，页面得先说出来）', () => {
+  assert.equal(judge(EXPIRED_BOUND, STATUS, ADMIN_CERT, NOW).kind, 'cert-expired');
+});
+
+test('过没过期按传入的时间判，与接口的闸同一口径：失效那一刻起就算过期，前一毫秒还不算', () => {
+  assert.equal(judge(BOUND, STATUS, ADMIN_CERT, VALID_UNTIL).kind, 'cert-expired');
+  const ready = judge(BOUND, STATUS, ADMIN_CERT, VALID_UNTIL - 1);
+  assert.equal(ready.kind, 'ready');
+});
+
+test('接口没给失效时间、或读不出来：不当作过期（交给接口把关，页面不误拦）', () => {
+  for (const notAfter of [undefined, '', '不是时间', 20271016]) {
+    const caps = { ...BOUND, activeBinding: { ...BOUND.activeBinding, signingCert: { ...BOUND.activeBinding.signingCert, notAfter } } };
+    assert.equal(judge(caps, STATUS, ADMIN_CERT, NOW).kind, 'ready', `notAfter=${String(notAfter)}`);
+  }
+});
+
+test('不传时间就按当前时间判', () => {
+  // EXPIRED_BOUND 的失效时间在 2026-09-28，早于运行用例的任何时刻
+  assert.equal(judge(EXPIRED_BOUND).kind, 'cert-expired');
+  assert.equal(judge(BOUND).kind, 'ready');
+});
+
 test('已绑定但取不到供应商身份：单独一种情形（不是「请先绑定」）', () => {
   assert.equal(judge(BOUND, {}).kind, 'identity-missing');
   assert.equal(judge(BOUND, null).kind, 'identity-missing');
@@ -108,12 +140,17 @@ test('已绑定、平台加密证书取不到的其它原因（断网、服务�
 test('判定顺序：没绑证书优先于其它情形——没绑的人先看到自己能做的事', () => {
   assert.equal(judge(UNBOUND, null, { code: 'ADMIN_CERT_MISSING' }).kind, 'need-bind');
   assert.equal(judge(BOUND, null, { code: 'ADMIN_CERT_MISSING' }).kind, 'identity-missing');
+  // 证书过期同样是供应商自己能解决的事，排在身份与平台加密证书之前
+  assert.equal(judge(EXPIRED_BOUND, null, { code: 'ADMIN_CERT_MISSING' }, NOW).kind, 'cert-expired');
+  assert.equal(judge(EXPIRED_BOUND, {}, { code: 'NETWORK_ERROR' }, NOW).kind, 'cert-expired');
+  // 没绑仍然排在最前
+  assert.equal(judge({ ...EXPIRED_BOUND, activeBinding: null }, null, null, NOW).kind, 'need-bind');
 });
 
 // ── 文案 ──
 
-test('四种不能投的情形各有一句标题；就绪时没有提示', () => {
-  const kinds = ['need-bind', 'identity-missing', 'platform-not-ready', 'load-failed'] as const;
+test('五种不能投的情形各有一句标题；就绪时没有提示', () => {
+  const kinds = ['need-bind', 'cert-expired', 'identity-missing', 'platform-not-ready', 'load-failed'] as const;
   assert.deepEqual(Object.keys(SUBMIT_BLOCK_COPY).sort(), [...kinds].sort());
   for (const kind of kinds) {
     assert.ok(SUBMIT_BLOCK_COPY[kind].title.trim().length > 0, `${kind} 有标题`);
@@ -122,12 +159,12 @@ test('四种不能投的情形各有一句标题；就绪时没有提示', () =>
     assert.equal(block.title, SUBMIT_BLOCK_COPY[kind].title, `${kind} 取到自己的标题`);
   }
   assert.equal(submitBlockFor(judge(BOUND)), null);
-  assert.equal(new Set(kinds.map((k) => SUBMIT_BLOCK_COPY[k].title)).size, kinds.length, '四种标题互不相同');
+  assert.equal(new Set(kinds.map((k) => SUBMIT_BLOCK_COPY[k].title)).size, kinds.length, '五种标题互不相同');
 });
 
 test('「请先绑定」：正文说清为什么要绑、去哪绑、绑定前能做什么，并给出「前往绑定」', () => {
   const block = SUBMIT_BLOCK_COPY['need-bind'];
-  assert.equal(block.needBind, true);
+  assert.equal(block.goToUkey, '前往绑定');
   assert.ok(block.body);
   assert.match(block.body!, /U盾/, '说明标书要用 U盾 里的证书');
   assert.match(block.body!, /「证书与U盾」页/, '点名菜单上的那一页');
@@ -135,10 +172,21 @@ test('「请先绑定」：正文说清为什么要绑、去哪绑、绑定前�
   assert.doesNotMatch(block.body!, /管理员/, '这件事供应商自己能做，不用找管理员');
 });
 
-test('其余三种情形不带「前往绑定」，也不挂「投递前需绑定 CA 证书」那句正文', () => {
+test('「证书已过期」：说这张证书不能用了、去哪重新绑定、绑定前能存草稿；按钮叫「前往重新绑定」（人已经绑过，不叫「前往绑定」）', () => {
+  const block = SUBMIT_BLOCK_COPY['cert-expired'];
+  assert.match(block.title, /已过期/);
+  assert.ok(block.body);
+  assert.match(block.body!, /「证书与U盾」页/, '点名去哪一页');
+  assert.match(block.body!, /重新绑定/, '说清到那一页做什么');
+  assert.match(block.body!, /保存草稿/, '重新绑定前可以先填写并保存草稿');
+  assert.doesNotMatch(block.body!, /联系.*管理员|平台没有/, '这件事供应商自己能做，不用找管理员');
+  assert.equal(block.goToUkey, '前往重新绑定');
+});
+
+test('其余三种情形不带去证书页的按钮，也不挂「投递前需绑定 CA 证书」那句正文', () => {
   for (const kind of ['identity-missing', 'load-failed', 'platform-not-ready'] as const) {
     const block = SUBMIT_BLOCK_COPY[kind];
-    assert.ok(!block.needBind, `${kind} 不出「前往绑定」`);
+    assert.ok(!block.goToUkey, `${kind} 不出「前往证书页」的按钮`);
     assert.doesNotMatch(block.body ?? '', /绑定/, `${kind} 的正文不谈绑定`);
   }
 });
@@ -179,6 +227,24 @@ test('签名证书指纹：有才给，缺了或不是字符串给 null', () => 
   assert.equal(getSigningCertFingerprint({ ...BOUND.activeBinding, signingCert: null }), null);
   assert.equal(getSigningCertFingerprint({ ...BOUND.activeBinding, signingCert: { ...BOUND.activeBinding.signingCert, sha256Fingerprint: 42 } }), null);
   assert.equal(getSigningCertFingerprint(null), null);
+});
+
+test('签名证书过没过期：失效时间不晚于现在就算（接口的闸也是这么比的）；没有失效时间、不是字符串、读不出来都不算', () => {
+  assert.equal(isSigningCertExpired(BOUND.activeBinding, VALID_UNTIL), true);
+  assert.equal(isSigningCertExpired(BOUND.activeBinding, VALID_UNTIL - 1), false);
+  assert.equal(isSigningCertExpired(BOUND.activeBinding, VALID_UNTIL + 365 * 86400_000), true);
+  assert.equal(isSigningCertExpired(null, NOW), false);
+  assert.equal(isSigningCertExpired(UNBOUND.activeBinding, NOW), false);
+  assert.equal(isSigningCertExpired({ ...BOUND.activeBinding, signingCert: null }, NOW), false);
+  assert.equal(isSigningCertExpired({ ...BOUND.activeBinding, signingCert: { notAfter: '不是时间' } }, NOW), false);
+  assert.equal(isSigningCertExpired({ ...BOUND.activeBinding, signingCert: { notAfter: 20271016 } }, NOW), false);
+  assert.equal(isSigningCertExpired({ ...BOUND.activeBinding, signingCert: { notAfter: '' } }, NOW), false);
+});
+
+test('提交页的判定用共用的「过没过期」判据，不自己读失效时间', () => {
+  const readiness = stripComments(read('../submit-readiness.ts'));
+  assert.equal(count(readiness, 'isSigningCertExpired('), 1, '判定函数里只有这一处调用');
+  assert.doesNotMatch(readiness, /notAfter/, '失效时间怎么读、怎么比，只在 ca-binding 里写一遍');
 });
 
 /** 「自己判 provider / kind」的旧写法——肯定、否定两种写法都算 */
@@ -265,8 +331,16 @@ test('提交页：提示条的标题、正文、按钮都取自判定结果，�
   assert.ok(submitPage.includes('title={sccaReason.title}'), '标题取自判定结果');
   assert.ok(submitPage.includes('{sccaReason.body && ('), '有正文才出正文');
   assert.ok(submitPage.includes('<span>{sccaReason.body}</span>'), '正文取自判定结果');
-  assert.ok(submitPage.includes('{sccaReason.needBind && <SpButton variant="xs" onClick={() => router.push("/profile/ukey")}>前往绑定</SpButton>}'), '只有「请先绑定」出按钮');
+  assert.ok(
+    submitPage.includes('{sccaReason.goToUkey && <SpButton variant="xs" onClick={() => router.push("/profile/ukey")}>{sccaReason.goToUkey}</SpButton>}'),
+    '按钮出不出、叫什么，都取自判定结果',
+  );
   assert.equal(count(submitPage, 'sccaNeedBind'), 0, '单独的「要绑定」标记已并入判定结果');
+});
+
+test('提交页：判证书过没过期用的是服务器时间（本机时钟不对时截止时间都不信，证书有效期同理）', () => {
+  assert.ok(submitPage.includes('judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() })'), '把服务器时间传进判定');
+  assert.equal(count(submitPage, 'serverNowMs()'), 4, '服务器时间用在四个地方：截止判断的初值、时钟同步后的刷新、定时刷新、证书有效期判定');
 });
 
 test('提交页：U盾环境查询仍是共用加载段的最后一步（接口返回后不再自动丢掉判定结果）', () => {
@@ -281,6 +355,10 @@ test('提交页：重新检查证书环境时，上一次的结论（就绪的�
   const head = submitPage.slice(start, submitPage.indexOf('await Promise.all', start));
   assert.ok(head.includes('setSccaCtx(null);'), '先清掉上一次的就绪结果');
   assert.ok(head.includes('setSccaReason(null);'), '先清掉上一次的提示');
+});
+
+test('提交页：证书页入口只有「证书与U盾」一处路径', () => {
+  assert.equal(count(submitPage, 'router.push("/profile/ukey")'), 1, '去证书页的跳转只有一处');
 });
 
 test('提交页：「不能投标」的标题说出原因（截止已过／不在投标阶段）', () => {

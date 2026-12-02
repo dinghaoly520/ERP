@@ -32,3 +32,17 @@ export function getSigningCertFingerprint(binding: unknown): string | null {
   const fingerprint = (binding as CaActiveBinding | null | undefined)?.signingCert?.sha256Fingerprint;
   return typeof fingerprint === 'string' && fingerprint ? fingerprint : null;
 }
+
+/**
+ * 签名证书是不是已经过了失效时间。
+ * 绑定不会跟着证书过期而失效——证书过期后接口照样回「已绑定」，提交页、证书页要自己看这一条，否则
+ * 供应商会看到「可以投」，填完、传完才被接口拒。接口的闸（投递、补传验签）也是拿这张证书的失效时间
+ * 与当前时间比，这里同口径：失效时间不晚于当前时间即算过期。
+ * 没有失效时间、或读不出来，都不算过期——页面不替接口误拦，最终由接口把关。
+ */
+export function isSigningCertExpired(binding: unknown, nowMs: number): boolean {
+  const raw = (binding as CaActiveBinding | null | undefined)?.signingCert?.notAfter;
+  if (typeof raw !== 'string' || !raw) return false;
+  const notAfter = new Date(raw).getTime();
+  return !Number.isNaN(notAfter) && notAfter <= nowMs;
+}

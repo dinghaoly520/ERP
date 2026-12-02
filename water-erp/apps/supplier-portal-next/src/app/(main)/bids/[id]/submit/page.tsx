@@ -266,8 +266,9 @@ function BidSubmitInner() {
     setBondFile(file);
   }
 
-  /** 投递要用的证书环境：有没有绑定 CA 证书、能不能取到供应商身份和平台加密证书（判定见 lib/submit-readiness）。
-   *  三样并行读；平台加密证书那一次读取静默——取不到时原因由页面自己的提示说，不另外弹接口原话 */
+  /** 投递要用的证书环境：有没有绑定 CA 证书、证书有没有过期、能不能取到供应商身份和平台加密证书（判定见 lib/submit-readiness）。
+   *  三样并行读；平台加密证书那一次读取静默——取不到时原因由页面自己的提示说，不另外弹接口原话。
+   *  证书过没过期按服务器时间判（本机时钟不可信，与截止时间同一口径） */
   async function loadSccaContext() {
     setSccaCtx(null);
     setSccaReason(null);
@@ -277,7 +278,7 @@ function BidSubmitInner() {
         supplierApi.getStatus(),
         supplierApi.getAdminCert({ silent: true }).catch((e: unknown) => e),
       ]);
-      const readiness = judgeSubmitReadiness({ caps, status, adminCert });
+      const readiness = judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() });
       setSccaCtx(readiness.kind === "ready" ? readiness.ctx : null);
       setSccaReason(submitBlockFor(readiness));
     } catch {
@@ -684,7 +685,7 @@ function BidSubmitInner() {
                   {sccaReason.body && (
                     <div className="flex flex-wrap items-center gap-3 text-xs">
                       <span>{sccaReason.body}</span>
-                      {sccaReason.needBind && <SpButton variant="xs" onClick={() => router.push("/profile/ukey")}>前往绑定</SpButton>}
+                      {sccaReason.goToUkey && <SpButton variant="xs" onClick={() => router.push("/profile/ukey")}>{sccaReason.goToUkey}</SpButton>}
                     </div>
                   )}
                 </BAlert>
