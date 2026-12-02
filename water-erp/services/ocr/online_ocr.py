@@ -62,7 +62,7 @@ import re
 import time
 import zlib
 from dataclasses import dataclass
-from typing import Literal, Optional
+from typing import Iterator, Literal, Optional
 
 import httpx
 import pymupdf
@@ -375,8 +375,8 @@ def _strip_jpeg_metadata(data: bytes) -> tuple[Optional[bytes], bool]:
     （_UPLOAD_JPEG_UNREADABLE）：读不懂的字节不知道删掉了什么、留下了什么，不能发出去；调用方带上对象号上抛。
 
     少见结构 = 语料里见不到、剥离的正确性光靠结构保证不了的那些，调用方拿到 True 要逐张解码核对像素：帧头不是
-    SOF0 / SOF1（渐进式、算术编码、无损…）、扫描不止一张、第一张扫描之后删过段、段外出现过 _JPEG_COMMON_MARKERS
-    以外的标记、扫描里有前面带填充字节的重启标记、没有 EOI。"""
+    SOF0 / SOF1（渐进式、算术编码、无损…）、一张帧头都没有、扫描不止一张、第一张扫描之后删过段、段外出现过
+    _JPEG_COMMON_MARKERS 以外的标记、扫描里有前面带填充字节的重启标记、没有 EOI。"""
     if not data.startswith(b"\xff\xd8"):
         raise ValueError(_UPLOAD_JPEG_UNREADABLE)
     end = len(data)
@@ -450,14 +450,15 @@ _JP2_SIGNATURE = b"\x00\x00\x00\x0cjP  \x0d\x0a\x87\x0a"
 _UPLOAD_JP2_UNREADABLE = "图片的 JPEG 2000 结构读不出来——哪些是附属信息无从判断，这份 PDF 不上传"
 
 
-def _jp2_boxes(data: bytes, start: int, end: int) -> list:
-    """data[start:end] 这一段里的盒子，按先后列出：(盒子起点, 载荷起点, 盒子终点, 类型)。只记位置，不拷贝载荷。
+def _jp2_boxes(data: bytes, start: int, end: int) -> Iterator[tuple[int, int, int, bytes]]:
+    """data[start:end] 这一段里的盒子，按先后逐个给出：(盒子起点, 载荷起点, 盒子终点, 类型)。只记位置，不拷贝载荷、
+    不攒列表——盒子数不受上传大小限制，攒成列表的话几十万个 8 字节小盒子能把内存放大几十倍，在逐张核对的
+    大小预检之前就把进程吃掉。
 
     顶层盒子与图片头 jp2h 里面的子盒子是同一个格式、同一种走法——四字节长度（含头部 8 字节）、四字节类型、载荷；
     长度写 1 是 64 位长度（整盒长度在类型后面的 8 字节里，头部共 16 字节），写 0 的直到这一段的末尾 end：顶层是
     文件末尾，子盒子是 jp2h 的结尾。结构读不出来（盒子头不完整、长度小于头部长度或越过 end）抛
     ValueError（_UPLOAD_JP2_UNREADABLE）。"""
-    boxes = []
     pos = start
     while pos < end:
         if pos + 8 > end:  # 盒子头不完整
@@ -474,20 +475,22 @@ def _jp2_boxes(data: bytes, start: int, end: int) -> list:
                 length = end - pos
         if not header <= length <= end - pos:  # 盒子长度含头部：比头部还短、越过 end，都读不出来
             raise ValueError(_UPLOAD_JP2_UNREADABLE)
-        boxes.append((pos, pos + header, pos + length, data[pos + 4:pos + 8]))
+        yield pos, pos + header, pos + length, data[pos + 4:pos + 8]
         pos += length
-    return boxes
 
 
 def _jp2_kept_bytes(data: bytes, start: int, end: int, keep: frozenset) -> Optional[bytes]:
     """data[start:end] 这一段里只留 keep 里的盒子，其余整盒删。返回留下来的字节；没有可去掉的返回 None。"""
-    pieces = []  # 删过盒子才有内容：留下来的字节一截一截记着，最后一截在循环之后补
+    pieces = []  # 留下来的字节一截一截记着，最后一截在循环之后补；连续删掉的子盒子之间是空截，不攒（空字节也占内存）
+    dropped = False  # 删没删过——第一个子盒子就被删时截出来的也是空的，不能拿 pieces 当标记
     kept_from = start
     for box_start, _, box_end, kind in _jp2_boxes(data, start, end):
         if kind not in keep:
-            pieces.append(data[kept_from:box_start])
+            dropped = True
+            if kept_from < box_start:
+                pieces.append(data[kept_from:box_start])
             kept_from = box_end
-    if not pieces:
+    if not dropped:
         return None
     pieces.append(data[kept_from:end])
     return b"".join(pieces)
@@ -519,19 +522,22 @@ def _strip_jp2_metadata(data: bytes) -> Optional[bytes]:
         return None
     if not data.startswith(_JP2_SIGNATURE):
         raise ValueError(_UPLOAD_JP2_UNREADABLE)
-    pieces = []  # 改过才有内容：留下来的字节一截一截记着，最后一截在循环之后补；第一截从签名盒子起算
+    pieces = []  # 留下来的字节一截一截记着，最后一截在循环之后补；连续删掉的盒子之间是空截，不攒（空字节也占内存）
+    dropped = False  # 删没删过——全都是空截时 pieces 还是空的，不能拿它当标记
     kept_from = 0
     for box_start, body_start, box_end, kind in _jp2_boxes(data, len(_JP2_SIGNATURE), len(data)):
         # 图片头里面留下来的子盒子；None = 没有可删的（不是图片头时恒为 None）
         inside = _jp2_kept_bytes(data, body_start, box_end, _JP2_KEEP_HEADER_BOXES) if kind == b"jp2h" else None
         if kind in _JP2_KEEP_BOXES and inside is None:
             continue  # 原样留着
-        pieces.append(data[kept_from:box_start])
+        dropped = True
+        if kept_from < box_start:
+            pieces.append(data[kept_from:box_start])
         if inside is not None:  # 图片头留着，只是里面删过子盒子：头部（长度字段已改）接留下的子盒子
             pieces.append(_jp2_box_header(data, box_start, body_start, body_start - box_start + len(inside)))
             pieces.append(inside)
         kept_from = box_end
-    if not pieces:
+    if not dropped:
         return None
     pieces.append(data[kept_from:])
     return b"".join(pieces)

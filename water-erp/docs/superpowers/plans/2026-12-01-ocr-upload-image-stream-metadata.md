@@ -47,7 +47,7 @@
 1. **写回后没补 `/Filter`**：流被当成未压缩像素，图片全花而哨兵确实没了——只查「哨兵不在」的用例会绿。钉它的是每条「改写后像素与改写前相同」的用例（任务 3 的 `test_upload_images_…`、`test_a_flate_wrapped_jpeg_…`）。
 2. **JPEG 不以 SOI 开头**（坏了的流）：要抛错，不能当成「没问题」放过去——任务 3 `test_an_image_stream_that_cannot_be_read_raises`。
 3. **流被截断、没有 EOI**：段照删、不截尾、当少见结构核对——任务 1 `test_a_truncated_stream_without_eoi_…`、任务 3 `test_a_truncated_image_is_rewritten_and_verified`。
-4. **Flate 包装 + `/DecodeParms` 是数组**：改写后要收成最后一项——任务 3 `test_a_flate_wrapped_jpeg_…`。
+4. **Flate 包装 + `/DecodeParms` 是数组**：改写后按位置取图片编码自己那一项（订正：不再收成最后一项，以全局约束为准）——任务 3 `test_a_flate_wrapped_jpeg_…`。
 5. **少见结构的大图**：核对不了要抛错，不能跳过核对发出去——任务 3 `test_an_image_too_large_to_verify_raises`。
 6. **真实文档里指向空对象的引用**（搬进子 PDF 是「号在、对象不在」的空号）：跳过它，不能让整份文档落本机——任务 3 `test_a_dangling_object_copied_from_the_source_does_not_stop_the_upload`。计划初稿写的是「读不出键就上抛」，全语料干跑时发现会误伤本机语料里的 4 份文档，已改。
 
@@ -346,7 +346,7 @@ def jp2_with_extra_boxes() -> bytes:
 - 编码字节：`xref_stream_raw`；有 Flate 包装就 `zlib.decompress`，抛 `zlib.error` 再按裸 deflate（`zlib.decompressobj(-15)`）试一次，还不行 → `_UPLOAD_IMAGE_UNREADABLE`。
 - 在改写**之前**取 `/Filter`、`/DecodeParms` 两对 `(kind, value)`（`update_stream` 会删掉它们）。
 - 少见结构的先解码取一份像素；`len(samples) > _UPLOAD_VERIFY_MAX_BYTES` → `_UPLOAD_IMAGE_TOO_LARGE`。
-- `sub.update_stream(xref, new, compress=False)`；`sub.xref_set_key(xref, "Filter", "/DCTDecode")`（JPX 写 `/JPXDecode`）；`/DecodeParms` 按 Global Constraints 的规则写回（数组取最后一项：从源码里取最外层的最后一段——`<<…>>`（内部可以再嵌一层字典）或 `null`）。
+- `sub.update_stream(xref, new, compress=False)`；`sub.xref_set_key(xref, "Filter", "/DCTDecode")`（JPX 写 `/JPXDecode`）；`/DecodeParms` 按 Global Constraints 的规则写回（按位置取图片编码自己那一项：字典源码或 `null`；订正：不再取最后一项，以全局约束为准）。
 - 少见结构的再解码一次，五项全同才放行；解码这一步的任何异常 → `_UPLOAD_IMAGE_UNDECODABLE`（`raise … from exc`）。解码写成 `pymupdf.Pixmap(sub, xref)`（经模块属性调用，不要 `from pymupdf import Pixmap`——用例靠替换 `pymupdf.Pixmap` 做探针与故障注入）；上限在解码**之前**判。
 - `build_upload_pdf` 的文档串补一句：图片流里的附属信息也在这里去掉，读不出、核对不过同样上抛。
 
