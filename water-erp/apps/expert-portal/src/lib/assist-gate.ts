@@ -19,6 +19,10 @@ export interface AssistGateFlags {
   pendingVerdictCount: number;
 }
 
+/** AI 判了不通过 = 结论是「不通过」（资格类、响应类任一没过都是这个结论）；其余（通过、待审查、pending、缺失、null）都不算 */
+const qualFailed = (qualificationStatus: string | null | undefined): boolean =>
+  qualificationStatus === '不通过';
+
 export function deriveAssistGate(
   data: Pick<AssistData, 'qualificationStatus' | 'starredResponse' | 'scoreItems'>,
 ): AssistGateFlags {
@@ -28,7 +32,7 @@ export function deriveAssistGate(
   const responsivePending = pendingIn('RESPONSIVE');
   const pendingStarred = data.starredResponse?.pending ?? [];
 
-  const qualFail = data.qualificationStatus === '不通过';
+  const qualFail = qualFailed(data.qualificationStatus);
   const qualOk = data.qualificationStatus === '通过' && qualPending === 0;
   const responsiveFail = data.starredResponse?.allMet === false;
   const responsiveOk =
@@ -44,4 +48,14 @@ export function deriveAssistGate(
     pendingStarred,
     pendingVerdictCount: qualPending + responsivePending,
   };
+}
+
+/** 「系统已标记废标」标签显不显示（2026-12-02 用户裁定）：系统已标记废标，并且 AI 自己也判了不通过——
+ *  两边一致才显示。AI 没判不通过的，即使系统已经标记也不显示：AI 这一侧不因为系统的标记改判，也不提示。
+ *  「系统有没有标记」取评标页实时维护的废标名单（与打分页置灰用的是同一份）：标记加上或撤销，标签即时跟着变。 */
+export function showSystemInvalidMark(
+  qualificationStatus: string | null | undefined,
+  systemMarkedInvalid: boolean | null | undefined,
+): boolean {
+  return systemMarkedInvalid === true && qualFailed(qualificationStatus);
 }

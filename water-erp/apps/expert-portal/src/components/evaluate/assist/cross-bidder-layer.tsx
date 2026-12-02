@@ -5,6 +5,7 @@ import { BarChart3, Download } from 'lucide-react';
 import { sortAssistRanking } from '@water-erp/shared';
 import type { AssistCompareResponse } from '@water-erp/shared';
 import { api } from '@/lib/api';
+import { showSystemInvalidMark } from '@/lib/assist-gate';
 import { RankBadge } from './shared/rank-badge';
 import { RadarChart } from './charts/radar-chart';
 import type { RadarAxis } from './charts/radar-chart';
@@ -21,9 +22,12 @@ const SCORE_CATEGORIES = ['BUSINESS', 'TECHNICAL', 'PRICE'];
 export function CrossBidderLayer({
   projectId,
   activeSupplier,
+  invalidSupplierIds,
 }: {
   projectId: string;
   activeSupplier: string;
+  /** 系统已标记废标的供应商（评标页实时维护的废标名单，存的是供应商行 id）；标签显示与否还要看 AI 自己的结论 */
+  invalidSupplierIds: ReadonlySet<string>;
 }) {
   const [data, setData] = useState<AssistCompareResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -171,6 +175,12 @@ export function CrossBidderLayer({
                     {isActive && (
                       <span className="exp-pill ml-1.5" style={{ '--c': 'var(--accent-strong)' } as React.CSSProperties}>
                         当前
+                      </span>
+                    )}
+                    {/* 系统已标记废标、且 AI 自己也判了不通过才显示（同合规门那枚标签，条件只有一处） */}
+                    {showSystemInvalidMark(b.qualificationStatus, invalidSupplierIds.has(b.supplierId)) && (
+                      <span className="exp-pill ml-1.5" style={{ '--c': 'var(--danger)' } as React.CSSProperties}>
+                        系统已标记废标
                       </span>
                     )}
                   </td>

@@ -18,6 +18,8 @@ interface AssistPanelProps {
   supplierName: string;
   decryptStatus: string;
   projectId: string;
+  /** 评标页实时维护的废标名单（供应商行 id）：「系统已标记废标」标签据此显示，与打分页置灰用的是同一份 */
+  invalidSupplierIds: ReadonlySet<string>;
   onRetry: () => void;
 }
 
@@ -34,6 +36,7 @@ export function AssistPanel({
   supplierName,
   decryptStatus,
   projectId,
+  invalidSupplierIds,
   onRetry,
 }: AssistPanelProps) {
   // ── 加载态 ──
@@ -112,7 +115,7 @@ export function AssistPanel({
       <StatusBar assistData={assistData} supplierName={supplierName} decryptStatus={decryptStatus} />
 
       {/* ① 合规门 */}
-      <GateLayer assistData={assistData} />
+      <GateLayer assistData={assistData} systemMarkedInvalid={invalidSupplierIds.has(activeSupplier)} />
 
       {/* ② 证据 */}
       <EvidenceLayer assistData={assistData} supplierName={supplierName} />
@@ -128,7 +131,7 @@ export function AssistPanel({
       </div>
 
       {/* ④ 横向对比 */}
-      <CrossBidderLayer projectId={projectId} activeSupplier={activeSupplier} />
+      <CrossBidderLayer projectId={projectId} activeSupplier={activeSupplier} invalidSupplierIds={invalidSupplierIds} />
 
       {/* 页脚声明 */}
       <div className="pt-2 text-center text-xs text-[var(--muted-foreground)]">

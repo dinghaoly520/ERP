@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { ShieldCheck, ClipboardCheck, ShieldAlert, CheckCircle, XCircle, Star, ChevronDown } from 'lucide-react';
 import type { AssistData, RequirementResponse } from '@water-erp/shared';
-import { deriveAssistGate } from '@/lib/assist-gate';
+import { deriveAssistGate, showSystemInvalidMark } from '@/lib/assist-gate';
 
 const RISK_BADGE: Record<string, { label: string; c: string }> = {
   high: { label: '高风险', c: 'var(--danger)' },
@@ -12,7 +12,14 @@ const RISK_BADGE: Record<string, { label: string; c: string }> = {
 
 const UNMET_PREVIEW = 4;
 
-export function GateLayer({ assistData }: { assistData: AssistData }) {
+export function GateLayer({
+  assistData,
+  systemMarkedInvalid,
+}: {
+  assistData: AssistData;
+  /** 系统已把这家标记为废标（评标页实时维护的废标名单）；显示与否还要看 AI 自己的结论 */
+  systemMarkedInvalid: boolean;
+}) {
   const [showAllQual, setShowAllQual] = useState(false);
   const [showAllStarred, setShowAllStarred] = useState(false);
   const [showAllStarredPending, setShowAllStarredPending] = useState(false);
@@ -47,6 +54,12 @@ export function GateLayer({ assistData }: { assistData: AssistData }) {
         <span className="!text-sm !font-bold">合规门</span>
         <Verdict ok={qualOk} fail={qualFail} label="资格审查" icon={<ShieldCheck size={13} />} />
         <Verdict ok={responsiveOk} fail={responsiveFail} label="响应性" icon={<ClipboardCheck size={13} />} />
+        {/* 系统已标记废标、且 AI 自己也判了不通过才显示（同跨供应商对比表那枚标签，条件只有一处） */}
+        {showSystemInvalidMark(assistData.qualificationStatus, systemMarkedInvalid) && (
+          <span className="exp-pill" style={{ '--c': 'var(--danger)' } as React.CSSProperties}>
+            系统已标记废标
+          </span>
+        )}
         {riskBadge && (
           <span className="exp-pill ml-auto" style={{ '--c': riskBadge.c } as React.CSSProperties}>
             {riskBadge.label}

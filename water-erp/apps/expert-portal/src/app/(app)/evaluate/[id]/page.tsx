@@ -1937,6 +1937,7 @@ export default function ExpertEvaluatePage() {
                 supplierName={project.suppliers.find(s => s.id === activeSupplier)?.supplierName || '请选择'}
                 decryptStatus={project.suppliers.find(s => s.id === activeSupplier)?.decryptStatus ?? ''}
                 projectId={projectId}
+                invalidSupplierIds={invalidSupplierIds}
                 onRetry={() => activeSupplier && loadAssist(activeSupplier)}
               />
             </div>
