@@ -21,7 +21,7 @@ export interface AiPriceBasis {
 
 /**
  * 价格评分项里模型写的结构化报价分析（仅 PRICE 项，分析进程写入；接口原样返回）。
- * 有它，这一项的理由与证据就是模型写的——显不显示由 priceItemText 按口径定（ai-price-item-text.ts）。
+ * 有它，这一项的证据就是模型写的；理由是不是模型写的，看它与这里的正文是否相同——显不显示由 priceItemText 按口径定（ai-price-item-text.ts）。
  * 这里只列门户用得到的正文一项，其余字段（偏离度、报价策略、价格风险等）不在门户显示。
  */
 export interface AiPriceAnalysis {
