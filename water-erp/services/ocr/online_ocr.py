@@ -630,7 +630,7 @@ _FILTER_NAME_RE = re.compile(r"/([^\s/\[\]()<>]+)")
 _UPLOAD_VERIFY_MAX_BYTES = 1 << 30
 # 图片流处理各步读不出、做不了时抛的错（抛的时候在后面带上对象号）
 _UPLOAD_IMAGE_WRAPPER_UNSUPPORTED = "图片流外面套着这里解不开的包装层——去掉附属信息之后没法原样写回，这份 PDF 不上传"
-_UPLOAD_IMAGE_UNREADABLE = "图片流的包装层读不出来、或去掉包装层之后它的参数配不回去——去掉附属信息之后没法原样写回，这份 PDF 不上传"
+_UPLOAD_IMAGE_UNREADABLE = "图片流的包装层读不出来、解不开，或去掉包装层之后它的参数配不回去——去掉附属信息之后没法原样写回，这份 PDF 不上传"
 _UPLOAD_IMAGE_UNDECODABLE = "图片解不出来、核对不了去掉附属信息前后的像素——画面有没有变无从知道，这份 PDF 不上传"
 _UPLOAD_IMAGE_CHANGED = "图片去掉附属信息之后解出来的像素与原来不一样——这份 PDF 不上传"
 _UPLOAD_IMAGE_TOO_LARGE = "图片太大、核对不了去掉附属信息前后的像素——这份 PDF 不上传"
@@ -651,6 +651,8 @@ def _strip_image_stream_metadata(sub) -> int:
     只处理 /Filter 里图片编码（DCTDecode / JPXDecode，缩写也认）是最后一道的 /Subtype /Image 流；别的图片（Flate、
     CCITT、JBIG2 的原始数据）流里没有附属信息，不动。图片编码之前允许没有包装层、或只有一道 Flate：别的包装层
     （ASCII85、LZW、RunLength…）这里解不开，抛错（_UPLOAD_IMAGE_WRAPPER_UNSUPPORTED，消息里带 /Filter 的源码）。
+    Flate 只认 zlib 头，不带 zlib 头的不替它解、照解不开抛错（_UPLOAD_IMAGE_UNREADABLE）——替它解了，上传件里的
+    画面会变（见 _inflate）。
     一条流按图片编码存、却认不出是图片（/Subtype 写成间接引用而读不出来，或者没有 /Subtype）：MuPDF 不把它当图片，
     字节却原样在子 PDF 里——抛错（_UPLOAD_STREAM_KIND_UNREADABLE）。/Subtype 写成间接引用的跟过去读一层。
 
@@ -757,19 +759,16 @@ def _full_filter_name(name: str) -> str:
 
 
 def _inflate(data: bytes, xref: int) -> bytes:
-    """图片编码外面那一道 Flate 解开：先按 zlib 头解，解不开再按裸 deflate 试一次；都不行抛 ValueError
-    （_UPLOAD_IMAGE_UNREADABLE）。
+    """图片编码外面那一道 Flate 解开——只认 zlib 头。解不开抛 ValueError（_UPLOAD_IMAGE_UNREADABLE），原始异常挂在
+    __cause__ 上。
 
-    裸 deflate 不合规范，MuPDF 自己解不开（zlib error: incorrect header check），那张图在它看来解出来是一片 0。
-    这里照计划认它：解开、剥离之后流里只剩 JPEG，这张图在上传件里于是变得能解——与源文档里 MuPDF 渲染出来的
-    不一样；常见结构不核对像素，这个变化不会被拦下。"""
+    不带 zlib 头的 Flate 流（裸 deflate）这里不替它解，照解不开处理：它不合规范，MuPDF 自己解不开（zlib error:
+    incorrect header check），那张图在源文档里渲染出来是一片空白。替它解开、去掉包装层之后，上传件里这张图就变成
+    能解的，画面与源文档里不一样——它是常见结构，不核对像素，这个变化拦不住。所以宁可整份文档落本机引擎。"""
     try:
         return zlib.decompress(data)
-    except zlib.error:
-        try:
-            return zlib.decompressobj(-15).decompress(data)
-        except zlib.error as exc:
-            raise ValueError(f"{_UPLOAD_IMAGE_UNREADABLE}（对象号 {xref}）") from exc
+    except zlib.error as exc:
+        raise ValueError(f"{_UPLOAD_IMAGE_UNREADABLE}（对象号 {xref}）") from exc
 
 
 def _rewrite_image_stream(sub, xref: int, data: bytes, names: tuple, filter_kind: str, filter_source: str,

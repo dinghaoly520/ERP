@@ -3827,11 +3827,8 @@ def image_xrefs(doc) -> list:
 
 
 def inflate(data: bytes) -> bytes:
-    """Flate 解开：先按 zlib 头解，解不开按裸 deflate。"""
-    try:
-        return zlib.decompress(data)
-    except zlib.error:
-        return zlib.decompressobj(-15).decompress(data)
+    """Flate 解开：只认 zlib 头，与实现一致（不带 zlib 头的流实现不替它解，见 test_a_flate_wrapping_without_a_zlib_header_raises）。"""
+    return zlib.decompress(data)
 
 
 def image_streams(pdf_bytes: bytes) -> list:
@@ -3866,6 +3863,12 @@ def image_stream_hits(pdf_bytes: bytes, needles: dict) -> list:
     """逐条图片流的编码字节里找哨兵，返回命中的名字。"""
     streams = image_streams(pdf_bytes)
     return [name for name, needle in needles.items() if any(needle in stream for stream in streams)]
+
+
+def content_stream(document) -> int:
+    """第 1 页最后一段内容流的对象号：页面的 /Contents 是一个引用，或一组引用（insert_image 往后追加一段），取最后一个。"""
+    value = document.xref_get_key(document.page_xref(0), "Contents")[1]
+    return int(re.findall(r"(\d+)\s+0\s+R", value)[-1])
 
 
 def without_file_id(data: bytes) -> bytes:
@@ -4088,14 +4091,25 @@ class UploadImageStreamTest(unittest.TestCase):
             with self.subTest(decode_parms=written):
                 self.assertEqual(self.decode_parms(self.build(self.rewrapped(written), (1, 1))), expected)
 
-    def test_a_flate_wrapping_without_a_zlib_header_is_inflated_too(self):
-        # 裸 deflate（没有 zlib 头）的 Flate 流不合规范，MuPDF 自己解不开（zlib error: incorrect header check）——这张图在
-        # MuPDF 看来解出来是一片 0。计划裁定这里认它：解开来剥离，上传件里换成不套包装层的 JPEG，这张图于是变得能解
+    def test_a_flate_wrapping_without_a_zlib_header_raises(self):
+        # 不带 zlib 头的 Flate 流不合规范，MuPDF 自己解不开（zlib error: incorrect header check），那张图在源文档里解出来是
+        # 一片空白。这里不替它解：解开了、去掉包装层，上传件里这张图就变成能解的，画面与源文档里不一样——它是常见结构、
+        # 不核对像素，拦不住。包装层只认 zlib 头，解不开就抛错，整份文档落本机
         deflater = zlib.compressobj(wbits=-15)
         wrapped = deflater.compress(tagged_jpeg()) + deflater.flush()
         with self.assertRaises(zlib.error):
             zlib.decompress(wrapped)  # 布置自证：它没有 zlib 头
-        upload = self.build(image_with(wrapped, "[/FlateDecode/DCTDecode]"), (0, 0))
+        source = image_with(wrapped, "[/FlateDecode/DCTDecode]")
+        with quiet_mupdf():  # MuPDF 解这条流时往标准输出报两行错（zlib 的、jpeg 的）
+            pixels = image_pixels(source)
+        self.assertEqual({sample for sample in pixels[0][3]}, {0}, "布置自证：MuPDF 解不开这条流，这张图在源文档里是一片空白")
+        with self.raises_image_error(online_ocr._UPLOAD_IMAGE_UNREADABLE) as raised:
+            self.build(source, (0, 0))
+        self.assertIsInstance(raised.exception.__cause__, zlib.error, "是包装层解不开，不是别的原因")
+
+    def test_a_zlib_wrapped_image_without_decode_parms_is_unwrapped_and_stays_without_it(self):
+        # 带 zlib 头的包装、没有 /DecodeParms：去掉包装层之后也不写 /DecodeParms（不多出一个 /DecodeParms null）
+        upload = self.build(image_with(zlib.compress(tagged_jpeg()), "[/FlateDecode/DCTDecode]"), (0, 0))
         self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
         with self.open(upload) as doc:
             self.assertEqual(doc.xref_get_key(self.the_image(doc, 0), "Filter"), ("name", "/DCTDecode"))
@@ -4322,6 +4336,54 @@ class UploadImageStreamTest(unittest.TestCase):
                         self.build_from(doc, (0, 0))
                 finally:
                     doc.close()
+
+    def test_a_stream_that_is_not_an_image_and_whose_filter_cannot_be_read_is_skipped(self):
+        # 不是图片的流（这里是页面的内容流）、/Filter 又读不出来（写成间接引用，所指的对象号从未定义）：不深究、跳过——
+        # 它是不是按图片编码存的无从知道，要拦就得拦所有 /Filter 读不出的流。那条流的字节与键原样，同一份文档里的图片照常处理
+        doc = self.open(image_with(tagged_jpeg(), "/DCTDecode"))
+        try:
+            content = content_stream(doc)
+            doc.update_stream(content, doc.xref_stream(content), compress=False)  # 内容流原样存、不压缩
+            raw = doc.xref_stream_raw(content)
+            self.assertEqual(doc.xref_get_key(content, "Subtype"), ("null", "null"), "布置自证：这条流不是图片")
+            doc.xref_set_key(content, "Filter", f"{doc.get_new_xref()} 0 R")  # 只占号、不定义对象：指向它的引用读不出来
+            keys = sorted(doc.xref_get_keys(content))
+            seen = []
+            original_save = online_ocr._save_for_upload
+
+            def shape(document, xref):
+                """这条流在 document 里的样子：(原始字节, /Filter 的种类, /Filter 所指读得出是名字或数组)。所指的对象号
+                只占了号、没有定义：在源文档里读它得到 null，搬进子 PDF 之后读它抛错（MuPDF 对未定义的对象号就这样）——
+                两种都算读不出来，照实现的判法：所指的源码既不是以 / 开头的名字，也不是以 [ 开头的数组。
+                insert_pdf 搬的时候对象号会变，不看号本身"""
+                kind, value = document.xref_get_key(xref, "Filter")
+                try:
+                    source = document.xref_object(int(value.split()[0]), compressed=True).strip()
+                    readable = source.startswith(("/", "["))
+                except Exception:
+                    readable = False
+                return document.xref_stream_raw(xref), kind, readable
+
+            def spying_save(sub):
+                seen.append(shape(sub, content_stream(sub)))
+                return original_save(sub)
+
+            with quiet_mupdf():
+                self.assertEqual(shape(doc, content), (raw, "xref", False), "布置自证：/Filter 读不出来")
+                with patch.object(online_ocr, "_save_for_upload", spying_save):
+                    # 带回收的保存碰到「所指从未定义」的引用同样往标准输出报一行（PyMuPDF 的既有行为）
+                    upload = self.build_from(doc, (0, 0))
+        finally:
+            doc.close()
+        self.assertEqual(seen, [(raw, "xref", False)], "那条流搬进子 PDF 之后字节没变，/Filter 还是读不出来的那个引用")
+        with self.open(upload) as uploaded:
+            kept = content_stream(uploaded)
+            self.assertEqual(uploaded.xref_stream_raw(kept), raw, "上传件里那条流的字节没变")
+            self.assertEqual(sorted(uploaded.xref_get_keys(kept)), keys, "那条流的键没变")
+            # 所指的对象号没定义，存盘时 MuPDF 把这个引用写成 null（PyMuPDF 的既有行为，不是实现改的）
+            self.assertEqual(uploaded.xref_get_key(kept, "Filter"), ("null", "null"), "实现没动过这条流的 /Filter")
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [], "同一份文档里的图片照常处理")
+        self.assertEqual(image_pixels(upload), image_pixels(image_with(tagged_jpeg(), "/DCTDecode")), "图片像素不变")
 
     def test_a_jpeg_coded_stream_that_is_not_recognised_as_an_image_raises(self):
         # 一条流是 JPEG 编码，却认不出是图片：/Subtype 写成间接引用、所指的对象号登记了却从未定义（搬进子 PDF 之后这个键
