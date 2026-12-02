@@ -27,7 +27,7 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useBidWebSocket } from "@/hooks/use-bid-websocket";
 import { ChatPanel } from "@/components/chat-panel";
-import { EmptyState, SpButton, SpDialog, SpTextarea } from "@/components/ui";
+import { EmptyState, SpButton, SpDialog, SpTextarea, LoadingBlock } from "@/components/ui";
 import "@/styles/pages/opening.css";
 import "@/styles/pages/bid-components.css"; // ChatPanel（chat-panel / cp-*）样式
 
@@ -76,7 +76,10 @@ export default function OpeningHallPage() {
   // 首屏项目本来就是空的，不能只看「项目为空」——那会先闪一下空态
   const [projectMissing, setProjectMissing] = useState(false);
   const [profileError, setProfileError] = useState(false);
-  const [bootstrapping, setBootstrapping] = useState(false);
+  // 首屏读取还没完成。初值就是 true：第一帧先出「加载中…」，项目读回来再出大厅。
+  // 原来初值是 false——一进页面先画大厅外壳（标题「加载中…」、空卡片、聊天栏），数据回来再填；
+  // 项目编号不存在时会先闪一下外壳，外壳里的聊天面板还会抢着发请求、失败后弹红色提示
+  const [bootstrapping, setBootstrapping] = useState(true);
   // 异议弹窗（ElMessageBox.prompt 的样式化等价）：textarea + 必填校验
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [disputeReason, setDisputeReason] = useState("");
@@ -163,8 +166,10 @@ export default function OpeningHallPage() {
             else if (rr?.decryptResult) setDecryptStatus(rr.decryptResult === '解密成功' ? 'SUCCESS' : rr.decryptResult);
           })
           .catch(() => { /* 拉取失败保留上次成功记录 */ }),
-        // 开标前端点返回 400 OPENING_NOT_STARTED——捕获后置空列表，页面不报错
-        supplierApi.getOpeningRecords(projectId).catch(() => null),
+        // 读唱标记录列表：不是本项目投标人（403）、开标还没开始（400）都是接口的正常答复——项目编号不存在时
+        // 也是 403（先查名册）。声明这两类状态码是预期内的，接口层不再弹提示；失败照旧置空列表、页面不报错。
+        // 服务异常、断网不在此列，照常提示——总表空着却不吭声，开标现场会以为没有人被唱标
+        supplierApi.getOpeningRecords(projectId, { silentStatuses: [400, 403] }).catch(() => null),
       ]);
       setProject(p);
       setProjectMissing(!p);
@@ -206,8 +211,12 @@ export default function OpeningHallPage() {
   /** 首屏加载逻辑：挂载与「重试」共用 */
   async function bootstrap() {
     setBootstrapping(true);
-    await Promise.all([loadProfile(), refresh(), loadPresence()]);
-    setBootstrapping(false);
+    try {
+      await Promise.all([loadProfile(), refresh(), loadPresence()]);
+    } finally {
+      // 读取途中抛了错也要撤掉首屏标记，否则页面停在「加载中…」
+      setBootstrapping(false);
+    }
     if (loadErrorRef.current && !projectRef.current) toast.error(loadErrorMsgRef.current);
   }
 
@@ -304,6 +313,19 @@ export default function OpeningHallPage() {
               重试
             </SpButton>
           </EmptyState>
+        </div>
+      </div>
+    );
+  }
+
+  // 首屏读取中：只出「加载中…」，项目读回来再出大厅。排在错误态之后：点「重试」时人留在错误块上，
+  // 不在两块之间来回闪。条件带着「还没有项目数据」这一半：开标中由实时消息触发的刷新不置首屏标记，
+  // 已有大厅数据时也不该被加载块挡住
+  if (bootstrapping && !project) {
+    return (
+      <div className="hall">
+        <div className="hall-error">
+          <LoadingBlock />
         </div>
       </div>
     );

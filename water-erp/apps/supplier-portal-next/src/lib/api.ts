@@ -6,7 +6,8 @@
  *  - 403/400/5xx/其余状态码 → toast 后端业务错误消息
  *  - 断网/超时（fetch 直接 reject）→ toast「网络异常」（开标现场关键动作密集，不能静默）
  *  - 默认 15s 超时（上传等长请求可传 timeout 覆盖）
- * 调用方需要自行处理错误展示时传 { silent: true }（如登录页、查重软提示）。
+ * 调用方需要自行处理错误展示时传 { silent: true }（如登录页、查重软提示）；
+ * 只有个别状态码属于正常答复、其余失败仍要提示时传 { silentStatuses: [...] }（如开标大厅页读唱标记录列表）。
  */
 import { createApiClient, ApiError, userFacingMessage } from "@water-erp/client";
 import { toast } from "sonner";
@@ -27,9 +28,14 @@ const client = createApiClient({
 
 export { ApiError };
 
-/** 请求选项：RequestInit 之上扩展 silent（跳过全局 toast）与 timeout（毫秒） */
+/** 请求选项：RequestInit 之上扩展 silent（跳过全局 toast）、silentStatuses 与 timeout（毫秒） */
 export interface ReqOpts extends RequestInit {
   silent?: boolean;
+  /** 这几类状态码在调用方那里是预期内的答复（如读唱标记录列表时的 403「不是本项目投标人」、400「开标还没开始」）：
+   *  接口层不再为它们弹全局提示，错误照常抛给调用方、由它按自己的情形处置。
+   *  只管 403/400/5xx 这一类提示——401 另有处理（登录过期、被顶下线的遮罩），断网与响应不成接口错误
+   *  也不在此列，都照常提示。不传时行为与原来一样 */
+  silentStatuses?: number[];
   timeout?: number;
 }
 
@@ -74,7 +80,8 @@ async function guard<T>(p: Promise<T>, path: string, opts: ReqOpts = {}): Promis
             }
           }
         }
-      } else if (!opts.silent) {
+      } else if (!opts.silent && !opts.silentStatuses?.includes(e.status)) {
+        // silentStatuses 里声明过的状态码不走这里：那是调用方预期内的答复，错误照常抛给它自己处置
         if (e.status === 403) toast.error(userFacingMessage(e, "无权访问"));
         else if (e.status === 400) toast.error(userFacingMessage(e, "请求参数错误"));
         else if (e.status >= 500) toast.error("服务器错误，请稍后重试");
@@ -90,7 +97,10 @@ async function guard<T>(p: Promise<T>, path: string, opts: ReqOpts = {}): Promis
 }
 
 function withTimeout(opts: ReqOpts): RequestInit {
-  const { silent: _silent, timeout, ...init } = opts;
+  const { timeout, ...init } = opts;
+  // 本层的两个选项不交给 fetch
+  delete init.silent;
+  delete init.silentStatuses;
   if (timeout === 0) return init;
   if (init.signal) return init;
   return { ...init, signal: AbortSignal.timeout(timeout ?? 15000) };

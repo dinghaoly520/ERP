@@ -310,8 +310,9 @@ export const supplierApi = {
   },
   // 唱标记录列表（大厅公开视图：自 OPENING 起向全体投标人公开各家唱标信息）
   // A-113：响应附带项目级 fieldConfig——公开总表与本司对比区按同一 config 渲染动态字段
-  getOpeningRecords(projectId: string) {
-    return api.get<OpeningRecordsResponse>(`/supplier-portal/bid-submissions/${projectId}/opening-records`);
+  // opts：开标大厅页声明 403（不是本项目投标人）、400（OPENING_NOT_STARTED，开标还没开始）是预期内的答复，接口层不弹提示
+  getOpeningRecords(projectId: string, opts?: ReqOpts) {
+    return api.get<OpeningRecordsResponse>(`/supplier-portal/bid-submissions/${projectId}/opening-records`, opts);
   },
   /** A-114：开标确认待签负载（待确认=首次确认签名；已确认未签名=补签，purpose 由服务端按记录态派生） */
   getOpeningConfirmPayload(projectId: string) {

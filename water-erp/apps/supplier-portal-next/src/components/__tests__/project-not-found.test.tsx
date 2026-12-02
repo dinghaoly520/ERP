@@ -135,7 +135,7 @@ test('开标大厅页：读过了、确实没有项目才出空态；排在加�
   assert.ok(hall.includes('setProject(p); setProjectMissing(!p);'), '每次读到项目数据都按结果更新标记');
   assert.ok(
     hall.includes(`</div> ); } if (projectMissing) { return ( <div className="hall"> <div className="hall-error"> ${NOT_FOUND} </div> </div> ); }`),
-    '空态紧跟在加载失败的错误态后面，套的是同一层外壳',
+    '空态排在错误态之后（中间隔着加载块，见后面「首屏读取没完成前只出加载中」那条），套的是同一层外壳',
   );
   // 早退必须排在最后两个 useMemo 之后：否则先读不到项目、后来又读到了，两次渲染的 hooks 数量对不上，页面直接崩
   const lastHook = hall.indexOf('const myOtherRows = useMemo(');
@@ -144,4 +144,33 @@ test('开标大厅页：读过了、确实没有项目才出空态；排在加�
   // 错误态只在「首屏就失败、还没有项目数据」时出：开标中刷新失败要留着已读到的大厅数据，不能整页换成错误块。
   // 空态排在它后面，所以它的条件也在这里守住
   assert.ok(hall.includes('if (loadError && !project) {'), '加载失败的错误态带着「还没有项目数据」这一半条件');
+});
+
+// ── 追加修复（2026-12-02 用户裁定并入本票）：开标大厅页的首屏，与一条恒弹的提示 ──
+
+test('开标大厅页：首屏读取没完成前只出「加载中…」，项目读回来再出大厅', () => {
+  // 原来一进页面就先画大厅外壳（标题「加载中…」、空卡片、聊天栏），数据回来再填：不存在的编号会先闪一下外壳，
+  // 外壳里的聊天面板还会抢在空态之前发请求、失败后弹红色提示
+  assert.ok(hall.includes('const [bootstrapping, setBootstrapping] = useState(true);'), '首屏读取标记的初值就是「还没完成」——第一帧先出加载块，不留一帧外壳');
+  // 复位放在 finally 里：读取途中抛了错也要撤掉标记，否则页面永远停在「加载中…」
+  assert.ok(
+    hall.includes('setBootstrapping(true); try { await Promise.all([loadProfile(), refresh(), loadPresence()]); } finally { setBootstrapping(false); }'),
+    '首屏的三个请求在 try 里，标记的复位在 finally 里',
+  );
+  assert.ok(hall.includes('import { EmptyState, SpButton, SpDialog, SpTextarea, LoadingBlock } from "@/components/ui";'), '加载块取门户通用的那一个，与详情页、提交页同一个');
+  assert.ok(
+    hall.includes(
+      '<SpButton variant="primary" loading={bootstrapping} onClick={bootstrap}> 重试 </SpButton> </EmptyState> </div> </div> ); } if (bootstrapping && !project) { return ( <div className="hall"> <div className="hall-error"> <LoadingBlock /> </div> </div> ); } if (projectMissing) {',
+    ),
+    '加载块排在加载失败的错误态之后、空态之前——排在错误态之后，点「重试」时人留在错误块上，不在两块之间来回闪；条件带着「还没有项目数据」这一半，开标中的刷新不经过它',
+  );
+});
+
+test('开标大厅页：读唱标记录列表的那一条请求声明「403、400 在这里是预期内的」，不再恒弹「仅本项目投标人可查看开标记录」', () => {
+  // 接口对「不是本项目投标人」「开标还没开始」「项目编号不存在」都回 403/400，是正常答复；页面对这几种情况的处置
+  // 就是「不列表」。声明之后其余失败照常提示，由 lib/__tests__/opening-records-api-silent-statuses.test.ts 按行为守着
+  assert.ok(
+    hall.includes('supplierApi.getOpeningRecords(projectId, { silentStatuses: [400, 403] }).catch(() => null),'),
+    '唱标记录列表的请求声明了预期的状态码；失败照旧按「不列表」处理',
+  );
 });
