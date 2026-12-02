@@ -496,7 +496,11 @@ describe('AnnouncementService — syncBidProject 公告直建补 PMI (N16-A)', (
     const prisma: any = {
       bidProject: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null), update: jest.fn().mockResolvedValue({}) },
       announcement: { update: jest.fn().mockResolvedValue({}) },
-      bidDocument: { findUnique: jest.fn().mockResolvedValue(null) },
+      // 重新发布重置（2026-12-02）：既有项目分支必经 resetSupplierRoundStateOnRepublish——
+      // findFirst 默认 null（无其他采购公告文档、不触发重置）；意向/名册 mock 供断言不炸
+      bidDocument: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+      supplierBidIntent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      bidSupplier: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // P1 编码空间次序：syncBidProject 先按 PMI 编码 findUnique（BID-1 非 PMI → null 回退
       // BidProject 直查）——此前缺此 mock 靠 syncBidProject 吞错静默绿（2026-10-30 吞错
       // 移除后暴露）
@@ -553,6 +557,75 @@ describe('AnnouncementService — syncBidProject 公告直建补 PMI (N16-A)', (
   });
 });
 
+describe('AnnouncementService — syncBidProject 重新发布重置供应商参与状态（2026-12-02）', () => {
+  // 场景：采购公告隐藏/下架后，对同一项目再发新采购公告——拟参与意向（SupplierBidIntent）
+  // 与名册下载状态（BidSupplier.downloadStatus/lastDownloadAt）须重置，否则供应商门户
+  // 「已确认参与」恒锁死、公告「投标情况」显示旧下载时间
+  const ann = {
+    id: 'ann-new', title: '重新发布的采购公告', publishDate: new Date('2026-12-02T08:00:00Z'),
+    authorId: 'author-1', relatedProjectCode: 'BID-1',
+    metadata: { method: '公开招标', openTime: '2026-12-10T10:00:00', deadline: '2026-12-15T17:00:00' },
+  };
+
+  const makeSvc = async (prismaOverrides: Record<string, any> = {}) => {
+    const prisma: any = {
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null) }, // BID-1 非 PMI → 回退编码直查命中既有项目
+      bidProject: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue({ id: 'p-existing', projectCode: 'BID-1' }), update: jest.fn() },
+      announcement: { update: jest.fn().mockResolvedValue({}) },
+      bidDocument: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+      supplierBidIntent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      bidSupplier: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      $transaction: jest.fn(async (cb: any) => cb(prisma)),
+      ...prismaOverrides,
+    };
+    const { AnnouncementService: Svc } = await import('./announcement.service');
+    const service: any = new (Svc as any)(prisma, {}, { syncFromAnnouncement: jest.fn().mockResolvedValue({}) }, undefined);
+    return { service, prisma };
+  };
+
+  it('项目还挂有其他采购公告的招标文件 → 清除拟参与意向、名册下载状态回待下载', async () => {
+    const { service, prisma } = await makeSvc({
+      bidDocument: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue({ id: 'doc-old' }) },
+      supplierBidIntent: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      bidSupplier: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
+    });
+
+    await service.syncBidProject('ann-new', { ...ann });
+
+    // 判据：排除本次公告、仅认采购公告（补遗/变更是修正而非重新发布，不触发）
+    expect(prisma.bidDocument.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        bidProjectId: 'p-existing',
+        announcementId: { not: 'ann-new' },
+        announcement: { type: 'BID_NOTICE' },
+      },
+    }));
+    expect(prisma.supplierBidIntent.deleteMany).toHaveBeenCalledWith({ where: { projectId: 'p-existing' } });
+    expect(prisma.bidSupplier.updateMany).toHaveBeenCalledWith({
+      where: { projectId: 'p-existing' },
+      data: { downloadStatus: '待下载', lastDownloadAt: null },
+    });
+  });
+
+  it('项目无其他采购公告文档（首次对既有项目发布）→ 不重置', async () => {
+    const { service, prisma } = await makeSvc();
+
+    await service.syncBidProject('ann-new', { ...ann });
+
+    expect(prisma.supplierBidIntent.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.bidSupplier.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('重置失败 → 随发布联动上抛（发布路径 catch 落 projectSyncWarning，不静默吞）', async () => {
+    const { service } = await makeSvc({
+      bidDocument: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue({ id: 'doc-old' }) },
+      supplierBidIntent: { deleteMany: jest.fn().mockRejectedValue(new Error('db down')) },
+    });
+
+    await expect(service.syncBidProject('ann-new', { ...ann })).rejects.toThrow('db down');
+  });
+});
+
 describe('AnnouncementService — A-87 发布钩子（招标要点提取前移）', () => {
   const ann = {
     id: 'ann1', title: 'T', publishDate: new Date(), authorId: 'u1', relatedProjectCode: null,
@@ -564,7 +637,10 @@ describe('AnnouncementService — A-87 发布钩子（招标要点提取前移�
       projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null) }, // P1-2：轮次收口 resolver 先查 PMI（null→回退编码直查）
       bidProject: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null), update: jest.fn().mockResolvedValue({}) },
       announcement: { update: jest.fn().mockResolvedValue({}) },
-      bidDocument: { findUnique: jest.fn().mockResolvedValue(null) },
+      // 重新发布重置（2026-12-02）：既有项目分支必经 resetSupplierRoundStateOnRepublish（默认不触发）
+      bidDocument: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+      supplierBidIntent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      bidSupplier: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
       ...prismaOverrides,
     };
@@ -637,7 +713,10 @@ describe('AnnouncementService — E2 category 白名单（failed_bid 死分支�
     const prisma: any = {
       bidProject: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue({ id: 'p-e2', projectCode: 'BID-E2' }), update: jest.fn() },
       announcement: { update: jest.fn().mockResolvedValue({}) },
-      bidDocument: { findUnique: jest.fn().mockResolvedValue(null) },
+      // 重新发布重置（2026-12-02）：既有项目分支必经 resetSupplierRoundStateOnRepublish（默认不触发）
+      bidDocument: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+      supplierBidIntent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      bidSupplier: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // P1 编码空间次序（2026-09-07）：syncBidProject 先按 PMI 编码 findUnique——缺此 mock 即 TypeError
       projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null) },
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
@@ -1430,9 +1509,10 @@ describe('AnnouncementService — 直接采购公告发布不提前回填中标�
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       bidProject: { findFirst: jest.fn().mockResolvedValue({ id: 'bp-1', projectCode: 'ZJ-BP1', projectManagementItemId: 'pmi-1' }) },
-      bidDocument: { findUnique: jest.fn().mockResolvedValue(null) },
+      bidDocument: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
       supplier: { findFirst: jest.fn().mockResolvedValue(null) },
-      bidSupplier: { upsert: jest.fn().mockResolvedValue({}) },
+      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      supplierBidIntent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     };
     const { AnnouncementService: Svc } = await import('./announcement.service');
     const service: any = new (Svc as any)(prisma, {}, bidService, {});
@@ -1987,7 +2067,10 @@ describe('AnnouncementService — syncBidProject 轮次收口（2026-10-30 新�
       projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ id: 'pm-1', projectCode: 'PM-1', currentRound: 2 }) },
       bidProject: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), update: jest.fn().mockResolvedValue({}) },
       announcement: { update: jest.fn().mockResolvedValue({}) },
-      bidDocument: { findUnique: jest.fn().mockResolvedValue(null) },
+      // 重新发布重置（2026-12-02）：既有项目分支必经 resetSupplierRoundStateOnRepublish（默认不触发）
+      bidDocument: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+      supplierBidIntent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      bidSupplier: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
       ...prismaOverrides,
     };
