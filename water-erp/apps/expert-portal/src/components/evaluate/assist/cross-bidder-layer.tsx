@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { BarChart3, Download } from 'lucide-react';
+import { sortAssistRanking } from '@water-erp/shared';
 import type { AssistCompareResponse } from '@water-erp/shared';
 import { api } from '@/lib/api';
 import { RankBadge } from './shared/rank-badge';
@@ -93,7 +94,8 @@ export function CrossBidderLayer({
     );
   }
 
-  const sorted = [...bidders].sort((a, b) => b.totalScore - a.totalScore);
+  // 名次：资格审查不通过的排在最后，其余按总分从高到低（与报告排名同一份规则，在 shared 里）
+  const sorted = sortAssistRanking(bidders);
 
   // 雷达图数据
   const radarAxes: RadarAxis[] = (() => {
@@ -207,6 +209,9 @@ export function CrossBidderLayer({
           </tbody>
         </table>
       </div>
+      {sorted.some((b) => b.qualificationStatus === '不通过') && (
+        <p className="text-center text-[11px] text-[var(--muted-foreground)]">资格审查未通过的投标单位排在最后</p>
+      )}
 
       {/* 维度对比 + 投标报价对比（合并卡片）*/}
       {sorted.length >= 2 && (

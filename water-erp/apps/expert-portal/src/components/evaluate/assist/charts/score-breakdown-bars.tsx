@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import type { AiScoreItem } from '@water-erp/shared';
+import type { AiPriceBasis, AiScoreItem } from '@water-erp/shared';
 import { CATEGORY_LABEL, CATEGORY_COLOR } from '@water-erp/shared';
 
 // 向后兼容：重新导出，使仍从该文件导入的消费者继续工作
@@ -29,9 +29,11 @@ interface ScoreBarProps {
   strengths?: string[];
   /** per-item 需关注事项 */
   weaknesses?: string[];
+  /** 价格项的计算依据（按什么办法、谁算的、有效报价几家）；显示在理由上面，理由是模型写的 */
+  priceBasis?: AiPriceBasis | null;
 }
 
-function ScoreBar({ label, score, maxScore, comment, evidence, color = 'var(--accent-strong)', reasonLines = 2, expanded = false, confidence, unstable, strengths, weaknesses }: ScoreBarProps) {
+function ScoreBar({ label, score, maxScore, comment, evidence, color = 'var(--accent-strong)', reasonLines = 2, expanded = false, confidence, unstable, strengths, weaknesses, priceBasis }: ScoreBarProps) {
   const pct = maxScore > 0 ? Math.min((score / maxScore) * 100, 100) : 0;
   const clampClass = expanded ? '' : reasonLines === 2 ? 'line-clamp-2' : 'line-clamp-1';
   return (
@@ -45,6 +47,9 @@ function ScoreBar({ label, score, maxScore, comment, evidence, color = 'var(--ac
       <div className="exp-bar">
         <i style={{ width: `${pct}%`, '--bar': color } as React.CSSProperties} />
       </div>
+      {priceBasis && (
+        <p className="ml-1 mt-1 text-[10px] text-[var(--foreground)]">计算依据：{priceBasis.label}（{priceBasis.source}）——{priceBasis.note}</p>
+      )}
       {comment && (
         <p className={`ml-1 mt-1 text-[10px] text-[var(--muted-foreground)] ${clampClass}`}>{comment}</p>
       )}
@@ -131,6 +136,7 @@ export function ScoreBreakdownBars({ scoreItems, reasonLines = 2, expanded = fal
               unstable={item.unstable}
               strengths={item.strengths}
               weaknesses={item.weaknesses}
+              priceBasis={item.priceBasis}
             />
           ))}
         </div>
@@ -184,6 +190,7 @@ export function ScoreBreakdownBars({ scoreItems, reasonLines = 2, expanded = fal
                   unstable={item.unstable}
                   strengths={item.strengths}
                   weaknesses={item.weaknesses}
+                  priceBasis={item.priceBasis}
                 />
               ))}
             </div>
