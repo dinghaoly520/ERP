@@ -11,7 +11,8 @@ export interface PriceItemTextInput {
   reason?: string | null;
   evidence?: string | null;
   priceBasis?: { kind?: string | null; label?: string | null; source?: string | null; note?: string | null } | null;
-  priceAnalysis?: { analysis?: string | null } | null;
+  /** 模型写的结构化报价分析（模型没写正文时可能只有偏离度等字段） */
+  priceAnalysis?: { analysis?: string | null; [key: string]: unknown } | null;
 }
 
 export interface PriceItemText {

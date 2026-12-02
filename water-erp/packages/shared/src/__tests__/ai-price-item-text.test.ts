@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { AiScoreItem } from '../types';
 import { PRICE_ANALYSIS_LABEL, priceItemText } from '../ai-price-item-text';
 
 // AI 辅助评标「价格评分项」下面几行字怎么出：报告文档（接口）与专家门户共用这一份。
@@ -131,6 +132,28 @@ test('计算依据那一行：来源、备注缺哪个省哪个；没有依据�
   assert.equal(priceItemText({ priceBasis: { kind: 'mean_deviation', label: '估算' } }).basisLine, '计算依据：估算');
   assert.equal(priceItemText({ priceBasis: { kind: 'mean_deviation', note: '没有名称' } }).basisLine, null);
   assert.equal(priceItemText({}).basisLine, null);
+});
+
+test('接口原样返回的价格评分项（共享类型 AiScoreItem，带 priceBasis / priceAnalysis）可以直接交给它', () => {
+  const item: AiScoreItem = {
+    scoreItemId: 'si-1',
+    category: 'PRICE',
+    name: '价格评分',
+    score: 20,
+    maxScore: 20,
+    reason: MODEL_TEXT,
+    evidence: MODEL_EVIDENCE,
+    priceBasis: { kind: 'project_formula', label: '最低评标价法', source: '来源', note: '有效报价 3 家' },
+    priceAnalysis: MODEL_ANALYSIS,
+  };
+  assert.deepEqual(priceItemText(item), {
+    basisLine: '计算依据：最低评标价法（来源）——有效报价 3 家',
+    reason: null,
+    evidence: null,
+    showModelAnalysis: false,
+  });
+  assert.equal(priceItemText({ ...item, priceBasis: undefined }).reason?.kind, 'analysis');
+  assert.equal(priceItemText({ ...item, priceAnalysis: null }).reason?.kind, 'reason');
 });
 
 test('标题常量就是用户裁定的那一句', () => {
