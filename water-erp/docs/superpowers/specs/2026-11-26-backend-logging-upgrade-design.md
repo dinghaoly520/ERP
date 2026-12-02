@@ -151,10 +151,10 @@
   - 参数摘要：脱敏后的请求体前 300 字，与写库用同一份脱敏结果，不重复遍历。
   - 动作名为空（接口没有摘要也没登记）时省略这一段。
 - **净化（落库的值）**：路径、查询串、参数摘要里的控制字符（ESC 等）换成 `?`，换行保留；路径与查询串合计超过 500 字截断。防日志注入。写进控制台完成行的那一份见上一条——换行也换掉。
-- **着色**：终端 TTY 下保留 Nest 的级别着色，非 TTY 纯文本。
+- **着色**：终端 TTY 下保留 Nest 的级别着色，非 TTY 纯文本。（2026-12-02 修订：Nest 的级别着色是把整条正文染色，一屏只剩一个颜色；现改为只给结构上色、正文保持终端默认色，管道可用 `LOG_COLOR=on` 打开。见第 11 节。）
 - 实时性：请求完成行在该请求结束时打印，所以排在它触发的业务日志**之后**；按请求号搜才是一个请求的完整过程。
 
-实现：`AppLogger extends ConsoleLogger`，覆盖 `printMessages` 与 `formatMessage`，经 `NestFactory.create(AppModule, { logger })` 传入。已核实：这样接入后，每个 `new Logger('模块名')` 的调用都会把模块名作为末位参数送到同一个实例，现有调用点零改动。
+实现：`AppLogger extends ConsoleLogger`，覆盖 `formatMessage`（2026-12-02 起另有 `formatContext` 与 `stringifyMessage`，见第 11 节；原文写「覆盖 `printMessages`」与实际不符，更正），经 `NestFactory.create(AppModule, { logger })` 传入。已核实：这样接入后，每个 `new Logger('模块名')` 的调用都会把模块名作为末位参数送到同一个实例，现有调用点零改动。
 
 **不经 Logger 的 32 处裸 `console.*`**（`knowledge/knowledge.service.ts` 9 处、`supplier/supplier.service.ts` 3 处、`common/office-to-pdf.util.ts` 3 处等，共约 15 个文件）：设计者代定，在两个进程入口（`main.ts`、worker 入口）接管全局 `console.log`、`info`、`warn`、`error`、`debug`、`trace`，转交同一格式器输出。理由：其中 18 处在请求路径上（知识库、工作安排、供应商链路的报错），正是出错时最需要知道「谁触发的」那些行；而逐处改写会铺开到十几个文件，其中有并行会话常改的大文件。
 
@@ -379,7 +379,7 @@ worker 入口用同一个日志器，进程名 `ai-worker`。日志内容不改�
 ## 10. 留给实现者决定
 
 - 新代码的目录与文件拆分（建议新建 `apps/api/src/logging/`，`operation-log/` 下的拦截器、服务、脱敏原地修改）。
-- `AppLogger` 覆盖 `printMessages` 还是分别覆盖 `formatPid` 与 `formatMessage`。
+- `AppLogger` 覆盖 `printMessages` 还是分别覆盖 `formatPid` 与 `formatMessage`。（已定：只覆盖 `formatMessage`；2026-12-02 起另有 `formatContext`、`stringifyMessage`。）
 - 元信息守卫、中间件、纯函数的具体命名。
 - 读端重新打码的实现方式（对截断体的预览文本也要生效）。
 - 导出 txt 里新增两列的位置。
@@ -439,3 +439,29 @@ worker 入口用同一个日志器，进程名 `ai-worker`。日志内容不改�
 | 372 | `GET /api/tender-review/rules` | 摘要是英文（`List compliance rules`） |
 | 168 | `GET /api/tender-review/review/stats/today` | 摘要文本有转义残缺 |
 | 128 | `GET /api/expert-admin/demand-rep-directory` | 摘要为空 |
+
+## 11. 追加（2026-12-02）：控制台日志着色
+
+用户看日志时整屏一个颜色，问能否优化。查明原因有两条：①`AppLogger` 只在标准输出是终端时才让 Nest 着色，而 API 的输出几乎总是被接管（开发链经 concurrently 汇总、生产是 docker 日志），所以平时根本不出颜色；②即使在终端里，Nest 的着色是**按级别把整条正文染色**（INFO 整行绿、ERROR 整行红），一屏日志只剩一种颜色，结构反而看不出来。
+
+**口径**（取代 6.1「着色」一条的原说法）：
+
+- **只给结构上色，正文不着色**。时间、进程、请求号、门户、IP 置灰；级别标签按级别上色（INFO 绿、WARN 黄、ERROR/FATAL 红且加粗、DEBUG 洋红、VERBOSE 青），模块名同色、不加粗；身份与正文保持终端默认色。
+- **完成行按 HTTP 状态上色**：箭头、状态码、错误码同色（2xx 绿、3xx 青、4xx 黄、5xx 红，状态码与错误码加粗），方法青色，查询串（连同分隔的 `?`）、耗时、参数摘要置灰；动作、路径、原因保持默认色。耗时超过 1000ms 标黄（与操作日志页面同口径）。5xx 第二行的「原始错误:」红且加粗——它后面还跟着堆栈，第二行从哪儿开始要一眼看清。
+- **开关**：`LOG_COLOR` 未设=输出是终端才着色（管道纯文本，测试与被采集的日志不掺转义码）；`on`=管道里也着色；`off`=关。`NO_COLOR` 非空一律关，优先级最高。**只认这两个变量，不读 `FORCE_COLOR`**：没人打开本服务的开关，管道日志就不能凭空多出转义码。
+- 着色关闭时输出与着色前逐字一致。
+- 转义码只出自 `logging/log-color.util.ts` 的 `paint`，只包**已净化**的文本；上下文段为此拆成片段（`logContextParts`），逐段决定置灰还是保持默认色。
+- **门户与 IP 段和身份同一道净化**（空格与 `[ ] @ ( )` 换成 `?`）：两者取自匿名请求头（`X-Portal` 原样、IP 取 `X-Forwarded-For` 最左一段），原先只换控制字符，能在行里塞出一个假的 `[req=…]`；着色后请求号段是灰色的「系统结构」，假请求号跟着灰，更像系统打的。
+- **对象消息不着色**：Nest 在着色打开时会连对象里的字符串、数字也交给 `util.inspect` 上色并改折行长度，`AppLogger` 把它压回不着色时的样子。
+
+**接入**：根 `package.json` 的 `dev:api` / `dev:ai-worker` 命令级默认 `LOG_COLOR=on`（显式设置优先）——开发链里直接看到颜色；`dev-api-guard.sh` 拉起的实例输出进日志文件，默认 `off`。生产 `docker logs` 要看到颜色，在 api 与 ai-worker 两个容器设 `LOG_COLOR=on`（纯环境变量，换镜像后不必再改代码）。
+
+**测试**：单测与 e2e 的全局 setup 一律把着色关掉（`test/setup-unit.ts`、`test/setup-throttle.ts`）——按纯文本断言日志行的用例（操作日志拦截器、异常过滤器、e2e）不随开发机环境变红；要验着色的用例自己显式打开。实测：shell 里导出 `LOG_COLOR=on` 后 6 项旧用例变红，加上这条默认后恢复。
+
+**实现**：`AppLogger` 现在覆盖三个纯排版方法——`formatMessage`、`formatContext`（模块名恒返回纯文本：基类拿不到级别，上色放到 `formatMessage`）、`stringifyMessage`（字符串正文原样输出，不再按级别整体染色）。完成行的开关每次打印时现读环境，与 `HTTP_ACCESS_LOG` 同一做法；`.env` 由 `@nestjs/config` 在模块导入时并入进程环境（不覆盖已有键），早于两个入口创建日志器，所以两处读到的是同一份设置。
+
+**独立评审（实现完成后另请一位评审只读代码）**：提了 3 条缺陷、3 条知会项，逐条实测后——①门户与 IP 段的结构字符未净化（上面已修）；②路径本身 500–504 字且带查询串时灰色分界落在截断标记中间（已修：路径达到上限时整段算路径）；③`.env.example` 漏写开关（已补）；④对象消息被 inspect 上色（属实，已压掉；评审说「以前是单行」不对，以前也是多行、只是没颜色）；⑤「没有堆栈时会多打一行 `undefined`」**实测不复现**（只出一行），不动。
+
+**验过的**：着色相关单测 5 套件 58 项、全量 API 单测 410 套件 5961 项、`tsc --noEmit`、eslint、文案闸全过；`dev-api-guard.selftest.sh` 全绿。用真实代码打了一组样例行，在 Ubuntu 默认终端配色、通用深色、浅色白底三种配色下渲染核对：正文始终最亮，结构信息退到灰色，状态码与级别可辨。浅色底上黄色（WARN、4xx）偏淡，是终端调色板的通病，状态码加了粗补足。
+
+**没做的**：终端配色本身（青、洋红在 Ubuntu 默认调色板里偏暗）是终端主题的事，不追亮色变体（亮色在浅色底下更难读）；`docker logs` 侧的开关要部署时加环境变量；开发链要重启 `pnpm dev` 才带上命令行默认值。

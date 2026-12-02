@@ -57,8 +57,12 @@ export function singleLineLogText(s: string | null | undefined): string {
   return sanitizeLogText(String(s ?? '')).replace(/\n/g, '?');
 }
 
-/** 身份段的值里除了控制字符，还要把能伪造行结构段的字符（空格与 [ ] @ ( )）换成 `?`——姓名是审批过的，但审批挡不住读日志的人被误导 */
-function sanitizeIdentityPart(s: string | null | undefined): string {
+/**
+ * 行内结构段的值（身份的姓名与账号、门户、IP）除了控制字符，还要把能伪造行结构的字符（空格与 [ ] @ ( )）换成 `?`。
+ * 姓名是审批过的，但审批挡不住读日志的人被误导；门户与 IP 更是直接取自匿名请求头（X-Portal、X-Forwarded-For），
+ * 不设防就能在行里塞出一个假的 `[req=…]`——着色后请求号段是灰色的「系统结构」，假请求号跟着灰，更像系统打的。
+ */
+function sanitizeSegmentValue(s: string | null | undefined): string {
   return singleLineLogText(s).replace(/[[\]()@\s]/g, '?');
 }
 
@@ -69,26 +73,35 @@ function sanitizeIdentityPart(s: string | null | undefined): string {
  */
 export function identityLabel(identity: LogIdentity | undefined): string {
   if (!identity) return ANONYMOUS_LABEL;
-  const name = sanitizeIdentityPart(identity.displayName);
-  const account = sanitizeIdentityPart(identity.username);
+  const name = sanitizeSegmentValue(identity.displayName);
+  const account = sanitizeSegmentValue(identity.username);
   // 令牌里没有角色时没有角色段：留一个悬空的「·」比缺一段更难读
   const role = roleLabelZh(identity.role);
-  const accountWithRole = role ? `${account}·${sanitizeIdentityPart(role)}` : account;
+  const accountWithRole = role ? `${account}·${sanitizeSegmentValue(role)}` : account;
   // 比的是清洗后的值：读者看到的两段相同就不重复显示
   return name && name !== account ? `${name}(${accountWithRole})` : accountWithRole;
 }
 
+/** 上下文段拆出的一段：着色时 `secondary`（请求号、门户、IP）置灰，其余（身份）保持终端默认色 */
+export interface LogContextPart {
+  secondary: boolean;
+  text: string;
+}
+
 /**
- * 上下文段：`[req=请求号] 身份[@门户] [IP]`；WS 连接的行首是 `[ws=连接号]`。
- * 门户、IP 哪段没有就省略，超长按上限截断（见 `PORTAL_LABEL_MAX`、`IP_MAX`）；
- * 没有上下文（启动阶段、定时任务）是空串，调用方直接拼接。
+ * 上下文段拆成片段：`[req=请求号]`、` 身份`、`@门户`、` IP`——哪段没有就省略，各片段首尾相接
+ * 就是行里的上下文段（WS 连接的行首是 `[ws=连接号]`）。拆开是为了着色时逐段处理（app-logger）。
+ * 门户、IP 都取自请求头（X-Portal、X-Forwarded-For），内容随调用方：先净化（含结构字符），再按上限截断
+ * （见 `PORTAL_LABEL_MAX`、`IP_MAX`）。没有上下文（启动阶段、定时任务）是空数组。
  */
-export function formatLogContextTag(ctx: LogContext | undefined): string {
-  if (!ctx) return '';
-  // 门户与 IP 都取自请求头（X-Portal、X-Forwarded-For），内容随调用方：先净化，再按上限截断
+export function logContextParts(ctx: LogContext | undefined): LogContextPart[] {
+  if (!ctx) return [];
   const portal = portalLabelZh(ctx.portal, ctx.source);
-  const who = identityLabel(ctx.identity) + (portal ? `@${truncateString(singleLineLogText(portal), PORTAL_LABEL_MAX)}` : '');
-  const ip = ctx.ip ? ` ${truncateString(singleLineLogText(ctx.ip), IP_MAX)}` : '';
-  const kind = ctx.kind === 'ws' ? 'ws' : 'req';
-  return `[${kind}=${ctx.requestId}] ${who}${ip}`;
+  const parts: LogContextPart[] = [
+    { secondary: true, text: `[${ctx.kind === 'ws' ? 'ws' : 'req'}=${ctx.requestId}]` },
+    { secondary: false, text: ` ${identityLabel(ctx.identity)}` },
+  ];
+  if (portal) parts.push({ secondary: true, text: `@${truncateString(sanitizeSegmentValue(portal), PORTAL_LABEL_MAX)}` });
+  if (ctx.ip) parts.push({ secondary: true, text: ` ${truncateString(sanitizeSegmentValue(ctx.ip), IP_MAX)}` });
+  return parts;
 }

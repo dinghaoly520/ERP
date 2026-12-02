@@ -11,8 +11,13 @@ const ORIGINALS = { log: console.log, info: console.info, warn: console.warn, er
 describe('AppLogger（2026-11-26 日志完善）', () => {
   let out: string[];
   const restore: Array<() => void> = [];
+  // 着色开关读 LOG_COLOR / NO_COLOR：先清掉环境里可能带着的值，免得外面的设置串进用例
+  const COLOR_KEYS = ['LOG_COLOR', 'NO_COLOR'] as const;
+  let savedColorEnv: Record<string, string | undefined>;
   beforeEach(() => {
     out = [];
+    savedColorEnv = Object.fromEntries(COLOR_KEYS.map((k) => [k, process.env[k]]));
+    COLOR_KEYS.forEach((k) => { delete process.env[k]; });
     const w = (s: unknown) => { out.push(String(s)); return true; };
     const so = jest.spyOn(process.stdout, 'write').mockImplementation(w as any);
     const se = jest.spyOn(process.stderr, 'write').mockImplementation(w as any);
@@ -24,6 +29,69 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     Object.assign(console, ORIGINALS);
     Logger.overrideLogger(false);
     delete process.env.LOG_NODE;
+    COLOR_KEYS.forEach((k) => { if (savedColorEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedColorEnv[k]!; });
+  });
+
+  describe('着色（2026-12-02）', () => {
+    const G = (s: string) => `\u001b[90m${s}\u001b[0m`;
+
+    it('时间、进程、请求号、门户、IP 灰色；级别与模块名按级别上色；身份与正文保持终端默认色', () => {
+      Logger.overrideLogger(new AppLogger({ processName: 'api', colors: true }));
+      runWithLogContext({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, identity: { userId: 'u1', username: 'Swhi-CGZX-05', role: 'staff', displayName: '王强' }, portal: 'web', ip: '10.60.3.17' }, () => new Logger('OcrService').warn('hello'));
+      expect(out).toEqual([
+        `${G(FIXED)} \u001b[33m WARN\u001b[0m ${G('api')} ${G('[req=7f3a9c12]')} 王强(Swhi-CGZX-05·员工)${G('@采购管理端')}${G(' 10.60.3.17')} \u001b[33m[OcrService]\u001b[0m hello\n`,
+      ]);
+    });
+
+    it('INFO 不再把整条正文染绿：绿色只落在级别与模块名；ERROR 的级别标签红且加粗，模块名红不加粗', () => {
+      const logger = new AppLogger({ processName: 'api', colors: true });
+      logger.log('任务开始', 'TenderProcessor');
+      logger.error('失败了', 'TenderProcessor');
+      logger.debug('细节', 'TenderProcessor');
+      expect(out).toEqual([
+        `${G(FIXED)} \u001b[32m INFO\u001b[0m ${G('api')} \u001b[32m[TenderProcessor]\u001b[0m 任务开始\n`,
+        `${G(FIXED)} \u001b[1;31mERROR\u001b[0m ${G('api')} \u001b[31m[TenderProcessor]\u001b[0m 失败了\n`,
+        `${G(FIXED)} \u001b[35mDEBUG\u001b[0m ${G('api')} \u001b[35m[TenderProcessor]\u001b[0m 细节\n`,
+      ]);
+    });
+
+    it('已带着色的请求完成行原样输出，不被二次处理；没有模块名时行首不多空格', () => {
+      new AppLogger({ processName: 'api', colors: true }).log('\u001b[32m→\u001b[0m 读取 GET /api/x \u001b[32;1m200\u001b[0m \u001b[90m5ms\u001b[0m');
+      expect(out).toEqual([`${G(FIXED)} \u001b[32m INFO\u001b[0m ${G('api')} \u001b[32m→\u001b[0m 读取 GET /api/x \u001b[32;1m200\u001b[0m \u001b[90m5ms\u001b[0m\n`]);
+    });
+
+    it('节点名跟着进程名一起置灰；fatal 的级别标签红且加粗', () => {
+      process.env.LOG_NODE = '生产';
+      const logger = new AppLogger({ processName: 'ai-worker', colors: true });
+      logger.verbose('细', 'Queue');
+      logger.fatal('完了', 'Queue');
+      expect(out).toEqual([
+        `${G(FIXED)} \u001b[36mVERBOSE\u001b[0m ${G('ai-worker@生产')} \u001b[36m[Queue]\u001b[0m 细\n`,
+        `${G(FIXED)} \u001b[1;31mFATAL\u001b[0m ${G('ai-worker@生产')} \u001b[31m[Queue]\u001b[0m 完了\n`,
+      ]);
+    });
+
+    it('对象消息不着色：基类在着色打开时会连对象里的字符串、数字也交给 util.inspect 上色，这里压掉——转义码只出自结构段', () => {
+      new AppLogger({ processName: 'api', colors: true }).debug({ plain: '对象消息', n: 42 }, 'Queue');
+      expect(out).toEqual([`${G(FIXED)} \u001b[35mDEBUG\u001b[0m ${G('api')} \u001b[35m[Queue]\u001b[0m Object(2) {\n  plain: '对象消息',\n  n: 42\n}\n`]);
+    });
+
+    it('默认着色跟着 LOG_COLOR 走：未设置时看是不是终端（测试与管道里不着色），LOG_COLOR=on 时管道里也着色，NO_COLOR 一票否决', () => {
+      new AppLogger({ processName: 'api' }).log('x');
+      expect(out.pop()).toBe(`${FIXED}  INFO api x\n`);
+      process.env.LOG_COLOR = 'on';
+      new AppLogger({ processName: 'api' }).log('x');
+      expect(out.pop()).toBe(`${G(FIXED)} \u001b[32m INFO\u001b[0m ${G('api')} x\n`);
+      process.env.NO_COLOR = '1';
+      new AppLogger({ processName: 'api' }).log('x');
+      expect(out.pop()).toBe(`${FIXED}  INFO api x\n`);
+    });
+
+    it('着色不放松净化：身份里的控制字符仍换成 ?，不会自己往行里塞转义码', () => {
+      Logger.overrideLogger(new AppLogger({ processName: 'api', colors: true }));
+      runWithLogContext({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, identity: { userId: 'u1', username: '甲\u001b[32m', role: 'staff' } }, () => new Logger().warn('boom'));
+      expect(out).toEqual([`${G(FIXED)} \u001b[33m WARN\u001b[0m ${G('api')} ${G('[req=7f3a9c12]')} 甲??32m·员工 boom\n`]);
+    });
   });
 
   it('行格式：时间 级别 进程 [模块] 消息', () => {

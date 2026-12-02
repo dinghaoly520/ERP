@@ -4,6 +4,8 @@ module.exports = {
   // scripts/ 下迁移脚本的纯函数 spec（rootDir=src 之外的唯一补充根；testRegex 仍限 *.spec.ts）
   roots: ["<rootDir>", "<rootDir>/../scripts"],
   testRegex: ".*\\.spec\\.ts$",
+  // 控制台日志着色在测试里一律关闭（按纯文本断言日志行的用例不随开发机环境变红）
+  setupFiles: ["<rootDir>/../test/setup-unit.ts"],
   transform: {
     "^.+\\.(t|j)s$": ["ts-jest", { tsconfig: { allowJs: true } }],
   },
