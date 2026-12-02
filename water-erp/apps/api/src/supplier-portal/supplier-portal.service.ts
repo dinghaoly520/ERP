@@ -7,6 +7,7 @@ import type Redis from 'ioredis';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CaVerificationService } from '../ca/ca-verification.service';
+import { verificationFailedMessage } from '../ca/verification-failure-copy';
 import { NotificationService } from '../notification/notification.service';
 import { encryptPasswordVault } from '../auth/password-vault.util';
 import { BidDocumentService } from '../announcement/bid-document.service';
@@ -655,7 +656,7 @@ export class SupplierPortalService {
         },
       });
       if (!verification.ok) {
-        throw new BadRequestException({ error: `回执 P7 验签失败: ${verification.code}`, code: verification.code });
+        throw new BadRequestException({ error: verificationFailedMessage('回执签名', verification.code), code: verification.code });
       }
       const now = new Date();
       return this.prisma.$transaction(async (tx) => {
@@ -2995,7 +2996,7 @@ export class SupplierPortalService {
       },
     });
     if (!verification.ok) {
-      throw new BadRequestException({ error: `补传 P7 验签失败: ${verification.code}`, code: verification.code });
+      throw new BadRequestException({ error: verificationFailedMessage('补传标书的签名', verification.code), code: verification.code });
     }
 
     // ── ⑤ 锚点闸（全部 vs 版本快照——签名覆盖的历史版本，非当前行） ──
@@ -3225,7 +3226,7 @@ export class SupplierPortalService {
       },
     });
     if (!verification.ok) {
-      throw new BadRequestException({ error: `P7 验签失败: ${verification.code}`, code: verification.code });
+      throw new BadRequestException({ error: verificationFailedMessage('投标签名', verification.code), code: verification.code });
     }
 
     // T4（阶段2.5）：未解密备份 staging——C_outer 自暂存对象读取，双钥合账
@@ -3868,7 +3869,7 @@ export class SupplierPortalService {
         },
       });
       if (!verification.ok) {
-        throw new BadRequestException({ error: `解密证明 P7 验签失败: ${verification.code}`, code: 'DECRYPT_PROOF_INVALID' });
+        throw new BadRequestException({ error: verificationFailedMessage('解密证明的签名', verification.code), code: 'DECRYPT_PROOF_INVALID' });
       }
       decryptProof = {
         algorithm: 'scca-pkcs7-base64', signature: v3Proof.signP7,
@@ -4851,7 +4852,7 @@ export class SupplierPortalService {
         },
       });
       if (!verification.ok) {
-        throw new BadRequestException({ error: `开标确认 P7 验签失败: ${verification.code}`, code: 'OPENING_CONFIRM_SIGNATURE_INVALID' });
+        throw new BadRequestException({ error: verificationFailedMessage('开标确认签名', verification.code), code: 'OPENING_CONFIRM_SIGNATURE_INVALID' });
       }
       confirmSignature = {
         payload: JSON.parse(v2.canonical),
@@ -5405,7 +5406,7 @@ export class SupplierPortalService {
         },
       });
       if (!verification.ok) {
-        throw new BadRequestException({ error: `澄清答复 P7 验签失败: ${verification.code}`, code: 'CLARIFICATION_REPLY_SIGNATURE_INVALID' });
+        throw new BadRequestException({ error: verificationFailedMessage('澄清答复签名', verification.code), code: 'CLARIFICATION_REPLY_SIGNATURE_INVALID' });
       }
       replySignature = {
         v: 1, payload: canonical, signature: dto.signP7,

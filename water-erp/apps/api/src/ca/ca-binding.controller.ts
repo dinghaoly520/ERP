@@ -11,6 +11,7 @@ import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CaChallengeService } from './ca-challenge.service';
 import { CaVerificationService, normalizeToDer } from './ca-verification.service';
+import { verificationFailedMessage } from './verification-failure-copy';
 import { CaEvidenceService } from './ca-evidence.service';
 import { CaOperationService } from './ca-operation.service';
 import { CaEligibilityService } from './ca-eligibility.service';
@@ -193,7 +194,7 @@ export class CaBindingController {
       expectedSignCert: { serialHex: signCert.serialHex.toLowerCase(), sha256: signSha },
     });
     if (!verification.ok) {
-      throw new BadRequestException({ error: `签名验证失败: ${verification.code}`, code: verification.code });
+      throw new BadRequestException({ error: verificationFailedMessage('绑定签名', verification.code), code: verification.code });
     }
 
     // 事务：CaCertificate upsert + Claim + SupplierCert 新行 + 旧 ACTIVE→REVOKED + revision++
