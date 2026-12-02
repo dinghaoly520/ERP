@@ -18,6 +18,9 @@ import { CompetitiveAnalysisService } from '../services/competitive-analysis.ser
 import { ReportGeneratorService } from '../services/report-generator.service';
 import { DocxGeneratorService } from '../services/docx-generator.service';
 import { RequirementMatcherService } from '../services/requirement-matcher.service';
+import { BidPriceScoreService } from '../services/bid-price-score.service';
+import type { PrecomputedPriceScore } from '../services/bid-price-score.service';
+import { buildScoringEvidence, NO_REQUIREMENT_EVIDENCE } from '../utils/scoring-evidence';
 import { minioClient, MINIO_BUCKET, ensureBucket } from '../../upload/minio.client';
 import { AiBidderStatus, Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
@@ -27,7 +30,7 @@ import { UsageSnapshot, createUsageAccumulator, mergeStageUsage } from '../utils
 import { failureReasonFor } from '../utils/failure-reason';
 import { MAX_INPUT_TOKENS, estimateInputTokens } from '../utils/token-budget';
 import { neutralizeRecommendationText } from '../utils/neutralize';
-import { resolveQualification } from '../utils/qualification';
+import { collectGateFailures, resolveQualification } from '../utils/qualification';
 import { buildStandardFileName } from '@water-erp/shared';
 
 interface BidderJobData {
@@ -80,6 +83,7 @@ export class BidderProcessor extends WorkerHost {
     private reportGenerator: ReportGeneratorService,
     private docxGenerator: DocxGeneratorService,
     private requirementMatcher: RequirementMatcherService,
+    private bidPriceScore: BidPriceScoreService,
   ) {
     super();
   }
@@ -255,8 +259,68 @@ export class BidderProcessor extends WorkerHost {
         evidenceHint: si.evidenceHint || snapshot[si.id]?.evidenceHint || null,
       }));
 
-      // 价格公式基准：所有 bidderResult 的报价（从 keyInfo.quotePrice）
-      const allBidderPrices = await this.collectAllPrices(taskId);
+      // 4a. 条款-响应定位（requirementResponses）— 2026-12-02 挪到评分之前（先比对、后评分）：
+      //     比对只用到采购文件条款和标书页，不依赖评分结果；失败非致命，记日志后继续（评分拿不到比对证据）
+      let requirementResponses: any[] = [];
+      let requirementEvidence: string = NO_REQUIREMENT_EVIDENCE;
+      try {
+        const techPages = (techOcr.pages ?? []).map((p: any) => ({
+          file: 'technical',
+          page: p.page,
+          text: p.text,
+        }));
+        const bizPages =
+          businessText && bizOcr?.pages
+            ? (bizOcr.pages ?? []).map((p: any) => ({
+                file: 'business',
+                page: p.page,
+                text: p.text,
+              }))
+            : [];
+        if (task.requirements) {
+          requirementResponses = await this.requirementMatcher.match(
+            task.requirements as any,
+            [...techPages, ...bizPages],
+            { technical: techFileId, business: bizFileId },
+            taskId,
+            matchAcc.onUsage,
+          );
+          requirementEvidence = buildScoringEvidence({
+            requirements: task.requirements as any,
+            responses: requirementResponses,
+            fileIds: { technical: techFileId, business: bizFileId },
+          });
+        }
+      } catch (e) {
+        this.logger.warn(
+          `bidderResult ${bidderResultId}: requirement matching failed: ${(e as Error).message.slice(0, 150)}`,
+        );
+      }
+
+      // 4b. 价格分：按项目评标办法算好交给评分器（官方同一个公式引擎；没配公式才估算）。
+      //     报价一致性冲突时不读价格（下面把 PRICE 项置 0）；读取出错不拖垮本家——先按兜底评分，收尾重算会补上。
+      const priceScores: Record<string, PrecomputedPriceScore> = {};
+      let allBidderPrices: number[] = [];
+      const priceItemRows = itemsWithCriteria.filter((si) => si.category === 'PRICE');
+      if (!priceConflict && priceItemRows.length > 0) {
+        try {
+          const priceContext = await this.bidPriceScore.loadContext(taskId);
+          allBidderPrices = priceContext.benchmarkPricesWan;
+          // 各价格项的满分一起交给它：合计按官方算法算，再分摊到各项
+          const group = this.bidPriceScore.scoreGroup(
+            priceContext,
+            bidderResultId,
+            priceItemRows.map((si) => Number(si.maxScore)),
+          );
+          priceItemRows.forEach((si, i) => {
+            priceScores[si.id] = group[i];
+          });
+        } catch (e) {
+          this.logger.warn(
+            `bidderResult ${bidderResultId}: 价格分没有算成，先按估算评分，收尾重算时补上：${(e as Error).message.slice(0, 150)}`,
+          );
+        }
+      }
 
       const scoreResult = await this.genericItemScorer.score(
         itemsWithCriteria,
@@ -265,6 +329,7 @@ export class BidderProcessor extends WorkerHost {
         taskId,
         bidderResultId,
         priceConflict ? [] : allBidderPrices, // 报价冲突时不给基准（PRICE 项 0 分）
+        { priceScores, requirementEvidence },
       );
 
       // 报价冲突：覆盖 PRICE 项为 0（方案 7.3）
@@ -278,19 +343,22 @@ export class BidderProcessor extends WorkerHost {
         scoreResult.totalScore = scoreResult.scoreItems.reduce((a, b) => a + b.score, 0);
       }
 
-      // 5. 资格判定（资质 conflict 或 ★实质性条款未响应 → 不通过）
+      // 5. 资格判定（资质 conflict、资格类审查项判不通过、★实质性条款未响应、响应类审查项判不通过 → 不通过）。
+      //    结论只往「审查项 → 资格」一个方向走，门没过时不回头改审查项的结论（2026-12-02 用户裁定）
       const qualConflict = concordance.checks.some(
         (c) => c.field === 'qualification' && c.status === 'conflict',
       );
-      const { qualificationStatus, riskLevel, autoNote } = resolveQualification({
+      const decision = resolveQualification({
         qualConflict,
         starredResponse: scoreResult.starredResponse as
-          | { allMet?: boolean; unmet?: string[] }
+          | { allMet?: boolean; unmet?: string[]; pending?: string[] }
           | null
           | undefined,
         concordanceConflictCount: concordance.conflictCount,
         concordanceWarningCount: concordance.warningCount,
+        gateFailures: collectGateFailures(scoreResult.scoreItems),
       });
+      const { qualificationStatus, riskLevel, autoNote } = decision;
 
       // 6. 竞争分析：正向依据 + 需关注事项（LLM）
       let strengths: any[] = [];
@@ -329,37 +397,7 @@ export class BidderProcessor extends WorkerHost {
         );
       }
 
-      // Task 7: 条款-响应定位（requirementResponses）— 评分后、final update 前
-      let requirementResponses: any[] = [];
-      try {
-        const techPages = (techOcr.pages ?? []).map((p: any) => ({
-          file: 'technical',
-          page: p.page,
-          text: p.text,
-        }));
-        const bizPages =
-          businessText && bizOcr?.pages
-            ? (bizOcr.pages ?? []).map((p: any) => ({
-                file: 'business',
-                page: p.page,
-                text: p.text,
-              }))
-            : [];
-        if (task.requirements) {
-          requirementResponses = await this.requirementMatcher.match(
-            task.requirements as any,
-            [...techPages, ...bizPages],
-            { technical: techFileId, business: bizFileId },
-            taskId,
-            matchAcc.onUsage,
-          );
-        }
-      } catch (e) {
-        // matcher 失败非致命 — 记日志后继续（不阻塞评分/报告）
-        this.logger.warn(
-          `bidderResult ${bidderResultId}: requirement matching failed: ${(e as Error).message.slice(0, 150)}`,
-        );
-      }
+      // （条款-响应定位已于 2026-12-02 挪到评分之前，见 4a）
 
       const finalUsage = mergeBidderUsage(usageAfterKeyInfo, [[MATCH_USAGE_STAGE, matchAcc.snapshot()]]);
       await this.prisma.aiBidderResult.update({
@@ -566,83 +604,13 @@ export class BidderProcessor extends WorkerHost {
     this.logger.log(`Task ${taskId}: ${hasFailed ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED'} (${completed.length} ok, ${failed.length} failed)`);
   }
 
-  /** 收集任务下所有 bidderResult 的报价（价格公式基准） */
-  private async collectAllPrices(taskId: string): Promise<number[]> {
-    const results = await this.prisma.aiBidderResult.findMany({
-      where: { taskId, keyInfo: { not: null as any } },
-      select: { keyInfo: true },
-    });
-    return results
-      .map((r) => (r.keyInfo as any)?.quotePrice as number | undefined)
-      .filter((p): p is number => typeof p === 'number' && p > 0);
-  }
-
   /**
-   * 价格重算：所有 bidder 终态后，用完整报价集合按公式重算 PRICE 项得分
-   * 解决 bidder 并发处理时 collectAllPrices 返回空数组导致首轮 PRICE=0 的问题
+   * 价格重算：所有 bidder 终态后，用完整的报价集合逐家刷新价格分。
+   * 首轮 per-item 评分时 bidder 并发处理，先完成的那家算分时别人可能还没有报价；
+   * 现在的算法在 BidPriceScoreService 里（读库、按项目评标办法算），这里只转调。
    */
   private async recalculatePrices(taskId: string): Promise<void> {
-    const allPrices = await this.collectAllPrices(taskId);
-    if (allPrices.length < 2) {
-      this.logger.log(`Task ${taskId}: only ${allPrices.length} prices, skip price recalculation`);
-      return;
-    }
-
-    const benchmark = allPrices.reduce((a, b) => a + b, 0) / allPrices.length;
-    this.logger.log(
-      `Task ${taskId}: recalculating prices (${allPrices.length} bidders, benchmark=${benchmark.toFixed(2)})`,
-    );
-
-    const bidders = await this.prisma.aiBidderResult.findMany({
-      where: { taskId, status: 'COMPLETED' },
-      select: { id: true, keyInfo: true, scoreItems: true, categoryTotals: true },
-    });
-
-    for (const bidder of bidders) {
-      const price = (bidder.keyInfo as any)?.quotePrice as number | undefined;
-      if (price == null) continue;
-
-      const scoreItems = (bidder.scoreItems ?? []) as any[];
-      const categoryTotals = (bidder.categoryTotals ?? {}) as Record<string, { score: number; max: number }>;
-
-      // 找到 PRICE 项并重算
-      let updated = false;
-      const newItems = scoreItems.map((item: any) => {
-        if (item.category !== 'PRICE') return item;
-        // priceConflict 已置 0（bidder.processor 方案7.3，reason 含"报价一致性冲突"）：保持 0 分，不重算
-        if (typeof item.reason === 'string' && item.reason.includes('报价一致性冲突')) return item;
-        const maxScore = Number(item.maxScore ?? 30);
-        const deviation = (price - benchmark) / benchmark;
-        const ratio = Math.max(0, 1 - Math.abs(deviation) * 2);
-        const newScore = Math.round(maxScore * ratio * 10) / 10;
-        updated = true;
-        // 方案2：仅重算客观 score；保留 scorePriceWithAnalysis 的 LLM reason/evidence/priceAnalysis
-        return { ...item, score: newScore };
-      });
-
-      if (!updated) continue;
-
-      // 重算 categoryTotals.PRICE 和 totalScore
-      const priceMax = categoryTotals.PRICE?.max ?? 30;
-      const newPriceScore = newItems.find((i: any) => i.category === 'PRICE')?.score ?? 0;
-      const newTotals = { ...categoryTotals };
-      newTotals.PRICE = { score: newPriceScore, max: priceMax };
-
-      const newTotal = Object.values(newTotals).reduce((a, c: any) => a + (c?.score ?? 0), 0);
-
-      await this.prisma.aiBidderResult.update({
-        where: { id: bidder.id },
-        data: {
-          scoreItems: newItems as any,
-          categoryTotals: newTotals as any,
-          totalScore: Math.round(newTotal * 10) / 10,
-        },
-      });
-
-      this.logger.log(
-        `  ${bidder.id}: PRICE ${price} → ${newPriceScore}/${priceMax}（偏离 ${((price - benchmark) / benchmark * 100).toFixed(1)}%）`,
-      );
-    }
+    await this.bidPriceScore.recalculate(taskId);
   }
 
   private async updateBidderStatus(
