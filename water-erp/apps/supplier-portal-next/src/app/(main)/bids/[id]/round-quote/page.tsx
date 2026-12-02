@@ -276,10 +276,6 @@ export default function RoundQuotePage() {
                           <span className="text-sm">本轮报价已截止（{formatTime(currentOpenRound?.deadline ?? null)}），无法再提交，等待主持人封轮/公布。</span>
                         </div>
                       )}
-                      <div className={`rq-alert rq-alert--warning mb-4${deadlinePassed ? " hidden" : ""}`}>
-                        <AlertTriangle size={16} className="shrink-0" />
-                        <span className="text-sm">报价提交后不可修改，请仔细核对金额后再提交。</span>
-                      </div>
 
                       <div className="mb-4 flex items-center gap-4">
                         <label className="w-[100px] text-right text-sm">

@@ -9,9 +9,9 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { v3Enabled } from '../supplier-portal/envelope-version.util';
 import { CaChallengeService } from './ca-challenge.service';
 import { CaVerificationService, normalizeToDer } from './ca-verification.service';
+import { verificationFailedMessage } from './verification-failure-copy';
 import { CaEvidenceService } from './ca-evidence.service';
 import { CaOperationService } from './ca-operation.service';
 import { CaEligibilityService } from './ca-eligibility.service';
@@ -35,6 +35,12 @@ export class CaBindDto {
   @IsOptional() @IsString() @MaxLength(64) expectedActiveBindingId?: string | null;
 }
 
+/** 平台接收的投递方式（兼容字段 allowedEnvelopeVersions 的取值，与账号有没有绑定无关）。
+ *  2026-12-02 之前的提交页拿这个字段当第一道闸——里面没有新版就说「新版加密投递通道尚未开放」，有才往下看绑定。
+ *  所以这里必须恒列两种：取值跟着绑定走（没绑回空）的话，接口先于门户上线时，没绑证书的供应商在旧页面上照旧被误报。
+ *  「这个账号现在能不能投」看 activeBinding；投递链从不看这个字段。服务端关掉旧方式（dual-v2）的投递后，这里同步只留新版 */
+const PLATFORM_ENVELOPE_VERSIONS = ['dual-v2', 'dual-v3'];
+
 @ApiTags('CA 绑定')
 @Controller('ca')
 export class CaBindingController {
@@ -52,9 +58,9 @@ export class CaBindingController {
   @ApiOperation({ summary: '当前主体 CA 能力投影' })
   async getCapabilities(@Req() req: Request) {
     const userId = (req as any).user?.sub;
-    if (!userId) return { provider: 'none', allowedActions: [], allowedEnvelopeVersions: ['dual-v2'] };
+    if (!userId) return { provider: 'none', activeBinding: null, allowedActions: [], allowedEnvelopeVersions: PLATFORM_ENVELOPE_VERSIONS };
     const supplier = await this.prisma.supplier.findUnique({ where: { userId } });
-    if (!supplier) return { provider: 'none', allowedActions: [], allowedEnvelopeVersions: ['dual-v2'] };
+    if (!supplier) return { provider: 'none', activeBinding: null, allowedActions: [], allowedEnvelopeVersions: PLATFORM_ENVELOPE_VERSIONS };
 
     const activeBinding = await this.prisma.supplierCert.findFirst({
       where: { supplierId: supplier.id, bindingStatus: 'ACTIVE' },
@@ -79,9 +85,7 @@ export class CaBindingController {
           : null,
       } : null,
       allowedActions: isCa ? ['self-test', 'sign'] : [],
-      // Task13：v3 灰度开关——未开启时前端只组装 dual-v2（服务端投递链 v3 仍可用，仅前端投影收窄）
-      allowedEnvelopeVersions: isCa && v3Enabled() ? ['dual-v2', 'dual-v3'] : ['dual-v2'],
-      disabledReasons: isCa ? [] : ['未绑定 SCCA CA 证书'],
+      allowedEnvelopeVersions: PLATFORM_ENVELOPE_VERSIONS,
     };
   }
 
@@ -192,7 +196,7 @@ export class CaBindingController {
       expectedSignCert: { serialHex: signCert.serialHex.toLowerCase(), sha256: signSha },
     });
     if (!verification.ok) {
-      throw new BadRequestException({ error: `签名验证失败: ${verification.code}`, code: verification.code });
+      throw new BadRequestException({ error: verificationFailedMessage('绑定签名', verification.code, 'binding'), code: verification.code });
     }
 
     // 事务：CaCertificate upsert + Claim + SupplierCert 新行 + 旧 ACTIVE→REVOKED + revision++

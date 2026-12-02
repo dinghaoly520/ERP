@@ -20,6 +20,9 @@ import { CompetitiveAnalysisService } from '../services/competitive-analysis.ser
 import { ReportGeneratorService } from '../services/report-generator.service';
 import { DocxGeneratorService } from '../services/docx-generator.service';
 import { RequirementMatcherService } from '../services/requirement-matcher.service';
+import { BidPriceScoreService } from '../services/bid-price-score.service';
+import { PriceFormulaService } from '../../bid/price-formula.service';
+import { NO_REQUIREMENT_EVIDENCE } from '../utils/scoring-evidence';
 
 // 文件识别可按用例替换；默认转调真实实现——上面两个既有 describe 走的就是真实实现
 jest.mock('../utils/file-processor', () => {
@@ -35,7 +38,15 @@ describe('BidderProcessor — recalculatePrices priceConflict 保护', () => {
   let mockPrisma: any;
 
   beforeEach(async () => {
-    mockPrisma = { aiBidderResult: { findMany: jest.fn(), update: jest.fn() } };
+    const eligible = (id: string) => ({ id, decryptStatus: 'SUCCESS', submitStatus: '已提交', confirmStatus: 'CONFIRMED' });
+    mockPrisma = {
+      aiBidderResult: { findMany: jest.fn(), update: jest.fn() },
+      aiBidAnalysisTask: { findUnique: jest.fn() },
+      bidProject: { findUnique: jest.fn() },
+      bidOpeningRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      bidSupplier: { findMany: jest.fn().mockResolvedValue([eligible('bs-1'), eligible('bs-2')]) },
+      supplierBidSubmission: { findMany: jest.fn().mockResolvedValue([]) },
+    };
     const module = await Test.createTestingModule({
       providers: [
         BidderProcessor,
@@ -52,6 +63,8 @@ describe('BidderProcessor — recalculatePrices priceConflict 保护', () => {
         { provide: ReportGeneratorService, useValue: {} },
         { provide: DocxGeneratorService, useValue: {} },
         { provide: RequirementMatcherService, useValue: { match: jest.fn() } },
+        PriceFormulaService,
+        BidPriceScoreService,
       ],
     }).compile();
     service = module.get(BidderProcessor);
@@ -60,7 +73,7 @@ describe('BidderProcessor — recalculatePrices priceConflict 保护', () => {
   it('priceConflict 的 PRICE（reason 含"报价一致性冲突"）保持 0 分，不被公式重算', async () => {
     // collectAllPrices（首次 findMany）→ benchmark=105；bidders（第二次 findMany）
     mockPrisma.aiBidderResult.findMany
-      .mockResolvedValueOnce([{ keyInfo: { quotePrice: 100 } }, { keyInfo: { quotePrice: 110 } }])
+      .mockResolvedValueOnce([{ bidSupplierId: 'bs-1', keyInfo: { quotePrice: 100 } }, { bidSupplierId: 'bs-2', keyInfo: { quotePrice: 110 } }])
       .mockResolvedValueOnce([
         {
           id: 'br-1',
@@ -80,7 +93,7 @@ describe('BidderProcessor — recalculatePrices priceConflict 保护', () => {
 
   it('正常 PRICE（无冲突标记）按公式重算', async () => {
     mockPrisma.aiBidderResult.findMany
-      .mockResolvedValueOnce([{ keyInfo: { quotePrice: 100 } }, { keyInfo: { quotePrice: 100 } }]) // benchmark=100
+      .mockResolvedValueOnce([{ bidSupplierId: 'bs-1', keyInfo: { quotePrice: 100 } }, { bidSupplierId: 'bs-2', keyInfo: { quotePrice: 100 } }]) // benchmark=100
       .mockResolvedValueOnce([
         {
           id: 'br-1',
@@ -111,8 +124,10 @@ describe('BidderProcessor — matcher 集成 requirementResponses', () => {
   let concordanceVerifier: any;
   let genericItemScorer: any;
   let competitiveAnalysis: any;
+  let bidPriceScore: any;
 
   beforeEach(async () => {
+    bidPriceScore = { loadContext: jest.fn(), scoreGroup: jest.fn(), recalculate: jest.fn() };
     prisma = {
       aiBidderResult: {
         findUnique: jest.fn(),
@@ -123,8 +138,12 @@ describe('BidderProcessor — matcher 集成 requirementResponses', () => {
       },
       aiConcordanceResult: { upsert: jest.fn().mockResolvedValue({}) },
       bidScoreItem: { findMany: jest.fn().mockResolvedValue([]) },
-      aiBidAnalysisTask: { update: jest.fn().mockResolvedValue({}) },
+      aiBidAnalysisTask: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) },
       aiBidReport: { upsert: jest.fn().mockResolvedValue({}) },
+      bidProject: { findUnique: jest.fn() },
+      bidOpeningRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      bidSupplier: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierBidSubmission: { findMany: jest.fn().mockResolvedValue([]) },
       fileAsset: { create: jest.fn() },
     };
     plaintextFetcher = {
@@ -183,6 +202,7 @@ describe('BidderProcessor — matcher 集成 requirementResponses', () => {
         { provide: ReportGeneratorService, useValue: {} },
         { provide: DocxGeneratorService, useValue: {} },
         { provide: RequirementMatcherService, useValue: requirementMatcher },
+        { provide: BidPriceScoreService, useValue: bidPriceScore },
       ],
     }).compile();
     processor = module.get(BidderProcessor);
@@ -246,6 +266,87 @@ describe('BidderProcessor — matcher 集成 requirementResponses', () => {
     });
     expect(plaintextFetcher.fetchBidderPlaintext).not.toHaveBeenCalled();
     expect(prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled(); // 不跑 checkTaskCompletion
+  });
+
+  /* ── 2026-12-02：先比对后评分、价格分接线、审查项结论参与资格判定 ── */
+  const job = () => ({ data: { bidderResultId: 'br-1', taskId: 't-1' } } as any);
+  const withTask = (requirements: unknown) =>
+    prisma.aiBidderResult.findUnique.mockResolvedValueOnce({ id: 'br-1', bidSupplierId: 'bs-1', bidSupplier: { id: 'bs-1', supplierName: '测试供应商' }, task: { id: 't-1', projectId: 'p-1', requirements } });
+  const finalSave = () => prisma.aiBidderResult.update.mock.calls.map(([c]) => c).find((c) => c.data.status === 'COMPLETED')?.data;
+
+  it('先比对、后评分：比对在评分之前完成，结果拼成证据传给评分器', async () => {
+    withTask({ qualificationRequirements: [{ id: 'q1', category: '资格', content: '具备安全生产许可证', isRequired: true, evidenceType: '证书' }], technicalRequirements: [], commercialRequirements: [] });
+    requirementMatcher.match.mockResolvedValue([{ requirementId: 'q1', category: 'qualification', tenderContent: '具备安全生产许可证', isStarred: false, status: 'met', excerpt: '安全生产许可证编号见附件', location: { fileId: 'fa-biz', page: 14 }, confidence: 0.9, verified: true }]);
+    await processor.process(job());
+    expect(requirementMatcher.match.mock.invocationCallOrder[0]).toBeLessThan(genericItemScorer.score.mock.invocationCallOrder[0]);
+    const opts = genericItemScorer.score.mock.calls[0][6];
+    expect(opts.requirementEvidence).toContain('- #1 满足｜商务标 第 14 页｜具备安全生产许可证｜摘录：安全生产许可证编号见附件｜已核对');
+    expect(opts).toMatchObject({ priceScores: {} });
+  });
+
+  it('比对整体抛错不致命：评分照常，输入里写明没有拿到比对结果', async () => {
+    withTask({ qualificationRequirements: [] });
+    requirementMatcher.match.mockRejectedValue(new Error('matcher down'));
+    await processor.process(job());
+    expect(genericItemScorer.score.mock.calls[0][6].requirementEvidence).toBe(NO_REQUIREMENT_EVIDENCE);
+    expect(finalSave().status).toBe('COMPLETED');
+  });
+
+  it('首轮价格分由 BidPriceScoreService 算好传入；报价一致性冲突时不读价格、不传', async () => {
+    const ctx = { basis: {}, ceilingPriceWan: 99.5, benchmarkPricesWan: [98.5, 99.2], byBidder: new Map() };
+    const pre = { score: 99.3, reason: '价格分按最低评标价法计算：有效报价 2 家', evidence: '公式计算（最低评标价法）', priceBasis: { kind: 'project_formula', label: '最低评标价法', source: '项目配置的价格公式', note: '有效报价 2 家' } };
+    bidPriceScore.loadContext.mockResolvedValue(ctx);
+    bidPriceScore.scoreGroup.mockReturnValue([pre]);
+    prisma.bidScoreItem.findMany.mockResolvedValue([{ id: 'sp', projectId: 'p-1', category: 'PRICE', name: '价格评分', maxScore: 100, scoringCriteria: null, evidenceHint: null, sortOrder: 0, passFailOnly: false }]);
+    withTask(null);
+    await processor.process(job());
+    // 各价格项的满分一起交给它（合计按官方算法算，再分摊到各项）
+    expect(bidPriceScore.scoreGroup).toHaveBeenCalledWith(ctx, 'br-1', [100]);
+    expect(genericItemScorer.score.mock.calls[0].slice(5)).toEqual([[98.5, 99.2], { priceScores: { sp: pre }, requirementEvidence: NO_REQUIREMENT_EVIDENCE }]);
+
+    concordanceVerifier.verify.mockReturnValueOnce({ overallStatus: 'conflict', conflictCount: 1, warningCount: 0, checks: [{ field: 'price', status: 'conflict' }] });
+    bidPriceScore.loadContext.mockClear();
+    withTask(null);
+    await processor.process(job());
+    expect(bidPriceScore.loadContext).not.toHaveBeenCalled();
+    expect(genericItemScorer.score.mock.calls[1][5]).toEqual([]);
+    expect(genericItemScorer.score.mock.calls[1][6]).toMatchObject({ priceScores: {} });
+  });
+
+  it('价格上下文读取出错不拖垮本家：评分照常，收尾重算会补', async () => {
+    prisma.bidScoreItem.findMany.mockResolvedValue([{ id: 'sp', projectId: 'p-1', category: 'PRICE', name: '价格评分', maxScore: 100, scoringCriteria: null, evidenceHint: null, sortOrder: 0, passFailOnly: false }]);
+    bidPriceScore.loadContext.mockRejectedValue(new Error('db down'));
+    withTask(null);
+    await processor.process(job());
+    expect(finalSave().status).toBe('COMPLETED');
+    expect(genericItemScorer.score.mock.calls[0][6]).toMatchObject({ priceScores: {} });
+  });
+
+  it('审查项判不通过 → 资格状态「不通过」、风险高、附注写明，审查项落库为不通过', async () => {
+    genericItemScorer.score.mockResolvedValueOnce({ scoreItems: [{ scoreItemId: 'q1', category: 'QUALIFICATION', name: '资格性审查', score: 0, maxScore: 0, pass: false, reason: '资质等级低于要求' }], categoryTotals: {}, starredResponse: { allMet: true, unmet: [] }, totalScore: 0, overallComment: 'ok' });
+    withTask(null);
+    await processor.process(job());
+    expect(finalSave()).toMatchObject({ qualificationStatus: '不通过', riskLevel: 'high' });
+    expect(finalSave().scoreItems[0].pass).toBe(false);
+    expect(finalSave().overallComment).toContain('[自动] 审查项判不通过：资格性审查（资质等级低于要求）');
+  });
+
+  it('★ 未响应 → 资格不通过，但审查项的结论原样落库、不回写（用户 12-02 裁定）；「待核对」不影响结论', async () => {
+    genericItemScorer.score.mockResolvedValueOnce({
+      scoreItems: [{ scoreItemId: 'q1', category: 'QUALIFICATION', name: '资格性审查', score: 0, maxScore: 0, pass: null, reason: '未见证明材料' }, { scoreItemId: 'r1', category: 'RESPONSIVE', name: '符合性审查', score: 0, maxScore: 0, pass: true }],
+      categoryTotals: {}, starredResponse: { allMet: false, unmet: ['★条款：工期'] }, totalScore: 0, overallComment: 'ok',
+    });
+    withTask(null);
+    await processor.process(job());
+    expect(finalSave()).toMatchObject({ qualificationStatus: '不通过', starredResponse: { allMet: false, unmet: ['★条款：工期'] } });
+    // 通过的还是通过、待核对的还是待核对：资格状态是汇总，不去改每一条的结论
+    expect(finalSave().scoreItems.map((i: any) => i.pass)).toEqual([null, true]);
+    expect(finalSave().overallComment).toContain('存在未响应的 ★实质性条款：★条款：工期');
+  });
+
+  it('收尾重算改调 BidPriceScoreService.recalculate', async () => {
+    await (processor as any).recalculatePrices('t-1');
+    expect(bidPriceScore.recalculate).toHaveBeenCalledWith('t-1');
   });
 });
 
@@ -371,6 +472,7 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
         { provide: ReportGeneratorService, useValue: {} },
         { provide: DocxGeneratorService, useValue: {} },
         { provide: RequirementMatcherService, useValue: matcher },
+        { provide: BidPriceScoreService, useValue: { loadContext: jest.fn(), scoreGroup: jest.fn(), recalculate: jest.fn() } },
       ],
     }).compile();
     const job = { data: { bidderResultId: 'br-1', taskId: 't-1' } } as unknown as Job;
@@ -538,7 +640,7 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
       scorer.score.mockRejectedValue(new Error('boom'));
       await expect(processor.process(job)).rejects.toThrow('boom');
       expect(failedWrite(prisma).failureReason).toBe(`评分与报告未完成：${FALLBACK}`);
-      expect(failedWrite(prisma).llmUsage).toEqual({ keyInfoExtraction: KEY_INFO_SNAPSHOT });
+      expect(failedWrite(prisma).llmUsage).toEqual({ keyInfoExtraction: KEY_INFO_SNAPSHOT, requirementMatching: MATCH_SNAPSHOT });
     });
   });
 

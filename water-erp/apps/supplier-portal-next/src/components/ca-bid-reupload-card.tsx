@@ -9,6 +9,7 @@ import { useState, useEffect } from 'react';
 import { FileWarning, LoaderCircle, UploadCloud } from 'lucide-react';
 import { toast } from 'sonner';
 import { supplierApi } from '@/lib/api/supplier';
+import { getActiveCaBinding, getSigningCertFingerprint } from '@/lib/ca-binding';
 import * as scca from '@/utils/scca-ukey';
 import { ukeyErrorMessage } from '@/utils/ukey-error-message';
 import { encryptAndUploadV3, unwrapSealedFields, nextRevisionContext, pickShieldByFingerprint } from '@/utils/dual-v3-client';
@@ -59,14 +60,16 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
           supplierApi.getAdminCert(),
         ]);
         if (!alive) return;
-        const binding = (caps as any)?.activeBinding;
-        const fingerprint: unknown = binding?.signingCert?.sha256Fingerprint;
-        if (!binding || binding.kind !== 'ca' || typeof fingerprint !== 'string' || !(status as any)?.id) return;
+        // 与提交页同一个判据：已绑定 CA 证书、签名证书带指纹；不满足（或读不到身份）就不出这张卡
+        const binding = getActiveCaBinding(caps);
+        const fingerprint = getSigningCertFingerprint(binding);
+        const supplierId = (status as { id?: unknown } | null)?.id;
+        if (!binding || !fingerprint || typeof supplierId !== 'string' || !supplierId) return;
         setCtx({
           baseRevision: rc.baseRevision,
           roles: rc.roles,
           sealedFields: rc.sealedFields,
-          supplierId: (status as any).id,
+          supplierId,
           signingBindingId: binding.id ?? '',
           signingCertFingerprint: fingerprint,
           adminCert: { adminCertId: adminCert.adminCertId, publicKey: adminCert.publicKey },

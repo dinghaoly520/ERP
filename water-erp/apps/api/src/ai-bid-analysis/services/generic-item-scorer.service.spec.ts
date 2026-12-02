@@ -2,6 +2,8 @@
 // C13 (7.3): per-item 评分测试 — score + scorePriceByFormula + mergeAndAggregate
 import { Test, TestingModule } from '@nestjs/testing';
 import { GenericItemScorerService } from './generic-item-scorer.service';
+import { ITEM_SCORING_PROMPT } from '../prompts/item-scoring.prompt';
+import { NO_REQUIREMENT_EVIDENCE } from '../utils/scoring-evidence';
 import { LlmService } from '../../local-ai/llm.service';
 import { PriceAnalyzerService } from './price-analyzer.service';
 import type { BidScoreItem } from '@prisma/client';
@@ -312,6 +314,92 @@ describe('GenericItemScorerService — per-item 评分测试 (C13)', () => {
         unmet: ['★号条款：安全生产许可证'],
       });
     });
+
+  // ── 2026-12-02：预先算好的价格分、三值结论、比对证据 ──
+  it('传入预先算好的价格分 → PRICE 项直接采用并带上依据；模型分析照旧叠加', async () => {
+    const priceBasis = { kind: 'project_formula' as const, label: '最低评标价法', source: '项目配置的价格公式', note: '有效报价 2 家，最低 98.5 万元，本报价 99.2 万元' };
+    const result = await service.score(
+      [makePriceItem({ id: 'si-price', maxScore: 100 })], { quotePrice: 99.2 }, null, 'task-1', 'bs-1', [98.5, 99.2],
+      { priceScores: { 'si-price': { score: 99.3, reason: '价格分按最低评标价法计算：有效报价 2 家', evidence: '公式计算（最低评标价法）', priceBasis } } },
+    );
+    // 分析层成功时 evidence 会被换成「策略：…」那一行（既有行为），计算依据在 priceBasis 上
+    expect(result.scoreItems[0]).toMatchObject({ score: 99.3, reason: '价格分按最低评标价法计算：有效报价 2 家', priceBasis });
+    expect(mockPriceAnalyzer.analyze).toHaveBeenCalledWith({ quotePrice: 99.2 }, null, 'task-1', 'bs-1');
+  });
+
+  it('审查项的 pass 三值：true/false/null 原样保留，字符串与缺失归一；有分值的项不产生 null', async () => {   // Review Focus 2
+    mockLlm.chatJson.mockResolvedValue({
+      items: [
+        { scoreItemId: 'q-1', score: 0, pass: false, reason: '资质等级低于要求', confidence: 0.9 },
+        { scoreItemId: 'q-2', score: 0, pass: null, reason: '未见证明材料', confidence: 0.6 },
+        { scoreItemId: 'q-3', score: 0, pass: 'false', reason: '与要求不符', confidence: 0.9 },
+        { scoreItemId: 'q-4', score: 0, reason: '没给结论', confidence: 0.9 },
+        { scoreItemId: 'r-1', score: 0, pass: true, reason: '响应', confidence: 0.9 },
+        { scoreItemId: 't-1', score: 16, pass: 'true', reason: '方案具体', confidence: 0.95 },
+        { scoreItemId: 't-2', score: 4, reason: '一般', confidence: 0.95 },
+        { scoreItemId: 'p-1', score: 4, reason: '有两个类似业绩', confidence: 0.9 },
+      ],
+      overallComment: '',
+    });
+    const result = await service.score(
+      ['q-1', 'q-2', 'q-3', 'q-4'].map((id) => makeScoreItem({ id, category: 'QUALIFICATION', name: id, maxScore: 0 }))
+        .concat([
+        makeScoreItem({ id: 'r-1', category: 'RESPONSIVE', name: 'r-1', maxScore: 0 }),
+        makeScoreItem({ id: 't-1', maxScore: 20 }),
+        makeScoreItem({ id: 't-2', maxScore: 10 }),
+        // 资格类里有分值的评分项不是审查项：没给结论就不带「待核对」
+        makeScoreItem({ id: 'p-1', category: 'QUALIFICATION', name: 'p-1', maxScore: 10 }),
+      ]),
+      {}, null, 'task-1', 'bs-1', [],
+    );
+    expect(result.scoreItems.map((i) => i.pass)).toEqual([false, null, false, null, true, true, undefined, undefined]);
+  });
+
+  it('pending 走编号还原并与 unmet 去重；allMet 由 unmet 得出，不采信模型给的值', async () => {
+    mockLlm.chatJson.mockResolvedValue({
+      items: [{ scoreItemId: 'si-1', score: 16, reason: 'x', confidence: 0.9 }],
+      starredResponse: { allMet: true, unmet: ['f41599f605'], pending: ['#1', 'f41599f605', '★号条款：索道架设'] },
+      overallComment: '',
+    });
+    const result = await service.score([makeScoreItem({ id: 'si-1' })], {}, makeRequirements(), 'task-1', 'bs-1', []);
+    expect(result.starredResponse).toEqual({
+      allMet: false,
+      unmet: ['完成压（注）水试验：每 5m 进行一段压水'],
+      pending: ['采取率要求：用双层半合管取心，覆盖层≥85%', '★号条款：索道架设'],
+    });
+  });
+
+  it('pending 不是数组、或清单里有不是文字的条目 → 不崩：忽略', async () => {
+    mockLlm.chatJson.mockResolvedValue({
+      items: [{ scoreItemId: 'si-1', score: 16, reason: 'x', confidence: 0.9 }],
+      starredResponse: { allMet: false, unmet: ['★号条款：安全生产许可证', { bad: 1 }], pending: 'oops' },
+      overallComment: '',
+    });
+    const result = await service.score([makeScoreItem({ id: 'si-1' })], {}, null, 'task-1', 'bs-1', []);
+    expect(result.starredResponse).toEqual({ allMet: false, unmet: ['★号条款：安全生产许可证'] });
+  });
+
+  it('比对结果原样进提示词：文字里的 $& 不被吃掉、占位符只填一次', async () => {
+    mockLlm.chatJson.mockResolvedValue({ items: [], overallComment: '' });
+    await service.score([makeScoreItem({ id: 'si-1' })], { quotePrice: 1 }, null, 'task-1', 'bs-1', [],
+      { requirementEvidence: '## 条款响应比对结果\n- #1 满足｜商务标 第 3 页｜摘录：总价 $& 与 $` 和 $\' {{BIDDER_INFO}}' });
+    const prompt = mockLlm.chatJson.mock.calls[0][1] as string;
+    expect(prompt).toContain("总价 $& 与 $` 和 $' {{BIDDER_INFO}}");
+    expect(prompt.match(/\{\{BIDDER_INFO\}\}/g)).toHaveLength(1);
+    expect(prompt).not.toContain('{{REQUIREMENT_EVIDENCE}}');
+  });
+
+  it('没有传比对结果 → 提示词里写明「本次没有拿到条款比对结果」', async () => {
+    mockLlm.chatJson.mockResolvedValue({ items: [], overallComment: '' });
+    await service.score([makeScoreItem({ id: 'si-1' })], {}, null, 'task-1', 'bs-1', []);
+    expect(mockLlm.chatJson.mock.calls[0][1]).toContain(NO_REQUIREMENT_EVIDENCE);
+  });
+
+  it('评分提示词留了证据段的位置，并写明三值结论与待核对清单', () => {
+    expect(ITEM_SCORING_PROMPT).toContain('{{REQUIREMENT_EVIDENCE}}');
+    expect(ITEM_SCORING_PROMPT).toContain('null（待核对）');
+    expect(ITEM_SCORING_PROMPT).toContain('"pending"');
+  });
   });
 
   // ── 方案2：价格 LLM 分析层（公式分 + procurement price.prompt 分析）──

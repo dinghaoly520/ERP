@@ -1,0 +1,101 @@
+【直连 :4001 的真实返回】
+ 已绑定账号 capabilities: 200 {"provider":"scca","kind":"ca","allowedEnvelopeVersions":["dual-v2","dual-v3"],"hasFingerprint":"string"}
+ 未绑定账号 capabilities: 200 {"provider":"none","activeBinding":null,"allowedEnvelopeVersions":["dual-v2","dual-v3"]}
+ 平台加密证书: 200 {"adminCertId":"cmvhgq5wj0005uudrpv0jonff","hasPublicKey":"string"}
+
+===== A-截止已过-未绑定（重庆蜀通岩土工程有限公司） =====
+{
+  "url": "/bids/cmv0qrxbt001wuuwjsoitbcrj/submit",
+  "hydrated": true,
+  "alerts": [],
+  "submit": [],
+  "saveDraft": [],
+  "formInputsDisabled": [],
+  "toasts": [],
+  "heroTitle": null,
+  "heroSub": null,
+  "errorBlock": "数据加载失败网络或服务异常，请稍后重试重新加载",
+  "menuActive": "项目机会",
+  "menuHasNewName": true,
+  "menuHasOldName": false,
+  "afterClick": null,
+  "apiErrors": [
+    "403 /supplier-portal/bid-projects/cmv0qrxbt001wuuwjsoitbcrj"
+  ]
+}
+ 改写的读接口: []
+ 读过的接口: ["/supplier-portal/status","/supplier-portal/bid-projects/cmv0qrxbt001wuuwjsoitbcrj","/supplier-portal/profile","/auth/heartbeat"]
+ 拦截的非 GET 请求: []
+ 控制台错误: ["Failed to load resource: the server responded with a status of 403 (Forbidden)","Failed to load resource: the server responded with a status of 400 (Bad Request)","Failed to load resource: the server responded with a status of 400 (Bad Request)","Failed to load resource: the server responded with a status of 400 (Bad Request)"]
+
+===== C-已绑定-就绪（真实绑定账号）（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/bids/cmv0qrxbt001wuuwjsoitbcrj/submit",
+  "hydrated": true,
+  "alerts": [
+    {
+      "tone": "warning",
+      "title": "投标截止：2026年12月05日 12:12，请在截止前完成提交。",
+      "body": "投标截止：2026年12月05日 12:12，请在截止前完成提交。",
+      "buttons": []
+    }
+  ],
+  "submit": [
+    {
+      "text": "正式提交标书",
+      "disabled": false
+    }
+  ],
+  "saveDraft": [
+    {
+      "text": "保存草稿",
+      "disabled": false
+    }
+  ],
+  "formInputsDisabled": [
+    false,
+    false,
+    false,
+    false
+  ],
+  "toasts": [],
+  "heroTitle": "询比采购公告 — 四川水网大岷管业有限公司公务用车采购项目",
+  "heroSub": null,
+  "errorBlock": null,
+  "menuActive": "项目机会",
+  "menuHasNewName": true,
+  "menuHasOldName": false,
+  "afterClick": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/bid-projects/cmv0qrxbt001wuuwjsoitbcrj → 改写返回（截止时间改为三天后）"]
+ 读过的接口: ["/supplier-portal/status","/supplier-portal/bid-projects/cmv0qrxbt001wuuwjsoitbcrj","/supplier-portal/profile","/supplier-portal/bid-submissions/cmv0qrxbt001wuuwjsoitbcrj","/ca/capabilities","/supplier-portal/admin-cert"]
+ 拦截的非 GET 请求: []
+ 控制台错误: ["Failed to load resource: the server responded with a status of 400 (Bad Request)","Failed to load resource: the server responded with a status of 400 (Bad Request)"]
+
+===== C2-已绑定-就绪（能力接口改写为已绑）（重庆蜀通岩土工程有限公司） =====
+{
+  "url": "/bids/cmv0qrxbt001wuuwjsoitbcrj/submit",
+  "hydrated": true,
+  "alerts": [],
+  "submit": [],
+  "saveDraft": [],
+  "formInputsDisabled": [],
+  "toasts": [],
+  "heroTitle": null,
+  "heroSub": null,
+  "errorBlock": "数据加载失败网络或服务异常，请稍后重试重新加载",
+  "menuActive": "项目机会",
+  "menuHasNewName": true,
+  "menuHasOldName": false,
+  "afterClick": null,
+  "apiErrors": [
+    "403 /supplier-portal/bid-projects/cmv0qrxbt001wuuwjsoitbcrj"
+  ]
+}
+ 改写的读接口: ["/supplier-portal/bid-projects/cmv0qrxbt001wuuwjsoitbcrj → 改写返回（截止时间改为三天后）"]
+ 读过的接口: ["/supplier-portal/status","/supplier-portal/bid-projects/cmv0qrxbt001wuuwjsoitbcrj","/supplier-portal/profile","/auth/heartbeat"]
+ 拦截的非 GET 请求: []
+ 控制台错误: ["Failed to load resource: the server responded with a status of 400 (Bad Request)","Failed to load resource: the server responded with a status of 403 (Forbidden)","Failed to load resource: the server responded with a status of 400 (Bad Request)","Failed to load resource: the server responded with a status of 400 (Bad Request)"]
+
+===== 汇总：3 个场景；拦截的非 GET 请求共 0 个 [] =====

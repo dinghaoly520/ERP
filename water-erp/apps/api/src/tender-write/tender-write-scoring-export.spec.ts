@@ -68,6 +68,10 @@ describe('TenderWriteService 评分导出链', () => {
   });
 });
 
+/** 出 docx 的用例要过真模板渲染：本机各 4 秒多（每个占位符一条正则扫整份 document.xml，各 0.3 秒上下）。
+ *  CI 机器慢好几倍，默认的 20 秒上限 2026-12-02 被顶破过。这两条单独放宽到 60 秒。 */
+const EXPORT_DOCX_TIMEOUT_MS = 60_000;
+
 /** exportDocument 的 PMI 覆写接线（2026-12-01 裁量 B）：覆写收口到四评分必填类型——
  *  非四类型（竞价）即使携带 pmiProjectId 也不查 BP、不覆写 answers.scoringItems。 */
 describe('TenderWriteService exportDocument PMI 覆写接线', () => {
@@ -111,7 +115,7 @@ describe('TenderWriteService exportDocument PMI 覆写接线', () => {
     );
     expect((answers.scoringItems as Array<Record<string, unknown>>).map((it) => it.name)).toEqual(['价格部分', '技术方案']);
     expect(r.format).toBe('docx');
-  });
+  }, EXPORT_DOCX_TIMEOUT_MS);
 
   it('非四类型（竞价）携 pmiProjectId：不查 BP、answers.scoringItems 原样', async () => {
     const prisma = prismaWithBp();
@@ -170,5 +174,5 @@ describe('TenderWriteService exportDocument PMI 覆写接线', () => {
     expect(r.format).toBe('docx');
     expect(adminPrisma.bidScoreItem.findMany).toHaveBeenCalledTimes(1);
     expect(adminPrisma.projectManagementItem.findUnique).not.toHaveBeenCalled();
-  });
+  }, EXPORT_DOCX_TIMEOUT_MS);
 });

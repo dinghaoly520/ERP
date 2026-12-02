@@ -723,11 +723,6 @@ function BidDetailInner() {
                 )}
               </div>
 
-              {/* ═══ dual-v3 投递卡（阶段2 · I5 评审修复：挂载点）═══
-                    capabilities 门控（CA_SUPPLIER_V3_ENABLED + ACTIVE SCCA 绑定）内置于 Section；
-                    未开 v3/未绑盾渲染 null——旧轨用户不受影响 */}
-
-
               {/* ═══ 项目结果（2026-10-23）：已完结项目的结果卡——已完成列表此前只有行级结果，
                   详情页无结果区块且进页必弹下载截止报错；现终态说明 + 结果（中标/未中标/流标） */}
               {outcome?.outcome && (
@@ -956,8 +951,8 @@ function BidDetailInner() {
                               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 !whitespace-normal">
                                 <span className="opacity-[0.72]">
                                   {submission.receiptSignature
-                                    ? "以下为投递回执的存档原文（已由贵司 U盾签名存档，任何改动都会导致验签失败），供完整性核验："
-                                    : "以下为按平台记录重建的回执内容（尚未签署），供核对："}
+                                    ? "以下为投递回执的存档原文（已由贵司 U盾签名）："
+                                    : "以下为按平台记录重建的回执内容（尚未签署）："}
                                 </span>
                               </div>
                               <div className="mb-1.5 flex flex-wrap items-center gap-2 !whitespace-normal">
@@ -987,7 +982,7 @@ function BidDetailInner() {
                               : payloadLoading ? "正在获取回执信息…"
                             : payloadFailed === "unbound" ? (
                               <div className="!whitespace-normal">
-                                <div>回执获取失败：尚未绑定 U盾 数字证书（此操作无法通过重试解决）。</div>
+                                <div>回执获取失败：尚未绑定 U盾 数字证书。</div>
                                 <div className="mt-2">
                                   <SpButton variant="primary" icon={KeyRound} onClick={() => router.push("/profile/ukey")}>
                                     去绑定 U盾

@@ -89,3 +89,81 @@ describe('ReportGeneratorService — generateScoreItemsDetail（方案4：per-it
     expect(detail[0].bidderName).toBe('A');
   });
 });
+
+describe('ReportGeneratorService — 排名、评分方法与结论（2026-12-02）', () => {
+  let service: ReportGeneratorService;
+  beforeEach(() => { service = new ReportGeneratorService(); });
+  const basis = { kind: 'project_formula', label: '最低评标价法', source: '项目配置的价格公式', note: '有效报价 3 家' };
+  const bidder = (id: string, name: string, totalScore: number, qualificationStatus: string, over: Record<string, unknown> = {}) => ({
+    id, status: 'COMPLETED', totalScore, qualificationStatus, riskLevel: 'low', bidSupplier: { supplierName: name }, scoreItems: [], categoryTotals: {}, keyInfo: {}, ...over,
+  });
+  const withPrice = (b: ReturnType<typeof bidder>, quotePrice: number) => ({ ...b, keyInfo: { quotePrice }, scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: b.totalScore, maxScore: 100, priceBasis: basis }] });
+  const task = { project: { name: '测试项目' } } as any;
+
+  it('排名：资格审查不通过的排在最后，名次连续', () => {
+    const ranking = (service as any).generateRanking([withPrice(bidder('br-1', '甲', 100, '通过'), 98.5), bidder('br-2', '乙', 99.4, '通过'), withPrice(bidder('br-3', '丙', 100, '不通过'), 98)]);
+    expect(ranking.map((r) => [r.rank, r.bidderName, r.qualificationStatus])).toEqual([[1, '甲', '通过'], [2, '乙', '通过'], [3, '丙', '不通过']]);
+  });
+
+  it('评分方法按实际口径写；没有价格依据时写「按评分标准逐项评分」', () => {   // Review Focus 3
+    expect((service as any).generateSummary(task, [withPrice(bidder('br-1', '甲', 100, '通过'), 98.5)])).toMatchObject({ scoringMethod: '价格分按最低评标价法计算（项目配置的价格公式），其余评分项按评分标准逐项评分' });
+    expect((service as any).generateSummary(task, [bidder('br-1', '甲', 80, '通过')])).toMatchObject({ scoringMethod: '按评分标准逐项评分' });
+    expect((service as any).generateSummary(task, [{ ...withPrice(bidder('br-1', '甲', 80, '通过'), 98.5), scoreItems: [{ category: 'PRICE', maxScore: 0, score: 0 }] }])).toMatchObject({ scoringMethod: '按评分标准逐项评分' });
+  });
+
+  it('最低价类办法：结论写「资格审查与响应性审查通过且报价最低的是…（报价）」，在资格通过的单位里取', () => {
+    const text = (service as any).generateConclusion(task, [withPrice(bidder('br-3', '丙', 100, '不通过'), 98), withPrice(bidder('br-1', '甲', 100, '通过'), 98.5), withPrice(bidder('br-2', '乙', 99.4, '通过'), 99.2)], null);
+    expect(text).toContain('本次分析共 3 家投标单位。按最低评标价法，资格审查与响应性审查通过且报价最低的是甲（报价 98.5 万元）。');
+    expect(text).toContain('另有 1 家资格审查或响应性审查未通过，排在最后。');
+    expect(text).not.toContain('综合评分最高');
+  });
+
+  it('其它办法保留「综合评分最高的是…」；有资格不通过的单位时加一句', () => {
+    const text = (service as any).generateConclusion(task, [bidder('br-1', '甲', 88, '通过'), bidder('br-2', '乙', 80, '通过'), bidder('br-3', '丙', 95, '不通过')], null);
+    expect(text).toContain('综合评分最高的是 甲，得分 88.0 分，高于第二名 乙 8.0 分。');
+    expect(text).toContain('另有 1 家资格审查或响应性审查未通过，排在最后。');
+  });
+
+  it('全部不通过时写明，并沿用复核提示', () => {
+    expect((service as any).generateConclusion(task, [bidder('br-1', '甲', 88, '不通过'), bidder('br-2', '乙', 80, '不通过')], null))
+      .toBe('本次分析共 2 家投标单位，均未通过资格审查或响应性审查。\n\n复核提示：需核实资格材料后再进行后续评审判断。');
+  });
+
+  it('最低价类办法：报价先看计算依据里的本报价（开标记录口径），不看模型读出来的关键信息报价；排序说明不写「综合评分最高」', () => {
+    // 甲的关键信息报价被读成 999（离谱），但开标记录是 99.05 → 第一名仍是甲，写的报价是依据里的 99.05
+    const jia = { ...bidder('br-1', '甲', 100, '通过'), keyInfo: { quotePrice: 999 },
+      scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 100, maxScore: 100, priceBasis: { ...basis, note: '有效报价 2 家，最低 99.05 万元，本报价 99.05 万元' } }] };
+    const yi = withPrice(bidder('br-2', '乙', 99.4, '通过'), 150);
+    const text = (service as any).generateConclusion(task, [yi, jia], null);
+    expect(text).toContain('资格审查与响应性审查通过且报价最低的是甲（报价 99.05 万元）。');
+    expect(text).toContain('排序说明：甲 资格审查与响应性审查通过、报价最低，风险等级为低。');
+  });
+
+  it('最低价类办法：价格分并列（只保留一位小数）时按报价高低取第一名，不按名次', () => {
+    // 乙总分靠前、价格分与甲并列 100.0，但报价比甲高 → 结论写甲
+    const priced = (b: ReturnType<typeof bidder>, own: string, score: number) => ({ ...b,
+      scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score, maxScore: 100, priceBasis: { ...basis, note: `有效报价 2 家，最低 ${own} 万元，本报价 ${own} 万元` } }] });
+    const jia = priced({ ...bidder('br-1', '甲', 100, '通过'), categoryTotals: { PRICE: { score: 100, max: 100 } } }, '99', 100);
+    const yi = priced({ ...bidder('br-2', '乙', 100.5, '通过'), categoryTotals: { PRICE: { score: 100, max: 100 }, TECHNICAL: { score: 0.5, max: 1 } } }, '99.04', 100);
+    const text = (service as any).generateConclusion(task, [jia, yi], null);
+    expect(text).toContain('资格审查与响应性审查通过且报价最低的是甲（报价 99 万元）。');
+    // 都没有报价的那家不参与比较：另一家有报价就是它
+    const none = bidder('br-3', '丙', 100, '通过');
+    expect((service as any).generateConclusion(task, [none, jia], null)).toContain('报价最低的是甲（报价 99 万元）。');
+    // 都没有报价：取名次靠前的，不写括号（价格依据由另一家带出来，办法才算最低价类）
+    const failed = withPrice(bidder('br-4', '戊', 100, '不通过'), 98);
+    const textNone = (service as any).generateConclusion(task, [none, bidder('br-5', '丁', 90, '通过'), failed], null);
+    expect(textNone).toContain('报价最低的是丙。');
+    expect(textNone).not.toContain('（报价');
+  });
+
+  it('估算口径的评分方法写明「估算」与原因', () => {
+    const estimated = { ...basis, kind: 'mean_deviation', label: '报价偏离平均价估算', source: '项目未配置价格公式，采购文件也未载明最低价办法，仅供参考' };
+    const b = { ...bidder('br-1', '甲', 80, '通过'), keyInfo: { quotePrice: 98.5 }, scoreItems: [{ category: 'PRICE', maxScore: 100, score: 80, priceBasis: estimated }] };
+    expect((service as any).generateSummary(task, [b])).toMatchObject({ scoringMethod: '价格分按报价偏离平均价估算（项目未配置价格公式，采购文件也未载明最低价办法，仅供参考），其余评分项按评分标准逐项评分' });
+  });
+
+  it('逐项明细带上计算依据', () => {
+    expect((service as any).generateScoreItemsDetail([withPrice(bidder('br-1', '甲', 100, '通过'), 98.5)])[0].categoryGroups[0].items[0].priceBasis).toEqual(basis);
+  });
+});

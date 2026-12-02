@@ -100,9 +100,10 @@ export const supplierApi = {
     return api.get<any>("/supplier-portal/dashboard-stats");
   },
 
-  // ── CA 证书（双信封 v2 · U盾管理）──
-  getAdminCert() {
-    return api.get<any>("/supplier-portal/admin-cert");
+  // ── CA 证书（「证书与U盾」页与投递共用）──
+  /** 平台加密证书。调用方要自己说明取不到的原因时（如提交页）传 { silent: true }，不弹接口原话 */
+  getAdminCert(opts?: ReqOpts) {
+    return api.get<any>("/supplier-portal/admin-cert", opts);
   },
   listMyCerts() {
     return api.get<any[]>("/supplier-portal/profile/cert");

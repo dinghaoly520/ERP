@@ -1,4 +1,5 @@
 // apps/api/src/ai-bid-analysis/types/index.ts
+import type { AiPriceBasis } from '@water-erp/shared';
 
 /** 文档的一页文本：page 从 1 起、与文件里的实际页码一致；text 可以是空的（扫描页的文字层为空） */
 export interface TenderPage {
@@ -251,8 +252,10 @@ export interface AiScoreItem {
   reason?: string;
   evidence?: string;
   confidence?: number;
-  /** 符合性审查项（maxScore=0）用：通过/不通过 */
-  pass?: boolean;
+  /** 审查项（资格/响应）的结论：true 通过、false 不通过、null 待核对（2026-12-02 起三值）；其它项不带 */
+  pass?: boolean | null;
+  /** 价格项的计算依据（谁算的、按什么口径、有效报价几家），展示在理由之前 */
+  priceBasis?: AiPriceBasis;
   /** 正向事实（须引用投标文件原文，复用 procurement 深度评分内核） */
   strengths?: string[];
   /** 需关注项（须引用投标文件原文） */

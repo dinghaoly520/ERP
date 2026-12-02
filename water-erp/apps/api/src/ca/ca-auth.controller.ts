@@ -22,6 +22,7 @@ import { JwtService } from '@nestjs/jwt';
 import { AuthService } from '../auth/auth.service';
 import { CaChallengeService } from './ca-challenge.service';
 import { CaVerificationService, normalizeToDer } from './ca-verification.service';
+import { verificationFailureText } from './verification-failure-copy';
 import { CaEvidenceService } from './ca-evidence.service';
 import { CaOperationService } from './ca-operation.service';
 import { parseCertificate } from '../common/crypto/x509/x509-cert';
@@ -170,7 +171,7 @@ export class CaAuthController {
       expectedSignCert: { serialHex: '', sha256: certSha }, // serialHex 由验证服务从 P7 提取后比对
     });
     if (!verification.ok) {
-      throw new UnauthorizedException({ error: verificationErrorMessage(verification.code), code: verification.code });
+      throw new UnauthorizedException({ error: verificationFailureText(verification.code, 'login'), code: verification.code });
     }
 
     // 从证书指纹查绑定的用户
@@ -325,20 +326,6 @@ function extractFingerprintFromToSign(toSign: string): string | null {
   } catch { return null; }
 }
 
-function verificationErrorMessage(code?: string): string {
-  const map: Record<string, string> = {
-    CA_CONTENT_MISMATCH: '签名原文不匹配',
-    CA_P7_MALFORMED: '签名数据格式错误',
-    CA_FINGERPRINT_MISMATCH: '证书指纹不一致',
-    CA_ALG_UNSUPPORTED: '证书算法不支持',
-    CA_CERT_EXPIRED: '证书已过期',
-    CA_CERT_CHAIN: '证书链验证失败',
-    CA_GATEWAY_REJECTED: '验签服务拒绝',
-    CA_VERIFY_UNAVAILABLE: '验签服务暂时不可用，请稍后重试',
-    CA_SIGNER_COUNT: '签名者异常',
-  };
-  return map[code ?? ''] ?? '签名验证失败';
-}
 
 function portalForRole(role: string): string {
   const map: Record<string, string> = {

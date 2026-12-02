@@ -128,9 +128,6 @@ S3	apps/bid-portal/src/components/workspace/signing-tab.tsx	title="选 1 份合�
 S3	apps/expert-portal/src/components/app-shell.tsx	title="临时需求方代表账号：仅本项目评标期间可用，项目结束、归档、流标、终止后自动失效"
 S3	apps/expert-portal/src/components/evaluate/assist/requirement-compare-panel.tsx	title="查看 AI 对本条款的判断（仅供参考）"
 S3	apps/supplier-portal-next/src/app/(main)/bids/[id]/page.tsx	{negoWinState === "before" && <BAlert type="info" title="采购文件获取尚未开始，请于窗口开启后下载" />}
-S3	apps/supplier-portal-next/src/app/(main)/bids/[id]/submit/page.tsx	: <BAlert type="success" className="mt-4" title="检查通过。确认后需输入 U盾 PIN，随后开始双层加密与盾签名，期间请勿关闭页面" />}
-S3	apps/supplier-portal-next/src/app/(main)/bids/[id]/submit/page.tsx	<BAlert type="warning" className="mb-5" title={`投标截止：${project.deadline ? dayjs(project.deadline).format("YYYY年MM月DD日 HH:mm") : "--"}，请在截止前完成提交。`} />
-S3	apps/supplier-portal-next/src/app/(main)/bids/[id]/submit/page.tsx	title="标书文件由贵司 U盾双层加密，开标时由贵司解密；提交时需输入 U盾 PIN 完成盾签名"
 S3	apps/supplier-portal-next/src/app/(main)/contracts/page.tsx	title="将该节点履约信息作为业绩行提交变更申请（审批后计入企业资料）"
 S3	apps/supplier-portal-next/src/app/register/page.tsx	<span className="reg-permanent-cell inline-flex items-center gap-1 whitespace-nowrap text-xs" title="若非永久填写为永久，则可能会被停用">
 S3	apps/supplier-portal-next/src/components/own-archives-panel.tsx	title="将该合同的履约信息作为业绩行提交变更申请（审批后计入企业资料）"

@@ -853,7 +853,8 @@ describe('SupplierPortalService', () => {
       expect(caught).toBeInstanceOf(BadRequestException);
       const body = caught.getResponse() as any;
       expect(body.code).toBe('WITHDRAWN_NOT_DRAFT');
-      // 与提交页的提示条同一说法（「修改后请直接重新提交」）；点过来的人刚试着存草稿，先说为什么不行
+      // 这句按 2026-12-02 用户裁定保持原样，意思与提交页的提示条一致（页面上说「请重新填写并直接提交」，
+      // 两句不要求逐字相同）；点过来的人刚试着存草稿，先说为什么不行
       expect(body.error).toBe('标书已撤回，不能另存草稿；修改后请直接重新提交');
       expect(prisma.supplierBidSubmission.update).not.toHaveBeenCalled();
       expect(prisma.supplierBidSubmission.create).not.toHaveBeenCalled();

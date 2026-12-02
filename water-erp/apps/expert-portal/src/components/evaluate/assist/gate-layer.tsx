@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { ShieldCheck, ClipboardCheck, ShieldAlert, CheckCircle, XCircle, Star, ChevronDown } from 'lucide-react';
 import type { AssistData, RequirementResponse } from '@water-erp/shared';
+import { deriveAssistGate } from '@/lib/assist-gate';
 
 const RISK_BADGE: Record<string, { label: string; c: string }> = {
   high: { label: '高风险', c: 'var(--danger)' },
@@ -14,13 +15,10 @@ const UNMET_PREVIEW = 4;
 export function GateLayer({ assistData }: { assistData: AssistData }) {
   const [showAllQual, setShowAllQual] = useState(false);
   const [showAllStarred, setShowAllStarred] = useState(false);
+  const [showAllStarredPending, setShowAllStarredPending] = useState(false);
 
-  const qualOk = assistData.qualificationStatus === '通过';
-  const qualFail = assistData.qualificationStatus === '不通过';
-  const responsiveOk = assistData.starredResponse?.allMet === true;
-  const responsiveFail = assistData.starredResponse?.allMet === false;
-  const allOk = qualOk && responsiveOk;
-  const anyFail = qualFail || responsiveFail;
+  // 四个标志与两份待核对清单（有「待核对」的那道门不算过也不算败，横幅落到提示色）
+  const { qualOk, qualFail, responsiveOk, responsiveFail, allOk, anyFail, pendingStarred, pendingVerdictCount } = deriveAssistGate(assistData);
 
   // 资格条款证据（requirementResponses 里 category=qualification）
   const qualResps = (assistData.requirementResponses ?? []).filter((r) => r.category === 'qualification');
@@ -30,6 +28,7 @@ export function GateLayer({ assistData }: { assistData: AssistData }) {
 
   const starredUnmet = assistData.starredResponse?.unmet ?? [];
   const shownStarredUnmet = showAllStarred ? starredUnmet : starredUnmet.slice(0, UNMET_PREVIEW);
+  const shownStarredPending = showAllStarredPending ? pendingStarred : pendingStarred.slice(0, UNMET_PREVIEW);
 
   // 资格不通过的 [自动] 说明（原来自 overallComment）
   const qualAutoNote = qualFail
@@ -54,6 +53,13 @@ export function GateLayer({ assistData }: { assistData: AssistData }) {
           </span>
         )}
       </div>
+
+      {/* 审查结论有待核对：提示专家对照条款响应核对后确认 */}
+      {pendingVerdictCount > 0 && (
+        <div className="exp-alert exp-alert--warn mt-2 !px-4 !py-2.5 text-xs">
+          有 {pendingVerdictCount} 项审查结论为待核对，请对照条款响应核对后确认
+        </div>
+      )}
 
       {/* 阻断条归位（原浮在头条下） */}
       {qualFail && (
@@ -101,6 +107,24 @@ export function GateLayer({ assistData }: { assistData: AssistData }) {
           </ul>
           {starredUnmet.length > UNMET_PREVIEW && (
             <ExpandButton open={showAllStarred} onClick={() => setShowAllStarred(v => !v)} total={starredUnmet.length} />
+          )}
+        </div>
+      )}
+
+      {/* ★条款需人工核对（响应不完整、未找到、没有比对结果）：不算未响应，但要专家核对 */}
+      {pendingStarred.length > 0 && (
+        <div className="mt-1.5 px-4">
+          <div className="mb-1 text-[11px] font-semibold text-[var(--warning)]">★ 需人工核对（{pendingStarred.length}）</div>
+          <ul className="space-y-1">
+            {shownStarredPending.map((u, i) => (
+              <li key={i} className="flex items-start gap-1 text-[11px]">
+                <Star size={11} className="mt-0.5 shrink-0 fill-[var(--warning)] text-[var(--warning)]" />
+                <span className="truncate text-[var(--warning)]" title={u}>{u}</span>
+              </li>
+            ))}
+          </ul>
+          {pendingStarred.length > UNMET_PREVIEW && (
+            <ExpandButton open={showAllStarredPending} onClick={() => setShowAllStarredPending(v => !v)} total={pendingStarred.length} />
           )}
         </div>
       )}

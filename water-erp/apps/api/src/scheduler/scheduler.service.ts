@@ -46,13 +46,13 @@ export function buildCertExpiryNotification(input: { certSn: string; expiresAt: 
     ? {
         type: 'CERT_EXPIRY_REMINDER',
         title: 'CA 证书已过期',
-        content: `您的 CA 证书（${input.certSn}）已于 ${date} 过期，投标签名不可用——请换发新证书并在「U盾管理」页重新绑定。`,
+        content: `您的 CA 证书（${input.certSn}）已于 ${date} 过期，投标签名不可用——请换发新证书并在「证书与U盾」页重新绑定。`,
         link: '/profile/ukey',
       }
     : {
         type: 'CERT_EXPIRY_REMINDER',
         title: 'CA 证书即将到期提醒',
-        content: `您的 CA 证书（${input.certSn}）将于 ${date} 到期（剩 ${input.daysLeft} 天），逾期将无法投标签名，请及时换发并在「U盾管理」页重新绑定。`,
+        content: `您的 CA 证书（${input.certSn}）将于 ${date} 到期（剩 ${input.daysLeft} 天），逾期将无法投标签名，请及时换发并在「证书与U盾」页重新绑定。`,
         link: '/profile/ukey',
       };
 }

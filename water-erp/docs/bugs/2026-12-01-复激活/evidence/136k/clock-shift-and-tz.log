@@ -1,0 +1,68 @@
+# 时钟平移与时区复核（2026-12-02，合回点 5abad8674 之后的文档收尾时重跑）
+# 目录：water-erp/apps/supplier-portal-next；用例文件：src/lib/__tests__/submit-readiness.test.ts src/lib/__tests__/ukey-status-copy.test.ts
+# 用法：node_modules/.bin/tsx [--import <预加载脚本>] --test <用例文件…>；时区用 TZ 环境变量
+# 预加载脚本 /tmp/136k2-fake-clock.mjs（把进程里的 Date 整体平移到 2028-01-01T00:00:00Z）全文：
+#   | // 走查用预加载：把进程里的「现在」整体平移到 2028-01-01（证书失效时间 2027-10-16 之后），其余行为不变。
+#   | // 用法：tsx --import /tmp/136k2-fake-clock.mjs --test <用例文件…>
+#   | const RealDate = Date;
+#   | const FAKE_NOW = RealDate.parse('2028-01-01T00:00:00Z');
+#   | if (!Number.isFinite(FAKE_NOW)) throw new Error('bad fake time');
+#   | const offset = FAKE_NOW - RealDate.now();
+#   | class ShiftedDate extends RealDate {
+#   |   constructor(...args) {
+#   |     if (args.length === 0) super(RealDate.now() + offset);
+#   |     else super(...args);
+#   |   }
+#   |   static now() { return RealDate.now() + offset; }
+#   | }
+#   | // 保留静态方法（parse、UTC）——继承已经带上
+#   | globalThis.Date = ShiftedDate;
+# 对照用例 /tmp/136k2-fake-clock-control.test.mts 全文：
+#   | import test from 'node:test';
+#   | import assert from 'node:assert/strict';
+#   | test('对照：现在早于证书失效时间 2027-10-16', () => {
+#   |   assert.ok(Date.now() < Date.parse('2027-10-16T00:00:00Z'), 'Date.now 已到失效时间之后');
+#   |   assert.ok(new Date().getTime() < Date.parse('2027-10-16T00:00:00Z'), 'new Date() 已到失效时间之后');
+#   | });
+
+===== 对照：真实时钟（应当过） =====
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+===== 对照：时钟平移（应当红——确认平移作用到了用例进程上） =====
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: Date.now 已到失效时间之后
+===== 两个用例文件：真实时钟、本机时区（CST） =====
+ℹ tests 61
+ℹ pass 61
+ℹ fail 0
+===== 两个用例文件：时钟平移到 2028-01-01 =====
+ℹ tests 61
+ℹ pass 61
+ℹ fail 0
+===== 两个用例文件：TZ=Pacific/Kiritimati，真实时钟 =====
+ℹ tests 61
+ℹ pass 61
+ℹ fail 0
+===== 两个用例文件：TZ=America/Los_Angeles，真实时钟 =====
+ℹ tests 61
+ℹ pass 61
+ℹ fail 0
+===== 两个用例文件：TZ=America/Adak，真实时钟 =====
+ℹ tests 61
+ℹ pass 61
+ℹ fail 0
+===== 两个用例文件：TZ=Pacific/Niue，真实时钟 =====
+ℹ tests 61
+ℹ pass 61
+ℹ fail 0
+===== 两个用例文件：TZ=Etc/GMT+12，真实时钟 =====
+ℹ tests 61
+ℹ pass 61
+ℹ fail 0
+===== 两个用例文件：TZ=Etc/GMT+12，时钟平移到 2028-01-01 =====
+ℹ tests 61
+ℹ pass 61
+ℹ fail 0

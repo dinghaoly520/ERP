@@ -20,6 +20,8 @@ import { GenericItemScorerService } from './services/generic-item-scorer.service
 import { ScoreCriteriaInfererService } from './services/score-criteria-inferer.service';
 import { PlaintextFetcherService } from './services/plaintext-fetcher.service';
 import { RequirementMatcherService } from './services/requirement-matcher.service';
+import { BidPriceScoreService } from './services/bid-price-score.service';
+import { PriceFormulaService } from '../bid/price-formula.service';
 
 const SERVICES = [
   // 复制适配的 services
@@ -38,6 +40,9 @@ const SERVICES = [
   ScoreCriteriaInfererService,
   PlaintextFetcherService,
   RequirementMatcherService, // Task 7：条款-响应定位（写入 bidderResult.requirementResponses）
+  // 2026-12-02：AI 价格分跟项目评标办法走——官方公式引擎 + 读报价服务
+  PriceFormulaService,
+  BidPriceScoreService,
 ];
 
 @Module({

@@ -7,6 +7,7 @@ import type Redis from 'ioredis';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CaVerificationService } from '../ca/ca-verification.service';
+import { verificationFailedMessage } from '../ca/verification-failure-copy';
 import { NotificationService } from '../notification/notification.service';
 import { encryptPasswordVault } from '../auth/password-vault.util';
 import { BidDocumentService } from '../announcement/bid-document.service';
@@ -558,8 +559,8 @@ export class SupplierPortalService {
     if (!cert) {
       throw new BadRequestException({
         error: context === 'verify'
-          ? '核验失败：未找到有效绑定证书，请先在「U盾管理」页绑定'
-          : '未找到有效绑定证书（U盾），请先在「U盾管理」页绑定',
+          ? '核验失败：未找到有效绑定证书，请先在「证书与U盾」页绑定'
+          : '未找到有效绑定证书（U盾），请先在「证书与U盾」页绑定',
         code: 'SM2_PUBLIC_KEY_MISSING',
       });
     }
@@ -643,7 +644,7 @@ export class SupplierPortalService {
         include: { signingCaCertificate: true },
       });
       if (!binding?.signingCaCertificate) {
-        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
+        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「证书与U盾」页完成绑定后重试', code: 'CA_NOT_BOUND' });
       }
       const verification = await this.caVerificationService!.verifySignature({
         p7B64: v3.signP7,
@@ -655,7 +656,7 @@ export class SupplierPortalService {
         },
       });
       if (!verification.ok) {
-        throw new BadRequestException({ error: `回执 P7 验签失败: ${verification.code}`, code: verification.code });
+        throw new BadRequestException({ error: verificationFailedMessage('回执签名', verification.code), code: verification.code });
       }
       const now = new Date();
       return this.prisma.$transaction(async (tx) => {
@@ -863,7 +864,7 @@ export class SupplierPortalService {
       certSource = 'x509';
       if (validityExpiresAt && validityExpiresAt.getTime() <= Date.now()) {
         throw new BadRequestException({
-          error: '该证书已过期，无法绑定——请换发新证书后在「U盾管理」页重新绑定',
+          error: '该证书已过期，无法绑定——请换发新证书后在「证书与U盾」页重新绑定',
           code: 'BIND_CERT_EXPIRED',
         });
       }
@@ -885,7 +886,7 @@ export class SupplierPortalService {
       // PoP 必备（真证书轨——堵声明式绑定漏洞）
       await this.verifyCertPop(supplierId, publicKey!, input.popNonce, input.popSignature, true);
     } else {
-      // ── mock 轨：声明式（存量行为，供应商 U盾管理页现状） ──
+      // ── mock 轨：声明式（存量行为，供应商「证书与U盾」页现状） ──
       if (!certSn || !certDn || !publicKey) {
         throw new BadRequestException({ error: '请填写完整证书信息', code: 'MISSING_FIELDS' });
       }
@@ -908,7 +909,7 @@ export class SupplierPortalService {
       validityExpiresAt = parseValidityDate(input.expiresAt);
       if (validityExpiresAt && validityExpiresAt.getTime() <= Date.now()) {
         throw new BadRequestException({
-          error: '该证书已过期，无法绑定——请换发新证书后在「U盾管理」页重新绑定',
+          error: '该证书已过期，无法绑定——请换发新证书后在「证书与U盾」页重新绑定',
           code: 'BIND_CERT_EXPIRED',
         });
       }
@@ -1049,7 +1050,7 @@ export class SupplierPortalService {
   }
 
   /**
-   * 本供应商已绑定证书列表（U盾管理页：换证/解绑 UI 需要行 id 与绑定状态，
+   * 本供应商已绑定证书列表（「证书与U盾」页：换证/解绑 UI 需要行 id 与绑定状态，
    * 跨浏览器/跨机器导入介质后据此恢复绑定态展示）。
    */
   async listMyCerts(supplierId: string) {
@@ -1072,7 +1073,7 @@ export class SupplierPortalService {
     if (!cert) return null;
     if (cert.expiresAt && cert.expiresAt.getTime() <= Date.now()) {
       throw new BadRequestException({
-        error: '绑定的 CA 证书已过期，请换发新证书并在「U盾管理」页重新绑定后再投递',
+        error: '绑定的 CA 证书已过期，请换发新证书并在「证书与U盾」页重新绑定后再投递',
         code: 'CERT_EXPIRED',
       });
     }
@@ -2983,7 +2984,7 @@ export class SupplierPortalService {
       include: { signingCaCertificate: true },
     });
     if (!binding?.signingCaCertificate) {
-      throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
+      throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「证书与U盾」页完成绑定后重试', code: 'CA_NOT_BOUND' });
     }
     const verification = await this.caVerificationService!.verifySignature({
       p7B64: data.signP7,
@@ -2995,7 +2996,7 @@ export class SupplierPortalService {
       },
     });
     if (!verification.ok) {
-      throw new BadRequestException({ error: `补传 P7 验签失败: ${verification.code}`, code: verification.code });
+      throw new BadRequestException({ error: verificationFailedMessage('补传标书的签名', verification.code), code: verification.code });
     }
 
     // ── ⑤ 锚点闸（全部 vs 版本快照——签名覆盖的历史版本，非当前行） ──
@@ -3211,7 +3212,7 @@ export class SupplierPortalService {
       include: { signingCaCertificate: true },
     });
     if (!binding?.signingCaCertificate) {
-      throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
+      throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「证书与U盾」页完成绑定后重试', code: 'CA_NOT_BOUND' });
     }
 
     // CA 验签在事务外
@@ -3225,7 +3226,7 @@ export class SupplierPortalService {
       },
     });
     if (!verification.ok) {
-      throw new BadRequestException({ error: `P7 验签失败: ${verification.code}`, code: verification.code });
+      throw new BadRequestException({ error: verificationFailedMessage('投标签名', verification.code), code: verification.code });
     }
 
     // T4（阶段2.5）：未解密备份 staging——C_outer 自暂存对象读取，双钥合账
@@ -3842,7 +3843,7 @@ export class SupplierPortalService {
         include: { signingCaCertificate: true },
       });
       if (!binding?.signingCaCertificate) {
-        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
+        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「证书与U盾」页完成绑定后重试', code: 'CA_NOT_BOUND' });
       }
       const env3 = envelope as unknown as DualV3Envelope;
       const plainSha256ByRole: Record<string, string> = {};
@@ -3868,7 +3869,7 @@ export class SupplierPortalService {
         },
       });
       if (!verification.ok) {
-        throw new BadRequestException({ error: `解密证明 P7 验签失败: ${verification.code}`, code: 'DECRYPT_PROOF_INVALID' });
+        throw new BadRequestException({ error: verificationFailedMessage('解密证明的签名', verification.code), code: 'DECRYPT_PROOF_INVALID' });
       }
       decryptProof = {
         algorithm: 'scca-pkcs7-base64', signature: v3Proof.signP7,
@@ -4838,7 +4839,7 @@ export class SupplierPortalService {
         include: { signingCaCertificate: true },
       });
       if (!binding?.signingCaCertificate) {
-        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
+        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「证书与U盾」页完成绑定后重试', code: 'CA_NOT_BOUND' });
       }
       const v2 = await this.buildOpeningConfirmV2(supplierId, projectId, purpose, record);
       const verification = await this.caVerificationService!.verifySignature({
@@ -4851,7 +4852,7 @@ export class SupplierPortalService {
         },
       });
       if (!verification.ok) {
-        throw new BadRequestException({ error: `开标确认 P7 验签失败: ${verification.code}`, code: 'OPENING_CONFIRM_SIGNATURE_INVALID' });
+        throw new BadRequestException({ error: verificationFailedMessage('开标确认签名', verification.code), code: 'OPENING_CONFIRM_SIGNATURE_INVALID' });
       }
       confirmSignature = {
         payload: JSON.parse(v2.canonical),
@@ -5389,7 +5390,7 @@ export class SupplierPortalService {
         include: { signingCaCertificate: true },
       });
       if (!binding?.signingCaCertificate) {
-        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「U盾管理」页完成绑定后重试', code: 'CA_NOT_BOUND' });
+        throw new BadRequestException({ error: '尚未绑定 CA 证书（U盾），请先在「证书与U盾」页完成绑定后重试', code: 'CA_NOT_BOUND' });
       }
       const canonical = buildClarificationReplyCanonicalV2({
         clarificationId: cid, projectId, supplierId,
@@ -5405,7 +5406,7 @@ export class SupplierPortalService {
         },
       });
       if (!verification.ok) {
-        throw new BadRequestException({ error: `澄清答复 P7 验签失败: ${verification.code}`, code: 'CLARIFICATION_REPLY_SIGNATURE_INVALID' });
+        throw new BadRequestException({ error: verificationFailedMessage('澄清答复签名', verification.code), code: 'CLARIFICATION_REPLY_SIGNATURE_INVALID' });
       }
       replySignature = {
         v: 1, payload: canonical, signature: dto.signP7,
@@ -5429,7 +5430,7 @@ export class SupplierPortalService {
           where: { supplierId, certSn: dto.certSn, bindingStatus: 'ACTIVE' },
         });
         if (!cert) {
-          throw new BadRequestException({ error: '证书未绑定或已撤销，请先在「U盾管理」绑定有效证书', code: 'CERT_NOT_ACTIVE' });
+          throw new BadRequestException({ error: '证书未绑定或已撤销，请先在「证书与U盾」页绑定有效证书', code: 'CERT_NOT_ACTIVE' });
         }
       }
       const canonical = buildClarificationReplyCanonical({

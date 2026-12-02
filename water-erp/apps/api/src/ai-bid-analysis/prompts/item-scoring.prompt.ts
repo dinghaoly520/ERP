@@ -2,7 +2,9 @@
 // per-item 评分 prompt（GenericItemScorerService 用）
 // 方案 1 深度增强：注入 procurement technical.prompt 的深度评分内核——
 //   严格评分原则 + strengths/weaknesses（引用原文）+ ★号核查 + 中性可核验评语。
-// PRICE 项由 scorePriceByFormula 公式计算，已在此 prompt 剔除，不交 LLM 评分。
+// PRICE 项由公式计算（bid-price-score.service），已在此 prompt 剔除，不交 LLM 评分。
+// 2026-12-02 先比对、后评分：{{REQUIREMENT_EVIDENCE}} 是条款比对结果（没有比对结果时是一句说明），
+// 审查项的结论分三值（通过 / 不通过 / 待核对），★号条款分「未响应」「需人工核对」两份清单。
 
 export const ITEM_SCORING_PROMPT = `你是资深评标专家。请按评分标准对以下每个评分项独立评分，并给出可核验的分析依据。
 
@@ -15,12 +17,18 @@ export const ITEM_SCORING_PROMPT = `你是资深评标专家。请按评分标�
 ## 招标要求
 {{REQUIREMENTS}}
 
+{{REQUIREMENT_EVIDENCE}}
+
 ## 评分规则（严格遵守）
 1. 严格评分，不得默认给予高分。只有明确满足评分要求且有具体文件依据的项目才给高分
 2. 明确不足之处必须扣分，宁可偏低不可虚高
 3. 不同质量的响应必须体现分差，严禁给出相同或极其接近的分数
 4. 每项 score 不得超过对应的 maxScore
-5. 符合性审查项（maxScore=0）只输出 pass（true/false），score 填 0
+5. 符合性审查项（maxScore=0）只输出 pass，score 填 0。pass 三选一：true（通过）、false（不通过）、null（待核对）
+   - 判不通过（false）必须有明确依据：「条款响应比对结果」显示该条款不满足，或投标文件内容与要求明确不符，并在 reason 写明依据
+   - 比对结果为「部分响应」「未找到」、该条款列在「未比对」里、或「投标单位信息」与比对结果互相矛盾 → 待核对（null）
+   - 不能仅因为「投标单位信息」里没有提到某项材料就判不通过
+   - 程序性要求（响应文件份数、装订、密封、签字盖章等无法从电子标书核实的）和采购人自己的声明（如「本项目不接受联合体」），核实不了就填 null
 6. 证据不足或投标文件未明确响应时，应扣分并降低 confidence，不得凭推断给分
 
 ## 分析要求（深度评分内核，每项必填）
@@ -37,8 +45,10 @@ export const ITEM_SCORING_PROMPT = `你是资深评标专家。请按评分标�
   **主观/技术类评分项（技术方案、商务评价）天然证据不完整，confidence 通常应落在 0.5-0.8 区间，不得轻易给 0.9+；只有客观可逐字核验的项（资质、业绩数量、工期、报价）才允许 0.9+。**
 
 ## ★号实质性条款核查
-若评分项或招标要求含★号（实质性要求）条款，须在 starredResponse 汇总响应情况：未响应或不满足的★号条款必须列入 unmet，全部满足时 allMet=true。
-**unmet 每条必须是该★号条款的原文，从「招标要求」对应条款的 content 字段逐字复制；严禁填写条款编号（no）、ID 或任何哈希值。**
+若评分项或招标要求含★号（实质性要求）条款，须在 starredResponse 分两份清单汇总响应情况：
+- unmet：明确未响应或明确不满足的★号条款（比对结果为「不满足」，或投标文件内容与条款明确不符）
+- pending：需人工核对的★号条款——响应不完整（比对为「部分响应」）、未找到、没有比对结果或无法确认的
+两份清单每条都必须是该★号条款的原文，从「招标要求」对应条款的 content 字段逐字复制；严禁填写条款编号（no）、ID 或任何哈希值；同一条款不能同时出现在两份清单里。没有对应条款时给空数组。
 
 ## 输出格式（严格 JSON，不要 markdown 代码块）
 {
@@ -46,7 +56,7 @@ export const ITEM_SCORING_PROMPT = `你是资深评标专家。请按评分标�
     {
       "scoreItemId": "评分项ID",
       "score": 数字,
-      "pass": true或false（仅符合性项必填，其他可省）,
+      "pass": true、false 或 null（仅符合性项必填，null 表示待核对；其他项可省），
       "reason": "80-150字评分理由，引用标书具体内容",
       "evidence": "证据定位（章节/页码/原文摘录）",
       "strengths": ["正向事实（引用原文）"],
@@ -56,7 +66,8 @@ export const ITEM_SCORING_PROMPT = `你是资深评标专家。请按评分标�
   ],
   "starredResponse": {
     "allMet": true或false,
-    "unmet": ["未响应的★号条款原文（逐字复制 content，无则空数组）"]
+    "unmet": ["未响应的★号条款原文（逐字复制 content，无则空数组）"],
+    "pending": ["需人工核对的★号条款原文（逐字复制 content，无则空数组）"]
   },
   "overallComment": "100-200字的整体评价：综合各评分项给出中性、可核验的总结，避免使用优秀、突出、领先、成熟等带感情色彩的评价词"
 }`;

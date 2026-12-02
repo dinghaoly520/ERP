@@ -10,7 +10,7 @@
 
    本地比对无条件强制（World B 下是唯一原文绑定，非纵深防御）。
    ================================================================= */
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { parseSignedP7, P7ParseError, P7ParseResult, ALG_WHITELIST } from '../common/crypto/p7/p7-parser';
 import { parseCertificate, pemToDer } from '../common/crypto/x509/x509-cert';
 import { SccaGatewayClient } from './scca-gateway.client';
@@ -29,7 +29,8 @@ export type VerificationErrorCode =
   | 'CA_FINGERPRINT_MISMATCH' // 三方指纹不一致
   | 'CA_GATEWAY_REJECTED'     // 网关拒绝（非链/非不可达）
   | 'CA_CERT_CHAIN'           // 网关证书链校验失败
-  | 'CA_CERT_EXPIRED'         // 证书过期
+  | 'CA_CERT_EXPIRED'         // 已过证书的失效时间
+  | 'CA_CERT_NOT_YET_VALID'   // 服务器时钟还没到证书的生效时间（证书刚签发，或服务器时间偏慢）——与「已过期」分开，提示才能说对做法
   | 'CA_VERIFY_UNAVAILABLE'   // 网络超时/不可达
   | 'CA_P7_MALFORMED';        // P7 解析失败
 
@@ -57,6 +58,8 @@ interface ITrustStore {
 
 @Injectable()
 export class CaVerificationService {
+  private readonly logger = new Logger(CaVerificationService.name);
+
   constructor(
     private readonly gateway: SccaGatewayClient,
     private readonly trustStore: ITrustStore,
@@ -150,9 +153,14 @@ export class CaVerificationService {
         // I3 修复：解析失败不再静默放行——无法验证的证书视为链失败（fail-closed）
         return this.fail('CA_CERT_CHAIN', '网关回传证书解析失败');
       }
-      // 有效期
+      // 有效期：早于生效时间与晚于失效时间是两回事，各自一个失败码（提示里让人做的事不同）
       const now = new Date();
-      if (now < cert.notBefore || now > cert.notAfter) {
+      if (now < cert.notBefore) {
+        // 比的是服务器时钟：真出这种情况，要先核对的是服务器的时间（或证书签发方的时间）——两个时间都留在日志里
+        this.logger.warn(`签名证书还没到生效时间：证书生效时间 ${cert.notBefore.toISOString()}，服务器当前时间 ${now.toISOString()}`);
+        return this.fail('CA_CERT_NOT_YET_VALID', `尚未到生效时间 ${cert.notBefore.toISOString()}`);
+      }
+      if (now > cert.notAfter) {
         return this.fail('CA_CERT_EXPIRED', `证书有效期 ${cert.notBefore.toISOString()} → ${cert.notAfter.toISOString()}`);
       }
       statusCoverage.push('validity');
