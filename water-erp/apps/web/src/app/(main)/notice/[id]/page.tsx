@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/announcement';
 import type { AnnouncementListItem, AnnouncementPublishResult, AnnouncementType, AnnouncementStatus, AnnouncementAttachment, BidDocumentManage, ParticipantsResult } from '@/lib/api/announcement';
 import { localDateInputValue } from '@/lib/local-date';
+import { handleListFormatPaste } from '@/lib/paste-list-format';
 import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/lib/upload-rules';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
 import { getSupplierList } from '@/lib/api/supplier';
@@ -743,7 +744,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
               <div key={f.key} className={f.area ? 'sm:col-span-2' : ''}>
                 <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">{f.label}{f.required && <span className="text-[var(--danger)]"> *</span>}</label>
                 {f.area
-                  ? <textarea value={metadata[f.key] || ''} placeholder={f.ph} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} className="neu-input h-20 resize-none" />
+                  ? <textarea value={metadata[f.key] || ''} placeholder={f.ph} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} onPaste={e => handleListFormatPaste(e, next => setMetadata({ ...metadata, [f.key]: next }))} className="neu-input h-20 resize-none" />
                   : f.date
                     ? <input type="datetime-local" value={toDateInputValue(metadata[f.key] || '')} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} className="neu-input" />
                     : <input value={metadata[f.key] || ''} placeholder={f.ph} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} className="neu-input" />
