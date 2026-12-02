@@ -723,11 +723,6 @@ function BidDetailInner() {
                 )}
               </div>
 
-              {/* ═══ dual-v3 投递卡（阶段2 · I5 评审修复：挂载点）═══
-                    capabilities 门控（CA_SUPPLIER_V3_ENABLED + ACTIVE SCCA 绑定）内置于 Section；
-                    未开 v3/未绑盾渲染 null——旧轨用户不受影响 */}
-
-
               {/* ═══ 项目结果（2026-10-23）：已完结项目的结果卡——已完成列表此前只有行级结果，
                   详情页无结果区块且进页必弹下载截止报错；现终态说明 + 结果（中标/未中标/流标） */}
               {outcome?.outcome && (

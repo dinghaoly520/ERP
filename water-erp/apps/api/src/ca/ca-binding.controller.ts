@@ -9,7 +9,6 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { v3Enabled } from '../supplier-portal/envelope-version.util';
 import { CaChallengeService } from './ca-challenge.service';
 import { CaVerificationService, normalizeToDer } from './ca-verification.service';
 import { CaEvidenceService } from './ca-evidence.service';
@@ -52,9 +51,11 @@ export class CaBindingController {
   @ApiOperation({ summary: '当前主体 CA 能力投影' })
   async getCapabilities(@Req() req: Request) {
     const userId = (req as any).user?.sub;
-    if (!userId) return { provider: 'none', allowedActions: [], allowedEnvelopeVersions: ['dual-v2'] };
+    // allowedEnvelopeVersions 是给 2026-12-02 之前的门户读的兼容字段（旧提交页靠它判断能不能投）：
+    // 字段名保留——接口先于门户上线时，旧页面读不到它会拦下所有人。取值见下方，只跟绑定走
+    if (!userId) return { provider: 'none', activeBinding: null, allowedActions: [], allowedEnvelopeVersions: [] };
     const supplier = await this.prisma.supplier.findUnique({ where: { userId } });
-    if (!supplier) return { provider: 'none', allowedActions: [], allowedEnvelopeVersions: ['dual-v2'] };
+    if (!supplier) return { provider: 'none', activeBinding: null, allowedActions: [], allowedEnvelopeVersions: [] };
 
     const activeBinding = await this.prisma.supplierCert.findFirst({
       where: { supplierId: supplier.id, bindingStatus: 'ACTIVE' },
@@ -79,9 +80,9 @@ export class CaBindingController {
           : null,
       } : null,
       allowedActions: isCa ? ['self-test', 'sign'] : [],
-      // Task13：v3 灰度开关——未开启时前端只组装 dual-v2（服务端投递链 v3 仍可用，仅前端投影收窄）
-      allowedEnvelopeVersions: isCa && v3Enabled() ? ['dual-v2', 'dual-v3'] : ['dual-v2'],
-      disabledReasons: isCa ? [] : ['未绑定 SCCA CA 证书'],
+      // 只跟绑定走：没绑证书为空，绑了两种都列。投递链从不看这个字段（看的是绑定）。
+      // 此前对没绑证书的人也列旧方式，被旧提交页读成「新版通道尚未开放」；灰度开关已于 2026-12-02 删除
+      allowedEnvelopeVersions: isCa ? ['dual-v2', 'dual-v3'] : [],
     };
   }
 
