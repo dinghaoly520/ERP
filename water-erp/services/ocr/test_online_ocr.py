@@ -4189,13 +4189,17 @@ class UploadImageStreamTest(unittest.TestCase):
                 self.build(image_pdf(), (0, 0))
 
     def test_an_image_that_cannot_be_decoded_for_verification_raises(self):
-        # 取像素的两步各自出错：读图片头（解码之前按它判大小）、真正解码
-        for label, target in (("读图片头", patch.object(pymupdf.Document, "extract_image", side_effect=RuntimeError("读不出图片头"))),
-                              ("解码", patch.object(pymupdf, "Pixmap", side_effect=RuntimeError("解不了")))):
-            with self.subTest(label), target:
-                with self.raises_image_error(online_ocr._UPLOAD_IMAGE_UNDECODABLE) as raised:
-                    self.build(image_pdf(), (1, 1))  # 渐进式：少见结构，要核对
-            self.assertIsInstance(raised.exception.__cause__, RuntimeError, "原始异常挂在 __cause__ 上")
+        # 取像素的两步各自出错：读图片头（解码之前按它判大小）、真正解码。读图片头出错按「解不了」处理——不跳过这一步
+        # 直接去解码：读不出尺寸的大图，解码正是要防的那一步
+        with patch.object(pymupdf.Document, "extract_image", side_effect=RuntimeError("读不出图片头")), pixmap_probe() as decodes:
+            with self.raises_image_error(online_ocr._UPLOAD_IMAGE_UNDECODABLE) as raised:
+                self.build(image_pdf(), (1, 1))  # 渐进式：少见结构，要核对
+            self.assertEqual(decodes, [], "读不出图片头就不解码")
+        self.assertIsInstance(raised.exception.__cause__, RuntimeError, "原始异常挂在 __cause__ 上")
+        with patch.object(pymupdf, "Pixmap", side_effect=RuntimeError("解不了")):
+            with self.raises_image_error(online_ocr._UPLOAD_IMAGE_UNDECODABLE) as raised:
+                self.build(image_pdf(), (1, 1))
+        self.assertIsInstance(raised.exception.__cause__, RuntimeError, "原始异常挂在 __cause__ 上")
 
     def test_an_image_too_large_to_verify_raises(self):
         self.assertEqual(online_ocr._UPLOAD_VERIFY_MAX_BYTES, 1 << 30, "上限是 1 GiB")
@@ -4208,13 +4212,26 @@ class UploadImageStreamTest(unittest.TestCase):
         self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
 
     def test_an_image_bigger_than_its_header_said_is_still_caught_after_decoding(self):
-        # 解码之前那道上限按图片头算（宽 × 高 × 分量数）。图片头报的分量数比解出来的少（调色板色的图按基色解）：解码之前
-        # 放过去了，解码之后按实际的字节数再判一次。这里把图片头换成「2 × 2 × 1」——4 字节，没超 16 字节的上限
-        with patch.object(online_ocr, "_UPLOAD_VERIFY_MAX_BYTES", 16), \
-                patch.object(pymupdf.Document, "extract_image", return_value={"width": 2, "height": 2, "colorspace": 1}) as header:
-            with self.raises_image_error(online_ocr._UPLOAD_IMAGE_TOO_LARGE):
-                self.build(image_pdf(), (1, 1))  # 渐进式：少见结构，要核对；实际解出来 72×54×3 字节
-        self.assertEqual(header.call_count, 1, "布置自证：走过了解码之前那道上限")
+        # 分量数读不准不算出错：调色板色的图，图片头报的是图片自己的 1 路，解出来按基色 RGB 算是 3 路。解码之前那道上限按
+        # 图片头算——能确定的最小值，放过去了；解码之后按实际的字节数再判一次
+        doc = self.open(image_with(tagged_jpeg(progressive=True), "/DCTDecode"))  # 渐进式：少见结构，要核对
+        try:
+            xref = self.the_image(doc, 0)
+            doc.xref_set_key(xref, "ColorSpace", "[/Indexed/DeviceRGB 2 <ff000000ff000000ff>]")  # 三色的调色板
+            self.assertEqual(doc.extract_image(xref)["colorspace"], 1, "布置自证：图片头报 1 路")
+            self.assertEqual(pymupdf.Pixmap(doc, xref).n, 3, "布置自证：解出来是 3 路")
+            source = doc.tobytes()
+        finally:
+            doc.close()
+        with pixmap_probe() as decodes:
+            with patch.object(online_ocr, "_UPLOAD_VERIFY_MAX_BYTES", 72 * 54):  # 恰好是「宽 × 高 × 图片头报的 1 路」
+                with self.raises_image_error(online_ocr._UPLOAD_IMAGE_TOO_LARGE):
+                    self.build(source, (0, 0))
+            self.assertEqual(len(decodes), 1, "解码之前那道放过去了：解了一次，才按实际的字节数判出来")
+            upload = self.build(source, (0, 0))  # 上限够用：照常核对，改写前后各解一次
+            self.assertEqual(len(decodes), 3)
+        self.assertEqual(image_pixels(upload), image_pixels(source), "像素不变")
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
 
     def test_a_truncated_image_is_rewritten_and_verified(self):
         tagged = tagged_jpeg()

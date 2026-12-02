@@ -626,7 +626,7 @@ _IMAGE_CODECS = frozenset({"DCTDecode", "JPXDecode"})
 # 图片流的 /Filter 里各道编码的名字，按斜杠取：xref_get_key 给数组值时名字之间没有空格（[/FlateDecode/DCTDecode]）
 _FILTER_NAME_RE = re.compile(r"/([^\s/\[\]()<>]+)")
 # 核对像素的上限：图片解出来的像素超过这么多字节（1 GiB）就核对不了、直接抛错。核对时这张图的像素在内存里最多同时
-# 有三份（见 _decoded_pixels），所以判在解码之前
+# 有三份（见 _decoded_pixels），所以判在解码之前（按图片头算一遍）——图片头报的分量数可能偏少，解码之后再按实际字节数判一遍
 _UPLOAD_VERIFY_MAX_BYTES = 1 << 30
 # 图片流处理各步读不出、做不了时抛的错（抛的时候在后面带上对象号）
 _UPLOAD_IMAGE_WRAPPER_UNSUPPORTED = "图片流外面套着这里解不开的包装层——去掉附属信息之后没法原样写回，这份 PDF 不上传"
@@ -877,9 +877,14 @@ def _skip_spaces(source: str, pos: int) -> int:
 def _decoded_pixels(sub, xref: int) -> tuple:
     """图片现在的像素：(宽, 高, 分量数, 透明通道, 像素字节)。改写前后各取一份比，核对「画面不变」。
 
-    解码之前先按图片头算一下这次解出来有多大：超过 _UPLOAD_VERIFY_MAX_BYTES 就不解码——解出来也核对不了，白占内存。
-    解码之后再按实际的字节数核一遍（图片头报的是图片自己的分量数，调色板色的图解出来按基色算，会多）。读图片头、解码
-    这两步的任何异常都换成 ValueError（_UPLOAD_IMAGE_UNDECODABLE），原始异常挂在 __cause__ 上。
+    解码之前先按图片头算一下这次解出来有多大（宽 × 高 × 分量数；extract_image 只读图片头、不解码）：超过 _UPLOAD_VERIFY_MAX_BYTES
+    就不解码——解出来也核对不了，白占内存。这一步自己有两条规定：
+    · 读图片头出错（色彩空间不认识、ICC 无效、读不出尺寸…）按「解不了」处理，抛 _UPLOAD_IMAGE_UNDECODABLE。不跳过这一步
+      直接去解码：读不出尺寸的大图，解码正是要防的那一步。
+    · 分量数读不准不算出错：图片头报的是图片自己的分量数，可能比解出来的少——调色板色的图报 1，解出来按基色算，是 3 路甚至
+      4 路。预检按能确定的最小值算，放过去了就解码，解码之后按实际的字节数（len(samples)）那一道兜住。
+    解码之后再按实际的字节数核一遍。读图片头、解码这两步的任何异常都换成 ValueError（_UPLOAD_IMAGE_UNDECODABLE），原始异常挂在
+    __cause__ 上。
 
     解码写成 pymupdf.Pixmap(sub, xref)：经模块属性调用，用例靠替换它做探针与故障注入。
 
@@ -899,7 +904,7 @@ def _decoded_pixels(sub, xref: int) -> tuple:
         samples = pixmap.samples
     except Exception as exc:
         raise ValueError(f"{_UPLOAD_IMAGE_UNDECODABLE}（对象号 {xref}）") from exc
-    if len(samples) > _UPLOAD_VERIFY_MAX_BYTES:  # 解出来的实际字节数可能比图片头算出来的多（调色板色的图按基色解）
+    if len(samples) > _UPLOAD_VERIFY_MAX_BYTES:  # 解码前那道按图片头算，是能确定的最小值：调色板色的图报 1 路，解出来按基色是 3 路
         raise ValueError(f"{_UPLOAD_IMAGE_TOO_LARGE}（对象号 {xref}）")
     return pixmap.width, pixmap.height, pixmap.n, pixmap.alpha, samples
 
