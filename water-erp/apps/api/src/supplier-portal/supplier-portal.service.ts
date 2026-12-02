@@ -2816,7 +2816,14 @@ export class SupplierPortalService {
     });
 
     if (existing) {
-      // 【安全】已递交/已撤回的记录不可经草稿端点改写——否则绕过 submitBid 的验签/信封/截止闸门
+      // 【安全】已递交/已撤回的记录不可经草稿端点改写——否则绕过 submitBid 的验签/信封/截止闸门。
+      // 已撤回的也不放行（2026-12-02 用户裁定）：撤回后改完直接重新投递，不回到草稿
+      //（行回到草稿，名册上的「已撤回」就没了，那一版的快照还会被「删除草稿」连带删掉）
+      if (existing.status === 'withdrawn') {
+        // 与已递交分开说：撤回过的人看到「请先撤回」会不知所措。
+        // 点过来的人刚试着存草稿——先说为什么不行，再说下一步；说法与提交页的提示条一致
+        throw new BadRequestException({ error: '标书已撤回，不能另存草稿；修改后请直接重新提交', code: 'WITHDRAWN_NOT_DRAFT' });
+      }
       if (existing.status !== 'draft') {
         throw new BadRequestException({ error: '标书已递交，不可再保存草稿（如需修改请先撤回）', code: 'NOT_DRAFT' });
       }
@@ -2831,7 +2838,10 @@ export class SupplierPortalService {
     });
   }
 
-  /** A-88：删除未递交的投标草稿。与保存草稿同闸门（截止前）；已提交须走撤回（withdrawSubmission）。 */
+  /**
+   * A-88：删除未递交的投标草稿。与保存草稿同闸门（截止前）；已提交须走撤回（withdrawSubmission），
+   * 已撤回的行不可删除（整行删会连带删掉它的版本快照）。
+   */
   async deleteBidDraft(supplierId: string, projectId: string) {
     await this.assertCanSaveBidDraft(supplierId, projectId);
     const existing = await this.prisma.supplierBidSubmission.findUnique({
@@ -2839,6 +2849,10 @@ export class SupplierPortalService {
     });
     if (!existing) throw new BadRequestException({ error: '草稿不存在', code: 'DRAFT_NOT_FOUND' });
     if (existing.status !== 'draft') {
+      // 已撤回的按已撤回说——「请使用撤回」对撤回过的人是句空话
+      if (existing.status === 'withdrawn') {
+        throw new BadRequestException({ error: '已撤回的标书不可删除', code: 'DRAFT_NOT_DELETABLE' });
+      }
       throw new BadRequestException({ error: '已递交的标书不可删除，请使用撤回', code: 'DRAFT_NOT_DELETABLE' });
     }
     await this.prisma.supplierBidSubmission.delete({ where: { id: existing.id } });

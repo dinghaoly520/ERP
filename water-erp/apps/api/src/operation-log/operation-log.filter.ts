@@ -44,6 +44,33 @@ export const DEFAULT_EXCLUDE_PATHS: ExcludePattern[] = [
   // ── 项目管理慢接口「处理中」（2026-11-25）：前端凭单号长轮询重取任务结果。这次操作已在任务结束时
   //    记了最终结果，重取只是取回它，再记只会制造噪音 ──
   { method: 'GET', path: /^\/api\/project-management\/pending-jobs\/[^/]+$/ },
+  // ── 日志降噪（2026-12-02）：生产日志被「不带业务含义的成功读」刷屏，读不出谁在做什么。
+  //    判据三条——匿名公开读、会话与布局自检、按定时器轮询的只读接口。命中后成功静默、不落库；
+  //    失败仍由异常过滤器打一行。全部限定 GET：同前缀/同路径的写操作与子资源读照常记录。
+  //    进页面只读一次状态的接口不在此列（那是真实查看行为）；新增按定时器轮询的接口须照此登记 ──
+  // ① 匿名公开读：没有「谁」，成功也没有信息量
+  { method: 'GET', path: '/api/announcements/public' }, // 公开门户首页每次访问并发取 12 类公告（生产实录：110ms 内 24 行）；含公开详情
+  { method: 'GET', path: /^\/api\/time\/?$/ }, // 服务器标准时钟（截止预检 / 标准时钟组件校时）
+  { method: 'GET', path: '/api/system-config/clarification-notice' }, // 公开配置：投标详情页每次加载取一次；同路径 PUT 是管理员写操作
+  { method: 'GET', path: '/api/system-config/objection-contact' },
+  // ② 会话与布局自检：每次进页面都带一遍、不表达业务动作
+  { method: 'GET', path: /^\/api\/auth\/me\/?$/ }, // 各门户的会话闸门（中间件每次页面导航、外壳挂载各调一次；开发库近 14 天占全部行的 11.9%）。PATCH me、me/login-history 照常记
+  { method: 'GET', path: '/api/user-settings' }, // 工作台布局级个人设置；同路径 PATCH 照常记
+  { method: 'GET', path: /^\/api\/supplier-portal\/profile\/?$/ }, // 供应商个人资料（精确匹配：profile/cert* 是 U 盾证书业务读）
+  { method: 'GET', path: /^\/api\/supplier-portal\/status\/?$/ }, // 供应商账户状态
+  { method: 'GET', path: '/api/expert/profile/contact-check' }, // 专家联系方式核验状态
+  // ③ 定时轮询：页面开着就按固定间隔打
+  { method: 'GET', path: '/api/notifications' }, // 通知列表（供应商工作台 / 通知页 30s）；连带 unread-count
+  { method: 'GET', path: /^\/api\/bid\/projects\/[^/]+\/?$/ }, // 投标项目详情（:3005 开标确认面板 30s）。监管时间线只取该项目最近 150 行，轮询行会把真动作挤出去
+  { method: 'GET', path: /^\/api\/expert\/projects\/[^/]+\/?$/ }, // 专家项目详情（待签到 / 口令待验 / 启动前待命时 10s）
+  { method: 'GET', path: /^\/api\/expert\/projects\/[^/]+\/focus-hint\/?$/ }, // 平板联动提示（平板打分页 2.5s，评标全程不停——单台一小时 1400 多行）。桌面端发出的 POST 是真动作
+  { method: 'GET', path: /^\/api\/expert\/pairing-ticket\/[^/]+\/status\/?$/ }, // 出码后桌面端 3s 查配对状态
+  { method: 'GET', path: /^\/api\/expert\/projects\/[^/]+\/pairing-photo-status\/?$/ }, // 平板留档照豁免 5s
+  { method: 'GET', path: /^\/api\/opening-hall\/[^/]+\/presence\/?$/ }, // 开标大厅在场名单（交流抽屉打开期间 30s 兜底）
+  { method: 'GET', path: /^\/api\/announcements\/(?:project\/)?[^/]+\/participants\/?$/ }, // 公告投标情况（公告详情页 / 投标情况弹窗、项目详情面板 30s）
+  { method: 'GET', path: '/api/supplier/rsvp/list' }, // 回执清单（供应商选取页 30s）；rsvp/verify 是打开回执链接的真实事件，不牵连
+  { method: 'GET', path: /^\/api\/knowledge\/?$/ }, // 知识库列表（审查文件面板开着时 5s）
+  { method: 'GET', path: '/api/knowledge/assistant-overview' }, // 评审助手面板开着时 5s
 ];
 
 /**

@@ -72,7 +72,8 @@ start_api() {
   log "后台拉起 dev:api"
   (
     cd "$ROOT" || exit 1
-    nohup pnpm dev:api >> "$LOG" 2>&1 9>&- &
+    # 这里的输出进的是日志文件：着色默认关（dev:api 自己的默认是开），显式设过 LOG_COLOR 才沿用
+    nohup env LOG_COLOR="${LOG_COLOR:-off}" pnpm dev:api >> "$LOG" 2>&1 9>&- &
     echo $! > "$PIDFILE"
   )
 }

@@ -828,6 +828,70 @@ describe('SupplierPortalService', () => {
       await expect(service.saveBidDraft('supplier-1', 'project-1', { bidPrice: '100' }))
         .rejects.toMatchObject({ response: { code: 'PROJECT_NOT_DRAFTABLE' } });
     });
+
+    // 以下三条走真实闸门（意向 → 可保存 → 文件归属）后落在「投递行状态」分支上。
+    // 已撤回的行不给存草稿（2026-12-02 用户裁定）：撤回后改完直接重新投递。
+    // 此前已撤回与已递交共用「标书已递交…（如需修改请先撤回）」——撤回过的人照着提示
+    // 再去撤一次，无路可走。两种状态的提示要分开说。
+    const passGates = () => {
+      prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '测试供应商', status: 'APPROVED', userId: 'user-1' });
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'project-1', stage: 'SUBMIT', deadline: new Date(Date.now() + 3600_000),
+      });
+    };
+    const catchRejection = async (run: () => Promise<unknown>) => {
+      try { await run(); } catch (e) { return e as any; }
+      throw new Error('应当被拒绝，却保存成功了');
+    };
+
+    it('已撤回 → 400 WITHDRAWN_NOT_DRAFT：说清不能另存草稿、改完直接重新提交，不再让人先撤回，也不写投递行', async () => {
+      passGates();
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub1', status: 'withdrawn' });
+
+      const caught = await catchRejection(() => service.saveBidDraft('supplier-1', 'project-1', { bidPrice: '100' }));
+
+      expect(caught).toBeInstanceOf(BadRequestException);
+      const body = caught.getResponse() as any;
+      expect(body.code).toBe('WITHDRAWN_NOT_DRAFT');
+      // 与提交页的提示条同一说法（「修改后请直接重新提交」）；点过来的人刚试着存草稿，先说为什么不行
+      expect(body.error).toBe('标书已撤回，不能另存草稿；修改后请直接重新提交');
+      expect(prisma.supplierBidSubmission.update).not.toHaveBeenCalled();
+      expect(prisma.supplierBidSubmission.create).not.toHaveBeenCalled();
+    });
+
+    it('已递交 → 400 NOT_DRAFT（原码原文案不变，与已撤回分得开）', async () => {
+      passGates();
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub1', status: 'submitted' });
+
+      const caught = await catchRejection(() => service.saveBidDraft('supplier-1', 'project-1', { bidPrice: '100' }));
+
+      expect(caught).toBeInstanceOf(BadRequestException);
+      const body = caught.getResponse() as any;
+      expect(body.code).toBe('NOT_DRAFT');
+      expect(body.error).toBe('标书已递交，不可再保存草稿（如需修改请先撤回）');
+      expect(prisma.supplierBidSubmission.update).not.toHaveBeenCalled();
+      expect(prisma.supplierBidSubmission.create).not.toHaveBeenCalled();
+    });
+
+    it('草稿 → 照常保存：只更新这一行的文字，不改状态、不新建行、不落信封', async () => {
+      passGates();
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub1', status: 'draft' });
+      prisma.supplierBidSubmission.update.mockResolvedValue({ id: 'sub1', status: 'draft' });
+
+      // 带着信封来存草稿：草稿端点不落信封（验签是正式提交专属）。不带的话下面「信封为空」的断言恒真、等于没断
+      await service.saveBidDraft('supplier-1', 'project-1', {
+        deliveryPeriod: '120 日历天', qualityCommitment: '合格', envelope: { version: 'dual-v3' } as any,
+      });
+
+      expect(prisma.supplierBidSubmission.update).toHaveBeenCalledTimes(1);
+      const arg = prisma.supplierBidSubmission.update.mock.calls[0][0];
+      expect(arg.where).toEqual({ id: 'sub1' });
+      expect(arg.data).toMatchObject({ deliveryPeriod: '120 日历天', qualityCommitment: '合格' });
+      expect(arg.data).not.toHaveProperty('status');
+      expect(arg.data.envelope).toBeUndefined();
+      expect(arg.data.envelopeVersion).toBeUndefined();
+      expect(prisma.supplierBidSubmission.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('deleteBidDraft（A-88）', () => {
@@ -858,6 +922,19 @@ describe('SupplierPortalService', () => {
       try { await service.deleteBidDraft('sup1', 'proj1'); } catch (e) { caught = e; }
       expect(caught).toBeInstanceOf(BadRequestException);
       expect((caught.getResponse() as any).code).toBe('DRAFT_NOT_DELETABLE');
+      expect((caught.getResponse() as any).error).toBe('已递交的标书不可删除，请使用撤回');
+      expect(prisma.supplierBidSubmission.delete).not.toHaveBeenCalled();
+    });
+    it('已撤回 → 400 DRAFT_NOT_DELETABLE：提示按「已撤回」说（不再说「请使用撤回」），不删行', async () => {
+      // 已撤回的行留着上一版的版本快照（整行删会连带删掉）——不可删除，只是把话说对
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub1', status: 'withdrawn' });
+      let caught: any;
+      try { await service.deleteBidDraft('sup1', 'proj1'); } catch (e) { caught = e; }
+      expect(caught).toBeInstanceOf(BadRequestException);
+      const body = caught.getResponse() as any;
+      expect(body.code).toBe('DRAFT_NOT_DELETABLE');
+      expect(body.error).toBe('已撤回的标书不可删除');
+      expect(prisma.supplierBidSubmission.delete).not.toHaveBeenCalled();
     });
   });
 

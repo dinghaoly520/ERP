@@ -1,7 +1,9 @@
 import { ConsoleLogger, Logger, LogLevel } from '@nestjs/common';
 import * as util from 'node:util';
+import type { LogTone } from './log-color.util';
+import { isLogColorEnabled, paint, toneForContext, toneForLogLevel } from './log-color.util';
+import { formatLogTimestamp, logContextParts } from './log-format.util';
 import { currentLogContext } from './request-context.storage';
-import { formatLogContextTag, formatLogTimestamp } from './log-format.util';
 
 /** 两个进程入口的名字，行首「进程[@节点]」段的左半 */
 export type LogProcessName = 'api' | 'ai-worker';
@@ -31,8 +33,9 @@ export function resolveLogLevels(): LogLevel[] {
 }
 
 /**
- * 统一行格式的日志器。只覆盖 formatMessage：级别过滤、堆栈打印、写流选择、着色判断
- * 都沿用 Nest 自带的 ConsoleLogger。全库 554 处 `new Logger(…)` 经 `Logger.overrideLogger`
+ * 统一行格式的日志器。排版由本类自己出——覆盖 formatMessage / formatContext / stringifyMessage
+ * 三个纯排版方法，着色也是在这里逐段上（2026-12-02，色调见 log-color.util）；级别过滤、堆栈打印、
+ * 写流选择仍沿用 Nest 自带的 ConsoleLogger。全库 554 处 `new Logger(…)` 经 `Logger.overrideLogger`
  * 落到同一个实例上，行首自动带上当前请求的上下文段（谁、哪个门户、什么 IP）。
  */
 export class AppLogger extends ConsoleLogger {
@@ -43,16 +46,44 @@ export class AppLogger extends ConsoleLogger {
   constructor(options: { processName: string; logLevels?: LogLevel[]; colors?: boolean }) {
     super({
       logLevels: options.logLevels ?? resolveLogLevels(),
-      // 显式给了 colors 才按调用方的来；没给时行规格要「终端着色、管道纯文本」。
-      // Nest 11 的 isColorAllowed 只看 NO_COLOR、不看 TTY，沿用它会连管道里也着色（测试
-      // 与 docker 日志都会带转义码），所以这里自己补 TTY 判断，着色逻辑本身仍全是 Nest 的。
+      // 显式给了 colors 才按调用方的来；没给时按 LOG_COLOR / NO_COLOR 与「输出是不是终端」定
+      // （isLogColorEnabled）。Nest 11 的默认判断只看 NO_COLOR、不看 TTY，沿用它会连管道里也着色
+      // （测试与 docker 日志都会带转义码）。
       ...(options.colors === undefined
-        ? { colors: !process.env.NO_COLOR && Boolean(process.stdout.isTTY) }
+        ? { colors: isLogColorEnabled() }
         : { colors: options.colors }),
     });
     this.processName = options.processName;
     const node = process.env.LOG_NODE?.trim();
     this.nodeName = node ? node : undefined;
+  }
+
+  /**
+   * 模块名：`[模块] `，恒为纯文本。基类会把这一段染成固定的黄色、又拿不到当前级别——
+   * 上色放到 formatMessage（那里有级别）。
+   */
+  protected formatContext(context: string): string {
+    return context ? `[${context}] ` : '';
+  }
+
+  /**
+   * 字符串正文原样输出。基类会按级别把整条正文染色（INFO 整行绿、ERROR 整行红），
+   * 一屏日志就成了一个颜色；级别色只落在级别标签与模块名上，正文保持终端默认色。
+   * 请求完成行带着自己的状态色进来（request-line.util），同样不能再包一层。
+   * 非字符串（对象、数组等）照旧交给基类序列化。
+   */
+  protected stringifyMessage(message: unknown, logLevel: LogLevel): string {
+    if (typeof message === 'string') return message;
+    return super.stringifyMessage(message, logLevel);
+  }
+
+  /**
+   * 对象、数组消息的序列化选项：恒不加色。基类在着色打开时会连对象里的字符串、数字也交给 util.inspect 上色，
+   * 那样转义码就不是只出自 paint 了；折行长度同样定成不着色时的值，对象的排法不随开关变。
+   * 基类构造函数里就会调到这里，此时 options 已就绪。
+   */
+  protected getInspectOptions() {
+    return { ...super.getInspectOptions(), colors: false, breakLength: Infinity };
   }
 
   protected formatMessage(
@@ -65,12 +96,19 @@ export class AppLogger extends ConsoleLogger {
   ): string {
     // Nest 传来的 formattedLogLevel 是 7 字宽，行规格要 5 字（log 显示 INFO、比 5 宽的 verbose 不截断），只能从 logLevel 自己推
     const level = (logLevel === 'log' ? 'INFO' : logLevel.toUpperCase()).padStart(5, ' ');
-    const ctx = formatLogContextTag(currentLogContext());
+    const color = this.options?.colors === true;
+    const tone = (tones: LogTone | LogTone[], text: string) => paint(color, tones, text);
     const process = this.processName + (this.nodeName ? `@${this.nodeName}` : '');
-    // contextMessage 自带 `[模块] ` 的前后空格与着色，不再额外补空格；timestampDiff 非空时自带前导空格
+    // 上下文段：请求号、门户、IP 置灰，身份保持默认色（读者要找的「谁」不能淹没在灰色里）。
+    // 各片段进这里之前已净化（log-format.util），着色包的是干净文本
+    const ctx = logContextParts(currentLogContext())
+      .map((part) => (part.secondary ? tone('gray', part.text) : part.text))
+      .join('');
+    // 模块名跟级别同色；收尾的空格留在颜色外面。timestampDiff 非空时自带前导空格
+    const module = contextMessage ? `${tone(toneForContext(logLevel), contextMessage.trimEnd())} ` : '';
     return (
-      `${formatLogTimestamp(Date.now())} ${this.colorize(level, logLevel)} ${process}${ctx ? ` ${ctx}` : ''} `
-      + `${contextMessage}${this.stringifyMessage(message, logLevel)}${timestampDiff}\n`
+      `${tone('gray', formatLogTimestamp(Date.now()))} ${tone(toneForLogLevel(logLevel), level)} ${tone('gray', process)}`
+      + `${ctx ? ` ${ctx}` : ''} ${module}${this.stringifyMessage(message, logLevel)}${timestampDiff}\n`
     );
   }
 }

@@ -34,3 +34,57 @@ describe('请求完成行排版（设计稿 6.1）', () => {
     })).toBe('→ GET /api/x 400 1ms [BAD_FIELD] 不支持的字段: a?2026-11-26 10:00:00.000  INFO api 伪造行?[0m');
   });
 });
+
+describe('请求完成行着色（2026-12-02）', () => {
+  const base = { method: 'GET', path: '/api/x', query: null, statusCode: 200, durationMs: 5, action: '读取' };
+
+  it('color 关闭（默认）：输出与着色前逐字一致，不带转义码', () => {
+    expect(formatRequestLine(base)).toBe('→ 读取 GET /api/x 200 5ms');
+    expect(formatRequestLine(base, { color: false })).toBe('→ 读取 GET /api/x 200 5ms');
+  });
+
+  it('2xx：箭头与状态码绿色（状态码加粗），方法青色，耗时灰色；动作与路径保持终端默认色', () => {
+    expect(formatRequestLine({ ...base, query: 'a=1' }, { color: true }))
+      .toBe('\u001b[32m→\u001b[0m 读取 \u001b[36mGET\u001b[0m /api/x\u001b[90m?a=1\u001b[0m \u001b[32;1m200\u001b[0m \u001b[90m5ms\u001b[0m');
+    // 没有动作名时箭头后直接接方法
+    expect(formatRequestLine({ ...base, action: null }, { color: true }))
+      .toBe('\u001b[32m→\u001b[0m \u001b[36mGET\u001b[0m /api/x \u001b[32;1m200\u001b[0m \u001b[90m5ms\u001b[0m');
+  });
+
+  it('3xx 青、4xx 黄、5xx 红：箭头、状态码、错误码同色；原因保持默认色，参数摘要灰色', () => {
+    const err = {
+      method: 'POST', path: '/api/auth/login', query: null, durationMs: 6, action: '用户登录',
+      errorCode: 'UNAUTHORIZED', message: '用户名或密码错误', paramsPreview: '{"a":1}',
+    };
+    expect(formatRequestLine({ ...err, statusCode: 302 }, { color: true }))
+      .toBe('\u001b[36m→\u001b[0m 用户登录 \u001b[36mPOST\u001b[0m /api/auth/login \u001b[36;1m302\u001b[0m \u001b[90m6ms\u001b[0m');
+    expect(formatRequestLine({ ...err, statusCode: 401 }, { color: true }))
+      .toBe('\u001b[33m→\u001b[0m 用户登录 \u001b[36mPOST\u001b[0m /api/auth/login \u001b[33;1m401\u001b[0m \u001b[90m6ms\u001b[0m \u001b[33;1m[UNAUTHORIZED]\u001b[0m 用户名或密码错误 \u001b[90m参数={"a":1}\u001b[0m');
+    expect(formatRequestLine({ ...err, statusCode: 503, errorCode: 'UNAVAILABLE', message: '服务暂不可用', paramsPreview: undefined }, { color: true }))
+      .toBe('\u001b[31m→\u001b[0m 用户登录 \u001b[36mPOST\u001b[0m /api/auth/login \u001b[31;1m503\u001b[0m \u001b[90m6ms\u001b[0m \u001b[31;1m[UNAVAILABLE]\u001b[0m 服务暂不可用');
+  });
+
+  it('耗时超过 1000ms 标黄（与操作日志页面同一口径；正常请求的耗时是灰色，慢请求一眼可见）', () => {
+    expect(formatRequestLine({ ...base, durationMs: 1000 }, { color: true })).toContain('\u001b[90m1000ms\u001b[0m');
+    expect(formatRequestLine({ ...base, durationMs: 1001 }, { color: true })).toContain('\u001b[33m1001ms\u001b[0m');
+  });
+
+  it('着色不放松净化：路径与查询串里的转义码仍换成 ?，只给净化后的段落上色；分段按净化前的边界，不被替换出来的 ? 带偏', () => {
+    expect(formatRequestLine({ method: 'GET', path: '/api/x\u001b[31m', query: 'a\u001b[0m1', statusCode: 200, durationMs: 1, action: null }, { color: true }))
+      .toBe('\u001b[32m→\u001b[0m \u001b[36mGET\u001b[0m /api/x?[31m\u001b[90m?a?[0m1\u001b[0m \u001b[32;1m200\u001b[0m \u001b[90m1ms\u001b[0m');
+  });
+
+  it('路径本身超过 500 字时整段都是路径（连同截断标记）：没有查询串段，不着灰色', () => {
+    const path = `/api/${'p'.repeat(499)}`; // 503 字
+    expect(formatRequestLine({ method: 'GET', path, query: 'k=v', statusCode: 200, durationMs: 1, action: null }, { color: true }))
+      .toBe(`\u001b[32m→\u001b[0m \u001b[36mGET\u001b[0m ${path.slice(0, 500)}…[截断] \u001b[32;1m200\u001b[0m \u001b[90m1ms\u001b[0m`);
+  });
+
+  it('着色后合计超 500 字的截断照旧，转义码不计入长度', () => {
+    const long = formatRequestLine({ method: 'GET', path: '/api/x', query: 'k=' + 'v'.repeat(600), statusCode: 200, durationMs: 1, action: null }, { color: true });
+    expect(long.startsWith('\u001b[32m→\u001b[0m \u001b[36mGET\u001b[0m /api/x')).toBe(true);
+    expect(long).toContain('…[截断]');
+    // 正文（去掉转义码）与不着色时等长：500 字上限 + 箭头/空格/状态/耗时
+    expect(long.replace(/\u001b\[\d+(;\d+)?m/g, '').length).toBeLessThan(540);
+  });
+});
