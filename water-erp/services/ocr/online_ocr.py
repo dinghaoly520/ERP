@@ -57,6 +57,7 @@ import bisect
 import logging
 import re
 import time
+import zlib
 from dataclasses import dataclass
 from typing import Literal, Optional
 
@@ -539,6 +540,7 @@ def build_upload_pdf(doc, page_ranges) -> bytes:
     page_ranges：[(首页下标, 末页下标)]（0-based 闭区间），按给出的顺序追加。
     上传给端点的每一份 PDF 都只能出自这里——分份（_split_doc）、main.py 第一轮的子 PDF 与复读页补救的单页子 PDF
     （main._sub_pdf）三个上传点共用，新增调用点不必记得再做一遍。
+    追加完各段页之后，图片流里的附属信息也在这里去掉（见 _strip_image_stream_metadata）：读不出、核对不过同样上抛。
     处理过程中任何一步抛错都原样上抛、不返回字节：未处理的内容不得发出去（调用方会把整份文档交本机引擎）。
     不改传进来的 doc——PyMuPDF 的 insert_pdf 会顺手改源文档（表单字典、被追加页上的注释），这里原样写回（见
     _append_pages_for_upload）；所以同一份 doc 上可以连续构建任意多次，每次的结果都与第一次相同。
@@ -548,6 +550,7 @@ def build_upload_pdf(doc, page_ranges) -> bytes:
     try:
         for first, last in page_ranges:
             _append_pages_for_upload(sub, doc, first, last)
+        _strip_image_stream_metadata(sub)
         return _save_for_upload(sub)
     finally:
         sub.close()
@@ -614,6 +617,291 @@ def _save_for_upload(sub) -> bytes:
     被清掉的键原来指向的对象（批注正文、页面附件的文件字节…）会原样留在文件里。"""
     _strip_invisible_annotation_info(sub)
     return sub.tobytes(garbage=1)
+
+
+# ── 上传用子 PDF 的图片流 ────────────────────────────────────────────────────────
+
+# 图片流里只处理这两种图片编码。别的图片（Flate、CCITT、JBIG2 的原始数据）流里没有附属信息，不动
+_IMAGE_CODECS = frozenset({"DCTDecode", "JPXDecode"})
+# 图片流的 /Filter 里各道编码的名字，按斜杠取：xref_get_key 给数组值时名字之间没有空格（[/FlateDecode/DCTDecode]）
+_FILTER_NAME_RE = re.compile(r"/([^\s/\[\]()<>]+)")
+# 核对像素的上限：图片解出来的像素超过这么多字节（1 GiB）就核对不了、直接抛错。核对时这张图的像素在内存里最多同时
+# 有三份（见 _decoded_pixels），所以判在解码之前
+_UPLOAD_VERIFY_MAX_BYTES = 1 << 30
+# 图片流处理各步读不出、做不了时抛的错（抛的时候在后面带上对象号）
+_UPLOAD_IMAGE_WRAPPER_UNSUPPORTED = "图片流外面套着这里解不开的包装层——去掉附属信息之后没法原样写回，这份 PDF 不上传"
+_UPLOAD_IMAGE_UNREADABLE = "图片流的包装层读不出来、或去掉包装层之后它的参数配不回去——去掉附属信息之后没法原样写回，这份 PDF 不上传"
+_UPLOAD_IMAGE_UNDECODABLE = "图片解不出来、核对不了去掉附属信息前后的像素——画面有没有变无从知道，这份 PDF 不上传"
+_UPLOAD_IMAGE_CHANGED = "图片去掉附属信息之后解出来的像素与原来不一样——这份 PDF 不上传"
+_UPLOAD_IMAGE_TOO_LARGE = "图片太大、核对不了去掉附属信息前后的像素——这份 PDF 不上传"
+_UPLOAD_STREAM_KIND_UNREADABLE = "一条流带着图片编码，却认不出是图片——它是什么、带没带附属信息无从判断，这份 PDF 不上传"
+
+
+def _strip_image_stream_metadata(sub) -> int:
+    """去掉上传用子 PDF 里每张 JPEG、JPEG 2000 图片流里的附属信息（怎么去见 _strip_jpeg_metadata、_strip_jp2_metadata），
+    返回改写了几张。
+
+    逐个对象号扫到底：页面直接引用的、Form XObject 里嵌的图片都是文档里独立的 /Subtype /Image 流对象，一样扫得到。
+    先判是不是流、再读键——子 PDF 里有「号在、对象不在」的空号（源文档里指向空对象的引用，insert_pdf 原样搬过来），
+    它不是流，读它的键会抛错，跳过。过了这道闸：认得出是图片的流，/Filter 读不出来就抛错（_UPLOAD_IMAGE_UNREADABLE），
+    /DecodeParms 读键出的异常原样上抛——子 PDF 是刚建出来的，流对象读不出键不该发生，发生了就不上传。不是图片的流
+    /Filter 读不出来：不深究、跳过——它是不是按图片编码存的无从知道，要拦就得拦所有 /Filter 读不出的流（内容流、
+    字体流都在内）。
+
+    只处理 /Filter 里图片编码（DCTDecode / JPXDecode，缩写也认）是最后一道的 /Subtype /Image 流；别的图片（Flate、
+    CCITT、JBIG2 的原始数据）流里没有附属信息，不动。图片编码之前允许没有包装层、或只有一道 Flate：别的包装层
+    （ASCII85、LZW、RunLength…）这里解不开，抛错（_UPLOAD_IMAGE_WRAPPER_UNSUPPORTED，消息里带 /Filter 的源码）。
+    一条流按图片编码存、却认不出是图片（/Subtype 写成间接引用而读不出来，或者没有 /Subtype）：MuPDF 不把它当图片，
+    字节却原样在子 PDF 里——抛错（_UPLOAD_STREAM_KIND_UNREADABLE）。/Subtype 写成间接引用的跟过去读一层。
+
+    改写：流换成新字节。update_stream 会把 /Filter、/DecodeParms 删掉，再写回去（见 _rewrite_image_stream）：外面那道
+    Flate 去掉时 /Filter 写成图片编码本身、/DecodeParms 收成图片编码自己的那一项；本来就没有包装层时 /Filter 的写法与
+    /DecodeParms 原样。没有可去掉的、或新字节与原来的相同，不写。
+
+    少见结构的图片（剥离的正确性光靠结构保证不了，见两个剥离函数的说明）改写前后各解码一次核对像素：对不上、解不出来、
+    太大核对不了都抛错。常见结构不解码——逐张解码太贵（Spec 第 4 节量过）。
+
+    这里判出来的错都是 ValueError、消息带对象号；读键本身出的异常（子 PDF 是刚建出来的，不该发生）原样上抛。调用方不接，
+    整份文档落本机引擎。有改写时打一行 INFO。"""
+    jpeg = jp2 = verified = 0
+    for xref in range(1, sub.xref_length()):
+        if not sub.xref_is_stream(xref):
+            continue  # 不是流的跳过——空号也在其中：读它的键会抛错，而它不可能带图片字节
+        kind, subtype = sub.xref_get_key(xref, "Subtype")
+        if kind == "xref":  # 写成间接引用的跟过去读一层；读不出的当作不是图片——它真是按图片编码存的，下面那一道会拦
+            try:
+                subtype = sub.xref_object(int(subtype.split()[0]), compressed=True).strip()
+            except Exception:
+                subtype = None
+        is_image = subtype == "/Image"
+        try:
+            filter_kind, filter_source = _image_filter(sub, xref)
+        except ValueError:
+            if is_image:
+                raise
+            continue  # 不是图片的流不深究：它读不出 /Filter，无从知道是不是按图片编码存的；要拦就得拦所有 /Filter 读不出的流
+        names = tuple(_full_filter_name(name) for name in _FILTER_NAME_RE.findall(filter_source))
+        image_coded = [name in _IMAGE_CODECS for name in names]  # 各道编码是不是图片编码
+        if not any(image_coded):
+            continue  # 不是 JPEG、JPEG 2000：流里没有附属信息，不动
+        if not is_image:
+            raise ValueError(f"{_UPLOAD_STREAM_KIND_UNREADABLE}（对象号 {xref}）")
+        if not image_coded[-1] or names[:-1] not in ((), ("FlateDecode",)):
+            # 图片编码不是最后一道，或它前面不是「没有」也不是「只有一道 Flate」
+            raise ValueError(f"{_UPLOAD_IMAGE_WRAPPER_UNSUPPORTED}（对象号 {xref}，/Filter {filter_source}）")
+        codec = names[-1]
+        data = sub.xref_stream_raw(xref)
+        if len(names) == 2:
+            data = _inflate(data, xref)
+        new, uncommon = _stripped_image(codec, data, xref)
+        if new is None or new == data:
+            continue  # 没有可去掉的，或去掉之后字节没变：不写回、不计数、不核对
+        before = _decoded_pixels(sub, xref) if uncommon else None
+        parms_kind, parms_value = sub.xref_get_key(xref, "DecodeParms")
+        _rewrite_image_stream(sub, xref, new, names, filter_kind, filter_source, parms_kind, parms_value)
+        if uncommon:
+            if _decoded_pixels(sub, xref) != before:
+                raise ValueError(f"{_UPLOAD_IMAGE_CHANGED}（对象号 {xref}）")
+            verified += 1
+        if codec == "DCTDecode":
+            jpeg += 1
+        else:
+            jp2 += 1
+    if jpeg or jp2:
+        logger.info("[online-ocr] upload images stripped jpeg=%d jp2=%d verified=%d", jpeg, jp2, verified)
+    return jpeg + jp2
+
+
+def _stripped_image(codec: str, data: bytes, xref: int) -> tuple:
+    """纯函数 _strip_jpeg_metadata / _strip_jp2_metadata 用在一段图片字节上的结果：(新字节或 None, 是否少见结构)。
+    带容器的 JPEG 2000 一律算少见结构——只要拿到新字节就要核对像素。结构读不出来的 ValueError 原样上抛，
+    在消息后面带上对象号。"""
+    try:
+        if codec == "DCTDecode":
+            return _strip_jpeg_metadata(data)
+        new = _strip_jp2_metadata(data)
+        return new, new is not None
+    except ValueError as exc:
+        raise ValueError(f"{exc}（对象号 {xref}）") from exc
+
+
+def _image_filter(sub, xref: int) -> tuple:
+    """流的 /Filter：(种类, 源码)。种类是 null（没有包装层）、name 或 array；写成间接引用的跟过去读一层。
+    读不出名字或数组的（别的类型、所指对象打不开、所指不是名字也不是数组）抛 ValueError（_UPLOAD_IMAGE_UNREADABLE）。"""
+    kind, value = sub.xref_get_key(xref, "Filter")
+    if kind == "xref":
+        value = _referred_source(sub, xref, value)
+        kind = "array" if value.startswith("[") else "name" if value.startswith("/") else "unreadable"
+    if kind not in ("null", "name", "array"):
+        raise ValueError(f"{_UPLOAD_IMAGE_UNREADABLE}（对象号 {xref}）")
+    return kind, value
+
+
+def _referred_source(doc, xref: int, value: str) -> str:
+    """xref_get_key 给的间接引用（形如 "12 0 R"）所指对象的源码（去掉首尾空白）。所指对象打不开的抛 ValueError
+    （_UPLOAD_IMAGE_UNREADABLE）；xref 是引用所在的对象号，用在消息里。MuPDF 把「所指是空对象」也报成打不开，分不开，
+    一并当读不出。"""
+    try:
+        return doc.xref_object(int(value.split()[0]), compressed=True).strip()
+    except Exception as exc:
+        raise ValueError(f"{_UPLOAD_IMAGE_UNREADABLE}（对象号 {xref}）") from exc
+
+
+def _full_filter_name(name: str) -> str:
+    """PDF 允许的缩写补全：DCT… → DCTDecode、JPX… → JPXDecode、Fl / Flate… → FlateDecode；别的编码原样。"""
+    if name.startswith(("DCT", "JPX")):
+        return name[:3] + "Decode"
+    if name == "Fl" or name.startswith("Flate"):
+        return "FlateDecode"
+    return name
+
+
+def _inflate(data: bytes, xref: int) -> bytes:
+    """图片编码外面那一道 Flate 解开：先按 zlib 头解，解不开再按裸 deflate 试一次；都不行抛 ValueError
+    （_UPLOAD_IMAGE_UNREADABLE）。
+
+    裸 deflate 不合规范，MuPDF 自己解不开（zlib error: incorrect header check），那张图在它看来解出来是一片 0。
+    这里照计划认它：解开、剥离之后流里只剩 JPEG，这张图在上传件里于是变得能解——与源文档里 MuPDF 渲染出来的
+    不一样；常见结构不核对像素，这个变化不会被拦下。"""
+    try:
+        return zlib.decompress(data)
+    except zlib.error:
+        try:
+            return zlib.decompressobj(-15).decompress(data)
+        except zlib.error as exc:
+            raise ValueError(f"{_UPLOAD_IMAGE_UNREADABLE}（对象号 {xref}）") from exc
+
+
+def _rewrite_image_stream(sub, xref: int, data: bytes, names: tuple, filter_kind: str, filter_source: str,
+                          parms_kind: str, parms_value: str) -> None:
+    """把图片流换成新字节 data，再把 update_stream 删掉的 /Filter、/DecodeParms 写回去。names 是原来各道编码补全之后的
+    名字（最后一道是图片编码）；filter_kind、filter_source、parms_kind、parms_value 是调用方在 update_stream 之前读下来的原值。
+
+    没有包装层要去（names 只有一道）：/Filter 是名字的写成图片编码的全名（缩写补全，意思不变）；/Filter 是只含图片编码的
+    单元素数组的，连 /DecodeParms 的配法一起原样写回——解码器不一定把「单元素数组 + 一个字典」当作「名字 + 一个字典」
+    （MuPDF 就不理会前一种写法的 /DecodeParms），换一种写法画面可能跟着变，而这是常见结构、不核对像素。
+    有包装层要去（names 是 Flate、图片编码两道）：/Filter 写成图片编码本身，/DecodeParms 收成图片编码自己的那一项
+    （见 _single_filter_decode_parms）。"""
+    filter_value = f"/{names[-1]}"
+    if len(names) == 2:
+        parms_kind, parms_value = _single_filter_decode_parms(sub, xref, len(names), parms_kind, parms_value)
+    elif filter_kind == "array":
+        filter_value = filter_source
+    sub.update_stream(xref, data, compress=False)
+    sub.xref_set_key(xref, "Filter", filter_value)
+    if parms_kind != "null":
+        sub.xref_set_key(xref, "DecodeParms", parms_value)
+
+
+def _single_filter_decode_parms(sub, xref: int, filter_count: int, parms_kind: str, parms_value: str) -> tuple:
+    """外面的包装层去掉之后，图片编码的 /DecodeParms 该写成什么：(种类, 源码)；没有返回 ("null", "null")。
+
+    原来的 /Filter 是数组、图片编码是最后一道（第 filter_count 道）：它的那一项按位置数，是 /DecodeParms 数组的第
+    filter_count 项——字典源码或 null，写回这一项（MuPDF 就这么配；数组项数与编码道数对不上的畸形写法，取最后一项会张冠
+    李戴）。数组写在别的对象里的跟过去读一层。数组比编码的道数短：图片编码没有自己的一项，不写。有包装层却根本没有
+    /DecodeParms：不写。/DecodeParms 不是数组（一个字典、别的值，或者所指读不出）：对不上哪一项是图片编码的；图片编码
+    那一项不是字典也不是 null：都抛 ValueError（_UPLOAD_IMAGE_UNREADABLE）。"""
+    if parms_kind == "null":
+        return parms_kind, parms_value
+    if parms_kind == "xref":
+        parms_kind, parms_value = "array", _referred_source(sub, xref, parms_value)
+    if parms_kind != "array" or not parms_value.startswith("["):
+        raise ValueError(f"{_UPLOAD_IMAGE_UNREADABLE}（对象号 {xref}）")
+    try:
+        items = _array_items(parms_value)
+    except (IndexError, ValueError) as exc:
+        raise ValueError(f"{_UPLOAD_IMAGE_UNREADABLE}（对象号 {xref}）") from exc
+    if len(items) < filter_count:
+        return "null", "null"  # 数组比编码的道数短：图片编码没有自己的一项
+    own = items[filter_count - 1]
+    if own == "null":
+        return "null", "null"
+    if not (own.startswith("<<") and own.endswith(">>")):
+        raise ValueError(f"{_UPLOAD_IMAGE_UNREADABLE}（对象号 {xref}）")
+    return "dict", own
+
+
+def _array_items(source: str) -> tuple:
+    """以 [ 开头的数组源码里最外层的各项（原样一段段源码）；空数组返回空元组。xref_get_key 给的数组源码里记号之间多半
+    没有空格（[null<</ColorTransform 1>>]），按 PDF 语法切，不按空白切。"""
+    items = []
+    pos = 1
+    while source[pos] != "]":
+        start = _skip_spaces(source, pos)
+        pos = _pdf_object_end(source, start)
+        items.append(source[start:pos])
+    return tuple(items)
+
+
+def _pdf_object_end(source: str, pos: int) -> int:
+    """source[pos:] 起是一个 PDF 对象（pos 处不是空白）：字典、数组、字符串、十六进制串，或者名字、数字、关键字这样的
+    单个记号。返回它的末尾位置（不含）。字典里是成对的对象、数组里是一串对象，所以递归。源码残缺时下标越界（IndexError）。"""
+    char = source[pos]
+    if char == "<" and source.startswith("<<", pos):  # 字典
+        pos += 2
+        while not source.startswith(">>", pos):
+            pos = _pdf_object_end(source, _skip_spaces(source, pos))
+        return pos + 2
+    if char == "[":  # 数组
+        pos += 1
+        while source[pos] != "]":
+            pos = _pdf_object_end(source, _skip_spaces(source, pos))
+        return pos + 1
+    if char == "(":  # 字符串：反斜杠转义下一个字符；括号成对出现时不当作字符串的结尾
+        depth = 1
+        pos += 1
+        while depth:
+            char = source[pos]
+            pos += 1
+            if char == "\\":
+                pos += 1
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+        return pos
+    if char == "<":  # 十六进制串
+        return source.index(">", pos) + 1
+    end = pos + 1  # 名字、数字、关键字：到空白或结构符号为止
+    while end < len(source) and not source[end].isspace() and source[end] not in "[]<>()/":
+        end += 1
+    return end
+
+
+def _skip_spaces(source: str, pos: int) -> int:
+    while pos < len(source) and source[pos].isspace():
+        pos += 1
+    return pos
+
+
+def _decoded_pixels(sub, xref: int) -> tuple:
+    """图片现在的像素：(宽, 高, 分量数, 透明通道, 像素字节)。改写前后各取一份比，核对「画面不变」。
+
+    解码之前先按图片头算一下这次解出来有多大：超过 _UPLOAD_VERIFY_MAX_BYTES 就不解码——解出来也核对不了，白占内存。
+    解码之后再按实际的字节数核一遍（图片头报的是图片自己的分量数，调色板色的图解出来按基色算，会多）。读图片头、解码
+    这两步的任何异常都换成 ValueError（_UPLOAD_IMAGE_UNDECODABLE），原始异常挂在 __cause__ 上。
+
+    解码写成 pymupdf.Pixmap(sub, xref)：经模块属性调用，用例靠替换它做探针与故障注入。
+
+    像素字节取 .samples：它是一份拷贝，取完这份拷贝自己站着，不靠 Pixmap 对象活着。不取 samples_mv——那个视图跟着
+    Pixmap 对象走，函数一返回、对象被回收，视图就不能再读了（读它抛「operation forbidden on released memoryview object」；
+    拿它比大小小时不抛、只判不等）。内存：改写前取的那一份是拷贝，解码出来的图在函数返回时就回收了；改写后再取的
+    那一刻，旧拷贝、新解出来的图、新拷贝同时在——一张图的像素最多三份，比完剩两份。"""
+    try:
+        image = sub.extract_image(xref)  # 只读图片头（宽、高、分量数），不解码
+        size = image["width"] * image["height"] * image["colorspace"]
+    except Exception as exc:
+        raise ValueError(f"{_UPLOAD_IMAGE_UNDECODABLE}（对象号 {xref}）") from exc
+    if size > _UPLOAD_VERIFY_MAX_BYTES:
+        raise ValueError(f"{_UPLOAD_IMAGE_TOO_LARGE}（对象号 {xref}）")
+    try:
+        pixmap = pymupdf.Pixmap(sub, xref)
+        samples = pixmap.samples
+    except Exception as exc:
+        raise ValueError(f"{_UPLOAD_IMAGE_UNDECODABLE}（对象号 {xref}）") from exc
+    if len(samples) > _UPLOAD_VERIFY_MAX_BYTES:  # 解出来的实际字节数可能比图片头算出来的多（调色板色的图按基色解）
+        raise ValueError(f"{_UPLOAD_IMAGE_TOO_LARGE}（对象号 {xref}）")
+    return pixmap.width, pixmap.height, pixmap.n, pixmap.alpha, samples
 
 
 def _strip_invisible_annotation_info(sub) -> None:

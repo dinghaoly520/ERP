@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import contextlib
 import io
 import logging
@@ -7,6 +8,8 @@ import re
 import sys
 import time
 import unittest
+import zlib
+from collections import Counter
 from pathlib import Path
 from typing import get_args
 from unittest.mock import patch
@@ -1829,6 +1832,10 @@ REQUIRED_FIELD_VALUE = "REQUIRED-FIELD-VALUE-KEEP"
 HIDDEN_FIELD_RECT = pymupdf.Rect(430, 540, 580, 570)
 REQUIRED_FIELD_RECT = pymupdf.Rect(72, 500, 400, 530)
 FIELD_RECT = pymupdf.Rect(72, 560, 400, 590)  # 三页上各一个的兄弟字段（字段名 leaf1、leaf2、leaf3）在页上的位置
+# 第 1 页右下角那张带哨兵 JPEG（图片流里的附属信息也不该外发，见 UploadImageStreamTest）的位置。这一块没有别的注释：
+# 隐藏字段在 (430, 540)–(580, 570)，Acrobat 写法的那条便签在 (540, 742)–(560, 762)（PDF 坐标 [540 80 560 100]，左上原点），
+# 所以右边只到 530
+PAGE_IMAGE_RECT = pymupdf.Rect(430, 600, 530, 820)
 # 签名域两个，都在第 1 页：一个 /FT /Sig 写在字段自己身上、签名值 /V 是签名字典；一个 /FT /Sig 写在上级字段上
 # （自己没有 /FT）、签名值是一个流。签章图样在它们的外观流里（画着 SEAL-AP-KEEP）
 SIGNATURE_RECTS = (pymupdf.Rect(400, 200, 560, 260), pymupdf.Rect(400, 280, 560, 340))
@@ -2165,8 +2172,9 @@ def _add_raw_annotations(doc, page_xref: int, annots: str, highlight: int) -> No
 def annotated_pdf(text_layer_pages=()) -> bytes:
     """三页「什么都带」的源 PDF。第 1 页：一个带悬浮说明与脚本的表单字段、每种可见批注各一条（另带批注文字、批注人等）、
     两条便签、两个链接、一个页面附件、每种不带的类型各一条、一条隐藏的没有外观流的自由文本、三条隐藏的有外观流的
-    自由文本、一个隐藏的表单字段、两个签名域（其中一个的类型写在上级字段上）；第 2、3 页各有一个与它同组的兄弟
-    字段，第 2 页另有一个必填（字段标志值 2）、正常显示的字段；表单字典是间接对象，上面放齐了该带的与不该带的键。
+    自由文本、一个隐藏的表单字段、两个签名域（其中一个的类型写在上级字段上）、右下角一张带哨兵的 JPEG 图片（图片流里
+    的附属信息也不该外发）；第 2、3 页各有一个与它同组的兄弟字段，第 2 页另有一个必填（字段标志值 2）、正常显示的字段；
+    表单字典是间接对象，上面放齐了该带的与不该带的键。
     text_layer_pages（1-based）里的页写成长文字层（走快速路径，不进识别），其余页只有一行短标记。
     文档另带元数据与一个内嵌文件。"""
     doc = pymupdf.open()
@@ -2227,6 +2235,8 @@ def annotated_pdf(text_layer_pages=()) -> bytes:
     first.insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 64, 200, 76), "page": 1})
     first.add_file_annot(pymupdf.Point(300, 520), ATTACHMENT_BYTES, filename="SENTINEL-PAGE-ATTACHMENT.bin",
                          ufilename="SENTINEL-PAGE-ATTACHMENT.bin", desc="SENTINEL-PAGE-ATTACHMENT-DESCRIPTION")
+    with quiet_mupdf():  # 夹具的 ICC 段是假的，从字节加载这张图时 MuPDF 往标准输出报一行错、照常解码
+        first.insert_image(PAGE_IMAGE_RECT, stream=tagged_jpeg())
     page_xref = first.xref
     annots = doc.xref_get_key(page_xref, "Annots")[1]
 
@@ -2612,6 +2622,8 @@ IMAGE_LEAKS = {
     "image-trailing": b"SENTINEL-IMAGE-TRAILING",
 }
 IMAGE_KEEPS = {"image-jfif": b"JFIF\x00", "image-icc": b"ICC_PROFILE\x00\x01\x01ICC-KEEP"}
+# 图片流里不该外发的哨兵并入 UPLOAD_LEAKS：annotated_pdf 第 1 页带着一张带哨兵的 JPEG，test_main 的线上级用例按这张表查
+UPLOAD_LEAKS.update(IMAGE_LEAKS)
 
 
 def sample_image(mode="RGB", size=(72, 54)) -> Image.Image:
@@ -3790,6 +3802,615 @@ class UploadSubPdfTest(unittest.TestCase):
             self.assertEqual(object_sources(doc), before)
         finally:
             doc.close()
+
+
+# ── 上传用子 PDF 的图片流：夹具与辅助 ────────────────────────────────────────────
+
+# image_pdf 各页嵌图的位置：页面上方放得下的一块（与样图同为 4:3）；第 3、4 页的第二张放在它下面
+IMAGE_RECT = pymupdf.Rect(72, 72, 360, 288)
+IMAGE_RECT_BELOW = pymupdf.Rect(72, 320, 360, 536)
+
+
+def image_xrefs(doc) -> list:
+    """文档里每个 /Subtype /Image 流对象的对象号，升序。先判是不是流、再读 Subtype（同实现的扫描顺序；写成间接引用的解一层）。
+    只读对象，不加载页面。"""
+    xrefs = []
+    for xref in range(1, doc.xref_length()):
+        if not doc.xref_is_stream(xref):
+            continue
+        kind, subtype = doc.xref_get_key(xref, "Subtype")
+        if kind == "xref":  # 写成间接引用的解一层
+            subtype = doc.xref_object(int(subtype.split()[0]), compressed=True).strip()
+        if subtype == "/Image":
+            xrefs.append(xref)
+    return xrefs
+
+
+def inflate(data: bytes) -> bytes:
+    """Flate 解开：先按 zlib 头解，解不开按裸 deflate。"""
+    try:
+        return zlib.decompress(data)
+    except zlib.error:
+        return zlib.decompressobj(-15).decompress(data)
+
+
+def image_streams(pdf_bytes: bytes) -> list:
+    """文档里每个图片对象的编码字节，按对象号升序——JPEG、JPEG 2000 是它们自己的字节：图片编码是第一道的就是流的原始字节，
+    前面还套着一道 Flate 的先把 Flate 解掉（xref_get_key 读数组值，名字之间没有空格，按斜杠取各道）。"""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        streams = []
+        for xref in image_xrefs(doc):
+            raw = doc.xref_stream_raw(xref)
+            names = re.findall(r"/([^\s/\[\]()<>]+)", doc.xref_get_key(xref, "Filter")[1])
+            if names[:1] in (["FlateDecode"], ["Fl"]):
+                raw = inflate(raw)
+            streams.append(raw)
+        return streams
+    finally:
+        doc.close()
+
+
+def image_pixels(pdf_bytes: bytes) -> list:
+    """文档里每个图片对象经对象号解出来的像素：(宽, 高, 分量数, 像素字节)，按对象号升序。只读对象，不加载页面。
+    经对象号取像素 MuPDF 不往标准输出报错（从图片字节取会，见 decoded_by_mupdf）。"""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        return [(pixmap.width, pixmap.height, pixmap.n, pixmap.samples)
+                for pixmap in (pymupdf.Pixmap(doc, xref) for xref in image_xrefs(doc))]
+    finally:
+        doc.close()
+
+
+def image_stream_hits(pdf_bytes: bytes, needles: dict) -> list:
+    """逐条图片流的编码字节里找哨兵，返回命中的名字。"""
+    streams = image_streams(pdf_bytes)
+    return [name for name, needle in needles.items() if any(needle in stream for stream in streams)]
+
+
+def without_file_id(data: bytes) -> bytes:
+    """去掉尾部的文件标识 /ID [第一段 第二段]：MuPDF 每次保存都另生成一串（时间与随机数），两次保存的差别只在它。
+    每一段是一个十六进制串 <…> 或一个字面串 (…)，字面串里可能带反斜杠转义——两种写法都认。"""
+    element = rb"(?:<[0-9A-Fa-f\s]*>|\((?:\\.|[^\\()])*\))"
+    return re.sub(rb"/ID\s*\[\s*" + element + rb"\s*" + element + rb"\s*\]", b"/ID[]", data)
+
+
+@contextlib.contextmanager
+def pixmap_probe():
+    """把 pymupdf.Pixmap 换成「记下每次调用、照常构造」的子类，交出记调用的列表——数实现经模块属性解码了几次、解的是哪个
+    对象（每次调用记下传进去的参数）。
+
+    不用 patch.object(pymupdf, "Pixmap", wraps=pymupdf.Pixmap)：PyMuPDF 的 Pixmap.__init__ 解析参数时拿模块里的名字 Pixmap
+    做 isinstance，模块属性换成 MagicMock 之后，真的构造函数还没开始解码就先抛 TypeError。换成真子类，构造照常。
+    让构造失败的故障注入不在这里：那一处直接 patch.object(…, side_effect=…)，不落到真的构造函数上。"""
+    calls = []
+    real = pymupdf.Pixmap
+
+    class Spying(real):
+        def __init__(self, *args, **kwargs):
+            calls.append(args)
+            super().__init__(*args, **kwargs)
+
+    with patch.object(pymupdf, "Pixmap", Spying):
+        yield calls
+
+
+def image_pdf() -> bytes:
+    """四页、各嵌图的源 PDF。第 1 页：一张带哨兵的 JPEG（tagged_jpeg），裸 DCT；第 2 页：渐进式的带哨兵 JPEG，外面套一道 Flate
+    （/Filter 是数组 [/FlateDecode/DCTDecode]、/DecodeParms 是数组 [null << /ColorTransform 1 >>]）；第 3 页：一张干净的 JPEG
+    与一张 PNG（进 PDF 后是没有 /Filter 的原始采样）——两张都没有可去掉的；第 4 页：一张顶层带哨兵的 JP2（jp2_tagged），另有
+    一张嵌在 Form XObject 里的 CMYK 带哨兵 JPEG（内页 insert_image、外页 show_pdf_page：图片是文档里独立的 /Subtype /Image
+    对象，只是页面经 Form 引用它）。少见结构两张——渐进式的 JPEG、带容器的 JP2。"""
+    doc = pymupdf.open()
+    png = io.BytesIO()
+    sample_image().save(png, format="PNG")
+    inner = pymupdf.open()  # 外页第 4 页经 Form 引用的那一页
+    inner_page = inner.new_page(width=288, height=216)
+    with quiet_mupdf():  # 夹具的 ICC 段是假的，MuPDF 从字节加载这几张图时会往标准输出报一行错、照常解码
+        # 取出来的 Page 对象在下一次取页之后就失效（PyMuPDF 的既有行为）：每一页取出来随手用完
+        doc.new_page().insert_image(IMAGE_RECT, stream=tagged_jpeg())
+        doc.new_page().insert_image(IMAGE_RECT, stream=tagged_jpeg(progressive=True))
+        page = doc.new_page()
+        page.insert_image(IMAGE_RECT, stream=jpeg_of(sample_image()))
+        page.insert_image(IMAGE_RECT_BELOW, stream=png.getvalue())
+        page = doc.new_page()
+        page.insert_image(IMAGE_RECT, stream=jp2_tagged())
+        inner_page.insert_image(inner_page.rect, stream=tagged_jpeg(mode="CMYK"))
+        page.show_pdf_page(IMAGE_RECT_BELOW, inner, 0)
+    inner.close()
+    wrapped = doc[1].get_images(full=True)[0][0]  # 第 2 页那张改成 Flate 包装
+    doc.update_stream(wrapped, zlib.compress(doc.xref_stream_raw(wrapped)), compress=False)
+    doc.xref_set_key(wrapped, "Filter", "[/FlateDecode/DCTDecode]")
+    doc.xref_set_key(wrapped, "DecodeParms", "[null << /ColorTransform 1 >>]")
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def image_with(stream: bytes, filters: str, decode_parms=None) -> bytes:
+    """一页 PDF，放一张 tagged_jpeg()，然后把图片流的内容换成 stream、/Filter 写成 filters；decode_parms 给了才写 /DecodeParms。"""
+    doc = pymupdf.open()
+    with quiet_mupdf():
+        doc.new_page().insert_image(IMAGE_RECT, stream=tagged_jpeg())
+    xref = image_xrefs(doc)[0]
+    doc.update_stream(xref, stream, compress=False)
+    doc.xref_set_key(xref, "Filter", filters)
+    if decode_parms is not None:
+        doc.xref_set_key(xref, "DecodeParms", decode_parms)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def dangling_pdf() -> bytes:
+    """一页，放一张带哨兵的 JPEG；页面的 XObject 资源里另有一项 Dangling 指向一个空对象（号在、对象不在）。真实文档里常有
+    指向空对象的引用，insert_pdf 把它原样搬进子 PDF——扫对象号时读它的键会抛错，而它不是流、不带任何字节。"""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    with quiet_mupdf():
+        page.insert_image(IMAGE_RECT, stream=tagged_jpeg())
+    empty = doc.get_new_xref()
+    doc.update_object(empty, "null")
+    # 带间接对象的路径 xref_set_key 会抛「path to … has indirects」：先看 Resources、XObject 各自是内联的还是间接对象
+    holder = page.xref
+    kind, value = doc.xref_get_key(holder, "Resources")
+    if kind == "xref":
+        holder = int(value.split()[0])
+    kind, value = doc.xref_get_key(holder, "XObject")
+    if kind == "xref":  # XObject 字典自己是间接对象：设在它上面
+        holder, path = int(value.split()[0]), "Dangling"
+    else:
+        path = "XObject/Dangling"
+    doc.xref_set_key(holder, path, f"{empty} 0 R")
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+class UploadImageStreamTest(unittest.TestCase):
+    """build_upload_pdf 用在图片流上：上传用子 PDF 里每张 JPEG、JPEG 2000 图片流里的附属信息都去掉，画面不变；读不出、
+    核对不过就抛错。直接调它把各条路走全；端点实际收到什么，test_main 经整条 /ocr 另有线上级用例。"""
+
+    def build(self, source: bytes, *ranges) -> bytes:
+        doc = pymupdf.open(stream=source, filetype="pdf")
+        try:
+            return online_ocr.build_upload_pdf(doc, ranges)
+        finally:
+            doc.close()
+
+    @staticmethod
+    def build_from(doc, *ranges) -> bytes:
+        """在调用方给定的、还开着的源文档上构建。"""
+        return online_ocr.build_upload_pdf(doc, ranges)
+
+    @staticmethod
+    def open(data):
+        return pymupdf.open(stream=data, filetype="pdf")
+
+    @staticmethod
+    def the_image(doc, index: int) -> int:
+        """第 index 页上那张图的对象号——这一页只有一张图时用。"""
+        entries = doc[index].get_images(full=True)
+        assert len(entries) == 1, f"夹具：第 {index + 1} 页应当只有一张图，实际 {len(entries)} 张"
+        return entries[0][0]
+
+    def the_stream(self, data: bytes) -> bytes:
+        """一页一张图的 PDF 里那张图的编码字节。"""
+        streams = image_streams(data)
+        self.assertEqual(len(streams), 1)
+        return streams[0]
+
+    def decode_parms(self, data: bytes) -> tuple:
+        """一页一张图的 PDF 里那张图的 /DecodeParms：(种类, 去掉空白的源码)。MuPDF 给的字典源码里空格时有时无（实测：
+        数组里嵌着的读出来是 <</ColorTransform 1>>，改写后直接写在流上的读出来是 <</ColorTransform1>>），去掉空白再比。"""
+        with self.open(data) as doc:
+            kind, value = doc.xref_get_key(self.the_image(doc, 0), "DecodeParms")
+        return kind, re.sub(r"\s+", "", value)
+
+    @staticmethod
+    def page_streams(doc, index: int) -> list:
+        """第 index 页上各张图的编码字节，按页上资源字典的顺序（图片编码前面套着 Flate 的已解开）。"""
+        streams = []
+        for entry in doc[index].get_images(full=True):
+            raw = doc.xref_stream_raw(entry[0])
+            if re.search(r"/Fl(?:ateDecode)?(?:\b|/)", doc.xref_get_key(entry[0], "Filter")[1]):
+                raw = inflate(raw)
+            streams.append(raw)
+        return streams
+
+    def rewrapped(self, decode_parms: str) -> bytes:
+        """image_pdf 第 2 页那张（Flate 包装）的变体：/DecodeParms 换成 decode_parms。"""
+        doc = self.open(image_pdf())
+        xref = self.the_image(doc, 1)
+        doc.update_stream(xref, doc.xref_stream_raw(xref), compress=False)
+        doc.xref_set_key(xref, "Filter", "[/FlateDecode/DCTDecode]")
+        doc.xref_set_key(xref, "DecodeParms", decode_parms)
+        data = doc.tobytes()
+        doc.close()
+        return data
+
+    @contextlib.contextmanager
+    def raises_image_error(self, message: str):
+        """断言接下来抛的 ValueError：消息含 message，并以「（对象号 数字）」结尾——图片流处理各步的错都带对象号。
+        包装层不认识的那种消息后面还带着 /Filter 源码，不在这里。交出捕获到的异常，要看它的 __cause__ 时用。"""
+        with self.assertRaises(ValueError) as raised:
+            yield raised
+        self.assertIn(message, str(raised.exception))
+        self.assertRegex(str(raised.exception), r"（对象号 \d+）$")
+
+    # ── 改写了什么 ──────────────────────────────────────────────────────────────
+
+    def test_upload_images_carry_no_sentinels_keep_what_decoding_needs_and_their_pixels(self):
+        source = image_pdf()
+        # 布置自证：六个哨兵都在源文档的图片流里，解码显色要用的两个段也在
+        self.assertEqual(sorted(image_stream_hits(source, IMAGE_LEAKS)), sorted(IMAGE_LEAKS))
+        for name, needle in IMAGE_KEEPS.items():
+            self.assertIn(needle, b"".join(image_streams(source)), f"源里没有 {name}")
+
+        upload = self.build(source, (0, 3))
+
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [], "逐条图片流看编码字节：哨兵一个不在")
+        self.assertEqual(len(image_streams(upload)), 6, "六张图都在")
+        self.assertEqual(sorted(image_pixels(upload)), sorted(image_pixels(source)), "改写前后每张图的像素逐字节相同")
+        with self.open(upload) as doc:
+            self.assertEqual([len(self.page_streams(doc, index)) for index in range(4)], [1, 1, 2, 2], "六张图都在、各在原来的页上")
+            through_form = [entry for entry in doc[3].get_images(full=True) if entry[9] != 0]  # 末位是引用它的 Form 的对象号
+            self.assertEqual(len(through_form), 1)
+            tagged = [self.page_streams(doc, 0)[0], self.page_streams(doc, 1)[0], doc.xref_stream_raw(through_form[0][0])]
+        for stream in tagged:
+            self.assertIn(IMAGE_KEEPS["image-icc"], stream, "带哨兵的三张 JPEG：ICC 段要留下")
+        self.assertIn(IMAGE_KEEPS["image-jfif"], tagged[0], "第 1 页那张（RGB 基线）的 JFIF 段要留下")
+
+    def test_a_flate_wrapped_jpeg_becomes_plain_dct_with_its_own_decode_parms(self):
+        source = image_pdf()
+        with self.open(source) as doc:
+            xref = self.the_image(doc, 1)
+            self.assertEqual(doc.xref_get_key(xref, "Filter"), ("array", "[/FlateDecode/DCTDecode]"), "布置自证：源里套着 Flate")
+            self.assertEqual(doc.xref_get_key(xref, "DecodeParms"), ("array", "[null<</ColorTransform 1>>]"), "布置自证：两道编码各一项")
+
+        upload = self.build(source, (1, 1))
+
+        with self.open(upload) as doc:
+            self.assertEqual(len(doc[0].get_images(full=True)), 1, "这一页只有这一张")
+            self.assertEqual(doc.xref_get_key(self.the_image(doc, 0), "Filter"), ("name", "/DCTDecode"), "包装层去掉，只剩图片编码")
+        self.assertEqual(self.decode_parms(upload), ("dict", "<</ColorTransform1>>"), "只剩图片编码自己的那一项")
+        stream = self.the_stream(upload)
+        self.assertEqual([name for name, needle in IMAGE_LEAKS.items() if needle in stream], [])
+        self.assertTrue(stream.endswith(JPEG_EOI))
+        self.assertEqual(image_pixels(upload), image_pixels(source)[1:2], "像素不变")
+
+        # 数组的其它写法，写回去的都只剩图片编码自己的那一项：最后一项是 null 就不写；最后一项的字典里再嵌一层、
+        # 字符串里带着 >>（源码是 (a>>) 接字典的结尾 >>）、带着转义的括号也切得开
+        for written, expected in (("[null null]", ("null", "null")),
+                                  ("[null << /ColorTransform 1 /Note (a>>) >>]", ("dict", "<</ColorTransform1/Note(a>>)>>")),
+                                  ("[null << /ColorTransform 1 /Note (a\\)b>>) >>]", ("dict", "<</ColorTransform1/Note(a\\)b>>)>>")),
+                                  ("[null << /Predictor 12 /Decode << /K -1 >> /Columns 3 >>]", ("dict", "<</Predictor12/Decode<</K-1>>/Columns3>>"))):
+            with self.subTest(decode_parms=written):
+                self.assertEqual(self.decode_parms(self.build(self.rewrapped(written), (1, 1))), expected)
+
+    def test_a_flate_wrapping_without_a_zlib_header_is_inflated_too(self):
+        # 裸 deflate（没有 zlib 头）的 Flate 流不合规范，MuPDF 自己解不开（zlib error: incorrect header check）——这张图在
+        # MuPDF 看来解出来是一片 0。计划裁定这里认它：解开来剥离，上传件里换成不套包装层的 JPEG，这张图于是变得能解
+        deflater = zlib.compressobj(wbits=-15)
+        wrapped = deflater.compress(tagged_jpeg()) + deflater.flush()
+        with self.assertRaises(zlib.error):
+            zlib.decompress(wrapped)  # 布置自证：它没有 zlib 头
+        upload = self.build(image_with(wrapped, "[/FlateDecode/DCTDecode]"), (0, 0))
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
+        with self.open(upload) as doc:
+            self.assertEqual(doc.xref_get_key(self.the_image(doc, 0), "Filter"), ("name", "/DCTDecode"))
+            self.assertNotIn("DecodeParms", doc.xref_object(self.the_image(doc, 0), compressed=True),
+                             "套着 Flate 时没有 /DecodeParms：去掉包装层之后也不写")
+        self.assertEqual(image_pixels(upload), image_pixels(image_with(tagged_jpeg(), "/DCTDecode")), "解出来就是这张图")
+
+    def test_an_image_whose_bytes_would_not_change_is_left_alone(self):
+        # 纯函数给出的新字节与原来的相同：不写回、不计数、不核对。这里让它连「少见结构」都报，看的是「字节没变」这一个条件
+        plain = tagged_jpeg()
+        source = image_with(plain, "/DCTDecode")
+        with patch.object(online_ocr, "_strip_jpeg_metadata", return_value=(plain, True)) as strip, \
+                pixmap_probe() as decodes, self.assertNoLogs("online_ocr", level="INFO"):
+            upload = self.build(source, (0, 0))
+            with self.open(upload) as doc:
+                self.assertEqual(online_ocr._strip_image_stream_metadata(doc), 0, "不计数")
+                self.assertEqual(doc.xref_get_key(self.the_image(doc, 0), "Filter"), ("name", "/DCTDecode"))
+        self.assertEqual(strip.call_count, 2, "布置自证：两次构建里这张图都走到了纯函数")
+        self.assertEqual(decodes, [], "字节不会变：不核对")
+        self.assertEqual(self.the_stream(upload), plain, "流原样")
+
+    def test_decode_parms_that_cannot_be_matched_to_the_image_codec_raise(self):
+        # 图片编码前面还有一道 Flate 时，/DecodeParms 得是数组才对得上哪一项是图片编码的：配一个字典、一个别的值，或者数组
+        # 的最后一项不是字典也不是 null（整数、间接引用）——都对不上，不猜
+        for written in ("<< /ColorTransform 1 >>", "42", "[null 42]", "[null 7 0 R]"):
+            with self.subTest(decode_parms=written):
+                with self.raises_image_error(online_ocr._UPLOAD_IMAGE_UNREADABLE):
+                    self.build(self.rewrapped(written), (1, 1))
+
+    def test_clean_and_non_jpeg_images_are_left_byte_identical(self):
+        source = image_pdf()
+
+        def page_three(data):
+            """第 3 页两张图各自的 (/Filter 的种类与源码, 编码字节)，按字节排序——页上资源字典的次序不拿来比。"""
+            with self.open(data) as doc:
+                return sorted(((doc.xref_get_key(entry[0], "Filter"), doc.xref_stream_raw(entry[0]))
+                               for entry in doc[2].get_images(full=True)), key=lambda item: item[1])
+
+        before = page_three(source)
+        self.assertEqual(sorted(kind for (kind, _), _ in before), ["name", "null"], "布置自证：一张 JPEG、一张没有 /Filter 的原始采样")
+        self.assertIn(IMAGE_KEEPS["image-jfif"], before[1][1], "布置自证：那张 JPEG 是干净的（没有可去掉的）")
+        self.assertEqual(page_three(self.build(source, (0, 3))), before, "编码字节与 /Filter 一个字节不变")
+
+    def test_an_image_inside_a_form_xobject_is_treated_too(self):
+        source = image_pdf()
+        with self.open(source) as doc:
+            through_form = [entry for entry in doc[3].get_images(full=True) if entry[9] != 0]
+            self.assertEqual(len(through_form), 1, "布置自证：第 4 页有一张图是经 Form 引用的")
+            self.assertIn(IMAGE_LEAKS["image-exif"], doc.xref_stream_raw(through_form[0][0]), "布置自证：它带着哨兵")
+
+        upload = self.build(source, (0, 3))
+
+        with self.open(upload) as doc:
+            cmyk = [xref for xref in image_xrefs(doc) if pymupdf.Pixmap(doc, xref).n == 4]
+            self.assertEqual(len(cmyk), 1, "分量数 4（CMYK）的只有 Form 里那张")
+            self.assertIn(cmyk[0], [entry[0] for entry in doc[3].get_images(full=True)], "上传件里页面仍引用着这张图")
+            stream = doc.xref_stream_raw(cmyk[0])
+        self.assertEqual([name for name, needle in IMAGE_LEAKS.items() if needle in stream], [])
+        self.assertTrue(stream.endswith(JPEG_EOI))
+        self.assertIn(b"Adobe", stream, "CMYK 的 Adobe 段要留下")
+
+    def test_one_log_line_counts_what_was_rewritten(self):
+        source = image_pdf()
+        with self.assertLogs("online_ocr", level="INFO") as logs:
+            upload = self.build(source, (0, 3))
+        self.assertEqual(len(logs.output), 1, "一次构建只打一行")
+        self.assertIn("[online-ocr] upload images stripped jpeg=3 jp2=1 verified=2", logs.output[0])
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [], "日志说的四张：带哨兵的都不在了")
+        with self.open(source) as doc:
+            self.assertEqual(online_ocr._strip_image_stream_metadata(doc), 4, "返回改写了几张")
+        with self.assertNoLogs("online_ocr", level="INFO"):
+            self.build(source, (2, 2))  # 第 3 页两张图都没有可改写的
+
+    # ── 常见结构不核对，少见结构核对像素 ──────────────────────────────────────────
+
+    def test_common_rewrites_are_not_decoded_and_uncommon_ones_are_verified(self):
+        # 少见结构两张（渐进式的 JPEG、带容器的 JP2）：各在改写前后解一次，共 4 次；常见结构的四张改写后不解码
+        source = image_pdf()
+        with pixmap_probe() as decodes:
+            upload = self.build(source, (0, 3))
+        self.assertEqual(sorted(Counter(xref for _, xref in decodes).values()), [2, 2], "两张各解两次")
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [], "常见结构的那几张也改写了")
+        with pixmap_probe() as decodes:
+            self.build(source, (0, 0), (2, 2))  # 第 1、3 页：只有常见结构
+        self.assertEqual(decodes, [], "常见结构的不解码")
+
+    def test_an_image_whose_pixels_change_is_never_uploaded(self):
+        other = jpeg_of(sample_image().transpose(Image.FLIP_LEFT_RIGHT))  # 同尺寸、画面左右翻转
+        with patch.object(online_ocr, "_strip_jpeg_metadata", return_value=(other, True)):
+            with self.raises_image_error(online_ocr._UPLOAD_IMAGE_CHANGED):
+                self.build(image_pdf(), (0, 0))
+
+    def test_an_image_that_cannot_be_decoded_for_verification_raises(self):
+        # 取像素的两步各自出错：读图片头（解码之前按它判大小）、真正解码
+        for label, target in (("读图片头", patch.object(pymupdf.Document, "extract_image", side_effect=RuntimeError("读不出图片头"))),
+                              ("解码", patch.object(pymupdf, "Pixmap", side_effect=RuntimeError("解不了")))):
+            with self.subTest(label), target:
+                with self.raises_image_error(online_ocr._UPLOAD_IMAGE_UNDECODABLE) as raised:
+                    self.build(image_pdf(), (1, 1))  # 渐进式：少见结构，要核对
+            self.assertIsInstance(raised.exception.__cause__, RuntimeError, "原始异常挂在 __cause__ 上")
+
+    def test_an_image_too_large_to_verify_raises(self):
+        self.assertEqual(online_ocr._UPLOAD_VERIFY_MAX_BYTES, 1 << 30, "上限是 1 GiB")
+        with patch.object(online_ocr, "_UPLOAD_VERIFY_MAX_BYTES", 16), pixmap_probe() as decodes:
+            with self.raises_image_error(online_ocr._UPLOAD_IMAGE_TOO_LARGE):
+                self.build(image_pdf(), (1, 1))  # 渐进式：少见结构，要核对；72×54×3 字节的像素，早就超了
+            self.assertEqual(decodes, [], "上限在解码之前判：超限的图不解码就抛")
+            upload = self.build(image_pdf(), (0, 0))  # 常见结构不核对，也就不受上限约束
+            self.assertEqual(decodes, [])
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
+
+    def test_an_image_bigger_than_its_header_said_is_still_caught_after_decoding(self):
+        # 解码之前那道上限按图片头算（宽 × 高 × 分量数）。图片头报的分量数比解出来的少（调色板色的图按基色解）：解码之前
+        # 放过去了，解码之后按实际的字节数再判一次。这里把图片头换成「2 × 2 × 1」——4 字节，没超 16 字节的上限
+        with patch.object(online_ocr, "_UPLOAD_VERIFY_MAX_BYTES", 16), \
+                patch.object(pymupdf.Document, "extract_image", return_value={"width": 2, "height": 2, "colorspace": 1}) as header:
+            with self.raises_image_error(online_ocr._UPLOAD_IMAGE_TOO_LARGE):
+                self.build(image_pdf(), (1, 1))  # 渐进式：少见结构，要核对；实际解出来 72×54×3 字节
+        self.assertEqual(header.call_count, 1, "布置自证：走过了解码之前那道上限")
+
+    def test_a_truncated_image_is_rewritten_and_verified(self):
+        tagged = tagged_jpeg()
+        end = tagged.index(IMAGE_LEAKS["image-trailing"]) - len(JPEG_EOI)  # EOI 的起点：从这里起是 EOI 与尾巴
+        self.assertTrue(tagged[end:].startswith(JPEG_EOI), "夹具：尾巴紧接在 EOI 之后")
+        base = jpeg_of(sample_image())
+        self.assertTrue(base.endswith(JPEG_EOI), "夹具：Pillow 存出来的 JPEG 以 EOI 结尾")
+        source = image_with(tagged[:end], "/DCTDecode")
+
+        with pixmap_probe() as decodes:
+            upload = self.build(source, (0, 0))
+
+        # 留下的是 SOI、ICC 段、扫描数据直到最后一个字节——没有 EOI；带哨兵的段、EOI 之后的尾巴都不在
+        self.assertEqual(self.the_stream(upload), JPEG_SOI + jpeg_segment(JPEG_APP2, IMAGE_KEEPS["image-icc"]) + base[2:-len(JPEG_EOI)])
+        self.assertEqual(len(decodes), 2, "没有 EOI 是少见结构：改写前后各解一次")
+
+    # ── 包装层与读不出来 ────────────────────────────────────────────────────────
+
+    def test_an_unsupported_wrapper_raises(self):
+        # 图片编码前面不是「没有」也不是「只有一道 Flate」：ASCII85、两道 Flate；图片编码不是最后一道
+        plain = tagged_jpeg()
+        for label, source, named in (
+                ("ASCII85", image_with(base64.a85encode(plain, adobe=True), "[/ASCII85Decode/DCTDecode]"), "ASCII85Decode"),
+                ("两道 Flate", image_with(zlib.compress(zlib.compress(plain)), "[/FlateDecode/FlateDecode/DCTDecode]"), "FlateDecode"),
+                ("图片编码不是最后一道", image_with(zlib.compress(plain), "[/DCTDecode/FlateDecode]"), "/DCTDecode/FlateDecode")):
+            with self.subTest(label):
+                with self.assertRaises(ValueError) as raised:
+                    self.build(source, (0, 0))
+                self.assertIn(online_ocr._UPLOAD_IMAGE_WRAPPER_UNSUPPORTED, str(raised.exception))
+                self.assertRegex(str(raised.exception), r"（对象号 \d+，/Filter .*）$", "消息带对象号与原来的 /Filter 源码")
+                self.assertIn(named, str(raised.exception))
+
+    def test_an_image_stream_that_cannot_be_read_raises(self):
+        # 流不以 SOI 开头（JPEG）、不以签名盒子或裸码流开头（JPEG 2000）：不知道该删什么，不当作「没问题」。
+        # 两个纯函数抛的错原样上抛，后面带上对象号
+        for label, source, message in (("JPEG", image_with(b"\x00\x01" + JPEG_EOI, "/DCTDecode"), online_ocr._UPLOAD_JPEG_UNREADABLE),
+                                       ("JPEG 2000", image_with(b"\x00\x01\x02", "/JPXDecode"), online_ocr._UPLOAD_JP2_UNREADABLE)):
+            with self.subTest(label):
+                with self.raises_image_error(message):
+                    self.build(source, (0, 0))
+
+    def test_abbreviated_filter_names_are_recognised(self):
+        # PDF 允许缩写：/DCT 是 DCTDecode、/Fl 是 FlateDecode
+        upload = self.build(image_with(tagged_jpeg(), "/DCT"), (0, 0))
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
+        upload = self.build(image_with(zlib.compress(tagged_jpeg()), "[/Fl/DCT]", "[null << /ColorTransform 1 >>]"), (0, 0))
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
+        self.assertEqual(self.decode_parms(upload), ("dict", "<</ColorTransform1>>"))
+
+    def test_subtype_filter_and_decode_parms_written_as_indirect_objects_are_read_through_them(self):
+        # PDF 里这几个键可以不写在流上、写在别的对象里：各跟过去读一层。第 1 页那张的 /Subtype 与 /Filter（一个名字），
+        # 第 2 页那张的 /Filter（一个数组）与 /DecodeParms（一个数组）
+        doc = self.open(image_pdf())
+        try:
+            plain, wrapped = self.the_image(doc, 0), self.the_image(doc, 1)
+            for xref, key, source in ((plain, "Subtype", "/Image"), (plain, "Filter", "/DCTDecode"),
+                                      (wrapped, "Filter", "[/FlateDecode/DCTDecode]"),
+                                      (wrapped, "DecodeParms", "[null << /ColorTransform 1 >>]")):
+                holder = doc.get_new_xref()
+                doc.update_object(holder, source)
+                doc.xref_set_key(xref, key, f"{holder} 0 R")
+            upload = self.build_from(doc, (0, 1))
+        finally:
+            doc.close()
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
+        self.assertEqual(len(image_streams(upload)), 2)
+        for index in (0, 1):
+            with self.open(upload) as uploaded:
+                self.assertEqual(uploaded.xref_get_key(self.the_image(uploaded, index), "Filter"), ("name", "/DCTDecode"), f"第 {index + 1} 页")
+        self.assertEqual(image_pixels(upload), image_pixels(image_pdf())[:2], "像素不变")
+
+    def test_an_image_whose_filter_cannot_be_read_raises(self):
+        # /Filter 读不出名字或数组：写成字符串；写成间接引用、所指是个字典；所指的对象号登记了却从未定义
+        for label in ("字符串", "所指是个字典", "所指从未定义"):
+            with self.subTest(label):
+                doc = self.open(image_pdf())
+                xref = self.the_image(doc, 0)
+                if label == "字符串":
+                    doc.xref_set_key(xref, "Filter", "(DCTDecode)")
+                else:
+                    holder = doc.get_new_xref()
+                    if label == "所指是个字典":
+                        doc.update_object(holder, "<< /Filter /DCTDecode >>")
+                    doc.xref_set_key(xref, "Filter", f"{holder} 0 R")
+                try:
+                    # 「所指从未定义」那一例：MuPDF 碰到未定义的对象号会往标准输出报一行 cannot find object in xref
+                    with quiet_mupdf(), self.raises_image_error(online_ocr._UPLOAD_IMAGE_UNREADABLE):
+                        self.build_from(doc, (0, 0))
+                finally:
+                    doc.close()
+
+    def test_a_jpeg_coded_stream_that_is_not_recognised_as_an_image_raises(self):
+        # 一条流是 JPEG 编码，却认不出是图片：/Subtype 写成间接引用、所指的对象号登记了却从未定义（搬进子 PDF 之后这个键
+        # 还在、读不出来；存盘再读就没了）；或者根本没有 /Subtype。两种情形 MuPDF 都不把它当图片，字节原样搬进子 PDF——
+        # 不当作「不是图片」放过去，抛错
+        for label in ("所指从未定义", "没有 /Subtype"):
+            with self.subTest(label):
+                doc = self.open(image_pdf())
+                xref = self.the_image(doc, 0)
+                if label == "所指从未定义":
+                    doc.xref_set_key(xref, "Subtype", f"{doc.get_new_xref()} 0 R")
+                else:
+                    doc.xref_set_key(xref, "Subtype", "null")
+                with quiet_mupdf():  # MuPDF 碰到未定义的对象号会往标准输出报一行 cannot find object in xref
+                    try:
+                        with self.raises_image_error(online_ocr._UPLOAD_STREAM_KIND_UNREADABLE):
+                            self.build_from(doc, (0, 0))
+                    finally:
+                        doc.close()
+
+    def test_decode_parms_stay_as_they_were_when_no_wrapper_is_removed(self):
+        # 流里本来就只有图片编码一道（没有包装层要去）：改写只换流的字节，/Filter 的写法与 /DecodeParms 原样。/DecodeParms 是
+        # 有用的——/ColorTransform 0 让 MuPDF 不做 YCbCr 转 RGB；而 MuPDF 只在 /Filter 是名字时才理它，写成单元素的数组就
+        # 不理。所以单元素的数组也得照数组写回：收成名字，同一份 /DecodeParms 就从「不理」变成「理」，画面跟着变——这是常见
+        # 结构，不核对像素，错了会直接发出去
+        for label, filters, written in (("名字", "/DCTDecode", "<< /ColorTransform 0 >>"),
+                                        ("名字，没有 /DecodeParms", "/DCTDecode", None),
+                                        ("单元素的数组", "[/DCTDecode]", "<< /ColorTransform 0 >>"),
+                                        ("单元素的数组，/DecodeParms 也是数组", "[/DCTDecode]", "[<< /ColorTransform 0 >>]")):
+            with self.subTest(label):
+                source = image_with(tagged_jpeg(), filters, written)
+                upload = self.build(source, (0, 0))
+                self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
+                with self.open(source) as before, self.open(upload) as after:
+                    for key in ("Filter", "DecodeParms"):
+                        self.assertEqual(after.xref_get_key(self.the_image(after, 0), key),
+                                         before.xref_get_key(self.the_image(before, 0), key), f"{key} 原样")
+                    # 原来没有 /DecodeParms 就不写——不多出一个 /DecodeParms null
+                    self.assertEqual("DecodeParms" in after.xref_object(self.the_image(after, 0), compressed=True),
+                                     "DecodeParms" in before.xref_object(self.the_image(before, 0), compressed=True))
+                self.assertEqual(image_pixels(upload), image_pixels(source), "像素不变")
+
+    def test_a_flate_wrapped_baseline_jpeg_keeps_its_own_decode_parms(self):
+        # 套着 Flate 的常见结构（基线 JPEG）：去掉包装层后 /DecodeParms 收成图片编码自己的那一项，解码照旧。拿 /ColorTransform 0
+        # 试——这一项丢了或张冠李戴，MuPDF 做 YCbCr 转 RGB 与否就变了，像素跟着变；常见结构不核对像素，错了会直接发出去。
+        # 哪一项是图片编码的按位置数（MuPDF 就这么配）：数组项数与编码道数对不上的畸形写法，短了就是没有、长了多出来的不看
+        for written, expected in (("[null << /ColorTransform 0 >>]", ("dict", "<</ColorTransform0>>")),
+                                  ("[null null]", ("null", "null")),
+                                  ("[<< /ColorTransform 0 >>]", ("null", "null")),
+                                  ("[null << /ColorTransform 0 >> null]", ("dict", "<</ColorTransform0>>"))):
+            with self.subTest(decode_parms=written):
+                source = image_with(zlib.compress(tagged_jpeg()), "[/FlateDecode/DCTDecode]", written)
+                upload = self.build(source, (0, 0))
+                self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
+                self.assertEqual(self.decode_parms(upload), expected)
+                self.assertEqual(image_pixels(upload), image_pixels(source), "像素不变")
+
+    def test_a_dangling_object_copied_from_the_source_does_not_stop_the_upload(self):
+        holes = []
+        original_save = online_ocr._save_for_upload
+
+        def spying_save(sub):
+            for xref in range(1, sub.xref_length()):
+                if not sub.xref_is_stream(xref):
+                    try:
+                        sub.xref_get_key(xref, "Subtype")
+                    except Exception:
+                        holes.append(xref)
+            return original_save(sub)
+
+        with patch.object(online_ocr, "_save_for_upload", spying_save), quiet_mupdf():
+            # 子 PDF 里留着空号，带回收的保存碰到它会往标准输出报一行 cannot find object in xref（PyMuPDF 的既有行为）
+            upload = self.build(dangling_pdf(), (0, 0))
+        self.assertTrue(holes, "布置自证：子 PDF 里有「号在、对象不在」的空号")
+        self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [])
+        self.assertEqual(len(image_streams(upload)), 1)
+
+    # ── 源文档不被改动 ──────────────────────────────────────────────────────────
+
+    def test_the_source_document_is_left_as_it_was_including_image_streams(self):
+        doc = self.open(image_pdf())
+        try:
+            sources = object_sources(doc)
+            streams = {xref: doc.xref_stream_raw(xref) for xref in image_xrefs(doc)}
+            self.assertEqual(len(streams), 6, "布置自证：源文档里有六张图")
+            first = self.build_from(doc, (0, 3))
+            second = self.build_from(doc, (0, 3))
+            self.assertEqual(object_sources(doc), sources, "调用前后逐对象一致")
+            self.assertEqual({xref: doc.xref_stream_raw(xref) for xref in image_xrefs(doc)}, streams, "图片流的原始字节不变")
+            self.assertEqual(without_file_id(second), without_file_id(first), "两次构建的结果除文件标识外逐字节相同")
+        finally:
+            doc.close()
+
+    # ── 线上级用例用的夹具 ──────────────────────────────────────────────────────
+
+    def test_the_image_in_annotated_pdf_is_not_covered_by_any_annotation(self):
+        # 布置自证：annotated_pdf 第 1 页右下角放图的那块地方没有别的注释——图在源页面上是完整看得见的
+        with self.open(annotated_pdf()) as doc:
+            page = doc[0]
+            covering = [("Widget", widget.rect) for widget in page.widgets() if widget.rect.intersects(PAGE_IMAGE_RECT)]
+            covering += [(annot.type[1], annot.rect) for annot in page.annots() if annot.rect.intersects(PAGE_IMAGE_RECT)]
+            self.assertEqual(covering, [])
+            images = page.get_images(full=True)
+            self.assertEqual(len(images), 1, "第 1 页有这一张图")
+            self.assertIn(IMAGE_KEEPS["image-jfif"], doc.xref_stream_raw(images[0][0]), "夹具：它是一张带 JFIF 段的 JPEG")
+
 
 if __name__ == "__main__":
     unittest.main()
