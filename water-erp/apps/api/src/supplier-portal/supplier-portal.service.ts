@@ -886,7 +886,7 @@ export class SupplierPortalService {
       // PoP 必备（真证书轨——堵声明式绑定漏洞）
       await this.verifyCertPop(supplierId, publicKey!, input.popNonce, input.popSignature, true);
     } else {
-      // ── mock 轨：声明式（存量行为，供应商 「证书与U盾」页现状） ──
+      // ── mock 轨：声明式（存量行为，供应商「证书与U盾」页现状） ──
       if (!certSn || !certDn || !publicKey) {
         throw new BadRequestException({ error: '请填写完整证书信息', code: 'MISSING_FIELDS' });
       }

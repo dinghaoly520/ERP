@@ -82,7 +82,7 @@ test('已绑定：就绪，身份、绑定、指纹、平台加密证书原样�
 });
 
 test('已绑定就绪与否只看绑定：不再读「可投递方式」那个字段', () => {
-  const { allowedEnvelopeVersions: _dropped, ...withoutField } = BOUND;
+  const withoutField = Object.fromEntries(Object.entries(BOUND).filter(([key]) => key !== 'allowedEnvelopeVersions'));
   assert.equal(judge(withoutField).kind, 'ready');
   assert.equal(judge({ ...BOUND, allowedEnvelopeVersions: ['dual-v2'] }).kind, 'ready');
   assert.equal(judge({ ...BOUND, allowedEnvelopeVersions: 'dual-v3' }).kind, 'ready');
@@ -181,6 +181,23 @@ test('签名证书指纹：有才给，缺了或不是字符串给 null', () => 
   assert.equal(getSigningCertFingerprint(null), null);
 });
 
+/** 「自己判 provider / kind」的旧写法——肯定、否定两种写法都算 */
+const OWN_PROVIDER_CHECK = /provider\s*[!=]==\s*["']scca["']/;
+const OWN_KIND_CHECK = /\.kind\s*[!=]==\s*["']ca["']/;
+
+test('「不再自己判」的两条正则：肯定、否定两种写法都拦，正常取值不误伤', () => {
+  // 评审发现：原正则只拦了否定写法，绑定向导旧代码里的「kind === 'ca'」能通过
+  const oldWizardLine = "if (caps?.provider === 'scca' && caps?.activeBinding?.kind === 'ca') {";
+  assert.match(oldWizardLine, OWN_PROVIDER_CHECK);
+  assert.match(oldWizardLine, OWN_KIND_CHECK);
+  assert.match("if (binding.kind !== 'ca') return;", OWN_KIND_CHECK);
+  assert.match("if (caps?.provider !== 'scca') return;", OWN_PROVIDER_CHECK);
+  for (const fine of ['const binding = getActiveCaBinding(caps);', 'const single = rows.length === 1;']) {
+    assert.doesNotMatch(fine, OWN_PROVIDER_CHECK);
+    assert.doesNotMatch(fine, OWN_KIND_CHECK);
+  }
+});
+
 test('绑定向导、U盾页、补传卡都从这个模块取判据，不再各自读字段；提交页经判定函数用同一个判据', () => {
   const uses: Array<[string, number]> = [
     ['../../components/ca-binding-wizard.tsx', 1],
@@ -191,8 +208,8 @@ test('绑定向导、U盾页、补传卡都从这个模块取判据，不再各�
     const code = stripComments(read(file));
     assert.equal(count(code, 'getActiveCaBinding('), n, `${file} 用共用判据 ${n} 处`);
     // 旧写法：各页面自己拼「provider 是 scca 且 kind 是 ca」/「kind 是 ca 且指纹是字符串」
-    assert.doesNotMatch(code, /provider\s*===?\s*["']scca["']/, `${file} 不再自己判 provider`);
-    assert.doesNotMatch(code, /\.kind\s*!==?\s*["']ca["']/, `${file} 不再自己判 kind`);
+    assert.doesNotMatch(code, OWN_PROVIDER_CHECK, `${file} 不再自己判 provider`);
+    assert.doesNotMatch(code, OWN_KIND_CHECK, `${file} 不再自己判 kind`);
   }
   const page = stripComments(read('../../app/(main)/bids/[id]/submit/page.tsx'));
   assert.equal(count(page, 'judgeSubmitReadiness('), 1, '提交页只有一处判定');
@@ -255,6 +272,15 @@ test('提交页：提示条的标题、正文、按钮都取自判定结果，�
 test('提交页：U盾环境查询仍是共用加载段的最后一步（接口返回后不再自动丢掉判定结果）', () => {
   assert.equal(count(submitPage, 'await loadSccaContext();'), 1);
   assert.equal(count(submitPage, 'submitBlockFor('), 1, '判定结果转成提示，只在这一处');
+});
+
+test('提交页：重新检查证书环境时，上一次的结论（就绪的四样东西、提示条）先一并清掉，不会新旧并存', () => {
+  const start = submitPage.indexOf('async function loadSccaContext() {');
+  assert.ok(start >= 0, '页面有这个函数');
+  // 只看函数开头：两次清空必须出现在任何接口调用之前
+  const head = submitPage.slice(start, submitPage.indexOf('await Promise.all', start));
+  assert.ok(head.includes('setSccaCtx(null);'), '先清掉上一次的就绪结果');
+  assert.ok(head.includes('setSccaReason(null);'), '先清掉上一次的提示');
 });
 
 test('提交页：「不能投标」的标题说出原因（截止已过／不在投标阶段）', () => {

@@ -268,6 +268,7 @@ function BidSubmitInner() {
   /** 投递要用的证书环境：有没有绑定 CA 证书、能不能取到供应商身份和平台加密证书（判定见 lib/submit-readiness）。
    *  三样并行读；平台加密证书那一次读取静默——取不到时原因由页面自己的提示说，不另外弹接口原话 */
   async function loadSccaContext() {
+    setSccaCtx(null);
     setSccaReason(null);
     try {
       const [caps, status, adminCert] = await Promise.all([
