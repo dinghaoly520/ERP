@@ -22,6 +22,7 @@ import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { InvitationDocxPreview } from "@/components/invitation-docx-preview";
 import { BidIntentDialog } from "@/components/bid-intent-dialog";
 import { intentGateBlocks } from "@/components/submitted-bid-summary";
+import { ProjectNotFound, PROJECT_LIST_HREF } from "@/components/project-not-found";
 import { SpButton, SpInput, SpDialog, LoadingBlock } from "@/components/ui";
 import { HelpTip } from "@/components/help-tip";
 import { ServerClock } from "@/components/server-clock";
@@ -318,6 +319,8 @@ function BidDetailInner() {
       ]);
       setProject(p);
       setProfile(prof);
+      // 读不到项目、接口没报错（项目编号不存在）：出空态。此前接着读 p.stage 抛错，页面说成「网络或服务异常」
+      if (!p) return;
       // 已完结项目（2026-10-23）：不再请求采购文件——下载截止闸对归档/流标项目必然 400，
       // 每次进详情弹「采购文件下载时间已截止」报错不合适；卡内改为终态说明。
       // SUP-P3-08 的失败保留语义继续服务进行中项目（截止/临时过期仍即时反馈）。
@@ -1011,7 +1014,7 @@ function BidDetailInner() {
                 </div>
               }
             </>
-          ) : null}
+          ) : <ProjectNotFound onGoToList={() => router.push(PROJECT_LIST_HREF)} />}
         </>
       )}
 

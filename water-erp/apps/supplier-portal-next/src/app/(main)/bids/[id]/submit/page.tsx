@@ -21,6 +21,7 @@ import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { SpPageHero } from "@/components/sp-page-hero";
 import { SubmittedBidSummary, intentGateBlocks, isSealedSubmission } from "@/components/submitted-bid-summary";
 import type { SubmittedBidRecord } from "@/components/submitted-bid-summary";
+import { ProjectNotFound, PROJECT_LIST_HREF } from "@/components/project-not-found";
 import { SpButton, SpInput, SpDialog, SpProgress, LoadingBlock } from "@/components/ui";
 import { serverNowMs, syncServerClock, formatBidPrice } from "@water-erp/shared";
 import * as scca from "@/utils/scca-ukey";
@@ -360,6 +361,8 @@ function BidSubmitInner() {
         if (cancelled) return;
         setProject(p);
         setProfile(prof);
+        // 读不到项目、接口没报错（项目编号不存在）：出空态，后面的读取与各道闸都不用走
+        if (!p) return;
         await loadSubmissionWithGates(p, () => cancelled);
       } catch {
         if (!cancelled) setError(true);
@@ -399,6 +402,7 @@ function BidSubmitInner() {
       if (stale()) return;
       setProject(p);
       setProfile(prof);
+      if (!p) return;
       await loadSubmissionWithGates(p, stale);
     } catch {
       if (!stale()) setError(true);
@@ -883,7 +887,7 @@ function BidSubmitInner() {
                 )}
               </div>
             </>
-          ) : null}
+          ) : <ProjectNotFound onGoToList={() => router.push(PROJECT_LIST_HREF)} />}
         </>
       )}
 

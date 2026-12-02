@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { CaOpeningDecryptCard } from "@/components/ca-opening-decrypt-card";
 import { CaOpeningConfirmButton } from "@/components/ca-opening-confirm-button";
 import { CaBidReuploadCard } from "@/components/ca-bid-reupload-card";
+import { ProjectNotFound, PROJECT_LIST_HREF } from "@/components/project-not-found";
 import { toast } from "sonner";
 import dayjs from "dayjs";
 import { Check, CloudOff, Clock, Lock, MessageSquareOff, TriangleAlert, User, Wifi } from "lucide-react";
@@ -55,6 +56,7 @@ const DECRYPT_STATUS_LABEL: Record<string, string> = {
 export default function OpeningHallPage() {
   const params = useParams<{ projectId: string }>();
   const projectId = params.projectId;
+  const router = useRouter();
   // U3：ChatPanel 的 userId 取登录用户 User.id（消息 senderId = actor.userId，非 Supplier.id）
   const auth = useAuth();
 
@@ -70,6 +72,9 @@ export default function OpeningHallPage() {
   const [supplierName, setSupplierName] = useState("");
   const [loadError, setLoadError] = useState(false);
   const [loadErrorMsg, setLoadErrorMsg] = useState("");
+  // 读过了、确实没有项目（项目编号不存在，接口回 200 不带数据）：出空态。
+  // 首屏项目本来就是空的，不能只看「项目为空」——那会先闪一下空态
+  const [projectMissing, setProjectMissing] = useState(false);
   const [profileError, setProfileError] = useState(false);
   const [bootstrapping, setBootstrapping] = useState(false);
   // 异议弹窗（ElMessageBox.prompt 的样式化等价）：textarea + 必填校验
@@ -162,6 +167,7 @@ export default function OpeningHallPage() {
         supplierApi.getOpeningRecords(projectId).catch(() => null),
       ]);
       setProject(p);
+      setProjectMissing(!p);
       setRecords(list?.records ?? []);
       setFieldConfig(list?.fieldConfig?.fields ?? null);
       setLoadError(false);
@@ -298,6 +304,17 @@ export default function OpeningHallPage() {
               重试
             </SpButton>
           </EmptyState>
+        </div>
+      </div>
+    );
+  }
+
+  // 读不到项目、接口又没报错（项目编号不存在）：空态。此前停在「加载中…」，大厅是空壳
+  if (projectMissing) {
+    return (
+      <div className="hall">
+        <div className="hall-error">
+          <ProjectNotFound onGoToList={() => router.push(PROJECT_LIST_HREF)} />
         </div>
       </div>
     );
