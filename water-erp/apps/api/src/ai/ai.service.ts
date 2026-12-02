@@ -510,6 +510,13 @@ export class AiService {
           if (context.forceNewRsvpToken && existing.status === 'PENDING') {
             const newToken = randomBytes(6).toString('base64url').slice(0, 10);
             rsvpTokens[sid] = `${base}/rsvp?t=${newToken}`;
+            // 换发即作废旧链接（2026-12-02 补）：旧 token 的站内通知若不消音，供应商回执新链接
+            // 后旧通知永挂未读（resolveByLinkToken 按 token 匹配，新 token 触不到旧通知）
+            reuseUpdates.push(
+              this.prisma.supplier.findUnique({ where: { id: sid }, select: { userId: true } })
+                .then((s) => this.notificationService.resolveByLinkToken(s?.userId, 'SELECTION_NOTIFY', existing.token))
+                .catch(() => {}),
+            );
             reuseUpdates.push(
               this.prisma.invitationRsvp.update({
                 where: { id: existing.id },

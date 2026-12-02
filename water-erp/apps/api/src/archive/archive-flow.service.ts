@@ -52,6 +52,30 @@ export class ArchiveFlowService {
     }
   }
 
+  /** 定标/合同附件被删 → 复核终结条件（§8.1）。不再终结且未导出 → 消解归档待办
+   *  （防误传附件触发的假待办永挂；项目本体已不存在同样落消解——唯一出口不再是归档导出）。 */
+  async onTerminalAttachmentRemoved(pmiId: string): Promise<void> {
+    try {
+      const item = await this.prisma.projectManagementItem.findUnique({
+        where: { id: pmiId },
+        select: {
+          archiveExportedAt: true,
+          stages: { where: { stageKey: { in: ['AWARD_DECISION', 'CONTRACT'] } }, select: { attachments: { select: { id: true } } } },
+        },
+      });
+      if (!item) {
+        await this.resolveArchiveTodo(pmiId);
+        return;
+      }
+      if (item.archiveExportedAt) return; // 已导出：导出时已消解过（幂等），保持
+      const stillTerminal = item.stages.some((s) => s.attachments.length > 0);
+      if (stillTerminal) return; // 终结条件仍成立，待办保持
+      await this.resolveArchiveTodo(pmiId);
+    } catch (err) {
+      this.logger.warn(`归档待办复核失败（不阻塞删除）: ${err}`);
+    }
+  }
+
   /** 归档导出完成 → 消解该项目全部归档待办（H3：含 D2 临期/逾期督办，否则已归档项目通知永挂） */
   async resolveArchiveTodo(pmiId: string): Promise<void> {
     // 兼容一个迁移周期：历史 pending 通知的 link 仍是 /archive?pmi=（改链前生成），新旧都消解

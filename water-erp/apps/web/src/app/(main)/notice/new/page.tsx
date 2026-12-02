@@ -8,6 +8,7 @@ import {
   listAttachments, addAttachment, removeAttachment, uploadFile, getBidDocument,
 } from '@/lib/api/announcement';
 import type { AnnouncementType, AnnouncementStatus, AnnouncementAttachment, BidDocumentManage } from '@/lib/api/announcement';
+import { handleListFormatPaste } from '@/lib/paste-list-format';
 import { AddendumRefDocSection } from '@/components/notice/bid-doc-edit-section';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
 import { Upload, PlusCircle, Save, Send, FolderKanban, Megaphone, Search, X } from 'lucide-react';
@@ -503,7 +504,7 @@ export default function NewNoticePage() {
                   <label className="space-y-1">
                     <span className="text-xs font-semibold text-[var(--muted-foreground)]">{f.label}{f.required && <span className="text-[var(--danger)]"> *</span>}</span>
                     {f.area
-                      ? <textarea value={val} placeholder={f.ph} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} className="neu-input h-20 resize-y" />
+                      ? <textarea value={val} placeholder={f.ph} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} onPaste={e => handleListFormatPaste(e, next => setMetadata({ ...metadata, [f.key]: next }))} className="neu-input h-20 resize-y" />
                       : f.date
                         ? <input type="datetime-local" value={toDateInputValue(val)} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} className="neu-input" />
                         : <input value={val} placeholder={f.ph} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} className="neu-input" />

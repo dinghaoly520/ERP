@@ -259,6 +259,27 @@ describe('RsvpService.manualMark（代回应/代变更）', () => {
     expect(r.changed).toBe(true);
   });
 
+  it('代变更终局邀请 → 供应商侧 SELECTION_NOTIFY 一并消音（2026-12-02 补：此前仅自答路径消音）', async () => {
+    prisma.invitationRsvp.findMany.mockResolvedValue([{
+      id: 'rsvp1', supplierId: 's1', supplierName: '供应商A', projectId: 'BP-1',
+      title: '某采购邀请', status: 'ACCEPTED', respondedAt: new Date(Date.now() - 3600_000),
+      expiresAt: futureDate, token: 'tok9',
+    }]);
+    await service.manualMark({ projectId: 'PMI-1', supplierId: 's1', status: 'DECLINED', actorId: 'u1', reason: '核实资质不符，取消邀请' });
+    expect(notification.resolveByLinkToken).toHaveBeenCalledWith('u-supplier', 'SELECTION_NOTIFY', 'tok9');
+  });
+
+  it('消音失败不阻断代变更主流程（2026-12-02）', async () => {
+    prisma.invitationRsvp.findMany.mockResolvedValue([{
+      id: 'rsvp1', supplierId: 's1', supplierName: '供应商A', projectId: 'BP-1',
+      title: '某采购邀请', status: 'ACCEPTED', respondedAt: new Date(Date.now() - 3600_000),
+      expiresAt: futureDate, token: 'tok9',
+    }]);
+    notification.resolveByLinkToken.mockRejectedValue(new Error('db down'));
+    const r = await service.manualMark({ projectId: 'PMI-1', supplierId: 's1', status: 'DECLINED', actorId: 'u1', reason: '核实资质不符，取消邀请' });
+    expect(r.changed).toBe(true);
+  });
+
   it('无回执行：补 manual 行（作答方 STAFF + 理由落列）+ 轨迹留痕', async () => {
     prisma.invitationRsvp.findMany.mockResolvedValue([]);
     prisma.invitationRsvp.create.mockResolvedValue({ id: 'rsvp-new', status: 'ACCEPTED' });
@@ -270,6 +291,53 @@ describe('RsvpService.manualMark（代回应/代变更）', () => {
       }),
     );
     expect(prisma.invitationRsvpLog.create).toHaveBeenCalled();
+  });
+});
+
+/** verify（超时自动弃权）·邀请通知消音（2026-12-02 补）：弃权即终局，
+ *  供应商侧 SELECTION_NOTIFY 不再等回执；此前仅自答/代变更消音，超时弃权路径漏网。 */
+describe('RsvpService.verify（超时自动弃权·邀请通知消音 2026-12-02）', () => {
+  let service: RsvpService;
+  let prisma: any;
+  let notification: any;
+
+  beforeEach(() => {
+    prisma = {
+      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      supplierBidSubmission: { findFirst: jest.fn().mockResolvedValue(null) },
+      invitationRsvp: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'rsvp1', supplierId: 's1', supplierName: '供应商A', projectId: 'BP-1',
+          title: '某采购邀请', summary: '{}', status: 'PENDING', respondedAt: null,
+          expiresAt: new Date(Date.now() - 1000), respondentType: null,
+          supplierRespondedAt: null, supplierStatus: null,
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      invitationRsvpLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
+      supplier: { findUnique: jest.fn().mockResolvedValue({ userId: 'u-supplier' }) },
+    };
+    notification = { resolveByLinkToken: jest.fn().mockResolvedValue({ count: 1 }), sendToCompanyRoles: jest.fn() };
+    service = new RsvpService(prisma, {} as any, notification as any);
+  });
+
+  it('过期未回执 → 自动弃权 + 消音该 token 的邀请通知', async () => {
+    const view = await service.verify('tok-exp');
+    expect(view.status).toBe('DECLINED');
+    expect(prisma.invitationRsvp.updateMany).toHaveBeenCalled();
+    expect(notification.resolveByLinkToken).toHaveBeenCalledWith('u-supplier', 'SELECTION_NOTIFY', 'tok-exp');
+  });
+
+  it('仍在有效期 → 不弃权不消音', async () => {
+    prisma.invitationRsvp.findUnique.mockResolvedValue({
+      id: 'rsvp1', supplierId: 's1', supplierName: '供应商A', projectId: 'BP-1',
+      title: '某采购邀请', summary: '{}', status: 'PENDING', respondedAt: null,
+      expiresAt: new Date(Date.now() + 3600_000), respondentType: null,
+      supplierRespondedAt: null, supplierStatus: null,
+    });
+    await service.verify('tok-live');
+    expect(prisma.invitationRsvp.updateMany).not.toHaveBeenCalled();
+    expect(notification.resolveByLinkToken).not.toHaveBeenCalled();
   });
 });
 

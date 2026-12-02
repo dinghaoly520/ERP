@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
 import { validateFileSize } from "@/lib/upload-rules";
+import { handleListFormatPaste } from "@/lib/paste-list-format";
 import { FileDown, FileSearch, Plus, Trash2, ScrollText, FileCheck, Ban, Sparkles, Loader2 } from "lucide-react";
 import type { ProjectManagementItem } from "@/lib/types/project-management";
 
@@ -549,6 +550,7 @@ function AnnouncementFieldEditor({
           value={value}
           onChange={(e) => onChange(field.key, e.target.value)}
           onFocus={() => onFieldFocus?.(field.key)}
+          onPaste={(e) => handleListFormatPaste(e, (next) => onChange(field.key, next))}
           placeholder={field.placeholder}
           className={`${commonInputClass} mt-2 min-h-[120px] resize-none`}
         />
