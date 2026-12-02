@@ -8,12 +8,32 @@ import type {
   AiBidReport,
 } from '@prisma/client';
 import type { FraudIndicators, BidderKeyInfo } from '../types';
+import {
+  PRICE_FORMULA_LABELS,
+  isAssistQualificationFailed,
+  sortAssistRanking,
+  type AiPriceBasis,
+} from '@water-erp/shared';
 
 // bidder 关联 bidSupplier 取 supplierName（AiBidderResult 无 name 字段）
 type BidderWithSupplier = AiBidderResult & {
   bidSupplier: { supplierName: string };
 };
 type TaskWithProject = AiBidAnalysisTask & { project: { name: string } };
+
+type ScoreItemOfBidder = {
+  category?: string;
+  maxScore?: number | string | null;
+  score?: number | string | null;
+  priceBasis?: AiPriceBasis | null;
+};
+
+/** 价格评分项：报价类里满分为正的（满分为 0 的不是算出来的价格分） */
+const isPriceScoreItem = (it: ScoreItemOfBidder): boolean =>
+  it?.category === 'PRICE' && Number(it.maxScore ?? 0) > 0;
+
+const scoreItemsOf = (b: BidderWithSupplier): ScoreItemOfBidder[] =>
+  Array.isArray(b.scoreItems) ? (b.scoreItems as unknown as ScoreItemOfBidder[]) : [];
 
 /** 评分维度中文标签（对齐 ScoreCategory 枚举 schema:75-80） */
 const CATEGORY_LABELS: Record<string, string> = {
@@ -92,6 +112,7 @@ export class ReportGeneratorService {
             weaknesses: it.weaknesses,
             confidence: it.confidence,
             priceAnalysis: it.priceAnalysis,
+            priceBasis: it.priceBasis,
           })),
         }));
 
@@ -114,14 +135,34 @@ export class ReportGeneratorService {
       totalBidders: bidders.length,
       completedBidders: completed.length,
       analysisDate: new Date().toISOString(),
-      scoringMethod: '综合评分法（per-item，对齐 BidScoreItem）',
+      // 2026-12-02：按实际口径写（价格分跟项目评标办法走）；没有算出来的价格分就不提价格
+      scoringMethod: this.scoringMethodOf(completed),
     };
   }
 
+  /** 已完成单位的报价评分项里第一条计算依据（没有价格评分项、或都没算出依据 → null） */
+  private firstPriceBasis(completed: BidderWithSupplier[]): AiPriceBasis | null {
+    for (const b of completed) {
+      const withBasis = scoreItemsOf(b)
+        .filter((it) => isPriceScoreItem(it) && it.priceBasis?.label)
+        .map((it) => it.priceBasis as AiPriceBasis);
+      if (withBasis.length > 0) return withBasis[0];
+    }
+    return null;
+  }
+
+  private scoringMethodOf(completed: BidderWithSupplier[]): string {
+    const basis = this.firstPriceBasis(completed);
+    if (!basis) return '按评分标准逐项评分';
+    if (basis.kind === 'mean_deviation') {
+      return `价格分按报价偏离平均价估算（${basis.source}），其余评分项按评分标准逐项评分`;
+    }
+    return `价格分按${basis.label}计算（${basis.source}），其余评分项按评分标准逐项评分`;
+  }
+
+  /** 排名：资格审查不通过的排在最后，其余按总分从高到低（规则只有 shared 里一份，专家门户共用） */
   private generateRanking(bidders: BidderWithSupplier[]) {
-    const completed = bidders
-      .filter((b) => b.status === 'COMPLETED' && b.totalScore !== null)
-      .sort((a, b) => Number(b.totalScore) - Number(a.totalScore));
+    const completed = this.rankBidders(bidders.filter((b) => b.status === 'COMPLETED' && b.totalScore !== null));
 
     return completed.map((b, index) => {
       const totals = (b.categoryTotals ?? {}) as Record<
@@ -225,6 +266,45 @@ export class ReportGeneratorService {
     };
   }
 
+  /** 已完成的单位排好序返回新数组：资格不通过的在后（它们之间仍按总分排） */
+  private rankBidders(completed: BidderWithSupplier[]): BidderWithSupplier[] {
+    return sortAssistRanking(
+      completed.map((b) => ({ b, qualificationStatus: b.qualificationStatus, totalScore: Number(b.totalScore) })),
+    ).map((x) => x.b);
+  }
+
+  /**
+   * 最低价类办法下的第一名：资格通过的单位里报价最低的那家（并列取排名靠前的）。
+   * 价格分只保留一位小数，报价很接近的两家分数会并列，所以按报价取、不按分数取。
+   * 报价先看价格评分项计算依据里的「本报价」（开标记录口径），没有再取关键信息里的报价
+   * （模型从标书里读的数）；都没有的不参与比较。
+   */
+  private lowestPriceWinner(passed: BidderWithSupplier[]): { bidder: BidderWithSupplier; quoteWan: number | null } {
+    let winner = passed[0];
+    let winnerQuote = this.ownQuoteWan(winner);
+    for (const b of passed.slice(1)) {
+      const quote = this.ownQuoteWan(b);
+      if (quote != null && (winnerQuote == null || quote < winnerQuote)) {
+        winner = b;
+        winnerQuote = quote;
+      }
+    }
+    return { bidder: winner, quoteWan: winnerQuote };
+  }
+
+  /** 一家自己的报价（万元）：价格评分项计算依据里的「本报价」→ 关键信息里的报价；都没有 → null */
+  private ownQuoteWan(b: BidderWithSupplier): number | null {
+    const positive = (n: unknown): number | null =>
+      typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
+    for (const it of scoreItemsOf(b)) {
+      if (!isPriceScoreItem(it)) continue;
+      const own = /本报价 ([\d.]+) 万元/.exec(it.priceBasis?.note ?? '')?.[1];
+      const n = own != null ? Number(own) : NaN;
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return positive((b.keyInfo as unknown as BidderKeyInfo | null)?.quotePrice);
+  }
+
   private generateConclusion(
     task: TaskWithProject,
     bidders: BidderWithSupplier[],
@@ -235,20 +315,39 @@ export class ReportGeneratorService {
       return '暂无完成分析的投标单位，无法生成综合结论。';
     }
 
-    const sorted = [...completed].sort(
-      (a, b) => Number(b.totalScore) - Number(a.totalScore),
-    );
-    const top = sorted[0];
+    // 第一名只在资格通过的单位里取；资格不通过的排在最后，不参与「最高 / 最低」的表述
+    const sorted = this.rankBidders(completed);
+    const passed = sorted.filter((b) => !isAssistQualificationFailed(b));
+    const failedCount = completed.length - passed.length;
+    if (passed.length === 0) {
+      return `本次分析共 ${completed.length} 家投标单位，均未通过资格审查或响应性审查。\n\n复核提示：需核实资格材料后再进行后续评审判断。`;
+    }
+
+    const basis = this.firstPriceBasis(completed);
+    const lowestPriceMethod = basis != null && basis.label === PRICE_FORMULA_LABELS.lowest_price;
+
+    let top: BidderWithSupplier;
+    let conclusion = `本次分析共 ${completed.length} 家投标单位。`;
+    if (lowestPriceMethod) {
+      const winner = this.lowestPriceWinner(passed);
+      top = winner.bidder;
+      conclusion += `按最低评标价法，资格审查与响应性审查通过且报价最低的是${top.bidSupplier.supplierName}`;
+      conclusion += winner.quoteWan != null ? `（报价 ${winner.quoteWan} 万元）` : '';
+      conclusion += '。';
+    } else {
+      top = passed[0];
+      conclusion += `综合评分最高的是 ${top.bidSupplier.supplierName}，得分 ${Number(top.totalScore).toFixed(1)} 分`;
+      if (passed.length > 1) {
+        const second = passed[1];
+        conclusion += `，高于第二名 ${second.bidSupplier.supplierName} ${(Number(top.totalScore) - Number(second.totalScore)).toFixed(1)} 分`;
+      }
+      conclusion += '。';
+    }
     const topName = top.bidSupplier.supplierName;
 
-    let conclusion = `本次分析共 ${completed.length} 家投标单位。`;
-    conclusion += `综合评分最高的是 ${topName}，得分 ${Number(top.totalScore).toFixed(1)} 分`;
-
-    if (sorted.length > 1) {
-      const second = sorted[1];
-      conclusion += `，高于第二名 ${second.bidSupplier.supplierName} ${(Number(top.totalScore) - Number(second.totalScore)).toFixed(1)} 分`;
+    if (failedCount > 0) {
+      conclusion += `另有 ${failedCount} 家资格审查或响应性审查未通过，排在最后。`;
     }
-    conclusion += '。';
 
     if (fraudIndicators && fraudIndicators.riskLevel !== 'low') {
       const highRisk = fraudIndicators.indicators.filter(
@@ -263,7 +362,9 @@ export class ReportGeneratorService {
       top.qualificationStatus === '通过' ||
       top.qualificationStatus === 'qualified';
     if (qualificationPassed && top.riskLevel === 'low') {
-      conclusion += `\n\n排序说明：${topName} 当前综合评分最高，资格状态为通过，风险等级为低。该结果为系统辅助分析，不构成中标建议，需结合评审委员会复核结果确定。`;
+      conclusion +=
+        `\n\n排序说明：${topName} ${lowestPriceMethod ? '资格审查与响应性审查通过、报价最低' : '当前综合评分最高，资格状态为通过'}，风险等级为低。` +
+        '该结果为系统辅助分析，不构成中标建议，需结合评审委员会复核结果确定。';
     } else if (!qualificationPassed) {
       conclusion += `\n\n复核提示：${topName} 当前资格状态为${top.qualificationStatus || '待审查'}，需核实资格材料后再进行后续评审判断。`;
     }
