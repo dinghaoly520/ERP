@@ -52,7 +52,7 @@ describe('AiService', () => {
       supplierEvaluation: { groupBy: jest.fn() },
       supplierQualification: { groupBy: jest.fn() },
       procurementProject: { findFirst: jest.fn() },
-      supplier: { findMany: jest.fn() },
+      supplier: { findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -61,7 +61,7 @@ describe('AiService', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: SupplierSelectionAiService, useValue: { rankCandidates: jest.fn() } },
         { provide: LlmService, useValue: { chatJson: jest.fn(), chat: jest.fn() } },
-        { provide: NotificationService, useValue: { create: jest.fn(), sendToRole: jest.fn() } },
+        { provide: NotificationService, useValue: { create: jest.fn(), sendToRole: jest.fn(), resolveByLinkToken: jest.fn().mockResolvedValue({ count: 0 }) } },
         // AiService 构造器第 5 参（口径同 local-ai/llm.service.spec.ts）
         { provide: ConfigService, useValue: { get: (key: string, def?: string) => (process.env[key] as string | undefined) ?? def } },
         // AiService 构造器第 6 参：公司隔离引擎（recommendSuppliers 候选池限定归属公司）

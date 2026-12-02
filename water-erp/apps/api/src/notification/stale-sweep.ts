@@ -26,6 +26,8 @@ import type { PrismaClient } from '@prisma/client';
  *    完成开标、办结在 :3005 启动评标/归档/流标——带 PMI 按项目 stage 精确对账；无 PMI
  *    形态（link=/projects）在全库无开标中项目时兜底全清。BID_DECRYPT_FAILED（供应商
  *    DANGER 待办，裁决在 :3007）随项目终局（ARCHIVED/ABORTED）消解
+ *  - 归档/担保待办（2026-12-02）：ARCHIVE_* 按 PMI 对账（已移除/已导出/终结条件不再
+ *    成立）；BOND_REFUND_DUE 按 PMI 存在性对账（项目移除后登记面板不在）
  *
  * 事件性通知（资质到期 / 专家退库预警 / CA 到期等）的真值是"事件发生过"，不由本扫
  * 清除——已读兜底归档即可。调用方：Scheduler 每日、seed 装载后、scripts 手动补扫。
@@ -43,6 +45,7 @@ type SweepPrisma = Pick<
   | 'passwordChangeRequest'
   | 'passwordResetRequest'
   | 'profileChangeRequest'
+  | 'projectManagementItem'
 >;
 
 export type SweepResult = { type: string; rule: string; resolved: number };
@@ -618,6 +621,66 @@ export async function sweepStaleActionableNotifications(prisma: SweepPrisma): Pr
     }
   }
 
+  // ── 4f) 归档/担保待办按 PMI 对账（2026-12-02 归档僵尸实录补）──
+  // ARCHIVE_READY/TRANSFER_DUE/OVERDUE 镜像「流程终结（定标/合同有件）且未导出」：
+  // PMI 已删 / 已导出 / 终结条件不再成立（误传附件已删）即消解——动作侧钩子在
+  // archive-flow.service（导出/移除/附件删除），此处兜底存量与漏网形态（同 4c 防御对账定位）。
+  // BOND_REFUND_DUE 深链 /projects?projectId=<PMI>——PMI 移除后登记面板不复存在，
+  // 待办不可再办即消解；无 id 形态（/projects）保守不动。
+  {
+    const rows = await prisma.notification.findMany({
+      where: {
+        type: { in: ['ARCHIVE_READY', 'ARCHIVE_TRANSFER_DUE', 'ARCHIVE_OVERDUE', 'BOND_REFUND_DUE'] },
+        resolvedAt: null,
+      },
+      select: { id: true, type: true, link: true },
+    });
+    if (rows.length > 0) {
+      const pmiOf = (n: { type: string; link: string | null }) =>
+        n.type === 'BOND_REFUND_DUE'
+          ? extractParam(n.link, 'projectId')
+          : (extractParam(n.link, 'archivePmi') ?? extractParam(n.link, 'pmi')); // 新旧两形链接
+      const pmiIds = new Set<string>();
+      for (const n of rows) {
+        const pmi = pmiOf(n);
+        if (pmi) pmiIds.add(pmi);
+      }
+      if (pmiIds.size > 0) {
+        const items = await prisma.projectManagementItem.findMany({
+          where: { id: { in: [...pmiIds] } },
+          select: {
+            id: true, archiveExportedAt: true,
+            stages: {
+              where: { stageKey: { in: ['AWARD_DECISION', 'CONTRACT'] } },
+              select: { attachments: { select: { id: true } } },
+            },
+          },
+        });
+        const byPmi = new Map(items.map((x) => [x.id, x]));
+        const staleByType = new Map<string, string[]>();
+        for (const n of rows) {
+          const pmi = pmiOf(n);
+          if (!pmi) continue;
+          const item = byPmi.get(pmi);
+          if (n.type === 'BOND_REFUND_DUE') {
+            if (!item) { // 项目已移除 → 登记面板不在，待办不可办
+              const arr = staleByType.get(n.type) ?? [];
+              arr.push(n.id); staleByType.set(n.type, arr);
+            }
+            continue;
+          }
+          const stillTerminal = item?.stages.some((s) => s.attachments.length > 0) ?? false;
+          if (!item || item.archiveExportedAt || !stillTerminal) {
+            const arr = staleByType.get(n.type) ?? [];
+            arr.push(n.id); staleByType.set(n.type, arr);
+          }
+        }
+        for (const [type, ids] of staleByType) {
+          await resolveIds(type, type === 'BOND_REFUND_DUE' ? '按 PMI：项目已移除' : '按 PMI：已移除/已导出/终结条件不再成立', ids);
+        }
+      }
+    }
+  }
 
   return results;
 }

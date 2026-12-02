@@ -29,6 +29,8 @@ describe('通知消解覆盖守护', () => {
     'BID_INVITED', 'BID_DEADLINE_NUDGE', 'BID_NUDGE_SUPPLIER', 'BID_SCHEDULE_CHANGE', // 4e) 截标窗口
     'BID_OPENING_SOON', 'DECRYPT_WINDOW_CLOSING', 'HALL_MESSAGE', 'BID_DISPUTE_TIMEOUT', // 4e) 开标窗口
     'EVAL_DEADLINE_EXPIRED', 'EXPERT_ASSIGNED', 'BID_NUDGE_EXPERT', 'BID_CLARIFICATION_CREATED', 'BID_ROUND_OPEN', // 4e) 评标窗口
+    'ARCHIVE_READY', 'ARCHIVE_TRANSFER_DUE', 'ARCHIVE_OVERDUE', // 4f) 归档族按 PMI 对账（2026-12-02：与动作侧钩子双轨，兜底存量/漏网形态）
+    'BOND_REFUND_DUE', // 4f) 按 PMI 存在性对账（项目移除后登记面板不在；本人登记仍是主出口）
   ];
 
   /** 业务动作侧消解钩子（resolveActionable* 调用点；此处为清单快照防漂移——

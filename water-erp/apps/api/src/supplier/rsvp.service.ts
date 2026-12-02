@@ -82,6 +82,23 @@ export class RsvpService {
     try { const o = JSON.parse(raw); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
   }
 
+  /** 邀请待办消音（回执即办结，2026-10-14 闭环的同族收口）：任何把 RSVP 行推离 PENDING 的
+   *  路径（供应商自答 / 工作人员代变更 / 超时自动弃权）都应调用——按供应商账号 + link 含
+   *  token 精确圈定该次邀请的站内通知，不误伤其他项目邀请；失败不阻断业务（仅影响展示）。
+   *  2026-12-02 补：此前仅自答路径消音，代变更/自动弃权后邀请通知永挂未读（实录 2 token）。 */
+  private async resolveInviteTodo(supplierId: string, token: string | null): Promise<void> {
+    if (!token) return;
+    try {
+      const supplierUser = await this.prisma.supplier.findUnique({
+        where: { id: supplierId },
+        select: { userId: true },
+      });
+      await this.notification.resolveByLinkToken(supplierUser?.userId, 'SELECTION_NOTIFY', token);
+    } catch (err: any) {
+      this.logger.warn(`邀请待办消音失败 supplier=${supplierId}: ${err?.message ?? err}`);
+    }
+  }
+
   /** 校验链接 token，返回展示信息 + 当前回执状态。公开调用，失败抛错由控制器转 400。
    *  若链接已过期且状态仍为 PENDING，自动标记为 DECLINED（视为自动弃权）。 */
   async verify(token: string): Promise<RsvpView> {
@@ -110,6 +127,7 @@ export class RsvpService {
           await this.syncRosterMembership(row.projectId, row.supplierId, row.supplierName, 'DECLINED');
         }
         await this.maybeAlertDeclineStreak(row.supplierId, row.supplierName);
+        await this.resolveInviteTodo(row.supplierId, token); // 邀请已终局（弃权），通知不再等回执
       }
       row.status = 'DECLINED';
       row.respondedAt = new Date();
@@ -235,18 +253,8 @@ export class RsvpService {
       await this.maybeAlertDeclineStreak(row.supplierId, row.supplierName);
     }
 
-    // 邀请待办消音（2026-10-14 闭环）：回执即办结——按供应商账号 + SELECTION_NOTIFY +
-    // link 含本 token 精确圈定该次邀请的站内通知（重发批次复用同 token 一并消音），
-    // 不误伤其他项目邀请；失败不阻断回执结果（消音仅影响待办展示）
-    try {
-      const supplierUser = await this.prisma.supplier.findUnique({
-        where: { id: row.supplierId },
-        select: { userId: true },
-      });
-      await this.notification.resolveByLinkToken(supplierUser?.userId, 'SELECTION_NOTIFY', token);
-    } catch (err: any) {
-      this.logger.warn(`RSVP 回执后邀请待办消音失败 token=${token}: ${err?.message ?? err}`);
-    }
+    // 邀请待办消音（2026-10-14 闭环）：回执即办结（重发批次复用同 token 一并消音）
+    await this.resolveInviteTodo(row.supplierId, token);
 
     return { success: true, status: updated.status as RsvpStatus, respondedAt: updated.respondedAt!.toISOString(), rsvpNo: updated.id.slice(-8).toUpperCase() };
   }
@@ -264,7 +272,7 @@ export class RsvpService {
       where,
       orderBy: { createdAt: 'desc' },
       select: {
-        id: true, supplierId: true, supplierName: true, status: true, note: true,
+        id: true, supplierId: true, supplierName: true, status: true, note: true, token: true,
         respondedAt: true, expiresAt: true, createdAt: true, projectId: true, notifiedAt: true,
         respondentType: true, respondedById: true, respondedByName: true, staffReason: true,
         supplierRespondedAt: true, supplierStatus: true,
@@ -296,6 +304,7 @@ export class RsvpService {
           note: '链接超时（24小时），系统自动视为弃权',
         });
         await this.maybeAlertDeclineStreak(r.supplierId, r.supplierName);
+        await this.resolveInviteTodo(r.supplierId, r.token); // 邀请已终局（弃权），通知不再等回执
         r.status = 'DECLINED';
         r.respondedAt = new Date();
         r.respondentType = 'SYSTEM';
@@ -512,6 +521,9 @@ export class RsvpService {
         action: 'STAFF_MARKED', actorType: 'STAFF', actorId, actorName,
         fromStatus: from, toStatus: status, reason,
       });
+      // 代变更同样终局了这次邀请——供应商侧通知一并消音（2026-12-02 补：此前仅自答路径消音，
+      // 代接受/代婉拒后邀请通知永挂未读，实录 2 token 三行通知）
+      await this.resolveInviteTodo(supplierId, row.token);
       // 名单同步（2026-10-23 拒绝即离场/接受即回场）：代变更与自答同口径
       if (row.projectId) {
         await this.syncRosterMembership(row.projectId, supplierId, row.supplierName, status);

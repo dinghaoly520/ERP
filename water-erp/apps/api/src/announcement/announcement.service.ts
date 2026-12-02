@@ -2176,6 +2176,10 @@ export class AnnouncementService {
             data: { bidProjectId: existingProject.id },
           });
         }
+        // 重新发布重置供应商参与状态（2026-12-02）：采购公告隐藏/下架后对同项目再发新公告时，
+        // 拟参与意向与名册下载状态仍停留在旧公告时点——供应商门户「已确认参与」恒锁死不可再确认、
+        // 公告「投标情况」显示旧下载时间。判据与口径见 resetSupplierRoundStateOnRepublish 注记。
+        await this.resetSupplierRoundStateOnRepublish(existingProject, annId);
       } else {
         const annCompany = { companyId: announcement.companyId ?? undefined, companyName: announcement.companyName ?? undefined };
         const project = await this.bidService.createFromAnnouncement(
@@ -2274,6 +2278,39 @@ export class AnnouncementService {
       this.logger.error(`公告发布联动创建项目失败 (announcementId=${annId}): ${(e as Error).message}`, (e as Error).stack);
       throw e;
     }
+  }
+
+  /** 重新发布采购公告时重置供应商「公告轮」状态（2026-12-02）：删除拟参与意向
+   *  （SupplierBidIntent，供应商须对新公告重新确认——确认闸/履约监督读活表，删后自然要求重确认）、
+   *  名册下载状态回「待下载/无时间」（BidSupplier.downloadStatus/lastDownloadAt，供应商重新下载
+   *  即刷新）。触发判据＝本项目还挂有**其他采购公告**（type=BID_NOTICE、id≠本次）的招标文件：
+   *  - 补遗（ADDENDUM）/变更（CHANGE_NOTICE）公告是修正而非重新发布，不触发（按公告类型过滤）；
+   *  - 意向确认与文件下载本就以采购文件存在为前提，旧公告无 BidDocument 时亦无状态可重置；
+   *  - 同一公告再次发布（编辑/定时转发布，annId 相同）不触发——那是继续而非替换。
+   *  提交/加密/回执等投标件状态不重置（属供应商投标成果，非公告轮状态）。 */
+  private async resetSupplierRoundStateOnRepublish(
+    project: { id: string; projectCode: string },
+    annId: string,
+  ) {
+    const priorNoticeDoc = await this.prisma.bidDocument.findFirst({
+      where: {
+        bidProjectId: project.id,
+        announcementId: { not: annId },
+        announcement: { type: 'BID_NOTICE' },
+      },
+      select: { id: true },
+    });
+    if (!priorNoticeDoc) return;
+    const [intents, roster] = await Promise.all([
+      this.prisma.supplierBidIntent.deleteMany({ where: { projectId: project.id } }),
+      this.prisma.bidSupplier.updateMany({
+        where: { projectId: project.id },
+        data: { downloadStatus: '待下载', lastDownloadAt: null },
+      }),
+    ]);
+    this.logger.log(
+      `公告 ${annId} 重新发布：重置项目 ${project.projectCode} 供应商参与状态（清除拟参与意向 ${intents.count} 条、名册下载记录 ${roster.count} 条）`,
+    );
   }
 
   async remove(id: string) {
