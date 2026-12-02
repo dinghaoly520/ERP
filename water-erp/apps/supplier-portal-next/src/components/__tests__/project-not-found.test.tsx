@@ -164,13 +164,20 @@ test('开标大厅页：首屏读取没完成前只出「加载中…」，项�
     ),
     '加载块排在加载失败的错误态之后、空态之前——排在错误态之后，点「重试」时人留在错误块上，不在两块之间来回闪；条件带着「还没有项目数据」这一半，开标中的刷新不经过它',
   );
+  // 只有首屏加载动这个标记：开标中由实时消息触发的刷新（refresh）不动它，刷新失败时才留得住已读到的大厅数据
+  assert.equal(hall.split('setBootstrapping(').length - 1, 2, '首屏标记只在 bootstrap 里置位与复位（共两处调用），refresh 等处不动它');
+  // 聊天面板只跟着大厅出来：整个页面只挂载一处，且排在加载块、空态两道早退之后——
+  // 否则它会在项目读到之前就发请求、失败后弹红色提示（第一轮实演看到的「您未参与该项目投标」）
+  assert.equal(hall.split('<ChatPanel').length - 1, 1, '聊天面板在整个页面里只挂载一处');
+  assert.ok(hall.indexOf('<ChatPanel') > hall.indexOf('if (projectMissing) {'), '聊天面板排在加载块与空态两道早退之后，项目读到才挂载');
 });
 
 test('开标大厅页：读唱标记录列表的那一条请求声明「403、400 在这里是预期内的」，不再恒弹「仅本项目投标人可查看开标记录」', () => {
   // 接口对「不是本项目投标人」「开标还没开始」「项目编号不存在」都回 403/400，是正常答复；页面对这几种情况的处置
-  // 就是「不列表」。声明之后其余失败照常提示，由 lib/__tests__/opening-records-api-silent-statuses.test.ts 按行为守着
+  // 就是「不列表」。声明之后其余失败照常提示，由 lib/__tests__/opening-records-api-silent-statuses.test.ts 按行为守着。
+  // 两个状态码先写哪个无所谓，但只能是这两个——多声明一个就等于多压掉一类提示
   assert.ok(
-    hall.includes('supplierApi.getOpeningRecords(projectId, { silentStatuses: [400, 403] }).catch(() => null),'),
-    '唱标记录列表的请求声明了预期的状态码；失败照旧按「不列表」处理',
+    /supplierApi\.getOpeningRecords\(projectId, \{ silentStatuses: \[(?:400, 403|403, 400)\] \}\)\.catch\(\(\) => null\),/.test(hall),
+    '唱标记录列表的请求声明了预期的状态码（恰好 400 与 403）；失败照旧按「不列表」处理',
   );
 });
