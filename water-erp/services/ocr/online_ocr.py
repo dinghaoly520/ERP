@@ -310,6 +310,101 @@ _UPLOAD_ACROFORM_KEEP_KEYS = frozenset({"Fields", "DR", "DA", "NeedAppearances",
 # （值 2 是 Required，必填的字段照常显示）
 _ANNOT_INVISIBLE, _ANNOT_HIDDEN, _ANNOT_NO_VIEW = 0x1, 0x2, 0x20
 _INDIRECT_REF_RE = re.compile(r"(\d+)\s+\d+\s+R\b")
+# JPEG 图片流（/DCTDecode）里只留这三个 APP 段，按「标记码 → 载荷开头的标识」认——解码与显色要用的。其余 APPn 与
+# 注释段整段删：EXIF（拍摄者、时间、GPS、缩略图）、XMP、Photoshop 图像资源、相机厂商的私有段、注释都在里面
+_JPEG_KEEP_APP = {0xE0: b"JFIF\x00", 0xE2: b"ICC_PROFILE\x00", 0xEE: b"Adobe"}
+# JPEG 图片流的结构读不出来时抛的错：不以 SOI 开头、该是标记的地方不是标记或只有填充字节、段长越界。读不懂的字节
+# 不知道该删什么、留下了什么，这份 PDF 不上传（抛的时候在后面带上对象号）
+_UPLOAD_JPEG_UNREADABLE = "图片的 JPEG 结构读不出来——哪些是附属信息无从判断，这份 PDF 不上传"
+# 该读标记的地方：一串填充字节 FF 之后跟着标记码。FF 00 是扫描数据里的字节填充、不是标记；只有填充字节就到了末尾也不算
+_JPEG_MARKER_RE = re.compile(rb"\xff+([^\x00\xff])")
+# 扫描数据（熵编码的数据，没有长度字段）到哪里结束：在 C 层用正则找，不逐字节循环——语料里单张扫描 30 万字节、
+# 单文件 956 张。命中的位置就是扫描之后那个标记的起点。哪些算标记，两种编码不一样（ITU T.81）：
+# · 霍夫曼编码：FF 后面跟 00（字节填充）或 D0–D7（重启标记）的都不是标记，其余都是；
+# · 算术编码：FF 后面 ≤ 8F 的都不是（解码器的 BYTEIN 遇到大于 8F 的才算碰上标记）——FF 45、FF 8F、FF 01 都是数据，
+#   按霍夫曼的规则找会把第一个 FF 45 当成标记。D0–D7 同样不算：重启标记只结束一段编码数据，扫描接着往下。
+# 两条都收「FF FF」：标记前可以有任意多个填充字节 FF，这串 FF 属于它后面那个标记，正则因此落在它的第一个上——
+# 标记的起点就是填充字节的起点。截到这串 FF 就没有了下文的，与「该读标记的地方只有填充字节」是同一种读不出来
+# （_JPEG_MARKER_RE 认不出来），不算「找不到 EOI」。
+_JPEG_SCAN_END_HUFFMAN = re.compile(rb"\xff[^\x00\xd0-\xd7]")
+_JPEG_SCAN_END_ARITHMETIC = re.compile(rb"\xff[^\x00-\x8f\xd0-\xd7]")
+# 帧头是这几个的，它后面的扫描是算术编码：SOF9–SOF11、SOF13–SOF15（C9–CB、CD–CF）
+_JPEG_ARITHMETIC_SOF = frozenset({0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF})
+# 段外出现了也不算少见的标记：其余 APPn、注释、量化表、帧头、霍夫曼表、DRI、SOS、EOI。C0–CF 里 C8（保留的 JPG）与
+# CC（算术编码的条件表 DAC）不是帧头，不算——DAC 只跟着算术编码的帧头出现，那本身已经少见
+_JPEG_COMMON_MARKERS = (frozenset(range(0xC0, 0xD0)) | frozenset(range(0xE0, 0xF0))
+                        | {0xD9, 0xDA, 0xDB, 0xDD, 0xFE}) - {0xC8, 0xCC}
+
+
+def _strip_jpeg_metadata(data: bytes) -> tuple[Optional[bytes], bool]:
+    """去掉 JPEG 字节流里解码显色用不着的附属段与第一个 EOI 之后的字节，其余字节原样保留——不解码、不重编码，
+    文件只减不增。返回 (新字节, 是否少见结构)；没有可去掉的返回 (None, 是否少见结构)。
+
+    从 SOI 按段走到第一个 EOI：
+    · APPn 与注释段只留 JFIF、ICC、Adobe 三个（_JPEG_KEEP_APP），其余整段删，扫描之间的也一样删；
+    · 第一个 EOI 之后的字节截掉（另存时接在后面的缩略图、嵌入的别的文件都在那儿）。找不到 EOI——流本身被截断——
+      就不截，只删段；
+    · 别的段与标记一律原样保留，叫不出名字的也保留。标记前的填充字节（一串 FF）跟着它后面那个段走：段删了一起删，
+      段留下就照留。
+    结构读不出来——不以 SOI 开头、该是标记的地方不是标记或只有填充字节、段长越界——抛 ValueError
+    （_UPLOAD_JPEG_UNREADABLE）：读不懂的字节不知道删掉了什么、留下了什么，不能发出去；调用方带上对象号上抛。
+
+    少见结构 = 语料里见不到、剥离的正确性光靠结构保证不了的那些，调用方拿到 True 要逐张解码核对像素：帧头不是
+    SOF0 / SOF1（渐进式、算术编码、无损…）、扫描不止一张、第一张扫描之后删过段、段外出现过 _JPEG_COMMON_MARKERS
+    以外的标记、没有 EOI。"""
+    if not data.startswith(b"\xff\xd8"):
+        raise ValueError(_UPLOAD_JPEG_UNREADABLE)
+    end = len(data)
+    pos = 2  # 下一个标记——或它前面的填充字节——的位置
+    pieces = []  # 删过段才有内容：留下来的字节一截一截记着，最后一截在循环之后补；第一截从 SOI 起算
+    kept_from = 0
+    frame = None  # 最近一个帧头的标记码
+    arithmetic = False
+    scans = 0
+    uncommon = False
+    while True:
+        marker = _JPEG_MARKER_RE.match(data, pos)
+        if marker is None:  # 该是标记的地方不是标记；或只有填充字节就到了末尾
+            raise ValueError(_UPLOAD_JPEG_UNREADABLE)
+        code = marker.group(1)[0]
+        body = marker.end()  # 段长的位置
+        if code == 0xD9:  # EOI：图片到此为止
+            kept_to = body
+            break
+        if code == 0x01 or 0xD0 <= code <= 0xD8:  # TEM、重启标记、SOI：单独一个标记，不带长度
+            seg_end = body
+        else:
+            if body + 2 > end:
+                raise ValueError(_UPLOAD_JPEG_UNREADABLE)
+            seg_end = body + int.from_bytes(data[body:body + 2], "big")
+            if not body + 2 <= seg_end <= end:  # 段长含长度字段自己：小于 2、越过末尾都读不出来
+                raise ValueError(_UPLOAD_JPEG_UNREADABLE)
+        if 0xE0 <= code <= 0xEF or code == 0xFE:  # APPn、注释
+            identifier = _JPEG_KEEP_APP.get(code)
+            if identifier is None or not data.startswith(identifier, body + 2):
+                pieces.append(data[kept_from:pos])  # 从 pos 起删：标记前的填充字节跟着段一起走
+                kept_from = seg_end
+                uncommon = uncommon or scans > 0  # 第一张扫描之后删了段
+        elif code == 0xDA:  # SOS：段头到此为止，往下直到下一个标记都是扫描数据
+            scans += 1
+            found = (_JPEG_SCAN_END_ARITHMETIC if arithmetic else _JPEG_SCAN_END_HUFFMAN).search(data, seg_end)
+            if found is None:  # 到末尾也没遇到标记：流被截断、没有 EOI——不截，扫描数据留到末尾
+                kept_to = end
+                uncommon = True
+                break
+            pos = found.start()  # 标记的起点；它前面有填充字节时，就是这串 FF 的起点
+            continue
+        else:
+            uncommon = uncommon or code not in _JPEG_COMMON_MARKERS
+            if 0xC0 <= code <= 0xCF and code not in (0xC4, 0xC8, 0xCC):  # 帧头
+                frame = code
+                arithmetic = code in _JPEG_ARITHMETIC_SOF
+        pos = seg_end
+    uncommon = uncommon or scans > 1 or frame not in (0xC0, 0xC1)  # 帧头是 SOF0、SOF1 的才算常见
+    if pieces:
+        pieces.append(data[kept_from:kept_to])
+        return b"".join(pieces), uncommon
+    return (None if kept_to == end else data[:kept_to]), uncommon
 
 
 def build_upload_pdf(doc, page_ranges) -> bytes:

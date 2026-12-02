@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import io
 import logging
 import os
 import re
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 import httpx
 import pymupdf
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -2587,6 +2589,217 @@ def assert_source_carries_every_sentinel(case: unittest.TestCase, source: bytes)
     in_raw = {label for label, needle in needles.items() if needle in source}
     in_streams = object_hits(source, {label: needle for label, needle in needles.items() if label not in in_raw})
     case.assertEqual(sorted(set(needles) - in_raw - set(in_streams)), [], "源 PDF 里找不到的哨兵（布置没生效）")
+
+
+# ── 测试 JPEG 构造与解码 ─────────────────────────────────────────────────────────
+
+def jpeg_segment(code: int, body: bytes = b"") -> bytes:
+    """带长度的 JPEG 段：FF、标记码、两字节段长（含它自己）、载荷。"""
+    return bytes((0xFF, code)) + (len(body) + 2).to_bytes(2, "big") + body
+
+
+JPEG_SOI, JPEG_EOI = b"\xff\xd8", b"\xff\xd9"
+JPEG_APP0, JPEG_APP1, JPEG_APP2, JPEG_APP12, JPEG_APP13, JPEG_APP14 = 0xE0, 0xE1, 0xE2, 0xEC, 0xED, 0xEE
+JPEG_SOF0, JPEG_SOF2, JPEG_SOF9, JPEG_DHT, JPEG_DQT, JPEG_DRI, JPEG_SOS, JPEG_COM, JPEG_DAC, JPEG_DNL = \
+    0xC0, 0xC2, 0xC9, 0xC4, 0xDB, 0xDD, 0xDA, 0xFE, 0xCC, 0xDC
+# 图片流里不该外发 / 必须留下的哨兵（名字 → 字节）
+IMAGE_LEAKS = {
+    "image-exif": b"SENTINEL-IMAGE-EXIF",
+    "image-xmp": b"SENTINEL-IMAGE-XMP",
+    "image-photoshop": b"SENTINEL-IMAGE-PHOTOSHOP",
+    "image-app12": b"SENTINEL-IMAGE-APP12",
+    "image-comment": b"SENTINEL-IMAGE-COMMENT",
+    "image-trailing": b"SENTINEL-IMAGE-TRAILING",
+}
+IMAGE_KEEPS = {"image-jfif": b"JFIF\x00", "image-icc": b"ICC_PROFILE\x00\x01\x01ICC-KEEP"}
+
+
+def sample_image(mode="RGB", size=(72, 54)) -> Image.Image:
+    """各通道取不同方向渐变的小图（水平、垂直、对角线；第四个通道取常数）。不用纯色图——常数块经 JPEG 解回来各通道
+    还是那一个值，通道调换了、少一个分量都分不出来，像素比对就没有意义；渐变让每个通道都有可比的内容。"""
+    width, height = size
+    across = [index * 256 // width for index in range(width)]  # 左 → 右
+    down = [index * 256 // height for index in range(height)]  # 上 → 下
+    horizontal = bytes(across) * height  # 水平渐变：每一行都一样
+    vertical = b"".join(bytes((level,)) * width for level in down)  # 垂直渐变：每一列都一样
+    diagonal = bytes((across[x] + down[y]) // 2 for y in range(height) for x in range(width))  # 对角线
+    constant = b"\x80" * (width * height)  # 第四个通道取常数
+    planes = (horizontal, vertical, diagonal, constant)[:Image.getmodebands(mode)]
+    return Image.frombytes(mode, size, b"".join(planes))
+
+
+def jpeg_of(image: Image.Image, **save_options) -> bytes:
+    """编码成 JPEG 字节：质量 80，其余存盘选项（progressive、restart_marker_blocks…）原样交给 Pillow。"""
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=80, **save_options)
+    return buffer.getvalue()
+
+
+def tagged_jpeg(mode="RGB", **save_options) -> bytes:
+    """一张带哨兵的 JPEG：按 mode 取图（"L"、"CMYK" 也支持）编码，在 SOI 之后依次插入带哨兵的 EXIF（APP1）、
+    XMP（APP1）、Photoshop 图像资源（APP13）、APP12、ICC（APP2——必须留下的那个，载荷就是
+    IMAGE_KEEPS["image-icc"]）、注释（COM），末尾接上 EOI 之后的尾巴。JFIF 段是 Pillow 自己写的。"""
+    attached = (jpeg_segment(JPEG_APP1, b"Exif\x00\x00" + IMAGE_LEAKS["image-exif"])
+                + jpeg_segment(JPEG_APP1, b"http://ns.adobe.com/xap/1.0/\x00" + IMAGE_LEAKS["image-xmp"])
+                + jpeg_segment(JPEG_APP13, b"Photoshop 3.0\x00" + IMAGE_LEAKS["image-photoshop"])
+                + jpeg_segment(JPEG_APP12, IMAGE_LEAKS["image-app12"])
+                + jpeg_segment(JPEG_APP2, IMAGE_KEEPS["image-icc"])
+                + jpeg_segment(JPEG_COM, IMAGE_LEAKS["image-comment"]))
+    encoded = jpeg_of(sample_image(mode), **save_options)
+    return JPEG_SOI + attached + encoded[len(JPEG_SOI):] + IMAGE_LEAKS["image-trailing"]
+
+
+def decoded_by_mupdf(data: bytes) -> tuple:
+    """MuPDF 解出来的图片：(宽, 高, 分量数, 像素字节)。夹具里的 ICC 段是假的——载荷只有哨兵，不是真的色彩特性文件，
+    MuPDF 打不开它会往标准输出报一行错、照常解码；这里关掉打印、清空它的告警攒存（见 quiet_mupdf）。"""
+    with quiet_mupdf():
+        pixmap = pymupdf.Pixmap(data)
+    return pixmap.width, pixmap.height, pixmap.n, pixmap.samples
+
+
+class JpegStripTest(unittest.TestCase):
+    """_strip_jpeg_metadata：JPEG 字节流去掉附属段与第一个 EOI 之后的字节。手工拼的字节序列（不必能解码），
+    断言输出逐字节相等；真图片另见 JpegOnRealImagesTest。"""
+
+    def test_drops_exif_xmp_photoshop_app12_and_comment_keeps_the_rest_verbatim_and_cuts_at_eoi(self):
+        scan = b"\x12\x34\xff\x00\x56\xff\xd3\x78"  # 扫描数据里的 FF 00（字节填充）与 FF D3（重启标记）都不是标记
+        jfif, icc, adobe = (jpeg_segment(JPEG_APP0, b"JFIF\x00\x01\x01\x00\x07"),
+                            jpeg_segment(JPEG_APP2, b"ICC_PROFILE\x00\x01\x01ICC-KEEP"),
+                            jpeg_segment(JPEG_APP14, b"Adobe\x00\x64\x00\x00\x00\x00"))
+        stream = (JPEG_SOI
+                  + jpeg_segment(JPEG_APP1, b"Exif\x00\x00SENTINEL-IMAGE-EXIF") + jfif
+                  + jpeg_segment(JPEG_APP1, b"http://ns.adobe.com/xap/1.0/\x00SENTINEL-IMAGE-XMP") + icc
+                  + jpeg_segment(JPEG_DQT, b"Q") + jpeg_segment(JPEG_SOF0, b"F") + jpeg_segment(JPEG_DHT, b"H") + adobe
+                  + jpeg_segment(JPEG_APP12, b"SENTINEL-IMAGE-APP12")
+                  + jpeg_segment(JPEG_COM, b"SENTINEL-IMAGE-COMMENT")
+                  + jpeg_segment(JPEG_APP13, b"Photoshop 3.0\x00SENTINEL-IMAGE-PHOTOSHOP")
+                  + jpeg_segment(JPEG_SOS, b"S") + scan + JPEG_EOI + b"SENTINEL-IMAGE-TRAILING")
+        expected = (JPEG_SOI + jfif + icc + jpeg_segment(JPEG_DQT, b"Q") + jpeg_segment(JPEG_SOF0, b"F")
+                    + jpeg_segment(JPEG_DHT, b"H") + adobe + jpeg_segment(JPEG_SOS, b"S") + scan + JPEG_EOI)
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream), (expected, False),
+                         "常见结构：只删该删的段并截尾，留下的顺序与字节原样，不算少见")
+
+    def test_app_segments_are_kept_only_by_their_identifier(self):
+        # 同一个 APP 号，标识不对就不留：APP0 不是 JFIF（JFXX 缩略图）、APP2 不是 ICC（MPF 多图）
+        stream = (JPEG_SOI + jpeg_segment(JPEG_APP0, b"JFXX\x00\x10DROP") + jpeg_segment(JPEG_APP2, b"MPF\x00DROP")
+                  + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\x01" + JPEG_EOI)
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream),
+                         (JPEG_SOI + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\x01" + JPEG_EOI, False))
+
+    def test_returns_none_when_there_is_nothing_to_remove(self):
+        stream = JPEG_SOI + jpeg_segment(JPEG_APP0, b"JFIF\x00") + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\x01" + JPEG_EOI
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream), (None, False))
+
+    def test_a_truncated_stream_without_eoi_keeps_its_bytes_to_the_end(self):
+        stream = (JPEG_SOI + jpeg_segment(JPEG_COM, b"SENTINEL-IMAGE-COMMENT") + jpeg_segment(JPEG_SOF0)
+                  + jpeg_segment(JPEG_SOS) + b"\x01\x02\x03")
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream),
+                         (JPEG_SOI + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\x01\x02\x03", True),
+                         "找不到 EOI：只删段、不截尾；没有 EOI 算少见结构")
+
+    def test_stuffed_bytes_and_restart_markers_inside_the_scan_do_not_end_it(self):
+        restarts = b"".join(bytes((0xFF, 0xD0 + index)) for index in range(8))
+        scan = b"\xff\x00" + restarts + b"\xff\xff\xff"  # 末尾三个 FF 是下一段标记的填充字节
+        stream = JPEG_SOI + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + scan \
+            + jpeg_segment(JPEG_COM, b"SENTINEL-IMAGE-COMMENT") + JPEG_EOI
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream),
+                         (JPEG_SOI + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\xff\x00" + restarts + JPEG_EOI, True),
+                         "扫描照常读到 COM；COM 连同它前面的填充字节整段删；扫描之后删了段算少见结构")
+
+    def test_fill_bytes_before_the_end_marker_are_left_alone_when_nothing_is_dropped(self):
+        restarts = b"".join(bytes((0xFF, 0xD0 + index)) for index in range(8))
+        stream = JPEG_SOI + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\xff\x00" + restarts + b"\xff\xff" + JPEG_EOI
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream), (None, False), "没有可删的就不改：EOI 前的填充字节照留")
+
+    def test_an_arithmetic_scan_ends_by_its_own_rule(self):
+        # 算术编码的扫描里 FF 45、FF 8F、FF 01 都是数据（T.81：FF 后面 ≤ 8F 不是标记）；按霍夫曼规则会把第一个 FF 45 当成标记
+        scan = b"\x11\xff\x45\x22\xff\x8f\x33\xff\x01\x44"
+        stream = (JPEG_SOI + jpeg_segment(JPEG_SOF9) + jpeg_segment(JPEG_DAC) + jpeg_segment(JPEG_SOS) + scan
+                  + jpeg_segment(JPEG_COM, b"SENTINEL") + JPEG_EOI + b"TRAIL")
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream),
+                         (JPEG_SOI + jpeg_segment(JPEG_SOF9) + jpeg_segment(JPEG_DAC) + jpeg_segment(JPEG_SOS) + scan + JPEG_EOI, True))
+
+    def test_a_comment_between_the_scans_of_a_progressive_image_is_dropped_and_the_image_is_uncommon(self):
+        stream = (JPEG_SOI + jpeg_segment(JPEG_SOF2) + jpeg_segment(JPEG_SOS) + b"\x01"
+                  + jpeg_segment(JPEG_COM, b"SENTINEL") + jpeg_segment(JPEG_SOS) + b"\x02" + JPEG_EOI)
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream),
+                         (JPEG_SOI + jpeg_segment(JPEG_SOF2) + jpeg_segment(JPEG_SOS) + b"\x01" + jpeg_segment(JPEG_SOS) + b"\x02" + JPEG_EOI,
+                          True))
+
+    def test_unknown_markers_are_kept_and_make_the_image_uncommon(self):
+        stream = JPEG_SOI + jpeg_segment(JPEG_DNL, b"\x00\x10") + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\x01" + JPEG_EOI
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream), (None, True), "没有可删的，但结构少见")
+
+    def test_unreadable_structure_raises(self):
+        cases = (("不以 SOI 开头", b"\x00\x01" + JPEG_EOI),
+                 ("该是标记的地方不是", JPEG_SOI + b"\x00\x11"),
+                 ("段长小于 2", JPEG_SOI + b"\xff\xfe\x00\x01xxxx"),
+                 ("段长越过末尾", JPEG_SOI + b"\xff\xfe\x00\x40xxxx"),
+                 ("长度字段处就到了末尾", JPEG_SOI + b"\xff\xfe\x00"),
+                 ("只有填充字节就到了末尾", JPEG_SOI + b"\xff\xff"))
+        for label, stream in cases:
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                online_ocr._strip_jpeg_metadata(stream)
+
+    # ── 简报之外补的两条（做变异自查时发现上面钉不住）：段长越界的 SOS、扫描之后只有填充字节 ──
+
+    def test_an_out_of_range_scan_header_length_raises_even_when_no_marker_follows(self):
+        # 段长越界一律读不出来（方案第 5 节「我的裁定 2」）。别的段段长越界时，下一轮读标记就会抛，删不删这条检查
+        # 都一样，上面那两例钉不住它；SOS 不会——段长越界被放过之后，扫描数据一路读到末尾，会被当成「流被截断」
+        # 而不是读不出来
+        for label, header in (("段长小于 2", b"\xff\xda\x00\x01"), ("段长越过末尾", b"\xff\xda\x00\x40")):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                online_ocr._strip_jpeg_metadata(JPEG_SOI + jpeg_segment(JPEG_SOF0) + header + b"\x01\x02\x03")
+
+    def test_only_fill_bytes_after_the_scan_raises(self):
+        # 「FF 后面不是 00 也不是 D0–D7 就是标记」：扫描到填充字节就结束了，那后面该是一个标记。只有填充字节就到了
+        # 末尾，与 SOI 之后只有填充字节是同一种读不出来（上面「只有填充字节就到了末尾」那一例），不算「找不到 EOI」
+        for label, frame in (("霍夫曼编码", jpeg_segment(JPEG_SOF0)), ("算术编码", jpeg_segment(JPEG_SOF9))):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                online_ocr._strip_jpeg_metadata(JPEG_SOI + frame + jpeg_segment(JPEG_SOS) + b"\x01\x02" + b"\xff\xff")
+
+
+class JpegOnRealImagesTest(unittest.TestCase):
+    """_strip_jpeg_metadata 用在真图片上：Pillow 编码的五档——基线、渐进式、带重启标记、灰度、CMYK——各塞进带哨兵的
+    附属段与 EOI 之后的尾巴；剥离后哨兵一个不在、解码要用的段照留、MuPDF 解出来的像素与原图片相同。"""
+
+    # 档位 → 存盘选项。只有渐进式是少见结构（多张扫描），其余四档都是基线的顺序编码
+    VARIANTS = (("基线", {}), ("渐进式", {"progressive": True}), ("带重启标记", {"restart_marker_blocks": 4}),
+                ("灰度", {"mode": "L"}), ("CMYK", {"mode": "CMYK"}))
+
+    def test_tagged_images_lose_sentinels_and_decode_to_the_same_pixels(self):
+        for label, options in self.VARIANTS:
+            with self.subTest(label):
+                tagged = tagged_jpeg(**options)
+                # 布置自证：哨兵都在；ICC 在每一档里，JFIF 只在前四档里（Pillow 给 CMYK 写的是 Adobe 段、没有 JFIF）；
+                # 图解得开
+                for name, sentinel in IMAGE_LEAKS.items():
+                    self.assertIn(sentinel, tagged, f"布置没生效：原图片流里没有 {name}")
+                self.assertIn(IMAGE_KEEPS["image-icc"], tagged, "布置没生效：没有 ICC 段")
+                if label == "CMYK":
+                    self.assertNotIn(IMAGE_KEEPS["image-jfif"], tagged, "布置没生效：CMYK 不该有 JFIF 段")
+                    self.assertIn(b"Adobe", tagged, "布置没生效：CMYK 该有 Adobe 段")
+                else:
+                    self.assertIn(IMAGE_KEEPS["image-jfif"], tagged, "布置没生效：没有 JFIF 段")
+                original = decoded_by_mupdf(tagged)
+                self.assertEqual(original[:2], (72, 54), "原图片解得开")
+
+                stripped, uncommon = online_ocr._strip_jpeg_metadata(tagged)
+
+                self.assertIsNotNone(stripped, "有可去掉的，不该原样返回")
+                for name, sentinel in IMAGE_LEAKS.items():
+                    self.assertNotIn(sentinel, stripped, f"{name} 外发了")
+                self.assertIn(IMAGE_KEEPS["image-icc"], stripped, "ICC 段要留下")
+                if label == "CMYK":
+                    self.assertIn(b"Adobe", stripped, "Adobe 段要留下")
+                else:
+                    self.assertIn(IMAGE_KEEPS["image-jfif"], stripped, "JFIF 段要留下")
+                self.assertTrue(stripped.endswith(JPEG_EOI), "EOI 之后的字节要截掉")
+                self.assertEqual(decoded_by_mupdf(stripped), original, "剥离前后解出来的像素不一样")
+                self.assertEqual(uncommon, label == "渐进式", "只有渐进式算少见结构")
+
+    def test_a_clean_image_is_left_alone(self):
+        self.assertEqual(online_ocr._strip_jpeg_metadata(jpeg_of(sample_image())), (None, False))
 
 
 class UploadSubPdfTest(unittest.TestCase):
