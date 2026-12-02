@@ -368,6 +368,8 @@ pnpm --filter api start:worker:ai-bid-analysis # run the pre-built worker
 
 > **长文档与失败原因（2026-12-01）**：①把整份文档送进模型的调用点都在 ai-bid-analysis 里——招标条款提取（单发与分块）、条款比对、标书关键信息四处，调用前都过 `ai-bid-analysis/utils/token-budget.ts` 的闸（前三处 `assertInputWithinBudget`，标书正文在 `bidder.processor` 按同一口径 `estimateInputTokens > MAX_INPUT_TOKENS` 超限跳过）；**新增同类调用照此接入**。②招标条款提取已按页分块：每块最多 80 页 / 48,000 字、相邻块重叠 3 页、合并去重并把跨块的半句并入；提示词版本按内容哈希记在 `aiProvenance`。③数字版 PDF 逐页切分，文字不足 100 字的页交识别服务补——混排文件（专家自定义抽取、得分点提取、AI 分析）从此依赖识别服务可用，不可用时前两条回 503、分析任务记失败原因。④失败原因走 `failureReasonFor`（模型服务错误按类型归类，不解析报错文字），落任务/结果行的 `failureReason` 列，在 :3006 辅助评标与 :3007 进度卡显示；重新分析、重试会清空它。⑤存量项目「重新分析」不重提条款，只补标书侧。⑥`AI_TENDER_EXTRACT_CHUNK_PAGES=0` 回到整份单发提取（只作开/关，见 `docs/ops-scaling.md`）。
 
+> **价格分口径与先比对后评分（2026-12-02）**：①AI 价格分跟项目评标办法走——口径判定在 `ai-bid-analysis/utils/price-score.ts`（`resolvePriceScoreBasis`：配了公式走官方 `PriceFormulaService`；评标办法或采购文件提取结果是最低价类按最低评标价法；明确选了综合评估法又没配公式的不看采购文件文字；其余维持「报价偏离平均价」估算），「有没有配公式、实际生效办法」复用 `@water-erp/shared` 的 `resolvePriceFormulaType`/`deriveEvaluationMethod`；报价取开标记录（`resolveOpeningAmountUnitMap`+`parseAmountToWan`），首轮与收尾重算共用 `BidPriceScoreService.scoreGroup`（一家各价格项的满分一起交给它：合计按官方算法算，再分摊到各项），依据落 PRICE 评分项 `priceBasis`。**资格与价格各管各的**（用户裁定：资格不通过照常算分、照常进基准，只在名次上排最后）。与 :3007 官方结果有已知差异（设计稿第 9 节）：官方把表决判废、废标标记的单位剔出价格基准、超限价判废，AI 不剔、不判废，只在依据里写明；开标记录认不出报价的可评单位，AI 退回关键信息报价、官方按 0 分计。②条款比对在评分之前，资格与★条款的比对结果经 `fillPrompt` 进评分提示词；审查项 `pass` 三值（`null`=待核对）、`starredResponse.pending`、`allMet` 由程序按 `unmet` 得出；`resolveQualification` 吃 `gateFailures`（审查项判不通过 → 资格不通过；只往这一个方向走，不回头改审查项——用户裁定）。③排名先后只有 shared 的 `sortAssistRanking` 一份（报告与专家门户共用）。存量结果不回填，重新分析后生效。
+
 ### ENV Configuration
 
 `apps/api/.env` (the only `.env` file in the project):
