@@ -14,6 +14,7 @@ import {
   sortAssistRanking,
   type AiPriceBasis,
 } from '@water-erp/shared';
+import { isPriceNotCounted } from '../utils/price-score';
 
 // bidder 关联 bidSupplier 取 supplierName（AiBidderResult 无 name 字段）
 type BidderWithSupplier = AiBidderResult & {
@@ -25,6 +26,7 @@ type ScoreItemOfBidder = {
   category?: string;
   maxScore?: number | string | null;
   score?: number | string | null;
+  reason?: string | null;
   priceBasis?: AiPriceBasis | null;
 };
 
@@ -278,6 +280,7 @@ export class ReportGeneratorService {
    * 价格分只保留一位小数，报价很接近的两家分数会并列，所以按报价取、不按分数取。
    * 报价先看价格评分项计算依据里的「本报价」（开标记录口径），没有再取关键信息里的报价
    * （模型从标书里读的数）；都没有的不参与比较。
+   * 未计价格分的单位（开标记录认不出它的报价）没有可比的报价，不退回关键信息里的报价。
    */
   private lowestPriceWinner(passed: BidderWithSupplier[]): { bidder: BidderWithSupplier; quoteWan: number | null } {
     let winner = passed[0];
@@ -298,6 +301,7 @@ export class ReportGeneratorService {
       typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
     for (const it of scoreItemsOf(b)) {
       if (!isPriceScoreItem(it)) continue;
+      if (isPriceNotCounted(it)) return null;
       const own = /本报价 ([\d.]+) 万元/.exec(it.priceBasis?.note ?? '')?.[1];
       const n = own != null ? Number(own) : NaN;
       if (Number.isFinite(n) && n > 0) return n;

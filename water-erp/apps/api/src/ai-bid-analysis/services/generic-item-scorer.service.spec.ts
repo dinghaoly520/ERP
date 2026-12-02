@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { GenericItemScorerService } from './generic-item-scorer.service';
 import { ITEM_SCORING_PROMPT } from '../prompts/item-scoring.prompt';
 import { NO_REQUIREMENT_EVIDENCE } from '../utils/scoring-evidence';
+import { PRICE_NOT_COUNTED_REASON } from '../utils/price-score';
 import { LlmService } from '../../local-ai/llm.service';
 import { PriceAnalyzerService } from './price-analyzer.service';
 import type { BidScoreItem } from '@prisma/client';
@@ -325,6 +326,22 @@ describe('GenericItemScorerService — per-item 评分测试 (C13)', () => {
     // 分析层成功时 evidence 会被换成「策略：…」那一行（既有行为），计算依据在 priceBasis 上
     expect(result.scoreItems[0]).toMatchObject({ score: 99.3, reason: '价格分按最低评标价法计算：有效报价 2 家', priceBasis });
     expect(mockPriceAnalyzer.analyze).toHaveBeenCalledWith({ quotePrice: 99.2 }, null, 'task-1', 'bs-1');
+  });
+
+  // 2026-12-02 用户裁定：开标记录认不出报价的可评单位不计价格分
+  it('未计价格分的价格项：直接采用，不让模型再写报价分析盖上去（没有报价可分析）', async () => {
+    const notCounted = {
+      score: 0, reason: PRICE_NOT_COUNTED_REASON, evidence: '',
+      priceBasis: { kind: 'project_formula' as const, label: '最低评标价法', source: '项目配置的价格公式', note: PRICE_NOT_COUNTED_REASON },
+    };
+    const result = await service.score(
+      [makePriceItem({ id: 'si-price', maxScore: 100 })], { quotePrice: 88 }, null, 'task-1', 'bs-1', [98.5, 99.2],
+      { priceScores: { 'si-price': notCounted } },
+    );
+    expect(result.scoreItems[0]).toEqual({ scoreItemId: 'si-price', category: 'PRICE', name: '报价', score: 0, maxScore: 100, reason: PRICE_NOT_COUNTED_REASON, evidence: '', confidence: 0.9, priceBasis: notCounted.priceBasis });
+    expect(mockPriceAnalyzer.analyze).not.toHaveBeenCalled();
+    expect(result.categoryTotals).toEqual({ PRICE: { score: 0, max: 100 } });
+    expect(result.totalScore).toBe(0);
   });
 
   it('审查项的 pass 三值：true/false/null 原样保留，字符串与缺失归一；有分值的项不产生 null', async () => {   // Review Focus 2

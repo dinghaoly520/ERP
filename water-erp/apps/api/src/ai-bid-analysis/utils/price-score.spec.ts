@@ -38,9 +38,12 @@ describe('allocatePriceTotal（价格分合计按各项满分分摊）', () => {
 
 describe('isPriceEligibleSupplier（可评供应商，镜像官方的取数范围）', () => {
   const ok = { decryptStatus: 'SUCCESS', submitStatus: '已提交', confirmStatus: 'CONFIRMED' };
-  it('解密成功、未撤回、开标已确认三个都成立才算；不看废标标记（判废的单位照常进基准）', () => {
+  // 2026-12-02 用户裁定（推翻此前「判废的单位照常进基准」）：被标记废标的单位不进价格基准，与 :3007 官方预览同一范围
+  it('解密成功、未撤回、开标已确认、没有被标记废标四个都成立才算；被标记废标的不算', () => {
     expect(isPriceEligibleSupplier(ok)).toBe(true);
-    expect(isPriceEligibleSupplier({ ...ok, bidValidity: 'invalid' })).toBe(true);
+    expect(isPriceEligibleSupplier({ ...ok, bidValidity: 'valid' })).toBe(true);
+    expect(isPriceEligibleSupplier({ ...ok, bidValidity: null })).toBe(true);
+    expect(isPriceEligibleSupplier({ ...ok, bidValidity: 'invalid' })).toBe(false);
     expect(isPriceEligibleSupplier({ ...ok, decryptStatus: 'DANGER' })).toBe(false);
     expect(isPriceEligibleSupplier({ ...ok, submitStatus: '已撤回' })).toBe(false);
     expect(isPriceEligibleSupplier({ ...ok, confirmStatus: 'PENDING' })).toBe(false);

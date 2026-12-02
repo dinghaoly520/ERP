@@ -154,16 +154,35 @@ export interface SupplierEligibility {
   decryptStatus?: string | null;
   submitStatus?: string | null;
   confirmStatus?: string | null;
-  /** 废标标记 'valid' | 'invalid'：读了也不筛——判废的单位照常进价格基准（同多数票判废） */
+  /** 废标标记 'valid' | 'invalid'：被标记废标的单位不算可评（2026-12-02 用户裁定，推翻此前「判废的单位照常进基准」） */
   bidValidity?: string | null;
 }
 
 /**
- * 可评供应商：解密成功、未撤回、开标已确认。这是官方结果生成
- * （bid-evaluation-results.service.ts 的 activeSuppliers）与 :3007 官方预览
- * （bid.service.ts#getLiveOfficialScores）取报价的范围，价格基准照它来才对得上。
- * 官方还多筛一条 bidValidity !== 'invalid'，这里不筛：被判废的单位照常进基准（用户裁定）。
+ * 可评供应商：解密成功、未撤回、开标已确认、没有被标记废标——与 :3007 官方预览
+ * （bid.service.ts#getLiveOfficialScores）、官方结果生成（bid-evaluation-results.service.ts）的可评范围是同一组条件，
+ * 价格基准照它来才对得上。
+ * 废标标记只认投标单位上的那一个（评标委员会表决不通过票过半、主持人手工标记、异议裁决、生成评标结果时落下的）；
+ * AI 自己判的「资格审查不通过」不影响可评——资格与价格各管各的（用户裁定）。
  */
 export function isPriceEligibleSupplier(s: SupplierEligibility): boolean {
-  return s.decryptStatus === 'SUCCESS' && s.submitStatus !== '已撤回' && s.confirmStatus === 'CONFIRMED';
+  return (
+    s.decryptStatus === 'SUCCESS' &&
+    s.submitStatus !== '已撤回' &&
+    s.confirmStatus === 'CONFIRMED' &&
+    s.bidValidity !== 'invalid'
+  );
 }
+
+/** 报价从哪里来：opening_record=只认开标记录；key_info=可评单位的开标记录一家都认不出，整体退回关键信息里的报价 */
+export type PriceSource = 'opening_record' | 'key_info';
+
+/**
+ * 只认开标记录时，这一家认不出报价：价格项的理由与依据都写这一句
+ * （用户 2026-12-02 裁定：不计价格分，不拿关键信息里的报价顶替）
+ */
+export const PRICE_NOT_COUNTED_REASON = '开标记录里没有这家可识别的报价，未计价格分';
+
+/** 价格项是不是「未计」（理由是上面那一句）。判断只走这里，别去比依据里的文字 */
+export const isPriceNotCounted = (item: { reason?: unknown } | null | undefined): boolean =>
+  item?.reason === PRICE_NOT_COUNTED_REASON;

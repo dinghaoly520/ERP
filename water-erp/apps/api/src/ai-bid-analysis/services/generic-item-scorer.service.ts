@@ -11,7 +11,7 @@ import { deterministicSeed } from '../utils';
 import { aggregateScoreSamples } from '../utils/score-samples';
 import { fillPrompt } from '../utils/prompt-fill';
 import { NO_REQUIREMENT_EVIDENCE } from '../utils/scoring-evidence';
-import { meanDeviationPriceScore } from '../utils/price-score';
+import { isPriceNotCounted, meanDeviationPriceScore } from '../utils/price-score';
 import { isReviewItem } from '../utils/qualification';
 import type { AiScoreItem, TenderRequirements } from '../types';
 
@@ -134,8 +134,10 @@ export class GenericItemScorerService {
 
     // 价格项：公式客观分 + LLM 分析层（方案2，复用 procurement price.prompt）
     const priceResults = await Promise.all(
-      priceItems.map((si) => {
+      priceItems.map(async (si) => {
         const precomputed = opts.priceScores?.[si.id];
+        // 未计价格分（开标记录认不出这家的报价）：没有报价可分析，这一项原样采用，不让模型写的报价分析盖上去
+        if (precomputed && isPriceNotCounted(precomputed)) return this.fromPrecomputed(si, precomputed);
         return this.scorePriceWithAnalysis(
           si,
           extractedInfo,

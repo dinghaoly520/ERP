@@ -1,6 +1,7 @@
 // apps/api/src/ai-bid-analysis/services/report-generator.service.spec.ts
 // 修复 BUSINESS/COMMERCIAL 命名 bug：categoryTotals key 是 BUSINESS（schema:78），不是 COMMERCIAL
 import { ReportGeneratorService } from './report-generator.service';
+import { PRICE_NOT_COUNTED_REASON } from '../utils/price-score';
 
 describe('ReportGeneratorService — categoryTotals key（BUSINESS 非 COMMERCIAL）', () => {
   let service: ReportGeneratorService;
@@ -137,6 +138,17 @@ describe('ReportGeneratorService — 排名、评分方法与结论（2026-12-02
     const text = (service as any).generateConclusion(task, [yi, jia], null);
     expect(text).toContain('资格审查与响应性审查通过且报价最低的是甲（报价 99.05 万元）。');
     expect(text).toContain('排序说明：甲 资格审查与响应性审查通过、报价最低，风险等级为低。');
+  });
+
+  // 2026-12-02 用户裁定：开标记录认不出报价的可评单位不计价格分
+  it('最低价类办法：未计价格分的单位（开标记录认不出报价）不参与「报价最低」的比较，不拿关键信息里的报价顶替', () => {
+    const notCounted = { ...bidder('br-1', '甲', 40, '通过'), keyInfo: { quotePrice: 50 },
+      scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 0, maxScore: 100, reason: PRICE_NOT_COUNTED_REASON, priceBasis: { ...basis, note: PRICE_NOT_COUNTED_REASON } }] };
+    const yi = { ...bidder('br-2', '乙', 100, '通过'), keyInfo: { quotePrice: 150 },
+      scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 100, maxScore: 100, priceBasis: { ...basis, note: '有效报价 2 家，最低 98.5 万元，本报价 98.5 万元' } }] };
+    const text = (service as any).generateConclusion(task, [notCounted, yi], null);
+    expect(text).toContain('资格审查与响应性审查通过且报价最低的是乙（报价 98.5 万元）。');
+    expect(text).not.toContain('甲（报价');
   });
 
   it('最低价类办法：价格分并列（只保留一位小数）时按报价高低取第一名，不按名次', () => {

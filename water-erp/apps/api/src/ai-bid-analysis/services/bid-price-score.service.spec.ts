@@ -1,6 +1,7 @@
 import { BidPriceScoreService } from './bid-price-score.service';
 import { PriceFormulaService } from '../../bid/price-formula.service';
 import { Prisma } from '@prisma/client';
+import { PRICE_NOT_COUNTED_REASON } from '../utils/price-score';
 
 describe('BidPriceScoreService', () => {
   const eligible = (id: string) => ({ id, decryptStatus: 'SUCCESS', submitStatus: '已提交', confirmStatus: 'CONFIRMED' });
@@ -13,8 +14,14 @@ describe('BidPriceScoreService', () => {
       bidProject: { findUnique: jest.fn().mockResolvedValue(proj) },
       aiBidderResult: { findMany: jest.fn().mockResolvedValueOnce(rows).mockResolvedValue(completed), update: jest.fn().mockResolvedValue({}) },
       bidOpeningRecord: { findMany: jest.fn().mockResolvedValue(records) },
-      // 本服务查可评状态（select 带 confirmStatus）；单位工具只查 id
-      bidSupplier: { findMany: jest.fn().mockImplementation(async (args: any) => (args?.select?.confirmStatus ? suppliers : suppliers.map((s: any) => ({ id: s.id })))) },
+      // 本服务查可评状态（select 带 confirmStatus）；单位工具只查 id。
+      // 照真实接口的样子只回选中的列：服务漏选哪一列（比如废标标记），下面的用例就看不见那一列
+      bidSupplier: {
+        findMany: jest.fn().mockImplementation(async (args: any) => {
+          const keys: string[] = args?.select?.confirmStatus ? Object.keys(args.select) : ['id'];
+          return suppliers.map((s: any) => Object.fromEntries(keys.map((k) => [k, k in s ? s[k] : null])));
+        }),
+      },
       supplierBidSubmission: { findMany: jest.fn().mockResolvedValue([]) },
     };
     service = new BidPriceScoreService(prisma, new PriceFormulaService());
@@ -23,25 +30,87 @@ describe('BidPriceScoreService', () => {
   const task = { projectId: 'p-1', requirements: null };
 
   it('报价取开标记录并换算成万元；限价在库里是 Decimal 对象，也要换算成万元', async () => {
-    setup(task, lowest, [row('br-1', 'bs-1', 999), row('br-2', 'bs-2', 99.2), row('br-3', 'bs-3', 99.05), row('br-4', 'bs-4', 0, { keyInfo: { quotePrice: '97.5' } })],
-      [{ bidSupplierId: 'bs-1', amount: '98.5', amountUnit: '万元' }, { bidSupplierId: 'bs-2', amount: '面议', amountUnit: null }]);
+    setup(task, lowest, [row('br-1', 'bs-1', 999), row('br-2', 'bs-2', 99.2), row('br-3', 'bs-3', 99.05)],
+      [{ bidSupplierId: 'bs-1', amount: '98.5', amountUnit: '万元' }, { bidSupplierId: 'bs-2', amount: '99.2', amountUnit: '万元' }, { bidSupplierId: 'bs-3', amount: '99.05', amountUnit: '万元' }]);
     const ctx = await service.loadContext('t-1');
-    expect(ctx.byBidder.get('br-1')?.priceWan).toBe(98.5);
-    expect(ctx.byBidder.get('br-2')?.priceWan).toBe(99.2);   // 开标记录认不出来 → 关键信息里的报价
-    expect(ctx.byBidder.get('br-3')?.priceWan).toBe(99.05);  // 没有开标记录 → 关键信息里的报价
-    expect(ctx.byBidder.get('br-4')?.priceWan).toBe(97.5);   // 关键信息里的报价是数字字符串的也认（与原来一样）
+    expect(ctx.byBidder.get('br-1')?.priceWan).toBe(98.5);  // 开标记录优先于关键信息里的报价
+    expect(ctx.byBidder.get('br-2')?.priceWan).toBe(99.2);
+    expect(ctx.byBidder.get('br-3')?.priceWan).toBe(99.05);
+    expect(ctx.priceSource).toBe('opening_record');
     expect(ctx.ceilingPriceWan).toBe(99.5);
     expect(ctx.basis).toMatchObject({ kind: 'project_formula', formulaType: 'lowest_price' });
     expect([...ctx.enginePrices.keys()]).toEqual(['br-1', 'br-2', 'br-3']);
   });
 
-  it('开标记录是旧轨文本：带「元」字的、千分位的、裸数字的都按官方的认法换算；实在认不出的退回关键信息报价', async () => {   // Review Focus 1
+  // 2026-12-02 用户裁定：可评单位的开标记录一家都认不出报价，才整体退回关键信息里的报价（没有开标记录的项目维持原做法）
+  it('可评单位的开标记录一家都认不出报价 → 整体退回关键信息里的报价（与原来一样）；关键信息里的报价是数字字符串的也认', async () => {
+    setup(task, lowest, [row('br-1', 'bs-1', 999), row('br-2', 'bs-2', 99.2), row('br-3', 'bs-3', 99.05), row('br-4', 'bs-4', 0, { keyInfo: { quotePrice: '97.5' } })],
+      [{ bidSupplierId: 'bs-1', amount: '面议', amountUnit: null }, { bidSupplierId: 'bs-2', amount: '待唱标', amountUnit: null }],
+      [], [eligible('bs-1'), eligible('bs-2'), eligible('bs-3'), eligible('bs-4')]);
+    const ctx = await service.loadContext('t-1');
+    expect(ctx.priceSource).toBe('key_info');
+    expect(ctx.byBidder.get('br-1')?.priceWan).toBe(999);    // 开标记录认不出来 → 关键信息里的报价
+    expect(ctx.byBidder.get('br-2')?.priceWan).toBe(99.2);   // 开标记录里不是金额 → 关键信息里的报价
+    expect(ctx.byBidder.get('br-3')?.priceWan).toBe(99.05);  // 没有开标记录 → 关键信息里的报价
+    expect(ctx.byBidder.get('br-4')?.priceWan).toBe(97.5);   // 关键信息里的报价是数字字符串的也认（与原来一样）
+    expect(ctx.benchmarkPricesWan).toEqual([999, 99.2, 99.05, 97.5]);
+  });
+
+  it('认得出开标记录的只有不可评的单位时，可评单位仍整体退回关键信息里的报价；不可评那家自己的报价照用它的开标记录', async () => {
+    setup(task, lowest, [row('br-1', 'bs-1', 98.5), row('br-2', 'bs-2', 99.2)],
+      [{ bidSupplierId: 'bs-1', amount: '面议', amountUnit: null }, { bidSupplierId: 'bs-2', amount: '90', amountUnit: '万元' }],
+      [], [eligible('bs-1'), { ...eligible('bs-2'), confirmStatus: 'PENDING' }]);
+    const ctx = await service.loadContext('t-1');
+    expect(ctx.priceSource).toBe('key_info');
+    expect(ctx.byBidder.get('br-1')?.priceWan).toBe(98.5);
+    expect(ctx.byBidder.get('br-2')?.priceWan).toBe(90);
+    expect(ctx.benchmarkPricesWan).toEqual([98.5]);
+  });
+
+  it('开标记录是旧轨文本：带「元」字的、千分位的、裸数字的都按官方的认法换算；有一家认得出，基准就只认开标记录——认不出的那家不进基准、不计价格分', async () => {   // Review Focus 1
     setup(task, lowest, [row('br-1', 'bs-1', 50), row('br-2', 'bs-2', 60), row('br-3', 'bs-3', 70), row('br-4', 'bs-4', 80)],
       [{ bidSupplierId: 'bs-1', amount: '980000元', amountUnit: null }, { bidSupplierId: 'bs-2', amount: '1,000,000', amountUnit: null }, { bidSupplierId: 'bs-3', amount: '120万元', amountUnit: null }, { bidSupplierId: 'bs-4', amount: '面议', amountUnit: null }],
       [], [eligible('bs-1'), eligible('bs-2'), eligible('bs-3'), eligible('bs-4')]);
     const ctx = await service.loadContext('t-1');
-    expect([...ctx.byBidder.values()].map((b) => b.priceWan).sort((a, b) => a - b)).toEqual([80, 98, 100, 120]);
-    expect(ctx.benchmarkPricesWan).toEqual([98, 100, 120, 80]);
+    expect([...ctx.byBidder.values()].map((b) => b.priceWan).sort((a, b) => a - b)).toEqual([98, 100, 120]);   // 第四家认不出，没有报价
+    expect(ctx.benchmarkPricesWan).toEqual([98, 100, 120]);
+    // 认不出的那家：不计价格分（不拿关键信息里的 80 顶替），理由与依据里写明
+    const notCounted = { score: 0, reason: PRICE_NOT_COUNTED_REASON, evidence: '', priceBasis: { kind: 'project_formula', label: '最低评标价法', source: '项目配置的价格公式', note: PRICE_NOT_COUNTED_REASON } };
+    expect(service.scoreOne(ctx, 'br-4', 100)).toEqual(notCounted);
+    // 别家按三家的报价算：最低 98 万
+    expect([1, 2, 3].map((n) => service.scoreOne(ctx, `br-${n}`, 100).score)).toEqual([100, 98, 81.7]);
+  });
+
+  it('只认开标记录时：可评单位没有开标记录、或记录认不出报价 → 不进基准、不计价格分，不拿关键信息里的报价顶替', async () => {
+    setup(task, lowest, [row('br-1', 'bs-1', 98.5), row('br-2', 'bs-2', 88), row('br-3', 'bs-3', 77)],
+      [{ bidSupplierId: 'bs-1', amount: '98.5', amountUnit: '万元' }, { bidSupplierId: 'bs-3', amount: '面议', amountUnit: '万元' }],
+      [], [eligible('bs-1'), eligible('bs-2'), eligible('bs-3')]);
+    const ctx = await service.loadContext('t-1');
+    expect(ctx.priceSource).toBe('opening_record');
+    expect(ctx.byBidder.has('br-1')).toBe(true);
+    expect(ctx.byBidder.has('br-2')).toBe(false);   // 没有开标记录
+    expect(ctx.byBidder.has('br-3')).toBe(false);   // 记录认不出报价
+    expect(ctx.benchmarkPricesWan).toEqual([98.5]);
+    expect(service.scoreOne(ctx, 'br-2', 100)).toMatchObject({ score: 0, reason: PRICE_NOT_COUNTED_REASON, priceBasis: { note: PRICE_NOT_COUNTED_REASON } });
+    expect(service.scoreOne(ctx, 'br-3', 100).score).toBe(0);
+    // 满分不是正数的价格项照旧不带依据
+    expect(service.scoreOne(ctx, 'br-2', 0)).toEqual({ score: 0, reason: '', evidence: '', priceBasis: null });
+  });
+
+  // 2026-12-02 用户裁定：被标记废标的单位不进价格基准（与 :3007 官方预览同一范围）
+  it('被标记废标的单位不进价格基准；它自己的价格分照常算，不拉低别人', async () => {
+    setup(task, lowest, [row('br-1', 'bs-1', 98.5), row('br-2', 'bs-2', 99.2), row('br-3', 'bs-3', 90)],
+      [{ bidSupplierId: 'bs-1', amount: '98.5', amountUnit: '万元' }, { bidSupplierId: 'bs-2', amount: '99.2', amountUnit: '万元' }, { bidSupplierId: 'bs-3', amount: '90', amountUnit: '万元' }],
+      [], [eligible('bs-1'), eligible('bs-2'), { ...eligible('bs-3'), bidValidity: 'invalid' }]);
+    const ctx = await service.loadContext('t-1');
+    expect(ctx.benchmarkPricesWan).toEqual([98.5, 99.2]);
+    expect([...ctx.enginePrices.keys()]).toEqual(['br-1', 'br-2']);
+    // 废标那家报价最低（90 万）：不算进来之后，另外两家按 98.5 万的最低价算
+    expect(service.scoreOne(ctx, 'br-1', 100)).toMatchObject({ score: 100, priceBasis: { note: '有效报价 2 家，最低 98.5 万元，本报价 98.5 万元' } });
+    expect(service.scoreOne(ctx, 'br-2', 100).score).toBe(99.3);
+    // 废标那家：自己的分照常算（把基准加上自己再算），不在别人的基准里
+    expect(service.scoreOne(ctx, 'br-3', 100).score).toBe(100);
+    expect(ctx.inBenchmark.has('br-3')).toBe(false);
   });
 
   it('价格基准只取可评供应商（解密成功、未撤回、开标已确认）；没有分析行的可评供应商照常进基准', async () => {
@@ -162,5 +231,47 @@ describe('BidPriceScoreService', () => {
     setup(task, lowest, [row('br-1', 'bs-1', 98.5)]);
     await service.recalculate('t-1');
     expect(prisma.aiBidderResult.update).not.toHaveBeenCalled();
+  });
+
+  // 2026-12-02 用户裁定：只认开标记录时，认不出报价的可评单位不计价格分
+  it('收尾重算（只认开标记录）：开标记录认不出报价的那家写成未计，不拿关键信息里的报价顶替；合计与总分跟着变', async () => {
+    const price = (reason: string) => ({ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 0, maxScore: 100, reason, confidence: 0.9 });
+    const completed = [
+      { id: 'br-1', keyInfo: { quotePrice: 98.5 }, scoreItems: [price('模型写的报价分析')], categoryTotals: { PRICE: { score: 0, max: 100 } }, totalScore: 0 },
+      { id: 'br-2', keyInfo: { quotePrice: 99.2 }, scoreItems: [price('报价数据不足，无法公式计算')], categoryTotals: { PRICE: { score: 0, max: 100 } }, totalScore: 0 },
+      // 这一家首轮算出过分数（当时的开标记录认得出），现在记录认不出了
+      { id: 'br-3', keyInfo: { quotePrice: 60 }, scoreItems: [{ ...price('模型写的报价分析'), score: 100, evidence: '策略：低价（置信度 0.80）', priceAnalysis: { deviation: '-3%' } }],
+        categoryTotals: { PRICE: { score: 100, max: 100 }, TECHNICAL: { score: 40, max: 50 } }, totalScore: 140 },
+    ];
+    setup(task, lowest, [row('br-1', 'bs-1', 98.5), row('br-2', 'bs-2', 99.2), row('br-3', 'bs-3', 60)],
+      [{ bidSupplierId: 'bs-1', amount: '98.5', amountUnit: '万元' }, { bidSupplierId: 'bs-2', amount: '99.2', amountUnit: '万元' }, { bidSupplierId: 'bs-3', amount: '面议', amountUnit: '万元' }], completed);
+    await service.recalculate('t-1');
+    const saved = prisma.aiBidderResult.update.mock.calls.map(([c]) => c);
+    expect(saved.map((c) => c.where.id)).toEqual(['br-1', 'br-2', 'br-3']);
+    // 模型写的理由照旧保留，分数与依据按两家可评报价算（认不出的 60 万没有进来）
+    expect(saved[0].data.scoreItems[0]).toMatchObject({ score: 100, reason: '模型写的报价分析', priceBasis: { note: '有效报价 2 家，最低 98.5 万元，本报价 98.5 万元' } });
+    expect(saved[1].data.scoreItems[0]).toMatchObject({ score: 99.3, reason: '价格分按最低评标价法计算：有效报价 2 家，最低 98.5 万元，本报价 99.2 万元' });
+    // 第三家关键信息里读出了 60 万，但开标记录认不出 → 未计：这一项不再带模型的报价分析
+    expect(saved[2].data.scoreItems[0]).toEqual({
+      scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 0, maxScore: 100, reason: PRICE_NOT_COUNTED_REASON, evidence: '', confidence: 0.9,
+      priceBasis: { kind: 'project_formula', label: '最低评标价法', source: '项目配置的价格公式', note: PRICE_NOT_COUNTED_REASON },
+    });
+    expect(saved[2].data.categoryTotals).toEqual({ PRICE: { score: 0, max: 100 }, TECHNICAL: { score: 40, max: 50 } });
+    expect(saved[2].data.totalScore).toBe(40);
+  });
+
+  it('收尾重算：理由还是「未计」「数据不足」这两句占位话的，换成这一次算出来的依据', async () => {
+    const price = (reason: string) => ({ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 0, maxScore: 100, reason });
+    const completed = [
+      // 首轮时开标记录还认不出 → 未计；现在记录补上了
+      { id: 'br-1', keyInfo: { quotePrice: 98.5 }, scoreItems: [price(PRICE_NOT_COUNTED_REASON)], categoryTotals: { PRICE: { score: 0, max: 100 } }, totalScore: 0 },
+      { id: 'br-2', keyInfo: { quotePrice: 99.2 }, scoreItems: [price('报价数据不足，无法公式计算')], categoryTotals: { PRICE: { score: 0, max: 100 } }, totalScore: 0 },
+    ];
+    setup(task, lowest, [row('br-1', 'bs-1', 98.5), row('br-2', 'bs-2', 99.2)],
+      [{ bidSupplierId: 'bs-1', amount: '98.5', amountUnit: '万元' }, { bidSupplierId: 'bs-2', amount: '99.2', amountUnit: '万元' }], completed);
+    await service.recalculate('t-1');
+    const saved = prisma.aiBidderResult.update.mock.calls.map(([c]) => c);
+    expect(saved[0].data.scoreItems[0]).toMatchObject({ score: 100, reason: '价格分按最低评标价法计算：有效报价 2 家，最低 98.5 万元，本报价 98.5 万元' });
+    expect(saved[1].data.scoreItems[0]).toMatchObject({ score: 99.3, reason: '价格分按最低评标价法计算：有效报价 2 家，最低 98.5 万元，本报价 99.2 万元' });
   });
 });
