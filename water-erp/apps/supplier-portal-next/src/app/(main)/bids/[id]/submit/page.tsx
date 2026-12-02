@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { bidApi } from "@/lib/api/bid";
 import { supplierApi } from "@/lib/api/supplier";
 import { submissionStatusLabel, showSaveDraft, WITHDRAWN_BID_HINT } from "@/lib/bid-submission-status";
+import { preflightFailTitle } from "@/lib/submit-preflight-copy";
 import {
   judgeSubmitReadiness, submitBlockFor, cannotSubmitTitle, SUBMIT_BLOCK_COPY,
   type SccaSubmitContext, type SubmitBlock,
@@ -492,9 +493,8 @@ function BidSubmitInner() {
   // 橙色警示（不拦截）的选填「质量承诺」行，实际拦截项是「交货/工期」等必填项
   const failedRequiredLabels = preflightItems.filter((i) => i.required && !i.ok).map((i) => i.label);
   // 评审建议（2026-11-12）：失败项含「投标截止/供应商资质」等不可修复项时「请完善」是失真指令
-  // （截止已过/未过审，重填永不成功）——改中性文案
+  // （截止已过/未过审，重填永不成功）——那几项点名原因、不说「请完善」（说法见 submit-preflight-copy）
   const PREFLIGHT_FIXABLE = new Set(["投标报价", "交货工期", "完整标书文件", "拆分标书文件", "投标保证金凭证"]);
-  const failedAllFixable = failedRequiredLabels.every((l) => PREFLIGHT_FIXABLE.has(l));
 
   /** 第一步（提交前检查）「确认提交」→ 检查通过后收起检查表、弹出第二步 U盾 PIN 验证。
    *  PIN 不再出现在检查弹窗内——两步流与旧版一致：检查（无 PIN）→ PIN → 加密提交。 */
@@ -664,7 +664,7 @@ function BidSubmitInner() {
                 <BAlert type="error" className="mb-5" title={!isApproved ? "供应商账号尚未通过审核，无法投标" : cannotSubmitTitle(project, nowMs)} />
               )}
               {canSubmit && !isSubmitted && (
-                <BAlert type="warning" className="mb-5" title={`投标截止：${project.deadline ? dayjs(project.deadline).format("YYYY年MM月DD日 HH:mm") : "--"}，请在截止前完成提交。`} />
+                <BAlert type="warning" className="mb-5" title={`投标截止：${project.deadline ? dayjs(project.deadline).format("YYYY年MM月DD日 HH:mm") : "--"}`} />
               )}
               {showRecovery && (
                 <BAlert
@@ -793,7 +793,7 @@ function BidSubmitInner() {
                               />
                               <span className="file-hint">
                                 {splitCats[cat].description} · PDF/ZIP（Office 请先转 PDF） · ≤{maxUploadSizeMB}MB
-                                {splitCats[cat].file ? " · 每类仅第一个文件参与评审与密封，多文件请合并后重新选择" : " · 每类仅第一个文件参检"}
+                                {splitCats[cat].file ? " · 每类仅取第一个文件，多份请合并" : " · 每类仅取第一个文件"}
                               </span>
                             </div>
                             {splitCats[cat].file && (
@@ -874,7 +874,7 @@ function BidSubmitInner() {
                       icon={CircleCheck}
                       disabled={!sccaCtx}
                       onClick={() => setSubmitDialogVisible(true)}
-                      title="标书文件由贵司 U盾双层加密，开标时由贵司解密；提交时需输入 U盾 PIN 完成盾签名"
+                      title="提交时需输入 U盾 PIN"
                     >
                       {submitting ? "提交中..." : "正式提交标书"}
                     </SpButton>
@@ -909,8 +909,8 @@ function BidSubmitInner() {
           ))}
         </div>
         {!canConfirm
-          ? <BAlert type="error" className="mt-4" title={`存在未通过的必填项：${failedRequiredLabels.join("、")}——${failedAllFixable ? "请完善后重新提交" : "请检查以上必填项——截止已过、资质未通过等无法通过重新填写解决"}${preflightItems.some((i) => !i.ok && !i.required) ? "；橙色行为选填项，不拦截提交" : ""}`} />
-          : <BAlert type="success" className="mt-4" title="检查通过。确认后需输入 U盾 PIN，随后开始双层加密与盾签名，期间请勿关闭页面" />}
+          ? <BAlert type="error" className="mt-4" title={preflightFailTitle({ failedLabels: failedRequiredLabels, fixableLabels: PREFLIGHT_FIXABLE, hasOptionalFailed: preflightItems.some((i) => !i.ok && !i.required) })} />
+          : <BAlert type="success" className="mt-4" title="检查通过。确认后需输入 U盾 PIN，期间请勿关闭页面" /> /* copy-lint-allow: BAlert 的 title 是提示条正文、页面上直接看得见，不是悬浮提示 */}
       </SpDialog>
 
       {/* 第二步：U盾 PIN 验证弹窗（检查通过后弹出——PIN 只在真正提交时出现，用后即焚） */}
