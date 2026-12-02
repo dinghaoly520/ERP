@@ -1154,7 +1154,7 @@ export function TenderSectionEditor({
                     />
                   )}
                   <p className="px-1 text-[11px] leading-relaxed text-[color:var(--muted-foreground)]">
-                    评审方法已固定为综合评分法；打分项满分合计应为 100，评分标准将写入采购文件第三章「六、综合评分法评审标准」表。
+                    评审方法已固定为综合评分法；评分标准将写入采购文件第三章「六、综合评分法评审标准」表。
                   </p>
                 </div>
               );

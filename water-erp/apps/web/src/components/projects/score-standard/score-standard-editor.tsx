@@ -24,6 +24,7 @@ import type { ProjectManagementAttachment, ProjectManagementItem } from '@/lib/t
 import { userFacingMessage } from '@water-erp/client';
 import { Modal, TableSkeleton, NeuSelect } from '@/components/workbench';
 import { ScorePointsEditor } from './score-points-editor';
+import { ScoringOverviewBar } from './scoring-overview-bar';
 import { SaveTemplateDialog } from './save-template-dialog';
 import { TemplateLibraryDialog } from './template-library-dialog';
 import { BulkExtractReviewDialog } from './bulk-extract-review-dialog';
@@ -153,7 +154,7 @@ type ViewProps = {
 export function ScoreStandardEditorView({ controller: c, formResetKey, variant = 'standalone', viewOnly, extractSource, tenderCandidates, aiContext }: ViewProps) {
   const {
     items, bpId, stage, validatedAt, loading, locked, tplDims, showSourcePicker, bulkGroups, sourceLabel, extractingAll,
-    pickedSource, scoredTotal, passFailCount, sumOk, pointsIncompleteCount, gateWarnText, staleExportHint,
+    pickedSource, scoredTotal, sumOk, pointsIncompleteCount, gateWarnText, staleExportHint,
   } = c;
   const [showAdd, setShowAdd] = useState(false);
   const [draft, setDraft] = useState<ItemFormDraft>(emptyItemDraft());
@@ -281,23 +282,11 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
     return true;
   };
 
-  const CategoryBadge = ({ category }: { category: string }) => {
-    const color = CATEGORY_COLOR[category] || '#94a3b8';
-    return (
-      <span
-        className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold text-[var(--cat-color)] bg-[color-mix(in_oklch,var(--cat-color)_12%,transparent)]"
-        style={{ '--cat-color': color } as React.CSSProperties}
-      >
-        {CATEGORY_LABEL[category] || category}
-      </span>
-    );
-  };
-
   /** 编辑/新增行的第二行：项级「评分细则 / 评审要点」录入（Task 11 手工路径）。
    *  打分项细则同时是 docx 评分标准列的说明来源（无细则时该列仅剩得分点行）。 */
   const renderCriteriaRow = (d: ItemFormDraft, patch: (p: Partial<ItemFormDraft>) => void) => (
     <tr className="bg-[oklch(0.985_0.003_265)]">
-      <td colSpan={5} className="px-4 pb-4 pt-0">
+      <td colSpan={4} className="px-4 pb-4 pt-0">
         <div className="flex items-start gap-3">
           <div className="flex min-w-0 flex-1 items-start gap-2">
             <span className="shrink-0 pt-2 text-xs font-semibold text-[var(--muted-foreground)]">评分细则</span>
@@ -379,31 +368,10 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
           </>
         )}
       </div>
-      {/* 右侧：活合计 + 校验 + 新增（P1，2026-09-28：原摘要条与底部合计条并入此处——
-          Σ 硬闸口径就地可见（状态常显，锁定态也保留）；校验/新增动作仅未锁定时显示。
+      {/* 右侧：校验 + 新增（P1，2026-09-28 语义；活合计 2026-12-02 移入构成总览条——
+          配比与 Σ 闸口径同处一屏。校验/新增动作仅未锁定时显示。
           校验语义见方案 A：原「发布评分标准」重释义为版本校验标记，与新增同权重软按钮） */}
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-        {items.length > 0 && (
-          <span
-            className="inline-flex items-center gap-1 text-xs text-[var(--muted-foreground)]"
-            title={`打分项满分合计须为 100，且每个打分项的得分点满分之和等于该项满分（未达标项见名称列「合计 x/y」）。共 ${items.length} 项，其中 ${passFailCount} 项为通过性审查不计分`}
-          >
-            打分合计
-            <span
-              className={`font-mono text-sm font-bold ${sumOk && !pointsIncompleteCount ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}
-            >
-              {scoredTotal}
-            </span>
-            /100
-            {gateWarnText ? (
-              <span className="font-semibold text-[var(--danger)]">
-                · {gateWarnText}
-              </span>
-            ) : (
-              <Check size={12} strokeWidth={2.2} className="text-[var(--success)]" />
-            )}
-          </span>
-        )}
         {!locked ? (
           <>
             <button onClick={() => { setShowAdd(true); setDraft(emptyItemDraft()); }} className="neu-btn-soft gap-1.5">
@@ -448,7 +416,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
         {loading ? (
           <table className="neu-table w-full table-fixed">
             <tbody>
-              <TableSkeleton cols={5} rows={5} />
+              <TableSkeleton cols={4} rows={5} />
             </tbody>
           </table>
         ) : items.length === 0 && !showAdd ? (
@@ -466,221 +434,260 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
             <thead>
               <tr>
                 <th className="w-8 px-2 py-3"></th>
-                <th className="w-[120px] px-4 py-3 text-left text-xs font-semibold text-[var(--muted-foreground)]">类别</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-[var(--muted-foreground)]">评分项名称</th>
                 <th className="w-[92px] px-4 py-3 text-left text-xs font-semibold text-[var(--muted-foreground)]">满分</th>
                 <th className="w-[104px] px-4 py-3 text-right text-xs font-semibold text-[var(--muted-foreground)]">操作</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((it) => {
-                const isEdit = editingId === it.id;
-                const open = !!expanded[it.id];
-                const points = it.points ?? [];
+              {/* 类目分组（2026-12-02 UI 重设计）：五类节头恒渲染（空类也显示——五类框架引导编制
+                  齐全）；行不再带类别列（节头承载），名称列吃满宽度。与导出 docx/专家打分页的
+                  五类分组形态同构 */}
+              {CATEGORY_OPTIONS.map((cat, catIdx) => {
+                const rows = items.filter((it) => it.category === cat);
+                const subtotal = rows.reduce((acc, it) => acc + Number(it.maxScore), 0);
+                const passFail = isPassFailCategory(cat);
+                const addHere = showAdd && draft.category === cat;
                 return (
-                  <Fragment key={it.id}>
-                    <tr
-                      className={`${isEdit ? '' : 'cursor-pointer hover:bg-[oklch(0.97_0.01_258_/_0.5)]'}`}
-                      onClick={() => {
-                        if (!isEdit) setExpanded((prev) => ({ ...prev, [it.id]: !prev[it.id] }));
-                      }}
-                    >
-                      <td className="px-2 py-3 text-[var(--muted-foreground)]/70">
-                        {!isEdit &&
-                          (open ? <ChevronDown size={14} strokeWidth={1.5} /> : <ChevronRight size={14} strokeWidth={1.5} />)}
-                      </td>
-                      <td className="px-4 py-3">
-                        {isEdit ? (
-                          <NeuSelect
-                            value={editDraft.category}
-                            onChange={(e) => setEditDraft((d) => ({ ...d, category: e.target.value as ScoreCategory }))}
-                            className="w-full"
-                          >
-                            {CATEGORY_OPTIONS.map((cat) => (
-                              <option key={cat} value={cat}>
-                                {CATEGORY_LABEL[cat]}
-                              </option>
-                            ))}
-                          </NeuSelect>
-                        ) : (
-                          <CategoryBadge category={it.category} />
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {isEdit ? (
-                          <input
-                            type="text"
-                            value={editDraft.name}
-                            onChange={(e) => setEditDraft((d) => ({ ...d, name: e.target.value }))}
-                            className={`${inputCls} w-full max-w-[360px]`}
-                          />
-                        ) : (
-                          <div className="flex flex-col">
-                            <span className="text-sm font-medium text-[var(--foreground)]">{it.name}</span>
-                            {/* 行内副行（2026-09-28 两级化）：完整=muted 计数；未配满=警示色并点名
-                                「合计 x/y」——chip 只报件数，哪一行短须不展开即可见 */}
-                            {!isPassFailCategory(it.category) &&
-                              (() => {
-                                if (points.length === 0) {
-                                  return (
-                                    <span className="text-[11px] font-semibold text-[var(--danger)]">
-                                      未设得分点
-                                    </span>
-                                  );
-                                }
-                                const s = points.reduce((acc, p) => acc + Number(p.fullScore), 0);
-                                const short = Math.abs(s - Number(it.maxScore)) > 0.05;
-                                return (
-                                  <span
-                                    className={`text-[11px] ${short ? 'font-semibold text-[var(--danger)]' : 'text-[var(--muted-foreground)]/80'}`}
-                                  >
-                                    {points.length} 个得分点{short ? ` · 合计 ${s}/${it.maxScore}` : ''}
-                                  </span>
-                                );
-                              })()}
-                            {/* 项级评分细则（Task 11）：单行截断 muted 小字，悬停看全文；无则不加行 */}
-                            {it.scoringCriteria && (
-                              <span
-                                className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]/70"
-                                title={it.scoringCriteria}
-                              >
-                                细则：{it.scoringCriteria}
-                              </span>
-                            )}
+                  <Fragment key={cat}>
+                    {/* 节头：色点 + 类名 + 副标注（通过性/小计）+ 节内新增（类别预填，免选） */}
+                    <tr className={`${catIdx > 0 ? 'border-t border-[oklch(0.5_0.16_258_/_0.12)]' : ''} bg-[oklch(0.968_0.008_258_/_0.4)]`}>
+                      <td colSpan={4} className="px-4 py-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: CATEGORY_COLOR[cat] }} />
+                            <span className="text-xs font-bold text-[var(--foreground)]">{CATEGORY_LABEL[cat]}</span>
+                            <span className="truncate text-[11px] text-[var(--muted-foreground)]">
+                              {passFail ? '通过性审查 · 不计分' : `小计 ${subtotal} 分`}
+                            </span>
                           </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {isEdit ? (
-                          isPassFailCategory(editDraft.category) ? (
-                            <span className="text-xs font-bold text-[var(--muted-foreground)]">通过性</span>
-                          ) : (
-                            <input
-                              type="number"
-                              min={1}
-                              step="0.1"
-                              value={editDraft.maxScore}
-                              onChange={(e) => setEditDraft((d) => ({ ...d, maxScore: Number(e.target.value) }))}
-                              className={`${inputCls} w-full max-w-[100px] font-mono`}
-                            />
-                          )
-                        ) : (
-                          <span className="font-mono text-sm font-bold text-[var(--accent-strong)]">
-                            {isPassFailCategory(it.category) ? '通过性' : Number(it.maxScore) > 0 ? `${Number(it.maxScore)}` : '—'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
-                          {isEdit ? (
-                            <>
-                              <button onClick={() => handleSaveEdit(it.id)} className="neu-btn-xs is-success" title="保存">
-                                <Check size={15} strokeWidth={1.8} />
-                              </button>
-                              <button onClick={() => setEditingId(null)} className="neu-btn-xs" title="取消">
-                                <X size={15} strokeWidth={1.8} />
-                              </button>
-                            </>
-                          ) : (
-                            !locked && (
-                              <>
-                                <button onClick={() => startEdit(it)} className="neu-btn-xs" title="编辑">
-                                  <Pencil size={13} strokeWidth={1.5} />
-                                </button>
-                                <button onClick={() => setDeleteConfirm({ id: it.id, name: it.name })} className="neu-btn-xs is-danger" title="删除">
-                                  <Trash2 size={13} strokeWidth={1.5} />
-                                </button>
-                              </>
-                            )
+                          {!locked && (
+                            <button
+                              onClick={() => { setShowAdd(true); setDraft({ ...emptyItemDraft(), category: cat }); }}
+                              className="neu-btn-xs shrink-0 gap-1"
+                              title={`新增${CATEGORY_LABEL[cat]}${passFail ? '审查项' : '评分项'}（类别已预填）`}
+                            >
+                              <Plus size={12} />新增
+                            </button>
                           )}
                         </div>
                       </td>
                     </tr>
-                    {/* 编辑行第二行：项级评分细则/评审要点（Task 11） */}
-                    {isEdit &&
-                      renderCriteriaRow(editDraft, (p) => setEditDraft((d) => ({ ...d, ...p })))}
-                    {/* 展开行得分点面板：live 需已关联 BP，local 由 localPointOps 提供写路径（二者其一才挂载） */}
-                    {open && !isEdit && (!!bpId || !!c.localPointOps) && (
-                      <tr className="bg-[oklch(0.985_0.003_265)]">
-                        <td colSpan={5} className="px-4 pb-4 pt-1">
-                          <ScorePointsEditor
-                            projectId={bpId ?? undefined}
-                            item={it}
-                            points={points}
-                            onChanged={c.reloadItems}
-                            locked={locked}
-                            extractSource={extractSource ?? pickedSource}
-                            resolveSource={c.resolveSourceForItem}
-                            pointOps={c.localPointOps}
-                          />
+                    {rows.map((it) => {
+                      const isEdit = editingId === it.id;
+                      const open = !!expanded[it.id];
+                      const points = it.points ?? [];
+                      return (
+                        <Fragment key={it.id}>
+                          <tr
+                            className={`${isEdit ? '' : 'cursor-pointer hover:bg-[oklch(0.97_0.01_258_/_0.5)]'}`}
+                            onClick={() => {
+                              if (!isEdit) setExpanded((prev) => ({ ...prev, [it.id]: !prev[it.id] }));
+                            }}
+                          >
+                            <td className="px-2 py-3 text-[var(--muted-foreground)]/70">
+                              {!isEdit &&
+                                (open ? <ChevronDown size={14} strokeWidth={1.5} /> : <ChevronRight size={14} strokeWidth={1.5} />)}
+                            </td>
+                            <td className="px-4 py-3">
+                              {/* 编辑行：类别下拉与名称并排（原类别列取消）；改类别保存后挪节 */}
+                              {isEdit ? (
+                                <div className="flex items-center gap-2">
+                                  <NeuSelect
+                                    value={editDraft.category}
+                                    onChange={(e) => setEditDraft((d) => ({ ...d, category: e.target.value as ScoreCategory }))}
+                                    className="w-[132px] shrink-0"
+                                  >
+                                    {CATEGORY_OPTIONS.map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {CATEGORY_LABEL[opt]}
+                                      </option>
+                                    ))}
+                                  </NeuSelect>
+                                  <input
+                                    type="text"
+                                    value={editDraft.name}
+                                    onChange={(e) => setEditDraft((d) => ({ ...d, name: e.target.value }))}
+                                    className={`${inputCls} min-w-0 flex-1`}
+                                  />
+                                </div>
+                              ) : (
+                                <div className="flex flex-col">
+                                  <span className="text-sm font-medium text-[var(--foreground)]">{it.name}</span>
+                                  {/* 行内副行（2026-09-28 两级化）：完整=muted 计数；未配满=警示色并点名
+                                      「合计 x/y」——chip 只报件数，哪一行短须不展开即可见 */}
+                                  {!isPassFailCategory(it.category) &&
+                                    (() => {
+                                      if (points.length === 0) {
+                                        return (
+                                          <span className="text-[11px] font-semibold text-[var(--danger)]">
+                                            未设得分点
+                                          </span>
+                                        );
+                                      }
+                                      const s = points.reduce((acc, p) => acc + Number(p.fullScore), 0);
+                                      const short = Math.abs(s - Number(it.maxScore)) > 0.05;
+                                      return (
+                                        <span
+                                          className={`text-[11px] ${short ? 'font-semibold text-[var(--danger)]' : 'text-[var(--muted-foreground)]/80'}`}
+                                        >
+                                          {points.length} 个得分点{short ? ` · 合计 ${s}/${it.maxScore}` : ''}
+                                        </span>
+                                      );
+                                    })()}
+                                  {/* 项级评分细则（Task 11）：单行截断 muted 小字，悬停看全文；无则不加行 */}
+                                  {it.scoringCriteria && (
+                                    <span
+                                      className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]/70"
+                                      title={it.scoringCriteria}
+                                    >
+                                      细则：{it.scoringCriteria}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              {isEdit ? (
+                                isPassFailCategory(editDraft.category) ? (
+                                  <span className="text-xs font-bold text-[var(--muted-foreground)]">通过性</span>
+                                ) : (
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    step="0.1"
+                                    value={editDraft.maxScore}
+                                    onChange={(e) => setEditDraft((d) => ({ ...d, maxScore: Number(e.target.value) }))}
+                                    className={`${inputCls} w-full max-w-[100px] font-mono`}
+                                  />
+                                )
+                              ) : (
+                                <span className="font-mono text-sm font-bold text-[var(--accent-strong)]">
+                                  {isPassFailCategory(it.category) ? '通过性' : Number(it.maxScore) > 0 ? `${Number(it.maxScore)}` : '—'}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-end gap-1">
+                                {isEdit ? (
+                                  <>
+                                    <button onClick={() => handleSaveEdit(it.id)} className="neu-btn-xs is-success" title="保存">
+                                      <Check size={15} strokeWidth={1.8} />
+                                    </button>
+                                    <button onClick={() => setEditingId(null)} className="neu-btn-xs" title="取消">
+                                      <X size={15} strokeWidth={1.8} />
+                                    </button>
+                                  </>
+                                ) : (
+                                  !locked && (
+                                    <>
+                                      <button onClick={() => startEdit(it)} className="neu-btn-xs" title="编辑">
+                                        <Pencil size={13} strokeWidth={1.5} />
+                                      </button>
+                                      <button onClick={() => setDeleteConfirm({ id: it.id, name: it.name })} className="neu-btn-xs is-danger" title="删除">
+                                        <Trash2 size={13} strokeWidth={1.5} />
+                                      </button>
+                                    </>
+                                  )
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                          {/* 编辑行第二行：项级评分细则/评审要点（Task 11） */}
+                          {isEdit &&
+                            renderCriteriaRow(editDraft, (p) => setEditDraft((d) => ({ ...d, ...p })))}
+                          {/* 展开行得分点面板：live 需已关联 BP，local 由 localPointOps 提供写路径（二者其一才挂载） */}
+                          {open && !isEdit && (!!bpId || !!c.localPointOps) && (
+                            <tr className="bg-[oklch(0.985_0.003_265)]">
+                              <td colSpan={4} className="px-4 pb-4 pt-1">
+                                <ScorePointsEditor
+                                  projectId={bpId ?? undefined}
+                                  item={it}
+                                  points={points}
+                                  onChanged={c.reloadItems}
+                                  locked={locked}
+                                  extractSource={extractSource ?? pickedSource}
+                                  resolveSource={c.resolveSourceForItem}
+                                  pointOps={c.localPointOps}
+                                />
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                    {/* 空类占位：有新增表单落位本节时不显示 */}
+                    {rows.length === 0 && !addHere && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-2.5 text-xs text-[var(--muted-foreground)]/60">
+                          未设{passFail ? '审查项' : '评分项'}
                         </td>
                       </tr>
+                    )}
+                    {/* ── Add row（两行式：主行 + 细则行；渲染在目标类节末尾，改类别即换节）── */}
+                    {addHere && (
+                      <>
+                        <tr className="border-t-2 border-[oklch(0.5_0.16_258_/_0.15)]">
+                          <td className="px-2 py-3"></td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <NeuSelect
+                                value={draft.category}
+                                onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value as ScoreCategory }))}
+                                className="w-[132px] shrink-0"
+                              >
+                                {CATEGORY_OPTIONS.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {CATEGORY_LABEL[opt]}
+                                  </option>
+                                ))}
+                              </NeuSelect>
+                              <input
+                                type="text"
+                                placeholder="如：技术方案完整性"
+                                value={draft.name}
+                                onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                                className={`${inputCls} min-w-0 flex-1`}
+                              />
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            {isPassFailCategory(draft.category) ? (
+                              <span className="text-xs font-bold text-[var(--muted-foreground)]">通过性</span>
+                            ) : (
+                              <input
+                                type="number"
+                                min={1}
+                                step="0.1"
+                                value={draft.maxScore}
+                                onChange={(e) => setDraft((d) => ({ ...d, maxScore: Number(e.target.value) }))}
+                                className={`${inputCls} w-full max-w-[100px] font-mono`}
+                              />
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center justify-end gap-1">
+                              <button onClick={handleCreate} className="neu-btn-xs is-success" title="保存">
+                                <Check size={15} strokeWidth={1.8} />
+                              </button>
+                              <button onClick={() => setShowAdd(false)} className="neu-btn-xs" title="取消">
+                                <X size={15} strokeWidth={1.8} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        {renderCriteriaRow(draft, (p) => setDraft((d) => ({ ...d, ...p })))}
+                      </>
                     )}
                   </Fragment>
                 );
               })}
-
-              {/* ── Add row（两行式：主行 + 细则行，Task 11）── */}
-              {showAdd && (
-                <>
-                <tr className="border-t-2 border-[oklch(0.5_0.16_258_/_0.15)]">
-                  <td className="px-2 py-3"></td>
-                  <td className="px-4 py-3">
-                    <NeuSelect
-                      value={draft.category}
-                      onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value as ScoreCategory }))}
-                      className="w-full"
-                    >
-                      {CATEGORY_OPTIONS.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {CATEGORY_LABEL[cat]}
-                        </option>
-                      ))}
-                    </NeuSelect>
-                  </td>
-                  <td className="px-4 py-3">
-                    <input
-                      type="text"
-                      placeholder="如：技术方案完整性"
-                      value={draft.name}
-                      onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-                      className={`${inputCls} w-full max-w-[360px]`}
-                    />
-                  </td>
-                  <td className="px-4 py-3">
-                    {isPassFailCategory(draft.category) ? (
-                      <span className="text-xs font-bold text-[var(--muted-foreground)]">通过性</span>
-                    ) : (
-                      <input
-                        type="number"
-                        min={1}
-                        step="0.1"
-                        value={draft.maxScore}
-                        onChange={(e) => setDraft((d) => ({ ...d, maxScore: Number(e.target.value) }))}
-                        className={`${inputCls} w-full max-w-[100px] font-mono`}
-                      />
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={handleCreate} className="neu-btn-xs is-success" title="保存">
-                        <Check size={15} strokeWidth={1.8} />
-                      </button>
-                      <button onClick={() => setShowAdd(false)} className="neu-btn-xs" title="取消">
-                        <X size={15} strokeWidth={1.8} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                {renderCriteriaRow(draft, (p) => setDraft((d) => ({ ...d, ...p })))}
-                </>
-              )}
             </tbody>
           </table>
         )}
       </div>
 
-      {/* 底部合计条（P1-1，2026-09-28：撤销——与摘要条/工具行活合计三处重复，保留工具行一处） */}
+      {/* 底部合计条（P1-1，2026-09-28 撤销；2026-12-02 起合计唯一出口=构成总览条） */}
     </>
   );
 
@@ -715,11 +722,33 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
               资格审查 / 响应性为通过性审查（满分 0）；商务 / 技术 / 价格为打分项。
             </p>
           </div>
+          {/* 构成总览（2026-12-02 分组重设计）：配比条+通过性标记+打分合计（原工具行活合计移入）。
+              embedded 变体由外层 space-y-4 控距，此wrapper 只补 standalone 卡内间距 */}
+          {items.length > 0 && (
+            <div className="mb-4">
+              <ScoringOverviewBar
+                items={items}
+                scoredTotal={scoredTotal}
+                sumOk={sumOk}
+                gateWarnText={gateWarnText}
+                pointsIncompleteCount={pointsIncompleteCount}
+              />
+            </div>
+          )}
           {toolbar}
           {tableBlock}
         </div>
       ) : (
         <>
+          {items.length > 0 && (
+            <ScoringOverviewBar
+              items={items}
+              scoredTotal={scoredTotal}
+              sumOk={sumOk}
+              gateWarnText={gateWarnText}
+              pointsIncompleteCount={pointsIncompleteCount}
+            />
+          )}
           {toolbar}
           {tableBlock}
         </>
