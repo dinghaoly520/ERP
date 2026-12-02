@@ -198,7 +198,7 @@ pnpm --filter api lint
 pnpm --filter <app> lint
 ```
 
-> **dev 堆上限固化（2026-11-19）**：根 `package.json` 10 个 Node 进程 `dev:*` 脚本（8 门户+api+ai-worker）前置 `NODE_OPTIONS='--max-old-space-size=8192 --enable-source-maps'`——命令级赋值覆盖终端继承值（防 96G crutch 残留复发 2026-10-29/11-19 两轮「Turbopack 原生层 std::bad_alloc 静默 exit 0」死亡螺旋）；ocr/embedding/guard 为 Python/bash 不适用；**勿当冗余清理**。`dev:ai-worker` 的赋值在 `&&` 右侧 pnpm 命令上（落 sleep 上不生效）。
+> **dev 堆上限固化（2026-11-19）**：根 `package.json` 10 个 Node 进程 `dev:*` 脚本（8 门户+api+ai-worker）前置 `NODE_OPTIONS='--max-old-space-size=8192 --enable-source-maps'`——命令级赋值覆盖终端继承值（防 96G crutch 残留复发 2026-10-29/11-19 两轮「Turbopack 原生层 std::bad_alloc 静默 exit 0」死亡螺旋）；ocr/embedding/guard 为 Python/bash 不适用；**勿当冗余清理**。`dev:ai-worker` 的赋值在 `&&` 右侧 pnpm 命令上（落 sleep 上不生效）。 这两条脚本另带 `LOG_COLOR="${LOG_COLOR:-on}"`（2026-12-02 控制台日志着色，开发链默认开——API 的输出恒为管道，去掉就没有颜色；`LOG_COLOR=off pnpm dev` 仍可关），同理勿当冗余清理；`dev-api-guard.sh` 拉起的实例输出进日志文件，那边默认 `off`。
 
 > **常驻服务（2026-11-19 用户裁定「embedding/ocr 常驻，dev 重启不连带」）**：OCR :8110 与 embedding :8003 由 `scripts/services-up.sh` 以 setsid 脱离终端拉起 dev-supervise 守护（日志 /tmp/water-erp-service-*.log）——`pnpm dev` 的 dev:kill 默认不清 8003/8110，链成员改为「确保常驻后退出」（忘记 services:up 也会在首次 dev 自动常驻）。守护器判定=pgrep+逐 PID cmdline 复核（vLLM 模型加载窗口端口未开，只查端口会双拉抢 GPU；误报跳过=服务停机，勿简化）。服务僵死重置：`pnpm services:down && pnpm services:up`；彻底重置：`pnpm dev:kill --all`。
 
@@ -555,6 +555,7 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 - **明文开关**：`LOG_PII_MASK=true` 才对手机号、身份证、银行卡、邮箱打码，**默认明文**（用户裁定；等保或密评测评前置 true）。服从开关的出口只有三处：写库请求体、参数摘要、短信控制台行。`NotificationDeliveryLog.phoneMasked` 与返回前端的 `maskedPhone` 恒掩码。只有 `admin` 读到明文，其余角色读 `/operation-log` 时服务端重新打码；**读端重打码只盖 `body` 不盖 `query`**——改造前落库的明文回执令牌（`?t=`）/邀请码（`?code=`）在 query 列仍对非 admin 可见（既有暴露、已知边界，重打码只对新写行生效）。
 - **凭证恒 `***`**：全局凭证键之外另有**按路由登记的敏感键**（`operation-log/sensitive-routes.ts`：短信验证码 `code`、评标室口令 `code`、回执令牌 `t`、邀请码 `code`）。**新增承载验证码、口令、令牌的请求字段，不论键名叫什么，都要在这份登记里加一行**——e2e 会校验登记的路由真实存在。同理，没有中文摘要的高频接口在 `logging/action-labels.ts` 纠偏表补中文名。
 - **级别与表**：`LOG_LEVELS` 逗号分隔（log/warn/error/fatal/debug/verbose），生产默认 `log,warn,error,fatal`，其余六级全开；**设了却全无效（如 `errror` 笔误）回退环境默认并打 warn，不会静默关掉全部级别**（终审 I-1）。`LOG_NODE` 带节点名。`OperationLog.meta`（Json）存请求号、处理器、路由模式、中文动作、来源；该表只许手写 `ADD COLUMN` 迁移。
+- **着色（2026-12-02，用户见日志整屏一个颜色后定）**：只给结构上色、正文不着色——时间、进程、请求号、门户、IP、查询串、耗时、参数摘要置灰；级别标签按级别上色（INFO 绿、WARN 黄、ERROR/FATAL 红且加粗、DEBUG 洋红、VERBOSE 青），模块名同色不加粗；身份与正文保持终端默认色。完成行按 HTTP 状态上色：箭头、状态码、错误码同色（2xx 绿、3xx 青、4xx 黄、5xx 红），方法青色，耗时超过 1000ms 标黄（与操作日志页面同口径），5xx 第二行的「原始错误」红且加粗。开关 `LOG_COLOR`：未设=输出是终端才着色（**管道默认纯文本**，测试与被采集的日志不掺转义码），`on`=管道里也着色，`off`=关；`NO_COLOR` 非空一律关（优先级最高）；**只认这两个变量，不读 `FORCE_COLOR`**——外来的强制着色变量会把转义码悄悄掺进管道日志。进程环境与 `.env` 都认（进程环境优先）；开发链 `dev:api` / `dev:ai-worker` 命令级默认 `on`（`dev-api-guard.sh` 拉起的实例输出进文件，默认 `off`；手动把这两条脚本的输出重定向进文件时记得带 `LOG_COLOR=off`）；**生产 `docker logs` 要看到颜色，在 api 与 ai-worker 两个容器设 `LOG_COLOR=on`**。转义码只出自 `logging/log-color.util.ts` 的 `paint`，**只包已净化的文本**——新增要着色的段落照此，别自己拼转义码、别给正文染色（对象消息同理：着色打开时 Nest 会给对象里的字符串、数字也上色，已在 `AppLogger` 里压掉）。上下文段的门户与 IP 和身份走同一道净化（空格与 `[ ] @ ( )` 换成 `?`）：两者取自匿名请求头，着色后请求号段是灰色的「系统结构」，不设防就能塞进一个跟着变灰的假请求号。测试环境一律关闭（单测 `test/setup-unit.ts`、e2e `test/setup-throttle.ts`），按纯文本断言日志行的用例不随开发机环境变红；要验着色的用例自己显式打开。
 
 ## CI 流水线（2026-08-25）
 
