@@ -533,7 +533,9 @@ describe('ProjectManagementService', () => {
         resolveArchiveTodo: async () => undefined,
       } as never, // archiveFlow
       stageCompliance as never, // 合规审查要点（2026-10-13 并入步骤分析，默认空要点走两段式）
-      {} as never, // notificationService（2026-09-21 对方项目终止特性新增依赖）
+      // notificationService（2026-09-21 对方项目终止特性新增依赖；2026-12-02 起删除路径
+      // 连带消解 BOND_REFUND_DUE 需 resolveActionable）
+      { resolveActionable: jest.fn().mockResolvedValue({ count: 0 }) } as never,
       { assertScoreStandardComplete: jest.fn().mockResolvedValue(undefined) } as never, // scoreStandardValidator（2026-09-24 评分标准闸）
       {
         resolveScope: async () => ({ all: false, companyIds: ['co-test'] }),

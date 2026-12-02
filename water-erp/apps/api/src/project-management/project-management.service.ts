@@ -7037,6 +7037,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
     // 待办唯一消解出口（归档导出）不复存在——不消解即成指向已删项目的僵尸待办
     // （2026-11-30 实录：历史导入重放定标附件触发通知，导入件随后终止+移除，6 条待办永挂）
     void this.archiveFlow.resolveArchiveTodo(projectId);
+    // 响应担保退还提醒同族：深链 /projects?projectId= 的登记面板随项目移除而消失，
+    // 待办不可再办（stale-sweep 4f 按同口径每日兜底）
+    void this.notificationService
+      .resolveActionable('BOND_REFUND_DUE', `/projects?projectId=${projectId}`)
+      .catch(() => {});
 
     // 磁盘文件 best-effort（事务已提交；失败仅留孤儿文件，与 deleteAttachment 容错口径一致）
     for (const att of attachments) {

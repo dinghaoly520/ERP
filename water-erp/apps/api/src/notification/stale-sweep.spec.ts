@@ -23,6 +23,7 @@ function makePrisma(tables: {
   pwChanges?: Array<{ id: string; status: string }>;
   pwResets?: Array<{ id: string; status: string }>;
   profileChanges?: Array<{ id: string; status: string }>;
+  pmis?: Array<{ id: string; archiveExportedAt: Date | null; stages: Array<{ attachments: Array<{ id: string }> }> }>;
 }) {
   const notifications = (tables.notifications ?? []).map((n) => ({ ...n }));
   const users = tables.users ?? [];
@@ -36,6 +37,7 @@ function makePrisma(tables: {
   const pwChanges = tables.pwChanges ?? [];         // PasswordChangeRequest
   const pwResets = tables.pwResets ?? [];           // PasswordResetRequest
   const profileChanges = tables.profileChanges ?? []; // ProfileChangeRequest
+  const pmis = tables.pmis ?? [];                   // ProjectManagementItem（归档/担保对账 4f）
 
   const notifMatches = (n: NotifRow, where: any) => {
     if (where.type?.in) {
@@ -142,6 +144,10 @@ function makePrisma(tables: {
     profileChangeRequest: {
       findMany: jest.fn(async ({ where }: any) => profileChanges.filter((r) => where.id?.in ? where.id.in.includes(r.id) : r.status === where.status)),
       count: jest.fn(async ({ where }: any) => profileChanges.filter((r) => r.status === where.status).length),
+    },
+    projectManagementItem: {
+      findMany: jest.fn(async ({ where }: any) =>
+        pmis.filter((p) => where.id?.in?.includes(p.id)).map((p) => ({ ...p }))),
     },
     // 检视用：取当前未消解通知 id 集
     _unresolved: () => notifications.filter((n) => n.resolvedAt === null).map((n) => n.id),
@@ -471,6 +477,35 @@ describe('sweepStaleActionableNotifications', () => {
     });
     await sweepStaleActionableNotifications(prisma as any);
     expect(prisma._unresolved().sort()).toEqual(['e2', 'e4']);
+  });
+
+  it('归档/担保待办·按 PMI 对账（2026-12-02）：已移除/已导出/终结不再成立消解，仍待归档与无 id 形态保留', async () => {
+    const prisma = makePrisma({
+      notifications: [
+        // ARCHIVE_READY 新链形：PMI 已删（2026-11-30 僵尸实录同型）
+        N('f1', 'ARCHIVE_READY', '/procurements?archivePmi=p-gone'),
+        // 旧链形（/archive?pmi=）：已导出
+        N('f2', 'ARCHIVE_READY', '/archive?pmi=p-exported'),
+        // 仍在终结且未导出：保留
+        N('f3', 'ARCHIVE_READY', '/procurements?archivePmi=p-live'),
+        // 定标/合同附件已删光（终结不再成立）：消解
+        N('f4', 'ARCHIVE_TRANSFER_DUE', '/procurements?archivePmi=p-noterminal'),
+        // 临期督办挂在仍待归档项目上：保留
+        N('f5', 'ARCHIVE_OVERDUE', '/procurements?archivePmi=p-live'),
+        // 担保提醒：项目已移除 → 消解；项目仍在 → 保留（登记是本人动作）
+        N('f6', 'BOND_REFUND_DUE', '/projects?projectId=p-gone'),
+        N('f7', 'BOND_REFUND_DUE', '/projects?projectId=p-live'),
+        // 无 id 形态：保守保留
+        N('f8', 'BOND_REFUND_DUE', '/projects'),
+      ],
+      pmis: [
+        { id: 'p-exported', archiveExportedAt: new Date('2026-11-01T00:00:00Z'), stages: [{ attachments: [{ id: 'a1' }] }] },
+        { id: 'p-live', archiveExportedAt: null, stages: [{ attachments: [{ id: 'a2' }] }] },
+        { id: 'p-noterminal', archiveExportedAt: null, stages: [{ attachments: [] }] },
+      ],
+    });
+    await sweepStaleActionableNotifications(prisma as any);
+    expect(prisma._unresolved().sort()).toEqual(['f3', 'f5', 'f7', 'f8']);
   });
 
   it('供应商催审·按 supplierId：审结/删除消解，仍在审保留', async () => {
