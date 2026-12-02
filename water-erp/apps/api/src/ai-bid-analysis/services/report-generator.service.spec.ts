@@ -151,6 +151,30 @@ describe('ReportGeneratorService — 排名、评分方法与结论（2026-12-02
     expect(text).not.toContain('甲（报价');
   });
 
+  it('报价分析（最低、最高、平均、离散度）不算未计价格分的单位，不拿关键信息里的报价顶替；全都未计时没有报价数据', () => {
+    const notCounted = (id: string, name: string, quotePrice: number) => ({ ...bidder(id, name, 40, '通过'), keyInfo: { quotePrice },
+      scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 0, maxScore: 100, reason: PRICE_NOT_COUNTED_REASON, priceBasis: { ...basis, note: PRICE_NOT_COUNTED_REASON } }] });
+    const jia = notCounted('br-1', '甲', 50);
+    const yi = withPrice(bidder('br-2', '乙', 100, '通过'), 98.5);
+    const bing = withPrice(bidder('br-3', '丙', 99.4, '通过'), 99.2);
+    const analysis = (service as any).generatePriceAnalysis([jia, yi, bing]);
+    expect(analysis.lowest).toEqual({ bidderId: 'br-2', bidderName: '乙', price: 98.5 });
+    expect(analysis.highest).toEqual({ bidderId: 'br-3', bidderName: '丙', price: 99.2 });
+    expect(analysis.average).toBe('98.85');
+    expect((service as any).generatePriceAnalysis([jia, notCounted('br-4', '丁', 60)])).toBeNull();
+  });
+
+  it('价格分的办法只按算出来的依据写：全都未计时评分方法写「按评分标准逐项评分」，结论不写「报价最低」', () => {
+    const jia = { ...bidder('br-1', '甲', 40, '通过'), keyInfo: { quotePrice: 50 },
+      scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 0, maxScore: 100, reason: PRICE_NOT_COUNTED_REASON, priceBasis: { ...basis, note: PRICE_NOT_COUNTED_REASON } }] };
+    const yi = { ...bidder('br-2', '乙', 30, '通过'), keyInfo: { quotePrice: 60 },
+      scoreItems: [{ scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 0, maxScore: 100, reason: PRICE_NOT_COUNTED_REASON, priceBasis: { ...basis, note: PRICE_NOT_COUNTED_REASON } }] };
+    expect((service as any).generateSummary(task, [jia, yi])).toMatchObject({ scoringMethod: '按评分标准逐项评分' });
+    const text = (service as any).generateConclusion(task, [jia, yi], null);
+    expect(text).toContain('综合评分最高的是 甲，得分 40.0 分，高于第二名 乙 10.0 分。');
+    expect(text).not.toContain('报价最低');
+  });
+
   it('最低价类办法：价格分并列（只保留一位小数）时按报价高低取第一名，不按名次', () => {
     // 乙总分靠前、价格分与甲并列 100.0，但报价比甲高 → 结论写甲
     const priced = (b: ReturnType<typeof bidder>, own: string, score: number) => ({ ...b,

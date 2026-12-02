@@ -142,15 +142,20 @@ export class ReportGeneratorService {
     };
   }
 
-  /** 已完成单位的报价评分项里第一条计算依据（没有价格评分项、或都没算出依据 → null） */
+  /** 已完成单位的报价评分项里第一条算出来的计算依据（没有价格评分项、都没算出依据、或只有「未计」的 → null） */
   private firstPriceBasis(completed: BidderWithSupplier[]): AiPriceBasis | null {
     for (const b of completed) {
       const withBasis = scoreItemsOf(b)
-        .filter((it) => isPriceScoreItem(it) && it.priceBasis?.label)
+        .filter((it) => isPriceScoreItem(it) && it.priceBasis?.label && !isPriceNotCounted(it))
         .map((it) => it.priceBasis as AiPriceBasis);
       if (withBasis.length > 0) return withBasis[0];
     }
     return null;
+  }
+
+  /** 这家的价格分是「未计」的（开标记录认不出它的报价）：它没有可比的报价 */
+  private isNotCounted(b: BidderWithSupplier): boolean {
+    return scoreItemsOf(b).some((it) => isPriceScoreItem(it) && isPriceNotCounted(it));
   }
 
   private scoringMethodOf(completed: BidderWithSupplier[]): string {
@@ -210,6 +215,8 @@ export class ReportGeneratorService {
   private generatePriceAnalysis(bidders: BidderWithSupplier[]) {
     const prices = bidders
       .filter((b) => b.keyInfo)
+      // 未计价格分的单位（开标记录认不出它的报价）没有可比的报价，不拿关键信息里的报价顶替
+      .filter((b) => !this.isNotCounted(b))
       .map((b) => ({
         bidderId: b.id,
         bidderName: b.bidSupplier.supplierName,

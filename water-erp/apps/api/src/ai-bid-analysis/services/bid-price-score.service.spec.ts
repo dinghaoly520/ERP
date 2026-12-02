@@ -95,6 +95,20 @@ describe('BidPriceScoreService', () => {
     expect(service.scoreOne(ctx, 'br-3', 100).score).toBe(0);
     // 满分不是正数的价格项照旧不带依据
     expect(service.scoreOne(ctx, 'br-2', 0)).toEqual({ score: 0, reason: '', evidence: '', priceBasis: null });
+    // 只认开标记录时，调用方补的报价（关键信息口径）不采用
+    expect(service.scoreOne(ctx, 'br-2', 100, 88)).toMatchObject({ score: 0, reason: PRICE_NOT_COUNTED_REASON });
+  });
+
+  it('认得出开标记录的可评单位没有分析行，也算「有一家认得出」：基准只有它的报价，其余认不出的行不计价格分', async () => {
+    setup(task, lowest, [row('br-1', 'bs-1', 98.5), row('br-2', 'bs-2', 99.2)],
+      [{ bidSupplierId: 'bs-3', amount: '88', amountUnit: '万元' }],   // 只有第三家（没有分析行）有认得出的开标记录
+      [], [eligible('bs-1'), eligible('bs-2'), eligible('bs-3')]);
+    const ctx = await service.loadContext('t-1');
+    expect(ctx.priceSource).toBe('opening_record');
+    expect([...ctx.enginePrices.keys()]).toEqual(['supplier:bs-3']);
+    expect(ctx.benchmarkPricesWan).toEqual([88]);
+    expect(service.scoreOne(ctx, 'br-1', 100)).toMatchObject({ score: 0, reason: PRICE_NOT_COUNTED_REASON });
+    expect(service.scoreOne(ctx, 'br-2', 100).score).toBe(0);
   });
 
   // 2026-12-02 用户裁定：被标记废标的单位不进价格基准（与 :3007 官方预览同一范围）
