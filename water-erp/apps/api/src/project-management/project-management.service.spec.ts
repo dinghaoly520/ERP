@@ -2948,6 +2948,59 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
     expect(refs.find((r: any) => r.round === 1)!.failedBidNoticePublished).toBe(false); // 草稿不翻闸
     expect(refs.find((r: any) => r.round === 2)!.failedBidNoticePublished).toBe(true);
   });
+
+  it('待发定时草稿 → failedBidNoticeScheduled（含定时被拦原因）：公告闸仍不翻、面板有状态可亮', async () => {
+    const { service, prisma } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ projectCode: 'SWHI-TP-2026120201' });
+    prisma.bidProject.findMany.mockResolvedValue([
+      { id: 'bp-1', round: 1, projectCode: 'BID-1', name: 'A', stage: 'SUBMIT', procurementMethod: '询比采购', evaluationMethod: 'COMPREHENSIVE', openTime: null, deadline: null, createdAt: new Date('2026-11-01') },
+    ]);
+    prisma.announcement.findMany.mockImplementation((args?: { where?: { status?: { in?: string[] } | string } }) => {
+      // 已发布闸查询（status.in）与待发草稿查询（status='DRAFT'）分别供数
+      if (args?.where?.status && typeof args.where.status === 'string') {
+        return Promise.resolve([
+          {
+            id: 'ann-draft', title: '流标公告 — A', relatedProjectCode: 'BID-1', createdAt: new Date('2026-12-01'),
+            status: 'DRAFT', metadata: { scheduledPublishDate: '2026-12-03T09:00+08:00', scheduledPublishError: { message: '同项目同类型共有 2 条定时待发公告，已暂停定时发布', code: 'SCHEDULED_DUPLICATE_PENDING' } },
+          },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const refs = await service.listBidProjectRefs('pm-1');
+
+    const ref = refs[0] as any;
+    expect(ref.failedBidNoticePublished).toBe(false); // 定时未到点：不算已发布
+    expect(ref.failedBidNoticeScheduled).toMatchObject({
+      id: 'ann-draft',
+      title: '流标公告 — A',
+      errorMessage: '同项目同类型共有 2 条定时待发公告，已暂停定时发布',
+    });
+    expect(ref.failedBidNoticeScheduled.publishAt).toBe(new Date('2026-12-03T09:00+08:00').toISOString());
+  });
+
+  it('早于该轮创建 / 无定时信息的草稿不算待发（普通存稿不打扰）', async () => {
+    const { service, prisma } = makeService();
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ projectCode: 'SWHI-TP-2026120201' });
+    prisma.bidProject.findMany.mockResolvedValue([
+      { id: 'bp-1', round: 2, projectCode: 'BID-2', name: 'A', stage: 'SUBMIT', procurementMethod: '询比采购', evaluationMethod: 'COMPREHENSIVE', openTime: null, deadline: null, createdAt: new Date('2026-12-01') },
+    ]);
+    prisma.announcement.findMany.mockImplementation((args?: { where?: { status?: { in?: string[] } | string } }) => {
+      if (args?.where?.status && typeof args.where.status === 'string') {
+        return Promise.resolve([
+          // 该轮创建之前落下的旧定时草稿（属上一轮）＋ 无定时信息的普通存稿
+          { id: 'ann-old', title: '旧轮流标公告', relatedProjectCode: 'BID-2', createdAt: new Date('2026-11-01'), status: 'DRAFT', metadata: { scheduledPublishDate: '2026-12-03T09:00+08:00' } },
+          { id: 'ann-plain', title: '普通存稿', relatedProjectCode: 'BID-2', createdAt: new Date('2026-12-02'), status: 'DRAFT', metadata: {} },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const refs = await service.listBidProjectRefs('pm-1');
+
+    expect((refs[0] as any).failedBidNoticeScheduled).toBeNull();
+  });
 });
 
   describe('list mine=true 补遗选择器过滤（2026-11-06 用户裁定：开标确认后的项目不可补遗）', () => {

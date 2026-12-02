@@ -3,6 +3,7 @@
 import { AlertTriangle, Archive, Award, Ban, Building2, CalendarClock, Check, ChevronDown, Crown, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, FileCheck2, FileText, FileWarning, Gavel, ListChecks, Loader2, Megaphone, Paperclip, Pencil, RefreshCw, Save, ScrollText, Search, Shield, UploadCloud, UserPlus, X, Clock3, Wand2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { LoginErrorDialog } from '@/components/login/login-error-dialog';
 import {
@@ -442,6 +443,7 @@ export function ProjectDetailPanel({
   // 驱动 03 徽标/评分标准卡/流标提示条（bpDetails/bpScoreItems 逐 BP 拉取），以及下方
   // 开标锁判定（2026-11-13 时机修正：判据换源=该轮 bp 实际阶段）。
   // 状态用于完成前预检与弹层；权威判定在服务端闸门（SCORE_STANDARD_REQUIRED）。
+  const router = useRouter();
   const [bpRefs, setBpRefs] = useState<Awaited<ReturnType<typeof fetchPmBidProjectRefs>>>([]);
   const [bpDetails, setBpDetails] = useState<Record<string, BidProjectDetail>>({});
   const [bpScoreItems, setBpScoreItems] = useState<Record<string, BidScoreItem[]>>({});
@@ -498,6 +500,10 @@ export function ProjectDetailPanel({
   // ── 流标提示条（2026-10-21）：投标侧已流标而 PMI 仍 ACTIVE——按当前轮对齐，防 reproc 后旧轮误报 ──
   const currentRoundBp = bpRefs.find((r) => r.round === (item.currentRound ?? 1)) ?? null;
   const abortedRiskNote = currentRoundBp ? bpDetails[currentRoundBp.id]?.riskNote ?? '' : '';
+  // 流标公告定时待发（2026-12-02 用户需求）：流标先行路径（开标确认面板「流标」→ 直接编写
+  // 流标公告）在公告到点发布前投标侧尚未流标——上方「已流标等待收尾」提示条无判据、页面
+  // 零反馈；此字段先亮「已定时待发」状态（errorMessage=定时被拦原因，处理前不会发布）
+  const failedBidNoticeScheduled = currentRoundBp?.failedBidNoticeScheduled ?? null;
   // 2026-10-28 二轮隔离：历史轮的开标/获取时间改读该轮 BidProject 快照（轮次切换时自 PMI 迁入）；
   // 当前轮读 PMI 字段（轮次切换已清空，逐步重填）
   const pastRoundBpRef = isPastRound ? bpRefs.find((r) => r.round === selectedRound) ?? null : null;
@@ -1502,9 +1508,71 @@ export function ProjectDetailPanel({
             </div>
             <div className="mt-2 flex items-center gap-1.5 border-t border-[color-mix(in_oklch,var(--danger)_15%,transparent)] pt-2 text-[11px] text-[var(--muted-foreground)]">
               <span className="font-semibold">收尾路径：</span>
-              <span>发布流标公告 → 继续采购（新轮重启）或终止项目</span>
+              {failedBidNoticeScheduled && !currentRoundBp.failedBidNoticePublished ? (
+                <span>
+                  流标公告已定时，将于 <span className="font-semibold tabular-nums text-[color:var(--foreground)]">{roundTimeDisplay(failedBidNoticeScheduled.publishAt)}</span> 自动发布，发布后可继续采购（新轮重启）或终止项目
+                  {failedBidNoticeScheduled.errorMessage ? (
+                    <>——<span className="font-semibold text-[var(--danger)]">定时待处理：{failedBidNoticeScheduled.errorMessage}</span></>
+                  ) : null}
+                </span>
+              ) : (
+                <span>发布流标公告 → 继续采购（新轮重启）或终止项目</span>
+              )}
             </div>
           </div>
+          )}
+          {/* 流标公告定时待发提示条（2026-12-02 用户需求「无论是否到点都要有提示」）：流标先行
+              路径（开标确认面板「流标」→ 直接编写流标公告）在公告到点发布前投标侧尚未流标，
+              上方「已流标等待收尾」提示条无判据、页面零反馈（用户被动实录）。此处先亮状态与
+              到点后果；定时被拦（同项目同类型多条待发等）改亮原因，避免无限期干等。
+              色调随有无拦阻在 warning / danger 间切换——inline style 而非拼接类名（Tailwind
+              静态扫描看不到模板字符串里的任意值类） */}
+          {!bidAborted && item.status === 'ACTIVE' && failedBidNoticeScheduled && (
+            <div className="rounded-[14px] px-4 py-3"
+              style={{
+                background: `color-mix(in oklch, var(--${failedBidNoticeScheduled.errorMessage ? 'danger' : 'warning'}) 6%, transparent)`,
+                boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)',
+              }}>
+              <div className="flex items-center gap-3">
+                <span
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]"
+                  style={{
+                    color: `var(--${failedBidNoticeScheduled.errorMessage ? 'danger' : 'warning'})`,
+                    background: `color-mix(in oklch, var(--${failedBidNoticeScheduled.errorMessage ? 'danger' : 'warning'}) 12%, transparent)`,
+                  }}
+                >
+                  <Clock3 size={15} strokeWidth={1.9} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-bold" style={{ color: `var(--${failedBidNoticeScheduled.errorMessage ? 'danger' : 'warning'})` }}>
+                    {failedBidNoticeScheduled.errorMessage ? '流标公告定时待处理 · 发布已暂停' : '流标公告已定时待发'}
+                  </div>
+                  <div className="mt-0.5 line-clamp-2 break-words text-[11px] leading-5 text-[var(--muted-foreground)]">
+                    {failedBidNoticeScheduled.errorMessage ? (
+                      <>{failedBidNoticeScheduled.errorMessage}——处理前公告不会发布，本轮流标不生效，暂不能继续采购或终止。</>
+                    ) : (
+                      <>
+                        《{failedBidNoticeScheduled.title}》将于 <span className="font-semibold tabular-nums text-[color:var(--foreground)]">{roundTimeDisplay(failedBidNoticeScheduled.publishAt)}</span> 自动发布；发布后本轮流标生效。
+                      </>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/notice/${failedBidNoticeScheduled.id}`)}
+                  className="neu-btn-soft !h-[32px] !text-xs shrink-0"
+                >
+                  查看 / 调整公告
+                </button>
+              </div>
+              <div
+                className="mt-2 flex items-center gap-1.5 pt-2 text-[11px] text-[var(--muted-foreground)]"
+                style={{ borderTop: '1px solid color-mix(in oklch, var(--warning) 15%, transparent)' }}
+              >
+                <span className="font-semibold">收尾路径：</span>
+                <span>公告发布 · 本轮流标生效 → 继续采购（新轮重启）或终止项目</span>
+              </div>
+            </div>
           )}
           {/* 已归档 / 已终止 只读横幅 */}
           {item.status === 'TERMINATED' ? (
@@ -2848,11 +2916,13 @@ export function ProjectDetailPanel({
           handleUpdated();
           setBpDataTick((t) => t + 1); // 公告闸 flag 即时刷新：failedBidNoticePublished 依赖 refs 重拉，不 bump 会拿旧值重开向导
           // 流标统一流（2026-10-23）：failed_bid 发布成功 → 自动进入决策向导（是否继续/信息确认/重启）；
-          // 终止后转写的流标公告除外（skipAbortRestartRef）——项目已终止，决策向导无意义
+          // 终止后转写的流标公告除外（skipAbortRestartRef）——项目已终止，决策向导无意义。
+          // 定时待发（2026-12-02）同样不开——到点发布前流标不生效，决策向导里「确认重启」必被
+          // 「尚未流标」闸拦下（用户被动实录）；状态改由详情页「已定时待发」提示条交代
           if (announcementCategory === 'failed_bid') {
             if (skipAbortRestartRef.current) {
               skipAbortRestartRef.current = false;
-            } else {
+            } else if (!result?.scheduledAt) {
               setAbortRestartOpen(true);
             }
           }

@@ -160,7 +160,7 @@ type Props = {
   onClose: () => void;
   project: ProjectManagementItem | null;
   /** 发布成功回调（带公告 id——变更/补遗公告回填 ProjectChangeRecord 用） */
-  onPublished: (result: { id: string }) => void;
+  onPublished: (result: { id: string; scheduledAt?: string }) => void;
   /** 公告文件上传至 PUBLIC_ANNOUNCEMENT 阶段成功后回调，供父面板即时刷新（无需手动刷新页面） */
   onStageAttachmentUploaded?: (result: UploadStageAttachmentResult) => void;
   /** 锁定的公告分类；默认 procurement_document（采购文件公告）。定标阶段复用时传 winning_bid / failed_bid */
@@ -1649,8 +1649,14 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       // 替换结果并进最终这条提示（2026-11-24 浏览器验收）：单独弹一条会被随后弹出的成功提示盖住，
       // 经办人看不到「已替换」
       toast.success(replacedPending ? `已替换此前定时待发的公告，旧公告已移入回收站；本次${doneText}` : doneText);
-      if (category === 'failed_bid') toast.info('流标公告已发布，即将进入收尾决策');
-      onPublished({ id });
+      // 流标公告定时待发（2026-12-02）：到点发布前流标不生效——不能说「即将进入收尾决策」，
+      // 收尾决策向导也不开（重开必撞「尚未流标」闸）；项目管理详情的定时待发提示条接管状态展示
+      if (category === 'failed_bid') {
+        toast.info(publishTiming === 'now'
+          ? '流标公告已发布，即将进入收尾决策'
+          : '流标公告已定时：到点自动发布并完成流标后，方可在项目管理中继续采购或终止收尾');
+      }
+      onPublished({ id, ...(publishTiming !== 'now' && healedSchedule.value ? { scheduledAt: healedSchedule.value } : {}) });
       onClose();
     } catch (e) {
       toast.error(userFacingMessage(e, '发布失败'));
