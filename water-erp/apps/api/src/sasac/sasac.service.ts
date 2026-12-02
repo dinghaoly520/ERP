@@ -20,7 +20,7 @@ import {
   checkProfileTable, countProfileAffectedRows, sanitizeProfileRow, summarizeProfileIncomplete,
   type ProfileIncompleteItem, type ProfileRow,
 } from './sasac-profile-completeness.util';
-import { SasacShuiliExtractService, type ShuiliSettings } from './sasac-shuili.extract';
+import { SasacShuiliExtractService, type SasacBaseExtract, type ShuiliSettings } from './sasac-shuili.extract';
 
 /** 国资监管数据发布（2026-11-30 spec §3/§4）：发布=弹窗当前三张表整版落库；
  *  版本按范围（'ALL'=全部公司 / companyId）自增；对外接口只读最新版本。 */
@@ -61,6 +61,13 @@ export interface SasacPublishInput {
   /** 自动发布用：内容指纹与范围内最新版本相同则不发新版（手动发布恒发） */
   skipUnchanged?: boolean;
 }
+
+/** 自动发布单口径结果；null=该口径未发（空库 / 三张表皆空 / 失败） */
+export interface SasacAutoPublishResult { version: number; incompleteCount: number; skipped: boolean }
+/** 一次自动触发两口径各一条（2026-12-02 用户裁定：归档 / 每日定时两口径一致，只差表格内容与接口） */
+export type SasacAutoPublishOutcome = Record<SasacProfile, SasacAutoPublishResult | null>;
+/** 自动发布顺序：先国资委后水利厅 */
+const AUTO_PUBLISH_PROFILES: readonly SasacProfile[] = ['SASAC', 'SHUILI'];
 
 /** 补录字符串长度上限（防把整篇文本塞进一个单元格；各列自身的指标库上限由完备性检查判定） */
 const OVERRIDE_STRING_MAX = 1000;
@@ -456,51 +463,80 @@ export class SasacService {
   /** 自动发布串行化：归档与定时撞车、短时间连续归档多个项目时排队执行，不并发跑多次全量提取 */
   private autoPublishChain: Promise<unknown> = Promise.resolve();
 
-  /** 全量提取（已合并补录值）→ 发布全部公司范围新版本。永不抛出：失败落 error 日志并通知管理员。
-   *  不发新版的两种情况：库内无任何项目/供应商（null）；内容指纹与最新版本相同（skipped=true）。 */
-  autoPublish(trigger: 'ARCHIVE' | 'SCHEDULED', detail?: string): Promise<{ version: number; incompleteCount: number; skipped: boolean } | null> {
+  /** 全量提取（已合并补录值）→ 两口径各发布全部公司范围新版本。永不抛出：失败落 error 日志并通知管理员。
+   *  2026-12-02 用户裁定「归档、每日定时也需要针对水利厅，除内容和接口不同其他保持一致」——此前只发国资委；
+   *  一次触发里国资委、水利厅顺序各发一版，一口径失败不拖累另一口径。
+   *  不发新版的两种情况：库内无任何项目/供应商（两口径皆 null）；内容指纹与该口径最新版本相同（skipped=true）。 */
+  autoPublish(trigger: 'ARCHIVE' | 'SCHEDULED', detail?: string): Promise<SasacAutoPublishOutcome> {
     const run = () => this.autoPublishNow(trigger, detail);
     const next = this.autoPublishChain.then(run, run);
     this.autoPublishChain = next.catch(() => undefined);
     return next;
   }
 
-  private async autoPublishNow(trigger: 'ARCHIVE' | 'SCHEDULED', detail?: string): Promise<{ version: number; incompleteCount: number; skipped: boolean } | null> {
+  private async autoPublishNow(trigger: 'ARCHIVE' | 'SCHEDULED', detail?: string): Promise<SasacAutoPublishOutcome> {
+    const out: SasacAutoPublishOutcome = { SASAC: null, SHUILI: null };
+    // 全量提取只跑一次，两口径共用同一份基础数据（水利厅在国资委提取结果之上重组）
+    let base: SasacBaseExtract;
     try {
-      const data = await this.procurements.sasacExtract({});
-      if (data.projects.length === 0 && data.suppliers.length === 0) {
-        this.logger.warn(`国资监管自动发布跳过：库内无项目与供应商 (trigger=${trigger})`);
-        return null;
+      base = await this.procurements.sasacExtract({});
+    } catch (e) {
+      await this.reportAutoPublishFailure(AUTO_PUBLISH_PROFILES, trigger, detail, e);
+      return out;
+    }
+    if (base.projects.length === 0 && base.suppliers.length === 0) {
+      this.logger.warn(`国资监管自动发布跳过：库内无项目与供应商，两口径都不发 (trigger=${trigger})`);
+      return out;
+    }
+    for (const profile of AUTO_PUBLISH_PROFILES) {
+      out[profile] = await this.autoPublishProfile(profile, base, trigger, detail);
+    }
+    return out;
+  }
+
+  /** 单口径发布：国资委=三张表原样；水利厅=重组三张表（三张表皆空则不发）。失败只影响本口径 */
+  private async autoPublishProfile(profile: SasacProfile, base: SasacBaseExtract, trigger: 'ARCHIVE' | 'SCHEDULED', detail?: string): Promise<SasacAutoPublishResult | null> {
+    const label = PROFILES[profile].label;
+    const where = `(trigger=${trigger}${detail ? `, ${detail}` : ''})`;
+    try {
+      const input: SasacPublishInput = {
+        projects: base.projects as object[], suppliers: base.suppliers as object[], orgTree: [],
+        confirmIncomplete: true, trigger, triggerDetail: detail?.slice(0, 200), skipUnchanged: true,
+      };
+      if (profile === 'SHUILI') {
+        const s = await this.shuili.extract(base);
+        if (s.shuiliProjects.length === 0 && s.shuiliProcess.length === 0 && s.shuiliSuppliers.length === 0) {
+          this.logger.warn(`国资监管自动发布跳过（${label}）：三张表皆空 ${where}`);
+          return null;
+        }
+        input.shuiliProjects = s.shuiliProjects as object[];
+        input.shuiliProcess = s.shuiliProcess as object[];
+        input.shuiliSuppliers = s.shuiliSuppliers as object[];
       }
-      const r = await this.publish(
-        {
-          projects: data.projects as object[],
-          suppliers: data.suppliers as object[],
-          orgTree: [],
-          confirmIncomplete: true,
-          trigger,
-          triggerDetail: detail?.slice(0, 200),
-          skipUnchanged: true,
-        },
-        SYSTEM_OPERATOR,
-      );
+      const r = await this.publish(input, SYSTEM_OPERATOR, profile);
       if (r.skipped) {
-        this.logger.log(`国资监管自动发布跳过：内容与 v${r.version} 相同 (trigger=${trigger}${detail ? `, ${detail}` : ''})`);
+        this.logger.log(`国资监管自动发布跳过（${label}）：内容与最新版本相同 ${where}`);
         return { version: r.version, incompleteCount: r.incompleteCount, skipped: true };
       }
-      this.logger.log(`国资监管自动发布完成 (trigger=${trigger}${detail ? `, ${detail}` : ''}): v${r.version}, 未完备 ${r.incompleteCount}`);
+      this.logger.log(`国资监管自动发布完成（${label}）${where}: v${r.version}, 未完备 ${r.incompleteCount}`);
       return { version: r.version, incompleteCount: r.incompleteCount, skipped: false };
     } catch (e) {
-      const msg = (e as Error).message ?? String(e);
-      this.logger.error(`国资监管自动发布失败 (trigger=${trigger}${detail ? `, ${detail}` : ''}): ${msg}`);
-      await this.notification.sendToRole('admin', {
-        type: 'SASAC_AUTO_PUBLISH_FAILED',
-        title: '国资监管自动发布失败',
-        content: `${trigger === 'ARCHIVE' ? '项目归档后' : '每日定时'}自动发布未成功：${userFacingReason(e, '原因未知')}${detail ? `（${detail}）` : ''}`,
-        link: '/procurements',
-      }).catch((ne: Error) => this.logger.error(`国资监管自动发布失败通知发送失败: ${ne.message}`));
+      await this.reportAutoPublishFailure([profile], trigger, detail, e);
       return null;
     }
+  }
+
+  /** 失败留痕：原始报错只进日志；通知里的原因走 userFacingReason（英文技术串回兜底文案）。提取失败两口径同因，合并一条通知 */
+  private async reportAutoPublishFailure(profiles: readonly SasacProfile[], trigger: 'ARCHIVE' | 'SCHEDULED', detail: string | undefined, e: unknown): Promise<void> {
+    const labels = profiles.map((p) => PROFILES[p].label).join('、');
+    const msg = (e as Error)?.message ?? String(e);
+    this.logger.error(`国资监管自动发布失败（${labels}）(trigger=${trigger}${detail ? `, ${detail}` : ''}): ${msg}`);
+    await this.notification.sendToRole('admin', {
+      type: 'SASAC_AUTO_PUBLISH_FAILED',
+      title: `国资监管自动发布失败（${labels}）`,
+      content: `${trigger === 'ARCHIVE' ? '项目归档后' : '每日定时'}自动发布未成功（${labels}）：${userFacingReason(e, '原因未知')}${detail ? `（${detail}）` : ''}`,
+      link: '/procurements',
+    }).catch((ne: Error) => this.logger.error(`国资监管自动发布失败通知发送失败: ${ne.message}`));
   }
 
   /** 每日 02:00（北京时间）定时兜底：归档之外的数据变动（如供应商资料更新）也会同步出去 */
