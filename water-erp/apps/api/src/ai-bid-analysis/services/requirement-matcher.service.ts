@@ -6,17 +6,13 @@ import { verifyExcerpt, DEFAULT_VERIFY_THRESHOLD } from '../utils/excerpt-verify
 import type { TenderRequirements } from '../types';
 import type { RequirementResponse } from '@water-erp/shared';
 import { assertInputWithinBudget, estimateInputTokens } from '../utils/token-budget';
+import { fillPrompt } from '../utils/prompt-fill';
 
 interface PageInput { file: string; page: number; text: string }
 interface FileIdMap { technical: string | null; business: string | null }
 
-/**
- * 占位符一次性填入：填进去的内容不再被扫描，其中的 $$、$& 等也不当成替换符——
- * 标书正文是不可信内容，不能让它改写提示词的别的部分。
- */
-export function fillPrompt(template: string, slots: Record<string, string>): string {
-  return template.replace(/\{\{([A-Z_]+)\}\}/g, (placeholder, key: string) => (key in slots ? slots[key] : placeholder));
-}
+// fillPrompt 2026-12-02 挪到 utils/prompt-fill（评分器也要用）；这里保留导出给旧的引用方
+export { fillPrompt } from '../utils/prompt-fill';
 
 @Injectable()
 export class RequirementMatcherService {
