@@ -29,7 +29,8 @@ export type VerificationErrorCode =
   | 'CA_FINGERPRINT_MISMATCH' // 三方指纹不一致
   | 'CA_GATEWAY_REJECTED'     // 网关拒绝（非链/非不可达）
   | 'CA_CERT_CHAIN'           // 网关证书链校验失败
-  | 'CA_CERT_EXPIRED'         // 证书过期
+  | 'CA_CERT_EXPIRED'         // 已过证书的失效时间
+  | 'CA_CERT_NOT_YET_VALID'   // 还没到证书的生效时间（多半是这台电脑的系统时间不对）——与「已过期」分开，提示才能说对做法
   | 'CA_VERIFY_UNAVAILABLE'   // 网络超时/不可达
   | 'CA_P7_MALFORMED';        // P7 解析失败
 
@@ -150,9 +151,12 @@ export class CaVerificationService {
         // I3 修复：解析失败不再静默放行——无法验证的证书视为链失败（fail-closed）
         return this.fail('CA_CERT_CHAIN', '网关回传证书解析失败');
       }
-      // 有效期
+      // 有效期：早于生效时间与晚于失效时间是两回事，各自一个失败码（提示里让人做的事不同）
       const now = new Date();
-      if (now < cert.notBefore || now > cert.notAfter) {
+      if (now < cert.notBefore) {
+        return this.fail('CA_CERT_NOT_YET_VALID', `尚未到生效时间 ${cert.notBefore.toISOString()}`);
+      }
+      if (now > cert.notAfter) {
         return this.fail('CA_CERT_EXPIRED', `证书有效期 ${cert.notBefore.toISOString()} → ${cert.notAfter.toISOString()}`);
       }
       statusCoverage.push('validity');

@@ -16,18 +16,19 @@ const stripComments = (src: string) => src
 
 const ALL_CODES = [
   'CA_CONTENT_MISMATCH', 'CA_SIGNER_COUNT', 'CA_ALG_UNSUPPORTED', 'CA_FINGERPRINT_MISMATCH',
-  'CA_GATEWAY_REJECTED', 'CA_CERT_CHAIN', 'CA_CERT_EXPIRED', 'CA_VERIFY_UNAVAILABLE', 'CA_P7_MALFORMED',
+  'CA_GATEWAY_REJECTED', 'CA_CERT_CHAIN', 'CA_CERT_EXPIRED', 'CA_CERT_NOT_YET_VALID', 'CA_VERIFY_UNAVAILABLE',
+  'CA_P7_MALFORMED',
 ];
 
 describe('验签失败：每种原因都有一句给人看的话', () => {
-  test('九种失败原因与「原因不明」都有话，且都说出接下来做什么', () => {
+  test('十种失败原因与「原因不明」都有话，且都说出接下来做什么', () => {
     const codes = [...ALL_CODES, undefined, '将来新增的码'];
     expect(codes.filter((code) => !verificationFailureText(code).trim())).toEqual([]);
     // 逐个列出没说出做法的码（遇到第一个失败就停的话，后面的码要等下一轮才发现）
     expect(codes.filter((code) => !verificationFailureText(code).includes('请'))).toEqual([]);
   });
 
-  test('九种原因各说各的，不互相重复', () => {
+  test('十种原因各说各的，不互相重复', () => {
     const texts = ALL_CODES.map((code) => verificationFailureText(code));
     expect(new Set(texts).size).toBe(ALL_CODES.length);
   });
@@ -42,6 +43,13 @@ describe('验签失败：每种原因都有一句给人看的话', () => {
     expect(verificationFailureText('CA_CERT_EXPIRED')).toMatch(/过期/);
     expect(verificationFailureText('CA_CERT_EXPIRED')).toMatch(/换发/);
     expect(verificationFailureText('CA_CERT_EXPIRED')).toMatch(/「证书与U盾」页/);
+  });
+
+  test('证书还没到生效时间：先让人确认电脑的系统时间，不说「已过期」、不让人去换发', () => {
+    const text = verificationFailureText('CA_CERT_NOT_YET_VALID');
+    expect(text).toMatch(/还没到生效时间/);
+    expect(text).toMatch(/系统时间/);
+    expect(text).not.toMatch(/过期|换发|重新绑定/);
   });
 
   test('签名用的证书与绑定的不一致：让人换上绑定账号的那把 U盾', () => {
@@ -91,6 +99,20 @@ describe('验签失败：要求的是哪张证书，随场景说', () => {
     expect(text).toMatch(/重新绑定/);
   });
 
+  test('绑定：证书还没到生效时间——确认系统时间后重新绑定，不让人去换发', () => {
+    const text = verificationFailureText('CA_CERT_NOT_YET_VALID', 'binding');
+    expect(text).toMatch(/系统时间/);
+    expect(text).toMatch(/重新绑定/);
+    expect(text).not.toMatch(/过期|换发/);
+  });
+
+  test('证书登录：证书还没到生效时间——确认系统时间后重新登录，不提绑定、不让人去换发', () => {
+    const text = verificationFailureText('CA_CERT_NOT_YET_VALID', 'login');
+    expect(text).toMatch(/系统时间/);
+    expect(text).toMatch(/重新登录/);
+    expect(text).not.toMatch(/过期|换发|重新绑定/);
+  });
+
   test('证书登录：证书不一致时说的是「登录时选定的证书」，不让人换 U盾', () => {
     const text = verificationFailureText('CA_FINGERPRINT_MISMATCH', 'login');
     expect(text).toMatch(/登录时选定的证书/);
@@ -103,7 +125,10 @@ describe('验签失败：要求的是哪张证书，随场景说', () => {
   });
 
   test('两个场景里其余原因的话与默认场景相同', () => {
-    const differing: Record<string, string[]> = { binding: ['CA_FINGERPRINT_MISMATCH', 'CA_SIGNER_COUNT', 'CA_CERT_EXPIRED'], login: ['CA_FINGERPRINT_MISMATCH', 'CA_SIGNER_COUNT'] };
+    const differing: Record<string, string[]> = {
+      binding: ['CA_FINGERPRINT_MISMATCH', 'CA_SIGNER_COUNT', 'CA_CERT_EXPIRED', 'CA_CERT_NOT_YET_VALID'],
+      login: ['CA_FINGERPRINT_MISMATCH', 'CA_SIGNER_COUNT', 'CA_CERT_NOT_YET_VALID'],
+    };
     for (const scene of ['binding', 'login'] as const) {
       for (const code of [...ALL_CODES, undefined]) {
         const same = verificationFailureText(code, scene) === verificationFailureText(code);
