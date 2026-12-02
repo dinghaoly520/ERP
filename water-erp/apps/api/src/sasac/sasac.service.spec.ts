@@ -268,8 +268,15 @@ describe('SasacService 发布', () => {
     procurements.sasacExtract.mockRejectedValue(new Error('db down'));
     expect(await service.autoPublish('SCHEDULED')).toBeNull();
     expect(error).toHaveBeenCalledWith(expect.stringContaining('国资监管自动发布失败 (trigger=SCHEDULED)'));
+    // 原始报错只进日志；通知里的原因走 userFacingReason——英文技术串不进通知，回兜底文案
+    expect(error.mock.calls[0][0]).toContain('db down');
     expect(notification.sendToRole).toHaveBeenCalledWith('admin', expect.objectContaining({ type: 'SASAC_AUTO_PUBLISH_FAILED', link: '/procurements' }));
-    expect(notification.sendToRole.mock.calls[0][1].content).toContain('每日定时自动发布未成功：db down');
+    expect(notification.sendToRole.mock.calls[0][1].content).toBe('每日定时自动发布未成功：原因未知');
+    // 中文报错保留原文
+    (notification.sendToRole as jest.Mock).mockClear();
+    procurements.sasacExtract.mockRejectedValue(new Error('数据库连接失败'));
+    expect(await service.autoPublish('SCHEDULED')).toBeNull();
+    expect(notification.sendToRole.mock.calls[0][1].content).toBe('每日定时自动发布未成功：数据库连接失败');
 
     procurements.sasacExtract.mockResolvedValue({ projects: [{ id: 'pmi-1', ...completeProject }], suppliers: [], orgTree: [] });
     prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: null } });

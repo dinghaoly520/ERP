@@ -19,7 +19,7 @@ export class SasacPublishController {
   /** 提取（国资监管数据对接弹窗）：profile=SASAC（默认）国资委三张表 | SHUILI 水利厅三张表（已合并补录值） */
   @Get('extract')
   extract(@Query('profile') profile: string | string[] | undefined, @Query('companyId') companyId: string | string[], @CurrentUser() user: AuthenticatedUser) {
-    if (!canViewGlobalBusinessData(user.role)) throw new ForbiddenException('普通账号无法查看采购台账。');
+    if (!canViewGlobalBusinessData(user.role)) throw new ForbiddenException('普通账号无法查看采购台账');
     return this.sasac.extract(profileOf(profile), { ...(first(companyId) ? { companyId: first(companyId) } : {}) });
   }
 

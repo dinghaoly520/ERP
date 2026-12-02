@@ -158,7 +158,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     pendingValues.current.delete(k);
     if (!values || Object.keys(values).length === 0) return;
     void saveSasacOverride(table, rowId, values).catch((e: unknown) =>
-      toast.error(`补录保存失败：${e instanceof Error ? e.message : "请重试"}`));
+      toast.error(userFacingMessage(e, "补录保存失败")));
   };
   const queueOverride = (table: string, rowId: string, values: Record<string, unknown>) => {
     const k = `${table}:${rowId}`;
@@ -185,7 +185,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
       if (!values || Object.keys(values).length === 0) return;
       jobs.push(
         saveSasacOverride(table, rowId, values).catch((e: unknown) =>
-          toast.error(`补录保存失败：${e instanceof Error ? e.message : "请重试"}`)),
+          toast.error(userFacingMessage(e, "补录保存失败"))),
       );
     });
     await Promise.all(jobs);
@@ -404,7 +404,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     >
       {loading ? (
         <div className="flex min-h-[360px] items-center justify-center gap-3 text-sm text-[color:var(--muted-foreground)]">
-          <Loader2 size={18} className="animate-spin" /> 正在提取系统数据…
+          <Loader2 size={18} className="animate-spin" /> 正在提取…
         </div>
       ) : error ? (
         <div className="rounded-[16px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-5 py-4 text-sm text-[var(--danger)]">{error}</div>
@@ -450,10 +450,8 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
               <span className="neu-icon-well mb-3 inline-flex h-12 w-12 items-center justify-center rounded-[16px] text-[color:var(--muted-foreground)]">
                 <Network size={20} strokeWidth={1.6} />
               </span>
-              <div className="text-sm font-medium text-[var(--foreground)]">采购组织结构树 · 待接入</div>
-              <div className="mt-1 max-w-[360px] text-sm leading-6 text-[color:var(--muted-foreground)]">
-                指标：单位统一社会信用代码 / 采购单位ID / 上级单位ID / 所属集团ID。确认后在此生成。
-              </div>
+              <div className="text-sm font-medium text-[var(--foreground)]">采购组织结构树</div>
+              <div className="mt-1 text-sm text-[color:var(--muted-foreground)]">待接入</div>
             </div>
           ) : (
             <div className="neu-table-card">
@@ -651,7 +649,7 @@ function IndicatorSheetModal({ onClose }: { onClose: () => void }) {
           <span className="text-base font-semibold tracking-[-0.03em] text-[var(--foreground)]">业务指标表 · 采购领域</span>
         </span>
       }
-      description="《四川省国资监管九大领域业务数据指标库》业务指标表原文（采购领域 29 项）"
+      description="《四川省国资监管九大领域业务数据指标库》"
       footer={<button type="button" onClick={onClose} className="neu-btn-primary !h-[38px]">关闭</button>}
     >
       <div className="neu-tab-bar mb-3">

@@ -175,8 +175,8 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
                     <table className="neu-table w-full">
                       <thead>
                         <tr>
-                          <th style={{ width: 120 }}>分区</th>
-                          <th>需要完善的信息</th>
+                          <th style={{ width: 120 }}>表</th>
+                          <th>指标</th>
                           <th style={{ width: 260 }}>未完备</th>
                         </tr>
                       </thead>

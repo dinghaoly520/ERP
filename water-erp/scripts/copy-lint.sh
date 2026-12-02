@@ -105,7 +105,7 @@ RULES=(
 # ── 注释感知行过滤器：stdin=文件列表(argv)，stdout=文件<TAB>行号<TAB>代码行 ──
 # 豁免标记要看原始行：先剥注释再找标记，会把写在注释里的标记一起剥掉，豁免就成了空话（2026-11-30 修）。
 AWK_FILTER='
-BEGIN { inb = 0 }
+BEGIN { inb = 0; RE_INLINE = "/\\*[^*]*\\*([^/*][^*]*\\*)*/" }  # 行内 /*…*/ 段；动态正则——字面量里的 [^/*] 在 BSD awk 会提前截断（2026-12-01）
 function isblank(s) { return s ~ /^[ \t]*$/ }
 FNR == 1 { inb = 0 }
 index($0, "copy-lint-allow") { next }
@@ -120,7 +120,7 @@ index($0, "copy-lint-allow") { next }
     if (l !~ /\*\//) { inb = 1; next }
     sub(/\/\*.*\*\//, "", l)                  # 同行闭合
   }
-  while (l ~ /\/\*[^*]*\*([^/*][^*]*\*)*\//) sub(/\/\*[^*]*\*([^/*][^*]*\*)*\//, "", l)   # 行内闭合段
+  while (l ~ RE_INLINE) sub(RE_INLINE, "", l)   # 行内闭合段
   if (l ~ /\/\*/ && l !~ /\*\//) { sub(/\/\*.*$/, "", l); inb = 1 }   # 未闭合：保前段
   if (match(l, /(^|[^:])\/\//)) {             # 行尾 //（避开 URL）
     pos = RSTART + RLENGTH - 2
@@ -135,17 +135,31 @@ LINES_API="/tmp/copylint-api.$$"
 trap 'rm -f "$LINES_FRONT" "$LINES_API"' EXIT
 
 collect_lines() {  # $@=路径；stdout=文件<TAB>行号<TAB>代码行（已剥注释、已剔除豁免行与测试文件）
+  # 以 NUL 分隔喂 xargs：BSD xargs（macOS）没有 -r/-d，此前整条管道静默失败、扫描结果为空文件，
+  # 词表与结构规则全部空跑却照样打 ✓（2026-12-01 实录：S2 新增 7 处漏到 CI 才被抓到）
   find "$@" -type f \( -name '*.ts' -o -name '*.tsx' \) \
     ! -path '*/node_modules/*' ! -path '*/dist/*' ! -path '*/.next/*' \
     ! -name '*.spec.ts' ! -name '*.spec.tsx' ! -name '*.test.ts' ! -name '*.test.tsx' \
     ! -path '*/__tests__/*' ! -path '*/test/*' \
     ! -path '*/.superpowers/*' ! -path '*/.claude/*' 2>/dev/null \
-    | LC_ALL=C sort | xargs -r -d '\n' awk "$AWK_FILTER"
+    | LC_ALL=C sort | tr '\n' '\0' | xargs -0 awk "$AWK_FILTER"
 }
 
 violations=0
 if [[ ${#FRONT_PATHS[@]} -gt 0 ]]; then collect_lines "${FRONT_PATHS[@]}" > "$LINES_FRONT"; fi
 if [[ ${#API_PATHS[@]} -gt 0 ]]; then collect_lines "${API_PATHS[@]}" > "$LINES_API"; fi
+# 全量扫描结果为空＝管道坏了，不是「没有命中」：退出 2，不得往下打 ✓（按路径小范围扫描时过滤后可能本来就没有代码行，不判）
+if [[ $FULL_RUN -eq 1 && ! -s "$LINES_FRONT" ]]; then echo "✗ copy-lint：前端代码行收集为空（collect_lines 失败）"; exit 2; fi
+if [[ $FULL_RUN -eq 1 && ! -s "$LINES_API" ]]; then echo "✗ copy-lint：后端代码行收集为空（collect_lines 失败）"; exit 2; fi
+
+# 词表规则用 PCRE（\p{Han}）：GNU grep -P 在 macOS 自带的 BSD grep 上不存在——退到 perl；两者都没有退出 2
+PCRE=''
+if printf 'x\n' | grep -Pq x >/dev/null 2>&1; then PCRE=grep
+elif command -v perl >/dev/null 2>&1; then PCRE=perl
+else echo "✗ copy-lint：本机既无 grep -P 也无 perl，词表规则无法执行"; exit 2; fi
+pcre_lines() {  # $1=PCRE 模式；stdin=代码行；stdout=命中行
+  if [[ "$PCRE" == grep ]]; then grep -P "$1"; else perl -CSA -ne 'BEGIN { $p = shift @ARGV } print if /$p/' -- "$1"; fi
+}
 
 if [[ $DUMP_BASELINE -eq 1 ]]; then
   python3 "$STRUCTURE" --front-lines "$LINES_FRONT" --api-lines "$LINES_API" --dump-baseline
@@ -156,9 +170,9 @@ echo "── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3�
 if [[ ${#FRONT_PATHS[@]} -gt 0 ]]; then
   for entry in "${RULES[@]}"; do
     label="${entry%%|*}"; pattern="${entry#*|}"
-    hits=$(grep -P "$pattern" "$LINES_FRONT" | head -5 | awk -F'\t' '{print $1":"$2":"$3}')
+    hits=$(pcre_lines "$pattern" < "$LINES_FRONT" | head -5 | awk -F'\t' '{print $1":"$2":"$3}')
     if [[ -n "$hits" ]]; then
-      n=$(grep -cP "$pattern" "$LINES_FRONT")
+      n=$(pcre_lines "$pattern" < "$LINES_FRONT" | wc -l | tr -d ' ')
       echo "  [$label] ${n} 处（最多列 5）："
       while IFS= read -r line; do echo "    $line"; done <<< "$hits"
       violations=$((violations+1))
