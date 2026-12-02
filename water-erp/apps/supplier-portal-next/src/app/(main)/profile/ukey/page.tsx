@@ -10,7 +10,6 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import dayjs from "dayjs";
 import {
   CalendarClock,
   KeyRound,
@@ -23,6 +22,8 @@ import {
 import { supplierApi } from "@/lib/api/supplier";
 import { getActiveCaBinding } from "@/lib/ca-binding";
 import { ApiError } from "@/lib/api";
+import { bindingStatusCard, certValidityText, connectionSub } from "@/lib/ukey-status-copy";
+import { serverNowMs, syncServerClock } from "@water-erp/shared";
 import { EmptyState, LoadingBlock } from "@/components/ui";
 import { CaBindingWizard } from '@/components/ca-binding-wizard';
 import { CaSelftestDialog } from "@/components/profile/ca-selftest-dialog";
@@ -35,7 +36,6 @@ import "@/styles/pages/shared.css";
 interface CaCapabilities {
   provider: string;
   credentialScheme: string;
-  caCredentialRevision: number;
   activeBinding: {
     id: string;
     kind: string;
@@ -52,21 +52,11 @@ function certCn(subject: string | undefined): string {
   return m ? m[1] : subject;
 }
 
-/** 有效期剩余文案 */
-function validityText(notAfter?: string): { text: string; expired: boolean } {
-  if (!notAfter) return { text: "未提供", expired: false };
-  const d = dayjs(notAfter);
-  const dateStr = d.isValid() ? d.format("YYYY-MM-DD") : String(notAfter);
-  const days = Math.ceil((d.valueOf() - Date.now()) / 86400000);
-  if (days < 0) return { text: `已于 ${dateStr} 过期`, expired: true };
-  return { text: `有效期至 ${dateStr}（剩 ${days} 天）`, expired: false };
-}
-
-/** 证书卡（签名/加密通用） */
-function CertCard({ icon: Icon, title, serialHex, subject, notAfter }: {
-  icon: typeof ShieldCheck; title: string; serialHex: string | null; subject: string | null; notAfter: string | null;
+/** 证书卡（签名/加密通用）——nowMs 是页面那份服务器时间 */
+function CertCard({ icon: Icon, title, serialHex, subject, notAfter, nowMs }: {
+  icon: typeof ShieldCheck; title: string; serialHex: string | null; subject: string | null; notAfter: string | null; nowMs: number;
 }) {
-  const v = validityText(notAfter ?? undefined);
+  const v = certValidityText(notAfter, nowMs);
   return (
     <div className="neu-card flex flex-col gap-3 p-5">
       <div className="flex items-center gap-2.5">
@@ -128,9 +118,19 @@ export default function UkeyManagePage() {
     return () => { alive = false; clearInterval(timer); };
   }, []);
 
+  // 看证书过没过期用服务器时间（本机系统时间不对也说得对）；挂载时同步一次，之后每分钟刷新
+  const [nowMs, setNowMs] = useState(() => serverNowMs());
+  useEffect(() => {
+    void syncServerClock().then(() => setNowMs(serverNowMs()));
+    const timer = window.setInterval(() => setNowMs(serverNowMs()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // 绑没绑定以共用判据为准（与提交页、绑定向导、补传卡同一处）；证书卡的文字照接口原样显示
   const isBound = !!getActiveCaBinding(caps);
   const binding = caps?.activeBinding;
+  // 顶部那排卡的副行说什么、标什么色由文案模块判——证书过期时不再是绿色的「已绑定」
+  const bindingCard = bindingStatusCard(caps, nowMs);
 
   if (loading) return <LoadingBlock />;
   if (error) return <EmptyState icon={TriangleAlert} title="加载失败" desc="请刷新页面重试" />;
@@ -146,28 +146,28 @@ export default function UkeyManagePage() {
           <span className="kpi-card__value" style={sccaOnline ? { "--kpi-tone": "var(--success)" } as React.CSSProperties : undefined}>
             {sccaOnline === null ? "检测中" : sccaOnline ? "证书助手在线" : "未连接"}
           </span>
-          <span className="kpi-card__sub">{sccaOnline ? "wss://localhost:36171" : "请打开证书助手并插入 U盾"}</span>
+          <span className="kpi-card__sub">{connectionSub(sccaOnline)}</span>
         </div>
         <div className="kpi-card">
           <span className="kpi-card__label">绑定状态</span>
-          <span className="kpi-card__value" style={isBound ? { "--kpi-tone": "var(--success)" } as React.CSSProperties : undefined}>
+          <span className="kpi-card__value" style={bindingCard.tone ? { "--kpi-tone": `var(--${bindingCard.tone})` } as React.CSSProperties : undefined}>
             {isBound ? "已绑定" : "未绑定"}
           </span>
-          <span className="kpi-card__sub">{isBound ? `修订 v${caps?.caCredentialRevision ?? 0}` : "绑定后可用 CA 证书登录与投标"}</span>
+          <span className="kpi-card__sub">{bindingCard.sub}</span>
         </div>
         <div className="kpi-card">
           <span className="kpi-card__label">签名证书</span>
           <span className="kpi-card__value text-sm font-bold tracking-tight">
             {binding?.signingCert ? binding.signingCert.serialHex.slice(0, 10) + "…" : "—"}
           </span>
-          <span className="kpi-card__sub">{validityText(binding?.signingCert?.notAfter ?? undefined).text}</span>
+          <span className="kpi-card__sub">{certValidityText(binding?.signingCert?.notAfter, nowMs).text}</span>
         </div>
         <div className="kpi-card">
           <span className="kpi-card__label">加密证书</span>
           <span className="kpi-card__value text-sm font-bold tracking-tight">
             {binding?.encryptionCert ? binding.encryptionCert.serialHex.slice(0, 10) + "…" : "—"}
           </span>
-          <span className="kpi-card__sub">{validityText(binding?.encryptionCert?.notAfter ?? undefined).text}</span>
+          <span className="kpi-card__sub">{certValidityText(binding?.encryptionCert?.notAfter, nowMs).text}</span>
         </div>
       </div>
 
@@ -183,12 +183,14 @@ export default function UkeyManagePage() {
           serialHex={binding?.signingCert?.serialHex ?? null}
           subject={binding?.signingCert?.subject ?? null}
           notAfter={binding?.signingCert?.notAfter ?? null}
+          nowMs={nowMs}
         />
         <CertCard
           icon={FileLock} title="加密证书"
           serialHex={binding?.encryptionCert?.serialHex ?? null}
           subject={binding?.encryptionCert?.subject ?? null}
           notAfter={binding?.encryptionCert?.notAfter ?? null}
+          nowMs={nowMs}
         />
       </div>
 
