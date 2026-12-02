@@ -12,7 +12,7 @@ import {
 import { deterministicSeed } from '../utils';
 import { TenderPage } from '../types';
 import { CHUNK_MAX_CHARS } from '../utils/tender-chunks';
-import { ContextOverflowError } from '../utils/token-budget';
+import * as tokenBudget from '../utils/token-budget';
 import { CONTAIN_MIN_CHARS, mergeChunkResults } from './tender-extractor.service';
 
 describe('TenderExtractorService', () => {
@@ -81,7 +81,7 @@ function stubLLM(impl?: (a: { user: string; seed?: number }) => unknown | Promis
 describe('extractChunked', () => {
   it('500 页 → 7 块、7 次调用、并发峰值 ≤ 4、seed 逐块不同', async () => {
     const { svc, chatJson, peak } = stubLLM();
-    const out = await svc.extractChunked(pagesOf(500), null, 'task-1');
+    const out = await svc.extractChunked(pagesOf(500), 'task-1');
     expect(out.chunks).toBe(7);
     expect(chatJson).toHaveBeenCalledTimes(7);
     expect(peak()).toBeLessThanOrEqual(4);
@@ -93,7 +93,7 @@ describe('extractChunked', () => {
 
   it('提示词带本块位置且逐块不同', async () => {
     const { svc, chatJson } = stubLLM();
-    await svc.extractChunked(pagesOf(500), null, 'task-1');
+    await svc.extractChunked(pagesOf(500), 'task-1');
     const users: string[] = chatJson.mock.calls.map((c) => c[1]);
     expect(users[1]).toContain('第78至157页，全文共500页');
     expect(users[0]).toContain('【第1页】\nx');
@@ -102,22 +102,22 @@ describe('extractChunked', () => {
 
   it('返回值带页数与块数（供汇总日志用）', async () => {
     const { svc } = stubLLM();
-    const out = await svc.extractChunked(pagesOf(500), null, 'task-1');
+    const out = await svc.extractChunked(pagesOf(500), 'task-1');
     expect([out.pages, out.chunks]).toEqual([500, 7]);
   });
 
-  it('澄清答疑只追加到最后一块', async () => {
+  it('最后一块的提示词以本块节选结尾：节选之后不再拼接任何内容', async () => {
     const { svc, chatJson } = stubLLM();
-    await svc.extractChunked(pagesOf(500), '问：工期？答：365天', 'task-1');
+    await svc.extractChunked(pagesOf(500), 'task-1');
     const users: string[] = chatJson.mock.calls.map((c) => c[1]);
-    expect(users.filter((u) => u.includes('=== 澄清答疑 ===\n问：工期？答：365天'))).toHaveLength(1);
-    expect(users[6]).toContain('=== 澄清答疑 ===');
-    expect(users[6].endsWith('问：工期？答：365天')).toBe(true);
+    // 最后一块 = 前一块末尾重叠的 3 页（463–465）+ 466–500 页
+    const tail = Array.from({ length: 38 }, (_, i) => `【第${463 + i}页】\nx`).join('\n\n');
+    expect(users[6].endsWith(`节选内容：\n${tail}`)).toBe(true);
   });
 
   it('某块把条款数组返回 null 不影响整体', async () => {
     const { svc } = stubLLM(({ seed }) => (seed === chunkSeed(2) ? { technicalRequirements: null } : { technicalRequirements: [{ content: `条款-${seed}` }] }));
-    const out = await svc.extractChunked(pagesOf(500), null, 'task-1');
+    const out = await svc.extractChunked(pagesOf(500), 'task-1');
     expect(out.requirements.technicalRequirements).toHaveLength(6);
   });
 
@@ -129,7 +129,7 @@ describe('extractChunked', () => {
       if (seed === chunkSeed(1) && n === 1) throw new Error('boom');
       return { technicalRequirements: [{ content: `条款-${seed}` }] };
     });
-    const out = await svc.extractChunked(pagesOf(500), null, 'task-1');
+    const out = await svc.extractChunked(pagesOf(500), 'task-1');
     expect(chatJson).toHaveBeenCalledTimes(8);
     expect(out.chunks).toBe(7);
     expect(attempts.get(chunkSeed(1))).toBe(2);
@@ -143,20 +143,20 @@ describe('extractChunked', () => {
       if (seed === chunkSeed(1)) throw err;
       return {};
     });
-    await expect(svc.extractChunked(pagesOf(500), null, 'task-1')).rejects.toBe(err);
+    await expect(svc.extractChunked(pagesOf(500), 'task-1')).rejects.toBe(err);
     expect(chatJson).toHaveBeenCalledTimes(8);
   });
 
   it('onUsage 逐次透传', async () => {
     const { svc } = stubLLM();
     const onUsage = jest.fn();
-    await svc.extractChunked(pagesOf(500), null, 'task-1', onUsage);
+    await svc.extractChunked(pagesOf(500), 'task-1', onUsage);
     expect(onUsage).toHaveBeenCalledTimes(7);
   });
 
   it('超长单页按字数硬切成伪页片段，逐块送出、不触发闸门', async () => {
     const { svc, chatJson } = stubLLM();
-    const out = await svc.extractChunked([{ page: 1, text: '字'.repeat(1_600_000) }], null, 'task-1');
+    const out = await svc.extractChunked([{ page: 1, text: '字'.repeat(1_600_000) }], 'task-1');
     expect(out.chunks).toBe(34);
     expect(chatJson).toHaveBeenCalledTimes(34);
     expect(chatJson.mock.calls[0][1]).toContain('第1页，第1/34部分，全文共1页');
@@ -166,39 +166,51 @@ describe('extractChunked', () => {
     expect(sent.reduce((s, n) => s + n, 0) - 34 * '【第1页】\n'.length).toBe(1_600_000);
   });
 
-  it('任一块超闸（澄清答疑文本过长）→ ContextOverflowError 且零调用', async () => {
-    const { svc, chatJson } = stubLLM();
-    await expect(svc.extractChunked(pagesOf(500), '字'.repeat(2_000_000), 'task-1')).rejects.toThrow(ContextOverflowError);
-    expect(chatJson).not.toHaveBeenCalled();
+  // 每块最多 48,000 字，正常输入离模型上限很远，这道闸靠真实输入顶不到（此前靠超长的澄清答疑文本触发，该入口已去掉）。
+  // 这里让闸只在最后一块上拦下，验证每一块都先过闸、全部通过才发第一块。
+  it('每一块的提示词都先过 token 闸：最后一块被拦下 → ContextOverflowError 且零调用', async () => {
+    const gate = jest.spyOn(tokenBudget, 'assertInputWithinBudget');
+    let checked = 0;
+    gate.mockImplementation(() => {
+      checked += 1;
+      if (checked === 7) throw new tokenBudget.ContextOverflowError();
+    });
+    try {
+      const { svc, chatJson } = stubLLM();
+      await expect(svc.extractChunked(pagesOf(500), 'task-1')).rejects.toThrow(tokenBudget.ContextOverflowError);
+      expect(gate).toHaveBeenCalledTimes(7);
+      expect(chatJson).not.toHaveBeenCalled();
+    } finally {
+      gate.mockRestore();
+    }
   });
 
   // ── 边界 ──
   it('节选正文里的 $&、$`、$\' 原样进入提示词（占位符一律用函数形式替换）', async () => {
     const { svc, chatJson } = stubLLM();
     const text = "单价 $& 万元，暂定 $$ 或 $` 或 $' 这里";
-    await svc.extractChunked([{ page: 1, text }], null, 'task-1');
+    await svc.extractChunked([{ page: 1, text }], 'task-1');
     expect(chatJson.mock.calls[0][1]).toContain(`节选内容：\n【第1页】\n${text}`);
   });
 
   it('系统提示词与单发 extract 相同，温度 0', async () => {
     const { svc, chatJson } = stubLLM();
-    await svc.extractChunked(pagesOf(3), null, 'task-1');
+    await svc.extractChunked(pagesOf(3), 'task-1');
     const single = stubLLM(() => ({ qualificationRequirements: [], technicalRequirements: [], commercialRequirements: [] }));
     await single.svc.extract('t', 'task-1');
     expect(chatJson.mock.calls[0][0]).toBe(single.chatJson.mock.calls[0][0]);
     expect(chatJson.mock.calls.map((c) => c[2])).toEqual([0]);
   });
 
-  it('节选 = 每页「【第N页】+ 换行 + 页文本」，页间空一行；澄清答疑只有空白时不追加', async () => {
+  it('节选 = 每页「【第N页】+ 换行 + 页文本」，页间空一行；节选之后不拼接任何内容', async () => {
     const { svc, chatJson } = stubLLM();
     const out = await svc.extractChunked([
       { page: 4, text: '甲' },
       { page: 5, text: '乙' },
-    ], '  \n ', undefined);
+    ]);
     const user = chatJson.mock.calls[0][1] as string;
     expect(user.endsWith('节选内容：\n【第4页】\n甲\n\n【第5页】\n乙')).toBe(true);
     expect(user).toContain('（第4至5页，全文共2页）');
-    expect(user).not.toContain('澄清答疑');
     expect([out.pages, out.chunks]).toEqual([2, 1]);
     // 没给任务号就不带种子
     expect(chatJson.mock.calls[0][4]).toBeUndefined();
@@ -206,7 +218,7 @@ describe('extractChunked', () => {
 
   it('没有页 → 不发请求，返回空的条款清单与默认结构', async () => {
     const { svc, chatJson } = stubLLM();
-    const out = await svc.extractChunked([], null, 'task-1');
+    const out = await svc.extractChunked([], 'task-1');
     expect(chatJson).not.toHaveBeenCalled();
     expect([out.pages, out.chunks, out.duplicatesRemoved]).toEqual([0, 0, 0]);
     expect(out.requirements.technicalRequirements).toEqual([]);
@@ -224,7 +236,7 @@ describe('extractChunked', () => {
       if (seed === chunkSeed(3)) throw err3;
       return {};
     });
-    await expect(svc.extractChunked(pagesOf(500), null, 'task-1')).rejects.toBe(err1);
+    await expect(svc.extractChunked(pagesOf(500), 'task-1')).rejects.toBe(err1);
     expect(chatJson).toHaveBeenCalledTimes(9);
     expect([attempts.get(chunkSeed(1)), attempts.get(chunkSeed(3)), attempts.get(chunkSeed(0))]).toEqual([2, 2, 1]);
   });
@@ -431,7 +443,7 @@ describe('extractChunked 汇总日志', () => {
       lines.push(args.map(String).join(' '));
     });
     try {
-      await svc.extractChunked(pagesOf(500), null, 'task-1');
+      await svc.extractChunked(pagesOf(500), 'task-1');
     } finally {
       logSpy.mockRestore();
     }

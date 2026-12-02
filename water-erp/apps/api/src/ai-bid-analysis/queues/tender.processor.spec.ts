@@ -57,7 +57,7 @@ async function build(taskOverrides: Record<string, unknown> = {}) {
     aiBidderResult: { findMany: jest.fn().mockResolvedValue([{ id: 'br-1' }, { id: 'br-2' }]) },
   };
   const extractor = { extractChunked: jest.fn(), extract: jest.fn() };
-  extractor.extractChunked.mockImplementation(async (_pages: unknown, _clar: unknown, _taskId: unknown, onUsage?: (u: LlmUsage) => void) => {
+  extractor.extractChunked.mockImplementation(async (_pages: unknown, _taskId: unknown, onUsage?: (u: LlmUsage) => void) => {
     onUsageTwice(onUsage);
     return { requirements: threeEach(), pages: 2, chunks: 1, duplicatesRemoved: 0, exactDuplicates: 0, containedMerged: 0 };
   });
@@ -118,14 +118,16 @@ describe('TenderProcessor', () => {
       const { processor, job, prisma, extractor, bidderQueue } = await build();
       await expect(processor.process(job)).resolves.toEqual({ success: true, taskId: 'task-1' });
       expect(extractor.extractChunked).toHaveBeenCalledTimes(1);
-      expect(extractor.extractChunked.mock.calls[0].slice(0, 3)).toEqual([
+      // 参数只有三个：页、任务号、用量回调（中间没有别的位置参数）
+      expect(extractor.extractChunked.mock.calls[0]).toHaveLength(3);
+      expect(extractor.extractChunked.mock.calls[0].slice(0, 2)).toEqual([
         [
           { page: 1, text: '甲' },
           { page: 2, text: '乙' },
         ],
-        '',
         'task-1',
       ]);
+      expect(typeof extractor.extractChunked.mock.calls[0][2]).toBe('function');
       expect(extractor.extract).not.toHaveBeenCalled();
       expect(saved(prisma).llmUsage).toEqual({
         tenderExtraction: {
@@ -251,7 +253,7 @@ describe('TenderProcessor', () => {
 
     it('提取抛错（模型繁忙）→ FAILED、原因带阶段，已花的用量一并落库', async () => {
       const { processor, job, prisma, extractor } = await build({ llmUsage: { otherStage: { calls: 9 } } });
-      extractor.extractChunked.mockImplementation(async (_p: unknown, _c: unknown, _t: unknown, onUsage?: (u: LlmUsage) => void) => {
+      extractor.extractChunked.mockImplementation(async (_p: unknown, _t: unknown, onUsage?: (u: LlmUsage) => void) => {
         onUsage?.({ promptTokens: 7, completionTokens: 1, promptCacheHitTokens: 0, promptCacheMissTokens: 7, model: 'deepseek-v4-flash' });
         throw new LlmHttpError(429, 'x');
       });
@@ -332,26 +334,26 @@ describe('TenderProcessor', () => {
       ]).toEqual([3, 3, 3]);
     });
 
-    it('已回复的澄清答疑：分块时原样交给最后一块，拼接格式沿用', async () => {
+    // 澄清答疑不并入条款提取（2026-12-02 去掉）：澄清是评委对某一家投标文件的提问，不是对所有供应商的采购要求
+    const repliedClarification = { question: '工期？', reply: '365天', supplierName: '甲公司' };
+
+    it('有已回复的澄清答疑：分块时不读澄清表，提取只拿到采购文件的页', async () => {
       const { processor, job, prisma, extractor } = await build();
-      prisma.bidClarification.findMany.mockResolvedValue([
-        { question: '工期？', reply: '365天', supplierName: '甲公司' },
-        { question: '质保？', reply: '两年', supplierName: '乙公司' },
-      ]);
+      prisma.bidClarification.findMany.mockResolvedValue([repliedClarification]);
       await processor.process(job);
-      expect(extractor.extractChunked.mock.calls[0][1]).toBe(
-        '【澄清答疑-甲公司】\n问：工期？\n答：365天\n\n【澄清答疑-乙公司】\n问：质保？\n答：两年',
-      );
+      expect(prisma.bidClarification.findMany).not.toHaveBeenCalled();
+      expect(extractor.extractChunked.mock.calls[0]).toHaveLength(3);
+      expect(extractor.extractChunked.mock.calls[0][1]).toBe('task-1');
+      expect(typeof extractor.extractChunked.mock.calls[0][2]).toBe('function');
     });
 
-    it('已回复的澄清答疑：单发时拼在正文末尾（原有格式）', async () => {
+    it('有已回复的澄清答疑：单发时只送采购文件正文，不拼澄清', async () => {
       process.env[ENV_KEY] = '0';
       const { processor, job, prisma, extractor } = await build();
-      prisma.bidClarification.findMany.mockResolvedValue([{ question: '工期？', reply: '365天', supplierName: '甲公司' }]);
+      prisma.bidClarification.findMany.mockResolvedValue([repliedClarification]);
       await processor.process(job);
-      expect(extractor.extract.mock.calls[0][0]).toBe(
-        '【第1页】\n甲\n\n【第2页】\n乙\n\n=== 澄清答疑（1 条） ===\n【澄清答疑-甲公司】\n问：工期？\n答：365天',
-      );
+      expect(prisma.bidClarification.findMany).not.toHaveBeenCalled();
+      expect(extractor.extract.mock.calls[0][0]).toBe('【第1页】\n甲\n\n【第2页】\n乙');
     });
 
     it('条款页码仍按原文逐页搜索确定', async () => {

@@ -99,36 +99,24 @@ export class TenderProcessor extends WorkerHost {
 
       stage = '提取招标条款';
       // 2. 提取招标要求（qualification/technical/commercial/scoringRules）
-      // C11 (15.9): 纳入已回复的澄清答疑，增强需求提取完整性
+      // 只提取采购文件本身。评标中的澄清答疑不并入（2026-12-02 去掉；此前把已回复的澄清拼进提取正文）：
+      // 澄清是评委对某一家投标文件的提问，不是对所有供应商的采购要求，并进来会让甲家的答复变成乙家的比对依据，
+      // 也不符合「评标按采购文件确定的评标标准和方法进行」。采购文件的澄清、补遗走采购文件附件。
       let requirements: any = row.requirements;
       // 本次实际跑了的提取：chunked=按页分块；single=整份单发；null=没跑（任务已有条款，或两轨均未就绪）
       let extraction: 'chunked' | 'single' | null = null;
       if (tenderText && !requirements) {
-        const clarifications = await this.prisma.bidClarification.findMany({
-          where: { projectId: row.projectId, status: '已回复' },
-          select: { question: true, reply: true, supplierName: true },
-        });
-        const clarificationText = clarifications
-          .map((c) => `【澄清答疑-${c.supplierName}】\n问：${c.question}\n答：${c.reply}`)
-          .join('\n\n');
-        if (clarifications.length > 0) {
-          this.logger.log(`Task ${taskId}: merged ${clarifications.length} clarifications into extraction text`);
-        }
         if (tenderPages && tenderChunkExtractionEnabled()) {
           // 按页分块、并发提取、归一合并（上千页的文件整份单发会被模型拒收）；每块的提示词各自过 token 闸。
-          // 澄清答疑原样交给最后一块。
           requirements = (
-            await this.tenderExtractor.extractChunked(tenderPages, clarificationText, taskId, usage.onUsage)
+            await this.tenderExtractor.extractChunked(tenderPages, taskId, usage.onUsage)
           ).requirements;
           extraction = 'chunked';
         } else {
           // 整份单发（开关关闭，或存量文本没有页数组）：先过 token 闸，超窗在零调用时失败
-          let extractionText = tenderPages
+          const extractionText = tenderPages
             ? tenderPages.map((p) => `【第${p.page}页】\n${p.text}`).join('\n\n')
             : tenderText;
-          if (clarifications.length > 0) {
-            extractionText = `${extractionText}\n\n=== 澄清答疑（${clarifications.length} 条） ===\n${clarificationText}`;
-          }
           assertInputWithinBudget(estimateInputTokens(extractionText));
           requirements = await this.tenderExtractor.extract(extractionText, taskId, usage.onUsage);
           extraction = 'single';

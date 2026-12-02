@@ -246,21 +246,18 @@ export class TenderExtractorService {
    * 按页分块、并发提取、归一合并（上千页的文件整份单发会被模型拒收）。
    * 先把每一块的提示词全部拼好并逐块过 token 闸，全部通过才发第一块——任何一块超窗都在零调用时失败。
    * 失败的块等 retryDelayMs 后原位补发一轮（同下标 = 同种子）；仍有失败则抛出块序靠前的那个错误。
+   * 提示词里只有采购文件的节选，不拼接别的内容（澄清答疑并入已去掉，2026-12-02）。
    */
   async extractChunked(
     pages: TenderPage[],
-    clarificationsText?: string | null,
     taskId?: string,
     onUsage?: (usage: LlmUsage) => void,
   ): Promise<ChunkedExtractionResult> {
     const startedAt = Date.now();
     const chunks = planTenderChunks(pages);
-    const clarifications = clarificationsText?.trim()
-      ? `\n\n=== 澄清答疑 ===\n${clarificationsText.trim()}`
-      : '';
-    const prompts = chunks.map((chunk, i) =>
+    const prompts = chunks.map((chunk) =>
       TENDER_REQUIREMENTS_CHUNK_PROMPT.replace('{{POSITION}}', () => chunkLabel(chunk, pages.length))
-        .replace('{{EXCERPT}}', () => excerptOf(chunk) + (i === chunks.length - 1 ? clarifications : '')),
+        .replace('{{EXCERPT}}', () => excerptOf(chunk)),
     );
     for (const prompt of prompts) {
       assertInputWithinBudget(estimateInputTokens(prompt));
