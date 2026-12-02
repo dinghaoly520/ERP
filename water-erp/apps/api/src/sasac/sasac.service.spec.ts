@@ -414,6 +414,9 @@ describe('SasacService 发布', () => {
     expect(service.config()).toEqual({ baseUrl: '/api/sasac/open/v1', shuiliBaseUrl: '/api/sasac/open/shuili/v1' });
     process.env.SASAC_OPEN_BASE_URL = 'https://ssyc.scsfjt.com/api/sasac/open/v1';
     expect(service.config()).toEqual({ baseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/v1', shuiliBaseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/shuili/v1' });
+    // 水利厅地址不另设变量：由国资委基址推出；末尾多写斜杠/空白不算配错
+    process.env.SASAC_OPEN_BASE_URL = ' https://ssyc.scsfjt.com/api/sasac/open/v1/ ';
+    expect(service.config()).toEqual({ baseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/v1', shuiliBaseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/shuili/v1' });
     delete process.env.SASAC_OPEN_BASE_URL;
   });
 

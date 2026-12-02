@@ -645,8 +645,9 @@ export class SasacService {
 
   /** 发布窗显示用接口基址 */
   config() {
-    const base = (process.env.SASAC_OPEN_BASE_URL ?? '').trim() || DEFAULT_BASE_URL;
-    // 水利厅是独立接口（2026-12-01 用户裁定「不能混用」）：…/sasac/open/shuili/v1
+    // 末尾斜杠一律剥掉：否则对方拼 /extract 会成双斜杠，水利厅推导也会成 …/v1//shuili/v1
+    const base = (process.env.SASAC_OPEN_BASE_URL ?? '').trim().replace(/\/+$/, '') || DEFAULT_BASE_URL;
+    // 水利厅不另设变量：同一基址末段 /v1 换成 /shuili/v1 自动推出（2026-12-01 用户裁定「不能混用」——两口径是两条独立接口）
     return { baseUrl: base, shuiliBaseUrl: `${base.replace(/\/v1$/, '')}/shuili/v1` };
   }
 
