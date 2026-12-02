@@ -202,7 +202,7 @@ S3	apps/web/src/components/projects/score-standard/score-points-editor.tsx	title
 S3	apps/web/src/components/projects/score-standard/score-points-editor.tsx	title="编辑得分点名称与评审要点"
 S3	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	title={`当前版本已通过完整性校验（${new Date(validatedAt).toLocaleString('zh-CN')}）`}
 S3	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	title={`当前版本已通过完整性校验（${new Date(validatedAt).toLocaleString('zh-CN')}）；开标前仍可修改，修改后需重新校验`}
-S3	apps/web/src/components/projects/score-standard/score-standard-editor.tsx	title={`打分项满分合计须为 100，且每个打分项的得分点满分之和等于该项满分（未达标项见名称列「合计 x/y」）。共 ${items.length} 项，其中 ${passFailCount} 项为通过性审查不计分`}
+S3	apps/web/src/components/projects/score-standard/scoring-overview-bar.tsx	title={`打分项满分合计须为 100，且每个打分项的得分点满分之和等于该项满分（未达标项见名称列「合计 x/y」）。共 ${items.length} 项，其中 ${passFailCount} 项为通过性审查不计分`}
 S3	apps/web/src/components/projects/score-standard/template-library-dialog.tsx	title="通用模板：不限采购方式/项目类型，任何项目可用"
 S3	apps/web/src/components/projects/tender-write-modal.tsx	<button type="button" onClick={() => setImportDialogOpen(true)} disabled={!selectedType} className="neu-btn-xs gap-1" title="上传资料文件，AI 自动识别可填写的字段（支持 .docx / .pdf / .md / .txt）">
 S3	apps/web/src/components/supplier/approval-change-history.tsx	<span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_14%,transparent)] px-1.5 py-px text-[9px] font-bold text-[var(--accent)]" title="归属公司无在编 leader，平台 admin 代复审">代复审</span>
