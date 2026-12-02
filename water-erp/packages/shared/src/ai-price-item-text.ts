@@ -1,0 +1,72 @@
+// packages/shared/src/ai-price-item-text.ts
+// AI 辅助评标「价格评分项」下面的字怎么出：报告文档（接口）与专家门户共用这一份，规则只写一处（2026-12-02 用户裁定）。
+// 价格分是程序按评标办法算的，模型对报价另写的那段话和算出来的分数没有对应关系——
+// 配了价格公式（计算依据是项目配置的公式）时不显示模型写的那几行；其余口径照常显示，但标明「报价分析（仅供参考）」。
+// 程序写的理由与计算依据（按什么算的、有效报价几家、未计价格分）不受影响。
+
+/** 模型写的价格分析照常显示时，理由那一行的标题 */
+export const PRICE_ANALYSIS_LABEL = '报价分析（仅供参考）';
+
+export interface PriceItemTextInput {
+  reason?: string | null;
+  evidence?: string | null;
+  priceBasis?: { kind?: string | null; label?: string | null; source?: string | null; note?: string | null } | null;
+  priceAnalysis?: { analysis?: string | null } | null;
+}
+
+export interface PriceItemText {
+  /** 「计算依据：…」那一行；不是价格项、或旧结果没有依据名称时为 null */
+  basisLine: string | null;
+  /**
+   * 理由那一行。kind='reason'：程序写的，标题是「理由」；
+   * kind='analysis'：模型写的，标题换成「报价分析（仅供参考）」。没有理由、或模型写的被隐藏时为 null
+   */
+  reason: { kind: 'reason' | 'analysis'; text: string } | null;
+  /** 证据那一行：caption=true 是程序写的、带「证据」标题；false 是模型写的报价分析、不带标题。没有、或被隐藏时为 null */
+  evidence: { caption: boolean; text: string } | null;
+  /** 报价策略 / 偏离度 / 价格风险那一段（模型写的结构化报价分析）显示与否 */
+  showModelAnalysis: boolean;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+const nonBlank = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+
+/**
+ * 取一个评分项下面几行字的出法。传价格评分项（带 priceBasis / priceAnalysis）；传普通评分项时与原来一样
+ * （没有计算依据，理由是「理由」，证据带「证据」标题）。
+ */
+export function priceItemText(item: PriceItemTextInput): PriceItemText {
+  const basis: Record<string, unknown> | null = isRecord(item.priceBasis) ? item.priceBasis : null;
+  const label = basis?.label;
+  const source = basis?.source;
+  const note = basis?.note;
+  const basisLine = nonBlank(label)
+    ? `计算依据：${label}${source ? `（${source}）` : ''}${note ? `——${note}` : ''}`
+    : null;
+
+  // 模型对报价写过分析：分析进程把它的结构化结果挂在 priceAnalysis 上，证据那一行也是照它拼的
+  const analysis: Record<string, unknown> | null = isRecord(item.priceAnalysis) ? item.priceAnalysis : null;
+  const modelAnalysis = analysis !== null;
+  const reasonText = nonBlank(item.reason) ? item.reason : '';
+  const reasonIsModel = modelAnalysis && reasonText !== '' && analysis.analysis === item.reason;
+  // 配了公式：计算依据写明是项目配置的价格公式
+  const hideModelText = modelAnalysis && basis?.kind === 'project_formula';
+
+  const reason = reasonIsModel
+    ? hideModelText
+      ? null
+      : { kind: 'analysis' as const, text: reasonText }
+    : reasonText !== ''
+      ? { kind: 'reason' as const, text: reasonText }
+      : null;
+
+  const evidence = !nonBlank(item.evidence)
+    ? null
+    : modelAnalysis
+      ? hideModelText
+        ? null
+        : { caption: false, text: item.evidence }
+      : { caption: true, text: item.evidence };
+
+  return { basisLine, reason, evidence, showModelAnalysis: modelAnalysis && !hideModelText };
+}
