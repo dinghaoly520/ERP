@@ -327,6 +327,9 @@ export interface AiAnalysisProgress {
     /** 失败原因（给人看的中文）：任务级只在任务失败时有值；供应商级取失败家的原因，去重保序。旧版接口不返回 */
     taskFailureReason?: string | null;
     failedReasons?: string[];
+    /** 收尾时报告没生成（2026-12-02）：任务已结束、报告那一步出错；原因是任务行留下的中文说明，各投标单位的分析结果不受影响。旧版接口不返回 */
+    reportFailed?: boolean;
+    reportFailureReason?: string | null;
   };
 }
 

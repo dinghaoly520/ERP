@@ -2884,7 +2884,7 @@ export class BidService {
   /**
    * AI 辅助评标进度聚合（:3007 评标管理进度卡片轮询，3s）。
    * 异常判定在后端完成：FAILED / 中间态停摆 / task FAILED / workerIdle（队列探测：无人消费，
-   * F14 即时判定）/ allPending（30 分钟停摆兜底，疑似 worker 未运行）。
+   * F14 即时判定）/ allPending（30 分钟停摆兜底，疑似 worker 未运行）/ 收尾时报告没生成（任务行带原因）。
    * `now` 可注入以便测试。
    */
   async getAiAnalysisProgress(projectId: string, now: Date = new Date()) {
@@ -2895,6 +2895,8 @@ export class BidService {
       taskFailed: false,
       taskFailureReason: null as string | null,
       failedReasons: [] as string[],
+      reportFailed: false,
+      reportFailureReason: null as string | null,
       allPending: false,
       workerIdle: false,
     };
@@ -2929,14 +2931,22 @@ export class BidService {
       && now.getTime() - new Date(task.updatedAt).getTime() > AI_WORKER_IDLE_GRACE_MS) {
       workerIdle = await this.probeWorkerIdle(task.status, task.id, task.bidderResults[0].id);
     }
+    // 收尾时报告没生成：分析进程把原因落在任务行的 failureReason 列（2026-12-02 起）。只在结束态认——
+    // 单家重试途中任务行还带着上一次的原因；任务本身失败（招标文件那一步）的原因走下面的 taskFailureReason
+    const reportFailureReason =
+      task.status === 'COMPLETED' || task.status === 'COMPLETED_WITH_ERRORS' ? task.failureReason ?? null : null;
+    const reportFailed = reportFailureReason !== null;
     const anomaly = {
-      hasAnomaly: failed.length > 0 || stuck.length > 0 || taskFailed || allPending || workerIdle,
+      hasAnomaly: failed.length > 0 || stuck.length > 0 || taskFailed || allPending || workerIdle || reportFailed,
       failedNames: failed.map((b) => b.bidSupplier.supplierName),
       stuckNames: stuck.map((b) => b.bidSupplier.supplierName),
       taskFailed,
       // 失败原因：任务级只在任务失败时带出；供应商级取失败家的原因，去重保序（没留下原因的家不占位）
       taskFailureReason: taskFailed ? task.failureReason ?? null : null,
       failedReasons: [...new Set(failed.map((b) => b.failureReason).filter((r): r is string => !!r))],
+      // 报告没生成的原因（各投标单位的分析结果不受影响）
+      reportFailed,
+      reportFailureReason,
       allPending,
       workerIdle,
     };

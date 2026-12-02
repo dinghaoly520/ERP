@@ -3839,6 +3839,62 @@ describe('BidService — getAiAnalysisProgress', () => {
     const legacy = await service.getAiAnalysisProgress('p1', NOW);
     expect(legacy.anomaly).toMatchObject({ taskFailed: true, hasAnomaly: true, taskFailureReason: null, failedReasons: [] });
   });
+
+  /* ── 2026-12-02：收尾时报告没生成——原因落在任务行，进度聚合带出来（评标管理进度卡显示） ── */
+  const REPORT_REASON = '分析报告生成未完成：系统出错，请重新分析；持续失败请联系系统维护人员';
+
+  it('报告没生成：带出 reportFailed 与原因、算异常；任务级失败原因仍为空（任务本身没失败）', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS', failureReason: REPORT_REASON, bidderResults: [
+        mkBidder({ id: 'br1', status: 'COMPLETED' }),
+        mkBidder({ id: 'br2', bidSupplierId: 'bs2', status: 'COMPLETED' }),
+      ],
+    }));
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+    expect(res).toMatchObject({ taskStatus: 'COMPLETED_WITH_ERRORS', total: 2, completed: 2, failed: 0 });
+    expect(res.anomaly).toMatchObject({
+      hasAnomaly: true, taskFailed: false, taskFailureReason: null, failedNames: [], stuckNames: [],
+      reportFailed: true, reportFailureReason: REPORT_REASON,
+    });
+  });
+
+  it('报告没生成、同时有失败家：两样都带出——失败家的原因照旧，报告的原因另给', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS', failureReason: REPORT_REASON, bidderResults: [
+        mkBidder({ id: 'br1', status: 'COMPLETED' }),
+        mkBidder({ id: 'br2', bidSupplierId: 'bs2', status: 'FAILED', bidSupplier: { supplierName: '乙公司' }, failureReason: '乙原因' }),
+      ],
+    }));
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+    expect(res.anomaly).toMatchObject({
+      hasAnomaly: true, failedNames: ['乙公司'], failedReasons: ['乙原因'], reportFailed: true, reportFailureReason: REPORT_REASON,
+    });
+  });
+
+  it('任务本身失败（招标文件那一步）的原因不算报告的原因；任务行没留原因也不算', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'FAILED', failureReason: '提取招标条款未完成：原因' }));
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({
+      taskFailed: true, reportFailed: false, reportFailureReason: null,
+    });
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS', failureReason: null, bidderResults: [
+        mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: '甲原因' }),
+      ],
+    }));
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({ reportFailed: false, reportFailureReason: null });
+  });
+
+  it('重试途中任务行还带着上一次的原因：任务没到结束态就不带出', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'ANALYZING', failureReason: REPORT_REASON, bidderResults: [mkBidder({ id: 'br1', status: 'SCORING' })],
+    }));
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({ hasAnomaly: false, reportFailed: false, reportFailureReason: null });
+  });
+
+  it('没有分析任务时两个新字段是零值', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(null);
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({ reportFailed: false, reportFailureReason: null });
+  });
 });
 
 /* ── AI 单家重试（retryAiBidders）── */
