@@ -24,6 +24,7 @@ import { MediaThumb } from '@/components/supplier/media-thumb';
 import { normalizeEnterpriseType } from '@/lib/utils/enterprise-type';
 import { CopyIconButton } from '@/components/copy-icon-button';
 import { userFacingMessage } from '@water-erp/client';
+import { summarizeChangeValue } from '@/lib/change-value-summary';
 
 // 2026-10-23 板块合并（11→5）+ 2026-11-23（6→5，用户裁定）：rsvp 邀请回执经历并入 participation
 // 参与情况（同域：受邀响应/意向/投递履约闭环）；旧深链键经 MERGED_TAB 归组映射
@@ -1370,6 +1371,15 @@ export default function SupplierDetailPage() {
           open
           onClose={() => setReviewModal(null)}
           title={reviewModal.type === 'approve' ? '确认通过变更' : '拒绝变更'}
+          description={(() => {
+            // 弹窗内复述变更摘要（2026-12-02）：确认的是哪条变更一目了然（聚合字段给摘要而非 JSON）
+            const target = changes.find(c => c.id === reviewModal.changeId);
+            if (!target) return undefined;
+            const newSummary = target.fieldName === 'convertToRegular'
+              ? '企业资料+联系人+资质'
+              : summarizeChangeValue(target.fieldName, target.newValue, target.oldValue);
+            return <>{target.fieldLabel || '资料信息'}：<strong className="text-[var(--foreground)]">{newSummary}</strong>{target.reason ? <>（原因：{target.reason}）</> : null}</>;
+          })()}
           footer={
             <>
               <button onClick={() => setReviewModal(null)} className="neu-btn-soft">取消</button>

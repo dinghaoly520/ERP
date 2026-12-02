@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, FilePenLine, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '@/components/workbench';
@@ -18,6 +19,7 @@ import { summarizeChangeValue } from '@/lib/change-value-summary';
  * 审批中心批准后由后端原子应用字段（公司名变更同步登录用户名）。
  */
 export function ChangeReviewPanel() {
+  const router = useRouter();
   const [items, setItems] = useState<SupplierChangePendingRow[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<SupplierChangePendingRow | null>(null);
@@ -100,7 +102,16 @@ export function ChangeReviewPanel() {
               {pending.map((row) => (
                 <tr key={row.id} className="row-clickable">
                   <td className="font-medium">
-                    {row.supplier?.name || '—'}
+                    {/* 供应商名 → 档案「审核与变更记录」（?tab=changes 深链）：业绩等聚合变更的
+                        行级明细与证明材料在详情页展开区，审批前可点进去核对 */}
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/supplier/${row.supplier?.id}?tab=changes`)}
+                      className="truncate text-left font-semibold text-[var(--foreground)] transition-colors hover:text-[var(--accent)] hover:underline"
+                      title={`${row.supplier?.name ?? ''} · 点击查看档案与变更明细`}
+                    >
+                      {row.supplier?.name || '—'}
+                    </button>
                     {row.fieldName === 'convertToRegular' && (
                       <span className="ml-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-bold" style={{ background: 'color-mix(in oklch, var(--warning) 12%, transparent)', color: 'var(--warning)' }}>临时转正</span>
                     )}
