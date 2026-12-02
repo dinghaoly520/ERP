@@ -252,6 +252,9 @@ export type ProjectManagementItem = {
   /** 年度预算内（同上，后端实体必填列） */
   isAnnualBudget?: boolean | null;
   budgetAmount: number;
+  /** 预算金额文字形态（2026-12-02 用户裁定）：预算填文字（如「详见采购文件」）时原文落本列、
+   *  budgetAmount 为 0——展示/公告预填优先本列（pmiBudgetDisplay），统计汇总读数值列 */
+  budgetAmountText?: string | null;
   projectReason: string;
   supplierRequirements: string;
   currentStage: ProjectWorkflowStageKey;

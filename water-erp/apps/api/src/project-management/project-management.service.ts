@@ -959,7 +959,11 @@ export class ProjectManagementService {
       const v = (b as Record<string, unknown>)[f];
       if (typeof v === 'string' && v.trim() && v !== (item as unknown as Record<string, unknown>)[f]) infoData[f] = v.trim();
     }
-    if (typeof b.budgetAmount === 'number' && b.budgetAmount !== Number(item.budgetAmount)) infoData.budgetAmount = b.budgetAmount;
+    if (typeof b.budgetAmount === 'number' && b.budgetAmount !== Number(item.budgetAmount)) {
+      infoData.budgetAmount = b.budgetAmount;
+      // 预算文字形态（2026-12-02）：数值列落值时清文字列——两列互斥
+      infoData.budgetAmountText = null;
+    }
     if (typeof b.isAnnualBudget === 'boolean' && b.isAnnualBudget !== item.isAnnualBudget) infoData.isAnnualBudget = b.isAnnualBudget;
     if (typeof b.initiationDate === 'string' && b.initiationDate) {
       const d = parseInitiationDateInput(b.initiationDate);
@@ -1623,7 +1627,9 @@ ${shortlist}
           procurementMethod: dto.procurementMethod,
           procurementCategory: dto.procurementCategory,
           procurementOrganizationForm: dto.procurementOrganizationForm,
-          budgetAmount: dto.budgetAmount,
+          // 预算文字形态（2026-12-02）：填文字时原文落 budgetAmountText、数值列清零
+          budgetAmount: dto.budgetAmountText?.trim() ? 0 : dto.budgetAmount,
+          budgetAmountText: dto.budgetAmountText?.trim() || null,
           isAnnualBudget: dto.isAnnualBudget,
           projectReason: dto.projectReason,
           supplierRequirements: dto.supplierRequirements,
@@ -5110,6 +5116,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       procurementMethod?: string;
       procurementCategory?: string;
       budgetAmount?: number;
+      budgetAmountText?: string;
       projectReason?: string;
       supplierRequirements?: string;
       implementerName?: string;
@@ -5238,6 +5245,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     if (dto.budgetAmount !== undefined) {
       updateData.budgetAmount = dto.budgetAmount;
+      // 预算文字形态（2026-12-02）：数值列落值时清文字列——两列互斥，防各说各话
+      updateData.budgetAmountText = null;
+    }
+
+    if (dto.budgetAmountText !== undefined) {
+      const text = dto.budgetAmountText.trim();
+      updateData.budgetAmountText = text || null;
+      if (text) updateData.budgetAmount = 0;
     }
 
     // 申请立项事由 / 对供方的主要要求（schema 非空，空值写空串）

@@ -50,7 +50,7 @@ import { ImportAutofillButton } from "./import-autofill-button";
 import { ImportAutofillDialog } from "./import-autofill-dialog";
 import type { ImportAutofillFieldResult } from "@/lib/types/tender-write-import";
 import { localDateInputValue, localTimeInputValue } from "@/lib/local-date";
-import { checkSupplierChange } from "@/lib/api/project-management";
+import { checkSupplierChange, pmiBudgetDisplay } from "@/lib/api/project-management";
 import { getSupplierList } from "@/lib/api/supplier";
 import { confirmDialog } from "@/components/catalog/confirm-dialog";
 import { tenderDraftStorageKey } from "@/lib/tender-write/storage";
@@ -1058,7 +1058,7 @@ export function AnnouncementDialog({
           ["采购方式", project.procurementMethod],
           ["项目概况", project.projectOverview],
           ["供应商要求", project.supplierRequirements],
-          ["预算金额", project.budgetAmount != null ? String(project.budgetAmount) : ""],
+          ["预算金额", pmiBudgetDisplay(project)],
           ["实施部门", project.implementerName ?? ""],
         ];
         for (const [k, v] of pmEntries) {
@@ -1115,8 +1115,10 @@ export function AnnouncementDialog({
       // ★ 中标公告分支：字段键与采购公告不同（maxPrice 非 maxPriceNumeric、开标时间为
       // composite、中标人走 bidder1 动态行）——不命中采购公告的键会让按钮只填进标题
       if (category === 'winning_bid') {
-        if (!draftRecord.maxPrice?.trim() && !patch.maxPrice && project.budgetAmount != null) {
-          patch.maxPrice = String(project.budgetAmount);
+        if (!draftRecord.maxPrice?.trim() && !patch.maxPrice) {
+          // 预算文字形态（2026-12-02）：文字预算原文预填（公告金额字段支持文字直显）
+          const budget = pmiBudgetDisplay(project);
+          if (budget) patch.maxPrice = budget;
         }
         if (!draftRecord.bidOpeningTime?.trim() && !patch.bidOpeningTime && project.bidOpeningTime?.trim()) {
           const m = project.bidOpeningTime.match(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*(\d{1,2}):(\d{2})/);
@@ -1160,7 +1162,11 @@ export function AnnouncementDialog({
           if (addr) patch.supplierAddress = addr;
         }
       }
-      if (!draftRecord.maxPriceNumeric?.trim() && project.budgetAmount != null) patch.maxPriceNumeric = String(project.budgetAmount);
+      if (!draftRecord.maxPriceNumeric?.trim()) {
+        // 预算文字形态（2026-12-02）：文字预算原文预填（公告金额字段支持文字直显）
+        const budget = pmiBudgetDisplay(project);
+        if (budget) patch.maxPriceNumeric = budget;
+      }
       if (!draftRecord.projectOverview?.trim() && project.projectOverview?.trim()) patch.projectOverview = project.projectOverview;
       if (!draftRecord.signatureDate?.trim()) {
         const today = new Date();

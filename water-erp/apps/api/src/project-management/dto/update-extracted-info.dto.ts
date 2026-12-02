@@ -111,6 +111,11 @@ export class UpdateExtractedInfoDto {
   @IsNumber()
   budgetAmount?: number;
 
+  /** 预算金额文字形态（2026-12-02 用户裁定）：填文字时原文落本列、budgetAmount 置 0 */
+  @IsOptional()
+  @IsString()
+  budgetAmountText?: string;
+
   // ── 新增：申请立项事由 / 对供方的主要要求（可手动编辑）──
   @IsOptional()
   @IsString()
