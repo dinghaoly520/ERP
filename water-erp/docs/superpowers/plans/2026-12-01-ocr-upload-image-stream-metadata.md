@@ -17,14 +17,15 @@
   `cd <工作区>/water-erp/services/ocr && /home/asus/桌面/ERP/water-erp/services/ocr/.venv/bin/python -m unittest discover -s . -p "test_*.py"`（基线 230 条全绿，约 5 秒）。单个类：把 `-p` 换成 `-m unittest test_online_ocr.JpegStripTest` 这样的写法。
 - **不改调用方给的源文档**：`build_upload_pdf(doc, …)` 调用前后，`doc` 逐对象一致，图片流的原始字节也一致。
 - **处理过程中任何一步抛错都原样上抛、不返回字节**（现行契约）。读不出来、核对不过都是抛 `ValueError`，异常消息是中文常量（写法照 `_UPLOAD_UNREADABLE_FIELD_TYPE`），抛的时候在后面带上对象号。
-- PyMuPDF 1.28.2 的两件事：
+- PyMuPDF 1.28.2 的三件事：
   - `xref_get_key(xref, key)` 返回的是 `(类型, 值)`——`kind, value = doc.xref_get_key(...)`，键不存在时 `("null", "null")`。
   - **`update_stream()` 会把对象的 `/Filter` 与 `/DecodeParms` 删掉**。写回之后不补 `/Filter`，图片就被当成未压缩像素读（本次探针踩过：1202 张「像素不一致」全是这个原因）。取图片像素核对时一律在补回 `/Filter` 之后。
-- JPEG 规范口径：霍夫曼编码的扫描，`FF` 后面是 `00`（字节填充）或 `D0`–`D7`（重启标记）时不是标记的结尾；算术编码的扫描（帧头 SOF9–11、SOF13–15，即 `0xC9`–`0xCB`、`0xCD`–`0xCF`），`FF` 后面 `≤ 0x8F` 时不是（ITU T.81 BYTEIN）。标记前的 `FF` 填充字节跟着它后面那个段走（段被删就一起删）。
+  - **子 PDF 里有「号在、对象不在」的空号**：真实文档里常有指向空对象的引用，`insert_pdf` 原样搬过来就是这种号——`xref_is_stream(xref)` 对它返回 `False`，`xref_get_key` 对它抛 `FzErrorFormat: cannot find object in xref`。本机语料 796 份里 4 份有（42 个号，都不是流）。所以逐个对象号扫时**先判是不是流、再读键**：空号跳过，不当成「读不出来」。
+- JPEG 规范口径：霍夫曼编码的扫描，`FF` 后面是 `00`（字节填充）或 `D0`–`D7`（重启标记）时不是标记的结尾；算术编码的扫描（帧头 SOF9–11、SOF13–15，即 `0xC9`–`0xCB`、`0xCD`–`0xCF`），`FF` 后面 `≤ 0x8F` 时不是（ITU T.81 BYTEIN）。标记前的 `FF` 填充字节跟着它后面那个段走（段被删就一起删）。重启标记不结束扫描（两种编码都一样）；扫描停在重启标记上——只可能是它前面带了填充字节（`FF FF D0`）——就从它之后接着找扫描的结尾，这一支算少见结构。少见看的是出现过的每一处帧头，不是最后一个。
 - JPEG 里只留三个 APP 段：APP0 且载荷以 `JFIF\0` 开头、APP2 且以 `ICC_PROFILE\0` 开头、APP14 且以 `Adobe` 开头；其余 APPn 与 COM 整段删。第一个 EOI 之后的字节截掉。其余段与标记（含不认识的）原样保留。
 - JPEG 2000：`FF 4F FF 51` 开头是裸码流，不动；否则必须以签名盒子 `00 00 00 0C 6A 50 20 20 0D 0A 87 0A` 开头，按顶层盒子解析，只留 `jP  `、`ftyp`、`jp2h`、`jp2c`。盒子长度 1 是 64 位长度（头部 16 字节），长度 0 表示直到末尾。
 - 图片编码之前允许没有包装层或只有一道 Flate（zlib 头与裸 deflate 都认）。别的包装层抛错。写回后 `/Filter` 是 `/DCTDecode` 或 `/JPXDecode`；`/DecodeParms`：原 `/Filter` 是数组时取数组的最后一项（字典源码或 `null`），否则原样写回（原来没有就不写）。
-- 核对像素只对**少见结构**做：帧头不是 SOF0/SOF1、扫描不止一张、第一张 SOS 之后删过段、段外出现过 APPn/COM/量化表/帧头/霍夫曼表/DRI/SOS/EOI 以外的标记、没有 EOI、JPEG 2000 容器——任一成立即核对。核对 = 改写前后各 `pymupdf.Pixmap(sub, xref)` 一次，宽、高、分量数、透明通道、像素字节全同才放行；解码抛错、对不上、解码后超过 `1 << 30` 字节都抛错。
+- 核对像素只对**少见结构**做：出现过的帧头里有不是 SOF0/SOF1 的（或一张帧头都没有）、扫描不止一张、第一张 SOS 之后删过段、段外出现过 APPn/COM/量化表/帧头/霍夫曼表/DRI/SOS/EOI 以外的标记、扫描里有前面带填充字节的重启标记、没有 EOI、JPEG 2000 容器——任一成立即核对。核对 = 改写前后各 `pymupdf.Pixmap(sub, xref)` 一次，宽、高、分量数、透明通道、像素字节全同才放行；解码抛错、对不上、解码后超过 `1 << 30` 字节都抛错。
 - 注释、文档串、异常消息一律中文；日志行沿用模块里 `[online-ocr]` 前缀的写法，不带任何文件内容。
 - 提交：只 `git add` 自己改的文件路径，**不用 `git add -A` / `git add .`**；不用 `git stash`；不推送。提交信息中文、前缀 `feat(ocr):` / `test(ocr):`，末尾一行 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
 - 不派子代理（实现者自己做完，评审由控制者另派）。
@@ -36,6 +37,7 @@
 3. **流被截断、没有 EOI**：段照删、不截尾、当少见结构核对——任务 1 `test_a_truncated_stream_without_eoi_…`、任务 3 `test_a_truncated_image_is_rewritten_and_verified`。
 4. **Flate 包装 + `/DecodeParms` 是数组**：改写后要收成最后一项——任务 3 `test_a_flate_wrapped_jpeg_…`。
 5. **少见结构的大图**：核对不了要抛错，不能跳过核对发出去——任务 3 `test_an_image_too_large_to_verify_raises`。
+6. **真实文档里指向空对象的引用**（搬进子 PDF 是「号在、对象不在」的空号）：跳过它，不能让整份文档落本机——任务 3 `test_a_dangling_object_copied_from_the_source_does_not_stop_the_upload`。计划初稿写的是「读不出键就上抛」，全语料干跑时发现会误伤本机语料里的 4 份文档，已改。
 
 ---
 
@@ -202,6 +204,13 @@ IMAGE_KEEPS = {"image-jfif": b"JFIF\x00", "image-icc": b"ICC_PROFILE\x00\x01\x01
 
 - [ ] **Step 7: 提交**：`git add water-erp/services/ocr/online_ocr.py water-erp/services/ocr/test_online_ocr.py`，`feat(ocr): 上传件 JPEG 图片流去掉附属段与 EOI 之后的字节（纯函数）`
 
+**订正（控制者 12-02 裁定，已落在提交 `15356a110`；以下是对上面各步的增补，名字以提交为准）**
+
+- 变异自查发现上面两条用例钉不住的地方，`JpegStripTest` 另加用例：`test_an_out_of_range_scan_header_length_raises_even_when_no_marker_follows`（段长越界的 SOS——别的段段长越界时下一轮读标记就会抛，这两例钉不住这条检查）、`test_only_fill_bytes_after_the_scan_raises`（扫描之后只有填充字节 = 读不出来，不算「找不到 EOI」）。
+- 重启标记：算术编码的扫描里 `FF D0–D7` 同样不结束扫描（`test_a_restart_marker_does_not_end_an_arithmetic_scan`）；重启标记前面带填充字节（`FF FF D0`，T.81 允许）时从它之后接着找扫描的结尾、算少见结构（`test_fill_bytes_before_a_restart_marker_do_not_end_a_huffman_scan`、`…_an_arithmetic_scan`、`test_a_resumed_scan_ends_by_the_same_rules_as_any_other_scan`）。扫描结尾的搜索因此挪进了 `_jpeg_scan_end`。
+- 少见看的是出现过的每一处帧头，不是最后一个（`test_an_uncommon_frame_header_counts_even_when_a_later_one_is_common`）——多帧的流里后面的 SOF0 盖不掉前面的算术 / 渐进式帧头。
+- 夹具的 ICC 段是假的，`decoded_by_mupdf` 里用既有的 `quiet_mupdf()` 包住解码（MuPDF 从字节加载这张图时会往标准输出报一行）。
+
 ### Task 2: JPEG 2000 容器剥离（纯函数）
 
 **Files:**
@@ -251,7 +260,7 @@ def jp2_with_extra_boxes() -> bytes:
 
 **Files:**
 - Modify: `water-erp/services/ocr/online_ocr.py`（`build_upload_pdf` 的追加循环之后、`_save_for_upload(sub)` 之前加一行 `_strip_image_stream_metadata(sub)`；文档串补一段；新函数放在 `_save_for_upload` 之后）
-- Test: `water-erp/services/ocr/test_online_ocr.py`（新类 `UploadImageStreamTest`，放在 `UploadSubPdfTest` 之后；夹具 `image_pdf()`、辅助 `image_streams`、`image_pixels`、`image_stream_hits`）
+- Test: `water-erp/services/ocr/test_online_ocr.py`（新类 `UploadImageStreamTest`，放在 `UploadSubPdfTest` 之后；夹具 `image_pdf()`、`dangling_pdf()`，辅助 `image_streams`、`image_pixels`、`image_stream_hits`）
 - Test: `water-erp/services/ocr/test_main.py`（`annotated_pdf()` 第 1 页加一张带哨兵的图；`UPLOAD_LEAKS` 并入 `IMAGE_LEAKS`；`OnlineUploadContentTest` 的断言补图片流；新增一条「图片处理抛错就不上传」）
 
 **Interfaces:**
@@ -269,9 +278,11 @@ def jp2_with_extra_boxes() -> bytes:
 | 3 | 干净图 `jpeg_of(sample_image())`；非 JPEG 图（`page.insert_image(rect, stream=png_bytes)`，Pillow 存 PNG——进 PDF 后是没有 `/Filter` 的原始采样） | 不动它们 |
 | 4 | `jp2_tagged()`；一张嵌在 Form XObject 里的 `tagged_jpeg(mode="CMYK")`（`inner = pymupdf.open()`，内页 `insert_image`，外页 `page.show_pdf_page(rect, inner, 0)`——图片是文档里独立的 `/Subtype /Image` 对象，只是页面经 Form 引用它） | 都要被处理到 |
 
+夹具里凡是**从字节**加载带哨兵 JPEG 的地方——`image_pdf()` 的 `insert_image(rect, stream=tagged_jpeg(…))`（三处，含 Form 里那张）、`annotated_pdf()` 的那一处、以及任何 `pymupdf.Pixmap(tagged_jpeg())`——都要包在既有的 `quiet_mupdf()` 里（`test_online_ocr.py` 已有，`test_main.py` 已在导入）：夹具的 ICC 段是假的，MuPDF 从字节加载这张图时会往标准输出打一行 `MuPDF error: format error: cmsOpenProfileFromMem failed`（C 层直接写的，`contextlib.redirect_stdout` 拦不住），照常解码。经对象号取像素的 `pymupdf.Pixmap(doc, xref)`（`image_pixels`、生产的核对路径）不出声；干净图、PNG 不出声；JPEG 2000 那一处若出声，同样包住。全套输出除那 6 行既有告警外不该有任何别的行。
+
 辅助（模块级，`test_main.py` 也用）：
 
-- `image_streams(pdf_bytes) -> list[bytes]`：打开文档，按对象号升序取每个 `/Subtype /Image` 流对象的**编码字节**——`xref_stream_raw`；`/Filter` 里图片编码不是第一道时把前面的 Flate 解掉（zlib 头解不开就按裸 deflate）。
+- `image_streams(pdf_bytes) -> list[bytes]`：打开文档，按对象号升序取每个 `/Subtype /Image` 流对象的**编码字节**——先判 `xref_is_stream(xref)`、再读 `Subtype`（同实现的扫描顺序），`xref_stream_raw`；`/Filter` 里图片编码不是第一道时把前面的 Flate 解掉（zlib 头解不开就按裸 deflate）。
 - `image_pixels(pdf_bytes) -> list[tuple]`：每个图片对象 `pymupdf.Pixmap(doc, xref)` 的 `(width, height, n, samples)`。比较时两边各自 `sorted(...)`——`insert_pdf` 搬对象的次序未必与源文档一致，顺序不作数。
 - `image_stream_hits(pdf_bytes, needles: dict) -> list[str]`：在 `image_streams` 的每一段里找哨兵，返回命中的名字。
 
@@ -291,20 +302,24 @@ def jp2_with_extra_boxes() -> bytes:
 - `test_a_truncated_image_is_rewritten_and_verified`：`tagged_jpeg()` 去掉末尾的 `JPEG_EOI` 与尾巴 → 上传里这段以扫描数据的最后一字节结尾（没有 `EOI`）、没有哨兵；探针被调 2 次。
 - `test_one_log_line_counts_what_was_rewritten`：`assertLogs("online_ocr", level="INFO")` 下 `build(source, (0, 3))` → 恰好一行，含 `stripped jpeg=`；只用第 3 页（两张图都没有可改写的）构建 → 没有这一行（`assertNoLogs`）。
 
+夹具 `dangling_pdf() -> bytes`（模块级）：一页，放一张 `tagged_jpeg()`；再建一个空对象（`empty = doc.get_new_xref()`、`doc.update_object(empty, "null")`），在页面的 XObject 资源字典里加一项 `Dangling` 指向它——资源字典是间接对象就设在它上面（`xref_set_key(那个号, "Dangling", f"{empty} 0 R")`），是内联的就设在页面对象上（路径 `XObject/Dangling`）；带间接对象的路径 `xref_set_key` 会抛 `path to … has indirects`，所以要先看 `Resources`、`XObject` 各自是 `xref` 还是 `dict`。`insert_pdf` 把这个引用原样搬进子 PDF，子 PDF 里对应的就是空号。
+
+- `test_a_dangling_object_copied_from_the_source_does_not_stop_the_upload`：先用 `patch.object(online_ocr, "_save_for_upload", spying_save)` 包一层做布置自证——`spying_save(sub)` 里数子 PDF 的空号（`xref_is_stream(xref)` 是 `False`、而 `xref_get_key(xref, "Subtype")` 抛错的号），记下后再调原来的 `_save_for_upload`。断言：至少有一个空号；`build(source, (0, 0))` 不抛错；`image_stream_hits(upload, IMAGE_LEAKS) == []`；`len(image_streams(upload)) == 1`。
+
 - [ ] **Step 2: 跑新类，确认全红**
 
 - [ ] **Step 3: 改 `test_main.py`**
 
 - `annotated_pdf()`：第 1 页右下空白处（`pymupdf.Rect(430, 600, 580, 820)`，先确认那里没有别的注释）`insert_image(rect, stream=tagged_jpeg())`——在直接改对象那一步之前做。文档串补一句。
 - `UPLOAD_LEAKS` 并入 `IMAGE_LEAKS` 的六项（在字典定义之后、两段 `for` 循环之后：`UPLOAD_LEAKS.update(IMAGE_LEAKS)`）。
-- `OnlineUploadContentTest.assert_upload_carries_only_visible_content` 补两条：`image_stream_hits(uploaded, IMAGE_LEAKS) == []`（逐条图片流看编码字节——`object_hits` 看到的是解码后的像素，查不到 JPEG 段里的哨兵）；`image_pixels(uploaded) == ([那一张图的像素] if 1 in pages else [])`，那一张图的像素取 `pymupdf.Pixmap(tagged_jpeg())` 的 `(width, height, n, samples)`。
+- `OnlineUploadContentTest.assert_upload_carries_only_visible_content` 补两条：`image_stream_hits(uploaded, IMAGE_LEAKS) == []`（逐条图片流看编码字节——`object_hits` 看到的是解码后的像素，查不到 JPEG 段里的哨兵）；`image_pixels(uploaded) == ([那一张图的像素] if 1 in pages else [])`，那一张图的像素取 `decoded_by_mupdf(tagged_jpeg())`（任务 1 的夹具，已静音；从字节取与经对象号取到的像素相同——控制者 12-02 实测）。
 - 新用例 `test_nothing_is_uploaded_when_the_image_treatment_fails`：`patch.object(online_ocr, "_strip_image_stream_metadata", side_effect=ValueError("图片处理失败"))`，照 `test_nothing_is_uploaded_when_the_annotation_treatment_fails` 的写法——端点一个请求都没收到、整份文档走本机、一条含 `ValueError` 的 ERROR 日志。
 
 - [ ] **Step 4: 跑全套**（既有 230 条 + 新增），全绿。`annotated_pdf()` 多了一张图，若既有用例有变红的，按 Global Constraints 处理（如实报告，不改松断言）。
 
 - [ ] **Step 5: 实现** `_strip_image_stream_metadata` 与取像素的辅助（算法见 Spec 第 5 节「我的裁定 1、4、5」）。要点：
 
-- 逐个对象号扫到底：`range(1, sub.xref_length())`；`Subtype` 的值不是 `/Image`、或不是流对象，跳过。读键出错就让异常上抛（上传用子 PDF 是刚建出来的，读不出键不该发生；发生了就不上传）。
+- 逐个对象号扫到底：`range(1, sub.xref_length())`。**先判是不是流对象**（`sub.xref_is_stream(xref)`）——不是流的跳过，再读 `Subtype`，不是 `/Image` 的跳过。顺序不能反（见 Global Constraints 的「空号」）：先按键读，本机语料里 4 份文档会整份被打回本机。过了这两道闸之后读键出错（`Filter`、`DecodeParms`）就让异常上抛——上传用子 PDF 是刚建出来的，流对象读不出键不该发生；发生了就不上传。
 - `/Filter` 的值里按 `/名字` 取出各道（名字或数组都这样取），缩写归一：`DCT*` 是 DCT、`JPX*` 是 JPX、`Fl`/`Flate*` 是 Flate。没有 DCT/JPX 的图片（Flate、CCITT、JBIG2 的原始数据）不动。图片编码不是最后一道、或它前面不是「没有」也不是「只有一道 Flate」→ `_UPLOAD_IMAGE_WRAPPER_UNSUPPORTED`（消息里带原来的 `/Filter` 源码）。
 - 编码字节：`xref_stream_raw`；有 Flate 包装就 `zlib.decompress`，抛 `zlib.error` 再按裸 deflate（`zlib.decompressobj(-15)`）试一次，还不行 → `_UPLOAD_IMAGE_UNREADABLE`。
 - 在改写**之前**取 `/Filter`、`/DecodeParms` 两对 `(kind, value)`（`update_stream` 会删掉它们）。
@@ -325,6 +340,7 @@ def jp2_with_extra_boxes() -> bytes:
 | 核对时不比像素字节、只比宽高 | 像素变了用例 |
 | 不扫 Form XObject 里的图（改成只扫页面直接引用的图） | Form 里那张的用例 |
 | 把 `_UPLOAD_VERIFY_MAX_BYTES` 的判断挪到解码之后再去比较 | ——不红也没关系（内存已经付出去了）；挪到解码**之前**是对的，核对一下代码是这样 |
+| 先读键、再判是不是流（或干脆不判是不是流） | 空号用例（`test_a_dangling_object_…`：读键抛错 → 构建抛错） |
 
 - [ ] **Step 7: 提交**：`feat(ocr): 上传件图片流去附属信息接进 build_upload_pdf，少见结构改写后核对像素`
 
