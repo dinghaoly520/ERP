@@ -332,6 +332,17 @@ function stripTrailingZheng(v?: string | null): string | undefined {
   return t ? t.replace(/整$/, '') : (v ?? undefined);
 }
 
+/**
+ * 金额文字模式判定（2026-12-02 用户裁定）：公告金额字段支持填文字（如「详见采购文件」）。
+ * 纯数字（整数/小数）维持「人民币{{大写}}整（¥{{小写}}）（含税价）」句式；含任何非数字
+ * 字符即文字模式，整句直显原文。与前端 isTextAmount（announcement-templates.ts）同口径，
+ * 双端判定勿单边改。
+ */
+function isTextAmount(v?: string | null): boolean {
+  const t = (v ?? '').trim();
+  return t !== '' && !/^\d+(\.\d+)?$/.test(t);
+}
+
 function normalizeSubmissionRequirements(value: string): string {
   // DTO 字段可缺省（直调测试/导入场景）——空值直接归一为空串，不在此抛 500
   const trimmed = (value ?? '').trim();
@@ -534,6 +545,10 @@ export type TemplateReplacement = {
   formattedTextXml?: string; // 格式化后的文本XML
   isHierarchicalText?: boolean; // 标记含分级编号的文本（商务要求、技术要求等），导出时 \n 转为换行
   shouldDeleteLine?: boolean; // 标记需要删除整行（如服务内容选择"不包含"）
+  // 整段落文本替换（2026-12-02 金额文字模式）：金额句「人民币{{大写}}整（¥{{小写}}）（含税价）」
+  // 的大写/括号/含税价等外文字在模板字面量里，占位符替换够不着——文字模式下计划侧给出整句
+  // （如「2、最高限价：详见采购文件。」），渲染时把含 {{targetText}} 的整段重建为该句
+  replaceWholeParagraph?: boolean;
   shouldDeleteComprehensiveScoringTable?: boolean;
   // 综合评分法评审标准表注入（询比 v2：评审方法固定综合评分法）——
   // 克隆模板空行生成数据行并写合计，空数组/缺省=不注入
@@ -2012,6 +2027,15 @@ export function renderTemplateXml(
       return deleteParagraphWithPlaceholder(result, replacement.targetText);
     }
 
+    // 整段落文本替换（2026-12-02 金额文字模式）：详见 TemplateReplacement.replaceWholeParagraph 注释
+    if (replacement.replaceWholeParagraph) {
+      return replaceParagraphTextPreservingFormat(
+        result,
+        replacement.targetText,
+        replacement.replacementText,
+      );
+    }
+
     // Handle hierarchical text - format numbered markers and convert \n to <w:br/>
     if (replacement.isHierarchicalText) {
       const formattedText = formatHierarchicalText(
@@ -2165,6 +2189,82 @@ function deleteParagraphWithPlaceholder(
   for (let i = deletions.length - 1; i >= 0; i--) {
     const { start, end } = deletions[i];
     result = result.substring(0, start) + result.substring(end);
+  }
+
+  return result;
+}
+
+/**
+ * 整段落文本替换（2026-12-02 金额文字模式）：把含 {{targetText}} 的段落整体重建为
+ * replacementText 单段——段落属性（首行缩进/行距/对齐）与占位符 run 的字体
+ * （仿宋小四等）原样保留，仅换正文。用于金额句文字直显：句式外文字在模板字面量里，
+ * 占位符替换够不着（详见 TemplateReplacement.replaceWholeParagraph 注释）。
+ */
+function replaceParagraphTextPreservingFormat(
+  xml: string,
+  targetText: string,
+  replacementText: string,
+): string {
+  const placeholder = `{{${targetText}}}`;
+  const escapedReplacement = escapeXml(replacementText);
+
+  let result = xml;
+  const swaps: { start: number; end: number; rebuilt: string }[] = [];
+
+  const endPattern = /<\/w:p>/g;
+  let match;
+  while ((match = endPattern.exec(result)) !== null) {
+    const pEnd = match.index + 6; // Include the </w:p> tag
+    let pStart = -1;
+    for (let i = match.index - 1; i >= 0; i--) {
+      if (
+        result.substring(i, i + 4) === '<w:p' &&
+        (result[i + 4] === ' ' || result[i + 4] === '>')
+      ) {
+        pStart = i;
+        break;
+      }
+    }
+    if (pStart < 0) continue;
+    const paragraph = result.substring(pStart, pEnd);
+    const phIdx = paragraph.indexOf(placeholder);
+    if (phIdx < 0) continue;
+
+    const openTag = paragraph.match(/^<w:p[^>]*>/)![0];
+    // 段落属性块（可选）：紧跟开标签的 <w:pPr>…</w:pPr>
+    const afterOpen = paragraph.slice(openTag.length);
+    const pPr = afterOpen.startsWith('<w:pPr')
+      ? afterOpen.slice(0, afterOpen.indexOf('</w:pPr>') + '</w:pPr>'.length)
+      : '';
+    // 占位符所在 run 的字体块：向回找包裹 run（区分 <w:r>/<w:r Pr>——后者以 <w:r 开头但非 run）
+    let runStart = -1;
+    for (let i = phIdx - 1; i >= 0; i--) {
+      if (
+        paragraph.substring(i, i + 4) === '<w:r' &&
+        (paragraph[i + 4] === ' ' || paragraph[i + 4] === '>')
+      ) {
+        runStart = i;
+        break;
+      }
+    }
+    let rPr = '';
+    if (runStart >= 0) {
+      const runEnd = paragraph.indexOf('</w:r>', phIdx);
+      const run = paragraph.substring(runStart, runEnd < 0 ? undefined : runEnd + 6);
+      rPr = run.match(/<w:rPr[\s\S]*?<\/w:rPr>/)?.[0] ?? '';
+    }
+
+    const rebuilt =
+      `${openTag}${pPr}` +
+      `<w:r>${rPr}<w:t xml:space="preserve">${escapedReplacement}</w:t></w:r>` +
+      `</w:p>`;
+    swaps.push({ start: pStart, end: pEnd, rebuilt });
+  }
+
+  // Apply swaps from end to start to preserve indices
+  for (let i = swaps.length - 1; i >= 0; i--) {
+    const s = swaps[i];
+    result = result.substring(0, s.start) + s.rebuilt + result.substring(s.end);
   }
 
   return result;
@@ -2537,8 +2637,20 @@ export function buildInvitedBiddingAnnouncementPlan(
     { targetText: '项目概况和采购内容', ...buildReplacement('项目概况和采购内容', answers.projectOverview), isHierarchicalText: true },
     // 模板（询比采购公示/竞价采购公告/邀请招标公告）占位符为编号式：{{最高限价1}}（大写）/ {{最高限价2}}（小写）。
     // 旧版括号式目标（最高限价（大写）等）在模板中不存在 → 占位符原样残留（用户实测反馈）。
-    { targetText: '最高限价1', ...buildReplacement('最高限价（大写）', stripTrailingZheng(answers.maxPriceChinese)) },
-    { targetText: '最高限价2', ...buildReplacement('最高限价（小写）', answers.maxPriceNumeric) },
+    // 金额文字模式（2026-12-02 用户裁定）：小写为非纯数字文字（如「详见采购文件」）时，
+    // 「人民币{{大写}}整（¥{{小写}}）（含税价）」整段替换为「2、最高限价：原文。」——
+    // 句式外文字在模板字面量里，占位符替换够不着（replaceWholeParagraph；与预览端同口径）
+    ...(isTextAmount(answers.maxPriceNumeric)
+      ? ([{
+          targetText: '最高限价1',
+          replacementText: `2、最高限价：${(answers.maxPriceNumeric ?? '').trim()}。`,
+          highlight: false,
+          replaceWholeParagraph: true,
+        }] as TemplateReplacement[])
+      : [
+          { targetText: '最高限价1', ...buildReplacement('最高限价（大写）', stripTrailingZheng(answers.maxPriceChinese)) },
+          { targetText: '最高限价2', ...buildReplacement('最高限价（小写）', answers.maxPriceNumeric) },
+        ]),
     // 工期及进度要求：选「无」时导出不再落「无」字（2026-09-21，与预览端对齐——预览对
     // scheduleRequirementsType!=='have' 整行条件渲染省略）；空值+shouldDeleteLine → 整段删除
     // {{工期及进度要求}} 占位段落（同「提交成果要求/服务内容」选无删除行的既有模式）；
@@ -2581,8 +2693,18 @@ export function buildSingleSourceAnnouncementPlan(
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目概况和采购内容', ...buildReplacement('项目概况和采购内容', answers.projectOverview), isHierarchicalText: true },
     // 模板占位符为 {{最高限价1}}（大写）/ {{最高限价2}}（小写）
-    { targetText: '最高限价1', ...buildReplacement('预算金额（大写）', stripTrailingZheng(answers.maxPriceChinese)) },
-    { targetText: '最高限价2', ...buildReplacement('预算金额（小写）', answers.maxPriceNumeric) },
+    // 金额文字模式（2026-12-02）：同采购公告——整段替换为「拟采购货物预算金额：原文。」
+    ...(isTextAmount(answers.maxPriceNumeric)
+      ? ([{
+          targetText: '最高限价1',
+          replacementText: `拟采购货物预算金额：${(answers.maxPriceNumeric ?? '').trim()}。`,
+          highlight: false,
+          replaceWholeParagraph: true,
+        }] as TemplateReplacement[])
+      : [
+          { targetText: '最高限价1', ...buildReplacement('预算金额（大写）', stripTrailingZheng(answers.maxPriceChinese)) },
+          { targetText: '最高限价2', ...buildReplacement('预算金额（小写）', answers.maxPriceNumeric) },
+        ]),
     { targetText: '论证意见', ...buildReplacement('论证意见', answers.argumentOpinion), isHierarchicalText: true },
     { targetText: '供应商名称', ...buildReplacement('供应商名称', answers.supplierName) },
     { targetText: '供应商地址', ...buildReplacement('供应商地址', answers.supplierAddress) },
@@ -2663,15 +2785,34 @@ export function buildWinningBidAnnouncementPlan(
     { targetText: '项目简要说明', ...buildReplacement('项目简要说明', answers.projectBriefDescription), isHierarchicalText: true },
     // 模板占位符为编号式：{{最高限价1}}（大写）/ {{最高限价2}}（小写）——
     // 与询比/竞价/邀请招标公告同一套口径（旧版括号式目标在模板中不存在 → 占位符原样残留）
-    { targetText: '最高限价1', ...buildReplacement('最高限价（大写）', stripTrailingZheng(answers.maxPriceChinese)) },
-    { targetText: '最高限价2', ...buildReplacement('最高限价（小写）', answers.maxPrice) },
+    // 金额文字模式（2026-12-02）：整段替换为「最高限价原文。」（与预览端同口径）
+    ...(isTextAmount(answers.maxPrice)
+      ? ([{
+          targetText: '最高限价1',
+          replacementText: `最高限价${(answers.maxPrice ?? '').trim()}。`,
+          highlight: false,
+          replaceWholeParagraph: true,
+        }] as TemplateReplacement[])
+      : [
+          { targetText: '最高限价1', ...buildReplacement('最高限价（大写）', stripTrailingZheng(answers.maxPriceChinese)) },
+          { targetText: '最高限价2', ...buildReplacement('最高限价（小写）', answers.maxPrice) },
+        ]),
     { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
-    // 正文「中标金额为人民币{{中标金额1}}（￥{{中标金额2}}）」：第一名报价大小写
+    // 正文「{{项目名称}}的中标单位为{{投标单位1}}，中标金额为人民币{{中标金额1}}（￥{{中标金额2}}）（含税价）」：
+    // 第一名报价大小写；金额文字模式（2026-12-02）整段替换（段落内含项目名称/投标单位占位符，
+    // 整句以 answers 现值拼装，与逐占位符替换结果一致）
     ...(bidders.length > 0
-      ? [
-          { targetText: '中标金额1', ...buildReplacement('中标金额（大写）', numberToChineseUppercase(bidders[0].price)) },
-          { targetText: '中标金额2', ...buildReplacement('中标金额（小写）', bidders[0].price) },
-        ]
+      ? isTextAmount(bidders[0].price)
+        ? ([{
+            targetText: '中标金额1',
+            replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标金额为${bidders[0].price.trim()}。`,
+            highlight: false,
+            replaceWholeParagraph: true,
+          }] as TemplateReplacement[])
+        : [
+            { targetText: '中标金额1', ...buildReplacement('中标金额（大写）', numberToChineseUppercase(bidders[0].price)) },
+            { targetText: '中标金额2', ...buildReplacement('中标金额（小写）', bidders[0].price) },
+          ]
       : []),
     // 公示期限（2026-09-07 占位符化；2026-11-06 改起止选择）：正文取公示期限起止区间
     // （draft.announcementStart/End，与公开端显示窗口同源），未填兜底法定 3 日

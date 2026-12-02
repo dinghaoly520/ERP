@@ -1877,7 +1877,12 @@ export function ProjectDetailPanel({
                       </div>
                     ) : (
                       <div className="mt-0.5 flex items-center gap-1 w-full text-left">
-                        <span className="text-[15px] font-black tracking-[-0.02em] tabular-nums text-[color:var(--accent)]">{item.budgetAmount.toLocaleString('zh-CN')} <span className="text-[10px] font-semibold text-[color:var(--muted-foreground)]">元</span></span>
+                        {/* 预算文字形态（2026-12-02）：填文字（如「详见采购文件」）时原文直显、不缀「元」 */}
+                        <span className="text-[15px] font-black tracking-[-0.02em] tabular-nums text-[color:var(--accent)]">
+                          {item.budgetAmountText?.trim()
+                            ? item.budgetAmountText
+                            : <>{item.budgetAmount.toLocaleString('zh-CN')} <span className="text-[10px] font-semibold text-[color:var(--muted-foreground)]">元</span></>}
+                        </span>
                         <Pencil size={10} className="opacity-0 transition group-hover:opacity-100 shrink-0 text-[color:var(--muted-foreground)]" />
                       </div>
                     )}

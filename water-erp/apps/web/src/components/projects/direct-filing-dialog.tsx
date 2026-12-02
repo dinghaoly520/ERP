@@ -24,6 +24,9 @@ function buildPrefill(project: ProjectManagementItem): DirectFilingDraft {
   const pad = (n: number) => String(n).padStart(2, '0');
   const amount =
     project.contractAmount != null ? String(project.contractAmount)
+    // 预算文字形态（2026-12-02）：文字预算（如「详见采购文件」）不进备案表数值栏——留空手填，
+    // 免得预填 0 与项目卡片各说各话
+    : project.budgetAmountText?.trim() ? ''
     : project.budgetAmount != null ? String(project.budgetAmount)
     : '';
   return {

@@ -85,8 +85,9 @@ export function CreateProjectDialog({
     requesterDepartment: '',
     procurementTitle: '',
     procurementCategory: '',
-    // number | ''：清空态存 ''（Number('')===0 会把「清空重输」锁死成永删不掉的 0，2026-11-12）
-    budgetAmount: 0 as number | '',
+    // number | string：数字默认；'' = 清空态（Number('')===0 会把「清空重输」锁死成永删不掉的 0，
+    // 2026-11-12）；string 亦可装文字预算（如「详见采购文件」，2026-12-02 用户裁定）
+    budgetAmount: 0 as number | string,
     projectReason: '',
     supplierRequirements: '',
     initiationDate: '',
@@ -231,11 +232,9 @@ export function CreateProjectDialog({
 
     for (const comparison of fieldComparisons) {
       if (comparison.selectedValue !== undefined && comparison.selectedValue !== '') {
-        if (comparison.fieldName === 'budgetAmount') {
-          finalFields[comparison.fieldName] = Number(comparison.selectedValue) || 0;
-        } else {
-          finalFields[comparison.fieldName] = comparison.selectedValue;
-        }
+        // budgetAmount 不再在此 Number() 归一（2026-12-02 预算文字形态）：文字预算会被压成 0
+        // 覆盖手填值——selectedValue 原样透传，提交侧统一分支数字/文字双通道
+        finalFields[comparison.fieldName] = comparison.selectedValue;
       }
     }
 
@@ -442,7 +441,13 @@ export function CreateProjectDialog({
         procurementMethod: procurementMethod as ProcurementMethod,
         procurementCategory: mergedFields.procurementCategory || '',
         procurementOrganizationForm: initiationFields.procurementOrganizationForm || '自行招标',
-        budgetAmount: mergedFields.budgetAmount || 0,
+        // 预算文字形态（2026-12-02 用户裁定）：含文字（如「详见采购文件」）落 budgetAmountText、
+        // 数值列 0；纯数字（含数字串）归一 number 走原通道
+        ...(typeof mergedFields.budgetAmount === 'string'
+          && mergedFields.budgetAmount.trim() !== ''
+          && Number.isNaN(Number(mergedFields.budgetAmount))
+          ? { budgetAmount: 0, budgetAmountText: mergedFields.budgetAmount.trim() }
+          : { budgetAmount: Number(mergedFields.budgetAmount) || 0 }),
         projectReason: mergedFields.projectReason || '',
         supplierRequirements: mergedFields.supplierRequirements || '',
         isAnnualBudget: initiationFields.isAnnualBudget || false,
@@ -899,13 +904,17 @@ export function CreateProjectDialog({
         <div className="col-span-3 grid grid-cols-2 gap-x-5">
           <div className="space-y-2">
             <label className="text-xs font-semibold text-[color:var(--foreground)]">预算金额（元）</label>
+            {/* 2026-12-02 用户裁定：预算支持填文字（如「详见采购文件」）——默认仍填数字；
+                纯数字走数值列，含文字落 budgetAmountText（公告编写预填原文直显） */}
             <input
-              type="number"
+              type="text"
+              inputMode="decimal"
               value={resolveFieldValue('budgetAmount', initiationFields.budgetAmount || demandFields.budgetAmount || 0)}
               onChange={(e) => {
                 const raw = e.target.value;
-                // 空串原样保留：清空后回填 0 会立刻被 value 回显成 "0"，无法清空重输
-                const v = raw === '' ? ('' as number | '') : Number(raw);
+                // 空串原样保留：清空后回填 0 会立刻被 value 回显成 "0"，无法清空重输；
+                // 纯数字串保持 number（比对/预填口径不变），含文字存 string
+                const v = raw === '' ? '' : /^\d+(\.\d+)?$/.test(raw.trim()) ? Number(raw) : raw;
                 setInitiationFields((prev) => ({ ...prev, budgetAmount: v }));
                 // 同步覆盖 compare 步骤的 selectedValue，避免解析模式预置值（如 0）锁死手工修正
                 setFieldComparisons((prev) =>
@@ -914,6 +923,7 @@ export function CreateProjectDialog({
                 // 编辑权锁定（2026-10-23）：与 handleReviewFieldChange 同语义——此输入框绕过统一入口，单独补锁
                 setEditedFields((prev) => (prev.has('budgetAmount') ? prev : new Set(prev).add('budgetAmount')));
               }}
+              placeholder="数字或文字，如 350000、详见采购文件"
               className="workbench-input w-full"
             />
           </div>

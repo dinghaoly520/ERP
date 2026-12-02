@@ -17,6 +17,8 @@ export interface ProjectProgress {
   currentRound?: number | null;
   status: string;
   budgetAmount: number;
+  /** 预算金额文字形态（2026-12-02）：填文字（如「详见采购文件」）时原文（数值列=0）——展示优先 */
+  budgetAmountText?: string | null;
   createdAt: string;
   updatedAt: string;
   createdById: string | null;

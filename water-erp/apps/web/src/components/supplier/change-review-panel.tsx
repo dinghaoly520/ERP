@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, FilePenLine, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from '@/components/workbench';
@@ -11,12 +12,14 @@ import {
   type SupplierChangePendingRow,
 } from '@/lib/api/supplier';
 import { userFacingMessage } from '@water-erp/client';
+import { summarizeChangeValue } from '@/lib/change-value-summary';
 
 /**
  * 供应商资料变更审批：:3004 供应商门户「资料变更」提交（字段白名单内 oldValue→newValue + 理由），
  * 审批中心批准后由后端原子应用字段（公司名变更同步登录用户名）。
  */
 export function ChangeReviewPanel() {
+  const router = useRouter();
   const [items, setItems] = useState<SupplierChangePendingRow[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<SupplierChangePendingRow | null>(null);
@@ -99,17 +102,29 @@ export function ChangeReviewPanel() {
               {pending.map((row) => (
                 <tr key={row.id} className="row-clickable">
                   <td className="font-medium">
-                    {row.supplier?.name || '—'}
+                    {/* 供应商名 → 档案「审核与变更记录」（?tab=changes 深链）：业绩等聚合变更的
+                        行级明细与证明材料在详情页展开区，审批前可点进去核对 */}
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/supplier/${row.supplier?.id}?tab=changes`)}
+                      className="truncate text-left font-semibold text-[var(--foreground)] transition-colors hover:text-[var(--accent)] hover:underline"
+                      title={`${row.supplier?.name ?? ''} · 点击查看档案与变更明细`}
+                    >
+                      {row.supplier?.name || '—'}
+                    </button>
                     {row.fieldName === 'convertToRegular' && (
                       <span className="ml-1.5 inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-bold" style={{ background: 'color-mix(in oklch, var(--warning) 12%, transparent)', color: 'var(--warning)' }}>临时转正</span>
                     )}
                   </td>
                   <td style={{ textAlign: 'center' }}>{row.fieldLabel || '资料信息'}</td>
                   <td>
+                    {/* 聚合字段（业绩/银行账户/标签）摘要化（2026-12-02）——原样渲染是压缩 JSON 串连排截断 */}
                     <div className="flex items-center gap-1.5 min-w-0 max-w-[320px]">
-                      <span className="truncate text-[var(--muted-foreground)]" title={row.oldValue ?? ''}>{row.oldValue || '（空）'}</span>
+                      <span className="truncate text-[var(--muted-foreground)]">{summarizeChangeValue(row.fieldName, row.oldValue)}</span>
                       <ArrowRight size={12} className="shrink-0 text-[var(--accent)]" />
-                      <span className="truncate font-semibold" title={row.newValue ?? ''}>{row.newValue || '（空）'}</span>
+                      <span className="truncate font-semibold" title={summarizeChangeValue(row.fieldName, row.newValue, row.oldValue)}>
+                        {summarizeChangeValue(row.fieldName, row.newValue, row.oldValue)}
+                      </span>
                     </div>
                   </td>
                   <td className="max-w-[180px] truncate" title={row.reason ?? ''}>{row.reason || '—'}</td>

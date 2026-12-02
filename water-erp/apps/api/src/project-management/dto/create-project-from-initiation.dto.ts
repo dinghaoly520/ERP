@@ -146,6 +146,12 @@ export class CreateProjectFromInitiationDto {
   @Min(0, { message: '预算金额应不小于 0' })
   budgetAmount!: number;
 
+  /** 预算金额文字形态（2026-12-02 用户裁定）：预算支持填文字（如「详见采购文件」）——
+   *  填文字时本列落原文、budgetAmount 置 0；展示/公告预填优先文字列 */
+  @IsString()
+  @IsOptional()
+  budgetAmountText?: string;
+
   @Type(() => Boolean)
   @IsBoolean({ message: '年度预算标识应为布尔值' })
   isAnnualBudget!: boolean;
