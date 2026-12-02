@@ -8,10 +8,14 @@
 import dayjs from 'dayjs';
 import { getActiveCaBinding, isSigningCertExpired } from './ca-binding';
 
-/** 「本机连接」卡的副行：检测中、在线、离线各说各的 */
+/**
+ * 「本机连接」卡的副行：检测中、在线、离线各说各的。
+ * 「在线」只说明连上了本机的证书助手——探测只开一条到助手的连接，不查有没有插 U盾——
+ * 所以不能说成「可以读取 U盾」，只说插好之后能做什么。
+ */
 export function connectionSub(online: boolean | null): string {
   if (online === null) return '正在检测本机的证书助手';
-  return online ? '可以读取 U盾 并用它签名' : '请打开证书助手并插入 U盾';
+  return online ? '插好 U盾 即可读取证书并签名' : '请打开证书助手并插入 U盾';
 }
 
 /**
@@ -22,7 +26,8 @@ export function connectionSub(online: boolean | null): string {
 export function bindingStatusCard(caps: unknown, nowMs: number): { sub: string; tone?: 'success' | 'warning' } {
   const binding = getActiveCaBinding(caps);
   if (!binding) return { sub: '绑定后可用 CA 证书登录与投标' };
-  if (isSigningCertExpired(binding, nowMs)) return { sub: '证书已过期，请换绑新证书', tone: 'warning' };
+  // 做法分两步，与提交页、接口的提示用同一组词：先向证书发放机构换发新证书，再回这一页重新绑定
+  if (isSigningCertExpired(binding, nowMs)) return { sub: '证书已过期，请换发新证书后重新绑定', tone: 'warning' };
   return { sub: '可用 CA 证书登录与投标', tone: 'success' };
 }
 

@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import dayjs from 'dayjs';
 import { boundPanel, bindingStatusCard, certValidityText, connectionSub } from '../ukey-status-copy';
 
 /** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一段旧写法不算数 */
@@ -42,6 +43,8 @@ const EXPIRED_BOUND = {
   activeBinding: { ...BOUND.activeBinding, signingCert: { ...BOUND.activeBinding.signingCert, notAfter: '2026-11-01T00:00:00.000Z' } },
 };
 const NOW = new Date('2026-12-02T08:00:00.000Z').getTime();
+/** 页面上的日期按浏览器本地时区显示，期望值用同一个库按本机时区算——用例在哪个时区跑都一样 */
+const localDate = (iso: string) => dayjs(iso).format('YYYY-MM-DD');
 
 // ── 本机连接 ──
 
@@ -50,9 +53,14 @@ test('本机连接：还在检测时不提前下结论（此前检测中就已�
   assert.doesNotMatch(connectionSub(null), /请打开/);
 });
 
-test('本机连接：在线时说这个状态能做什么；离线时说该做什么', () => {
-  assert.equal(connectionSub(true), '可以读取 U盾 并用它签名');
+test('本机连接：在线时说接下来能做什么；离线时说该做什么', () => {
+  assert.equal(connectionSub(true), '插好 U盾 即可读取证书并签名');
   assert.equal(connectionSub(false), '请打开证书助手并插入 U盾');
+});
+
+test('本机连接：在线只说明连上了证书助手——探测不查有没有插 U盾，不能说成已经能读 U盾', () => {
+  // 证书助手开着、U盾 没插的时候这一行也会显示
+  assert.doesNotMatch(connectionSub(true), /可以读取 U盾|能读取 U盾|已插入|可以签名/);
 });
 
 test('本机连接：三种状态各说各的，都不带地址、端口一类技术细节', () => {
@@ -76,8 +84,8 @@ test('绑定状态：已绑、证书有效——说能用它登录与投标，�
   assert.deepEqual(bindingStatusCard(BOUND, NOW), { sub: '可用 CA 证书登录与投标', tone: 'success' });
 });
 
-test('绑定状态：已绑、但证书已过期——副行说过期、请换绑，不再标绿（提交页也会拦下，两处说法要对得上）', () => {
-  assert.deepEqual(bindingStatusCard(EXPIRED_BOUND, NOW), { sub: '证书已过期，请换绑新证书', tone: 'warning' });
+test('绑定状态：已绑、但证书已过期——副行说过期、请换发新证书后重新绑定，不再标绿（与提交页、接口的说法用同一组词）', () => {
+  assert.deepEqual(bindingStatusCard(EXPIRED_BOUND, NOW), { sub: '证书已过期，请换发新证书后重新绑定', tone: 'warning' });
 });
 
 test('绑定状态：证书过没过期与提交页同一个判据——失效那一刻起就算过期；没有失效时间不算过期', () => {
@@ -97,17 +105,17 @@ test('绑定状态：三种副行各说各的，都不带修订号一类技术�
 // ── 证书有效期 ──
 
 test('证书有效期：有效时写到哪天、还剩几天', () => {
-  assert.deepEqual(certValidityText('2027-10-16T07:41:32.000Z', NOW), { text: '有效期至 2027-10-16（剩 318 天）', expired: false });
+  assert.deepEqual(certValidityText('2027-10-16T07:41:32.000Z', NOW), { text: `有效期至 ${localDate('2027-10-16T07:41:32.000Z')}（剩 318 天）`, expired: false });
 });
 
 test('证书有效期：已过期时说哪天过期，并标出来', () => {
-  assert.deepEqual(certValidityText('2026-11-01T00:00:00.000Z', NOW), { text: '已于 2026-11-01 过期', expired: true });
+  assert.deepEqual(certValidityText('2026-11-01T00:00:00.000Z', NOW), { text: `已于 ${localDate('2026-11-01T00:00:00.000Z')} 过期`, expired: true });
 });
 
 test('证书有效期：失效那一刻起就算过期，与「过没过期」的判据同一口径；之前哪怕只剩不到一天也算还有 1 天', () => {
   const until = new Date('2027-10-16T07:41:32.000Z').getTime();
-  assert.deepEqual(certValidityText('2027-10-16T07:41:32.000Z', until), { text: '已于 2027-10-16 过期', expired: true });
-  assert.deepEqual(certValidityText('2027-10-16T07:41:32.000Z', until - 1), { text: '有效期至 2027-10-16（剩 1 天）', expired: false });
+  assert.deepEqual(certValidityText('2027-10-16T07:41:32.000Z', until), { text: `已于 ${localDate('2027-10-16T07:41:32.000Z')} 过期`, expired: true });
+  assert.deepEqual(certValidityText('2027-10-16T07:41:32.000Z', until - 1), { text: `有效期至 ${localDate('2027-10-16T07:41:32.000Z')}（剩 1 天）`, expired: false });
 });
 
 test('证书有效期：没绑证书时不说「未提供」——说绑定后显示', () => {
@@ -123,11 +131,11 @@ test('证书有效期：日期读不出来时不说「剩 NaN 天」', () => {
 // ── 绑定向导的已绑定面板 ──
 
 test('绑定面板：证书有效——绿色的「已绑定 CA 证书」，有效期与上方证书卡同一个写法', () => {
-  assert.deepEqual(boundPanel('2027-10-16T07:41:32.000Z', NOW), { expired: false, title: '已绑定 CA 证书', validity: '有效期至 2027-10-16（剩 318 天）' });
+  assert.deepEqual(boundPanel('2027-10-16T07:41:32.000Z', NOW), { expired: false, title: '已绑定 CA 证书', validity: `有效期至 ${localDate('2027-10-16T07:41:32.000Z')}（剩 318 天）` });
 });
 
 test('绑定面板：证书已过期——不再写「已绑定 CA 证书」和一个已经过去的「有效期至」，改说过期', () => {
-  assert.deepEqual(boundPanel('2026-11-01T00:00:00.000Z', NOW), { expired: true, title: '绑定的证书已过期', validity: '已于 2026-11-01 过期' });
+  assert.deepEqual(boundPanel('2026-11-01T00:00:00.000Z', NOW), { expired: true, title: '绑定的证书已过期', validity: `已于 ${localDate('2026-11-01T00:00:00.000Z')} 过期` });
 });
 
 test('绑定面板：没有失效时间——照旧不显示有效期，按没过期处理', () => {

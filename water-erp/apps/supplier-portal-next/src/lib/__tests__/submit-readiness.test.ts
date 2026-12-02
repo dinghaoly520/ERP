@@ -56,10 +56,13 @@ const EXPIRED_BOUND = {
 const STATUS = { id: 'sup-1', name: '某公司', status: 'APPROVED', createdAt: '2026-01-01T00:00:00.000Z' };
 const ADMIN_CERT = { adminCertId: 'admin-1', publicKey: 'PUBKEY', certDn: 'CN=平台' };
 
-const judge = (caps: unknown, status: unknown = STATUS, adminCert: unknown = ADMIN_CERT, nowMs?: number) =>
+// 时间默认给固定值，不让用例依赖真实时钟；「不传时间按当前时间判」那一条自己拨时钟、直接调判定函数
+const judge = (caps: unknown, status: unknown = STATUS, adminCert: unknown = ADMIN_CERT, nowMs: number = VALID_AT) =>
   judgeSubmitReadiness({ caps, status, adminCert, nowMs });
 /** 判定用的时间：取在 VALID_UNTIL 之后 */
 const NOW = VALID_UNTIL + 24 * 3600_000;
+/** 不专门测时间时用的时间：固定取在证书有效期内——用例结果不随真实日期变（证书失效之后跑也一样） */
+const VALID_AT = VALID_UNTIL - 30 * 24 * 3600_000;
 
 // ── 判定 ──
 
@@ -114,10 +117,16 @@ test('接口没给失效时间、或读不出来：不当作过期（交给接�
   }
 });
 
-test('不传时间就按当前时间判', () => {
-  // EXPIRED_BOUND 的失效时间在 2026-09-28，早于运行用例的任何时刻
-  assert.equal(judge(EXPIRED_BOUND).kind, 'cert-expired');
-  assert.equal(judge(BOUND).kind, 'ready');
+test('不传时间就按当前时间判——把用例里的时钟拨到失效那一刻：过期；拨回前一毫秒：就绪', () => {
+  // 直接换掉 Date.now（判定函数读的就是它），用完还原
+  const judgeAt = (now: number, caps: unknown) => {
+    const realNow = Date.now;
+    Date.now = () => now;
+    try { return judgeSubmitReadiness({ caps, status: STATUS, adminCert: ADMIN_CERT }).kind; } finally { Date.now = realNow; }
+  };
+  assert.equal(judgeAt(VALID_UNTIL, BOUND), 'cert-expired');
+  assert.equal(judgeAt(VALID_UNTIL - 1, BOUND), 'ready');
+  assert.equal(judgeAt(VALID_UNTIL, EXPIRED_BOUND), 'cert-expired');
 });
 
 test('已绑定但取不到供应商身份：单独一种情形（不是「请先绑定」）', () => {
@@ -200,10 +209,12 @@ test('平台侧的情形不让人刷新；取不到信息的情形才让人刷�
 });
 
 test('文案里没有内部说法（版本、通道、开关、字段、产品名）', () => {
-  const kinds = ['need-bind', 'identity-missing', 'platform-not-ready', 'load-failed'] as const;
+  // 情形从文案表本身取：以后新增一种情形自动纳管（这次就漏过「证书已过期」那一种）
+  const kinds = Object.keys(SUBMIT_BLOCK_COPY);
+  assert.equal(kinds.length, 5, '五种不能投的情形都有文案');
   // 逐项取：少一种就取不到，不会因为表是空的而空过
   const all = kinds.map((kind) => {
-    const block = SUBMIT_BLOCK_COPY[kind];
+    const block = (SUBMIT_BLOCK_COPY as Record<string, { title: string; body?: string }>)[kind];
     assert.ok(block, `${kind} 有文案`);
     return block.title + (block.body ?? '');
   }).join('\n');
