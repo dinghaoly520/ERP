@@ -259,4 +259,35 @@ describe('DocxGeneratorService — 价格项里模型写的文字（2026-12-02�
     expect(text).toContain('理由：价格分按最低评标价法计算：有效报价 3 家');
     expect(text).not.toContain('策略：合理报价');
   });
+
+  it('程序写的理由 + 模型写的证据、没配公式：与改造前一样（理由带「理由」，证据带「证据」标题）', async () => {
+    const text = await documentText(
+      await service.generate(
+        reportWith({
+          name: '价格评分',
+          score: 20,
+          maxScore: 20,
+          reason: '价格分按报价偏离平均价估算：报价 154，基准价 155，偏离 -0.6%',
+          evidence: MODEL_EVIDENCE,
+          priceAnalysis: { deviation: '-0.71%' },
+          priceBasis: { kind: 'mean_deviation', label: '报价偏离平均价估算', source: '评标办法未配价格公式', note: '报价 154，基准价 155，偏离 -0.6%' },
+        }),
+      ),
+    );
+    expect(text).toContain('理由：价格分按报价偏离平均价估算：报价 154，基准价 155，偏离 -0.6%');
+    expect(text).toContain(`证据：${MODEL_EVIDENCE}`);
+    expect(text).not.toContain('报价分析（仅供参考）');
+  });
+
+  it('存量结果里的报价一致性冲突项（理由是程序结论、证据是模型写的、没有计算依据）：与改造前一样', async () => {
+    const text = await documentText(
+      await service.generate(
+        reportWith({ name: '价格评分', score: 0, maxScore: 20, reason: '报价一致性冲突，该项 0 分', evidence: MODEL_EVIDENCE, priceAnalysis }),
+      ),
+    );
+    expect(text).toContain('理由：报价一致性冲突，该项 0 分');
+    expect(text).toContain(`证据：${MODEL_EVIDENCE}`);
+    expect(text).toContain('报价策略：合理报价（置信度 72%）');
+    expect(text).not.toContain('报价分析（仅供参考）');
+  });
 });

@@ -53,9 +53,27 @@ test("程序写的理由（未计价格分）与普通评分项：与原来一�
   });
 });
 
+test("理由是程序写的、证据是模型写的：证据照旧带「证据」标题（与改造前一样），不接成裸的一行", () => {
+  for (const priceBasis of [{ ...formula, kind: "mean_deviation" }, undefined]) {
+    const lines = assistItemLines({ reason: "报价一致性冲突，该项 0 分", evidence: MODEL_EVIDENCE, priceAnalysis, priceBasis });
+    assert.equal(lines.reason, "报价一致性冲突，该项 0 分");
+    assert.equal(lines.evidence, `证据：${MODEL_EVIDENCE}`);
+  }
+  // 配了公式：模型写的那一行不显示，只剩程序结论
+  assert.deepEqual(assistItemLines({ reason: "报价一致性冲突，该项 0 分", evidence: MODEL_EVIDENCE, priceAnalysis, priceBasis: formula }), {
+    basis: "计算依据：最低评标价法（项目配置的价格公式）——有效报价 3 家",
+    reason: "报价一致性冲突，该项 0 分",
+    evidence: null,
+  });
+});
+
 test("接线：评分条的三行字都取自这一个函数，不再自己拼「计算依据」「证据」", () => {
   assert.equal(count(bars, "assistItemLines("), 1);
   assert.equal(count(bars, "assistItemLines({ reason: comment, evidence, priceBasis, priceAnalysis })"), 1);
+  // 三行字渲染的都是它的返回值（不是原始的 comment / evidence / priceBasis）——各恰好一处
+  for (const rendered of ["{lines.basis && (", ">{lines.reason}<", ">{lines.evidence}<"]) {
+    assert.equal(count(bars, rendered), 1, `「${rendered}」应恰好出现一处`);
+  }
   assert.doesNotMatch(bars, /证据：\{evidence\}/);
   assert.doesNotMatch(bars, /计算依据：\{priceBasis\.label\}/);
   assert.doesNotMatch(bars, /\{comment && \(/);

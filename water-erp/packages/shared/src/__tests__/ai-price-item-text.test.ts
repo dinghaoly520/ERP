@@ -79,7 +79,7 @@ test('程序写的理由不受影响：未计价格分照旧当「理由」出�
   );
 });
 
-test('程序写的理由 + 模型只给了结构化分析、没写正文：理由还是「理由」；模型写的那一行按口径走', () => {
+test('程序写的理由 + 模型只给了结构化分析、没写正文：理由还是「理由」；配了公式时模型写的那一行证据不显示', () => {
   const programReason = '价格分按最低评标价法计算：有效报价 3 家';
   const item = { reason: programReason, evidence: MODEL_EVIDENCE, priceAnalysis: { deviation: '-0.71%' } };
   assert.deepEqual(priceItemText({ ...item, priceBasis: basis('project_formula') }), {
@@ -88,15 +88,17 @@ test('程序写的理由 + 模型只给了结构化分析、没写正文：理�
     evidence: null,
     showModelAnalysis: false,
   });
+  // 没配公式：模型写的那一行照常显示，但理由不是模型的分析正文，这一行没有标明过的那段可接——照旧带「证据」标题，
+  // 与改造前逐字相同（不因出字规则改了样子）
   assert.deepEqual(priceItemText({ ...item, priceBasis: basis('mean_deviation') }), {
     basisLine: '计算依据：报价偏离平均价估算（来源）——有效报价 3 家',
     reason: { kind: 'reason', text: programReason },
-    evidence: { caption: false, text: MODEL_EVIDENCE },
+    evidence: { caption: true, text: MODEL_EVIDENCE },
     showModelAnalysis: true,
   });
 });
 
-test('报价数据不足、报价一致性冲突这类程序结论：没有依据时照旧出「理由」和「证据」', () => {
+test('报价数据不足、报价一致性冲突这类程序结论：照旧出「理由」和带标题的「证据」', () => {
   assert.deepEqual(priceItemText({ reason: '报价数据不足，无法公式计算', evidence: '', priceBasis: null }), {
     basisLine: null,
     reason: { kind: 'reason', text: '报价数据不足，无法公式计算' },
@@ -108,6 +110,14 @@ test('报价数据不足、报价一致性冲突这类程序结论：没有依�
     reason: { kind: 'reason', text: '报价一致性冲突，该项 0 分' },
     evidence: { caption: true, text: '公式计算（最低评标价法）' },
     showModelAnalysis: false,
+  });
+  // 存量结果里冲突项的实际形状（2026-12-02 之前冲突覆盖只改分数与理由，模型写的那一层原样留着、也没有计算依据）：
+  // 理由是程序结论、证据是模型写的——显示与改造前逐字相同；新结果不再带模型那一层（分析进程已改）
+  assert.deepEqual(priceItemText({ reason: '报价一致性冲突，该项 0 分', evidence: MODEL_EVIDENCE, priceAnalysis: MODEL_ANALYSIS }), {
+    basisLine: null,
+    reason: { kind: 'reason', text: '报价一致性冲突，该项 0 分' },
+    evidence: { caption: true, text: MODEL_EVIDENCE },
+    showModelAnalysis: true,
   });
 });
 

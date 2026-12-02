@@ -23,7 +23,10 @@ export interface PriceItemText {
    * kind='analysis'：模型写的，标题换成「报价分析（仅供参考）」。没有理由、或模型写的被隐藏时为 null
    */
   reason: { kind: 'reason' | 'analysis'; text: string } | null;
-  /** 证据那一行：caption=true 是程序写的、带「证据」标题；false 是模型写的报价分析、不带标题。没有、或被隐藏时为 null */
+  /**
+   * 证据那一行。caption=false 不带标题：理由是模型写的分析正文，这一行模型写的证据接着它读；
+   * caption=true 带「证据」标题：证据是程序写的，或理由是程序写的。没有证据、或模型写的被隐藏时为 null
+   */
   evidence: { caption: boolean; text: string } | null;
   /** 报价策略 / 偏离度 / 价格风险那一段（模型写的结构化报价分析）显示与否 */
   showModelAnalysis: boolean;
@@ -61,13 +64,12 @@ export function priceItemText(item: PriceItemTextInput): PriceItemText {
       ? { kind: 'reason' as const, text: reasonText }
       : null;
 
-  const evidence = !nonBlank(item.evidence)
-    ? null
-    : modelAnalysis
-      ? hideModelText
-        ? null
-        : { caption: false, text: item.evidence }
-      : { caption: true, text: item.evidence };
+  // 证据不带「证据」标题，只发生在理由本身就是模型分析正文的时候（它接着那段标明过的分析读）。
+  // 理由是程序写的而证据是模型写的（模型没写正文、存量结果里的报价一致性冲突项）：照旧带标题，与改造前一样
+  const evidence =
+    !nonBlank(item.evidence) || hideModelText
+      ? null
+      : { caption: !reasonIsModel, text: item.evidence };
 
   return { basisLine, reason, evidence, showModelAnalysis: modelAnalysis && !hideModelText };
 }
