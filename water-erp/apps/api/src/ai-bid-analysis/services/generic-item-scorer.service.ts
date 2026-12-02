@@ -5,18 +5,47 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { BidScoreItem } from '@prisma/client';
 import { LlmService } from '../../local-ai/llm.service';
 import { PriceAnalyzerService } from './price-analyzer.service';
+import type { PrecomputedPriceScore } from './bid-price-score.service';
 import { ITEM_SCORING_PROMPT } from '../prompts/item-scoring.prompt';
 import { deterministicSeed } from '../utils';
 import { aggregateScoreSamples } from '../utils/score-samples';
+import { fillPrompt } from '../utils/prompt-fill';
+import { NO_REQUIREMENT_EVIDENCE } from '../utils/scoring-evidence';
+import { meanDeviationPriceScore } from '../utils/price-score';
+import { isReviewItem } from '../utils/qualification';
 import type { AiScoreItem, TenderRequirements } from '../types';
+
+/** 评分调用的可选输入（2026-12-02） */
+export interface ScoreOptions {
+  /** 键 = 评分项 id；生产流程一律传入（bid-price-score.service 算好） */
+  priceScores?: Record<string, PrecomputedPriceScore>;
+  /** 条款比对证据段（scoring-evidence.buildScoringEvidence 拼好）；不传按「本次没有拿到条款比对结果」处理 */
+  requirementEvidence?: string | null;
+}
+
+/** 模型返回的形态里只有这几处要读；starredResponse 的两份清单按不可信内容校验 */
+interface LlmScoringOutput {
+  items: Array<{
+    scoreItemId: string;
+    score: number;
+    pass?: unknown;
+    reason?: string;
+    evidence?: string;
+    confidence?: number;
+    strengths?: string[];
+    weaknesses?: string[];
+  }>;
+  overallComment?: string;
+  starredResponse?: unknown;
+}
 
 export interface ItemScoreResult {
   scoreItems: AiScoreItem[];
   categoryTotals: Record<string, { score: number; max: number }>;
   totalScore: number;
   overallComment: string;
-  /** ★号实质性条款响应核查（复用 procurement technical.prompt 内核） */
-  starredResponse?: { allMet: boolean; unmet?: string[] };
+  /** ★号实质性条款响应核查：allMet 由程序按 unmet 是否为空得出；pending=需人工核对 */
+  starredResponse?: { allMet: boolean; unmet?: string[]; pending?: string[] };
 }
 
 @Injectable()
@@ -34,7 +63,8 @@ export class GenericItemScorerService {
    * @param extractedInfo 标书 LLM 提取结果
    * @param requirements 招标要求（含 scoringRules）
    * @param taskId / bidSupplierId 用于 deterministicSeed
-   * @param allBidderPrices 所有投标单位报价（价格公式基准）
+   * @param allBidderPrices 所有投标单位报价（估算口径的基准；传了 opts.priceScores 时不用）
+   * @param opts 预先算好的价格分、条款比对证据
    */
   async score(
     scoreItems: BidScoreItem[],
@@ -43,46 +73,21 @@ export class GenericItemScorerService {
     taskId: string,
     bidSupplierId: string,
     allBidderPrices: number[] = [],
+    opts: ScoreOptions = {},
   ): Promise<ItemScoreResult> {
     // ★ 价格项分离：公式计算，不走 LLM
     const priceItems = scoreItems.filter((si) => si.category === 'PRICE');
     const llmItems = scoreItems.filter((si) => si.category !== 'PRICE');
+    const requirementEvidence = opts.requirementEvidence?.trim() || NO_REQUIREMENT_EVIDENCE;
 
     // LLM 评分非价格项
     let llmResults: AiScoreItem[] = [];
     let overallComment = '';
     let starredResponse: ItemScoreResult['starredResponse'];
     if (llmItems.length > 0) {
-      const llmResult = await this.llm.chatJson<{
-        items: Array<{
-          scoreItemId: string;
-          score: number;
-          pass?: boolean;
-          reason?: string;
-          evidence?: string;
-          confidence?: number;
-          strengths?: string[];
-          weaknesses?: string[];
-        }>;
-        overallComment?: string;
-        starredResponse?: { allMet: boolean; unmet?: string[] };
-      }>(
+      const llmResult = await this.llm.chatJson<LlmScoringOutput>(
         '你是评标专家。按评分标准对每个评分项独立评分。',
-        ITEM_SCORING_PROMPT.replace(
-          '{{SCORE_ITEMS}}',
-          JSON.stringify(
-            llmItems.map((si) => ({
-              id: si.id,
-              category: si.category,
-              name: si.name,
-              maxScore: Number(si.maxScore),
-              scoringCriteria: si.scoringCriteria,
-              evidenceHint: si.evidenceHint,
-            })),
-          ),
-        )
-          .replace('{{BIDDER_INFO}}', JSON.stringify(extractedInfo ?? {}))
-          .replace('{{REQUIREMENTS}}', JSON.stringify(this.requirementsForLlm(requirements))),
+        this.buildPrompt(llmItems, extractedInfo, requirements, requirementEvidence),
         0,
         undefined,
         deterministicSeed(`${taskId}:${bidSupplierId}:score`),
@@ -92,10 +97,7 @@ export class GenericItemScorerService {
       // ★ 哈希链收口（2026-08-18）：unmet 不允许出现条款哈希 id——命中 id→原文映射，
       //   未命中的纯哈希形状值丢弃（LLM 幻觉/编造的编号），其余文本保留
       starredResponse = llmResult.starredResponse
-        ? {
-            allMet: llmResult.starredResponse.allMet,
-            unmet: this.resolveUnmet(llmResult.starredResponse.unmet, requirements),
-          }
+        ? this.buildStarredResponse(llmResult.starredResponse, requirements)
         : undefined;
 
       // 合并 LLM 结果回 BidScoreItem 元信息（name/category/maxScore）
@@ -112,7 +114,7 @@ export class GenericItemScorerService {
           reason: r?.reason,
           evidence: r?.evidence,
           confidence: r?.confidence,
-          pass: r?.pass,
+          pass: this.normalizePass(r?.pass, isReviewItem(si)),
           strengths: r?.strengths,
           weaknesses: r?.weaknesses,
         };
@@ -120,20 +122,30 @@ export class GenericItemScorerService {
     }
 
     // A2：对低置信项复跑取中位数 + 标 unstable（self-consistency）
-    llmResults = await this.rescoreUnstable(llmItems, llmResults, extractedInfo, requirements, taskId, bidSupplierId);
+    llmResults = await this.rescoreUnstable(
+      llmItems,
+      llmResults,
+      extractedInfo,
+      requirements,
+      taskId,
+      bidSupplierId,
+      requirementEvidence,
+    );
 
     // 价格项：公式客观分 + LLM 分析层（方案2，复用 procurement price.prompt）
     const priceResults = await Promise.all(
-      priceItems.map((si) =>
-        this.scorePriceWithAnalysis(
+      priceItems.map((si) => {
+        const precomputed = opts.priceScores?.[si.id];
+        return this.scorePriceWithAnalysis(
           si,
           extractedInfo,
           requirements,
           allBidderPrices,
           taskId,
           bidSupplierId,
-        ),
-      ),
+          precomputed ? this.fromPrecomputed(si, precomputed) : undefined,
+        );
+      }),
     );
 
     return this.mergeAndAggregate(
@@ -141,6 +153,67 @@ export class GenericItemScorerService {
       overallComment,
       starredResponse,
     );
+  }
+
+  /** 评分提示词：四个占位符一次填入。填进去的是标书与比对结果，属于不可信内容，不走字符串 replace */
+  private buildPrompt(
+    items: BidScoreItem[],
+    extractedInfo: any,
+    requirements: TenderRequirements | null,
+    requirementEvidence: string,
+  ): string {
+    return fillPrompt(ITEM_SCORING_PROMPT, {
+      SCORE_ITEMS: JSON.stringify(
+        items.map((si) => ({
+          id: si.id,
+          category: si.category,
+          name: si.name,
+          maxScore: Number(si.maxScore),
+          scoringCriteria: si.scoringCriteria,
+          evidenceHint: si.evidenceHint,
+        })),
+      ),
+      BIDDER_INFO: JSON.stringify(extractedInfo ?? {}),
+      REQUIREMENTS: JSON.stringify(this.requirementsForLlm(requirements)),
+      REQUIREMENT_EVIDENCE: requirementEvidence,
+    });
+  }
+
+  /**
+   * 审查项（资格、响应两类里满分为 0 的）的结论三值：true 通过、false 不通过、null 待核对。
+   * 模型给了 true/false 的原样采信（字符串也认）；没给结论时审查项记 null，其它项不带这个键。
+   */
+  private normalizePass(raw: unknown, gate: boolean): boolean | null | undefined {
+    if (raw === true || raw === 'true') return true;
+    if (raw === false || raw === 'false') return false;
+    return gate ? null : undefined;
+  }
+
+  /** ★号条款两份清单：unmet（明确未响应）、pending（需人工核对）；allMet 由程序按 unmet 是否为空得出，不采信模型给的值 */
+  private buildStarredResponse(
+    raw: unknown,
+    requirements: TenderRequirements | null,
+  ): NonNullable<ItemScoreResult['starredResponse']> {
+    const source = (raw ?? {}) as { unmet?: unknown; pending?: unknown };
+    const unmet = this.resolveUnmet(source.unmet, requirements);
+    const pending = this.resolveUnmet(source.pending, requirements).filter((p) => !unmet.includes(p));
+    const allMet = unmet.length === 0;
+    return pending.length > 0 ? { allMet, unmet, pending } : { allMet, unmet };
+  }
+
+  /** 预先算好的价格分 → 价格项的起点（模型分析层在它之上叠加） */
+  private fromPrecomputed(si: BidScoreItem, p: PrecomputedPriceScore): AiScoreItem {
+    return {
+      scoreItemId: si.id,
+      category: si.category,
+      name: si.name,
+      score: p.score,
+      maxScore: Number(si.maxScore),
+      reason: p.reason,
+      evidence: p.evidence,
+      confidence: 0.9,
+      priceBasis: p.priceBasis ?? undefined,
+    };
   }
 
   /**
@@ -159,6 +232,7 @@ export class GenericItemScorerService {
     requirements: TenderRequirements | null,
     taskId: string,
     bidSupplierId: string,
+    requirementEvidence: string,
   ): Promise<AiScoreItem[]> {
     const threshold = Number(process.env.AI_SCORE_UNSTABLE_THRESHOLD ?? 0.85);
     const SUBJECTIVE_CATEGORIES = new Set(['BUSINESS', 'TECHNICAL']);
@@ -173,29 +247,14 @@ export class GenericItemScorerService {
     const lowConfBidItems = llmItems.filter((si) => lowConfIds.has(si.id));
     if (lowConfBidItems.length === 0) return firstResults;
 
+    // 复跑用与首轮同一份证据，几次采样才可比
     const buildPrompt = () =>
-      ITEM_SCORING_PROMPT.replace(
-        '{{SCORE_ITEMS}}',
-        JSON.stringify(
-          lowConfBidItems.map((si) => ({
-            id: si.id,
-            category: si.category,
-            name: si.name,
-            maxScore: Number(si.maxScore),
-            scoringCriteria: si.scoringCriteria,
-            evidenceHint: si.evidenceHint,
-          })),
-        ),
-      )
-        .replace('{{BIDDER_INFO}}', JSON.stringify(extractedInfo ?? {}))
-        .replace('{{REQUIREMENTS}}', JSON.stringify(this.requirementsForLlm(requirements)));
+      this.buildPrompt(lowConfBidItems, extractedInfo, requirements, requirementEvidence);
 
     const rescores: Array<Array<{ scoreItemId: string; score: number; confidence?: number }>> = [];
     for (let i = 1; i <= 2; i++) {
       try {
-        const r = await this.llm.chatJson<{
-          items: Array<{ scoreItemId: string; score: number; confidence?: number }>;
-        }>(
+        const r = await this.llm.chatJson<{ items: Array<{ scoreItemId: string; score: number; confidence?: number }> }>(
           '你是评标专家。按评分标准对每个评分项独立评分。',
           buildPrompt(),
           0.3,
@@ -227,9 +286,9 @@ export class GenericItemScorerService {
   }
 
   /**
-   * 价格项公式评分（基准价法，方案 6.3：requirements.scoringRules.priceMethod）
-   * 简化实现：基准 = 所有报价平均值；偏离越小分越高
-   * TODO: 按 priceMethod（基准价法/最低价法）细化，含复合基准（A+B 加权）
+   * 价格项公式评分的兜底（没有预先算好的价格分时才用）：报价偏离平均价的估算，
+   * 算法在 utils/price-score.meanDeviationPriceScore。
+   * 生产流程由 bid-price-score.service 按项目评标办法算好传入（ScoreOptions.priceScores），不走这里。
    */
   private scorePriceByFormula(
     si: BidScoreItem,
@@ -237,37 +296,17 @@ export class GenericItemScorerService {
     allPrices: number[],
   ): AiScoreItem {
     const maxScore = Number(si.maxScore);
-    const price = extractedInfo?.quotePrice;
+    const base = { scoreItemId: si.id, category: si.category, name: si.name, maxScore };
+    const raw = extractedInfo?.quotePrice;
+    // 与原来一致：数字、数字字符串都认；认不成有限数的按没有报价
+    const parsed = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : NaN;
+    const price = Number.isFinite(parsed) ? parsed : null;
 
-    if (price == null || allPrices.length === 0) {
-      return {
-        scoreItemId: si.id,
-        category: si.category,
-        name: si.name,
-        score: 0,
-        maxScore,
-        reason: '报价数据不足，无法公式计算',
-        confidence: 0,
-      };
+    const estimated = meanDeviationPriceScore(price, allPrices, maxScore);
+    if (!estimated) {
+      return { ...base, score: 0, reason: '报价数据不足，无法公式计算', confidence: 0 };
     }
-
-    const benchmark =
-      allPrices.reduce((a, b) => a + b, 0) / allPrices.length;
-    const deviation = (price - benchmark) / benchmark; // 偏离率
-    // 偏离 ±0% 满分，偏离越大扣分（每 1% 扣 2 分比例，封顶 maxScore）
-    const ratio = Math.max(0, 1 - Math.abs(deviation) * 2);
-    const score = Math.round(maxScore * ratio * 10) / 10;
-
-    return {
-      scoreItemId: si.id,
-      category: si.category,
-      name: si.name,
-      score,
-      maxScore,
-      reason: `报价 ${price}，基准价 ${benchmark.toFixed(2)}，偏离 ${(deviation * 100).toFixed(1)}%`,
-      evidence: '公式计算（基准价法）',
-      confidence: 0.9,
-    };
+    return { ...base, ...estimated, confidence: 0.9 };
   }
 
   /**
@@ -275,6 +314,7 @@ export class GenericItemScorerService {
    * - score 由 scorePriceByFormula 公式计算（保留客观性，解决并发基准价）
    * - reason/evidence/priceAnalysis 由 PriceAnalyzerService（procurement price.prompt）生成
    * - LLM 失败 → fallback 公式 reason，不阻塞评分
+   * @param base 起点（预先算好的价格分）；不传按估算口径现算
    */
   private async scorePriceWithAnalysis(
     si: BidScoreItem,
@@ -283,8 +323,9 @@ export class GenericItemScorerService {
     allPrices: number[],
     taskId: string,
     bidSupplierId: string,
+    base?: AiScoreItem,
   ): Promise<AiScoreItem> {
-    const base = this.scorePriceByFormula(si, extractedInfo, allPrices);
+    const fallback = base ?? this.scorePriceByFormula(si, extractedInfo, allPrices);
 
     try {
       const a = await this.priceAnalyzer.analyze(
@@ -295,10 +336,10 @@ export class GenericItemScorerService {
       );
       const strategy = a.strategyAssessment;
       return {
-        ...base,
-        reason: a.analysis || base.reason,
+        ...fallback,
+        reason: a.analysis || fallback.reason,
         evidence: `策略：${strategy?.type ?? '未知'}（置信度 ${(strategy?.confidence ?? 0).toFixed(2)}）；偏离 ${a.deviation ?? '-'}；基准价 ${a.benchmarkPrice ?? '-'}`,
-        confidence: strategy?.confidence ?? base.confidence,
+        confidence: strategy?.confidence ?? fallback.confidence,
         priceAnalysis: {
           deviation: a.deviation,
           benchmarkPrice: a.benchmarkPrice,
@@ -313,7 +354,7 @@ export class GenericItemScorerService {
       this.logger.warn(
         `Price LLM analysis failed for ${si.id}: ${String(err).slice(0, 150)}`,
       );
-      return base;
+      return fallback;
     }
   }
 
@@ -345,10 +386,10 @@ export class GenericItemScorerService {
    * - 其余文本原样保留；去重
    */
   private resolveUnmet(
-    unmet: string[] | undefined,
+    unmet: unknown,
     requirements: TenderRequirements | null,
   ): string[] {
-    if (!unmet?.length) return [];
+    if (!Array.isArray(unmet)) return [];
     const byId = new Map<string, string>();
     for (const r of requirements?.qualificationRequirements ?? []) byId.set(r.id, r.content);
     for (const r of requirements?.technicalRequirements ?? []) byId.set(r.id, r.content);
@@ -361,6 +402,8 @@ export class GenericItemScorerService {
 
     const resolved: string[] = [];
     for (const raw of unmet) {
+      // 不是文字也不是数字的条目（模型给错了形状）直接跳过
+      if (typeof raw !== 'string' && typeof raw !== 'number') continue;
       const u = String(raw).trim();
       if (!u) continue;
       const byIdHit = byId.get(u);
@@ -386,7 +429,7 @@ export class GenericItemScorerService {
   private mergeAndAggregate(
     items: AiScoreItem[],
     overallComment: string,
-    starredResponse?: { allMet: boolean; unmet?: string[] },
+    starredResponse?: ItemScoreResult['starredResponse'],
   ): ItemScoreResult {
     const categoryTotals: Record<string, { score: number; max: number }> = {};
     let totalScore = 0;
