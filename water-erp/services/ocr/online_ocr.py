@@ -431,6 +431,64 @@ def _strip_jpeg_metadata(data: bytes) -> tuple[Optional[bytes], bool]:
     return (None if kept_to == end else data[:kept_to]), uncommon
 
 
+# JPEG 2000 图片流（/JPXDecode）带容器的（JP2 文件）里只留这四个顶层盒子：签名盒子、文件类型 ftyp、图片头 jp2h
+# （尺寸、分量数、色彩空间）、码流 jp2c——解码要用的都在这里面。其余整盒删：XML（xml ）、uuid、exif、关联的别的
+# 盒子或文件（asoc）、jp2i，以及任何没列进来的
+_JP2_KEEP_BOXES = frozenset({b"jP  ", b"ftyp", b"jp2h", b"jp2c"})
+# JP2 文件开头的签名盒子。带容器的 JPEG 2000 必须以它开头；不以它开头、也不以裸码流开头的，结构读不出来
+_JP2_SIGNATURE = b"\x00\x00\x00\x0cjP  \x0d\x0a\x87\x0a"
+# JPEG 2000 图片流的结构读不出来时抛的错：不以裸码流或签名盒子开头、盒子头不完整、盒子长度不合法。读不懂的字节
+# 不知道该删什么、留下了什么，这份 PDF 不上传（抛的时候在后面带上对象号）
+_UPLOAD_JP2_UNREADABLE = "图片的 JPEG 2000 结构读不出来——哪些是附属信息无从判断，这份 PDF 不上传"
+
+
+def _strip_jp2_metadata(data: bytes) -> Optional[bytes]:
+    """去掉 JPEG 2000 容器（JP2 文件）里解码用不着的顶层盒子，留下的盒子字节原样保留——不解码、不重编码，文件只减不增。
+    返回新字节；没有可去掉的返回 None。
+
+    以 FF 4F FF 51（SOC、SIZ）开头的是裸码流，没有容器：不动，返回 None。其余必须以签名盒子开头，从它之后按顶层盒子
+    逐个走——四字节长度（含头部 8 字节）、四字节类型、载荷；长度写 1 是 64 位长度（整盒长度在类型后面的 8 字节里，
+    头部共 16 字节），写 0 的是最后一个盒子、直到末尾。只留 _JP2_KEEP_BOXES 里的四个，其余整盒删。不进盒子内部：
+    jp2h、jp2c 里面有什么不动（码流里的注释标记也一样留着）。
+    结构读不出来——既不以裸码流开头、也不以签名盒子开头、盒子头不完整、盒子长度小于头部长度或越过末尾——抛
+    ValueError（_UPLOAD_JP2_UNREADABLE）：读不懂的字节不知道删掉了什么、留下了什么，不能发出去；调用方带上对象号
+    上抛。
+
+    返回值不带「是否少见」：带容器的 JPEG 2000 一律是少见结构，调用方拿到新字节都要解码核对像素。"""
+    if data.startswith(b"\xff\x4f\xff\x51"):  # SOC、SIZ：裸码流，没有容器
+        return None
+    if not data.startswith(_JP2_SIGNATURE):
+        raise ValueError(_UPLOAD_JP2_UNREADABLE)
+    end = len(data)
+    pos = len(_JP2_SIGNATURE)  # 下一个盒子头的位置；签名盒子自己总是留下
+    pieces = []  # 删过盒子才有内容：留下来的字节一截一截记着，最后一截在循环之后补；第一截从签名盒子起算
+    kept_from = 0
+    while pos < end:
+        if pos + 8 > end:  # 盒子头不完整
+            raise ValueError(_UPLOAD_JP2_UNREADABLE)
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        kind = data[pos + 4:pos + 8]
+        if length == 1:  # 64 位长度：整盒长度（含头部）在类型后面的 8 字节里
+            if pos + 16 > end:  # 64 位长度的头不完整
+                raise ValueError(_UPLOAD_JP2_UNREADABLE)
+            length = int.from_bytes(data[pos + 8:pos + 16], "big")
+            header = 16
+        else:
+            header = 8
+            if length == 0:  # 写 0：这个盒子直到末尾
+                length = end - pos
+        if not header <= length <= end - pos:  # 盒子长度含头部：比头部还短、越过末尾，都读不出来
+            raise ValueError(_UPLOAD_JP2_UNREADABLE)
+        if kind not in _JP2_KEEP_BOXES:
+            pieces.append(data[kept_from:pos])
+            kept_from = pos + length
+        pos += length
+    if pieces:
+        pieces.append(data[kept_from:])
+        return b"".join(pieces)
+    return None
+
+
 def build_upload_pdf(doc, page_ranges) -> bytes:
     """把 doc 里的几段页重建成上传给在线端点的子 PDF：逐段追加处理，再做一次带回收的保存。
 
