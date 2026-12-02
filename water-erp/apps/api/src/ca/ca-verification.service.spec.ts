@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { Logger } from '@nestjs/common';
 import { CaVerificationService, normalizeToDer } from './ca-verification.service';
 import { parseCertificate } from '../common/crypto/x509/x509-cert';
 import { SccaGatewayClient, GwVerifyResult } from './scca-gateway.client';
@@ -194,6 +195,28 @@ describe('CaVerificationService（World B 本地比对 + 三方指纹 + 算法�
       expect(r.ok).toBe(false);
       expect(r.code).toBe('CA_CERT_NOT_YET_VALID');
       expect(r.statusCoverage).not.toContain('validity');
+    });
+
+    test('证书还没到生效时间：服务端留一条告警，带证书生效时间与服务器当前时间——这个判断用的是服务器时钟，排查先看它', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        const at = new Date(notBefore.getTime() - DAY);
+        await verifyAt(at);
+        expect(warn).toHaveBeenCalledTimes(1);
+        const line = String(warn.mock.calls[0][0]);
+        expect(line).toContain(notBefore.toISOString());
+        expect(line).toContain(at.toISOString());
+        expect(line).toMatch(/还没到生效时间/);
+      } finally { warn.mockRestore(); }
+    });
+
+    test('证书已过失效时间、或在有效期内：不打这条告警', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        await verifyAt(new Date(notAfter.getTime() + DAY));
+        await verifyAt(new Date((notBefore.getTime() + notAfter.getTime()) / 2));
+        expect(warn).not.toHaveBeenCalled();
+      } finally { warn.mockRestore(); }
     });
 
     test('证书已过失效时间 → CA_CERT_EXPIRED', async () => {

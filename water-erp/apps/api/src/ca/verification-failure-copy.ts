@@ -18,8 +18,9 @@ export type VerificationScene = 'account' | 'binding' | 'login';
 /** 默认场景（账号绑定的证书）：各失败原因对应的一句话（码的含义见 ca-verification.service 的 VerificationErrorCode） */
 const ACCOUNT_TEXT: Record<string, string> = {
   CA_CERT_EXPIRED: '签名证书已过期——请换发新证书，并在「证书与U盾」页重新绑定后再试',
-  // 还没到生效时间，最常见的原因是这台电脑的系统时间不对——先让人核对时间，别一上来就让人去换证书
-  CA_CERT_NOT_YET_VALID: '签名证书还没到生效时间——请先确认电脑的系统时间是否正确；时间没问题请联系证书发放机构',
+  // 「还没到生效时间」是验证服务拿服务器时钟比出来的，与供应商电脑的时钟无关——不能让人去查自己的电脑。
+  // 多半是证书刚签发、时间还没对上，或是平台服务器的时间偏慢：先让人过几分钟再试，仍不通过找平台
+  CA_CERT_NOT_YET_VALID: '签名证书还没到生效时间——请过几分钟再试；仍不通过请联系平台管理员',
   CA_FINGERPRINT_MISMATCH: '签名用的证书与账号绑定的不一致——请换上绑定账号的那把 U盾 后重试',
   CA_CONTENT_MISMATCH: '签名的内容与本次操作不对应——请在当前页面重新发起本次操作',
   CA_SIGNER_COUNT: '签名里的签署者与预期不符——请用账号绑定的证书重新签名',
@@ -32,13 +33,13 @@ const ACCOUNT_TEXT: Record<string, string> = {
 /** 绑定场景里说法不同的原因；其余原因照默认场景 */
 const BINDING_TEXT: Record<string, string> = {
   CA_CERT_EXPIRED: '这张签名证书已过期——请换发新证书后重新绑定',
-  CA_CERT_NOT_YET_VALID: '这张签名证书还没到生效时间——请先确认电脑的系统时间是否正确，再重新绑定',
+  CA_CERT_NOT_YET_VALID: '这张签名证书还没到生效时间——请过几分钟后再绑定',
   CA_FINGERPRINT_MISMATCH: '签名用的证书与本次提交的签名证书不一致——请确认 U盾 里选定的是这张签名证书后重新签名',
   CA_SIGNER_COUNT: '签名里的签署者与预期不符——请用本次提交的签名证书重新签名',
 };
 /** 证书登录场景里说法不同的原因；其余原因照默认场景 */
 const LOGIN_TEXT: Record<string, string> = {
-  CA_CERT_NOT_YET_VALID: '签名用的证书还没到生效时间——请先确认电脑的系统时间是否正确，再重新登录',
+  CA_CERT_NOT_YET_VALID: '签名用的证书还没到生效时间——请过几分钟后再登录',
   CA_FINGERPRINT_MISMATCH: '签名用的证书与登录时选定的证书不一致——请重新选定证书后再登录',
   CA_SIGNER_COUNT: '签名里的签署者与预期不符——请用选定的证书重新签名',
 };

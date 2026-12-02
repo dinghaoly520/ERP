@@ -45,11 +45,14 @@ describe('验签失败：每种原因都有一句给人看的话', () => {
     expect(verificationFailureText('CA_CERT_EXPIRED')).toMatch(/「证书与U盾」页/);
   });
 
-  test('证书还没到生效时间：先让人确认电脑的系统时间，不说「已过期」、不让人去换发', () => {
+  // 这个判断在服务器上做（验证服务拿服务器时钟与证书生效时间比），供应商电脑的时钟与此无关——
+  // 所以不能让人去查自己的电脑；找证书发放机构也解决不了平台服务器时间偏慢
+  test('证书还没到生效时间：让人过几分钟再试、仍不通过找平台管理员；不提电脑、不说「已过期」、不让人去换发', () => {
     const text = verificationFailureText('CA_CERT_NOT_YET_VALID');
     expect(text).toMatch(/还没到生效时间/);
-    expect(text).toMatch(/系统时间/);
-    expect(text).not.toMatch(/过期|换发|重新绑定/);
+    expect(text).toMatch(/过几分钟/);
+    expect(text).toMatch(/联系平台管理员/);
+    expect(text).not.toMatch(/电脑|系统时间|过期|换发|重新绑定|证书发放机构/);
   });
 
   test('签名用的证书与绑定的不一致：让人换上绑定账号的那把 U盾', () => {
@@ -99,18 +102,20 @@ describe('验签失败：要求的是哪张证书，随场景说', () => {
     expect(text).toMatch(/重新绑定/);
   });
 
-  test('绑定：证书还没到生效时间——确认系统时间后重新绑定，不让人去换发', () => {
+  test('绑定：证书还没到生效时间——过几分钟后再绑定，不提电脑、不让人去换发', () => {
     const text = verificationFailureText('CA_CERT_NOT_YET_VALID', 'binding');
-    expect(text).toMatch(/系统时间/);
-    expect(text).toMatch(/重新绑定/);
-    expect(text).not.toMatch(/过期|换发/);
+    expect(text).toMatch(/还没到生效时间/);
+    expect(text).toMatch(/过几分钟/);
+    expect(text).toMatch(/再绑定|重新绑定/);
+    expect(text).not.toMatch(/电脑|系统时间|过期|换发/);
   });
 
-  test('证书登录：证书还没到生效时间——确认系统时间后重新登录，不提绑定、不让人去换发', () => {
+  test('证书登录：证书还没到生效时间——过几分钟后再登录，不提绑定、不提电脑、不让人去换发', () => {
     const text = verificationFailureText('CA_CERT_NOT_YET_VALID', 'login');
-    expect(text).toMatch(/系统时间/);
-    expect(text).toMatch(/重新登录/);
-    expect(text).not.toMatch(/过期|换发|重新绑定/);
+    expect(text).toMatch(/还没到生效时间/);
+    expect(text).toMatch(/过几分钟/);
+    expect(text).toMatch(/再登录|重新登录/);
+    expect(text).not.toMatch(/电脑|系统时间|过期|换发|绑定/);
   });
 
   test('证书登录：证书不一致时说的是「登录时选定的证书」，不让人换 U盾', () => {
