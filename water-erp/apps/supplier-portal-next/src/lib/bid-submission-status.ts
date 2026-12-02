@@ -19,7 +19,8 @@ export function showSaveDraft(status: string | undefined): boolean {
 
 /**
  * 已撤回时「标书信息」卡片上方的提示条：状态、下一步、文件提醒一句说完（用户要求精简）。
- * 文件要重新选——撤回后表单是空的，上一版的内容加密在信封里、不回填。
- * 后端保存草稿被拒的那句（WITHDRAWN_NOT_DRAFT）说法与此一致。
+ * 说「重新填写」不说「修改」（2026-12-02 用户裁定）——撤回后表单是空的，上一版的内容加密在信封里、不回填，
+ * 谈不上修改；文件同样要重新选。
+ * 后端保存草稿被拒的那句（WITHDRAWN_NOT_DRAFT）用户裁定保持原样，意思与此一致。
  */
-export const WITHDRAWN_BID_HINT = '标书已撤回，修改后请直接重新提交（标书文件需重新选择）。';
+export const WITHDRAWN_BID_HINT = '标书已撤回，请重新填写并直接提交（标书文件需重新选择）。';
