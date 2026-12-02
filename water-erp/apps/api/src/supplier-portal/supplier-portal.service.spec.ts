@@ -872,12 +872,15 @@ describe('SupplierPortalService', () => {
       expect(prisma.supplierBidSubmission.create).not.toHaveBeenCalled();
     });
 
-    it('草稿 → 照常保存：只更新这一行的文字，不改状态、不新建行', async () => {
+    it('草稿 → 照常保存：只更新这一行的文字，不改状态、不新建行、不落信封', async () => {
       passGates();
       prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub1', status: 'draft' });
       prisma.supplierBidSubmission.update.mockResolvedValue({ id: 'sub1', status: 'draft' });
 
-      await service.saveBidDraft('supplier-1', 'project-1', { deliveryPeriod: '120 日历天', qualityCommitment: '合格' });
+      // 带着信封来存草稿：草稿端点不落信封（验签是正式提交专属）。不带的话下面「信封为空」的断言恒真、等于没断
+      await service.saveBidDraft('supplier-1', 'project-1', {
+        deliveryPeriod: '120 日历天', qualityCommitment: '合格', envelope: { version: 'dual-v3' } as any,
+      });
 
       expect(prisma.supplierBidSubmission.update).toHaveBeenCalledTimes(1);
       const arg = prisma.supplierBidSubmission.update.mock.calls[0][0];
@@ -885,6 +888,7 @@ describe('SupplierPortalService', () => {
       expect(arg.data).toMatchObject({ deliveryPeriod: '120 日历天', qualityCommitment: '合格' });
       expect(arg.data).not.toHaveProperty('status');
       expect(arg.data.envelope).toBeUndefined();
+      expect(arg.data.envelopeVersion).toBeUndefined();
       expect(prisma.supplierBidSubmission.create).not.toHaveBeenCalled();
     });
   });
