@@ -171,7 +171,7 @@ export class CaAuthController {
       expectedSignCert: { serialHex: '', sha256: certSha }, // serialHex 由验证服务从 P7 提取后比对
     });
     if (!verification.ok) {
-      throw new UnauthorizedException({ error: verificationFailureText(verification.code), code: verification.code });
+      throw new UnauthorizedException({ error: verificationFailureText(verification.code, 'login'), code: verification.code });
     }
 
     // 从证书指纹查绑定的用户

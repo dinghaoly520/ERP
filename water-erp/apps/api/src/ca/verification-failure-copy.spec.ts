@@ -72,6 +72,64 @@ describe('验签失败：带动作的整句', () => {
   });
 });
 
+describe('验签失败：要求的是哪张证书，随场景说', () => {
+  // 投递、补传、回执、解密证明、开标确认、澄清答复：要求签名证书就是账号绑定的那张（默认场景）。
+  // 绑定：要求的是本次提交上来的签名证书——首次绑定时账号还没有绑定。
+  // 证书登录：要求的是登录时选定的证书——U盾 里插着的可能就是对的。
+  test('绑定：证书不一致时不说「账号绑定的」，也不让人「换上绑定账号的那把 U盾」', () => {
+    for (const code of ['CA_FINGERPRINT_MISMATCH', 'CA_SIGNER_COUNT']) {
+      const text = verificationFailureText(code, 'binding');
+      expect(text).toMatch(/本次提交的签名证书/);
+      expect(text).not.toMatch(/账号绑定|绑定账号|换上/);
+    }
+  });
+
+  test('绑定：证书过期——换发后重新绑定（人就在这一页上）', () => {
+    const text = verificationFailureText('CA_CERT_EXPIRED', 'binding');
+    expect(text).toMatch(/过期/);
+    expect(text).toMatch(/换发/);
+    expect(text).toMatch(/重新绑定/);
+  });
+
+  test('证书登录：证书不一致时说的是「登录时选定的证书」，不让人换 U盾', () => {
+    const text = verificationFailureText('CA_FINGERPRINT_MISMATCH', 'login');
+    expect(text).toMatch(/登录时选定的证书/);
+    expect(text).not.toMatch(/账号绑定|绑定账号|换上/);
+    expect(verificationFailureText('CA_SIGNER_COUNT', 'login')).not.toMatch(/账号绑定|绑定账号|换上/);
+  });
+
+  test('证书登录：证书过期——照默认的话说（换发新证书并重新绑定）', () => {
+    expect(verificationFailureText('CA_CERT_EXPIRED', 'login')).toBe(verificationFailureText('CA_CERT_EXPIRED'));
+  });
+
+  test('两个场景里其余原因的话与默认场景相同', () => {
+    const differing: Record<string, string[]> = { binding: ['CA_FINGERPRINT_MISMATCH', 'CA_SIGNER_COUNT', 'CA_CERT_EXPIRED'], login: ['CA_FINGERPRINT_MISMATCH', 'CA_SIGNER_COUNT'] };
+    for (const scene of ['binding', 'login'] as const) {
+      for (const code of [...ALL_CODES, undefined]) {
+        const same = verificationFailureText(code, scene) === verificationFailureText(code);
+        if (differing[scene]!.includes(String(code))) expect(same).toBe(false);
+        else expect(same).toBe(true);
+      }
+    }
+  });
+
+  test('两个场景的话同样不带内部说法、都给出做法、互不重复', () => {
+    for (const scene of ['binding', 'login'] as const) {
+      const texts = ALL_CODES.map((code) => verificationFailureText(code, scene));
+      for (const text of [...texts, verificationFailureText(undefined, scene)]) {
+        expect(text).toMatch(/请/);
+        expect(text).not.toMatch(/P7|CA_[A-Z_]+|SCCA|指纹|网关|验签|PKCS|OID/);
+      }
+      expect(new Set(texts).size).toBe(ALL_CODES.length);
+    }
+  });
+
+  test('带动作的整句也分场景', () => {
+    expect(verificationFailedMessage('绑定签名', 'CA_FINGERPRINT_MISMATCH', 'binding'))
+      .toBe(`绑定签名未通过验证：${verificationFailureText('CA_FINGERPRINT_MISMATCH', 'binding')}`);
+  });
+});
+
 describe('验签失败：所有出口都从这里取话', () => {
   const SRC_ROOT = join(__dirname, '..');
   const sourceFiles = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
@@ -104,5 +162,14 @@ describe('验签失败：所有出口都从这里取话', () => {
       .toHaveLength(6);
     expect(readFileSync(join(SRC_ROOT, 'ca/ca-binding.controller.ts'), 'utf8').match(counts['ca/ca-binding.controller.ts']))
       .toHaveLength(1);
+  });
+
+  test('绑定出口按「绑定」场景取话，证书登录按「登录」场景取话；六个业务出口用默认场景', () => {
+    const code = (file: string) => stripComments(readFileSync(join(SRC_ROOT, file), 'utf8'));
+    expect(code('ca/ca-binding.controller.ts')).toContain("verificationFailedMessage('绑定签名', verification.code, 'binding')");
+    expect(code('ca/ca-auth.controller.ts')).toContain("verificationFailureText(verification.code, 'login')");
+    const business = code('supplier-portal/supplier-portal.service.ts');
+    expect(business.match(/verificationFailedMessage\(/g)).toHaveLength(6);
+    expect(business.match(/verificationFailedMessage\([^)]*, '(binding|login)'\)/g)).toBeNull();
   });
 });

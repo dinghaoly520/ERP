@@ -7,8 +7,16 @@
  * 改这里的话之前先确认：前端没有按原文子串识别的地方（按 code 判断的不受影响）。
  */
 
-/** 各失败原因对应的一句话（码的含义见 ca-verification.service 的 VerificationErrorCode） */
-const FAILURE_TEXT: Record<string, string> = {
+/**
+ * 各出口验签时「要求签名证书是哪一张」不一样，说法跟着场景走：
+ * - `account`（默认）：账号绑定的那张——投递、补传、回执、解密证明、开标确认、澄清答复
+ * - `binding`：本次提交上来的签名证书——首次绑定时账号还没有绑定，不能说「账号绑定的」
+ * - `login`：登录时选定的证书——U盾 里插着的可能就是对的，不能让人换 U盾
+ */
+export type VerificationScene = 'account' | 'binding' | 'login';
+
+/** 默认场景（账号绑定的证书）：各失败原因对应的一句话（码的含义见 ca-verification.service 的 VerificationErrorCode） */
+const ACCOUNT_TEXT: Record<string, string> = {
   CA_CERT_EXPIRED: '签名证书已过期——请换发新证书，并在「证书与U盾」页重新绑定后再试',
   CA_FINGERPRINT_MISMATCH: '签名用的证书与账号绑定的不一致——请换上绑定账号的那把 U盾 后重试',
   CA_CONTENT_MISMATCH: '签名的内容与本次操作不对应——请在当前页面重新发起本次操作',
@@ -19,14 +27,28 @@ const FAILURE_TEXT: Record<string, string> = {
   CA_VERIFY_UNAVAILABLE: '证书验证服务暂时不可用——请稍后重试',
   CA_P7_MALFORMED: '签名数据不完整或已损坏——请重新签名后再提交',
 };
+/** 绑定场景里说法不同的原因；其余原因照默认场景 */
+const BINDING_TEXT: Record<string, string> = {
+  CA_CERT_EXPIRED: '这张签名证书已过期——请换发新证书后重新绑定',
+  CA_FINGERPRINT_MISMATCH: '签名用的证书与本次提交的签名证书不一致——请确认 U盾 里选定的是这张签名证书后重新签名',
+  CA_SIGNER_COUNT: '签名里的签署者与预期不符——请用本次提交的签名证书重新签名',
+};
+/** 证书登录场景里说法不同的原因；其余原因照默认场景 */
+const LOGIN_TEXT: Record<string, string> = {
+  CA_FINGERPRINT_MISMATCH: '签名用的证书与登录时选定的证书不一致——请重新选定证书后再登录',
+  CA_SIGNER_COUNT: '签名里的签署者与预期不符——请用选定的证书重新签名',
+};
+const SCENE_TEXT: Record<VerificationScene, Record<string, string>> = {
+  account: ACCOUNT_TEXT, binding: BINDING_TEXT, login: LOGIN_TEXT,
+};
 const UNKNOWN_TEXT = '原因不明——请重新签名；仍不通过请联系平台管理员';
 
 /** 失败原因一句话。没带原因或原因不在表里也有话，不会把内部标识给出去 */
-export function verificationFailureText(code?: string): string {
-  return (code && FAILURE_TEXT[code]) || UNKNOWN_TEXT;
+export function verificationFailureText(code?: string, scene: VerificationScene = 'account'): string {
+  return (code && (SCENE_TEXT[scene][code] ?? ACCOUNT_TEXT[code])) || UNKNOWN_TEXT;
 }
 
 /** 带动作的整句：哪个动作的签名没通过验证，原因与做法 */
-export function verificationFailedMessage(action: string, code?: string): string {
-  return `${action}未通过验证：${verificationFailureText(code)}`;
+export function verificationFailedMessage(action: string, code?: string, scene: VerificationScene = 'account'): string {
+  return `${action}未通过验证：${verificationFailureText(code, scene)}`;
 }
