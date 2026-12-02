@@ -56,6 +56,7 @@ test('读不到项目的空态：整块只有「查看项目机会」一个操�
   const markup = markupOf();
   assert.equal(markup.match(/<button/g)?.length, 1, '只有一个按钮');
   assert.ok(!/<a[\s>]/.test(markup), '没有链接');
+  assert.ok(markup.includes('neu-btn-primary'), '这是页面上唯一的操作，用主按钮——与同页错误块里的「重新加载」同一规格');
 });
 
 test('读不到项目的空态：按钮能点，点一下就去项目机会', () => {
@@ -140,4 +141,7 @@ test('开标大厅页：读过了、确实没有项目才出空态；排在加�
   const lastHook = hall.indexOf('const myOtherRows = useMemo(');
   assert.ok(lastHook > 0, '定位到最后一个 hook（myOtherRows）；它改了名就同步改这里，别让下一句空转');
   assert.ok(hall.indexOf('if (projectMissing) {') > lastHook, '空态的早退排在最后两个 useMemo 之后');
+  // 错误态只在「首屏就失败、还没有项目数据」时出：开标中刷新失败要留着已读到的大厅数据，不能整页换成错误块。
+  // 空态排在它后面，所以它的条件也在这里守住
+  assert.ok(hall.includes('if (loadError && !project) {'), '加载失败的错误态带着「还没有项目数据」这一半条件');
 });
