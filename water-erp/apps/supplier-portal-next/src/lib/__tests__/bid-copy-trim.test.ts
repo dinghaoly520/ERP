@@ -66,11 +66,14 @@ test('提交前检查未通过：名单外的必填项算不可修复，照实�
 // ── 页面接线：读源码、按代码行断言 ──
 
 test('提交页·提交前检查：没通过出红条（取自纯函数、入参接线固定），通过出绿条；两条的说法与顺序按代码行断言', () => {
+  // 两头各带一个锚点：前面紧挨着检查表的收尾（</div>），后面紧挨着弹窗的收尾（</SpDialog>）——
+  // 红条绿条是弹窗里检查表下面的一块，整段挪到页面上别处就不算
   assert.ok(
     submit.includes(
-      '{!canConfirm'
+      '</div> {!canConfirm'
       + ' ? <BAlert type="error" className="mt-4" title={preflightFailTitle({ failedLabels: failedRequiredLabels, fixableLabels: PREFLIGHT_FIXABLE, hasOptionalFailed: preflightItems.some((i) => !i.ok && !i.required) })} />'
-      + ' : <BAlert type="success" className="mt-4" title="检查通过。确认后需输入 U盾 PIN，期间请勿关闭页面" /> }',
+      + ' : <BAlert type="success" className="mt-4" title="检查通过。确认后需输入 U盾 PIN，期间请勿关闭页面" /> }'
+      + ' </SpDialog>',
     ),
     '红条取自 preflightFailTitle（没通过的必填项、能修复的名单、有没有没通过的选填项都如实传入）；绿条去掉了「随后开始双层加密与盾签名」',
   );
