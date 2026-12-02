@@ -2820,8 +2820,9 @@ export class SupplierPortalService {
       // 已撤回的也不放行（2026-12-02 用户裁定）：撤回后改完直接重新投递，不回到草稿
       //（行回到草稿，名册上的「已撤回」就没了，那一版的快照还会被「删除草稿」连带删掉）
       if (existing.status === 'withdrawn') {
-        // 与已递交分开说：撤回过的人看到「请先撤回」会不知所措
-        throw new BadRequestException({ error: '标书已撤回，修改后请直接重新提交，无需另存草稿', code: 'WITHDRAWN_NOT_DRAFT' });
+        // 与已递交分开说：撤回过的人看到「请先撤回」会不知所措。
+        // 点过来的人刚试着存草稿——先说为什么不行，再说下一步；说法与提交页的提示条一致
+        throw new BadRequestException({ error: '标书已撤回，不能另存草稿；修改后请直接重新提交', code: 'WITHDRAWN_NOT_DRAFT' });
       }
       if (existing.status !== 'draft') {
         throw new BadRequestException({ error: '标书已递交，不可再保存草稿（如需修改请先撤回）', code: 'NOT_DRAFT' });

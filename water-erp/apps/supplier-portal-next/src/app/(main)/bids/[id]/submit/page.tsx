@@ -709,6 +709,12 @@ function BidSubmitInner() {
 
               <SpPageHero title={project.name} />
 
+              {/* 已撤回的标书不能另存草稿（2026-12-02 用户裁定）：进页面就说明下一步。
+                  已截止、不可投时不出——那时「直接重新提交」做不到，上方另有不可投标的提示 */}
+              {canSubmit && existingSubmission?.status === "withdrawn" && (
+                <BAlert type="info" className="mt-5" title={WITHDRAWN_BID_HINT} />
+              )}
+
               <div className="neu-card detail-card">
                 <div className="card-header">
                   <span className="card-title">标书信息</span>
@@ -872,11 +878,9 @@ function BidSubmitInner() {
                     {draft.lastSavedAt && dayjs(draft.lastSavedAt).isValid() && (
                       <span className="auto-save-hint">已自动保存 {dayjs(draft.lastSavedAt).format("HH:mm")}</span>
                     )}
-                    {/* 已撤回的标书不能另存草稿（2026-12-02 用户裁定）：按钮不放出来，原位置说明下一步怎么做 */}
-                    {showSaveDraft(existingSubmission?.status) ? (
+                    {/* 已撤回的标书不能另存草稿（2026-12-02 用户裁定）：按钮不放出来，说明见标题卡下方的提示条 */}
+                    {showSaveDraft(existingSubmission?.status) && (
                       <SpButton loading={saving} icon={FolderPlus} onClick={saveDraft}>保存草稿</SpButton>
-                    ) : (
-                      <span className="auto-save-hint withdrawn-hint">{WITHDRAWN_BID_HINT}</span>
                     )}
                     {existingSubmission?.status === "draft" && (
                       <SpButton danger loading={deleting} icon={Trash2} onClick={() => setDeleteDialogVisible(true)}>删除草稿</SpButton>

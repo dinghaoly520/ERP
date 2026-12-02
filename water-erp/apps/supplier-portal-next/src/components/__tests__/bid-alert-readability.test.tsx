@@ -55,7 +55,9 @@ test('提交页：提示条组件的根节点带可读修饰类，页面里的�
   // 修饰类只出现在组件根节点这一行：页面里没有绕开组件、手写类名的提示条
   assert.equal((submitSrc.match(/b-alert--readable/g) ?? []).length, 1, '修饰类只在组件根节点出现一次');
   assert.equal((submitSrc.match(/b-alert b-alert--/g) ?? []).length, 1, '只有组件根节点拼提示条的类名');
-  assert.equal((submitSrc.match(/<BAlert[\s>]/g) ?? []).length, 6, '提交页六处提示条都经组件渲染');
+  // 七处：顶部四条（不可投标、投标截止、恢复本地草稿、绑定证书）+ 标题卡下方一条（已撤回的说明，
+  // 本地票 136a 加）+ 预检两条。数字跟着页面走：新增提示条时在这里加一
+  assert.equal((submitSrc.match(/<BAlert[\s>]/g) ?? []).length, 7, '提交页七处提示条都经组件渲染');
 });
 
 test('详情页：提示条组件的根节点带可读修饰类，页面里的提示条都经它渲染', () => {

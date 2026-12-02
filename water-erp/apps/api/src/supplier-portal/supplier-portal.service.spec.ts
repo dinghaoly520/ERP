@@ -844,7 +844,7 @@ describe('SupplierPortalService', () => {
       throw new Error('应当被拒绝，却保存成功了');
     };
 
-    it('已撤回 → 400 WITHDRAWN_NOT_DRAFT：提示按「已撤回」说、不再让人先撤回，也不写投递行', async () => {
+    it('已撤回 → 400 WITHDRAWN_NOT_DRAFT：说清不能另存草稿、改完直接重新提交，不再让人先撤回，也不写投递行', async () => {
       passGates();
       prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub1', status: 'withdrawn' });
 
@@ -853,7 +853,8 @@ describe('SupplierPortalService', () => {
       expect(caught).toBeInstanceOf(BadRequestException);
       const body = caught.getResponse() as any;
       expect(body.code).toBe('WITHDRAWN_NOT_DRAFT');
-      expect(body.error).toBe('标书已撤回，修改后请直接重新提交，无需另存草稿');
+      // 与提交页的提示条同一说法（「修改后请直接重新提交」）；点过来的人刚试着存草稿，先说为什么不行
+      expect(body.error).toBe('标书已撤回，不能另存草稿；修改后请直接重新提交');
       expect(prisma.supplierBidSubmission.update).not.toHaveBeenCalled();
       expect(prisma.supplierBidSubmission.create).not.toHaveBeenCalled();
     });
