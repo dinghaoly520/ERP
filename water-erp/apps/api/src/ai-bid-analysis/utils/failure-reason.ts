@@ -24,8 +24,11 @@ const REASON = {
 /**
  * 写进「失败原因」字段的中文说明。
  * 带 stage（如「读取招标文件」）时写成「〈阶段〉未完成：〈原因〉」，让人看得出卡在哪一步。
+ * fallback 只在轮不到兜底以外的归类时用到（英文技术串、空消息、不是异常的输入）：调用处可以换成贴切的说法——
+ * 不调模型的步骤（如收尾生成报告）不该说「AI 分析未完成」；不传就是 AI 分析的那句。模型服务的错误仍按类型归类，不受它影响。
  */
-export function failureReasonFor(error: unknown, stage?: string): string {
+export function failureReasonFor(error: unknown, stage?: string, fallback?: string): string {
+  const fallbackText = fallback ?? REASON.fallback;
   let reason: string;
   if (error instanceof ContextOverflowError) {
     reason = REASON.tooLarge;
@@ -55,7 +58,7 @@ export function failureReasonFor(error: unknown, stage?: string): string {
         reason = REASON.unavailable;
     }
   } else {
-    reason = userFacingReason(error, REASON.fallback);
+    reason = userFacingReason(error, fallbackText);
   }
   const clipped =
     reason.length > REASON_MAX_CHARS

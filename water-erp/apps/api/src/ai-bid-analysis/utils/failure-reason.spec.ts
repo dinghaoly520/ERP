@@ -80,3 +80,22 @@ describe('failureReasonFor', () => {
     expect(failureReasonFor(new LlmServiceError('x', 'truncated'))).toBe('AI 分析结果未能完整生成，请重新分析');
   });
 });
+
+// ── 2026-12-02：兜底文案可以按调用处换（收尾生成报告出错——那一步不调模型，「AI 分析未完成」说的是另一回事） ──
+describe('failureReasonFor — 兜底文案按调用处换', () => {
+  it('传了兜底文案：英文普通异常用它；带阶段时照旧写成「〈阶段〉未完成：〈原因〉」', () => {
+    const REPORT_FALLBACK = '系统出错，请重新分析；持续失败请联系系统维护人员';
+    expect(failureReasonFor(new Error('ECONNREFUSED'), undefined, REPORT_FALLBACK)).toBe(REPORT_FALLBACK);
+    expect(failureReasonFor(new Error('ECONNREFUSED'), '分析报告生成', REPORT_FALLBACK)).toBe(`分析报告生成未完成：${REPORT_FALLBACK}`);
+    expect(failureReasonFor(null, undefined, REPORT_FALLBACK)).toBe(REPORT_FALLBACK);
+  });
+
+  it('传了兜底文案也不改变其余归类：中文说明保留，模型服务的错误仍按类型归类', () => {
+    const REPORT_FALLBACK = '系统出错，请重新分析；持续失败请联系系统维护人员';
+    expect(failureReasonFor(new Error('报告数据不完整'), '分析报告生成', REPORT_FALLBACK)).toBe('分析报告生成未完成：报告数据不完整');
+    expect(failureReasonFor(new LlmServiceError('LLM 请求超时'), '分析报告生成', REPORT_FALLBACK)).toBe('分析报告生成未完成：AI 分析服务暂不可用，请稍后重试');
+    // 不传（或传空）时与原来一样
+    expect(failureReasonFor(new Error('EISDIR'))).toBe('AI 分析未完成，请重新分析；持续失败请联系系统维护人员');
+    expect(failureReasonFor(new Error('EISDIR'), undefined, undefined)).toBe('AI 分析未完成，请重新分析；持续失败请联系系统维护人员');
+  });
+});

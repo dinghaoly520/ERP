@@ -43,6 +43,8 @@ const KEY_INFO_USAGE_STAGE = 'keyInfoExtraction';
 const MATCH_USAGE_STAGE = 'requirementMatching';
 /** 标书正文超窗时的结论：确定的（不是某一步没跑完），所以不带阶段 */
 const BIDDER_TOO_LARGE_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+/** 收尾生成报告出错、又看不出具体原因时写进任务行的那一句（这一步不调模型，不用「AI 分析未完成」） */
+const REPORT_FAILURE_FALLBACK = '系统出错，请重新分析；持续失败请联系系统维护人员';
 
 /**
  * 把各阶段的用量快照并到投标行既有的 llmUsage 上，返回可直接写入的 JSON 值。
@@ -520,6 +522,7 @@ export class BidderProcessor extends WorkerHost {
     }
 
     // B6: 综合报告 + DOCX 导出 — 所有 bidder 终态后生成
+    let reportFailureReason: string | null = null;
     if (completed.length >= 2) {
       try {
         this.logger.log(`Task ${taskId}: generating comprehensive report`);
@@ -556,20 +559,25 @@ export class BidderProcessor extends WorkerHost {
           'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         });
         const sha256 = crypto.createHash('sha256').update(docxBuffer).digest('hex');
-        const fileAsset = await this.prisma.fileAsset.create({
-          data: {
-            key: docxKey,
-            originalName: buildStandardFileName({
-          code: task?.project.projectCode,
-          name: task?.project.name,
-          tag: task?.project.name ? undefined : taskId,
-          docType: '投标文件分析报告',
-        }),
-            mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            size: docxBuffer.length,
-            sha256,
-            category: 'ai_bid_report', // 2026-09-18：专用类目（原 general 无删除保护，回流包/归档引用该报告）
-          },
+        // 文件登记按「同一个键有则更新」。键按任务号写死，对象存储里也是原地覆盖——重新分析、单家重试之后
+        // 上一轮的登记还在，新建会撞键的唯一约束（2026-12-02 实录：重新分析后报告不再入库、任务照样显示「分析完成」，
+        // 登记上的大小和指纹还停在上一轮）。更新时名称、大小、指纹一并换成这一轮的。
+        const reportFile = {
+          originalName: buildStandardFileName({
+            code: task?.project.projectCode,
+            name: task?.project.name,
+            tag: task?.project.name ? undefined : taskId,
+            docType: '投标文件分析报告',
+          }),
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          size: docxBuffer.length,
+          sha256,
+          category: 'ai_bid_report', // 2026-09-18：专用类目（原 general 无删除保护，回流包/归档引用该报告）
+        };
+        const fileAsset = await this.prisma.fileAsset.upsert({
+          where: { key: docxKey },
+          create: { key: docxKey, ...reportFile },
+          update: reportFile,
         });
 
         // 合并 reportData + fraudIndicators + docxFileId → upsert AiBidReport
@@ -588,20 +596,28 @@ export class BidderProcessor extends WorkerHost {
         });
         this.logger.log(`Task ${taskId}: report + DOCX saved (fileId=${fileAsset.id})`);
       } catch (e) {
-        this.logger.warn(`Task ${taskId}: report generation failed: ${e}`);
+        // 报告没生成不能静默：原因写进任务行（评标管理进度卡带出），原始报错只进日志。
+        // 这一步不调模型，兜底文案换成贴切的说法（「AI 分析未完成」说的是另一回事——各家的分析结果都在）
+        reportFailureReason = failureReasonFor(e, '分析报告生成', REPORT_FAILURE_FALLBACK);
+        this.logger.error(`Task ${taskId}: report generation failed: ${e instanceof Error ? e.stack : e}`);
       }
     }
 
-    // 更新 task 终态
+    // 更新 task 终态。有失败家、或报告没生成，都是带着错结束；原因列只放报告的原因（失败家的原因在各家行上），
+    // 报告生成了就清掉——单家重试途中任务行还带着上一次的原因
     const hasFailed = failed.length > 0;
+    const finalStatus = hasFailed || reportFailureReason ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED';
     await this.prisma.aiBidAnalysisTask.update({
       where: { id: taskId },
       data: {
-        status: hasFailed ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED',
+        status: finalStatus,
         completedAt: new Date(),
+        failureReason: reportFailureReason,
       },
     });
-    this.logger.log(`Task ${taskId}: ${hasFailed ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED'} (${completed.length} ok, ${failed.length} failed)`);
+    this.logger.log(
+      `Task ${taskId}: ${finalStatus} (${completed.length} ok, ${failed.length} failed${reportFailureReason ? ', report not generated' : ''})`,
+    );
   }
 
   /**
