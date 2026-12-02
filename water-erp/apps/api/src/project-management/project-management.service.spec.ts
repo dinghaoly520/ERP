@@ -527,7 +527,11 @@ describe('ProjectManagementService', () => {
       documentParser as never,
       storage as never,
       archiveScope as never, // archiveScope（DA/T103 归档范围闸门，测试可覆写缺失清单）
-      { onTerminalAttachmentUploaded: async () => undefined } as never, // archiveFlow
+      {
+        onTerminalAttachmentUploaded: async () => undefined,
+        onTerminalAttachmentRemoved: async () => undefined,
+        resolveArchiveTodo: async () => undefined,
+      } as never, // archiveFlow
       stageCompliance as never, // 合规审查要点（2026-10-13 并入步骤分析，默认空要点走两段式）
       {} as never, // notificationService（2026-09-21 对方项目终止特性新增依赖）
       { assertScoreStandardComplete: jest.fn().mockResolvedValue(undefined) } as never, // scoreStandardValidator（2026-09-24 评分标准闸）

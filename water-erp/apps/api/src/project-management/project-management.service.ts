@@ -7033,6 +7033,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
       await tx.projectManagementItem.delete({ where: { id: projectId } });
     });
 
+    // 归档待办连带消解（2026-12-02）：定标/合同附件曾触发 ARCHIVE_READY 的项目被移除后，
+    // 待办唯一消解出口（归档导出）不复存在——不消解即成指向已删项目的僵尸待办
+    // （2026-11-30 实录：历史导入重放定标附件触发通知，导入件随后终止+移除，6 条待办永挂）
+    void this.archiveFlow.resolveArchiveTodo(projectId);
+
     // 磁盘文件 best-effort（事务已提交；失败仅留孤儿文件，与 deleteAttachment 容错口径一致）
     for (const att of attachments) {
       try {
@@ -7093,6 +7098,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
         // 删除的是采购文件主文件——/tmp 文本缓存一并失效（防止提取继续读已删内容）
         if (stage.stageKey === 'TENDER_DOCUMENT' && isTenderMainFile(attachment.fileName)) {
           await this.invalidateTenderTextCache(projectId);
+        }
+        // 终结节点附件被删 → 复核归档待办（与上传侧 onTerminalAttachmentUploaded 对称；
+        // 误传的定标/合同附件删掉后，触发过的「项目流程终结，待归档」随之消解）
+        if (stage.stageKey === 'AWARD_DECISION' || stage.stageKey === 'CONTRACT') {
+          void this.archiveFlow.onTerminalAttachmentRemoved(projectId);
         }
         const round = stage.round ?? 1;
         const cacheKey = pmStageAnalysisCacheKey(projectId, stage.stageKey, round);
