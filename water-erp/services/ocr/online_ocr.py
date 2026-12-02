@@ -643,10 +643,12 @@ def _strip_image_stream_metadata(sub) -> int:
 
     逐个对象号扫到底：页面直接引用的、Form XObject 里嵌的图片都是文档里独立的 /Subtype /Image 流对象，一样扫得到。
     先判是不是流、再读键——子 PDF 里有「号在、对象不在」的空号（源文档里指向空对象的引用，insert_pdf 原样搬过来），
-    它不是流，读它的键会抛错，跳过。过了这道闸：认得出是图片的流，/Filter 读不出来就抛错（_UPLOAD_IMAGE_UNREADABLE），
-    /DecodeParms 读键出的异常原样上抛——子 PDF 是刚建出来的，流对象读不出键不该发生，发生了就不上传。不是图片的流
-    /Filter 读不出来：不深究、跳过——它是不是按图片编码存的无从知道，要拦就得拦所有 /Filter 读不出的流（内容流、
-    字体流都在内）。
+    它不是流，读它的键会抛错，跳过。过了这道闸：认得出是图片的流，/Filter 读不出来就抛错（_UPLOAD_IMAGE_UNREADABLE）
+    ——「读不出」包括读键读不出名字或数组，也包括源码里带着间接引用记号（[N 0 R]、[N 0 R /DCTDecode]：数组元素
+    写成间接引用的提不出各道的名字，无从知道是不是按图片编码存，12-02 R-34），/DecodeParms 读键出的异常原样上抛
+    ——子 PDF 是刚建出来的，流对象读不出键不该发生，发生了就不上传。不是图片的流 /Filter 读不出来（间接引用记号
+    也在内）：不深究、跳过——它是不是按图片编码存的无从知道，要拦就得拦所有 /Filter 读不出的流（内容流、字体流
+    都在内）。
 
     只处理 /Filter 里图片编码（DCTDecode / JPXDecode，缩写也认）是最后一道的 /Subtype /Image 流；别的图片（Flate、
     CCITT、JBIG2 的原始数据）流里没有附属信息，不动。图片编码之前允许没有包装层、或只有一道 Flate：别的包装层
@@ -678,6 +680,12 @@ def _strip_image_stream_metadata(sub) -> int:
         is_image = subtype == "/Image"
         try:
             filter_kind, filter_source = _image_filter(sub, xref)
+            if _INDIRECT_REF_RE.search(filter_source):
+                # 数组的元素写成间接引用（[N 0 R] 全间接、[N 0 R /DCTDecode] 混合）：提不出各道的名字、或提出来
+                # 的对不上真实的道数——是不是按图片编码存无从知道，按读不出抛错（12-02 R-34；全间接会被当作
+                # 不是 JPEG 放行、JPEG 连附属段原样外发，混合靠剥离函数对非 SOI 字节抛错碰巧兜住）。正则沿用
+                # _indirect_refs 扫对象引用的那个。放在 try 里：不是图片的流照下面「/Filter 读不出来」的口径跳过
+                raise ValueError(f"{_UPLOAD_IMAGE_UNREADABLE}（对象号 {xref}，/Filter {filter_source}）")
         except ValueError:
             if is_image:
                 raise

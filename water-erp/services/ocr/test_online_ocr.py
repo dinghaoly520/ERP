@@ -4385,6 +4385,56 @@ class UploadImageStreamTest(unittest.TestCase):
         self.assertEqual(image_stream_hits(upload, IMAGE_LEAKS), [], "同一份文档里的图片照常处理")
         self.assertEqual(image_pixels(upload), image_pixels(image_with(tagged_jpeg(), "/DCTDecode")), "图片像素不变")
 
+    def test_a_filter_array_whose_elements_are_indirect_references_raises(self):
+        # /Filter 写成「元素是间接引用的数组」（[N 0 R]，所指 /DCTDecode）：源码里提不出任何编码名，会被当作
+        # 「不是 JPEG、JPEG 2000」放行——这条 JPEG 连同附属段原样进上传件。它是不是按图片编码存的无从知道，
+        # 按「读不出就抛、宁落本机」抛错——与「按图片编码存却认不出是图片」那道闸（下面那条用例）互为镜像
+        doc = self.open(image_with(tagged_jpeg(), "/DCTDecode"))
+        try:
+            xref = self.the_image(doc, 0)
+            holder = doc.get_new_xref()
+            doc.update_object(holder, "/DCTDecode")  # 一个裸名字对象，挂在引用上
+            doc.xref_set_key(xref, "Filter", f"[{holder} 0 R]")
+            source = doc.tobytes()
+            kind, value = doc.xref_get_key(xref, "Filter")
+            self.assertEqual(kind, "array")
+            self.assertRegex(value, r"\d+\s+\d+\s+R", "布置自证：数组的元素是间接引用")
+            self.assertEqual(re.findall(r"/([^\s/\[\]()<>]+)", value), [], "布置自证：源码里提不出任何编码名——这就是被放行的原因")
+            self.assertEqual(sorted(image_stream_hits(source, IMAGE_LEAKS)), sorted(IMAGE_LEAKS), "布置自证：六个哨兵都在这条流里")
+            with quiet_mupdf(), self.assertRaises(ValueError) as raised:
+                self.build_from(doc, (0, 0))
+            self.assertIn(online_ocr._UPLOAD_IMAGE_UNREADABLE, str(raised.exception))
+            self.assertRegex(str(raised.exception), r"（对象号 \d+，/Filter .*）$", "消息带对象号与 /Filter 源码")
+            self.assertRegex(str(raised.exception), r"\d+\s+\d+\s+R", "消息里看得到那个引用")
+        finally:
+            doc.close()
+
+    def test_a_filter_array_with_an_indirect_reference_beside_a_name_raises(self):
+        # 混合形态（[N 0 R /DCTDecode]，所指 /FlateDecode）：看得见一道 DCT，看不见的那道过滤必然改过字节——
+        # 现状把它当「没有包装层的 DCTDecode」，靠剥离函数对非 SOI 字节抛错碰巧兜住，不是设计保证。照上面一样
+        # 检出间接引用记号就抛错
+        doc = self.open(image_with(tagged_jpeg(), "/DCTDecode"))
+        try:
+            xref = self.the_image(doc, 0)
+            doc.update_stream(xref, zlib.compress(tagged_jpeg()), compress=False)  # 字节真的过了那道看不见的 Flate
+            holder = doc.get_new_xref()
+            doc.update_object(holder, "/FlateDecode")
+            doc.xref_set_key(xref, "Filter", f"[{holder} 0 R /DCTDecode]")
+            source = doc.tobytes()
+            kind, value = doc.xref_get_key(xref, "Filter")
+            self.assertEqual(kind, "array")
+            self.assertRegex(value, r"\d+\s+\d+\s+R", "布置自证：数组的元素里有一个间接引用")
+            self.assertEqual(re.findall(r"/([^\s/\[\]()<>]+)", value), ["DCTDecode"], "布置自证：看得见一道、看不见一道")
+            self.assertEqual(sorted(name for name, needle in IMAGE_LEAKS.items() if needle in zlib.decompress(image_streams(source)[0])),
+                             sorted(IMAGE_LEAKS), "布置自证：解开那道 Flate，六个哨兵都在")
+            with quiet_mupdf(), self.assertRaises(ValueError) as raised:
+                self.build_from(doc, (0, 0))
+            self.assertIn(online_ocr._UPLOAD_IMAGE_UNREADABLE, str(raised.exception))
+            self.assertRegex(str(raised.exception), r"（对象号 \d+，/Filter .*）$", "消息带对象号与 /Filter 源码")
+            self.assertRegex(str(raised.exception), r"\d+\s+\d+\s+R", "消息里看得到那个引用")
+        finally:
+            doc.close()
+
     def test_a_jpeg_coded_stream_that_is_not_recognised_as_an_image_raises(self):
         # 一条流是 JPEG 编码，却认不出是图片：/Subtype 写成间接引用、所指的对象号登记了却从未定义（搬进子 PDF 之后这个键
         # 还在、读不出来；存盘再读就没了）；或者根本没有 /Subtype。两种情形 MuPDF 都不把它当图片，字节原样搬进子 PDF——
