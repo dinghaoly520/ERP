@@ -19,6 +19,13 @@ import {
   WidthType,
 } from 'docx';
 import type { AiBidReport } from '@prisma/client';
+import {
+  RANKING_COLUMNS,
+  RANKING_WIDTHS,
+  passTag,
+  priceBasisLine,
+  starredParagraphs,
+} from '../utils/report-copy';
 
 @Injectable()
 export class DocxGeneratorService {
@@ -126,26 +133,13 @@ export class DocxGeneratorService {
             heading: HeadingLevel.HEADING_2,
           }),
         );
-        // ★号实质性条款响应核查（方案1收尾）
-        if (bidder.starredResponse) {
-          const sr = bidder.starredResponse as { allMet?: boolean; unmet?: string[] };
-          if (sr.allMet) {
-            children.push(new Paragraph({ text: '★ 实质性条款：全部响应满足' }));
-          } else if (sr.unmet && sr.unmet.length > 0) {
-            children.push(
-              new Paragraph({
-                children: [
-                  new TextRun({
-                    text: `★ 实质性条款未完全响应（${sr.unmet.length} 项未满足）：`,
-                    bold: true,
-                  }),
-                ],
-              }),
-            );
-            for (const u of sr.unmet) {
-              children.push(new Paragraph({ text: `  ✗ ${u}` }));
-            }
-          }
+        // ★号实质性条款响应核查（方案1收尾；2026-12-02 起分「未满足」「需人工核对」两份清单，文字在 utils/report-copy）
+        for (const paragraph of starredParagraphs(bidder.starredResponse)) {
+          children.push(
+            paragraph.bold
+              ? new Paragraph({ children: [new TextRun({ text: paragraph.text, bold: true })] })
+              : new Paragraph({ text: paragraph.text }),
+          );
         }
         for (const group of bidder.categoryGroups ?? []) {
           children.push(
@@ -159,18 +153,22 @@ export class DocxGeneratorService {
             }),
           );
           for (const item of group.items ?? []) {
-            const passTag =
-              item.pass === true ? '【通过】' : item.pass === false ? '【不通过】' : '';
+            const tag = passTag(item.pass);
             children.push(
               new Paragraph({
                 children: [
                   new TextRun({
-                    text: `${passTag}${item.name}：${item.score ?? 0}/${item.maxScore ?? 0}`,
+                    text: `${tag}${item.name}：${item.score ?? 0}/${item.maxScore ?? 0}`,
                     bold: true,
                   }),
                 ],
               }),
             );
+            // 价格项的计算依据（按什么办法、谁算的、有效报价几家）排在「理由」前面；理由是模型写的，不动
+            const basisLine = priceBasisLine(item);
+            if (basisLine) {
+              children.push(new Paragraph({ text: `  ${basisLine}` }));
+            }
             if (item.reason) {
               children.push(
                 new Paragraph({
@@ -533,11 +531,9 @@ export class DocxGeneratorService {
   }
 
   private createRankingTable(ranking: any[]): Table {
+    // 末列「资格」：资格审查不通过的排在最后，表里要看得出原因（2026-12-02）
     const rows = [
-      this.createTableRow(
-        ['排名', '投标单位', '总分', '技术分', '商务分', '报价分'],
-        true,
-      ),
+      this.createTableRow([...RANKING_COLUMNS], true),
       ...ranking.map((r) =>
         this.createTableRow([
           this.formatValue(r.rank),
@@ -546,11 +542,12 @@ export class DocxGeneratorService {
           this.formatScore(r.technicalScore, 1),
           this.formatScore(r.commercialScore, 1),
           this.formatScore(r.priceScore, 1),
+          this.formatValue(r.qualificationStatus),
         ]),
       ),
     ];
 
-    return this.createTable(rows, [9, 31, 15, 15, 15, 15]);
+    return this.createTable(rows, [...RANKING_WIDTHS]);
   }
 
   private createKeyInfoTable(keyInfo: any[]): Table {
