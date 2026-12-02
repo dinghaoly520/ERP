@@ -7,6 +7,7 @@ import { LlmHttpError, LlmUsage } from '../../local-ai/llm.service';
 import { CHINESE_TOKEN_DENSITY, MAX_INPUT_TOKENS, estimateInputTokens } from '../utils/token-budget';
 import { processFile } from '../utils/file-processor';
 import { BidderProcessor } from './bidder.processor';
+import { priceItemText } from '@water-erp/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OcrService } from '../../local-ai/ocr.service';
 import { BidderExtractorService } from '../services/bidder-extractor.service';
@@ -320,6 +321,43 @@ describe('BidderProcessor — matcher 集成 requirementResponses', () => {
     await processor.process(job());
     expect(finalSave().status).toBe('COMPLETED');
     expect(genericItemScorer.score.mock.calls[0][6]).toMatchObject({ priceScores: {} });
+  });
+
+  it('报价一致性冲突的价格项：置 0 的同时去掉模型写的证据与报价分析（冲突时模型没读到报价，写的是凭空的数）', async () => {
+    // 独立评审 2026-12-02：冲突时评分器照常让模型写了一层价格分析，此前覆盖只改分数与理由、那一层原样留着；
+    // 这类项没有计算依据，出字规则认不出「配了公式」，模型文字就照常显示
+    genericItemScorer.score.mockResolvedValueOnce({
+      scoreItems: [
+        {
+          scoreItemId: 'sp', category: 'PRICE', name: '价格评分', score: 12, maxScore: 100,
+          reason: '模型写的价格分析',
+          evidence: '策略：合理报价（置信度 0.72）；偏离 -0.71%；基准价 153.99',
+          confidence: 0.72,
+          priceAnalysis: { analysis: '模型写的价格分析', deviation: '-0.71%', strategyAssessment: { type: '合理报价', confidence: 0.72 } },
+        },
+        { scoreItemId: 'st', category: 'TECHNICAL', name: '技术方案', score: 8, maxScore: 10, reason: '方案完整', evidence: '第3章', confidence: 0.8 },
+      ],
+      categoryTotals: { PRICE: { score: 12, max: 100 }, TECHNICAL: { score: 8, max: 10 } },
+      starredResponse: { allMet: true, unmet: [] },
+      totalScore: 20,
+      overallComment: 'ok',
+    } as any);
+    concordanceVerifier.verify.mockReturnValueOnce({ overallStatus: 'conflict', conflictCount: 1, warningCount: 0, checks: [{ field: 'price', status: 'conflict' }] });
+    withTask(null);
+    await processor.process(job());
+
+    const saved = finalSave();
+    const price = saved.scoreItems.find((i: any) => i.category === 'PRICE');
+    expect(price).toMatchObject({ score: 0, reason: '报价一致性冲突，该项 0 分', confidence: 1, evidence: '' });
+    expect(price.priceAnalysis).toBeUndefined();
+    expect(saved.scoreItems.find((i: any) => i.category === 'TECHNICAL')).toMatchObject({ score: 8, reason: '方案完整', evidence: '第3章' });
+    expect(saved.categoryTotals.PRICE).toEqual({ score: 0, max: 100 });
+    // 落库的形状交给出字规则：只剩理由一行，任何口径下都没有模型文字
+    expect(priceItemText(price)).toMatchObject({
+      reason: { kind: 'reason', text: '报价一致性冲突，该项 0 分' },
+      evidence: null,
+      showModelAnalysis: false,
+    });
   });
 
   it('审查项判不通过 → 资格状态「不通过」、风险高、附注写明，审查项落库为不通过', async () => {

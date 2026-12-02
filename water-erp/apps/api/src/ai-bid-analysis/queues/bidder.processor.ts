@@ -334,11 +334,13 @@ export class BidderProcessor extends WorkerHost {
         { priceScores, requirementEvidence },
       );
 
-      // 报价冲突：覆盖 PRICE 项为 0（方案 7.3）
+      // 报价冲突：覆盖 PRICE 项为 0（方案 7.3）。这一项由程序定——冲突时模型没读到报价，
+      // 它写的那一层证据与报价分析一并去掉（与「未计价格分」同款；留着的话出字规则认不出这是程序结论，
+      // 没有计算依据也就判不了「配了公式」，模型文字会照常显示——独立评审 2026-12-02）
       if (priceConflict) {
         scoreResult.scoreItems = scoreResult.scoreItems.map((si) =>
           si.category === 'PRICE'
-            ? { ...si, score: 0, reason: '报价一致性冲突，该项 0 分', confidence: 1 }
+            ? { ...si, score: 0, reason: '报价一致性冲突，该项 0 分', evidence: '', confidence: 1, priceAnalysis: undefined }
             : si,
         );
         scoreResult.categoryTotals.PRICE = { score: 0, max: scoreResult.categoryTotals.PRICE?.max ?? 0 };
