@@ -1407,7 +1407,7 @@ export default function ProcurementsPage() {
         )}
 
         {dialog}
-        <SasacExtractModal open={extractOpen} onClose={() => setExtractOpen(false)} companyId={companyId} />
+        <SasacExtractModal open={extractOpen} onClose={() => setExtractOpen(false)} />
         {importOpen && (
           <HistoryImportWizard open onClose={() => setImportOpen(false)} onImported={() => void loadData()} />
         )}

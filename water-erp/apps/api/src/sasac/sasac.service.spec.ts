@@ -22,6 +22,12 @@ const completeProject = {
   centralized: '是', salePeriodOk: '是', salePeriodNote: '无', publicityPeriodOk: '是', publicityPeriodNote: '无',
   wonSupplierName: '某公司', wonSupplierCode: '915100000000000001', stage: '合同',
 };
+/** 水利厅基础信息表的完备行（check 用例口径：0 未完备）——自动发布两口径用例用 */
+const completeShuiliProject = {
+  groupName: '集团', groupCode: '91510000MA68PD9A66', name: '项目', projectCode: 'X', purchaserName: '单位', purchaserCode: 'U',
+  contact: '张三', purchaserPhone: '1', budgetAmount: 1, category: '货物', method: '询比采购', publishForm: '公开',
+  isExternal: '是', centralized: '否', dataDate: '2026-12-31',
+};
 const none = { suppliers: [], orgTree: [] };
 // 不带 name：JWT 载荷只有 { sub, username, role }——显示名必须来自按 sub 的库查询，不能靠 user.name 兜底
 const ADMIN = { sub: 'u1', username: 'admin' };
@@ -225,16 +231,19 @@ describe('SasacService 发布', () => {
     expect(await service.publish({ ...input, confirmIncomplete: true, skipUnchanged: true }, ADMIN)).toMatchObject({ version: 8, skipped: false });
   });
 
-  it('autoPublish：库内无项目与供应商 → null 不发；内容与最新版相同 → skipped 不发新版', async () => {
+  it('autoPublish：库内无项目与供应商 → 两口径皆 null 不发；内容与最新版相同 → skipped；水利厅三张表皆空 → 该口径 null', async () => {
     const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+    shuili.extract.mockResolvedValue({ shuiliProjects: [], shuiliProcess: [], shuiliSuppliers: [] });
     procurements.sasacExtract.mockResolvedValue({ projects: [], suppliers: [], orgTree: [] });
-    expect(await service.autoPublish('SCHEDULED')).toBeNull();
+    expect(await service.autoPublish('SCHEDULED')).toEqual({ SASAC: null, SHUILI: null });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('库内无项目与供应商'));
+    expect(shuili.extract).not.toHaveBeenCalled(); // 空库两口径都不发，不进水利厅重组
 
     procurements.sasacExtract.mockResolvedValue({ projects: [{ id: 'pmi-1', ...completeProject }], suppliers: [] });
     const hash = (service as any).prepare({ projects: [{ id: 'pmi-1', ...completeProject }], suppliers: [] }).contentHash;
     prisma.sasacPublishedSnapshot.findFirst.mockResolvedValue({ version: 4, contentHash: hash });
-    expect(await service.autoPublish('ARCHIVE', '项目归档：钻机采购')).toEqual({ version: 4, incompleteCount: 0, skipped: true });
+    expect(await service.autoPublish('ARCHIVE', '项目归档：钻机采购')).toEqual({ SASAC: { version: 4, incompleteCount: 0, skipped: true }, SHUILI: null });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('三张表皆空'));
     expect(prisma.sasacPublishedSnapshot.create).not.toHaveBeenCalled();
   });
 
@@ -247,42 +256,68 @@ describe('SasacService 发布', () => {
     await new Promise((r) => setImmediate(r));
     expect(procurements.sasacExtract).toHaveBeenCalledTimes(1);
     release();
-    expect(await Promise.all([p1, p2])).toEqual([null, null]);
+    const none = { SASAC: null, SHUILI: null };
+    expect(await Promise.all([p1, p2])).toEqual([none, none]);
     expect(procurements.sasacExtract).toHaveBeenCalledTimes(2);
   });
 
-  it('autoPublish：全量提取（已含补录值）→ 未完备也发布，trigger 与来源落库，操作人为系统', async () => {
+  it('autoPublish：全量提取只跑一次（已含补录值）→ 两口径各发一版，trigger/来源落库、操作人为系统、版本序列各自独立', async () => {
     procurements.sasacExtract.mockResolvedValue({ projects: [{ id: 'pmi-1', ...completeProject }], suppliers: [], orgTree: [] });
+    shuili.extract.mockResolvedValue({ shuiliProjects: [{ id: 'a', ...completeShuiliProject }], shuiliProcess: [], shuiliSuppliers: [] });
+    shuili.settings.mockResolvedValue({ groupName: '集团', groupCode: '91510000MA68PD9A66', yesNoMode: 'YN' });
     prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: 1 } });
     prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's10', ...data, publishedAt: new Date('2026-12-01T02:00:00Z') }));
     prisma.user.findUnique.mockResolvedValue(null);
     const r = await service.autoPublish('ARCHIVE', '项目归档：钻机采购');
-    expect(procurements.sasacExtract).toHaveBeenCalledWith({});
-    expect(r).toMatchObject({ version: 2, skipped: false });
-    expect(prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data).toMatchObject({ trigger: 'ARCHIVE', publishedByName: '系统' });
+    expect(procurements.sasacExtract).toHaveBeenCalledTimes(1);
+    expect(shuili.extract).toHaveBeenCalledWith({ projects: [{ id: 'pmi-1', ...completeProject }], suppliers: [], orgTree: [] });
+    expect(r).toEqual({ SASAC: { version: 2, incompleteCount: 0, skipped: false }, SHUILI: { version: 2, incompleteCount: 0, skipped: false } });
+    const [sasacRow, shuiliRow] = prisma.sasacPublishedSnapshot.create.mock.calls.map((c) => c[0].data);
+    expect(sasacRow).toMatchObject({ profile: 'SASAC', trigger: 'ARCHIVE', publishedByName: '系统' });
+    expect(shuiliRow).toMatchObject({ profile: 'SHUILI', trigger: 'ARCHIVE', triggerDetail: '项目归档：钻机采购', publishedByName: '系统' });
     expect(notification.sendToRole).not.toHaveBeenCalled();
   });
 
-  it('autoPublish：失败不抛——error 日志 + 通知 admin；scheduledPublish 走 SCHEDULED', async () => {
+  it('autoPublish：失败不抛——提取失败两口径合并一条通知；单口径落库失败不拖累另一口径；scheduledPublish 走 SCHEDULED', async () => {
     const error = jest.spyOn((service as any).logger, 'error').mockImplementation(() => undefined);
+    shuili.extract.mockResolvedValue({ shuiliProjects: [], shuiliProcess: [], shuiliSuppliers: [] });
     procurements.sasacExtract.mockRejectedValue(new Error('db down'));
-    expect(await service.autoPublish('SCHEDULED')).toBeNull();
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('国资监管自动发布失败 (trigger=SCHEDULED)'));
+    expect(await service.autoPublish('SCHEDULED')).toEqual({ SASAC: null, SHUILI: null });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('国资监管自动发布失败（国资委、水利厅）(trigger=SCHEDULED)'));
     // 原始报错只进日志；通知里的原因走 userFacingReason——英文技术串不进通知，回兜底文案
     expect(error.mock.calls[0][0]).toContain('db down');
+    expect(notification.sendToRole).toHaveBeenCalledTimes(1);
     expect(notification.sendToRole).toHaveBeenCalledWith('admin', expect.objectContaining({ type: 'SASAC_AUTO_PUBLISH_FAILED', link: '/procurements' }));
-    expect(notification.sendToRole.mock.calls[0][1].content).toBe('每日定时自动发布未成功：原因未知');
+    expect(notification.sendToRole.mock.calls[0][1].content).toBe('每日定时自动发布未成功（国资委、水利厅）：原因未知');
     // 中文报错保留原文
     (notification.sendToRole as jest.Mock).mockClear();
     procurements.sasacExtract.mockRejectedValue(new Error('数据库连接失败'));
-    expect(await service.autoPublish('SCHEDULED')).toBeNull();
-    expect(notification.sendToRole.mock.calls[0][1].content).toBe('每日定时自动发布未成功：数据库连接失败');
+    expect(await service.autoPublish('SCHEDULED')).toEqual({ SASAC: null, SHUILI: null });
+    expect(notification.sendToRole.mock.calls[0][1].content).toBe('每日定时自动发布未成功（国资委、水利厅）：数据库连接失败');
 
+    // 国资委落库失败（唯一冲突重试后仍失败）→ 只通知国资委；水利厅照发
+    (notification.sendToRole as jest.Mock).mockClear();
     procurements.sasacExtract.mockResolvedValue({ projects: [{ id: 'pmi-1', ...completeProject }], suppliers: [], orgTree: [] });
+    shuili.extract.mockResolvedValue({ shuiliProjects: [{ id: 'a', ...completeShuiliProject }], shuiliProcess: [], shuiliSuppliers: [] });
+    shuili.settings.mockResolvedValue({ groupName: '集团', groupCode: '91510000MA68PD9A66', yesNoMode: 'YN' });
     prisma.sasacPublishedSnapshot.aggregate.mockResolvedValue({ _max: { version: null } });
-    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's11', ...data, publishedAt: new Date() }));
+    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => {
+      if (data.profile === 'SASAC') throw Object.assign(new Error('写入失败'), { code: 'P2002' });
+      return { id: 's11', ...data, publishedAt: new Date() };
+    });
+    prisma.user.findUnique.mockResolvedValue(null);
+    expect(await service.autoPublish('ARCHIVE', '项目归档：钻机采购')).toEqual({ SASAC: null, SHUILI: { version: 1, incompleteCount: 0, skipped: false } });
+    expect(notification.sendToRole).toHaveBeenCalledTimes(1);
+    expect(notification.sendToRole.mock.calls[0][1]).toMatchObject({ title: '国资监管自动发布失败（国资委）', content: '项目归档后自动发布未成功（国资委）：写入失败（项目归档：钻机采购）' });
+    // 国资委 P2002 重试一次共 2 次 + 水利厅 1 次
+    expect(prisma.sasacPublishedSnapshot.create).toHaveBeenCalledTimes(3);
+
+    (notification.sendToRole as jest.Mock).mockClear();
+    prisma.sasacPublishedSnapshot.create.mockClear();
+    prisma.sasacPublishedSnapshot.create.mockImplementation(async ({ data }: any) => ({ id: 's12', ...data, publishedAt: new Date() }));
+    shuili.extract.mockResolvedValue({ shuiliProjects: [], shuiliProcess: [], shuiliSuppliers: [] });
     expect(await service.scheduledPublish()).toBeUndefined();
-    expect(prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data).toMatchObject({ trigger: 'SCHEDULED' });
+    expect(prisma.sasacPublishedSnapshot.create.mock.calls[0][0].data).toMatchObject({ profile: 'SASAC', trigger: 'SCHEDULED' });
   });
 
   it('publish：显示名查不到（null）或查询失败 → 回退用户名，发布不中断', async () => {
@@ -378,6 +413,9 @@ describe('SasacService 发布', () => {
     delete process.env.SASAC_OPEN_BASE_URL;
     expect(service.config()).toEqual({ baseUrl: '/api/sasac/open/v1', shuiliBaseUrl: '/api/sasac/open/shuili/v1' });
     process.env.SASAC_OPEN_BASE_URL = 'https://ssyc.scsfjt.com/api/sasac/open/v1';
+    expect(service.config()).toEqual({ baseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/v1', shuiliBaseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/shuili/v1' });
+    // 水利厅地址不另设变量：由国资委基址推出；末尾多写斜杠/空白不算配错
+    process.env.SASAC_OPEN_BASE_URL = ' https://ssyc.scsfjt.com/api/sasac/open/v1/ ';
     expect(service.config()).toEqual({ baseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/v1', shuiliBaseUrl: 'https://ssyc.scsfjt.com/api/sasac/open/shuili/v1' });
     delete process.env.SASAC_OPEN_BASE_URL;
   });

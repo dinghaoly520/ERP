@@ -232,7 +232,7 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
 拉取模式不变（对方随时来取）；「推送」在本节指自动发布新版本。
 
 - **补录值持久化**：提取弹窗里改写的单元格按行保存到 `sasac_row_overrides`（`table` ∈ projects/suppliers、`rowKey`=提取行 id、`values`={字段: 值}），`PUT /api/sasac/overrides/:table/:rowKey`（admin）按行合并；空串/null = 撤销该格补录（回到系统值），整行无剩余补录即删行；只接受表内列的字符串/数值（trim）。`ProcurementsService.sasacExtract` 提取时经 `applyRowOverrides` 合并——手动发布、归档自动发布、每日定时发布同源。前端改写即存（同一行 600ms 合并一次；关闭弹窗时冲刷未落盘改动；失败 toast），底栏「已补录 N 条」。
-- **自动发布**：`SasacService.autoPublish(trigger, detail)` = 全量提取（已含补录值）→ 发布全部公司范围新版本，`confirmIncomplete=true`（未完备照常发布，裁定 A），操作人 `系统`，版本落 `trigger`（ARCHIVE / SCHEDULED）与 `triggerDetail`（归档项目名）。永不抛出：失败 `error` 日志 + 站内通知全体 admin（`SASAC_AUTO_PUBLISH_FAILED`，链接 `/procurements`）；成功不打扰。
+- **自动发布**：`SasacService.autoPublish(trigger, detail)` = 全量提取（已含补录值）→ 发布全部公司范围新版本，`confirmIncomplete=true`（未完备照常发布，裁定 A），操作人 `系统`，版本落 `trigger`（ARCHIVE / SCHEDULED）与 `triggerDetail`（归档项目名）。永不抛出：失败 `error` 日志 + 站内通知全体 admin（`SASAC_AUTO_PUBLISH_FAILED`，链接 `/procurements`）；成功不打扰。**2026-12-02 起两口径一致**（§15）：一次触发全量提取只跑一次，国资委、水利厅顺序各发一版，返回 `Record<SasacProfile, 结果 | null>`。
   - 归档触发：`ProjectManagementService.completeProject` 归档事务提交后 fire-and-forget 调用（`@Optional()` 注入 `SasacService`，不阻塞归档响应）。
   - 定时兜底：`@Cron('0 2 * * *', { timeZone: 'Asia/Shanghai' })` 每日 02:00。
 - **快照补充列**：`trigger`（默认 MANUAL）、`triggerDetail`；迁移 `20261201100000_sasac_overrides_auto_publish`。
@@ -264,5 +264,13 @@ C=字符数上限；N=有限数且 ≥ 0；D=`yyyy-MM-dd`。
 ### 14.2 接口与数据
 
 - `GET /api/sasac/extract?profile=SASAC|SHUILI&companyId=`（admin；取代 `/procurements/sasac-extract`）；`POST /sasac/publish/check`、`POST /sasac/publish` 的 body 带 `profile` 与 `shuiliProjects/shuiliProcess/shuiliSuppliers`；`GET /sasac/publish/latest|versions?profile=`；`GET/PUT /sasac/profile/settings`；`PUT /sasac/overrides/:table/:rowKey` 的表名含水利厅三张表。
-- 快照增 `profile`（默认 SASAC）与 `payload Json?`；唯一键改 `(profile, scopeKey, version)`；迁移 `20261201120000_sasac_profile_shuili`、`20261201130000_sasac_snapshot_payload`。对外拉取接口分口径两套（见 14.1 末条）；自动发布（归档 / 定时）只针对 SASAC。
+- 快照增 `profile`（默认 SASAC）与 `payload Json?`；唯一键改 `(profile, scopeKey, version)`；迁移 `20261201120000_sasac_profile_shuili`、`20261201130000_sasac_snapshot_payload`。对外拉取接口分口径两套（见 14.1 末条）；自动发布（归档 / 定时）原只针对 SASAC，2026-12-02 改为两口径一致（见 §15）。
 - 补录校验扩展到 code（须可映射的中文值）/ yesno（须 是/否）列。
+
+## 15. 发布范围收口：弹窗固定全部公司（2026-12-02 用户裁定「一起改」）
+
+- **生产实录**：台账页公司选择器选着某家公司时点「发送监管平台 → 发布」，版本落成公司范围（`scopeKey=公司`）；对接信息顶部「最近发布」按同一范围查、有值，而对方不带 `?companyId=` 的缺省拉取与「发布记录」只看「全部公司」范围——`/versions` 回 `{"versions":[]}`、`/extract` 404 `SASAC_NOT_PUBLISHED`，界面与对外接口对不上。
+- **裁定**：国资委与水利厅两口径的提取弹窗**数据范围固定全部公司**，不再跟随台账页公司选择器——与归档/每日自动发布、对接信息「发布记录」、对方缺省拉取四处同口径，手动发布从此不再产生公司范围版本。`SasacExtractModal` / `SasacPublishDialog` / `SasacIntegrationPanel` 去掉 `companyId` 属性（`fetchSasacExtract(undefined, profile)`、`fetchSasacLatest(undefined, profile)`），台账页挂载处不再传 `companyId`。
+- **接口层不变**：`GET /api/sasac/extract|publish/latest|publish/versions?companyId=` 与对外 `?companyId=` 参数照旧可用（§9 口径：缺省全部公司、不合并各公司范围），`SasacPublishScope.companyId?` 保留在客户端类型里；只是界面不再设置它。存量公司范围版本不迁移、不出现在「发布记录」里，对方带 `?companyId=` 仍能取到。
+- **自动发布两口径一致（同日裁定「归档、每日定时也需要针对水利厅，除内容和接口不同，其他保持一致」，推翻 14.2「自动发布只针对 SASAC」）**：`autoPublish` 一次触发里全量提取只跑一次（水利厅在国资委提取结果之上重组），按 `SASAC → SHUILI` 顺序各发布全部公司范围新版本，各自 `skipUnchanged`（内容指纹按口径独立）、各自落 `trigger/triggerDetail`、操作人「系统」；返回 `Record<SasacProfile, { version, incompleteCount, skipped } | null>`。空库两口径都不发；水利厅三张表皆空只跳过水利厅。一口径落库失败不拖累另一口径——提取阶段失败两口径同因，合并一条通知（标题「国资监管自动发布失败（国资委、水利厅）」）；单口径失败只通知该口径（标题带口径名）。串行化不变（一次触发的两口径在同一链节内顺序完成）。
+- 生产环境变量（`.env.example` 117–122 行已列）：`SASAC_OPEN_BASE_URL=https://ssyc.scsfjt.com/api/sasac/open/v1`（未设则发布窗显示相对路径 `/api/sasac/open/v1`，2026-12-02 生产实录）；`SASAC_OPEN_IP_ALLOWLIST`、`SASAC_INTERFACE_DOC_PATH` 可选。同源 `/api/` 的 404 到外网会被边缘层换成 HTML 页（接口 JSON 错误体到不了对方），已提请网络组关闭 `/api/` 的自定义错误页。

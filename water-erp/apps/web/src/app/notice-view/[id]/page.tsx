@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/workbench';
 import { PhoneCall, Megaphone } from 'lucide-react';
 import { DATA_CLASS_LABELS } from '@water-erp/shared';
 import { ANN_TYPE_LABEL, ANN_STATUS_LABEL, ANN_STATUS_TONE } from '@/lib/announcement-meta';
+import { normalizePastedListText } from '@/lib/paste-list-format';
 import { formatYuanExact } from '@/lib/format';
 
 /* ── 只读门户视角（2026-09-26）：回收站「查看」与对外展示用——纯公告本体，零管理操作 ── */
@@ -135,7 +136,7 @@ function MetaBlock({ ann }: { ann: AnnouncementListItem }) {
         {areaFields.map(f => (
           <div key={f.key} className="rounded-[10px] bg-[var(--accent-soft)]/20 px-4 py-3 shadow-[inset_0_1px_0_oklch(1_0_0/0.4),inset_1px_1px_3px_oklch(0.55_0.03_258/0.06),inset_-1px_-1px_3px_oklch(1_0_0/0.6)]">
             <span className="text-[0.6rem] font-bold uppercase tracking-[0.1em] text-[var(--accent-strong)]/70">{f.label}</span>
-            <p className="mt-1.5 text-[0.78rem] leading-relaxed text-[var(--foreground)] whitespace-pre-wrap">{meta[f.key]}</p>
+            <p className="mt-1.5 text-[0.78rem] leading-relaxed text-[var(--foreground)] whitespace-pre-wrap">{typeof meta[f.key] === 'string' ? normalizePastedListText(meta[f.key]) : meta[f.key]}</p>
           </div>
         ))}
       </div>
@@ -238,7 +239,7 @@ export default function AnnouncementPublicViewPage() {
               {isHtml ? (
                 <div className="text-[0.85rem] leading-relaxed text-[var(--foreground)]" dangerouslySetInnerHTML={{ __html: objectionContact }} />
               ) : (
-                <p className="text-[0.85rem] leading-relaxed whitespace-pre-wrap text-[var(--foreground)]">{objectionContact}</p>
+                <p className="text-[0.85rem] leading-relaxed whitespace-pre-wrap text-[var(--foreground)]">{normalizePastedListText(objectionContact)}</p>
               )}
             </div>
           );

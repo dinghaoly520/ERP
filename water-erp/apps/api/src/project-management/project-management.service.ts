@@ -36,6 +36,7 @@ import { NotificationService } from '../notification/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CompanyScopeService } from '../company/company-scope';
 import { SasacService } from '../sasac/sasac.service';
+import { isPendingScheduledDraft, parseScheduledPublishDate } from '../announcement/scheduled-publish.util';
 import { TimelineService } from './timeline.service';
 import { CompleteProjectDto } from './dto/complete-project.dto';
 import { CreateProjectFromInitiationDto } from './dto/create-project-from-initiation.dto';
@@ -4415,13 +4416,43 @@ ${JSON.stringify(algorithmResult, null, 2)}
           select: { relatedProjectCode: true, publishDate: true },
         })
       : [];
-    return bps.map((b) => ({
-      ...b,
-      failedBidNoticePublished: notices.some((n) => {
+    // 流标公告定时待发（2026-12-02 用户需求「无论是否到点都要有提示」）：流标先行路径
+    // （开标确认面板「流标」→ 直接编写流标公告）在公告真正发布前 BidProject 仍处活动态，
+    // 投标流程已流标提示条无判据——面板零反馈、用户被动。把该轮命中的待发定时草稿一并
+    // 带回：isPendingScheduledDraft 与 scheduler 同款判定（DRAFT + scheduledPublishDate），
+    // 定时被闸拦下的（scheduledPublishError）也在此列，前端据此亮「定时待处理」而非干等。
+    const drafts = codes.length
+      ? await this.prisma.announcement.findMany({
+          where: { type: 'FAILED_BID_NOTICE', status: 'DRAFT', relatedProjectCode: { in: codes } },
+          select: { id: true, title: true, relatedProjectCode: true, createdAt: true, metadata: true },
+          orderBy: { createdAt: 'desc' },
+        })
+      : [];
+    return bps.map((b) => {
+      const published = notices.some((n) => {
         if (![pmi?.projectCode, b.projectCode].includes(n.relatedProjectCode)) return false;
         return !!n.publishDate && new Date(n.publishDate) >= b.createdAt;
-      }),
-    }));
+      });
+      // 与已发布闸同口径（编码命中 + 晚于该轮创建）；多条待发（互斥闸会拦下）取最新一条展示
+      const pending = drafts.find((d) => {
+        if (!isPendingScheduledDraft(d)) return false;
+        if (![pmi?.projectCode, b.projectCode].includes(d.relatedProjectCode)) return false;
+        return new Date(d.createdAt) >= b.createdAt;
+      }) ?? null;
+      const pendingMeta = (pending?.metadata as Record<string, any> | null | undefined) ?? null;
+      return {
+        ...b,
+        failedBidNoticePublished: published,
+        failedBidNoticeScheduled: pending
+          ? {
+              id: pending.id,
+              title: pending.title,
+              publishAt: parseScheduledPublishDate(pendingMeta?.scheduledPublishDate)?.toISOString() ?? null,
+              errorMessage: pendingMeta?.scheduledPublishError?.message ?? null,
+            }
+          : null,
+      };
+    });
   }
 
   /**

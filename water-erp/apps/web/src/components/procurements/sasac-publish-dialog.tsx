@@ -21,11 +21,10 @@ type Phase = "checking" | "confirm" | "publishing" | "published";
  *  确认态=返回+发布/确认发布（未完备时按钮即确认，2026-11-30 完备性确认裁定的载体）；已发布=完成+「下一步 · 对接信息」
  *  （发布后的自然去向）；步骤②=上一步+完成。对接信息首次进入后保持挂载：来回切步骤不丢刚生成、只显示一次的 AppSecret；
  *  发布成功/重新打开经 refreshKey 通知面板重拉版本与提取统计。 */
-export function SasacPublishDialog({ open, onClose, scope, companyId, onPublished }: {
+export function SasacPublishDialog({ open, onClose, scope, onPublished }: {
   open: boolean;
   onClose: () => void;
   scope: SasacPublishScope;
-  companyId?: string;
   onPublished?: (r: { version: number; publishedAt: string; incompleteCount: number; trigger: "MANUAL" | "ARCHIVE" | "SCHEDULED"; triggerDetail: string | null }) => void;
 }) {
   const [step, setStep] = useState<1 | 2>(1);
@@ -55,9 +54,10 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
     setStep(1);
     setRefreshKey((k) => k + 1);
     void runCheck();
-    void fetchSasacLatest(companyId, profile).then(setLatest).catch(() => null);
+    // 最近发布只看「全部公司」范围（弹窗固定该范围，2026-12-02 裁定；与「发布记录」、对方缺省拉取同口径）
+    void fetchSasacLatest(undefined, profile).then(setLatest).catch(() => null);
     if (profile === "SHUILI") void fetchShuiliSettings().then(setShuiliSettings).catch(() => null);
-  }, [open, runCheck, companyId, profile]);
+  }, [open, runCheck, profile]);
 
   const publish = async () => {
     setPhase("publishing");
@@ -212,7 +212,7 @@ export function SasacPublishDialog({ open, onClose, scope, companyId, onPublishe
       )}
       {/* 对接信息步骤首次进入后保持挂载：来回切步骤不丢刚生成、只显示一次的 AppSecret */}
       <div className={step === 2 ? "" : "hidden"}>
-        {integrationMounted && <SasacIntegrationPanel companyId={companyId} profile={profile} refreshKey={refreshKey} onBusyChange={setIntegrationBusy} />}
+        {integrationMounted && <SasacIntegrationPanel profile={profile} refreshKey={refreshKey} onBusyChange={setIntegrationBusy} />}
       </div>
     </Modal>
   );

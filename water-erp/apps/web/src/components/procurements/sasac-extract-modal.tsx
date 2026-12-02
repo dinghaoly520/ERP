@@ -99,7 +99,10 @@ const PUBLISH_FORM_OPTIONS = ["公告公示", "供应商邀请"];
 
 type TabKey = "projects" | "suppliers" | "org" | ShuiliTableKey;
 
-export function SasacExtractModal({ open, onClose, companyId }: { open: boolean; onClose: () => void; companyId: string }) {
+/** 数据范围固定「全部公司」（2026-12-02 用户裁定「一起改」）：监管报送是集团口径，与归档/每日自动发布、对接信息里的
+ *  「发布记录」、对方缺省拉取（不带 ?companyId=）四处同口径。此前跟着台账页公司选择器走——选着某家公司点发布就落成公司范围
+ *  版本，界面「最近发布」有值而对方不带参数取不到（生产实录）。?companyId= 只留在接口层，界面不再产生公司范围版本。 */
+export function SasacExtractModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 报送口径（2026-12-01 用户裁定「做成国资委和水利厅两个部分」）：切换即重新提取，各自的表格与格式独立
@@ -113,7 +116,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
   const [sheetOpen, setSheetOpen] = useState(false);
   const [publishScope, setPublishScope] = useState<SasacPublishScope | null>(null);
-  const scopeCompanyId = companyId && companyId !== "all" ? companyId : undefined;
 
   // 分组带标签「屏幕居中」：横向滚动时实时钉在可视区中央（纯 CSS sticky 百分比相对表格宽，做不到）
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -198,7 +200,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     // 重新提取前先把 600ms 防抖窗内未落盘的补录立刻写完——否则提取回来的是旧值，用户刚改的内容看着像丢了
     await flushAllOverrides();
     try {
-      const r = await fetchSasacExtract(companyId, profile);
+      const r = await fetchSasacExtract(undefined, profile);
       if (profile === "SHUILI") {
         setShuili(r);
         setShuiliSettings(await fetchShuiliSettings().catch(() => null));
@@ -213,7 +215,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
     } finally {
       setLoading(false);
     }
-  }, [companyId, scopeCompanyId, profile]);
+  }, [profile]);
 
   useEffect(() => {
     if (open) void load();
@@ -427,7 +429,7 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
               <button
                 type="button"
                 onClick={() => setPublishScope({
-                  companyId: scopeCompanyId, profile, projects, suppliers, orgTree: [],
+                  profile, projects, suppliers, orgTree: [],
                   ...(profile === "SHUILI" && shuili ? { shuiliProjects: shuili.shuiliProjects, shuiliProcess: shuili.shuiliProcess, shuiliSuppliers: shuili.shuiliSuppliers } : {}),
                 })}
                 className="neu-btn-primary !h-9 gap-1.5 text-xs"
@@ -625,7 +627,6 @@ export function SasacExtractModal({ open, onClose, companyId }: { open: boolean;
         <SasacPublishDialog
           open
           scope={publishScope}
-          companyId={scopeCompanyId}
           onClose={() => setPublishScope(null)}
         />
       )}

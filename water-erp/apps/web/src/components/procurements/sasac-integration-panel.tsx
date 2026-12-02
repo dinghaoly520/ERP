@@ -17,7 +17,7 @@ import { SASAC_TRIGGER_LABEL, buildIntegrationText, formatLastSuccess, formatPub
 /** 「对接信息」页签内容（spec §12，2026-12-01 用户裁定：与发送合并为一个弹窗）：最近发布 / 最近提取 / 累计提取 →
  *  对接信息（接口地址、访问凭证、复制对接信息）→ 提取记录（成功逐条；被拒绝的访问合并一行可展开）。
  *  挂载时加载一次；凭证生成中通过 onBusyChange 通知外层锁住弹窗关闭。 */
-export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey = 0, onBusyChange }: { companyId?: string; profile?: SasacProfile; refreshKey?: number; onBusyChange: (busy: boolean) => void }) {
+export function SasacIntegrationPanel({ profile = "SASAC", refreshKey = 0, onBusyChange }: { profile?: SasacProfile; refreshKey?: number; onBusyChange: (busy: boolean) => void }) {
   const shuili = profile === "SHUILI";
   const [settings, setSettings] = useState<SasacShuiliSettings | null>(null);
   const [draft, setDraft] = useState<{ groupName: string; groupCode: string; yesNoMode: "YN" | "CN" } | null>(null);
@@ -49,7 +49,8 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
         fetchSasacAccessStats(profile),
         fetchSasacAccessLogs("success", 20, profile),
         fetchSasacAccessLogs("rejected", 50, profile),
-        fetchSasacLatest(companyId, profile).catch(() => null),
+        // 最近发布与「发布记录」同看「全部公司」范围（弹窗固定该范围，2026-12-02 裁定）
+        fetchSasacLatest(undefined, profile).catch(() => null),
         fetchSasacVersionHistory(10, profile),
         ...(profile === "SHUILI" ? [fetchShuiliSettings()] : [Promise.resolve(null)]),
       ]);
@@ -70,7 +71,7 @@ export function SasacIntegrationPanel({ companyId, profile = "SASAC", refreshKey
     } finally {
       setLoading(false);
     }
-  }, [companyId, profile, shuili]);
+  }, [profile, shuili]);
   useEffect(() => { void load(); }, [load]);
   // 发布成功 / 弹窗重新打开后重拉版本与提取统计（外层 refreshKey 变化）；首拉由上面的挂载 effect 负责，跳过首次
   const firstRefresh = useRef(true);

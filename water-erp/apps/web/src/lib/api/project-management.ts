@@ -717,6 +717,14 @@ export interface PmBidProjectRefItem {
   roundDocAcquireTime?: string | null;
   /** 流标公告闸（2026-10-23 统一流）：该轮已发布流标公告——决策向导入口判定 */
   failedBidNoticePublished: boolean;
+  /** 流标公告定时待发（2026-12-02）：该轮命中的待发定时草稿——流标先行路径公告发布前
+   *  投标侧尚未流标、无收尾提示条判据，面板据此先亮「已定时待发」状态（errorMessage=定时被拦原因） */
+  failedBidNoticeScheduled?: {
+    id: string;
+    title: string;
+    publishAt: string | null;
+    errorMessage?: string | null;
+  } | null;
 }
 
 export async function fetchPmBidProjectRefs(pmId: string): Promise<PmBidProjectRefItem[]> {

@@ -4,6 +4,8 @@
  * 纯函数：不依赖 Nest、Prisma、存储。门户新增展示字段时先加进白名单（public-projection.spec.ts 读门户源码做契约）。
  */
 
+import { normalizePastedListText } from './metadata-list-format';
+
 /** 两个门户「关键信息」字段表里的 43 个键，加表外直接读取的 downloadPeriod、objectionContact */
 export const PUBLIC_ANNOUNCEMENT_METADATA_KEYS: ReadonlySet<string> = new Set([
   'projectCode', 'relatedAnnouncementTitle', 'changes', 'newOpenTime', 'newDeadline', 'method', 'budget',
@@ -61,7 +63,11 @@ function pickMetadata(metadata: unknown, allowed: ReadonlySet<string>): Record<s
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return {};
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(metadata as Record<string, unknown>)) {
-    if (allowed.has(key)) out[key] = (metadata as Record<string, unknown>)[key];
+    if (!allowed.has(key)) continue;
+    const value = (metadata as Record<string, unknown>)[key];
+    // 存量数据展示兜底（2026-12-02）：粘贴口已根治，存量连排序号在公开出口归一展示；
+    // 非列表文本判不准一律原值（metadata-list-format 与录入侧同算法）
+    out[key] = typeof value === 'string' ? normalizePastedListText(value) : value;
   }
   return out;
 }
