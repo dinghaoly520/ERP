@@ -2865,9 +2865,22 @@ def jp2_box(kind: bytes, body: bytes = b"") -> bytes:
     return (len(body) + 8).to_bytes(4, "big") + kind + body
 
 
-# 拼的 JP2 文件里四个必需的盒子：签名盒子、文件类型、图片头、码流（载荷只放了码流开头的 SOC、SIZ，不必能解码）
+def jp2_box_wide(kind: bytes, body: bytes) -> bytes:
+    """64 位长度的盒子：长度字段写 1，整盒长度（含 16 字节的头）在类型后面的 8 字节里。"""
+    return b"\x00\x00\x00\x01" + kind + (len(body) + 16).to_bytes(8, "big") + body
+
+
+def jp2_box_to_end(kind: bytes, body: bytes) -> bytes:
+    """长度写 0 的盒子：直到所在那一层的末尾——顶层是文件末尾，jp2h 里面是 jp2h 的结尾。"""
+    return b"\x00\x00\x00\x00" + kind + body
+
+
+# 拼的 JP2 文件里四个必需的盒子：签名盒子、文件类型、图片头、码流（载荷是占位的，不必能解码）。图片头 jp2h 是套盒子的，
+# 里面是两个必需的子盒子 ihdr、colr
+JP2_IHDR = jp2_box(b"ihdr", b"KEEP-IHDR")
+JP2_COLR = jp2_box(b"colr", b"KEEP-COLR")
 JP2_FTYP = jp2_box(b"ftyp", b"jp2 \x00\x00\x00\x00jp2 ")
-JP2_HEADER = jp2_box(b"jp2h", b"ihdr")
+JP2_HEADER = jp2_box(b"jp2h", JP2_IHDR + JP2_COLR)
 JP2_CODESTREAM = jp2_box(b"jp2c", b"\xff\x4f\xff\x51")
 JP2_REQUIRED_BOXES = (JP2_SIGNATURE, JP2_FTYP, JP2_HEADER, JP2_CODESTREAM)
 # JPEG 2000 容器里不该外发的盒子 → 盒子里的哨兵（zzzz 是不认识的盒子）
@@ -2892,16 +2905,34 @@ def jp2_with_extra_boxes() -> bytes:
             + jp2_leak(b"exif") + jp2_leak(b"asoc") + jp2_leak(b"jp2i") + jp2_leak(b"zzzz"))
 
 
-def jp2_tagged() -> bytes:
-    """一张带哨兵的 JP2 文件（能解码）：sample_image() 用 Pillow 存成 JPEG 2000，在 ftyp 之后插入带哨兵的 exif、asoc
-    （里面套一个标签盒子 lbl  与一个 xml  盒子）、jp2i 三个盒子。MuPDF 认得这三个位置，照常解码；xml 、uuid 放在
-    签名盒子之后它读不出头。"""
+def jp2_clean() -> bytes:
+    """一张干净的 JP2 文件（能解码）：sample_image() 用 Pillow 存成 JPEG 2000 的字节。顶层依次是签名、ftyp、jp2h（里面
+    是 ihdr、colr 两个子盒子）、jp2c，没有别的盒子。"""
     buffer = io.BytesIO()
     sample_image().save(buffer, format="JPEG2000")
-    data = buffer.getvalue()
-    ftyp_at = len(JP2_SIGNATURE)  # 签名盒子之后就是 ftyp 盒子：四字节长度、四字节类型
-    assert data.startswith(JP2_SIGNATURE) and data[ftyp_at + 4:ftyp_at + 8] == b"ftyp", (
-        "夹具：Pillow 存出来的前两个盒子不是签名、ftyp")
+    return buffer.getvalue()
+
+
+def jp2_find_box(data: bytes, start: int, kind: bytes) -> int:
+    """从 start 起按盒子格式找，第一个类型是 kind 的盒子的起点；到头也没有返回 -1。夹具自己走盒子，不借被测的代码。"""
+    pos = start
+    while pos + 8 <= len(data):
+        if data[pos + 4:pos + 8] == kind:
+            return pos
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        if length < 8:  # 走不下去了（长度写 0 或写 1 的盒子这里不去解析）
+            break
+        pos += length
+    return -1
+
+
+def jp2_tagged() -> bytes:
+    """一张顶层带哨兵的 JP2 文件（能解码）：在 jp2_clean() 的 ftyp 之后插入带哨兵的 exif、asoc（里面套一个标签盒子
+    lbl  与一个 xml  盒子）、jp2i 三个盒子。MuPDF 认得这三个位置，照常解码；xml 、uuid 放在签名盒子之后它读不出头。"""
+    data = jp2_clean()
+    assert data.startswith(JP2_SIGNATURE), "夹具：Pillow 存出来的文件不以签名盒子开头"
+    ftyp_at = jp2_find_box(data, len(JP2_SIGNATURE), b"ftyp")
+    assert ftyp_at >= 0, "夹具：Pillow 存出来的文件里找不到 ftyp 盒子"
     after_ftyp = ftyp_at + int.from_bytes(data[ftyp_at:ftyp_at + 4], "big")
     # asoc 是套盒子的盒子，它的哨兵在里面的两个子盒子里（都以 JP2_LEAKS[b"asoc"] 开头）
     attached = (jp2_leak(b"exif")
@@ -2911,9 +2942,26 @@ def jp2_tagged() -> bytes:
     return data[:after_ftyp] + attached + data[after_ftyp:]
 
 
+def jp2_tagged_in_header() -> bytes:
+    """一张图片头里带哨兵的 JP2 文件（能解码）：在 jp2_clean() 的 jp2h 里、colr 之后插入一个带哨兵的 xml  盒子，jp2h 的
+    长度字段跟着改。MuPDF 对图片头里不认识的子盒子跳过了事，照常解码——只看顶层盒子的剥离会漏掉它。"""
+    data = jp2_clean()
+    assert data.startswith(JP2_SIGNATURE), "夹具：Pillow 存出来的文件不以签名盒子开头"
+    jp2h_at = jp2_find_box(data, len(JP2_SIGNATURE), b"jp2h")
+    colr_at = jp2_find_box(data, jp2h_at + 8, b"colr") if jp2h_at >= 0 else -1
+    after_colr = colr_at + int.from_bytes(data[colr_at:colr_at + 4], "big") if colr_at >= 0 else -1
+    jp2h_end = jp2h_at + int.from_bytes(data[jp2h_at:jp2h_at + 4], "big") if jp2h_at >= 0 else -1
+    # 找到的 colr 得真在 jp2h 里面：jp2_find_box 从 jp2h 里找起，里面没有时会走到 jp2h 外面去接着找
+    assert 0 <= after_colr <= jp2h_end, "夹具：Pillow 存出来的文件里找不到 jp2h，或它里面没有 colr"
+    xml = jp2_leak(b"xml ")
+    return (data[:jp2h_at] + (int.from_bytes(data[jp2h_at:jp2h_at + 4], "big") + len(xml)).to_bytes(4, "big")
+            + data[jp2h_at + 4:after_colr] + xml + data[after_colr:])
+
+
 class Jpeg2000StripTest(unittest.TestCase):
-    """_strip_jp2_metadata：JPEG 2000 容器（JP2 文件）只留四个必需的顶层盒子。手工拼的盒子序列（不必能解码），断言
-    输出逐字节相等、或没有可去掉的返回 None；读不出来的抛 ValueError。最后一条用的是真文件。"""
+    """_strip_jp2_metadata：JPEG 2000 容器（JP2 文件）只留四个必需的顶层盒子，图片头 jp2h 里面的子盒子按白名单走。
+    手工拼的盒子序列（不必能解码），断言输出逐字节相等、或没有可去掉的返回 None；读不出来的抛 ValueError。
+    真文件的用例在后面。"""
 
     def test_a_bare_codestream_is_left_alone(self):
         self.assertIsNone(online_ocr._strip_jp2_metadata(b"\xff\x4f\xff\x51" + b"\x00" * 40))
@@ -2927,33 +2975,29 @@ class Jpeg2000StripTest(unittest.TestCase):
         self.assertIsNone(online_ocr._strip_jp2_metadata(b"".join(JP2_REQUIRED_BOXES)))
 
     def test_a_last_box_with_length_zero_runs_to_the_end(self):
-        def to_end(kind: bytes, body: bytes) -> bytes:  # 长度写 0：这个盒子直到文件末尾
-            return b"\x00\x00\x00\x00" + kind + body
-
         first_three = JP2_SIGNATURE + JP2_FTYP + JP2_HEADER
-        self.assertIsNone(online_ocr._strip_jp2_metadata(first_three + to_end(b"jp2c", b"\xff\x4f\xff\x51")),
+        self.assertIsNone(online_ocr._strip_jp2_metadata(first_three + jp2_box_to_end(b"jp2c", b"\xff\x4f\xff\x51")),
                           "最后一个盒子写长度 0、又是要留的：没有可去掉的")
-        self.assertEqual(online_ocr._strip_jp2_metadata(first_three + JP2_CODESTREAM + to_end(b"xml ", b"SENTINEL")),
-                         first_three + JP2_CODESTREAM, "写到末尾的附属盒子整个删掉")
+        trailing = first_three + JP2_CODESTREAM + jp2_box_to_end(b"xml ", b"SENTINEL")
+        self.assertEqual(online_ocr._strip_jp2_metadata(trailing), first_three + JP2_CODESTREAM,
+                         "写到末尾的附属盒子整个删掉")
 
     def test_a_box_with_a_64_bit_length_is_handled_whole(self):
-        def wide(kind: bytes, body: bytes) -> bytes:  # 长度写 1：整盒长度（含 16 字节的头）在类型后面的 8 字节里
-            return b"\x00\x00\x00\x01" + kind + (len(body) + 16).to_bytes(8, "big") + body
-
         first_two = JP2_SIGNATURE + JP2_FTYP
+        uuid = jp2_box_wide(b"uuid", b"S" * 100)
         # 删掉的盒子是 64 位长度：下一个盒子要从它 16 字节的头之后读起
-        stream = first_two + wide(b"uuid", b"S" * 100) + JP2_HEADER + JP2_CODESTREAM
-        self.assertEqual(online_ocr._strip_jp2_metadata(stream), b"".join(JP2_REQUIRED_BOXES))
-        # 留下的盒子是 64 位长度：原样保留，它后面的盒子照常找得到
-        codestream = wide(b"jp2c", b"\xff\x4f\xff\x51")
-        stream = first_two + JP2_HEADER + codestream + jp2_box(b"xml ", b"SENTINEL")
+        self.assertEqual(online_ocr._strip_jp2_metadata(first_two + uuid + JP2_HEADER + JP2_CODESTREAM),
+                         b"".join(JP2_REQUIRED_BOXES))
+        # 同一条流里 jp2c 也写成 64 位长度：留下的盒子原样保留，它后面的盒子照常找得到
+        codestream = jp2_box_wide(b"jp2c", b"\xff\x4f\xff\x51")
+        stream = first_two + uuid + JP2_HEADER + codestream + jp2_box(b"xml ", b"SENTINEL")
         self.assertEqual(online_ocr._strip_jp2_metadata(stream), first_two + JP2_HEADER + codestream)
 
     def test_unreadable_structure_raises(self):
         uuid_64bit = b"\x00\x00\x00\x01uuid"  # 64 位长度的盒子头的前 8 字节
         # 「64 位长度小于 16」那一例长度写 8、后面没有别的字节：不拦的话，下一个盒子头会从这 8 字节的长度字段自己身上
         # 读起，读出一个直到末尾的盒子，不抛。「盒子长度小于 8」的第二例也是这个用意：多出来的 4 个字节被当成一个要删的
-        # 盒子跳过去，后面恰好是完好的盒子——不拦的话当作没有可去掉的，返回 None
+        # 盒子跳过去，后面恰好是完好的盒子——不拦的话不抛，返回新字节（签名 + ftyp + jp2c，44 字节），零头就这么没了
         cases = (("不以裸码流或签名盒子开头", JP2_FTYP + JP2_CODESTREAM),
                  ("签名盒子的最后一个字节不对", b"\x00\x00\x00\x0cjP  \x0d\x0a\x87\x0b" + JP2_FTYP),
                  ("盒子头不足 8 字节", JP2_SIGNATURE + JP2_FTYP + b"\x00\x00\x00"),
@@ -2983,6 +3027,79 @@ class Jpeg2000StripTest(unittest.TestCase):
         for kind in (b"exif", b"asoc", b"jp2i"):
             self.assertNotIn(JP2_LEAKS[kind], stripped, f"{kind!r} 外发了")
         self.assertNotIn(b"SENTINEL", stripped, "asoc 里套着的标签、XML 外发了")
+        self.assertEqual(decoded_by_mupdf(stripped), original, "剥离前后解出来的像素不一样")
+        # 留下的盒子字节原样：与没插过哨兵的干净文件一模一样；干净文件本身没有可去掉的
+        self.assertEqual(stripped, jp2_clean(), "剥离后该与干净存出来的字节逐字节相同")
+        self.assertIsNone(online_ocr._strip_jp2_metadata(jp2_clean()), "干净文件没有可去掉的")
+
+    # ── 图片头 jp2h 里面的子盒子 ──
+
+    def test_inside_the_image_header_only_the_required_child_boxes_survive_byte_for_byte(self):
+        header = jp2_box(b"jp2h", JP2_IHDR + JP2_COLR + jp2_leak(b"xml ") + jp2_leak(b"uuid"))
+        stream = JP2_SIGNATURE + JP2_FTYP + jp2_leak(b"exif") + header + JP2_CODESTREAM
+        stripped = online_ocr._strip_jp2_metadata(stream)
+        self.assertEqual(stripped, b"".join(JP2_REQUIRED_BOXES),
+                         "顶层只留四个；jp2h 里只留 ihdr、colr，它的长度字段跟着改小；留下的字节原样")
+        self.assertNotIn(b"SENTINEL", stripped, "图片头里的哨兵外发了")
+
+    def test_returns_none_when_the_image_header_has_nothing_to_remove_either(self):
+        required = (b"ihdr", b"bpcc", b"colr", b"pclr", b"cmap", b"cdef")
+        header = jp2_box(b"jp2h", b"".join(jp2_box(kind) for kind in required))
+        self.assertIsNone(online_ocr._strip_jp2_metadata(JP2_SIGNATURE + JP2_FTYP + header + JP2_CODESTREAM),
+                          "六个必需的子盒子都要留下，少留任何一个就不是「没有可去掉的」")
+
+    def test_a_child_box_with_a_64_bit_length_is_handled_whole(self):
+        first_two = JP2_SIGNATURE + JP2_FTYP
+        # 删掉的子盒子是 64 位长度：下一个子盒子要从它 16 字节的头之后读起
+        header = jp2_box(b"jp2h", JP2_IHDR + jp2_box_wide(b"uuid", b"S" * 100) + JP2_COLR)
+        self.assertEqual(online_ocr._strip_jp2_metadata(first_two + header + JP2_CODESTREAM),
+                         b"".join(JP2_REQUIRED_BOXES))
+        # 留下的子盒子是 64 位长度：原样保留
+        ihdr = jp2_box_wide(b"ihdr", b"KEEP-IHDR")
+        header = jp2_box(b"jp2h", ihdr + jp2_leak(b"xml "))
+        self.assertEqual(online_ocr._strip_jp2_metadata(first_two + header + JP2_CODESTREAM),
+                         first_two + jp2_box(b"jp2h", ihdr) + JP2_CODESTREAM)
+        # jp2h 自己是 64 位长度：删过子盒子之后，改的是类型后面那 8 字节的长度字段
+        header = jp2_box_wide(b"jp2h", JP2_IHDR + jp2_leak(b"xml "))
+        self.assertEqual(online_ocr._strip_jp2_metadata(first_two + header + JP2_CODESTREAM),
+                         first_two + jp2_box_wide(b"jp2h", JP2_IHDR) + JP2_CODESTREAM)
+
+    def test_a_last_child_box_with_length_zero_runs_to_the_end_of_the_image_header(self):
+        first_two = JP2_SIGNATURE + JP2_FTYP
+        # 写长度 0 的子盒子只到 jp2h 的结尾为止，不吞后面的 jp2c；顶层末尾那个才是直到文件末尾
+        header = jp2_box(b"jp2h", JP2_IHDR + JP2_COLR + jp2_box_to_end(b"xml ", b"SENTINEL"))
+        stream = first_two + header + JP2_CODESTREAM + jp2_box_to_end(b"uuid", b"SENTINEL")
+        self.assertEqual(online_ocr._strip_jp2_metadata(stream), b"".join(JP2_REQUIRED_BOXES))
+        # 写长度 0 的子盒子是要留的、又是 jp2h 的最后一个：没有可去掉的
+        header = jp2_box(b"jp2h", JP2_IHDR + jp2_box_to_end(b"colr", b"KEEP-COLR"))
+        self.assertIsNone(online_ocr._strip_jp2_metadata(first_two + header + JP2_CODESTREAM))
+
+    def test_an_unreadable_child_box_raises(self):
+        # 子盒子的长度以 jp2h 的结尾为界：colr 写 100，在 jp2h 里只占 20 字节，而文件在那之后还有一百多字节
+        oversized = (100).to_bytes(4, "big") + b"colr" + b"C" * 12
+        headers = (("子盒子头不足 8 字节", jp2_box(b"jp2h", JP2_IHDR + b"\x00\x00\x00")),
+                   ("子盒子长度小于 8", jp2_box(b"jp2h", JP2_IHDR + b"\x00\x00\x00\x07xml SENTINEL")),
+                   ("子盒子长度越过 jp2h 的结尾", jp2_box(b"jp2h", JP2_IHDR + oversized)),
+                   ("64 位的子盒子头部不足 16 字节",
+                    jp2_box(b"jp2h", JP2_IHDR + b"\x00\x00\x00\x01uuid" + b"\x00\x00\x00\x00\x00\x00")))
+        for label, header in headers:
+            with self.subTest(label=label):
+                with self.assertRaises(ValueError) as raised:
+                    online_ocr._strip_jp2_metadata(JP2_SIGNATURE + JP2_FTYP + header + JP2_CODESTREAM
+                                                   + jp2_box(b"xml ", b"X" * 100))
+                self.assertEqual(str(raised.exception), online_ocr._UPLOAD_JP2_UNREADABLE)
+
+    def test_a_real_file_with_a_sentinel_inside_the_image_header_is_stripped_back_to_the_clean_bytes(self):
+        tagged = jp2_tagged_in_header()
+        clean = jp2_clean()
+        self.assertIn(JP2_LEAKS[b"xml "], tagged, "布置没生效：图片头里没有带哨兵的 xml 盒子")
+        self.assertNotIn(JP2_LEAKS[b"xml "], clean, "布置没生效：干净文件里不该有这个哨兵")
+        original = decoded_by_mupdf(tagged)
+        self.assertEqual(original[:2], (72, 54), "原文件解得开")
+
+        stripped = online_ocr._strip_jp2_metadata(tagged)
+
+        self.assertEqual(stripped, clean, "剥离后该与干净存出来的字节逐字节相同（jp2h 的长度字段也改了回来）")
         self.assertEqual(decoded_by_mupdf(stripped), original, "剥离前后解出来的像素不一样")
 
 

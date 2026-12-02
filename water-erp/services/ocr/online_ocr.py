@@ -435,58 +435,102 @@ def _strip_jpeg_metadata(data: bytes) -> tuple[Optional[bytes], bool]:
 # （尺寸、分量数、色彩空间）、码流 jp2c——解码要用的都在这里面。其余整盒删：XML（xml ）、uuid、exif、关联的别的
 # 盒子或文件（asoc）、jp2i，以及任何没列进来的
 _JP2_KEEP_BOXES = frozenset({b"jP  ", b"ftyp", b"jp2h", b"jp2c"})
+# 图片头 jp2h 是套盒子的，里面同样只留解码要用的子盒子：ihdr（尺寸、分量数、位深）、bpcc（各分量的位深）、colr（色彩
+# 空间）、pclr（调色板）、cmap（分量映射）、cdef（通道定义）。其余删——XML、uuid、不认识的也能嵌在这里面，解码器对它们
+# 跳过了事，剥离时光看顶层会漏掉
+_JP2_KEEP_HEADER_BOXES = frozenset({b"ihdr", b"bpcc", b"colr", b"pclr", b"cmap", b"cdef"})
 # JP2 文件开头的签名盒子。带容器的 JPEG 2000 必须以它开头；不以它开头、也不以裸码流开头的，结构读不出来
 _JP2_SIGNATURE = b"\x00\x00\x00\x0cjP  \x0d\x0a\x87\x0a"
-# JPEG 2000 图片流的结构读不出来时抛的错：不以裸码流或签名盒子开头、盒子头不完整、盒子长度不合法。读不懂的字节
-# 不知道该删什么、留下了什么，这份 PDF 不上传（抛的时候在后面带上对象号）
+# JPEG 2000 图片流的结构读不出来时抛的错：不以裸码流或签名盒子开头、盒子头不完整、盒子长度不合法（顶层盒子与图片头
+# 里的子盒子都算）。读不懂的字节不知道该删什么、留下了什么，这份 PDF 不上传（抛的时候在后面带上对象号）
 _UPLOAD_JP2_UNREADABLE = "图片的 JPEG 2000 结构读不出来——哪些是附属信息无从判断，这份 PDF 不上传"
 
 
+def _jp2_boxes(data: bytes, start: int, end: int) -> list:
+    """data[start:end] 这一段里的盒子，按先后列出：(盒子起点, 载荷起点, 盒子终点, 类型)。只记位置，不拷贝载荷。
+
+    顶层盒子与图片头 jp2h 里面的子盒子是同一个格式、同一种走法——四字节长度（含头部 8 字节）、四字节类型、载荷；
+    长度写 1 是 64 位长度（整盒长度在类型后面的 8 字节里，头部共 16 字节），写 0 的直到这一段的末尾 end：顶层是
+    文件末尾，子盒子是 jp2h 的结尾。结构读不出来（盒子头不完整、长度小于头部长度或越过 end）抛
+    ValueError（_UPLOAD_JP2_UNREADABLE）。"""
+    boxes = []
+    pos = start
+    while pos < end:
+        if pos + 8 > end:  # 盒子头不完整
+            raise ValueError(_UPLOAD_JP2_UNREADABLE)
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        if length == 1:  # 64 位长度：整盒长度（含头部）在类型后面的 8 字节里
+            if pos + 16 > end:  # 64 位长度的头不完整
+                raise ValueError(_UPLOAD_JP2_UNREADABLE)
+            header = 16
+            length = int.from_bytes(data[pos + 8:pos + 16], "big")
+        else:
+            header = 8
+            if length == 0:  # 写 0：这个盒子直到 end
+                length = end - pos
+        if not header <= length <= end - pos:  # 盒子长度含头部：比头部还短、越过 end，都读不出来
+            raise ValueError(_UPLOAD_JP2_UNREADABLE)
+        boxes.append((pos, pos + header, pos + length, data[pos + 4:pos + 8]))
+        pos += length
+    return boxes
+
+
+def _jp2_kept_bytes(data: bytes, start: int, end: int, keep: frozenset) -> Optional[bytes]:
+    """data[start:end] 这一段里只留 keep 里的盒子，其余整盒删。返回留下来的字节；没有可去掉的返回 None。"""
+    pieces = []  # 删过盒子才有内容：留下来的字节一截一截记着，最后一截在循环之后补
+    kept_from = start
+    for box_start, _, box_end, kind in _jp2_boxes(data, start, end):
+        if kind not in keep:
+            pieces.append(data[kept_from:box_start])
+            kept_from = box_end
+    if not pieces:
+        return None
+    pieces.append(data[kept_from:end])
+    return b"".join(pieces)
+
+
+def _jp2_box_header(data: bytes, box_start: int, body_start: int, length: int) -> bytes:
+    """data[box_start:body_start] 这个盒子头，长度字段改成 length；32 位长度与 64 位长度各按各的写法，其余字节原样。"""
+    if body_start - box_start == 16:  # 64 位长度：长度字段在类型后面
+        return data[box_start:box_start + 8] + length.to_bytes(8, "big")
+    return length.to_bytes(4, "big") + data[box_start + 4:body_start]
+
+
 def _strip_jp2_metadata(data: bytes) -> Optional[bytes]:
-    """去掉 JPEG 2000 容器（JP2 文件）里解码用不着的顶层盒子，留下的盒子字节原样保留——不解码、不重编码，文件只减不增。
+    """去掉 JPEG 2000 容器（JP2 文件）里解码用不着的盒子，留下的字节原样保留——不解码、不重编码，文件只减不增。
     返回新字节；没有可去掉的返回 None。
 
-    以 FF 4F FF 51（SOC、SIZ）开头的是裸码流，没有容器：不动，返回 None。其余必须以签名盒子开头，从它之后按顶层盒子
-    逐个走——四字节长度（含头部 8 字节）、四字节类型、载荷；长度写 1 是 64 位长度（整盒长度在类型后面的 8 字节里，
-    头部共 16 字节），写 0 的是最后一个盒子、直到末尾。只留 _JP2_KEEP_BOXES 里的四个，其余整盒删。不进盒子内部：
-    jp2h、jp2c 里面有什么不动（码流里的注释标记也一样留着）。
-    结构读不出来——既不以裸码流开头、也不以签名盒子开头、盒子头不完整、盒子长度小于头部长度或越过末尾——抛
-    ValueError（_UPLOAD_JP2_UNREADABLE）：读不懂的字节不知道删掉了什么、留下了什么，不能发出去；调用方带上对象号
-    上抛。
+    以 FF 4F FF 51（SOC、SIZ）开头的是裸码流，没有容器：不动，返回 None。其余必须以签名盒子开头，从它之后按盒子走
+    两层：
+    · 顶层只留 _JP2_KEEP_BOXES 里的四个——签名盒子、文件类型、图片头、码流，其余整盒删；
+    · 图片头 jp2h 是套盒子的，里面再进一层：子盒子只留 _JP2_KEEP_HEADER_BOXES 里的六个，其余整盒删。删过之后 jp2h
+      的长度字段改成新的长度——这是唯一改写的字节。
+    再往里不进：码流 jp2c 里面有什么不动（码流里的注释标记也一样留着）；不在保留集里的盒子整个删掉，里面不看。
+    结构读不出来——既不以裸码流开头、也不以签名盒子开头、盒子头不完整、盒子长度小于头部长度或越过所在那一层的末尾
+    （顶层是文件末尾，子盒子是 jp2h 的结尾）——抛 ValueError（_UPLOAD_JP2_UNREADABLE）：读不懂的字节不知道删掉了
+    什么、留下了什么，不能发出去；调用方带上对象号上抛。
 
     返回值不带「是否少见」：带容器的 JPEG 2000 一律是少见结构，调用方拿到新字节都要解码核对像素。"""
     if data.startswith(b"\xff\x4f\xff\x51"):  # SOC、SIZ：裸码流，没有容器
         return None
     if not data.startswith(_JP2_SIGNATURE):
         raise ValueError(_UPLOAD_JP2_UNREADABLE)
-    end = len(data)
-    pos = len(_JP2_SIGNATURE)  # 下一个盒子头的位置；签名盒子自己总是留下
-    pieces = []  # 删过盒子才有内容：留下来的字节一截一截记着，最后一截在循环之后补；第一截从签名盒子起算
+    pieces = []  # 改过才有内容：留下来的字节一截一截记着，最后一截在循环之后补；第一截从签名盒子起算
     kept_from = 0
-    while pos < end:
-        if pos + 8 > end:  # 盒子头不完整
-            raise ValueError(_UPLOAD_JP2_UNREADABLE)
-        length = int.from_bytes(data[pos:pos + 4], "big")
-        kind = data[pos + 4:pos + 8]
-        if length == 1:  # 64 位长度：整盒长度（含头部）在类型后面的 8 字节里
-            if pos + 16 > end:  # 64 位长度的头不完整
-                raise ValueError(_UPLOAD_JP2_UNREADABLE)
-            length = int.from_bytes(data[pos + 8:pos + 16], "big")
-            header = 16
-        else:
-            header = 8
-            if length == 0:  # 写 0：这个盒子直到末尾
-                length = end - pos
-        if not header <= length <= end - pos:  # 盒子长度含头部：比头部还短、越过末尾，都读不出来
-            raise ValueError(_UPLOAD_JP2_UNREADABLE)
-        if kind not in _JP2_KEEP_BOXES:
-            pieces.append(data[kept_from:pos])
-            kept_from = pos + length
-        pos += length
-    if pieces:
-        pieces.append(data[kept_from:])
-        return b"".join(pieces)
-    return None
+    for box_start, body_start, box_end, kind in _jp2_boxes(data, len(_JP2_SIGNATURE), len(data)):
+        # 图片头里面留下来的子盒子；None = 没有可删的（不是图片头时恒为 None）
+        inside = _jp2_kept_bytes(data, body_start, box_end, _JP2_KEEP_HEADER_BOXES) if kind == b"jp2h" else None
+        if kind in _JP2_KEEP_BOXES and inside is None:
+            continue  # 原样留着
+        pieces.append(data[kept_from:box_start])
+        if inside is not None:  # 图片头留着，只是里面删过子盒子：头部（长度字段已改）接留下的子盒子
+            pieces.append(_jp2_box_header(data, box_start, body_start, body_start - box_start + len(inside)))
+            pieces.append(inside)
+        kept_from = box_end
+    if not pieces:
+        return None
+    pieces.append(data[kept_from:])
+    return b"".join(pieces)
 
 
 def build_upload_pdf(doc, page_ranges) -> bytes:
