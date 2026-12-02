@@ -22,6 +22,9 @@
     null；留下的字段与它们的上级字段上的种子值 /SV、缺省值 /DV、富文本值 /RV；表单字典上除显示所需的六个键
     （Fields、DR、DA、NeedAppearances、Q、SigFlags）以外的键——XFA（整份表单的 XML 定义）、关联文件 /AF、
     计算顺序 /CO 等。
+  · 图片流内部的附属信息（JPEG 的 EXIF、XMP、Photoshop 段与注释段、编码结束标记之后的字节；JPEG 2000 容器里四个必需
+    盒子以外的盒子，含图片头里的子盒子）——只留解码显色要用的段，按字节删、不重新编码；少见结构改写后逐张解码核对
+    像素，读不出、解不开、对不上同样上抛（见 _strip_image_stream_metadata）。
   正文与图片、文字层、显示中的表单字段的字段名与填写值、批注与签章的外观流照旧都在。
   两处是 PyMuPDF 的既有行为，不是这里加的：带回复关系（/IRT）的批注 insert_pdf 本来就不带；一次构建里有多段时，
   后几段里与前面重名的上级字段会被改名（group → "group [79]"），字段名跟着变，显示不受影响。
@@ -543,7 +546,8 @@ def build_upload_pdf(doc, page_ranges) -> bytes:
     追加完各段页之后，图片流里的附属信息也在这里去掉（见 _strip_image_stream_metadata）：读不出、核对不过同样上抛。
     处理过程中任何一步抛错都原样上抛、不返回字节：未处理的内容不得发出去（调用方会把整份文档交本机引擎）。
     不改传进来的 doc——PyMuPDF 的 insert_pdf 会顺手改源文档（表单字典、被追加页上的注释），这里原样写回（见
-    _append_pages_for_upload）；所以同一份 doc 上可以连续构建任意多次，每次的结果都与第一次相同。
+    _append_pages_for_upload）；所以同一份 doc 上可以连续构建任意多次，每次的内容都与第一次相同（只差保存时新生成的
+    文件标识 /ID）。
     同步 CPU 操作，在事件循环线程上执行（PyMuPDF 非线程安全，见 recognize_pdf 内注）。
     """
     sub = pymupdf.open()
