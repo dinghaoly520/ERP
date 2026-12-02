@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * U盾管理 — 四川CA（SCCA）专属（2026-10-14 全面适配）
+ * 证书与U盾 — 四川CA（SCCA）专属（2026-10-14 全面适配）
  *  - 本机连接：SccaUKeyAdapter.probe（wss://localhost:36171），2s 轮询
  *  - 证书投影：GET /api/ca/capabilities（provider/credentialScheme/revision/activeBinding 双证）
  *  - 绑定链：CaBindingWizard（reauth→盾枚举→bind-challenge→PIN 签→bind）
@@ -21,6 +21,7 @@ import {
   FileLock,
 } from "lucide-react";
 import { supplierApi } from "@/lib/api/supplier";
+import { getActiveCaBinding } from "@/lib/ca-binding";
 import { ApiError } from "@/lib/api";
 import { EmptyState, LoadingBlock } from "@/components/ui";
 import { CaBindingWizard } from '@/components/ca-binding-wizard';
@@ -42,8 +43,6 @@ interface CaCapabilities {
     encryptionCert: { serialHex: string; subject: string; notAfter: string } | null;
   } | null;
   allowedActions: string[];
-  allowedEnvelopeVersions: string[];
-  disabledReasons: string[];
 }
 
 /** 证书卡内的主体名提取（DN 的 CN） */
@@ -129,7 +128,8 @@ export default function UkeyManagePage() {
     return () => { alive = false; clearInterval(timer); };
   }, []);
 
-  const isBound = caps?.provider === 'scca' && caps?.activeBinding?.kind === 'ca';
+  // 绑没绑定以共用判据为准（与提交页、绑定向导、补传卡同一处）；证书卡的文字照接口原样显示
+  const isBound = !!getActiveCaBinding(caps);
   const binding = caps?.activeBinding;
 
   if (loading) return <LoadingBlock />;
@@ -137,7 +137,7 @@ export default function UkeyManagePage() {
 
   return (
     <>
-      <SpPageHero icon={KeyRound} title="U盾管理" sub="四川CA 数字证书与 U盾管理" />
+      <SpPageHero icon={KeyRound} title="证书与U盾" sub="四川CA 数字证书与 U盾管理" />
 
       {/* ═══ KPI 行：本机连接 / 绑定状态 / 签名证 / 加密证 ═══ */}
       <div className="ukey-kpi-row">

@@ -1,0 +1,34 @@
+/**
+ * CA 证书绑定状态的统一判据（能力接口 GET /api/ca/capabilities）。
+ *
+ * 绑定向导、U盾页、提交页、补传卡都从这里取，别再各自读接口字段。
+ * 2026-12-02 之前提交页自己判：先看接口的「可投递方式」里有没有加密投递——那个字段要
+ * 「已绑证书」且「开关开」才列，平台全面开放后它只会在没绑证书时为假，于是没绑证书的
+ * 供应商全被说成「平台没开放」，真正该出现的「请先绑定」走不到。
+ * 投递的硬前置只有一个：已绑定 CA 证书。
+ */
+
+/** 当前生效的绑定里，本门户用到的字段 */
+export interface CaActiveBinding {
+  id?: string;
+  kind: 'ca' | 'legacy';
+  signingCert?: { serialHex?: string; subject?: string; notAfter?: string; sha256Fingerprint?: string } | null;
+  encryptionCert?: { serialHex?: string; subject?: string; notAfter?: string } | null;
+}
+
+/**
+ * 当前生效的绑定是不是 CA 证书绑定。没绑、或还是旧的绑定方式，都返回 null。
+ * 接口对 CA 证书绑定回 provider='scca' 且 kind='ca'，两个条件同真同假，一并核对。
+ * 入参不设类型：这是对接口返回值的运行时判断，页面拿来就能用。
+ */
+export function getActiveCaBinding(caps: unknown): CaActiveBinding | null {
+  const capsLike = caps as { provider?: unknown; activeBinding?: CaActiveBinding | null } | null | undefined;
+  const binding = capsLike?.activeBinding;
+  return capsLike?.provider === 'scca' && binding?.kind === 'ca' ? binding : null;
+}
+
+/** 签名证书指纹——提交、补传靠它选盾和组装信封；缺了、或不是字符串，返回 null */
+export function getSigningCertFingerprint(binding: unknown): string | null {
+  const fingerprint = (binding as CaActiveBinding | null | undefined)?.signingCert?.sha256Fingerprint;
+  return typeof fingerprint === 'string' && fingerprint ? fingerprint : null;
+}

@@ -11,6 +11,7 @@ import * as scca from '@/utils/scca-ukey';
 import { NO_CERT_MESSAGE, ukeyErrorMessage } from '@/utils/ukey-error-message';
 import type { SccaDualCert } from '@water-erp/ukey';
 import { supplierApi } from '@/lib/api/supplier';
+import { getActiveCaBinding } from '@/lib/ca-binding';
 import { ApiError } from '@water-erp/client';
 
 type Step = 'idle' | 'reauth' | 'probing' | 'select-cert' | 'challenge' | 'awaiting-pin' | 'submitting' | 'success' | 'failed';
@@ -35,12 +36,13 @@ export function CaBindingWizard({ onBound }: { onBound?: () => void }) {
       try {
         const caps = await supplierApi.caCapabilities();
         if (!alive) return;
-        if (caps?.provider === 'scca' && caps?.activeBinding?.kind === 'ca') {
+        const binding = getActiveCaBinding(caps);
+        if (binding) {
           setBound({
-            id: caps.activeBinding.id,
-            signingSerial: caps.activeBinding.signingCert?.serialHex,
-            encryptionSerial: caps.activeBinding.encryptionCert?.serialHex,
-            notAfter: caps.activeBinding.signingCert?.notAfter,
+            id: binding.id,
+            signingSerial: binding.signingCert?.serialHex,
+            encryptionSerial: binding.encryptionCert?.serialHex,
+            notAfter: binding.signingCert?.notAfter,
           });
         }
       } catch { /* 查询失败保持未绑定视图 */ }
