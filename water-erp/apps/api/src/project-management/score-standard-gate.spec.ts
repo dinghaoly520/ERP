@@ -341,8 +341,9 @@ describe('listBidProjectRefs（只读解析，不创建）', () => {
       announcement: { findMany: jest.fn().mockResolvedValue([]) },
     });
     await expect(svc.listBidProjectRefs('pmi-1')).resolves.toEqual([
-      { id: 'bp-1', round: 1, projectCode: 'SC-CG-1', stage: 'ARCHIVED', failedBidNoticePublished: false },
-      { id: 'bp-2', round: 2, projectCode: 'SC-CG-2', stage: 'SUBMIT', failedBidNoticePublished: false },
+      // failedBidNoticeScheduled（2026-12-02）：该轮流标公告有待发的定时草稿时带出草稿信息，没有就是 null（本例公告查询为空）
+      { id: 'bp-1', round: 1, projectCode: 'SC-CG-1', stage: 'ARCHIVED', failedBidNoticePublished: false, failedBidNoticeScheduled: null },
+      { id: 'bp-2', round: 2, projectCode: 'SC-CG-2', stage: 'SUBMIT', failedBidNoticePublished: false, failedBidNoticeScheduled: null },
     ]);
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { projectManagementItemId: 'pmi-1' } }),
