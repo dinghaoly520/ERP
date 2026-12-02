@@ -10,6 +10,7 @@ import { TriangleAlert, Check, X, Upload, Plus, Trash2, FolderPlus, CircleCheck,
 import { api } from "@/lib/api";
 import { bidApi } from "@/lib/api/bid";
 import { supplierApi } from "@/lib/api/supplier";
+import { submissionStatusLabel, showSaveDraft, WITHDRAWN_BID_HINT } from "@/lib/bid-submission-status";
 import { useAutoSave } from "@/hooks/use-auto-save";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { SpPageHero } from "@/components/sp-page-hero";
@@ -712,8 +713,8 @@ function BidSubmitInner() {
                 <div className="card-header">
                   <span className="card-title">标书信息</span>
                   {existingSubmission && (
-                    <span className={`b-tag ${existingSubmission.status === "draft" ? "b-tag--info" : "b-tag--success"}`}>
-                      {existingSubmission.status === "draft" ? "草稿" : "已提交"}
+                    <span className={`b-tag ${existingSubmission.status === "submitted" ? "b-tag--success" : "b-tag--info"}`}>
+                      {submissionStatusLabel(existingSubmission.status)}
                     </span>
                   )}
                 </div>
@@ -871,7 +872,12 @@ function BidSubmitInner() {
                     {draft.lastSavedAt && dayjs(draft.lastSavedAt).isValid() && (
                       <span className="auto-save-hint">已自动保存 {dayjs(draft.lastSavedAt).format("HH:mm")}</span>
                     )}
-                    <SpButton loading={saving} icon={FolderPlus} onClick={saveDraft}>保存草稿</SpButton>
+                    {/* 已撤回的标书不能另存草稿（2026-12-02 用户裁定）：按钮不放出来，原位置说明下一步怎么做 */}
+                    {showSaveDraft(existingSubmission?.status) ? (
+                      <SpButton loading={saving} icon={FolderPlus} onClick={saveDraft}>保存草稿</SpButton>
+                    ) : (
+                      <span className="auto-save-hint withdrawn-hint">{WITHDRAWN_BID_HINT}</span>
+                    )}
                     {existingSubmission?.status === "draft" && (
                       <SpButton danger loading={deleting} icon={Trash2} onClick={() => setDeleteDialogVisible(true)}>删除草稿</SpButton>
                     )}
