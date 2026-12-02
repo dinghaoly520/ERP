@@ -2758,6 +2758,59 @@ class JpegStripTest(unittest.TestCase):
             with self.subTest(label=label), self.assertRaises(ValueError):
                 online_ocr._strip_jpeg_metadata(JPEG_SOI + frame + jpeg_segment(JPEG_SOS) + b"\x01\x02" + b"\xff\xff")
 
+    # ── 订正轮（12-02 裁定）：扫描里的重启标记、续扫的收尾规则、少见看的是出现过的每一处帧头 ──
+
+    def test_a_restart_marker_does_not_end_an_arithmetic_scan(self):
+        # 算术编码的扫描里，FF D0–D7 是重启标记：只结束一段编码数据，扫描接着往下（T.81），与霍夫曼的扫描同一个
+        # 道理——上面「算术编码按它自己的规则找结束」那条没带到重启标记。要是把它当成扫描到此为止，它后面的编码数据
+        # 就不是标记了，整张图会被当成读不出来
+        stream = (JPEG_SOI + jpeg_segment(JPEG_SOF9) + jpeg_segment(JPEG_DAC) + jpeg_segment(JPEG_SOS)
+                  + b"\x11\xff\xd0\x22" + jpeg_segment(JPEG_COM, b"SENTINEL") + JPEG_EOI)
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream),
+                         (JPEG_SOI + jpeg_segment(JPEG_SOF9) + jpeg_segment(JPEG_DAC) + jpeg_segment(JPEG_SOS)
+                          + b"\x11\xff\xd0\x22" + JPEG_EOI, True))
+
+    def test_fill_bytes_before_a_restart_marker_do_not_end_a_huffman_scan(self):
+        # T.81 允许任何标记前面带填充字节，重启标记也一样：FF FF D0 仍在扫描里面，它后面的 02 是编码数据、不是标记。
+        # 这是合法的输入，不能当成读不出来。语料里见不到这种结构——算少见，调用方要逐张核对像素（前面的注释段删在
+        # 第一张扫描之前，不算少见；这里的 True 只因为带填充字节的重启标记）
+        stream = (JPEG_SOI + jpeg_segment(JPEG_COM, b"SENTINEL") + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS)
+                  + b"\x01" + b"\xff\xff\xd0" + b"\x02" + JPEG_EOI)
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream),
+                         (JPEG_SOI + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS)
+                          + b"\x01\xff\xff\xd0\x02" + JPEG_EOI, True))
+
+    def test_fill_bytes_before_a_restart_marker_do_not_end_an_arithmetic_scan(self):
+        # 同上，算术编码：FF FF D3 不结束扫描，扫描之后的注释段照常删
+        stream = (JPEG_SOI + jpeg_segment(JPEG_SOF9) + jpeg_segment(JPEG_DAC) + jpeg_segment(JPEG_SOS)
+                  + b"\x01" + b"\xff\xff\xd3" + b"\x02" + jpeg_segment(JPEG_COM, b"SENTINEL") + JPEG_EOI)
+        self.assertEqual(online_ocr._strip_jpeg_metadata(stream),
+                         (JPEG_SOI + jpeg_segment(JPEG_SOF9) + jpeg_segment(JPEG_DAC) + jpeg_segment(JPEG_SOS)
+                          + b"\x01\xff\xff\xd3\x02" + JPEG_EOI, True))
+
+    def test_a_resumed_scan_ends_by_the_same_rules_as_any_other_scan(self):
+        # 续扫与别的扫描是同一个收尾规则：从重启标记之后紧接着的地方往下找；停在一个标记上就照常往下走（EOI 之后的
+        # 尾巴照常截掉），到末尾都没遇到标记就是流被截断——不截、算少见（与上面「流被截断、没有 EOI」那条同口径）
+        cases = (("重启标记之后紧跟着 EOI，EOI 之后的尾巴照常截掉",
+                  JPEG_SOI + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\x01" + b"\xff\xff\xd0" + JPEG_EOI
+                  + b"trailing",
+                  JPEG_SOI + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\x01" + b"\xff\xff\xd0" + JPEG_EOI),
+                 ("续扫途中到末尾也没遇到标记：流被截断，不截",
+                  JPEG_SOI + jpeg_segment(JPEG_SOF0) + jpeg_segment(JPEG_SOS) + b"\x01" + b"\xff\xff\xd0" + b"\x02",
+                  None))
+        for label, stream, expected in cases:
+            with self.subTest(label=label):
+                self.assertEqual(online_ocr._strip_jpeg_metadata(stream), (expected, True))
+
+    def test_an_uncommon_frame_header_counts_even_when_a_later_one_is_common(self):
+        # 少见看的是出现过的帧头，不是最后一个：算术编码、渐进式的帧头出现过一处，这张图就得核对像素——哪怕它的扫描
+        # 之后又跟着一个 SOF0（多帧的流本来就少见）。这里只有一张扫描，「扫描不止一张」那条兜不住它
+        for label, frame in (("算术编码", JPEG_SOF9), ("渐进式", JPEG_SOF2)):
+            with self.subTest(label=label):
+                stream = (JPEG_SOI + jpeg_segment(frame) + jpeg_segment(JPEG_SOS) + b"\x01\x02"
+                          + jpeg_segment(JPEG_SOF0) + JPEG_EOI)
+                self.assertEqual(online_ocr._strip_jpeg_metadata(stream), (None, True))
+
 
 class JpegOnRealImagesTest(unittest.TestCase):
     """_strip_jpeg_metadata 用在真图片上：Pillow 编码的五档——基线、渐进式、带重启标记、灰度、CMYK——各塞进带哨兵的

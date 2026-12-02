@@ -325,7 +325,7 @@ _JPEG_MARKER_RE = re.compile(rb"\xff+([^\x00\xff])")
 #   按霍夫曼的规则找会把第一个 FF 45 当成标记。D0–D7 同样不算：重启标记只结束一段编码数据，扫描接着往下。
 # 两条都收「FF FF」：标记前可以有任意多个填充字节 FF，这串 FF 属于它后面那个标记，正则因此落在它的第一个上——
 # 标记的起点就是填充字节的起点。截到这串 FF 就没有了下文的，与「该读标记的地方只有填充字节」是同一种读不出来
-# （_JPEG_MARKER_RE 认不出来），不算「找不到 EOI」。
+# （_JPEG_MARKER_RE 认不出来），不算「找不到 EOI」。正则停在重启标记上时扫描没完——见 _jpeg_scan_end。
 _JPEG_SCAN_END_HUFFMAN = re.compile(rb"\xff[^\x00\xd0-\xd7]")
 _JPEG_SCAN_END_ARITHMETIC = re.compile(rb"\xff[^\x00-\x8f\xd0-\xd7]")
 # 帧头是这几个的，它后面的扫描是算术编码：SOF9–SOF11、SOF13–SOF15（C9–CB、CD–CF）
@@ -334,6 +334,27 @@ _JPEG_ARITHMETIC_SOF = frozenset({0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF})
 # CC（算术编码的条件表 DAC）不是帧头，不算——DAC 只跟着算术编码的帧头出现，那本身已经少见
 _JPEG_COMMON_MARKERS = (frozenset(range(0xC0, 0xD0)) | frozenset(range(0xE0, 0xF0))
                         | {0xD9, 0xDA, 0xDB, 0xDD, 0xFE}) - {0xC8, 0xCC}
+
+
+def _jpeg_scan_end(data: bytes, start: int, scan_end: re.Pattern) -> tuple[Optional[int], bool]:
+    """扫描数据（没有长度字段）到哪里结束。返回 (扫描之后那个标记的起点, 扫描有没有在重启标记上续过)；到末尾也没
+    遇到标记——流被截断、没有 EOI——起点返回 None。
+
+    正则停在重启标记（D0–D7）上时扫描没完。T.81 允许任何标记前面带填充字节，重启标记也一样：`FF FF D0` 仍在扫描
+    里面，它后面还是编码数据。能停在这儿只可能是重启标记前面带了填充字节——不带的话两条扫描结束的正则不会停
+    （它们都把 D0–D7 排除在外）。所以从它之后接着找，直到停在一个不是重启标记的标记上；每次都越过了一个重启标记，
+    不会原地打转。
+    续过就是少见结构（语料里见不到），第二个返回值是 True，由调用方并入「少见」。"""
+    resumed = False
+    while True:
+        found = scan_end.search(data, start)
+        if found is None:
+            return None, resumed
+        marker = _JPEG_MARKER_RE.match(data, found.start())
+        if marker is None or not 0xD0 <= marker.group(1)[0] <= 0xD7:  # 不是重启标记（或只剩填充字节）
+            return found.start(), resumed
+        resumed = True
+        start = marker.end()
 
 
 def _strip_jpeg_metadata(data: bytes) -> tuple[Optional[bytes], bool]:
@@ -351,14 +372,14 @@ def _strip_jpeg_metadata(data: bytes) -> tuple[Optional[bytes], bool]:
 
     少见结构 = 语料里见不到、剥离的正确性光靠结构保证不了的那些，调用方拿到 True 要逐张解码核对像素：帧头不是
     SOF0 / SOF1（渐进式、算术编码、无损…）、扫描不止一张、第一张扫描之后删过段、段外出现过 _JPEG_COMMON_MARKERS
-    以外的标记、没有 EOI。"""
+    以外的标记、扫描里有前面带填充字节的重启标记、没有 EOI。"""
     if not data.startswith(b"\xff\xd8"):
         raise ValueError(_UPLOAD_JPEG_UNREADABLE)
     end = len(data)
     pos = 2  # 下一个标记——或它前面的填充字节——的位置
     pieces = []  # 删过段才有内容：留下来的字节一截一截记着，最后一截在循环之后补；第一截从 SOI 起算
     kept_from = 0
-    frame = None  # 最近一个帧头的标记码
+    frame = None  # 最近一个帧头的标记码；一张都没有 = None（算少见）
     arithmetic = False
     scans = 0
     uncommon = False
@@ -387,20 +408,23 @@ def _strip_jpeg_metadata(data: bytes) -> tuple[Optional[bytes], bool]:
                 uncommon = uncommon or scans > 0  # 第一张扫描之后删了段
         elif code == 0xDA:  # SOS：段头到此为止，往下直到下一个标记都是扫描数据
             scans += 1
-            found = (_JPEG_SCAN_END_ARITHMETIC if arithmetic else _JPEG_SCAN_END_HUFFMAN).search(data, seg_end)
-            if found is None:  # 到末尾也没遇到标记：流被截断、没有 EOI——不截，扫描数据留到末尾
+            pos, resumed = _jpeg_scan_end(data, seg_end, _JPEG_SCAN_END_ARITHMETIC if arithmetic
+                                          else _JPEG_SCAN_END_HUFFMAN)
+            if pos is None:  # 到末尾也没遇到标记：流被截断、没有 EOI——不截，扫描数据留到末尾
                 kept_to = end
                 uncommon = True
                 break
-            pos = found.start()  # 标记的起点；它前面有填充字节时，就是这串 FF 的起点
-            continue
+            uncommon = uncommon or resumed  # 扫描在带填充字节的重启标记上续过
+            continue  # pos 是标记的起点；它前面有填充字节时，就是这串 FF 的起点
         else:
             uncommon = uncommon or code not in _JPEG_COMMON_MARKERS
             if 0xC0 <= code <= 0xCF and code not in (0xC4, 0xC8, 0xCC):  # 帧头
                 frame = code
                 arithmetic = code in _JPEG_ARITHMETIC_SOF
+                if code not in (0xC0, 0xC1):  # 帧头不是 SOF0、SOF1（渐进式、算术编码、无损…）：出现过一处就少见，
+                    uncommon = True  # 不只看最后一处——多帧的流里，后面的帧头盖不掉前面的
         pos = seg_end
-    uncommon = uncommon or scans > 1 or frame not in (0xC0, 0xC1)  # 帧头是 SOF0、SOF1 的才算常见
+    uncommon = uncommon or scans > 1 or frame is None  # 扫描不止一张、一张帧头都没有，都少见
     if pieces:
         pieces.append(data[kept_from:kept_to])
         return b"".join(pieces), uncommon
