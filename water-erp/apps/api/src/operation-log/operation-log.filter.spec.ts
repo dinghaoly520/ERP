@@ -20,7 +20,8 @@ describe('shouldExclude', () => {
 
   it('正常业务接口放行', () => {
     expect(shouldExclude('GET', '/api/bid/projects', DEFAULT_EXCLUDE_PATHS)).toBe(false);
-    expect(shouldExclude('GET', '/api/auth/me', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 原「放行」样本 /api/auth/me 是会话自检，2026-12-02 起入排除表（见下方「日志降噪」用例）；换成真实业务读
+    expect(shouldExclude('GET', '/api/expert/profile', DEFAULT_EXCLUDE_PATHS)).toBe(false);
   });
 
   it(':3007 任务板 30s 轮询 GET 排除（O5，2026-08-28）', () => {
@@ -64,7 +65,9 @@ describe('shouldExclude', () => {
     expect(shouldExclude('GET', '/api/expert-admin/invitations/p1/u1/confirm', DEFAULT_EXCLUDE_PATHS)).toBe(true);
     // 「方法限定」用例内追加（该前缀下还有 retry POST，必须保留审计）：
     expect(shouldExclude('POST', '/api/bid/projects/p1/retry-ai-bidders', DEFAULT_EXCLUDE_PATHS)).toBe(false);
-    expect(shouldExclude('GET', '/api/bid/projects/p1', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 正则 $ 锚：不牵连子路径（评标结果读是真业务读）
+    expect(shouldExclude('GET', '/api/bid/projects/p1/evaluation-results', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // GET /api/bid/projects/p1 本身 2026-12-02 起入排除表（开标确认面板 30s 轮询，见下方「日志降噪·定时轮询」）
   });
 
   it('字符串前缀模式仍匹配任意方法（向后兼容）', () => {
@@ -96,6 +99,107 @@ describe('shouldExclude', () => {
     expect(shouldExclude('GET', '/api/sasac/access-logs', DEFAULT_EXCLUDE_PATHS)).toBe(false);
     expect(shouldExclude('GET', '/api/project-management/pending-jobs/abc', DEFAULT_EXCLUDE_PATHS)).toBe(true);
     expect(shouldExclude('POST', '/api/project-management/pending-jobs/abc', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+  });
+
+  // ── 日志降噪（2026-12-02）：生产日志被「不带业务含义的成功读」刷屏，读不出谁在做什么。
+  //    判据三条——匿名公开读、会话与布局自检、按定时器轮询；失败照旧打一行（异常过滤器），只是不再落库。
+  it('日志降噪·匿名公开读：没有「谁」，成功也没有信息量；管理端同前缀接口与同路径写操作不受牵连', () => {
+    // 公开门户首页每次访问并发取 12 类公告（生产实录：110ms 内 24 行）
+    expect(shouldExclude('GET', '/api/announcements/public', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/announcements/public/abc123', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    // 服务器标准时钟（截止预检 / 标准时钟组件的校时）
+    expect(shouldExclude('GET', '/api/time', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    // 公开配置：供应商投标详情页每次加载各取一次
+    expect(shouldExclude('GET', '/api/system-config/clarification-notice', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/system-config/objection-contact', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    // 不牵连：管理端公告接口照常记录
+    expect(shouldExclude('GET', '/api/announcements', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('GET', '/api/announcements/abc123', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('POST', '/api/announcements', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 不牵连：同路径的管理员写操作
+    expect(shouldExclude('PUT', '/api/system-config/clarification-notice', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('PUT', '/api/system-config/objection-contact', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('GET', '/api/system-config/health', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+  });
+
+  it('日志降噪·会话与布局自检：每次进页面都带一遍、不表达业务动作；同路径写操作与相邻业务读照常记录', () => {
+    // /auth/me 是各门户的会话闸门（中间件每次页面导航、外壳挂载各调一次；开发库近 14 天占全部行的 11.9%）
+    expect(shouldExclude('GET', '/api/auth/me', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/auth/me/', DEFAULT_EXCLUDE_PATHS)).toBe(true); // 带尾斜杠的请求同样命中
+    expect(shouldExclude('PATCH', '/api/auth/me', DEFAULT_EXCLUDE_PATHS)).toBe(false); // admin 直改资料
+    expect(shouldExclude('GET', '/api/auth/me/login-history', DEFAULT_EXCLUDE_PATHS)).toBe(false); // 本人登录历史是真实查看
+    expect(shouldExclude('GET', '/api/user-settings', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('PATCH', '/api/user-settings', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('GET', '/api/supplier-portal/profile', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/supplier-portal/status', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    // 不牵连：U 盾证书读是真实业务读（精确匹配，不用前缀）
+    expect(shouldExclude('GET', '/api/supplier-portal/profile/cert', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('GET', '/api/supplier-portal/profile/cert/challenge', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('DELETE', '/api/supplier-portal/profile/cert/c1', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('GET', '/api/expert/profile/contact-check', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/expert/profile', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('PATCH', '/api/expert/profile', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('POST', '/api/expert/profile/confirm-contact', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+  });
+
+  it('日志降噪·定时轮询：页面开着就按固定间隔打的只读接口；同前缀的写接口与子资源读照常记录', () => {
+    // 通知列表（供应商工作台 / 通知页 30s）
+    expect(shouldExclude('GET', '/api/notifications', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('POST', '/api/notifications/mark-all-read', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 投标项目详情（:3005 开标确认面板 30s；监管时间线只取该项目最近 150 行，轮询行会把真动作挤出去）
+    expect(shouldExclude('GET', '/api/bid/projects/p1', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/bid/projects/p1/', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('PATCH', '/api/bid/projects/p1', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 专家项目详情（待签到 / 口令待验 / 启动前待命时 10s）
+    expect(shouldExclude('GET', '/api/expert/projects/p1', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    // 平板联动提示（平板打分页 2.5s，评标全程不停——单台一小时 1400 多行）；桌面端发出联动是真动作
+    expect(shouldExclude('GET', '/api/expert/projects/p1/focus-hint', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('POST', '/api/expert/projects/p1/focus-hint', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 配对：出码后桌面端 3s 查状态；平板留档照豁免 5s
+    expect(shouldExclude('GET', '/api/expert/pairing-ticket/t1/status', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/expert/projects/p1/pairing-photo-status', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('POST', '/api/expert/projects/p1/pairing-photo', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('DELETE', '/api/expert/projects/p1/pairing', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 开标大厅在场名单（交流抽屉打开期间 30s 兜底）
+    expect(shouldExclude('GET', '/api/opening-hall/p1/presence', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    // 公告投标情况（公告详情页 / 投标情况弹窗、项目详情面板 30s）
+    expect(shouldExclude('GET', '/api/announcements/a1/participants', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/announcements/project/P-2026-001/participants', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    // 回执清单（供应商选取页 30s）
+    expect(shouldExclude('GET', '/api/supplier/rsvp/list', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/supplier/rsvp/verify', DEFAULT_EXCLUDE_PATHS)).toBe(false); // 打开回执链接是真实事件
+    expect(shouldExclude('POST', '/api/supplier/rsvp/respond', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 知识库（审查文件面板、评审助手面板开着时 5s）
+    expect(shouldExclude('GET', '/api/knowledge', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/knowledge/assistant-overview', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('GET', '/api/knowledge/k1', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldExclude('POST', '/api/knowledge', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+  });
+
+  it('日志降噪不扩大：进页面读一次状态的接口、各端子资源读仍是真实查看行为，照常记录', () => {
+    for (const p of [
+      // 供应商投标详情页 / 投递页每次进入读一次（不是定时器，频率有限）
+      '/api/supplier-portal/bid-projects/p1',
+      '/api/supplier-portal/bid-projects/p1/bid-document',
+      '/api/supplier-portal/bid-projects/p1/my-outcome',
+      '/api/supplier-portal/bid-submissions/p1',
+      '/api/supplier-portal/projects/p1/clarifications',
+      '/api/supplier-portal/dashboard-stats',
+      // 专家端 / 开评标端子资源
+      '/api/expert/projects/p1/my-scores',
+      '/api/expert/projects/p1/quote-history',
+      '/api/expert/projects/p1/memos',
+      '/api/bid/projects/p1/evaluation-results',
+      '/api/opening-hall/p1/messages',
+      '/api/opening-hall/p1/unread',
+      // 列表页
+      '/api/bid/projects',
+      '/api/expert/projects',
+      '/api/project-management',
+      '/api/companies',
+    ]) {
+      expect(shouldExclude('GET', p, DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    }
   });
 });
 

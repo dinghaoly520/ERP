@@ -55,11 +55,13 @@ describe('OperationLog (e2e)', () => {
   });
 
   it('已认证请求被记录：带请求号、处理器与中文动作', async () => {
-    const res = await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', expertCookie).set('X-Portal', 'expert').expect(200);
+    // 样本取一条真实业务读（专家个人资料）。原样本 GET /api/auth/me 是会话自检，
+    // 2026-12-02 起入排除表（成功不落库），改由下一条用例单独验
+    const res = await request(app.getHttpServer()).get('/api/expert/profile').set('Cookie', expertCookie).set('X-Portal', 'expert').expect(200);
     await new Promise((r) => setTimeout(r, 300));
-    const found = await prisma.operationLog.findFirst({ where: { path: '/api/auth/me', method: 'GET' }, orderBy: { createdAt: 'desc' } });
+    const found = await prisma.operationLog.findFirst({ where: { path: '/api/expert/profile', method: 'GET' }, orderBy: { createdAt: 'desc' } });
     expect(found).toMatchObject({ role: 'bid_expert', portal: 'expert', statusCode: 200 });
-    expect(found!.meta).toEqual({ requestId: res.headers['x-request-id'], handler: 'AuthController.me', route: '/api/auth/me', action: '获取当前用户信息' });
+    expect(found!.meta).toEqual({ requestId: res.headers['x-request-id'], handler: 'ExpertController.getProfile', route: '/api/expert/profile', action: '专家个人资料' });
   });
 
   it('login 请求 password 被脱敏', async () => {
@@ -156,10 +158,20 @@ describe('OperationLog (e2e)', () => {
       lines.push({ message: String(message), requestId: currentLogContext()?.requestId });
     });
     try {
-      const res = await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', expertCookie).set('X-Portal', 'expert').expect(200);
-      const line = lines.find((l) => l.message.startsWith('→ 获取当前用户信息 GET /api/auth/me 200'));
+      // 样本取一条真实业务读：原样本 GET /api/auth/me 是会话自检，2026-12-02 起入排除表，成功不再打完成行
+      const res = await request(app.getHttpServer()).get('/api/expert/profile').set('Cookie', expertCookie).set('X-Portal', 'expert').expect(200);
+      const line = lines.find((l) => l.message.startsWith('→ 专家个人资料 GET /api/expert/profile 200'));
       expect(line).toBeDefined();
       expect(line!.requestId).toBe(res.headers['x-request-id']);
+
+      // 正对照成立后，再看排除表路径：同一会话、同样成功，既不打行、也不落库
+      const before = new Date();
+      await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', expertCookie).set('X-Portal', 'expert').expect(200);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(lines.some((l) => l.message.includes('/api/auth/me'))).toBe(false);
+      // 按时间窗数，不按「有没有行」——库里可能有降噪之前留下的旧行
+      const rows = await prisma.operationLog.count({ where: { path: '/api/auth/me', method: 'GET', createdAt: { gt: before } } });
+      expect(rows).toBe(0);
     } finally {
       log.mockRestore();
       if (previous === undefined) delete process.env.HTTP_ACCESS_LOG; else process.env.HTTP_ACCESS_LOG = previous;
@@ -195,9 +207,11 @@ describe('OperationLog (e2e)', () => {
   it('被顶下线的 401 行三列带身份，error 存 [错误码] 中文原因', async () => {
     const first = await loginAs(app, 'Swhi-CGZX-05', 'Swhi-CGZX-05@2026', 'web');
     await loginAs(app, 'Swhi-CGZX-05', 'Swhi-CGZX-05@2026', 'web');
-    await request(app.getHttpServer()).get('/api/user-settings').set('Cookie', first).set('X-Portal', 'web').expect(401);
+    // 样本用 /api/procurements：原样本 GET /api/user-settings 是布局级自检，2026-12-02 起入排除表——
+    // 排除表路径的失败只打一行、不落库，验不了「401 行带身份」
+    await request(app.getHttpServer()).get('/api/procurements').set('Cookie', first).set('X-Portal', 'web').expect(401);
     await new Promise((r) => setTimeout(r, 300));
-    const row = await prisma.operationLog.findFirst({ where: { path: '/api/user-settings', method: 'GET', statusCode: 401 }, orderBy: { createdAt: 'desc' } });
+    const row = await prisma.operationLog.findFirst({ where: { path: '/api/procurements', method: 'GET', statusCode: 401 }, orderBy: { createdAt: 'desc' } });
     expect(row).toMatchObject({ userId: expect.any(String), username: 'Swhi-CGZX-05', role: 'staff' });
     expect(row!.error).toBe('[SESSION_REPLACED] 该账号已在其他设备登录，请重新登录');
   });

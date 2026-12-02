@@ -74,10 +74,12 @@ describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
   let spies: Record<'log' | 'warn' | 'error', jest.SpyInstance>;
   let saved: Record<string, string | undefined>;
   const identity = { userId: 'u1', username: 'Swhi-CGZX-05', role: 'staff', displayName: '彭强' };
+  // 样本取一条真实业务读（专家个人资料）。原样本 /api/auth/me 是会话自检，2026-12-02 起入排除表——
+  // 拦截器对排除表路径直接放行，拿它当「普通请求」样本会让下面整组完成行用例测不到东西
   const baseReq = () => ({
-    method: 'GET', path: '/api/auth/me', originalUrl: '/api/auth/me', url: '/api/auth/me', headers: {}, socket: {},
-    route: { path: '/api/auth/me' },
-    handlerMeta: { handler: 'AuthController.me', route: '/api/auth/me', action: '获取当前用户信息' },
+    method: 'GET', path: '/api/expert/profile', originalUrl: '/api/expert/profile', url: '/api/expert/profile', headers: {}, socket: {},
+    route: { path: '/api/expert/profile' },
+    handlerMeta: { handler: 'ExpertController.getProfile', route: '/api/expert/profile', action: '专家个人资料' },
   }) as any;
   const ctxFor = (req: any) => ({ switchToHttp: () => ({ getRequest: () => req, getResponse: () => ({ statusCode: 200 }) }) }) as any;
   const inRequest = <T>(req: any, body: () => T) =>
@@ -114,11 +116,11 @@ describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
     spies.log.mockImplementation(() => { seen = currentLogContext(); });
     await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), { handle: () => of({ ok: true }) })));
     expect(spies.log).toHaveBeenCalledTimes(1);
-    expect(spies.log.mock.calls[0][0]).toMatch(/^→ 获取当前用户信息 GET \/api\/auth\/me 200 \d+ms$/);
+    expect(spies.log.mock.calls[0][0]).toMatch(/^→ 专家个人资料 GET \/api\/expert\/profile 200 \d+ms$/);
     expect(seen).toMatchObject({ requestId: '4be10a77', identity });
     expect(svc.create).toHaveBeenCalledWith(expect.objectContaining({
       userId: 'u1', statusCode: 200, durationMs: expect.any(Number),
-      meta: { requestId: '4be10a77', handler: 'AuthController.me', route: '/api/auth/me', action: '获取当前用户信息' },
+      meta: { requestId: '4be10a77', handler: 'ExpertController.getProfile', route: '/api/expert/profile', action: '专家个人资料' },
     }));
     expect(svc.create.mock.calls[0][0].durationMs).toBeGreaterThanOrEqual(50);
     expect(req.__oplogRecorded).toBe(true);
@@ -129,7 +131,7 @@ describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
     const req = { ...baseReq(), method: 'POST', body: { name: '甲' } };
     await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), fail(() => new BadRequestException({ code: 'BAD_DRAFT_KEY', error: '不支持的草稿键' })))).catch(() => undefined));
     expect(spies.warn).toHaveBeenCalledTimes(1);
-    expect(spies.warn.mock.calls[0][0]).toMatch(/^→ 获取当前用户信息 POST \/api\/auth\/me 400 \d+ms \[BAD_DRAFT_KEY\] 不支持的草稿键 参数=\{"name":"甲"\}$/);
+    expect(spies.warn.mock.calls[0][0]).toMatch(/^→ 专家个人资料 POST \/api\/expert\/profile 400 \d+ms \[BAD_DRAFT_KEY\] 不支持的草稿键 参数=\{"name":"甲"\}$/);
     expect(svc.create.mock.calls[0][0]).toMatchObject({ statusCode: 400, error: '[BAD_DRAFT_KEY] 不支持的草稿键' });
   });
 
@@ -148,6 +150,25 @@ describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
     await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), { handle: () => of(1) })));
     expect(spies.log).not.toHaveBeenCalled();
     expect(svc.create).not.toHaveBeenCalled();
+  });
+
+  it('日志降噪（2026-12-02）：会话自检 GET /api/auth/me 成功静默、不落库；同路径的 PATCH 照常记', async () => {
+    const interceptor = await build();
+    const me = {
+      ...baseReq(), path: '/api/auth/me', originalUrl: '/api/auth/me', url: '/api/auth/me',
+      route: { path: '/api/auth/me' },
+      handlerMeta: { handler: 'AuthController.me', route: '/api/auth/me', action: '获取当前用户信息' },
+    };
+    await inRequest(me, () => lastValueFrom(interceptor.intercept(ctxFor(me), { handle: () => of({ id: 'u1' }) })));
+    expect(spies.log).not.toHaveBeenCalled();
+    expect(svc.create).not.toHaveBeenCalled();
+    expect((me as any).__oplogRecorded).toBeUndefined(); // 没经手就不置标志：真出错时由异常过滤器补一行
+
+    const patch = { ...me, method: 'PATCH', body: { displayName: '彭强' } };
+    await inRequest(patch, () => lastValueFrom(interceptor.intercept(ctxFor(patch), { handle: () => of({ ok: true }) })));
+    expect(spies.log).toHaveBeenCalledTimes(1);
+    expect(svc.create).toHaveBeenCalledTimes(1);
+    expect(svc.create.mock.calls[0][0]).toMatchObject({ method: 'PATCH', path: '/api/auth/me', statusCode: 200 });
   });
 
   it('操作日志关掉：请求完成行照打，但不落库', async () => {
