@@ -26,10 +26,14 @@ from test_online_ocr import (
     API_KEY,
     ENDPOINT,
     FIELD_VALUES,
+    IMAGE_LEAKS,
     KEEP_PAGE,
     LAYER_KEEPS,
     LAYER_LEAKS,
+    decoded_by_mupdf,
     field_pairs,
+    image_pixels,
+    image_stream_hits,
     layer_pdf,
     layer_rows,
     REPEAT_LOOP,
@@ -52,10 +56,14 @@ from test_online_ocr import (
     reply_page,
     signature_type_pdf,
     spy_failures,
+    tagged_jpeg,
     untyped_signature_pdf,
     wait_until,
     widgets_by_page,
 )
+
+# annotated_pdf 第 1 页右下角那张图的像素：从图片字节取与经对象号取到的相同（夹具每次编码出的字节相同）
+PAGE1_IMAGE_PIXELS = decoded_by_mupdf(tagged_jpeg())
 
 
 def setUpModule():
@@ -1571,10 +1579,14 @@ class OnlineUploadContentTest(_OnlineTestCase):
 
     def assert_upload_carries_only_visible_content(self, source: bytes, uploaded: bytes, pages: list, label: str) -> None:
         """pages = 这一份上传里应有的文档页号（1-based）：不该外发的一个都不在；这些页上的表单字段原样在；
-        别的页上的表单字段不跟来；打开、取文字、渲染都不产生 MuPDF 告警。"""
+        别的页上的表单字段不跟来；第 1 页的图片流里的附属信息不在、图还在且像素不变；打开、取文字、渲染都不产生
+        MuPDF 告警。"""
         for name, needle in UPLOAD_LEAKS.items():
             self.assertNotIn(needle, uploaded, f"{label}：{name}")
         self.assertEqual(object_hits(uploaded, UPLOAD_LEAKS), [], f"{label}：解压后逐对象查")
+        # 图片流逐条看编码字节——object_hits 看到的是解码后的像素，查不到 JPEG 段里的哨兵
+        self.assertEqual(image_stream_hits(uploaded, IMAGE_LEAKS), [], f"{label}：逐条图片流查")
+        self.assertEqual(image_pixels(uploaded), [PAGE1_IMAGE_PIXELS] if 1 in pages else [], f"{label}：第 1 页的那张图在、像素不变")
         for number, value in enumerate(FIELD_VALUES, start=1):
             if number in pages:
                 self.assertIn(value.encode(), uploaded, f"{label}：第 {number} 页的表单填写值要在")
@@ -1721,6 +1733,21 @@ class OnlineUploadContentTest(_OnlineTestCase):
         self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
         self.assertEqual(len(logs.output), 1)
         self.assertIn("RuntimeError", logs.output[0])
+
+    def test_nothing_is_uploaded_when_the_image_treatment_fails(self):
+        # 图片流的处理抛错：与注释处理抛错同一条路——分份在发之前，整本这条路在第一份发出去之前就抛，整份文档落本机引擎
+        source = annotated_pdf()
+        endpoint = FakeEndpoint()
+        self.install_client(endpoint)
+        local = _LocalOcr()
+        with patch("online_ocr._strip_image_stream_metadata", side_effect=ValueError("图片处理失败")), \
+                patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="ERROR") as logs:
+            body = self.run_async(self.ocr(source))
+        self.assertEqual(endpoint.requests, [], "一个请求都不发")
+        self.assertEqual(local.calls, [(3, "scan.pdf p1-3(3页OCR)/3")], "整份文档走现有本机路径")
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 3))
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("ValueError", logs.output[0])
 
     def test_nothing_is_uploaded_when_a_field_type_cannot_be_read(self):
         # 签名域的类型读不出来：就不知道 /V 是不是签名值，处理抛错——一个请求都不发，整份文档落本机引擎。/FT 写成间接引用
