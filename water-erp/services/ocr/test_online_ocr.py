@@ -3054,6 +3054,19 @@ class Jpeg2000StripTest(unittest.TestCase):
                          "顶层只留四个；jp2h 里只留 ihdr、colr，它的长度字段跟着改小；留下的字节原样")
         self.assertNotIn(b"SENTINEL", stripped, "图片头里的哨兵外发了")
 
+    def test_a_leak_box_as_the_first_child_of_the_image_header_is_stripped(self):
+        # 第一个子盒子就被删：截出来的第一截是空的，「删没删过」不能拿 pieces 当标记；顶层不这样——第一截含签名盒子
+        first_two = JP2_SIGNATURE + JP2_FTYP
+        header = jp2_box(b"jp2h", jp2_leak(b"xml ") + JP2_IHDR)
+        stripped = online_ocr._strip_jp2_metadata(first_two + header + JP2_CODESTREAM)
+        self.assertEqual(stripped, first_two + jp2_box(b"jp2h", JP2_IHDR) + JP2_CODESTREAM,
+                         "第一个子盒子是附属盒子：删掉它、jp2h 长度改小，后面的 ihdr 原样")
+        self.assertNotIn(b"SENTINEL", stripped, "图片头第一个子盒子里的哨兵外发了")
+        # 顶层对称的形状（签名盒子之后第一个顶层盒子就被删）一并断言；顶层两种标记写法行为相同，这条不区分它们
+        top_level = JP2_SIGNATURE + jp2_leak(b"xml ") + JP2_FTYP + JP2_HEADER + JP2_CODESTREAM
+        self.assertEqual(online_ocr._strip_jp2_metadata(top_level), b"".join(JP2_REQUIRED_BOXES),
+                         "顶层第一个盒子就被删同样剥得掉")
+
     def test_returns_none_when_the_image_header_has_nothing_to_remove_either(self):
         required = (b"ihdr", b"bpcc", b"colr", b"pclr", b"cmap", b"cdef")
         header = jp2_box(b"jp2h", b"".join(jp2_box(kind) for kind in required))
