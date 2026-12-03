@@ -1608,11 +1608,23 @@ export function ExpertExtractPage({
     for (const h of reHistory) { if (!h.isAlt) for (const uid of h.expertIds) s.add(uid); }
     return s;
   }, [reHistory]);
-  // 步骤4 正选表 = 库内正选 − 补选轮次成员。递补转正者（不在任何轮次）进入此表获得完整操作列——
-  // 2026-12-03 前该表叠加 originalConfirmedIds 快照过滤，转正者整行消失、无法代确认/代婉拒（生产实录死局）
+  // 步骤4 正选表 = 库内在册正选（非婉拒）− 补选轮次成员。递补转正者（不在任何轮次）进入此表获得
+  // 完整操作列——2026-12-03 前该表叠加 originalConfirmedIds 快照过滤，转正者整行消失、无法代确认/代婉拒
+  // （生产实录死局）。已婉拒正选移入下方独立「已婉拒」区块（用户口径：本表保持委员会原人数）。
   const mainTableExperts = useMemo(
-    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && !reRoundMemberIds.has(e.userId)),
+    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && e.invitationStatus !== 'declined' && !reRoundMemberIds.has(e.userId)),
     [invitationData, reRoundMemberIds],
+  );
+  // 已婉拒正选（非轮次成员）——独立区块展示，保留「恢复」入口
+  const declinedMainExperts = useMemo(
+    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && e.invitationStatus === 'declined' && !reRoundMemberIds.has(e.userId)),
+    [invitationData, reRoundMemberIds],
+  );
+  // 候补实时表（2026-12-03 用户口径：交换/递补后换出来的候补在本页可见、可操作）——库内现任候补全集，
+  // 含步骤6 抽取入库与开标确认替换换出者（轨迹 SWAP_OUT 标「替换换出」）
+  const liveAltExperts = useMemo(
+    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '候补'),
+    [invitationData],
   );
   /** F2 现状徽章：快照角色 vs 库内现状不一致时才显示——历史记录保持当时事实，仅附加现状标注 */
   const rosterNowBadge = (userId: string, snapshotRole: '正选' | '候补'): { tone: 'red' | 'orange' | 'blue'; label: string } | null => {
@@ -3123,7 +3135,6 @@ export function ExpertExtractPage({
                   <div className="flex gap-1.5 ml-auto">
                     <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--success)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--success)]">{mainTableExperts.filter(e=>e.invitationStatus==='confirmed').length} 已确认</span>
                     <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--warning)]">{mainTableExperts.filter(e=>e.invitationStatus==='pending').length} 待回复</span>
-                    {mainTableExperts.filter(e=>e.invitationStatus==='declined').length>0 && <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--danger)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--danger)]">{mainTableExperts.filter(e=>e.invitationStatus==='declined').length} 已拒绝</span>}
                   </div>
                 </div>
                 <div className="overflow-x-auto">
@@ -3174,6 +3185,88 @@ export function ExpertExtractPage({
                   </table>
                 </div>
               </div>
+
+              {/* 已婉拒正选（2026-12-03 用户口径：正选表保持委员会原人数）——独立区块，保留恢复入口 */}
+              {declinedMainExperts.length > 0 && (
+                <div className="neu-table-card">
+                  <div className="flex items-center gap-3 py-2 mb-3 border-b border-[color-mix(in_oklch,var(--danger)_16%,transparent)]">
+                    <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--danger)_12%,transparent)] text-[11px] font-extrabold text-[var(--danger)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">{declinedMainExperts.length}</div>
+                    <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">已婉拒离开评审</span>
+                    <span className="text-[10px] text-[var(--muted-foreground)]">不占席位；如改变主意可恢复，席位空出时可补选</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="neu-table w-full table-fixed">
+                      <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">公司</th><th className="text-center">联系方式</th><th className="text-center">状态</th><th className="text-center">回执号</th><th className="text-center">操作</th></tr></thead>
+                      <tbody>
+                        {declinedMainExperts.map(e => (
+                          <Fragment key={e.id}>
+                          <tr>
+                            <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{fmtExpertName(e.userId, e.expertName)}</span></td>
+                            <td className="text-center text-sm text-[var(--muted-foreground)]">{fmtExpertSpecialty(e.userId, e.major)}</td>
+                            <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td>
+                            <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
+                            <td className="text-center"><StatusBadge tone="red">无法参加</StatusBadge></td>
+                            <td className="text-center">
+                              <div className="flex flex-col items-center gap-0.5">
+                                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '工作人员代回应') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—')}</span>
+                                {(e.invitationTrail?.length ?? 0) > 0 && (
+                                  <button onClick={() => setTrailOpenExpertId(trailOpenExpertId === e.id ? null : e.id)} className="text-[9px] font-bold text-[var(--accent)] underline underline-offset-2">
+                                    轨迹({e.invitationTrail!.length}){trailOpenExpertId === e.id ? ' ▲' : ' ▼'}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                            <td className="text-center">
+                              <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'declined'})}} className="neu-btn-xs">恢复</button>
+                            </td>
+                          </tr>
+                          {trailOpenExpertId === e.id && renderExpertTrailRow(e, 7)}
+                          </Fragment>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* 候补专家实时表（2026-12-03 用户口径：交换后换出来的候补在本页可见、可操作）。 */}
+              {/* 候补无回复状态——操作仅 代婉拒/恢复（释放或回收候补席），无代确认 */}
+              {liveAltExperts.length > 0 && (
+                <div className="neu-table-card">
+                  <div className="flex items-center gap-3 py-2 mb-3 border-b border-[color-mix(in_oklch,var(--warning)_16%,transparent)]">
+                    <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] text-[11px] font-extrabold text-[var(--warning)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">{liveAltExperts.length}</div>
+                    <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">候补专家</span>
+                    <span className="text-[10px] text-[var(--muted-foreground)]">无需确认回复；代婉拒后不再可被替换/递补</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="neu-table w-full table-fixed">
+                      <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">公司</th><th className="text-center">联系方式</th><th className="text-center">来源</th><th className="text-center">状态</th><th className="text-center">操作</th></tr></thead>
+                      <tbody>
+                        {liveAltExperts.map(e => {
+                          const swappedOut = (e.invitationTrail ?? []).some(t => t.action === 'SWAP_OUT');
+                          return (
+                          <tr key={e.id}>
+                            <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{fmtExpertName(e.userId, e.expertName)}</span></td>
+                            <td className="text-center text-sm text-[var(--muted-foreground)]">{fmtExpertSpecialty(e.userId, e.major)}</td>
+                            <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td>
+                            <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
+                            <td className="text-center">{swappedOut ? <StatusBadge tone="orange">替换换出</StatusBadge> : <StatusBadge tone="gray">候补</StatusBadge>}</td>
+                            <td className="text-center">{e.invitationStatus === 'declined' ? <StatusBadge tone="red">已婉拒</StatusBadge> : <StatusBadge tone="blue">待命</StatusBadge>}</td>
+                            <td className="text-center">
+                              {e.invitationStatus === 'declined' ? (
+                                <span className="text-[10px] text-[var(--muted-foreground)]">已不可递补</span>
+                              ) : (
+                                <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger">代婉拒</button>
+                              )}
+                            </td>
+                          </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* 补选历史记录：每次补选的专家 + 回复状态（从 invitationData 按 expertIds 取） */}
               {reHistory.length > 0 && (
@@ -4082,7 +4175,7 @@ export function ExpertExtractPage({
               {exProxy.current === 'pending' ? '工作人员代回应专家邀请' : '工作人员代为变更专家邀请'}
             </span>
           }
-          description={`${exProxy.name}（${exProxy.role}） · 当前${exProxy.current === 'pending' ? '待回复' : exProxy.current === 'confirmed' ? '确认参加' : '已婉拒'}`}
+          description={`${exProxy.name}（${exProxy.role}） · 当前${exProxy.current === 'pending' ? (exProxy.role === '候补' ? '待命' : '待回复') : exProxy.current === 'confirmed' ? '确认参加' : '已婉拒'}`}
           footer={
             <>
               <button onClick={() => setExProxy(null)} disabled={exProxyBusy} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">取消</button>
@@ -4098,7 +4191,7 @@ export function ExpertExtractPage({
               style={{ background: 'oklch(1 0 0 / 0.45)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
               <span className="text-[12px] font-semibold"
                 style={{ color: exProxy.current === 'confirmed' ? 'var(--success)' : exProxy.current === 'declined' ? 'var(--danger)' : 'var(--muted-foreground)' }}>
-                {exProxy.current === 'pending' ? '待回复' : exProxy.current === 'confirmed' ? '确认参加' : '已婉拒'}
+                {exProxy.current === 'pending' ? (exProxy.role === '候补' ? '待命' : '待回复') : exProxy.current === 'confirmed' ? '确认参加' : '已婉拒'}
               </span>
               <span className="text-[var(--muted-foreground)]">→</span>
               <span className="text-[12px] font-bold" style={{ color: exProxy.target === 'confirmed' ? 'var(--success)' : 'var(--danger)' }}>
@@ -4109,7 +4202,13 @@ export function ExpertExtractPage({
               <div className="rounded-[12px] px-4 py-3 text-[11px] leading-5"
                 style={{ background: 'color-mix(in oklch, var(--warning) 9%, transparent)', color: 'var(--foreground)' }}>
                 该专家已确认参加。代为变更为「婉拒」后：系统将<b>站内信通知专家本人</b>（含理由与操作人）、
-                邀请轨迹留痕，且若为<b>正选将自动递补候补</b>。请确认已与专家充分沟通。
+                邀请轨迹留痕，其席位随之空出（可补选或替换）。请确认已与专家充分沟通。
+              </div>
+            )}
+            {exProxy.role === '候补' && exProxy.target === 'declined' && (
+              <div className="rounded-[12px] px-4 py-3 text-[11px] leading-5"
+                style={{ background: 'color-mix(in oklch, var(--warning) 9%, transparent)', color: 'var(--foreground)' }}>
+                候补专家无需确认回复——此操作仅登记其<b>无法参加</b>：该候补不再可被替换/递补选中，轨迹留痕。
               </div>
             )}
             <div>
