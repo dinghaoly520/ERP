@@ -51,12 +51,16 @@ const CERT_EXPIRED_WHY = '标书需要用贵司 U盾 里的证书签名，这张
 const CERT_EXPIRED_FIX = `请换发新证书，再到「${UKEY_PAGE_NAME}」页重新绑定`;
 
 /**
- * 「平台暂时无法接收」这句话（2026-12-03 优化）。同样两处共用——只把「标书」换成「补传的标书」、「投递」换成「补传」。
+ * 「平台暂时无法接收」这句话（2026-12-03 优化）。两处共用，差在两处——标题只把「标书」换成「补传的标书」；
+ * 大厅那句在「平台恢复后」多半句「刷新页面」（2026-12-03 用户裁定「只加在大厅那一句上」）：大厅页进页面时只判一次，
+ * 平台恢复以后要刷新页面才重新判、「开标期补传」才会亮；提交页那句不带这半句。
  * 正文回答三件事：是不是供应商自己的证书出了问题（不是——同一页其它提示都在说证书，先替他排除）、现在找谁、平台恢复以后怎样。
  */
 const PLATFORM_NOT_READY_WHY = '不是贵司证书的问题';
 const PLATFORM_NOT_READY_FIX = '请及时联系平台管理员';
-const platformNotReadyBody = (verb: string) => `${PLATFORM_NOT_READY_WHY}。${PLATFORM_NOT_READY_FIX}，平台恢复后即可${verb}。`;
+/** `afterRecovery`：平台恢复以后还要做一步才生效的那一步（大厅页要刷新页面）；不传就是等着即可 */
+const platformNotReadyBody = (verb: string, afterRecovery = '') =>
+  `${PLATFORM_NOT_READY_WHY}。${PLATFORM_NOT_READY_FIX}，平台恢复后${afterRecovery}即可${verb}。`;
 
 export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
   'need-bind': {
@@ -128,10 +132,10 @@ export const REUPLOAD_CERT_EXPIRED_COPY: SubmitBlock = {
   goToUkey: '前往重新绑定',
 };
 
-/** 平台暂时收不了标书：证书有效而平台没有在用的加密证书——与提交页同一句，这里没有证书的事可做，所以没有去证书页的按钮 */
+/** 平台暂时收不了标书：证书有效而平台没有在用的加密证书——与提交页同一句，多半句「刷新页面」（大厅页进页面时只判一次）；这里没有证书的事可做，所以没有去证书页的按钮 */
 export const REUPLOAD_PLATFORM_NOT_READY_COPY: SubmitBlock = {
   title: '平台暂时无法接收补传的标书',
-  body: platformNotReadyBody('补传'),
+  body: platformNotReadyBody('补传', '刷新页面'),
 };
 
 /** 补传要用的信息取不到（断网、服务异常）：与提交页同一句，只把「投递」换成「补传」 */

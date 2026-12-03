@@ -202,19 +202,25 @@ test('开标大厅的「开标期补传」遇到证书过期：和提交页说�
   assert.equal(reupload.goToUkey, submit.goToUkey, '按钮与提交页同名');
 });
 
-test('开标大厅的补传入口遇到「平台暂时收不了」「信息取不到」：和提交页说同一句——只把「标书」换成「补传的标书」、「投递」换成「补传」；这两种情形没有去证书页的按钮', () => {
+test('开标大厅的补传入口遇到「平台暂时收不了」：标题和提交页同一句（只把「标书」换成「补传的标书」），正文多半句「刷新页面」；没有去证书页的按钮', () => {
+  // 2026-12-03 用户裁定「只加在大厅那一句上」：大厅页进页面时只判一次（补传卡的效果函数只跟项目编号走），
+  // 平台恢复以后要刷新页面才重新判、「开标期补传」才会亮；提交页那句不带这半句。
   const platform = SUBMIT_BLOCK_COPY['platform-not-ready'];
   assert.ok(platform.body, '提交页这一句有正文');
   assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.title, platform.title.replace('接收标书', '接收补传的标书'));
-  assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, platform.body!.replace('即可投递', '即可补传'));
+  assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, platform.body!.replace('即可投递', '刷新页面即可补传'));
+  // 字面也锁住：上面那条按「同一个换词办法」比，提交页那句换了词、大厅这句跟着悄悄走样时它照样成立
+  assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, '不是贵司证书的问题。请及时联系平台管理员，平台恢复后刷新页面即可补传。');
+  assert.ok(!REUPLOAD_PLATFORM_NOT_READY_COPY.goToUkey, '这件事用不着去证书页');
+});
+
+test('开标大厅的补传入口遇到「信息取不到」：和提交页同一句，只把「投递」换成「补传」；没有去证书页的按钮', () => {
   const loadFailed = SUBMIT_BLOCK_COPY['load-failed'];
   assert.equal(REUPLOAD_LOAD_FAILED_COPY.title, loadFailed.title.replace('投递', '补传'));
-  // 字面也锁住：上面那条按「同一个换词办法」比，提交页那句换了词、大厅这句跟着悄悄走样时它照样成立
+  // 字面也锁住（理由同上一条）
   assert.equal(REUPLOAD_LOAD_FAILED_COPY.title, '无法获取补传所需的信息，请刷新重试');
   assert.equal(REUPLOAD_LOAD_FAILED_COPY.body, loadFailed.body, '提交页这一句只有标题，这里也一样');
-  for (const block of [REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY]) {
-    assert.ok(!block.goToUkey, '这两种情形用不着去证书页');
-  }
+  assert.ok(!REUPLOAD_LOAD_FAILED_COPY.goToUkey, '这件事用不着去证书页');
 });
 
 test('补传入口在三种情形下把原因说出来：证书已过期、平台暂时收不了、信息取不到；就绪、没绑、取不到身份不出提示', () => {
@@ -236,15 +242,21 @@ test('其余三种情形不带去证书页的按钮，也不挂「投递前需�
   }
 });
 
-test('平台侧的情形不让人刷新；取不到信息的情形才让人刷新', () => {
-  assert.match(SUBMIT_BLOCK_COPY['platform-not-ready'].body ?? '', /联系平台管理员/);
-  assert.doesNotMatch(SUBMIT_BLOCK_COPY['platform-not-ready'].title + (SUBMIT_BLOCK_COPY['platform-not-ready'].body ?? ''), /刷新/);
+test('提交页上平台侧的情形不让人刷新（刷新解决不了）；大厅那半句「刷新页面」只说在「平台恢复后」——不是让人现在刷新。取不到信息的情形才让人刷新', () => {
+  const submit = SUBMIT_BLOCK_COPY['platform-not-ready'];
+  assert.match(submit.body ?? '', /联系平台管理员/);
+  assert.doesNotMatch(submit.title + (submit.body ?? ''), /刷新/, '提交页这句话不让人刷新');
+  const hall = REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '';
+  const cut = hall.indexOf('平台恢复后');
+  assert.ok(cut >= 0, '大厅这句说了「平台恢复后」');
+  assert.doesNotMatch(hall.slice(0, cut), /刷新/, '现在刷新没有用：那半句不在前面');
+  assert.match(hall.slice(cut), /^平台恢复后刷新页面即可补传。$/, '那半句紧跟在「平台恢复后」');
   for (const kind of ['identity-missing', 'load-failed'] as const) {
     assert.match(SUBMIT_BLOCK_COPY[kind].title, /刷新/);
   }
 });
 
-test('「平台暂时收不了」这句话（2026-12-03 优化，定稿照录）：先说明不是供应商证书的问题，再说找谁、平台恢复以后就能投', () => {
+test('「平台暂时收不了」这句话在提交页（2026-12-03 优化，用户认了这句）：先说明不是供应商证书的问题，再说找谁、平台恢复以后就能投', () => {
   // 看到置灰的人最可能先怀疑自己的证书（同一页其它提示都在说证书）：先替他排除，再说该做什么
   const block = SUBMIT_BLOCK_COPY['platform-not-ready'];
   assert.equal(block.title, '平台暂时无法接收标书');
