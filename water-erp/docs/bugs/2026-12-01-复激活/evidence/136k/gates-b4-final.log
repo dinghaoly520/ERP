@@ -1,0 +1,94 @@
+# 136k 第四批：最终点 0994bf918（变基到 209aec709 之后）上的全量闸
+# 各闸的原始输出依次拼接（去掉了终端颜色码）；都在隔离工作区里跑
+
+===== 两个用例文件  [136k4-final-two.log] =====
+ℹ tests 48
+ℹ suites 0
+ℹ pass 48
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+（共 0 行顶格的 ✖）
+（原始输出 56 行）
+
+===== 门户全量单测  [136k4-final-portal-full.log] =====
+ℹ tests 530
+ℹ suites 0
+ℹ pass 530
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+（共 0 行顶格的 ✖）
+（原始输出 539 行）
+
+===== 门户类型检查 tsc --noEmit（没有输出就是通过）  [136k4-final-tsc.log] =====
+（原始输出 0 行）
+
+===== eslint（改动的两个文件）  [136k4-final-eslint.log] =====
+
+/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/components/ca-bid-reupload-card.tsx
+   12:52  warning  'UploadCloud' is defined but never used   @typescript-eslint/no-unused-vars
+  188:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+✖ 2 problems (0 errors, 2 warnings)
+
+
+===== 文案巡检 copy-lint.sh --ci  [136k4-final-copy-lint.log] =====
+（原始输出 2 行，下面是末 6 行）
+── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
+✓ 文案巡检通过
+
+===== 文案巡检自测 copy-lint.selftest.sh  [136k4-final-copy-lint-selftest.log] =====
+（原始输出 52 行，下面是末 6 行）
+  PASS 收紧后基线只剩搬走的那条
+== 豁免与排除 ==
+  PASS copy-lint-allow：行尾与行内两种写法都豁免
+  PASS 测试文件不扫
+
+✓ copy-lint 自测：42 项全过
+
+===== cgzxui 红牌检查 check-cgzxui-redcards.sh --ci  [136k4-final-redcards.log] =====
+（原始输出 6 行，下面是末 6 行）
+cgzxui 红牌检查 2026-12-03 · 模式: --ci 硬性
+扫描：204 tsx · 18 css
+
+──── 硬性模式（--ci 阻断级）────
+
+红牌 --ci：0 处硬性违规 → PASS
+
+===== 接口全量单测 jest  [136k4-final-api-full.log] =====
+# 接口全量单测（136k 第四批最终点 0994bf918，变基到 209aec709 之后）
+start 2026-12-03 10:17:43
+[Nest] 2828100  - 2026/12/03 10:18:21   ERROR [SupplierPortalService] decrypt-upload MinIO putObject failed: bid-decrypted/project-1/bs-1/technical.plain
+Error: disk full
+    at Object.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/api/src/supplier-portal/supplier-portal.service.spec.ts:3012:66)
+    at Promise.finally.completed (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1561:28)
+    at new Promise (<anonymous>)
+    at callAsyncCircusFn (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1501:10)
+    at _callCircusTest (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1011:40)
+    at _runTest (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:951:3)
+    at /home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:853:7
+    at _runTestsForDescribeBlock (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:866:11)
+    at _runTestsForDescribeBlock (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:861:11)
+    at _runTestsForDescribeBlock (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:861:11)
+    at run (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:765:3)
+    at runAndTransformResultsToJestFormat (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1993:21)
+    at jestAdapter (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-runner@30.4.2/node_modules/jest-runner/build/testWorker.js:276:16)
+    at runTest (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-runner@30.4.2/node_modules/jest-runner/build/testWorker.js:344:7)
+    at Object.worker (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/jest-runner@30.4.2/node_modules/jest-runner/build/testWorker.js:498:12)
+PASS src/supplier-portal/supplier-portal.service.spec.ts (38.11 s)
+
+Test Suites: 424 passed, 424 total
+Tests:       6147 passed, 6147 total
+Snapshots:   0 total
+Time:        38.895 s, estimated 54 s
+Ran all test suites.
+jest exit=0
+end 2026-12-03 10:18:23
+
+
+===== 接口类型检查 tsc --noEmit（没有输出就是通过；接口代码本批没动）  [136k4-final-api-tsc.log] =====
+（原始输出 0 行；exit=0）

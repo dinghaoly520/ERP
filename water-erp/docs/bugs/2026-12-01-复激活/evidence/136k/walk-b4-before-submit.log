@@ -1,0 +1,121 @@
+【直连 :4001 的真实返回】弘沣 capabilities: 200 {"provider":"scca","kind":"ca","signingSerial":"3bf7e28c16256b0fb94c7fe932be1a76556fb35c","signingNotAfter":"2027-10-16T07:41:32.000Z","hasFingerprint":"string"}
+【直连 :4001 的真实返回】蜀通 capabilities: 200 {"provider":"none","activeBinding":null}
+【直连 :4001 的真实返回】弘沣 admin-cert: 200 {"hasCert":"string"}
+
+===== T1-提交页-平台没有在用的加密证书（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/bids/cmvulgs7o01geuudiz5c3s1xt/submit",
+  "toasts": [],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "errorBlock": false,
+  "formPresent": true,
+  "alerts": [
+    {
+      "type": "b-alert--warning",
+      "title": "投标截止：2026年12月06日 09:56",
+      "body": null,
+      "buttons": [],
+      "text": "投标截止：2026年12月06日 09:56",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 136,
+        "w": 1112,
+        "h": 39
+      },
+      "bg": "rgb(253, 246, 236)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    },
+    {
+      "type": "b-alert--error",
+      "title": "平台暂时无法接收加密标书",
+      "body": "请联系平台管理员，无需重复尝试。",
+      "buttons": [],
+      "text": "平台暂时无法接收加密标书请联系平台管理员，无需重复尝试。",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 194,
+        "w": 1112,
+        "h": 63
+      },
+      "bg": "rgb(254, 240, 240)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    }
+  ],
+  "afterAction": null,
+  "apiErrors": [
+    "409 /supplier-portal/admin-cert"
+  ]
+}
+ 改写的读接口: ["/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为投标中、截止时间改为 3 天后）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt → 回 HTTP 200（读投递记录回空（当作未投递））","/supplier-portal/admin-cert → 回 HTTP 409（回 HTTP 409 ADMIN_CERT_MISSING）"]
+ 读过的接口: ["/supplier-portal/status","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/profile","/time","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt","/ca/capabilities","/supplier-portal/admin-cert"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 2 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=wm0bfkgu","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=wm1vpt97"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== T2-提交页-平台加密证书读取断网（对照）（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/bids/cmvulgs7o01geuudiz5c3s1xt/submit",
+  "toasts": [],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "errorBlock": false,
+  "formPresent": true,
+  "alerts": [
+    {
+      "type": "b-alert--warning",
+      "title": "投标截止：2026年12月06日 09:56",
+      "body": null,
+      "buttons": [],
+      "text": "投标截止：2026年12月06日 09:56",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 136,
+        "w": 1112,
+        "h": 39
+      },
+      "bg": "rgb(253, 246, 236)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    },
+    {
+      "type": "b-alert--error",
+      "title": "无法获取投递所需的信息，请刷新重试",
+      "body": null,
+      "buttons": [],
+      "text": "无法获取投递所需的信息，请刷新重试",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 194,
+        "w": 1112,
+        "h": 39
+      },
+      "bg": "rgb(254, 240, 240)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    }
+  ],
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为投标中、截止时间改为 3 天后）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt → 回 HTTP 200（读投递记录回空（当作未投递））","/supplier-portal/admin-cert → 断开连接"]
+ 读过的接口: ["/supplier-portal/status","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/profile","/time","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt","/ca/capabilities","/supplier-portal/admin-cert"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 2 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=wm4kt8th","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=wm652c4j"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== 汇总：2 个场景；拦截的非 GET 请求共 0 个 [] =====
