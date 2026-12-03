@@ -425,7 +425,8 @@ test('属性值里带「重试」的四种写法都认：双引号、单引号�
 function retryHits(files: Scanned[], registeredLines: Array<[file: string, line: string, ...unknown[]]>) {
   const registry = new Set(registeredLines.map(([file, line]) => `${file}\u0000${line}`));
   const isRegistered = (file: string, text: string) => registry.has(`${file}\u0000${text}`);
-  const trimmed = (item: Scanned, line: number) => item.lines[line - 1].trim();
+  // 取不到那一行（行号算错了）时当空串：让红落在断言上——对不上的那一行看得见；不然是用例自己抛错，看不出哪里不对
+  const trimmed = (item: Scanned, line: number) => (item.lines[line - 1] ?? '').trim();
   const isRegisteredButton = (item: Scanned, part: Part) =>
     item.lines.slice(part.line - 1, part.endLine).some((text) => isRegistered(item.file, text.trim()));
   return {
