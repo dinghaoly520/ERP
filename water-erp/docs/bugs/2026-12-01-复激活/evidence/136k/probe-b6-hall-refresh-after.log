@@ -1,0 +1,117 @@
+# 136k 第六批探针（合回后 :3004，main 头 4f8ffaa86）｜开始 2026-12-03 12:36:22
+
+===== D-平台加密证书先回409→拨回正常→点大厅的刷新 =====
+{
+  "steps": {
+    "onLoad": {
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "平台暂时无法接收补传的标书",
+      "alertBody": "请联系平台管理员，恢复后刷新页面即可补传。",
+      "refreshButtons": [
+        "neu-btn-xs"
+      ],
+      "dialog": false
+    },
+    "afterHallRefreshClick": {
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "平台暂时无法接收补传的标书",
+      "alertBody": "请联系平台管理员，恢复后刷新页面即可补传。",
+      "refreshButtons": [
+        "neu-btn-xs"
+      ],
+      "dialog": false
+    },
+    "afterPageReload": {
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": false
+      },
+      "alertTitle": null,
+      "alertBody": null,
+      "refreshButtons": [
+        "neu-btn-xs"
+      ],
+      "dialog": false
+    }
+  },
+  "click": {
+    "dialogOpenedAfterClick": true,
+    "dialogClosedAfterCancel": true
+  },
+  "readsBefore": {
+    "status": 3,
+    "adminCert": 2
+  },
+  "readsAfterClick": {
+    "status": 3,
+    "adminCert": 2
+  },
+  "blockedNonGet": 4
+}
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== E-身份先断网→拨回正常→点大厅的刷新 =====
+{
+  "steps": {
+    "onLoad": {
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "供应商身份信息获取失败，请刷新重试",
+      "alertBody": null,
+      "refreshButtons": [
+        "neu-btn-xs"
+      ],
+      "dialog": false
+    },
+    "afterHallRefreshClick": {
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "供应商身份信息获取失败，请刷新重试",
+      "alertBody": null,
+      "refreshButtons": [
+        "neu-btn-xs"
+      ],
+      "dialog": false
+    },
+    "afterPageReload": {
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": false
+      },
+      "alertTitle": null,
+      "alertBody": null,
+      "refreshButtons": [
+        "neu-btn-xs"
+      ],
+      "dialog": false
+    }
+  },
+  "click": {
+    "dialogOpenedAfterClick": true,
+    "dialogClosedAfterCancel": true
+  },
+  "readsBefore": {
+    "status": 3,
+    "adminCert": 2
+  },
+  "readsAfterClick": {
+    "status": 3,
+    "adminCert": 2
+  },
+  "blockedNonGet": 4
+}
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+exit=0
+# 结束 2026-12-03 12:36:53
