@@ -218,7 +218,7 @@ test('开标大厅的补传入口遇到「平台暂时收不了」「信息取�
 });
 
 test('补传入口在三种情形下把原因说出来：证书已过期、平台暂时收不了、信息取不到；就绪、没绑、取不到身份不出提示', () => {
-  // 2026-12-03 用户裁定：证书有效而平台没有在用的加密证书时，也出置灰的入口并写明原因（此前不出入口、只弹一条接口原话）
+  // 2026-12-03 用户提出：证书有效而平台没有在用的加密证书时，也出置灰的入口并写明原因（此前不出入口、只弹一条接口原话）
   assert.equal(reuploadBlockFor({ kind: 'cert-expired' }), REUPLOAD_CERT_EXPIRED_COPY);
   assert.equal(reuploadBlockFor({ kind: 'platform-not-ready' }), REUPLOAD_PLATFORM_NOT_READY_COPY);
   assert.equal(reuploadBlockFor({ kind: 'load-failed' }), REUPLOAD_LOAD_FAILED_COPY);

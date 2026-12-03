@@ -4,7 +4,7 @@
    流程：取锚点（reupload-context）→ 盾复原 fields+nonce → 重选原文件 →
         reuseNonce 重封 → prepare(reupload) → 盾签 → reupload-v3。
    绑定的签名证书已过期：按钮置灰、原因常驻（2026-12-02 用户裁定）——此前整张不出。
-   平台暂时收不了、补传要用的信息取不到：同样置灰并写明原因（2026-12-03 用户裁定）——此前不出入口、只弹接口原话。
+   平台暂时收不了、补传要用的信息取不到：同样置灰并写明原因（2026-12-03 用户提出）——此前不出入口、只弹接口原话。
    ================================================================= */
 'use client';
 import { useEffect, useId, useState } from 'react';
@@ -25,7 +25,7 @@ import { SpButton, SpDialog } from '@/components/ui';
 /** ② 重封段遮罩取消文案（cancel 置旗 + terminate 引擎后 inline error 展示） */
 const CRYPTO_CANCEL_MSG = '已取消加密，文件未提交';
 
-/** blocked＝不能补传、要把原因说出来的情形（证书已过期、平台暂时收不了、信息取不到）：按钮置灰、原因常驻（2026-12-02、12-03 用户裁定） */
+/** blocked＝不能补传、要把原因说出来的情形（证书已过期、平台暂时收不了、信息取不到）：按钮置灰、原因常驻（2026-12-02 用户裁定、12-03 用户提出） */
 type Stage = 'loading' | 'ready' | 'running' | 'blocked';
 
 interface CtxInfo {
