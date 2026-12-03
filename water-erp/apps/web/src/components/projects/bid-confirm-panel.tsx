@@ -878,13 +878,10 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                     if (activeExperts.length === 0 && departedRows.length === 0) {
                       return <EmptyHint text="所有专家均已拒绝或超时，暂无确认的专家组成员。" />;
                     }
-                    // 补抽角色判定（2026-12-03）：开标后才加入的正选行=补抽/开标后补入——以行创建时刻
-                    // 晚于开标时间判定，且仅在本项目存在无法到场的正选时启用（防「开标后才整体抽取」误标）
-                    const hasDepartedMain = departedRows.some(d => d.expertRole === '正选');
-                    const openTimeMs = workspace.project.openTime ? new Date(workspace.project.openTime).getTime() : null;
+                    // 补抽角色判定（2026-12-03）：只认显式落库标记 source='RE_EXTRACT'——
+                    // 时间推断不可用（主名单重抽的行创建时刻同样晚于开标时间，会全体误标）
                     const isReExtracted = (e: typeof workspace.experts[0]) =>
-                      !e.isLead && e.expertRole === '正选' && hasDepartedMain && openTimeMs != null
-                      && !!e.createdAt && new Date(e.createdAt).getTime() > openTimeMs;
+                      e.expertRole === '正选' && (e as any).source === 'RE_EXTRACT';
                     const resolveTitle = (e: typeof workspace.experts[0]) =>
                       e.user?.expertProfile?.title || e.title || null;
                     const resolveEmployer = (e: typeof workspace.experts[0]) =>
@@ -899,14 +896,8 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                       s = s.replace(/(副部长|部长|副主任|主任|工作人员|办事员|科员|副总经理|总经理|副经理|经理|负责人|主管)$/, '').trim();
                       return s || '—';
                     };
-                    // 补抽弹窗排除集：本项目全部在册+候补+已婉拒人员（防重复抽取）
-                    const reExtractExcluded = [
-                      ...workspace.experts.map(e => e.userId!).filter(Boolean),
-                      ...departedRows.map(e => e.userId!).filter(Boolean),
-                    ];
                     return (
-                      <div className="overflow-x-auto">
-                        <table className="neu-table w-full min-w-[600px]">
+                      <div className="overflow-x-auto">                        <table className="neu-table w-full min-w-[600px]">
                           <thead>
                             <tr>
                               <th style={{ width: 44 }}>#</th>
@@ -979,11 +970,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                     {isAlt ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>}
                                   </td>
                                   <td><span className="text-[11px] text-[var(--muted-foreground)]">—</span></td>
-                                  <td className="text-center">
-                                    {!isAlt && !isEvalStarted && (
-                                      <button onClick={() => { setReExtractTarget({ userId: e.userId!, name: e.expertName, alreadyDeclined: true }); setReExtractOpen(true); }} className="neu-btn-xs is-info">补抽</button>
-                                    )}
-                                  </td>
+                                  <td className="text-center"><span className="text-[11px] text-[var(--muted-foreground)]">—</span></td>
                                 </tr>
                               );
                             })}

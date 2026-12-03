@@ -59,4 +59,10 @@ export class ConfirmExtractionDto {
   @EmptyAsUndefined()
   @IsOptional() @IsInt() @Min(1) @Max(11)
   totalSeats?: number;
+
+  /** 名额来源标记（2026-12-03）：'RE_EXTRACT'=开标确认页补抽——随本批写入专家行（显示层
+   *  只认显式标记，不做「开标后加入」时间推断——主名单重抽的行创建时刻同样晚于开标时间，会全体误标） */
+  @EmptyAsUndefined()
+  @IsOptional() @IsIn(['RE_EXTRACT'])
+  source?: string;
 }

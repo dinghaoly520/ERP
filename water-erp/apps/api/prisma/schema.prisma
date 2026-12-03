@@ -761,6 +761,7 @@ model BidExpert {
   disciplineAgreedAt        DateTime? // P4: 确认时间
   scoreDraft                Json? // G3: 评分草稿(防 localStorage 丢失)
   isPurchaserRepresentative Boolean                 @default(false) // 采购人代表标识（不得担任组长）
+  source                    String? // 名额来源标记（2026-12-03）：null=抽取/替换/补选；'RE_EXTRACT'=开标确认页补抽——显示层只认显式标记，不做时间推断
   dissentingOpinion         String? // 书面不同意见（null=同意评标结论）
   dissentingReason          String? // 不同意见理由
   conflictedSupplierIds     Json                    @default("[]")

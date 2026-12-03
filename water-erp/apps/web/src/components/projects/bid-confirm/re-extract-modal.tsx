@@ -163,11 +163,13 @@ export function ReExtractModal({
         await proxyMarkExpertInvitation(project.id, target.userId, 'declined', '原专家无法到场，开标确认页发起补抽');
         targetMarkedRef.current = true;
       }
-      // 2. 入库（append 正选·待回复）——服务端席位闸（SEAT_OVERBOOKED）与角色闸兜底
+      // 2. 入库（append 正选·待回复，source='RE_EXTRACT' 显式标记补抽来源）——
+      //    服务端席位闸（SEAT_OVERBOOKED）与角色闸兜底
       await confirmExtraction({
         projectId: project.id,
         experts: [{ userId: candidate.userId, expertName: candidate.name, major: candidate.specialty }],
         append: true,
+        source: 'RE_EXTRACT',
       });
       // 3. 确认链接（15 分钟有效）→ 短信+站内通知（固定语句模板，与抽取向导同款）
       const links = await prepRsvpLinks(project.id);

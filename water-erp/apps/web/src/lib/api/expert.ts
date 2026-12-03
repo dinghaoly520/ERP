@@ -223,7 +223,7 @@ export function createExternalDemandRep(data: {
   return api.post<{ userId: string; name: string; specialty: string; employer: string | null; isTemp: true; reused: boolean }>('/expert-admin/demand-rep/external', data);
 }
 
-export function confirmExtraction(data: { projectId: string; experts: { userId: string; expertName: string; major: string; isLead?: boolean }[]; candidates?: { userId: string; expertName: string; major: string }[]; append?: boolean; extractMode?: 'specialty_match' | 'random' | 'merit_best'; companyIds?: string[]; /** F8（2026-12-03）：核定席位数——确认时落 BidProject.committeeSeats，服务端不超编闸权威来源 */ totalSeats?: number }) {
+export function confirmExtraction(data: { projectId: string; experts: { userId: string; expertName: string; major: string; isLead?: boolean }[]; candidates?: { userId: string; expertName: string; major: string }[]; append?: boolean; extractMode?: 'specialty_match' | 'random' | 'merit_best'; companyIds?: string[]; /** F8（2026-12-03）：核定席位数——确认时落 BidProject.committeeSeats，服务端不超编闸权威来源 */ totalSeats?: number; /** 名额来源标记（2026-12-03）：'RE_EXTRACT'=开标确认页补抽 */ source?: 'RE_EXTRACT' }) {
   return api.post<{ success: boolean; count: number; expertIds: string[] }>('/expert-admin/extract/confirm', data);
 }
 

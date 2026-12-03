@@ -88,8 +88,9 @@ export interface BidWorkspaceExpert {
   signedIn: boolean;
   avoidanceConfirmed: boolean;
   progress: string;
-  /** 行创建时刻（2026-12-03 补抽）：晚于开标时间的正选行=补抽/开标后补入 */
   createdAt?: string;
+  /** 名额来源标记（2026-12-03）：'RE_EXTRACT'=开标确认页补抽（显式落库，非时间推断） */
+  source?: string | null;
   user?: { company?: string | null; expertProfile?: { title?: string | null; employer?: string | null } | null; department?: { name?: string | null } | null } | null; // company=User.company 展示快照（2026-11-26 专家名单第二列改公司）；department 面板内展示用
 }
 
@@ -557,8 +558,9 @@ export interface BidProjectExpertInfo {
   signedIn: boolean;
   avoidanceConfirmed: boolean;
   progress: string;
-  /** 行创建时刻（2026-12-03 补抽）：晚于开标时间的正选行=补抽/开标后补入 */
   createdAt?: string;
+  /** 名额来源标记（2026-12-03）：'RE_EXTRACT'=开标确认页补抽（显式落库，非时间推断） */
+  source?: string | null;
   reportConfirmed: boolean;
   totalScore: number | null;
   scoreRecords: Array<{

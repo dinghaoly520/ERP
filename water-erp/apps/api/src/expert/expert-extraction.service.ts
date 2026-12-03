@@ -635,8 +635,8 @@ export class ExpertExtractionService {
       for (const e of (dto.experts ?? [])) {
         await tx.bidExpert.upsert({
           where: { projectId_userId: { projectId, userId: e.userId } },
-          update: { expertName: e.expertName, major: e.major, isLead: e.isLead ?? false, expertRole: '正选', invitationStatus: 'pending', isPurchaserRepresentative: e.isPurchaserRepresentative ?? false },
-          create: { projectId, userId: e.userId, expertName: e.expertName, major: e.major, isLead: e.isLead ?? false, expertRole: '正选', invitationStatus: 'pending', isPurchaserRepresentative: e.isPurchaserRepresentative ?? false },
+          update: { expertName: e.expertName, major: e.major, isLead: e.isLead ?? false, expertRole: '正选', invitationStatus: 'pending', isPurchaserRepresentative: e.isPurchaserRepresentative ?? false, source: dto.source ?? null },
+          create: { projectId, userId: e.userId, expertName: e.expertName, major: e.major, isLead: e.isLead ?? false, expertRole: '正选', invitationStatus: 'pending', isPurchaserRepresentative: e.isPurchaserRepresentative ?? false, source: dto.source ?? null },
         });
       }
       // 候补专家：先清除旧候补记录（避免重复操作导致候补堆积），再写入新一批
