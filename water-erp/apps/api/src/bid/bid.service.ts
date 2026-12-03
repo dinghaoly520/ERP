@@ -2364,7 +2364,7 @@ export class BidService {
   async startEvaluation(id: string, actorId?: string, evaluationHours?: number) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id },
-      select: { stage: true, name: true, procurementMethod: true, evaluationMethod: true, roundMode: true, projectManagementItemId: true, priceFormulaConfig: true, ceilingPrice: true },
+      select: { stage: true, name: true, procurementMethod: true, evaluationMethod: true, roundMode: true, projectManagementItemId: true, priceFormulaConfig: true, ceilingPrice: true, committeeSeats: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     // F17：同阶段早退——阶段棘轮 EVALUATING→EVALUATING 幂等放行后旧实现会全流程重跑
@@ -2416,6 +2416,20 @@ export class BidService {
         ? { minSize: MIN_COMMITTEE_WATER, smallProjectExempt: false }
         : {},
     );
+
+    // F8-2（2026-12-03）：超编断言——正选在册（非婉拒）超过核定席位时拒绝启动评标，
+    // 须先经代为婉拒处置多余专家（committeeSeats=null 为存量未落值，放行）
+    if (project.committeeSeats != null) {
+      const nonDeclinedMain = await this.prisma.bidExpert.count({
+        where: { projectId: id, expertRole: '正选', invitationStatus: { not: 'declined' } },
+      });
+      if (nonDeclinedMain > project.committeeSeats) {
+        throw new ConflictException({
+          error: `正选在册 ${nonDeclinedMain} 人，超过核定席位数 ${project.committeeSeats} 席——请先在专家确认中代为婉拒多余专家`,
+          code: 'SEAT_OVERBOOKED',
+        });
+      }
+    }
 
     // G4: 至少一个解密成功且未撤回的供应商，否则评标阶段无供应商可评（死局）
     const evaluableSupplierCount = await this.prisma.bidSupplier.count({
@@ -6685,7 +6699,7 @@ export class BidService {
     // 会被聚合口径静默排除——须走重评/补选流程，不允许静默互换。评标前互换是正常递补，放行。
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
-      select: { stage: true, name: true },
+      select: { stage: true, name: true, committeeSeats: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     // 复审 F3（2026-09-24）：ABORTED（流标）同样禁换——死项目上换专家=无意义委员会变动留痕
@@ -6742,8 +6756,24 @@ export class BidService {
       if (r2.invitationStatus === 'declined') {
         throw new ConflictException({ error: `候补专家【${e2.expertName}】已婉拒邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
       }
-      // 换出组长时同步摘除其 isLead，防止组长标记残留在候补行
-      await tx.bidExpert.update({ where: { id: e1.id }, data: { expertRole: '候补', ...(e1.isLead ? { isLead: false } : {}) } });
+      // 换出组长时同步摘除其 isLead，防止组长标记残留在候补行。
+      // F3（2026-12-03 用户裁定「候补专家无需回复状态」）：换出转候补时状态归一——
+      // 原确认参加者回 pending（「确认参加」事实由下方 SWAP_OUT 轨迹留档）；已婉拒者保持 declined
+      // （婉拒是专家本人的意思表示，不因角色流转而抹掉，且使其不再可被选为递补对象）；同时作废旧
+      // 回执令牌（rsvpToken/rsvpExpiresAt 清空），防换出者经旧确认链接在候补身份上自答、重新打破口径。
+      const demoteStatus = e1.invitationStatus === 'declined' ? 'declined' : 'pending';
+      await tx.bidExpert.update({
+        where: { id: e1.id },
+        data: {
+          expertRole: '候补',
+          ...(e1.isLead ? { isLead: false } : {}),
+          ...(demoteStatus === 'pending' ? {
+            invitationStatus: 'pending',
+            rsvpToken: null, rsvpExpiresAt: null, rsvpRespondedAt: null,
+            invitationActorType: null, invitationActorName: null, invitationReason: null,
+          } : {}),
+        },
+      });
       // N16（2026-11-20b 复核轮）：替换事实写监督日志——签字包核验事件表（verifyEvents）与
       // 监督视图的唯一披露源（被换出者经 signLoopExpertScope 不进名册/签字页，无此日志则
       // 委员会组成变更在法定报告零呈现）。
@@ -6788,6 +6818,19 @@ export class BidService {
           reason: '工作人员替换：候补递补转正',
         },
       });
+      // F8-2（2026-12-03）：互换净数不变，但并发补选可能与互换叠加超编——事务内顺带断言
+      // （committeeSeats=null 为存量未落值，放行）
+      if (project.committeeSeats != null) {
+        const nonDeclinedMain = await tx.bidExpert.count({
+          where: { projectId, expertRole: '正选', invitationStatus: { not: 'declined' } },
+        });
+        if (nonDeclinedMain > project.committeeSeats) {
+          throw new ConflictException({
+            error: `互换后正选在册 ${nonDeclinedMain} 人，超过核定席位数 ${project.committeeSeats} 席`,
+            code: 'SEAT_OVERBOOKED',
+          });
+        }
+      }
     });
     // PMI「专家信息」快照同步（2026-11-20 用户实录修复）：互换此前只改 BidExpert 两行，
     // 快照停留在旧名册——替换转正的专家从快照消失（显示 4正选1候补，库内实为 5正选1候补）。

@@ -17,7 +17,7 @@ import { RulesPopover } from '@/components/rules-popover';
 import { QuotaMultiSelect } from '@/components/expert/quota-multi-select';
 import { StepTrack } from '@/components/step-track';
 import { CopyIconButton } from '@/components/copy-icon-button';
-import { Sparkles, ShieldCheck, AlertTriangle, Check, X, RefreshCw, UsersRound, Info, MessageSquare, Bell, Plus, Clock, FileText, UserCircle, UserRoundPlus, Search, ClipboardList, Upload, Loader2, Brain, Send, MapPin } from 'lucide-react';
+import { Sparkles, ShieldCheck, AlertTriangle, Check, X, RefreshCw, UsersRound, Info, MessageSquare, Bell, Plus, Clock, FileText, UserCircle, UserRoundPlus, Search, ClipboardList, Upload, Loader2, Brain, Send, MapPin, ArrowLeftRight } from 'lucide-react';
 import { EXPERT_TITLES, EXPERT_QUALIFICATIONS } from '@/lib/expert-standard-options';
 import { STAGE_LABEL } from '@water-erp/shared';
 import { userFacingMessage } from '@water-erp/client';
@@ -470,7 +470,7 @@ export function ExpertExtractPage({
       const r = await proxyMarkExpertInvitation(pid, exProxy.userId, exProxy.target, exProxyReason.trim());
       toast.success(
         r.changed
-          ? exProxy.target === 'confirmed' ? `已代为确认：${exProxy.name}` : `已代为婉拒：${exProxy.name}${r.promoted ? `（已递补：${r.promoted.expertName}）` : ''}`
+          ? exProxy.target === 'confirmed' ? `已代为确认：${exProxy.name}` : `已代为婉拒：${exProxy.name}`
           : '状态未变化，无需重复操作',
       );
       setExProxy(null); setExProxyReason('');
@@ -712,6 +712,30 @@ export function ExpertExtractPage({
     const allFinal = invitationData.experts.length > 0 && invitationData.experts.every(e => e.invitationStatus !== 'pending');
     setStep(allFinal ? 5 : anyNotified ? 4 : 3);
   }, [pid, invitationData, defaultPid]);
+
+  // F1（2026-12-03 替换/递补对账）：库内真相对账——无论是否走了快照恢复，invitationData 到达后一律吸收。
+  // 此前快照优先恢复 + originalConfirmedIds 快照过滤，导致开标确认页替换/递补转正的专家在步骤4/5
+  // 整行消失、候补名单停在旧口径（重确认会把转正者打回候补，服务端 F4 闸兜底）。
+  useEffect(() => {
+    if (!invitationData?.experts?.length) return;
+    const liveMain = invitationData.experts.filter(e => e.expertRole === '正选');
+    const liveAlt = invitationData.experts.filter(e => e.expertRole === '候补' && e.invitationStatus !== 'declined');
+    // ① 正选集合吸收式合并：递补转正/补选入正选者不再被快照集合滤掉（只增不减，幂等）
+    if (liveMain.length > 0) {
+      const merged = new Set([...originalConfirmedIdsRef.current, ...liveMain.map(e => e.userId)]);
+      if (merged.size !== originalConfirmedIdsRef.current.size) originalConfirmedIdsRef.current = merged;
+    }
+    // ② 步骤6 候补名单（重确认载荷）收敛到库内现任非婉拒候补——转正者自动出局
+    setAltSelected(prev => {
+      const ids = new Set(liveAlt.map(e => e.userId));
+      const kept = prev.filter(s => ids.has(s.userId));
+      return kept.length === prev.length ? prev : kept;
+    });
+    // ③ 席位数以服务端 committeeSeats 为准（F8 权威；null=存量未落值，保持本地配置）
+    if (invitationData.committeeSeats != null) {
+      setTotalSeats(prev => (prev === invitationData.committeeSeats ? prev : (invitationData.committeeSeats as 3 | 5 | 7 | 9 | 11)));
+    }
+  }, [invitationData]);
 
   // 步骤6：进入时初始化候补配额（默认=步骤1配额行×1 席；先配额再抽取——2026-10-20 用户口径，
   // 不再进入即自动抽取）；已抽过/池枯竭/已在配置态时不重置
@@ -1136,8 +1160,12 @@ export function ExpertExtractPage({
     const specialtyChips = quotas.map(q => `${quotaLabel(q)} × ${q.count}`);
     return { companyChips, specialtyChips };
   }, [quotas, companyNameOf]);
-  // 补选配置上限（2026-10-20 用户口径）：缺口=总席位-已确认正选，配额行合计最多=缺口，不得超配
-  const reShortfall = invitationData ? Math.max(0, totalSeats - invitationData.experts.filter(e => e.expertRole === '正选' && e.invitationStatus === 'confirmed').length) : 0;
+  // 补选配置上限（F8-3 2026-12-03 统一口径）：缺口 = 总席位 − 非婉拒正选数（待回复也占席——
+  // 2026-10-27 裁定「已确认+待回复+补选数不超编」的准确实现）。旧口径只减 confirmed，漏数待回复者
+  // 造成超编（生产实录 4/3）；与补选弹窗开启条件、服务端 SEAT_OVERBOOKED 闸同源。
+  const reShortfall = invitationData
+    ? Math.max(0, totalSeats - (invitationData.nonDeclinedMain ?? invitationData.experts.filter(e => e.expertRole === '正选' && e.invitationStatus !== 'declined').length))
+    : 0;
   const reQuotaSum = reDraft?.quotas.reduce((s, q) => s + q.count, 0) ?? 0;
   const seatsBalanced = quotaSum === expertSeats && expertSeats > 0;
   // 配额适配 expertSeats（2026-10-20 双向化）：少→裁减；多→轮转均分到已有行——全行「专业不限」
@@ -1550,6 +1578,31 @@ export function ExpertExtractPage({
     return m;
   }, [reHistory]);
 
+  // ── F1/F2/F8（2026-12-03 替换/递补/席位对账）派生数据 ──
+  // 库内按 userId 索引——现状徽章与过滤共用
+  const liveByUser = useMemo(() => new Map((invitationData?.experts ?? []).map(e => [e.userId, e])), [invitationData]);
+  // 补选轮次成员集合：步骤4 正选表排除（各轮在「补选历史」区单独展示）
+  const reRoundMemberIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const h of reHistory) { if (!h.isAlt) for (const uid of h.expertIds) s.add(uid); }
+    return s;
+  }, [reHistory]);
+  // 步骤4 正选表 = 库内正选 − 补选轮次成员。递补转正者（不在任何轮次）进入此表获得完整操作列——
+  // 2026-12-03 前该表叠加 originalConfirmedIds 快照过滤，转正者整行消失、无法代确认/代婉拒（生产实录死局）
+  const mainTableExperts = useMemo(
+    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && !reRoundMemberIds.has(e.userId)),
+    [invitationData, reRoundMemberIds],
+  );
+  /** F2 现状徽章：快照角色 vs 库内现状不一致时才显示——历史记录保持当时事实，仅附加现状标注 */
+  const rosterNowBadge = (userId: string, snapshotRole: '正选' | '候补'): { tone: 'red' | 'orange' | 'blue'; label: string } | null => {
+    const l = liveByUser.get(userId);
+    if (!l) return null;
+    if (l.invitationStatus === 'declined') return { tone: 'red', label: '已婉拒' };
+    if (snapshotRole === '正选' && l.expertRole === '候补') return { tone: 'orange', label: '已转候补' };
+    if (snapshotRole === '候补' && l.expertRole === '正选') return { tone: 'blue', label: '已递补转正' };
+    return null;
+  };
+
   /** AI 选定组长：调用后端 AI 综合分析专家职称/经验/偏离度等维度 */
   const aiSelectLeader = async () => {
     if (!pid) return;
@@ -1617,7 +1670,7 @@ export function ExpertExtractPage({
         // 代表标识（2026-11-13 修复：此前漏送致代表行入库 isPurchaserRepresentative 恒 false）
         isPurchaserRepresentative: demandRepIdSet.has(s.userId),
       }));
-      const result = await confirmExtraction({ projectId: pid, experts: exps, extractMode: extractMode === 'manual' ? undefined : extractMode, companyIds: extractionCompanyIds() });
+      const result = await confirmExtraction({ projectId: pid, experts: exps, extractMode: extractMode === 'manual' ? undefined : extractMode, companyIds: extractionCompanyIds(), totalSeats });
       const ids = result.expertIds || exps.map(e => e.userId);
       setConfirmedExpertIds(ids);
       originalConfirmedIdsRef.current = new Set(ids);
@@ -1727,17 +1780,17 @@ export function ExpertExtractPage({
     // 到该结果（或配置中途态），不重进配置重建默认行；已确认且已通知的完结轮才开新一轮。
     if (reDraft && !(reDraft.confirmed && reDraft.notified)) { setReModalOpen(true); return; }
     const allMain = invitationData.experts.filter(e => e.expertRole === '正选');
-    // 补选人数 = 当时已拒绝的正选专家数（等额补选，不要求全员回复完毕；2026-10-27 用户裁定：有待回复
-    // 不挡补选，席位数=已确认+待回复+补选数不超编；已确认成员不参与）。历史轮已补位的拒绝者留在列表
-    // （append 不清旧记录）——按「总席位-已确认」缺口只取最近拒绝的缺口数人（2026-10-20 实录：缺 3 配 4）。
-    const confirmedMain = allMain.filter(e => e.invitationStatus === 'confirmed').length;
-    const shortfall = Math.max(0, totalSeats - confirmedMain);
+    // F8-3（2026-12-03 统一口径）：缺口 = 总席位 − 非婉拒正选数（待回复也占席）。旧口径只减
+    // confirmed——待回复者不占席时补选配额虚高，叠加历史双填造成超编（4/3 生产实录）。
+    // 历史轮已补位的拒绝者留在列表（append 不清旧记录）——按缺口只取最近拒绝的缺口数人。
+    const onRoster = invitationData.nonDeclinedMain ?? allMain.filter(e => e.invitationStatus !== 'declined').length;
+    const shortfall = Math.max(0, totalSeats - onRoster);
     let declined = allMain
       .filter(e => e.invitationStatus === 'declined')
       .sort((a, b) => new Date(b.rsvpRespondedAt ?? 0).getTime() - new Date(a.rsvpRespondedAt ?? 0).getTime());
     if (declined.length > shortfall) declined = declined.slice(0, shortfall);
     if (declined.length <= 0) {
-      toast.warning('暂无「无法参加」的成员，无需补选'); return;
+      toast.warning(shortfall <= 0 ? '席位已满，无需补选' : '暂无「无法参加」的成员，无需补选'); return;
     }
     const roundNo = reHistory.length + 1;
 
@@ -1847,7 +1900,7 @@ export function ExpertExtractPage({
     setConfirming(true); setError('');
     try {
       const exps = reDraft.selected.map(s => ({ userId: s.userId, expertName: s.name, major: s.specialty, isLead: false }));
-      const result = await confirmExtraction({ projectId: pid, experts: exps, extractMode: extractMode === 'manual' ? undefined : extractMode, append: true, companyIds: extractionCompanyIds(reDraft?.quotas ?? []) });
+      const result = await confirmExtraction({ projectId: pid, experts: exps, extractMode: extractMode === 'manual' ? undefined : extractMode, append: true, companyIds: extractionCompanyIds(reDraft?.quotas ?? []), totalSeats });
       const ids = result.expertIds || exps.map(e => e.userId);
       updateDraft({ confirmed: true, expertIds: ids });
       // 入库即入历史（roundNo 已存在则更新，避免重开时重复 push）
@@ -2005,7 +2058,7 @@ export function ExpertExtractPage({
         // 代表标识（2026-11-13 修复：此前漏送致代表行入库 isPurchaserRepresentative 恒 false）
         isPurchaserRepresentative: demandRepIdSet.has(s.userId),
       }));
-      const result = await confirmExtraction({ projectId: pid, experts: exps, extractMode: extractMode === 'manual' ? undefined : extractMode, companyIds: extractionCompanyIds() });
+      const result = await confirmExtraction({ projectId: pid, experts: exps, extractMode: extractMode === 'manual' ? undefined : extractMode, companyIds: extractionCompanyIds(), totalSeats });
       const ids = result.expertIds || exps.map(e => e.userId);
       setConfirmedExpertIds(ids);
       originalConfirmedIdsRef.current = new Set(ids);
@@ -2170,6 +2223,14 @@ export function ExpertExtractPage({
       />
 
       {error && <div className="rounded-xl bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-4 py-3 text-sm font-semibold text-[var(--danger)] shadow-[inset_0_1px_0_oklch(1_0_0/0.3)]">{error}</div>}
+
+      {/* F5（2026-12-03）：名册已在向导外发生替换/递补时知情提示——当前名册以库内为准（步骤2 为抽取时名单） */}
+      {(invitationData?.experts ?? []).some(e => (e.invitationTrail ?? []).some(t => t.action === 'SWAP_IN' || t.action === 'SWAP_OUT' || t.action === 'PROMOTED')) && (
+        <div className="rounded-xl bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] px-4 py-3 text-sm font-semibold text-[var(--foreground)] shadow-[inset_0_1px_0_oklch(1_0_0/0.3)] flex items-center gap-2">
+          <ArrowLeftRight size={15} className="text-[var(--accent)]" />
+          本项目专家组在开标确认等入口发生过替换/递补，当前名册以最新为准（下方各表「现状」徽章标注变化）
+        </div>
+      )}
 
       {/* 步骤 1：抽取配置 */}
       {step === 1 && (
@@ -2682,7 +2743,10 @@ export function ExpertExtractPage({
                 {/* 抽取结果全信息表（2026-09-24 改版：表格式全量信息；配置已冻结不可回步骤1重抽（2026-11-02），个别调整走后续步骤补选，表内不提供单项添加/替换/移除） */}
                 <div className="neu-table-card p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">抽取结果 · 专家组 {selectedExperts.length + demandRepItems.length} 人（正选 {selectedExperts.filter(s => !demandRepIdSet.has(s.userId)).length} · 需求方（业主）代表 {demandRepItems.length}）</span>
+                    <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">抽取结果 · 专家组 {selectedExperts.length + demandRepItems.length} 人（正选 {selectedExperts.filter(s => !demandRepIdSet.has(s.userId)).length} · 需求方（业主）代表 {demandRepItems.length}）
+                      {/* F2（2026-12-03 用户裁定）：本表=抽取时名单（历史事实），替换/递补不改写——现状变化只在「身份」列附加徽章 */}
+                      <span className="ml-1.5 rounded-[6px] bg-[color-mix(in_oklch,var(--accent)_8%,transparent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--accent)]">抽取时名单</span>
+                    </span>
                     <span className="text-[10px] text-[var(--muted-foreground)]">候选池 {preview.eligiblePool} 人 · {preview.engine === 'deepseek' ? 'AI 抽取' : '规则引擎'} · {new Date(preview.generatedAt).toLocaleString('zh-CN', { hour12: false })}</span>
                   </div>
                   <div className="overflow-x-auto">
@@ -2727,7 +2791,14 @@ export function ExpertExtractPage({
                               <tr key={`${s.userId}-${seq}`} className="row-clickable" onClick={() => router.push(`/expert/${s.userId}`)}>
                                 <td className="font-mono text-xs font-bold tabular-nums text-[var(--muted-foreground)]">{String(seq).padStart(2, '0')}</td>
                                 <td className="whitespace-nowrap text-sm font-bold text-[var(--foreground)]">{s.name}</td>
-                                <td className="whitespace-nowrap">{isRep ? (demandRepTempIds.has(s.userId) ? <StatusBadge tone="orange">业主代表·临时</StatusBadge> : <StatusBadge tone="orange">业主代表</StatusBadge>) : <StatusBadge tone="green">正选</StatusBadge>}</td>
+                                <td className="whitespace-nowrap">{(() => {
+                                  // F2 现状徽章：抽取后被替换换出/婉拒的，在冻结名单上附加现状标注
+                                  const badge = rosterNowBadge(s.userId, isRep ? '正选' : '正选');
+                                  return (<>
+                                    {isRep ? (demandRepTempIds.has(s.userId) ? <StatusBadge tone="orange">业主代表·临时</StatusBadge> : <StatusBadge tone="orange">业主代表</StatusBadge>) : <StatusBadge tone="green">正选</StatusBadge>}
+                                    {badge && <StatusBadge tone={badge.tone} className="ml-1 !px-2 !py-0.5 !text-[10px]">{badge.label}</StatusBadge>}
+                                  </>);
+                                })()}</td>
                                 <td className="max-w-[180px] truncate text-sm text-[var(--muted-foreground)]" title={s.employer ?? c?.employer ?? ''}>{s.employer ?? c?.employer ?? '—'}</td>
                                 <td className="max-w-[120px] truncate text-sm text-[var(--muted-foreground)]" title={c?.department ?? ''}>{c?.department ?? '—'}</td>
                                 <td className="whitespace-nowrap text-sm text-[var(--muted-foreground)]">{s.title ?? c?.title ?? '—'}</td>
@@ -2957,8 +3028,15 @@ export function ExpertExtractPage({
         <div className="space-y-4">
           {invitationData && (
             <>
+              {/* F8-4（2026-12-03）：超编警示——正选在册（非婉拒）超过核定席位（历史双填成因，处置=代为婉拒多余者） */}
+              {invitationData.overbooked && (
+                <div className="rounded-xl bg-[color-mix(in_oklch,var(--danger)_10%,transparent)] px-4 py-3 text-sm font-semibold text-[var(--danger)] shadow-[inset_0_1px_0_oklch(1_0_0/0.3)]">
+                  <AlertTriangle size={16} className="inline mr-2" />
+                  正选在册 {invitationData.nonDeclinedMain} 人，超过核定 {invitationData.committeeSeats} 席——请将多余专家「代为变更」为婉拒释放席位后补选
+                </div>
+              )}
               {(() => {
-                const mainExperts = invitationData.experts.filter(e => e.expertRole === '正选' && originalConfirmedIdsRef.current.has(e.userId));
+                const mainExperts = mainTableExperts;
                 const mainConfirmed = mainExperts.filter(e => e.invitationStatus === 'confirmed').length;
                 const allResponded = mainExperts.every(e => e.invitationStatus !== 'pending');
                 if (!allResponded || mainConfirmed >= totalSeats) return null;
@@ -2970,18 +3048,19 @@ export function ExpertExtractPage({
                 );
               })()}
 
-              {/* 总席位汇总：原始 + 各轮补选的总体进度 */}
+              {/* 总席位汇总：原始 + 各轮补选的总体进度（在册=非婉拒正选，F8 口径——待回复也占席） */}
               {(() => {
                 const allMain = (invitationData?.experts ?? []).filter(e => e.expertRole === '正选');
                 const totalConfirmed = allMain.filter(e => e.invitationStatus === 'confirmed').length;
                 const totalPending = allMain.filter(e => e.invitationStatus === 'pending').length;
                 const totalDeclined = allMain.filter(e => e.invitationStatus === 'declined').length;
+                const totalOnRoster = allMain.filter(e => e.invitationStatus !== 'declined').length;
                 const reached = totalConfirmed >= totalSeats;
                 return (
                 <div className={`rounded-xl pl-4 pr-6 py-2.5 text-xs font-bold flex items-center gap-3 ${reached ? 'bg-[color-mix(in_oklch,var(--success)_10%,transparent)] text-[var(--success)]' : 'bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] text-[var(--foreground)]'}`}>
                   <Check size={14} className={reached ? '' : 'text-[var(--accent)]'} />
                   <span>{reached ? '专家组已满员' : '专家组组建进度'}</span>
-                  <span className="ml-1">{totalConfirmed} / {totalSeats} 席</span>
+                  <span className="ml-1">{totalConfirmed} / {totalSeats} 席 · 在册 {totalOnRoster}</span>
                   <div className="ml-auto flex gap-1.5">
                     <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--success)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--success)]">{totalConfirmed} 已确认</span>
                     {totalPending > 0 && <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--warning)]">{totalPending} 待回复</span>}
@@ -2994,10 +3073,10 @@ export function ExpertExtractPage({
               <div className="neu-table-card">
                 <div className="flex items-center gap-3 py-2 pr-2 mb-3 border-b border-[color-mix(in_oklch,var(--success)_20%,transparent)]">
                   <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--success)_15%,transparent)] text-[11px] font-extrabold text-[var(--success)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">
-                    {invitationData.experts.filter(e=>e.expertRole==='正选' && originalConfirmedIdsRef.current.has(e.userId)).length}</div>
+                    {mainTableExperts.length}</div>
                   <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">正选评审专家</span>
                   {(() => {
-                    const experts = invitationData.experts.filter(e=>e.expertRole==='正选' && originalConfirmedIdsRef.current.has(e.userId));
+                    const experts = mainTableExperts;
                     const confirmedByMajor = new Map<string,number>();
                     const totalByMajor = new Map<string,number>();
                     // 需求方代表：不按真实专业归入普通专业计数，独立展示
@@ -3021,16 +3100,16 @@ export function ExpertExtractPage({
                     );
                   })()}
                   <div className="flex gap-1.5 ml-auto">
-                    <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--success)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--success)]">{invitationData.experts.filter(e=>e.expertRole==='正选' && originalConfirmedIdsRef.current.has(e.userId)&&e.invitationStatus==='confirmed').length} 已确认</span>
-                    <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--warning)]">{invitationData.experts.filter(e=>e.expertRole==='正选' && originalConfirmedIdsRef.current.has(e.userId)&&e.invitationStatus==='pending').length} 待回复</span>
-                    {invitationData.experts.filter(e=>e.expertRole==='正选' && originalConfirmedIdsRef.current.has(e.userId)&&e.invitationStatus==='declined').length>0 && <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--danger)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--danger)]">{invitationData.experts.filter(e=>e.expertRole==='正选' && originalConfirmedIdsRef.current.has(e.userId)&&e.invitationStatus==='declined').length} 已拒绝</span>}
+                    <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--success)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--success)]">{mainTableExperts.filter(e=>e.invitationStatus==='confirmed').length} 已确认</span>
+                    <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--warning)]">{mainTableExperts.filter(e=>e.invitationStatus==='pending').length} 待回复</span>
+                    {mainTableExperts.filter(e=>e.invitationStatus==='declined').length>0 && <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--danger)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--danger)]">{mainTableExperts.filter(e=>e.invitationStatus==='declined').length} 已拒绝</span>}
                   </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="neu-table w-full table-fixed">
                     <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">职称</th><th className="text-center">公司</th><th className="text-center">部门</th><th className="text-center">联系方式</th><th className="text-center">回复状态</th><th className="text-center">回执号</th><th className="text-center">操作</th></tr></thead>
                     <tbody>
-                      {invitationData.experts.filter(e=>e.expertRole==='正选' && originalConfirmedIdsRef.current.has(e.userId)).sort((a,b)=>(a.invitationStatus==='declined'?1:0)-(b.invitationStatus==='declined'?1:0)).map(e => (
+                      {mainTableExperts.sort((a,b)=>(a.invitationStatus==='declined'?1:0)-(b.invitationStatus==='declined'?1:0)).map(e => (
                         <Fragment key={e.id}>
                         <tr>
                           <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{fmtExpertName(e.userId, e.expertName)}</span></td>
@@ -3060,9 +3139,9 @@ export function ExpertExtractPage({
                             <div className="flex justify-center gap-1">
                               {e.invitationStatus==='pending' ? (<>
                                 <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话或线下核实后代为确认，必填理由并留痕">代确认</button>
-                                <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为婉拒，必填理由；正选婉拒将触发递补">代婉拒</button>
+                                <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为婉拒，必填理由；婉拒释放席位后可补选">代婉拒</button>
                               </>) : (<>
-                                <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:e.invitationStatus==='confirmed'?'declined':'confirmed',current:e.invitationStatus as 'confirmed'|'declined'})}} className="neu-btn-xs" title={e.invitationStatus==='confirmed'?'工作人员代为变更，必填理由；由确认改为婉拒将通知专家本人并触发递补':'恢复该专家的确认；席位已被递补占用时无法恢复'}>{e.invitationStatus==='confirmed'?'代为变更':'恢复'}</button>
+                                <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:e.invitationStatus==='confirmed'?'declined':'confirmed',current:e.invitationStatus as 'confirmed'|'declined'})}} className="neu-btn-xs" title={e.invitationStatus==='confirmed'?'工作人员代为变更，必填理由；由确认改为婉拒将通知专家本人':'恢复该专家的确认；席位已被递补占用时无法恢复'}>{e.invitationStatus==='confirmed'?'代为变更':'恢复'}</button>
                               </>)}
                             </div>
                           </td>
@@ -3133,15 +3212,19 @@ export function ExpertExtractPage({
                             <table className="neu-table w-full table-fixed">
                               <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">职称</th><th className="text-center">公司</th><th className="text-center">部门</th><th className="text-center">联系方式</th></tr></thead>
                               <tbody>
-                                {h.selected.map(s => (
+                                {h.selected.map(s => {
+                                  // F2 现状徽章：候补记录冻结当时名单，仅附加现状（已递补转正/已婉拒）——不改写历史
+                                  const badge = rosterNowBadge(s.userId, '候补');
+                                  return (
                                   <tr key={s.userId}>
-                                    <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{s.name}</span></td>
+                                    <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{s.name}</span>{badge && <StatusBadge tone={badge.tone} className="ml-1.5 !px-2 !py-0.5 !text-[10px]">{badge.label}</StatusBadge>}</td>
                                     <td className="text-center text-sm text-[var(--muted-foreground)]">{fmtExpertSpecialty(s.userId, s.specialty)}</td>
                                     <td className="text-center text-xs text-[var(--muted-foreground)]">{s.title || '—'}</td>
                                     <td className="text-center text-xs text-[var(--muted-foreground)]">{s.employer || '—'}</td><td className="text-center text-xs text-[var(--muted-foreground)]">{deptByUser.get(s.userId) || '—'}</td>
                                   <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(s.userId, (invitationData?.experts ?? []).find(x => x.userId === s.userId)?.phone)}</td>
                                   </tr>
-                                ))}
+                                  );
+                                })}
                               </tbody>
                             </table>
                           ) : (
@@ -3175,11 +3258,14 @@ export function ExpertExtractPage({
                                   </td>
                                   <td className="text-center">
                                     <div className="flex justify-center gap-1">
-                                      {e.invitationStatus==='pending' ? (<>
+                                      {/* F2（2026-12-03）：轮次成员被替换换出（现为候补）时只读——候补无回复状态，不给代回应入口 */}
+                                      {e.expertRole !== '正选' ? (
+                                        <span className="text-[10px] text-[var(--muted-foreground)]">已转候补</span>
+                                      ) : e.invitationStatus==='pending' ? (<>
                                         <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话/线下核实后代为确认（必填理由，留痕展示）">代确认</button>
-                                        <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为婉拒（必填理由；正选婉拒触发递补）">代婉拒</button>
+                                        <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为婉拒（必填理由）">代婉拒</button>
                                       </>) : (<>
-                                        <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:e.invitationStatus==='confirmed'?'declined':'confirmed',current:e.invitationStatus as 'confirmed'|'declined'})}} className="neu-btn-xs" title={e.invitationStatus==='confirmed'?'工作人员代为变更，必填理由；由确认改为婉拒将通知专家本人并触发递补':'恢复该专家的确认；席位已被递补占用时无法恢复'}>{e.invitationStatus==='confirmed'?'代为变更':'恢复'}</button>
+                                        <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:e.invitationStatus==='confirmed'?'declined':'confirmed',current:e.invitationStatus as 'confirmed'|'declined'})}} className="neu-btn-xs" title={e.invitationStatus==='confirmed'?'工作人员代为变更，必填理由；由确认改为婉拒将通知专家本人':'恢复该专家的确认；席位已被递补占用时无法恢复'}>{e.invitationStatus==='confirmed'?'代为变更':'恢复'}</button>
                                       </>)}
                                     </div>
                                   </td>
@@ -3225,15 +3311,23 @@ export function ExpertExtractPage({
         <div className="space-y-4">
           {invitationData && (
             <>
-              <div className="rounded-xl bg-[color-mix(in_oklch,var(--success)_10%,transparent)] px-4 py-3 text-sm font-bold text-[var(--success)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)] flex items-center gap-2">
+              {/* F8-4（2026-12-03）：在册/席位与超编警示——在册=非婉拒正选（服务端口径下发） */}
+              {invitationData.overbooked && (
+                <div className="rounded-xl bg-[color-mix(in_oklch,var(--danger)_10%,transparent)] px-4 py-3 text-sm font-semibold text-[var(--danger)] shadow-[inset_0_1px_0_oklch(1_0_0/0.3)] flex items-center gap-2">
+                  <AlertTriangle size={16} />
+                  正选在册 {invitationData.nonDeclinedMain} 人，超过核定 {invitationData.committeeSeats} 席——请返回「专家确认与补选」将多余专家代为婉拒
+                </div>
+              )}
+              <div className={`rounded-xl px-4 py-3 text-sm font-bold shadow-[inset_0_1px_0_oklch(1_0_0/0.5)] flex items-center gap-2 ${invitationData.overbooked ? 'bg-[color-mix(in_oklch,var(--warning)_10%,transparent)] text-[var(--warning)]' : 'bg-[color-mix(in_oklch,var(--success)_10%,transparent)] text-[var(--success)]'}`}>
                 <Check size={16} strokeWidth={2.5} />
                 {(() => {
                   const finalMain = invitationData.experts.filter(e => e.expertRole === '正选');
                   const confirmed = finalMain.filter(e => e.invitationStatus === 'confirmed').length;
                   const pending = finalMain.filter(e => e.invitationStatus === 'pending').length;
-                  if (confirmed >= totalSeats) return <span>专家组已组建完成，共 {totalSeats} 席，全部确认参加</span>;
-                  if (pending > 0) return <span>专家组组建中，{confirmed}/{totalSeats} 已确认，{pending} 待回复</span>;
-                  return <span>专家组已组建，{confirmed}/{totalSeats} 人确认参加</span>;
+                  const onRoster = invitationData.nonDeclinedMain ?? finalMain.filter(e => e.invitationStatus !== 'declined').length;
+                  if (confirmed >= totalSeats) return <span>专家组已组建完成，在册 {onRoster}/{totalSeats} 席，全部确认参加</span>;
+                  if (pending > 0) return <span>专家组组建中，{confirmed}/{totalSeats} 已确认（在册 {onRoster}），{pending} 待回复</span>;
+                  return <span>专家组已组建，在册 {onRoster}/{totalSeats} 席，{confirmed} 人确认参加</span>;
                 })()}
               </div>
 
@@ -3282,6 +3376,9 @@ export function ExpertExtractPage({
                       }).map(e => {
                         const isOriginal = originalConfirmedIdsRef.current.has(e.userId);
                         const roundNo = reHistoryRoundMap.get(e.userId);
+                        // F1（2026-12-03）：递补/替换转正者（轨迹 SWAP_IN，存量含 PROMOTED）来源=「递补转正」
+                        // ——此前不在快照集合又无补选轮次，渲染成字面「第?次补选」
+                        const isSwapIn = (e.invitationTrail ?? []).some(t => t.action === 'SWAP_IN' || t.action === 'PROMOTED');
                         const isLeader = step5LeaderId === e.userId;
                         return (
                         <Fragment key={e.id}>
@@ -3293,7 +3390,7 @@ export function ExpertExtractPage({
                           <td className="text-center text-sm text-[var(--muted-foreground)]">{fmtExpertSpecialty(e.userId, e.major)}</td>
                           <td className="text-center text-xs text-[var(--muted-foreground)]">{e.title || '—'}</td>
                           <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td><td className="text-center text-xs text-[var(--muted-foreground)]">{deptByUser.get(e.userId) || '—'}</td>
-                          <td className="text-center">{isOriginal ? <StatusBadge tone="green">正选</StatusBadge> : <StatusBadge tone="blue">第{roundNo || '?'}次补选</StatusBadge>}</td>
+                          <td className="text-center">{isOriginal ? <StatusBadge tone="green">正选</StatusBadge> : isSwapIn ? <StatusBadge tone="purple">递补转正</StatusBadge> : roundNo ? <StatusBadge tone="blue">第{roundNo}次补选</StatusBadge> : <StatusBadge tone="green">正选</StatusBadge>}</td>
                           <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge> : e.invitationStatus === 'declined' ? (e.invitationActorType === 'SYSTEM' ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法参加</StatusBadge>) : <StatusBadge tone="blue">待回复</StatusBadge>}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '婉拒'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
                           <td className="text-center">{/* 回执号口径（2026-10-21 正式化）：代回应行显标注+理由+全量轨迹入口，自答显回执号 */}
               <div className="flex flex-col items-center gap-0.5">
@@ -3480,7 +3577,14 @@ export function ExpertExtractPage({
                         if (!expertNotifyKeywords.openLocation.trim()) { toast.error('请填写开标地点'); return; }
                         if (!expertNotifyKeywords.method.trim()) { toast.error('请填写采购方式'); return; }
                         const m = new Map(notifyMessages);
-                        const tasks = altSelected.map(e => {
+                        // F4（2026-12-03）：会话快照里的旧候补名单可能含已递补转正者——先剔除，
+                        // 写入与通知同口径（服务端另有 EXPERT_ROLE_CHANGED 硬闸兜底，此处避免用户撞闸）
+                        const altSubmit = altSelected.filter(e => liveByUser.get(e.userId)?.expertRole !== '正选');
+                        if (altSubmit.length < altSelected.length) {
+                          toast.info(`已自动剔除 ${altSelected.length - altSubmit.length} 名已转正选的专家（不再按候补通知/写入）`);
+                        }
+                        if (altSubmit.length === 0) { toast.warning('候补名单中已无现任候补专家'); return; }
+                        const tasks = altSubmit.map(e => {
                           const channels = (notifyChannelsByExpert.get(e.userId) || ['sms']).filter(c => c !== 'phone');
                           if (channels.length === 0) return null;
                           const msg = composeAltExpertMessage(e.name || '未知');
@@ -3490,8 +3594,8 @@ export function ExpertExtractPage({
                         if (tasks.length === 0) { toast.warning('候补专家通知渠道未就绪'); return; }
                         updateMessages(m);
                         // 1. 写入 BidExpert 表（expertRole='候补'），开源确认面板/开标端可读
-                        const altCandidates = altSelected.map(e => ({ userId: e.userId, expertName: e.name, major: e.specialty }));
-                        await confirmExtraction({ projectId: pid, experts: [], candidates: altCandidates, append: true });
+                        const altCandidates = altSubmit.map(e => ({ userId: e.userId, expertName: e.name, major: e.specialty }));
+                        await confirmExtraction({ projectId: pid, experts: [], candidates: altCandidates, append: true, totalSeats });
                         // 2. 发送通知（候补文案无确认链接——noRsvpLink 抑制后端追加链接/刷新 token）
                         await Promise.allSettled(tasks.map(t => sendExtractionNotify({ projectId: pid, expertIds: [t.eid], channels: t.channels, message: t.msg, noRsvpLink: true })));
                         setAltNotified(true);
@@ -3500,9 +3604,9 @@ export function ExpertExtractPage({
                         setReHistory(prev => [...prev, {
                           roundNo: altRoundNo,
                           preview: altPreview,
-                          selected: [...altSelected],
+                          selected: [...altSubmit],
                           alternatives: [],
-                          expertIds: altSelected.map(e => e.userId),
+                          expertIds: altSubmit.map(e => e.userId),
                           confirmed: true,
                           notified: true,
                           isAlt: true,

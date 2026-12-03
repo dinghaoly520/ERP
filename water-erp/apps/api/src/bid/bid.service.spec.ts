@@ -5922,6 +5922,50 @@ describe('backlog C — swapExpertRole 阶段闸门（EXPERT_SWAP_LOCKED）', ()
     }));
   });
 
+  it('F3（2026-12-03 候补无回复状态）：换出的已确认正选 → 转候补时状态归一 pending + 回执令牌作废', async () => {
+    prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING' });
+    prisma.bidExpert.findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'e1'
+        ? { id: 'e1', expertName: '甲', expertRole: '正选', signedIn: false, invitationStatus: 'confirmed', isLead: false, userId: 'u1' }
+        : { id: 'e2', expertName: '乙', expertRole: '候补', signedIn: false, invitationStatus: 'pending', userId: 'u2' },
+    );
+    const res = await svc.swapExpertRole('p1', 'e1', 'e2');
+    expect(res.success).toBe(true);
+    const e1Update = updateCalls.find((u: any) => u.where?.id === 'e1');
+    expect(e1Update?.data).toMatchObject({
+      expertRole: '候补',
+      invitationStatus: 'pending',
+      rsvpToken: null, rsvpExpiresAt: null, rsvpRespondedAt: null,
+      invitationActorType: null, invitationActorName: null, invitationReason: null,
+    });
+  });
+
+  it('F3：换出的已婉拒正选 → 保持 declined（婉拒是专家意思表示，不因角色流转抹掉，且不再可被递补）', async () => {
+    prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING' });
+    prisma.bidExpert.findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'e1'
+        ? { id: 'e1', expertName: '甲', expertRole: '正选', signedIn: false, invitationStatus: 'declined', isLead: false, userId: 'u1' }
+        : { id: 'e2', expertName: '乙', expertRole: '候补', signedIn: false, invitationStatus: 'pending', userId: 'u2' },
+    );
+    const res = await svc.swapExpertRole('p1', 'e1', 'e2');
+    expect(res.success).toBe(true);
+    const e1Update = updateCalls.find((u: any) => u.where?.id === 'e1');
+    expect(e1Update?.data).toMatchObject({ expertRole: '候补' });
+    expect(e1Update?.data).not.toHaveProperty('invitationStatus');
+  });
+
+  it('F8-2（2026-12-03）：互换后非婉拒正选超过核定席位 → 409 SEAT_OVERBOOKED', async () => {
+    prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING', name: '测试项目', committeeSeats: 3 });
+    prisma.bidExpert.findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'e1'
+        ? { id: 'e1', expertName: '甲', expertRole: '正选', signedIn: false, invitationStatus: 'confirmed', isLead: false, userId: 'u1' }
+        : { id: 'e2', expertName: '乙', expertRole: '候补', signedIn: false, invitationStatus: 'pending', userId: 'u2' },
+    );
+    prisma.bidExpert.count = jest.fn().mockResolvedValue(4);
+    await expect(svc.swapExpertRole('p1', 'e1', 'e2'))
+      .rejects.toMatchObject({ response: { code: 'SEAT_OVERBOOKED' } });
+  });
+
   it('OPENING 但正选已签到 → 409 EXPERT_ALREADY_SIGNED_IN 且零更新', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING' });
     prisma.bidExpert.findFirst.mockImplementation(async ({ where }: any) =>

@@ -136,10 +136,6 @@ S3	apps/web/src/app/(main)/company-info/page.tsx	title="项目编号首段（编
 S3	apps/web/src/app/(main)/expert/[id]/page.tsx	<NeuSelect value={editForm.expertLevel} onChange={e => setEditForm(prev => ({ ...prev, expertLevel: e.target.value }))} title="专家库档案等级（区别于履职评价等级），抽取配额可按此过滤">
 S3	apps/web/src/app/(main)/expert/[id]/page.tsx	title="专家编号：公司编码-入库序号（如设计院 SWHI-0001）"
 S3	apps/web/src/app/(main)/expert/[id]/page.tsx	title="工作人员代为变更邀请，必填理由并全程留痕"
-S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话/线下核实后代为确认（必填理由，留痕展示）">代确认</button>
-S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话或线下核实后代为确认，必填理由并留痕">代确认</button>
-S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为婉拒（必填理由；正选婉拒触发递补）">代婉拒</button>
-S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为婉拒，必填理由；正选婉拒将触发递补">代婉拒</button>
 S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={aiQuota} disabled={quotaAnalyzing || !pid} className="neu-btn-xs is-info" title="读取项目需求/立项/采购文件生成专业配额">
 S3	apps/web/src/app/(main)/expert/extract/page.tsx	<span key={p.userId} title="手动录入的库外人员：临时账号，仅本项目评标期间可登录专家门户，项目结束后自动失效"
 S3	apps/web/src/app/(main)/expert/extract/page.tsx	title="专业可多选：候选专家来自所选专业的合并范围，清空则不限专业"
@@ -220,3 +216,6 @@ S3	apps/web/src/components/tender-write/tender-field-actions.tsx	title="从本�
 S3	apps/web/src/components/tender-write/tender-preview-document.tsx	title="评审程序和评定成交的标准"
 S3	apps/web/src/components/tender-write/tender-preview-document.tsx	title="评审程序和评定成交的标准"
 S3	apps/web/src/components/tender-write/tender-preview-document.tsx	title="评标程序和评定成交的标准"
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话或线下核实后代为确认，必填理由并留痕">代确认</button>
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger" title="代为婉拒，必填理由；婉拒释放席位后可补选">代婉拒</button>
+S3	apps/web/src/app/(main)/expert/extract/page.tsx	<button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'confirmed',current:'pending'})}} className="neu-btn-xs is-success" title="电话/线下核实后代为确认（必填理由，留痕展示）">代确认</button>
