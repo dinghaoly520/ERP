@@ -1,0 +1,45 @@
+===== 136k 第五批 全量闸（最终点 517c394aa，在隔离工作区跑）2026-12-03 11:43:32 =====
+
+----- [1] 门户全量单测：node_modules/.bin/tsx --test src/lib/__tests__/*.test.ts src/components/__tests__/*.test.tsx src/utils/__tests__/*.test.ts -----
+ℹ tests 536
+ℹ suites 0
+ℹ pass 536
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4722.158798
+exit=0
+
+----- [2] 门户类型检查：node_modules/.bin/tsc --noEmit -----
+exit=0
+
+----- [3] eslint（改动的四个文件）-----
+
+src/components/ca-bid-reupload-card.tsx
+   13:52  warning  'UploadCloud' is defined but never used   @typescript-eslint/no-unused-vars
+  189:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+✖ 2 problems (0 errors, 2 warnings)
+
+exit=0
+
+----- [4] 文案巡检 bash scripts/copy-lint.sh --ci -----
+── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
+✓ 文案巡检通过
+exit=0
+
+----- [5] 文案巡检自测 bash scripts/copy-lint.selftest.sh -----
+
+✓ copy-lint 自测：42 项全过
+exit=0
+
+----- [6] cgzxui 红牌 bash scripts/check-cgzxui-redcards.sh --ci -----
+
+红牌 --ci：0 处硬性违规 → PASS
+exit=0
+
+----- [7] 接口与共享包自第四批验证点 0994bf918 以来有没有改动（git diff --stat 0994bf918..HEAD -- water-erp/apps/api water-erp/packages）-----
+(上面为空 = 没有改动；接口全量单测与类型检查的结果仍是第四批记录的那一次：424 套件、6147 项全过)
+
+===== 结束 2026-12-03 11:43:43 =====
