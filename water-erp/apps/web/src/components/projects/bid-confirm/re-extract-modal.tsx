@@ -97,7 +97,9 @@ export function ReExtractModal({
         try {
           const [cs, sp, me, my, pc, dir] = await Promise.all([
             listPoolCompanies().catch(() => []),
-            listSpecialties().catch(() => [] as string[]),
+            // scope=group=全库口径（向导步骤1 同款）：不选公司时专业列表与「N人·库内」全库计数同口径；
+            // 缺省 scope 会落登录人公司隔离，列表偏窄与全库人数对不上（2026-12-03 实录）
+            listSpecialties(undefined, 'group').catch(() => [] as string[]),
             fetchCurrentUser().catch(() => null),
             fetchMyCompanyInfo().catch(() => null),
             specialtyPoolCounts().catch(() => []),
