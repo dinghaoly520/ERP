@@ -771,10 +771,20 @@ export class BidService {
     // A-100：接收列表按接收时间排序——已递交(submittedAt 升序)在前、未递交(名册序)居中、已撤回殿后
     sortSupplierRowsBySubmission(supplierRows);
 
+    // 已婉拒/无法到场专家（2026-12-03 补抽功能）：单独数组下发——ws.experts 维持名册除名口径
+    // （2026-10-27 用户裁定，:3007 各视图不受扰），仅 :3005 开标确认面板「专家确认情况」表
+    // 以「无法到场」角色展示并作为补抽入口
+    const departedExperts = await this.prisma.bidExpert.findMany({
+      where: { projectId: id, invitationStatus: 'declined' },
+      include: { user: { select: { company: true, department: { select: { name: true } }, expertProfile: { select: { title: true, employer: true } } } } },
+      orderBy: { createdAt: 'asc' },
+    });
+
     return {
       project,
       suppliers: supplierRows,
       experts,
+      departedExperts,
       stats: {
         supplierTotal: suppliers.length,
         submitted: supplierRows.filter(s => s.submitted).length,

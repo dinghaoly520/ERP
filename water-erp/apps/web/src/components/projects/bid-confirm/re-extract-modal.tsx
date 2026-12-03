@@ -1,0 +1,359 @@
+'use client';
+
+/**
+ * 补抽弹窗（2026-12-03 用户需求）：开标确认页「专家确认情况」表的操作入口。
+ * 场景：已开标、某专家无法前往——按席位就地补抽一名专家。
+ *
+ * 流程（三态）：
+ *  ① 配置：选公司（限定抽取池，可不限）+ 专业，人数固定 1；开标地点预填本公司默认场所（通知关键词）
+ *  ② 抽取：previewExtraction 定向抽 1 人 → 「确认并短信通知」——原专家代婉拒（无法到场，释放席位）
+ *     → append 入库（正选·待回复，服务端席位闸校验）→ 生成确认链接 → 短信+站内通知
+ *  ③ 状态：轮询该专家回复——确认参加即完成；婉拒（自答或代婉拒）可「继续补抽」进入下一轮
+ * 轮数：弹窗内按席位会话计数（第 N 轮）；每轮人员/婉拒事实经邀请轨迹与行留痕持久化。
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, RefreshCw, SearchCheck, Send, UserRound } from 'lucide-react';
+import { Modal } from '@/components/workbench';
+import { StatusBadge } from '@/components/workbench/status-badge';
+import { SearchSelect } from '@/components/workbench/search-select';
+import {
+  confirmExtraction,
+  getProjectInvitations,
+  listPoolCompanies,
+  listSpecialties,
+  prepRsvpLinks,
+  previewExtraction,
+  proxyMarkExpertInvitation,
+  sendExtractionNotify,
+  type ExtractionSelected,
+} from '@/lib/api/expert';
+import { fetchCurrentUser } from '@/lib/api/auth';
+import { fetchMyCompanyInfo } from '@/lib/api/company-info';
+import { userFacingMessage } from '@water-erp/client';
+
+type ProjectInfo = { id: string; name: string; openTime: string; procurementMethod: string };
+type Target = { userId: string; name: string; alreadyDeclined: boolean };
+
+type Phase = 'config' | 'result' | 'status';
+
+export function ReExtractModal({
+  open,
+  onClose,
+  project,
+  target,
+  excludedUserIds,
+  onSuccess,
+}: {
+  open: boolean;
+  onClose: () => void;
+  project: ProjectInfo;
+  target: Target | null;
+  /** 本项目全部已占用人员（正选+候补+已婉拒历史行）——补抽池排除，防重复抽取 */
+  excludedUserIds: string[];
+  /** 任一轮确认成功后回调（面板刷新 workspace/PMI 同步） */
+  onSuccess: () => void;
+}) {
+  const [phase, setPhase] = useState<Phase>('config');
+  const [round, setRound] = useState(1);
+  const [companyId, setCompanyId] = useState(''); // 抽取池限定公司（空=不限）
+  const [companies, setCompanies] = useState<Array<{ id: string; name: string }>>([]);
+  const [specialty, setSpecialty] = useState('');
+  const [specialties, setSpecialties] = useState<string[]>([]);
+  const [openLocation, setOpenLocation] = useState('');
+  const [notifyCompany, setNotifyCompany] = useState(''); // 归属公司（通知关键词）
+  const [candidate, setCandidate] = useState<ExtractionSelected | null>(null);
+  const [candidateStatus, setCandidateStatus] = useState<'pending' | 'confirmed' | 'declined' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [error, setError] = useState('');
+  const [declineReason, setDeclineReason] = useState('');
+  // 本席位累计排除（含已婉拒的历轮候选）；弹窗会话内只增
+  const excludedRef = useRef<Set<string>>(new Set());
+  const targetMarkedRef = useRef(false);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopPoll = useCallback(() => {
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+  }, []);
+
+  // 弹窗开启边沿：重置会话态 + 拉选项与通知关键词预填
+  const prevOpenRef = useRef(false);
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      setPhase('config'); setRound(1); setCandidate(null); setCandidateStatus(null);
+      setError(''); setDeclineReason(''); setSpecialty('');
+      excludedRef.current = new Set(excludedUserIds);
+      targetMarkedRef.current = false;
+      stopPoll();
+      void (async () => {
+        try {
+          const [cs, sp, me, my] = await Promise.all([
+            listPoolCompanies().catch(() => []),
+            listSpecialties().catch(() => [] as string[]),
+            fetchCurrentUser().catch(() => null),
+            fetchMyCompanyInfo().catch(() => null),
+          ]);
+          setCompanies(cs.map(c => ({ id: c.id, name: c.name })));
+          setSpecialties(sp);
+          // 通知关键词（2026-10-27 口径：归属公司=登录人公司；开标地点=默认场所优先）
+          setNotifyCompany(me?.company?.trim() || my?.name || '四川省水利发展集团');
+          setOpenLocation((my?.places ?? []).find(p => p.isDefault)?.address || (my?.places ?? [])[0]?.address || '');
+        } catch { /* 选项加载失败在抽取时报错 */ }
+      })();
+    }
+    if (!open) stopPoll();
+    prevOpenRef.current = open;
+  }, [open, excludedUserIds, stopPoll]);
+
+  useEffect(() => () => stopPoll(), [stopPoll]);
+
+  // 状态轮询：第③步每 5 秒刷候选回复（专家经短信链接自答）
+  useEffect(() => {
+    if (phase !== 'status' || !candidate) return;
+    const poll = async () => {
+      try {
+        const data = await getProjectInvitations(project.id);
+        const row = (data.experts ?? []).find(e => e.userId === candidate.userId);
+        if (row) setCandidateStatus(row.invitationStatus as 'pending' | 'confirmed' | 'declined');
+      } catch { /* 轮询失败静默，下次再试 */ }
+    };
+    void poll();
+    pollRef.current = setInterval(poll, 5000);
+    return stopPoll;
+  }, [phase, candidate, project.id, stopPoll]);
+
+  const openTimeFormatted = useMemo(() => {
+    try {
+      return new Date(project.openTime).toLocaleString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+    } catch { return ''; }
+  }, [project.openTime]);
+
+  /** 抽取：定向配额 1 人（限定公司/专业），排除本项目全部已占用与历轮候选 */
+  const handleExtract = async () => {
+    if (!specialty) { setError('请选择专业'); return; }
+    setExtracting(true); setError('');
+    try {
+      const res = await previewExtraction({
+        projectId: project.id,
+        manualQuotas: [{ specialties: [specialty], count: 1, ...(companyId ? { companyIds: [companyId] } : {}) }],
+        excludedUserIds: [...excludedRef.current],
+      });
+      if (!res.selected?.length) {
+        setError('该条件下无可抽专家（库内无合适人选或已被本项目占用）——请调整公司/专业后重试');
+        return;
+      }
+      setCandidate(res.selected[0]);
+      setPhase('result');
+    } catch (e) {
+      setError(userFacingMessage(e, '抽取失败，请重试'));
+    } finally {
+      setExtracting(false);
+    }
+  };
+
+  /** 确认并短信通知：原专家代婉拒（释放席位）→ append 入库 → RSVP 链接 → 短信+站内 */
+  const handleConfirmAndNotify = async () => {
+    if (!candidate) return;
+    if (!openLocation.trim()) { setError('请填写开标地点（短信通知需要）'); return; }
+    setBusy(true); setError('');
+    try {
+      // 1. 原专家代婉拒（已婉拒/本会话已标记的跳过）——理由固定，席位随之空出
+      if (!target?.alreadyDeclined && !targetMarkedRef.current && target) {
+        await proxyMarkExpertInvitation(project.id, target.userId, 'declined', '原专家无法到场，开标确认页发起补抽');
+        targetMarkedRef.current = true;
+      }
+      // 2. 入库（append 正选·待回复）——服务端席位闸（SEAT_OVERBOOKED）与角色闸兜底
+      await confirmExtraction({
+        projectId: project.id,
+        experts: [{ userId: candidate.userId, expertName: candidate.name, major: candidate.specialty }],
+        append: true,
+      });
+      // 3. 确认链接（15 分钟有效）→ 短信+站内通知（固定语句模板，与抽取向导同款）
+      const links = await prepRsvpLinks(project.id);
+      const link = links.links?.[candidate.userId] || '';
+      const message = `${candidate.name}专家您好！${notifyCompany}现有采购项目定于${openTimeFormatted}在${openLocation.trim()}开标评审，采购方式为${project.procurementMethod}。您被选为评审专家，请务必于收到通知后15分钟内点击链接确认是否参加：${link}，超时则自动视为放弃。`;
+      await sendExtractionNotify({ projectId: project.id, expertIds: [candidate.userId], channels: ['sms', 'in_app'], message });
+      setCandidateStatus('pending');
+      setPhase('status');
+    } catch (e) {
+      setError(userFacingMessage(e, '通知发送失败，请重试'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 状态步：代婉拒当前候选（电话核实无法到场）→ 可继续下一轮 */
+  const handleProxyDecline = async () => {
+    if (!candidate) return;
+    if (declineReason.trim().length < 5) { setError('请填写理由（至少 5 个字）'); return; }
+    setBusy(true); setError('');
+    try {
+      await proxyMarkExpertInvitation(project.id, candidate.userId, 'declined', declineReason.trim());
+      setCandidateStatus('declined');
+    } catch (e) {
+      setError(userFacingMessage(e, '代为婉拒失败'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 继续补抽：下一轮（排除当前候选） */
+  const handleNextRound = () => {
+    if (candidate) excludedRef.current.add(candidate.userId);
+    setCandidate(null); setCandidateStatus(null); setDeclineReason('');
+    setRound(r => r + 1); setPhase('config'); setError('');
+  };
+
+  const handleFinish = () => {
+    onSuccess();
+    onClose();
+  };
+
+  const companyOptions = useMemo(
+    () => [{ value: '', label: '不限公司' }, ...companies.map(c => ({ value: c.id, label: c.name }))],
+    [companies],
+  );
+
+  if (!target) return null;
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => { if (!busy && !extracting) onClose(); }}
+      closeOnBackdrop={!busy && !extracting}
+      closeOnEsc={!busy && !extracting}
+      size="md"
+      title={`补抽专家 · 第 ${round} 轮`}
+      description={`替换无法到场的 ${target.name} · 短信通知后由专家确认，婉拒可继续补抽`}
+      footer={
+        <>
+          <button onClick={onClose} disabled={busy || extracting} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">取消</button>
+          {phase === 'config' && (
+            <button onClick={() => void handleExtract()} disabled={extracting || !specialty} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
+              {extracting ? <Loader2 size={14} className="animate-spin" /> : <SearchCheck size={14} />}
+              {extracting ? '抽取中…' : '抽取专家'}
+            </button>
+          )}
+          {phase === 'result' && candidate && (
+            <button onClick={() => void handleConfirmAndNotify()} disabled={busy} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+              {busy ? '发送中…' : '确认并短信通知'}
+            </button>
+          )}
+          {phase === 'status' && candidateStatus === 'confirmed' && (
+            <button onClick={handleFinish} className="neu-btn-primary !h-9 !text-[13px]">完成</button>
+          )}
+          {phase === 'status' && candidateStatus === 'declined' && (
+            <button onClick={handleNextRound} disabled={busy} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
+              <RefreshCw size={14} />继续补抽（第 {round + 1} 轮）
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {/* 被补抽对象（carved 内凹盒，替换弹窗同款形态） */}
+        <div className="flex items-center gap-3 rounded-[12px] px-4 py-3" style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}>
+          <UserRound size={16} className="shrink-0 text-[var(--muted-foreground)]" />
+          <div className="min-w-0 flex-1">
+            <span className="text-sm font-bold text-[var(--foreground)]">{target.name}</span>
+            <span className="ml-2 text-[11px] text-[var(--muted-foreground)]">无法到场 · 确认补抽后自动登记婉拒并释放席位</span>
+          </div>
+          {target.alreadyDeclined || targetMarkedRef.current ? <StatusBadge tone="red">无法到场</StatusBadge> : <StatusBadge tone="gray">待释放</StatusBadge>}
+        </div>
+
+        {phase === 'config' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-xs font-semibold text-[var(--muted-foreground)]">抽取公司</span>
+                <div className="mt-1.5">
+                  <SearchSelect
+                    options={companyOptions}
+                    value={companyId}
+                    onPick={o => setCompanyId(o.value)}
+                    placeholder="选择公司"
+                  />
+                </div>
+              </label>
+              <label className="block">
+                <span className="text-xs font-semibold text-[var(--muted-foreground)]">专业</span>
+                <div className="mt-1.5">
+                  <SearchSelect
+                    options={specialties.map(s => ({ value: s, label: s }))}
+                    value={specialty}
+                    onPick={o => setSpecialty(o.value)}
+                    placeholder="选择专业"
+                  />
+                </div>
+              </label>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
+              <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--accent)_8%,transparent)] px-2 py-0.5 font-bold text-[var(--accent)]">人数固定 1 人</span>
+              <span>已自动排除本项目全部在册/候补/历轮人员</span>
+            </div>
+            <label className="block">
+              <span className="text-xs font-semibold text-[var(--muted-foreground)]">开标地点（短信通知用，预填本公司默认场所）</span>
+              <input value={openLocation} onChange={e => setOpenLocation(e.target.value)} placeholder="请输入开标地点" className="workbench-input mt-1.5 !h-[38px] w-full !text-[13px]" />
+            </label>
+          </div>
+        )}
+
+        {phase === 'result' && candidate && (
+          <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 5px oklch(0.55 0.03 258 / 0.1)' }}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-[var(--foreground)]">{candidate.name}</span>
+                  {candidate.title && <span className="text-[11px] text-[var(--muted-foreground)]">{candidate.title}</span>}
+                  <StatusBadge tone="purple">补抽候选</StatusBadge>
+                </div>
+                <div className="mt-1 text-[11px] leading-4 text-[var(--muted-foreground)]">
+                  {[candidate.specialty, candidate.employer].filter(Boolean).join(' · ') || '—'}
+                  {candidate.matchScore != null && <span className="ml-2 font-mono">匹配 {candidate.matchScore} 分</span>}
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 text-[11px] leading-5 text-[var(--muted-foreground)]">
+              确认后将短信通知（含 15 分钟确认链接），并发送站内信。
+            </div>
+          </div>
+        )}
+
+        {phase === 'status' && candidate && (
+          <div className="space-y-3">
+            <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 5px oklch(0.55 0.03 258 / 0.1)' }}>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-[var(--foreground)]">{candidate.name}</span>
+                {candidateStatus === 'confirmed' && <StatusBadge tone="green">确认参加</StatusBadge>}
+                {candidateStatus === 'pending' && <StatusBadge tone="blue">待回复</StatusBadge>}
+                {candidateStatus === 'declined' && <StatusBadge tone="red">已婉拒</StatusBadge>}
+              </div>
+              <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
+                {candidateStatus === 'pending' && '短信已发送——专家点击链接确认；若电话核实无法到场，可代为婉拒后继续补抽'}
+                {candidateStatus === 'confirmed' && '该专家已确认参加，补抽完成'}
+                {candidateStatus === 'declined' && '该专家无法到场——可继续补抽下一轮'}
+              </div>
+            </div>
+            {candidateStatus === 'pending' && (
+              <label className="block">
+                <span className="text-xs font-semibold text-[var(--muted-foreground)]">代为婉拒理由（电话核实无法到场时填写，至少 5 个字）</span>
+                <input value={declineReason} onChange={e => setDeclineReason(e.target.value)} placeholder="如：电话核实本人出差无法到场" className="workbench-input mt-1.5 !h-[38px] w-full !text-[13px]" />
+                <button onClick={() => void handleProxyDecline()} disabled={busy} className="neu-btn-soft !h-9 !mt-2 !text-[13px] disabled:opacity-50">
+                  {busy ? <Loader2 size={14} className="animate-spin" /> : null}代为婉拒
+                </button>
+              </label>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <div className="rounded-[12px] px-4 py-3 text-[12px] font-semibold text-[var(--danger)]" style={{ background: 'color-mix(in oklch, var(--danger) 8%, transparent)' }}>
+            {error}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
