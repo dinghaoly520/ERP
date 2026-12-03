@@ -232,8 +232,8 @@ function BidSubmitInner() {
   const dirty = !!(draft.dirty || pin
     || fullBidFile || splitCats.tech.file || splitCats.biz.file || splitCats.other.file
     || coverLetterFile || bondFile);
-  // 2026-11-06 起守卫改样式化弹窗确认，须渲染返回的弹窗节点
-  const { leaveGuardDialog } = useLeaveGuard(dirty, "当前有未提交的投标内容，离开后会丢失。确定离开吗？");
+  // 2026-11-06 起守卫改样式化弹窗确认，须渲染返回的弹窗节点；release 用在提交成功后的那一跳
+  const { leaveGuardDialog, release: releaseLeaveGuard } = useLeaveGuard(dirty, "当前有未提交的投标内容，离开后会丢失。确定离开吗？");
 
   function backToDetail() {
     router.push(fromList ? `/bids/${projectId}?from=list` : `/bids/${projectId}`);
@@ -621,6 +621,8 @@ function BidSubmitInner() {
         baseRevision,
       });
       draft.clearDraft();
+      // 标书已落库，这一跳不再拦：已暂存的文件与 PIN 要到 finally 才清，不先放行会被自己弹的离开确认挡住
+      releaseLeaveGuard();
       toast.success("标书提交成功");
       router.push("/my-bids");
     } catch (err: any) {
