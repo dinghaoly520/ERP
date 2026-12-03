@@ -34,7 +34,7 @@ function sourceFiles(dir = SRC, out: Record<string, string> = {}): Record<string
   return out;
 }
 
-test('门户里不再有「重新加载」这个叫法：源码（注释不算）里一处都没有', () => {
+test('门户里不再有「重新加载」这个叫法：源码（块注释与整行注释不算）里一处都没有', () => {
   const leftovers = Object.entries(sourceFiles())
     .flatMap(([file, src]) => src.split('\n')
       .map((line, i) => (line.includes('重新加载') ? `${file}:${i + 1}` : null))
