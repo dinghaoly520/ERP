@@ -203,19 +203,21 @@ test('开标大厅的「开标期补传」遇到证书过期：和提交页说�
   assert.equal(reupload.goToUkey, submit.goToUkey, '按钮与提交页同名');
 });
 
-test('开标大厅的补传入口遇到「平台暂时收不了」：标题和提交页同一句（只把「标书」换成「补传的标书」）；正文是一句更短的话——不提证书，只说找平台管理员、恢复后刷新页面；没有去证书页的按钮', () => {
+test('开标大厅的补传入口遇到「平台暂时收不了」：标题和提交页同一句（只把「标书」换成「补传的标书」）；正文是一句更短的话——去掉第一句，只说找平台管理员、恢复后刷新页面才能补传；没有去证书页的按钮', () => {
   // 2026-12-03 用户裁定「大厅：……去掉第一句并优化精简」：大厅这句不带「不是贵司证书的问题」（标题已经在说平台的事），
   // 「及时」和第二个「平台」一并去掉。提交页那句这次没动（见下面「这句话在提交页」那条用例）——两处的正文不再互相关联，各锁各的字面。
   const platform = SUBMIT_BLOCK_COPY['platform-not-ready'];
   assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.title, platform.title.replace('接收标书', '接收补传的标书'));
   // 字面锁住：这是改写稿，改动一个词都得是有意的
   assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, '请联系平台管理员，恢复后刷新页面即可补传。');
-  // 第一句去掉了：平台暂时收不了与证书无关，大厅这句不提证书（以后有意改词时，这一条还管着「第一句不该回来」）
-  assert.doesNotMatch(REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '', /证书/, '大厅这句不提证书');
-  // 「刷新页面」只在大厅说（用户裁定「只加在大厅那一句上」）：大厅页进页面时只判一次，平台恢复以后要刷新页面才重新判——
-  // 该说的两件事都在：找谁、恢复以后做什么
-  assert.match(REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '', /请联系平台管理员/);
-  assert.match(REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '', /恢复后刷新页面即可补传/);
+  // 下面三条守的是用户要的三件事，不认具体措辞——以后有意换词（比如把「及时」加回来、加个逗号），只改上面那一句字面，这三条不用动：
+  // ① 去掉第一句：不再替供应商排除「是不是自己证书的问题」（提到平台自己的加密证书不算）
+  assert.doesNotMatch(REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '', /不是[^。]*证书|证书[^。]*(无关|没问题|没有问题)/, '大厅这句不带第一句');
+  // ② 说找谁
+  assert.match(REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '', /联系[^。]*平台管理员/, '说找谁');
+  // ③ 「刷新页面」只在大厅说（用户裁定「只加在大厅那一句上」）：大厅页进页面时只判一次，平台恢复以后要刷新页面才重新判。
+  //    先恢复、再刷新页面、然后才能补传——「不是让人现在刷新」另有下面那条用例
+  assert.match(REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '', /恢复后[^。]*刷新页面[^。]*补传/, '恢复后刷新页面才能补传');
   assert.ok(!REUPLOAD_PLATFORM_NOT_READY_COPY.goToUkey, '这件事用不着去证书页');
 });
 
@@ -273,12 +275,12 @@ test('提交页上平台侧的情形不让人刷新（刷新解决不了）；�
   const submit = SUBMIT_BLOCK_COPY['platform-not-ready'];
   assert.match(submit.body ?? '', /联系平台管理员/);
   assert.doesNotMatch(submit.title + (submit.body ?? ''), /刷新/, '提交页这句话不让人刷新');
-  // 只认「恢复后」三个字，不认前面有没有「平台」：大厅这句改短以后是「恢复后刷新页面即可补传」
+  // 只认先后，不认措辞：「恢复后」前面有没有「平台」、后面有没有逗号都不管，只要「刷新页面」排在「恢复后」之后、「补传」之前
   const hall = REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '';
   const cut = hall.indexOf('恢复后');
   assert.ok(cut >= 0, '大厅这句说了「恢复后」');
   assert.doesNotMatch(hall.slice(0, cut), /刷新/, '现在刷新没有用：那半句不在前面');
-  assert.match(hall.slice(cut), /^恢复后刷新页面即可补传。$/, '那半句紧跟在「恢复后」');
+  assert.match(hall.slice(cut), /^恢复后[^。]*刷新页面[^。]*补传。$/, '先恢复、再刷新页面、然后才能补传');
   for (const kind of ['identity-missing', 'load-failed'] as const) {
     assert.match(SUBMIT_BLOCK_COPY[kind].title, /刷新/);
   }

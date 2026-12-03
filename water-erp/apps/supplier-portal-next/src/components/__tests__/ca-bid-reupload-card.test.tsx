@@ -148,6 +148,10 @@ test('补传卡：证书过没过期走提交页同一个判定，时间取服�
   // 改了写法就同步改这里；要让它们不再锁写法，得先让这段判定能脱离组件执行。
   assert.ok(code.includes("judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() })"), '与提交页同一次判定，同样把服务器时间传进去（写法锁定）');
   assert.equal(count(code, 'judgeSubmitReadiness('), 1, '只有这一处判定');
+  // 判定只在进页面时做一次：效果函数只跟项目编号走（写法锁定——改了依赖数组会让它红，行为并没有变）。
+  // 「平台暂时收不了」那句让人「刷新页面」，靠的就是这一点：进了页面会重新判的话，那半句就不一定还要说。
+  // 以后要让页面上的「刷新」按钮带动它重新判，这里会红——那时说明条那句话要跟着改
+  assert.equal(count(code, '}, [projectId]);'), 1, '效果函数只跟项目编号走，进了页面不再重新判（写法锁定）');
   // 要把原因说出来的情形（证书已过期、平台暂时收不了、补传要用的信息取不到、取不到供应商身份）由文案模块定：取到提示就进置灰态、到此为止，不往下走
   const branch = code.match(/const reason = reuploadBlockFor\(readiness\);\s*if \(reason\) \{([\s\S]*?)\n\s*\}/);
   assert.ok(branch, '判定之后先取提示，有提示才走置灰这一支');
