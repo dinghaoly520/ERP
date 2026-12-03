@@ -3,6 +3,7 @@
  * loading→null（锚点未就绪不渲染）+ cgzxui 反模式守卫
  * 2026-12-02（136k 第三批）：证书过期时不再整张不出——按钮置灰、原因写在页面上、给「前往重新绑定」
  * 2026-12-03（136k 第四批）：平台暂时收不了、补传要用的信息取不到时，同样置灰并写明原因；平台证书那次读取不再弹接口原话
+ * 2026-12-03（136k 第五批）：取不到供应商身份时，同样置灰并写明原因（此前不出入口）
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -10,7 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { readFileSync } from 'node:fs';
 import { CaBidReuploadCard, CaBidReuploadBlockedView } from '../ca-bid-reupload-card';
-import { REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY } from '../../lib/submit-readiness';
+import { REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY, reuploadBlockFor } from '../../lib/submit-readiness';
 
 /** 去掉注释：块注释与整行的 // 注释——注释里留着一句旧代码不算数 */
 const stripComments = (src: string) => src
@@ -106,12 +107,30 @@ test('补传要用的信息取不到（请刷新重试）：「开标期补传�
   assert.equal(blocksInStrip(html), 2, '说明条里只有两块：条、放标题的那一块——没有多出放正文的那一行');
 });
 
+test('取不到供应商身份（请刷新重试）：「开标期补传」置灰，只有一句标题、没有空的那一行；没有别的按钮；不出弹窗', () => {
+  // 2026-12-03 用户裁定：取不到供应商身份时，大厅也出说明条。提示取自文案模块（经取提示的函数），不在这里另写一份
+  const block = reuploadBlockFor({ kind: 'identity-missing' });
+  assert.ok(block, '这种情形取得到提示');
+  const html = renderToStaticMarkup(createElement(CaBidReuploadBlockedView, { block, onGoUkey: () => {} }));
+  const reupload = buttonAttrs(html, '开标期补传');
+  assert.match(reupload, /\bdisabled/, '「开标期补传」置灰');
+  assert.equal(count(html, '<button'), 1, '页面上只有这一个按钮');
+  assert.ok(html.includes(block.title), '标题是页面上的文字');
+  assert.equal(blocksInStrip(html), 2, '说明条里只有两块：条、放标题的那一块');
+  assert.ok(!html.includes('role="dialog"'), '不出弹窗');
+  assert.ok(!html.includes('type="file"') && !html.includes('type="password"'), '没有选文件、输 PIN 的地方');
+  const strip = html.match(/<div class="hall-act-alert"[^>]*>/);
+  assert.ok(strip, '有原因说明这一块');
+  const describedBy = reupload.match(/aria-describedby="([^"]+)"/);
+  assert.ok(describedBy && strip[0].includes(` id="${describedBy[1]}"`), '按钮指向的就是说明条这一块');
+});
+
 test('补传卡：证书过没过期走提交页同一个判定，时间取服务器时钟；要把原因说出来的情形只出「置灰＋原因」，不进入可补传的状态', () => {
   // 写法锁定的两条：组件的效果函数在用例里跑不起来（没有 jsdom），只能读源码——换行、改名会让它们红，行为并没有变。
   // 改了写法就同步改这里；要让它们不再锁写法，得先让这段判定能脱离组件执行。
   assert.ok(code.includes("judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() })"), '与提交页同一次判定，同样把服务器时间传进去（写法锁定）');
   assert.equal(count(code, 'judgeSubmitReadiness('), 1, '只有这一处判定');
-  // 要把原因说出来的情形（证书已过期、平台暂时收不了、信息取不到）由文案模块定：取到提示就进置灰态、到此为止，不往下走
+  // 要把原因说出来的情形（证书已过期、平台暂时收不了、补传要用的信息取不到、取不到供应商身份）由文案模块定：取到提示就进置灰态、到此为止，不往下走
   const branch = code.match(/const reason = reuploadBlockFor\(readiness\);\s*if \(reason\) \{([\s\S]*?)\n\s*\}/);
   assert.ok(branch, '判定之后先取提示，有提示才走置灰这一支');
   assert.match(branch[1], /setBlock\(reason\)/, '原因就是取到的那一条');
@@ -120,12 +139,12 @@ test('补传卡：证书过没过期走提交页同一个判定，时间取服�
   assert.doesNotMatch(branch[1], /setStage\('ready'\)/, '不进入可补传的状态');
   // 哪种情形置灰，组件不另判一遍：文案模块说有提示就置灰（另判一遍容易漏掉新加的情形）
   assert.doesNotMatch(code, /readiness\.kind === ['"]/, '组件里不再按情形逐个判');
-  assert.ok(code.includes("if (readiness.kind !== 'ready') return;"), '其余情形（没绑、取不到身份）照旧不出这个入口');
+  assert.ok(code.includes("if (readiness.kind !== 'ready') return;"), '没绑证书照旧不出这个入口');
   const judgeAt = code.indexOf('judgeSubmitReadiness(');
   const loadAt = code.lastIndexOf('Promise.all([', judgeAt);
   const takeReasonAt = code.indexOf('const reason = reuploadBlockFor(readiness);');
   const letOthersGoAt = code.indexOf("if (readiness.kind !== 'ready') return;");
-  // 先取提示、再放行其余情形。顺序反了的话，不能补传的情形在取提示之前就被放走，三种说明条全部消失——
+  // 先取提示、再放行其余情形。顺序反了的话，不能补传的情形在取提示之前就被放走，四种说明条全部消失——
   // 而上面两条断言只查「这两句都在」，照样成立（评审用这个改法证实过）
   // （找不到的那一句位置是 -1，直接比大小会空过——先确认两句都在）
   assert.ok(takeReasonAt >= 0 && letOthersGoAt >= 0, '取提示、放行其余情形，两句都在');
@@ -147,8 +166,8 @@ test('补传卡：证书过没过期走提交页同一个判定，时间取服�
   // 过期了仍要出「置灰＋原因」——这是供应商自己能解决的事，先让他看到
   assert.equal(count(code, 'supplierApi.getStatus().catch('), 1, '身份读取失败不作废整段');
   // 平台没有在用的加密证书（接口回 409）是预期内的答复：不弹接口原话「管理方加密证书未初始化」，原因由说明条说。
-  // 只对这一个状态码静默——断网、服务异常照常提示：大厅只给三种情形配了说明条，整段静默会让
-  // 「没绑证书／取不到身份，同时这一次读取又失败」的人一点反馈都没有
+  // 只对这一个状态码静默——断网、服务异常照常提示：大厅只给四种情形配了说明条，整段静默会让
+  // 「没绑证书，同时这一次读取又失败」的人一点反馈都没有
   assert.equal(count(code, 'supplierApi.getAdminCert({ silentStatuses: [409] }).catch('), 1, '只对 409 静默；读取失败不作废整段');
   assert.equal(count(code, 'getAdminCert('), 1, '只读这一次');
   assert.ok(!code.includes('getAdminCert({ silent: true }'), '不全静默——提交页五种情形都配了说明条才那样做');
@@ -157,7 +176,7 @@ test('补传卡：证书过没过期走提交页同一个判定，时间取服�
     '置灰态渲染的是「置灰＋原因」那一块，不是什么都不出（写法锁定）',
   );
   assert.equal(count(code, '/profile/ukey'), 1, '去证书页的跳转只有一处');
-  for (const sentence of ['绑定的证书已过期', '平台暂时无法', '请刷新重试']) {
+  for (const sentence of ['绑定的证书已过期', '平台暂时无法', '身份信息获取失败', '请刷新重试']) {
     assert.ok(!code.includes(sentence), `原因那句话（${sentence}）不写死在组件里`);
   }
 });

@@ -4,7 +4,7 @@
  * 平台已全面开放加密投递，提交页只看一件事：有没有绑定 CA 证书。不能投的情形各配各的话，
  * 回答看页面的供应商想问的两个问题——为什么不能投、接下来做什么。
  * 判定是纯函数（`judgeSubmitReadiness`），页面只负责取接口、把结果转成提示（`submitBlockFor`）。
- * 开标大厅的「开标期补传」入口用的是同一个判定——证书过期、平台暂时收不了、信息取不到时按钮置灰、说出同一个原因（`reuploadBlockFor`）。
+ * 开标大厅的「开标期补传」入口用的是同一个判定——证书过期、平台暂时收不了、信息取不到、取不到供应商身份时按钮置灰、说出同一个原因（`reuploadBlockFor`）。
  */
 import dayjs from 'dayjs';
 import { getActiveCaBinding, getSigningCertFingerprint, isSigningCertExpired } from './ca-binding';
@@ -143,16 +143,21 @@ export const REUPLOAD_LOAD_FAILED_COPY: SubmitBlock = {
   title: SUBMIT_BLOCK_COPY['load-failed'].title.replace('投递', '补传'),
 };
 
+/** 取不到供应商身份（身份接口读取失败，或者返回里没有编号）：与提交页同一句，一个字不差——这句话里没有「投递」要换成「补传」，也没有别的做法可写 */
+const REUPLOAD_IDENTITY_MISSING_COPY: SubmitBlock = { title: SUBMIT_BLOCK_COPY['identity-missing'].title };
+
 /**
  * 开标大厅的补传入口里，要把原因说出来的情形——按钮置灰、原因常驻，与提交页说同一句：
  * - 证书已过期（2026-12-02 用户裁定；此前整张不出，供应商看不到补传入口、也不知道为什么）；
- * - 平台暂时收不了、补传要用的信息取不到（2026-12-03 用户提出；此前不出入口，只弹一条接口原话）。
- * 其余情形（没绑、取不到身份）照旧不出这个入口。就绪时没有提示。
+ * - 平台暂时收不了、补传要用的信息取不到（2026-12-03 用户提出；此前不出入口，只弹一条接口原话）；
+ * - 取不到供应商身份（2026-12-03 用户裁定；此前不出入口）。
+ * 没绑证书照旧不出这个入口。就绪时没有提示。
  */
 const REUPLOAD_BLOCK_COPY: Partial<Record<SubmitBlockKind, SubmitBlock>> = {
   'cert-expired': REUPLOAD_CERT_EXPIRED_COPY,
   'platform-not-ready': REUPLOAD_PLATFORM_NOT_READY_COPY,
   'load-failed': REUPLOAD_LOAD_FAILED_COPY,
+  'identity-missing': REUPLOAD_IDENTITY_MISSING_COPY,
 };
 
 export function reuploadBlockFor(readiness: SubmitReadiness): SubmitBlock | null {

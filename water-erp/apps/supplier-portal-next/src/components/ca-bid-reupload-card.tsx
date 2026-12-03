@@ -5,6 +5,7 @@
         reuseNonce 重封 → prepare(reupload) → 盾签 → reupload-v3。
    绑定的签名证书已过期：按钮置灰、原因常驻（2026-12-02 用户裁定）——此前整张不出。
    平台暂时收不了、补传要用的信息取不到：同样置灰并写明原因（2026-12-03 用户提出）——此前不出入口、只弹接口原话。
+   取不到供应商身份：同样置灰并写明原因（2026-12-03 用户裁定）——此前不出入口。
    ================================================================= */
 'use client';
 import { useEffect, useId, useState } from 'react';
@@ -25,7 +26,7 @@ import { SpButton, SpDialog } from '@/components/ui';
 /** ② 重封段遮罩取消文案（cancel 置旗 + terminate 引擎后 inline error 展示） */
 const CRYPTO_CANCEL_MSG = '已取消加密，文件未提交';
 
-/** blocked＝不能补传、要把原因说出来的情形（证书已过期、平台暂时收不了、信息取不到）：按钮置灰、原因常驻（2026-12-02 用户裁定、12-03 用户提出） */
+/** blocked＝不能补传、要把原因说出来的情形（证书已过期、平台暂时收不了、信息取不到、取不到供应商身份）：按钮置灰、原因常驻（2026-12-02 用户裁定、12-03 用户提出与裁定） */
 type Stage = 'loading' | 'ready' | 'running' | 'blocked';
 
 interface CtxInfo {
@@ -65,11 +66,11 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
           // 读不到就不出这个入口——哪怕证书已经过期，也不凭猜测说「可以补传、只是证书过期」
           supplierApi.caCapabilities(),
           // 身份、平台加密证书这两样读不到，不让整段作废：证书过没过期排在它们前面（与提交页同一个顺序），
-          // 过期了先把「证书已过期」说出来；没过期才轮到它们
+          // 过期了先把「证书已过期」说出来；没过期才轮到它们——轮到了就各说各的原因
           supplierApi.getStatus().catch((e: unknown) => e),
           // 平台没有在用的加密证书（接口回 409）是预期内的答复：不弹接口原话，原因由下面的说明条说。
-          // 只对这一个状态码静默——断网、服务异常照常提示：这里只给三种情形配了说明条，整段静默会让
-          // 「没绑证书／取不到身份，同时这一次读取又失败」的人一点反馈都没有（提交页五种情形都有说明条，才整段静默）。
+          // 只对这一个状态码静默——断网、服务异常照常提示：大厅只给四种情形配了说明条，整段静默会让
+          // 「没绑证书，同时这一次读取又失败」的人一点反馈都没有（提交页五种情形都有说明条，才整段静默）。
           // 静默按状态码认，前提是这个接口的 409 只有「平台没有在用的加密证书」一种；以后多了别的 409 原因，要改成按业务码静默
           supplierApi.getAdminCert({ silentStatuses: [409] }).catch((e: unknown) => e),
           // 判证书过没过期要用服务器时间：先同步一次（同步失败不抛，退回本机时间）
@@ -78,7 +79,7 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
         if (!alive) return;
         // 与提交页同一个判定（绑定 → 证书有没有过期 → 供应商身份 → 平台加密证书）
         const readiness = judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() });
-        // 要把原因说出来的情形（证书已过期、平台暂时收不了、补传要用的信息取不到）由文案模块定：
+        // 要把原因说出来的情形（证书已过期、平台暂时收不了、补传要用的信息取不到、取不到供应商身份）由文案模块定：
         // 按钮置灰、把原因先说出来，到此为止——弹窗整个不渲染。
         // 必须排在下一行「放行其余情形」之前：反了的话，不能补传的情形在取提示之前就被放走
         const reason = reuploadBlockFor(readiness);
@@ -87,7 +88,7 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
           setStage('blocked');
           return;
         }
-        // 没绑、取不到身份：照旧不出这个入口
+        // 没绑证书：照旧不出这个入口
         if (readiness.kind !== 'ready') return;
         setCtx({
           baseRevision: rc.baseRevision,

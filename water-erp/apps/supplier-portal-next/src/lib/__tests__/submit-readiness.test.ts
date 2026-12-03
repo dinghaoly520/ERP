@@ -14,6 +14,7 @@ import { getActiveCaBinding, getSigningCertFingerprint, isSigningCertExpired } f
 import {
   judgeSubmitReadiness, submitBlockFor, SUBMIT_BLOCK_COPY, cannotSubmitTitle,
   REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY, reuploadBlockFor,
+  type SubmitBlock, type SubmitBlockKind,
 } from '../submit-readiness';
 
 /** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一段旧代码不算数 */
@@ -223,15 +224,33 @@ test('开标大厅的补传入口遇到「信息取不到」：和提交页同�
   assert.ok(!REUPLOAD_LOAD_FAILED_COPY.goToUkey, '这件事用不着去证书页');
 });
 
-test('补传入口在三种情形下把原因说出来：证书已过期、平台暂时收不了、信息取不到；就绪、没绑、取不到身份不出提示', () => {
+test('补传入口在四种情形下把原因说出来：证书已过期、平台暂时收不了、补传要用的信息取不到、取不到供应商身份；就绪、没绑不出提示', () => {
   // 2026-12-03 用户提出：证书有效而平台没有在用的加密证书时，也出置灰的入口并写明原因（此前不出入口、只弹一条接口原话）
   assert.equal(reuploadBlockFor({ kind: 'cert-expired' }), REUPLOAD_CERT_EXPIRED_COPY);
   assert.equal(reuploadBlockFor({ kind: 'platform-not-ready' }), REUPLOAD_PLATFORM_NOT_READY_COPY);
   assert.equal(reuploadBlockFor({ kind: 'load-failed' }), REUPLOAD_LOAD_FAILED_COPY);
+  // 2026-12-03 用户裁定：取不到供应商身份时，大厅也出说明条（此前不出入口）
+  const identity = reuploadBlockFor({ kind: 'identity-missing' });
+  assert.ok(identity, '取得到提示');
+  assert.equal(identity.title, SUBMIT_BLOCK_COPY['identity-missing'].title, '与提交页同一句');
   assert.equal(reuploadBlockFor(judge(BOUND)), null);
-  for (const kind of ['need-bind', 'identity-missing'] as const) {
-    assert.equal(reuploadBlockFor({ kind }), null, `${kind} 不出提示`);
+  assert.equal(reuploadBlockFor({ kind: 'need-bind' }), null, '没绑不出提示');
+  // 逐种情形过一遍：除了没绑，其余都取得到提示、标题不是空的
+  for (const kind of ['need-bind', 'cert-expired', 'identity-missing', 'platform-not-ready', 'load-failed'] as const) {
+    const block = reuploadBlockFor({ kind });
+    if (kind === 'need-bind') assert.equal(block, null, '没绑不出提示');
+    else assert.ok(block && block.title.trim(), `${kind} 取得到提示、标题不是空的`);
   }
+});
+
+test('开标大厅的补传入口遇到「取不到供应商身份」：和提交页同一句（只有标题，让人刷新重试）；没有正文、没有去证书页的按钮', () => {
+  const reupload = reuploadBlockFor({ kind: 'identity-missing' });
+  assert.ok(reupload, '取得到提示');
+  assert.equal(reupload.title, SUBMIT_BLOCK_COPY['identity-missing'].title, '与提交页同一句');
+  // 字面也锁住：两处各改各的、悄悄走样时它照样成立
+  assert.equal(reupload.title, '供应商身份信息获取失败，请刷新重试');
+  assert.ok(!reupload.body, '只有标题：这件事不谈证书，除了刷新也没有别的做法');
+  assert.ok(!reupload.goToUkey, '没有去证书页的按钮');
 });
 
 test('其余三种情形不带去证书页的按钮，也不挂「投递前需绑定 CA 证书」那句正文', () => {
@@ -274,8 +293,11 @@ test('文案里没有内部说法（版本、通道、开关、字段、产品�
     assert.ok(block, `${kind} 有文案`);
     return block.title + (block.body ?? '');
   }).join('\n')
-    // 开标大厅补传入口那几句不在这张表里，单独带上（这张表漏过「证书已过期」那一次的教训）
-    + '\n' + [REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY]
+    // 开标大厅补传入口那几句不在这张表里，单独带上（这张表漏过「证书已过期」那一次的教训）。
+    // 逐种情形从取提示的函数里取：大厅多配一种情形，这里自动跟着查
+    + '\n' + kinds
+      .map((kind) => reuploadBlockFor({ kind: kind as SubmitBlockKind }))
+      .filter((block): block is SubmitBlock => block !== null)
       .map((block) => block.title + (block.body ?? '')).join('\n');
   assert.doesNotMatch(all, /新版|旧版|通道|尚未开放|能力查询|SCCA|四川CA|dual|v2|v3|P7|开关|信封|字段|接口/);
 });
