@@ -96,8 +96,9 @@ export const EXPERT_AUDIT_ACTIONS = [
 /** 专家邀请作答方（2026-10-21 代为变更设计适配，口径与供应商 RsvpActorType 对齐） */
 export type ExpertInvitationActor = 'EXPERT' | 'STAFF' | 'SYSTEM';
 
-/** 邀请信用预警阈值（2026-10-21 用户口径）：连续拒绝 ≥3 次触发一次预警（同段连拒期不重复） */
-const DECLINE_STREAK_ALERT_THRESHOLD = 3;
+/** 邀请信用预警阈值（2026-10-21 用户口径；2026-12-03 用户裁定由 3 调至 10）：连续拒绝
+ *  ≥10 次触发一次预警（同段连拒期不重复）；供应商侧 rsvp 维持 3 次不受此调整影响。 */
+const DECLINE_STREAK_ALERT_THRESHOLD = 10;
 
 /**
  * 毁约归因（2026-10-21 深检修正，纯函数便于单测）：仅计「本人或代回应确认过」的
@@ -1432,8 +1433,8 @@ export class ExpertAdminService {
   /**
    * 连续拒绝预警（2026-10-21 用户口径，与供应商 maybeAlertDeclineStreak 同构）：
    * 该专家全部确认/拒绝事件按时间正序，从最新往前数连续 declined（自答婉拒/超时弃权/
-   * 代婉拒均计，任一 confirmed 即断段）。恰在跨过阈值（=3）那一次发 leader+staff
-   * 站内信；同段后续不重复；恢复确认即重置。失败不阻断主流程。
+   * 代婉拒均计，任一 confirmed 即断段）。恰在跨过阈值（=10，2026-12-03 由 3 调至 10）
+   * 那一次发 leader+staff 站内信；同段后续不重复；恢复确认即重置。失败不阻断主流程。
    */
   async maybeAlertExpertDeclineStreak(userId: string, expertName: string): Promise<number> {
     try {

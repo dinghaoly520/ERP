@@ -1429,7 +1429,8 @@ describe('ExpertAdminService.proxyMarkInvitation（专家邀请代回应/代变�
 });
 
 /** maybeAlertExpertDeclineStreak（2026-10-21 邀请信用预警）：与供应商同构——恰跨过
- *  阈值（=3）发 leader+staff 一次；代婉拒路径接线后由 proxyMarkInvitation 触发。 */
+ *  阈值（=10，2026-12-03 由 3 调至 10）发 leader+staff 一次；代婉拒路径接线后由
+ *  proxyMarkInvitation 触发。 */
 describe('ExpertAdminService.maybeAlertExpertDeclineStreak（专家连拒预警）', () => {
   let service: ExpertAdminService;
   let prisma: any;
@@ -1473,10 +1474,10 @@ describe('ExpertAdminService.maybeAlertExpertDeclineStreak（专家连拒预警�
 
   const ev = (toStatus: string) => ({ toStatus });
 
-  it('连拒恰达 3 次 → 仅专家归属公司 leader+staff 收到（2026-11-02 跨公司错发修复）', async () => {
-    prisma.expertInvitationLog.findMany.mockResolvedValue([ev('declined'), ev('declined'), ev('declined')]);
+  it('连拒恰达 10 次 → 仅专家归属公司 leader+staff 收到（2026-11-02 跨公司错发修复；阈值 2026-12-03 由 3 调至 10）', async () => {
+    prisma.expertInvitationLog.findMany.mockResolvedValue(Array.from({ length: 10 }, () => ev('declined')));
     const streak = await service.maybeAlertExpertDeclineStreak('ex1', '杨睿');
-    expect(streak).toBe(3);
+    expect(streak).toBe(10);
     // 按公司逐用户发送——投资公司专家只发投资公司 approvers，全平台广播（sendToRole）不再使用
     expect(notification.sendToRole).not.toHaveBeenCalled();
     expect(notification.sendToUser).toHaveBeenCalledTimes(2);
@@ -1486,22 +1487,22 @@ describe('ExpertAdminService.maybeAlertExpertDeclineStreak（专家连拒预警�
   });
 
   it('专家无公司归属或该公司无人 → 兜底 admin（不跨公司扩散）', async () => {
-    prisma.expertInvitationLog.findMany.mockResolvedValue([ev('declined'), ev('declined'), ev('declined')]);
+    prisma.expertInvitationLog.findMany.mockResolvedValue(Array.from({ length: 10 }, () => ev('declined')));
     prisma.user.findUnique.mockResolvedValueOnce({ companyId: null });
     const streak = await service.maybeAlertExpertDeclineStreak('ex1', '杨睿');
-    expect(streak).toBe(3);
+    expect(streak).toBe(10);
     expect(notification.sendToUser).toHaveBeenCalledTimes(1);
     expect(notification.sendToUser).toHaveBeenCalledWith('u-admin', ['in_app'], expect.objectContaining({ type: 'EXPERT_DECLINE_STREAK' }));
   });
 
-  it('连拒 4 次（更早已跨阈值）→ 不重复打扰', async () => {
-    prisma.expertInvitationLog.findMany.mockResolvedValue([ev('declined'), ev('declined'), ev('declined'), ev('declined')]);
+  it('连拒 11 次（更早已跨阈值）→ 不重复打扰', async () => {
+    prisma.expertInvitationLog.findMany.mockResolvedValue(Array.from({ length: 11 }, () => ev('declined')));
     const streak = await service.maybeAlertExpertDeclineStreak('ex1', '杨睿');
-    expect(streak).toBe(4);
+    expect(streak).toBe(11);
     expect(notification.sendToRole).not.toHaveBeenCalled();
   });
 
-  it('代婉拒接线：proxyMark declined 且连拒达 3 → 预警随主流程触发', async () => {
+  it('代婉拒接线：proxyMark declined 且连拒达 10 → 预警随主流程触发', async () => {
     (service as any).assertInvitationActionable = jest.fn().mockResolvedValue(undefined);
     (service as any).prisma = {
       user: {
@@ -1515,8 +1516,8 @@ describe('ExpertAdminService.maybeAlertExpertDeclineStreak（专家连拒预警�
       expertInvitationLog: {
         create: jest.fn().mockResolvedValue({}),
         findFirst: jest.fn().mockResolvedValue(null),
-        // 已连拒 2 次 + 本次（mock create 不落库，读侧模拟含本次共 3 条）
-        findMany: jest.fn().mockResolvedValue([ev('declined'), ev('declined'), ev('declined')]),
+        // 已连拒 9 次 + 本次（mock create 不落库，读侧模拟含本次共 10 条）
+        findMany: jest.fn().mockResolvedValue(Array.from({ length: 10 }, () => ev('declined'))),
       },
     };
     (service as any).notification = { sendToUser: jest.fn().mockResolvedValue({}), sendToRole: jest.fn().mockResolvedValue({}) };
