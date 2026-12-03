@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException, Optional, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, InternalServerErrorException, NotFoundException, Optional, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import * as crypto from 'crypto';
 import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, parseAmountToYuan, renderNotificationPayload } from '@water-erp/shared';
@@ -53,6 +53,9 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { QUEUE_NAMES } from '../ai-bid-analysis/queues/queue.module';
 import { buildArchiveAiUsage } from '../ai-bid-analysis/utils/archive-ai-usage';
+import { reportFailureReasonFor } from '../ai-bid-analysis/utils/failure-reason';
+// 值导入只作 ModuleRef 的令牌（与 BidIntentOversightService 同一做法：投标模块不引分析模块）
+import { AiReportWriterService } from '../ai-bid-analysis/services/ai-report-writer.service';
 import { ClarificationAiService } from './clarification-ai.service';
 import { ScoreStandardValidator } from './score-standard-validator.service';
 import { PriceFormulaService } from './price-formula.service';
@@ -73,6 +76,8 @@ const AI_STUCK_THRESHOLD_MS = 30 * 60 * 1000;
 
 /** F14：workerIdle 队列探测宽限窗——task 行先建、job 后 add 的入队竞态余量，超窗才探测 */
 const AI_WORKER_IDLE_GRACE_MS = 30 * 1000;
+/** 分析任务「已结束」的两种状态：收尾跑完了（报告生成了，或带着报告没生成的原因结束） */
+const AI_TASK_ENDED_STATUSES = ['COMPLETED', 'COMPLETED_WITH_ERRORS'] as const;
 
 /** 成交通知书交付附件边界：上传后的实际存储元数据必须仍是 PDF/Word，且不超过 20 MiB。 */
 const AWARD_LETTER_MAX_ASSET_BYTES = 20 * 1024 * 1024;
@@ -2879,6 +2884,87 @@ export class BidService {
       }).catch(() => {});
     }
     return { retried: targets.map((t) => ({ id: t.id, name: t.bidSupplier.supplierName })) };
+  }
+
+  /**
+   * 重新生成 AI 辅助分析报告（2026-12-03）：收尾时报告那一步出错后的单独重做入口。
+   * 只用各家已入库的分析结果重新拼报告文档——不调模型、不重读标书、不改任何一家的分析结果，
+   * 所以不看专家有没有开始评标（「重新分析」清空重建才有那道闸），同步完成。
+   * 写法与分析进程收尾共用 AiReportWriterService；经 ModuleRef 取（同 fireIntentSweep 的做法）。
+   * 任务行的更新带「仍是结束态」的条件：与单家重试同时发生时不把已经回到进行中的任务改回结束态。
+   */
+  async regenerateAiReport(projectId: string, actorId: string) {
+    const project = await this.prisma.bidProject.findUnique({
+      where: { id: projectId },
+      select: { stage: true, name: true },
+    });
+    if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
+    if (project.stage !== 'EVALUATING') {
+      throw new BadRequestException({ error: '项目不在评标阶段，无法重新生成报告', code: 'PROJECT_NOT_EVALUATING' });
+    }
+
+    const task = await this.prisma.aiBidAnalysisTask.findUnique({
+      where: { projectId },
+      include: { bidderResults: { select: { status: true } } },
+    });
+    if (!task) throw new BadRequestException({ error: '未找到 AI 分析任务', code: 'TASK_NOT_FOUND' });
+    if (['PENDING', 'TENDER_PROCESSING', 'ANALYZING'].includes(task.status)) {
+      throw new ConflictException({ error: '分析尚未结束，报告会在分析结束后自动生成', code: 'TASK_IN_PROGRESS' });
+    }
+    if (!AI_TASK_ENDED_STATUSES.includes(task.status as (typeof AI_TASK_ENDED_STATUSES)[number])) {
+      // 招标文件那一步没过：没有可生成报告的分析结果，这句话不能说成「会在结束后自动生成」
+      throw new ConflictException({ error: '分析任务没有完成，没有可生成报告的分析结果；请重新分析', code: 'AI_REPORT_NOT_GENERATABLE' });
+    }
+    const rows = task.bidderResults;
+    const completed = rows.filter((r) => r.status === 'COMPLETED').length;
+    const hasFailed = rows.some((r) => r.status === 'FAILED');
+    if (rows.some((r) => r.status !== 'COMPLETED' && r.status !== 'FAILED')) {
+      throw new ConflictException({ error: '仍有供应商的分析没有结束，报告会在全部分析结束后自动生成', code: 'TASK_IN_PROGRESS' });
+    }
+    const report = await this.prisma.aiBidReport.findUnique({
+      where: { taskId: task.id },
+      select: { docxFileId: true },
+    });
+    // 报告没生成的两种现场：任务行带着收尾留下的原因；或者任务行没有原因、报告行却没有文档编号（存量残缺）。
+    // 以任务行的原因为准——单家重试途中收尾报告出错时，报告行还留着上一轮的文档编号
+    if (!task.failureReason && report?.docxFileId) {
+      throw new ConflictException({ error: '分析报告已生成，无需重新生成；如需重做请点重新分析', code: 'AI_REPORT_ALREADY_GENERATED' });
+    }
+    if (completed < 2) {
+      throw new BadRequestException({ error: '已完成的供应商不足 2 家，无法生成报告', code: 'AI_REPORT_NOT_GENERATABLE' });
+    }
+
+    const writer = this.moduleRef.get(AiReportWriterService, { strict: false });
+    let fileAssetId: string;
+    try {
+      ({ fileAssetId } = await writer.writeReport(task.id));
+      await this.prisma.aiBidAnalysisTask.updateMany({
+        where: { id: task.id, status: { in: [...AI_TASK_ENDED_STATUSES] } },
+        data: { status: hasFailed ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED', failureReason: null },
+      });
+    } catch (e) {
+      // 报告还是没生成：原因写回任务行（进度卡带出；同样只改仍是结束态的任务），原始报错只进日志
+      const reason = reportFailureReasonFor(e);
+      this.logger.error(`AI 分析报告重新生成失败（任务 ${task.id}）: ${e instanceof Error ? e.stack : e}`);
+      await this.prisma.aiBidAnalysisTask.updateMany({
+        where: { id: task.id, status: { in: [...AI_TASK_ENDED_STATUSES] } },
+        data: { status: 'COMPLETED_WITH_ERRORS', failureReason: reason },
+      }).catch(() => undefined);
+      await this.prisma.bidSupervisionLog.create({
+        data: { projectId, time: new Date(), role: '系统', target: project.name, action: '重新生成AI辅助分析报告', result: `报告仍未生成（${reason}）`, riskFlag: '无' },
+      }).catch(() => undefined);
+      throw new InternalServerErrorException({ error: reason, code: 'AI_REPORT_REGENERATE_FAILED' });
+    }
+
+    await this.prisma.bidSupervisionLog.create({
+      data: { projectId, time: new Date(), role: '系统', target: project.name, action: '重新生成AI辅助分析报告', result: '分析结果未变动，报告已重新生成', riskFlag: '无' },
+    }).catch(() => undefined);
+    if (actorId) {
+      await this.prisma.auditLog.create({
+        data: { userId: actorId, action: 'BID_AI_REGENERATE_REPORT', resourceType: `BidProject:${projectId}`, details: { taskId: task.id } },
+      }).catch(() => undefined);
+    }
+    return { taskId: task.id, docxFileId: fileAssetId };
   }
 
   /**

@@ -154,6 +154,7 @@ const ACTION_LABEL: Record<string, string> = {
   ADDENDUM_OPEN_TIME_SYNC: '补遗联动调整开标时间',
   BID_ACCEPT_DANGER: '确认接受解密失败',
   BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+  BID_AI_REGENERATE_REPORT: '重新生成 AI 分析报告',
   BID_DECRYPT_OUTER: '解密投标外层信封',
   BID_DECRYPT_OUTER_V3: '解密投标外层信封',
   BID_DISPUTE_OVERRIDE: '开标异议强制裁决',
