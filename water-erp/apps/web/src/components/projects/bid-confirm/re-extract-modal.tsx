@@ -5,7 +5,7 @@
  * 场景：已开标、某专家无法前往——按席位就地补抽一名专家。
  *
  * 流程（三态）：
- *  ① 配置：选公司（限定抽取池，可不限）+ 专业，人数固定 1；开标地点预填本公司默认场所（通知关键词）
+ *  ① 配置：选公司（限定抽取池，可不限）+ 专业（可不选=不限），人数固定 1；短信关键词默认取专家抽取向导保存值
  *  ② 抽取：previewExtraction 定向抽 1 人 → 「确认并短信通知」——原专家代婉拒（无法到场，释放席位）
  *     → append 入库（正选·待回复，服务端席位闸校验）→ 生成确认链接 → 短信+站内通知
  *  ③ 状态：轮询该专家回复——确认参加即完成；婉拒（自答或代婉拒）可「继续补抽」进入下一轮
@@ -34,6 +34,7 @@ import {
 } from '@/lib/api/expert';
 import { fetchCurrentUser } from '@/lib/api/auth';
 import { fetchMyCompanyInfo } from '@/lib/api/company-info';
+import { fetchDraft } from '@/lib/api/drafts';
 import { userFacingMessage } from '@water-erp/client';
 
 type ProjectInfo = { id: string; name: string; openTime: string; procurementMethod: string };
@@ -67,8 +68,8 @@ export function ReExtractModal({
   const [poolCounts, setPoolCounts] = useState<Array<{ specialty: string; count: number }>>([]);
   const [companySpecs, setCompanySpecs] = useState<Map<string, string[]>>(new Map()); // 公司→可选专业（懒加载，配额行同款）
   const [directory, setDirectory] = useState<DemandRepDirectoryItem[]>([]); // 在用可用库目录（行内专业人数按公司并集口径）
-  const [openLocation, setOpenLocation] = useState('');
-  const [notifyCompany, setNotifyCompany] = useState(''); // 归属公司（通知关键词）
+  // 短信信息关键词（默认取专家抽取向导保存的关键词；草稿缺项回退登录人公司/项目采购方式/公司默认场所）
+  const [notifyKeywords, setNotifyKeywords] = useState({ company: '', openLocation: '', method: '' });
   const [candidate, setCandidate] = useState<ExtractionSelected | null>(null);
   const [candidateStatus, setCandidateStatus] = useState<'pending' | 'confirmed' | 'declined' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,7 +96,7 @@ export function ReExtractModal({
       stopPoll();
       void (async () => {
         try {
-          const [cs, sp, me, my, pc, dir] = await Promise.all([
+          const [cs, sp, me, my, pc, dir, draft] = await Promise.all([
             listPoolCompanies().catch(() => []),
             // scope=group=全库口径（向导步骤1 同款）：不选公司时专业列表与「N人·库内」全库计数同口径；
             // 缺省 scope 会落登录人公司隔离，列表偏窄与全库人数对不上（2026-12-03 实录）
@@ -104,14 +105,19 @@ export function ReExtractModal({
             fetchMyCompanyInfo().catch(() => null),
             specialtyPoolCounts().catch(() => []),
             getDemandRepDirectory().catch(() => ({ items: [] as DemandRepDirectoryItem[] })),
+            // 专家抽取向导会话草稿（账号维度）：短信信息关键词默认取向导保存值（用户口径 2026-12-03）
+            fetchDraft(`expert-extract-session:${project.id}`).catch(() => null),
           ]);
           setCompanies(cs.map(c => ({ id: c.id, name: c.name })));
           setSpecialties(sp);
           setPoolCounts(pc);
           setDirectory(dir.items ?? []);
-          // 通知关键词（2026-10-27 口径：归属公司=登录人公司；开标地点=默认场所优先）
-          setNotifyCompany(me?.company?.trim() || my?.name || '四川省水利发展集团');
-          setOpenLocation((my?.places ?? []).find(p => p.isDefault)?.address || (my?.places ?? [])[0]?.address || '');
+          const kw = ((draft?.payload as any)?.expertNotifyKeywords ?? {}) as { company?: string; openLocation?: string; method?: string };
+          setNotifyKeywords({
+            company: kw.company?.trim() || me?.company?.trim() || my?.name || '四川省水利发展集团',
+            openLocation: kw.openLocation?.trim() || (my?.places ?? []).find(p => p.isDefault)?.address || (my?.places ?? [])[0]?.address || '',
+            method: kw.method?.trim() || project.procurementMethod,
+          });
         } catch { /* 选项加载失败在抽取时报错 */ }
       })();
     }
@@ -205,7 +211,7 @@ export function ReExtractModal({
   /** 确认并短信通知：原专家代婉拒（释放席位）→ append 入库 → RSVP 链接 → 短信+站内 */
   const handleConfirmAndNotify = async () => {
     if (!candidate) return;
-    if (!openLocation.trim()) { setError('请填写开标地点（短信通知需要）'); return; }
+    if (!notifyKeywords.openLocation.trim()) { setError('缺少开标地点——请先在「专家抽取」步骤的通知关键词中填写后重试'); return; }
     setBusy(true); setError('');
     try {
       // 1. 原专家代婉拒（已婉拒/本会话已标记的跳过）——理由固定，席位随之空出
@@ -224,7 +230,7 @@ export function ReExtractModal({
       // 3. 确认链接（15 分钟有效）→ 短信+站内通知（固定语句模板，与抽取向导同款）
       const links = await prepRsvpLinks(project.id);
       const link = links.links?.[candidate.userId] || '';
-      const message = `${candidate.name}专家您好！${notifyCompany}现有采购项目定于${openTimeFormatted}在${openLocation.trim()}开标评审，采购方式为${project.procurementMethod}。您被选为评审专家，请务必于收到通知后15分钟内点击链接确认是否参加：${link}，超时则自动视为放弃。`;
+      const message = `${candidate.name}专家您好！${notifyKeywords.company}现有采购项目定于${openTimeFormatted}在${notifyKeywords.openLocation.trim()}开标评审，采购方式为${notifyKeywords.method}。您被选为评审专家，请务必于收到通知后15分钟内点击链接确认是否参加：${link}，超时则自动视为放弃。`;
       await sendExtractionNotify({ projectId: project.id, expertIds: [candidate.userId], channels: ['sms', 'in_app'], message });
       setCandidateStatus('pending');
       setPhase('status');
@@ -279,7 +285,7 @@ export function ReExtractModal({
         <>
           <button onClick={onClose} disabled={busy || extracting} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">取消</button>
           {phase === 'config' && (
-            <button onClick={() => void handleExtract()} disabled={extracting || specialtiesSel.length === 0} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
+            <button onClick={() => void handleExtract()} disabled={extracting} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
               {extracting ? <Loader2 size={14} className="animate-spin" /> : <SearchCheck size={14} />}
               {extracting ? '抽取中…' : '抽取专家'}
             </button>
@@ -342,14 +348,6 @@ export function ReExtractModal({
                 title="补抽人数固定 1 人"
               >1 人</span>
             </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--muted-foreground)]">
-              <span>公司与专业均可多选，从所选范围合并抽取 1 人；公司清空即不限公司，专业清空即不限专业</span>
-              <span>已自动排除本项目全部在册/候补/历轮人员</span>
-            </div>
-            <label className="block">
-              <span className="text-xs font-semibold text-[var(--muted-foreground)]">开标地点（短信通知用，预填本公司默认场所）</span>
-              <input value={openLocation} onChange={e => setOpenLocation(e.target.value)} placeholder="请输入开标地点" className="workbench-input mt-1.5 !h-[38px] w-full !text-[13px]" />
-            </label>
           </div>
         )}
 
