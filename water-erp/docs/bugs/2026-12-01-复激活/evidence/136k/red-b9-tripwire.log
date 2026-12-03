@@ -1,0 +1,49 @@
+✔ 去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变 (0.473952ms)
+✔ 去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释 (0.081492ms)
+✔ 去注释：样式表也用它（按规则断言的用例先去掉注释） (0.415647ms)
+✖ 门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (3.768488ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 74.172119
+
+✖ failing tests:
+
+test at src/lib/__tests__/strip-comments.test.ts:2:7394
+✖ 门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (3.768488ms)
+  AssertionError [ERR_ASSERTION]: 读源码的用例先去注释就用 lib/__tests__/helpers/strip-comments.ts 那一份。自己再写一份的话，「前面是字母、数字就不算注释开头」这个条件容易漏（漏了用例照绿，只是把代码抹掉了一段）。
+  + actual - expected
+  
+  + [
+  +   'components/__tests__/bid-alert-readability.test.tsx：自己写了一份去注释',
+  +   'components/__tests__/ca-bid-reupload-card.test.tsx：自己写了一份去注释',
+  +   'components/__tests__/leave-guard-wiring.test.tsx：自己写了一份去注释',
+  +   'components/__tests__/project-not-found.test.tsx：自己写了一份去注释',
+  +   'lib/__tests__/bid-copy-trim.test.ts：自己写了一份去注释',
+  +   'lib/__tests__/bid-submission-status.test.ts：自己写了一份去注释',
+  +   'lib/__tests__/refresh-button-wording.test.ts：自己写了一份去注释',
+  +   'lib/__tests__/submit-readiness.test.ts：自己写了一份去注释',
+  +   'lib/__tests__/ukey-status-copy.test.ts：自己写了一份去注释',
+  +   'lib/__tests__/use-auto-save.test.ts：自己写了一份去注释'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/136n-wording/water-erp/apps/supplier-portal-next/src/lib/__tests__/strip-comments.test.ts:119:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'components/__tests__/bid-alert-readability.test.tsx：自己写了一份去注释', 'components/__tests__/ca-bid-reupload-card.test.tsx：自己写了一份去注释', 'components/__tests__/leave-guard-wiring.test.tsx：自己写了一份去注释', 'components/__tests__/project-not-found.test.tsx：自己写了一份去注释', 'lib/__tests__/bid-copy-trim.test.ts：自己写了一份去注释', 'lib/__tests__/bid-submission-status.test.ts：自己写了一份去注释', 'lib/__tests__/refresh-button-wording.test.ts：自己写了一份去注释', 'lib/__tests__/submit-readiness.test.ts：自己写了一份去注释', 'lib/__tests__/ukey-status-copy.test.ts：自己写了一份去注释', 'lib/__tests__/use-auto-save.test.ts：自己写了一份去注释' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+exit=1

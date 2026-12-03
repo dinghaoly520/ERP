@@ -1,0 +1,38 @@
+✔ 去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变 (0.487795ms)
+✔ 去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释 (0.076014ms)
+✔ 去注释：样式表也用它（按规则断言的用例先去掉注释） (0.39428ms)
+✖ keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种；统一前那 9 份的输出就是这种） (1.113188ms)
+✔ 门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (2.295939ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 4
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 113.685929
+
+✖ failing tests:
+
+test at src/lib/__tests__/strip-comments.test.ts:2:6687
+✖ keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种；统一前那 9 份的输出就是这种） (1.113188ms)
+  AssertionError [ERR_ASSERTION]: 块注释、JSX 注释连同里面的换行一起去掉：被它隔开的两行接成一行；整行的双斜杠注释只去内容、留换行
+  + actual - expected
+  
+  + 'const a = 1; \n const b = 2;\nconst c = 3;\n\nconst d = 4; \n'
+  - 'const a = 1;  const b = 2;\nconst c = 3;\n\nconst d = 4; '
+  
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/136n-wording/water-erp/apps/supplier-portal-next/src/lib/__tests__/strip-comments.test.ts:88:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'const a = 1; \n const b = 2;\nconst c = 3;\n\nconst d = 4; \n',
+    expected: 'const a = 1;  const b = 2;\nconst c = 3;\n\nconst d = 4; ',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

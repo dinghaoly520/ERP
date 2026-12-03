@@ -1,0 +1,44 @@
+== 动手前的基线（f7dcd1f46）：supplier-baseline.log
+ℹ tests 558
+ℹ pass 558
+ℹ fail 0
+
+== 第一个提交以后（共用的那一份与它的用例；keepLines 那条用例与绊线先红后绿，见 red-b9-*.log）：b9-suite-1.log
+ℹ tests 561
+ℹ suites 0
+ℹ pass 561
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4613.964884
+
+== 第二个提交以后（另外 9 个用例文件改用它；绊线）：b9-suite-final.log
+ℹ tests 564
+ℹ suites 0
+ℹ pass 564
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4713.793361
+
+== 评审交回的变异体补上用例以后（变基前）：b9-full-after-r1.log
+ℹ tests 565
+ℹ suites 0
+ℹ pass 565
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4652.326542
+
+== 变基到合并远端之后的 main（57ac4178b）以后的最终提交 f7dd9325a：b9-full-final.log
+ℹ tests 565
+ℹ suites 0
+ℹ pass 565
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4686.993809
