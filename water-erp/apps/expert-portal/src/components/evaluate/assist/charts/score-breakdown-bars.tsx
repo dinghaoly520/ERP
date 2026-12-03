@@ -32,14 +32,14 @@ interface ScoreBarProps {
   weaknesses?: string[];
   /** 价格项的计算依据（按什么办法、谁算的、有效报价几家）；显示在理由上面 */
   priceBasis?: AiPriceBasis | null;
-  /** 模型写的结构化报价分析：有它，理由与证据就是模型写的（2026-12-02 起配了价格公式时不显示） */
+  /** 模型写的结构化报价分析：有它，理由与证据就是模型写的（分数由程序按评标办法算的口径下不显示：配了价格公式，或没配公式的最低价类办法） */
   priceAnalysis?: AiScoreItem['priceAnalysis'] | null;
 }
 
 function ScoreBar({ label, score, maxScore, comment, evidence, color = 'var(--accent-strong)', reasonLines = 2, expanded = false, confidence, unstable, strengths, weaknesses, priceBasis, priceAnalysis }: ScoreBarProps) {
   const pct = maxScore > 0 ? Math.min((score / maxScore) * 100, 100) : 0;
   const clampClass = expanded ? '' : reasonLines === 2 ? 'line-clamp-2' : 'line-clamp-1';
-  // 计算依据、理由、证据三行字怎么出（模型写的价格分析配了公式时不显示，其余口径标明「仅供参考」）只有这一处
+  // 计算依据、理由、证据三行字怎么出（模型写的价格分析在分数由程序算的口径下不显示，其余口径标明「仅供参考」）只有这一处
   const lines = assistItemLines({ reason: comment, evidence, priceBasis, priceAnalysis });
   return (
     <div>

@@ -322,7 +322,7 @@ describe('BidderProcessor — matcher 集成 requirementResponses', () => {
 
   it('报价一致性冲突的价格项：置 0 的同时去掉模型写的证据与报价分析（冲突时模型没读到报价，写的是凭空的数）', async () => {
     // 独立评审 2026-12-02：冲突时评分器照常让模型写了一层价格分析，此前覆盖只改分数与理由、那一层原样留着；
-    // 这类项没有计算依据，出字规则认不出「配了公式」，模型文字就照常显示
+    // 这类项没有计算依据，出字规则认不出「分数是程序按评标办法算的」，模型文字就照常显示
     genericItemScorer.score.mockResolvedValueOnce({
       scoreItems: [
         {

@@ -54,8 +54,8 @@ import { Queue } from 'bullmq';
 import { QUEUE_NAMES } from '../ai-bid-analysis/queues/queue.module';
 import { buildArchiveAiUsage } from '../ai-bid-analysis/utils/archive-ai-usage';
 import { reportFailureReasonFor } from '../ai-bid-analysis/utils/failure-reason';
-// 值导入只作 ModuleRef 的令牌（与 BidIntentOversightService 同一做法：投标模块不引分析模块）
-import { AiReportWriterService } from '../ai-bid-analysis/services/ai-report-writer.service';
+// 值导入作 ModuleRef 的令牌（与 BidIntentOversightService 同一做法：投标模块不引分析模块）；另取出报告最少完成家数的常量
+import { AiReportWriterService, AI_REPORT_MIN_COMPLETED_BIDDERS } from '../ai-bid-analysis/services/ai-report-writer.service';
 import { ClarificationAiService } from './clarification-ai.service';
 import { ScoreStandardValidator } from './score-standard-validator.service';
 import { PriceFormulaService } from './price-formula.service';
@@ -2930,7 +2930,7 @@ export class BidService {
     if (!task.failureReason && report?.docxFileId) {
       throw new ConflictException({ error: '分析报告已生成，无需重新生成；如需重做请点重新分析', code: 'AI_REPORT_ALREADY_GENERATED' });
     }
-    if (completed < 2) {
+    if (completed < AI_REPORT_MIN_COMPLETED_BIDDERS) {
       throw new BadRequestException({ error: '已完成的供应商不足 2 家，无法生成报告', code: 'AI_REPORT_NOT_GENERATABLE' });
     }
 
@@ -2951,13 +2951,14 @@ export class BidService {
         data: { status: 'COMPLETED_WITH_ERRORS', failureReason: reason },
       }).catch(() => undefined);
       await this.prisma.bidSupervisionLog.create({
-        data: { projectId, time: new Date(), role: '系统', target: project.name, action: '重新生成AI辅助分析报告', result: `报告仍未生成（${reason}）`, riskFlag: '无' },
+        data: { projectId, time: new Date(), role: '系统', target: project.name, action: '重新生成AI辅助分析报告', result: `报告仍未生成（${reason}）`, riskFlag: '无', operatorId: actorId || null },
       }).catch(() => undefined);
       throw new InternalServerErrorException({ error: reason, code: 'AI_REPORT_REGENERATE_FAILED' });
     }
 
     await this.prisma.bidSupervisionLog.create({
-      data: { projectId, time: new Date(), role: '系统', target: project.name, action: '重新生成AI辅助分析报告', result: '分析结果未变动，报告已重新生成', riskFlag: '无' },
+      // 这一行的角色写「系统」是因为动作由系统替人完成；经手的是谁记在操作人上（没生成时审计不记，这一行就是唯一的经手人）
+      data: { projectId, time: new Date(), role: '系统', target: project.name, action: '重新生成AI辅助分析报告', result: '分析结果未变动，报告已重新生成', riskFlag: '无', operatorId: actorId || null },
     }).catch(() => undefined);
     if (actorId) {
       await this.prisma.auditLog.create({
@@ -3000,6 +3001,7 @@ export class BidService {
     // stuckNames 驱动卡片异常文案与 chips 入口；全 PENDING 场景 allPending 文案优先级在前不受扰
     const stuck = task.bidderResults.filter((b) => !TERMINAL.has(b.status) && isStuck(b.updatedAt));
     const taskFailed = task.status === 'FAILED';
+    const completedRows = task.bidderResults.filter((b) => b.status === 'COMPLETED');
     const allPending = !taskFailed
       && ['PENDING', 'TENDER_PROCESSING', 'ANALYZING'].includes(task.status)
       && task.bidderResults.length > 0
@@ -3019,9 +3021,20 @@ export class BidService {
     }
     // 收尾时报告没生成：分析进程把原因落在任务行的 failureReason 列（2026-12-02 起）。只在结束态认——
     // 单家重试途中任务行还带着上一次的原因；任务本身失败（招标文件那一步）的原因走下面的 taskFailureReason
-    const reportFailureReason =
-      task.status === 'COMPLETED' || task.status === 'COMPLETED_WITH_ERRORS' ? task.failureReason ?? null : null;
-    const reportFailed = reportFailureReason !== null;
+    const taskEnded = AI_TASK_ENDED_STATUSES.includes(task.status as (typeof AI_TASK_ENDED_STATUSES)[number]);
+    const reportFailureReason = taskEnded ? task.failureReason ?? null : null;
+    // 存量残缺（2026-12-02 之前收尾时报告出错只打告警、任务行不留原因）：任务已结束、完成满 2 家——收尾走到这一步
+    // 本该出报告——报告行却没有文档。同样算报告没生成，原因留空（卡片另有一句兜底）；「重新生成报告」接口认这种现场。
+    // 任务行有原因时不另查：那已经是报告没生成，原因以任务行为准
+    let reportMissing = false;
+    if (taskEnded && !reportFailureReason && completedRows.length >= AI_REPORT_MIN_COMPLETED_BIDDERS) {
+      const report = await this.prisma.aiBidReport.findUnique({
+        where: { taskId: task.id },
+        select: { docxFileId: true },
+      });
+      reportMissing = !report?.docxFileId;
+    }
+    const reportFailed = reportFailureReason !== null || reportMissing;
     const anomaly = {
       hasAnomaly: failed.length > 0 || stuck.length > 0 || taskFailed || allPending || workerIdle || reportFailed,
       failedNames: failed.map((b) => b.bidSupplier.supplierName),
@@ -3030,7 +3043,7 @@ export class BidService {
       // 失败原因：任务级只在任务失败时带出；供应商级取失败家的原因，去重保序（没留下原因的家不占位）
       taskFailureReason: taskFailed ? task.failureReason ?? null : null,
       failedReasons: [...new Set(failed.map((b) => b.failureReason).filter((r): r is string => !!r))],
-      // 报告没生成的原因（各投标单位的分析结果不受影响）
+      // 报告没生成的原因（已完成的分析结果不受影响）；存量残缺没有原因可带，留空
       reportFailed,
       reportFailureReason,
       allPending,
@@ -3041,7 +3054,7 @@ export class BidService {
       taskStatus: task.status,
       updatedAt: task.updatedAt?.toISOString() ?? null,
       total: task.bidderResults.length,
-      completed: task.bidderResults.filter((b) => b.status === 'COMPLETED').length,
+      completed: completedRows.length,
       failed: failed.length,
       bidders: task.bidderResults.map((b) => ({
         id: b.id,

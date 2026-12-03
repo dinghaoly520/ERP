@@ -7,7 +7,7 @@ import * as cookieParser from 'cookie-parser';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { minioClient, MINIO_BUCKET } from '../src/upload/minio.client';
-import type { BidStage } from '@prisma/client';
+import type { AiAnalysisTaskStatus, AiBidderStatus, BidStage } from '@prisma/client';
 import { AI_REPORT_DOCX_MIME } from '../src/ai-bid-analysis/services/ai-report-writer.service';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -376,6 +376,134 @@ describe('AI Bid Analysis (e2e) — C14', () => {
       const res = await call(otherProjectId, bidHostCookie);
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('PROJECT_NOT_EVALUATING');
+    });
+  });
+
+  // ── 5. 存量残缺（2026-12-03 评审补充）──────────────────────────────────────────
+  // 2026-12-02 之前收尾时报告出错只打告警、任务行不留原因：任务显示「分析完成」，报告行却没有文档。
+  // 进度接口要把这种项目算作「报告没生成」（原因留空），「重新生成报告」接口认这种现场。
+  describe('存量残缺的项目（任务行没留原因、报告行没有文档）', () => {
+    const stamp = Date.now();
+    const sceneKey = (taskId: string) => `reports/${taskId}/ai-bid-analysis-report.docx`;
+    const scenes: Array<{ projectId: string; taskId: string }> = [];
+    const progress = (id: string) =>
+      request(app.getHttpServer())
+        .get(`/api/bid/projects/${id}/ai-analysis-progress`)
+        .set('Cookie', bidHostCookie)
+        .set('X-Portal', 'bid');
+    const regenerate = (id: string) =>
+      request(app.getHttpServer())
+        .post(`/api/bid/projects/${id}/regenerate-ai-report`)
+        .set('Cookie', bidHostCookie)
+        .set('X-Portal', 'bid');
+
+    /** 建一个「分析已结束」的现场：各家状态按 statuses 给；报告行只建一个空的（没有文档编号） */
+    const mkScene = async (tag: string, taskStatus: AiAnalysisTaskStatus, statuses: AiBidderStatus[]) => {
+      const project = await prisma.bidProject.create({
+        data: {
+          projectCode: `E2E-AILEGACY-${tag}-${stamp}`,
+          name: `AI报告存量E2E-${tag}-${stamp}`,
+          procurementMethod: '公开招标',
+          stage: 'EVALUATING',
+          openTime: new Date(Date.now() + 7200_000),
+          deadline: new Date(Date.now() + 3600_000),
+          assignedHostUserId: chenHostId,
+        },
+      });
+      const task = await prisma.aiBidAnalysisTask.create({
+        data: { projectId: project.id, status: taskStatus, completedAt: new Date() },
+      });
+      for (const [i, status] of statuses.entries()) {
+        const supplier = await prisma.bidSupplier.create({
+          data: { projectId: project.id, supplierName: `AI报告存量E2E供应商${tag}${i}${stamp}` },
+        });
+        await prisma.aiBidderResult.create({
+          data: {
+            taskId: task.id,
+            bidSupplierId: supplier.id,
+            status,
+            keyInfo: { quotePrice: 100 + i * 10 },
+            scoreItems: [
+              { scoreItemId: 'sp-tech', category: 'TECHNICAL', name: '技术方案', score: 60, maxScore: 60, reason: '方案完整', evidence: '第3章' },
+              { scoreItemId: 'sp-price', category: 'PRICE', name: '价格评分', score: 80 - i * 10, maxScore: 100, reason: '按评标办法计算' },
+            ],
+            categoryTotals: { TECHNICAL: { score: 60, max: 60 }, PRICE: { score: 80 - i * 10, max: 100 } },
+            totalScore: 140 - i * 10,
+            qualificationStatus: '通过',
+            riskLevel: 'low',
+            ...(status === 'FAILED' ? { failureReason: '标书文件无法读取' } : {}),
+          },
+        });
+      }
+      await prisma.aiBidReport.create({
+        data: { taskId: task.id, fraudIndicators: { riskLevel: 'low', indicators: [] } },
+      });
+      const scene = { projectId: project.id, taskId: task.id };
+      scenes.push(scene);
+      return scene;
+    };
+
+    let twoCompleted: { projectId: string; taskId: string };
+    let oneCompleted: { projectId: string; taskId: string };
+
+    beforeAll(async () => {
+      twoCompleted = await mkScene('两家完成', 'COMPLETED', ['COMPLETED', 'COMPLETED']);
+      oneCompleted = await mkScene('一家完成', 'COMPLETED_WITH_ERRORS', ['COMPLETED', 'FAILED']);
+    });
+
+    afterAll(async () => {
+      for (const { projectId, taskId } of scenes) {
+        await minioClient.removeObject(MINIO_BUCKET, sceneKey(taskId)).catch(() => {});
+        await prisma.fileAsset.deleteMany({ where: { key: sceneKey(taskId) } }).catch(() => {});
+        await prisma.bidSupervisionLog.deleteMany({ where: { projectId } }).catch(() => {});
+        await prisma.auditLog.deleteMany({ where: { resourceType: `BidProject:${projectId}` } }).catch(() => {});
+        await prisma.bidProject.delete({ where: { id: projectId } }).catch(() => {});
+      }
+    });
+
+    it('两家都分析完成、任务显示「分析完成」、报告行没有文档：进度接口算「报告没生成」，原因留空', async () => {
+      const res = await progress(twoCompleted.projectId);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ exists: true, taskStatus: 'COMPLETED', total: 2, completed: 2, failed: 0 });
+      expect(res.body.anomaly).toMatchObject({
+        hasAnomaly: true, failedNames: [], stuckNames: [], taskFailed: false, reportFailed: true, reportFailureReason: null,
+      });
+    });
+
+    it('这种项目可以「重新生成报告」：201；报告行有了文档；再查进度不再算报告没生成，任务行原因仍是空', async () => {
+      const res = await regenerate(twoCompleted.projectId);
+      expect(res.status).toBe(201);
+
+      const report = await prisma.aiBidReport.findUnique({ where: { taskId: twoCompleted.taskId } });
+      expect(report!.docxFileId).toBe(res.body.docxFileId);
+      const asset = await prisma.fileAsset.findUnique({ where: { id: res.body.docxFileId } });
+      expect(asset).toMatchObject({ key: sceneKey(twoCompleted.taskId), category: 'ai_bid_report' });
+      expect((await minioClient.statObject(MINIO_BUCKET, asset!.key)).size).toBe(asset!.size);
+
+      const task = await prisma.aiBidAnalysisTask.findUnique({ where: { id: twoCompleted.taskId } });
+      expect(task).toMatchObject({ status: 'COMPLETED', failureReason: null });
+      expect((await progress(twoCompleted.projectId)).body.anomaly).toMatchObject({
+        hasAnomaly: false, reportFailed: false, reportFailureReason: null,
+      });
+    });
+
+    it('监督时间线里那一条记着是谁点的（没生成时审计不记，这一行就是经手人）', async () => {
+      const logs = await prisma.bidSupervisionLog.findMany({
+        where: { projectId: twoCompleted.projectId, action: '重新生成AI辅助分析报告' },
+      });
+      expect(logs).toHaveLength(1);
+      expect(logs[0].operatorId).toBe(chenHostId);
+    });
+
+    it('只有 1 家分析完成就结束的项目：收尾本来不出报告——不算报告没生成，重新生成也生成不了（不足 2 家）', async () => {
+      expect((await progress(oneCompleted.projectId)).body.anomaly).toMatchObject({
+        failedNames: [expect.any(String)], reportFailed: false, reportFailureReason: null,
+      });
+
+      const res = await regenerate(oneCompleted.projectId);
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('AI_REPORT_NOT_GENERATABLE');
     });
   });
 });
