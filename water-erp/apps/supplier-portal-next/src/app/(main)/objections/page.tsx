@@ -173,7 +173,7 @@ export default function ObjectionsPage() {
           <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} /></div>
           <div className="sp-error-text">数据加载失败</div>
           <div className="sp-error-desc">网络或服务异常，请稍后重试</div>
-          <SpButton onClick={retry}>重试</SpButton>
+          <SpButton onClick={retry}>刷新</SpButton>
         </div>
       </>
     );

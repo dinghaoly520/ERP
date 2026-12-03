@@ -155,7 +155,7 @@ export default function OpeningHallPage() {
   );
 
   async function refresh() {
-    // 失败保留上次成功数据（P1-8：勿抹成 null 令开标记录区静默消失）；首屏（project 为空）时由错误态 + 重试展示
+    // 失败保留上次成功数据（P1-8：勿抹成 null 令开标记录区静默消失）；首屏（project 为空）时由错误态 + 刷新展示
     try {
       const [p, recRes, list] = await Promise.all([
         bidApi.getProject(projectId),
@@ -211,7 +211,7 @@ export default function OpeningHallPage() {
     if (err) toast.error("加载供应商信息失败，会话暂不可用");
   }
 
-  /** 首屏加载逻辑：挂载与「重试」共用 */
+  /** 首屏加载逻辑：挂载与「刷新」共用 */
   async function bootstrap() {
     setBootstrapping(true);
     try {
@@ -301,19 +301,19 @@ export default function OpeningHallPage() {
 
   // A-113：两表同一 config 渲染——公开总表列序（config 缺失回退默认四列=现状渲染）、
   // 本司对比区动态字段增显行（仅 config 动态键且有值；无密封源不做比对，仅展示）。
-  // 必须位于下方错误态 early return 之前——否则「失败→重试成功」两次渲染 hooks 数量
+  // 必须位于下方错误态 early return 之前——否则「失败→刷新成功」两次渲染 hooks 数量
   // 不一致，React 运行时崩溃（2026-11-05 :3004 排查实录）
   const tableFields = useMemo(() => resolveOpeningFields(fieldConfig), [fieldConfig]);
   const myOtherRows = useMemo(() => otherOpeningRows(tableFields, record), [tableFields, record]);
 
-  // 首屏加载失败（尚无项目数据）：错误态 + 重试
+  // 首屏加载失败（尚无项目数据）：错误态 + 刷新
   if (loadError && !project) {
     return (
       <div className="hall">
         <div className="hall-error">
           <EmptyState role="alert" icon={CloudOff} title={loadErrorMsg || "加载开标大厅数据失败"}>
             <SpButton variant="primary" loading={bootstrapping} onClick={bootstrap}>
-              重试
+              刷新
             </SpButton>
           </EmptyState>
         </div>
@@ -321,7 +321,7 @@ export default function OpeningHallPage() {
     );
   }
 
-  // 首屏读取中：只出「加载中…」，项目读回来再出大厅。排在错误态之后：点「重试」时人留在错误块上，
+  // 首屏读取中：只出「加载中…」，项目读回来再出大厅。排在错误态之后：点「刷新」时人留在错误块上，
   // 不在两块之间来回闪。条件带着「还没有项目数据」这一半：开标中由实时消息触发的刷新不置首屏标记，
   // 已有大厅数据时也不该被加载块挡住
   if (bootstrapping && !project) {
@@ -606,7 +606,7 @@ export default function OpeningHallPage() {
             <div className="hall-card__body">
               <EmptyState role="alert" icon={MessageSquareOff} title="会话加载失败">
                 <SpButton variant="primary" onClick={retryProfile}>
-                  重试
+                  刷新
                 </SpButton>
               </EmptyState>
             </div>

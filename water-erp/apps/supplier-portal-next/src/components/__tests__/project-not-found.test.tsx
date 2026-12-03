@@ -160,9 +160,9 @@ test('开标大厅页：首屏读取没完成前只出「加载中…」，项�
   assert.ok(hall.includes('import { EmptyState, SpButton, SpDialog, SpTextarea, LoadingBlock } from "@/components/ui";'), '加载块取门户通用的那一个，与详情页、提交页同一个');
   assert.ok(
     hall.includes(
-      '<SpButton variant="primary" loading={bootstrapping} onClick={bootstrap}> 重试 </SpButton> </EmptyState> </div> </div> ); } if (bootstrapping && !project) { return ( <div className="hall"> <div className="hall-error"> <LoadingBlock /> </div> </div> ); } if (projectMissing) {',
+      '<SpButton variant="primary" loading={bootstrapping} onClick={bootstrap}> 刷新 </SpButton> </EmptyState> </div> </div> ); } if (bootstrapping && !project) { return ( <div className="hall"> <div className="hall-error"> <LoadingBlock /> </div> </div> ); } if (projectMissing) {',
     ),
-    '加载块排在加载失败的错误态之后、空态之前——排在错误态之后，点「重试」时人留在错误块上，不在两块之间来回闪；条件带着「还没有项目数据」这一半，开标中的刷新不经过它',
+    '加载块排在加载失败的错误态之后、空态之前——排在错误态之后，点「刷新」时人留在错误块上，不在两块之间来回闪；条件带着「还没有项目数据」这一半，开标中的刷新不经过它',
   );
   // 只有首屏加载动这个标记：开标中由实时消息触发的刷新（refresh）不动它，刷新失败时才留得住已读到的大厅数据
   assert.equal(hall.split('setBootstrapping(').length - 1, 2, '首屏标记只在 bootstrap 里置位与复位（共两处调用），refresh 等处不动它');
