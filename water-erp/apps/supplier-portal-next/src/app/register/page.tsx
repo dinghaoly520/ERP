@@ -339,7 +339,8 @@ export default function RegisterPage() {
     setShowRecovery(false);
     toast.success("已恢复本机草稿（密码需重新输入）");
   }
-  function discardRecovery() { draft.clearDraft(); setShowRecovery(false); }
+  // 「重新开始」只丢读到的那份旧草稿，表单和用户这次填的内容不动（与提交页「丢弃」同一口径）
+  function discardRecovery() { draft.discardDraft(); setShowRecovery(false); }
 
   /* 标签库（公开接口，注册页可用） */
   useEffect(() => {

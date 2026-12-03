@@ -244,8 +244,10 @@ function BidSubmitInner() {
     if (d) setForm((prev) => ({ ...prev, ...d }));
     setShowRecovery(false);
   }
+  // 「丢弃」只丢读到的那份旧草稿：表单、用户这次已经填的内容（含已自动保存的）都不动。
+  // 不能用 clearDraft——那是给「随后清空表单」准备的，会吞掉紧接着的一次变化，还会删掉刚存进去的草稿
   function discardRecovery() {
-    draft.clearDraft();
+    draft.discardDraft();
     setShowRecovery(false);
   }
 
