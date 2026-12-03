@@ -185,12 +185,14 @@ test("多轮报价页：守卫照挂、确认框照渲染，「返回」仍然�
   assert.ok(/onClick=\{\(\) => router\.back\(\)\}> 返回 <\/SpButton>/.test(code), "「返回」的跳转方式变了（后退一步经 popstate 由守卫拦）");
 });
 
-test("开标解密卡片：守卫挂在 busy 上，文案改成站内跳转也说得通的一句", () => {
+test("开标解密卡片：守卫挂在 busy 上，文案是劝人留在本页等完的一句", () => {
   const code = flat(decrypt);
   assert.ok(
-    code.includes("useLeaveGuard(busy, '正在解密/上传标书，现在离开会丢失全部进度，确定离开吗？')"),
+    code.includes("useLeaveGuard(busy, '正在解密/上传标书，请在本页等待完成，不要离开。确定离开吗？')"),
     "解密卡的守卫调用或文案变了",
   );
   assert.equal(count(code, "{leaveGuardDialog}"), 1, "确认框要渲染且只渲染一处");
   assert.ok(!code.includes("刷新或关闭页面"), "旧文案「刷新或关闭页面」还留着——站内跳转现在也会弹这一句");
+  // 站内跳走并不丢进度（卡片没有卸载清理，解密与上传会在后台跑完），所以不说「会丢失」——2026-12-03 用户裁定：让用户等待、不要离开
+  assert.ok(!code.includes("会丢失全部进度"), "别说「会丢失全部进度」：对站内跳转不准确");
 });
