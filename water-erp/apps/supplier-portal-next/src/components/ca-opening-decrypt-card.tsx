@@ -61,7 +61,8 @@ export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
    *  效——AbortController 才能中断其流式管线（块边界 CRYPTO_CANCELLED） */
   const abortRef = useRef<AbortController | null>(null);
 
-  // 解密/上传在途离开守卫（终审二轮 F6）：刷新/关闭/站内跳走=解密与已传部分全部重来——busy 期间确认拦截；
+  // 解密/上传在途离开守卫（终审二轮 F6）：busy 期间确认拦截。刷新、关闭=解密与已传部分全部重来（浏览器原生的提示）；
+  // 站内跳转不丢——本卡没有卸载清理，解密与上传会在后台跑完，这里拦一下只是提醒人离开大厅页
   // 2026-11-06 起守卫改样式化弹窗确认，须渲染返回的弹窗节点（done 早退分支 busy 恒 false，弹窗不可能弹出）
   const { leaveGuardDialog } = useLeaveGuard(busy, '正在解密/上传标书，现在离开会丢失全部进度，确定离开吗？');
 

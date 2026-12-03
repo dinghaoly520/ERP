@@ -327,6 +327,20 @@ test("不脏的时候点链接：不拦、不问", () => {
   assert.equal(e.asks.length, 0);
 });
 
+test("链接写明在本窗口打开（target=\"_self\"）：和普通站内链接一样拦", async () => {
+  const env = makeEnv();
+  const e = makeEntry();
+  env.guard.register(e.entry);
+  const a = anchor("/dashboard", { target: "_self" });
+  const c = clickOn(a);
+  env.guard.handleClick(c);
+  assert.equal(c.prevented, true, "吞掉点击");
+  assert.equal(e.asks.length, 1, "弹离开确认");
+  e.answer(false);
+  await settle();
+  assert.equal(a.clicks, 0, "取消：不重放");
+});
+
 test("这些点击不拦：本页并不离开，或者该由浏览器原生的离开确认去管", () => {
   const cases: Array<[string, () => { target: unknown; over?: Partial<FakeClick> }]> = [
     ["按着 Command／Win 键点（新标签页打开）", () => ({ target: anchor("/dashboard"), over: { metaKey: true } })],
@@ -656,6 +670,31 @@ test("落在与原位同址的另一条上（上一次进本页留下的那条�
   assert.equal(env.arrive({ href: DETAIL, index: 0 }).stopped, false, "到了那一条，放行");
 });
 
+test("确认框开着的时候走到与原位同址的另一条上：也吞掉、不另问，原位换到这一条", async () => {
+  // 第二次进本页（第 3 条），第 1 条是上一次进本页留下的，地址相同
+  const env = makeEnv({ href: HOME.href, index: 3 });
+  const e = makeEntry();
+  env.guard.register(e.entry);
+  env.arrive({ href: DETAIL, index: 2 });
+  env.arrive({ href: HOME.href, index: 3 });
+  assert.deepEqual(env.calls, ["go(1)"]);
+
+  const same = env.arrive({ href: HOME.href, index: 1 });
+  assert.equal(same.stopped, true, "框开着：路由不知道这一下，页面不切");
+  assert.equal(e.asks.length, 1, "确认框还是那一个，不另问");
+  assert.deepEqual(env.calls, ["go(1)"], "本来就是本页的地址，不动历史");
+
+  e.answer(false);
+  await settle();
+  // 取消后人停在第 1 条上：原位跟着换到这里——再后退，弹回的是这一条，不是刚才那条
+  env.arrive({ href: DETAIL, index: 0 });
+  assert.deepEqual(env.calls, ["go(1)", "go(1)"], "弹回现在所在的这一条");
+  env.arrive({ href: HOME.href, index: 1 });
+  e.answer(true, 1);
+  await settle();
+  assert.deepEqual(env.calls, ["go(1)", "go(1)", "back"], "确认：从这一条往回走一步");
+});
+
 test("弹回原位时这一条的地址已被路由改写：条目序号没变，按序号认出原位", async () => {
   // 弹回的路上，之前挂着的一次跳转提交了、改写了这一条的地址（守卫在外面，原位不跟着改）
   const env = makeEnv();
@@ -905,6 +944,29 @@ test("放行之后一直等不到 popstate：放行标记过一会儿作废，�
   assert.equal(later.stopped, true, "之后的后退重新由守卫管");
   assert.deepEqual(env.calls, ["go(1)", "back", "go(1)"]);
   assert.equal(e.asks.length, 2);
+});
+
+test("放行那一下走完，放行标记就用了：之后别的页面按后退照常拦，不会一直放行", async () => {
+  const env = makeEnv();
+  const submit = makeEntry();
+  const leaveSubmit = env.guard.register(submit.entry);
+  env.arrive({ href: DETAIL, index: 3 });
+  env.arrive(HOME);
+  submit.answer(true);
+  await settle();
+  assert.equal(env.arrive({ href: DETAIL, index: 3 }).stopped, false, "放行那一下：路由照常切到详情页");
+  assert.deepEqual(env.calls, ["go(1)", "back"]);
+
+  // 提交页卸载（它的守卫注销），路由写了详情页的地址；详情页上另有一个带守卫的页面
+  leaveSubmit();
+  env.moveTo({ href: DETAIL, index: 3 });
+  env.guard.noteLocation();
+  const quote = makeEntry();
+  env.guard.register(quote.entry);
+  const again = env.arrive({ href: `${ORIGIN}/bids`, index: 2 });
+  assert.equal(again.stopped, true, "守卫单例还在：放行标记已经用掉，这一次照常拦");
+  assert.deepEqual(env.calls, ["go(1)", "back", "go(1)"]);
+  assert.equal(quote.asks.length, 1, "重新问");
 });
 
 test("守卫在确认框开着、还没回到原位的时候被卸载：接着回到原位，不再问；之后的后退照常放行", () => {

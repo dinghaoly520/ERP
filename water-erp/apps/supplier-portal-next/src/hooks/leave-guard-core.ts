@@ -272,13 +272,16 @@ export function createLeaveGuard(deps: LeaveGuardDeps): LeaveGuard {
     else deps.history.go(ask.steps);
   }
 
-  function arrivedHome(): void {
+  function arrivedHome(here: Position): void {
     if (pending) {
       // 没有条目序号时，步数到这里才数得出来：这一趟净走了几步，用户就落在几步之外
       // （确认框开着的时候又按了一次，就按最近这一趟算）。连数都没得数的时候——找原位的过程
       // 停下之后用户自己回到了原位——按一步算
       pending.steps = search ? -search.net : (pending.steps ?? -1);
     }
+    // 原位换成此刻所在的这一条。按地址认出原位时这一条的序号可能不一样（确认框开着的时候，
+    // 人走到了与原位同址的另一条上）——之后弹回的要是这一条，不是人早就离开的那一条
+    current = here;
     away = false;
     stopSearch();
     returning = false;
@@ -384,7 +387,7 @@ export function createLeaveGuard(deps: LeaveGuardDeps): LeaveGuard {
       askLeave(pending);
     }
     if (atHome(here)) {
-      arrivedHome();
+      arrivedHome(here);
       return;
     }
     away = true;
