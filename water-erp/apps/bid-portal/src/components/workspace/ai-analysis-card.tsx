@@ -256,11 +256,12 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
             <span>{TASK_STATUS_LABEL[taskStatus ?? ''] ?? '分析中'}</span>
           )}
           </div>
-          {/* 报告没生成：写明分析结果不受影响；同时有失败家时，失败家占上面第一行，报告的原因放到这里 */}
+          {/* 报告没生成：下一行写明已完成的那些分析结果照常可用（有失败家时不能说成「各投标单位」——2026-12-03 用户提出）；
+              同时有失败家时，失败家占上面第一行，报告的原因放到这里 */}
           {reportFailureLine && (
             <div className="space-y-0.5">
               {anomaly.failedNames.length > 0 && reportFailureLine}
-              <div>各投标单位的分析结果不受影响</div>
+              <div>已完成的分析结果不受影响</div>
             </div>
           )}
           {showRetry && retryable.length > 0 && (
