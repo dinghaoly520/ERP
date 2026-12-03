@@ -185,10 +185,11 @@ test("多轮报价页：守卫照挂、确认框照渲染，「返回」仍然�
   assert.ok(/onClick=\{\(\) => router\.back\(\)\}> 返回 <\/SpButton>/.test(code), "「返回」的跳转方式变了（后退一步经 popstate 由守卫拦）");
 });
 
-test("开标解密卡片：守卫挂在 busy 上，文案是劝人留在本页等完的一句", () => {
+test("开标解密卡片：守卫挂在 busy 上，文案是劝人留在本页等完的一句（不带问句）", () => {
   const code = flat(decrypt);
+  // 2026-12-03 用户验收时定稿：只要劝人等待的这一句，句末不带「确定离开吗？」——按钮已经是「取消」「确认」
   assert.ok(
-    code.includes("useLeaveGuard(busy, '正在解密/上传标书，请在本页等待完成，不要离开。确定离开吗？')"),
+    code.includes("useLeaveGuard(busy, '正在解密/上传标书，请在本页等待完成，不要离开。')"),
     "解密卡的守卫调用或文案变了",
   );
   assert.equal(count(code, "{leaveGuardDialog}"), 1, "确认框要渲染且只渲染一处");
