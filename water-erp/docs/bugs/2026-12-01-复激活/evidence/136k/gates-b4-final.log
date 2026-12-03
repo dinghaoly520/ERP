@@ -1,7 +1,8 @@
-# 136k 第四批：最终点 0994bf918（变基到 209aec709 之后）上的全量闸
-# 各闸的原始输出依次拼接（去掉了终端颜色码）；都在隔离工作区里跑
+# 136k 第四批：最终点 80a9403c7 上的全量闸（各闸的原始输出依次拼接，去掉了终端颜色码；都在隔离工作区里跑）
+# 门户一侧的闸在最终点上跑。接口两项跑在 0994bf918 上——之后只多了一个改注释的提交和一个证据提交，
+# 接口与共享包的目录自 0994bf918 起没有改动（git diff --name-only 0994bf918..80a9403c7 -- water-erp/apps/api water-erp/packages 为空）。
 
-===== 两个用例文件  [136k4-final-two.log] =====
+===== 两个用例文件  [原始输出文件 136k4-tip-two.log] =====
 ℹ tests 48
 ℹ suites 0
 ℹ pass 48
@@ -12,7 +13,7 @@
 （共 0 行顶格的 ✖）
 （原始输出 56 行）
 
-===== 门户全量单测  [136k4-final-portal-full.log] =====
+===== 门户全量单测  [原始输出文件 136k4-tip-portal-full.log] =====
 ℹ tests 530
 ℹ suites 0
 ℹ pass 530
@@ -23,10 +24,10 @@
 （共 0 行顶格的 ✖）
 （原始输出 539 行）
 
-===== 门户类型检查 tsc --noEmit（没有输出就是通过）  [136k4-final-tsc.log] =====
-（原始输出 0 行）
+===== 门户类型检查 tsc --noEmit（没有输出就是通过）  [原始输出文件 136k4-tip-tsc.log] =====
+（没有输出）
 
-===== eslint（改动的两个文件）  [136k4-final-eslint.log] =====
+===== eslint（本批改动的四个文件）  [原始输出文件 136k4-tip-eslint.log] =====
 
 /home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/components/ca-bid-reupload-card.tsx
    12:52  warning  'UploadCloud' is defined but never used   @typescript-eslint/no-unused-vars
@@ -34,13 +35,14 @@
 
 ✖ 2 problems (0 errors, 2 warnings)
 
+（原始输出 7 行）
 
-===== 文案巡检 copy-lint.sh --ci  [136k4-final-copy-lint.log] =====
+===== 文案巡检 copy-lint.sh --ci  [原始输出文件 136k4-tip-copy-lint.log] =====
 （原始输出 2 行，下面是末 6 行）
 ── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
 ✓ 文案巡检通过
 
-===== 文案巡检自测 copy-lint.selftest.sh  [136k4-final-copy-lint-selftest.log] =====
+===== 文案巡检自测 copy-lint.selftest.sh  [原始输出文件 136k4-tip-copy-lint-selftest.log] =====
 （原始输出 52 行，下面是末 6 行）
   PASS 收紧后基线只剩搬走的那条
 == 豁免与排除 ==
@@ -49,7 +51,7 @@
 
 ✓ copy-lint 自测：42 项全过
 
-===== cgzxui 红牌检查 check-cgzxui-redcards.sh --ci  [136k4-final-redcards.log] =====
+===== cgzxui 红牌检查 check-cgzxui-redcards.sh --ci  [原始输出文件 136k4-tip-redcards.log] =====
 （原始输出 6 行，下面是末 6 行）
 cgzxui 红牌检查 2026-12-03 · 模式: --ci 硬性
 扫描：204 tsx · 18 css
@@ -58,7 +60,10 @@ cgzxui 红牌检查 2026-12-03 · 模式: --ci 硬性
 
 红牌 --ci：0 处硬性违规 → PASS
 
-===== 接口全量单测 jest  [136k4-final-api-full.log] =====
+===== 接口类型检查 tsc --noEmit（在 0994bf918 上；没有输出就是通过）  [原始输出文件 136k4-final-api-tsc.log] =====
+（没有输出）
+
+===== 接口全量单测 jest（在 0994bf918 上）  [原始输出文件 136k4-final-api-full.log] =====
 # 接口全量单测（136k 第四批最终点 0994bf918，变基到 209aec709 之后）
 start 2026-12-03 10:17:43
 [Nest] 2828100  - 2026/12/03 10:18:21   ERROR [SupplierPortalService] decrypt-upload MinIO putObject failed: bid-decrypted/project-1/bs-1/technical.plain
@@ -88,7 +93,5 @@ Time:        38.895 s, estimated 54 s
 Ran all test suites.
 jest exit=0
 end 2026-12-03 10:18:23
+（原始输出 29 行）
 
-
-===== 接口类型检查 tsc --noEmit（没有输出就是通过；接口代码本批没动）  [136k4-final-api-tsc.log] =====
-（原始输出 0 行；exit=0）
