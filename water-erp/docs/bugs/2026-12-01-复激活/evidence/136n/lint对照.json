@@ -1,0 +1,153 @@
+{
+ "public-portal": {
+  "skipped": "这个门户没有装 eslint（基点和现在都没有），不适用",
+  "files": [
+   "src/app/announcements/page.tsx",
+   "src/app/home-client.tsx",
+   "src/lib/refresh-button-wording.test.ts"
+  ]
+ },
+ "web": {
+  "files": 20,
+  "new_files": [
+   "src/lib/refresh-button-wording.test.ts"
+  ],
+  "head": {
+   "error": 0,
+   "warning": 141
+  },
+  "base": {
+   "error": 0,
+   "warning": 141
+  },
+  "same": [
+   "src/app/(main)/admin/compliance-rules/page.tsx",
+   "src/app/(main)/admin/health/page.tsx",
+   "src/app/(main)/company-info/page.tsx",
+   "src/app/(main)/expert/[id]/page.tsx",
+   "src/app/(main)/expert/ranking/page.tsx",
+   "src/app/(main)/expert/repository/page.tsx",
+   "src/app/(main)/expert/statistics/page.tsx",
+   "src/app/(main)/procurements/page.tsx",
+   "src/app/(main)/supplier/dashboard/page.tsx",
+   "src/app/(main)/supplier/repository/page.tsx",
+   "src/components/admin/health/operation-log-tab.tsx",
+   "src/components/contracts/contract-stage-modal.tsx",
+   "src/components/expert/expert-evaluation-dialog.tsx",
+   "src/components/home/dashboard-home.tsx",
+   "src/components/profile/personal-center-page.tsx",
+   "src/components/progress/progress-content.tsx",
+   "src/components/projects/bid-confirm-panel.tsx",
+   "src/components/projects/bid-confirm/handover-preview.tsx",
+   "src/components/supplier/participation-tab.tsx"
+  ],
+  "worse": [],
+  "better": [],
+  "new_file_problems": {
+   "src/lib/refresh-button-wording.test.ts": {
+    "error": 0,
+    "warning": 0
+   }
+  },
+  "errors_detail": {}
+ },
+ "expert-portal": {
+  "files": 9,
+  "new_files": [
+   "src/lib/__tests__/refresh-button-wording.test.ts"
+  ],
+  "head": {
+   "error": 1,
+   "warning": 95
+  },
+  "base": {
+   "error": 1,
+   "warning": 95
+  },
+  "same": [
+   "src/app/(app)/evaluate/[id]/page.tsx",
+   "src/app/(tablet)/layout.tsx",
+   "src/app/(tablet)/tablet/evaluate/[id]/page.tsx",
+   "src/app/invitation/[projectId]/page.tsx",
+   "src/components/app-shell.tsx",
+   "src/components/error-boundary.tsx",
+   "src/components/evaluate/assist/assist-panel.tsx",
+   "src/components/evaluate/assist/cross-bidder-layer.tsx"
+  ],
+  "worse": [],
+  "better": [],
+  "new_file_problems": {
+   "src/lib/__tests__/refresh-button-wording.test.ts": {
+    "error": 0,
+    "warning": 0
+   }
+  },
+  "errors_detail": {
+   "src/app/(app)/evaluate/[id]/page.tsx": [
+    "@next/next/no-html-link-for-pages：Do not use an `<a>` element to navigate to `/`. Use `<Link />` from `next/link` instead. See: https://nextjs.org/docs/messages/no-html-link-for-pages"
+   ]
+  }
+ },
+ "bid-portal": {
+  "files": 11,
+  "new_files": [
+   "src/lib/__tests__/refresh-button-wording.test.ts"
+  ],
+  "head": {
+   "error": 0,
+   "warning": 31
+  },
+  "base": {
+   "error": 0,
+   "warning": 31
+  },
+  "same": [
+   "src/app/(dashboard)/bid/archive/error.tsx",
+   "src/app/(dashboard)/bid/archive/page.tsx",
+   "src/app/(dashboard)/bid/error.tsx",
+   "src/app/(dashboard)/bid/page.tsx",
+   "src/components/error-boundary.tsx",
+   "src/components/workspace/clarifications-block.tsx",
+   "src/components/workspace/evaluation-view.tsx",
+   "src/components/workspace/signing-tab.tsx",
+   "src/lib/__tests__/boundary-error.test.ts",
+   "src/lib/boundary-error.ts"
+  ],
+  "worse": [],
+  "better": [],
+  "new_file_problems": {
+   "src/lib/__tests__/refresh-button-wording.test.ts": {
+    "error": 0,
+    "warning": 0
+   }
+  },
+  "errors_detail": {}
+ },
+ "mobile-portal": {
+  "files": 3,
+  "new_files": [
+   "src/lib/__tests__/refresh-button-wording.test.ts"
+  ],
+  "head": {
+   "error": 0,
+   "warning": 3
+  },
+  "base": {
+   "error": 0,
+   "warning": 3
+  },
+  "same": [
+   "src/app/(main)/chat/page.tsx",
+   "src/components/m/error-banner.tsx"
+  ],
+  "worse": [],
+  "better": [],
+  "new_file_problems": {
+   "src/lib/__tests__/refresh-button-wording.test.ts": {
+    "error": 0,
+    "warning": 0
+   }
+  },
+  "errors_detail": {}
+ }
+}
