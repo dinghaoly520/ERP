@@ -209,6 +209,8 @@ test('开标大厅的补传入口遇到「平台暂时收不了」「信息取�
   assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, platform.body!.replace('即可投递', '即可补传'));
   const loadFailed = SUBMIT_BLOCK_COPY['load-failed'];
   assert.equal(REUPLOAD_LOAD_FAILED_COPY.title, loadFailed.title.replace('投递', '补传'));
+  // 字面也锁住：上面那条按「同一个换词办法」比，提交页那句换了词、大厅这句跟着悄悄走样时它照样成立
+  assert.equal(REUPLOAD_LOAD_FAILED_COPY.title, '无法获取补传所需的信息，请刷新重试');
   assert.equal(REUPLOAD_LOAD_FAILED_COPY.body, loadFailed.body, '提交页这一句只有标题，这里也一样');
   for (const block of [REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY]) {
     assert.ok(!block.goToUkey, '这两种情形用不着去证书页');

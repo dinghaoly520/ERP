@@ -97,15 +97,22 @@ test('补传卡：证书过没过期走提交页同一个判定，时间取服�
   assert.ok(code.includes("judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() })"), '与提交页同一次判定，同样把服务器时间传进去（写法锁定）');
   assert.equal(count(code, 'judgeSubmitReadiness('), 1, '只有这一处判定');
   // 要把原因说出来的情形（证书已过期、平台暂时收不了、信息取不到）由文案模块定：取到提示就进置灰态、到此为止，不往下走
-  const branch = code.match(/const block = reuploadBlockFor\(readiness\);\s*if \(block\) \{([\s\S]*?)\n\s*\}/);
+  const branch = code.match(/const reason = reuploadBlockFor\(readiness\);\s*if \(reason\) \{([\s\S]*?)\n\s*\}/);
   assert.ok(branch, '判定之后先取提示，有提示才走置灰这一支');
-  assert.match(branch[1], /setBlock\(block\)/, '原因就是取到的那一条');
+  assert.match(branch[1], /setBlock\(reason\)/, '原因就是取到的那一条');
   assert.match(branch[1], /setStage\('blocked'\)/, '进入置灰态');
   assert.match(branch[1], /return;/, '到此为止');
   assert.doesNotMatch(branch[1], /setStage\('ready'\)/, '不进入可补传的状态');
   // 哪种情形置灰，组件不另判一遍：文案模块说有提示就置灰（另判一遍容易漏掉新加的情形）
   assert.doesNotMatch(code, /readiness\.kind === ['"]/, '组件里不再按情形逐个判');
   assert.ok(code.includes("if (readiness.kind !== 'ready') return;"), '其余情形（没绑、取不到身份）照旧不出这个入口');
+  // 先取提示、再放行其余情形。顺序反了的话，不能补传的情形在取提示之前就被放走，三种说明条全部消失——
+  // 而上面两条断言只查「这两句都在」，照样成立（评审用这个改法证实过）
+  // （找不到的那一句位置是 -1，直接比大小会空过——先确认两句都在）
+  const takeReasonAt = code.indexOf('const reason = reuploadBlockFor(readiness);');
+  const letOthersGoAt = code.indexOf("if (readiness.kind !== 'ready') return;");
+  assert.ok(takeReasonAt >= 0 && letOthersGoAt >= 0, '取提示、放行其余情形，两句都在');
+  assert.ok(takeReasonAt < letOthersGoAt, '先取提示，再放行其余情形');
   assert.equal(count(code, 'reuploadBlockFor('), 1, '原因取自文案模块，只在这一处');
   assert.equal(count(code, 'Date.now('), 0, '不读本机时间');
   assert.equal(count(code, 'notAfter'), 0, '不自己读失效时间');
@@ -118,9 +125,12 @@ test('补传卡：证书过没过期走提交页同一个判定，时间取服�
   // 身份、平台加密证书这两样读不到，不让整段作废：证书过没过期排在它们前面（与提交页同一个顺序），
   // 过期了仍要出「置灰＋原因」——这是供应商自己能解决的事，先让他看到
   assert.equal(count(code, 'supplierApi.getStatus().catch('), 1, '身份读取失败不作废整段');
-  // 平台加密证书读不到，不弹接口原话（「管理方加密证书未初始化」）——原因由说明条说，与提交页同一个做法
-  assert.equal(count(code, 'supplierApi.getAdminCert({ silent: true }).catch('), 1, '平台加密证书读取失败不作废整段，也不弹接口原话');
+  // 平台没有在用的加密证书（接口回 409）是预期内的答复：不弹接口原话「管理方加密证书未初始化」，原因由说明条说。
+  // 只对这一个状态码静默——断网、服务异常照常提示：大厅只给三种情形配了说明条，整段静默会让
+  // 「没绑证书／取不到身份，同时这一次读取又失败」的人一点反馈都没有
+  assert.equal(count(code, 'supplierApi.getAdminCert({ silentStatuses: [409] }).catch('), 1, '只对 409 静默；读取失败不作废整段');
   assert.equal(count(code, 'getAdminCert('), 1, '只读这一次');
+  assert.ok(!code.includes('getAdminCert({ silent: true }'), '不全静默——提交页五种情形都配了说明条才那样做');
   assert.ok(
     code.includes("if (stage === 'blocked') return block ? <CaBidReuploadBlocked block={block} /> : null;"),
     '置灰态渲染的是「置灰＋原因」那一块，不是什么都不出（写法锁定）',

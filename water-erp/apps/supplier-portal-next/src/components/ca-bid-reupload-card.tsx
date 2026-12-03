@@ -67,8 +67,10 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
           // 身份、平台加密证书这两样读不到，不让整段作废：证书过没过期排在它们前面（与提交页同一个顺序），
           // 过期了先把「证书已过期」说出来；没过期才轮到它们
           supplierApi.getStatus().catch((e: unknown) => e),
-          // 平台加密证书读不到不弹接口原话：原因由下面的说明条说（与提交页同一个做法）
-          supplierApi.getAdminCert({ silent: true }).catch((e: unknown) => e),
+          // 平台没有在用的加密证书（接口回 409）是预期内的答复：不弹接口原话，原因由下面的说明条说。
+          // 只对这一个状态码静默——断网、服务异常照常提示：这里只给三种情形配了说明条，整段静默会让
+          // 「没绑证书／取不到身份，同时这一次读取又失败」的人一点反馈都没有（提交页五种情形都有说明条，才整段静默）
+          supplierApi.getAdminCert({ silentStatuses: [409] }).catch((e: unknown) => e),
           // 判证书过没过期要用服务器时间：先同步一次（同步失败不抛，退回本机时间）
           syncServerClock(),
         ]);
@@ -76,10 +78,11 @@ export function CaBidReuploadCard({ projectId, onReuploaded }: {
         // 与提交页同一个判定（绑定 → 证书有没有过期 → 供应商身份 → 平台加密证书）
         const readiness = judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() });
         // 要把原因说出来的情形（证书已过期、平台暂时收不了、补传要用的信息取不到）由文案模块定：
-        // 按钮置灰、把原因先说出来，到此为止——弹窗整个不渲染
-        const block = reuploadBlockFor(readiness);
-        if (block) {
-          setBlock(block);
+        // 按钮置灰、把原因先说出来，到此为止——弹窗整个不渲染。
+        // 必须排在下一行「放行其余情形」之前：反了的话，不能补传的情形在取提示之前就被放走
+        const reason = reuploadBlockFor(readiness);
+        if (reason) {
+          setBlock(reason);
           setStage('blocked');
           return;
         }
