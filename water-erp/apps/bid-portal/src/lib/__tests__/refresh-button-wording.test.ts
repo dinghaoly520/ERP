@@ -47,6 +47,59 @@ function sourceFiles(dir = SRC, out: Record<string, string> = {}): Record<string
   return out;
 }
 
+test('去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变', () => {
+  // 与供应商门户 strip-comments.test.ts 的头两条是同一份样本（那边抽成共用的文件以后，这边各门户自带一份去注释，样本也跟着带一份）
+  const out = stripComments([
+    '// 转发 /api/* 到后端',
+    "const a = '重试';",
+    '/* 一段说明',
+    '  还有一行 */',
+    'const b = 2;',
+    '<input accept="image/*" hidden />',
+    'const c = 3;',
+    '// 以前什么都放行，见 /* 旧说明',
+    'const e = 5;',
+    '/* 真注释 */ const f = 6;',
+    '{/* 一段 JSX 注释 */}<button>刷新</button>',
+    'const d = 4; // 行尾注释留着',
+  ].join('\n'));
+  const lines = out.split('\n');
+  assert.equal(lines.length, 12, '行数不变（报出来的行号才对得上）');
+  assert.equal(lines[0].trim(), '', '整行的双斜杠注释去掉了');
+  assert.equal(lines[1], "const a = '重试';", '注释里出现的斜杠星号没有把后面的代码一起抹掉');
+  assert.equal(`${lines[2]}${lines[3]}`.trim(), '', '真正的块注释去掉了');
+  assert.equal(lines[4], 'const b = 2;', '块注释后面的代码还在');
+  assert.equal(lines[5], '<input accept="image/*" hidden />', '字符串里的斜杠星号还在，它后面的代码也还在');
+  assert.equal(lines[6], 'const c = 3;');
+  assert.equal(lines[7].trim(), '', '整行的双斜杠注释先去掉，哪怕里面写着一个像块注释开头的斜杠星号');
+  assert.equal(lines[8], 'const e = 5;', '上一行注释里的斜杠星号没有张开成一块、把这一行吃掉');
+  assert.equal(lines[9], ' const f = 6;', '真正的块注释去掉了（只留换行，不补空格），同一行后面的代码还在');
+  assert.equal(lines[10], '<button>刷新</button>', 'JSX 注释连花括号一起去掉');
+  assert.equal(lines[11], 'const d = 4; // 行尾注释留着', '行尾注释不去（宁可多报一处）');
+});
+
+test('去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来', () => {
+  // 两处通配后面故意再放一段真块注释：通配要是被当成了注释的开头，会一直吃到那段真注释的结尾，中间的代码全没了
+  const out = stripComments([
+    '\t// 用制表符缩进的整行注释',
+    'const g = "**/*.tsx";',
+    'const h = "v2/*.json";',
+    '{/* 第一处 */}<a>1</a>',
+    '{/* 第二处 */}<a>2</a>',
+    '/* 真注释 */ const y = 8;',
+    'const z = 9;',
+  ].join('\n'));
+  assert.deepEqual(out.split('\n'), [
+    '',
+    'const g = "**/*.tsx";',
+    'const h = "v2/*.json";',
+    '<a>1</a>',
+    '<a>2</a>',
+    ' const y = 8;',
+    'const z = 9;',
+  ]);
+});
+
 test('不再有「重新加载」这个叫法：源码（块注释与整行注释不算）里一处都没有', () => {
   const leftovers = Object.entries(sourceFiles())
     .flatMap(([file, src]) => src.split('\n')
@@ -154,6 +207,9 @@ test('取按钮属性与文字的那个函数：下面几种写法都取得对�
     ['找不到闭合标签的那一个跳过，接着往下找', '<button onClick={retry}>\n<button title="x" />', one(2, 2, 'title="x"', '')],
     ['名字相近的标签不算（<buttons>、<buttonX>，自闭合的和成对的）', '<buttons onClick={retry} />\n<buttonX>重试</buttonX>', []],
     ['属性里的字符串以斜杠结尾，不是自闭合', '<button title="a/">重试</button>', one(1, 1, 'title="a/"', '重试')],
+    // 按钮文字里写着「<button」这几个字（在字面里）：它不是又一个按钮，配完这一个以后从闭合标签往后接着找
+    ['文字的字面里写着 <button，不当成又一个按钮', '<button onClick={a}>{"<button>重试"}</button>\n<button onClick={b}>刷新</button>',
+      [...one(1, 1, 'onClick={a}', '', ['<button>重试']), ...one(2, 2, 'onClick={b}', '刷新')]],
   ];
   for (const [what, src, expected] of cases) {
     assert.deepEqual(tidy(buttonParts(src)), expected, what);
