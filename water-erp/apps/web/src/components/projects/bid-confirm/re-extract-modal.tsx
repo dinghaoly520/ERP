@@ -45,6 +45,7 @@ type Phase = 'config' | 'result' | 'status';
 export function ReExtractModal({
   open,
   onClose,
+  onReset,
   project,
   target,
   excludedUserIds,
@@ -52,9 +53,11 @@ export function ReExtractModal({
 }: {
   open: boolean;
   onClose: () => void;
+  /** 清会话并隐藏（完成补抽，或无在途候选时取消）——关闭仅隐藏、再开恢复（onClose） */
+  onReset: () => void;
   project: ProjectInfo;
   target: Target | null;
-  /** 本项目全部已占用人员（正选+候补+已婉拒历史行）——补抽池排除，防重复抽取 */
+  /** 本项目全部已占用人员（正选+候补+已已婉拒历史行）——补抽池排除，防重复抽取 */
   excludedUserIds: string[];
   /** 任一轮确认成功后回调（面板刷新 workspace/PMI 同步） */
   onSuccess: () => void;
@@ -78,6 +81,9 @@ export function ReExtractModal({
   const [declineReason, setDeclineReason] = useState(''); // 代回应理由（确认/婉拒共用，必填 ≥5 字）
   // 本席位累计排除（含已婉拒的历轮候选）；弹窗会话内只增
   const excludedRef = useRef<Set<string>>(new Set());
+  // 历轮候选（2026-12-03 用户口径：第 2 轮起显示原专家与历轮抽出者，代为婉拒的写明理由）
+  const [prevRounds, setPrevRounds] = useState<Array<{ userId: string; name: string; roundNo: number }>>([]);
+  const [invExperts, setInvExperts] = useState<Array<{ userId: string; invitationStatus: string; invitationReason?: string | null; invitationTrail?: { toStatus?: string | null; reason?: string | null }[] }>>([]);
   const targetMarkedRef = useRef(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -85,12 +91,16 @@ export function ReExtractModal({
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
   }, []);
 
-  // 弹窗开启边沿：重置会话态 + 拉选项与通知关键词预填
+  // 弹窗开启边沿（2026-12-03 用户口径：同一专家再点补抽=恢复会话，换目标才复原）：
+  // 换目标整会话重置；同目标再开不重置（轮次/历轮/待回复态原样恢复），仅按最新 workspace
+  // 重建排除集（历轮候选已落库婉拒行，天然在列）
   const prevOpenRef = useRef(false);
+  const lastTargetRef = useRef<string>('');
   useEffect(() => {
-    if (open && !prevOpenRef.current) {
+    if (open && !prevOpenRef.current && target && target.userId !== lastTargetRef.current) {
+      lastTargetRef.current = target.userId;
       setPhase('config'); setRound(1); setCandidate(null); setCandidateStatus(null);
-      setError(''); setDeclineReason(''); setCompanyIds([]); setSpecialtiesSel([]);
+      setError(''); setDeclineReason(''); setCompanyIds([]); setSpecialtiesSel([]); setPrevRounds([]); setInvExperts([]);
       excludedRef.current = new Set(excludedUserIds);
       targetMarkedRef.current = false;
       stopPoll();
@@ -121,9 +131,12 @@ export function ReExtractModal({
         } catch { /* 选项加载失败在抽取时报错 */ }
       })();
     }
+    if (open && !prevOpenRef.current && target && target.userId === lastTargetRef.current) {
+      excludedRef.current = new Set(excludedUserIds);
+    }
     if (!open) stopPoll();
     prevOpenRef.current = open;
-  }, [open, excludedUserIds, stopPoll]);
+  }, [open, excludedUserIds, stopPoll, target]);
 
   useEffect(() => () => stopPoll(), [stopPoll]);
 
@@ -133,6 +146,7 @@ export function ReExtractModal({
     const poll = async () => {
       try {
         const data = await getProjectInvitations(project.id);
+        setInvExperts(data.experts ?? []);
         const row = (data.experts ?? []).find(e => e.userId === candidate.userId);
         if (row) setCandidateStatus(row.invitationStatus as 'pending' | 'confirmed' | 'declined');
       } catch { /* 轮询失败静默，下次再试 */ }
@@ -258,14 +272,17 @@ export function ReExtractModal({
 
   /** 继续补抽：下一轮（排除当前候选） */
   const handleNextRound = () => {
-    if (candidate) excludedRef.current.add(candidate.userId);
+    if (candidate) {
+      excludedRef.current.add(candidate.userId);
+      setPrevRounds(prev => [...prev, { userId: candidate.userId, name: candidate.name, roundNo: round }]);
+    }
     setCandidate(null); setCandidateStatus(null); setDeclineReason('');
     setRound(r => r + 1); setPhase('config'); setError('');
   };
 
   const handleFinish = () => {
     onSuccess();
-    onClose();
+    onReset();
   };
 
   useCompanyPaletteReady(); // 公司色标：注册序专属色就绪后重渲染（哈希兜底 → 专属色）
@@ -275,7 +292,7 @@ export function ReExtractModal({
   return (
     <Modal
       open={open}
-      onClose={() => { if (!busy && !extracting) onClose(); }}
+      onClose={() => { if (!busy && !extracting) { (phase === 'status' || prevRounds.length > 0) ? onClose() : onReset(); } }}
       closeOnBackdrop={!busy && !extracting}
       closeOnEsc={!busy && !extracting}
       size="md"
@@ -283,8 +300,30 @@ export function ReExtractModal({
       description={`替换无法到场的 ${target.name} · 短信通知后由专家确认，婉拒可继续补抽`}
       footer={
         <>
-          <button onClick={onClose} disabled={busy || extracting} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">取消</button>
-          {phase === 'config' && (
+          <button onClick={() => { (phase === 'status' || prevRounds.length > 0) ? onClose() : onReset(); }} disabled={busy || extracting} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">{phase === 'status' || prevRounds.length > 0 ? '暂关（可恢复）' : '取消'}</button>
+          {/* 历轮候选（2026-12-03 用户口径）：第 2 轮起显示原专家与历轮抽出者；婉拒理由取邀请留痕 */}
+        {prevRounds.length > 0 && (
+          <div className="space-y-1.5">
+            {prevRounds.map(r => {
+              const row = invExperts.find(e => e.userId === r.userId);
+              const trailReason = (row?.invitationTrail ?? []).filter(t => t.toStatus === 'declined').pop()?.reason;
+              const reason = row?.invitationReason?.trim() || trailReason?.trim() || '';
+              return (
+                <div key={r.userId} className="flex items-center gap-3 rounded-[12px] px-4 py-2.5"
+                  style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}>
+                  <span className="shrink-0 text-[11px] font-bold text-[var(--muted-foreground)]">第 {r.roundNo} 轮</span>
+                  <span className="shrink-0 text-sm font-bold text-[var(--foreground)]">{r.name}</span>
+                  <StatusBadge tone="red">已婉拒</StatusBadge>
+                  {reason && (
+                    <span className="ml-auto min-w-0 flex-1 truncate text-right text-[11px] text-[var(--muted-foreground)]" title={reason}>理由：{reason}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {phase === 'config' && (
             <button onClick={() => void handleExtract()} disabled={extracting} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
               {extracting ? <Loader2 size={14} className="animate-spin" /> : <SearchCheck size={14} />}
               {extracting ? '抽取中…' : '抽取专家'}

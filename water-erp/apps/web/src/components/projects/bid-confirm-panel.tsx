@@ -982,11 +982,13 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                 )}
               </SectionCard>
 
-              {/* 补抽弹窗（2026-12-03）：开标后专家无法前往——按席位就地补抽；成功后刷新 workspace 并同步 PMI */}
-              {reExtractOpen && workspace && reExtractTarget && (
+              {/* 补抽弹窗（2026-12-03）：常挂载——关闭仅隐藏，同一专家再点补抽恢复会话（轮次/历轮/待回复态），
+                  换目标或完成后才重置（用户口径：回到关闭时的状态而不是复原） */}
+              {workspace && reExtractTarget && (
                 <ReExtractModal
                   open={reExtractOpen}
-                  onClose={() => { setReExtractOpen(false); setReExtractTarget(null); }}
+                  onClose={() => setReExtractOpen(false)}
+                  onReset={() => { setReExtractOpen(false); setReExtractTarget(null); }}
                   project={{
                     id: workspace.project.id,
                     name: workspace.project.name,
