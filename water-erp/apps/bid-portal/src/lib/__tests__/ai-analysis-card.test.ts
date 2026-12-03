@@ -23,8 +23,72 @@ test("接口类型：进度聚合的异常段带 reportFailed 与 reportFailureR
   assert.match(api, /reportFailureReason\?: string \| null;/);
 });
 
-test("报告没生成算异常：给「重新分析」入口", () => {
-  assert.match(lineOf(card, "const showRerun = "), /anomaly\.reportFailed/);
+// 出哪些按钮（报告单独没生成 → 红字「重新生成报告」+ 蓝字「重新分析」；混合情形照旧）的规则在
+// ai-card-actions.test.ts 里逐种情形守；这里只守接线：卡片的开关确实取自那份纯函数、按钮确实接到接口。
+test("出哪些按钮只有一处规则：卡片的开关取自纯函数 aiCardActions，自己不再判", () => {
+  const line = lineOf(card, "= aiCardActions(");
+  for (const flag of ["retryable", "showRetry", "showRerun", "showQuietRerun", "showRegenerateReport"]) {
+    assert.ok(line.includes(flag), `应从纯函数取 ${flag}`);
+  }
+  assert.doesNotMatch(card, /const (showRetry|showRerun|showQuietRerun|showRegenerateReport) = /);
+  // 传给它的几样都来自进度快照（漏传一样，规则再对也判错）
+  const call = card.slice(card.indexOf("aiCardActions("), card.indexOf("Date.now(),", card.indexOf("aiCardActions(")));
+  for (const arg of ["stage,", "taskStatus: progress?.taskStatus,", "bidders: progress?.bidders", "anomaly: progress?.anomaly", "zeroStalled,"]) {
+    assert.ok(call.includes(arg), `应传入 ${arg}`);
+  }
+});
+
+test("卡住阈值与进行中状态集合只有纯函数模块一份（卡片从那里取，不另写一份）", () => {
+  assert.match(lineOf(card, "from '@/lib/ai-card-actions'"), /STUCK_MS/);
+  assert.doesNotMatch(card, /const STUCK_MS = /);
+  assert.doesNotMatch(card, /const IN_PROGRESS_TASK_STATUSES/);
+});
+
+test("接口封装：重新生成报告 = POST /bid/projects/:id/regenerate-ai-report", () => {
+  const start = api.indexOf("export function regenerateAiReport(projectId: string)");
+  assert.ok(start >= 0, "应有 regenerateAiReport(projectId) 封装");
+  const body = api.slice(start, api.indexOf("\n}", start));
+  assert.match(body, /api\.post<[^\n]*`\/bid\/projects\/\$\{projectId\}\/regenerate-ai-report`/);
+});
+
+test("按钮：受 showRegenerateReport 控制、点它调 doRegenerateReport、忙时置灰转圈、沿用卡内紧凑按钮类；不写内联样式", () => {
+  // 右侧按钮容器的开关里有它——漏掉的话，下面那块写得再对也渲染不出来
+  assert.equal(
+    lineOf(card, "showQuietRerun) && (").trim(),
+    "{(showRetry || showRerun || showRegenerateReport || showQuietRerun) && (",
+  );
+  const gate = card.indexOf("{showRegenerateReport && (");
+  assert.ok(gate >= 0, "应有 showRegenerateReport 控制的按钮块");
+  assert.equal(lineOf(card, "{showRegenerateReport && (").trim(), "{showRegenerateReport && (");
+  const open = card.indexOf("<button", gate);
+  const close = card.indexOf("</button>", open);
+  assert.ok(open > gate && close > open, "按钮应紧跟在开关之后");
+  // 与红字「重新分析」平级：不嵌在它那一块里（只有报告没生成时红字不出，嵌进去就跟着不出）
+  assert.ok(card.indexOf("{showRerun && (") > close, "「重新生成报告」应排在红字「重新分析」那一块之前、互不嵌套");
+  assert.equal((card.match(/onClick=\{doRegenerateReport\}/g) ?? []).length, 1);
+  const button = card.slice(open, close);
+  assert.match(button, /onClick=\{doRegenerateReport\}/);
+  assert.match(button, /disabled=\{busy !== null\}/);
+  assert.match(button, /重新生成报告/);
+  assert.match(button, /className="neu-btn-xs /);
+  assert.match(button, /busy === 'regenerate' \? <Loader/);
+  assert.doesNotMatch(button, /style=/);
+});
+
+test("点「重新生成报告」：等报告写完，成功提示、重拉进度并恢复轮询；失败只提示接口给的中文说明；不出二次确认（不动分析结果）", () => {
+  const start = card.indexOf("const doRegenerateReport = async () => {");
+  assert.ok(start >= 0, "应有 doRegenerateReport");
+  const body = card.slice(start, card.indexOf("\n  };", start));
+  assert.match(body, /setBusy\('regenerate'\)/);
+  assert.match(body, /await regenerateAiReport\(projectId\)/);
+  assert.match(body, /toast\.success\('分析报告已重新生成'\)/);
+  assert.match(body, /await load\(\)/);
+  assert.match(body, /setPollEpoch/);
+  assert.match(body, /toast\.error\(userFacingMessage\(e, '重新生成失败'\)\)/);
+  assert.match(body, /finally \{\s*setBusy\(null\);/);
+  assert.doesNotMatch(body, /setRerunConfirm/);
+  // 二次确认弹窗只有红字与蓝字两个「重新分析」入口会打开
+  assert.equal((card.match(/setRerunConfirm\(true\)/g) ?? []).length, 2);
 });
 
 test("状态文案：没有失败家、没有卡住家时，报告的原因顶替默认那一行「分析完成（部分失败）」", () => {

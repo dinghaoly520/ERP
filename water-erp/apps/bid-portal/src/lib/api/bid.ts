@@ -327,7 +327,7 @@ export interface AiAnalysisProgress {
     /** 失败原因（给人看的中文）：任务级只在任务失败时有值；供应商级取失败家的原因，去重保序。旧版接口不返回 */
     taskFailureReason?: string | null;
     failedReasons?: string[];
-    /** 收尾时报告没生成（2026-12-02）：任务已结束、报告那一步出错；原因是任务行留下的中文说明，各投标单位的分析结果不受影响。旧版接口不返回 */
+    /** 收尾时报告没生成（2026-12-02）：任务已结束、报告那一步出错；原因是任务行留下的中文说明，已完成的分析结果不受影响。旧版接口不返回 */
     reportFailed?: boolean;
     reportFailureReason?: string | null;
   };
@@ -335,6 +335,14 @@ export interface AiAnalysisProgress {
 
 export function getAiAnalysisProgress(projectId: string) {
   return api.get<AiAnalysisProgress>(`/bid/projects/${projectId}/ai-analysis-progress`);
+}
+
+/**
+ * 重新生成报告（2026-12-03）：只用已入库的分析结果重拼报告，不调模型、不动分析结果，专家开始打分后也能用。
+ * 分析尚未结束、报告已生成、已完成的供应商不足 2 家时接口拒绝（提示里写明原因）。
+ */
+export function regenerateAiReport(projectId: string) {
+  return api.post<{ taskId: string; docxFileId: string }>(`/bid/projects/${projectId}/regenerate-ai-report`, {});
 }
 
 export function retryAiBidders(projectId: string, bidderResultIds?: string[]) {
