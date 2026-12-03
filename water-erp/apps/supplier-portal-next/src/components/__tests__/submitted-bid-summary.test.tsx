@@ -184,12 +184,12 @@ const RETRY_END = 'const isApproved = profile?.status === "APPROVED";';
 const sharedLoadStart = submitSrc.indexOf(SHARED_LOAD_HEAD);
 const initialLoadStart = submitSrc.indexOf(INITIAL_LOAD_HEAD);
 const retryStart = submitSrc.indexOf(RETRY_HEAD);
-/** 读项目之后的那一段加载（初始加载与「重新加载」共用）：整个函数——函数体缩进至少 4 格，
+/** 读项目之后的那一段加载（初始加载与「刷新」共用）：整个函数——函数体缩进至少 4 格，
  *  所以从函数头起第一处顶格两格的 `};` 就是函数结尾 */
 const SHARED_LOAD_TAIL = '\n  };\n';
 const sharedLoadEnd = sharedLoadStart > 0 ? submitSrc.indexOf(SHARED_LOAD_TAIL, sharedLoadStart) + SHARED_LOAD_TAIL.length : -1;
 const sharedLoad = sharedLoadStart > 0 && sharedLoadEnd > sharedLoadStart ? submitSrc.slice(sharedLoadStart, sharedLoadEnd) : '';
-/** 两条路径各自的代码：从各自的函数头到「重新加载」结束 */
+/** 两条路径各自的代码：从各自的函数头到「刷新」结束 */
 const initialLoad = initialLoadStart > 0 && retryStart > initialLoadStart ? submitSrc.slice(initialLoadStart, retryStart) : '';
 const retryLoad = retryStart > 0 ? submitSrc.slice(retryStart, submitSrc.indexOf(RETRY_END, retryStart)) : '';
 const INITIAL_CALL = 'await loadSubmissionWithGates(p, () => cancelled);';
@@ -244,7 +244,7 @@ test('页面接线：已提交后不再显示与投递相关的三条提示，�
     assert.ok(submitSrc.includes(guard), `提示的渲染条件：${guard}`);
   }
   // 本地草稿恢复提示与 U 盾环境查询都在共用段里、都以「未提交」为条件——两条加载路径一致
-  // （此前只有初始加载有恢复提示，「重新加载」没有：浏览器里更新的本地草稿既不恢复也不提示，一输入就被覆盖）
+  // （此前只有初始加载有恢复提示，「刷新」没有：浏览器里更新的本地草稿既不恢复也不提示，一输入就被覆盖）
   const notSubmitted = sharedLoad.indexOf('if (subLocal?.status !== "submitted") {');
   const recovery = sharedLoad.indexOf('setShowRecovery(true);');
   const scca = sharedLoad.indexOf('await loadSccaContext();');
@@ -260,11 +260,11 @@ test('页面接线：已提交后不再显示与投递相关的三条提示，�
   }
 });
 
-test('页面接线：「重新加载」与初始加载走同一段加载，该拦的拦下', () => {
+test('页面接线：「刷新」与初始加载走同一段加载，该拦的拦下', () => {
   assert.ok(initialLoad && retryLoad && sharedLoad, '共用的加载段与两条路径的代码都在');
   assert.ok(initialLoad.includes(INITIAL_CALL), '初始加载走共用段');
-  // 此前「重新加载」另写了一份加载，漏了阶段闸和意向闸：第一次读取失败后点它，已开标或没确认意向的项目照样进得来
-  assert.ok(retryLoad.includes(RETRY_CALL), '「重新加载」也走共用段');
+  // 此前「刷新」另写了一份加载，漏了阶段闸和意向闸：第一次读取失败后点它，已开标或没确认意向的项目照样进得来
+  assert.ok(retryLoad.includes(RETRY_CALL), '「刷新」也走共用段');
   // 阶段闸提示与读投递记录全页只有一处，免得哪条路径又另抄一份走样
   for (const once of ['toast.warning("该项目当前不在投标阶段")', 'supplierApi.getBidSubmission(projectId)']) {
     assert.equal(submitSrc.split(once).length - 1, 1, `只有一处：${once}`);
@@ -275,23 +275,23 @@ test('页面接线：「重新加载」与初始加载走同一段加载，该�
   assert.equal(loadCode.split(intentToast).length - 1, 1, '加载代码里意向闸提示只有一处');
   assert.equal(submitSrc.split(intentToast).length - 1, 2, '全页只有意向闸与提交时的后端拒绝提示两处');
   // 共用段是两条路径 try 块里的最后一步：被闸拦下（已提示并弹回详情页）之后，调用方没有别的步骤可走
-  for (const [name, code, call] of [['初始加载', initialLoad, INITIAL_CALL], ['「重新加载」', retryLoad, RETRY_CALL]] as const) {
+  for (const [name, code, call] of [['初始加载', initialLoad, INITIAL_CALL], ['「刷新」', retryLoad, RETRY_CALL]] as const) {
     const at = code.indexOf(call);
     const after = code.slice(at + call.length, code.indexOf('} catch {', at));
     assert.ok(at > 0 && after.trim() === '', `${name}：共用段之后没有别的步骤`);
   }
-  // 「重新加载」里没有「标记已保存」：它拦不住自动保存落盘（钩子在回填提交之后才判改动，先标记也会被重新判成未保存），
+  // 「刷新」里没有「标记已保存」：它拦不住自动保存落盘（钩子在回填提交之后才判改动，先标记也会被重新判成未保存），
   // 靠的是加载期间停用自动保存（下一条用例）
-  assert.equal(retryLoad.split('draft.markClean();').length - 1, 0, '「重新加载」里没有「标记已保存」');
+  assert.equal(retryLoad.split('draft.markClean();').length - 1, 0, '「刷新」里没有「标记已保存」');
 });
 
-test('页面接线：「重新加载」加载期间停用自动保存、结束后恢复——回填的草稿文字记作基线，不存成本地草稿', () => {
-  // 自动保存以「启用时的内容」为基线（判定见 use-auto-save 的用例）。「重新加载」进来时它早已启用，
+test('页面接线：「刷新」加载期间停用自动保存、结束后恢复——回填的草稿文字记作基线，不存成本地草稿', () => {
+  // 自动保存以「启用时的内容」为基线（判定见 use-auto-save 的用例）。「刷新」进来时它早已启用，
   // 回填的草稿文字会被当成新改动存成本地草稿、下次进来还问要不要恢复；加载期间停用、结束后恢复，
   // 回填的内容就是恢复后的基线。初始加载本来就是这样（读完才启用）
   const pause = retryLoad.indexOf('setAutoSaveReady(false);');
   const readProject = retryLoad.indexOf('const [p, prof] = await Promise.all(');
-  assert.ok(pause > 0 && readProject > pause, '点「重新加载」先停用自动保存，再去读项目');
+  assert.ok(pause > 0 && readProject > pause, '点「刷新」先停用自动保存，再去读项目');
   assert.ok(retryLoad.indexOf('setAutoSaveReady(true);') > retryLoad.indexOf(RETRY_CALL), '加载结束才恢复');
   assert.ok(
     retryLoad.includes('} finally {\n      if (!stale()) {\n        setLoading(false);\n        setAutoSaveReady(true);\n      }\n    }'),
@@ -299,12 +299,12 @@ test('页面接线：「重新加载」加载期间停用自动保存、结束�
   );
   // 按代码行数：注释里提到同一句话不算数
   const codeLines = (re: RegExp) => (submitSrc.match(re) ?? []).length;
-  assert.equal(codeLines(/^ *setAutoSaveReady\(false\);$/gm), 1, '停用自动保存只有「重新加载」这一处');
-  assert.equal(codeLines(/^ *setAutoSaveReady\(true\);$/gm), 2, '恢复只有两处：初始加载的收尾、「重新加载」的收尾');
+  assert.equal(codeLines(/^ *setAutoSaveReady\(false\);$/gm), 1, '停用自动保存只有「刷新」这一处');
+  assert.equal(codeLines(/^ *setAutoSaveReady\(true\);$/gm), 2, '恢复只有两处：初始加载的收尾、「刷新」的收尾');
 });
 
 test('页面接线：自动保存的启用状态接进钩子；本地草稿恢复提示只在本地草稿比投递记录新时弹', () => {
-  // 「重新加载」停用、恢复自动保存，全靠这一行把启用状态交给钩子。写成恒启用的话，各处的启用切换都是空的，
+  // 「刷新」停用、恢复自动保存，全靠这一行把启用状态交给钩子。写成恒启用的话，各处的启用切换都是空的，
   // 回填的文字重新被存成本地草稿（本票要修的原缺陷）
   assert.ok(/^ {2}const draft = useAutoSave\(draftKey, form, \{ enabled: autoSaveReady \}\);$/m.test(submitSrc), '自动保存的启用状态接进钩子');
   // 恢复提示的条件按代码行写：有本地草稿、有存盘时间，并且没有投递记录、或本地草稿比投递记录新。
@@ -330,13 +330,13 @@ test('页面接线：已提交的双信封行不回填表单文字——摘要�
   assert.equal(loadCode.split('setForm(').length - 1, 1, '加载代码里回填表单只有共用段这一处（两条路径都不另回填）');
 });
 
-test('页面接线：「重新加载」加载途中离开本页后，迟到的结果不再提示、不再跳转', () => {
-  // 「重新加载」也过阶段闸和意向闸（提示并跳回详情页）。加载途中用户已从导航离开的话，
+test('页面接线：「刷新」加载途中离开本页后，迟到的结果不再提示、不再跳转', () => {
+  // 「刷新」也过阶段闸和意向闸（提示并跳回详情页）。加载途中用户已从导航离开的话，
   // 迟到的跳转会把人拽回来——和初始加载的取消标记同一待遇
   const seqRef = /const stale = \(\) => (\w+)\.current !== seq;/.exec(retryLoad)?.[1];
-  assert.ok(seqRef, '「重新加载」有失效判定（序号对不上即失效）');
-  assert.ok(retryLoad.includes('const seq = ++' + seqRef + '.current;'), '每次「重新加载」取一个新序号');
-  assert.ok(submitSrc.includes(`useEffect(() => () => { ${seqRef}.current += 1; }, []);`), '离开本页时让进行中的「重新加载」失效');
+  assert.ok(seqRef, '「刷新」有失效判定（序号对不上即失效）');
+  assert.ok(retryLoad.includes('const seq = ++' + seqRef + '.current;'), '每次「刷新」取一个新序号');
+  assert.ok(submitSrc.includes(`useEffect(() => () => { ${seqRef}.current += 1; }, []);`), '离开本页时让进行中的「刷新」失效');
   const readProject = retryLoad.indexOf('const [p, prof] = await Promise.all(');
   const stopAfterRead = retryLoad.indexOf('if (stale()) return;', readProject);
   assert.ok(readProject > 0 && stopAfterRead > readProject, '读完项目先判失效');

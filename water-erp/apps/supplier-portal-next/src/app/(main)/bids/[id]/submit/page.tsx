@@ -291,8 +291,8 @@ function BidSubmitInner() {
     }
   }
 
-  /** 读到项目之后的全部加载步骤——初始加载与「重新加载」共用这一段。
-   *  此前「重新加载」另写了一份，漏了两道闸：第一次读取失败后点它，已开标或没确认意向的项目照样进得来；
+  /** 读到项目之后的全部加载步骤——初始加载与「刷新」共用这一段。
+   *  此前「刷新」另写了一份，漏了两道闸：第一次读取失败后点它，已开标或没确认意向的项目照样进得来；
    *  也没有本地草稿恢复提示。
    *  顺序：阶段闸 → 读投递记录 → 意向闸 →「无法读取」提示 →（未提交）本地草稿恢复提示 → U 盾环境。
    *  中途已提示并弹回详情页（或页面已取消）时直接返回，调用方到此为止。 */
@@ -316,7 +316,7 @@ function BidSubmitInner() {
         setExistingSubmission(sub);
         // 文本字段回填（dual-v3 文件不落草稿——文件需重新选择）。
         // 已提交的双信封行不回填：这时本页是只读摘要，用不到表单文字。不回填就没有内容变化，
-        // 也就不会被自动保存存成本地草稿（不依赖下面「重新加载」停用自动保存这一层）
+        // 也就不会被自动保存存成本地草稿（不依赖下面「刷新」停用自动保存这一层）
         if (!isSealedSubmission(sub)) {
           setForm({
             bidPrice: sub.bidPrice || "",
@@ -387,11 +387,11 @@ function BidSubmitInner() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // 「重新加载」的失效标记：加载途中离开本页（或又点了一次）后，迟到的结果不再提示、不再跳转
+  // 「刷新」的失效标记：加载途中离开本页（或又点了一次）后，迟到的结果不再提示、不再跳转
   const retrySeq = useRef(0);
   useEffect(() => () => { retrySeq.current += 1; }, []);
 
-  /** 第一次读取失败后的「重新加载」：走与初始加载同一段（阶段闸、意向闸、本地草稿恢复提示都在，见共用段）。
+  /** 第一次读取失败后的「刷新」：走与初始加载同一段（阶段闸、意向闸、本地草稿恢复提示都在，见共用段）。
    *  加载期间自动保存先停用、结束后恢复——此时自动保存早已启用，不停用的话回填的表单文字会被当成
    *  新改动存成本地草稿（初始加载是读完了才启用，没有这个问题）；恢复时以回填后的内容为基线 */
   async function retryLoad() {
@@ -666,7 +666,7 @@ function BidSubmitInner() {
               <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} /></div>
               <div className="sp-error-text">数据加载失败</div>
               <div className="sp-error-desc">网络或服务异常，请稍后重试</div>
-              <SpButton variant="primary" onClick={retryLoad}>重新加载</SpButton>
+              <SpButton variant="primary" onClick={retryLoad}>刷新</SpButton>
             </div>
           ) : project ? (
             <>

@@ -1,7 +1,7 @@
 /**
  * 读不到项目时的空态（禅道 #136 评审遗留，本地票 136b）。
  * 读项目的接口对不存在的项目编号回 200、不带数据。此前三个页面各错各的：提交页只剩一个「返回项目详情」
- * 按钮、内容区空白；项目详情页把原因说成「网络或服务异常，请稍后重试」，点「重新加载」也没用；
+ * 按钮、内容区空白；项目详情页把原因说成「网络或服务异常，请稍后重试」，点「刷新」也没用；
  * 开标大厅页停在「加载中…」，大厅是空壳。现在三处共用一个空态：说是哪回事、给人下一步。
  * 空态本身按行为测；页面带路由和接口，跑不了行为测试，接线用「读源码、按代码行断言」守着。
  */
@@ -44,10 +44,10 @@ test('读不到项目的空态：说是哪回事、给人下一步', () => {
   assert.ok(markup.includes('查看项目机会'), '按钮带人去项目机会');
 });
 
-test('读不到项目的空态：不是「加载失败」——没有「重新加载」，读屏软件按状态提示播报', () => {
+test('读不到项目的空态：不是「加载失败」——没有「刷新」，读屏软件按状态提示播报', () => {
   const markup = markupOf();
-  // 接口没报错，重载多少次还是读不到；「加载失败」的说法会让用户以为是网络问题
-  assert.ok(!markup.includes('重新加载'), '不该有「重新加载」');
+  // 接口没报错，刷新多少次还是读不到；「加载失败」的说法会让用户以为是网络问题
+  assert.ok(!markup.includes('刷新'), '不该有「刷新」');
   assert.ok(!markup.includes('加载失败'), '不该说「加载失败」');
   assert.ok(markup.includes('role="status"'), '空态带 role="status"');
 });
@@ -56,7 +56,7 @@ test('读不到项目的空态：整块只有「查看项目机会」一个操�
   const markup = markupOf();
   assert.equal(markup.match(/<button/g)?.length, 1, '只有一个按钮');
   assert.ok(!/<a[\s>]/.test(markup), '没有链接');
-  assert.ok(markup.includes('neu-btn-primary'), '这是页面上唯一的操作，用主按钮——与同页错误块里的「重新加载」同一规格');
+  assert.ok(markup.includes('neu-btn-primary'), '这是页面上唯一的操作，用主按钮——与同页错误块里的「刷新」同一规格');
 });
 
 test('读不到项目的空态：按钮能点，点一下就去项目机会', () => {
@@ -111,14 +111,14 @@ test('提交页、项目详情页：空态是渲染分支的最后一种情况�
   }
 });
 
-test('提交页：读不到项目就到此为止，不再往下读投递记录、过各道闸（初次加载与「重新加载」两处都是）', () => {
+test('提交页：读不到项目就到此为止，不再往下读投递记录、过各道闸（初次加载与「刷新」两处都是）', () => {
   assert.ok(
     submit.includes('setProject(p); setProfile(prof); if (!p) return; await loadSubmissionWithGates(p, () => cancelled);'),
     '初次加载：读不到项目时不进 loadSubmissionWithGates',
   );
   assert.ok(
     submit.includes('setProject(p); setProfile(prof); if (!p) return; await loadSubmissionWithGates(p, stale);'),
-    '「重新加载」：读不到项目时不进 loadSubmissionWithGates',
+    '「刷新」：读不到项目时不进 loadSubmissionWithGates',
   );
 });
 

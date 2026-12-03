@@ -354,7 +354,7 @@ export default function DashboardPage() {
           <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} /></div>
           <div className="sp-error-text">数据加载失败</div>
           <div className="sp-error-desc">网络或服务异常，请稍后重试</div>
-          <SpButton variant="primary" onClick={() => { void load(); }}>重新加载</SpButton>
+          <SpButton variant="primary" onClick={() => { void load(); }}>刷新</SpButton>
         </div>
       ) : loading ? (
         /* Skeleton */

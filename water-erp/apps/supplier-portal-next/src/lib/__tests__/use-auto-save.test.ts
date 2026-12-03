@@ -29,17 +29,17 @@ test('启用后内容变了才落盘，没变不落盘', () => {
   assert.equal(judgeAutoSave(b, true, '{"a":1}'), 'save', '改回去也是一次变化');
 });
 
-test('停用再启用：以当时的内容为基线，不落盘——「重新加载」回填的文字不会被存成本地草稿', () => {
+test('停用再启用：以当时的内容为基线，不落盘——「刷新」回填的文字不会被存成本地草稿', () => {
   const b = fresh();
   judgeAutoSave(b, true, '{"工期":"","承诺":""}');
-  // 「重新加载」开头停用自动保存；加载期间表单被投递行上的文字回填
+  // 「刷新」开头停用自动保存；加载期间表单被投递行上的文字回填
   assert.equal(judgeAutoSave(b, false, '{"工期":"1111","承诺":"cs "}'), 'off');
   assert.equal(judgeAutoSave(b, true, '{"工期":"1111","承诺":"cs "}'), 'baseline', '恢复启用：回填的内容记作基线');
   // 之后用户真改了，照常落盘
   assert.equal(judgeAutoSave(b, true, '{"工期":"1111","承诺":"cs 测"}'), 'save');
 });
 
-test('对照：不停用、内容直接变，照常落盘——提交页的「重新加载」过去就是这样留下草稿的', () => {
+test('对照：不停用、内容直接变，照常落盘——提交页的「刷新」过去就是这样留下草稿的', () => {
   const b = fresh();
   judgeAutoSave(b, true, '{"工期":"","承诺":""}');
   assert.equal(judgeAutoSave(b, true, '{"工期":"1111","承诺":"cs "}'), 'save');

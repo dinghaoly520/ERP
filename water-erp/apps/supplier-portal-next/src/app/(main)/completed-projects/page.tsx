@@ -53,7 +53,7 @@ export default function CompletedProjectsPage() {
           <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} /></div>
           <div className="sp-error-text">数据加载失败</div>
           <div className="sp-error-desc">网络或服务异常，请稍后重试</div>
-          <SpButton variant="primary" onClick={() => location.reload()}>重新加载</SpButton>
+          <SpButton variant="primary" onClick={() => location.reload()}>刷新</SpButton>
         </div>
       ) : rows.length === 0 ? (
         <EmptyState card icon={Archive} title="暂无已完成项目" desc="合作项目完结（归档）后将在此记录" />

@@ -578,7 +578,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className="sp-shell-status-retry"
                   onClick={() => { void fetchStatus().catch(() => {}); }}
                 >
-                  重新加载
+                  刷新
                 </button>
               </div>
             )}
