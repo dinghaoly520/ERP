@@ -13,24 +13,17 @@
  *   写在花括号里的字面也算）；按钮的名字（aria-label）与按钮上的悬浮提示（title）。
  *   提示句里的「请稍后重试」、挂在别的元素上的悬浮提示、经变量转一道的按钮文字，都不在此列。
  * 「按钮」指 <button> 和 <SpButton>（门户里重新读数据的按钮都是这两种）。
- * 去注释、取按钮属性与文字的两个函数各有一条用例守着。
+ * 读源码之前先去注释，用的是整个门户的用例共用的那一份（./helpers/strip-comments.ts，它自己和「别的用例不再自己写一份」
+ * 由 strip-comments.test.ts 守着）；取按钮属性与文字的函数在这个文件里有一条用例守着。
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { stripComments } from './helpers/strip-comments';
 
 const SRC = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
-
-/** 去掉注释：先去整行的 // 注释，再去块注释（JSX 注释连花括号一起去）。行数不变——报出来的行号对得上源码。
- *  「/*」的前面紧挨着字母、数字或 * 时不当成注释的开头——「image/*」「/api/*」是写在注释或字符串里的通配，不是注释；
- *  当成注释的话它会一直吃到下一个块注释的结尾（星号加斜杠），把中间的代码一起抹掉（2026-12-03 评审指出：企业资料页当时就中着，只是抹掉的那几行里没有按钮）。
- *  行尾的 // 注释不去掉：剥它要认得出字符串里的 `//`（网址里就有），认不准；留着最多是多报一处 */
-const stripComments = (src: string) => src
-  .replace(/^[ \t]*\/\/.*$/gm, '')
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, (m) => m.replace(/[^\n]/g, ''))
-  .replace(/(?<![A-Za-z0-9*])\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''));
 
 /** 源码文件（.ts、.tsx、.js、.jsx、.mjs；不算用例）：相对 src 的路径 → 去掉注释以后的内容 */
 function sourceFiles(dir = SRC, out: Record<string, string> = {}): Record<string, string> {
@@ -45,36 +38,6 @@ function sourceFiles(dir = SRC, out: Record<string, string> = {}): Record<string
   }
   return out;
 }
-
-test('去注释的那个函数：先去掉整行的 // 注释；注释里、字符串里出现的「/*」不当成块注释的开头', () => {
-  const out = stripComments([
-    '// 转发 /api/* 到后端',
-    "const a = '重试';",
-    '/* 一段说明',
-    '  还有一行 */',
-    'const b = 2;',
-    '<input accept="image/*" hidden />',
-    'const c = 3;',
-    '// 以前什么都放行，见 /* 旧说明',
-    'const e = 5;',
-    '/* 真注释 */ const f = 6;',
-    '{/* 一段 JSX 注释 */}<button>刷新</button>',
-    'const d = 4; // 行尾注释留着',
-  ].join('\n'));
-  const lines = out.split('\n');
-  assert.equal(lines.length, 12, '行数不变（报出来的行号才对得上）');
-  assert.equal(lines[0].trim(), '', '整行的 // 注释去掉了');
-  assert.equal(lines[1], "const a = '重试';", '注释里出现的 /* 没有把后面的代码一起抹掉');
-  assert.equal(`${lines[2]}${lines[3]}`.trim(), '', '真正的块注释去掉了');
-  assert.equal(lines[4], 'const b = 2;', '块注释后面的代码还在');
-  assert.equal(lines[5], '<input accept="image/*" hidden />', '字符串里的 /* 还在，它后面的代码也还在');
-  assert.equal(lines[6], 'const c = 3;');
-  assert.equal(lines[7].trim(), '', '整行的 // 注释先去掉，哪怕里面写着一个像块注释开头的「/*」');
-  assert.equal(lines[8], 'const e = 5;', '上一行注释里的 /* 没有张开成一块、把这一行吃掉');
-  assert.equal(lines[9], ' const f = 6;', '真正的块注释去掉了（只留换行，不补空格），同一行后面的代码还在');
-  assert.equal(lines[10], '<button>刷新</button>', 'JSX 注释连花括号一起去掉');
-  assert.equal(lines[11], 'const d = 4; // 行尾注释留着', '行尾注释不去（宁可多报一处）');
-});
 
 test('门户里不再有「重新加载」这个叫法：源码（块注释与整行注释不算）里一处都没有', () => {
   const leftovers = Object.entries(sourceFiles())
