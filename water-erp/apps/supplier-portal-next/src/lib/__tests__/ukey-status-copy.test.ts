@@ -14,12 +14,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import dayjs from 'dayjs';
 import { boundPanel, bindingStatusCard, certValidityText, connectionSub } from '../ukey-status-copy';
+import { stripComments } from './helpers/strip-comments';
+/** 去掉注释：共用的那一份，紧凑输出（注释占的行一并去掉）——这个文件按代码片段数、不报行号；统一前读到的就是这种输出 */
+const codeOf = (src: string) => stripComments(src, { keepLines: false });
 
-/** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一段旧写法不算数 */
-const stripComments = (src: string) => src
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/^[ \t]*\/\/.*$/gm, '');
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 
@@ -152,7 +150,7 @@ test('绑定面板：过没过期与上面那张卡同一个判据——失效�
 
 // ── 页面接线 ──
 
-const ukeyPage = stripComments(read('../../app/(main)/profile/ukey/page.tsx'));
+const ukeyPage = codeOf(read('../../app/(main)/profile/ukey/page.tsx'));
 
 test('证书页：那排卡的副行都取自这个模块；页面代码里不再有连接地址、修订号、「未提供」', () => {
   assert.equal(count(ukeyPage, 'connectionSub('), 1, '「本机连接」副行');
@@ -170,7 +168,7 @@ test('证书页：时间取服务器时钟，渲染里不读本机时间——�
   assert.doesNotMatch(ukeyPage, /Date\.now\(/, '渲染里不读本机时间');
 });
 
-const wizard = stripComments(read('../../components/ca-binding-wizard.tsx'));
+const wizard = codeOf(read('../../components/ca-binding-wizard.tsx'));
 
 test('绑定向导：已绑定面板的标题、颜色、有效期文字由文案模块判，向导里不再写死', () => {
   assert.equal(count(wizard, 'boundPanel(bound.notAfter, nowMs ?? serverNowMs())'), 1, '过没过期、说什么都问文案模块');

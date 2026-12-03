@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { judgeAutoSave, type AutoSaveBaseline } from '../../hooks/use-auto-save';
+import { stripComments } from './helpers/strip-comments';
 
 const fresh = (): AutoSaveBaseline => ({ lastJson: null, wasEnabled: false, suppressNext: false });
 
@@ -79,9 +80,8 @@ const hookSrc = readFileSync(new URL('../../hooks/use-auto-save.ts', import.meta
 const submitSrc = readFileSync(new URL('../../app/(main)/bids/[id]/submit/page.tsx', import.meta.url), 'utf8');
 const registerSrc = readFileSync(new URL('../../app/register/page.tsx', import.meta.url), 'utf8');
 
-/** 去掉注释：块注释、整行的 // 注释——注释里留着一句旧代码不算数 */
-const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
-const flat = (src: string) => strip(src).replace(/\s+/g, ' ');
+/** 去掉注释（共用的那一份）再压平空白——注释里留着一句旧代码不算数，断言不受缩进影响 */
+const flat = (src: string) => stripComments(src).replace(/\s+/g, ' ');
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 /** 某个函数的函数体：从函数头后面第一个 `{` 起，按花括号配对到收尾（传进来的代码去过注释、空白已压平） */
 function braceBody(code: string, head: string): string {

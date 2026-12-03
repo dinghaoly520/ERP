@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { stripComments } from "../../lib/__tests__/helpers/strip-comments";
 
 /**
  * 离开守卫的页面接线（本地票 136e）。
@@ -15,12 +16,7 @@ import { join } from "node:path";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
-/** 去掉注释：块注释、JSX 注释连花括号、整行的 // 注释——注释里留着一句旧代码不算数 */
-const stripComments = (src: string) =>
-  src
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^[ \t]*\/\/.*$/gm, "");
+/** 去掉注释（共用的那一份）、空白压成一个空格——注释里留着一句旧代码不算数，断言不受缩进影响 */
 const flat = (src: string) => stripComments(src).replace(/\s+/g, " ");
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 

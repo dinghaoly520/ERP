@@ -22,14 +22,12 @@ import {
   REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY, reuploadBlockFor,
   type SubmitBlock,
 } from '../../lib/submit-readiness';
+import { stripComments } from '../../lib/__tests__/helpers/strip-comments';
+/** 去掉注释：共用的那一份，紧凑输出（注释占的行一并去掉）——这个文件按代码片段数、不报行号；统一前读到的就是这种输出 */
+const codeOf = (src: string) => stripComments(src, { keepLines: false });
 
-/** 去掉注释：块注释与整行的 // 注释——注释里留着一句旧代码不算数 */
-const stripComments = (src: string) => src
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/^[ \t]*\/\/.*$/gm, '');
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
-const code = stripComments(readFileSync(new URL('../ca-bid-reupload-card.tsx', import.meta.url), 'utf8'));
+const code = codeOf(readFileSync(new URL('../ca-bid-reupload-card.tsx', import.meta.url), 'utf8'));
 
 test('初始 loading 态渲染 null（服务端锚点闸内建——非 OPENING/非 v3 不出卡）', () => {
   // 补传卡读外壳的供应商状态（外壳那次身份读取恢复时要重新判），所以要包在外壳的状态容器里渲染
@@ -381,12 +379,12 @@ test('补传卡：进页面判一次；大厅点「刷新」、外壳那次身�
 });
 
 /** 大厅页源码：去掉注释、空白压成一个空格 */
-const readHallPage = () => stripComments(
+const readHallPage = () => codeOf(
   readFileSync(new URL('../../app/(main)/my-bids/[projectId]/opening-hall/page.tsx', import.meta.url), 'utf8'),
 ).replace(/\s+/g, ' ');
 
 test('开标大厅：操作行允许换行，原因说明占满一行、排在按钮行之后；补传入口的挂载点没动', () => {
-  const css = readFileSync(new URL('../../styles/pages/opening.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = codeOf(readFileSync(new URL('../../styles/pages/opening.css', import.meta.url), 'utf8'));
   const actions = css.match(/\n\.actions \{([^}]*)\}/);
   assert.ok(actions, '有 .actions 规则');
   assert.match(actions[1], /flex-wrap:\s*wrap/, '操作行可换行');

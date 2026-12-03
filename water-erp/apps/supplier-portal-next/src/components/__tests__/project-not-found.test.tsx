@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { ProjectNotFound, PROJECT_LIST_HREF } from '../project-not-found';
+import { stripComments } from '../../lib/__tests__/helpers/strip-comments';
 
 // ── 空态本身：按行为测 ──
 
@@ -79,12 +80,7 @@ test('「项目机会」指到项目机会列表，那个页面确实在', () =>
 // ── 页面接线：读源码、按代码行断言 ──
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-/** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一句旧说法不算数 */
-const stripComments = (src: string) => src
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/^[ \t]*\/\/.*$/gm, '');
-/** 连续空白并成一个空格——断言不受缩进影响 */
+/** 去掉注释（共用的那一份）、连续空白并成一个空格——注释里留着一句旧说法不算数，断言不受缩进影响 */
 const flatOf = (src: string) => stripComments(src).replace(/\s+/g, ' ');
 
 const submit = flatOf(read('../../app/(main)/bids/[id]/submit/page.tsx'));

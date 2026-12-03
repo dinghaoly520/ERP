@@ -12,6 +12,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { stripComments } from './helpers/strip-comments';
 
 const SRC = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
@@ -122,5 +123,90 @@ test('keepLines: false——注释占的行一并去掉，输出更紧凑（按�
     stripComments('const p = "image/*";\nconst q = 2;', { keepLines: false }),
     'const p = "image/*";\nconst q = 2;',
     '紧凑输出同样有「前面是字母就不算注释开头」这个条件',
+  );
+});
+
+/** 门户里的用例文件（.test.ts、.test.tsx）与 __tests__ 目录下的其它文件：相对 src 的路径 */
+function testFiles(dir = SRC, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules') continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) testFiles(full, out);
+    else if (/\.test\.tsx?$/.test(entry.name) || full.includes('/__tests__/')) out.push(full.slice(SRC.length + 1));
+  }
+  return out;
+}
+
+/** 正则的写法里，「块注释的开头」长这样：斜杠、星号——各自前面可以带着转义用的反斜杠（写进正则字面或字符串要转义） */
+const OPENER = /\\?\/\\{0,2}\*/;
+/** 「块注释的结尾」长这样：转义的星号、斜杠。星号前面必须有转义的反斜杠——紧跟在别的量词后面的「星号、斜杠」
+ *  （比如「任意空白后跟一个斜杠」）是两个别的记号，不是注释的结尾 */
+const CLOSER = /\\{1,2}\*\\?\//;
+
+/** 一份源码里，正则字面与直接传给 RegExp 的字符串中，「开头、结尾都认得」的有几处——自己写去注释都是这么写的。
+ *  只看正则，不看普通字符串（样本代码里写着真注释的用例不算）；写在注释里的也不算 */
+function commentRegexCount(sourceText: string, fileName: string): number {
+  const source = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
+  const isCommentRegex = (pattern: string) => OPENER.test(pattern) && CLOSER.test(pattern);
+  let count = 0;
+  const visit = (node: ts.Node) => {
+    if (ts.isRegularExpressionLiteral(node)) {
+      // 只看两头斜杠之间的写法：开头的斜杠是正则自己的定界符，后面跟着转义的星号时看着像注释的开头，其实不是
+      const raw = node.getText(source);
+      if (isCommentRegex(raw.slice(1, raw.lastIndexOf('/')))) count += 1;
+    } else if (
+      (ts.isCallExpression(node) || ts.isNewExpression(node))
+      && ts.isIdentifier(node.expression) && node.expression.text === 'RegExp'
+    ) {
+      for (const arg of node.arguments ?? []) {
+        if (ts.isStringLiteralLike(arg) && isCommentRegex(arg.text)) count += 1;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return count;
+}
+
+const HELPER = 'lib/__tests__/helpers/strip-comments.ts';
+
+test('「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算', () => {
+  const count = (code: string) => commentRegexCount(code, 'x.test.ts');
+  assert.equal(count(String.raw`src.replace(/\/\*[\s\S]*?\*\//g, '')`), 1, '统一前七份的写法');
+  assert.equal(count(String.raw`const css = read().replace(/\/\*[\s\S]*?\*\//g, '');`), 1, '两处样式表上现写的那句');
+  assert.equal(count(String.raw`.replace(/\{\/\*[\s\S]*?\*\/\}/g, '')`), 1, 'JSX 注释那一步');
+  assert.equal(count(String.raw`const re = /\/\*.*?\*\//s;`), 1, '中间换成别的「任意字符」也认得');
+  assert.equal(count(String.raw`const re = new RegExp('/\\*[\\s\\S]*?\\*/', 'g');`), 1, '用字符串写的也认得');
+  assert.equal(count(String.raw`const re = RegExp('/\\*[\\s\\S]*?\\*/');`), 1, '不当 new 用也认得');
+  assert.equal(count(String.raw`/* 说明：以前写作 src.replace(/\/\*[\s\S]*?\*\//g, '') */`), 0, '写在注释里的不算');
+  assert.equal(count(String.raw`const sample = 'a {/* <X /> */} b\n// <Y />\nc /* d */ e';`), 0, '样本代码里写着真注释，不算');
+  assert.equal(count(String.raw`const g = "**/*.tsx"; const re = /\/\*[\s\S]*?TODO/;`), 0, '只认得开头的（找某句注释用的）不算');
+  assert.equal(count(String.raw`assert.match(css, /\*\/\s*\{/)`), 0, '只认得结尾的不算');
+  assert.equal(count(String.raw`assert.match(shellSource, /catch\s*\{\s*\/\*\s*静默/)`), 0, '找一句具体的注释用的（只认开头、后面跟着那句话）不算');
+  assert.equal(count(String.raw`assert.match(shellSource, /statusError && pathname !== "\/dashboard"/)`), 0, '转义的斜杠不算什么');
+  assert.equal(count(String.raw`const re = new RegExp(maybePattern);`), 0, '传变量进来的看不到，不算');
+  assert.equal(count('// 一行注释 ' + String.raw`/*/` + '\n' + String.raw`x.replace(/\/\*[\s\S]*?\*\//g, '')`), 1, '同一份里一处在注释里、一处在代码里：只数代码里那一处');
+});
+
+test('门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份', () => {
+  const files = testFiles();
+  assert.ok(files.includes(HELPER), '共用的那一份在 helpers 下');
+  assert.ok(files.includes('lib/__tests__/refresh-button-wording.test.ts'), '用例文件都数到了');
+  assert.ok(files.includes('components/__tests__/bid-alert-readability.test.tsx'), '__tests__ 下的 .tsx 也数到了');
+  assert.equal(
+    commentRegexCount(readFileSync(join(SRC, HELPER), 'utf8'), HELPER),
+    2,
+    '共用的那一份里：JSX 注释、块注释各一步（这条用例认得的就是这种写法）',
+  );
+  const carriers = files
+    .filter((file) => file !== HELPER)
+    .filter((file) => commentRegexCount(readFileSync(join(SRC, file), 'utf8'), file) > 0)
+    .map((file) => `${file}：自己写了一份去注释`);
+  assert.deepEqual(
+    carriers,
+    [],
+    '读源码的用例先去注释就用 lib/__tests__/helpers/strip-comments.ts 那一份。自己再写一份的话，'
+    + '「前面是字母、数字就不算注释开头」这个条件容易漏（漏了用例照绿，只是把代码抹掉了一段）。'
+    + '确实不是在去注释、只是要找一句注释的：认开头或认结尾写一半，别两个都写。',
   );
 });

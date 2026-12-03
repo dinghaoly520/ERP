@@ -12,12 +12,7 @@ import { test } from 'node:test';
 import {
   submissionStatusLabel, showSaveDraft, WITHDRAWN_BID_HINT,
 } from '../bid-submission-status';
-
-/** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一段旧代码不算数 */
-const stripComments = (src: string) => src
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/^[ \t]*\/\/.*$/gm, '');
+import { stripComments } from './helpers/strip-comments';
 
 const submitSrc = readFileSync(new URL('../../app/(main)/bids/[id]/submit/page.tsx', import.meta.url), 'utf8');
 const submitCode = stripComments(submitSrc);

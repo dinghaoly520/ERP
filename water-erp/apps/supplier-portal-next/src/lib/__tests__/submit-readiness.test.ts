@@ -16,12 +16,10 @@ import {
   REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY, reuploadBlockFor,
   type SubmitBlock, type SubmitBlockKind,
 } from '../submit-readiness';
+import { stripComments } from './helpers/strip-comments';
+/** 去掉注释：共用的那一份，紧凑输出（注释占的行一并去掉）——这个文件按代码片段数、不报行号；统一前读到的就是这种输出 */
+const codeOf = (src: string) => stripComments(src, { keepLines: false });
 
-/** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一段旧代码不算数 */
-const stripComments = (src: string) => src
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/^[ \t]*\/\/.*$/gm, '');
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 
@@ -355,7 +353,7 @@ test('签名证书过没过期：失效时间不晚于现在就算（接口的�
 });
 
 test('提交页的判定用共用的「过没过期」判据，不自己读失效时间', () => {
-  const readiness = stripComments(read('../submit-readiness.ts'));
+  const readiness = codeOf(read('../submit-readiness.ts'));
   assert.equal(count(readiness, 'isSigningCertExpired('), 1, '判定函数里只有这一处调用');
   assert.doesNotMatch(readiness, /notAfter/, '失效时间怎么读、怎么比，只在 ca-binding 里写一遍');
 });
@@ -383,15 +381,15 @@ test('绑定向导、U盾页从这个模块取判据，不再各自读字段；�
     ['../../app/(main)/profile/ukey/page.tsx', 1],
   ];
   for (const [file, n] of uses) {
-    const code = stripComments(read(file));
+    const code = codeOf(read(file));
     assert.equal(count(code, 'getActiveCaBinding('), n, `${file} 用共用判据 ${n} 处`);
     // 旧写法：各页面自己拼「provider 是 scca 且 kind 是 ca」/「kind 是 ca 且指纹是字符串」
     assert.doesNotMatch(code, OWN_PROVIDER_CHECK, `${file} 不再自己判 provider`);
     assert.doesNotMatch(code, OWN_KIND_CHECK, `${file} 不再自己判 kind`);
   }
-  const page = stripComments(read('../../app/(main)/bids/[id]/submit/page.tsx'));
+  const page = codeOf(read('../../app/(main)/bids/[id]/submit/page.tsx'));
   assert.equal(count(page, 'judgeSubmitReadiness('), 1, '提交页只有一处判定');
-  const card = stripComments(read('../../components/ca-bid-reupload-card.tsx'));
+  const card = codeOf(read('../../components/ca-bid-reupload-card.tsx'));
   assert.equal(count(card, 'judgeSubmitReadiness('), 1, '补传卡只有一处判定');
   assert.equal(count(card, 'getActiveCaBinding('), 0, '补传卡不再自己取绑定');
   assert.equal(count(card, 'getSigningCertFingerprint('), 0, '补传卡不再自己取指纹');
@@ -433,7 +431,7 @@ function formatLocal(iso: string): string {
 
 // ── 页面接线 ──
 
-const submitPage = stripComments(read('../../app/(main)/bids/[id]/submit/page.tsx'));
+const submitPage = codeOf(read('../../app/(main)/bids/[id]/submit/page.tsx'));
 
 test('提交页不再按「可投递方式」判，旧句子已删', () => {
   assert.equal(count(submitPage, 'allowedEnvelopeVersions'), 0, '不再读「可投递方式」');
@@ -488,7 +486,7 @@ test('「取不到供应商身份」这一句与外壳提示条用同一个词�
   // 提交页、开标大厅补传入口的说明条却说「供应商身份信息获取失败」——同一屏、同一个故障，两个词。
   // 门户里读数据失败一律说「加载失败」（各页面的「数据加载失败」），这一句跟它一致：说明条以外壳那半句开头。
   // 两边各自改了字，这条都会红——只锁提交页的字面，外壳那边改成别的词这里不会知道
-  const shell = stripComments(read('../../components/shell/app-shell.tsx'));
+  const shell = codeOf(read('../../components/shell/app-shell.tsx'));
   // 按「一个 span、文字以『供应商身份信息』开头」找。样式类带不带、样式里有没有比较符、文字是不是另起一行，都不管——
   // 这些是无害的写法变化，不该让这条用例红（2026-12-03 两轮评审都指出过）。
   // 外壳里每一处都看、不止第一处：以后在别处（比如窄屏的抽屉里）再写一条提示条，也得是这半句
@@ -533,7 +531,7 @@ test('这一页在门户里只有一个名字：没有哪里把它叫「U盾管�
       if (entry.name === '__tests__' || entry.name === 'node_modules') continue;
       const full = `${dir}/${entry.name}`;
       if (entry.isDirectory()) walk(full);
-      else if (/\.(tsx?|css)$/.test(entry.name) && asName.test(stripComments(readFileSync(full, 'utf8')))) {
+      else if (/\.(tsx?|css)$/.test(entry.name) && asName.test(codeOf(readFileSync(full, 'utf8')))) {
         hits.push(full.slice(full.indexOf('/src/') + 1));
       }
     }
