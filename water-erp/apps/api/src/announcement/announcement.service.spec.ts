@@ -781,6 +781,21 @@ describe('AnnouncementService — E2 category 白名单（failed_bid 死分支�
     await new Promise(r => setImmediate(r));
     expect(abortBidProject).not.toHaveBeenCalled();
   });
+
+  it('预算文字形态（2026-12-03）：文字预算原样保留、纯数字串归一为 number、空串剥落', async () => {
+    // validateMetadata 为 private static，经构造器直接断言剥落语义（同上用例口径）
+    const { AnnouncementService: Svc } = await import('./announcement.service');
+    const validate = (raw: any) => (Svc as any).validateMetadata(raw);
+    // 文字原样保留——此前 type:'number' 对文字 Number() 得 NaN、JSON 落库即 null，公告预算项无声消失
+    expect(validate({ method: '公开招标', budget: '详见采购文件' }).budget).toBe('详见采购文件');
+    expect(validate({ budget: '约120万元' }).budget).toBe('约120万元');
+    // 纯数字串/数值照旧归一
+    expect(validate({ budget: '1200000' }).budget).toBe(1200000);
+    expect(validate({ budget: '1200000.50' }).budget).toBe(1200000.5);
+    expect(validate({ budget: 900000 }).budget).toBe(900000);
+    // 空白串剥落（防 Number('')=0 凭空造 0 元预算）
+    expect(validate({ budget: '   ' }).budget).toBeUndefined();
+  });
 });
 
 

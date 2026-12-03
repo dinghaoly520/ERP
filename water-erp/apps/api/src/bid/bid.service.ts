@@ -66,6 +66,7 @@ import { buildClarificationNotice } from './clarification-notify.util';
 import { findCrossWindowExperts, findOpenEvaluationWindows, generateRoomCode, notifyAdmins } from '../expert/expert-room.util';
 import { BidIntentOversightService } from '../supplier/bid-intent-oversight.service';
 import { ExpertPairingRegistry } from '../auth/expert-pairing.registry';
+import { budgetNumberOrNull } from '../common/budget-number.util';
 import JSZip = require('jszip');
 
 /** AI 分析「卡住」判定阈值：bidder 处于中间态且 updatedAt 停摆超过该时长（单家 OCR+LLM 约 5-15 分钟，30 分钟留足余量） */
@@ -928,7 +929,7 @@ export class BidService {
         downloadDeadline,
         riskNote: '（来自公告自动创建）',
         ...(gbCodes ?? {}),
-        budget: metadata.budget != null ? Number(metadata.budget) : null,
+        budget: budgetNumberOrNull(metadata.budget), // 文字预算直显不入 Float 列（2026-12-03）
         scope: metadata.scope || null,
         qualification: metadata.qualification || null,
         // A3（7.2.2.3）：直接采购理由随公告建项落库，供公告/详情公示
@@ -995,7 +996,7 @@ export class BidService {
         ...(openTime && { openTime }),
         ...(deadline && { deadline }),
         ...(downloadDeadline !== undefined && { downloadDeadline }),
-        ...(metadata.budget !== undefined && { budget: Number(metadata.budget) }),
+        ...(metadata.budget !== undefined && { budget: budgetNumberOrNull(metadata.budget) }), // 文字预算取数不成落 null（镜像公告现值，2026-12-03）
         ...(metadata.scope !== undefined && { scope: metadata.scope }),
         ...(metadata.qualification !== undefined && { qualification: metadata.qualification }),
         ...(metadata.directSourcingReason !== undefined && { directSourcingReason: metadata.directSourcingReason }),
