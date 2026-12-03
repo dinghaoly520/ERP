@@ -5,7 +5,7 @@
  * 留着「重试」的：水叮当里「重新发送这一条提问」的按钮——它重试的是一个动作。
  * 这个文件里的用例守着：
  * - 「重新加载」不再出现（块注释与整行的 // 注释不算——注释里说的「模块重新加载」是另一回事；行尾注释算，宁可多报一处）；
- * - 改过名的按钮文字都在；
+ * - 改过名的按钮，文字都还是「刷新」（按文件数只数下限；写在花括号里的字面、前面带一句说明的也数得到）；
  * - 「重试」只剩登记在册的那些——重试的是一个动作的按钮，以及不是按钮的文字（提示句、审计里的动作名、内部日志）。
  *   分三路找：单独成词的「重试」；按钮里面的文字（连着别的字写也算，写在花括号里的字面也算）；
  *   按钮的名字（aria-label）与按钮上的悬浮提示（title）。登记按行、不按文件（写上文件、那一行、处数、为什么留着）：
@@ -13,7 +13,7 @@
  *   连着别的字写的「请稍后重试」这类提示句、挂在别的元素上的悬浮提示、经变量转一道的按钮文字，都不在此列。
  * 「按钮」指 <button>（本门户里重新读数据的按钮都是这一种）。
  * 做法与供应商门户的 lib/__tests__/refresh-button-wording.test.ts 相同（那边的登记按文件数个数，这边按行）。
- * 去注释、取源码文件、取按钮属性与文字、找「重试」的三路、登记的核对，各有用例拿样例试过（最后一条才是拿本门户的真实源码跑）。
+ * 去注释、取源码文件、取按钮属性与文字、一个按钮算不算「文字是刷新」、找「重试」的三路、登记的核对，各有用例拿样例试过（拿本门户真实源码跑的是最后两条）。
  */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -156,24 +156,12 @@ test('不再有「重新加载」这个叫法：源码（块注释与整行注�
   assert.deepEqual(leftovers, [], '重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行）');
 });
 
-test('改过名的按钮，文字都是「刷新」（按文件数，只数下限）', () => {
-  // 只数下限：以后再加「刷新」按钮不用改这里；少一个、或者哪一个又改回别的叫法，这里会红
-  const expected: Array<[file: string, atLeast: number]> = [
-    ["app/(main)/chat/page.tsx", 1],
-    ["components/m/error-banner.tsx", 1],
-  ];
-  const files = sourceFiles();
-  for (const [file, atLeast] of expected) {
-    const found = (files[file] ?? '').split(/>\s*刷新\s*</).length - 1;
-    assert.ok(found >= atLeast, `${file}：文字是「刷新」的按钮有 ${found} 个，应不少于 ${atLeast} 个`);
-  }
-});
-
-type Part = { line: number; endLine: number; attrs: string; text: string; quoted: string[] };
+type Part = { line: number; endLine: number; attrs: string; text: string; quoted: string[]; body: string };
 
 /** 源码里每个 <button>：开始标签所在行、闭合标签所在行（自闭合的两头是同一行），属性段，
  *  它和闭合标签之间的文字（去掉里面嵌的标签和花括号里的写法），
  *  以及它里面的字面（单引号、双引号、反引号；按钮文字写成 {cond ? '重试一下' : '刷新'} 时，「重试一下」只在字面里看得到）。
+ *  body 是开始标签与闭合标签之间的原文（自闭合的是空串）。
  *  找标签的结尾要认得属性里的引号和花括号——`onClick={() => load()}` 里那个 `>` 不是标签的结尾；
  *  自闭合的（<button … />，/ 与 > 之间有空格也算）没有文字、只有属性，记下后紧挨着往下找，不要拿它去和后面某个闭合标签配成一对。
  *  属性段读不懂时不悄悄跳过——跳过等于这个按钮不查——而是报错：花括号对不上（属性里的正则字面量带了 }，这里分不清）、
@@ -199,7 +187,7 @@ function buttonParts(src: string): Part[] {
     }
     const rawAttrs = src.slice(open.lastIndex, i);
     const selfClosing = /\/\s*$/.test(rawAttrs);
-    const part: Part = { line, endLine: line, attrs: selfClosing ? rawAttrs.replace(/\s*\/\s*$/, '') : rawAttrs, text: '', quoted: [] };
+    const part: Part = { line, endLine: line, attrs: selfClosing ? rawAttrs.replace(/\s*\/\s*$/, '') : rawAttrs, text: '', quoted: [], body: '' };
     if (selfClosing) {
       out.push(part);
       open.lastIndex = i + 1;
@@ -215,6 +203,7 @@ function buttonParts(src: string): Part[] {
     part.quoted = [...body.matchAll(literals)].map(([literal]) => literal.slice(1, -1));
     part.text = body.replace(literals, ' ').replace(/<[^>]*>/g, ' ').replace(/\{[\s\S]*?\}/g, ' ');
     part.endLine = src.slice(0, close + closing[0].length).split('\n').length;
+    part.body = body;
     out.push(part);
     open.lastIndex = close + closing[0].length;
   }
@@ -282,6 +271,106 @@ type Scanned = ReturnType<typeof scanSource>;
 
 test('一份源码读不懂按钮的属性段时报错，带上文件名——不悄悄跳过（悄悄跳过等于这个文件不查）', () => {
   assert.throws(() => scanSource('x/page.tsx', '<span>说明</span>\n<button onClick={() => load('), /x\/page\.tsx：[\s\S]*第 2 行/);
+});
+
+/** 按钮里写在文字位置的字面：花括号里的写法里面的字面（{busy ? '刷新中…' : '刷新'}）。
+ *  嵌在里面的标签（图标这一类）属性里的字面不算——那是图标的属性，不是这个按钮的文字。
+ *  跳过标签的办法与找开始标签的结尾一样：属性里的引号、花括号里的 > 都不是标签的结尾。
+ *  文字里的一个引号没有闭合（同一行里找不到另一个）时当文字，不算字面 */
+function labelLiterals(body: string): string[] {
+  const out: string[] = [];
+  const literal = /'[^'\n]*'|"[^"\n]*"|`[^`]*`/y;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '<' && /[A-Za-z/!]/.test(body[i + 1] ?? '')) {
+      let depth = 0;
+      let quote: string | null = null;
+      let j = i + 1;
+      for (; j < body.length; j++) {
+        const c = body[j];
+        if (quote) { if (c === quote) quote = null; }
+        else if (c === '"' || c === "'" || c === '`') quote = c;
+        else if (c === '{') depth++;
+        else if (c === '}') depth--;
+        else if (c === '>' && depth === 0) break;
+      }
+      i = j;
+    } else if (ch === "'" || ch === '"' || ch === '`') {
+      literal.lastIndex = i;
+      const m = literal.exec(body);
+      if (m) {
+        out.push(m[0].slice(1, -1));
+        i += m[0].length - 1;
+      }
+    }
+  }
+  return out;
+}
+
+/** 这个按钮的文字是不是「刷新」。两种写法算：
+ *  文字（去掉里面嵌的图标、空白）以「刷新」结尾——就是「刷新」，或者前面带一句说明（「加载失败 · 刷新」）；
+ *  文字写在花括号里，字面都以「刷新」开头、其中一个就是「刷新」（{busy ? '刷新中…' : '刷新'}）。
+ *  「刷新数据」这种后面连着别的字的不算；花括号里有别的字（{loadError ? '重试一下' : '刷新'}）也不算 */
+function saysRefresh(part: Part): boolean {
+  const text = part.text.replace(/\s+/g, '');
+  if (text.endsWith('刷新')) return true;
+  const labels = labelLiterals(part.body);
+  return labels.includes('刷新') && labels.every((label) => label.startsWith('刷新'));
+}
+
+test('按钮里写在文字位置的字面：花括号里的算，嵌在里面的标签属性里的不算；标签的结尾认得属性里的引号与花括号', () => {
+  const cases: Array<[what: string, body: string, expected: string[]]> = [
+    ['没有字面', '刷新', []],
+    ['花括号里的字面', "{busy ? '刷新中…' : '刷新'}", ['刷新中…', '刷新']],
+    ['图标属性里的字面不算（双引号写的）', '<RefreshCw className="spin" /> 刷新', []],
+    ['图标属性里的字面不算（花括号里写的）', "<RefreshCw className={busy ? 'animate-spin' : ''} />\n{busy ? '刷新中…' : '刷新'}", ['刷新中…', '刷新']],
+    ['属性里的箭头函数带 >，不是标签的结尾', '<Icon onClick={() => x()} title="展开" />{busy ? \'刷新中\' : \'刷新\'}', ['刷新中', '刷新']],
+    ['属性里的引号里有 >，不是标签的结尾', '<Icon title="a>b" data-x="说明" /> 刷新', []],
+    ['成对的标签：开头、结尾都跳过，中间的文字不算字面', '<span className="num">3</span> 刷新', []],
+    ['文字里的一个引号没闭合，不算字面', "刷新'列表\n{busy ? '刷新' : '—'}", ['刷新', '—']],
+    ['反引号字面', '{`刷新${n}次`}', ['刷新${n}次']],
+    ['花括号里的比较号后面不是标签，不当成标签', "{count < 3 ? '少' : '多'}", ['少', '多']],
+  ];
+  for (const [what, body, expected] of cases) {
+    assert.deepEqual(labelLiterals(body), expected, what);
+  }
+});
+
+test('一个按钮的文字是不是「刷新」：就是「刷新」、带图标、前面带一句说明、写在花括号里的字面，都算；连着别的字写的不算', () => {
+  const cases: Array<[what: string, src: string, expected: boolean]> = [
+    ['就是「刷新」', '<button onClick={load}>刷新</button>', true],
+    ['文字单独一行、前后有空白', '<button onClick={load}>\n  刷新\n</button>', true],
+    ['文字里有图标', '<button onClick={load}><RefreshCw size={12} /> 刷新</button>', true],
+    ['前面带一句说明', '<button onClick={load}>加载失败 · 刷新</button>', true],
+    ['写在花括号里：字面都以「刷新」开头', "<button onClick={load}>{busy ? '刷新中…' : '刷新'}</button>", true],
+    ['写在花括号里，前面有图标、图标属性里也有字面', "<button onClick={load} disabled={busy}>\n  <RefreshCw size={12} className={busy ? 'animate-spin' : ''} />\n  {busy ? '刷新中…' : '刷新'}\n</button>", true],
+    ['写在花括号里：有一个字面是别的字', "<button onClick={load}>{loadError ? '重试一下' : '刷新'}</button>", false],
+    ['写在花括号里：读着的时候显示的是别的字', "<button onClick={load}>{busy ? '重连中…' : '刷新'}</button>", false],
+    ['写在花括号里：平时显示的是别的字', "<button onClick={load}>{busy ? '刷新中…' : '重新整理'}</button>", false],
+    ['写在花括号里：没有一个字面就是「刷新」', "<button onClick={load}>{busy ? '刷新中…' : null}</button>", false],
+    ['后面连着别的字', '<button onClick={load}>刷新数据</button>', false],
+    ['别的叫法', '<button onClick={load}>重试</button>', false],
+    ['图标加别的叫法', '<button onClick={load}><RefreshCw size={12} /> 重试</button>', false],
+    ['自闭合的、只有悬浮提示写着「刷新」', '<button onClick={load} title="刷新" />', false],
+  ];
+  for (const [what, src, expected] of cases) {
+    assert.deepEqual(buttonParts(src).map(saysRefresh), [expected], what);
+  }
+});
+
+test('改过名的按钮，文字都是「刷新」（按文件数，只数下限）', () => {
+  // 只数下限：以后再加「刷新」按钮不用改这里；少一个、或者哪一个换成了别的叫法（不只是「重试」「重新加载」），这里会红
+  // 数的是文字是「刷新」的 <button>（怎么算，见上面两条用例）：写在花括号里的字面（{busy ? '刷新中…' : '刷新'}）、
+  // 前面带一句说明的（「加载失败 · 刷新」）都数得到
+  const expected: Array<[file: string, atLeast: number]> = [
+    ["app/(main)/chat/page.tsx", 1],
+    ["components/m/error-banner.tsx", 1],
+  ];
+  const files = sourceFiles();
+  for (const [file, atLeast] of expected) {
+    const found = scanSource(file, files[file] ?? '').parts.filter(saysRefresh).length;
+    assert.ok(found >= atLeast, `${file}：文字是「刷新」的按钮有 ${found} 个，应不少于 ${atLeast} 个`);
+  }
 });
 
 /** 「重试」单独成一个词：前后都不是汉字（U+4E00–U+9FFF 是汉字区）。连着别的字写的（「请重试」「重试中」）不算 */
