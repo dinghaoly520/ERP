@@ -11,11 +11,13 @@
  *   同一文件里改过名的按钮照旧受查；登记的那一行后来改了、删了、多了一处、用不上了，用例会红。
  *   连着别的字写的「请稍后重试」这类提示句、挂在别的元素上的悬浮提示、经变量转一道的按钮文字，都不在此列。
  * 「按钮」指 <button>（本门户里重新读数据的按钮都是这一种）。
- * 做法与供应商门户的 lib/__tests__/refresh-button-wording.test.ts 相同（那边的登记按文件数个数，这边按行）；去注释、取按钮属性与文字的两个函数各有一条用例守着。
+ * 做法与供应商门户的 lib/__tests__/refresh-button-wording.test.ts 相同（那边的登记按文件数个数，这边按行）。
+ * 去注释、取源码文件、取按钮属性与文字、找「重试」的三路、登记的核对，各有用例拿样例试过（最后一条才是拿本门户的真实源码跑）。
  */
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -30,20 +32,6 @@ const stripComments = (src: string) => src
   .replace(/^[ \t]*\/\/.*$/gm, '')
   .replace(/\{\/\*[\s\S]*?\*\/\}/g, (m) => m.replace(/[^\n]/g, ''))
   .replace(/(?<![A-Za-z0-9*])\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''));
-
-/** 源码文件（.ts、.tsx、.js、.jsx、.mjs；不算用例）：相对 src 的路径 → 去掉注释以后的内容 */
-function sourceFiles(dir = SRC, out: Record<string, string> = {}): Record<string, string> {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === '__tests__' || entry.name === 'node_modules') continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      sourceFiles(full, out);
-    } else if (/\.([jt]sx?|mjs)$/.test(entry.name) && !/\.d\.ts$/.test(entry.name) && !/\.test\.[jt]sx?$/.test(entry.name)) {
-      out[full.slice(SRC.length + 1)] = stripComments(readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-}
 
 test('去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变', () => {
   // 与供应商门户 strip-comments.test.ts 的头两条是同一份样本（那边抽成共用的文件以后，这边各门户自带一份去注释，样本也跟着带一份）
@@ -98,6 +86,58 @@ test('去注释：通配写法里的斜杠星号（前面是星号或数字）�
   ]);
 });
 
+test('去注释：写成几行的块注释、写成几行的 JSX 注释，只留换行——行数不变', () => {
+  assert.deepEqual(stripComments(['<a>1</a>', '{/* 第一行', '    第二行 */}', '<a>2</a>', '/* 说明', '   接着写 */', '<a>3</a>'].join('\n')).split('\n'),
+    ['<a>1</a>', '', '', '<a>2</a>', '', '', '<a>3</a>']);
+});
+
+/** 进不进扫描：__tests__、node_modules 两个目录不进去 */
+const isSourceDir = (name: string) => name !== '__tests__' && name !== 'node_modules';
+/** 算不算源码文件：.ts、.tsx、.js、.jsx、.mjs；类型声明（.d.ts）与用例（.test.ts、.test.tsx）不算 */
+const isSourceFile = (name: string) => /\.([jt]sx?|mjs)$/.test(name) && !/\.d\.ts$/.test(name) && !/\.test\.[jt]sx?$/.test(name);
+
+/** 源码文件：目录一层层找进去；相对 root 的路径 → 去掉注释以后的内容 */
+function sourceFiles(dir: string = SRC, out: Record<string, string> = {}, root: string = dir): Record<string, string> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!isSourceDir(entry.name)) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      sourceFiles(full, out, root);
+    } else if (isSourceFile(entry.name)) {
+      out[full.slice(root.length + 1)] = stripComments(readFileSync(full, 'utf8'));
+    }
+  }
+  return out;
+}
+
+test('取源码文件：目录一层层找进去；用例、类型声明、别的扩展名不要；内容去过注释', () => {
+  // 拿一个临时目录试：想放什么文件就放什么文件，不往门户里添样本文件
+  const root = mkdtempSync(join(tmpdir(), 'refresh-button-wording-'));
+  try {
+    const put = (rel: string, text = 'const x = 1;') => {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      writeFileSync(join(root, rel), text);
+    };
+    put('page.tsx', '// 整行注释\nconst a = 1;');
+    put('lib/util.ts');
+    put('lib/deep/nested/x.mjs');
+    put('x.d.ts');
+    put('y.test.ts');
+    put('z.test.tsx');
+    put('__tests__/helper.ts');
+    put('node_modules/pkg/index.js');
+    put('style.css');
+    put('README.md');
+    assert.deepEqual(sourceFiles(root), {
+      'lib/deep/nested/x.mjs': 'const x = 1;',
+      'lib/util.ts': 'const x = 1;',
+      'page.tsx': '\nconst a = 1;',
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('不再有「重新加载」这个叫法：源码（块注释与整行注释不算）里一处都没有', () => {
   const leftovers = Object.entries(sourceFiles())
     .flatMap(([file, src]) => src.split('\n')
@@ -119,16 +159,17 @@ test('改过名的按钮，文字都是「刷新」（按文件数，只数下�
   }
 });
 
-/** 源码里每个 <button>：所在行、属性段，它和闭合标签之间的文字（去掉里面嵌的标签和花括号里的写法），
+type Part = { line: number; endLine: number; attrs: string; text: string; quoted: string[] };
+
+/** 源码里每个 <button>：开始标签所在行、闭合标签所在行（自闭合的两头是同一行），属性段，
+ *  它和闭合标签之间的文字（去掉里面嵌的标签和花括号里的写法），
  *  以及它里面的字面（单引号、双引号、反引号；按钮文字写成 {cond ? '重试一下' : '刷新'} 时，「重试一下」只在字面里看得到）。
  *  找标签的结尾要认得属性里的引号和花括号——`onClick={() => load()}` 里那个 `>` 不是标签的结尾；
  *  自闭合的（<button … />，/ 与 > 之间有空格也算）没有文字、只有属性，记下后紧挨着往下找，不要拿它去和后面某个闭合标签配成一对。
- *  记下开始标签那一行与闭合标签那一行（自闭合的两头是同一行）：这个按钮占了哪几行。
  *  属性段读不懂时不悄悄跳过——跳过等于这个按钮不查——而是报错：花括号对不上（属性里的正则字面量带了 }，这里分不清）、
  *  到文件结尾都没找到标签的结尾。找不到闭合标签的不算（字符串里写着玩的「<button」就没有闭合标签；写坏了的代码轮不到这里来管）。
  *  各种写法另有一条用例守着（下面）。与供应商门户的 refresh-button-wording.test.ts 是同一个做法（那边还认 <SpButton>，不记闭合行） */
-function buttonParts(src: string): Array<{ line: number; endLine: number; attrs: string; text: string; quoted: string[] }> {
-  type Part = { line: number; endLine: number; attrs: string; text: string; quoted: string[] };
+function buttonParts(src: string): Part[] {
   const out: Part[] = [];
   const open = /<(button)\b/g;
   for (let m = open.exec(src); m; m = open.exec(src)) {
@@ -171,7 +212,7 @@ function buttonParts(src: string): Array<{ line: number; endLine: number; attrs:
 }
 
 test('取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着）', () => {
-  const tidy = (parts: ReturnType<typeof buttonParts>) => parts.map((part) => ({
+  const tidy = (parts: Part[]) => parts.map((part) => ({
     line: part.line,
     endLine: part.endLine,
     attrs: part.attrs.replace(/\s+/g, ' ').trim(),
@@ -203,6 +244,7 @@ test('取按钮属性与文字的那个函数：下面几种写法都取得对�
     // 按钮文字里写着「<button」这几个字（在字面里）：它不是又一个按钮，配完这一个以后从闭合标签往后接着找
     ['文字的字面里写着 <button，不当成又一个按钮', '<button onClick={a}>{"<button>重试"}</button>\n<button onClick={b}>刷新</button>',
       [...one(1, 1, 'onClick={a}', '', ['<button>重试']), ...one(2, 2, 'onClick={b}', '刷新')]],
+    ['属性跨好几行写的：属性段原样带着换行，闭合行是最后一行', '<button\n  onClick={a}\n  title="说明"\n>\n  <X /> 刷新\n</button>', one(1, 6, 'onClick={a} title="说明"', '刷新')],
   ];
   for (const [what, src, expected] of cases) {
     assert.deepEqual(tidy(buttonParts(src)), expected, what);
@@ -217,76 +259,241 @@ test('取按钮属性与文字的那个函数：下面几种写法都取得对�
   assert.throws(() => buttonParts('<span>说明</span>\n<button onClick={() => load('), /读不懂[\s\S]*第 2 行/, '到文件结尾都没找到标签的结尾：要报错');
 });
 
+/** 一份去过注释的源码：文件、按行切开的内容、里面的按钮。属性段读不懂时报错并带上文件名——悄悄跳过等于这个文件不查 */
+function scanSource(file: string, stripped: string): { file: string; lines: string[]; parts: Part[] } {
+  const lines = stripped.split('\n');
+  try {
+    return { file, lines, parts: buttonParts(stripped) };
+  } catch (e) {
+    throw new Error(`${file}：${(e as Error).message}`);
+  }
+}
+type Scanned = ReturnType<typeof scanSource>;
+
+test('一份源码读不懂按钮的属性段时报错，带上文件名——不悄悄跳过（悄悄跳过等于这个文件不查）', () => {
+  assert.throws(() => scanSource('x/page.tsx', '<span>说明</span>\n<button onClick={() => load('), /x\/page\.tsx：[\s\S]*第 2 行/);
+});
+
+/** 「重试」单独成一个词：前后都不是汉字（U+4E00–U+9FFF 是汉字区）。连着别的字写的（「请重试」「重试中」）不算 */
+const isStandaloneRetry = (text: string) => /(^|[^一-鿿])重试(?=[^一-鿿]|$)/.test(text);
+/** 满足条件的行号（从 1 数） */
+const linesWith = (lines: string[], pred: (line: string) => boolean) => lines.flatMap((line, i) => (pred(line) ? [i + 1] : []));
+/** 按钮里带着「重试」的文字：去掉嵌的标签与花括号里的写法以后剩的文字，和它里面的字面 */
+const labelsSayingRetry = (part: Part) => [part.text.replace(/\s+/g, ' ').trim(), ...part.quoted].filter((label) => label.includes('重试'));
+const labelOf = (part: Part) => [part.text.replace(/\s+/g, ' ').trim(), ...part.quoted].filter(Boolean).join('」「');
+
+// 属性的值里带「重试」，四种写法都认：双引号、单引号、反引号、花括号里当行写下的
+const buttonNameSaysRetry = /\b(?:aria-label|title)\s*=\s*(?:"[^"]*重试|'[^']*重试|`[^`]*重试|\{[^\n]*重试)/;
+const ariaLabelSaysRetry = /\baria-label\s*=\s*(?:"[^"]*重试|'[^']*重试|`[^`]*重试|\{[^\n]*重试)/;
+
+test('「重试」单独成一个词：前后都不是汉字才算', () => {
+  assert.deepEqual(['重试', '> 重试 <', '「重试」', "'重试'", '重试，或「重拍」'].filter(isStandaloneRetry), ['重试', '> 重试 <', '「重试」', "'重试'", '重试，或「重拍」']);
+  assert.deepEqual(['请重试', '点击重试', '重试中', '重试摄像头', '重新试'].filter(isStandaloneRetry), []);
+});
+
+test('属性值里带「重试」的四种写法都认：双引号、单引号、反引号、花括号里当行写下的；别的属性、值里没有的不算', () => {
+  const lines = [
+    'title="请重试"',
+    "title='请重试'",
+    'title=`请重试${n}次`',
+    "title={x ? '请重试' : '刷新'}",
+    'aria-label="重试"',
+    "aria-label='重试'",
+    'aria-label={`重试${n}次`}',
+    'aria-label={x ? "请重试" : "刷新"}',
+    'data-tip="请重试"',
+    'title="刷新"',
+    'subtitle="请重试"',
+    'onClick={() => retry()}',
+  ];
+  assert.deepEqual(lines.filter((line) => buttonNameSaysRetry.test(line)), lines.slice(0, 8));
+  assert.deepEqual(lines.filter((line) => ariaLabelSaysRetry.test(line)), [lines[4], lines[5], lines[6], lines[7]]);
+});
+
+/** 在去过注释的源码里找「重试」，三路各报各的；登记过的（registeredLines：文件、那一行）不算。
+ *  ① 单独成一个词的「重试」：写在文字节点里的（单独一行也算）、写在字符串里的按钮名——报「文件:行号：那一行」
+ *  ② 按钮里面的文字带「重试」，前后有没有别的字都算（「重试一下」「点击重试」）；写在花括号里的字面也算——报「文件:开始标签的行号：「文字」」
+ *  ③ 按钮的名字（aria-label）与按钮上的悬浮提示（title）；别的元素上的 aria-label 查那一行（title 不查，那都是说明）——报「文件:行号」
+ *  登记按行、不按文件：那一行单独成词的「重试」不算数；按钮占的那几行（开始标签到闭合标签）里有一行登记过，
+ *  这个按钮就算登记了（文字、名字、悬浮提示一并算） */
+function retryHits(files: Scanned[], registeredLines: Array<[file: string, line: string, ...unknown[]]>) {
+  const registry = new Set(registeredLines.map(([file, line]) => `${file}\u0000${line}`));
+  const isRegistered = (file: string, text: string) => registry.has(`${file}\u0000${text}`);
+  const trimmed = (item: Scanned, line: number) => item.lines[line - 1].trim();
+  const isRegisteredButton = (item: Scanned, part: Part) =>
+    item.lines.slice(part.line - 1, part.endLine).some((text) => isRegistered(item.file, text.trim()));
+  return {
+    standalone: files.flatMap((item) => linesWith(item.lines, isStandaloneRetry)
+      .filter((line) => !isRegistered(item.file, trimmed(item, line)))
+      .map((line) => `${item.file}:${line}：${trimmed(item, line)}`)),
+    inButtons: files.flatMap((item) => item.parts
+      .filter((part) => labelsSayingRetry(part).length > 0 && !isRegisteredButton(item, part))
+      .map((part) => `${item.file}:${part.line}：「${labelOf(part)}」`)),
+    inNames: [...new Set(files.flatMap((item) => [
+      ...item.parts.filter((part) => buttonNameSaysRetry.test(part.attrs) && !isRegisteredButton(item, part)).map((part) => `${item.file}:${part.line}`),
+      ...linesWith(item.lines, (line) => ariaLabelSaysRetry.test(line)).filter((line) => !isRegistered(item.file, trimmed(item, line))).map((line) => `${item.file}:${line}`),
+    ]))],
+  };
+}
+
+test('找「重试」的三路：拿几行样例源码试——哪些报、报成什么、登记了的不报、登记认文件', () => {
+  const src = stripComments([
+    "export const label = '重试';",                                     // 1  单独成词的字符串
+    "export const hint = '请稍后重试';",                                 // 2  连着别的字写的提示句：三路都不报
+    "export const hint2 = '请点击「确认签到」重试，或「重拍」';",           // 3  前后是引号、标点：单独成词
+    'export const A = () => <button onClick={load}>重试</button>;',      // 4  按钮文字单独成词：①②都报
+    'export const B = () => <button onClick={load}>点击重试</button>;',   // 5  按钮文字连着写：②报
+    "export const C = () => <button onClick={load}>{x ? '重试一下' : '刷新'}</button>;", // 6  写在花括号里的字面：②报
+    'export const D = () => <button onClick={load} title="重试">刷新</button>;',          // 7  按钮上的悬浮提示：①③都报（属性值里也是单独成词的「重试」）
+    'export const E = () => (',                                           // 8
+    '  <button',                                                          // 9  多行的按钮：开始标签
+    '    onClick={load}',                                                 // 10
+    '    title="请重试"',                                                  // 11 多行按钮的悬浮提示
+    '  >',                                                                // 12
+    '    重试摄像头',                                                      // 13 多行按钮的文字
+    '  </button>',                                                        // 14
+    ');',                                                                 // 15
+    'export const F = () => <button onClick={load}>刷新</button>;',      // 16 什么都没有
+    'export const G = () => <span aria-label="重试" />;',                 // 17 别的元素上的 aria-label：①③都报
+    'export const H = () => <span title="请重试" />;',                    // 18 别的元素上的悬浮提示：不查
+    '// 整行注释里的「重试」',                                              // 19
+    'export const I = () => <button onClick={load} />;',                 // 20 自闭合的，什么都没有
+    'export const J = () => <button onClick={load} title="重试归档" />;', // 21 自闭合的也查名字
+    'export const K = () => (',                                           // 22 多行的按钮：
+    '  <button onClick={load}>',                                          // 23
+    '    重试',                                                            // 24 文字单独一行、单独成词：①②都报
+    '  </button>',                                                        // 25
+    ');',                                                                 // 26
+  ].join('\n'));
+  const files: Scanned[] = [{ file: 'a.tsx', lines: src.split('\n'), parts: buttonParts(src) }];
+  const all = retryHits(files, []);
+  assert.deepEqual(all.standalone, [
+    "a.tsx:1：export const label = '重试';",
+    "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';",
+    'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;',
+    'a.tsx:7：export const D = () => <button onClick={load} title="重试">刷新</button>;',
+    'a.tsx:17：export const G = () => <span aria-label="重试" />;',
+    'a.tsx:24：重试',
+  ]);
+  assert.deepEqual(all.inButtons, ['a.tsx:4：「重试」', 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', 'a.tsx:9：「重试摄像头」', 'a.tsx:23：「重试」']);
+  // 顺序：先按钮上的（按出现的先后），再别的元素上的 aria-label 那一行
+  assert.deepEqual(all.inNames, ['a.tsx:7', 'a.tsx:9', 'a.tsx:21', 'a.tsx:17']);
+  // 登记认文件、认那一行（去掉首尾空白）；按钮占的那几行里有一行登记过，这个按钮的文字、名字一并算登记了
+  const some = retryHits(files, [
+    // 文件、那一行（后面的处数、为什么这里用不着）
+    ['a.tsx', "export const hint2 = '请点击「确认签到」重试，或「重拍」';"],
+    ['a.tsx', 'export const A = () => <button onClick={load}>重试</button>;'],
+    ['a.tsx', 'export const B = () => <button onClick={load}>点击重试</button>;'],
+    ['a.tsx', 'export const D = () => <button onClick={load} title="重试">刷新</button>;'],
+    ['a.tsx', '重试摄像头'],
+    ['a.tsx', 'export const G = () => <span aria-label="重试" />;'],
+    ['a.tsx', '重试'],
+    ['a.tsx', 'export const J = () => <button onClick={load} title="重试归档" />;'],
+    // 登记在别的文件名下的不认：b.tsx 里登记了这两行，a.tsx 里的照旧报
+    ['b.tsx', "export const label = '重试';"],
+    ['b.tsx', "export const C = () => <button onClick={load}>{x ? '重试一下' : '刷新'}</button>;"],
+  ]);
+  assert.deepEqual(some.standalone, ["a.tsx:1：export const label = '重试';"]);
+  assert.deepEqual(some.inButtons, ['a.tsx:6：「重试一下」「刷新」'], '多行按钮登记了文字那一行，整个按钮算登记了');
+  assert.deepEqual(some.inNames, [], '多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报');
+  // 登记开始标签那一行，也算登记了整个按钮
+  const byOpenTag = retryHits(files, [['a.tsx', '<button']]);
+  assert.deepEqual(byOpenTag.inButtons, ['a.tsx:4：「重试」', 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', 'a.tsx:23：「重试」']);
+  assert.deepEqual(byOpenTag.inNames, ['a.tsx:7', 'a.tsx:21', 'a.tsx:17'], '没登记的按钮照旧报');
+});
+
+/** 登记的每一行（文件、那一行去掉首尾空白、处数）都还在、处数对得上、还用得上。返回不对的地方，都对就是空数组。
+ *  用不上 = 这几行里没有要查的「重试」了（不是单独成词的、不在带「重试」的按钮里、也不是带「重试」的 aria-label）——留着就是白留的一个口子 */
+function registryProblems(files: Scanned[], registered: Array<[file: string, line: string, count: number, ...unknown[]]>): string[] {
+  const problems: string[] = [];
+  for (const [file, line, count] of registered) {
+    const entry = files.find((item) => item.file === file);
+    if (!entry) { problems.push(`${file}：登记在册的文件不在了，把登记去掉`); continue; }
+    const at = linesWith(entry.lines, (text) => text.trim() === line);
+    if (at.length !== count) {
+      problems.push(`${file}：登记的这一行现在有 ${at.length} 处，登记的是 ${count} 处——把登记同步改掉：${line}`);
+      continue;
+    }
+    const needed = at.some((n) => {
+      const text = entry.lines[n - 1].trim();
+      return isStandaloneRetry(text) || ariaLabelSaysRetry.test(text)
+        || entry.parts.some((part) => part.line <= n && n <= part.endLine && (labelsSayingRetry(part).length > 0 || buttonNameSaysRetry.test(part.attrs)));
+    });
+    if (!needed) problems.push(`${file}：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：${line}`);
+  }
+  return problems;
+}
+
+test('登记的核对：每一行都还在、处数对得上、还用得上', () => {
+  const scan = (file: string, lines: string[]): Scanned => ({ file, lines, parts: buttonParts(lines.join('\n')) });
+  const sample = [
+    "export const hint = '请点击「确认签到」重试';",                      // 1  不是按钮的文字：单独成词，查得到
+    'export const B = () => <button onClick={run}>重试归档</button>;',   // 2  同一行的按钮，连着写
+    'export const E = () => (',                                          // 3
+    '  <button',                                                         // 4
+    '    title="请重试"',                                                 // 5  多行按钮的悬浮提示
+    '  >',                                                               // 6
+    '    重试所选',                                                       // 7  多行按钮的文字
+    '  </button>',                                                       // 8
+    ');',                                                                // 9
+    'export const glue = "点击重试";',                                   // 10 连着写、不在按钮里：三路都不查
+    'export const N = () => <span aria-label="请重试" />;',                // 11 别的元素上的 aria-label，连着写：只有这一路查得到
+    'export const P = () => (',                                          // 12 多行的按钮：文字里没有「重试」，悬浮提示里连着写
+    '  <button',                                                         // 13
+    '    onClick={run}',                                                 // 14
+    '    title="请重试一次"',                                              // 15 只有「按钮上的悬浮提示」这一路查得到
+    '  >',                                                               // 16
+    '    发送',                                                           // 17
+    '  </button>',                                                       // 18
+    ');',                                                                // 19
+  ];
+  const files = [scan('a.tsx', sample)];
+  const hint = "export const hint = '请点击「确认签到」重试';";
+  const row2 = 'export const B = () => <button onClick={run}>重试归档</button>;';
+  const problems = (...registered: Array<[string, string, number]>) => registryProblems(files, registered);
+  assert.deepEqual(problems(['a.tsx', hint, 1], ['a.tsx', row2, 1], ['a.tsx', 'title="请重试"', 1], ['a.tsx', '重试所选', 1], ['a.tsx', sample[10], 1], ['a.tsx', 'title="请重试一次"', 1]), []);
+  // 文件不在了
+  assert.deepEqual(problems(['zz.tsx', hint, 0]), ['zz.tsx：登记在册的文件不在了，把登记去掉']);
+  // 这一行改了、删了
+  assert.deepEqual(problems(['a.tsx', 'export const hint = "请点击「确认签到」重试";', 1]),
+    ['a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：export const hint = "请点击「确认签到」重试";']);
+  // 处数对不上：多了一处、少了一处都算
+  const twice = [sample[0], sample[0], ...sample.slice(1)];
+  assert.deepEqual(registryProblems([scan('a.tsx', twice)], [['a.tsx', hint, 1]]),
+    [`a.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：${hint}`]);
+  assert.deepEqual(problems(['a.tsx', hint, 2]), [`a.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：${hint}`]);
+  // 用不上：这一行里没有要查的「重试」
+  assert.deepEqual(problems(['a.tsx', sample[9], 1]), [`a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：${sample[9]}`]);
+  // 处数照样本里数（样本改了这里不用跟着改）；这一条看的是「用不上」那句
+  assert.deepEqual(problems(['a.tsx', ');', sample.filter((text) => text === ');').length]),
+    ['a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：);']);
+});
+
 test('「重试」只剩登记在册的那些：重试的是一个动作的按钮，以及不是按钮的文字（提示句、审计里的动作名、内部日志）', async (t) => {
   // 以后再出现一个「重试」，先想清楚它重试的是动作还是读数据。读数据的叫「刷新」；是动作的按钮、不是按钮的文字才登记到下面。
   // 登记按行、不按文件：写上文件、那一行（去掉首尾空白）、这样的行有几处、为什么留着「重试」。同一个文件里改过名的按钮照旧受查。
   // 按钮的登记：按钮占的那几行里有一行登记过，这个按钮就算登记了（文字、名字、悬浮提示一并算）。
   // 登记的那一行后来改了、删了、多了一处、或者用不上了，这里会红——把登记同步改掉，别留着不管。
+  // 三路怎么找、登记怎么核对，各有用例在前面守着（拿几行样例源码试）；这里拿本门户的真实源码跑一遍，结果都该是空的
   const registered: Array<[file: string, line: string, count: number, why: string]> = [];
-  // 前后都不是汉字的「重试」（U+4E00–U+9FFF 是汉字区）
-  const isStandaloneRetry = (text: string) => /(^|[^一-鿿])重试(?=[^一-鿿]|$)/.test(text);
-  // 属性的值里带「重试」，四种写法都认：双引号、单引号、反引号、花括号里当行写下的
-  const buttonNameSaysRetry = /\b(?:aria-label|title)\s*=\s*(?:"[^"]*重试|'[^']*重试|`[^`]*重试|\{[^\n]*重试)/;
-  const ariaLabelSaysRetry = /\baria-label\s*=\s*(?:"[^"]*重试|'[^']*重试|`[^`]*重试|\{[^\n]*重试)/;
-  const files = Object.entries(sourceFiles()).map(([file, src]) => {
-    try {
-      return { file, lines: src.split('\n'), parts: buttonParts(src) };
-    } catch (e) {
-      throw new Error(`${file}：${(e as Error).message}`);
-    }
-  });
-  const registry = new Map(registered.map(([file, line]) => [`${file}\u0000${line}`, true] as const));
-  const isRegistered = (file: string, text: string) => registry.has(`${file}\u0000${text}`);
-  const trimmed = ({ lines }: { lines: string[] }, line: number) => lines[line - 1].trim();
-  const linesWith = (lines: string[], pred: (line: string) => boolean) => lines.flatMap((line, i) => (pred(line) ? [i + 1] : []));
-  const labelsSayingRetry = (part: { text: string; quoted: string[] }) => [part.text.replace(/\s+/g, ' ').trim(), ...part.quoted]
-    .filter((label) => label.includes('重试'));
-  const labelOf = (part: { text: string; quoted: string[] }) => [part.text.replace(/\s+/g, ' ').trim(), ...part.quoted].filter(Boolean).join('」「');
-  // 这个按钮占的那几行里有一行登记过
-  const isRegisteredButton = (item: { file: string; lines: string[] }, part: { line: number; endLine: number }) =>
-    item.lines.slice(part.line - 1, part.endLine).some((text) => isRegistered(item.file, text.trim()));
-  // ① 单独成一个词的「重试」（前后都不是汉字）：写在文字节点里的（单独一行也算）、写在字符串里的按钮名
-  const standalone = files.flatMap(({ file, lines }) => linesWith(lines, isStandaloneRetry)
-    .map((line) => ({ file, line, text: lines[line - 1].trim() })));
-  // ② 按钮里面的文字带「重试」，前后有没有别的字都算（「重试一下」「点击重试」）；写在花括号里的字面也算
-  const inButtons = files.flatMap((item) => item.parts
-    .filter((part) => labelsSayingRetry(part).length > 0 && !isRegisteredButton(item, part))
-    .map((part) => `${item.file}:${part.line}：「${labelOf(part)}」`));
-  // ③ 按钮的名字（aria-label）和按钮上的悬浮提示（title）里也不写「重试」。按钮上的 title 也查：按钮写着「刷新」、悬浮提示
-  //    还说「重试」的对不上也要抓。所以 title 里是一句说明（「提交失败后可直接重试」）也会报到这里，换个说法就行。
-  //    别的元素上的 title 不查——那都是说明，不是按钮名。别的元素上的 aria-label 查那一行。
-  const inNames = [...new Set(files.flatMap((item) => [
-    ...item.parts.filter((part) => buttonNameSaysRetry.test(part.attrs) && !isRegisteredButton(item, part)).map((part) => `${item.file}:${part.line}`),
-    ...linesWith(item.lines, (line) => ariaLabelSaysRetry.test(line)).filter((line) => !isRegistered(item.file, trimmed(item, line))).map((line) => `${item.file}:${line}`),
-  ]))];
+  const files = Object.entries(sourceFiles()).map(([file, src]) => scanSource(file, src));
+  const hits = retryHits(files, registered);
   // 三路各报各的：第一路红了，另两路报的是什么也一并看得到
   await t.test('① 单独成词的「重试」，每一处都登记在册', () => {
     assert.deepEqual(
-      standalone.filter((hit) => !isRegistered(hit.file, hit.text)).map((hit) => `${hit.file}:${hit.line}：${hit.text}`),
+      hits.standalone,
       [],
       '重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，'
         + '就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行',
     );
   });
   await t.test('② 按钮里的文字带「重试」的，这个按钮登记在册', () => {
-    assert.deepEqual(inButtons, [], '重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面');
+    assert.deepEqual(hits.inButtons, [], '重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面');
   });
   await t.test('③ 按钮的名字（aria-label）与按钮上的悬浮提示（title）里不写「重试」，除非这个按钮登记在册', () => {
-    assert.deepEqual(inNames, [], '按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」');
+    assert.deepEqual(hits.inNames, [], '按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」');
   });
   await t.test('登记的每一行都还在、处数对得上、还用得上', () => {
-    for (const [file, line, count] of registered) {
-      const entry = files.find((item) => item.file === file);
-      assert.ok(entry !== undefined, `${file}：登记在册的文件不在了，把登记去掉`);
-      const at = linesWith(entry.lines, (text) => text.trim() === line);
-      assert.equal(at.length, count, `${file}：登记的这一行现在有 ${at.length} 处，登记的是 ${count} 处——把登记同步改掉：${line}`);
-      // 用不上 = 这一行里没有要查的「重试」了（不在按钮里、也不是单独成词的），留着就是白留的一个口子
-      const needed = at.some((n) => {
-        const text = trimmed(entry, n);
-        return isStandaloneRetry(text) || ariaLabelSaysRetry.test(text)
-          || entry.parts.some((part) => part.line <= n && n <= part.endLine && (labelsSayingRetry(part).length > 0 || buttonNameSaysRetry.test(part.attrs)));
-      });
-      assert.ok(needed, `${file}：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：${line}`);
-    }
+    assert.deepEqual(registryProblems(files, registered), []);
   });
 });
