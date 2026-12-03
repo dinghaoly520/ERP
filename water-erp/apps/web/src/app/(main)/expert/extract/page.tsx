@@ -700,6 +700,22 @@ export function ExpertExtractPage({
       suggestedLeaderId: null,
       generatedAt: new Date().toISOString(),
     });
+    // B2（2026-12-03 实录：换设备/清缓存重开，步骤6 候补区为空）：库内已有候补行时
+    // 重建步骤6候补态——候补无确认语义（用户口径），入库即名单；altPreview 合成最小形态，
+    // 防进入步骤6时误弹配置框；altNotified 按 NOTIFIED 留痕推导
+    const liveAlt = alt.filter(e => e.invitationStatus !== 'declined');
+    if (liveAlt.length > 0) {
+      const altRows = liveAlt.map(toSelected);
+      setAltSelected(altRows);
+      setAltPreview({
+        engine: 'rules', model: '', extractMode: 'specialty_match',
+        analysis: `候补 ${altRows.length} 人（以库内名单为准）`,
+        requiredSpecialties: [], eligiblePool: altRows.length, candidatePool: [],
+        selected: altRows, alternatives: [], shortages: [], suggestedLeaderId: null,
+        generatedAt: new Date().toISOString(),
+      });
+      setAltNotified(liveAlt.every(e => e.notified));
+    }
     // 组队逻辑 AI 总结（2026-11-04）：重进场景与首次抽取的分析同形态——按已分配名单生成，规则降级由后端兜底
     fetchCommitteeAnalysis(pid).then(res => {
       if (res?.analysis) setPreview(p => p ? { ...p, analysis: res.analysis, engine: res.engine } : p);
@@ -725,16 +741,21 @@ export function ExpertExtractPage({
       const merged = new Set([...originalConfirmedIdsRef.current, ...liveMain.map(e => e.userId)]);
       if (merged.size !== originalConfirmedIdsRef.current.size) originalConfirmedIdsRef.current = merged;
     }
-    // ② 步骤6 候补名单（重确认载荷）收敛到库内现任非婉拒候补——转正者自动出局
+    // ② 步骤6 候补名单（重确认载荷）对账——只剔除「库内已是正选（递补/替换转正）或已婉拒」者；
+    //    未入库的保留（抽取后未点确认的阶段结果只存在于会话草稿，按「在库才算」过滤会把它清空——
+    //    2026-12-03 实录：抽完候补关窗重开步骤6为空）
     setAltSelected(prev => {
-      const ids = new Set(liveAlt.map(e => e.userId));
-      const kept = prev.filter(s => ids.has(s.userId));
+      const kept = prev.filter(s => {
+        const l = liveByUser.get(s.userId);
+        return !l || (l.expertRole !== '正选' && l.invitationStatus !== 'declined');
+      });
       return kept.length === prev.length ? prev : kept;
     });
     // ③ 席位数以服务端 committeeSeats 为准（F8 权威；null=存量未落值，保持本地配置）
     if (invitationData.committeeSeats != null) {
       setTotalSeats(prev => (prev === invitationData.committeeSeats ? prev : (invitationData.committeeSeats as 3 | 5 | 7 | 9 | 11)));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- liveByUser 为 invitationData 的派生 memo，同拍更新
   }, [invitationData]);
 
   // 步骤6：进入时初始化候补配额（默认=步骤1配额行×1 席；先配额再抽取——2026-10-20 用户口径，
@@ -2203,7 +2224,7 @@ export function ExpertExtractPage({
           { num: 3, label: '确认通知', desc: '确定组长、发送通知给专家' },
           { num: 4, label: '专家确认与补选', desc: '查看专家回复，弹窗内补选并记录历史' },
           { num: 5, label: '专家组确认', desc: '完成组建，查看最终专家组成员' },
-          { num: 6, label: '候补专家抽取与确认', desc: '按专业配额抽取候补，确认并通知候补专家' },
+          { num: 6, label: '候补专家抽取与通知', desc: '按专业配额抽取候补，短信通知即可（候补无需确认回复）' },
         ]}
         current={step}
         onStepClick={(s) => setStep(s)}
@@ -3615,7 +3636,7 @@ export function ExpertExtractPage({
                       } catch (e: any) { toast.error(userFacingMessage(e, '发送失败')); }
                       setAltNotifying(false);
                     }} disabled={altNotifying} className="neu-btn-soft is-success">
-                      {altNotifying ? '发送中...' : '确认并通知候补专家'}
+                      {altNotifying ? '发送中...' : '通知候补专家'}
                     </button>
                     </>
                   )}

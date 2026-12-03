@@ -273,14 +273,15 @@ describe('ExpertExtractionService', () => {
       expect(prisma.auditLog.create).not.toHaveBeenCalled();
     });
 
-    it('已分配本项目的专家重复确认 → 替换式重写（非追加模式清旧写新，不拒绝）', async () => {
+    it('已分配本项目的专家重复确认 → 替换式重写（非追加只清正选；候补行保留——2026-12-03 主名单重抽不销毁已通知候补）', async () => {
       prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '项目', suppliers: [] });
       prisma.user.findMany.mockResolvedValue([
         { id: 'u1', role: 'bid_expert', isActive: true, expertProfile: { availability: '可用', entryStatus: 'ACTIVE' }, bidExperts: [{ id: 'be1' }] },
       ]);
       const res = await service.confirmExtraction('p1', dto(), 'op1');
       expect(res.success).toBe(true);
-      expect(prisma.bidExpert.deleteMany).toHaveBeenCalledWith({ where: { projectId: 'p1' } });
+      expect(prisma.bidExpert.deleteMany).toHaveBeenCalledWith({ where: { projectId: 'p1', expertRole: '正选' } });
+      expect(prisma.bidExpert.deleteMany).not.toHaveBeenCalledWith({ where: { projectId: 'p1' } });
       expect(prisma.bidExpert.upsert).toHaveBeenCalled();
     });
 

@@ -581,10 +581,13 @@ export class ExpertExtractionService {
           data: { committeeSeats: dto.totalSeats },
         });
       }
-      // 非追加模式（默认）：先清空旧 BidExpert 记录再写入（初次抽取替换专家组用）
+      // 非追加模式（默认）：先清空旧正选记录再写入（初次抽取/整体重抽替换专家组用）。
+      // 2026-12-03 收口：只清正选——候补是独立流程（步骤6 抽取+短信通知）建立的名单，
+      // 主名单重抽不得静默销毁已通知入库的候补（实录：重抽后开标确认页/向导候补区双双为空）；
+      // 候补的替换由步骤6 重抽自管（下方 candidates 写入前先清旧候补）。
       // 追加模式（补选）：保留已存在记录，仅追加新增专家
       if (!dto.append) {
-        await tx.bidExpert.deleteMany({ where: { projectId } });
+        await tx.bidExpert.deleteMany({ where: { projectId, expertRole: '正选' } });
       } else if ((dto.experts ?? []).some(e => e.isLead)) {
         // I6（2026-09-24 全链审计）：追加 isLead 卫生——镜像 setLeader：追加带 isLead 的专家前
         // 先清现有组长，否则 upsert update 分支写 isLead 却不清旧值 → append 铸出双组长
