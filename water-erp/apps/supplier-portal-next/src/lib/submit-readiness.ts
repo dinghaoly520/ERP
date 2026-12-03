@@ -143,7 +143,12 @@ export const REUPLOAD_LOAD_FAILED_COPY: SubmitBlock = {
   title: SUBMIT_BLOCK_COPY['load-failed'].title.replace('投递', '补传'),
 };
 
-/** 取不到供应商身份（身份接口读取失败，或者返回里没有编号）：与提交页同一句，一个字不差——这句话里没有「投递」要换成「补传」，也没有别的做法可写 */
+/**
+ * 取不到供应商身份（身份接口读取失败，或者返回里没有编号）：用提交页「取不到身份」那一条的标题，一个字不差。
+ * 提交页自己只有身份接口回 200 而没有编号时才走到那一条——读取失败时它落进页面自己的兜底分支、说「无法获取投递所需的信息」
+ * （提交页那一次读取没有单独接住，2026-12-03 走查实录）；这里两种都算取不到身份。
+ * 这句话里没有「投递」要换成「补传」，除了刷新也没有别的做法可写，所以只有标题。
+ */
 const REUPLOAD_IDENTITY_MISSING_COPY: SubmitBlock = { title: SUBMIT_BLOCK_COPY['identity-missing'].title };
 
 /**

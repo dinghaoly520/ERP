@@ -58,6 +58,12 @@ const blocksInStrip = (html: string) => {
   return count(html.slice(from), '<div');
 };
 
+/**
+ * 页面上的文字：把标签整个去掉，连属性一起去——悬浮提示、无障碍标签里的字不算，触屏上看不到。
+ * 只查「整段 HTML 里有没有这句话」不够：只有标题的说明条把它挪进 title 属性，照样找得到（评审第五批的建议，改法先写成变异体证实过能存活）。
+ */
+const textOf = (html: string) => html.replace(/<[^>]*>/g, '');
+
 test('证书过期：「开标期补传」置灰；原因直接写在页面上，不藏在悬浮提示里；给出「前往重新绑定」；不出弹窗', () => {
   const html = renderToStaticMarkup(createElement(CaBidReuploadBlockedView, { block: REUPLOAD_CERT_EXPIRED_COPY, onGoUkey: () => {} }));
   const reupload = buttonAttrs(html, '开标期补传');
@@ -101,10 +107,14 @@ test('平台暂时收不了：「开标期补传」置灰；原因写在页面�
 test('补传要用的信息取不到（请刷新重试）：「开标期补传」置灰，只有一句标题；没有正文就不留空的那一行', () => {
   const html = renderToStaticMarkup(createElement(CaBidReuploadBlockedView, { block: REUPLOAD_LOAD_FAILED_COPY, onGoUkey: () => {} }));
   assert.match(buttonAttrs(html, '开标期补传'), /\bdisabled/, '「开标期补传」置灰');
-  assert.ok(html.includes(REUPLOAD_LOAD_FAILED_COPY.title), '标题是页面上的文字');
+  assert.ok(textOf(html).includes(REUPLOAD_LOAD_FAILED_COPY.title), '这句话是页面上的文字，不在悬浮提示里');
   assert.ok(!html.includes('hall-act-alert-row'), '没有正文、没有按钮，就不出这一行（空行会在说明条下面多留一截空白）');
   // 上面那句只认那一行的类名：这一行照常渲染、类名换掉，它就空过了（评审第二轮用这个改法证实过）——所以再数一遍块
   assert.equal(blocksInStrip(html), 2, '说明条里只有两块：条、放标题的那一块——没有多出放正文的那一行');
+  // 说明条不藏着（与证书过期那条同款）：只有标题的两种情形也查——文字还在页面结构里、却被藏起来时，上面几句都看不出
+  const strip = html.match(/<div class="hall-act-alert"[^>]*>/);
+  assert.ok(strip, '有原因说明这一块');
+  assert.doesNotMatch(strip[0], /\shidden\b|aria-hidden="true"/, '原因说明不隐藏');
 });
 
 test('取不到供应商身份（请刷新重试）：「开标期补传」置灰，只有一句标题、没有空的那一行；没有别的按钮；不出弹窗', () => {
@@ -115,12 +125,13 @@ test('取不到供应商身份（请刷新重试）：「开标期补传」置�
   const reupload = buttonAttrs(html, '开标期补传');
   assert.match(reupload, /\bdisabled/, '「开标期补传」置灰');
   assert.equal(count(html, '<button'), 1, '页面上只有这一个按钮');
-  assert.ok(html.includes(block.title), '标题是页面上的文字');
+  assert.ok(textOf(html).includes(block.title), '这句话是页面上的文字，不在悬浮提示里');
   assert.equal(blocksInStrip(html), 2, '说明条里只有两块：条、放标题的那一块');
   assert.ok(!html.includes('role="dialog"'), '不出弹窗');
   assert.ok(!html.includes('type="file"') && !html.includes('type="password"'), '没有选文件、输 PIN 的地方');
   const strip = html.match(/<div class="hall-act-alert"[^>]*>/);
   assert.ok(strip, '有原因说明这一块');
+  assert.doesNotMatch(strip[0], /\shidden\b|aria-hidden="true"/, '原因说明不隐藏');
   const describedBy = reupload.match(/aria-describedby="([^"]+)"/);
   assert.ok(describedBy && strip[0].includes(` id="${describedBy[1]}"`), '按钮指向的就是说明条这一块');
 });

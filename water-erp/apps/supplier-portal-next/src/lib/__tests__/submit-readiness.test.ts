@@ -232,7 +232,7 @@ test('补传入口在四种情形下把原因说出来：证书已过期、平�
   // 2026-12-03 用户裁定：取不到供应商身份时，大厅也出说明条（此前不出入口）
   const identity = reuploadBlockFor({ kind: 'identity-missing' });
   assert.ok(identity, '取得到提示');
-  assert.equal(identity.title, SUBMIT_BLOCK_COPY['identity-missing'].title, '与提交页同一句');
+  assert.equal(identity.title, SUBMIT_BLOCK_COPY['identity-missing'].title, '与提交页「取不到身份」那一条同一句');
   assert.equal(reuploadBlockFor(judge(BOUND)), null);
   assert.equal(reuploadBlockFor({ kind: 'need-bind' }), null, '没绑不出提示');
   // 逐种情形过一遍：除了没绑，其余都取得到提示、标题不是空的
@@ -243,14 +243,18 @@ test('补传入口在四种情形下把原因说出来：证书已过期、平�
   }
 });
 
-test('开标大厅的补传入口遇到「取不到供应商身份」：和提交页同一句（只有标题，让人刷新重试）；没有正文、没有去证书页的按钮', () => {
+test('开标大厅的补传入口遇到「取不到供应商身份」：用提交页「取不到身份」那一条的标题（只有标题，让人刷新重试）；没有正文、没有去证书页的按钮', () => {
+  const submit = SUBMIT_BLOCK_COPY['identity-missing'];
   const reupload = reuploadBlockFor({ kind: 'identity-missing' });
   assert.ok(reupload, '取得到提示');
-  assert.equal(reupload.title, SUBMIT_BLOCK_COPY['identity-missing'].title, '与提交页同一句');
+  assert.equal(reupload.title, submit.title, '与提交页那一条同一句');
   // 字面也锁住：两处各改各的、悄悄走样时它照样成立
   assert.equal(reupload.title, '供应商身份信息获取失败，请刷新重试');
   assert.ok(!reupload.body, '只有标题：这件事不谈证书，除了刷新也没有别的做法');
   assert.ok(!reupload.goToUkey, '没有去证书页的按钮');
+  // 提交页那一条也只有标题——大厅这句取的是它的标题，它多出正文时两处说的话就对不上了。
+  // （这一条以前没有用例管：给它加一段正文，全量用例照样绿——评审第五批的建议，先写成变异体证实过）
+  assert.deepEqual(submit, { title: '供应商身份信息获取失败，请刷新重试' }, '提交页「取不到身份」那一句照稿锁住，只有标题');
 });
 
 test('其余三种情形不带去证书页的按钮，也不挂「投递前需绑定 CA 证书」那句正文', () => {
