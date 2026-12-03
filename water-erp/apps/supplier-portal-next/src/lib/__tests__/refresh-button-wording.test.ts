@@ -11,6 +11,7 @@
  * 只认「单独成词」不够：「重试一下」「点击重试」这种与别的字连写的按钮名会漏（2026-12-03 评审指出，先写成变异体证实过），
  * 所以按钮里面的文字不问前后有没有别的字；提示文字（「请稍后重试」）不在按钮里，不牵连，挂在别的元素上的悬浮提示也不牵连。
  * 「按钮」指 <button> 和 <SpButton>（门户里重新读数据的按钮都是这两种）；别的元素不在这条里。
+ * 取按钮属性与文字的那个函数（buttonParts）另有一条用例，按写法逐种守着。
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -83,7 +84,8 @@ test('改过名的那 22 个按钮，文字都是「刷新」（按文件数，�
 
 /** 源码里每个 <button>、<SpButton>：所在行、属性段，以及它和闭合标签之间的文字（去掉里面嵌的标签和花括号里的写法）。
  *  找标签的结尾要认得属性里的引号和花括号——`onClick={() => load()}` 里那个 `>` 不是标签的结尾；
- *  自闭合的（<button … />）没有文字、只有属性，记下后紧挨着往下找，不要拿它去和后面某个闭合标签配成一对 */
+ *  自闭合的（<button … />）没有文字、只有属性，记下后紧挨着往下找，不要拿它去和后面某个闭合标签配成一对。
+ *  找不到闭合标签的不算（写坏了的代码轮不到这里来管）。各种写法另有一条用例守着（下面） */
 function buttonParts(src: string): Array<{ line: number; attrs: string; text: string }> {
   const out: Array<{ line: number; attrs: string; text: string }> = [];
   const open = /<(button|SpButton)\b/g;
@@ -99,20 +101,48 @@ function buttonParts(src: string): Array<{ line: number; attrs: string; text: st
       else if (ch === '>' && depth === 0) break;
     }
     if (i >= src.length) continue;
-    const selfClosing = src[i - 1] === '/';
-    out.push({
-      line: src.slice(0, open.lastIndex).split('\n').length,
-      attrs: src.slice(open.lastIndex, selfClosing ? i - 1 : i),
-      text: '',
-    });
-    if (selfClosing) { open.lastIndex = i + 1; continue; }
-    const close = src.indexOf(`</${m[1]}>`, i + 1);
-    if (close < 0) { open.lastIndex = i + 1; continue; }
-    out[out.length - 1].text = src.slice(i + 1, close).replace(/<[^>]*>/g, ' ').replace(/\{[\s\S]*?\}/g, ' ');
-    open.lastIndex = close;
+    const part = { line: src.slice(0, open.lastIndex).split('\n').length, attrs: '', text: '' };
+    if (src[i - 1] === '/') {
+      part.attrs = src.slice(open.lastIndex, i - 1);
+      out.push(part);
+      open.lastIndex = i + 1;
+      continue;
+    }
+    part.attrs = src.slice(open.lastIndex, i);
+    // 闭合标签的 > 前可以有空格（</button >），也认
+    const closing = new RegExp(String.raw`</${m[1]}\s*>`).exec(src.slice(i + 1));
+    if (!closing) { open.lastIndex = i + 1; continue; }
+    const close = i + 1 + closing.index;
+    part.text = src.slice(i + 1, close).replace(/<[^>]*>/g, ' ').replace(/\{[\s\S]*?\}/g, ' ');
+    out.push(part);
+    open.lastIndex = close + closing[0].length;
   }
   return out;
 }
+
+test('取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着）', () => {
+  const tidy = (parts: ReturnType<typeof buttonParts>) => parts.map((part) => ({
+    line: part.line,
+    attrs: part.attrs.replace(/\s+/g, ' ').trim(),
+    text: part.text.replace(/\s+/g, ' ').trim(),
+  }));
+  const one = (line: number, attrs: string, text: string) => [{ line, attrs, text }];
+  const cases: Array<[what: string, src: string, expected: ReturnType<typeof tidy>]> = [
+    ['属性里的箭头函数带 >，不是标签的结尾', '<button onClick={() => load()}>刷新</button>', one(1, 'onClick={() => load()}', '刷新')],
+    ['属性的引号里有 >，也不是标签的结尾', '<button title="a>b" onClick={retry}>重试</button>', one(1, 'title="a>b" onClick={retry}', '重试')],
+    ['自闭合的只有属性，不拿它去和后面的闭合标签配成一对', '<SpButton onClick={retry} />\n<span>请稍后重试</span>\n<button>刷新</button>',
+      [...one(1, 'onClick={retry}', ''), ...one(3, '', '刷新')]],
+    ['跨行写的：行号是开始标签那一行', '<div>\n<SpButton\n  onClick={retry}\n>\n  刷新\n</SpButton>', one(2, 'onClick={retry}', '刷新')],
+    ['文字里有图标：只留文字', '<button onClick={retry}><RotateCcw size={10} /> 重试</button>', one(1, 'onClick={retry}', '重试')],
+    ['文字是写法（花括号）：去掉，不当作文字', "<SpButton onClick={retry}>{loading ? '刷新中' : '刷新'}</SpButton>", one(1, 'onClick={retry}', '')],
+    ['闭合标签的 > 前有空格，也配得上', '<button>刷新</button >\n<button>重试</button>', [...one(1, '', '刷新'), ...one(2, '', '重试')]],
+    ['找不到闭合标签的那一个跳过，接着往下找', '<button onClick={retry}>\n<button title="x" />', one(2, 'title="x"', '')],
+    ['名字相近的标签不算（<buttons>、<SpButtonX>，自闭合的和成对的）', '<buttons onClick={retry} />\n<SpButtonX>重试</SpButtonX>', []],
+  ];
+  for (const [what, src, expected] of cases) {
+    assert.deepEqual(tidy(buttonParts(src)), expected, what);
+  }
+});
 
 test('文字是「重试」的按钮只剩两个：证书登录、绑定向导启动失败后的那两个（重试的是一个动作，不是读数据）', () => {
   // 重新读数据的按钮都叫「刷新」；以后再添一个「重试」按钮，先想清楚它重试的是动作还是读数据，是动作才登记到这里。
