@@ -75,7 +75,7 @@ export function ReExtractModal({
   const [busy, setBusy] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState('');
-  const [declineReason, setDeclineReason] = useState('');
+  const [declineReason, setDeclineReason] = useState(''); // 代回应理由（确认/婉拒共用，必填 ≥5 字）
   // 本席位累计排除（含已婉拒的历轮候选）；弹窗会话内只增
   const excludedRef = useRef<Set<string>>(new Set());
   const targetMarkedRef = useRef(false);
@@ -241,16 +241,16 @@ export function ReExtractModal({
     }
   };
 
-  /** 状态步：代婉拒当前候选（电话核实无法到场）→ 可继续下一轮 */
-  const handleProxyDecline = async () => {
+  /** 状态步：代回应当前候选（与专家确认的代回应设计一致——电话核实后代为确认/婉拒，理由必填留痕） */
+  const handleProxyMark = async (target: 'confirmed' | 'declined') => {
     if (!candidate) return;
-    if (declineReason.trim().length < 5) { setError('请填写理由（至少 5 个字）'); return; }
+    if (declineReason.trim().length < 5) { setError('请填写代回应理由（至少 5 个字）'); return; }
     setBusy(true); setError('');
     try {
-      await proxyMarkExpertInvitation(project.id, candidate.userId, 'declined', declineReason.trim());
-      setCandidateStatus('declined');
+      await proxyMarkExpertInvitation(project.id, candidate.userId, target, declineReason.trim());
+      setCandidateStatus(target);
     } catch (e) {
-      setError(userFacingMessage(e, '代为婉拒失败'));
+      setError(userFacingMessage(e, target === 'confirmed' ? '代为确认失败' : '代为婉拒失败'));
     } finally {
       setBusy(false);
     }
@@ -382,18 +382,19 @@ export function ReExtractModal({
                 {candidateStatus === 'declined' && <StatusBadge tone="red">已婉拒</StatusBadge>}
               </div>
               <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
-                {candidateStatus === 'pending' && '短信已发送——专家点击链接确认；若电话核实无法到场，可代为婉拒后继续补抽'}
+                {candidateStatus === 'pending' && '短信已发送——专家可点击链接自答；电话核实后也可代为确认（补抽即完成）或代为婉拒（继续补抽）'}
                 {candidateStatus === 'confirmed' && '该专家已确认参加，补抽完成'}
                 {candidateStatus === 'declined' && '该专家无法到场——可继续补抽下一轮'}
               </div>
             </div>
             {candidateStatus === 'pending' && (
               <label className="block">
-                <span className="text-xs font-semibold text-[var(--muted-foreground)]">代为婉拒理由（电话核实无法到场时填写，至少 5 个字）</span>
+                <span className="text-xs font-semibold text-[var(--muted-foreground)]">代回应理由（电话核实后代为确认或代为婉拒，至少 5 个字）</span>
                 <input value={declineReason} onChange={e => setDeclineReason(e.target.value)} placeholder="如：电话核实本人出差无法到场" className="workbench-input mt-1.5 !h-[38px] w-full !text-[13px]" />
-                <button onClick={() => void handleProxyDecline()} disabled={busy} className="neu-btn-soft !h-9 !mt-2 !text-[13px] disabled:opacity-50">
-                  {busy ? <Loader2 size={14} className="animate-spin" /> : null}代为婉拒
-                </button>
+                <div className="mt-2 flex items-center gap-2">
+                  <button onClick={() => void handleProxyMark('confirmed')} disabled={busy} className="neu-btn-xs is-success">代为确认</button>
+                  <button onClick={() => void handleProxyMark('declined')} disabled={busy} className="neu-btn-xs is-danger">代为婉拒</button>
+                </div>
               </label>
             )}
           </div>
