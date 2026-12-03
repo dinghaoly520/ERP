@@ -28,7 +28,9 @@ import {
   proxyMarkExpertInvitation,
   sendExtractionNotify,
   specialtyPoolCounts,
+  getDemandRepDirectory,
   type ExtractionSelected,
+  type DemandRepDirectoryItem,
 } from '@/lib/api/expert';
 import { fetchCurrentUser } from '@/lib/api/auth';
 import { fetchMyCompanyInfo } from '@/lib/api/company-info';
@@ -63,6 +65,8 @@ export function ReExtractModal({
   const [specialtiesSel, setSpecialtiesSel] = useState<string[]>([]); // 专业多选（合并抽 1 人）
   const [specialties, setSpecialties] = useState<string[]>([]);
   const [poolCounts, setPoolCounts] = useState<Array<{ specialty: string; count: number }>>([]);
+  const [companySpecs, setCompanySpecs] = useState<Map<string, string[]>>(new Map()); // 公司→可选专业（懒加载，配额行同款）
+  const [directory, setDirectory] = useState<DemandRepDirectoryItem[]>([]); // 在用可用库目录（行内专业人数按公司并集口径）
   const [openLocation, setOpenLocation] = useState('');
   const [notifyCompany, setNotifyCompany] = useState(''); // 归属公司（通知关键词）
   const [candidate, setCandidate] = useState<ExtractionSelected | null>(null);
@@ -91,16 +95,18 @@ export function ReExtractModal({
       stopPoll();
       void (async () => {
         try {
-          const [cs, sp, me, my, pc] = await Promise.all([
+          const [cs, sp, me, my, pc, dir] = await Promise.all([
             listPoolCompanies().catch(() => []),
             listSpecialties().catch(() => [] as string[]),
             fetchCurrentUser().catch(() => null),
             fetchMyCompanyInfo().catch(() => null),
             specialtyPoolCounts().catch(() => []),
+            getDemandRepDirectory().catch(() => ({ items: [] as DemandRepDirectoryItem[] })),
           ]);
           setCompanies(cs.map(c => ({ id: c.id, name: c.name })));
           setSpecialties(sp);
           setPoolCounts(pc);
+          setDirectory(dir.items ?? []);
           // 通知关键词（2026-10-27 口径：归属公司=登录人公司；开标地点=默认场所优先）
           setNotifyCompany(me?.company?.trim() || my?.name || '四川省水利发展集团');
           setOpenLocation((my?.places ?? []).find(p => p.isDefault)?.address || (my?.places ?? [])[0]?.address || '');
@@ -127,6 +133,43 @@ export function ReExtractModal({
     pollRef.current = setInterval(poll, 5000);
     return stopPoll;
   }, [phase, candidate, project.id, stopPoll]);
+
+  // 专业随公司联动（2026-12-03 用户口径，配额行同款）：逐公司懒加载 listSpecialties(companyId) 缓存，
+  // 选项=所选公司专业并集（同名合并去重，按公司口径人数降序）；未选公司=全库（池口径人数降序）。
+  // 懒加载未就绪时暂以全量兜底避免空下拉；公司变化后清洗不在新选项集里的已选专业。
+  const companySpecsPending = useRef(new Set<string>());
+  useEffect(() => {
+    for (const id of companyIds) {
+      if (!id || companySpecs.has(id) || companySpecsPending.current.has(id)) continue;
+      companySpecsPending.current.add(id);
+      listSpecialties(id)
+        .then(list => setCompanySpecs(prev => { const n = new Map(prev); n.set(id, list); return n; }))
+        .catch(() => {})
+        .finally(() => { companySpecsPending.current.delete(id); });
+    }
+  }, [companyIds, companySpecs]);
+  const specCount = (sp: string): number => {
+    if (companyIds.length === 0) return poolCounts.find(pc => pc.specialty === sp)?.count ?? 0;
+    let n = 0;
+    for (const e of directory) if (companyIds.includes(e.companyId) && e.specialty === sp) n++;
+    return n;
+  };
+  const specOptions = useMemo((): string[] => {
+    if (companyIds.length === 0) return [...specialties].sort((a, b) => specCount(b) - specCount(a));
+    const union = new Set<string>();
+    companyIds.forEach(id => (companySpecs.get(id) ?? []).forEach(sp => union.add(sp)));
+    // 所选公司专业尚未加载完成（缓存 miss 且在途）→ 暂以全量兜底，加载完成后再收窄
+    if (union.size === 0 && companyIds.some(id => !companySpecs.has(id))) return specialties;
+    return [...union].sort((a, b) => specCount(b) - specCount(a));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- specCount 依赖 companyIds/directory/poolCounts，随主要依赖同拍变化
+  }, [companyIds, companySpecs, specialties, directory, poolCounts]);
+  // 陈旧专业清洗：公司切换后，已选专业不在新选项集里即移除（配额行「陈旧公司清洗」同口径）
+  useEffect(() => {
+    setSpecialtiesSel(prev => {
+      const kept = prev.filter(sp => specOptions.includes(sp));
+      return kept.length === prev.length ? prev : kept;
+    });
+  }, [specOptions]);
 
   const openTimeFormatted = useMemo(() => {
     try {
@@ -286,10 +329,10 @@ export function ReExtractModal({
               />
               <QuotaMultiSelect
                 className="min-w-[150px] flex-1"
-                options={specialties.map(sp => { const n = poolCounts.find(pc => pc.specialty === sp)?.count ?? 0; return { value: sp, label: sp, hint: n > 0 ? `${n}人·库内` : undefined }; })}
+                options={specOptions.map(sp => { const n = specCount(sp); return { value: sp, label: sp, hint: n > 0 ? `${n}人·库内` : undefined }; })}
                 selected={specialtiesSel}
                 onChange={setSpecialtiesSel}
-                placeholder="选择专业"
+                placeholder={companyIds.length > 0 ? '选择专业（随所选公司）' : '选择专业'}
                 title="专业"
               />
               <span
