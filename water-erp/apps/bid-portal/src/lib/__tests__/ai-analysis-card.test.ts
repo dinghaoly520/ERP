@@ -113,3 +113,90 @@ test("同时有失败家：失败家占第一行，报告的原因另起一行�
   // 注释里也不留，免得日后照着抄回去
   assert.doesNotMatch(card, /各投标单位的分析结果不受影响/);
 });
+
+// ── 按钮颜色（2026-12-03 用户提出：进度卡上的三个按钮是同一个颜色）──
+// 卡内按钮用的紧凑按钮类 .neu-btn-xs 是样式表里手写的类，不在类层里；类名里写的文字颜色工具类
+// （text-[var(--danger)]、text-[oklch(…)]）在工具类层——层外的规则恒压过层内的。所以此前写的
+// 「红字 / 蓝字」在页面上并不成立：按钮全是按钮类自带的灰色。颜色改走按钮类自带的变体类
+// （红 is-danger、蓝 is-info）。这里守两件事：该红的是红、该蓝的是蓝；不再写压不住的颜色工具类。
+const css = read("../../app/globals.css");
+/** 写在按钮类名里压不过按钮类自带颜色的那些工具类（文字颜色、深色实心底、白字） */
+const INERT_COLOUR_UTIL =
+  /\b(?:text|bg)-\[(?:var\(--(?:danger|accent[\w-]*|success|warning)\)|oklch\()[^\]]*\]|\btext-white\b/;
+const hasVariant = (cls: string, variant: "is-danger" | "is-info") =>
+  cls.split(/\s+/).includes(variant);
+/** 从某个位置起的那个按钮：类名与按钮里的文字 */
+const buttonAt = (open: number): { cls: string; text: string } => {
+  assert.ok(open >= 0, "应有这个按钮");
+  const close = card.indexOf("</button>", open);
+  assert.ok(close > open, "按钮应有结束标记");
+  const body = card.slice(open, close);
+  const cls = body.match(/\bclassName="([^"]*)"/)?.[1];
+  assert.ok(cls, "按钮的类名应是写死的字符串");
+  const text = body
+    .replace(/<[^>]+>/g, "")
+    .replace(/\{[^}]*\}/g, "")
+    .replace(/\s+/g, "");
+  return { cls, text };
+};
+/** 某个开关之后紧跟的那个按钮 */
+const buttonAfter = (marker: string) => buttonAt(card.indexOf("<button", card.indexOf(marker)));
+
+test("按钮颜色：只有报告没生成时的「重新生成报告」、异常时的「重新分析」是红色", () => {
+  for (const [name, marker] of [
+    ["重新生成报告", "{showRegenerateReport && ("],
+    ["重新分析", "{showRerun && ("],
+  ] as const) {
+    const { cls, text } = buttonAfter(marker);
+    assert.ok(text.includes(name), `这个按钮应是「${name}」，实际「${text}」`);
+    assert.ok(hasVariant(cls, "is-danger"), `「${name}」应是红色变体，实际类名 ${cls}`);
+  }
+});
+
+test("按钮颜色：「重试所选」与两个次级「重新分析」（完成态、没有分析任务时的补建入口）是蓝色", () => {
+  for (const [name, marker] of [
+    ["重试所选", "{showRetry && ("],
+    ["重新分析", "{showQuietRerun && ("],
+    ["重新分析", "{stage === 'EVALUATING' && ("],
+  ] as const) {
+    const { cls, text } = buttonAfter(marker);
+    assert.ok(text.includes(name), `这个按钮应是「${name}」，实际「${text}」`);
+    assert.ok(hasVariant(cls, "is-info"), `「${name}」应是蓝色变体，实际类名 ${cls}`);
+  }
+});
+
+test("二次确认弹窗：「确认重新分析」是红色，「取消」保持默认色——两个按钮不再长得一样", () => {
+  const confirm = buttonAt(card.lastIndexOf("<button", card.indexOf("确认重新分析</button>")));
+  assert.ok(hasVariant(confirm.cls, "is-danger"), `「确认重新分析」应是红色变体，实际类名 ${confirm.cls}`);
+  const cancel = buttonAt(card.lastIndexOf("<button", card.indexOf(">取消</button>")));
+  assert.equal(cancel.cls, "neu-btn-xs text-[12px]");
+});
+
+test("卡里的按钮都不再写压不住的颜色工具类（文字颜色、深色实心底、白字）", () => {
+  const classes = [...card.matchAll(/<button\b[\s\S]*?className="([^"]*)"/g)].map((m) => m[1]);
+  assert.ok(classes.length >= 7, `应数到卡里的全部按钮，实际 ${classes.length} 个`);
+  for (const cls of classes) assert.doesNotMatch(cls, INERT_COLOUR_UTIL, `按钮类名「${cls}」`);
+});
+
+test("样式表前提：紧凑按钮类自带灰色；红、蓝变体类各带自己的颜色，排在悬浮规则之后、悬浮不改色", () => {
+  const at = (selector: string) => {
+    const i = css.indexOf(`\n${selector} {`);
+    assert.ok(i >= 0, `样式表应有「${selector}」`);
+    return i;
+  };
+  const body = (i: number) => css.slice(i, css.indexOf("}", i));
+  const base = at(".neu-btn-xs");
+  const hover = at(".neu-btn-xs:hover");
+  const danger = at(".neu-btn-xs.is-danger");
+  const dangerHover = at(".neu-btn-xs.is-danger:hover");
+  const info = at(".neu-btn-xs.is-info");
+  const infoHover = at(".neu-btn-xs.is-info:hover");
+  // 按钮类自带文字颜色（所以类名里的文字颜色工具类不起作用）
+  assert.match(body(base), /color:\s*var\(--muted-foreground\)/);
+  // 悬浮规则与变体类权重相同、都改颜色——变体类排在后面才稳：鼠标移上去红色还是红色
+  assert.ok(base < hover && hover < danger && danger < dangerHover && dangerHover < info && info < infoHover, "规则顺序应为：基类 → 悬浮 → 红变体 → 红悬浮 → 蓝变体 → 蓝悬浮");
+  assert.match(body(danger), /color:\s*var\(--danger\)/);
+  assert.match(body(info), /color:\s*var\(--accent-strong\)/);
+  assert.doesNotMatch(body(dangerHover), /color:/);
+  assert.doesNotMatch(body(infoHover), /color:/);
+});

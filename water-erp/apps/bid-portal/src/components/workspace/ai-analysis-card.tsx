@@ -213,7 +213,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
         </span>
         {stage === 'EVALUATING' && (
           <button onClick={doRerun} disabled={busy !== null}
-            className="neu-btn-xs inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-[oklch(0.56_0.153_251)] disabled:opacity-50">
+            className="neu-btn-xs is-info inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
             {busy === 'rerun' ? <Loader size={11} className="animate-spin" /> : <RefreshCw size={11} />}
             重新分析
           </button>
@@ -303,12 +303,14 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
           )}
         </div>
 
-        {/* 右：操作按钮（仅异常或报告没生成时出现；出哪几个见 aiCardActions） */}
+        {/* 右：操作按钮（仅异常或报告没生成时出现；出哪几个见 aiCardActions）。
+            颜色走按钮类自带的变体类：红 is-danger、蓝 is-info。别在类名里写文字颜色工具类（text-[var(--danger)] 之类）——
+            紧凑按钮类是样式表里手写的、不在类层里，自带的文字颜色压得过工具类，写了也不显示（2026-12-03：三个按钮曾是同一个颜色） */}
         {(showRetry || showRerun || showRegenerateReport || showQuietRerun) && (
           <div className="flex shrink-0 items-center gap-2">
             {showRetry && (
               <button onClick={doRetry} disabled={busy !== null || selectedRetry.length === 0}
-                className="neu-btn-xs inline-flex items-center gap-1.5 text-[11px] font-semibold text-[oklch(0.56_0.153_251)] disabled:opacity-50">
+                className="neu-btn-xs is-info inline-flex items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
                 {busy === 'retry' ? <Loader size={11} className="animate-spin" /> : <RefreshCw size={11} />}
                 重试所选（{selectedRetry.length}/{retryable.length} 家）
               </button>
@@ -316,14 +318,14 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
             {/* 只有报告没生成：红字「重新生成报告」——不动分析结果，不调模型，无需二次确认 */}
             {showRegenerateReport && (
               <button onClick={doRegenerateReport} disabled={busy !== null}
-                className="neu-btn-xs inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--danger)] disabled:opacity-50">
+                className="neu-btn-xs is-danger inline-flex items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
                 {busy === 'regenerate' ? <Loader size={11} className="animate-spin" /> : <FileText size={11} />}
                 重新生成报告
               </button>
             )}
             {showRerun && (
               <button onClick={() => setRerunConfirm(true)} disabled={busy !== null}
-                className="neu-btn-xs inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--danger)] disabled:opacity-50">
+                className="neu-btn-xs is-danger inline-flex items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
                 <RefreshCw size={11} />
                 重新分析
               </button>
@@ -332,7 +334,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
                 报告没生成时它也在：全量重做（会清空全部分析结果）从这里走 */}
             {showQuietRerun && (
               <button onClick={() => setRerunConfirm(true)} disabled={busy !== null}
-                className="neu-btn-xs inline-flex items-center gap-1.5 text-[11px] font-semibold text-[oklch(0.56_0.153_251)] disabled:opacity-50">
+                className="neu-btn-xs is-info inline-flex items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
                 <RefreshCw size={11} strokeWidth={1.5} />
                 重新分析
               </button>
@@ -364,7 +366,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
               </div>
               <div className="flex justify-end gap-2">
                 <button onClick={() => setRerunConfirm(false)} className="neu-btn-xs text-[12px]">取消</button>
-                <button onClick={doRerun} className="neu-btn-xs bg-[var(--danger)] text-[12px] font-semibold text-white">确认重新分析</button>
+                <button onClick={doRerun} className="neu-btn-xs is-danger text-[12px]">确认重新分析</button>
               </div>
             </div>
           </div>
