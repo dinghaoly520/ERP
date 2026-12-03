@@ -102,7 +102,7 @@ describe('failureReasonFor — 兜底文案按调用处换', () => {
 
 // ── 2026-12-03：报告那一步的原因收成一个函数——分析进程收尾与「重新生成报告」接口共用同一句阶段名与兜底 ──
 describe('reportFailureReasonFor — 分析报告没生成的原因', () => {
-  const FALLBACK = '系统出错，请重新分析；持续失败请联系系统维护人员';
+  const FALLBACK = '系统出错，请稍后重试；持续失败请联系系统维护人员';
 
   it('带阶段、用报告那一步的兜底：英文普通异常、中文说明、不是异常的输入', () => {
     expect(reportFailureReasonFor(new Error('ECONNREFUSED'))).toBe(`分析报告生成未完成：${FALLBACK}`);

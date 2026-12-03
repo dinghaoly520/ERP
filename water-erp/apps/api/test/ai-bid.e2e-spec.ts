@@ -245,7 +245,7 @@ describe('AI Bid Analysis (e2e) — C14', () => {
         data: {
           projectId: project.id,
           status: 'COMPLETED_WITH_ERRORS',
-          failureReason: '分析报告生成未完成：系统出错，请重新分析；持续失败请联系系统维护人员',
+          failureReason: '分析报告生成未完成：系统出错，请稍后重试；持续失败请联系系统维护人员',
           completedAt: new Date(),
         },
       });

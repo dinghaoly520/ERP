@@ -69,8 +69,10 @@ export function failureReasonFor(error: unknown, stage?: string, fallback?: stri
 
 /** 收尾生成报告这一步的名字 */
 export const REPORT_FAILURE_STAGE = '分析报告生成';
-/** 报告没生成、又轮不到其它归类时的说法。这一步不调模型，兜底不提「AI 分析未完成」（各家的分析结果都在） */
-export const REPORT_FAILURE_FALLBACK = '系统出错，请重新分析；持续失败请联系系统维护人员';
+/** 报告没生成、又轮不到其它归类时的说法。这一步不调模型，兜底不提「AI 分析未完成」（各家的分析结果都在）；
+ *  也不说「请重新分析」——这句话显示在 :3007 进度卡上，只有报告没生成时旁边就是「重新生成报告」，
+ *  不该把人引到会清空全部分析结果的那条路（2026-12-03） */
+export const REPORT_FAILURE_FALLBACK = '系统出错，请稍后重试；持续失败请联系系统维护人员';
 
 /**
  * 分析报告没生成的原因（写进任务行、回给「重新生成报告」的调用方）。

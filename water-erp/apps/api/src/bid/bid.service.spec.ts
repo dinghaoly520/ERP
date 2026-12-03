@@ -3842,7 +3842,7 @@ describe('BidService — getAiAnalysisProgress', () => {
   });
 
   /* ── 2026-12-02：收尾时报告没生成——原因落在任务行，进度聚合带出来（评标管理进度卡显示） ── */
-  const REPORT_REASON = '分析报告生成未完成：系统出错，请重新分析；持续失败请联系系统维护人员';
+  const REPORT_REASON = '分析报告生成未完成：系统出错，请稍后重试；持续失败请联系系统维护人员';
 
   it('报告没生成：带出 reportFailed 与原因、算异常；任务级失败原因仍为空（任务本身没失败）', async () => {
     prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
@@ -7084,7 +7084,7 @@ describe('BidService — regenerateAiReport', () => {
   let prisma: any;
   let writer: { writeReport: jest.Mock };
   /** 分析进程收尾留下的原因（reportFailureReasonFor 的兜底那句） */
-  const REASON = '分析报告生成未完成：系统出错，请重新分析；持续失败请联系系统维护人员';
+  const REASON = '分析报告生成未完成：系统出错，请稍后重试；持续失败请联系系统维护人员';
   const ENDED = ['COMPLETED', 'COMPLETED_WITH_ERRORS'];
   const ok = (over: any = {}) => ({ id: 'br1', status: 'COMPLETED', ...over });
   const mkTask = (over: any = {}) => ({

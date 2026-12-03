@@ -23,7 +23,7 @@ import { BidPriceScoreService } from '../services/bid-price-score.service';
 type Row = Record<string, any>;
 const FRAUD = { riskLevel: 'low', indicators: [] };
 /** 报告没生成时写进任务行的原因（原始报错只进日志） */
-const REPORT_REASON = '分析报告生成未完成：系统出错，请重新分析；持续失败请联系系统维护人员';
+const REPORT_REASON = '分析报告生成未完成：系统出错，请稍后重试；持续失败请联系系统维护人员';
 const bidder = (id: string, status: string, over: Row = {}) => ({
   id,
   status,
