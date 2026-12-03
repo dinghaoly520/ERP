@@ -515,7 +515,7 @@ function registryProblems(files: Scanned[], registered: Array<[file: string, lin
       continue;
     }
     const needed = at.some((n) => {
-      const text = entry.lines[n - 1].trim();
+      const text = (entry.lines[n - 1] ?? '').trim();
       return isStandaloneRetry(text) || ariaLabelSaysRetry.test(text)
         || entry.parts.some((part) => part.line <= n && n <= part.endLine && (labelsSayingRetry(part).length > 0 || buttonNameSaysRetry.test(part.attrs)));
     });
