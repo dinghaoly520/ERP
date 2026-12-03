@@ -279,7 +279,7 @@ function BidSubmitInner() {
       const [caps, status, adminCert] = await Promise.all([
         supplierApi.caCapabilities(),
         // 身份这一次读取单独接住（2026-12-03 用户裁定「提交页在身份读取失败时说的统一」）：读取失败也交给判定按「取不到身份」说
-        // ——「供应商身份信息获取失败，请刷新重试」，与开标大厅同一种故障同一句话。不接住会落进下面的 catch，说的是兜底那句。
+        // ——「供应商身份信息加载失败，请刷新重试」，与开标大厅同一种故障同一句话。不接住会落进下面的 catch，说的是兜底那句。
         // 能力接口那一次不接：读不到它等于不知道绑没绑，照旧落进兜底分支
         supplierApi.getStatus().catch((e: unknown) => e),
         supplierApi.getAdminCert({ silent: true }).catch((e: unknown) => e),

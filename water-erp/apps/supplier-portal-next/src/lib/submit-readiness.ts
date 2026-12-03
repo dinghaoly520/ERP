@@ -75,8 +75,10 @@ export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
     // 人已经绑过：按钮不能还叫「前往绑定」
     goToUkey: '前往重新绑定',
   },
+  // 「加载失败」与外壳提示条（「供应商身份信息加载失败，部分入口暂时隐藏。」）和各页面的「数据加载失败」是同一个词
+  // （2026-12-03 第八批；原写「获取失败」，同一屏同一个故障两个说法）
   'identity-missing': {
-    title: '供应商身份信息获取失败，请刷新重试',
+    title: '供应商身份信息加载失败，请刷新重试',
   },
   'platform-not-ready': {
     title: '平台暂时无法接收标书',

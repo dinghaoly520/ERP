@@ -259,12 +259,12 @@ test('开标大厅的补传入口遇到「取不到供应商身份」：用提�
   assert.ok(reupload, '取得到提示');
   assert.equal(reupload.title, submit.title, '与提交页那一条同一句');
   // 字面也锁住：两处各改各的、悄悄走样时它照样成立
-  assert.equal(reupload.title, '供应商身份信息获取失败，请刷新重试');
+  assert.equal(reupload.title, '供应商身份信息加载失败，请刷新重试');
   assert.ok(!reupload.body, '只有标题：这件事不谈证书，除了刷新也没有别的做法');
   assert.ok(!reupload.goToUkey, '没有去证书页的按钮');
   // 提交页那一条也只有标题——大厅这句取的是它的标题，它多出正文时两处说的话就对不上了。
   // （这一条以前没有用例管：给它加一段正文，全量用例照样绿——评审第五批的建议，先写成变异体证实过）
-  assert.deepEqual(submit, { title: '供应商身份信息获取失败，请刷新重试' }, '提交页「取不到身份」那一句照稿锁住，只有标题');
+  assert.deepEqual(submit, { title: '供应商身份信息加载失败，请刷新重试' }, '提交页「取不到身份」那一句照稿锁住，只有标题');
 });
 
 test('其余三种情形不带去证书页的按钮，也不挂「投递前需绑定 CA 证书」那句正文', () => {
@@ -466,9 +466,9 @@ test('提交页：U盾环境查询仍是共用加载段的最后一步（接口�
   assert.equal(count(submitPage, 'submitBlockFor('), 1, '判定结果转成提示，只在这一处');
 });
 
-test('提交页：身份那一次读取单独接住——读取失败时也说「供应商身份信息获取失败，请刷新重试」，不落进「无法获取投递所需的信息」那句兜底', () => {
+test('提交页：身份那一次读取单独接住——读取失败时也说「供应商身份信息加载失败，请刷新重试」，不落进「无法获取投递所需的信息」那句兜底', () => {
   // 2026-12-03 用户裁定「提交页在身份读取失败时说的统一」。此前那一次读取没有接住：断网时抛出来、落进下面的 catch，
-  // 说的是兜底那句；大厅同一种故障说的是「供应商身份信息获取失败」。现在与大厅同一个做法——接住，交给判定按「取不到身份」说
+  // 说的是兜底那句；大厅同一种故障说的是另一句（那时是「供应商身份信息获取失败」，第八批改成现在这句）。现在与大厅同一个做法——接住，交给判定按「取不到身份」说
   const caught = 'supplierApi.getStatus().catch((e: unknown) => e),';
   assert.equal(count(submitPage, caught), 1, '身份读取失败不抛出去，交给判定');
   assert.equal(count(submitPage, 'supplierApi.getStatus()'), 1, '页面只读这一次身份');
@@ -479,8 +479,24 @@ test('提交页：身份那一次读取单独接住——读取失败时也说�
   const failed = judge(BOUND, new Error('网络异常'));
   assert.equal(failed.kind, 'identity-missing');
   assert.equal(submitBlockFor(failed), SUBMIT_BLOCK_COPY['identity-missing']);
-  assert.equal(SUBMIT_BLOCK_COPY['identity-missing'].title, '供应商身份信息获取失败，请刷新重试');
+  assert.equal(SUBMIT_BLOCK_COPY['identity-missing'].title, '供应商身份信息加载失败，请刷新重试');
   assert.notEqual(SUBMIT_BLOCK_COPY['identity-missing'].title, SUBMIT_BLOCK_COPY['load-failed'].title, '不是兜底那句');
+});
+
+test('「取不到供应商身份」这一句与外壳提示条用同一个词：同一个故障，两处都说「加载失败」', () => {
+  // 2026-12-03 用户同意第八批建议。读不到身份时，外壳提示条（顶在内容区上方）说的是「供应商身份信息加载失败，部分入口暂时隐藏。」，
+  // 提交页、开标大厅补传入口的说明条却说「供应商身份信息获取失败」——同一屏、同一个故障，两个词。
+  // 门户里读数据失败一律说「加载失败」（各页面的「数据加载失败」），这一句跟它一致：说明条以外壳那半句开头。
+  // 两边各自改了字，这条都会红——只锁提交页的字面，外壳那边改成别的词这里不会知道
+  const shell = stripComments(read('../../components/shell/app-shell.tsx'));
+  const banner = /<span>(供应商身份信息[^<]*)<\/span>/.exec(shell);
+  assert.ok(banner, '外壳提示条还在，说的还是供应商身份信息');
+  const head = banner[1].split(/[，。]/)[0];
+  assert.equal(head, '供应商身份信息加载失败', '外壳那半句照稿');
+  const title = SUBMIT_BLOCK_COPY['identity-missing'].title;
+  assert.ok(title.startsWith(`${head}，`), `说明条以外壳那半句开头：${title}／外壳：${head}`);
+  assert.doesNotMatch(title, /获取失败/, '不再说「获取失败」');
+  assert.equal(reuploadBlockFor({ kind: 'identity-missing' })?.title, title, '开标大厅补传入口与提交页同一句');
 });
 
 test('提交页：重新检查证书环境时，上一次的结论（就绪的四样东西、提示条）先一并清掉，不会新旧并存', () => {

@@ -329,7 +329,7 @@ test('判一次：与提交页同一次判定、时间取服务器时钟；平�
   assert.equal(count(fn, 'supplierApi.getAdminCert({ silentStatuses: [409] }).catch('), 1, '只对 409 静默；读取失败不作废整段');
   assert.equal(count(code, 'getAdminCert('), 1, '只读这一次');
   assert.ok(!code.includes('getAdminCert({ silent: true }'), '不全静默——提交页五种情形都配了说明条才那样做');
-  for (const sentence of ['绑定的证书已过期', '平台暂时无法', '身份信息获取失败', '请刷新重试']) {
+  for (const sentence of ['绑定的证书已过期', '平台暂时无法', '身份信息加载失败', '请刷新重试']) {
     assert.ok(!code.includes(sentence), `原因那句话（${sentence}）不写死在组件里`);
   }
 });
