@@ -180,7 +180,6 @@ S3	apps/web/src/components/projects/bid-confirm-panel.tsx	title="生成 PDF 证�
 S3	apps/web/src/components/projects/bid-confirm-panel.tsx	title="评审组长（专家抽取步骤第 5 步选定）"
 S3	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	<span className="inline-flex items-center gap-1.5" title="保密承诺 / 评标纪律 / AI 辅助声明 / 回避确认">
 S3	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	title="下载原始数据文件（与上方下载链接指向同一文件）"
-S3	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	title="回流包重新生成后会覆盖原下载地址，请重新加载获取最新内容"
 S3	apps/web/src/components/projects/bid-confirm/opening-progress-block.tsx	<ProgressStat icon={<AlertTriangle size={12} />} label="开标异议" done={disputed} total={total} plain tone={disputed > 0 ? 'danger' : 'success'} title="统计已提交开标异议、且尚未经主持人裁决的供应商家数；已裁决完毕的异议不计入此数" />
 S3	apps/web/src/components/projects/direct-filing-dialog.tsx	title="直接采购备案表 · 备案表编写"
 S3	apps/web/src/components/projects/direct-talk-report-dialog.tsx	title="AI 自动填充所有未填写的字段"

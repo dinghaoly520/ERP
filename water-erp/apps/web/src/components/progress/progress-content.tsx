@@ -698,7 +698,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
         <div className="flex flex-col items-center gap-3 text-center">
           <AlertCircle size={32} className="text-[var(--danger)]" />
           <span className="text-sm text-[color:var(--muted-foreground)]">{error || "项目进度汇总加载失败"}</span>
-          <button onClick={() => void loadData()} className="neu-btn-soft">重新加载</button>
+          <button onClick={() => void loadData()} className="neu-btn-soft">刷新</button>
         </div>
       </div>
     );

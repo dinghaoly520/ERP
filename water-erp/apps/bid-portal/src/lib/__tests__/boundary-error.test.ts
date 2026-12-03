@@ -10,12 +10,14 @@ function visibleText(error: BoundaryError): string {
   return Object.values(boundaryErrorCopy(error)).join(" ");
 }
 
-test("渲染期异常的原文不上页面：英文技术串不出现，文案全中文并告诉用户可以重试", () => {
+test("渲染期异常的原文不上页面：英文技术串不出现，文案全中文并告诉用户可以点「刷新」", () => {
   const copy = boundaryErrorCopy(new TypeError("Cannot read properties of undefined (reading 'map')"));
   const text = visibleText(new TypeError("Cannot read properties of undefined (reading 'map')"));
   assert.doesNotMatch(text, /Cannot read properties/);
   assert.doesNotMatch(text, /[A-Za-z]{3,}/);
-  assert.match(copy.description, /重试/);
+  // 说明里指路的名字与按钮一致（按钮叫「刷新」，136n）；「重试」「重新加载」这两个叫法不再出现
+  assert.match(copy.description, /「刷新」/);
+  assert.doesNotMatch(copy.description, /重试|重新加载/);
 });
 
 test("异常消息本身是中文时同样不直接上页面：边界页只说固定的话", () => {

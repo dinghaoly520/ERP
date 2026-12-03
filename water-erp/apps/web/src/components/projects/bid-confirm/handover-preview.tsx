@@ -7,8 +7,8 @@
  * 专家备忘 / AI 辅助 / 监督日志）。
  *
  * - 只读：不提供任何写操作入口；下载走既有 handoverDownloadUrl（受保护下载，禁 rel=noreferrer）
- * - 包较大（演示包 ~220KB）：首次展开才 fetch 并缓存；「重新加载」强制重拉（同 key 覆盖重生成场景）
- * - 三态齐全：加载中 / 错误（横幅+重试，不吞） / 空段（真实空态文案，无 mock 兜底）
+ * - 包较大（演示包 ~220KB）：首次展开才 fetch 并缓存；「刷新」强制重拉（同 key 覆盖重生成场景）
+ * - 三态齐全：加载中 / 错误（横幅+刷新按钮，不吞） / 空段（真实空态文案，无 mock 兜底）
  * - 形状权威：apps/api/src/bid/bid-sign-packet.service.ts generateHandover（packageVersion=2）。
  *   字段一律防御式可选——v1 历史包或段缺失时按空态渲染，不崩。
  * - 包内 supplierId → 名称映射仅 evaluationResults 一处（scoreRecords/pointDecisions 只存 id，
@@ -1025,9 +1025,9 @@ export function HandoverPreview({ downloadUrl }: { downloadUrl: string }) {
               className="neu-btn-xs"
               onClick={() => load(true)}
               disabled={loading}
-              title="回流包重新生成后会覆盖原下载地址，请重新加载获取最新内容"
+              title="回流包重新生成后会覆盖原下载地址，请刷新获取最新内容" /* copy-lint-allow: 按钮有可见文字「刷新」，这句只是悬浮补充说明（回流包重新生成后下载地址会变） */
             >
-              <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> 重新加载
+              <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> 刷新
             </button>
             <a
               href={downloadUrl}
@@ -1054,7 +1054,7 @@ export function HandoverPreview({ downloadUrl }: { downloadUrl: string }) {
               <AlertTriangle size={13} />
               <span className="font-semibold">{error}</span>
               <button type="button" className="neu-btn-xs ml-auto" onClick={() => load(true)}>
-                重试
+                刷新
               </button>
             </div>
           )}

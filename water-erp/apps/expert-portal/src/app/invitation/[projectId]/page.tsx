@@ -90,7 +90,7 @@ export default function InvitationConfirmPage() {
             <XCircle size={28} className="mx-auto text-[var(--danger)]" />
             <p className="text-sm font-semibold text-[var(--danger)]">{error}</p>
             <div className="flex justify-center gap-2">
-              <button onClick={load} className="neu-btn-soft">重试</button>
+              <button onClick={load} className="neu-btn-soft">刷新</button>
               <button onClick={() => router.push('/')} className="neu-btn-soft is-info">返回工作台</button>
             </div>
           </div>

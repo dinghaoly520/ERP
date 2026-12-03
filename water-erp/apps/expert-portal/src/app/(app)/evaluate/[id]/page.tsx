@@ -1174,7 +1174,7 @@ export default function ExpertEvaluatePage() {
     <div className="flex h-64 flex-col items-center justify-center gap-3 text-[var(--muted-foreground)]">
       <p>加载失败：{loadError}</p>
       <button type="button" onClick={() => loadProject()} className="neu-btn-primary !h-[38px]">
-        重试
+        刷新
       </button>
     </div>
   );
@@ -1964,7 +1964,7 @@ export default function ExpertEvaluatePage() {
                     onClick={() => activeSupplier && loadAssist(activeSupplier)}
                     className="mt-3 text-xs font-semibold text-[var(--accent-strong)] hover:underline"
                   >
-                    重新加载
+                    刷新
                   </button>
                 </div>
               ) : (

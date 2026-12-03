@@ -25,7 +25,7 @@ export function ParticipationTab({ supplierId }: { supplierId: string }) {
   if (failed || !data) return (
     <div className="py-8 text-center">
       <p className="text-sm text-[var(--muted-foreground)]">参与情况加载失败</p>
-      <button type="button" className="neu-btn-soft mt-3 !h-[32px] !text-xs" onClick={load}>重试</button>
+      <button type="button" className="neu-btn-soft mt-3 !h-[32px] !text-xs" onClick={load}>刷新</button>
     </div>
   );
 

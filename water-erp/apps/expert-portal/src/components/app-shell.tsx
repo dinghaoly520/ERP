@@ -252,7 +252,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     <span className="flex-1">身份验证失败，请检查网络后重试</span>
                     <button onClick={checkAuth} disabled={authRetrying} className="neu-btn-xs is-warning">
                       <RefreshCw size={12} className={authRetrying ? 'animate-spin' : ''} />
-                      {authRetrying ? '重试中…' : '重试'}
+                      {authRetrying ? '刷新中…' : '刷新'}
                     </button>
                   </div>
                 </div>

@@ -368,7 +368,7 @@ export default function ExpertDetailPage() {
   if (loadError) return (
     <div className="py-24 text-center">
       <p className="text-sm font-semibold text-[var(--danger)] mb-3">专家详情加载失败</p>
-      <button onClick={reload} className="neu-btn-xs is-info">重试</button>
+      <button onClick={reload} className="neu-btn-xs is-info">刷新</button>
     </div>
   );
   if (!expert) return <div className="py-24 text-center text-[13px] text-[var(--muted-foreground)]">专家不存在</div>;
@@ -810,7 +810,7 @@ export default function ExpertDetailPage() {
       {tab === 'portrait' && tabError.portrait && (
         <div className="neu-table-card py-14 text-center">
           <p className="text-sm font-semibold text-[var(--danger)] mb-3">加载画像数据失败</p>
-          <button onClick={() => retryTab('portrait')} className="neu-btn-xs is-info"><RefreshCw size={12} />重试</button>
+          <button onClick={() => retryTab('portrait')} className="neu-btn-xs is-info"><RefreshCw size={12} />刷新</button>
         </div>
       )}
 
@@ -840,8 +840,8 @@ export default function ExpertDetailPage() {
             <div className="py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载中...</div>
           ) : tabError.evaluations ? (
             <div className="py-14 text-center">
-              <p className="text-sm font-semibold text-[var(--danger)] mb-3">加载失败，点击重试</p>
-              <button onClick={() => retryTab('evaluations')} className="neu-btn-xs is-info"><RefreshCw size={12} />重试</button>
+              <p className="text-sm font-semibold text-[var(--danger)] mb-3">加载失败，请点击刷新</p>
+              <button onClick={() => retryTab('evaluations')} className="neu-btn-xs is-info"><RefreshCw size={12} />刷新</button>
             </div>
           ) : evaluations.length === 0 ? (
             <div className="py-14 text-center text-sm text-[var(--muted-foreground)]">暂无评价记录</div>

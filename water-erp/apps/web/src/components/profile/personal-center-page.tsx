@@ -83,7 +83,7 @@ export function PersonalCenterPage() {
           <div className="mt-1 text-xs text-[color:var(--muted-foreground)]">请检查网络连接后重试</div>
         </div>
         <button type="button" onClick={() => window.location.reload()} className="neu-btn-soft mt-1">
-          重试
+          刷新
         </button>
       </div>
     );

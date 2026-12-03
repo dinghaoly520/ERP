@@ -15,7 +15,7 @@ export function boundaryErrorCopy(error: Error & { digest?: string }): BoundaryE
   const digest = typeof error.digest === 'string' ? error.digest.trim() : '';
   return {
     title: '页面加载失败',
-    description: '页面内容没能显示出来。可以点「重试」重新加载；如果反复出现，请联系管理员。',
+    description: '页面内容没能显示出来。可以点「刷新」再试一次；如果反复出现，请联系管理员。',
     reference: digest ? `错误编号：${digest}` : null,
   };
 }

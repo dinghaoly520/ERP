@@ -83,7 +83,7 @@ export function CrossBidderLayer({
           }}
           className="neu-btn-xs is-info"
         >
-          重试
+          刷新
         </button>
       </div>
     );

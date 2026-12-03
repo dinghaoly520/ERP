@@ -524,7 +524,7 @@ export default function TabletEvaluatePage() {
       <div className="flex h-64 flex-col items-center justify-center gap-4 text-[var(--muted-foreground)]">
         <p>加载失败：{loadError}</p>
         <button type="button" onClick={() => loadProject()} className="neu-btn-primary">
-          重试
+          刷新
         </button>
       </div>
     );

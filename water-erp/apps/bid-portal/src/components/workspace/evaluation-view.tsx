@@ -965,7 +965,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                    （误以为口令闸没开而漏传口令，专家端却在 403） */
                 roomCodeError ? (
                   <button type="button" onClick={() => loadRoomCode()} className="neu-btn-xs !h-[24px] !px-2 !text-[10px] text-[var(--danger)]">
-                    加载失败 · 重试
+                    加载失败 · 刷新
                   </button>
                 ) : (
                   <span className="inline-flex items-center text-[11px] text-[var(--muted-foreground)]">加载中…</span>

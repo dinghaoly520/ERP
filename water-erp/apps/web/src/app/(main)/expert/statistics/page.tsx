@@ -38,7 +38,7 @@ export default function ExpertStatisticsPage() {
       <div className="flex flex-col items-center gap-3">
         <div className="neu-icon-well flex h-14 w-14 items-center justify-center rounded-2xl"><AlertTriangle size={22} className="text-[var(--danger)]" /></div>
         <p className="text-sm font-semibold text-[var(--danger)]">统计数据加载失败</p>
-        <button onClick={load} className="neu-btn-soft"><RefreshCw size={15} />重试</button>
+        <button onClick={load} className="neu-btn-soft"><RefreshCw size={15} />刷新</button>
       </div>
     </div>
   );

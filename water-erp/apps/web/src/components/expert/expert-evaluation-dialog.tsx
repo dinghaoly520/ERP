@@ -183,7 +183,7 @@ export function ExpertEvaluationDialog({
         ) : projectsError ? (
           <div className="flex items-center gap-2 py-1 text-xs text-[var(--danger)]">
             {projectsError}
-            <button onClick={() => expert && loadProjects(expert.id)} className="neu-btn-xs">重试</button>
+            <button onClick={() => expert && loadProjects(expert.id)} className="neu-btn-xs">刷新</button>
           </div>
         ) : projects.length === 0 ? (
           <div className="rounded-xl bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-3 py-2 text-xs text-[var(--warning)]">该专家尚未参与任何评审项目，无法发起履职评价</div>

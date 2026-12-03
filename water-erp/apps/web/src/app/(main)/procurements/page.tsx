@@ -1251,7 +1251,7 @@ export default function ProcurementsPage() {
         {loadError && (
           <div className="mb-4 flex items-center justify-between rounded-xl bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-4 py-3 text-sm text-[color:var(--danger)]">
             <span>{loadError}</span>
-            <button onClick={() => void loadData()} className="neu-btn-xs is-danger shrink-0 ml-3">重试</button>
+            <button onClick={() => void loadData()} className="neu-btn-xs is-danger shrink-0 ml-3">刷新</button>
           </div>
         )}
 

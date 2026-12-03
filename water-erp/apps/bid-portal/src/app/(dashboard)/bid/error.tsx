@@ -22,7 +22,7 @@ export default function BidError({ error, reset }: { error: Error; reset: () => 
       </p>
       <button onClick={reset} className="neu-btn-primary is-water">
         <RotateCw size={12} strokeWidth={2} />
-        重试
+        刷新
       </button>
     </div>
   );

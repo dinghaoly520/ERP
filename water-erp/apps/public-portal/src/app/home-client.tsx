@@ -514,7 +514,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
             ) : announcementsError ? (
               <div className="h-[200px] flex flex-col items-center justify-center gap-3 text-[#9aa6b8] text-sm">
                 <span>公告加载失败</span>
-                <button onClick={loadAnnouncements} className="neu-btn-soft">重新加载</button>
+                <button onClick={loadAnnouncements} className="neu-btn-soft">刷新</button>
               </div>
             ) : (
               <div className="h-[200px] flex items-center justify-center text-[#9aa6b8] text-sm">暂无公告</div>

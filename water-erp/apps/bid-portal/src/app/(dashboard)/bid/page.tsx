@@ -106,13 +106,13 @@ export default function BidTaskBoard() {
       {error && !loading && !projects && (
         <div className="neu-card-static flex flex-wrap items-center gap-3 px-5 py-4 text-[13px] text-[var(--danger)]">
           <AlertTriangle size={16} /> 开标任务加载失败：{error}
-          <button type="button" onClick={load} className="neu-btn-soft !h-[30px] !text-xs">重试</button>
+          <button type="button" onClick={load} className="neu-btn-soft !h-[30px] !text-xs">刷新</button>
         </div>
       )}
       {error && !loading && projects && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[oklch(0.66_0.175_27_/_0.1)] px-4 py-2 text-[12px] text-[var(--danger)]">
           <AlertTriangle size={13} /> 数据刷新失败（下方为最近一次成功加载）：{error}
-          <button type="button" onClick={load} className="neu-btn-soft !h-[26px] !text-[11px]">重试</button>
+          <button type="button" onClick={load} className="neu-btn-soft !h-[26px] !text-[11px]">刷新</button>
         </div>
       )}
       {loading && !projects ? (
