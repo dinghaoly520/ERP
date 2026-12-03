@@ -86,6 +86,11 @@ export function ReExtractModal({
   const [invExperts, setInvExperts] = useState<Array<{ userId: string; invitationStatus: string; invitationReason?: string | null; invitationTrail?: { toStatus?: string | null; reason?: string | null }[] }>>([]);
   const targetMarkedRef = useRef(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // 会话目标（席位原专家）与点击目标分离：发起补抽后原专家转婉拒离开表格（无按钮），
+  // 恢复入口=在册候选行上的「补抽」——点击当前候选同样恢复会话而非重置
+  const [sessionTarget, setSessionTarget] = useState<Target | null>(null);
+  // 向导草稿里的核定席位数（存量 committeeSeats=null 时随首次补抽落库，武装服务端不超编闸）
+  const seatsRef = useRef<number | null>(null);
 
   const stopPoll = useCallback(() => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
@@ -97,8 +102,11 @@ export function ReExtractModal({
   const prevOpenRef = useRef(false);
   const lastTargetRef = useRef<string>('');
   useEffect(() => {
-    if (open && !prevOpenRef.current && target && target.userId !== lastTargetRef.current) {
+    const clickedId = target?.userId ?? '';
+    const resume = clickedId !== '' && (clickedId === lastTargetRef.current || (candidate?.userId ?? '') === clickedId);
+    if (open && !prevOpenRef.current && target && !resume) {
       lastTargetRef.current = target.userId;
+      setSessionTarget(target);
       setPhase('config'); setRound(1); setCandidate(null); setCandidateStatus(null);
       setError(''); setDeclineReason(''); setCompanyIds([]); setSpecialtiesSel([]); setPrevRounds([]); setInvExperts([]);
       excludedRef.current = new Set(excludedUserIds);
@@ -122,6 +130,8 @@ export function ReExtractModal({
           setSpecialties(sp);
           setPoolCounts(pc);
           setDirectory(dir.items ?? []);
+          const draftSeats = Number((draft?.payload as any)?.totalSeats);
+          if (Number.isFinite(draftSeats) && draftSeats >= 1 && draftSeats <= 11) seatsRef.current = draftSeats;
           const kw = ((draft?.payload as any)?.expertNotifyKeywords ?? {}) as { company?: string; openLocation?: string; method?: string };
           setNotifyKeywords({
             company: kw.company?.trim() || me?.company?.trim() || my?.name || '四川省水利发展集团',
@@ -131,12 +141,12 @@ export function ReExtractModal({
         } catch { /* 选项加载失败在抽取时报错 */ }
       })();
     }
-    if (open && !prevOpenRef.current && target && target.userId === lastTargetRef.current) {
+    if (open && !prevOpenRef.current && target && resume) {
       excludedRef.current = new Set(excludedUserIds);
     }
     if (!open) stopPoll();
     prevOpenRef.current = open;
-  }, [open, excludedUserIds, stopPoll, target]);
+  }, [open, excludedUserIds, stopPoll, target, candidate]);
 
   useEffect(() => () => stopPoll(), [stopPoll]);
 
@@ -229,8 +239,9 @@ export function ReExtractModal({
     setBusy(true); setError('');
     try {
       // 1. 原专家代婉拒（已婉拒/本会话已标记的跳过）——理由固定，席位随之空出
-      if (!target?.alreadyDeclined && !targetMarkedRef.current && target) {
-        await proxyMarkExpertInvitation(project.id, target.userId, 'declined', '原专家无法到场，开标确认页发起补抽');
+      const st = sessionTarget ?? target;
+      if (st && !st.alreadyDeclined && !targetMarkedRef.current) {
+        await proxyMarkExpertInvitation(project.id, st.userId, 'declined', '原专家无法到场，开标确认页发起补抽');
         targetMarkedRef.current = true;
       }
       // 2. 入库（append 正选·待回复，source='RE_EXTRACT' 显式标记补抽来源）——
@@ -240,6 +251,8 @@ export function ReExtractModal({
         experts: [{ userId: candidate.userId, expertName: candidate.name, major: candidate.specialty }],
         append: true,
         source: 'RE_EXTRACT',
+        // 席位闸武装（存量兼容）：服务端 committeeSeats 为空时随草稿席位数落库，此后超编即拦
+        ...(seatsRef.current != null ? { totalSeats: seatsRef.current } : {}),
       });
       // 3. 确认链接（15 分钟有效）→ 短信+站内通知（固定语句模板，与抽取向导同款）
       const links = await prepRsvpLinks(project.id);
@@ -297,33 +310,11 @@ export function ReExtractModal({
       closeOnEsc={!busy && !extracting}
       size="md"
       title={`补抽专家 · 第 ${round} 轮`}
-      description={`替换无法到场的 ${target.name} · 短信通知后由专家确认，婉拒可继续补抽`}
+      description={`替换无法到场的 ${(sessionTarget ?? target).name} · 短信通知后由专家确认，婉拒可继续补抽`}
       footer={
         <>
           <button onClick={() => { (phase === 'status' || prevRounds.length > 0) ? onClose() : onReset(); }} disabled={busy || extracting} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">{phase === 'status' || prevRounds.length > 0 ? '暂关（可恢复）' : '取消'}</button>
-          {/* 历轮候选（2026-12-03 用户口径）：第 2 轮起显示原专家与历轮抽出者；婉拒理由取邀请留痕 */}
-        {prevRounds.length > 0 && (
-          <div className="space-y-1.5">
-            {prevRounds.map(r => {
-              const row = invExperts.find(e => e.userId === r.userId);
-              const trailReason = (row?.invitationTrail ?? []).filter(t => t.toStatus === 'declined').pop()?.reason;
-              const reason = row?.invitationReason?.trim() || trailReason?.trim() || '';
-              return (
-                <div key={r.userId} className="flex items-center gap-3 rounded-[12px] px-4 py-2.5"
-                  style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}>
-                  <span className="shrink-0 text-[11px] font-bold text-[var(--muted-foreground)]">第 {r.roundNo} 轮</span>
-                  <span className="shrink-0 text-sm font-bold text-[var(--foreground)]">{r.name}</span>
-                  <StatusBadge tone="red">已婉拒</StatusBadge>
-                  {reason && (
-                    <span className="ml-auto min-w-0 flex-1 truncate text-right text-[11px] text-[var(--muted-foreground)]" title={reason}>理由：{reason}</span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {phase === 'config' && (
+          {phase === 'config' && (
             <button onClick={() => void handleExtract()} disabled={extracting} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
               {extracting ? <Loader2 size={14} className="animate-spin" /> : <SearchCheck size={14} />}
               {extracting ? '抽取中…' : '抽取专家'}
@@ -347,15 +338,43 @@ export function ReExtractModal({
       }
     >
       <div className="space-y-4">
-        {/* 被补抽对象（carved 内凹盒，替换弹窗同款形态） */}
+        {/* 席位原专家（carved 内凹盒，替换弹窗同款形态）——点击目标仅为恢复入口，展示以会话目标为准 */}
+        {(() => {
+          const st = sessionTarget ?? target;
+          if (!st) return null;
+          return (
         <div className="flex items-center gap-3 rounded-[12px] px-4 py-3" style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}>
           <UserRound size={16} className="shrink-0 text-[var(--muted-foreground)]" />
           <div className="min-w-0 flex-1">
-            <span className="text-sm font-bold text-[var(--foreground)]">{target.name}</span>
+            <span className="text-sm font-bold text-[var(--foreground)]">{st.name}</span>
             <span className="ml-2 text-[11px] text-[var(--muted-foreground)]">无法到场 · 确认补抽后自动登记婉拒并释放席位</span>
           </div>
-          {target.alreadyDeclined || targetMarkedRef.current ? <StatusBadge tone="red">无法到场</StatusBadge> : <StatusBadge tone="gray">待释放</StatusBadge>}
+          {st.alreadyDeclined || targetMarkedRef.current ? <StatusBadge tone="red">无法到场</StatusBadge> : <StatusBadge tone="gray">待释放</StatusBadge>}
         </div>
+          );
+        })()}
+
+        {/* 历轮候选（2026-12-03 用户口径）：第 2 轮起显示历轮抽出者；婉拒理由取邀请留痕 */}
+        {prevRounds.length > 0 && (
+          <div className="space-y-1.5">
+            {prevRounds.map(r => {
+              const row = invExperts.find(e => e.userId === r.userId);
+              const trailReason = (row?.invitationTrail ?? []).filter(t => t.toStatus === 'declined').pop()?.reason;
+              const reason = row?.invitationReason?.trim() || trailReason?.trim() || '';
+              return (
+                <div key={r.userId} className="flex items-center gap-3 rounded-[12px] px-4 py-2.5"
+                  style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}>
+                  <span className="shrink-0 text-[11px] font-bold text-[var(--muted-foreground)]">第 {r.roundNo} 轮</span>
+                  <span className="shrink-0 text-sm font-bold text-[var(--foreground)]">{r.name}</span>
+                  <StatusBadge tone="red">已婉拒</StatusBadge>
+                  {reason && (
+                    <span className="ml-auto min-w-0 flex-1 truncate text-right text-[11px] text-[var(--muted-foreground)]" title={reason}>理由：{reason}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {phase === 'config' && (
           <div className="space-y-3">

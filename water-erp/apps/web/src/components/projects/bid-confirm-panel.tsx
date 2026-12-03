@@ -858,7 +858,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                   </div>
                 }
               >
-                {workspace.experts.length === 0 && (workspace.departedExperts ?? []).length === 0 ? (
+                {workspace.experts.length === 0 ? (
                   <EmptyHint text="尚未组建专家组。请先在「专家抽取」步骤完成抽取并通知。" />
                 ) : (
                   (() => {
@@ -868,6 +868,8 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                     const activeExperts = workspace.experts.filter(
                       e => e.invitationStatus !== 'declined',
                     );
+                    // 已婉拒/无法到場者不进本表（2026-12-03 用户裁定：只在专家抽取页面展示）——
+                    // 仍作为补抽池排除集与补抽角色判定的数据源
                     const departedRows = workspace.departedExperts ?? [];
                     // 组长第一、正选在前、候补在后（2026-11-26 用户裁定，与基本信息/商谈小组
                     // 同口径）——workspace 原序按 DB collation 排中文 expertRole，组长位置随机；
@@ -875,7 +877,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                     const roleRank = (e: typeof activeExperts[0]) => (e.isLead ? 0 : e.expertRole === '候补' ? 2 : 1);
                     const orderedExperts = [...activeExperts].sort((a, b) => roleRank(a) - roleRank(b));
                     const hasAlts = availableAlts.length > 0;
-                    if (activeExperts.length === 0 && departedRows.length === 0) {
+                    if (activeExperts.length === 0) {
                       return <EmptyHint text="所有专家均已拒绝或超时，暂无确认的专家组成员。" />;
                     }
                     // 补抽角色判定（2026-12-03）：只认显式落库标记 source='RE_EXTRACT'——
@@ -952,25 +954,6 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                       )}
                                     </div>
                                   </td>
-                                </tr>
-                              );
-                            })}
-                            {/* 无法到场（已婉拒）行：表尾留痕展示，可继续按席位补抽（2026-12-03） */}
-                            {departedRows.map((e, i) => {
-                              const isAlt = e.expertRole === '候补';
-                              return (
-                                <tr key={e.id} style={{ opacity: 0.75 }}>
-                                  <td className="text-center text-[var(--muted-foreground)] tabular-nums">—</td>
-                                  <td className="font-medium text-[var(--muted-foreground)]">{e.expertName}</td>
-                                  <td className="text-[var(--muted-foreground)]">{e.major || '—'}</td>
-                                  <td className="text-[var(--muted-foreground)]">{resolveEmployer(e) || '—'}</td>
-                                  <td className="text-[var(--muted-foreground)]">{cleanDepartment((e as any).user?.department?.name)}</td>
-                                  <td className="text-[var(--muted-foreground)]">{resolveTitle(e) || '—'}</td>
-                                  <td>
-                                    {isAlt ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>}
-                                  </td>
-                                  <td><span className="text-[11px] text-[var(--muted-foreground)]">—</span></td>
-                                  <td className="text-center"><span className="text-[11px] text-[var(--muted-foreground)]">—</span></td>
                                 </tr>
                               );
                             })}
