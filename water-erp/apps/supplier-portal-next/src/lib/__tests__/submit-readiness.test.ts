@@ -489,9 +489,10 @@ test('「取不到供应商身份」这一句与外壳提示条用同一个词�
   // 门户里读数据失败一律说「加载失败」（各页面的「数据加载失败」），这一句跟它一致：说明条以外壳那半句开头。
   // 两边各自改了字，这条都会红——只锁提交页的字面，外壳那边改成别的词这里不会知道
   const shell = stripComments(read('../../components/shell/app-shell.tsx'));
-  const banner = /<span>(供应商身份信息[^<]*)<\/span>/.exec(shell);
-  assert.ok(banner, '外壳提示条还在，说的还是供应商身份信息');
-  const head = banner[1].split(/[，。]/)[0];
+  // 按「一个 span、文字以『供应商身份信息』开头」找，不认它带不带样式类——加个样式类不该让这条用例红（2026-12-03 评审指出）
+  const banner = /<span[^>]*>(供应商身份信息[^<]*)<\/span>/.exec(shell);
+  assert.ok(banner, '外壳提示条那一句没找到（按「<span …>供应商身份信息…</span>」找的；提示条改了写法就同步改这条用例）');
+  const head = banner[1].split(/[，。！；]/)[0];
   assert.equal(head, '供应商身份信息加载失败', '外壳那半句照稿');
   const title = SUBMIT_BLOCK_COPY['identity-missing'].title;
   assert.ok(title.startsWith(`${head}，`), `说明条以外壳那半句开头：${title}／外壳：${head}`);

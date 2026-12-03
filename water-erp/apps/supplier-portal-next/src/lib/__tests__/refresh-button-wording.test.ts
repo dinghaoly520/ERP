@@ -4,10 +4,13 @@
  * 此前 16 个按钮写「重新加载」（含外壳提示条上那个，分布在 14 个文件），开标大厅卡片右上角写「刷新」——同一件事两个叫法；
  * 各处提示里说的又都是「请刷新重试」。第七批把那 16 个改成「刷新」。
  * 第八批之前还有 6 个重新读数据的按钮写「重试」（异议、资格预审、合同、框架协议四个页面读取失败后的那一个，开标大厅首屏读取失败、
- * 会话加载失败的两个）——与已改名的那 12 个页面是同一种错误画面，却两种按钮名；第八批也改成「刷新」。
+ * 会话加载失败的两个）——与第七批改名的那批按钮做的是同一件事（把数据重新读一遍），却还叫「重试」；第八批也改成「刷新」。
  * 留着「重试」的是「把刚才失败的那个动作再做一次」的两个按钮（证书登录、绑定向导启动失败后）。
  * 这条用例守三件事：旧叫法不再出现（块注释与整行的 // 注释不算——注释里说的「模块重新加载」是另一回事；行尾注释算，宁可多报一处）；
- * 改过名的 22 个按钮文字都在；文字是「重试」的按钮只有那两个。
+ * 改过名的 22 个按钮文字都在；文字是「重试」的按钮只有那两个——分三路找：单独成词的「重试」、按钮里面的文字、按钮的名字与悬浮提示。
+ * 只认「单独成词」不够：「重试一下」「点击重试」这种与别的字连写的按钮名会漏（2026-12-03 评审指出，先写成变异体证实过），
+ * 所以按钮里面的文字不问前后有没有别的字；提示文字（「请稍后重试」）不在按钮里，不牵连，挂在别的元素上的悬浮提示也不牵连。
+ * 「按钮」指 <button> 和 <SpButton>（门户里重新读数据的按钮都是这两种）；别的元素不在这条里。
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -78,18 +81,70 @@ test('改过名的那 22 个按钮，文字都是「刷新」（按文件数，�
   }
 });
 
+/** 源码里每个 <button>、<SpButton>：所在行、属性段，以及它和闭合标签之间的文字（去掉里面嵌的标签和花括号里的写法）。
+ *  找标签的结尾要认得属性里的引号和花括号——`onClick={() => load()}` 里那个 `>` 不是标签的结尾；
+ *  自闭合的（<button … />）没有文字、只有属性，记下后紧挨着往下找，不要拿它去和后面某个闭合标签配成一对 */
+function buttonParts(src: string): Array<{ line: number; attrs: string; text: string }> {
+  const out: Array<{ line: number; attrs: string; text: string }> = [];
+  const open = /<(button|SpButton)\b/g;
+  for (let m = open.exec(src); m; m = open.exec(src)) {
+    let i = open.lastIndex;
+    let depth = 0;
+    let quote: string | null = null;
+    for (; i < src.length; i++) {
+      const ch = src[i];
+      if (quote) { if (ch === quote) quote = null; } else if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+      else if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+      else if (ch === '>' && depth === 0) break;
+    }
+    if (i >= src.length) continue;
+    const selfClosing = src[i - 1] === '/';
+    out.push({
+      line: src.slice(0, open.lastIndex).split('\n').length,
+      attrs: src.slice(open.lastIndex, selfClosing ? i - 1 : i),
+      text: '',
+    });
+    if (selfClosing) { open.lastIndex = i + 1; continue; }
+    const close = src.indexOf(`</${m[1]}>`, i + 1);
+    if (close < 0) { open.lastIndex = i + 1; continue; }
+    out[out.length - 1].text = src.slice(i + 1, close).replace(/<[^>]*>/g, ' ').replace(/\{[\s\S]*?\}/g, ' ');
+    open.lastIndex = close;
+  }
+  return out;
+}
+
 test('文字是「重试」的按钮只剩两个：证书登录、绑定向导启动失败后的那两个（重试的是一个动作，不是读数据）', () => {
-  // 「重试」单独成一个词才算（前后都不是汉字）——「请稍后重试」「请刷新重试」这类提示里也有这两个字，不是按钮名。
-  // 重新读数据的按钮都叫「刷新」；以后再添一个「重试」按钮，先想清楚它重试的是动作还是读数据，是动作才登记到这里
+  // 重新读数据的按钮都叫「刷新」；以后再添一个「重试」按钮，先想清楚它重试的是动作还是读数据，是动作才登记到这里。
+  // 分三路找，提示里的「请稍后重试」「请刷新重试」都不算按钮名：
   const actionRetryOnly = ['components/ca-login-card.tsx', 'components/ca-binding-wizard.tsx'];
-  const isStandaloneRetry = (line: string) => /(^|[^一-鿿])重试(?=[^一-鿿]|$)/.test(line);
+  // 前后都不是汉字的「重试」（U+4E00–U+9FFF 是汉字区）
+  const isStandaloneRetry = (text: string) => /(^|[^\u4e00-\u9fff])重试(?=[^\u4e00-\u9fff]|$)/.test(text);
+  // 属性的值里带「重试」，四种写法都认：双引号、单引号、反引号、花括号里当行写下的
+  const buttonNameSaysRetry = /\b(?:aria-label|title)\s*=\s*(?:"[^"]*重试|'[^']*重试|`[^`]*重试|\{[^\n]*重试)/;
+  const ariaLabelSaysRetry = /\baria-label\s*=\s*(?:"[^"]*重试|'[^']*重试|`[^`]*重试|\{[^\n]*重试)/;
   const files = sourceFiles();
-  const retryLines = (file: string) => (files[file] ?? '').split('\n').flatMap((line, i) => (isStandaloneRetry(line) ? [i + 1] : []));
-  const elsewhere = Object.keys(files)
-    .filter((file) => !actionRetryOnly.includes(file))
-    .flatMap((file) => retryLines(file).map((line) => `${file}:${line}`));
-  assert.deepEqual(elsewhere, [], '重新读数据的按钮叫「刷新」，不叫「重试」（报出来的那一处要是在行尾注释里，把注释挪成整行）');
+  const others = Object.entries(files).filter(([file]) => !actionRetryOnly.includes(file)).map(([file, src]) => ({ file, src, parts: buttonParts(src) }));
+  const linesWith = (src: string, pred: (line: string) => boolean) => src.split('\n').flatMap((line, i) => (pred(line) ? [`${i + 1}`] : []));
+  // ① 单独成一个词的「重试」（前后都不是汉字）：写在文字节点里的（单独一行也算）、写在字符串里的按钮名
+  const standalone = others.flatMap(({ file, src }) => linesWith(src, isStandaloneRetry).map((line) => `${file}:${line}`));
+  assert.deepEqual(standalone, [], '重新读数据的按钮叫「刷新」，不叫「重试」（报出来的那一处要是在行尾注释里，把注释挪成整行）');
+  // ② 按钮里面的文字带「重试」，前后有没有别的字都算（「重试一下」「点击重试」）
+  const inButtons = others.flatMap(({ file, parts }) => parts
+    .filter((part) => part.text.includes('重试'))
+    .map((part) => `${file}:${part.line}：「${part.text.replace(/\s+/g, ' ').trim()}」`));
+  assert.deepEqual(inButtons, [], '重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）也不行');
+  // ③ 按钮的名字（aria-label）和按钮的悬浮提示（title）里也不写「重试」。悬浮提示只看按钮上的：
+  //    别的元素上的 title 是一句说明（「网络异常，可稍后重试」），不是按钮名，不在此列
+  //    aria-label 两边都看得到（按钮的属性段、以及别的元素所在的行），同一处只报一次
+  const inNames = [...new Set(others.flatMap(({ file, src, parts }) => [
+    ...parts.filter((part) => buttonNameSaysRetry.test(part.attrs)).map((part) => `${file}:${part.line}`),
+    ...linesWith(src, (line) => ariaLabelSaysRetry.test(line)).map((line) => `${file}:${line}`),
+  ]))];
+  assert.deepEqual(inNames, [], '按钮的名字（aria-label）、悬浮提示（title）里也不写「重试」');
   for (const file of actionRetryOnly) {
-    assert.equal(retryLines(file).length, 1, `${file}：动作失败后的「重试」留着，共一处`);
+    const src = files[file] ?? '';
+    assert.equal(linesWith(src, isStandaloneRetry).length, 1, `${file}：动作失败后的「重试」留着，共一处`);
+    assert.equal(buttonParts(src).filter((part) => part.text.includes('重试')).length, 1, `${file}：这样的按钮共一个`);
   }
 });
