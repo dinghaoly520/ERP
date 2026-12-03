@@ -96,8 +96,9 @@ export const EXPERT_AUDIT_ACTIONS = [
 /** 专家邀请作答方（2026-10-21 代为变更设计适配，口径与供应商 RsvpActorType 对齐） */
 export type ExpertInvitationActor = 'EXPERT' | 'STAFF' | 'SYSTEM';
 
-/** 邀请信用预警阈值（2026-10-21 用户口径）：连续拒绝 ≥3 次触发一次预警（同段连拒期不重复） */
-const DECLINE_STREAK_ALERT_THRESHOLD = 3;
+/** 邀请信用预警阈值（2026-10-21 用户口径；2026-12-03 用户裁定由 3 调至 10）：连续拒绝
+ *  ≥10 次触发一次预警（同段连拒期不重复）；供应商侧 rsvp 维持 3 次不受此调整影响。 */
+const DECLINE_STREAK_ALERT_THRESHOLD = 10;
 
 /**
  * 毁约归因（2026-10-21 深检修正，纯函数便于单测）：仅计「本人或代回应确认过」的
@@ -1252,7 +1253,7 @@ export class ExpertAdminService {
   }
 
   async getProjectInvitations(projectId: string) {
-    // 先清理超时未回复的 pending 邀请——与 RSVP verify 行为一致（TTL 过期自动弃权并递补）
+    // 先清理超时未回复的 pending 邀请——与 RSVP verify 行为一致（TTL 过期自动弃权；F6 后不再递补）
     const expiredPending = await this.prisma.bidExpert.findMany({
       where: { projectId, invitationStatus: 'pending', rsvpExpiresAt: { lt: new Date() } },
       select: { id: true, expertRole: true, userId: true, expertName: true },
@@ -1271,10 +1272,8 @@ export class ExpertAdminService {
         });
         await this.maybeAlertExpertDeclineStreak(e.userId, e.expertName ?? '');
       }
-      // 仅正选过期才递补（候补过期不占正选席位）；失败静默，不阻塞列表返回
-      if (expiredPending.some(e => e.expertRole === '正选')) {
-        await this.maybeAutoPromote(projectId).catch(() => null); // I2：阶段感知递补——评标中抑制、终态拒绝
-      }
+      // F6（2026-12-03 用户裁定）：超时弃权不再自动递补——候补从未同意参加，盲转正会虚占席位
+      // 且来不了时无法调整（递补转正只走人工替换/补选）；弃权照写，空缺留给工作人员处置。
     }
 
     const records = await this.prisma.bidExpert.findMany({
@@ -1314,7 +1313,14 @@ export class ExpertAdminService {
     const declined = records.filter(r => r.invitationStatus === 'declined').length;
     const pending = records.filter(r => r.invitationStatus === 'pending').length;
     const candidates = records.filter(r => r.expertRole === '候补' && r.invitationStatus === 'pending');
+    // F8（2026-12-03）：核定席位随邀请数据下发——向导席位显示/缺口口径的服务端权威
+    const seatRow = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { committeeSeats: true } });
+    const nonDeclinedMain = records.filter(r => r.expertRole === '正选' && r.invitationStatus !== 'declined').length;
     return {
+      committeeSeats: seatRow?.committeeSeats ?? null,
+      // 在册正选（非婉拒）与核定席位的关系：null=席位未落值（存量）；true=超编（界面红色警示+处置引导）
+      overbooked: seatRow?.committeeSeats != null ? nonDeclinedMain > seatRow.committeeSeats : false,
+      nonDeclinedMain,
       // 抽取通知/RSVP 跟进明文出口（2026-10-12 用户裁定）：主持人逐一致电确认到场，掩码+逐行点击揭示不便；存储仍密封
       experts: records.map(r => ({
         ...r,
@@ -1339,194 +1345,6 @@ export class ExpertAdminService {
     };
   }
 
-
-  /** 自动递补：从待确认候补中按综合评分（extendedRuleScore）择优转正，而非简单按创建时间。
-   *  递补发生在抽取之后，期间专家状态可能变化，故此处先做与 confirmExtraction 同标准的资格复核
-   *  （剔除已停用/退库/供应商关联/跨项目开窗候补），再基于最新履职数据（含偏离度与当前负荷）重新评分。
-   *  I3（2026-09-24 全链审计）：组长残留检测前置（早退也清残留）+ 跨项目开窗过滤 +
-   *  全项目行锁事务内重断言（并发双婉拒防，与 swapExpertRole 同域串行化）。 */
-  async autoPromoteCandidate(projectId: string) {
-    const project = await this.prisma.bidProject.findUnique({
-      where: { id: projectId },
-      include: { suppliers: { include: { supplier: { select: { name: true } } } } },
-    });
-    // 回避口径与 preview/confirm 同步——已投递 ∪ 开标后终局态（旧 CONFIRMED 口径开标前恒空集）
-    const supplierNames = new Set(
-      (project?.suppliers ?? [])
-        .filter(s => s.submitStatus === '已提交' || s.confirmStatus === 'CONFIRMED' || s.confirmStatus === 'EXCEPTION')
-        .map(s => s.supplier?.name || s.supplierName)
-        .filter(Boolean) as string[],
-    );
-
-    // I3（2026-09-24 全链审计）：组长残留检测前置——零候选/零合格早退也须清残留，
-    // 否则组长婉拒且无候补时仍产出 isLead 残留（清扫脚本要修的病）。
-    // fix-later② 语义：三条触发路径（RSVP 婉拒/过期/admin 婉拒）都把原正选置 declined，
-    // isLead 残留在 declined 行 = 组长席实际空缺，须转移，否则末签/异议/表决链死锁。
-    const leadOnDeclined = await this.prisma.bidExpert.findFirst({
-      where: { projectId, isLead: true, invitationStatus: 'declined' },
-      select: { id: true },
-    });
-    const clearStaleLead = async () => {
-      if (leadOnDeclined) {
-        await this.prisma.bidExpert.update({ where: { id: leadOnDeclined.id }, data: { isLead: false } });
-      }
-    };
-
-    // 候补候选：已确认(confirmed)与待确认(pending)都纳入，优先从已确认者中递补（他们已同意参加）
-    const candidates = await this.prisma.bidExpert.findMany({
-      where: { projectId, expertRole: '候补', invitationStatus: { in: ['confirmed', 'pending'] } },
-      include: {
-        user: {
-          include: {
-            expertProfile: true,
-            _count: { select: { bidExperts: true } },
-            expertEvaluations: { orderBy: { createdAt: 'desc' }, take: 1 },
-            bidExperts: { where: { progress: { lt: 100 } }, select: { id: true } },
-          },
-        },
-      },
-    });
-    if (candidates.length === 0) {
-      await clearStaleLead();
-      return null;
-    }
-
-    // I3：跨项目开窗预过滤（findOpenEvaluationWindows 为 async——先建排除集，保持下方 filter 同步）。
-    // 与 swap P2-4/signIn 硬闸同口径：开窗候补递补后 signIn 必撞闸，提前剔除免递补空转。
-    const windowExcluded = new Set<string>();
-    for (const c of candidates) {
-      const wins = await findOpenEvaluationWindows(this.prisma, c.userId, projectId);
-      if (wins.length > 0) windowExcluded.add(c.userId);
-    }
-
-    // 资格复核：与 confirmExtraction 同标准（E1 2026-11-19 方案A：仅拒「停用」——存量「占用」
-    // 脏行候补照常递补），避免把抽取后被停用/退库/关联供应商的候补提为正选
-    const eligible = candidates.filter(c => {
-      if (windowExcluded.has(c.userId)) return false;
-      const u = c.user;
-      if (!u.isActive || u.expertProfile?.availability === '停用' || u.expertProfile?.entryStatus !== 'ACTIVE') return false;
-      const emp = u.expertProfile?.employer?.trim();
-      if (emp) {
-        for (const sn of supplierNames) {
-          if (sn && (emp.includes(sn) || sn.includes(emp))) return false;
-        }
-      }
-      return true;
-    });
-    if (eligible.length === 0) {
-      await clearStaleLead();
-      return null;
-    }
-
-    // 与抽取同口径补齐偏离度与历史均分（原实现缺这两维，择优比抽取时更粗糙）
-    const userIds = eligible.map(c => c.userId);
-    const [scoreRecords] = await Promise.all([
-      this.prisma.bidScoreRecord.findMany({
-        where: { expert: { userId: { in: userIds } } },
-        select: { score: true, scoreItemId: true, supplierId: true, expert: { select: { userId: true } } },
-      }),
-    ]);
-    const deviations = computeExpertMeanDeviations(
-      scoreRecords.map(r => ({ expertId: r.expert.userId, scoreItemId: r.scoreItemId, supplierId: r.supplierId, score: Number(r.score) })),
-    );
-    const devMap = new Map(deviations.map(d => [d.expertId, Math.round(d.meanDeviation * 10) / 10]));
-
-    const scored = eligible.map(c => {
-      const latest = c.user.expertEvaluations[0];
-      const load = c.user.bidExperts.length;
-      return {
-        c,
-        score: this.extraction.extendedRuleScore({
-          specialty: c.user.expertProfile?.specialty || '综合',
-          title: c.user.expertProfile?.title ?? undefined,
-          pastProjects: c.user._count.bidExperts,
-          evaluationLevel: latest?.overallGrade,
-          attendanceGrade: latest?.attendanceGrade,
-          qualityGrade: latest?.qualityGrade,
-          disciplineGrade: latest?.disciplineGrade,
-          scoreDeviation: devMap.get(c.userId),
-          currentLoad: load,
-          currentLoadStatus: load === 0 ? '空闲' : load <= 2 ? '正常' : '繁忙',
-        }),
-      };
-    });
-    // 排序：已确认参加的候补优先（无需再等回复），其次按择优评分
-    scored.sort((a, b) => {
-      const ac = a.c.invitationStatus === 'confirmed' ? 1 : 0;
-      const bc = b.c.invitationStatus === 'confirmed' ? 1 : 0;
-      if (ac !== bc) return bc - ac;
-      return b.score - a.score;
-    });
-    // fix-later②（2026-09-24）：与 swapExpertRole 同口径——递补即确认（startEvaluation 委员会校验只数
-    // confirmed 正选，不落 confirmed 则递补后确认数悄悄跌破法定下限）。
-    let best = scored[0].c;
-    // P1-7：采购人代表不得任组长——组长席空缺时在非代表候选中按原排序择优；全为代表则组长留空（待 setLeader）
-    if (leadOnDeclined) {
-      const nonRep = scored.find(s => !s.c.isPurchaserRepresentative);
-      if (nonRep) best = nonRep.c;
-    }
-    const promotedAsLead = !!leadOnDeclined && !best.isPurchaserRepresentative;
-
-    // I3：并发双婉拒防——锁全项目 BidExpert 行（与 swap 的两行锁同域串行化），
-    // 锁内重断言 best 仍是候补且未婉拒；并发递补后到者见先到者已改角色 → 放弃或顺延。
-    const promoted = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "BidExpert" WHERE "projectId" = ${projectId} FOR UPDATE`;
-      if (leadOnDeclined) {
-        await tx.bidExpert.update({ where: { id: leadOnDeclined.id }, data: { isLead: false } });
-      }
-      const freshBest = await tx.bidExpert.findUnique({ where: { id: best.id }, select: { expertRole: true, invitationStatus: true } });
-      if (!freshBest || freshBest.expertRole !== '候补' || freshBest.invitationStatus === 'declined') {
-        return null; // 并发已被递补/已婉拒——本次放弃（调用方 promoted=null 语义已存在）
-      }
-      const promotedRow = await tx.bidExpert.update({
-        where: { id: best.id },
-        data: {
-          expertRole: '正选', invitationStatus: 'confirmed',
-          ...(promotedAsLead ? { isLead: true } : {}),
-          invitationActorType: 'SYSTEM', invitationReason: null,
-        },
-      });
-      // 递补转正轨迹（2026-10-21 留痕适配）：角色流转与状态变更一并落账（自答快照不触碰——递补非自答）
-      await writeInvitationLog(tx, {
-        bidExpertId: best.id, projectId, userId: best.userId,
-        action: 'PROMOTED', actorType: 'SYSTEM',
-        fromStatus: freshBest.invitationStatus, toStatus: 'confirmed', fromRole: '候补', toRole: '正选',
-        reason: '正选婉拒/超时弃权，按综合评分自动递补转正',
-      });
-      return promotedRow;
-    });
-    if (!promoted) return null;
-
-    // F4 同口径：递补零通知=被「拉壮丁」无感知——站内信 best-effort，失败不阻塞
-    try {
-      await this.notification.sendToUser(best.userId, ['in_app'], {
-        type: 'EXPERT_AUTO_PROMOTED',
-        title: `您已递补为项目【${project?.name ?? ''}】的正选评标专家`,
-        content: `因原正选专家婉拒或超时未回复，您已递补为正选评审专家${promotedAsLead ? '并接任评审组长' : ''}，请按时到场完成签到并参与评审。`,
-      });
-    } catch { /* 通知失败不阻塞递补 */ }
-
-    // FE-3（2026-09-24 全链审计）：递补也是委员会角色变更——广播 role_changed，
-    // :3005 已开面板刷新委员会名单/专家签到态（与 swap 互换同款里程碑）
-    this.gateway?.notifyExpertPresence(projectId, {
-      expertId: best.id, expertName: best.expertName, milestone: 'role_changed', progressPercent: best.progress ?? 0,
-    });
-
-    return { userId: best.userId, expertName: best.expertName, major: best.major, ...(leadOnDeclined ? { promotedAsLead } : {}) };
-  }
-
-  /** I2（2026-09-24 全链审计）：阶段感知递补——仅评标启动前（DOWNLOAD/SUBMIT/OPENING）自动递补；
-   *  EVALUATING 中婉拒允许（写 declined）但抑制递补（改变委员会组成须走异议裁决/补选，spec R5 口径）；
-   *  终态（ARCHIVED/ABORTED）直接拒绝操作。（public：expert.controller 的 RSVP verify/respond 两路径直调） */
-  async maybeAutoPromote(projectId: string) {
-    const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { stage: true } });
-    if (!project) return null;
-    if (project.stage === 'ARCHIVED' || project.stage === 'ABORTED') {
-      throw new ConflictException({ error: '项目已结束，无法操作邀请', code: 'PROJECT_CLOSED' });
-    }
-    if (project.stage === 'EVALUATING') return null; // 婉拒照写，递补抑制
-    return this.autoPromoteCandidate(projectId);
-  }
 
   /** 邀请操作阶段门控：已归档/已废标项目禁止确认/拒绝（防脏数据 + 误递补） */
   private async assertInvitationActionable(projectId: string) {
@@ -1565,14 +1383,9 @@ export class ExpertAdminService {
       // 连拒预警（2026-10-21）：自答婉拒入账后计算连拒段
       await this.maybeAlertExpertDeclineStreak(userId, record.expertName);
     }
-    // 婉拒 → 自动递补候补（与 RSVP 链接路径一致）；仅正选婉拒才递补——候补婉拒不产生正选空缺，
-    // 无条件递补会把另一候补超编转正并徒耗候补席位（D7 审查）；递补失败静默，不影响婉拒结果。
-    // I2：递补经 maybeAutoPromote 阶段感知——EVALUATING 婉拒照写但抑制递补（上面已先行拒绝终态）
-    const promoted = record.expertRole === '正选'
-      ? await this.maybeAutoPromote(projectId).catch(() => null)
-      : null;
-
-    return { success: true, status: 'declined', promoted };
+    // F6（2026-12-03 用户裁定）：自答婉拒不再自动递补——空缺留给补选/手动替换，由工作人员决定。
+    // 返回结构保留 promoted 键（恒 null）兼容既有调用方。
+    return { success: true, status: 'declined', promoted: null };
   }
   async generateNotificationAi(params: {
     projectName: string; expertName: string; isLead: boolean;
@@ -1620,8 +1433,8 @@ export class ExpertAdminService {
   /**
    * 连续拒绝预警（2026-10-21 用户口径，与供应商 maybeAlertDeclineStreak 同构）：
    * 该专家全部确认/拒绝事件按时间正序，从最新往前数连续 declined（自答婉拒/超时弃权/
-   * 代婉拒均计，任一 confirmed 即断段）。恰在跨过阈值（=3）那一次发 leader+staff
-   * 站内信；同段后续不重复；恢复确认即重置。失败不阻断主流程。
+   * 代婉拒均计，任一 confirmed 即断段）。恰在跨过阈值（=10，2026-12-03 由 3 调至 10）
+   * 那一次发 leader+staff 站内信；同段后续不重复；恢复确认即重置。失败不阻断主流程。
    */
   async maybeAlertExpertDeclineStreak(userId: string, expertName: string): Promise<number> {
     try {
@@ -1754,8 +1567,7 @@ export class ExpertAdminService {
       fromStatus: from, toStatus: status, reason,
     });
 
-    // 确认→婉拒：通知本人（失败不阻断）+ 正选婉拒触发递补（maybeAutoPromote 阶段感知）
-    let promoted: { userId: string; expertName: string } | null = null;
+    // 确认→婉拒：通知本人（失败不阻断）
     if (from === 'confirmed' && status === 'declined') {
       try {
         const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { name: true } });
@@ -1766,14 +1578,17 @@ export class ExpertAdminService {
         });
       } catch { /* 通知失败不阻断 */ }
     }
-    if (status === 'declined' && record.expertRole === '正选') {
-      promoted = await this.maybeAutoPromote(projectId).catch(() => null);
+    // F6（2026-12-03 用户裁定）：代为婉拒不自动递补——候补从未同意参加，盲转正会虚占席位，
+    // 且转正后（递补即确认）在该口径下无法调整，形成死局（生产实录）。空缺统一留给补选/手动替换。
+    // 组长婉拒时的组长残留清理由此路径自行承担（原由 autoPromoteCandidate 前置清理）。
+    if (status === 'declined' && record.expertRole === '正选' && record.isLead) {
+      await this.prisma.bidExpert.update({ where: { id: record.id }, data: { isLead: false } }).catch(() => {});
     }
     // 连拒预警（2026-10-21）：代婉拒入账后计算连拒段
     if (status === 'declined') {
       await this.maybeAlertExpertDeclineStreak(userId, record.expertName);
     }
-    return { success: true, status, changed: true, promoted };
+    return { success: true, status, changed: true };
   }
 
   /** 撤销专家报告确认 — 允许专家在确认后修改评分并重新确认 */

@@ -88,6 +88,9 @@ export interface BidWorkspaceExpert {
   signedIn: boolean;
   avoidanceConfirmed: boolean;
   progress: string;
+  createdAt?: string;
+  /** 名额来源标记（2026-12-03）：'RE_EXTRACT'=开标确认页补抽（显式落库，非时间推断） */
+  source?: string | null;
   user?: { company?: string | null; expertProfile?: { title?: string | null; employer?: string | null } | null; department?: { name?: string | null } | null } | null; // company=User.company 展示快照（2026-11-26 专家名单第二列改公司）；department 面板内展示用
 }
 
@@ -103,6 +106,8 @@ export interface BidWorkspace {
   };
   suppliers: BidWorkspaceSupplier[];
   experts: BidWorkspaceExpert[];
+  /** 已婉拒/无法到场专家（2026-12-03 补抽）：仅 :3005 面板「专家确认情况」表消费（无法到场角色+补抽入口）；ws.experts 维持名册除名口径 */
+  departedExperts?: BidWorkspaceExpert[];
   stats: {
     supplierTotal: number;
     submitted: number;
@@ -553,6 +558,9 @@ export interface BidProjectExpertInfo {
   signedIn: boolean;
   avoidanceConfirmed: boolean;
   progress: string;
+  createdAt?: string;
+  /** 名额来源标记（2026-12-03）：'RE_EXTRACT'=开标确认页补抽（显式落库，非时间推断） */
+  source?: string | null;
   reportConfirmed: boolean;
   totalScore: number | null;
   scoreRecords: Array<{

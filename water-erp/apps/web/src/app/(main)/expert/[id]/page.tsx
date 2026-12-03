@@ -575,7 +575,7 @@ export default function ExpertDetailPage() {
           <div className="mb-3 flex items-center gap-2">
             <ShieldCheck size={15} className="text-[var(--accent)]" />
             <h3 className="text-sm font-bold text-[var(--foreground)]">邀请信用</h3>
-            {(expert.invitationSummary.consecutiveDeclined ?? 0) >= 3 && (
+            {(expert.invitationSummary.consecutiveDeclined ?? 0) >= 10 && (
               <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold"
                 style={{ color: '#e74c3c', background: '#fef2f2', border: '1px solid #fecaca' }}>
                 <AlertTriangle size={11} />连续婉拒预警
@@ -588,12 +588,12 @@ export default function ExpertDetailPage() {
               </span>
             )}
           </div>
-          {(expert.invitationSummary.consecutiveDeclined ?? 0) >= 3 && (
+          {(expert.invitationSummary.consecutiveDeclined ?? 0) >= 10 && (
             <div className="mb-3 flex items-start gap-2.5 rounded-xl border px-4 py-3"
               style={{ borderColor: '#fecaca', backgroundColor: '#fef2f2' }}>
               <AlertTriangle size={15} className="mt-0.5 shrink-0 text-[#e74c3c]" />
               <div className="min-w-0 text-[12px] leading-5 text-[var(--foreground)]">
-                该专家已连续 {expert.invitationSummary.consecutiveDeclined} 次拒绝评审邀请（阈值 3 次，含婉拒/超时弃权/代婉拒）。请复核其参评意愿与库内状态——系统已同步通知 leader 与 staff。
+                该专家已连续 {expert.invitationSummary.consecutiveDeclined} 次拒绝评审邀请（阈值 10 次，含婉拒/超时弃权/代婉拒）。请复核其参评意愿与库内状态——系统已同步通知 leader 与 staff。
               </div>
             </div>
           )}

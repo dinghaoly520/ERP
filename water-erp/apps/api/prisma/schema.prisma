@@ -450,6 +450,7 @@ model BidProject {
   reportNotes               Json? // A-151：评标报告章节附注 [{section:'一'..'十', content}]（签字包生成前编辑、docx 渲染）
   openingFieldConfig        Json? // A-113（P2）：唱标字段动态配置 {fields:[{key,label,type,options?,required?,prefillFrom?}]}；null=内置默认四字段（OPENING 前可改，法定四键不可删）
   isExtractionOnly          Boolean                    @default(false) // 自定义抽取影子项目：仅承载专家抽取/通知/确认，不出现在项目管理列表
+  committeeSeats            Int? // 核定委员会席位数（2026-12-03 F8）：抽取确认时落值，服务端不超编闸的权威来源；null=存量未落（闸放行，下次确认补写）
   // ── 开标主持人指派（R1 硬分流）── null = 未指派（:3007 不可见，:3005 公开池）
   assignedHostUserId        String?
   assignedAt                DateTime?
@@ -760,6 +761,7 @@ model BidExpert {
   disciplineAgreedAt        DateTime? // P4: 确认时间
   scoreDraft                Json? // G3: 评分草稿(防 localStorage 丢失)
   isPurchaserRepresentative Boolean                 @default(false) // 采购人代表标识（不得担任组长）
+  source                    String? // 名额来源标记（2026-12-03）：null=抽取/替换/补选；'RE_EXTRACT'=开标确认页补抽——显示层只认显式标记，不做时间推断
   dissentingOpinion         String? // 书面不同意见（null=同意评标结论）
   dissentingReason          String? // 不同意见理由
   conflictedSupplierIds     Json                    @default("[]")

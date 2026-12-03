@@ -1041,44 +1041,44 @@ describe('ExpertAdminService', () => {
     });
   });
 
-  describe('N7 婉拒/过期递补统一', () => {
-    it('admin declineInvitation 触发 autoPromoteCandidate 并回传 promoted', async () => {
+  describe('N7 婉拒/过期递补统一（F6 2026-12-03：一律不自动递补——空缺留给补选/手动替换）', () => {
+    it('正选 declineInvitation 不递补——declined 照写、promoted 恒 null', async () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING' });
       prisma.bidExpert.findFirst.mockResolvedValue({ id: 'be-1', invitationStatus: 'pending', expertRole: '正选' });
       prisma.bidExpert.update.mockResolvedValue({});
-      (service as any).autoPromoteCandidate = jest.fn().mockResolvedValue({ userId: 'u9', expertName: '候补A', major: '技术' });
       const res = await service.declineInvitation('p1', 'u1');
-      expect((service as any).autoPromoteCandidate).toHaveBeenCalledWith('p1');
-      expect(res.promoted).toMatchObject({ expertName: '候补A' });
+      expect(prisma.bidExpert.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ invitationStatus: 'declined' }),
+      }));
+      expect(prisma.bidExpert.update).not.toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ expertRole: '正选' }),
+      }));
+      expect(res).toEqual({ success: true, status: 'declined', promoted: null });
     });
 
-    it('D7：候补 declineInvitation 不递补——无正选空缺，promoted=null（防超编转正+徒耗候补席）', async () => {
+    it('D7：候补 declineInvitation 不递补——无正选空缺，promoted=null', async () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING' });
       prisma.bidExpert.findFirst.mockResolvedValue({ id: 'be-2', invitationStatus: 'pending', expertRole: '候补' });
-      (service as any).autoPromoteCandidate = jest.fn().mockResolvedValue({ userId: 'u9', expertName: '候补A' });
       const res = await service.declineInvitation('p1', 'u1');
-      expect((service as any).autoPromoteCandidate).not.toHaveBeenCalled();
+      expect(prisma.bidExpert.update).not.toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ expertRole: '正选' }),
+      }));
       expect(res).toEqual({ success: true, status: 'declined', promoted: null });
     });
 
-    it('declineInvitation 递补失败时静默——婉拒仍成功，promoted=null（与 RSVP 链接路径同款 catch）', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING' });
-      prisma.bidExpert.findFirst.mockResolvedValue({ id: 'be-1', invitationStatus: 'pending', expertRole: '正选' });
-      (service as any).autoPromoteCandidate = jest.fn().mockRejectedValue(new Error('DB 抖动'));
-      const res = await service.declineInvitation('p1', 'u1');
-      expect(res).toEqual({ success: true, status: 'declined', promoted: null });
-    });
-
-    it('getProjectInvitations 过期清扫含正选时触发一次递补', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'SUBMIT' }); // I2：maybeAutoPromote 读阶段
+    it('getProjectInvitations 过期清扫含正选时不再递补——弃权照写、零角色变更', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'SUBMIT' });
       prisma.bidExpert.findMany
         .mockResolvedValueOnce([{ id: 'be-1', expertRole: '正选' }])   // 过期查询
         .mockResolvedValue([]);                                        // 列表查询
       prisma.bidExpert.updateMany.mockResolvedValue({ count: 1 });
-      (service as any).autoPromoteCandidate = jest.fn().mockResolvedValue(null);
       await service.getProjectInvitations('p1');
-      expect((service as any).autoPromoteCandidate).toHaveBeenCalledWith('p1');
-      expect((service as any).autoPromoteCandidate).toHaveBeenCalledTimes(1);
+      expect(prisma.bidExpert.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ invitationStatus: 'declined' }),
+      }));
+      expect(prisma.bidExpert.update).not.toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ expertRole: '正选' }),
+      }));
     });
 
     it('getProjectInvitations 手机号明文出口（2026-10-12 用户裁定：抽取通知场景不走掩码）', async () => {
@@ -1098,30 +1098,29 @@ describe('ExpertAdminService', () => {
       expect(res.experts[0].phone).toBe('13812345678'); // 落库密封 → 出口明文
     });
 
-    it('过期行全是候补时不递补（避免误替换仍待命的正选）', async () => {
+    it('过期行全是候补时同样零角色变更', async () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'SUBMIT' });
       prisma.bidExpert.findMany
         .mockResolvedValueOnce([{ id: 'be-1', expertRole: '候补' }])   // 过期查询
         .mockResolvedValue([]);                                        // 列表查询
       prisma.bidExpert.updateMany.mockResolvedValue({ count: 1 });
-      (service as any).autoPromoteCandidate = jest.fn().mockResolvedValue(null);
       await service.getProjectInvitations('p1');
-      expect((service as any).autoPromoteCandidate).not.toHaveBeenCalled();
+      expect(prisma.bidExpert.update).not.toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ expertRole: '正选' }),
+      }));
     });
   });
 
   describe('I2 — RSVP/过期/admin 婉拒路径阶段感知递补', () => {
-    it('EVALUATING 中婉拒：declined 照写但递补抑制（改变委员会组成须走异议裁决/补选）', async () => {
+    it('EVALUATING 中婉拒：declined 照写、不递补（F6 后各阶段一律不递补）', async () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
       prisma.bidExpert.findFirst.mockResolvedValue({ id: 'be-1', invitationStatus: 'pending', expertRole: '正选' });
-      (service as any).autoPromoteCandidate = jest.fn().mockResolvedValue({ userId: 'u9' });
       const res = await service.declineInvitation('p1', 'u1');
       // 2026-10-21 留痕适配：婉拒改守卫式 updateMany（防并发双写轨迹）+ EXPERT 作答方 + 自答快照
       expect(prisma.bidExpert.updateMany).toHaveBeenCalledWith({
         where: { id: 'be-1', invitationStatus: 'pending' },
         data: expect.objectContaining({ invitationStatus: 'declined', invitationActorType: 'EXPERT', expertStatus: 'declined' }),
       });
-      expect((service as any).autoPromoteCandidate).not.toHaveBeenCalled();
       expect(res).toEqual({ success: true, status: 'declined', promoted: null });
     });
 
@@ -1132,139 +1131,42 @@ describe('ExpertAdminService', () => {
       expect(prisma.bidExpert.update).not.toHaveBeenCalled();
     });
 
-    it('OPENING 婉拒 → 照常递补（既有行为保留）', async () => {
+    it('OPENING 婉拒 → 不递补（F6 2026-12-03 用户裁定：替换开标确认页仍可用，自动递补取消）', async () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING' });
       prisma.bidExpert.findFirst.mockResolvedValue({ id: 'be-1', invitationStatus: 'pending', expertRole: '正选' });
-      (service as any).autoPromoteCandidate = jest.fn().mockResolvedValue({ userId: 'u9', expertName: '候补A' });
       const res = await service.declineInvitation('p1', 'u1');
-      expect((service as any).autoPromoteCandidate).toHaveBeenCalledWith('p1');
-      expect(res.promoted).toMatchObject({ expertName: '候补A' });
-    });
-
-    it('maybeAutoPromote：ABORTED → 409 PROJECT_CLOSED；项目不存在 → null 静默', async () => {
-      prisma.bidProject.findUnique.mockResolvedValueOnce({ stage: 'ABORTED' }).mockResolvedValueOnce(null);
-      await expect((service as any).maybeAutoPromote('p1')).rejects.toMatchObject({ response: { code: 'PROJECT_CLOSED' } });
-      await expect((service as any).maybeAutoPromote('p1')).resolves.toBeNull();
+      expect(prisma.bidExpert.update).not.toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ expertRole: '正选' }),
+      }));
+      expect(res).toEqual({ success: true, status: 'declined', promoted: null });
     });
   });
 
-  describe('fix-later② — autoPromoteCandidate 递补即确认 + 组长转移', () => {
-    beforeEach(() => {
-      // autoPromoteCandidate 读 bidScoreRecord（偏离度），主 beforeEach 未提供——本组补齐
-      prisma.bidScoreRecord = { findMany: jest.fn().mockResolvedValue([]) };
-      // 评分 mock 须返回数字（默认 undefined 会让排序比较 NaN）
-      (service as any).extraction.extendedRuleScore.mockReturnValue(80);
-      // I3（2026-09-24 全链审计）：tx 内 FOR UPDATE 行锁 + 锁内重断言（findUnique 默认放行形状：
-      // e=未婉拒候补；个别用例覆写制造并发冲突）
-      prisma.$queryRaw = jest.fn().mockResolvedValue([]);
-      prisma.bidExpert.findUnique = jest.fn().mockResolvedValue({ expertRole: '候补', invitationStatus: 'pending' });
-      // FE-3 后端（2026-09-24 全链审计）：递补也是委员会角色变更——广播 role_changed
-      (service as any).gateway = { notifyExpertPresence: jest.fn() };
-    });
-
-    const mkCand = (id: string, name: string, opts: { inv?: string; rep?: boolean } = {}) => ({
-      id, userId: `u-${id}`, expertName: name, major: '技术', expertRole: '候补',
-      invitationStatus: opts.inv ?? 'pending', isPurchaserRepresentative: opts.rep ?? false,
-      user: {
-        isActive: true,
-        expertProfile: { availability: '可用', entryStatus: 'ACTIVE', employer: null, specialty: '技术', title: '高级工程师', education: '本科' },
-        _count: { bidExperts: 1 }, expertEvaluations: [], bidExperts: [],
-      },
-    });
-
-    it('递补即确认：晋升写 invitationStatus=confirmed 并发站内通知（F4 同口径）', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', suppliers: [] });
-      // I3：首调=候补候选查询（Once）；后续调用=跨项目开窗检查（默认 []，无冲突窗口）
-      prisma.bidExpert.findMany.mockResolvedValueOnce([mkCand('c1', '候补甲', { inv: 'pending' })]);
-      prisma.bidExpert.findFirst.mockResolvedValue(null); // 无组长残留
-      const res = await service.autoPromoteCandidate('p1');
-      expect(res).toMatchObject({ expertName: '候补甲' });
-      expect(prisma.bidExpert.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'c1' }, data: expect.objectContaining({ expertRole: '正选', invitationStatus: 'confirmed' }) }),
-      );
-      expect(notification.sendToUser).toHaveBeenCalledWith('u-c1', ['in_app'], expect.objectContaining({ type: 'EXPERT_AUTO_PROMOTED' }));
-      // FE-3：递补成功广播 role_changed（:3005 已开面板刷新委员会名单）
-      expect((service as any).gateway.notifyExpertPresence).toHaveBeenCalledWith('p1', expect.objectContaining({
-        expertId: 'c1', expertName: '候补甲', milestone: 'role_changed',
+  describe('F6（2026-12-03）代为婉拒：不递补 + 组长残留清理接管', () => {
+    it('正选婉拒不触发任何角色变更写（自动递补已取消），promoted 键不再返回', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING' });
+      prisma.user.findUnique.mockResolvedValue({ displayName: '经办人' });
+      prisma.bidExpert.findFirst.mockResolvedValue({ id: 'be-1', invitationStatus: 'confirmed', expertRole: '正选', isLead: false, signedIn: false });
+      const res = await service.proxyMarkInvitation({ projectId: 'p1', userId: 'u1', status: 'declined', actorId: 'op1', reason: '电话核实无法到场' });
+      expect(res).toEqual({ success: true, status: 'declined', changed: true });
+      expect(prisma.bidExpert.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'be-1' },
+        data: expect.objectContaining({ invitationStatus: 'declined', invitationActorType: 'STAFF' }),
+      }));
+      expect(prisma.bidExpert.update).not.toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ expertRole: '正选' }),
       }));
     });
 
-    it('组长婉拒：isLead 清残留并转移到递补者', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', suppliers: [] });
-      prisma.bidExpert.findMany.mockResolvedValueOnce([mkCand('c1', '候补甲', { inv: 'confirmed' })]);
-      prisma.bidExpert.findFirst.mockResolvedValue({ id: 'lead-old' }); // 组长残留（已 declined）
-      const res = await service.autoPromoteCandidate('p1');
-      expect(prisma.bidExpert.update).toHaveBeenCalledWith({ where: { id: 'lead-old' }, data: { isLead: false } });
-      expect(prisma.bidExpert.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'c1' }, data: expect.objectContaining({ expertRole: '正选', invitationStatus: 'confirmed', isLead: true }) }),
-      );
-      expect(res?.promotedAsLead).toBe(true);
-    });
-
-    it('组长婉拒且最优候选为采购人代表：改选次优非代表递补并任组长（P1-7）', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', suppliers: [] });
-      // 排序在前的代表（confirmed 优先）+ 次优非代表
-      prisma.bidExpert.findMany.mockResolvedValueOnce([mkCand('rep', '代表乙', { inv: 'confirmed', rep: true }), mkCand('nrm', '候补丙', { inv: 'pending' })]);
-      prisma.bidExpert.findFirst.mockResolvedValue({ id: 'lead-old' });
-      const res = await service.autoPromoteCandidate('p1');
-      expect(res).toMatchObject({ expertName: '候补丙', promotedAsLead: true });
-      expect(prisma.bidExpert.update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'rep' } }));
-    });
-
-    it('组长婉拒且候选全为采购人代表：仍递补但组长留空（promotedAsLead=false，待 setLeader）', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', suppliers: [] });
-      prisma.bidExpert.findMany.mockResolvedValueOnce([mkCand('rep', '代表乙', { inv: 'confirmed', rep: true })]);
-      prisma.bidExpert.findFirst.mockResolvedValue({ id: 'lead-old' });
-      const res = await service.autoPromoteCandidate('p1');
-      expect(res).toMatchObject({ expertName: '代表乙', promotedAsLead: false });
-      expect(prisma.bidExpert.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'rep' }, data: expect.not.objectContaining({ isLead: true }) }),
-      );
-    });
-
-    it('I3：零候补 + 组长残留 → 返回 null 但仍清 isLead 残留（早退不清残留=清扫脚本要修的病）', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', suppliers: [] });
-      prisma.bidExpert.findMany.mockResolvedValueOnce([]); // 候补候选查询：零候选
-      prisma.bidExpert.findFirst.mockResolvedValue({ id: 'lead-old' });
-      const res = await service.autoPromoteCandidate('p1');
-      expect(res).toBeNull();
-      expect(prisma.bidExpert.update).toHaveBeenCalledWith({ where: { id: 'lead-old' }, data: { isLead: false } });
-    });
-
-    it('I3：锁内重断言——并发已递补（锁内重读已是正选）→ 放弃且零递补写、零通知', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', suppliers: [] });
-      prisma.bidExpert.findMany.mockResolvedValueOnce([mkCand('c1', '候补甲', { inv: 'confirmed' })]);
-      prisma.bidExpert.findFirst.mockResolvedValue(null);
-      // 锁内重读：best 已被并发请求递补为正选
-      prisma.bidExpert.findUnique.mockResolvedValue({ expertRole: '正选', invitationStatus: 'confirmed' });
-      const res = await service.autoPromoteCandidate('p1');
-      expect(res).toBeNull();
-      expect(prisma.bidExpert.update).not.toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ expertRole: '正选' }) }),
-      );
-      expect(notification.sendToUser).not.toHaveBeenCalled();
-    });
-
-    it('I3：候补存在跨项目未闭合评标窗口 → 剔除后递补次优（与 signIn 硬闸/swap P2-4 同口径）', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', suppliers: [] });
-      // 候选查询 where 带 expertRole='候补'；开窗检查（findOpenEvaluationWindows）where 只带 userId——按此分流
-      prisma.bidExpert.findMany.mockImplementation(async ({ where }: any = {}) =>
-        where.expertRole
-          ? [mkCand('c1', '候补甲', { inv: 'confirmed' }), mkCand('c2', '候补乙', { inv: 'pending' })]
-          : where.userId === 'u-c1'
-            ? [{ projectId: 'px', project: { id: 'px', projectCode: 'PCX', name: '他项目' } }]
-            : [],
-      );
-      prisma.bidExpert.findFirst.mockResolvedValue(null);
-      const res = await service.autoPromoteCandidate('p1');
-      // c1（排序在前的 confirmed 候补）因开窗被剔除，次优 c2 递补
-      expect(res).toMatchObject({ expertName: '候补乙' });
-      expect(prisma.bidExpert.update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'c1' } }));
-      expect(prisma.bidExpert.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'c2' }, data: expect.objectContaining({ expertRole: '正选' }) }),
-      );
+    it('婉拒的是组长 → isLead 残留清理（原 autoPromoteCandidate 前置职责，F6 后由此路径承担）', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'OPENING' });
+      prisma.user.findUnique.mockResolvedValue({ displayName: '经办人' });
+      prisma.bidExpert.findFirst.mockResolvedValue({ id: 'be-lead', invitationStatus: 'confirmed', expertRole: '正选', isLead: true, signedIn: false });
+      await service.proxyMarkInvitation({ projectId: 'p1', userId: 'u1', status: 'declined', actorId: 'op1', reason: '组长临时有事无法到场' });
+      expect(prisma.bidExpert.update).toHaveBeenCalledWith({ where: { id: 'be-lead' }, data: { isLead: false } });
     });
   });
+
   describe('listSpecialties（2026-10-20 用户裁定：专家抽取不过滤，任何账号可选所有公司）', () => {
     it('显式 companyId（含逗号多选）→ 按所指公司并集取专业，任何角色放行（与抽取池 companyFilter 同口径）', async () => {
       prisma.company.findMany.mockResolvedValue([{ id: 'co-a' }, { id: 'co-b' }]);
@@ -1372,58 +1274,6 @@ describe('ExpertAdminService', () => {
   });
 
 
-  describe('E1 残留收口（2026-11-19 评审 Important×2）：`!== 可用` 代码形态同口径', () => {
-    it('autoPromoteCandidate：存量「占用」候补可递补——资格复核与 confirmExtraction 同标准（仅拒停用）', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({ name: '测试项目', suppliers: [] });
-      prisma.bidExpert.findFirst.mockResolvedValue(null); // 无组长残留
-      prisma.bidExpert.findMany.mockImplementation((args: any) =>
-        args?.where?.signedIn === true
-          ? Promise.resolve([]) // findOpenEvaluationWindows：无跨项目开窗
-          : Promise.resolve([{
-              id: 'be1', userId: 'u1', expertName: '王占', major: '水文', expertRole: '候补',
-              invitationStatus: 'confirmed', isPurchaserRepresentative: false, progress: 0,
-              user: {
-                id: 'u1', isActive: true,
-                expertProfile: { specialty: '水文', title: '高工', availability: '占用', entryStatus: 'ACTIVE' },
-                _count: { bidExperts: 0 }, expertEvaluations: [], bidExperts: [],
-              },
-            }]));
-      prisma.bidScoreRecord = { findMany: jest.fn().mockResolvedValue([]) };
-      prisma.$queryRaw = jest.fn().mockResolvedValue([]);
-      prisma.bidExpert.findUnique.mockResolvedValue({ expertRole: '候补', invitationStatus: 'confirmed' }); // 锁内重断言
-      prisma.bidExpert.update.mockResolvedValue({ id: 'be1', expertRole: '正选' });
-      const res = await service.autoPromoteCandidate('p1');
-      // 旧「可用」等值闸下 eligible 空 → return null；新口径仅拒停用，占用候补照常递补
-      expect(res?.userId).toBe('u1');
-      expect(prisma.bidExpert.update).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: 'be1' },
-        data: expect.objectContaining({ expertRole: '正选', invitationStatus: 'confirmed' }),
-      }));
-    });
-
-    it('companiesBySpecOf：配额行附挂公司的资格口径=ACTIVE+非停用——「占用」持有者公司进 companyIds、停用仍排除', async () => {
-      prisma.bidProject.findUnique.mockResolvedValue({
-        name: '人事档案数字化服务', procurementMethod: '竞价采购',
-        scope: '档案数字化加工、扫描图像处理与数据挂接', projectManagementItem: null,
-      });
-      prisma.expertProfile.findMany.mockResolvedValue([
-        { specialty: '信息技术应用与管理、保险', availability: '占用', entryStatus: 'ACTIVE', user: { companyId: 'co-jt' } }, // 存量占用——旧闸排除
-        { specialty: '法律', availability: '停用', entryStatus: 'ACTIVE', user: { companyId: 'co-js' } }, // 临时代表等——仍排除
-      ]);
-      llm.chat.mockResolvedValue(JSON.stringify({
-        requiredSpecialties: [
-          { specialty: '信息技术应用与管理、保险', specialties: ['信息技术应用与管理、保险'], count: 2, reason: '档案数字化需信息技术评审' },
-          { specialty: '法律', specialties: ['法律'], count: 1, reason: '合同合规' },
-        ],
-        totalExperts: 2, analysis: '档案数字化以信息技术为核心',
-      }));
-      const res = await service.analyzeProjectSpecialties('p1');
-      expect(res.requiredSpecialties[0].companyIds).toEqual(['co-jt']); // 占用持有者公司进跨公司白名单
-      expect(res.requiredSpecialties[1].companyIds).toEqual([]); // 停用持有者仍排除
-    });
-  });
-
-  // 证件识别录入（2026-11-30 文案裁定）：报错会原样出现在「录入专家」弹窗里，看的人是采购人员
   describe('ocrIntake（证件识别自动录入）', () => {
     it('识别服务不可用：503 OCR_UNAVAILABLE，只说手动填写或稍后重试，不带启动命令', async () => {
       // 本 describe 统一注入的 OcrService 桩：isAvailable 恒为 false
@@ -1579,7 +1429,8 @@ describe('ExpertAdminService.proxyMarkInvitation（专家邀请代回应/代变�
 });
 
 /** maybeAlertExpertDeclineStreak（2026-10-21 邀请信用预警）：与供应商同构——恰跨过
- *  阈值（=3）发 leader+staff 一次；代婉拒路径接线后由 proxyMarkInvitation 触发。 */
+ *  阈值（=10，2026-12-03 由 3 调至 10）发 leader+staff 一次；代婉拒路径接线后由
+ *  proxyMarkInvitation 触发。 */
 describe('ExpertAdminService.maybeAlertExpertDeclineStreak（专家连拒预警）', () => {
   let service: ExpertAdminService;
   let prisma: any;
@@ -1623,10 +1474,10 @@ describe('ExpertAdminService.maybeAlertExpertDeclineStreak（专家连拒预警�
 
   const ev = (toStatus: string) => ({ toStatus });
 
-  it('连拒恰达 3 次 → 仅专家归属公司 leader+staff 收到（2026-11-02 跨公司错发修复）', async () => {
-    prisma.expertInvitationLog.findMany.mockResolvedValue([ev('declined'), ev('declined'), ev('declined')]);
+  it('连拒恰达 10 次 → 仅专家归属公司 leader+staff 收到（2026-11-02 跨公司错发修复；阈值 2026-12-03 由 3 调至 10）', async () => {
+    prisma.expertInvitationLog.findMany.mockResolvedValue(Array.from({ length: 10 }, () => ev('declined')));
     const streak = await service.maybeAlertExpertDeclineStreak('ex1', '杨睿');
-    expect(streak).toBe(3);
+    expect(streak).toBe(10);
     // 按公司逐用户发送——投资公司专家只发投资公司 approvers，全平台广播（sendToRole）不再使用
     expect(notification.sendToRole).not.toHaveBeenCalled();
     expect(notification.sendToUser).toHaveBeenCalledTimes(2);
@@ -1636,24 +1487,23 @@ describe('ExpertAdminService.maybeAlertExpertDeclineStreak（专家连拒预警�
   });
 
   it('专家无公司归属或该公司无人 → 兜底 admin（不跨公司扩散）', async () => {
-    prisma.expertInvitationLog.findMany.mockResolvedValue([ev('declined'), ev('declined'), ev('declined')]);
+    prisma.expertInvitationLog.findMany.mockResolvedValue(Array.from({ length: 10 }, () => ev('declined')));
     prisma.user.findUnique.mockResolvedValueOnce({ companyId: null });
     const streak = await service.maybeAlertExpertDeclineStreak('ex1', '杨睿');
-    expect(streak).toBe(3);
+    expect(streak).toBe(10);
     expect(notification.sendToUser).toHaveBeenCalledTimes(1);
     expect(notification.sendToUser).toHaveBeenCalledWith('u-admin', ['in_app'], expect.objectContaining({ type: 'EXPERT_DECLINE_STREAK' }));
   });
 
-  it('连拒 4 次（更早已跨阈值）→ 不重复打扰', async () => {
-    prisma.expertInvitationLog.findMany.mockResolvedValue([ev('declined'), ev('declined'), ev('declined'), ev('declined')]);
+  it('连拒 11 次（更早已跨阈值）→ 不重复打扰', async () => {
+    prisma.expertInvitationLog.findMany.mockResolvedValue(Array.from({ length: 11 }, () => ev('declined')));
     const streak = await service.maybeAlertExpertDeclineStreak('ex1', '杨睿');
-    expect(streak).toBe(4);
+    expect(streak).toBe(11);
     expect(notification.sendToRole).not.toHaveBeenCalled();
   });
 
-  it('代婉拒接线：proxyMark declined 且连拒达 3 → 预警随主流程触发', async () => {
+  it('代婉拒接线：proxyMark declined 且连拒达 10 → 预警随主流程触发', async () => {
     (service as any).assertInvitationActionable = jest.fn().mockResolvedValue(undefined);
-    (service as any).maybeAutoPromote = jest.fn().mockResolvedValue(null);
     (service as any).prisma = {
       user: {
         findUnique: jest.fn().mockImplementation(async ({ where }: any) =>
@@ -1666,8 +1516,8 @@ describe('ExpertAdminService.maybeAlertExpertDeclineStreak（专家连拒预警�
       expertInvitationLog: {
         create: jest.fn().mockResolvedValue({}),
         findFirst: jest.fn().mockResolvedValue(null),
-        // 已连拒 2 次 + 本次（mock create 不落库，读侧模拟含本次共 3 条）
-        findMany: jest.fn().mockResolvedValue([ev('declined'), ev('declined'), ev('declined')]),
+        // 已连拒 9 次 + 本次（mock create 不落库，读侧模拟含本次共 10 条）
+        findMany: jest.fn().mockResolvedValue(Array.from({ length: 10 }, () => ev('declined'))),
       },
     };
     (service as any).notification = { sendToUser: jest.fn().mockResolvedValue({}), sendToRole: jest.fn().mockResolvedValue({}) };

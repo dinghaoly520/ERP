@@ -194,8 +194,7 @@ export class ExpertController {
     const expired = be.rsvpExpiresAt ? new Date(be.rsvpExpiresAt).getTime() < Date.now() : false;
     // 超时且未回复 → 自动弃权；正选席位空缺时自动递补候补（与 respond 路径同款正选守卫；失败静默不影响 verify 返回）
     if (expired && be.invitationStatus === 'pending') {
-      // I2（2026-09-24 全链审计）：终态项目连 declined 写也拒（邀请状态机随项目终结）；
-      // EVALUATING 婉拒照写但 maybeAutoPromote 内抑制递补（改变委员会组成须走异议裁决/补选）
+      // I2（2026-09-24 全链审计）：终态项目连 declined 写也拒（邀请状态机随项目终结）
       if (be.project.stage === 'ARCHIVED' || be.project.stage === 'ABORTED') {
         throw new ConflictException({ error: '项目已结束，无法操作邀请', code: 'PROJECT_CLOSED' });
       }
@@ -216,9 +215,7 @@ export class ExpertController {
         await this.expertAdminService.maybeAlertExpertDeclineStreak(be.userId, be.expertName);
       }
       be.invitationStatus = 'declined';
-      if (be.expertRole === '正选') {
-        await this.expertAdminService.maybeAutoPromote(be.projectId).catch(() => null);
-      }
+      // F6（2026-12-03 用户裁定）：超时弃权不再自动递补——空缺留给补选/手动替换
     }
     return {
       expertName: be.expertName,
@@ -273,8 +270,7 @@ export class ExpertController {
     if (be.invitationStatus !== 'pending') {
       throw new BadRequestException({ error: '您已回复过此邀请', code: 'ALREADY_RESPONDED' });
     }
-    // I2（2026-09-24 全链审计）：终态项目婉拒 → declined 写也拒绝（邀请状态机随项目终结）；
-    // EVALUATING 婉拒照写，递补由 maybeAutoPromote 内抑制（改变委员会组成须走异议裁决/补选）
+    // I2（2026-09-24 全链审计）：终态项目婉拒 → declined 写也拒绝（邀请状态机随项目终结）
     if (body.status === 'declined') {
       const project = await this.prisma.bidProject.findUnique({ where: { id: be.projectId }, select: { stage: true } });
       if (project && (project.stage === 'ARCHIVED' || project.stage === 'ABORTED')) {
@@ -304,15 +300,9 @@ export class ExpertController {
     if (body.status === 'declined') {
       await this.expertAdminService.maybeAlertExpertDeclineStreak(be.userId, be.expertName);
     }
-    // 婉拒 → 自动递补候补；仅正选婉拒才递补——候补婉拒不产生正选空缺，无条件递补会超编转正另一候补（D7 审查）
+    // F6（2026-12-03 用户裁定）：自答婉拒不自动递补——空缺留给补选/手动替换（promoted 键恒不再返回）
     const rsvpNo = be.id.slice(-8).toUpperCase();
     const respondedAt = new Date().toISOString();
-    if (body.status === 'declined') {
-      const promoted = be.expertRole === '正选'
-        ? await this.expertAdminService.maybeAutoPromote(be.projectId).catch(() => null)
-        : null;
-      return { success: true, status: body.status, rsvpNo, respondedAt, promoted };
-    }
     return { success: true, status: body.status, rsvpNo, respondedAt };
   }
 

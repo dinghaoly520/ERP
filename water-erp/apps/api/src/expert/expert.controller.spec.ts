@@ -127,29 +127,28 @@ describe('ExpertController', () => {
       stage: 'SUBMIT', // I2：rsvpVerify 过期分支读 be.project.stage 做终态判定
     };
 
-    it('rsvpRespond：正选婉拒 → 递补一次并回传 promoted', async () => {
+    it('rsvpRespond：正选婉拒 → 不自动递补（F6 2026-12-03 用户裁定：空缺留给补选/手动替换）', async () => {
       prisma.bidExpert.findUnique.mockResolvedValue({
         id: 'be-1', projectId: 'p1', rsvpExpiresAt: future,
         invitationStatus: 'pending', expertRole: '正选',
       });
       const res = await controller.rsvpRespond('t', { status: 'declined' });
-      expect(expertAdminService.maybeAutoPromote).toHaveBeenCalledTimes(1);
-      expect(expertAdminService.maybeAutoPromote).toHaveBeenCalledWith('p1');
-      expect(res.promoted).toBeNull();
+      expect(expertAdminService.maybeAutoPromote).not.toHaveBeenCalled();
+      expect(res).not.toHaveProperty('promoted');
       expect(res.success).toBe(true);
     });
 
-    it('rsvpRespond：候补婉拒 → 不递补，promoted=null（候补婉拒不产生正选空缺）', async () => {
+    it('rsvpRespond：候补婉拒 → 不递补（候补婉拒不产生正选空缺）', async () => {
       prisma.bidExpert.findUnique.mockResolvedValue({
         id: 'be-2', projectId: 'p1', rsvpExpiresAt: future,
         invitationStatus: 'pending', expertRole: '候补',
       });
       const res = await controller.rsvpRespond('t', { status: 'declined' });
       expect(expertAdminService.maybeAutoPromote).not.toHaveBeenCalled();
-      expect(res.promoted).toBeNull();
+      expect(res).not.toHaveProperty('promoted');
     });
 
-    it('rsvpVerify：过期+pending+正选 → 自动弃权并递补一次（原注释声称递补但从未调用）', async () => {
+    it('rsvpVerify：过期+pending+正选 → 自动弃权、不递补（F6：盲转正虚占席位，空缺留给补选/手动替换）', async () => {
       prisma.bidExpert.findUnique.mockResolvedValue({
         id: 'be-1', projectId: 'p1', rsvpExpiresAt: past, invitationStatus: 'pending',
         expertRole: '正选', expertName: '甲', major: '水利', isLead: false, rsvpRespondedAt: null,
@@ -160,8 +159,7 @@ describe('ExpertController', () => {
         where: { id: 'be-1', invitationStatus: 'pending' },
         data: expect.objectContaining({ invitationStatus: 'declined', invitationActorType: 'SYSTEM' }),
       }));
-      expect(expertAdminService.maybeAutoPromote).toHaveBeenCalledTimes(1);
-      expect(expertAdminService.maybeAutoPromote).toHaveBeenCalledWith('p1');
+      expect(expertAdminService.maybeAutoPromote).not.toHaveBeenCalled();
     });
 
     it('rsvpVerify：过期+pending+候补 → 自动弃权但不递补', async () => {
@@ -196,13 +194,13 @@ describe('ExpertController', () => {
       expect(expertAdminService.maybeAutoPromote).not.toHaveBeenCalled();
     });
 
-    it('rsvpVerify：过期+pending+EVALUATING → declined 照写但递补抑制（maybeAutoPromote 返回 null）', async () => {
+    it('rsvpVerify：过期+pending+EVALUATING → declined 照写、不递补（F6 后各阶段一律不递补）', async () => {
       prisma.bidExpert.findUnique.mockResolvedValue(mkBe({ project: { ...project, stage: 'EVALUATING' } }));
       await controller.rsvpVerify('t');
       expect(prisma.bidExpert.updateMany).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ invitationStatus: 'declined' }),
       }));
-      expect(expertAdminService.maybeAutoPromote).toHaveBeenCalledTimes(1);
+      expect(expertAdminService.maybeAutoPromote).not.toHaveBeenCalled();
     });
 
     it('rsvpRespond：终态项目（ABORTED）婉拒 → 409 PROJECT_CLOSED 且不写 declined', async () => {
@@ -213,7 +211,7 @@ describe('ExpertController', () => {
       expect(expertAdminService.maybeAutoPromote).not.toHaveBeenCalled();
     });
 
-    it('rsvpRespond：EVALUATING 婉拒 → declined 照写、递补抑制（promoted=null）', async () => {
+    it('rsvpRespond：EVALUATING 婉拒 → declined 照写、不递补（F6 后各阶段一律不递补）', async () => {
       prisma.bidExpert.findUnique.mockResolvedValue(mkBe({ rsvpExpiresAt: future }));
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
       const res = await controller.rsvpRespond('t', { status: 'declined' });
@@ -221,8 +219,8 @@ describe('ExpertController', () => {
         where: { id: 'be-1', invitationStatus: 'pending' },
         data: expect.objectContaining({ invitationStatus: 'declined', invitationActorType: 'EXPERT', expertStatus: 'declined' }),
       }));
-      expect(expertAdminService.maybeAutoPromote).toHaveBeenCalledTimes(1);
-      expect(res.promoted).toBeNull();
+      expect(expertAdminService.maybeAutoPromote).not.toHaveBeenCalled();
+      expect(res).not.toHaveProperty('promoted');
     });
   });
 });

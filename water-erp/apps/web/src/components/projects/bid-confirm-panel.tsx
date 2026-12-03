@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AbortDialog } from './bid-confirm/abort-dialog';
 import { HostPickerModal } from './bid-confirm/host-picker-modal';
+import { ReExtractModal } from './bid-confirm/re-extract-modal';
 import {
   AlertTriangle,
   Ban,
@@ -205,6 +206,9 @@ export function BidConfirmPanel({ isOpen, onClose, project, round, onAbort, onSy
   // 正选专家替换弹窗
   const [replaceModalOpen, setReplaceModalOpen] = useState(false);
   const [replaceModalExpert, setReplaceModalExpert] = useState<{ id: string; name: string; isLead: boolean } | null>(null);
+  // 补抽弹窗（2026-12-03）：开标后专家无法前往——按席位就地补抽一名（配额 1 人）+ 短信通知 + 轮次记录
+  const [reExtractOpen, setReExtractOpen] = useState(false);
+  const [reExtractTarget, setReExtractTarget] = useState<{ userId: string; name: string; alreadyDeclined: boolean } | null>(null);
   // 专家抽取情况导出（2026-11-10 起 PDF 直出证明材料）
   const [exportBusy, setExportBusy] = useState(false);
   /** 两段确认：先选候补，再确认替换（2026-09-23：此前点选即换、误触无挽回） */
@@ -858,12 +862,15 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                   <EmptyHint text="尚未组建专家组。请先在「专家抽取」步骤完成抽取并通知。" />
                 ) : (
                   (() => {
-                    // 在册专家（未婉拒）+ 已婉拒分区：2026-10-23 用户口径——婉拒专家不进本表、不计入
-                    // 评标专家（留痕/恢复在抽取向导各确认表；2026-10-21 代为变更适配曾保留婉拒行可见）。
+                    // 在册专家（未婉拒）+ 已婉拒分区：2026-10-23 用户口径——婉拒专家不计入
+                    // 评标专家；2026-12-03 补抽起在表尾以「无法到场」角色展示（席位留痕+补抽入口）。
                     // 候补 invitationStatus 默认 pending（不要求 RSVP），有记录即已选定。
                     const activeExperts = workspace.experts.filter(
                       e => e.invitationStatus !== 'declined',
                     );
+                    // 已婉拒/无法到場者不进本表（2026-12-03 用户裁定：只在专家抽取页面展示）——
+                    // 仍作为补抽池排除集与补抽角色判定的数据源
+                    const departedRows = workspace.departedExperts ?? [];
                     // 组长第一、正选在前、候补在后（2026-11-26 用户裁定，与基本信息/商谈小组
                     // 同口径）——workspace 原序按 DB collation 排中文 expertRole，组长位置随机；
                     // 稳定排序保留组内先后
@@ -873,7 +880,10 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                     if (activeExperts.length === 0) {
                       return <EmptyHint text="所有专家均已拒绝或超时，暂无确认的专家组成员。" />;
                     }
-                    const roleLabel = (r: string) => r === '候补' ? '候补' : '正选';
+                    // 补抽角色判定（2026-12-03）：只认显式落库标记 source='RE_EXTRACT'——
+                    // 时间推断不可用（主名单重抽的行创建时刻同样晚于开标时间，会全体误标）
+                    const isReExtracted = (e: typeof workspace.experts[0]) =>
+                      e.expertRole === '正选' && (e as any).source === 'RE_EXTRACT';
                     const resolveTitle = (e: typeof workspace.experts[0]) =>
                       e.user?.expertProfile?.title || e.title || null;
                     const resolveEmployer = (e: typeof workspace.experts[0]) =>
@@ -889,8 +899,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                       return s || '—';
                     };
                     return (
-                      <div className="overflow-x-auto">
-                        <table className="neu-table w-full min-w-[600px]">
+                      <div className="overflow-x-auto">                        <table className="neu-table w-full min-w-[600px]">
                           <thead>
                             <tr>
                               <th style={{ width: 44 }}>#</th>
@@ -901,12 +910,13 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                               <th>职称</th>
                               <th>角色</th>
                               <th>签到</th>
-                              <th style={{ width: 60 }}>操作</th>
+                              <th style={{ width: 110 }}>操作</th>
                             </tr>
                           </thead>
                           <tbody>
                             {orderedExperts.map((e, i) => {
                               const isAlt = e.expertRole === '候补';
+                              const reExtracted = isReExtracted(e);
                               return (
                                 <tr key={e.id} className="row-clickable">
                                   <td className="text-center text-[var(--muted-foreground)] tabular-nums">{i + 1}</td>
@@ -925,16 +935,24 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                   <td className="text-[var(--muted-foreground)]">{resolveEmployer(e) || '—'}</td>
                                   <td className="text-[var(--muted-foreground)]">{cleanDepartment((e as any).user?.department?.name)}</td>
                                   <td className="text-[var(--muted-foreground)]">{resolveTitle(e) || '—'}</td>
-                                  <td><StatusBadge tone={isAlt ? 'orange' : 'blue'}>{roleLabel(e.expertRole)}</StatusBadge></td>
+                                  <td>
+                                    {isAlt ? <StatusBadge tone="orange">候补</StatusBadge>
+                                      : reExtracted ? <StatusBadge tone="purple">补抽</StatusBadge>
+                                      : <StatusBadge tone="blue">正选</StatusBadge>}
+                                  </td>
                                   <td>
                                     {isAlt ? <span className="text-[11px] text-[var(--muted-foreground)]">—</span> : e.signedIn ? <StatusBadge tone="green">已签到</StatusBadge> : <StatusBadge tone="gray">未签到</StatusBadge>}
                                   </td>
                                   <td className="text-center">
-                                    {/* 操作仅保留替换（2026-10-23 用户口径：代回应/代变更不在此面板，
-                                        留痕通道在专家抽取向导各确认表） */}
-                                    {!isAlt && hasAlts && !isEvalStarted && !e.signedIn && (
-                                      <button onClick={() => { setReplaceModalExpert({ id: e.id, name: e.expertName, isLead: e.isLead ?? false }); setReplaceModalAlt(null); setReplaceModalError(null); setReplaceModalOpen(true); }} className="neu-btn-xs">替换</button>
-                                    )}
+                                    <div className="flex justify-center gap-1">
+                                      {/* 替换=与候补互换（2026-10-23 口径）；补抽=按席位就地重抽（2026-12-03） */}
+                                      {!isAlt && hasAlts && !isEvalStarted && !e.signedIn && (
+                                        <button onClick={() => { setReplaceModalExpert({ id: e.id, name: e.expertName, isLead: e.isLead ?? false }); setReplaceModalAlt(null); setReplaceModalError(null); setReplaceModalOpen(true); }} className="neu-btn-xs">替换</button>
+                                      )}
+                                      {!isAlt && !isEvalStarted && !e.signedIn && (
+                                        <button onClick={() => { setReExtractTarget({ userId: e.userId!, name: e.expertName, alreadyDeclined: false }); setReExtractOpen(true); }} className="neu-btn-xs is-info">补抽</button>
+                                      )}
+                                    </div>
                                   </td>
                                 </tr>
                               );
@@ -946,6 +964,30 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                   })()
                 )}
               </SectionCard>
+
+              {/* 补抽弹窗（2026-12-03）：常挂载——关闭仅隐藏，同一专家再点补抽恢复会话（轮次/历轮/待回复态），
+                  换目标或完成后才重置（用户口径：回到关闭时的状态而不是复原） */}
+              {workspace && reExtractTarget && (
+                <ReExtractModal
+                  open={reExtractOpen}
+                  onClose={() => setReExtractOpen(false)}
+                  onReset={() => { setReExtractOpen(false); setReExtractTarget(null); }}
+                  project={{
+                    id: workspace.project.id,
+                    name: workspace.project.name,
+                    openTime: workspace.project.openTime,
+                    procurementMethod: workspace.project.procurementMethod,
+                  }}
+                  target={reExtractTarget}
+                  excludedUserIds={[
+                    ...workspace.experts.map(e => e.userId!).filter(Boolean),
+                    ...(workspace.departedExperts ?? []).map(e => e.userId!).filter(Boolean),
+                  ]}
+                  onSuccess={() => {
+                    void refreshWorkspace().then(ws => { if (ws) syncProjectInfo(ws, rsvpMap, onSyncProjectInfo); });
+                  }}
+                />
+              )}
 
               {/* 正选专家替换弹窗 */}
               {replaceModalOpen && replaceModalExpert && workspace && (

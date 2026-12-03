@@ -21,6 +21,7 @@ import { ANNOUNCEMENT_TYPE_LABELS, ANNOUNCEMENT_TYPE_DATA_CLASS, PUBLIC_VISIBLE_
 import { checkBidNoticeElements, type ChecklistWarning } from './bid-notice-checklist';
 import type { CompanyWhere, CompanyScope } from '../company/company-scope';
 import { GbCodeService } from '../common/gb-code.service';
+import { budgetNumberOrNull } from '../common/budget-number.util';
 
 /** 回收站操作人上下文（与 confirmWinnerNotice 的 operator 同构，2026-09-26） */
 export type RecycleOperator = { operatorId?: string; operatorName?: string; ipAddress?: string; userAgent?: string };
@@ -2217,7 +2218,7 @@ export class AnnouncementService {
               tx, {
               title: announcement.title,
               procurementMethod: meta.method || '公开招标',
-              budget: meta.budget != null ? Number(meta.budget) : null,
+              budget: budgetNumberOrNull(meta.budget), // 文字预算直显不入 Float 列（2026-12-03）
               authorId: announcement.authorId ?? null,
             });
             await tx.bidProject.update({
@@ -2432,7 +2433,10 @@ export class AnnouncementService {
   /** 运行时校验公告 metadata 字段类型，防止 typo 导致静默数据丢失 */
   private static METADATA_SCHEMA: Record<string, { type: string; values?: readonly string[] }> = {
     method: { type: 'string' },
-    budget: { type: 'number' },
+    // 预算文字形态（2026-12-03 用户裁定）：预算支持文字直显——纯数字串归一为 number，
+    // 非数字文字原样保留（此前 type:'number' 对文字 Number() 得 NaN、JSON 落库即 null，
+    // 公告预算项无声消失）；数值侧列（BidProject/PMI budget）经 budgetNumberOrNull 取数不成落 null
+    budget: { type: 'amount' },
     scope: { type: 'string' },
     qualification: { type: 'string' },
     contact: { type: 'string' },
@@ -2460,9 +2464,20 @@ export class AnnouncementService {
       if (raw[key] !== undefined) {
         // E2：枚举键（values 白名单）非枚举值剥落——防 typo/伪造分类触发流标等联动
         if (spec.values && !spec.values.includes(raw[key])) continue;
-        validated[key] = spec.type === 'number' && typeof raw[key] === 'string'
-          ? Number(raw[key])
-          : raw[key];
+        if (spec.type === 'amount') {
+          // 预算文字形态（2026-12-03）：纯数字串归一为 number，非数字文字原样保留；空串剥落（防 Number('')=0 凭空造 0 元预算）
+          if (typeof raw[key] === 'string') {
+            const s = raw[key].trim();
+            if (!s) continue;
+            validated[key] = /^[+-]?\d+(?:\.\d+)?$/.test(s) ? Number(s) : s;
+          } else {
+            validated[key] = raw[key];
+          }
+        } else {
+          validated[key] = spec.type === 'number' && typeof raw[key] === 'string'
+            ? Number(raw[key])
+            : raw[key];
+        }
       }
     }
     return validated;

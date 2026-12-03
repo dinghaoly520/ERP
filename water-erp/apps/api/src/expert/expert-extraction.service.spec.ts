@@ -30,6 +30,7 @@ describe('ExpertExtractionService', () => {
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        count: jest.fn().mockResolvedValue(0),
       },
       bidProject: {
         findUnique: jest.fn(),
@@ -272,14 +273,15 @@ describe('ExpertExtractionService', () => {
       expect(prisma.auditLog.create).not.toHaveBeenCalled();
     });
 
-    it('已分配本项目的专家重复确认 → 替换式重写（非追加模式清旧写新，不拒绝）', async () => {
+    it('已分配本项目的专家重复确认 → 替换式重写（非追加只清正选；候补行保留——2026-12-03 主名单重抽不销毁已通知候补）', async () => {
       prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '项目', suppliers: [] });
       prisma.user.findMany.mockResolvedValue([
         { id: 'u1', role: 'bid_expert', isActive: true, expertProfile: { availability: '可用', entryStatus: 'ACTIVE' }, bidExperts: [{ id: 'be1' }] },
       ]);
       const res = await service.confirmExtraction('p1', dto(), 'op1');
       expect(res.success).toBe(true);
-      expect(prisma.bidExpert.deleteMany).toHaveBeenCalledWith({ where: { projectId: 'p1' } });
+      expect(prisma.bidExpert.deleteMany).toHaveBeenCalledWith({ where: { projectId: 'p1', expertRole: '正选' } });
+      expect(prisma.bidExpert.deleteMany).not.toHaveBeenCalledWith({ where: { projectId: 'p1' } });
       expect(prisma.bidExpert.upsert).toHaveBeenCalled();
     });
 
@@ -412,6 +414,49 @@ describe('ExpertExtractionService', () => {
       } as any, 'op1');
       expect(res.success).toBe(true);
       expect(prisma.bidExpert.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('F8：dto 带 totalSeats → 落 BidProject.committeeSeats（服务端不超编闸权威来源）', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '项目', suppliers: [] });
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'u1', role: 'bid_expert', isActive: true, expertProfile: { availability: '可用', entryStatus: 'ACTIVE' }, bidExperts: [] },
+      ]);
+      const res = await service.confirmExtraction('p1', { projectId: 'p1', totalSeats: 3, experts: [{ userId: 'u1', expertName: '甲', major: '造价' }], candidates: [] } as any, 'op1');
+      expect(res.success).toBe(true);
+      expect(prisma.bidProject.update).toHaveBeenCalledWith({ where: { id: 'p1' }, data: { committeeSeats: 3 } });
+    });
+
+    it('F8-2：写入后非婉拒正选超过核定席位 → 409 SEAT_OVERBOOKED（事务回滚，双填超编打不穿）', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '项目', suppliers: [], committeeSeats: 3 });
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'u1', role: 'bid_expert', isActive: true, expertProfile: { availability: '可用', entryStatus: 'ACTIVE' }, bidExperts: [] },
+      ]);
+      prisma.bidExpert.count.mockResolvedValue(4); // 在册 4 > 核定 3
+      await expect(service.confirmExtraction('p1', { projectId: 'p1', experts: [{ userId: 'u1', expertName: '甲', major: '造价' }], candidates: [], append: true } as any, 'op1'))
+        .rejects.toMatchObject({ response: { code: 'SEAT_OVERBOOKED' } });
+    });
+
+    it('F8-2：恰好满员（=席位）放行；committeeSeats 未落值（null）时闸门不生效', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '项目', suppliers: [], committeeSeats: null });
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'u1', role: 'bid_expert', isActive: true, expertProfile: { availability: '可用', entryStatus: 'ACTIVE' }, bidExperts: [] },
+      ]);
+      const res = await service.confirmExtraction('p1', { projectId: 'p1', totalSeats: 3, experts: [{ userId: 'u1', expertName: '甲', major: '造价' }], candidates: [] } as any, 'op1');
+      expect(res.success).toBe(true);
+      expect(prisma.bidExpert.count).toHaveBeenCalledWith({ where: { projectId: 'p1', expertRole: '正选', invitationStatus: { not: 'declined' } } });
+    });
+
+    it('F4：候补写入撞现任正选行 → 400 EXPERT_ROLE_CHANGED（拦快照旧候补名单重确认打回转正者）', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '项目', suppliers: [] });
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'u1', role: 'bid_expert', isActive: true, expertProfile: { availability: '可用', entryStatus: 'ACTIVE' }, bidExperts: [] },
+      ]);
+      // u1 已是正选（SWAP_IN 转正后），快照旧候补名单仍含 u1
+      prisma.bidExpert.findUnique.mockResolvedValue({ expertRole: '正选' });
+      await expect(service.confirmExtraction('p1', {
+        projectId: 'p1', experts: [],
+        candidates: [{ userId: 'u1', expertName: '甲', major: '造价' }], append: true,
+      } as any, 'op1')).rejects.toMatchObject({ response: { code: 'EXPERT_ROLE_CHANGED' } });
     });
 
     it('成功抽取应写入 BidExpert 与审计日志（同一事务）', async () => {

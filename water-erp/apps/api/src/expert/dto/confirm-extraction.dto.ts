@@ -1,4 +1,4 @@
-import { IsString, IsIn, IsNotEmpty, IsArray, ValidateNested, IsOptional, IsBoolean } from 'class-validator';
+import { IsString, IsIn, IsNotEmpty, IsArray, ValidateNested, IsOptional, IsBoolean, IsInt, Min, Max } from 'class-validator';
 import { EmptyAsUndefined } from '../../common/decorators/empty-as-undefined.decorator';
 import { Type } from 'class-transformer';
 
@@ -53,4 +53,16 @@ export class ConfirmExtractionDto {
   @EmptyAsUndefined()
   @IsOptional() @IsIn(['specialty_match', 'random', 'merit_best'])
   extractMode?: string;
+
+  /** F8（2026-12-03）：核定委员会席位数（向导抽取配置所选 3/5/7…）——确认时落 BidProject.committeeSeats，
+   *  作为服务端不超编闸的权威来源；缺省不落（存量兼容，下次携带即补写） */
+  @EmptyAsUndefined()
+  @IsOptional() @IsInt() @Min(1) @Max(11)
+  totalSeats?: number;
+
+  /** 名额来源标记（2026-12-03）：'RE_EXTRACT'=开标确认页补抽——随本批写入专家行（显示层
+   *  只认显式标记，不做「开标后加入」时间推断——主名单重抽的行创建时刻同样晚于开标时间，会全体误标） */
+  @EmptyAsUndefined()
+  @IsOptional() @IsIn(['RE_EXTRACT'])
+  source?: string;
 }

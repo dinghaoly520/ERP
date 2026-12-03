@@ -1,4 +1,4 @@
-/** 专家抽取引擎（F2）——自 expert-admin.service.ts 迁出（P1 审查 F 簇拆分，纯移动）。索引：previewExtraction / confirmExtraction（+12 算法族；extendedRuleScore 供 autoPromoteCandidate 跨实例调用转 public） */
+/** 专家抽取引擎（F2）——自 expert-admin.service.ts 迁出（P1 审查 F 簇拆分，纯移动）。索引：previewExtraction / confirmExtraction（+12 算法族；extendedRuleScore 为评分族公共件） */
 
 import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import { randomInt } from 'node:crypto';
@@ -521,7 +521,7 @@ export class ExpertExtractionService {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: {
-        id: true, name: true, stage: true, projectManagementItemId: true, openTime: true,
+        id: true, name: true, stage: true, projectManagementItemId: true, openTime: true, committeeSeats: true,
         suppliers: { include: { supplier: { select: { name: true } } } },
       },
     });
@@ -574,10 +574,20 @@ export class ExpertExtractionService {
     );
 
     await this.prisma.$transaction(async (tx) => {
-      // 非追加模式（默认）：先清空旧 BidExpert 记录再写入（初次抽取替换专家组用）
+      // F8（2026-12-03）：核定席位数落库——服务端不超编闸的唯一权威来源（首次落值，此后随确认覆写）
+      if (dto.totalSeats && dto.totalSeats >= 1) {
+        await tx.bidProject.update({
+          where: { id: projectId },
+          data: { committeeSeats: dto.totalSeats },
+        });
+      }
+      // 非追加模式（默认）：先清空旧正选记录再写入（初次抽取/整体重抽替换专家组用）。
+      // 2026-12-03 收口：只清正选——候补是独立流程（步骤6 抽取+短信通知）建立的名单，
+      // 主名单重抽不得静默销毁已通知入库的候补（实录：重抽后开标确认页/向导候补区双双为空）；
+      // 候补的替换由步骤6 重抽自管（下方 candidates 写入前先清旧候补）。
       // 追加模式（补选）：保留已存在记录，仅追加新增专家
       if (!dto.append) {
-        await tx.bidExpert.deleteMany({ where: { projectId } });
+        await tx.bidExpert.deleteMany({ where: { projectId, expertRole: '正选' } });
       } else if ((dto.experts ?? []).some(e => e.isLead)) {
         // I6（2026-09-24 全链审计）：追加 isLead 卫生——镜像 setLeader：追加带 isLead 的专家前
         // 先清现有组长，否则 upsert update 分支写 isLead 却不清旧值 → append 铸出双组长
@@ -625,8 +635,8 @@ export class ExpertExtractionService {
       for (const e of (dto.experts ?? [])) {
         await tx.bidExpert.upsert({
           where: { projectId_userId: { projectId, userId: e.userId } },
-          update: { expertName: e.expertName, major: e.major, isLead: e.isLead ?? false, expertRole: '正选', invitationStatus: 'pending', isPurchaserRepresentative: e.isPurchaserRepresentative ?? false },
-          create: { projectId, userId: e.userId, expertName: e.expertName, major: e.major, isLead: e.isLead ?? false, expertRole: '正选', invitationStatus: 'pending', isPurchaserRepresentative: e.isPurchaserRepresentative ?? false },
+          update: { expertName: e.expertName, major: e.major, isLead: e.isLead ?? false, expertRole: '正选', invitationStatus: 'pending', isPurchaserRepresentative: e.isPurchaserRepresentative ?? false, source: dto.source ?? null },
+          create: { projectId, userId: e.userId, expertName: e.expertName, major: e.major, isLead: e.isLead ?? false, expertRole: '正选', invitationStatus: 'pending', isPurchaserRepresentative: e.isPurchaserRepresentative ?? false, source: dto.source ?? null },
         });
       }
       // 候补专家：先清除旧候补记录（避免重复操作导致候补堆积），再写入新一批
@@ -635,11 +645,40 @@ export class ExpertExtractionService {
       }
       for (const c of dto.candidates ?? []) {
         await assertNoSameDayConflict(tx, c.userId, c.expertName);
+        // F4（2026-12-03）：候补写入角色闸——目标行已是正选（替换/递补转正后）时拒绝降级写入，
+        // 拦住「向导会话快照里的旧候补名单重确认」把转正专家静默打回候补（upsert update 分支会
+        // 直接改写 expertRole+清空回执状态）。前端步骤6重确认同步剔除现任正选，此处为服务端兜底。
+        const existing = await tx.bidExpert.findUnique({
+          where: { projectId_userId: { projectId, userId: c.userId } },
+          select: { expertRole: true },
+        });
+        if (existing?.expertRole === '正选') {
+          throw new BadRequestException({
+            error: `专家 ${c.expertName} 已转正选，不能按候补写入——请刷新名单后重试`,
+            code: 'EXPERT_ROLE_CHANGED',
+          });
+        }
         await tx.bidExpert.upsert({
           where: { projectId_userId: { projectId, userId: c.userId } },
           update: { expertName: c.expertName, major: c.major, expertRole: '候补', invitationStatus: 'pending' },
           create: { projectId, userId: c.userId, expertName: c.expertName, major: c.major, expertRole: '候补', invitationStatus: 'pending' },
         });
+      }
+
+      // F8-2（2026-12-03）：席位硬闸——写入后非婉拒正选数（待回复也占席）不得超过核定席位数。
+      // 历史上超编多因「婉拒触发自动递补 + 补选再补一人」双填；自动递补已取消（F6），此闸为
+      // 服务端终局兜底（并发补选/旧客户端载荷都打不穿）。存量 committeeSeats=null 放行（下次确认补写）。
+      const seats = dto.totalSeats ?? project.committeeSeats ?? null;
+      if (seats != null) {
+        const nonDeclinedMain = await tx.bidExpert.count({
+          where: { projectId, expertRole: '正选', invitationStatus: { not: 'declined' } },
+        });
+        if (nonDeclinedMain > seats) {
+          throw new ConflictException({
+            error: `正选在册 ${nonDeclinedMain} 人，超过核定席位数 ${seats} 席——请先处置多余专家（代为婉拒）后再补选`,
+            code: 'SEAT_OVERBOOKED',
+          });
+        }
       }
 
       // 白名单外专家放行留痕（2026-10-30 裁定）：告警日志 + 审计明细，不阻塞抽取
