@@ -369,6 +369,9 @@ test('补传卡：进页面判一次；大厅点「刷新」、外壳那次身�
   assert.equal(count(code, "const busy = open || stage === 'running';"), 1, '「正用着」＝弹窗开着、或者正在补传（写法锁定）');
   assert.equal(count(code, 'useRef(busy);'), 1, '记在 ref 里');
   assert.equal(count(code, 'useEffect(() => { busyRef.current = busy; }, [busy]);'), 1, '每次「正用着」变了，就记一次（写法锁定）');
+  // 同步「正用着」的效果函数要排在判定那个效果函数前面：同一个提交里两个都要跑时，先同步、后判——
+  // 反过来的话，判的时候读到的还是上一拍的值（评审第七批指出；这种改法在加这一条之前存活，见 mutate-b7-review-before.log）
+  assert.ok(code.indexOf('useEffect(() => { busyRef.current = busy; }, [busy]);') < effectAt, '同步「正用着」的效果函数排在判定那个效果函数前面（写法锁定）');
   // 外壳那次身份读取：失败过、后来好了，入口跟着重新判
   assert.equal(count(code, 'const { statusError: shellIdentityFailed } = useSupplierStatus();'), 1, '读外壳的身份读取状态（写法锁定）');
   assert.equal(count(code, 'useSupplierStatus('), 1, '只读这一处');
