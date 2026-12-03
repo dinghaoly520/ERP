@@ -181,9 +181,9 @@ export function ReExtractModal({
 
   /** 抽取：定向配额 1 人（限定公司/专业），排除本项目全部已占用与历轮候选 */
   const handleExtract = async () => {
-    if (specialtiesSel.length === 0) { setError('请选择专业'); return; }
     setExtracting(true); setError('');
     try {
+      // 专业未选=不限专业（配额行同语义：specialties 空=专业不限，可与公司限定叠加）
       const res = await previewExtraction({
         projectId: project.id,
         manualQuotas: [{ specialties: specialtiesSel, count: 1, ...(companyIds.length > 0 ? { companyIds } : {}) }],
@@ -334,7 +334,7 @@ export function ReExtractModal({
                 options={specOptions.map(sp => { const n = specCount(sp); return { value: sp, label: sp, hint: n > 0 ? `${n}人·库内` : undefined }; })}
                 selected={specialtiesSel}
                 onChange={setSpecialtiesSel}
-                placeholder={companyIds.length > 0 ? '选择专业（随所选公司）' : '选择专业'}
+                placeholder="不限专业"
                 title="专业"
               />
               <span
@@ -343,7 +343,7 @@ export function ReExtractModal({
               >1 人</span>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--muted-foreground)]">
-              <span>公司与专业均可多选，从所选范围合并抽取 1 人；公司清空即不限公司</span>
+              <span>公司与专业均可多选，从所选范围合并抽取 1 人；公司清空即不限公司，专业清空即不限专业</span>
               <span>已自动排除本项目全部在册/候补/历轮人员</span>
             </div>
             <label className="block">
