@@ -133,6 +133,7 @@ describe('DocxGeneratorService — 待核对、计算依据、资格列、★需
 
 // 2026-12-02（用户裁定）：价格分是程序按评标办法算的，模型对报价另写的文字与分数没有对应关系——
 // 配了价格公式时模型写的那几行不进文档；其余口径照常显示，但理由那一行标明「报价分析（仅供参考）」。
+// 2026-12-03（用户同意）：没配公式的最低价类办法（分数同样是程序按评标办法算的）也不进文档。
 // 规则在 @water-erp/shared 的 priceItemText，这里守的是文档这一侧的接线。
 describe('DocxGeneratorService — 价格项里模型写的文字（2026-12-02）', () => {
   let service: DocxGeneratorService;
@@ -221,6 +222,33 @@ describe('DocxGeneratorService — 价格项里模型写的文字（2026-12-02�
     expect(text).toContain('价格风险：报价贴近限价');
     expect(text).toContain('理由：方案引用施工工艺');
     expect(text).toContain('证据：第3章');
+  });
+
+  it('没配公式、办法是最低价类（依据是项目的评标办法或采购文件载明的评标办法）：同样只有计算依据，模型写的那几行不进文档', async () => {
+    for (const source of ['项目的评标办法', '采购文件载明的评标办法']) {
+      const text = await documentText(
+        await service.generate(
+          reportWith({
+            name: '价格评分',
+            score: 20,
+            maxScore: 20,
+            reason: MODEL_REASON,
+            evidence: MODEL_EVIDENCE,
+            priceAnalysis,
+            priceBasis: { ...formulaBasis, kind: 'lowest_price_rule', source },
+          }),
+        ),
+      );
+      expect(text).toContain(`计算依据：最低评标价法（${source}）——有效报价 3 家`);
+      expect(text).not.toContain('本JSON按20分制');
+      expect(text).not.toContain('策略：合理报价');
+      expect(text).not.toContain('报价策略：');
+      expect(text).not.toContain('偏离度：');
+      expect(text).not.toContain('价格风险：');
+      expect(text).not.toContain('报价分析（仅供参考）');
+      expect(text).toContain('理由：方案引用施工工艺');
+      expect(text).toContain('证据：第3章');
+    }
   });
 
   it('旧结果没有计算依据：不看口径，模型写的照常显示并标明；没有「计算依据」那一行', async () => {

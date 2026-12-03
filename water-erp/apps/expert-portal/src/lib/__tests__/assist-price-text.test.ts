@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url";
 import { PRICE_ANALYSIS_LABEL } from "@water-erp/shared";
 import { assistItemLines } from "../assist-price-text.ts";
 
-// 辅助评标「客观·公式」卡里价格评分项下面几行字（2026-12-02 用户裁定）。
+// 辅助评标「客观·公式」卡里价格评分项下面几行字（2026-12-02 用户裁定；2026-12-03 用户同意最低价类办法也不显示）。
 // 价格分是程序按评标办法算的，模型对报价另写的那段话与算出来的分数没有对应关系：
-// 配了价格公式时不显示模型写的那几行，只留计算依据；其余口径照常显示，但标明「报价分析（仅供参考）」。
+// 配了价格公式、或没配公式但办法是最低价类时，不显示模型写的那几行，只留计算依据；
+// 其余口径（估算、没有依据的旧结果）照常显示，但标明「报价分析（仅供参考）」。
 // 哪些是模型写的由共享包的 priceItemText 判定，这里守的是专家门户这一侧的出字与接线。
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
@@ -28,8 +29,19 @@ test("配了公式：只出计算依据，模型写的理由与证据都不出",
   });
 });
 
-test("其余口径（估算、没配公式的最低价办法、没有依据的旧结果）：模型写的照常出，理由前面标明「报价分析（仅供参考）」，证据不带「证据」", () => {
-  for (const priceBasis of [{ ...formula, kind: "mean_deviation" }, { ...formula, kind: "lowest_price_rule" }, undefined]) {
+test("没配公式、办法是最低价类：同样只出计算依据（来源写实际那一个），模型写的理由与证据都不出", () => {
+  for (const source of ["项目的评标办法", "采购文件载明的评标办法"]) {
+    const priceBasis = { ...formula, kind: "lowest_price_rule", source };
+    assert.deepEqual(assistItemLines({ reason: MODEL_REASON, evidence: MODEL_EVIDENCE, priceAnalysis, priceBasis }), {
+      basis: `计算依据：最低评标价法（${source}）——有效报价 3 家`,
+      reason: null,
+      evidence: null,
+    }, source);
+  }
+});
+
+test("其余口径（估算、没有依据的旧结果）：模型写的照常出，理由前面标明「报价分析（仅供参考）」，证据不带「证据」", () => {
+  for (const priceBasis of [{ ...formula, kind: "mean_deviation" }, undefined]) {
     assert.deepEqual(assistItemLines({ reason: MODEL_REASON, evidence: MODEL_EVIDENCE, priceAnalysis, priceBasis }), {
       basis: priceBasis ? "计算依据：最低评标价法（项目配置的价格公式）——有效报价 3 家" : null,
       reason: `${PRICE_ANALYSIS_LABEL}：${MODEL_REASON}`,

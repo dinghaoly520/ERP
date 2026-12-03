@@ -5,6 +5,8 @@ import { PRICE_ANALYSIS_LABEL, priceItemText } from '../ai-price-item-text';
 
 // AI 辅助评标「价格评分项」下面几行字怎么出：报告文档（接口）与专家门户共用这一份。
 // 2026-12-02 用户裁定：配了价格公式时不显示模型写的价格文字；其余情形照常显示，但标成「报价分析（仅供参考）」。
+// 2026-12-03 用户同意：没配公式的最低价类办法（分数同样是程序按评标办法算的）也不显示；
+// 只有「报价偏离平均价估算」和没有依据的旧结果照常显示并标明。
 // 价格分是程序按评标办法算的，模型对报价另写的那段话和算出来的分数没有对应关系。
 
 const MODEL_TEXT = '本JSON按用户指定20分制进行模拟价格合理性评价。';
@@ -24,11 +26,11 @@ const basis = (kind: string, extra: Record<string, string> = {}) => ({
   ...extra,
 });
 /** 分析进程写出来的样子：模型写的理由、模型写的那一行策略、结构化报价分析，按口径带依据 */
-const modelItem = (kind?: string) => ({
+const modelItem = (kind?: string, source = '来源') => ({
   reason: MODEL_TEXT,
   evidence: MODEL_EVIDENCE,
   priceAnalysis: MODEL_ANALYSIS,
-  ...(kind ? { priceBasis: basis(kind) } : {}),
+  ...(kind ? { priceBasis: basis(kind, { source }) } : {}),
 });
 
 test('配了公式（依据是项目配置的价格公式）：模型写的都不显示，只留计算依据', () => {
@@ -40,13 +42,30 @@ test('配了公式（依据是项目配置的价格公式）：模型写的都�
   });
 });
 
-test('没配公式、按评标办法或采购文件推定的最低价办法：模型写的照常显示，标成「报价分析（仅供参考）」', () => {
+test('没配公式、按评标办法或采购文件推定的最低价办法：模型写的都不显示，只留计算依据（分数同样是程序按评标办法算的）', () => {
   assert.deepEqual(priceItemText(modelItem('lowest_price_rule')), {
     basisLine: '计算依据：最低评标价法（来源）——有效报价 3 家',
-    reason: { kind: 'analysis', text: MODEL_TEXT },
-    evidence: { caption: false, text: MODEL_EVIDENCE },
-    showModelAnalysis: true,
+    reason: null,
+    evidence: null,
+    showModelAnalysis: false,
   });
+});
+
+test('最低价办法的两种来源都一样：项目配置的评标办法、采购文件载明的评标办法', () => {
+  for (const source of ['项目的评标办法', '采购文件载明的评标办法']) {
+    const text = priceItemText(modelItem('lowest_price_rule', source));
+    assert.equal(text.showModelAnalysis, false, source);
+    assert.equal(text.reason, null, source);
+    assert.equal(text.evidence, null, source);
+    // 计算依据照旧整行出，来源写的是实际那一个
+    assert.equal(text.basisLine, `计算依据：最低评标价法（${source}）——有效报价 3 家`);
+  }
+});
+
+test('只差口径名称、其余相同：估算口径照常显示并标明——认的是口径，不是分数怎么来的说法', () => {
+  const shown = priceItemText(modelItem('mean_deviation'));
+  assert.equal(shown.showModelAnalysis, true);
+  assert.deepEqual(shown.reason, { kind: 'analysis', text: MODEL_TEXT });
 });
 
 test('估算口径（报价偏离平均价）：同样标成「报价分析（仅供参考）」', () => {
@@ -77,6 +96,18 @@ test('程序写的理由不受影响：未计价格分照旧当「理由」出�
       showModelAnalysis: false,
     },
   );
+});
+
+test('程序写的价格项、根本没有模型的分析对象：计算依据、理由、带标题的证据照常出——隐的只是模型写的', () => {
+  const item = { reason: '价格分按最低评标价法计算：有效报价 2 家', evidence: '公式计算（最低评标价法）' };
+  for (const kind of ['project_formula', 'lowest_price_rule']) {
+    assert.deepEqual(priceItemText({ ...item, priceBasis: basis(kind) }), {
+      basisLine: '计算依据：最低评标价法（来源）——有效报价 3 家',
+      reason: { kind: 'reason', text: item.reason },
+      evidence: { caption: true, text: item.evidence },
+      showModelAnalysis: false,
+    }, kind);
+  }
 });
 
 test('程序写的理由 + 模型只给了结构化分析、没写正文：理由还是「理由」；配了公式时模型写的那一行证据不显示', () => {

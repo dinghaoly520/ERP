@@ -1,7 +1,9 @@
 // packages/shared/src/ai-price-item-text.ts
 // AI 辅助评标「价格评分项」下面的字怎么出：报告文档（接口）与专家门户共用这一份，规则只写一处（2026-12-02 用户裁定）。
 // 价格分是程序按评标办法算的，模型对报价另写的那段话和算出来的分数没有对应关系——
-// 配了价格公式（计算依据是项目配置的公式）时不显示模型写的那几行；其余口径照常显示，但标明「报价分析（仅供参考）」。
+// 分数是程序按评标办法算的口径——配了价格公式（依据是项目配置的公式），以及没配公式的最低价类办法
+// （依据是项目的评标办法或采购文件载明的评标办法，2026-12-03 用户同意）——都不显示模型写的那几行；
+// 只有「报价偏离平均价估算」和没有依据的旧结果照常显示，但标明「报价分析（仅供参考）」。
 // 程序写的理由与计算依据（按什么算的、有效报价几家、未计价格分）不受影响。
 
 /** 模型写的价格分析照常显示时，理由那一行的标题 */
@@ -53,8 +55,9 @@ export function priceItemText(item: PriceItemTextInput): PriceItemText {
   const modelAnalysis = analysis !== null;
   const reasonText = nonBlank(item.reason) ? item.reason : '';
   const reasonIsModel = modelAnalysis && reasonText !== '' && analysis.analysis === item.reason;
-  // 配了公式：计算依据写明是项目配置的价格公式
-  const hideModelText = modelAnalysis && basis?.kind === 'project_formula';
+  // 分数是程序按评标办法算的两种口径：配了公式（依据是项目配置的价格公式）、没配公式的最低价类办法。
+  // 估算口径（报价偏离平均价）不在此列——那种分数本来就是估的，模型写的报价分析照常显示、标明仅供参考
+  const hideModelText = modelAnalysis && (basis?.kind === 'project_formula' || basis?.kind === 'lowest_price_rule');
 
   const reason = reasonIsModel
     ? hideModelText
