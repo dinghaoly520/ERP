@@ -205,9 +205,12 @@ test('开标大厅的「开标期补传」遇到证书过期：和提交页说�
 
 test('开标大厅的补传入口遇到「平台暂时收不了」：标题和提交页同一句（只把「标书」换成「补传的标书」）；正文是一句更短的话——去掉第一句，只说找平台管理员、恢复后刷新页面才能补传；没有去证书页的按钮', () => {
   // 2026-12-03 用户裁定「大厅：……去掉第一句并优化精简」：大厅这句不带「不是贵司证书的问题」（标题已经在说平台的事），
-  // 「及时」和第二个「平台」一并去掉。提交页那句这次没动（见下面「这句话在提交页」那条用例）——两处的正文不再互相关联，各锁各的字面。
+  // 「及时」和第二个「平台」一并去掉。同日用户说「提交页那句也改」，提交页照同样的写法改了——两处又是同一句话（见下面那条用例）。
   const platform = SUBMIT_BLOCK_COPY['platform-not-ready'];
   assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.title, platform.title.replace('接收标书', '接收补传的标书'));
+  // 两处是同一句话：大厅只多「刷新页面」这一步（用户先让大厅那句去掉第一句，接着说「提交页那句也改」）。
+  // 这一条不认措辞——以后两处一起换词，只改下面那句字面
+  assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, (platform.body ?? '').replace('即可投递', '刷新页面即可补传'), '大厅那句＝提交页那句＋「刷新页面」');
   // 字面锁住：这是改写稿，改动一个词都得是有意的
   assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, '请联系平台管理员，恢复后刷新页面即可补传。');
   // 下面三条守的是用户要的三件事，不认具体措辞——以后有意换词（比如把「及时」加回来、加个逗号），只改上面那一句字面，这三条不用动：
@@ -286,11 +289,17 @@ test('提交页上平台侧的情形不让人刷新（刷新解决不了）；�
   }
 });
 
-test('「平台暂时收不了」这句话在提交页（2026-12-03 优化，用户认了这句）：先说明不是供应商证书的问题，再说找谁、平台恢复以后就能投', () => {
-  // 看到置灰的人最可能先怀疑自己的证书（同一页其它提示都在说证书）：先替他排除，再说该做什么
+test('「平台暂时收不了」这句话在提交页（2026-12-03 用户裁定「提交页那句也改」）：和大厅同一句写法——去掉第一句，只说找谁、平台恢复以后就能投；不让人刷新', () => {
+  // 大厅那句先按「去掉第一句并优化精简」改了，用户接着说「提交页那句也改」——照同样的写法：不带「不是贵司证书的问题」
+  // （标题已经在说平台的事），不说「及时」、不重复「平台」。提交页是表单，不带「刷新页面」（第五批用户裁定只加在大厅那句）
   const block = SUBMIT_BLOCK_COPY['platform-not-ready'];
   assert.equal(block.title, '平台暂时无法接收标书');
-  assert.equal(block.body, '不是贵司证书的问题。请及时联系平台管理员，平台恢复后即可投递。');
+  // 字面锁住：这是改写稿，改动一个词都得是有意的
+  assert.equal(block.body, '请联系平台管理员，恢复后即可投递。');
+  // 下面三条守的是用户要的三件事，不认具体措辞（与大厅那条用例同样的三条）
+  assert.doesNotMatch(block.body ?? '', /不是[^。]*证书|证书[^。]*(无关|没问题|没有问题)/, '不带第一句');
+  assert.match(block.body ?? '', /联系[^。]*平台管理员/, '说找谁');
+  assert.match(block.body ?? '', /恢复后[^。]*投递/, '恢复以后就能投');
   assert.ok(!block.goToUkey, '不带去证书页的按钮');
 });
 
@@ -454,6 +463,23 @@ test('提交页：判证书过没过期用的是服务器时间（本机时钟�
 test('提交页：U盾环境查询仍是共用加载段的最后一步（接口返回后不再自动丢掉判定结果）', () => {
   assert.equal(count(submitPage, 'await loadSccaContext();'), 1);
   assert.equal(count(submitPage, 'submitBlockFor('), 1, '判定结果转成提示，只在这一处');
+});
+
+test('提交页：身份那一次读取单独接住——读取失败时也说「供应商身份信息获取失败，请刷新重试」，不落进「无法获取投递所需的信息」那句兜底', () => {
+  // 2026-12-03 用户裁定「提交页在身份读取失败时说的统一」。此前那一次读取没有接住：断网时抛出来、落进下面的 catch，
+  // 说的是兜底那句；大厅同一种故障说的是「供应商身份信息获取失败」。现在与大厅同一个做法——接住，交给判定按「取不到身份」说
+  const caught = 'supplierApi.getStatus().catch((e: unknown) => e),';
+  assert.equal(count(submitPage, caught), 1, '身份读取失败不抛出去，交给判定');
+  assert.equal(count(submitPage, 'supplierApi.getStatus()'), 1, '页面只读这一次身份');
+  // 只接住身份这一次，不把整段都吞掉：能力接口读不到（等于不知道绑没绑）照旧落进兜底分支，说「无法获取投递所需的信息」
+  assert.equal(count(submitPage, 'supplierApi.caCapabilities(),'), 1);
+  assert.equal(count(submitPage, 'supplierApi.caCapabilities().catch('), 0, '能力接口那一次读取不接住');
+  // 判定：读取失败时交进去的是抛出来的错误对象——与「回 200 但没有编号」是同一种情形、同一句话
+  const failed = judge(BOUND, new Error('网络异常'));
+  assert.equal(failed.kind, 'identity-missing');
+  assert.equal(submitBlockFor(failed), SUBMIT_BLOCK_COPY['identity-missing']);
+  assert.equal(SUBMIT_BLOCK_COPY['identity-missing'].title, '供应商身份信息获取失败，请刷新重试');
+  assert.notEqual(SUBMIT_BLOCK_COPY['identity-missing'].title, SUBMIT_BLOCK_COPY['load-failed'].title, '不是兜底那句');
 });
 
 test('提交页：重新检查证书环境时，上一次的结论（就绪的四样东西、提示条）先一并清掉，不会新旧并存', () => {
