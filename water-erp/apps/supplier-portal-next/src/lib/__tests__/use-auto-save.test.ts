@@ -83,14 +83,36 @@ const registerSrc = readFileSync(new URL('../../app/register/page.tsx', import.m
 const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
 const flat = (src: string) => strip(src).replace(/\s+/g, ' ');
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
-/** 某个函数的函数体（从函数头到它后面的第一个 `}, [key]);`——useCallback 的收尾） */
-const callbackBody = (code: string, head: string) => {
+/** 某个函数的函数体：从函数头后面第一个 `{` 起，按花括号配对到收尾（传进来的代码去过注释、空白已压平） */
+function braceBody(code: string, head: string): string {
   const at = code.indexOf(head);
   assert.ok(at > 0, '找不到：' + head);
-  const end = code.indexOf('}, [key]);', at);
-  assert.ok(end > at, '找不到 ' + head + ' 的收尾');
-  return code.slice(at, end);
+  const open = code.indexOf('{', at + head.length - 1);
+  assert.ok(open >= at + head.length - 1, '找不到 ' + head + ' 后面的花括号');
+  let depth = 0;
+  for (let i = open; i < code.length; i += 1) {
+    if (code[i] === '{') {
+      depth += 1;
+      continue;
+    }
+    if (code[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return code.slice(open + 1, i);
+    }
+  }
+  assert.fail('找不到 ' + head + ' 的收尾');
+}
+/** 某个点击处理函数的函数体——`function 名() { … }` 与 `const 名 = () => { … }` 两种写法都认 */
+const handlerBody = (code: string, name: string): string => {
+  const head = new RegExp('function ' + name + '\\(\\) \\{|const ' + name + ' = \\(\\) => \\{').exec(code);
+  assert.ok(head, '找不到处理函数：' + name);
+  return braceBody(code, head[0]);
 };
+/** 钩子上某个调用在一段代码里的位置（`draft.某方法()`、`draft?.某方法()` 都认）；找不到返回 -1 */
+const callAt = (code: string, method: string) => code.search(new RegExp('draft\\??\\.' + method + '\\(\\);'));
+/** 标着这个文字的按钮接的是不是这个处理函数（直接传函数、或包一层箭头函数都算接上） */
+const buttonBinds = (code: string, handler: string, label: string) =>
+  new RegExp('onClick=\\{(?:' + handler + '|\\(\\) => ' + handler + '\\(\\))\\}>\\s*' + label + '\\s*<\\/').test(code);
 const hookCode = flat(hookSrc);
 
 test('钩子接线：副作用里用这个判定，只有判「落盘」才标记未保存、才计时写浏览器本地', () => {
@@ -108,13 +130,19 @@ test('钩子接线：副作用里用这个判定，只有判「落盘」才标�
 test('钩子接线：落盘的副作用跟着「是否启用」和草稿键重跑，也跟着「清除次数」重跑', () => {
   // 依赖里少了「是否启用」，停用再启用就不重跑：恢复启用时记不了基线，用户接下来的第一次改动被当成基线吞掉；
   // 少了「清除次数」，清除草稿时不重跑：「吞掉下一次」留到用户的下一次改动（本地票 136f）
-  assert.ok(hookSrc.includes('}, [key, JSON.stringify(data), options.enabled, debounce, clearTick]);'), '依赖：草稿键、表单内容、是否启用、防抖时长、清除次数');
+  const deps = hookCode.match(/\}, \[([^\]]*)\]\); const restoreDraft = useCallback\(/);
+  assert.ok(deps, '找不到落盘副作用的依赖数组');
+  assert.deepEqual(
+    deps[1].split(',').map((item) => item.trim()).sort(),
+    ['JSON.stringify(data)', 'clearTick', 'debounce', 'key', 'options.enabled'],
+    '依赖：草稿键、表单内容、是否启用、防抖时长、清除次数（少一个都不行，顺序随意）',
+  );
 });
 
 test('钩子接线：清除草稿时落盘副作用在这一次提交里重跑——表单没被清空的话，「吞掉下一次」当场撤掉', () => {
   // 落盘副作用只在依赖变化时重跑。清除草稿不改依赖的话，标记会一直留到用户的下一次改动（本地票 136f）
   assert.ok(hookCode.includes('const [clearTick, setClearTick] = useState(0);'), '要有「清除次数」这个状态');
-  const clearBody = callbackBody(hookCode, 'const clearDraft = useCallback(() => {');
+  const clearBody = braceBody(hookCode, 'const clearDraft = useCallback(() => {');
   assert.ok(clearBody.includes('baseline.current.suppressNext = true;'), '清除草稿时置「吞掉下一次」');
   assert.ok(clearBody.includes('setClearTick((t) => t + 1);'), '清除草稿要让落盘副作用重跑一次');
   assert.ok(clearBody.includes('setDirty(false);'), '清空表单之后不该再标未保存');
@@ -122,12 +150,16 @@ test('钩子接线：清除草稿时落盘副作用在这一次提交里重跑�
 });
 
 test('钩子接线：「丢弃」只丢打开页面时读到的那一份草稿——表单、在途的保存、未保存标记都不动', () => {
-  const discardBody = callbackBody(hookCode, 'const discardDraft = useCallback(() => {');
-  assert.ok(discardBody.includes('current.ts !== foundTsRef.current'), '只删「打开页面时读到的那一份」：之后自动保存写过，存着的已经是用户这次填的内容');
+  const discardBody = braceBody(hookCode, 'const discardDraft = useCallback(() => {');
+  assert.ok(
+    discardBody.includes('if (!current || current.ts !== foundTsRef.current) return;'),
+    '只删「打开页面时读到的那一份」：之后自动保存写过，存着的已经是用户这次填的内容——不是这一份就直接返回',
+  );
   assert.ok(discardBody.includes('localStorage.removeItem('), '要删浏览器里存着的那一份');
   assert.ok(!discardBody.includes('clearTimeout'), '「丢弃」不停在途的保存');
   assert.ok(!discardBody.includes('suppressNext'), '「丢弃」不置「吞掉下一次」');
   assert.ok(!discardBody.includes('setDirty'), '「丢弃」不动未保存标记');
+  assert.ok(!discardBody.includes('setLastSavedAt'), '「丢弃」不动「已自动保存」——用户这次填的内容确实存过了');
   assert.ok(hookCode.includes('foundTsRef.current = existing ? existing.ts : null;'), '打开页面时记下读到的那份草稿的存储时间');
 });
 
@@ -135,29 +167,35 @@ test('钩子接线：「丢弃」只丢打开页面时读到的那一份草稿�
 
 test('提交页：「丢弃」恢复提示改调 discardDraft——它不清空表单，不该走「清除草稿」', () => {
   const code = flat(submitSrc);
-  assert.ok(code.includes('function discardRecovery() { draft.discardDraft(); setShowRecovery(false); }'), '「丢弃」要调 discardDraft');
-  assert.equal(count(code, 'draft.clearDraft();'), 2, '清除草稿只剩两处：删除草稿、提交成功之后');
+  const body = handlerBody(code, 'discardRecovery');
+  assert.ok(callAt(body, 'discardDraft') > 0, '「丢弃」要调 discardDraft');
+  assert.ok(!body.includes('clearDraft('), '「丢弃」不能调 clearDraft');
+  assert.equal(count(code, 'discardDraft()'), 1, '「丢弃」是 discardDraft 唯一的调用处');
+  assert.equal(count(code, 'clearDraft()'), 2, '清除草稿只剩两处：删除草稿、提交成功之后');
+  assert.ok(buttonBinds(code, 'discardRecovery', '丢弃'), '恢复提示上的「丢弃」按钮接的是这个处理函数');
+  assert.equal(count(code, 'discardRecovery'), 2, '这个处理函数只定义一次、只被「丢弃」按钮用一次');
 });
 
 test('提交页：「删除草稿」里清空表单和清除草稿在同一段同步代码里——表单被清空的那一下才会被吞掉', () => {
-  const code = flat(submitSrc);
-  const at = code.indexOf('async function confirmDeleteDraft() {');
-  assert.ok(at > 0, '找不到删除草稿的处理函数');
-  const body = code.slice(at, code.indexOf('const preflightItems', at));
+  const body = braceBody(flat(submitSrc), 'async function confirmDeleteDraft(');
   const emptied = body.indexOf('setForm(EMPTY_FORM);');
-  const cleared = body.indexOf('draft.clearDraft();');
+  const cleared = callAt(body, 'clearDraft');
   assert.ok(emptied > 0 && cleared > 0, '删除草稿要清空表单、要清除本地草稿');
   assert.ok(!body.slice(Math.min(emptied, cleared), Math.max(emptied, cleared)).includes('await'), '两步之间不能有等待——分在两次提交里的话，清空的那一下会被当成新改动存起来');
 });
 
 test('注册页：「重新开始」恢复提示改调 discardDraft；补正回填和两处提交成功之后仍清除草稿', () => {
   const code = flat(registerSrc);
-  assert.ok(code.includes('function discardRecovery() { draft.discardDraft(); setShowRecovery(false); }'), '「重新开始」要调 discardDraft');
-  assert.equal(count(code, 'draft.clearDraft();'), 3, '清除草稿仍是三处：补正回填、补正重新提交成功、注册提交成功');
-  const at = code.indexOf('function applyCorrectionDraft(');
-  assert.ok(at > 0, '找不到补正回填的函数');
-  const refilled = code.indexOf('setBasic((b) => ({', at);
-  const cleared = code.indexOf('draft.clearDraft();', at);
-  assert.ok(refilled > at && cleared > refilled, '补正回填：先回填表单，再清除本地草稿');
-  assert.ok(!code.slice(refilled, cleared).includes('await'), '回填和清除草稿之间不能有等待——这两步要在同一段同步代码里（钩子的约定：清除草稿时，调用方随后清空或回填表单的那一下不存）');
+  const body = handlerBody(code, 'discardRecovery');
+  assert.ok(callAt(body, 'discardDraft') > 0, '「重新开始」要调 discardDraft');
+  assert.ok(!body.includes('clearDraft('), '「重新开始」不能调 clearDraft');
+  assert.equal(count(code, 'discardDraft()'), 1, '「重新开始」是 discardDraft 唯一的调用处');
+  assert.equal(count(code, 'clearDraft()'), 3, '清除草稿仍是三处：补正回填、补正重新提交成功、注册提交成功');
+  assert.ok(buttonBinds(code, 'discardRecovery', '重新开始'), '恢复提示上的「重新开始」按钮接的是这个处理函数');
+  assert.equal(count(code, 'discardRecovery'), 2, '这个处理函数只定义一次、只被「重新开始」按钮用一次');
+  const refill = braceBody(code, 'function applyCorrectionDraft(');
+  const refilled = refill.indexOf('setBasic((b) => ({');
+  const cleared = callAt(refill, 'clearDraft');
+  assert.ok(refilled > 0 && cleared > refilled, '补正回填：先回填表单，再清除本地草稿');
+  assert.ok(!refill.slice(refilled, cleared).includes('await'), '回填和清除草稿之间不能有等待——这两步要在同一段同步代码里（钩子的约定：清除草稿时，调用方随后清空或回填表单的那一下不存）');
 });
