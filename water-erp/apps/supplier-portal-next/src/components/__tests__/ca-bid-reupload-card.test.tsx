@@ -4,14 +4,24 @@
  * 2026-12-02（136k 第三批）：证书过期时不再整张不出——按钮置灰、原因写在页面上、给「前往重新绑定」
  * 2026-12-03（136k 第四批）：平台暂时收不了、补传要用的信息取不到时，同样置灰并写明原因；平台证书那次读取不再弹接口原话
  * 2026-12-03（136k 第五批）：取不到供应商身份时，同样置灰并写明原因（此前不出入口）
+ * 2026-12-03（136k 第七批）：大厅卡片右上角的「刷新」每点一次，这个入口重新判一次；外壳提示条上的「刷新」
+ * （身份读取恢复）也带动它重新判。正用着入口的时候（弹窗开着、正在补传）不判。
+ * 这一次把「判一次」抽成了函数（loadReuploadEntry），按行为测；效果函数里「什么时候判、判完怎么放上去」
+ * 在用例里跑不起来，仍然读源码守着。
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { readFileSync } from 'node:fs';
-import { CaBidReuploadCard, CaBidReuploadBlockedView } from '../ca-bid-reupload-card';
-import { REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY, reuploadBlockFor } from '../../lib/submit-readiness';
+import { CaBidReuploadCard, CaBidReuploadBlockedView, loadReuploadEntry } from '../ca-bid-reupload-card';
+import { SupplierStatusProvider } from '../../lib/supplier-status-context';
+import { supplierApi } from '../../lib/api/supplier';
+import {
+  SUBMIT_BLOCK_COPY,
+  REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY, reuploadBlockFor,
+  type SubmitBlock,
+} from '../../lib/submit-readiness';
 
 /** 去掉注释：块注释与整行的 // 注释——注释里留着一句旧代码不算数 */
 const stripComments = (src: string) => src
@@ -22,7 +32,10 @@ const count = (haystack: string, needle: string) => haystack.split(needle).lengt
 const code = stripComments(readFileSync(new URL('../ca-bid-reupload-card.tsx', import.meta.url), 'utf8'));
 
 test('初始 loading 态渲染 null（服务端锚点闸内建——非 OPENING/非 v3 不出卡）', () => {
-  const html = renderToStaticMarkup(createElement(CaBidReuploadCard, { projectId: 'p1' }));
+  // 补传卡读外壳的供应商状态（外壳那次身份读取恢复时要重新判），所以要包在外壳的状态容器里渲染
+  const html = renderToStaticMarkup(
+    createElement(SupplierStatusProvider, null, createElement(CaBidReuploadCard, { projectId: 'p1' })),
+  );
   assert.equal(html, '');
 });
 
@@ -143,65 +156,231 @@ test('取不到供应商身份（请刷新重试）：「开标期补传」置�
   assert.ok(describedBy && strip[0].includes(` id="${describedBy[1]}"`), '按钮指向的就是说明条这一块');
 });
 
-test('补传卡：证书过没过期走提交页同一个判定，时间取服务器时钟；要把原因说出来的情形只出「置灰＋原因」，不进入可补传的状态', () => {
-  // 写法锁定的两条：组件的效果函数在用例里跑不起来（没有 jsdom），只能读源码——换行、改名会让它们红，行为并没有变。
-  // 改了写法就同步改这里；要让它们不再锁写法，得先让这段判定能脱离组件执行。
-  assert.ok(code.includes("judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() })"), '与提交页同一次判定，同样把服务器时间传进去（写法锁定）');
+// ── 判一次（loadReuploadEntry）——按行为测：接口层那四个读取换成用例给的 ──
+
+/** 离失效还有多少天（负数＝已经失效）：按真实时间算，用例什么时候跑结果都不变 */
+const notAfter = (days: number) => new Date(Date.now() + days * 86400_000).toISOString();
+/** 已绑定 CA 证书时能力接口的返回（照 2026-12-02 实测形状） */
+const BOUND = {
+  provider: 'scca',
+  credentialScheme: 'scca-pkcs7',
+  caCredentialRevision: 1,
+  activeBinding: {
+    id: 'bind-1',
+    kind: 'ca',
+    signingCert: { serialHex: '3bf7e28c', subject: 'CN=某公司', notAfter: notAfter(365), sha256Fingerprint: 'e8543a48' },
+    encryptionCert: { serialHex: '37bf4bfd', subject: 'CN=某公司', notAfter: notAfter(365) },
+  },
+  allowedActions: ['self-test', 'sign'],
+  allowedEnvelopeVersions: ['dual-v2', 'dual-v3'],
+};
+/** 没绑证书时能力接口的返回 */
+const UNBOUND = {
+  provider: 'none',
+  credentialScheme: 'legacy-raw-sm2',
+  caCredentialRevision: 0,
+  activeBinding: null,
+  allowedActions: [],
+  allowedEnvelopeVersions: ['dual-v2'],
+};
+/** 已绑定、但签名证书已经过了有效期（绑定还在生效，接口照样回绑定） */
+const EXPIRED_BOUND = {
+  ...BOUND,
+  activeBinding: { ...BOUND.activeBinding, signingCert: { ...BOUND.activeBinding.signingCert, notAfter: notAfter(-1) } },
+};
+const STATUS = { id: 'sup-1', name: '某公司', status: 'APPROVED' };
+const ADMIN_CERT = { adminCertId: 'admin-1', publicKey: 'PUBKEY', certDn: 'CN=平台' };
+/** 补传锚点（reupload-context 接口的返回） */
+const ANCHOR = {
+  baseRevision: 3,
+  roles: [{ role: 'technical', plainSha256: 'a'.repeat(64), plainBytes: 1024 }],
+  sealedFields: { cipher: 'CIPHER', kself: { recipientCertFingerprint: 'ABCD', value: 'KSELF' } },
+};
+
+type Reads = Pick<typeof supplierApi, 'getReuploadContext' | 'caCapabilities' | 'getStatus' | 'getAdminCert'>;
+/** 读取失败：接口层抛出来的那个错误对象 */
+const failsWith = (error: unknown) => () => Promise.reject(error);
+/**
+ * 把接口层这四个读取换成用例给的，跑完恢复。同一个文件里的用例是一个接一个跑的，中途不会被别的用例穿插。
+ * 默认四样都读得到（已绑定、证书有效、身份和平台加密证书都在），用例只换自己要的那一样。
+ */
+async function withReads(overrides: Partial<Reads>, run: () => Promise<void>) {
+  const fine: Reads = {
+    getReuploadContext: () => Promise.resolve(ANCHOR),
+    caCapabilities: () => Promise.resolve(BOUND),
+    getStatus: () => Promise.resolve(STATUS),
+    getAdminCert: () => Promise.resolve(ADMIN_CERT),
+  };
+  const saved: Reads = {
+    getReuploadContext: supplierApi.getReuploadContext,
+    caCapabilities: supplierApi.caCapabilities,
+    getStatus: supplierApi.getStatus,
+    getAdminCert: supplierApi.getAdminCert,
+  };
+  Object.assign(supplierApi, fine, overrides);
+  try {
+    await run();
+  } finally {
+    Object.assign(supplierApi, saved);
+  }
+}
+
+test('判一次：就绪时把锚点和判定给出的身份、绑定、指纹、平台加密证书拼成补传要用的信息；锚点按本项目读', async () => {
+  const asked: string[] = [];
+  await withReads({
+    getReuploadContext: (id) => { asked.push(id); return Promise.resolve(ANCHOR); },
+  }, async () => {
+    assert.deepEqual(await loadReuploadEntry('p-1'), {
+      kind: 'ready',
+      ctx: {
+        baseRevision: 3,
+        roles: ANCHOR.roles,
+        sealedFields: ANCHOR.sealedFields,
+        supplierId: 'sup-1',
+        signingBindingId: 'bind-1',
+        signingCertFingerprint: 'e8543a48',
+        adminCert: { adminCertId: 'admin-1', publicKey: 'PUBKEY' },
+      },
+    });
+  });
+  assert.deepEqual(asked, ['p-1'], '锚点按本项目读，只读一次');
+});
+
+test('判一次：证书过期、平台暂时收不了、补传要用的信息取不到、取不到供应商身份——各出各的那一条说明，取自文案模块；不进入可补传的状态', async () => {
+  const cases: Array<{ name: string; reads: Partial<Reads>; block: SubmitBlock }> = [
+    { name: '绑定的证书已过期', reads: { caCapabilities: () => Promise.resolve(EXPIRED_BOUND) }, block: REUPLOAD_CERT_EXPIRED_COPY },
+    {
+      name: '平台暂时收不了（接口回「管理方加密证书未初始化」）',
+      reads: { getAdminCert: failsWith({ code: 'ADMIN_CERT_MISSING' }) },
+      block: REUPLOAD_PLATFORM_NOT_READY_COPY,
+    },
+    { name: '身份接口读取失败', reads: { getStatus: failsWith(new Error('网络异常')) }, block: SUBMIT_BLOCK_COPY['identity-missing'] },
+    { name: '身份接口回 200 但没有编号', reads: { getStatus: () => Promise.resolve({ name: '某公司', status: 'APPROVED' }) }, block: SUBMIT_BLOCK_COPY['identity-missing'] },
+    { name: '平台加密证书读取失败（服务异常）', reads: { getAdminCert: failsWith(new Error('服务异常')) }, block: REUPLOAD_LOAD_FAILED_COPY },
+  ];
+  for (const c of cases) {
+    await withReads(c.reads, async () => {
+      const result = await loadReuploadEntry('p-1');
+      assert.equal(result.kind, 'blocked', c.name);
+      assert.deepEqual(result.kind === 'blocked' ? result.block : null, c.block, c.name);
+    });
+  }
+});
+
+test('判一次：证书过没过期排在身份、平台加密证书前面——证书过期时，后两样同时读不到，也先说「证书已过期」', async () => {
+  await withReads({
+    caCapabilities: () => Promise.resolve(EXPIRED_BOUND),
+    getStatus: failsWith(new Error('网络异常')),
+    getAdminCert: failsWith(new Error('服务异常')),
+  }, async () => {
+    const result = await loadReuploadEntry('p-1');
+    assert.deepEqual(result.kind === 'blocked' ? result.block : null, REUPLOAD_CERT_EXPIRED_COPY);
+  });
+});
+
+test('判一次：没绑证书——不出这个入口（锚点读得到也不出）', async () => {
+  await withReads({ caCapabilities: () => Promise.resolve(UNBOUND) }, async () => {
+    assert.deepEqual(await loadReuploadEntry('p-1'), { kind: 'hidden' });
+  });
+});
+
+test('判一次：补传锚点读不到——这一次没有结果（抛出来）；哪怕证书已经过期，也不凭猜测说「可以补传、只是证书过期」', async () => {
+  await withReads({
+    getReuploadContext: failsWith(new Error('不在补传窗口')),
+    caCapabilities: () => Promise.resolve(EXPIRED_BOUND),
+  }, async () => {
+    await assert.rejects(loadReuploadEntry('p-1'), /不在补传窗口/);
+  });
+});
+
+test('判一次：能力接口读不到（等于不知道绑没绑）——同样没有结果', async () => {
+  await withReads({ caCapabilities: failsWith(new Error('网络异常')) }, async () => {
+    await assert.rejects(loadReuploadEntry('p-1'), /网络异常/);
+  });
+});
+
+test('判一次：与提交页同一次判定、时间取服务器时钟；平台加密证书那一次读取只对「平台没有在用的加密证书」静默', () => {
+  // 这几条锁写法：服务器时钟的同步先于判定、接口层的静默口径，在用例里看不出区别，只能读源码。
+  const fnAt = code.indexOf('export async function loadReuploadEntry(');
+  assert.ok(fnAt >= 0, '判一次是一个函数（写法锁定）');
+  const fn = code.slice(fnAt, code.indexOf('\n}\n', fnAt) + 3);
+  assert.ok(fn.includes('judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() })'), '与提交页同一次判定，同样把服务器时间传进去（写法锁定）');
   assert.equal(count(code, 'judgeSubmitReadiness('), 1, '只有这一处判定');
-  // 判定只在进页面时做一次：效果函数只跟项目编号走（写法锁定——改了依赖数组会让它红，行为并没有变）。
-  // 「平台暂时收不了」那句让人「刷新页面」，靠的就是这一点：进了页面会重新判的话，那半句就不一定还要说。
-  // 以后要让页面上的「刷新」按钮带动它重新判，这里会红——那时说明条那句话要跟着改
-  assert.equal(count(code, '}, [projectId]);'), 1, '效果函数只跟项目编号走，进了页面不再重新判（写法锁定）');
-  // 要把原因说出来的情形（证书已过期、平台暂时收不了、补传要用的信息取不到、取不到供应商身份）由文案模块定：取到提示就进置灰态、到此为止，不往下走
-  const branch = code.match(/const reason = reuploadBlockFor\(readiness\);\s*if \(reason\) \{([\s\S]*?)\n\s*\}/);
-  assert.ok(branch, '判定之后先取提示，有提示才走置灰这一支');
-  assert.match(branch[1], /setBlock\(reason\)/, '原因就是取到的那一条');
-  assert.match(branch[1], /setStage\('blocked'\)/, '进入置灰态');
-  assert.match(branch[1], /return;/, '到此为止');
-  assert.doesNotMatch(branch[1], /setStage\('ready'\)/, '不进入可补传的状态');
-  // 哪种情形置灰，组件不另判一遍：文案模块说有提示就置灰（另判一遍容易漏掉新加的情形）
-  assert.doesNotMatch(code, /readiness\.kind === ['"]/, '组件里不再按情形逐个判');
-  assert.ok(code.includes("if (readiness.kind !== 'ready') return;"), '没绑证书照旧不出这个入口');
-  const judgeAt = code.indexOf('judgeSubmitReadiness(');
-  const loadAt = code.lastIndexOf('Promise.all([', judgeAt);
-  const takeReasonAt = code.indexOf('const reason = reuploadBlockFor(readiness);');
-  const letOthersGoAt = code.indexOf("if (readiness.kind !== 'ready') return;");
-  // 先取提示、再放行其余情形。顺序反了的话，不能补传的情形在取提示之前就被放走，四种说明条全部消失——
-  // 而上面两条断言只查「这两句都在」，照样成立（评审用这个改法证实过）
-  // （找不到的那一句位置是 -1，直接比大小会空过——先确认两句都在）
-  assert.ok(takeReasonAt >= 0 && letOthersGoAt >= 0, '取提示、放行其余情形，两句都在');
-  assert.ok(takeReasonAt < letOthersGoAt, '先取提示，再放行其余情形');
-  // 从加载到取提示，中途只许有一个出口：组件已经卸载（alive 为假）。
-  // 判定之前或之后另加一句「某种情形就回去」，都等于把那种情形的说明条摘掉；而按字面找位置的那几句只认那一句的写法——
-  // 换成双引号在前面再写一句放行，位置照样是「取提示在前」（评审第二轮用这个改法证实过）。所以不看写法，数出口
-  const untilReason = code.slice(loadAt, takeReasonAt);
-  assert.equal(count(untilReason, 'return'), 1, '从加载到取提示，中途只有「组件已卸载」一个出口');
-  assert.ok(untilReason.includes('if (!alive) return;'), '那一个出口是「组件已卸载」');
-  assert.equal(count(code, 'reuploadBlockFor('), 1, '原因取自文案模块，只在这一处');
+  assert.equal(count(fn, 'reuploadBlockFor('), 1, '原因取自文案模块，只在这一处');
   assert.equal(count(code, 'Date.now('), 0, '不读本机时间');
   assert.equal(count(code, 'notAfter'), 0, '不自己读失效时间');
-  // 服务器时钟的同步要在加载段里、先于判定落定——只查「调用过」不够：挪到判定之后照样调用过，判过期就退回了本机时间
+  // 先取提示、再放行其余情形。顺序反了的话，不能补传的情形在取提示之前就被放走（上面按行为测的那几条会红）——
+  // 这里再按位置认一次：两种改法红的是不同的句子，改的时候好找
+  const takeReasonAt = fn.indexOf('const reason = reuploadBlockFor(readiness);');
+  const letOthersGoAt = fn.indexOf("if (readiness.kind !== 'ready')");
+  assert.ok(takeReasonAt >= 0 && letOthersGoAt >= 0, '取提示、放行其余情形，两句都在');
+  assert.ok(takeReasonAt < letOthersGoAt, '先取提示，再放行其余情形');
+  // 从加载到取提示，中途没有出口：判定之前另加一句「某种情形就回去」，等于把那种情形的说明条摘掉
+  const loadAt = fn.indexOf('Promise.all([');
+  const judgeAt = fn.indexOf('judgeSubmitReadiness(');
   assert.ok(loadAt >= 0 && loadAt < judgeAt, '判定在加载段之后');
-  assert.match(code.slice(loadAt, judgeAt), /syncServerClock\(\),\s*\]\);/, '同步在加载段里，判定前已经落定');
+  assert.equal(count(fn.slice(loadAt, takeReasonAt), 'return'), 0, '从加载到取提示，中途没有出口');
+  // 服务器时钟的同步要在加载段里、先于判定落定——只查「调用过」不够：挪到判定之后照样调用过，判过期就退回了本机时间
+  assert.match(fn.slice(loadAt, judgeAt), /syncServerClock\(\),\s*\]\);/, '同步在加载段里，判定前已经落定');
   assert.equal(count(code, 'syncServerClock('), 1, '只同步这一次');
-  // 身份、平台加密证书这两样读不到，不让整段作废：证书过没过期排在它们前面（与提交页同一个顺序），
-  // 过期了仍要出「置灰＋原因」——这是供应商自己能解决的事，先让他看到
-  assert.equal(count(code, 'supplierApi.getStatus().catch('), 1, '身份读取失败不作废整段');
-  // 平台没有在用的加密证书（接口回 409）是预期内的答复：不弹接口原话「管理方加密证书未初始化」，原因由说明条说。
-  // 只对这一个状态码静默——断网、服务异常照常提示：大厅只给四种情形配了说明条，整段静默会让
-  // 「没绑证书，同时这一次读取又失败」的人一点反馈都没有
-  assert.equal(count(code, 'supplierApi.getAdminCert({ silentStatuses: [409] }).catch('), 1, '只对 409 静默；读取失败不作废整段');
+  // 身份、平台加密证书这两样读不到，不让整段作废（按行为测的那几条已经守着）；这里守的是静默口径：
+  // 平台没有在用的加密证书（接口回 409）是预期内的答复，不弹接口原话——只对这一个状态码静默，断网、服务异常照常提示
+  assert.equal(count(fn, 'supplierApi.getStatus().catch('), 1, '身份读取失败不作废整段');
+  assert.equal(count(fn, 'supplierApi.getAdminCert({ silentStatuses: [409] }).catch('), 1, '只对 409 静默；读取失败不作废整段');
   assert.equal(count(code, 'getAdminCert('), 1, '只读这一次');
   assert.ok(!code.includes('getAdminCert({ silent: true }'), '不全静默——提交页五种情形都配了说明条才那样做');
-  assert.ok(
-    code.includes("if (stage === 'blocked') return block ? <CaBidReuploadBlocked block={block} /> : null;"),
-    '置灰态渲染的是「置灰＋原因」那一块，不是什么都不出（写法锁定）',
-  );
-  assert.equal(count(code, '/profile/ukey'), 1, '去证书页的跳转只有一处');
   for (const sentence of ['绑定的证书已过期', '平台暂时无法', '身份信息获取失败', '请刷新重试']) {
     assert.ok(!code.includes(sentence), `原因那句话（${sentence}）不写死在组件里`);
   }
 });
+
+test('补传卡：进页面判一次；大厅点「刷新」、外壳那次身份读取恢复时再判一次；正用着入口的时候不判，判完也不动它', () => {
+  // 这几条锁写法：效果函数在用例里跑不起来（没有 jsdom）。判定本身已经抽成函数、按行为测了（上面几条），
+  // 这里守的是「什么时候判、判完怎么放上去」——换行、改名会让它们红，行为并没有变。
+  const call = 'await loadReuploadEntry(projectId).catch(() => null);';
+  const callAt = code.indexOf(call);
+  assert.ok(callAt >= 0, '效果函数里判；读不到时这一次没有结果');
+  const effectAt = code.lastIndexOf('useEffect(() => {', callAt);
+  assert.ok(effectAt >= 0, '判的那一段在一个效果函数里');
+  const effect = code.slice(effectAt);
+  const deps = '}, [projectId, recheck, shellIdentityFailed]);';
+  const depsAt = effect.indexOf(deps);
+  assert.ok(depsAt >= 0, '效果函数跟三样走：项目编号、「刷新」点了几次、外壳那次身份读取是不是失败过（写法锁定）');
+  const body = effect.slice('useEffect(() => {'.length, depsAt);
+  // 一进去先看是不是正用着入口：弹窗开着、正在补传就不判
+  assert.match(body, /^\s*if \(busyRef\.current\) return;/, '弹窗开着、正在补传：不重新判（写法锁定）');
+  // 等结果的时候也可能开始用入口；组件卸载了、这一次没有结果——都不放上去
+  assert.match(body, /if \(!alive \|\| busyRef\.current \|\| !result\) return;/, '卸载了、等结果的时候开始用入口、这一次没有结果——结果不放上去（写法锁定）');
+  // 结果三种，各落到各的状态；没绑证书回到什么都不渲染的状态——上一次显示的入口、说明条就是这样收走的
+  assert.ok(body.includes("if (result.kind === 'hidden') { setStage('loading'); return; }"), '没绑证书：不出这个入口（写法锁定）');
+  assert.ok(body.includes("if (result.kind === 'blocked') { setBlock(result.block); setStage('blocked'); return; }"), '要把原因说出来的情形：置灰＋原因（写法锁定）');
+  // 其余情形：可以补传——这两句是效果函数的最后两句（后面只跟着卸载时用的那句）
+  assert.match(body.replace(/\s+/g, ' '), /setCtx\(result\.ctx\); setStage\('ready'\); \}\)\(\); return \(\) => \{ alive = false; \}; $/, '其余情形：可以补传（写法锁定）');
+  assert.equal(count(body, 'return;'), 4, '效果函数里只有四个出口：一开始就正用着、结果不放上去、没绑证书、要把原因说出来');
+  assert.equal(count(body, "setStage('loading')"), 1, '回到「什么都不出」只有没绑证书这一处');
+  assert.equal(count(body, "setStage('blocked')"), 1, '进入置灰态只有一处');
+  assert.equal(count(body, "setStage('ready')"), 1, '进入可补传只有一处');
+  assert.equal(count(body, 'setBlock('), 1, '原因只写一处');
+  assert.equal(count(body, 'setCtx('), 1, '补传要用的信息只写一处');
+  assert.ok(code.includes("if (stage === 'loading') return null;"), '「什么都不出」的那个状态确实什么都不渲染（写法锁定）');
+  assert.ok(code.includes("if (stage === 'blocked') return block ? <CaBidReuploadBlocked block={block} /> : null;"),
+    '置灰态渲染的是「置灰＋原因」那一块，不是什么都不出（写法锁定）');
+  // 「正用着」＝弹窗开着、或者正在补传。记在 ref 里：效果函数里读得到最新值，又不用把它放进依赖数组
+  assert.equal(count(code, "const busy = open || stage === 'running';"), 1, '「正用着」＝弹窗开着、或者正在补传（写法锁定）');
+  assert.equal(count(code, 'useRef(busy);'), 1, '记在 ref 里');
+  assert.equal(count(code, 'useEffect(() => { busyRef.current = busy; }, [busy]);'), 1, '每次「正用着」变了，就记一次（写法锁定）');
+  // 外壳那次身份读取：失败过、后来好了，入口跟着重新判
+  assert.equal(count(code, 'const { statusError: shellIdentityFailed } = useSupplierStatus();'), 1, '读外壳的身份读取状态（写法锁定）');
+  assert.equal(count(code, 'useSupplierStatus('), 1, '只读这一处');
+  // 只有这一个效果函数判
+  assert.equal(count(code, 'loadReuploadEntry('), 2, '定义一次、调用一次——只有这个效果函数判');
+  assert.equal(count(code, 'recheck = 0,'), 1, '「刷新」点了几次由大厅页传进来，不传就是 0');
+});
+
+/** 大厅页源码：去掉注释、空白压成一个空格 */
+const readHallPage = () => stripComments(
+  readFileSync(new URL('../../app/(main)/my-bids/[projectId]/opening-hall/page.tsx', import.meta.url), 'utf8'),
+).replace(/\s+/g, ' ');
 
 test('开标大厅：操作行允许换行，原因说明占满一行、排在按钮行之后；补传入口的挂载点没动', () => {
   const css = readFileSync(new URL('../../styles/pages/opening.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -220,11 +399,27 @@ test('开标大厅：操作行允许换行，原因说明占满一行、排在�
   assert.doesNotMatch(alert[1], /display:\s*none|visibility:\s*hidden/, '不把说明条藏起来');
   // 挂载点连同出现条件一起核对（空白压成一个空格后再比，缩进变了不算）：开标中、新方式投递、解密异常——
   // 三者齐了才出这个入口，改坏前就是这样；整张不出时没人看得到这些条件，现在入口会显示出来，条件更不能走样
-  const page = readFileSync(new URL('../../app/(main)/my-bids/[projectId]/opening-hall/page.tsx', import.meta.url), 'utf8')
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\s+/g, ' ');
+  const page = readHallPage();
   const mount = "{isOpening && (record?.submitted as any)?.envelopeVersion === 'dual-v3'"
     + " && String(decryptStatus).toUpperCase() === 'DANGER' && ("
-    + ' <CaBidReuploadCard projectId={projectId} onReuploaded={() => refresh()} />';
-  assert.equal(count(page, mount), 1, '挂载点与出现条件都没动');
+    + ' <CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} onReuploaded={() => refresh()} />';
+  assert.equal(count(page, mount), 1, '挂载点与出现条件都没动（多传了一样：「刷新」点了几次）');
   assert.equal(count(page, '<CaBidReuploadCard '), 1, '大厅页只在这一处挂它');
+});
+
+test('开标大厅：卡片右上角的「刷新」每点一次，补传入口重新判一次；带动它的只有这一个按钮', () => {
+  // 2026-12-03 用户裁定「让大厅的「刷新」按钮也重新判一次」：平台恢复以后不用重新打开页面，点「刷新」入口就会亮
+  const page = readHallPage();
+  assert.ok(page.includes('const [reuploadRecheck, setReuploadRecheck] = useState(0);'), '大厅页记着「刷新」点了几次');
+  assert.ok(page.includes('<CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} onReuploaded='), '次数交给补传卡');
+  // 加一只有一处，写在那一个按钮的点击处理里：实时消息、重新连上触发的刷新都不带动它（那是系统在动，不是人在刷新）
+  const bump = 'setReuploadRecheck((n) => n + 1);';
+  assert.equal(count(page, 'setReuploadRecheck('), 1, '加一只有一处');
+  const bumpAt = page.indexOf(bump);
+  assert.ok(bumpAt >= 0, '每点一次加一');
+  const button = page.slice(page.lastIndexOf('<button', bumpAt), page.indexOf('</button>', bumpAt));
+  assert.equal(count(button, '<button'), 1, '加一写在一个按钮的点击处理里');
+  assert.match(button, />\s*刷新\s*$/, '那个按钮写着「刷新」');
+  assert.doesNotMatch(button, /\bdisabled/, '那个按钮可以点');
+  assert.ok(button.includes('refresh()'), '那个按钮同时重取开标记录');
 });

@@ -72,6 +72,9 @@ export default function OpeningHallPage() {
   const [supplierName, setSupplierName] = useState("");
   const [loadError, setLoadError] = useState(false);
   const [loadErrorMsg, setLoadErrorMsg] = useState("");
+  // 卡片右上角的「刷新」点了几次：每点一次，「开标期补传」入口重新判一次（2026-12-03 用户裁定——
+  // 平台恢复、证书重新绑定以后，不用重新打开页面，点「刷新」入口就会亮）
+  const [reuploadRecheck, setReuploadRecheck] = useState(0);
   // 读过了、确实没有项目（项目编号不存在，接口回 200 不带数据）：出空态。
   // 首屏项目本来就是空的，不能只看「项目为空」——那会先闪一下空态
   const [projectMissing, setProjectMissing] = useState(false);
@@ -378,7 +381,7 @@ export default function OpeningHallPage() {
                   <Wifi size={14} strokeWidth={2} />
                   {wsConnection === "connected" ? "实时" : wsConnection === "reconnecting" ? "正在重连…" : "已断开"}
                 </span>
-                <button type="button" className="neu-btn-xs" onClick={() => { wsReconnectNow(); refresh().catch(() => {}); }}>
+                <button type="button" className="neu-btn-xs" onClick={() => { wsReconnectNow(); setReuploadRecheck((n) => n + 1); refresh().catch(() => {}); }}>
                   刷新
                 </button>
               </div>
@@ -506,7 +509,7 @@ export default function OpeningHallPage() {
               )}
               {isOpening && (record?.submitted as any)?.envelopeVersion === 'dual-v3'
                 && String(decryptStatus).toUpperCase() === 'DANGER' && (
-                <CaBidReuploadCard projectId={projectId} onReuploaded={() => refresh()} />
+                <CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} onReuploaded={() => refresh()} />
               )}
               {canDispute && !record?.handleResult && (
                 <SpButton warning onClick={() => setDisputeOpen(true)}>
