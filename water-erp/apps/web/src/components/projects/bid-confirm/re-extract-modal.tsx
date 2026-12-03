@@ -16,7 +16,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RefreshCw, SearchCheck, Send, UserRound } from 'lucide-react';
 import { Modal } from '@/components/workbench';
 import { StatusBadge } from '@/components/workbench/status-badge';
-import { SearchSelect } from '@/components/workbench/search-select';
+import { QuotaMultiSelect } from '@/components/expert/quota-multi-select';
+import { companyColor, useCompanyPaletteReady } from '@/components/company/company-tag';
 import {
   confirmExtraction,
   getProjectInvitations,
@@ -26,6 +27,7 @@ import {
   previewExtraction,
   proxyMarkExpertInvitation,
   sendExtractionNotify,
+  specialtyPoolCounts,
   type ExtractionSelected,
 } from '@/lib/api/expert';
 import { fetchCurrentUser } from '@/lib/api/auth';
@@ -56,10 +58,11 @@ export function ReExtractModal({
 }) {
   const [phase, setPhase] = useState<Phase>('config');
   const [round, setRound] = useState(1);
-  const [companyId, setCompanyId] = useState(''); // 抽取池限定公司（空=不限）
+  const [companyIds, setCompanyIds] = useState<string[]>([]); // 抽取池限定公司（空=不限公司，配额行同款多选）
   const [companies, setCompanies] = useState<Array<{ id: string; name: string }>>([]);
-  const [specialty, setSpecialty] = useState('');
+  const [specialtiesSel, setSpecialtiesSel] = useState<string[]>([]); // 专业多选（合并抽 1 人）
   const [specialties, setSpecialties] = useState<string[]>([]);
+  const [poolCounts, setPoolCounts] = useState<Array<{ specialty: string; count: number }>>([]);
   const [openLocation, setOpenLocation] = useState('');
   const [notifyCompany, setNotifyCompany] = useState(''); // 归属公司（通知关键词）
   const [candidate, setCandidate] = useState<ExtractionSelected | null>(null);
@@ -82,20 +85,22 @@ export function ReExtractModal({
   useEffect(() => {
     if (open && !prevOpenRef.current) {
       setPhase('config'); setRound(1); setCandidate(null); setCandidateStatus(null);
-      setError(''); setDeclineReason(''); setSpecialty('');
+      setError(''); setDeclineReason(''); setCompanyIds([]); setSpecialtiesSel([]);
       excludedRef.current = new Set(excludedUserIds);
       targetMarkedRef.current = false;
       stopPoll();
       void (async () => {
         try {
-          const [cs, sp, me, my] = await Promise.all([
+          const [cs, sp, me, my, pc] = await Promise.all([
             listPoolCompanies().catch(() => []),
             listSpecialties().catch(() => [] as string[]),
             fetchCurrentUser().catch(() => null),
             fetchMyCompanyInfo().catch(() => null),
+            specialtyPoolCounts().catch(() => []),
           ]);
           setCompanies(cs.map(c => ({ id: c.id, name: c.name })));
           setSpecialties(sp);
+          setPoolCounts(pc);
           // 通知关键词（2026-10-27 口径：归属公司=登录人公司；开标地点=默认场所优先）
           setNotifyCompany(me?.company?.trim() || my?.name || '四川省水利发展集团');
           setOpenLocation((my?.places ?? []).find(p => p.isDefault)?.address || (my?.places ?? [])[0]?.address || '');
@@ -131,12 +136,12 @@ export function ReExtractModal({
 
   /** 抽取：定向配额 1 人（限定公司/专业），排除本项目全部已占用与历轮候选 */
   const handleExtract = async () => {
-    if (!specialty) { setError('请选择专业'); return; }
+    if (specialtiesSel.length === 0) { setError('请选择专业'); return; }
     setExtracting(true); setError('');
     try {
       const res = await previewExtraction({
         projectId: project.id,
-        manualQuotas: [{ specialties: [specialty], count: 1, ...(companyId ? { companyIds: [companyId] } : {}) }],
+        manualQuotas: [{ specialties: specialtiesSel, count: 1, ...(companyIds.length > 0 ? { companyIds } : {}) }],
         excludedUserIds: [...excludedRef.current],
       });
       if (!res.selected?.length) {
@@ -212,10 +217,7 @@ export function ReExtractModal({
     onClose();
   };
 
-  const companyOptions = useMemo(
-    () => [{ value: '', label: '不限公司' }, ...companies.map(c => ({ value: c.id, label: c.name }))],
-    [companies],
-  );
+  useCompanyPaletteReady(); // 公司色标：注册序专属色就绪后重渲染（哈希兜底 → 专属色）
 
   if (!target) return null;
 
@@ -232,7 +234,7 @@ export function ReExtractModal({
         <>
           <button onClick={onClose} disabled={busy || extracting} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">取消</button>
           {phase === 'config' && (
-            <button onClick={() => void handleExtract()} disabled={extracting || !specialty} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
+            <button onClick={() => void handleExtract()} disabled={extracting || specialtiesSel.length === 0} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
               {extracting ? <Loader2 size={14} className="animate-spin" /> : <SearchCheck size={14} />}
               {extracting ? '抽取中…' : '抽取专家'}
             </button>
@@ -267,32 +269,36 @@ export function ReExtractModal({
 
         {phase === 'config' && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="text-xs font-semibold text-[var(--muted-foreground)]">抽取公司</span>
-                <div className="mt-1.5">
-                  <SearchSelect
-                    options={companyOptions}
-                    value={companyId}
-                    onPick={o => setCompanyId(o.value)}
-                    placeholder="选择公司"
-                  />
-                </div>
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold text-[var(--muted-foreground)]">专业</span>
-                <div className="mt-1.5">
-                  <SearchSelect
-                    options={specialties.map(s => ({ value: s, label: s }))}
-                    value={specialty}
-                    onPick={o => setSpecialty(o.value)}
-                    placeholder="选择专业"
-                  />
-                </div>
-              </label>
+            {/* 配额行设计（与专家抽取向导步骤1 同款）：色标 + 公司多选 + 专业多选（含库内人数提示）+ 固定席位 */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="h-8 w-1 shrink-0 self-center rounded-full"
+                style={{ backgroundColor: companyIds.length > 0 ? companyColor(companies.find(c => c.id === companyIds[0])?.name ?? '') : 'var(--muted-foreground)' }}
+                title={companyIds.length > 0 ? companyIds.map(id => companies.find(c => c.id === id)?.name).filter(Boolean).join('、') : '不限公司'}
+              />
+              <QuotaMultiSelect
+                className="min-w-[150px] flex-1"
+                options={companies.map(c => ({ value: c.id, label: c.name }))}
+                selected={companyIds}
+                onChange={setCompanyIds}
+                placeholder="不限公司"
+                title="公司"
+              />
+              <QuotaMultiSelect
+                className="min-w-[150px] flex-1"
+                options={specialties.map(sp => { const n = poolCounts.find(pc => pc.specialty === sp)?.count ?? 0; return { value: sp, label: sp, hint: n > 0 ? `${n}人·库内` : undefined }; })}
+                selected={specialtiesSel}
+                onChange={setSpecialtiesSel}
+                placeholder="选择专业"
+                title="专业"
+              />
+              <span
+                className="flex h-8 min-w-[64px] items-center justify-center rounded-[9px] bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] px-2 text-xs font-bold tabular-nums text-[var(--foreground)]"
+                title="补抽人数固定 1 人"
+              >1 人</span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
-              <span className="rounded-[6px] bg-[color-mix(in_oklch,var(--accent)_8%,transparent)] px-2 py-0.5 font-bold text-[var(--accent)]">人数固定 1 人</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--muted-foreground)]">
+              <span>公司与专业均可多选，从所选范围合并抽取 1 人；公司清空即不限公司</span>
               <span>已自动排除本项目全部在册/候补/历轮人员</span>
             </div>
             <label className="block">
