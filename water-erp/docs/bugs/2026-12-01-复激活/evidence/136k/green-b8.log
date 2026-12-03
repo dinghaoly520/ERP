@@ -1,0 +1,106 @@
+##### 2026-12-03 15:46:41｜HEAD a0abd460c｜全量
+ℹ tests 547
+ℹ pass 547
+ℹ fail 0
+exit=0
+##### 2026-12-03 15:50:58｜HEAD a0abd460c｜src/lib/__tests__/submit-readiness.test.ts src/components/__tests__/ca-bid-reupload-card.test.tsx src/components/__tests__/project-not-found.test.tsx src/lib/__tests__/refresh-button-wording.test.ts
+ℹ tests 76
+ℹ pass 76
+ℹ fail 0
+exit=0
+##### 2026-12-03 15:50:59｜HEAD a0abd460c｜全量
+ℹ tests 549
+ℹ pass 549
+ℹ fail 0
+exit=0
+##### 2026-12-03 16:23:54｜HEAD 302d0937c｜src/lib/__tests__/refresh-button-wording.test.ts src/lib/__tests__/submit-readiness.test.ts
+ℹ tests 48
+ℹ pass 48
+ℹ fail 0
+exit=0
+##### 2026-12-03 16:30:37｜HEAD 302d0937c｜src/lib/__tests__/refresh-button-wording.test.ts src/lib/__tests__/submit-readiness.test.ts
+✖ 文字是「重试」的按钮只剩两个：证书登录、绑定向导启动失败后的那两个（重试的是一个动作，不是读数据） (14.130329ms)
+ℹ tests 48
+ℹ pass 47
+ℹ fail 1
+✖ failing tests:
+✖ 文字是「重试」的按钮只剩两个：证书登录、绑定向导启动失败后的那两个（重试的是一个动作，不是读数据） (14.130329ms)
+exit=1
+##### 2026-12-03 16:31:03｜HEAD 302d0937c｜src/lib/__tests__/refresh-button-wording.test.ts src/lib/__tests__/submit-readiness.test.ts
+ℹ tests 48
+ℹ pass 48
+ℹ fail 0
+exit=0
+##### 2026-12-03 16:32:08｜HEAD 302d0937c｜src/lib/__tests__/refresh-button-wording.test.ts src/lib/__tests__/submit-readiness.test.ts
+ℹ tests 48
+ℹ pass 48
+ℹ fail 0
+exit=0
+##### 2026-12-03 16:35:27｜HEAD d9433c35c｜src/lib/__tests__/refresh-button-wording.test.ts
+✖ 取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着） (0.268631ms)
+✖ 文字是「重试」的按钮只剩两个：证书登录、绑定向导启动失败后的那两个（重试的是一个动作，不是读数据） (6.776751ms)
+ℹ tests 4
+ℹ pass 2
+ℹ fail 2
+✖ failing tests:
+✖ 取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着） (0.268631ms)
+✖ 文字是「重试」的按钮只剩两个：证书登录、绑定向导启动失败后的那两个（重试的是一个动作，不是读数据） (6.776751ms)
+exit=1
+##### 2026-12-03 16:35:49｜HEAD d9433c35c｜src/lib/__tests__/refresh-button-wording.test.ts
+✖ 取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着） (1.779388ms)
+ℹ tests 4
+ℹ pass 3
+ℹ fail 1
+✖ failing tests:
+✖ 取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着） (1.779388ms)
+exit=1
+##### 2026-12-03 16:35:58｜HEAD d9433c35c｜src/lib/__tests__/refresh-button-wording.test.ts
+ℹ tests 4
+ℹ pass 4
+ℹ fail 0
+exit=0
+##### 2026-12-03 16:36:43｜HEAD d9433c35c｜src/lib/__tests__/refresh-button-wording.test.ts
+ℹ tests 4
+ℹ pass 4
+ℹ fail 0
+exit=0
+##### 2026-12-03 16:37:02｜HEAD d9433c35c｜全量
+ℹ tests 550
+ℹ pass 550
+ℹ fail 0
+exit=0
+##### 2026-12-03 16:57:54｜HEAD bebce2618｜工作区改动数 1｜src/lib/__tests__/refresh-button-wording.test.ts
+✔ 去注释的那个函数：先去掉整行的 // 注释；注释里、字符串里出现的「/*」不当成块注释的开头 (0.459345ms)
+✔ 门户里不再有「重新加载」这个叫法：源码（块注释与整行注释不算）里一处都没有 (9.951261ms)
+✔ 改过名的那 22 个按钮，文字都是「刷新」（按文件数，只数下限） (7.073231ms)
+✔ 取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着） (0.988742ms)
+✔ 「重试」只剩登记在册的那两个按钮：证书登录、绑定向导启动失败后的（重试的是一个动作，不是读数据） (18.564535ms)
+ℹ tests 5
+ℹ pass 5
+ℹ fail 0
+exit=0
+##### 2026-12-03 17:02:52｜HEAD bebce2618｜src/lib/__tests__/refresh-button-wording.test.ts src/lib/__tests__/submit-readiness.test.ts
+ℹ tests 50
+ℹ pass 50
+ℹ fail 0
+exit=0
+##### 2026-12-03 17:05:41｜HEAD bebce2618｜工作区改动数 2｜src/lib/__tests__/refresh-button-wording.test.ts
+✔ 去注释的那个函数：先去掉整行的 // 注释；注释里、字符串里出现的「/*」不当成块注释的开头 (0.481053ms)
+✔ 门户里不再有「重新加载」这个叫法：源码（块注释与整行注释不算）里一处都没有 (9.846538ms)
+✔ 改过名的那 22 个按钮，文字都是「刷新」（按文件数，只数下限） (8.341148ms)
+✔ 取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着） (0.999345ms)
+✔ 「重试」只剩登记在册的那两个按钮：证书登录、绑定向导启动失败后的（重试的是一个动作，不是读数据） (16.741432ms)
+ℹ tests 5
+ℹ pass 5
+ℹ fail 0
+exit=0
+##### 2026-12-03 17:16:43｜HEAD bebce2618｜全量
+ℹ tests 551
+ℹ pass 551
+ℹ fail 0
+exit=0
+##### 2026-12-03 17:19:36｜HEAD cee7495be｜全量
+ℹ tests 558
+ℹ pass 558
+ℹ fail 0
+exit=0

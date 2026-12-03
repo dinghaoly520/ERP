@@ -1,0 +1,26 @@
+##### 2026-12-03 17:20:11｜HEAD cee7495be｜工作区干净｜改之前的用例取自 36e5db8cb
+探针文件：src/app/(main)/zz-wording-probe.jsx（第 5 行是 <button …>重试</button>）
+──── 0 改之前的用例（旧提交里的那份，临时换进来）＋探针 ────
+ℹ tests 4
+ℹ pass 4
+ℹ fail 0
+exit=0
+现在的用例已换回来（逐字节一致）
+──── 1 现在的用例＋探针 ────
+✖ 「重试」只剩登记在册的那两个按钮：证书登录、绑定向导启动失败后的（重试的是一个动作，不是读数据） (15.485055ms)
+ℹ tests 5
+ℹ pass 4
+ℹ fail 1
+✖ failing tests:
+✖ 「重试」只剩登记在册的那两个按钮：证书登录、绑定向导启动失败后的（重试的是一个动作，不是读数据） (15.485055ms)
+  +   'app/(main)/zz-wording-probe.jsx:5'
+    actual: [ 'app/(main)/zz-wording-probe.jsx:5' ],
+exit=1
+──── 2 现在的用例改坏（S19：源码文件只认 .ts、.tsx）＋探针 ────
+【S19 源码文件只认 .ts、.tsx（.js、.jsx 不扫）】
+  ℹ tests 5
+  ℹ pass 5
+  ℹ fail 0
+  exit=0
+  还原核对： 逐字节一致
+##### 结束 2026-12-03 17:20:11

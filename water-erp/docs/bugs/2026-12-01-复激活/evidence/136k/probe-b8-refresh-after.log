@@ -1,0 +1,162 @@
+【直连 :4001 的真实返回】蜀通 capabilities: 200 {"provider":"none","activeBinding":null}
+
+===== P1-平台先收不了→拨回正常→点大厅的刷新 =====
+  ✓ 加载后：入口置灰，说明条是平台那句
+      {"entry":{"disabled":true},"alertTitle":"平台暂时无法接收补传的标书","alertBody":"请联系平台管理员，恢复后刷新页面即可补传。","banner":null,"dialog":false,"samePage":true}
+  ✓ 平台恢复→点大厅「刷新」：入口亮了、说明条没了、还在原来那个页面上
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  ✓ 点「刷新」重新读了一遍平台加密证书
+      {"前":2,"后":3}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== P2-入口亮着→平台变成收不了→点大厅的刷新 =====
+  ✓ 加载后：入口亮着
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  ✓ 平台变成收不了→点「刷新」：入口置灰、说明条是平台那句
+      {"entry":{"disabled":true},"alertTitle":"平台暂时无法接收补传的标书","alertBody":"请联系平台管理员，恢复后刷新页面即可补传。","banner":null,"dialog":false,"samePage":true}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== P9-证书过期→换成有效证书→点大厅的刷新 =====
+  ✓ 加载后：入口置灰，说明条是证书过期那句
+      {"entry":{"disabled":true},"alertTitle":"绑定的证书已过期，暂时无法补传标书","alertBody":"标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期。请换发新证书，再到「证书与U盾」页重新绑定。","banner":null,"dialog":false,"samePage":true}
+  ✓ 证书换成有效的→点「刷新」：入口亮了、说明条没了
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+
+===== P3-身份断网→拨回正常→点外壳提示条的刷新 =====
+  ✓ 加载后：入口置灰，说明条是身份那句；外壳提示条在、按钮写着「刷新」
+      {"entry":{"disabled":true},"alertTitle":"供应商身份信息加载失败，请刷新重试","alertBody":null,"banner":{"text":"供应商身份信息加载失败，部分入口暂时隐藏。","buttonText":"刷新"},"dialog":false,"samePage":true}
+  ✓ 身份恢复→点外壳提示条的「刷新」：入口亮了、说明条没了、还在原来那个页面上
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  ✓ 点外壳提示条的「刷新」以后外壳提示条没了
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":1,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":5,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== P3-身份断网→拨回正常→点大厅的刷新 =====
+  ✓ 加载后：入口置灰，说明条是身份那句；外壳提示条在、按钮写着「刷新」
+      {"entry":{"disabled":true},"alertTitle":"供应商身份信息加载失败，请刷新重试","alertBody":null,"banner":{"text":"供应商身份信息加载失败，部分入口暂时隐藏。","buttonText":"刷新"},"dialog":false,"samePage":true}
+  ✓ 身份恢复→点大厅的「刷新」：入口亮了、说明条没了、还在原来那个页面上
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":{"text":"供应商身份信息加载失败，部分入口暂时隐藏。","buttonText":"刷新"},"dialog":false,"samePage":true}
+  ✓ 点大厅的「刷新」以后外壳提示条还在（它只管重取开标记录，外壳的身份没重取）
+      {"text":"供应商身份信息加载失败，部分入口暂时隐藏。","buttonText":"刷新"}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== P4-弹窗开着时外壳身份恢复 =====
+  ✓ 加载后：入口亮着，外壳提示条在
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":{"text":"供应商身份信息加载失败，部分入口暂时隐藏。","buttonText":"刷新"},"dialog":false,"samePage":true}
+  ✓ 弹窗开着时点了提示条上的「刷新」（身份恢复）：弹窗还开着
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":true,"samePage":true}
+  ✓ 关掉弹窗：入口还在、没有说明条
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":1,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":2,"/api/ca/capabilities":2,"/api/supplier-portal/admin-cert":2,"/api/time":1,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== P5-弹窗开着时点大厅的刷新 =====
+  ✓ 弹窗开着时点了「刷新」：弹窗还开着
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":true,"samePage":true}
+  ✓ 关掉弹窗：入口还是亮着的（这一次不补判）
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  ✓ 再点一次「刷新」：入口置灰、说明条是平台那句
+      {"entry":{"disabled":true},"alertTitle":"平台暂时无法接收补传的标书","alertBody":"请联系平台管理员，恢复后刷新页面即可补传。","banner":null,"dialog":false,"samePage":true}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":3,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":3,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":3,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== P6-等结果的时候开始用入口 =====
+  ✓ 结果回来的时候弹窗开着：弹窗还开着
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":true,"samePage":true}
+  ✓ 关掉弹窗：入口还是亮着的（这一次的结果没放上去）
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== P7-入口亮着→没绑证书了→点大厅的刷新 =====
+  ✓ 加载后：入口亮着
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  ✓ 没绑证书→点「刷新」：入口收走了，也没有说明条
+      {"entry":null,"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+
+===== P8-入口亮着→锚点接口拒收→点大厅的刷新 =====
+  ✓ 锚点接口拒收：入口还亮着（保留上次显示的样子）
+      {"entry":{"disabled":false},"alertTitle":null,"alertBody":null,"banner":null,"dialog":false,"samePage":true}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 403 (Forbidden)"]
+
+===== P8-入口置灰→锚点接口拒收→点大厅的刷新 =====
+  ✓ 锚点接口拒收：说明条还在（保留上次显示的样子）
+      {"entry":{"disabled":true},"alertTitle":"平台暂时无法接收补传的标书","alertBody":"请联系平台管理员，恢复后刷新页面即可补传。","banner":null,"dialog":false,"samePage":true}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record":2,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence":1,"/api/supplier-portal/status":4,"/api/notifications/unread-count":1,"/api/auth/me":1,"/api/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context":3,"/api/ca/capabilities":3,"/api/supplier-portal/admin-cert":3,"/api/time":2,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages":4,"/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread":2}
+  拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+  控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)","Failed to load resource: the server responded with a status of 403 (Forbidden)"]
+
+===== L01-项目机会（读接口整段断开） =====
+  ✓ L01-项目机会：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 数据加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/time":1,"/api/supplier-portal/bid-projects":1,"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/auth/me":1}
+
+===== L02-项目详情（读接口整段断开） =====
+  ✓ L02-项目详情：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 返回投标进展 数据加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":1,"/api/supplier-portal/profile":1,"/api/system-config/clarification-notice":1,"/api/system-config/objection-contact":1,"/api/auth/me":1}
+
+===== L03-提交标书（读接口整段断开） =====
+  ✓ L03-提交标书：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 返回项目详情 数据加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt":1,"/api/supplier-portal/profile":1,"/api/time":1,"/api/auth/me":1}
+
+===== L04-澄清答疑（读接口整段断开） =====
+  ✓ L04-澄清答疑：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 返回项目详情 评标澄清答复 查看评标澄清问题并提交答复 澄清列表加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/supplier-portal/projects/cmvulgs7o01geuudiz5c3s1xt/bid-clarifications":1,"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/auth/me":1}
+
+===== L05-变更记录（读接口整段断开） =====
+  ✓ L05-变更记录：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 数据加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/supplier-portal/change-records":1,"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/auth/me":1}
+
+===== L06-首页（读接口整段断开） =====
+  ✓ L06-首页：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":null,"shellBanner":null,"bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 数据加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/supplier-portal/dashboard-stats":1,"/api/supplier-portal/status":2,"/api/supplier-portal/bid-projects":1,"/api/supplier-portal/award-letters":1,"/api/supplier-portal/contracts":1,"/api/notifications":1,"/api/time":1,"/api/notifications/unread-count":1,"/api/auth/me":1}
+
+===== L07-公告列表（读接口整段断开） =====
+  ✓ L07-公告列表：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 数据加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/supplier-portal/announcements":1,"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/auth/me":1}
+
+===== L08-企业资料（读接口整段断开） =====
+  ✓ L08-企业资料：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 企业信息 基本信息、联系人、银行账户、资质与主体业绩管理 申请资料变更 变更记录 基本信息 资质信息 联系人信息 银行账户 "}
+  读过的接口（次数）: {"/api/supplier-portal/profile":1,"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/auth/me":1}
+
+===== L09-我的投标（读接口整段断开） =====
+  ✓ L09-我的投标：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 数据加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/supplier-portal/bid-submissions":1,"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/auth/me":1}
+
+===== L10-消息通知（读接口整段断开） =====
+  ✓ L10-消息通知：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"nd-btn nd-btn--sm nd-btn--soft"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 数据加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/notifications":1,"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/auth/me":1}
+
+===== L11-已完结项目（读接口整段断开） =====
+  ✓ L11-已完结项目：错误态里有「刷新」按钮、没有「重新加载」
+      {"refresh":[{"text":"刷新","cls":"sp-shell-status-retry"},{"text":"刷新","cls":"neu-btn-primary inline-flex items-center gap-1.5"}],"reload":[],"retry":[],"alertText":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","shellBanner":"供应商身份信息加载失败，部分入口暂时隐藏。刷新","bodyText":"蜀水云采 · 供应商门户 张 张丽 工作台 采购业务 项目机会 我的投标 成交履约 信息维护 证书与U盾 信息服务 消息中心 公告中心 异议投诉 供应商身份信息加载失败，部分入口暂时隐藏。 刷新 已完成项目 合作项目完结（归档）后将在此记录 数据加载失败 网络或服务异常，请稍后重试 刷新"}
+  读过的接口（次数）: {"/api/supplier-portal/completed-projects":1,"/api/supplier-portal/status":1,"/api/notifications/unread-count":1,"/api/auth/me":1}
+
+===== 汇总：36 项核对，通过 36 项，没通过 0 项 [] =====

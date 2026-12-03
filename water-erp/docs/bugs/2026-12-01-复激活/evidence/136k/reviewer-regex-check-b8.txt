@@ -1,0 +1,24 @@
+评审建议 / >\s*[^<]*重试/：命中 25 处，分布在 21 个文件
+    src/app/(main)/award-letters/page.tsx
+    src/app/(main)/bids/[id]/page.tsx
+    src/app/(main)/notifications/page.tsx
+    src/app/(main)/profile/company-links/page.tsx
+    src/app/login/page.tsx
+    src/app/register/page.tsx
+    src/app/rsvp/page.tsx
+    src/components/auth/password-reset-request-dialog.tsx
+    src/components/ca-bid-reupload-card.tsx
+    src/components/ca-binding-wizard.tsx
+    src/components/ca-login-card.tsx
+    src/components/contracts/proof-upload-dialog.tsx
+    src/components/own-archives-panel.tsx
+    src/components/prequal/prequal-application-dialog.tsx
+    src/components/shell/company-links-dialog.tsx
+    src/lib/api/upload.ts
+    src/lib/api.ts
+    src/lib/submit-readiness.ts
+    src/lib/upstream-failure.ts
+    src/utils/dual-v3-client.ts
+    src/utils/ukey-error-message.ts
+以「重试」开头的文字节点 / >\s*重试/：命中 2 处，分布在 2 个文件
+可访问名字 aria-label|title 的值里带「重试」：命中 0 处，分布在 0 个文件

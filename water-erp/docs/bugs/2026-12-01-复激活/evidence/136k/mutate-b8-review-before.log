@@ -1,0 +1,24 @@
+##### 2026-12-03 16:22:29｜HEAD 302d0937c｜review-mutants.json｜用例 src/lib/__tests__/submit-readiness.test.ts,src/components/__tests__/ca-bid-reupload-card.test.tsx,src/lib/__tests__/refresh-button-wording.test.ts,src/components/__tests__/project-not-found.test.tsx,src/lib/__tests__/supplier-status-resilience.test.ts
+改坏前： ℹ fail 0 ｜ℹ tests 81 ｜红项 0
+
+【R1 评审：证书页读取失败的空态里加一个叫「重试一下」的按钮（与汉字连写）】ℹ fail 0 ｜ℹ tests 81
+
+【R2 评审：大厅那一句不再取提交页的标题，另写一句同字的】ℹ fail 0 ｜ℹ tests 81
+
+【R3 评审：外壳提示条那一句加上样式类（无害改动，不该红）】ℹ fail 1 ｜ℹ tests 81
+     ✖ failing tests:
+     ✖ 「取不到供应商身份」这一句与外壳提示条用同一个词：同一个故障，两处都说「加载失败」 (1.635371ms)
+
+【R4 按钮文字写成「点击重试」（「重试」在后面、与汉字连写）】ℹ fail 1 ｜ℹ tests 81
+     ✖ failing tests:
+     ✖ 改过名的那 22 个按钮，文字都是「刷新」（按文件数，下限） (10.47073ms)
+
+【R5 图标按钮的可访问名字写成「重试加载」】ℹ fail 1 ｜ℹ tests 81
+     ✖ failing tests:
+     ✖ 改过名的那 22 个按钮，文字都是「刷新」（按文件数，下限） (12.261374ms)
+
+【R6 对照：错误块里加一个自闭合的按钮，后面紧跟着「请稍后重试」那行（不该红）】ℹ fail 0 ｜ℹ tests 81
+
+还原核对： 全部文件与改坏前逐字节一致
+⚠ 存活的变异体： ['R1 评审：证书页读取失败的空态里加一个叫「重试一下」的按钮（与汉字连写）', 'R2 评审：大厅那一句不再取提交页的标题，另写一句同字的', 'R6 对照：错误块里加一个自闭合的按钮，后面紧跟着「请稍后重试」那行（不该红）']
+exit=1
