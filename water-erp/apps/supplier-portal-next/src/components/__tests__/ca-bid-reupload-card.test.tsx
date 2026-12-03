@@ -46,6 +46,17 @@ const buttonAttrs = (html: string, label: string) => {
   return m[1];
 };
 
+/**
+ * 说明条里有几块：从说明条起往后数 <div>。
+ * 条本身、放标题的那一块——有正文时再加放正文的那一行。只数块、不认那一行的类名：
+ * 只认类名的断言，这一行换个类名照样渲染就空过了。
+ */
+const blocksInStrip = (html: string) => {
+  const from = html.indexOf('<div class="hall-act-alert"');
+  assert.ok(from >= 0, '有原因说明这一块');
+  return count(html.slice(from), '<div');
+};
+
 test('证书过期：「开标期补传」置灰；原因直接写在页面上，不藏在悬浮提示里；给出「前往重新绑定」；不出弹窗', () => {
   const html = renderToStaticMarkup(createElement(CaBidReuploadBlockedView, { block: REUPLOAD_CERT_EXPIRED_COPY, onGoUkey: () => {} }));
   const reupload = buttonAttrs(html, '开标期补传');
@@ -58,6 +69,7 @@ test('证书过期：「开标期补传」置灰；原因直接写在页面上�
   assert.ok(visible.includes(REUPLOAD_CERT_EXPIRED_COPY.body!), '正文是页面上的文字');
   assert.ok(!html.includes('role="dialog"'), '不出弹窗');
   assert.ok(!html.includes('type="file"') && !html.includes('type="password"'), '没有选文件、输 PIN 的地方');
+  assert.equal(blocksInStrip(html), 3, '有正文：说明条里三块——条、放标题的那一块、放正文和按钮的那一行');
   // 说明条不藏着：不用原生 hidden，也不对读屏软件隐藏
   const strip = html.match(/<div class="hall-act-alert"[^>]*>/);
   assert.ok(strip, '有原因说明这一块');
@@ -77,6 +89,7 @@ test('平台暂时收不了：「开标期补传」置灰；原因写在页面�
   const visible = html.replace(/\stitle="[^"]*"/g, '');
   assert.ok(visible.includes(REUPLOAD_PLATFORM_NOT_READY_COPY.title), '标题是页面上的文字');
   assert.ok(visible.includes(REUPLOAD_PLATFORM_NOT_READY_COPY.body!), '正文是页面上的文字');
+  assert.equal(blocksInStrip(html), 3, '有正文：说明条里三块——条、放标题的那一块、放正文的那一行');
   assert.ok(!html.includes('role="dialog"'), '不出弹窗');
   const strip = html.match(/<div class="hall-act-alert"[^>]*>/);
   assert.ok(strip, '有原因说明这一块');
@@ -89,6 +102,8 @@ test('补传要用的信息取不到（请刷新重试）：「开标期补传�
   assert.match(buttonAttrs(html, '开标期补传'), /\bdisabled/, '「开标期补传」置灰');
   assert.ok(html.includes(REUPLOAD_LOAD_FAILED_COPY.title), '标题是页面上的文字');
   assert.ok(!html.includes('hall-act-alert-row'), '没有正文、没有按钮，就不出这一行（空行会在说明条下面多留一截空白）');
+  // 上面那句只认那一行的类名：这一行照常渲染、类名换掉，它就空过了（评审第二轮用这个改法证实过）——所以再数一遍块
+  assert.equal(blocksInStrip(html), 2, '说明条里只有两块：条、放标题的那一块——没有多出放正文的那一行');
 });
 
 test('补传卡：证书过没过期走提交页同一个判定，时间取服务器时钟；要把原因说出来的情形只出「置灰＋原因」，不进入可补传的状态', () => {
@@ -106,19 +121,25 @@ test('补传卡：证书过没过期走提交页同一个判定，时间取服�
   // 哪种情形置灰，组件不另判一遍：文案模块说有提示就置灰（另判一遍容易漏掉新加的情形）
   assert.doesNotMatch(code, /readiness\.kind === ['"]/, '组件里不再按情形逐个判');
   assert.ok(code.includes("if (readiness.kind !== 'ready') return;"), '其余情形（没绑、取不到身份）照旧不出这个入口');
+  const judgeAt = code.indexOf('judgeSubmitReadiness(');
+  const loadAt = code.lastIndexOf('Promise.all([', judgeAt);
+  const takeReasonAt = code.indexOf('const reason = reuploadBlockFor(readiness);');
+  const letOthersGoAt = code.indexOf("if (readiness.kind !== 'ready') return;");
   // 先取提示、再放行其余情形。顺序反了的话，不能补传的情形在取提示之前就被放走，三种说明条全部消失——
   // 而上面两条断言只查「这两句都在」，照样成立（评审用这个改法证实过）
   // （找不到的那一句位置是 -1，直接比大小会空过——先确认两句都在）
-  const takeReasonAt = code.indexOf('const reason = reuploadBlockFor(readiness);');
-  const letOthersGoAt = code.indexOf("if (readiness.kind !== 'ready') return;");
   assert.ok(takeReasonAt >= 0 && letOthersGoAt >= 0, '取提示、放行其余情形，两句都在');
   assert.ok(takeReasonAt < letOthersGoAt, '先取提示，再放行其余情形');
+  // 从加载到取提示，中途只许有一个出口：组件已经卸载（alive 为假）。
+  // 判定之前或之后另加一句「某种情形就回去」，都等于把那种情形的说明条摘掉；而按字面找位置的那几句只认那一句的写法——
+  // 换成双引号在前面再写一句放行，位置照样是「取提示在前」（评审第二轮用这个改法证实过）。所以不看写法，数出口
+  const untilReason = code.slice(loadAt, takeReasonAt);
+  assert.equal(count(untilReason, 'return'), 1, '从加载到取提示，中途只有「组件已卸载」一个出口');
+  assert.ok(untilReason.includes('if (!alive) return;'), '那一个出口是「组件已卸载」');
   assert.equal(count(code, 'reuploadBlockFor('), 1, '原因取自文案模块，只在这一处');
   assert.equal(count(code, 'Date.now('), 0, '不读本机时间');
   assert.equal(count(code, 'notAfter'), 0, '不自己读失效时间');
   // 服务器时钟的同步要在加载段里、先于判定落定——只查「调用过」不够：挪到判定之后照样调用过，判过期就退回了本机时间
-  const judgeAt = code.indexOf('judgeSubmitReadiness(');
-  const loadAt = code.lastIndexOf('Promise.all([', judgeAt);
   assert.ok(loadAt >= 0 && loadAt < judgeAt, '判定在加载段之后');
   assert.match(code.slice(loadAt, judgeAt), /syncServerClock\(\),\s*\]\);/, '同步在加载段里，判定前已经落定');
   assert.equal(count(code, 'syncServerClock('), 1, '只同步这一次');
