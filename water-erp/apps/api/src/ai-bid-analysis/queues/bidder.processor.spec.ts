@@ -18,8 +18,7 @@ import { GenericItemScorerService } from '../services/generic-item-scorer.servic
 import { FraudDetectorService } from '../services/fraud-detector.service';
 import { ComparativeScoringService } from '../services/comparative-scoring.service';
 import { CompetitiveAnalysisService } from '../services/competitive-analysis.service';
-import { ReportGeneratorService } from '../services/report-generator.service';
-import { DocxGeneratorService } from '../services/docx-generator.service';
+import { AiReportWriterService } from '../services/ai-report-writer.service';
 import { RequirementMatcherService } from '../services/requirement-matcher.service';
 import { BidPriceScoreService } from '../services/bid-price-score.service';
 import { PriceFormulaService } from '../../bid/price-formula.service';
@@ -61,8 +60,7 @@ describe('BidderProcessor — recalculatePrices priceConflict 保护', () => {
         { provide: FraudDetectorService, useValue: {} },
         { provide: ComparativeScoringService, useValue: {} },
         { provide: CompetitiveAnalysisService, useValue: {} },
-        { provide: ReportGeneratorService, useValue: {} },
-        { provide: DocxGeneratorService, useValue: {} },
+        { provide: AiReportWriterService, useValue: { writeReport: jest.fn() } },
         { provide: RequirementMatcherService, useValue: { match: jest.fn() } },
         PriceFormulaService,
         BidPriceScoreService,
@@ -200,8 +198,7 @@ describe('BidderProcessor — matcher 集成 requirementResponses', () => {
         { provide: FraudDetectorService, useValue: {} },
         { provide: ComparativeScoringService, useValue: {} },
         { provide: CompetitiveAnalysisService, useValue: competitiveAnalysis },
-        { provide: ReportGeneratorService, useValue: {} },
-        { provide: DocxGeneratorService, useValue: {} },
+        { provide: AiReportWriterService, useValue: { writeReport: jest.fn() } },
         { provide: RequirementMatcherService, useValue: requirementMatcher },
         { provide: BidPriceScoreService, useValue: bidPriceScore },
       ],
@@ -507,8 +504,7 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
             analyze: jest.fn().mockResolvedValue({ strengths: [], weaknesses: [], keyObservations: [], overallComment: '' }),
           },
         },
-        { provide: ReportGeneratorService, useValue: {} },
-        { provide: DocxGeneratorService, useValue: {} },
+        { provide: AiReportWriterService, useValue: { writeReport: jest.fn() } },
         { provide: RequirementMatcherService, useValue: matcher },
         { provide: BidPriceScoreService, useValue: { loadContext: jest.fn(), scoreGroup: jest.fn(), recalculate: jest.fn() } },
       ],

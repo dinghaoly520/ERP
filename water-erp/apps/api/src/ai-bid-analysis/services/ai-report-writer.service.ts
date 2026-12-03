@@ -1,0 +1,106 @@
+// apps/api/src/ai-bid-analysis/services/ai-report-writer.service.ts
+// 写 AI 辅助分析报告：拼报告数据 → 出文档 → 存对象存储 → 文件登记 → 报告行。
+// 两个调用方共用（2026-12-03）：分析进程收尾（所有供应商的分析结束后自动跑）与 :3007 的「重新生成报告」
+// （收尾时报告出错后单独重做——只用各家已入库的分析结果，不调模型）。这一段不调模型。
+// 出错时往上抛：任务行怎么留痕由调用方决定（收尾写原因、置「部分完成」；接口回中文说明）。
+import { Injectable } from '@nestjs/common';
+import { AiBidAnalysisTask, AiBidderResult, AiBidReport, Prisma } from '@prisma/client';
+import { buildStandardFileName } from '@water-erp/shared';
+import * as crypto from 'crypto';
+import { PrismaService } from '../../prisma/prisma.service';
+import { ReportGeneratorService } from './report-generator.service';
+import { DocxGeneratorService } from './docx-generator.service';
+import { minioClient, MINIO_BUCKET, ensureBucket } from '../../upload/minio.client';
+import type { FraudIndicators } from '../types';
+
+export const AI_REPORT_DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+/** 报告文档在对象存储里的键：按任务号写死——同一个任务永远写到同一个键、同一行文件登记（原地覆盖） */
+export const aiReportObjectKey = (taskId: string): string => `reports/${taskId}/ai-bid-analysis-report.docx`;
+
+type TaskWithProject = AiBidAnalysisTask & { project: { name: string; projectCode: string | null } };
+type BidderWithSupplier = AiBidderResult & { bidSupplier: { supplierName: string } };
+
+@Injectable()
+export class AiReportWriterService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly reportGenerator: ReportGeneratorService,
+    private readonly docxGenerator: DocxGeneratorService,
+  ) {}
+
+  /**
+   * 用任务下已分析完成的供应商生成报告并入库，返回报告文档的文件登记编号。
+   * 串通检测结果取报告行里现有的（收尾时串通检测那一步先写了行；单独重新生成报告时沿用上一次的结果）。
+   */
+  async writeReport(taskId: string): Promise<{ fileAssetId: string }> {
+    const task = await this.prisma.aiBidAnalysisTask.findUnique({
+      where: { id: taskId },
+      include: { project: { select: { name: true, projectCode: true } } },
+    });
+    if (!task) throw new Error('分析任务不存在');
+    const bidders = await this.prisma.aiBidderResult.findMany({
+      where: { taskId, status: 'COMPLETED' },
+      include: { bidSupplier: { select: { supplierName: true } } },
+    });
+    const existingReport = await this.prisma.aiBidReport.findUnique({
+      where: { taskId },
+      select: { fraudIndicators: true },
+    });
+    const fraudIndicators = (existingReport?.fraudIndicators as FraudIndicators | null) ?? null;
+
+    const reportData = await this.reportGenerator.generate(
+      task as TaskWithProject,
+      bidders as BidderWithSupplier[],
+      fraudIndicators,
+    );
+    const docxBuffer = await this.docxGenerator.generate(reportData as AiBidReport);
+
+    await ensureBucket();
+    const docxKey = aiReportObjectKey(taskId);
+    await minioClient.putObject(MINIO_BUCKET, docxKey, docxBuffer, docxBuffer.length, {
+      'Content-Type': AI_REPORT_DOCX_MIME,
+    });
+    const sha256 = crypto.createHash('sha256').update(docxBuffer).digest('hex');
+    // 文件登记按「同一个键有则更新」。键按任务号写死，对象存储里也是原地覆盖——重新分析、单家重试之后
+    // 上一轮的登记还在，新建会撞键的唯一约束（2026-12-02 实录：重新分析后报告不再入库、任务照样显示「分析完成」，
+    // 登记上的大小和指纹还停在上一轮）。更新时名称、大小、指纹一并换成这一轮的。
+    const reportFile = {
+      originalName: buildStandardFileName({
+        code: task.project.projectCode,
+        name: task.project.name,
+        tag: task.project.name ? undefined : taskId,
+        docType: '投标文件分析报告',
+      }),
+      mimeType: AI_REPORT_DOCX_MIME,
+      size: docxBuffer.length,
+      sha256,
+      category: 'ai_bid_report', // 2026-09-18：专用类目（原 general 无删除保护，回流包/归档引用该报告）
+    };
+    const fileAsset = await this.prisma.fileAsset.upsert({
+      where: { key: docxKey },
+      create: { key: docxKey, ...reportFile },
+      update: reportFile,
+    });
+
+    // 报告行：有则补上报告内容与文档编号。串通检测结果只在新建行时写（以库里现有的为准，生成器带回的那份不用）；
+    // 没有检测结果时这一个键不写——不给 Json 列写空值
+    const { fraudIndicators: _echoed, ...reportContent } = reportData as Partial<AiBidReport>;
+    // 生成器只回报告内容那几列
+    const content = { ...reportContent, docxFileId: fileAsset.id } as unknown as Omit<
+      Prisma.AiBidReportUncheckedCreateInput,
+      'taskId'
+    >;
+    await this.prisma.aiBidReport.upsert({
+      where: { taskId },
+      create: {
+        taskId,
+        ...content,
+        ...(fraudIndicators ? { fraudIndicators: fraudIndicators as unknown as Prisma.InputJsonValue } : {}),
+      },
+      update: content,
+    });
+
+    return { fileAssetId: fileAsset.id };
+  }
+}

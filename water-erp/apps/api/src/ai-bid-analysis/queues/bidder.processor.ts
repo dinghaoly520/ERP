@@ -15,23 +15,19 @@ import { GenericItemScorerService } from '../services/generic-item-scorer.servic
 import { FraudDetectorService } from '../services/fraud-detector.service';
 import { ComparativeScoringService } from '../services/comparative-scoring.service';
 import { CompetitiveAnalysisService } from '../services/competitive-analysis.service';
-import { ReportGeneratorService } from '../services/report-generator.service';
-import { DocxGeneratorService } from '../services/docx-generator.service';
+import { AiReportWriterService } from '../services/ai-report-writer.service';
 import { RequirementMatcherService } from '../services/requirement-matcher.service';
 import { BidPriceScoreService } from '../services/bid-price-score.service';
 import type { PrecomputedPriceScore } from '../services/bid-price-score.service';
 import { buildScoringEvidence, NO_REQUIREMENT_EVIDENCE } from '../utils/scoring-evidence';
-import { minioClient, MINIO_BUCKET, ensureBucket } from '../../upload/minio.client';
 import { AiBidderStatus, Prisma } from '@prisma/client';
-import * as crypto from 'crypto';
 import { QUEUE_NAMES } from './queue.module';
 import { processFile } from '../utils/file-processor';
 import { UsageSnapshot, createUsageAccumulator, mergeStageUsage } from '../utils/usage-accumulator';
-import { failureReasonFor } from '../utils/failure-reason';
+import { failureReasonFor, reportFailureReasonFor } from '../utils/failure-reason';
 import { MAX_INPUT_TOKENS, estimateInputTokens } from '../utils/token-budget';
 import { neutralizeRecommendationText } from '../utils/neutralize';
 import { collectGateFailures, resolveQualification } from '../utils/qualification';
-import { buildStandardFileName } from '@water-erp/shared';
 
 interface BidderJobData {
   bidderResultId: string;
@@ -43,9 +39,6 @@ const KEY_INFO_USAGE_STAGE = 'keyInfoExtraction';
 const MATCH_USAGE_STAGE = 'requirementMatching';
 /** 标书正文超窗时的结论：确定的（不是某一步没跑完），所以不带阶段 */
 const BIDDER_TOO_LARGE_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
-/** 收尾生成报告出错、又看不出具体原因时写进任务行的那一句（这一步不调模型，不用「AI 分析未完成」） */
-const REPORT_FAILURE_FALLBACK = '系统出错，请重新分析；持续失败请联系系统维护人员';
-
 /**
  * 把各阶段的用量快照并到投标行既有的 llmUsage 上，返回可直接写入的 JSON 值。
  * 一次应答都没拿到的阶段不写（那一格的旧值不动）；各阶段都没有 → 返回 undefined（不写这一列）。
@@ -82,8 +75,7 @@ export class BidderProcessor extends WorkerHost {
     private fraudDetector: FraudDetectorService,
     private comparativeScoring: ComparativeScoringService,
     private competitiveAnalysis: CompetitiveAnalysisService,
-    private reportGenerator: ReportGeneratorService,
-    private docxGenerator: DocxGeneratorService,
+    private aiReportWriter: AiReportWriterService,
     private requirementMatcher: RequirementMatcherService,
     private bidPriceScore: BidPriceScoreService,
   ) {
@@ -523,84 +515,18 @@ export class BidderProcessor extends WorkerHost {
       }
     }
 
-    // B6: 综合报告 + DOCX 导出 — 所有 bidder 终态后生成
+    // B6: 综合报告 + DOCX 导出 — 所有 bidder 终态后生成。怎么写在 AiReportWriterService
+    //（:3007 的「重新生成报告」与这里共用同一个服务——2026-12-03）
     let reportFailureReason: string | null = null;
     if (completed.length >= 2) {
       try {
         this.logger.log(`Task ${taskId}: generating comprehensive report`);
-        // 取 task（含 project.name）和已完成的 bidder（含 supplierName）
-        const task = await this.prisma.aiBidAnalysisTask.findUnique({
-          where: { id: taskId },
-          include: { project: { select: { name: true, projectCode: true } } },
-        });
-        const bidders = await this.prisma.aiBidderResult.findMany({
-          where: { taskId, status: 'COMPLETED' },
-          include: { bidSupplier: { select: { supplierName: true } } },
-        });
-        // 读取已保存的 fraudIndicators
-        const existingReport = await this.prisma.aiBidReport.findUnique({
-          where: { taskId },
-          select: { fraudIndicators: true },
-        });
-        const fraudIndicators = (existingReport?.fraudIndicators as any) ?? null;
-
-        // 生成报告 JSON
-        const reportData = await this.reportGenerator.generate(
-          task as any,
-          bidders as any,
-          fraudIndicators,
-        );
-
-        // 生成 DOCX buffer
-        const docxBuffer = await this.docxGenerator.generate(reportData as any);
-
-        // 上传 DOCX 到 MinIO
-        await ensureBucket();
-        const docxKey = `reports/${taskId}/ai-bid-analysis-report.docx`;
-        await minioClient.putObject(MINIO_BUCKET, docxKey, docxBuffer, docxBuffer.length, {
-          'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        });
-        const sha256 = crypto.createHash('sha256').update(docxBuffer).digest('hex');
-        // 文件登记按「同一个键有则更新」。键按任务号写死，对象存储里也是原地覆盖——重新分析、单家重试之后
-        // 上一轮的登记还在，新建会撞键的唯一约束（2026-12-02 实录：重新分析后报告不再入库、任务照样显示「分析完成」，
-        // 登记上的大小和指纹还停在上一轮）。更新时名称、大小、指纹一并换成这一轮的。
-        const reportFile = {
-          originalName: buildStandardFileName({
-            code: task?.project.projectCode,
-            name: task?.project.name,
-            tag: task?.project.name ? undefined : taskId,
-            docType: '投标文件分析报告',
-          }),
-          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          size: docxBuffer.length,
-          sha256,
-          category: 'ai_bid_report', // 2026-09-18：专用类目（原 general 无删除保护，回流包/归档引用该报告）
-        };
-        const fileAsset = await this.prisma.fileAsset.upsert({
-          where: { key: docxKey },
-          create: { key: docxKey, ...reportFile },
-          update: reportFile,
-        });
-
-        // 合并 reportData + fraudIndicators + docxFileId → upsert AiBidReport
-        await this.prisma.aiBidReport.upsert({
-          where: { taskId },
-          create: {
-            taskId,
-            ...reportData,
-            fraudIndicators: fraudIndicators ?? undefined,
-            docxFileId: fileAsset.id,
-          } as any,
-          update: {
-            ...reportData,
-            docxFileId: fileAsset.id,
-          } as any,
-        });
-        this.logger.log(`Task ${taskId}: report + DOCX saved (fileId=${fileAsset.id})`);
+        const { fileAssetId } = await this.aiReportWriter.writeReport(taskId);
+        this.logger.log(`Task ${taskId}: report + DOCX saved (fileId=${fileAssetId})`);
       } catch (e) {
         // 报告没生成不能静默：原因写进任务行（评标管理进度卡带出），原始报错只进日志。
-        // 这一步不调模型，兜底文案换成贴切的说法（「AI 分析未完成」说的是另一回事——各家的分析结果都在）
-        reportFailureReason = failureReasonFor(e, '分析报告生成', REPORT_FAILURE_FALLBACK);
+        // 这一步不调模型，兜底文案是贴切的说法（「AI 分析未完成」说的是另一回事——各家的分析结果都在）
+        reportFailureReason = reportFailureReasonFor(e);
         this.logger.error(`Task ${taskId}: report generation failed: ${e instanceof Error ? e.stack : e}`);
       }
     }
