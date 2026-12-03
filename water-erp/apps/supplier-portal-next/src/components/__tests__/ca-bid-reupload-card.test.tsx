@@ -2,6 +2,7 @@
  * ca-bid-reupload-card 渲染测试（阶段2.5 T3）
  * loading→null（锚点未就绪不渲染）+ cgzxui 反模式守卫
  * 2026-12-02（136k 第三批）：证书过期时不再整张不出——按钮置灰、原因写在页面上、给「前往重新绑定」
+ * 2026-12-03（136k 第四批）：平台暂时收不了、补传要用的信息取不到时，同样置灰并写明原因；平台证书那次读取不再弹接口原话
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -9,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { readFileSync } from 'node:fs';
 import { CaBidReuploadCard, CaBidReuploadBlockedView } from '../ca-bid-reupload-card';
-import { REUPLOAD_CERT_EXPIRED_COPY } from '../../lib/submit-readiness';
+import { REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY } from '../../lib/submit-readiness';
 
 /** 去掉注释：块注释与整行的 // 注释——注释里留着一句旧代码不算数 */
 const stripComments = (src: string) => src
@@ -68,18 +69,43 @@ test('证书过期：「开标期补传」置灰；原因直接写在页面上�
   assert.doesNotMatch(code, /bg-white|border-gray|shadow-lg/, 'cgzxui 反模式守卫');
 });
 
-test('补传卡：证书过没过期走提交页同一个判定，时间取服务器时钟；过期时只出「置灰＋原因」，不进入可补传的状态', () => {
+test('平台暂时收不了：「开标期补传」置灰；原因写在页面上；没有去证书页的按钮（这件事用不着动证书）；不出弹窗', () => {
+  const html = renderToStaticMarkup(createElement(CaBidReuploadBlockedView, { block: REUPLOAD_PLATFORM_NOT_READY_COPY, onGoUkey: () => {} }));
+  const reupload = buttonAttrs(html, '开标期补传');
+  assert.match(reupload, /\bdisabled/, '「开标期补传」置灰');
+  assert.equal(count(html, '<button'), 1, '页面上只有这一个按钮——没有「前往重新绑定」');
+  const visible = html.replace(/\stitle="[^"]*"/g, '');
+  assert.ok(visible.includes(REUPLOAD_PLATFORM_NOT_READY_COPY.title), '标题是页面上的文字');
+  assert.ok(visible.includes(REUPLOAD_PLATFORM_NOT_READY_COPY.body!), '正文是页面上的文字');
+  assert.ok(!html.includes('role="dialog"'), '不出弹窗');
+  const strip = html.match(/<div class="hall-act-alert"[^>]*>/);
+  assert.ok(strip, '有原因说明这一块');
+  const describedBy = reupload.match(/aria-describedby="([^"]+)"/);
+  assert.ok(describedBy && strip[0].includes(` id="${describedBy[1]}"`), '按钮指向的就是说明条这一块');
+});
+
+test('补传要用的信息取不到（请刷新重试）：「开标期补传」置灰，只有一句标题；没有正文就不留空的那一行', () => {
+  const html = renderToStaticMarkup(createElement(CaBidReuploadBlockedView, { block: REUPLOAD_LOAD_FAILED_COPY, onGoUkey: () => {} }));
+  assert.match(buttonAttrs(html, '开标期补传'), /\bdisabled/, '「开标期补传」置灰');
+  assert.ok(html.includes(REUPLOAD_LOAD_FAILED_COPY.title), '标题是页面上的文字');
+  assert.ok(!html.includes('hall-act-alert-row'), '没有正文、没有按钮，就不出这一行（空行会在说明条下面多留一截空白）');
+});
+
+test('补传卡：证书过没过期走提交页同一个判定，时间取服务器时钟；要把原因说出来的情形只出「置灰＋原因」，不进入可补传的状态', () => {
   // 写法锁定的两条：组件的效果函数在用例里跑不起来（没有 jsdom），只能读源码——换行、改名会让它们红，行为并没有变。
   // 改了写法就同步改这里；要让它们不再锁写法，得先让这段判定能脱离组件执行。
   assert.ok(code.includes("judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() })"), '与提交页同一次判定，同样把服务器时间传进去（写法锁定）');
   assert.equal(count(code, 'judgeSubmitReadiness('), 1, '只有这一处判定');
-  // 「证书已过期」那一支：进置灰态就返回，不往下走
-  const branch = code.match(/if \(readiness\.kind === 'cert-expired'\) \{([\s\S]*?)\n\s*\}/);
-  assert.ok(branch, '有单独的一支');
+  // 要把原因说出来的情形（证书已过期、平台暂时收不了、信息取不到）由文案模块定：取到提示就进置灰态、到此为止，不往下走
+  const branch = code.match(/const block = reuploadBlockFor\(readiness\);\s*if \(block\) \{([\s\S]*?)\n\s*\}/);
+  assert.ok(branch, '判定之后先取提示，有提示才走置灰这一支');
+  assert.match(branch[1], /setBlock\(block\)/, '原因就是取到的那一条');
   assert.match(branch[1], /setStage\('blocked'\)/, '进入置灰态');
   assert.match(branch[1], /return;/, '到此为止');
   assert.doesNotMatch(branch[1], /setStage\('ready'\)/, '不进入可补传的状态');
-  assert.ok(code.includes("if (readiness.kind !== 'ready') return;"), '其余情形照旧不出这个入口');
+  // 哪种情形置灰，组件不另判一遍：文案模块说有提示就置灰（另判一遍容易漏掉新加的情形）
+  assert.doesNotMatch(code, /readiness\.kind === ['"]/, '组件里不再按情形逐个判');
+  assert.ok(code.includes("if (readiness.kind !== 'ready') return;"), '其余情形（没绑、取不到身份）照旧不出这个入口');
   assert.equal(count(code, 'reuploadBlockFor('), 1, '原因取自文案模块，只在这一处');
   assert.equal(count(code, 'Date.now('), 0, '不读本机时间');
   assert.equal(count(code, 'notAfter'), 0, '不自己读失效时间');
@@ -92,13 +118,17 @@ test('补传卡：证书过没过期走提交页同一个判定，时间取服�
   // 身份、平台加密证书这两样读不到，不让整段作废：证书过没过期排在它们前面（与提交页同一个顺序），
   // 过期了仍要出「置灰＋原因」——这是供应商自己能解决的事，先让他看到
   assert.equal(count(code, 'supplierApi.getStatus().catch('), 1, '身份读取失败不作废整段');
-  assert.equal(count(code, 'supplierApi.getAdminCert().catch('), 1, '平台加密证书读取失败不作废整段');
+  // 平台加密证书读不到，不弹接口原话（「管理方加密证书未初始化」）——原因由说明条说，与提交页同一个做法
+  assert.equal(count(code, 'supplierApi.getAdminCert({ silent: true }).catch('), 1, '平台加密证书读取失败不作废整段，也不弹接口原话');
+  assert.equal(count(code, 'getAdminCert('), 1, '只读这一次');
   assert.ok(
     code.includes("if (stage === 'blocked') return block ? <CaBidReuploadBlocked block={block} /> : null;"),
     '置灰态渲染的是「置灰＋原因」那一块，不是什么都不出（写法锁定）',
   );
   assert.equal(count(code, '/profile/ukey'), 1, '去证书页的跳转只有一处');
-  assert.ok(!code.includes('绑定的证书已过期'), '原因那句话不写死在组件里');
+  for (const sentence of ['绑定的证书已过期', '平台暂时无法', '请刷新重试']) {
+    assert.ok(!code.includes(sentence), `原因那句话（${sentence}）不写死在组件里`);
+  }
 });
 
 test('开标大厅：操作行允许换行，原因说明占满一行、排在按钮行之后；补传入口的挂载点没动', () => {

@@ -4,7 +4,7 @@
  * 平台已全面开放加密投递，提交页只看一件事：有没有绑定 CA 证书。不能投的情形各配各的话，
  * 回答看页面的供应商想问的两个问题——为什么不能投、接下来做什么。
  * 判定是纯函数（`judgeSubmitReadiness`），页面只负责取接口、把结果转成提示（`submitBlockFor`）。
- * 开标大厅的「开标期补传」入口用的是同一个判定——证书过期时按钮置灰、说出同一个原因（`reuploadBlockFor`）。
+ * 开标大厅的「开标期补传」入口用的是同一个判定——证书过期、平台暂时收不了、信息取不到时按钮置灰、说出同一个原因（`reuploadBlockFor`）。
  */
 import dayjs from 'dayjs';
 import { getActiveCaBinding, getSigningCertFingerprint, isSigningCertExpired } from './ca-binding';
@@ -50,6 +50,14 @@ export const UKEY_PAGE_NAME = '证书与U盾';
 const CERT_EXPIRED_WHY = '标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期';
 const CERT_EXPIRED_FIX = `请换发新证书，再到「${UKEY_PAGE_NAME}」页重新绑定`;
 
+/**
+ * 「平台暂时无法接收」这句话（2026-12-03 优化）。同样两处共用——只把「标书」换成「补传的标书」、「投递」换成「补传」。
+ * 正文回答三件事：是不是供应商自己的证书出了问题（不是——同一页其它提示都在说证书，先替他排除）、现在找谁、平台恢复以后怎样。
+ */
+const PLATFORM_NOT_READY_WHY = '不是贵司证书的问题';
+const PLATFORM_NOT_READY_FIX = '请及时联系平台管理员';
+const platformNotReadyBody = (verb: string) => `${PLATFORM_NOT_READY_WHY}。${PLATFORM_NOT_READY_FIX}，平台恢复后即可${verb}。`;
+
 export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
   'need-bind': {
     title: '尚未绑定 CA 证书，暂时无法提交标书',
@@ -66,8 +74,8 @@ export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
     title: '供应商身份信息获取失败，请刷新重试',
   },
   'platform-not-ready': {
-    title: '平台暂时无法接收加密标书',
-    body: '请联系平台管理员，无需重复尝试。',
+    title: '平台暂时无法接收标书',
+    body: platformNotReadyBody('投递'),
   },
   'load-failed': {
     title: '无法获取投递所需的信息，请刷新重试',
@@ -120,13 +128,31 @@ export const REUPLOAD_CERT_EXPIRED_COPY: SubmitBlock = {
   goToUkey: '前往重新绑定',
 };
 
+/** 平台暂时收不了标书：证书有效而平台没有在用的加密证书——与提交页同一句，这里没有证书的事可做，所以没有去证书页的按钮 */
+export const REUPLOAD_PLATFORM_NOT_READY_COPY: SubmitBlock = {
+  title: '平台暂时无法接收补传的标书',
+  body: platformNotReadyBody('补传'),
+};
+
+/** 补传要用的信息取不到（断网、服务异常）：与提交页同一句，只把「投递」换成「补传」 */
+export const REUPLOAD_LOAD_FAILED_COPY: SubmitBlock = {
+  title: SUBMIT_BLOCK_COPY['load-failed'].title.replace('投递', '补传'),
+};
+
 /**
- * 开标大厅的补传入口：不能投的几种情形里，只有「证书已过期」要把原因说出来——按钮置灰、原因常驻
- * （2026-12-02 用户裁定；此前整张不出，供应商看不到补传入口、也不知道为什么）。
- * 其余情形照旧不出这个入口。就绪时没有提示。
+ * 开标大厅的补传入口里，要把原因说出来的情形——按钮置灰、原因常驻，与提交页说同一句：
+ * - 证书已过期（2026-12-02 用户裁定；此前整张不出，供应商看不到补传入口、也不知道为什么）；
+ * - 平台暂时收不了、补传要用的信息取不到（2026-12-03 用户裁定；此前不出入口，只弹一条接口原话）。
+ * 其余情形（没绑、取不到身份）照旧不出这个入口。就绪时没有提示。
  */
+const REUPLOAD_BLOCK_COPY: Partial<Record<SubmitBlockKind, SubmitBlock>> = {
+  'cert-expired': REUPLOAD_CERT_EXPIRED_COPY,
+  'platform-not-ready': REUPLOAD_PLATFORM_NOT_READY_COPY,
+  'load-failed': REUPLOAD_LOAD_FAILED_COPY,
+};
+
 export function reuploadBlockFor(readiness: SubmitReadiness): SubmitBlock | null {
-  return readiness.kind === 'cert-expired' ? REUPLOAD_CERT_EXPIRED_COPY : null;
+  return readiness.kind === 'ready' ? null : (REUPLOAD_BLOCK_COPY[readiness.kind] ?? null);
 }
 
 /**
