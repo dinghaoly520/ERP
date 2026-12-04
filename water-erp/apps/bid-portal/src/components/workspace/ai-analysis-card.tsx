@@ -343,6 +343,34 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
         )}
       </div>
 
+      {/* 识别说明：仅在存在需要对照原件核对的页时显示，无标记时不占位 */}
+      {progress.ocrAttention && progress.ocrAttention.documents.length > 0 && (
+        <div className="mt-3 pt-3">
+          <hr className="wb-section-rule mb-2.5" />
+          <div className="rounded-xl bg-[oklch(0.78_0.12_83_/_0.12)] px-3 py-2.5 text-[12px] leading-relaxed">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-[oklch(0.46_0.11_65)]">
+              <AlertTriangle size={13} className="shrink-0" />
+              <span>识别说明</span>
+              <span className="font-normal text-[color:var(--muted-foreground)]">
+                以下页面可能识别不完整，{progress.ocrAttention.guide}
+              </span>
+            </div>
+            <ul className="mt-1.5 space-y-1 text-[11.5px] text-[color:var(--foreground)]">
+              {progress.ocrAttention.documents.map((doc, idx) => (
+                <li key={`${doc.supplierId ?? 'tender'}-${doc.label}-${idx}`}>
+                  <span className="font-semibold">
+                    {doc.supplierName ? `${doc.supplierName} · ${doc.label}` : doc.label}：
+                  </span>
+                  <span className="text-[color:var(--muted-foreground)]">
+                    {doc.pages.map((p) => `第 ${p.page} 页（${p.note}）`).join('；')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {/* 重新分析二次确认 */}
       {rerunConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">

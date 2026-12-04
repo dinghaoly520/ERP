@@ -308,6 +308,18 @@ export interface AiBidderProgressRow {
   updatedAt: string;
 }
 
+export interface OcrAttentionDoc {
+  label: string;
+  supplierId?: string;
+  supplierName?: string;
+  pages: Array<{ page: number; note: string }>;
+}
+
+export interface OcrAttentionSummary {
+  guide: string;
+  documents: OcrAttentionDoc[];
+}
+
 export interface AiAnalysisProgress {
   exists: boolean;
   taskStatus: string | null;
@@ -331,6 +343,8 @@ export interface AiAnalysisProgress {
     reportFailed?: boolean;
     reportFailureReason?: string | null;
   };
+  /** 难页识别第三层（2026-12-04）：需要对照原件核对的页；无标记时为 null，不占位 */
+  ocrAttention?: OcrAttentionSummary | null;
 }
 
 export function getAiAnalysisProgress(projectId: string) {
