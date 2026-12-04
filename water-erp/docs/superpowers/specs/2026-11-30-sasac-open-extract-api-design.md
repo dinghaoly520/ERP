@@ -100,7 +100,7 @@ model SasacOpenAccessLog {
 | 路径 | 出 |
 |---|---|
 | `/extract?companyId=` | 最新版本 `{ version, publishedAt, projects, suppliers, orgTree }`；从未发布 → 404 `SASAC_NOT_PUBLISHED` |
-| `/versions?companyId=` | `{ versions: [{ version, publishedAt, counts: { projects, suppliers, orgTree } }] }`，新→旧 |
+| `/versions?companyId=` | `{ versions: [{ version, publishedAt, counts: { projects, suppliers, orgTree } }] }`，新→旧；水利厅接口的 `counts` 键为 `{ shuiliProjects, shuiliProcess, shuiliSuppliers }`（落列映射 基础信息→projectCount、过程信息→orgTreeCount、采购供应商→supplierCount，对外不露国资委键名；管理端 `latest`/`publish/versions` 同口径，2026-12-04） |
 | `/versions/:version?companyId=` | 同 `/extract`；无此版本 → 404 `SASAC_VERSION_NOT_FOUND` |
 
 `companyId` 省略 = 全部公司范围。

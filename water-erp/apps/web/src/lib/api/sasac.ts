@@ -1,5 +1,5 @@
 import { api } from "../api";
-import type { SasacIncompleteSummaryItem, SasacProfile, SasacTableKey } from "../sasac-publish";
+import type { SasacIncompleteSummaryItem, SasacProfile } from "../sasac-publish";
 
 // ── 国资监管「发送监管平台」（2026-11-30）：发布快照 / 对外接口凭证 / 提取记录 ──
 
@@ -50,7 +50,8 @@ export interface SasacLatest {
   incompleteCount: number;
   trigger: SasacPublishTrigger;
   triggerDetail: string | null;
-  counts: Record<SasacTableKey, number>;
+  /** 各表行数：键按口径给表名（国资委 projects 等；水利厅 shuiliProjects 等） */
+  counts: Record<string, number>;
 }
 
 export type SasacVersionRecord = SasacLatest;

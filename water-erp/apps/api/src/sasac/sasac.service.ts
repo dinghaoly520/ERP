@@ -14,7 +14,7 @@ import {
   type IncompleteSummaryItem, type SasacRow, type SasacTable,
 } from './sasac-completeness.util';
 import {
-  PROFILES, SHUILI_TABLES, isSasacProfile, toExportValue, type ProfileField, type ProfileTable, type SasacProfile, type ShuiliTable,
+  PROFILES, SHUILI_TABLES, toExportValue, type ProfileTable, type SasacProfile, type ShuiliTable,
 } from './sasac-profiles';
 import {
   checkProfileTable, countProfileAffectedRows, sanitizeProfileRow, summarizeProfileIncomplete,
@@ -328,7 +328,7 @@ export class SasacService {
       orderBy: { version: 'desc' },
       select: SNAPSHOT_META_SELECT,
     });
-    return row ? this.toMeta(row) : null;
+    return row ? this.toMeta(row, profile) : null;
   }
 
   /** 版本列表（只读统计列）；对外接口按 profile 取（国资委 / 水利厅各自独立版本序列） */
@@ -338,7 +338,7 @@ export class SasacService {
       orderBy: { version: 'desc' },
       select: SNAPSHOT_META_SELECT,
     });
-    return { versions: rows.map((r) => ({ version: r.version, publishedAt: toBeijingIso(r.publishedAt), counts: this.countsOf(r) })) };
+    return { versions: rows.map((r) => ({ version: r.version, publishedAt: toBeijingIso(r.publishedAt), counts: this.countsOf(r, profile) })) };
   }
 
   /** 对外读取：缺省最新版本；不存在 → null（404 由控制器判定）。
@@ -368,7 +368,7 @@ export class SasacService {
     };
   }
 
-  private toMeta(row: SnapshotMeta) {
+  private toMeta(row: SnapshotMeta, profile: SasacProfile) {
     return {
       version: row.version,
       publishedAt: toBeijingIso(row.publishedAt),
@@ -376,7 +376,7 @@ export class SasacService {
       incompleteCount: row.incompleteCount,
       trigger: row.trigger as SasacPublishTrigger,
       triggerDetail: row.triggerDetail,
-      counts: this.countsOf(row),
+      counts: this.countsOf(row, profile),
     };
   }
 
@@ -388,12 +388,16 @@ export class SasacService {
       orderBy: { version: 'desc' },
       take: Math.min(Math.max(Math.trunc(limit) || 10, 1), 50),
     });
-    return rows.map((r) => this.toMeta(r));
+    return rows.map((r) => this.toMeta(r, profile));
   }
 
-  /** 行数统计取发布时落列的计数列（projectCount 等），不再解 JSON 数组 */
-  private countsOf(row: Pick<SnapshotMeta, 'projectCount' | 'supplierCount' | 'orgTreeCount'>): Record<SasacTable, number> {
-    return { projects: row.projectCount, suppliers: row.supplierCount, orgTree: row.orgTreeCount };
+  /** 行数统计取发布时落列的计数列（projectCount 等），不再解 JSON 数组。
+   *  计数列是国资委三表的列名；水利厅发布时的落列映射为 基础信息→projectCount、过程信息→orgTreeCount、
+   *  采购供应商→supplierCount（publishShuili），对外按口径换回各自的表名——水利厅接口不出现 orgTree 这类国资委键名 */
+  private countsOf(row: Pick<SnapshotMeta, 'projectCount' | 'supplierCount' | 'orgTreeCount'>, profile: SasacProfile): Record<string, number> {
+    return profile === 'SHUILI'
+      ? { shuiliProjects: row.projectCount, shuiliProcess: row.orgTreeCount, shuiliSuppliers: row.supplierCount }
+      : { projects: row.projectCount, suppliers: row.supplierCount, orgTree: row.orgTreeCount };
   }
 
   // ── 补录值 ──
