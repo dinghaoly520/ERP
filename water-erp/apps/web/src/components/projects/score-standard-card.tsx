@@ -30,6 +30,9 @@ type Props = {
   /** U1（2026-11-23）：查看模式——步骤完成后的只读回看。短路「进入即绑定」ensure（查看动作
    *  不得建 BP）；无 BP 时显示无可查看提示；子块（办法/公式/编辑器）全部只读。 */
   viewOnly?: boolean;
+  /** 隐藏「关联条款」入口（2026-12-04 用户裁定）：条款映射归评标前准备——编写域挂载
+   *  （03 完成向导）传 true；项目管理评分面板（评标前准备阵地）不传 */
+  hideClauseLinks?: boolean;
   onChanged: () => void;
 };
 
@@ -39,7 +42,7 @@ type Props = {
  * （原空态长文+「创建开评标项目并开始配置」二跳已撤，用户裁定 03 本阶段直接绑定即配；
  * 04 公告发布/邀请 syncBidProject 关联同一 BP 不双建，保留为未开面板者的兜底路径）。
  */
-export function ScoreStandardCard({ project, round, bidProject, detail, priceItemCount, extractSource, tenderCandidates, viewOnly, onChanged }: Props) {
+export function ScoreStandardCard({ project, round, bidProject, detail, priceItemCount, extractSource, tenderCandidates, viewOnly, hideClauseLinks, onChanged }: Props) {
   const [linkError, setLinkError] = useState<string | null>(null);
   /** 防同轮重复触发（StrictMode 双挂载）；换轮=面板经 null 态重挂载，新实例 ref 清零 */
   const attemptedRoundRef = useRef<number | null>(null);
@@ -142,6 +145,7 @@ export function ScoreStandardCard({ project, round, bidProject, detail, priceIte
                 extractSource={extractSource}
                 tenderCandidates={tenderCandidates}
                 viewOnly={viewOnly}
+                hideClauseLinks={hideClauseLinks}
               />
             )}
           </div>

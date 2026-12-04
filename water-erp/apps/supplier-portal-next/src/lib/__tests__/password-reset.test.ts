@@ -45,7 +45,19 @@ test("password reset request requires all identity contact fields", () => {
       newPassword: "short",
       confirmPassword: "short",
     }),
-    "新密码须至少 8 位且包含字母与数字",
+    // 2026-12-04 口令策略升级：≥8 位且大写/小写/数字/特殊字符 ≥3 类（shared 单源）
+    "新密码须至少 8 位，且包含大写字母、小写字母、数字、特殊字符中的至少 3 种",
+  );
+  assert.equal(
+    validatePasswordResetRequest({
+      username: "supplier",
+      applicantName: "张三",
+      applicantContact: "13800138000",
+      verificationCode: "123456",
+      newPassword: "passw0rd123", // 旧口径可过的字母+数字两类 → 新策略拒
+      confirmPassword: "passw0rd123",
+    }),
+    "新密码须至少 8 位，且包含大写字母、小写字母、数字、特殊字符中的至少 3 种",
   );
   assert.equal(
     validatePasswordResetRequest({

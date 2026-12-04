@@ -12,6 +12,14 @@ import type { AuthUser, DepartmentItem, ProfileChangePayload } from '@/lib/api/a
 import { api } from '@/lib/api';
 import { NeuSelect } from '@/components/workbench';
 import { userFacingMessage } from '@water-erp/client';
+import {
+  isPasswordAcceptable,
+  passwordLevel,
+  PASSWORD_LEVEL_LABEL,
+  PASSWORD_LEVEL_ORDER,
+  PASSWORD_POLICY_MESSAGE,
+  type PasswordLevel,
+} from '@water-erp/shared';
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -27,18 +35,13 @@ function daysAgo(iso: string): number {
   catch { return 0; }
 }
 
-function getPasswordStrength(pwd: string): { score: number; label: string; color: string } {
-  if (!pwd) return { score: 0, label: '未输入', color: 'var(--muted-foreground)' };
-  let score = 0;
-  if (pwd.length >= 8) score++;
-  if (/[A-Z]/.test(pwd)) score++;
-  if (/[a-z]/.test(pwd)) score++;
-  if (/[0-9]/.test(pwd)) score++;
-  if (/[^A-Za-z0-9]/.test(pwd)) score++;
-  if (score <= 2) return { score, label: '弱', color: 'var(--danger)' };
-  if (score <= 3) return { score, label: '中等', color: '#d4a017' };
-  return { score, label: '强', color: 'var(--success)' };
-}
+// 口令强度档配色与判定（2026-12-04 口令策略升级：≥8 位且大写/小写/数字/特殊字符 ≥3 类，
+// 「中」及以上可用——档位函数在 @water-erp/shared 单源，与后端 DTO 闸同口径）
+const PWD_LEVEL_COLOR: Record<PasswordLevel, string> = {
+  weak: 'var(--danger)',
+  medium: '#d4a017',
+  strong: 'var(--success)',
+};
 
 const STRENGTH_CHECKS = [
   { key: 'length', label: '至少8位', test: (p: string) => p.length >= 8 },
@@ -142,7 +145,7 @@ export function TabBasicInfo({ user, departments }: TabBasicInfoProps) {
     e.preventDefault(); setPwdError(null); setPwdSuccess(null);
     if (!currentPassword) { setPwdError('请输入当前密码'); return; }
     if (!newPassword) { setPwdError('请输入新密码'); return; }
-    if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) { setPwdError('新密码至少 8 位，且须同时包含字母与数字'); return; }
+    if (!isPasswordAcceptable(newPassword)) { setPwdError(`新${PASSWORD_POLICY_MESSAGE}`); return; }
     if (newPassword !== confirmPassword) { setPwdError('两次输入的新密码不一致'); return; }
     setPwdSubmitting(true);
     try {
@@ -153,7 +156,7 @@ export function TabBasicInfo({ user, departments }: TabBasicInfoProps) {
     finally { setPwdSubmitting(false); }
   };
 
-  const pwdStrength = useMemo(() => getPasswordStrength(newPassword), [newPassword]);
+  const pwdStrength = useMemo(() => passwordLevel(newPassword), [newPassword]);
 
   // 资料字段定义
   const profileFields = [
@@ -271,7 +274,7 @@ export function TabBasicInfo({ user, departments }: TabBasicInfoProps) {
         <form id="pwd-form" onSubmit={handlePasswordSubmit} noValidate className="mt-1 flex flex-col">
           {[
             { label: '当前密码', val: currentPassword, set: setCurrentPassword, show: showCurrent, toggle: setShowCurrent, placeholder: '请输入当前密码', auto: 'current-password' as const },
-            { label: '新密码', val: newPassword, set: setNewPassword, show: showNew, toggle: setShowNew, placeholder: '至少 8 位，含字母与数字', auto: 'new-password' as const },
+            { label: '新密码', val: newPassword, set: setNewPassword, show: showNew, toggle: setShowNew, placeholder: '至少 8 位，含大写、小写、数字、特殊字符中的 3 种', auto: 'new-password' as const },
             { label: '确认密码', val: confirmPassword, set: setConfirmPassword, show: showConfirm, toggle: setShowConfirm, placeholder: '再次输入新密码', auto: 'new-password' as const },
           ].map((f, idx) => (
             <div key={f.label}>
@@ -296,16 +299,19 @@ export function TabBasicInfo({ user, departments }: TabBasicInfoProps) {
           <div className="mt-2 rounded-lg p-3" style={{ backgroundColor: 'oklch(0.55 0.03 258 / 0.04)' }}>
             <div className="mb-2 flex items-center justify-between">
               <span className="text-[11px] font-semibold text-[var(--foreground)]">强度</span>
-              <span className="text-[11px] font-bold" style={{ color: pwdStrength.color }}>{pwdStrength.label}</span>
+              <span className="text-[11px] font-bold" style={{ color: PWD_LEVEL_COLOR[pwdStrength] }}>{PASSWORD_LEVEL_LABEL[pwdStrength]}</span>
             </div>
             <div className="mb-2 flex gap-1">
-              {[0,1,2,3,4].map(i => <div key={i} className="h-1 flex-1 rounded-full transition-colors duration-200" style={{ backgroundColor: i < pwdStrength.score ? pwdStrength.color : 'oklch(0.55 0.01 258 / 0.08)' }} />)}
+              {PASSWORD_LEVEL_ORDER.map((lv, i) => <div key={lv} className="h-1 flex-1 rounded-full transition-colors duration-200" style={{ backgroundColor: i <= PASSWORD_LEVEL_ORDER.indexOf(pwdStrength) ? PWD_LEVEL_COLOR[pwdStrength] : 'oklch(0.55 0.01 258 / 0.08)' }} />)}
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-0.5">
               {STRENGTH_CHECKS.map(c => {
                 const passed = c.test(newPassword);
                 return <span key={c.key} className="inline-flex items-center gap-1 text-[10px]" style={{ color: passed ? 'var(--success)' : 'var(--muted-foreground)' }}>{passed ? <Check size={9} strokeWidth={2.5} /> : <X size={9} strokeWidth={2} />}{c.label}</span>;
               })}
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold" style={{ color: isPasswordAcceptable(newPassword) ? 'var(--success)' : 'var(--danger)' }}>
+                {isPasswordAcceptable(newPassword) ? <Check size={9} strokeWidth={2.5} /> : <X size={9} strokeWidth={2} />}须达「中」及以上
+              </span>
             </div>
           </div>
         )}

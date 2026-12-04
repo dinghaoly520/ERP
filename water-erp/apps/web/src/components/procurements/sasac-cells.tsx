@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
-import { NeuSelect } from "@/components/workbench";
 
 /** 国资监管提取表格的可编辑单元格（国资委 / 水利厅两套表格共用，2026-12-01 抽出） */
 export type FieldType = "text" | "number" | "date";
@@ -11,8 +10,8 @@ export type FieldType = "text" | "number" | "date";
 /** 通用下拉单元格（支持搜索）：点击展开面板，首行搜索框实时过滤选项；
  *  选项少（≤8）时不显示搜索框。空值红底待补录；当前值不在选项中附加保留。 */
 export function SelectCell({
-  value, options, onChange,
-}: { value: string; options: string[]; onChange: (v: string) => void }) {
+  value, options, onChange, valueTone,
+}: { value: string; options: string[]; onChange: (v: string) => void; valueTone?: (v: string) => string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -68,12 +67,17 @@ export function SelectCell({
             const r = anchorRef.current?.getBoundingClientRect();
             if (r) {
               const flip = r.bottom + POP_H + 8 > window.innerHeight && r.top > POP_H + 16;
-              setRect({ top: flip ? r.top - POP_H - 8 : r.bottom + 8, left: r.left, width: Math.max(r.width, 200) });
+              // 面板宽度按最长选项估宽收缩（2026-12-04 用户裁定）：CJK 11px 字号估 12px/字 +
+              // 内边距与对勾；带搜索（选项>8）再放宽 64 给搜索框；下限 96、上限 max(触发格宽, 240)
+              const longest = Math.max(...options.map((o) => o.length), value.length);
+              const est = longest * 12 + 44 + (showSearch ? 64 : 0);
+              const width = Math.max(96, Math.min(est, Math.max(r.width, 240)));
+              setRect({ top: flip ? r.top - POP_H - 8 : r.bottom + 8, left: r.left, width });
             }
           }
           setOpen((o) => !o);
         }}
-        className={`flex w-full items-center justify-center gap-1 truncate text-[11px] font-medium outline-none ${empty ? "font-bold text-[color:var(--danger)]" : "text-[color:var(--foreground)]"}`}
+        className={`flex w-full items-center justify-between gap-1 text-left text-[11px] font-medium outline-none ${empty ? "font-bold text-[color:var(--danger)]" : valueTone?.(value) || "text-[color:var(--foreground)]"}`}
         aria-label="选择指标值"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -103,19 +107,19 @@ export function SelectCell({
             </div>
           )}
           {value ? (
-            <button type="button" role="option" aria-selected onClick={() => pick(value)} className="mb-0.5 flex w-full items-center justify-between rounded-[10px] px-2.5 py-[7px] text-center text-[11px] font-bold text-[var(--accent)]" style={{ background: "oklch(1 0 0)", boxShadow: "inset 0 1px 0 oklch(1 0 0 / 0.95), 2px 2px 6px oklch(0.55 0.03 258 / 0.16), -1px -1px 2px oklch(1 0 0 / 0.9)" }}>
+            <button type="button" role="option" aria-selected onClick={() => pick(value)} className="mb-0.5 flex w-full items-center justify-between rounded-[10px] px-2.5 py-[7px] text-left text-[11px] font-bold text-[var(--accent)]" style={{ background: "oklch(1 0 0)", boxShadow: "inset 0 1px 0 oklch(1 0 0 / 0.95), 2px 2px 6px oklch(0.55 0.03 258 / 0.16), -1px -1px 2px oklch(1 0 0 / 0.9)" }}>
               <span className="truncate">{value}</span>
               <Check size={11} strokeWidth={2.4} className="shrink-0" />
             </button>
           ) : (
-            <div className="px-2 py-1 text-center text-[10px] font-bold text-[color:var(--danger)]">待补录</div>
+            <div className="px-2 py-1 text-left text-[10px] font-bold text-[color:var(--danger)]">待补录</div>
           )}
           {filtered.filter((o) => o !== value).map((o) => (
-            <button key={o} type="button" role="option" aria-selected={false} onClick={() => pick(o)} className="w-full truncate rounded-[8px] px-2 py-1.5 text-center text-[11px] text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]">
+            <button key={o} type="button" role="option" aria-selected={false} onClick={() => pick(o)} className="w-full truncate rounded-[8px] px-2 py-1.5 text-left text-[11px] text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]">
               {o}
             </button>
           ))}
-          {filtered.length === 0 && <div className="px-2 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]">无匹配项</div>}
+          {filtered.length === 0 && <div className="px-2 py-2 text-left text-[10px] text-[color:var(--muted-foreground)]">无匹配项</div>}
         </div>,
         document.body,
       )}
@@ -123,24 +127,18 @@ export function SelectCell({
   );
 }
 
-/** 是/否 下拉单元格：空值红底待补录；选「是」绿调、「否」琥珀调轻提示 */
+/** 是/否 下拉单元格（2026-12-04 改版）：与 SelectCell 同一浮动面板（注册页公司下拉同款设计，
+ *  取代原生 select）；保留语义色——「是」绿调、「否」琥珀调，空值红底待补录。 */
 export function YesNoCell({
   value, onChange,
 }: { value: string; onChange: (v: string) => void }) {
-  const empty = value !== "是" && value !== "否";
   return (
-    <div className={`relative flex items-center justify-center rounded-[7px] px-1 py-1 transition-colors ${empty ? "bg-[color-mix(in_oklch,var(--danger)_9%,transparent)]" : "hover:bg-[color-mix(in_oklch,var(--accent)_5%,transparent)]"}`}>
-      <NeuSelect
-        value={empty ? "" : value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`w-full min-w-0 bg-transparent text-center text-[11px] font-medium outline-none ${empty ? "text-[color:var(--danger)]" : value === "是" ? "text-[var(--success)]" : "text-[color:var(--warning)]"}`}
-        aria-label="选择 是/否"
-      >
-        <option value="" disabled className="font-bold">待补录</option>
-        <option value="是">是</option>
-        <option value="否">否</option>
-      </NeuSelect>
-    </div>
+    <SelectCell
+      value={value}
+      options={["是", "否"]}
+      onChange={onChange}
+      valueTone={(v) => (v === "是" ? "text-[var(--success)] font-semibold" : v === "否" ? "text-[var(--warning)] font-semibold" : "")}
+    />
   );
 }
 

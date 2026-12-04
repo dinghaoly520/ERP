@@ -23,7 +23,7 @@ import { replaceObjectUrlPreview, revokeObjectUrlPreview } from "@/lib/object-ur
 import { RegisterAgreement } from "@/components/register-agreement";
 import { BusinessTagField } from "@/components/registration/business-tag-field";
 import { RegSearchSelect, UnitSearchSelect } from "@/components/registration/unit-search-select";
-import { SUPPLIER_WITHDRAW_LIMIT } from "@water-erp/shared";
+import { SUPPLIER_WITHDRAW_LIMIT, isPasswordAcceptable, PASSWORD_POLICY_MESSAGE } from "@water-erp/shared";
 import { PasswordField } from "@/components/registration/password-field";
 import { RegistrationField, RegistrationSection, RegistrationShell, type RegistrationStep } from "@/components/registration/registration-shell";
 import { SpSwitch } from "@/components/ui";
@@ -670,7 +670,8 @@ export default function RegisterPage() {
     const e: Record<string, string> = {};
     if (targetStep === 0) {
       if (!account.password) e.password = "请输入密码";
-      else if (account.password.length < 8 || !/(?=.*[A-Za-z])(?=.*\d)/.test(account.password)) e.password = "密码须≥8位且同时包含字母和数字";
+      // 2026-12-04 口令策略升级：≥8 位且大写/小写/数字/特殊字符 ≥3 类（中及以上；shared 单源与后端同口径）
+      else if (!isPasswordAcceptable(account.password)) e.password = PASSWORD_POLICY_MESSAGE;
       if (account.confirmPassword !== account.password) e.confirmPassword = "两次输入的密码不一致";
       if (!registrationPhone.trim()) e.registrationPhone = "请输入注册手机号";
       else if (!/^1[3-9]\d{9}$/.test(registrationPhone.trim())) e.registrationPhone = "注册手机号格式不正确";
@@ -1090,7 +1091,8 @@ export default function RegisterPage() {
                 value={account.password}
                 onChange={(password) => setAccount((current) => ({ ...current, password }))}
                 error={errors.password}
-                placeholder="至少 8 位，同时包含字母和数字"
+                placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"
+                showStrength
                 required
               />
               <PasswordField

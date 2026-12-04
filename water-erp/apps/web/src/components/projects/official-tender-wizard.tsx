@@ -265,7 +265,9 @@ export function OfficialTenderWizard({
               </div>
 
               {/* 右：评分标准对照确认——始终渲染卡片（2026-09-26「进入即绑定」：
-                  该轮无 BP 时卡片挂载即 ensure 建关联直达配置态，与评分标准面板同语义） */}
+                  该轮无 BP 时卡片挂载即 ensure 建关联直达配置态，与评分标准面板同语义）。
+                  hideClauseLinks（2026-12-04 用户裁定）：完成向导属编写域，「关联条款」入口
+                  隐藏——条款公告发布后经 AI 提取才存在，映射归评标前准备 */}
               <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pl-1">
                 <ScoreStandardCard
                   project={project}
@@ -274,6 +276,7 @@ export function OfficialTenderWizard({
                   detail={detail}
                   priceItemCount={priceItemCount}
                   onChanged={onChanged}
+                  hideClauseLinks
                   extractSource={selectedFile?.id && selectedFile.fileName
                     ? { attachmentId: selectedFile.id, fileName: selectedFile.fileName, isOfficial: true }
                     : null}

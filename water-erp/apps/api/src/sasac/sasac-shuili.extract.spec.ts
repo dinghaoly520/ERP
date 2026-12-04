@@ -12,7 +12,6 @@ describe('SasacShuiliExtractService', () => {
     projectManagementItem: { findMany: jest.fn() },
     bidProject: { findMany: jest.fn().mockResolvedValue([]) },
     roundParticipant: { findMany: jest.fn().mockResolvedValue([]) },
-    company: { findMany: jest.fn().mockResolvedValue([]) },
     supplier: { findMany: jest.fn().mockResolvedValue([]) },
     sasacRowOverride: { findMany: jest.fn().mockResolvedValue([]) },
   };
@@ -24,7 +23,6 @@ describe('SasacShuiliExtractService', () => {
     Object.values(prisma).forEach((g) => Object.values(g as Record<string, jest.Mock>).forEach((m) => m.mockReset()));
     prisma.bidProject.findMany.mockResolvedValue([]);
     prisma.roundParticipant.findMany.mockResolvedValue([]);
-    prisma.company.findMany.mockResolvedValue([]);
     prisma.supplier.findMany.mockResolvedValue([]);
     prisma.sasacRowOverride.findMany.mockResolvedValue([]);
     prisma.sasacProfileSetting.findUnique.mockResolvedValue(null);
@@ -71,12 +69,11 @@ describe('SasacShuiliExtractService', () => {
 
   it('extract：三张表按项目挂接；阶段=第一个未完成步骤；阶段产生时间=上一完成步骤时间；数据日期=月末；补录值合并', async () => {
     prisma.projectManagementItem.findMany.mockResolvedValue([pmi()]);
-    prisma.company.findMany.mockResolvedValue([{ name: '四川水发建设有限公司', purchaserPhone: '028-12345678' }]);
     prisma.supplier.findMany.mockResolvedValue([{ id: 's1', name: '某公司', creditCode: '915100000000000001' }]);
     prisma.sasacShuiliProjectCode.create.mockImplementation(async ({ data }: any) => data);
     prisma.sasacRowOverride.findMany.mockResolvedValue([{ table: 'shuiliProjects', rowKey: 'round-1', values: { contact: '李四' } }]);
     const base: SasacBaseExtract = {
-      projects: [{ ...baseProject(), steps: [{ order: 1, name: '采购需求', code: 'PROCUREMENT_DEMAND', completed: true }, { order: 2, name: '采购立项', code: 'INITIATION', completed: false }] }],
+      projects: [{ ...baseProject({ contactPhone: '13900001111' }), steps: [{ order: 1, name: '采购需求', code: 'PROCUREMENT_DEMAND', completed: true }, { order: 2, name: '采购立项', code: 'INITIATION', completed: false }] }],
       suppliers: [{ id: 's1', name: '某公司', creditCode: '915100000000000001', mainBusiness: '钻机', foundingDate: '', industry: '制造业', profile: '简介', registeredCapital: 500, isTemporary: false }],
     };
 
@@ -85,7 +82,8 @@ describe('SasacShuiliExtractService', () => {
     expect(r.shuiliProjects).toHaveLength(1);
     expect(r.shuiliProjects[0]).toMatchObject({
       id: 'round-1', groupName: '四川省水利发展集团有限公司', groupCode: '91510000MA68PD9A66', projectCode: 'MA68PD9A662068004920M020001',
-      purchaserPhone: '028-12345678', category: '货物', method: '询比采购', publishForm: '公开', isExternal: '是', centralized: '否', contact: '李四',
+      // 采购人联系电话 = 联系人（创建人/需求人）账号手机号（2026-12-04 B 口径），随基础提取带出
+      purchaserPhone: '13900001111', category: '货物', method: '询比采购', publishForm: '公开', isExternal: '是', centralized: '否', contact: '李四',
     });
     expect(r.shuiliProjects[0].dataDate).toMatch(/^\d{4}-\d{2}-(28|29|30|31)$/);
     expect(r.shuiliProcess[0]).toMatchObject({ id: 'round-1', projectCode: 'MA68PD9A662068004920M020001', phase: '已生成方案', phaseTime: '2026-09-21', unclosed: '否', wonSupplierCodes: '915100000000000001', bidSupplierCodes: null, contractCode: null });

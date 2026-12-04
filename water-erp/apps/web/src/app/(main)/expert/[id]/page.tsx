@@ -688,9 +688,12 @@ export default function ExpertDetailPage() {
                           <div key={i} className="flex flex-wrap items-start gap-x-2 text-[11px] leading-5">
                             <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">{new Date(t.createdAt).toLocaleString('zh-CN')}</span>
                             <span className="shrink-0 font-bold text-[var(--foreground)]">
-                              {({ RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '工作人员代回应/变更', PROMOTED: '递补转正', SWAP_OUT: '替换换出', SWAP_IN: '替换换入' } as Record<string, string>)[t.action] ?? t.action}
+                              {/* 轨迹动作中文化（2026-12-04 用户裁定：轨迹处不允许出现英文；同日抽取页已改，
+                                  本页漏改——NOTIFIED 每次 发邀请 都落一行，缺失即整行裸显英文）。
+                                  未知动作兜底「系统操作」，与抽取页同口径 */}
+                              {({ NOTIFIED: '发出通知', RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '工作人员代回应/变更', PROMOTED: '递补转正', SWAP_OUT: '替换换出', SWAP_IN: '替换换入' } as Record<string, string>)[t.action] ?? '系统操作'}
                               {t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : ''}
-                              {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${t.fromStatus === 'confirmed' ? '确认参加' : t.fromStatus === 'declined' ? '无法参加' : '待回复'} → ${t.toStatus === 'confirmed' ? '确认参加' : '无法参加'}` : ''}
+                              {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${t.fromStatus === 'confirmed' ? '确认参加' : t.fromStatus === 'declined' ? '无法到场' : '待回复'} → ${t.toStatus === 'confirmed' ? '确认参加' : '无法到场'}` : ''}
                               {t.fromRole && t.toRole && t.fromRole !== t.toRole ? ` · ${t.fromRole}→${t.toRole}` : ''}
                             </span>
                             {t.reason && <span className="min-w-0 flex-1 text-[var(--warning)]">理由：{t.reason}</span>}
