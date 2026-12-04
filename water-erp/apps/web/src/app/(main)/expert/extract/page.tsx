@@ -3165,7 +3165,7 @@ export function ExpertExtractPage({
                   <table className="neu-table w-full table-fixed">
                     <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">职称</th><th className="text-center">公司</th><th className="text-center">部门</th><th className="text-center">联系方式</th><th className="text-center">回复状态</th><th className="text-center">回执号</th><th className="text-center">操作</th></tr></thead>
                     <tbody>
-                      {mainTableExperts.sort((a,b)=>(a.invitationStatus==='declined'?1:0)-(b.invitationStatus==='declined'?1:0)).map(e => (
+                      {mainTableExperts.map(e => (
                         <Fragment key={e.id}>
                         <tr>
                           <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{fmtExpertName(e.userId, e.expertName)}</span></td>
