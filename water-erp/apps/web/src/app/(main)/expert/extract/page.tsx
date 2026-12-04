@@ -2050,7 +2050,8 @@ export function ExpertExtractPage({
     if (!pid || !invitationData) return;
     const quotaRows = (altQuotas ?? []).filter(q => q.count > 0);
     if (quotaRows.length === 0) { toast.warning('请至少配置一行候补配额'); return; }
-    const allInvited = new Set(invitationData.experts.map(e => e.userId));
+    // 排除集：库内已占用 + 会话内待通知批次（未入库，库里查不到——不排除会在下一批重复抽到）
+    const allInvited = new Set([...invitationData.experts.map(e => e.userId), ...altSelected.map(a => a.userId)]);
     setAltExhausted(false);
     setAltExtracting(true);
     try {
@@ -2060,7 +2061,14 @@ export function ExpertExtractPage({
       const result = await previewExtraction({ projectId: pid, totalNeeded, extractMode: extractMode as ApiExtractMode, manualQuotas, excludedUserIds: excludedIds.length > 0 ? excludedIds : undefined });
       if (!result?.selected) throw new Error('返回数据异常');
       setAltPreview(result);
-      setAltSelected([...result.selected]);
+      // 累加不清场（2026-12-04 用户口径：继续抽取不得清除前一批结果）；轮次标签=已通知候补轮数与
+      // 会话内已有标签取最大后 +1（来源列显示「第N次抽取」）
+      const histAltRounds = reHistory.filter(h => h.isAlt).length;
+      const nextRound = Math.max(histAltRounds, ...altSelected.map(a => (a as any).altRound ?? 0), 0) + 1;
+      setAltSelected(prev => {
+        const known = new Set(prev.map(a => a.userId));
+        return [...prev, ...result.selected.filter(r => !known.has(r.userId)).map(r => ({ ...r, altRound: nextRound }) as typeof r)];
+      });
       setAltQuotas(null); // 抽出结果即离开配置态（重新抽取/重试时再回配置）
       setAltModalOpen(false); // 结果回页面展示，关配置弹窗
       if (result.suggestedLeaderId) setLeadExpertId(result.suggestedLeaderId);
@@ -3568,6 +3576,10 @@ export function ExpertExtractPage({
           {(() => {
             const liveIds = new Set(liveAltExperts.map(e => e.userId));
             const pendingBatch = altSelected.filter(a => !liveIds.has(a.userId));
+            // 来源轮次（2026-12-04 用户口径）：在册候补按已通知候补轮序（第一次抽取、第二次抽取…）；
+            // 待通知批次按抽取时打的 altRound 标签；替换换出者保持「替换换出」
+            const altSeqByUser = new Map<string, number>();
+            reHistory.filter(h => h.isAlt).forEach((h, hi) => { for (const uid of h.expertIds) if (!altSeqByUser.has(uid)) altSeqByUser.set(uid, hi + 1); });
             const rows: Array<{ key: string; name: string; specialty: string; title: string; employer: string; dept: string; phone: React.ReactNode; source: React.ReactNode; status: React.ReactNode; reason?: string }> = [
               ...liveAltExperts.map(e => {
                 const swappedOut = (e.invitationTrail ?? []).some(t => t.action === 'SWAP_OUT');
@@ -3576,7 +3588,9 @@ export function ExpertExtractPage({
                   specialty: fmtExpertSpecialty(e.userId, e.major), title: e.title || '—',
                   employer: e.employer || '—', dept: deptByUser.get(e.userId) || '—',
                   phone: phoneCell(e.userId, e.phone),
-                  source: swappedOut ? <StatusBadge tone="orange">替换换出</StatusBadge> : <StatusBadge tone="gray">候补</StatusBadge>,
+                  source: swappedOut ? <StatusBadge tone="orange">替换换出</StatusBadge>
+                    : altSeqByUser.has(e.userId) ? <StatusBadge tone="gray">{`第${altSeqByUser.get(e.userId)}次抽取`}</StatusBadge>
+                    : <StatusBadge tone="gray">候补</StatusBadge>,
                   status: swappedOut ? <StatusBadge tone="red">无法到场</StatusBadge>
                     : e.invitationStatus === 'declined' ? <StatusBadge tone="red">已婉拒</StatusBadge>
                     : <StatusBadge tone="blue">待命</StatusBadge>,
@@ -3587,7 +3601,7 @@ export function ExpertExtractPage({
                 specialty: fmtExpertSpecialty(a.userId, a.specialty), title: a.title || '—',
                 employer: a.employer || '—', dept: deptByUser.get(a.userId) || '—',
                 phone: phoneCell(a.userId, a.phone),
-                source: <StatusBadge tone="purple">本轮抽取</StatusBadge>,
+                source: <StatusBadge tone="purple">{(a as any).altRound ? `第${(a as any).altRound}次抽取` : '本轮抽取'}</StatusBadge>,
                 status: <StatusBadge tone="blue">待通知</StatusBadge>,
                 reason: a.reason,
               })),
@@ -3600,7 +3614,7 @@ export function ExpertExtractPage({
                 <span className="text-[10px] text-[var(--muted-foreground)]">无需确认回复；替换换出者已无法到场，不参与后续替换/递补</span>
                 {/* 继续抽取常驻（2026-12-04 用户口径）：任何状态都可补抽；在册候补不受影响（入库只增不改） */}
                 <button
-                  onClick={() => { setAltPreview(null); setAltSelected([]); setAltNotified(false); setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }}
+                  onClick={() => { setAltPreview(null); setAltNotified(false); setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }}
                   disabled={altExtracting}
                   className="neu-btn-xs ml-auto mr-2"
                 >
@@ -3714,11 +3728,11 @@ export function ExpertExtractPage({
                         if (!expertNotifyKeywords.openLocation.trim()) { toast.error('请填写开标地点'); return; }
                         if (!expertNotifyKeywords.method.trim()) { toast.error('请填写采购方式'); return; }
                         const m = new Map(notifyMessages);
-                        // F4（2026-12-03）：会话快照里的旧候补名单可能含已递补转正者——先剔除，
-                        // 写入与通知同口径（服务端另有 EXPERT_ROLE_CHANGED 硬闸兜底，此处避免用户撞闸）
-                        const altSubmit = altSelected.filter(e => liveByUser.get(e.userId)?.expertRole !== '正选');
+                        // F4（2026-12-03）+批次累加（2026-12-04）：只通知尚未入库的成员——
+                        // 已入库者（早前批次已通知/已转正/已婉拒）不重复发短信（服务端另有硬闸兜底）
+                        const altSubmit = altSelected.filter(e => !liveByUser.has(e.userId));
                         if (altSubmit.length < altSelected.length) {
-                          toast.info(`已自动剔除 ${altSelected.length - altSubmit.length} 名已转正选的专家（不再按候补通知/写入）`);
+                          toast.info(`已跳过 ${altSelected.length - altSubmit.length} 名已入库的候补（此前批次已通知）`);
                         }
                         if (altSubmit.length === 0) { toast.warning('候补名单中已无现任候补专家'); return; }
                         const tasks = altSubmit.map(e => {
@@ -3749,6 +3763,8 @@ export function ExpertExtractPage({
                           isAlt: true,
                         }]);
                         toast.success(`候补通知已发送（${tasks.length} 名专家）`);
+                        // 回拉邀请数据：待通知行即时转为在册行（统一表内不再挂「待通知」）
+                        try { setInvitationData(await getProjectInvitations(pid)); } catch { /* 回拉失败由轮询兜底 */ }
                       } catch (e: any) { toast.error(userFacingMessage(e, '发送失败')); }
                       setAltNotifying(false);
                     }} disabled={altNotifying} className="neu-btn-soft is-success">
