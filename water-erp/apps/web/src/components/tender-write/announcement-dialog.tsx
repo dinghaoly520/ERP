@@ -13,6 +13,7 @@ const CATEGORY_ICONS: Record<string, typeof ScrollText> = {
   failed_bid: Ban,
 };
 import { Modal } from "@/components/workbench";
+import { NeuSelect } from "@/components/workbench/neu-select";
 import type {
   AnnouncementCategory,
   AnnouncementDraft,
@@ -453,26 +454,23 @@ function AnnouncementFieldEditor({
       </div>
 
       {field.select ? (
-        <div className="relative mt-2">
-          <select
+        /* 枚举下拉（2026-12-04 用户裁定：弹层出现在选择器下方、不覆盖选择器）：macOS 原生
+           select 弹层与选中项对齐绘制会盖住触发框——换 NeuSelect（API 镜像原生 select，
+           onChange 收 {target:{value}} 假事件，受控绑定零改动）；空值占位走 placeholder */
+        <div className="mt-2">
+          <NeuSelect
             value={value}
             onChange={(e) => onChange(field.key, e.target.value)}
-            className="w-full appearance-none rounded-[18px] border border-[oklch(0.6_0.04_258_/_0.25)] bg-[oklch(1_0_0_/_0.5)] px-4 py-3 pr-10 text-sm text-[color:var(--foreground)] outline-none transition-all duration-200 focus:border-[rgba(107,149,240,0.34)] focus:bg-[oklch(1_0_0_/_0.7)] focus:shadow-[0_0_0_4px_rgba(113,152,242,0.08)] hover:border-[oklch(0.6_0.04_258_/_0.35)]"
+            className="w-full"
+            placeholder="请选择"
+            aria-label={field.label}
           >
-            <option value="" disabled>
-              请选择
-            </option>
             {field.select.options.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
             ))}
-          </select>
-          <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-4">
-            <svg className="h-4 w-4 text-[color:var(--muted-foreground)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
+          </NeuSelect>
         </div>
       ) : field.composite ? (
         /* Composite field: type selector + conditional input */
