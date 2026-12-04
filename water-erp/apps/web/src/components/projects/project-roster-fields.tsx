@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Crown, Building2 } from 'lucide-react';
 import { StatusBadge } from '@/components/workbench';
+import { getProjectInvitations } from '@/lib/api/expert';
 
 /**
  * 项目名册展示件（2026-11-16 自 project-detail-panel 抽出共用）：评审专家名单表 +
@@ -20,9 +22,26 @@ export const cleanMulti = (v?: string | null): string => {
   return items.length ? items.join('、') : '—';
 };
 
-export function ExpertInfoField({ value }: { value: string | null | undefined }) {
-  // 2026-11-12 用户裁定：项目基本信息·评审专家名单不允许编辑——编辑弹窗与增删行机器整体移除，
-  // 纯展示名单表（名单维护走专家抽取/替换流程，不走基本信息手编）
+type LiveExpertRow = {
+  id: string; expertName: string; major: string; expertRole: string; invitationStatus: string;
+  isLead?: boolean; source?: string | null; createdAt?: string;
+  title?: string | null; employer?: string | null;
+};
+
+export function ExpertInfoField({ value, bidProjectId }: { value: string | null | undefined; bidProjectId?: string | null }) {
+  // 2026-11-12 用户裁定：项目基本信息·评审专家名单不允许编辑——纯展示名单表（名单维护走
+  // 专家抽取/替换/补抽流程）。2026-12-04 起 bidProjectId 存在时改实时名册（邀请接口同源，
+  // 与开标确认「专家确认情况」同口径：全名册原位、婉拒=无法到场/已婉拒、补抽/组长徽章）——
+  // 此前渲染 expertInfo 文本快照，仅替换时重建，代回应/补抽/婉拒全部滞后。
+  const [liveExperts, setLiveExperts] = useState<LiveExpertRow[] | null>(null);
+  useEffect(() => {
+    if (!bidProjectId) { setLiveExperts(null); return; }
+    let alive = true;
+    getProjectInvitations(bidProjectId)
+      .then(d => { if (alive) setLiveExperts(d.experts ?? []); })
+      .catch(() => { if (alive) setLiveExperts(null); });
+    return () => { alive = false; };
+  }, [bidProjectId]);
   const hasValue = value !== null && value !== undefined && value !== '';
 
   // Parse experts from a pipe-delimited string: "姓名|公司|专业|职称|角色" per line（第二列
@@ -53,12 +72,59 @@ export function ExpertInfoField({ value }: { value: string | null | undefined })
 
   const experts = parseExperts(hasValue ? String(value) : null);
 
+  // 实时名册行（开标确认同口径）：组长/正选在前（行创建序=原位）、候补在后；角色含补抽；
+  // 状态列=确认参加/待回复(待命)/无法到场(婉拒正选)/已婉拒(婉拒候补)
+  const liveSorted = liveExperts
+    ? [...liveExperts].sort((a, b) =>
+        (a.expertRole === '正选' ? 0 : 1) - (b.expertRole === '正选' ? 0 : 1)
+        || new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime())
+    : null;
+
   return (
     <div>
       <div className="flex items-center gap-3 mb-1.5">
         <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">评审专家名单</span>
       </div>
-      {hasValue && experts.length > 0 ? (
+      {liveSorted ? (
+        <div className="overflow-x-auto rounded-[10px]" style={{ background: 'oklch(1 0 0 / 0.3)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
+          <table className="neu-table w-full min-w-[560px]">
+            <thead>
+              <tr>
+                <th className="text-center" style={{ width: 24 }}>#</th>
+                <th className="text-center" style={{ width: '20%', minWidth: 110 }}>专家</th>
+                <th className="text-center">公司</th>
+                <th className="text-center">专业</th>
+                <th className="text-center">职称</th>
+                <th className="text-center" style={{ width: 84 }}>角色</th>
+                <th className="text-center" style={{ width: 84 }}>状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              {liveSorted.map((e, i) => (
+                <tr key={e.id} style={e.invitationStatus === 'declined' ? { opacity: 0.72 } : undefined}>
+                  <td className="text-center tabular-nums" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{i + 1}</td>
+                  <td className="font-medium text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--foreground)', verticalAlign: 'top' }}>
+                    <span className="inline-flex items-center gap-1">{e.expertName}{e.isLead ? <span title="评审组长"><Crown size={12} className="text-[#7c3aed]" aria-label="评审组长" /></span> : null}</span>
+                  </td>
+                  <td className="text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{cleanMulti(e.employer)}</td>
+                  <td className="text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{cleanMulti(e.major)}</td>
+                  <td className="text-center" style={{ paddingTop: 6, paddingBottom: 6, fontSize: 13, color: 'var(--muted-foreground)', verticalAlign: 'top' }}>{cleanMulti(e.title)}</td>
+                  <td style={{ paddingTop: 6, paddingBottom: 6, verticalAlign: 'top' }}>
+                    {e.source === 'RE_EXTRACT' ? <StatusBadge tone="purple">补抽</StatusBadge>
+                      : e.expertRole === '候补' ? <StatusBadge tone="orange">候补</StatusBadge>
+                      : <StatusBadge tone="blue">正选</StatusBadge>}
+                  </td>
+                  <td style={{ paddingTop: 6, paddingBottom: 6, verticalAlign: 'top' }}>
+                    {e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge>
+                      : e.invitationStatus === 'declined' ? (e.expertRole === '候补' ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)
+                      : <StatusBadge tone="blue">{e.expertRole === '候补' ? '待命' : '待回复'}</StatusBadge>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : hasValue && experts.length > 0 ? (
         <div className="overflow-x-auto rounded-[10px]" style={{ background: 'oklch(1 0 0 / 0.3)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
           <table className="neu-table w-full min-w-[500px]">
             <thead>
