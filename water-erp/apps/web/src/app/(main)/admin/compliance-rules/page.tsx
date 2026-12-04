@@ -42,12 +42,15 @@ export default function ComplianceRulesPage() {
   const [editing, setEditing] = useState<{ id: string; criteria: string; regulationRef: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    api<string[]>('/stages').then(keys => {
-      setStages(keys);
-      setStage(k => k || keys[0] || '');
-    }).catch(e => setError((e as Error).message));
+  /* 取阶段列表：进页面时取，出错块里的「刷新」也用它。取到以后选中第一个阶段（已经选中的不动） */
+  const fetchStages = useCallback(async () => {
+    const keys = await api<string[]>('/stages');
+    setStages(keys);
+    setStage(k => k || keys[0] || '');
+    return keys;
   }, []);
+
+  useEffect(() => { fetchStages().catch(e => setError((e as Error).message)); }, [fetchStages]);
 
   const reload = useCallback(async () => {
     if (!stage) return;
@@ -63,6 +66,21 @@ export default function ComplianceRulesPage() {
   }, [stage]);
 
   useEffect(() => { void reload(); }, [reload]);
+
+  /* 出错块里的「刷新」：有选中的阶段就重读规则；没有（阶段列表自己没取到）就先把阶段列表取回来
+     ——取到以后 reload 跟着 stage 变化自动重读规则，取不到照旧把原因显示出来。
+     此前只调 reload，而 reload 没有选中的阶段时一开头就返回，点了没反应（2026-12-04 修复） */
+  const retry = useCallback(async () => {
+    if (stage) { await reload(); return; }
+    setLoading(true);
+    setError(null);
+    try {
+      if ((await fetchStages()).length === 0) setLoading(false);
+    } catch (e) {
+      setError((e as Error).message);
+      setLoading(false);
+    }
+  }, [stage, reload, fetchStages]);
 
   const save = async () => {
     if (!editing) return;
@@ -195,7 +213,7 @@ export default function ComplianceRulesPage() {
                         <AlertTriangle size={22} className="text-[var(--danger)]" />
                       </div>
                       <p className="text-sm font-semibold text-[var(--danger)]">{error}</p>
-                      <button onClick={() => void reload()} className="neu-btn-soft"><RefreshCw size={15} />刷新</button>
+                      <button onClick={() => void retry()} className="neu-btn-soft"><RefreshCw size={15} />刷新</button>
                     </div>
                   </td>
                 </tr>
