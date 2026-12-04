@@ -198,7 +198,8 @@ export class ProcurementsService {
       name: r.project.name, // 采购项目名称
       purchaserName: r.createdBy?.company ?? r.companyName ?? '', // 采购单位名称 = 创建人所属单位
       purchaserCode: unitCodeOf(r.createdBy?.company ?? r.companyName), // 统一身份代码（企业名单）
-      contact: r.createdBy?.displayName ?? r.createdBy?.username ?? '', // 采购联系人 = 项目创建人（用户名称）
+      // 采购联系人 = 项目创建人；存量轮次无创建人关联 → 回退关联 PMI 的需求提出人（与进行中口径一致，2026-12-04）
+      contact: r.createdBy?.displayName ?? r.createdBy?.username ?? pmiByRound.get(r.id)?.requesterName ?? '',
       category: r.project.businessCategory ?? '', // 采购类别
       method: r.procurementMethod ?? '', // 采购方式
       publishForm: ['邀请招标', '直接采购'].includes(r.procurementMethod) ? '供应商邀请' : '公告公示', // 发布形式：谈判采购=邀请，其余=公告
@@ -219,7 +220,9 @@ export class ProcurementsService {
       publicityPeriodOk: '', // 候选人公示期是否满足要求
       publicityPeriodNote: '', // 公示期不满足要求详情
       wonSupplierName: r.awardedSupplierName ?? r.awardedSupplier?.name ?? '', // 中标供应商名称
-      wonSupplierCode: r.awardedSupplier?.creditCode ?? codeByName(r.awardedSupplierName), // 中标供应商代码：ID 关联优先，名称回查供应商库
+      // 中标供应商代码：ID 关联优先，名称回查供应商库——历史数据关联行信用代码可为空串，
+      // `??` 会被空串短路不再回查（2026-12-04 核查修复：空串视为无值继续按名称找）
+      wonSupplierCode: r.awardedSupplier?.creditCode || codeByName(r.awardedSupplierName),
       archived: r.resultStatus === 'AWARDED', // 分组依据（已归档/进行中）
       steps: stepsRaw(pmiByRound.get(r.id)?.stages ?? []), // 结构化步骤（前端逐个着色）
       stage: stepsOf(pmiByRound.get(r.id)?.stages ?? []) || STAGE[r.resultStatus] || '已成交', // 过程信息：全步骤带编号
@@ -286,7 +289,7 @@ export class ProcurementsService {
       select: {
         id: true, name: true, creditCode: true, businessScope: true,
         registeredCapital: true, industry: true, isTemporary: true, status: true,
-        establishedDate: true,
+        establishedDate: true, companyProfile: true,
       },
     });
     const supplierRows = suppliers.map((s) => ({
@@ -298,7 +301,8 @@ export class ProcurementsService {
       // 与审批快照同款切片；2026-12-04 用户裁定关联到监管对接表格）。存量无值的仍留空待补录。
       foundingDate: d(s.establishedDate),
       industry: s.industry ?? '', // 所属行业
-      profile: '', // 企业简介（待补录）
+      // 企业简介 = 供应商档案 companyProfile（2026-12-04 与成立日期同批：注册必填后新数据自动带上；存量空值仍待补录）
+      profile: (s.companyProfile ?? '').slice(0, 255), // 指标库上限 255 字符，超长截断（注册上限 1000 字）
       // 注册资金（万元，数值型 N16,4）：库存为杂文本（如「5,000万元人民币」），解析出纯数字
       registeredCapital: (() => {
         const m = (s.registeredCapital ?? '').replace(/,/g, '').match(/\d+(\.\d+)?/);

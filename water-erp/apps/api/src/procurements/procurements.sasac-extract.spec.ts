@@ -40,4 +40,56 @@ describe('ProcurementsService.sasacExtract — 供应商成立日期取档案（
     const res = await service.sasacExtract();
     expect(res.suppliers[0].foundingDate).toBe('2015-01-01');
   });
+
+  it('企业简介（profile）取供应商档案 companyProfile（2026-12-04 与成立日期同批裁定）', async () => {
+    const { service } = mk([row({ companyProfile: '主营水利工程施工。' })]);
+    const res = await service.sasacExtract();
+    expect(res.suppliers[0].profile).toBe('主营水利工程施工。');
+  });
+});
+
+describe('ProcurementsService.sasacExtract — 台账轮次行补齐（2026-12-04）', () => {
+  const ROUND_PMI = { id: 'pmi-1', archivedProcurementRoundId: 'r1', requesterName: '王需求', stages: [], status: 'ARCHIVED' };
+  const roundRow = (over: Record<string, unknown> = {}) => ({
+    id: 'r1',
+    project: { name: '某泵站改造项目', businessCategory: '工程' },
+    createdBy: null, // 存量轮次常见：无创建人关联
+    companyName: '四川水发建设有限公司',
+    procurementMethod: '公开招标',
+    budgetAmount: 100, awardAmount: 90,
+    procurementDate: new Date('2026-06-01T00:00:00.000Z'),
+    resultStatus: 'AWARDED',
+    updatedAt: new Date('2026-07-01T00:00:00.000Z'),
+    awardedSupplierName: '乙公司',
+    awardedSupplier: { name: '乙公司', creditCode: '' }, // 关联在库但信用代码为空（历史数据）
+    ...over,
+  });
+  const mkRound = (opts: { round?: Record<string, unknown>; pmi?: Record<string, unknown> | null; dir?: Array<{ name: string; creditCode: string | null }> } = {}) => {
+    const prisma: any = {
+      procurementRound: { findMany: jest.fn().mockResolvedValue([roundRow(opts.round)]) },
+      projectManagementItem: { findMany: jest.fn().mockResolvedValue(opts.pmi === null ? [] : [opts.pmi ?? ROUND_PMI]) },
+      sasacRowOverride: { findMany: jest.fn().mockResolvedValue([]) },
+      supplier: { findMany: jest.fn().mockImplementation(({ select }: any) =>
+        select && 'id' in select ? [] : (opts.dir ?? [{ name: '乙公司', creditCode: null }])) },
+    };
+    return { prisma, service: new ProcurementsService(prisma as any) };
+  };
+
+  it('采购联系人：轮次无创建人 → 回退关联 PMI 的需求提出人（与进行中口径一致）', async () => {
+    const { service } = mkRound();
+    const res = await service.sasacExtract();
+    expect(res.projects.find((p: { id: string }) => p.id === 'r1')?.contact).toBe('王需求');
+  });
+
+  it('中标供应商代码：关联供应商信用代码为空串 → 继续按名称回查供应商库（?? 空串短路缺陷）', async () => {
+    const { service } = mkRound({ dir: [{ name: '乙公司', creditCode: '91510000MA62K5XX0X' }] });
+    const res = await service.sasacExtract();
+    expect(res.projects.find((p: { id: string }) => p.id === 'r1')?.wonSupplierCode).toBe('91510000MA62K5XX0X');
+  });
+
+  it('中标供应商代码：关联与名称均无信用代码 → 仍空（待补录），不造假值', async () => {
+    const { service } = mkRound({ dir: [{ name: '乙公司', creditCode: null }] });
+    const res = await service.sasacExtract();
+    expect(res.projects.find((p: { id: string }) => p.id === 'r1')?.wonSupplierCode ?? '').toBe('');
+  });
 });
