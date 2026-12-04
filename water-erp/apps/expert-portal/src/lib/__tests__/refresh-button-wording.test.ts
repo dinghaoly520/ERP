@@ -18,6 +18,8 @@
  * 做法与供应商门户的 lib/__tests__/refresh-button-wording.test.ts 相同（那边的登记按文件数个数，这边按行）。
  * 取源码文件、取按钮属性与文字、一个按钮算不算「文字是刷新」、找「重试」的三路、登记的核对，各有用例拿样例试过（拿本门户真实源码跑的是最后两条）。
  * 读源码之前先去注释，用的是整个门户的用例共用的那一份（./helpers/strip-comments.ts，它自己和「别的用例不再自己写一份」由 strip-comments.test.ts 守着）。
+ * 引入那一行带着 .ts 扩展、上面没有压 @ts-expect-error：本门户的 tsconfig 开了 allowImportingTsExtensions，类型检查认带扩展的引入；
+ * 照别的门户压一行，类型检查反而报「用不上的编译指令」。
  */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
