@@ -11,16 +11,6 @@ import { CrossBidderLayer } from './cross-bidder-layer';
 
 // ── 类型 ──
 
-interface OcrAttentionSummary {
-  guide: string;
-  documents: Array<{
-    label: string;
-    supplierId?: string;
-    supplierName?: string;
-    pages: Array<{ page: number; note: string }>;
-  }>;
-}
-
 interface AssistPanelProps {
   assistData: AssistData | null;
   assistLoading: boolean;
@@ -119,7 +109,7 @@ export function AssistPanel({
   }
 
   // ── 正常态：垂直分区滚动页 ──
-  const ocrAttention = (assistData as AssistData & { ocrAttention?: OcrAttentionSummary | null }).ocrAttention;
+  const ocrAttention = assistData.ocrAttention;
   return (
     <div className="space-y-6 p-5">
       {/* 快速状态条 */}
@@ -129,7 +119,7 @@ export function AssistPanel({
       {ocrAttention && ocrAttention.documents.length > 0 && (
         <div className="rounded-xl bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-4 py-3 text-xs leading-relaxed">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-[var(--warning)]">
-            <AlertCircle size={14} className="shrink-0" />
+            <AlertCircle size={14} strokeWidth={1.5} className="shrink-0" />
             <span>识别说明</span>
             <span className="font-normal text-[var(--muted-foreground)]">
               以下页面可能识别不完整，{ocrAttention.guide}

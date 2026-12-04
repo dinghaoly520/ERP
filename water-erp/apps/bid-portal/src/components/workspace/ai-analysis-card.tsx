@@ -349,7 +349,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
           <hr className="wb-section-rule mb-2.5" />
           <div className="rounded-xl bg-[oklch(0.78_0.12_83_/_0.12)] px-3 py-2.5 text-[12px] leading-relaxed">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-[oklch(0.46_0.11_65)]">
-              <AlertTriangle size={13} className="shrink-0" />
+              <AlertTriangle size={13} strokeWidth={1.5} className="shrink-0" />
               <span>识别说明</span>
               <span className="font-normal text-[color:var(--muted-foreground)]">
                 以下页面可能识别不完整，{progress.ocrAttention.guide}

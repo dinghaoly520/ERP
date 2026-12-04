@@ -359,6 +359,26 @@ export interface DecryptedDocuments {
   canView: boolean;
 }
 
+/** 识别说明里的一页（说明文字由后端统一给出，门户不自己拼） */
+export interface OcrAttentionPageView {
+  page: number;
+  note: string;
+}
+
+/** 识别说明里的一份文档：采购文件，或某家投标人的技术标 / 商务标（supplierId 只在标书文档上有） */
+export interface OcrAttentionDoc {
+  label: string;
+  supplierId?: string;
+  supplierName?: string;
+  pages: OcrAttentionPageView[];
+}
+
+/** 识别说明：识别可能不完整、需要对照原件核对的页。没有这样的页时后端给 null，界面不占位 */
+export interface OcrAttentionSummary {
+  guide: string;
+  documents: OcrAttentionDoc[];
+}
+
 export interface AssistData {
   source?: 'ai_bidder_result' | 'rules_fallback';
   supplierName: string;
@@ -390,6 +410,8 @@ export interface AssistData {
   /** 兜底（rules_fallback）时带出：这家为什么没有 AI 深度分析结果——任务级或该供应商最新一行的失败原因
    *  （给人看的中文）；没有原因、或不是兜底时为空 */
   analysisFailureReason?: string | null;
+  /** 识别说明（2026-12-04 难页识别第三层）：采购文件与本投标单位里识别可能不完整的页；没有这样的页为 null */
+  ocrAttention?: OcrAttentionSummary | null;
 }
 
 export interface EvaluationReport {
@@ -713,4 +735,6 @@ export interface AssistCompareResponse {
   reportDocxUrl: string | null;
   /** 权威限价（万元，BidProject.ceilingPrice 换算；未设置为 null） */
   ceilingPriceWan: number | null;
+  /** 识别说明：采购文件与全部可见投标单位里识别可能不完整的页（回避的供应商不在内）；没有这样的页为 null */
+  ocrAttention?: OcrAttentionSummary | null;
 }
