@@ -1,0 +1,2 @@
+── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
+✓ 文案巡检通过

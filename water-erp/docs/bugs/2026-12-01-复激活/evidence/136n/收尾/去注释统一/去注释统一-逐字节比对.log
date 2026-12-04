@@ -1,0 +1,15 @@
+基点 cf1fd8123；五个门户 src 下源码与样式文件共 624 个（不含用例、__tests__、.d.ts）
+  public-portal：24 个文件
+      旧写法出自 refresh-button-wording.test.ts：与新的那一份输出不同的文件 0 个
+      旧写法出自 home-announce-block.test.ts：与新的那一份输出不同的文件 0 个
+  web：393 个文件
+      旧写法出自 refresh-button-wording.test.ts：与新的那一份输出不同的文件 0 个
+      旧写法出自 compliance-rules-retry.test.ts：与新的那一份输出不同的文件 0 个
+  expert-portal：85 个文件
+      旧写法出自 refresh-button-wording.test.ts：与新的那一份输出不同的文件 0 个
+  bid-portal：61 个文件
+      旧写法出自 refresh-button-wording.test.ts：与新的那一份输出不同的文件 0 个
+  mobile-portal：61 个文件
+      旧写法出自 refresh-button-wording.test.ts：与新的那一份输出不同的文件 0 个
+      旧写法出自 dashboard-retry.test.ts：与新的那一份输出不同的文件 0 个
+合计：8 份旧写法 × 624 个文件；有差异的 0 份

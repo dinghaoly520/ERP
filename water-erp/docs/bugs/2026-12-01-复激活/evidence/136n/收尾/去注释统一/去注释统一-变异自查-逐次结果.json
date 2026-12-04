@@ -1,0 +1,2529 @@
+[
+ {
+  "id": "001",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": null,
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "002",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H1 块注释那一步去掉「前面是字母、数字、星号就不算开头」",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 5,
+  "fail": 3,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来"
+  ],
+  "failingIdx": [
+   1,
+   2,
+   3
+  ],
+  "named": []
+ },
+ {
+  "id": "003",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H2 那个条件里去掉星号",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来"
+  ],
+  "failingIdx": [
+   3
+  ],
+  "named": []
+ },
+ {
+  "id": "004",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H3 去掉「整行的双斜杠注释」那一步",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   3,
+   4,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "005",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H4 行首的空白写成「任意空白」",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变"
+  ],
+  "failingIdx": [
+   4
+  ],
+  "named": []
+ },
+ {
+  "id": "006",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H5 块注释那一步挪到整行注释那一步前面",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变"
+  ],
+  "failingIdx": [
+   1
+  ],
+  "named": []
+ },
+ {
+  "id": "007",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H6 去掉 JSX 注释那一步",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   1,
+   3,
+   6,
+   8
+  ],
+  "named": []
+ },
+ {
+  "id": "008",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H7 输出不看 keepLines、恒保留行",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "009",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H8 输出恒去掉整行",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "010",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H9 keepLines 默认成 false",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "011",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H10 整行注释连换行一起去",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   3,
+   4,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "012",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H11 块注释的匹配改成贪多",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：样式表也用它（按规则断言的用例先去掉注释）"
+  ],
+  "failingIdx": [
+   1,
+   5
+  ],
+  "named": []
+ },
+ {
+  "id": "013",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H12 整行注释那一步去掉多行标志",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   3,
+   4,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "014",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H13 JSX 注释那一步不认花括号、也不带那个条件",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   2,
+   3,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "015",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H14 整行注释那一步的「任意字符」换成「非换行」（预期存活，另拿语料对照）",
+  "testMut": null,
+  "scenario": null,
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "016",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H18 那个条件里去掉数字",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来"
+  ],
+  "failingIdx": [
+   3
+  ],
+  "named": []
+ },
+ {
+  "id": "017",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H19 那个条件里去掉字母",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释"
+  ],
+  "failingIdx": [
+   1,
+   2
+  ],
+  "named": []
+ },
+ {
+  "id": "018",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": "H21 行尾的双斜杠注释也去掉",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变"
+  ],
+  "failingIdx": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "named": []
+ },
+ {
+  "id": "019",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": null,
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "020",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H1 块注释那一步去掉「前面是字母、数字、星号就不算开头」",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 5,
+  "fail": 3,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来"
+  ],
+  "failingIdx": [
+   1,
+   2,
+   3
+  ],
+  "named": []
+ },
+ {
+  "id": "021",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H2 那个条件里去掉星号",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来"
+  ],
+  "failingIdx": [
+   3
+  ],
+  "named": []
+ },
+ {
+  "id": "022",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H3 去掉「整行的双斜杠注释」那一步",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   3,
+   4,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "023",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H4 行首的空白写成「任意空白」",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变"
+  ],
+  "failingIdx": [
+   4
+  ],
+  "named": []
+ },
+ {
+  "id": "024",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H5 块注释那一步挪到整行注释那一步前面",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变"
+  ],
+  "failingIdx": [
+   1
+  ],
+  "named": []
+ },
+ {
+  "id": "025",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H6 去掉 JSX 注释那一步",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   1,
+   3,
+   6,
+   8
+  ],
+  "named": []
+ },
+ {
+  "id": "026",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H7 输出不看 keepLines、恒保留行",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "027",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H8 输出恒去掉整行",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "028",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H9 keepLines 默认成 false",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "029",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H10 整行注释连换行一起去",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   3,
+   4,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "030",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H11 块注释的匹配改成贪多",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：样式表也用它（按规则断言的用例先去掉注释）"
+  ],
+  "failingIdx": [
+   1,
+   5
+  ],
+  "named": []
+ },
+ {
+  "id": "031",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H12 整行注释那一步去掉多行标志",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   3,
+   4,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "032",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H13 JSX 注释那一步不认花括号、也不带那个条件",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种）"
+  ],
+  "failingIdx": [
+   1,
+   2,
+   3,
+   6
+  ],
+  "named": []
+ },
+ {
+  "id": "033",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H14 整行注释那一步的「任意字符」换成「非换行」（预期存活，另拿语料对照）",
+  "testMut": null,
+  "scenario": null,
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "034",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H18 那个条件里去掉数字",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来"
+  ],
+  "failingIdx": [
+   3
+  ],
+  "named": []
+ },
+ {
+  "id": "035",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H19 那个条件里去掉字母",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释"
+  ],
+  "failingIdx": [
+   1,
+   2
+  ],
+  "named": []
+ },
+ {
+  "id": "036",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": "H21 行尾的双斜杠注释也去掉",
+  "testMut": null,
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 4,
+  "fail": 4,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变",
+   "去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释",
+   "去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来",
+   "去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变"
+  ],
+  "failingIdx": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "named": []
+ },
+ {
+  "id": "037",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "base 不塞别的文件",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "038",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I1 塞一个用例：正则字面写的一份（一处）",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "039",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I2 塞一个用例：字符串传给 new RegExp",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "040",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I3 塞一个用例：只有 JSX 注释那一步",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "041",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I4 塞一个用例：原来内嵌的那种（两处）",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "042",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I5 塞在 lib 以外、与源码并排的用例文件里",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "components/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "043",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I6 塞在 __tests__/helpers 下的辅助文件里（不是用例文件名）",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "lib/__tests__/helpers/zz-probe.ts"
+  ]
+ },
+ {
+  "id": "044",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I7 塞一个与源码并排的 .test.tsx",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "components/zz-probe.test.tsx"
+  ]
+ },
+ {
+  "id": "045",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "C1 只认开头的（找某句注释用的）",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "046",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "C2 只认结尾的",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "047",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "C3 两头都写、但写在注释里",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "048",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "C4 两头都写、但写在样本字符串里",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "049",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "C5 正常引用共用的那一份",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "050",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "base 不塞别的文件",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "051",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "I1 塞一个用例：正则字面写的一份（一处）",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "052",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "I2 塞一个用例：字符串传给 new RegExp",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "053",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "I3 塞一个用例：只有 JSX 注释那一步",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "054",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "I4 塞一个用例：原来内嵌的那种（两处）",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "055",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "I5 塞在 lib 以外、与源码并排的用例文件里",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "056",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "I6 塞在 __tests__/helpers 下的辅助文件里（不是用例文件名）",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "057",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "I7 塞一个与源码并排的 .test.tsx",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "058",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "C1 只认开头的（找某句注释用的）",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "059",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "C2 只认结尾的",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "060",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "C3 两头都写、但写在注释里",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "061",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "C4 两头都写、但写在样本字符串里",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "062",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S1 绊线不比了（恒过空数组）",
+  "scenario": "C5 正常引用共用的那一份",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "063",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "base 不塞别的文件",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "064",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "I1 塞一个用例：正则字面写的一份（一处）",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "065",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "I2 塞一个用例：字符串传给 new RegExp",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "066",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "I3 塞一个用例：只有 JSX 注释那一步",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "067",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "I4 塞一个用例：原来内嵌的那种（两处）",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "068",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "I5 塞在 lib 以外、与源码并排的用例文件里",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "069",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "I6 塞在 __tests__/helpers 下的辅助文件里（不是用例文件名）",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "070",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "I7 塞一个与源码并排的 .test.tsx",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "071",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "C1 只认开头的（找某句注释用的）",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "072",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "C2 只认结尾的",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "073",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "C3 两头都写、但写在注释里",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "074",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "C4 两头都写、但写在样本字符串里",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "075",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S6 认出一处不算、要两处才报",
+  "scenario": "C5 正常引用共用的那一份",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "076",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "base 不塞别的文件",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "077",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "I1 塞一个用例：正则字面写的一份（一处）",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "078",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "I2 塞一个用例：字符串传给 new RegExp",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "079",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "I3 塞一个用例：只有 JSX 注释那一步",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "080",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "I4 塞一个用例：原来内嵌的那种（两处）",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "081",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "I5 塞在 lib 以外、与源码并排的用例文件里",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "components/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "082",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "I6 塞在 __tests__/helpers 下的辅助文件里（不是用例文件名）",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/helpers/zz-probe.ts"
+  ]
+ },
+ {
+  "id": "083",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "I7 塞一个与源码并排的 .test.tsx",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "components/zz-probe.test.tsx"
+  ]
+ },
+ {
+  "id": "084",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "C1 只认开头的（找某句注释用的）",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "085",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "C2 只认结尾的",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "086",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "C3 两头都写、但写在注释里",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "087",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "C4 两头都写、但写在样本字符串里",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "088",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7 只认开头",
+  "scenario": "C5 正常引用共用的那一份",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "089",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "base 不塞别的文件",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "090",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "I1 塞一个用例：正则字面写的一份（一处）",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "091",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "I2 塞一个用例：字符串传给 new RegExp",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "092",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "I3 塞一个用例：只有 JSX 注释那一步",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "093",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "I4 塞一个用例：原来内嵌的那种（两处）",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "094",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "I5 塞在 lib 以外、与源码并排的用例文件里",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "components/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "095",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "I6 塞在 __tests__/helpers 下的辅助文件里（不是用例文件名）",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/helpers/zz-probe.ts"
+  ]
+ },
+ {
+  "id": "096",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "I7 塞一个与源码并排的 .test.tsx",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "components/zz-probe.test.tsx"
+  ]
+ },
+ {
+  "id": "097",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "C1 只认开头的（找某句注释用的）",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "098",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "C2 只认结尾的",
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "099",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "C3 两头都写、但写在注释里",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "100",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "C4 两头都写、但写在样本字符串里",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "101",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S7b 只认结尾",
+  "scenario": "C5 正常引用共用的那一份",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "102",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S2 找用例文件时不进子目录",
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": []
+ },
+ {
+  "id": "103",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S3 只认 .test.ts、不认 .test.tsx",
+  "scenario": null,
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "104",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S3 只认 .test.ts、不认 .test.tsx",
+  "scenario": "I7 塞一个与源码并排的 .test.tsx",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "105",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S4 不把共用文件自己排除出去",
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "lib/__tests__/helpers/strip-comments.ts"
+  ]
+ },
+ {
+  "id": "106",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S5 共用文件里认出的处数写成 1",
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": []
+ },
+ {
+  "id": "107",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "S8 不把 __tests__ 目录下的其它文件当用例文件",
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": []
+ },
+ {
+  "id": "108",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "T1 不看正则字面",
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 6,
+  "fail": 2,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算",
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   7,
+   8
+  ],
+  "named": []
+ },
+ {
+  "id": "109",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "T2 不看传给 RegExp 的字符串",
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "110",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "T3 正则字面连两头自己的斜杠一起看",
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "111",
+  "flavor": "expert",
+  "runner": "native",
+  "helperMut": null,
+  "testMut": "T5 「结尾」不要求星号前面有转义的反斜杠",
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算"
+  ],
+  "failingIdx": [
+   7
+  ],
+  "named": []
+ },
+ {
+  "id": "112",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "base 不塞别的文件",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "113",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I1 塞一个用例：正则字面写的一份（一处）",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "lib/__tests__/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "114",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I5 塞在 lib 以外、与源码并排的用例文件里",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "components/zz-probe.test.ts"
+  ]
+ },
+ {
+  "id": "115",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I6 塞在 __tests__/helpers 下的辅助文件里（不是用例文件名）",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "lib/__tests__/helpers/zz-probe.ts"
+  ]
+ },
+ {
+  "id": "116",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "I7 塞一个与源码并排的 .test.tsx",
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": [
+   "components/zz-probe.test.tsx"
+  ]
+ },
+ {
+  "id": "117",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": null,
+  "testMut": null,
+  "scenario": "C1 只认开头的（找某句注释用的）",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ },
+ {
+  "id": "118",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": null,
+  "testMut": "S2 找用例文件时不进子目录",
+  "scenario": null,
+  "status": 1,
+  "tests": 8,
+  "pass": 7,
+  "fail": 1,
+  "red": true,
+  "crash": false,
+  "failing": [
+   "门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份"
+  ],
+  "failingIdx": [
+   8
+  ],
+  "named": []
+ },
+ {
+  "id": "119",
+  "flavor": "web",
+  "runner": "tsx",
+  "helperMut": null,
+  "testMut": "S3 只认 .test.ts、不认 .test.tsx",
+  "scenario": "I7 塞一个与源码并排的 .test.tsx",
+  "status": 0,
+  "tests": 8,
+  "pass": 8,
+  "fail": 0,
+  "red": false,
+  "crash": false,
+  "failing": [],
+  "failingIdx": [],
+  "named": []
+ }
+]

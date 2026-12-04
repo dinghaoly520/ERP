@@ -1,0 +1,12 @@
+cgzxui 红牌检查 2026-12-04 · 模式: --ci 硬性
+扫描：205 tsx · 18 css
+
+──── 硬性模式（--ci 阻断级）────
+== H4 内联 boxShadow: 4 处 ==
+
+[H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:346:        <div className="flex items-center gap-3 rounded-[12px] px-4 py-3" style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}>
+[H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:366:                  style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}>
+[H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:413:          <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 5px oklch(0.55 0.03 258 / 0.1)' }}>
+[H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:435:            <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 5px oklch(0.55 0.03 258 / 0.1)' }}>
+
+红牌 --ci：4 处硬性违规 → FAIL

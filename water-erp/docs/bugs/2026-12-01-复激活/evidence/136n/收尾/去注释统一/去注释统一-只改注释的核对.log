@@ -1,0 +1,8 @@
+  ✓ water-erp/apps/bid-portal/src/lib/__tests__/strip-comments.test.ts：不带注释的语法树打印逐字相同（9940 → 9949 字符）
+  ✓ water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts：不带注释的语法树打印逐字相同（29856 → 29985 字符）
+  ✓ water-erp/apps/expert-portal/src/lib/__tests__/strip-comments.test.ts：不带注释的语法树打印逐字相同（9839 → 9977 字符）
+  ✓ water-erp/apps/mobile-portal/src/lib/__tests__/strip-comments.test.ts：不带注释的语法树打印逐字相同（9985 → 9994 字符）
+  ✓ water-erp/apps/public-portal/src/lib/strip-comments.test.ts：不带注释的语法树打印逐字相同（10010 → 10019 字符）
+  ✓ water-erp/apps/web/src/lib/refresh-button-wording.test.ts：不带注释的语法树打印逐字相同（31418 → 31523 字符）
+  ✓ water-erp/apps/web/src/lib/strip-comments.test.ts：不带注释的语法树打印逐字相同（9978 → 10092 字符）
+共 7 个改动文件；去掉注释以后不同的 0 个

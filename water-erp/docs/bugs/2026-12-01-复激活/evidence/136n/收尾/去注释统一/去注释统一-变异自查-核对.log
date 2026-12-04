@@ -1,0 +1,100 @@
+共 119 次运行；崩或未跑满 8 条的：0 次（应为 0）
+
+== A. 原版：I1–I7 应当只有第 8 条红并点名该文件，base 与 C1–C5 应当 8/8 绿
+  ✓ expert/native  (无场景)  →  绿（过 8/8）红的用例序号 []
+  ✓ web/tsx  (无场景)  →  绿（过 8/8）红的用例序号 []
+  ✓ expert/native  base 不塞别的文件  →  绿（过 8/8）红的用例序号 []
+  ✓ web/tsx  base 不塞别的文件  →  绿（过 8/8）红的用例序号 []
+  ✓ expert/native  I1 塞一个用例：正则字面写的一份（一处）  →  红（过 7/8）红的用例序号 [8]  点名 ["lib/__tests__/zz-probe.test.ts"]
+  ✓ web/tsx  I1 塞一个用例：正则字面写的一份（一处）  →  红（过 7/8）红的用例序号 [8]  点名 ["lib/__tests__/zz-probe.test.ts"]
+  ✓ expert/native  I2 塞一个用例：字符串传给 new RegExp  →  红（过 7/8）红的用例序号 [8]  点名 ["lib/__tests__/zz-probe.test.ts"]
+  ✓ expert/native  I3 塞一个用例：只有 JSX 注释那一步  →  红（过 7/8）红的用例序号 [8]  点名 ["lib/__tests__/zz-probe.test.ts"]
+  ✓ expert/native  I4 塞一个用例：原来内嵌的那种（两处）  →  红（过 7/8）红的用例序号 [8]  点名 ["lib/__tests__/zz-probe.test.ts"]
+  ✓ expert/native  I5 塞在 lib 以外、与源码并排的用例文件里  →  红（过 7/8）红的用例序号 [8]  点名 ["components/zz-probe.test.ts"]
+  ✓ web/tsx  I5 塞在 lib 以外、与源码并排的用例文件里  →  红（过 7/8）红的用例序号 [8]  点名 ["components/zz-probe.test.ts"]
+  ✓ expert/native  I6 塞在 __tests__/helpers 下的辅助文件里（不是用例文件名）  →  红（过 7/8）红的用例序号 [8]  点名 ["lib/__tests__/helpers/zz-probe.ts"]
+  ✓ web/tsx  I6 塞在 __tests__/helpers 下的辅助文件里（不是用例文件名）  →  红（过 7/8）红的用例序号 [8]  点名 ["lib/__tests__/helpers/zz-probe.ts"]
+  ✓ expert/native  I7 塞一个与源码并排的 .test.tsx  →  红（过 7/8）红的用例序号 [8]  点名 ["components/zz-probe.test.tsx"]
+  ✓ web/tsx  I7 塞一个与源码并排的 .test.tsx  →  红（过 7/8）红的用例序号 [8]  点名 ["components/zz-probe.test.tsx"]
+  ✓ expert/native  C1 只认开头的（找某句注释用的）  →  绿（过 8/8）红的用例序号 []
+  ✓ web/tsx  C1 只认开头的（找某句注释用的）  →  绿（过 8/8）红的用例序号 []
+  ✓ expert/native  C2 只认结尾的  →  绿（过 8/8）红的用例序号 []
+  ✓ expert/native  C3 两头都写、但写在注释里  →  绿（过 8/8）红的用例序号 []
+  ✓ expert/native  C4 两头都写、但写在样本字符串里  →  绿（过 8/8）红的用例序号 []
+  ✓ expert/native  C5 正常引用共用的那一份  →  绿（过 8/8）红的用例序号 []
+
+== B. 共用文件的变异体（16 个应抓 + 1 个 H14 预期存活拿语料对照）
+  ✓ H1 块注释那一步去掉「前面是字母、数字、星号就不算开头」
+       expert/native → 红  红的用例 [1,2,3]
+       web/tsx → 红  红的用例 [1,2,3]
+  ✓ H2 那个条件里去掉星号
+       expert/native → 红  红的用例 [3]
+       web/tsx → 红  红的用例 [3]
+  ✓ H3 去掉「整行的双斜杠注释」那一步
+       expert/native → 红  红的用例 [1,3,4,6]
+       web/tsx → 红  红的用例 [1,3,4,6]
+  ✓ H4 行首的空白写成「任意空白」
+       expert/native → 红  红的用例 [4]
+       web/tsx → 红  红的用例 [4]
+  ✓ H5 块注释那一步挪到整行注释那一步前面
+       expert/native → 红  红的用例 [1]
+       web/tsx → 红  红的用例 [1]
+  ✓ H6 去掉 JSX 注释那一步
+       expert/native → 红  红的用例 [1,3,6,8]
+       web/tsx → 红  红的用例 [1,3,6,8]
+  ✓ H7 输出不看 keepLines、恒保留行
+       expert/native → 红  红的用例 [6]
+       web/tsx → 红  红的用例 [6]
+  ✓ H8 输出恒去掉整行
+       expert/native → 红  红的用例 [1,6]
+       web/tsx → 红  红的用例 [1,6]
+  ✓ H9 keepLines 默认成 false
+       expert/native → 红  红的用例 [1,6]
+       web/tsx → 红  红的用例 [1,6]
+  ✓ H10 整行注释连换行一起去
+       expert/native → 红  红的用例 [1,3,4,6]
+       web/tsx → 红  红的用例 [1,3,4,6]
+  ✓ H11 块注释的匹配改成贪多
+       expert/native → 红  红的用例 [1,5]
+       web/tsx → 红  红的用例 [1,5]
+  ✓ H12 整行注释那一步去掉多行标志
+       expert/native → 红  红的用例 [1,3,4,6]
+       web/tsx → 红  红的用例 [1,3,4,6]
+  ✓ H13 JSX 注释那一步不认花括号、也不带那个条件
+       expert/native → 红  红的用例 [1,2,3,6]
+       web/tsx → 红  红的用例 [1,2,3,6]
+  ✓ H14 整行注释那一步的「任意字符」换成「非换行」（预期存活，另拿语料对照）
+       expert/native → 绿  红的用例 []
+       web/tsx → 绿  红的用例 []
+  ✓ H18 那个条件里去掉数字
+       expert/native → 红  红的用例 [3]
+       web/tsx → 红  红的用例 [3]
+  ✓ H19 那个条件里去掉字母
+       expert/native → 红  红的用例 [1,2]
+       web/tsx → 红  红的用例 [1,2]
+  ✓ H21 行尾的双斜杠注释也去掉
+       expert/native → 红  红的用例 [1,2,3,4]
+       web/tsx → 红  红的用例 [1,2,3,4]
+  共用文件的变异体：应当被抓的 16 个，两种运行方式下都按预期抓到 16 个
+
+== C. 绊线与「怎么认」的变异体（13 个，全应被抓）
+  ✓ S1 绊线不比了（恒过空数组）：不同场景 7 个 ["expert:I1","expert:I2","expert:I3","expert:I4","expert:I5","expert:I6","expert:I7"]；红的用例序号 []
+  ✓ S6 认出一处不算、要两处才报：不同场景 6 个 ["expert:I1","expert:I2","expert:I3","expert:I5","expert:I6","expert:I7"]；红的用例序号 [8]
+  ✓ S7 只认开头：不同场景 6 个 ["expert:base","expert:C1","expert:C2","expert:C3","expert:C4","expert:C5"]；红的用例序号 [7,8]
+  ✓ S7b 只认结尾：不同场景 6 个 ["expert:base","expert:C1","expert:C2","expert:C3","expert:C4","expert:C5"]；红的用例序号 [7,8]
+  ✓ S2 找用例文件时不进子目录：不同场景 2 个 ["expert:base","web:base"]；红的用例序号 [8]
+  ✓ S3 只认 .test.ts、不认 .test.tsx：不同场景 2 个 ["expert:I7","web:I7"]；红的用例序号 []
+  ✓ S4 不把共用文件自己排除出去：不同场景 1 个 ["expert:base"]；红的用例序号 [8]
+  ✓ S5 共用文件里认出的处数写成 1：不同场景 1 个 ["expert:base"]；红的用例序号 [8]
+  ✓ S8 不把 __tests__ 目录下的其它文件当用例文件：不同场景 1 个 ["expert:base"]；红的用例序号 [8]
+  ✓ T1 不看正则字面：不同场景 1 个 ["expert:base"]；红的用例序号 [7,8]
+  ✓ T2 不看传给 RegExp 的字符串：不同场景 1 个 ["expert:base"]；红的用例序号 [7]
+  ✓ T3 正则字面连两头自己的斜杠一起看：不同场景 1 个 ["expert:base"]；红的用例序号 [7]
+  ✓ T5 「结尾」不要求星号前面有转义的反斜杠：不同场景 1 个 ["expert:base"]；红的用例序号 [7]
+  绊线与「怎么认」的变异体：应当被抓的 13 个，按预期抓到 13 个
+
+== D. 语料对照
+  ✓ H14（预期存活）：五个门户 src 下 710 个源码与样式文件，原版与变异体输出逐字相同 710 个（仅 CRLF 文本行尾多留 \r，行数相同=true，且五个门户 src 下 CRLF 文件数为 0）
+  ℹ T5（已被第 7 条抓住）：六个门户 149 个用例文件里，原版与变异体在 1 个文件上不同（apps/supplier-portal-next/src/lib/__tests__/supplier-status-resilience.test.ts 原版 0、变异 1——该文件确实有未转义的量词 * 紧跟 /，证明 CLOSER 要求转义反斜杠有真实用处）
+
+与预期不符的地方：0

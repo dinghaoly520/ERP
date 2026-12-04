@@ -1,0 +1,15 @@
+{
+ "helperFiles": 710,
+ "helperSame": 710,
+ "recognizerFiles": 149,
+ "recognizerSame": 148,
+ "helperDiff": [],
+ "recognizerDiff": [
+  "apps/supplier-portal-next/src/lib/__tests__/supplier-status-resilience.test.ts 原版 0、变异 1"
+ ],
+ "crlf": {
+  "sameLines": true,
+  "orig": "\"\\r\\nconst a = 1;\\r\\n\"",
+  "mutant": "\"\\nconst a = 1;\\r\\n\""
+ }
+}
