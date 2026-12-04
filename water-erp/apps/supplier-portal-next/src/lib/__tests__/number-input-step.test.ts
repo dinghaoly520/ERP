@@ -1087,6 +1087,7 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
         ".b,\n  .c  ,\n.d:not(.e, .f) { color: red; }",
         "@media print { .a { color: green } .b { color: green } }",
         "@supports (display: grid) { .g { color: black; } }",
+        "@page { margin: 1cm; }",
         ".h { background: url(data:image/png;base64,AAAA); width: calc(1px + 2px) !important; }",
         '.i::after { content: "a,{/*b}c\\"d"; }',
         ".j { color: red; color: blue; }",
