@@ -26,6 +26,32 @@ CODE_A = "91510100MA6CDEFG7T"
 CODE_B = "91110000MA01ABCD2Q"
 assert uscc_check_digit_ok(CODE_A) and uscc_check_digit_ok(CODE_B)
 
+# 编出来的身份证号：按 GB 11643 的校验位（ISO 7064 MOD 11-2）算。地区码 519901 没有分配给任何地方，
+# 出生日期与顺序号也是编的——只借它的形状（前 17 位全是数字、第 7–14 位是出生日期）
+ID_WEIGHTS = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
+ID_CHECKS = "10X98765432"
+
+
+def id_number(seq: int) -> str:
+    body = f"51990119900101{seq:03d}"
+    return body + ID_CHECKS[sum(int(c) * w for c, w in zip(body, ID_WEIGHTS)) % 11]
+
+
+def id_number_that_passes_the_code_check() -> str:
+    """一个恰好也能过统一社会信用代码校验位的身份证号（两种校验位算法不同，碰上的才算）。"""
+    for seq in range(1000):
+        if uscc_check_digit_ok(id_number(seq)):
+            return id_number(seq)
+    raise AssertionError("一千个里也没碰上一个：换一段出生日期再找")
+
+
+def table_rows(first: int, last: int) -> list:
+    """资格审查表的第 first..last 行，每行三格：项目名（各不相同）、信誉情况、备注（后两格每行一样）。"""
+    lines = []
+    for number in range(first, last + 1):
+        lines += [f"第{number}项 施工机械设备配置情况", "信誉良好", "备注：无"]
+    return lines
+
 
 class UsccCheckDigitTest(unittest.TestCase):
     def test_accepts_a_well_formed_code(self):
@@ -102,6 +128,17 @@ class ValidUsccInTest(unittest.TestCase):
         self.assertIsNone(valid_uscc_in("31510100MA6CDEFG7" + CODE_A[-1]))   # 登记管理部门代码只有 1、5、9、Y
         self.assertIsNone(valid_uscc_in("9151010AMA6CDEFG7" + CODE_A[-1]))   # 行政区划那 6 位得是数字
         self.assertIsNone(valid_uscc_in("没有代码的一行文字"))
+
+    def test_an_id_number_is_not_taken_for_a_code(self):
+        # 18 位身份证号与统一社会信用代码的校验位算法不同，约 3% 的身份证号恰好能过后者的校验位。
+        # 这样的串单独出现在一行里（法定代表人身份证明、授权委托书），不能凭它当旁证
+        number = id_number_that_passes_the_code_check()
+        self.assertEqual(len(number), 18)
+        self.assertTrue(number[:17].isdigit())
+        self.assertTrue(uscc_check_digit_ok(number), "前提：这个身份证号能过信用代码的校验位")
+        self.assertIsNone(valid_uscc_in("被授权人身份证号码 " + number))
+        self.assertEqual(valid_uscc_in("被授权人身份证号码 " + number + " " + CODE_A), CODE_A,
+                         "同一行里另有一个真的信用代码：照常认它")
 
 
 class FuseLinesTest(unittest.TestCase):
@@ -192,6 +229,13 @@ class FuseLinesTest(unittest.TestCase):
         self.assertEqual(fuse_lines(primary, [wrong]), (primary, 0))
         self.assertEqual(fuse_lines(primary, [wrong, wrong]), (primary + "\n" + wrong, 1))
 
+    def test_a_line_carrying_an_id_number_still_needs_two_sources(self):
+        # 校验位能过的身份证号不是信用代码：这一行只有一个来源读到时不添；两路读到才添
+        line = "被授权人身份证号码 " + id_number_that_passes_the_code_check()
+        primary = "授权委托书 某某工程有限公司"
+        self.assertEqual(fuse_lines(primary, [primary + "\n" + line]), (primary, 0))
+        self.assertEqual(fuse_lines(primary, [primary + "\n" + line] * 2), (primary + "\n" + line, 1))
+
     def test_blank_lines_in_the_primary_stay_and_the_added_line_goes_last(self):
         primary = "第一条 投标人名称\n\n第二条 质量保证期\n"
         extra = "第一条 投标人名称\n成立日期 二〇一〇年五月"
@@ -235,6 +279,49 @@ class MergeStripTextsTest(unittest.TestCase):
         top = "合计\n" + "\n".join(f"第{i}行" for i in range(2, 20))
         bottom = "\n".join(f"底{i}行" for i in range(1, 15)) + "\n合计"
         self.assertEqual(merge_strip_texts(top, bottom), top + "\n" + bottom)
+
+    def test_repeated_table_rows_beyond_the_overlap_band_are_kept(self):
+        # 表格里连续多行「响应：满足」。整页 25 行、重叠带约占整页高的 10%（两三行）——
+        # 按窗口逐行比对时，底条开头的 9 行都被当成顶条末尾那 10 行的又一次读数去掉了
+        head = ["第一条 投标人须知前附表", "第二条 资格审查标准", "第三条 评标办法说明"]
+        tail = ["第四条 开标程序", "第五条 中标通知书", "第六条 合同签订"]
+        top = "\n".join(head + ["响应：满足"] * 10)
+        bottom = "\n".join(["响应：满足"] * 9 + tail)
+        merged = merge_strip_texts(top, bottom).split("\n")
+        self.assertEqual(merged[:3], head)
+        self.assertEqual(merged[-3:], tail)
+        # 重叠带里那两行只留一次；其余 17 行各留各的
+        self.assertEqual(merged[3:-3], ["响应：满足"] * 17)
+
+    def test_repeated_cells_of_the_row_after_the_overlap_are_kept(self):
+        # 重叠带里是两行表格（六格），紧跟着的第三行与前两行有两格一模一样：那一格是这一行自己的内容
+        top = ["资格审查表"] + table_rows(1, 8)            # 25 行
+        bottom = table_rows(7, 14)                           # 24 行；第 7、8 行在两条里都有
+        merged = merge_strip_texts("\n".join(top), "\n".join(bottom)).split("\n")
+        self.assertEqual(merged, top + table_rows(9, 14), "重叠的第 7、8 行只留一次，第 9 行起一格不少")
+        self.assertEqual(len(merged), 25 + 18)
+
+    def test_without_a_line_that_occurs_once_the_overlap_is_no_wider_than_the_band(self):
+        # 接缝两边只有每行都一样的格子、没有哪一行是独一份的：对不齐，只能按重叠带的行数估计去重
+        top = ["资格审查表"] + table_rows(1, 6) + ["信誉良好", "备注：无"] * 3      # 第 7、8 行没有项目名
+        bottom = ["信誉良好", "备注：无"] * 5 + table_rows(11, 14)                 # 前两行与顶条重叠，第三行起是新的
+        merged = merge_strip_texts("\n".join(top), "\n".join(bottom)).split("\n")
+        self.assertEqual(merged, top + ["信誉良好", "备注：无"] * 3 + table_rows(11, 14))
+
+    def test_unique_lines_locate_an_overlap_wider_than_the_band(self):
+        # 重叠带里的行密：六行，比按条带的行数估出来的多。行行都是独一份的长句时对得上，按对上的算
+        overlap = [f"第{i}条 这一行的内容与别的哪一行都不一样所以认得出它只出现了一次" for i in range(1, 7)]
+        top = [f"上半页第{i}行" for i in range(1, 15)] + overlap
+        bottom = overlap + [f"下半页第{i}行" for i in range(1, 15)]
+        self.assertEqual(merge_strip_texts("\n".join(top), "\n".join(bottom)).split("\n"), top + bottom[6:])
+
+    def test_a_line_cut_at_the_seam_is_matched_under_the_same_alignment(self):
+        # 重叠两行，顶条那边的第二行被切掉一截：按同一个错位对上的，去掉顶条的半行、底条的第一行
+        top = "上半页第一行\n上半页第二行\n这一行两条里都有\n这一行在顶条里被切掉了后半截"
+        bottom = "这一行两条里都有\n这一行在顶条里被切掉了后半截但是在底条里是完整的\n下半页第一行"
+        self.assertEqual(merge_strip_texts(top, bottom),
+                         "上半页第一行\n上半页第二行\n这一行两条里都有\n"
+                         "这一行在顶条里被切掉了后半截但是在底条里是完整的\n下半页第一行")
 
     def test_empty_sides(self):
         self.assertEqual(merge_strip_texts("", "第一行"), "第一行")

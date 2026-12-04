@@ -7,7 +7,9 @@
      另外至少一个来源也认出了几乎相同的这一行，或者这一行里带着一个校验位正确的统一社会信用代码（底稿里没有）。
    - 在线读到的行和本机读数同等对待：只有在线读到、本机哪一路都没有的行添不进来（单一来源的字不进证据）；
    - 添的行用哪种写法：读出来一致的来源最多的那种（平票取先出现的）——与这几路谁先谁后没有关系。
-2. `merge_strip_texts`：上下两条各认了一遍，拼回一页，去掉重叠带里重复的行。
+2. `merge_strip_texts`：上下两条各认了一遍，拼回一页，去掉重叠带里重复的行。只去接缝两侧按顺序对得上的那几行；
+   对上的行里得有一行是独一份的才认这个对法，否则（表格里每行都一样的格子）按重叠带的行数估计去掉——
+   重叠带之外、内容相同的行是内容，不是重复。
 
 规则出自 2026-12-04 在五份真实难页上的实验；改动后跑 `python ocr_quality_check.py`。
 """
@@ -27,7 +29,11 @@ WEAK = 0.4
 MIN_LINE_CHARS = 4
 MIN_CJK_CHARS = 2
 MIN_ALNUM_CHARS = 6
-# 拼两条时只看顶条的末尾与底条的开头各这么大一段（重叠带在每条的两头，行密时占得多一些）
+# 上下两条各占整页的一半多一点，中间重叠这么多（占整页高的比例）。page_image.split_strips 按它切，这里按它估重叠带里有几行
+STRIP_OVERLAP = 0.10
+# 重叠带占每一条的比例：每条占整页的 (1 + 重叠比例) ÷ 2
+STRIP_OVERLAP_SHARE = STRIP_OVERLAP / ((1 + STRIP_OVERLAP) / 2)
+# 拼两条时只在顶条的末尾与底条的开头各这么大一段里找接缝（重叠带在每条的两头，行密时占得多一些）
 OVERLAP_WINDOW_PERCENT = 35
 
 # 全角字符（ＡＢＣ、１２３、：／－ 及全角小写）→ 对应的半角
@@ -93,10 +99,23 @@ def line_similarity(a: str, b: str) -> float:
     return 1.0 - distance / longer if distance <= limit else 0.0
 
 
+# 18 位身份证号的形状：前 17 位全是数字，第 7–14 位是出生日期（年 1800–2099、月 1–12、日 1–31）
+_ID_NUMBER_SHAPE = re.compile(r"[0-9]{6}(?:1[89][0-9]{2}|20[0-9]{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{3}[0-9X]")
+
+
+def looks_like_id_number(code: str) -> bool:
+    """这一串（已归一化）像不像 18 位身份证号。
+
+    两种编号的校验位算法不同，约 3% 的身份证号恰好能过统一社会信用代码的校验位。真的信用代码里前 17 位全是
+    数字、第 7–14 位又是出生日期的极少见（第 7–8 位是行政区划的末两位，得正好是 18、19、20）：像身份证号的不当信用代码用。
+    """
+    return len(code) == 18 and _ID_NUMBER_SHAPE.fullmatch(code) is not None
+
+
 def valid_uscc_in(norm: str):
-    """这一行（归一化后）里带着的、校验位正确的统一社会信用代码；没有返回 None。"""
+    """这一行（归一化后）里带着的、校验位正确的统一社会信用代码；没有返回 None。像身份证号的不算。"""
     for match in _USCC.finditer(norm):
-        if uscc_check_digit_ok(match.group()):
+        if uscc_check_digit_ok(match.group()) and not looks_like_id_number(match.group()):
             return match.group()
     return None
 
@@ -177,8 +196,76 @@ def _one_is_part_of_the_other(a: str, b: str) -> bool:
     return len(shorter) >= 4 and len(shorter) <= 0.6 * len(longer) and shorter in longer
 
 
+def _same_line(a: str, b: str):
+    """两条里的这两行是不是页面上同一行的两次读数：'same'（去掉底条的那一行）或 'part'（一个是另一个的一截，
+    去掉短的那个）；不是返回 None。不足 3 个字符的行不比——太短了，相同也说明不了什么。"""
+    if len(a) < 3 or len(b) < 3:
+        return None
+    if _same_content(a, b):
+        return "same"
+    return "part" if _one_is_part_of_the_other(a, b) else None
+
+
+def _overlap_budget(top_count: int, bottom_count: int) -> int:
+    """重叠带里大约有几行：按两条里较短的那条的行数估（取整；至少 1 行）。"""
+    return max(1, round(STRIP_OVERLAP_SHARE * min(top_count, bottom_count)))
+
+
+def _pinned(top_window: list, bottom_window: list, offset: int, run: int) -> bool:
+    """按这个错位对上的 run 行里，有没有哪一对把错位钉住了：
+
+    - 两条里一字不差、且各自在比对窗口里只出现一次的一行（编号、姓名、长句这类）；
+    - 或者一行只认出一截、另一条里是整行，而整行够长、在自己这条的窗口里只出现一次、对方窗口里没有第二个。
+
+    「只出现一次」要在整个比对窗口里数，不能只数对上的这几行：窗口里别的行也有它，就钉不住。
+    差一两个字的那一对不算：表格里相邻两行的名称常常就差一个序号（「第6项」「第7项」），按它钉会钉到错的错位上。
+    """
+    tail = top_window[len(top_window) - offset:]
+    for a, b in zip(tail[:run], bottom_window[:run]):
+        if a == b and top_window.count(a) == 1 and bottom_window.count(b) == 1:
+            return True
+        longer = a if len(a) >= len(b) else b
+        own, other = (top_window, bottom_window) if longer is a else (bottom_window, top_window)
+        if (len(longer) >= STRIP_SAME_MIN_LEN and own.count(longer) == 1 and other.count(longer) == 0
+                and _one_is_part_of_the_other(a, b)):
+            return True
+    return False
+
+
+def _seam_overlap(top_window: list, bottom_window: list, budget: int) -> tuple:
+    """找出重叠带：返回 (对齐用的错位, 要去掉的底条行数)；对不上返回 (0, 0)。两个窗口都已归一化；budget 见 _overlap_budget。
+
+    底条开头第 j 行对应顶条倒数第 k − j 行（k = 重叠的行数）。k 取 1…K 逐个试：从底条第 0 行起连续对上几行。
+
+    对上了几行，还得看这几行靠不靠得住（_pinned）：
+    - 有钉得住的错位：取其中对上最多的那个（对上的一样多时取小的——重叠得越少，去掉的越少），按对上的算。
+      重叠带里的行有疏有密，对上的行数可以比估计的多；
+    - 哪个错位都钉不住（表格里每行都一样的格子）：换个错位也对得上，对不齐——取对上最多的那个错位，但只按重叠带的
+      行数估计去掉（_overlap_budget）。
+    """
+    best_run, best_offset = 0, 0
+    pinned_run, pinned_offset = 0, 0
+    for offset in range(1, min(len(top_window), len(bottom_window)) + 1):
+        run = 0
+        while run < offset and _same_line(top_window[len(top_window) - offset + run], bottom_window[run]):
+            run += 1
+        if run > best_run:
+            best_run, best_offset = run, offset
+        if run > pinned_run and _pinned(top_window, bottom_window, offset, run):
+            pinned_run, pinned_offset = run, offset
+    if pinned_run:
+        return pinned_offset, pinned_run
+    if not best_run:
+        return 0, 0
+    return best_offset, min(best_run, budget)
+
+
 def merge_strip_texts(top: str, bottom: str) -> str:
-    """上下两条的文本拼回一页：重叠带里两边都读到的行只留一次，被切开的半行让给整行。"""
+    """上下两条的文本拼回一页：重叠带里两边都读到的行只留一次，被切开的半行让给整行。
+
+    只去掉重叠带里的行（接缝两侧按顺序对得上的那几行）。表格里连续几行一样的格子是内容：接缝两边的行逐两比对、
+    逢相同就去掉的话，重叠带之外那些行的格子会被当成重复去掉。
+    """
     top_lines = (top or "").split("\n")
     bottom_lines = (bottom or "").split("\n")
     if not (top or "").strip():
@@ -188,18 +275,16 @@ def merge_strip_texts(top: str, bottom: str) -> str:
     # 向上取整；按整数算，不用小数（20 × 0.35 在浮点里比 7 大一点，取整会多出一行）
     top_window = max(2, -(-len(top_lines) * OVERLAP_WINDOW_PERCENT // 100))
     bottom_window = max(2, -(-len(bottom_lines) * OVERLAP_WINDOW_PERCENT // 100))
+    top_norm = [normalize_line(line) for line in top_lines]
+    bottom_norm = [normalize_line(line) for line in bottom_lines]
+    offset, overlap = _seam_overlap(top_norm[max(0, len(top_lines) - top_window):], bottom_norm[:bottom_window],
+                                    _overlap_budget(len(top_lines), len(bottom_lines)))
     drop_top, drop_bottom = set(), set()
-    for i in range(max(0, len(top_lines) - top_window), len(top_lines)):
-        a = normalize_line(top_lines[i])
-        if len(a) < 3:
-            continue
-        for j in range(min(len(bottom_lines), bottom_window)):
-            b = normalize_line(bottom_lines[j])
-            if len(b) < 3:
-                continue
-            if _same_content(a, b):
-                drop_bottom.add(j)
-            elif _one_is_part_of_the_other(a, b):
-                (drop_top if len(a) < len(b) else drop_bottom).add(i if len(a) < len(b) else j)
+    for j in range(overlap):
+        i = len(top_lines) - offset + j
+        if _same_line(top_norm[i], bottom_norm[j]) == "part" and len(top_norm[i]) < len(bottom_norm[j]):
+            drop_top.add(i)     # 顶条这一行只有一截：让给底条的整行
+        else:
+            drop_bottom.add(j)
     return "\n".join([line for k, line in enumerate(top_lines) if k not in drop_top]
                      + [line for k, line in enumerate(bottom_lines) if k not in drop_bottom])
