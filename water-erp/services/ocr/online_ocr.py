@@ -49,14 +49,15 @@
 - 升档：DegradeState.try_recover——冷却期满（距最近一次失败/升档 ≥ 生效冷却）且在飞清零才升一档；
   升档后窗口内又失败退回原档重计时，连续 3 次升档失败生效冷却翻倍（5→10→20 分钟封顶）。
 - 复读页补救链 remediate_length_page：rich_layout_recognition 单页重发 → 200 DPI PNG 单页重发 →
-  删废字兜底（incomplete=True，半页胜过空页）→ 全败返回 None。重发在前：复读循环点之前的文本实测只有半页，
-  重发才拿得到整页。补救请求走同一客户端/端点/两字段，限并发 3（主批 12 + 3 = 账号上限 15），
-  429/传输错只算本步失败：不抛、不记降级。
+  转正整页 / 上下两条 / 红通道那一条（region_rescue）→ 删废字兜底（incomplete=True，半页胜过空页）→
+  全败返回 None。重发在前：复读循环点之前的文本实测只有半页，重发才拿得到整页。补救请求走同一客户端/端点/
+  两字段，限并发 3（主批 12 + 3 = 账号上限 15），429/传输错只算本步失败：不抛、不记降级。
 - 所有请求走 httpx.AsyncClient(trust_env=False) 直连：dev 进程继承 shell 代理变量，不得走代理。
 """
 
 import asyncio
 import bisect
+import io
 import logging
 import re
 import time
@@ -66,6 +67,9 @@ from typing import Iterator, Literal, Optional
 
 import httpx
 import pymupdf
+from PIL import Image
+
+from region_rescue import rescue_by_regions
 
 logger = logging.getLogger(__name__)
 
@@ -1512,8 +1516,8 @@ def _reason_detail(entries: list) -> str:
 # ── 复读页补救 ──────────────────────────────────────────────────────────────────
 #
 # 端点偶发对某页「复读」：同一段文字反复输出直到撞上输出上限（finish_reason=length）；原样重发无效，
-# 要换输入形态重试。补救链：两次重发在前（拿到「finish_reason=stop 且去空白后非空」即止），删废字只在
-# 两次重发都不成时兜底；全败返回 None，调用方把这一页落本机引擎。
+# 要换输入形态重试。补救链：两次重发在前（拿到「finish_reason=stop 且去空白后非空」即止），都不成再转正整页、
+# 切上下两条分开发；删废字只在前面全不成时兜底；全败返回 None，调用方把这一页落本机引擎。
 
 
 def find_repeat_loop_start(text: str, min_len: int = REPEAT_MIN_LEN) -> Optional[int]:
@@ -1636,22 +1640,28 @@ async def _remediate_resend(client: OnlineOcrClient, filename: str, data: bytes,
 
 
 async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, page_no: int, *,
-                                text: Optional[str] = None) -> Optional[dict]:
+                                text: Optional[str] = None, orient=None, notes: Optional[dict] = None) -> Optional[dict]:
     """复读页（finish_reason=length）补救链——重发在前、删废字兜底（R-11）。
 
     成功返回页条目 {page, text, finish_reason: "stop", remediation, incomplete}：remediation ∈ rich_layout /
-    png / trim 说明这一页是怎么救回来的，incomplete=True 只在删废字兜底时出现（文本可能只有半页）。
-    全败返回 None，调用方把这一页落本机引擎。
+    png / upright / strips / strips_red / trim 说明这一页是怎么救回来的，incomplete=True 只在删废字兜底时出现
+    （文本可能只有半页）。全败返回 None，调用方把这一页落本机引擎——那之后本机怎么认，看 `notes`。
 
     ① 版面识别单页重发（purpose=rich_layout_recognition，同一端点、同两字段）：输出带 <｜ref｜>/<｜box｜>
        标注，去掉后取可见文字。
     ② 200 DPI PNG 单页重发（purpose=text_recognition，image/png）：换一种输入形态，复读常随之消失。
-       渲染不出 PNG 不提前返回——继续走 ③，删废字可能还有半页。
-    ③ 仅当两次重发都不成、且调用方经 text 传入了端点原样返回的复读文本：trim_repeat_loop 在循环起点截断、
+       渲染不出 PNG 不提前返回——继续走 ④，删废字可能还有半页。
+    ③ ② 渲染出了 PNG、重发却仍复读：转正整页、上下两条（region_rescue.rescue_by_regions）。横着扫的页判出转了
+       多少度（`orient(image)` 异步、可选）就先把转正后的整页发一次；不成切上下两条同时发，仍复读的那条换红通道
+       再发一次。只切一刀：行不会被切断。
+    ④ 仅当 ③ 也不成、且调用方经 text 传入了端点原样返回的复读文本：trim_repeat_loop 在循环起点截断、
        留真实前缀，非空即作兜底（半页胜过空页），带 incomplete=True。实测复读循环点之前的文本中位只有
        345 字（≈半页），所以删废字不得排在重发前面——重发才拿得到整页。
     每步重发「成功」= 输出 finish_reason=stop 且去空白后非空。补救请求的 429/传输错只算本步失败，不记降级。
     page_no 只用于日志与结果条目。
+
+    `notes`（可选，调用方给的字典）：③ 跑过之后写进两样，给本机多路识别用——
+    rotation = 这一页顺时针转了多少度就正；partial = 在线正常结束、但另一条没认出来的那几条的可见文字。
     """
     stem = f"page-{page_no:04d}"
     recovered = await _remediate_resend(client, f"{stem}.pdf", page_pdf_bytes, "application/pdf",
@@ -1661,7 +1671,7 @@ async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, 
         return _remediated(page_no, recovered, "rich_layout")
     try:
         png = _render_page_png(page_pdf_bytes)
-    except Exception as exc:  # 渲染不出（零页/页面损坏等）：不停链，交给 ③ 兜底；不吞取消（CancelledError 非 Exception）
+    except Exception as exc:  # 渲染不出（零页/页面损坏等）：不停链，交给 ④ 兜底；不吞取消（CancelledError 非 Exception）
         logger.warning("remediate page=%s: PNG render failed (%s: %s), trying trimmed fallback",
                        page_no, type(exc).__name__, exc)
     else:
@@ -1669,6 +1679,17 @@ async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, 
         if recovered is not None:
             logger.info("remediate page=%s: png resend ok (%d chars)", page_no, len(recovered))
             return _remediated(page_no, recovered, "png")
+        regions = await rescue_by_regions(
+            lambda filename, data, step: _remediate_resend(client, filename, data, "image/png", OCR_PURPOSE,
+                                                            page_no, step),
+            Image.open(io.BytesIO(png)), stem, page_no, orient=orient)
+        if notes is not None:
+            notes["rotation"] = regions["rotation"]
+            notes["partial"] = regions["partial"]
+        if regions["remediation"]:
+            logger.info("remediate page=%s: %s ok (%d chars, turned %d deg)", page_no, regions["remediation"],
+                        len(regions["text"]), regions["rotation"])
+            return _remediated(page_no, regions["text"], regions["remediation"])
     if text is not None:
         trimmed = trim_repeat_loop(text)
         if trimmed.strip():
