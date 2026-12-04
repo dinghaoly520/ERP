@@ -1,0 +1,47 @@
+FAIL src/ca/ca-binding.controller.spec.ts
+  ● 能力接口：绑定状态照实返回 › 未登录、或登录人不是供应商：provider none，没有绑定、没有可用操作
+    expect(received).toEqual(expected) // deep equality
+    - Expected  - 0
+    + Received  + 1
+    +     "dual-v2",
+  ● 能力接口：「可投递方式」是兼容字段，恒等于平台收的方式 › 恒只列新版（dual-v3），不含已关闭的 dual-v2，与有没有绑定无关（没绑、旧绑定方式、已撤销、已绑、未登录、非供应商都一样）
+    expect(received).toEqual(expected) // deep equality
+    - Expected  - 0
+    + Received  + 1
+    +   "dual-v2",
+  ● 能力接口：「可投递方式」是兼容字段，恒等于平台收的方式 › 环境变量 CA_SUPPLIER_V3_ENABLED 不再起作用：设成 false，仍只列新版
+    expect(received).toEqual(expected) // deep equality
+    - Expected  - 0
+    + Received  + 1
+    +   "dual-v2",
+FAIL src/supplier-portal/supplier-portal.service.spec.ts (17.612 s)
+  ● SupplierPortalService › submitBid 拒收 dual-v2 投递（本地票 136m，仅接受 dual-v3） › 合法且完备的 dual-v2 信封（未设 BID_DUAL_ENVELOPE）→ 400 LEGACY_TRACK_CLOSED，零落库零备份零验签
+    expect(received).toBeInstanceOf(expected)
+    Expected constructor: BadRequestException
+    Received value has no prototype
+    Received value: undefined
+  ● SupplierPortalService › submitBid 拒收 dual-v2 投递（本地票 136m，仅接受 dual-v3） › 环境变量 BID_DUAL_ENVELOPE 已废除：设为 true 或 false 传入合法 dual-v2 均 400 LEGACY_TRACK_CLOSED 零副作用
+    expect(received).rejects.toMatchObject()
+    Received promise resolved instead of rejected
+  ● SupplierPortalService › submitBid 拒收 dual-v2 投递（本地票 136m，仅接受 dual-v3） › 伪造/未知 envelope.version（junk-v1、无 v3 三件套的 dual-v3）→ 400 LEGACY_TRACK_CLOSED 零副作用
+    expect(received).rejects.toMatchObject(expected)
+    - Expected  - 1
+    + Received  + 1
+    -     "error": "原投递方式已停用——请绑定 CA U盾，使用新版双信封加密投递",
+    +     "error": "原投递方式（平台代解密）已停用——请绑定 CA U盾，使用新版双信封加密投递",
+  ● SupplierPortalService › submitBid 拒收 dual-v2 投递（本地票 136m，仅接受 dual-v3） › 仅提供部分 dual-v3 字段（即使同时携带合法 dual-v2 信封）→ 不进入 submitBidV3，400 LEGACY_TRACK_CLOSED
+    expect(received).rejects.toMatchObject()
+    Received promise resolved instead of rejected
+  ● SupplierPortalService › submitBid 拒收 dual-v2 投递（本地票 136m，仅接受 dual-v3） › saveBidDraft 携带 envelope（新建与更新两路）→ 草稿不落信封，写入数据不含 envelope/envelopeVersion 键
+    expect(received).toBe(expected) // Object.is equality
+    Expected: false
+    Received: true
+  ● SupplierPortalService › submitBid 拒收 dual-v2 投递（本地票 136m，仅接受 dual-v3） › 源码绊线：supplier-portal.service.ts 代码里不再残留 BID_DUAL_ENVELOPE 与已退役投递分支的死符号
+    expect(received).not.toMatch(expected)
+    Expected pattern: not /\bBID_DUAL_ENVELOPE\b/
+    Received string:      "import { Injectable, BadRequestException, ForbiddenException, ConflictException, NotFoundException, Optional, Inject, Logger, forwardRef } from '@nestjs/common';
+Test Suites: 2 failed, 2 total
+Tests:       9 failed, 224 passed, 233 total
+Snapshots:   0 total
+Time:        18.041 s, estimated 26 s
+Ran all test suites matching --reporters=default|src/ca/ca-binding.controller.spec.ts|src/supplier-portal/supplier-portal.service.spec.ts.

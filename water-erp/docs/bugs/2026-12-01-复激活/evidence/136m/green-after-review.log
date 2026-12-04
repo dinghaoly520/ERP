@@ -1,0 +1,33 @@
+
+> api@0.0.1 test /home/asus/桌面/ERP/.worktrees/136m-close-dual-v2/water-erp/apps/api
+> jest src/ca/ca-v3-submit.spec.ts src/ca/ca-binding.controller.spec.ts src/supplier-portal/supplier-portal.service.spec.ts src/common/filters/exception-copy.spec.ts src/common/strip-comments.spec.ts --reporters=default
+
+PASS src/ca/ca-binding.controller.spec.ts
+PASS src/common/strip-comments.spec.ts
+PASS src/common/filters/exception-copy.spec.ts
+PASS src/ca/ca-v3-submit.spec.ts (5.501 s)
+[31m[Nest] 1059321  - [39m2026/12/04 20:19:33 [31m  ERROR[39m [38;5;3m[SupplierPortalService] [39m[31mdecrypt-upload MinIO putObject failed: bid-decrypted/project-1/bs-1/technical.plain[39m
+Error: disk full
+    at Object.<anonymous> (/home/asus/桌面/ERP/.worktrees/136m-close-dual-v2/water-erp/apps/api/src/supplier-portal/supplier-portal.service.spec.ts:2930:66)
+    at Promise.finally.completed (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1561:28)
+    at new Promise (<anonymous>)
+    at callAsyncCircusFn (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1501:10)
+    at _callCircusTest (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1011:40)
+    at _runTest (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:951:3)
+    at /home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:853:7
+    at _runTestsForDescribeBlock (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:866:11)
+    at _runTestsForDescribeBlock (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:861:11)
+    at _runTestsForDescribeBlock (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:861:11)
+    at run (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:765:3)
+    at runAndTransformResultsToJestFormat (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1993:21)
+    at jestAdapter (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-runner@30.4.2/node_modules/jest-runner/build/testWorker.js:276:16)
+    at runTest (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-runner@30.4.2/node_modules/jest-runner/build/testWorker.js:344:7)
+    at Object.worker (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-runner@30.4.2/node_modules/jest-runner/build/testWorker.js:498:12)
+PASS src/supplier-portal/supplier-portal.service.spec.ts (19.043 s)
+
+Test Suites: 5 passed, 5 total
+Tests:       256 passed, 256 total
+Snapshots:   0 total
+Time:        19.498 s, estimated 50 s
+Ran all test suites matching src/ca/ca-v3-submit.spec.ts|src/ca/ca-binding.controller.spec.ts|src/supplier-portal/supplier-portal.service.spec.ts|src/common/filters/exception-copy.spec.ts|src/common/strip-comments.spec.ts.
