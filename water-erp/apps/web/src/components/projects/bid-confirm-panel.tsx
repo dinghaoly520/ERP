@@ -205,7 +205,9 @@ export function BidConfirmPanel({ isOpen, onClose, project, round, onAbort, onSy
   }, [workspace, detail, project]);
   // 正选专家替换弹窗
   const [replaceModalOpen, setReplaceModalOpen] = useState(false);
-  const [replaceModalExpert, setReplaceModalExpert] = useState<{ id: string; name: string; isLead: boolean } | null>(null);
+  // 存整行（2026-12-04 修复：此前只存 {id,name,isLead}，换出卡 expertMeta 读 expertName/major/
+  // title/user 全取不到——卡片整排空白），name 保留为 toast/展示别名
+  const [replaceModalExpert, setReplaceModalExpert] = useState<(BidWorkspaceExpert & { name: string }) | null>(null);
   // 补抽弹窗（2026-12-03）：开标后专家无法前往——按席位就地补抽一名（配额 1 人）+ 短信通知 + 轮次记录
   const [reExtractOpen, setReExtractOpen] = useState(false);
   const [reExtractTarget, setReExtractTarget] = useState<{ userId: string; name: string; alreadyDeclined: boolean } | null>(null);
@@ -947,7 +949,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                     <div className="flex justify-center gap-1">
                                       {/* 替换=与候补互换（2026-10-23 口径）；补抽=按席位就地重抽（2026-12-03） */}
                                       {!isAlt && hasAlts && !isEvalStarted && !e.signedIn && (
-                                        <button onClick={() => { setReplaceModalExpert({ id: e.id, name: e.expertName, isLead: e.isLead ?? false }); setReplaceModalAlt(null); setReplaceModalError(null); setReplaceModalOpen(true); }} className="neu-btn-xs">替换</button>
+                                        <button onClick={() => { setReplaceModalExpert({ ...e, name: e.expertName }); setReplaceModalAlt(null); setReplaceModalError(null); setReplaceModalOpen(true); }} className="neu-btn-xs">替换</button>
                                       )}
                                       {!isAlt && !isEvalStarted && !e.signedIn && (
                                         <button onClick={() => { setReExtractTarget({ userId: e.userId!, name: e.expertName, alreadyDeclined: false }); setReExtractOpen(true); }} className="neu-btn-xs is-info">补抽</button>
