@@ -26,6 +26,8 @@ import type { AiProvenance } from '../utils/archive-ai-usage';
 
 interface TenderJobData {
   taskId: string;
+  /** 重新分析入队时带：采购文件重新识别一遍（补逐页来源），条款不重提 */
+  rerun?: boolean;
 }
 
 /**
@@ -85,15 +87,31 @@ export class TenderProcessor extends WorkerHost {
         Array.isArray(row.tenderPages) && row.tenderPages.length > 0
           ? (row.tenderPages as unknown as TenderPage[])
           : null;
-      if (!tenderText) {
-        const fetched = await this.plaintextFetcher.fetchTenderPlaintext(row.projectId);
-        if (fetched) {
-          const ocrResult = await processFile(this.ocrService, fetched.buffer, fetched.fileName || 'tender.pdf');
-          tenderText = ocrResult.text;
-          tenderPages = ocrResult.pages;
-        } else {
-          // 两轨均未就绪（无公告无谈判配置）：跳过招标提取，bidder 处理时降级
-          this.logger.warn(`Task ${taskId}: fetchTenderPlaintext 未就绪，跳过招标要求提取`);
+      // 重新分析（任务数据带 rerun）：已存的正文也重新识别一遍。逐页来源（哪页是难页、哪页要对照原件）
+      // 随识别结果走——上线前建的任务页上没有，只有这条路能补出来；条款不重提（第 2 步只认任务上已有的条款）。
+      if (!tenderText || job.data.rerun) {
+        const hasStored = !!tenderText;
+        try {
+          const fetched = await this.plaintextFetcher.fetchTenderPlaintext(row.projectId);
+          if (fetched) {
+            const ocrResult = await processFile(this.ocrService, fetched.buffer, fetched.fileName || 'tender.pdf');
+            // 认不出字（空正文）不覆盖已存的正文
+            if (hasStored && !ocrResult.text.trim()) {
+              this.logger.warn(`Task ${taskId}: 重新识别采购文件没有认出文字，沿用已存的正文`);
+            } else {
+              tenderText = ocrResult.text;
+              tenderPages = ocrResult.pages;
+            }
+          } else if (hasStored) {
+            this.logger.warn(`Task ${taskId}: 重新分析时取不到采购文件，沿用已存的正文`);
+          } else {
+            // 两轨均未就绪（无公告无谈判配置）：跳过招标提取，bidder 处理时降级
+            this.logger.warn(`Task ${taskId}: fetchTenderPlaintext 未就绪，跳过招标要求提取`);
+          }
+        } catch (error) {
+          // 逐页来源只是提示：已经有一份正文时，不为补它把整轮分析打失败
+          if (!hasStored) throw error;
+          this.logger.warn(`Task ${taskId}: 重新识别采购文件失败，沿用已存的正文：${(error as Error).message}`);
         }
       }
 

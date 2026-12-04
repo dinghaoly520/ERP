@@ -171,7 +171,10 @@ export class OcrService {
 
   /** 缓存键：scope + 引擎桶 + 文件内容哈希 + 影响产出的请求参数（dpi 由服务端统一掌控，不入键）。
    *  ocr:v2 起按引擎分桶（裁定 6：本机桶只允许「零在线产出」结果）；probe 不传 engine（R-23：
-   *  页数与引擎无关，所有调用方共用）；ocr:v1 旧键自然过期（TTL 7 天），不做迁移。 */
+   *  页数与引擎无关，所有调用方共用）。
+   *  ocr:v3（2026-12-04）：识别结果多了逐页来源（engine / remediation / attention），键里没有代码版本——
+   *  不升版的话，升级前 7 天内识别过的文件会一直命中不带来源的旧结果，「重新分析」也补不出来。
+   *  旧键自然过期（TTL 7 天），不做迁移；以后识别产出变了照此升版，不要手工清缓存。 */
   private cacheKey(
     scope: 'pdf' | 'img' | 'probe' | 'pdfbatch',
     buffer: Buffer,
@@ -181,7 +184,7 @@ export class OcrService {
   ): string {
     const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 40);
     const engineSeg = engine ? `:${engine}` : '';
-    return `ocr:v2:${scope}${engineSeg}:${hash}:${maxPages}:${pageRange ?? 'all'}`;
+    return `ocr:v3:${scope}${engineSeg}:${hash}:${maxPages}:${pageRange ?? 'all'}`;
   }
 
   private async cacheGet(key: string): Promise<OcrResult | null> {

@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { Provider, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'crypto';
 import { OcrService, OCR_UNLIMITED_PAGES } from './ocr.service';
 
 const okJson = {
@@ -566,23 +567,43 @@ describe('ocr 模式感知分档（在线 200 页×12 并发 / 本机 40 页串�
     let ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, responseEngine: 'deepseek' });
     (global as any).fetch = ctl.fetch;
     await svc.ocrPdf(buf);
-    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:[0-9a-f]{40}:/)]);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v3:pdf:deepseek:[0-9a-f]{40}:/)]);
     // 二次调用：deepseek 桶命中即返，不再读 local 桶
     redis.get.mockClear();
     await svc.ocrPdf(buf);
-    expect(redis.get.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:/)]);
+    expect(redis.get.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v3:pdf:deepseek:/)]);
     // 响应缺 engine 字段（旧版服务）→ 按 local 落桶；auto 先查 deepseek 再查 local
     const buf2 = Buffer.from('engine-bucket-2');
     ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
     (global as any).fetch = ctl.fetch;
     await svc.ocrPdf(buf2);
-    expect(redis.set.mock.calls.map((c: any[]) => c[0]).pop()).toMatch(/^ocr:v2:pdf:local:/);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0]).pop()).toMatch(/^ocr:v3:pdf:local:/);
     redis.get.mockClear();
     await svc.ocrPdf(buf2);
     const getKeys = redis.get.mock.calls.map((c: any[]) => c[0]);
-    expect(getKeys[0]).toMatch(/^ocr:v2:pdf:deepseek:/); // 先在线桶
-    expect(getKeys[1]).toMatch(/^ocr:v2:pdf:local:/);    // 未中再本机桶
+    expect(getKeys[0]).toMatch(/^ocr:v3:pdf:deepseek:/); // 先在线桶
+    expect(getKeys[1]).toMatch(/^ocr:v3:pdf:local:/);    // 未中再本机桶
     expect(getKeys).toHaveLength(2);
+  });
+
+  it('缓存键前缀 ocr:v3：识别结果不带逐页来源的那几版写入的 ocr:v2 旧结果不再命中', async () => {
+    // 识别结果多了逐页来源（2026-12-04）：旧缓存里没有，升一版让它们自然过期，升级后第一次识别就是新结果
+    const redis = makeRedisMock();
+    const svc = await makeService('http://a:8100', redis);
+    const buf = Buffer.from('cache-version-bump');
+    const hash = createHash('sha256').update(buf).digest('hex').slice(0, 40);
+    redis.store.set(
+      `ocr:v2:pdf:deepseek:${hash}:${OCR_UNLIMITED_PAGES}:all`,
+      JSON.stringify({ text: '旧结果', pageCount: 1, processedPages: 1, pages: [{ page: 1, text: '旧结果' }], engine: 'deepseek' }),
+    );
+    const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, responseEngine: 'deepseek' });
+    (global as any).fetch = ctl.fetch;
+    const result = await svc.ocrPdf(buf);
+    expect(result.text).not.toBe('旧结果');
+    expect(ctl.records.length).toBeGreaterThan(0);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([
+      expect.stringMatching(/^ocr:v3:pdf:deepseek:[0-9a-f]{40}:/),
+    ]);
   });
 
   it('模式探测 60s 内存缓存：连续调用只发一次 /health', async () => {
@@ -661,7 +682,7 @@ describe('ocr 模式感知分档（在线 200 页×12 并发 / 本机 40 页串�
     await svc.ocrPdf(big);
     expect(ctl.records.filter((r) => r.form.max_pages === '0')).toHaveLength(0);
     const probeKeys = redis.set.mock.calls.map((c: any[]) => c[0]).filter((k: string) => k.includes(':probe:'));
-    expect(probeKeys).toEqual([expect.stringMatching(/^ocr:v2:probe:[0-9a-f]{40}:0:all$/)]);
+    expect(probeKeys).toEqual([expect.stringMatching(/^ocr:v3:probe:[0-9a-f]{40}:0:all$/)]);
   });
 
   it('并行池协作式取消：onProgress 抛错即停派发，在飞批结束不产生未处理拒绝', async () => {
@@ -853,22 +874,22 @@ describe('ocr 批量路径：整文件结果的引擎归因与落桶（R-29）',
     );
     expect(ranges).toEqual(['1-200', '201-400']); // 布置自证：走了分批路径、两批
     expect(batchKeys).toEqual([
-      expect.stringMatching(/^ocr:v2:pdfbatch:local:/),
-      expect.stringMatching(/^ocr:v2:pdfbatch:deepseek:/),
+      expect.stringMatching(/^ocr:v3:pdfbatch:local:/),
+      expect.stringMatching(/^ocr:v3:pdfbatch:deepseek:/),
     ]);
     expect(result.engine).toBe('deepseek');
-    expect(wholeFileKeys).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:[0-9a-f]{40}:\d+:all$/)]);
+    expect(wholeFileKeys).toEqual([expect.stringMatching(/^ocr:v3:pdf:deepseek:[0-9a-f]{40}:\d+:all$/)]);
   });
 
   it('各批全是 local → 整文件 engine=local，落 local 桶', async () => {
     const { result, ranges, batchKeys, wholeFileKeys } = await runBatched(() => 'local');
     expect(ranges).toEqual(['1-200', '201-400']);
     expect(batchKeys).toEqual([
-      expect.stringMatching(/^ocr:v2:pdfbatch:local:/),
-      expect.stringMatching(/^ocr:v2:pdfbatch:local:/),
+      expect.stringMatching(/^ocr:v3:pdfbatch:local:/),
+      expect.stringMatching(/^ocr:v3:pdfbatch:local:/),
     ]);
     expect(result.engine).toBe('local');
-    expect(wholeFileKeys).toEqual([expect.stringMatching(/^ocr:v2:pdf:local:[0-9a-f]{40}:\d+:all$/)]);
+    expect(wholeFileKeys).toEqual([expect.stringMatching(/^ocr:v3:pdf:local:[0-9a-f]{40}:\d+:all$/)]);
   });
 });
 
@@ -902,7 +923,7 @@ describe('ocr 强制本机（裁定 6：知识库永远不走在线）', () => {
     let ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, responseEngine: respFn });
     (global as any).fetch = ctl.fetch;
     await svc.ocrPdf(buf);
-    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:/)]);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v3:pdf:deepseek:/)]);
     // 强制本机：不得命中在线桶
     redis.get.mockClear();
     ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, responseEngine: respFn });
@@ -911,8 +932,8 @@ describe('ocr 强制本机（裁定 6：知识库永远不走在线）', () => {
     expect(ctl.records).toHaveLength(1); // 真发请求
     const getKeys = redis.get.mock.calls.map((c: any[]) => c[0]);
     expect(getKeys.every((k: string) => !k.includes(':pdf:deepseek:'))).toBe(true); // 不读在线桶
-    expect(getKeys).toEqual([expect.stringMatching(/^ocr:v2:pdf:local:/)]);
-    expect(redis.set.mock.calls.map((c: any[]) => c[0]).pop()).toMatch(/^ocr:v2:pdf:local:/); // 写本机桶
+    expect(getKeys).toEqual([expect.stringMatching(/^ocr:v3:pdf:local:/)]);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0]).pop()).toMatch(/^ocr:v3:pdf:local:/); // 写本机桶
   });
 
   it('不复用同文件在飞的在线识别（in-flight 按引擎意向分开）', async () => {
@@ -941,13 +962,13 @@ describe('ocr 强制本机（裁定 6：知识库永远不走在线）', () => {
     let ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 }, responseEngine: (f) => (f.engine === 'local' ? 'local' : 'deepseek') });
     (global as any).fetch = ctl.fetch;
     await svc.ocrPdf(buf);
-    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:/)]);
+    expect(redis.set.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v3:pdf:deepseek:/)]);
     redis.get.mockClear();
     ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
     (global as any).fetch = ctl.fetch;
     await svc.ocrPdf(buf);
     expect(ctl.records).toHaveLength(0); // 零请求：在线桶命中
-    expect(redis.get.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v2:pdf:deepseek:/)]);
+    expect(redis.get.mock.calls.map((c: any[]) => c[0])).toEqual([expect.stringMatching(/^ocr:v3:pdf:deepseek:/)]);
   });
 });
 
@@ -967,7 +988,7 @@ describe('ocrImage 恒本机（2026-11-30 裁定：单页图片不走在线）',
     expect(arity).toBe(3);
   });
 
-  it('只读写 ocr:v2:img:local:* 桶——即便存在 deepseek 桶键也不读', async () => {
+  it('只读写 ocr:v3:img:local:* 桶——即便存在 deepseek 桶键也不读', async () => {
     const redis = makeRedisMock();
     const svc = await makeService('http://a:8100', redis);
     const ctl = mockModeFetch({ online: { enabled: true, level: 'full', concurrency: 12 } });
@@ -981,7 +1002,7 @@ describe('ocrImage 恒本机（2026-11-30 裁定：单页图片不走在线）',
       ...redis.get.mock.calls.map((c: any[]) => c[0]),
     ];
     expect(keys.some((k: string) => k.includes(':img:deepseek:'))).toBe(false);
-    expect(keys.filter((k: string) => /^ocr:v2:img:local:/.test(k)).length).toBeGreaterThan(0);
+    expect(keys.filter((k: string) => /^ocr:v3:img:local:/.test(k)).length).toBeGreaterThan(0);
   });
 });
 
@@ -1355,7 +1376,7 @@ describe('ocr 并行池：某批最终失败即停止派发（R-34）', () => {
       expect(batch2.settled()).toBe(true);
       expect((svc as any).inflightBodyWaiters).toHaveLength(0);
       const cachedKeys: string[] = redis.set.mock.calls.map((c: any[]) => c[0]);
-      expect(cachedKeys).toContainEqual(expect.stringMatching(/^ocr:v2:pdfbatch:[a-z]+:[0-9a-f]{40}:200:201-400$/));
+      expect(cachedKeys).toContainEqual(expect.stringMatching(/^ocr:v3:pdfbatch:[a-z]+:[0-9a-f]{40}:200:201-400$/));
       // 全部落定之后再核对一遍：没有新请求、没有新的进度上报、没有未处理拒绝
       expect(pageRangesSent(ctl)).toEqual(['1-200', '201-400', '1-200', '1-200']);
       expect(progress).toEqual([[0, 1200]]);

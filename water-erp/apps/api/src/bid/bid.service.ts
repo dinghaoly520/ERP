@@ -2628,6 +2628,8 @@ export class BidService {
    * bidderResult，闸门天然放行，行为与旧内联实现一致。
    * force=true（rerun 语义）：跳过幂等闸；入队失败抛 400 ENQUEUE_FAILED（非 force 仅标 FAILED 不抛，
    * 不阻塞发布/启动评标主流程）。返回 true=已入队，false=幂等跳过或队列不可用（非 force）。
+   * force 入队的任务数据带 rerun=true：分析进程把采购文件重新识别一遍——上线前建的任务页上没有逐页来源，
+   * 只有这条路能补出来（2026-12-04）；发布 / 启动评标的入队不带，那两处不重新识别。
    */
   async ensureTenderAnalysis(projectId: string, opts?: { force?: boolean }): Promise<boolean> {
     const tenderQueue = this.tenderQueue;
@@ -2666,7 +2668,8 @@ export class BidService {
       await tenderQueue.remove(tenderJobId).catch(() => {});
       await tenderQueue.add(
         'process',
-        { taskId: aiTask.id },
+        // force（重新分析）带 rerun：分析进程据此把采购文件重新识别一遍，补出逐页来源（条款不重提）
+        { taskId: aiTask.id, ...(opts?.force ? { rerun: true } : {}) },
         {
           jobId: tenderJobId,
           attempts: 3,
@@ -2782,7 +2785,8 @@ export class BidService {
       await tx.aiConcordanceResult.deleteMany({ where: { taskId } });
       await tx.aiBidderResult.deleteMany({ where: { taskId } });
       // 重置 task 为 PENDING。只重置状态并清空失败原因——requirements、aiProvenance、llmUsage 都不动
-      // （条款不重提，招标阶段的用量与提示词版本记录仍然对应现存条款）
+      // （条款不重提，招标阶段的用量与提示词版本记录仍然对应现存条款）。
+      // 采购文件的正文由分析进程重新识别后覆盖（入队带 rerun），tenderText / tenderPages 这里不动
       await tx.aiBidAnalysisTask.update({
         where: { id: taskId },
         data: { status: 'PENDING', completedAt: null, failureReason: null },
