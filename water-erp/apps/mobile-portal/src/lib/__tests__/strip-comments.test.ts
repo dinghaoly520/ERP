@@ -367,16 +367,36 @@ test('六个门户的 helpers/strip-comments.ts 代码体保持逐字相同，�
 
 test('跨门户那一段用例本身六个门户各一份：从起点那一行到文件末尾逐字相同（守六份相同的用例，自己不能先分叉）', () => {
   const appsDir = resolve(SRC, '../..');
+  /**
+   * 起点那一行在文件里的位置。这一行字样只许出现一次、并且在行首——
+   * 标记行被删掉以后，同样的字样还剩常量定义里那一处（不在行首），从那里取出来的就不是这一段了；在更前面多写一行的同理。
+   */
+  const startOf = (text: string, where: string): number => {
+    const needle = `\n${CROSS_PORTAL_HEAD}`;
+    const hits = text.split(needle).length - 1;
+    assert.equal(hits, 1, `${where} 里跨门户那一段的起点那一行应恰好出现一次（行首）：${CROSS_PORTAL_HEAD}——实际 ${hits} 次`);
+    return text.indexOf(needle) + 1;
+  };
+  // 门户 → 这一段的正文。键取自位置表，位置一定有值
+  const tails = new Map<string, string>();
   const grouping = describeGroups(Object.keys(TEST_FILES), (portal) => {
-    const rel = TEST_FILES[portal] ?? '';
-    const text = readFileSync(join(appsDir, portal, 'src', rel), 'utf8');
-    const at = text.indexOf(CROSS_PORTAL_HEAD);
-    assert.ok(at >= 0, `${portal}/src/${rel} 里找不到跨门户那一段的起点那一行：${CROSS_PORTAL_HEAD}`);
-    return text.slice(at);
+    const text = readFileSync(join(appsDir, portal, 'src', TEST_FILES[portal]), 'utf8');
+    const tail = text.slice(startOf(text, `${portal}/src/${TEST_FILES[portal]}`));
+    tails.set(portal, tail);
+    return tail;
   });
-  assert.equal(
-    grouping,
-    null,
-    `strip-comments.test.ts 里跨门户那一段不一致（内容相同的归一组：${grouping}）——这一段六个门户逐字相同，改一处须同步其余五份`,
-  );
+  if (grouping !== null) {
+    // 把头两份不一样的摆在一起比：断言失败时带逐行差异，看得出差在哪一行
+    const first = tails.entries().next().value;
+    if (first) {
+      const other = [...tails].find(([, tail]) => tail !== first[1]);
+      if (other) {
+        assert.equal(
+          other[1],
+          first[1],
+          `strip-comments.test.ts 里跨门户那一段不一致（内容相同的归一组：${grouping}）——这一段六个门户逐字相同，改一处须同步其余五份。下面是「${other[0]}」与「${first[0]}」这两份的差异`,
+        );
+      }
+    }
+  }
 });

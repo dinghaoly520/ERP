@@ -58,7 +58,7 @@ export function stripComments(
   let last = 0;
   for (const r of ranges) {
     out += src.slice(last, r.pos);
-    // 行终止符四种都留：\n \r\n \r \u2028 \u2029（只留 \n 的话，单独回车换行的文件行数会变少）
+    // 行终止符四种都留：换行 \n、回车 \r、行分隔符 \u2028、段分隔符 \u2029（回车换行 \r\n 是回车加换行；只留 \n 的话，单独回车换行的文件行数会变少）
     if (keepLines) out += src.slice(r.pos, r.end).replace(/[^\r\n\u2028\u2029]/g, '');
     last = r.end;
   }
