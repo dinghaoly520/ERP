@@ -13,6 +13,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *  · discardDraft——恢复提示上的「丢弃」：表单不动，只丢打开页面时读到的那一份；
  *  · clearDraft——调用方随后会清空表单（删除草稿）、回填表单（补正）或离开页面（提交成功）：清空、回填的那一下不存。
  *    清空（回填）表单要和它在同一段同步代码里——中间隔一次等待，那一下会被当成新改动存起来。
+ *
+ * 恢复提示还开着的时候（「检测到本地草稿，是否恢复？」）先不自动保存（暂停落盘）：
+ * 不然用户没点「恢复草稿」「丢弃」、直接开始填，0.8 秒后旧草稿就被新内容盖掉，提示条上还挂着旧时间。
+ * 用户一开始填，页面就把提示收起（useDismissRecoveryWhenDataChanges）——等于替用户选了不恢复，之后照常自动保存。
+ * 两个页面（提交页、注册页）同一口径：自动保存传 paused: 提示开没开，再挂上那个收起的副作用，两处看同一份表单内容。
  */
 const PREFIX = "supplier_draft:";
 
@@ -44,13 +49,15 @@ export interface AutoSaveBaseline {
   suppressNext: boolean;
 }
 
-/** off = 自动保存未启用；baseline = 刚启用，记基线；swallowed = 清除草稿后表单被清空的那一下；unchanged = 内容没变；save = 落盘 */
-export type AutoSaveVerdict = "off" | "baseline" | "swallowed" | "unchanged" | "save";
+/** off = 自动保存未启用；baseline = 刚启用，记基线；paused = 恢复提示还开着，暂停落盘；swallowed = 清除草稿后表单被清空的那一下；unchanged = 内容没变；save = 落盘 */
+export type AutoSaveVerdict = "off" | "baseline" | "paused" | "swallowed" | "unchanged" | "save";
 
 /** 自动保存每次重跑时的判定——纯函数，不依赖 React，便于单测。
  *  未启用期间什么都不记，下一次启用以当时的内容为基线：页面把读来的表单文字回填之后
- *  再启用自动保存，回填的内容就不会被当成新改动存成本地草稿。 */
-export function judgeAutoSave(b: AutoSaveBaseline, enabled: boolean, json: string): AutoSaveVerdict {
+ *  再启用自动保存，回填的内容就不会被当成新改动存成本地草稿。
+ *  paused（恢复提示还开着）：这期间不判、「上一次判过的内容」也不动——提示收起之后，比提示出现之前变了的那一下才是新改动。
+ *  只用在恢复提示上（提示只在页面读内容的时候出现，那时没有保存在途）。 */
+export function judgeAutoSave(b: AutoSaveBaseline, enabled: boolean, json: string, paused = false): AutoSaveVerdict {
   if (!enabled) {
     b.wasEnabled = false;
     return "off";
@@ -61,6 +68,9 @@ export function judgeAutoSave(b: AutoSaveBaseline, enabled: boolean, json: strin
     b.suppressNext = false; // 基线是启用时的内容，之后的变化都是用户的：之前留下的「吞掉下一次」作废
     return "baseline";
   }
+  // 恢复提示还开着（用户还没选「恢复草稿」或「丢弃」）：先不判，基线不动。
+  // 排在记基线之后：刚启用就处在暂停中（页面读完内容才出提示、才启用），启用时的内容先记作基线
+  if (paused) return "paused";
   if (b.suppressNext) {
     b.suppressNext = false;
     if (json === b.lastJson) return "unchanged"; // 清除草稿时表单没被清空：没什么可吞的，标记当场撤掉
@@ -89,7 +99,13 @@ export interface UseAutoSaveReturn {
 export function useAutoSave<T extends object>(
   key: string,
   data: T,
-  options: { debounce?: number; enabled?: boolean } = {},
+  options: {
+    debounce?: number;
+    /** false = 停用：这期间什么都不记，再启用时以当时的内容为基线 */
+    enabled?: boolean;
+    /** true = 暂停落盘（恢复提示还开着）：这期间不存、不标未保存；提示收起之后，比暂停之前变了的那一下才算新改动 */
+    paused?: boolean;
+  } = {},
 ): UseAutoSaveReturn {
   const debounce = options.debounce ?? 800;
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
@@ -118,7 +134,7 @@ export function useAutoSave<T extends object>(
 
   useEffect(() => {
     const json = JSON.stringify(data);
-    if (judgeAutoSave(baseline.current, options.enabled !== false, json) !== "save") return;
+    if (judgeAutoSave(baseline.current, options.enabled !== false, json, options.paused === true) !== "save") return;
     setDirty(true);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
@@ -134,7 +150,7 @@ export function useAutoSave<T extends object>(
       if (timer.current) clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, JSON.stringify(data), options.enabled, debounce, clearTick]);
+  }, [key, JSON.stringify(data), options.enabled, debounce, clearTick, options.paused]);
 
   const restoreDraft = useCallback((): unknown | null => {
     const blob = readBlob<T>(key);
@@ -171,4 +187,40 @@ export function useAutoSave<T extends object>(
   const markClean = useCallback(() => setDirty(false), []);
 
   return { lastSavedAt, storedAt, hasDraft, dirty, restoreDraft, discardDraft, clearDraft, markClean };
+}
+
+/** 恢复提示用的状态（每个 useDismissRecoveryWhenDataChanges 实例一份） */
+export interface RecoveryPromptBaseline {
+  /** 恢复提示刚出来时表单的内容（JSON）；null = 提示没开着 */
+  jsonAtShown: string | null;
+}
+
+/** closed = 提示没开着；shown = 提示刚出来，记下这时候的内容；keep = 内容没变，提示留着；dismiss = 内容变了，把提示收起 */
+export type RecoveryPromptVerdict = "closed" | "shown" | "keep" | "dismiss";
+
+/** 恢复提示还开着的时候，表单内容变没变——纯函数，不依赖 React，便于单测。
+ *  用户没点「恢复草稿」「丢弃」、直接开始填：把提示收起（等于替用户选了不恢复），自动保存接着存他填的内容。
+ *  提示刚出来那一下不算——那时候的内容是读来、回填的。提示收了之后再出来，重新记。 */
+export function judgeRecoveryPrompt(b: RecoveryPromptBaseline, open: boolean, json: string): RecoveryPromptVerdict {
+  if (!open) {
+    b.jsonAtShown = null;
+    return "closed";
+  }
+  if (b.jsonAtShown === null) {
+    b.jsonAtShown = json;
+    return "shown";
+  }
+  return b.jsonAtShown === json ? "keep" : "dismiss";
+}
+
+/** 恢复提示还开着的时候，表单内容一变，就把提示收起。和 useAutoSave 的「暂停落盘」配套：
+ *  提示开着时不落盘；内容一变先在这里把提示收起，自动保存下一次判到「提示已经收起」才落盘。
+ *  data 要和交给 useAutoSave 的是同一份——少看一个字段，在那个字段里输入提示不收起、自动保存一直停着 */
+export function useDismissRecoveryWhenDataChanges(open: boolean, data: unknown, dismiss: () => void): void {
+  const json = JSON.stringify(data);
+  const shown = useRef<RecoveryPromptBaseline>({ jsonAtShown: null });
+  // dismiss 是调用方每次渲染新传的函数：副作用跟着每次渲染重跑，判出来多半是「内容没变」，没什么开销
+  useEffect(() => {
+    if (judgeRecoveryPrompt(shown.current, open, json) === "dismiss") dismiss();
+  }, [open, json, dismiss]);
 }

@@ -6,10 +6,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { judgeAutoSave, type AutoSaveBaseline } from '../../hooks/use-auto-save';
+import {
+  judgeAutoSave,
+  judgeRecoveryPrompt,
+  type AutoSaveBaseline,
+  type RecoveryPromptBaseline,
+} from '../../hooks/use-auto-save';
 import { stripComments } from './helpers/strip-comments';
 
 const fresh = (): AutoSaveBaseline => ({ lastJson: null, wasEnabled: false, suppressNext: false });
+const promptFresh = (): RecoveryPromptBaseline => ({ jsonAtShown: null });
 
 test('未启用时什么都不判；首次启用把当时的内容记作基线，不落盘', () => {
   const b = fresh();
@@ -76,6 +82,61 @@ test('记基线时把「吞掉下一次」清掉：清除草稿时自动保存�
   assert.equal(judgeAutoSave(b, true, '{"a":"新"}'), 'save');
 });
 
+// ── 恢复提示还开着：暂停落盘（用户没点「恢复草稿」「丢弃」之前，不自动保存） ──
+
+test('恢复提示还开着（暂停落盘）：内容变了也不存、不动「上一次判过的内容」；提示收起后，这一下才算新改动', () => {
+  const b = fresh();
+  judgeAutoSave(b, true, '{"a":""}');
+  // 用户没点「恢复草稿」「丢弃」，直接开始填——不暂停的话，0.8 秒后旧草稿就被这一下盖掉
+  assert.equal(judgeAutoSave(b, true, '{"a":"直接开始填了"}', true), 'paused');
+  assert.equal(b.lastJson, '{"a":""}', '暂停期间不动「上一次判过的内容」——动了的话，提示收起后这一下会被当成「内容没变」，找不回来');
+  // 页面把提示收起了（等于替用户选了不恢复）
+  assert.equal(judgeAutoSave(b, true, '{"a":"直接开始填了"}'), 'save', '紧接着的第一次改动照常落盘、照常标未保存');
+  assert.equal(b.lastJson, '{"a":"直接开始填了"}');
+});
+
+test('暂停期间内容没变：提示收起之后什么都不存（点了「丢弃」就是这一种），之后有改动照常', () => {
+  const b = fresh();
+  judgeAutoSave(b, true, '{"a":""}');
+  assert.equal(judgeAutoSave(b, true, '{"a":""}', true), 'paused');
+  assert.equal(judgeAutoSave(b, true, '{"a":""}'), 'unchanged');
+  assert.equal(judgeAutoSave(b, true, '{"a":"改了一处"}'), 'save');
+});
+
+test('刚启用就处在暂停中：先把启用时的内容记作基线，再暂停——读来、回填的内容不会被存成草稿', () => {
+  const b = fresh();
+  assert.equal(judgeAutoSave(b, true, '{"a":"读来回填的"}', true), 'baseline', '先记基线');
+  assert.equal(judgeAutoSave(b, true, '{"a":"读来回填的"}', true), 'paused');
+  assert.equal(judgeAutoSave(b, true, '{"a":"读来回填的"}'), 'unchanged', '提示收起：内容和基线一样，不存');
+  assert.equal(judgeAutoSave(b, true, '{"a":"改了一处"}'), 'save');
+});
+
+test('没启用时不管暂停不暂停都不判（停用优先于暂停）', () => {
+  const b = fresh();
+  assert.equal(judgeAutoSave(b, false, '{"a":"旧"}', true), 'off');
+  assert.equal(b.lastJson, null, '未启用时不记内容');
+});
+
+test('恢复提示：没开着什么都不记；刚出来记下这时候的内容——读来、回填的不算用户输入', () => {
+  const p = promptFresh();
+  assert.equal(judgeRecoveryPrompt(p, false, '{"a":1}'), 'closed');
+  assert.equal(p.jsonAtShown, null, '提示没开着：不记内容');
+  assert.equal(judgeRecoveryPrompt(p, true, '{"a":"读来回填的"}'), 'shown', '提示刚出来');
+  assert.equal(p.jsonAtShown, '{"a":"读来回填的"}');
+  assert.equal(judgeRecoveryPrompt(p, true, '{"a":"读来回填的"}'), 'keep', '内容没变：提示留着');
+});
+
+test('恢复提示：开着的时候内容变了就收起（用户没点「恢复」「丢弃」直接开始填）；收了之后再出来，重新记', () => {
+  const p = promptFresh();
+  judgeRecoveryPrompt(p, true, '{"a":"读来回填的"}');
+  assert.equal(judgeRecoveryPrompt(p, true, '{"a":"用户开始填了"}'), 'dismiss', '内容变了：把提示收起');
+  assert.equal(judgeRecoveryPrompt(p, false, '{"a":"用户开始填了"}'), 'closed', '提示收起之后');
+  assert.equal(p.jsonAtShown, null, '收起时把记着的内容清掉——不清的话，下次提示一出来、内容对不上就当场被收起');
+  assert.equal(judgeRecoveryPrompt(p, true, '{"a":"用户开始填了"}'), 'shown', '提示再出来：按这时候的内容重新记');
+  assert.equal(judgeRecoveryPrompt(p, true, '{"a":"用户开始填了"}'), 'keep', '刚出来不会被当场收起');
+  assert.equal(judgeRecoveryPrompt(p, true, '{"a":"又填了一点"}'), 'dismiss');
+});
+
 const hookSrc = readFileSync(new URL('../../hooks/use-auto-save.ts', import.meta.url), 'utf8');
 const submitSrc = readFileSync(new URL('../../app/(main)/bids/[id]/submit/page.tsx', import.meta.url), 'utf8');
 const registerSrc = readFileSync(new URL('../../app/register/page.tsx', import.meta.url), 'utf8');
@@ -113,11 +174,49 @@ const callAt = (code: string, method: string) => code.search(new RegExp('draft\\
 /** 标着这个文字的按钮接的是不是这个处理函数（直接传函数、或包一层箭头函数都算接上） */
 const buttonBinds = (code: string, handler: string, label: string) =>
   new RegExp('onClick=\\{(?:' + handler + '|\\(\\) => ' + handler + '\\(\\))\\}>\\s*' + label + '\\s*<\\/').test(code);
+/** 某个调用括号里的实参原文（传进来的代码去过注释、空白已压平）：从左括号起按括号配对到收尾 */
+function callArgs(code: string, call: string): string {
+  const at = code.indexOf(call);
+  assert.ok(at > 0, '找不到调用：' + call);
+  let depth = 0;
+  for (let i = at + call.length - 1; i < code.length; i += 1) {
+    if (code[i] === '(') depth += 1;
+    else if (code[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return code.slice(at + call.length, i);
+    }
+  }
+  assert.fail('找不到 ' + call + ' 的收尾');
+}
+/** 实参原文按最外层的逗号拆开（括号里的逗号、箭头函数、对象字面量都不拆） */
+function splitArgs(args: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < args.length; i += 1) {
+    if ('({['.includes(args[i])) depth += 1;
+    else if (')]}'.includes(args[i])) depth -= 1;
+    else if (args[i] === ',' && depth === 0) {
+      out.push(args.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(args.slice(start).trim());
+  return out;
+}
+/** 页面把哪一份「表单内容」交给了自动保存、又交给了「内容一变就收起提示」，「提示开没开」用的是哪个状态 */
+function recoveryWiring(code: string, page: string) {
+  const [, data, options] = splitArgs(callArgs(code, 'useAutoSave('));
+  const pausedWhen = /\bpaused:\s*([A-Za-z_$][\w$]*)/.exec(options)?.[1];
+  assert.ok(pausedWhen, page + '：自动保存要传「暂停」，跟着提示开没开走——不传的话，提示还开着就落盘，旧草稿被盖掉');
+  const [open, seenData, onDismiss] = splitArgs(callArgs(code, 'useDismissRecoveryWhenDataChanges('));
+  return { data, pausedWhen, open, seenData, onDismiss };
+}
 const hookCode = flat(hookSrc);
 
 test('钩子接线：副作用里用这个判定，只有判「落盘」才标记未保存、才计时写浏览器本地', () => {
-  const judge = 'judgeAutoSave(baseline.current, options.enabled !== false, json)';
-  assert.equal(hookSrc.split(judge).length - 1, 1, '判定只调一处');
+  const judge = 'judgeAutoSave(baseline.current, options.enabled !== false, json, options.paused === true)';
+  assert.equal(hookSrc.split(judge).length - 1, 1, '判定只调一处，「暂停」按布尔传进去');
   const judgeAt = hookSrc.indexOf(judge);
   const onlySave = hookSrc.indexOf('!== "save") return;', judgeAt);
   assert.ok(onlySave > judgeAt, '不判「落盘」就到此为止');
@@ -127,15 +226,16 @@ test('钩子接线：副作用里用这个判定，只有判「落盘」才标�
   assert.ok(hookSrc.includes('baseline.current.suppressNext = true;'), '清除草稿时置「吞掉下一次」');
 });
 
-test('钩子接线：落盘的副作用跟着「是否启用」和草稿键重跑，也跟着「清除次数」重跑', () => {
+test('钩子接线：落盘的副作用跟着「是否启用」和草稿键重跑，也跟着「清除次数」重跑，还跟着「暂停」重跑', () => {
   // 依赖里少了「是否启用」，停用再启用就不重跑：恢复启用时记不了基线，用户接下来的第一次改动被当成基线吞掉；
-  // 少了「清除次数」，清除草稿时不重跑：「吞掉下一次」留到用户的下一次改动（本地票 136f）
+  // 少了「清除次数」，清除草稿时不重跑：「吞掉下一次」留到用户的下一次改动（本地票 136f）；
+  // 少了「暂停」，提示收起时不重跑：暂停期间的改动要等到下一次输入才判得到
   const deps = hookCode.match(/\}, \[([^\]]*)\]\); const restoreDraft = useCallback\(/);
   assert.ok(deps, '找不到落盘副作用的依赖数组');
   assert.deepEqual(
     deps[1].split(',').map((item) => item.trim()).sort(),
-    ['JSON.stringify(data)', 'clearTick', 'debounce', 'key', 'options.enabled'],
-    '依赖：草稿键、表单内容、是否启用、防抖时长、清除次数（少一个都不行，顺序随意）',
+    ['JSON.stringify(data)', 'clearTick', 'debounce', 'key', 'options.enabled', 'options.paused'],
+    '依赖：草稿键、表单内容、是否启用、防抖时长、清除次数、暂停（少一个都不行，顺序随意）',
   );
 });
 
@@ -161,6 +261,20 @@ test('钩子接线：「丢弃」只丢打开页面时读到的那一份草稿�
   assert.ok(!discardBody.includes('setDirty'), '「丢弃」不动未保存标记');
   assert.ok(!discardBody.includes('setLastSavedAt'), '「丢弃」不动「已自动保存」——用户这次填的内容确实存过了');
   assert.ok(hookCode.includes('foundTsRef.current = existing ? existing.ts : null;'), '打开页面时记下读到的那份草稿的存储时间');
+});
+
+test('钩子接线：提示开着且表单内容变了才把提示收起——「提示开没开」和表单内容都在这个副作用的依赖里', () => {
+  // 依赖里少了表单内容：用户开始填了提示也不收起，自动保存一直停着，这一页再也不存草稿；
+  // 少了「提示开没开」：提示刚出来那一下记不下「这时候的内容」，第一次输入被当成「刚出来」——要输入到第二次才收起
+  const body = braceBody(hookCode, 'export function useDismissRecoveryWhenDataChanges(');
+  const judgeAt = body.indexOf('judgeRecoveryPrompt(shown.current, open, json)');
+  const dismissAt = body.indexOf('dismiss();');
+  assert.ok(judgeAt > 0, '副作用里用这个判定：传的是「提示刚出来时记的内容」「提示开没开」和表单内容');
+  assert.ok(dismissAt > judgeAt, '收起提示的调用在判定之后');
+  assert.ok(body.slice(judgeAt, dismissAt).includes('"dismiss"'), '判「收起」才调');
+  const deps = body.match(/\}, \[([^\]]*)\]\);/);
+  assert.ok(deps, '找不到这个副作用的依赖数组');
+  assert.deepEqual(deps[1].split(',').map((item) => item.trim()).sort(), ['dismiss', 'json', 'open'], '依赖：提示开没开、表单内容、收起的调用（前两个少一个都不行，顺序随意）');
 });
 
 // ── 两个页面怎么调 ──
@@ -208,4 +322,22 @@ test('注册页：「重新开始」恢复提示改调 discardDraft；补正回�
   const cleared = callAt(refill, 'clearDraft');
   assert.ok(refilled > 0 && cleared > refilled, '补正回填：先回填表单，再清除本地草稿');
   assert.ok(!refill.slice(refilled, cleared).includes('await'), '回填和清除草稿之间不能有等待——这两步要在同一段同步代码里（钩子的约定：清除草稿时，调用方随后清空或回填表单的那一下不存）');
+});
+
+// ── 恢复提示还开着：自动保存暂停，用户直接开始填就把提示收起（两个页面同一口径） ──
+
+test('提交页：恢复提示还开着时自动保存暂停；表单内容一变就把提示收起——两处看的是同一份表单内容、同一个「提示开没开」', () => {
+  const w = recoveryWiring(flat(submitSrc), '提交页');
+  assert.equal(w.data, 'form');
+  assert.equal(w.pausedWhen, w.open, '「暂停」和「收起」看的是同一个状态');
+  assert.equal(w.seenData, w.data, '「内容一变就收起」看的就是交给自动保存的那份内容——少看一个字段，在那个字段里输入提示不收起、自动保存一直停着');
+  assert.ok(!w.onDismiss.includes('draft.'), '收起提示只是收起：不删浏览器里的旧草稿——用户输入一下马上离开的话，旧草稿还在，下次还能恢复');
+});
+
+test('注册页：恢复提示还开着时自动保存暂停；表单内容一变就把提示收起——两处看的是同一份草稿内容、同一个「提示开没开」', () => {
+  const w = recoveryWiring(flat(registerSrc), '注册页');
+  assert.equal(w.data, 'draftData');
+  assert.equal(w.pausedWhen, w.open, '「暂停」和「收起」看的是同一个状态');
+  assert.equal(w.seenData, w.data, '「内容一变就收起」看的就是交给自动保存的那份内容——少看一个字段，在那个字段里输入提示不收起、自动保存一直停着');
+  assert.ok(!w.onDismiss.includes('draft.'), '收起提示只是收起：不删浏览器里的旧草稿——用户输入一下马上离开的话，旧草稿还在，下次还能恢复');
 });

@@ -16,7 +16,7 @@ import {
   judgeSubmitReadiness, submitBlockFor, cannotSubmitTitle, SUBMIT_BLOCK_COPY,
   type SccaSubmitContext, type SubmitBlock,
 } from "@/lib/submit-readiness";
-import { useAutoSave } from "@/hooks/use-auto-save";
+import { useAutoSave, useDismissRecoveryWhenDataChanges } from "@/hooks/use-auto-save";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { SpPageHero } from "@/components/sp-page-hero";
 import { SubmittedBidSummary, intentGateBlocks, isSealedSubmission } from "@/components/submitted-bid-summary";
@@ -221,7 +221,10 @@ function BidSubmitInner() {
 
   // 文字字段本地草稿（dual-v3 文件不落草稿——刷新即丢，离开守卫兜底）
   const draftKey = `bidsubmit:${projectId}:${profile?.userId || ''}`;
-  const draft = useAutoSave(draftKey, form, { enabled: autoSaveReady });
+  // 恢复提示还开着（用户还没选「恢复草稿」或「丢弃」）时先不自动保存：不然用户直接开始填，旧草稿 0.8 秒后就被新内容盖掉。
+  // 表单内容一变（用户直接开始填）就把提示收起——等于替用户选了不恢复，之后照常自动保存
+  const draft = useAutoSave(draftKey, form, { enabled: autoSaveReady, paused: showRecovery });
+  useDismissRecoveryWhenDataChanges(showRecovery, form, () => setShowRecovery(false));
   // SUP-P1-04（2026-09-29）：draftKey 首渲染时 profile 尚为 null（userId 段为空）——
   // 挂载 effect 闭包若直读 draftKey / draft 实例，会与 useAutoSave 内部（key 变化后
   // 重跑）写入的带 userId 键永不相交，恢复横幅成不可达死 UI。经 ref 取最新键与最新实例。
