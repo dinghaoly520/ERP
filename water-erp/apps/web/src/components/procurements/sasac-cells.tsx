@@ -67,12 +67,17 @@ export function SelectCell({
             const r = anchorRef.current?.getBoundingClientRect();
             if (r) {
               const flip = r.bottom + POP_H + 8 > window.innerHeight && r.top > POP_H + 16;
-              setRect({ top: flip ? r.top - POP_H - 8 : r.bottom + 8, left: r.left, width: Math.max(r.width, 200) });
+              // 面板宽度按最长选项估宽收缩（2026-12-04 用户裁定）：CJK 11px 字号估 12px/字 +
+              // 内边距与对勾；带搜索（选项>8）再放宽 64 给搜索框；下限 96、上限 max(触发格宽, 240)
+              const longest = Math.max(...options.map((o) => o.length), value.length);
+              const est = longest * 12 + 44 + (showSearch ? 64 : 0);
+              const width = Math.max(96, Math.min(est, Math.max(r.width, 240)));
+              setRect({ top: flip ? r.top - POP_H - 8 : r.bottom + 8, left: r.left, width });
             }
           }
           setOpen((o) => !o);
         }}
-        className={`flex w-full items-center justify-center gap-1 truncate text-[11px] font-medium outline-none ${empty ? "font-bold text-[color:var(--danger)]" : valueTone?.(value) || "text-[color:var(--foreground)]"}`}
+        className={`flex w-full items-center justify-between gap-1 text-left text-[11px] font-medium outline-none ${empty ? "font-bold text-[color:var(--danger)]" : valueTone?.(value) || "text-[color:var(--foreground)]"}`}
         aria-label="选择指标值"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -102,19 +107,19 @@ export function SelectCell({
             </div>
           )}
           {value ? (
-            <button type="button" role="option" aria-selected onClick={() => pick(value)} className="mb-0.5 flex w-full items-center justify-between rounded-[10px] px-2.5 py-[7px] text-center text-[11px] font-bold text-[var(--accent)]" style={{ background: "oklch(1 0 0)", boxShadow: "inset 0 1px 0 oklch(1 0 0 / 0.95), 2px 2px 6px oklch(0.55 0.03 258 / 0.16), -1px -1px 2px oklch(1 0 0 / 0.9)" }}>
+            <button type="button" role="option" aria-selected onClick={() => pick(value)} className="mb-0.5 flex w-full items-center justify-between rounded-[10px] px-2.5 py-[7px] text-left text-[11px] font-bold text-[var(--accent)]" style={{ background: "oklch(1 0 0)", boxShadow: "inset 0 1px 0 oklch(1 0 0 / 0.95), 2px 2px 6px oklch(0.55 0.03 258 / 0.16), -1px -1px 2px oklch(1 0 0 / 0.9)" }}>
               <span className="truncate">{value}</span>
               <Check size={11} strokeWidth={2.4} className="shrink-0" />
             </button>
           ) : (
-            <div className="px-2 py-1 text-center text-[10px] font-bold text-[color:var(--danger)]">待补录</div>
+            <div className="px-2 py-1 text-left text-[10px] font-bold text-[color:var(--danger)]">待补录</div>
           )}
           {filtered.filter((o) => o !== value).map((o) => (
-            <button key={o} type="button" role="option" aria-selected={false} onClick={() => pick(o)} className="w-full truncate rounded-[8px] px-2 py-1.5 text-center text-[11px] text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]">
+            <button key={o} type="button" role="option" aria-selected={false} onClick={() => pick(o)} className="w-full truncate rounded-[8px] px-2 py-1.5 text-left text-[11px] text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]">
               {o}
             </button>
           ))}
-          {filtered.length === 0 && <div className="px-2 py-2 text-center text-[10px] text-[color:var(--muted-foreground)]">无匹配项</div>}
+          {filtered.length === 0 && <div className="px-2 py-2 text-left text-[10px] text-[color:var(--muted-foreground)]">无匹配项</div>}
         </div>,
         document.body,
       )}
