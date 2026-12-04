@@ -3078,11 +3078,13 @@ export class BidService {
     const ocrAttention = buildOcrAttention({
       tenderPages: task.tenderPages,
       aiProvenance: task.aiProvenance,
-      bidders: task.bidderResults.map((b) => ({
-        bidderResultId: b.id,
-        supplierId: b.bidSupplierId,
-        supplierName: b.bidSupplier.supplierName,
-      })),
+      bidders: task.bidderResults
+        .filter((b) => b.status !== 'FAILED')
+        .map((b) => ({
+          bidderResultId: b.id,
+          supplierId: b.bidSupplierId,
+          supplierName: b.bidSupplier.supplierName,
+        })),
     });
     return {
       exists: true,

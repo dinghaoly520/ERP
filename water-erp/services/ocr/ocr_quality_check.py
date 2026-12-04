@@ -226,7 +226,7 @@ def field_found(text, name, value) -> bool:
         if not match:
             raise QualityCheckError(f"参考值 {name} 要写全年月日（如 2021-01-21），按日期比才比得了")
         year, month, day = match.group(1), int(match.group(2)), int(match.group(3))      # 月、日去掉前导 0：比的时候有没有 0 都算
-        return re.search(rf"{year}(?:[-./年])0?{month}(?:[-./月])0?{day}日?", flat) is not None
+        return re.search(rf"{year}(?:[-./年])0?{month}(?:[-./月])0?{day}(?!\d)日?", flat) is not None
     return normalize_line(value) in flat
 
 

@@ -148,6 +148,8 @@ class FieldMatchTest(unittest.TestCase):
         self.assertTrue(check.field_found("2021年1月21日", "date_found", "2021年01月21日"))
         self.assertFalse(check.field_found("2021年01月22日", "date_found", "2021年01月21日"))
         self.assertFalse(check.field_found("2021年11月21日", "date_found", "2021年01月21日"))
+        # 21 日不能误配参考值 2 日（日后不得再紧跟数字）
+        self.assertFalse(check.field_found("成立日期 2021年01月21日", "date_found", "2021-01-02"))
 
     def test_a_date_field_without_a_full_date_in_the_reference_is_an_error(self):
         with self.assertRaises(check.QualityCheckError):

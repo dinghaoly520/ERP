@@ -154,7 +154,6 @@ export class BidderProcessor extends WorkerHost {
       }
 
       await this.updateBidderStatus(bidderResultId, AiBidderStatus.OCR_COMPLETED);
-      await this.recordBidderOcrAttention(taskId, bidderResultId, techOcr.pages, bizOcr?.pages);
 
       // 识别之后、提取之前：标书正文超窗 → 确定性跳过（FAILED + 原因），不再吃队列的 3 次重试。
       // 关键信息提取是整份单发，超窗的标书必被模型拒收；不在这里设「识别前按文件字节预闸」（PDF 字节与文本长度无关）。
@@ -169,6 +168,8 @@ export class BidderProcessor extends WorkerHost {
         await this.checkTaskCompletion(taskId);
         return { skipped: true, bidderResultId, reason: 'over_context' };
       }
+
+      await this.recordBidderOcrAttention(taskId, bidderResultId, techOcr.pages, bizOcr?.pages);
 
       stage = '提取标书关键信息';
       // 2. 提取投标单位关键信息（LLM）

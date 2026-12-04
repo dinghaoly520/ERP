@@ -75,6 +75,13 @@ class SimilarityTest(unittest.TestCase):
     def test_one_character_off_costs_one_tenth_of_ten(self):
         self.assertAlmostEqual(line_similarity("注册资本为壹仟万元整", "注册资本木壹仟万元整"), 0.9)
 
+    def test_leading_character_insert_or_delete_does_not_cost_an_extra_edit(self):
+        # 队首多出一个噪字同时中间有几处差字：真实编辑距离 4/17（相似度 13/17 ≈ 0.765），带状算法首列不归零会误判为 0
+        self.assertAlmostEqual(
+            line_similarity("ED6有期类用0日名59公统日6本", "D6有代类用0日名9公型日6本"),
+            13 / 17,
+        )
+
     def test_a_longer_line_containing_the_other_counts_the_extra_characters(self):
         self.assertAlmostEqual(line_similarity("投标人名称", "投标人名称加盖公章"), 1 - 4 / 9)
 

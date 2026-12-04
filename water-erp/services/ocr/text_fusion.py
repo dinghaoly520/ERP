@@ -67,7 +67,8 @@ def _bounded_edit_distance(a: str, b: str, limit: int) -> int:
     previous = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
         row = [limit + 1] * (len(b) + 1)
-        best = limit + 1
+        row[0] = min(i, limit + 1)
+        best = row[0]
         for j in range(max(1, i - limit), min(len(b), i + limit) + 1):
             cost = 0 if ca == b[j - 1] else 1
             row[j] = min(previous[j - 1] + cost, previous[j] + 1, row[j - 1] + 1)
