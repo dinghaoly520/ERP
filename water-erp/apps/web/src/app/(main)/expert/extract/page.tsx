@@ -3602,7 +3602,7 @@ export function ExpertExtractPage({
                 <button
                   onClick={() => { setAltPreview(null); setAltSelected([]); setAltNotified(false); setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }}
                   disabled={altExtracting}
-                  className="neu-btn-xs ml-auto"
+                  className="neu-btn-xs ml-auto mr-2"
                 >
                   <RefreshCw size={12} className="inline mr-0.5" />继续抽取
                 </button>
