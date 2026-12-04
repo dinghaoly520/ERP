@@ -3571,7 +3571,7 @@ export function ExpertExtractPage({
                   </div>
                   <div className="overflow-x-auto">
                     <table className="neu-table w-full table-fixed">
-                      <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">公司</th><th className="text-center">联系方式</th><th className="text-center">来源</th><th className="text-center">状态</th></tr></thead>
+                      <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">职称</th><th className="text-center">公司</th><th className="text-center">联系方式</th><th className="text-center">来源</th><th className="text-center">状态</th></tr></thead>
                       <tbody>
                         {liveAltExperts.map(e => {
                           const swappedOut = (e.invitationTrail ?? []).some(t => t.action === 'SWAP_OUT');
@@ -3579,6 +3579,7 @@ export function ExpertExtractPage({
                           <tr key={e.id}>
                             <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{fmtExpertName(e.userId, e.expertName)}</span></td>
                             <td className="text-center text-sm text-[var(--muted-foreground)]">{fmtExpertSpecialty(e.userId, e.major)}</td>
+                            <td className="text-center text-xs text-[var(--muted-foreground)]">{e.title || '—'}</td>
                             <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td>
                             <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
                             <td className="text-center">{swappedOut ? <StatusBadge tone="orange">替换换出</StatusBadge> : <StatusBadge tone="gray">候补</StatusBadge>}</td>
