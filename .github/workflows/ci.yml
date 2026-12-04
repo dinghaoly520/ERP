@@ -87,6 +87,14 @@ jobs:
       - name: copy-lint (文案巡检闸——开发黑话/内部代号/AI 痕迹)
         run: bash scripts/copy-lint.sh --ci
 
+      # 2026-12-04：样式表里手写的类（.neu-btn-xs 等）没有分层，类名里的颜色工具类压不过类自带的颜色
+      # （:3007 进度卡三个按钮同色即由此而来）——同样先跑契约自测，再跑闸
+      - name: hand-class-color selftest (手写类颜色工具类闸的契约自测)
+        run: node scripts/check-hand-class-color.selftest.mjs
+
+      - name: check-hand-class-color (手写类上的颜色工具类闸)
+        run: node scripts/check-hand-class-color.mjs --ci
+
       - name: Unit tests (api)
         run: pnpm --filter api test
 

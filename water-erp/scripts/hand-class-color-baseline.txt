@@ -1,0 +1,17 @@
+# 手写类上的颜色工具类——现存量（只减不增）。每行：文件|手写类|颜色工具类。
+# 修掉一处后跑：node scripts/check-hand-class-color.mjs --prune-baseline（只删已修的，不往里加）。
+# 留着的：多数与类自带的值相同（纯冗余）；其余是没有动的——意图不明的，或不在这批修复范围内的。
+apps/public-portal/src/app/bidding-hall/page.tsx|flow-cta-btn|text-white
+apps/public-portal/src/app/home-client.tsx|flow-page|text-[#18243a]
+apps/public-portal/src/app/procurement-portal/page.tsx|flow-cta-btn|text-white
+apps/supplier-portal-next/src/components/tender-clarification-card.tsx|cq-reply|text-[var(--muted-foreground)]
+apps/web/src/app/(main)/expert/extract/page.tsx|neu-input|bg-transparent
+apps/web/src/app/(main)/supplier/dashboard/page.tsx|neu-btn-xs|text-[var(--muted-foreground)]
+apps/web/src/app/(main)/supplier/repository/page.tsx|neu-btn-xs|text-[var(--muted-foreground)]
+apps/web/src/components/projects/abort-restart-dialog.tsx|wb-alert--info|text-[var(--muted-foreground)]
+apps/web/src/components/projects/abort-restart-dialog.tsx|wb-alert|text-[var(--muted-foreground)]
+apps/web/src/components/projects/bid-confirm-panel.tsx|bc-swap-alt-row|hover:bg-[color-mix(in_oklch,var(--accent)_7%,transparent)]
+apps/web/src/components/projects/bid-confirm/abort-dialog.tsx|wb-alert--info|text-[var(--muted-foreground)]
+apps/web/src/components/projects/bid-confirm/abort-dialog.tsx|wb-alert|text-[var(--muted-foreground)]
+apps/web/src/components/tender-write/tender-field-actions.tsx|tender-action-chip--primary|text-[rgba(76,111,189,1)]
+apps/web/src/components/tender-write/tender-field-actions.tsx|tender-action-chip|text-[rgba(76,111,189,1)]
