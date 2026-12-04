@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+// @ts-expect-error Node 原生 --test 的 ESM 解析需要显式 .ts 扩展；tsc（bundler 分辨）不接受——压此行（须单行 import：指令只作用于下一行）
+import { stripComments } from "./helpers/strip-comments.ts";
 
 /**
  * 驾驶舱首页页顶错误横幅上的「刷新」要把主数据重新读一遍（2026-12-04）。
@@ -9,19 +11,6 @@ import { readFileSync } from "node:fs";
  * 台账明细、项目进展两页的主数据跟着重取信号走，没有这个问题。
  * 页面本身带路由和接口，跑不了行为测试，用「读源码」守着。
  */
-/**
- * 读源码前先去注释：整行的 //、JSX 注释、块注释都去掉（保留换行、行数不变——下面按行号比先后），
- * 注释里提到某段代码或路径不会误伤。块注释的开头前面紧挨着字母、数字或星号的不算（「image/*」是写在字符串里的通配）。
- * 这一份与另外两个门户新写的读源码用例里的那一份逐字相同（信息门户、移动驾驶舱、采购管理工作台各一份）。
- * 供应商门户读源码的用例多，抽成了共用的 lib/__tests__/helpers/strip-comments.ts；这三个门户还没有可引用的那一份
- * （refresh-button-wording.test.ts 里各自带一份，测试文件之间不互相引用）。
- */
-function stripComments(raw: string): string {
-  return raw
-    .replace(/^[ \t]*\/\/[^\n]*/gm, "")
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, m => m.replace(/[^\n]/g, ""))
-    .replace(/(^|[^A-Za-z0-9_*])\/\*[\s\S]*?\*\//g, (m, pre: string) => pre + m.slice(pre.length).replace(/[^\n]/g, ""));
-}
 
 const lines = stripComments(readFileSync(new URL("../../app/(main)/dashboard/page.tsx", import.meta.url), "utf8")).split("\n");
 

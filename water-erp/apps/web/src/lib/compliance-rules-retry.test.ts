@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { stripComments } from "./__tests__/helpers/strip-comments";
 
 /**
  * 合规规则页的「刷新」在阶段列表自己没取到时也要有反应（2026-12-04）。
@@ -8,19 +9,6 @@ import { readFileSync } from "node:fs";
  * 「刷新」调的重读规则一开头就返回——点了没反应，页面上也没有再取阶段列表的入口。
  * 页面本身带路由和接口，跑不了行为测试，用「读源码」守着。
  */
-/**
- * 读源码前先去注释：整行的 //、JSX 注释、块注释都去掉（保留换行、行数不变——下面按行号比先后），
- * 注释里提到某段代码或路径不会误伤。块注释的开头前面紧挨着字母、数字或星号的不算（「image/*」是写在字符串里的通配）。
- * 这一份与另外两个门户新写的读源码用例里的那一份逐字相同（信息门户、移动驾驶舱、采购管理工作台各一份）。
- * 供应商门户读源码的用例多，抽成了共用的 lib/__tests__/helpers/strip-comments.ts；这三个门户还没有可引用的那一份
- * （refresh-button-wording.test.ts 里各自带一份，测试文件之间不互相引用）。
- */
-function stripComments(raw: string): string {
-  return raw
-    .replace(/^[ \t]*\/\/[^\n]*/gm, "")
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, m => m.replace(/[^\n]/g, ""))
-    .replace(/(^|[^A-Za-z0-9_*])\/\*[\s\S]*?\*\//g, (m, pre: string) => pre + m.slice(pre.length).replace(/[^\n]/g, ""));
-}
 
 const src = stripComments(readFileSync(new URL("../app/(main)/admin/compliance-rules/page.tsx", import.meta.url), "utf8"));
 const lines = src.split("\n");
