@@ -43,6 +43,7 @@ import { isNoneEvaluation } from '../bid/none-evaluation.util';
 import { buildClarificationNotice } from '../bid/clarification-notify.util';
 import { buildExpertEsignCanonical } from './expert-esign.util';
 import { ExpertPairingRegistry } from '../auth/expert-pairing.registry';
+import { buildOcrAttention } from '../ai-bid-analysis/utils/ocr-attention';
 import type { ExpertEsignatureRecord } from './expert-esign.util';
 import { BindExpertCertDto } from './dto/expert-cert.dto';
 import { ExpertEsignDto } from './dto/expert-esign.dto';
@@ -1545,7 +1546,7 @@ export class ExpertService {
     if (bidderResult) {
       const task = await this.prisma.aiBidAnalysisTask.findUnique({
         where: { projectId },
-        select: { id: true, requirements: true },
+        select: { id: true, requirements: true, tenderPages: true, aiProvenance: true },
       });
       // 本人针对该投标人的条款标注（BidRequirementReview）
       let myReviews: any[] = [];
@@ -1554,6 +1555,17 @@ export class ExpertService {
           where: { bidderResultId: bidderResult.id, expertId: expert.id },
         });
       }
+      const ocrAttention = buildOcrAttention({
+        tenderPages: task?.tenderPages,
+        aiProvenance: task?.aiProvenance,
+        bidders: [
+          {
+            bidderResultId: bidderResult.id,
+            supplierId,
+            supplierName: bidderResult.bidSupplier.supplierName,
+          },
+        ],
+      });
       return {
         source: 'ai_bidder_result',
         supplierName: bidderResult.bidSupplier.supplierName,
@@ -1578,6 +1590,7 @@ export class ExpertService {
         requirements: task?.requirements ?? null, // 招标条款（来自 AiBidAnalysisTask.requirements）
         requirementResponses: bidderResult.requirementResponses ?? [], // AI 条款响应定位
         reviews: myReviews, // 本人 BidRequirementReview 列表
+        ocrAttention,
       };
     }
     // 降级：规则引擎（LLM/OCR 不可用或 bidderResult 未就绪时）
@@ -1635,11 +1648,11 @@ export class ExpertService {
 
     const task = await this.prisma.aiBidAnalysisTask.findUnique({
       where: { projectId },
-      select: { id: true },
+      select: { id: true, tenderPages: true, aiProvenance: true },
     });
     // 权威限价（元）→ 万元（合规性审查报价分布图限价线）；万元↔元桥接只准经 shared/format-bid
     const ceilingPriceWan = project.ceilingPrice != null ? parseAmountToWan(Number(project.ceilingPrice)) : null;
-    if (!task) return { bidders: [], projectFraud: null, reportDocxUrl: null, ceilingPriceWan };
+    if (!task) return { bidders: [], projectFraud: null, reportDocxUrl: null, ceilingPriceWan, ocrAttention: null };
 
     const [results, report, openingRecs, amountUnitMap] = await Promise.all([
       this.prisma.aiBidderResult.findMany({
@@ -1684,21 +1697,31 @@ export class ExpertService {
     // 泄漏给应回避专家（单家 getAssistData 有拦、本端点漏拦，与 :2429 自述"四路均拦"不符）。
     const conflictedIds = parseConflictedIds(expert.conflictedSupplierIds);
 
+    const visibleResults = results.filter((r) => !conflictedIds.includes(r.bidSupplierId));
+    const ocrAttention = buildOcrAttention({
+      tenderPages: task.tenderPages,
+      aiProvenance: task.aiProvenance,
+      bidders: visibleResults.map((r) => ({
+        bidderResultId: r.id,
+        supplierId: r.bidSupplierId,
+        supplierName: r.bidSupplier.supplierName,
+      })),
+    });
+
     return {
-      bidders: results
-        .filter((r) => !conflictedIds.includes(r.bidSupplierId))
-        .map((r) => ({
-          supplierId: r.bidSupplierId,
-          supplierName: r.bidSupplier.supplierName,
-          totalScore: r.totalScore != null ? Number(r.totalScore) : 0,
-          categoryTotals: (r.categoryTotals as Record<string, { score: number; max: number }>) ?? {},
-          qualificationStatus: r.qualificationStatus ?? '待审查',
-          riskLevel: r.riskLevel ?? 'low',
-          openingAmountWan: openingWanBySupplier.get(r.bidSupplierId) ?? null,
-        })),
+      bidders: visibleResults.map((r) => ({
+        supplierId: r.bidSupplierId,
+        supplierName: r.bidSupplier.supplierName,
+        totalScore: r.totalScore != null ? Number(r.totalScore) : 0,
+        categoryTotals: (r.categoryTotals as Record<string, { score: number; max: number }>) ?? {},
+        qualificationStatus: r.qualificationStatus ?? '待审查',
+        riskLevel: r.riskLevel ?? 'low',
+        openingAmountWan: openingWanBySupplier.get(r.bidSupplierId) ?? null,
+      })),
       projectFraud,
       reportDocxUrl,
       ceilingPriceWan,
+      ocrAttention,
     };
   }
 

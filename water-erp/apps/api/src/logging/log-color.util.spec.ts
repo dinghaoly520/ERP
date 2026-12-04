@@ -4,7 +4,13 @@ describe('paint（着色的唯一出口）', () => {
   it('着色打开：转义码包住文本，多种色调叠加成一个转义序列，结束后复位', () => {
     expect(paint(true, 'red', 'x')).toBe('\u001b[31mx\u001b[0m');
     expect(paint(true, ['red', 'bold'], 'x')).toBe('\u001b[31;1mx\u001b[0m');
-    expect(paint(true, 'gray', ' 空白也在内 ')).toBe('\u001b[90m 空白也在内 \u001b[0m');
+    expect(paint(true, 'gray', ' 空白也在内 ')).toBe('\u001b[38;5;245m 空白也在内 \u001b[0m');
+  });
+
+  it('灰色用 256 色的 245（#8a8a8a），不用 16 色的「亮黑」——亮黑多亮由终端调色板决定，网页运维终端里黑底上看不清（2026-12-04 用户四档选定）', () => {
+    // 多段码的色调与加粗叠加（灰在前或在后）：仍拼成一个转义序列，结束后复位
+    expect(paint(true, ['bold', 'gray'], 'x')).toBe('\u001b[1;38;5;245mx\u001b[0m');
+    expect(paint(true, ['gray', 'bold'], 'x')).toBe('\u001b[38;5;245;1mx\u001b[0m');
   });
 
   it('着色关闭：原样返回，一个转义码都不带', () => {

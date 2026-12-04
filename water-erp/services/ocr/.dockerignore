@@ -1,5 +1,5 @@
-# 构建上下文瘦身（Dockerfile 只 COPY main.py/ocr_engine.py/online_ocr.py/config_gpu.yaml/requirements-prod.txt，
-# 但上下文本身也会全量发给 daemon——不排除大件则每次 build 白传 12G）
+# 构建上下文瘦身（Dockerfile 只 COPY main.py/ocr_engine.py/online_ocr.py、难页补救的四个模块、
+# config_gpu.yaml/requirements-prod.txt，但上下文本身也会全量发给 daemon——不排除大件则每次 build 白传 12G）
 .venv/
 .env
 __pycache__/
@@ -7,6 +7,7 @@ __pycache__/
 # 以下不进镜像也不需进上下文
 patches/
 test_*.py
+ocr_quality_check.py
 ecosystem.config.js
 start.sh
 ARCHITECTURE.md

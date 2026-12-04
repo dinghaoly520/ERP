@@ -517,13 +517,14 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
     loadData();
   }, [loadData]);
 
-  // 下拉刷新：主数据重载之外连带 bump retryTick——今日要报（deps 含 retryTick）与
-  const { pull, refreshing } = usePullToRefresh(
-    useCallback(() => {
-      setRetryTick((t) => t + 1);
-      return loadData();
-    }, [loadData]),
-  );
+  // 下拉刷新与页顶错误横幅上的「刷新」共用：主数据重载之外连带 bump retryTick——今日要报、
+  // 龙虎榜几块（deps 含 retryTick）跟着重取。横幅原先只 bump retryTick，而主数据的读取不跟
+  // retryTick 走，横幅自己要等别的触发才走（2026-12-04 修复）
+  const retryAll = useCallback(() => {
+    setRetryTick((t) => t + 1);
+    return loadData();
+  }, [loadData]);
+  const { pull, refreshing } = usePullToRefresh(retryAll);
 
   const summary = data?.summary;
   const cmp = data?.compare?.summary; // 环比邻窗汇总（compare=true 附带）
@@ -2757,7 +2758,7 @@ export function DashboardHome({ panel }: { panel?: AnalysisTileKey }) {
         </button>
       ) : null}
 
-      {error ? <ErrorBanner message={error} onRetry={() => setRetryTick((t) => t + 1)} /> : null}
+      {error ? <ErrorBanner message={error} onRetry={() => { void retryAll(); }} /> : null}
 
       {loading && !data ? (
         <div className="neu-card-static rounded-[18px] p-3.5">

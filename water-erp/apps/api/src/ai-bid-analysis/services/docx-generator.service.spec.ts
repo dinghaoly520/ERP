@@ -319,3 +319,44 @@ describe('DocxGeneratorService — 价格项里模型写的文字（2026-12-02�
     expect(text).not.toContain('报价分析（仅供参考）');
   });
 });
+
+describe('DocxGeneratorService — 九、识别说明（2026-12-04 难页识别第三层）', () => {
+  const service = new DocxGeneratorService();
+  const minReport: any = {
+    summary: { taskName: 'T', projectName: 'P', totalBidders: 2, completedBidders: 2 },
+    ranking: [],
+    conclusion: '综合结论',
+  };
+
+  async function extractText(buf: Buffer): Promise<string> {
+    const zip = await JSZip.loadAsync(buf);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    return xml.replace(/<[^>]+>/g, '');
+  }
+
+  it('有标记页时输出「九、识别说明」、逐文档页码说明与引导语', async () => {
+    const buf = await service.generate(minReport, {
+      guide: '请对照原件核对',
+      documents: [
+        { label: '采购文件', pages: [{ page: 10, note: '本机识别，可能不完整' }] },
+        {
+          label: '技术标',
+          supplierName: '甲公司',
+          pages: [{ page: 13, note: '识别时去掉了红章，红章处的文字没有识别' }],
+        },
+      ],
+    });
+    const text = await extractText(buf);
+    expect(text).toContain('九、识别说明');
+    expect(text).toContain('请对照原件核对');
+    expect(text).toContain('采购文件');
+    expect(text).toContain('第 10 页：本机识别，可能不完整');
+    expect(text).toContain('甲公司 · 技术标');
+    expect(text).toContain('第 13 页：识别时去掉了红章，红章处的文字没有识别');
+  });
+
+  it('没有标记页时不输出「九、识别说明」', async () => {
+    const text = await extractText(await service.generate(minReport, null));
+    expect(text).not.toContain('九、识别说明');
+  });
+});

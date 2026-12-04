@@ -15,6 +15,10 @@
 #   - 文字层快速路径 + 三护栏 / health 上报生效配置
 # 2026-11-30：COPY 增加 online_ocr.py（在线识别客户端，main.py 顶层 import——漏拷则容器启动即
 #   ModuleNotFoundError；依赖 httpx 已在 requirements-prod.txt）。早于该日期构建的镜像不含此文件。
+# 2026-12-04：COPY 增加难页补救的四个模块 page_image.py / page_orientation.py / region_rescue.py /
+#   text_fusion.py（去红章·分条·转正、朝向判定、多路合并——同样是顶层 import，漏拷即崩；没有新依赖，
+#   用的是 Pillow 与 numpy）。早于该日期构建的镜像不含这四个文件。服务 import 到的本地模块有没有都写进
+#   COPY，由 test_dockerfile.py 守着——再加模块时那条用例会先红。
 # =============================================================================
 ARG BASE_IMAGE=python:3.10-slim
 FROM ${BASE_IMAGE}
@@ -48,7 +52,9 @@ RUN set -eux; \
         pip install --no-cache-dir --index-url ${PIP_INDEX_URL} "opendataloader-pdf[hybrid]"; \
     fi
 
-COPY main.py ocr_engine.py online_ocr.py config_gpu.yaml ./
+COPY main.py ocr_engine.py online_ocr.py \
+     page_image.py page_orientation.py region_rescue.py text_fusion.py \
+     config_gpu.yaml ./
 
 # 镜像出厂默认 rapid/CPU + 8 核机 6 核预算预设；compose 覆盖层 env 优先级更高
 ENV OCR_ENGINE=rapid \

@@ -603,7 +603,7 @@ export function CreateProjectDialog({
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-semibold text-[color:var(--foreground)]">{comparison.label}</span>
               {aiLoading === comparison.fieldName ? (
-                <span className="neu-btn-xs pointer-events-none text-[var(--accent)]">
+                <span className="neu-btn-xs is-info pointer-events-none">
                   <Loader2 size={14} className="animate-spin" />
                 </span>
               ) : (
@@ -611,7 +611,7 @@ export function CreateProjectDialog({
                   type="button"
                   title="AI 识别"
                   onClick={() => { const text = demandExtractedText || initiationExtractedText; if (text) { void handleAiIdentify(comparison.fieldName, text); } else { setErrorMessage('请先上传并解析 PDF 文档，再使用 AI 识别功能。'); } }}
-                  className="neu-btn-xs text-[var(--accent)]"
+                  className="neu-btn-xs is-info"
                 >
                   <Sparkles size={14} />
                 </button>

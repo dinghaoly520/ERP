@@ -1408,3 +1408,107 @@ describe('ocr 并行池：某批最终失败即停止派发（R-34）', () => {
     }
   });
 });
+
+describe('逐页来源标记透传（2026-12-04 难页识别第三层）', () => {
+  it('单请求路径保留合法的 engine/remediation/attention，忽略非法值与未带字段', async () => {
+    const svc = await makeService('http://a:8100');
+    (global as any).fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          text: 'p1\n\np2\n\np3',
+          page_count: 3,
+          processed_pages: 3,
+          engine: 'deepseek',
+          pages: [
+            { page: 1, text: 'p1', source: 'text_layer' },
+            {
+              page: 2,
+              text: 'p2',
+              source: 'ocr',
+              engine: 'local',
+              remediation: 'local_multipass',
+              attention: true,
+            },
+            {
+              page: 3,
+              text: 'p3',
+              source: 'ocr',
+              engine: 'bogus',
+              remediation: '',
+              attention: false,
+            },
+          ],
+        }),
+    });
+    const res = await svc.ocrPdf(Buffer.from('small-pdf-prov-1'), 0);
+    expect(res.pages).toEqual([
+      { page: 1, text: 'p1' },
+      {
+        page: 2,
+        text: 'p2',
+        engine: 'local',
+        remediation: 'local_multipass',
+        attention: true,
+      },
+      { page: 3, text: 'p3' },
+    ]);
+  });
+
+  it('分批路径合并页码时保留 engine/remediation/attention', async () => {
+    const svc = await makeService('http://a:8100', undefined, {
+      OCR_LARGE_FILE_MB: '2',
+      OCR_BATCH_PAGES: '2',
+    });
+    (global as any).fetch = jest.fn().mockImplementation(async (url: string, init: any) => {
+      if (String(url).endsWith('/health')) {
+        return { ok: true, text: async () => JSON.stringify({ status: 'ok' }) };
+      }
+      const form = formOf(init);
+      if (form.max_pages === '0' && !form.page_range) {
+        return {
+          ok: true,
+          text: async () =>
+            JSON.stringify({ text: '', page_count: 4, processed_pages: 0, pages: [] }),
+        };
+      }
+      if (form.page_range === '1-2') {
+        return {
+          ok: true,
+          text: async () =>
+            JSON.stringify({
+              text: 'a\n\nb',
+              page_count: 4,
+              processed_pages: 2,
+              engine: 'deepseek',
+              pages: [
+                { page: 1, text: 'a', engine: 'deepseek' },
+                { page: 2, text: 'b', engine: 'deepseek', remediation: 'strips_red', attention: true },
+              ],
+            }),
+        };
+      }
+      return {
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            text: 'c\n\nd',
+            page_count: 4,
+            processed_pages: 2,
+            engine: 'local',
+            pages: [
+              { page: 1, text: 'c', engine: 'local', remediation: 'local_multipass', attention: true },
+              { page: 2, text: 'd' },
+            ],
+          }),
+      };
+    });
+    const res = await svc.ocrPdf(file3Mb(99), 0);
+    expect(res.pages).toEqual([
+      { page: 1, text: 'a', engine: 'deepseek' },
+      { page: 2, text: 'b', engine: 'deepseek', remediation: 'strips_red', attention: true },
+      { page: 3, text: 'c', engine: 'local', remediation: 'local_multipass', attention: true },
+      { page: 4, text: 'd' },
+    ]);
+  });
+});

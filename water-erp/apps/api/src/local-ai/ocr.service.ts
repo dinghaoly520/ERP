@@ -9,14 +9,42 @@ import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { createHash } from 'crypto';
 
+export interface OcrPageResult {
+  page: number;
+  text: string;
+  /** 本页最终文本的识别来源（文字层页、空白页没有） */
+  engine?: 'deepseek' | 'local';
+  /** 走过难页补救的页：最后起作用的那一步（如 upright/strips/strips_red/trim/local_multipass） */
+  remediation?: string;
+  /** 需要请人对照原件核对的页（strips_red/trim/local_multipass） */
+  attention?: boolean;
+}
+
 export interface OcrResult {
   text: string;
   pageCount: number;
   processedPages: number;
-  pages?: Array<{ page: number; text: string }>;
+  pages?: OcrPageResult[];
   /** 响应顶层 engine（Task 3 服务端契约）：'deepseek'=至少一页的最终文本来自在线（R-24，混合批也算）；
    *  缺字段（旧版服务）按 'local' 落桶。仅 PDF 路径有意义。 */
   engine?: 'deepseek' | 'local';
+}
+
+function normalizeOcrPage(raw: any, pageOverride?: number): OcrPageResult {
+  const out: OcrPageResult = {
+    page: pageOverride ?? raw.page,
+    text: typeof raw.text === 'string' ? raw.text : '',
+  };
+  if (raw.engine === 'deepseek' || raw.engine === 'local') {
+    out.engine = raw.engine;
+  }
+  if (typeof raw.remediation === 'string' && raw.remediation.length > 0) {
+    out.remediation = raw.remediation;
+  }
+  if (raw.attention === true) {
+    out.attention = true;
+  }
+  return out;
 }
 
 /** OCR 服务 /health 的在线档位段（Task 3 服务端契约；旧版服务无此段） */
@@ -516,7 +544,9 @@ export class OcrService {
       text: data.text,
       pageCount: data.page_count,
       processedPages: data.processed_pages,
-      pages: data.pages,
+      pages: Array.isArray(data.pages)
+        ? data.pages.map((p: unknown) => normalizeOcrPage(p))
+        : undefined,
       // 响应 engine 是缓存路由键（R-24）：'deepseek'=至少一页最终文本来自在线（混合批也算）；
       // 缺字段（旧版服务）→ 按 local 落桶
       engine: data.engine === 'deepseek' ? 'deepseek' : 'local',
@@ -773,12 +803,9 @@ export class OcrService {
   private normalizeBatchPages(
     result: OcrResult,
     startPage: number,
-  ): Array<{ page: number; text: string }> {
+  ): OcrPageResult[] {
     if (result.pages?.length) {
-      return result.pages.map((p) => ({
-        page: p.page + startPage - 1,
-        text: p.text,
-      }));
+      return result.pages.map((p) => normalizeOcrPage(p, p.page + startPage - 1));
     }
 
     if (result.text) {

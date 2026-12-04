@@ -2299,7 +2299,7 @@ export function SupplierSelectionPage({
                 <span className="text-sm font-bold text-[var(--foreground)]">补充说明</span>
                 <span className="text-[10px] text-[var(--muted-foreground)]">仅入文书，不影响智能推荐</span>
               </div>
-              <button onClick={generateRequirement} disabled={reqGenerating} className="neu-btn-xs gap-1.5 text-[var(--accent)]">
+              <button onClick={generateRequirement} disabled={reqGenerating} className="neu-btn-xs is-info gap-1.5">
                 <Sparkles size={11} />{reqGenerating ? 'AI 生成中…' : (reqSpecial || reqOther) ? '重新生成' : 'AI 按项目文件生成'}
               </button>
             </div>

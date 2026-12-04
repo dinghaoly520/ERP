@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -25,6 +26,7 @@ from online_ocr import OnlineOcrClient, RecognizeResult
 from test_online_ocr import (
     API_KEY,
     ENDPOINT,
+    REGION_SUFFIXES,
     FIELD_VALUES,
     IMAGE_LEAKS,
     KEEP_PAGE,
@@ -54,6 +56,7 @@ from test_online_ocr import (
     reply,
     reply_json,
     reply_page,
+    regions_loop,
     signature_type_pdf,
     spy_failures,
     tagged_jpeg,
@@ -269,6 +272,9 @@ class BusyDetailScopeTest(unittest.TestCase):
 # 删废字在循环起点截断，前缀一字不丢
 PREFIX = "真实前缀：本项目为智慧水务平台建设，采购人系四川省水利发展集团有限公司，现委托代理机构组织采购事宜"
 
+# 难页（在线没救回的页）交本机多路识别那一批：一页一批五张图
+HARD_PAGE_BATCH = (5, "scan.pdf p1-1(1页难页多路识别)/1")
+
 
 class _Upload:
     """UploadFile 替身：/ocr 处理器只用到 filename / content_type / read()。"""
@@ -300,6 +306,33 @@ class _LocalOcr:
 
 async def _forbid_local(images, detail):
     raise AssertionError("本机 OCR 不应被调用：这一用例的待识别页应全部由在线产出")
+
+
+def _no_turn(_image):
+    """判朝向的替身：这一页不用转。"""
+    return 0
+
+
+def turned(degrees):
+    """判朝向的替身：恒说这一页要顺时针转这么多度才正。"""
+    def decide(_image):
+        return degrees
+    return decide
+
+
+class _ScriptedOcr:
+    """替换 main._run_ocr_batch：按 detail 里的页号给这一批图的逐张文本（难页多路一批五张）；记下每次调用收到的图。"""
+
+    def __init__(self, texts_by_page: dict):
+        self.texts_by_page = texts_by_page
+        self.calls = []          # (张数, detail, 这一批图)
+
+    async def __call__(self, images, detail):
+        self.calls.append((len(images), detail, images))
+        return list(self.texts_by_page[int(re.search(r" p(\d+)-", detail).group(1))])
+
+    def details(self) -> list:
+        return [(count, detail) for count, detail, _images in self.calls]
 
 
 async def _forbid_single(img):
@@ -349,6 +382,8 @@ class _OnlineTestCase(unittest.TestCase):
         self.patch_main("ENGINE_NAME", "rapid")
         # 端点地址同样钉成 https 的测试端点：环境里 DEEPSEEK_OCR_URL 是 http:// 地址时在线同样不启用
         self.patch_main("ONLINE_OCR_URL", ENDPOINT)
+        # 判朝向不跑真引擎（要加载模型）：缺省按「不用转」，要转的用例自己换
+        self.patch_main("detect_page_rotation", _no_turn)
 
     def disable_online(self):
         """把环境钉在「未启用」：开关与密钥是导入时从 .env / 进程环境读入的模块常量，缺省态用例不得依赖运行环境恰好是关的。"""
@@ -366,6 +401,11 @@ class _OnlineTestCase(unittest.TestCase):
     def expire_cooldown(client: OnlineOcrClient) -> None:
         """把最近一次失败的时刻拨回一个冷却窗口之前（状态机的时钟是毫秒）：模拟「冷却已满」。"""
         client.state.last_failure_at = client.state.now_ms() - client.state.effective_recover_ms() - 1
+
+    @staticmethod
+    def marks(page: dict) -> dict:
+        """页上的来源标记（engine / remediation / attention），没有的不出现。"""
+        return {key: page[key] for key in ("engine", "remediation", "attention") if key in page}
 
     def summary_counts(self, logs) -> dict:
         """从 assertLogs 捕获的 main 日志里取唯一一行 [online-ocr] 汇总，解析出各计数字段。"""
@@ -949,6 +989,7 @@ class OnlineBranchTest(_OnlineTestCase):
                 "shard-0002-0002.pdf": fail_once_then_repeat,
                 "page-0002.pdf": reply(401, json={"error": "nope"}),
                 "page-0002.png": reply(401, json={"error": "nope"}),
+                **{f"page-0002-{suffix}.png": reply(401, json={"error": "nope"}) for suffix in REGION_SUFFIXES},
             })
             client = self.install_client(endpoint, shard_max_pages=1)
             local = _LocalOcr()
@@ -958,15 +999,17 @@ class OnlineBranchTest(_OnlineTestCase):
 
         body, client, endpoint, local, logs = self.run_async(scenario())
         self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "shard-0002-0002.pdf", "shard-0002-0002.pdf",
-                                            "page-0002.pdf", "page-0002.png"],
-                         "第一轮 + 补发 + 第 2 页的两次补救重发")
+                                            "page-0002.pdf", "page-0002.png", "page-0002-strip-top.png",
+                                            "page-0002-strip-bot.png", "page-0002-red-top.png",
+                                            "page-0002-red-bot.png"],
+                         "第一轮 + 补发 + 第 2 页的每一步补救重发")
         self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
                          [(1, "shard-0001-0001.pdf#p0"), (2, "LOCAL-0")])
         for forbidden in (PREFIX, REPEAT_LOOP):  # 复读页的原样文本没有进响应
             self.assertNotIn(forbidden, body["text"])
-        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/2")])
+        self.assertEqual(local.calls, [(5, "scan.pdf p2-2(1页难页多路识别)/2")])
         counts = self.summary_counts(logs)
-        self.assertEqual((counts["repeat"], counts["remediated"]), ("1", "local:1"))
+        self.assertEqual((counts["repeat"], counts["remediated"]), ("1", "local_multipass:1"))
         self.assertEqual(body["engine"], "deepseek")  # 第 1 页来自在线：混合批次（R-24）
         self.assertEqual(client.state.level, "degraded")  # 500 记一次 unavailable；补发与补救都不再记
 
@@ -1028,11 +1071,12 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertNotIn(PREFIX[:12], "\n".join(logs.output))
 
     def _trimmed_half_page(self, local: _LocalOcr, pages: int = 1):
-        """第 1 页两次重发都败、删废字得半页的布置（每页一份，第 2 页起在线成功）：返回 (endpoint, 响应体, main 的 INFO 日志)。"""
+        """第 1 页在线怎么都没救回、只剩删废字半页的布置（每页一份，第 2 页起在线成功）：返回 (endpoint, 响应体, main 的 INFO 日志)。"""
         endpoint = FakeEndpoint({
             "shard-0001-0001.pdf": reply_page(PREFIX + REPEAT_LOOP * 3, "length"),
             "page-0001.pdf": reply_page("…", "length"),
             "page-0001.png": reply_page("", "length"),
+            **regions_loop(1),          # 转正整页、上下两条也都复读：这一页在线没救回
         })
         self.install_client(endpoint, shard_max_pages=1)
         with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
@@ -1043,35 +1087,43 @@ class OnlineBranchTest(_OnlineTestCase):
         # 混合批次：第 1 页弃用半页、改用本机整页，第 2 页在线成功
         local = _LocalOcr()
         endpoint, body, logs = self._trimmed_half_page(local, pages=2)
-        self.assertEqual(sorted(endpoint.names()), ["page-0001.pdf", "page-0001.png", "shard-0001-0001.pdf",
-                                                    "shard-0002-0002.pdf"], "主批两份各一次 + 复读页两次重发")
-        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/2")])
+        self.assertEqual(sorted(endpoint.names()), ["page-0001-red-bot.png", "page-0001-red-top.png",
+                                                    "page-0001-strip-bot.png", "page-0001-strip-top.png",
+                                                    "page-0001.pdf", "page-0001.png", "shard-0001-0001.pdf",
+                                                    "shard-0002-0002.pdf"], "主批两份各一次 + 复读页每一步重发")
+        self.assertEqual(local.calls, [(5, "scan.pdf p1-1(1页难页多路识别)/2")])
         self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
                          [(1, "LOCAL-0", "ocr"), (2, "shard-0002-0002.pdf#p0", "ocr")])
+        self.assertEqual(self.marks(body["pages"][0]),
+                         {"engine": "local", "remediation": "local_multipass", "attention": True})
         self.assertEqual(body["engine"], "deepseek")  # 第 2 页的最终文本来自在线（R-24）
         self.assertEqual(self.summary_counts(logs), {
             "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
-            "online": "1", "local": "1", "blank": "0", "repeat": "1", "remediated": "local:1"})
+            "online": "1", "local": "1", "blank": "0", "repeat": "1", "remediated": "local_multipass:1"})
 
     def test_discarded_half_page_does_not_count_as_online_output(self):
         # 同上但整份文档只有这一页：半页被弃用，没有任何一页的最终文本来自在线 → local（R-24 的另一半）。
         # 只有「因本机没认出字而被保留的半页」才算在线产出（见下一个用例）
         local = _LocalOcr()
         endpoint, body, logs = self._trimmed_half_page(local, pages=1)
-        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "page-0001.pdf", "page-0001.png"])
-        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/1")])
+        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "page-0001.pdf", "page-0001.png",
+                                            "page-0001-strip-top.png", "page-0001-strip-bot.png",
+                                            "page-0001-red-top.png", "page-0001-red-bot.png"])
+        self.assertEqual(local.calls, [HARD_PAGE_BATCH])
         self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]], [(1, "LOCAL-0", "ocr")])
         self.assertEqual(body["engine"], "local")
         self.assertEqual(self.summary_counts(logs), {
             "engine": "local", "level": "full", "pages": "1", "text_layer": "0",
-            "online": "0", "local": "1", "blank": "0", "repeat": "1", "remediated": "local:1"})
+            "online": "0", "local": "1", "blank": "0", "repeat": "1", "remediated": "local_multipass:1"})
 
     def test_trimmed_half_page_is_kept_when_local_recognizes_nothing(self):
         local = _LocalOcr(text="  \n ", numbered=False)
         endpoint, body, logs = self._trimmed_half_page(local)
-        self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/1")], "半页先交本机试一遍")
+        self.assertEqual(local.calls, [HARD_PAGE_BATCH], "半页先交本机五路试一遍")
         self.assertEqual(body["pages"][0]["text"], PREFIX, "本机一个字也没认出：保留删废字后的半页")
         self.assertEqual(body["engine"], "deepseek")  # 这一页的最终文本来自在线
+        self.assertEqual(self.marks(body["pages"][0]), {"engine": "deepseek", "remediation": "trim", "attention": True},
+                         "只认出半页：页上带来源，并请人对照原件")
         self.assertEqual(self.summary_counts(logs), {
             "engine": "deepseek", "level": "full", "pages": "1", "text_layer": "0",
             "online": "1", "local": "0", "blank": "0", "repeat": "1", "remediated": "trim:1"})
@@ -1083,19 +1135,25 @@ class OnlineBranchTest(_OnlineTestCase):
                 {"index": 1, "text": REPEAT_LOOP * 4, "finish_reason": "length"}]}),  # 纯循环：删废字为空
             "page-0002.pdf": reply_page("", "length"),
             "page-0002.png": reply_page("", "length"),
+            **regions_loop(2),
         })
         self.install_client(endpoint)
         local = _LocalOcr()
         with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs, \
                 self.assertLogs("online_ocr", level="WARNING"):
             body = self.run_async(self.ocr(marker_pdf(2)))
-        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf", "page-0002.pdf", "page-0002.png"])
-        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/2")], "只补这一页")
+        self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf", "page-0002.pdf", "page-0002.png",
+                                            "page-0002-strip-top.png", "page-0002-strip-bot.png",
+                                            "page-0002-red-top.png", "page-0002-red-bot.png"])
+        self.assertEqual(local.calls, [(5, "scan.pdf p2-2(1页难页多路识别)/2")], "只补这一页：本机五路")
         self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "第一页"), (2, "LOCAL-0")])
+        self.assertEqual(self.marks(body["pages"][1]),
+                         {"engine": "local", "remediation": "local_multipass", "attention": True})
+        self.assertEqual(self.marks(body["pages"][0]), {"engine": "deepseek"})
         self.assertEqual(body["engine"], "deepseek")  # 混合批次：第 1 页的最终文本来自在线（R-24）
         self.assertEqual(self.summary_counts(logs), {
             "engine": "deepseek", "level": "full", "pages": "2", "text_layer": "0",
-            "online": "1", "local": "1", "blank": "0", "repeat": "1", "remediated": "local:1"})
+            "online": "1", "local": "1", "blank": "0", "repeat": "1", "remediated": "local_multipass:1"})
 
     def test_no_remediation_once_tier_is_local(self):
         async def scenario():
@@ -1114,11 +1172,221 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual(client.state.level, "local")
         # 档位已到 local：不再向端点发任何请求——不补发，复读页也不重发
         self.assertEqual(sorted(endpoint.names()), ["shard-0001-0001.pdf", "shard-0002-0002.pdf"])
-        self.assertEqual(local.calls, [(2, "scan.pdf p1-2(2页本机补识别)/2")])
-        # 复读页的原样文本不得进下游：这一页是本机文本
-        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "LOCAL-0"), (2, "LOCAL-1")])
+        # 缺的第 2 页照旧补识别；第 1 页是复读过的难页：本机五路认一遍再合并，另起一批
+        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/2"),
+                                       (5, "scan.pdf p1-1(1页难页多路识别)/2")])
+        # 复读页的原样文本不得进下游：这一页是本机文本（两页各在一批，都是那批的第 0 张）
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "LOCAL-0"), (2, "LOCAL-0")])
+        self.assertEqual(self.marks(body["pages"][0]), {"engine": "local", "remediation": "local_multipass",
+                                                        "attention": True})
         self.assertNotIn(REPEAT_LOOP, body["text"])
         self.assertEqual(body["engine"], "local")
+
+    # ── 难页：转正整页、上下两条救回；救不回的本机五路合并；逐页带来源 ───────────────
+
+    def _repeat_all(self, n: int) -> dict:
+        """n 页一份、页页复读的主批路由（页文本都是纯循环，删废字也为空）。"""
+        return {"shard-0001-%04d.pdf" % n: reply_json({"page_count": n, "pages": [
+            {"index": i, "text": REPEAT_LOOP * 4, "finish_reason": "length"} for i in range(n)]})}
+
+    def _rescued(self, routes: dict) -> dict:
+        """一页文档：主批复读 → 每一步按 routes 走；返回响应体（本机引擎不得被调用）。"""
+        self.install_client(FakeEndpoint({**self._repeat_all(1), **routes}))
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO"):
+            return self.run_async(self.ocr(marker_pdf(1)))
+
+    def _hard_page(self, local, extra_routes: dict | None = None) -> dict:
+        """一页文档：在线每一步都复读（extra_routes 可以放行某一步）→ 交本机多路；返回响应体。"""
+        self.install_client(FakeEndpoint({**self._repeat_all(1), "page-0001.pdf": reply_page("…", "length"),
+                                          "page-0001.png": reply_page("…", "length"), **regions_loop(1),
+                                          **(extra_routes or {})}))
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO"):
+            return self.run_async(self.ocr(marker_pdf(1)))
+
+    def test_a_page_that_still_loops_whole_is_rescued_by_the_two_strips(self):
+        body = self._rescued({"page-0001.pdf": reply_page("…", "length"), "page-0001.png": reply_page("…", "length"),
+                              "page-0001-strip-top.png": reply_page("上半页结果", "stop"),
+                              "page-0001-strip-bot.png": reply_page("下半页结果", "stop")})
+        self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]],
+                         [(1, "上半页结果\n下半页结果", "ocr")])
+        self.assertEqual(self.marks(body["pages"][0]), {"engine": "deepseek", "remediation": "strips"},
+                         "完整的一页：只带来源，不用请人对照原件")
+        self.assertEqual(body["engine"], "deepseek")
+
+    def test_a_page_rescued_through_the_red_channel_asks_for_a_check_against_the_original(self):
+        # 红通道里红章没了，章上的红字（印章文字、红笔批注）也一并没有：这一页可能不完整
+        body = self._rescued({"page-0001.pdf": reply_page("…", "length"), "page-0001.png": reply_page("…", "length"),
+                              "page-0001-strip-top.png": reply_page("…", "length"),
+                              "page-0001-strip-bot.png": reply_page("下半页结果", "stop"),
+                              "page-0001-red-top.png": reply_page("上半页结果", "stop")})
+        self.assertEqual(body["pages"][0]["text"], "上半页结果\n下半页结果")
+        self.assertEqual(self.marks(body["pages"][0]),
+                         {"engine": "deepseek", "remediation": "strips_red", "attention": True})
+
+    def test_a_sideways_page_is_turned_before_it_is_resent(self):
+        self.patch_main("detect_page_rotation", turned(90))
+        endpoint = FakeEndpoint({**self._repeat_all(1), "page-0001.pdf": reply_page("…", "length"),
+                                 "page-0001.png": reply_page("…", "length"),
+                                 "page-0001-upright.png": reply_page("转正后的结果", "stop")})
+        self.install_client(endpoint)
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(marker_pdf(1)))
+        self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "page-0001.pdf", "page-0001.png",
+                                            "page-0001-upright.png"], "转正后整页认出来了：不再切两条")
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "转正后的结果")])
+        self.assertEqual(self.marks(body["pages"][0]), {"engine": "deepseek", "remediation": "upright"})
+        self.assertEqual(self.summary_counts(logs)["remediated"], "upright:1")
+
+    def test_a_hard_page_is_recognized_five_ways_and_only_corroborated_lines_are_added(self):
+        local = _ScriptedOcr({1: [
+            "第一条 投标人名称",                                   # 原样 150 DPI：底稿
+            "第一条 投标人名称\n注册资本 壹仟万元整",               # 去红章 150
+            "第一条 投标人名称\n注册资木 壹仟万元整",               # 红通道 300：同一行差一个字，算两路一致
+            "第一条 投标人名称\n只有这一路读到的内容",               # 去红章 300：没有旁证，不添
+            "",                                                    # 去红章 300 二值化：什么也没认出
+        ]})
+        body = self._hard_page(local)
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "第一条 投标人名称\n注册资本 壹仟万元整")])
+        self.assertEqual(self.marks(body["pages"][0]),
+                         {"engine": "local", "remediation": "local_multipass", "attention": True})
+        self.assertEqual((body["engine"], body["text"]), ("local", "第一条 投标人名称\n注册资本 壹仟万元整"))
+        # 五张图：原样与去红章各一张 150 DPI，红通道、去红章、去红章二值化各一张 300 DPI
+        [(count, _detail, images)] = local.calls
+        self.assertEqual(count, 5)
+        self.assertEqual([img.mode for img in images], ["RGB", "L", "L", "L", "L"])
+        base, fine = images[0].size, images[2].size
+        self.assertEqual([img.size for img in images], [base, base, fine, fine, fine])
+        self.assertAlmostEqual(fine[0] / base[0], 2.0, delta=0.01)
+        self.assertAlmostEqual(fine[1] / base[1], 2.0, delta=0.01)
+
+    def test_a_hard_page_is_turned_before_the_local_passes_see_it(self):
+        self.patch_main("detect_page_rotation", turned(90))
+        local = _ScriptedOcr({1: ["第一条 投标人名称", "", "", "", ""]})
+        body = self._hard_page(local)
+        self.assertEqual(body["pages"][0]["text"], "第一条 投标人名称")
+        [(count, _detail, images)] = local.calls
+        self.assertEqual([img.size for img in images], [(1755, 1240)] * 2 + [(3509, 2480)] * 3,
+                         "纸是竖版（595×842 点），判成横着扫：五张都是转正之后的横图（后三张是 300 DPI）")
+
+    def test_a_strip_that_came_back_online_corroborates_a_local_reading(self):
+        # 上条在线认出来了、下条怎么都复读：上条的读数和一路本机读数一致才算数；只有在线读到的不添
+        line = "第一条 投标人名称\n注册资木 壹仟万元整"
+        strip_saved = {"page-0001-strip-top.png": reply_page("第一条 投标人名称\n注册资本 壹仟万元整", "stop"),
+                       "page-0001-strip-bot.png": reply_page("…", "length"),
+                       "page-0001-red-bot.png": reply_page("…", "length")}
+        body = self._hard_page(_ScriptedOcr({1: ["第一条 投标人名称", line, "", "", ""]}), strip_saved)
+        self.assertEqual(body["pages"][0]["text"], line, "一路本机 + 在线那一条 = 两路一致：添")
+        body = self._hard_page(_ScriptedOcr({1: ["第一条 投标人名称", "", "", "", ""]}), strip_saved)
+        self.assertEqual(body["pages"][0]["text"], "第一条 投标人名称", "只有在线读到：不添")
+
+    def test_a_hard_page_gets_its_own_batch_apart_from_plain_missing_pages(self):
+        # 第 1 页在线成功、第 2 页复读后救不回（难页）、第 3 页两轮都没回（缺页）：缺页照旧补识别，难页另起一批五路
+        async def scenario():
+            first = reply_json({"page_count": 3, "pages": [
+                {"index": 0, "text": "第一页", "finish_reason": "stop"},
+                {"index": 1, "text": REPEAT_LOOP * 4, "finish_reason": "length"}]})      # 少了第 3 页
+            down = raises(httpx.ConnectError("[Errno 111] Connection refused"))
+            endpoint = FakeEndpoint({"shard-0001-0003.pdf": first, "shard-0003-0003.pdf": down,
+                                     "page-0002.pdf": reply_page("", "length"), "page-0002.png": reply_page("", "length"),
+                                     **regions_loop(2)})
+            client = self.install_client(endpoint)
+            local = _LocalOcr()
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO"):
+                body = await self.ocr(marker_pdf(3))
+            return body, client, local
+
+        body, client, local = self.run_async(scenario())
+        self.assertEqual(local.calls, [(1, "scan.pdf p3-3(1页本机补识别)/3"), (5, "scan.pdf p2-2(1页难页多路识别)/3")])
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [(1, "第一页"), (2, "LOCAL-0"), (3, "LOCAL-0")])
+        self.assertEqual([self.marks(p) for p in body["pages"]], [
+            {"engine": "deepseek"},
+            {"engine": "local", "remediation": "local_multipass", "attention": True},
+            {"engine": "local"}], "缺页只是本机认的：不带补救方式，也不用请人对照原件")
+        self.assertEqual((client.state.level, body["engine"]), ("degraded", "deepseek"))
+
+    def test_the_orientation_probe_is_a_small_image_made_outside_the_ocr_lock(self):
+        seen = []
+
+        def probe(img):
+            seen.append((img.size, main._ocr_lock.locked()))
+            return 0
+
+        self.patch_main("detect_page_rotation", probe)
+        self._hard_page(_LocalOcr())
+        self.assertEqual(len(seen), 1, "只有走到分条这一步的页才判朝向")
+        (width, height), locked = seen[0]
+        self.assertFalse(locked, "判朝向不占本机识别的锁：在线等着的这段时间 /health 不能显示成在识别")
+        self.assertLessEqual(max(width, height), main.ORIENTATION_PROBE_MAX_SIDE)
+        self.assertGreater(max(width, height), 500, "太小了看不出字行是横是竖")
+
+    def test_an_orientation_failure_does_not_stop_the_rescue(self):
+        def broken(_image):
+            raise RuntimeError("detector down")
+
+        self.patch_main("detect_page_rotation", broken)
+        self.install_client(FakeEndpoint({**self._repeat_all(1), "page-0001.pdf": reply_page("…", "length"),
+                                          "page-0001.png": reply_page("…", "length"),
+                                          "page-0001-red-top.png": reply_page("上半页结果", "stop"),
+                                          "page-0001-strip-bot.png": reply_page("下半页结果", "stop"),
+                                          "page-0001-strip-top.png": reply_page("…", "length")}))
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="WARNING") as logs:
+            body = self.run_async(self.ocr(marker_pdf(1)))
+        self.assertEqual(body["pages"][0]["text"], "上半页结果\n下半页结果", "判朝向出错：按不用转接着救")
+        self.assertEqual(len(logs.output), 1, logs.output)
+        self.assertIn("RuntimeError", logs.output[0])
+        self.assertNotIn("detector down", logs.output[0], "只记异常类名")
+
+    def test_the_summary_lists_every_rescue_method_in_chain_order(self):
+        # 八页各救在不同的一步，最后一页什么都没剩
+        self.patch_main("detect_page_rotation", turned(90))
+        loops = reply_page("…", "length")
+        routes = {**self._repeat_all(8)}
+        for number in range(2, 9):
+            routes[f"page-{number:04d}.pdf"] = loops
+            routes[f"page-{number:04d}.png"] = loops
+            routes.update({f"page-{number:04d}-{suffix}.png": loops for suffix in REGION_SUFFIXES})
+        routes.update({
+            "page-0001.pdf": reply_page("版面重发结果", "stop"),
+            "page-0002.png": reply_page("图片重发结果", "stop"),
+            "page-0003-upright.png": reply_page("转正后结果", "stop"),
+            "page-0004-strip-top.png": reply_page("上半页结果", "stop"),
+            "page-0004-strip-bot.png": reply_page("下半页结果", "stop"),
+            "page-0005-strip-bot.png": reply_page("下半页结果", "stop"),
+            "page-0005-red-top.png": reply_page("上半页结果", "stop"),
+            # 第 7 页的主批文本在循环之前有真实前缀：删废字留得下半页
+            "shard-0001-0008.pdf": reply_json({"page_count": 8, "pages": [
+                {"index": i, "text": PREFIX + REPEAT_LOOP * 3 if i == 6 else REPEAT_LOOP * 4,
+                 "finish_reason": "length"} for i in range(8)]}),
+        })
+        self.install_client(FakeEndpoint(routes))
+        local = _ScriptedOcr({6: ["第一条 投标人名称", "", "", "", ""], 7: [""] * 5, 8: [""] * 5})
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(self.ocr(marker_pdf(8)))
+        self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [
+            (1, "版面重发结果"), (2, "图片重发结果"), (3, "转正后结果"), (4, "上半页结果\n下半页结果"),
+            (5, "上半页结果\n下半页结果"), (6, "第一条 投标人名称"), (7, PREFIX), (8, "")])
+        self.assertEqual([self.marks(p) for p in body["pages"]], [
+            {"engine": "deepseek", "remediation": "rich_layout"},
+            {"engine": "deepseek", "remediation": "png"},
+            {"engine": "deepseek", "remediation": "upright"},
+            {"engine": "deepseek", "remediation": "strips"},
+            {"engine": "deepseek", "remediation": "strips_red", "attention": True},
+            {"engine": "local", "remediation": "local_multipass", "attention": True},
+            {"engine": "deepseek", "remediation": "trim", "attention": True},
+            {}], "什么都没剩的空白页不带来源")
+        counts = self.summary_counts(logs)
+        self.assertEqual((counts["online"], counts["local"], counts["blank"], counts["repeat"]), ("6", "1", "1", "8"))
+        self.assertEqual(counts["remediated"],
+                         "rich_layout:1,png:1,upright:1,strips:1,strips_red:1,local_multipass:1,trim:1,local:1")
+
+    def test_pages_recognized_by_the_pure_local_path_say_which_engine_did_it(self):
+        # 没开在线（知识库解析、生产现状）：认过的页带 engine=local；文字层页没有「谁认的」；都不用请人对照原件
+        self.disable_online()
+        local = _LocalOcr()
+        with patch.object(main, "_run_ocr_batch", local):
+            body = self.run_async(self.ocr(mixed_pdf(2, text_layer_pages={2})))
+        self.assertEqual([self.marks(p) for p in body["pages"]], [{"engine": "local"}, {}])
+        self.assertEqual((body["engine"], body["processed_pages"]), ("local", 2))
 
     # ── 空白在线页（R-27）──────────────────────────────────────────────────────────
 
@@ -1296,10 +1564,10 @@ class OnlineBranchTest(_OnlineTestCase):
             client = self.install_client(endpoint)
             real_remediate = main.remediate_length_page
 
-            async def flaky(client_, page_pdf, number, *, text=None):
+            async def flaky(client_, page_pdf, number, **kwargs):
                 if number == 2:
-                    raise RuntimeError("SENTINEL-EXC-WITH-PAGE-TEXT " + text[:12])
-                return await real_remediate(client_, page_pdf, number, text=text)
+                    raise RuntimeError("SENTINEL-EXC-WITH-PAGE-TEXT " + kwargs["text"][:12])
+                return await real_remediate(client_, page_pdf, number, **kwargs)
 
             loop = asyncio.get_running_loop()
             unhandled = []
@@ -1325,7 +1593,7 @@ class OnlineBranchTest(_OnlineTestCase):
         self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
                          [(1, "FIXED-1"), (2, "LOCAL-0"), (3, "FIXED-3")])
         self.assertEqual((body["engine"], body["processed_pages"]), ("deepseek", 3))
-        self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/3")], "只有第 2 页交本机")
+        self.assertEqual(local.calls, [(5, "scan.pdf p2-2(1页难页多路识别)/3")], "只有第 2 页交本机（多路一批）")
         self.assertEqual(self.summary_counts(logs)["local"], "1")
         warning = [line for line in logs.output if "remediate page=2 raised" in line]
         self.assertEqual(len(warning), 1, logs.output)
@@ -1341,7 +1609,7 @@ class OnlineBranchTest(_OnlineTestCase):
             endpoint = FakeEndpoint({"shard-0001-0002.pdf": self._repeat_response(2)})
             client = self.install_client(endpoint)
 
-            async def cancelled(client_, page_pdf, number, *, text=None):
+            async def cancelled(client_, page_pdf, number, **kwargs):
                 raise asyncio.CancelledError()
 
             local = _LocalOcr()
@@ -1375,6 +1643,8 @@ class OnlineBranchTest(_OnlineTestCase):
                 "shard-0002-0002.pdf": too_big_once,  # 不计降级的失败
                 "page-0001.pdf": reply(401, json={"error": {"message": f"bad key {sentinels[1]}"}}),
                 "page-0001.png": reply(200, text=f"<html>{sentinels[2]}</html>"),
+                **{f"page-0001-{suffix}.png": reply(401, json={"error": {"message": f"bad key {sentinels[1]}"}})
+                   for suffix in REGION_SUFFIXES},
             })
             self.install_client(endpoint, shard_max_pages=1)
             local = _LocalOcr()
@@ -1388,7 +1658,9 @@ class OnlineBranchTest(_OnlineTestCase):
         body, endpoint, local, main_logs, client_logs, transport_logs = self.run_async(scenario())
         # 布置自证：主批一份复读、一份 413 后补发成功；复读页两次重发都不成，交本机
         self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "shard-0002-0002.pdf", "shard-0002-0002.pdf",
-                                            "page-0001.pdf", "page-0001.png"])
+                                            "page-0001.pdf", "page-0001.png", "page-0001-strip-top.png",
+                                            "page-0001-strip-bot.png", "page-0001-red-top.png",
+                                            "page-0001-red-bot.png"])
         self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
                          [(1, "LOCAL-0"), (2, "shard-0002-0002.pdf#p0")])
         # 三类日志都真的打过：汇总行、每批告警（只有第一轮有失败）、补救行、httpx 每请求一行
@@ -1854,7 +2126,8 @@ class OnlineHttpWiringTest(_OnlineTestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(local.calls, [])
                 self.assertEqual(response.json(), {"text": "图片文字", "page_count": 1, "processed_pages": 1,
-                                                   "pages": [{"page": 1, "text": "图片文字"}]})
+                                                   "pages": [{"page": 1, "text": "图片文字", "source": "ocr",
+                                                              "engine": "local"}]})
         self.assertEqual(seen, [(8, 8), (8, 8)])
         self.assertEqual(endpoint.requests, [])
         self.assertEqual((client.state.level, client.state.last_failure_at), ("full", None))

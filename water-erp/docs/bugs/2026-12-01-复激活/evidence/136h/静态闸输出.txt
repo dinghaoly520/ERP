@@ -1,0 +1,54 @@
+136h 静态闸与全量测试的原始输出（2026-12-04；在含 136h 全部改动的提交上跑——用例最后一次改动是 adb8fab77，跑的时候本地 main 在 adb8fab77；供应商门户 apps/supplier-portal-next）
+
+━━ 供应商门户全量测试（node_modules/.bin/tsx --test --test-reporter=tap src/lib/__tests__/*.test.ts src/components/__tests__/*.test.tsx src/utils/__tests__/*.test.ts）━━
+1..582
+# tests 582
+# suites 0
+# pass 582
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5325.2842
+  其中 number-input-step 这一份：
+ok 1 - 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）
+ok 2 - 多轮报价页报价框的步长是 0.01（元，接口限 2 位小数）
+ok 3 - 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）
+ok 4 - 判不了的输入框都登记了，登记的还在用
+ok 5 - 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）
+# tests 5
+# pass 5
+# fail 0
+# duration_ms 1271.854246
+
+━━ tsc --noEmit -p . --incremental false ━━
+退出码 0
+
+━━ eslint（提交页、number-input-step 用例、多轮报价页；-f json）━━
+src/app/(main)/bids/[id]/round-quote/page.tsx => errors 0 warnings 3 | 159:47 @typescript-eslint/no-explicit-any 203:17 @typescript-eslint/no-explicit-any 206:45 @typescript-eslint/no-explicit-any
+src/app/(main)/bids/[id]/submit/page.tsx => errors 0 warnings 9 | 180:42 @typescript-eslint/no-explicit-any 181:42 @typescript-eslint/no-explicit-any 204:64 @typescript-eslint/no-explicit-any 231:41 react-hooks/refs 232:38 react-hooks/refs 574:51 @typescript-eslint/no-explicit-any 637:19 @typescript-eslint/no-explicit-any 639:31 @typescript-eslint/no-explicit-any 639:54 @typescript-eslint/no-explicit-any
+src/lib/__tests__/number-input-step.test.ts => errors 0 warnings 0 |
+文件 3 ；错误 0 ；警告 12
+
+━━ 文案巡检 ━━
+✓ copy-lint 自测：42 项全过
+── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
+✓ 文案巡检通过
+退出码 0
+
+━━ 手写类上的颜色工具类 ━━
+手写类上的颜色工具类：没有新增（基线内存量 24 处）
+
+━━ 红牌闸 ━━
+cgzxui 红牌检查 2026-12-04 · 模式: --ci 硬性
+扫描：205 tsx · 18 css
+──── 硬性模式（--ci 阻断级）────
+== H4 内联 boxShadow: 4 处 ==
+[H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:346:        <div className
+[H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:366:                  styl
+[H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:413:          <div classNa
+[H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:435:            <div class
+红牌 --ci：4 处硬性违规 → FAIL
+红牌 --ci 退出码 1；命中 4 处
+
+说明：红牌闸的 4 处都在 apps/web 的 re-extract-modal.tsx（346／366／413／435 行的内联阴影；同事的文件，本票没动）；其余各闸通过。

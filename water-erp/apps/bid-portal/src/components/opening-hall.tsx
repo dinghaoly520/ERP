@@ -850,7 +850,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                 {canHost && remaining > 0 && !sessionEnded && (!session.pausedAt ? (
                   <button
                     type="button"
-                    className="neu-btn-soft text-xs text-[var(--warning)]"
+                    className="neu-btn-soft is-warning text-xs"
                     onClick={() => setReasonDialog({
                       title: '暂停开标',
                       placeholder: '暂停原因（可选，留空即暂停）',
@@ -862,7 +862,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                 ) : (
                   <button
                     type="button" disabled={resuming}
-                    className="neu-btn-soft text-xs text-[var(--success)]"
+                    className="neu-btn-soft is-success text-xs"
                     onClick={async () => {
                       setResuming(true);
                       try { await resumeOpening(projectId); toast.success('开标已恢复，窗口已补偿'); onRefresh(); }

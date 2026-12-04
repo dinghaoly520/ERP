@@ -5,6 +5,9 @@ import type { AiPriceBasis } from '@water-erp/shared';
 export interface TenderPage {
   page: number;
   text: string;
+  engine?: 'deepseek' | 'local';
+  remediation?: string;
+  attention?: boolean;
 }
 
 export interface BidderDocumentMetadata {

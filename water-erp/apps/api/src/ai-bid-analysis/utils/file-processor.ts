@@ -37,11 +37,19 @@ export async function fillSparsePages(
   maxPages: number,
 ): Promise<TenderPage[]> {
   const ocrResult = await ocrService.ocrPdf(buffer, maxPages);
-  const byPage = new Map((ocrResult.pages ?? []).map((p) => [p.page, p.text]));
+  const byPage = new Map((ocrResult.pages ?? []).map((p) => [p.page, p]));
   return pages.map((p) => {
     if (!isSparsePage(p.text)) return p;
-    const ocrText = (byPage.get(p.page) ?? '').trim();
-    return ocrText ? { page: p.page, text: ocrText } : p;
+    const ocrPage = byPage.get(p.page);
+    const ocrText = (ocrPage?.text ?? '').trim();
+    if (!ocrText) return p;
+    return {
+      page: p.page,
+      text: ocrText,
+      ...(ocrPage?.engine ? { engine: ocrPage.engine } : {}),
+      ...(ocrPage?.remediation ? { remediation: ocrPage.remediation } : {}),
+      ...(ocrPage?.attention ? { attention: true } : {}),
+    };
   });
 }
 

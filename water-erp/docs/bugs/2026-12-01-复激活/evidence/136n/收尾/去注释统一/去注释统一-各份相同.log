@@ -1,0 +1,20 @@
+== 1. 共用文件
+  ✓ 五份共用文件逐字相同
+  ✓ 函数体（自 export 起）与供应商门户那份逐字相同
+== 2. strip-comments.test.ts
+  ✓ 每份里「门户差异到此为止」恰好一处
+  ✓ 五份从「门户差异到此为止」起逐字相同
+  ✓ 差异段去掉「引入那一行、SRC、KNOWN 的条目」后逐字相同
+== 3. 叫法用例 refresh-button-wording.test.ts
+  ✓ 正文（第一条用例起、两份登记表以外）五份逐字相同
+  ✓ 正文里两份登记表都抹到了（各恰好一处）
+  ✓ 引入那一行各一份、紧跟在 node:url 那行之后；带 .ts 而配置不许的三个门户上面压一行编译指令
+  ✓ 叫法用例里不再有去注释的定义
+== 4. 门户里还带不带内嵌的去注释
+  ✓ public-portal：lib/__tests__/helpers/strip-comments.ts×2——只剩共用文件那两处
+  ✓ web：lib/__tests__/helpers/strip-comments.ts×2——只剩共用文件那两处
+  ✓ expert-portal：lib/__tests__/helpers/strip-comments.ts×2——只剩共用文件那两处
+  ✓ bid-portal：lib/__tests__/helpers/strip-comments.ts×2——只剩共用文件那两处
+  ✓ mobile-portal：lib/__tests__/helpers/strip-comments.ts×2——只剩共用文件那两处
+  ✓ supplier-portal-next：lib/__tests__/helpers/strip-comments.ts×2——只剩共用文件那两处
+✓ 全部成立

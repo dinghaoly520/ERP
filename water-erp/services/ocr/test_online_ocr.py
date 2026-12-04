@@ -146,8 +146,9 @@ def ok_response(n: int, name: str) -> httpx.Response:
 
 
 async def ok_from_upload(request, name):
-    """默认路由：按上传子 PDF 的真实页数回成功响应。"""
-    return ok_response(page_count(multipart_parts(request)["file"][2]), name)
+    """默认路由：按上传子 PDF 的真实页数回成功响应；图片上传（补救链的转正整页、上下两条）算 1 页。"""
+    content = multipart_parts(request)["file"][2]
+    return ok_response(1 if not content.startswith(b"%PDF") else page_count(content), name)
 
 
 def reply(status: int, **kwargs):
@@ -222,13 +223,38 @@ def reply_page(text: str, finish_reason: str):
     return route
 
 
-async def run_remediate(endpoint: FakeEndpoint, page_no: int = 7, text=None, page_pdf: bytes = None, **client_kwargs):
+async def run_remediate(endpoint: FakeEndpoint, page_no: int = 7, text=None, page_pdf: bytes = None,
+                        orient=None, notes: dict = None, **client_kwargs):
     """对一页文字 PDF（或指定 page_pdf）跑补救链；返回 (结果, client)。client 与调用同一事件循环。"""
     client = make_client(endpoint, **client_kwargs)
     try:
-        return await remediate_length_page(client, marker_pdf(1) if page_pdf is None else page_pdf, page_no, text=text), client
+        return await remediate_length_page(client, marker_pdf(1) if page_pdf is None else page_pdf, page_no,
+                                           text=text, orient=orient, notes=notes), client
     finally:
         await client.aclose()
+
+
+# 补救链第 ③ 步（转正整页、上下两条、红通道两条）上传文件名的后缀
+REGION_SUFFIXES = ("upright", "strip-top", "strip-bot", "red-top", "red-bot")
+
+
+def regions_loop(page_no: int) -> dict:
+    """让某一页的「转正整页、上下两条、红通道两条」全部复读——这一步没救回，接着往下走。"""
+    stem = f"page-{page_no:04d}"
+    return {f"{stem}-{suffix}.png": reply_page("", "length") for suffix in REGION_SUFFIXES}
+
+
+def turned(degrees: int):
+    """判朝向的替身：恒说这一页要顺时针转这么多度才正。"""
+    async def decide(_image):
+        return degrees
+    return decide
+
+
+def page_pixels(request: httpx.Request) -> tuple:
+    """一次上传里的图：→ (宽, 高, 通道数)。非法的图在这里抛错。"""
+    pix = pymupdf.Pixmap(multipart_parts(request)["file"][2])
+    return pix.width, pix.height, pix.n
 
 
 # 复读循环段：≥ 64 字的一段法条文本（测试断言其长度）
@@ -1544,18 +1570,20 @@ class RemediateTest(unittest.TestCase):
                                   "remediation": "png", "incomplete": False})
         self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"])
 
-    def test_trim_is_last_resort_when_both_resends_fail(self):
+    def test_trim_is_last_resort_when_every_resend_fails(self):
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
-                                 "page-0007.png": reply_page("", "length")})
+                                 "page-0007.png": reply_page("", "length"), **regions_loop(7)})
         result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=self.PREFIX + REPEAT_LOOP * 3))
         self.assertEqual(result, {"page": 7, "text": self.PREFIX, "finish_reason": "stop",
                                   "remediation": "trim", "incomplete": True})
-        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"], "两次重发都发过了才轮到删废字")
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png", "page-0007-strip-top.png",
+                                            "page-0007-strip-bot.png", "page-0007-red-top.png", "page-0007-red-bot.png"],
+                         "重发的每一步都发过了才轮到删废字")
 
     def test_no_loop_text_is_trim_fallback_as_is_when_resends_fail(self):
         text = "第一条 为了规范招标投标活动。第二条 本法适用于中华人民共和国境内的招标投标活动。第三条 任何单位和个人不得违法限制或者排斥本地区、本系统以外的法人参加投标。"
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length"),
-                                 "page-0007.png": reply_page("", "length")})
+                                 "page-0007.png": reply_page("", "length"), **regions_loop(7)})
         result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=text))
         self.assertEqual(result, {"page": 7, "text": text, "finish_reason": "stop",
                                   "remediation": "trim", "incomplete": True})
@@ -1563,7 +1591,7 @@ class RemediateTest(unittest.TestCase):
     def test_trim_fallback_is_empty_when_text_is_pure_loop(self):
         # 纯循环、无前缀：删废字为空——半页也没有，交本机引擎
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length"),
-                                 "page-0007.png": reply_page("", "length")})
+                                 "page-0007.png": reply_page("", "length"), **regions_loop(7)})
         with self.assertLogs("online_ocr", level="WARNING"):
             result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=REPEAT_LOOP * 4))
         self.assertIsNone(result)
@@ -1578,6 +1606,119 @@ class RemediateTest(unittest.TestCase):
                                   "remediation": "trim", "incomplete": True})
         self.assertEqual(endpoint.names(), ["page-0007.pdf"], "零页 PDF 渲染失败，PNG 不发")
         self.assertTrue(any("render failed" in line for line in logs.output), logs.output)
+
+    # ── 转正整页、上下两条（整页重发两回都复读之后的第 ③ 步）────────────────────────
+
+    def test_when_both_resends_loop_the_page_is_split_into_two_overlapping_strips(self):
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
+                                 "page-0007.png": reply_page("…", "length"),
+                                 "page-0007-strip-top.png": reply_page("上半页结果", "stop"),
+                                 "page-0007-strip-bot.png": reply_page("下半页结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
+        self.assertEqual(result, {"page": 7, "text": "上半页结果\n下半页结果", "finish_reason": "stop",
+                                  "remediation": "strips", "incomplete": False})
+        # 没判出转了：不发转正整页；两条各发一次就都成了：不发红通道
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png",
+                                            "page-0007-strip-top.png", "page-0007-strip-bot.png"])
+        for request in endpoint.requests[2:]:
+            self.assertEqual(str(request.url), ENDPOINT)
+            self.assertEqual(request.headers["authorization"], f"Bearer {API_KEY}")
+            parts = multipart_parts(request)
+            self.assertEqual(set(parts), {"purpose", "file"})          # 仍只两个字段
+            self.assertEqual(parts["purpose"][2], b"text_recognition")
+            self.assertEqual(parts["file"][1], "image/png")
+        with pymupdf.open(stream=marker_pdf(1), filetype="pdf") as source:
+            width, height = source[0].rect.width, source[0].rect.height
+        scale = REMEDIATE_PNG_DPI / 72
+        top, bottom = (page_pixels(r) for r in endpoint.requests[2:])
+        for strip in (top, bottom):
+            self.assertAlmostEqual(strip[0] / width, scale, delta=0.01)            # 宽同整页
+            self.assertAlmostEqual(strip[1] / height, scale * 0.55, delta=0.01)    # 高度是整页的 55%：中间重叠一成
+            self.assertEqual(strip[2], 3)
+
+    def test_a_looping_strip_is_resent_once_as_its_red_channel(self):
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
+                                 "page-0007.png": reply_page("…", "length"),
+                                 "page-0007-strip-top.png": reply_page("…", "length"),
+                                 "page-0007-strip-bot.png": reply_page("下半页结果", "stop"),
+                                 "page-0007-red-top.png": reply_page("上半页结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
+        self.assertEqual(result, {"page": 7, "text": "上半页结果\n下半页结果", "finish_reason": "stop",
+                                  "remediation": "strips_red", "incomplete": False})
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png", "page-0007-strip-top.png",
+                                            "page-0007-strip-bot.png", "page-0007-red-top.png"],
+                         "下条原样就认出来了：不再发它的红通道")
+        plain, red = (page_pixels(r) for r in (endpoint.requests[2], endpoint.requests[4]))
+        self.assertEqual((plain[0], plain[1]), (red[0], red[1]), "红通道那一张盖住同一块")
+        self.assertEqual(red[2], 1)                                               # 红通道是灰度图
+
+    def test_a_sideways_page_is_turned_and_resent_whole_before_the_strips(self):
+        notes = {}
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
+                                 "page-0007.png": reply_page("…", "length"),
+                                 "page-0007-upright.png": reply_page("转正后的结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, orient=turned(90), notes=notes))
+        self.assertEqual(result, {"page": 7, "text": "转正后的结果", "finish_reason": "stop",
+                                  "remediation": "upright", "incomplete": False})
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png", "page-0007-upright.png"],
+                         "转正后整页认出来了：不再切两条")
+        self.assertEqual(notes, {"rotation": 90, "partial": []})
+        with pymupdf.open(stream=marker_pdf(1), filetype="pdf") as source:
+            width, height = source[0].rect.width, source[0].rect.height
+        scale = REMEDIATE_PNG_DPI / 72
+        sent = page_pixels(endpoint.requests[2])
+        self.assertAlmostEqual(sent[0] / height, scale, delta=0.01)              # 宽高对调
+        self.assertAlmostEqual(sent[1] / width, scale, delta=0.01)
+
+    def test_when_the_turned_page_still_loops_the_strips_are_cut_from_it(self):
+        notes = {}
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
+                                 "page-0007.png": reply_page("…", "length"),
+                                 "page-0007-upright.png": reply_page("…", "length"),
+                                 "page-0007-strip-top.png": reply_page("上半页结果", "stop"),
+                                 "page-0007-strip-bot.png": reply_page("下半页结果", "stop")})
+        result, _ = asyncio.run(run_remediate(endpoint, page_no=7, orient=turned(90), notes=notes))
+        self.assertEqual((result["remediation"], result["incomplete"]), ("strips", False))
+        self.assertEqual(notes, {"rotation": 90, "partial": []})
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png", "page-0007-upright.png",
+                                            "page-0007-strip-top.png", "page-0007-strip-bot.png"])
+        with pymupdf.open(stream=marker_pdf(1), filetype="pdf") as source:
+            width, height = source[0].rect.width, source[0].rect.height
+        top = page_pixels(endpoint.requests[3])
+        self.assertAlmostEqual(top[0] / height, REMEDIATE_PNG_DPI / 72, delta=0.01)   # 条是按转正后的页切的
+        self.assertAlmostEqual(top[1] / width, REMEDIATE_PNG_DPI / 72 * 0.55, delta=0.01)
+
+    def test_the_turn_and_the_strip_that_came_back_are_left_for_the_local_engine(self):
+        # 上条认出来了、下条两种形态都复读：这一页在线没救回——转了多少度、上条读到的文字留给本机多路
+        for degrees in (0, 180):
+            with self.subTest(turn=degrees):
+                notes = {}
+                routes = {"page-0007.pdf": reply_page("…", "length"), "page-0007.png": reply_page("…", "length"),
+                          "page-0007-strip-top.png": reply_page("上半页结果", "stop"),
+                          "page-0007-strip-bot.png": reply_page("…", "length"),
+                          "page-0007-red-bot.png": reply_page("…", "length")}
+                if degrees:
+                    routes["page-0007-upright.png"] = reply_page("…", "length")
+                result, _ = asyncio.run(run_remediate(FakeEndpoint(routes), page_no=7, orient=turned(degrees),
+                                                      notes=notes, text=self.PREFIX + REPEAT_LOOP * 3))
+                self.assertEqual(result["remediation"], "trim")
+                self.assertEqual(result["incomplete"], True)
+                self.assertEqual(notes, {"rotation": degrees, "partial": ["上半页结果"]})
+
+    def test_an_orientation_detector_that_fails_means_no_turn(self):
+        async def broken(_image):
+            raise RuntimeError("detector down")
+
+        notes = {}
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"), "page-0007.png": reply_page("…", "length"),
+                                 **{f"page-0007-{suffix}.png": reply_page("", "length") for suffix in REGION_SUFFIXES}})
+        with self.assertLogs("region_rescue", level="WARNING") as logs:
+            result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=self.PREFIX + REPEAT_LOOP * 3,
+                                                  orient=broken, notes=notes))
+        self.assertEqual(result["remediation"], "trim")
+        self.assertEqual(notes, {"rotation": 0, "partial": []})
+        self.assertNotIn("page-0007-upright.png", endpoint.names())
+        self.assertTrue(any("orientation" in line and "RuntimeError" in line for line in logs.output), logs.output)
 
     def test_rich_layout_length_then_png_resend_recovers(self):
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
@@ -1631,11 +1772,12 @@ class RemediateTest(unittest.TestCase):
 
     def test_exhausted_returns_none(self):
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length"),
-                                 "page-0007.png": reply_page("", "length")})
+                                 "page-0007.png": reply_page("", "length"), **regions_loop(7)})
         with self.assertLogs("online_ocr", level="WARNING") as logs:
             result, client = asyncio.run(run_remediate(endpoint, page_no=7))
         self.assertIsNone(result)
-        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png"])
+        self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png", "page-0007-strip-top.png",
+                                            "page-0007-strip-bot.png", "page-0007-red-top.png", "page-0007-red-bot.png"])
         self.assertEqual(client.state.level, "full")
         self.assertTrue(any("all steps failed" in line and "page=7" in line for line in logs.output), logs.output)
 
@@ -1657,7 +1799,11 @@ class RemediateTest(unittest.TestCase):
     def test_every_step_failing_returns_none_without_raising_or_degrading(self):
         async def scenario():
             endpoint = FakeEndpoint({"page-0007.pdf": raises(httpx.ConnectError("refused")),
-                                     "page-0007.png": reply(429, text="busy")})
+                                     "page-0007.png": reply(429, text="busy"),
+                                     "page-0007-strip-top.png": raises(httpx.ReadTimeout("timed out")),
+                                     "page-0007-strip-bot.png": reply(429, text="busy"),
+                                     "page-0007-red-top.png": raises(httpx.ConnectError("refused")),
+                                     "page-0007-red-bot.png": reply(503, text="down")})
             client = make_client(endpoint)
             with spy_failures(client) as record, self.assertLogs("online_ocr", level="WARNING"):
                 try:
@@ -1732,7 +1878,7 @@ class RemediateTest(unittest.TestCase):
     def test_non_string_text_exhausts_chain_when_nothing_else_works(self):
         # 两次重发都回非字符串、原文本又是纯循环（删废字为空）：全败 → None，交本机引擎
         body = {"page_count": 1, "pages": [{"index": 0, "text": 42, "finish_reason": "stop"}]}
-        endpoint = FakeEndpoint({"page-0007.pdf": reply_json(body), "page-0007.png": reply_json(body)})
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_json(body), "page-0007.png": reply_json(body), **regions_loop(7)})
         with self.assertLogs("online_ocr", level="WARNING"):
             result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=REPEAT_LOOP * 4))
         self.assertIsNone(result)

@@ -422,7 +422,7 @@ export default function NewNoticePage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <label className="space-y-1">
               <span className="text-xs font-semibold text-[var(--muted-foreground)]">当前状态</span>
-              <input value="草稿" disabled className="neu-input text-[var(--muted-foreground)]" />
+              <input value="草稿" disabled className="neu-input !text-[var(--muted-foreground)]" />
             </label>
             <label className="space-y-1">
               <span className="text-xs font-semibold text-[var(--muted-foreground)]">发布日期</span>
@@ -432,7 +432,7 @@ export default function NewNoticePage() {
             <label className="space-y-1">
               <span className="text-xs font-semibold text-[var(--muted-foreground)]">发布单位</span>
               <input value={publisher || '账号未归属公司，发布后将无法标明'} disabled
-                className={`neu-input ${publisher ? 'text-[var(--foreground)]' : 'text-[var(--danger)]'}`} />
+                className={`neu-input ${publisher ? '' : '!text-[var(--danger)]'}`} />
             </label>
           </div>
           <label className="space-y-1 mt-4 block">

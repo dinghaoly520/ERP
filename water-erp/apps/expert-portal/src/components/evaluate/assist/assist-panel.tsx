@@ -11,6 +11,16 @@ import { CrossBidderLayer } from './cross-bidder-layer';
 
 // ── 类型 ──
 
+interface OcrAttentionSummary {
+  guide: string;
+  documents: Array<{
+    label: string;
+    supplierId?: string;
+    supplierName?: string;
+    pages: Array<{ page: number; note: string }>;
+  }>;
+}
+
 interface AssistPanelProps {
   assistData: AssistData | null;
   assistLoading: boolean;
@@ -109,10 +119,36 @@ export function AssistPanel({
   }
 
   // ── 正常态：垂直分区滚动页 ──
+  const ocrAttention = (assistData as AssistData & { ocrAttention?: OcrAttentionSummary | null }).ocrAttention;
   return (
     <div className="space-y-6 p-5">
       {/* 快速状态条 */}
       <StatusBar assistData={assistData} supplierName={supplierName} decryptStatus={decryptStatus} />
+
+      {/* 识别说明：仅在存在需要对照原件核对的页时显示，无标记时不占位 */}
+      {ocrAttention && ocrAttention.documents.length > 0 && (
+        <div className="rounded-xl bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-4 py-3 text-xs leading-relaxed">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-[var(--warning)]">
+            <AlertCircle size={14} className="shrink-0" />
+            <span>识别说明</span>
+            <span className="font-normal text-[var(--muted-foreground)]">
+              以下页面可能识别不完整，{ocrAttention.guide}
+            </span>
+          </div>
+          <ul className="mt-2 space-y-1 text-[var(--foreground)]">
+            {ocrAttention.documents.map((doc, idx) => (
+              <li key={`${doc.supplierId ?? 'tender'}-${doc.label}-${idx}`}>
+                <span className="font-semibold">
+                  {doc.supplierName ? `${doc.supplierName} · ${doc.label}` : doc.label}：
+                </span>
+                <span className="text-[var(--muted-foreground)]">
+                  {doc.pages.map((p) => `第 ${p.page} 页（${p.note}）`).join('；')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* ① 合规门 */}
       <GateLayer assistData={assistData} systemMarkedInvalid={invalidSupplierIds.has(activeSupplier)} />

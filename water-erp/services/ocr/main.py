@@ -19,6 +19,7 @@ from ocr_engine import (
     OCR_INTRA_THREADS,
     OCR_INTER_THREADS,
     _resolve_int_env,
+    detect_page_rotation,
     get_engine,
     get_pdf_parser,
     get_hybrid_pool,
@@ -37,6 +38,8 @@ from online_ocr import (
     build_upload_pdf,
     remediate_length_page,
 )
+from page_image import binarize, red_channel, remove_red, rotate_cw
+from text_fusion import fuse_lines
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -58,6 +61,16 @@ TEXT_LAYER_MIN_CHARS = _resolve_int_env(os.environ, "OCR_TEXT_LAYER_MIN_CHARS", 
 # 快速路径图像覆盖率护栏：页内嵌位图 bbox 面积占比超此值 → 该页回退 OCR
 # （数字标书页里嵌的扫描证书/证照是真实场景；logo 级小图不受影响）
 TEXT_LAYER_MAX_IMAGE_RATIO = 0.10
+
+# ── 难页：复读页在线怎么重发都复读的那些页（红章压字的证书、横着扫的证照、小字密排的截图）──────────
+# 来历与实验数据见 ARCHITECTURE.md「难页补救」一节；改这几个数后跑 ocr_quality_check.py。
+# 判页面朝向用的小图：够看出字行是横是竖就行
+ORIENTATION_PROBE_DPI = 72
+ORIENTATION_PROBE_MAX_SIDE = 1100
+# 难页本机多路里三路用的分辨率（原样、去红章两路沿用请求的 dpi，当底稿与它最接近的对照）
+HARD_PASS_DPI = 300
+# 这些救回方式的页要请人对照原件：去红章后认的（章上的红字没有了）、只认出半页的、本机多路合并的
+ATTENTION_REMEDIATION = frozenset({"strips_red", "trim", "local_multipass"})
 
 # ── 在线识别（DeepSeek 专用 OCR 端点 /v1/tools/ocr）──────────────────────────────
 # 配置全留 env、不加界面。.env 已由 ocr_engine 在导入时载入，这里直接读 os.environ；改后重启本服务生效。
@@ -509,6 +522,7 @@ async def _ocr_pdf(content: bytes, dpi: int, max_pages: int, page_range: str = N
                         "page": start + local_i + 1,
                         "text": t,
                         "source": "ocr",
+                        "engine": "local",
                     }
             page_results.extend(chunk_pages)
             del images
@@ -531,8 +545,14 @@ async def _ocr_pdf(content: bytes, dpi: int, max_pages: int, page_range: str = N
 # ── 在线识别编排（engine="auto"、PDF、非 opendataloader 路径）────────────────────
 #
 # 页号约定：doc_page = 文档内 1-based 页号；端点回的页号是「子 PDF 内的序号 + page_offset」——待识别页不连续时
-# 二者不相等，一律经有序页表（sent）映射回去。全程不持 _ocr_lock；只有本机补识别经 _run_ocr_batch。
-# PyMuPDF 调用都在事件循环线程上同步做（本服务一贯如此，PyMuPDF 非线程安全）。
+# 二者不相等，一律经有序页表（sent）映射回去。全程不持 _ocr_lock；只有本机补识别（缺页一批、难页多路一批）经
+# _run_ocr_batch。PyMuPDF 调用都在事件循环线程上同步做（本服务一贯如此，PyMuPDF 非线程安全）。
+#
+# 页上的来源标记（都是可选字段，老客户端不受影响；下游 AI 辅助评标据此请人对照原件）：
+#   engine      deepseek / local——这一页最终是谁认出来的（文字层页、空白页没有）；
+#   remediation 走过补救的页，最后起作用的那一步：rich_layout / png / upright / strips / strips_red / trim /
+#               local_multipass；
+#   attention   true——要请人对照原件的页（ATTENTION_REMEDIATION 里的那几种）。
 
 
 async def _ocr_pdf_online(content: bytes, dpi: int, max_pages: int, page_range: str, filename: str) -> JSONResponse:
@@ -583,7 +603,8 @@ async def _recognize_online(client: OnlineOcrClient, content: bytes, dpi: int, m
     doc, process_count = _open_pdf(content, max_pages)
     try:
         layer_pages, pending = _split_pages(doc, process_count)
-        final: dict = {}  # 文档页号 → (最终文本, 产出方)；产出方 ∈ online / local / blank（见 _local_outcome）
+        # 文档页号 → (最终文本, 产出方, 救回方式, 要不要请人对照原件)；产出方 ∈ online / local / blank（见 _local_outcome）
+        final: dict = {}
         remediated: dict = {}  # 复读页的救回方式 → 页数
         if pending:  # 待识别页为空：不联系在线，直接拼响应
             final, remediated = await _recognize_pages_online(
@@ -593,11 +614,14 @@ async def _recognize_online(client: OnlineOcrClient, content: bytes, dpi: int, m
 
     # 页按文档页号升序（与 _ocr_pdf 同形）；OCR 页无论在线还是本机产出，source 都是 "ocr"
     pages = sorted(
-        layer_pages + [{"page": number, "text": text, "source": "ocr"} for number, (text, _) in final.items()],
+        layer_pages + [{"page": number, "text": text, "source": "ocr",
+                        **_page_provenance(origin, rescued, attention)}
+                       for number, (text, origin, rescued, attention) in final.items()],
         key=lambda entry: entry["page"])
-    online_count = sum(1 for _, origin in final.values() if origin == "online")
-    local_count = sum(1 for _, origin in final.values() if origin == "local")
+    online_count = sum(1 for _t, origin, _r, _a in final.values() if origin == "online")
+    local_count = sum(1 for _t, origin, _r, _a in final.values() if origin == "local")
     blank_count = len(final) - online_count - local_count
+    attention_count = sum(1 for _t, _o, _r, attention in final.values() if attention)
     # engine 是 API 的缓存路由键（R-24）：API 按它落桶，知识库（强制本机）只读本机桶。至少一页的最终文本来自
     # 在线端点就是 deepseek——在线页与本机页混合的批次也是（含「删废字的半页因本机没认出字而被保留」的页）；
     # 混合批次若标 local，会落进本机桶，被之后的知识库请求当成纯本机产出命中。一页在线产出都没有才是 local
@@ -607,9 +631,10 @@ async def _recognize_online(client: OnlineOcrClient, content: bytes, dpi: int, m
     engine = "deepseek" if online_count else "local"
     # 每个走在线的请求结束一行：只有计数与耗时，不记页文本、密钥、请求头
     logger.info(
-        "[online-ocr] engine=%s level=%s pages=%d text_layer=%d online=%d local=%d blank=%d repeat=%d remediated=%s elapsed=%.1fs",
+        "[online-ocr] engine=%s level=%s pages=%d text_layer=%d online=%d local=%d blank=%d repeat=%d remediated=%s "
+        "attention=%d elapsed=%.1fs",
         engine, client.state.level, process_count, len(layer_pages), online_count, local_count, blank_count,
-        sum(remediated.values()), _remediated_label(remediated), time.monotonic() - started)
+        sum(remediated.values()), _remediated_label(remediated), attention_count, time.monotonic() - started)
     return JSONResponse(
         {
             "text": "\n\n".join(p["text"] for p in pages),
@@ -636,29 +661,41 @@ def _split_pages(doc, process_count: int) -> tuple:
 
 async def _recognize_pages_online(client: OnlineOcrClient, doc, content: bytes, pending: list,
                                   dpi: int, filename: str, process_count: int) -> tuple:
-    """在线识别的第 2–5 步。返回 (final, remediated)：final = {文档页号: (最终文本, 产出方)}，产出方 ∈ online / local / blank。"""
+    """在线识别的第 2–5 步。返回 (final, remediated)：final = {文档页号: (最终文本, 产出方, 救回方式, 要不要对照原件)}，
+    产出方 ∈ online / local / blank（见 _local_outcome）。"""
     # 待识别页恰好是全部页时把原字节直接交给客户端，省一次子 PDF 构建。这不外发原文件：客户端分份时每份都会经
     # online_ocr.build_upload_pdf 重建成新的子 PDF，不带原文件的元数据（作者、标题、关键词）与内嵌文件，也不带
     # 页面注释里页面上看不见的信息（链接、便签、页面附件、批注文字与批注人、表单动作等）——test_main 有 wire 级
     # 用例钉着
     first_sub = content if len(pending) == len(doc) else _sub_pdf(doc, pending)
     online = await _upload_rounds(client, doc, pending, first_sub)
-    online, halves, remediated = await _remediate_repeat_pages(client, doc, online)
-    # 仍未识别的页（含补救返回 None、档位已 local 而未补救的复读页）、待本机的半页、在线回了空文本的页（R-27）
-    # 合并，一并交本机——同一次分块识别，不另起一次。已成功的页不重做——不重复计费。
+    online, halves, remediated, hard = await _remediate_repeat_pages(client, doc, online)
+    # 仍未识别的页、在线回了空文本的页（R-27）合并，一并交本机——同一次分块识别，不另起一次。
+    # 在线没救回的难页（hard）不在这里：它们另起批次、本机认五遍再合并（_recognize_hard_pages_local）。
+    # 已成功的页不重做——不重复计费。
     blank_online = {number for number, entry in online.items() if not entry["text"].strip()}
-    local_pages = sorted((set(pending) - set(online)) | blank_online)
+    local_pages = sorted(((set(pending) - set(online)) - set(hard)) | blank_online)
     local_texts = await _recognize_local_pages(doc, local_pages, dpi, filename, process_count)
-    final = {number: (entry["text"], "online") for number, entry in online.items() if number not in blank_online}
+    hard_texts = await _recognize_hard_pages_local(doc, hard, dpi, filename, process_count)
+    final = {number: (entry["text"], "online", entry.get("remediation"),
+                      entry.get("remediation") in ATTENTION_REMEDIATION)
+             for number, entry in online.items() if number not in blank_online}
     for number, text in local_texts.items():
-        if number in halves and not text.strip():
+        final[number] = _local_outcome(text)
+    for number, text in hard_texts.items():
+        half = halves.get(number, "")
+        if text.strip():
+            # 本机多路合并后认出了字：用本机的整页。这一页可能不完整——请人对照原件
+            final[number] = (text, "local", "local_multipass", True)
+            _bump(remediated, "local_multipass")
+        elif half.strip():
             # 本机一个字也没认出：保留删废字后的半页（半页胜过空页），这一页仍算在线产出（R-17）
-            final[number] = (halves[number], "online")
+            final[number] = (half, "online", "trim", True)
             _bump(remediated, "trim")
         else:
-            final[number] = _local_outcome(text)
-            if number in halves:
-                _bump(remediated, "local")  # 半页不算救回：本机认出了字就用本机整页（R-17）
+            # 半页也没有、本机也没认出字：留空，哪一方都不算
+            final[number] = ("", "blank", None, False)
+            _bump(remediated, "local")
     return final, remediated
 
 
@@ -697,11 +734,14 @@ async def _upload_rounds(client: OnlineOcrClient, doc, pending: list, first_sub:
 async def _remediate_repeat_pages(client: OnlineOcrClient, doc, online: dict) -> tuple:
     """复读页（finish_reason=length）补救。复读的原样文本不得进下游：不成即从 online 摘掉、落本机。
 
-    返回 (online, halves, remediated)：
-    - online 里剩下的都是可用的在线整页（含版式 / PNG 重发救回的）；
-    - halves = {文档页号: 删废字后的半页}——算不算数由本机补识别决定（R-17），调用方把这一页一并交本机；
-    - remediated = {救回方式: 页数}；半页的 trim / local 归属在本机补识别之后结算，不在这里。
-    仅当档位仍可用才向端点发：档位已到 local 就不再发任何请求，复读页直接落本机。
+    返回 (online, halves, remediated, hard)：
+    - online 里剩下的都是可用的在线整页（含补救救回的），带 remediation（最后起作用的那一步）；
+    - halves = {文档页号: 删废字后的半页}——算不算数由本机多路识别决定（R-17），调用方不把这一页交普通补识别；
+    - hard = {文档页号: 这一页留给本机多路的东西}——在线没救回的难页（补救全败的、只剩半页的、补救抛了未预期
+      异常的、档位已到 local 没补救的）：rotation = 这一页顺时针转了多少度就正，partial = 在线正常结束、但另一条
+      没认出来的那几条的可见文字。这些页的归属（local_multipass / trim / local）在本机识别之后结算；
+    - remediated = {救回方式: 页数}。
+    仅当档位仍可用才向端点发：档位已到 local 就不再发任何请求，复读页直接交本机多路（它们是复读过的，仍是难页）。
     """
     repeat_items = []
     for number in sorted(online):
@@ -709,33 +749,112 @@ async def _remediate_repeat_pages(client: OnlineOcrClient, doc, online: dict) ->
             repeat_items.append((number, online.pop(number)))
     halves: dict = {}
     remediated: dict = {}
+    hard: dict = {}
     if not repeat_items:
-        return online, halves, remediated
+        return online, halves, remediated, hard
     if client.state.effective_concurrency() <= 0:
-        remediated["local"] = len(repeat_items)
-        return online, halves, remediated
+        hard.update({number: {} for number, _entry in repeat_items})
+        return online, halves, remediated, hard
+    notes = {number: {} for number, _entry in repeat_items}
     # 各抽单页 PDF 并发补救（函数内自带 3 路限流；端点失败只算本步不成，不抛、不记降级）。
     # return_exceptions：某一页的补救抛了未预期异常时，其余页的补救不得脱队继续跑——等全部结束再逐页结算
     results = await asyncio.gather(*(
-        remediate_length_page(client, _sub_pdf(doc, [number]), number, text=entry["text"])
+        remediate_length_page(client, _sub_pdf(doc, [number]), number, text=entry["text"],
+                              orient=_orient_page(doc, number), notes=notes[number])
         for number, entry in repeat_items), return_exceptions=True)
     for (number, _), fixed in zip(repeat_items, results):
         if isinstance(fixed, BaseException):
             if not isinstance(fixed, Exception):
                 raise fixed  # 取消等 BaseException：照常上抛，不吞
-            # 这一页的补救抛了未预期异常（代码缺陷）：只算这一页补救不成——落本机并计入 local，不影响其余页；
+            # 这一页的补救抛了未预期异常（代码缺陷）：只算这一页补救不成——落本机多路，不影响其余页；
             # 不记降级。异常消息里可能带页文本，只记异常类名
             logger.warning("remediate page=%s raised %s; this page falls back to the local engine",
                            number, type(fixed).__name__)
             fixed = None
         if fixed is None:
-            _bump(remediated, "local")
+            hard[number] = notes[number]
         elif fixed.get("incomplete"):
             halves[number] = fixed["text"]
+            hard[number] = notes[number]
         else:
-            online[number] = {"text": fixed["text"], "finish_reason": "stop"}
+            online[number] = {"text": fixed["text"], "finish_reason": "stop",
+                              "remediation": fixed.get("remediation")}
             _bump(remediated, fixed.get("remediation") or "unknown")
-    return online, halves, remediated
+    return online, halves, remediated, hard
+
+
+# ── 难页：判朝向、本机多路 ────────────────────────────────────────────────────────
+
+
+def _probe_image(page) -> Image.Image:
+    """判朝向用的小图（在事件循环线程上渲染：PyMuPDF 不跨线程）。"""
+    image = _render_page(page, ORIENTATION_PROBE_DPI)
+    longest = max(image.size)
+    if longest > ORIENTATION_PROBE_MAX_SIDE:
+        ratio = ORIENTATION_PROBE_MAX_SIDE / longest
+        image = image.resize((max(1, round(image.size[0] * ratio)), max(1, round(image.size[1] * ratio))), Image.LANCZOS)
+    return image
+
+
+async def _detect_rotation(image) -> int:
+    """页面顺时针转多少度就正（0/90/180/270）。引擎放 executor；出错按 0 并告警——判朝向只是锦上添花，不拦补救。
+
+    不占 _ocr_lock：一次不到半秒的探测，不该让别的请求的本机批次排队，也不该让 /health 显示成在识别。
+    """
+    loop = asyncio.get_running_loop()
+    try:
+        return await loop.run_in_executor(None, detect_page_rotation, image)
+    except Exception as exc:  # CancelledError 不是 Exception
+        logger.warning("page orientation: detector raised %s; the page is treated as upright", type(exc).__name__)
+        return 0
+
+
+def _orient_page(doc, number: int):
+    """给补救链的判朝向函数：不看补救链手里那张 200 DPI 的图，自己从文档渲染一张小图来判。"""
+    async def orient(_rescue_image):
+        return await _detect_rotation(_probe_image(doc[number - 1]))
+    return orient
+
+
+def _hard_page_variants(page, rotation: int, dpi: int):
+    """难页本机多路的五张图（都转正了）：原样与去红章各一张（请求的 dpi），红通道、去红章、去红章二值化各一张（高分辨率）。
+
+    第一张就是现状那一遍（原样、同样的 dpi）：它当底稿，别的路只往里添有旁证的行——现状认出的内容不会丢。
+    """
+    base = rotate_cw(_render_page(page, dpi), rotation)
+    fine = rotate_cw(_render_page(page, max(dpi, HARD_PASS_DPI)), rotation)
+    dered = remove_red(fine)
+    return [base, remove_red(base), red_channel(fine), dered, binarize(dered)]
+
+
+async def _recognize_hard_pages_local(doc, hard: dict, dpi: int, filename: str, process_count: int) -> dict:
+    """在线没救回的难页：本机认五遍（_hard_page_variants），按 text_fusion.fuse_lines 合并。返回 {文档页号: 合并后的文本}。
+
+    一页一批五张图，经 _run_ocr_batch（持 _ocr_lock、executor 里跑、线程池里并发）。在线已经正常结束、但另一条
+    没认出来的那一条也当一路读数：它和任何一路本机读数一致才算旁证——只有在线读到的行添不进来（在线会猜）。
+    """
+    texts: dict = {}
+    for number in sorted(hard):
+        images = _hard_page_variants(doc[number - 1], hard[number].get("rotation", 0), dpi)
+        detail = f"{filename} p{number}-{number}(1页难页多路识别)/{process_count}"
+        primary, *alternates = await _run_ocr_batch(images, detail)
+        texts[number] = fuse_lines(primary, alternates + list(hard[number].get("partial") or []))[0]
+    return texts
+
+
+def _page_provenance(origin: str, remediation, attention: bool) -> dict:
+    """页上的来源标记：engine（这一页最终是谁认的）、remediation（最后起作用的补救方式）、attention（要请人对照原件）。
+
+    空白页什么都不带（哪一方都没认出字，说明不了来源）。
+    """
+    if origin == "blank":
+        return {}
+    marks = {"engine": "deepseek" if origin == "online" else "local"}
+    if remediation:
+        marks["remediation"] = remediation
+    if attention:
+        marks["attention"] = True
+    return marks
 
 
 async def _recognize_local_pages(doc, page_numbers: list, dpi: int, filename: str, process_count: int) -> dict:
@@ -757,8 +876,9 @@ def _local_outcome(text: str) -> tuple:
     """本机补识别的一页：认出了字算本机产出；一个字也没认出留空串，哪一方都不算（空白页是中性页，R-27）。
 
     不管这一页是因为在线没拿到、还是因为在线回了空文本才交本机的——空白页说明不了是哪一方认出来的。
+    普通补识别的页没走过补救、也不用请人对照原件：后两项是 None / False。
     """
-    return (text, "local") if text.strip() else ("", "blank")
+    return (text, "local", None, False) if text.strip() else ("", "blank", None, False)
 
 
 def _doc_page(sent: list, page: int) -> Optional[int]:
@@ -810,7 +930,7 @@ def _bump(counts: dict, key: str) -> None:
 
 def _remediated_label(counts: dict) -> str:
     """汇总行里的 remediated=…：按补救链顺序列出有数的方式，没有则记 -。"""
-    known = ("rich_layout", "png", "trim", "local")
+    known = ("rich_layout", "png", "upright", "strips", "strips_red", "local_multipass", "trim", "local")
     order = [key for key in known if counts.get(key)]
     order += [key for key in counts if counts.get(key) and key not in known]
     return ",".join(f"{key}:{counts[key]}" for key in order) or "-"
@@ -828,6 +948,6 @@ async def _ocr_image(content: bytes) -> JSONResponse:
             "text": text,
             "page_count": 1,
             "processed_pages": 1,
-            "pages": [{"page": 1, "text": text}],
+            "pages": [{"page": 1, "text": text, "source": "ocr", "engine": "local"}],
         }
     )

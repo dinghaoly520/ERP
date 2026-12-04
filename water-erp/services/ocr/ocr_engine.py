@@ -18,6 +18,8 @@ load_dotenv(Path(__file__).parent / '.env')
 import numpy as np
 from PIL import Image
 
+from page_orientation import page_rotation
+
 logger = logging.getLogger(__name__)
 
 _engine = None
@@ -675,6 +677,40 @@ def ocr_image(img) -> str:
         return engine.recognize(arr)
     finally:
         _wd_end()
+
+
+def _flip_labels(raw, arr: np.ndarray, boxes) -> list:
+    """裁出字行、交给引擎自带的 0/180 分类器。→ [(标签, 可信度, 字行的宽)]，判不了返回空表。"""
+    crops = raw.get_crop_img_list(arr, [np.asarray(box, dtype=np.float32) for box in boxes])
+    if not crops:
+        return []
+    result = raw.text_cls(crops)
+    verdicts = result[1] if isinstance(result, tuple) and len(result) > 1 else None
+    labels = []
+    for crop, verdict in zip(crops, verdicts or []):
+        labels.append((verdict[0], float(verdict[1]), float(np.asarray(crop).shape[1])))
+    return labels
+
+
+def detect_page_rotation(img, engine=None) -> int:
+    """页面顺时针转多少度就正（0/90/180/270），给难页补救用（在线路径；本机整份识别不调它）。
+
+    只用到 RapidOCR 包装对象里的原始引擎（找文字框 + 自带的 0/180 分类器），不认字、不改引擎状态。
+    字太少、横竖说不清、引擎不是这一种、中途出错：一律 0（不转），不抛——判朝向只是锦上添花。
+    不在 _ocr_lock 里跑：一次不到半秒的探测，/health 的 busy 不计它（watchdog 的在飞标记是全局一份，
+    多页并发识别时在这里置位、清除会搅乱它）。
+    """
+    try:
+        raw = (engine or get_engine())._engine
+
+        def detect(arr):
+            found = raw(arr, use_det=True, use_cls=False, use_rec=False)
+            return found[0] if found else None
+
+        return page_rotation(_to_array(img), detect, lambda arr, boxes: _flip_labels(raw, arr, boxes))
+    except Exception as exc:  # CancelledError 不是 Exception
+        logger.warning("页面朝向判定失败（%s），按不用转处理", type(exc).__name__)
+        return 0
 
 
 def _ocr_single(arr: np.ndarray) -> str:

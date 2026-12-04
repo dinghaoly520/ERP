@@ -15,7 +15,10 @@
  *   连着别的字写的「请稍后重试」这类提示句、挂在别的元素上的悬浮提示、经变量转一道的按钮文字，都不在此列。
  * 「按钮」指 <button>（本门户里重新读数据的按钮都是这一种）。
  * 做法与供应商门户的 lib/__tests__/refresh-button-wording.test.ts 相同（那边的登记按文件数个数，这边按行）。
- * 去注释、取源码文件、取按钮属性与文字、一个按钮算不算「文字是刷新」、找「重试」的三路、登记的核对，各有用例拿样例试过（拿本门户真实源码跑的是最后两条）。
+ * 取源码文件、取按钮属性与文字、一个按钮算不算「文字是刷新」、找「重试」的三路、登记的核对，各有用例拿样例试过（拿本门户真实源码跑的是最后两条）。
+ * 读源码之前先去注释，用的是整个门户的用例共用的那一份（./__tests__/helpers/strip-comments.ts，它自己和「别的用例不再自己写一份」由 strip-comments.test.ts 守着）。
+ * 引入那一行不带扩展名、也不压编译指令：本门户的用例走 tsx，不要求扩展名；本门户的 tsconfig 没开 allowImportingTsExtensions，
+ * 写成带 .ts 的就得压一行。
  */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,85 +26,9 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { stripComments } from './__tests__/helpers/strip-comments';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
-
-/** 去掉注释：先去整行的 // 注释，再去块注释（JSX 注释连花括号一起去）。行数不变——报出来的行号对得上源码。
- *  「/*」的前面紧挨着字母、数字或 * 时不当成注释的开头——「image/*」「/api/*」是写在注释或字符串里的通配，不是注释；
- *  当成注释的话它会一直吃到下一个块注释的结尾（星号加斜杠），把中间的代码一起抹掉。
- *  行尾的 // 注释不去掉：剥它要认得出字符串里的 `//`（网址里就有），认不准；留着最多是多报一处。
- *  与供应商门户 lib/__tests__/helpers/strip-comments.ts 默认的那种输出逐字相同（那边读源码的用例多，抽成了共用的文件） */
-const stripComments = (src: string) => src
-  .replace(/^[ \t]*\/\/.*$/gm, '')
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, (m) => m.replace(/[^\n]/g, ''))
-  .replace(/(?<![A-Za-z0-9*])\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''));
-
-test('去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变', () => {
-  // 与供应商门户 strip-comments.test.ts 的头两条是同一份样本（那边抽成共用的文件以后，这边各门户自带一份去注释，样本也跟着带一份）
-  const out = stripComments([
-    '// 转发 /api/* 到后端',
-    "const a = '重试';",
-    '/* 一段说明',
-    '  还有一行 */',
-    'const b = 2;',
-    '<input accept="image/*" hidden />',
-    'const c = 3;',
-    '// 以前什么都放行，见 /* 旧说明',
-    'const e = 5;',
-    '/* 真注释 */ const f = 6;',
-    '{/* 一段 JSX 注释 */}<button>刷新</button>',
-    'const d = 4; // 行尾注释留着',
-  ].join('\n'));
-  const lines = out.split('\n');
-  assert.equal(lines.length, 12, '行数不变（报出来的行号才对得上）');
-  assert.equal(lines[0].trim(), '', '整行的双斜杠注释去掉了');
-  assert.equal(lines[1], "const a = '重试';", '注释里出现的斜杠星号没有把后面的代码一起抹掉');
-  assert.equal(`${lines[2]}${lines[3]}`.trim(), '', '真正的块注释去掉了');
-  assert.equal(lines[4], 'const b = 2;', '块注释后面的代码还在');
-  assert.equal(lines[5], '<input accept="image/*" hidden />', '字符串里的斜杠星号还在，它后面的代码也还在');
-  assert.equal(lines[6], 'const c = 3;');
-  assert.equal(lines[7].trim(), '', '整行的双斜杠注释先去掉，哪怕里面写着一个像块注释开头的斜杠星号');
-  assert.equal(lines[8], 'const e = 5;', '上一行注释里的斜杠星号没有张开成一块、把这一行吃掉');
-  assert.equal(lines[9], ' const f = 6;', '真正的块注释去掉了（只留换行，不补空格），同一行后面的代码还在');
-  assert.equal(lines[10], '<button>刷新</button>', 'JSX 注释连花括号一起去掉');
-  assert.equal(lines[11], 'const d = 4; // 行尾注释留着', '行尾注释不去（宁可多报一处）');
-});
-
-test('去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来', () => {
-  // 两处通配后面故意再放一段真块注释：通配要是被当成了注释的开头，会一直吃到那段真注释的结尾，中间的代码全没了
-  const out = stripComments([
-    '\t// 用制表符缩进的整行注释',
-    'const g = "**/*.tsx";',
-    'const h = "v2/*.json";',
-    '{/* 第一处 */}<a>1</a>',
-    '{/* 第二处 */}<a>2</a>',
-    '/* 真注释 */ const y = 8;',
-    'const z = 9;',
-  ].join('\n'));
-  assert.deepEqual(out.split('\n'), [
-    '',
-    'const g = "**/*.tsx";',
-    'const h = "v2/*.json";',
-    '<a>1</a>',
-    '<a>2</a>',
-    ' const y = 8;',
-    'const z = 9;',
-  ]);
-});
-
-test('去注释：写成几行的块注释、写成几行的 JSX 注释，只留换行——行数不变', () => {
-  assert.deepEqual(stripComments(['<a>1</a>', '{/* 第一行', '    第二行 */}', '<a>2</a>', '/* 说明', '   接着写 */', '<a>3</a>'].join('\n')).split('\n'),
-    ['<a>1</a>', '', '', '<a>2</a>', '', '', '<a>3</a>']);
-});
-
-test('去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变', () => {
-  // 多行模式下「行首」后面的空白要是写成「任意空白」，注释前面的空行会连同换行一起被吞掉，行数就变了
-  // （供应商门户第九批评审交回的变异体：样本里没有「空行紧挨着整行注释」的组合时，改坏了没人抓）
-  assert.deepEqual(
-    stripComments(['', '// 整行注释', 'const a = 1;', '', '', '  // 缩进两个空格的整行注释', '', 'const b = 2;', '   ', '// 上面一行是三个空格', 'const c = 3;'].join('\n')).split('\n'),
-    ['', '', 'const a = 1;', '', '', '', '', 'const b = 2;', '   ', '', 'const c = 3;'],
-  );
-});
 
 /** 进不进扫描：__tests__、node_modules 两个目录不进去 */
 const isSourceDir = (name: string) => name !== '__tests__' && name !== 'node_modules';

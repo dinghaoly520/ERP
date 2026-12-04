@@ -3968,6 +3968,49 @@ describe('BidService — getAiAnalysisProgress', () => {
     expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({ reportFailed: true, reportFailureReason: REPORT_REASON });
     expect(prisma.aiBidReport.findUnique).not.toHaveBeenCalled();
   });
+
+  it('识别说明：列出采购文件与各家的标记页，带引导语；失败的家不列（没有可供对照的分析结果）', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS',
+      bidderResults: [
+        mkBidder({ id: 'br1', status: 'COMPLETED', bidSupplierId: 'bs1', bidSupplier: { supplierName: '甲公司' } }),
+        mkBidder({ id: 'br2', status: 'FAILED', bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' } }),
+      ],
+      tenderPages: [{ page: 3, attention: true, remediation: 'local_multipass' }],
+      aiProvenance: {
+        ocr: {
+          bidders: {
+            br1: { technical: [{ page: 107, remediation: 'strips_red' }], business: [] },
+            br2: { technical: [{ page: 12, remediation: 'local_multipass' }], business: [] },
+          },
+        },
+      },
+    }));
+
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+
+    expect(res.ocrAttention?.guide).toBe('请对照原件核对');
+    expect(res.ocrAttention?.documents).toEqual([
+      { label: '采购文件', pages: [{ page: 3, note: '本机识别，可能不完整' }] },
+      {
+        label: '技术标',
+        supplierId: 'bs1',
+        supplierName: '甲公司',
+        pages: [{ page: 107, note: '识别时去掉了红章，红章处的文字没有识别' }],
+      },
+    ]);
+  });
+
+  it('识别说明：没有任何要对照原件的页时为空（卡片不占位）', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      bidderResults: [mkBidder({ id: 'br1', status: 'COMPLETED', bidSupplier: { supplierName: '甲公司' } })],
+      // 有逐页来源、但没有一页带 attention
+      tenderPages: [{ page: 1 }, { page: 2, engine: 'local' }],
+      aiProvenance: { ocr: { bidders: { br1: { technical: [], business: [] } } } },
+    }));
+
+    expect((await service.getAiAnalysisProgress('p1', NOW)).ocrAttention).toBeNull();
+  });
 });
 
 /* ── AI 单家重试（retryAiBidders）── */

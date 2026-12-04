@@ -53,11 +53,11 @@ describe('printRequestLine（设计稿 6.3）', () => {
     printRequestLine(mk({}));
     expect(spies.log.mock.calls).toEqual([
       ['→ 读取 GET /api/x 200 5ms'],
-      ['\u001b[32m→\u001b[0m 读取 \u001b[36mGET\u001b[0m /api/x \u001b[32;1m200\u001b[0m \u001b[90m5ms\u001b[0m'],
+      ['\u001b[32m→\u001b[0m 读取 \u001b[36mGET\u001b[0m /api/x \u001b[32;1m200\u001b[0m \u001b[38;5;245m5ms\u001b[0m'],
     ]);
     printRequestLine(mk({ statusCode: 401 }), new UnauthorizedException({ code: 'SESSION_REPLACED', error: '该账号已在其他设备登录，请重新登录' }));
     expect(spies.warn.mock.calls).toEqual([[
-      '\u001b[33m→\u001b[0m 读取 \u001b[36mGET\u001b[0m /api/x \u001b[33;1m401\u001b[0m \u001b[90m5ms\u001b[0m \u001b[33;1m[SESSION_REPLACED]\u001b[0m 该账号已在其他设备登录，请重新登录 \u001b[90m参数={"a":1}\u001b[0m',
+      '\u001b[33m→\u001b[0m 读取 \u001b[36mGET\u001b[0m /api/x \u001b[33;1m401\u001b[0m \u001b[38;5;245m5ms\u001b[0m \u001b[33;1m[SESSION_REPLACED]\u001b[0m 该账号已在其他设备登录，请重新登录 \u001b[38;5;245m参数={"a":1}\u001b[0m',
     ]]);
     printRequestLine(mk({ statusCode: 500, durationMs: 1200 }), new Error('kaboom'));
     expect(spies.error.mock.calls[0][0]).toBe(

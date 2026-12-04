@@ -28,6 +28,7 @@ import { failureReasonFor, reportFailureReasonFor } from '../utils/failure-reaso
 import { MAX_INPUT_TOKENS, estimateInputTokens } from '../utils/token-budget';
 import { neutralizeRecommendationText } from '../utils/neutralize';
 import { collectGateFailures, resolveQualification } from '../utils/qualification';
+import { collectAttentionPages, mergeBidderOcrProvenance } from '../utils/ocr-attention';
 
 interface BidderJobData {
   bidderResultId: string;
@@ -167,6 +168,8 @@ export class BidderProcessor extends WorkerHost {
         await this.checkTaskCompletion(taskId);
         return { skipped: true, bidderResultId, reason: 'over_context' };
       }
+
+      await this.recordBidderOcrAttention(taskId, bidderResultId, techOcr.pages, bizOcr?.pages);
 
       stage = '提取标书关键信息';
       // 2. 提取投标单位关键信息（LLM）
@@ -555,6 +558,38 @@ export class BidderProcessor extends WorkerHost {
    */
   private async recalculatePrices(taskId: string): Promise<void> {
     await this.bidPriceScore.recalculate(taskId);
+  }
+
+  private async recordBidderOcrAttention(
+    taskId: string,
+    bidderResultId: string,
+    techPages: unknown,
+    bizPages: unknown,
+  ): Promise<void> {
+    const marks = {
+      technical: collectAttentionPages(techPages),
+      business: collectAttentionPages(bizPages),
+    };
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        // R-9：金仓 jsonb_set 缺中间键时静默返回原值，改用行锁 + 读改写（PG 与金仓一致）
+        await tx.$queryRaw`SELECT id FROM "ai_bid_analysis_tasks" WHERE id = ${taskId} FOR UPDATE`;
+        const row = await tx.aiBidAnalysisTask.findUnique({
+          where: { id: taskId },
+          select: { aiProvenance: true },
+        });
+        if (!row) return;
+        const merged = mergeBidderOcrProvenance(row.aiProvenance, bidderResultId, marks);
+        await tx.aiBidAnalysisTask.update({
+          where: { id: taskId },
+          data: { aiProvenance: merged as Prisma.InputJsonValue },
+        });
+      });
+    } catch (e) {
+      this.logger.warn(
+        `bidderResult ${bidderResultId}: 写入识别来源标记失败（不影响分析）：${(e as Error).message}`,
+      );
+    }
   }
 
   private async updateBidderStatus(

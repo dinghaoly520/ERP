@@ -1,0 +1,32 @@
+去注释收成每个门户一份——先红后绿的各轮（数字从日志里读；日志是 pnpm --filter <门户> test 的完整输出）
+
+动手前的基线（cf1fd8123）
+  信息门户（public-portal）：tests 54、pass 54、fail 0、skipped 0
+  工作台（web）：tests 361、pass 357、fail 0、skipped 4
+  专家门户（expert-portal）：tests 137、pass 137、fail 0、skipped 0
+  开评标管理端（bid-portal）：tests 72、pass 72、fail 0、skipped 0
+  移动驾驶舱（mobile-portal）：tests 25、pass 25、fail 0、skipped 0
+
+红 1：五份 strip-comments.test.ts 先放进去、辅助文件还没有——每个门户都因为找不到那一份而红（整份用例文件没跑起来，记成 1 项失败）
+  信息门户（public-portal）：tests 55、pass 54、fail 1、skipped 0；找不到模块 'public-portal/src/lib/__tests__/helpers/strip-comments.ts'
+  工作台（web）：tests 362、pass 357、fail 1、skipped 4；找不到模块 './__tests__/helpers/strip-comments'
+  专家门户（expert-portal）：tests 138、pass 137、fail 1、skipped 0；找不到模块 'expert-portal/src/lib/__tests__/helpers/strip-comments.ts'
+  开评标管理端（bid-portal）：tests 73、pass 72、fail 1、skipped 0；找不到模块 'bid-portal/src/lib/__tests__/helpers/strip-comments.ts'
+  移动驾驶舱（mobile-portal）：tests 26、pass 25、fail 1、skipped 0；找不到模块 'mobile-portal/src/lib/__tests__/helpers/strip-comments.ts'
+
+红 2：辅助文件放进去、八个用例文件里内嵌的那一份还在——每个门户只有绊线那一条红，报出的正是还带着内嵌的那几个文件
+  信息门户（public-portal）：tests 62、pass 61、fail 1、skipped 0；红的那条：「门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (24.027…」；报出 2 个文件：lib/home-announce-block.test.ts、lib/refresh-button-wording.test.ts
+  工作台（web）：tests 369、pass 364、fail 1、skipped 4；红的那条：「门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (47.247…」；报出 2 个文件：lib/compliance-rules-retry.test.ts、lib/refresh-button-wording.test.ts
+  专家门户（expert-portal）：tests 145、pass 144、fail 1、skipped 0；红的那条：「门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (32.271…」；报出 1 个文件：lib/__tests__/refresh-button-wording.test.ts
+  开评标管理端（bid-portal）：tests 80、pass 79、fail 1、skipped 0；红的那条：「门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (27.285…」；报出 1 个文件：lib/__tests__/refresh-button-wording.test.ts
+  移动驾驶舱（mobile-portal）：tests 33、pass 32、fail 1、skipped 0；红的那条：「门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (23.786…」；报出 2 个文件：lib/__tests__/dashboard-retry.test.ts、lib/__tests__/refresh-button-wording.test.ts
+
+绿：八个用例文件改成引用以后（最终提交 08aac3406 的内容上重跑过一遍，结果相同）
+  信息门户（public-portal）：tests 58、pass 58、fail 0、skipped 0
+  工作台（web）：tests 365、pass 361、fail 0、skipped 4
+  专家门户（expert-portal）：tests 141、pass 141、fail 0、skipped 0
+  开评标管理端（bid-portal）：tests 76、pass 76、fail 0、skipped 0
+  移动驾驶舱（mobile-portal）：tests 29、pass 29、fail 0、skipped 0
+
+读法：红 1 到红 2 每个门户多 8 条（新用例）；红 2 到绿每个门户少 4 条（叫法用例里那四条样本挪进了新用例，新用例的样本比原来多）。
+工作台的 4 条 skipped 是基点上就有的旧跳过，与本批无关。

@@ -70,8 +70,11 @@ test('详情页：提示条组件的根节点带可读修饰类，页面里的�
   assert.equal((detailSrc.match(/<BAlert[\s>]/g) ?? []).length, 6, '详情页六处提示条都经组件渲染');
 });
 
-/** 按代码行计数：注释里出现同一句话不算数 */
-const codeLines = (re: RegExp) => (detailSrc.match(re) ?? []).length;
+/** 详情页的代码（注释去掉了）：按代码行数、按代码片段数都在它上面数 */
+const detailCode = codeOf(detailSrc);
+
+/** 按代码行计数：注释里出现同一句话不算数（所以数的是去掉注释以后的代码——此前数的是原文，注释里提到同样的调用会误红） */
+const codeLines = (re: RegExp) => (detailCode.match(re) ?? []).length;
 
 test('样式：给短标题设颜色的规则只有四条色调规则加这一条（后面再补一条同权重的会悄悄盖回去）', () => {
   const rules = [...codeOf(css)
@@ -104,7 +107,7 @@ test('详情页：进页面读采购文件元信息不弹全局提示，原因�
   assert.equal(codeLines(/^ *loadBidDoc\(\{ silent: true \}\);$/gm), 1, '进页面那一次传静默选项，只此一处');
   // 付款、下载之后的两次刷新不传：读不到时照旧由接口层弹提示，用户正看着卡片等结果
   assert.equal(codeLines(/^ *await loadBidDoc\(\);$/gm), 2, '付款后、下载后的两次刷新不带静默选项');
-  assert.equal((detailSrc.match(/loadBidDoc\(/g) ?? []).length, 3, '读函数一共三个调用点，没有漏掉的');
+  assert.equal((detailCode.match(/loadBidDoc\(/g) ?? []).length, 3, '读函数一共三个调用点，没有漏掉的');
   assert.ok(
     detailSrc.includes('      setBidDocError(userFacingMessage(e, "采购文件暂时无法获取，请稍后重试"));'),
     '读取失败的原因仍交给页面状态',

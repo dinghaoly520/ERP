@@ -14,14 +14,22 @@ import type { LogLevel } from '@nestjs/common';
 /** 色调；`bold` 是加粗，单独或与颜色叠加使用 */
 export type LogTone = 'bold' | 'red' | 'green' | 'yellow' | 'magenta' | 'cyan' | 'gray';
 
-const TONE_CODES: Record<LogTone, number> = {
+/** 一个色调对应的 SGR 码：16 色是一段（如 31），256 色是三段（38;5;n） */
+type ToneCode = number | readonly number[];
+
+/**
+ * 灰色不用 16 色的「亮黑」（90）：它多亮由看日志的那个终端的调色板决定，生产的网页运维终端里是暗灰，
+ * 黑底上看不清（2026-12-04 实录）。改用 256 色的 245（#8a8a8a），不跟调色板走——档位是用户在那个终端上
+ * 拿同一条日志对比四档后选定的。浅色底的终端里它会偏淡，要清楚就设 `LOG_COLOR=off` 回纯文本。
+ */
+const TONE_CODES: Record<LogTone, ToneCode> = {
   bold: 1,
   red: 31,
   green: 32,
   yellow: 33,
   magenta: 35,
   cyan: 36,
-  gray: 90,
+  gray: [38, 5, 245],
 };
 
 /**
@@ -30,7 +38,11 @@ const TONE_CODES: Record<LogTone, number> = {
  */
 export function paint(on: boolean, tones: LogTone | LogTone[], text: string): string {
   if (!on || text === '') return text;
-  const codes = (Array.isArray(tones) ? tones : [tones]).map((tone) => TONE_CODES[tone]);
+  // 一个色调可能对应多段码（256 色），按顺序原样展开，与其余色调拼进同一个序列
+  const codes = (Array.isArray(tones) ? tones : [tones]).flatMap((tone) => {
+    const code = TONE_CODES[tone];
+    return Array.isArray(code) ? code : [code];
+  });
   return `\u001b[${codes.join(';')}m${text}\u001b[0m`;
 }
 

@@ -169,18 +169,22 @@ PDF 字节流（engine=auto、在线已启用）
     │       补发一轮不重复记不可用证据（一次请求至多记一次）
     │     · 档位已是 local：不再向端点发任何请求
     │
-    ④ _remediate_repeat_pages()：复读页补救（finish_reason=length 的页，原样文本不得进下游）
+    │ ④ _remediate_repeat_pages()：复读页补救（finish_reason=length 的页，原样文本不得进下游）
     │     · 从在线结果里摘出，各抽单页并发补救：remediate_length_page()（限并发 3）
-    │       版面识别单页重发 → 200 DPI PNG 单页重发 → 删废字兜底（半页胜过空页）→ 全败返回 None
-    │     · 档位已是 local 时不补救；补救失败的页、删废字得到的半页、补救抛了未预期异常的页（一条 WARN，
-    │       只记页号与异常类名）→ 并入 ⑤ 交本机
+    │       版面识别单页重发 → 200 DPI PNG 单页重发 → 转正·上下分条（2026-12-04 加的一步，§3.5）
+    │       → 删废字兜底（半页胜过空页）→ 全败返回 None
+    │     · 档位已是 local 时不补救；补救抛了未预期异常的页（一条 WARN，只记页号与异常类名）→ 并入 ⑤′
+    │     · 补救到最后还是没有完整在线文本的页（分条没救回、只救回一半、只剩半页）→ 记为难页，交 ⑤′
     │
-    ⑤ _recognize_local_pages()：本机补识别（缺页合并成一次，已成功的页不重做、不重复计费）
-    │     · 仍未识别的页 + 待本机的半页 + 在线回了空文本的页（交本机复核）
-    │     · 半页的结算：本机认出了字就用本机整页；一个字也没认出就保留半页（仍算在线产出）
+    │ ⑤ _recognize_local_pages()：本机补识别（缺页合并成一次，已成功的页不重做、不重复计费）
+    │     · 仍未识别的页 + 在线回了空文本的页（交本机复核）
     │     · 按 OCR_CHUNK_PAGES 分块，每块经 _run_ocr_batch()——持 _ocr_lock、executor 里跑、设置 _busy
     │
-    ⑥ 响应 {text, page_count, processed_pages, pages:[{page,text,source}], engine}
+    │ ⑤′ _recognize_hard_pages_local()：难页本机多路（§3.5）——转正后认五遍，按只添不删的规则合并
+    │     · 合并后认出了字就用它（local_multipass）；一个字也没认出才保留在线的半页（trim）
+    │
+    │ ⑥ 响应 {text, page_count, processed_pages, pages:[{page,text,source,engine?,remediation?,attention?}], engine}
+          页上的 engine / remediation / attention 三个可选字段见 §3.5(3)
           页按文档页号升序；识别页无论谁产出，source 都是 "ocr"
 ```
 
@@ -215,6 +219,86 @@ PDF 字节流（engine=auto、在线已启用）
   - 重建不改动调用方给的源文档：PyMuPDF 1.28.2 的 `insert_pdf` 不是只读的——源文档的表单字典是间接对象时，它会把这个字典里的 `Fields` 清空，同一份源文档第二次重建起表单字段就没了（分份时第 2 份起、`_sub_pdf()` 对同一份文档的第二次调用起）；它还会去掉被追加页上注释的 `/P` 与 `/Popup`。`build_upload_pdf` 在每次追加前把这几个对象原样抄下、追加后写回，所以同一份源文档可以连续重建任意多次，之后交本机引擎渲染没识别出来的页（`_recognize_local_pages`）时它还是原样；
   - 两处是 `insert_pdf` 的既有行为，不是处理加的：带回复关系（`/IRT`）的批注本来就不带，上传件里页面上会少这一条；一次构建里有多段时（待识别页不连续），后几段里与前面重名的上级字段会被 PyMuPDF 改名（`group` → `group [79]`），字段名跟着变、显示不受影响。
   处理过程中抛错就不上传：异常上抛，整份文档落本机引擎（含「字段类型读不出来」与图片流的读不出、解不开、对不上）。钉着这些的用例：`test_main.OnlineUploadContentTest`（经整条 `/ocr` 看端点实际收到的字节，三个上传点各一条，另有分份与补救时对同一份源文档的第二次重建两条，「图片处理抛错就不上传」一条）与 `test_online_ocr.UploadSubPdfTest`（直接调 `build_upload_pdf`，把注释类型铺全，另查源文档不被改动）、`UploadImageStreamTest`（图片流的剥离、写回、核对、日志、空号与各种 `/Filter` 写法）、`JpegStripTest` / `JpegOnRealImagesTest` / `Jpeg2000StripTest`（两个纯函数的字节级与真图用例）。
+
+### 3.5 难页补救（2026-12-04）——在线补救加「转正、分条」，落到本机的页本机多路认再合并，逐页带来源
+
+**难页**：在线怎么重发都复读（`finish_reason=length`）、落到本机也认不全的那类页——红章压字的证照、横着扫的证书、小字密排的截图。
+2026-12-04 在五份真实难页上量过（人工对照原件抄了 32 个字段）：现状只认一遍 20/32（横着扫那页不转正），本机五路合并 23/32，
+在线补救加上转正、分条之后 28/32。
+
+#### (1) 在线补救链
+
+`online_ocr.remediate_length_page`，每一步正常结束即止：
+
+```
+① 版面识别整页重发（rich_layout）
+② 200 DPI PNG 整页重发（png）
+③ 转正、分条（region_rescue.rescue_by_regions；2026-12-04 加的一步）
+④ 裁掉下半页兜底（trim；只认出一部分）
+```
+
+③ 的做法：
+
+- **判页面朝向**：只用本机引擎做检测（`ocr_engine.detect_page_rotation`），不向在线端点发请求。文字框的长边是横是竖投票（占七成以上才算数）；
+  再把字行放平、用引擎自带的 0/180 分类器定哪头朝上（读成「倒了」且置信度 0.9 以上才算一票倒，倒的票占六成以上才转 180°）。
+  判不出、判的时候出错，都按没转处理（出错打一条 WARN）。判朝向用 72 DPI 的小图（最长边不超过 1100），在 executor 里跑、不占 `_ocr_lock`
+  （不到半秒的探测，不让别的请求的本机批次排队，也不让 `/health` 显示成在识别）。实测每页 0.1–0.35 秒；抽 37 页只有 3 页判 90°，转完看过是对的。
+- **转正后的整页先发一次**（救回记 `upright`）。
+- **还是复读：上下分两条**（中间重叠 10%，每行字至少完整落在一条里）同时发；两条都正常结束就拼回一页，去掉重叠带里重复的行
+  （`text_fusion.merge_strip_texts`；`strips`）。
+- **某一条复读**：这一条换成红通道再发一次（红章在红通道里接近白底；救回记 `strips_red`）。
+- **两条里还是有一条没认出来**：这一页交给下面的本机多路；在线正常结束的那一条留作一路读数。
+- **不做四块**：实验里四块会把跨中线的行切断，认得比上下两条差。
+- 发出去的一律是**不带任何附加信息的 PNG**（`page_image.to_png` 按像素重新建图再存，来源图的分辨率、色彩描述、说明文字都不跟过来），
+  仍是原来的两个字段（`purpose` + `file`）。上传名 `page-0007-upright.png`、`page-0007-strip-top.png`、`page-0007-strip-bot.png`、
+  `page-0007-red-top.png`、`page-0007-red-bot.png`；日志里的步骤名 `upright` / `strip-top` / `strip-bot` / `red-top` / `red-bot`。
+
+请求量：落到这一步的页约占扫描页的 1%（12-03 那三份：478 页里复读 24 页，其中 19 页被 ①② 救回、5 页到这里）；每页 2–4 次请求，
+仍受原有 3 路限流。
+
+#### (2) 落到本机的难页：本机认五遍再合并
+
+`main._recognize_hard_pages_local`。进了 ③、最后没有完整在线文本的页（分条没救回、只救回一半、只剩半页），以及档位已到 local 没补救的复读页，
+本机对（转正后的）页认五遍（`main._hard_page_variants`）：原样（请求的 dpi，就是现状那一遍，当底稿）、去红章（同 dpi）、
+红通道（300 DPI）、去红章（300 DPI）、去红章（300 DPI）二值化。图像处理在 `page_image.py`，不碰识别引擎：
+去红章 = 「红比绿、蓝里较高的那个高出 40 以上」的像素变白，其余按亮度变灰度；二值化 = 大津法。一页五张图一批，经 `_run_ocr_batch`，约 6.5–9 秒。
+
+合并（`text_fusion.fuse_lines`）是保守的、**只添不删**：
+
+1. 底稿的行一行不动——现状认出的内容不会丢。
+2. 其余来源只往里添行。一行要添进来，得同时满足：像一行字（去空白后不少于 4 个字符，且至少 2 个汉字或 6 个字母数字）；
+   不与已有行几乎相同（归一化后相似度不到 0.75），也不是已有行的一部分；
+   **有旁证**——其余来源里至少两路认出了几乎相同的这一行，或者这一行里带着一个校验位正确的 18 位统一社会信用代码（GB 32100）而底稿里没有。
+3. 添的行用哪种写法：读出来一致的来源最多的那种（平票取先出现的）——与这几路谁先谁后没有关系。
+4. 添在哪：放在与它最像的那一行后面（相似度 0.4 以上），不像就接在末尾。
+5. 在线正常结束的那一条也算一路读数——只有在线读到、本机没有一路读到的行添不进来（在线会把看不清的位置填上像样的字符；单一来源的字不进证据）。
+
+底稿那一行认错了几个字、其余路读对了，**不改**。量过：允许「多数路一致就改写底稿那一行」在五份真实难页上也是 23/32，一个字段都多不出来——
+剩下认不全的，都是只有单独一路读对的。
+
+结算：合并后认出了字就用它（`local_multipass`）；一个字也没认出、在线有半页，才保留半页（`trim`）；都没有算空白页。
+整页或分条原样救回的页不再过本机多路（文本完整、没有切行，多路添不出东西）。
+
+#### (3) 逐页带来源
+
+`main._page_provenance`。响应的 `pages[]` 每页多三个可选字段（老客户端不受影响）：
+
+| 字段 | 取值 | 什么时候有 |
+|---|---|---|
+| `engine` | `deepseek` / `local` | 识别过的页都有（文字层页、空白页没有） |
+| `remediation` | `rich_layout` / `png` / `upright` / `strips` / `strips_red` / `trim` / `local_multipass` | 走过补救的页：最后起作用的那一步 |
+| `attention` | `true` | 要请人对照原件的页：`strips_red`、`trim`、`local_multipass` |
+
+每个走在线的请求结束打一行汇总，`remediated=` 按补救链顺序列出各种方式各几页，另有一个 `attention=`（要对照原件的页数）。
+接口层怎么往下传、页面上和报告里怎么说，见根目录 CLAUDE.md「在线识别」一段。
+
+#### (4) 已知限制
+
+- **纯本机模式不做多路**（在线没开着的时候；知识库解析恒本机）：没有「难页」信号——复读只有在线才有，红章检出当不了触发条件
+  （版式里带红色页眉的普通页和难页分不开）。这类页仍是认一次，页上带 `engine: local`。
+- 第一、二层要在线开着才起作用；页上的来源标记与回归清单（§13）现在就有用。
+- 去红章会把章上的红字（印章文字、红笔批注、红色强调）一并去掉——所以用到它的页都带 `attention`，请人对照原件。
+- 本机多路只添有旁证的整行：一行里错几个字的改不了（见上）。
 
 ---
 
@@ -378,6 +462,10 @@ GLM-OCR vLLM（原 :8101，~2.2GB）已下线，相关 vLLM 环境适配补丁�
 | `main.py` | FastAPI 入口（路由、分块渲染、锁与 busy 状态） |
 | `ocr_engine.py` | 引擎工厂 + watchdog + hybrid pool + opendataloader 解析 |
 | `online_ocr.py` | 在线识别端点客户端（`/v1/tools/ocr` 直连、分片、按档位并发）与降级状态机 `DegradeState`；复读页补救链 `remediate_length_page`。依赖 `httpx`（两份 requirements 均已列） |
+| `page_image.py` | 难页补救的图像处理（不碰识别引擎）：去红章、红通道、大津法二值化、上下分两条、转正、存成不带附加信息的 PNG。难页补救四个模块之一（2026-12-04），**镜像要拷**（§8.1 末） |
+| `page_orientation.py` | 判页面顺时针转多少度就正：文字框长边横竖投票 + 引擎自带的 0/180 分类器（纯判定，引擎调用在 `ocr_engine.detect_page_rotation`） |
+| `region_rescue.py` | 在线补救的「转正、分条」一步（`rescue_by_regions`）：转正后整页发一次 → 上下两条同时发 → 还复读的那条换红通道再发 |
+| `text_fusion.py` | 文本合并（纯文本函数）：多路读数合并 `fuse_lines`（只添不删、要有旁证）、上下两条拼回一页 `merge_strip_texts`、统一社会信用代码校验位 |
 | `config_gpu.yaml` | RapidOCR CUDA 配置（GPU 模式自动启用） |
 | `start.sh` | 启动脚本：建 `.env`/`.venv`（`requirements.txt` 更新即重建）→ uvicorn :8110（`--workers 1`，不带 `--reload`）。平时不直接跑——常驻由 `scripts/services-up.sh ocr`（即 `pnpm dev:ocr`）拉起的守护器逐轮调用；端口/地址可用 `OCR_PORT`/`OCR_HOST` 改 |
 | `requirements.txt` | Python 依赖（PyMuPDF 为 PDF 渲染器；pdf2image 已移除） |
@@ -386,7 +474,12 @@ GLM-OCR vLLM（原 :8101，~2.2GB）已下线，相关 vLLM 环境适配补丁�
 | `test_ocr.py` | opendataloader hybrid 路径手动诊断脚本（`python test_ocr.py <pdf>`） |
 | `test_config.py` | 配置解析单测（resolve_* / v5 kwargs） |
 | `test_online_ocr.py` | 在线识别单元测试：分片、降级状态机、端点客户端、复读页补救链（假端点注入，不联网）；`/ocr` 在线分支编排的用例在 `test_main.py` |
+| `test_page_image.py` / `test_text_fusion.py` / `test_page_orientation.py` / `test_region_rescue.py` | 难页补救四个模块的单元测试（图像处理、合并规则、朝向判定、转正分条；端点与引擎都是替身） |
+| `test_ocr_quality_check.py` / `test_dockerfile.py` | 回归清单脚本本身的用例（样本怎么画、怎么比字段、清单怎么读——识别引擎用替身）；镜像文件清单的守卫（服务 import 到的本地模块都要在 Dockerfile 的 COPY 里） |
+| `ocr_quality_check.py` | 难页识别回归清单（§13）：本机跑，不联网、不用密钥；不进镜像 |
 | `.env.example` | 全量配置旋钮契约（含 6 核预算预设注释） |
+> **镜像逐个文件拷贝，加模块要同时改 Dockerfile**：`COPY main.py ocr_engine.py online_ocr.py page_image.py page_orientation.py region_rescue.py text_fusion.py config_gpu.yaml ./`。漏拷的后果是容器启动即 `ModuleNotFoundError`（2026-11-30 的 `online_ocr.py` 这样红过一次）。`test_dockerfile.py` 守着这条——服务 import 到的本地模块没写进 COPY，单测先红。改了 `services/ocr/` 下任何一个进镜像的文件，都要重新出镜像才到得了生产。
+
 
 ### 8.2 启动方式
 
@@ -499,5 +592,57 @@ easy     仅在需要多语言混排且接受安装 easyocr/torch 时考虑
 | 日志 `[online-ocr] batch failures` | 该批次有页没拿到在线文本 | 按原因对号：`http_auth` = 密钥无效或无权限；`transport_error` = 连接被拒 / 断开 / 读超时等传输层错误（异常类名在方括号里）；`http_5xx` = 端点服务端错误；`http_4xx`（常见 413）= 份超体积或请求有误，可调小 `OCR_ONLINE_SHARD_MAX_MB` / `OCR_ONLINE_SHARD_MAX_PAGES`；`http_429` = 并发超限，满档时自动降到 `degraded`（8 路）；`timeout` = 单份等满 240 秒；`missing_pages` / `bad_json` / `bad_payload` = 端点回了 2xx 但内容不全或不对；`gate_local` = 档位已是 `local`，这一批没有发出。没拿到的页都由本机引擎补识别，识别未中断 |
 | 日志 `[online-ocr] online branch failed unexpectedly` | 在线分支抛了未预期异常（代码缺陷、加密 PDF 等） | 该文档已整份回落本机、识别未中断；按同一条日志的堆栈定位 `main.py` 的在线编排（§3.4） |
 | 日志 `[online-ocr] online client construction failed unexpectedly` | 在线客户端构造抛错（配置取值在导入时已校验，正常不可达） | 同上：该文档已整份回落本机、请求照常 200；按同一条日志的堆栈定位 `main.py` 的 `_get_online_client` |
-| 日志 `remediate page=N raised <异常类名>` | 某一页的复读补救抛了未预期异常（代码缺陷） | 只有这一页交本机、其余页不受影响，不记降级；该行不带堆栈与异常消息，按页号查 `remediate_length_page`（§3.4） |
-| 线上开不了在线识别 | 生产容器不读 `services/ocr/.env`；compose 覆盖层没有在线条目；镜像不含 `online_ocr.py`；容器出网不通 | 逐条对照 §8.2「在线识别的生产前置项」：compose `environment` 条目、重建镜像、出网验证 |
+| 日志 `remediate page=N raised <异常类名>` | 某一页的复读补救抛了未预期异常（代码缺陷） | 只有这一页交本机多路（§3.5）、其余页不受影响，不记降级；该行不带堆栈与异常消息，按页号查 `remediate_length_page`（§3.4） |
+| 日志 `orientation detection raised` / `page orientation: detector raised` | 判页面朝向时本机引擎出错 | 只有这一页按没转处理，补救照常往下走（分条）；看同一时刻引擎有没有别的报错（模型文件、内存） |
+| 线上开不了在线识别 | 生产容器不读 `services/ocr/.env`；compose 覆盖层没有在线条目；镜像不含 `online_ocr.py` 或难页补救的四个模块；容器出网不通 | 逐条对照 §8.2「在线识别的生产前置项」：compose `environment` 条目、重建镜像、出网验证 |
+
+---
+
+## 13. 难页识别回归清单（2026-12-04）
+
+难页补救（§3.5）里的数——去红章的阈值、分条的重叠、五路的分辨率、合并规则、朝向判定的门槛——都是在真实难页上试出来的。
+动了下面任何一样，先跑一遍：
+
+- 换识别模型（RapidOCR 的检测 / 分类 / 识别模型，或换引擎）；
+- 改识别参数：`OCR_DEFAULT_DPI`、`OCR_MAX_SIDE`，`main.py` 的 `HARD_PASS_DPI` / `ORIENTATION_PROBE_*`，`page_image.py` 的
+  `RED_DIFF_THRESHOLD` / `STRIP_OVERLAP`，`page_orientation.py` 的几个门槛，`text_fusion.py` 的 `NEAR` / `WEAK` / `STRIP_SAME`；
+- 开生产在线之前（在线那一侧没法自动跑，见本节末的手工步骤）。
+
+```bash
+cd water-erp/services/ocr
+# 规则本身（不要识别引擎，约 15 秒）
+.venv/bin/python -m unittest test_config test_online_ocr test_main test_page_image test_text_fusion test_page_orientation test_region_rescue test_ocr_quality_check test_dockerfile
+# 合成样本（要本机引擎和一套中文字体，约 30 秒）
+.venv/bin/python ocr_quality_check.py
+# 再加上五份真实难页（约 1 分钟；清单与页文件放在仓库之外）
+.venv/bin/python ocr_quality_check.py --manifest ~/桌面/ocr-hard-pages-2026-12-04/manifest.json
+```
+
+退出码：0 都不低于钉住的数字；1 有退步（逐条列出来，只列字段名，不列识别内容）；2 环境或清单有问题（缺字体、清单放在仓库里、页文件读不到、引擎起不来）。
+两种都走服务里的同一段本机代码（判朝向 → 五路图 → 本机识别 → 合并），屏幕上不打印识别出的内容与参考值。
+
+**合成样本**（入库；脚本自己画，文字全是虚构的，登记机关与行政区划都是 9）：红章压字、横着扫（转 90°）、倒着放（转 180°）、叠灰字。查四件事：
+
+- 角度判对；
+- 五路各丢几个字段、合并后丢几个，都不比钉住的数字多；
+- 压章的页：原样那一路读得出章名（引擎看得见红章的字），去红章的三路读不出（红章确实去掉了）；原样那一路读不出章名时脚本会明说这一条查不下去了；
+- 合并不丢底稿的行。
+
+门槛钉在脚本里（`SEAL_PASSES_LOST` 等），只许更好。2026-12-04：压章的三页各路丢 1/0/0/0/0、合并后丢 1；叠灰字全是 0。
+
+**真实五页**（留本机；不入库、不外发）：`~/桌面/ocr-hard-pages-2026-12-04/`（0700）里是五份单页 PDF 与 `manifest.json`（含真实单位信息与
+人工对照 300–600 DPI 截图抄写的参考值，0600）。清单里每页钉着上一版的三个数：判出的角度、只认一遍认出几个字段、合并后认出几个。
+脚本不收放在仓库里的清单。字段怎么比：叫 `code` 的按连续的字母数字比，名字以 `date` 开头的按日期比（月、日前的 0 可有可无），
+其余去空白后整串包含才算认出。2026-12-04：只认一遍 22/32，合并后 23/32。
+
+换完之后数字比上一版好：把新数字写回脚本里的门槛或清单里的 `baseline`，再提交。
+
+**在线那一侧的手工步骤**（开生产在线之前）。要联网、按页计费，结果带随机性，没法自动跑；**外发哪几页要先经用户同意**——
+回归包里的五页能不能再发一次，也要问。
+
+1. 先确认 OCR 与 API 两边都是新版（§8.2「在线识别的生产前置项」）。
+2. 对本机服务发 `engine=auto` 的 `/ocr` 请求（PDF、几页难页即可），看日志里 `[online-ocr]` 汇总行的 `remediated=`：
+   `upright` / `strips` / `strips_red` 有没有数、对不对；`attention=` 的页数对不对。
+3. 看响应 `pages[]`：横着扫的页应是 `remediation: upright` 或 `strips`；用过红通道的页、只认出半页的页、落到本机多路的页带 `attention: true`；
+   文字层页与空白页不带 `engine`。
+4. 同一批页再发一遍 `engine=local`：不联系在线端点，`engine` 为 `local`，走过在线救回的那些页这时候是本机一遍的结果。

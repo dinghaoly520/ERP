@@ -2339,7 +2339,7 @@ export function ExpertExtractPage({
                   <div>
                     <label className="text-xs font-semibold text-[var(--muted-foreground)] block mb-1.5">采购项目 *</label>
                     {projects.length === 0 ? (
-                      <div className="neu-input text-sm w-full flex items-center justify-center py-3 text-[var(--muted-foreground)]">暂无采购项目，请先在开评标管理端创建，或切换到「自定义项目」</div>
+                      <div className="neu-input text-sm w-full flex items-center justify-center py-3 !text-[var(--muted-foreground)]">暂无采购项目，请先在开评标管理端创建，或切换到「自定义项目」</div>
                     ) : (
                       <NeuSelect value={pid} onChange={e => setPid(e.target.value)} className="max-w-[600px]"><option value="">请选择需要组建评审组的项目</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}（{p.projectCode}）</option>)}</NeuSelect>
                     )}

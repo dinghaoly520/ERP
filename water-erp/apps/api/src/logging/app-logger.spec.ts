@@ -33,7 +33,7 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
   });
 
   describe('着色（2026-12-02）', () => {
-    const G = (s: string) => `\u001b[90m${s}\u001b[0m`;
+    const G = (s: string) => `\u001b[38;5;245m${s}\u001b[0m`;
 
     it('时间、进程、请求号、门户、IP 灰色；级别与模块名按级别上色；身份与正文保持终端默认色', () => {
       Logger.overrideLogger(new AppLogger({ processName: 'api', colors: true }));
@@ -56,8 +56,8 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     });
 
     it('已带着色的请求完成行原样输出，不被二次处理；没有模块名时行首不多空格', () => {
-      new AppLogger({ processName: 'api', colors: true }).log('\u001b[32m→\u001b[0m 读取 GET /api/x \u001b[32;1m200\u001b[0m \u001b[90m5ms\u001b[0m');
-      expect(out).toEqual([`${G(FIXED)} \u001b[32m INFO\u001b[0m ${G('api')} \u001b[32m→\u001b[0m 读取 GET /api/x \u001b[32;1m200\u001b[0m \u001b[90m5ms\u001b[0m\n`]);
+      new AppLogger({ processName: 'api', colors: true }).log('\u001b[32m→\u001b[0m 读取 GET /api/x \u001b[32;1m200\u001b[0m \u001b[38;5;245m5ms\u001b[0m');
+      expect(out).toEqual([`${G(FIXED)} \u001b[32m INFO\u001b[0m ${G('api')} \u001b[32m→\u001b[0m 读取 GET /api/x \u001b[32;1m200\u001b[0m \u001b[38;5;245m5ms\u001b[0m\n`]);
     });
 
     it('节点名跟着进程名一起置灰；fatal 的级别标签红且加粗', () => {

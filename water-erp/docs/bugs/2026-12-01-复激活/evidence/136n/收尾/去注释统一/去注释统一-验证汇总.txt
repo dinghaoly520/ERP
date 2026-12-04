@@ -1,0 +1,80 @@
+最终代码提交 08aac3406 的内容上跑的整套验证（提交之前在同一个内容上跑；控制台输出原样，后面补两段）
+
+== 0. 工作区
+      M water-erp/apps/bid-portal/src/lib/__tests__/strip-comments.test.ts
+      M water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts
+      M water-erp/apps/expert-portal/src/lib/__tests__/strip-comments.test.ts
+      M water-erp/apps/mobile-portal/src/lib/__tests__/strip-comments.test.ts
+      M water-erp/apps/public-portal/src/lib/strip-comments.test.ts
+      M water-erp/apps/web/src/lib/refresh-button-wording.test.ts
+      M water-erp/apps/web/src/lib/strip-comments.test.ts
+     HEAD 918a33353
+== 1. 只改注释的核对
+     退出码=0  共 7 个改动文件；去掉注释以后不同的 0 个
+== 2. 五个门户的用例
+[final] public-portal 退出码=0  
+[final] web 退出码=0  
+[final] expert-portal 退出码=0  
+[final] bid-portal 退出码=0  
+[final] mobile-portal 退出码=0  
+== 3. 类型检查与 eslint
+     [tsc] public-portal 退出码=0  error TS 行数=0
+     [tsc] web 退出码=0  error TS 行数=0
+     [tsc] expert-portal 退出码=0  error TS 行数=0
+     [tsc] bid-portal 退出码=0  error TS 行数=0
+     [tsc] mobile-portal 退出码=0  error TS 行数=0
+     [eslint] web 退出码=2  
+     
+     Oops! Something went wrong! :(
+     
+     ESLint: 9.39.4
+     
+     No files matching the pattern "src/lib/__tests__/strip-comments.test.ts" were found.
+     Please check for typing mistakes in the pattern.
+     
+     [eslint] expert-portal 退出码=0  
+     [eslint] bid-portal 退出码=0  
+     [eslint] mobile-portal 退出码=0  
+     tsc 以后工作区多出来的未跟踪文件：
+== 4. 各份相同
+     退出码=0  ✓ 全部成立  不成立 0 项
+== 5. 换过去读到的内容变没变（旧写法取自基点原文）
+     退出码=0  合计：8 份旧写法 × 624 个文件；有差异的 0 份
+== 6. 挪走的四条样本用例有没有丢断言（差分）
+     退出码=0  共 40 个：两边都红 34、只有新红 3、旧红新绿 0、两边都绿 3
+== 7. 变异自查（镜像里的 typescript 按门户真实解析路径）
+     退出码=0  镜像里的 typescript：node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js
+     核对退出码=0  共 119 次运行；崩或未跑满 8 条的：0 次（应为 0） ｜ 与预期不符的地方：0
+== 8. 全量闸
+     == 1. copy-lint selftest
+       rc=0   ✓ copy-lint 自测：42 项全过 
+     == 2. copy-lint --ci
+       rc=0  ── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1） ✓ 文案巡检通过 
+     == 3. hand-class-color selftest
+       rc=0   [32m全部通过[0m，通过 18 项 
+     == 4. check-hand-class-color --ci
+       rc=0  手写类上的颜色工具类：没有新增（基线内存量 24 处） 
+     == 5. check-cgzxui-redcards --ci（预期 4 处，同事 re-extract-modal.tsx → 136o）
+       rc=1  [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:346:        <div className="flex items-center gap-3 rounded-[12px] px-4 py-3" style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}> [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:366:                  style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}> [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:413:          <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 5px oklch(0.55 0.03 258 / 0.1)' }}> [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:435:            <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 5px oklch(0.55 0.03 258 / 0.1)' }}> 红牌 --ci：4 处硬性违规 → FAIL 
+     == 6. supplier-portal-next suite（未改，回归抽查）
+       rc=0  ℹ tests 581 ℹ pass 581 ℹ fail 0 ℹ skipped 0 
+== 9. 收尾
+     工作区改动文件数（应为 7，都是只改注释的那几个）: 7
+DONE 2026-12-04 14:26:21
+exit=0
+
+== 补 1：上面第 3 步里工作台的 eslint 没跑成——脚本把用例的路径写成 src/lib/__tests__/ 了（工作台的用例在 src/lib/ 下），不是代码的问题。按正确路径单独跑：
+   （在 apps/web 下）pnpm exec eslint src/lib/__tests__/helpers/strip-comments.ts src/lib/strip-comments.test.ts src/lib/refresh-button-wording.test.ts src/lib/compliance-rules-retry.test.ts
+   退出码=0，输出 0 行（0 错误、0 警告）
+   另外三个门户的 eslint 输出也都是 0 行（expert-portal、bid-portal、mobile-portal）；信息门户没有 eslint 配置，不跑
+
+== 补 2：五个门户全量的项数（从「去注释统一-全量-*.log」里取）
+   信息门户：ℹ tests 58 ℹ pass 58 ℹ fail 0 ℹ skipped 0 
+   工作台：ℹ tests 365 ℹ pass 361 ℹ fail 0 ℹ skipped 4 
+   专家门户：ℹ tests 141 ℹ pass 141 ℹ fail 0 ℹ skipped 0 
+   开评标管理端：ℹ tests 76 ℹ pass 76 ℹ fail 0 ℹ skipped 0 
+   移动驾驶舱：ℹ tests 29 ℹ pass 29 ℹ fail 0 ℹ skipped 0 
+   供应商门户（没有改，回归抽查）：ℹ tests 581 ℹ pass 581 ℹ fail 0 ℹ skipped 0 
+
+== 补 3：第 8 步红牌闸的退出码是 1——预期如此：4 处内联阴影都在同事的 re-extract-modal.tsx 里，票 136o
+   4 行提到那个文件；详见「去注释统一-全量闸-红牌.log」

@@ -381,7 +381,9 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
             </div>
 
             {/* ── 内容网格 ── */}
-            {currentAnnounce && !featuredItem && !announcementsLoading ? (
+            {/* 空态那一支要求「没有出错」（2026-12-04）：公告读取失败、手上又没有数据时，
+                此前落到空态、按「暂无公告」显示，下面「公告加载失败」那一支走不到 */}
+            {currentAnnounce && !featuredItem && !announcementsLoading && !announcementsError ? (
               /* 空类型 tab：固定 8 分类后，无数据的类型呈空态卡片而非隐藏 */
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
                 <div className="lg:col-span-2 h-[300px] rounded-xl flex flex-col items-center justify-center gap-3 text-[#9aa6b8] text-sm"
