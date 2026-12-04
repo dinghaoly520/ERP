@@ -6,6 +6,7 @@
  * （image 后面那种通配写法、接口地址的通配写法）会被当成一块注释的开头，一直吃到下一个块注释的结尾，把中间的代码一起抹掉，
  * 用例照绿（136k 第八批第二轮评审指出）。统一前只有一份会读到有这种行的文件（企业资料页，一行注释里写着 image/*），
  * 被抹掉的那一段里恰好没有它要找的东西，所以也照绿。用户同意「顺手统一」：以后只有 helpers 下那一份。
+ * 文件末尾从「跨门户段起点」那一行起，与其余五个门户的这份用例逐字相同（六份 helper 相同由那段里的用例守着），改一处同步其余五份。
  */
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -246,6 +247,7 @@ test('门户里读源码的用例只用这一份去注释：别的用例文件�
   );
 });
 
+// —— 跨门户段起点 ——（从这一行到文件末尾，六个门户的 strip-comments.test.ts 逐字相同；下面最后一条用例守着）
 /** 六个门户各自维护一份 lib/__tests__/helpers/strip-comments.ts，代码体须保持逐字相同 */
 const PORTALS_WITH_HELPER = [
   'bid-portal',
@@ -255,6 +257,17 @@ const PORTALS_WITH_HELPER = [
   'supplier-portal-next',
   'web',
 ];
+/** 这份用例文件在各门户的位置（相对 src）：信息门户、工作台放在 src/lib/，其余四个在 src/lib/__tests__/。须与上面那份门户清单对得上 */
+const TEST_FILES: Record<string, string> = {
+  'bid-portal': 'lib/__tests__/strip-comments.test.ts',
+  'expert-portal': 'lib/__tests__/strip-comments.test.ts',
+  'mobile-portal': 'lib/__tests__/strip-comments.test.ts',
+  'public-portal': 'lib/strip-comments.test.ts',
+  'supplier-portal-next': 'lib/__tests__/strip-comments.test.ts',
+  web: 'lib/strip-comments.test.ts',
+};
+/** 跨门户那一段的起点：最上面那行注释的前半句。它只许出现在那一个位置——出现在更前面，取出来的就不是这一段了 */
+const CROSS_PORTAL_HEAD = '// —— 跨门户段起点 ——';
 
 /** 取出文件里全部顶层语句的代码体（跳过开头的文档注释与末尾空白），并确认里面确实导出了 stripComments */
 function helperCodeBody(sourceText: string, fileName: string): string {
@@ -273,6 +286,20 @@ function helperCodeBody(sourceText: string, fileName: string): string {
     throw new Error(`${fileName} 里找不到 export function stripComments`);
   }
   return sourceText.slice(first.getStart(sf, false), last.end);
+}
+
+/**
+ * 把「哪几份一样、和谁不一样」说清楚：按内容分组，内容相同的门户名归在一组，组与组之间写「与」。
+ * 全部相同只有一组时返回 null。不预设哪一份是基准——基准那一份自己变了的时候，不该把守规矩的那几份报成嫌疑。
+ */
+function describeGroups(portals: string[], contentOf: (portal: string) => string): string | null {
+  const groups = new Map<string, string[]>();
+  for (const portal of portals) {
+    const content = contentOf(portal);
+    groups.set(content, [...(groups.get(content) ?? []), portal]);
+  }
+  const names = [...groups.values()].map((members) => `[${members.join('、')}]`);
+  return names.length <= 1 ? null : names.join(' 与 ');
 }
 
 test('取代码体：开头文档注释不同、函数体相同则判同；函数体改一字或多一条语句则判异；缺 export function stripComments 报错', () => {
@@ -294,6 +321,13 @@ test('取代码体：开头文档注释不同、函数体相同则判同；函�
   assert.throws(() => helperCodeBody('export const stripComments = (s: string) => s;\n', 'arrow.ts'), /找不到 export function stripComments/);
 });
 
+test('按内容分组：全部相同返回 null；一份不同就写成「哪几份 与 哪一份」（内容先出现在哪个门户，哪一组排前面）', () => {
+  assert.equal(describeGroups(['a', 'b', 'c'], () => 'same'), null);
+  assert.equal(describeGroups(['a', 'b', 'c'], (p) => (p === 'c' ? 'x' : 'y')), '[a、b] 与 [c]');
+  assert.equal(describeGroups(['a', 'b', 'c'], (p) => (p === 'a' ? 'x' : 'y')), '[a] 与 [b、c]');
+  assert.equal(describeGroups(['a', 'b', 'c'], (p) => p), '[a] 与 [b] 与 [c]');
+});
+
 test('六个门户的 helpers/strip-comments.ts 代码体保持逐字相同，也不漏算新增的门户副本', () => {
   const appsDir = resolve(SRC, '../..');
   const discovered = readdirSync(appsDir, { withFileTypes: true })
@@ -303,24 +337,36 @@ test('六个门户的 helpers/strip-comments.ts 代码体保持逐字相同，�
   assert.deepEqual(
     discovered,
     PORTALS_WITH_HELPER,
-    '有门户新增或删掉了 lib/__tests__/helpers/strip-comments.ts：同步更新六门户列表与对应的 strip-comments.test.ts',
+    '有门户新增或删掉了 lib/__tests__/helpers/strip-comments.ts：同步更新六门户列表与各门户用例文件的位置表（两处都在这段里，六个门户都要改）',
   );
-
-  const bodies = discovered.map((portal) => {
+  assert.deepEqual(
+    Object.keys(TEST_FILES).sort(),
+    PORTALS_WITH_HELPER,
+    '用例文件位置表里的门户应与上面那份门户清单一致：新门户两处都要登记',
+  );
+  const grouping = describeGroups(discovered, (portal) => {
     const filePath = join(appsDir, portal, 'src', HELPER);
-    return { portal, body: helperCodeBody(readFileSync(filePath, 'utf8'), `${portal}/src/${HELPER}`) };
+    return helperCodeBody(readFileSync(filePath, 'utf8'), `${portal}/src/${HELPER}`);
   });
-  const [baseline, ...others] = bodies;
-  assert.ok(baseline, '至少应存在一份门户去注释副本');
-  assert.match(baseline.body, /\bexport function stripComments\b/, '取出来的代码体应包含 export function stripComments');
-  const mismatches = others.filter(({ body }) => body !== baseline.body);
-  const firstMismatch = mismatches[0];
-  if (firstMismatch) {
-    assert.equal(
-      firstMismatch.body,
-      baseline.body,
-      `门户去注释副本不一致（[${mismatches.map((m) => m.portal).join('、')}] 与 ${baseline.portal} 不同）——`
-      + '六个门户各维护一份 lib/__tests__/helpers/strip-comments.ts，改一处须同步其余五份',
-    );
-  }
+  assert.equal(
+    grouping,
+    null,
+    `门户去注释副本不一致（内容相同的归一组：${grouping}）——六个门户各维护一份 lib/__tests__/helpers/strip-comments.ts，改一处须同步其余五份`,
+  );
+});
+
+test('跨门户那一段用例本身六个门户各一份：从起点那一行到文件末尾逐字相同（守六份相同的用例，自己不能先分叉）', () => {
+  const appsDir = resolve(SRC, '../..');
+  const grouping = describeGroups(Object.keys(TEST_FILES), (portal) => {
+    const rel = TEST_FILES[portal] ?? '';
+    const text = readFileSync(join(appsDir, portal, 'src', rel), 'utf8');
+    const at = text.indexOf(CROSS_PORTAL_HEAD);
+    assert.ok(at >= 0, `${portal}/src/${rel} 里找不到跨门户那一段的起点那一行：${CROSS_PORTAL_HEAD}`);
+    return text.slice(at);
+  });
+  assert.equal(
+    grouping,
+    null,
+    `strip-comments.test.ts 里跨门户那一段不一致（内容相同的归一组：${grouping}）——这一段六个门户逐字相同，改一处须同步其余五份`,
+  );
 });
