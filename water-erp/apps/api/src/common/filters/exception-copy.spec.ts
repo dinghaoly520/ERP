@@ -9,6 +9,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { stripComments } from '../../../test/helpers/strip-comments';
 
 const SRC_ROOT = path.resolve(__dirname, '../..');
 /** 投标阶段枚举名（packages/shared types.ts 的 BidStage） */
@@ -53,24 +54,37 @@ function* walk(dir: string): Generator<string> {
 
 /** 取出一段源码里所有异常文案：Exception('…') 的首个字符串参数，以及 Exception({ error|message: '…' }) 的值 */
 function exceptionMessages(src: string): string[] {
+  const clean = stripComments(src);
   const out: string[] = [];
-  for (const m of src.matchAll(/\b[A-Z]\w*(?:Exception|Error)\s*\(/g)) {
+  for (const m of clean.matchAll(/\b[A-Z]\w*(?:Exception|Error)\s*\(/g)) {
     let i = m.index! + m[0].length;
-    const isOpenBrace = src[i] === '{';
+    while (clean[i] === ' ' || clean[i] === '\n' || clean[i] === '\t' || clean[i] === '\r') i++;
+    const isOpenBrace = clean[i] === '{';
     if (isOpenBrace) {
-      const km = /^(?:\s|[\w$]+:|,|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*?\b(?:error|message)\s*:\s*/.exec(src.slice(i + 1, i + 400));
+      const km = /^(?:\s|[\w$]+:|,)*?\b(?:error|message)\s*:\s*/.exec(clean.slice(i + 1, i + 400));
       if (!km) continue;
       i = i + 1 + km[0].length;
     }
-    while (src[i] === ' ' || src[i] === '\n' || src[i] === '\t' || src[i] === '\r') i++;
-    if (!src[i] || !'\'"`'.includes(src[i])) continue;
-    const text = readString(src, i);
+    while (clean[i] === ' ' || clean[i] === '\n' || clean[i] === '\t' || clean[i] === '\r') i++;
+    if (!clean[i] || !'\'"`'.includes(clean[i])) continue;
+    const text = readString(clean, i);
     if (text !== null) out.push(text);
   }
   return out;
 }
 
 describe('异常文案巡检——不得出现投标阶段枚举名', () => {
+  it('提取异常文案时先去注释：跳过参数内与对象键前的注释，不把被注释掉的异常算进来', () => {
+    const sample = [
+      "// throw new BadRequestException('旧代码 DOWNLOAD')",
+      "/* new ConflictException({ error: '旧代码 OPENING' }) */",
+      "throw new BadRequestException(/* 说明 */ '直接参数');",
+      "throw new ConflictException({ /* 字段说明 */ error: '对象参数' });",
+      "throw new ForbiddenException({ // 行尾说明\n  message: '对象 message' });",
+    ].join('\n');
+    expect(exceptionMessages(sample)).toEqual(['直接参数', '对象参数', '对象 message']);
+  });
+
   it('apps/api/src 里没有把 DOWNLOAD/SUBMIT/OPENING/EVALUATING/ARCHIVED/ABORTED 写进异常文案', () => {
     const offenders: string[] = [];
     for (const file of walk(SRC_ROOT)) {

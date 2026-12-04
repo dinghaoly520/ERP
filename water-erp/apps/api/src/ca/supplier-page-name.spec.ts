@@ -6,45 +6,13 @@
  */
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
+import { stripComments } from '../../test/helpers/strip-comments';
 
 const SRC_ROOT = join(__dirname, '..');
 /** 把这一页叫别的名字的写法：带书名号当名字用，或「U盾管理页」 */
 const OLD_NAME = /「U盾管理」|U盾管理页/;
 /** 页面在菜单上的名字 */
 const PAGE_NAME = '「证书与U盾」';
-
-/** 去掉注释（块注释、整行与行尾的 // 注释），字符串原样保留——网址里的 // 不会被当成注释起点 */
-function stripComments(src: string): string {
-  let out = '';
-  let i = 0;
-  while (i < src.length) {
-    const c = src[i]!;
-    if (c === '/' && src[i + 1] === '/') {
-      while (i < src.length && src[i] !== '\n') i++;
-      continue;
-    }
-    if (c === '/' && src[i + 1] === '*') {
-      i += 2;
-      while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) i++;
-      i += 2;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      const quote = c;
-      out += c;
-      i++;
-      while (i < src.length && src[i] !== quote) {
-        if (src[i] === '\\') { out += src[i]; i++; }
-        if (i < src.length) { out += src[i]; i++; }
-      }
-      if (i < src.length) { out += src[i]; i++; }
-      continue;
-    }
-    out += c;
-    i++;
-  }
-  return out;
-}
 
 function sourceCode(dir: string): Array<[string, string]> {
   return readdirSync(dir).flatMap((name) => {
