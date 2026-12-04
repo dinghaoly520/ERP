@@ -4753,7 +4753,22 @@ export class SupplierService {
   private SUPPLIER_IMPORT_COLUMNS = [
     '企业名称*', '统一社会信用代码*', '企业类型', '法定代表人', '法定代表人身份证号', '注册地址', '经营范围',
     '联系人姓名', '联系人手机号', '联系人邮箱', '联系人职位',
+    '成立日期', '企业简介', // 2026-12-04 注册必填裁定的导入侧对齐：选填列，有则入库
   ];
+
+  /** Excel 日期单元格 → ISO 日期（YYYY-MM-DD）。XLSX.read 未开 cellDates，日期型单元格读回是序列号
+   *  （1900 日期系统，1899-12-30 起算）；文本单元格兼容 2016/5/1、2016.5.1、2016年5月1日。识别不了的返回 undefined（留空）。 */
+  private excelDateCell(cell: unknown): string | undefined {
+    if (cell === undefined || cell === null || cell === '') return undefined;
+    if (typeof cell === 'number' && Number.isFinite(cell) && cell > 0) {
+      const dt = new Date(Math.round((cell - 25569) * 86400 * 1000));
+      return Number.isNaN(dt.getTime()) ? undefined : dt.toISOString().slice(0, 10);
+    }
+    const m = String(cell).trim().match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/);
+    if (!m) return undefined;
+    const iso = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    return Number.isNaN(new Date(iso).getTime()) ? undefined : iso;
+  }
 
   /** 生成导入模板 Excel Buffer */
   getImportTemplate(): Buffer {
@@ -4803,8 +4818,8 @@ export class SupplierService {
           legalPersonIdCard: (row[headers.indexOf('法定代表人身份证号')] || '').trim() || '',
           registeredAddress: (row[headers.indexOf('注册地址')] || '').trim() || '未知',
           businessScope: (row[headers.indexOf('经营范围')] || '').trim() || '未知',
-          establishedDate: (row[headers.indexOf('成立日期')] || '').trim() || undefined,
-          companyProfile: (row[headers.indexOf('企业简介')] || '').trim() || undefined,
+          establishedDate: this.excelDateCell(row[headers.indexOf('成立日期')]),
+          companyProfile: String(row[headers.indexOf('企业简介')] ?? '').trim() || undefined,
           displayName,
           organizationCode: creditCode, // 机构代码 = 统一社会信用代码
           companyId: '', // 内部批量导入不选归属（DTO 必选仅约束注册端点；直调服务无校验，空串=未归属）
