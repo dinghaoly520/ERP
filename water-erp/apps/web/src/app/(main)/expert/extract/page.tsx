@@ -3243,45 +3243,6 @@ export function ExpertExtractPage({
                 </div>
               )}
 
-              {/* 候补专家实时表（2026-12-03 用户口径：交换后换出来的候补在本页可见、可操作）。 */}
-              {/* 候补无回复状态——操作仅 代婉拒/恢复（释放或回收候补席），无代确认 */}
-              {liveAltExperts.length > 0 && (
-                <div className="neu-table-card">
-                  <div className="flex items-center gap-3 py-2 mb-3 border-b border-[color-mix(in_oklch,var(--warning)_16%,transparent)]">
-                    <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] text-[11px] font-extrabold text-[var(--warning)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">{liveAltExperts.length}</div>
-                    <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">候补专家</span>
-                    <span className="text-[10px] text-[var(--muted-foreground)]">无需确认回复；代婉拒后不再可被替换/递补</span>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="neu-table w-full table-fixed">
-                      <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">公司</th><th className="text-center">联系方式</th><th className="text-center">来源</th><th className="text-center">状态</th><th className="text-center">操作</th></tr></thead>
-                      <tbody>
-                        {liveAltExperts.map(e => {
-                          const swappedOut = (e.invitationTrail ?? []).some(t => t.action === 'SWAP_OUT');
-                          return (
-                          <tr key={e.id}>
-                            <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{fmtExpertName(e.userId, e.expertName)}</span></td>
-                            <td className="text-center text-sm text-[var(--muted-foreground)]">{fmtExpertSpecialty(e.userId, e.major)}</td>
-                            <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td>
-                            <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
-                            <td className="text-center">{swappedOut ? <StatusBadge tone="orange">替换换出</StatusBadge> : <StatusBadge tone="gray">候补</StatusBadge>}</td>
-                            <td className="text-center">{e.invitationStatus === 'declined' ? <StatusBadge tone="red">已婉拒</StatusBadge> : <StatusBadge tone="blue">待命</StatusBadge>}</td>
-                            <td className="text-center">
-                              {e.invitationStatus === 'declined' ? (
-                                <span className="text-[10px] text-[var(--muted-foreground)]">已不可递补</span>
-                              ) : (
-                                <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger">代婉拒</button>
-                              )}
-                            </td>
-                          </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
               {/* 补选历史记录：每次补选的专家 + 回复状态（从 invitationData 按 expertIds 取） */}
               {reHistory.length > 0 && (
                 <div className="neu-table-card">
@@ -3600,6 +3561,45 @@ export function ExpertExtractPage({
       {/* 步骤 6：候补专家抽取与确认 */}
       {step === 6 && (
         <div className="space-y-4">
+          {/* 候补专家实时表（2026-12-04 用户口径：候补属步骤6——含替换换出者，可代婉拒）。 */}
+              {/* 候补无回复状态——操作仅 代婉拒/恢复（释放或回收候补席），无代确认 */}
+              {liveAltExperts.length > 0 && (
+                <div className="neu-table-card">
+                  <div className="flex items-center gap-3 py-2 mb-3 border-b border-[color-mix(in_oklch,var(--warning)_16%,transparent)]">
+                    <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] text-[11px] font-extrabold text-[var(--warning)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">{liveAltExperts.length}</div>
+                    <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">候补专家</span>
+                    <span className="text-[10px] text-[var(--muted-foreground)]">无需确认回复；代婉拒后不再可被替换/递补</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="neu-table w-full table-fixed">
+                      <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">公司</th><th className="text-center">联系方式</th><th className="text-center">来源</th><th className="text-center">状态</th><th className="text-center">操作</th></tr></thead>
+                      <tbody>
+                        {liveAltExperts.map(e => {
+                          const swappedOut = (e.invitationTrail ?? []).some(t => t.action === 'SWAP_OUT');
+                          return (
+                          <tr key={e.id}>
+                            <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{fmtExpertName(e.userId, e.expertName)}</span></td>
+                            <td className="text-center text-sm text-[var(--muted-foreground)]">{fmtExpertSpecialty(e.userId, e.major)}</td>
+                            <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td>
+                            <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
+                            <td className="text-center">{swappedOut ? <StatusBadge tone="orange">替换换出</StatusBadge> : <StatusBadge tone="gray">候补</StatusBadge>}</td>
+                            <td className="text-center">{e.invitationStatus === 'declined' ? <StatusBadge tone="red">已婉拒</StatusBadge> : <StatusBadge tone="blue">待命</StatusBadge>}</td>
+                            <td className="text-center">
+                              {e.invitationStatus === 'declined' ? (
+                                <span className="text-[10px] text-[var(--muted-foreground)]">已不可递补</span>
+                              ) : (
+                                <button onClick={()=>{setExProxyReason('');setExProxy({userId:e.userId,name:e.expertName,role:e.expertRole,target:'declined',current:'pending'})}} className="neu-btn-xs is-danger">代婉拒</button>
+                              )}
+                            </td>
+                          </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
           {altExtracting ? (
             <div className="neu-table-card py-14 text-center">
               <RefreshCw size={26} className="animate-spin text-[var(--accent)] mx-auto mb-3" />
