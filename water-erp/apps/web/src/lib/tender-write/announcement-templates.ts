@@ -435,13 +435,6 @@ export const WINNING_BID_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
     type: "datetime-range",
     rangeEndKey: "announcementEnd",
   },
-  {
-    key: "objection",
-    label: "异议受理",
-    multiline: true,
-    placeholder: "发布后自动生成",
-    autoFill: "objection",
-  },
   ...SUPERVISION_ANNOUNCEMENT_FIELDS,
   {
     key: "signatureDate",
@@ -608,7 +601,6 @@ export function createEmptyWinningBidAnnouncementDraft(): WinningBidAnnouncement
     signatureDate: "",
     announcementStart: "",
     announcementEnd: "",
-    objection: "",
     supervisionDepartment: "",
     supervisionAddress: "",
     supervisionContact: "",
@@ -666,7 +658,6 @@ export const ANNOUNCEMENT_AUTO_FILL: Record<string, string> = {
   announcementDays: "announcementDays",
   procurementTime: "procurementTime",
   signatureDate: "signatureDate",
-  objection: "objection",
   // 监督块（2026-11-16 用户裁定：公告自动引入采购文件中的监督人）——
   // 采购文件草稿四字段同名直映，仅填公告侧空缺；公司信息管理值退居兜底
   supervisionDepartment: "supervisionDepartment",
