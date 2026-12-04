@@ -41,13 +41,8 @@ function branchLines(): number[] {
 }
 
 test("公告区的条件链：空态那一支要求「没有出错」，出错那一支排在它后面", () => {
-  const at = branchLines();
-  // 空态那一支的条件缺一不可：读取中、读取失败都不按「暂无公告」显示
-  const emptyOpening = BRANCHES[0];
-  for (const cond of ["!announcementsLoading", "!announcementsError"]) {
-    assert.ok(emptyOpening.includes(cond), `空态那一支的条件里少了 ${cond}`);
-  }
-  assert.ok(at[3] > at[0], "出错那一支排在空态那一支后面");
+  // 五个开头按先后都找得到才过：空态那一支少了「没有出错」这个条件、或出错那一支挪到了它前面，这里就红
+  branchLines();
 });
 
 test("空态那一支写的是「暂无公告」；出错那一支写的是「公告加载失败」和「刷新」", () => {
