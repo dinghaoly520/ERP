@@ -11,7 +11,7 @@ import { type ProfileRow, sanitizeProfileRow } from './sasac-profile-completenes
 
 interface BaseStep { order: number; name: string; code: string | null; completed: boolean }
 interface BaseProjectRow {
-  id: string; name: string; purchaserName: string; purchaserCode: string; contact: string; category: string; method: string;
+  id: string; name: string; purchaserName: string; purchaserCode: string; contact: string; contactPhone?: string; category: string; method: string;
   publishForm: string; budgetAmount: number | null; awardAmount: number | null; procurementDate: string; awardDate: string;
   centralized: string; salePeriodOk: string; salePeriodNote: string; publicityPeriodOk: string; publicityPeriodNote: string;
   wonSupplierName: string; wonSupplierCode: string; stage: string; archived: boolean; steps?: BaseStep[];
@@ -178,13 +178,6 @@ export class SasacShuiliExtractService {
     const participantsByRound = new Map<string, string[]>();
     for (const p of participants) participantsByRound.set(p.procurementRoundId, [...(participantsByRound.get(p.procurementRoundId) ?? []), p.supplierId]);
 
-    // 采购人联系电话：按采购单位名称取公司信息管理维护值
-    const purchaserNames = [...new Set(projects.map((p) => p.purchaserName).filter(Boolean))];
-    const companies = purchaserNames.length
-      ? await this.prisma.company.findMany({ where: { name: { in: purchaserNames } }, select: { name: true, purchaserPhone: true } })
-      : [];
-    const phoneByName = new Map(companies.map((c) => [c.name, c.purchaserPhone ?? '']));
-
     // 供应商代码索引：名称 → 信用代码（中标供应商）、id → 信用代码（投标供应商）
     const supplierDir = await this.prisma.supplier.findMany({ select: { id: true, name: true, creditCode: true } });
     const codeByName = new Map(supplierDir.map((s) => [s.name.trim(), s.creditCode]));
@@ -214,7 +207,9 @@ export class SasacShuiliExtractService {
         purchaserName: row.purchaserName,
         purchaserCode: row.purchaserCode,
         contact: row.contact,
-        purchaserPhone: phoneByName.get(row.purchaserName) ?? '',
+        // 采购人联系电话 = 联系人（创建人/需求人）同一人的账号手机号（2026-12-04 用户裁定 B 口径，
+        // 基础提取已解密带出；不再走公司信息管理维护值——那套已条目化且旧列无人维护，恒空）
+        purchaserPhone: row.contactPhone ?? '',
         budgetAmount: row.budgetAmount,
         category,
         method: toShuiliMethod(row.method),

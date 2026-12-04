@@ -17,6 +17,7 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { createHash } from 'node:crypto';
 import type { CompanyWhere } from '../company/company-scope';
 import { applyRowOverrides } from '../sasac/sasac-completeness.util';
+import { isSealedFieldSm, openPii } from '../common/crypto/sm-field-crypto';
 
 /** 台账「异常」四态（hero/汇总条/异常筛选三处共用口径；2026-11-03 提升为模块级导出） */
 export const ABNORMAL_RESULT_STATES = [
@@ -84,7 +85,7 @@ export class ProcurementsService {
 
     const rounds = await this.prisma.procurementRound.findMany({
       where: roundWhere,
-      include: { project: true, awardedSupplier: true, createdBy: { select: { username: true, displayName: true, company: true } } },
+      include: { project: true, awardedSupplier: true, createdBy: { select: { username: true, displayName: true, company: true, phone: true } } },
       orderBy: [{ procurementDate: 'asc' }, { createdAt: 'asc' }],
     });
     const STAGE: Record<string, string> = {
@@ -211,11 +212,42 @@ export class ProcurementsService {
     const pmiItems = await this.prisma.projectManagementItem.findMany({
       where: pmiWhere,
       include: {
-        createdBy: { select: { username: true, displayName: true, company: true } },
+        createdBy: { select: { username: true, displayName: true, company: true, phone: true } },
         stages: { orderBy: { stageOrder: 'asc' }, select: stageSel },
       },
       orderBy: { createdAt: 'asc' },
     });
+
+    // 采购人联系电话（2026-12-04 用户裁定 B 口径）：跟随「采购联系人」同一人——联系人=创建人时取其账号手机号；
+    // 无创建人（联系人=关联 PMI 需求提出人姓名）按姓名回查账号手机号（重名取先有号码的）。
+    // User.phone 为国密密文：存量明文直通、解封失败留空告警不阻断提取（autoPublish 每日 02:00 无人值守）。
+    const openUserPhone = (stored: string | null | undefined): string => {
+      if (!stored) return '';
+      if (!isSealedFieldSm(stored)) return stored;
+      try {
+        return openPii(stored) ?? '';
+      } catch (e) {
+        this.logger.warn(`采购联系人手机号解封失败（检查 FIELD_ENC_SECRET / FIELD_ENC_SECRET_OLD）: ${(e as Error).message}`);
+        return '';
+      }
+    };
+    const requesterNames = [...new Set([
+      ...rounds.filter((r) => !r.createdBy).map((r) => (pmiByRound.get(r.id)?.requesterName ?? '').trim()),
+      ...pmiItems.filter((m) => !m.createdBy).map((m) => (m.requesterName ?? '').trim()),
+    ].filter(Boolean))];
+    const requesterPhones = new Map<string, string>();
+    if (requesterNames.length) {
+      const us = await this.prisma.user.findMany({
+        where: { displayName: { in: requesterNames } },
+        select: { displayName: true, phone: true },
+      });
+      for (const u of us) {
+        const key = u.displayName.trim();
+        if (!requesterPhones.has(key) || !requesterPhones.get(key)) requesterPhones.set(key, openUserPhone(u.phone));
+      }
+    }
+    const contactPhoneOf = (createdBy: { phone: string | null } | null, requesterName?: string | null): string =>
+      createdBy ? openUserPhone(createdBy.phone) : requesterPhones.get((requesterName ?? '').trim()) ?? '';
     // 合规检查四项自动推算（2026-12-04）：发售期/公示期按系统公告事实 + 法定时限真算——
     // 发售期 ≥5 日（招标投标法实施条例第16条，复用公告发布闸同款 B-009 规则引擎）；
     // 公示期 ≥3 日（实施条例第54条；两段式公示载体=成交公告，2026-11-20 裁定）。
@@ -236,6 +268,8 @@ export class ProcurementsService {
       purchaserCode: unitCodeOf(r.createdBy?.company ?? r.companyName), // 统一身份代码（企业名单）
       // 采购联系人 = 项目创建人；存量轮次无创建人关联 → 回退关联 PMI 的需求提出人（与进行中口径一致，2026-12-04）
       contact: r.createdBy?.displayName ?? r.createdBy?.username ?? pmiByRound.get(r.id)?.requesterName ?? '',
+      // 采购人联系电话 = 联系人同一人的账号手机号（B 口径，见上 openUserPhone 注）
+      contactPhone: contactPhoneOf(r.createdBy, pmiByRound.get(r.id)?.requesterName),
       category: r.project.businessCategory ?? '', // 采购类别
       method: r.procurementMethod ?? '', // 采购方式
       publishForm: ['邀请招标', '直接采购'].includes(r.procurementMethod) ? '供应商邀请' : '公告公示', // 发布形式：谈判采购=邀请，其余=公告
@@ -267,6 +301,7 @@ export class ProcurementsService {
       purchaserName: m.createdBy?.company ?? m.companyName ?? '', // 采购单位名称 = 创建人所属单位
       purchaserCode: unitCodeOf(m.createdBy?.company ?? m.companyName), // 统一身份代码（企业名单）
       contact: m.createdBy?.displayName ?? m.createdBy?.username ?? m.requesterName ?? '', // 采购联系人 = 创建人
+      contactPhone: contactPhoneOf(m.createdBy, m.requesterName), // 采购人联系电话 = 联系人同一人的账号手机号（B 口径）
       category: m.procurementCategory ?? '', // 采购类别
       method: m.procurementMethod ?? '', // 采购方式
       publishForm: ['邀请招标', '直接采购'].includes(m.procurementMethod) ? '供应商邀请' : '公告公示', // 发布形式：谈判采购=邀请，其余=公告

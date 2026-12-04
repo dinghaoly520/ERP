@@ -1,4 +1,5 @@
 import { ProcurementsService } from './procurements.service';
+import { sealPii } from '../common/crypto/sm-field-crypto';
 
 /** 国资监管数据提取（sasacExtract）供应商行——成立日期取供应商档案「企业注册成立日期」
  *  （2026-12-04 用户裁定：关联到 :3005 项目台账 → 国资委监管对接表格的「成立日期」列）。
@@ -64,13 +65,14 @@ describe('ProcurementsService.sasacExtract — 台账轮次行补齐（2026-12-0
     awardedSupplier: { name: '乙公司', creditCode: '' }, // 关联在库但信用代码为空（历史数据）
     ...over,
   });
-  const mkRound = (opts: { round?: Record<string, unknown>; pmi?: Record<string, unknown> | null; dir?: Array<{ name: string; creditCode: string | null }> } = {}) => {
+  const mkRound = (opts: { round?: Record<string, unknown>; pmi?: Record<string, unknown> | null; dir?: Array<{ name: string; creditCode: string | null }>; users?: unknown[] } = {}) => {
     const prisma: any = {
       procurementRound: { findMany: jest.fn().mockResolvedValue([roundRow(opts.round)]) },
       projectManagementItem: { findMany: jest.fn().mockResolvedValue(opts.pmi === null ? [] : [opts.pmi ?? ROUND_PMI]) },
       sasacRowOverride: { findMany: jest.fn().mockResolvedValue([]) },
       supplier: { findMany: jest.fn().mockImplementation(({ select }: any) =>
         select && 'id' in select ? [] : (opts.dir ?? [{ name: '乙公司', creditCode: null }])) },
+      user: { findMany: jest.fn().mockResolvedValue(opts.users ?? []) },
     };
     return { prisma, service: new ProcurementsService(prisma as any) };
   };
@@ -118,6 +120,7 @@ describe('ProcurementsService.sasacExtract — 合规检查四项自动推算（
       projectManagementItem: { findMany: jest.fn().mockResolvedValue([ROUND_PMI]) },
       sasacRowOverride: { findMany: jest.fn().mockResolvedValue([]) },
       supplier: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
       announcement: { findMany: jest.fn().mockResolvedValue(anns) },
       bidProject: { findMany: jest.fn().mockResolvedValue([]) },
     };
@@ -187,10 +190,58 @@ describe('ProcurementsService.sasacExtract — 合规检查四项自动推算（
       projectManagementItem: { findMany: jest.fn().mockResolvedValue([ROUND_PMI]) },
       sasacRowOverride: { findMany: jest.fn().mockResolvedValue([{ table: 'projects', rowKey: 'r1', values: { salePeriodOk: '是' } }]) },
       supplier: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
       announcement: { findMany: jest.fn().mockResolvedValue([bidNotice(new Date('2026-06-01T00:00:00Z'), new Date('2026-06-04T00:00:00Z'))]) },
       bidProject: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const res = await new ProcurementsService(prisma).sasacExtract();
     expect(row0(res).salePeriodOk).toBe('是'); // 推算为「否」，补录覆盖为「是」
+  });
+});
+
+describe('ProcurementsService.sasacExtract — 采购人联系电话取联系人账号手机号（2026-12-04 B 口径）', () => {
+  const ROUND_PMI = { id: 'pmi-1', archivedProcurementRoundId: 'r1', requesterName: '王需求', stages: [], status: 'ARCHIVED' };
+  const roundRow = (over: Record<string, unknown> = {}) => ({
+    id: 'r1',
+    project: { name: '某泵站改造项目', businessCategory: '工程' },
+    createdBy: null, companyName: '四川水发建设有限公司', procurementMethod: '公开招标',
+    budgetAmount: 100, awardAmount: 90,
+    procurementDate: new Date('2026-06-01T00:00:00.000Z'),
+    resultStatus: 'AWARDED', updatedAt: new Date('2026-07-01T00:00:00.000Z'),
+    awardedSupplierName: '', awardedSupplier: null,
+    ...over,
+  });
+  const mkPhone = (round: Record<string, unknown>, users: unknown[] = []) => {
+    const prisma: any = {
+      procurementRound: { findMany: jest.fn().mockResolvedValue([round]) },
+      projectManagementItem: { findMany: jest.fn().mockResolvedValue([ROUND_PMI]) },
+      sasacRowOverride: { findMany: jest.fn().mockResolvedValue([]) },
+      supplier: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue(users) },
+      announcement: { findMany: jest.fn().mockResolvedValue([]) },
+      bidProject: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    return new ProcurementsService(prisma as any);
+  };
+  const phoneOf = (res: any) => res.projects.find((p: { id: string }) => p.id === 'r1')?.contactPhone;
+
+  it('联系人=创建人 → 取创建人账号手机号（密文解封）', async () => {
+    const res = await mkPhone(roundRow({ createdBy: { username: 'u1', displayName: '张三', company: '四川水发建设有限公司', phone: sealPii('13800001111') } })).sasacExtract();
+    expect(phoneOf(res)).toBe('13800001111');
+  });
+
+  it('创建人手机号为存量明文（加密铺开前）→ 直通不炸', async () => {
+    const res = await mkPhone(roundRow({ createdBy: { username: 'u1', displayName: '张三', company: '四川水发建设有限公司', phone: '13800002222' } })).sasacExtract();
+    expect(phoneOf(res)).toBe('13800002222');
+  });
+
+  it('无创建人（联系人=需求提出人姓名）→ 按姓名回查账号手机号', async () => {
+    const res = await mkPhone(roundRow(), [{ displayName: '王需求', phone: sealPii('13900003333') }]).sasacExtract();
+    expect(phoneOf(res)).toBe('13900003333');
+  });
+
+  it('联系人账号无手机号 / 姓名回查不到 → 空串（待补录），不造假值', async () => {
+    expect(phoneOf(await mkPhone(roundRow({ createdBy: { username: 'u1', displayName: '张三', company: '四川水发建设有限公司', phone: null } })).sasacExtract())).toBe('');
+    expect(phoneOf(await mkPhone(roundRow(), []).sasacExtract())).toBe('');
   });
 });
