@@ -12,7 +12,8 @@
  * - 多轮报价页：元，接口限 2 位小数 → 0.01。
  * 接口规则改了小数位，这里的数要跟着改。
  *
- * 查的范围：门户源码里每个原生 `<input>`，加上登记的包装件（`<SpInput …>`——它内部把属性原样转给 <input>，type 由调用方给）。
+ * 查的范围：门户源码里每个原生 `<input>`（只认 JSX 写法——用 createElement("input", …) 造的扫不到，出现了就报错），
+ * 加上登记的包装件（`<SpInput …>`——它内部把属性原样转给 <input>，type 由调用方给）。
  * 判不了的（type 是看不出取值的动态值；type 由展开属性决定——没写 type、或者展开属性排在 type 的后面；步长看不出是多少）
  * 不悄悄放过：要么登记，要么报错。
  */
@@ -295,6 +296,9 @@ test("门户里每个数字输入框都写明步长（提交页、多轮报价�
   for (const file of [SUBMIT_PAGE, QUOTE_PAGE]) {
     assert.ok(found.some((t) => t.file === file), `没有扫到 ${file} 的数字输入框——扫描漏了文件，或者那一处换了写法`);
   }
+  // 这份扫描只认 JSX。用 createElement("input", …) 造的输入框扫不到——出现了就报错，让人改回 JSX，或者给这份用例补上这种写法
+  const created = all.filter((s) => /createElement\s*\(\s*["'`]input["'`]/.test(s.src)).map((s) => s.file);
+  assert.deepEqual(created, [], '有用 createElement("input", …) 造的输入框——这份扫描只认 JSX 里的 <input>，这种写法查不到步长：改回 JSX，或者给这份用例补上这种写法');
 });
 
 test("判不了的输入框都登记了，登记的还在用", () => {

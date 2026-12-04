@@ -210,6 +210,8 @@ MUTANTS = [
     ("O20", PROBE, None, "export const P = () => " + EARLY_SAMPLE + ";" + NL, [(T3, E, "标签收早了")]),
     ("O21", PROBE, None, 'export const P = () => <input placeholder="a\\">b" type="number" />' + NL, [(T3, A, "__probe-number.tsx:")]),
     ("O22", PROBE, None, 'export const P = () => <input placeholder="a\\">b" type="text" />' + NL, 等价),
+    # 不用 JSX、用 createElement 造的数字输入框：扫描看不到，出现就报错
+    ("O23", PROBE, None, 'export const el = createElement("input", { type: "number" });' + NL, [(T3, A, "createElement")]),
     ("W11", UI, APPEND, "\nexport const __ps = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} />;\n", [(T3, E, "<SpInput> 的属性是展开传进来")]),
     # 增量复审 H2：留空条目的禁令——三元写法、常量、带引号的键
     ("W12", REGISTER, REG_INP, '"营业执照上的企业全称", { type: isNum ? "number" : "text", onBlur: checkNameForCorrection }', [(R, A, "app/register/page.tsx")]),
