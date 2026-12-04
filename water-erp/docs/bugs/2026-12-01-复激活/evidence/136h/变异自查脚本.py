@@ -29,6 +29,8 @@ S22、W16、W40、D13、D16、D20、D21、D23；D25 撤了（那一处现在由�
 不再跟真实登记表纠缠：S70–S87 改坏用例（S87：只删真实登记里 SpInput 那一条，样本那条用例不红），W65／W66 在真实注册页上验 B4，D60／D62／D63 是双变异体；
 按新判法改了原文或指望的有 S13、S15、S21、S50、S52、D02、D13、D19、D20、D21、D43、W05、W20。原样对照从 5 条变 6 条。
 
+2026-12-04 第四次（第六轮评审后）：①报价框那条用例（K）改从语法树读属性、运行时引入和同名标识符计数，样式表改用 cssDeclarations 按规则看（注释写在哪儿都算、跳过条件块、同名属性后者覆盖、别的规则不许再动 appearance），X 组 26 个复现评审给出的写法；②样本那条用例挂 t.after 跑完还原登记表与缓存，末尾加第 7 条哨兵用例（C）守还原；③按文件比数目只数 type 由调用方给的辅助函数（typeFromCallerInner），避免「展开后面自己写了 type」的辅助函数误报「比登记的多」；④更新 D50–D55 与 T_CACHE_SIG／T_INSIDE／V07，新增 V07b–d、D52b–d、D55b、D64、S88–S109（含第七轮复审补齐的 X17–X19、S97b、S107–S109）。原样对照从 6 条变 7 条。
+
 用法：python3 -I -B 变异自查脚本.py [编号前缀...]
 """
 import os
@@ -60,12 +62,13 @@ T2 = "多轮报价页报价框的步长是 0.01"
 T3 = "门户里每个数字输入框都写明步长"
 T4 = "取输入框属性的那几个函数"
 R = "判不了的输入框都登记了"
+C = "样本那条用例跑完不留下东西"
 A = "AssertionError"  # 断言挂的
 E = "Error"  # 用例自己读不懂源码、主动报错
 TE = "TypeError"  # 改坏以后用例自己崩了（读 undefined 的属性）
 等价 = "等价"
 APPEND = "<<追加到文件末尾>>"
-N_TESTS = 6  # 这份用例的条数：原样对照、等价变异体都要跑完这么多条
+N_TESTS = 7  # 这份用例的条数：原样对照、等价变异体都要跑完这么多条
 
 
 def probe(jsx):
@@ -232,7 +235,7 @@ T_INNER_NAME = 'fn && fn.name ? fn.name.getText(sf) : fn && fn.parent && ts.isVa
 T_INNER_NAME_OFF = '""'
 T_KNOWN = "  known.set(source.file, source);\n"
 T_KNOWN_OFF = "  void 0;\n"
-T_CACHE_SIG = r'const key = `${source.file}\n${source.raw}\0${wrapperSig}`;'
+T_CACHE_SIG = r'const key = `${source.file}\n${source.raw}\0${registrySig}\0${wrapperSig}`;'
 T_CACHE_SIG_OFF = r'const key = `${source.file}\n${source.raw}`;'
 # 辅助函数：不止一个展开属性、被导出的要报错；导出的名字几种写法各认一种
 T_HELPER_SPREADS = "if (spreads.length > 1) {\n      throw new Error(`${source.file}:${line}：<input> 不止一个展开属性（"
@@ -345,6 +348,8 @@ CSS = "src/styles/pages/bids.css"
 KEYS = "src/lib/ignore-step-keys.ts"
 SUBMIT_NO_SPIN = '                            className="b-inp-no-spin"\n'
 SUBMIT_KEYS = "                            onKeyDown={ignoreStepKeys}\n"
+SUBMIT_PLACEHOLDER = '                            placeholder="报价金额（万元），如：1260"\n'
+SUBMIT_TYPE_MIN = '                            type="number"\n                            min={0}\n'
 SUBMIT_IMPORT = 'import { ignoreStepKeys } from "@/lib/ignore-step-keys";\n'
 SUBMIT_GROUP = '                        <div className="b-inp-group">\n                          {/* 步长＝保存草稿的接口接受的最小单位'
 SUBMIT_GROUP_SPIN = '                        <div className="b-inp-group b-inp-no-spin">\n                          {/* 步长＝保存草稿的接口接受的最小单位'
@@ -353,13 +358,16 @@ SUBMIT_ORDER_SWAPPED = "                            onKeyDown={ignoreStepKeys}\n
 CSS_RULE = ".b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }\n"
 CSS_PSEUDO = ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }\n"
 KEYS_IF = '  if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();\n'
-K_CLASS_REGEX = r'/\bclassName="[^"]*\bb-inp-no-spin\b[^"]*"/'
-K_KEYS_REGEX = r"/\bonKeyDown=\{ignoreStepKeys\}/"
-K_IMPORT_REGEX = '    /import \\{ ignoreStepKeys \\} from "@\\/lib\\/ignore-step-keys";/,\n'
-K_BASE1 = r"  assert.ok(base.some((r) => /(?:^|[\s;])appearance:\s*textfield;/.test(r.body)), "
-K_BASE2 = r"  assert.ok(base.some((r) => /-moz-appearance:\s*textfield;/.test(r.body)), "
-K_OK_TRUE = "  assert.ok(true, "
-K_PSEUDO = r'      withSelector(`.b-inp-no-spin${pseudo}`).some((r) => /-webkit-appearance:\s*none;/.test(r.body)),' + "\n"
+K_CLASS_CHECK = 'className.kind === "string" && className.text.split(/\\s+/).includes("b-inp-no-spin")'
+K_KEYS_CHECK = 'onKeyDown.kind === "expr" ? onKeyDown.text : "", "ignoreStepKeys"'
+K_IMPORT_CHECK = '    imports.some((im) => resolved(im.from) === "lib/ignore-step-keys" && im.names.some(([imported, local]) => imported === "ignoreStepKeys" && local === "ignoreStepKeys")),\n'
+K_COUNT_CHECK = 'assert.equal(identifierCount(tree(page), "ignoreStepKeys"), 2,'
+K_CSS_IMPORT_CHECK = 'imports.some((im) => resolved(im.from) === "styles/pages/bids.css")'
+K_SPREAD_CHECK = "!price[0].spreads.some((at) => at > attr.at)"
+K_BASE1 = 'assert.equal(valueOf(".b-inp-no-spin", "appearance"), "textfield",'
+K_BASE2 = 'assert.equal(valueOf(".b-inp-no-spin", "-moz-appearance"), "textfield",'
+K_PSEUDO = 'assert.equal(valueOf(`.b-inp-no-spin${pseudo}`, "-webkit-appearance"), "none",'
+K_OTHER_RULES = "!/^(?:-webkit-|-moz-)?appearance$/.test(prop) || allowed.has(`${selector}|${prop}`)"
 K_LIST_COMPUTED = '    ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Tab", "Enter", "Backspace", "Delete", "a", "1", ""].map((key) => `${key || "（空）"}:${blockedTimes(key)}`),\n'
 K_LIST_EXPECT = '    ["ArrowUp:1", "ArrowDown:1", "ArrowLeft:0", "ArrowRight:0", "Home:0", "End:0", "PageUp:0", "PageDown:0", "Tab:0", "Enter:0", "Backspace:0", "Delete:0", "a:0", "1:0", "（空）:0"],\n'
 # ② 第五轮评审 B4、C1：辅助函数实参里的对象字面量、登记表、按位置放行、按文件比数目
@@ -385,7 +393,9 @@ T_BLANK_HELPER_ALWAYS = "function blankHelperInners(source: Source): Inner[] {\n
 T_BLANK_REG = "const blankRegistered = (file: string) => registry().some(([f, tag]) => f === file && !tag);"
 T_BLANK_REG_FALSE = "const blankRegistered = (file: string) => false;"
 T_BLANK_REG_TAGGED = "const blankRegistered = (file: string) => registry().some(([f]) => f === file);"  # 带标签名的登记过的文件也算
-T_INSIDE = "  for (const s of all) inside[s.file] = blankHelperInners(s).length;\n"
+T_INSIDE = "  for (const s of all) inside[s.file] = blankHelperInners(s).filter(typeFromCallerInner).length;\n"
+T_INSIDE_UNFILTERED = "  for (const s of all) inside[s.file] = blankHelperInners(s).length;\n"
+T_PROBLEM_CALL_6 = '      problemsOf("app/register/page.tsx", `${helper}\\nconst __n = (p: object) => <input {...p} type="number" step={0.01} />;\\nconst __u = __n({ placeholder: "数" });`),\n'
 T_INSIDE_ZERO = "  for (const s of all) inside[s.file] = 0;\n"
 T_REG_COUNT = "  for (const [file, wrapperTag] of registry()) if (!wrapperTag) registered[file] = (registered[file] || 0) + 1;\n"
 T_REG_COUNT_ALL = "  for (const [file, wrapperTag] of registry()) registered[file] = (registered[file] || 0) + 1;"  # 带标签名的登记也比数目（C1 改回老样子）
@@ -460,8 +470,8 @@ MUTANTS = [
     # 不用 JSX、用 createElement 造的数字输入框：扫描看不到，出现就报错
     ("O23", PROBE, None, 'export const el = createElement("input", { type: "number" });\n', [(T3, A, "createElement")]),
     # ───── 改坏源码：type 由调用方给的 <input>（属性里带展开属性）——包装件 SpInput、注册页的 inp 辅助函数 ─────
-    ("W01", PASSWORD, '              type="password"\n              autoComplete="new-password"\n              placeholder="至少 8 位，含字母和数字"\n',
-     '              type="number"\n              autoComplete="new-password"\n              placeholder="至少 8 位，含字母和数字"\n', [(T3, A, "password-reset-request-dialog.tsx:")]),
+    ("W01", PASSWORD, '              type="password"\n              autoComplete="new-password"\n              placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"\n',
+     '              type="number"\n              autoComplete="new-password"\n              placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"\n', [(T3, A, "password-reset-request-dialog.tsx:")]),
     ("W02", UI, APPEND, '\nexport const __pw = () => <SpInput type="number" />;\n', [(T3, A, "components/ui.tsx:")]),
     ("W03", PROBE_WRAP, None, NEW_SPREAD, [(T3, E, "__probe-wrap.tsx"), (T3, E, "TYPE_FROM_CALLER")]),
     # 包装件内部先写一个默认的 type="text"、展开属性还在后面：调用方照样能盖掉，仍是「type 由调用方给」——不该挂
@@ -700,7 +710,7 @@ MUTANTS = [
     ("D32", [(TEST, T_ALIAS, T_ALIAS_OFF), (TEST, T4_WRAP_EXPECT, T4_WRAP_NO_ALIAS)], None, None, 等价),
     ("D43", [(TEST, T_ALIAS_PROP, T_ALIAS_PROP_OFF), (TEST, T4_WRAP_EXPECT, T4_WRAP_NO_ALIAS)], None, None, 等价),
     ("D33", [(TEST, T_CACHE_SIG, T_CACHE_SIG_OFF), (TEST, T4_INLINE_WRAP_EXPECT, T4_INLINE_WRAP_NONE)], None, None, 等价),
-    ("D37", [(TEST, T_INNER_INLINE, T_INNER_INLINE_OFF), (TEST, T4_INLINE_WRAP_EXPECT, T4_INLINE_WRAP_NONE)], None, None, 等价),
+    ("D37", [(TEST, T_INNER_INLINE, T_INNER_INLINE_OFF), (TEST, T4_INLINE_WRAP_EXPECT, T4_INLINE_WRAP_NONE), (TEST, "    [true, true, false, false, false],\n", "    [true, true, false, true, true],\n")], None, None, 等价),
     ("D34", [(TEST, T_EXPORTED, T_EXPORTED_OFF), (TEST, U["辅助函数被导出"], ""), (TEST, U["辅助函数经导出清单导出"], ""), (TEST, U["辅助函数默认导出"], ""), (TEST, U["辅助函数声明导出"], ""), (TEST, U["函数体里的 export"], "")], None, None, 等价),
     ("D40", [(TEST, T_EXPORT_FUNC, T_EXPORT_FUNC_OFF), (TEST, U["辅助函数声明导出"], "")], None, None, 等价),
     ("D41", [(TEST, T_EXPORT_LIST, T_EXPORT_LIST_OFF), (TEST, U["辅助函数经导出清单导出"], "")], None, None, 等价),
@@ -718,7 +728,10 @@ MUTANTS = [
     ("V04", SUBMIT, SUBMIT_KEYS, "", [(K, A, "要把 onKeyDown 接到 ignoreStepKeys")]),
     ("V05", SUBMIT, SUBMIT_KEYS, "                            onKeyDown={(e) => e.stopPropagation()}\n", [(K, A, "要把 onKeyDown 接到 ignoreStepKeys")]),
     ("V06", SUBMIT, SUBMIT_KEYS, "                            onKeyUp={ignoreStepKeys}\n", [(K, A, "要把 onKeyDown 接到 ignoreStepKeys")]),  # 接在 keyup 上：按下去的时候浏览器已经把值加了
-    ("V07", SUBMIT, SUBMIT_IMPORT, "", [(K, A, "引入 ignoreStepKeys")]),
+    ("V07", SUBMIT, SUBMIT_IMPORT, "", [(K, A, "按这个名字引入")]),
+    ("V07b", SUBMIT, SUBMIT_IMPORT, 'import { ignoreStepKeys } from "@/lib/other";\n', [(K, A, "按这个名字引入")]),
+    ("V07c", SUBMIT, SUBMIT_IMPORT, 'import type { ignoreStepKeys } from "@/lib/ignore-step-keys";\n', [(K, A, "按这个名字引入")]),
+    ("V07d", SUBMIT, SUBMIT_IMPORT, 'import { other as ignoreStepKeys } from "@/lib/ignore-step-keys";\n', [(K, A, "按这个名字引入")]),
     # ignoreStepKeys：只拦一个方向、拦多了、不拦、拦错了方法、条件永远不成立
     ("V10", KEYS, KEYS_IF, '  if (e.key === "ArrowUp") e.preventDefault();\n', [(K, A, "ignoreStepKeys 只拦上下键")]),
     ("V11", KEYS, KEYS_IF, '  if (e.key === "ArrowDown") e.preventDefault();\n', [(K, A, "ignoreStepKeys 只拦上下键")]),
@@ -749,12 +762,16 @@ MUTANTS = [
     ("V42", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: none; }\n", 等价),  # margin 与藏不藏无关
     ("V43", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button {\n  -webkit-appearance: none;\n  margin: 0;\n}\n", 等价),
     # 双变异体：第三条用例的断言各弄瞎一次，同时做上面一个源码改动——用例应当全过
-    ("D50", [(TEST, K_CLASS_REGEX, "/./"), (SUBMIT, SUBMIT_NO_SPIN, "")], None, None, 等价),
-    ("D51", [(TEST, K_KEYS_REGEX, "/./"), (SUBMIT, SUBMIT_KEYS, "")], None, None, 等价),
-    ("D52", [(TEST, K_IMPORT_REGEX, "    /./,\n"), (SUBMIT, SUBMIT_IMPORT, "")], None, None, 等价),
-    ("D53", [(TEST, K_BASE1, K_OK_TRUE), (CSS, CSS_RULE, ".b-inp-no-spin { -moz-appearance: textfield; }\n")], None, None, 等价),
-    ("D54", [(TEST, K_BASE2, K_OK_TRUE), (CSS, CSS_RULE, ".b-inp-no-spin { appearance: textfield; }\n")], None, None, 等价),
-    ("D55", [(TEST, K_PSEUDO, "      true,\n"), (CSS, CSS_PSEUDO, "")], None, None, 等价),
+    ("D50", [(TEST, K_CLASS_CHECK, "true"), (SUBMIT, SUBMIT_NO_SPIN, "")], None, None, 等价),
+    ("D51", [(TEST, K_KEYS_CHECK, '"ignoreStepKeys", "ignoreStepKeys"'), (SUBMIT, SUBMIT_KEYS, "                            onKeyUp={ignoreStepKeys}\n")], None, None, 等价),
+    ("D52", [(TEST, K_IMPORT_CHECK, "    true,\n"), (SUBMIT, SUBMIT_IMPORT, 'import { ignoreStepKeys } from "@/lib/other";\n')], None, None, 等价),
+    ("D52b", [(TEST, K_COUNT_CHECK, "assert.equal(2, 2,"), (SUBMIT, "function BidSubmitInner() {\n", "function BidSubmitInner() {\n  const ignoreStepKeys = () => {};\n")], None, None, 等价),
+    ("D52c", [(TEST, K_CSS_IMPORT_CHECK, "true"), (SUBMIT, 'import "@/styles/pages/bids.css";\n', "")], None, None, 等价),
+    ("D52d", [(TEST, K_SPREAD_CHECK, "true"), (SUBMIT, SUBMIT_TYPE_MIN + SUBMIT_STEP + SUBMIT_NO_SPIN, SUBMIT_NO_SPIN + "                            {...form}\n" + SUBMIT_TYPE_MIN + SUBMIT_STEP)], None, None, 等价),
+    ("D53", [(TEST, K_BASE1, 'assert.equal("textfield", "textfield",'), (CSS, CSS_RULE, ".b-inp-no-spin { -moz-appearance: textfield; }\n")], None, None, 等价),
+    ("D54", [(TEST, K_BASE2, 'assert.equal("textfield", "textfield",'), (CSS, CSS_RULE, ".b-inp-no-spin { appearance: textfield; }\n")], None, None, 等价),
+    ("D55", [(TEST, K_PSEUDO, 'assert.equal("none", "none",'), (CSS, CSS_PSEUDO, "")], None, None, 等价),
+    ("D55b", [(TEST, K_OTHER_RULES, "true"), (CSS, APPEND, ".b-inp.b-inp-no-spin { appearance: auto; }\n")], None, None, 等价),
     ("D56", [(TEST, K_LIST_COMPUTED, K_LIST_EXPECT), (KEYS, KEYS_IF, '  if (e.key === "ArrowUp") e.preventDefault();\n')], None, None, 等价),
     # ───── 2026-12-04 第三次：第五轮评审 B4、C1（用户裁定要改）——改坏用例 ─────
     # 辅助函数实参里的对象字面量不拆（两处）；拆了但不是字面量的展开直接丢掉
@@ -792,6 +809,72 @@ MUTANTS = [
     # ───── 真实注册页上验 B4：inp(…) 的实参里展开对象字面量的，不是数字输入框的不报（改以前报「展开传进来」）、是数字的照查步长 ─────
     ("W65", REGISTER, REG_INP, REG_INP_LITERAL_SPREAD, 等价),
     ("W66", REGISTER, REG_INP, REG_INP_LITERAL_SPREAD_NUMBER, [(T3, A, "app/register/page.tsx")]),
+    # ───── 2026-12-04 第四次：第六轮评审给的写法（X 组）——改坏源码。评审在 05f76c0c2 的用例上实跑过：X01–X06、X09–X13 全过（用例没拦住），X07、X08、X14 开头的是误红 ─────
+    # 提交页不引入 bids.css；把那两个属性注释掉（行注释、块注释）；页面里另定义一个同名的把引入的盖住；后面再写一遍把它们盖掉
+    ("X01", SUBMIT, 'import "@/styles/pages/bids.css";\n', "", [(K, A, "bids.css")]),
+    ("X02", [(SUBMIT, SUBMIT_NO_SPIN, '                            // className="b-inp-no-spin"\n'), (SUBMIT, SUBMIT_KEYS, "                            // onKeyDown={ignoreStepKeys}\n")], None, None, [(K, A, "b-inp-no-spin")]),
+    ("X02a", SUBMIT, SUBMIT_NO_SPIN, '                            // className="b-inp-no-spin"\n', [(K, A, "b-inp-no-spin")]),
+    ("X02b", SUBMIT, SUBMIT_KEYS, "                            // onKeyDown={ignoreStepKeys}\n", [(K, A, "ignoreStepKeys")]),
+    ("X03", SUBMIT, SUBMIT_KEYS, "                            /* onKeyDown={ignoreStepKeys} */\n", [(K, A, "ignoreStepKeys")]),
+    ("X03a", SUBMIT, SUBMIT_NO_SPIN, '                            /* className="b-inp-no-spin" */\n', [(K, A, "b-inp-no-spin")]),
+    ("X04", SUBMIT, "function BidSubmitInner() {\n", "function BidSubmitInner() {\n  const ignoreStepKeys = () => {};\n", [(K, A, "恰好两处")]),
+    ("X05", SUBMIT, SUBMIT_PLACEHOLDER, SUBMIT_PLACEHOLDER + '                            className=""\n', [(K, A, "b-inp-no-spin")]),
+    ("X06", SUBMIT, SUBMIT_PLACEHOLDER, SUBMIT_PLACEHOLDER + "                            onKeyDown={undefined}\n", [(K, A, "ignoreStepKeys")]),
+    ("X09", SUBMIT, 'import "@/styles/pages/bids.css";\n', 'import "@/styles/pages/other.css";\n', [(K, A, "bids.css")]),
+    ("X16", SUBMIT, SUBMIT_TYPE_MIN + SUBMIT_STEP + SUBMIT_NO_SPIN, SUBMIT_NO_SPIN + "                            {...form}\n" + SUBMIT_TYPE_MIN + SUBMIT_STEP, [(K, A, "后面跟了展开属性")]),  # className 后面跟了展开属性，可能被它盖掉（type、步长也挪到展开属性后面，不然先撞上「属性是展开传进来」那一道）
+    # 样式表：包进条件块；写在后面的规则把外观改回去；注释紧跟在数字后面；别的选择器也动这个类的外观
+    ("X10", [(CSS, CSS_RULE, "@media print {\n" + CSS_RULE), (CSS, CSS_PSEUDO, CSS_PSEUDO + "}\n")], None, None, [(K, A, "appearance")]),
+    ("X11", CSS, APPEND, ".b-inp-no-spin { appearance: auto; -moz-appearance: auto; }\n.b-inp-no-spin::-webkit-inner-spin-button, .b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: inner-spin-button; }\n", [(K, A, "appearance")]),
+    ("X11b", CSS, APPEND, ".b-inp.b-inp-no-spin { appearance: auto; }\n", [(K, A, "appearance")]),
+    ("X12", CSS, CSS_RULE, ".b-inp-no-spin { margin: 0/* appearance: textfield; -moz-appearance: textfield; */ }\n", [(K, A, "appearance")]),
+    ("X12b", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button { margin: 0/* -webkit-appearance: none; */ }\n", [(K, A, "appearance")]),
+    ("X13", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button { margin: 0/*-webkit-appearance: none;*/ }\n", [(K, A, "appearance")]),
+    # 换写法不改行为的：类名写在花括号里、引入用单引号、块末不写分号、注释正常写在声明之间、别的规则里带分号花括号的字符串、别的条件块（前、后）、注册页多一个「展开后面自己写了 type 和步长」的辅助函数
+    ("X07", SUBMIT, SUBMIT_NO_SPIN, '                            className={"b-inp-no-spin"}\n', 等价),
+    ("X08", SUBMIT, SUBMIT_IMPORT, "import { ignoreStepKeys } from '@/lib/ignore-step-keys';\n", 等价),
+    ("X14", CSS, CSS_RULE, ".b-inp-no-spin { -moz-appearance: textfield; appearance: textfield }\n", 等价),
+    ("X14b", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: none }\n", 等价),
+    ("X14c", CSS, CSS_RULE, ".b-inp-no-spin { margin: 0; /* appearance 写在这里 */ appearance: textfield; -moz-appearance: textfield; }\n", 等价),
+    ("X14d", CSS, CSS_RULE, '.__x::after { content: "a;{/*b}c\\"d"; color: red; }\n' + CSS_RULE, 等价),
+    ("X14e", CSS, CSS_RULE, "@media (max-width: 640px) { .__y { color: red } }\n" + CSS_RULE, 等价),
+    ("X14f", CSS, APPEND, "@media print {\n  .b-inp-no-spin { appearance: auto; }\n}\n", 等价),  # 只在打印时改回去：屏幕上照样藏掉
+    ("X15", REGISTER, APPEND, '\nconst __extraNum = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} type="number" step={0.01} />;\nconst __useNum = () => __extraNum({ placeholder: "数" });\n', 等价),
+    # 第七轮评审（审 1cf4b9eb7）给的写法：规则体内原生嵌套块后的覆盖/合法写法、只带内联 type 的具名导入绕过 bids.css、注释拆断属性名
+    ("X17", CSS, APPEND, ".b-inp-no-spin { &:focus { outline: none; } appearance: auto; -moz-appearance: auto; }\n", [(K, A, "appearance")]),
+    ("X17b", CSS, CSS_RULE, ".b-inp-no-spin { &:focus { outline: none; } appearance: textfield; -moz-appearance: textfield; }\n", 等价),
+    ("X18", SUBMIT, 'import "@/styles/pages/bids.css";\n', 'import { type Unused } from "@/styles/pages/bids.css";\n', [(K, A, "bids.css")]),
+    ("X19", CSS, CSS_RULE, ".b-inp-no-spin { ap/**/pearance: text/**/field; -moz-appearance: textfield; }\n", [(K, A, "appearance")]),
+    # ───── 2026-12-04 第四次：第六轮评审后新加的辅助函数与还原——改坏用例 ─────
+    # 样本跑完不还原：哨兵用例（第 7 条）当场红
+    ("S88", TEST, "    sampleEntries.length = 0;\n", "", [(C, A, "sampleEntries")]),
+    ("S89", TEST, "    known.clear();\n", "", [(C, A, "缓存里")]),
+    # 按文件比数目只数 type 由调用方给的辅助函数
+    ("S90", TEST, "const typeFromCallerInner = (inner: Inner) =>\n  !inner.after.some(", "const typeFromCallerInner = (inner: Inner) =>\n  Boolean(inner) || !inner.after.some(", [(T4, A, "")]),
+    ("S91", TEST, ': ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : "") === "type",', ': "") === "type",', [(T4, A, "")]),
+    ("S92", TEST, T_INSIDE, T_INSIDE_UNFILTERED, [(T4, A, "按文件比数目只管留空的登记")]),
+    ("D64", [(TEST, T_INSIDE, T_INSIDE_UNFILTERED), (TEST, T_PROBLEM_CALL_6, T_PROBLEM_NONE)], None, None, 等价),
+    # cssDeclarations 的几条规矩各弄坏一处：样本那条用例当场红
+    ("S93", TEST, 'if (c === "/" && css[i + 1] === "*") {', 'if (false && c === "/" && css[i + 1] === "*") {', [(T4, A, "样式表按规则看")]),
+    ("S94", TEST, 'if (c === "/" && css[i + 1] === "*") {', 'if (c === "/" && css[i + 1] === "*" && !/[0-9A-Za-z]/.test(css[i - 1] ?? "")) {', [(T4, A, "样式表按规则看")]),  # 退回 JS 口径：数字后面紧跟的 /* 不当注释
+    ("S95", TEST, 'else if (c === \'"\' || c === "\'") {', 'else if (false && (c === \'"\' || c === "\'")) {', [(T4, A, "样式表按规则看")]),
+    ("S96", TEST, 'if (selectors[0].trimStart().startsWith("@")) {', 'if (false && selectors[0].trimStart().startsWith("@")) {', [(T4, A, "样式表按规则看")]),
+    ("S97", TEST, 'else if (c === ";" && parens <= 0 && selectors[0].trimStart().startsWith("@")) selectors = [""];', 'else if (false && c === ";" && parens <= 0 && selectors[0].trimStart().startsWith("@")) selectors = [""];', [(T4, A, "样式表按规则看")]),
+    ("S97b", TEST, 'else if (c === ";" && parens <= 0 && selectors[0].trimStart().startsWith("@")) selectors = [""];', 'else if (c === ";" && selectors[0].trimStart().startsWith("@")) selectors = [""];', [(T4, A, "样式表按规则看")]),  # @import 无引号 url 里的分号提前截断
+    ("S98a", TEST, 'else if (c === "," && parens <= 0) selectors.push("");', 'else if (c === ",") selectors.push("");', [(T4, A, "样式表按规则看")]),
+    ("S98b", TEST, 'else if (c === ";" && parens <= 0) declarations.push("");', 'else if (c === ";") declarations.push("");', [(T4, A, "样式表按规则看")]),
+    ("S99", TEST, 'props.set(decl.slice(0, colon).trim().toLowerCase(), squash(decl.slice(colon + 1).replace(/!\\s*important\\s*$/i, "")));', 'if (!props.has(decl.slice(0, colon).trim().toLowerCase())) props.set(decl.slice(0, colon).trim().toLowerCase(), squash(decl.slice(colon + 1).replace(/!\\s*important\\s*$/i, "")));', [(T4, A, "样式表按规则看")]),  # 前面的盖过后面的（反了）
+    ("S100", TEST, "decl.slice(0, colon).trim().toLowerCase()", "decl.slice(0, colon).trim()", [(T4, A, "样式表按规则看")]),
+    ("S101", TEST, '.replace(/!\\s*important\\s*$/i, "")', "", [(T4, A, "样式表按规则看")]),
+    # identifierCount、importsOf、resolveImport 各弄坏一处
+    ("S102", TEST, "    ts.forEachChild(node, visit);\n  };\n  visit(sf);\n  return n;\n", "    void node;\n  };\n  visit(sf);\n  return n;\n", [(K, A, "恰好两处"), (T4, A, "数的是语法树里的标识符")]),
+    ("S103", TEST, "|| st.importClause?.isTypeOnly) return [];", "|| false) return [];", [(T4, A, "顶层的运行时 import")]),
+    ("S104", TEST, ".filter((e) => !e.isTypeOnly)", ".filter(() => true)", [(T4, A, "顶层的运行时 import")]),
+    ("S105", TEST, 'if (from.startsWith("@/")) return from.slice(2);', 'if (false && from.startsWith("@/")) return from.slice(2);', [(K, A, "按这个名字引入"), (T4, A, "顶层的运行时 import")]),
+    ("S106", TEST, 'if (from.startsWith("./") || from.startsWith("../")) return posix.normalize(posix.join(posix.dirname(file), from));', 'if (false && from.startsWith("./")) return posix.normalize(posix.join(posix.dirname(file), from));', [(T4, A, "顶层的运行时 import")]),
+    # 第七轮评审补强：规则体内嵌套跳过、注释换成空格、只带内联 type 的具名引入擦除
+    ("S107", TEST, '    } else if (c === "{") {\n      nested = 1;\n      declarations[declarations.length - 1] = "";', '    } else if (false && c === "{") {\n      nested = 1;\n      declarations[declarations.length - 1] = "";', [(T4, A, "样式表按规则看")]),
+    ("S108", TEST, '      if (!skipping && !nested) {\n        if (inBody) declarations[declarations.length - 1] += " ";\n        else selectors[selectors.length - 1] += " ";\n      }\n', "", [(T4, A, "样式表按规则看")]),
+    ("S109", TEST, "    if (st.importClause && !st.importClause.name && !(bindings && ts.isNamespaceImport(bindings)) && names.length === 0) return [];\n", "", [(T4, A, "顶层的运行时 import")]),
 ]
 
 

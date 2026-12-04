@@ -1,5 +1,5 @@
 镜像：从工作区拷了 210 个源码文件；每跑一个变异体重拷一份
-原样对照：6 条全过
+原样对照：7 条全过
 开工前核对：改坏用例、删样本用的原文都在用例里恰好出现一次
 M01  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'step="0.0001"' → ''
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（AssertionError）
@@ -342,7 +342,7 @@ S55  杀死  src/lib/__tests__/number-input-step.test.ts：'known.set(source.fil
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
       ✖ 判不了的输入框都登记了，登记的还在用（Error）
       ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
-S56  杀死  src/lib/__tests__/number-input-step.test.ts：'const key = `${source.file}\\n${source.raw}\\0${wrapperSig}`;' → 'const key = `${source.file}\\n${source.raw}`;'
+S56  杀死  src/lib/__tests__/number-input-step.test.ts：'const key = `${source.file}\\n${source.raw}\\0${registrySig}\\0${wrapperS' → 'const key = `${source.file}\\n${source.raw}`;'
       ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S57  杀死  src/lib/__tests__/number-input-step.test.ts：'if (ts.isObjectLiteralExpression(p.expression)) (seenSpread ? after : ' → 'if (ts.isObjectLiteralExpression(p.expression)) void p;'
       ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
@@ -405,8 +405,8 @@ D29  等价·通过  src/lib/__tests__/number-input-step.test.ts：'groups.push(
 D30  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (callSite) groups.push(callSite);\n  groups.push({ props: inner.afte' → 'groups.push({ props: inner.after, sf });\n  if (callSite) groups.push(c'；src/lib/__tests__/number-input-step.test.ts：'["9:0.5", "4:", "5:", "6:0.5", "11:0.5", "12:0.5", "13:0.5"],' → '["9:0.5", "4:", "5:", "6:0.5", "11:0.5", "12:1"],'
 D32  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const tag = wrapperAliases(source).get(written) ?? written;' → 'const tag = written;'；src/lib/__tests__/number-input-step.test.ts：'["app/other/page.tsx:2:", "components/ui.tsx:4:", "components/ui.tsx:5' → '["components/ui.tsx:4:", "components/ui.tsx:5:0.5"],'
 D43  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (e.propertyName && wrapperTags().includes(e.propertyName.text)) out' → 'if (e.propertyName && wrapperTags().includes(e.name.text)) out.set(e.n'；src/lib/__tests__/number-input-step.test.ts：'["app/other/page.tsx:2:", "components/ui.tsx:4:", "components/ui.tsx:5' → '["components/ui.tsx:4:", "components/ui.tsx:5:0.5"],'
-D33  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const key = `${source.file}\\n${source.raw}\\0${wrapperSig}`;' → 'const key = `${source.file}\\n${source.raw}`;'；src/lib/__tests__/number-input-step.test.ts：'[[], ["1:"]],' → '[[], []],'
-D37  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (ts.isObjectLiteralExpression(p.expression)) (seenSpread ? after : ' → 'if (ts.isObjectLiteralExpression(p.expression)) void p;'；src/lib/__tests__/number-input-step.test.ts：'[[], ["1:"]],' → '[[], []],'
+D33  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const key = `${source.file}\\n${source.raw}\\0${registrySig}\\0${wrapperS' → 'const key = `${source.file}\\n${source.raw}`;'；src/lib/__tests__/number-input-step.test.ts：'[[], ["1:"]],' → '[[], []],'
+D37  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (ts.isObjectLiteralExpression(p.expression)) (seenSpread ? after : ' → 'if (ts.isObjectLiteralExpression(p.expression)) void p;'；src/lib/__tests__/number-input-step.test.ts：'[[], ["1:"]],' → '[[], []],'；src/lib/__tests__/number-input-step.test.ts：'[true, true, false, false, false],' → '[true, true, false, true, true],'
 D34  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (exported.has(name)) {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `export ${helper}`, /app\\/register\\/page\\.ts' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nexport { inp as field };`, /app\\' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nexport default inp;`, /app\\/regi' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'export function inp(v: string, extra: React' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'export function Page() {\\n  export const in' → ''
 D40  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (isExported(node) && ts.isFunctionDeclaration(node) && node.name) n' → 'if (false) names.add(st.name.text);'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'export function inp(v: string, extra: React' → ''
 D41  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (ts.isExportDeclaration(st) && st.exportClause && ts.isNamedExports' → 'if (false) for ('；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nexport { inp as field };`, /app\\' → ''
@@ -429,6 +429,12 @@ V05  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKe
 V06  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → 'onKeyUp={ignoreStepKeys}'
       ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
 V07  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → ''
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V07b  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → 'import { ignoreStepKeys } from "@/lib/other";'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V07c  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → 'import type { ignoreStepKeys } from "@/lib/ignore-step-keys";'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V07d  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → 'import { other as ignoreStepKeys } from "@/lib/ignore-step-keys";'
       ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
 V10  杀死  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (e.key === "ArrowUp") e.preventDefault();'
       ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
@@ -471,12 +477,16 @@ V40  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-
 V41  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { -moz-appearance: textfield; appearance: textfield; }'
 V42  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
 V43  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
-D50  等价·通过  src/lib/__tests__/number-input-step.test.ts：'/\\bclassName="[^"]*\\bb-inp-no-spin\\b[^"]*"/' → '/./'；src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → ''
-D51  等价·通过  src/lib/__tests__/number-input-step.test.ts：'/\\bonKeyDown=\\{ignoreStepKeys\\}/' → '/./'；src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → ''
-D52  等价·通过  src/lib/__tests__/number-input-step.test.ts：'/import \\{ ignoreStepKeys \\} from "@\\/lib\\/ignore-step-keys";/,' → '/./,'；src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → ''
-D53  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.ok(base.some((r) => /(?:^|[\\s;])appearance:\\s*textfield;/.test(' → 'assert.ok(true,'；src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { -moz-appearance: textfield; }'
-D54  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.ok(base.some((r) => /-moz-appearance:\\s*textfield;/.test(r.body' → 'assert.ok(true,'；src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { appearance: textfield; }'
-D55  等价·通过  src/lib/__tests__/number-input-step.test.ts：'withSelector(`.b-inp-no-spin${pseudo}`).some((r) => /-webkit-appearanc' → 'true,'；src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → ''
+D50  等价·通过  src/lib/__tests__/number-input-step.test.ts：'className.kind === "string" && className.text.split(/\\s+/).includes("b' → 'true'；src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → ''
+D51  等价·通过  src/lib/__tests__/number-input-step.test.ts：'onKeyDown.kind === "expr" ? onKeyDown.text : "", "ignoreStepKeys"' → '"ignoreStepKeys", "ignoreStepKeys"'；src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → 'onKeyUp={ignoreStepKeys}'
+D52  等价·通过  src/lib/__tests__/number-input-step.test.ts：'imports.some((im) => resolved(im.from) === "lib/ignore-step-keys" && i' → 'true,'；src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → 'import { ignoreStepKeys } from "@/lib/other";'
+D52b  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.equal(identifierCount(tree(page), "ignoreStepKeys"), 2,' → 'assert.equal(2, 2,'；src/app/(main)/bids/[id]/submit/page.tsx：'function BidSubmitInner() {' → 'function BidSubmitInner() {\n  const ignoreStepKeys = () => {};'
+D52c  等价·通过  src/lib/__tests__/number-input-step.test.ts：'imports.some((im) => resolved(im.from) === "styles/pages/bids.css")' → 'true'；src/app/(main)/bids/[id]/submit/page.tsx：'import "@/styles/pages/bids.css";' → ''
+D52d  等价·通过  src/lib/__tests__/number-input-step.test.ts：'!price[0].spreads.some((at) => at > attr.at)' → 'true'；src/app/(main)/bids/[id]/submit/page.tsx：'type="number"\n                            min={0}\n                    ' → 'className="b-inp-no-spin"\n                            {...form}\n      '
+D53  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.equal(valueOf(".b-inp-no-spin", "appearance"), "textfield",' → 'assert.equal("textfield", "textfield",'；src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { -moz-appearance: textfield; }'
+D54  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.equal(valueOf(".b-inp-no-spin", "-moz-appearance"), "textfield"' → 'assert.equal("textfield", "textfield",'；src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { appearance: textfield; }'
+D55  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.equal(valueOf(`.b-inp-no-spin${pseudo}`, "-webkit-appearance"),' → 'assert.equal("none", "none",'；src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → ''
+D55b  等价·通过  src/lib/__tests__/number-input-step.test.ts：'!/^(?:-webkit-|-moz-)?appearance$/.test(prop) || allowed.has(`${select' → 'true'；src/styles/pages/bids.css 末尾追加 '.b-inp.b-inp-no-spin { appearance: auto; }'
 D56  等价·通过  src/lib/__tests__/number-input-step.test.ts：'["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "Pa' → '["ArrowUp:1", "ArrowDown:1", "ArrowLeft:0", "ArrowRight:0", "Home:0", '；src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (e.key === "ArrowUp") e.preventDefault();'
 S70  杀死  src/lib/__tests__/number-input-step.test.ts：'callSite = { props: visibleProps(arg.properties), sf };' → 'callSite = { props: arg.properties, sf };'
       ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
@@ -488,6 +498,7 @@ S76  杀死  src/lib/__tests__/number-input-step.test.ts：'const wrapperTags = 
       ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S83  杀死  src/lib/__tests__/number-input-step.test.ts：'const registry = () => (sampleEntries.length ? sampleEntries : TYPE_FR' → 'const registry = () => [...TYPE_FROM_CALLER, ...sampleEntries];'
       ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+      ✖ 样本那条用例跑完不留下东西：登记表回到真实的，缓存里只剩真实源码（AssertionError）
 S84  杀死  src/lib/__tests__/number-input-step.test.ts：'const registry = () => (sampleEntries.length ? sampleEntries : TYPE_FR' → 'const registry = () => TYPE_FROM_CALLER;'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],' → ''
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
       ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
@@ -517,7 +528,7 @@ S75  杀死  src/lib/__tests__/number-input-step.test.ts：'const blankRegistere
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
       ✖ 判不了的输入框都登记了，登记的还在用（Error）
       ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
-S79  杀死  src/lib/__tests__/number-input-step.test.ts：'for (const s of all) inside[s.file] = blankHelperInners(s).length;' → 'for (const s of all) inside[s.file] = 0;'
+S79  杀死  src/lib/__tests__/number-input-step.test.ts：'for (const s of all) inside[s.file] = blankHelperInners(s).filter(type' → 'for (const s of all) inside[s.file] = 0;'
       ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
       ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S80  杀死  src/lib/__tests__/number-input-step.test.ts：'for (const [file, wrapperTag] of registry()) if (!wrapperTag) register' → 'for (const [file, wrapperTag] of registry()) registered[file] = (regis'
@@ -533,6 +544,107 @@ D63  等价·通过  src/lib/__tests__/number-input-step.test.ts：'function bla
 W65  等价·通过  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { ...{ maxLength: 18 }, onBlur: checkNameForCorrection }'
 W66  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { ...{ type: "number" }, onBlur: checkNameForCorrection '
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
+X01  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'import "@/styles/pages/bids.css";' → ''
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X02  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → '// className="b-inp-no-spin"'；src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → '// onKeyDown={ignoreStepKeys}'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X02a  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → '// className="b-inp-no-spin"'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X02b  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → '// onKeyDown={ignoreStepKeys}'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X03  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → '/* onKeyDown={ignoreStepKeys} */'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X03a  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → '/* className="b-inp-no-spin" */'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X04  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'function BidSubmitInner() {' → 'function BidSubmitInner() {\n  const ignoreStepKeys = () => {};'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X05  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'placeholder="报价金额（万元），如：1260"' → 'placeholder="报价金额（万元），如：1260"\n                            className=""'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X06  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'placeholder="报价金额（万元），如：1260"' → 'placeholder="报价金额（万元），如：1260"\n                            onKeyDown={u'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X09  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'import "@/styles/pages/bids.css";' → 'import "@/styles/pages/other.css";'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X16  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'type="number"\n                            min={0}\n                    ' → 'className="b-inp-no-spin"\n                            {...form}\n      '
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X10  杀死  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '@media print {\n.b-inp-no-spin { appearance: textfield; -moz-appearance'；src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X11  杀死  src/styles/pages/bids.css 末尾追加 '.b-inp-no-spin { appearance: auto; -moz-appearance: auto; }\n.b-inp-no-'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X11b  杀死  src/styles/pages/bids.css 末尾追加 '.b-inp.b-inp-no-spin { appearance: auto; }'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X12  杀死  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { margin: 0/* appearance: textfield; -moz-appearance: t'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X12b  杀死  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X13  杀死  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X07  等价·通过  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → 'className={"b-inp-no-spin"}'
+X08  等价·通过  src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → "import { ignoreStepKeys } from '@/lib/ignore-step-keys';"
+X14  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { -moz-appearance: textfield; appearance: textfield }'
+X14b  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+X14c  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { margin: 0; /* appearance 写在这里 */ appearance: textfiel'
+X14d  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.__x::after { content: "a;{/*b}c\\"d"; color: red; }\n.b-inp-no-spin { a'
+X14e  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '@media (max-width: 640px) { .__y { color: red } }\n.b-inp-no-spin { app'
+X14f  等价·通过  src/styles/pages/bids.css 末尾追加 '@media print {\n  .b-inp-no-spin { appearance: auto; }\n}'
+X15  等价·通过  src/app/register/page.tsx 末尾追加 'const __extraNum = (p: React.InputHTMLAttributes<HTMLInputElement>) =>'
+X17  杀死  src/styles/pages/bids.css 末尾追加 '.b-inp-no-spin { &:focus { outline: none; } appearance: auto; -moz-app'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X17b  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { &:focus { outline: none; } appearance: textfield; -mo'
+X18  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'import "@/styles/pages/bids.css";' → 'import { type Unused } from "@/styles/pages/bids.css";'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X19  杀死  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { ap/**/pearance: text/**/field; -moz-appearance: textf'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+S88  杀死  src/lib/__tests__/number-input-step.test.ts：'sampleEntries.length = 0;' → ''
+      ✖ 样本那条用例跑完不留下东西：登记表回到真实的，缓存里只剩真实源码（AssertionError）
+S89  杀死  src/lib/__tests__/number-input-step.test.ts：'known.clear();' → ''
+      ✖ 样本那条用例跑完不留下东西：登记表回到真实的，缓存里只剩真实源码（AssertionError）
+S90  杀死  src/lib/__tests__/number-input-step.test.ts：'const typeFromCallerInner = (inner: Inner) =>\n  !inner.after.some(' → 'const typeFromCallerInner = (inner: Inner) =>\n  Boolean(inner) || !inn'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S91  杀死  src/lib/__tests__/number-input-step.test.ts：': ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStrin' → ': "") === "type",'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S92  杀死  src/lib/__tests__/number-input-step.test.ts：'for (const s of all) inside[s.file] = blankHelperInners(s).filter(type' → 'for (const s of all) inside[s.file] = blankHelperInners(s).length;'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+D64  等价·通过  src/lib/__tests__/number-input-step.test.ts：'for (const s of all) inside[s.file] = blankHelperInners(s).filter(type' → 'for (const s of all) inside[s.file] = blankHelperInners(s).length;'；src/lib/__tests__/number-input-step.test.ts：'problemsOf("app/register/page.tsx", `${helper}\\nconst __n = (p: object' → '[],'
+S93  杀死  src/lib/__tests__/number-input-step.test.ts：'if (c === "/" && css[i + 1] === "*") {' → 'if (false && c === "/" && css[i + 1] === "*") {'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S94  杀死  src/lib/__tests__/number-input-step.test.ts：'if (c === "/" && css[i + 1] === "*") {' → 'if (c === "/" && css[i + 1] === "*" && !/[0-9A-Za-z]/.test(css[i - 1] '
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S95  杀死  src/lib/__tests__/number-input-step.test.ts：'else if (c === \'"\' || c === "\'") {' → 'else if (false && (c === \'"\' || c === "\'")) {'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S96  杀死  src/lib/__tests__/number-input-step.test.ts：'if (selectors[0].trimStart().startsWith("@")) {' → 'if (false && selectors[0].trimStart().startsWith("@")) {'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S97  杀死  src/lib/__tests__/number-input-step.test.ts：'else if (c === ";" && parens <= 0 && selectors[0].trimStart().startsWi' → 'else if (false && c === ";" && parens <= 0 && selectors[0].trimStart()'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S97b  杀死  src/lib/__tests__/number-input-step.test.ts：'else if (c === ";" && parens <= 0 && selectors[0].trimStart().startsWi' → 'else if (c === ";" && selectors[0].trimStart().startsWith("@")) select'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S98a  杀死  src/lib/__tests__/number-input-step.test.ts：'else if (c === "," && parens <= 0) selectors.push("");' → 'else if (c === ",") selectors.push("");'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S98b  杀死  src/lib/__tests__/number-input-step.test.ts：'else if (c === ";" && parens <= 0) declarations.push("");' → 'else if (c === ";") declarations.push("");'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S99  杀死  src/lib/__tests__/number-input-step.test.ts：'props.set(decl.slice(0, colon).trim().toLowerCase(), squash(decl.slice' → 'if (!props.has(decl.slice(0, colon).trim().toLowerCase())) props.set(d'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S100  杀死  src/lib/__tests__/number-input-step.test.ts：'decl.slice(0, colon).trim().toLowerCase()' → 'decl.slice(0, colon).trim()'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S101  杀死  src/lib/__tests__/number-input-step.test.ts：'.replace(/!\\s*important\\s*$/i, "")' → ''
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S102  杀死  src/lib/__tests__/number-input-step.test.ts：'ts.forEachChild(node, visit);\n  };\n  visit(sf);\n  return n;' → 'void node;\n  };\n  visit(sf);\n  return n;'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S103  杀死  src/lib/__tests__/number-input-step.test.ts：'|| st.importClause?.isTypeOnly) return [];' → '|| false) return [];'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S104  杀死  src/lib/__tests__/number-input-step.test.ts：'.filter((e) => !e.isTypeOnly)' → '.filter(() => true)'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S105  杀死  src/lib/__tests__/number-input-step.test.ts：'if (from.startsWith("@/")) return from.slice(2);' → 'if (false && from.startsWith("@/")) return from.slice(2);'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S106  杀死  src/lib/__tests__/number-input-step.test.ts：'if (from.startsWith("./") || from.startsWith("../")) return posix.norm' → 'if (false && from.startsWith("./")) return posix.normalize(posix.join('
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S107  杀死  src/lib/__tests__/number-input-step.test.ts：'} else if (c === "{") {\n      nested = 1;\n      declarations[declarati' → '} else if (false && c === "{") {\n      nested = 1;\n      declarations['
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S108  杀死  src/lib/__tests__/number-input-step.test.ts：'if (!skipping && !nested) {\n        if (inBody) declarations[declarati' → ''
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S109  杀死  src/lib/__tests__/number-input-step.test.ts：'if (st.importClause && !st.importClause.name && !(bindings && ts.isNam' → ''
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 
-变异体 292；指望挂的里面杀死 194、存活 0、红的原因不对 0；等价的里面通过 98、误报 0
-exit=0
+变异体 354；指望挂的里面杀死 241、存活 0、红的原因不对 0；等价的里面通过 113、误报 0
