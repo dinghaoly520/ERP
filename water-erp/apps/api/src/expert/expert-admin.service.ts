@@ -1254,10 +1254,20 @@ export class ExpertAdminService {
 
   async getProjectInvitations(projectId: string) {
     // 先清理超时未回复的 pending 邀请——与 RSVP verify 行为一致（TTL 过期自动弃权；F6 后不再递补）
-    const expiredPending = await this.prisma.bidExpert.findMany({
-      where: { projectId, invitationStatus: 'pending', rsvpExpiresAt: { lt: new Date() } },
+    // 2026-12-04 用户裁定：已婉拒/同意过的行不再被超时弃权——只扫「正选且从未人工作答」
+    //（换出转候补/候补行一律不扫；作答判定走轨迹，行字段已被 F3 清空不可靠）
+    const sweepCutoff = new Date();
+    let expiredPending = await this.prisma.bidExpert.findMany({
+      where: { projectId, expertRole: '正选', invitationStatus: 'pending', rsvpExpiresAt: { lt: sweepCutoff } },
       select: { id: true, expertRole: true, userId: true, expertName: true },
     });
+    if (expiredPending.length > 0) {
+      const answeredIds = new Set((await this.prisma.expertInvitationLog.findMany({
+        where: { projectId, action: { in: ['RESPONDED', 'STAFF_MARKED'] } },
+        select: { bidExpertId: true },
+      }).catch(() => [] as Array<{ bidExpertId: string }>)).map(l => l.bidExpertId));
+      expiredPending = expiredPending.filter(e => !answeredIds.has(e.id));
+    }
     if (expiredPending.length > 0) {
       await this.prisma.bidExpert.updateMany({
         where: { id: { in: expiredPending.map(e => e.id) } },
@@ -1678,11 +1688,20 @@ export class ExpertAdminService {
     const expertPortalUrl = resolveRsvpLinkOrigin('expert', headers, process.env.EXPERT_PORTAL_URL || process.env.PUBLIC_PORTAL_URL);
     const now = new Date();
     const bes = await this.prisma.bidExpert.findMany({
-      where: { projectId },
+      where: { projectId, expertRole: '正选' },
       select: { id: true, userId: true, rsvpToken: true, rsvpExpiresAt: true, invitationStatus: true, invitationActorType: true },
     });
+    // 2026-12-04 用户裁定（实录：郑文彬轨迹「代确认→换出→又超时弃权」）：已人工作答
+    // （自答/代回应）的行不再换发链接——换出转候补后 F3 清空作答字段，行字段判不出，
+    // 按轨迹判定；候补行整体不发链接（上方 role 过滤，换发还会把已弃权行复活回待回复）
+    const answeredLogs = await this.prisma.expertInvitationLog.findMany({
+      where: { projectId, action: { in: ['RESPONDED', 'STAFF_MARKED'] } },
+      select: { bidExpertId: true },
+    }).catch(() => [] as Array<{ bidExpertId: string }>);
+    const humanAnswered = new Set(answeredLogs.map(l => l.bidExpertId));
     const links: Record<string, string> = {};
     for (const be of bes) {
+      if (humanAnswered.has(be.id)) continue;
       // 人工回复（EXPERT 自答/STAFF 代答）→ 恒复用既有 token（其回执凭证不因刷新失效）；
       // SYSTEM=超时自动弃权——不算已回复，可强制换发重新邀（2026-10-27 实录：五专家全被 15 分钟扫成 declined，刷新必须能救回）
       const humanResponded = be.invitationActorType === 'EXPERT' || be.invitationActorType === 'STAFF';
