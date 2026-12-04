@@ -72,12 +72,14 @@ export function ExpertInfoField({ value, bidProjectId }: { value: string | null 
 
   const experts = parseExperts(hasValue ? String(value) : null);
 
-  // 实时名册行（开标确认同口径）：组长/正选在前（行创建序=原位）、候补在后；角色含补抽；
-  // 状态列=确认参加/待回复(待命)/无法到场(婉拒正选)/已婉拒(婉拒候补)
+  // 实时名册行（2026-12-04 用户口径：只显示最终的正选和候补——婉拒/无法到场者不列）：
+  // 正选在前（行创建序）、候补在后；角色含补抽；状态列=确认参加/待回复(待命)
   const liveSorted = liveExperts
-    ? [...liveExperts].sort((a, b) =>
-        (a.expertRole === '正选' ? 0 : 1) - (b.expertRole === '正选' ? 0 : 1)
-        || new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime())
+    ? liveExperts
+        .filter(e => e.invitationStatus !== 'declined')
+        .sort((a, b) =>
+          (a.expertRole === '正选' ? 0 : 1) - (b.expertRole === '正选' ? 0 : 1)
+          || new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime())
     : null;
 
   return (
