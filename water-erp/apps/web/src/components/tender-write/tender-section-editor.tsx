@@ -1136,12 +1136,14 @@ export function TenderSectionEditor({
                   </div>
                   {live ? (
                     // live（项目弹窗）：五类目评分标准编辑器直连 BidScoreItem；embedded 变体不渲染大卡头，
-                    // 上方字段卡片头即标题
+                    // 上方字段卡片头即标题。hideClauseLinks（2026-12-04 用户裁定）：编写域不显示
+                    // 「关联条款」——条款公告发布后经 AI 提取才存在，映射归评标前准备（项目管理评分面板）
                     <ScoreStandardEditor
                       variant="embedded"
                       project={live.project}
                       round={live.round}
                       aiContext={aiContextFor(live.documentType)}
+                      hideClauseLinks
                     />
                   ) : (
                     // local（全局台）：受控于草稿快照，增删改/AI 采纳经 onScoringItemsChange 回写草稿；
