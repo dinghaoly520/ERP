@@ -1,7 +1,8 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
-import { UsersRound, X, Loader2 } from 'lucide-react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { UsersRound, X, Loader2, BellRing } from 'lucide-react';
+import { Modal } from '@/components/workbench';
 import { ExpertExtractPage } from '@/app/(main)/expert/extract/page';
 import { getPmBidProject } from '@/lib/api/project-management';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
@@ -15,15 +16,26 @@ type Props = {
 export function ExpertExtractModal({ isOpen, onClose, project }: Props) {
   const [defaultPid, setDefaultPid] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
+  // 关闭守卫（2026-12-04 用户需求）：向导注册 pendingAlts/goNotify——候补已抽未通知时，
+  // 关窗（背景点击/Esc/关闭钮）先弹确认提醒，避免抽出的候补只留在会话里、名册看不到
+  const guardRef = useRef<{ pendingAlts: () => number; goNotify: () => void } | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [pendingAltCount, setPendingAltCount] = useState(0);
+  const attemptClose = () => {
+    const n = guardRef.current?.pendingAlts() ?? 0;
+    if (n > 0) { setPendingAltCount(n); setConfirmClose(true); return; }
+    onClose();
+  };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || confirmClose) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') attemptClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- attemptClose 读守卫 ref，随 isOpen/confirmClose 重挂即可
+  }, [isOpen, confirmClose, onClose]);
 
   // 直接通过项目管理项查对应的开评标项目 ID，不做任何匹配
   useEffect(() => {
@@ -42,7 +54,7 @@ export function ExpertExtractModal({ isOpen, onClose, project }: Props) {
       <div
         className="absolute inset-0"
         style={{ background: 'oklch(0.975 0.012 258 / 0.72)', backdropFilter: 'blur(5px)' }}
-        onClick={onClose}
+        onClick={attemptClose}
       />
       <div
         className="relative z-10 mx-5 my-5 flex flex-1 flex-col overflow-hidden rounded-[28px]"
@@ -75,7 +87,7 @@ export function ExpertExtractModal({ isOpen, onClose, project }: Props) {
               <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">专业匹配 / 随机抽取 / 综合择优，AI 分析项目需求并智能组建专家组</div>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="neu-btn-soft !p-2">
+          <button type="button" onClick={attemptClose} className="neu-btn-soft !p-2">
             <X size={16} />
           </button>
         </div>
@@ -100,11 +112,48 @@ export function ExpertExtractModal({ isOpen, onClose, project }: Props) {
                 hideHeader
                 defaultProjectTitle={project?.title}
                 defaultPid={defaultPid}
+                registerCloseGuard={g => { guardRef.current = g; }}
               />
             </Suspense>
           )}
         </div>
       </div>
+
+      {/* 关闭确认（2026-12-04）：候补已抽未通知——未通知的候补不入库，名册/替换都看不到 */}
+      <Modal
+        open={confirmClose}
+        onClose={() => setConfirmClose(false)}
+        size="sm"
+        icon={<BellRing size={14} strokeWidth={1.9} />}
+        title="候补专家尚未通知"
+        description={`已抽出 ${pendingAltCount} 名候补专家，但尚未发送通知`}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => { setConfirmClose(false); onClose(); }}
+              className="neu-btn-soft !h-9 !text-[13px]"
+            >
+              直接关闭
+            </button>
+            <button
+              type="button"
+              onClick={() => { setConfirmClose(false); guardRef.current?.goNotify(); }}
+              className="neu-btn-primary is-water !h-[38px] !px-5 !text-[13px]"
+            >
+              返回去通知
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="rounded-[12px] px-4 py-3 text-[12px] leading-5"
+            style={{ background: 'color-mix(in oklch, var(--warning) 9%, transparent)' }}>
+            未通知的候补只保存在本次会话中：<b>不会写入项目名册</b>，开标确认页与「替换」都看不到。
+            建议先到「候补专家抽取与通知」步骤点击「通知候补专家」。
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -182,11 +182,15 @@ export function ExpertExtractPage({
   defaultProjectTitle,
   defaultPid,
   autoExtractResult,
+  registerCloseGuard,
 }: {
   hideHeader?: boolean;
   defaultProjectTitle?: string;
   /** 由调用方（ExpertExtractModal）定位后直接传入的 bid project ID，不走页面内模糊匹配 */
   defaultPid?: string | null;
+  /** 关闭守卫注册（2026-12-04 用户需求）：ExpertExtractModal 关窗前询问——候补已抽未通知时提醒。
+   *  守卫随候补态重注册，持最新闭包；卸载时注销（null）。 */
+  registerCloseGuard?: (guard: { pendingAlts: () => number; goNotify: () => void } | null) => void;
   autoExtractResult?: {
     preview: ExtractionPreview;
     selected: ExtractionSelected[];
@@ -728,6 +732,16 @@ export function ExpertExtractPage({
     const allFinal = invitationData.experts.length > 0 && invitationData.experts.every(e => e.invitationStatus !== 'pending');
     setStep(allFinal ? 5 : anyNotified ? 4 : 3);
   }, [pid, invitationData, defaultPid]);
+
+  // 关闭守卫（2026-12-04 用户需求）：候补已抽出但未点「通知候补专家」时，宿主弹窗关闭前提醒
+  useEffect(() => {
+    if (!registerCloseGuard) return;
+    registerCloseGuard({
+      pendingAlts: () => (altSelected.length > 0 && !altNotified ? altSelected.length : 0),
+      goNotify: () => setStep(6),
+    });
+    return () => registerCloseGuard(null);
+  }, [registerCloseGuard, altSelected, altNotified]);
 
   // F1（2026-12-03 替换/递补对账）：库内真相对账——无论是否走了快照恢复，invitationData 到达后一律吸收。
   // 此前快照优先恢复 + originalConfirmedIds 快照过滤，导致开标确认页替换/递补转正的专家在步骤4/5
