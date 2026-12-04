@@ -3611,7 +3611,7 @@ export function ExpertExtractPage({
                   <Check size={22} strokeWidth={1.9} className="mx-auto mb-3 text-[var(--success)]" />
                   <p className="text-sm font-bold text-[var(--foreground)]">本批候补已全部处理</p>
                   <p className="mx-auto mt-1.5 max-w-[480px] text-xs leading-relaxed text-[var(--muted-foreground)]">已抽出的候补均已递补转正或婉拒，去向记录见步骤4「补选历史」与上方候补实时表；如需补充候补，可重新抽取。</p>
-                  <button onClick={() => { setAltPreview(null); setAltSelected([]); setAltNotified(false); setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }} disabled={altExtracting} className="neu-btn-soft mt-4 mx-auto"><RefreshCw size={13} className="inline mr-1" />重新抽取候补</button>
+                  <button onClick={() => { setAltPreview(null); setAltSelected([]); setAltNotified(false); setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }} disabled={altExtracting} className="neu-btn-soft mt-4 mx-auto"><RefreshCw size={13} className="inline mr-1" />{liveAltExperts.length > 0 ? '继续抽取' : '重新抽取候补'}</button>
                 </div>
               ) : (
               <>
