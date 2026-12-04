@@ -26,7 +26,7 @@
  * - 步长看不出是多少，或者展开属性排在步长的后面；
  * - 辅助函数内部的 <input> 不止一个展开属性、辅助函数被导出（别的文件里的调用这里查不到）、
  *   登记的包装件内部找不到那个把属性展开转给 <input> 的 <input>；
- * - 源文件语法不对、不经过 JSX 造的 input（createElement / jsx）。
+ * - 源文件语法不对、不经过 JSX 造的 input（createElement / jsx，直接从 react/jsx-runtime 引的 import 也算）。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -450,12 +450,16 @@ function numberInputs(sources: Source[]): Array<InputTag & { step: string }> {
 
 /** 不经过 JSX 造的 input：createElement("input", …)、jsx("input", …)、React.createElement(tag, …)——标签名是个变量的也算，
  *  不知道造出来的是什么。这份用例从 JSX 里取属性，这种写法看不到。
- *  `document.createElement(…)` 是 DOM 接口：标签是别的元素、或者是变量的不拦（造提示层这类界面元素的小工具），造 input 的拦 */
+ *  `document.createElement(…)` 是 DOM 接口：标签是别的元素、或者是变量的不拦（造提示层这类界面元素的小工具），造 input 的拦。
+ *  直接从 react/jsx-runtime 引东西的 import 也算：`import { jsx as h } from "react/jsx-runtime"` 改了名，按函数名就查不到 */
 function nonJsxInputs(all: Source[]): string[] {
   const out: string[] = [];
   for (const source of all) {
     const sf = tree(source);
     const visit = (node: ts.Node) => {
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && /jsx(-dev)?-runtime$/.test(node.moduleSpecifier.text)) {
+        out.push(`${source.file}:${line(sf, node)}`);
+      }
       if (ts.isCallExpression(node)) {
         const callee = node.expression;
         const bare = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
@@ -505,7 +509,7 @@ test("门户里每个数字输入框都写明步长（提交页、多轮报价�
   assert.deepEqual(
     nonJsxInputs(all),
     [],
-    '有不经过 JSX 造的 input（createElement("input", …)、jsx("input", …)，或者标签名是个变量）——这份用例从 JSX 里取属性，这种写法查不到步长：改回 JSX，或者给这份用例补上这种写法',
+    '有不经过 JSX 造的 input（createElement("input", …)、jsx("input", …)，或者标签名是个变量；直接从 react/jsx-runtime 引的 import 也算）——这份用例从 JSX 里取属性，这种写法查不到步长：改回 JSX，或者给这份用例补上这种写法',
   );
 });
 
@@ -757,8 +761,9 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
       sample("b.tsx", 'export const d = createElement("input", { type: "number" });'),
       sample("c.tsx", "export const e = React.createElement(tag, {});"),
       sample("d.tsx", 'export const f = document.createElement("input");'),
+      sample("e.tsx", 'import { jsx as h } from "react/jsx-runtime";\nexport const g = h("input", {});'),
     ]),
-    ["b.tsx:1", "c.tsx:1", "d.tsx:1"],
-    "不经过 JSX 造 input 的写法要报出来：标签名是 input 的（b.tsx 第 1 行）、标签名是个变量的（c.tsx 第 1 行）、document.createElement 造 input 的（d.tsx 第 1 行）；造别的元素的、document.createElement 带变量的不算（a.tsx）",
+    ["b.tsx:1", "c.tsx:1", "d.tsx:1", "e.tsx:1"],
+    "不经过 JSX 造 input 的写法要报出来：标签名是 input 的（b.tsx 第 1 行）、标签名是个变量的（c.tsx 第 1 行）、document.createElement 造 input 的（d.tsx 第 1 行）、直接从 react/jsx-runtime 引的 import（e.tsx 第 1 行——改了名，按函数名查不到，所以连 import 一起认）；造别的元素的、document.createElement 带变量的不算（a.tsx）",
   );
 });
