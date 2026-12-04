@@ -385,6 +385,22 @@ describe('SasacService 发布', () => {
     expect(prisma.sasacPublishedSnapshot.findFirst.mock.calls[3][0]).not.toHaveProperty('select');
   });
 
+  it('水利厅 latest / listVersions / versionHistory 的 counts 用水利厅三表键名（落列映射：基础信息→projectCount、过程信息→orgTreeCount、采购供应商→supplierCount）；国资委键名不变', async () => {
+    const meta = {
+      id: 's5', scopeKey: SASAC_ALL_SCOPE, version: 1, publishedAt: new Date('2026-12-01T07:13:20Z'),
+      publishedByName: '管理员', incompleteCount: 0, projectCount: 15, supplierCount: 40, orgTreeCount: 12,
+      trigger: 'MANUAL', triggerDetail: null,
+    };
+    prisma.sasacPublishedSnapshot.findFirst.mockResolvedValue(meta);
+    prisma.sasacPublishedSnapshot.findMany.mockResolvedValue([meta]);
+    const counts = { shuiliProjects: 15, shuiliProcess: 12, shuiliSuppliers: 40 };
+    expect(await service.latest(undefined, 'SHUILI')).toMatchObject({ version: 1, counts });
+    expect(await service.listVersions(undefined, 'SHUILI')).toEqual({ versions: [{ version: 1, publishedAt: '2026-12-01T15:13:20+08:00', counts }] });
+    expect(await service.versionHistory(10, 'SHUILI')).toEqual([expect.objectContaining({ version: 1, counts })]);
+    expect(prisma.sasacPublishedSnapshot.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { profile: 'SHUILI', scopeKey: SASAC_ALL_SCOPE } }));
+    expect(await service.latest()).toMatchObject({ version: 1, counts: { projects: 15, suppliers: 40, orgTree: 12 } });
+  });
+
   it('check：按指标汇总（不逐行、不截断）+ 受影响行数 + counts', async () => {
     const projects = Array.from({ length: 600 }, (_, i) => ({ ...completeProject, awardDate: '', ...(i < 5 ? { category: 'x'.repeat(65) } : {}) }));
     const supplier = { name: '某公司', creditCode: '915100000000000001', mainBusiness: '钻机', foundingDate: '', industry: '制造业', profile: '简介', registeredCapital: 500 };

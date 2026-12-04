@@ -137,6 +137,7 @@ export type FailedBidAnnouncementFieldKey =
   | "projectBriefDescription"
   | "bidOpeningTime"
   | "bidOpeningTimeType"
+  | "openingLocation"
   | "resultInfo"
   | "announcementStart"
   | "announcementEnd"
@@ -157,6 +158,7 @@ export type WinningBidAnnouncementFieldKey =
   | "maxPriceChinese"
   | "bidOpeningTime"
   | "bidOpeningTimeType"
+  | "openingLocation"
   | "bidder1Name"
   | "bidder1Price"
   | "bidder1Remark"
@@ -170,7 +172,6 @@ export type WinningBidAnnouncementFieldKey =
   // 所选止点直供公开端显示窗口（metadata.publicityPeriod 芯片由起止区间生成）
   | "announcementStart"
   | "announcementEnd"
-  | "objection"
   | SupervisionFieldKey;
 
 export type WinningBidAnnouncementDraft = Record<

@@ -16,6 +16,7 @@ import { BusinessTagField } from "@/components/registration/business-tag-field";
 import { UnitSearchSelect } from "@/components/registration/unit-search-select";
 import "@/styles/pages/register2.css";
 import { userFacingMessage } from '@water-erp/client';
+import { isPasswordAcceptable, PASSWORD_POLICY_MESSAGE } from "@water-erp/shared";
 
 /** 临时供应商注册：邀请码校验、协议确认与三查重项失焦预检（信用代码=状态感知引导，法人证/手机号=提示）。 */
 export default function RegisterTemporaryPage() {
@@ -193,8 +194,9 @@ export default function RegisterTemporaryPage() {
     // B1-4（2026-09-30）：对齐后端强口令策略（common/validators/password-strength.ts，
     // CTS-EBS01 4.8）——此前只校验 ≥6 位，弱口令提交必被后端 400 拒绝；并补确认密码框
     //（本门户找回密码走管理员审核制，口令录错代价极高）。
+    // 2026-12-04 口令策略升级：≥8 位且大写/小写/数字/特殊字符 ≥3 类（中及以上；shared 单源与后端同口径）。
     if (!form.password) e.password = "请输入密码";
-    else if (form.password.length < 8 || !/(?=.*[A-Za-z])(?=.*\d)/.test(form.password)) e.password = "密码须≥8位且同时包含字母和数字";
+    else if (!isPasswordAcceptable(form.password)) e.password = PASSWORD_POLICY_MESSAGE;
     if (!form.confirmPassword) e.confirmPassword = "请再次输入密码";
     else if (form.confirmPassword !== form.password) e.confirmPassword = "两次输入的密码不一致";
     if (!belongCompany) e.belongCompanyId = "请选择归属公司：须正确选择，否则将影响投标";
@@ -332,7 +334,8 @@ export default function RegisterTemporaryPage() {
               value={form.password}
               onChange={(password) => set("password", password)}
               error={errors.password}
-              placeholder="至少 8 位，须同时包含字母和数字"
+              placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"
+              showStrength
               required
             />
             <PasswordField

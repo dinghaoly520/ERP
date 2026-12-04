@@ -2562,13 +2562,14 @@ export type AnnouncementDraft = {
   [key: string]: string | undefined;
 };
 
-/** 公示期限区间正文（2026-11-06 起止选择）：「X年X月X日 至 X年X月X日（N天）」；起止任一缺失返回 '' */
+/** 公示期限区间正文（2026-11-06 起止选择）：「X年X月X日 至 X年X月X日（N日）」；起止任一缺失返回 ''。
+ *  天数单位用「日」（2026-12-04 用户裁定，格式 xx至xx（N日））——与流标/中标模板原「N日」口径一致 */
 function formatPublicityPeriodRange(answers: AnnouncementDraft): string {
   const start = answers.announcementStart?.trim();
   const end = answers.announcementEnd?.trim();
   if (!start || !end) return '';
   const days = Math.max(1, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 86400000));
-  return `${formatAnnouncementDateToChinese(start)} 至 ${formatAnnouncementDateToChinese(end)}（${days}天）`;
+  return `${formatAnnouncementDateToChinese(start)} 至 ${formatAnnouncementDateToChinese(end)}（${days}日）`;
 }
 
 function formatAnnouncementDateToChinese(dateString: string): string {
@@ -2756,6 +2757,9 @@ export function buildFailedBidAnnouncementPlan(
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目简要说明', ...buildReplacement('项目简要说明', answers.projectBriefDescription), isHierarchicalText: true },
     { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
+    // 开标地点（2026-12-04 用户裁定）：模板固定串已占位符化（{{开标地点}}），取表单值——
+    // 与采购公告同口径；未填导出「请填写开标地点」高亮
+    { targetText: '开标地点', ...buildReplacement('开标地点', answers.openingLocation) },
     { targetText: '流标原因', ...buildReplacement('流标原因', answers.resultInfo), isHierarchicalText: true },
     // 公示期限（2026-11-06 用户裁定）：模板原硬编码「1日」已占位符化；正文取起止选择器
     // 所选区间（与公开端显示窗口同源），未填兜底法定 3 日
@@ -2798,6 +2802,9 @@ export function buildWinningBidAnnouncementPlan(
           { targetText: '最高限价2', ...buildReplacement('最高限价（小写）', answers.maxPrice) },
         ]),
     { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
+    // 开标地点（2026-12-04 用户裁定）：模板固定串已占位符化（{{开标地点}}），取表单值——
+    // 与采购公告同口径；未填导出「请填写开标地点」高亮
+    { targetText: '开标地点', ...buildReplacement('开标地点', answers.openingLocation) },
     // 正文「{{项目名称}}的中标单位为{{投标单位1}}，中标金额为人民币{{中标金额1}}（￥{{中标金额2}}）（含税价）」：
     // 第一名报价大小写；金额文字模式（2026-12-02）整段替换（段落内含项目名称/投标单位占位符，
     // 整句以 answers 现值拼装，与逐占位符替换结果一致）

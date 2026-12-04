@@ -87,6 +87,9 @@ export type LiveEditorProps = {
   viewOnly?: boolean;
   /** AI 生成上下文（一体化 spec Task 7）：传入才显示「AI 生成标准」，采纳走 bid API */
   aiContext?: ScoringAiContext;
+  /** 隐藏「关联条款」入口（2026-12-04 用户裁定）：条款映射归评标前准备——条款数据公告发布后
+   *  经 AI 提取才存在，编写域挂载（tender-write 03 面板/完成向导）传 true；项目管理评分面板不传 */
+  hideClauseLinks?: boolean;
 };
 
 /** local 形态（全局台，一体化 spec §3.3）：受控于草稿快照 value/onChange，其余与 live 同一视图。 */
@@ -102,7 +105,7 @@ export type LocalEditorProps = {
 };
 
 /** live 入口（03 面板 / 项目弹窗）：props 签名与抽取前一致，内部拆为 hook + 视图。 */
-export function ScoreStandardEditor({ project, round, bidProject, onChanged, variant = 'standalone', extractSource, tenderCandidates, viewOnly, aiContext }: LiveEditorProps) {
+export function ScoreStandardEditor({ project, round, bidProject, onChanged, variant = 'standalone', extractSource, tenderCandidates, viewOnly, aiContext, hideClauseLinks }: LiveEditorProps) {
   const c = useLiveScoreStandard({ project, round, bidProject, viewOnly, onChanged, extractSource, tenderCandidates });
   // 表单态（新增行/编辑态）随项目/轮次/BP 身份或阶段变化收起——与数据层载入 effect 同依赖，
   // 保证重置与载入在同一提交的被动 effect 批内落地（晚一帧会先画出旧表单态再收起）
@@ -116,6 +119,7 @@ export function ScoreStandardEditor({ project, round, bidProject, onChanged, var
       extractSource={extractSource}
       tenderCandidates={tenderCandidates}
       aiContext={aiContext}
+      hideClauseLinks={hideClauseLinks}
     />
   );
 }
@@ -156,11 +160,13 @@ type ViewProps = {
   extractSource?: ExtractSource;
   tenderCandidates?: ProjectManagementAttachment[];
   aiContext?: ScoringAiContext;
+  /** 编写域挂载传 true——「关联条款」入口随之隐藏（见 LiveEditorProps 同名注释） */
+  hideClauseLinks?: boolean;
 };
 
 /** 视图主体（一体化 spec §4.3）：数据与动作全部由 controller 注入，不直连 bid API；
  *  live / local 两入口挂同一视图。 */
-export function ScoreStandardEditorView({ controller: c, formResetKey, variant = 'standalone', viewOnly, extractSource, tenderCandidates, aiContext }: ViewProps) {
+export function ScoreStandardEditorView({ controller: c, formResetKey, variant = 'standalone', viewOnly, extractSource, tenderCandidates, aiContext, hideClauseLinks }: ViewProps) {
   const {
     items, bpId, stage, validatedAt, loading, locked, tplDims, showSourcePicker, bulkGroups, sourceLabel, extractingAll,
     pickedSource, scoredTotal, sumOk, pointsIncompleteCount, gateWarnText, staleExportHint,
@@ -638,6 +644,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                                 <div className="rounded-[12px] border border-[oklch(0.6_0.04_258_/_0.16)] bg-[oklch(1_0_0_/_0.65)] p-3.5">
                                   <ScorePointsEditor
                                     projectId={bpId ?? undefined}
+                                    hideClauseLinks={hideClauseLinks}
                                     item={it}
                                     points={points}
                                     onChanged={c.reloadItems}

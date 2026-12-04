@@ -30,6 +30,7 @@ export function NeuSelect({
   className = "",
   title,
   autoFocus = false,
+  placeholder,
   "aria-label": ariaLabel,
 }: {
   value: string | number | null | undefined;
@@ -40,6 +41,8 @@ export function NeuSelect({
   className?: string;
   title?: string;
   autoFocus?: boolean;
+  /** 空值占位文案（透传 SearchSelect；缺省「选择或搜索…」）——短枚举传「请选择」 */
+  placeholder?: string;
   "aria-label"?: string;
 }) {
   const options = useMemo(() => collectOptions(children), [children]);
@@ -53,6 +56,7 @@ export function NeuSelect({
       title={title}
       ariaLabel={ariaLabel}
       autoFocus={autoFocus}
+      placeholder={placeholder}
     />
   );
 }

@@ -34,6 +34,10 @@ const objPillCls = (objective: boolean) =>
 interface Props {
   /** BidProject id（live 模式必传）；local 模式不传——AI 补充建议 / 关联招标条款两按钮随之隐藏 */
   projectId?: string;
+  /** 隐藏「关联条款」入口（2026-12-04 用户裁定：条款映射归评标前准备——条款数据公告发布后
+   *  经 AI 提取才存在，编写域（tender-write 03 面板/完成向导）显示空入口是本末倒置的误导；
+   *  项目管理评分面板（评标前准备阵地）不传，保留入口） */
+  hideClauseLinks?: boolean;
   item: BidScoreItem;
   points: BidScorePoint[];
   onChanged: () => void; // 增删改后通知父组件刷新（local 模式不调用：父级经 onChange 回写草稿即重渲染）
@@ -55,7 +59,7 @@ interface Props {
  * 全部收编——行=半透白凸面、按钮=neu-btn-xs、输入=workbench-input 紧凑变体、
  * 两弹窗=workbench Modal（token 蒙层+focus trap+Esc；z-[600] 盖过 z-[500] 评分面板）。
  */
-export function ScorePointsEditor({ projectId, item, points, onChanged, locked, extractSource, resolveSource, pointOps }: Props) {
+export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, resolveSource, pointOps }: Props) {
   const isPassFail = item.category === 'QUALIFICATION' || item.category === 'RESPONSIVE';
   const isPrice = item.category === 'PRICE'; // 价格分按公式计算,不提取得分点
   const [draft, setDraft] = useState({ name: '', fullScore: 0, evidenceHint: '', objective: true });
@@ -358,8 +362,9 @@ export function ScorePointsEditor({ projectId, item, points, onChanged, locked, 
                     <span className="min-w-0 flex-[1.8] truncate text-left text-xs text-[var(--muted-foreground)]">{p.evidenceHint}</span>
                   )}
                   {/* 关联招标条款（映射编辑不受发布锁限制；专家端条款核对就地打分/批注的依据）；
-                      条款挂在 BidProject 上，local 模式（无 projectId）不出现 */}
-                  {!!projectId && (
+                      条款挂在 BidProject 上，local 模式（无 projectId）不出现；编写域挂载传
+                      hideClauseLinks（2026-12-04 裁定：映射归评标前准备，条款公告发布后才有） */}
+                  {!!projectId && !hideClauseLinks && (
                   <button
                     onClick={() => openLinks(p)}
                     className="neu-btn-xs !h-6 shrink-0 gap-1 !px-1.5 !text-[11px]"

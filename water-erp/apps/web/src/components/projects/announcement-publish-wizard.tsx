@@ -327,7 +327,8 @@ const PORTAL_META_FIELDS: Record<string, PortalMetaField[]> = {
   WIN_BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '成交供应商' }, { key: 'amount', label: '成交金额' },
     { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评审专家' },
-    { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
+    { key: 'publicityPeriod', label: '公示期' },
+    // 「异议渠道」行已删（2026-12-04）：与三门户 WIN_BID_NOTICE 关键信息表对齐——该表无此行
   ],
   // 2026-11-06：流标公告公示期限起止选择落地，门户预览同步公示期芯片
   FAILED_BID_NOTICE: [
@@ -959,9 +960,8 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
         // 公示期限不再默认预填（2026-11-13 用户裁定「必须填写起止时间，不需要兜底」）：
         // 起止必填由发布校验拦截；表单侧「发布时」按钮 + 天数下拉快捷赋值（落点为具体时间点）。
         // 旧默认预填（今日+3 天）曾造成「公示期限制死了 3 天」的固化误解（同日修复）。
-        if (!fd.objection?.trim()) {
-          fd.objection = '供应商或其他利害关系人对中标结果有异议的，应在上述公示期限内以书面形式向采购人提出。';
-        }
+        // 异议受理表单字段已删（2026-12-04 用户裁定：模板无此节、三门户 WIN_BID_NOTICE
+        // 关键信息表亦无「异议渠道」行——异议渠道载体=发布时澄清说明的异议部分 objectionContact）。
       }
 
       // ★ 流标公告：公示期限同款不再默认预填（2026-11-13 与中标公告同裁定——必填+快捷件）
@@ -1508,8 +1508,8 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
           effectiveAnnouncementEnd,
           publishTiming === 'scheduled' && scheduledDate ? new Date(scheduledDate) : undefined,
         );
-        const draftObjection = (draft as Record<string, string>).objection?.trim();
-        if (draftObjection) meta.objection = draftObjection;
+        // metadata.objection 不再写入（2026-12-04）：三门户 WIN_BID_NOTICE 关键信息表
+        // 无「异议渠道」行，写了无展示面；异议渠道载体=澄清说明的异议部分（objectionContact）
       }
       // 发布前查重：同标题或同项目同类型已发布公告 → 提示确认（流标重发等场景可确认后继续）
       // 经办人确认替换的待发定时公告（2026-11-24 用户裁定）——确认后随建行请求提交

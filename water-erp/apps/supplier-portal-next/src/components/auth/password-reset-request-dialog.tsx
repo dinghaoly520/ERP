@@ -236,7 +236,7 @@ export function PasswordResetRequestDialog({ open, onClose, initialUsername = ""
               onChange={(event) => update("newPassword", event.target.value)}
               type="password"
               autoComplete="new-password"
-              placeholder="至少 8 位，含字母和数字"
+              placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"
             />
           </label>
           <label className="block text-sm font-medium">

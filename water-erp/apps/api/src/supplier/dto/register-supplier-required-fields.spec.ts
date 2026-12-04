@@ -37,3 +37,31 @@ describe('RegisterSupplierDto — 注册必填项（成立日期/企业简介）
     expect(errorsOf(body).length).toBeGreaterThan(0);
   });
 });
+
+describe('RegisterSupplierDto — 口令强度（2026-12-04：≥8 位且大写/小写/数字/特殊字符 ≥3 类，中及以上）', () => {
+  const errorsOf = (body: Record<string, unknown>) =>
+    validateSync(Object.assign(new RegisterSupplierDto(), body));
+
+  const base = {
+    name: '测试公司', creditCode: '91510000MA62K5XX0X', username: '91510000MA62K5XX0X',
+    displayName: '张三', password: 'Test1234',
+    registrationPhone: '13800138000', registrationCode: '123456',
+    enterpriseType: '有限责任公司', legalPerson: '张三', legalPersonIdCard: '510104199001011234',
+    registeredAddress: '成都市', businessScope: '水利工程',
+    establishedDate: '2016-05-01', companyProfile: '主营水利工程施工。',
+    contacts: [], qualifications: [], tags: ['物资供应', '工程服务'],
+  };
+
+  it.each<[string, boolean]>([
+    ['Test1234', true], // 大写+小写+数字恰 3 类（中）→ 过
+    ['Water@2026', true], // 4 类（强）→ 过
+    ['passw0rd123', false], // 旧「字母+数字」口径可过、新策略 2 类 → 拒
+    ['Test1234!', true], // 4 类（强）→ 过
+    ['Ab1!', false], // 4 类但长度不足 → 拒
+    [' password1', false], // 空格不计特殊字符，仅 2 类 → 拒
+    ['12345678', false], // 纯数字 → 拒
+  ])('password %p → %p', (password, shouldPass) => {
+    const errors = errorsOf({ ...base, password });
+    expect(errors.some((e) => e.property === 'password')).toBe(!shouldPass);
+  });
+});
