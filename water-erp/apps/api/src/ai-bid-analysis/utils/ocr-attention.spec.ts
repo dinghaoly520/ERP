@@ -6,6 +6,7 @@ import {
   buildOcrAttention,
   collectAttentionPages,
   mergeBidderOcrProvenance,
+  nextBidderOcrProvenance,
   readBidderOcrProvenance,
 } from './ocr-attention';
 import type { TenderPage } from '../types';
@@ -103,6 +104,85 @@ describe('mergeBidderOcrProvenance / readBidderOcrProvenance', () => {
     expect(readBidderOcrProvenance(null, 'r1')).toBeNull();
     expect(readBidderOcrProvenance({}, 'r1')).toBeNull();
     expect(readBidderOcrProvenance({ ocr: { bidders: 'bad' } }, 'r1')).toBeNull();
+  });
+});
+
+describe('nextBidderOcrProvenance：写入一家标记之后的 aiProvenance（没有要改的返回原对象）', () => {
+  const NO_MARKS = { technical: [], business: [] };
+  const MARKS = { technical: [{ page: 107, remediation: 'strips_red' }], business: [] };
+
+  it('本家有标记：写入本家条目，其余键与其他家不动', () => {
+    const existing = { model: 'm', ocr: { bidders: { r2: { technical: [], business: [{ page: 3, remediation: 'trim' }] } } } };
+    const next = nextBidderOcrProvenance(existing, 'r1', MARKS, new Set(['r1', 'r2']));
+    expect(next).toEqual({
+      model: 'm',
+      ocr: {
+        bidders: {
+          r2: { technical: [], business: [{ page: 3, remediation: 'trim' }] },
+          r1: { technical: [{ page: 107, remediation: 'strips_red' }], business: [] },
+        },
+      },
+    });
+    // 不改传入的对象
+    expect(Object.keys(existing.ocr.bidders)).toEqual(['r2']);
+  });
+
+  it('本家没有标记、库里也没有本家的条目：返回原对象（同一个引用）', () => {
+    const existing = { model: 'm' };
+    expect(nextBidderOcrProvenance(existing, 'r1', NO_MARKS, new Set(['r1']))).toBe(existing);
+    expect(nextBidderOcrProvenance(null, 'r1', NO_MARKS, new Set(['r1']))).toBeNull();
+    const withOther = { ocr: { bidders: { r2: { technical: [{ page: 9, remediation: 'trim' }], business: [] } } } };
+    expect(nextBidderOcrProvenance(withOther, 'r1', NO_MARKS, new Set(['r1', 'r2']))).toBe(withOther);
+  });
+
+  it('本家这一轮没有标记、上一轮留过：摘掉本家的旧条目', () => {
+    // 单家重试之后识别结果变了：上一轮的标记不能继续显示
+    const existing = { ocr: { bidders: { r1: { technical: [{ page: 5, remediation: 'trim' }], business: [] } } } };
+    const next = nextBidderOcrProvenance(existing, 'r1', NO_MARKS, new Set(['r1']));
+    expect(readBidderOcrProvenance(next, 'r1')).toBeNull();
+    expect(next).toEqual({ ocr: { bidders: {} } });
+  });
+
+  it('已经不在这一任务里的家（重新分析前的旧行）的条目顺手摘掉', () => {
+    const existing = {
+      model: 'm',
+      ocr: { bidders: { old1: { technical: [], business: [] }, r2: { technical: [], business: [] } } },
+    };
+    expect(nextBidderOcrProvenance(existing, 'r1', MARKS, new Set(['r1', 'r2']))).toEqual({
+      model: 'm',
+      ocr: {
+        bidders: {
+          r2: { technical: [], business: [] },
+          r1: { technical: [{ page: 107, remediation: 'strips_red' }], business: [] },
+        },
+      },
+    });
+    // 本家没有标记时也摘：只为了收拾旧条目动一次库
+    expect(nextBidderOcrProvenance(existing, 'r1', NO_MARKS, new Set(['r1', 'r2']))).toEqual({
+      model: 'm',
+      ocr: { bidders: { r2: { technical: [], business: [] } } },
+    });
+  });
+
+  it('查不出这一任务有哪些家时不摘旧条目（宁可不删）', () => {
+    const existing = { ocr: { bidders: { old1: { technical: [], business: [] } } } };
+    expect(nextBidderOcrProvenance(existing, 'r1', NO_MARKS, new Set())).toBe(existing);
+    expect(nextBidderOcrProvenance(existing, 'r1', MARKS, new Set())).toEqual({
+      ocr: {
+        bidders: {
+          old1: { technical: [], business: [] },
+          r1: { technical: [{ page: 107, remediation: 'strips_red' }], business: [] },
+        },
+      },
+    });
+  });
+
+  it('aiProvenance 里 ocr / bidders 不是对象时按没有旧条目处理', () => {
+    expect(nextBidderOcrProvenance({ ocr: 'bad' }, 'r1', NO_MARKS, new Set(['r1']))).toEqual({ ocr: 'bad' });
+    expect(readBidderOcrProvenance(nextBidderOcrProvenance({ ocr: { bidders: 'bad' } }, 'r1', MARKS, new Set(['r1'])), 'r1')).toEqual({
+      technical: [{ page: 107, remediation: 'strips_red' }],
+      business: [],
+    });
   });
 });
 

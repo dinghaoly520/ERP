@@ -28,7 +28,7 @@ import { failureReasonFor, reportFailureReasonFor } from '../utils/failure-reaso
 import { MAX_INPUT_TOKENS, estimateInputTokens } from '../utils/token-budget';
 import { neutralizeRecommendationText } from '../utils/neutralize';
 import { collectGateFailures, resolveQualification } from '../utils/qualification';
-import { collectAttentionPages, mergeBidderOcrProvenance } from '../utils/ocr-attention';
+import { collectAttentionPages, nextBidderOcrProvenance } from '../utils/ocr-attention';
 
 interface BidderJobData {
   bidderResultId: string;
@@ -570,19 +570,37 @@ export class BidderProcessor extends WorkerHost {
       technical: collectAttentionPages(techPages),
       business: collectAttentionPages(bizPages),
     };
+    // 写之前要读的两样：任务行上现有的 aiProvenance、这一任务现有的结果行（判定哪些条目已经没人认领）
+    const readState = async (db: Pick<Prisma.TransactionClient, 'aiBidAnalysisTask' | 'aiBidderResult'>) => {
+      const [row, live] = await Promise.all([
+        db.aiBidAnalysisTask.findUnique({ where: { id: taskId }, select: { aiProvenance: true } }),
+        db.aiBidderResult.findMany({ where: { taskId }, select: { id: true } }),
+      ]);
+      return {
+        // 任务行不在了：undefined（与 aiProvenance 为空区分开）
+        provenance: (row ? row.aiProvenance : undefined) as unknown,
+        liveIds: new Set(live.map((r) => r.id).filter((id): id is string => typeof id === 'string')),
+      };
+    };
     try {
+      if (marks.technical.length === 0 && marks.business.length === 0) {
+        // 多数标书都没有要对照原件的页：库里也没有要收拾的旧条目，就不去锁任务行
+        const state = await readState(this.prisma);
+        if (state.provenance === undefined) return;
+        if (nextBidderOcrProvenance(state.provenance, bidderResultId, marks, state.liveIds) === state.provenance) {
+          return;
+        }
+      }
       await this.prisma.$transaction(async (tx) => {
         // R-9：金仓 jsonb_set 缺中间键时静默返回原值，改用行锁 + 读改写（PG 与金仓一致）
         await tx.$queryRaw`SELECT id FROM "ai_bid_analysis_tasks" WHERE id = ${taskId} FOR UPDATE`;
-        const row = await tx.aiBidAnalysisTask.findUnique({
-          where: { id: taskId },
-          select: { aiProvenance: true },
-        });
-        if (!row) return;
-        const merged = mergeBidderOcrProvenance(row.aiProvenance, bidderResultId, marks);
+        const state = await readState(tx);
+        if (state.provenance === undefined) return;
+        const next = nextBidderOcrProvenance(state.provenance, bidderResultId, marks, state.liveIds);
+        if (next === state.provenance) return;
         await tx.aiBidAnalysisTask.update({
           where: { id: taskId },
-          data: { aiProvenance: merged as Prisma.InputJsonValue },
+          data: { aiProvenance: next as Prisma.InputJsonValue },
         });
       });
     } catch (e) {

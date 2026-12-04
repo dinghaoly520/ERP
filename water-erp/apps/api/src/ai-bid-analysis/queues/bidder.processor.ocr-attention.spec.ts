@@ -23,18 +23,24 @@ jest.mock('../utils/file-processor', () => ({
 }));
 
 describe('BidderProcessor — 写入投标人 OCR 来源标记（R-9 行锁事务）', () => {
-  function setup(opts?: { txFails?: boolean; initialProvenance?: unknown }) {
+  function setup(opts?: { txFails?: boolean; initialProvenance?: unknown; liveBidderIds?: string[] }) {
     const queryRaw = jest.fn().mockResolvedValue([{ id: 't1' }]);
     const taskFindUnique = jest.fn().mockResolvedValue({
       aiProvenance: opts?.initialProvenance ?? { model: 'deepseek-v4-flash' },
     });
     const taskUpdate = jest.fn().mockResolvedValue({});
+    // 这一任务现有的家（查 id 的那一次）；收尾那一次（不带 id）照旧回「都完成了」
+    const liveRows = (opts?.liveBidderIds ?? ['r1']).map((id) => ({ id }));
+    const bidderFindMany = jest.fn((args: any) =>
+      Promise.resolve(args?.select?.id ? liveRows : [{ status: 'COMPLETED' }]),
+    );
     const mockPrisma: any = {
       $transaction: jest.fn(async (fn: any) => {
         if (opts?.txFails) throw new Error('db lock timeout');
         return fn({
           $queryRaw: queryRaw,
           aiBidAnalysisTask: { findUnique: taskFindUnique, update: taskUpdate },
+          aiBidderResult: { findMany: bidderFindMany },
         });
       }),
       aiBidderResult: {
@@ -48,11 +54,11 @@ describe('BidderProcessor — 写入投标人 OCR 来源标记（R-9 行锁事�
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn().mockResolvedValue({}),
-        findMany: jest.fn().mockResolvedValue([{ status: 'COMPLETED' }]),
+        findMany: bidderFindMany,
       },
       aiConcordanceResult: { upsert: jest.fn().mockResolvedValue({}) },
       bidScoreItem: { findMany: jest.fn().mockResolvedValue([]) },
-      aiBidAnalysisTask: { update: jest.fn().mockResolvedValue({}) },
+      aiBidAnalysisTask: { findUnique: taskFindUnique, update: jest.fn().mockResolvedValue({}) },
     };
     const plaintextFetcher = {
       fetchBidderPlaintext: jest.fn().mockResolvedValue({ buffer: Buffer.from('pdf'), fileId: 'f1' }),
@@ -85,6 +91,8 @@ describe('BidderProcessor — 写入投标人 OCR 来源标记（R-9 行锁事�
       mockPrisma,
       queryRaw,
       taskUpdate,
+      taskFindUnique,
+      bidderFindMany,
       providers: [
         BidderProcessor,
         { provide: PrismaService, useValue: mockPrisma },
@@ -138,6 +146,109 @@ describe('BidderProcessor — 写入投标人 OCR 来源标记（R-9 行锁事�
                 technical: [{ page: 2, remediation: 'local_multipass' }],
                 business: [{ page: 1, remediation: 'strips_red' }],
               },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  const cleanPages = { text: 'tech text', pageCount: 1, pages: [{ page: 1, text: 'a', engine: 'deepseek' }] };
+
+  async function run(ctx: ReturnType<typeof setup>) {
+    const mod = await Test.createTestingModule({ providers: ctx.providers }).compile();
+    const processor = mod.get(BidderProcessor);
+    await processor.process({ data: { bidderResultId: 'r1', taskId: 't1' } } as Job<any>);
+  }
+
+  it('标书里没有要对照原件的页、库里也没有要收拾的旧条目：不开事务', async () => {
+    // 多数标书都没有难页：没有东西可写就不去锁任务行
+    (processFile as jest.Mock).mockResolvedValue(cleanPages);
+    const ctx = setup();
+    await run(ctx);
+    expect(ctx.mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.queryRaw).not.toHaveBeenCalled();
+    expect(ctx.taskUpdate).not.toHaveBeenCalled();
+    expect(ctx.taskFindUnique).toHaveBeenCalledTimes(1);
+    // 读一次这一任务现有的家
+    expect(ctx.bidderFindMany).toHaveBeenCalledWith({
+      where: { taskId: 't1' },
+      select: { id: true },
+    });
+  });
+
+  it('本家这一轮没有标记、上一轮留过：摘掉本家的旧条目', async () => {
+    // 单家重试之后识别结果变了：上一轮的标记不能继续显示
+    (processFile as jest.Mock).mockResolvedValue(cleanPages);
+    const ctx = setup({
+      initialProvenance: {
+        model: 'deepseek-v4-flash',
+        ocr: { bidders: { r1: { technical: [{ page: 5, remediation: 'trim' }], business: [] } } },
+      },
+    });
+    await run(ctx);
+    expect(ctx.queryRaw).toHaveBeenCalledTimes(1);
+    expect(ctx.taskUpdate).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: { aiProvenance: { model: 'deepseek-v4-flash', ocr: { bidders: {} } } },
+    });
+  });
+
+  it('写入本家标记时顺手摘掉已经不在这一任务里的家的旧条目', async () => {
+    // 「重新分析」会删掉结果行再建新的：旧行的条目留在 aiProvenance 里没人认领
+    (processFile as jest.Mock)
+      .mockResolvedValueOnce({
+        text: 'tech text',
+        pageCount: 2,
+        pages: [{ page: 1, text: 'a', engine: 'local', remediation: 'local_multipass', attention: true }],
+      })
+      .mockResolvedValueOnce(cleanPages);
+    const ctx = setup({
+      initialProvenance: {
+        ocr: {
+          bidders: {
+            'old-row': { technical: [], business: [] },
+            r2: { technical: [], business: [{ page: 3, remediation: 'trim' }] },
+          },
+        },
+      },
+      liveBidderIds: ['r1', 'r2'],
+    });
+    await run(ctx);
+    expect(ctx.taskUpdate).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: {
+        aiProvenance: {
+          ocr: {
+            bidders: {
+              r2: { technical: [], business: [{ page: 3, remediation: 'trim' }] },
+              r1: { technical: [{ page: 1, remediation: 'local_multipass' }], business: [] },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it('查不出这一任务有哪些家时不摘别人的条目', async () => {
+    (processFile as jest.Mock)
+      .mockResolvedValueOnce({
+        text: 'tech text',
+        pageCount: 1,
+        pages: [{ page: 1, text: 'a', engine: 'local', remediation: 'trim', attention: true }],
+      })
+      .mockResolvedValueOnce(cleanPages);
+    const other = { technical: [], business: [] };
+    const ctx = setup({ initialProvenance: { ocr: { bidders: { 'old-row': other } } }, liveBidderIds: [] });
+    await run(ctx);
+    expect(ctx.taskUpdate).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: {
+        aiProvenance: {
+          ocr: {
+            bidders: {
+              'old-row': other,
+              r1: { technical: [{ page: 1, remediation: 'trim' }], business: [] },
             },
           },
         },
