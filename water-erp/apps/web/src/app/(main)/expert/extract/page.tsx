@@ -3095,21 +3095,23 @@ export function ExpertExtractPage({
                 </div>
               )}
               {(() => {
-                const mainExperts = mainTableExperts;
-                const mainConfirmed = mainExperts.filter(e => e.invitationStatus === 'confirmed').length;
-                const allResponded = mainExperts.every(e => e.invitationStatus !== 'pending');
-                if (!allResponded || mainConfirmed >= totalSeats) return null;
+                // B2（2026-12-04 审查）：横幅与进度条按全域口径（正选全集，含替换/补抽域）——
+                // 域内各卡数字不加总会误读「已确认比可见的少」；引导同时给补选与补抽两条路
+                const fullMain = (invitationData?.experts ?? []).filter(e => e.expertRole === '正选');
+                const fullConfirmed = fullMain.filter(e => e.invitationStatus === 'confirmed').length;
+                const allResponded = fullMain.every(e => e.invitationStatus !== 'pending');
+                if (!allResponded || fullConfirmed >= totalSeats) return null;
                 return (
                 <div className="rounded-xl bg-[color-mix(in_oklch,var(--warning)_10%,transparent)] px-4 py-3 text-sm font-semibold text-[var(--warning)] shadow-[inset_0_1px_0_oklch(1_0_0/0.3)]">
                   <AlertTriangle size={16} className="inline mr-2" />
-                  当前专家组成员未满 {totalSeats} 人（已确认 {mainConfirmed} 人），请点击下方「补选」按钮进行补选
+                  当前专家组成员未满 {totalSeats} 人（已确认 {fullConfirmed} 人），可在下方「补选」，或到开标确认页对无法到场者「补抽」
                 </div>
                 );
               })()}
 
               {/* 总席位汇总：原始 + 各轮补选的总体进度（在册=非婉拒正选，F8 口径——待回复也占席） */}
               {(() => {
-                const allMain = (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && (e as any).source !== 'RE_EXTRACT' && !isAltTrackOrigin(e));
+                const allMain = (invitationData?.experts ?? []).filter(e => e.expertRole === '正选');
                 const totalConfirmed = allMain.filter(e => e.invitationStatus === 'confirmed').length;
                 const totalPending = allMain.filter(e => e.invitationStatus === 'pending').length;
                 const totalDeclined = allMain.filter(e => e.invitationStatus === 'declined').length;
@@ -3175,7 +3177,7 @@ export function ExpertExtractPage({
                           <td className="text-center text-xs text-[var(--muted-foreground)]">{e.title || '—'}</td>
                           <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td><td className="text-center text-xs text-[var(--muted-foreground)]">{deptByUser.get(e.userId) || '—'}</td>
                           <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
-                          <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法参加</StatusBadge>)}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '婉拒'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
+                          <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '婉拒'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
                           <td className="text-center">{/* 回执号口径（2026-10-21 正式化）：回执号=专家自答凭证——
     代回应/代变更行不展示号，改显标注 + 代回应理由明示（title 悬停看全文） */}
               <div className="flex flex-col items-center gap-0.5">
@@ -3212,17 +3214,19 @@ export function ExpertExtractPage({
                 </div>
               </div>
 
-              {/* 补抽专家（2026-12-04 用户口径）：开标确认页补抽的确认参加与无法到场的专家——
-                  置于正选表下方、补选历史上方；操作与正选表同款（代确认/代婉拒/代为变更/恢复） */}
+              {/* 替换/补抽专家（2026-12-04 审查 A1）：开标确认域产物——补抽（source=RE_EXTRACT）
+                  与候补轨转入者（换入/递补转正，轨迹 SWAP_IN/PROMOTED 且无 SWAP_OUT）统一在此，
+                  置于正选表下方、补选历史上方；操作与正选表同款（代确认/代婉拒/代为变更/恢复）——
+                  修复「换入转正且确认的专家此前在向导与开标确认两处都无代为变更入口」的缺口 */}
               {(() => {
-                const reRows = (invitationData?.experts ?? []).filter(e => (e as any).source === 'RE_EXTRACT');
+                const reRows = (invitationData?.experts ?? []).filter(e => (e as any).source === 'RE_EXTRACT' || isAltTrackOrigin(e));
                 if (reRows.length === 0) return null;
                 return (
                 <div className="neu-table-card">
                   <div className="flex items-center gap-3 py-2 pr-2 mb-3 border-b border-[color-mix(in_oklch,var(--accent)_20%,transparent)]">
                     <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--accent)_15%,transparent)] text-[11px] font-extrabold text-[var(--accent)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">{reRows.length}</div>
-                    <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">补抽专家</span>
-                    <span className="text-[10px] text-[var(--muted-foreground)]">开标确认页按席位补抽，确认参加与无法到场均在列</span>
+                    <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">替换/补抽专家</span>
+                    <span className="text-[10px] text-[var(--muted-foreground)]">开标确认页替换换入与按席位补抽的专家，确认参加与无法到场均在列</span>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="neu-table w-full table-fixed">
@@ -3236,7 +3240,7 @@ export function ExpertExtractPage({
                             <td className="text-center text-xs text-[var(--muted-foreground)]">{e.title || '—'}</td>
                             <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td><td className="text-center text-xs text-[var(--muted-foreground)]">{deptByUser.get(e.userId) || '—'}</td>
                             <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
-                            <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法参加</StatusBadge>)}</div></td>
+                            <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)}</div></td>
                             <td className="text-center">
                               <div className="flex flex-col items-center gap-0.5">
                                 <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '工作人员代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
@@ -3354,7 +3358,7 @@ export function ExpertExtractPage({
                                   <td className="text-center text-xs text-[var(--muted-foreground)]">{e.title || '—'}</td>
                                   <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td><td className="text-center text-xs text-[var(--muted-foreground)]">{deptByUser.get(e.userId) || '—'}</td>
                                   <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
-                                  <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.expertRole !== '正选' ? <StatusBadge tone="red">无法参加</StatusBadge> : e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法参加</StatusBadge>)}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '婉拒'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
+                                  <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.expertRole !== '正选' ? <StatusBadge tone="red">无法到场</StatusBadge> : e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '婉拒'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
                                   <td className="text-center">{/* 回执号口径（2026-10-21）：代回应行显标注+理由+全量轨迹入口，自答显回执号 */}
               <div className="flex flex-col items-center gap-0.5">
                 <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '工作人员代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
@@ -3506,7 +3510,7 @@ export function ExpertExtractPage({
                           <td className="text-center text-xs text-[var(--muted-foreground)]">{e.title || '—'}</td>
                           <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td><td className="text-center text-xs text-[var(--muted-foreground)]">{deptByUser.get(e.userId) || '—'}</td>
                           <td className="text-center">{(e as any).source === 'RE_EXTRACT' ? <StatusBadge tone="purple">补抽</StatusBadge> : isOriginal ? <StatusBadge tone="green">正选</StatusBadge> : isSwapIn ? <StatusBadge tone="purple">递补转正</StatusBadge> : roundNo ? <StatusBadge tone="blue">第{roundNo}次补选</StatusBadge> : <StatusBadge tone="green">正选</StatusBadge>}</td>
-                          <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge> : e.invitationStatus === 'declined' ? (e.invitationActorType === 'SYSTEM' ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法参加</StatusBadge>) : <StatusBadge tone="blue">待回复</StatusBadge>}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '婉拒'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
+                          <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge> : e.invitationStatus === 'declined' ? (e.invitationActorType === 'SYSTEM' ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>) : <StatusBadge tone="blue">待回复</StatusBadge>}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '婉拒'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
                           <td className="text-center">{/* 回执号口径（2026-10-21 正式化）：代回应行显标注+理由+全量轨迹入口，自答显回执号 */}
               <div className="flex flex-col items-center gap-0.5">
                 <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '工作人员代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>

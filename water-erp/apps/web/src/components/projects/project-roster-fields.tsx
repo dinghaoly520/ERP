@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Crown, Building2 } from 'lucide-react';
 import { StatusBadge } from '@/components/workbench';
 import { getProjectInvitations } from '@/lib/api/expert';
+import { fetchPmBidProjectRefs } from '@/lib/api/project-management';
 
 /**
  * 项目名册展示件（2026-11-16 自 project-detail-panel 抽出共用）：评审专家名单表 +
@@ -28,20 +29,34 @@ type LiveExpertRow = {
   title?: string | null; employer?: string | null;
 };
 
-export function ExpertInfoField({ value, bidProjectId }: { value: string | null | undefined; bidProjectId?: string | null }) {
+export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: string | null | undefined; bidProjectId?: string | null; /** 无显式投标项目 id 时按项目管理 id 只读解析（最高轮）——台账展开区用 */ pmItemId?: string | null }) {
   // 2026-11-12 用户裁定：项目基本信息·评审专家名单不允许编辑——纯展示名单表（名单维护走
   // 专家抽取/替换/补抽流程）。2026-12-04 起 bidProjectId 存在时改实时名册（邀请接口同源，
   // 与开标确认「专家确认情况」同口径：全名册原位、婉拒=无法到场/已婉拒、补抽/组长徽章）——
   // 此前渲染 expertInfo 文本快照，仅替换时重建，代回应/补抽/婉拒全部滞后。
   const [liveExperts, setLiveExperts] = useState<LiveExpertRow[] | null>(null);
+  const [liveSeats, setLiveSeats] = useState<number | null>(null);
   useEffect(() => {
-    if (!bidProjectId) { setLiveExperts(null); return; }
     let alive = true;
-    getProjectInvitations(bidProjectId)
-      .then(d => { if (alive) setLiveExperts(d.experts ?? []); })
-      .catch(() => { if (alive) setLiveExperts(null); });
+    // 数据源解析（A2 2026-12-04）：优先显式 bidProjectId；否则凭 pmItemId 只读解析各轮引用
+    // （fetchPmBidProjectRefs 只查不建），取最高轮（=当前轮）——台账展开区与详情面板同源实时。
+    const resolve = async (): Promise<string | null> => {
+      if (bidProjectId) return bidProjectId;
+      if (!pmItemId) return null;
+      try {
+        const refs = await fetchPmBidProjectRefs(pmItemId);
+        if (!alive || refs.length === 0) return null;
+        return refs.reduce((a, b) => (b.round > a.round ? b : a)).id;
+      } catch { return null; }
+    };
+    void resolve().then(bpId => {
+      if (!alive || !bpId) { setLiveExperts(null); return; }
+      getProjectInvitations(bpId)
+        .then(d => { if (alive) { setLiveExperts(d.experts ?? []); setLiveSeats(d.committeeSeats ?? null); } })
+        .catch(() => { if (alive) setLiveExperts(null); });
+    });
     return () => { alive = false; };
-  }, [bidProjectId]);
+  }, [bidProjectId, pmItemId]);
   const hasValue = value !== null && value !== undefined && value !== '';
 
   // Parse experts from a pipe-delimited string: "姓名|公司|专业|职称|角色" per line（第二列
@@ -86,6 +101,11 @@ export function ExpertInfoField({ value, bidProjectId }: { value: string | null 
     <div>
       <div className="flex items-center gap-3 mb-1.5">
         <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">评审专家名单</span>
+        {liveSorted && (
+          <span className="ml-auto text-[10px] font-semibold text-[color:var(--muted-foreground)]">
+            在册 {liveSorted.filter(e => e.expertRole === '正选').length}{liveSeats != null ? ` / 席位 ${liveSeats}` : ''}
+          </span>
+        )}
       </div>
       {liveSorted ? (
         <div className="overflow-x-auto rounded-[10px]" style={{ background: 'oklch(1 0 0 / 0.3)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
