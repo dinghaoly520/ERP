@@ -4793,6 +4793,8 @@ export class SupplierService {
         const password = `supplier@2026`;
         const displayName = name.slice(0, 20);
         // 登录账号 = 统一社会信用代码（机构代码）
+        // 成立日期/企业简介（2026-12-04 注册必填裁定）：导入模板无此两列也不强制——直调服务不走
+        // 校验管道、DB 两列可空，列在表里则顺带入库；供应商注册端点的必填契约由 DTO 校验管道承担
         await this.register({
           name,
           creditCode,
@@ -4801,6 +4803,8 @@ export class SupplierService {
           legalPersonIdCard: (row[headers.indexOf('法定代表人身份证号')] || '').trim() || '',
           registeredAddress: (row[headers.indexOf('注册地址')] || '').trim() || '未知',
           businessScope: (row[headers.indexOf('经营范围')] || '').trim() || '未知',
+          establishedDate: (row[headers.indexOf('成立日期')] || '').trim() || undefined,
+          companyProfile: (row[headers.indexOf('企业简介')] || '').trim() || undefined,
           displayName,
           organizationCode: creditCode, // 机构代码 = 统一社会信用代码
           companyId: '', // 内部批量导入不选归属（DTO 必选仅约束注册端点；直调服务无校验，空串=未归属）
@@ -4811,7 +4815,7 @@ export class SupplierService {
           // 内部导入（管理端批量建档）跳过短信验证——直接调用内部建档绕过 verifyRegistrationCode
           registrationPhone: '',
           registrationCode: '__INTERNAL_IMPORT__',
-        });
+        } as RegisterSupplierDto);
         created++;
       } catch (e: any) {
         skipped++;

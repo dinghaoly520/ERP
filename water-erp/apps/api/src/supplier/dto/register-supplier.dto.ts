@@ -52,14 +52,14 @@ export class RegisterSupplierDto {
   @IsString() @IsOptional() @MaxLength(100)
   industry?: string;
 
-  /** 企业注册成立日期（营业执照登记日期，ISO 日期字符串） */
-  @EmptyAsUndefined()
-  @IsDateString() @IsOptional()
-  establishedDate?: string;
+  /** 企业注册成立日期（营业执照登记日期，ISO 日期字符串）。必填（2026-12-04 用户裁定）——
+   *  前端向导步骤 1 原已必填，此处把 API 契约对齐；Excel 批量导入直调 service 不走校验管道，不受影响 */
+  @IsDateString()
+  establishedDate: string;
 
-  /** 企业简介（≤1000 字） */
-  @IsString() @IsOptional() @MaxLength(1000)
-  companyProfile?: string;
+  /** 企业简介（≤1000 字）。必填（2026-12-04 用户裁定），空串/空白串拒绝 */
+  @IsString() @IsNotEmpty({ message: '企业简介不能为空' }) @Matches(/\S/, { message: '企业简介不能为空' }) @MaxLength(1000)
+  companyProfile: string;
 
   @EmptyAsUndefined()
   @IsString() @IsOptional() @Matches(/^1[3-9]\d{9}$/, { message: '法人联系电话须为 11 位手机号' })
