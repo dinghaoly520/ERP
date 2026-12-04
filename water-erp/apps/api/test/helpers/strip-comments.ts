@@ -32,7 +32,6 @@ export function stripComments(
     if (node.kind === ts.SyntaxKind.JSDoc) return;
     const children = node.getChildren(sf);
     if (children.length === 0) {
-      if (node.kind === ts.SyntaxKind.SyntaxList) return;
       const start = node.getStart(sf, false);
       if (start > node.pos) {
         scanner.setText(src, node.pos, start - node.pos);

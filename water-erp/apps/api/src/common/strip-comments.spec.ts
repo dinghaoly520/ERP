@@ -138,6 +138,11 @@ describe('stripComments（接口测试共用的 TypeScript 去注释）', () => 
     const unclosed = 'const a = 1;\n/* unclosed\nstill comment';
     expect(stripComments(unclosed)).toBe('const a = 1;\n\n');
     expect(stripComments(unclosed, { keepLines: false })).toBe('const a = 1;\n');
+
+    // JSDoc @type 里带 // 注释：若未跳过 JSDoc 子树，内部叶子节点会抢在整段文档注释前记下重叠加乱序区间
+    const jsdocNested = '/** @type {\n // inner\n number} */\nconst x = 1;';
+    expect(stripComments(jsdocNested)).toBe('\n\n\nconst x = 1;');
+    expect(stripComments(jsdocNested, { keepLines: false })).toBe('\nconst x = 1;');
   });
 });
 
