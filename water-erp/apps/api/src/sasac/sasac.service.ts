@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -654,7 +654,17 @@ export class SasacService {
   /** 对外接口文档原文（「对接信息」步骤的阅读 / 下载按钮共用；admin 才能到这） */
   interfaceDoc(): { filename: string; markdown: string } {
     const filename = '国资监管数据提取接口说明-V1.0.md';
-    const file = process.env.SASAC_INTERFACE_DOC_PATH?.trim() || resolve(process.cwd(), '..', '..', 'docs', filename);
+    // env 覆盖为权威路径：设了但读不到直接 404（显式配错要暴露，不静默回落）。
+    // 未设时按候选找：dev（cwd=apps/api）→ 仓库根 docs/；生产容器（compose
+    // working_dir=/app/apps/api）→ /app/docs/（backend/Dockerfile.api 打入）；
+    // 镜像被直接 docker run（cwd=/app）时相对解析会落到 /docs 落空，末位 /app/docs 兜底。
+    const file =
+      process.env.SASAC_INTERFACE_DOC_PATH?.trim() ||
+      [resolve(process.cwd(), '..', '..', 'docs', filename), resolve('/app', 'docs', filename)].find((p) => existsSync(p));
+    if (!file) {
+      this.logger.warn('接口文档读取失败：候选路径均未命中（cwd 上溯 docs/ 与 /app/docs/）');
+      throw new NotFoundException('接口文档文件不存在');
+    }
     try {
       return { filename, markdown: readFileSync(file, 'utf8') };
     } catch (e) {

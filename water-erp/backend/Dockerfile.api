@@ -83,6 +83,12 @@ RUN sed -i '/scca-transport/d; /scca-ukey/d' packages/ukey/src/index.ts \
  && npm run build \
  && rm -rf node_modules/.cache
 
+# ---- 国资监管接口文档（sasac.service interfaceDoc 运行期读取，2026-12-04 生产实录）----
+# 生产容器 compose working_dir=/app/apps/api，代码按 ../../docs 解析到 /app/docs/——
+# 不打进镜像则「对接信息 → 阅读接口文档/下载」恒 404「接口文档文件不存在」。
+# 放构建层之后：文档单独变更只重建本薄层，不触发重装依赖/重构建。
+COPY docs/国资监管数据提取接口说明-V1.0.md /app/docs/
+
 # ---- 构建指纹（2026-11-10 出包校验兜底）----
 # backend.sh 构建时注入当前 git 指纹（git describe --always --dirty），导出前
 # 比对镜像内 /app/BUILD_SHA，不符即拒绝出包——防「缓存/上下文/分支异常打出旧代码」
