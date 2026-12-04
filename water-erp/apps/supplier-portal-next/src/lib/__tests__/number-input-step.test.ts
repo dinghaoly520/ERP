@@ -262,7 +262,19 @@ function exportedNames(sf: ts.SourceFile): Set<string> {
   return names;
 }
 
-/** 源码里每个 <input …>，连同登记的包装件 <SpInput …>：所在文件、标签名、行、属性、展开属性的位置。
+/** 改名导入的包装件：`import { SpInput as X } from …` 以后写的是 <X …>。本文件里改名导入的登记过的标签名：写出来的名字 → 原名 */
+function wrapperAliases(source: Source): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const st of tree(source).statements) {
+    if (!ts.isImportDeclaration(st) || !st.importClause?.namedBindings || !ts.isNamedImports(st.importClause.namedBindings)) continue;
+    for (const e of st.importClause.namedBindings.elements) {
+      if (e.propertyName && WRAPPER_TAGS.includes(e.propertyName.text)) out.set(e.name.text, e.propertyName.text);
+    }
+  }
+  return out;
+}
+
+/** 源码里每个 <input …>，连同登记的包装件 <SpInput …>（改名导入的也算）：所在文件、标签名、行、属性、展开属性的位置。
  *  `{...{ type: "number" }}` 这种展开的是一个对象字面量的，里面的属性看得见，直接算属性。
  *  包装件的属性是内部那个 <input> 写明的加上调用处写的（见 merged）——只看调用处的话，内部写死了 type="number"、调用处没写 type 的，就当成文本框放过了 */
 function fromJsx(source: Source): InputTag[] {
@@ -270,7 +282,8 @@ function fromJsx(source: Source): InputTag[] {
   const out: InputTag[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      const tag = node.tagName.getText(sf);
+      const written = node.tagName.getText(sf);
+      const tag = wrapperAliases(source).get(written) ?? written;
       if (tag === "input" || WRAPPER_TAGS.includes(tag)) {
         const props: ts.Node[] = [];
         for (const p of node.attributes.properties) {
@@ -634,11 +647,11 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
   ].join("\n");
   // 故意把调用处放在包装件文件前面传进去——numberInputs 里的顺序随磁盘目录走，不能靠包装件文件先被读到
   assert.deepEqual(
-    numberInputs([sample("app/other/page.tsx", '<SpInput type="number" />;'), sample("components/ui.tsx", wrapper)]).map(
+    numberInputs([sample("app/other/page.tsx", 'import { SpInput as X } from "@/components/ui";\n<X type="number" />;'), sample("components/ui.tsx", wrapper)]).map(
       (t) => `${t.file}:${t.line}:${t.step}`,
     ),
-    ["app/other/page.tsx:1:", "components/ui.tsx:4:", "components/ui.tsx:5:0.5"],
-    "登记的包装件按输入框查：调用处和内部那个 <input> 不在一个文件里也算——内部写明了什么，去登记的文件里找（app/other/page.tsx 第 1 行没写步长，报出来的是调用处那一行）；包装件内部那一个不在这里判（第 2 行）；包装件上的密码框不算（第 6 行）；展开属性排在 type 前面的照常判（第 7 行）；原生 <input> 先写了 type、后面又跟展开属性的，那个 type 说了不算，和第 2 行一样按「type 由调用方给」处理——登记过的文件放行（第 8 行）",
+    ["app/other/page.tsx:2:", "components/ui.tsx:4:", "components/ui.tsx:5:0.5"],
+    "登记的包装件按输入框查：调用处和内部那个 <input> 不在一个文件里也算——内部写明了什么，去登记的文件里找（app/other/page.tsx 第 2 行没写步长，报出来的是调用处那一行）；改名导入的也认（那个文件里写的是 <X …>）；包装件内部那一个不在这里判（第 2 行）；包装件上的密码框不算（第 6 行）；展开属性排在 type 前面的照常判（第 7 行）；原生 <input> 先写了 type、后面又跟展开属性的，那个 type 说了不算，和第 2 行一样按「type 由调用方给」处理——登记过的文件放行（第 8 行）",
   );
   const typedWrapper = [
     "export function SpInput({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {",
@@ -653,16 +666,15 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     ["4:", "5:0.25"],
     "包装件内部写死的属性也并进来算：内部写死了 type=\"number\"，调用处没写 type 的也是数字输入框（第 4 行没写步长、第 5 行写了）；调用处写了 type 的盖掉内部的（第 6 行是文本框，不算）；内部那一个自己不在这里判（第 2 行）",
   );
-  const inlineWrapper = [
-    "export function SpInput({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {",
-    '  return <input {...{ type: "number" }} {...rest} />;',
-    "}",
-    "<SpInput />;",
-  ].join("\n");
+  const plainInner = 'export function SpInput({ ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {\n  return <input {...rest} />;\n}';
+  const inlineInner = 'export function SpInput({ ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {\n  return <input {...{ type: "number" }} {...rest} />;\n}';
   assert.deepEqual(
-    numberInputs([sample("components/ui.tsx", inlineWrapper)]).map((t) => `${t.line}:${t.step}`),
-    ["4:"],
-    "内部展开的是一个对象字面量的，里面的属性也看得见（第 2 行的 type）",
+    [
+      numberInputs([sample("app/other/page.tsx", "<SpInput />;"), sample("components/ui.tsx", plainInner)]),
+      numberInputs([sample("app/other/page.tsx", "<SpInput />;"), sample("components/ui.tsx", inlineInner)]),
+    ].map((found) => found.map((t) => `${t.line}:${t.step}`)),
+    [[], ["1:"]],
+    "内部展开的是一个对象字面量的，里面的属性也看得见（type 在第 2 行的对象字面量里，调用处就是数字输入框）；调用处那个文件两次都一样、换的是包装件内部——第二次不能读第一次的缓存",
   );
   const helper = [
     'const inp = (v, set, ph, extra = {}, hint = "") => (',
@@ -728,6 +740,8 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     ["app/register/page.tsx", "const two = (v: string, a: object, extra: object) => (\n  <input value={v} {...a} {...extra} />\n);", /app\/register\/page\.tsx:2：<input> 不止一个展开属性（\{\.\.\.a\}、\{\.\.\.extra\}）.*只展开一个参数/],
     ["app/register/page.tsx", `export ${helper}`, /app\/register\/page\.tsx:2：inp 被导出了.*别的文件里对它的调用这里查不到/],
     ["app/register/page.tsx", `${helper}\nexport { inp as field };`, /app\/register\/page\.tsx:2：inp 被导出了/],
+    ["app/register/page.tsx", `${helper}\nexport default inp;`, /app\/register\/page\.tsx:2：inp 被导出了/],
+    ["app/register/page.tsx", 'export function inp(v: string, extra: React.InputHTMLAttributes<HTMLInputElement>) {\n  return <input value={v} {...extra} />;\n}\nconst a = inp(basic.name, { maxLength: 18 });', /app\/register\/page\.tsx:2：inp 被导出了/],
     ["components/ui.tsx", '<SpInput type="number" />;', /登记的包装件 SpInput（components\/ui\.tsx；.*）内部找不到/],
     ["components/ui.tsx", 'export function SpInput({ ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {\n  return <input {...base} {...rest} />;\n}\n<SpInput />;', /components\/ui\.tsx:2：SpInput 内部的 <input> 不止一个展开属性（\{\.\.\.base\}、\{\.\.\.rest\}）/],
     ["components/ui.tsx", `${typedWrapper}\n<SpInput {...p} />;`, /components\/ui\.tsx:7：<SpInput> 的属性是展开传进来.*把 type 写出来/],
