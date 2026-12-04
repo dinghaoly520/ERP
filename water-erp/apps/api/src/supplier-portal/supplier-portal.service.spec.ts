@@ -1952,10 +1952,12 @@ describe('SupplierPortalService', () => {
       expect(prisma.supplierBidSubmission.update).not.toHaveBeenCalled();
       expect(prisma.bidSupplier.create).not.toHaveBeenCalled();
       expect(prisma.bidSupplier.update).not.toHaveBeenCalled();
+      expect(prisma.fileAsset.update).not.toHaveBeenCalled();
       expect(prisma.adminEncryptionCert.findFirst).not.toHaveBeenCalled();
       expect(prisma.supplierCert.findFirst).not.toHaveBeenCalled();
       expect(bidBackup.stageBackup).not.toHaveBeenCalled();
       expect(bidBackup.persistBackup).not.toHaveBeenCalled();
+      expect(minioClient.getObject).not.toHaveBeenCalled();
       expect(minioClient.putObject).not.toHaveBeenCalled();
     }
 
@@ -2069,6 +2071,38 @@ describe('SupplierPortalService', () => {
       }
     });
 
+    it('已有 draft 或 withdrawn 行时传入合法 dual-v2 信封 → 同样 400 LEGACY_TRACK_CLOSED 零副作用', async () => {
+      const { envelope, signature } = await buildDualSubmission();
+
+      for (const existingRow of [
+        { id: 'draft-1', status: 'draft' },
+        { id: 'withdrawn-1', status: 'withdrawn' },
+      ]) {
+        jest.clearAllMocks();
+        prisma.supplierBidSubmission.findUnique.mockResolvedValue(existingRow);
+        prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '测试供应商', status: 'APPROVED', userId: 'user-1' });
+        prisma.bidProject.findUnique.mockResolvedValue({
+          id: 'project-1', projectCode: 'BID-X', stage: 'SUBMIT',
+          deadline: new Date(Date.now() + 3600_000), bondRequired: false,
+        });
+        prisma.announcement.findFirst.mockResolvedValue({ id: 'notice-1' });
+        prisma.fileAsset.findMany.mockResolvedValue([dualAsset()]);
+        prisma.fileAsset.findUnique.mockResolvedValue(dualAsset());
+        prisma.adminEncryptionCert.findFirst.mockResolvedValue({ id: 'cert-admin-1', publicKey: adminKp.publicKey, active: true });
+        prisma.supplierCert.findFirst.mockResolvedValue({
+          id: 'sc-1', supplierId: 'supplier-1', certSn: DUAL_CERT_SN,
+          publicKey: supplierKp.publicKey, bindingStatus: 'ACTIVE',
+        });
+
+        await expect(
+          service.submitBid('supplier-1', 'project-1', {
+            technicalFileAssetId: 'fa-dual-1', envelope, signature,
+          } as any),
+        ).rejects.toMatchObject({ response: { code: 'LEGACY_TRACK_CLOSED', error: EXPECTED_CLOSED_MSG } });
+        expectNoSubmitSideEffects();
+      }
+    });
+
     it('仅提供部分 dual-v3 字段（即使同时携带合法 dual-v2 信封）→ 不进入 submitBidV3，400 LEGACY_TRACK_CLOSED', async () => {
       const { envelope, signature } = await buildDualSubmission();
       const v3Spy = jest.spyOn(service as any, 'submitBidV3');
@@ -2080,26 +2114,29 @@ describe('SupplierPortalService', () => {
         { operationId: 'op-1', signatureFormat: 'raw-sm2', signP7: 'p7-base64' }, // signatureFormat 不符
       ];
 
-      for (const partial of partialPayloads) {
-        jest.clearAllMocks();
-        prisma.supplierBidSubmission.findUnique.mockResolvedValue(null);
-        prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '测试供应商', status: 'APPROVED', userId: 'user-1' });
-        prisma.bidProject.findUnique.mockResolvedValue({
-          id: 'project-1', projectCode: 'BID-X', stage: 'SUBMIT',
-          deadline: new Date(Date.now() + 3600_000), bondRequired: false,
-        });
-        prisma.announcement.findFirst.mockResolvedValue({ id: 'notice-1' });
-        prisma.fileAsset.findMany.mockResolvedValue([dualAsset()]);
+      try {
+        for (const partial of partialPayloads) {
+          jest.clearAllMocks();
+          prisma.supplierBidSubmission.findUnique.mockResolvedValue(null);
+          prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '测试供应商', status: 'APPROVED', userId: 'user-1' });
+          prisma.bidProject.findUnique.mockResolvedValue({
+            id: 'project-1', projectCode: 'BID-X', stage: 'SUBMIT',
+            deadline: new Date(Date.now() + 3600_000), bondRequired: false,
+          });
+          prisma.announcement.findFirst.mockResolvedValue({ id: 'notice-1' });
+          prisma.fileAsset.findMany.mockResolvedValue([dualAsset()]);
 
-        await expect(
-          service.submitBid('supplier-1', 'project-1', {
-            technicalFileAssetId: 'fa-dual-1', envelope, signature, ...partial,
-          } as any),
-        ).rejects.toMatchObject({ response: { code: 'LEGACY_TRACK_CLOSED', error: EXPECTED_CLOSED_MSG } });
-        expect(v3Spy).not.toHaveBeenCalled();
-        expectNoSubmitSideEffects();
+          await expect(
+            service.submitBid('supplier-1', 'project-1', {
+              technicalFileAssetId: 'fa-dual-1', envelope, signature, ...partial,
+            } as any),
+          ).rejects.toMatchObject({ response: { code: 'LEGACY_TRACK_CLOSED', error: EXPECTED_CLOSED_MSG } });
+          expect(v3Spy).not.toHaveBeenCalled();
+          expectNoSubmitSideEffects();
+        }
+      } finally {
+        v3Spy.mockRestore();
       }
-      v3Spy.mockRestore();
     });
 
     it('完整 dual-v3 三件套（operationId + signatureFormat + signP7）仍正常过前置闸门并分派至 submitBidV3', async () => {
@@ -2110,37 +2147,110 @@ describe('SupplierPortalService', () => {
         signP7: 'p7-signed-payload',
       };
 
-      const res = await service.submitBid('supplier-1', 'project-1', payload as any);
-      expect(res).toEqual({ id: 'sub-v3-1', status: 'submitted' });
-      expect(prisma.bidProject.findUnique).toHaveBeenCalled();
-      expect(v3Spy).toHaveBeenCalledTimes(1);
-      expect(v3Spy).toHaveBeenCalledWith('supplier-1', 'project-1', expect.objectContaining(payload));
-      v3Spy.mockRestore();
+      try {
+        const res = await service.submitBid('supplier-1', 'project-1', payload as any);
+        expect(res).toEqual({ id: 'sub-v3-1', status: 'submitted' });
+        expect(prisma.bidProject.findUnique).toHaveBeenCalled();
+        expect(v3Spy).toHaveBeenCalledTimes(1);
+        expect(v3Spy).toHaveBeenCalledWith('supplier-1', 'project-1', expect.objectContaining(payload));
+      } finally {
+        v3Spy.mockRestore();
+      }
     });
 
-    it('saveBidDraft 携带 envelope（新建与更新两路）→ 草稿不落信封，写入数据不含 envelope/envelopeVersion 键', async () => {
+    it('完整 dual-v3 三件套命中前置闸门（黑名单 / 临时过期 / 未确认意向 / 已过截止）→ 在前置闸门被拒、不进 submitBidV3', async () => {
+      const v3Spy = jest.spyOn(service as any, 'submitBidV3').mockResolvedValue({ id: 'sub-v3-1', status: 'submitted' });
+      const payload = {
+        operationId: 'op-v3-1',
+        signatureFormat: 'scca-pkcs7-base64',
+        signP7: 'p7-signed-payload',
+      };
+
+      const cases: Array<{ name: string; setup: () => void; code: string }> = [
+        {
+          name: '黑名单',
+          setup: () => {
+            prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '测试供应商', status: 'BLACKLIST', userId: 'user-1' });
+          },
+          code: 'SUPPLIER_BLACKLISTED',
+        },
+        {
+          name: '临时权限过期',
+          setup: () => {
+            prisma.supplier.findUnique.mockResolvedValue({
+              id: 'supplier-1', name: '测试供应商', status: 'APPROVED', userId: 'user-1',
+              isTemporary: true, temporaryExpiresAt: new Date(Date.now() - 60_000),
+            });
+          },
+          code: 'TEMPORARY_EXPIRED',
+        },
+        {
+          name: '公开项目未确认意向',
+          setup: () => {
+            prisma.bidDocument.findFirst.mockResolvedValue({ accessScope: 'OPEN' });
+            prisma.supplierBidIntent.findUnique.mockResolvedValue(null);
+          },
+          code: 'INTENT_REQUIRED',
+        },
+        {
+          name: '投递已过截止',
+          setup: () => {
+            prisma.bidProject.findUnique.mockResolvedValue({
+              id: 'project-1', projectCode: 'BID-X', stage: 'SUBMIT',
+              deadline: new Date(Date.now() - 60_000), bondRequired: false,
+            });
+          },
+          code: 'DEADLINE_PASSED',
+        },
+      ];
+
+      try {
+        for (const c of cases) {
+          jest.clearAllMocks();
+          prisma.supplierBidSubmission.findUnique.mockResolvedValue(null);
+          prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '测试供应商', status: 'APPROVED', userId: 'user-1' });
+          prisma.bidProject.findUnique.mockResolvedValue({
+            id: 'project-1', projectCode: 'BID-X', stage: 'SUBMIT',
+            deadline: new Date(Date.now() + 3600_000), bondRequired: false,
+          });
+          prisma.announcement.findFirst.mockResolvedValue({ id: 'notice-1' });
+          prisma.bidDocument.findFirst.mockResolvedValue(null);
+          prisma.supplierBidIntent.findUnique.mockResolvedValue(null);
+          c.setup();
+
+          await expect(service.submitBid('supplier-1', 'project-1', payload as any))
+            .rejects.toMatchObject({ response: { code: c.code } });
+          expect(v3Spy).not.toHaveBeenCalled();
+          expectNoSubmitSideEffects();
+        }
+      } finally {
+        v3Spy.mockRestore();
+      }
+    });
+
+    it('saveBidDraft 携带 envelope（新建与更新两路）→ 草稿不落信封，写入数据不含 envelope/envelopeVersion 键且不改写调用方入参', async () => {
       const { envelope, signature } = await buildDualSubmission();
 
       // 新建草稿
-      await service.saveBidDraft('supplier-1', 'project-1', {
-        technicalFileAssetId: 'fa-dual-1', envelope, signature,
-      } as any);
+      const createPayload: any = { technicalFileAssetId: 'fa-dual-1', envelope, signature };
+      await service.saveBidDraft('supplier-1', 'project-1', createPayload);
       const createCall = prisma.supplierBidSubmission.create.mock.calls[0][0];
       expect(createCall.data.envelope).toBeUndefined();
       expect(createCall.data.envelopeVersion).toBeUndefined();
       expect('envelope' in createCall.data).toBe(false);
       expect('envelopeVersion' in createCall.data).toBe(false);
+      expect(createPayload.envelope).toBe(envelope);
 
       // 更新已有草稿
       prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'draft-1', status: 'draft' });
-      await service.saveBidDraft('supplier-1', 'project-1', {
-        technicalFileAssetId: 'fa-dual-1', envelope, signature,
-      } as any);
+      const updatePayload: any = { technicalFileAssetId: 'fa-dual-1', envelope, signature };
+      await service.saveBidDraft('supplier-1', 'project-1', updatePayload);
       const updateCall = prisma.supplierBidSubmission.update.mock.calls[0][0];
       expect(updateCall.data.envelope).toBeUndefined();
       expect(updateCall.data.envelopeVersion).toBeUndefined();
       expect('envelope' in updateCall.data).toBe(false);
       expect('envelopeVersion' in updateCall.data).toBe(false);
+      expect(updatePayload.envelope).toBe(envelope);
     });
 
     it('源码绊线：supplier-portal.service.ts 代码里不再残留 BID_DUAL_ENVELOPE 与已退役投递分支的死符号', () => {

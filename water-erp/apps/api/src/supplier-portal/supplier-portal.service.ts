@@ -102,10 +102,7 @@ function pickBidSubmissionFields(data: BidSubmissionData) {
   };
 }
 
-/**
- * dual-v2 逐角色参检表（新轨）：三份标书文件 + 投标保证金（bond 仅项目 bondRequired 时参检）。
- * 角色未投递（无 assetId）→ 无锚点可校，跳过；信封独有角色不在服务端校验范围（单向 declared→envelope）。
- */
+/** 历史 dual-v2 角色 → submission 资产列映射（供 decrypt-upload 存量明文存证锚点反查） */
 const DUAL_ROLE_FIELDS: ReadonlyArray<readonly [EnvelopeRole, keyof BidSubmissionData]> = [
   ['technical', 'technicalFileAssetId'],
   ['business', 'businessFileAssetId'],
@@ -113,7 +110,7 @@ const DUAL_ROLE_FIELDS: ReadonlyArray<readonly [EnvelopeRole, keyof BidSubmissio
   ['bond', 'bidBondAssetId'],
 ];
 
-/** dual-v2 角色 → submission 资产列（decrypt-upload 明文存证锚点反查，口径同 DUAL_ROLE_FIELDS） */
+/** 历史 dual-v2 角色 → submission 资产列（decrypt-upload 存量明文存证锚点反查，口径同 DUAL_ROLE_FIELDS） */
 const DUAL_ROLE_ASSET_KEY = Object.fromEntries(DUAL_ROLE_FIELDS) as Record<EnvelopeRole, keyof BidSubmissionData>;
 
 /**
@@ -2431,7 +2428,7 @@ export class SupplierPortalService {
     // 履约闸（2026-11-12）：公开项目须先确认参与意向（邀请制/谈判豁免）
     await this.assertBidIntentConfirmed(supplierId, projectId);
 
-    // 前端「完整标书/拆分文件」字段归一到三角色契约，否则 pickBidSubmissionFields 丢弃 → 标书丢失 → 流标。
+    // 前端「完整标书/拆分文件」字段归一到三角色契约，供前置归属校验使用。
     normalizeBidFileAssets(data);
 
     const { supplier } = await this.assertCanSubmitBid(supplierId, projectId);
@@ -2462,8 +2459,7 @@ export class SupplierPortalService {
     await this.assertBidIntentConfirmed(supplierId, projectId);
     const { supplier } = await this.assertCanSaveBidDraft(supplierId, projectId);
     normalizeBidFileAssets(data); // 归一前端完整/拆分模型
-    // 草稿不做信封验签，envelope 一律剥离不落库（pickBidSubmissionFields 亦不透传 envelope/envelopeVersion）。
-    data.envelope = undefined;
+    // 草稿不做信封验签；pickBidSubmissionFields 不透传 envelope/envelopeVersion，草稿落库天然不含信封字段。
     await this.assertBidFileAssetsOwnedByUser(supplier.userId, [
       data.technicalFileAssetId,
       data.businessFileAssetId,
