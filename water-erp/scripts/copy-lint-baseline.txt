@@ -80,7 +80,6 @@ S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	setError((e as Error)
 S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	setError((e as Error).message);
 S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	setError((e as Error).message);
 S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	setError((e as Error).message);
-S2	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	}).catch(e => setError((e as Error).message));
 S2	apps/web/src/app/(main)/admin/health/page.tsx	catch (e) { setError((e as Error).message); }
 S2	apps/web/src/app/(main)/company-info/page.tsx	setError((e as Error).message);
 S2	apps/web/src/app/(main)/notice/[id]/page.tsx	<span>定时发布已暂停，需要你处理：<strong>{viewDupPendingErr.message}</strong></span>

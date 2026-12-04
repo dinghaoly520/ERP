@@ -5,6 +5,7 @@ import { AlertTriangle, Check, ListChecks, Pencil, RefreshCw, Sparkles, X } from
 import { apiFetch } from '@/lib/api/api-fetch';
 import { TableSkeleton, StatusBadge } from '@/components/workbench';
 import { PMI_STAGE_LABEL } from '@water-erp/shared';
+import { userFacingMessage } from '@water-erp/client';
 
 /* ═══════════════════════════════════════════════════════════════
    合规规则配置（C4）——阶段合规审查要点在线维护（DB 覆盖层 + 内置回退）
@@ -42,7 +43,9 @@ export default function ComplianceRulesPage() {
   const [editing, setEditing] = useState<{ id: string; criteria: string; regulationRef: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /* 取阶段列表：进页面时取，出错块里的「刷新」也用它。取到以后选中第一个阶段（已经选中的不动） */
+  /* 取阶段列表：进页面时取，出错块里的「刷新」也用它。取到以后选中第一个阶段（已经选中的不动）。
+     取不到时页面上显示的那一句经 userFacingMessage 取：接口给的中文说明才给用户看，网络层的原始报错换成兜底那一句 */
+  const STAGES_FAIL_MSG = '阶段列表加载失败';
   const fetchStages = useCallback(async () => {
     const keys = await api<string[]>('/stages');
     setStages(keys);
@@ -50,7 +53,7 @@ export default function ComplianceRulesPage() {
     return keys;
   }, []);
 
-  useEffect(() => { fetchStages().catch(e => setError((e as Error).message)); }, [fetchStages]);
+  useEffect(() => { fetchStages().catch(e => setError(userFacingMessage(e, STAGES_FAIL_MSG))); }, [fetchStages]);
 
   const reload = useCallback(async () => {
     if (!stage) return;
@@ -77,7 +80,7 @@ export default function ComplianceRulesPage() {
     try {
       if ((await fetchStages()).length === 0) setLoading(false);
     } catch (e) {
-      setError((e as Error).message);
+      setError(userFacingMessage(e, STAGES_FAIL_MSG));
       setLoading(false);
     }
   }, [stage, reload, fetchStages]);

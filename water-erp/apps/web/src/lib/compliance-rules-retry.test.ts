@@ -31,7 +31,10 @@ const FETCH_STAGES = [
   "return keys;",
   "}, []);",
 ].join("\n");
-const MOUNT_USES_IT = "useEffect(() => { fetchStages().catch(e => setError((e as Error).message)); }, [fetchStages]);";
+/** 阶段列表取不到时，页面上显示的那一句经 userFacingMessage 取（接口给的中文说明才给用户看，网络层的原始报错换成兜底那一句） */
+const FAIL_MSG_DEF = "const STAGES_FAIL_MSG = '阶段列表加载失败';";
+const STAGES_FAIL_MSG = "setError(userFacingMessage(e, STAGES_FAIL_MSG))";
+const MOUNT_USES_IT = `useEffect(() => { fetchStages().catch(e => ${STAGES_FAIL_MSG}); }, [fetchStages]);`;
 /** 「刷新」：有选中的阶段就重读规则；没有就先把阶段列表取回来，取不到照旧把原因显示出来 */
 const RETRY = [
   "const retry = useCallback(async () => {",
@@ -41,7 +44,7 @@ const RETRY = [
   "try {",
   "if ((await fetchStages()).length === 0) setLoading(false);",
   "} catch (e) {",
-  "setError((e as Error).message);",
+  `${STAGES_FAIL_MSG};`,
   "setLoading(false);",
   "}",
   "}, [stage, reload, fetchStages]);",
@@ -53,6 +56,9 @@ test("阶段列表的读取单独成一个函数：进页面时取它，「刷�
   const mountAt = lineOf(MOUNT_USES_IT, "进页面那一次");
   assert.ok(mountAt > fetchAt, "先定义，后使用");
   assert.equal(src.split("'/stages'").length - 1, 1, "阶段列表只在这一段里取（别处不要再写一份）");
+  // 取不到时页面上那一句经 userFacingMessage 取——这两处不能改回直接拿异常的 message
+  assert.equal(src.split(STAGES_FAIL_MSG).length - 1, 2, "兜底那一句的写法只出现在进页面那一次与「刷新」里，各一处");
+  assert.ok(lineOf(FAIL_MSG_DEF, "兜底那一句的定义") < fetchAt, "兜底那一句先定义，后使用");
 });
 
 test("「刷新」：有选中的阶段就重读规则；没有就先把阶段列表取回来，取不到照旧把原因显示出来", () => {
