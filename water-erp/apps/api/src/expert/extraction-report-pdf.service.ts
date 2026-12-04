@@ -578,7 +578,7 @@ export class ExtractionReportPdfService {
               td(r.major),
               td(r.user?.expertProfile?.title ?? ''),
               td(r.user?.expertProfile?.employer ?? '', { align: 'left' }),
-              td(stCn(r.invitationStatus)),
+              td(r.invitationStatus === 'pending' ? '待命' : stCn(r.invitationStatus)),
               td(actorShort(confirmOf(r).actor)),
               td(fmtCell(confirmOf(r).time)),
             ]),
