@@ -572,9 +572,9 @@ test("提交页报价框不出步进按钮、上下键不改值（步长只用�
     /import \{ ignoreStepKeys \} from "@\/lib\/ignore-step-keys";/,
     `提交页要从 @/lib/ignore-step-keys 引入 ignoreStepKeys——只接 onKeyDown 不引入，一按键页面就报错`,
   );
-  // 样式表按规则看：去掉注释以后一条一条拆开，按「选择器正好是它」找——两条 appearance 各在一条规则里就认，
-  // 两个步进按钮伪元素各要有一条规则把外观去掉；写在一处还是分开写、谁先谁后不管
-  const css = readFileSync(join(SRC, "styles/pages/bids.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // 样式表按规则看：先去注释（用共用的那一份，样式表也能用），再一条一条拆开，按「选择器正好是它」找——
+  // 两条 appearance 各在一条规则里就认，两个步进按钮伪元素各要有一条规则把外观去掉；写在一处还是分开写、谁先谁后不管
+  const css = stripComments(readFileSync(join(SRC, "styles/pages/bids.css"), "utf8"), { keepLines: false });
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1].split(",").map((s) => s.trim()), body: m[2] }));
   const withSelector = (selector: string) => rules.filter((r) => r.selectors.includes(selector));
   const base = withSelector(".b-inp-no-spin");
