@@ -7277,4 +7277,17 @@ select.workbench-input {
   box-shadow: inset 1px 2px 5px oklch(0.55 0.03 258 / 0.12), inset -1px -1px 2px oklch(1 0 0 / 0.5);
 }
 
+/* ── 补抽专家弹窗（bid-confirm/re-extract-modal.tsx）：内联阴影收进类（cgzxui 红牌 H4 收编，2026-12-04）
+     数值与收编前的内联值逐字一致。 ── */
+/* 席位原专家 / 历轮候选（carved 内凹盒） */
+.bc-reextract-carved {
+  background: oklch(0.975 0.012 258 / 0.5);
+  box-shadow: inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55);
+}
+/* 本轮候选（凸起卡，带顶缘内高光） */
+.bc-reextract-candidate {
+  background: oklch(1 0 0 / 0.55);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 5px oklch(0.55 0.03 258 / 0.1);
+}
+
 /* cache-bust 2026-11-12: force Tailwind rescan after cgzxui SKILL.md class-name fix */

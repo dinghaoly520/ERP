@@ -338,12 +338,13 @@ export function ReExtractModal({
       }
     >
       <div className="space-y-4">
-        {/* 席位原专家（carved 内凹盒，替换弹窗同款形态）——点击目标仅为恢复入口，展示以会话目标为准 */}
+        {/* 席位原专家（carved 内凹盒，替换弹窗同款形态）——点击目标仅为恢复入口，展示以会话目标为准。
+            底色与内凹阴影走 globals.css 的 .bc-reextract-carved（cgzxui 单一 CSS 源） */}
         {(() => {
           const st = sessionTarget ?? target;
           if (!st) return null;
           return (
-        <div className="flex items-center gap-3 rounded-[12px] px-4 py-3" style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}>
+        <div className="bc-reextract-carved flex items-center gap-3 rounded-[12px] px-4 py-3">
           <UserRound size={16} className="shrink-0 text-[var(--muted-foreground)]" />
           <div className="min-w-0 flex-1">
             <span className="text-sm font-bold text-[var(--foreground)]">{st.name}</span>
@@ -362,8 +363,7 @@ export function ReExtractModal({
               const trailReason = (row?.invitationTrail ?? []).filter(t => t.toStatus === 'declined').pop()?.reason;
               const reason = row?.invitationReason?.trim() || trailReason?.trim() || '';
               return (
-                <div key={r.userId} className="flex items-center gap-3 rounded-[12px] px-4 py-2.5"
-                  style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklch(1 0 0 / 0.55)' }}>
+                <div key={r.userId} className="bc-reextract-carved flex items-center gap-3 rounded-[12px] px-4 py-2.5">
                   <span className="shrink-0 text-[11px] font-bold text-[var(--muted-foreground)]">第 {r.roundNo} 轮</span>
                   <span className="shrink-0 text-sm font-bold text-[var(--foreground)]">{r.name}</span>
                   <StatusBadge tone="red">已婉拒</StatusBadge>
@@ -410,7 +410,8 @@ export function ReExtractModal({
         )}
 
         {phase === 'result' && candidate && (
-          <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 5px oklch(0.55 0.03 258 / 0.1)' }}>
+          // 底色与阴影走 globals.css 的 .bc-reextract-candidate（cgzxui 单一 CSS 源）
+          <div className="bc-reextract-candidate rounded-[14px] px-4 py-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -432,7 +433,7 @@ export function ReExtractModal({
 
         {phase === 'status' && candidate && (
           <div className="space-y-3">
-            <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 5px oklch(0.55 0.03 258 / 0.1)' }}>
+            <div className="bc-reextract-candidate rounded-[14px] px-4 py-3.5">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-[var(--foreground)]">{candidate.name}</span>
                 {candidateStatus === 'confirmed' && <StatusBadge tone="green">确认参加</StatusBadge>}
