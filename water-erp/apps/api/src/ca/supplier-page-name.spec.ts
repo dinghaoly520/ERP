@@ -24,14 +24,17 @@ function sourceCode(dir: string): Array<[string, string]> {
   });
 }
 
+/** 全部源码（去过注释）——下面两条用例共用，只解析一遍 */
+const ALL_SOURCE = sourceCode(SRC_ROOT);
+
 describe('后端提示里点名供应商门户的证书页', () => {
   test('代码里没有哪里把这一页叫「U盾管理」', () => {
-    const hits = sourceCode(SRC_ROOT).filter(([, code]) => OLD_NAME.test(code)).map(([file]) => file);
+    const hits = ALL_SOURCE.filter(([, code]) => OLD_NAME.test(code)).map(([file]) => file);
     expect(hits).toEqual([]);
   });
 
   test('点名时用的是菜单上的名字「证书与U盾」', () => {
-    const named = sourceCode(SRC_ROOT).filter(([, code]) => code.includes(PAGE_NAME)).map(([file]) => file);
+    const named = ALL_SOURCE.filter(([, code]) => code.includes(PAGE_NAME)).map(([file]) => file);
     // 至少投递入口与到期提醒两处会点名这一页；一处都没有说明名字又被改掉了
     expect(named).toEqual(expect.arrayContaining(['supplier-portal/supplier-portal.service.ts', 'scheduler/scheduler.service.ts']));
   });

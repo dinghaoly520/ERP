@@ -52,9 +52,16 @@ function* walk(dir: string): Generator<string> {
   }
 }
 
+/** 去注释的结果按源码文本记一份：下面两条巡检扫的是同一批文件，不必各解析一遍 */
+const STRIPPED = new Map<string, string>();
+
 /** 取出一段源码里所有异常文案：Exception('…') 的首个字符串参数，以及 Exception({ error|message: '…' }) 的值 */
 function exceptionMessages(src: string): string[] {
-  const clean = stripComments(src);
+  let clean = STRIPPED.get(src);
+  if (clean === undefined) {
+    clean = stripComments(src);
+    STRIPPED.set(src, clean);
+  }
   const out: string[] = [];
   for (const m of clean.matchAll(/\b[A-Z]\w*(?:Exception|Error)\s*\(/g)) {
     let i = m.index! + m[0].length;
