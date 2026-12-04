@@ -1624,11 +1624,18 @@ export function ExpertExtractPage({
     for (const h of reHistory) { if (!h.isAlt) for (const uid of h.expertIds) s.add(uid); }
     return s;
   }, [reHistory]);
-  // 步骤4 正选表 = 库内正选全集（确认与婉拒都留在原本轮次原位，2026-12-04 用户口径）− 补选轮次成员
-  // − 开标确认页补抽的专家（source=RE_EXTRACT，同日裁定：补抽产物属开标确认域，只在那边显示）。
-  // 婉拒者行内显「无法参加」+恢复操作；递补转正者（不在任何轮次）进入此表获得完整操作列。
+  // 步骤4 正选表 = 初次抽取的正选名单（席位原班人马，2026-12-04 用户裁定「应是5人不是7人」）：
+  // 确认与婉拒都留原位 − 补选轮次成员（在轮次表）− 开标确认域产物（source=RE_EXTRACT 补抽、
+  // 候补轨转入者=轨迹有 SWAP_IN/PROMOTED 且无 SWAP_OUT——换出又转回的正选元老除外）。
+  // 候补轨转入与补抽人员只在开标确认「专家确认情况」表显示。
+  const isAltTrackOrigin = (e: { invitationTrail?: { action: string }[] }) => {
+    const trail = e.invitationTrail ?? [];
+    const cameIn = trail.some(t => t.action === 'SWAP_IN' || t.action === 'PROMOTED');
+    const wentOut = trail.some(t => t.action === 'SWAP_OUT');
+    return cameIn && !wentOut;
+  };
   const mainTableExperts = useMemo(
-    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && !reRoundMemberIds.has(e.userId) && (e as any).source !== 'RE_EXTRACT'),
+    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && !reRoundMemberIds.has(e.userId) && (e as any).source !== 'RE_EXTRACT' && !isAltTrackOrigin(e)),
     [invitationData, reRoundMemberIds],
   );
   // 候补实时表（2026-12-03 用户口径：交换/递补后换出来的候补在本页可见、可操作）——库内现任候补全集，
@@ -3102,7 +3109,7 @@ export function ExpertExtractPage({
 
               {/* 总席位汇总：原始 + 各轮补选的总体进度（在册=非婉拒正选，F8 口径——待回复也占席） */}
               {(() => {
-                const allMain = (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && (e as any).source !== 'RE_EXTRACT');
+                const allMain = (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && (e as any).source !== 'RE_EXTRACT' && !isAltTrackOrigin(e));
                 const totalConfirmed = allMain.filter(e => e.invitationStatus === 'confirmed').length;
                 const totalPending = allMain.filter(e => e.invitationStatus === 'pending').length;
                 const totalDeclined = allMain.filter(e => e.invitationStatus === 'declined').length;
