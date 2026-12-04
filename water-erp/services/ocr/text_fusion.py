@@ -211,8 +211,8 @@ def _overlap_budget(top_count: int, bottom_count: int) -> int:
     return max(1, round(STRIP_OVERLAP_SHARE * min(top_count, bottom_count)))
 
 
-def _pinned(top_window: list, bottom_window: list, offset: int, run: int) -> bool:
-    """按这个错位对上的 run 行里，有没有哪一对把错位钉住了：
+def _pair_is_pin(top_window: list, bottom_window: list, a: str, b: str) -> bool:
+    """这一对行能不能把错位钉住：
 
     - 两条里一字不差、且各自在比对窗口里只出现一次的一行（编号、姓名、长句这类）；
     - 或者一行只认出一截、另一条里是整行，而整行够长、在自己这条的窗口里只出现一次、对方窗口里没有第二个。
@@ -220,44 +220,72 @@ def _pinned(top_window: list, bottom_window: list, offset: int, run: int) -> boo
     「只出现一次」要在整个比对窗口里数，不能只数对上的这几行：窗口里别的行也有它，就钉不住。
     差一两个字的那一对不算：表格里相邻两行的名称常常就差一个序号（「第6项」「第7项」），按它钉会钉到错的错位上。
     """
-    tail = top_window[len(top_window) - offset:]
-    for a, b in zip(tail[:run], bottom_window[:run]):
-        if a == b and top_window.count(a) == 1 and bottom_window.count(b) == 1:
-            return True
-        longer = a if len(a) >= len(b) else b
-        own, other = (top_window, bottom_window) if longer is a else (bottom_window, top_window)
-        if (len(longer) >= STRIP_SAME_MIN_LEN and own.count(longer) == 1 and other.count(longer) == 0
-                and _one_is_part_of_the_other(a, b)):
-            return True
-    return False
+    if a == b and top_window.count(a) == 1 and bottom_window.count(b) == 1:
+        return True
+    longer = a if len(a) >= len(b) else b
+    own, other = (top_window, bottom_window) if longer is a else (bottom_window, top_window)
+    return (len(longer) >= STRIP_SAME_MIN_LEN and own.count(longer) == 1 and other.count(longer) == 0
+            and _one_is_part_of_the_other(a, b))
 
 
-def _seam_overlap(top_window: list, bottom_window: list, budget: int) -> tuple:
-    """找出重叠带：返回 (对齐用的错位, 要去掉的底条行数)；对不上返回 (0, 0)。两个窗口都已归一化；budget 见 _overlap_budget。
+def _chain_rank(chain: list) -> tuple:
+    """对齐链的优劣：对上的行数越多越好；同长时跨度越小（跳行越少）越好；再同则底条起点越靠前越好。"""
+    span = (chain[-1][0] - chain[0][0]) + (chain[-1][1] - chain[0][1])
+    return (len(chain), -span, -chain[0][1])
 
-    底条开头第 j 行对应顶条倒数第 k − j 行（k = 重叠的行数）。k 取 1…K 逐个试：从底条第 0 行起连续对上几行。
 
-    对上了几行，还得看这几行靠不靠得住（_pinned）：
-    - 有钉得住的错位：取其中对上最多的那个（对上的一样多时取小的——重叠得越少，去掉的越少），按对上的算。
-      重叠带里的行有疏有密，对上的行数可以比估计的多；
-    - 哪个错位都钉不住（表格里每行都一样的格子）：换个错位也对得上，对不齐——取对上最多的那个错位，但只按重叠带的
-      行数估计去掉（_overlap_budget）。
+def _better(a: list, b: list) -> list:
+    if not a:
+        return b
+    if not b:
+        return a
+    return a if _chain_rank(a) >= _chain_rank(b) else b
+
+
+def _seam_pairs(top_window: list, bottom_window: list, budget: int) -> list:
+    """找出接缝处的重叠行对 [(i, j), ...]（均已去空行并归一化）；对不上返回 []。
+
+    - 有钉得住的对齐链（_pair_is_pin，窗口内独一份的行）：允许底条开头或顶条末尾有未对上的行、重叠带内有少量单边漏认，
+      取对上最多的那一条；
+    - 哪条链都钉不住（表格里每行都一样的格子）：只认紧贴接缝的行（底条开头、顶条末尾），取对上最多的那一条，
+      且最多只去掉 budget 行（_overlap_budget）。
     """
-    best_run, best_offset = 0, 0
-    pinned_run, pinned_offset = 0, 0
-    for offset in range(1, min(len(top_window), len(bottom_window)) + 1):
-        run = 0
-        while run < offset and _same_line(top_window[len(top_window) - offset + run], bottom_window[run]):
-            run += 1
-        if run > best_run:
-            best_run, best_offset = run, offset
-        if run > pinned_run and _pinned(top_window, bottom_window, offset, run):
-            pinned_run, pinned_offset = run, offset
-    if pinned_run:
-        return pinned_offset, pinned_run
-    if not best_run:
-        return 0, 0
-    return best_offset, min(best_run, budget)
+    m, n = len(top_window), len(bottom_window)
+    best: dict = {}
+    best_pinned: dict = {}
+    for i in range(m):
+        for j in range(n):
+            if not _same_line(top_window[i], bottom_window[j]):
+                continue
+            pin = _pair_is_pin(top_window, bottom_window, top_window[i], bottom_window[j])
+            cand: list = [(i, j)] if j <= 1 else []
+            cand_pin: list = [(i, j)] if pin else []
+            for pi in range(max(0, i - 3), i):
+                for pj in range(max(0, j - 3), j):
+                    if i - pi <= 2 and j - pj <= 2:
+                        prev = best.get((pi, pj))
+                        if prev:
+                            ext = prev + [(i, j)]
+                            cand = _better(cand, ext)
+                            if pin:
+                                cand_pin = _better(cand_pin, ext)
+                    prev_pin = best_pinned.get((pi, pj))
+                    if prev_pin:
+                        cand_pin = _better(cand_pin, prev_pin + [(i, j)])
+            if cand:
+                best[(i, j)] = cand
+            if cand_pin:
+                best_pinned[(i, j)] = cand_pin
+    end_pinned: list = []
+    for chain in best_pinned.values():
+        end_pinned = _better(end_pinned, chain)
+    if end_pinned:
+        return end_pinned
+    end_any: list = []
+    for (i, j), chain in best.items():
+        if m - 1 - i <= 1:
+            end_any = _better(end_any, chain)
+    return end_any[:budget] if end_any else []
 
 
 def merge_strip_texts(top: str, bottom: str) -> str:
@@ -265,6 +293,7 @@ def merge_strip_texts(top: str, bottom: str) -> str:
 
     只去掉重叠带里的行（接缝两侧按顺序对得上的那几行）。表格里连续几行一样的格子是内容：接缝两边的行逐两比对、
     逢相同就去掉的话，重叠带之外那些行的格子会被当成重复去掉。
+    空行不参与对齐，避免每行之间夹空行时把重叠带打断。
     """
     top_lines = (top or "").split("\n")
     bottom_lines = (bottom or "").split("\n")
@@ -272,19 +301,29 @@ def merge_strip_texts(top: str, bottom: str) -> str:
         return bottom or ""
     if not (bottom or "").strip():
         return top or ""
-    # 向上取整；按整数算，不用小数（20 × 0.35 在浮点里比 7 大一点，取整会多出一行）
-    top_window = max(2, -(-len(top_lines) * OVERLAP_WINDOW_PERCENT // 100))
-    bottom_window = max(2, -(-len(bottom_lines) * OVERLAP_WINDOW_PERCENT // 100))
-    top_norm = [normalize_line(line) for line in top_lines]
-    bottom_norm = [normalize_line(line) for line in bottom_lines]
-    offset, overlap = _seam_overlap(top_norm[max(0, len(top_lines) - top_window):], bottom_norm[:bottom_window],
-                                    _overlap_budget(len(top_lines), len(bottom_lines)))
+    top_ne = [(k, normalize_line(line)) for k, line in enumerate(top_lines) if line.strip()]
+    bottom_ne = [(k, normalize_line(line)) for k, line in enumerate(bottom_lines) if line.strip()]
+    # 向上取整；按整数算，不用小数（20 × 0.35 在浮点里比 7 大一点，取整会多出一行）；短条至少看 4 行，免得 3 行重叠被窗口截断
+    top_window = max(4, -(-len(top_ne) * OVERLAP_WINDOW_PERCENT // 100))
+    bottom_window = max(4, -(-len(bottom_ne) * OVERLAP_WINDOW_PERCENT // 100))
+    top_start = max(0, len(top_ne) - top_window)
+    pairs = _seam_pairs(
+        [norm for _, norm in top_ne[top_start:]],
+        [norm for _, norm in bottom_ne[:bottom_window]],
+        _overlap_budget(len(top_ne), len(bottom_ne)),
+    )
     drop_top, drop_bottom = set(), set()
-    for j in range(overlap):
-        i = len(top_lines) - offset + j
-        if _same_line(top_norm[i], bottom_norm[j]) == "part" and len(top_norm[i]) < len(bottom_norm[j]):
-            drop_top.add(i)     # 顶条这一行只有一截：让给底条的整行
+    for wi, wj in pairs:
+        ti, tnorm = top_ne[top_start + wi]
+        bi, bnorm = bottom_ne[wj]
+        if _same_line(tnorm, bnorm) == "part" and len(tnorm) < len(bnorm):
+            drop_top.add(ti)     # 顶条这一行只有一截：让给底条的整行
         else:
-            drop_bottom.add(j)
+            drop_bottom.add(bi)
+    if drop_bottom:
+        last_dropped = max(drop_bottom)
+        for k in range(last_dropped):
+            if not bottom_lines[k].strip():
+                drop_bottom.add(k)
     return "\n".join([line for k, line in enumerate(top_lines) if k not in drop_top]
                      + [line for k, line in enumerate(bottom_lines) if k not in drop_bottom])

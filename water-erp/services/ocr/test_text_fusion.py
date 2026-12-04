@@ -323,6 +323,40 @@ class MergeStripTextsTest(unittest.TestCase):
                          "上半页第一行\n上半页第二行\n这一行两条里都有\n"
                          "这一行在顶条里被切掉了后半截但是在底条里是完整的\n下半页第一行")
 
+    def test_interleaved_blank_lines_do_not_break_seam_dedupe(self):
+        # 在线识别的文本常在每行之间带空行：空行不能把接缝处的重叠打断
+        top = "\n\n".join(["上半页第一行", "上半页第二行", "重叠第一行", "重叠第二行", "重叠第三行"])
+        bottom = "\n\n".join(["重叠第一行", "重叠第二行", "重叠第三行", "下半页第一行", "下半页第二行"])
+        merged = [line for line in merge_strip_texts(top, bottom).split("\n") if line.strip()]
+        self.assertEqual(merged, ["上半页第一行", "上半页第二行", "重叠第一行", "重叠第二行", "重叠第三行", "下半页第一行", "下半页第二行"])
+
+    def test_a_stray_short_line_at_the_strip_edge_does_not_break_seam_dedupe(self):
+        # 顶条底边切出单个残字时，它前面的重叠行仍能对上并去重
+        top = "\n\n".join(["上半页第一行", "重叠第一行 质量管理体系认证", "重叠第二行 覆盖范围说明", "四"])
+        bottom = "\n\n".join(["重叠第一行 质量管理体系认证", "重叠第二行 覆盖范围说明", "下半页第一行"])
+        merged = [line for line in merge_strip_texts(top, bottom).split("\n") if line.strip()]
+        self.assertEqual(merged, ["上半页第一行", "重叠第一行 质量管理体系认证", "重叠第二行 覆盖范围说明", "四", "下半页第一行"])
+
+    def test_a_line_missed_by_one_strip_in_the_overlap_band_does_not_break_seam_dedupe(self):
+        # 重叠带里有一行只被一条认出、另一条漏了：前后两行仍能对上，漏掉的那行从顶条保留
+        top = "\n".join(["上半页第一行", "重叠第一行 证书编号", "只在顶条认出的中间行", "重叠第二行 有效期限", "重叠第三行 发证机关"])
+        bottom = "\n".join(["重叠第一行 证书编号", "重叠第二行 有效期限", "重叠第三行 发证机关", "下半页第一行"])
+        self.assertEqual(
+            merge_strip_texts(top, bottom).split("\n"),
+            ["上半页第一行", "重叠第一行 证书编号", "只在顶条认出的中间行", "重叠第二行 有效期限", "重叠第三行 发证机关", "下半页第一行"],
+        )
+
+    def test_extra_leading_lines_in_bottom_strip_do_not_break_pinned_seam_dedupe(self):
+        # 底条最开头多认出两三行顶条没认到的字时，后面独一份的重叠行仍能对上并去重
+        top = "\n".join([f"上半页第{i}行" for i in range(1, 10)] + ["独一份重叠第一行 证书编号", "独一份重叠第二行 有效期限"])
+        bottom = "\n".join(["底条多认出的第一行", "底条多认出的第二行", "独一份重叠第一行 证书编号", "独一份重叠第二行 有效期限"]
+                           + [f"下半页第{i}行" for i in range(1, 10)])
+        merged = merge_strip_texts(top, bottom).split("\n")
+        self.assertEqual(merged.count("独一份重叠第一行 证书编号"), 1)
+        self.assertEqual(merged.count("独一份重叠第二行 有效期限"), 1)
+        self.assertIn("底条多认出的第一行", merged)
+        self.assertIn("底条多认出的第二行", merged)
+
     def test_empty_sides(self):
         self.assertEqual(merge_strip_texts("", "第一行"), "第一行")
         self.assertEqual(merge_strip_texts("第一行", ""), "第一行")
