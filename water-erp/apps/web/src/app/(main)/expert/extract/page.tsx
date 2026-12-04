@@ -1624,16 +1624,11 @@ export function ExpertExtractPage({
     for (const h of reHistory) { if (!h.isAlt) for (const uid of h.expertIds) s.add(uid); }
     return s;
   }, [reHistory]);
-  // 步骤4 正选表 = 库内在册正选（非婉拒）− 补选轮次成员。递补转正者（不在任何轮次）进入此表获得
-  // 完整操作列——2026-12-03 前该表叠加 originalConfirmedIds 快照过滤，转正者整行消失、无法代确认/代婉拒
-  // （生产实录死局）。已婉拒正选移入下方独立「已婉拒」区块（用户口径：本表保持委员会原人数）。
+  // 步骤4 正选表 = 库内正选全集（确认与婉拒都留在原本轮次原位，2026-12-04 用户口径）− 补选轮次成员。
+  // 婉拒者行内显「无法参加」+恢复操作；递补转正者（不在任何轮次）进入此表获得完整操作列。
+  // 注：撤独立「已婉拒」块时的脚本半途失败，本过滤器曾漏改致婉拒者在步骤4整页消失（12-04 实录）。
   const mainTableExperts = useMemo(
-    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && e.invitationStatus !== 'declined' && !reRoundMemberIds.has(e.userId)),
-    [invitationData, reRoundMemberIds],
-  );
-  // 已婉拒正选（非轮次成员）——独立区块展示，保留「恢复」入口
-  const declinedMainExperts = useMemo(
-    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && e.invitationStatus === 'declined' && !reRoundMemberIds.has(e.userId)),
+    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && !reRoundMemberIds.has(e.userId)),
     [invitationData, reRoundMemberIds],
   );
   // 候补实时表（2026-12-03 用户口径：交换/递补后换出来的候补在本页可见、可操作）——库内现任候补全集，
