@@ -435,7 +435,9 @@ export const WINNING_BID_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
     type: "datetime-range",
     rangeEndKey: "announcementEnd",
   },
-  ...SUPERVISION_ANNOUNCEMENT_FIELDS,
+  // 监督举报（2026-12-04 用户裁定：中标公告模板此节无「监督部门」行——首行为采购人、
+  // 仅地址/联系人/监督电话三项；表单不收集监督部门。草稿键仍在（监督条目选择整块四键写入）
+  ...SUPERVISION_ANNOUNCEMENT_FIELDS.filter((f) => f.key !== "supervisionDepartment"),
   {
     key: "signatureDate",
     label: "落款日期",

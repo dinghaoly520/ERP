@@ -826,10 +826,11 @@ function WinningBidAnnouncementPreview({
           <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
         </p>
 
-        {/* 八 */}
+        {/* 八、监督举报（2026-12-04 用户裁定：模板此节无「监督部门」行——首行为采购人
+            名称（{{采购人名称}}），仅地址/联系人/监督电话三项，与导出文书对齐） */}
         <div>
           <p>八、监督举报</p>
-          <p>{PV(draft.supervisionDepartment || cd?.supervisionDept || '', "{{监督部门}}", "supervisionDepartment")}</p>
+          <p>{company}</p>
           <p>地址：{PV(draft.supervisionAddress || cd?.supervisionAddress || '', "{{监督地址}}", "supervisionAddress")}</p>
           <p>联系人：{PV(draft.supervisionContact || cd?.supervisionContact || '', "{{监督人}}", "supervisionContact")}</p>
           <p>监督电话：{PV(draft.supervisionPhone || cd?.supervisionPhone || '', "{{监督电话}}", "supervisionPhone")}</p>
