@@ -3608,6 +3608,17 @@ export function ExpertExtractPage({
             </div>
           ) : altPreview ? (
             <>
+              {altSelected.length === 0 ? (
+                /* 本批候补已全部处理（2026-12-04 优化）：递补转正/婉拒后名单收敛为空——
+                   旧形态仍挂「候补专家组 0 人」空表+通知渠道/内容，全是噪音 */
+                <div className="neu-table-card py-10 px-6 text-center">
+                  <Check size={22} strokeWidth={1.9} className="mx-auto mb-3 text-[var(--success)]" />
+                  <p className="text-sm font-bold text-[var(--foreground)]">本批候补已全部处理</p>
+                  <p className="mx-auto mt-1.5 max-w-[480px] text-xs leading-relaxed text-[var(--muted-foreground)]">已抽出的候补均已递补转正或婉拒，去向记录见步骤4「补选历史」与上方候补实时表；如需补充候补，可重新抽取。</p>
+                  <button onClick={() => { setAltPreview(null); setAltSelected([]); setAltNotified(false); setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }} disabled={altExtracting} className="neu-btn-soft mt-4 mx-auto"><RefreshCw size={13} className="inline mr-1" />重新抽取候补</button>
+                </div>
+              ) : (
+              <>
               {/* AI 分析 */}
               <div className="neu-table-card p-4">
                 <div className="flex items-center gap-2 mb-2">
@@ -3687,14 +3698,16 @@ export function ExpertExtractPage({
                 </div>
               </div>
 
+              </>
+              )}
               <div className="flex items-center justify-between pt-4 border-t border-[color-mix(in_oklch,var(--muted-foreground)_10%,transparent)]">
                 <button onClick={() => setStep(5)} className="neu-btn-soft"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6"/></svg> 上一步：专家组确认</button>
                 <div className="flex items-center gap-3">
-                  {altNotified ? (
+                  {altSelected.length > 0 && altNotified ? (
                     <span className="inline-flex items-center gap-1.5 rounded-xl bg-[color-mix(in_oklch,var(--success)_12%,transparent)] px-4 py-2 text-sm font-bold text-[var(--success)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">
                       <Check size={15} strokeWidth={2.5} />已通知
                     </span>
-                  ) : (
+                  ) : altSelected.length > 0 ? (
                     <>
                     <button onClick={async () => {
                       setAltNotifying(true);
@@ -3746,7 +3759,7 @@ export function ExpertExtractPage({
                       {altNotifying ? '发送中...' : '通知候补专家'}
                     </button>
                     </>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </>
