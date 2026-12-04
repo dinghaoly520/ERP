@@ -1,0 +1,353 @@
+{
+ "base": "87d375be2662a7e8e2c67156284660d3cf4697cb",
+ "files": {
+  "web/src/app/(main)/admin/compliance-rules/page.tsx": {
+   "head": [
+    {
+     "line": 76,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    }
+   ],
+   "base": [
+    {
+     "line": 65,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    }
+   ],
+   "only_head": [],
+   "only_base": [],
+   "head_errors": 0,
+   "head_warnings": 1,
+   "base_errors": 0,
+   "base_warnings": 1
+  },
+  "mobile-portal/src/app/(main)/dashboard/page.tsx": {
+   "head": [
+    {
+     "line": 442,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 517,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 709,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 727,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 822,
+     "sev": 1,
+     "rule": "react-hooks/exhaustive-deps",
+     "msg": "React Hook useMemo has a missing dependency: 'companyIds.length'. Either include it or remove the dependency array."
+    }
+   ],
+   "base": [
+    {
+     "line": 442,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 517,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 708,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 726,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 821,
+     "sev": 1,
+     "rule": "react-hooks/exhaustive-deps",
+     "msg": "React Hook useMemo has a missing dependency: 'companyIds.length'. Either include it or remove the dependency array."
+    }
+   ],
+   "only_head": [],
+   "only_base": [],
+   "head_errors": 0,
+   "head_warnings": 5,
+   "base_errors": 0,
+   "base_warnings": 5
+  },
+  "supplier-portal-next/src/app/(main)/my-bids/[projectId]/opening-hall/page.tsx": {
+   "head": [
+    {
+     "line": 11,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-unused-vars",
+     "msg": "'Check' is defined but never used."
+    },
+    {
+     "line": 11,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-unused-vars",
+     "msg": "'TriangleAlert' is defined but never used."
+    },
+    {
+     "line": 63,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 64,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 101,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 143,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 160,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-unused-vars",
+     "msg": "'recRes' is assigned a value but never used."
+    },
+    {
+     "line": 184,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 299,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 362,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 365,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 365,
+     "sev": 1,
+     "rule": "react-hooks/purity",
+     "msg": "Error: Cannot call impure function during render"
+    },
+    {
+     "line": 367,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 367,
+     "sev": 1,
+     "rule": "react-hooks/purity",
+     "msg": "Error: Cannot call impure function during render"
+    },
+    {
+     "line": 503,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 511,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 522,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 604,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 604,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 604,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    }
+   ],
+   "base": [
+    {
+     "line": 11,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-unused-vars",
+     "msg": "'Check' is defined but never used."
+    },
+    {
+     "line": 11,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-unused-vars",
+     "msg": "'TriangleAlert' is defined but never used."
+    },
+    {
+     "line": 63,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 64,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 101,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 143,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 160,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-unused-vars",
+     "msg": "'recRes' is assigned a value but never used."
+    },
+    {
+     "line": 184,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 298,
+     "sev": 1,
+     "rule": "react-hooks/set-state-in-effect",
+     "msg": "Error: Calling setState synchronously within an effect can trigger cascading renders"
+    },
+    {
+     "line": 361,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 364,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 364,
+     "sev": 1,
+     "rule": "react-hooks/purity",
+     "msg": "Error: Cannot call impure function during render"
+    },
+    {
+     "line": 366,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 366,
+     "sev": 1,
+     "rule": "react-hooks/purity",
+     "msg": "Error: Cannot call impure function during render"
+    },
+    {
+     "line": 502,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 510,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 521,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 603,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 603,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    },
+    {
+     "line": 603,
+     "sev": 1,
+     "rule": "@typescript-eslint/no-explicit-any",
+     "msg": "Unexpected any. Specify a different type."
+    }
+   ],
+   "only_head": [],
+   "only_base": [],
+   "head_errors": 0,
+   "head_warnings": 20,
+   "base_errors": 0,
+   "base_warnings": 20
+  }
+ }
+}

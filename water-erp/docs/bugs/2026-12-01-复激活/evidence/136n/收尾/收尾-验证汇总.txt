@@ -1,0 +1,25 @@
+提交：23901c57d（test(136n): 三份去注释各写一段来历——只改注）；基点 87d375be2；工作区未提交的行数：0
+开始：2026-12-04 11:45:36
+用例 tests-public：退出码 0；tests 54 suites 0 pass 54 fail 0 cancelled 0 skipped 0 todo 0 
+用例 tests-web：退出码 0；tests 361 suites 0 pass 357 fail 0 cancelled 0 skipped 4 todo 0 
+    跳过的：﹣ new project review step renders procurement category as a fixed dropdown # 断言锚定的 <select> 形态已随表单重构（SearchSelect 化）消失——断言需按现行交互重锚定并核对绑定语义（后续票）;﹣ 评审页字段编辑必须同步 compare 步 selectedValue——解析模式预选值否则弹回手填值（立项日期无法选择） # 断言锚定的 onChange 正则已随表单重构漂移——本守卫的 UX 语义（e798639a 先例）仍有效，需按现行标记重锚定（后续票）;﹣ contract proof upload always uses the contract_document category # 上传通道已从 fetch 切 XMLHttpRequest（@water-erp/client 上传带进度轨）——本用例 fetch stub 收不到请求，需按 XHR 现行实现重做 stub（后续票）;﹣ importAutofill bypasses /api proxy for LAN multipart uploads # 上传通道已从 fetch 切 XMLHttpRequest（@water-erp/client 上传带进度轨）——本用例 fetch stub 收不到请求，需按 XHR 现行实现重做 stub（后续票）;
+用例 tests-expert：退出码 0；tests 137 suites 0 pass 137 fail 0 cancelled 0 skipped 0 todo 0 
+用例 tests-bid：退出码 0；tests 72 suites 0 pass 72 fail 0 cancelled 0 skipped 0 todo 0 
+用例 tests-mobile：退出码 0；tests 25 suites 0 pass 25 fail 0 cancelled 0 skipped 0 todo 0 
+用例 tests-supplier：退出码 0；tests 577 suites 0 pass 577 fail 0 cancelled 0 skipped 0 todo 0 
+tsc-public-portal：退出码 0；输出 0 行
+tsc-web：退出码 0；输出 0 行
+tsc-mobile-portal：退出码 0；输出 0 行
+tsc-supplier-portal-next：退出码 0；输出 0 行
+本分支改动的文件：10 个
+eslint-public-portal：退出码 127；输出 1 行
+eslint-web：退出码 0；输出 21 行
+eslint-mobile-portal：退出码 0；输出 70 行
+eslint-supplier-portal-next：退出码 0；输出 77 行
+copy-lint：退出码 0；输出 2 行
+copy-lint-selftest：退出码 0；输出 52 行
+hand-class-color-selftest：退出码 0；输出 26 行
+hand-class-color：退出码 0；输出 1 行
+redcards：退出码 1；输出 12 行
+结束：2026-12-04 11:46:01
+工作区未提交的行数（跑完以后）：0

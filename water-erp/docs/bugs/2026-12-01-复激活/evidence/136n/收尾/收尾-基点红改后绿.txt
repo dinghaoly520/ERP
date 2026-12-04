@@ -1,0 +1,37 @@
+base=87d375be2662a7e8e2c67156284660d3cf4697cb head=23901c57d
+== 基点（页面是基点的，用例是分支头的）——应当红
+public home-announce-block：exit=1 tests 2 pass 0 fail 2 
+mobile dashboard-retry：exit=1 tests 2 pass 1 fail 1 （其中「主数据的读取仍不跟着重取信号重跑」一条是守现状的，基点上也该绿）
+web compliance-rules-retry：exit=1 tests 4 pass 1 fail 3 （其中「跟着 stage 变化自动重读规则」一条是守既有副作用的，基点上也该绿）
+supplier hall-exchange-wording：exit=1 tests 2 pass 0 fail 2 
+== 分支头 23901c57d——应当全绿
+public home-announce-block：exit=0 tests 2 pass 2 fail 0 
+mobile dashboard-retry：exit=0 tests 2 pass 2 fail 0 
+web compliance-rules-retry：exit=0 tests 4 pass 4 fail 0 
+supplier hall-exchange-wording + bid-alert-readability：exit=0 tests 10 pass 10 fail 0 
+== 基点那一侧红在哪几句（每份日志的头一条断言）
+-- red-base-public-home-announce
+✖ 公告区的条件链：空态那一支要求「没有出错」，出错那一支排在它后面，中间没有多插别的分支 (1.112175ms)
+✖ 空态那一支写的是「暂无公告」；出错那一支写的是「公告加载失败」和「刷新」 (0.131669ms)
+✖ failing tests:
+  AssertionError [ERR_ASSERTION]: 公告区的条件链里找不到第 1 个分支的开头（写法或条件变了）：{currentAnnounce && !featuredItem && !announcementsLoading && !announcementsError ? (
+-- red-base-mobile-dashboard-retry
+✖ 横幅上的「刷新」与下拉刷新走同一个处理函数：重取信号加一，并把主数据重新读一遍 (0.97925ms)
+✖ failing tests:
+  AssertionError [ERR_ASSERTION]: 处理函数：这一段应当在源码里恰好出现一次（找到 0 处）
+-- red-base-web-compliance-rules-retry
+✖ 阶段列表的读取单独成一个函数：进页面时取它，「刷新」也用它 (0.827685ms)
+✖ 「刷新」：有选中的阶段就重读规则；没有就先把阶段列表取回来，取不到照旧把原因显示出来 (0.161472ms)
+✖ 出错块里的按钮叫「刷新」，调的是这个函数 (0.156987ms)
+✖ failing tests:
+  AssertionError [ERR_ASSERTION]: 取阶段列表的那一段：这一段应当在源码里恰好出现一次（找到 0 处）
+  AssertionError [ERR_ASSERTION]: 「刷新」的处理函数：这一段应当在源码里恰好出现一次（找到 0 处）
+  AssertionError [ERR_ASSERTION]: 出错块里的按钮：这一段应当在源码里恰好出现一次（找到 0 处）
+-- red-base-supplier-hall-exchange-wording
+✖ 开标大厅：读不到供应商身份时，那一块说「大厅交流暂不可用」，不说「会话」 (1.008575ms)
+✖ 开标大厅：旧的说法不再出现 (0.158849ms)
+✖ failing tests:
+  AssertionError [ERR_ASSERTION]: 卡片标题
+  AssertionError [ERR_ASSERTION]: 页面上还有旧的说法：会话加载失败
+非断言报错（TypeError 之类，应当没有）：
+(end)
