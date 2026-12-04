@@ -738,8 +738,8 @@ function BidSubmitInner() {
                       <label className="b-required">投标报价</label>
                       <div className="b-form-content">
                         <div className="b-inp-group">
-                          {/* 步长＝接口接受的最小单位（万元保留 4 位小数，精确到元）。不写的话浏览器按步长 1 校验，
-                              带小数的报价在原生校验里是「无效」，读屏软件会这么播报 */}
+                          {/* 步长＝保存草稿的接口接受的最小单位（万元保留 4 位小数，精确到元；用例 number-input-step 认这个数）。
+                              不写的话浏览器按步长 1 校验，带小数的报价在原生校验里是「无效」，无障碍树里带着这个标记 */}
                           <input
                             type="number"
                             min={0}
