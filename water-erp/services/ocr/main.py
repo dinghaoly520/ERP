@@ -766,6 +766,9 @@ async def _upload_rounds(client: OnlineOcrClient, doc, pending: list, first_sub:
     if rate_limited:
         # 429 出现时同批其它份还在飞，份内立刻重试大概率再吃 429；第一轮打完、档位已降到 8 之后再补发
         await _pause(_retry_pause(result.failed))
+        if budget.exhausted():
+            budget.skip(sent[0], "resend")  # 等退避期间预算用完（R-30）：不再补发
+            return online
     sent = resend
     result = await client.recognize_pdf(_sub_pdf(doc, resend), page_offset=sent[0],
                                         record_unavailable=record_unavailable)
