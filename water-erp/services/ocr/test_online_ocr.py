@@ -1781,6 +1781,73 @@ class RemediateTest(unittest.TestCase):
         self.assertEqual(client.state.level, "full")
         self.assertTrue(any("all steps failed" in line and "page=7" in line for line in logs.output), logs.output)
 
+    # ── 补救时间预算（R-30）：过了预算不再发补救请求，没救回的页照旧落本机 ─────────────
+
+    @staticmethod
+    def run_with_budget(endpoint: FakeEndpoint, budget, text=None):
+        """对一页跑补救链，带预算；返回 (结果, 没发的请求数)。"""
+        async def scenario():
+            client = make_client(endpoint)
+            try:
+                return await remediate_length_page(client, marker_pdf(1), 7, text=text, budget=budget), budget.skipped
+            finally:
+                await client.aclose()
+        return asyncio.run(scenario())
+
+    def test_a_spent_budget_sends_nothing(self):
+        # 接口那头的批超时是 900 秒：预算用完之后接着发，只会让整批超时后被重发一遍、重复计费
+        budget = online_ocr.RescueBudget(30)
+        budget.deadline = time.monotonic() - 1  # 预算已经用完
+        endpoint = FakeEndpoint({"page-0007.pdf": reply_page("版面重发结果", "stop")})
+        with self.assertLogs("online_ocr", level="INFO") as logs:
+            result, skipped = self.run_with_budget(endpoint, budget)
+        self.assertIsNone(result, "预算用完：这一页没有救回，交本机")
+        self.assertEqual(endpoint.names(), [], "补救链一步都不发")
+        self.assertEqual(skipped, 6, "没发的请求：版面重发、图片重发、上下两条、两条红通道")
+        self.assertEqual(sum("not sent (rescue budget exhausted)" in line for line in logs.output), 6, logs.output)
+
+    def test_the_trim_fallback_still_works_once_the_budget_is_spent(self):
+        # 删废字不发请求：预算用完也照做（半页胜过空页）
+        budget = online_ocr.RescueBudget(30)
+        budget.deadline = time.monotonic() - 1
+        endpoint = FakeEndpoint()
+        with self.assertLogs("online_ocr", level="INFO"):
+            result, _skipped = self.run_with_budget(endpoint, budget, text=self.PREFIX + REPEAT_LOOP * 3)
+        self.assertEqual(result, {"page": 7, "text": self.PREFIX, "finish_reason": "stop",
+                                  "remediation": "trim", "incomplete": True})
+        self.assertEqual(endpoint.names(), [])
+
+    def test_once_the_budget_runs_out_no_further_step_is_sent(self):
+        async def slow(request, name):
+            await asyncio.sleep(0.3)
+            return page_response("…", "length")
+
+        endpoint = FakeEndpoint({"page-0007.pdf": slow})
+        budget = online_ocr.RescueBudget(0.2)
+        result, skipped = self.run_with_budget(endpoint, budget)
+        self.assertIsNone(result)
+        self.assertEqual(endpoint.names(), ["page-0007.pdf"], "第一步发出时预算还在；它回来时预算已过，后面五步都不发")
+        self.assertEqual(skipped, 5)
+
+    def test_no_budget_or_a_zero_one_keeps_the_whole_chain(self):
+        for seconds in (None, 0):
+            with self.subTest(seconds=seconds):
+                endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
+                                         "page-0007.png": reply_page("…", "length"), **regions_loop(7)})
+                with self.assertLogs("online_ocr", level="WARNING"):
+                    result, skipped = self.run_with_budget(endpoint, online_ocr.RescueBudget(seconds))
+                self.assertIsNone(result)
+                self.assertEqual(len(endpoint.names()), 6, endpoint.names())
+                self.assertEqual(skipped, 0)
+
+    def test_the_budget_starts_counting_when_it_is_made(self):
+        before = time.monotonic()
+        budget = online_ocr.RescueBudget(30)
+        self.assertAlmostEqual(budget.deadline - before, 30, delta=1)
+        self.assertFalse(budget.exhausted())
+        self.assertIsNone(online_ocr.RescueBudget(0).deadline)
+        self.assertIsNone(online_ocr.RescueBudget(None).deadline)
+
     def test_429_or_transport_error_in_remediation_moves_to_next_step(self):
         failures = {
             "429": reply(429, text="busy"),

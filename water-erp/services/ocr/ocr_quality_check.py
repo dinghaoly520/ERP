@@ -245,7 +245,8 @@ def run_page(page, dpi=None, detect=None, recognize=None) -> PageResult:
     recognize = recognize or ocr_images
     rotation = detect(service._probe_image(page))
     try:
-        texts = recognize(service._hard_page_variants(page, rotation, dpi or service.DEFAULT_DPI))
+        renders = service._hard_page_renders(page, rotation, dpi or service.DEFAULT_DPI)   # (原样, 高分辨率)，与 service 同一个像素上限
+        texts = recognize(service._hard_page_variants(*renders))
     except Exception as exc:      # 引擎起不来、模型坏了：这是环境问题，不是识别退步
         raise QualityCheckError("本机识别出错——识别引擎或模型起不来，先看服务能不能启动") from exc
     primary, *alternates = texts
