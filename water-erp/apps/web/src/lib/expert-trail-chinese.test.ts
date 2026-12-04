@@ -14,14 +14,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { stripComments } from './__tests__/helpers/strip-comments';
 
 const SRC = fileURLToPath(new URL('../../', import.meta.url));
-
-/** 去注释（与 refresh-button-wording.test.ts 同款）：块注释里若写着动作值，不算页面真的配了标签 */
-const stripComments = (src: string) => src
-  .replace(/^[ \t]*\/\/.*$/gm, '')
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, (m) => m.replace(/[^\n]/g, ''))
-  .replace(/(?<![A-Za-z0-9*])\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''));
 
 /** 后端 ExpertInvitationLog 会写入的全部动作值（apps/api 各写点枚举；新增写点须同步这里） */
 const TRAIL_ACTIONS = ['NOTIFIED', 'RESPONDED', 'AUTO_DECLINED', 'STAFF_MARKED', 'PROMOTED', 'SWAP_OUT', 'SWAP_IN'] as const;
