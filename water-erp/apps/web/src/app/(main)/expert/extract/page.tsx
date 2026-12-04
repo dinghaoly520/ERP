@@ -3253,15 +3253,16 @@ export function ExpertExtractPage({
                 </div>
               )}
 
-              {/* 补选历史记录：每次补选的专家 + 回复状态（从 invitationData 按 expertIds 取） */}
-              {reHistory.length > 0 && (
+              {/* 补选历史记录：每次补选的专家 + 回复状态（从 invitationData 按 expertIds 取）。
+                  候补轮次（isAlt）不进本步骤（2026-12-04 用户口径：候补只在步骤6 统一表） */}
+              {(() => { const reRoundsVisible = reHistory.filter(h => !h.isAlt); return reRoundsVisible.length > 0 && (
                 <div className="neu-table-card">
                   <div className="flex items-center gap-3 py-2 mb-3 border-b border-[color-mix(in_oklch,var(--accent)_20%,transparent)]">
-                    <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--accent)_15%,transparent)] text-[11px] font-extrabold text-[var(--accent)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">{reHistory.length}</div>
+                    <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--accent)_15%,transparent)] text-[11px] font-extrabold text-[var(--accent)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">{reRoundsVisible.length}</div>
                     <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">补选历史</span>
                   </div>
                   <div className="space-y-3">
-                    {reHistory.map((h, hi) => {
+                    {reRoundsVisible.map((h, hi) => {
                       const idSet = new Set(h.expertIds);
                       const experts = (invitationData?.experts ?? []).filter(e => idSet.has(e.userId));
                       const confirmed = experts.filter(e => e.invitationStatus === 'confirmed').length;
@@ -3380,7 +3381,7 @@ export function ExpertExtractPage({
                     })}
                   </div>
                 </div>
-              )}
+              ); })()}
             </>
           )}
           {!invitationData && (
