@@ -59,13 +59,14 @@ const TYPE_FROM_CALLER: Array<[file: string, wrapperTag: string, why: string]> =
 const WRAPPER_TAGS = TYPE_FROM_CALLER.map(([, tag]) => tag).filter(Boolean);
 
 /** 属性段里第一个展开属性（JSX 的 `{...rest}`，写在属性这一层）在属性段里的位置——没有返回 -1。
- *  事件处理函数里 `({ ...f })` 那种对象展开不算（它不在属性这一层） */
+ *  事件处理函数里 `({ ...f })` 那种对象展开不算（它不在属性这一层）；属性值里转义的引号不算引号 */
 function spreadAttrAt(attrs: string): number {
   let depth = 0;
   let quote: string | null = null;
   for (let i = 0; i < attrs.length; i++) {
     const ch = attrs[i];
-    if (quote) {
+    if (ch === "\\") i++;
+    else if (quote) {
       if (ch === quote) quote = null;
     } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
     else if (ch === "{") {
@@ -77,9 +78,12 @@ function spreadAttrAt(attrs: string): number {
 }
 
 /** 源码里每个 <input …>，连同登记的包装件 <SpInput …>：所在文件、标签名、行、属性段。
- *  找标签的结尾要认得属性里的引号和花括号——`onChange={() => …}` 里那个 > 不是标签的结尾。
- *  属性段读不懂时不悄悄跳过（跳过等于这个输入框不查），而是报错：花括号对不上（属性里的正则字面量带了 }）、
- *  到文件结尾都没找到标签的结尾（多半是属性里的正则字面量带了引号，引号配错了对）。 */
+ *  找标签的结尾要认得属性里的引号和花括号——`onChange={() => …}` 里那个 > 不是标签的结尾；转义的引号（属性值里的 \"）不算引号。
+ *  属性段读不懂时不悄悄跳过（跳过等于这个输入框不查），而是报错，三种情形：
+ *  - 花括号对不上（属性里的正则字面量带了 }）；
+ *  - 到文件结尾都没找到标签的结尾（多半是属性里的正则字面量带了引号，引号配错了对）；
+ *  - 标签收尾以后同一行里紧跟着的又像属性——引号配错了对、后面的属性值里又有 > 时，标签会在这里收早了，
+ *    后面的 type 没读到，数字输入框就成了「没写 type 的」（`onChange={(e) => set(v.replace(/'/g, ''))} placeholder='} >' type="number"`）。 */
 function inputTags(source: Source): InputTag[] {
   const open = new RegExp(`<(${["input", ...WRAPPER_TAGS].join("|")})(?=[\\s/>])`, "g");
   const out: InputTag[] = [];
@@ -90,7 +94,8 @@ function inputTags(source: Source): InputTag[] {
     let i = open.lastIndex;
     for (; i < source.src.length; i++) {
       const ch = source.src[i];
-      if (quote) {
+      if (ch === "\\") i++;
+      else if (quote) {
         if (ch === quote) quote = null;
       } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
       else if (ch === "{") depth++;
@@ -104,6 +109,9 @@ function inputTags(source: Source): InputTag[] {
     }
     if (i >= source.src.length) {
       throw new Error(`读不懂 ${source.file}:${line} 的 <${m[1]}> 的属性段：到文件结尾都没找到标签的结尾（多半是属性里的正则字面量带了引号，引号配错了对）`);
+    }
+    if (/^[^\n"'`]*['"]\s*[A-Za-z_$][\w$.-]*\s*=/.test(source.src.slice(i + 1, i + 201))) {
+      throw new Error(`读不懂 ${source.file}:${line} 的 <${m[1]}> 的属性段：标签收尾以后紧跟着的又像属性——多半是属性里的正则字面量带了引号，引号配错了对，标签收早了`);
     }
     out.push({ file: source.file, tag: m[1], line, attrs: source.src.slice(open.lastIndex, i) });
   }
@@ -368,10 +376,12 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
         "<input onChange={(e) => set((f) => ({ ...f, name: e.target.value }))} />",
         '<input type="number" step="0.25" />',
         '<input placeholder="a {...p} b" />',
+        '<input placeholder="a\\">b" type="number" step={0.5} />',
+        '<input placeholder="a\\" {...p}" />',
       ].join("\n"),
     ),
-    ["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25"],
-    "引号里的 > 不是结尾（第 2 行的步长在引号后面也读得到）、花括号里的 > 不是结尾（第 4 行的步长在箭头函数后面也读得到）、步长写成 {0.5}、'0.01'、{0.0001}、\"0.25\" 都算数、密码框那种在文字与密码之间切的动态 type 不算数字、没有 type 的按文本框不算、文本框带着 step 也不算、标签名连着别的字的不算、属性名以 type 结尾的不算、事件处理函数里的对象展开不算展开属性（第 10 个样本，拼出来在第 13 行——算的话这个没登记的文件会报错）、属性值引号里的 {...} 也不算展开属性（第 15 行——算的话同样会报错）",
+    ["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25", "16:0.5"],
+    "引号里的 > 不是结尾（第 2 行的步长在引号后面也读得到）、花括号里的 > 不是结尾（第 4 行的步长在箭头函数后面也读得到）、步长写成 {0.5}、'0.01'、{0.0001}、\"0.25\" 都算数、密码框那种在文字与密码之间切的动态 type 不算数字、没有 type 的按文本框不算、文本框带着 step 也不算、标签名连着别的字的不算、属性名以 type 结尾的不算、事件处理函数里的对象展开不算展开属性（第 10 个样本，拼出来在第 13 行——算的话这个没登记的文件会报错）、属性值引号里的 {...} 也不算展开属性（第 15 行——算的话同样会报错）、属性值里转义的引号不算引号（第 16 行引号里的 > 不收尾，type 读得到；第 17 行引号里的 {...} 不算展开属性，不报错）",
   );
   assert.deepEqual(
     steps(
@@ -433,6 +443,7 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     ["样本.tsx", '<input type={"number" as const} />', /样本\.tsx:1：<input> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],
     ["样本.tsx", "<input {...props} />", /样本\.tsx:1.*展开传进来.*TYPE_FROM_CALLER/],
     ["样本.tsx", '<input type="text" {...props} />', /样本\.tsx:1.*展开传进来.*TYPE_FROM_CALLER/],
+    ["样本.tsx", `<input onChange={(e) => set(v.replace(/'/g, ''))} placeholder='} >' type="number" />`, /样本\.tsx:1.*标签收早了/],
     ["components/ui.tsx", `${wrapper.src}\n<SpInput type={kind} />`, /components\/ui\.tsx:7：<SpInput> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],
     ["components/ui.tsx", "<SpInput {...props} />", /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],
     ["components/ui.tsx", '<SpInput type="text" {...props} />', /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],
@@ -454,5 +465,10 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     () => inputTags({ file: "坏样本.tsx", src: `<input onChange={(e) => set(v.replace(/'/g, ''))} placeholder="a > b" type="number" />` }),
     /读不懂 坏样本\.tsx:1/,
     "属性里的正则字面量带了引号、引号配错对的时候要报错指出文件与行——不是把这个输入框悄悄跳过",
+  );
+  assert.throws(
+    () => inputTags({ file: "坏样本.tsx", src: `<input onChange={(e) => set(v.replace(/'/g, ''))} placeholder='} >' type="number" />` }),
+    /读不懂 坏样本\.tsx:1.*标签收早了/,
+    "引号配错了对、后面的属性值里又有 > 的时候，标签会在那里收早了——后面的 type 没读到，数字输入框就成了「没写 type 的」。要报错指出文件与行，不是悄悄放过",
   );
 });

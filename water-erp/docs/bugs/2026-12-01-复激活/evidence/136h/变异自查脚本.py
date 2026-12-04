@@ -79,6 +79,30 @@ ONLY_ONE_OFF = "assert.ok(\n      same.length >= 1,\n      1,\n      same.length
 T4_WRAP_SAMPLE = r'    ["components/ui.tsx", "<SpInput {...props} />", /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],' + "\n"
 T4_RAW_TRAILING = r'''    ["样本.tsx", '<input type="text" {...props} />', /样本\.tsx:1.*展开传进来.*TYPE_FROM_CALLER/],''' + "\n"
 T4_WRAP_TRAILING = r'''    ["components/ui.tsx", '<SpInput type="text" {...props} />', /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],''' + "\n"
+NL = "\n"
+# 转义的引号不算引号：inputTags 里那一行（缩进 6 格）、spreadAttrAt 里那一行（缩进 4 格、下一行接 else if (quote)）
+ESCAPES_IN_TAGS = r'      if (ch === "\\") i++;' + NL
+ESCAPES_IN_SPREAD = r'    if (ch === "\\") i++;' + NL + "    else if (quote) {"
+ESCAPES_IN_TAGS_OFF = "      if (false) i++;" + NL
+ESCAPES_IN_SPREAD_OFF = "    if (false) i++;" + NL + "    else if (quote) {"
+# 标签收尾以后同一行里紧跟着的又像属性 → 报错「标签收早了」
+EARLY_END_CHECK = r"""    if (/^[^\n"'`]*['"]\s*[A-Za-z_$][\w$.-]*\s*=/.test(source.src.slice(i + 1, i + 201))) {"""
+EARLY_END_OFF = "    if (false) {"
+EARLY_SAMPLE = "<input onChange={(e) => set(v.replace(/'/g, ''))} placeholder='} >' type=\"number\" />"
+T4_EARLY_UNDECIDABLE = '    ["样本.tsx", `' + EARLY_SAMPLE + "`, /样本\\.tsx:1.*标签收早了/]," + NL
+T4_EARLY_THROWS = NL.join([
+    "  assert.throws(",
+    '    () => inputTags({ file: "坏样本.tsx", src: `' + EARLY_SAMPLE + "` }),",
+    r"    /读不懂 坏样本\.tsx:1.*标签收早了/,",
+    '    "引号配错了对、后面的属性值里又有 > 的时候，标签会在那里收早了——后面的 type 没读到，数字输入框就成了「没写 type 的」。要报错指出文件与行，不是悄悄放过",',
+    "  );",
+]) + NL
+T4_RAW_ESCAPED_GT = r"""        '<input placeholder="a\\">b" type="number" step={0.5} />',""" + NL
+T4_RAW_ESCAPED_SPREAD = r"""        '<input placeholder="a\\" {...p}" />',""" + NL
+T4_RAW_EXPECT = '    ["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25", "16:0.5"],' + NL
+T4_RAW_EXPECT_NO16 = '    ["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25"],' + NL
+T4_RAW_EXPECT_15 = '    ["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25", "15:0.5"],' + NL  # 删掉前面一行样本以后，第 16 行成了第 15 行
+"      '<SpInput {...props} type=\"password\" />',\n"
 T4_WRAP_SPREAD_FIRST = "      '<SpInput {...props} type=\"password\" />',\n"
 T4_WRAP_NO_SPREAD = "      '<SpInput type=\"password\" />',\n"
 # 四个函数各有一段「引号里的字符不算语法」，各改坏一次。四段长得一样，靠缩进和紧跟的下一行区分是哪一个：
@@ -181,6 +205,11 @@ MUTANTS = [
     ("O16", "src/lib/announcement-prose.test.ts", APPEND, "\nexport const __t = () => <input type=\"number\" />;\n", 等价),
     ("O17", "src/components/__probe-number.spec.ts", None, "export const P = () => <input type=\"number\" />;\n", 等价),
     # 增量复审 H1：包装件调用处的属性里有展开属性（没写 type 的、写了 type 但展开属性排在后面的 W18）——都判不了
+    # 标签收早了（增量复审给的样本）：属性里的正则字面量带了引号、引号配错了对，后面的属性值里又有 >——
+    # 数字输入框被当成「没写 type 的」悄悄放过。现在报错。转义的引号（属性值里的反斜杠加引号）不算引号：以前会让标签收早
+    ("O20", PROBE, None, "export const P = () => " + EARLY_SAMPLE + ";" + NL, [(T3, E, "标签收早了")]),
+    ("O21", PROBE, None, 'export const P = () => <input placeholder="a\\">b" type="number" />' + NL, [(T3, A, "__probe-number.tsx:")]),
+    ("O22", PROBE, None, 'export const P = () => <input placeholder="a\\">b" type="text" />' + NL, 等价),
     ("W11", UI, APPEND, "\nexport const __ps = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} />;\n", [(T3, E, "<SpInput> 的属性是展开传进来")]),
     # 增量复审 H2：留空条目的禁令——三元写法、常量、带引号的键
     ("W12", REGISTER, REG_INP, '"营业执照上的企业全称", { type: isNum ? "number" : "text", onBlur: checkNameForCorrection }', [(R, A, "app/register/page.tsx")]),
@@ -199,7 +228,8 @@ MUTANTS = [
     ("O19", PROBE, None, 'export const P = ({ a }: { a: boolean }) => <input type={(a ? "text" : "number")} />;\n', [(T3, A, "__probe-number.tsx:")]),
     # 用例自身改坏：样本用例、登记断言要能察觉。四个函数里「引号里的字符不算语法」各改坏一次（S01、S16–S18）——
     # 去掉以后引号里的 > 会让标签提前收尾（报价框的步长读不到），或者把引号里的 {...}、?、) 当成语法（把能判的判成「判不了」，把不是展开的当成展开）
-    ("S01", TEST, *NO_QUOTES["inputTags"], [(T4, A, "")]),
+    # 找标签结尾的不认引号：引号里的 > 让标签收早，紧跟着的又像属性——报「标签收早了」（以前是读错步长、断言挂）
+    ("S01", TEST, *NO_QUOTES["inputTags"], [(T4, E, "标签收早了")]),
     ("S02", TEST, "(?:^|[\\\\s/])", "", [(T4, A, "")]),
     ("S03", TEST, 'const isNumber = values ? values.includes("number") : type.kind === "literal" && type.value === "number";', "const isNumber = true;", [(T4, A, "")]),
     ("S04", TEST, REGISTRY_LINE, "", [(T3, E, "判不了")]),
@@ -224,6 +254,10 @@ MUTANTS = [
     # S20 把属性的位置一律当成 -1，展开属性排在 type 前面的也被判成「由调用方给」，能判的报了错
     ("S19", TEST, "return type.at < spreadAttrAt(tag.attrs);", "return type.at === -1 && 0 < spreadAttrAt(tag.attrs);", [(T4, A, "")]),
     ("S20", TEST, "const at = m.index;", "const at = -1;", [(T4, E, "<SpInput> 的属性是展开传进来")]),
+    # 转义的引号、标签收早了的判断
+    ("S21", TEST, ESCAPES_IN_TAGS, ESCAPES_IN_TAGS_OFF, [(T4, E, "标签收早了")]),
+    ("S22", TEST, EARLY_END_CHECK, EARLY_END_OFF, [(T4, A, "")]),
+    ("S23", TEST, ESCAPES_IN_SPREAD, ESCAPES_IN_SPREAD_OFF, [(T4, E, "TYPE_FROM_CALLER")]),
     # 双变异体：把用例里的一条断言弄瞎，同时做上面一个源码改动——用例应当全过，说明那个改动正是被这条断言抓住的
     ("D01", [(TEST, OBJ_GUARD, OBJ_GUARD_OFF), (REGISTER, REG_INP, REG_INP_NUMBER)], None, None, 等价),
     ("D02", [(TEST, NO_LONGER, NO_LONGER_OFF), (UI, SP_INPUT, SP_INPUT_FIXED_B)], None, None, 等价),
@@ -236,13 +270,18 @@ MUTANTS = [
     ("D07", [(TEST, WRAP_THROW, WRAP_THROW_OFF), (TEST, T4_WRAP_SAMPLE, ""), (TEST, T4_WRAP_TRAILING, ""), (UI, APPEND, "\nexport const __ps = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} />;\n")], None, None, 等价),
     # D08–D10：S16–S18 的改坏 + 把对应的那一行样本删掉（D09 连期望里的那一项一起删）——还全过，说明那一行样本正是拦住这个改坏的。
     # 三行样本各管一处、互不搭伙（第 8 行取括号里的字面、不经过拆三元；第 7 行不带括号）
-    ("D08", [(TEST, *NO_QUOTES["hasSpreadAttr"]), (TEST, '        \'<input placeholder="a {...p} b" />\',\n', "")], None, None, 等价),
+    # D08 删两行样本：引号里的 {...}（第 15 行）和转义引号后面的 {...}（第 17 行）都靠「找展开属性的认得引号」才不误报
+    ("D08", [(TEST, *NO_QUOTES["hasSpreadAttr"]), (TEST, '        \'<input placeholder="a {...p} b" />\',\n', ""), (TEST, T4_RAW_ESCAPED_SPREAD, ""), (TEST, T4_RAW_EXPECT, T4_RAW_EXPECT_15)], None, None, 等价),
     ("D09", [(TEST, *NO_QUOTES["splitTernary"]), (TEST, '      \'<input type={mode === "a?b" ? "number" : "text"} step={0.5} />\',\n', ""),
              (TEST, '["2:0.5", "3:0.01", "5:0.25", "7:0.5"]', '["2:0.5", "3:0.01", "5:0.25"]')], None, None, 等价),
     ("D10", [(TEST, *NO_QUOTES["unwrapParens"]), (TEST, '      \'<input type={("a)")} />\',\n', "")], None, None, 等价),
     # D11、D12：S19、S20 的改坏 + 把拦住它的那一行（或两行）样本弄瞎——还全过
     ("D11", [(TEST, "return type.at < spreadAttrAt(tag.attrs);", "return type.at === -1 && 0 < spreadAttrAt(tag.attrs);"), (TEST, T4_RAW_TRAILING, ""), (TEST, T4_WRAP_TRAILING, "")], None, None, 等价),
     ("D12", [(TEST, "const at = m.index;", "const at = -1;"), (TEST, T4_WRAP_SPREAD_FIRST, T4_WRAP_NO_SPREAD)], None, None, 等价),
+    # D13–D15：S22、S21、S23 的改坏 + 把拦住它的样本删掉（D14 连期望里的那一项一起删）——还全过
+    ("D13", [(TEST, EARLY_END_CHECK, EARLY_END_OFF), (TEST, T4_EARLY_UNDECIDABLE, ""), (TEST, T4_EARLY_THROWS, "")], None, None, 等价),
+    ("D14", [(TEST, ESCAPES_IN_TAGS, ESCAPES_IN_TAGS_OFF), (TEST, T4_RAW_ESCAPED_GT, ""), (TEST, T4_RAW_ESCAPED_SPREAD, ""), (TEST, T4_RAW_EXPECT, T4_RAW_EXPECT_NO16)], None, None, 等价),
+    ("D15", [(TEST, ESCAPES_IN_SPREAD, ESCAPES_IN_SPREAD_OFF), (TEST, T4_RAW_ESCAPED_SPREAD, "")], None, None, 等价),
 ]
 
 

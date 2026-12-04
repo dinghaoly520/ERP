@@ -9,7 +9,7 @@
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 4744.392325
+# duration_ms 4642.292374
 
 ━━ tsc --noEmit -p . --incremental false ━━
 （无输出，退出码 0）
