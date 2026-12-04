@@ -205,7 +205,9 @@ export function BidConfirmPanel({ isOpen, onClose, project, round, onAbort, onSy
   }, [workspace, detail, project]);
   // 正选专家替换弹窗
   const [replaceModalOpen, setReplaceModalOpen] = useState(false);
-  const [replaceModalExpert, setReplaceModalExpert] = useState<{ id: string; name: string; isLead: boolean } | null>(null);
+  // 存整行（2026-12-04 修复：此前只存 {id,name,isLead}，换出卡 expertMeta 读 expertName/major/
+  // title/user 全取不到——卡片整排空白），name 保留为 toast/展示别名
+  const [replaceModalExpert, setReplaceModalExpert] = useState<(BidWorkspaceExpert & { name: string }) | null>(null);
   // 补抽弹窗（2026-12-03）：开标后专家无法前往——按席位就地补抽一名（配额 1 人）+ 短信通知 + 轮次记录
   const [reExtractOpen, setReExtractOpen] = useState(false);
   const [reExtractTarget, setReExtractTarget] = useState<{ userId: string; name: string; alreadyDeclined: boolean } | null>(null);
@@ -511,9 +513,11 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
   // 2026-09-23 口径修订（方案 A）：评标启动后才锁死专家组——OPENING 且正选未签到仍可递补（现场签到前换人窗口）
   // 复审 F3（2026-09-24）：ABORTED（流标）同锁——后端同口径
   const isEvalStarted = stage === 'EVALUATING' || stage === 'ARCHIVED' || stage === 'ABORTED';
-  // 可用候补：排除已婉拒（后端 409 ALTERNATE_DECLINED 双保险）
+  // 可用候补：排除已婉拒（后端 409 ALTERNATE_DECLINED 双保险）与替换换出者
+  // （2026-12-04 用户口径：换出即无法到场，不再可被替换/递补）
+  const swappedOutSet = new Set(workspace?.swappedOutUserIds ?? []);
   const availableAlts = (workspace?.experts ?? []).filter(
-    x => x.expertRole === '候补' && x.invitationStatus !== 'declined',
+    x => x.expertRole === '候补' && x.invitationStatus !== 'declined' && !swappedOutSet.has(x.userId!),
   );
 
   /* ── 操作 ── */
@@ -862,23 +866,19 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                   <EmptyHint text="尚未组建专家组。请先在「专家抽取」步骤完成抽取并通知。" />
                 ) : (
                   (() => {
-                    // 在册专家（未婉拒）+ 已婉拒分区：2026-10-23 用户口径——婉拒专家不计入
-                    // 评标专家；2026-12-03 补抽起在表尾以「无法到场」角色展示（席位留痕+补抽入口）。
+                    // 全名册展示（2026-12-04 用户口径重申：婉拒者也留在原本轮次原位，不消失）——
+                    // 在册（未婉拒）+ 已婉拒并表：婉拒正选=无法到场（红）、婉拒候补=已婉拒（灰），
+                    // 无签到无操作；排序=组长/正选/候补 + 行创建序（原位不动）。
                     // 候补 invitationStatus 默认 pending（不要求 RSVP），有记录即已选定。
-                    const activeExperts = workspace.experts.filter(
-                      e => e.invitationStatus !== 'declined',
-                    );
-                    // 已婉拒/无法到場者不进本表（2026-12-03 用户裁定：只在专家抽取页面展示）——
-                    // 仍作为补抽池排除集与补抽角色判定的数据源
                     const departedRows = workspace.departedExperts ?? [];
-                    // 组长第一、正选在前、候补在后（2026-11-26 用户裁定，与基本信息/商谈小组
-                    // 同口径）——workspace 原序按 DB collation 排中文 expertRole，组长位置随机；
-                    // 稳定排序保留组内先后
-                    const roleRank = (e: typeof activeExperts[0]) => (e.isLead ? 0 : e.expertRole === '候补' ? 2 : 1);
-                    const orderedExperts = [...activeExperts].sort((a, b) => roleRank(a) - roleRank(b));
+                    const allRows = [...workspace.experts, ...departedRows];
+                    // 组长第一、正选在前、候补在后（2026-11-26 用户裁定）；同组内按行创建序=原位
+                    const roleRank = (e: typeof allRows[0]) => (e.isLead ? 0 : e.expertRole === '候补' ? 2 : 1);
+                    const orderedExperts = [...allRows].sort((a, b) =>
+                      roleRank(a) - roleRank(b) || new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime());
                     const hasAlts = availableAlts.length > 0;
-                    if (activeExperts.length === 0) {
-                      return <EmptyHint text="所有专家均已拒绝或超时，暂无确认的专家组成员。" />;
+                    if (orderedExperts.length === 0) {
+                      return <EmptyHint text="尚未组建专家组。" />;
                     }
                     // 补抽角色判定（2026-12-03）：只认显式落库标记 source='RE_EXTRACT'——
                     // 时间推断不可用（主名单重抽的行创建时刻同样晚于开标时间，会全体误标）
@@ -917,8 +917,9 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                             {orderedExperts.map((e, i) => {
                               const isAlt = e.expertRole === '候补';
                               const reExtracted = isReExtracted(e);
+                              const departed = e.invitationStatus === 'declined';
                               return (
-                                <tr key={e.id} className="row-clickable">
+                                <tr key={e.id} className="row-clickable" style={departed ? { opacity: 0.72 } : undefined}>
                                   <td className="text-center text-[var(--muted-foreground)] tabular-nums">{i + 1}</td>
                                   <td className="font-medium text-[var(--foreground)]">
                                     {e.expertName}
@@ -936,20 +937,22 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                   <td className="text-[var(--muted-foreground)]">{cleanDepartment((e as any).user?.department?.name)}</td>
                                   <td className="text-[var(--muted-foreground)]">{resolveTitle(e) || '—'}</td>
                                   <td>
-                                    {isAlt ? <StatusBadge tone="orange">候补</StatusBadge>
+                                    {e.invitationStatus === 'declined'
+                                      ? (isAlt ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)
+                                      : isAlt ? <StatusBadge tone="orange">候补</StatusBadge>
                                       : reExtracted ? <StatusBadge tone="purple">补抽</StatusBadge>
                                       : <StatusBadge tone="blue">正选</StatusBadge>}
                                   </td>
                                   <td>
-                                    {isAlt ? <span className="text-[11px] text-[var(--muted-foreground)]">—</span> : e.signedIn ? <StatusBadge tone="green">已签到</StatusBadge> : <StatusBadge tone="gray">未签到</StatusBadge>}
+                                    {e.invitationStatus === 'declined' || isAlt ? <span className="text-[11px] text-[var(--muted-foreground)]">—</span> : e.signedIn ? <StatusBadge tone="green">已签到</StatusBadge> : <StatusBadge tone="gray">未签到</StatusBadge>}
                                   </td>
                                   <td className="text-center">
                                     <div className="flex justify-center gap-1">
                                       {/* 替换=与候补互换（2026-10-23 口径）；补抽=按席位就地重抽（2026-12-03） */}
-                                      {!isAlt && hasAlts && !isEvalStarted && !e.signedIn && (
-                                        <button onClick={() => { setReplaceModalExpert({ id: e.id, name: e.expertName, isLead: e.isLead ?? false }); setReplaceModalAlt(null); setReplaceModalError(null); setReplaceModalOpen(true); }} className="neu-btn-xs">替换</button>
+                                      {!departed && !isAlt && hasAlts && !isEvalStarted && !e.signedIn && (
+                                        <button onClick={() => { setReplaceModalExpert({ ...e, name: e.expertName }); setReplaceModalAlt(null); setReplaceModalError(null); setReplaceModalOpen(true); }} className="neu-btn-xs">替换</button>
                                       )}
-                                      {!isAlt && !isEvalStarted && !e.signedIn && (
+                                      {!departed && !isAlt && !isEvalStarted && !e.signedIn && (
                                         <button onClick={() => { setReExtractTarget({ userId: e.userId!, name: e.expertName, alreadyDeclined: false }); setReExtractOpen(true); }} className="neu-btn-xs is-info">补抽</button>
                                       )}
                                     </div>

@@ -2137,6 +2137,7 @@ export function ProjectDetailPanel({
                 </div>
                 <ExpertInfoField
                   value={extractedInfoOverride?.expertInfo ?? item.expertInfo}
+                  bidProjectId={bpRefs.find(r => r.round === (item.currentRound ?? 1))?.id ?? null}
                 />
               </div>
 

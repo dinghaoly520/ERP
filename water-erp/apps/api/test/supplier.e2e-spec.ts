@@ -130,6 +130,8 @@ describe('Supplier (e2e)', () => {
         legalPersonIdCard: '510104199001011234', // 注册 2.0 必填（18 位）
         registeredAddress: '测试地址',
         businessScope: '测试范围',
+        establishedDate: '2010-01-01',
+        companyProfile: 'E2E 测试企业简介。',
         username: orphanUsername,
         displayName: '孤儿测试',
         password: 'Test1234', // 注册 2.0 口令强度（≥8 位含字母数字）
@@ -189,6 +191,8 @@ describe('Supplier (e2e)', () => {
       legalPersonIdCard: '510104198808080001',
       registeredAddress: '成都市高新区',
       businessScope: '水利工程',
+      establishedDate: '2010-01-01',
+      companyProfile: 'E2E 测试企业简介。',
       displayName: 'E2E Token 轨',
       password: 'Test1234',
       registrationPhone: phone,
@@ -375,6 +379,8 @@ describe('Supplier (e2e)', () => {
       legalPersonIdCard,
       registeredAddress: '成都市高新区',
       businessScope: '水利工程',
+      establishedDate: '2010-01-01',
+      companyProfile: 'E2E 测试企业简介。',
       displayName: '赵六',
       password: 'Test1234',
       email: 'corr-e2e@test.com',
@@ -383,6 +389,26 @@ describe('Supplier (e2e)', () => {
       contacts: [{ name: '赵六', phone, idCard: contactIdCard, isPrimary: true }],
       qualifications: [{ type: '营业执照', name: '企业法人营业执照', fileUrl }],
       tags: ['物资供应', '工程服务'],
+    });
+
+    it('注册必填契约：缺企业简介/成立日期 → 400（DTO 校验管道，2026-12-04）', async () => {
+      const fileUrl = await uploadLicense();
+      const missingDate: Record<string, unknown> = registerPayload(fileUrl, supplierName);
+      delete missingDate.establishedDate;
+      await request(app.getHttpServer())
+        .post('/api/supplier/register')
+        .set('X-Portal', 'public')
+        .send(missingDate)
+        .expect(400);
+      const missingProfile: Record<string, unknown> = registerPayload(fileUrl, supplierName);
+      delete missingProfile.companyProfile;
+      await request(app.getHttpServer())
+        .post('/api/supplier/register')
+        .set('X-Portal', 'public')
+        .send(missingProfile)
+        .expect(400);
+      // 验证码未被消费（两次 400 均在凭据消费之前）
+      expect(await prisma.supplier.findFirst({ where: { creditCode } })).toBeNull();
     });
 
     it('注册 → 退回 → 补正回填 → 重提 → 驳回清洗 → 壳重开 → 撤回 → 同手机号/法人证/联系人证重报', async () => {
@@ -603,6 +629,16 @@ describe('Supplier (e2e)', () => {
         name: `${supplierName}（撤回后重报）`,
         supplierNo: shell!.supplierNo,
       });
+
+      // 10. 国资监管对接表格「成立日期」列 = 供应商档案「企业注册成立日期」（2026-12-04 用户裁定）：
+      //     管理端提取接口（真库）里该供应商行的 foundingDate 取注册时填的 2010-01-01
+      const sasac = await request(app.getHttpServer())
+        .get('/api/sasac/extract')
+        .set('Cookie', adminCookie)
+        .set('X-Portal', 'web')
+        .expect(200);
+      expect(sasac.body.suppliers.find((r: { name: string }) => r.name === `${supplierName}（撤回后重报）`))
+        .toMatchObject({ creditCode, foundingDate: '2010-01-01' });
     });
   });
 
@@ -646,6 +682,8 @@ describe('Supplier (e2e)', () => {
       legalPersonIdCard: '510104199001019999',
       registeredAddress: '测试地址',
       businessScope: '测试范围',
+      establishedDate: '2010-01-01',
+      companyProfile: 'E2E 测试企业简介。',
       username: 'ignored', // 注册强制 username=统一社会信用代码，此值被忽略
       displayName: '查重引导',
       password: 'Test1234',

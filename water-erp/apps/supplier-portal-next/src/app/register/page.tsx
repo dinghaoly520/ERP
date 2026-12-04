@@ -688,7 +688,8 @@ export default function RegisterPage() {
       if (!basic.industry) e.industry = "请选择所属的国民经济行业";
       if (!basic.registeredCapital.trim()) e.registeredCapital = "请输入注册资金（万元，数字）";
       else if (!/^\d+(\.\d{1,2})?$/.test(basic.registeredCapital.trim()) || Number(basic.registeredCapital) <= 0) e.registeredCapital = "注册资金须为正数字（最多两位小数）";
-      if (basic.companyProfile.length > COMPANY_PROFILE_MAX) e.companyProfile = `企业简介不能超过 ${COMPANY_PROFILE_MAX} 字`;
+      if (!basic.companyProfile.trim()) e.companyProfile = "请输入企业简介";
+      else if (basic.companyProfile.length > COMPANY_PROFILE_MAX) e.companyProfile = `企业简介不能超过 ${COMPANY_PROFILE_MAX} 字`;
       if (!basic.businessScope.trim()) e.businessScope = "请输入主要经营业务范围";
       if (!basic.legalPerson.trim()) e.legalPerson = "请输入法定代表人姓名";
       if (!basic.legalPersonIdCard.trim()) e.legalPersonIdCard = "请输入法定代表人身份证号";
@@ -1265,11 +1266,11 @@ export default function RegisterPage() {
                 {item("companyProfile", "企业简介", (
                   <>
                     <textarea className="reg-inp" rows={4} maxLength={COMPANY_PROFILE_MAX} value={basic.companyProfile}
-                      placeholder="简介企业基本情况、主营业务、生产能力、资质荣誉等（1000 字以内，选填）"
+                      placeholder="简介企业基本情况、主营业务、生产能力、资质荣誉等（1000 字以内）"
                       onChange={(e) => setBasic((b) => ({ ...b, companyProfile: e.target.value }))} />
                     <span className="reg-char-count">{basic.companyProfile.length}/{COMPANY_PROFILE_MAX}</span>
                   </>
-                ))}
+                ), true)}
           </RegistrationSection>
 
           <RegistrationSection icon={ShieldCheck} title="法人信息" hint="须与营业执照登记一致">

@@ -594,7 +594,7 @@ function LedgerRow({
             {/* 评审专家名单（2026-11-16 统一：与项目管理同款只读名册表——组长皇冠/正选候补徽标） */}
             {item.sourceType === "PROJECT_MANAGEMENT" && item.expertInfo && (
               <div className="mt-2.5">
-                <ExpertInfoField value={item.expertInfo} />
+                <ExpertInfoField value={item.expertInfo} pmItemId={item.projectManagementId} />
               </div>
             )}
 
