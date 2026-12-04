@@ -209,15 +209,21 @@ function recoveryWiring(code: string, page: string) {
   const [, data, options] = splitArgs(callArgs(code, 'useAutoSave('));
   const pausedWhen = /\bpaused:\s*([A-Za-z_$][\w$]*)/.exec(options)?.[1];
   assert.ok(pausedWhen, page + '：自动保存要传「暂停」，跟着提示开没开走——不传的话，提示还开着就落盘，旧草稿被盖掉');
+  // 「暂停」的值整个取到下一个逗号或收尾：只认开头那个名字的话，「提示开没开 || 别的条件」也查不出来——
+  // 提示已经收起、别的条件为真时自动保存还停着，这一页再也不存草稿
+  const pausedExpr = /\bpaused:\s*([^,}]+)/.exec(options)?.[1]?.trim();
   const [open, seenData, onDismiss] = splitArgs(callArgs(code, 'useDismissRecoveryWhenDataChanges('));
-  return { data, pausedWhen, open, seenData, onDismiss };
+  return { data, pausedWhen, pausedExpr, open, seenData, onDismiss };
 }
 const hookCode = flat(hookSrc);
 
 test('钩子接线：副作用里用这个判定，只有判「落盘」才标记未保存、才计时写浏览器本地', () => {
-  const judge = 'judgeAutoSave(baseline.current, options.enabled !== false, json, options.paused === true)';
-  assert.equal(hookSrc.split(judge).length - 1, 1, '判定只调一处，「暂停」按布尔传进去');
-  const judgeAt = hookSrc.indexOf(judge);
+  assert.equal(count(hookCode, 'judgeAutoSave('), 2, '定义一次、只调一处');
+  const [, enabledArg, jsonArg, pausedArg] = splitArgs(callArgs(hookCode, 'if (judgeAutoSave('));
+  assert.equal(enabledArg, 'options.enabled !== false', '「是否启用」传进判定');
+  assert.equal(jsonArg, 'json');
+  assert.ok(/options\.paused\b/.test(pausedArg ?? ''), '「暂停」这个选项要传进判定（怎么转成布尔随意）');
+  const judgeAt = hookSrc.indexOf('judgeAutoSave(baseline.current');
   const onlySave = hookSrc.indexOf('!== "save") return;', judgeAt);
   assert.ok(onlySave > judgeAt, '不判「落盘」就到此为止');
   const markDirty = hookSrc.indexOf('setDirty(true);', judgeAt);
@@ -329,7 +335,7 @@ test('注册页：「重新开始」恢复提示改调 discardDraft；补正回�
 test('提交页：恢复提示还开着时自动保存暂停；表单内容一变就把提示收起——两处看的是同一份表单内容、同一个「提示开没开」', () => {
   const w = recoveryWiring(flat(submitSrc), '提交页');
   assert.equal(w.data, 'form');
-  assert.equal(w.pausedWhen, w.open, '「暂停」和「收起」看的是同一个状态');
+  assert.equal(w.pausedExpr, w.open, '「暂停」和「收起」看的是同一个状态——「暂停」后面不接别的条件');
   assert.equal(w.seenData, w.data, '「内容一变就收起」看的就是交给自动保存的那份内容——少看一个字段，在那个字段里输入提示不收起、自动保存一直停着');
   assert.ok(!w.onDismiss.includes('draft.'), '收起提示只是收起：不删浏览器里的旧草稿——用户输入一下马上离开的话，旧草稿还在，下次还能恢复');
 });
@@ -337,7 +343,7 @@ test('提交页：恢复提示还开着时自动保存暂停；表单内容一�
 test('注册页：恢复提示还开着时自动保存暂停；表单内容一变就把提示收起——两处看的是同一份草稿内容、同一个「提示开没开」', () => {
   const w = recoveryWiring(flat(registerSrc), '注册页');
   assert.equal(w.data, 'draftData');
-  assert.equal(w.pausedWhen, w.open, '「暂停」和「收起」看的是同一个状态');
+  assert.equal(w.pausedExpr, w.open, '「暂停」和「收起」看的是同一个状态——「暂停」后面不接别的条件');
   assert.equal(w.seenData, w.data, '「内容一变就收起」看的就是交给自动保存的那份内容——少看一个字段，在那个字段里输入提示不收起、自动保存一直停着');
   assert.ok(!w.onDismiss.includes('draft.'), '收起提示只是收起：不删浏览器里的旧草稿——用户输入一下马上离开的话，旧草稿还在，下次还能恢复');
 });
