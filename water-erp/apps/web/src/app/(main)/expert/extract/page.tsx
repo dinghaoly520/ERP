@@ -1624,11 +1624,11 @@ export function ExpertExtractPage({
     for (const h of reHistory) { if (!h.isAlt) for (const uid of h.expertIds) s.add(uid); }
     return s;
   }, [reHistory]);
-  // 步骤4 正选表 = 库内正选全集（确认与婉拒都留在原本轮次原位，2026-12-04 用户口径）− 补选轮次成员。
+  // 步骤4 正选表 = 库内正选全集（确认与婉拒都留在原本轮次原位，2026-12-04 用户口径）− 补选轮次成员
+  // − 开标确认页补抽的专家（source=RE_EXTRACT，同日裁定：补抽产物属开标确认域，只在那边显示）。
   // 婉拒者行内显「无法参加」+恢复操作；递补转正者（不在任何轮次）进入此表获得完整操作列。
-  // 注：撤独立「已婉拒」块时的脚本半途失败，本过滤器曾漏改致婉拒者在步骤4整页消失（12-04 实录）。
   const mainTableExperts = useMemo(
-    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && !reRoundMemberIds.has(e.userId)),
+    () => (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && !reRoundMemberIds.has(e.userId) && (e as any).source !== 'RE_EXTRACT'),
     [invitationData, reRoundMemberIds],
   );
   // 候补实时表（2026-12-03 用户口径：交换/递补后换出来的候补在本页可见、可操作）——库内现任候补全集，
@@ -3102,7 +3102,7 @@ export function ExpertExtractPage({
 
               {/* 总席位汇总：原始 + 各轮补选的总体进度（在册=非婉拒正选，F8 口径——待回复也占席） */}
               {(() => {
-                const allMain = (invitationData?.experts ?? []).filter(e => e.expertRole === '正选');
+                const allMain = (invitationData?.experts ?? []).filter(e => e.expertRole === '正选' && (e as any).source !== 'RE_EXTRACT');
                 const totalConfirmed = allMain.filter(e => e.invitationStatus === 'confirmed').length;
                 const totalPending = allMain.filter(e => e.invitationStatus === 'pending').length;
                 const totalDeclined = allMain.filter(e => e.invitationStatus === 'declined').length;
