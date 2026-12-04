@@ -465,6 +465,7 @@ function BidSubmitInner() {
       });
       draft.clearDraft(); // 本地自动草稿缓存（localStorage）
       draft.markClean(); // 离开守卫复位
+      setShowRecovery(false); // 草稿已经删了，「检测到本地草稿，是否恢复？」一并收起——留着的话点「恢复草稿」也只是把它收起
       toast.success("草稿已删除");
     } catch { /* API 层已全局错误 toast（服务端 error 文案，如 DRAFT_NOT_FOUND/DRAFT_NOT_DELETABLE） */ }
     finally { setDeleting(false); }

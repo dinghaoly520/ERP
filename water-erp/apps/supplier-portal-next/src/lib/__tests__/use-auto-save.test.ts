@@ -184,6 +184,16 @@ test('提交页：「删除草稿」里清空表单和清除草稿在同一段�
   assert.ok(!body.slice(Math.min(emptied, cleared), Math.max(emptied, cleared)).includes('await'), '两步之间不能有等待——分在两次提交里的话，清空的那一下会被当成新改动存起来');
 });
 
+test('提交页：「删除草稿」成功之后把恢复提示收起——草稿已经没了，提示留着的话点「恢复草稿」也只是把它收起、什么都不回填', () => {
+  const body = braceBody(flat(submitSrc), 'async function confirmDeleteDraft(');
+  const tried = braceBody(body, 'try {');
+  const deletedAt = tried.indexOf('await api.delete(');
+  const closedAt = tried.indexOf('setShowRecovery(false);');
+  assert.ok(deletedAt > 0, '删除草稿要发删除请求');
+  assert.ok(closedAt > deletedAt, '恢复提示在删除请求成功之后才收起——请求失败（走 catch）时草稿还在，提示要留着');
+  assert.equal(count(body, 'setShowRecovery(false);'), 1, '整个处理函数里只收这一次');
+});
+
 test('注册页：「重新开始」恢复提示改调 discardDraft；补正回填和两处提交成功之后仍清除草稿', () => {
   const code = flat(registerSrc);
   const body = handlerBody(code, 'discardRecovery');
