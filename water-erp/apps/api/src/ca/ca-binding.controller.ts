@@ -37,9 +37,10 @@ export class CaBindDto {
 
 /** 平台接收的投递方式（兼容字段 allowedEnvelopeVersions 的取值，与账号有没有绑定无关）。
  *  2026-12-02 之前的提交页拿这个字段当第一道闸——里面没有新版就说「新版加密投递通道尚未开放」，有才往下看绑定。
- *  所以这里必须恒列两种：取值跟着绑定走（没绑回空）的话，接口先于门户上线时，没绑证书的供应商在旧页面上照旧被误报。
- *  「这个账号现在能不能投」看 activeBinding；投递链从不看这个字段。服务端关掉旧方式（dual-v2）的投递后，这里同步只留新版 */
-const PLATFORM_ENVELOPE_VERSIONS = ['dual-v2', 'dual-v3'];
+ *  所以这里必须恒列新版：取值跟着绑定走（没绑回空）的话，接口先于门户上线时，没绑证书的供应商在旧页面上照旧被误报。
+ *  「这个账号现在能不能投」看 activeBinding；投递链从不看这个字段。
+ *  2026-12-04（本地票 136m）：服务端投递入口已关闭 dual-v2，此处同步只留新版 dual-v3。 */
+const PLATFORM_ENVELOPE_VERSIONS = ['dual-v3'];
 
 @ApiTags('CA 绑定')
 @Controller('ca')

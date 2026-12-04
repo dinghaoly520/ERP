@@ -24,8 +24,8 @@ import { assertCreditCodeChangeable } from '../supplier/credit-code-change.util'
 import { resolveEnvelopeVersion } from './envelope-version.util';
 import { assertStagedAssetIntact } from './staged-asset-gate.util';
 import { resolveOpeningAmountUnitMap } from '../bid/opening-amount-unit.util';
-import { encryptBuffer, decryptBuffer, streamToBuffer } from '../announcement/bid-document.crypto';
-import { wrapKey, unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
+import { decryptBuffer, streamToBuffer } from '../announcement/bid-document.crypto';
+import { unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
 import { sealField, openField } from '../common/crypto/field-crypto';
 import { sealChangeValue, openChangeValue } from '../supplier/change-record-pii';
 import { captureChangeOldValue } from '../supplier/change-old-value.util';
@@ -47,10 +47,6 @@ import { assertDecryptCheckInQuorum } from '../bid/decrypt-quorum.util';
 import { LlmService } from '../local-ai/llm.service';
 import type { TenderRequirements } from '../ai-bid-analysis/types';
 import * as crypto from 'crypto';
-
-/** A-89：标书角色明文版式强制 PDF 的对外文案——service 抛错与 spec 全字断言共用同一来源，防字面量漂移 */
-export const BID_FILE_MUST_BE_PDF_MSG = (role: string) =>
-  `投标文件（${role}）必须为 PDF 版式文件（版式转换口径）——请转换后重新加密上传`;
 
 /** 供应商投标提交/草稿共用的可持久化字段 */
 type BidSubmissionData = {
@@ -103,10 +99,6 @@ function pickBidSubmissionFields(data: BidSubmissionData) {
     bidBondAssetId: data.bidBondAssetId,
     fileHash: data.fileHash,
     signature: data.signature,
-    // 双信封 v2：信封原样落库（Json 列）；旧轨恒 undefined → 列不动。
-    // DualEnvelope 接口无隐式索引签名，入 Prisma Json 列需经 unknown 收口。
-    envelope: (data.envelope ?? undefined) as unknown as Prisma.InputJsonValue | undefined,
-    envelopeVersion: data.envelope?.version ?? undefined,
   };
 }
 
@@ -2442,7 +2434,7 @@ export class SupplierPortalService {
     // 前端「完整标书/拆分文件」字段归一到三角色契约，否则 pickBidSubmissionFields 丢弃 → 标书丢失 → 流标。
     normalizeBidFileAssets(data);
 
-    const { supplier, project } = await this.assertCanSubmitBid(supplierId, projectId);
+    const { supplier } = await this.assertCanSubmitBid(supplierId, projectId);
     await this.assertBidFileAssetsOwnedByUser(supplier.userId, [
       data.technicalFileAssetId,
       data.businessFileAssetId,
@@ -2456,348 +2448,13 @@ export class SupplierPortalService {
       return this.submitBidV3(supplierId, projectId, data);
     }
 
-    // 双信封开关：仅影响 dual-v2|dual-v3 轨道内部分派（旧轨投递已整体关闭，开关不再提供退回语义）
-    const dualOn = process.env.BID_DUAL_ENVELOPE !== 'false';
-    const envelope = data.envelope;
-    const dual = dualOn && envelope?.version === 'dual-v2';
-    // ═══ BID_DUAL_ENVELOPE 应急退回开关废弃（2026-10-14 用户裁定）——旧轨投递整体关闭，
-    //      flag 仅影响双轨内部分派（dual-v2 vs dual-v3），不再提供旧轨退回语义 ═══
-    // 旧轨/flag 关/版本不符：剥离 envelope，永不落库——管理方公钥公开、信封格式可伪造良好，
-    // 未经验签的信封若以 envelopeVersion='dual-v2' 存库，flag 回开后下游（T10+）按版本分派会误信。
-    if (!dual) data.envelope = undefined;
-
-    // ═══ legacy 轨关闭（2026-10-14 用户裁定）：主持端代解密不允许——旧轨投递通道整体封死，
-    //      存量 legacy 行仅作历史证据读，不再产生新义务。BID_DUAL_ENVELOPE 应急退回开关废弃 ═══
-    if (!dual) {
-      throw new BadRequestException({
-        error: '原投递方式（平台代解密）已停用——请绑定 CA U盾，使用新版双信封加密投递',
-        code: 'LEGACY_TRACK_CLOSED',
-      });
-    }
-
-
-
-    // Layer C: SM2 digital signature verification (anti-repudiation)
-    // TODO (Phase 6): 前端未实现 SM2 客户端签名，signature/fileHash 恒空，此验证跳过——客户端需
-    // 实现 SHA-256 → SM2 私钥签名 → 随提交发送。dual-v2 新轨验签在新轨分支按「ACTIVE
-    // SupplierCert 收紧口径」执行，不走本段。
-    if (!dual && data.signature && data.fileHash) {
-      const pubKey = supplier.sm2PublicKey;
-      if (!pubKey) {
-        throw new BadRequestException({ error: '供应商未配置 SM2 公钥，无法验签', code: 'SM2_PUBLIC_KEY_MISSING' });
-      }
-      const isValid = this.signatureService.verify(data.fileHash, data.signature, pubKey);
-      if (!isValid) {
-        throw new BadRequestException({ error: '数字签名验证失败：标书文件哈希与签名不匹配', code: 'SM2_SIGNATURE_INVALID' });
-      }
-    }
-
-    // Layer B: encrypt submitted bid files at rest (new sealed path, no overwrite)
-    const assetIds = [data.technicalFileAssetId, data.businessFileAssetId, data.coverLetterAssetId].filter(Boolean) as string[];
-    const sealedKeys: Record<string, string> = {};
-    const sealedPaths: Record<string, string> = {};
-    const newlySealedPaths: string[] = []; // for cleanup on failure
-    const assetRoles: Record<string, BackupFileRole> = {};
-    if (data.technicalFileAssetId) assetRoles[data.technicalFileAssetId] = 'technical';
-    if (data.businessFileAssetId) assetRoles[data.businessFileAssetId] = 'business';
-    if (data.coverLetterAssetId) assetRoles[data.coverLetterAssetId] = 'coverLetter';
-    const stagedBackups: StagedBackup[] = []; // 提交时即备份（未解密态），best-effort
-    let canonicalHash: string | undefined; // dual-v2：envelope 规范哈希（fileHash 落库锚点）
-
-    if (dual) {
-      // dual-v2 新轨：C_outer 已由客户端双层加密上传（asset.key 即密文），服务端只验不加密
-      // 拒收顺序：管理方证书 → 逐角色密封件 → 证书验签（收紧口径）；任一失败 400 拒收、零落库零备份。
-      const env = envelope as DualEnvelope;
-      // ① 管理方加密证书在位且与信封一致：投递后证书轮换会使外层（kadmin）无人可解，须拒收重加密上传。
-      const activeCert = await this.prisma.adminEncryptionCert.findFirst({ where: { active: true } });
-      if (!activeCert || env.adminCertId !== activeCert.id) {
-        throw new BadRequestException({ error: '管理方加密证书已变更，请重新加密上传', code: 'ADMIN_CERT_CHANGED' });
-      }
-      // ② 逐角色拒收：每个已投递角色（bond 仅 bondRequired 时参检）的 asset 必须 clientEncrypted，
-      //    且信封条目 sha256 == asset.sha256（明文哈希一致——防调包/漏封）。
-      //    declared 由服务端从投递声明枚举全部期望角色（assertEnvelopeIntact 单向：declared→envelope）。
-      const declared: Array<{ role: EnvelopeRole; sha256: string }> = [];
-      for (const [role, idKey] of DUAL_ROLE_FIELDS) {
-        const assetId = data[idKey] as string | undefined;
-        if (!assetId) continue; // 该角色未投递 → 无锚点可校
-        if (role === 'bond' && !project.bondRequired) continue;
-        const asset = await this.prisma.fileAsset.findUnique({ where: { id: assetId } });
-        if (!asset?.clientEncrypted) {
-          throw new BadRequestException({
-            error: `投标文件未按双层信封加密（${role}），请重新加密上传`,
-            code: 'BID_FILE_NOT_ENCRYPTED',
-          });
-        }
-        // A-89：标书角色明文版式强制 PDF（版式转换口径，锚点=PDF 明文哈希）。
-        // 密文文件名=原名+.enc（前端 sealFileForRole 的 cOuterFile），剥离后缀再断明文扩展；
-        // zip/rar 整包提交维持允许（计划 Global Constraints），bond 凭证为扫描件不在此列。
-        if (role !== 'bond') {
-          const plainName = (asset.originalName ?? '').replace(/\.enc$/i, '');
-          if (!/\.(pdf|zip|rar)$/i.test(plainName)) {
-            throw new BadRequestException({
-              error: BID_FILE_MUST_BE_PDF_MSG(role),
-              code: 'BID_FILE_MUST_BE_PDF',
-            });
-          }
-        }
-        declared.push({ role, sha256: asset.sha256 });
-      }
-      this.dualEnvelope.assertEnvelopeIntact(env, declared);
-      // ③ 验签（收紧口径）：envelope.certSn 必须命中本供应商 ACTIVE SupplierCert；
-      //    不回退 supplier.sm2PublicKey 列——revokeCert 不清该列，回退会让已撤销证书的旧公钥继续有效。
-      const cert = await this.findActiveUnexpiredCert(supplierId, env.certSn); // D2：ACTIVE 且未过期（CERT_EXPIRED 闸）
-      const verified = cert
-        ? await this.dualEnvelope.verifySignature(env, data.signature ?? '', cert.publicKey)
-        : false;
-      if (!cert || !verified) {
-        throw new BadRequestException({ error: '未找到有效绑定证书或签名验证失败', code: 'SM2_SIGNATURE_INVALID' });
-      }
-      canonicalHash = await canonicalEnvelopeHash(env);
-      // ④ 新轨报价只存在于 sealedFields（供应商层密文，平台开标解密前不可读）——不写 KMS 密封 bidPrice 列。
-      data.bidPrice = undefined;
-      // ④b bond（bondRequired 时已过 ② 校验）与三标书角色同入备份/封存循环；
-      //     assetIds 仅新轨追加，旧轨路径不变（旧轨 bond 为程序性明文文件，不加密不备份）。
-      const bondAssetId = project.bondRequired ? data.bidBondAssetId : undefined;
-      if (bondAssetId && !assetIds.includes(bondAssetId)) {
-        assetIds.push(bondAssetId);
-        assetRoles[bondAssetId] = 'bond';
-      }
-      // ⑤ 备份 v2（无二次加密）：sealedPath=asset.key（C_outer 即上传路径），
-      //    wrappedDek=JSON{kself,kadmin,adminCertId}——kself 供供应商解密回执、kadmin 供主持端解外层，
-      //    两把密钥合账方可完整解密，单独一把对任何一方均不可读明文。
-      try {
-        for (const assetId of assetIds) {
-          const asset = await this.prisma.fileAsset.findUnique({ where: { id: assetId } });
-          if (!asset) continue;
-          const entry = env.files[assetRoles[assetId]]!;
-          const wrappedDek = JSON.stringify({ kself: entry.kself, kadmin: entry.kadmin, adminCertId: activeCert.id });
-          sealedKeys[assetId] = wrappedDek;
-          sealedPaths[assetId] = asset.key; // C_outer 即上传路径（与 E2EE 分支同口径）
-          const staged = await this.bidBackup.stageBackup({
-            projectId, supplierId,
-            fileRole: assetRoles[assetId],
-            fileAssetId: assetId,
-            sealedPath: asset.key,
-            ciphertext: await streamToBuffer(await minioClient.getObject(MINIO_BUCKET, asset.key)),
-            wrappedDek,
-            plaintextSha256: asset.sha256 ?? null,
-          });
-          if (staged) {
-            stagedBackups.push(staged);
-            newlySealedPaths.push(staged.backupKey);
-          }
-        }
-      } catch (err) {
-        // Clean up any newly written backup objects on failure（不动 asset.key 原密文）
-        for (const path of newlySealedPaths) {
-          try { await minioClient.removeObject(MINIO_BUCKET, path); } catch (_) { /* best-effort cleanup */ }
-        }
-        // P1-7（第三波）：C_outer 本体缺失给明确 400（撤回后遗留引用/存储侧丢失）——
-        // 旧实现裸 rethrow 500，供应商端无「请重传」指引，反复提交反复 500
-        if (err && typeof err === 'object' && (err as { code?: string }).code === 'NoSuchKey') {
-          throw new BadRequestException({
-            error: '投标密封件已不存在（可能是撤回后遗留的文件引用），请重新上传投标文件后再提交',
-            code: 'SEALED_OBJECT_MISSING',
-          });
-        }
-        throw err;
-      }
-    } else {
-      // 旧轨（flag 关或未传 dual-v2 envelope）：E2EE/服务端加密循环，行为与代码保持原样
-      
-    try {
-      for (const assetId of assetIds) {
-        const asset = await this.prisma.fileAsset.findUnique({ where: { id: assetId } });
-        if (!asset) continue;
-
-        if (asset.clientEncrypted) {
-          // E2EE 分支：文件由客户端加密，密文已在 MinIO（asset.key），跳过 encryptBuffer
-          const clientDek = data.clientDeks?.[assetId];
-          if (!clientDek) {
-            throw new BadRequestException({
-              error: `投标加密文件缺少密钥信息，请重新生成后投递`,
-              code: 'MISSING_CLIENT_DEK',
-            });
-          }
-          // 校验 DEK 格式：三段 hex，冒号分隔
-          const parts = clientDek.split(':');
-          if (parts.length !== 3 || parts.some(p => !/^[0-9a-f]+$/i.test(p))) {
-            throw new BadRequestException({
-              error: `投标加密文件的密钥信息格式不对，请重新生成后投递`,
-              code: 'INVALID_CLIENT_DEK',
-            });
-          }
-          sealedKeys[assetId] = wrapKey(clientDek, process.env.KMS_SECRET!);
-          sealedPaths[assetId] = asset.key; // 密文即上传路径
-
-          // 备份：读取密文 → 拷贝到 sealed-backup
-          const staged = await this.bidBackup.stageBackup({
-            projectId, supplierId, fileRole: assetRoles[assetId],
-            fileAssetId: assetId,
-            sealedPath: asset.key, // E2EE: sealedPath = asset.key
-            ciphertext: await streamToBuffer(await minioClient.getObject(MINIO_BUCKET, asset.key)),
-            wrappedDek: sealedKeys[assetId],
-            plaintextSha256: asset.sha256 ?? null, // 客户端传入的原文哈希
-          });
-          if (staged) {
-            stagedBackups.push(staged);
-            newlySealedPaths.push(staged.backupKey);
-          }
-        } else {
-          // 现有服务端加密分支（不变）
-          const objStream = await minioClient.getObject(MINIO_BUCKET, asset.key);
-          const plaintext = await streamToBuffer(objStream);
-
-          const { ciphertext, decryptKey } = encryptBuffer(plaintext);
-          sealedKeys[assetId] = wrapKey(decryptKey, process.env.KMS_SECRET!);
-
-          // Write ciphertext to a NEW path (do not overwrite original plaintext)
-          const sealedPath = `sealed/${projectId}/${supplierId}/${asset.key.split('/').pop()}.enc`;
-          await minioClient.putObject(MINIO_BUCKET, sealedPath, ciphertext, ciphertext.length, {
-            'Content-Type': 'application/octet-stream',
-          });
-          sealedPaths[assetId] = sealedPath;
-          newlySealedPaths.push(sealedPath);
-
-          // 未解密备份：复用内存密文 best-effort 备份到独立前缀；失败不阻断提交（交后台补备）
-          const staged = await this.bidBackup.stageBackup({
-            projectId, supplierId, fileRole: assetRoles[assetId],
-            fileAssetId: assetId, sealedPath, ciphertext,
-            wrappedDek: sealedKeys[assetId], plaintextSha256: asset.sha256 ?? null,
-          });
-          if (staged) {
-            stagedBackups.push(staged);
-            newlySealedPaths.push(staged.backupKey); // 失败回滚时一并清理备份对象
-          }
-        }
-      }
-    } catch (err) {
-      // Clean up any newly written sealed files on failure
-      // E2EE files: only clean up backup paths, not asset.key (original upload)
-      for (const path of newlySealedPaths) {
-        try {
-          await minioClient.removeObject(MINIO_BUCKET, path);
-        } catch (_) { /* best-effort cleanup */ }
-      }
-      throw err;
-    }
-    }
-
-    const now = new Date();
-    // dual-v2：BidSupplier 加密状态文案分轨（新轨=信封已验签，旧轨=KMS 密封已校验）
-    const bidSupplierEncryptStatus = dual ? '双层信封已验签' : '密文已校验';
-    // dual-v2 落库附加：fileHash 锚点=envelope 规范哈希（旧轨=客户端文件哈希）、signedAt 以服务端时间为准。
-    const dualPersist = dual
-      ? { envelopeVersion: 'dual-v2', fileHash: canonicalHash, signature: data.signature ?? null, signedAt: now }
-      : {};
-
-    // 提交记录 + fileAsset 封存标记原子化：此前分散写，中途失败会留「sealed 文件已写但 submission 未建」的不一致态。
-    // 并发重复提交命中 supplierId_projectId 唯一约束（P2002）→ 转 409 并清理本次新写的 sealed 文件，杜绝孤儿对象与裸 500。
-    let submission;
-    try {
-      submission = await this.prisma.$transaction(async (tx) => {
-        // P3-2（2026-11-20 全链路审查）：事务内行锁复查 stage/deadline——外层 assertCanSubmitBid
-        // 与落库之间隔着大文件 MinIO staging（秒~数十秒），截标/按时开标并发推进会穿透闸门
-        //（截标前发起、截标后落库）。FOR UPDATE 锁行后复查，serverSubmittedAt=闸后时点的旧问题一并消除。
-        await tx.$queryRaw`SELECT id FROM "BidProject" WHERE id = ${projectId} FOR UPDATE`;
-        const freshGate = await tx.bidProject.findUnique({ where: { id: projectId }, select: { stage: true, deadline: true } });
-        if (!freshGate || (freshGate.stage !== 'DOWNLOAD' && freshGate.stage !== 'SUBMIT')) {
-          throw new BadRequestException({ error: '当前项目已进入开标或后续阶段，无法投递', code: 'PROJECT_NOT_SUBMITTING' });
-        }
-        if (freshGate.deadline && freshGate.deadline.getTime() < Date.now()) {
-          throw new BadRequestException({ error: '投递截止时间已过', code: 'DEADLINE_PASSED' });
-        }
-        for (const assetId of assetIds) {
-          if (sealedPaths[assetId]) {
-            await tx.fileAsset.update({
-              where: { id: assetId },
-              data: { encrypted: true, sealedPath: sealedPaths[assetId] },
-            });
-          }
-        }
-        let submission;
-        if (existing) {
-          submission = await tx.supplierBidSubmission.update({
-            where: { id: existing.id },
-            data: {
-              ...pickBidSubmissionFields(data),
-              ...dualPersist,
-              status: 'submitted',
-              submittedAt: now,
-              serverSubmittedAt: now,
-              technicalSealedKey: data.technicalFileAssetId ? sealedKeys[data.technicalFileAssetId] ?? null : null,
-              businessSealedKey: data.businessFileAssetId ? sealedKeys[data.businessFileAssetId] ?? null : null,
-              coverLetterSealedKey: data.coverLetterAssetId ? sealedKeys[data.coverLetterAssetId] ?? null : null,
-            },
-          });
-        } else {
-          submission = await tx.supplierBidSubmission.create({
-            data: {
-              supplierId,
-              projectId,
-              ...pickBidSubmissionFields(data),
-              ...dualPersist,
-              status: 'submitted',
-              submittedAt: now,
-              serverSubmittedAt: now,
-              technicalSealedKey: data.technicalFileAssetId ? sealedKeys[data.technicalFileAssetId] ?? null : null,
-              businessSealedKey: data.businessFileAssetId ? sealedKeys[data.businessFileAssetId] ?? null : null,
-              coverLetterSealedKey: data.coverLetterAssetId ? sealedKeys[data.coverLetterAssetId] ?? null : null,
-            },
-          });
-        }
-
-        // #21 BidSupplier 一并纳入事务：此前在事务外，submission 已成后此处失败会留状态不一致且无补偿。
-        // T8（阶段2.5）：同 v3 轨——supplierId 主域匹配 + null-supplierId 存量行按名兜底
-        const existingBidSupplier = await tx.bidSupplier.findFirst({
-          where: { projectId, OR: [{ supplierId }, { supplierName: supplier.name, supplierId: null }] },
-        });
-        let receiptNo: string | null = existingBidSupplier?.receiptNo ?? null;
-        if (existingBidSupplier) {
-          // #101：名册行先于投递存在（invite/rsvp 等建行不写号）——无号时补生成；有号不动（幂等不覆盖）
-          const patch: { supplierId: string; submitStatus: string; encryptStatus: string; receiptNo?: string } = {
-            supplierId, submitStatus: '已提交', encryptStatus: bidSupplierEncryptStatus,
-          };
-          if (!receiptNo) patch.receiptNo = receiptNo = await this.nextBidReceiptNo(tx, now);
-          await tx.bidSupplier.update({ where: { id: existingBidSupplier.id }, data: patch });
-        } else {
-          receiptNo = await this.nextBidReceiptNo(tx, now);
-          await tx.bidSupplier.create({
-            data: {
-              projectId,
-              supplierId,
-              supplierName: supplier.name,
-              downloadStatus: '已下载',
-              submitStatus: '已提交',
-              encryptStatus: bidSupplierEncryptStatus,
-              receiptNo,
-            },
-          });
-        }
-
-        // 固化未解密备份：把封标时 staged 的密文备份写入 BidFileBackup（事务内，幂等 upsert）
-        // dual-v2：wrappedDek=双 DEK JSON，cryptoVersion 标 'dual-envelope-v2'（解密/核验方据此分轨）。
-        for (const staged of stagedBackups) {
-          await this.bidBackup.persistBackup(tx, staged, {
-            projectId, supplierId, receiptNo, submittedAt: now, backupSource: 'submission',
-            ...(dual ? { cryptoVersion: 'dual-envelope-v2' } : {}),
-          });
-        }
-
-        return submission;
-      });
-    } catch (err) {
-      // 事务失败：清理本次新写的 sealed 密文，避免 MinIO 孤儿对象。
-      for (const path of newlySealedPaths) {
-        try { await minioClient.removeObject(MINIO_BUCKET, path); } catch (_) { /* best-effort */ }
-      }
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-        throw new ConflictException({ error: '该标书已提交，请勿重复提交', code: 'ALREADY_SUBMITTED' });
-      }
-      throw err;
-    }
-
-    return submission;
+    // ═══ 服务端投递入口仅接受新版双信封（dual-v3，本地票 136m，2026-12-04）═══
+    // 旧轨（平台代解密）已于 2026-10-14 停用；前端自 2026-10-13 起亦不再产出 dual-v2 投递。
+    // 读端解密能力与历史证据查询保留，投递入口不再接受任何非 dual-v3 提交。
+    throw new BadRequestException({
+      error: '原投递方式已停用——请绑定 CA U盾，使用新版双信封加密投递',
+      code: 'LEGACY_TRACK_CLOSED',
+    });
   }
 
   async saveBidDraft(supplierId: string, projectId: string, data: BidSubmissionData) {
@@ -2805,7 +2462,7 @@ export class SupplierPortalService {
     await this.assertBidIntentConfirmed(supplierId, projectId);
     const { supplier } = await this.assertCanSaveBidDraft(supplierId, projectId);
     normalizeBidFileAssets(data); // 归一前端完整/拆分模型
-    // dual-v2：信封验签是 submitBid 新轨专属——草稿不做验签，envelope 一律剥离不落库（防伪造信封暂存）。
+    // 草稿不做信封验签，envelope 一律剥离不落库（pickBidSubmissionFields 亦不透传 envelope/envelopeVersion）。
     data.envelope = undefined;
     await this.assertBidFileAssetsOwnedByUser(supplier.userId, [
       data.technicalFileAssetId,
