@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
-import { NeuSelect } from "@/components/workbench";
 
 /** 国资监管提取表格的可编辑单元格（国资委 / 水利厅两套表格共用，2026-12-01 抽出） */
 export type FieldType = "text" | "number" | "date";
@@ -11,8 +10,8 @@ export type FieldType = "text" | "number" | "date";
 /** 通用下拉单元格（支持搜索）：点击展开面板，首行搜索框实时过滤选项；
  *  选项少（≤8）时不显示搜索框。空值红底待补录；当前值不在选项中附加保留。 */
 export function SelectCell({
-  value, options, onChange,
-}: { value: string; options: string[]; onChange: (v: string) => void }) {
+  value, options, onChange, valueTone,
+}: { value: string; options: string[]; onChange: (v: string) => void; valueTone?: (v: string) => string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -73,7 +72,7 @@ export function SelectCell({
           }
           setOpen((o) => !o);
         }}
-        className={`flex w-full items-center justify-center gap-1 truncate text-[11px] font-medium outline-none ${empty ? "font-bold text-[color:var(--danger)]" : "text-[color:var(--foreground)]"}`}
+        className={`flex w-full items-center justify-center gap-1 truncate text-[11px] font-medium outline-none ${empty ? "font-bold text-[color:var(--danger)]" : valueTone?.(value) || "text-[color:var(--foreground)]"}`}
         aria-label="选择指标值"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -123,24 +122,18 @@ export function SelectCell({
   );
 }
 
-/** 是/否 下拉单元格：空值红底待补录；选「是」绿调、「否」琥珀调轻提示 */
+/** 是/否 下拉单元格（2026-12-04 改版）：与 SelectCell 同一浮动面板（注册页公司下拉同款设计，
+ *  取代原生 select）；保留语义色——「是」绿调、「否」琥珀调，空值红底待补录。 */
 export function YesNoCell({
   value, onChange,
 }: { value: string; onChange: (v: string) => void }) {
-  const empty = value !== "是" && value !== "否";
   return (
-    <div className={`relative flex items-center justify-center rounded-[7px] px-1 py-1 transition-colors ${empty ? "bg-[color-mix(in_oklch,var(--danger)_9%,transparent)]" : "hover:bg-[color-mix(in_oklch,var(--accent)_5%,transparent)]"}`}>
-      <NeuSelect
-        value={empty ? "" : value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`w-full min-w-0 bg-transparent text-center text-[11px] font-medium outline-none ${empty ? "text-[color:var(--danger)]" : value === "是" ? "text-[var(--success)]" : "text-[color:var(--warning)]"}`}
-        aria-label="选择 是/否"
-      >
-        <option value="" disabled className="font-bold">待补录</option>
-        <option value="是">是</option>
-        <option value="否">否</option>
-      </NeuSelect>
-    </div>
+    <SelectCell
+      value={value}
+      options={["是", "否"]}
+      onChange={onChange}
+      valueTone={(v) => (v === "是" ? "text-[var(--success)] font-semibold" : v === "否" ? "text-[var(--warning)] font-semibold" : "")}
+    />
   );
 }
 

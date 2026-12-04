@@ -246,12 +246,11 @@ export class ProcurementsService {
       // 上报的"中标日期"漂移成操作日（审计 A2）；无 PMI 关联回退 updatedAt（无更优来源）
       awardDate: r.resultStatus === 'AWARDED'
         ? (d(pmiByRound.get(r.id)?.archivedAt) || d(r.updatedAt)) : '',
-      // 是否集中采购：PMI 组织形式真实推导（与进行中口径一致）；无 PMI 关联=待补录
-      centralized: (pmiByRound.get(r.id)?.procurementOrganizationForm ?? '').includes('集中') ? '是'
-        : pmiByRound.get(r.id) ? '否' : '',
-      // 合规检查四项（2026-12-04 起发售期/公示期自动推算，见 deriveComplianceChecks；此前留空待补录——
-      // 2026-09-28 审计 P1 曾硬编码"是/无"上报虚假达标值，禁止回到硬编码）
-      ...(complianceOfRound(r.id) ?? { salePeriodOk: '', salePeriodNote: '', publicityPeriodOk: '', publicityPeriodNote: '' }),
+      // 是否集中采购：PMI 组织形式真实推导；无 PMI 关联的存量轮次默认「否」（2026-12-04 用户裁定）
+      centralized: (pmiByRound.get(r.id)?.procurementOrganizationForm ?? '').includes('集中') ? '是' : '否',
+      // 合规检查四项（2026-12-04 起发售期/公示期按公告事实推算，见 deriveComplianceChecks；无事实时按
+      // 用户默认口径落 满足/满足/无/无——2026-12-04 裁定，取代此前「留空待补录」空态）
+      ...(complianceOfRound(r.id) ?? { salePeriodOk: '是', salePeriodNote: '无', publicityPeriodOk: '是', publicityPeriodNote: '无' }),
       wonSupplierName: r.awardedSupplierName ?? r.awardedSupplier?.name ?? '', // 中标供应商名称
       // 中标供应商代码：ID 关联优先，名称回查供应商库——历史数据关联行信用代码可为空串，
       // `??` 会被空串短路不再回查（2026-12-04 核查修复：空串视为无值继续按名称找）
@@ -279,7 +278,7 @@ export class ProcurementsService {
       centralized: (m.procurementOrganizationForm ?? '').includes('集中') ? '是' : '否', // 组织形式→是否集中采购
       ...(m.projectCode && complianceByCode.get(m.projectCode)
         ? complianceByCode.get(m.projectCode)!
-        : { salePeriodOk: '', salePeriodNote: '', publicityPeriodOk: '', publicityPeriodNote: '' }),
+        : { salePeriodOk: '是', salePeriodNote: '无', publicityPeriodOk: '是', publicityPeriodNote: '无' }),
       wonSupplierName: m.awardedSupplier ?? '',
       wonSupplierCode: codeByName(m.awardedSupplier), // 中标供应商代码：名称回查供应商库
       archived: false,
@@ -339,11 +338,13 @@ export class ProcurementsService {
    *    → BidProject.deadline → metadata.deadline；多标段取最短档（任一标段不足即判「否」，不取最长粉饰）。
    *  - 公示期：成交公告公示起（metadata.announcementStart，缺省发布时间）→ publicityEnd ≥3 日
    *    （实施条例第54条；两段式公示载体=成交公告，2026-11-20 裁定）。
-   *  事实不全 → 对应格留空（待补录）；判「否」的详情注明天数与起止日期。 */
+   *  事实不全 → 按用户默认口径落值：满足/满足/无/无（2026-12-04 用户裁定，推翻此前「留空待补录」）；
+   *  判「否」的详情注明天数与起止日期。 */
   private async deriveComplianceChecks(pmis: Array<{ id: string; projectCode: string | null }>): Promise<Map<string, {
     salePeriodOk: string; salePeriodNote: string; publicityPeriodOk: string; publicityPeriodNote: string;
   }>> {
-    const blank = { salePeriodOk: '', salePeriodNote: '', publicityPeriodOk: '', publicityPeriodNote: '' };
+    // 默认值口径（2026-12-04 用户裁定）：无事实时不空着——是否满足默认「是」、详情默认「无」
+    const blank = { salePeriodOk: '是', salePeriodNote: '无', publicityPeriodOk: '是', publicityPeriodNote: '无' };
     const out = new Map<string, typeof blank>();
     const withCode = pmis.filter((m): m is { id: string; projectCode: string } => !!m.projectCode);
     if (withCode.length === 0) return out;
@@ -383,11 +384,12 @@ export class ProcurementsService {
         const meta = n.metadata as Record<string, unknown> | null;
         return meta?.[k] != null ? [String(meta[k])] : [];
       });
+      // 截止早于售标开始 = 跨轮旧截止/脏数据（真库实录曾算出「发售期 -191 日」）——剔除，不判负天数
       const saleEndCandidates = [
         ...(bpByPmi.get(pmiId) ?? []).map((bp) => bp.downloadDeadline ?? bp.deadline),
         ...metaOf('downloadDeadline').map(parseDay),
         ...metaOf('deadline').map(parseDay),
-      ].filter((d): d is Date => !!d);
+      ].filter((d): d is Date => !!d && !!saleStart && d.getTime() > saleStart.getTime());
       let salePeriodOk = '', salePeriodNote = '';
       if (saleStart && saleEndCandidates.length > 0) {
         // 最短档：任一标段/任一截止口径不足即「否」
@@ -396,7 +398,7 @@ export class ProcurementsService {
         const violated = r.rule === 'B-009' && (r.violated || r.deviated);
         salePeriodOk = violated ? '否' : '是';
         salePeriodNote = violated
-          ? `发售期 ${daysBetween(saleStart, worst)} 日（自 ${iso(saleStart)} 至 ${iso(worst)}），少于 ${DOC_SALE_MIN_DAYS} 日` : '';
+          ? `发售期 ${daysBetween(saleStart, worst)} 日（自 ${iso(saleStart)} 至 ${iso(worst)}），少于 ${DOC_SALE_MIN_DAYS} 日` : '无';
       }
 
       // 公示期：取最新发布的成交公告；起 = metadata.announcementStart（缺省发布时间），止 = publicityEnd
@@ -407,9 +409,16 @@ export class ProcurementsService {
         const start = parseDay((win.metadata as Record<string, unknown> | null)?.announcementStart) ?? win.publishDate!;
         const days = daysBetween(start, win.publicityEnd);
         publicityPeriodOk = days >= 3 ? '是' : '否';
-        publicityPeriodNote = days >= 3 ? '' : `公示期 ${days} 日（自 ${iso(start)} 至 ${iso(win.publicityEnd)}），少于 3 日`;
+        publicityPeriodNote = days >= 3 ? '无' : `公示期 ${days} 日（自 ${iso(start)} 至 ${iso(win.publicityEnd)}），少于 3 日`;
       }
-      if (!out.has(code)) out.set(code, { salePeriodOk, salePeriodNote, publicityPeriodOk, publicityPeriodNote });
+      // 默认口径收口：任一项无事实（推算未触达）→ 满足/满足/无/无（2026-12-04 用户裁定）；
+      // 有事实时推算值优先——判「否」的详情保留实际天数与起止，不为「无」
+      if (!out.has(code)) out.set(code, {
+        salePeriodOk: salePeriodOk || blank.salePeriodOk,
+        salePeriodNote: salePeriodNote || blank.salePeriodNote,
+        publicityPeriodOk: publicityPeriodOk || blank.publicityPeriodOk,
+        publicityPeriodNote: publicityPeriodNote || blank.publicityPeriodNote,
+      });
     }
     return out;
   }

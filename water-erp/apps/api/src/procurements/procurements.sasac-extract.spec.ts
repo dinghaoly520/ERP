@@ -87,6 +87,12 @@ describe('ProcurementsService.sasacExtract — 台账轮次行补齐（2026-12-0
     expect(res.projects.find((p: { id: string }) => p.id === 'r1')?.wonSupplierCode).toBe('91510000MA62K5XX0X');
   });
 
+  it('是否集中采购：无 PMI 组织形式（存量轮次）→ 默认「否」（2026-12-04 用户裁定）', async () => {
+    const { service } = mkRound({ pmi: null }); // 无关联 PMI
+    const res = await service.sasacExtract();
+    expect(res.projects.find((p: { id: string }) => p.id === 'r1')?.centralized).toBe('否');
+  });
+
   it('中标供应商代码：关联与名称均无信用代码 → 仍空（待补录），不造假值', async () => {
     const { service } = mkRound({ dir: [{ name: '乙公司', creditCode: null }] });
     const res = await service.sasacExtract();
@@ -135,7 +141,7 @@ describe('ProcurementsService.sasacExtract — 合规检查四项自动推算（
       bidNotice(new Date('2026-06-01T00:00:00Z'), new Date('2026-06-06T00:00:00Z')),
       winNotice('2026-07-01T00:00:00Z', new Date('2026-07-04T00:00:00Z')),
     ]).sasacExtract();
-    expect(row0(res)).toMatchObject({ salePeriodOk: '是', salePeriodNote: '', publicityPeriodOk: '是', publicityPeriodNote: '' });
+    expect(row0(res)).toMatchObject({ salePeriodOk: '是', salePeriodNote: '无', publicityPeriodOk: '是', publicityPeriodNote: '无' });
   });
 
   it('发售期 3 日（<5 日）→ 否 + 详情注明天数与起止；公示期 1 日 → 否 + 详情', async () => {
@@ -150,9 +156,29 @@ describe('ProcurementsService.sasacExtract — 合规检查四项自动推算（
     expect(row0(res).publicityPeriodNote).toContain('少于 3 日');
   });
 
-  it('无公告/无截止（谈判·直接采购等无发售事实）→ 留空待补录，不推定达标', async () => {
+  it('无公告/无截止（谈判·直接采购等无发售事实）→ 默认 满足/满足/无/无（2026-12-04 用户裁定，推翻空态待补录）', async () => {
     const res = await mkCompliance([bidNotice(new Date('2026-06-01T00:00:00Z'), null)]).sasacExtract();
-    expect(row0(res)).toMatchObject({ salePeriodOk: '', salePeriodNote: '', publicityPeriodOk: '', publicityPeriodNote: '' });
+    expect(row0(res)).toMatchObject({ salePeriodOk: '是', salePeriodNote: '无', publicityPeriodOk: '是', publicityPeriodNote: '无' });
+  });
+
+  it('截止早于公告发布的脏数据（跨轮旧截止）→ 剔除不判负天数；剔除后无有效截止 → 默认 是/无', async () => {
+    const res = await mkCompliance([
+      // 发布 2026-11-24，但两处截止都在发布之前（旧轮残留）→ 无效事实，走默认
+      { relatedProjectCode: 'SWHI-2026-001', type: 'BID_NOTICE', status: 'PUBLISHED',
+        publishDate: new Date('2026-11-24T00:00:00Z'), publicityEnd: null,
+        metadata: { downloadDeadline: '2026-05-18' } },
+    ]).sasacExtract();
+    expect(row0(res)).toMatchObject({ salePeriodOk: '是', salePeriodNote: '无' });
+  });
+
+  it('多个截止候选：早于发布的剔除，取剩余最短档', async () => {
+    const res = await mkCompliance([
+      { relatedProjectCode: 'SWHI-2026-001', type: 'BID_NOTICE', status: 'PUBLISHED',
+        publishDate: new Date('2026-06-01T00:00:00Z'), publicityEnd: null,
+        metadata: { downloadDeadline: '2026-05-18', deadline: '2026-06-03' } }, // 旧截止剔除，3 日最短档
+    ]).sasacExtract();
+    expect(row0(res).salePeriodOk).toBe('否');
+    expect(row0(res).salePeriodNote).toContain('发售期 2 日');
   });
 
   it('弹窗手改过的合规格仍覆盖推算值（改写的值必须保存）', async () => {
