@@ -8,7 +8,15 @@ import { readFileSync } from "node:fs";
  * 公告读取失败时页面按「暂无公告」显示，「公告加载失败」和那个「刷新」按钮成了死代码。
  * 页面本身带路由和接口，跑不了行为测试，用「读源码、按分支钉」守着。
  */
-const lines = readFileSync(new URL("../app/home-client.tsx", import.meta.url), "utf8").split("\n");
+/** 去掉整行 //、JSX 与块注释（保留换行、行数不变），注释里提到某段代码不会误伤 */
+function stripComments(raw: string): string {
+  return raw
+    .replace(/^[ \t]*\/\/[^\n]*/gm, "")
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, m => m.replace(/[^\n]/g, ""))
+    .replace(/(^|[^A-Za-z0-9_*])\/\*[\s\S]*?\*\//g, (m, pre: string) => pre + m.slice(pre.length).replace(/[^\n]/g, ""));
+}
+
+const lines = stripComments(readFileSync(new URL("../app/home-client.tsx", import.meta.url), "utf8")).split("\n");
 
 /** 源码里去掉首尾空白后等于给定文字的行号（0 起）；从第 from 行起找，找不到返回 -1 */
 function lineOf(text: string, from = 0): number {
@@ -40,9 +48,19 @@ function branchLines(): number[] {
   return at;
 }
 
-test("公告区的条件链：空态那一支要求「没有出错」，出错那一支排在它后面", () => {
+test("公告区的条件链：空态那一支要求「没有出错」，出错那一支排在它后面，中间没有多插别的分支", () => {
   // 五个开头按先后都找得到才过：空态那一支少了「没有出错」这个条件、或出错那一支挪到了它前面，这里就红
-  branchLines();
+  const at = branchLines();
+  // 中间几段里不许再插新的三元分支把出错态提前截走（featured 分支内部只有一行已下线/正常的 `) : (`，不带条件 `? (`）
+  for (const [name, from, to, re] of [
+    ["空态与列表之间", at[0] + 1, at[1], /^\)\s*:/],
+    ["列表与加载中之间", at[1] + 1, at[2], /^\)\s*:\s*.*\?\s*\($/],
+    ["加载中与出错之间", at[2] + 1, at[3], /^\)\s*:/],
+    ["出错与兜底之间", at[3] + 1, at[4], /^\)\s*:/],
+  ] as const) {
+    const extra = lines.slice(from, to).filter(l => re.test(l.trim()));
+    assert.deepEqual(extra, [], `${name}多了未预期的条件分支：${extra.join(" | ")}`);
+  }
 });
 
 test("空态那一支写的是「暂无公告」；出错那一支写的是「公告加载失败」和「刷新」", () => {

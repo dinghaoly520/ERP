@@ -8,7 +8,15 @@ import { readFileSync } from "node:fs";
  * 「刷新」调的重读规则一开头就返回——点了没反应，页面上也没有再取阶段列表的入口。
  * 页面本身带路由和接口，跑不了行为测试，用「读源码」守着。
  */
-const src = readFileSync(new URL("../app/(main)/admin/compliance-rules/page.tsx", import.meta.url), "utf8");
+/** 去掉整行 //、JSX 与块注释（保留换行、行数不变），注释里提到某段代码或路径不会误伤 */
+function stripComments(raw: string): string {
+  return raw
+    .replace(/^[ \t]*\/\/[^\n]*/gm, "")
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, m => m.replace(/[^\n]/g, ""))
+    .replace(/(^|[^A-Za-z0-9_*])\/\*[\s\S]*?\*\//g, (m, pre: string) => pre + m.slice(pre.length).replace(/[^\n]/g, ""));
+}
+
+const src = stripComments(readFileSync(new URL("../app/(main)/admin/compliance-rules/page.tsx", import.meta.url), "utf8"));
 const lines = src.split("\n");
 
 /** 一段代码在源码里的起始行号（0 起）：逐行去掉首尾空白后相等、行号连续；要求恰好出现一次 */
@@ -72,6 +80,21 @@ test("「刷新」：有选中的阶段就重读规则；没有就先把阶段�
   // 整段钉住：少了「先把阶段列表取回来」那一段、取不到时不把原因显示出来、不停下读取标记，这里都红
   const retryAt = lineOf(RETRY, "「刷新」的处理函数");
   assert.ok(retryAt > lineOf(FETCH_STAGES, "取阶段列表的那一段"), "「刷新」的处理函数定义在取阶段列表之后");
+});
+
+test("阶段列表取回来选中阶段后，跟着 stage 变化自动重读规则并停下读取标记", () => {
+  // retry 只在取回空列表或失败时自己停下 loading；取回非空阶段列表后靠「stage 变化 → reload 变化 → 副作用触发 reload → finally 停下 loading」闭环
+  const reloadStart = lineOf("const reload = useCallback(async () => {", "重读规则的那一段的开头");
+  const reloadClose = lines.findIndex((l, i) => i > reloadStart && l.trim().startsWith("}, ["));
+  assert.ok(reloadClose > reloadStart, "重读规则的那一段没有找到结尾的依赖数组");
+  const reloadCloseEnd = lines.findIndex((l, i) => i >= reloadClose && l.includes("]);"));
+  assert.ok(reloadCloseEnd >= reloadClose, "重读规则的依赖数组没有找到收尾 ]);");
+  const reloadDeps = lines.slice(reloadClose, reloadCloseEnd + 1).map(l => l.trim()).join(" ");
+  assert.match(reloadDeps, /\bstage\b/, "重读规则的依赖数组里必须有 stage（选中阶段后才会触发重读）");
+  const reloadBody = lines.slice(reloadStart, reloadClose + 1).join("\n");
+  assert.ok(reloadBody.includes("setLoading(false)"), "重读规则结束时必须停下读取标记");
+  const reloadEffectAt = lineOf("useEffect(() => { void reload(); }, [reload]);", "跟着 stage 变化重读规则的副作用");
+  assert.ok(reloadEffectAt > reloadCloseEnd, "重读规则的副作用写在重读函数定义之后");
 });
 
 test("出错块里的按钮叫「刷新」，调的是这个函数", () => {
