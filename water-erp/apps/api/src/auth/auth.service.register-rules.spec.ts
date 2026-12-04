@@ -5,15 +5,15 @@ import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 
 /**
- * 管理端注册账号/口令规则（2026-11-09 注册页口径统一）：
+ * 管理端注册账号/口令规则（2026-11-09 注册页口径统一；口令 2026-12-04 升级）：
  * - 用户名：仅字母与数字、且须同时包含两者（USERNAME_PATTERN）
- * - 口令：≥8 位且同时包含字母与数字（PASSWORD_PATTERN，CTS-EBS01 4.8），
- *   前端提示曾写「至少 6 位」与后端 8 位判定漂移——已统一为 8 位
+ * - 口令：≥8 位，且包含大写字母、小写字母、数字、特殊字符中的至少 3 种
+ *   （PASSWORD_PATTERN，@water-erp/shared 单一实现；推翻旧「字母+数字」两类口径）
  * - 口令不得与用户名相同（service 层跨字段闸）
  */
 const dtoPayload = {
   username: 'cgzx01a',
-  password: 'passw0rd123',
+  password: 'Passw0rd123',
   displayName: '张三',
   company: '四川水发勘测设计研究有限公司',
   department: '计划部',
@@ -37,10 +37,14 @@ describe('RegisterDto 用户名规则（字母+数字组合）', () => {
   });
 });
 
-describe('RegisterDto 口令规则（≥8 位且含字母与数字）', () => {
+describe('RegisterDto 口令规则（2026-12-04：≥8 位且大写/小写/数字/特殊字符 ≥3 类）', () => {
   it.each([
-    ['passw0rd123', true], // 8+ 位字母+数字 → 过
-    ['passw0r', false], // 7 位（旧前端「至少 6 位」口径的漏网区间）→ 拒
+    ['Passw0rd123', true], // 大写+小写+数字 3 类（中）→ 过
+    ['Test1234!', true], // 4 类（强）→ 过
+    ['passw0rd123', false], // 旧「字母+数字」口径可过、新策略 2 类 → 拒
+    ['passw0r', false], // 7 位（长度不足）→ 拒
+    ['Ab1!', false], // 种类够 4 类但长度不足 → 拒
+    [' password1', false], // 空格不计特殊字符，仅小写+数字 2 类 → 拒
     ['password', false], // 纯字母 → 拒
     ['12345678', false], // 纯数字 → 拒
   ])('password %p → %p', async (password, shouldPass) => {

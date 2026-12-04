@@ -2588,6 +2588,18 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 .pwd-eye { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: none; border-radius: 8px; background: transparent; color: oklch(0.62 0.02 258); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all .2s ease; }
 .pwd-eye:hover { color: var(--brand); background: oklch(0.5 0.16 258 / 0.06); }
 .pwd-eye.on { color: var(--brand); }
+/* 口令强度条（注册/临时注册密码框，2026-12-04 口令策略升级：中及以上方可使用） */
+.pwd-meter { display: flex; align-items: center; gap: 9px; min-height: 16px; }
+.pwd-meter-bars { display: flex; gap: 4px; }
+.pwd-meter-bars i { width: 26px; height: 4px; border-radius: 2px; background: oklch(0.55 0.01 258 / 0.14); transition: background .2s ease; }
+.pwd-meter-label { font-size: 12px; color: var(--muted-foreground); }
+.pwd-meter[data-level="weak"] .pwd-meter-bars i[data-on] { background: var(--danger); }
+.pwd-meter[data-level="weak"] .pwd-meter-label { color: var(--danger); font-weight: 700; }
+.pwd-meter[data-level="medium"] .pwd-meter-bars i[data-on] { background: var(--warning); }
+.pwd-meter[data-level="medium"] .pwd-meter-label { color: var(--warning); font-weight: 700; }
+.pwd-meter[data-level="strong"] .pwd-meter-bars i[data-on] { background: var(--success); }
+.pwd-meter[data-level="strong"] .pwd-meter-label { color: var(--success); font-weight: 700; }
+.pwd-meter-warn { font-size: 12px; color: var(--danger); }
 .pwd-ft { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 26px; border-top: 1px solid var(--hairline); background: oklch(1 0 0 / 0.3); }
 .pwd-hint { font-size: 12px; color: var(--muted-foreground); }
 .pwd-hint.ok { color: var(--success); font-weight: 700; }

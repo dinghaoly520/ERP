@@ -7,7 +7,7 @@ export type PasswordResetForm = {
   confirmPassword: string;
 };
 
-const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
+import { isPasswordAcceptable, PASSWORD_POLICY_MESSAGE } from "@water-erp/shared";
 
 export function validatePasswordResetRequest(input: PasswordResetForm): string | null {
   if (!input.username.trim()) return "请输入需要重置的账号。";
@@ -17,7 +17,8 @@ export function validatePasswordResetRequest(input: PasswordResetForm): string |
   if (!input.verificationCode.trim()) return "请输入短信验证码。";
   if (!/^\d{6}$/.test(input.verificationCode.trim())) return "验证码应为6位数字。";
   if (!input.newPassword) return "请输入新密码。";
-  if (!PASSWORD_PATTERN.test(input.newPassword)) return "新密码须至少 8 位且同时包含字母和数字。";
+  // 2026-12-04 口令策略升级（shared 单源）：≥8 位且大写/小写/数字/特殊字符 ≥3 类
+  if (!isPasswordAcceptable(input.newPassword)) return `新${PASSWORD_POLICY_MESSAGE}。`;
   if (input.confirmPassword !== input.newPassword) return "两次输入不一致。";
   return null;
 }

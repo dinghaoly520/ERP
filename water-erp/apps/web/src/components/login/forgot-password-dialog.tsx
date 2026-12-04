@@ -186,7 +186,7 @@ export function ForgotPasswordDialog({
             type="password"
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
-            placeholder="至少 8 位，同时包含字母和数字"
+            placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"
             className="neu-input w-full text-sm"
             autoComplete="new-password"
           />

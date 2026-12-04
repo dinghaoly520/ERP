@@ -14,6 +14,46 @@ import {
 import { sanitizePhoneInput } from "@/lib/phone-input";
 import { REGISTER_AGREEMENT_TITLE, REGISTER_AGREEMENT } from "./register-agreement";
 import { userFacingMessage } from '@water-erp/client';
+import {
+  isPasswordAcceptable,
+  passwordLevel,
+  PASSWORD_LEVEL_LABEL,
+  PASSWORD_LEVEL_ORDER,
+  PASSWORD_POLICY_MESSAGE,
+  type PasswordLevel,
+} from "@water-erp/shared";
+
+// 口令强度档配色（弱=红 / 中=琥珀 / 强=绿；档位与判定在 @water-erp/shared 单源）
+const PASSWORD_LEVEL_COLOR: Record<PasswordLevel, string> = {
+  weak: "var(--danger)",
+  medium: "#d4a017",
+  strong: "var(--success)",
+};
+
+/** 输入实时强度条：三段（弱/中/强）+ 档位标签；「中」及以上才允许提交（2026-12-04） */
+function PasswordStrengthMeter({ password }: { password: string }) {
+  const level = passwordLevel(password);
+  const lit = PASSWORD_LEVEL_ORDER.indexOf(level);
+  return (
+    <div className="mt-1.5 flex items-center gap-2" role="status">
+      <span className="flex gap-1" aria-hidden="true">
+        {PASSWORD_LEVEL_ORDER.map((candidate, i) => (
+          <span
+            key={candidate}
+            className="h-1 w-7 rounded-full transition-colors duration-200"
+            style={{ backgroundColor: i <= lit ? PASSWORD_LEVEL_COLOR[level] : "oklch(0.55 0.01 258 / 0.08)" }}
+          />
+        ))}
+      </span>
+      <span className="text-[11px] font-bold" style={{ color: PASSWORD_LEVEL_COLOR[level] }}>
+        强度：{PASSWORD_LEVEL_LABEL[level]}
+      </span>
+      {level === "weak" && (
+        <span className="text-[11px] text-[var(--danger)]">未达「中」，此密码暂不能使用</span>
+      )}
+    </div>
+  );
+}
 
 type RegisterDialogProps = {
   isOpen: boolean;
@@ -152,9 +192,10 @@ export function RegisterDialog({ isOpen, onClose }: RegisterDialogProps) {
       setErrorMessage("用户名须为字母与数字的组合");
       return;
     }
-    // 口令 ≥8 位且同时包含字母与数字（与后端 PASSWORD_PATTERN 统一，2026-11-09 修 6/8 口径漂移）
-    if (form.password.length < 8 || !/[A-Za-z]/.test(form.password) || !/[0-9]/.test(form.password)) {
-      setErrorMessage("密码不少于 8 位，且须同时包含字母与数字");
+    // 口令强度（2026-12-04 用户裁定：≥8 位且大写/小写/数字/特殊字符 ≥3 类，中及以上；
+    // shared 单源，与后端 PASSWORD_PATTERN 同口径）
+    if (!isPasswordAcceptable(form.password)) {
+      setErrorMessage(PASSWORD_POLICY_MESSAGE);
       return;
     }
     if (form.password === form.username.trim()) {
@@ -293,7 +334,7 @@ export function RegisterDialog({ isOpen, onClose }: RegisterDialogProps) {
                   type={showPassword ? "text" : "password"}
                   value={form.password}
                   onChange={(e) => set("password", e.target.value)}
-                  placeholder="至少 8 位，含字母与数字"
+                  placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"
                   className={`${inputCls} pr-10`}
                   autoComplete="new-password"
                 />
@@ -306,6 +347,9 @@ export function RegisterDialog({ isOpen, onClose }: RegisterDialogProps) {
                   {showPassword ? <EyeOff size={15} strokeWidth={1.85} /> : <Eye size={15} strokeWidth={1.85} />}
                 </button>
               </div>
+              {form.password && (
+                <PasswordStrengthMeter password={form.password} />
+              )}
             </label>
 
             <label className="block">
