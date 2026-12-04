@@ -1,6 +1,6 @@
 136h 静态闸与全量测试的原始输出（2026-12-04；在含 136h 全部改动的提交上跑，提交号见 README 第一节；供应商门户 apps/supplier-portal-next）
 
-━━ 供应商门户全量测试（node_modules/.bin/tsx --test --test-reporter=tap src/lib/__tests__/*.test.ts src/components/__tests__/*.test.tsx src/utils/__tests__/*.test.ts）尾部 ━━
+━━ 供应商门户全量测试（node_modules/.bin/tsx --test --test-reporter=tap src/lib/__tests__/*.test.ts src/components/__tests__/*.test.tsx src/utils/__tests__/*.test.ts）━━
 1..582
 # tests 582
 # suites 0
@@ -9,21 +9,32 @@
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 4637.79838
+# duration_ms 5121.732474
+  其中 number-input-step 这一份：
+ok 1 - 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）
+ok 2 - 多轮报价页报价框的步长是 0.01（元，接口限 2 位小数）
+ok 3 - 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）
+ok 4 - 判不了的输入框都登记了，登记的还在用
+ok 5 - 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）
+# tests 5
+# pass 5
+# fail 0
+# duration_ms 1042.354348
 
 ━━ tsc --noEmit -p . --incremental false ━━
-（无输出，退出码 0）
+退出码 0
 
 ━━ eslint（提交页、number-input-step 用例、多轮报价页；-f json）━━
+src/app/(main)/bids/[id]/round-quote/page.tsx => errors 0 warnings 3 | 159:47 @typescript-eslint/no-explicit-any 203:17 @typescript-eslint/no-explicit-any 206:45 @typescript-eslint/no-explicit-any
+src/app/(main)/bids/[id]/submit/page.tsx => errors 0 warnings 9 | 180:42 @typescript-eslint/no-explicit-any 181:42 @typescript-eslint/no-explicit-any 204:64 @typescript-eslint/no-explicit-any 231:41 react-hooks/refs 232:38 react-hooks/refs 574:51 @typescript-eslint/no-explicit-any 637:19 @typescript-eslint/no-explicit-any 639:31 @typescript-eslint/no-explicit-any 639:54 @typescript-eslint/no-explicit-any
+src/lib/__tests__/number-input-step.test.ts => errors 0 warnings 0 | 
 文件 3 ；错误 0 ；警告 12
-src/app/(main)/bids/[id]/round-quote/page.tsx => 159:47 @typescript-eslint/no-explicit-any | 203:17 @typescript-eslint/no-explicit-any | 206:45 @typescript-eslint/no-explicit-any
-src/app/(main)/bids/[id]/submit/page.tsx => 180:42 @typescript-eslint/no-explicit-any | 181:42 @typescript-eslint/no-explicit-any | 204:64 @typescript-eslint/no-explicit-any | 231:41 react-hooks/refs | 232:38 react-hooks/refs | 574:51 @typescript-eslint/no-explicit-any | 637:19 @typescript-eslint/no-explicit-any | 639:31 @typescript-eslint/no-explicit-any | 639:54 @typescript-eslint/no-explicit-any
-（提交页的改动在 741–751 行；上面的警告都不在这几行上，都是原有行上的。number-input-step.test.ts 没有警告。）
 
 ━━ 文案巡检 ━━
-bash scripts/copy-lint.selftest.sh：42/42
+✓ copy-lint 自测：42 项全过
 ── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
 ✓ 文案巡检通过
+退出码 0
 
 ━━ 手写类上的颜色工具类 ━━
 手写类上的颜色工具类：没有新增（基线内存量 24 处）
@@ -32,11 +43,10 @@ bash scripts/copy-lint.selftest.sh：42/42
 cgzxui 红牌检查 2026-12-04 · 模式: --ci 硬性
 扫描：205 tsx · 18 css
 
-…（四行硬性违规的样式值从略）
 [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:346
 [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:366
 [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:413
 [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:435
 红牌 --ci：4 处硬性违规 → FAIL
 
-说明：红牌闸的 4 处都在 apps/web 的 re-extract-modal.tsx（同事的文件，本票没动）；其余各闸通过。
+说明：红牌闸的 4 处都在 apps/web 的 re-extract-modal.tsx（346／366／413／435 行的内联阴影；同事的文件，最后一次改动是 `7db05e521`，本票没动）；其余各闸通过。
