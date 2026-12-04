@@ -1282,6 +1282,7 @@ export class ExpertAdminService {
       select: {
         id: true, userId: true, expertName: true, major: true,
         isLead: true, expertRole: true, invitationStatus: true,
+        source: true, // 名额来源标记（RE_EXTRACT=开标确认页补抽）——向导步骤4 域过滤与步骤5 来源列消费
         reviewGroup: true, dutyRole: true,
         rsvpToken: true, rsvpRespondedAt: true, rsvpExpiresAt: true,
         // 邀请作答留痕（2026-10-21）：作答方/理由/自答快照 + 行内轨迹
