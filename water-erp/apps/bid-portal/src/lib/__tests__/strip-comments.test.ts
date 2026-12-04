@@ -9,8 +9,8 @@
  * 各门户不同的只有两处：文件头（连引入那一行），和下面标出的「门户差异」一段；往下与另外四个门户的副本逐字相同。
  */
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -253,4 +253,83 @@ test('门户里读源码的用例只用这一份去注释：别的用例文件�
     + '「前面是字母、数字就不算注释开头」这个条件容易漏（漏了用例照绿，只是把代码抹掉了一段）。'
     + '确实不是在去注释、只是要找一句注释的：认开头或认结尾写一半，别两个都写。',
   );
+});
+
+/** 六个门户各自维护一份 lib/__tests__/helpers/strip-comments.ts，代码体须保持逐字相同 */
+const PORTALS_WITH_HELPER = [
+  'bid-portal',
+  'expert-portal',
+  'mobile-portal',
+  'public-portal',
+  'supplier-portal-next',
+  'web',
+];
+
+/** 取出文件里全部顶层语句的代码体（跳过开头的文档注释与末尾空白），并确认里面确实导出了 stripComments */
+function helperCodeBody(sourceText: string, fileName: string): string {
+  const sf = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
+  const first = sf.statements[0];
+  const last = sf.statements[sf.statements.length - 1];
+  if (!first || !last) {
+    throw new Error(`${fileName} 里没有任何代码语句`);
+  }
+  const hasExport = sf.statements.some(
+    (st) => ts.isFunctionDeclaration(st)
+      && st.name?.text === 'stripComments'
+      && st.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword),
+  );
+  if (!hasExport) {
+    throw new Error(`${fileName} 里找不到 export function stripComments`);
+  }
+  return sourceText.slice(first.getStart(sf, false), last.end);
+}
+
+test('取代码体：开头文档注释不同、函数体相同则判同；函数体改一字或多一条语句则判异；缺 export function stripComments 报错', () => {
+  const body = 'export function stripComments(src: string): string { return src; }';
+  assert.equal(
+    helperCodeBody(`/** 文档 A */\n${body}\n`, 'a.ts'),
+    helperCodeBody(`/** 另一份沿革说明\n * 第二行 */\n${body} // 尾注\n`, 'b.ts'),
+  );
+  assert.notEqual(
+    helperCodeBody(`/** 文档 */\n${body}\n`, 'a.ts'),
+    helperCodeBody(`/** 文档 */\nexport function stripComments(src: string): string { return src.trim(); }\n`, 'b.ts'),
+  );
+  assert.notEqual(
+    helperCodeBody(`/** 文档 */\n${body}\n`, 'a.ts'),
+    helperCodeBody(`/** 文档 */\nconst EXTRA = 1;\n${body}\n`, 'b.ts'),
+  );
+  assert.throws(() => helperCodeBody('/* 只有注释 */\n', 'empty.ts'), /没有任何代码语句/);
+  assert.throws(() => helperCodeBody('function stripComments(s: string) { return s; }\n', 'no-export.ts'), /找不到 export function stripComments/);
+  assert.throws(() => helperCodeBody('export const stripComments = (s: string) => s;\n', 'arrow.ts'), /找不到 export function stripComments/);
+});
+
+test('六个门户的 helpers/strip-comments.ts 代码体保持逐字相同，也不漏算新增的门户副本', () => {
+  const appsDir = resolve(SRC, '../..');
+  const discovered = readdirSync(appsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(appsDir, entry.name, 'src', HELPER)))
+    .map((entry) => entry.name)
+    .sort();
+  assert.deepEqual(
+    discovered,
+    PORTALS_WITH_HELPER,
+    '有门户新增或删掉了 lib/__tests__/helpers/strip-comments.ts：同步更新六门户列表与对应的 strip-comments.test.ts',
+  );
+
+  const bodies = discovered.map((portal) => {
+    const filePath = join(appsDir, portal, 'src', HELPER);
+    return { portal, body: helperCodeBody(readFileSync(filePath, 'utf8'), `${portal}/src/${HELPER}`) };
+  });
+  const [baseline, ...others] = bodies;
+  assert.ok(baseline, '至少应存在一份门户去注释副本');
+  assert.match(baseline.body, /\bexport function stripComments\b/, '取出来的代码体应包含 export function stripComments');
+  const mismatches = others.filter(({ body }) => body !== baseline.body);
+  const firstMismatch = mismatches[0];
+  if (firstMismatch) {
+    assert.equal(
+      firstMismatch.body,
+      baseline.body,
+      `门户去注释副本不一致（[${mismatches.map((m) => m.portal).join('、')}] 与 ${baseline.portal} 不同）——`
+      + '六个门户各维护一份 lib/__tests__/helpers/strip-comments.ts，改一处须同步其余五份',
+    );
+  }
 });
