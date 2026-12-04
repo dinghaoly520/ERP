@@ -14,6 +14,8 @@
  *
  * 查的范围：门户源码里每个原生 `<input>`，加上登记的包装件（`<SpInput …>`——它内部把属性原样转给 <input>，type 由调用方给）
  * 和登记的辅助函数（注册页的 `inp(…)`——那个 <input> 展开的是它的一个参数，调用处当输入框查）。
+ * 包装件、辅助函数内部那个 <input> 自己写明的属性也并进来算：展开之前写的排在调用处的属性前面（调用处盖得掉），
+ * 展开之后写的排在后面（调用处盖不掉）。不并进来的话，内部写死了 type="number"、调用处没写步长的，就当成文本框放过了。
  *
  * 输入框和属性从 TypeScript 的语法树上取（typescript 是门户的开发依赖），不手写扫描：手写的认不出属性里的正则字面量，
  * 引号配错了对会让标签收早，写在后面的 type 读不到，数字输入框就被悄悄放过（2026-12-04 评审给的样本，实跑确认）。
@@ -22,6 +24,8 @@
  * - type 是看不出取值的动态值（登记时带依据）；
  * - type 由展开属性决定：没写 type 而带展开属性，或者展开属性排在 type 的后面（JSX 里后面的属性盖掉前面的）；
  * - 步长看不出是多少，或者展开属性排在步长的后面；
+ * - 辅助函数内部的 <input> 不止一个展开属性、辅助函数被导出（别的文件里的调用这里查不到）、
+ *   登记的包装件内部找不到那个把属性展开转给 <input> 的 <input>；
  * - 源文件语法不对、不经过 JSX 造的 input（createElement / jsx）。
  */
 import test from "node:test";
@@ -47,19 +51,26 @@ function sourceFiles(dir = SRC, out: Source[] = []): Source[] {
       sourceFiles(full, out);
     } else if (/\.([jt]sx?|mjs)$/.test(entry.name) && !/\.(d\.ts|test|spec)\.[cm]?[jt]sx?$/.test(entry.name)) {
       const raw = readFileSync(full, "utf8");
-      out.push({ file: full.slice(SRC.length + 1), raw, src: stripComments(raw) });
+      out.push(remember({ file: full.slice(SRC.length + 1), raw, src: stripComments(raw) }));
     }
   }
   return out;
 }
-const sample = (file: string, raw: string): Source => ({ file, raw, src: raw });
+/** 扫描过的源码，按文件名记着：登记的包装件内部那个 <input> 在登记的文件里，写 <包装件 …> 的页面要用到它 */
+const known = new Map<string, Source>();
+function remember(source: Source): Source {
+  known.set(source.file, source);
+  return source;
+}
+const sample = (file: string, raw: string): Source => remember({ file, raw, src: raw });
 
 /** type 由调用方给的原生 `<input>`。登记三项：文件；调用处怎么写；为什么。
- *  - 包装件写它的标签名：用例把 `<标签名 …>` 当输入框查。那个文件里要还有 `function 标签名(`——包装件改了名，登记要跟着改，
- *    不然调用处就从扫描里消失了。
+ *  - 包装件写它的标签名：用例把 `<标签名 …>` 当输入框查，属性是内部那个 <input> 写明的加上调用处写的。那个文件里得有一个叫这个名字的函数
+ *    （function 标签名(…) {…}，或者 const 标签名 = (…) => …），把属性展开转给 <input> 的那一个 <input> 写在它的函数体里——
+ *    包装件改了名、换了写法，登记要跟着改，不然调用处报错。
  *  - 页面里当函数调用的辅助函数留空：用例找到那个「属性整个展开」的 <input> 所在的函数，看它展开的是第几个参数，把本文件里对它的
- *    每次调用当输入框查（那个参数得是对象字面量，不然判不了）。本文件里得有对它的函数调用，并且没有把它当组件写在 JSX 里
- *    （`<名字 …>` 这样写，调用处那一条路查不到）——是组件的写标签名。
+ *    每次调用当输入框查（那个参数得是对象字面量，不然判不了）。它只能展开这一个参数、不能导出（别的文件里的调用这里查不到）；
+ *    本文件里得有对它的函数调用，并且没有把它当组件写在 JSX 里（`<名字 …>` 这样写，调用处那一条路查不到）——是组件的写标签名。
  *  没登记的报错让人来看；登记的数目和实际对不上（多出来的、或者那一处不这么写了）「判不了的输入框都登记了」那条用例会红。 */
 const TYPE_FROM_CALLER: Array<[file: string, wrapperTag: string, why: string]> = [
   ["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],
@@ -156,19 +167,104 @@ function exprAttr(e: ts.Expression, at: number, sf: ts.SourceFile): Attr {
   return ts.isStringLiteral(e) ? { kind: "string", text: e.text, at } : { kind: "expr", text: e.getText(sf), at, literals: literalsOf(e) };
 }
 
-function makeTag(file: string, tag: string, atLine: number, text: string, props: readonly ts.Node[], sf: ts.SourceFile): InputTag {
+/** 一组属性和它们所在的语法树（包装件的属性来自两个文件：内部那个 <input> 的、调用处的） */
+type Group = { props: readonly ts.Node[]; sf: ts.SourceFile };
+
+function makeTag(file: string, tag: string, atLine: number, text: string, groups: readonly Group[]): InputTag {
   const attrs = new Map<string, Attr>();
   const spreads: number[] = [];
-  props.forEach((p, at) => {
-    const got = attrOfProperty(p, at, sf);
-    if (got) attrs.set(got[0], got[1]); // 同名属性后面的盖掉前面的，留后面的
-    else spreads.push(at);
-  });
+  groups
+    .flatMap(({ props, sf }) => props.map((p) => ({ p, sf })))
+    .forEach(({ p, sf }, at) => {
+      const got = attrOfProperty(p, at, sf);
+      if (got) attrs.set(got[0], got[1]); // 同名属性后面的盖掉前面的，留后面的
+      else spreads.push(at);
+    });
   return { file, tag, line: atLine, text, spreads, attr: (name) => attrs.get(name) ?? NONE };
 }
 
+/** 把属性展开转给 <input> 的那个原生 <input>——包装件、辅助函数的内部实现：所在的函数叫什么（function 名字(…) 的名字，或者
+ *  const 名字 = (…) => … 的那个名字；取不到的是空串）、展开的是哪几个表达式、展开属性之前写了哪些属性（before）、之后写了哪些（after）。
+ *  `{...{ 对象字面量 }}` 里面的属性看得见，拆开算属性，不算展开 */
+type Inner = { name: string; line: number; before: ts.Node[]; after: ts.Node[]; spreads: string[]; paramAt: number };
+const inners = new Map<string, Inner[]>();
+
+function spreadInputs(source: Source): Inner[] {
+  const key = `${source.file}\n${source.raw}`;
+  const hit = inners.get(key);
+  if (hit) return hit;
+  const sf = tree(source);
+  const out: Inner[] = [];
+  const visit = (node: ts.Node) => {
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(sf) === "input") {
+      const before: ts.Node[] = [];
+      const after: ts.Node[] = [];
+      const spreads: string[] = [];
+      let seenSpread = false;
+      for (const p of node.attributes.properties) {
+        if (ts.isJsxSpreadAttribute(p)) {
+          if (ts.isObjectLiteralExpression(p.expression)) (seenSpread ? after : before).push(...p.expression.properties);
+          else {
+            seenSpread = true;
+            spreads.push(p.expression.getText(sf));
+          }
+        } else (seenSpread ? after : before).push(p);
+      }
+      if (spreads.length) {
+        const fn = enclosingFunction(node);
+        const name = fn && fn.name ? fn.name.getText(sf) : fn && fn.parent && ts.isVariableDeclaration(fn.parent) ? fn.parent.name.getText(sf) : "";
+        out.push({ name, line: line(sf, node), before, after, spreads, paramAt: fn ? fn.parameters.findIndex((p) => p.name.getText(sf) === spreads[0]) : -1 });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  inners.set(key, out);
+  return out;
+}
+
+/** 调用处的属性夹在内部那个 <input> 展开之前写的和展开之后写的中间：调用处的盖得住前面的，盖不住后面的 */
+function merged(inner: Inner, sf: ts.SourceFile, callSite?: Group): Group[] {
+  const groups: Group[] = [{ props: inner.before, sf }];
+  if (callSite) groups.push(callSite);
+  groups.push({ props: inner.after, sf });
+  return groups;
+}
+
+/** 登记的包装件内部那个 <input>，连同它所在的语法树。找不到、不止一个的报错——找不到的话，内部写死的 type 就没人管 */
+function wrapperInner(tag: string): { inner: Inner; sf: ts.SourceFile } {
+  const entry = TYPE_FROM_CALLER.find(([, t]) => t === tag);
+  const source = entry ? known.get(entry[0]) : undefined;
+  const found = source ? spreadInputs(source).filter((inner) => inner.name === tag) : [];
+  if (!entry || !source || found.length !== 1) {
+    throw new Error(
+      `登记的包装件 ${tag}（${entry?.[0] ?? ""}；${entry?.[2] ?? ""}）内部找不到那个把属性展开转给 <input> 的 <input>（应恰好一个，写在 function ${tag}( … ) 的函数体里）——包装件改了名、换了写法，登记要跟着改`,
+    );
+  }
+  if (found[0].spreads.length > 1) {
+    throw new Error(
+      `${entry[0]}:${found[0].line}：${tag} 内部的 <input> 不止一个展开属性（${found[0].spreads.map((s) => `{...${s}}`).join("、")}），这里判不了调用处的属性盖不盖得住——只展开一个`,
+    );
+  }
+  return { inner: found[0], sf: tree(source) };
+}
+
+/** 文件里导出的名字：export const / function、export default 名字、export { a, b as c } */
+function exportedNames(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  for (const st of sf.statements) {
+    const exported = ts.canHaveModifiers(st) && !!ts.getModifiers(st)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword || m.kind === ts.SyntaxKind.DefaultKeyword);
+    if (exported && ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name)) names.add(d.name.text);
+    if (exported && ts.isFunctionDeclaration(st) && st.name) names.add(st.name.text);
+    if (ts.isExportDeclaration(st) && st.exportClause && ts.isNamedExports(st.exportClause)) for (const e of st.exportClause.elements) names.add((e.propertyName ?? e.name).text);
+    if (ts.isExportAssignment(st) && ts.isIdentifier(st.expression)) names.add(st.expression.text);
+  }
+  return names;
+}
+
 /** 源码里每个 <input …>，连同登记的包装件 <SpInput …>：所在文件、标签名、行、属性、展开属性的位置。
- *  `{...{ type: "number" }}` 这种展开的是一个对象字面量的，里面的属性看得见，直接算属性 */
+ *  `{...{ type: "number" }}` 这种展开的是一个对象字面量的，里面的属性看得见，直接算属性。
+ *  包装件的属性是内部那个 <input> 写明的加上调用处写的（见 merged）——只看调用处的话，内部写死了 type="number"、调用处没写 type 的，就当成文本框放过了 */
 function fromJsx(source: Source): InputTag[] {
   const sf = tree(source);
   const out: InputTag[] = [];
@@ -181,7 +277,11 @@ function fromJsx(source: Source): InputTag[] {
           if (ts.isJsxSpreadAttribute(p) && ts.isObjectLiteralExpression(p.expression)) props.push(...p.expression.properties);
           else props.push(p);
         }
-        out.push(makeTag(source.file, tag, line(sf, node), node.attributes.getText(sf), props, sf));
+        if (tag === "input") out.push(makeTag(source.file, tag, line(sf, node), node.attributes.getText(sf), [{ props, sf }]));
+        else {
+          const { inner, sf: innerSf } = wrapperInner(tag);
+          out.push(makeTag(source.file, tag, line(sf, node), node.attributes.getText(sf), merged(inner, innerSf, { props, sf })));
+        }
       }
     }
     ts.forEachChild(node, visit);
@@ -198,58 +298,59 @@ function enclosingFunction(node: ts.Node) {
 }
 
 /** 登记留空的那些文件（注册页的 inp 这类辅助函数）：那个「属性整个展开」的 <input> 展开的得是所在函数的一个参数——
- *  本文件里对它的每次调用就当输入框查，那个参数（对象字面量）就是属性。
- *  判不了的报错：展开的不是参数的（调用处没法查）；本文件里一次都没调用它、或者把它当组件写在 JSX 里的（<名字 …> 这样写，
- *  调用处那一条路查不到——该按包装件登记标签名） */
+ *  本文件里对它的每次调用就当输入框查，那个参数（对象字面量）和内部写明的属性一起是它的属性。
+ *  判不了的报错：不止一个展开属性的；展开的不是参数的（调用处没法查）；本文件里一次都没调用它、或者把它当组件写在 JSX 里的
+ *  （<名字 …> 这样写，调用处那一条路查不到——该按包装件登记标签名）；导出的（别的文件里的调用这里查不到） */
 function fromHelperCalls(source: Source): InputTag[] {
   if (!TYPE_FROM_CALLER.some(([file, tag]) => file === source.file && !tag)) return [];
   const sf = tree(source);
-  const helpers: Array<{ name: string; paramAt: number; at: number }> = [];
   const calls: ts.CallExpression[] = [];
   const tagsInJsx = new Set<string>();
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node)) calls.push(node);
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      const tag = node.tagName.getText(sf);
-      tagsInJsx.add(tag);
-      if (tag === "input") {
-        const spread = node.attributes.properties.find((p) => ts.isJsxSpreadAttribute(p) && !ts.isObjectLiteralExpression(p.expression));
-        if (spread && ts.isJsxSpreadAttribute(spread)) {
-          const fn = enclosingFunction(spread);
-          const name = fn && fn.name ? fn.name.getText(sf) : fn && fn.parent && ts.isVariableDeclaration(fn.parent) ? fn.parent.name.getText(sf) : "";
-          const paramAt = fn ? fn.parameters.findIndex((p) => p.name.getText(sf) === spread.expression.getText(sf)) : -1;
-          if (paramAt < 0 || !name) {
-            throw new Error(
-              `${source.file}:${line(sf, node)}：<input> 的属性是展开传进来的（{...${spread.expression.getText(sf)}}），但展开的不是所在函数的参数——登记（TYPE_FROM_CALLER 里留空的那种）管不了它，调用处查不到 type。把要传的属性作为函数的参数展开，或者直接写 type 和步长`,
-            );
-          }
-          helpers.push({ name, paramAt, at: line(sf, node) });
-        }
-      }
-    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) tagsInJsx.add(node.tagName.getText(sf));
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  for (const { name, at } of helpers) {
+  // 按包装件登记了标签名的，到调用处（<标签名 …>）去查，不走这一条
+  const helpers = spreadInputs(source).filter(({ name }) => !WRAPPER_TAGS.includes(name));
+  const exported = exportedNames(sf);
+  for (const { name, line, spreads, paramAt } of helpers) {
+    if (spreads.length > 1) {
+      throw new Error(`${source.file}:${line}：<input> 不止一个展开属性（${spreads.map((s) => `{...${s}}`).join("、")}），这里判不了哪个参数管 type——只展开一个参数`);
+    }
+    if (paramAt < 0 || !name) {
+      throw new Error(
+        `${source.file}:${line}：<input> 的属性是展开传进来的（{...${spreads[0]}}），但展开的不是所在函数的参数——登记（TYPE_FROM_CALLER 里留空的那种）管不了它，调用处查不到 type。把要传的属性作为函数的参数展开，或者直接写 type 和步长`,
+      );
+    }
     // 留空的登记只管「当函数调用」的辅助函数：本文件里一次都没调用它、或者把它当组件写在 JSX 里（<名字 …>），
     // 调用处那一条路就查不到——让人按包装件登记标签名
     const asComponent = tagsInJsx.has(name);
     if (asComponent || !calls.some((c) => c.expression.getText(sf) === name)) {
       throw new Error(
-        `${source.file}:${at}：${name} 里那个 <input> 的属性是展开传进来的，但本文件里${asComponent ? `把它当组件写在 JSX 里（<${name} …>）` : "没有对它的函数调用"}——留空的登记（TYPE_FROM_CALLER 的第二项不写）只管当函数调用的辅助函数，调用处的参数才是属性。是组件就在 TYPE_FROM_CALLER 里登记它的标签名，用例把 <${name} …> 当输入框查`,
+        `${source.file}:${line}：${name} 里那个 <input> 的属性是展开传进来的，但本文件里${asComponent ? `把它当组件写在 JSX 里（<${name} …>）` : "没有对它的函数调用"}——留空的登记（TYPE_FROM_CALLER 的第二项不写）只管当函数调用的辅助函数，调用处的参数才是属性。是组件就在 TYPE_FROM_CALLER 里登记它的标签名，用例把 <${name} …> 当输入框查`,
+      );
+    }
+    if (exported.has(name)) {
+      throw new Error(
+        `${source.file}:${line}：${name} 被导出了，别的文件里对它的调用这里查不到 type——留空的登记只管本文件里的调用；要让别的页面也用，就写成组件、在 TYPE_FROM_CALLER 里登记它的标签名`,
       );
     }
   }
   const out: InputTag[] = [];
   for (const call of calls) {
-    for (const { name, paramAt } of helpers) {
-      if (call.expression.getText(sf) !== name) continue;
-      const arg = call.arguments[paramAt];
-      if (!arg) continue; // 没传这个参数：普通文本框
-      if (!ts.isObjectLiteralExpression(arg)) {
-        throw new Error(`${source.file}:${line(sf, call)}：${name}(…) 的第 ${paramAt + 1} 个参数不是对象字面量（${arg.getText(sf)}），这里判不了有没有传 type——写成对象字面量`);
+    for (const inner of helpers) {
+      if (call.expression.getText(sf) !== inner.name) continue;
+      const arg = call.arguments[inner.paramAt];
+      let callSite: Group | undefined; // 没传那个参数：只有内部写明的属性（内部写死了 type="number" 的照样是数字输入框）
+      if (arg) {
+        if (!ts.isObjectLiteralExpression(arg)) {
+          throw new Error(`${source.file}:${line(sf, call)}：${inner.name}(…) 的第 ${inner.paramAt + 1} 个参数不是对象字面量（${arg.getText(sf)}），这里判不了有没有传 type——写成对象字面量`);
+        }
+        callSite = { props: arg.properties, sf };
       }
-      out.push(makeTag(source.file, `${name}(…)`, line(sf, arg), arg.getText(sf), arg.properties, sf));
+      out.push(makeTag(source.file, `${inner.name}(…)`, line(sf, arg ?? call), arg ? arg.getText(sf) : call.getText(sf), merged(inner, sf, callSite)));
     }
   }
   return out;
@@ -259,7 +360,9 @@ const tags = new Map<string, InputTag[]>();
 
 /** 源码里的输入框：JSX 写的（原生的 <input>、登记的包装件）加上登记的辅助函数的调用处 */
 function inputTags(source: Source): InputTag[] {
-  const key = `${source.file}\n${source.raw}`;
+  // 包装件的属性来自「登记的文件」加「调用处」两处，缓存键要把登记的包装件文件内容带上，避免同路径换了内容读到旧缓存
+  const wrapperSig = TYPE_FROM_CALLER.filter(([, t]) => t).map(([f]) => known.get(f)?.raw ?? "").join("\0");
+  const key = `${source.file}\n${source.raw}\0${wrapperSig}`;
   const hit = tags.get(key);
   if (hit) return hit;
   const out = [...fromJsx(source), ...fromHelperCalls(source)];
@@ -298,6 +401,7 @@ function stepOf(tag: InputTag): string {
 
 /** 门户里全部数字输入框（JSX 写的、登记的辅助函数的调用处），各带它写得算数的步长（没写、写了不算数都是空串）。 */
 function numberInputs(sources: Source[]): Array<InputTag & { step: string }> {
+  for (const s of sources) remember(s);
   const out: Array<InputTag & { step: string }> = [];
   for (const source of sources) {
     for (const tag of inputTags(source)) {
@@ -435,13 +539,10 @@ test("判不了的输入框都登记了，登记的还在用", () => {
       noLonger.length ? `登记的「type 由调用方给」的 <input>（${noLonger.join("、")}）已经不是这种写法——登记用不上了，删掉` : "",
     ].filter(Boolean).join("；"),
   );
-  // 带标签名的那些（包装件）：包装件还在那个文件里、还叫这个名字——改了名，写 <SpInput …> 的地方就从扫描里消失了
-  for (const [file, wrapperTag, why] of TYPE_FROM_CALLER) {
-    if (!wrapperTag) continue;
-    assert.ok(
-      (sourceOf(file)?.src ?? "").includes(`function ${wrapperTag}(`),
-      `登记的包装件 ${wrapperTag}（${file}；${why}）——那个文件里找不到 function ${wrapperTag}( 了：包装件改了名，登记要跟着改，不然写 <${wrapperTag} …> 的地方就从扫描里消失了`,
-    );
+  // 带标签名的那些（包装件）：那个文件里还得有这个名字的函数、里面还得有那个把属性展开转给 <input> 的 <input>——
+  // 包装件改了名、换了写法，就算页面里现在一个调用处也没有，这里也立刻红
+  for (const [, wrapperTag] of TYPE_FROM_CALLER) {
+    if (wrapperTag) wrapperInner(wrapperTag);
   }
 });
 
@@ -522,17 +623,46 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     "动态 type 整个是一个字面、或者两头的分支都是字面（分支再套一层三元、整个包在括号里也算）才判得了——是数字的照查步长（第 2、3、5、7 行），不是的放过（第 1、4、6、8 行）；条件里的 ?. 和 ??、引号里的 ? 和括号都不影响",
   );
   const wrapper = [
-    '<input className="x" {...rest} />;',
+    'export function SpInput({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {',
+    '  return <input className={cn("neu-input", className)} {...rest} />;',
+    "}",
     '<SpInput type="number" min={0} />;',
     "<SpInput type={'number'} step={0.5} />;",
     '<SpInput type="password" />;',
     '<SpInput {...props} type="password" />;',
     '<input type="text" {...rest} />;',
   ].join("\n");
+  // 故意把调用处放在包装件文件前面传进去——numberInputs 里的顺序随磁盘目录走，不能靠包装件文件先被读到
   assert.deepEqual(
-    numberInputs([sample("components/ui.tsx", wrapper)]).map((t) => `${t.line}:${t.step}`),
-    ["2:", "3:0.5"],
-    "登记的包装件按输入框查，在哪个文件里写的都算（第 2、3 行）；包装件内部那一个不在这里判（第 1 行）；包装件上的密码框不算（第 4 行）；展开属性排在 type 前面的照常判（第 5 行）；原生 <input> 先写了 type、后面又跟展开属性的，那个 type 说了不算，和第 1 行一样按「type 由调用方给」处理——登记过的文件放行（第 6 行）",
+    numberInputs([sample("app/other/page.tsx", '<SpInput type="number" />;'), sample("components/ui.tsx", wrapper)]).map(
+      (t) => `${t.file}:${t.line}:${t.step}`,
+    ),
+    ["app/other/page.tsx:1:", "components/ui.tsx:4:", "components/ui.tsx:5:0.5"],
+    "登记的包装件按输入框查：调用处和内部那个 <input> 不在一个文件里也算——内部写明了什么，去登记的文件里找（app/other/page.tsx 第 1 行没写步长，报出来的是调用处那一行）；包装件内部那一个不在这里判（第 2 行）；包装件上的密码框不算（第 6 行）；展开属性排在 type 前面的照常判（第 7 行）；原生 <input> 先写了 type、后面又跟展开属性的，那个 type 说了不算，和第 2 行一样按「type 由调用方给」处理——登记过的文件放行（第 8 行）",
+  );
+  const typedWrapper = [
+    "export function SpInput({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {",
+    '  return <input type="number" className={className} {...rest} />;',
+    "}",
+    '<SpInput placeholder="数量" />;',
+    "<SpInput step={0.25} />;",
+    '<SpInput type="text" />;',
+  ].join("\n");
+  assert.deepEqual(
+    numberInputs([sample("components/ui.tsx", typedWrapper)]).map((t) => `${t.line}:${t.step}`),
+    ["4:", "5:0.25"],
+    "包装件内部写死的属性也并进来算：内部写死了 type=\"number\"，调用处没写 type 的也是数字输入框（第 4 行没写步长、第 5 行写了）；调用处写了 type 的盖掉内部的（第 6 行是文本框，不算）；内部那一个自己不在这里判（第 2 行）",
+  );
+  const inlineWrapper = [
+    "export function SpInput({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {",
+    '  return <input {...{ type: "number" }} {...rest} />;',
+    "}",
+    "<SpInput />;",
+  ].join("\n");
+  assert.deepEqual(
+    numberInputs([sample("components/ui.tsx", inlineWrapper)]).map((t) => `${t.line}:${t.step}`),
+    ["4:"],
+    "内部展开的是一个对象字面量的，里面的属性也看得见（第 2 行的 type）",
   );
   const helper = [
     'const inp = (v, set, ph, extra = {}, hint = "") => (',
@@ -551,6 +681,26 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     ["6:", "7:0.5", "9:0.5"],
     "登记的辅助函数：函数里那个 <input> 不在这里判（第 2 行），它的每一次调用当输入框查——没传那个参数的（第 4 行）、传了别的属性的（第 5、8 行）是普通文本框；传了 type=\"number\" 的按数字输入框查步长（第 6 行没写、第 7 行写了）；键加了引号的 { \"type\": \"number\" } 也算（第 9 行）；别的函数传了一样的参数不算（第 10 行的 label——只认对 inp 的调用）；展开的是第几个参数是从函数定义上读出来的（hint 排在 extra 后面，调用处都没传它）",
   );
+  const typedHelper = [
+    'const num = (v: string, set: (s: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (',
+    '  <input type="number" value={v} onChange={(e) => set(e.target.value)} {...extra} />',
+    ");",
+    "const a = num(form.amount, setAmount);",
+    'const b = num(form.amount, setAmount, { placeholder: "数量" });',
+    'const c = num(form.amount, setAmount, { step: 0.5 });',
+    'const d = num(form.amount, setAmount, { type: "text" });',
+    "const pct = (v: string, set: (s: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (",
+    '  <input {...extra} type="number" step={0.5} value={v} />',
+    ");",
+    "const e = pct(form.rate, setRate);",
+    'const f = pct(form.rate, setRate, { step: 1 });',
+    'const g = pct(form.rate, setRate, { type: "text" });',
+  ].join("\n");
+  assert.deepEqual(
+    numberInputs([sample("app/register/page.tsx", typedHelper)]).map((t) => `${t.line}:${t.step}`),
+    ["9:0.5", "4:", "5:", "6:0.5", "11:0.5", "12:0.5", "13:0.5"],
+    "辅助函数内部写死的属性也并进来算：num 内部写死了 type=\"number\"，没传那个参数的调用（第 4 行）、传了别的属性的调用（第 5 行）都是数字输入框，步长跟着调用处（第 6 行）；调用处写了 type 的盖掉内部的（第 7 行是文本框，不算）。展开之后写的属性调用处盖不掉：pct 内部在展开属性后面写了 type 和步长，传了别的步长、别的 type 的调用（第 12、13 行）步长还是 0.5；内部那一个自己也按数字输入框查（第 9 行）",
+  );
   const undecidable: Array<[file: string, raw: string, expected: RegExp]> = [
     ["样本.tsx", '<input type="number" step={STEP} />;', /样本\.tsx:1：<input> 的步长写在花括号里、这里看不出是多少.*step=\{STEP\}/],
     ["样本.tsx", "<input type={kind} />;", /样本\.tsx:1：<input> 的 type 是动态值（kind）.*DYNAMIC_TYPE_NOT_NUMBER/],
@@ -564,17 +714,24 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     ["样本.tsx", '<input step="0.01" {...rest} type="number" />;', /样本\.tsx:1.*展开属性排在步长的后面.*把 step 写到展开属性的后面/],
     ["样本.tsx", '<input {...a} type="number" />;', /样本\.tsx:1.*展开属性排在步长的后面.*把 step 写到展开属性的后面/],
     ["样本.tsx", '<input type="number" step={0.5} {...rest} />;', /样本\.tsx:1：<input> 的属性是展开传进来.*TYPE_FROM_CALLER/],
-    ["components/ui.tsx", "<SpInput type={kind} {...p} />;", /components\/ui\.tsx:1：<SpInput> 的 type 是动态值（kind）.*DYNAMIC_TYPE_NOT_NUMBER/],
+    ["components/ui.tsx", `${wrapper}\n<SpInput type={kind} {...p} />;`, /components\/ui\.tsx:9：<SpInput> 的 type 是动态值（kind）.*DYNAMIC_TYPE_NOT_NUMBER/],
     ["app/register/page.tsx", "const k = (p: string, kind: string) => <input type={kind} {...p} />;", /app\/register\/page\.tsx:1：k .*没有对它的函数调用.*TYPE_FROM_CALLER/],
-    ["components/ui.tsx", `${wrapper}\n<SpInput type={kind} />;`, /components\/ui\.tsx:7：<SpInput> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],
-    ["components/ui.tsx", "<SpInput {...props} />;", /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],
-    ["components/ui.tsx", '<SpInput type="text" {...props} />;', /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],
+    ["components/ui.tsx", `${wrapper}\n<SpInput type={kind} />;`, /components\/ui\.tsx:9：<SpInput> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],
+    ["components/ui.tsx", `${wrapper}\n<SpInput {...props} />;`, /components\/ui\.tsx:9：<SpInput> 的属性是展开传进来.*把 type 写出来/],
+    ["components/ui.tsx", `${wrapper}\n<SpInput type="text" {...props} />;`, /components\/ui\.tsx:9：<SpInput> 的属性是展开传进来.*把 type 写出来/],
     ["app/register/page.tsx", `${helper}\nconst f = inp(basic.name, set, "提示", { type: props.kind });`, /app\/register\/page\.tsx:11：<inp\(…\)> 的 type 是动态值（props\.kind）.*DYNAMIC_TYPE_NOT_NUMBER/],
     ["app/register/page.tsx", `${helper}\nconst f = inp(basic.name, set, "提示", extra);`, /app\/register\/page\.tsx:11：inp\(…\) 的第 4 个参数不是对象字面量（extra）/],
     ["app/register/page.tsx", `${helper}\nconst f = inp(basic.name, set, "提示", { ...extra });`, /app\/register\/page\.tsx:11：<inp\(…\)> 的属性是展开传进来.*把 type 写出来/],
     ["app/register/page.tsx", 'const inp = (v, set, ph) => (\n  <input className="reg-inp" {...props.row} />\n);', /app\/register\/page\.tsx:2：<input> 的属性是展开传进来的（\{\.\.\.props\.row\}）.*展开的不是所在函数的参数/],
     ["app/register/page.tsx", `${helper}\nconst v = <inp value={basic.name} />;`, /app\/register\/page\.tsx:2：inp .*把它当组件写在 JSX 里.*TYPE_FROM_CALLER/],
     ["app/register/page.tsx", 'const inp = (v: string, extra: React.InputHTMLAttributes<HTMLInputElement>) => <input value={v} {...extra} />;', /app\/register\/page\.tsx:1：inp .*没有对它的函数调用.*TYPE_FROM_CALLER/],
+    ["app/register/page.tsx", "const two = (v: string, a: object, extra: object) => (\n  <input value={v} {...a} {...extra} />\n);", /app\/register\/page\.tsx:2：<input> 不止一个展开属性（\{\.\.\.a\}、\{\.\.\.extra\}）.*只展开一个参数/],
+    ["app/register/page.tsx", `export ${helper}`, /app\/register\/page\.tsx:2：inp 被导出了.*别的文件里对它的调用这里查不到/],
+    ["app/register/page.tsx", `${helper}\nexport { inp as field };`, /app\/register\/page\.tsx:2：inp 被导出了/],
+    ["components/ui.tsx", '<SpInput type="number" />;', /登记的包装件 SpInput（components\/ui\.tsx；.*）内部找不到/],
+    ["components/ui.tsx", 'export function SpInput({ ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {\n  return <input {...base} {...rest} />;\n}\n<SpInput />;', /components\/ui\.tsx:2：SpInput 内部的 <input> 不止一个展开属性（\{\.\.\.base\}、\{\.\.\.rest\}）/],
+    ["components/ui.tsx", `${typedWrapper}\n<SpInput {...p} />;`, /components\/ui\.tsx:7：<SpInput> 的属性是展开传进来.*把 type 写出来/],
+    ["app/register/page.tsx", `${typedHelper}\nconst h = num(form.amount, setAmount, { ...p });`, /app\/register\/page\.tsx:14：<num\(…\)> 的属性是展开传进来.*把 type 写出来/],
     ["样本.tsx", '<input placeholder="a\\">b" type="number" />;', /读不懂 样本\.tsx:1：语法不对/],
   ];
   for (const [file, raw, expected] of undecidable) {
