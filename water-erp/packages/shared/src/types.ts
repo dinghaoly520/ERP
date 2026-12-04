@@ -19,6 +19,17 @@ export interface AiPriceBasis {
   note: string;
 }
 
+/**
+ * 价格评分项里模型写的结构化报价分析（仅 PRICE 项，分析进程写入；接口原样返回）。
+ * 有它，这一项的证据就是模型写的；理由是不是模型写的，看它与这里的正文是否相同——显不显示由 priceItemText 按口径定（ai-price-item-text.ts）。
+ * 这里只列门户用得到的正文一项，其余字段（偏离度、报价策略、价格风险等）不在门户显示。
+ */
+export interface AiPriceAnalysis {
+  /** 模型写的报价分析正文（评分项的理由就是它） */
+  analysis?: string | null;
+  [key: string]: unknown;
+}
+
 export interface AiScoreItem {
   scoreItemId: string;
   category: string;
@@ -38,6 +49,8 @@ export interface AiScoreItem {
   weaknesses?: string[];
   /** 价格项的计算依据（仅 PRICE 项） */
   priceBasis?: AiPriceBasis;
+  /** 价格项里模型写的结构化报价分析（仅 PRICE 项；未计价格分的项不带） */
+  priceAnalysis?: AiPriceAnalysis | null;
 }
 /** ★实质性条款响应核查：allMet 由程序按 unmet 是否为空得出；pending=需人工核对 */
 export interface AiStarredResponse {

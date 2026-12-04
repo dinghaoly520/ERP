@@ -1,0 +1,11 @@
+改坏前： ℹ fail 0 ｜ℹ tests 28 ｜红项 0
+
+【RED-C 改名之前的样子：16 个按钮的文字都是「重新加载」】ℹ fail 4 ｜ℹ tests 28
+     ✖ failing tests:
+     ✖ own archive load failures stay distinct from a genuine empty archive and can recover (1.605812ms)
+     ✖ the shell renders a compact actionable status alert without opening permissions (3.560612ms)
+     ✖ 改过名的那 16 个按钮，文字都是「刷新」（按文件数，下限） (6.51851ms)
+     …共 5 项
+
+还原核对： 全部文件与改坏前逐字节一致
+exit=0

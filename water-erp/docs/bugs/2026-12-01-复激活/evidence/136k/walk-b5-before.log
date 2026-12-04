@@ -1,0 +1,1408 @@
+===== 136k 第五批 修前对照：:3004（第四批的代码，另含另一会话 136e 的两个提交），19 个场景；只在浏览器里改写读接口、不写库，非 GET 请求全部拦下；2026-12-03 11:30–11:32 =====
+【直连 :4001 的真实返回】弘沣 capabilities: 200 {"provider":"scca","kind":"ca","signingSerial":"3bf7e28c16256b0fb94c7fe932be1a76556fb35c","signingNotAfter":"2027-10-16T07:41:32.000Z","hasFingerprint":"string"}
+【直连 :4001 的真实返回】蜀通 capabilities: 200 {"provider":"none","activeBinding":null}
+【直连 :4001 的真实返回】弘沣 admin-cert: 200 {"hasCert":"string"}
+
+===== K1-大厅-证书有效＋平台没有在用的加密证书（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 329,
+    "w": 589,
+    "h": 112
+  },
+  "buttons": [
+    {
+      "text": "开标期补传",
+      "disabled": true,
+      "rect": {
+        "x": 423,
+        "y": 329,
+        "w": 127,
+        "h": 38
+      }
+    },
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 558,
+        "y": 329,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 650,
+        "y": 329,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": {
+    "title": "平台暂时无法接收补传的标书",
+    "body": "不是贵司证书的问题。请及时联系平台管理员，平台恢复后即可补传。",
+    "hasRow": true,
+    "buttons": [],
+    "visible": true,
+    "rect": {
+      "x": 312,
+      "y": 375,
+      "w": 589,
+      "h": 66
+    },
+    "bg": "oklch(0.620008 0.209983 27.0057 / 0.12)",
+    "color": "lab(16.3477 -0.98893 -10.7631)",
+    "fontSize": "13px",
+    "border": "0px",
+    "radius": "8px",
+    "iconColor": "lab(53.8415 65.9514 44.8839)",
+    "belowButtons": true,
+    "fullRow": true,
+    "notClipped": true,
+    "describedBy": true
+  },
+  "afterAction": {
+    "greyedButtonClickable": false,
+    "dialogAfterClick": null,
+    "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall"
+  },
+  "apiErrors": [
+    "409 /supplier-portal/admin-cert",
+    "409 /supplier-portal/admin-cert"
+  ]
+}
+ 改写的读接口: ["/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 409（回 HTTP 409 ADMIN_CERT_MISSING）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 409（回 HTTP 409 ADMIN_CERT_MISSING）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zy0uw5i0","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zy0v02kh","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zy0xniu6"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== K1n-大厅-证书有效＋平台没有在用的加密证书-窄屏（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 420,
+    "h": 900
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 56,
+    "y": 456,
+    "w": 308,
+    "h": 178
+  },
+  "buttons": [
+    {
+      "text": "开标期补传",
+      "disabled": true,
+      "rect": {
+        "x": 167,
+        "y": 456,
+        "w": 127,
+        "h": 38
+      }
+    },
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 56,
+        "y": 502,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 148,
+        "y": 502,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": {
+    "title": "平台暂时无法接收补传的标书",
+    "body": "不是贵司证书的问题。请及时联系平台管理员，平台恢复后即可补传。",
+    "hasRow": true,
+    "buttons": [],
+    "visible": true,
+    "rect": {
+      "x": 56,
+      "y": 548,
+      "w": 308,
+      "h": 86
+    },
+    "bg": "oklch(0.620008 0.209983 27.0057 / 0.12)",
+    "color": "lab(16.3477 -0.98893 -10.7631)",
+    "fontSize": "13px",
+    "border": "0px",
+    "radius": "8px",
+    "iconColor": "lab(53.8415 65.9514 44.8839)",
+    "belowButtons": true,
+    "fullRow": true,
+    "notClipped": true,
+    "describedBy": true
+  },
+  "afterAction": null,
+  "apiErrors": [
+    "409 /supplier-portal/admin-cert",
+    "409 /supplier-portal/admin-cert"
+  ]
+}
+ 改写的读接口: ["/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 409（回 HTTP 409 ADMIN_CERT_MISSING）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 409（回 HTTP 409 ADMIN_CERT_MISSING）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zy5lhrdx","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zy5lmc0q","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zy5oxrw3"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== K2-大厅-证书有效＋平台加密证书读取断网（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 329,
+    "w": 589,
+    "h": 85
+  },
+  "buttons": [
+    {
+      "text": "开标期补传",
+      "disabled": true,
+      "rect": {
+        "x": 423,
+        "y": 329,
+        "w": 127,
+        "h": 38
+      }
+    },
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 558,
+        "y": 329,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 650,
+        "y": 329,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": {
+    "title": "无法获取补传所需的信息，请刷新重试",
+    "body": null,
+    "hasRow": false,
+    "buttons": [],
+    "visible": true,
+    "rect": {
+      "x": 312,
+      "y": 375,
+      "w": 589,
+      "h": 39
+    },
+    "bg": "oklch(0.620008 0.209983 27.0057 / 0.12)",
+    "color": "lab(16.3477 -0.98893 -10.7631)",
+    "fontSize": "13px",
+    "border": "0px",
+    "radius": "8px",
+    "iconColor": "lab(53.8415 65.9514 44.8839)",
+    "belowButtons": true,
+    "fullRow": true,
+    "notClipped": true,
+    "describedBy": true
+  },
+  "afterAction": {
+    "greyedButtonClickable": false,
+    "dialogAfterClick": null,
+    "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall"
+  },
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 断开连接"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zy9kjerb","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zy9kobbx","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zy9nbwit"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== K5-大厅-证书有效＋平台加密证书接口回500（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "服务器错误，请稍后重试",
+    "服务器错误，请稍后重试",
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 329,
+    "w": 589,
+    "h": 85
+  },
+  "buttons": [
+    {
+      "text": "开标期补传",
+      "disabled": true,
+      "rect": {
+        "x": 423,
+        "y": 329,
+        "w": 127,
+        "h": 38
+      }
+    },
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 558,
+        "y": 329,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 650,
+        "y": 329,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": {
+    "title": "无法获取补传所需的信息，请刷新重试",
+    "body": null,
+    "hasRow": false,
+    "buttons": [],
+    "visible": true,
+    "rect": {
+      "x": 312,
+      "y": 375,
+      "w": 589,
+      "h": 39
+    },
+    "bg": "oklch(0.620008 0.209983 27.0057 / 0.12)",
+    "color": "lab(16.3477 -0.98893 -10.7631)",
+    "fontSize": "13px",
+    "border": "0px",
+    "radius": "8px",
+    "iconColor": "lab(53.8415 65.9514 44.8839)",
+    "belowButtons": true,
+    "fullRow": true,
+    "notClipped": true,
+    "describedBy": true
+  },
+  "afterAction": null,
+  "apiErrors": [
+    "500 /supplier-portal/admin-cert",
+    "500 /supplier-portal/admin-cert"
+  ]
+}
+ 改写的读接口: ["/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 500（回 HTTP 500）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 500（回 HTTP 500）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyeb4637","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyebauug","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyee5lpl"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]
+
+===== K8-大厅-证书有效＋平台加密证书接口回200但没有证书（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 329,
+    "w": 589,
+    "h": 85
+  },
+  "buttons": [
+    {
+      "text": "开标期补传",
+      "disabled": true,
+      "rect": {
+        "x": 423,
+        "y": 329,
+        "w": 127,
+        "h": 38
+      }
+    },
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 558,
+        "y": 329,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 650,
+        "y": 329,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": {
+    "title": "无法获取补传所需的信息，请刷新重试",
+    "body": null,
+    "hasRow": false,
+    "buttons": [],
+    "visible": true,
+    "rect": {
+      "x": 312,
+      "y": 375,
+      "w": 589,
+      "h": 39
+    },
+    "bg": "oklch(0.620008 0.209983 27.0057 / 0.12)",
+    "color": "lab(16.3477 -0.98893 -10.7631)",
+    "fontSize": "13px",
+    "border": "0px",
+    "radius": "8px",
+    "iconColor": "lab(53.8415 65.9514 44.8839)",
+    "belowButtons": true,
+    "fullRow": true,
+    "notClipped": true,
+    "describedBy": true
+  },
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 200（回 HTTP 200 但没有证书字段）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 200（回 HTTP 200 但没有证书字段）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyihl1l7","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyihryc5","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyikx5k5"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+
+===== K3-大厅-证书已过有效期＋平台没有在用的加密证书（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 329,
+    "w": 589,
+    "h": 168
+  },
+  "buttons": [
+    {
+      "text": "开标期补传",
+      "disabled": true,
+      "rect": {
+        "x": 423,
+        "y": 329,
+        "w": 127,
+        "h": 38
+      }
+    },
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 558,
+        "y": 329,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 650,
+        "y": 329,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": {
+    "title": "绑定的证书已过期，暂时无法补传标书",
+    "body": "标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期。请换发新证书，再到「证书与U盾」页重新绑定。",
+    "hasRow": true,
+    "buttons": [
+      {
+        "text": "前往重新绑定",
+        "disabled": false
+      }
+    ],
+    "visible": true,
+    "rect": {
+      "x": 312,
+      "y": 375,
+      "w": 589,
+      "h": 122
+    },
+    "bg": "oklch(0.620008 0.209983 27.0057 / 0.12)",
+    "color": "lab(16.3477 -0.98893 -10.7631)",
+    "fontSize": "13px",
+    "border": "0px",
+    "radius": "8px",
+    "iconColor": "lab(53.8415 65.9514 44.8839)",
+    "belowButtons": true,
+    "fullRow": true,
+    "notClipped": true,
+    "describedBy": true
+  },
+  "afterAction": null,
+  "apiErrors": [
+    "409 /supplier-portal/admin-cert",
+    "409 /supplier-portal/admin-cert"
+  ]
+}
+ 改写的读接口: ["/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 409（回 HTTP 409 ADMIN_CERT_MISSING）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 409（回 HTTP 409 ADMIN_CERT_MISSING）","/ca/capabilities → 改写返回（签名证书的失效时间改为 30 天前）","/ca/capabilities → 改写返回（签名证书的失效时间改为 30 天前）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zymnb3c8","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zymnh41l","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zymq087z"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== K4-大厅-证书有效（对照）（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 329,
+    "w": 589,
+    "h": 38
+  },
+  "buttons": [
+    {
+      "text": "开标期补传",
+      "disabled": false,
+      "rect": {
+        "x": 423,
+        "y": 329,
+        "w": 127,
+        "h": 38
+      }
+    },
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 558,
+        "y": 329,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 650,
+        "y": 329,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": null,
+  "afterAction": {
+    "dialogOpened": {
+      "title": "开标期补传（重新加密上传）",
+      "inputs": [
+        "file",
+        "password"
+      ]
+    },
+    "dialogClosedAfterCancel": true
+  },
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 10 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyqqluyv","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyqqrua0","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyqtjbl0"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+
+===== K6-大厅-证书有效＋身份读取断网（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 399,
+    "w": 589,
+    "h": 38
+  },
+  "buttons": [
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 423,
+        "y": 399,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 515,
+        "y": 399,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": null,
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/status → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zywet0nl","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zyweyqpy","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zywhdye2"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== K7-大厅-没绑证书（对照）（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 329,
+    "w": 589,
+    "h": 38
+  },
+  "buttons": [
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 423,
+        "y": 329,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 515,
+        "y": 329,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": null,
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/ca/capabilities → 改写返回（换成没绑证书账号的能力接口返回）","/ca/capabilities → 改写返回（换成没绑证书账号的能力接口返回）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zz0j1o6b","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zz0j7b1t","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zz0lu2br"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+
+===== K9-大厅-没绑证书＋平台加密证书接口回500（对照）（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "服务器错误，请稍后重试",
+    "服务器错误，请稍后重试",
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 329,
+    "w": 589,
+    "h": 38
+  },
+  "buttons": [
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 423,
+        "y": 329,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 515,
+        "y": 329,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": null,
+  "afterAction": null,
+  "apiErrors": [
+    "500 /supplier-portal/admin-cert",
+    "500 /supplier-portal/admin-cert"
+  ]
+}
+ 改写的读接口: ["/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 500（回 HTTP 500）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/admin-cert → 回 HTTP 500（回 HTTP 500）","/ca/capabilities → 改写返回（换成没绑证书账号的能力接口返回）","/ca/capabilities → 改写返回（换成没绑证书账号的能力接口返回）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zz4n72p2","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zz4ndmop","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zz4pu107"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]
+
+===== K10-大厅-取不到身份＋平台加密证书接口回500（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "服务器错误，请稍后重试",
+    "服务器错误，请稍后重试",
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 399,
+    "w": 589,
+    "h": 38
+  },
+  "buttons": [
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 423,
+        "y": 399,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 515,
+        "y": 399,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": null,
+  "afterAction": null,
+  "apiErrors": [
+    "500 /supplier-portal/admin-cert",
+    "500 /supplier-portal/admin-cert"
+  ]
+}
+ 改写的读接口: ["/supplier-portal/status → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接","/supplier-portal/admin-cert → 回 HTTP 500（回 HTTP 500）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接","/supplier-portal/admin-cert → 回 HTTP 500（回 HTTP 500）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zz8seatj","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zz8sk1ch","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zz8v3dda"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED","Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]
+
+===== K11-大厅-证书有效＋身份接口回200但没有编号（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 329,
+    "w": 589,
+    "h": 38
+  },
+  "buttons": [
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 423,
+        "y": 329,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 515,
+        "y": 329,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": null,
+  "afterAction": {
+    "error": "页面上没有「开标期补传」按钮"
+  },
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/status → 回 HTTP 200（回 HTTP 200 但没有供应商编号）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 回 HTTP 200（回 HTTP 200 但没有供应商编号）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 回 HTTP 200（回 HTTP 200 但没有供应商编号）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzcvbg8i","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzcvhkt6","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzcxwnyy"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+
+===== K12-大厅-证书已过有效期＋身份读取断网（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 399,
+    "w": 589,
+    "h": 168
+  },
+  "buttons": [
+    {
+      "text": "开标期补传",
+      "disabled": true,
+      "rect": {
+        "x": 423,
+        "y": 399,
+        "w": 127,
+        "h": 38
+      }
+    },
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 558,
+        "y": 399,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 650,
+        "y": 399,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": {
+    "title": "绑定的证书已过期，暂时无法补传标书",
+    "body": "标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期。请换发新证书，再到「证书与U盾」页重新绑定。",
+    "hasRow": true,
+    "buttons": [
+      {
+        "text": "前往重新绑定",
+        "disabled": false
+      }
+    ],
+    "visible": true,
+    "rect": {
+      "x": 312,
+      "y": 445,
+      "w": 589,
+      "h": 122
+    },
+    "bg": "oklch(0.620008 0.209983 27.0057 / 0.12)",
+    "color": "lab(16.3477 -0.98893 -10.7631)",
+    "fontSize": "13px",
+    "border": "0px",
+    "radius": "8px",
+    "iconColor": "lab(53.8415 65.9514 44.8839)",
+    "belowButtons": true,
+    "fullRow": true,
+    "notClipped": true,
+    "describedBy": true
+  },
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/status → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接","/ca/capabilities → 改写返回（签名证书的失效时间改为 30 天前）","/ca/capabilities → 改写返回（签名证书的失效时间改为 30 天前）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzh1asco","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzh1f5uq","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzh3rrum"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== K13-大厅-没绑证书＋身份读取断网（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 312,
+    "y": 399,
+    "w": 589,
+    "h": 38
+  },
+  "buttons": [
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 423,
+        "y": 399,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 515,
+        "y": 399,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": null,
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/status → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接","/ca/capabilities → 改写返回（换成没绑证书账号的能力接口返回）","/ca/capabilities → 改写返回（换成没绑证书账号的能力接口返回）"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzl5rgmz","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzl5xc4x","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzl8s9h8"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== K14-大厅-证书有效＋身份读取断网-窄屏（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+  "toasts": [
+    "网络异常或请求超时，请检查网络",
+    "网络异常或请求超时，请检查网络"
+  ],
+  "observerOk": true,
+  "viewport": {
+    "w": 420,
+    "h": 900
+  },
+  "dialog": null,
+  "statusTags": [
+    "解密异常",
+    "待确认",
+    "签名",
+    "与投递一致",
+    "与投递一致",
+    "与投递一致"
+  ],
+  "actionsFound": true,
+  "actionsRect": {
+    "x": 56,
+    "y": 526,
+    "w": 308,
+    "h": 84
+  },
+  "buttons": [
+    {
+      "text": "提出异议",
+      "disabled": false,
+      "rect": {
+        "x": 167,
+        "y": 526,
+        "w": 84,
+        "h": 38
+      }
+    },
+    {
+      "text": "确认唱标",
+      "disabled": false,
+      "rect": {
+        "x": 56,
+        "y": 572,
+        "w": 114,
+        "h": 38
+      }
+    }
+  ],
+  "alert": null,
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/status → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record → 改写返回（解密状态改为「解密异常」、确认状态改为「待供应商确认」）","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为开标中）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context → 回 HTTP 200（回一份假锚点）","/supplier-portal/status → 断开连接"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/reupload-context","/ca/capabilities","/supplier-portal/admin-cert","/time","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 9 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzpbytzo","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzpc4wwv","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzpepyzt"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== T1-提交页-平台没有在用的加密证书（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/bids/cmvulgs7o01geuudiz5c3s1xt/submit",
+  "toasts": [],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "errorBlock": false,
+  "formPresent": true,
+  "alerts": [
+    {
+      "type": "b-alert--warning",
+      "title": "投标截止：2026年12月06日 11:31",
+      "body": null,
+      "buttons": [],
+      "text": "投标截止：2026年12月06日 11:31",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 136,
+        "w": 1112,
+        "h": 39
+      },
+      "bg": "rgb(253, 246, 236)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    },
+    {
+      "type": "b-alert--error",
+      "title": "平台暂时无法接收标书",
+      "body": "不是贵司证书的问题。请及时联系平台管理员，平台恢复后即可投递。",
+      "buttons": [],
+      "text": "平台暂时无法接收标书不是贵司证书的问题。请及时联系平台管理员，平台恢复后即可投递。",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 194,
+        "w": 1112,
+        "h": 63
+      },
+      "bg": "rgb(254, 240, 240)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    }
+  ],
+  "afterAction": null,
+  "apiErrors": [
+    "409 /supplier-portal/admin-cert"
+  ]
+}
+ 改写的读接口: ["/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为投标中、截止时间改为 3 天后）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt → 回 HTTP 200（读投递记录回空（当作未投递））","/supplier-portal/admin-cert → 回 HTTP 409（回 HTTP 409 ADMIN_CERT_MISSING）"]
+ 读过的接口: ["/supplier-portal/status","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/profile","/time","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt","/ca/capabilities","/supplier-portal/admin-cert"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 2 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zztc8x51","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzuwg5ug"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+
+===== T2-提交页-平台加密证书读取断网（对照）（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/bids/cmvulgs7o01geuudiz5c3s1xt/submit",
+  "toasts": [],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "errorBlock": false,
+  "formPresent": true,
+  "alerts": [
+    {
+      "type": "b-alert--warning",
+      "title": "投标截止：2026年12月06日 11:31",
+      "body": null,
+      "buttons": [],
+      "text": "投标截止：2026年12月06日 11:31",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 136,
+        "w": 1112,
+        "h": 39
+      },
+      "bg": "rgb(253, 246, 236)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    },
+    {
+      "type": "b-alert--error",
+      "title": "无法获取投递所需的信息，请刷新重试",
+      "body": null,
+      "buttons": [],
+      "text": "无法获取投递所需的信息，请刷新重试",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 194,
+        "w": 1112,
+        "h": 39
+      },
+      "bg": "rgb(254, 240, 240)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    }
+  ],
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为投标中、截止时间改为 3 天后）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt → 回 HTTP 200（读投递记录回空（当作未投递））","/supplier-portal/admin-cert → 断开连接"]
+ 读过的接口: ["/supplier-portal/status","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/profile","/time","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt","/ca/capabilities","/supplier-portal/admin-cert"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 2 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzxm9vja","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=zzz6key8"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== T4-提交页-身份读取断网（对照）（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/bids/cmvulgs7o01geuudiz5c3s1xt/submit",
+  "toasts": [],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "errorBlock": false,
+  "formPresent": true,
+  "alerts": [
+    {
+      "type": "b-alert--warning",
+      "title": "投标截止：2026年12月06日 11:31",
+      "body": null,
+      "buttons": [],
+      "text": "投标截止：2026年12月06日 11:31",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 206,
+        "w": 1112,
+        "h": 39
+      },
+      "bg": "rgb(253, 246, 236)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    },
+    {
+      "type": "b-alert--error",
+      "title": "无法获取投递所需的信息，请刷新重试",
+      "body": null,
+      "buttons": [],
+      "text": "无法获取投递所需的信息，请刷新重试",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 264,
+        "w": 1112,
+        "h": 39
+      },
+      "bg": "rgb(254, 240, 240)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    }
+  ],
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/status → 断开连接","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为投标中、截止时间改为 3 天后）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt → 回 HTTP 200（读投递记录回空（当作未投递））","/supplier-portal/status → 断开连接"]
+ 读过的接口: ["/supplier-portal/status","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/profile","/time","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt","/ca/capabilities","/supplier-portal/admin-cert"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 2 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=001so7z5","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=003d057i"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== T3-提交页-一切正常（对照）（四川弘沣汽车服务有限责任公司） =====
+{
+  "url": "/bids/cmvulgs7o01geuudiz5c3s1xt/submit",
+  "toasts": [],
+  "observerOk": true,
+  "viewport": {
+    "w": 1440,
+    "h": 1000
+  },
+  "dialog": null,
+  "errorBlock": false,
+  "formPresent": true,
+  "alerts": [
+    {
+      "type": "b-alert--warning",
+      "title": "投标截止：2026年12月06日 11:31",
+      "body": null,
+      "buttons": [],
+      "text": "投标截止：2026年12月06日 11:31",
+      "visible": true,
+      "rect": {
+        "x": 292,
+        "y": 136,
+        "w": 1112,
+        "h": 39
+      },
+      "bg": "rgb(253, 246, 236)",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "fontSize": "13px"
+    }
+  ],
+  "afterAction": null,
+  "apiErrors": []
+}
+ 改写的读接口: ["/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 改写返回（项目阶段改为投标中、截止时间改为 3 天后）","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt → 回 HTTP 200（读投递记录回空（当作未投递））"]
+ 读过的接口: ["/supplier-portal/status","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/profile","/time","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt","/ca/capabilities","/supplier-portal/admin-cert","/auth/heartbeat"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 5 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=005zs7bp","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=007k70aw","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=00anfyov"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+
+===== 汇总：19 个场景；拦截的非 GET 请求共 30 个 ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"] =====

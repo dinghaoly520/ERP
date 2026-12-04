@@ -1,0 +1,38 @@
+基线：ℹ tests 565；ℹ pass 565；ℹ fail 0
+
+H0 什么都不做（原样返回）——去注释这一步整个失效
+   ℹ tests 565；ℹ pass 542；ℹ fail 23
+   红的用例文件 8 个：
+     - components/__tests__/bid-alert-readability.test.tsx（1 条）
+     - components/__tests__/ca-bid-reupload-card.test.tsx（1 条）
+     - components/__tests__/project-not-found.test.tsx（4 条）
+     - lib/__tests__/bid-copy-trim.test.ts（3 条）
+     - lib/__tests__/bid-submission-status.test.ts（3 条）
+     - lib/__tests__/refresh-button-wording.test.ts（2 条）
+     - lib/__tests__/strip-comments.test.ts（7 条）
+     - lib/__tests__/ukey-status-copy.test.ts（2 条）
+   迁移过的 10 个里没红的：['lib/__tests__/use-auto-save.test.ts', 'lib/__tests__/submit-readiness.test.ts', 'components/__tests__/leave-guard-wiring.test.tsx']
+
+H1 块注释不加「前面是字母、数字、星号就不算」的条件（统一前 9 份的毛病）
+   ℹ tests 565；ℹ pass 562；ℹ fail 3
+   红的用例文件 1 个：
+     - lib/__tests__/strip-comments.test.ts（3 条）
+   迁移过的 10 个里没红的：['lib/__tests__/bid-submission-status.test.ts', 'lib/__tests__/use-auto-save.test.ts', 'lib/__tests__/ukey-status-copy.test.ts', 'lib/__tests__/bid-copy-trim.test.ts', 'lib/__tests__/submit-readiness.test.ts', 'components/__tests__/ca-bid-reupload-card.test.tsx', 'components/__tests__/project-not-found.test.tsx', 'components/__tests__/leave-guard-wiring.test.tsx', 'components/__tests__/bid-alert-readability.test.tsx', 'lib/__tests__/refresh-button-wording.test.ts']
+
+H2 整行的双斜杠注释不去
+   ℹ tests 565；ℹ pass 553；ℹ fail 12
+   红的用例文件 5 个：
+     - components/__tests__/project-not-found.test.tsx（4 条）
+     - lib/__tests__/bid-copy-trim.test.ts（1 条）
+     - lib/__tests__/bid-submission-status.test.ts（1 条）
+     - lib/__tests__/strip-comments.test.ts（4 条）
+     - lib/__tests__/ukey-status-copy.test.ts（2 条）
+   迁移过的 10 个里没红的：['lib/__tests__/use-auto-save.test.ts', 'lib/__tests__/submit-readiness.test.ts', 'components/__tests__/ca-bid-reupload-card.test.tsx', 'components/__tests__/leave-guard-wiring.test.tsx', 'components/__tests__/bid-alert-readability.test.tsx', 'lib/__tests__/refresh-button-wording.test.ts']
+
+H3 JSX 注释不去
+   ℹ tests 565；ℹ pass 558；ℹ fail 7
+   红的用例文件 2 个：
+     - lib/__tests__/bid-submission-status.test.ts（3 条）
+     - lib/__tests__/strip-comments.test.ts（4 条）
+   迁移过的 10 个里没红的：['lib/__tests__/use-auto-save.test.ts', 'lib/__tests__/ukey-status-copy.test.ts', 'lib/__tests__/bid-copy-trim.test.ts', 'lib/__tests__/submit-readiness.test.ts', 'components/__tests__/ca-bid-reupload-card.test.tsx', 'components/__tests__/project-not-found.test.tsx', 'components/__tests__/leave-guard-wiring.test.tsx', 'components/__tests__/bid-alert-readability.test.tsx', 'lib/__tests__/refresh-button-wording.test.ts']
+恢复核对：一致

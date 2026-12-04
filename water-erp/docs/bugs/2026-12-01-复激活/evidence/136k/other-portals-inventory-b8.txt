@@ -1,0 +1,75 @@
+重新加载  public-portal/app/announcements/page.tsx:222  <button onClick={() => setReloadTick(t => t + 1)} className="neu-btn-soft">重新加载</button>
+重新加载  public-portal/app/home-client.tsx:517  <button onClick={loadAnnouncements} className="neu-btn-soft">重新加载</button>
+## public-portal：「重新加载」2 处；单独成词的「重试」0 处
+重试      web/app/(main)/admin/compliance-rules/page.tsx:198  <button onClick={() => void reload()} className="neu-btn-soft"><RefreshCw size={15} />重试</button>
+重试      web/app/(main)/admin/health/page.tsx:140  <button onClick={() => void reload()} className="neu-btn-soft"><RefreshCw size={15} />重试</button>
+重新加载  web/app/(main)/company-info/page.tsx:182  <button type="button" onClick={() => void load()} className="neu-btn-soft" title="重新加载本公司信息">
+重试      web/app/(main)/expert/[id]/page.tsx:371  <button onClick={reload} className="neu-btn-xs is-info">重试</button>
+重试      web/app/(main)/expert/[id]/page.tsx:813  <button onClick={() => retryTab('portrait')} className="neu-btn-xs is-info"><RefreshCw size={12} />重试</button>
+重试      web/app/(main)/expert/[id]/page.tsx:833  <button onClick={() => retryTab('risk')} className="neu-btn-xs is-info"><RefreshCw size={12} />重试</button>
+重试      web/app/(main)/expert/[id]/page.tsx:844  <button onClick={() => retryTab('evaluations')} className="neu-btn-xs is-info"><RefreshCw size={12} />重试</button>
+重试      web/app/(main)/expert/ranking/page.tsx:81  <button onClick={load} className="neu-btn-soft"><RefreshCw size={15} />重试</button>
+重试      web/app/(main)/expert/repository/page.tsx:313  <button onClick={load} className="neu-btn-soft"><RefreshCw size={15} />重试</button>
+重试      web/app/(main)/expert/statistics/page.tsx:41  <button onClick={load} className="neu-btn-soft"><RefreshCw size={15} />重试</button>
+重试      web/app/(main)/notifications/page.tsx:156  BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+重试      web/app/(main)/procurements/page.tsx:1254  <button onClick={() => void loadData()} className="neu-btn-xs is-danger shrink-0 ml-3">重试</button>
+重试      web/app/(main)/supplier/dashboard/page.tsx:476  <button onClick={loadDashboard} className="neu-btn-xs gap-1"><RefreshCw size={12} />重试</button>
+重试      web/app/(main)/supplier/repository/page.tsx:583  <button onClick={loadData} className="neu-btn-xs gap-1"><RefreshCw size={12} />重试</button>
+重试      web/components/admin/health/operation-log-tab.tsx:271  <button onClick={() => void load()} className="neu-btn-soft"><RefreshCw size={15} />重试</button>
+重试      web/components/assistant/knowledge-panel.tsx:222  <RotateCw size={12} />重试
+重试      web/components/contracts/contract-stage-modal.tsx:498  <button onClick={load} disabled={busy} className="neu-btn-xs !text-[10px]">重试</button>
+重试      web/components/expert/expert-evaluation-dialog.tsx:186  <button onClick={() => expert && loadProjects(expert.id)} className="neu-btn-xs">重试</button>
+重试      web/components/home/dashboard-home.tsx:685  if(loadErr)return <div className="flex h-[60vh] items-center justify-center"><div className="neu-card-static flex flex-c
+重试      web/components/procurements/history-import-wizard.tsx:1480  <button type="button" onClick={() => void runPrepare()} className="neu-btn-soft !h-[38px]">重试</button>
+重试      web/components/profile/personal-center-page.tsx:86  重试
+重新加载  web/components/progress/progress-content.tsx:701  <button onClick={() => void loadData()} className="neu-btn-soft">重新加载</button>
+重试      web/components/projects/bid-confirm/abort-dialog.tsx:130  <button type="button" onClick={() => setStep('idle')} className="neu-btn-soft">重试</button>
+重新加载  web/components/projects/bid-confirm/handover-preview.tsx:1028  title="回流包重新生成后会覆盖原下载地址，请重新加载获取最新内容"
+重新加载  web/components/projects/bid-confirm/handover-preview.tsx:1030  <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> 重新加载
+重试      web/components/projects/bid-confirm/handover-preview.tsx:1057  重试
+重试      web/components/projects/bid-confirm-panel.tsx:712  <button type="button" onClick={() => void load()} className="neu-btn-soft">重试</button>
+重试      web/components/projects/score-standard-card.tsx:104  重试
+重试      web/components/supplier/participation-tab.tsx:28  <button type="button" className="neu-btn-soft mt-3 !h-[32px] !text-xs" onClick={load}>重试</button>
+重试      web/components/supplier/portrait-tab.tsx:41  <button onClick={() => fetchPortrait(true)} className="neu-btn-xs">重试</button>
+重试      web/components/supplier/qualification-analysis-panel.tsx:177  <RefreshCw size={12} /> 重试
+重试      web/components/upload/upload-progress-list.tsx:66  <RotateCcw size={10} /> 重试
+重试      web/components/upload/upload-progress-list.tsx:78  <RotateCcw size={10} /> 重试
+重试      web/proxy.ts:135  console.warn(`[proxy] upstream 响应体中断，重试 GET ${targetUrl}`);
+## web：「重新加载」4 处；单独成词的「重试」30 处
+重试      expert-portal/app/(app)/evaluate/[id]/page.tsx:808  toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');
+重试      expert-portal/app/(app)/evaluate/[id]/page.tsx:818  toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));
+重试      expert-portal/app/(app)/evaluate/[id]/page.tsx:1177  重试
+重试      expert-portal/app/(app)/evaluate/[id]/page.tsx:1373  <button onClick={_wsReconnect} className={`neu-btn-xs ${_wsConn === 'reconnecting' ? 'is-warning' : 'is-danger'}`}>重试</b
+重新加载  expert-portal/app/(app)/evaluate/[id]/page.tsx:1967  重新加载
+重试      expert-portal/app/(pair)/tablet/pair/page.tsx:74  action: { label: '重试', onClick: () => void finish(payload) },
+重试      expert-portal/app/(tablet)/layout.tsx:139  {authRetrying ? '重试中…' : '重试'}
+重试      expert-portal/app/(tablet)/tablet/evaluate/[id]/page.tsx:436  toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');
+重试      expert-portal/app/(tablet)/tablet/evaluate/[id]/page.tsx:446  toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));
+重试      expert-portal/app/(tablet)/tablet/evaluate/[id]/page.tsx:527  重试
+重试      expert-portal/app/(tablet)/tablet/evaluate/[id]/page.tsx:848  <button type="button" onClick={wsReconnect} className={`neu-btn-xs shrink-0 !h-9 !px-3 ${wsConnection === 'reconnecting'
+重试      expert-portal/app/invitation/[projectId]/page.tsx:93  <button onClick={load} className="neu-btn-soft">重试</button>
+重试      expert-portal/components/app-shell.tsx:255  {authRetrying ? '重试中…' : '重试'}
+重新加载  expert-portal/components/error-boundary.tsx:22  <RefreshCw size={12} /> 重新加载
+重新加载  expert-portal/components/evaluate/assist/assist-panel.tsx:100  重新加载
+重试      expert-portal/components/evaluate/assist/cross-bidder-layer.tsx:86  重试
+## expert-portal：「重新加载」3 处；单独成词的「重试」13 处
+重试      bid-portal/app/(dashboard)/bid/archive/error.tsx:25  重试
+重试      bid-portal/app/(dashboard)/bid/archive/page.tsx:160  <button type="button" onClick={load} disabled={loading} className="neu-btn-soft !h-[30px] !text-xs">重试</button>
+重试      bid-portal/app/(dashboard)/bid/error.tsx:25  重试
+重试      bid-portal/app/(dashboard)/bid/page.tsx:109  <button type="button" onClick={load} className="neu-btn-soft !h-[30px] !text-xs">重试</button>
+重试      bid-portal/app/(dashboard)/bid/page.tsx:115  <button type="button" onClick={load} className="neu-btn-soft !h-[26px] !text-[11px]">重试</button>
+重新加载  bid-portal/components/error-boundary.tsx:22  <RefreshCw size={12} /> 重新加载
+重试      bid-portal/components/workspace/clarifications-block.tsx:211  <button type="button" onClick={() => load()} className="neu-btn-xs !h-[24px] shrink-0">重试</button>
+重试      bid-portal/components/workspace/evaluation-view.tsx:968  加载失败 · 重试
+重试      bid-portal/components/workspace/round-block.tsx:182  toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮」重试。');
+重试      bid-portal/components/workspace/signing-tab.tsx:246  重试
+重新加载  bid-portal/lib/boundary-error.ts:18  description: '页面内容没能显示出来。可以点「重试」重新加载；如果反复出现，请联系管理员。',
+重试      bid-portal/lib/boundary-error.ts:18  description: '页面内容没能显示出来。可以点「重试」重新加载；如果反复出现，请联系管理员。',
+## bid-portal：「重新加载」2 处；单独成词的「重试」10 处
+重试      mobile-portal/app/(main)/chat/page.tsx:374  <RefreshCw size={11} /> 重试
+重试      mobile-portal/app/(main)/chat/page.tsx:502  <RefreshCw size={11} /> 重试
+重试      mobile-portal/components/m/error-banner.tsx:14  <RotateCw size={11} /> 重试
+## mobile-portal：「重新加载」0 处；单独成词的「重试」3 处
+重试      assistant/app/page.tsx:98  label: '重试',
+## assistant：「重新加载」0 处；单独成词的「重试」1 处
+## bigscreen：「重新加载」0 处；单独成词的「重试」0 处

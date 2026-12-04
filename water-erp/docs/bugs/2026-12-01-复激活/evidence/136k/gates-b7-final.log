@@ -1,0 +1,95 @@
+##### 136k 第七批全量闸：两段拼在一起（都是合回前的隔离工作区里跑的）
+##### 第一段（9b98bf03b，本批改动的 26 个文件都在；eslint 另与合回前的 main 逐个文件比警告数）；第二段（c17100fd0，其后只改了一条用例的名字，所以「本批改动的文件」相对已合回的 main 只剩 1 个）
+
+##### 2026-12-03 14:01:40｜HEAD 9b98bf03b｜分支 fix/136k-batch7-refresh-unify｜工作区改动数 0
+──── 1 全量单测 ────
+ℹ tests 547
+ℹ suites 0
+ℹ pass 547
+ℹ fail 0
+ℹ duration_ms 4810.408126
+suite exit=0
+──── 2 tsc ────
+tsc exit=0
+──── 3 eslint（本批改动的源码与用例文件；另与合回前的 main 逐个文件比警告数）────
+文件数 26
+eslint exit=0
+error 行 0｜warning 行 149
+
+✖ 149 problems (0 errors, 149 warnings)
+  0 errors and 2 warnings potentially fixable with the `--fix` option.
+
+── 与合回前的 main 逐个文件比（基线｜现在）──
+src/app/(main)/announcements/[id]/page.tsx｜基线 7｜现在 7｜同
+src/app/(main)/announcements/page.tsx｜基线 1｜现在 1｜同
+src/app/(main)/bids/[id]/clarifications/page.tsx｜基线 3｜现在 3｜同
+src/app/(main)/bids/[id]/page.tsx｜基线 30｜现在 30｜同
+src/app/(main)/bids/[id]/submit/page.tsx｜基线 9｜现在 9｜同
+src/app/(main)/bids/page.tsx｜基线 13｜现在 13｜同
+src/app/(main)/change-records/page.tsx｜基线 2｜现在 2｜同
+src/app/(main)/completed-projects/page.tsx｜基线 0｜现在 0｜同
+src/app/(main)/dashboard/page.tsx｜基线 16｜现在 16｜同
+src/app/(main)/my-bids/[projectId]/opening-hall/page.tsx｜基线 20｜现在 20｜同
+src/app/(main)/my-bids/page.tsx｜基线 10｜现在 10｜同
+src/app/(main)/notifications/page.tsx｜基线 1｜现在 1｜同
+src/app/(main)/profile/page.tsx｜基线 32｜现在 32｜同
+src/components/__tests__/ca-bid-reupload-card.test.tsx｜基线 0｜现在 0｜同
+src/components/__tests__/project-not-found.test.tsx｜基线 0｜现在 0｜同
+src/components/__tests__/submitted-bid-summary.test.tsx｜基线 0｜现在 0｜同
+src/components/ca-bid-reupload-card.tsx｜基线 2｜现在 2｜同
+src/components/own-archives-panel.tsx｜基线 2｜现在 2｜同
+src/components/project-not-found.tsx｜基线 0｜现在 0｜同
+src/components/shell/app-shell.tsx｜基线 1｜现在 1｜同
+src/lib/__tests__/dense-workspace-layout.test.ts｜基线 0｜现在 0｜同
+src/lib/__tests__/refresh-button-wording.test.ts｜基线 0｜现在 0｜同
+src/lib/__tests__/submit-readiness.test.ts｜基线 0｜现在 0｜同
+src/lib/__tests__/supplier-status-resilience.test.ts｜基线 0｜现在 0｜同
+src/lib/__tests__/use-auto-save.test.ts｜基线 0｜现在 0｜同
+src/lib/submit-readiness.ts｜基线 0｜现在 0｜同
+──── 4 文案巡检 / 自测 / 红牌 ────
+── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
+✓ 文案巡检通过
+copy-lint exit=0
+  PASS copy-lint-allow：行尾与行内两种写法都豁免
+  PASS 测试文件不扫
+
+✓ copy-lint 自测：42 项全过
+selftest exit=0
+
+──── 硬性模式（--ci 阻断级）────
+
+红牌 --ci：0 处硬性违规 → PASS
+redcards exit=0
+##### 结束 2026-12-03 14:02:38｜HEAD 9b98bf03b｜工作区改动数 0
+
+##### 2026-12-03 14:07:23｜HEAD c17100fd0｜分支 fix/136k-batch7-refresh-unify｜工作区改动数 0
+──── 1 全量单测 ────
+ℹ tests 547
+ℹ suites 0
+ℹ pass 547
+ℹ fail 0
+ℹ duration_ms 4907.512252
+suite exit=0
+──── 2 tsc ────
+tsc exit=0
+──── 3 eslint（本批改动的源码与用例文件；另与合回前的 main 逐个文件比警告数）────
+文件数 1
+eslint exit=0
+error 行 0｜warning 行 0
+── 与合回前的 main 逐个文件比（基线｜现在）──
+src/lib/__tests__/refresh-button-wording.test.ts｜基线 0｜现在 0｜同
+──── 4 文案巡检 / 自测 / 红牌 ────
+── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
+✓ 文案巡检通过
+copy-lint exit=0
+  PASS copy-lint-allow：行尾与行内两种写法都豁免
+  PASS 测试文件不扫
+
+✓ copy-lint 自测：42 项全过
+selftest exit=0
+
+──── 硬性模式（--ci 阻断级）────
+
+红牌 --ci：0 处硬性违规 → PASS
+redcards exit=0
+##### 结束 2026-12-03 14:07:35｜HEAD c17100fd0｜工作区改动数 0

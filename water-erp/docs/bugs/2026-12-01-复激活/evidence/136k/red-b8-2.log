@@ -1,0 +1,28 @@
+##### 2026-12-03 16:56:16｜HEAD bebce2618｜工作区改动数 1｜src/lib/__tests__/refresh-button-wording.test.ts
+✖ 去注释的那个函数：先去掉整行的 // 注释；注释里、字符串里出现的「/*」不当成块注释的开头 (1.526856ms)
+✔ 门户里不再有「重新加载」这个叫法：源码（块注释与整行注释不算）里一处都没有 (9.964254ms)
+✔ 改过名的那 22 个按钮，文字都是「刷新」（按文件数，只数下限） (7.115809ms)
+✖ 取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着） (0.774256ms)
+✖ 「重试」只剩登记在册的那两个按钮：证书登录、绑定向导启动失败后的（重试的是一个动作，不是读数据） (14.237191ms)
+ℹ tests 5
+ℹ pass 2
+ℹ fail 3
+✖ failing tests:
+✖ 去注释的那个函数：先去掉整行的 // 注释；注释里、字符串里出现的「/*」不当成块注释的开头 (1.526856ms)
+  AssertionError [ERR_ASSERTION]: 注释里出现的 /* 没有把后面的代码一起抹掉
+  + actual - expected
+  + ''
+  - "const a = '重试';"
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/batch8-wording/water-erp/apps/supplier-portal-next/src/lib/__tests__/refresh-button-wording.test.ts:61:10)
+✖ 取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着） (0.774256ms)
+  AssertionError [ERR_ASSERTION]: 属性里的箭头函数带 >，不是标签的结尾
+  + actual - expected
+  +     quoted: undefined,
+  -     quoted: [],
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/batch8-wording/water-erp/apps/supplier-portal-next/src/lib/__tests__/refresh-button-wording.test.ts:173:12)
+✖ 「重试」只剩登记在册的那两个按钮：证书登录、绑定向导启动失败后的（重试的是一个动作，不是读数据） (14.237191ms)
+  TypeError: Cannot read properties of undefined (reading 'some')
+      at <anonymous> (/home/asus/桌面/ERP/.worktrees/batch8-wording/water-erp/apps/supplier-portal-next/src/lib/__tests__/refresh-button-wording.test.ts:210:63)
+      at <anonymous> (/home/asus/桌面/ERP/.worktrees/batch8-wording/water-erp/apps/supplier-portal-next/src/lib/__tests__/refresh-button-wording.test.ts:210:6)
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/batch8-wording/water-erp/apps/supplier-portal-next/src/lib/__tests__/refresh-button-wording.test.ts:209:28)
+exit=1

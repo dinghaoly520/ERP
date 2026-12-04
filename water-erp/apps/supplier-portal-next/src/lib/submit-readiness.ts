@@ -4,7 +4,9 @@
  * 平台已全面开放加密投递，提交页只看一件事：有没有绑定 CA 证书。不能投的情形各配各的话，
  * 回答看页面的供应商想问的两个问题——为什么不能投、接下来做什么。
  * 判定是纯函数（`judgeSubmitReadiness`），页面只负责取接口、把结果转成提示（`submitBlockFor`）。
- * 开标大厅的「开标期补传」入口用的是同一个判定——证书过期时按钮置灰、说出同一个原因（`reuploadBlockFor`）。
+ * 开标大厅的「开标期补传」入口用的是同一个判定——证书过期、平台暂时收不了、信息取不到、取不到供应商身份时按钮置灰、把原因说出来（`reuploadBlockFor`）；
+ * 四句话都与提交页同一句：证书过期、信息取不到两句只把「投递」换成「补传」，取不到供应商身份那句取提交页的标题，
+ * 平台暂时收不了那句大厅多「刷新页面」一步（见 `platformNotReadyBody`）。
  */
 import dayjs from 'dayjs';
 import { getActiveCaBinding, getSigningCertFingerprint, isSigningCertExpired } from './ca-binding';
@@ -50,6 +52,17 @@ export const UKEY_PAGE_NAME = '证书与U盾';
 const CERT_EXPIRED_WHY = '标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期';
 const CERT_EXPIRED_FIX = `请换发新证书，再到「${UKEY_PAGE_NAME}」页重新绑定`;
 
+/**
+ * 「平台暂时无法接收」这句话的正文：找谁、恢复以后做什么。提交页和开标大厅的补传入口共用，只差一个动词和恢复以后的那一步。
+ *
+ * 写法（2026-12-03 用户两次裁定）：先是大厅那句「去掉第一句并优化精简」，接着「提交页那句也改」——两处都不带「不是贵司证书的问题」
+ * （标题已经在说平台的事），也不说「及时」、不重复「平台」。
+ * `afterRecovery`：恢复以后还要做的那一步，不传就是等着即可。「刷新页面」只在大厅说（第五批用户裁定「只加在大厅那一句上」）：
+ * 提交页是表单，刷新会丢没保存的内容。大厅页进页面时判一次，平台恢复以后要刷新页面才重新判、「开标期补传」才会亮；
+ * 卡片右上角的「刷新」也会重新判（同日第七批裁定）——按钮也叫「刷新」，这句话两种做法都说得通。
+ */
+const platformNotReadyBody = (verb: string, afterRecovery = '') => `请联系平台管理员，恢复后${afterRecovery}即可${verb}。`;
+
 export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
   'need-bind': {
     title: '尚未绑定 CA 证书，暂时无法提交标书',
@@ -62,12 +75,14 @@ export const SUBMIT_BLOCK_COPY: Record<SubmitBlockKind, SubmitBlock> = {
     // 人已经绑过：按钮不能还叫「前往绑定」
     goToUkey: '前往重新绑定',
   },
+  // 「加载失败」与外壳提示条（「供应商身份信息加载失败，部分入口暂时隐藏。」）和各页面的「数据加载失败」是同一个词
+  // （2026-12-03 第八批；原写「获取失败」，同一屏同一个故障两个说法）
   'identity-missing': {
-    title: '供应商身份信息获取失败，请刷新重试',
+    title: '供应商身份信息加载失败，请刷新重试',
   },
   'platform-not-ready': {
-    title: '平台暂时无法接收加密标书',
-    body: '请联系平台管理员，无需重复尝试。',
+    title: '平台暂时无法接收标书',
+    body: platformNotReadyBody('投递'),
   },
   'load-failed': {
     title: '无法获取投递所需的信息，请刷新重试',
@@ -121,12 +136,44 @@ export const REUPLOAD_CERT_EXPIRED_COPY: SubmitBlock = {
 };
 
 /**
- * 开标大厅的补传入口：不能投的几种情形里，只有「证书已过期」要把原因说出来——按钮置灰、原因常驻
- * （2026-12-02 用户裁定；此前整张不出，供应商看不到补传入口、也不知道为什么）。
- * 其余情形照旧不出这个入口。就绪时没有提示。
+ * 平台暂时收不了标书：证书有效而平台没有在用的加密证书。这里没有证书的事可做，所以没有去证书页的按钮。
+ * 标题与提交页同一句（只把「标书」换成「补传的标书」）；正文是同一句话，只多「刷新页面」这一步——两处的写法见 `platformNotReadyBody`。
  */
+export const REUPLOAD_PLATFORM_NOT_READY_COPY: SubmitBlock = {
+  title: '平台暂时无法接收补传的标书',
+  body: platformNotReadyBody('补传', '刷新页面'),
+};
+
+/** 补传要用的信息取不到（断网、服务异常）：与提交页同一句，只把「投递」换成「补传」 */
+export const REUPLOAD_LOAD_FAILED_COPY: SubmitBlock = {
+  title: SUBMIT_BLOCK_COPY['load-failed'].title.replace('投递', '补传'),
+};
+
+/**
+ * 取不到供应商身份（身份接口读取失败，或者返回里没有编号）：用提交页「取不到身份」那一条的标题，一个字不差。
+ * 提交页原先只在身份接口回 200 而没有编号时才走到那一条——读取失败时它落进页面自己的兜底分支、说「无法获取投递所需的信息」
+ * （2026-12-03 走查实录）；现在提交页也把那一次读取接住交给判定，两页在两种情形下说的都是这一句（同日用户裁定「提交页在身份读取失败时说的统一」）。
+ * 这句话里没有「投递」要换成「补传」，除了刷新也没有别的做法可写，所以只有标题。
+ */
+const REUPLOAD_IDENTITY_MISSING_COPY: SubmitBlock = { title: SUBMIT_BLOCK_COPY['identity-missing'].title };
+
+/**
+ * 开标大厅的补传入口里，要把原因说出来的情形——按钮置灰、原因常驻：
+ * - 证书已过期（2026-12-02 用户裁定；此前整张不出，供应商看不到补传入口、也不知道为什么）——与提交页同一句；
+ * - 平台暂时收不了、补传要用的信息取不到（2026-12-03 用户提出；此前不出入口，只弹一条接口原话）——都与提交页同一句，
+ *   「平台暂时收不了」大厅多「刷新页面」一步（见上）；
+ * - 取不到供应商身份（2026-12-03 用户裁定；此前不出入口）——这一句取提交页那一条的标题，提交页自己何时说这句见上面。
+ * 没绑证书照旧不出这个入口。就绪时没有提示。
+ */
+const REUPLOAD_BLOCK_COPY: Partial<Record<SubmitBlockKind, SubmitBlock>> = {
+  'cert-expired': REUPLOAD_CERT_EXPIRED_COPY,
+  'platform-not-ready': REUPLOAD_PLATFORM_NOT_READY_COPY,
+  'load-failed': REUPLOAD_LOAD_FAILED_COPY,
+  'identity-missing': REUPLOAD_IDENTITY_MISSING_COPY,
+};
+
 export function reuploadBlockFor(readiness: SubmitReadiness): SubmitBlock | null {
-  return readiness.kind === 'cert-expired' ? REUPLOAD_CERT_EXPIRED_COPY : null;
+  return readiness.kind === 'ready' ? null : (REUPLOAD_BLOCK_COPY[readiness.kind] ?? null);
 }
 
 /**

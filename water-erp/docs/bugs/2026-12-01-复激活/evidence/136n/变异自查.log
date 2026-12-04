@@ -1,0 +1,1626 @@
+public-portal	M01	杀死	下限+①+②	红	src/app/announcements/page.tsx:222 的「刷新」改回「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/announcements/page.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-button-wording.test.ts:371:12) at Test
+public-portal	M02	杀死	重新加载+下限	红	src/app/announcements/page.tsx:222 的「刷新」改回「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/announcements/page.tsx:222' + ] - []
+public-portal	M03	杀死	下限+②	红	src/app/announcements/page.tsx:222 的「刷新」改成连着写的「点击重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/announcements/page.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-button-wording.test.ts:371:12) at Test
+public-portal	M04	杀死	③	红	src/app/announcements/page.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/announcements/page.tsx:223' + ] - []
+public-portal	M05	杀死	下限+①+②	红	src/app/announcements/page.tsx:222 的文字写成花括号里的字面
+    红的原因：AssertionError [ERR_ASSERTION]: app/announcements/page.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-button-wording.test.ts:371:12) at Test
+public-portal	M40	存活	(全绿)	绿	app/announcements/page.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+    红的原因：
+public-portal	M41	存活	(全绿)	绿	app/announcements/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+    红的原因：
+public-portal	M42	杀死	①+②	红	app/announcements/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/announcements/page.tsx:229：重试' + ] - []
+public-portal	M13	杀死	②	红	src/app/announcements/page.tsx 末尾新加一个连着写的「点击重试」按钮
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/announcements/page.tsx:223：「点击重试」' + ] - []
+public-portal	M14	杀死	①	红	src/app/announcements/page.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/announcements/page.tsx:223：export const __label14 = '重试';" + ] - []
+public-portal	M15	杀死	①+③	红	src/app/announcements/page.tsx 末尾新加一个非按钮元素上的 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/announcements/page.tsx:223：export const __m15 = <span aria-label="重试" />;' + ] - []
+public-portal	M16	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+    红的原因：
+public-portal	M17	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+    红的原因：
+public-portal	M18	杀死	重新加载	红	src/app/announcements/page.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/announcements/page.tsx:223' + ] - []
+public-portal	M22	杀死	③	红	src/app/announcements/page.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/announcements/page.tsx:223' + ] - []
+public-portal	M23	杀死	②	红	src/app/announcements/page.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/announcements/page.tsx:224：「重试一下」' + ] - []
+public-portal	M24	杀死	②	红	src/app/announcements/page.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/announcements/page.tsx:223：「点击重试」「刷新」' + ] - []
+public-portal	M25	杀死	③	红	src/app/announcements/page.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/announcements/page.tsx:225' + ] - []
+public-portal	M26	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+    红的原因：
+public-portal	M27	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+    红的原因：
+public-portal	M28	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+    红的原因：
+public-portal	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + '__mutant_deep/a/b/c.tsx:1' + ] - []
+public-portal	M20	杀死	重新加载	红	.ts 文件 src/app/api/[...path]/route.ts 末尾新加一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/api/[...path]/route.ts:36' + ] - []
+public-portal	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+    红的原因：
+public-portal	M11.0	杀死	下限	红	下限加一：app/announcements/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/announcements/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-button-wording.test.ts:371:12) at Test
+public-portal	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/announcements/page.tsx
+    红的原因：
+public-portal	M11.1	杀死	下限	红	下限加一：app/home-client.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/home-client.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-button-wording.test.ts:371:12) at Test.runInA
+public-portal	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/home-client.tsx
+    红的原因：
+public-portal	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路	红	去注释：不去整行的双斜杠注释
+    红的原因：AssertionError [ERR_ASSERTION]: 整行的双斜杠注释去掉了 + actual - expected + '// 转发 /api/* 到后端' - '' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-button-wording.test.ts:53:10) at
+public-portal	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+    红的原因：AssertionError [ERR_ASSERTION]: 字符串里的斜杠星号还在，它后面的代码也还在 + actual - expected + '<input accept="image' - '<input accept="image/*" hidden />' ^ at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal
+public-portal	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+    红的原因：AssertionError [ERR_ASSERTION]: JSX 注释连花括号一起去掉 + actual - expected + '{}<button>刷新</button>' - '<button>刷新</button>' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-butto
+public-portal	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '<a>1</a>', '', - '', '<a>2</a>',
+public-portal	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: 行数不变（报出来的行号才对得上） 11 !== 12 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-button-wording.test.ts:53:10) at Test.runInAsyncScope (node:asy
+public-portal	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己	红	去注释：整行的双斜杠注释必须顶格写才算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + '\t// 用制表符缩进的整行注释', - '', 'const g = "**/*.tsx";', 'const h = "v2/*.json";',
+public-portal	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '', - '', 'const a = 1;', '',
+public-portal	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '__tests__/helper.ts': 'const x = 1;', 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+public-portal	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'node_modules/pkg/index.js': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+public-portal	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'x.d.ts': 'const x = 1;'
+public-portal	H02d	杀死	取文件+重新加载+总	红	取源码文件：用例文件（.test.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'y.test.ts': 'const x = 1;',
+public-portal	H02e	杀死	取文件	红	取源码文件：.ts、.js 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+public-portal	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+public-portal	H03a	杀死	取文件+下限	红	取源码文件：子目录不进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+public-portal	H03b	杀死	取文件+下限	红	取源码文件：路径不取相对的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '/tmp/refresh-button-wording-QEcmKZ/lib/deep/nested/x.mjs': 'const x = 1;', + '/tmp/refresh-button-wording-QEcmKZ/lib/util.ts': 'const x = 1;', + '/tmp/refresh-b
+public-portal	H03c	杀死	取文件	红	取源码文件：内容不去注释
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'page.tsx': '// 整行注释\nconst a = 1;' - 'page.tsx': '\nconst a = 1;'
+public-portal	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+    红的原因：AssertionError [ERR_ASSERTION]: 自闭合的只有属性，不拿它去和后面的闭合标签配成一对 + actual - expected [ { + attrs: 'onClick={retry} /', + endLine: 3, - attrs: 'onClick={retry}',
+public-portal	H04b	杀死	取按钮+三路+登记核对	红	取按钮：闭合行记成开始行
+    红的原因：AssertionError [ERR_ASSERTION]: 跨行写的：行号是开始标签那一行，闭合行是闭合标签那一行 + actual - expected [ { attrs: 'onClick={retry}', + endLine: 2, - endLine: 6,
+public-portal	H04c	杀死	取按钮+三路	红	取按钮：不记字面
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+public-portal	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的箭头函数带 >，不是标签的结尾 + actual - expected [ { + attrs: 'onClick={() =', - attrs: 'onClick={() => load()}', endLine: 1,
+public-portal	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+    红的原因：AssertionError [ERR_ASSERTION]: 属性的引号里有 >，也不是标签的结尾 + actual - expected [ { + attrs: 'title="a', - attrs: 'title="a>b" onClick={retry}', endLine: 1,
+public-portal	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception: 属性里的正则带 }：要报错 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-button-wording.test.ts:252:10) at Test.runInAsyn
+public-portal	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里有图标：只留文字 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+public-portal	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+public-portal	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+public-portal	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+public-portal	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字的字面里写着 <button，不当成又一个按钮 + actual - expected ... Skipped lines [ { attrs: 'onClick={a}', endLine: 1,
+public-portal	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+    红的原因：AssertionError [ERR_ASSERTION]: 找不到闭合标签的那一个跳过，接着往下找 + actual - expected [ { + attrs: 'onClick={retry}', + endLine: 1, + line: 1,
+public-portal	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+    红的原因：AssertionError [ERR_ASSERTION]: 名字相近的标签不算（<buttons>、<buttonX>，自闭合的和成对的） + actual - expected + [ + { + attrs: 's onClick={retry}', + endLine: 1, + line: 1,
+public-portal	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception. at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/public-portal/src/lib/refresh-button-wording.test.ts:272:10) at Test.runInAsyncScope (node:a
+public-portal	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+    红的原因：AssertionError [ERR_ASSERTION]: The input did not match the regular expression /x\/page\.tsx：[\s\S]*第 2 行/. Input: 'Error: 读不懂第 2 行开始的 <button> 的属性段：花括号对不上（属性里的正则字面量带了 }？），或者到文件结尾都没找到标签的结尾' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.
+public-portal	H06a	杀死	单独成词+三路	红	单独成词：后面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '重试中', + '重试摄像头' + ] - []
+public-portal	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '请重试', + '点击重试' + ] - []
+public-portal	H06c	杀死	三路+登记核对	红	行号从 0 数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx:0：', + "a.tsx:2：export const hint = '请稍后重试';", - "a.tsx:1：export const label = '重试';", "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';",
+public-portal	H07a	杀死	三路	红	②：按钮里的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', 'a.tsx:9：「重试摄像头」',
+public-portal	H07b	杀死	三路+登记核对	红	②：按钮里的文字节点不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+public-portal	H07c	杀死	三路+登记核对	红	②：按钮里连着别的字写的不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+public-portal	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+public-portal	H08b	杀死	四种写法+三路+登记核对	红	按钮的名字：title 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'title="请重试"', - "title='请重试'", - 'title=`请重试${n}次`', - "title={x ? '请重试' : '刷新'}",
+public-portal	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", - 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+public-portal	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:7', 'a.tsx:9', 'a.tsx:21', - 'a.tsx:17'
+public-portal	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'aria-label="重试"', "aria-label='重试'", - 'aria-label={`重试${n}次`}', - 'aria-label={x ? "请重试" : "刷新"}'
+public-portal	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', - "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+public-portal	H09a	杀死	三路	红	登记：查的时候只认那一行的字、不认文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+public-portal	H09b	杀死	三路	红	登记：建表时只存那一行的字、不存文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+public-portal	H10	杀死	三路	红	登记的按钮：只看开始标签那一行，不看占的那几行
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+public-portal	H16	杀死	三路	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + 'a.tsx:24：重试' ]
+public-portal	H16b	杀死	三路	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+public-portal	H11	杀死	三路	红	①：登记过的不免
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+public-portal	H12	杀死	三路	红	②：登记过的按钮不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ + 'a.tsx:4：「重试」', + 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」',
+public-portal	H13	杀死	三路	红	③：登记过的按钮的名字、悬浮提示不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:7', + 'a.tsx:9', + 'a.tsx:21' + ]
+public-portal	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:17' + ] - []
+public-portal	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'zz.tsx：登记在册的文件不在了，把登记去掉' - ]
+public-portal	H18b	杀死	登记核对	红	登记的核对：不核对处数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = "请点击「确认签到」重试";' - 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：export const hint = "请点击「确认签到」重试";' ]
+public-portal	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const glue = "点击重试";' - ]
+public-portal	H18d	杀死	登记核对	红	登记的核对：「还用得上」不看单独成词的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = '请点击「确认签到」重试';" + ] - []
+public-portal	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const N = () => <span aria-label="请重试" />;' + ] - []
+public-portal	H18f	杀死	登记核对	红	登记的核对：「还用得上」不看按钮的悬浮提示
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + ] - []
+public-portal	H18g	杀死	登记核对	红	登记的核对：「还用得上」只看按钮开始标签那一行
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试"', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：重试所选', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + 
+public-portal	H18h	杀死	登记核对	红	登记的核对：对那一行时不先去掉首尾空白
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试"', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：重试所选', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试一次"' + 
+public-portal	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - "a.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：export const hint = '请点击「确认签到」重试';" - ]
+public-portal	H19a	杀死	算不算刷新	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 前面带一句说明 + actual - expected [ + false - true ]
+public-portal	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 就是「刷新」 + actual - expected [ + false - true ]
+public-portal	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：没有一个字面就是「刷新」 + actual - expected [ + true - false ]
+public-portal	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：有一个字面是别的字 + actual - expected [ + true - false ]
+public-portal	H19e	杀死	算不算刷新	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+public-portal	H19f	杀死	算不算刷新	红	算不算刷新：文字里的空白不去掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字单独一行、前后有空白 + actual - expected [ + false - true ]
+public-portal	H19g	杀死	算不算刷新	红	算不算刷新：花括号里写的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+public-portal	H20a	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+public-portal	H20b	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（花括号里写的） + actual - expected + [] - [ - '刷新中…', - '刷新' - ]
+public-portal	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的引号里有 >，不是标签的结尾 + actual - expected + [ + ' data-x=' + ] - []
+public-portal	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里的一个引号没闭合，不算字面 + actual - expected [ + '列表\n{busy ? ', + ' : ' - '刷新', - '—'
+public-portal	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 反引号字面 + actual - expected + [] - [ - '刷新${n}次' - ]
+public-portal	H20f	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面带着引号记
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ + "'刷新中…'", + "'刷新'" - '刷新中…', - '刷新'
+public-portal	H20g	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ '刷新中…', + '刷新中…' - '刷新' ]
+public-portal	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的比较号后面不是标签，不当成标签 + actual - expected + [] - [ - '少', - '多' - ]
+public-portal	H20i	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+public-portal	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+    红的原因：
+public-portal	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）
+    红的原因：
+mobile-portal	M01	杀死	下限+登记	红	src/app/(main)/chat/page.tsx:502 的「刷新」改回「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/chat/page.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/refresh-button-wording.test.ts:372:12)
+mobile-portal	M02	杀死	重新加载+下限	红	src/app/(main)/chat/page.tsx:502 的「刷新」改回「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/(main)/chat/page.tsx:502' + ] - []
+mobile-portal	M03	杀死	下限+②	红	src/app/(main)/chat/page.tsx:502 的「刷新」改成连着写的「点击重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/chat/page.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/refresh-button-wording.test.ts:372:12)
+mobile-portal	M04	杀死	③	红	src/app/(main)/chat/page.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(main)/chat/page.tsx:504' + ] - []
+mobile-portal	M05	杀死	下限+①+②	红	src/app/(main)/chat/page.tsx:502 的文字写成花括号里的字面
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/chat/page.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/refresh-button-wording.test.ts:372:12)
+mobile-portal	M40	存活	(全绿)	绿	app/(main)/chat/page.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+    红的原因：
+mobile-portal	M41	存活	(全绿)	绿	app/(main)/chat/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+    红的原因：
+mobile-portal	M42	杀死	①+②	红	app/(main)/chat/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(main)/chat/page.tsx:510：重试' + ] - []
+mobile-portal	M13	杀死	②	红	src/app/(main)/chat/page.tsx 末尾新加一个连着写的「点击重试」按钮
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(main)/chat/page.tsx:504：「点击重试」' + ] - []
+mobile-portal	M14	杀死	①	红	src/app/(main)/chat/page.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(main)/chat/page.tsx:504：export const __label14 = '重试';" + ] - []
+mobile-portal	M15	杀死	①+③	红	src/app/(main)/chat/page.tsx 末尾新加一个非按钮元素上的 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(main)/chat/page.tsx:504：export const __m15 = <span aria-label="重试" />;' + ] - []
+mobile-portal	M16	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+    红的原因：
+mobile-portal	M17	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+    红的原因：
+mobile-portal	M18	杀死	重新加载	红	src/app/(main)/chat/page.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/(main)/chat/page.tsx:504' + ] - []
+mobile-portal	M22	杀死	③	红	src/app/(main)/chat/page.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(main)/chat/page.tsx:504' + ] - []
+mobile-portal	M23	杀死	②	红	src/app/(main)/chat/page.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(main)/chat/page.tsx:505：「重试一下」' + ] - []
+mobile-portal	M24	杀死	②	红	src/app/(main)/chat/page.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(main)/chat/page.tsx:504：「点击重试」「刷新」' + ] - []
+mobile-portal	M25	杀死	③	红	src/app/(main)/chat/page.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(main)/chat/page.tsx:506' + ] - []
+mobile-portal	M26	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+    红的原因：
+mobile-portal	M27	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+    红的原因：
+mobile-portal	M28	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+    红的原因：
+mobile-portal	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + '__mutant_deep/a/b/c.tsx:1' + ] - []
+mobile-portal	M20	杀死	重新加载	红	.ts 文件 src/app/manifest.ts 末尾新加一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/manifest.ts:19' + ] - []
+mobile-portal	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+    红的原因：
+mobile-portal	M30.0	杀死	①+②	红	登记表去掉这一行：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(main)/chat/page.tsx:374：<RefreshCw size={11} /> 重试' + ] - []
+mobile-portal	M31.0	杀死	登记	红	登记表的处数加一：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'app/(main)/chat/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<RefreshCw size={11} /> 重试' + ] - []
+mobile-portal	M32.0	杀死	登记	红	登记表的处数减一：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'app/(main)/chat/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<RefreshCw size={11} /> 重试' + ] - []
+mobile-portal	M33.0	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(main)/chat/page.tsx:374：<RefreshCw size={11} /> 重试' + ] - []
+mobile-portal	M34.0	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+    红的原因：
+mobile-portal	M06.0	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(main)/chat/page.tsx:374
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'app/(main)/chat/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<RefreshCw size={11} /> 重试' + ] - []
+mobile-portal	M07.0	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(main)/chat/page.tsx:374
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'app/(main)/chat/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<RefreshCw size={11} /> 重试' + ] - []
+mobile-portal	M35.0	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(main)/chat/page.tsx:374
+    红的原因：
+mobile-portal	M11.0	杀死	下限	红	下限加一：app/(main)/chat/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/chat/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/refresh-button-wording.test.ts:372:12)
+mobile-portal	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/chat/page.tsx
+    红的原因：
+mobile-portal	M11.1	杀死	下限	红	下限加一：components/m/error-banner.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/m/error-banner.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/refresh-button-wording.test.ts:37
+mobile-portal	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/m/error-banner.tsx
+    红的原因：
+mobile-portal	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路	红	去注释：不去整行的双斜杠注释
+    红的原因：AssertionError [ERR_ASSERTION]: 整行的双斜杠注释去掉了 + actual - expected + '// 转发 /api/* 到后端' - '' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/refresh-button-wording.test.ts
+mobile-portal	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+    红的原因：AssertionError [ERR_ASSERTION]: 字符串里的斜杠星号还在，它后面的代码也还在 + actual - expected + '<input accept="image' - '<input accept="image/*" hidden />' ^ at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal
+mobile-portal	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+    红的原因：AssertionError [ERR_ASSERTION]: JSX 注释连花括号一起去掉 + actual - expected + '{}<button>刷新</button>' - '<button>刷新</button>' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/ref
+mobile-portal	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '<a>1</a>', '', - '', '<a>2</a>',
+mobile-portal	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: 行数不变（报出来的行号才对得上） 11 !== 12 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/refresh-button-wording.test.ts:54:10) at Test.runInAsyncScope
+mobile-portal	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己	红	去注释：整行的双斜杠注释必须顶格写才算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + '\t// 用制表符缩进的整行注释', - '', 'const g = "**/*.tsx";', 'const h = "v2/*.json";',
+mobile-portal	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '', - '', 'const a = 1;', '',
+mobile-portal	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '__tests__/helper.ts': 'const x = 1;', 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+mobile-portal	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'node_modules/pkg/index.js': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+mobile-portal	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'x.d.ts': 'const x = 1;'
+mobile-portal	H02d	杀死	取文件	红	取源码文件：用例文件（.test.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'y.test.ts': 'const x = 1;',
+mobile-portal	H02e	杀死	取文件	红	取源码文件：.ts、.js 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+mobile-portal	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+mobile-portal	H03a	杀死	取文件+下限+登记	红	取源码文件：子目录不进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+mobile-portal	H03b	杀死	取文件+下限+①+②+登记	红	取源码文件：路径不取相对的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '/tmp/refresh-button-wording-PGIlqz/lib/deep/nested/x.mjs': 'const x = 1;', + '/tmp/refresh-button-wording-PGIlqz/lib/util.ts': 'const x = 1;', + '/tmp/refresh-b
+mobile-portal	H03c	杀死	取文件	红	取源码文件：内容不去注释
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'page.tsx': '// 整行注释\nconst a = 1;' - 'page.tsx': '\nconst a = 1;'
+mobile-portal	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+    红的原因：AssertionError [ERR_ASSERTION]: 自闭合的只有属性，不拿它去和后面的闭合标签配成一对 + actual - expected [ { + attrs: 'onClick={retry} /', + endLine: 3, - attrs: 'onClick={retry}',
+mobile-portal	H04b	杀死	取按钮+三路+登记核对+②	红	取按钮：闭合行记成开始行
+    红的原因：AssertionError [ERR_ASSERTION]: 跨行写的：行号是开始标签那一行，闭合行是闭合标签那一行 + actual - expected [ { attrs: 'onClick={retry}', + endLine: 2, - endLine: 6,
+mobile-portal	H04c	杀死	取按钮+三路	红	取按钮：不记字面
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+mobile-portal	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的箭头函数带 >，不是标签的结尾 + actual - expected [ { + attrs: 'onClick={() =', - attrs: 'onClick={() => load()}', endLine: 1,
+mobile-portal	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+    红的原因：AssertionError [ERR_ASSERTION]: 属性的引号里有 >，也不是标签的结尾 + actual - expected [ { + attrs: 'title="a', - attrs: 'title="a>b" onClick={retry}', endLine: 1,
+mobile-portal	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception: 属性里的正则带 }：要报错 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/refresh-button-wording.test.ts:253:10) at Test
+mobile-portal	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里有图标：只留文字 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+mobile-portal	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+mobile-portal	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+mobile-portal	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+mobile-portal	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字的字面里写着 <button，不当成又一个按钮 + actual - expected ... Skipped lines [ { attrs: 'onClick={a}', endLine: 1,
+mobile-portal	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+    红的原因：AssertionError [ERR_ASSERTION]: 找不到闭合标签的那一个跳过，接着往下找 + actual - expected [ { + attrs: 'onClick={retry}', + endLine: 1, + line: 1,
+mobile-portal	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+    红的原因：AssertionError [ERR_ASSERTION]: 名字相近的标签不算（<buttons>、<buttonX>，自闭合的和成对的） + actual - expected + [ + { + attrs: 's onClick={retry}', + endLine: 1, + line: 1,
+mobile-portal	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception. at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/mobile-portal/src/lib/__tests__/refresh-button-wording.test.ts:273:10) at Test.runInAsyncSco
+mobile-portal	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+    红的原因：AssertionError [ERR_ASSERTION]: The input did not match the regular expression /x\/page\.tsx：[\s\S]*第 2 行/. Input: 'Error: 读不懂第 2 行开始的 <button> 的属性段：花括号对不上（属性里的正则字面量带了 }？），或者到文件结尾都没找到标签的结尾' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.
+mobile-portal	H06a	杀死	单独成词+三路	红	单独成词：后面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '重试中', + '重试摄像头' + ] - []
+mobile-portal	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '请重试', + '点击重试' + ] - []
+mobile-portal	H06c	杀死	三路+登记核对+①	红	行号从 0 数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx:0：', + "a.tsx:2：export const hint = '请稍后重试';", - "a.tsx:1：export const label = '重试';", "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';",
+mobile-portal	H07a	杀死	三路	红	②：按钮里的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', 'a.tsx:9：「重试摄像头」',
+mobile-portal	H07b	杀死	三路+登记核对	红	②：按钮里的文字节点不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+mobile-portal	H07c	杀死	三路+登记核对	红	②：按钮里连着别的字写的不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+mobile-portal	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+mobile-portal	H08b	杀死	四种写法+三路+登记核对	红	按钮的名字：title 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'title="请重试"', - "title='请重试'", - 'title=`请重试${n}次`', - "title={x ? '请重试' : '刷新'}",
+mobile-portal	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", - 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+mobile-portal	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:7', 'a.tsx:9', 'a.tsx:21', - 'a.tsx:17'
+mobile-portal	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'aria-label="重试"', "aria-label='重试'", - 'aria-label={`重试${n}次`}', - 'aria-label={x ? "请重试" : "刷新"}'
+mobile-portal	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', - "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+mobile-portal	H09a	杀死	三路+①+②	红	登记：查的时候只认那一行的字、不认文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+mobile-portal	H09b	杀死	三路+①+②	红	登记：建表时只存那一行的字、不存文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+mobile-portal	H10	杀死	三路+②	红	登记的按钮：只看开始标签那一行，不看占的那几行
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+mobile-portal	H16	杀死	三路+①	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + 'a.tsx:24：重试' ]
+mobile-portal	H16b	杀死	三路+②	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+mobile-portal	H11	杀死	三路+①	红	①：登记过的不免
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+mobile-portal	H12	杀死	三路+②	红	②：登记过的按钮不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ + 'a.tsx:4：「重试」', + 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」',
+mobile-portal	H13	杀死	三路	红	③：登记过的按钮的名字、悬浮提示不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:7', + 'a.tsx:9', + 'a.tsx:21' + ]
+mobile-portal	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:17' + ] - []
+mobile-portal	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'zz.tsx：登记在册的文件不在了，把登记去掉' - ]
+mobile-portal	H18b	杀死	登记核对	红	登记的核对：不核对处数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = "请点击「确认签到」重试";' - 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：export const hint = "请点击「确认签到」重试";' ]
+mobile-portal	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const glue = "点击重试";' - ]
+mobile-portal	H18d	杀死	登记核对	红	登记的核对：「还用得上」不看单独成词的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = '请点击「确认签到」重试';" + ] - []
+mobile-portal	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const N = () => <span aria-label="请重试" />;' + ] - []
+mobile-portal	H18f	杀死	登记核对	红	登记的核对：「还用得上」不看按钮的悬浮提示
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + ] - []
+mobile-portal	H18g	杀死	登记核对	红	登记的核对：「还用得上」只看按钮开始标签那一行
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试"', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：重试所选', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + 
+mobile-portal	H18h	杀死	登记核对+登记	红	登记的核对：对那一行时不先去掉首尾空白
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试"', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：重试所选', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试一次"' + 
+mobile-portal	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - "a.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：export const hint = '请点击「确认签到」重试';" - ]
+mobile-portal	H19a	杀死	算不算刷新	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 前面带一句说明 + actual - expected [ + false - true ]
+mobile-portal	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 就是「刷新」 + actual - expected [ + false - true ]
+mobile-portal	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：没有一个字面就是「刷新」 + actual - expected [ + true - false ]
+mobile-portal	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：有一个字面是别的字 + actual - expected [ + true - false ]
+mobile-portal	H19e	杀死	算不算刷新	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+mobile-portal	H19f	杀死	算不算刷新+下限	红	算不算刷新：文字里的空白不去掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字单独一行、前后有空白 + actual - expected [ + false - true ]
+mobile-portal	H19g	杀死	算不算刷新	红	算不算刷新：花括号里写的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+mobile-portal	H20a	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+mobile-portal	H20b	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（花括号里写的） + actual - expected + [] - [ - '刷新中…', - '刷新' - ]
+mobile-portal	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的引号里有 >，不是标签的结尾 + actual - expected + [ + ' data-x=' + ] - []
+mobile-portal	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里的一个引号没闭合，不算字面 + actual - expected [ + '列表\n{busy ? ', + ' : ' - '刷新', - '—'
+mobile-portal	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 反引号字面 + actual - expected + [] - [ - '刷新${n}次' - ]
+mobile-portal	H20f	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面带着引号记
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ + "'刷新中…'", + "'刷新'" - '刷新中…', - '刷新'
+mobile-portal	H20g	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ '刷新中…', + '刷新中…' - '刷新' ]
+mobile-portal	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的比较号后面不是标签，不当成标签 + actual - expected + [] - [ - '少', - '多' - ]
+mobile-portal	H20i	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+mobile-portal	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+    红的原因：
+mobile-portal	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）
+    红的原因：
+expert-portal	M01	杀死	下限+①+②	红	src/app/(app)/evaluate/[id]/page.tsx:1176 的「刷新」改回「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(app)/evaluate/[id]/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts
+expert-portal	M02	杀死	重新加载+下限	红	src/app/(app)/evaluate/[id]/page.tsx:1176 的「刷新」改回「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1177' + ] - []
+expert-portal	M03	杀死	下限+②	红	src/app/(app)/evaluate/[id]/page.tsx:1176 的「刷新」改成连着写的「点击重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(app)/evaluate/[id]/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts
+expert-portal	M04	杀死	③	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1179' + ] - []
+expert-portal	M05	杀死	下限+①+②	红	src/app/(app)/evaluate/[id]/page.tsx:1176 的文字写成花括号里的字面
+    红的原因：AssertionError [ERR_ASSERTION]: app/(app)/evaluate/[id]/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts
+expert-portal	M36a	杀死	下限	红	components/app-shell.tsx：静止时的文字换成第三种叫法「重新整理」
+    红的原因：AssertionError [ERR_ASSERTION]: components/app-shell.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:381:12)
+expert-portal	M36b	杀死	下限	红	components/app-shell.tsx：读着的时候显示的字换成「重连中…」
+    红的原因：AssertionError [ERR_ASSERTION]: components/app-shell.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:381:12)
+expert-portal	M36c	杀死	下限+①+②	红	components/app-shell.tsx：改回「重试」（三路本来就抓得到）
+    红的原因：AssertionError [ERR_ASSERTION]: components/app-shell.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:381:12)
+expert-portal	M37a	杀死	下限	红	app/(tablet)/layout.tsx：静止时的文字换成第三种叫法「重新整理」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(tablet)/layout.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:381:12) 
+expert-portal	M37b	杀死	下限	红	app/(tablet)/layout.tsx：读着的时候显示的字换成「重连中…」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(tablet)/layout.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:381:12) 
+expert-portal	M37c	杀死	下限+①+②	红	app/(tablet)/layout.tsx：改回「重试」（三路本来就抓得到）
+    红的原因：AssertionError [ERR_ASSERTION]: app/(tablet)/layout.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:381:12) 
+expert-portal	M40	存活	(全绿)	绿	app/(app)/evaluate/[id]/page.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+    红的原因：
+expert-portal	M41	存活	(全绿)	绿	app/(app)/evaluate/[id]/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+    红的原因：
+expert-portal	M42	杀死	①+②	红	app/(app)/evaluate/[id]/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1185：重试' + ] - []
+expert-portal	M13	杀死	②	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个连着写的「点击重试」按钮
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1179：「点击重试」' + ] - []
+expert-portal	M14	杀死	①	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx:1179：export const __label14 = '重试';" + ] - []
+expert-portal	M15	杀死	①+③	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个非按钮元素上的 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1179：export const __m15 = <span aria-label="重试" />;' + ] - []
+expert-portal	M16	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+    红的原因：
+expert-portal	M17	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+    红的原因：
+expert-portal	M18	杀死	重新加载	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1179' + ] - []
+expert-portal	M22	杀死	③	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1179' + ] - []
+expert-portal	M23	杀死	②	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1180：「重试一下」' + ] - []
+expert-portal	M24	杀死	②	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1179：「点击重试」「刷新」' + ] - []
+expert-portal	M25	杀死	③	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(app)/evaluate/[id]/page.tsx:1181' + ] - []
+expert-portal	M26	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+    红的原因：
+expert-portal	M27	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+    红的原因：
+expert-portal	M28	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+    红的原因：
+expert-portal	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + '__mutant_deep/a/b/c.tsx:1' + ] - []
+expert-portal	M20	杀死	重新加载	红	.ts 文件 src/app/api/[...path]/route.ts 末尾新加一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/api/[...path]/route.ts:40' + ] - []
+expert-portal	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+    红的原因：
+expert-portal	M30.0	杀死	①	红	登记表去掉这一行：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx:808：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M31.0	杀死	登记	红	登记表的处数加一：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M32.0	杀死	登记	红	登记表的处数减一：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M33.0	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx:808：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M34.0	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：
+expert-portal	M06.0	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(app)/evaluate/[id]/page.tsx:808
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M07.0	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(app)/evaluate/[id]/page.tsx:808
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M35.0	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(app)/evaluate/[id]/page.tsx:808
+    红的原因：
+expert-portal	M30.1	杀死	①	红	登记表去掉这一行：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx:818：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - [
+expert-portal	M31.1	杀死	登记	红	登记表的处数加一：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - []
+expert-portal	M32.1	杀死	登记	红	登记表的处数减一：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - []
+expert-portal	M33.1	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx:818：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - [
+expert-portal	M34.1	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：
+expert-portal	M06.1	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(app)/evaluate/[id]/page.tsx:818
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - []
+expert-portal	M07.1	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(app)/evaluate/[id]/page.tsx:818
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - []
+expert-portal	M35.1	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(app)/evaluate/[id]/page.tsx:818
+    红的原因：
+expert-portal	M30.2	杀死	①+②	红	登记表去掉这一行：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx:1373：<button onClick={_wsReconnect} className={`neu-btn-xs ${_wsCon
+expert-portal	M31.2	杀死	登记	红	登记表的处数加一：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<button onClick={_wsReconnect} className={`neu-btn-xs ${_wsConn === 'reconnecting' ? 'is-warn
+expert-portal	M32.2	杀死	登记	红	登记表的处数减一：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<button onClick={_wsReconnect} className={`neu-btn-xs ${_wsConn === 'reconnecting' ? 'is-warn
+expert-portal	M33.2	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx:1373：<button onClick={_wsReconnect} className={`neu-btn-xs ${_wsCon
+expert-portal	M34.2	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+    红的原因：
+expert-portal	M06.2	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(app)/evaluate/[id]/page.tsx:1373
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<button onClick={_wsReconnect} className={`neu-btn-xs ${_wsConn === 'reconnecting' ? 'is-warn
+expert-portal	M07.2	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(app)/evaluate/[id]/page.tsx:1373
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(app)/evaluate/[id]/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<button onClick={_wsReconnect} className={`neu-btn-xs ${_wsConn === 'reconnecting' ? 'is-warn
+expert-portal	M35.2	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(app)/evaluate/[id]/page.tsx:1373
+    红的原因：
+expert-portal	M30.3	杀死	①	红	登记表去掉这一行：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(pair)/tablet/pair/page.tsx:74：action: { label: '重试', onClick: () => void finish(payload) }," + 
+expert-portal	M31.3	杀死	登记	红	登记表的处数加一：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(pair)/tablet/pair/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：action: { label: '重试', onClick: () => void finish(payload) }," + ] - []
+expert-portal	M32.3	杀死	登记	红	登记表的处数减一：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(pair)/tablet/pair/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：action: { label: '重试', onClick: () => void finish(payload) }," + ] - []
+expert-portal	M33.3	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(pair)/tablet/pair/page.tsx:74：action: { label: '重试', onClick: () => void finish(payload) }," + 
+expert-portal	M34.3	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+    红的原因：
+expert-portal	M06.3	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(pair)/tablet/pair/page.tsx:74
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(pair)/tablet/pair/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：action: { label: '重试', onClick: () => void finish(payload) }," + ] - []
+expert-portal	M07.3	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(pair)/tablet/pair/page.tsx:74
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(pair)/tablet/pair/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：action: { label: '重试', onClick: () => void finish(payload) }," + ] - []
+expert-portal	M35.3	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(pair)/tablet/pair/page.tsx:74
+    红的原因：
+expert-portal	M30.4	杀死	①	红	登记表去掉这一行：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx:436：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M31.4	杀死	登记	红	登记表的处数加一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M32.4	杀死	登记	红	登记表的处数减一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M33.4	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx:436：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M34.4	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+    红的原因：
+expert-portal	M06.4	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:436
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M07.4	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:436
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');" + ] - []
+expert-portal	M35.4	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:436
+    红的原因：
+expert-portal	M30.5	杀死	①	红	登记表去掉这一行：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx:446：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'))
+expert-portal	M31.5	杀死	登记	红	登记表的处数加一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - []
+expert-portal	M32.5	杀死	登记	红	登记表的处数减一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - []
+expert-portal	M33.5	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx:446：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'))
+expert-portal	M34.5	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+    红的原因：
+expert-portal	M06.5	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:446
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - []
+expert-portal	M07.5	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:446
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));" + ] - []
+expert-portal	M35.5	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:446
+    红的原因：
+expert-portal	M30.6	杀死	①+②	红	登记表去掉这一行：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(tablet)/tablet/evaluate/[id]/page.tsx:848：<button type="button" onClick={wsReconnect} className
+expert-portal	M31.6	杀死	登记	红	登记表的处数加一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<button type="button" onClick={wsReconnect} className={`neu-btn-xs shrink-0 !h-9 !p
+expert-portal	M32.6	杀死	登记	红	登记表的处数减一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<button type="button" onClick={wsReconnect} className={`neu-btn-xs shrink-0 !h-9 !p
+expert-portal	M33.6	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(tablet)/tablet/evaluate/[id]/page.tsx:848：<button type="button" onClick={wsReconnect} className
+expert-portal	M34.6	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+    红的原因：
+expert-portal	M06.6	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:848
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<button type="button" onClick={wsReconnect} className={`neu-btn-xs shrink-0 !h-9 !p
+expert-portal	M07.6	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:848
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'app/(tablet)/tablet/evaluate/[id]/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<button type="button" onClick={wsReconnect} className={`neu-btn-xs shrink-0 !h-9 !p
+expert-portal	M35.6	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:848
+    红的原因：
+expert-portal	M30.7	杀死	②	红	登记表去掉这一行：src/components/signin-camera.tsx | 重试摄像头
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/signin-camera.tsx:382：「重试摄像头」' + ] - []
+expert-portal	M31.7	杀死	登记	红	登记表的处数加一：src/components/signin-camera.tsx | 重试摄像头
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/signin-camera.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：重试摄像头' + ] - []
+expert-portal	M32.7	杀死	登记	红	登记表的处数减一：src/components/signin-camera.tsx | 重试摄像头
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/signin-camera.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：重试摄像头' + ] - []
+expert-portal	M33.7	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/signin-camera.tsx | 重试摄像头
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/signin-camera.tsx:382：「重试摄像头」' + ] - []
+expert-portal	M34.7	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/signin-camera.tsx | 重试摄像头
+    红的原因：
+expert-portal	M06.7	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/signin-camera.tsx:389
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/signin-camera.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：重试摄像头' + ] - []
+expert-portal	M07.7	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/signin-camera.tsx:389
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/signin-camera.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：重试摄像头' + ] - []
+expert-portal	M08.7	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/signin-camera.tsx:382-390
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/signin-camera.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：重试摄像头' + ] - []
+expert-portal	M35.7	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/signin-camera.tsx:389
+    红的原因：
+expert-portal	M11.0	杀死	下限	红	下限加一：app/(app)/evaluate/[id]/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(app)/evaluate/[id]/page.tsx：文字是「刷新」的按钮有 2 个，应不少于 3 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts
+expert-portal	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(app)/evaluate/[id]/page.tsx
+    红的原因：
+expert-portal	M11.1	杀死	下限	红	下限加一：app/(tablet)/tablet/evaluate/[id]/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(tablet)/tablet/evaluate/[id]/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wordi
+expert-portal	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(tablet)/tablet/evaluate/[id]/page.tsx
+    红的原因：
+expert-portal	M11.2	杀死	下限	红	下限加一：app/invitation/[projectId]/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/invitation/[projectId]/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test
+expert-portal	M12.2	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/invitation/[projectId]/page.tsx
+    红的原因：
+expert-portal	M11.3	杀死	下限	红	下限加一：components/error-boundary.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/error-boundary.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:38
+expert-portal	M12.3	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/error-boundary.tsx
+    红的原因：
+expert-portal	M11.4	杀死	下限	红	下限加一：components/evaluate/assist/assist-panel.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/evaluate/assist/assist-panel.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-word
+expert-portal	M12.4	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/evaluate/assist/assist-panel.tsx
+    红的原因：
+expert-portal	M11.5	杀死	下限	红	下限加一：components/evaluate/assist/cross-bidder-layer.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/evaluate/assist/cross-bidder-layer.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-butto
+expert-portal	M12.5	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/evaluate/assist/cross-bidder-layer.tsx
+    红的原因：
+expert-portal	M11.6	杀死	下限	红	下限加一：components/app-shell.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/app-shell.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:381:12)
+expert-portal	M12.6	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/app-shell.tsx
+    红的原因：
+expert-portal	M11.7	杀死	下限	红	下限加一：app/(tablet)/layout.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(tablet)/layout.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:381:12) 
+expert-portal	M12.7	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(tablet)/layout.tsx
+    红的原因：
+expert-portal	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路+①	红	去注释：不去整行的双斜杠注释
+    红的原因：AssertionError [ERR_ASSERTION]: 整行的双斜杠注释去掉了 + actual - expected + '// 转发 /api/* 到后端' - '' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts
+expert-portal	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+    红的原因：AssertionError [ERR_ASSERTION]: 字符串里的斜杠星号还在，它后面的代码也还在 + actual - expected + '<input accept="image' - '<input accept="image/*" hidden />' ^ at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal
+expert-portal	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+    红的原因：AssertionError [ERR_ASSERTION]: JSX 注释连花括号一起去掉 + actual - expected + '{}<button>刷新</button>' - '<button>刷新</button>' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/ref
+expert-portal	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '<a>1</a>', '', - '', '<a>2</a>',
+expert-portal	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: 行数不变（报出来的行号才对得上） 11 !== 12 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:57:10) at Test.runInAsyncScope
+expert-portal	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己+①	红	去注释：整行的双斜杠注释必须顶格写才算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + '\t// 用制表符缩进的整行注释', - '', 'const g = "**/*.tsx";', 'const h = "v2/*.json";',
+expert-portal	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '', - '', 'const a = 1;', '',
+expert-portal	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '__tests__/helper.ts': 'const x = 1;', 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+expert-portal	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'node_modules/pkg/index.js': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+expert-portal	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'x.d.ts': 'const x = 1;'
+expert-portal	H02d	杀死	取文件	红	取源码文件：用例文件（.test.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'y.test.ts': 'const x = 1;',
+expert-portal	H02e	杀死	取文件	红	取源码文件：.ts、.js 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+expert-portal	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+expert-portal	H03a	杀死	取文件+下限+登记	红	取源码文件：子目录不进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+expert-portal	H03b	杀死	取文件+下限+①+②+登记	红	取源码文件：路径不取相对的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '/tmp/refresh-button-wording-5l1Uq1/lib/deep/nested/x.mjs': 'const x = 1;', + '/tmp/refresh-button-wording-5l1Uq1/lib/util.ts': 'const x = 1;', + '/tmp/refresh-b
+expert-portal	H03c	杀死	取文件+①	红	取源码文件：内容不去注释
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'page.tsx': '// 整行注释\nconst a = 1;' - 'page.tsx': '\nconst a = 1;'
+expert-portal	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+    红的原因：AssertionError [ERR_ASSERTION]: 自闭合的只有属性，不拿它去和后面的闭合标签配成一对 + actual - expected [ { + attrs: 'onClick={retry} /', + endLine: 3, - attrs: 'onClick={retry}',
+expert-portal	H04b	杀死	取按钮+三路+登记核对+②+登记	红	取按钮：闭合行记成开始行
+    红的原因：AssertionError [ERR_ASSERTION]: 跨行写的：行号是开始标签那一行，闭合行是闭合标签那一行 + actual - expected [ { attrs: 'onClick={retry}', + endLine: 2, - endLine: 6,
+expert-portal	H04c	杀死	取按钮+三路	红	取按钮：不记字面
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+expert-portal	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的箭头函数带 >，不是标签的结尾 + actual - expected [ { + attrs: 'onClick={() =', - attrs: 'onClick={() => load()}', endLine: 1,
+expert-portal	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+    红的原因：AssertionError [ERR_ASSERTION]: 属性的引号里有 >，也不是标签的结尾 + actual - expected [ { + attrs: 'title="a', - attrs: 'title="a>b" onClick={retry}', endLine: 1,
+expert-portal	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception: 属性里的正则带 }：要报错 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:256:10) at Test
+expert-portal	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里有图标：只留文字 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+expert-portal	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+expert-portal	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+expert-portal	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+expert-portal	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字的字面里写着 <button，不当成又一个按钮 + actual - expected ... Skipped lines [ { attrs: 'onClick={a}', endLine: 1,
+expert-portal	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+    红的原因：AssertionError [ERR_ASSERTION]: 找不到闭合标签的那一个跳过，接着往下找 + actual - expected [ { + attrs: 'onClick={retry}', + endLine: 1, + line: 1,
+expert-portal	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+    红的原因：AssertionError [ERR_ASSERTION]: 名字相近的标签不算（<buttons>、<buttonX>，自闭合的和成对的） + actual - expected + [ + { + attrs: 's onClick={retry}', + endLine: 1, + line: 1,
+expert-portal	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception. at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts:276:10) at Test.runInAsyncSco
+expert-portal	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+    红的原因：AssertionError [ERR_ASSERTION]: The input did not match the regular expression /x\/page\.tsx：[\s\S]*第 2 行/. Input: 'Error: 读不懂第 2 行开始的 <button> 的属性段：花括号对不上（属性里的正则字面量带了 }？），或者到文件结尾都没找到标签的结尾' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.
+expert-portal	H06a	杀死	单独成词+三路	红	单独成词：后面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '重试中', + '重试摄像头' + ] - []
+expert-portal	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '请重试', + '点击重试' + ] - []
+expert-portal	H06c	杀死	三路+登记核对+①+登记	红	行号从 0 数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx:0：', + "a.tsx:2：export const hint = '请稍后重试';", - "a.tsx:1：export const label = '重试';", "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';",
+expert-portal	H07a	杀死	三路	红	②：按钮里的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', 'a.tsx:9：「重试摄像头」',
+expert-portal	H07b	杀死	三路+登记核对+登记	红	②：按钮里的文字节点不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+expert-portal	H07c	杀死	三路+登记核对+登记	红	②：按钮里连着别的字写的不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+expert-portal	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+expert-portal	H08b	杀死	四种写法+三路+登记核对	红	按钮的名字：title 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'title="请重试"', - "title='请重试'", - 'title=`请重试${n}次`', - "title={x ? '请重试' : '刷新'}",
+expert-portal	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", - 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+expert-portal	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:7', 'a.tsx:9', 'a.tsx:21', - 'a.tsx:17'
+expert-portal	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'aria-label="重试"', "aria-label='重试'", - 'aria-label={`重试${n}次`}', - 'aria-label={x ? "请重试" : "刷新"}'
+expert-portal	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', - "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+expert-portal	H09a	杀死	三路+①+②	红	登记：查的时候只认那一行的字、不认文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+expert-portal	H09b	杀死	三路+①+②	红	登记：建表时只存那一行的字、不存文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+expert-portal	H10	杀死	三路+②	红	登记的按钮：只看开始标签那一行，不看占的那几行
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+expert-portal	H16	杀死	三路+①	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + 'a.tsx:24：重试' ]
+expert-portal	H16b	杀死	三路+②	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+expert-portal	H11	杀死	三路+①	红	①：登记过的不免
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+expert-portal	H12	杀死	三路+②	红	②：登记过的按钮不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ + 'a.tsx:4：「重试」', + 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」',
+expert-portal	H13	杀死	三路	红	③：登记过的按钮的名字、悬浮提示不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:7', + 'a.tsx:9', + 'a.tsx:21' + ]
+expert-portal	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:17' + ] - []
+expert-portal	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'zz.tsx：登记在册的文件不在了，把登记去掉' - ]
+expert-portal	H18b	杀死	登记核对	红	登记的核对：不核对处数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = "请点击「确认签到」重试";' - 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：export const hint = "请点击「确认签到」重试";' ]
+expert-portal	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const glue = "点击重试";' - ]
+expert-portal	H18d	杀死	登记核对+登记	红	登记的核对：「还用得上」不看单独成词的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = '请点击「确认签到」重试';" + ] - []
+expert-portal	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const N = () => <span aria-label="请重试" />;' + ] - []
+expert-portal	H18f	杀死	登记核对	红	登记的核对：「还用得上」不看按钮的悬浮提示
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + ] - []
+expert-portal	H18g	杀死	登记核对+登记	红	登记的核对：「还用得上」只看按钮开始标签那一行
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试"', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：重试所选', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + 
+expert-portal	H18h	杀死	登记核对+登记	红	登记的核对：对那一行时不先去掉首尾空白
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试"', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：重试所选', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试一次"' + 
+expert-portal	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - "a.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：export const hint = '请点击「确认签到」重试';" - ]
+expert-portal	H19a	杀死	算不算刷新	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 前面带一句说明 + actual - expected [ + false - true ]
+expert-portal	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 就是「刷新」 + actual - expected [ + false - true ]
+expert-portal	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：没有一个字面就是「刷新」 + actual - expected [ + true - false ]
+expert-portal	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：有一个字面是别的字 + actual - expected [ + true - false ]
+expert-portal	H19e	杀死	算不算刷新+下限	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+expert-portal	H19f	杀死	算不算刷新+下限	红	算不算刷新：文字里的空白不去掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字单独一行、前后有空白 + actual - expected [ + false - true ]
+expert-portal	H19g	杀死	算不算刷新+下限	红	算不算刷新：花括号里写的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+expert-portal	H20a	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+expert-portal	H20b	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（花括号里写的） + actual - expected + [] - [ - '刷新中…', - '刷新' - ]
+expert-portal	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的引号里有 >，不是标签的结尾 + actual - expected + [ + ' data-x=' + ] - []
+expert-portal	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里的一个引号没闭合，不算字面 + actual - expected [ + '列表\n{busy ? ', + ' : ' - '刷新', - '—'
+expert-portal	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 反引号字面 + actual - expected + [] - [ - '刷新${n}次' - ]
+expert-portal	H20f	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：字面带着引号记
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ + "'刷新中…'", + "'刷新'" - '刷新中…', - '刷新'
+expert-portal	H20g	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ '刷新中…', + '刷新中…' - '刷新' ]
+expert-portal	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的比较号后面不是标签，不当成标签 + actual - expected + [] - [ - '少', - '多' - ]
+expert-portal	H20i	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+expert-portal	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+    红的原因：
+expert-portal	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）
+    红的原因：
+bid-portal	M01	杀死	下限+①+②	红	src/app/(dashboard)/bid/archive/error.tsx:24 的「刷新」改回「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(dashboard)/bid/archive/error.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.
+bid-portal	M02	杀死	重新加载+下限	红	src/app/(dashboard)/bid/archive/error.tsx:24 的「刷新」改回「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:25' + ] - []
+bid-portal	M03	杀死	下限+②	红	src/app/(dashboard)/bid/archive/error.tsx:24 的「刷新」改成连着写的「点击重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(dashboard)/bid/archive/error.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.
+bid-portal	M04	杀死	③	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:27' + ] - []
+bid-portal	M05	杀死	下限+①+②	红	src/app/(dashboard)/bid/archive/error.tsx:24 的文字写成花括号里的字面
+    红的原因：AssertionError [ERR_ASSERTION]: app/(dashboard)/bid/archive/error.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.
+bid-portal	M39a	杀死	下限	红	components/workspace/evaluation-view.tsx：带一句前缀的文字换成第三种叫法「重连」
+    红的原因：AssertionError [ERR_ASSERTION]: components/workspace/evaluation-view.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.te
+bid-portal	M39b	杀死	下限+①+②	红	components/workspace/evaluation-view.tsx：改回「重试」（三路本来就抓得到）
+    红的原因：AssertionError [ERR_ASSERTION]: components/workspace/evaluation-view.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.te
+bid-portal	M40	存活	(全绿)	绿	app/(dashboard)/bid/archive/error.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+    红的原因：
+bid-portal	M41	存活	(全绿)	绿	app/(dashboard)/bid/archive/error.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+    红的原因：
+bid-portal	M42	杀死	①+②	红	app/(dashboard)/bid/archive/error.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:33：重试' + ] - []
+bid-portal	M13	杀死	②	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个连着写的「点击重试」按钮
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:27：「点击重试」' + ] - []
+bid-portal	M14	杀死	①	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(dashboard)/bid/archive/error.tsx:27：export const __label14 = '重试';" + ] - []
+bid-portal	M15	杀死	①+③	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个非按钮元素上的 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:27：export const __m15 = <span aria-label="重试" />;' + ] - []
+bid-portal	M16	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+    红的原因：
+bid-portal	M17	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+    红的原因：
+bid-portal	M18	杀死	重新加载	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:27' + ] - []
+bid-portal	M22	杀死	③	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:27' + ] - []
+bid-portal	M23	杀死	②	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:28：「重试一下」' + ] - []
+bid-portal	M24	杀死	②	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:27：「点击重试」「刷新」' + ] - []
+bid-portal	M25	杀死	③	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(dashboard)/bid/archive/error.tsx:29' + ] - []
+bid-portal	M26	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+    红的原因：
+bid-portal	M27	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+    红的原因：
+bid-portal	M28	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+    红的原因：
+bid-portal	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + '__mutant_deep/a/b/c.tsx:1' + ] - []
+bid-portal	M20	杀死	重新加载	红	.ts 文件 src/app/api/[...path]/route.ts 末尾新加一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/api/[...path]/route.ts:40' + ] - []
+bid-portal	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+    红的原因：
+bid-portal	M30.0	杀死	①	红	登记表去掉这一行：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "components/workspace/round-block.tsx:182：toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮」重试。');" + ] - []
+bid-portal	M31.0	杀死	登记	红	登记表的处数加一：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/workspace/round-block.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮」重试。');" + ] - []
+bid-portal	M32.0	杀死	登记	红	登记表的处数减一：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/workspace/round-block.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮」重试。');" + ] - []
+bid-portal	M33.0	杀死	①+登记	红	登记表的文件改成一个不在的：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "components/workspace/round-block.tsx:182：toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮」重试。');" + ] - []
+bid-portal	M34.0	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+    红的原因：
+bid-portal	M06.0	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/workspace/round-block.tsx:182
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/workspace/round-block.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮」重试。');" + ] - []
+bid-portal	M07.0	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/workspace/round-block.tsx:182
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/workspace/round-block.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮」重试。');" + ] - []
+bid-portal	M35.0	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/workspace/round-block.tsx:182
+    红的原因：
+bid-portal	M30.1	杀死	②	红	登记表去掉这一行：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/workspace/ai-analysis-card.tsx:312：「重试所选（ / 家）」「retry」「animate-spin」' + ] - []
+bid-portal	M31.1	杀死	登记	红	登记表的处数加一：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/workspace/ai-analysis-card.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：重试所选（{selectedRetry.length}/{retryable.length} 家）' + ] - []
+bid-portal	M32.1	杀死	登记	红	登记表的处数减一：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/workspace/ai-analysis-card.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：重试所选（{selectedRetry.length}/{retryable.length} 家）' + ] - []
+bid-portal	M33.1	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/workspace/ai-analysis-card.tsx:312：「重试所选（ / 家）」「retry」「animate-spin」' + ] - []
+bid-portal	M34.1	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+    红的原因：
+bid-portal	M06.1	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/workspace/ai-analysis-card.tsx:315
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/workspace/ai-analysis-card.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：重试所选（{selectedRetry.length}/{retryable.length} 家）' + ] - []
+bid-portal	M07.1	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/workspace/ai-analysis-card.tsx:315
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/workspace/ai-analysis-card.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：重试所选（{selectedRetry.length}/{retryable.length} 家）' + ] - []
+bid-portal	M08.1	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/workspace/ai-analysis-card.tsx:312-316
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/workspace/ai-analysis-card.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：重试所选（{selectedRetry.length}/{retryable.length} 家）' + ] - []
+bid-portal	M35.1	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/workspace/ai-analysis-card.tsx:315
+    红的原因：
+bid-portal	M11.0	杀死	下限	红	下限加一：app/(dashboard)/bid/archive/error.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(dashboard)/bid/archive/error.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.
+bid-portal	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(dashboard)/bid/archive/error.tsx
+    红的原因：
+bid-portal	M11.1	杀死	下限	红	下限加一：app/(dashboard)/bid/archive/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(dashboard)/bid/archive/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.t
+bid-portal	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(dashboard)/bid/archive/page.tsx
+    红的原因：
+bid-portal	M11.2	杀死	下限	红	下限加一：app/(dashboard)/bid/error.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(dashboard)/bid/error.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.ts:379:1
+bid-portal	M12.2	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(dashboard)/bid/error.tsx
+    红的原因：
+bid-portal	M11.3	杀死	下限	红	下限加一：app/(dashboard)/bid/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(dashboard)/bid/page.tsx：文字是「刷新」的按钮有 2 个，应不少于 3 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.ts:379:12
+bid-portal	M12.3	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(dashboard)/bid/page.tsx
+    红的原因：
+bid-portal	M11.4	杀死	下限	红	下限加一：components/error-boundary.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/error-boundary.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.ts:379:1
+bid-portal	M12.4	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/error-boundary.tsx
+    红的原因：
+bid-portal	M11.5	杀死	下限	红	下限加一：components/workspace/clarifications-block.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/workspace/clarifications-block.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wordi
+bid-portal	M12.5	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/workspace/clarifications-block.tsx
+    红的原因：
+bid-portal	M11.6	杀死	下限	红	下限加一：components/workspace/signing-tab.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/workspace/signing-tab.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.t
+bid-portal	M12.6	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/workspace/signing-tab.tsx
+    红的原因：
+bid-portal	M11.7	杀死	下限	红	下限加一：components/workspace/evaluation-view.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/workspace/evaluation-view.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.te
+bid-portal	M12.7	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/workspace/evaluation-view.tsx
+    红的原因：
+bid-portal	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路+①	红	去注释：不去整行的双斜杠注释
+    红的原因：AssertionError [ERR_ASSERTION]: 整行的双斜杠注释去掉了 + actual - expected + '// 转发 /api/* 到后端' - '' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.ts:55
+bid-portal	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+    红的原因：AssertionError [ERR_ASSERTION]: 字符串里的斜杠星号还在，它后面的代码也还在 + actual - expected + '<input accept="image' - '<input accept="image/*" hidden />' ^ at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/sr
+bid-portal	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+    红的原因：AssertionError [ERR_ASSERTION]: JSX 注释连花括号一起去掉 + actual - expected + '{}<button>刷新</button>' - '<button>刷新</button>' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refres
+bid-portal	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '<a>1</a>', '', - '', '<a>2</a>',
+bid-portal	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: 行数不变（报出来的行号才对得上） 11 !== 12 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.ts:55:10) at Test.runInAsyncScope (n
+bid-portal	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己+①	红	去注释：整行的双斜杠注释必须顶格写才算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + '\t// 用制表符缩进的整行注释', - '', 'const g = "**/*.tsx";', 'const h = "v2/*.json";',
+bid-portal	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '', - '', 'const a = 1;', '',
+bid-portal	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '__tests__/helper.ts': 'const x = 1;', 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+bid-portal	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'node_modules/pkg/index.js': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+bid-portal	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'x.d.ts': 'const x = 1;'
+bid-portal	H02d	杀死	取文件	红	取源码文件：用例文件（.test.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'y.test.ts': 'const x = 1;',
+bid-portal	H02e	杀死	取文件	红	取源码文件：.ts、.js 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+bid-portal	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+bid-portal	H03a	杀死	取文件+下限+登记	红	取源码文件：子目录不进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+bid-portal	H03b	杀死	取文件+下限+①+②+登记	红	取源码文件：路径不取相对的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '/tmp/refresh-button-wording-DeILUS/lib/deep/nested/x.mjs': 'const x = 1;', + '/tmp/refresh-button-wording-DeILUS/lib/util.ts': 'const x = 1;', + '/tmp/refresh-b
+bid-portal	H03c	杀死	取文件+①	红	取源码文件：内容不去注释
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'page.tsx': '// 整行注释\nconst a = 1;' - 'page.tsx': '\nconst a = 1;'
+bid-portal	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+    红的原因：AssertionError [ERR_ASSERTION]: 自闭合的只有属性，不拿它去和后面的闭合标签配成一对 + actual - expected [ { + attrs: 'onClick={retry} /', + endLine: 3, - attrs: 'onClick={retry}',
+bid-portal	H04b	杀死	取按钮+三路+登记核对+②+登记	红	取按钮：闭合行记成开始行
+    红的原因：AssertionError [ERR_ASSERTION]: 跨行写的：行号是开始标签那一行，闭合行是闭合标签那一行 + actual - expected [ { attrs: 'onClick={retry}', + endLine: 2, - endLine: 6,
+bid-portal	H04c	杀死	取按钮+三路	红	取按钮：不记字面
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+bid-portal	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的箭头函数带 >，不是标签的结尾 + actual - expected [ { + attrs: 'onClick={() =', - attrs: 'onClick={() => load()}', endLine: 1,
+bid-portal	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+    红的原因：AssertionError [ERR_ASSERTION]: 属性的引号里有 >，也不是标签的结尾 + actual - expected [ { + attrs: 'title="a', - attrs: 'title="a>b" onClick={retry}', endLine: 1,
+bid-portal	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception: 属性里的正则带 }：要报错 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.ts:254:10) at Test.ru
+bid-portal	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里有图标：只留文字 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+bid-portal	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+bid-portal	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+bid-portal	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+bid-portal	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字的字面里写着 <button，不当成又一个按钮 + actual - expected ... Skipped lines [ { attrs: 'onClick={a}', endLine: 1,
+bid-portal	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+    红的原因：AssertionError [ERR_ASSERTION]: 找不到闭合标签的那一个跳过，接着往下找 + actual - expected [ { + attrs: 'onClick={retry}', + endLine: 1, + line: 1,
+bid-portal	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+    红的原因：AssertionError [ERR_ASSERTION]: 名字相近的标签不算（<buttons>、<buttonX>，自闭合的和成对的） + actual - expected + [ + { + attrs: 's onClick={retry}', + endLine: 1, + line: 1,
+bid-portal	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception. at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/bid-portal/src/lib/__tests__/refresh-button-wording.test.ts:274:10) at Test.runInAsyncScope 
+bid-portal	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+    红的原因：AssertionError [ERR_ASSERTION]: The input did not match the regular expression /x\/page\.tsx：[\s\S]*第 2 行/. Input: 'Error: 读不懂第 2 行开始的 <button> 的属性段：花括号对不上（属性里的正则字面量带了 }？），或者到文件结尾都没找到标签的结尾' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.
+bid-portal	H06a	杀死	单独成词+三路+①	红	单独成词：后面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '重试中', + '重试摄像头' + ] - []
+bid-portal	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '请重试', + '点击重试' + ] - []
+bid-portal	H06c	杀死	三路+登记核对+①+登记	红	行号从 0 数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx:0：', + "a.tsx:2：export const hint = '请稍后重试';", - "a.tsx:1：export const label = '重试';", "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';",
+bid-portal	H07a	杀死	三路	红	②：按钮里的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', 'a.tsx:9：「重试摄像头」',
+bid-portal	H07b	杀死	三路+登记核对+登记	红	②：按钮里的文字节点不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+bid-portal	H07c	杀死	三路+登记核对+登记	红	②：按钮里连着别的字写的不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+bid-portal	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+bid-portal	H08b	杀死	四种写法+三路+登记核对	红	按钮的名字：title 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'title="请重试"', - "title='请重试'", - 'title=`请重试${n}次`', - "title={x ? '请重试' : '刷新'}",
+bid-portal	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", - 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+bid-portal	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:7', 'a.tsx:9', 'a.tsx:21', - 'a.tsx:17'
+bid-portal	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'aria-label="重试"', "aria-label='重试'", - 'aria-label={`重试${n}次`}', - 'aria-label={x ? "请重试" : "刷新"}'
+bid-portal	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', - "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+bid-portal	H09a	杀死	三路+①+②	红	登记：查的时候只认那一行的字、不认文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+bid-portal	H09b	杀死	三路+①+②	红	登记：建表时只存那一行的字、不存文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+bid-portal	H10	杀死	三路+②	红	登记的按钮：只看开始标签那一行，不看占的那几行
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+bid-portal	H16	杀死	三路+①	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + 'a.tsx:24：重试' ]
+bid-portal	H16b	杀死	三路+②	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+bid-portal	H11	杀死	三路+①	红	①：登记过的不免
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+bid-portal	H12	杀死	三路+②	红	②：登记过的按钮不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ + 'a.tsx:4：「重试」', + 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」',
+bid-portal	H13	杀死	三路	红	③：登记过的按钮的名字、悬浮提示不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:7', + 'a.tsx:9', + 'a.tsx:21' + ]
+bid-portal	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:17' + ] - []
+bid-portal	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'zz.tsx：登记在册的文件不在了，把登记去掉' - ]
+bid-portal	H18b	杀死	登记核对	红	登记的核对：不核对处数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = "请点击「确认签到」重试";' - 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：export const hint = "请点击「确认签到」重试";' ]
+bid-portal	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const glue = "点击重试";' - ]
+bid-portal	H18d	杀死	登记核对+登记	红	登记的核对：「还用得上」不看单独成词的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = '请点击「确认签到」重试';" + ] - []
+bid-portal	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const N = () => <span aria-label="请重试" />;' + ] - []
+bid-portal	H18f	杀死	登记核对	红	登记的核对：「还用得上」不看按钮的悬浮提示
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + ] - []
+bid-portal	H18g	杀死	登记核对+登记	红	登记的核对：「还用得上」只看按钮开始标签那一行
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试"', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：重试所选', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + 
+bid-portal	H18h	杀死	登记核对+登记	红	登记的核对：对那一行时不先去掉首尾空白
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试"', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：重试所选', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试一次"' + 
+bid-portal	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - "a.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：export const hint = '请点击「确认签到」重试';" - ]
+bid-portal	H19a	杀死	算不算刷新+下限	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 前面带一句说明 + actual - expected [ + false - true ]
+bid-portal	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 就是「刷新」 + actual - expected [ + false - true ]
+bid-portal	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：没有一个字面就是「刷新」 + actual - expected [ + true - false ]
+bid-portal	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：有一个字面是别的字 + actual - expected [ + true - false ]
+bid-portal	H19e	杀死	算不算刷新	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+bid-portal	H19f	杀死	算不算刷新+下限	红	算不算刷新：文字里的空白不去掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字单独一行、前后有空白 + actual - expected [ + false - true ]
+bid-portal	H19g	杀死	算不算刷新	红	算不算刷新：花括号里写的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+bid-portal	H20a	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+bid-portal	H20b	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（花括号里写的） + actual - expected + [] - [ - '刷新中…', - '刷新' - ]
+bid-portal	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的引号里有 >，不是标签的结尾 + actual - expected + [ + ' data-x=' + ] - []
+bid-portal	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里的一个引号没闭合，不算字面 + actual - expected [ + '列表\n{busy ? ', + ' : ' - '刷新', - '—'
+bid-portal	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 反引号字面 + actual - expected + [] - [ - '刷新${n}次' - ]
+bid-portal	H20f	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面带着引号记
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ + "'刷新中…'", + "'刷新'" - '刷新中…', - '刷新'
+bid-portal	H20g	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ '刷新中…', + '刷新中…' - '刷新' ]
+bid-portal	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的比较号后面不是标签，不当成标签 + actual - expected + [] - [ - '少', - '多' - ]
+bid-portal	H20i	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+bid-portal	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+    红的原因：
+bid-portal	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）
+    红的原因：
+web	M01	杀死	下限+①+②	红	src/app/(main)/admin/compliance-rules/page.tsx:198 的「刷新」改回「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/admin/compliance-rules/page.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) a
+web	M02	杀死	重新加载+下限	红	src/app/(main)/admin/compliance-rules/page.tsx:198 的「刷新」改回「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:198' + ] - []
+web	M03	杀死	下限+②	红	src/app/(main)/admin/compliance-rules/page.tsx:198 的「刷新」改成连着写的「点击重试」
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/admin/compliance-rules/page.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) a
+web	M04	杀死	③	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:199' + ] - []
+web	M05	杀死	下限+①+②	红	src/app/(main)/admin/compliance-rules/page.tsx:198 的文字写成花括号里的字面
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/admin/compliance-rules/page.tsx：文字是「刷新」的按钮有 0 个，应不少于 1 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) a
+web	M40	存活	(全绿)	绿	app/(main)/admin/compliance-rules/page.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+    红的原因：
+web	M41	存活	(全绿)	绿	app/(main)/admin/compliance-rules/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+    红的原因：
+web	M42	杀死	①+②	红	app/(main)/admin/compliance-rules/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:205：重试' + ] - []
+web	M13	杀死	②	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个连着写的「点击重试」按钮
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:199：「点击重试」' + ] - []
+web	M14	杀死	①	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(main)/admin/compliance-rules/page.tsx:199：export const __label14 = '重试';" + ] - []
+web	M15	杀死	①+③	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个非按钮元素上的 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:199：export const __m15 = <span aria-label="重试" />;' + ] -
+web	M16	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+    红的原因：
+web	M17	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+    红的原因：
+web	M18	杀死	重新加载	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:199' + ] - []
+web	M22	杀死	③	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:199' + ] - []
+web	M23	杀死	②	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:200：「重试一下」' + ] - []
+web	M24	杀死	②	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:199：「点击重试」「刷新」' + ] - []
+web	M25	杀死	③	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'app/(main)/admin/compliance-rules/page.tsx:201' + ] - []
+web	M26	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+    红的原因：
+web	M27	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+    红的原因：
+web	M28	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+    红的原因：
+web	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + '__mutant_deep/a/b/c.tsx:1' + ] - []
+web	M20	杀死	重新加载	红	.ts 文件 src/components/admin/health/health-api.ts 末尾新加一个「重新加载」
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读一遍的按钮、提示里都叫「刷新」，不再写「重新加载」（报出来的那一处要是在行尾注释里，把注释挪成整行） + actual - expected + [ + 'components/admin/health/health-api.ts:124' + ] - []
+web	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+    红的原因：
+web	M30.0	杀死	①+②	红	登记表去掉这一行：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + `app/(main)/expert/[id]/page.tsx:833：<button onClick={() => retryTab('risk')} className="neu-btn-xs i
+web	M31.0	杀死	登记	红	登记表的处数加一：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `app/(main)/expert/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<button onClick={() => retryTab('risk')} className="neu-btn-xs is-info"><RefreshCw size={12} /
+web	M32.0	杀死	登记	红	登记表的处数减一：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `app/(main)/expert/[id]/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<button onClick={() => retryTab('risk')} className="neu-btn-xs is-info"><RefreshCw size={12} /
+web	M33.0	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + `app/(main)/expert/[id]/page.tsx:833：<button onClick={() => retryTab('risk')} className="neu-btn-xs i
+web	M34.0	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+    红的原因：
+web	M06.0	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(main)/expert/[id]/page.tsx:833
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `app/(main)/expert/[id]/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<button onClick={() => retryTab('risk')} className="neu-btn-xs is-info"><RefreshCw size={12} /
+web	M07.0	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(main)/expert/[id]/page.tsx:833
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `app/(main)/expert/[id]/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<button onClick={() => retryTab('risk')} className="neu-btn-xs is-info"><RefreshCw size={12} /
+web	M35.0	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(main)/expert/[id]/page.tsx:833
+    红的原因：
+web	M30.1	杀死	①	红	登记表去掉这一行：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(main)/notifications/page.tsx:156：BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析'," + ] - []
+web	M31.1	杀死	登记	红	登记表的处数加一：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(main)/notifications/page.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析'," + ] - []
+web	M32.1	杀死	登记	红	登记表的处数减一：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(main)/notifications/page.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析'," + ] - []
+web	M33.1	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + "app/(main)/notifications/page.tsx:156：BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析'," + ] - []
+web	M34.1	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+    红的原因：
+web	M06.1	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(main)/notifications/page.tsx:156
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(main)/notifications/page.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析'," + ] - []
+web	M07.1	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(main)/notifications/page.tsx:156
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "app/(main)/notifications/page.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析'," + ] - []
+web	M35.1	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(main)/notifications/page.tsx:156
+    红的原因：
+web	M30.2	杀死	①+②+③	红	登记表去掉这一行：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/assistant/knowledge-panel.tsx:222：<RotateCw size={12} />重试' + ] - []
+web	M31.2	杀死	登记	红	登记表的处数加一：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/assistant/knowledge-panel.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<RotateCw size={12} />重试' + ] - []
+web	M32.2	杀死	登记	红	登记表的处数减一：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/assistant/knowledge-panel.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<RotateCw size={12} />重试' + ] - []
+web	M33.2	杀死	①+②+③+登记	红	登记表的文件改成一个不在的：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/assistant/knowledge-panel.tsx:222：<RotateCw size={12} />重试' + ] - []
+web	M34.2	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+    红的原因：
+web	M06.2	杀死	③+登记	红	登记的这一行把「重试」改成「刷新」：src/components/assistant/knowledge-panel.tsx:222
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'components/assistant/knowledge-panel.tsx:216' + ] - []
+web	M07.2	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/assistant/knowledge-panel.tsx:222
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/assistant/knowledge-panel.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<RotateCw size={12} />重试' + ] - []
+web	M35.2	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/assistant/knowledge-panel.tsx:222
+    红的原因：
+web	M30.3	杀死	②	红	登记表去掉这一行：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/procurements/history-import-wizard.tsx:1468：「重试归档」' + ] - []
+web	M31.3	杀死	登记	红	登记表的处数加一：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/procurements/history-import-wizard.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<button type="button" onClick={() => void runApply()} className="neu-btn-sof
+web	M32.3	杀死	登记	红	登记表的处数减一：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/procurements/history-import-wizard.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<button type="button" onClick={() => void runApply()} className="neu-btn-sof
+web	M33.3	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/procurements/history-import-wizard.tsx:1468：「重试归档」' + ] - []
+web	M34.3	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：
+web	M06.3	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/procurements/history-import-wizard.tsx:1468
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/procurements/history-import-wizard.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<button type="button" onClick={() => void runApply()} className="neu-btn-sof
+web	M07.3	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/procurements/history-import-wizard.tsx:1468
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/procurements/history-import-wizard.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<button type="button" onClick={() => void runApply()} className="neu-btn-sof
+web	M08.3	杀死	②+登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/procurements/history-import-wizard.tsx:1396-1468
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/procurements/history-import-wizard.tsx:1468：「重试归档 放弃导入」「button」「neu-btn-soft !h-[38px] is-danger」「animate-spin」' + 
+web	M35.3	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/procurements/history-import-wizard.tsx:1468
+    红的原因：
+web	M30.4	杀死	①+②	红	登记表去掉这一行：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/procurements/history-import-wizard.tsx:1480：<button type="button" onClick={() => void run
+web	M31.4	杀死	登记	红	登记表的处数加一：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/procurements/history-import-wizard.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<button type="button" onClick={() => void runPrepare()} className="neu-btn-s
+web	M32.4	杀死	登记	红	登记表的处数减一：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/procurements/history-import-wizard.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<button type="button" onClick={() => void runPrepare()} className="neu-btn-s
+web	M33.4	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/procurements/history-import-wizard.tsx:1480：<button type="button" onClick={() => void run
+web	M34.4	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+    红的原因：
+web	M06.4	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/procurements/history-import-wizard.tsx:1480
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/procurements/history-import-wizard.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<button type="button" onClick={() => void runPrepare()} className="neu-btn-s
+web	M07.4	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/procurements/history-import-wizard.tsx:1480
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/procurements/history-import-wizard.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<button type="button" onClick={() => void runPrepare()} className="neu-btn-s
+web	M35.4	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/procurements/history-import-wizard.tsx:1480
+    红的原因：
+web	M30.5	杀死	①+②	红	登记表去掉这一行：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + `components/projects/bid-confirm/abort-dialog.tsx:130：<button type="button" onClick={() => setStep('i
+web	M31.5	杀死	登记	红	登记表的处数加一：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `components/projects/bid-confirm/abort-dialog.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<button type="button" onClick={() => setStep('idle')} className="neu-btn-soft
+web	M32.5	杀死	登记	红	登记表的处数减一：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `components/projects/bid-confirm/abort-dialog.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<button type="button" onClick={() => setStep('idle')} className="neu-btn-soft
+web	M33.5	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + `components/projects/bid-confirm/abort-dialog.tsx:130：<button type="button" onClick={() => setStep('i
+web	M34.5	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+    红的原因：
+web	M06.5	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/projects/bid-confirm/abort-dialog.tsx:130
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `components/projects/bid-confirm/abort-dialog.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<button type="button" onClick={() => setStep('idle')} className="neu-btn-soft
+web	M07.5	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/projects/bid-confirm/abort-dialog.tsx:130
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `components/projects/bid-confirm/abort-dialog.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<button type="button" onClick={() => setStep('idle')} className="neu-btn-soft
+web	M35.5	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/projects/bid-confirm/abort-dialog.tsx:130
+    红的原因：
+web	M30.6	杀死	②	红	登记表去掉这一行：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/projects/bid-confirm-panel.tsx:1460：「重试通知」' + ] - []
+web	M31.6	杀死	登记	红	登记表的处数加一：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/projects/bid-confirm-panel.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<BellRing size={14} /> 重试通知' + ] - []
+web	M32.6	杀死	登记	红	登记表的处数减一：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/projects/bid-confirm-panel.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<BellRing size={14} /> 重试通知' + ] - []
+web	M33.6	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/projects/bid-confirm-panel.tsx:1460：「重试通知」' + ] - []
+web	M34.6	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+    红的原因：
+web	M06.6	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/projects/bid-confirm-panel.tsx:1461
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/projects/bid-confirm-panel.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<BellRing size={14} /> 重试通知' + ] - []
+web	M07.6	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/projects/bid-confirm-panel.tsx:1461
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/projects/bid-confirm-panel.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<BellRing size={14} /> 重试通知' + ] - []
+web	M08.6	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/projects/bid-confirm-panel.tsx:1460-1462
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/projects/bid-confirm-panel.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：<BellRing size={14} /> 重试通知' + ] - []
+web	M35.6	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/projects/bid-confirm-panel.tsx:1461
+    红的原因：
+web	M30.7	杀死	①+②	红	登记表去掉这一行：src/components/projects/score-standard-card.tsx | 重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/projects/score-standard-card.tsx:104：重试' + ] - []
+web	M31.7	杀死	登记	红	登记表的处数加一：src/components/projects/score-standard-card.tsx | 重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/projects/score-standard-card.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：重试' + ] - []
+web	M32.7	杀死	登记	红	登记表的处数减一：src/components/projects/score-standard-card.tsx | 重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/projects/score-standard-card.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：重试' + ] - []
+web	M33.7	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/projects/score-standard-card.tsx | 重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/projects/score-standard-card.tsx:104：重试' + ] - []
+web	M34.7	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/projects/score-standard-card.tsx | 重试
+    红的原因：
+web	M06.7	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/projects/score-standard-card.tsx:104
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/projects/score-standard-card.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：重试' + ] - []
+web	M07.7	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/projects/score-standard-card.tsx:104
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/projects/score-standard-card.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：重试' + ] - []
+web	M35.7	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/projects/score-standard-card.tsx:104
+    红的原因：
+web	M30.8	杀死	①+②	红	登记表去掉这一行：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/supplier/portrait-tab.tsx:41：<button onClick={() => fetchPortrait(true)} className="neu-b
+web	M31.8	杀死	登记	红	登记表的处数加一：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/supplier/portrait-tab.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<button onClick={() => fetchPortrait(true)} className="neu-btn-xs">重试</button>' + ] - []
+web	M32.8	杀死	登记	红	登记表的处数减一：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/supplier/portrait-tab.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<button onClick={() => fetchPortrait(true)} className="neu-btn-xs">重试</button>' + ] - []
+web	M33.8	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/supplier/portrait-tab.tsx:41：<button onClick={() => fetchPortrait(true)} className="neu-b
+web	M34.8	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+    红的原因：
+web	M06.8	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/supplier/portrait-tab.tsx:41
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/supplier/portrait-tab.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<button onClick={() => fetchPortrait(true)} className="neu-btn-xs">重试</button>' + ] - []
+web	M07.8	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/supplier/portrait-tab.tsx:41
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/supplier/portrait-tab.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<button onClick={() => fetchPortrait(true)} className="neu-btn-xs">重试</button>' + ] - []
+web	M35.8	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/supplier/portrait-tab.tsx:41
+    红的原因：
+web	M30.9	杀死	①+②	红	登记表去掉这一行：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/supplier/qualification-analysis-panel.tsx:177：<RefreshCw size={12} /> 重试' + ] - []
+web	M31.9	杀死	登记	红	登记表的处数加一：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/supplier/qualification-analysis-panel.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<RefreshCw size={12} /> 重试' + ] - []
+web	M32.9	杀死	登记	红	登记表的处数减一：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/supplier/qualification-analysis-panel.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<RefreshCw size={12} /> 重试' + ] - []
+web	M33.9	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/supplier/qualification-analysis-panel.tsx:177：<RefreshCw size={12} /> 重试' + ] - []
+web	M34.9	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+    红的原因：
+web	M06.9	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/supplier/qualification-analysis-panel.tsx:177
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/supplier/qualification-analysis-panel.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<RefreshCw size={12} /> 重试' + ] - []
+web	M07.9	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/supplier/qualification-analysis-panel.tsx:177
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/supplier/qualification-analysis-panel.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<RefreshCw size={12} /> 重试' + ] - []
+web	M35.9	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/supplier/qualification-analysis-panel.tsx:177
+    红的原因：
+web	M30.10	杀死	①+②	红	登记表去掉这一行：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/upload/upload-progress-list.tsx:66：<RotateCcw size={10} /> 重试', + 'components/upload/uplo
+web	M31.10	杀死	登记	红	登记表的处数加一：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/upload/upload-progress-list.tsx：登记的这一行现在有 2 处，登记的是 3 处——把登记同步改掉：<RotateCcw size={10} /> 重试' + ] - []
+web	M32.10	杀死	登记	红	登记表的处数减一：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/upload/upload-progress-list.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<RotateCcw size={10} /> 重试' + ] - []
+web	M33.10	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'components/upload/upload-progress-list.tsx:66：<RotateCcw size={10} /> 重试', + 'components/upload/uplo
+web	M34.10	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+    红的原因：
+web	M06.10	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/upload/upload-progress-list.tsx:66
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'components/upload/upload-progress-list.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<RotateCcw size={10} /> 重试' + ] - []
+web	M35.10	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/upload/upload-progress-list.tsx:66
+    红的原因：
+web	M30.11	杀死	②	红	登记表去掉这一行：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/admin/health/overview-tab.tsx:221：「重试失败」' + ] - []
+web	M31.11	杀死	登记	红	登记表的处数加一：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `components/admin/health/overview-tab.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：<button onClick={() => setConfirmAct({ kind: 'retry', queue: key, failed: q.failed })
+web	M32.11	杀死	登记	红	登记表的处数减一：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `components/admin/health/overview-tab.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：<button onClick={() => setConfirmAct({ kind: 'retry', queue: key, failed: q.failed })
+web	M33.11	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/admin/health/overview-tab.tsx:221：「重试失败」' + ] - []
+web	M34.11	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+    红的原因：
+web	M06.11	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/admin/health/overview-tab.tsx:221
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `components/admin/health/overview-tab.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：<button onClick={() => setConfirmAct({ kind: 'retry', queue: key, failed: q.failed })
+web	M07.11	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/admin/health/overview-tab.tsx:221
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + `components/admin/health/overview-tab.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：<button onClick={() => setConfirmAct({ kind: 'retry', queue: key, failed: q.failed })
+web	M08.11	杀死	②+登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/admin/health/overview-tab.tsx:152-221
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/admin/health/overview-tab.tsx:221：「重试失败 setConfirmAct( )} className= disabled= >移除失败记录」「clear」「neu-btn-xs is-danger
+web	M35.11	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/admin/health/overview-tab.tsx:221
+    红的原因：
+web	M30.12	杀死	②	红	登记表去掉这一行：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/admin/health/overview-tab.tsx:290：「retry」「确认重试」「确认移除」' + ] - []
+web	M31.12	杀死	登记	红	登记表的处数加一：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/admin/health/overview-tab.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：{confirmAct?.kind === 'retry' ? '确认重试' : '确认移除'}" + ] - []
+web	M32.12	杀死	登记	红	登记表的处数减一：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/admin/health/overview-tab.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：{confirmAct?.kind === 'retry' ? '确认重试' : '确认移除'}" + ] - []
+web	M33.12	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」——连着别的字写（「重试一下」「点击重试」）、写进花括号里也不行。重试的是一个动作的按钮，把它占的那几行里的一行登记到下面 + actual - expected + [ + 'components/admin/health/overview-tab.tsx:290：「retry」「确认重试」「确认移除」' + ] - []
+web	M34.12	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+    红的原因：
+web	M06.12	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/admin/health/overview-tab.tsx:292
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/admin/health/overview-tab.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：{confirmAct?.kind === 'retry' ? '确认重试' : '确认移除'}" + ] - []
+web	M07.12	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/admin/health/overview-tab.tsx:292
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/admin/health/overview-tab.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：{confirmAct?.kind === 'retry' ? '确认重试' : '确认移除'}" + ] - []
+web	M08.12	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/admin/health/overview-tab.tsx:290-293
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/admin/health/overview-tab.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：{confirmAct?.kind === 'retry' ? '确认重试' : '确认移除'}" + ] - []
+web	M35.12	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/admin/health/overview-tab.tsx:292
+    红的原因：
+web	M30.13	杀死	③	红	登记表去掉这一行：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'components/tender-review/files-panel-compact.tsx:271' + ] - []
+web	M31.13	杀死	登记	红	登记表的处数加一：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/tender-review/files-panel-compact.tsx：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：title={file.error ? `失败原因：${file.error}（点击重试）` : '重新解析'}" + ] - []
+web	M32.13	杀死	登记	红	登记表的处数减一：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/tender-review/files-panel-compact.tsx：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：title={file.error ? `失败原因：${file.error}（点击重试）` : '重新解析'}" + ] - []
+web	M33.13	杀死	③+登记	红	登记表的文件改成一个不在的：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+    红的原因：AssertionError [ERR_ASSERTION]: 按钮的名字（aria-label）、按钮上的悬浮提示（title）里也不写「重试」 + actual - expected + [ + 'components/tender-review/files-panel-compact.tsx:271' + ] - []
+web	M34.13	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+    红的原因：
+web	M06.13	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/tender-review/files-panel-compact.tsx:274
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/tender-review/files-panel-compact.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title={file.error ? `失败原因：${file.error}（点击重试）` : '重新解析'}" + ] - []
+web	M07.13	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/tender-review/files-panel-compact.tsx:274
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/tender-review/files-panel-compact.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：title={file.error ? `失败原因：${file.error}（点击重试）` : '重新解析'}" + ] - []
+web	M08.13	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/tender-review/files-panel-compact.tsx:271-277
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "components/tender-review/files-panel-compact.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title={file.error ? `失败原因：${file.error}（点击重试）` : '重新解析'}" + ] - []
+web	M35.13	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/tender-review/files-panel-compact.tsx:274
+    红的原因：
+web	M30.14	杀死	①	红	登记表去掉这一行：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'proxy.ts:135：console.warn(`[proxy] upstream 响应体中断，重试 GET ${targetUrl}`);' + ] - []
+web	M31.14	杀死	登记	红	登记表的处数加一：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'proxy.ts：登记的这一行现在有 1 处，登记的是 2 处——把登记同步改掉：console.warn(`[proxy] upstream 响应体中断，重试 GET ${targetUrl}`);' + ] - []
+web	M32.14	杀死	登记	红	登记表的处数减一：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'proxy.ts：登记的这一行现在有 1 处，登记的是 0 处——把登记同步改掉：console.warn(`[proxy] upstream 响应体中断，重试 GET ${targetUrl}`);' + ] - []
+web	M33.14	杀死	①+登记	红	登记表的文件改成一个不在的：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+    红的原因：AssertionError [ERR_ASSERTION]: 重新读数据的按钮叫「刷新」，「重试」不再单独成一个词出现。报出来的那一处：读数据的按钮改名；重试的是一个动作、或者不是按钮的文字，就把那一行（去掉首尾空白）登记到下面。要是在行尾注释里，把注释挪成整行 + actual - expected + [ + 'proxy.ts:135：console.warn(`[proxy] upstream 响应体中断，重试 GET ${targetUrl}`);' + ] - []
+web	M34.14	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+    红的原因：
+web	M06.14	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/proxy.ts:135
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'proxy.ts：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：console.warn(`[proxy] upstream 响应体中断，重试 GET ${targetUrl}`);' + ] - []
+web	M07.14	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/proxy.ts:135
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'proxy.ts：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：console.warn(`[proxy] upstream 响应体中断，重试 GET ${targetUrl}`);' + ] - []
+web	M35.14	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/proxy.ts:135
+    红的原因：
+web	M11.0	杀死	下限	红	下限加一：app/(main)/admin/compliance-rules/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/admin/compliance-rules/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) a
+web	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/admin/compliance-rules/page.tsx
+    红的原因：
+web	M11.1	杀死	下限	红	下限加一：app/(main)/admin/health/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/admin/health/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at Test.run
+web	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/admin/health/page.tsx
+    红的原因：
+web	M11.2	杀死	下限	红	下限加一：app/(main)/expert/[id]/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/expert/[id]/page.tsx：文字是「刷新」的按钮有 3 个，应不少于 4 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at Test.runI
+web	M12.2	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/expert/[id]/page.tsx
+    红的原因：
+web	M11.3	杀死	下限	红	下限加一：app/(main)/expert/ranking/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/expert/ranking/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at Test.r
+web	M12.3	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/expert/ranking/page.tsx
+    红的原因：
+web	M11.4	杀死	下限	红	下限加一：app/(main)/expert/repository/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/expert/repository/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at Tes
+web	M12.4	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/expert/repository/page.tsx
+    红的原因：
+web	M11.5	杀死	下限	红	下限加一：app/(main)/expert/statistics/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/expert/statistics/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at Tes
+web	M12.5	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/expert/statistics/page.tsx
+    红的原因：
+web	M11.6	杀死	下限	红	下限加一：app/(main)/procurements/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/procurements/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at Test.run
+web	M12.6	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/procurements/page.tsx
+    红的原因：
+web	M11.7	杀死	下限	红	下限加一：app/(main)/supplier/dashboard/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/supplier/dashboard/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at Te
+web	M12.7	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/supplier/dashboard/page.tsx
+    红的原因：
+web	M11.8	杀死	下限	红	下限加一：app/(main)/supplier/repository/page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: app/(main)/supplier/repository/page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at T
+web	M12.8	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/supplier/repository/page.tsx
+    红的原因：
+web	M11.9	杀死	下限	红	下限加一：components/admin/health/operation-log-tab.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/admin/health/operation-log-tab.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12
+web	M12.9	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/admin/health/operation-log-tab.tsx
+    红的原因：
+web	M11.10	杀死	下限	红	下限加一：components/contracts/contract-stage-modal.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/contracts/contract-stage-modal.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12
+web	M12.10	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/contracts/contract-stage-modal.tsx
+    红的原因：
+web	M11.11	杀死	下限	红	下限加一：components/expert/expert-evaluation-dialog.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/expert/expert-evaluation-dialog.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:1
+web	M12.11	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/expert/expert-evaluation-dialog.tsx
+    红的原因：
+web	M11.12	杀死	下限	红	下限加一：components/home/dashboard-home.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/home/dashboard-home.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at Test.r
+web	M12.12	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/home/dashboard-home.tsx
+    红的原因：
+web	M11.13	杀死	下限	红	下限加一：components/profile/personal-center-page.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/profile/personal-center-page.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) 
+web	M12.13	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/profile/personal-center-page.tsx
+    红的原因：
+web	M11.14	杀死	下限	红	下限加一：components/progress/progress-content.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/progress/progress-content.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at 
+web	M12.14	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/progress/progress-content.tsx
+    红的原因：
+web	M11.15	杀死	下限	红	下限加一：components/projects/bid-confirm-panel.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/projects/bid-confirm-panel.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at
+web	M12.15	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/projects/bid-confirm-panel.tsx
+    红的原因：
+web	M11.16	杀死	下限	红	下限加一：components/projects/bid-confirm/handover-preview.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/projects/bid-confirm/handover-preview.tsx：文字是「刷新」的按钮有 2 个，应不少于 3 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts
+web	M12.16	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/projects/bid-confirm/handover-preview.tsx
+    红的原因：
+web	M11.17	杀死	下限	红	下限加一：components/supplier/participation-tab.tsx
+    红的原因：AssertionError [ERR_ASSERTION]: components/supplier/participation-tab.tsx：文字是「刷新」的按钮有 1 个，应不少于 2 个 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:390:12) at
+web	M12.17	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/supplier/participation-tab.tsx
+    红的原因：
+web	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路+①	红	去注释：不去整行的双斜杠注释
+    红的原因：AssertionError [ERR_ASSERTION]: 整行的双斜杠注释去掉了 + actual - expected + '// 转发 /api/* 到后端' - '' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:56:10) at Test.runI
+web	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+    红的原因：AssertionError [ERR_ASSERTION]: 字符串里的斜杠星号还在，它后面的代码也还在 + actual - expected + '<input accept="image' - '<input accept="image/*" hidden />' ^ at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/r
+web	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+    红的原因：AssertionError [ERR_ASSERTION]: JSX 注释连花括号一起去掉 + actual - expected + '{}<button>刷新</button>' - '<button>刷新</button>' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.
+web	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '<a>1</a>', '', - '', '<a>2</a>',
+web	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+    红的原因：AssertionError [ERR_ASSERTION]: 行数不变（报出来的行号才对得上） 11 !== 12 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:56:10) at Test.runInAsyncScope (node:async_hooks:2
+web	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己+①	红	去注释：整行的双斜杠注释必须顶格写才算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + '\t// 用制表符缩进的整行注释', - '', 'const g = "**/*.tsx";', 'const h = "v2/*.json";',
+web	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ '', - '', 'const a = 1;', '',
+web	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '__tests__/helper.ts': 'const x = 1;', 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+web	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'node_modules/pkg/index.js': 'const x = 1;', 'page.tsx': '\nconst a = 1;'
+web	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'x.d.ts': 'const x = 1;'
+web	H02d	杀死	取文件+重新加载+总	红	取源码文件：用例文件（.test.ts）也算源码
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;', + 'y.test.ts': 'const x = 1;',
+web	H02e	杀死	取文件+登记	红	取源码文件：.ts、.js 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+web	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+web	H03a	杀死	取文件+下限+登记	红	取源码文件：子目录不进去
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { - 'lib/deep/nested/x.mjs': 'const x = 1;', - 'lib/util.ts': 'const x = 1;', 'page.tsx': '\nconst a = 1;' }
+web	H03b	杀死	取文件+下限+①+②+③+登记	红	取源码文件：路径不取相对的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { + '/tmp/refresh-button-wording-6qSpjH/lib/deep/nested/x.mjs': 'const x = 1;', + '/tmp/refresh-button-wording-6qSpjH/lib/util.ts': 'const x = 1;', + '/tmp/refresh-b
+web	H03c	杀死	取文件+下限+①	红	取源码文件：内容不去注释
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected { 'lib/deep/nested/x.mjs': 'const x = 1;', 'lib/util.ts': 'const x = 1;', + 'page.tsx': '// 整行注释\nconst a = 1;' - 'page.tsx': '\nconst a = 1;'
+web	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+    红的原因：AssertionError [ERR_ASSERTION]: 自闭合的只有属性，不拿它去和后面的闭合标签配成一对 + actual - expected [ { + attrs: 'onClick={retry} /', + endLine: 3, - attrs: 'onClick={retry}',
+web	H04b	杀死	取按钮+三路+登记核对+②+③+登记	红	取按钮：闭合行记成开始行
+    红的原因：AssertionError [ERR_ASSERTION]: 跨行写的：行号是开始标签那一行，闭合行是闭合标签那一行 + actual - expected [ { attrs: 'onClick={retry}', + endLine: 2, - endLine: 6,
+web	H04c	杀死	取按钮+三路+登记	红	取按钮：不记字面
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+web	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的箭头函数带 >，不是标签的结尾 + actual - expected [ { + attrs: 'onClick={() =', - attrs: 'onClick={() => load()}', endLine: 1,
+web	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+    红的原因：AssertionError [ERR_ASSERTION]: 属性的引号里有 >，也不是标签的结尾 + actual - expected [ { + attrs: 'title="a', - attrs: 'title="a>b" onClick={retry}', endLine: 1,
+web	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception: 属性里的正则带 }：要报错 at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:255:10) at Test.runInAsyncScope (no
+web	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里有图标：只留文字 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+web	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字是花括号里的写法：不当文字，里面的字面另记 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+web	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected [ { attrs: 'onClick={retry}', endLine: 1, line: 1,
+web	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+    红的原因：AssertionError [ERR_ASSERTION]: 字面用双引号、反引号写的也一样 + actual - expected ... Skipped lines [ { attrs: 'onClick={retry}', endLine: 1,
+web	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字的字面里写着 <button，不当成又一个按钮 + actual - expected ... Skipped lines [ { attrs: 'onClick={a}', endLine: 1,
+web	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+    红的原因：AssertionError [ERR_ASSERTION]: 找不到闭合标签的那一个跳过，接着往下找 + actual - expected [ { + attrs: 'onClick={retry}', + endLine: 1, + line: 1,
+web	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+    红的原因：AssertionError [ERR_ASSERTION]: 名字相近的标签不算（<buttons>、<buttonX>，自闭合的和成对的） + actual - expected + [ + { + attrs: 's onClick={retry}', + endLine: 1, + line: 1,
+web	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+    红的原因：AssertionError [ERR_ASSERTION]: Missing expected exception. at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136n-portals/water-erp/apps/web/src/lib/refresh-button-wording.test.ts:275:10) at Test.runInAsyncScope (node:async_hooks
+web	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+    红的原因：AssertionError [ERR_ASSERTION]: The input did not match the regular expression /x\/page\.tsx：[\s\S]*第 2 行/. Input: 'Error: 读不懂第 2 行开始的 <button> 的属性段：花括号对不上（属性里的正则字面量带了 }？），或者到文件结尾都没找到标签的结尾' at TestContext.<anonymous> (file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.
+web	H06a	杀死	单独成词+三路+①	红	单独成词：后面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '重试中', + '重试摄像头' + ] - []
+web	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + '请重试', + '点击重试' + ] - []
+web	H06c	杀死	三路+登记核对+①+登记	红	行号从 0 数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx:0：', + "a.tsx:2：export const hint = '请稍后重试';", - "a.tsx:1：export const label = '重试';", "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';",
+web	H07a	杀死	三路+登记	红	②：按钮里的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', 'a.tsx:9：「重试摄像头」',
+web	H07b	杀死	三路+登记核对+登记	红	②：按钮里的文字节点不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+web	H07c	杀死	三路+登记核对+登记	红	②：按钮里连着别的字写的不算
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:4：「重试」', - 'a.tsx:5：「点击重试」', - 'a.tsx:6：「重试一下」「刷新」', - 'a.tsx:9：「重试摄像头」',
+web	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+web	H08b	杀死	四种写法+三路+登记核对+登记	红	按钮的名字：title 不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ - 'title="请重试"', - "title='请重试'", - 'title=`请重试${n}次`', - "title={x ? '请重试' : '刷新'}",
+web	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', "title='请重试'", - 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+web	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'a.tsx:7', 'a.tsx:9', 'a.tsx:21', - 'a.tsx:17'
+web	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'aria-label="重试"', "aria-label='重试'", - 'aria-label={`重试${n}次`}', - 'aria-label={x ? "请重试" : "刷新"}'
+web	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ 'title="请重试"', - "title='请重试'", 'title=`请重试${n}次`', "title={x ? '请重试' : '刷新'}",
+web	H09a	杀死	三路+①+②+③	红	登记：查的时候只认那一行的字、不认文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+web	H09b	杀死	三路+①+②+③	红	登记：建表时只存那一行的字、不存文件
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+web	H10	杀死	三路+②+③	红	登记的按钮：只看开始标签那一行，不看占的那几行
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+web	H16	杀死	三路+①	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + 'a.tsx:24：重试' ]
+web	H16b	杀死	三路+②+③	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」', + 'a.tsx:23：「重试」' ]
+web	H11	杀死	三路+①	红	①：登记过的不免
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ "a.tsx:1：export const label = '重试';", + "a.tsx:3：export const hint2 = '请点击「确认签到」重试，或「重拍」';", + 'a.tsx:4：export const A = () => <button onClick={load}>重试</button>;'
+web	H12	杀死	三路+②	红	②：登记过的按钮不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮登记了文字那一行，整个按钮算登记了 + actual - expected [ + 'a.tsx:4：「重试」', + 'a.tsx:5：「点击重试」', 'a.tsx:6：「重试一下」「刷新」', + 'a.tsx:9：「重试摄像头」',
+web	H13	杀死	三路+③	红	③：登记过的按钮的名字、悬浮提示不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:7', + 'a.tsx:9', + 'a.tsx:21' + ]
+web	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+    红的原因：AssertionError [ERR_ASSERTION]: 多行按钮的悬浮提示跟着文字那一行的登记一并算登记了；别的元素上 aria-label 那一行登记了也不报 + actual - expected + [ + 'a.tsx:17' + ] - []
+web	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'zz.tsx：登记在册的文件不在了，把登记去掉' - ]
+web	H18b	杀死	登记核对	红	登记的核对：不核对处数
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = "请点击「确认签到」重试";' - 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：export const hint = "请点击「确认签到」重试";' ]
+web	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const glue = "点击重试";' - ]
+web	H18d	杀死	登记核对+登记	红	登记的核对：「还用得上」不看单独成词的
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + "a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const hint = '请点击「确认签到」重试';" + ] - []
+web	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：export const N = () => <span aria-label="请重试" />;' + ] - []
+web	H18f	杀死	登记核对+登记	红	登记的核对：「还用得上」不看按钮的悬浮提示
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + ] - []
+web	H18g	杀死	登记核对+登记	红	登记的核对：「还用得上」只看按钮开始标签那一行
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试"', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：重试所选', + 'a.tsx：登记的这一行用不上了（里面已经没有要查的「重试」），把登记去掉：title="请重试一次"' + 
+web	H18h	杀死	登记核对+登记	红	登记的核对：对那一行时不先去掉首尾空白
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [ + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试"', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：重试所选', + 'a.tsx：登记的这一行现在有 0 处，登记的是 1 处——把登记同步改掉：title="请重试一次"' + 
+web	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+    红的原因：AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: + actual - expected + [] - [ - "a.tsx：登记的这一行现在有 2 处，登记的是 1 处——把登记同步改掉：export const hint = '请点击「确认签到」重试';" - ]
+web	H19a	杀死	算不算刷新	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 前面带一句说明 + actual - expected [ + false - true ]
+web	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 就是「刷新」 + actual - expected [ + false - true ]
+web	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：没有一个字面就是「刷新」 + actual - expected [ + true - false ]
+web	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：有一个字面是别的字 + actual - expected [ + true - false ]
+web	H19e	杀死	算不算刷新	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+web	H19f	杀死	算不算刷新+下限	红	算不算刷新：文字里的空白不去掉
+    红的原因：AssertionError [ERR_ASSERTION]: 文字单独一行、前后有空白 + actual - expected [ + false - true ]
+web	H19g	杀死	算不算刷新	红	算不算刷新：花括号里写的字面不算
+    红的原因：AssertionError [ERR_ASSERTION]: 写在花括号里：字面都以「刷新」开头 + actual - expected [ + false - true ]
+web	H20a	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+web	H20b	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（花括号里写的） + actual - expected + [] - [ - '刷新中…', - '刷新' - ]
+web	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+    红的原因：AssertionError [ERR_ASSERTION]: 属性里的引号里有 >，不是标签的结尾 + actual - expected + [ + ' data-x=' + ] - []
+web	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+    红的原因：AssertionError [ERR_ASSERTION]: 文字里的一个引号没闭合，不算字面 + actual - expected [ + '列表\n{busy ? ', + ' : ' - '刷新', - '—'
+web	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+    红的原因：AssertionError [ERR_ASSERTION]: 反引号字面 + actual - expected + [] - [ - '刷新${n}次' - ]
+web	H20f	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面带着引号记
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ + "'刷新中…'", + "'刷新'" - '刷新中…', - '刷新'
+web	H20g	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的字面 + actual - expected [ '刷新中…', + '刷新中…' - '刷新' ]
+web	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+    红的原因：AssertionError [ERR_ASSERTION]: 花括号里的比较号后面不是标签，不当成标签 + actual - expected + [] - [ - '少', - '多' - ]
+web	H20i	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+    红的原因：AssertionError [ERR_ASSERTION]: 图标属性里的字面不算（双引号写的） + actual - expected + [ + 'spin' + ] - []
+web	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+    红的原因：
+web	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）
+    红的原因：

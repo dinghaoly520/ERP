@@ -12,17 +12,27 @@
  *     EVALUATION_IN_PROGRESS 一关就再也跑不了），本卡片又是全系统唯一 rerun 入口——故完成态仍
  *     保留蓝字次级「重新分析」（N8 分支同款非告警形态，复用二次确认弹窗）；「重试所选」完成态
  *     无可试对象（retryable 只认 FAILED/卡住）不出现。
+ *   - 报告没生成（2026-12-02）：收尾时报告出错，分析进程把原因落在任务行、任务置「部分完成」——
+ *     算异常（琥珀色原因，并写明已完成的那些分析结果照常可用）。此前分析进程只打一条告警，
+ *     卡片照常显示「N/N 家 分析完成」。入口分两种（2026-12-03）：
+ *       ① 只有报告没生成（没有失败或卡住的家，也没有别的异常）→ 红字「重新生成报告」
+ *          （POST regenerate-ai-report：只用已入库的分析结果重拼报告，不调模型、不动分析结果，
+ *          无需二次确认，专家开始打分后也能用）；蓝字「重新分析」保留，作全量重做的入口；
+ *       ② 同时有失败或卡住的家、或别的异常 → 照旧红字「重新分析」与「重试所选」
+ *          （那两条路收尾时会顺带重写报告）。
+ *     出哪几个按钮只有 lib/ai-card-actions.ts 一处规则，本组件只管渲染。
  * 分工 v3 下评标管理 tab 为 :3007 现场全操作端（启动评标·专家进度·评分矩阵·排名·3 步生成评标结果向导·专家异议裁决·澄清答疑），本卡片是其中 AI 通道：
  * 写操作（重试/重新分析）非阶段流转；阶段流转按 v3——启动评标在本 tab（:3007），完整归档在 :3005（spec: 2026-08-13-expert-paper-signing-design §2）。
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, AlertTriangle, RefreshCw, Loader, X, ShieldAlert } from 'lucide-react';
+import { Bot, AlertTriangle, RefreshCw, Loader, X, ShieldAlert, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  getAiAnalysisProgress, retryAiBidders, rerunAiAnalysis,
+  getAiAnalysisProgress, retryAiBidders, rerunAiAnalysis, regenerateAiReport,
   type AiAnalysisProgress,
 } from '@/lib/api/bid';
+import { aiCardActions, IN_PROGRESS_TASK_STATUSES, STUCK_MS } from '@/lib/ai-card-actions';
 import { Ring } from './shared';
 import { failureReasonSuffix } from '@/lib/ai-failure-reason';
 import { userFacingMessage } from '@water-erp/client';
@@ -30,15 +40,11 @@ import { userFacingMessage } from '@water-erp/client';
 const POLL_MS = 3000;
 /** F13：异常终态降频间隔（用户点重试/重新分析后状态复位，下一 tick 拉到进行中态即回 POLL_MS） */
 const POLL_SLOW_MS = 15000;
-/** 卡住阈值与后端 AI_STUCK_THRESHOLD_MS（apps/api/src/bid/bid.service.ts）同口径——改动须双向同步 */
-const STUCK_MS = 30 * 60 * 1000;
 /** F19 配套：EVALUATING 下 task ANALYZING 且 0 家 bidder 停摆——公告发布即建 task 的合法等待态
  *  只存在于评标启动前；进入评标后仍 0 家（超卡住阈值无进展）即停摆，须给出文案与重跑入口 */
 const isZeroBidderStalled = (p: AiAnalysisProgress, stage: string): boolean =>
   stage === 'EVALUATING' && p.taskStatus === 'ANALYZING' && p.total === 0
   && !!p.updatedAt && Date.now() - new Date(p.updatedAt).getTime() > STUCK_MS;
-/** 进行中（非终态）任务状态集合——轮询控制与 :147 inProgress 计算共用，防两处口径漂移 */
-const IN_PROGRESS_TASK_STATUSES: readonly string[] = ['PENDING', 'TENDER_PROCESSING', 'ANALYZING'];
 
 /* 任务状态中文文案 */
 const TASK_STATUS_LABEL: Record<string, string> = {
@@ -53,7 +59,7 @@ const TASK_STATUS_LABEL: Record<string, string> = {
 
 export default function AiAnalysisCard({ projectId, stage }: { projectId: string; stage: string }) {
   const [progress, setProgress] = useState<AiAnalysisProgress | null>(null);
-  const [busy, setBusy] = useState<'retry' | 'rerun' | null>(null);
+  const [busy, setBusy] = useState<'retry' | 'rerun' | 'regenerate' | null>(null);
   const [rerunConfirm, setRerunConfirm] = useState(false);
   // 轮询重启纪元：F13 ①无任务/②终态无异常都会 stop() 定时器——此后点重试/重新分析只会经
   // await load() 拉到一次快照，卡片永久冻结在首帧（N8 补建路径今天就踩此坑）。动作成功后
@@ -61,13 +67,22 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
   // bump 只是把「下一 tick 回 3s」提前到即时。
   const [pollEpoch, setPollEpoch] = useState(0);
   const stoppedRef = useRef(false);
-  // 单家重试选择：deselected 记被取消家（默认全选）；retryable 与后端谓词镜像（M1 后：
-  // FAILED 或非 COMPLETED 卡住超阈值——PENDING 停摆行也纳入，双向同步注释见 bid.service.ts
-  // retryable 谓词）；签名变化时按交集保留仍存在的取消选择（M3：不清空，仅剔除失效 id）
+  // 单家重试选择：deselected 记被取消家（默认全选）；retryable 由 aiCardActions 给出（与后端谓词镜像：
+  // FAILED 或非 COMPLETED 卡住超阈值——PENDING 停摆行也纳入，双向同步注释见 bid.service.ts retryable 谓词）；
+  // 签名变化时按交集保留仍存在的取消选择（M3：不清空，仅剔除失效 id）
   const [deselected, setDeselected] = useState<Set<string>>(new Set());
-  const retryable = (progress?.bidders ?? []).filter(
-    (b) => b.status === 'FAILED'
-      || (b.status !== 'COMPLETED' && Date.now() - new Date(b.updatedAt).getTime() > STUCK_MS),
+  // 出哪些按钮只有 lib/ai-card-actions.ts 一处规则。排在「无任务」分支的提前返回之前算，
+  // 是因为上面的选择保留 effect 与下面的「重试所选」要用可重试名单
+  const zeroStalled = progress ? isZeroBidderStalled(progress, stage) : false;
+  const { retryable, showRetry, showRerun, showQuietRerun, showRegenerateReport } = aiCardActions(
+    {
+      stage,
+      taskStatus: progress?.taskStatus,
+      bidders: progress?.bidders ?? [],
+      anomaly: progress?.anomaly ?? {},
+      zeroStalled,
+    },
+    Date.now(), // 卡住与否按浏览器时钟判（原有做法）；页面停在异常态时每次重渲染都会重算
   );
   const retryableSig = retryable.map((b) => b.id).join();
   useEffect(() => {
@@ -169,6 +184,22 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
     }
   };
 
+  // 重新生成报告：只用已入库的分析结果重拼报告，不动分析结果，所以不出二次确认。
+  // 同步等报告写完（不调模型，秒级）；:3007 的转发空闲上限 300 秒，够用
+  const doRegenerateReport = async () => {
+    setBusy('regenerate');
+    try {
+      await regenerateAiReport(projectId);
+      toast.success('分析报告已重新生成');
+      await load();
+      setPollEpoch((e) => e + 1); // 报告没生成属异常态（慢轮询还活着）——重挂 effect：下一 tick 即时，拿到「无异常」即停
+    } catch (e) {
+      toast.error(userFacingMessage(e, '重新生成失败'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   /* ── 未启动（无 task）── */
   if (progress && !progress.exists) {
     // N8：存量项目（先于 AI 分析特性创建）无任务——不再永久「等待分析任务创建」，
@@ -182,7 +213,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
         </span>
         {stage === 'EVALUATING' && (
           <button onClick={doRerun} disabled={busy !== null}
-            className="neu-btn-xs inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-[oklch(0.56_0.153_251)] disabled:opacity-50">
+            className="neu-btn-xs is-info inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
             {busy === 'rerun' ? <Loader size={11} className="animate-spin" /> : <RefreshCw size={11} />}
             重新分析
           </button>
@@ -195,16 +226,16 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
 
   const { total, completed, failed, anomaly, taskStatus } = progress;
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
-  // 0 家停摆（EVALUATING·ANALYZING·0 家·超阈值）当非进行中——不转圈、并入重跑入口
-  const zeroStalled = isZeroBidderStalled(progress, stage);
+  // 0 家停摆（EVALUATING·ANALYZING·0 家·超阈值）当非进行中——不转圈
   const inProgress = !zeroStalled && IN_PROGRESS_TASK_STATUSES.includes(taskStatus ?? '');
-  // 补救按钮仅在 EVALUATING 阶段可用（ARCHIVED/ABORTED 回看为只读快照）
-  const actionsEnabled = stage === 'EVALUATING';
-  const showRetry = actionsEnabled && retryable.length > 0;
-  const showRerun = actionsEnabled && (anomaly.taskFailed || anomaly.allPending || anomaly.workerIdle || zeroStalled || anomaly.failedNames.length > 0 || anomaly.stuckNames.length > 0);
-  // 完成态静默重跑入口（2026-11-18，口径见文件头注释）：只认干净完成态——COMPLETED_WITH_ERRORS
-  // 有失败家走上方异常分支红字按钮；CANCELLED 后端无写入点不可达，不处理。
-  const showQuietRerun = actionsEnabled && taskStatus === 'COMPLETED' && !anomaly.hasAnomaly;
+  // 补救按钮仅在 EVALUATING 阶段可用（ARCHIVED/ABORTED 回看为只读快照）；出哪几个见上方 aiCardActions。
+  // 完成态静默重跑入口（2026-11-18，蓝字）：只认干净完成态——有失败家走红字按钮；CANCELLED 后端无写入点不可达，不处理。
+  // 报告没生成（2026-12-02：收尾时报告出错，分析进程把原因落在任务行）：已完成的分析结果都在，只是报告没出。
+  // 与卡住、无人消费同为琥珀色；任务行没留下原因时兜底一句
+  const reportFailureText = anomaly.reportFailureReason?.trim() || '分析报告未生成';
+  const reportFailureLine = anomaly.reportFailed ? (
+    <span className="font-semibold text-[oklch(0.64_0.16_82)]">{reportFailureText}</span>
+  ) : null;
 
   return (
     <div className={`neu-card-static p-4 ${anomaly.hasAnomaly ? 'bg-[oklch(0.97_0.03_83_/_0.35)]' : ''}`}>
@@ -241,10 +272,20 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
             <span><span className="font-semibold text-[var(--danger)]">{failed} 家分析失败：</span>{anomaly.failedNames.join('、')}{failureReasonSuffix(anomaly.failedReasons)}</span>
           ) : anomaly.stuckNames.length > 0 ? (
             <span><span className="font-semibold text-[oklch(0.64_0.16_82)]">卡住无进展：</span>{anomaly.stuckNames.join('、')}（超过 30 分钟，可重新分析或联系管理员）</span>
+          ) : anomaly.reportFailed ? (
+            reportFailureLine
           ) : (
             <span>{TASK_STATUS_LABEL[taskStatus ?? ''] ?? '分析中'}</span>
           )}
           </div>
+          {/* 报告没生成：下一行写明已完成的那些分析结果照常可用（有失败家时不能说成「各投标单位」——2026-12-03 用户提出）；
+              同时有失败家时，失败家占上面第一行，报告的原因放到这里 */}
+          {reportFailureLine && (
+            <div className="space-y-0.5">
+              {anomaly.failedNames.length > 0 && reportFailureLine}
+              <div>已完成的分析结果不受影响</div>
+            </div>
+          )}
           {showRetry && retryable.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               {retryable.map((b) => (
@@ -262,31 +303,43 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
           )}
         </div>
 
-        {/* 右：操作按钮（仅异常时出现） */}
-        {showRerun && (
+        {/* 右：操作按钮（仅异常或报告没生成时出现；出哪几个见 aiCardActions）。
+            颜色走按钮类自带的变体类：红 is-danger、蓝 is-info。别在类名里写文字颜色工具类（text-[var(--danger)] 之类）——
+            紧凑按钮类是样式表里手写的、不在类层里，自带的文字颜色压得过工具类，写了也不显示（2026-12-03：三个按钮曾是同一个颜色） */}
+        {(showRetry || showRerun || showRegenerateReport || showQuietRerun) && (
           <div className="flex shrink-0 items-center gap-2">
             {showRetry && (
               <button onClick={doRetry} disabled={busy !== null || selectedRetry.length === 0}
-                className="neu-btn-xs inline-flex items-center gap-1.5 text-[11px] font-semibold text-[oklch(0.56_0.153_251)] disabled:opacity-50">
+                className="neu-btn-xs is-info inline-flex items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
                 {busy === 'retry' ? <Loader size={11} className="animate-spin" /> : <RefreshCw size={11} />}
                 重试所选（{selectedRetry.length}/{retryable.length} 家）
               </button>
             )}
-            <button onClick={() => setRerunConfirm(true)} disabled={busy !== null}
-              className="neu-btn-xs inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--danger)] disabled:opacity-50">
-              <RefreshCw size={11} />
-              重新分析
-            </button>
+            {/* 只有报告没生成：红字「重新生成报告」——不动分析结果，不调模型，无需二次确认 */}
+            {showRegenerateReport && (
+              <button onClick={doRegenerateReport} disabled={busy !== null}
+                className="neu-btn-xs is-danger inline-flex items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
+                {busy === 'regenerate' ? <Loader size={11} className="animate-spin" /> : <FileText size={11} />}
+                重新生成报告
+              </button>
+            )}
+            {showRerun && (
+              <button onClick={() => setRerunConfirm(true)} disabled={busy !== null}
+                className="neu-btn-xs is-danger inline-flex items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
+                <RefreshCw size={11} />
+                重新分析
+              </button>
+            )}
+            {/* 完成态静默重跑——蓝字次级入口（N8 分支同款非告警形态），复用下方二次确认弹窗；
+                报告没生成时它也在：全量重做（会清空全部分析结果）从这里走 */}
+            {showQuietRerun && (
+              <button onClick={() => setRerunConfirm(true)} disabled={busy !== null}
+                className="neu-btn-xs is-info inline-flex items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50">
+                <RefreshCw size={11} strokeWidth={1.5} />
+                重新分析
+              </button>
+            )}
           </div>
-        )}
-
-        {/* 右：完成态静默重跑——蓝字次级入口（N8 分支同款非告警形态），复用下方二次确认弹窗 */}
-        {showQuietRerun && (
-          <button onClick={() => setRerunConfirm(true)} disabled={busy !== null}
-            className="neu-btn-xs inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-[oklch(0.56_0.153_251)] disabled:opacity-50">
-            <RefreshCw size={11} strokeWidth={1.5} />
-            重新分析
-          </button>
         )}
       </div>
 
@@ -313,7 +366,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
               </div>
               <div className="flex justify-end gap-2">
                 <button onClick={() => setRerunConfirm(false)} className="neu-btn-xs text-[12px]">取消</button>
-                <button onClick={doRerun} className="neu-btn-xs bg-[var(--danger)] text-[12px] font-semibold text-white">确认重新分析</button>
+                <button onClick={doRerun} className="neu-btn-xs is-danger text-[12px]">确认重新分析</button>
               </div>
             </div>
           </div>

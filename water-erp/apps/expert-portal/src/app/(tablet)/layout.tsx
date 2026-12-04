@@ -136,7 +136,7 @@ export default function TabletLayout({ children }: { children: React.ReactNode }
               className="neu-btn-soft is-warning !h-11"
             >
               <RefreshCw size={13} className={authRetrying ? 'animate-spin' : ''} />
-              {authRetrying ? '重试中…' : '重试'}
+              {authRetrying ? '刷新中…' : '刷新'}
             </button>
           </div>
         </div>

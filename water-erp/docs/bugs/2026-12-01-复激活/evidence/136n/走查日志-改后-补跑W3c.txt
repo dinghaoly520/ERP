@@ -1,0 +1,3 @@
+W3c /expert/walk-expert-id?tab=evaluations → /expert/walk-expert-id?tab=evaluations | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/5 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 9601ms
+并入这一轮原有的事实：换了 W3c；现在共 35 个场景
+完成：/tmp/136n/logs/walk2-pre

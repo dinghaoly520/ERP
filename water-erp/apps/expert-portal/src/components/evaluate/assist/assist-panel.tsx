@@ -97,7 +97,7 @@ export function AssistPanel({
             onClick={onRetry}
             className="mt-3 text-xs font-semibold text-[var(--accent-strong)] hover:underline"
           >
-            重新加载
+            刷新
           </button>
         </div>
         <div className="mt-4 pt-3 text-center text-xs text-[var(--muted-foreground)]">

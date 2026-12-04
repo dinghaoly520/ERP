@@ -130,3 +130,192 @@ describe('DocxGeneratorService — 待核对、计算依据、资格列、★需
     expect(currentText).toContain('价格分按最低评标价法计算（项目配置的价格公式），其余评分项按评分标准逐项评分');
   });
 });
+
+// 2026-12-02（用户裁定）：价格分是程序按评标办法算的，模型对报价另写的文字与分数没有对应关系——
+// 配了价格公式时模型写的那几行不进文档；其余口径照常显示，但理由那一行标明「报价分析（仅供参考）」。
+// 2026-12-03（用户同意）：没配公式的最低价类办法（分数同样是程序按评标办法算的）也不进文档。
+// 规则在 @water-erp/shared 的 priceItemText，这里守的是文档这一侧的接线。
+describe('DocxGeneratorService — 价格项里模型写的文字（2026-12-02）', () => {
+  let service: DocxGeneratorService;
+
+  beforeEach(() => {
+    service = new DocxGeneratorService();
+  });
+
+  const documentText = async (buffer: Buffer) =>
+    (await (await JSZip.loadAsync(buffer)).file('word/document.xml')!.async('string')).replace(/<[^>]+>/g, '');
+
+  const MODEL_REASON = '本JSON按20分制模拟价格合理性评价';
+  const MODEL_EVIDENCE = '策略：合理报价（置信度 0.72）；偏离 -0.71%；基准价 154';
+  const priceAnalysis = {
+    analysis: MODEL_REASON,
+    deviation: '-0.71%',
+    strategyAssessment: { type: '合理报价', confidence: 0.72 },
+    riskWarning: '报价贴近限价',
+  };
+  const formulaBasis = { kind: 'project_formula', label: '最低评标价法', source: '项目配置的价格公式', note: '有效报价 3 家' };
+  /** 一份文档：技术项一条（普通理由与证据）+ 价格项一条（由用例给） */
+  const reportWith = (priceItem: Record<string, unknown>) =>
+    ({
+      summary: { scoringMethod: '按评分标准逐项评分' },
+      ranking: [{ rank: 1, bidderName: '甲公司', totalScore: '80.00', qualificationStatus: '通过', riskLevel: 'low' }],
+      scoreItemsDetail: [
+        {
+          bidderId: 'br-1',
+          bidderName: '甲公司',
+          totalScore: 80,
+          starredResponse: { allMet: true, unmet: [] },
+          categoryGroups: [
+            {
+              category: 'TECHNICAL',
+              categoryName: '技术',
+              score: 60,
+              maxScore: 60,
+              items: [{ name: '技术方案', score: 60, maxScore: 60, reason: '方案引用施工工艺', evidence: '第3章' }],
+            },
+            { category: 'PRICE', categoryName: '报价', score: 20, maxScore: 20, items: [priceItem] },
+          ],
+        },
+      ],
+      conclusion: '测试结论',
+    }) as any;
+
+  it('配了公式：模型写的理由、证据、报价策略、偏离度、价格风险都不进文档，只留计算依据；别的评分项照常', async () => {
+    const text = await documentText(
+      await service.generate(
+        reportWith({ name: '价格评分', score: 20, maxScore: 20, reason: MODEL_REASON, evidence: MODEL_EVIDENCE, priceAnalysis, priceBasis: formulaBasis }),
+      ),
+    );
+    expect(text).toContain('计算依据：最低评标价法（项目配置的价格公式）——有效报价 3 家');
+    expect(text).not.toContain('本JSON按20分制');
+    expect(text).not.toContain('策略：合理报价');
+    expect(text).not.toContain('报价策略：');
+    expect(text).not.toContain('偏离度：');
+    expect(text).not.toContain('价格风险：');
+    expect(text).not.toContain('报价分析（仅供参考）');
+    expect(text).toContain('理由：方案引用施工工艺');
+    expect(text).toContain('证据：第3章');
+  });
+
+  it('没配公式、按估算口径：模型写的照常显示，理由那一行标明「报价分析（仅供参考）」，证据不带「证据」标题', async () => {
+    const text = await documentText(
+      await service.generate(
+        reportWith({
+          name: '价格评分',
+          score: 20,
+          maxScore: 20,
+          reason: MODEL_REASON,
+          evidence: MODEL_EVIDENCE,
+          priceAnalysis,
+          priceBasis: { kind: 'mean_deviation', label: '报价偏离平均价估算', source: '评标办法未配价格公式', note: '报价 154，基准价 155，偏离 -0.6%' },
+        }),
+      ),
+    );
+    expect(text).toContain('计算依据：报价偏离平均价估算（评标办法未配价格公式）——报价 154，基准价 155，偏离 -0.6%');
+    expect(text.indexOf('计算依据：报价偏离平均价估算')).toBeLessThan(text.indexOf('报价分析（仅供参考）：'));
+    expect(text).toContain(`报价分析（仅供参考）：${MODEL_REASON}`);
+    expect(text).not.toContain(`理由：${MODEL_REASON}`);
+    expect(text).toContain(MODEL_EVIDENCE);
+    expect(text).not.toContain('证据：策略：');
+    expect(text).toContain('报价策略：合理报价（置信度 72%）');
+    expect(text).toContain('偏离度：-0.71%');
+    expect(text).toContain('价格风险：报价贴近限价');
+    expect(text).toContain('理由：方案引用施工工艺');
+    expect(text).toContain('证据：第3章');
+  });
+
+  it('没配公式、办法是最低价类（依据是项目的评标办法或采购文件载明的评标办法）：同样只有计算依据，模型写的那几行不进文档', async () => {
+    for (const source of ['项目的评标办法', '采购文件载明的评标办法']) {
+      const text = await documentText(
+        await service.generate(
+          reportWith({
+            name: '价格评分',
+            score: 20,
+            maxScore: 20,
+            reason: MODEL_REASON,
+            evidence: MODEL_EVIDENCE,
+            priceAnalysis,
+            priceBasis: { ...formulaBasis, kind: 'lowest_price_rule', source },
+          }),
+        ),
+      );
+      expect(text).toContain(`计算依据：最低评标价法（${source}）——有效报价 3 家`);
+      expect(text).not.toContain('本JSON按20分制');
+      expect(text).not.toContain('策略：合理报价');
+      expect(text).not.toContain('报价策略：');
+      expect(text).not.toContain('偏离度：');
+      expect(text).not.toContain('价格风险：');
+      expect(text).not.toContain('报价分析（仅供参考）');
+      expect(text).toContain('理由：方案引用施工工艺');
+      expect(text).toContain('证据：第3章');
+    }
+  });
+
+  it('旧结果没有计算依据：不看口径，模型写的照常显示并标明；没有「计算依据」那一行', async () => {
+    const text = await documentText(
+      await service.generate(reportWith({ name: '报价', score: 20, maxScore: 20, reason: MODEL_REASON, evidence: MODEL_EVIDENCE, priceAnalysis })),
+    );
+    expect(text).not.toContain('计算依据');
+    expect(text).toContain(`报价分析（仅供参考）：${MODEL_REASON}`);
+    expect(text).toContain('报价策略：合理报价（置信度 72%）');
+  });
+
+  it('程序写的理由不受影响：未计价格分照旧出「理由」，不带模型写的报价分析', async () => {
+    const notCounted = '开标记录里没有这家可识别的报价，未计价格分';
+    const text = await documentText(
+      await service.generate(reportWith({ name: '价格评分', score: 0, maxScore: 20, reason: notCounted, evidence: '', priceBasis: { ...formulaBasis, note: notCounted } })),
+    );
+    expect(text).toContain(`计算依据：最低评标价法（项目配置的价格公式）——${notCounted}`);
+    expect(text).toContain(`理由：${notCounted}`);
+    expect(text).not.toContain('报价分析（仅供参考）');
+  });
+
+  it('程序写的理由 + 模型只给了结构化分析（没写正文）：理由还是「理由」；配了公式时模型写的那一行证据不显示', async () => {
+    const text = await documentText(
+      await service.generate(
+        reportWith({
+          name: '价格评分',
+          score: 20,
+          maxScore: 20,
+          reason: '价格分按最低评标价法计算：有效报价 3 家',
+          evidence: MODEL_EVIDENCE,
+          priceAnalysis: { deviation: '-0.71%' },
+          priceBasis: formulaBasis,
+        }),
+      ),
+    );
+    expect(text).toContain('理由：价格分按最低评标价法计算：有效报价 3 家');
+    expect(text).not.toContain('策略：合理报价');
+  });
+
+  it('程序写的理由 + 模型写的证据、没配公式：与改造前一样（理由带「理由」，证据带「证据」标题）', async () => {
+    const text = await documentText(
+      await service.generate(
+        reportWith({
+          name: '价格评分',
+          score: 20,
+          maxScore: 20,
+          reason: '价格分按报价偏离平均价估算：报价 154，基准价 155，偏离 -0.6%',
+          evidence: MODEL_EVIDENCE,
+          priceAnalysis: { deviation: '-0.71%' },
+          priceBasis: { kind: 'mean_deviation', label: '报价偏离平均价估算', source: '评标办法未配价格公式', note: '报价 154，基准价 155，偏离 -0.6%' },
+        }),
+      ),
+    );
+    expect(text).toContain('理由：价格分按报价偏离平均价估算：报价 154，基准价 155，偏离 -0.6%');
+    expect(text).toContain(`证据：${MODEL_EVIDENCE}`);
+    expect(text).not.toContain('报价分析（仅供参考）');
+  });
+
+  it('存量结果里的报价一致性冲突项（理由是程序结论、证据是模型写的、没有计算依据）：与改造前一样', async () => {
+    const text = await documentText(
+      await service.generate(
+        reportWith({ name: '价格评分', score: 0, maxScore: 20, reason: '报价一致性冲突，该项 0 分', evidence: MODEL_EVIDENCE, priceAnalysis }),
+      ),
+    );
+    expect(text).toContain('理由：报价一致性冲突，该项 0 分');
+    expect(text).toContain(`证据：${MODEL_EVIDENCE}`);
+    expect(text).toContain('报价策略：合理报价（置信度 72%）');
+    expect(text).not.toContain('报价分析（仅供参考）');
+  });
+});

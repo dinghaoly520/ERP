@@ -11,6 +11,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { stripComments } from '../../lib/__tests__/helpers/strip-comments';
+/** 去掉注释：共用的那一份，紧凑输出（注释占的行一并去掉）——这个文件按代码片段数、不报行号；统一前读到的就是这种输出 */
+const codeOf = (src: string) => stripComments(src, { keepLines: false });
 
 const css = readFileSync(new URL('../../styles/pages/bids.css', import.meta.url), 'utf8');
 const submitSrc = readFileSync(new URL('../../app/(main)/bids/[id]/submit/page.tsx', import.meta.url), 'utf8');
@@ -71,8 +74,7 @@ test('详情页：提示条组件的根节点带可读修饰类，页面里的�
 const codeLines = (re: RegExp) => (detailSrc.match(re) ?? []).length;
 
 test('样式：给短标题设颜色的规则只有四条色调规则加这一条（后面再补一条同权重的会悄悄盖回去）', () => {
-  const rules = [...css
-    .replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...codeOf(css)
     // 去掉 @media、@supports 这类条件块的开头，块里的规则按顶层规则算——条件块里补一条同权重的规则同样盖得回去
     .replace(/@[a-z-]+[^{};]*\{/gi, '')
     .matchAll(/([^{}]+)\{([^}]*)\}/g)]

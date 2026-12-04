@@ -1,0 +1,330 @@
+
+===== N1-异议与投诉-读取失败→点错误画面上的按钮（四川弘沣汽车服务有限责任公司） =====
+ {
+   "failed": {
+     "url": "/objections",
+     "toasts": [
+       "服务器错误，请稍后重试"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 1,
+     "refreshButtons": 0,
+     "errorBlock": {
+       "text": "数据加载失败网络或服务异常，请稍后重试重试",
+       "buttons": [
+         "重试"
+       ]
+     },
+     "heroTitle": "异议与投诉"
+   },
+   "click": {
+     "label": "重试",
+     "clickError": null,
+     "recovered": true
+   },
+   "after": {
+     "url": "/objections",
+     "toasts": [
+       "服务器错误，请稍后重试"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 0,
+     "refreshButtons": 0,
+     "errorBlock": null,
+     "heroTitle": "异议与投诉"
+   },
+   "apiErrors": [
+     "500 /supplier-portal/objections"
+   ]
+ }
+ 改写的读接口: ["/supplier-portal/objections → 回 HTTP 500"]
+ 读过的接口: ["/supplier-portal/objections","/supplier-portal/bid-submissions","/supplier-portal/company-links","/supplier-portal/status","/supplier-portal/bid-projects"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 3 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jb8oqu5","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jcsqhp2","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jfvwmqq"]
+ 控制台错误: ["Failed to load resource: the server responded with a status of 500 (Internal Server Error)","Failed to load resource: net::ERR_FAILED"]
+
+===== N2-资格预审-读取失败→点错误画面上的按钮（四川弘沣汽车服务有限责任公司） =====
+ {
+   "failed": {
+     "url": "/prequal",
+     "toasts": [
+       "服务器错误，请稍后重试"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 1,
+     "refreshButtons": 0,
+     "errorBlock": {
+       "text": "数据加载失败网络或服务异常，请稍后重试重试",
+       "buttons": [
+         "重试"
+       ]
+     },
+     "heroTitle": "资格预审"
+   },
+   "click": {
+     "label": "重试",
+     "clickError": null,
+     "recovered": true
+   },
+   "after": {
+     "url": "/prequal",
+     "toasts": [
+       "服务器错误，请稍后重试"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 0,
+     "refreshButtons": 0,
+     "errorBlock": null,
+     "heroTitle": "资格预审"
+   },
+   "apiErrors": [
+     "500 /supplier-portal/prequals"
+   ]
+ }
+ 改写的读接口: ["/supplier-portal/prequals → 回 HTTP 500"]
+ 读过的接口: ["/supplier-portal/prequals","/supplier-portal/status"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 3 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9ji81su7","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jjs5v3h","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jmvcbqb"]
+ 控制台错误: ["Failed to load resource: the server responded with a status of 500 (Internal Server Error)","Failed to load resource: net::ERR_FAILED"]
+
+===== N3-合同-读取失败→点错误画面上的按钮（四川弘沣汽车服务有限责任公司） =====
+ {
+   "failed": {
+     "url": "/contracts",
+     "toasts": [
+       "服务器错误，请稍后重试"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 1,
+     "refreshButtons": 0,
+     "errorBlock": {
+       "text": "数据加载失败网络或服务异常，请稍后重试重试",
+       "buttons": [
+         "重试"
+       ]
+     },
+     "heroTitle": null
+   },
+   "click": {
+     "label": "重试",
+     "clickError": null,
+     "recovered": true
+   },
+   "after": {
+     "url": "/contracts",
+     "toasts": [
+       "服务器错误，请稍后重试"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 0,
+     "refreshButtons": 0,
+     "errorBlock": null,
+     "heroTitle": null
+   },
+   "apiErrors": [
+     "500 /supplier-portal/contracts"
+   ]
+ }
+ 改写的读接口: ["/supplier-portal/contracts → 回 HTTP 500"]
+ 读过的接口: ["/supplier-portal/contracts","/supplier-portal/status"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 3 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jp5wfmy","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jqpy7st","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jtt64my"]
+ 控制台错误: ["Failed to load resource: the server responded with a status of 500 (Internal Server Error)","Failed to load resource: net::ERR_FAILED"]
+
+===== N4-框架协议-读取失败→点错误画面上的按钮（四川弘沣汽车服务有限责任公司） =====
+ {
+   "failed": {
+     "url": "/frameworks",
+     "toasts": [
+       "服务器错误，请稍后重试"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 1,
+     "refreshButtons": 0,
+     "errorBlock": {
+       "text": "数据加载失败网络或服务异常，请稍后重试重试",
+       "buttons": [
+         "重试"
+       ]
+     },
+     "heroTitle": null
+   },
+   "click": {
+     "label": "重试",
+     "clickError": null,
+     "recovered": true
+   },
+   "after": {
+     "url": "/frameworks",
+     "toasts": [
+       "服务器错误，请稍后重试"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 0,
+     "refreshButtons": 0,
+     "errorBlock": null,
+     "heroTitle": null
+   },
+   "apiErrors": [
+     "500 /supplier-portal/framework-agreements"
+   ]
+ }
+ 改写的读接口: ["/supplier-portal/framework-agreements → 回 HTTP 500"]
+ 读过的接口: ["/supplier-portal/framework-agreements","/supplier-portal/status"]
+ 拦截的非 GET 请求: []
+ 拦掉的实时连接请求: 3 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jw03cmd","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9jxk5xso","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9k0npcat"]
+ 控制台错误: ["Failed to load resource: the server responded with a status of 500 (Internal Server Error)","Failed to load resource: net::ERR_FAILED"]
+
+===== N5-开标大厅-首屏读取失败→点错误画面上的按钮（四川弘沣汽车服务有限责任公司） =====
+ {
+   "failed": {
+     "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+     "toasts": [
+       "服务器错误，请稍后重试",
+       "服务器内部错误"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 1,
+     "refreshButtons": 0,
+     "hallError": {
+       "text": "服务器内部错误重试",
+       "buttons": [
+         "重试"
+       ]
+     },
+     "hallPresent": false,
+     "actionsButtons": [],
+     "sessionFailed": false,
+     "rightButtons": [],
+     "chatPresent": false
+   },
+   "click": {
+     "label": "重试",
+     "clickError": null,
+     "recovered": true
+   },
+   "after": {
+     "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+     "toasts": [
+       "服务器错误，请稍后重试",
+       "服务器内部错误",
+       "网络异常或请求超时，请检查网络",
+       "网络异常或请求超时，请检查网络"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 0,
+     "refreshButtons": 1,
+     "hallError": null,
+     "hallPresent": true,
+     "actionsButtons": [],
+     "sessionFailed": false,
+     "rightButtons": [
+       "大厅公聊",
+       "与主持人私聊",
+       "发送"
+     ],
+     "chatPresent": true
+   },
+   "apiErrors": [
+     "500 /supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt"
+   ]
+ }
+ 改写的读接口: ["/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt → 回 HTTP 500"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 10 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9k2bche8","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9k2biv0h","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9k33xotg"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]
+
+===== N6-开标大厅-会话加载失败→点错误画面上的按钮（四川弘沣汽车服务有限责任公司） =====
+ {
+   "failed": {
+     "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+     "toasts": [
+       "服务器错误，请稍后重试"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 1,
+     "refreshButtons": 1,
+     "hallError": null,
+     "hallPresent": true,
+     "actionsButtons": [],
+     "sessionFailed": true,
+     "rightButtons": [
+       "重试"
+     ],
+     "chatPresent": false
+   },
+   "click": {
+     "label": "重试",
+     "clickError": null,
+     "recovered": true
+   },
+   "after": {
+     "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+     "toasts": [
+       "服务器错误，请稍后重试",
+       "网络异常或请求超时，请检查网络",
+       "网络异常或请求超时，请检查网络"
+     ],
+     "viewport": {
+       "w": 1440,
+       "h": 1000
+     },
+     "retryButtons": 0,
+     "refreshButtons": 1,
+     "hallError": null,
+     "hallPresent": true,
+     "actionsButtons": [],
+     "sessionFailed": false,
+     "rightButtons": [
+       "大厅公聊",
+       "与主持人私聊",
+       "发送"
+     ],
+     "chatPresent": true
+   },
+   "apiErrors": [
+     "500 /supplier-portal/profile"
+   ]
+ }
+ 改写的读接口: ["/supplier-portal/profile → 回 HTTP 500"]
+ 读过的接口: ["/supplier-portal/profile","/supplier-portal/bid-projects/cmvulgs7o01geuudiz5c3s1xt","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-record","/supplier-portal/bid-submissions/cmvulgs7o01geuudiz5c3s1xt/opening-records","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/presence","/supplier-portal/status","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/messages","/opening-hall/cmvulgs7o01geuudiz5c3s1xt/unread"]
+ 拦截的非 GET 请求: ["POST /opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 拦掉的实时连接请求: 10 个 ["GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9k8o6wrz","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9k8ocflu","GET /socket.io/?portal=supplier&EIO=4&transport=polling&t=9k9gowg3"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]
+
+===== 汇总：6 个场景；拦截的非 GET 请求共 4 个 ["POST /opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"] =====
+exit=0

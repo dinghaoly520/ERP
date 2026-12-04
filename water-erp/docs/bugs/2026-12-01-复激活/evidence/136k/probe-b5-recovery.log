@@ -1,0 +1,202 @@
+===== 136k 第五批 探针：读接口从「失败」拨回「正常」以后，大厅的补传入口会不会自己亮、点外壳的「重新加载」会不会亮、刷新页面之后亮不亮；:3004（合回后的代码 `517c394aa`），3 个场景；只读、不写库，非 GET 请求全部拦下；2026-12-03 11:48–11:49 =====
+
+===== A-身份先断网→拨回正常→点外壳的重新加载 =====
+{
+  "steps": {
+    "onLoad": {
+      "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+      "banner": {
+        "text": "供应商身份信息加载失败，部分入口暂时隐藏。重新加载",
+        "buttons": [
+          "重新加载"
+        ]
+      },
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "供应商身份信息获取失败，请刷新重试",
+      "dialog": false
+    },
+    "afterShellReloadClick": {
+      "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+      "banner": null,
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "供应商身份信息获取失败，请刷新重试",
+      "dialog": false
+    },
+    "afterPageReload": {
+      "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+      "banner": null,
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": false
+      },
+      "alertTitle": null,
+      "dialog": false
+    }
+  },
+  "click": {
+    "dialogOpenedAfterClick": true,
+    "dialogClosedAfterCancel": true
+  },
+  "readsBefore": {
+    "status": 3,
+    "statusWhileFailing": 3,
+    "adminCert": 2,
+    "adminCertWhileFailing": 2
+  },
+  "readsAfterWait": {
+    "status": 4,
+    "statusWhileFailing": 3,
+    "adminCert": 2,
+    "adminCertWhileFailing": 2
+  },
+  "readsAfterReload": {
+    "status": 7,
+    "statusWhileFailing": 3,
+    "adminCert": 4,
+    "adminCertWhileFailing": 2
+  },
+  "pageReloads": 4,
+  "blockedNonGet": 4
+}
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== B-身份先断网→拨回正常→什么都不点 =====
+{
+  "steps": {
+    "onLoad": {
+      "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+      "banner": {
+        "text": "供应商身份信息加载失败，部分入口暂时隐藏。重新加载",
+        "buttons": [
+          "重新加载"
+        ]
+      },
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "供应商身份信息获取失败，请刷新重试",
+      "dialog": false
+    },
+    "afterRecoveryWait5s": {
+      "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+      "banner": {
+        "text": "供应商身份信息加载失败，部分入口暂时隐藏。重新加载",
+        "buttons": [
+          "重新加载"
+        ]
+      },
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "供应商身份信息获取失败，请刷新重试",
+      "dialog": false
+    },
+    "afterPageReload": {
+      "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+      "banner": null,
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": false
+      },
+      "alertTitle": null,
+      "dialog": false
+    }
+  },
+  "click": {
+    "dialogOpenedAfterClick": true,
+    "dialogClosedAfterCancel": true
+  },
+  "readsBefore": {
+    "status": 3,
+    "statusWhileFailing": 3,
+    "adminCert": 2,
+    "adminCertWhileFailing": 2
+  },
+  "readsAfterWait": {
+    "status": 3,
+    "statusWhileFailing": 3,
+    "adminCert": 2,
+    "adminCertWhileFailing": 2
+  },
+  "readsAfterReload": {
+    "status": 6,
+    "statusWhileFailing": 3,
+    "adminCert": 4,
+    "adminCertWhileFailing": 2
+  },
+  "pageReloads": 4,
+  "blockedNonGet": 4
+}
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+
+===== C-平台加密证书先回409→拨回正常→什么都不点 =====
+{
+  "steps": {
+    "onLoad": {
+      "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+      "banner": null,
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "平台暂时无法接收补传的标书",
+      "dialog": false
+    },
+    "afterRecoveryWait5s": {
+      "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+      "banner": null,
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": true
+      },
+      "alertTitle": "平台暂时无法接收补传的标书",
+      "dialog": false
+    },
+    "afterPageReload": {
+      "url": "/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall",
+      "banner": null,
+      "reuploadButton": {
+        "text": "开标期补传",
+        "disabled": false
+      },
+      "alertTitle": null,
+      "dialog": false
+    }
+  },
+  "click": {
+    "dialogOpenedAfterClick": true,
+    "dialogClosedAfterCancel": true
+  },
+  "readsBefore": {
+    "status": 3,
+    "statusWhileFailing": 3,
+    "adminCert": 2,
+    "adminCertWhileFailing": 2
+  },
+  "readsAfterWait": {
+    "status": 3,
+    "statusWhileFailing": 3,
+    "adminCert": 2,
+    "adminCertWhileFailing": 2
+  },
+  "readsAfterReload": {
+    "status": 6,
+    "statusWhileFailing": 3,
+    "adminCert": 4,
+    "adminCertWhileFailing": 2
+  },
+  "pageReloads": 4,
+  "blockedNonGet": 4
+}
+ 拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+ 控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]

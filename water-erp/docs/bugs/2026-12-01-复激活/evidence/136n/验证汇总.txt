@@ -1,0 +1,50 @@
+136n 验证汇总（隔离工作区 .worktrees/136n-portals，分支 fix/136n-refresh-wording，最终提交 e995c5289；基点 50c680a39）
+跑的时间：开始：2026-12-03 22:56:40 ～ 结束：2026-12-03 22:57:07（五门户全量用例、类型检查、lint、两道闸）；lint 对照（lint-compare.py）与变异自查（mutate.py，813 个）同在 e995c5289 上另跑。
+
+一、全量用例（各门户自己的 test 脚本）
+  信息门户：共 52 条，过 52，失败 0，跳过 0，取消 0，待办 0
+  采购管理工作台：共 350 条，过 346，失败 0，跳过 4，取消 0，待办 0
+  专家门户：共 137 条，过 137，失败 0，跳过 0，取消 0，待办 0
+  开评标管理端：共 68 条，过 68，失败 0，跳过 0，取消 0，待办 0
+  移动驾驶舱：共 23 条，过 23，失败 0，跳过 0，取消 0，待办 0
+  采购管理工作台那 4 条跳过是基点就有的带注解跳过，与本票无关。
+  供应商门户：本票没有动它的任何文件（git diff --name-only 50c680a39 e995c5289 -- water-erp/apps/supplier-portal-next 为空）；
+    隔离工作区里这个门户没装依赖，跑不了，是在主检出（同一个提交的内容）上只读跑的：共 565 条，过 565，失败 0。
+
+二、类型检查（node_modules/.bin/tsc --noEmit，都是 0 行输出）
+  信息门户：退出码 0（0 行输出）
+  采购管理工作台：退出码 0（0 行输出）
+  专家门户：退出码 0（0 行输出）
+  开评标管理端：退出码 0（0 行输出）
+  移动驾驶舱：退出码 0（0 行输出）
+
+三、lint（eslint -f json；本分支改过的 .ts/.tsx 文件在基点与最终提交上各跑一遍、逐文件比，明细 lint对照.json）
+  信息门户：不适用——这个门户没有装 eslint（基点和现在都没有），不适用
+  采购管理工作台：改过 20 个文件（新增 1）；最终提交 错 0 警告 141；基点（同一批旧文件）错 0 警告 141；逐文件问题清单一样 19 个、变坏 0 个、变好 0 个；新增的用例文件：{'src/lib/refresh-button-wording.test.ts': {'error': 0, 'warning': 0}}
+  专家门户：改过 9 个文件（新增 1）；最终提交 错 1 警告 95；基点（同一批旧文件）错 1 警告 95；逐文件问题清单一样 8 个、变坏 0 个、变好 0 个；新增的用例文件：{'src/lib/__tests__/refresh-button-wording.test.ts': {'error': 0, 'warning': 0}}
+      基点就有的错：src/app/(app)/evaluate/[id]/page.tsx：@next/next/no-html-link-for-pages：Do not use an `<a>` element to navigate to `/`. Use `<Link />` from `next/link` instead. See: https://nextjs.org/docs/messages/no-html-link-for-pages
+  开评标管理端：改过 11 个文件（新增 1）；最终提交 错 0 警告 31；基点（同一批旧文件）错 0 警告 31；逐文件问题清单一样 10 个、变坏 0 个、变好 0 个；新增的用例文件：{'src/lib/__tests__/refresh-button-wording.test.ts': {'error': 0, 'warning': 0}}
+  移动驾驶舱：改过 3 个文件（新增 1）；最终提交 错 0 警告 3；基点（同一批旧文件）错 0 警告 3；逐文件问题清单一样 2 个、变坏 0 个、变好 0 个；新增的用例文件：{'src/lib/__tests__/refresh-button-wording.test.ts': {'error': 0, 'warning': 0}}
+
+四、两道闸（在 water-erp/ 下）
+  文案巡检 bash scripts/copy-lint.sh --ci：退出码 0；✓ 文案巡检通过
+  文案巡检自测 bash scripts/copy-lint.selftest.sh：退出码 0；✓ copy-lint 自测：42 项全过
+  红牌闸 bash scripts/check-cgzxui-redcards.sh --ci：退出码 1（不过）——与本票无关，见下
+      cgzxui 红牌检查 2026-12-03 · 模式: --ci 硬性
+      扫描：205 tsx · 18 css
+      ──── 硬性模式（--ci 阻断级）────
+      == H4 内联 boxShadow: 4 处 ==
+      [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:346:        <div className="flex items-center gap-3 rounded-[12px] px-4 py-3" style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px
+      [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:366:                  style={{ background: 'oklch(0.975 0.012 258 / 0.5)', boxShadow: 'inset 2px 2px 6px oklch(0.5 0.04 258 / 0.1), inset -1px -1px 3px oklc
+      [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:413:          <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2px 
+      [H4 内联 boxShadow] apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx:435:            <div className="rounded-[14px] px-4 py-3.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.7), 2px 2p
+      红牌 --ci：4 处硬性违规 → FAIL
+    这 4 处都在 apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx；这个文件本票没有动过
+    （git diff --quiet 50c680a39 e995c5289 -- <该文件> 退出码 0），最后一次改动是 7db05e521（12-03 19:13，QiHao），已在 origin/main。
+
+五、变异自查（mutate.py，明细 变异自查.tsv / 变异自查.log）
+  合计 813 个：信息门户 107，移动驾驶舱 115，专家门户 190，开评标管理端 138，采购管理工作台 263
+    期望红 → 杀死：673
+    期望绿 → 存活：140
+  杀死的红的原因：断言失败 673（另有非断言报错或程序崩溃：0）
+  期望红却存活、整份没跑起来、没做成：0 个

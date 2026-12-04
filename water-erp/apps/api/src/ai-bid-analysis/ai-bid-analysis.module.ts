@@ -21,6 +21,7 @@ import { ScoreCriteriaInfererService } from './services/score-criteria-inferer.s
 import { PlaintextFetcherService } from './services/plaintext-fetcher.service';
 import { RequirementMatcherService } from './services/requirement-matcher.service';
 import { BidPriceScoreService } from './services/bid-price-score.service';
+import { AiReportWriterService } from './services/ai-report-writer.service';
 import { PriceFormulaService } from '../bid/price-formula.service';
 
 const SERVICES = [
@@ -43,6 +44,8 @@ const SERVICES = [
   // 2026-12-02：AI 价格分跟项目评标办法走——官方公式引擎 + 读报价服务
   PriceFormulaService,
   BidPriceScoreService,
+  // 2026-12-03：写分析报告（收尾与 :3007「重新生成报告」接口共用；BidService 经 ModuleRef 取用）
+  AiReportWriterService,
 ];
 
 @Module({

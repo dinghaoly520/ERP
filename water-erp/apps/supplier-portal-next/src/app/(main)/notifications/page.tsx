@@ -188,7 +188,7 @@ export default function NotificationListPage() {
         <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} aria-hidden="true" /></div>
         <div className="sp-error-text">数据加载失败</div>
         <div className="sp-error-desc">网络或服务异常，请稍后重试</div>
-        <button type="button" className="nd-btn nd-btn--sm nd-btn--soft" onClick={() => void fetchData(currentPage, groupFilter)}>重新加载</button>
+        <button type="button" className="nd-btn nd-btn--sm nd-btn--soft" onClick={() => void fetchData(currentPage, groupFilter)}>刷新</button>
       </div>
     );
   }

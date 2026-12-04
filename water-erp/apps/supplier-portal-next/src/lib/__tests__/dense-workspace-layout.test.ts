@@ -152,7 +152,7 @@ test("own archive load failures stay distinct from a genuine empty archive and c
   )?.[1] ?? "";
   assert.match(errorBranch, /role="alert"/);
   assert.match(errorBranch, /档案加载失败/);
-  assert.match(errorBranch, /重新加载/);
+  assert.match(errorBranch, /刷新/);
 });
 
 test("own archive statistics treat records ending today as active and expiring", () => {

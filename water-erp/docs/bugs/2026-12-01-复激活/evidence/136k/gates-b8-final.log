@@ -1,0 +1,45 @@
+##### 2026-12-03 17:20:11｜HEAD cee7495be｜分支 fix/136k-batch8-wording｜工作区改动数 0
+──── 1 全量单测 ────
+ℹ tests 558
+ℹ suites 0
+ℹ pass 558
+ℹ fail 0
+ℹ duration_ms 4707.947947
+suite exit=0
+──── 2 tsc ────
+tsc exit=0
+──── 3 eslint（本批改动的源码与用例文件；另与合回前的 main 逐个文件比警告数）────
+文件数 11
+eslint exit=0
+error 行 0｜warning 行 33
+  121:20  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+✖ 33 problems (0 errors, 33 warnings)
+
+── 与合回前的 main 逐个文件比（基线｜现在）──
+src/app/(main)/bids/[id]/submit/page.tsx｜基线 9｜现在 9｜同
+src/app/(main)/contracts/page.tsx｜基线 1｜现在 1｜同
+src/app/(main)/frameworks/page.tsx｜基线 1｜现在 1｜同
+src/app/(main)/my-bids/[projectId]/opening-hall/page.tsx｜基线 20｜现在 20｜同
+src/app/(main)/objections/page.tsx｜基线 2｜现在 2｜同
+src/app/(main)/prequal/page.tsx｜基线 0｜现在 0｜同
+src/components/__tests__/ca-bid-reupload-card.test.tsx｜基线 0｜现在 0｜同
+src/components/__tests__/project-not-found.test.tsx｜基线 0｜现在 0｜同
+src/lib/__tests__/refresh-button-wording.test.ts｜基线 0｜现在 0｜同
+src/lib/__tests__/submit-readiness.test.ts｜基线 0｜现在 0｜同
+src/lib/submit-readiness.ts｜基线 0｜现在 0｜同
+──── 4 文案巡检 / 自测 / 红牌 ────
+── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
+✓ 文案巡检通过
+copy-lint exit=0
+  PASS copy-lint-allow：行尾与行内两种写法都豁免
+  PASS 测试文件不扫
+
+✓ copy-lint 自测：42 项全过
+selftest exit=0
+
+──── 硬性模式（--ci 阻断级）────
+
+红牌 --ci：0 处硬性违规 → PASS
+redcards exit=0
+##### 结束 2026-12-03 17:20:41｜HEAD cee7495be｜工作区改动数 0

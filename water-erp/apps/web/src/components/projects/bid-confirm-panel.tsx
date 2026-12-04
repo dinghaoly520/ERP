@@ -717,7 +717,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
               <div className="flex flex-col items-center gap-3 text-center">
                 <AlertTriangle size={28} className="text-[var(--danger)]" />
                 <div className="text-sm text-[var(--foreground)]">{error}</div>
-                <button type="button" onClick={() => void load()} className="neu-btn-soft">重试</button>
+                <button type="button" onClick={() => void load()} className="neu-btn-soft">刷新</button>
               </div>
             </div>
           ) : workspace && bidProject && stats ? (

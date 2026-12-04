@@ -1,0 +1,8 @@
+
+== hooks/use-auto-save.ts：逐字节相同
+
+== app/(main)/bids/[id]/submit/page.tsx：11 处不同，都是「旧的比新的多出来的」——
+   ×11  "{}"
+
+== app/register/page.tsx：14 处不同，都是「旧的比新的多出来的」——
+   ×14  "{}"

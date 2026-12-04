@@ -268,7 +268,7 @@ export function OperationLogTab({ active }: { active: boolean }) {
                       </div>
                       <p className="text-sm font-semibold text-[var(--danger)]">{error}</p>
                       <p className="text-xs text-[var(--muted-foreground)]">非管理员账号无权查询全站操作日志（403）</p>
-                      <button onClick={() => void load()} className="neu-btn-soft"><RefreshCw size={15} />重试</button>
+                      <button onClick={() => void load()} className="neu-btn-soft"><RefreshCw size={15} />刷新</button>
                     </div>
                   </td>
                 </tr>

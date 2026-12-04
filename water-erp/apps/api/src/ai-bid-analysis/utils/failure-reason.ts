@@ -24,8 +24,11 @@ const REASON = {
 /**
  * 写进「失败原因」字段的中文说明。
  * 带 stage（如「读取招标文件」）时写成「〈阶段〉未完成：〈原因〉」，让人看得出卡在哪一步。
+ * fallback 只在轮不到兜底以外的归类时用到（英文技术串、空消息、不是异常的输入）：调用处可以换成贴切的说法——
+ * 不调模型的步骤（如收尾生成报告）不该说「AI 分析未完成」；不传就是 AI 分析的那句。模型服务的错误仍按类型归类，不受它影响。
  */
-export function failureReasonFor(error: unknown, stage?: string): string {
+export function failureReasonFor(error: unknown, stage?: string, fallback?: string): string {
+  const fallbackText = fallback ?? REASON.fallback;
   let reason: string;
   if (error instanceof ContextOverflowError) {
     reason = REASON.tooLarge;
@@ -55,11 +58,26 @@ export function failureReasonFor(error: unknown, stage?: string): string {
         reason = REASON.unavailable;
     }
   } else {
-    reason = userFacingReason(error, REASON.fallback);
+    reason = userFacingReason(error, fallbackText);
   }
   const clipped =
     reason.length > REASON_MAX_CHARS
       ? reason.slice(0, REASON_MAX_CHARS)
       : reason;
   return stage ? `${stage}未完成：${clipped}` : clipped;
+}
+
+/** 收尾生成报告这一步的名字 */
+export const REPORT_FAILURE_STAGE = '分析报告生成';
+/** 报告没生成、又轮不到其它归类时的说法。这一步不调模型，兜底不提「AI 分析未完成」（各家的分析结果都在）；
+ *  也不说「请重新分析」——这句话显示在 :3007 进度卡上，只有报告没生成时旁边就是「重新生成报告」，
+ *  不该把人引到会清空全部分析结果的那条路（2026-12-03） */
+export const REPORT_FAILURE_FALLBACK = '系统出错，请稍后重试；持续失败请联系系统维护人员';
+
+/**
+ * 分析报告没生成的原因（写进任务行、回给「重新生成报告」的调用方）。
+ * 分析进程收尾与 :3007 的「重新生成报告」接口共用——两个入口写出同一句原因。
+ */
+export function reportFailureReasonFor(error: unknown): string {
+  return failureReasonFor(error, REPORT_FAILURE_STAGE, REPORT_FAILURE_FALLBACK);
 }

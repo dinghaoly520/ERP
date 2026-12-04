@@ -682,7 +682,7 @@ export function DashboardHome({ currentUserRole }: DashboardHomeProps) {
 
   // 错误态先于加载态判断（2026-09-28 审计 P1：此前 loading||!data 在前，请求失败时 data
   // 恒 null，页面永远停在"加载中"，错误卡不可达；重试按钮也未接 ld，点了会永久转圈）
-  if(loadErr)return <div className="flex h-[60vh] items-center justify-center"><div className="neu-card-static flex flex-col items-center gap-4 px-8 py-10 text-center"><p className="text-sm font-semibold text-[var(--danger)]">数据加载失败</p><p className="text-xs text-[var(--muted-foreground)]">{loadErr}</p><button type="button" onClick={()=>{ld(startDate||undefined,endDate||undefined,companyId);}} className="neu-btn-primary">重试</button></div></div>;
+  if(loadErr)return <div className="flex h-[60vh] items-center justify-center"><div className="neu-card-static flex flex-col items-center gap-4 px-8 py-10 text-center"><p className="text-sm font-semibold text-[var(--danger)]">数据加载失败</p><p className="text-xs text-[var(--muted-foreground)]">{loadErr}</p><button type="button" onClick={()=>{ld(startDate||undefined,endDate||undefined,companyId);}} className="neu-btn-primary">刷新</button></div></div>;
   if(loading||!data)return <div className="flex h-[60vh] items-center justify-center"><div className="flex flex-col items-center gap-3"><div className="h-8 w-8 animate-spin rounded-full border-2 border-[color-mix(in_oklch,var(--accent)_30%,transparent)] border-t-[var(--accent)]"/><span className="text-sm text-[var(--muted-foreground)]">加载中...</span></div></div>;
 
   const cr = (data.summary.completedCount/Math.max(data.summary.totalCount,1))*100;

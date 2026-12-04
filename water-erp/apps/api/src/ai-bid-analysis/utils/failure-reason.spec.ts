@@ -2,7 +2,7 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { LlmHttpError, LlmServiceError, LlmTruncationError } from '../../local-ai/llm.service';
 import { ContextOverflowError } from './token-budget';
-import { failureReasonFor } from './failure-reason';
+import { failureReasonFor, reportFailureReasonFor } from './failure-reason';
 
 describe('failureReasonFor', () => {
   const TOO_LARGE = '文档过大，超出 AI 模型单次处理上限，本次未做 AI 分析';
@@ -78,5 +78,46 @@ describe('failureReasonFor', () => {
   });
   it('按类别归类而不是只认子类：基类实例带 kind=truncated 也算结果不完整', () => {
     expect(failureReasonFor(new LlmServiceError('x', 'truncated'))).toBe('AI 分析结果未能完整生成，请重新分析');
+  });
+});
+
+// ── 2026-12-02：兜底文案可以按调用处换（收尾生成报告出错——那一步不调模型，「AI 分析未完成」说的是另一回事） ──
+describe('failureReasonFor — 兜底文案按调用处换', () => {
+  it('传了兜底文案：英文普通异常用它；带阶段时照旧写成「〈阶段〉未完成：〈原因〉」', () => {
+    const REPORT_FALLBACK = '系统出错，请重新分析；持续失败请联系系统维护人员';
+    expect(failureReasonFor(new Error('ECONNREFUSED'), undefined, REPORT_FALLBACK)).toBe(REPORT_FALLBACK);
+    expect(failureReasonFor(new Error('ECONNREFUSED'), '分析报告生成', REPORT_FALLBACK)).toBe(`分析报告生成未完成：${REPORT_FALLBACK}`);
+    expect(failureReasonFor(null, undefined, REPORT_FALLBACK)).toBe(REPORT_FALLBACK);
+  });
+
+  it('传了兜底文案也不改变其余归类：中文说明保留，模型服务的错误仍按类型归类', () => {
+    const REPORT_FALLBACK = '系统出错，请重新分析；持续失败请联系系统维护人员';
+    expect(failureReasonFor(new Error('报告数据不完整'), '分析报告生成', REPORT_FALLBACK)).toBe('分析报告生成未完成：报告数据不完整');
+    expect(failureReasonFor(new LlmServiceError('LLM 请求超时'), '分析报告生成', REPORT_FALLBACK)).toBe('分析报告生成未完成：AI 分析服务暂不可用，请稍后重试');
+    // 不传（或传空）时与原来一样
+    expect(failureReasonFor(new Error('EISDIR'))).toBe('AI 分析未完成，请重新分析；持续失败请联系系统维护人员');
+    expect(failureReasonFor(new Error('EISDIR'), undefined, undefined)).toBe('AI 分析未完成，请重新分析；持续失败请联系系统维护人员');
+  });
+});
+
+// ── 2026-12-03：报告那一步的原因收成一个函数——分析进程收尾与「重新生成报告」接口共用同一句阶段名与兜底 ──
+describe('reportFailureReasonFor — 分析报告没生成的原因', () => {
+  const FALLBACK = '系统出错，请稍后重试；持续失败请联系系统维护人员';
+
+  it('带阶段、用报告那一步的兜底：英文普通异常、中文说明、不是异常的输入', () => {
+    expect(reportFailureReasonFor(new Error('ECONNREFUSED'))).toBe(`分析报告生成未完成：${FALLBACK}`);
+    expect(reportFailureReasonFor(new Error('报告数据不完整'))).toBe('分析报告生成未完成：报告数据不完整');
+    expect(reportFailureReasonFor(null)).toBe(`分析报告生成未完成：${FALLBACK}`);
+  });
+
+  it('模型服务的错误仍按类型归类，不带术语的原消息', () => {
+    expect(reportFailureReasonFor(new LlmServiceError('LLM 请求超时'))).toBe('分析报告生成未完成：AI 分析服务暂不可用，请稍后重试');
+    expect(reportFailureReasonFor(new LlmHttpError(402, 'Insufficient Balance'))).toBe('分析报告生成未完成：AI 分析服务账户余额不足，请联系系统维护人员');
+  });
+
+  it('与调用方自己传阶段和兜底的结果逐字相同——两个调用方不会写出两种原因', () => {
+    for (const e of [new Error('x'), new Error('报告数据不完整'), null, 'EISDIR']) {
+      expect(reportFailureReasonFor(e)).toBe(failureReasonFor(e, '分析报告生成', FALLBACK));
+    }
   });
 });

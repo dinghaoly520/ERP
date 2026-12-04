@@ -195,7 +195,7 @@ export default function ComplianceRulesPage() {
                         <AlertTriangle size={22} className="text-[var(--danger)]" />
                       </div>
                       <p className="text-sm font-semibold text-[var(--danger)]">{error}</p>
-                      <button onClick={() => void reload()} className="neu-btn-soft"><RefreshCw size={15} />重试</button>
+                      <button onClick={() => void reload()} className="neu-btn-soft"><RefreshCw size={15} />刷新</button>
                     </div>
                   </td>
                 </tr>

@@ -23,3 +23,4 @@ export * from './sasac-units';
 export * from './tender-review-rules';
 export * from './expert-lifecycle';
 export * from './scoring-standard';
+export * from './ai-price-item-text';

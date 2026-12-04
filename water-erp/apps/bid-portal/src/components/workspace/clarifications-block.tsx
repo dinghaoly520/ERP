@@ -208,7 +208,7 @@ export function ClarificationsBlock({ bidProjectId, detail, onChanged, refreshSi
           {loadError && (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger)]/5 px-3.5 py-2.5 text-[11px] text-[var(--danger)]">
               <span className="flex items-center gap-1.5"><AlertTriangle size={12} strokeWidth={1.7} /> 澄清记录获取失败——下方内容可能不是最新，并不代表没有记录。</span>
-              <button type="button" onClick={() => load()} className="neu-btn-xs !h-[24px] shrink-0">重试</button>
+              <button type="button" onClick={() => load()} className="neu-btn-xs !h-[24px] shrink-0">刷新</button>
             </div>
           )}
           {/* 书面来函 */}

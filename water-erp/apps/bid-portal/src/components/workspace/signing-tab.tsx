@@ -243,7 +243,7 @@ export default function SigningTab({ projectId, stage, refreshSignal, assignedHo
       <div className="p-8 text-center text-sm text-[var(--muted-foreground)]">
         <p>{error ?? '无法加载签字状态'}</p>
         <button type="button" className="neu-btn-soft mt-3" onClick={() => void refresh()}>
-          重试
+          刷新
         </button>
       </div>
     );

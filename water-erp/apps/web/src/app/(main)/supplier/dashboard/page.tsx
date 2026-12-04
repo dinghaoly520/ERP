@@ -473,7 +473,7 @@ export default function SupplierDashboardPage() {
         <div className="neu-card-static !rounded-2xl p-4 flex items-center gap-3" style={{ background: 'color-mix(in oklch, var(--danger) 8%, transparent)' }}>
           <AlertTriangle size={16} className="text-[var(--danger)] shrink-0" />
           <span className="text-sm text-[var(--foreground)] flex-1">部分数据加载失败，当前展示可能不完整</span>
-          <button onClick={loadDashboard} className="neu-btn-xs gap-1"><RefreshCw size={12} />重试</button>
+          <button onClick={loadDashboard} className="neu-btn-xs gap-1"><RefreshCw size={12} />刷新</button>
         </div>
       )}
 

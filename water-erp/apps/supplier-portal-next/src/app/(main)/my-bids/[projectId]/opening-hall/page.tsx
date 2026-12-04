@@ -27,7 +27,7 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useBidWebSocket } from "@/hooks/use-bid-websocket";
 import { ChatPanel } from "@/components/chat-panel";
-import { EmptyState, SpButton, SpDialog, SpTextarea } from "@/components/ui";
+import { EmptyState, SpButton, SpDialog, SpTextarea, LoadingBlock } from "@/components/ui";
 import "@/styles/pages/opening.css";
 import "@/styles/pages/bid-components.css"; // ChatPanel（chat-panel / cp-*）样式
 
@@ -72,11 +72,17 @@ export default function OpeningHallPage() {
   const [supplierName, setSupplierName] = useState("");
   const [loadError, setLoadError] = useState(false);
   const [loadErrorMsg, setLoadErrorMsg] = useState("");
+  // 卡片右上角的「刷新」点了几次：每点一次，「开标期补传」入口重新判一次（2026-12-03 用户裁定——
+  // 平台恢复、证书重新绑定以后，不用重新打开页面，点「刷新」入口就会亮）
+  const [reuploadRecheck, setReuploadRecheck] = useState(0);
   // 读过了、确实没有项目（项目编号不存在，接口回 200 不带数据）：出空态。
   // 首屏项目本来就是空的，不能只看「项目为空」——那会先闪一下空态
   const [projectMissing, setProjectMissing] = useState(false);
   const [profileError, setProfileError] = useState(false);
-  const [bootstrapping, setBootstrapping] = useState(false);
+  // 首屏读取还没完成。初值就是 true：第一帧先出「加载中…」，项目读回来再出大厅。
+  // 原来初值是 false——一进页面先画大厅外壳（标题「加载中…」、空卡片、聊天栏），数据回来再填；
+  // 项目编号不存在时会先闪一下外壳，外壳里的聊天面板还会抢着发请求、失败后弹红色提示
+  const [bootstrapping, setBootstrapping] = useState(true);
   // 异议弹窗（ElMessageBox.prompt 的样式化等价）：textarea + 必填校验
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [disputeReason, setDisputeReason] = useState("");
@@ -149,7 +155,7 @@ export default function OpeningHallPage() {
   );
 
   async function refresh() {
-    // 失败保留上次成功数据（P1-8：勿抹成 null 令开标记录区静默消失）；首屏（project 为空）时由错误态 + 重试展示
+    // 失败保留上次成功数据（P1-8：勿抹成 null 令开标记录区静默消失）；首屏（project 为空）时由错误态 + 刷新展示
     try {
       const [p, recRes, list] = await Promise.all([
         bidApi.getProject(projectId),
@@ -163,8 +169,10 @@ export default function OpeningHallPage() {
             else if (rr?.decryptResult) setDecryptStatus(rr.decryptResult === '解密成功' ? 'SUCCESS' : rr.decryptResult);
           })
           .catch(() => { /* 拉取失败保留上次成功记录 */ }),
-        // 开标前端点返回 400 OPENING_NOT_STARTED——捕获后置空列表，页面不报错
-        supplierApi.getOpeningRecords(projectId).catch(() => null),
+        // 读唱标记录列表：不是本项目投标人（403）、开标还没开始（400）都是接口的正常答复——项目编号不存在时
+        // 也是 403（先查名册）。声明这两类状态码是预期内的，接口层不再弹提示；失败照旧置空列表、页面不报错。
+        // 服务异常、断网不在此列，照常提示——总表空着却不吭声，开标现场会以为没有人被唱标
+        supplierApi.getOpeningRecords(projectId, { silentStatuses: [400, 403] }).catch(() => null),
       ]);
       setProject(p);
       setProjectMissing(!p);
@@ -203,11 +211,15 @@ export default function OpeningHallPage() {
     if (err) toast.error("加载供应商信息失败，会话暂不可用");
   }
 
-  /** 首屏加载逻辑：挂载与「重试」共用 */
+  /** 首屏加载逻辑：挂载与「刷新」共用 */
   async function bootstrap() {
     setBootstrapping(true);
-    await Promise.all([loadProfile(), refresh(), loadPresence()]);
-    setBootstrapping(false);
+    try {
+      await Promise.all([loadProfile(), refresh(), loadPresence()]);
+    } finally {
+      // 读取途中抛了错也要撤掉首屏标记，否则页面停在「加载中…」
+      setBootstrapping(false);
+    }
     if (loadErrorRef.current && !projectRef.current) toast.error(loadErrorMsgRef.current);
   }
 
@@ -289,21 +301,34 @@ export default function OpeningHallPage() {
 
   // A-113：两表同一 config 渲染——公开总表列序（config 缺失回退默认四列=现状渲染）、
   // 本司对比区动态字段增显行（仅 config 动态键且有值；无密封源不做比对，仅展示）。
-  // 必须位于下方错误态 early return 之前——否则「失败→重试成功」两次渲染 hooks 数量
+  // 必须位于下方错误态 early return 之前——否则「失败→刷新成功」两次渲染 hooks 数量
   // 不一致，React 运行时崩溃（2026-11-05 :3004 排查实录）
   const tableFields = useMemo(() => resolveOpeningFields(fieldConfig), [fieldConfig]);
   const myOtherRows = useMemo(() => otherOpeningRows(tableFields, record), [tableFields, record]);
 
-  // 首屏加载失败（尚无项目数据）：错误态 + 重试
+  // 首屏加载失败（尚无项目数据）：错误态 + 刷新
   if (loadError && !project) {
     return (
       <div className="hall">
         <div className="hall-error">
           <EmptyState role="alert" icon={CloudOff} title={loadErrorMsg || "加载开标大厅数据失败"}>
             <SpButton variant="primary" loading={bootstrapping} onClick={bootstrap}>
-              重试
+              刷新
             </SpButton>
           </EmptyState>
+        </div>
+      </div>
+    );
+  }
+
+  // 首屏读取中：只出「加载中…」，项目读回来再出大厅。排在错误态之后：点「刷新」时人留在错误块上，
+  // 不在两块之间来回闪。条件带着「还没有项目数据」这一半：开标中由实时消息触发的刷新不置首屏标记，
+  // 已有大厅数据时也不该被加载块挡住
+  if (bootstrapping && !project) {
+    return (
+      <div className="hall">
+        <div className="hall-error">
+          <LoadingBlock />
         </div>
       </div>
     );
@@ -356,7 +381,7 @@ export default function OpeningHallPage() {
                   <Wifi size={14} strokeWidth={2} />
                   {wsConnection === "connected" ? "实时" : wsConnection === "reconnecting" ? "正在重连…" : "已断开"}
                 </span>
-                <button type="button" className="neu-btn-xs" onClick={() => { wsReconnectNow(); refresh().catch(() => {}); }}>
+                <button type="button" className="neu-btn-xs" onClick={() => { wsReconnectNow(); setReuploadRecheck((n) => n + 1); refresh().catch(() => {}); }}>
                   刷新
                 </button>
               </div>
@@ -484,7 +509,7 @@ export default function OpeningHallPage() {
               )}
               {isOpening && (record?.submitted as any)?.envelopeVersion === 'dual-v3'
                 && String(decryptStatus).toUpperCase() === 'DANGER' && (
-                <CaBidReuploadCard projectId={projectId} onReuploaded={() => refresh()} />
+                <CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} onReuploaded={() => refresh()} />
               )}
               {canDispute && !record?.handleResult && (
                 <SpButton warning onClick={() => setDisputeOpen(true)}>
@@ -581,7 +606,7 @@ export default function OpeningHallPage() {
             <div className="hall-card__body">
               <EmptyState role="alert" icon={MessageSquareOff} title="会话加载失败">
                 <SpButton variant="primary" onClick={retryProfile}>
-                  重试
+                  刷新
                 </SpButton>
               </EmptyState>
             </div>

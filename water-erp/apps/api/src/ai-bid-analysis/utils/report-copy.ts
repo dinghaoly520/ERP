@@ -1,7 +1,7 @@
 // apps/api/src/ai-bid-analysis/utils/report-copy.ts
 // 分析报告（DOCX）里的几段文字怎么写，抽成纯函数，便于单测；2026-12-02 随「先比对、后评分」与
 // 「价格分跟评标办法走」新增：结论三值标签、价格项的计算依据、★条款的「未满足 / 需人工核对」两份清单、排名表的资格列。
-import type { AiPriceBasis } from '@water-erp/shared';
+import { priceItemText, type AiPriceBasis } from '@water-erp/shared';
 
 /** 审查项结论标签：通过 / 不通过 / 待核对；没有结论（旧结果、有分值的评分项）的不加标签 */
 export function passTag(pass: boolean | null | undefined): string {
@@ -11,11 +11,12 @@ export function passTag(pass: boolean | null | undefined): string {
   return '';
 }
 
-/** 价格项的计算依据一行（排在「理由」前面）；旧结果没有依据时返回 null、不显示 */
+/**
+ * 价格项的计算依据一行（排在「理由」前面）；旧结果没有依据时返回 null、不显示。
+ * 写法取自共享包的 priceItemText（报告文档与专家门户同一份），这里只是报告文字这一侧的入口。
+ */
 export function priceBasisLine(item: { priceBasis?: AiPriceBasis | null }): string | null {
-  const basis = item.priceBasis;
-  if (!basis?.label) return null;
-  return `计算依据：${basis.label}${basis.source ? `（${basis.source}）` : ''}${basis.note ? `——${basis.note}` : ''}`;
+  return priceItemText(item).basisLine;
 }
 
 const textLines = (list: unknown): string[] =>

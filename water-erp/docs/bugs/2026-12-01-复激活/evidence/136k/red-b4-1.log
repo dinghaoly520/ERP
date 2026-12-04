@@ -1,0 +1,175 @@
+✔ 初始 loading 态渲染 null（服务端锚点闸内建——非 OPENING/非 v3 不出卡） (2.13651ms)
+✔ 组件源码守卫：reuseNonce/nextRevisionContext/unwrapSealedFields 三契约接线 (0.195807ms)
+✔ 证书过期：「开标期补传」置灰；原因直接写在页面上，不藏在悬浮提示里；给出「前往重新绑定」；不出弹窗 (5.01068ms)
+✖ 平台暂时收不了：「开标期补传」置灰；原因写在页面上；没有去证书页的按钮（这件事用不着动证书）；不出弹窗 (0.327225ms)
+✖ 补传要用的信息取不到（请刷新重试）：「开标期补传」置灰，只有一句标题；没有正文就不留空的那一行 (0.177848ms)
+✖ 补传卡：证书过没过期走提交页同一个判定，时间取服务器时钟；要把原因说出来的情形只出「置灰＋原因」，不进入可补传的状态 (1.536245ms)
+✔ 开标大厅：操作行允许换行，原因说明占满一行、排在按钮行之后；补传入口的挂载点没动 (0.626067ms)
+✔ 没绑证书：说「请先绑定」，不说平台没开放（接口把旧方式列为可用也不算数） (0.675707ms)
+✔ 旧的绑定方式（不是 CA 证书绑定）等同于没绑 (0.066011ms)
+✔ 已绑定但签名证书没有指纹：不能投，仍按「请先绑定」说 (0.053501ms)
+✔ 已绑定：就绪，身份、绑定、指纹、平台加密证书原样交给投递 (0.383251ms)
+✔ 已绑定就绪与否只看绑定：不再读「可投递方式」那个字段 (0.213811ms)
+✔ 已绑定、但签名证书已经过了有效期：单独一种情形，不算就绪（接口要等传完文件才拒，页面得先说出来） (0.054364ms)
+✔ 过没过期按传入的时间判，与接口的闸同一口径：失效那一刻起就算过期，前一毫秒还不算 (0.054054ms)
+✔ 接口没给失效时间、或读不出来：不当作过期（交给接口把关，页面不误拦） (0.084233ms)
+✔ 不传时间就按当前时间判——把用例里的时钟拨到失效那一刻：过期；拨回前一毫秒：就绪 (0.130486ms)
+✔ 已绑定但取不到供应商身份：单独一种情形（不是「请先绑定」） (0.098379ms)
+✔ 已绑定、平台加密证书没就位（接口回 ADMIN_CERT_MISSING）：平台侧的情形，不让人刷新 (0.053586ms)
+✔ 已绑定、平台加密证书取不到的其它原因（断网、服务异常、返回缺字段）：按「获取失败，请刷新」说 (0.041836ms)
+✔ 判定顺序：没绑证书优先于其它情形——没绑的人先看到自己能做的事 (0.095323ms)
+✔ 五种不能投的情形各有一句标题；就绪时没有提示 (0.132295ms)
+✔ 「请先绑定」：正文说清为什么要绑、去哪绑、绑定前能做什么，并给出「前往绑定」 (0.088229ms)
+✔ 「证书已过期」：说这张证书不能用了、去哪重新绑定、绑定前能存草稿；按钮叫「前往重新绑定」（人已经绑过，不叫「前往绑定」） (0.123919ms)
+✔ 开标大厅的「开标期补传」遇到证书过期：和提交页说同一句——只把「提交标书」换成「补传标书」；大厅页没有表单，不带「可以先存草稿」那半句 (0.053406ms)
+✖ 开标大厅的补传入口遇到「平台暂时收不了」「信息取不到」：和提交页说同一句——只把「标书」换成「补传的标书」、「投递」换成「补传」；这两种情形没有去证书页的按钮 (0.122724ms)
+✖ 补传入口在三种情形下把原因说出来：证书已过期、平台暂时收不了、信息取不到；就绪、没绑、取不到身份不出提示 (3.095718ms)
+✔ 其余三种情形不带去证书页的按钮，也不挂「投递前需绑定 CA 证书」那句正文 (0.075565ms)
+✔ 平台侧的情形不让人刷新；取不到信息的情形才让人刷新 (0.05263ms)
+✖ 「平台暂时收不了」这句话（2026-12-03 优化，定稿照录）：先说明不是供应商证书的问题，再说找谁、平台恢复以后就能投 (0.200034ms)
+✖ 文案里没有内部说法（版本、通道、开关、字段、产品名） (0.093671ms)
+✔ 绑定判据：平台认它是 CA 证书绑定才算，其余一律不算 (0.04798ms)
+✔ 签名证书指纹：有才给，缺了或不是字符串给 null (0.032874ms)
+✔ 签名证书过没过期：失效时间不晚于现在就算（接口的闸也是这么比的）；没有失效时间、不是字符串、读不出来都不算 (0.051891ms)
+✔ 提交页的判定用共用的「过没过期」判据，不自己读失效时间 (0.110316ms)
+✔ 「不再自己判」的两条正则：肯定、否定两种写法都拦，正常取值不误伤 (0.10276ms)
+✔ 绑定向导、U盾页从这个模块取判据，不再各自读字段；提交页、补传卡经判定函数用同一个判据 (0.625725ms)
+✔ 过了截止时间：标题说出截止时间和后果 (0.535016ms)
+✔ 截止那一刻起就算过；截止之前不算 (0.090573ms)
+✔ 没到截止时间、没有截止时间或截止时间读不出来：说「不在投标阶段」，不编时间 (0.045221ms)
+✔ 提交页不再按「可投递方式」判，旧句子已删 (0.113625ms)
+✔ 提交页：平台加密证书那一次读取静默——原因由页面自己的提示说，不另外弹接口原话 (0.050652ms)
+✔ 提交页：提示条的标题、正文、按钮都取自判定结果，不再对所有原因挂同一句正文 (0.067532ms)
+✔ 提交页：判证书过没过期用的是服务器时间（本机时钟不对时截止时间都不信，证书有效期同理） (0.144126ms)
+✔ 提交页：U盾环境查询仍是共用加载段的最后一步（接口返回后不再自动丢掉判定结果） (0.072282ms)
+✔ 提交页：重新检查证书环境时，上一次的结论（就绪的四样东西、提示条）先一并清掉，不会新旧并存 (0.337434ms)
+✔ 提交页：证书页入口只有「证书与U盾」一处路径 (0.072926ms)
+✔ 提交页：「不能投标」的标题说出原因（截止已过／不在投标阶段） (0.062641ms)
+✔ 这一页在门户里只有一个名字：没有哪里把它叫「U盾管理」（菜单、工作台、页面标题、提示一律「证书与U盾」） (8.044481ms)
+ℹ tests 48
+ℹ suites 0
+ℹ pass 41
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 279.915382
+
+✖ failing tests:
+
+test at src/components/__tests__/ca-bid-reupload-card.test.tsx:2:5669
+✖ 平台暂时收不了：「开标期补传」置灰；原因写在页面上；没有去证书页的按钮（这件事用不着动证书）；不出弹窗 (0.327225ms)
+  TypeError: Cannot read properties of undefined (reading 'title')
+      at CaBidReuploadBlockedView (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/components/ca-bid-reupload-card.tsx:269:57)
+      at Object.react_stack_bottom_frame (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:9808:18)
+      at renderWithHooks (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5062:19)
+      at renderElement (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5497:23)
+      at retryNode (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6417:31)
+      at performWork (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:7435:17)
+      at startWork (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:8270:7)
+      at renderToStringImpl (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:8380:7)
+      at process.env.NODE_ENV.exports.renderToStaticMarkup (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:9861:14)
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/components/__tests__/ca-bid-reupload-card.test.tsx:73:16)
+
+test at src/components/__tests__/ca-bid-reupload-card.test.tsx:2:7442
+✖ 补传要用的信息取不到（请刷新重试）：「开标期补传」置灰，只有一句标题；没有正文就不留空的那一行 (0.177848ms)
+  TypeError: Cannot read properties of undefined (reading 'title')
+      at CaBidReuploadBlockedView (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/components/ca-bid-reupload-card.tsx:269:57)
+      at Object.react_stack_bottom_frame (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:9808:18)
+      at renderWithHooks (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5062:19)
+      at renderElement (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5497:23)
+      at retryNode (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6417:31)
+      at performWork (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:7435:17)
+      at startWork (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:8270:7)
+      at renderToStringImpl (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:8380:7)
+      at process.env.NODE_ENV.exports.renderToStaticMarkup (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/node_modules/.pnpm/react-dom@19.2.4_react@19.2.4/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:9861:14)
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/components/__tests__/ca-bid-reupload-card.test.tsx:88:16)
+
+test at src/components/__tests__/ca-bid-reupload-card.test.tsx:2:8557
+✖ 补传卡：证书过没过期走提交页同一个判定，时间取服务器时钟；要把原因说出来的情形只出「置灰＋原因」，不进入可补传的状态 (1.536245ms)
+  AssertionError [ERR_ASSERTION]: 判定之后先取提示，有提示才走置灰这一支
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/components/__tests__/ca-bid-reupload-card.test.tsx:101:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at src/lib/__tests__/submit-readiness.test.ts:2:13892
+✖ 开标大厅的补传入口遇到「平台暂时收不了」「信息取不到」：和提交页说同一句——只把「标书」换成「补传的标书」、「投递」换成「补传」；这两种情形没有去证书页的按钮 (0.122724ms)
+  TypeError: Cannot read properties of undefined (reading 'title')
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/lib/__tests__/submit-readiness.test.ts:208:49)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7)
+
+test at src/lib/__tests__/submit-readiness.test.ts:2:15594
+✖ 补传入口在三种情形下把原因说出来：证书已过期、平台暂时收不了、信息取不到；就绪、没绑、取不到身份不出提示 (3.095718ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + null
+  - undefined
+  
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/lib/__tests__/submit-readiness.test.ts:221:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/lib/__tests__/submit-readiness.test.ts:2:17896
+✖ 「平台暂时收不了」这句话（2026-12-03 优化，定稿照录）：先说明不是供应商证书的问题，再说找谁、平台恢复以后就能投 (0.200034ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '平台暂时无法接收加密标书'
+  - '平台暂时无法接收标书'
+             ^
+  
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/lib/__tests__/submit-readiness.test.ts:248:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '平台暂时无法接收加密标书',
+    expected: '平台暂时无法接收标书',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/lib/__tests__/submit-readiness.test.ts:2:18751
+✖ 文案里没有内部说法（版本、通道、开关、字段、产品名） (0.093671ms)
+  TypeError: Cannot read properties of undefined (reading 'title')
+      at <anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/lib/__tests__/submit-readiness.test.ts:265:29)
+      at Array.map (<anonymous>)
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-platform/water-erp/apps/supplier-portal-next/src/lib/__tests__/submit-readiness.test.ts:265:8)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7)

@@ -1,0 +1,43 @@
+##### 136k 第六批全量闸｜2026-12-03 12:31:40｜HEAD 4f8ffaa86（分支 fix/136k-batch6-hall-platform-copy，合回本地 main 的点）｜工作区 0 个改动
+##### 门户全量单测
+ℹ tests 536
+ℹ suites 0
+ℹ pass 536
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+exit=0
+##### 两个用例文件
+ℹ tests 51
+ℹ pass 51
+ℹ fail 0
+exit=0
+##### 门户类型检查
+exit=0
+##### eslint（本批改动的四个文件）
+
+/home/asus/桌面/ERP/.worktrees/hall-platform-copy/water-erp/apps/supplier-portal-next/src/components/ca-bid-reupload-card.tsx
+   13:52  warning  'UploadCloud' is defined but never used   @typescript-eslint/no-unused-vars
+  189:17  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+✖ 2 problems (0 errors, 2 warnings)
+
+exit=0
+##### 文案巡检 copy-lint.sh --ci
+── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
+✓ 文案巡检通过
+exit=0
+##### copy-lint.selftest.sh
+  PASS 测试文件不扫
+
+✓ copy-lint 自测：42 项全过
+exit=0
+##### cgzxui 红牌检查
+
+──── 硬性模式（--ci 阻断级）────
+
+红牌 --ci：0 处硬性违规 → PASS
+exit=0
+##### 接口与共享包自 0994bf918 起有没有改动（为空=没有改动，第四批那次的接口全量单测与类型检查结果仍适用）
+##### 结束 2026-12-03 12:31:51｜工作区 0 个改动

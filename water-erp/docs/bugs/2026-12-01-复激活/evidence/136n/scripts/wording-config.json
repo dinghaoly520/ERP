@@ -1,0 +1,374 @@
+{
+  "public-portal": {
+    "path": "src/lib/refresh-button-wording.test.ts",
+    "detail": [
+      "这一轮改了 2 个按钮（公告列表、首页公告区读取失败后的那一个），原来写「重新加载」。本门户里没有留着「重试」的地方。"
+    ],
+    "renamed": [
+      [
+        "app/announcements/page.tsx",
+        1
+      ],
+      [
+        "app/home-client.tsx",
+        1
+      ]
+    ],
+    "srcUrl": "..",
+    "registered": []
+  },
+  "web": {
+    "path": "src/lib/refresh-button-wording.test.ts",
+    "detail": [
+      "这一轮改了 21 个按钮：各页读取失败后重新读的那一个（18 处）、个人中心重新载入整页的那一个、评标回流包的两个，",
+      "原来写「重试」或「重新加载」；两个悬浮提示与一句说明（「加载失败，请点击刷新」）里指路的名字跟着改。",
+      "留着「重试」的：重试一个动作的按钮——重新归档、导入准备、流标、重发通知、关联开评标项目、重新上传、把失败的分析任务重新入队、",
+      "重新解析文件、大模型生成（供应商画像、资格分析、风险简报）；以及操作日志里的一个动作名、服务端的一句内部日志。"
+    ],
+    "renamed": [
+      [
+        "app/(main)/admin/compliance-rules/page.tsx",
+        1
+      ],
+      [
+        "app/(main)/admin/health/page.tsx",
+        1
+      ],
+      [
+        "app/(main)/expert/[id]/page.tsx",
+        3
+      ],
+      [
+        "app/(main)/expert/ranking/page.tsx",
+        1
+      ],
+      [
+        "app/(main)/expert/repository/page.tsx",
+        1
+      ],
+      [
+        "app/(main)/expert/statistics/page.tsx",
+        1
+      ],
+      [
+        "app/(main)/procurements/page.tsx",
+        1
+      ],
+      [
+        "app/(main)/supplier/dashboard/page.tsx",
+        1
+      ],
+      [
+        "app/(main)/supplier/repository/page.tsx",
+        1
+      ],
+      [
+        "components/admin/health/operation-log-tab.tsx",
+        1
+      ],
+      [
+        "components/contracts/contract-stage-modal.tsx",
+        1
+      ],
+      [
+        "components/expert/expert-evaluation-dialog.tsx",
+        1
+      ],
+      [
+        "components/home/dashboard-home.tsx",
+        1
+      ],
+      [
+        "components/profile/personal-center-page.tsx",
+        1
+      ],
+      [
+        "components/progress/progress-content.tsx",
+        1
+      ],
+      [
+        "components/projects/bid-confirm-panel.tsx",
+        1
+      ],
+      [
+        "components/projects/bid-confirm/handover-preview.tsx",
+        2
+      ],
+      [
+        "components/supplier/participation-tab.tsx",
+        1
+      ]
+    ],
+    "srcUrl": "..",
+    "registered": [
+      [
+        "app/(main)/expert/[id]/page.tsx",
+        "<button onClick={() => retryTab('risk')} className=\"neu-btn-xs is-info\"><RefreshCw size={12} />重试</button>",
+        1,
+        "风险简报由大模型生成——重试的是「再生成一次」这个动作，不是重新读数据（页面写着「正在生成风险简报」）"
+      ],
+      [
+        "app/(main)/notifications/page.tsx",
+        "BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',",
+        1,
+        "操作日志里的动作名（审计动作码的中文名），不是按钮"
+      ],
+      [
+        "components/assistant/knowledge-panel.tsx",
+        "<RotateCw size={12} />重试",
+        1,
+        "重新解析失败的知识库文件（重新入队）——重试的是一个动作"
+      ],
+      [
+        "components/procurements/history-import-wizard.tsx",
+        "<button type=\"button\" onClick={() => void runApply()} className=\"neu-btn-soft !h-[38px]\">重试归档</button>",
+        1,
+        "重新执行历史数据归档——重试的是一个动作"
+      ],
+      [
+        "components/procurements/history-import-wizard.tsx",
+        "<button type=\"button\" onClick={() => void runPrepare()} className=\"neu-btn-soft !h-[38px]\">重试</button>",
+        1,
+        "重新执行导入准备——重试的是一个动作"
+      ],
+      [
+        "components/projects/bid-confirm/abort-dialog.tsx",
+        "<button type=\"button\" onClick={() => setStep('idle')} className=\"neu-btn-soft\">重试</button>",
+        1,
+        "流标失败后回到第一步重来——重试的是一个动作"
+      ],
+      [
+        "components/projects/bid-confirm-panel.tsx",
+        "<BellRing size={14} /> 重试通知",
+        1,
+        "重新发送通知——重试的是一个动作"
+      ],
+      [
+        "components/projects/score-standard-card.tsx",
+        "重试",
+        1,
+        "重新关联开评标项目——重试的是一个动作"
+      ],
+      [
+        "components/supplier/portrait-tab.tsx",
+        "<button onClick={() => fetchPortrait(true)} className=\"neu-btn-xs\">重试</button>",
+        1,
+        "供应商画像由大模型分析——重试的是「再分析一次」这个动作（页面写着「AI 正在分析」）"
+      ],
+      [
+        "components/supplier/qualification-analysis-panel.tsx",
+        "<RefreshCw size={12} /> 重试",
+        1,
+        "资格分析由大模型生成——重试的是「再分析一次」这个动作"
+      ],
+      [
+        "components/upload/upload-progress-list.tsx",
+        "<RotateCcw size={10} /> 重试",
+        2,
+        "重新上传这一个文件——重试的是一个动作"
+      ],
+      [
+        "components/admin/health/overview-tab.tsx",
+        "<button onClick={() => setConfirmAct({ kind: 'retry', queue: key, failed: q.failed })} className=\"neu-btn-xs is-warning\" disabled={busy}>重试失败</button>",
+        1,
+        "把队列里失败的分析任务重新入队——重试的是一个动作"
+      ],
+      [
+        "components/admin/health/overview-tab.tsx",
+        "{confirmAct?.kind === 'retry' ? '确认重试' : '确认移除'}",
+        1,
+        "确认把失败的任务重新入队——重试的是一个动作"
+      ],
+      [
+        "components/tender-review/files-panel-compact.tsx",
+        "title={file.error ? `失败原因：${file.error}（点击重试）` : '重新解析'}",
+        1,
+        "重新解析失败的文件——重试的是一个动作（图标按钮，说明在悬浮提示里）"
+      ],
+      [
+        "proxy.ts",
+        "console.warn(`[proxy] upstream 响应体中断，重试 GET ${targetUrl}`);",
+        1,
+        "服务端内部日志，不给人看"
+      ]
+    ]
+  },
+  "expert-portal": {
+    "path": "src/lib/__tests__/refresh-button-wording.test.ts",
+    "detail": [
+      "这一轮改了 9 个按钮，都是重新读一遍：读取失败后的 6 个（桌面与平板的项目页、邀请页、条款响应数据、辅助评标面板、跨供应商对比）、",
+      "页面出错后重新载入的 1 个，原来写「重试」或「重新加载」；身份验证失败后重新读登录状态的 2 个（桌面外壳、平板布局），",
+      "连「重试中…」一起改成「刷新中…」。",
+      "留着「重试」的：重连实时连接的两个（桌面评标页、平板评标页）、提示条上重新登记留档照的那一个、重新启动摄像头的那一个，",
+      "以及「请点击「确认签到」重试」这几句提示（说的是那个动作，不是按钮名）。"
+    ],
+    "renamed": [
+      [
+        "app/(app)/evaluate/[id]/page.tsx",
+        2
+      ],
+      [
+        "app/(tablet)/tablet/evaluate/[id]/page.tsx",
+        1
+      ],
+      [
+        "app/invitation/[projectId]/page.tsx",
+        1
+      ],
+      [
+        "components/error-boundary.tsx",
+        1
+      ],
+      [
+        "components/evaluate/assist/assist-panel.tsx",
+        1
+      ],
+      [
+        "components/evaluate/assist/cross-bidder-layer.tsx",
+        1
+      ],
+      [
+        "components/app-shell.tsx",
+        1
+      ],
+      [
+        "app/(tablet)/layout.tsx",
+        1
+      ]
+    ],
+    "srcUrl": "../..",
+    "registered": [
+      [
+        "app/(app)/evaluate/[id]/page.tsx",
+        "toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');",
+        1,
+        "提示句，说的是「确认签到」这个动作（上传留档照后重新签到），不是按钮名"
+      ],
+      [
+        "app/(app)/evaluate/[id]/page.tsx",
+        "toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));",
+        1,
+        "提示句，说的是「确认签到」这个动作，不是按钮名"
+      ],
+      [
+        "app/(app)/evaluate/[id]/page.tsx",
+        "<button onClick={_wsReconnect} className={`neu-btn-xs ${_wsConn === 'reconnecting' ? 'is-warning' : 'is-danger'}`}>重试</button>",
+        1,
+        "重连实时连接——重试的是一个动作，不是重新读数据；与平板评标页同款"
+      ],
+      [
+        "app/(pair)/tablet/pair/page.tsx",
+        "action: { label: '重试', onClick: () => void finish(payload) },",
+        1,
+        "提示条上的动作按钮：重新登记留档照（提交），是一个动作"
+      ],
+      [
+        "app/(tablet)/tablet/evaluate/[id]/page.tsx",
+        "toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」');",
+        1,
+        "提示句，说的是「确认签到」这个动作，不是按钮名（与桌面评标页同款）"
+      ],
+      [
+        "app/(tablet)/tablet/evaluate/[id]/page.tsx",
+        "toast.error(userFacingMessage(e, '签到失败，请点击「确认签到」重试'));",
+        1,
+        "提示句，说的是「确认签到」这个动作，不是按钮名（与桌面评标页同款）"
+      ],
+      [
+        "app/(tablet)/tablet/evaluate/[id]/page.tsx",
+        "<button type=\"button\" onClick={wsReconnect} className={`neu-btn-xs shrink-0 !h-9 !px-3 ${wsConnection === 'reconnecting' ? 'is-warning' : 'is-danger'}`}>重试</button>",
+        1,
+        "重连实时连接——重试的是一个动作，不是重新读数据；与桌面评标页同款"
+      ],
+      [
+        "components/signin-camera.tsx",
+        "重试摄像头",
+        1,
+        "重新启动摄像头——重试的是一个动作，不是重新读数据"
+      ]
+    ]
+  },
+  "bid-portal": {
+    "path": "src/lib/__tests__/refresh-button-wording.test.ts",
+    "detail": [
+      "这一轮改了 9 个按钮，都是重新读一遍：任务板两个、归档端、页面出错后的三处（任务板的边界页、归档端的边界页、整页出错）、",
+      "澄清记录、评标室口令、签字状态，原来写「重试」或「重新加载」；边界页说明里指路的名字跟着改（「可以点「刷新」再试一次」）。",
+      "留着「重试」的：「重试所选」（重新跑所选供应商的 AI 分析，是一个动作），以及一句提示（「请点击右上角「创建下一轮」重试」）。"
+    ],
+    "renamed": [
+      [
+        "app/(dashboard)/bid/archive/error.tsx",
+        1
+      ],
+      [
+        "app/(dashboard)/bid/archive/page.tsx",
+        1
+      ],
+      [
+        "app/(dashboard)/bid/error.tsx",
+        1
+      ],
+      [
+        "app/(dashboard)/bid/page.tsx",
+        2
+      ],
+      [
+        "components/error-boundary.tsx",
+        1
+      ],
+      [
+        "components/workspace/clarifications-block.tsx",
+        1
+      ],
+      [
+        "components/workspace/signing-tab.tsx",
+        1
+      ],
+      [
+        "components/workspace/evaluation-view.tsx",
+        1
+      ]
+    ],
+    "srcUrl": "../..",
+    "registered": [
+      [
+        "components/workspace/round-block.tsx",
+        "toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮」重试。');",
+        1,
+        "提示句，说的是「创建下一轮」这个动作（再次点那个按钮），不是按钮名"
+      ],
+      [
+        "components/workspace/ai-analysis-card.tsx",
+        "重试所选（{selectedRetry.length}/{retryable.length} 家）",
+        1,
+        "重新跑所选供应商的 AI 分析——重试的是一个动作，不是重新读数据"
+      ]
+    ]
+  },
+  "mobile-portal": {
+    "path": "src/lib/__tests__/refresh-button-wording.test.ts",
+    "detail": [
+      "这一轮改了 2 个按钮（历史会话、页顶错误横幅上重新读一遍的那一个），原来写「重试」。",
+      "留着「重试」的：水叮当里「重新发送这一条提问」的按钮——它重试的是一个动作。"
+    ],
+    "renamed": [
+      [
+        "app/(main)/chat/page.tsx",
+        1
+      ],
+      [
+        "components/m/error-banner.tsx",
+        1
+      ]
+    ],
+    "srcUrl": "../..",
+    "registered": [
+      [
+        "app/(main)/chat/page.tsx",
+        "<RefreshCw size={11} /> 重试",
+        1,
+        "重新发送这一条提问——重试的是一个动作，不是重新读数据"
+      ]
+    ]
+  }
+}

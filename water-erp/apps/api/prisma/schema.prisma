@@ -297,7 +297,7 @@ model AiBidAnalysisTask {
   scoringCriteriaSnapshot Json? // AI 推断的评分标准快照（不回填 BidScoreItem，见方案 15.8）
   aiProvenance            Json? // P0-D：模型/prompt 版本快照（{ model, ranAt, promptVersions }）
   llmUsage                Json? // 模型调用用量（token），按阶段累计（{ tenderExtraction: UsageSnapshot }），记最近一次尝试
-  failureReason           String? // 最近一次失败的中文原因（用户可读）；离开 FAILED 即清空
+  failureReason           String? // 任务失败的中文原因（用户可读）；离开 FAILED 即清空。例外（2026-12-02）：收尾时分析报告没生成——任务置 COMPLETED_WITH_ERRORS 并在这里写明原因，下次收尾成功即清
   createdAt               DateTime             @default(now())
   updatedAt               DateTime             @updatedAt
   completedAt             DateTime?

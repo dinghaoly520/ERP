@@ -64,7 +64,8 @@ const SIGNATURE_SVC = { provide: SignatureService, useValue: { verify: jest.fn()
    成环（bid.module imports SupplierModule 会在模块加载期即 ReferenceError: Cannot access 'BidModule'
    before initialization），故 BidService 经 ModuleRef 懒解析 BidIntentOversightService（strict:false
    跨模块检索）而非构造器直注。真实 ModuleRef 在 TestingModule 自动注册；显式 useValue 覆盖后
-   get() 恒回本 mock——BidService 内唯一 moduleRef.get 消费点即 fireIntentSweep。 */
+   get() 恒回本 mock——用这枚桩的用例里，moduleRef.get 的消费点只有 fireIntentSweep。
+   第二个消费点是 regenerateAiReport（2026-12-03，取 AiReportWriterService）：那组用例自带 ModuleRef 桩。 */
 const INTENT_OVERSIGHT_MOCK = { sweepProject: jest.fn().mockResolvedValue({ created: 0 }), sweepAll: jest.fn() };
 const MODULE_REF_SVC = { provide: ModuleRef, useValue: { get: jest.fn().mockReturnValue(INTENT_OVERSIGHT_MOCK) } };
 
@@ -3637,6 +3638,8 @@ describe('BidService — getAiAnalysisProgress', () => {
 
   beforeEach(async () => {
     prisma = { aiBidAnalysisTask: { findUnique: jest.fn() } };
+    // 报告行默认「文档在」——正常收尾后的现场；存量残缺的用例各自改写这一次返回
+    prisma.aiBidReport = { findUnique: jest.fn().mockResolvedValue({ docxFileId: 'fa-report' }) };
     // F14：队列 mock 默认「worker 活着」（active=1）——probeWorkerIdle 早退 false，既有用例行为不变
     tenderQ = { getJobCounts: jest.fn().mockResolvedValue({ active: 1, waiting: 0, delayed: 0 }), getJob: jest.fn() };
     bidderQ = { getJobCounts: jest.fn().mockResolvedValue({ active: 1, waiting: 0, delayed: 0 }), getJob: jest.fn() };
@@ -3838,6 +3841,132 @@ describe('BidService — getAiAnalysisProgress', () => {
     prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'FAILED', bidderResults: [] }));
     const legacy = await service.getAiAnalysisProgress('p1', NOW);
     expect(legacy.anomaly).toMatchObject({ taskFailed: true, hasAnomaly: true, taskFailureReason: null, failedReasons: [] });
+  });
+
+  /* ── 2026-12-02：收尾时报告没生成——原因落在任务行，进度聚合带出来（评标管理进度卡显示） ── */
+  const REPORT_REASON = '分析报告生成未完成：系统出错，请稍后重试；持续失败请联系系统维护人员';
+
+  it('报告没生成：带出 reportFailed 与原因、算异常；任务级失败原因仍为空（任务本身没失败）', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS', failureReason: REPORT_REASON, bidderResults: [
+        mkBidder({ id: 'br1', status: 'COMPLETED' }),
+        mkBidder({ id: 'br2', bidSupplierId: 'bs2', status: 'COMPLETED' }),
+      ],
+    }));
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+    expect(res).toMatchObject({ taskStatus: 'COMPLETED_WITH_ERRORS', total: 2, completed: 2, failed: 0 });
+    expect(res.anomaly).toMatchObject({
+      hasAnomaly: true, taskFailed: false, taskFailureReason: null, failedNames: [], stuckNames: [],
+      reportFailed: true, reportFailureReason: REPORT_REASON,
+    });
+  });
+
+  it('报告没生成、同时有失败家：两样都带出——失败家的原因照旧，报告的原因另给', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS', failureReason: REPORT_REASON, bidderResults: [
+        mkBidder({ id: 'br1', status: 'COMPLETED' }),
+        mkBidder({ id: 'br2', bidSupplierId: 'bs2', status: 'FAILED', bidSupplier: { supplierName: '乙公司' }, failureReason: '乙原因' }),
+      ],
+    }));
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+    expect(res.anomaly).toMatchObject({
+      hasAnomaly: true, failedNames: ['乙公司'], failedReasons: ['乙原因'], reportFailed: true, reportFailureReason: REPORT_REASON,
+    });
+  });
+
+  it('任务本身失败（招标文件那一步）的原因不算报告的原因；任务行没留原因也不算', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'FAILED', failureReason: '提取招标条款未完成：原因' }));
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({
+      taskFailed: true, reportFailed: false, reportFailureReason: null,
+    });
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS', failureReason: null, bidderResults: [
+        mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: '甲原因' }),
+      ],
+    }));
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({ reportFailed: false, reportFailureReason: null });
+  });
+
+  it('重试途中任务行还带着上一次的原因：任务没到结束态就不带出', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'ANALYZING', failureReason: REPORT_REASON, bidderResults: [mkBidder({ id: 'br1', status: 'SCORING' })],
+    }));
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({ hasAnomaly: false, reportFailed: false, reportFailureReason: null });
+  });
+
+  it('没有分析任务时两个新字段是零值', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(null);
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({ reportFailed: false, reportFailureReason: null });
+  });
+
+  /* ── 2026-12-03：存量残缺——收尾时报告没生成、任务行却没留原因（12-02 之前收尾出错只打告警），报告行没有文档 ── */
+  const TWO_COMPLETED = [
+    mkBidder({ id: 'br1', status: 'COMPLETED', bidSupplier: { supplierName: '甲公司' } }),
+    mkBidder({ id: 'br2', bidSupplierId: 'bs2', status: 'COMPLETED', bidSupplier: { supplierName: '乙公司' } }),
+  ];
+
+  it('存量残缺：任务已结束、任务行没留原因、完成满 2 家，报告行没有文档 → 算报告没生成（原因留空，卡片另有兜底）', async () => {
+    prisma.aiBidReport.findUnique.mockResolvedValue({ docxFileId: null });
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'COMPLETED', completedAt: fresh(1), bidderResults: TWO_COMPLETED }));
+
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+
+    expect(res).toMatchObject({ taskStatus: 'COMPLETED', total: 2, completed: 2, failed: 0 });
+    expect(res.anomaly).toMatchObject({
+      hasAnomaly: true, failedNames: [], stuckNames: [], taskFailed: false, taskFailureReason: null,
+      reportFailed: true, reportFailureReason: null,
+    });
+  });
+
+  it('存量残缺：报告行整行不存在 → 同样算报告没生成', async () => {
+    prisma.aiBidReport.findUnique.mockResolvedValue(null);
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'COMPLETED', completedAt: fresh(1), bidderResults: TWO_COMPLETED }));
+
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({ reportFailed: true, reportFailureReason: null });
+  });
+
+  it('存量残缺：任务带着失败家结束时同样认（完成满 2 家、报告行没有文档）', async () => {
+    prisma.aiBidReport.findUnique.mockResolvedValue({ docxFileId: null });
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS', bidderResults: [
+        ...TWO_COMPLETED,
+        mkBidder({ id: 'br3', bidSupplierId: 'bs3', status: 'FAILED', bidSupplier: { supplierName: '丙公司' }, failureReason: '丙原因' }),
+      ],
+    }));
+
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({
+      failedNames: ['丙公司'], failedReasons: ['丙原因'], reportFailed: true, reportFailureReason: null,
+    });
+  });
+
+  it('报告文档在：不算报告没生成（正常收尾的项目不因多查这一行而变红）', async () => {
+    prisma.aiBidReport.findUnique.mockResolvedValue({ docxFileId: 'fa-report' });
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'COMPLETED', completedAt: fresh(1), bidderResults: TWO_COMPLETED }));
+
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+
+    expect(res.anomaly).toMatchObject({ hasAnomaly: false, reportFailed: false, reportFailureReason: null });
+  });
+
+  it('完成不足 2 家：收尾本来就不出报告——不查报告行，也不算报告没生成', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
+      status: 'COMPLETED_WITH_ERRORS', bidderResults: [
+        mkBidder({ id: 'br1', status: 'COMPLETED', bidSupplier: { supplierName: '甲公司' } }),
+        mkBidder({ id: 'br2', bidSupplierId: 'bs2', status: 'FAILED', bidSupplier: { supplierName: '乙公司' }, failureReason: '乙原因' }),
+      ],
+    }));
+
+    const res = await service.getAiAnalysisProgress('p1', NOW);
+
+    expect(res.anomaly).toMatchObject({ reportFailed: false, reportFailureReason: null });
+    expect(prisma.aiBidReport.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('任务行有原因：以任务行的原因为准，不另查报告行', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'COMPLETED_WITH_ERRORS', failureReason: REPORT_REASON, bidderResults: TWO_COMPLETED }));
+
+    expect((await service.getAiAnalysisProgress('p1', NOW)).anomaly).toMatchObject({ reportFailed: true, reportFailureReason: REPORT_REASON });
+    expect(prisma.aiBidReport.findUnique).not.toHaveBeenCalled();
   });
 });
 
@@ -7087,5 +7216,260 @@ describe('BidService — autoCloseExpiredConfirmations（#61回归A）', () => {
       decryptResult: '解密成功',
     });
     expect(create.confirmStatus).not.toBe('PENDING');
+  });
+});
+
+/* ── AI 重新生成报告（regenerateAiReport，2026-12-03）——收尾时报告出错后的单独重做入口 ── */
+
+describe('BidService — regenerateAiReport', () => {
+  let service: BidService;
+  let prisma: any;
+  let writer: { writeReport: jest.Mock };
+  /** 分析进程收尾留下的原因（reportFailureReasonFor 的兜底那句） */
+  const REASON = '分析报告生成未完成：系统出错，请稍后重试；持续失败请联系系统维护人员';
+  const ENDED = ['COMPLETED', 'COMPLETED_WITH_ERRORS'];
+  const ok = (over: any = {}) => ({ id: 'br1', status: 'COMPLETED', ...over });
+  const mkTask = (over: any = {}) => ({
+    id: 't1', projectId: 'p1', status: 'COMPLETED_WITH_ERRORS', failureReason: REASON,
+    bidderResults: [ok(), ok({ id: 'br2' })],
+    ...over,
+  });
+
+  beforeEach(async () => {
+    writer = { writeReport: jest.fn().mockResolvedValue({ fileAssetId: 'fa1' }) };
+    prisma = {
+      bidProject: { findUnique: jest.fn(async () => ({ stage: 'EVALUATING', name: '测试项目' })) },
+      aiBidAnalysisTask: {
+        findUnique: jest.fn(async () => mkTask()),
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      // 默认现场：报告行在、但没有文档编号（收尾时报告那一步出错）
+      aiBidReport: { findUnique: jest.fn(async () => ({ docxFileId: null })) },
+      bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+      // 故意不提供 bidRequirementReview / bidScoreRecord / bidScorePointDecision：
+      // 重新生成报告不读专家的条款标注与评分（与「重新分析」不同），读了这里就会抛
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        { provide: PrismaService, useValue: prisma },
+        { provide: NotificationService, useValue: { create: jest.fn(), sendToRole: jest.fn(), sendToUser: jest.fn() } },
+        { provide: ScoreStandardValidator, useValue: { assertPassFailMaxScore: jest.fn(), assertPointsSumWithinMaxScore: jest.fn().mockResolvedValue(undefined), assertScoreStandardComplete: jest.fn().mockResolvedValue(undefined) } },
+        { provide: PriceFormulaService, useValue: { calculate: jest.fn().mockReturnValue(new Map()), getOverCeilingSuppliers: jest.fn().mockReturnValue([]) } },
+        BidService,
+        BidOpeningRecordService,
+        ADMIN_KEY_SVC, DUAL_ENVELOPE_SVC, SIGNATURE_SVC, GB_CODE_SVC,
+        // 第二个 moduleRef.get 消费点：这里给写报告服务（上一个消费点的桩对任何令牌都回同一个对象，不能共用）
+        { provide: ModuleRef, useValue: { get: jest.fn().mockReturnValue(writer) } },
+        BidScoreStandardService,
+        { provide: StorageService, useValue: { upload: jest.fn() } },
+      ],
+    }).compile();
+    service = module.get(BidService);
+  });
+
+  const expectNothingTouched = () => {
+    expect(writer.writeReport).not.toHaveBeenCalled();
+    expect(prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled();
+    expect(prisma.aiBidAnalysisTask.updateMany).not.toHaveBeenCalled();
+    expect(prisma.bidSupervisionLog.create).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  };
+
+  /* ── 拒绝路径：每种都先确认没碰任何东西 ── */
+
+  it('项目不存在 → 400 NOT_FOUND', async () => {
+    prisma.bidProject.findUnique.mockResolvedValue(null);
+    await expect(service.regenerateAiReport('p1', 'u1')).rejects.toMatchObject({ status: 400, response: { code: 'NOT_FOUND' } });
+    expectNothingTouched();
+  });
+
+  it('不在评标阶段 → 400 PROJECT_NOT_EVALUATING', async () => {
+    prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', name: '测试项目' });
+    await expect(service.regenerateAiReport('p1', 'u1')).rejects.toMatchObject({ status: 400, response: { code: 'PROJECT_NOT_EVALUATING', error: expect.stringContaining('评标阶段') } });
+    expectNothingTouched();
+  });
+
+  it('没有分析任务 → 400 TASK_NOT_FOUND', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(null);
+    await expect(service.regenerateAiReport('p1', 'u1')).rejects.toMatchObject({ status: 400, response: { code: 'TASK_NOT_FOUND', error: expect.stringContaining('未找到 AI 分析任务') } });
+    expectNothingTouched();
+  });
+
+  it('分析还没结束（逐家分析中）→ 409 TASK_IN_PROGRESS：报告会在分析结束后自动生成', async () => {
+    for (const status of ['PENDING', 'TENDER_PROCESSING', 'ANALYZING']) {
+      prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status, failureReason: null }));
+      await expect(service.regenerateAiReport('p1', 'u1')).rejects.toMatchObject({ status: 409, response: { code: 'TASK_IN_PROGRESS', error: expect.stringContaining('分析尚未结束') } });
+    }
+    expectNothingTouched();
+  });
+
+  it('分析任务本身失败（招标文件那一步没过）→ 409 AI_REPORT_NOT_GENERATABLE：引导重新分析，不说「会在结束后自动生成」', async () => {
+    for (const status of ['FAILED', 'CANCELLED']) {
+      prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status, failureReason: '招标文件识别失败' }));
+      const err = await service.regenerateAiReport('p1', 'u1').catch((e: any) => e);
+      expect(err).toMatchObject({ status: 409, response: { code: 'AI_REPORT_NOT_GENERATABLE' } });
+      // 给人看的那一句在 response.error（异常过滤器原样回给前端），不在异常自己的 message 上
+      expect(err.response.error).toContain('重新分析');
+      expect(err.response.error).not.toContain('自动生成');
+    }
+    expectNothingTouched();
+  });
+
+  it('任务显示已结束、却有供应商还没到终态 → 409 TASK_IN_PROGRESS（现场不一致时不动它）', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ bidderResults: [ok(), ok({ id: 'br2', status: 'SCORING' })] }));
+    await expect(service.regenerateAiReport('p1', 'u1')).rejects.toMatchObject({ status: 409, response: { code: 'TASK_IN_PROGRESS' } });
+    expectNothingTouched();
+  });
+
+  it('报告已经生成（任务行没有原因、报告行有文档编号）→ 409 AI_REPORT_ALREADY_GENERATED', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'COMPLETED', failureReason: null }));
+    prisma.aiBidReport.findUnique.mockResolvedValue({ docxFileId: 'fa1' });
+    await expect(service.regenerateAiReport('p1', 'u1')).rejects.toMatchObject({ status: 409, response: { code: 'AI_REPORT_ALREADY_GENERATED', error: expect.stringContaining('已生成') } });
+    expectNothingTouched();
+  });
+
+  it('已完成的供应商不足 2 家（1 家完成 1 家失败、报告没生成）→ 400 AI_REPORT_NOT_GENERATABLE', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ failureReason: null, bidderResults: [ok(), ok({ id: 'br2', status: 'FAILED' })] }));
+    await expect(service.regenerateAiReport('p1', 'u1')).rejects.toMatchObject({ status: 400, response: { code: 'AI_REPORT_NOT_GENERATABLE', error: expect.stringContaining('不足 2 家') } });
+    expectNothingTouched();
+  });
+
+  /* ── 成功路径 ── */
+
+  it('报告没生成（任务行带原因）：按任务号调一次写报告；任务行回到「分析完成」、原因清空；返回任务号与文档编号', async () => {
+    await expect(service.regenerateAiReport('p1', 'u1')).resolves.toEqual({ taskId: 't1', docxFileId: 'fa1' });
+
+    expect(writer.writeReport).toHaveBeenCalledTimes(1);
+    expect(writer.writeReport).toHaveBeenCalledWith('t1');
+    expect(prisma.aiBidAnalysisTask.updateMany).toHaveBeenCalledWith({
+      where: { id: 't1', status: { in: ENDED } },
+      data: { status: 'COMPLETED', failureReason: null },
+    });
+    // 不用不带条件的 update：与单家重试同时发生时，不能把已经回到进行中的任务改回结束态
+    expect(prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled();
+  });
+
+  it('存量残缺：任务显示「分析完成」、任务行没有原因，但报告行没有文档编号 → 一样可以重新生成', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ status: 'COMPLETED', failureReason: null }));
+
+    await expect(service.regenerateAiReport('p1', 'u1')).resolves.toEqual({ taskId: 't1', docxFileId: 'fa1' });
+  });
+
+  it('任务行有原因、报告行还留着上一轮的文档编号（单家重试途中收尾报告出错）→ 以任务行原因为准，可以重新生成', async () => {
+    prisma.aiBidReport.findUnique.mockResolvedValue({ docxFileId: 'fa-old' });
+
+    await expect(service.regenerateAiReport('p1', 'u1')).resolves.toEqual({ taskId: 't1', docxFileId: 'fa1' });
+  });
+
+  it('有失败家、报告也没生成：可以重新生成（用已完成的那几家）；任务仍是「部分完成」、原因清空', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({ bidderResults: [ok(), ok({ id: 'br2' }), ok({ id: 'br3', status: 'FAILED' })] }));
+
+    await service.regenerateAiReport('p1', 'u1');
+
+    expect(writer.writeReport).toHaveBeenCalledWith('t1');
+    expect(prisma.aiBidAnalysisTask.updateMany).toHaveBeenCalledWith({
+      where: { id: 't1', status: { in: ENDED } },
+      data: { status: 'COMPLETED_WITH_ERRORS', failureReason: null },
+    });
+  });
+
+  it('报告行整个不在 → 可以重新生成', async () => {
+    prisma.aiBidReport.findUnique.mockResolvedValue(null);
+    await expect(service.regenerateAiReport('p1', 'u1')).resolves.toEqual({ taskId: 't1', docxFileId: 'fa1' });
+  });
+
+  it('不看专家有没有开始评标：不读条款标注、评分记录、得分点勾选（「重新分析」才有那道闸——这里不删不重建任何东西）', async () => {
+    // 专家已经评了一部分：三张表都有记录。重新分析在这里会 409 EVALUATION_IN_PROGRESS，重新生成报告照常
+    const gateCounts = {
+      bidRequirementReview: { count: jest.fn().mockResolvedValue(3) },
+      bidScoreRecord: { count: jest.fn().mockResolvedValue(5) },
+      bidScorePointDecision: { count: jest.fn().mockResolvedValue(2) },
+    };
+    Object.assign(prisma, gateCounts);
+
+    await expect(service.regenerateAiReport('p1', 'u1')).resolves.toEqual({ taskId: 't1', docxFileId: 'fa1' });
+
+    for (const model of Object.values(gateCounts)) expect(model.count).not.toHaveBeenCalled();
+  });
+
+  it('写监督日志与审计（谁、对哪个项目、哪个任务）', async () => {
+    await service.regenerateAiReport('p1', 'u1');
+
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
+      data: { projectId: 'p1', time: expect.any(Date), role: '系统', target: '测试项目', action: '重新生成AI辅助分析报告', result: '分析结果未变动，报告已重新生成', riskFlag: '无', operatorId: 'u1' },
+    });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: { userId: 'u1', action: 'BID_AI_REGENERATE_REPORT', resourceType: 'BidProject:p1', details: { taskId: 't1' } },
+    });
+  });
+
+  /* ── 失败路径 ── */
+
+  it('写报告出错：任务行「部分完成」并写回原因（给人看、不含原始报错）；回 500 并带那句原因；监督日志记未生成、不写审计', async () => {
+    const RAW = 'connect ECONNREFUSED 10.0.0.9:9000';
+    writer.writeReport.mockRejectedValue(new Error(RAW));
+
+    const err = await service.regenerateAiReport('p1', 'u1').catch((e: any) => e);
+
+    expect(err).toMatchObject({ status: 500, response: { code: 'AI_REPORT_REGENERATE_FAILED', error: REASON } });
+    expect(JSON.stringify(err.getResponse())).not.toContain('ECONNREFUSED');
+    expect(prisma.aiBidAnalysisTask.updateMany).toHaveBeenCalledWith({
+      where: { id: 't1', status: { in: ENDED } },
+      data: { status: 'COMPLETED_WITH_ERRORS', failureReason: REASON },
+    });
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledTimes(1);
+    expect(prisma.bidSupervisionLog.create.mock.calls[0][0].data).toMatchObject({ action: '重新生成AI辅助分析报告', result: `报告仍未生成（${REASON}）` });
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    // 原始报错只进日志
+    expect(err.rawMessage).toBeUndefined();
+  });
+
+  it('写报告出错、原因本来就是中文说明：原样带回（带阶段）', async () => {
+    writer.writeReport.mockRejectedValue(new Error('报告数据不完整'));
+    const err = await service.regenerateAiReport('p1', 'u1').catch((e: any) => e);
+    expect(err).toMatchObject({ status: 500, response: { error: '分析报告生成未完成：报告数据不完整' } });
+  });
+
+  it('写报告途中任务被别的操作改回进行中：任务行不覆盖（更新带结束态条件，由数据库判定）', async () => {
+    prisma.aiBidAnalysisTask.updateMany.mockResolvedValue({ count: 0 }); // 0 行命中 = 任务已不在结束态
+
+    await expect(service.regenerateAiReport('p1', 'u1')).resolves.toEqual({ taskId: 't1', docxFileId: 'fa1' });
+
+    expect(prisma.aiBidAnalysisTask.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 't1', status: { in: ENDED } } }),
+    );
+    expect(prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled();
+  });
+
+  it('写报告出错途中任务行更新本身也失败：仍然回 500（原因照给），不把数据库的报错露出去', async () => {
+    writer.writeReport.mockRejectedValue(new Error('ECONNREFUSED'));
+    prisma.aiBidAnalysisTask.updateMany.mockRejectedValue(new Error('connection lost'));
+    const err = await service.regenerateAiReport('p1', 'u1').catch((e: any) => e);
+    expect(err).toMatchObject({ status: 500, response: { code: 'AI_REPORT_REGENERATE_FAILED', error: REASON } });
+    expect(JSON.stringify(err.getResponse())).not.toContain('connection lost');
+  });
+
+  /* ── 2026-12-03 评审补充：监督日志记下操作人 ── */
+  it('监督日志带操作人：生成成功、没生成都记下是谁点的（没生成时审计不记，这一行就是唯一的经手人）', async () => {
+    await service.regenerateAiReport('p1', 'u1');
+    expect(prisma.bidSupervisionLog.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ operatorId: 'u1', result: '分析结果未变动，报告已重新生成' }) }),
+    );
+
+    writer.writeReport.mockRejectedValue(new Error('ECONNREFUSED'));
+    await service.regenerateAiReport('p1', 'u1').catch(() => undefined);
+    expect(prisma.bidSupervisionLog.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ operatorId: 'u1', result: expect.stringContaining('报告仍未生成') }) }),
+    );
+  });
+
+  it('拿不到登录人（内部调用）：操作人留空，照常记监督日志', async () => {
+    await service.regenerateAiReport('p1', '');
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ operatorId: null, action: '重新生成AI辅助分析报告' }) }),
+    );
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 });

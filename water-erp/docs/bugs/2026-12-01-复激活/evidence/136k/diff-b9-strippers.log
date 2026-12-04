@@ -1,0 +1,773 @@
+
+== Y 与「紧凑输出」不同：app/(main)/announcements/[id]/page.tsx
+  第 11131 个字符起
+    旧："e}</h1>\n          <hr className=\"ann-divider\" />\n\n          {}\n          {!offlined && (metaFields.short.length > 0 || m"
+    新："e}</h1>\n          <hr className=\"ann-divider\" />\n\n          \n          {!offlined && (metaFields.short.length > 0 || met"
+
+== Z 与「紧凑输出」不同：app/(main)/announcements/[id]/page.tsx
+  第 725 个字符起
+    旧："s\";\nimport { userFacingMessage } from '@water-erp/client';\n\n// B4-4（2026-09-30）：与列表页 typeTagMap 全量对齐——此前缺 PREQUAL_NOTICE"
+    新："s\";\nimport { userFacingMessage } from '@water-erp/client';\n\n\n\nconst typeLabel: Record<string, string> = {\n  BID_NOTICE: "
+
+== Y 与「紧凑输出」不同：app/(main)/announcements/page.tsx
+  第 5467 个字符起
+    旧："title=\"公告公示\" sub=\"集中查看采购公告、预成交公示、成交公告、政策法规和平台通知。\" />\n\n      {}\n      <div className=\"ann-toolbar\">\n        <div classNam"
+    新："title=\"公告公示\" sub=\"集中查看采购公告、预成交公示、成交公告、政策法规和平台通知。\" />\n\n      \n      <div className=\"ann-toolbar\">\n        <div className="
+
+== Z 与「紧凑输出」不同：app/(main)/announcements/page.tsx
+  第 2022 个字符起
+    旧：",\n  WIN_BID_NOTICE: { label: \"中标公告\", type: \"success\" },\n};\n\n// NEW 标记：上次访问之后发布，或 48h 内发布（兜底首次访问 lastVisit=0 也能看到新公告）。\n//"
+    新：",\n  WIN_BID_NOTICE: { label: \"中标公告\", type: \"success\" },\n};\n\n\n\nconst NEW_WINDOW_MS = 48 * 3600 * 1000;\n\ninterface Announc"
+
+== Y 与「紧凑输出」不同：app/(main)/award-letters/page.tsx
+  第 2802 个字符起
+    旧："=\"成交履约\"\n        sub=\"中标通知书签收、合同履约进展与框架协议管理\"\n      />\n\n      {}\n      <div className=\"mb-view-seg\">\n        <div\n        "
+    新："=\"成交履约\"\n        sub=\"中标通知书签收、合同履约进展与框架协议管理\"\n      />\n\n      \n      <div className=\"mb-view-seg\">\n        <div\n          "
+
+== Z 与「紧凑输出」不同：app/(main)/award-letters/page.tsx
+  第 1118 个字符起
+    旧："ams();\n  const deliveryId = searchParams.get(\"deliveryId\");\n  // 成交履约三态：中标通知书 / 合同履约 / 框架协议（cgzxui .neu-segment 分段切换）\n  "
+    新："ams();\n  const deliveryId = searchParams.get(\"deliveryId\");\n\n  const [view, setView] = useState<\"notices\" | \"contract\" |"
+
+== Y 与「紧凑输出」不同：app/(main)/bids/[id]/clarifications/page.tsx
+  第 10080 个字符起
+    旧："        ))}\n          </div>\n        </div>\n      )}\n\n      {}\n      <CaClarificationSignDialog\n        open={!!signTarg"
+    新："        ))}\n          </div>\n        </div>\n      )}\n\n      \n      <CaClarificationSignDialog\n        open={!!signTarget"
+
+== Z 与「紧凑输出」不同：app/(main)/bids/[id]/clarifications/page.tsx
+  第 1178 个字符起
+    旧："rue);\n  const [loadError, setLoadError] = useState(false);\n\n  // ── 答复编辑（同卡片就地展开；一次只编辑一条）──\n  const [activeId, setActive"
+    新："rue);\n  const [loadError, setLoadError] = useState(false);\n\n\n  const [activeId, setActiveId] = useState<string | null>(n"
+
+== Y 与「紧凑输出」不同：app/(main)/bids/[id]/page.tsx
+  第 16789 个字符起
+    旧："div>\n          ) : project ? (\n            <>\n              {}\n              <header className=\"bd-head\">\n              "
+    新："div>\n          ) : project ? (\n            <>\n              \n              <header className=\"bd-head\">\n                "
+
+== Z 与「紧凑输出」不同：app/(main)/bids/[id]/page.tsx
+  第 2534 个字符起
+    旧："\", \"SUBMIT\", \"OPENING\", \"EVALUATING\", \"ARCHIVED\"] as const;\n// X-P2-03：label 收敛 @water-erp/shared STAGE_LABEL（消除「已归档/资料归"
+    新："\", \"SUBMIT\", \"OPENING\", \"EVALUATING\", \"ARCHIVED\"] as const;\n\nconst stageMap: Record<string, { label: string; color: stri"
+
+== Y 与「紧凑输出」不同：app/(main)/bids/[id]/round-quote/page.tsx
+  第 5937 个字符起
+    旧："setSubmitting(false);\n    }\n  }\n\n  return (\n    <div>\n      {}\n      <SpPageHero icon={Coins} title=\"多轮报价\" sub=\"查看与响应采购发"
+    新："setSubmitting(false);\n    }\n  }\n\n  return (\n    <div>\n      \n      <SpPageHero icon={Coins} title=\"多轮报价\" sub=\"查看与响应采购发起的"
+
+== Z 与「紧凑输出」不同：app/(main)/bids/[id]/round-quote/page.tsx
+  第 2353 个字符起
+    旧："的输入态\n  const [submitting, setSubmitting] = useState(false);\n  // M4: 客户端截止倒计时\n  const [deadlinePassed, setDeadlinePassed"
+    新："的输入态\n  const [submitting, setSubmitting] = useState(false);\n\n  const [deadlinePassed, setDeadlinePassed] = useState(fals"
+
+== Y 与「紧凑输出」不同：app/(main)/bids/[id]/submit/page.tsx
+  第 23610 个字符起
+    旧："         <SpPageHero title={project.name} />\n\n              {}\n              {canSubmit && existingSubmission?.status =="
+    新："         <SpPageHero title={project.name} />\n\n              \n              {canSubmit && existingSubmission?.status === "
+
+== Z 与「紧凑输出」不同：app/(main)/bids/[id]/submit/page.tsx
+  第 4048 个字符起
+    旧："      if (f) onFile(f);\n        }}\n      />\n    </>\n  );\n}\n\n// ── dual-v3（SCCA）：文件本地暂存（选择不上传——加密与暂存上传在提交时由信封管线统一完成） ──\n\n"
+    新："      if (f) onFile(f);\n        }}\n      />\n    </>\n  );\n}\n\n\n\ntype SplitKey = \"tech\" | \"biz\" | \"other\";\nconst SPLIT_KEYS"
+
+== Y 与「紧凑输出」不同：app/(main)/bids/page.tsx
+  第 8608 个字符起
+    旧："  </button>\n              )}\n            </div>\n            {}\n            <span className=\"ml-auto text-muted-foregroun"
+    新："  </button>\n              )}\n            </div>\n            \n            <span className=\"ml-auto text-muted-foreground\""
+
+== Z 与「紧凑输出」不同：app/(main)/bids/page.tsx
+  第 1560 个字符起
+    旧："tetimeToIso(raw);\n  return single ? `至 ${single}` : raw;\n}\n\n// X-P2-03：label 收敛 shared STAGE_LABEL + 补 ABORTED（流标徽标不再空白）"
+    新："tetimeToIso(raw);\n  return single ? `至 ${single}` : raw;\n}\n\n\nconst stageMap: Record<string, { label: string; color: stri"
+
+== Y 与「紧凑输出」不同：app/(main)/change-records/page.tsx
+  第 2224 个字符起
+    旧："ero icon={History} title=\"变更记录\" sub=\"资料变更申请与审批记录\" />\n\n      {}\n      {records.length > 0 ? (\n        <div className=\"cr-"
+    新："ero icon={History} title=\"变更记录\" sub=\"资料变更申请与审批记录\" />\n\n      \n      {records.length > 0 ? (\n        <div className=\"cr-li"
+
+== Z 与「紧凑输出」不同：app/(main)/change-records/page.tsx
+  第 1527 个字符起
+    旧：" setError(true); } finally { setLoading(false); }\n    })();\n    // eslint-disable-next-line react-hooks/exhaustive-deps\n"
+    新：" setError(true); } finally { setLoading(false); }\n    })();\n\n  }, []);\n\n  const retry = async () => {\n    setError(false"
+
+== Y 与「紧凑输出」不同：app/(main)/contracts/page.tsx
+  第 7007 个字符起
+    旧："                       )}\n                                  {}\n                                  {f.status === \"done\" &&"
+    新："                       )}\n                                  \n                                  {f.status === \"done\" && ("
+
+== Z 与「紧凑输出」不同：app/(main)/contracts/page.tsx
+  第 1750 个字符起
+    旧："ntract; fulfillment: SpContractFulfillment } | null>(null);\n  // 转主体业绩（完成节点）：seed 非空即弹窗打开\n  const [perfSeed, setPerfSeed"
+    新："ntract; fulfillment: SpContractFulfillment } | null>(null);\n\n  const [perfSeed, setPerfSeed] = useState<PerformanceTrans"
+
+== Y 与「紧凑输出」不同：app/(main)/dashboard/page.tsx
+  第 14064 个字符起
+    旧：" 36;\n\n  return (\n    <div className=\"page-container\">\n      {}\n      {error && !loading ? (\n        <div className=\"sp-e"
+    新：" 36;\n\n  return (\n    <div className=\"page-container\">\n      \n      {error && !loading ? (\n        <div className=\"sp-err"
+
+== Z 与「紧凑输出」不同：app/(main)/dashboard/page.tsx
+  第 1423 个字符起
+    旧："ications.css\"; // 通知详情弹窗 nd-*（原 dashboard.css 子集，去重归一后共用）\n\n\n// B3-4（2026-09-30）：状态文案收编 shared 单一来源——原本地副本 RETURNED 写作「退回"
+    新："ications.css\"; // 通知详情弹窗 nd-*（原 dashboard.css 子集，去重归一后共用）\n\n\n\n\nconst STATUS_LABEL: Record<string, string> = SUPPLIER_STAT"
+
+== Z 与「紧凑输出」不同：app/(main)/my-bids/[projectId]/opening-confirm/page.tsx
+  第 15 个字符起
+    旧："\"use client\";\n\n// 旧入口兼容：开标确认已并入「在线开标大厅」页（唱标记录查看/确认/异议全在 opening-hall）\nimpor"
+    新："\"use client\";\n\n\nimport { useEffect } from \"react\";\nimport { useParams, useR"
+
+== Y 与「紧凑输出」不同：app/(main)/my-bids/[projectId]/opening-hall/page.tsx
+  第 10581 个字符起
+    旧："/span>\n              <div className=\"meta\">\n                {}\n                {isOpening && (project as any)?.openingSe"
+    新："/span>\n              <div className=\"meta\">\n                \n                {isOpening && (project as any)?.openingSess"
+
+== Z 与「紧凑输出」不同：app/(main)/my-bids/[projectId]/opening-hall/page.tsx
+  第 725 个字符起
+    旧："lierApi, type OpeningRecordRow } from \"@/lib/api/supplier\";\n// A-113：唱标字段动态渲染辅助（后端 opening-field-config.util.ts 的渲染镜像，含法"
+    新："lierApi, type OpeningRecordRow } from \"@/lib/api/supplier\";\n\nimport {\n  resolveOpeningFields,\n  openingColumnLabel,\n  op"
+
+== Y 与「紧凑输出」不同：app/(main)/my-bids/page.tsx
+  第 6140 个字符起
+    旧："\n  }\n\n  return (\n    <div className=\"page-container\">\n      {}\n      {error && !loading ? (\n        <div className=\"sp-e"
+    新："\n  }\n\n  return (\n    <div className=\"page-container\">\n      \n      {error && !loading ? (\n        <div className=\"sp-err"
+
+== Z 与「紧凑输出」不同：app/(main)/my-bids/page.tsx
+  第 817 个字符起
+    旧："mport { formatOpeningAmount } from \"@/lib/opening-fields\";\n\n// X-P2-03：label 收敛 shared STAGE_LABEL（ARCHIVED=「资料归档」与三门户同口"
+    新："mport { formatOpeningAmount } from \"@/lib/opening-fields\";\n\n\nconst STAGES = [\n  { key: \"DOWNLOAD\", label: STAGE_LABEL.DO"
+
+== Y 与「紧凑输出」不同：app/(main)/notifications/page.tsx
+  第 7385 个字符起
+    旧："     </button>\n          ) : null\n        }\n      />\n\n      {}\n      <div className=\"mb-view-seg\">\n        <div\n        "
+    新："     </button>\n          ) : null\n        }\n      />\n\n      \n      <div className=\"mb-view-seg\">\n        <div\n          "
+
+== Z 与「紧凑输出」不同：app/(main)/notifications/page.tsx
+  第 2974 个字符起
+    旧："const groupRef = useRef<NotificationGroup | \"all\">(\"all\");\n\n  // 竞态守卫（2026-09-30 第二轮审计 B1-7）：切分组/翻页/30s 轮询会让请求重叠，\n  // 旧"
+    新："const groupRef = useRef<NotificationGroup | \"all\">(\"all\");\n\n\n\n  const fetchSeqRef = useRef(0);\n\n  const fetchData = useC"
+
+== Y 与「紧凑输出」不同：app/(main)/objections/page.tsx
+  第 6525 个字符起
+    旧："() => setDialogOpen(true)}>提出异议</SpButton>}\n      />\n\n      {}\n      <div className=\"mb-view-seg\">\n        <div\n        "
+    新："() => setDialogOpen(true)}>提出异议</SpButton>}\n      />\n\n      \n      <div className=\"mb-view-seg\">\n        <div\n          "
+
+== Z 与「紧凑输出」不同：app/(main)/objections/page.tsx
+  第 2194 个字符起
+    旧：" projectCode: \"\", title: \"\", content: \"\", companyId: \"\" });\n  // 关联项目下拉候选：{code,name}——datalist 显项目名称、选中回填业务编号（提交契约不变）\n "
+    新：" projectCode: \"\", title: \"\", content: \"\", companyId: \"\" });\n\n  const [projectOptions, setProjectOptions] = useState<{ co"
+
+== Y 与「紧凑输出」不同：app/(main)/profile/company-links/page.tsx
+  第 3133 个字符起
+    旧："   </SpButton>\n          </span>\n        )}\n      />\n\n      {}\n      <section className=\"mt-6 space-y-3\">\n        {loadi"
+    新："   </SpButton>\n          </span>\n        )}\n      />\n\n      \n      <section className=\"mt-6 space-y-3\">\n        {loading"
+
+== Z 与「紧凑输出」不同：app/(main)/profile/company-links/page.tsx
+  第 1856 个字符起
+    旧："LeaveCompanyId] = useState<string | undefined>(undefined);\n\n  // 挂载/申请后拉取（与 dashboard 页 `void load()` 同款；set-state-in-ef"
+    新："LeaveCompanyId] = useState<string | undefined>(undefined);\n\n\n  const reload = useCallback(async () => {\n    setLoading(t"
+
+== X 与「紧凑输出」不同：app/(main)/profile/page.tsx
+  第 15025 个字符起
+    旧："t.files?.[0];\n    e.target.value = \"\";\n    if (!f) return;\n\n    finally { setLogoUploading(false); }\n  };\n\n  \n  const cr"
+    新："t.files?.[0];\n    e.target.value = \"\";\n    if (!f) return;\n\n\n    if (!/\\.(jpe?g|png)$/i.test(f.name) || !f.type.startsWi"
+
+== Y 与「紧凑输出」不同：app/(main)/profile/page.tsx
+  第 15025 个字符起
+    旧："t.files?.[0];\n    e.target.value = \"\";\n    if (!f) return;\n\n    finally { setLogoUploading(false); }\n  };\n\n  \n  const cr"
+    新："t.files?.[0];\n    e.target.value = \"\";\n    if (!f) return;\n\n\n    if (!/\\.(jpe?g|png)$/i.test(f.name) || !f.type.startsWi"
+
+== Z 与「紧凑输出」不同：app/(main)/profile/page.tsx
+  第 1780 个字符起
+    旧：", DISABLED: \"已停用\", BLACKLIST: \"黑名单\",\n};\nconst CR_FIELDS = [\n  // 2026-11-10 放开：统一社会信用代码可变更（后端四闸+审批落库联动登录名，见 supplier-cha"
+    新：", DISABLED: \"已停用\", BLACKLIST: \"黑名单\",\n};\nconst CR_FIELDS = [\n\n  \"creditCode\",\n  \"name\", \"enterpriseType\", \"legalPerson\",\n"
+
+== 压平空白后仍不同（默认输出）：app/(main)/profile/page.tsx
+  第 14011 个字符起
+    旧："= e.target.files?.[0]; e.target.value = \"\"; if (!f) return; finally { setLogoUploading(false); } }; const crBankPatch = "
+    新："= e.target.files?.[0]; e.target.value = \"\"; if (!f) return; if (!/\\.(jpe?g|png)$/i.test(f.name) || !f.type.startsWith(\"i"
+
+== Y 与「紧凑输出」不同：app/(main)/profile/ukey/page.tsx
+  第 4429 个字符起
+    旧："on={KeyRound} title=\"证书与U盾\" sub=\"四川CA 数字证书与 U盾管理\" />\n\n      {}\n      <div className=\"ukey-kpi-row\">\n        <div classNa"
+    新："on={KeyRound} title=\"证书与U盾\" sub=\"四川CA 数字证书与 U盾管理\" />\n\n      \n      <div className=\"ukey-kpi-row\">\n        <div className"
+
+== Z 与「紧凑输出」不同：app/(main)/profile/ukey/page.tsx
+  第 2973 个字符起
+    旧："t [caps, setCaps] = useState<CaCapabilities | null>(null);\n\n  // ── 本机连接（SCCA 中间件 wss://localhost:36171，2s 轮询）──\n  const"
+    新："t [caps, setCaps] = useState<CaCapabilities | null>(null);\n\n\n  const [sccaOnline, setSccaOnline] = useState<boolean | nu"
+
+== Y 与「紧凑输出」不同：app/layout.tsx
+  第 986 个字符起
+    旧："ame=\"h-full overflow-hidden\">\n        <Providers>\n          {}\n          <div className=\"app-root\">\n            <div cla"
+    新："ame=\"h-full overflow-hidden\">\n        <Providers>\n          \n          <div className=\"app-root\">\n            <div class"
+
+== Z 与「紧凑输出」不同：app/layout.tsx
+  第 518 个字符起
+    旧：" children,\n}: Readonly<{\n  children: React.ReactNode;\n}>) {\n  // proxy 写入的随机背景 cookie（首次访问游客页时确定）：SSR 首帧即最终图，无切换闪烁。\n  //"
+    新：" children,\n}: Readonly<{\n  children: React.ReactNode;\n}>) {\n\n\n  let bg = BG_POOL[0];\n  try {\n    const store = await coo"
+
+== Y 与「紧凑输出」不同：app/login/page.tsx
+  第 12822 个字符起
+    旧：": \"登 录\"}\n            </button>\n          </form>\n\n          {}\n          {caOpen && (\n            <div className=\"lp-ca-"
+    新：": \"登 录\"}\n            </button>\n          </form>\n\n          \n          {caOpen && (\n            <div className=\"lp-ca-pa"
+
+== Z 与「紧凑输出」不同：app/login/page.tsx
+  第 1128 个字符起
+    旧："  WITHDRAWN: \"已撤回：本次申请已撤销，可重新注册；注册时填写公司名称可加载撤回前填写的资料。\",\n};\n\n// 审批动作文案（2026-10-15）：时间线节点用\n// 时间线紧凑级名（全称带括号说明太长）\nconst REV"
+    新："  WITHDRAWN: \"已撤回：本次申请已撤销，可重新注册；注册时填写公司名称可加载撤回前填写的资料。\",\n};\n\n\n\nconst REVIEW_STAGE_TEXT_SHORT: Record<string, string> = {\n"
+
+== Z 与「紧凑输出」不同：app/page.tsx
+  第 45 个字符起
+    旧："import { redirect } from \"next/navigation\";\n\n// 根路径 → 工作台（与 Vue 版 router redirect: '/' → '/dashboard' 一致）"
+    新："import { redirect } from \"next/navigation\";\n\n\nexport default function RootPage() {\n  redirect(\"/dashboard"
+
+== Y 与「紧凑输出」不同：app/register-temporary/page.tsx
+  第 15402 个字符起
+    旧："         required\n            />\n          </div>\n          {}\n          {item(\"belongCompanyId\", \"归属公司\", (\n            "
+    新："         required\n            />\n          </div>\n          \n          {item(\"belongCompanyId\", \"归属公司\", (\n            <U"
+
+== Z 与「紧凑输出」不同：app/register-temporary/page.tsx
+  第 1892 个字符起
+    旧："onst [agreeAgreement, setAgreeAgreement] = useState(false);\n  // 查重命中状态（2026-10-16）：信用代码升级为状态感知引导；法人证/手机号补失焦预检\n  const ["
+    新："onst [agreeAgreement, setAgreeAgreement] = useState(false);\n\n  const [ccGuidance, setCcGuidance] = useState<CreditCodeGu"
+
+== Y 与「紧凑输出」不同：app/register/page.tsx
+  第 48862 个字符起
+    旧："veryNotice}\n      actions={registrationActions}\n    >\n      {}\n      <div className=\"reg-step-pane\" hidden={step !== 0}>"
+    新："veryNotice}\n      actions={registrationActions}\n    >\n      \n      <div className=\"reg-step-pane\" hidden={step !== 0}>\n "
+
+== Z 与「紧凑输出」不同：app/register/page.tsx
+  第 2817 个字符起
+    旧："description: \"核对资料并提交审核\" },\n] satisfies RegistrationStep[];\n// B3-1：词表收敛至 constants/supplier 单一来源（旧本地表把「职业健康安全管理体系认证」\n//"
+    新："description: \"核对资料并提交审核\" },\n] satisfies RegistrationStep[];\n\n\nconst QUAL_TYPES = QUAL_TYPE_OPTIONS.filter((t) => t !== \""
+
+== Y 与「紧凑输出」不同：app/rsvp/page.tsx
+  第 3862 个字符起
+    旧："phase === \"ready\" && view && (\n            <>\n              {}\n              <div className=\"rv-to\">\n                <sp"
+    新："phase === \"ready\" && view && (\n            <>\n              \n              <div className=\"rv-to\">\n                <span"
+
+== Z 与「紧凑输出」不同：app/rsvp/page.tsx
+  第 916 个字符起
+    旧："\"\");\n  const [submitting, setSubmitting] = useState(false);\n  // 提交后的本地回执结果（覆盖 view.status 以即时反馈）\n  const [done, setDone"
+    新："\"\");\n  const [submitting, setSubmitting] = useState(false);\n\n  const [done, setDone] = useState<{ status: \"ACCEPTED\" | \""
+
+== Z 与「紧凑输出」不同：components/auth/password-reset-request-dialog.tsx
+  第 1568 个字符起
+    旧："onst isSendCodeDisabled = sendingCode || codeCooldown > 0;\n\n  // 验证码输满 6 位 → 400ms 防抖预检（不消费验证码），即时反馈 ✓/✗\n  useEffect(() "
+    新："onst isSendCodeDisabled = sendingCode || codeCooldown > 0;\n\n\n  useEffect(() => {\n    setCodeStatus(\"idle\");\n    const co"
+
+== Z 与「紧凑输出」不同：components/ca-bid-reupload-card.tsx
+  第 1893 个字符起
+    旧："romise.all([\n    supplierApi.getReuploadContext(projectId),\n    // 补传锚点读不到则整段作废（保持原样）：锚点是服务端对「这笔投递现在能不能补传」的回答，\n    // 读不"
+    新："romise.all([\n    supplierApi.getReuploadContext(projectId),\n\n\n    supplierApi.caCapabilities(),\n\n\n    supplierApi.getSta"
+
+== Z 与「紧凑输出」不同：components/ca-binding-wizard.tsx
+  第 1536 个字符起
+    旧："Ref = useRef<string>('');\n  const actionIdRef = useRef(0);\n\n  // 挂载时查服务端绑定状态（已绑定→详情+换绑入口）\n  useEffect(() => {\n    let al"
+    新："Ref = useRef<string>('');\n  const actionIdRef = useRef(0);\n\n\n  useEffect(() => {\n    let alive = true;\n    (async () => "
+
+== Z 与「紧凑输出」不同：components/ca-clarification-sign-dialog.tsx
+  第 935 个字符起
+    旧：" = useState('');\n  const [error, setError] = useState('');\n\n  // 每次打开重置——PIN 不在页面上常驻、不留存（不落盘）\n  useEffect(() => {\n    if"
+    新：" = useState('');\n  const [error, setError] = useState('');\n\n\n  useEffect(() => {\n    if (open) { setPin(''); setError(''"
+
+== Y 与「紧凑输出」不同：components/ca-login-card.tsx
+  第 4653 个字符起
+    旧："className=\"neu-card p-5\" data-testid=\"ca-login-card\">\n      {}\n      <div className=\"mb-3 flex items-center gap-2.5\">\n  "
+    新："className=\"neu-card p-5\" data-testid=\"ca-login-card\">\n      \n      <div className=\"mb-3 flex items-center gap-2.5\">\n    "
+
+== Z 与「紧凑输出」不同：components/ca-login-card.tsx
+  第 2002 个字符起
+    旧："or(ukeyErrorMessage(e, '检测 U 盾失败，请稍后重试'));\n    }\n  }, []);\n\n  // 胶囊入口模式：挂载即开跑探测（面板展开 = 用户已点「CA 证书登录」胶囊）\n  useEffect(() ="
+    新："or(ukeyErrorMessage(e, '检测 U 盾失败，请稍后重试'));\n    }\n  }, []);\n\n\n  useEffect(() => {\n    if (autoStart) startCaLogin();\n\n  }"
+
+== Z 与「紧凑输出」不同：components/ca-opening-confirm-button.tsx
+  第 782 个字符起
+    旧："firm() {\n    if (!pin) return;\n    setBusy(true);\n    try {\n      // ① 服务端重建 canonical（v2：openingRecordHash 钉内容，金额明文不进签）"
+    新："firm() {\n    if (!pin) return;\n    setBusy(true);\n    try {\n\n      const payload = await supplierApi.getOpeningConfirmPa"
+
+== Y 与「紧凑输出」不同：components/ca-opening-decrypt-card.tsx
+  第 7269 个字符起
+    旧："}\n        {busy && decrypting && (\n          <>\n            {}\n            <div className=\"mt-3 flex justify-end\">\n     "
+    新："}\n        {busy && decrypting && (\n          <>\n            \n            <div className=\"mt-3 flex justify-end\">\n       "
+
+== Z 与「紧凑输出」不同：components/ca-opening-decrypt-card.tsx
+  第 1975 个字符起
+    旧：" \n  const abortRef = useRef<AbortController | null>(null);\n\n  // 解密/上传在途离开守卫（终审二轮 F6）：busy 期间确认拦截。刷新、关闭=解密与已传部分全部重来（浏览器原"
+    新：" \n  const abortRef = useRef<AbortController | null>(null);\n\n\n\n\n\n  const { leaveGuardDialog } = useLeaveGuard(busy, '正在解密"
+
+== Z 与「紧凑输出」不同：components/ca-receipt-sign-button.tsx
+  第 850 个字符起
+    旧："nId) return;\n    setBusy(true);\n    setError('');\n    try {\n      // ① 服务端重建 canonical（含 revision/envelopeHash/serverSub"
+    新："nId) return;\n    setBusy(true);\n    setError('');\n    try {\n\n      const { canonical } = await supplierApi.getReceiptPay"
+
+== Y 与「紧凑输出」不同：components/chat-panel.tsx
+  第 7926 个字符起
+    旧：" \"99+\" : privateUnread}</span>}\n          </span>\n          {}\n          <span\n            className={`conn conn-${conne"
+    新：" \"99+\" : privateUnread}</span>}\n          </span>\n          \n          <span\n            className={`conn conn-${connect"
+
+== Z 与「紧凑输出」不同：components/chat-panel.tsx
+  第 1278 个字符起
+    旧："l] = useState<\"OPEN\" | \"MUTED\" | \"CLOSED\">(initialControl);\n  // R4：stage:change 离开 OPENING 后关闭互动；B4-1（2026-09-30）：初始化即按"
+    新："l] = useState<\"OPEN\" | \"MUTED\" | \"CLOSED\">(initialControl);\n\n\n  const [stageClosed, setStageClosed] = useState(() => !!s"
+
+== Z 与「紧凑输出」不同：components/countdown-timer.tsx
+  第 258 个字符起
+    旧："CountdownTimer({ deadline }: { deadline: string | Date }) {\n  // W4/A-97：截止判断用服务器标准时钟（本地时间可被篡改）；同步失败退化为本地时间\n  const [now"
+    新："CountdownTimer({ deadline }: { deadline: string | Date }) {\n\n  const [now, setNow] = useState(() => serverNowMs());\n\n  u"
+
+== Z 与「紧凑输出」不同：components/idle-timeout.tsx
+  第 672 个字符起
+    旧："(false);\n\n  useEffect(() => {\n    if (!isLoggedIn) return;\n\n    // B4-3（2026-09-30）：最后活动落 localStorage——空闲判定跨 tab 共享（任一 "
+    新："(false);\n\n  useEffect(() => {\n    if (!isLoggedIn) return;\n\n\n\n    const LS_KEY = \"supplier:lastActivity\";\n    const read"
+
+== Z 与「紧凑输出」不同：components/invitation-docx-preview.tsx
+  第 619 个字符起
+    旧："ing(true);\n    setError(\"\");\n    (async () => {\n      try {\n        // B1-2（2026-09-30）：仅凭 cookie 时同浏览器他 tab 登录会以新身份取文件 "
+    新："ing(true);\n    setError(\"\");\n    (async () => {\n      try {\n\n        const blob = await fetchAuthedFile(url);\n        co"
+
+== Z 与「紧凑输出」不同：components/leave-guard-provider.tsx
+  第 271 个字符起
+    旧："Router();\n\n  useEffect(() => {\n    if (!leaveGuard) return;\n    // 兜底跳转要用包之前的 push：守卫已经问过了，再走包过的 push 会问第二遍\n    const pu"
+    新："Router();\n\n  useEffect(() => {\n    if (!leaveGuard) return;\n\n    const push = router.push;\n    return leaveGuard.attach("
+
+== Z 与「紧凑输出」不同：components/nego-download.tsx
+  第 1058 个字符起
+    旧："se toast.warning(\"该项目暂无可下载的采购文件\");\n  } catch (e: unknown) {\n    // 首个失败即中止：后续文件不再重试（密码错误/越权等场景整批停止）\n    if (done > 0) to"
+    新："se toast.warning(\"该项目暂无可下载的采购文件\");\n  } catch (e: unknown) {\n\n    if (done > 0) toast.warning(`已下载 ${done} 个文件，余下因错误中止`);"
+
+== Y 与「紧凑输出」不同：components/neu-select.tsx
+  第 2414 个字符起
+    旧：" ref={anchorRef} className={`relative ${className}`}>\n      {}\n      <button\n        type=\"button\"\n        onClick={togg"
+    新：" ref={anchorRef} className={`relative ${className}`}>\n      \n      <button\n        type=\"button\"\n        onClick={toggle"
+
+== Z 与「紧凑输出」不同：components/neu-select.tsx
+  第 2414 个字符起
+    旧：" ref={anchorRef} className={`relative ${className}`}>\n      {}\n      <button\n        type=\"button\"\n        onClick={togg"
+    新：" ref={anchorRef} className={`relative ${className}`}>\n      \n      <button\n        type=\"button\"\n        onClick={toggle"
+
+== Y 与「紧凑输出」不同：components/notification/realtime-notifications.tsx
+  第 5677 个字符起
+    旧："\n            <div className=\"min-w-0 flex-1\">\n              {}\n              <p className=\"truncate text-[12.5px] font-b"
+    新："\n            <div className=\"min-w-0 flex-1\">\n              \n              <p className=\"truncate text-[12.5px] font-bol"
+
+== Z 与「紧凑输出」不同：components/notification/realtime-notifications.tsx
+  第 1630 个字符起
+    旧：" Date.now() }];\n    });\n    armTimer(n);\n  }, [armTimer]);\n\n  // hover 暂停自动消失（正在阅读）；移开重新计时 10s\n  const pauseTimer = (id:"
+    新：" Date.now() }];\n    });\n    armTimer(n);\n  }, [armTimer]);\n\n\n  const pauseTimer = (id: string) => {\n    const t = timers"
+
+== Z 与「紧凑输出」不同：components/own-archives-panel.tsx
+  第 4965 个字符起
+    旧："rmState>(EMPTY);\n  const [busy, setBusy] = useState(false);\n  // 转主体业绩（仅合同类）：seed 非空即弹窗打开\n  const [perfSeed, setPerfSeed"
+    新："rmState>(EMPTY);\n  const [busy, setBusy] = useState(false);\n\n  const [perfSeed, setPerfSeed] = useState<PerformanceTrans"
+
+== Z 与「紧凑输出」不同：components/performance-transfer-dialog.tsx
+  第 834 个字符起
+    旧："= useState(\"\");\n  const [busy, setBusy] = useState(false);\n\n  // 打开（seed 变化）时重置表单与默认理由\n  useEffect(() => {\n    setForm(s"
+    新："= useState(\"\");\n  const [busy, setBusy] = useState(false);\n\n\n  useEffect(() => {\n    setForm(seed);\n    setReason(seed ?"
+
+== Z 与「紧凑输出」不同：components/profile/ca-selftest-dialog.tsx
+  第 1111 个字符起
+    旧："lected, setSelected] = useState<SccaDualCert | null>(null);\n  // 行名与说明写给供应商看（2026-11-30 文案裁定）：回答「我的 U盾 能不能用」，\n  // 不写枚举、"
+    新："lected, setSelected] = useState<SccaDualCert | null>(null);\n\n\n  const [items, setItems] = useState<SelftestItem[]>([\n   "
+
+== Y 与「紧凑输出」不同：components/profile/contacts.tsx
+  第 753 个字符起
+    旧："turn (\n    <>\n      <div className=\"quals-actions\">\n        {}\n        <SpButton variant=\"primary\" water icon={Plus} cla"
+    新："turn (\n    <>\n      <div className=\"quals-actions\">\n        \n        <SpButton variant=\"primary\" water icon={Plus} class"
+
+== Z 与「紧凑输出」不同：components/profile/contacts.tsx
+  第 753 个字符起
+    旧："turn (\n    <>\n      <div className=\"quals-actions\">\n        {}\n        <SpButton variant=\"primary\" water icon={Plus} cla"
+    新："turn (\n    <>\n      <div className=\"quals-actions\">\n        \n        <SpButton variant=\"primary\" water icon={Plus} class"
+
+== Y 与「紧凑输出」不同：components/profile/qualifications.tsx
+  第 9441 个字符起
+    旧："                  </div>\n                )}\n                {}\n                {Array.isArray(q.attachments) && q.attach"
+    新："                  </div>\n                )}\n                \n                {Array.isArray(q.attachments) && q.attachme"
+
+== Z 与「紧凑输出」不同：components/profile/qualifications.tsx
+  第 9441 个字符起
+    旧："                  </div>\n                )}\n                {}\n                {Array.isArray(q.attachments) && q.attach"
+    新："                  </div>\n                )}\n                \n                {Array.isArray(q.attachments) && q.attachme"
+
+== Y 与「紧凑输出」不同：components/registration/business-tag-field.tsx
+  第 4445 个字符起
+    旧："     </button>\n          ))}\n        </div>\n      )}\n\n      {}\n      <div className=\"reg-custom-block\">\n        <p class"
+    新："     </button>\n          ))}\n        </div>\n      )}\n\n      \n      <div className=\"reg-custom-block\">\n        <p classNa"
+
+== Z 与「紧凑输出」不同：components/registration/business-tag-field.tsx
+  第 701 个字符起
+    旧："te(\"\");\n  const [localError, setLocalError] = useState(\"\");\n  // 标签池搜索（2026-10-14）：池已回填 100+ 公共词，平铺过长；与体制/行业搜索选择同一产品语言\n "
+    新："te(\"\");\n  const [localError, setLocalError] = useState(\"\");\n\n  const [filter, setFilter] = useState(\"\");\n  const optionN"
+
+== Y 与「紧凑输出」不同：components/registration/file-preview-modal.tsx
+  第 2395 个字符起
+    旧："oklch(0.55 0.03 258 / 0.06)\", padding: 12 }}>\n              {}\n              <img src={target.src} alt={target.name} sty"
+    新："oklch(0.55 0.03 258 / 0.06)\", padding: 12 }}>\n              \n              <img src={target.src} alt={target.name} style"
+
+== Z 与「紧凑输出」不同：components/registration/file-preview-modal.tsx
+  第 2395 个字符起
+    旧："oklch(0.55 0.03 258 / 0.06)\", padding: 12 }}>\n              {}\n              <img src={target.src} alt={target.name} sty"
+    新："oklch(0.55 0.03 258 / 0.06)\", padding: 12 }}>\n              \n              <img src={target.src} alt={target.name} style"
+
+== Y 与「紧凑输出」不同：components/registration/unit-search-select.tsx
+  第 3015 个字符起
+    旧："turn (\n    <div ref={anchorRef} className=\"relative\">\n      {}\n      <button\n        type=\"button\"\n        onClick={() ="
+    新："turn (\n    <div ref={anchorRef} className=\"relative\">\n      \n      <button\n        type=\"button\"\n        onClick={() => "
+
+== Z 与「紧凑输出」不同：components/registration/unit-search-select.tsx
+  第 233 个字符起
+    旧："act\";\nimport { SASAC_UNITS } from \"@/lib/data/sasac-units\";\n// 组件自带的 neumorphic 触发器样式（uss-shadow-*）——随组件走（消费方无需再引；\n// 20"
+    新："act\";\nimport { SASAC_UNITS } from \"@/lib/data/sasac-units\";\n\n\nimport \"@/styles/pages/register2.css\";\n\n\nexport interface "
+
+== Z 与「紧凑输出」不同：components/session-watchdog.tsx
+  第 211 个字符起
+    旧："ion SessionWatchdog() {\n  const { isLoggedIn } = useAuth();\n  // interval 闭包只建一次，经 ref 每拍读取最新登录态（在 effect 中同步，不在渲染期写 ref"
+    新："ion SessionWatchdog() {\n  const { isLoggedIn } = useAuth();\n\n  const loggedInRef = useRef(isLoggedIn);\n  useEffect(() =>"
+
+== Y 与「紧凑输出」不同：components/shell/app-shell.tsx
+  第 5249 个字符起
+    旧："unt}</span>\n          )}\n        </Link>\n      </div>\n      {}\n      {!collapsed && item.tabs && item.tabs.length >= 2 &"
+    新："unt}</span>\n          )}\n        </Link>\n      </div>\n      \n      {!collapsed && item.tabs && item.tabs.length >= 2 && "
+
+== Z 与「紧凑输出」不同：components/shell/app-shell.tsx
+  第 5249 个字符起
+    旧："unt}</span>\n          )}\n        </Link>\n      </div>\n      {}\n      {!collapsed && item.tabs && item.tabs.length >= 2 &"
+    新："unt}</span>\n          )}\n        </Link>\n      </div>\n      \n      {!collapsed && item.tabs && item.tabs.length >= 2 && "
+
+== Z 与「紧凑输出」不同：components/shell/change-password-dialog.tsx
+  第 1179 个字符起
+    旧："false });\n  const [loading, setLoading] = useState(false);\n\n  // 关闭即重置（对齐原 el-dialog destroy-on-close 行为）\n  useEffect(()"
+    新："false });\n  const [loading, setLoading] = useState(false);\n\n\n  useEffect(() => {\n    if (!open) {\n      setForm({ old: \""
+
+== Y 与「紧凑输出」不同：components/shell/company-links-dialog.tsx
+  第 3582 个字符起
+    旧：" \"提交申请\" : \"提交退库申请\"}\n        </SpButton>\n      }\n    >\n      {}\n      <div className=\"clq-mode-row\" role=\"group\" aria-lab"
+    新：" \"提交申请\" : \"提交退库申请\"}\n        </SpButton>\n      }\n    >\n      \n      <div className=\"clq-mode-row\" role=\"group\" aria-label"
+
+== Z 与「紧凑输出」不同：components/shell/company-links-dialog.tsx
+  第 1339 个字符起
+    旧："\");\n  const [submitting, setSubmitting] = useState(false);\n\n  // 每次打开重置（预填值随 open 注入——重新申请/重新申请退库场景）\n  useEffect(() => {"
+    新："\");\n  const [submitting, setSubmitting] = useState(false);\n\n\n  useEffect(() => {\n    if (open) {\n      setMode(initialMo"
+
+== Z 与「紧凑输出」不同：components/shell/supplier-menu.ts
+  第 2862 个字符起
+    旧："tle: \"项目机会\",\n      icon: FileText,\n      desc: \"发现项目与资格预审\",\n      // 可参与项目/资格预审不进侧栏（单入口），资格预审经页面内入口进入\n      extraPaths: "
+    新："tle: \"项目机会\",\n      icon: FileText,\n      desc: \"发现项目与资格预审\",\n\n      extraPaths: [\"/prequal\"],\n    },\n    {\n      path: \"/"
+
+== Y 与「紧凑输出」不同：components/sp-page-hero.tsx
+  第 1732 个字符起
+    旧："ions}</div>}\n          </div>\n        )}\n      </div>\n      {}\n      <div className=\"page-hero__divider\" />\n    </header"
+    新："ions}</div>}\n          </div>\n        )}\n      </div>\n      \n      <div className=\"page-hero__divider\" />\n    </header>\n"
+
+== Z 与「紧凑输出」不同：components/sp-page-hero.tsx
+  第 1732 个字符起
+    旧："ions}</div>}\n          </div>\n        )}\n      </div>\n      {}\n      <div className=\"page-hero__divider\" />\n    </header"
+    新："ions}</div>}\n          </div>\n        )}\n      </div>\n      \n      <div className=\"page-hero__divider\" />\n    </header>\n"
+
+== Z 与「紧凑输出」不同：components/tender-clarification-card.tsx
+  第 717 个字符起
+    旧："= useState(\"\");\n  const [busy, setBusy] = useState(false);\n\n  // A-80/B-011 同口径：最迟投标截止前 10 日（边界含等值）；stage/deadline 未知时不在"
+    新："= useState(\"\");\n  const [busy, setBusy] = useState(false);\n\n\n  const askDays = CLARIFY_ASK_MIN_DAYS_BEFORE_DEADLINE;\n  c"
+
+== Z 与「紧凑输出」不同：components/ui.tsx
+  第 1890 个字符起
+    旧："led, id }: React.SelectHTMLAttributes<HTMLSelectElement>) {\n  // 2026-11-24 全系统下拉统一：内核换 NeuSelect 瓷片下拉（API 镜像原生，调用面零改动）\n"
+    新："led, id }: React.SelectHTMLAttributes<HTMLSelectElement>) {\n\n  return (\n    <NeuSelect className={className} value={valu"
+
+== Z 与「紧凑输出」不同：components/use-confirm.tsx
+  第 769 个字符起
+    旧："?.(v); resolverRef.current = null; setState(null); }, []);\n\n  // Esc 关闭（结算为取消）；confirm 按钮 autoFocus——键盘流打开即可回车确认\n  useEf"
+    新："?.(v); resolverRef.current = null; setState(null); }, []);\n\n\n  useEffect(() => {\n    if (!state) return;\n    const onKey"
+
+== Z 与「紧凑输出」不同：constants/supplier.ts
+  第 0 个字符起
+    旧："// U-5/X-3：企业信息共享常量，Register/Dashboard/CompanyInfo 共用，避免表单字段"
+    新："\nexport const ENTERPRISE_TYPES = [\n  '有限责任公司', '股份有限公司', '国有"
+
+== Z 与「紧凑输出」不同：hooks/leave-guard-core.ts
+  第 4622 个字符起
+    旧："    const link = guardedLink(click);\n    if (!link) return;\n    // 吞掉这一次点击：浏览器不跳，页面与路由也收不到\n    click.preventDefault();\n "
+    新："    const link = guardedLink(click);\n    if (!link) return;\n\n    click.preventDefault();\n    click.stopPropagation();\n  "
+
+== Z 与「紧凑输出」不同：hooks/use-auto-save.ts
+  第 1997 个字符起
+    旧："eState(false);\n  const [dirty, setDirty] = useState(false);\n  // 清除草稿的次数：清除草稿时加一，落盘副作用跟着重跑一次，才知道表单有没有被清空\n  const [clearT"
+    新："eState(false);\n  const [dirty, setDirty] = useState(false);\n\n  const [clearTick, setClearTick] = useState(0);\n\n\n  const "
+
+== Z 与「紧凑输出」不同：hooks/use-bid-websocket.ts
+  第 2585 个字符起
+    旧："imer) { clearTimeout(pongTimer); pongTimer = null; }\n    }\n\n    // 会话被顶/冻结即停连（2026-09-30 B1-2）：重连 handshake 携带的是覆盖者 cook"
+    新："imer) { clearTimeout(pongTimer); pongTimer = null; }\n    }\n\n\n\n\n    let sessionStopped = false;\n    const onSessionInvali"
+
+== Z 与「紧凑输出」不同：hooks/use-leave-guard.ts
+  第 419 个字符起
+    旧："() => void } {\n  const { confirm, dialog } = useConfirm();\n\n  // 守卫是在点击、后退这些事件里来问「此刻脏不脏」的：它读的必须是最近一次提交后的值\n  const latest"
+    新："() => void } {\n  const { confirm, dialog } = useConfirm();\n\n\n  const latest = useRef({ dirty, message });\n  useLayoutEff"
+
+== Z 与「紧凑输出」不同：lib/announcement-prose.test.ts
+  第 72 个字符起
+    旧："from \"node:test\";\nimport assert from \"node:assert/strict\";\n\n// @ts-expect-error Node 原生 --test 的 ESM 解析需要显式 .ts 扩展；tsc（b"
+    新："from \"node:test\";\nimport assert from \"node:assert/strict\";\n\n\nimport { normalizeAnnouncementContentHtml } from \"./announc"
+
+== Z 与「紧凑输出」不同：lib/announcement-prose.ts
+  第 1443 个字符起
+    旧："{7,59}(?:公告|公示)(?:（第[一二三四五六七八九十\\d]{1,4}轮）)?$/.test(text)) {\n    // 整段独立标题（2026-11-25 流标公示实录：首段只含标题、无粘连正文）——\n    // 整段命中「"
+    新："{7,59}(?:公告|公示)(?:（第[一二三四五六七八九十\\d]{1,4}轮）)?$/.test(text)) {\n\n\n    head = text;\n  } else {\n\n\n    const m2 = text.match(/^"
+
+== Z 与「紧凑输出」不同：lib/api.ts
+  第 358 个字符起
+    旧："er\",\n  baseUrl: process.env.NEXT_PUBLIC_API_BASE || \"/api\",\n  // tab 级会话 token（2026-09-28，:3005 同款）：sessionStorage 各标签页独"
+    新："er\",\n  baseUrl: process.env.NEXT_PUBLIC_API_BASE || \"/api\",\n\n\n\n  extraHeaders: (): Record<string, string> => {\n    const"
+
+== Z 与「紧凑输出」不同：lib/api/announcement.ts
+  第 327 个字符起
+    旧："   return api.get<any>(`/announcements/public/${id}`);\n  },\n  // 供应商视角（登录态，2026-09-29 spec）：公开 ∪ 定向命中本供应商（RESTRICTED 仅被选"
+    新："   return api.get<any>(`/announcements/public/${id}`);\n  },\n\n  supplierList(params?: { type?: string; search?: string; p"
+
+== Z 与「紧凑输出」不同：lib/api/auth.ts
+  第 544 个字符起
+    旧："ring;\n  registeredAddress: string;\n  businessScope: string;\n  // ── 注册 2.0 扩展 ──\n  logoUrl?: string;\n  country?: string;"
+    新："ring;\n  registeredAddress: string;\n  businessScope: string;\n\n  logoUrl?: string;\n  country?: string;\n  region?: string;\n"
+
+== Z 与「紧凑输出」不同：lib/api/bid.ts
+  第 604 个字符起
+    旧："At: string;\n  updatedAt: string;\n}\n\nexport const bidApi = {\n  // 投标机会列表（供应商端，仅公开字段）\n  listProjects(params?: { page?: num"
+    新："At: string;\n  updatedAt: string;\n}\n\nexport const bidApi = {\n\n  listProjects(params?: { page?: number; pageSize?: number;"
+
+== Z 与「紧凑输出」不同：lib/api/rsvp.ts
+  第 600 个字符起
+    旧："\" | \"DECLINED\";\n  respondedAt: string;\n  rsvpNo: string;\n}\n\n// 公开（无登录）：校验回执链接，返回展示信息（含供应商名称 + 关键信息）+ 当前状态\nexport const v"
+    新："\" | \"DECLINED\";\n  respondedAt: string;\n  rsvpNo: string;\n}\n\n\nexport const verifyRsvp = (t: string) =>\n  api.get<RsvpView"
+
+== Z 与「紧凑输出」不同：lib/api/supplier.ts
+  第 103 个字符起
+    旧："\nimport type { OpeningFieldDef } from \"../opening-fields\";\n\n// ── 上传 XHR 超时/停滞看门狗（Task8：500MB 广域网上传可达）──\n// 旧状：caDecrypt"
+    新："\nimport type { OpeningFieldDef } from \"../opening-fields\";\n\n\n\n\n\n\nconst LARGE_UPLOAD_BYTES = 50 * 1024 * 1024;\nconst UPLO"
+
+== Z 与「紧凑输出」不同：lib/auth-context.tsx
+  第 1788 个字符起
+    旧："sername, password });\n      if (res?.access_token || res) {\n        // tab 级 token（2026-09-28）：本 tab 自持会话 token，同浏览器他 ta"
+    新："sername, password });\n      if (res?.access_token || res) {\n\n\n        if (res?.access_token) rememberSupplierSession(res"
+
+== Z 与「紧凑输出」不同：lib/data/sasac-units.ts
+  第 0 个字符起
+    旧："// 自动生成（2026-09-17，提取自《企业层级结构梳理表格（截止2026年8月31日彩色版）》全级次企业名单）—"
+    新："\nexport interface SasacUnit {\n  name: string;\n  \n  code: str"
+
+== Z 与「紧凑输出」不同：lib/notification-context.tsx
+  第 2186 个字符起
+    旧："plierNotification | null = null;\n    let wasUnread = false;\n    // 2026-11-17：actionable 未办结的「标为已读」后端是 no-op——不做乐观置读（30s"
+    新："plierNotification | null = null;\n    let wasUnread = false;\n\n\n    let optimistic = false;\n    setNotifications((prev) =>"
+
+== Z 与「紧凑输出」不同：lib/opening-fields.ts
+  第 2982 个字符起
+    旧："null,\n): string {\n  if (unitHint === \"万元\" && raw?.trim()) {\n    // dual-v2：raw 为表单口径权威值（万元裸数字/带单位文本/自由文本）——与唱标金额同口径直出，\n "
+    新："null,\n): string {\n  if (unitHint === \"万元\" && raw?.trim()) {\n\n\n    return formatOpeningAmount(raw, unitHint);\n  }\n  if (y"
+
+== Z 与「紧凑输出」不同：lib/registration-dedup-guidance.ts
+  第 2267 个字符起
+    旧："age: \"该企业账号状态异常（已停用/黑名单），请联系采购中心管理员\",\n      };\n    default:\n      // 兜底：未知状态按传统重复口径处理\n      return {\n        blocking: t"
+    新："age: \"该企业账号状态异常（已停用/黑名单），请联系采购中心管理员\",\n      };\n    default:\n\n      return {\n        blocking: true,\n        kind: \"block"
+
+== Z 与「紧凑输出」不同：lib/registration-validation.ts
+  第 168 个字符起
+    旧："e.trim()) return \"请输入用户名\";\n  if (!password) return \"请输入密码\";\n  // 登录只校验是否填写。密码强度策略仅适用于创建或重置密码，兼容历史账号。\n  return null;\n}\n\ne"
+    新："e.trim()) return \"请输入用户名\";\n  if (!password) return \"请输入密码\";\n\n  return null;\n}\n\nexport function getRegistrationDraftKey(u"
+
+== Z 与「紧凑输出」不同：lib/session-kick.ts
+  第 790 个字符起
+    旧："of window === \"undefined\" || shown) return;\n  shown = true;\n  // 广播会话失效（2026-09-30 B1-2）：实时通知 / 开标 WS 收到后立即断开并停止重连——\n  /"
+    新："of window === \"undefined\" || shown) return;\n  shown = true;\n\n\n  window.dispatchEvent(new Event(\"supplier:session-invalid"
+
+== Z 与「紧凑输出」不同：lib/submit-preflight-copy.ts
+  第 589 个字符起
+    旧："l)) continue;\n    const reason = NOT_FIXABLE_REASON[label];\n    // 名单外的新必填项没有现成的说法，照实说它是哪一项\n    if (reason) reasons.push"
+    新："l)) continue;\n    const reason = NOT_FIXABLE_REASON[label];\n\n    if (reason) reasons.push(reason);\n    else parts.push(`"
+
+== Z 与「紧凑输出」不同：lib/submit-readiness.ts
+  第 1407 个字符起
+    旧："${CERT_EXPIRED_WHY}。${CERT_EXPIRED_FIX}；在此之前可以先填写内容并保存草稿。`,\n    // 人已经绑过：按钮不能还叫「前往绑定」\n    goToUkey: '前往重新绑定',\n  },\n  // "
+    新："${CERT_EXPIRED_WHY}。${CERT_EXPIRED_FIX}；在此之前可以先填写内容并保存草稿。`,\n\n    goToUkey: '前往重新绑定',\n  },\n\n\n  'identity-missing': {\n    "
+
+== Z 与「紧凑输出」不同：lib/supplier-tasks.ts
+  第 4000 个字符起
+    旧："{\n    const config = NOTIFICATION_TASKS[notification.type];\n    // 阅读只清除未读提示；只有业务动作落下 resolvedAt 才算待办完成。\n    if (!config"
+    新："{\n    const config = NOTIFICATION_TASKS[notification.type];\n\n    if (!config || notification.resolvedAt) continue;\n    t"
+
+== Z 与「紧凑输出」不同：lib/ukey-status-copy.ts
+  第 480 个字符起
+    旧："(caps);\n  if (!binding) return { sub: '绑定后可用 CA 证书登录与投标' };\n  // 做法分两步，与提交页、接口的提示用同一组词：先向证书发放机构换发新证书，再回这一页重新绑定\n  if (isS"
+    新："(caps);\n  if (!binding) return { sub: '绑定后可用 CA 证书登录与投标' };\n\n  if (isSigningCertExpired(binding, nowMs)) return { sub: '"
+
+== Z 与「紧凑输出」不同：lib/ws-join.ts
+  第 1487 个字符起
+    旧："tle(ack ?? { error: 'JOIN_TIMEOUT' }));\n    } catch (err) {\n      // 发送本身出错（socket.io-client 4.x 正常不会走到）：与等不到应答同样处理，由调用方"
+    新："tle(ack ?? { error: 'JOIN_TIMEOUT' }));\n    } catch (err) {\n\n      console.warn('[ws] join:project 发送失败', err);\n      se"
+
+== Z 与「紧凑输出」不同：proxy.ts
+  第 268 个字符起
+    旧："l, upstreamFailureMessage } from './lib/upstream-failure';\n\n// 供应商门户（supplier-portal-next）API 代理 + 登录门禁\n// 方案移植自 apps/we"
+    新："l, upstreamFailureMessage } from './lib/upstream-failure';\n\n\n\n\nconst AUTH_COOKIE_NAME = 'token_supplier';\n\nconst BG_POOL"
+
+== Z 与「紧凑输出」不同：utils/crypto-engine.ts
+  第 1964 个字符起
+    旧："!== 'undefined' && typeof Worker === 'function'\n    ? () =>\n        // URL 必须是静态字面量相对路径——Turbopack 编译期识别该模式并产出独立\n       "
+    新："!== 'undefined' && typeof Worker === 'function'\n    ? () =>\n\n\n        new Worker(new URL('../workers/crypto-worker.ts', "
+
+== Z 与「紧凑输出」不同：utils/crypto-overlay.ts
+  第 597 个字符起
+    旧："{fmtMB(p.doneBytes)}`;\n  }\n  const done = p.doneBytes ?? 0;\n  // 整数百分比：向下取整 + 封顶 100（doneBytes 异常超总量时字节数照实显示）\n  const pc"
+    新："{fmtMB(p.doneBytes)}`;\n  }\n  const done = p.doneBytes ?? 0;\n\n  const pct = Math.min(100, Math.floor((done / p.totalBytes"
+
+== Z 与「紧凑输出」不同：utils/crypto-pipeline.ts
+  第 1607 个字符起
+    旧："tes = 0;\n  const gate = new ProgressGate(SM4_CHUNK_BYTES);\n\n  // C_inner 段即弃：内层密文段过完哈希立刻喂外层，绝不滞留（内存纪律）\n  const pumpOuter"
+    新："tes = 0;\n  const gate = new ProgressGate(SM4_CHUNK_BYTES);\n\n\n  const pumpOuter = (innerChunk: Uint8Array): void => {\n   "
+
+== Z 与「紧凑输出」不同：utils/dual-v3-client.ts
+  第 1064 个字符起
+    旧："SecureContext(): void {\n  if (!globalThis.crypto?.subtle) {\n    // 说原因和办法，不写「非安全上下文」「WebCrypto」（2026-11-30 文案裁定）；浏览器开关是演"
+    新："SecureContext(): void {\n  if (!globalThis.crypto?.subtle) {\n\n    throw new Error(\n      '当前是用 http 局域网地址打开的，浏览器在这种地址下不允许"
+
+== Z 与「紧凑输出」不同：utils/ukey-error-message.ts
+  第 153 个字符起
+    旧："known; message?: unknown };\n\nconst HAS_CHINESE = /[一-鿿]/;\n\n\n// 写明「四川CA」：平台只认这一家签发的 U 盾（接口的 provider 固定 scca），只说「CA 办理的」会"
+    新："known; message?: unknown };\n\nconst HAS_CHINESE = /[一-鿿]/;\n\n\n\nexport const NO_CERT_MESSAGE = 'U盾里没有找到证书——请插入四川CA办理的 U 盾，并"
+
+== Z 与「紧凑输出」不同：workers/crypto-worker.ts
+  第 812 个字符起
+    旧："At = now;\n      return true;\n    }\n    return false;\n  }\n}\n\n// self：worker 全局（lib.dom 将 self 类型化为 Window 主线程形态，postMessa"
+    新："At = now;\n      return true;\n    }\n    return false;\n  }\n}\n\n\n\nconst post = (msg: CryptoWorkerResponse): void => {\n  self"
+非用例源码文件：145 个（.ts .tsx .js .jsx .mjs .css）
+统一前 X（七份的写法）与新的紧凑输出逐字节不同：1 个
+  - app/(main)/profile/page.tsx
+统一前 Y（use-auto-save 的写法）与新的紧凑输出逐字节不同：36 个
+  - app/(main)/announcements/[id]/page.tsx
+  - app/(main)/announcements/page.tsx
+  - app/(main)/award-letters/page.tsx
+  - app/(main)/bids/[id]/clarifications/page.tsx
+  - app/(main)/bids/[id]/page.tsx
+  - app/(main)/bids/[id]/round-quote/page.tsx
+  - app/(main)/bids/[id]/submit/page.tsx
+  - app/(main)/bids/page.tsx
+  - app/(main)/change-records/page.tsx
+  - app/(main)/contracts/page.tsx
+  - app/(main)/dashboard/page.tsx
+  - app/(main)/my-bids/[projectId]/opening-hall/page.tsx
+  - app/(main)/my-bids/page.tsx
+  - app/(main)/notifications/page.tsx
+  - app/(main)/objections/page.tsx
+  - app/(main)/profile/company-links/page.tsx
+  - app/(main)/profile/page.tsx
+  - app/(main)/profile/ukey/page.tsx
+  - app/layout.tsx
+  - app/login/page.tsx
+  - app/register-temporary/page.tsx
+  - app/register/page.tsx
+  - app/rsvp/page.tsx
+  - components/ca-login-card.tsx
+  - components/ca-opening-decrypt-card.tsx
+  - components/chat-panel.tsx
+  - components/neu-select.tsx
+  - components/notification/realtime-notifications.tsx
+  - components/profile/contacts.tsx
+  - components/profile/qualifications.tsx
+  - components/registration/business-tag-field.tsx
+  - components/registration/file-preview-modal.tsx
+  - components/registration/unit-search-select.tsx
+  - components/shell/app-shell.tsx
+  - components/shell/company-links-dialog.tsx
+  - components/sp-page-hero.tsx
+统一前 Z（样式表上现写的那句）与新的紧凑输出逐字节不同：90 个
+  - app/(main)/announcements/[id]/page.tsx
+  - app/(main)/announcements/page.tsx
+  - app/(main)/award-letters/page.tsx
+  - app/(main)/bids/[id]/clarifications/page.tsx
+  - app/(main)/bids/[id]/page.tsx
+  - app/(main)/bids/[id]/round-quote/page.tsx
+  - app/(main)/bids/[id]/submit/page.tsx
+  - app/(main)/bids/page.tsx
+  - app/(main)/change-records/page.tsx
+  - app/(main)/contracts/page.tsx
+  - app/(main)/dashboard/page.tsx
+  - app/(main)/my-bids/[projectId]/opening-confirm/page.tsx
+  - app/(main)/my-bids/[projectId]/opening-hall/page.tsx
+  - app/(main)/my-bids/page.tsx
+  - app/(main)/notifications/page.tsx
+  - app/(main)/objections/page.tsx
+  - app/(main)/profile/company-links/page.tsx
+  - app/(main)/profile/page.tsx
+  - app/(main)/profile/ukey/page.tsx
+  - app/layout.tsx
+  - app/login/page.tsx
+  - app/page.tsx
+  - app/register-temporary/page.tsx
+  - app/register/page.tsx
+  - app/rsvp/page.tsx
+  - components/auth/password-reset-request-dialog.tsx
+  - components/ca-bid-reupload-card.tsx
+  - components/ca-binding-wizard.tsx
+  - components/ca-clarification-sign-dialog.tsx
+  - components/ca-login-card.tsx
+  - components/ca-opening-confirm-button.tsx
+  - components/ca-opening-decrypt-card.tsx
+  - components/ca-receipt-sign-button.tsx
+  - components/chat-panel.tsx
+  - components/countdown-timer.tsx
+  - components/idle-timeout.tsx
+  - components/invitation-docx-preview.tsx
+  - components/leave-guard-provider.tsx
+  - components/nego-download.tsx
+  - components/neu-select.tsx
+  - components/notification/realtime-notifications.tsx
+  - components/own-archives-panel.tsx
+  - components/performance-transfer-dialog.tsx
+  - components/profile/ca-selftest-dialog.tsx
+  - components/profile/contacts.tsx
+  - components/profile/qualifications.tsx
+  - components/registration/business-tag-field.tsx
+  - components/registration/file-preview-modal.tsx
+  - components/registration/unit-search-select.tsx
+  - components/session-watchdog.tsx
+  - components/shell/app-shell.tsx
+  - components/shell/change-password-dialog.tsx
+  - components/shell/company-links-dialog.tsx
+  - components/shell/supplier-menu.ts
+  - components/sp-page-hero.tsx
+  - components/tender-clarification-card.tsx
+  - components/ui.tsx
+  - components/use-confirm.tsx
+  - constants/supplier.ts
+  - hooks/leave-guard-core.ts
+  - hooks/use-auto-save.ts
+  - hooks/use-bid-websocket.ts
+  - hooks/use-leave-guard.ts
+  - lib/announcement-prose.test.ts
+  - lib/announcement-prose.ts
+  - lib/api.ts
+  - lib/api/announcement.ts
+  - lib/api/auth.ts
+  - lib/api/bid.ts
+  - lib/api/rsvp.ts
+  - lib/api/supplier.ts
+  - lib/auth-context.tsx
+  - lib/data/sasac-units.ts
+  - lib/notification-context.tsx
+  - lib/opening-fields.ts
+  - lib/registration-dedup-guidance.ts
+  - lib/registration-validation.ts
+  - lib/session-kick.ts
+  - lib/submit-preflight-copy.ts
+  - lib/submit-readiness.ts
+  - lib/supplier-tasks.ts
+  - lib/ukey-status-copy.ts
+  - lib/ws-join.ts
+  - proxy.ts
+  - utils/crypto-engine.ts
+  - utils/crypto-overlay.ts
+  - utils/crypto-pipeline.ts
+  - utils/dual-v3-client.ts
+  - utils/ukey-error-message.ts
+  - workers/crypto-worker.ts
+压平空白后，X 与新的默认输出仍不同：1 个
+  - app/(main)/profile/page.tsx

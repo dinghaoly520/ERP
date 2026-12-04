@@ -573,7 +573,7 @@ export default function ProfilePage() {
           <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} /></div>
           <div className="sp-error-text">数据加载失败</div>
           <div className="sp-error-desc">网络或服务异常，请稍后重试</div>
-          <SpButton variant="primary" onClick={() => void retryLoad()}>重新加载</SpButton>
+          <SpButton variant="primary" onClick={() => void retryLoad()}>刷新</SpButton>
         </div>
       ) : profile ? (
         <>
@@ -756,7 +756,7 @@ export default function ProfilePage() {
                 <div className="sp-error-block">
                   <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} /></div>
                   <div className="sp-error-text">资质数据加载失败</div>
-                  <SpButton variant="primary" onClick={() => void loadQualifications()}>重新加载</SpButton>
+                  <SpButton variant="primary" onClick={() => void loadQualifications()}>刷新</SpButton>
                 </div>
               ) : (
                 <QualsTab qualifications={qualifications} onDelete={(id) => void qHandleDelete(id)} />
@@ -771,7 +771,7 @@ export default function ProfilePage() {
                 <div className="sp-error-block">
                   <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} /></div>
                   <div className="sp-error-text">联系人数据加载失败</div>
-                  <SpButton variant="primary" onClick={() => void loadContacts()}>重新加载</SpButton>
+                  <SpButton variant="primary" onClick={() => void loadContacts()}>刷新</SpButton>
                 </div>
               ) : (
                 <ContactsTab

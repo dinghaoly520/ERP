@@ -16,7 +16,7 @@ import {
   judgeSubmitReadiness, submitBlockFor, cannotSubmitTitle, SUBMIT_BLOCK_COPY,
   type SccaSubmitContext, type SubmitBlock,
 } from "@/lib/submit-readiness";
-import { useAutoSave } from "@/hooks/use-auto-save";
+import { useAutoSave, useDismissRecoveryWhenDataChanges } from "@/hooks/use-auto-save";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { SpPageHero } from "@/components/sp-page-hero";
 import { SubmittedBidSummary, intentGateBlocks, isSealedSubmission } from "@/components/submitted-bid-summary";
@@ -221,7 +221,10 @@ function BidSubmitInner() {
 
   // 文字字段本地草稿（dual-v3 文件不落草稿——刷新即丢，离开守卫兜底）
   const draftKey = `bidsubmit:${projectId}:${profile?.userId || ''}`;
-  const draft = useAutoSave(draftKey, form, { enabled: autoSaveReady });
+  // 恢复提示还开着（用户还没选「恢复草稿」或「丢弃」）时先不自动保存：不然用户直接开始填，旧草稿 0.8 秒后就被新内容盖掉。
+  // 表单内容一变（用户直接开始填）就把提示收起——等于替用户选了不恢复，之后照常自动保存
+  const draft = useAutoSave(draftKey, form, { enabled: autoSaveReady, paused: showRecovery });
+  useDismissRecoveryWhenDataChanges(showRecovery, form, () => setShowRecovery(false));
   // SUP-P1-04（2026-09-29）：draftKey 首渲染时 profile 尚为 null（userId 段为空）——
   // 挂载 effect 闭包若直读 draftKey / draft 实例，会与 useAutoSave 内部（key 变化后
   // 重跑）写入的带 userId 键永不相交，恢复横幅成不可达死 UI。经 ref 取最新键与最新实例。
@@ -232,8 +235,8 @@ function BidSubmitInner() {
   const dirty = !!(draft.dirty || pin
     || fullBidFile || splitCats.tech.file || splitCats.biz.file || splitCats.other.file
     || coverLetterFile || bondFile);
-  // 2026-11-06 起守卫改样式化弹窗确认，须渲染返回的弹窗节点
-  const { leaveGuardDialog } = useLeaveGuard(dirty, "当前有未提交的投标内容，离开后会丢失。确定离开吗？");
+  // 2026-11-06 起守卫改样式化弹窗确认，须渲染返回的弹窗节点；release 用在提交成功后的那一跳
+  const { leaveGuardDialog, release: releaseLeaveGuard } = useLeaveGuard(dirty, "当前有未提交的投标内容，离开后会丢失。确定离开吗？");
 
   function backToDetail() {
     router.push(fromList ? `/bids/${projectId}?from=list` : `/bids/${projectId}`);
@@ -244,8 +247,10 @@ function BidSubmitInner() {
     if (d) setForm((prev) => ({ ...prev, ...d }));
     setShowRecovery(false);
   }
+  // 「丢弃」只丢读到的那份旧草稿：表单、用户这次已经填的内容（含已自动保存的）都不动。
+  // 不能用 clearDraft——那是给「随后清空表单」准备的，会吞掉紧接着的一次变化，还会删掉刚存进去的草稿
   function discardRecovery() {
-    draft.clearDraft();
+    draft.discardDraft();
     setShowRecovery(false);
   }
 
@@ -276,7 +281,10 @@ function BidSubmitInner() {
     try {
       const [caps, status, adminCert] = await Promise.all([
         supplierApi.caCapabilities(),
-        supplierApi.getStatus(),
+        // 身份这一次读取单独接住（2026-12-03 用户裁定「提交页在身份读取失败时说的统一」）：读取失败也交给判定按「取不到身份」说
+        // ——「供应商身份信息加载失败，请刷新重试」，与开标大厅同一种故障同一句话。不接住会落进下面的 catch，说的是兜底那句。
+        // 能力接口那一次不接：读不到它等于不知道绑没绑，照旧落进兜底分支
+        supplierApi.getStatus().catch((e: unknown) => e),
         supplierApi.getAdminCert({ silent: true }).catch((e: unknown) => e),
       ]);
       const readiness = judgeSubmitReadiness({ caps, status, adminCert, nowMs: serverNowMs() });
@@ -288,8 +296,8 @@ function BidSubmitInner() {
     }
   }
 
-  /** 读到项目之后的全部加载步骤——初始加载与「重新加载」共用这一段。
-   *  此前「重新加载」另写了一份，漏了两道闸：第一次读取失败后点它，已开标或没确认意向的项目照样进得来；
+  /** 读到项目之后的全部加载步骤——初始加载与「刷新」共用这一段。
+   *  此前「刷新」另写了一份，漏了两道闸：第一次读取失败后点它，已开标或没确认意向的项目照样进得来；
    *  也没有本地草稿恢复提示。
    *  顺序：阶段闸 → 读投递记录 → 意向闸 →「无法读取」提示 →（未提交）本地草稿恢复提示 → U 盾环境。
    *  中途已提示并弹回详情页（或页面已取消）时直接返回，调用方到此为止。 */
@@ -313,7 +321,7 @@ function BidSubmitInner() {
         setExistingSubmission(sub);
         // 文本字段回填（dual-v3 文件不落草稿——文件需重新选择）。
         // 已提交的双信封行不回填：这时本页是只读摘要，用不到表单文字。不回填就没有内容变化，
-        // 也就不会被自动保存存成本地草稿（不依赖下面「重新加载」停用自动保存这一层）
+        // 也就不会被自动保存存成本地草稿（不依赖下面「刷新」停用自动保存这一层）
         if (!isSealedSubmission(sub)) {
           setForm({
             bidPrice: sub.bidPrice || "",
@@ -384,11 +392,11 @@ function BidSubmitInner() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // 「重新加载」的失效标记：加载途中离开本页（或又点了一次）后，迟到的结果不再提示、不再跳转
+  // 「刷新」的失效标记：加载途中离开本页（或又点了一次）后，迟到的结果不再提示、不再跳转
   const retrySeq = useRef(0);
   useEffect(() => () => { retrySeq.current += 1; }, []);
 
-  /** 第一次读取失败后的「重新加载」：走与初始加载同一段（阶段闸、意向闸、本地草稿恢复提示都在，见共用段）。
+  /** 第一次读取失败后的「刷新」：走与初始加载同一段（阶段闸、意向闸、本地草稿恢复提示都在，见共用段）。
    *  加载期间自动保存先停用、结束后恢复——此时自动保存早已启用，不停用的话回填的表单文字会被当成
    *  新改动存成本地草稿（初始加载是读完了才启用，没有这个问题）；恢复时以回填后的内容为基线 */
   async function retryLoad() {
@@ -460,6 +468,7 @@ function BidSubmitInner() {
       });
       draft.clearDraft(); // 本地自动草稿缓存（localStorage）
       draft.markClean(); // 离开守卫复位
+      setShowRecovery(false); // 草稿已经删了，「检测到本地草稿，是否恢复？」一并收起——留着的话点「恢复草稿」也只是把它收起
       toast.success("草稿已删除");
     } catch { /* API 层已全局错误 toast（服务端 error 文案，如 DRAFT_NOT_FOUND/DRAFT_NOT_DELETABLE） */ }
     finally { setDeleting(false); }
@@ -621,6 +630,8 @@ function BidSubmitInner() {
         baseRevision,
       });
       draft.clearDraft();
+      // 标书已落库，这一跳不再拦：已暂存的文件与 PIN 要到 finally 才清，不先放行会被自己弹的离开确认挡住
+      releaseLeaveGuard();
       toast.success("标书提交成功");
       router.push("/my-bids");
     } catch (err: any) {
@@ -661,7 +672,7 @@ function BidSubmitInner() {
               <div className="sp-error-icon"><TriangleAlert size={22} strokeWidth={1.75} /></div>
               <div className="sp-error-text">数据加载失败</div>
               <div className="sp-error-desc">网络或服务异常，请稍后重试</div>
-              <SpButton variant="primary" onClick={retryLoad}>重新加载</SpButton>
+              <SpButton variant="primary" onClick={retryLoad}>刷新</SpButton>
             </div>
           ) : project ? (
             <>

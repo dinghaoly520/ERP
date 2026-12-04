@@ -127,7 +127,7 @@ function AnnouncementsContent() {
       .then(data => { if (!cancelled) setItems(data.items); })
       .catch(() => {
         // 2026-11-05 修复：API 失败不再回落本地 mock 假公告（虚构采购公告比报错更糟，
-        // 违反仓库 No mock data fallbacks 约定）——改显式错误态 + 重试
+        // 违反仓库 No mock data fallbacks 约定）——改显式错误态 + 刷新按钮
         if (!cancelled) {
           setItems([]);
           setLoadFailed(true);
@@ -219,7 +219,7 @@ function AnnouncementsContent() {
             <TriangleAlert size={40} className="mb-1 text-[#5a6d8a]" />
             <p className="text-[#5a6d8a] font-semibold">公告加载失败</p>
             <p className="text-xs text-[#8a96aa]">网络或服务暂时不可用，请稍后重试</p>
-            <button onClick={() => setReloadTick(t => t + 1)} className="neu-btn-soft">重新加载</button>
+            <button onClick={() => setReloadTick(t => t + 1)} className="neu-btn-soft">刷新</button>
           </div>
         ) : visibleItems.length === 0 ? (
           <div className="glass rounded-2xl p-16 text-center">

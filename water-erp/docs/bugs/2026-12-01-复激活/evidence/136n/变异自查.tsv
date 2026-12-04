@@ -1,0 +1,814 @@
+门户	编号	结果	红在哪几条	期望	说明
+public-portal	M01	杀死	下限+①+②	红	src/app/announcements/page.tsx:222 的「刷新」改回「重试」
+public-portal	M02	杀死	重新加载+下限	红	src/app/announcements/page.tsx:222 的「刷新」改回「重新加载」
+public-portal	M03	杀死	下限+②	红	src/app/announcements/page.tsx:222 的「刷新」改成连着写的「点击重试」
+public-portal	M04	杀死	③	红	src/app/announcements/page.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+public-portal	M05	杀死	下限+①+②	红	src/app/announcements/page.tsx:222 的文字写成花括号里的字面
+public-portal	M40	存活	(全绿)	绿	app/announcements/page.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+public-portal	M41	存活	(全绿)	绿	app/announcements/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+public-portal	M42	杀死	①+②	红	app/announcements/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+public-portal	M13	杀死	②	红	src/app/announcements/page.tsx 末尾新加一个连着写的「点击重试」按钮
+public-portal	M14	杀死	①	红	src/app/announcements/page.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+public-portal	M15	杀死	①+③	红	src/app/announcements/page.tsx 末尾新加一个非按钮元素上的 aria-label
+public-portal	M16	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+public-portal	M17	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+public-portal	M18	杀死	重新加载	红	src/app/announcements/page.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+public-portal	M22	杀死	③	红	src/app/announcements/page.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+public-portal	M23	杀死	②	红	src/app/announcements/page.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+public-portal	M24	杀死	②	红	src/app/announcements/page.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+public-portal	M25	杀死	③	红	src/app/announcements/page.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+public-portal	M26	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+public-portal	M27	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+public-portal	M28	存活	(全绿)	绿	src/app/announcements/page.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+public-portal	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+public-portal	M20	杀死	重新加载	红	.ts 文件 src/app/api/[...path]/route.ts 末尾新加一个「重新加载」
+public-portal	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+public-portal	M11.0	杀死	下限	红	下限加一：app/announcements/page.tsx
+public-portal	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/announcements/page.tsx
+public-portal	M11.1	杀死	下限	红	下限加一：app/home-client.tsx
+public-portal	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/home-client.tsx
+public-portal	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路	红	去注释：不去整行的双斜杠注释
+public-portal	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+public-portal	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+public-portal	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+public-portal	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+public-portal	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己	红	去注释：整行的双斜杠注释必须顶格写才算
+public-portal	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+public-portal	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+public-portal	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+public-portal	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+public-portal	H02d	杀死	取文件+重新加载+总	红	取源码文件：用例文件（.test.ts）也算源码
+public-portal	H02e	杀死	取文件	红	取源码文件：.ts、.js 不扫
+public-portal	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+public-portal	H03a	杀死	取文件+下限	红	取源码文件：子目录不进去
+public-portal	H03b	杀死	取文件+下限	红	取源码文件：路径不取相对的
+public-portal	H03c	杀死	取文件	红	取源码文件：内容不去注释
+public-portal	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+public-portal	H04b	杀死	取按钮+三路+登记核对	红	取按钮：闭合行记成开始行
+public-portal	H04c	杀死	取按钮+三路	红	取按钮：不记字面
+public-portal	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+public-portal	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+public-portal	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+public-portal	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+public-portal	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+public-portal	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+public-portal	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+public-portal	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+public-portal	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+public-portal	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+public-portal	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+public-portal	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+public-portal	H06a	杀死	单独成词+三路	红	单独成词：后面是汉字也算
+public-portal	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+public-portal	H06c	杀死	三路+登记核对	红	行号从 0 数
+public-portal	H07a	杀死	三路	红	②：按钮里的字面不算
+public-portal	H07b	杀死	三路+登记核对	红	②：按钮里的文字节点不算
+public-portal	H07c	杀死	三路+登记核对	红	②：按钮里连着别的字写的不算
+public-portal	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+public-portal	H08b	杀死	四种写法+三路+登记核对	红	按钮的名字：title 不认
+public-portal	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+public-portal	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+public-portal	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+public-portal	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+public-portal	H09a	杀死	三路	红	登记：查的时候只认那一行的字、不认文件
+public-portal	H09b	杀死	三路	红	登记：建表时只存那一行的字、不存文件
+public-portal	H10	杀死	三路	红	登记的按钮：只看开始标签那一行，不看占的那几行
+public-portal	H16	杀死	三路	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+public-portal	H16b	杀死	三路	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+public-portal	H11	杀死	三路	红	①：登记过的不免
+public-portal	H12	杀死	三路	红	②：登记过的按钮不免
+public-portal	H13	杀死	三路	红	③：登记过的按钮的名字、悬浮提示不免
+public-portal	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+public-portal	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+public-portal	H18b	杀死	登记核对	红	登记的核对：不核对处数
+public-portal	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+public-portal	H18d	杀死	登记核对	红	登记的核对：「还用得上」不看单独成词的
+public-portal	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+public-portal	H18f	杀死	登记核对	红	登记的核对：「还用得上」不看按钮的悬浮提示
+public-portal	H18g	杀死	登记核对	红	登记的核对：「还用得上」只看按钮开始标签那一行
+public-portal	H18h	杀死	登记核对	红	登记的核对：对那一行时不先去掉首尾空白
+public-portal	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+public-portal	H19a	杀死	算不算刷新	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+public-portal	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+public-portal	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+public-portal	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+public-portal	H19e	杀死	算不算刷新	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+public-portal	H19f	杀死	算不算刷新	红	算不算刷新：文字里的空白不去掉
+public-portal	H19g	杀死	算不算刷新	红	算不算刷新：花括号里写的字面不算
+public-portal	H20a	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+public-portal	H20b	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+public-portal	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+public-portal	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+public-portal	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+public-portal	H20f	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面带着引号记
+public-portal	H20g	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+public-portal	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+public-portal	H20i	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+public-portal	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+public-portal	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）
+mobile-portal	M01	杀死	下限+登记	红	src/app/(main)/chat/page.tsx:502 的「刷新」改回「重试」
+mobile-portal	M02	杀死	重新加载+下限	红	src/app/(main)/chat/page.tsx:502 的「刷新」改回「重新加载」
+mobile-portal	M03	杀死	下限+②	红	src/app/(main)/chat/page.tsx:502 的「刷新」改成连着写的「点击重试」
+mobile-portal	M04	杀死	③	红	src/app/(main)/chat/page.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+mobile-portal	M05	杀死	下限+①+②	红	src/app/(main)/chat/page.tsx:502 的文字写成花括号里的字面
+mobile-portal	M40	存活	(全绿)	绿	app/(main)/chat/page.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+mobile-portal	M41	存活	(全绿)	绿	app/(main)/chat/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+mobile-portal	M42	杀死	①+②	红	app/(main)/chat/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+mobile-portal	M13	杀死	②	红	src/app/(main)/chat/page.tsx 末尾新加一个连着写的「点击重试」按钮
+mobile-portal	M14	杀死	①	红	src/app/(main)/chat/page.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+mobile-portal	M15	杀死	①+③	红	src/app/(main)/chat/page.tsx 末尾新加一个非按钮元素上的 aria-label
+mobile-portal	M16	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+mobile-portal	M17	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+mobile-portal	M18	杀死	重新加载	红	src/app/(main)/chat/page.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+mobile-portal	M22	杀死	③	红	src/app/(main)/chat/page.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+mobile-portal	M23	杀死	②	红	src/app/(main)/chat/page.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+mobile-portal	M24	杀死	②	红	src/app/(main)/chat/page.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+mobile-portal	M25	杀死	③	红	src/app/(main)/chat/page.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+mobile-portal	M26	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+mobile-portal	M27	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+mobile-portal	M28	存活	(全绿)	绿	src/app/(main)/chat/page.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+mobile-portal	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+mobile-portal	M20	杀死	重新加载	红	.ts 文件 src/app/manifest.ts 末尾新加一个「重新加载」
+mobile-portal	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+mobile-portal	M30.0	杀死	①+②	红	登记表去掉这一行：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+mobile-portal	M31.0	杀死	登记	红	登记表的处数加一：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+mobile-portal	M32.0	杀死	登记	红	登记表的处数减一：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+mobile-portal	M33.0	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+mobile-portal	M34.0	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(main)/chat/page.tsx | <RefreshCw size={11} /> 重试
+mobile-portal	M06.0	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(main)/chat/page.tsx:374
+mobile-portal	M07.0	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(main)/chat/page.tsx:374
+mobile-portal	M35.0	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(main)/chat/page.tsx:374
+mobile-portal	M11.0	杀死	下限	红	下限加一：app/(main)/chat/page.tsx
+mobile-portal	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/chat/page.tsx
+mobile-portal	M11.1	杀死	下限	红	下限加一：components/m/error-banner.tsx
+mobile-portal	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/m/error-banner.tsx
+mobile-portal	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路	红	去注释：不去整行的双斜杠注释
+mobile-portal	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+mobile-portal	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+mobile-portal	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+mobile-portal	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+mobile-portal	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己	红	去注释：整行的双斜杠注释必须顶格写才算
+mobile-portal	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+mobile-portal	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+mobile-portal	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+mobile-portal	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+mobile-portal	H02d	杀死	取文件	红	取源码文件：用例文件（.test.ts）也算源码
+mobile-portal	H02e	杀死	取文件	红	取源码文件：.ts、.js 不扫
+mobile-portal	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+mobile-portal	H03a	杀死	取文件+下限+登记	红	取源码文件：子目录不进去
+mobile-portal	H03b	杀死	取文件+下限+①+②+登记	红	取源码文件：路径不取相对的
+mobile-portal	H03c	杀死	取文件	红	取源码文件：内容不去注释
+mobile-portal	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+mobile-portal	H04b	杀死	取按钮+三路+登记核对+②	红	取按钮：闭合行记成开始行
+mobile-portal	H04c	杀死	取按钮+三路	红	取按钮：不记字面
+mobile-portal	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+mobile-portal	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+mobile-portal	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+mobile-portal	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+mobile-portal	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+mobile-portal	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+mobile-portal	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+mobile-portal	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+mobile-portal	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+mobile-portal	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+mobile-portal	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+mobile-portal	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+mobile-portal	H06a	杀死	单独成词+三路	红	单独成词：后面是汉字也算
+mobile-portal	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+mobile-portal	H06c	杀死	三路+登记核对+①	红	行号从 0 数
+mobile-portal	H07a	杀死	三路	红	②：按钮里的字面不算
+mobile-portal	H07b	杀死	三路+登记核对	红	②：按钮里的文字节点不算
+mobile-portal	H07c	杀死	三路+登记核对	红	②：按钮里连着别的字写的不算
+mobile-portal	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+mobile-portal	H08b	杀死	四种写法+三路+登记核对	红	按钮的名字：title 不认
+mobile-portal	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+mobile-portal	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+mobile-portal	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+mobile-portal	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+mobile-portal	H09a	杀死	三路+①+②	红	登记：查的时候只认那一行的字、不认文件
+mobile-portal	H09b	杀死	三路+①+②	红	登记：建表时只存那一行的字、不存文件
+mobile-portal	H10	杀死	三路+②	红	登记的按钮：只看开始标签那一行，不看占的那几行
+mobile-portal	H16	杀死	三路+①	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+mobile-portal	H16b	杀死	三路+②	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+mobile-portal	H11	杀死	三路+①	红	①：登记过的不免
+mobile-portal	H12	杀死	三路+②	红	②：登记过的按钮不免
+mobile-portal	H13	杀死	三路	红	③：登记过的按钮的名字、悬浮提示不免
+mobile-portal	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+mobile-portal	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+mobile-portal	H18b	杀死	登记核对	红	登记的核对：不核对处数
+mobile-portal	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+mobile-portal	H18d	杀死	登记核对	红	登记的核对：「还用得上」不看单独成词的
+mobile-portal	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+mobile-portal	H18f	杀死	登记核对	红	登记的核对：「还用得上」不看按钮的悬浮提示
+mobile-portal	H18g	杀死	登记核对	红	登记的核对：「还用得上」只看按钮开始标签那一行
+mobile-portal	H18h	杀死	登记核对+登记	红	登记的核对：对那一行时不先去掉首尾空白
+mobile-portal	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+mobile-portal	H19a	杀死	算不算刷新	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+mobile-portal	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+mobile-portal	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+mobile-portal	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+mobile-portal	H19e	杀死	算不算刷新	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+mobile-portal	H19f	杀死	算不算刷新+下限	红	算不算刷新：文字里的空白不去掉
+mobile-portal	H19g	杀死	算不算刷新	红	算不算刷新：花括号里写的字面不算
+mobile-portal	H20a	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+mobile-portal	H20b	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+mobile-portal	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+mobile-portal	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+mobile-portal	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+mobile-portal	H20f	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面带着引号记
+mobile-portal	H20g	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+mobile-portal	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+mobile-portal	H20i	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+mobile-portal	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+mobile-portal	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）
+expert-portal	M01	杀死	下限+①+②	红	src/app/(app)/evaluate/[id]/page.tsx:1176 的「刷新」改回「重试」
+expert-portal	M02	杀死	重新加载+下限	红	src/app/(app)/evaluate/[id]/page.tsx:1176 的「刷新」改回「重新加载」
+expert-portal	M03	杀死	下限+②	红	src/app/(app)/evaluate/[id]/page.tsx:1176 的「刷新」改成连着写的「点击重试」
+expert-portal	M04	杀死	③	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+expert-portal	M05	杀死	下限+①+②	红	src/app/(app)/evaluate/[id]/page.tsx:1176 的文字写成花括号里的字面
+expert-portal	M36a	杀死	下限	红	components/app-shell.tsx：静止时的文字换成第三种叫法「重新整理」
+expert-portal	M36b	杀死	下限	红	components/app-shell.tsx：读着的时候显示的字换成「重连中…」
+expert-portal	M36c	杀死	下限+①+②	红	components/app-shell.tsx：改回「重试」（三路本来就抓得到）
+expert-portal	M37a	杀死	下限	红	app/(tablet)/layout.tsx：静止时的文字换成第三种叫法「重新整理」
+expert-portal	M37b	杀死	下限	红	app/(tablet)/layout.tsx：读着的时候显示的字换成「重连中…」
+expert-portal	M37c	杀死	下限+①+②	红	app/(tablet)/layout.tsx：改回「重试」（三路本来就抓得到）
+expert-portal	M40	存活	(全绿)	绿	app/(app)/evaluate/[id]/page.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+expert-portal	M41	存活	(全绿)	绿	app/(app)/evaluate/[id]/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+expert-portal	M42	杀死	①+②	红	app/(app)/evaluate/[id]/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+expert-portal	M13	杀死	②	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个连着写的「点击重试」按钮
+expert-portal	M14	杀死	①	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+expert-portal	M15	杀死	①+③	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个非按钮元素上的 aria-label
+expert-portal	M16	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+expert-portal	M17	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+expert-portal	M18	杀死	重新加载	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+expert-portal	M22	杀死	③	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+expert-portal	M23	杀死	②	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+expert-portal	M24	杀死	②	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+expert-portal	M25	杀死	③	红	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+expert-portal	M26	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+expert-portal	M27	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+expert-portal	M28	存活	(全绿)	绿	src/app/(app)/evaluate/[id]/page.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+expert-portal	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+expert-portal	M20	杀死	重新加载	红	.ts 文件 src/app/api/[...path]/route.ts 末尾新加一个「重新加载」
+expert-portal	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+expert-portal	M30.0	杀死	①	红	登记表去掉这一行：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M31.0	杀死	登记	红	登记表的处数加一：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M32.0	杀死	登记	红	登记表的处数减一：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M33.0	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M34.0	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(app)/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M06.0	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(app)/evaluate/[id]/page.tsx:808
+expert-portal	M07.0	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(app)/evaluate/[id]/page.tsx:808
+expert-portal	M35.0	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(app)/evaluate/[id]/page.tsx:808
+expert-portal	M30.1	杀死	①	红	登记表去掉这一行：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M31.1	杀死	登记	红	登记表的处数加一：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M32.1	杀死	登记	红	登记表的处数减一：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M33.1	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M34.1	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(app)/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M06.1	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(app)/evaluate/[id]/page.tsx:818
+expert-portal	M07.1	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(app)/evaluate/[id]/page.tsx:818
+expert-portal	M35.1	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(app)/evaluate/[id]/page.tsx:818
+expert-portal	M30.2	杀死	①+②	红	登记表去掉这一行：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+expert-portal	M31.2	杀死	登记	红	登记表的处数加一：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+expert-portal	M32.2	杀死	登记	红	登记表的处数减一：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+expert-portal	M33.2	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+expert-portal	M34.2	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(app)/evaluate/[id]/page.tsx | <button onClick={_wsReconnect} className
+expert-portal	M06.2	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(app)/evaluate/[id]/page.tsx:1373
+expert-portal	M07.2	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(app)/evaluate/[id]/page.tsx:1373
+expert-portal	M35.2	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(app)/evaluate/[id]/page.tsx:1373
+expert-portal	M30.3	杀死	①	红	登记表去掉这一行：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+expert-portal	M31.3	杀死	登记	红	登记表的处数加一：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+expert-portal	M32.3	杀死	登记	红	登记表的处数减一：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+expert-portal	M33.3	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+expert-portal	M34.3	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(pair)/tablet/pair/page.tsx | action: { label: '重试', onClick: () => vo
+expert-portal	M06.3	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(pair)/tablet/pair/page.tsx:74
+expert-portal	M07.3	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(pair)/tablet/pair/page.tsx:74
+expert-portal	M35.3	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(pair)/tablet/pair/page.tsx:74
+expert-portal	M30.4	杀死	①	红	登记表去掉这一行：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M31.4	杀死	登记	红	登记表的处数加一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M32.4	杀死	登记	红	登记表的处数减一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M33.4	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M34.4	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error('签到照片上传失败，请点击「确认签到」重试，或「重拍」'
+expert-portal	M06.4	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:436
+expert-portal	M07.4	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:436
+expert-portal	M35.4	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:436
+expert-portal	M30.5	杀死	①	红	登记表去掉这一行：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M31.5	杀死	登记	红	登记表的处数加一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M32.5	杀死	登记	红	登记表的处数减一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M33.5	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M34.5	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | toast.error(userFacingMessage(e, '签到失败，请
+expert-portal	M06.5	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:446
+expert-portal	M07.5	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:446
+expert-portal	M35.5	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:446
+expert-portal	M30.6	杀死	①+②	红	登记表去掉这一行：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+expert-portal	M31.6	杀死	登记	红	登记表的处数加一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+expert-portal	M32.6	杀死	登记	红	登记表的处数减一：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+expert-portal	M33.6	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+expert-portal	M34.6	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx | <button type="button" onClick={wsReconne
+expert-portal	M06.6	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:848
+expert-portal	M07.6	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:848
+expert-portal	M35.6	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(tablet)/tablet/evaluate/[id]/page.tsx:848
+expert-portal	M30.7	杀死	②	红	登记表去掉这一行：src/components/signin-camera.tsx | 重试摄像头
+expert-portal	M31.7	杀死	登记	红	登记表的处数加一：src/components/signin-camera.tsx | 重试摄像头
+expert-portal	M32.7	杀死	登记	红	登记表的处数减一：src/components/signin-camera.tsx | 重试摄像头
+expert-portal	M33.7	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/signin-camera.tsx | 重试摄像头
+expert-portal	M34.7	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/signin-camera.tsx | 重试摄像头
+expert-portal	M06.7	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/signin-camera.tsx:389
+expert-portal	M07.7	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/signin-camera.tsx:389
+expert-portal	M08.7	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/signin-camera.tsx:382-390
+expert-portal	M35.7	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/signin-camera.tsx:389
+expert-portal	M11.0	杀死	下限	红	下限加一：app/(app)/evaluate/[id]/page.tsx
+expert-portal	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(app)/evaluate/[id]/page.tsx
+expert-portal	M11.1	杀死	下限	红	下限加一：app/(tablet)/tablet/evaluate/[id]/page.tsx
+expert-portal	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(tablet)/tablet/evaluate/[id]/page.tsx
+expert-portal	M11.2	杀死	下限	红	下限加一：app/invitation/[projectId]/page.tsx
+expert-portal	M12.2	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/invitation/[projectId]/page.tsx
+expert-portal	M11.3	杀死	下限	红	下限加一：components/error-boundary.tsx
+expert-portal	M12.3	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/error-boundary.tsx
+expert-portal	M11.4	杀死	下限	红	下限加一：components/evaluate/assist/assist-panel.tsx
+expert-portal	M12.4	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/evaluate/assist/assist-panel.tsx
+expert-portal	M11.5	杀死	下限	红	下限加一：components/evaluate/assist/cross-bidder-layer.tsx
+expert-portal	M12.5	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/evaluate/assist/cross-bidder-layer.tsx
+expert-portal	M11.6	杀死	下限	红	下限加一：components/app-shell.tsx
+expert-portal	M12.6	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/app-shell.tsx
+expert-portal	M11.7	杀死	下限	红	下限加一：app/(tablet)/layout.tsx
+expert-portal	M12.7	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(tablet)/layout.tsx
+expert-portal	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路+①	红	去注释：不去整行的双斜杠注释
+expert-portal	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+expert-portal	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+expert-portal	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+expert-portal	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+expert-portal	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己+①	红	去注释：整行的双斜杠注释必须顶格写才算
+expert-portal	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+expert-portal	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+expert-portal	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+expert-portal	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+expert-portal	H02d	杀死	取文件	红	取源码文件：用例文件（.test.ts）也算源码
+expert-portal	H02e	杀死	取文件	红	取源码文件：.ts、.js 不扫
+expert-portal	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+expert-portal	H03a	杀死	取文件+下限+登记	红	取源码文件：子目录不进去
+expert-portal	H03b	杀死	取文件+下限+①+②+登记	红	取源码文件：路径不取相对的
+expert-portal	H03c	杀死	取文件+①	红	取源码文件：内容不去注释
+expert-portal	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+expert-portal	H04b	杀死	取按钮+三路+登记核对+②+登记	红	取按钮：闭合行记成开始行
+expert-portal	H04c	杀死	取按钮+三路	红	取按钮：不记字面
+expert-portal	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+expert-portal	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+expert-portal	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+expert-portal	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+expert-portal	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+expert-portal	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+expert-portal	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+expert-portal	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+expert-portal	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+expert-portal	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+expert-portal	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+expert-portal	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+expert-portal	H06a	杀死	单独成词+三路	红	单独成词：后面是汉字也算
+expert-portal	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+expert-portal	H06c	杀死	三路+登记核对+①+登记	红	行号从 0 数
+expert-portal	H07a	杀死	三路	红	②：按钮里的字面不算
+expert-portal	H07b	杀死	三路+登记核对+登记	红	②：按钮里的文字节点不算
+expert-portal	H07c	杀死	三路+登记核对+登记	红	②：按钮里连着别的字写的不算
+expert-portal	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+expert-portal	H08b	杀死	四种写法+三路+登记核对	红	按钮的名字：title 不认
+expert-portal	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+expert-portal	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+expert-portal	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+expert-portal	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+expert-portal	H09a	杀死	三路+①+②	红	登记：查的时候只认那一行的字、不认文件
+expert-portal	H09b	杀死	三路+①+②	红	登记：建表时只存那一行的字、不存文件
+expert-portal	H10	杀死	三路+②	红	登记的按钮：只看开始标签那一行，不看占的那几行
+expert-portal	H16	杀死	三路+①	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+expert-portal	H16b	杀死	三路+②	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+expert-portal	H11	杀死	三路+①	红	①：登记过的不免
+expert-portal	H12	杀死	三路+②	红	②：登记过的按钮不免
+expert-portal	H13	杀死	三路	红	③：登记过的按钮的名字、悬浮提示不免
+expert-portal	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+expert-portal	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+expert-portal	H18b	杀死	登记核对	红	登记的核对：不核对处数
+expert-portal	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+expert-portal	H18d	杀死	登记核对+登记	红	登记的核对：「还用得上」不看单独成词的
+expert-portal	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+expert-portal	H18f	杀死	登记核对	红	登记的核对：「还用得上」不看按钮的悬浮提示
+expert-portal	H18g	杀死	登记核对+登记	红	登记的核对：「还用得上」只看按钮开始标签那一行
+expert-portal	H18h	杀死	登记核对+登记	红	登记的核对：对那一行时不先去掉首尾空白
+expert-portal	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+expert-portal	H19a	杀死	算不算刷新	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+expert-portal	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+expert-portal	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+expert-portal	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+expert-portal	H19e	杀死	算不算刷新+下限	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+expert-portal	H19f	杀死	算不算刷新+下限	红	算不算刷新：文字里的空白不去掉
+expert-portal	H19g	杀死	算不算刷新+下限	红	算不算刷新：花括号里写的字面不算
+expert-portal	H20a	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+expert-portal	H20b	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+expert-portal	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+expert-portal	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+expert-portal	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+expert-portal	H20f	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：字面带着引号记
+expert-portal	H20g	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+expert-portal	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+expert-portal	H20i	杀死	文字位置的字面+算不算刷新+下限	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+expert-portal	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+expert-portal	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）
+bid-portal	M01	杀死	下限+①+②	红	src/app/(dashboard)/bid/archive/error.tsx:24 的「刷新」改回「重试」
+bid-portal	M02	杀死	重新加载+下限	红	src/app/(dashboard)/bid/archive/error.tsx:24 的「刷新」改回「重新加载」
+bid-portal	M03	杀死	下限+②	红	src/app/(dashboard)/bid/archive/error.tsx:24 的「刷新」改成连着写的「点击重试」
+bid-portal	M04	杀死	③	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+bid-portal	M05	杀死	下限+①+②	红	src/app/(dashboard)/bid/archive/error.tsx:24 的文字写成花括号里的字面
+bid-portal	M39a	杀死	下限	红	components/workspace/evaluation-view.tsx：带一句前缀的文字换成第三种叫法「重连」
+bid-portal	M39b	杀死	下限+①+②	红	components/workspace/evaluation-view.tsx：改回「重试」（三路本来就抓得到）
+bid-portal	M40	存活	(全绿)	绿	app/(dashboard)/bid/archive/error.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+bid-portal	M41	存活	(全绿)	绿	app/(dashboard)/bid/archive/error.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+bid-portal	M42	杀死	①+②	红	app/(dashboard)/bid/archive/error.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+bid-portal	M13	杀死	②	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个连着写的「点击重试」按钮
+bid-portal	M14	杀死	①	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+bid-portal	M15	杀死	①+③	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个非按钮元素上的 aria-label
+bid-portal	M16	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+bid-portal	M17	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+bid-portal	M18	杀死	重新加载	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+bid-portal	M22	杀死	③	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+bid-portal	M23	杀死	②	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+bid-portal	M24	杀死	②	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+bid-portal	M25	杀死	③	红	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+bid-portal	M26	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+bid-portal	M27	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+bid-portal	M28	存活	(全绿)	绿	src/app/(dashboard)/bid/archive/error.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+bid-portal	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+bid-portal	M20	杀死	重新加载	红	.ts 文件 src/app/api/[...path]/route.ts 末尾新加一个「重新加载」
+bid-portal	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+bid-portal	M30.0	杀死	①	红	登记表去掉这一行：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+bid-portal	M31.0	杀死	登记	红	登记表的处数加一：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+bid-portal	M32.0	杀死	登记	红	登记表的处数减一：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+bid-portal	M33.0	杀死	①+登记	红	登记表的文件改成一个不在的：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+bid-portal	M34.0	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/workspace/round-block.tsx | toast.error('轮次已关闭，但创建下一轮失败。请点击右上角「创建下一轮
+bid-portal	M06.0	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/workspace/round-block.tsx:182
+bid-portal	M07.0	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/workspace/round-block.tsx:182
+bid-portal	M35.0	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/workspace/round-block.tsx:182
+bid-portal	M30.1	杀死	②	红	登记表去掉这一行：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+bid-portal	M31.1	杀死	登记	红	登记表的处数加一：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+bid-portal	M32.1	杀死	登记	红	登记表的处数减一：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+bid-portal	M33.1	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+bid-portal	M34.1	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/workspace/ai-analysis-card.tsx | 重试所选（{selectedRetry.length}/{retryable.l
+bid-portal	M06.1	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/workspace/ai-analysis-card.tsx:315
+bid-portal	M07.1	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/workspace/ai-analysis-card.tsx:315
+bid-portal	M08.1	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/workspace/ai-analysis-card.tsx:312-316
+bid-portal	M35.1	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/workspace/ai-analysis-card.tsx:315
+bid-portal	M11.0	杀死	下限	红	下限加一：app/(dashboard)/bid/archive/error.tsx
+bid-portal	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(dashboard)/bid/archive/error.tsx
+bid-portal	M11.1	杀死	下限	红	下限加一：app/(dashboard)/bid/archive/page.tsx
+bid-portal	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(dashboard)/bid/archive/page.tsx
+bid-portal	M11.2	杀死	下限	红	下限加一：app/(dashboard)/bid/error.tsx
+bid-portal	M12.2	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(dashboard)/bid/error.tsx
+bid-portal	M11.3	杀死	下限	红	下限加一：app/(dashboard)/bid/page.tsx
+bid-portal	M12.3	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(dashboard)/bid/page.tsx
+bid-portal	M11.4	杀死	下限	红	下限加一：components/error-boundary.tsx
+bid-portal	M12.4	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/error-boundary.tsx
+bid-portal	M11.5	杀死	下限	红	下限加一：components/workspace/clarifications-block.tsx
+bid-portal	M12.5	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/workspace/clarifications-block.tsx
+bid-portal	M11.6	杀死	下限	红	下限加一：components/workspace/signing-tab.tsx
+bid-portal	M12.6	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/workspace/signing-tab.tsx
+bid-portal	M11.7	杀死	下限	红	下限加一：components/workspace/evaluation-view.tsx
+bid-portal	M12.7	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/workspace/evaluation-view.tsx
+bid-portal	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路+①	红	去注释：不去整行的双斜杠注释
+bid-portal	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+bid-portal	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+bid-portal	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+bid-portal	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+bid-portal	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己+①	红	去注释：整行的双斜杠注释必须顶格写才算
+bid-portal	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+bid-portal	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+bid-portal	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+bid-portal	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+bid-portal	H02d	杀死	取文件	红	取源码文件：用例文件（.test.ts）也算源码
+bid-portal	H02e	杀死	取文件	红	取源码文件：.ts、.js 不扫
+bid-portal	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+bid-portal	H03a	杀死	取文件+下限+登记	红	取源码文件：子目录不进去
+bid-portal	H03b	杀死	取文件+下限+①+②+登记	红	取源码文件：路径不取相对的
+bid-portal	H03c	杀死	取文件+①	红	取源码文件：内容不去注释
+bid-portal	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+bid-portal	H04b	杀死	取按钮+三路+登记核对+②+登记	红	取按钮：闭合行记成开始行
+bid-portal	H04c	杀死	取按钮+三路	红	取按钮：不记字面
+bid-portal	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+bid-portal	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+bid-portal	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+bid-portal	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+bid-portal	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+bid-portal	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+bid-portal	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+bid-portal	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+bid-portal	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+bid-portal	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+bid-portal	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+bid-portal	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+bid-portal	H06a	杀死	单独成词+三路+①	红	单独成词：后面是汉字也算
+bid-portal	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+bid-portal	H06c	杀死	三路+登记核对+①+登记	红	行号从 0 数
+bid-portal	H07a	杀死	三路	红	②：按钮里的字面不算
+bid-portal	H07b	杀死	三路+登记核对+登记	红	②：按钮里的文字节点不算
+bid-portal	H07c	杀死	三路+登记核对+登记	红	②：按钮里连着别的字写的不算
+bid-portal	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+bid-portal	H08b	杀死	四种写法+三路+登记核对	红	按钮的名字：title 不认
+bid-portal	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+bid-portal	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+bid-portal	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+bid-portal	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+bid-portal	H09a	杀死	三路+①+②	红	登记：查的时候只认那一行的字、不认文件
+bid-portal	H09b	杀死	三路+①+②	红	登记：建表时只存那一行的字、不存文件
+bid-portal	H10	杀死	三路+②	红	登记的按钮：只看开始标签那一行，不看占的那几行
+bid-portal	H16	杀死	三路+①	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+bid-portal	H16b	杀死	三路+②	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+bid-portal	H11	杀死	三路+①	红	①：登记过的不免
+bid-portal	H12	杀死	三路+②	红	②：登记过的按钮不免
+bid-portal	H13	杀死	三路	红	③：登记过的按钮的名字、悬浮提示不免
+bid-portal	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+bid-portal	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+bid-portal	H18b	杀死	登记核对	红	登记的核对：不核对处数
+bid-portal	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+bid-portal	H18d	杀死	登记核对+登记	红	登记的核对：「还用得上」不看单独成词的
+bid-portal	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+bid-portal	H18f	杀死	登记核对	红	登记的核对：「还用得上」不看按钮的悬浮提示
+bid-portal	H18g	杀死	登记核对+登记	红	登记的核对：「还用得上」只看按钮开始标签那一行
+bid-portal	H18h	杀死	登记核对+登记	红	登记的核对：对那一行时不先去掉首尾空白
+bid-portal	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+bid-portal	H19a	杀死	算不算刷新+下限	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+bid-portal	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+bid-portal	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+bid-portal	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+bid-portal	H19e	杀死	算不算刷新	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+bid-portal	H19f	杀死	算不算刷新+下限	红	算不算刷新：文字里的空白不去掉
+bid-portal	H19g	杀死	算不算刷新	红	算不算刷新：花括号里写的字面不算
+bid-portal	H20a	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+bid-portal	H20b	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+bid-portal	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+bid-portal	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+bid-portal	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+bid-portal	H20f	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面带着引号记
+bid-portal	H20g	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+bid-portal	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+bid-portal	H20i	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+bid-portal	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+bid-portal	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）
+web	M01	杀死	下限+①+②	红	src/app/(main)/admin/compliance-rules/page.tsx:198 的「刷新」改回「重试」
+web	M02	杀死	重新加载+下限	红	src/app/(main)/admin/compliance-rules/page.tsx:198 的「刷新」改回「重新加载」
+web	M03	杀死	下限+②	红	src/app/(main)/admin/compliance-rules/page.tsx:198 的「刷新」改成连着写的「点击重试」
+web	M04	杀死	③	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个按钮：文字「刷新」、悬浮提示里连着写「重试」
+web	M05	杀死	下限+①+②	红	src/app/(main)/admin/compliance-rules/page.tsx:198 的文字写成花括号里的字面
+web	M40	存活	(全绿)	绿	app/(main)/admin/compliance-rules/page.tsx：新加一个按钮：属性里的引号带 >（读得懂，文字是「刷新」，不报）
+web	M41	存活	(全绿)	绿	app/(main)/admin/compliance-rules/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行（读得懂，文字是「刷新」，不报）
+web	M42	杀死	①+②	红	app/(main)/admin/compliance-rules/page.tsx：新加一个按钮：属性里有反引号模板字面、跨好几行，文字「重试」（读得懂才报得出）
+web	M13	杀死	②	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个连着写的「点击重试」按钮
+web	M14	杀死	①	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个单独成词的字符串（经变量当按钮名）
+web	M15	杀死	①+③	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个非按钮元素上的 aria-label
+web	M16	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个非按钮元素上的 title（设计上不查）
+web	M17	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一行整行注释写着「重新加载」（设计上不算）
+web	M18	杀死	重新加载	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一行代码，行尾注释写着「重新加载」
+web	M22	杀死	③	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个自闭合的按钮，悬浮提示里连着写「请重试」
+web	M23	杀死	②	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个多行的按钮，文字单独一行、连着写「重试一下」
+web	M24	杀死	②	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个按钮，文字是花括号里连着写的字面
+web	M25	杀死	③	红	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个多行的非按钮元素，aria-label 里连着写「请重试」
+web	M26	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一行整行注释写着「重试」（设计上不算）
+web	M27	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一句连着写的提示句「请稍后重试」（设计上不算）
+web	M28	存活	(全绿)	绿	src/app/(main)/admin/compliance-rules/page.tsx 末尾新加一个后面连着汉字的「重试中…」（设计上不算单独成词）
+web	M19	杀死	重新加载	红	新目录 src/__mutant_deep/a/b/c.tsx 里写着一个「重新加载」
+web	M20	杀死	重新加载	红	.ts 文件 src/components/admin/health/health-api.ts 末尾新加一个「重新加载」
+web	M21	存活	(全绿)	绿	用例目录里的文件不扫：src/__tests__/x.tsx 写着一个「重新加载」（设计上不算）
+web	M30.0	杀死	①+②	红	登记表去掉这一行：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+web	M31.0	杀死	登记	红	登记表的处数加一：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+web	M32.0	杀死	登记	红	登记表的处数减一：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+web	M33.0	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+web	M34.0	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(main)/expert/[id]/page.tsx | <button onClick={() => retryTab('risk')}
+web	M06.0	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(main)/expert/[id]/page.tsx:833
+web	M07.0	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(main)/expert/[id]/page.tsx:833
+web	M35.0	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(main)/expert/[id]/page.tsx:833
+web	M30.1	杀死	①	红	登记表去掉这一行：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+web	M31.1	杀死	登记	红	登记表的处数加一：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+web	M32.1	杀死	登记	红	登记表的处数减一：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+web	M33.1	杀死	①+登记	红	登记表的文件改成一个不在的：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+web	M34.1	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/app/(main)/notifications/page.tsx | BID_AI_RETRY_BIDDERS: '重试 AI 投标方分析',
+web	M06.1	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/app/(main)/notifications/page.tsx:156
+web	M07.1	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/app/(main)/notifications/page.tsx:156
+web	M35.1	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/app/(main)/notifications/page.tsx:156
+web	M30.2	杀死	①+②+③	红	登记表去掉这一行：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+web	M31.2	杀死	登记	红	登记表的处数加一：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+web	M32.2	杀死	登记	红	登记表的处数减一：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+web	M33.2	杀死	①+②+③+登记	红	登记表的文件改成一个不在的：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+web	M34.2	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/assistant/knowledge-panel.tsx | <RotateCw size={12} />重试
+web	M06.2	杀死	③+登记	红	登记的这一行把「重试」改成「刷新」：src/components/assistant/knowledge-panel.tsx:222
+web	M07.2	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/assistant/knowledge-panel.tsx:222
+web	M35.2	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/assistant/knowledge-panel.tsx:222
+web	M30.3	杀死	②	红	登记表去掉这一行：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M31.3	杀死	登记	红	登记表的处数加一：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M32.3	杀死	登记	红	登记表的处数减一：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M33.3	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M34.3	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M06.3	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/procurements/history-import-wizard.tsx:1468
+web	M07.3	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/procurements/history-import-wizard.tsx:1468
+web	M08.3	杀死	②+登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/procurements/history-import-wizard.tsx:1396-1468
+web	M35.3	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/procurements/history-import-wizard.tsx:1468
+web	M30.4	杀死	①+②	红	登记表去掉这一行：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M31.4	杀死	登记	红	登记表的处数加一：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M32.4	杀死	登记	红	登记表的处数减一：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M33.4	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M34.4	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/procurements/history-import-wizard.tsx | <button type="button" onClick={() => voi
+web	M06.4	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/procurements/history-import-wizard.tsx:1480
+web	M07.4	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/procurements/history-import-wizard.tsx:1480
+web	M35.4	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/procurements/history-import-wizard.tsx:1480
+web	M30.5	杀死	①+②	红	登记表去掉这一行：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+web	M31.5	杀死	登记	红	登记表的处数加一：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+web	M32.5	杀死	登记	红	登记表的处数减一：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+web	M33.5	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+web	M34.5	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/projects/bid-confirm/abort-dialog.tsx | <button type="button" onClick={() => set
+web	M06.5	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/projects/bid-confirm/abort-dialog.tsx:130
+web	M07.5	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/projects/bid-confirm/abort-dialog.tsx:130
+web	M35.5	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/projects/bid-confirm/abort-dialog.tsx:130
+web	M30.6	杀死	②	红	登记表去掉这一行：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+web	M31.6	杀死	登记	红	登记表的处数加一：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+web	M32.6	杀死	登记	红	登记表的处数减一：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+web	M33.6	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+web	M34.6	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/projects/bid-confirm-panel.tsx | <BellRing size={14} /> 重试通知
+web	M06.6	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/projects/bid-confirm-panel.tsx:1461
+web	M07.6	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/projects/bid-confirm-panel.tsx:1461
+web	M08.6	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/projects/bid-confirm-panel.tsx:1460-1462
+web	M35.6	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/projects/bid-confirm-panel.tsx:1461
+web	M30.7	杀死	①+②	红	登记表去掉这一行：src/components/projects/score-standard-card.tsx | 重试
+web	M31.7	杀死	登记	红	登记表的处数加一：src/components/projects/score-standard-card.tsx | 重试
+web	M32.7	杀死	登记	红	登记表的处数减一：src/components/projects/score-standard-card.tsx | 重试
+web	M33.7	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/projects/score-standard-card.tsx | 重试
+web	M34.7	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/projects/score-standard-card.tsx | 重试
+web	M06.7	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/projects/score-standard-card.tsx:104
+web	M07.7	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/projects/score-standard-card.tsx:104
+web	M35.7	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/projects/score-standard-card.tsx:104
+web	M30.8	杀死	①+②	红	登记表去掉这一行：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+web	M31.8	杀死	登记	红	登记表的处数加一：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+web	M32.8	杀死	登记	红	登记表的处数减一：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+web	M33.8	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+web	M34.8	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/supplier/portrait-tab.tsx | <button onClick={() => fetchPortrait(tru
+web	M06.8	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/supplier/portrait-tab.tsx:41
+web	M07.8	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/supplier/portrait-tab.tsx:41
+web	M35.8	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/supplier/portrait-tab.tsx:41
+web	M30.9	杀死	①+②	红	登记表去掉这一行：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+web	M31.9	杀死	登记	红	登记表的处数加一：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+web	M32.9	杀死	登记	红	登记表的处数减一：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+web	M33.9	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+web	M34.9	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/supplier/qualification-analysis-panel.tsx | <RefreshCw size={12} /> 重试
+web	M06.9	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/supplier/qualification-analysis-panel.tsx:177
+web	M07.9	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/supplier/qualification-analysis-panel.tsx:177
+web	M35.9	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/supplier/qualification-analysis-panel.tsx:177
+web	M30.10	杀死	①+②	红	登记表去掉这一行：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+web	M31.10	杀死	登记	红	登记表的处数加一：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+web	M32.10	杀死	登记	红	登记表的处数减一：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+web	M33.10	杀死	①+②+登记	红	登记表的文件改成一个不在的：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+web	M34.10	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/upload/upload-progress-list.tsx | <RotateCcw size={10} /> 重试
+web	M06.10	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/upload/upload-progress-list.tsx:66
+web	M35.10	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/upload/upload-progress-list.tsx:66
+web	M30.11	杀死	②	红	登记表去掉这一行：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+web	M31.11	杀死	登记	红	登记表的处数加一：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+web	M32.11	杀死	登记	红	登记表的处数减一：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+web	M33.11	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+web	M34.11	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/admin/health/overview-tab.tsx | <button onClick={() => setConfirmAct({ k
+web	M06.11	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/admin/health/overview-tab.tsx:221
+web	M07.11	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/admin/health/overview-tab.tsx:221
+web	M08.11	杀死	②+登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/admin/health/overview-tab.tsx:152-221
+web	M35.11	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/admin/health/overview-tab.tsx:221
+web	M30.12	杀死	②	红	登记表去掉这一行：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+web	M31.12	杀死	登记	红	登记表的处数加一：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+web	M32.12	杀死	登记	红	登记表的处数减一：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+web	M33.12	杀死	②+登记	红	登记表的文件改成一个不在的：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+web	M34.12	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/admin/health/overview-tab.tsx | {confirmAct?.kind === 'retry' ? '确认重试' :
+web	M06.12	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/admin/health/overview-tab.tsx:292
+web	M07.12	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/admin/health/overview-tab.tsx:292
+web	M08.12	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/admin/health/overview-tab.tsx:290-293
+web	M35.12	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/admin/health/overview-tab.tsx:292
+web	M30.13	杀死	③	红	登记表去掉这一行：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+web	M31.13	杀死	登记	红	登记表的处数加一：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+web	M32.13	杀死	登记	红	登记表的处数减一：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+web	M33.13	杀死	③+登记	红	登记表的文件改成一个不在的：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+web	M34.13	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/components/tender-review/files-panel-compact.tsx | title={file.error ? `失败原因：${file.error}（
+web	M06.13	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/components/tender-review/files-panel-compact.tsx:274
+web	M07.13	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/components/tender-review/files-panel-compact.tsx:274
+web	M08.13	杀死	登记	红	包着这一行的按钮换成 span（这一行用不上了）：src/components/tender-review/files-panel-compact.tsx:271-277
+web	M35.13	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/components/tender-review/files-panel-compact.tsx:274
+web	M30.14	杀死	①	红	登记表去掉这一行：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+web	M31.14	杀死	登记	红	登记表的处数加一：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+web	M32.14	杀死	登记	红	登记表的处数减一：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+web	M33.14	杀死	①+登记	红	登记表的文件改成一个不在的：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+web	M34.14	存活	(全绿)	绿	登记表的「为什么」改了（设计上不核对）：src/proxy.ts | console.warn(`[proxy] upstream 响应体中断，重试 
+web	M06.14	杀死	登记	红	登记的这一行把「重试」改成「刷新」：src/proxy.ts:135
+web	M07.14	杀死	登记	红	登记的这一行原样再写一行（处数变 2）：src/proxy.ts:135
+web	M35.14	存活	(全绿)	绿	登记的这一行上面插一行整行注释（登记按行不按行号，设计上绿）：src/proxy.ts:135
+web	M11.0	杀死	下限	红	下限加一：app/(main)/admin/compliance-rules/page.tsx
+web	M12.0	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/admin/compliance-rules/page.tsx
+web	M11.1	杀死	下限	红	下限加一：app/(main)/admin/health/page.tsx
+web	M12.1	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/admin/health/page.tsx
+web	M11.2	杀死	下限	红	下限加一：app/(main)/expert/[id]/page.tsx
+web	M12.2	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/expert/[id]/page.tsx
+web	M11.3	杀死	下限	红	下限加一：app/(main)/expert/ranking/page.tsx
+web	M12.3	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/expert/ranking/page.tsx
+web	M11.4	杀死	下限	红	下限加一：app/(main)/expert/repository/page.tsx
+web	M12.4	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/expert/repository/page.tsx
+web	M11.5	杀死	下限	红	下限加一：app/(main)/expert/statistics/page.tsx
+web	M12.5	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/expert/statistics/page.tsx
+web	M11.6	杀死	下限	红	下限加一：app/(main)/procurements/page.tsx
+web	M12.6	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/procurements/page.tsx
+web	M11.7	杀死	下限	红	下限加一：app/(main)/supplier/dashboard/page.tsx
+web	M12.7	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/supplier/dashboard/page.tsx
+web	M11.8	杀死	下限	红	下限加一：app/(main)/supplier/repository/page.tsx
+web	M12.8	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：app/(main)/supplier/repository/page.tsx
+web	M11.9	杀死	下限	红	下限加一：components/admin/health/operation-log-tab.tsx
+web	M12.9	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/admin/health/operation-log-tab.tsx
+web	M11.10	杀死	下限	红	下限加一：components/contracts/contract-stage-modal.tsx
+web	M12.10	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/contracts/contract-stage-modal.tsx
+web	M11.11	杀死	下限	红	下限加一：components/expert/expert-evaluation-dialog.tsx
+web	M12.11	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/expert/expert-evaluation-dialog.tsx
+web	M11.12	杀死	下限	红	下限加一：components/home/dashboard-home.tsx
+web	M12.12	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/home/dashboard-home.tsx
+web	M11.13	杀死	下限	红	下限加一：components/profile/personal-center-page.tsx
+web	M12.13	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/profile/personal-center-page.tsx
+web	M11.14	杀死	下限	红	下限加一：components/progress/progress-content.tsx
+web	M12.14	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/progress/progress-content.tsx
+web	M11.15	杀死	下限	红	下限加一：components/projects/bid-confirm-panel.tsx
+web	M12.15	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/projects/bid-confirm-panel.tsx
+web	M11.16	杀死	下限	红	下限加一：components/projects/bid-confirm/handover-preview.tsx
+web	M12.16	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/projects/bid-confirm/handover-preview.tsx
+web	M11.17	杀死	下限	红	下限加一：components/supplier/participation-tab.tsx
+web	M12.17	存活	(全绿)	绿	下限减一（只数下限，设计上绿）：components/supplier/participation-tab.tsx
+web	H01a	杀死	去注释1+去注释2+去注释：整行的双斜杠注释只去自己+取文件+三路+①	红	去注释：不去整行的双斜杠注释
+web	H01b	杀死	去注释1+去注释2	红	去注释：去掉「前面是字母数字星号就不算开头」那个条件
+web	H01c	杀死	去注释1+去注释2+去注释3	红	去注释：不去 JSX 注释
+web	H01d	杀死	去注释3	红	去注释：JSX 注释连换行一起去（行数会变）
+web	H01e	杀死	去注释1+去注释3	红	去注释：块注释连换行一起去（行数会变）
+web	H01f	杀死	去注释2+去注释：整行的双斜杠注释只去自己+①	红	去注释：整行的双斜杠注释必须顶格写才算
+web	H01g	杀死	去注释：整行的双斜杠注释只去自己	红	去注释：整行注释前面的空白连换行一起吞（行数会变；第九批评审交回的那个变异体）
+web	H02a	杀死	取文件	红	取源码文件：__tests__ 目录也进去
+web	H02b	杀死	取文件	红	取源码文件：node_modules 目录也进去
+web	H02c	杀死	取文件	红	取源码文件：类型声明（.d.ts）也算源码
+web	H02d	杀死	取文件+重新加载+总	红	取源码文件：用例文件（.test.ts）也算源码
+web	H02e	杀死	取文件+登记	红	取源码文件：.ts、.js 不扫
+web	H02f	杀死	取文件	红	取源码文件：.mjs 不扫
+web	H03a	杀死	取文件+下限+登记	红	取源码文件：子目录不进去
+web	H03b	杀死	取文件+下限+①+②+③+登记	红	取源码文件：路径不取相对的
+web	H03c	杀死	取文件+下限+①	红	取源码文件：内容不去注释
+web	H04a	杀死	取按钮+算不算刷新+三路	红	取按钮：不认自闭合
+web	H04b	杀死	取按钮+三路+登记核对+②+③+登记	红	取按钮：闭合行记成开始行
+web	H04c	杀死	取按钮+三路+登记	红	取按钮：不记字面
+web	H04d	杀死	取按钮+带文件名+算不算刷新+下限+三路+登记核对+总	红	取按钮：属性里的 > 当成标签结尾（不认花括号）
+web	H04e	杀死	取按钮	红	取按钮：属性里的引号里有 > 也当成标签结尾
+web	H04f	杀死	取按钮+带文件名	红	取按钮：读不懂的属性段悄悄跳过
+web	H04g	杀死	取按钮	红	取按钮：不去里面嵌的标签
+web	H04h	杀死	取按钮+三路	红	取按钮：文字里花括号里的写法不当成写法剥掉
+web	H04i	杀死	取按钮	红	取按钮：双引号的字面不认
+web	H04j	杀死	取按钮	红	取按钮：字面先不换掉就去剥花括号（字符串里的花括号也算）
+web	H04k	杀死	取按钮	红	取按钮：配完一个按钮从开始标签往后接着找（按钮文字里写着「<button」就重复取）
+web	H04l	杀死	取按钮	红	取按钮：找不到闭合标签的那个不跳过，当成有按钮记下来
+web	H04m	杀死	取按钮	红	取按钮：标签名后面不要求断开（<buttonX> 也当成按钮）
+web	H05	杀死	带文件名	红	一份源码读不懂的属性段：悄悄跳过
+web	H05b	杀死	带文件名	红	一份源码读不懂的属性段：报错不带文件名
+web	H06a	杀死	单独成词+三路+①	红	单独成词：后面是汉字也算
+web	H06b	杀死	单独成词+三路+登记核对+①	红	单独成词：前面是汉字也算
+web	H06c	杀死	三路+登记核对+①+登记	红	行号从 0 数
+web	H07a	杀死	三路+登记	红	②：按钮里的字面不算
+web	H07b	杀死	三路+登记核对+登记	红	②：按钮里的文字节点不算
+web	H07c	杀死	三路+登记核对+登记	红	②：按钮里连着别的字写的不算
+web	H08a	杀死	四种写法	红	按钮的名字：aria-label 不认
+web	H08b	杀死	四种写法+三路+登记核对+登记	红	按钮的名字：title 不认
+web	H08c	杀死	四种写法	红	按钮的名字：反引号写法不认
+web	H08d	杀死	三路	红	③：别的元素上的 aria-label 不查
+web	H08e	杀死	四种写法	红	③：aria-label 花括号里的写法不认
+web	H08f	杀死	四种写法	红	按钮的名字：单引号写法不认
+web	H09a	杀死	三路+①+②+③	红	登记：查的时候只认那一行的字、不认文件
+web	H09b	杀死	三路+①+②+③	红	登记：建表时只存那一行的字、不存文件
+web	H10	杀死	三路+②+③	红	登记的按钮：只看开始标签那一行，不看占的那几行
+web	H16	杀死	三路+①	红	①：登记的那一行去掉首尾空白再对（带缩进的行对不上）
+web	H16b	杀死	三路+②+③	红	登记的按钮：占的那几行去掉首尾空白再对（带缩进的行对不上）
+web	H11	杀死	三路+①	红	①：登记过的不免
+web	H12	杀死	三路+②	红	②：登记过的按钮不免
+web	H13	杀死	三路+③	红	③：登记过的按钮的名字、悬浮提示不免
+web	H14	杀死	三路	红	③：登记过的 aria-label 那一行不免
+web	H18a	杀死	登记核对	红	登记的核对：文件不在了不报
+web	H18b	杀死	登记核对	红	登记的核对：不核对处数
+web	H18c	杀死	登记核对	红	登记的核对：用不上了不报
+web	H18d	杀死	登记核对+登记	红	登记的核对：「还用得上」不看单独成词的
+web	H18e	杀死	登记核对	红	登记的核对：「还用得上」不看 aria-label
+web	H18f	杀死	登记核对+登记	红	登记的核对：「还用得上」不看按钮的悬浮提示
+web	H18g	杀死	登记核对+登记	红	登记的核对：「还用得上」只看按钮开始标签那一行
+web	H18h	杀死	登记核对+登记	红	登记的核对：对那一行时不先去掉首尾空白
+web	H18i	杀死	登记核对	红	登记的核对：处数只看「至少有这么多」
+web	H19a	杀死	算不算刷新	红	算不算刷新：文字只认正好是「刷新」（前面带一句说明的不算）
+web	H19b	杀死	算不算刷新+下限	红	算不算刷新：文字是「刷新」的不算（只认花括号里的字面）
+web	H19c	杀死	算不算刷新	红	算不算刷新：花括号里的字面不要求有一个就是「刷新」
+web	H19d	杀死	算不算刷新	红	算不算刷新：花括号里有一个字面以「刷新」开头就算
+web	H19e	杀死	算不算刷新	红	算不算刷新：花括号里的字面只认正好是「刷新」（「刷新中…」不算）
+web	H19f	杀死	算不算刷新+下限	红	算不算刷新：文字里的空白不去掉
+web	H19g	杀死	算不算刷新	红	算不算刷新：花括号里写的字面不算
+web	H20a	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：不跳过嵌在里面的标签（图标属性里的字面也算成按钮文字）
+web	H20b	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳标签时不认花括号（属性里箭头函数的 > 当成标签的结尾）
+web	H20c	杀死	文字位置的字面	红	文字位置的字面：跳标签时不认引号（属性里引号中的 > 当成标签的结尾）
+web	H20d	杀死	文字位置的字面	红	文字位置的字面：单引号、双引号的字面可以跨行（文字里没闭合的引号被当成字面）
+web	H20e	杀死	文字位置的字面	红	文字位置的字面：反引号字面不认
+web	H20f	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面带着引号记
+web	H20g	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：字面不从当前位置找（去掉粘性标记）
+web	H20h	杀死	文字位置的字面	红	文字位置的字面：什么都在意，< 后面不是字母也当成标签
+web	H20i	杀死	文字位置的字面+算不算刷新	红	文字位置的字面：跳到了标签的结尾却不停在结尾上（接着把属性里的字面也记下）
+web	H17	存活	(全绿)	绿	下限：不数了（恒过；关断言，设计上杀不死）
+web	H18	存活	(全绿)	绿	「重新加载」：不查了（关断言，设计上杀不死）

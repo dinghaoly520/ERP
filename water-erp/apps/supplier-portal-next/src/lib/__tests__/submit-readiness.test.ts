@@ -13,14 +13,13 @@ import { fileURLToPath } from 'node:url';
 import { getActiveCaBinding, getSigningCertFingerprint, isSigningCertExpired } from '../ca-binding';
 import {
   judgeSubmitReadiness, submitBlockFor, SUBMIT_BLOCK_COPY, cannotSubmitTitle,
-  REUPLOAD_CERT_EXPIRED_COPY, reuploadBlockFor,
+  REUPLOAD_CERT_EXPIRED_COPY, REUPLOAD_PLATFORM_NOT_READY_COPY, REUPLOAD_LOAD_FAILED_COPY, reuploadBlockFor,
+  type SubmitBlock, type SubmitBlockKind,
 } from '../submit-readiness';
+import { stripComments } from './helpers/strip-comments';
+/** 去掉注释：共用的那一份，紧凑输出（注释占的行一并去掉）——这个文件按代码片段数、不报行号；统一前读到的就是这种输出 */
+const codeOf = (src: string) => stripComments(src, { keepLines: false });
 
-/** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一段旧代码不算数 */
-const stripComments = (src: string) => src
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/^[ \t]*\/\/.*$/gm, '');
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 
@@ -202,12 +201,68 @@ test('开标大厅的「开标期补传」遇到证书过期：和提交页说�
   assert.equal(reupload.goToUkey, submit.goToUkey, '按钮与提交页同名');
 });
 
-test('补传入口只在「证书已过期」时把原因说出来；其余情形不出这个入口（就绪照常可补传，没绑、取不到身份、平台证书没就位照旧不显示）', () => {
+test('开标大厅的补传入口遇到「平台暂时收不了」：标题和提交页同一句（只把「标书」换成「补传的标书」）；正文是一句更短的话——去掉第一句，只说找平台管理员、恢复后刷新页面才能补传；没有去证书页的按钮', () => {
+  // 2026-12-03 用户裁定「大厅：……去掉第一句并优化精简」：大厅这句不带「不是贵司证书的问题」（标题已经在说平台的事），
+  // 「及时」和第二个「平台」一并去掉。同日用户说「提交页那句也改」，提交页照同样的写法改了——两处又是同一句话（见下面那条用例）。
+  const platform = SUBMIT_BLOCK_COPY['platform-not-ready'];
+  assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.title, platform.title.replace('接收标书', '接收补传的标书'));
+  // 两处是同一句话：大厅只多「刷新页面」这一步（用户先让大厅那句去掉第一句，接着说「提交页那句也改」）。
+  // 这一条不认措辞——以后两处一起换词，只改下面那句字面
+  assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, (platform.body ?? '').replace('即可投递', '刷新页面即可补传'), '大厅那句＝提交页那句＋「刷新页面」');
+  // 字面锁住：这是改写稿，改动一个词都得是有意的
+  assert.equal(REUPLOAD_PLATFORM_NOT_READY_COPY.body, '请联系平台管理员，恢复后刷新页面即可补传。');
+  // 下面三条守的是用户要的三件事，不认具体措辞——以后有意换词（比如把「及时」加回来、加个逗号），只改上面那一句字面，这三条不用动：
+  // ① 去掉第一句：不再替供应商排除「是不是自己证书的问题」（提到平台自己的加密证书不算）
+  assert.doesNotMatch(REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '', /不是[^。]*证书|证书[^。]*(无关|没问题|没有问题)/, '大厅这句不带第一句');
+  // ② 说找谁
+  assert.match(REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '', /联系[^。]*平台管理员/, '说找谁');
+  // ③ 「刷新页面」只在大厅说（用户裁定「只加在大厅那一句上」）：大厅页进页面时判一次，平台恢复以后要刷新页面才重新判；
+  //    卡片右上角的「刷新」也会重新判（第七批裁定）——按钮也叫「刷新」，这句话两种做法都说得通。
+  //    先恢复、再刷新、然后才能补传——「不是让人现在刷新」另有下面那条用例
+  assert.match(REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '', /恢复后[^。]*刷新页面[^。]*补传/, '恢复后刷新页面才能补传');
+  assert.ok(!REUPLOAD_PLATFORM_NOT_READY_COPY.goToUkey, '这件事用不着去证书页');
+});
+
+test('开标大厅的补传入口遇到「信息取不到」：和提交页同一句，只把「投递」换成「补传」；没有去证书页的按钮', () => {
+  const loadFailed = SUBMIT_BLOCK_COPY['load-failed'];
+  assert.equal(REUPLOAD_LOAD_FAILED_COPY.title, loadFailed.title.replace('投递', '补传'));
+  // 字面也锁住（理由同上一条）
+  assert.equal(REUPLOAD_LOAD_FAILED_COPY.title, '无法获取补传所需的信息，请刷新重试');
+  assert.equal(REUPLOAD_LOAD_FAILED_COPY.body, loadFailed.body, '提交页这一句只有标题，这里也一样');
+  assert.ok(!REUPLOAD_LOAD_FAILED_COPY.goToUkey, '这件事用不着去证书页');
+});
+
+test('补传入口在四种情形下把原因说出来：证书已过期、平台暂时收不了、补传要用的信息取不到、取不到供应商身份；就绪、没绑不出提示', () => {
+  // 2026-12-03 用户提出：证书有效而平台没有在用的加密证书时，也出置灰的入口并写明原因（此前不出入口、只弹一条接口原话）
   assert.equal(reuploadBlockFor({ kind: 'cert-expired' }), REUPLOAD_CERT_EXPIRED_COPY);
+  assert.equal(reuploadBlockFor({ kind: 'platform-not-ready' }), REUPLOAD_PLATFORM_NOT_READY_COPY);
+  assert.equal(reuploadBlockFor({ kind: 'load-failed' }), REUPLOAD_LOAD_FAILED_COPY);
+  // 2026-12-03 用户裁定：取不到供应商身份时，大厅也出说明条（此前不出入口）
+  const identity = reuploadBlockFor({ kind: 'identity-missing' });
+  assert.ok(identity, '取得到提示');
+  assert.equal(identity.title, SUBMIT_BLOCK_COPY['identity-missing'].title, '与提交页「取不到身份」那一条同一句');
   assert.equal(reuploadBlockFor(judge(BOUND)), null);
-  for (const kind of ['need-bind', 'identity-missing', 'platform-not-ready', 'load-failed'] as const) {
-    assert.equal(reuploadBlockFor({ kind }), null, `${kind} 不出提示`);
+  assert.equal(reuploadBlockFor({ kind: 'need-bind' }), null, '没绑不出提示');
+  // 逐种情形过一遍：除了没绑，其余都取得到提示、标题不是空的
+  for (const kind of ['need-bind', 'cert-expired', 'identity-missing', 'platform-not-ready', 'load-failed'] as const) {
+    const block = reuploadBlockFor({ kind });
+    if (kind === 'need-bind') assert.equal(block, null, '没绑不出提示');
+    else assert.ok(block && block.title.trim(), `${kind} 取得到提示、标题不是空的`);
   }
+});
+
+test('开标大厅的补传入口遇到「取不到供应商身份」：用提交页「取不到身份」那一条的标题（只有标题，让人刷新重试）；没有正文、没有去证书页的按钮', () => {
+  const submit = SUBMIT_BLOCK_COPY['identity-missing'];
+  const reupload = reuploadBlockFor({ kind: 'identity-missing' });
+  assert.ok(reupload, '取得到提示');
+  assert.equal(reupload.title, submit.title, '与提交页那一条同一句');
+  // 字面也锁住：两处各改各的、悄悄走样时它照样成立
+  assert.equal(reupload.title, '供应商身份信息加载失败，请刷新重试');
+  assert.ok(!reupload.body, '只有标题：这件事不谈证书，除了刷新也没有别的做法');
+  assert.ok(!reupload.goToUkey, '没有去证书页的按钮');
+  // 提交页那一条也只有标题——大厅这句取的是它的标题，它多出正文时两处说的话就对不上了。
+  // （这一条以前没有用例管：给它加一段正文，全量用例照样绿——评审第五批的建议，先写成变异体证实过）
+  assert.deepEqual(submit, { title: '供应商身份信息加载失败，请刷新重试' }, '提交页「取不到身份」那一句照稿锁住，只有标题');
 });
 
 test('其余三种情形不带去证书页的按钮，也不挂「投递前需绑定 CA 证书」那句正文', () => {
@@ -218,12 +273,33 @@ test('其余三种情形不带去证书页的按钮，也不挂「投递前需�
   }
 });
 
-test('平台侧的情形不让人刷新；取不到信息的情形才让人刷新', () => {
-  assert.match(SUBMIT_BLOCK_COPY['platform-not-ready'].body ?? '', /联系平台管理员/);
-  assert.doesNotMatch(SUBMIT_BLOCK_COPY['platform-not-ready'].title + (SUBMIT_BLOCK_COPY['platform-not-ready'].body ?? ''), /刷新/);
+test('提交页上平台侧的情形不让人刷新（刷新解决不了）；大厅那半句「刷新页面」只说在「恢复后」——不是让人现在刷新。取不到信息的情形才让人刷新', () => {
+  const submit = SUBMIT_BLOCK_COPY['platform-not-ready'];
+  assert.match(submit.body ?? '', /联系平台管理员/);
+  assert.doesNotMatch(submit.title + (submit.body ?? ''), /刷新/, '提交页这句话不让人刷新');
+  // 只认先后，不认措辞：「恢复后」前面有没有「平台」、后面有没有逗号都不管，只要「刷新页面」排在「恢复后」之后、「补传」之前
+  const hall = REUPLOAD_PLATFORM_NOT_READY_COPY.body ?? '';
+  const cut = hall.indexOf('恢复后');
+  assert.ok(cut >= 0, '大厅这句说了「恢复后」');
+  assert.doesNotMatch(hall.slice(0, cut), /刷新/, '现在刷新没有用：那半句不在前面');
+  assert.match(hall.slice(cut), /^恢复后[^。]*刷新页面[^。]*补传。$/, '先恢复、再刷新页面、然后才能补传');
   for (const kind of ['identity-missing', 'load-failed'] as const) {
     assert.match(SUBMIT_BLOCK_COPY[kind].title, /刷新/);
   }
+});
+
+test('「平台暂时收不了」这句话在提交页（2026-12-03 用户裁定「提交页那句也改」）：和大厅同一句写法——去掉第一句，只说找谁、平台恢复以后就能投；不让人刷新', () => {
+  // 大厅那句先按「去掉第一句并优化精简」改了，用户接着说「提交页那句也改」——照同样的写法：不带「不是贵司证书的问题」
+  // （标题已经在说平台的事），不说「及时」、不重复「平台」。提交页是表单，不带「刷新页面」（第五批用户裁定只加在大厅那句）
+  const block = SUBMIT_BLOCK_COPY['platform-not-ready'];
+  assert.equal(block.title, '平台暂时无法接收标书');
+  // 字面锁住：这是改写稿，改动一个词都得是有意的
+  assert.equal(block.body, '请联系平台管理员，恢复后即可投递。');
+  // 下面三条守的是用户要的三件事，不认具体措辞（与大厅那条用例同样的三条）
+  assert.doesNotMatch(block.body ?? '', /不是[^。]*证书|证书[^。]*(无关|没问题|没有问题)/, '不带第一句');
+  assert.match(block.body ?? '', /联系[^。]*平台管理员/, '说找谁');
+  assert.match(block.body ?? '', /恢复后[^。]*投递/, '恢复以后就能投');
+  assert.ok(!block.goToUkey, '不带去证书页的按钮');
 });
 
 test('文案里没有内部说法（版本、通道、开关、字段、产品名）', () => {
@@ -236,8 +312,12 @@ test('文案里没有内部说法（版本、通道、开关、字段、产品�
     assert.ok(block, `${kind} 有文案`);
     return block.title + (block.body ?? '');
   }).join('\n')
-    // 开标大厅补传入口那一句不在这张表里，单独带上（这张表漏过「证书已过期」那一次的教训）
-    + '\n' + REUPLOAD_CERT_EXPIRED_COPY.title + (REUPLOAD_CERT_EXPIRED_COPY.body ?? '');
+    // 开标大厅补传入口那几句不在这张表里，单独带上（这张表漏过「证书已过期」那一次的教训）。
+    // 逐种情形从取提示的函数里取：大厅多配一种情形，这里自动跟着查
+    + '\n' + kinds
+      .map((kind) => reuploadBlockFor({ kind: kind as SubmitBlockKind }))
+      .filter((block): block is SubmitBlock => block !== null)
+      .map((block) => block.title + (block.body ?? '')).join('\n');
   assert.doesNotMatch(all, /新版|旧版|通道|尚未开放|能力查询|SCCA|四川CA|dual|v2|v3|P7|开关|信封|字段|接口/);
 });
 
@@ -273,7 +353,7 @@ test('签名证书过没过期：失效时间不晚于现在就算（接口的�
 });
 
 test('提交页的判定用共用的「过没过期」判据，不自己读失效时间', () => {
-  const readiness = stripComments(read('../submit-readiness.ts'));
+  const readiness = codeOf(read('../submit-readiness.ts'));
   assert.equal(count(readiness, 'isSigningCertExpired('), 1, '判定函数里只有这一处调用');
   assert.doesNotMatch(readiness, /notAfter/, '失效时间怎么读、怎么比，只在 ca-binding 里写一遍');
 });
@@ -301,15 +381,15 @@ test('绑定向导、U盾页从这个模块取判据，不再各自读字段；�
     ['../../app/(main)/profile/ukey/page.tsx', 1],
   ];
   for (const [file, n] of uses) {
-    const code = stripComments(read(file));
+    const code = codeOf(read(file));
     assert.equal(count(code, 'getActiveCaBinding('), n, `${file} 用共用判据 ${n} 处`);
     // 旧写法：各页面自己拼「provider 是 scca 且 kind 是 ca」/「kind 是 ca 且指纹是字符串」
     assert.doesNotMatch(code, OWN_PROVIDER_CHECK, `${file} 不再自己判 provider`);
     assert.doesNotMatch(code, OWN_KIND_CHECK, `${file} 不再自己判 kind`);
   }
-  const page = stripComments(read('../../app/(main)/bids/[id]/submit/page.tsx'));
+  const page = codeOf(read('../../app/(main)/bids/[id]/submit/page.tsx'));
   assert.equal(count(page, 'judgeSubmitReadiness('), 1, '提交页只有一处判定');
-  const card = stripComments(read('../../components/ca-bid-reupload-card.tsx'));
+  const card = codeOf(read('../../components/ca-bid-reupload-card.tsx'));
   assert.equal(count(card, 'judgeSubmitReadiness('), 1, '补传卡只有一处判定');
   assert.equal(count(card, 'getActiveCaBinding('), 0, '补传卡不再自己取绑定');
   assert.equal(count(card, 'getSigningCertFingerprint('), 0, '补传卡不再自己取指纹');
@@ -351,7 +431,7 @@ function formatLocal(iso: string): string {
 
 // ── 页面接线 ──
 
-const submitPage = stripComments(read('../../app/(main)/bids/[id]/submit/page.tsx'));
+const submitPage = codeOf(read('../../app/(main)/bids/[id]/submit/page.tsx'));
 
 test('提交页不再按「可投递方式」判，旧句子已删', () => {
   assert.equal(count(submitPage, 'allowedEnvelopeVersions'), 0, '不再读「可投递方式」');
@@ -384,6 +464,44 @@ test('提交页：U盾环境查询仍是共用加载段的最后一步（接口�
   assert.equal(count(submitPage, 'submitBlockFor('), 1, '判定结果转成提示，只在这一处');
 });
 
+test('提交页：身份那一次读取单独接住——读取失败时也说「供应商身份信息加载失败，请刷新重试」，不落进「无法获取投递所需的信息」那句兜底', () => {
+  // 2026-12-03 用户裁定「提交页在身份读取失败时说的统一」。此前那一次读取没有接住：断网时抛出来、落进下面的 catch，
+  // 说的是兜底那句；大厅同一种故障说的是另一句（那时是「供应商身份信息获取失败」，第八批改成现在这句）。现在与大厅同一个做法——接住，交给判定按「取不到身份」说
+  const caught = 'supplierApi.getStatus().catch((e: unknown) => e),';
+  assert.equal(count(submitPage, caught), 1, '身份读取失败不抛出去，交给判定');
+  assert.equal(count(submitPage, 'supplierApi.getStatus()'), 1, '页面只读这一次身份');
+  // 只接住身份这一次，不把整段都吞掉：能力接口读不到（等于不知道绑没绑）照旧落进兜底分支，说「无法获取投递所需的信息」
+  assert.equal(count(submitPage, 'supplierApi.caCapabilities(),'), 1);
+  assert.equal(count(submitPage, 'supplierApi.caCapabilities().catch('), 0, '能力接口那一次读取不接住');
+  // 判定：读取失败时交进去的是抛出来的错误对象——与「回 200 但没有编号」是同一种情形、同一句话
+  const failed = judge(BOUND, new Error('网络异常'));
+  assert.equal(failed.kind, 'identity-missing');
+  assert.equal(submitBlockFor(failed), SUBMIT_BLOCK_COPY['identity-missing']);
+  assert.equal(SUBMIT_BLOCK_COPY['identity-missing'].title, '供应商身份信息加载失败，请刷新重试');
+  assert.notEqual(SUBMIT_BLOCK_COPY['identity-missing'].title, SUBMIT_BLOCK_COPY['load-failed'].title, '不是兜底那句');
+});
+
+test('「取不到供应商身份」这一句与外壳提示条用同一个词：同一个故障，两处都说「加载失败」', () => {
+  // 2026-12-03 用户同意第八批建议。读不到身份时，外壳提示条（顶在内容区上方）说的是「供应商身份信息加载失败，部分入口暂时隐藏。」，
+  // 提交页、开标大厅补传入口的说明条却说「供应商身份信息获取失败」——同一屏、同一个故障，两个词。
+  // 门户里读数据失败一律说「加载失败」（各页面的「数据加载失败」），这一句跟它一致：说明条以外壳那半句开头。
+  // 两边各自改了字，这条都会红——只锁提交页的字面，外壳那边改成别的词这里不会知道
+  const shell = codeOf(read('../../components/shell/app-shell.tsx'));
+  // 按「一个 span、文字以『供应商身份信息』开头」找。样式类带不带、样式里有没有比较符、文字是不是另起一行，都不管——
+  // 这些是无害的写法变化，不该让这条用例红（2026-12-03 两轮评审都指出过）。
+  // 外壳里每一处都看、不止第一处：以后在别处（比如窄屏的抽屉里）再写一条提示条，也得是这半句
+  const heads = [...shell.matchAll(/<span(?:[^>{]|\{[^}]*\})*>\s*(供应商身份信息[^<]*)<\/span>/g)]
+    .map((match) => match[1].trim().split(/[，。！；]/)[0]);
+  assert.ok(heads.length > 0, '外壳提示条那一句没找到（按「<span …>供应商身份信息…</span>」找的；提示条改了写法就同步改这条用例）');
+  for (const head of heads) {
+    assert.equal(head, '供应商身份信息加载失败', '外壳每一处提示条的那半句都照稿');
+  }
+  const title = SUBMIT_BLOCK_COPY['identity-missing'].title;
+  assert.ok(heads.every((head) => title.startsWith(`${head}，`)), `说明条以外壳那半句开头：${title}／外壳：${heads.join('；')}`);
+  assert.doesNotMatch(title, /获取失败/, '不再说「获取失败」');
+  assert.equal(reuploadBlockFor({ kind: 'identity-missing' })?.title, title, '开标大厅补传入口与提交页同一句');
+});
+
 test('提交页：重新检查证书环境时，上一次的结论（就绪的四样东西、提示条）先一并清掉，不会新旧并存', () => {
   const start = submitPage.indexOf('async function loadSccaContext() {');
   assert.ok(start >= 0, '页面有这个函数');
@@ -413,7 +531,7 @@ test('这一页在门户里只有一个名字：没有哪里把它叫「U盾管�
       if (entry.name === '__tests__' || entry.name === 'node_modules') continue;
       const full = `${dir}/${entry.name}`;
       if (entry.isDirectory()) walk(full);
-      else if (/\.(tsx?|css)$/.test(entry.name) && asName.test(stripComments(readFileSync(full, 'utf8')))) {
+      else if (/\.(tsx?|css)$/.test(entry.name) && asName.test(codeOf(readFileSync(full, 'utf8')))) {
         hits.push(full.slice(full.indexOf('/src/') + 1));
       }
     }

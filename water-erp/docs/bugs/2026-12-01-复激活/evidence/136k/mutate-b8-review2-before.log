@@ -1,0 +1,27 @@
+##### 2026-12-03 17:19:40｜HEAD cee7495be（工作区有没提交的改动：2 个文件，见下）｜review2-mutants.json｜用例 src/lib/__tests__/submit-readiness.test.ts,src/components/__tests__/ca-bid-reupload-card.test.tsx,src/lib/__tests__/refresh-button-wording.test.ts,src/components/__tests__/project-not-found.test.tsx,src/lib/__tests__/supplier-status-resilience.test.ts
+water-erp/apps/supplier-portal-next/src/lib/__tests__/refresh-button-wording.test.ts
+water-erp/apps/supplier-portal-next/src/lib/__tests__/submit-readiness.test.ts
+改坏前： ℹ fail 0 ｜ℹ tests 82 ｜红项 0
+
+【R19 第二轮：属性里写 image/* —— 从这里到下一个块注释结尾之间的代码全被抹掉，其间新添的「重试」按钮看不见】ℹ fail 0 ｜ℹ tests 82
+
+【R20 第二轮对照：外壳提示条的文字另起一行、样式里带比较符（无害改动，不该红）】ℹ fail 1 ｜ℹ tests 82
+     ✖ failing tests:
+     ✖ 「取不到供应商身份」这一句与外壳提示条用同一个词：同一个故障，两处都说「加载失败」 (1.896404ms)
+
+【R21 第二轮：登记在册的文件里，另一个按钮的悬浮提示写「点击重试」（连着写）】ℹ fail 0 ｜ℹ tests 82
+
+【R22 第二轮：外壳里另写一条旧说法的提示条（在原来那条之后）】ℹ fail 0 ｜ℹ tests 82
+
+【R23 第二轮：属性里的正则带 }，文字是连着写的「重试一下」】ℹ fail 0 ｜ℹ tests 82
+
+【R24 第二轮对照：自闭合的 / 与 > 之间有空格，后面紧跟一句带「重试」的提示（不该红）】ℹ fail 1 ｜ℹ tests 82
+     ✖ failing tests:
+     ✖ 文字是「重试」的按钮只剩两个：证书登录、绑定向导启动失败后的那两个（重试的是一个动作，不是读数据） (17.827591ms)
+
+【R25 第二轮：按钮文字写在花括号里、连着写（{cond ? '重试一下' : '刷新'}）】ℹ fail 0 ｜ℹ tests 82
+
+还原核对： 全部文件与改坏前逐字节一致
+⚠ 存活的变异体： ['R19 第二轮：属性里写 image/* —— 从这里到下一个块注释结尾之间的代码全被抹掉，其间新添的「重试」按钮看不见', 'R21 第二轮：登记在册的文件里，另一个按钮的悬浮提示写「点击重试」（连着写）', 'R22 第二轮：外壳里另写一条旧说法的提示条（在原来那条之后）', 'R23 第二轮：属性里的正则带 }，文字是连着写的「重试一下」', "R25 第二轮：按钮文字写在花括号里、连着写（{cond ? '重试一下' : '刷新'}）"]
+exit=1
+没提交的改动跑前跑后逐字节一致

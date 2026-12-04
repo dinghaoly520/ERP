@@ -1,0 +1,43 @@
+同  N1-异议与投诉-读取失败→点错误画面上的按钮
+同  N2-资格预审-读取失败→点错误画面上的按钮
+同  N3-合同-读取失败→点错误画面上的按钮
+同  N4-框架协议-读取失败→点错误画面上的按钮
+同  N5-开标大厅-首屏读取失败→点错误画面上的按钮
+同  N6-开标大厅-会话加载失败→点错误画面上的按钮
+
+相同 6 个场景，不同 0 个场景
+
+
+########## 修前对照 对 合回后 ##########
+异  N1-异议与投诉-读取失败→点错误画面上的按钮
+      失败态｜甲 {"errorBlock": {"text": "数据加载失败网络或服务异常，请稍后重试重试", "buttons": ["重试"]}, "retryButtons": 1, "refreshButtons": 0}
+      失败态｜乙 {"errorBlock": {"text": "数据加载失败网络或服务异常，请稍后重试刷新", "buttons": ["刷新"]}, "retryButtons": 0, "refreshButtons": 1}
+      按钮文字｜甲 "重试"
+      按钮文字｜乙 "刷新"
+异  N2-资格预审-读取失败→点错误画面上的按钮
+      失败态｜甲 {"errorBlock": {"text": "数据加载失败网络或服务异常，请稍后重试重试", "buttons": ["重试"]}, "retryButtons": 1, "refreshButtons": 0}
+      失败态｜乙 {"errorBlock": {"text": "数据加载失败网络或服务异常，请稍后重试刷新", "buttons": ["刷新"]}, "retryButtons": 0, "refreshButtons": 1}
+      按钮文字｜甲 "重试"
+      按钮文字｜乙 "刷新"
+异  N3-合同-读取失败→点错误画面上的按钮
+      失败态｜甲 {"errorBlock": {"text": "数据加载失败网络或服务异常，请稍后重试重试", "buttons": ["重试"]}, "retryButtons": 1, "refreshButtons": 0}
+      失败态｜乙 {"errorBlock": {"text": "数据加载失败网络或服务异常，请稍后重试刷新", "buttons": ["刷新"]}, "retryButtons": 0, "refreshButtons": 1}
+      按钮文字｜甲 "重试"
+      按钮文字｜乙 "刷新"
+异  N4-框架协议-读取失败→点错误画面上的按钮
+      失败态｜甲 {"errorBlock": {"text": "数据加载失败网络或服务异常，请稍后重试重试", "buttons": ["重试"]}, "retryButtons": 1, "refreshButtons": 0}
+      失败态｜乙 {"errorBlock": {"text": "数据加载失败网络或服务异常，请稍后重试刷新", "buttons": ["刷新"]}, "retryButtons": 0, "refreshButtons": 1}
+      按钮文字｜甲 "重试"
+      按钮文字｜乙 "刷新"
+异  N5-开标大厅-首屏读取失败→点错误画面上的按钮
+      失败态｜甲 {"hallError": {"text": "服务器内部错误重试", "buttons": ["重试"]}, "sessionFailed": false, "retryButtons": 1, "refreshButtons": 0, "rightButtons": []}
+      失败态｜乙 {"hallError": {"text": "服务器内部错误刷新", "buttons": ["刷新"]}, "sessionFailed": false, "retryButtons": 0, "refreshButtons": 1, "rightButtons": []}
+      按钮文字｜甲 "重试"
+      按钮文字｜乙 "刷新"
+异  N6-开标大厅-会话加载失败→点错误画面上的按钮
+      失败态｜甲 {"hallError": null, "sessionFailed": true, "retryButtons": 1, "refreshButtons": 1, "rightButtons": ["重试"]}
+      失败态｜乙 {"hallError": null, "sessionFailed": true, "retryButtons": 0, "refreshButtons": 2, "rightButtons": ["刷新"]}
+      按钮文字｜甲 "重试"
+      按钮文字｜乙 "刷新"
+
+相同 0 个场景，不同 6 个场景

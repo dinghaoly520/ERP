@@ -499,7 +499,7 @@ export default function ChatPage() {
           <div className="flex flex-col items-center gap-2 py-4">
             <EmptyState text="历史会话加载失败" />
             <button type="button" onClick={openHistory} className="m-chip">
-              <RefreshCw size={11} /> 重试
+              <RefreshCw size={11} /> 刷新
             </button>
           </div>
         ) : historyList.length ? (

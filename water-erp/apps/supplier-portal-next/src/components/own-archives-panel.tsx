@@ -240,7 +240,7 @@ export function OwnArchivesPanel({
           desc="网络或服务异常，当前无法读取企业自存档案。"
           role="alert"
         >
-          <SpButton onClick={() => { void load(); }}>重新加载</SpButton>
+          <SpButton onClick={() => { void load(); }}>刷新</SpButton>
         </EmptyState>
       ) : items === null ? (
         <div className="py-8 text-center text-sm text-[var(--fg-2)]">加载中…</div>

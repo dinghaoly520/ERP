@@ -17,7 +17,7 @@ import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Download, Eye, ImagePlu
 import { useAuth } from "@/lib/auth-context";
 import { authApi } from "@/lib/api/auth";
 import { uploadRegistrationFile, type RegistrationUploadCredentials } from "@/lib/api/upload";
-import { useAutoSave } from "@/hooks/use-auto-save";
+import { useAutoSave, useDismissRecoveryWhenDataChanges } from "@/hooks/use-auto-save";
 import { getErrorMessage, getRegistrationDraftKey } from "@/lib/registration-validation";
 import { replaceObjectUrlPreview, revokeObjectUrlPreview } from "@/lib/object-url-preview";
 import { RegisterAgreement } from "@/components/register-agreement";
@@ -272,12 +272,15 @@ export default function RegisterPage() {
     belongCompany, // 步骤 0 必填（B1-3，2026-09-30）：漏存会导致恢复后静默丢失、须自查重选
   }), [step, registrationPhone, basic, tags, contacts, banks, quals, perfs, legalIdFront, legalIdBack, belongCompany]);
   const recoverableDraftKey = getRegistrationDraftKey(user?.id);
+  const [showRecovery, setShowRecovery] = useState(false);
   // SUP-P2-07：游客（未登录）也启用本机草稿——固定匿名键；登录态切回时既有隐私清理
   // effect 会移除匿名草稿。此前 enabled 仅登录用户可享，页头注释与恢复横幅承诺的
   // 能力对主流程（游客注册，五步长表单）不可达，误关/崩溃即全丢。
-  const draft = useAutoSave(recoverableDraftKey ?? "register:anonymous", draftData, { enabled: true });
+  // 恢复提示还开着（用户还没选「继续填写」或「重新开始」）时先不自动保存：不然用户直接开始填，旧草稿 0.8 秒后就被新内容盖掉。
+  // 草稿内容一变（用户直接开始填）就把提示收起——等于替用户选了不恢复，之后照常自动保存（与提交页同一口径）
+  const draft = useAutoSave(recoverableDraftKey ?? "register:anonymous", draftData, { enabled: true, paused: showRecovery });
+  useDismissRecoveryWhenDataChanges(showRecovery, draftData, () => setShowRecovery(false));
   const draftTimeLabel = draft.storedAt ? dayjs(draft.storedAt).format("MM月DD日 HH:mm") : "";
-  const [showRecovery, setShowRecovery] = useState(false);
   const { restoreDraft } = draft;
   const restoreRegistrationDraft = useCallback(
     () => restoreDraft() as Partial<typeof draftData> | null,
@@ -339,7 +342,8 @@ export default function RegisterPage() {
     setShowRecovery(false);
     toast.success("已恢复本机草稿（密码需重新输入）");
   }
-  function discardRecovery() { draft.clearDraft(); setShowRecovery(false); }
+  // 「重新开始」只丢读到的那份旧草稿，表单和用户这次填的内容不动（与提交页「丢弃」同一口径）
+  function discardRecovery() { draft.discardDraft(); setShowRecovery(false); }
 
   /* 标签库（公开接口，注册页可用） */
   useEffect(() => {

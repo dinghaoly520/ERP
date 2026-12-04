@@ -1,0 +1,116 @@
+===== 136k 第五批 先红后绿之二（取不到供应商身份时也出说明条）：改实现之前跑两份用例——51 项里 3 项红 =====
+✔ 初始 loading 态渲染 null（服务端锚点闸内建——非 OPENING/非 v3 不出卡） (2.099202ms)
+✔ 组件源码守卫：reuseNonce/nextRevisionContext/unwrapSealedFields 三契约接线 (0.189215ms)
+✔ 证书过期：「开标期补传」置灰；原因直接写在页面上，不藏在悬浮提示里；给出「前往重新绑定」；不出弹窗 (5.07045ms)
+✔ 平台暂时收不了：「开标期补传」置灰；原因写在页面上；没有去证书页的按钮（这件事用不着动证书）；不出弹窗 (3.162342ms)
+✔ 补传要用的信息取不到（请刷新重试）：「开标期补传」置灰，只有一句标题；没有正文就不留空的那一行 (0.534527ms)
+✖ 取不到供应商身份（请刷新重试）：「开标期补传」置灰，只有一句标题、没有空的那一行；没有别的按钮；不出弹窗 (1.189399ms)
+✔ 补传卡：证书过没过期走提交页同一个判定，时间取服务器时钟；要把原因说出来的情形只出「置灰＋原因」，不进入可补传的状态 (0.246339ms)
+✔ 开标大厅：操作行允许换行，原因说明占满一行、排在按钮行之后；补传入口的挂载点没动 (0.640235ms)
+✔ 没绑证书：说「请先绑定」，不说平台没开放（接口把旧方式列为可用也不算数） (0.639721ms)
+✔ 旧的绑定方式（不是 CA 证书绑定）等同于没绑 (0.070807ms)
+✔ 已绑定但签名证书没有指纹：不能投，仍按「请先绑定」说 (0.056079ms)
+✔ 已绑定：就绪，身份、绑定、指纹、平台加密证书原样交给投递 (0.377378ms)
+✔ 已绑定就绪与否只看绑定：不再读「可投递方式」那个字段 (0.107385ms)
+✔ 已绑定、但签名证书已经过了有效期：单独一种情形，不算就绪（接口要等传完文件才拒，页面得先说出来） (0.0602ms)
+✔ 过没过期按传入的时间判，与接口的闸同一口径：失效那一刻起就算过期，前一毫秒还不算 (0.064955ms)
+✔ 接口没给失效时间、或读不出来：不当作过期（交给接口把关，页面不误拦） (0.199364ms)
+✔ 不传时间就按当前时间判——把用例里的时钟拨到失效那一刻：过期；拨回前一毫秒：就绪 (0.110333ms)
+✔ 已绑定但取不到供应商身份：单独一种情形（不是「请先绑定」） (0.10289ms)
+✔ 已绑定、平台加密证书没就位（接口回 ADMIN_CERT_MISSING）：平台侧的情形，不让人刷新 (0.052832ms)
+✔ 已绑定、平台加密证书取不到的其它原因（断网、服务异常、返回缺字段）：按「获取失败，请刷新」说 (0.077497ms)
+✔ 判定顺序：没绑证书优先于其它情形——没绑的人先看到自己能做的事 (0.047549ms)
+✔ 五种不能投的情形各有一句标题；就绪时没有提示 (0.132833ms)
+✔ 「请先绑定」：正文说清为什么要绑、去哪绑、绑定前能做什么，并给出「前往绑定」 (0.091106ms)
+✔ 「证书已过期」：说这张证书不能用了、去哪重新绑定、绑定前能存草稿；按钮叫「前往重新绑定」（人已经绑过，不叫「前往绑定」） (0.078802ms)
+✔ 开标大厅的「开标期补传」遇到证书过期：和提交页说同一句——只把「提交标书」换成「补传标书」；大厅页没有表单，不带「可以先存草稿」那半句 (0.056126ms)
+✔ 开标大厅的补传入口遇到「平台暂时收不了」：标题和提交页同一句（只把「标书」换成「补传的标书」），正文多半句「刷新页面」；没有去证书页的按钮 (0.052436ms)
+✔ 开标大厅的补传入口遇到「信息取不到」：和提交页同一句，只把「投递」换成「补传」；没有去证书页的按钮 (0.033297ms)
+✖ 补传入口在四种情形下把原因说出来：证书已过期、平台暂时收不了、补传要用的信息取不到、取不到供应商身份；就绪、没绑不出提示 (1.462082ms)
+✖ 开标大厅的补传入口遇到「取不到供应商身份」：和提交页同一句（只有标题，让人刷新重试）；没有正文、没有去证书页的按钮 (0.131958ms)
+✔ 其余三种情形不带去证书页的按钮，也不挂「投递前需绑定 CA 证书」那句正文 (0.061779ms)
+✔ 提交页上平台侧的情形不让人刷新（刷新解决不了）；大厅那半句「刷新页面」只说在「平台恢复后」——不是让人现在刷新。取不到信息的情形才让人刷新 (0.067276ms)
+✔ 「平台暂时收不了」这句话在提交页（2026-12-03 优化，用户认了这句）：先说明不是供应商证书的问题，再说找谁、平台恢复以后就能投 (0.029676ms)
+✔ 文案里没有内部说法（版本、通道、开关、字段、产品名） (0.113379ms)
+✔ 绑定判据：平台认它是 CA 证书绑定才算，其余一律不算 (0.040252ms)
+✔ 签名证书指纹：有才给，缺了或不是字符串给 null (0.030578ms)
+✔ 签名证书过没过期：失效时间不晚于现在就算（接口的闸也是这么比的）；没有失效时间、不是字符串、读不出来都不算 (0.046074ms)
+✔ 提交页的判定用共用的「过没过期」判据，不自己读失效时间 (0.116206ms)
+✔ 「不再自己判」的两条正则：肯定、否定两种写法都拦，正常取值不误伤 (0.101031ms)
+✔ 绑定向导、U盾页从这个模块取判据，不再各自读字段；提交页、补传卡经判定函数用同一个判据 (1.10641ms)
+✔ 过了截止时间：标题说出截止时间和后果 (0.505523ms)
+✔ 截止那一刻起就算过；截止之前不算 (0.085827ms)
+✔ 没到截止时间、没有截止时间或截止时间读不出来：说「不在投标阶段」，不编时间 (0.047369ms)
+✔ 提交页不再按「可投递方式」判，旧句子已删 (0.099161ms)
+✔ 提交页：平台加密证书那一次读取静默——原因由页面自己的提示说，不另外弹接口原话 (0.064612ms)
+✔ 提交页：提示条的标题、正文、按钮都取自判定结果，不再对所有原因挂同一句正文 (0.055389ms)
+✔ 提交页：判证书过没过期用的是服务器时间（本机时钟不对时截止时间都不信，证书有效期同理） (0.032332ms)
+✔ 提交页：U盾环境查询仍是共用加载段的最后一步（接口返回后不再自动丢掉判定结果） (0.039945ms)
+✔ 提交页：重新检查证书环境时，上一次的结论（就绪的四样东西、提示条）先一并清掉，不会新旧并存 (0.031884ms)
+✔ 提交页：证书页入口只有「证书与U盾」一处路径 (0.023565ms)
+✔ 提交页：「不能投标」的标题说出原因（截止已过／不在投标阶段） (0.041986ms)
+✔ 这一页在门户里只有一个名字：没有哪里把它叫「U盾管理」（菜单、工作台、页面标题、提示一律「证书与U盾」） (7.468727ms)
+ℹ tests 51
+ℹ suites 0
+ℹ pass 48
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 260.807274
+
+✖ failing tests:
+
+test at src/components/__tests__/ca-bid-reupload-card.test.tsx:2:9501
+✖ 取不到供应商身份（请刷新重试）：「开标期补传」置灰，只有一句标题、没有空的那一行；没有别的按钮；不出弹窗 (1.189399ms)
+  AssertionError [ERR_ASSERTION]: 这种情形取得到提示
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-identity/water-erp/apps/supplier-portal-next/src/components/__tests__/ca-bid-reupload-card.test.tsx:113:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at src/lib/__tests__/submit-readiness.test.ts:2:16441
+✖ 补传入口在四种情形下把原因说出来：证书已过期、平台暂时收不了、补传要用的信息取不到、取不到供应商身份；就绪、没绑不出提示 (1.462082ms)
+  AssertionError [ERR_ASSERTION]: 取得到提示
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-identity/water-erp/apps/supplier-portal-next/src/lib/__tests__/submit-readiness.test.ts:234:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at src/lib/__tests__/submit-readiness.test.ts:2:18242
+✖ 开标大厅的补传入口遇到「取不到供应商身份」：和提交页同一句（只有标题，让人刷新重试）；没有正文、没有去证书页的按钮 (0.131958ms)
+  AssertionError [ERR_ASSERTION]: 取得到提示
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/reupload-identity/water-erp/apps/supplier-portal-next/src/lib/__tests__/submit-readiness.test.ts:248:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

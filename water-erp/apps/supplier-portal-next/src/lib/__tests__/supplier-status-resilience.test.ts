@@ -80,7 +80,7 @@ test("the shell renders a compact actionable status alert without opening permis
   assert.match(shellSource, /const \{ status, statusError, fetchStatus \} = useSupplierStatus\(\)/);
   assert.match(
     shellSource,
-    /role="alert"[\s\S]{0,300}?供应商身份信息加载失败，部分入口暂时隐藏。[\s\S]{0,300}?重新加载/,
+    /role="alert"[\s\S]{0,300}?供应商身份信息加载失败，部分入口暂时隐藏。[\s\S]{0,300}?刷新/,
   );
   assert.match(shellSource, /void fetchStatus\(\)\.catch\(\(\) => \{\}\)/);
   assert.match(shellSource, /statusError && pathname !== "\/dashboard"/);

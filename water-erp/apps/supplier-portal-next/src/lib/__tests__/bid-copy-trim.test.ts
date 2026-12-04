@@ -11,18 +11,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { preflightFailTitle } from '../submit-preflight-copy';
+import { stripComments } from './helpers/strip-comments';
 
 const SUBMIT_PAGE = '../../app/(main)/bids/[id]/submit/page.tsx';
 const DETAIL_PAGE = '../../app/(main)/bids/[id]/page.tsx';
 const QUOTE_PAGE = '../../app/(main)/bids/[id]/round-quote/page.tsx';
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-/** 去掉注释：块注释（含 JSX 注释）与整行的 // 注释——注释里留着一句旧说法不算数 */
-const stripComments = (src: string) => src
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/^[ \t]*\/\/.*$/gm, '');
-/** 连续空白并成一个空格——断言不受缩进影响 */
+/** 去掉注释（共用的那一份）、连续空白并成一个空格——注释里留着一句旧说法不算数，断言不受缩进影响 */
 const flatOf = (src: string) => stripComments(src).replace(/\s+/g, ' ');
 
 const submit = flatOf(read(SUBMIT_PAGE));

@@ -1,0 +1,36 @@
+P1 /announcements → /announcements | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/1 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 8932ms
+P2 / → / | 错误态出现=false | 点前：（没有三种叫法的按钮） | 点了：没点 | 43789ms
+W1 /admin/compliance-rules → /admin/compliance-rules | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/3 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 9699ms
+W2 /admin/health → /admin/health | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/3 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8852ms
+W2b /admin/health?tab=log → /admin/health?tab=log | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/1 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8725ms
+W3 /expert/walk-expert-id → /expert/walk-expert-id | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/5 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8923ms
+W3b /expert/walk-expert-id?tab=portrait → /expert/walk-expert-id?tab=portrait | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 3/7 条（不再失败 3、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8652ms
+W3c /expert/walk-expert-id?tab=evaluations → /expert/walk-expert-id?tab=evaluations | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/5 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8735ms
+W4 /expert/ranking → /expert/ranking | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 2/4 条（不再失败 2、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8776ms
+W5 /expert/repository → /expert/repository | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/5 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8837ms
+W6 /expert/statistics → /expert/statistics | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/3 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8671ms
+W7 /procurements → /procurements | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 2/6 条（不再失败 2、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8892ms
+W8 /supplier/dashboard → /supplier/dashboard | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 8/10 条（不再失败 0、仍失败 8），错误态还在=true，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8862ms
+W9 /supplier/repository → /supplier/repository | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/6 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8818ms
+W10 /dashboard → /dashboard | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/4 条（不再失败 0、仍失败 1），错误态还在=true，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：3 条 | 8796ms
+W11 /profile → /profile | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 3/3 条（不再失败 1、仍失败 2），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 12867ms
+W12 /progress → /progress | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/6 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：5 条 | 8655ms
+W13 /supplier/walk-supplier-id?tab=participation → /supplier/walk-supplier-id?tab=participation | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/9 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：2 条 | 8931ms
+W14 /expert/repository → /expert/repository | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/5 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 9107ms
+E1 /invitation/walk-invite-id → /invitation/walk-invite-id | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/1 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 9415ms
+E2 /evaluate/walk-project-id → /evaluate/walk-project-id | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/1 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 8876ms
+E3 /tablet/evaluate/walk-project-id → /tablet/evaluate/walk-project-id | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/1 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 8928ms
+E4 / → / | 错误态出现=true | 点前：刷新 / 刷新 | 点了：刷新 | 重新读了 1/3 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 45905ms
+E5 /tablet → /tablet | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/2 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 46024ms
+B1 /bid → /bid | 错误态出现=true | 点前：刷新 / 刷新 | 点了：刷新 | 重新读了 1/2 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 9362ms
+B1b /bid → /bid | 错误态出现=true | 点前：刷新 / 刷新 | 点了：刷新 | 重新读了 1/1 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 14579ms
+B3 /bid/archive → /bid/archive | 错误态出现=true | 点前：刷新 / 刷新 | 点了：刷新 | 重新读了 1/2 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 8762ms
+B6a /bid/project/walk-project-id?tab=evaluate → /bid/project/walk-project-id?tab=evaluate | 错误态出现=true | 点前：刷新 / 刷新 | 点了：刷新 | 重新读了 1/7 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：6 条 | 9043ms
+B6b /bid/project/walk-project-id?tab=evaluate → /bid/project/walk-project-id?tab=evaluate | 错误态出现=true | 点前：刷新 / 加载失败 · 刷新 / 刷新 | 点了：加载失败 · 刷新 | 重新读了 1/6 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：6 条 | 8835ms
+B7 /bid/project/walk-project-id?tab=signing → /bid/project/walk-project-id?tab=signing | 错误态出现=true | 点前：刷新 / 刷新 | 点了：刷新 | 重新读了 1/2 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：1 条 | 8734ms
+B8 /bid/project/walk-project-id?tab=evaluate → /bid/project/walk-project-id?tab=evaluate | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 0/1 条（不再失败 0、仍失败 0），错误态还在=true，点后页面报错=0，出错页={"body":["页面加载失败","页面内容没能显示出来"],"overlay":[],"overlayChars":77493} | 8717ms
+M1 /chat → /chat | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 1/1 条（不再失败 1、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 10335ms
+M2a / → /dashboard | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 4/7 条（不再失败 4、仍失败 0），错误态还在=true，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：7 条 | 9187ms
+M2b /ledger → /ledger | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 2/5 条（不再失败 2、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：5 条 | 9056ms
+M2c /progress → /progress | 错误态出现=true | 点前：刷新 | 点了：刷新 | 重新读了 2/6 条（不再失败 2、仍失败 0），错误态还在=false，点后页面报错=0，出错页={"body":[],"overlay":[],"overlayChars":73791} | 点之前就在轮询：6 条 | 9105ms
+完成：/tmp/136n/logs/walk2-pre

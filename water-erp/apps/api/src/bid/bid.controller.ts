@@ -571,6 +571,11 @@ export class BidController {
   @ApiOperation({ summary: '重新触发 AI 辅助分析（B8/15.5）——清除旧结果并重新入队' })
   rerunAiAnalysis(@Param('id') id: string, @CurrentUser('sub') userId: string) { return this.bidService.rerunAiAnalysis(id, userId); }
 
+  @Post('projects/:id/regenerate-ai-report')
+  @Roles('admin', 'bid_host', 'leader', 'staff')
+  @ApiOperation({ summary: '重新生成 AI 辅助分析报告（只用已入库的分析结果重拼报告，不调模型、不改分析结果）' })
+  regenerateAiReport(@Param('id') id: string, @CurrentUser('sub') userId: string) { return this.bidService.regenerateAiReport(id, userId); }
+
   @Post('projects/:id/retry-ai-bidders')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @ApiOperation({ summary: 'AI 单家重试（重置 FAILED/卡住的 bidderResult 并重入队）' })

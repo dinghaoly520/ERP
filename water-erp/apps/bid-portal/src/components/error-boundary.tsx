@@ -19,7 +19,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; fallback?: R
           <p className="text-xs text-[oklch(0.62_0.008_264)] mb-4 max-w-md">{this.state.error}</p>
           <button onClick={() => { this.setState({ hasError: false, error: null }); window.location.reload(); }}
             className="neu-btn-primary is-water">
-            <RefreshCw size={12} /> 重新加载
+            <RefreshCw size={12} /> 刷新
           </button>
         </div>
       );

@@ -19,6 +19,7 @@ import {
   WidthType,
 } from 'docx';
 import type { AiBidReport } from '@prisma/client';
+import { PRICE_ANALYSIS_LABEL, priceItemText } from '@water-erp/shared';
 import {
   RANKING_COLUMNS,
   RANKING_WIDTHS,
@@ -164,23 +165,31 @@ export class DocxGeneratorService {
                 ],
               }),
             );
-            // 价格项的计算依据（按什么办法、谁算的、有效报价几家）排在「理由」前面；理由是模型写的，不动
+            // 价格项的计算依据（按什么办法、谁算的、有效报价几家）排在「理由」前面。
+            // 理由、证据、报价分析里哪些是模型写的、哪种口径下隐不隐，规则只有共享包的 priceItemText 一份（2026-12-02）：
+            // 分数由程序按评标办法算的两种口径（配了价格公式；没配公式的最低价类办法——2026-12-03 起）模型写的那几行不显示，
+            // 只留计算依据；其余口径照常显示，理由那一行标明「报价分析（仅供参考）」。
+            const itemText = priceItemText(item);
             const basisLine = priceBasisLine(item);
             if (basisLine) {
               children.push(new Paragraph({ text: `  ${basisLine}` }));
             }
-            if (item.reason) {
+            if (itemText.reason) {
+              const label = itemText.reason.kind === 'analysis' ? PRICE_ANALYSIS_LABEL : '理由';
               children.push(
                 new Paragraph({
-                  text: `  理由：${this.neutralizeRecommendationText(item.reason)}`,
+                  text: `  ${label}：${this.neutralizeRecommendationText(itemText.reason.text)}`,
                 }),
               );
             }
-            if (item.evidence) {
-              children.push(new Paragraph({ text: `  证据：${item.evidence}` }));
+            if (itemText.evidence) {
+              const evidenceLine = itemText.evidence.caption
+                ? `  证据：${itemText.evidence.text}`
+                : `  ${itemText.evidence.text}`;
+              children.push(new Paragraph({ text: evidenceLine }));
             }
-            // PRICE 项价格分析摘要（方案2）
-            if (item.priceAnalysis) {
+            // PRICE 项价格分析摘要（方案2）——模型写的，分数由程序按评标办法算的口径下不显示（配了公式、没配公式的最低价类办法）
+            if (itemText.showModelAnalysis && item.priceAnalysis) {
               const pa = item.priceAnalysis;
               if (pa.strategyAssessment?.type) {
                 children.push(

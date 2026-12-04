@@ -179,7 +179,7 @@ export default function CompanyInfoPage() {
             </div>
           </div>
           <div className="page-hero__right">
-            <button type="button" onClick={() => void load()} className="neu-btn-soft" title="重新加载本公司信息">
+            <button type="button" onClick={() => void load()} className="neu-btn-soft" title="刷新本公司信息">
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
               刷新
             </button>

@@ -1,0 +1,165 @@
+01 K1-大厅-证书有效＋平台没有在用的加密证书（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「平台暂时无法接收补传的标书」／「请联系平台管理员，恢复后刷新页面即可补传。」；尺寸 589×66；条内按钮 无；有正文那一行=True
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: {'greyedButtonClickable': False, 'dialogAfterClick': None, 'url': '/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall'}
+    接口报错: ['409 /supplier-portal/admin-cert', '409 /supplier-portal/admin-cert']
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+02 K1n-大厅-证书有效＋平台没有在用的加密证书-窄屏（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「平台暂时无法接收补传的标书」／「请联系平台管理员，恢复后刷新页面即可补传。」；尺寸 308×86；条内按钮 无；有正文那一行=True
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: None
+    接口报错: ['409 /supplier-portal/admin-cert', '409 /supplier-portal/admin-cert']
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+03 K2-大厅-证书有效＋平台加密证书读取断网（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「无法获取补传所需的信息，请刷新重试」（只有标题）；尺寸 589×39；条内按钮 无；有正文那一行=False
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: {'greyedButtonClickable': False, 'dialogAfterClick': None, 'url': '/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall'}
+    接口报错: 无
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+04 K5-大厅-证书有效＋平台加密证书接口回500（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['服务器错误，请稍后重试', '服务器错误，请稍后重试', '网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「无法获取补传所需的信息，请刷新重试」（只有标题）；尺寸 589×39；条内按钮 无；有正文那一行=False
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: None
+    接口报错: ['500 /supplier-portal/admin-cert', '500 /supplier-portal/admin-cert']
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]
+05 K8-大厅-证书有效＋平台加密证书接口回200但没有证书（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「无法获取补传所需的信息，请刷新重试」（只有标题）；尺寸 589×39；条内按钮 无；有正文那一行=False
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: None
+    接口报错: 无
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+06 K3-大厅-证书已过有效期＋平台没有在用的加密证书（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「绑定的证书已过期，暂时无法补传标书」／「标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期。请换发新证书，再到「证书与U盾」页重新绑定。」；尺寸 589×122；条内按钮 [{'text': '前往重新绑定', 'disabled': False}]；有正文那一行=True
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: None
+    接口报错: ['409 /supplier-portal/admin-cert', '409 /supplier-portal/admin-cert']
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+07 K4-大厅-证书有效（对照）（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」可点、「提出异议」可点、「确认唱标」可点
+    说明条: 没有（入口没出）
+    强制点击后: {'dialogOpened': {'title': '开标期补传（重新加密上传）', 'inputs': ['file', 'password']}, 'dialogClosedAfterCancel': True}
+    接口报错: 无
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+08 K6-大厅-证书有效＋身份读取断网（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「供应商身份信息加载失败，请刷新重试」（只有标题）；尺寸 589×39；条内按钮 无；有正文那一行=False
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: None
+    接口报错: 无
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+09 K7-大厅-没绑证书（对照）（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「提出异议」可点、「确认唱标」可点
+    说明条: 没有（入口没出）
+    强制点击后: None
+    接口报错: 无
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+10 K9-大厅-没绑证书＋平台加密证书接口回500（对照）（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['服务器错误，请稍后重试', '服务器错误，请稍后重试', '网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「提出异议」可点、「确认唱标」可点
+    说明条: 没有（入口没出）
+    强制点击后: None
+    接口报错: ['500 /supplier-portal/admin-cert', '500 /supplier-portal/admin-cert']
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]
+11 K10-大厅-取不到身份＋平台加密证书接口回500（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['服务器错误，请稍后重试', '服务器错误，请稍后重试', '网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「供应商身份信息加载失败，请刷新重试」（只有标题）；尺寸 589×39；条内按钮 无；有正文那一行=False
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: None
+    接口报错: ['500 /supplier-portal/admin-cert', '500 /supplier-portal/admin-cert']
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED","Failed to load resource: the server responded with a status of 5
+12 K11-大厅-证书有效＋身份接口回200但没有编号（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「供应商身份信息加载失败，请刷新重试」（只有标题）；尺寸 589×39；条内按钮 无；有正文那一行=False
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: {'greyedButtonClickable': False, 'dialogAfterClick': None, 'url': '/my-bids/cmvulgs7o01geuudiz5c3s1xt/opening-hall'}
+    接口报错: 无
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+13 K12-大厅-证书已过有效期＋身份读取断网（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「绑定的证书已过期，暂时无法补传标书」／「标书需要用贵司 U盾 里的证书签名，这张证书已经过了有效期。请换发新证书，再到「证书与U盾」页重新绑定。」；尺寸 589×122；条内按钮 [{'text': '前往重新绑定', 'disabled': False}]；有正文那一行=True
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: None
+    接口报错: 无
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+14 K13-大厅-没绑证书＋身份读取断网（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「提出异议」可点、「确认唱标」可点
+    说明条: 没有（入口没出）
+    强制点击后: None
+    接口报错: 无
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+15 K14-大厅-证书有效＋身份读取断网-窄屏（四川弘沣汽车服务有限责任公司）
+    弹出的提示: ['网络异常或请求超时，请检查网络', '网络异常或请求超时，请检查网络']
+    按钮: 「开标期补传」置灰、「提出异议」可点、「确认唱标」可点
+    说明条: 「供应商身份信息加载失败，请刷新重试」（只有标题）；尺寸 308×39；条内按钮 无；有正文那一行=False
+    位置: visible=True belowButtons=True fullRow=True notClipped=True describedBy=True
+    强制点击后: None
+    接口报错: 无
+    拦截的非 GET 请求: ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+16 T1-提交页-平台没有在用的加密证书（四川弘沣汽车服务有限责任公司）
+    弹出的提示: 无
+    提示条[b-alert--warning]: 「投标截止：2026年12月06日 17:26」；按钮 无；可见=True
+    提示条[b-alert--error]: 「平台暂时无法接收标书」／「请联系平台管理员，恢复后即可投递。」；按钮 无；可见=True
+    表单在: True ｜错误块: False
+    接口报错: ['409 /supplier-portal/admin-cert']
+    拦截的非 GET 请求: []
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: the server responded with a status of 409 (Conflict)"]
+17 T2-提交页-平台加密证书读取断网（对照）（四川弘沣汽车服务有限责任公司）
+    弹出的提示: 无
+    提示条[b-alert--warning]: 「投标截止：2026年12月06日 17:26」；按钮 无；可见=True
+    提示条[b-alert--error]: 「无法获取投递所需的信息，请刷新重试」；按钮 无；可见=True
+    表单在: True ｜错误块: False
+    接口报错: 无
+    拦截的非 GET 请求: []
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+18 T4-提交页-身份读取断网（对照）（四川弘沣汽车服务有限责任公司）
+    弹出的提示: 无
+    提示条[b-alert--warning]: 「投标截止：2026年12月06日 17:26」；按钮 无；可见=True
+    提示条[b-alert--error]: 「供应商身份信息加载失败，请刷新重试」；按钮 无；可见=True
+    表单在: True ｜错误块: False
+    接口报错: 无
+    拦截的非 GET 请求: []
+    控制台错误: ["Failed to load resource: net::ERR_FAILED","Failed to load resource: net::ERR_CONNECTION_FAILED"]
+19 T3-提交页-一切正常（对照）（四川弘沣汽车服务有限责任公司）
+    弹出的提示: 无
+    提示条[b-alert--warning]: 「投标截止：2026年12月06日 17:26」；按钮 无；可见=True
+    表单在: True ｜错误块: False
+    接口报错: 无
+    拦截的非 GET 请求: []
+    控制台错误: ["Failed to load resource: net::ERR_FAILED"]
+20 汇总：19 个场景；拦截的非 GET 请求共 30 个 ["POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read","POST /api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read"]
+    （这段没有解析出 JSON：Expecting value: line 1 column 1 (char 0)）
+共 20 个场景
