@@ -249,13 +249,18 @@ function wrapperInner(tag: string): { inner: Inner; sf: ts.SourceFile } {
   return { inner: found[0], sf: tree(source) };
 }
 
-/** 文件里导出的名字：export const / function、export default 名字、export { a, b as c } */
+/** 文件里导出的名字：export const / function（写在函数体里的也算——那种写法编译不过，解析器不报，这里照认）、
+ *  export default 名字、export { a, b as c } */
 function exportedNames(sf: ts.SourceFile): Set<string> {
   const names = new Set<string>();
+  const isExported = (node: ts.Node) => ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword || m.kind === ts.SyntaxKind.DefaultKeyword);
+  const visit = (node: ts.Node) => {
+    if (isExported(node) && ts.isVariableStatement(node)) for (const d of node.declarationList.declarations) if (ts.isIdentifier(d.name)) names.add(d.name.text);
+    if (isExported(node) && ts.isFunctionDeclaration(node) && node.name) names.add(node.name.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
   for (const st of sf.statements) {
-    const exported = ts.canHaveModifiers(st) && !!ts.getModifiers(st)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword || m.kind === ts.SyntaxKind.DefaultKeyword);
-    if (exported && ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name)) names.add(d.name.text);
-    if (exported && ts.isFunctionDeclaration(st) && st.name) names.add(st.name.text);
     if (ts.isExportDeclaration(st) && st.exportClause && ts.isNamedExports(st.exportClause)) for (const e of st.exportClause.elements) names.add((e.propertyName ?? e.name).text);
     if (ts.isExportAssignment(st) && ts.isIdentifier(st.expression)) names.add(st.expression.text);
   }
@@ -750,6 +755,7 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     ["app/register/page.tsx", `${helper}\nexport { inp as field };`, /app\/register\/page\.tsx:2：inp 被导出了/],
     ["app/register/page.tsx", `${helper}\nexport default inp;`, /app\/register\/page\.tsx:2：inp 被导出了/],
     ["app/register/page.tsx", 'export function inp(v: string, extra: React.InputHTMLAttributes<HTMLInputElement>) {\n  return <input value={v} {...extra} />;\n}\nconst a = inp(basic.name, { maxLength: 18 });', /app\/register\/page\.tsx:2：inp 被导出了/],
+    ["app/register/page.tsx", 'export function Page() {\n  export const inp = (v: string, extra: object) => <input value={v} {...extra} />;\n  return inp(basic.name, { maxLength: 18 });\n}', /app\/register\/page\.tsx:2：inp 被导出了/],
     ["components/ui.tsx", '<SpInput type="number" />;', /登记的包装件 SpInput（components\/ui\.tsx；.*）内部找不到/],
     ["components/ui.tsx", 'export function SpInput({ ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {\n  return <input {...base} {...rest} />;\n}\n<SpInput />;', /components\/ui\.tsx:2：SpInput 内部的 <input> 不止一个展开属性（\{\.\.\.base\}、\{\.\.\.rest\}）/],
     ["components/ui.tsx", `${typedWrapper}\n<SpInput {...p} />;`, /components\/ui\.tsx:7：<SpInput> 的属性是展开传进来.*把 type 写出来/],
