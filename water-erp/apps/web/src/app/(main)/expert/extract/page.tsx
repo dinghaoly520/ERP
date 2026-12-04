@@ -773,9 +773,11 @@ export function ExpertExtractPage({
   }, [invitationData]);
 
   // 步骤6：进入时初始化候补配额（默认=步骤1配额行×1 席；先配额再抽取——2026-10-20 用户口径，
-  // 不再进入即自动抽取）；已抽过/池枯竭/已在配置态时不重置
+  // 不再进入即自动抽取）；已抽过/池枯竭/已在配置态时不重置；已有在册候补时不自动弹配置
+  // （2026-12-04 统一表+常驻「继续抽取」入口，自动弹窗成噪音）
   useEffect(() => {
     if (step !== 6 || !pid || altPreview || altExhausted || altQuotas) return;
+    if (liveAltExperts.length > 0) return;
     setAltQuotas(quotas.map(q => ({ ...q, count: 1 })));
     setAltModalOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3561,41 +3563,74 @@ export function ExpertExtractPage({
       {/* 步骤 6：候补专家抽取与确认 */}
       {step === 6 && (
         <div className="space-y-4">
-          {/* 候补专家实时表（2026-12-04 用户口径）：无操作列；替换换出者=无法到场（其本就因来不了被换下） */}
-              {liveAltExperts.length > 0 && (
-                <div className="neu-table-card">
-                  <div className="flex items-center gap-3 py-2 mb-3 border-b border-[color-mix(in_oklch,var(--warning)_16%,transparent)]">
-                    <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] text-[11px] font-extrabold text-[var(--warning)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">{liveAltExperts.length}</div>
-                    <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">候补专家</span>
-                    <span className="text-[10px] text-[var(--muted-foreground)]">无需确认回复；替换换出者已无法到场，不参与后续替换/递补</span>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="neu-table w-full table-fixed">
-                      <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">职称</th><th className="text-center">公司</th><th className="text-center">联系方式</th><th className="text-center">来源</th><th className="text-center">状态</th></tr></thead>
-                      <tbody>
-                        {liveAltExperts.map(e => {
-                          const swappedOut = (e.invitationTrail ?? []).some(t => t.action === 'SWAP_OUT');
-                          return (
-                          <tr key={e.id}>
-                            <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{fmtExpertName(e.userId, e.expertName)}</span></td>
-                            <td className="text-center text-sm text-[var(--muted-foreground)]">{fmtExpertSpecialty(e.userId, e.major)}</td>
-                            <td className="text-center text-xs text-[var(--muted-foreground)]">{e.title || '—'}</td>
-                            <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td>
-                            <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
-                            <td className="text-center">{swappedOut ? <StatusBadge tone="orange">替换换出</StatusBadge> : <StatusBadge tone="gray">候补</StatusBadge>}</td>
-                            <td className="text-center">
-                              {swappedOut ? <StatusBadge tone="red">无法到场</StatusBadge>
-                                : e.invitationStatus === 'declined' ? <StatusBadge tone="red">已婉拒</StatusBadge>
-                                : <StatusBadge tone="blue">待命</StatusBadge>}
-                            </td>
-                          </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
+          {/* 统一候补专家表（2026-12-04 用户口径）：在册候补（含替换换出者）+ 本轮已抽待通知，
+              同一张表同一套列；「继续抽取」按钮常驻头部。替换换出者=无法到场（其本就因来不了被换下） */}
+          {(() => {
+            const liveIds = new Set(liveAltExperts.map(e => e.userId));
+            const pendingBatch = altSelected.filter(a => !liveIds.has(a.userId));
+            const rows: Array<{ key: string; name: string; specialty: string; title: string; employer: string; dept: string; phone: React.ReactNode; source: React.ReactNode; status: React.ReactNode; reason?: string }> = [
+              ...liveAltExperts.map(e => {
+                const swappedOut = (e.invitationTrail ?? []).some(t => t.action === 'SWAP_OUT');
+                return {
+                  key: e.id, name: fmtExpertName(e.userId, e.expertName),
+                  specialty: fmtExpertSpecialty(e.userId, e.major), title: e.title || '—',
+                  employer: e.employer || '—', dept: deptByUser.get(e.userId) || '—',
+                  phone: phoneCell(e.userId, e.phone),
+                  source: swappedOut ? <StatusBadge tone="orange">替换换出</StatusBadge> : <StatusBadge tone="gray">候补</StatusBadge>,
+                  status: swappedOut ? <StatusBadge tone="red">无法到场</StatusBadge>
+                    : e.invitationStatus === 'declined' ? <StatusBadge tone="red">已婉拒</StatusBadge>
+                    : <StatusBadge tone="blue">待命</StatusBadge>,
+                };
+              }),
+              ...pendingBatch.map(a => ({
+                key: `pending-${a.userId}`, name: a.name,
+                specialty: fmtExpertSpecialty(a.userId, a.specialty), title: a.title || '—',
+                employer: a.employer || '—', dept: deptByUser.get(a.userId) || '—',
+                phone: phoneCell(a.userId, a.phone),
+                source: <StatusBadge tone="purple">本轮抽取</StatusBadge>,
+                status: <StatusBadge tone="blue">待通知</StatusBadge>,
+                reason: a.reason,
+              })),
+            ];
+            return (
+            <div className="neu-table-card">
+              <div className="flex flex-wrap items-center gap-3 py-2 mb-3 border-b border-[color-mix(in_oklch,var(--warning)_16%,transparent)]">
+                <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] text-[11px] font-extrabold text-[var(--warning)] shadow-[inset_0_1px_0_oklch(1_0_0/0.5)]">{rows.length}</div>
+                <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">候补专家</span>
+                <span className="text-[10px] text-[var(--muted-foreground)]">无需确认回复；替换换出者已无法到场，不参与后续替换/递补</span>
+                {/* 继续抽取常驻（2026-12-04 用户口径）：任何状态都可补抽；在册候补不受影响（入库只增不改） */}
+                <button
+                  onClick={() => { setAltPreview(null); setAltSelected([]); setAltNotified(false); setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }}
+                  disabled={altExtracting}
+                  className="neu-btn-xs ml-auto"
+                >
+                  <RefreshCw size={12} className="inline mr-0.5" />继续抽取
+                </button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="neu-table w-full table-fixed">
+                  <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">职称</th><th className="text-center">公司</th><th className="text-center">部门</th><th className="text-center">联系方式</th><th className="text-center">来源</th><th className="text-center">状态</th></tr></thead>
+                  <tbody>
+                    {rows.length === 0 ? (
+                      <tr><td colSpan={8} className="py-6 text-center text-xs text-[var(--muted-foreground)]">尚无候补专家——点击右上「继续抽取」按配额补抽（可选席位）</td></tr>
+                    ) : rows.map(r => (
+                      <tr key={r.key} title={r.reason}>
+                        <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{r.name}</span></td>
+                        <td className="text-center text-sm text-[var(--muted-foreground)]">{r.specialty}</td>
+                        <td className="text-center text-xs text-[var(--muted-foreground)]">{r.title}</td>
+                        <td className="text-center text-xs text-[var(--muted-foreground)]">{r.employer}</td>
+                        <td className="text-center text-xs text-[var(--muted-foreground)]">{r.dept}</td>
+                        <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{r.phone}</td>
+                        <td className="text-center">{r.source}</td>
+                        <td className="text-center">{r.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            );
+          })()}
 
           {altExtracting ? (
             <div className="neu-table-card py-14 text-center">
@@ -3603,20 +3638,9 @@ export function ExpertExtractPage({
               <p className="text-sm font-bold text-[var(--foreground)]">AI 正在抽取候补专家...</p>
               <p className="text-xs text-[var(--muted-foreground)] mt-1">按专业配额抽取，自动排除已邀请专家</p>
             </div>
-          ) : altPreview ? (
+          ) : altPreview && altSelected.length > 0 ? (
             <>
-              {altSelected.length === 0 ? (
-                /* 本批候补已全部处理（2026-12-04 优化）：递补转正/婉拒后名单收敛为空——
-                   旧形态仍挂「候补专家组 0 人」空表+通知渠道/内容，全是噪音 */
-                <div className="neu-table-card py-10 px-6 text-center">
-                  <Check size={22} strokeWidth={1.9} className="mx-auto mb-3 text-[var(--success)]" />
-                  <p className="text-sm font-bold text-[var(--foreground)]">本批候补已全部处理</p>
-                  <p className="mx-auto mt-1.5 max-w-[480px] text-xs leading-relaxed text-[var(--muted-foreground)]">已抽出的候补均已递补转正或婉拒，去向记录见步骤4「补选历史」与上方候补实时表；如需补充候补，可重新抽取。</p>
-                  <button onClick={() => { setAltPreview(null); setAltSelected([]); setAltNotified(false); setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }} disabled={altExtracting} className="neu-btn-soft mt-4 mx-auto"><RefreshCw size={13} className="inline mr-1" />{liveAltExperts.length > 0 ? '继续抽取' : '重新抽取候补'}</button>
-                </div>
-              ) : (
-              <>
-              {/* AI 分析 */}
+              {/* AI 分析（统一表已承载本轮名单——此处仅留抽取逻辑说明） */}
               <div className="neu-table-card p-4">
                 <div className="flex items-center gap-2 mb-2">
                   {altPreview.engine === 'deepseek' ? <Sparkles size={16} className="text-[var(--accent)]" /> : <ShieldCheck size={16} className="text-[var(--warning)]" />}
@@ -3624,29 +3648,6 @@ export function ExpertExtractPage({
                   <span className={`inline-flex items-center rounded-[6px] px-1.5 py-0.5 text-[10px] font-bold shadow-[inset_0_0.5px_0_oklch(1_0_0/0.5)] ${altPreview.engine === 'deepseek' ? 'bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] text-[var(--accent)]' : 'bg-[color-mix(in_oklch,var(--warning)_14%,transparent)] text-[var(--warning)]'}`}>{altPreview.engine === 'deepseek' ? 'AI' : '规则'}</span>
                 </div>
                 <p className="text-sm text-[var(--muted-foreground)] leading-relaxed">{altPreview.analysis}</p>
-              </div>
-
-              <div className="neu-table-card p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">候补专家组 · {altSelected.length} 人</span>
-                  <button onClick={() => { setAltPreview(null); setAltSelected([]); setAltNotified(false); setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }} disabled={altExtracting} className="neu-btn-xs"><RefreshCw size={12} className="inline mr-0.5" />重新抽取</button>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="neu-table w-full table-fixed">
-                    <thead><tr><th className="text-center">专家</th><th className="text-center">专业</th><th className="text-center">职称</th><th className="text-center">公司</th><th className="text-center">部门</th><th className="text-center">理由</th></tr></thead>
-                    <tbody>
-                      {altSelected.map((s, i) => (
-                        <tr key={s.userId}>
-                          <td className="text-center"><span className="text-sm font-bold text-[var(--foreground)]">{s.name}</span></td>
-                          <td className="text-center text-sm text-[var(--muted-foreground)]">{fmtExpertSpecialty(s.userId, s.specialty)}</td>
-                          <td className="text-center text-xs text-[var(--muted-foreground)]">{s.title || '—'}</td>
-                          <td className="text-center text-xs text-[var(--muted-foreground)]">{s.employer || '—'}</td><td className="text-center text-xs text-[var(--muted-foreground)]">{deptByUser.get(s.userId) || '—'}</td>
-                          <td className="max-w-[240px] text-left text-xs leading-5 text-[var(--muted-foreground)]" title={s.reason}>{s.reason || "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
               </div>
 
               {/* 通知关键词（2026-10-29 用户裁定）：不在步骤 6 重复渲染编辑卡——直接沿用步骤 3
@@ -3695,8 +3696,6 @@ export function ExpertExtractPage({
                 </div>
               </div>
 
-              </>
-              )}
               <div className="flex items-center justify-between pt-4 border-t border-[color-mix(in_oklch,var(--muted-foreground)_10%,transparent)]">
                 <button onClick={() => setStep(5)} className="neu-btn-soft"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6"/></svg> 上一步：专家组确认</button>
                 <div className="flex items-center gap-3">
@@ -3768,15 +3767,7 @@ export function ExpertExtractPage({
               <p className="mx-auto mt-1.5 max-w-[480px] text-xs leading-relaxed text-[var(--muted-foreground)]">可用专家均已被本项目占用、列入预排除或不符合配额条件。候补为可选席位，不影响评审组组建与后续流程；如需候补，可先在「专家管理」维护可用专家后重试。</p>
               <button onClick={() => { setAltExhausted(false); setAltQuotas(quotas.map(q => ({ ...q, count: 1 }))); setAltModalOpen(true); }} disabled={altExtracting} className="neu-btn-soft mt-4 mx-auto"><RefreshCw size={13} className="inline mr-1" />调整配额再试</button>
             </div>
-          ) : (
-            /* 入口卡：无结果/未配置/未枯竭——打开配置弹窗（配额在弹窗内完成，页面展示结果） */
-            <div className="neu-table-card py-12 px-6 text-center">
-              <UsersRound size={22} strokeWidth={1.9} className="mx-auto mb-3 text-[var(--muted-foreground)]" />
-              <p className="text-sm font-bold text-[var(--foreground)]">候补专家（可选席位）尚未配置</p>
-              <p className="mx-auto mt-1.5 max-w-[480px] text-xs leading-relaxed text-[var(--muted-foreground)]">默认沿用步骤1专业配额（每行 1 席），可在配置弹窗中调整公司/专业/人数；已邀请专家自动排除，同公司同专业不足时按优先级补位。</p>
-              <button onClick={() => setAltModalOpen(true)} disabled={altExtracting} className="neu-btn-soft mx-auto mt-4"><Plus size={13} className="inline mr-0.5" />配置候补配额</button>
-            </div>
-          )}
+          ) : null}
         </div>
       )}
 

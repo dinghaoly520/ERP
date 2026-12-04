@@ -639,10 +639,9 @@ export class ExpertExtractionService {
           create: { projectId, userId: e.userId, expertName: e.expertName, major: e.major, isLead: e.isLead ?? false, expertRole: '正选', invitationStatus: 'pending', isPurchaserRepresentative: e.isPurchaserRepresentative ?? false, source: dto.source ?? null },
         });
       }
-      // 候补专家：先清除旧候补记录（避免重复操作导致候补堆积），再写入新一批
-      if (dto.candidates?.length) {
-        await tx.bidExpert.deleteMany({ where: { projectId, expertRole: '候补' } });
-      }
+      // 候补专家：只增不改（2026-12-04 统一名册模型）——候补是持久名册成员（含替换换出者），
+      // 步骤6「继续抽取」再通知不得连坐清除在册候补（旧 deleteMany 会把换出者一并抹掉）；
+      // 同人重复写入走 upsert 幂等（角色闸在上：正选行拒绝降级）。
       for (const c of dto.candidates ?? []) {
         await assertNoSameDayConflict(tx, c.userId, c.expertName);
         // F4（2026-12-03）：候补写入角色闸——目标行已是正选（替换/递补转正后）时拒绝降级写入，
