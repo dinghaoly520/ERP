@@ -587,12 +587,14 @@ function identifierCount(sf: ts.SourceFile, name: string): number {
   return n;
 }
 
-/** 顶层的运行时 import：从哪个模块引入（moduleSpecifier 的原文）、按名字引了哪些——[引进的名字, 本文件里写出来的名字]（没改名的前后一样）；纯类型引入（import type / type X）运行期不在，不算 */
+/** 顶层的运行时 import：从哪个模块引入（moduleSpecifier 的原文）、按名字引了哪些——[引进的名字, 本文件里写出来的名字]（没改名的前后一样）；纯类型引入（import type / 只带内联 type 的具名引入）运行期不在，不算 */
 function importsOf(source: Source): Array<{ from: string; names: Array<[string, string]> }> {
   return tree(source).statements.flatMap((st) => {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.importClause?.isTypeOnly) return [];
     const bindings = st.importClause?.namedBindings;
     const names = bindings && ts.isNamedImports(bindings) ? bindings.elements.filter((e) => !e.isTypeOnly).map((e): [string, string] => [(e.propertyName ?? e.name).text, e.name.text]) : [];
+    // 非副作用导入（写了 importClause）却既无默认导入、又无命名空间导入、过滤掉内联 type 后也没有具名导入：编译期会被整条擦除，运行期不加载该模块
+    if (st.importClause && !st.importClause.name && !(bindings && ts.isNamespaceImport(bindings)) && names.length === 0) return [];
     return [{ from: st.moduleSpecifier.text, names }];
   });
 }
@@ -617,17 +619,23 @@ function cssDeclarations(css: string): Map<string, Map<string, string>> {
   let declarations: string[] = []; // 顶层规则体里的声明（分号分开）
   let inBody = false;
   let parens = 0; // 括号套了几层：括号里的逗号、分号不是分隔符
-  let skipping = 0; // 大于 0：在条件块里，整块不要（记着套了几层）
+  let skipping = 0; // 大于 0：在顶层条件块（@media 等）里，整块不要（记着套了几层）
+  let nested = 0; // 大于 0：在规则体内的嵌套块（&:focus { … } 等）里，整块跳过、不提前结束外层规则
   for (let i = 0; i < css.length; i += 1) {
     const c = css[i];
     if (c === "/" && css[i + 1] === "*") {
       const end = css.indexOf("*/", i + 2);
+      // 注释换成空格，避免把拆开的标识符拼成一个有效属性名（如 ap/**/pearance）
+      if (!skipping && !nested) {
+        if (inBody) declarations[declarations.length - 1] += " ";
+        else selectors[selectors.length - 1] += " ";
+      }
       i = end < 0 ? css.length : end + 1;
     } else if (c === '"' || c === "'") {
       // 字符串原样留着：里面的逗号、分号、花括号，和看着像注释的，都不算数
       let j = i + 1;
       while (j < css.length && css[j] !== c) j += css[j] === "\\" ? 2 : 1;
-      if (!skipping) {
+      if (!skipping && !nested) {
         if (inBody) declarations[declarations.length - 1] += css.slice(i, j + 1);
         else selectors[selectors.length - 1] += css.slice(i, j + 1);
       }
@@ -635,6 +643,9 @@ function cssDeclarations(css: string): Map<string, Map<string, string>> {
     } else if (skipping) {
       if (c === "{") skipping += 1;
       else if (c === "}") skipping -= 1;
+    } else if (nested) {
+      if (c === "{") nested += 1;
+      else if (c === "}") nested -= 1;
     } else if (!inBody) {
       if (c === "{") {
         if (selectors[0].trimStart().startsWith("@")) {
@@ -645,7 +656,7 @@ function cssDeclarations(css: string): Map<string, Map<string, string>> {
           declarations = [""];
           parens = 0;
         }
-      } else if (c === ";" && selectors[0].trimStart().startsWith("@")) selectors = [""]; // @import、@charset：以分号结束，不是选择器
+      } else if (c === ";" && parens <= 0 && selectors[0].trimStart().startsWith("@")) selectors = [""]; // @import、@charset：以分号结束（括号里的分号不算），不是选择器
       else if (c === "}") selectors = [""]; // 游离的右括号（上一条规则没收严）：丢掉
       else if (c === "," && parens <= 0) selectors.push("");
       else {
@@ -653,6 +664,9 @@ function cssDeclarations(css: string): Map<string, Map<string, string>> {
         else if (c === ")" || c === "]") parens -= 1;
         selectors[selectors.length - 1] += c;
       }
+    } else if (c === "{") {
+      nested = 1;
+      declarations[declarations.length - 1] = ""; // 嵌套块前面的子选择器（如 &:focus）不是声明，丢掉
     } else if (c === "}") {
       for (const raw of selectors) {
         const selector = squash(raw);
@@ -1067,6 +1081,7 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
         '@charset "utf-8";',
         "/* 头上的注释 { } ; appearance: none */",
         '@import url("a;b.css");',
+        "@import url(data:text/css;base64,AAA);",
         '.a { margin: 0/* 紧跟在数字后面的注释 ; { } */; COLOR: Red; font: 12px/1.5 "x;y{z}" }',
         ".a { color: blue; }",
         ".b,\n  .c  ,\n.d:not(.e, .f) { color: red; }",
@@ -1075,6 +1090,8 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
         ".h { background: url(data:image/png;base64,AAAA); width: calc(1px + 2px) !important; }",
         '.i::after { content: "a,{/*b}c\\"d"; }',
         ".j { color: red; color: blue; }",
+        ".k { &:focus { outline: none; } color: blue; }",
+        ".m { ap/**/pearance: text/**/field; color: red; }",
       ].join("\n"),
     ),
     [
@@ -1085,8 +1102,10 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
       ".h{background=url(data:image/png;base64,AAAA);width=calc(1px + 2px)}",
       '.i::after{content="a,{/*b}c\\"d"}',
       ".j{color=blue}",
+      ".k{color=blue}",
+      ".m{ap pearance=text field;color=red}",
     ],
-    "样式表按规则看：注释写在哪儿都去掉（头上的、紧跟在数字后面的——里面的分号花括号不算数）；@charset、@import 这类语句和 @media、@supports 这类条件块不要（里面的规则要条件成立才生效）；逗号分开的选择器各算一个（括号里的逗号不算，.d:not(.e, .f) 是一个）；属性名不分大小写；同一个选择器同一个属性后面的盖过前面的（.a 的颜色、.j 的颜色）；块末不写分号也行；值里的空白收拢、结尾的 !important 去掉、大小写不动；字符串里的逗号分号花括号和看着像注释的都原样留着；括号里的分号不是分隔符（url 里那个）",
+    "样式表按规则看：注释写在哪儿都换成空格去掉（头上的、紧跟在数字后面的——里面的分号花括号不算数，拆开的字也不拼成有效属性名）；@charset、@import（含无引号 url 里的分号）和 @media、@supports 这类条件块不要；规则体里的嵌套块（&:focus { … }）整块跳过、不提前结束外层规则；逗号分开的选择器各算一个（括号里的逗号不算，.d:not(.e, .f) 是一个）；属性名不分大小写；同一个选择器同一个属性后面的盖过前面的（.a、.j）；块末不写分号也行；值里的空白收拢、结尾的 !important 去掉、大小写不动；字符串里的逗号分号花括号和看着像注释的都原样留着；括号里的分号不是分隔符（url 里那个）",
   );
   assert.deepEqual(
     [
@@ -1101,11 +1120,11 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     importsOf(
       sample(
         from,
-        'import "@/styles/pages/bids.css";\nimport type { A } from "@/a";\nimport { type T, ignoreStepKeys as block, other } from "@/lib/ignore-step-keys";\nimport "../y.css";\nimport fs from "fs";\nexport const lazy = () => import("./lazy");\n',
+        'import "@/styles/pages/bids.css";\nimport { type Unused } from "@/styles/pages/other.css";\nimport type { A } from "@/a";\nimport { type T, ignoreStepKeys as block, other } from "@/lib/ignore-step-keys";\nimport "../y.css";\nimport fs from "fs";\nimport * as ns from "path";\nexport const lazy = () => import("./lazy");\n',
       ),
     ).map((im) => `${resolveImport(im.from, from)}←${im.names.map(([imported, local]) => (imported === local ? imported : `${imported} as ${local}`)).join(",")}`),
-    ["styles/pages/bids.css←", "lib/ignore-step-keys←ignoreStepKeys as block,other", "app/(main)/y.css←", "fs←"],
-    "顶层的运行时 import：路径按 @/ 和相对路径换算成相对 src 的（包名原样）；按名字引了哪些、改没改名；纯类型引入（import type / type T）和动态 import() 都不算",
+    ["styles/pages/bids.css←", "lib/ignore-step-keys←ignoreStepKeys as block,other", "app/(main)/y.css←", "fs←", "path←"],
+    "顶层的运行时 import：路径按 @/ 和相对路径换算成相对 src 的（包名原样）；按名字引了哪些、改没改名；纯类型引入（import type / 只带内联 type 的具名引入 / 混在具名引入里的 type T）和动态 import() 都不算",
   );
   const innerTypeFromCaller = (raw: string) => typeFromCallerInner(spreadInputs(sample("a.tsx", raw))[0]);
   assert.deepEqual(
