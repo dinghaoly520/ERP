@@ -27,6 +27,7 @@ import {
   priceBasisLine,
   starredParagraphs,
 } from '../utils/report-copy';
+import type { OcrAttentionSummary } from '../utils/ocr-attention';
 
 @Injectable()
 export class DocxGeneratorService {
@@ -58,7 +59,10 @@ export class DocxGeneratorService {
       .replace(/履约风险低/g, '当前未识别到结构化高风险因素');
   }
 
-  async generate(report: AiBidReport): Promise<Buffer> {
+  async generate(
+    report: AiBidReport,
+    ocrAttention?: OcrAttentionSummary | null,
+  ): Promise<Buffer> {
     this.logger.log('Generating DOCX report...');
 
     const children: Array<Paragraph | Table> = [];
@@ -460,6 +464,34 @@ export class DocxGeneratorService {
       new Paragraph({ text: '八、综合结论', heading: HeadingLevel.HEADING_1 }),
     );
     children.push(new Paragraph({ text: report.conclusion || '暂无结论' }));
+
+    // 九、识别说明（仅在存在需要对照原件的页时出现，不占位）
+    if (ocrAttention && ocrAttention.documents.length > 0) {
+      children.push(new Paragraph({ text: '' }));
+      children.push(
+        new Paragraph({ text: '九、识别说明', heading: HeadingLevel.HEADING_1 }),
+      );
+      children.push(
+        new Paragraph({
+          text: `以下页面在自动识别时存在可能不完整的情况，${ocrAttention.guide}：`,
+        }),
+      );
+      for (const docItem of ocrAttention.documents) {
+        const title = docItem.supplierName
+          ? `${docItem.supplierName} · ${docItem.label}`
+          : docItem.label;
+        children.push(
+          new Paragraph({
+            children: [new TextRun({ text: title, bold: true })],
+          }),
+        );
+        for (const p of docItem.pages) {
+          children.push(
+            new Paragraph({ text: `  • 第 ${p.page} 页：${p.note}` }),
+          );
+        }
+      }
+    }
 
     const doc = new Document({
       numbering: {

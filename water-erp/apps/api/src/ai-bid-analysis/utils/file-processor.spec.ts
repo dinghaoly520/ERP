@@ -94,6 +94,37 @@ describe('fillSparsePages', () => {
     const r = await fillSparsePages(ocr, Buffer.from('pdf'), [{ page: 1, text: '原有一行' }], OCR_UNLIMITED_PAGES);
     expect(r).toEqual([{ page: 1, text: '识别出的文字' }]);
   });
+  it('稀疏页替换后保留识别服务带回的 engine/remediation/attention', async () => {
+    const ocr = ocrStub([
+      {
+        page: 1,
+        text: ' 补救后的文字 ',
+        engine: 'local',
+        remediation: 'local_multipass',
+        attention: true,
+      } as any,
+      { page: 2, text: '非稀疏页不采纳', engine: 'local', attention: true } as any,
+    ]);
+    const r = await fillSparsePages(
+      ocr,
+      Buffer.from('pdf'),
+      [
+        { page: 1, text: '' },
+        { page: 2, text: para },
+      ],
+      OCR_UNLIMITED_PAGES,
+    );
+    expect(r).toEqual([
+      {
+        page: 1,
+        text: '补救后的文字',
+        engine: 'local',
+        remediation: 'local_multipass',
+        attention: true,
+      },
+      { page: 2, text: para },
+    ]);
+  });
 });
 
 describe('processFile：数字版 PDF', () => {

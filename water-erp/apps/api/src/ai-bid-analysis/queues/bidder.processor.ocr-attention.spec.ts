@@ -1,0 +1,160 @@
+// apps/api/src/ai-bid-analysis/queues/bidder.processor.ocr-attention.spec.ts
+import { Test } from '@nestjs/testing';
+import { Job } from 'bullmq';
+import { BidderProcessor } from './bidder.processor';
+import { PrismaService } from '../../prisma/prisma.service';
+import { OcrService } from '../../local-ai/ocr.service';
+import { BidderExtractorService } from '../services/bidder-extractor.service';
+import { PlaintextFetcherService } from '../services/plaintext-fetcher.service';
+import { SystemDataAggregatorService } from '../services/system-data-aggregator.service';
+import { ConcordanceVerifierService } from '../services/concordance-verifier.service';
+import { GenericItemScorerService } from '../services/generic-item-scorer.service';
+import { FraudDetectorService } from '../services/fraud-detector.service';
+import { ComparativeScoringService } from '../services/comparative-scoring.service';
+import { CompetitiveAnalysisService } from '../services/competitive-analysis.service';
+import { AiReportWriterService } from '../services/ai-report-writer.service';
+import { RequirementMatcherService } from '../services/requirement-matcher.service';
+import { BidPriceScoreService } from '../services/bid-price-score.service';
+import { processFile } from '../utils/file-processor';
+
+jest.mock('../utils/file-processor', () => ({
+  processFile: jest.fn(),
+}));
+
+describe('BidderProcessor — 写入投标人 OCR 来源标记（R-9 行锁事务）', () => {
+  function setup(opts?: { txFails?: boolean; initialProvenance?: unknown }) {
+    const queryRaw = jest.fn().mockResolvedValue([{ id: 't1' }]);
+    const taskFindUnique = jest.fn().mockResolvedValue({
+      aiProvenance: opts?.initialProvenance ?? { model: 'deepseek-v4-flash' },
+    });
+    const taskUpdate = jest.fn().mockResolvedValue({});
+    const mockPrisma: any = {
+      $transaction: jest.fn(async (fn: any) => {
+        if (opts?.txFails) throw new Error('db lock timeout');
+        return fn({
+          $queryRaw: queryRaw,
+          aiBidAnalysisTask: { findUnique: taskFindUnique, update: taskUpdate },
+        });
+      }),
+      aiBidderResult: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'r1',
+          taskId: 't1',
+          bidSupplierId: 's1',
+          llmUsage: null,
+          task: { id: 't1', projectId: 'p1', requirements: null, scoringCriteriaSnapshot: {} },
+          bidSupplier: { id: 's1', supplierName: '甲公司' },
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        update: jest.fn().mockResolvedValue({}),
+        findMany: jest.fn().mockResolvedValue([{ status: 'COMPLETED' }]),
+      },
+      aiConcordanceResult: { upsert: jest.fn().mockResolvedValue({}) },
+      bidScoreItem: { findMany: jest.fn().mockResolvedValue([]) },
+      aiBidAnalysisTask: { update: jest.fn().mockResolvedValue({}) },
+    };
+    const plaintextFetcher = {
+      fetchBidderPlaintext: jest.fn().mockResolvedValue({ buffer: Buffer.from('pdf'), fileId: 'f1' }),
+    };
+    const bidderExtractor = {
+      extract: jest.fn().mockResolvedValue({ keyInfo: {}, extractedInfo: {} }),
+    };
+    const systemDataAggregator = { aggregate: jest.fn().mockResolvedValue({}) };
+    const concordanceVerifier = {
+      verify: jest.fn().mockReturnValue({
+        overallStatus: 'ok',
+        conflictCount: 0,
+        warningCount: 0,
+        checks: [],
+      }),
+    };
+    const genericItemScorer = {
+      score: jest.fn().mockResolvedValue({
+        scoreItems: [],
+        categoryTotals: {},
+        totalScore: 80,
+        overallComment: 'ok',
+        starredResponse: null,
+      }),
+    };
+    const competitiveAnalysis = {
+      analyze: jest.fn().mockResolvedValue({ strengths: [], weaknesses: [], keyObservations: [], overallComment: 'ok' }),
+    };
+    return {
+      mockPrisma,
+      queryRaw,
+      taskUpdate,
+      providers: [
+        BidderProcessor,
+        { provide: PrismaService, useValue: mockPrisma },
+        { provide: OcrService, useValue: {} },
+        { provide: BidderExtractorService, useValue: bidderExtractor },
+        { provide: PlaintextFetcherService, useValue: plaintextFetcher },
+        { provide: SystemDataAggregatorService, useValue: systemDataAggregator },
+        { provide: ConcordanceVerifierService, useValue: concordanceVerifier },
+        { provide: GenericItemScorerService, useValue: genericItemScorer },
+        { provide: FraudDetectorService, useValue: { detect: jest.fn() } },
+        { provide: ComparativeScoringService, useValue: { score: jest.fn() } },
+        { provide: CompetitiveAnalysisService, useValue: competitiveAnalysis },
+        { provide: AiReportWriterService, useValue: { writeReport: jest.fn() } },
+        { provide: RequirementMatcherService, useValue: { match: jest.fn() } },
+        { provide: BidPriceScoreService, useValue: { loadContext: jest.fn(), scoreGroup: jest.fn(), recalculate: jest.fn() } },
+      ],
+    };
+  }
+
+  it('OCR 完成后通过行锁事务把技术标/商务标标记合并进 aiProvenance.ocr.bidders[id]', async () => {
+    (processFile as jest.Mock)
+      .mockResolvedValueOnce({
+        text: 'tech text',
+        pageCount: 2,
+        pages: [
+          { page: 1, text: 'a', engine: 'deepseek' },
+          { page: 2, text: 'b', engine: 'local', remediation: 'local_multipass', attention: true },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: 'biz text',
+        pageCount: 1,
+        pages: [{ page: 1, text: 'c', engine: 'deepseek', remediation: 'strips_red', attention: true }],
+      });
+    const ctx = setup();
+    const mod = await Test.createTestingModule({ providers: ctx.providers }).compile();
+    const processor = mod.get(BidderProcessor);
+
+    await processor.process({ data: { bidderResultId: 'r1', taskId: 't1' } } as Job<any>);
+
+    expect(ctx.mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(ctx.queryRaw).toHaveBeenCalledTimes(1);
+    expect(ctx.taskUpdate).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: {
+        aiProvenance: {
+          model: 'deepseek-v4-flash',
+          ocr: {
+            bidders: {
+              r1: {
+                technical: [{ page: 2, remediation: 'local_multipass' }],
+                business: [{ page: 1, remediation: 'strips_red' }],
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it('写入来源标记失败时不拖垮标书分析', async () => {
+    (processFile as jest.Mock).mockResolvedValue({
+      text: 'tech text',
+      pageCount: 1,
+      pages: [{ page: 1, text: 'a', engine: 'local', remediation: 'trim', attention: true }],
+    });
+    const ctx = setup({ txFails: true });
+    const mod = await Test.createTestingModule({ providers: ctx.providers }).compile();
+    const processor = mod.get(BidderProcessor);
+
+    const res = await processor.process({ data: { bidderResultId: 'r1', taskId: 't1' } } as Job<any>);
+    expect(res).toMatchObject({ success: true, bidderResultId: 'r1' });
+  });
+});

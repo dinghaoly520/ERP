@@ -43,6 +43,7 @@ import { generateProjectCode, resolveHostedProjectCode } from '../common/project
 import { GbCodeService } from '../common/gb-code.service';
 import { assertNudgeWindowOpen, assertOpeningDeadlineRelation, deriveDeadlineFromOpenTime, deriveOpenTimeFromDeadline } from './opening-deadline.util';
 import { parseConflictedIds } from '../common/scoring/expert.util';
+import { buildOcrAttention } from '../ai-bid-analysis/utils/ocr-attention';
 import { checkScoreAnomaly, type ScoreRecordInput } from '../common/scoring/expert-deviation';
 import { Prisma, AiBidderStatus, AnnouncementType } from '@prisma/client';
 import { classifyUserAgent } from '../common/session-device.util';
@@ -3017,7 +3018,7 @@ export class BidService {
       include: { bidderResults: { include: { bidSupplier: { select: { supplierName: true } } } } },
     });
     if (!task) {
-      return { exists: false, taskStatus: null, updatedAt: null, total: 0, completed: 0, failed: 0, bidders: [], anomaly: emptyAnomaly };
+      return { exists: false, taskStatus: null, updatedAt: null, total: 0, completed: 0, failed: 0, bidders: [], anomaly: emptyAnomaly, ocrAttention: null };
     }
     const isStuck = (d: Date | null) => !!d && now.getTime() - new Date(d).getTime() > AI_STUCK_THRESHOLD_MS;
     const TERMINAL = new Set(['COMPLETED', 'FAILED']);
@@ -3074,6 +3075,15 @@ export class BidService {
       allPending,
       workerIdle,
     };
+    const ocrAttention = buildOcrAttention({
+      tenderPages: task.tenderPages,
+      aiProvenance: task.aiProvenance,
+      bidders: task.bidderResults.map((b) => ({
+        bidderResultId: b.id,
+        supplierId: b.bidSupplierId,
+        supplierName: b.bidSupplier.supplierName,
+      })),
+    });
     return {
       exists: true,
       taskStatus: task.status,
@@ -3089,6 +3099,7 @@ export class BidService {
         updatedAt: b.updatedAt.toISOString(),
       })),
       anomaly,
+      ocrAttention,
     };
   }
 

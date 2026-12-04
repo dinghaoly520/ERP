@@ -12,6 +12,7 @@ import { ReportGeneratorService } from './report-generator.service';
 import { DocxGeneratorService } from './docx-generator.service';
 import { minioClient, MINIO_BUCKET, ensureBucket } from '../../upload/minio.client';
 import type { FraudIndicators } from '../types';
+import { buildOcrAttention } from '../utils/ocr-attention';
 
 export const AI_REPORT_DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -86,7 +87,19 @@ export class AiReportWriterService {
       bidders as BidderWithSupplier[],
       fraudIndicators,
     );
-    const docxBuffer = await this.docxGenerator.generate(reportData as AiBidReport);
+    const ocrAttention = buildOcrAttention({
+      tenderPages: task.tenderPages,
+      aiProvenance: task.aiProvenance,
+      bidders: bidders.map((b) => ({
+        bidderResultId: b.id,
+        supplierId: b.bidSupplierId,
+        supplierName: b.bidSupplier.supplierName,
+      })),
+    });
+    const docxBuffer = await this.docxGenerator.generate(
+      reportData as AiBidReport,
+      ocrAttention,
+    );
 
     await ensureBucket();
     const docxKey = aiReportObjectKey(taskId);
