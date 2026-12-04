@@ -16,6 +16,7 @@ import { AiReportWriterService } from '../services/ai-report-writer.service';
 import { RequirementMatcherService } from '../services/requirement-matcher.service';
 import { BidPriceScoreService } from '../services/bid-price-score.service';
 import { processFile } from '../utils/file-processor';
+import { MAX_INPUT_TOKENS } from '../utils/token-budget';
 
 jest.mock('../utils/file-processor', () => ({
   processFile: jest.fn(),
@@ -156,5 +157,24 @@ describe('BidderProcessor — 写入投标人 OCR 来源标记（R-9 行锁事�
 
     const res = await processor.process({ data: { bidderResultId: 'r1', taskId: 't1' } } as Job<any>);
     expect(res).toMatchObject({ success: true, bidderResultId: 'r1' });
+  });
+
+  it('标书正文超窗、本家没做分析时不写识别来源标记——没有可供对照的分析结果', async () => {
+    // 估算系数是每字 0.68 个 token：两个上限的字数必超窗
+    (processFile as jest.Mock).mockResolvedValue({
+      text: '字'.repeat(MAX_INPUT_TOKENS * 2),
+      pageCount: 1,
+      pages: [{ page: 1, text: 'a', engine: 'local', remediation: 'local_multipass', attention: true }],
+    });
+    const ctx = setup();
+    const mod = await Test.createTestingModule({ providers: ctx.providers }).compile();
+    const processor = mod.get(BidderProcessor);
+
+    const res = await processor.process({ data: { bidderResultId: 'r1', taskId: 't1' } } as Job<any>);
+
+    expect(res).toMatchObject({ skipped: true, reason: 'over_context' });
+    expect(ctx.mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(ctx.queryRaw).not.toHaveBeenCalled();
+    expect(ctx.taskUpdate).not.toHaveBeenCalled();
   });
 });
