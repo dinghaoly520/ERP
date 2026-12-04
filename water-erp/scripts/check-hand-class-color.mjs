@@ -16,16 +16,18 @@
  * （!text-[…] / !bg-[…]——带 ! 的是 important，压得过没分层的普通声明）。
  * 确属误报：在那一行或上一行写 // hand-color-allow: 理由
  *
- * 基线 scripts/hand-class-color-baseline.txt 只收现存的这类写法，只减不增；
- * 修掉存量后跑 --prune-baseline 把对应条目删掉。
+ * 基线 scripts/hand-class-color-baseline.txt 只收现存的这类写法，只减不增：一行一种写法，后面写「 ×N」表示登记了 N 处
+ * （同一种写法在别的行再写，仍算新增）。修掉存量后跑 --prune-baseline；要登记新的存量得逐条看过后加 --force。
  *
- * 看不到的：运行时才拼出来、跨文件才合到一起的类名（各段分开写时不报）；带属性选择器、
- * 后代选择器的规则不算「类自带」。
+ * 看不到的：运行时才拼出来、跨文件才合到一起的类名（各段分开写时不报）；只在 :hover 等状态下才声明的颜色
+ * （对应的状态变体工具类同样压不过，但这里只管基础状态）；带属性选择器、后代选择器的规则不算「类自带」。
+ * 不是类名的属性（title=、data-testid=）里的字符串不当成类名；别处的字符串（常量、传给函数的整串）都会当成类名看，
+ * 文案里恰好写到「某手写类 + 颜色工具类」会被误报——写豁免注释。
  *
  * 用法：
  *   node scripts/check-hand-class-color.mjs [--root 工作区根] [--baseline 文件] [--json] [--ci]
- *   node scripts/check-hand-class-color.mjs --write-baseline      # 用当前全部条目重建基线
- *   node scripts/check-hand-class-color.mjs --prune-baseline      # 只删掉已经修掉的条目
+ *   node scripts/check-hand-class-color.mjs --write-baseline [--force]   # 用当前全部条目重建基线（会把基线写大时要 --force）
+ *   node scripts/check-hand-class-color.mjs --prune-baseline             # 只删掉已经修掉的、调低次数，不往里加
  * 契约自测：node scripts/check-hand-class-color.selftest.mjs（CI 先跑它，再跑本文件）
  */
 import fs from 'node:fs';
@@ -36,16 +38,38 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const argv = process.argv.slice(2);
+const FLAGS = new Set(['--json', '--ci', '--write-baseline', '--prune-baseline', '--force']);
+const WITH_VALUE = new Set(['--root', '--baseline']);
 const opt = (name) => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
 };
-const ROOT = path.resolve(opt('--root') || path.join(HERE, '..'));
-const BASELINE = path.resolve(opt('--baseline') || path.join(HERE, 'hand-class-color-baseline.txt'));
 const JSON_OUT = argv.includes('--json');
+const CI = argv.includes('--ci');
 const WRITE_BASELINE = argv.includes('--write-baseline');
 const PRUNE_BASELINE = argv.includes('--prune-baseline');
+const FORCE = argv.includes('--force');
 const ALLOW_MARK = 'hand-color-allow:';
+{
+  // 参数写错、或想在 CI 里改基线：退出码 2（不是「有新增」的 1）
+  let bad = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (WITH_VALUE.has(argv[i])) {
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) bad = `${argv[i]} 后面要跟一个值`;
+      i += 1;
+    } else if (!FLAGS.has(argv[i])) bad = `不认识的参数：${argv[i]}`;
+    if (bad) break;
+  }
+  if (!bad && CI && (WRITE_BASELINE || PRUNE_BASELINE)) bad = '--ci 只检查、不改基线（改基线时不带 --ci）';
+  if (bad) {
+    console.error(bad);
+    console.error('用法：node scripts/check-hand-class-color.mjs [--root 工作区根] [--baseline 文件] [--json] [--ci]');
+    console.error('      node scripts/check-hand-class-color.mjs --write-baseline [--force] | --prune-baseline');
+    process.exit(2);
+  }
+}
+const ROOT = path.resolve(opt('--root') || path.join(HERE, '..'));
+const BASELINE = path.resolve(opt('--baseline') || path.join(HERE, 'hand-class-color-baseline.txt'));
 
 // ── TypeScript：各应用自己的那份，找不到就用工作区根的 ──────────────────────────
 const tsCache = new Map();
@@ -130,11 +154,32 @@ function parseCss(src, css) {
       continue;
     }
     if (ch === '{') {
-      const prelude = src.slice(start, i).trim();
-      // 外层的 @layer 与 @media / @container / @supports 一直管到里面
-      const inLayer = stack.some((p) => /^@layer\b/.test(p.prelude)) || /^@layer\b/.test(prelude);
-      const conditional = stack.some((p) => /^@(media|container|supports)\b/.test(p.prelude));
-      stack.push({ prelude, inLayer, conditional });
+      let text = src.slice(start, i);
+      const parent = stack[stack.length - 1];
+      // 原生嵌套：样式规则里面再写规则时，嵌套规则之前的那几条声明是外层的（.a { color: red; .b { … } }）
+      if (parent && parent.style) {
+        const cut = text.lastIndexOf(';');
+        if (cut >= 0) {
+          parent.decls += text.slice(0, cut + 1);
+          text = text.slice(cut + 1);
+        }
+      }
+      const prelude = text.trim();
+      const at = prelude.startsWith('@');
+      const conditionalRule = /^@(media|container|supports)\b/.test(prelude);
+      stack.push({
+        prelude,
+        style: !at,
+        at,
+        // 外层的 @layer 与 @media / @container / @supports 一直管到里面
+        inLayer: stack.some((p) => p.layerRule) || /^@layer\b/.test(prelude),
+        conditional: stack.some((p) => p.conditionalRule) || conditionalRule,
+        conditionalRule,
+        layerRule: /^@layer\b/.test(prelude),
+        // 外层是样式规则＝这是嵌套规则（.a .b 两个都在场才生效，不算 .b 自带的样子）
+        nested: stack.some((p) => p.style),
+        decls: '',
+      });
       start = i + 1;
       continue;
     }
@@ -144,10 +189,11 @@ function parseCss(src, css) {
       const top = stack.pop();
       if (!top) continue;
       if (top.inLayer || top.conditional) continue;
-      if (top.prelude.startsWith('@')) {
+      const decls = top.decls + body;
+      if (top.at) {
         // @theme 里登记的主题色：text-<名字> / bg-<名字> 是颜色工具类
         if (/^@theme\b/.test(top.prelude)) {
-          for (const d of splitDeclarations(body)) {
+          for (const d of splitDeclarations(decls)) {
             const m = /^--color-([\w-]+)\s*:/.exec(d);
             if (m) css.themeColors.add(m[1]);
           }
@@ -155,23 +201,77 @@ function parseCss(src, css) {
         continue;
       }
       const props = new Set();
-      for (const d of splitDeclarations(body)) {
+      for (const d of splitDeclarations(decls)) {
         const m = /^(-{0,2}[a-zA-Z][\w-]*)\s*:/.exec(d);
-        if (m) props.add(m[1].toLowerCase());
+        if (m) {
+          props.add(m[1].toLowerCase());
+          continue;
+        }
+        // @apply 进来的颜色工具类，与直接写 color 是一回事
+        if (/^@apply\b/.test(d)) {
+          for (const tok of d.replace(/^@apply\b/, '').split(/\s+/).filter(Boolean)) {
+            const p = colorPropOfToken(tok, css);
+            if (p) props.add(p);
+          }
+        }
       }
       for (const sel of splitSelectorList(top.prelude)) {
         // 任何选择器里出现过的类名都算手写类（变体类 is-danger 也在这里，它不是工具类）
         for (const m of sel.matchAll(/\.([A-Za-z_][\w-]*)/g)) css.names.add(m[1]);
-        // 只有「单个类」或「标签 + 单个类」才是这个类自带的样子
-        const base = /^(?:[a-zA-Z][\w-]*)?\.([A-Za-z_][\w-]*)$/.exec(sel);
+        if (top.nested) continue;
+        const base = baseSelector(sel);
         if (!base) continue;
-        if (!css.base.has(base[1])) css.base.set(base[1], new Set());
-        for (const p of props) css.base.get(base[1]).add(p);
+        if (!css.base.has(base.name)) css.base.set(base.name, { props: new Set(), except: new Set() });
+        const rec = css.base.get(base.name);
+        for (const p of props) rec.props.add(p);
+        for (const e of base.except) rec.except.add(e);
       }
       continue;
     }
     if (ch === ';' && stack.length === 0) start = i + 1; // 顶层语句（@import、@layer a, b;）
   }
+}
+
+// 「这个类自带的样子」：选择器是单个类，或标签 + 单个类；可以包在 :where(…) 里、可以带 :not(.别的类)
+// （那些类不在场时就生效）。返回 { name, except: Set }；不是这种选择器返回 null。
+function baseSelector(sel) {
+  let rest = '';
+  const except = new Set();
+  const where = [];
+  for (let i = 0; i < sel.length;) {
+    const m = /^:(where|not)\(/.exec(sel.slice(i));
+    if (!m) {
+      rest += sel[i];
+      i += 1;
+      continue;
+    }
+    let depth = 0;
+    let j = i + m[0].length - 1;
+    for (; j < sel.length; j += 1) {
+      if (sel[j] === '(') depth += 1;
+      else if (sel[j] === ')' && depth - 1 === 0) break;
+      else if (sel[j] === ')') depth -= 1;
+    }
+    if (j >= sel.length) return null; // 括号没配对
+    const inner = sel.slice(i + m[0].length, j);
+    if (m[1] === 'not') {
+      // 只认「列了几个类」的写法；属性选择器、复合选择器看不出在不在场，不当作类自带
+      const classes = inner.split(',').map((s) => s.trim());
+      if (classes.some((c) => !/^\.[A-Za-z_][\w-]*$/.test(c))) return null;
+      for (const c of classes) except.add(c.slice(1));
+    } else where.push(inner);
+    i = j + 1;
+  }
+  const single = (s) => /^(?:[a-zA-Z][\w-]*)?\.([A-Za-z_][\w-]*)$/.exec(s.trim());
+  const inRest = single(rest);
+  if (inRest) {
+    // :where 里另带了别的类（.x:where(.y)）＝要有 y 才生效，不算类自带
+    if (where.some((w) => w.trim() !== `.${inRest[1]}`)) return null;
+    return { name: inRest[1], except };
+  }
+  // 整个选择器包在 :where(…) 里
+  const inner = rest === '' && where.length === 1 ? single(where[0]) : null;
+  return inner ? { name: inner[1], except } : null;
 }
 
 function walkFiles(dir, exts, out = []) {
@@ -190,15 +290,20 @@ const PALETTE = 'inherit|current|transparent|black|white|slate|gray|zinc|neutral
 const NAMED_COLOR_RE = new RegExp(`^(?:${PALETTE})(?:-\\d{2,3})?$`);
 const NUMERIC_RE = /^-?(?:\d|\.)|^-?(?:calc|clamp|min|max)\(/;
 const isNamedColor = (name, themeColors) => NAMED_COLOR_RE.test(name) || themeColors.has(name);
-const stripOpacity = (v) => v.replace(/\/\d{1,3}$/, '');
+// 不透明度修饰：/50、/[2.5%]
+const OPACITY_RE = "\\/(?:\\d{1,3}|\\[[^\\]]*\\])$";
+const stripOpacity = (v) => v.replace(new RegExp(OPACITY_RE), '');
+// 任意值：[…]，后面可以跟不透明度
+const ARBITRARY_RE = /^\[([\s\S]*)\](?:\/(?:\d{1,3}|\[[^\]]*\]))?$/;
 
 // 这个工具类改的是不是「文字颜色」；是就返回属性名，不是返回 null
 function textColorProp(core, themeColors) {
   if (!core.startsWith('text-')) return null;
   const v = core.slice(5);
   if (v.startsWith('[')) {
-    if (!v.endsWith(']')) return null;
-    let inner = stripOpacity(v.slice(1, -1)).trim();
+    const m = ARBITRARY_RE.exec(v);
+    if (!m) return null;
+    const inner = m[1].trim();
     if (/^(length|size)\s*:/i.test(inner)) return null;
     if (/^color\s*:/i.test(inner)) return 'color';
     // Tailwind v4：写的是变量、推断不出类型时按颜色处理（要当字号得写 length: 提示）
@@ -214,8 +319,9 @@ function bgColorProp(core, themeColors) {
   if (!core.startsWith('bg-')) return null;
   const v = core.slice(3);
   if (v.startsWith('[')) {
-    if (!v.endsWith(']')) return null;
-    const inner = stripOpacity(v.slice(1, -1)).trim();
+    const m = ARBITRARY_RE.exec(v);
+    if (!m) return null;
+    const inner = m[1].trim();
     if (/^(url|image|length|size|position|repeat|origin|clip|attachment)\s*:/i.test(inner)) return null;
     if (/^(url|image|image-set|cross-fade|element|(?:repeating-)?(?:linear|radial|conic)-gradient)\(/i.test(inner)) return null;
     // 数值、位置关键字是铺放位置，不是颜色
@@ -269,7 +375,9 @@ function findInClassString(cls, css) {
     if (!prop) continue;
     for (const hand of hands) {
       const own = css.base.get(hand);
-      const declares = prop === 'color' ? own.has('color') : own.has('background') || own.has('background-color');
+      // :not(…) 里列的类正好也在场：这条规则不生效，不算它自带
+      if ([...own.except].some((e) => toks.includes(e))) continue;
+      const declares = prop === 'color' ? own.props.has('color') : own.props.has('background') || own.props.has('background-color');
       if (!declares) continue;
       const key = `${hand}|${u}|${prop}`;
       if (seen.has(key)) continue;
@@ -409,9 +517,19 @@ function scanSourceFile(ts, file, css) {
   const lineOf = (node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
   const attrs = [];
   const free = [];
+  // 类名属性：class / className（名字像类名、其实不是的——classId——不算）
+  const CLASS_ATTR = /^class(?:Name|Names|es|List)?$/;
   (function visit(node) {
-    if (ts.isJsxAttribute(node) && /^class/i.test(node.name.getText(sf))) attrs.push(node);
-    else if (node.kind === ts.SyntaxKind.StringLiteral || node.kind === ts.SyntaxKind.NoSubstitutionTemplateLiteral) free.push(node);
+    if (ts.isJsxAttribute(node)) {
+      if (CLASS_ATTR.test(node.name.getText(sf))) attrs.push(node);
+      else {
+        // 别的属性（title=、data-testid= …）的值是文案或标识，不是类名：里面的字符串都不当成类名
+        (function skip(n) {
+          if (n.kind === ts.SyntaxKind.StringLiteral || n.kind === ts.SyntaxKind.NoSubstitutionTemplateLiteral) reached.add(n);
+          ts.forEachChild(n, skip);
+        })(node);
+      }
+    } else if (node.kind === ts.SyntaxKind.StringLiteral || node.kind === ts.SyntaxKind.NoSubstitutionTemplateLiteral) free.push(node);
     ts.forEachChild(node, visit);
   })(sf);
   for (const attr of attrs) {
@@ -462,21 +580,51 @@ for (const ent of apps) {
 const keyOf = (f) => `${f.file}|${f.hand}|${f.token}`;
 const baseText = fs.existsSync(BASELINE) ? fs.readFileSync(BASELINE, 'utf8') : '';
 const header = baseText.split('\n').filter((l) => l.startsWith('#'));
-const baseKeys = new Set(baseText.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
-const liveKeys = new Set(findings.map(keyOf));
-const fresh = findings.filter((f) => !baseKeys.has(keyOf(f)));
-const stale = [...baseKeys].filter((k) => !liveKeys.has(k)).sort();
+// 基线：一种写法 → 登记了几处（不写次数＝1 处）
+const baseCounts = new Map();
+for (const raw of baseText.split('\n').map((l) => l.trim())) {
+  if (!raw || raw.startsWith('#')) continue;
+  const m = /^(.*?)\s*×(\d+)$/.exec(raw);
+  const key = m ? m[1].trim() : raw;
+  baseCounts.set(key, (baseCounts.get(key) || 0) + (m ? Number(m[2]) : 1));
+}
+// 现存：同一种写法出现在几行
+const liveCounts = new Map();
+for (const f of findings) liveCounts.set(keyOf(f), (liveCounts.get(keyOf(f)) || 0) + 1);
+// 基线只盖住登记的那几处：同一种写法多出来的行算新增（按行号排在后面的那些）
+const baselined = [];
+const fresh = [];
+const left = new Map(baseCounts);
+for (const f of findings) {
+  const k = keyOf(f);
+  if ((left.get(k) || 0) > 0) {
+    left.set(k, left.get(k) - 1);
+    baselined.push(f);
+  } else fresh.push(f);
+}
+const stale = [...baseCounts.keys()].filter((k) => !liveCounts.has(k)).sort();
+const reduced = [...baseCounts.keys()].filter((k) => liveCounts.has(k) && liveCounts.get(k) < baseCounts.get(k)).sort();
+const grew = [...liveCounts.keys()].filter((k) => liveCounts.get(k) > (baseCounts.get(k) || 0));
+const entry = (k, n) => (n > 1 ? `${k} ×${n}` : k);
 
 if (WRITE_BASELINE || PRUNE_BASELINE) {
-  // --write-baseline 用当前全部条目重建；--prune-baseline 只删掉已经不在的，不往里加
-  const kept = WRITE_BASELINE ? [...liveKeys].sort() : [...baseKeys].filter((k) => liveKeys.has(k)).sort();
+  // --write-baseline 用当前全部条目重建；--prune-baseline 只删掉已经不在的、调低次数，不往里加
+  if (WRITE_BASELINE && !FORCE && baseCounts.size && grew.length) {
+    console.error(`基线只减不增：现在有 ${grew.length} 种写法不在基线里、或比基线登记的处数多，--write-baseline 会把它们一并登记进去。`);
+    console.error('存量确需登记：逐条看过后在命令里加 --force；平时修掉存量用 --prune-baseline。');
+    process.exit(1);
+  }
+  const kept = WRITE_BASELINE
+    ? [...liveCounts.keys()].sort().map((k) => entry(k, liveCounts.get(k)))
+    : [...baseCounts.keys()].filter((k) => liveCounts.has(k)).sort().map((k) => entry(k, Math.min(baseCounts.get(k), liveCounts.get(k))));
   fs.writeFileSync(BASELINE, [...header, ...kept, ''].join('\n'));
-  console.log(`基线已更新：${BASELINE}${PRUNE_BASELINE ? `（删掉 ${stale.length} 条已修的）` : ''}，现有 ${kept.length} 条`);
+  const done = PRUNE_BASELINE ? `（删掉 ${stale.length} 种已修的${reduced.length ? `、调低 ${reduced.length} 种的次数` : ''}）` : '';
+  console.log(`基线已更新：${BASELINE}${done}，现有 ${kept.length} 种`);
   process.exit(0);
 }
 
 if (JSON_OUT) {
-  console.log(JSON.stringify({ root: ROOT, findings, baselined: findings.filter((f) => baseKeys.has(keyOf(f))), new: fresh, stale }));
+  console.log(JSON.stringify({ root: ROOT, findings, baselined, new: fresh, stale, reduced }));
 } else if (fresh.length) {
   console.log(`手写类上的颜色工具类（不生效）：新增 ${fresh.length} 处`);
   for (const f of fresh) {
@@ -484,8 +632,8 @@ if (JSON_OUT) {
   }
   console.log('改法：颜色走变体类（is-danger / is-info / is-success / is-warning），或在工具类前加 !（!text-[…] / !bg-[…]）。');
   console.log(`确属误报：在那一行或上一行写 // ${ALLOW_MARK}理由`);
-  console.log(`基线内存量 ${findings.length - fresh.length} 处（只减不增）；修掉存量后跑 node scripts/check-hand-class-color.mjs --prune-baseline`);
+  console.log(`基线内存量 ${baselined.length} 处（只减不增）；修掉存量后跑 node scripts/check-hand-class-color.mjs --prune-baseline`);
 } else {
-  console.log(`手写类上的颜色工具类：没有新增（基线内存量 ${findings.length} 处）`);
+  console.log(`手写类上的颜色工具类：没有新增（基线内存量 ${baselined.length} 处）`);
 }
 process.exit(fresh.length ? 1 : 0);

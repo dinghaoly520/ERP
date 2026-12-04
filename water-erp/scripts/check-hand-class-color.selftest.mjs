@@ -41,6 +41,19 @@ a.lnk2 { color: var(--danger); }
   --color-brand: oklch(0.5 0.16 258);
   --font-sans: sans-serif;
 }
+.outer { .nested { color: red; } }
+.outer2 { color: var(--accent); .nested2 { color: red; } }
+.style-at { @media (hover: hover) { color: red; } }
+.style-nest-media { @media print { .snm { color: red; } } }
+.applied { @apply text-white bg-black; display: block; }
+.applied-size { @apply text-sm; color: var(--accent); }
+.applied-only-size { @apply text-sm; display: block; }
+:where(.wa) { color: red; }
+.wb:where(.extra) { color: red; }
+.nc:not(.flat) { color: red; }
+:not(.flat).nd { color: red; }
+.ne:not([data-x]) { color: red; }
+.na:not(.flat, .fold) { color: red; }
 `;
 const PAGE_CSS = `.pg { color: var(--danger); }\n`;
 
@@ -95,6 +108,30 @@ const CASES = [
   { name: '后代选择器里声明', jsx: `<span className="kid ${ACC}">a</span>`, expect: [] },
   { name: '样式表里没有的类名', jsx: `<button className="unknown-btn ${ACC}">a</button>`, expect: [] },
   { name: '字符串里的分号不当成声明', jsx: `<span className="content-demo ${ACC}">a</span>`, expect: [] },
+  // ── 2026-12-04 评审补：原生嵌套、@apply、:where()/:not()、任意值带不透明度 ──
+  { name: '任意值后面带不透明度', jsx: '<span className="btn text-[var(--x)]/50">a</span>', expect: [['btn', 'text-[var(--x)]/50', 'color']] },
+  { name: '任意值带 color 提示、后面带不透明度', jsx: '<span className="btn text-[color:var(--x)]/50">a</span>', expect: [['btn', 'text-[color:var(--x)]/50', 'color']] },
+  { name: '背景任意值后面带不透明度', jsx: '<div className="card bg-[var(--x)]/50">a</div>', expect: [['card', 'bg-[var(--x)]/50', 'background-color']] },
+  { name: '调色板带任意不透明度', jsx: '<span className="btn text-red-500/[2.5%]">a</span>', expect: [['btn', 'text-red-500/[2.5%]', 'color']] },
+  { name: '@apply 进来的文字颜色工具类也算类自带', jsx: '<span className="applied text-black">a</span>', expect: [['applied', 'text-black', 'color']] },
+  { name: '@apply 进来的背景工具类也算类自带', jsx: '<div className="applied bg-[var(--x)]">a</div>', expect: [['applied', 'bg-[var(--x)]', 'background-color']] },
+  { name: '@apply 的不是颜色、但自己声明了文字颜色', jsx: `<span className="applied-size ${ACC}">a</span>`, expect: [['applied-size', ACC, 'color']] },
+  { name: ':where() 包着的单个类', jsx: '<span className="wa text-white">a</span>', expect: [['wa', 'text-white', 'color']] },
+  { name: ':not() 里的类不在场时就是类自带', jsx: '<span className="nc text-white">a</span>', expect: [['nc', 'text-white', 'color']] },
+  { name: ':not() 写在前面', jsx: '<span className="nd text-white">a</span>', expect: [['nd', 'text-white', 'color']] },
+  { name: ':not() 里列了两个类', jsx: '<span className="na text-white">a</span>', expect: [['na', 'text-white', 'color']] },
+  { name: '外层规则里、嵌套规则之前写的声明仍算', jsx: '<span className="outer2 text-white">a</span>', expect: [['outer2', 'text-white', 'color']] },
+  { name: '原生嵌套里的类不算类自带', jsx: '<span className="nested text-white">a</span>', expect: [] },
+  { name: '外层自己声明过、嵌套里的那个类仍不算', jsx: '<span className="nested2 text-white">a</span>', expect: [] },
+  { name: '嵌套在条件里的类不算类自带', jsx: '<span className="snm text-white">a</span>', expect: [] },
+  { name: '类里面再套条件查询才声明的颜色不算', jsx: '<span className="style-at text-white">a</span>', expect: [] },
+  { name: ':where() 里另带了别的类（两个都在场才生效）', jsx: '<span className="wb text-white">a</span>', expect: [] },
+  { name: ':not() 里的类正好在场', jsx: '<span className="nc flat text-white">a</span>', expect: [] },
+  { name: ':not() 里列的两个类有一个在场', jsx: '<span className="na fold text-white">a</span>', expect: [] },
+  { name: ':not() 里是属性选择器（看不出来在不在场）不算类自带', jsx: '<span className="ne text-white">a</span>', expect: [] },
+  { name: '@apply 的只是字号（没声明颜色）', jsx: `<span className="applied-only-size ${ACC}">a</span>`, expect: [] },
+  { name: '不是类名属性的字符串不当成类名', jsx: '<Widget label="btn text-white" />', expect: [] },
+  { name: '名字以 class 开头、但不是类名的属性', jsx: '<Widget classId="btn text-white" />', expect: [] },
 ];
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hand-class-color-selftest-'));
@@ -164,31 +201,69 @@ try {
   check('输出里写了豁免写法（hand-color-allow）', /hand-color-allow/.test(r2.stdout));
   check('输出里点名了位置（文件:行号）', /apps\/demo\/src\/demo\.tsx:\d+/.test(r2.stdout));
 
-  // ── 3. 基线：基线内的不算新增 ──
+  // ── 3. 基线：只盖住登记的那几处，只减不增 ──
   console.log(C('\n[3] 基线'));
   const base = path.join(root, 'base.txt');
-  const first = CASES[0];
-  const inBase = `# 注释行不算条目\n${demoRel}|btn|${ACC}\n`;
-  fs.writeFileSync(base, inBase);
-  const r3 = spawnSync(process.execPath, [SCRIPT, '--root', root, '--baseline', base, '--json'], { encoding: 'utf8' });
-  const d3 = JSON.parse(r3.stdout);
-  const baseKey = (f) => `${f.file}|${f.hand}|${f.token}`;
-  check('基线内的不算新增', d3.new.length > 0 && d3.new.every((f) => baseKey(f) !== `${demoRel}|btn|${ACC}`));
-  check('基线内的仍列在 findings 里', d3.findings.some((f) => baseKey(f) === `${demoRel}|btn|${ACC}`));
+  const keyOf3 = (f) => `${f.file}|${f.hand}|${f.token}`;
+  const TARGET = `${demoRel}|btn|${ACC}`; // 这一种写法在样例里出现在好几行
+  const CONST_KEY = 'apps/demo/src/const.ts|btn|text-[var(--accent)]'; // 现存 1 处
+  const ABSENT_KEY = 'apps/demo/src/other/page.tsx|pg|text-[var(--accent)]'; // 现存 1 处
+  const runBase = (...args) => {
+    const r = spawnSync(process.execPath, [SCRIPT, '--root', root, '--baseline', base, ...args], { encoding: 'utf8' });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  const withKey = (list, key) => list.filter((f) => keyOf3(f) === key);
+  const occurrences = withKey(r1.data.findings, TARGET);
+  const notes = (o) => `      退出码 ${o.code}\n${(o.out + o.err).slice(0, 500).trim()}`;
+
+  fs.writeFileSync(base, `# 注释行不算条目\n${TARGET}\n`); // 不写次数＝1 处
+  const r3 = runBase('--json');
+  const d3 = JSON.parse(r3.out);
+  const kept3 = withKey(d3.baselined, TARGET);
+  const extra3 = withKey(d3.new, TARGET);
+  check('基线只盖住登记的那一处（同一种写法在别的行再写算新增）', occurrences.length >= 3 && kept3.length === 1 && extra3.length === occurrences.length - 1
+    && kept3[0].line === Math.min(...occurrences.map((f) => f.line)), `      这一写法现存 ${occurrences.length} 处，盖住 ${kept3.length} 处、算新增 ${extra3.length} 处`);
+  check('别的写法照常算新增', d3.new.some((f) => keyOf3(f) !== TARGET));
   check('基线文件里的注释行不当成条目', !d3.stale.includes('# 注释行不算条目'));
-  void first;
 
-  const r4 = spawnSync(process.execPath, [SCRIPT, '--root', root, '--baseline', base, '--write-baseline'], { encoding: 'utf8' });
+  fs.writeFileSync(base, `# 注释行不算条目\n${TARGET} ×2\n`); // 写了次数＝盖住这么多处
+  const d3b = JSON.parse(runBase('--json').out);
+  check('基线里写了次数就盖住那么多处', withKey(d3b.baselined, TARGET).length === 2 && withKey(d3b.new, TARGET).length === occurrences.length - 2);
+
+  const before = fs.readFileSync(base, 'utf8');
+  const rc = runBase('--ci', '--write-baseline');
+  check('--ci 不改基线（退出码 2、文件没动）', rc.code === 2 && fs.readFileSync(base, 'utf8') === before, notes(rc));
+  const ru = spawnSync(process.execPath, [SCRIPT, '--root', root, '--no-such-flag'], { encoding: 'utf8' });
+  check('不认识的参数：退出码 2', ru.status === 2 && !ru.stdout.trim(), `      退出码 ${ru.status}\n${ru.stdout.slice(0, 300)}`);
+
+  const rw = runBase('--write-baseline');
+  check('--write-baseline 不把基线写大（存量要登记得加 --force）', rw.code === 1 && fs.readFileSync(base, 'utf8') === before, notes(rw));
+  const rf = runBase('--write-baseline', '--force');
   const written = fs.readFileSync(base, 'utf8').split('\n').filter((l) => l && !l.startsWith('#'));
-  const allKeys = [...new Set(r1.data.findings.map(baseKey))].sort();
-  check('--write-baseline 写出全部（去重、排序）', r4.status === 0 && written.join('\n') === allKeys.join('\n'), `      写出 ${written.length} 行，应为 ${allKeys.length} 行`);
-  const r5 = spawnSync(process.execPath, [SCRIPT, '--root', root, '--baseline', base, '--ci'], { encoding: 'utf8' });
-  check('全部在基线内时退出码为 0', r5.status === 0, `      实际退出码 ${r5.status}\n${(r5.stdout + r5.stderr).slice(0, 400)}`);
+  const counts = new Map();
+  for (const f of r1.data.findings) counts.set(keyOf3(f), (counts.get(keyOf3(f)) || 0) + 1);
+  const expectedLines = [...counts.keys()].sort().map((k) => (counts.get(k) > 1 ? `${k} ×${counts.get(k)}` : k));
+  check('--write-baseline --force 按当前全部条目重建（去重、排序、多处带次数）', rf.code === 0 && written.join('\n') === expectedLines.join('\n'),
+    `      写出 ${written.length} 行，应为 ${expectedLines.length} 行`);
+  const r5 = runBase('--ci');
+  check('全部在基线内时退出码为 0', r5.code === 0, notes(r5));
 
-  fs.writeFileSync(base, `# 注释行不算条目\n${demoRel}|btn|${ACC}\napps/demo/src/gone.tsx|btn|text-[var(--danger)]\n`);
-  const r6 = spawnSync(process.execPath, [SCRIPT, '--root', root, '--baseline', base, '--prune-baseline'], { encoding: 'utf8' });
+  // 基线比现存多、有已修的、有没登记的：只删、只降，不升、不加
+  fs.writeFileSync(base, `# 注释行不算条目\n${TARGET} ×2\napps/demo/src/gone.tsx|btn|text-[var(--danger)]\n${CONST_KEY} ×5\n`);
+  const r6 = runBase('--prune-baseline');
   const pruned = fs.readFileSync(base, 'utf8');
-  check('--prune-baseline 删掉已修的、保留还在的', r6.status === 0 && pruned.includes(`${demoRel}|btn|${ACC}`) && !pruned.includes('gone.tsx') && pruned.includes('# 注释行不算条目'), `      基线现在：${JSON.stringify(pruned)}`);
+  check('--prune-baseline 删掉已修的、次数只降不升、不往里加', r6.code === 0
+    && pruned.includes(`\n${TARGET} ×2\n`) // 现存比 2 多：仍是 2，不升
+    && !pruned.includes('gone.tsx')
+    && pruned.includes(`\n${CONST_KEY}\n`) && !pruned.includes(`${CONST_KEY} ×`) // 现存 1 处：从 5 降到 1
+    && !pruned.includes(ABSENT_KEY) // 现存但没登记：不加进去
+    && pruned.includes('# 注释行不算条目'), `      基线现在：${JSON.stringify(pruned)}`);
+  const r7 = runBase('--prune-baseline'); // 再跑一次：没有可删可降的，文件不动
+  const after = JSON.parse(runBase('--json').out);
+  check('之后再跑 --prune-baseline 不动文件；盖住的正好是登记的处数', r7.code === 0 && fs.readFileSync(base, 'utf8') === pruned
+    && withKey(after.baselined, TARGET).length === 2 && withKey(after.baselined, CONST_KEY).length === 1
+    && after.baselined.length === 3 && after.new.length === r1.data.findings.length - 3 && after.stale.length === 0,
+    `      盖住 ${after.baselined.length} 处、新增 ${after.new.length} 处、已修 ${after.stale.length} 种（现存共 ${r1.data.findings.length} 处）`);
 } catch (e) {
   failed += 1;
   console.log(R(`\n自测自己出错：${e && e.stack ? e.stack : e}`));
