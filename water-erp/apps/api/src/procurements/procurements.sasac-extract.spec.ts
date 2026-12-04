@@ -93,3 +93,78 @@ describe('ProcurementsService.sasacExtract — 台账轮次行补齐（2026-12-0
     expect(res.projects.find((p: { id: string }) => p.id === 'r1')?.wonSupplierCode ?? '').toBe('');
   });
 });
+
+describe('ProcurementsService.sasacExtract — 合规检查四项自动推算（2026-12-04）', () => {
+  const DAY = 24 * 3600_000;
+  const ROUND_PMI = { id: 'pmi-1', projectCode: 'SWHI-2026-001', archivedProcurementRoundId: 'r1', requesterName: '王需求', stages: [], status: 'ARCHIVED' };
+  const roundRow = () => ({
+    id: 'r1',
+    project: { name: '某泵站改造项目', businessCategory: '工程' },
+    createdBy: null, companyName: '四川水发建设有限公司', procurementMethod: '公开招标',
+    budgetAmount: 100, awardAmount: 90,
+    procurementDate: new Date('2026-06-01T00:00:00.000Z'),
+    resultStatus: 'AWARDED', updatedAt: new Date('2026-07-01T00:00:00.000Z'),
+    awardedSupplierName: '', awardedSupplier: null,
+  });
+  const mkCompliance = (anns: unknown[]) => {
+    const prisma: any = {
+      procurementRound: { findMany: jest.fn().mockResolvedValue([roundRow()]) },
+      projectManagementItem: { findMany: jest.fn().mockResolvedValue([ROUND_PMI]) },
+      sasacRowOverride: { findMany: jest.fn().mockResolvedValue([]) },
+      supplier: { findMany: jest.fn().mockResolvedValue([]) },
+      announcement: { findMany: jest.fn().mockResolvedValue(anns) },
+      bidProject: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    return new ProcurementsService(prisma as any);
+  };
+  // 发售截止走发布闸同链的 metadata 口径（BidProject 列 → metadata → deadline；此处用 metadata 桩）
+  const bidNotice = (publishDate: Date, deadline: Date | null) => ({
+    relatedProjectCode: 'SWHI-2026-001', type: 'BID_NOTICE', status: 'PUBLISHED',
+    publishDate, publicityEnd: null,
+    metadata: deadline ? { downloadDeadline: deadline.toISOString() } : {},
+  });
+  const winNotice = (startIso: string, publicityEnd: Date) => ({
+    relatedProjectCode: 'SWHI-2026-001', type: 'WIN_NOTICE', status: 'PUBLISHED',
+    publishDate: new Date(startIso), publicityEnd, metadata: { announcementStart: startIso },
+    bidDocument: null,
+  });
+  const row0 = (res: any) => res.projects.find((p: { id: string }) => p.id === 'r1');
+
+  it('发售期 5 日整（满足 B-009）→ 是；公示期 3 日整 → 是；详情列留空', async () => {
+    const res = await mkCompliance([
+      bidNotice(new Date('2026-06-01T00:00:00Z'), new Date('2026-06-06T00:00:00Z')),
+      winNotice('2026-07-01T00:00:00Z', new Date('2026-07-04T00:00:00Z')),
+    ]).sasacExtract();
+    expect(row0(res)).toMatchObject({ salePeriodOk: '是', salePeriodNote: '', publicityPeriodOk: '是', publicityPeriodNote: '' });
+  });
+
+  it('发售期 3 日（<5 日）→ 否 + 详情注明天数与起止；公示期 1 日 → 否 + 详情', async () => {
+    const res = await mkCompliance([
+      bidNotice(new Date('2026-06-01T00:00:00Z'), new Date('2026-06-04T00:00:00Z')),
+      winNotice('2026-07-01T00:00:00Z', new Date('2026-07-02T00:00:00Z')),
+    ]).sasacExtract();
+    expect(row0(res).salePeriodOk).toBe('否');
+    expect(row0(res).salePeriodNote).toContain('少于 5 日');
+    expect(row0(res).salePeriodNote).toContain('2026-06-01');
+    expect(row0(res).publicityPeriodOk).toBe('否');
+    expect(row0(res).publicityPeriodNote).toContain('少于 3 日');
+  });
+
+  it('无公告/无截止（谈判·直接采购等无发售事实）→ 留空待补录，不推定达标', async () => {
+    const res = await mkCompliance([bidNotice(new Date('2026-06-01T00:00:00Z'), null)]).sasacExtract();
+    expect(row0(res)).toMatchObject({ salePeriodOk: '', salePeriodNote: '', publicityPeriodOk: '', publicityPeriodNote: '' });
+  });
+
+  it('弹窗手改过的合规格仍覆盖推算值（改写的值必须保存）', async () => {
+    const prisma: any = {
+      procurementRound: { findMany: jest.fn().mockResolvedValue([roundRow()]) },
+      projectManagementItem: { findMany: jest.fn().mockResolvedValue([ROUND_PMI]) },
+      sasacRowOverride: { findMany: jest.fn().mockResolvedValue([{ table: 'projects', rowKey: 'r1', values: { salePeriodOk: '是' } }]) },
+      supplier: { findMany: jest.fn().mockResolvedValue([]) },
+      announcement: { findMany: jest.fn().mockResolvedValue([bidNotice(new Date('2026-06-01T00:00:00Z'), new Date('2026-06-04T00:00:00Z'))]) },
+      bidProject: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const res = await new ProcurementsService(prisma).sasacExtract();
+    expect(row0(res).salePeriodOk).toBe('是'); // 推算为「否」，补录覆盖为「是」
+  });
+});

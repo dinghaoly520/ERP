@@ -8,6 +8,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { TimelineService, type TimelineNode } from '../project-management/timeline.service';
 import { ResultStatus, SourceType } from '@prisma/client';
+import { DOC_SALE_MIN_DAYS } from '@water-erp/shared';
+import { assertBidNoticeTiming } from '../bid/bid-timing-rules';
 import { CreateProcurementRoundDto } from './dto/create-procurement-round.dto';
 import { UpdateProcurementRoundDto } from './dto/update-procurement-round.dto';
 import { QueryProcurementsDto } from './dto/query-procurements.dto';
@@ -193,6 +195,40 @@ export class ProcurementsService {
       return hit?.creditCode ?? '';
     };
 
+    const pmiStage: Record<string, string> = {
+      PROCUREMENT_DEMAND: '采购需求',
+      INITIATION: '采购立项',
+      TENDER_DOCUMENT: '采购文件',
+      SUPPLIER_INVITATION: '供应商邀请',
+      PUBLIC_ANNOUNCEMENT: '采购公告公示',
+      EXPERT_SELECTION: '专家抽取',
+      BID_EVALUATION: '开标评标',
+      AWARD_DECISION: '定标',
+      CONTRACT: '合同',
+    };
+    const pmiWhere: Record<string, unknown> = { status: 'ACTIVE', archivedAt: null };
+    if (companyWhere?.companyId !== undefined) pmiWhere.companyId = companyWhere.companyId;
+    const pmiItems = await this.prisma.projectManagementItem.findMany({
+      where: pmiWhere,
+      include: {
+        createdBy: { select: { username: true, displayName: true, company: true } },
+        stages: { orderBy: { stageOrder: 'asc' }, select: stageSel },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    // 合规检查四项自动推算（2026-12-04）：发售期/公示期按系统公告事实 + 法定时限真算——
+    // 发售期 ≥5 日（招标投标法实施条例第16条，复用公告发布闸同款 B-009 规则引擎）；
+    // 公示期 ≥3 日（实施条例第54条；两段式公示载体=成交公告，2026-11-20 裁定）。
+    // 事实缺失（谈判/直接采购无发售公告、公告无下载截止等）→ 留空待补录，不推定达标（2026-09-28 审计铁律）；
+    // 弹窗手改过的格子仍由 applyRowOverrides 覆盖推算值。
+    const complianceByCode = await this.deriveComplianceChecks(
+      [...pmiByRound.values(), ...pmiItems].map((m) => ({ id: m.id, projectCode: m.projectCode })),
+    );
+    const complianceOfRound = (roundId: string) => {
+      const code = pmiByRound.get(roundId)?.projectCode;
+      return code ? complianceByCode.get(code) : undefined;
+    };
+
     const roundProjects = rounds.map((r) => ({
       id: r.id,
       name: r.project.name, // 采购项目名称
@@ -213,12 +249,9 @@ export class ProcurementsService {
       // 是否集中采购：PMI 组织形式真实推导（与进行中口径一致）；无 PMI 关联=待补录
       centralized: (pmiByRound.get(r.id)?.procurementOrganizationForm ?? '').includes('集中') ? '是'
         : pmiByRound.get(r.id) ? '否' : '',
-      // 合规检查四项无数据来源——留空由前端"待补录"（红底）人工补录后再导出
-      // （2026-09-28 审计 P1：此前硬编码"是/无"，导出即上报虚假达标值）
-      salePeriodOk: '', // 文件发售期是否满足要求
-      salePeriodNote: '', // 发售期不满足要求详情
-      publicityPeriodOk: '', // 候选人公示期是否满足要求
-      publicityPeriodNote: '', // 公示期不满足要求详情
+      // 合规检查四项（2026-12-04 起发售期/公示期自动推算，见 deriveComplianceChecks；此前留空待补录——
+      // 2026-09-28 审计 P1 曾硬编码"是/无"上报虚假达标值，禁止回到硬编码）
+      ...(complianceOfRound(r.id) ?? { salePeriodOk: '', salePeriodNote: '', publicityPeriodOk: '', publicityPeriodNote: '' }),
       wonSupplierName: r.awardedSupplierName ?? r.awardedSupplier?.name ?? '', // 中标供应商名称
       // 中标供应商代码：ID 关联优先，名称回查供应商库——历史数据关联行信用代码可为空串，
       // `??` 会被空串短路不再回查（2026-12-04 核查修复：空串视为无值继续按名称找）
@@ -229,27 +262,6 @@ export class ProcurementsService {
     }));
 
     // 进行中项目：项目管理（PMI）未归档项——台账只落已完成轮次，进行中的在 PMI
-    const pmiWhere: Record<string, unknown> = { status: 'ACTIVE', archivedAt: null };
-    if (companyWhere?.companyId !== undefined) pmiWhere.companyId = companyWhere.companyId;
-    const pmiStage: Record<string, string> = {
-      PROCUREMENT_DEMAND: '采购需求',
-      INITIATION: '采购立项',
-      TENDER_DOCUMENT: '采购文件',
-      SUPPLIER_INVITATION: '供应商邀请',
-      PUBLIC_ANNOUNCEMENT: '采购公告公示',
-      EXPERT_SELECTION: '专家抽取',
-      BID_EVALUATION: '开标评标',
-      AWARD_DECISION: '定标',
-      CONTRACT: '合同',
-    };
-    const pmiItems = await this.prisma.projectManagementItem.findMany({
-      where: pmiWhere,
-      include: {
-        createdBy: { select: { username: true, displayName: true, company: true } },
-        stages: { orderBy: { stageOrder: 'asc' }, select: stageSel },
-      },
-      orderBy: { createdAt: 'asc' },
-    });
     const ongoingProjects = await Promise.all(pmiItems.map(async (m) => ({
       id: `pmi-${m.id}`,
       name: m.title, // 采购项目名称
@@ -265,11 +277,9 @@ export class ProcurementsService {
       procurementDate: (await this.procurementDateOfPmi(m.id)) ?? d(m.initiationDate),
       awardDate: '', // 进行中：无中标日期
       centralized: (m.procurementOrganizationForm ?? '').includes('集中') ? '是' : '否', // 组织形式→是否集中采购
-      // 合规检查四项无数据来源——留空由前端"待补录"人工补录（同已归档口径，2026-09-28 审计）
-      salePeriodOk: '',
-      salePeriodNote: '',
-      publicityPeriodOk: '',
-      publicityPeriodNote: '',
+      ...(m.projectCode && complianceByCode.get(m.projectCode)
+        ? complianceByCode.get(m.projectCode)!
+        : { salePeriodOk: '', salePeriodNote: '', publicityPeriodOk: '', publicityPeriodNote: '' }),
       wonSupplierName: m.awardedSupplier ?? '',
       wonSupplierCode: codeByName(m.awardedSupplier), // 中标供应商代码：名称回查供应商库
       archived: false,
@@ -321,6 +331,87 @@ export class ProcurementsService {
         items: [],
       },
     };
+  }
+
+  /** 合规检查四项推算（2026-12-04）：按 PMI 项目编号取已发布公告与投标项目事实，发售期/公示期对照法定时限判定。
+   *  - 发售期：招标公告发布（售标开始）→ 发售截止 ≥5 日（招标投标法实施条例第16条）。截止取值与公告
+   *    发布闸 assertBidNoticeTimingGuard 同链：BidProject.downloadDeadline → 公告 metadata.downloadDeadline
+   *    → BidProject.deadline → metadata.deadline；多标段取最短档（任一标段不足即判「否」，不取最长粉饰）。
+   *  - 公示期：成交公告公示起（metadata.announcementStart，缺省发布时间）→ publicityEnd ≥3 日
+   *    （实施条例第54条；两段式公示载体=成交公告，2026-11-20 裁定）。
+   *  事实不全 → 对应格留空（待补录）；判「否」的详情注明天数与起止日期。 */
+  private async deriveComplianceChecks(pmis: Array<{ id: string; projectCode: string | null }>): Promise<Map<string, {
+    salePeriodOk: string; salePeriodNote: string; publicityPeriodOk: string; publicityPeriodNote: string;
+  }>> {
+    const blank = { salePeriodOk: '', salePeriodNote: '', publicityPeriodOk: '', publicityPeriodNote: '' };
+    const out = new Map<string, typeof blank>();
+    const withCode = pmis.filter((m): m is { id: string; projectCode: string } => !!m.projectCode);
+    if (withCode.length === 0) return out;
+    const codes = [...new Set(withCode.map((m) => m.projectCode))];
+
+    const anns = await this.prisma.announcement.findMany({
+      where: { relatedProjectCode: { in: codes }, status: 'PUBLISHED', type: { in: ['BID_NOTICE', 'WIN_NOTICE'] } },
+      select: { relatedProjectCode: true, type: true, publishDate: true, publicityEnd: true, metadata: true },
+    });
+    const bidProjects = await this.prisma.bidProject.findMany({
+      where: { projectManagementItemId: { in: withCode.map((m) => m.id) } },
+      select: { projectManagementItemId: true, downloadDeadline: true, deadline: true },
+    });
+    const bpByPmi = new Map<string, typeof bidProjects>();
+    for (const bp of bidProjects) {
+      const k = bp.projectManagementItemId ?? '';
+      if (k) bpByPmi.set(k, [...(bpByPmi.get(k) ?? []), bp]);
+    }
+
+    const DAY_MS = 24 * 3_600_000;
+    const daysBetween = (a: Date, b: Date) => Math.floor((b.getTime() - a.getTime()) / DAY_MS);
+    const iso = (x: Date) => x.toISOString().slice(0, 10);
+    const parseDay = (v: unknown): Date | null => {
+      if (!v) return null;
+      const m = String(v).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!m) return null;
+      const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+      return Number.isNaN(d.getTime()) ? null : d;
+    };
+
+    for (const { id: pmiId, projectCode: code } of withCode) {
+      const list = anns.filter((a) => a.relatedProjectCode === code);
+      // 发售期：售标开始取最早发布的招标公告；截止按发布闸同链取值，多标段取最短档
+      const notices = list.filter((a) => a.type === 'BID_NOTICE' && a.publishDate).sort((x, y) => x.publishDate!.getTime() - y.publishDate!.getTime());
+      const saleStart = notices[0]?.publishDate ?? null;
+      const metaOf = (k: string) => notices.flatMap((n) => {
+        const meta = n.metadata as Record<string, unknown> | null;
+        return meta?.[k] != null ? [String(meta[k])] : [];
+      });
+      const saleEndCandidates = [
+        ...(bpByPmi.get(pmiId) ?? []).map((bp) => bp.downloadDeadline ?? bp.deadline),
+        ...metaOf('downloadDeadline').map(parseDay),
+        ...metaOf('deadline').map(parseDay),
+      ].filter((d): d is Date => !!d);
+      let salePeriodOk = '', salePeriodNote = '';
+      if (saleStart && saleEndCandidates.length > 0) {
+        // 最短档：任一标段/任一截止口径不足即「否」
+        const worst = saleEndCandidates.reduce((a, b) => (b.getTime() < a.getTime() ? b : a));
+        const r = assertBidNoticeTiming({ saleStart, saleEnd: worst, openTime: undefined, legalMandatory: false });
+        const violated = r.rule === 'B-009' && (r.violated || r.deviated);
+        salePeriodOk = violated ? '否' : '是';
+        salePeriodNote = violated
+          ? `发售期 ${daysBetween(saleStart, worst)} 日（自 ${iso(saleStart)} 至 ${iso(worst)}），少于 ${DOC_SALE_MIN_DAYS} 日` : '';
+      }
+
+      // 公示期：取最新发布的成交公告；起 = metadata.announcementStart（缺省发布时间），止 = publicityEnd
+      const wins = list.filter((a) => a.type === 'WIN_NOTICE' && a.publishDate).sort((x, y) => y.publishDate!.getTime() - x.publishDate!.getTime());
+      const win = wins[0];
+      let publicityPeriodOk = '', publicityPeriodNote = '';
+      if (win?.publicityEnd) {
+        const start = parseDay((win.metadata as Record<string, unknown> | null)?.announcementStart) ?? win.publishDate!;
+        const days = daysBetween(start, win.publicityEnd);
+        publicityPeriodOk = days >= 3 ? '是' : '否';
+        publicityPeriodNote = days >= 3 ? '' : `公示期 ${days} 日（自 ${iso(start)} 至 ${iso(win.publicityEnd)}），少于 3 日`;
+      }
+      if (!out.has(code)) out.set(code, { salePeriodOk, salePeriodNote, publicityPeriodOk, publicityPeriodNote });
+    }
+    return out;
   }
 
   /** 按公司名查找供应商，不存在则创建（normalizedName 已非唯一，不能用 upsert where normalizedName） */
