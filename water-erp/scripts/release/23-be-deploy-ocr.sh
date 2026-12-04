@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# 后端机（10.60.14.14）· 第 C 步：换识别镜像（在线开关先关着）
+#
+# 做什么：
+#   导入新镜像，核对其中的来源标签是不是打包提交；
+#   备份编排文件，只改识别服务那一块：image 的标签换成新的，没有 env_file 就挂上 .env.ocr；
+#   .env.ocr 不存在就新建一份（开关 0、密钥留空、权限 600）——已存在的不动；
+#   在原目录、用原文件名 up（只重建识别这一个服务）→ 等健康；
+#   核对镜像、/health 的 online 段、容器里的变量名；探一次容器到在线识别端点的出网（给第 D 步铺路）。
+# 旧的识别镜像不删，留着回退。
+#
+# 用法：bash 23-be-deploy-ocr.sh [--staging 目录] [--ocr-dir /root/ocr] [--compose 文件] [--tag 标签]
+#            [--dry-run] [--drill] [--yes]
+#   --dry-run  只导出编排文件会怎么改（导入了镜像、核对了来源标签，然后停），不改文件、不动容器
+#   --drill    演练：拿本机已有的旧镜像把流程走一遍（没有包也行；不核对来源标签，/health 没有 online 段也算过）
+#              ——上线前想先走一遍流程，就用它，例如 --drill --tag 1.3.0 --dry-run
+# 环境变量：OCR_DIR（默认 /root/ocr）
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/_lib.sh"
+trap_onerr
+
+OCR_DIR="${OCR_DIR:-/root/ocr}"
+COMPOSE="docker-compose.ocr-bundled.yml"; TAG=""
+STAGING="$HERE"; ASSUME_YES=0; DRY=0; DRILL=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --staging) STAGING="${2:?--staging 后面要带目录}"; shift ;;
+        --ocr-dir) OCR_DIR="${2:?--ocr-dir 后面要带目录}"; shift ;;
+        --compose) COMPOSE="${2:?--compose 后面要带文件}"; shift ;;
+        --tag) TAG="${2:?--tag 后面要带标签}"; shift ;;
+        --dry-run) DRY=1 ;;
+        --drill) DRILL=1 ;;
+        --yes|-y) ASSUME_YES=1 ;;
+        -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "不认识的参数：$1（--help 看用法）" ;;
+    esac
+    shift
+done
+STAGING="$(cd "$STAGING" 2>/dev/null && pwd)" || die "进不了中转目录：$STAGING"
+OCR_DIR="$(cd "$OCR_DIR" 2>/dev/null && pwd)" || die "进不了识别服务的目录：${OCR_DIR}。它在哪，看现有容器：
+  docker inspect -f '{{ index .Config.Labels \"com.docker.compose.project.working_dir\" }}' water-erp-be-ocr"
+need_cmd docker
+detect_compose 2      # 现在的识别容器是 compose 2.24 建的，换它的编排要用 v2
+
+MAN="$STAGING/manifest.txt"
+want="$(mval "$MAN" RELEASE_COMMIT)"; want_full="$(mval "$MAN" RELEASE_COMMIT_FULL)"
+[ -n "$want" ] && [ -n "$want_full" ] || die "中转目录里没有 manifest.txt（或者缺字段）——它是打包机生成的，要和包放在一起"
+[ -n "$TAG" ] || TAG="$(mval "$MAN" OCR_TAG)"
+[ -n "$TAG" ] || die "不知道要换成哪个标签：--tag，或者 manifest.txt 里要有 OCR_TAG"
+IMAGE="water-erp-ocr:${TAG}"
+TAR="$STAGING/water-erp-ocr-${TAG}.tar"
+NAME="water-erp-be-ocr"
+[ "$DRILL" = 1 ] && warn "演练模式：不核对镜像的来源标签，/health 没有 online 段也算过"
+info "要换成的镜像：${IMAGE}（打包提交 ${want}）"
+
+# ── 1 镜像 ───────────────────────────────────────────────────────────────────
+say "1. 导入镜像"
+if [ -f "$TAR" ]; then
+    if [ "$DRY" = 1 ]; then
+        info "［演练］将执行：sha256 核对 + docker load -i ${TAR}"
+    else
+        ( cd "$STAGING" && grep " ${TAR##*/}\$" SHA256SUMS.backend | sha256sum -c - ) || die "识别镜像包不完整或被动过——回打包机重拷（12-pack-ship.sh --only backend）"
+        docker load -i "$TAR"
+    fi
+else
+    [ "$DRILL" = 1 ] || die "中转目录里没有 ${TAR#$STAGING/}"
+    warn "演练：没有镜像包，直接用本机已有的 ${IMAGE}"
+fi
+if [ "$DRILL" = 1 ]; then
+    :                                   # 演练用的是本机现有的旧镜像，不核对来源标签
+elif [ "$DRY" = 1 ]; then
+    info "［演练］真跑时导入之后会核对：本机有 ${IMAGE}，它的来源标签是打包提交 ${want}"
+else
+    docker image inspect "$IMAGE" >/dev/null 2>&1 || die "导入之后本机还是没有 ${IMAGE}——包里的标签不对，或者导入失败了"
+    got="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE")"
+    [ "$got" = "$want_full" ] || die "本机 ${IMAGE} 的来源标签是「${got}」，不是打包提交 ${want}。这个标签名被以前的镜像占着：
+确认没有容器在用它之后 docker rmi ${IMAGE}，再重跑本步（包会重新导入）"
+    ok "镜像 ${IMAGE} 就位，来源 ${want}"
+fi
+
+# ── 2 编排文件与重建 ─────────────────────────────────────────────────────────
+say "2. 编排文件与重建"
+LOG="$STAGING/deploy-ocr-$(date +%Y%m%d-%H%M%S).log"
+ocr_swap_tag "$TAG" "$LOG" "$DRY"
+if [ "$DRY" = 1 ]; then say "去掉 --dry-run 再跑就是真的"; exit 0; fi
+
+# ── 3 核对 ───────────────────────────────────────────────────────────────────
+say "3. 核对"
+health="$(http_via "$NAME" python http://127.0.0.1:8100/health || true)"
+state="$(json_online_enabled "$health")"
+[ -n "$health" ] || die "容器是 healthy，但在这里调 /health 没有应答。手工看一眼：
+  docker exec ${NAME} python -c \"import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8100/health',timeout=5).read().decode())\""
+if [ "$state" = "" ]; then
+    if [ "$DRILL" = 1 ]; then
+        info "演练：这个镜像不带在线识别代码，/health 没有 online 段（符合预期）"
+    else
+        die "容器 healthy，但 /health 里没有 online 段——跑的不是带在线识别代码的新镜像。
+看一眼 docker images water-erp-ocr：标签 ${TAG} 是不是指着以前的镜像。回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_OLD_TAG:-1.3.0}"
+    fi
+else
+    ok "/health 里有 online 段：enabled=${state}（这次换完应该是 false；上线稳定后用第 D 步打开）"
+fi
+# 两个变量各查各的，不看先后——容器里变量的排列顺序每次重建都可能不一样（2026-12-04 仿真里同一条检查时过时不过）
+names="$(container_env_names "$NAME" | tr '\n' ' ')"
+missing=""
+case "$names" in *"OCR_ONLINE_ENABLED "*) ;; *) missing="${missing} OCR_ONLINE_ENABLED" ;; esac
+case "$names" in *"DEEPSEEK_API_KEY "*) ;; *) missing="${missing} DEEPSEEK_API_KEY" ;; esac
+if [ -z "$missing" ]; then
+    ok "容器读到了 .env.ocr 里的两个变量（OCR_ONLINE_ENABLED、DEEPSEEK_API_KEY）"
+else
+    die "容器里没有读到 .env.ocr 的变量（缺：${missing# }；现在只有：${names}）——env_file 没挂到「${OCR_SVC}」这个服务上，或者插值文件里没有它。
+回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_OLD_TAG:-1.3.0}"
+fi
+info "本机的识别镜像（旧的不删，留着回退）："
+docker images water-erp-ocr --format '{{.Repository}}:{{.Tag}}  {{.ID}}  {{.Size}}  {{.CreatedSince}}' | sed 's/^/    /'
+if [ "$state" != "" ]; then
+    say "出网探测（容器到在线识别端点）"
+    if ocr_egress_probe "$NAME"; then
+        ok "通——第 D 步打开开关后在线识别可用"
+    else
+        warn "不通。这次换镜像不受影响（开关是关的）；打开在线识别之前要先让网络组放通到 api.deepseek.com（443）"
+    fi
+fi
+
+cat <<NEXT
+
+== 识别镜像换好了：${OCR_OLD_TAG:-无} → ${IMAGE}
+
+  回退：     bash ${HERE#$STAGING/}/29-be-rollback.sh ocr          （编排里的标签改回去重建，旧镜像还在本机；约 1 分钟）
+  下一步：   到前端机 cd /home/images/release-${want} && bash 30-fe-deploy.sh
+  稳定以后： 在 ${OCR_DIR}/.env.ocr 里填上密钥，bash ${HERE#$STAGING/}/24-be-ocr-online.sh 打开在线识别
+NEXT
