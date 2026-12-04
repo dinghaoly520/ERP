@@ -438,33 +438,54 @@ export function ExpertExtractPage({
   const [trailOpenExpertId, setTrailOpenExpertId] = useState<string | null>(null);
   const fmtDt = (iso: string | null | undefined) =>
     iso ? new Date(iso).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
-  const stCnLabel = (s: string | null | undefined) => (s === 'confirmed' ? '确认参加' : s === 'declined' ? '无法参加' : '待回复');
+  const stCnLabel = (s: string | null | undefined) => (s === 'confirmed' ? '确认参加' : s === 'declined' ? '无法到场' : '待回复');
+  // 轨迹动作中文化（2026-12-04 用户裁定：轨迹处不允许出现英文）——未知动作兜底「系统操作」，
+  // 绝不裸显 action 代码
   const TRAIL_ACTION_LABEL: Record<string, string> = {
-    RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '工作人员代回应/变更',
+    NOTIFIED: '发出通知', RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '工作人员代回应/变更',
     PROMOTED: '递补转正', SWAP_OUT: '替换换出', SWAP_IN: '替换换入',
   };
-  const renderExpertTrailRow = (e: { id: string; invitationTrail?: { action: string; actorType: string; actorName: string | null; fromStatus: string | null; toStatus: string | null; fromRole: string | null; toRole: string | null; reason: string | null; createdAt: string }[] }, colSpan: number) => (
+  /** 轨迹节点圆点色：通知=蓝、确认类=绿、婉拒/弃权类=红、角色流转=紫 */
+  const trailDotColor = (action: string): string =>
+    action === 'NOTIFIED' ? 'var(--accent)'
+    : action === 'RESPONDED' || action === 'PROMOTED' || action === 'SWAP_IN' ? 'var(--success)'
+    : action === 'AUTO_DECLINED' || action === 'SWAP_OUT' ? 'var(--danger)'
+    : 'var(--warning)';
+  const renderExpertTrailRow = (e: { id: string; invitationTrail?: { action: string; actorType: string; actorName: string | null; fromStatus: string | null; toStatus: string | null; fromRole: string | null; toRole: string | null; reason: string | null; createdAt: string }[] }, colSpan: number) => {
+    const trail = e.invitationTrail ?? [];
+    return (
     <tr>
       <td colSpan={colSpan} style={{ background: 'oklch(1 0 0 / 0.35)' }}>
-        <div className="mx-auto max-w-[680px] px-6 py-2">
-          <div className="mb-1 text-[9px] font-extrabold uppercase tracking-[0.1em] text-[var(--muted-foreground)]">邀请轨迹 · 全量留痕</div>
-          <div className="space-y-1">
-            {(e.invitationTrail ?? []).map((t, i) => (
-              <div key={i} className="flex flex-wrap items-start gap-x-2 text-[10px] leading-4">
+        <div className="mx-auto max-w-[760px] px-6 py-3">
+          <div className="mb-2.5 flex items-center gap-2">
+            <span className="text-[10px] font-extrabold tracking-[0.08em] text-[var(--muted-foreground)]">邀请轨迹</span>
+            <span className="rounded-[5px] bg-[color-mix(in_oklch,var(--accent)_8%,transparent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--accent)]">共 {trail.length} 条 · 全量留痕</span>
+          </div>
+          {/* 时间线：左侧竖轨 + 动作色点；行内=时刻/动作(操作人)/流转胶囊/理由 */}
+          <div className="relative space-y-2.5 pl-5">
+            <span className="absolute left-[6px] top-[6px] bottom-[6px] w-px" style={{ background: 'oklch(0.6 0.04 258 / 0.22)' }} aria-hidden />
+            {trail.map((t, i) => (
+              <div key={i} className="relative flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4">
+                <span className="absolute -left-5 top-[4px] h-[9px] w-[9px] rounded-full border-2" style={{ background: 'oklch(1 0 0 / 0.9)', borderColor: trailDotColor(t.action) }} aria-hidden />
                 <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">{fmtDt(t.createdAt)}</span>
                 <span className="shrink-0 font-bold text-[var(--foreground)]">
-                  {TRAIL_ACTION_LABEL[t.action] ?? t.action}{t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : ''}
-                  {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${stCnLabel(t.fromStatus)} → ${stCnLabel(t.toStatus)}` : ''}
-                  {t.fromRole && t.toRole && t.fromRole !== t.toRole ? ` · ${t.fromRole}→${t.toRole}` : ''}
+                  {TRAIL_ACTION_LABEL[t.action] ?? '系统操作'}{t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : ''}
                 </span>
-                {t.reason && <span className="min-w-0 flex-1 text-[var(--warning)]">理由：{t.reason}</span>}
+                {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus && (
+                  <span className="shrink-0 rounded-[5px] bg-[color-mix(in_oklch,var(--accent)_7%,transparent)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--foreground)]">{stCnLabel(t.fromStatus)} → {stCnLabel(t.toStatus)}</span>
+                )}
+                {t.fromRole && t.toRole && t.fromRole !== t.toRole && (
+                  <span className="shrink-0 rounded-[5px] bg-[color-mix(in_oklch,var(--warning)_10%,transparent)] px-1.5 py-0.5 text-[10px] font-semibold text-[color-mix(in_oklch,var(--warning)_80%,black)]">{t.fromRole} → {t.toRole}</span>
+                )}
+                {t.reason && <span className="min-w-0 flex-1 basis-full sm:basis-auto text-[color-mix(in_oklch,var(--warning)_80%,black)]">理由：{t.reason}</span>}
               </div>
             ))}
           </div>
         </div>
       </td>
     </tr>
-  );
+    );
+  };
 
   const submitExProxy = async () => {
     if (!exProxy || !pid) return;
