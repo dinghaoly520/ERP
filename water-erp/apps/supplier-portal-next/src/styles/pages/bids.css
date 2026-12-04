@@ -805,6 +805,12 @@
   font-size: 14px; font-weight: 600; color: var(--muted-foreground);
   border-left: 1px solid var(--hairline); border-radius: 0 10px 10px 0;
 }
+/* 报价框不出步进按钮（2026-12-04 用户裁定去掉箭头微调；上下键由 ignoreStepKeys 拦下）。
+   appearance: textfield 管 Firefox；两条伪元素管 WebKit／Blink——写法同信息门户 globals.css 的 .neu-input[type='number']。
+   type 还是 number，步长校验（带小数的报价不再判「无效」）不受影响 */
+.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }
+.b-inp-no-spin::-webkit-inner-spin-button,
+.b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
 /* el-button(link · primary) → 文字链接按钮（MyBids 行操作） */
 

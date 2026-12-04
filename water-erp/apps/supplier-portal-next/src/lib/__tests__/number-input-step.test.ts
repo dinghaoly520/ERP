@@ -35,6 +35,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { stripComments } from "./helpers/strip-comments";
+import { ignoreStepKeys } from "../ignore-step-keys";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const SUBMIT_PAGE = "app/(main)/bids/[id]/submit/page.tsx";
@@ -71,14 +72,24 @@ const sample = (file: string, raw: string): Source => remember({ file, raw, src:
  *  - 页面里当函数调用的辅助函数留空：用例找到那个「属性整个展开」的 <input> 所在的函数，看它展开的是第几个参数，把本文件里对它的
  *    每次调用当输入框查（那个参数得是对象字面量，不然判不了）。它只能展开这一个参数、不能导出（别的文件里的调用这里查不到）；
  *    本文件里得有对它的函数调用，并且没有把它当组件写在 JSX 里（`<名字 …>` 这样写，调用处那一条路查不到）——是组件的写标签名。
- *  没登记的报错让人来看（放行按「那一处」认，不按文件认——已登记文件里另外冒出没登记的 `<input {...other} />` 当场报错）；
- *  登记的数目和实际对不上（多出来的、或者那一处不这么写了）「判不了的输入框都登记了」那条用例也会红。 */
+ *  没登记的报错让人来看（放行按「那一处」认，不按文件认——已登记文件里另外冒出没登记的 `<input {...other} />` 当场报错）。
+ *  留空的登记另按文件比数目（那个文件里多出一个辅助函数、或者登记的那个不在了），「判不了的输入框都登记了」那条用例会红；
+ *  带标签名的登记不比数目——包装件还在不在、内部还展不展开，由 wrapperInner 把关。 */
 const TYPE_FROM_CALLER: Array<[file: string, wrapperTag: string, why: string]> = [
   ["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],
   ["app/register/page.tsx", "", "inp 辅助函数：那个 <input> 展开的是它的一个参数"],
   ["app/register-temporary/page.tsx", "", "inp 辅助函数：同注册页"],
 ];
-const WRAPPER_TAGS = TYPE_FROM_CALLER.map(([, tag]) => tag).filter(Boolean);
+/** 样本那条用例（排在最后、查那几个取属性的函数）自带的登记：样本靠它，不靠真实登记表。不然两条报错会来回打架——「判不了的都登记了」那条按真实登记
+ *  叫人改登记、删登记，改完样本这条跟着红（样本里写死了 SpInput、注册页的 inp 这些名字，文件名也和真实的同名）。
+ *  样本那条用例一开始跑就把登记表整个换成这一份；它排在最后，前面几条查的都是真实登记表 */
+const sampleEntries: Array<[file: string, wrapperTag: string, why: string]> = [];
+/** 查的时候用的登记表：真实的；样本那条用例跑样本的时候是样本自带的 */
+const registry = () => (sampleEntries.length ? sampleEntries : TYPE_FROM_CALLER);
+/** 登记了标签名的包装件 */
+const wrapperTags = (): string[] => registry().map(([, tag]) => tag).filter(Boolean);
+/** 留空登记过的文件（TYPE_FROM_CALLER 第二项不写的：注册页的 inp 这类辅助函数所在的文件） */
+const blankRegistered = (file: string) => registry().some(([f, tag]) => f === file && !tag);
 
 /** type 写在花括号里、又看不出取值的输入框（`<input type={type}>`）：登记它为什么不会是数字输入框。
  *  登记四项：文件；花括号里的写法；依据——那个文件里这个组件的属性把 type 限定成哪几种的写法（锚在函数定义上），
@@ -224,6 +235,15 @@ function spreadInputs(source: Source): Inner[] {
   return out;
 }
 
+/** 这个文件里归「留空的登记」管的那些内部 <input>：留空登记过的文件里，不叫已登记包装件名字的、把属性展开转给 <input> 的 <input>。
+ *  三处用的都是这一份——fromHelperCalls 把它们的调用处当输入框查（展开的不是参数、没人调用、被导出的，那里报错）；
+ *  numberInputs 对它们放行（按位置）；「判不了的都登记了」那条按文件比数目 */
+function blankHelperInners(source: Source): Inner[] {
+  if (!blankRegistered(source.file)) return [];
+  const wrappers = wrapperTags();
+  return spreadInputs(source).filter((inner) => !wrappers.includes(inner.name));
+}
+
 /** 调用处的属性夹在内部那个 <input> 展开之前写的和展开之后写的中间：调用处的盖得住前面的，盖不住后面的 */
 function merged(inner: Inner, sf: ts.SourceFile, callSite?: Group): Group[] {
   const groups: Group[] = [{ props: inner.before, sf }];
@@ -232,9 +252,15 @@ function merged(inner: Inner, sf: ts.SourceFile, callSite?: Group): Group[] {
   return groups;
 }
 
+/** 对象字面量里的 `...{ … }`（展开的又是一个对象字面量）：里面的属性看得见，拆开算属性，不算展开属性——
+ *  和 JSX 调用处（fromJsx 里的 {...{ … }}）同一个口径，两边别再各写各的。只拆一层：再往里还是展开的，照旧当展开属性 */
+function visibleProps(props: readonly ts.Node[]): ts.Node[] {
+  return props.flatMap((p) => (ts.isSpreadAssignment(p) && ts.isObjectLiteralExpression(p.expression) ? [...p.expression.properties] : [p]));
+}
+
 /** 登记的包装件内部那个 <input>，连同它所在的语法树。找不到、不止一个的报错——找不到的话，内部写死的 type 就没人管 */
 function wrapperInner(tag: string): { inner: Inner; sf: ts.SourceFile } {
-  const entry = TYPE_FROM_CALLER.find(([, t]) => t === tag);
+  const entry = registry().find(([, t]) => t === tag);
   const source = entry ? known.get(entry[0]) : undefined;
   const found = source ? spreadInputs(source).filter((inner) => inner.name === tag) : [];
   if (!entry || !source || found.length !== 1) {
@@ -274,14 +300,14 @@ function wrapperAliases(source: Source): Map<string, string> {
   for (const st of tree(source).statements) {
     if (!ts.isImportDeclaration(st) || !st.importClause?.namedBindings || !ts.isNamedImports(st.importClause.namedBindings)) continue;
     for (const e of st.importClause.namedBindings.elements) {
-      if (e.propertyName && WRAPPER_TAGS.includes(e.propertyName.text)) out.set(e.name.text, e.propertyName.text);
+      if (e.propertyName && wrapperTags().includes(e.propertyName.text)) out.set(e.name.text, e.propertyName.text);
     }
   }
   return out;
 }
 
 /** 源码里每个 <input …>，连同登记的包装件 <SpInput …>（改名导入的也算）：所在文件、标签名、行、属性、展开属性的位置。
- *  JSX 里 `{...{ type: "number" }}` 这种展开的是一个对象字面量的，里面的属性看得见，直接算属性（辅助函数实参里的对象展开不拆，照旧报展开属性）。
+ *  JSX 里 `{...{ type: "number" }}` 这种展开的是一个对象字面量的，里面的属性看得见，直接算属性（辅助函数实参里的对象展开也拆，见 visibleProps，两处同一个口径）。
  *  包装件的属性是内部那个 <input> 写明的加上调用处写的（见 merged）——只看调用处的话，内部写死了 type="number"、调用处没写 type 的，就当成文本框放过了 */
 function fromJsx(source: Source): InputTag[] {
   const sf = tree(source);
@@ -290,7 +316,7 @@ function fromJsx(source: Source): InputTag[] {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const written = node.tagName.getText(sf);
       const tag = wrapperAliases(source).get(written) ?? written;
-      if (tag === "input" || WRAPPER_TAGS.includes(tag)) {
+      if (tag === "input" || wrapperTags().includes(tag)) {
         const props: ts.Node[] = [];
         for (const p of node.attributes.properties) {
           if (ts.isJsxSpreadAttribute(p) && ts.isObjectLiteralExpression(p.expression)) props.push(...p.expression.properties);
@@ -321,7 +347,7 @@ function enclosingFunction(node: ts.Node) {
  *  判不了的报错：不止一个展开属性的；展开的不是参数的（调用处没法查）；本文件里一次都没调用它、或者把它当组件写在 JSX 里的
  *  （<名字 …> 这样写，调用处那一条路查不到——该按包装件登记标签名）；导出的（别的文件里的调用这里查不到） */
 function fromHelperCalls(source: Source): InputTag[] {
-  if (!TYPE_FROM_CALLER.some(([file, tag]) => file === source.file && !tag)) return [];
+  if (!blankRegistered(source.file)) return [];
   const sf = tree(source);
   const calls: ts.CallExpression[] = [];
   const tagsInJsx = new Set<string>();
@@ -332,7 +358,7 @@ function fromHelperCalls(source: Source): InputTag[] {
   };
   visit(sf);
   // 按包装件登记了标签名的，到调用处（<标签名 …>）去查，不走这一条
-  const helpers = spreadInputs(source).filter(({ name }) => !WRAPPER_TAGS.includes(name));
+  const helpers = blankHelperInners(source);
   const exported = exportedNames(sf);
   for (const { name, line, spreads, paramAt } of helpers) {
     if (spreads.length > 1) {
@@ -367,7 +393,7 @@ function fromHelperCalls(source: Source): InputTag[] {
         if (!ts.isObjectLiteralExpression(arg)) {
           throw new Error(`${source.file}:${line(sf, call)}：${inner.name}(…) 的第 ${inner.paramAt + 1} 个参数不是对象字面量（${arg.getText(sf)}），这里判不了有没有传 type——写成对象字面量`);
         }
-        callSite = { props: arg.properties, sf };
+        callSite = { props: visibleProps(arg.properties), sf };
       }
       out.push(makeTag(source.file, `${inner.name}(…)`, line(sf, arg ?? call), (arg ?? call).getStart(sf), arg ? arg.getText(sf) : call.getText(sf), merged(inner, sf, callSite)));
     }
@@ -380,7 +406,7 @@ const tags = new Map<string, InputTag[]>();
 /** 源码里的输入框：JSX 写的（原生的 <input>、登记的包装件）加上登记的辅助函数的调用处 */
 function inputTags(source: Source): InputTag[] {
   // 包装件的属性来自「登记的文件」加「调用处」两处，缓存键要把登记的包装件文件内容带上，避免同路径换了内容读到旧缓存
-  const wrapperSig = TYPE_FROM_CALLER.filter(([, t]) => t).map(([f]) => known.get(f)?.raw ?? "").join("\0");
+  const wrapperSig = registry().filter(([, t]) => t).map(([f]) => known.get(f)?.raw ?? "").join("\0");
   const key = `${source.file}\n${source.raw}\0${wrapperSig}`;
   const hit = tags.get(key);
   if (hit) return hit;
@@ -391,10 +417,9 @@ function inputTags(source: Source): InputTag[] {
 
 /** 这个输入框的 type 由调用方给，这里判不了是不是数字输入框：没写 type、属性里有展开属性；或者有展开属性排在 type 的后面
  *  （JSX 里后面的属性盖掉前面的，前面写的 type 说了不算）。展开属性全都排在 type 前面的不算——type 写在后面，是它说了算。
- *  type 是看不出取值的动态值的那种不算——它归另一张登记表管 */
+ *  看不出取值的动态 type 到不了这里：numberInputs 先把它交给另一张登记表（DYNAMIC_TYPE_NOT_NUMBER），登记过的在那儿就走了 */
 function typeFromCaller(tag: InputTag): boolean {
   const type = tag.attr("type");
-  if (type.kind === "expr" && !type.literals) return false;
   return tag.spreads.some((at) => at > type.at);
 }
 
@@ -418,22 +443,17 @@ function stepOf(tag: InputTag): string {
   throw new Error(`${tag.file}:${tag.line}：<${tag.tag}> 的步长写在花括号里、这里看不出是多少（step={${value}}）：写成字面 step={0.01} 或 step="0.01"，用例才认得`);
 }
 
-/** 这个文件里，确实归 TYPE_FROM_CALLER 管的那几个原生 `<input>` 的位置（字符偏移，同一行两个也分得开）：
+/** 这个文件里，确实归登记管的那几个原生 `<input>` 的位置（字符偏移，同一行两个也分得开）：
  *  - 带标签名的登记（包装件）：只认那个叫该标签名的函数体里的 `<input>`（由 wrapperInner 找，找不到直接抛错）；
- *  - 留空的登记（辅助函数）：只认该文件里不是已登记包装件、并且已经过了 fromHelperCalls 校验的辅助函数里的 `<input>`。
+ *  - 留空的登记（辅助函数）：只认 blankHelperInners 的那几个（留空登记过的文件里、名字不是已登记包装件的、把属性展开转给 <input> 的 <input>；
+ *    它们够不够格当辅助函数——有没有函数调用、有没有被导出——由 fromHelperCalls 紧接着查，不对就报错）。
  *  同一文件里另外冒出来一个没登记的 `<input {...other} />` 不在这个集合里，numberInputs 当场报错——不靠「按文件比数目」兜底。 */
 function registeredFromCallerPos(source: Source): Set<number> {
   const positions = new Set<number>();
-  for (const [file, wrapperTag] of TYPE_FROM_CALLER) {
-    if (file !== source.file) continue;
-    if (wrapperTag) {
-      positions.add(wrapperInner(wrapperTag).inner.pos);
-    } else {
-      for (const inner of spreadInputs(source)) {
-        if (!WRAPPER_TAGS.includes(inner.name)) positions.add(inner.pos);
-      }
-    }
+  for (const [file, wrapperTag] of registry()) {
+    if (file === source.file && wrapperTag) positions.add(wrapperInner(wrapperTag).inner.pos);
   }
+  for (const inner of blankHelperInners(source)) positions.add(inner.pos);
   return positions;
 }
 
@@ -508,6 +528,24 @@ function nonJsxInputs(all: Source[]): string[] {
   return out;
 }
 
+/** 「type 由调用方给」的原生 <input> 的登记对不对得上——只查留空的登记（辅助函数），按文件比数目：
+ *  那个文件里归留空登记管的内部 <input>（blankHelperInners）比登记的多，或者登记了却一个都没有。
+ *  带标签名的登记（包装件）不在这里比数目：包装件还在不在、内部还展不展开，由 wrapperInner 把关（找不到就报错）。
+ *  比包装件的坏处：包装件改成在展开属性后面写死 type 以后，这里会叫人删登记；登记一删，页面上 <包装件 …> 的调用处就没人查了。
+ *  返回每一条问题，没有问题是空数组。登记表取 registry()：真实源码上就是真实登记 */
+function registryProblems(all: Source[]): string[] {
+  const inside: Record<string, number> = {};
+  for (const s of all) inside[s.file] = blankHelperInners(s).length;
+  const registered: Record<string, number> = {};
+  for (const [file, wrapperTag] of registry()) if (!wrapperTag) registered[file] = (registered[file] || 0) + 1;
+  const notRegistered = Object.keys(inside).filter((f) => inside[f] > (registered[f] || 0));
+  const noLonger = Object.keys(registered).filter((f) => registered[f] > (inside[f] || 0));
+  return [
+    notRegistered.length ? `「属性展开传进来、自己不写 type」的原生 <input> 比登记的多（${notRegistered.join("、")}）——多出来的那一个要么在 TYPE_FROM_CALLER 里登记，要么直接写 type 和步长` : "",
+    noLonger.length ? `登记的「type 由调用方给」的 <input>（${noLonger.join("、")}）已经不是这种写法——登记用不上了，删掉` : "",
+  ].filter(Boolean);
+}
+
 test("提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）", () => {
   const price = numberInputs(sourceFiles().filter((s) => s.file === SUBMIT_PAGE)).filter((t) => /\bbidPrice\b/.test(t.text));
   assert.equal(price.length, 1, "提交页里取 form.bidPrice 的数字输入框应恰好一个——取不到或取到多个，先看是不是换了写法");
@@ -522,6 +560,55 @@ test("多轮报价页报价框的步长是 0.01（元，接口限 2 位小数）
   const price = numberInputs(sourceFiles().filter((s) => s.file === QUOTE_PAGE)).filter((t) => /\bquotePriceText\b/.test(t.text));
   assert.equal(price.length, 1, "多轮报价页里取 quotePriceText 的数字输入框应恰好一个——取不到或取到多个，先看是不是换了写法");
   assert.equal(price[0].step, "0.01", `多轮报价页 ${QUOTE_PAGE}:${price[0].line} 的报价框步长是「${price[0].step || "没写"}」：接口限 2 位小数（元），步长要是 0.01`);
+});
+
+test("提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）", () => {
+  const price = numberInputs(sourceFiles().filter((s) => s.file === SUBMIT_PAGE)).filter((t) => /\bbidPrice\b/.test(t.text));
+  assert.equal(price.length, 1, "提交页里取 form.bidPrice 的数字输入框应恰好一个——取不到或取到多个，先看是不是换了写法");
+  assert.match(price[0].text, /\bclassName="[^"]*\bb-inp-no-spin\b[^"]*"/, `提交页 ${SUBMIT_PAGE}:${price[0].line} 的报价框要带 b-inp-no-spin——步进按钮靠样式表里这个类藏掉，不写的话每点一次加减 1 元`);
+  assert.match(price[0].text, /\bonKeyDown=\{ignoreStepKeys\}/, `提交页 ${SUBMIT_PAGE}:${price[0].line} 的报价框要把 onKeyDown 接到 ignoreStepKeys——不接的话按上下键一次加减 1 元`);
+  assert.match(
+    sourceFiles().find((s) => s.file === SUBMIT_PAGE)?.src ?? "",
+    /import \{ ignoreStepKeys \} from "@\/lib\/ignore-step-keys";/,
+    `提交页要从 @/lib/ignore-step-keys 引入 ignoreStepKeys——只接 onKeyDown 不引入，一按键页面就报错`,
+  );
+  // 样式表按规则看：去掉注释以后一条一条拆开，按「选择器正好是它」找——两条 appearance 各在一条规则里就认，
+  // 两个步进按钮伪元素各要有一条规则把外观去掉；写在一处还是分开写、谁先谁后不管
+  const css = readFileSync(join(SRC, "styles/pages/bids.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1].split(",").map((s) => s.trim()), body: m[2] }));
+  const withSelector = (selector: string) => rules.filter((r) => r.selectors.includes(selector));
+  const base = withSelector(".b-inp-no-spin");
+  assert.ok(base.some((r) => /(?:^|[\s;])appearance:\s*textfield;/.test(r.body)), "bids.css 里要有 .b-inp-no-spin 的 appearance: textfield（Firefox 靠它不出步进按钮）");
+  assert.ok(base.some((r) => /-moz-appearance:\s*textfield;/.test(r.body)), "bids.css 里要有 .b-inp-no-spin 的 -moz-appearance: textfield（Firefox 的老版本只认带前缀的写法）");
+  for (const [pseudo, where] of [
+    ["::-webkit-inner-spin-button", "输入框里面那一侧的步进按钮"],
+    ["::-webkit-outer-spin-button", "输入框外面那一侧的步进按钮"],
+  ]) {
+    assert.ok(
+      withSelector(`.b-inp-no-spin${pseudo}`).some((r) => /-webkit-appearance:\s*none;/.test(r.body)),
+      `bids.css 里要有 .b-inp-no-spin${pseudo} 的 -webkit-appearance: none（Chrome、Safari 靠它藏掉${where}）`,
+    );
+  }
+  // 上下键：浏览器对数字输入框按步长加减取值，报价框上拦下（preventDefault）；别的键不碰。
+  // 桩上另带一个空的 stopPropagation：拦错了方法（写成不冒泡）要按「没拦」比出来，不是让用例自己读 undefined 崩掉
+  const stopPropagation = () => {};
+  const blockedTimes = (key: string) => {
+    let times = 0;
+    const event: Pick<KeyboardEvent, "key" | "preventDefault"> & { stopPropagation?: () => void } = {
+      key,
+      preventDefault: () => {
+        times += 1;
+      },
+      stopPropagation,
+    };
+    ignoreStepKeys(event);
+    return times;
+  };
+  assert.deepEqual(
+    ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Tab", "Enter", "Backspace", "Delete", "a", "1", ""].map((key) => `${key || "（空）"}:${blockedTimes(key)}`),
+    ["ArrowUp:1", "ArrowDown:1", "ArrowLeft:0", "ArrowRight:0", "Home:0", "End:0", "PageUp:0", "PageDown:0", "Tab:0", "Enter:0", "Backspace:0", "Delete:0", "a:0", "1:0", "（空）:0"],
+    "ignoreStepKeys 只拦上下键（各 preventDefault 一次），左右键、Home／End、翻页、Tab、回车、退格、删除、字符、空键名都不碰",
+  );
 });
 
 test("门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）", () => {
@@ -569,33 +656,19 @@ test("判不了的输入框都登记了，登记的还在用", () => {
         : `登记「${file} 里 type={${expr}}：${why}」的那一处已经不是这个写法——登记用不上了，删掉`,
     );
   }
-  // 「type 由调用方给」的原生 <input> 都登记了，登记的那几处还在：numberInputs 已按那一处本身放行，这里再按文件比数目当二道防线（抓多出的辅助函数、过期的登记）
-  const inside: Record<string, number> = {};
-  const registered: Record<string, number> = {};
-  for (const s of all) {
-    for (const t of inputTags(s)) {
-      if (t.tag === "input" && typeFromCaller(t)) inside[t.file] = (inside[t.file] || 0) + 1;
-    }
-  }
-  for (const [file] of TYPE_FROM_CALLER) registered[file] = (registered[file] || 0) + 1;
-  const notRegistered = Object.keys(inside).filter((f) => inside[f] > (registered[f] || 0));
-  const noLonger = Object.keys(registered).filter((f) => registered[f] > (inside[f] || 0));
-  assert.ok(
-    !notRegistered.length && !noLonger.length,
-    [
-      notRegistered.length ? `「属性展开传进来、自己不写 type」的原生 <input> 比登记的多（${notRegistered.join("、")}）——多出来的那一个要么在 TYPE_FROM_CALLER 里登记，要么直接写 type 和步长` : "",
-      noLonger.length ? `登记的「type 由调用方给」的 <input>（${noLonger.join("、")}）已经不是这种写法——登记用不上了，删掉` : "",
-    ].filter(Boolean).join("；"),
-  );
+  // 「type 由调用方给」的原生 <input> 都登记了，登记的那几处还在（按文件比数目，见 registryProblems）
+  assert.deepEqual(registryProblems(all), []);
   // 带标签名的那些（包装件）：那个文件里还得有这个名字的函数、里面还得有那个把属性展开转给 <input> 的 <input>——
   // 包装件改了名、换了写法，就算页面里现在一个调用处也没有，这里也立刻红
   for (const [, wrapperTag] of TYPE_FROM_CALLER) {
-    if (wrapperTag) wrapperInner(wrapperTag);
+    if (wrapperTag) wrapperInner(wrapperTag); // 显式只查真实登记里的包装件（这条用例排在样本那条前面，那时 registry() 就是真实登记表）
   }
 });
 
-test("取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）", () => {
+test("取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）", () => {
   const steps = (raw: string) => numberInputs([sample("样本.tsx", raw)]).map((t) => `${t.line}:${t.step}`);
+  // 样本自带的登记（见 sampleEntries）：下面的样本写的是 SpInput、注册页的 inp，靠这两条被认出来，和真实登记表无关
+  sampleEntries.push(["components/ui.tsx", "SpInput", "样本里的包装件"], ["app/register/page.tsx", "", "样本里的辅助函数"], ["app/register-temporary/page.tsx", "", "样本里的辅助函数"]);
   assert.deepEqual(
     steps(
       [
@@ -746,6 +819,42 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     numberInputs([sample("app/register/page.tsx", typedHelper)]).map((t) => `${t.line}:${t.step}`),
     ["9:0.5", "4:", "5:", "6:0.5", "11:0.5", "12:0.5", "13:0.5"],
     "辅助函数内部写死的属性也并进来算：num 内部写死了 type=\"number\"，没传那个参数的调用（第 4 行）、传了别的属性的调用（第 5 行）都是数字输入框，步长跟着调用处（第 6 行）；调用处写了 type 的盖掉内部的（第 7 行是文本框，不算）。展开之后写的属性调用处盖不掉：pct 内部在展开属性后面写了 type 和步长，传了别的步长、别的 type 的调用（第 12、13 行）步长还是 0.5；内部那一个自己也按数字输入框查（第 9 行）",
+  );
+  const helperLiteralSpread = [
+    helper,
+    'const g = inp(basic.name, set, "提示", { ...{ maxLength: 18 } });',
+    'const h = inp(basic.name, set, "提示", { ...{ type: "number", step: 0.5 } });',
+    'const i = inp(basic.name, set, "提示", { placeholder: "数量", ...{ type: "number" } });',
+    'const j = inp(basic.name, set, "提示", { ...{ type: "number" }, type: "text" });',
+    'const k = inp(basic.name, set, "提示", { type: "text", ...{ type: "number" } });',
+  ].join("\n");
+  assert.deepEqual(
+    numberInputs([sample("app/register/page.tsx", helperLiteralSpread)]).map((t) => `${t.line}:${t.step}`),
+    ["6:", "7:0.5", "9:0.5", "12:0.5", "13:", "15:"],
+    "辅助函数实参里展开的是对象字面量的（{ ...{ … } }），里面的属性看得见，和 JSX 调用处同一个口径：不是数字的不算（第 11 行）；是数字的照查步长（第 12 行写了、第 13 行没写）；排在前面的被后面的盖掉（第 14 行后面的 type 盖掉展开里的，是文本框；第 15 行展开里的盖掉前面的，是数字输入框）",
+  );
+  // 按文件比数目只比留空的登记（辅助函数）；包装件不比——它在不在、内部还展不展开，由 wrapperInner 把关。
+  // 比包装件的话，包装件改成在展开属性后面写死 type 时会叫人删登记；登记一删，页面上 <包装件 …> 的调用处就没人查了
+  // 另两个留空登记的文件在每一样本里都带上正常的（被测的那个文件除外），不然它们「不在样本里」也会被报成登记用不上了
+  const registerOk = sample("app/register/page.tsx", helper);
+  const temporaryOk = sample("app/register-temporary/page.tsx", 'const tmp = (p: object) => <input {...p} />;\nconst a = tmp({ placeholder: "提示" });');
+  const problemsOf = (file: string, raw: string) => registryProblems([sample(file, raw), ...[registerOk, temporaryOk].filter((s) => s.file !== file)]);
+  assert.deepEqual(
+    [
+      problemsOf("components/ui.tsx", 'export function SpInput({ ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {\n  return <input {...rest} type="text" />;\n}'),
+      problemsOf("components/ui.tsx", `${wrapper}\n<input type="text" {...rest} />;`),
+      problemsOf("app/register/page.tsx", helper),
+      problemsOf("app/register/page.tsx", `${helper}\nconst __x = (p: object) => <input {...p} />;\nconst __y = __x({ placeholder: "提示" });`),
+      problemsOf("app/register/page.tsx", "const label = (v: string) => <input value={v} />;"),
+    ],
+    [
+      [],
+      [],
+      [],
+      ["「属性展开传进来、自己不写 type」的原生 <input> 比登记的多（app/register/page.tsx）——多出来的那一个要么在 TYPE_FROM_CALLER 里登记，要么直接写 type 和步长"],
+      ["登记的「type 由调用方给」的 <input>（app/register/page.tsx）已经不是这种写法——登记用不上了，删掉"],
+    ],
+    "按文件比数目只管留空的登记：包装件改成在展开属性后面写死 type（第 1 个）、包装件的文件里另有一个没登记的 <input>（第 2 个，numberInputs 当场报错）都不比；登记的辅助函数还在（第 3 个）没有问题；多出一个（第 4 个）报「比登记的多」；登记的那个不在了（第 5 个）报「登记用不上了」",
   );
   const undecidable: Array<[file: string, raw: string, expected: RegExp]> = [
     ["样本.tsx", '<input type="number" step={STEP} />;', /样本\.tsx:1：<input> 的步长写在花括号里、这里看不出是多少.*step=\{STEP\}/],
