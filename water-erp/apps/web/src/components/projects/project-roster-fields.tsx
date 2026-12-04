@@ -27,6 +27,7 @@ type LiveExpertRow = {
   id: string; expertName: string; major: string; expertRole: string; invitationStatus: string;
   isLead?: boolean; source?: string | null; createdAt?: string;
   title?: string | null; employer?: string | null;
+  rsvpRespondedAt?: string | null; invitationActorType?: string | null;
 };
 
 export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: string | null | undefined; bidProjectId?: string | null; /** 无显式投标项目 id 时按项目管理 id 只读解析（最高轮）——台账展开区用 */ pmItemId?: string | null }) {
@@ -137,9 +138,17 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
                       : <StatusBadge tone="blue">正选</StatusBadge>}
                   </td>
                   <td style={{ paddingTop: 6, paddingBottom: 6, verticalAlign: 'top' }}>
-                    {e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge>
-                      : e.invitationStatus === 'declined' ? (e.expertRole === '候补' ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)
-                      : <StatusBadge tone="blue">{e.expertRole === '候补' ? '待命' : '待回复'}</StatusBadge>}
+                    <div className="flex flex-col items-center gap-0.5">
+                      {e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge>
+                        : e.invitationStatus === 'declined' ? (e.expertRole === '候补' ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)
+                        : <StatusBadge tone="blue">{e.expertRole === '候补' ? '待命' : '待回复'}</StatusBadge>}
+                      {e.rsvpRespondedAt && (
+                        <span className="text-[10px] leading-4 text-[color:var(--muted-foreground)] tabular-nums">
+                          {e.invitationActorType === 'STAFF' ? '代回应于' : e.invitationActorType === 'SYSTEM' ? '系统于' : '回执于'}{' '}
+                          {new Date(e.rsvpRespondedAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

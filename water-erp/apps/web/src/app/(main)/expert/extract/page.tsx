@@ -3240,7 +3240,7 @@ export function ExpertExtractPage({
                             <td className="text-center text-xs text-[var(--muted-foreground)]">{e.title || '—'}</td>
                             <td className="text-center text-xs text-[var(--muted-foreground)]">{e.employer || '—'}</td><td className="text-center text-xs text-[var(--muted-foreground)]">{deptByUser.get(e.userId) || '—'}</td>
                             <td className="text-center text-xs font-mono text-[var(--muted-foreground)]">{phoneCell(e.userId, e.phone)}</td>
-                            <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)}</div></td>
+                            <td className="text-center"><div className="flex flex-col items-center gap-0.5">{e.invitationStatus==='confirmed'?<StatusBadge tone="green">确认参加</StatusBadge>:e.invitationStatus==='pending'?<StatusBadge tone="blue">待回复</StatusBadge>:(e.invitationActorType === 'SYSTEM' || (!e.invitationActorType && e.rsvpExpiresAt && e.rsvpRespondedAt && new Date(e.rsvpRespondedAt).getTime() >= new Date(e.rsvpExpiresAt).getTime()) ? <StatusBadge tone="red">超时弃权</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)}{e.rsvpRespondedAt && (<span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{e.invitationActorType === 'STAFF' && e.expertRespondedAt ? `自答 ${fmtDt(e.expertRespondedAt)}（原${e.expertStatus === 'confirmed' ? '确认' : '婉拒'}）→ 变更 ${fmtDt(e.rsvpRespondedAt)}` : e.invitationActorType === 'STAFF' ? `代回应于 ${fmtDt(e.rsvpRespondedAt)}` : `回执于 ${fmtDt(e.rsvpRespondedAt)}`}</span>)}</div></td>
                             <td className="text-center">
                               <div className="flex flex-col items-center gap-0.5">
                                 <span className="text-[11px] font-mono text-[var(--muted-foreground)]">{e.invitationActorType === 'STAFF' ? (e.invitationActorName ? `代回应·${e.invitationActorName}` : '工作人员代回应') : (e.invitationActorType === 'SYSTEM' ? (e.invitationStatus === 'confirmed' ? '递补转正' : '超时弃权') : (e.invitationStatus !== 'pending' ? (e.rsvpNo || '—') : '—'))}</span>
@@ -3603,6 +3603,16 @@ export function ExpertExtractPage({
             const rows: Array<{ key: string; name: string; specialty: string; title: string; employer: string; dept: string; phone: React.ReactNode; source: React.ReactNode; status: React.ReactNode; reason?: string }> = [
               ...liveAltExperts.map(e => {
                 const swappedOut = (e.invitationTrail ?? []).some(t => t.action === 'SWAP_OUT');
+                // 状态时间（2026-12-04 用户口径：所有状态处带时间）——婉拒类动作有 rsvpRespondedAt；
+                // 替换换出=SWAP_OUT 轨迹时刻；待命无时间
+                const statusAt = e.invitationStatus === 'declined' ? e.rsvpRespondedAt
+                  : swappedOut ? (e.invitationTrail ?? []).filter(t => t.action === 'SWAP_OUT').pop()?.createdAt
+                  : null;
+                const statusAtLabel = statusAt
+                  ? (e.invitationStatus === 'declined'
+                      ? (e.invitationActorType === 'STAFF' ? '代回应于' : e.invitationActorType === 'SYSTEM' ? '系统于' : '回执于')
+                      : '换出于')
+                  : '';
                 return {
                   key: e.id, name: fmtExpertName(e.userId, e.expertName),
                   specialty: fmtExpertSpecialty(e.userId, e.major), title: e.title || '—',
@@ -3611,9 +3621,14 @@ export function ExpertExtractPage({
                   source: swappedOut ? <StatusBadge tone="orange">替换换出</StatusBadge>
                     : altSeqByUser.has(e.userId) ? <StatusBadge tone="gray">{`第${altSeqByUser.get(e.userId)}次抽取`}</StatusBadge>
                     : <StatusBadge tone="gray">候补</StatusBadge>,
-                  status: swappedOut ? <StatusBadge tone="red">无法到场</StatusBadge>
-                    : e.invitationStatus === 'declined' ? <StatusBadge tone="red">已婉拒</StatusBadge>
-                    : <StatusBadge tone="blue">待命</StatusBadge>,
+                  status: (
+                    <div className="flex flex-col items-center gap-0.5">
+                      {swappedOut ? <StatusBadge tone="red">无法到场</StatusBadge>
+                        : e.invitationStatus === 'declined' ? <StatusBadge tone="red">已婉拒</StatusBadge>
+                        : <StatusBadge tone="blue">待命</StatusBadge>}
+                      {statusAt && statusAtLabel && <span className="text-[10px] leading-4 text-[var(--muted-foreground)] tabular-nums">{statusAtLabel} {fmtDt(statusAt)}</span>}
+                    </div>
+                  ),
                 };
               }),
               ...pendingBatch.map(a => ({
