@@ -205,10 +205,11 @@ export default function OpeningHallPage() {
     }
   }
 
+  /** 读不到供应商身份时右侧那一块的「刷新」。说「大厅交流」不说「会话」——面板里的「会话」指开标会话（2026-12-04） */
   async function retryProfile() {
     setProfileError(false);
     const err = await loadProfile();
-    if (err) toast.error("加载供应商信息失败，会话暂不可用");
+    if (err) toast.error("供应商身份信息加载失败，大厅交流暂不可用");
   }
 
   /** 首屏加载逻辑：挂载与「刷新」共用 */
@@ -604,7 +605,7 @@ export default function OpeningHallPage() {
         ) : profileError ? (
           <section className="hall-card">
             <div className="hall-card__body">
-              <EmptyState role="alert" icon={MessageSquareOff} title="会话加载失败">
+              <EmptyState role="alert" icon={MessageSquareOff} title="大厅交流暂不可用">
                 <SpButton variant="primary" onClick={retryProfile}>
                   刷新
                 </SpButton>
@@ -614,7 +615,7 @@ export default function OpeningHallPage() {
         ) : (
           <section className="hall-card">
             <div className="hall-card__body">
-              <div className="empty">加载供应商信息中…</div>
+              <div className="empty">正在加载大厅交流…</div>
             </div>
           </section>
         )}
