@@ -1,0 +1,209 @@
+{
+  "selfCheck": {
+    "tolerance": 0.001,
+    "white_oklch_vs_lab": {
+      "maxAbs": 0.0000234246,
+      "alphaDiff": 0
+    },
+    "tinted_oklch_vs_lab": {
+      "maxAbs": 0.000014299999999998342,
+      "alphaDiff": 0
+    },
+    "neg_hue_258_vs_250": {
+      "maxAbs": 0.00402326,
+      "alphaDiff": 0
+    },
+    "neg_alpha_01_vs_012": {
+      "maxAbs": 0,
+      "alphaDiff": 0.01999999999999999
+    },
+    "neg_L_05_vs_0505": {
+      "maxAbs": 0.0050000000000000044,
+      "alphaDiff": 0
+    },
+    "readback": {
+      "white": [
+        1,
+        0,
+        0,
+        0.55
+      ],
+      "tinted": [
+        0.55,
+        -0.00623734,
+        -0.0293444,
+        0.1
+      ],
+      "box": [
+        0.975,
+        -0.00249494,
+        -0.0117378,
+        0.5
+      ]
+    }
+  },
+  "items": [
+    {
+      "name": "内凹盒（席位原专家 / 历轮候选）",
+      "compared": 670,
+      "diffs": [],
+      "raw": {
+        "inline": {
+          "bg": "oklch(0.975 0.012 258 / 0.5)",
+          "shadow": "oklch(0.5 0.04 258 / 0.1) 2px 2px 6px 0px inset, oklch(1 0 0 / 0.55) -1px -1px 3px 0px inset"
+        },
+        "cls": {
+          "bg": "lab(97.0668 -0.75531 -4.44962 / 0.5)",
+          "shadow": "lab(41.843 -1.67371 -14.4627 / 0.1) 2px 2px 6px 0px inset, lab(100 0 0 / 0.55) -1px -1px 3px 0px inset"
+        },
+        "ctrl": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "shadow": "none"
+        }
+      },
+      "normalized": {
+        "bg": {
+          "maxAbs": 0.00002339999999999981,
+          "alphaDiff": 0
+        },
+        "shadow": {
+          "same": true,
+          "worst": 0.0000234246,
+          "worstAlpha": 0,
+          "detail": [
+            {
+              "layer": "2px 2px 6px 0px inset",
+              "inline": "oklch(0.5 0.04 258 / 0.1)",
+              "cls": "lab(41.843 -1.67371 -14.4627 / 0.1)",
+              "maxAbs": 0.000013399999999996748,
+              "alphaDiff": 0
+            },
+            {
+              "layer": "-1px -1px 3px 0px inset",
+              "inline": "oklch(1 0 0 / 0.55)",
+              "cls": "lab(100 0 0 / 0.55)",
+              "maxAbs": 0.0000234246,
+              "alphaDiff": 0
+            }
+          ]
+        },
+        "sameBg": true,
+        "sameShadow": true,
+        "ctrlDiffers": true
+      },
+      "rects": {
+        "inline": {
+          "x": 320,
+          "y": 40,
+          "width": 640,
+          "height": 44,
+          "top": 40,
+          "right": 960,
+          "bottom": 84,
+          "left": 320
+        },
+        "cls": {
+          "x": 320,
+          "y": 84,
+          "width": 640,
+          "height": 44,
+          "top": 84,
+          "right": 960,
+          "bottom": 128,
+          "left": 320
+        },
+        "ctrl": {
+          "x": 320,
+          "y": 128,
+          "width": 640,
+          "height": 44,
+          "top": 128,
+          "right": 960,
+          "bottom": 172,
+          "left": 320
+        }
+      }
+    },
+    {
+      "name": "凸起卡（本轮候选）",
+      "compared": 670,
+      "diffs": [],
+      "raw": {
+        "inline": {
+          "bg": "oklch(1 0 0 / 0.55)",
+          "shadow": "oklch(1 0 0 / 0.7) 0px 1px 0px 0px inset, oklch(0.55 0.03 258 / 0.1) 2px 2px 5px 0px"
+        },
+        "cls": {
+          "bg": "lab(100 0 0 / 0.55)",
+          "shadow": "lab(100 0 0 / 0.7) 0px 1px 0px 0px inset, lab(47.6955 -1.49864 -10.9385 / 0.1) 2px 2px 5px 0px"
+        },
+        "ctrl": {
+          "bg": "rgba(0, 0, 0, 0)",
+          "shadow": "none"
+        }
+      },
+      "normalized": {
+        "bg": {
+          "maxAbs": 0.0000234246,
+          "alphaDiff": 0
+        },
+        "shadow": {
+          "same": true,
+          "worst": 0.0000234246,
+          "worstAlpha": 0,
+          "detail": [
+            {
+              "layer": "0px 1px 0px 0px inset",
+              "inline": "oklch(1 0 0 / 0.7)",
+              "cls": "lab(100 0 0 / 0.7)",
+              "maxAbs": 0.0000234246,
+              "alphaDiff": 0
+            },
+            {
+              "layer": "2px 2px 5px 0px",
+              "inline": "oklch(0.55 0.03 258 / 0.1)",
+              "cls": "lab(47.6955 -1.49864 -10.9385 / 0.1)",
+              "maxAbs": 0.000014299999999998342,
+              "alphaDiff": 0
+            }
+          ]
+        },
+        "sameBg": true,
+        "sameShadow": true,
+        "ctrlDiffers": true
+      },
+      "rects": {
+        "inline": {
+          "x": 320,
+          "y": 188,
+          "width": 640,
+          "height": 76,
+          "top": 188,
+          "right": 960,
+          "bottom": 264,
+          "left": 320
+        },
+        "cls": {
+          "x": 320,
+          "y": 264,
+          "width": 640,
+          "height": 76,
+          "top": 264,
+          "right": 960,
+          "bottom": 340,
+          "left": 320
+        },
+        "ctrl": {
+          "x": 320,
+          "y": 340,
+          "width": 640,
+          "height": 76,
+          "top": 340,
+          "right": 960,
+          "bottom": 416,
+          "left": 320
+        }
+      }
+    }
+  ]
+}

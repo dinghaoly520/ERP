@@ -1,0 +1,36 @@
+[
+ {
+  "class": "bc-reextract-carved",
+  "size_inline": [
+   1280,
+   88
+  ],
+  "size_cls": [
+   1280,
+   88
+  ],
+  "same_size": true,
+  "png_bytes_identical": false,
+  "pixels_differing": 1265,
+  "total_pixels": 112640,
+  "max_channel_diff": 17,
+  "diff_bbox": null
+ },
+ {
+  "class": "bc-reextract-candidate",
+  "size_inline": [
+   1280,
+   152
+  ],
+  "size_cls": [
+   1280,
+   152
+  ],
+  "same_size": true,
+  "png_bytes_identical": false,
+  "pixels_differing": 20684,
+  "total_pixels": 194560,
+  "max_channel_diff": 11,
+  "diff_bbox": null
+ }
+]

@@ -1,0 +1,30 @@
+=== 汇总（树：37ce41304，已跟踪脏文件 0，工作区 /home/asus/桌面/ERP/.worktrees/136o-redcard/water-erp）
+prisma-validate                    PASS 0s
+api-tsc                            PASS 10s
+tsc-web                            PASS 12s
+tsc-bid-portal                     PASS 2s
+tsc-expert-portal                  PASS 3s
+tsc-supplier-portal-next           PASS 4s
+tsc-public-portal                  PASS 1s
+tsc-assistant                      PASS 1s
+tsc-bigscreen                      PASS 1s
+tsc-mobile-portal                  PASS 3s
+api-eslint                         PASS 7s
+redcards                           PASS 2s
+copy-lint-selftest                 PASS 1s
+copy-lint                          PASS 1s
+hand-color-selftest                PASS 2s
+hand-color                         PASS 0s
+api-jest-utc                       PASS 46s
+api-jest-local                     PASS 34s
+pkgtest-shared                     PASS 0s
+pkgtest-supplier-portal-next       PASS 5s
+pkgtest-web                        FAIL 2s (exit 1)
+pkgtest-assistant                  PASS 1s
+pkgtest-public-portal              PASS 0s
+pkgtest-bid-portal                 PASS 0s
+pkgtest-expert-portal              PASS 0s
+pkgtest-bigscreen                  PASS 1s
+pkgtest-mobile-portal              PASS 0s
+api-build                          PASS 12s
+失败步数: 1 / 28

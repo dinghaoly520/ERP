@@ -1,0 +1,73 @@
+样式表引用： [
+  'http://localhost:3105/_next/static/chunks/%5Broot-of-the-server%5D__0jypxay._.css'
+]
+页面内 <style> 段数： 1 ；下发的 CSS 合计 509685 字符
+样式表里实际命中的规则： [
+ [
+  "background: lab(97.0668 -0.75531 -4.44962 / 0.5); box-shadow: lab(41.843 -1.67371 -14.4627 / 0.1) 2px 2px 6px inset, lab(100 0 0 / 0.55) -1px -1px 3px inset;"
+ ],
+ [
+  "background: lab(100 0 0 / 0.55); box-shadow: lab(100 0 0 / 0.7) 0px 1px inset, lab(47.6955 -1.49864 -10.9385 / 0.1) 2px 2px 5px;"
+ ]
+]
+{
+ "selfCheck": {
+  "tolerance": 0.001,
+  "white_oklch_vs_lab": {
+   "maxAbs": 0.0000234246,
+   "alphaDiff": 0
+  },
+  "tinted_oklch_vs_lab": {
+   "maxAbs": 0.000014299999999998342,
+   "alphaDiff": 0
+  },
+  "neg_hue_258_vs_250": {
+   "maxAbs": 0.00402326,
+   "alphaDiff": 0
+  },
+  "neg_alpha_01_vs_012": {
+   "maxAbs": 0,
+   "alphaDiff": 0.01999999999999999
+  },
+  "neg_L_05_vs_0505": {
+   "maxAbs": 0.0050000000000000044,
+   "alphaDiff": 0
+  },
+  "readback": {
+   "white": [
+    1,
+    0,
+    0,
+    0.55
+   ],
+   "tinted": [
+    0.55,
+    -0.00623734,
+    -0.0293444,
+    0.1
+   ],
+   "box": [
+    0.975,
+    -0.00249494,
+    -0.0117378,
+    0.5
+   ]
+  }
+ }
+}
+
+【内凹盒（席位原专家 / 历轮候选）】比较 670 项计算属性，不同 0 项
+  内联(原): oklch(0.975 0.012 258 / 0.5) || oklch(0.5 0.04 258 / 0.1) 2px 2px 6px 0px inset, oklch(1 0 0 / 0.55) -1px -1px 3px 0px inset
+  类(新)  : lab(97.0668 -0.75531 -4.44962 / 0.5) || lab(41.843 -1.67371 -14.4627 / 0.1) 2px 2px 6px 0px inset, lab(100 0 0 / 0.55) -1px -1px 3px 0px inset
+  对照    : rgba(0, 0, 0, 0) || none
+  归一后  : 底色相同 {"maxAbs":0.00002339999999999981,"alphaDiff":0} ； 阴影相同 {"same":true,"worst":0.0000234246,"worstAlpha":0,"detail":[{"layer":"2px 2px 6px 0px inset","inline":"oklch(0.5 0.04 258 / 0.1)","cls":"lab(41.843 -1.67371 -14.4627 / 0.1)","maxAbs":0.000013399999999996748,"alphaDiff":0},{"layer":"-1px -1px 3px 0px inset","inline":"oklch(1 0 0 / 0.55)","cls":"lab(100 0 0 / 0.55)","maxAbs":0.0000234246,"alphaDiff":0}]} ；对照可分辨: true
+  尺寸 inline/cls/ctrl: 640x44 640x44 640x44
+
+【凸起卡（本轮候选）】比较 670 项计算属性，不同 0 项
+  内联(原): oklch(1 0 0 / 0.55) || oklch(1 0 0 / 0.7) 0px 1px 0px 0px inset, oklch(0.55 0.03 258 / 0.1) 2px 2px 5px 0px
+  类(新)  : lab(100 0 0 / 0.55) || lab(100 0 0 / 0.7) 0px 1px 0px 0px inset, lab(47.6955 -1.49864 -10.9385 / 0.1) 2px 2px 5px 0px
+  对照    : rgba(0, 0, 0, 0) || none
+  归一后  : 底色相同 {"maxAbs":0.0000234246,"alphaDiff":0} ； 阴影相同 {"same":true,"worst":0.0000234246,"worstAlpha":0,"detail":[{"layer":"0px 1px 0px 0px inset","inline":"oklch(1 0 0 / 0.7)","cls":"lab(100 0 0 / 0.7)","maxAbs":0.0000234246,"alphaDiff":0},{"layer":"2px 2px 5px 0px","inline":"oklch(0.55 0.03 258 / 0.1)","cls":"lab(47.6955 -1.49864 -10.9385 / 0.1)","maxAbs":0.000014299999999998342,"alphaDiff":0}]} ；对照可分辨: true
+  尺寸 inline/cls/ctrl: 640x76 640x76 640x76
+
+控制台报错： 0 []

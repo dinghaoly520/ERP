@@ -1,0 +1,139 @@
+  M00 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 基线：不改任何文件
+  M12 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 阴性对照：只改阴影数值（6px→7px）——数值不锁
+  M13 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 阴性对照：多一个元素也用这个类
+  M17 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 阴性对照：规则改成不留空格的紧凑写法（.类{…}）
+  M01 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 删掉 .bc-reextract-carved 整条规则
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+  M02 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 删掉 .bc-reextract-candidate 的 box-shadow 一行
+       ↳ .bc-reextract-candidate 应有阴影，颜色用 oklch
+  M03 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 把 .bc-reextract-candidate 整条规则注释掉
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-candidate」（本轮候选的凸起卡）——实际 0 条
+  M04 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 把 .bc-reextract-carved 挪进 @media（不再是顶层规则）
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+  M05 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 阴影颜色改成 rgba
+       ↳ .bc-reextract-carved 应有阴影，颜色用 oklch
+  M06 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 删掉 .bc-reextract-carved 的 background 一行
+       ↳ .bc-reextract-carved 应有底色
+  M18 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 样式表里改名、弹窗没改（carved→carved2）
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+  M19 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 规则挪进 @layer components（不再是顶层规则）
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-candidate」（本轮候选的凸起卡）——实际 0 条
+  M20 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | box-shadow 的值里没有颜色函数（只剩 var(--x)）
+       ↳ .bc-reextract-candidate 应有阴影，颜色用 oklch
+  M07 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 弹窗里改名（candidate→candidate2），样式表没改
+       ↳ 弹窗里应有 className 带「bc-reextract-candidate」这一类名的元素（本轮候选的凸起卡）
+  M08 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 两处 carved 的用法整行注释掉
+       ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+  M23 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 阴性对照：两处 carved 只注释掉一处（另一处还在用）
+  M09 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 两处 carved 的用法包进 JSX 块注释
+       ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+  M24 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 两处用法都删掉，只在行尾注释里各提一句类名（行尾注释去不掉）
+       ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+  M25 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 两处用法都删掉，类名只存进一个变量、没接到 className 上
+       ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+  M10 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 留着类名，另加一处内联 boxShadow
+       ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+  M11 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 内联阴影写在变量里
+       ↳ 弹窗第 95 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+  M14 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 只把 candidate 的两处用法整行注释掉（carved 仍在用）
+       ↳ 弹窗里应有 className 带「bc-reextract-candidate」这一类名的元素（本轮候选的凸起卡）
+  M16 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 带引号的 'box-shadow' 键
+       ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+  M22 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 两处 carved 的 className 里去掉这个类
+       ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+  M26 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 阴性对照：className 写成单引号字符串
+  M27 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 阴性对照：className 写成花括号里的模板串
+  M28 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 类名在 className 里拼接出来（只认字面类名——已知边界）
+       ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+   C1 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 规则包进不缩进的 @media (max-width:1px) 块（样式表里就有这种不缩进的写法）——实际不会生效
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+   C2 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 规则包进不缩进的 @layer components 块
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+   C3 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 两个类并成一条选择器列表
+   C4 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 规则写成紧凑的一行
+   C5 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 底色写 background-color
+   C7 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 规则前面多出一个没闭合的 .buggy {（花括号深度错乱）
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+   C9 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 声明前面有一个嵌套的 &:hover 块，自己的声明还在
+  C9b 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 底色与阴影只写在嵌套的 &:hover 块里，自己没有
+       ↳ .bc-reextract-candidate 应有底色
+  C10 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | box-shadow 的值是 var(--x)（设计如此：要 oklch 字面值）
+       ↳ .bc-reextract-candidate 应有阴影，颜色用 oklch
+  C13 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 选择器加了 :first-child
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+ C13b 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 选择器是 .bc-reextract-carved-x（前缀相同的另一个类）
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+   T1 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 内联阴影用双引号的键 "box-shadow"
+       ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+   T2 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 内联阴影用计算键 ["boxShadow"]
+       ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+   T3 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 内联阴影写成简写 style={{ boxShadow }}
+       ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+   T4 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 四处 className 写成带 ${…} 的模板串
+   T5 期望 PASS  实得 PASS        OK  pass=4 fail=0 | 另加一处只有底色的内联样式（设计如此：这里只守内联阴影）
+   T6 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 行尾注释里写着 boxShadow:（保守：行尾注释去不掉）
+       ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+   T7 期望 PASS  实得 PASS        OK  pass=4 fail=0 | className 经 cn() 拼出来
+  T16 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 类名挪到 data-surface 属性上
+       ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+  T17 期望 PASS  实得 PASS        OK  pass=4 fail=0 | className、等号、值分三行写
+  T18 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | boxShadow 与冒号之间换行
+       ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+   H1 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | topLevelRules 不认 at 规则（@media 里的也算顶层）
+       ↳ Expected values to be strictly deep-equal:
+   H3 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | ownDeclarations 去不掉嵌套块前面的选择器
+       ↳ 嵌套块不算是它自己的声明
+   H4 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | ownDeclarations 截错方向（留后面的、丢前面的声明）
+       ↳ 嵌套块不算是它自己的声明
+   H5 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | matchingBrace 见到第一个右花括号就返回
+       ↳ Expected values to be strictly deep-equal:
+   H6 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 内联阴影不认赋值写法
+       ↳ Expected values to be strictly equal:
+   H7 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 内联阴影不认带引号的键
+       ↳ Expected values to be strictly equal:
+   H8 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 内联阴影不认简写 { boxShadow }
+       ↳ Expected values to be strictly equal:
+   H9 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | declarationValue 不看属性名前面是什么
+       ↳ 别的属性名的尾巴不算
+  H11 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | 选择器列表不按逗号拆
+       ↳ Expected values to be strictly deep-equal:
+  H12 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | className 的花括号表达式取到第一个右花括号为止
+       ↳ Expected values to be strictly deep-equal:
+  H13 期望 FAIL  实得 FAIL        OK  pass=3 fail=1 | classToken 不看类名后面是什么
+       ↳ Expected values to be strictly equal:
+  R1a 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | 「有且只有一条」放宽成「至少一条」＋样式表里多一条同选择器的后置规则（C6 的形状；应红）
+  R1b 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | 去掉「底色须以 oklch( 开头」＋样式表里底色写成十六进制（应红）
+  R1c 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | 去掉「阴影不得含 rgba/十六进制」＋样式表里阴影写成 rgba（应红）
+  R1d 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | 去掉「阴影须含 oklch(」＋样式表里阴影写成 var(--x)（应红）
+  R2a 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | topLevelRules 去掉引号跟踪（应红：取样抓住）
+  R2b 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | ownDeclarations 去掉引号跟踪（应红：取样抓住）
+  R3a 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | matchingBrace 不把反引号当引号（应红：取样抓住）
+  R3b 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | matchingBrace 不跳过反斜杠转义（应红：取样抓住）
+  R3c 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | 找 className 时去掉词边界（data-className 也算）（应红：取样抓住）
+  N24 期望 FAIL  实得 PASS        BAD pass=4 fail=0 | 四处用法都去掉，类名只出现在 data-className 上（不算用；应红）
+ N20b 期望 PASS  实得 FAIL        BAD pass=3 fail=1 | 四处 className 是「模板串里再嵌模板串」、内层模板串正文里有右花括号（应绿：不误红）
+       ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+ N26b 期望 PASS  实得 FAIL        BAD pass=3 fail=1 | 四处 className 的表达式里有行尾注释、注释里带右花括号（应绿：不误红）
+       ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+   N9 期望 PASS  实得 FAIL        BAD pass=3 fail=1 | 样式表里这条规则前面多一个多余的右花括号（样式表已坏；这条规则没动，不应误红）
+       ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+   Q1 期望 FAIL  实得 SETUP_ERROR BAD pass=None fail=None | topLevelRules：多余的右花括号不重置选择器起点（退回续审前的写法）
+       ⚠ Q1 变异体与原版相同（test）
+   Q2 期望 FAIL  实得 SETUP_ERROR BAD pass=None fail=None | matchingBrace：模板串里的 ${ 不回到代码态
+       ⚠ Q2 变异体与原版相同（test）
+   Q3 期望 FAIL  实得 SETUP_ERROR BAD pass=None fail=None | matchingBrace：${ 配对的右花括号关上后不回到模板串
+       ⚠ Q3 变异体与原版相同（test）
+   Q4 期望 FAIL  实得 SETUP_ERROR BAD pass=None fail=None | matchingBrace：代码态里不跳过行尾注释
+       ⚠ Q4 变异体与原版相同（test）
+   Q5 期望 FAIL  实得 SETUP_ERROR BAD pass=None fail=None | matchingBrace：右花括号弹掉的不是 ${ 也回到模板串
+       ⚠ Q5 变异体与原版相同（test）
+   Q6 期望 FAIL  实得 SETUP_ERROR BAD pass=None fail=None | ownDeclarationsOf：选择器改成按「包含」匹配（.bc-reextract-carved-x 也算）
+       ⚠ Q6 变异体与原版相同（test）
+   Q7 期望 FAIL  实得 SETUP_ERROR BAD pass=None fail=None | rulesFor 用的不是传入的选择器（恒找 .top）
+       ⚠ Q7 变异体与原版相同（test）
+   Q8 期望 FAIL  实得 SETUP_ERROR BAD pass=None fail=None | matchingBrace：${ 那一层记成普通花括号（关上后不回到模板串）
+       ⚠ ('Q8', 'test')
+   Q9 期望 FAIL  实得 SETUP_ERROR BAD pass=None fail=None | matchingBrace：单双引号字符串里的 ${ 也当成回到代码态
+       ⚠ ('Q9', 'test')
+
+原有 59 个里符合期望 59 个；新增 22 个里符合期望 0 个；合计 81 个，不符 22 个（阶段 before，树 ）

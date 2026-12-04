@@ -1,0 +1,914 @@
+[
+ {
+  "id": "M00",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": []
+ },
+ {
+  "id": "M12",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M13",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M17",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M01",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M02",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   ".bc-reextract-candidate 应有阴影，颜色用 oklch"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M03",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-candidate」（本轮候选的凸起卡）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M04",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M05",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   ".bc-reextract-carved 应有阴影，颜色用 oklch"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M06",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   ".bc-reextract-carved 应有底色"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M18",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M19",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-candidate」（本轮候选的凸起卡）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M20",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   ".bc-reextract-candidate 应有阴影，颜色用 oklch"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "M07",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗里应有 className 带「bc-reextract-candidate」这一类名的元素（本轮候选的凸起卡）"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M08",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M23",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M09",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M24",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M25",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M10",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M11",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗第 95 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M14",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗里应有 className 带「bc-reextract-candidate」这一类名的元素（本轮候选的凸起卡）"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M16",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M22",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M26",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M27",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "M28",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "C1",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C2",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C3",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C4",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C5",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C7",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C9",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C9b",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   ".bc-reextract-candidate 应有底色"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C10",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   ".bc-reextract-candidate 应有阴影，颜色用 oklch"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C13",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "C13b",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/app/globals.css"
+  ]
+ },
+ {
+  "id": "T1",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "T2",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "T3",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "T4",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "T5",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "T6",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "T7",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "T16",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "T17",
+  "expect": "PASS",
+  "got": "PASS",
+  "ok": true,
+  "passed": 4,
+  "failed": 0,
+  "file_level_error": false,
+  "messages": [],
+  "exit": 0,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "T18",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/components/projects/bid-confirm/re-extract-modal.tsx"
+  ]
+ },
+ {
+  "id": "H1",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "Expected values to be strictly deep-equal:"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H3",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "嵌套块不算是它自己的声明"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H4",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "嵌套块不算是它自己的声明"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H5",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "Expected values to be strictly deep-equal:"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H6",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "Expected values to be strictly equal:"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H7",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "Expected values to be strictly equal:"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H8",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "Expected values to be strictly equal:"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H9",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "别的属性名的尾巴不算"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H11",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "Expected values to be strictly deep-equal:"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H12",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "Expected values to be strictly deep-equal:"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ },
+ {
+  "id": "H13",
+  "expect": "FAIL",
+  "got": "FAIL",
+  "ok": true,
+  "passed": 3,
+  "failed": 1,
+  "file_level_error": false,
+  "messages": [
+   "Expected values to be strictly equal:"
+  ],
+  "exit": 1,
+  "changed": [
+   "apps/web/src/lib/re-extract-shadow-classes.test.ts"
+  ]
+ }
+]

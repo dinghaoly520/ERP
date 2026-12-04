@@ -1,0 +1,10 @@
+{"pair":"carved A–A2 同一元素两次（时间基线）","sameSize":true,"pixels":112640,"differing":0,"maxChannelDiff":0,"rowsWithDiff":0,"sampleRows":[]}
+{"pair":"carved A–B 同为内联、不同位置（位置基线）","sameSize":true,"pixels":112640,"differing":733,"maxChannelDiff":17,"rowsWithDiff":40,"sampleRows":[[0,74],[1,60],[2,54],[3,48],[4,44],[5,40]]}
+{"pair":"carved C–D 同为类、不同位置（位置基线）","sameSize":true,"pixels":112640,"differing":693,"maxChannelDiff":1,"rowsWithDiff":23,"sampleRows":[[34,4],[35,34],[36,15],[37,20],[38,27],[39,32]]}
+{"pair":"carved A–C 内联 vs 类（要回答的）","sameSize":true,"pixels":112640,"differing":1470,"maxChannelDiff":17,"rowsWithDiff":56,"sampleRows":[[0,74],[1,60],[2,54],[3,48],[4,44],[5,40]]}
+{"pair":"carved B–D 内联 vs 类（另一对）","sameSize":true,"pixels":112640,"differing":1124,"maxChannelDiff":2,"rowsWithDiff":27,"sampleRows":[[4,1],[31,12],[32,15],[33,37],[34,39],[35,85]]}
+{"pair":"candidate A–A2 同一元素两次（时间基线）","sameSize":true,"pixels":194560,"differing":542,"maxChannelDiff":1,"rowsWithDiff":41,"sampleRows":[[37,1],[38,4],[39,8],[40,12],[41,13],[42,12]]}
+{"pair":"candidate A–B 同为内联、不同位置（位置基线）","sameSize":true,"pixels":194560,"differing":15908,"maxChannelDiff":11,"rowsWithDiff":65,"sampleRows":[[0,1274],[1,1273],[2,1272],[3,1268],[4,1265],[5,1257]]}
+{"pair":"candidate C–D 同为类、不同位置（位置基线）","sameSize":true,"pixels":194560,"differing":8783,"maxChannelDiff":26,"rowsWithDiff":86,"sampleRows":[[34,4],[35,4],[36,49],[37,54],[38,67],[39,73]]}
+{"pair":"candidate A–C 内联 vs 类（要回答的）","sameSize":true,"pixels":194560,"differing":16032,"maxChannelDiff":11,"rowsWithDiff":60,"sampleRows":[[0,1274],[1,1273],[2,1272],[3,1268],[4,1265],[5,1257]]}
+{"pair":"candidate B–D 内联 vs 类（另一对）","sameSize":true,"pixels":194560,"differing":9533,"maxChannelDiff":26,"rowsWithDiff":86,"sampleRows":[[34,4],[35,4],[36,49],[37,55],[38,71],[39,88]]}

@@ -1,0 +1,105 @@
+ M00 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ M12 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ M13 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ M17 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ M01 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+ M02 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ .bc-reextract-candidate 应有阴影，颜色用 oklch
+ M03 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-candidate」（本轮候选的凸起卡）——实际 0 条
+ M04 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+ M05 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ .bc-reextract-carved 应有阴影，颜色用 oklch
+ M06 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ .bc-reextract-carved 应有底色
+ M18 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+ M19 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-candidate」（本轮候选的凸起卡）——实际 0 条
+ M20 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ .bc-reextract-candidate 应有阴影，颜色用 oklch
+ M07 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗里应有 className 带「bc-reextract-candidate」这一类名的元素（本轮候选的凸起卡）
+ M08 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+ M23 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ M09 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+ M24 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+ M25 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+ M10 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+ M11 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗第 95 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+ M14 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗里应有 className 带「bc-reextract-candidate」这一类名的元素（本轮候选的凸起卡）
+ M16 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+ M22 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+ M26 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ M27 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ M28 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+  C1 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+  C2 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+  C3 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+  C4 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+  C5 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+  C7 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+  C9 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ C9b 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ .bc-reextract-candidate 应有底色
+ C10 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ .bc-reextract-candidate 应有阴影，颜色用 oklch
+ C13 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+C13b 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ globals.css 顶层应有且只有一条规则的选择器里有「.bc-reextract-carved」（席位原专家与历轮候选的内凹盒）——实际 0 条
+  T1 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+  T2 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+  T3 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+  T4 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+  T5 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+  T6 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+  T7 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ T16 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗里应有 className 带「bc-reextract-carved」这一类名的元素（席位原专家与历轮候选的内凹盒）
+ T17 期望 PASS 实得 PASS OK  pass=4 fail=0 | 
+ T18 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 弹窗第 340 行不应写内联阴影（cgzxui 红牌）——底色与阴影写进 globals.css 的类
+  H1 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ Expected values to be strictly deep-equal:
+  H3 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 嵌套块不算是它自己的声明
+  H4 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 嵌套块不算是它自己的声明
+  H5 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ Expected values to be strictly deep-equal:
+  H6 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ Expected values to be strictly equal:
+  H7 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ Expected values to be strictly equal:
+  H8 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ Expected values to be strictly equal:
+  H9 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ 别的属性名的尾巴不算
+ H11 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ Expected values to be strictly deep-equal:
+ H12 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ Expected values to be strictly deep-equal:
+ H13 期望 FAIL 实得 FAIL OK  pass=3 fail=1 | 
+        ↳ Expected values to be strictly equal:
+
+合计 59 个，符合期望 59 个，不符 0 个

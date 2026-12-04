@@ -1,0 +1,33 @@
+136o 整套验证汇总（CI validate 作业 28 步的复刻；脚本 /tmp/136-followup/validate-wt.sh，在隔离工作区上跑）
+跑的时间：2026-12-04 18:44:37
+
+=== 汇总（树：1e9010e18，已跟踪脏文件 0，工作区 /home/asus/桌面/ERP/.worktrees/136o-redcard/water-erp）
+prisma-validate                    PASS 1s
+api-tsc                            PASS 10s
+tsc-web                            PASS 13s
+tsc-bid-portal                     PASS 3s
+tsc-expert-portal                  PASS 4s
+tsc-supplier-portal-next           PASS 5s
+tsc-public-portal                  PASS 2s
+tsc-assistant                      PASS 2s
+tsc-bigscreen                      PASS 1s
+tsc-mobile-portal                  PASS 3s
+api-eslint                         PASS 7s
+redcards                           PASS 2s
+copy-lint-selftest                 PASS 2s
+copy-lint                          PASS 1s
+hand-color-selftest                PASS 1s
+hand-color                         PASS 1s
+api-jest-utc                       PASS 34s
+api-jest-local                     PASS 34s
+pkgtest-shared                     PASS 0s
+pkgtest-supplier-portal-next       PASS 5s
+pkgtest-web                        PASS 3s
+pkgtest-assistant                  PASS 0s
+pkgtest-public-portal              PASS 0s
+pkgtest-bid-portal                 PASS 1s
+pkgtest-expert-portal              PASS 0s
+pkgtest-bigscreen                  PASS 0s
+pkgtest-mobile-portal              PASS 0s
+api-build                          PASS 10s
+失败步数: 0 / 28
