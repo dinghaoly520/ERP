@@ -13,7 +13,8 @@
  * 接口规则改了小数位，这里的数要跟着改。
  *
  * 查的范围：门户源码里每个原生 `<input>`，加上登记的包装件（`<SpInput …>`——它内部把属性原样转给 <input>，type 由调用方给）。
- * 判不了的（type 是看不出取值的动态值；属性整个展开传进来的 <input>；步长看不出是多少）不悄悄放过：要么登记，要么报错。
+ * 判不了的（type 是看不出取值的动态值；type 由展开属性决定——没写 type、或者展开属性排在 type 的后面；步长看不出是多少）
+ * 不悄悄放过：要么登记，要么报错。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -44,10 +45,12 @@ function sourceFiles(dir = SRC, out: Source[] = []): Source[] {
 
 type InputTag = { file: string; tag: string; line: number; attrs: string };
 
-/** 自己不写 type、由调用方给的原生 `<input>`（属性里带展开属性 `{...rest}`）。
+/** type 由调用方给的原生 `<input>`（没写 type、属性里带展开属性 `{...rest}`；或者展开属性排在 type 的后面）。
  *  登记：文件；调用处怎么写（是包装件就写它的标签名，用例把 `<标签名 …>` 当输入框查；页面里辅助函数的返回值留空）；为什么。
  *  没登记的报错让人来看；登记的数目和实际对不上（多出来的、或者那一处不这么写了）「判不了的输入框都登记了」那条用例会红。
- *  留空的那些：调用处把属性合在对象字面量里传进来，这里查不到步长——所以同一个文件里不许出现 `type: "number"`。 */
+ *  带标签名的那些：那个文件里要还有 `function 标签名(`——包装件改了名，登记要跟着改，不然调用处就从扫描里消失了。
+ *  留空的那些：调用处把属性合在对象字面量里传进来，这里查不到步长——所以同一个文件里不许出现字符串字面量 "number"
+ *  （直接写 type、写在三元里、先存进常量，都算）。 */
 const TYPE_FROM_CALLER: Array<[file: string, wrapperTag: string, why: string]> = [
   ["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],
   ["app/register/page.tsx", "", "inp 辅助函数的返回值：extra 由本页调用处用对象字面量给，没有传 type 的调用"],
@@ -55,8 +58,9 @@ const TYPE_FROM_CALLER: Array<[file: string, wrapperTag: string, why: string]> =
 ];
 const WRAPPER_TAGS = TYPE_FROM_CALLER.map(([, tag]) => tag).filter(Boolean);
 
-/** 属性段里有没有展开属性（JSX 的 `{...rest}`，写在属性这一层）——事件处理函数里 `({ ...f })` 那种对象展开不算 */
-function hasSpreadAttr(attrs: string): boolean {
+/** 属性段里第一个展开属性（JSX 的 `{...rest}`，写在属性这一层）在属性段里的位置——没有返回 -1。
+ *  事件处理函数里 `({ ...f })` 那种对象展开不算（它不在属性这一层） */
+function spreadAttrAt(attrs: string): number {
   let depth = 0;
   let quote: string | null = null;
   for (let i = 0; i < attrs.length; i++) {
@@ -65,17 +69,17 @@ function hasSpreadAttr(attrs: string): boolean {
       if (ch === quote) quote = null;
     } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
     else if (ch === "{") {
-      if (depth === 0 && /^\{\s*\.\.\./.test(attrs.slice(i))) return true;
+      if (depth === 0 && /^\{\s*\.\.\./.test(attrs.slice(i))) return i;
       depth++;
     } else if (ch === "}") depth--;
   }
-  return false;
+  return -1;
 }
 
 /** 源码里每个 <input …>，连同登记的包装件 <SpInput …>：所在文件、标签名、行、属性段。
  *  找标签的结尾要认得属性里的引号和花括号——`onChange={() => …}` 里那个 > 不是标签的结尾。
  *  属性段读不懂时不悄悄跳过（跳过等于这个输入框不查），而是报错：花括号对不上（属性里的正则字面量带了 }）、
- *  到文件结尾都没找到标签的结尾（属性里的正则字面量带了引号，引号会配错对）。 */
+ *  到文件结尾都没找到标签的结尾（多半是属性里的正则字面量带了引号，引号配错了对）。 */
 function inputTags(source: Source): InputTag[] {
   const open = new RegExp(`<(${["input", ...WRAPPER_TAGS].join("|")})(?=[\\s/>])`, "g");
   const out: InputTag[] = [];
@@ -99,31 +103,36 @@ function inputTags(source: Source): InputTag[] {
       throw new Error(`读不懂 ${source.file}:${line} 的 <${m[1]}> 的属性段：花括号对不上（属性里的正则字面量带了 }？）`);
     }
     if (i >= source.src.length) {
-      throw new Error(`读不懂 ${source.file}:${line} 的 <${m[1]}> 的属性段：到文件结尾都没找到标签的结尾（属性里的正则字面量带了引号，引号会配错对）`);
+      throw new Error(`读不懂 ${source.file}:${line} 的 <${m[1]}> 的属性段：到文件结尾都没找到标签的结尾（多半是属性里的正则字面量带了引号，引号配错了对）`);
     }
     out.push({ file: source.file, tag: m[1], line, attrs: source.src.slice(open.lastIndex, i) });
   }
   return out;
 }
 
-/** 属性段里某个属性：没写（none）；写成字面（literal）；写在花括号里（expr，取花括号里面的内容） */
-function attrOf(attrs: string, name: string): { kind: "none" } | { kind: "literal" | "expr"; value: string } {
+/** 属性段里某个属性：没写（none）；写了的取它的值（字面去掉引号；写在花括号里取花括号里面的内容）和它在属性段里的位置。
+ *  没写的位置记 -1——排在任何展开属性的前面 */
+type Attr = { kind: "none" | "literal" | "expr"; value: string; at: number };
+function attrOf(attrs: string, name: string): Attr {
   const m = new RegExp(`(?:^|[\\s/])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|\\{([^}]*)\\})`).exec(attrs);
-  if (!m) return { kind: "none" };
-  return m[3] != null ? { kind: "expr", value: m[3].trim() } : { kind: "literal", value: m[1] ?? m[2] ?? "" };
+  if (!m) return { kind: "none", value: "", at: -1 };
+  const at = m.index;
+  return m[3] != null ? { kind: "expr", value: m[3].trim(), at } : { kind: "literal", value: m[1] ?? m[2] ?? "", at };
 }
 
 const unquote = (s: string) => s.replace(/^['"]|['"]$/g, "");
 
-/** 步长写得算不算数：没写、undefined、null 都算没写；写了要是正数或 any——别的值（0、负数、不是数的字符串）
- *  浏览器一律按步长 1 算，等于没写。写在花括号里、又看不出是多少的（step={STEP}）判不了，报错让人写成字面。 */
+/** 步长写得算不算数——按浏览器认不认来定（Chrome 153 实测，离页面的同类输入框）。
+ *  没写、undefined、null 都算没写；写了要是「大于 0 的浮点数字面」或 any。别的值——0、负数、不是数的字符串、带空格
+ *  （前后带空格、制表、换行）、带加号（+0.5）——浏览器都不认，按默认步长 1 算，等于没写。浏览器认的写法：0.01、.5、
+ *  5e-1、0.50、ANY（不分大小写）。写在花括号里、又看不出是多少的（step={STEP}）判不了，报错让人写成字面。 */
 function stepOf(tag: InputTag): string {
   const step = attrOf(tag.attrs, "step");
   if (step.kind === "none") return "";
-  const value = unquote(step.value).trim();
+  const value = unquote(step.value);
   if (value === "undefined" || value === "null") return "";
-  if (value === "any") return "any";
-  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) {
+  if (/^any$/i.test(value)) return "any";
+  if (/^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) {
     const n = Number(value);
     return n > 0 ? String(n) : "";
   }
@@ -131,7 +140,7 @@ function stepOf(tag: InputTag): string {
   throw new Error(`${tag.file}:${tag.line}：<${tag.tag}> 的步长写在花括号里、这里看不出是多少（step={${step.value}}）：写成字面 step={0.01} 或 step="0.01"，用例才认得`);
 }
 
-/** 「条件 ? 取值一 : 取值二」按最外层的三元拆开：条件里是什么不管；不是这种形状返回 null */
+/** 「条件 ? 取值一 : 取值二」按最外层的三元拆开：条件里是什么不管（`??`、`?.` 不当成三元）；不是这种形状返回 null */
 function splitTernary(expr: string): [string, string, string] | null {
   let depth = 0;
   let quote: string | null = null;
@@ -140,13 +149,14 @@ function splitTernary(expr: string): [string, string, string] | null {
   let yesStart = -1;
   for (let i = 0; i < expr.length; i++) {
     const ch = expr[i];
+    const prev = expr[i - 1];
     const next = expr[i + 1];
     if (quote) {
       if (ch === quote) quote = null;
     } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
     else if (ch === "(" || ch === "[" || ch === "{") depth++;
     else if (ch === ")" || ch === "]" || ch === "}") depth--;
-    else if (depth === 0 && ch === "?" && next !== "?" && next !== "." && next !== ":") {
+    else if (depth === 0 && ch === "?" && next !== "?" && prev !== "?" && next !== "." && next !== ":") {
       level++;
       if (level === 1) {
         condEnd = i;
@@ -160,14 +170,40 @@ function splitTernary(expr: string): [string, string, string] | null {
   return null;
 }
 
+/** 去掉整个包在外面的括号：`(a ? "text" : "password")` → `a ? "text" : "password"`。括号不配平、或者只包了一部分的原样返回 */
+function unwrapParens(expr: string): string {
+  for (;;) {
+    if (!expr.startsWith("(")) return expr;
+    let depth = 0;
+    let quote: string | null = null;
+    let closedAt = -1;
+    for (let i = 0; i < expr.length; i++) {
+      const ch = expr[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+      else if (ch === "(") depth++;
+      else if (ch === ")") {
+        depth--;
+        if (depth === 0) {
+          closedAt = i;
+          break;
+        }
+      }
+    }
+    if (closedAt !== expr.length - 1) return expr;
+    expr = expr.slice(1, -1).trim();
+  }
+}
+
 /** type 写在花括号里时能判定的取值：整个是一个字面，或者「条件 ? 字面 : 字面」（两头的分支都是字面，条件里是什么不管，
- *  分支还可以再套一层三元）。取到的是这些字面。判不了返回 null——`type={kind}`、`type={type ?? "text"}`
- *  （取值里混着别的变量）都算判不了：判不了不等于不是。 */
+ *  分支还可以再套一层三元；整个包在括号里的也一样）。取到的是这些字面。判不了返回 null——`type={kind}`、
+ *  `type={type ?? "text"}`（取值里混着别的变量）都算判不了：判不了不等于不是。 */
 function typeLiterals(expr: string): string[] | null {
-  const trimmed = expr.trim();
-  const one = /^"([^"]*)"$|^'([^']*)'$/.exec(trimmed);
+  const bare = unwrapParens(expr.trim());
+  const one = /^"([^"]*)"$|^'([^']*)'$/.exec(bare);
   if (one) return [one[1] ?? one[2]];
-  const ternary = splitTernary(trimmed);
+  const ternary = splitTernary(bare);
   if (!ternary) return null;
   const yes = typeLiterals(ternary[1]);
   const no = typeLiterals(ternary[2]);
@@ -175,11 +211,21 @@ function typeLiterals(expr: string): string[] | null {
 }
 
 /** type 写在花括号里、又看不出取值的输入框（`<input type={type}>`）：登记它为什么不会是数字输入框。
- *  登记四项：文件；花括号里的写法；依据——那个文件里把 type 限定成哪几种的写法，要一直找得到；说明。
+ *  登记四项：文件；花括号里的写法；依据——那个文件里这个组件的属性把 type 限定成哪几种的写法（锚在函数定义上），
+ *  要一直找得到；说明。
  *  没登记的用例直接报错——判不了不等于不是。依据找不到了、同一种写法多出来一个，「判不了的输入框都登记了」那条用例会红。 */
 const DYNAMIC_TYPE_NOT_NUMBER: Array<[file: string, expr: string, proof: RegExp, why: string]> = [
-  ["components/ui.tsx", "type", /type\?: "date" \| "datetime-local" \| "time" \| "month"(?!\s*\|)/, "SpDateInput：属性把 type 限定为 date / datetime-local / time / month"],
+  ["components/ui.tsx", "type", /function SpDateInput\(\{[^}]*\}: [^{]*\{ type\?: "date" \| "datetime-local" \| "time" \| "month"(?!\s*\|)/, "SpDateInput：属性把 type 限定为 date / datetime-local / time / month"],
 ];
+
+/** 这个输入框的 type 由调用方给，这里判不了是不是数字输入框：没写 type、属性里有展开属性；或者展开属性排在 type 的后面
+ *  （JSX 里后面的属性盖掉前面的，前面写的 type 说了不算）。展开属性排在 type 前面的不算——type 写在后面，是它说了算。
+ *  type 是看不出取值的动态值的那种不算——它归另一张登记表管 */
+function typeFromCaller(tag: InputTag): boolean {
+  const type = attrOf(tag.attrs, "type");
+  if (type.kind === "expr" && !typeLiterals(type.value)) return false;
+  return type.at < spreadAttrAt(tag.attrs);
+}
 
 /** 门户里全部数字输入框（原生的和登记的包装件），各带它写得算数的步长（没写、写了不算数都是空串）。 */
 function numberInputs(sources: Source[]): Array<InputTag & { step: string }> {
@@ -187,24 +233,25 @@ function numberInputs(sources: Source[]): Array<InputTag & { step: string }> {
   for (const source of sources) {
     for (const tag of inputTags(source)) {
       const type = attrOf(tag.attrs, "type");
-      if (type.kind === "none" && tag.tag === "input" && hasSpreadAttr(tag.attrs)) {
+      const values = type.kind === "expr" ? typeLiterals(type.value) : null;
+      if (type.kind === "expr" && !values) {
+        const known = DYNAMIC_TYPE_NOT_NUMBER.some(([file, expr]) => file === tag.file && expr === type.value);
+        if (!known) {
+          throw new Error(`${tag.file}:${tag.line}：<${tag.tag}> 的 type 是动态值（${type.value}），这里判不了是不是数字输入框——是数字的就写明步长，不是的在 DYNAMIC_TYPE_NOT_NUMBER 里登记`);
+        }
+        // 登记担保的是这一个输入框；展开属性排在 type 后面的也一并算在内（登记的那一处内部就是这样写的）
+        continue;
+      }
+      if (typeFromCaller(tag)) {
+        if (tag.tag !== "input") {
+          throw new Error(`${tag.file}:${tag.line}：<${tag.tag}> 的属性是展开传进来的（{...props}），type 可能跟着进来，这里判不了是不是数字输入框——把 type 写出来，写在展开属性的后面`);
+        }
         if (!TYPE_FROM_CALLER.some(([file]) => file === tag.file)) {
-          throw new Error(`${tag.file}:${tag.line}：<input> 的属性是展开传进来的（{...rest}），自己没写 type，这里判不了是不是数字输入框——是包装件或辅助函数的内部实现就在 TYPE_FROM_CALLER 里登记；是数字输入框就直接写 type 和步长`);
+          throw new Error(`${tag.file}:${tag.line}：<input> 的属性是展开传进来的（{...rest}），type 可能跟着进来，这里判不了是不是数字输入框——展开属性排在 type 后面时，前面写的 type 不算；是包装件或辅助函数的内部实现就在 TYPE_FROM_CALLER 里登记；是数字输入框就把 type 写到展开属性的后面、写上步长`);
         }
         continue; // type 由调用方给，到写 <SpInput …> 的地方去查（那里也在这一份扫描里）
       }
-      let isNumber = type.kind === "literal" && type.value === "number";
-      if (type.kind === "expr") {
-        const values = typeLiterals(type.value);
-        if (!values) {
-          const known = DYNAMIC_TYPE_NOT_NUMBER.some(([file, expr]) => file === tag.file && expr === type.value);
-          if (!known) {
-            throw new Error(`${tag.file}:${tag.line}：<${tag.tag}> 的 type 是动态值（${type.value}），这里判不了是不是数字输入框——是数字的就写明步长，不是的在 DYNAMIC_TYPE_NOT_NUMBER 里登记`);
-          }
-          continue;
-        }
-        isNumber = values.includes("number");
-      }
+      const isNumber = values ? values.includes("number") : type.kind === "literal" && type.value === "number";
       if (!isNumber) continue;
       out.push({ ...tag, step: stepOf(tag) });
     }
@@ -235,7 +282,7 @@ test("门户里每个数字输入框都写明步长（提交页、多轮报价�
   assert.deepEqual(
     missing,
     [],
-    "数字输入框没有写步长——浏览器按步长 1 校验，带小数的值在原生校验里是「无效」；数字输入框都写 step，取接口接受的最小单位。步长写成 undefined、null、0、负数或不是数的值，浏览器同样按 1 算，也算没写。写在行尾注释里的 <input> 会被当成真的标签，挪到整行注释",
+    "数字输入框没有写步长——浏览器按步长 1 校验，带小数的值在原生校验里是「无效」；数字输入框都写 step，取接口接受的最小单位。步长写成 undefined、null、0、负数、带空格或不是数的值，浏览器同样按 1 算，也算没写。写在行尾注释里的 <input> 会被当成真的标签，挪到整行注释",
   );
   for (const file of [SUBMIT_PAGE, QUOTE_PAGE]) {
     assert.ok(found.some((t) => t.file === file), `没有扫到 ${file} 的数字输入框——扫描漏了文件，或者那一处换了写法`);
@@ -272,7 +319,7 @@ test("判不了的输入框都登记了，登记的还在用", () => {
   const registered: Record<string, number> = {};
   for (const s of all) {
     for (const t of inputTags(s)) {
-      if (t.tag === "input" && attrOf(t.attrs, "type").kind === "none" && hasSpreadAttr(t.attrs)) inside[t.file] = (inside[t.file] || 0) + 1;
+      if (t.tag === "input" && typeFromCaller(t)) inside[t.file] = (inside[t.file] || 0) + 1;
     }
   }
   for (const [file] of TYPE_FROM_CALLER) registered[file] = (registered[file] || 0) + 1;
@@ -285,12 +332,21 @@ test("判不了的输入框都登记了，登记的还在用", () => {
       noLonger.length ? `登记的「type 由调用方给」的 <input>（${noLonger.join("、")}）已经不是这种写法——登记用不上了，删掉` : "",
     ].filter(Boolean).join("；"),
   );
-  // 没登记标签名的那些（页面里辅助函数的返回值）：调用处把属性合在对象字面量里传，查不到步长
+  // 带标签名的那些（包装件）：包装件还在那个文件里、还叫这个名字——改了名，写 <SpInput …> 的地方就从扫描里消失了
+  for (const [file, wrapperTag, why] of TYPE_FROM_CALLER) {
+    if (!wrapperTag) continue;
+    assert.ok(
+      (sourceOf(file)?.src ?? "").includes(`function ${wrapperTag}(`),
+      `登记的包装件 ${wrapperTag}（${file}；${why}）——那个文件里找不到 function ${wrapperTag}( 了：包装件改了名，登记要跟着改，不然写 <${wrapperTag} …> 的地方就从扫描里消失了`,
+    );
+  }
+  // 没登记标签名的那些（页面里辅助函数的返回值）：调用处把属性合在对象字面量里传，查不到步长——所以那个文件里
+  // 不许出现字符串字面量 "number"（直接写 type、写在三元里、先存进常量，都算）
   for (const [file, wrapperTag, why] of TYPE_FROM_CALLER) {
     if (wrapperTag) continue;
     assert.ok(
-      !/\btype\s*:\s*["']number["']/.test(sourceOf(file)?.src ?? ""),
-      `${file} 里有对象字面量写着 type: "number"——属性是合起来传给输入框的（${why}），这里查不到步长；数字输入框请写成原生 <input type="number" step=…>`,
+      !/["'`]number["'`]/.test(sourceOf(file)?.src ?? ""),
+      `${file} 里出现了字符串字面量 "number"——这个文件里有「type 由调用方用对象字面量给」的输入框（${why}），数字框在这里查不到步长；数字输入框请写成原生 <input type="number" step=…>`,
     );
   }
 });
@@ -311,10 +367,11 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
         '<input type="text" step={1} />',
         "<input onChange={(e) => set((f) => ({ ...f, name: e.target.value }))} />",
         '<input type="number" step="0.25" />',
+        '<input placeholder="a {...p} b" />',
       ].join("\n"),
     ),
     ["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25"],
-    "引号里的 > 不是结尾（第 2 行的步长在引号后面也读得到）、花括号里的 > 不是结尾（第 4 行的步长在箭头函数后面也读得到）、步长写成 0.01、'0.01'、\"0.01\"、{0.5} 都算数、密码框那种在文字与密码之间切的动态 type 不算数字、没有 type 的按文本框不算、文本框带着 step 也不算、标签名连着别的字的不算、属性名以 type 结尾的不算、事件处理函数里的对象展开不算展开属性（第 10 行——算的话这个没登记的文件会报错）",
+    "引号里的 > 不是结尾（第 2 行的步长在引号后面也读得到）、花括号里的 > 不是结尾（第 4 行的步长在箭头函数后面也读得到）、步长写成 {0.5}、'0.01'、{0.0001}、\"0.25\" 都算数、密码框那种在文字与密码之间切的动态 type 不算数字、没有 type 的按文本框不算、文本框带着 step 也不算、标签名连着别的字的不算、属性名以 type 结尾的不算、事件处理函数里的对象展开不算展开属性（第 10 个样本，拼出来在第 13 行——算的话这个没登记的文件会报错）、属性值引号里的 {...} 也不算展开属性（第 15 行——算的话同样会报错）",
   );
   assert.deepEqual(
     steps(
@@ -326,21 +383,31 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
         '<input type="number" step="abc" />',
         '<input type="number" step="any" />',
         '<input type="number" step={1e-4} />',
-        '<input type="number" step=" 0.25 " />',
         '<input type="number" step=".5" />',
+        '<input type="number" step="ANY" />',
+        '<input type="number" step=" 0.25" />',
+        '<input type="number" step="0.5 " />',
+        '<input type="number" step="+0.5" />',
+        '<input type="number" step=" any " />',
+        '<input type="number" step={ 0.75 } />',
       ].join("\n"),
     ),
-    ["1:", "2:", "3:", "4:", "5:", "6:any", "7:0.0001", "8:0.25", "9:0.5"],
-    "步长写了要算数：undefined、null、负数、0、不是数的字符串都当没写（浏览器按步长 1 算）；any 算写了；写成 1e-4、带空格、.5 都按数值认",
+    ["1:", "2:", "3:", "4:", "5:", "6:any", "7:0.0001", "8:0.5", "9:any", "10:", "11:", "12:", "13:", "14:0.75"],
+    "步长写了要算数，按浏览器认不认来定：undefined、null、负数、0、不是数的字符串都当没写；any 算写了（不分大小写）；写成 1e-4、.5 都按数值认；字符串里带空格、带加号的浏览器不认，当没写；写在花括号里的空格不算",
   );
   assert.deepEqual(
     steps([
       '<input type={showPwd ? "text" : "password"} />',
       '<input type={mode === "num" ? "number" : "text"} step={0.5} />',
       '<input type={a ? "text" : b ? "number" : "password"} step="0.01" />',
+      '<input type={(a ? "text" : "password")} />',
+      '<input type={(mode === "num" ? "number" : "text")} step={0.25} />',
+      '<input type={a?.b ?? c ? "text" : "password"} />',
+      '<input type={mode === "a?b" ? "number" : "text"} step={0.5} />',
+      '<input type={("a)")} />',
     ].join("\n")),
-    ["2:0.5", "3:0.01"],
-    "动态 type 整个是一个字面、或者两头的分支都是字面（分支再套一层三元也算）才判得了——是数字的照查步长（第 2、3 行），不是的放过（第 1 行）",
+    ["2:0.5", "3:0.01", "5:0.25", "7:0.5"],
+    "动态 type 整个是一个字面、或者两头的分支都是字面（分支再套一层三元、整个包在括号里也算）才判得了——是数字的照查步长（第 2、3、5、7 行），不是的放过（第 1、4、6、8 行）；条件里的 ?. 和 ?? 不当成三元，引号里的 ? 和括号也不当成（第 7 行条件里的 \"a?b\"、第 8 行括号里带着 ) 的字面）",
   );
   const wrapper = {
     file: "components/ui.tsx",
@@ -349,12 +416,14 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
       '<SpInput type="number" min={0} />',
       "<SpInput type={'number'} step={0.5} />",
       '<SpInput type="password" />',
+      '<SpInput {...props} type="password" />',
+      '<input type="text" {...rest} />',
     ].join("\n"),
   };
   assert.deepEqual(
     numberInputs([wrapper]).map((t) => `${t.line}:${t.step}`),
     ["2:", "3:0.5"],
-    "登记的包装件按输入框查，在哪个文件里写的都算（第 2、3 行）；包装件内部那一个不在这里判（第 1 行）；包装件上的密码框不算（第 4 行）",
+    "登记的包装件按输入框查，在哪个文件里写的都算（第 2、3 行）；包装件内部那一个不在这里判（第 1 行）；包装件上的密码框不算（第 4 行）；展开属性排在 type 前面的照常判（第 5 行）；原生 <input> 先写了 type、后面又跟展开属性的，那个 type 说了不算，和第 1 行一样按「type 由调用方给」处理——登记过的文件放行（第 6 行）",
   );
   const undecidable: Array<[file: string, src: string, expected: RegExp]> = [
     ["样本.tsx", '<input type="number" step={STEP} />', /样本\.tsx:1.*步长写在花括号里、这里看不出是多少.*step=\{STEP\}/],
@@ -363,7 +432,10 @@ test("取输入框属性的那几个函数：下面几种写法都认得（上�
     ["样本.tsx", '<input type={mode ? kind : "text"} />', /样本\.tsx:1：<input> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],
     ["样本.tsx", '<input type={"number" as const} />', /样本\.tsx:1：<input> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],
     ["样本.tsx", "<input {...props} />", /样本\.tsx:1.*展开传进来.*TYPE_FROM_CALLER/],
-    ["components/ui.tsx", `${wrapper.src}\n<SpInput type={kind} />`, /components\/ui\.tsx:5：<SpInput> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],
+    ["样本.tsx", '<input type="text" {...props} />', /样本\.tsx:1.*展开传进来.*TYPE_FROM_CALLER/],
+    ["components/ui.tsx", `${wrapper.src}\n<SpInput type={kind} />`, /components\/ui\.tsx:7：<SpInput> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],
+    ["components/ui.tsx", "<SpInput {...props} />", /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],
+    ["components/ui.tsx", '<SpInput type="text" {...props} />', /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],
   ];
   for (const [file, src, expected] of undecidable) {
     assert.throws(() => numberInputs([{ file, src }]), expected, `判不了的要报错指出文件、行和登记处：${src}`);

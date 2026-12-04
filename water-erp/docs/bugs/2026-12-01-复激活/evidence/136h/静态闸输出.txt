@@ -9,7 +9,7 @@
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 4827.078387
+# duration_ms 4744.392325
 
 ━━ tsc --noEmit -p . --incremental false ━━
 （无输出，退出码 0）
@@ -18,7 +18,7 @@
 文件 3 ；错误 0 ；警告 12
 src/app/(main)/bids/[id]/round-quote/page.tsx => 159:47 @typescript-eslint/no-explicit-any | 203:17 @typescript-eslint/no-explicit-any | 206:45 @typescript-eslint/no-explicit-any
 src/app/(main)/bids/[id]/submit/page.tsx => 180:42 @typescript-eslint/no-explicit-any | 181:42 @typescript-eslint/no-explicit-any | 204:64 @typescript-eslint/no-explicit-any | 231:41 react-hooks/refs | 232:38 react-hooks/refs | 574:51 @typescript-eslint/no-explicit-any | 637:19 @typescript-eslint/no-explicit-any | 639:31 @typescript-eslint/no-explicit-any | 639:54 @typescript-eslint/no-explicit-any
-（提交页的改动在 741–747 行；上面的警告都不在这几行上，都是原有行上的。number-input-step.test.ts 没有警告。）
+（提交页的改动在 741–751 行；上面的警告都不在这几行上，都是原有行上的。number-input-step.test.ts 没有警告。）
 
 ━━ 文案巡检 ━━
 bash scripts/copy-lint.selftest.sh：42/42

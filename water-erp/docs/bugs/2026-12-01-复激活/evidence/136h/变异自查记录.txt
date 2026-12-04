@@ -38,13 +38,16 @@ O11  杀死  新建 src/components/__probe-number.tsx
 W01  杀死  src/components/auth/password-reset-request-dialog.tsx：'type="password"\n              autoComplete="new-password"\n            ' → 'type="number"\n              autoComplete="new-password"\n              '
 W02  杀死  src/components/ui.tsx 末尾追加 'export const __pw = () => <SpInput type="number" />;'
 W03  杀死  新建 src/components/__probe-wrap.tsx
-W04  杀死  src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input type="text" className={cn("neu-input", className)} {...rest} />'
+W04  等价·通过  src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input type="text" className={cn("neu-input", className)} {...rest} />'
 W05  杀死  src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input className={cn("neu-input", className)} {...rest} type="text" />'
 W06  等价·通过  src/components/auth/password-reset-request-dialog.tsx：'type="password"\n              autoComplete="new-password"\n            ' → 'type={\'password\'}\n              autoComplete="new-password"\n          '
 W07  等价·通过  src/components/ui.tsx 末尾追加 'export const __pw = () => <SpInput type="number" step={0.5} />;'
 W08  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { type: "number", onBlur: checkNameForCorrection }'
 W09  杀死  src/components/ui.tsx 末尾追加 'export const I = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} />;'
 W10  杀死  src/app/register-temporary/page.tsx：'<input className="reg-inp" value={v} placeholder={ph} onChange={(e) =>' → '<input type="text" className="reg-inp" value={v} placeholder={ph} onCh'
+W18  杀死  src/components/ui.tsx 末尾追加 'export const __ps2 = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput type="text" {...p} />;'
+W19  等价·通过  src/components/ui.tsx 末尾追加 'export const __ps2 = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} type="text" />;'
+W20  杀死  新建 src/components/__probe-trailing.tsx
 N01  杀死  新建 src/components/__probe-number.tsx
 N02  杀死  新建 src/components/__probe-number.tsx
 N03  杀死  新建 src/components/__probe-number.tsx
@@ -58,21 +61,49 @@ O13  杀死  src/components/ui.tsx：'type?: "date" | "datetime-local" | "time" 
 O14  杀死  新建 src/components/__probe-number.tsx
 O16  等价·通过  src/lib/announcement-prose.test.ts 末尾追加 'export const __t = () => <input type="number" />;'
 O17  等价·通过  新建 src/components/__probe-number.spec.ts
-S01  杀死  src/lib/__tests__/number-input-step.test.ts：'} else if (ch === \'"\' || ch === "\'" || ch === "`") quote = ch;' → '}'
+W11  杀死  src/components/ui.tsx 末尾追加 'export const __ps = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} />;'
+W12  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { type: isNum ? "number" : "text", onBlur: checkNameForC'
+W13  杀死  src/app/register-temporary/page.tsx 末尾追加 'const NUM = "number";'
+W14  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { "type": "number", onBlur: checkNameForCorrection }'
+W16  杀死  src/components/ui.tsx：'export function SpInput(' → 'export function SpTextInput('
+N09  杀死  新建 src/components/__probe-number.tsx
+N10  杀死  新建 src/components/__probe-number.tsx
+N11  杀死  新建 src/components/__probe-number.tsx
+N12  等价·通过  新建 src/components/__probe-number.tsx
+N13  等价·通过  新建 src/components/__probe-number.tsx
+O18  等价·通过  新建 src/components/__probe-number.tsx
+O19  杀死  新建 src/components/__probe-number.tsx
+S01  杀死  src/lib/__tests__/number-input-step.test.ts：'} else if (ch === \'"\' || ch === "\'" || ch === "`") quote = ch;\n      e' → '}\n      else if (ch === "{") depth++;'
 S02  杀死  src/lib/__tests__/number-input-step.test.ts：'(?:^|[\\\\s/])' → ''
-S03  杀死  src/lib/__tests__/number-input-step.test.ts：'isNumber = values.includes("number");' → 'isNumber = true;'
-S04  杀死  src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", "type", /type\\?: "date" \\| "datetime-local" \\| "' → ''
-S05  杀死  src/lib/__tests__/number-input-step.test.ts：'if (!values) {' → 'if (false) {'
+S03  杀死  src/lib/__tests__/number-input-step.test.ts：'const isNumber = values ? values.includes("number") : type.kind === "l' → 'const isNumber = true;'
+S04  杀死  src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", "type", /function SpDateInput\\(\\{[^}]*\\}: [^{]*\\' → ''
+S05  杀死  src/lib/__tests__/number-input-step.test.ts：'if (type.kind === "expr" && !values) {' → 'if (false) {'
 S06  杀死  src/lib/__tests__/number-input-step.test.ts：'else if (ch === "{") depth++;' → 'else if (ch === "{") depth += 0;'
 S07  杀死  src/lib/__tests__/number-input-step.test.ts：'} else if (ch === ">" && depth === 0) break;' → '} else if (ch === ">") break;'
 S08  杀死  src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],' → ''
-S09  杀死  src/lib/__tests__/number-input-step.test.ts：'if (depth === 0 && /^\\{\\s*\\.\\.\\./.test(attrs.slice(i))) return true;' → 'if (/^\\{\\s*\\.\\.\\./.test(attrs.slice(i))) return true;'
+S09  杀死  src/lib/__tests__/number-input-step.test.ts：'if (depth === 0 && /^\\{\\s*\\.\\.\\./.test(attrs.slice(i))) return i;' → 'if (/^\\{\\s*\\.\\.\\./.test(attrs.slice(i))) return i;'
 S10  杀死  src/lib/__tests__/number-input-step.test.ts：'const WRAPPER_TAGS = TYPE_FROM_CALLER.map(([, tag]) => tag).filter(Boo' → 'const WRAPPER_TAGS: string[] = [];'
 S11  杀死  src/lib/__tests__/number-input-step.test.ts：'if (depth < 0) break;' → 'if (depth < -1000) break;'
-D01  等价·通过  src/lib/__tests__/number-input-step.test.ts：'!/\\btype\\s*:\\s*["\']number["\']/.test(' → '!/$a/.test('；src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { type: "number", onBlur: checkNameForCorrection }'
+S12  杀死  src/lib/__tests__/number-input-step.test.ts：'const bare = unwrapParens(expr.trim());' → 'const bare = expr.trim();'
+S13  杀死  src/lib/__tests__/number-input-step.test.ts：'if (/^any$/i.test(value)) return "any";' → 'if (/^\\s*any\\s*$/i.test(value)) return "any";'
+S14  杀死  src/lib/__tests__/number-input-step.test.ts：'/^-?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?$/i' → '/^\\s*-?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?\\s*$/i'
+S15  杀死  src/lib/__tests__/number-input-step.test.ts：'next !== "?" && prev !== "?" &&' → 'next !== "?" &&'
+S16  杀死  src/lib/__tests__/number-input-step.test.ts：'} else if (ch === \'"\' || ch === "\'" || ch === "`") quote = ch;\n    els' → '}\n    else if (ch === "{") {'
+S17  杀死  src/lib/__tests__/number-input-step.test.ts：'} else if (ch === \'"\' || ch === "\'" || ch === "`") quote = ch;\n    els' → '}\n    else if (ch === "(" || ch === "[" || ch === "{") depth++;'
+S18  杀死  src/lib/__tests__/number-input-step.test.ts：'} else if (ch === \'"\' || ch === "\'" || ch === "`") quote = ch;\n      e' → '}\n      else if (ch === "(") depth++;'
+S19  杀死  src/lib/__tests__/number-input-step.test.ts：'return type.at < spreadAttrAt(tag.attrs);' → 'return type.at === -1 && 0 < spreadAttrAt(tag.attrs);'
+S20  杀死  src/lib/__tests__/number-input-step.test.ts：'const at = m.index;' → 'const at = -1;'
+D01  等价·通过  src/lib/__tests__/number-input-step.test.ts：'!/["\'`]number["\'`]/.test(' → '!/$a/.test('；src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { type: "number", onBlur: checkNameForCorrection }'
 D02  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const noLonger = Object.keys(registered).filter((f) => registered[f] >' → 'const noLonger: string[] = [];'；src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input className={cn("neu-input", className)} {...rest} type="text" />'
 D03  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const notRegistered = Object.keys(inside).filter((f) => inside[f] > (r' → 'const notRegistered: string[] = [];'；src/components/ui.tsx 末尾追加 'export const I = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} />;'
 D04  等价·通过  src/lib/__tests__/number-input-step.test.ts：'proof.test(source?.src ?? ""),' → 'true,'；src/components/ui.tsx：'type?: "date" | "datetime-local" | "time" | "month"' → 'type?: "date" | "datetime-local" | "time" | "month" | "number"'
 D05  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.equal(\n      same.length,\n      1,\n      same.length > 1' → 'assert.ok(\n      same.length >= 1,\n      1,\n      same.length > 1'；src/components/ui.tsx 末尾追加 'export const D2 = ({ type }: { type: string }) => <input type={type} />;'
+D06  等价·通过  src/lib/__tests__/number-input-step.test.ts：'(sourceOf(file)?.src ?? "").includes(`function ${wrapperTag}(`),' → '(sourceOf(file)?.src ?? "").length >= 0,'；src/components/ui.tsx：'export function SpInput(' → 'export function SpTextInput('
+D07  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (tag.tag !== "input") {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", "<SpInput {...props} />", /components\\/ui\\.tsx:1' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", \'<SpInput type="text" {...props} />\', /component' → ''；src/components/ui.tsx 末尾追加 'export const __ps = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} />;'
+D08  等价·通过  src/lib/__tests__/number-input-step.test.ts：'} else if (ch === \'"\' || ch === "\'" || ch === "`") quote = ch;\n    els' → '}\n    else if (ch === "{") {'；src/lib/__tests__/number-input-step.test.ts：'\'<input placeholder="a {...p} b" />\',' → ''
+D09  等价·通过  src/lib/__tests__/number-input-step.test.ts：'} else if (ch === \'"\' || ch === "\'" || ch === "`") quote = ch;\n    els' → '}\n    else if (ch === "(" || ch === "[" || ch === "{") depth++;'；src/lib/__tests__/number-input-step.test.ts：'\'<input type={mode === "a?b" ? "number" : "text"} step={0.5} />\',' → ''；src/lib/__tests__/number-input-step.test.ts：'["2:0.5", "3:0.01", "5:0.25", "7:0.5"]' → '["2:0.5", "3:0.01", "5:0.25"]'
+D10  等价·通过  src/lib/__tests__/number-input-step.test.ts：'} else if (ch === \'"\' || ch === "\'" || ch === "`") quote = ch;\n      e' → '}\n      else if (ch === "(") depth++;'；src/lib/__tests__/number-input-step.test.ts：'\'<input type={("a)")} />\',' → ''
+D11  等价·通过  src/lib/__tests__/number-input-step.test.ts：'return type.at < spreadAttrAt(tag.attrs);' → 'return type.at === -1 && 0 < spreadAttrAt(tag.attrs);'；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input type="text" {...props} />\', /样本\\.tsx:1.*展开传进来.*TYPE' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", \'<SpInput type="text" {...props} />\', /component' → ''
+D12  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const at = m.index;' → 'const at = -1;'；src/lib/__tests__/number-input-step.test.ts：'\'<SpInput {...props} type="password" />\',' → '\'<SpInput type="password" />\','
 
-变异体 74；指望挂的里面杀死 48、存活 0、红的原因不对 0；等价的里面通过 26、误报 0
+变异体 105；指望挂的里面杀死 67、存活 0、红的原因不对 0；等价的里面通过 38、误报 0

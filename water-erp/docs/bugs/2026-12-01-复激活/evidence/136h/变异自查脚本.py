@@ -37,6 +37,7 @@ REGISTER = "src/app/register/page.tsx"
 REGISTER_TMP = "src/app/register-temporary/page.tsx"
 PROBE = "src/components/__probe-number.tsx"
 PROBE_WRAP = "src/components/__probe-wrap.tsx"
+PROBE_TRAILING = "src/components/__probe-trailing.tsx"
 
 T1 = "提交页投标报价框的步长是 0.0001"
 T2 = "多轮报价页报价框的步长是 0.01"
@@ -50,7 +51,7 @@ APPEND = "<<追加到文件末尾>>"
 
 SUBMIT_STEP = '                            step="0.0001"\n'
 QUOTE_STEP = "                          step={0.01}\n"
-REGISTRY_LINE = r'  ["components/ui.tsx", "type", /type\?: "date" \| "datetime-local" \| "time" \| "month"(?!\s*\|)/, "SpDateInput：属性把 type 限定为 date / datetime-local / time / month"],' + "\n"
+REGISTRY_LINE = r'  ["components/ui.tsx", "type", /function SpDateInput\(\{[^}]*\}: [^{]*\{ type\?: "date" \| "datetime-local" \| "time" \| "month"(?!\s*\|)/, "SpDateInput：属性把 type 限定为 date / datetime-local / time / month"],' + "\n"
 REG_WRAP = '  ["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],\n'
 SP_INPUT = '<input className={cn("neu-input", className)} {...rest} />'
 SP_INPUT_FIXED_A = '<input type="text" className={cn("neu-input", className)} {...rest} />'
@@ -61,8 +62,8 @@ REG_INP = '"营业执照上的企业全称", { onBlur: checkNameForCorrection }'
 REG_INP_NUMBER = '"营业执照上的企业全称", { type: "number", onBlur: checkNameForCorrection }'
 TMP_INP = '<input className="reg-inp" value={v} placeholder={ph} onChange={(e) => setKey(e.target.value)} {...extra} />'
 TMP_INP_TEXT = '<input type="text" className="reg-inp" value={v} placeholder={ph} onChange={(e) => setKey(e.target.value)} />'
-OBJ_GUARD = r'''!/\btype\s*:\s*["']number["']/.test('''
-OBJ_GUARD_OFF = r'''!/$a/.test('''
+OBJ_GUARD = """!/["'`]number["'`]/.test("""
+OBJ_GUARD_OFF = '!/$a/.test('
 NOT_REG = "const notRegistered = Object.keys(inside).filter((f) => inside[f] > (registered[f] || 0));"
 NOT_REG_OFF = "const notRegistered: string[] = [];"
 NO_LONGER = "const noLonger = Object.keys(registered).filter((f) => registered[f] > (inside[f] || 0));"
@@ -70,7 +71,37 @@ NO_LONGER_OFF = "const noLonger: string[] = [];"
 PROOF = '      proof.test(source?.src ?? ""),\n'
 PROOF_OFF = '      true,\n'
 ONLY_ONE = "assert.equal(\n      same.length,\n      1,\n      same.length > 1"
+BINDING = "(sourceOf(file)?.src ?? \"\").includes(`function ${wrapperTag}(`),"
+BINDING_OFF = "(sourceOf(file)?.src ?? \"\").length >= 0,"
+WRAP_THROW = 'if (tag.tag !== "input") {'
+WRAP_THROW_OFF = "if (false) {"
 ONLY_ONE_OFF = "assert.ok(\n      same.length >= 1,\n      1,\n      same.length > 1"
+T4_WRAP_SAMPLE = r'    ["components/ui.tsx", "<SpInput {...props} />", /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],' + "\n"
+T4_RAW_TRAILING = r'''    ["样本.tsx", '<input type="text" {...props} />', /样本\.tsx:1.*展开传进来.*TYPE_FROM_CALLER/],''' + "\n"
+T4_WRAP_TRAILING = r'''    ["components/ui.tsx", '<SpInput type="text" {...props} />', /components\/ui\.tsx:1：<SpInput> 的属性是展开传进来.*把 type 写出来/],''' + "\n"
+T4_WRAP_SPREAD_FIRST = "      '<SpInput {...props} type=\"password\" />',\n"
+T4_WRAP_NO_SPREAD = "      '<SpInput type=\"password\" />',\n"
+# 四个函数各有一段「引号里的字符不算语法」，各改坏一次。四段长得一样，靠缩进和紧跟的下一行区分是哪一个：
+# 找标签结尾的（inputTags，缩进 6 格、下一行认 {）、找展开属性的（hasSpreadAttr，缩进 4 格、下一行认 {）、
+# 拆三元的（splitTernary，缩进 4 格、下一行认 ( [ {）、去括号的（unwrapParens，缩进 6 格、下一行认 (）
+NO_QUOTES = {  # 函数 → (原文, 改成)
+    "inputTags": (
+        '''      } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;\n      else if (ch === "{") depth++;\n''',
+        '''      }\n      else if (ch === "{") depth++;\n''',
+    ),
+    "hasSpreadAttr": (
+        '''    } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;\n    else if (ch === "{") {\n''',
+        '''    }\n    else if (ch === "{") {\n''',
+    ),
+    "splitTernary": (
+        '''    } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;\n    else if (ch === "(" || ch === "[" || ch === "{") depth++;\n''',
+        '''    }\n    else if (ch === "(" || ch === "[" || ch === "{") depth++;\n''',
+    ),
+    "unwrapParens": (
+        '''      } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;\n      else if (ch === "(") depth++;\n''',
+        '''      }\n      else if (ch === "(") depth++;\n''',
+    ),
+}
 
 MUTANTS = [
     # 提交页：步长没写、写错
@@ -118,7 +149,8 @@ MUTANTS = [
      '              type="number"\n              autoComplete="new-password"\n              placeholder="至少 8 位，含字母和数字"\n', [(T3, A, "password-reset-request-dialog.tsx:")]),
     ("W02", UI, APPEND, '\nexport const __pw = () => <SpInput type="number" />;\n', [(T3, A, "components/ui.tsx:")]),
     ("W03", PROBE_WRAP, None, NEW_SPREAD, [(T3, E, "__probe-wrap.tsx"), (T3, E, "TYPE_FROM_CALLER")]),
-    ("W04", UI, SP_INPUT, SP_INPUT_FIXED_A, [(R, A, "登记用不上了")]),
+    # 包装件内部先写一个默认的 type="text"、展开属性还在后面：调用方照样能盖掉，仍是「type 由调用方给」——不该挂
+    ("W04", UI, SP_INPUT, SP_INPUT_FIXED_A, 等价),
     ("W05", UI, SP_INPUT, SP_INPUT_FIXED_B, [(R, A, "登记用不上了")]),
     ("W06", PASSWORD, '              type="password"\n              autoComplete="new-password"\n              placeholder="再次输入新密码"\n',
      "              type={'password'}\n              autoComplete=\"new-password\"\n              placeholder=\"再次输入新密码\"\n", 等价),
@@ -126,6 +158,11 @@ MUTANTS = [
     ("W08", REGISTER, REG_INP, REG_INP_NUMBER, [(R, A, "app/register/page.tsx")]),
     ("W09", UI, APPEND, SECOND_SPREAD, [(R, A, "比登记的多")]),
     ("W10", REGISTER_TMP, TMP_INP, TMP_INP_TEXT, [(R, A, "登记用不上了")]),
+    # 展开属性排在 type 后面的（JSX 里后面的盖掉前面的）：包装件调用处、没登记的文件里的原生 <input> 都要报错；
+    # 展开属性排在 type 前面的照常判。全部是「展开属性盖掉 type」这一条的（增量复审以后自查补的）
+    ("W18", UI, APPEND, "\nexport const __ps2 = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput type=\"text\" {...p} />;\n", [(T3, E, "<SpInput> 的属性是展开传进来")]),
+    ("W19", UI, APPEND, "\nexport const __ps2 = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} type=\"text\" />;\n", 等价),
+    ("W20", PROBE_TRAILING, None, "export const P = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input type=\"text\" {...p} />;\n", [(T3, E, "TYPE_FROM_CALLER"), (R, A, "比登记的多")]),
     # 评审 H1：步长写了但不算数（浏览器按步长 1 算）——要当成没写
     ("N01", PROBE, None, "export const P = () => <input type=\"number\" step={undefined} />;\n", [(T3, A, "__probe-number.tsx:")]),
     ("N02", PROBE, None, "export const P = () => <input type=\"number\" step={null} />;\n", [(T3, A, "__probe-number.tsx:")]),
@@ -143,25 +180,69 @@ MUTANTS = [
     # 评审 B7：用例文件不算源码
     ("O16", "src/lib/announcement-prose.test.ts", APPEND, "\nexport const __t = () => <input type=\"number\" />;\n", 等价),
     ("O17", "src/components/__probe-number.spec.ts", None, "export const P = () => <input type=\"number\" />;\n", 等价),
-    # 用例自身改坏：样本用例、登记断言要能察觉
-    ("S01", TEST, '''      } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;\n''', "      }\n", [(T4, A, "")]),
+    # 增量复审 H1：包装件调用处的属性里有展开属性（没写 type 的、写了 type 但展开属性排在后面的 W18）——都判不了
+    ("W11", UI, APPEND, "\nexport const __ps = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} />;\n", [(T3, E, "<SpInput> 的属性是展开传进来")]),
+    # 增量复审 H2：留空条目的禁令——三元写法、常量、带引号的键
+    ("W12", REGISTER, REG_INP, '"营业执照上的企业全称", { type: isNum ? "number" : "text", onBlur: checkNameForCorrection }', [(R, A, "app/register/page.tsx")]),
+    ("W13", REGISTER_TMP, APPEND, '\nconst NUM = "number";\n', [(R, A, "app/register-temporary/page.tsx")]),
+    ("W14", REGISTER, REG_INP, '"营业执照上的企业全称", { "type": "number", onBlur: checkNameForCorrection }', [(R, A, "app/register/page.tsx")]),
+    # 增量复审 H3：包装件改了名，登记没跟
+    ("W16", UI, "export function SpInput(", "export function SpTextInput(", [(R, A, "改了名")]),
+    # 增量复审 A：步长带空格、带加号——浏览器不认，要当没写；.5、ANY 浏览器认
+    ("N09", PROBE, None, 'export const P = () => <input type="number" step=" any " />;\n', [(T3, A, "__probe-number.tsx:")]),
+    ("N10", PROBE, None, 'export const P = () => <input type="number" step=" 0.5" />;\n', [(T3, A, "__probe-number.tsx:")]),
+    ("N11", PROBE, None, 'export const P = () => <input type="number" step="+0.5" />;\n', [(T3, A, "__probe-number.tsx:")]),
+    ("N12", PROBE, None, 'export const P = () => <input type="number" step=".5" />;\n', 等价),
+    ("N13", PROBE, None, 'export const P = () => <input type="number" step="ANY" />;\n', 等价),
+    # 增量复审 A：带括号的三元判得了——不该报「判不了」
+    ("O18", PROBE, None, 'export const P = ({ a }: { a: boolean }) => <input type={(a ? "text" : "password")} />;\n', 等价),
+    ("O19", PROBE, None, 'export const P = ({ a }: { a: boolean }) => <input type={(a ? "text" : "number")} />;\n', [(T3, A, "__probe-number.tsx:")]),
+    # 用例自身改坏：样本用例、登记断言要能察觉。四个函数里「引号里的字符不算语法」各改坏一次（S01、S16–S18）——
+    # 去掉以后引号里的 > 会让标签提前收尾（报价框的步长读不到），或者把引号里的 {...}、?、) 当成语法（把能判的判成「判不了」，把不是展开的当成展开）
+    ("S01", TEST, *NO_QUOTES["inputTags"], [(T4, A, "")]),
     ("S02", TEST, "(?:^|[\\\\s/])", "", [(T4, A, "")]),
-    ("S03", TEST, 'isNumber = values.includes("number");', "isNumber = true;", [(T4, A, "")]),
+    ("S03", TEST, 'const isNumber = values ? values.includes("number") : type.kind === "literal" && type.value === "number";', "const isNumber = true;", [(T4, A, "")]),
     ("S04", TEST, REGISTRY_LINE, "", [(T3, E, "判不了")]),
-    ("S05", TEST, "if (!values) {", "if (false) {", [(T4, A, "")]),
+    ("S05", TEST, "if (type.kind === \"expr\" && !values) {", "if (false) {", [(T4, A, "")]),
     ("S06", TEST, '''      else if (ch === "{") depth++;\n''', '''      else if (ch === "{") depth += 0;\n''', [(T4, E, "读不懂")]),
     ("S07", TEST, '''} else if (ch === ">" && depth === 0) break;''', '''} else if (ch === ">") break;''', [(T4, A, "")]),
     ("S08", TEST, REG_WRAP, "", [(T3, E, "components/ui.tsx"), (T4, E, "TYPE_FROM_CALLER")]),
-    ("S09", TEST, r'if (depth === 0 && /^\{\s*\.\.\./.test(attrs.slice(i))) return true;', r'if (/^\{\s*\.\.\./.test(attrs.slice(i))) return true;',
-     [(T3, E, "TYPE_FROM_CALLER"), (T4, E, "TYPE_FROM_CALLER")]),
+    # 展开属性只认写在属性这一层的：去掉「第 0 层」的判断，事件处理函数里的对象展开也算数——app/(main)/dashboard/page.tsx 有一个 <SpInput>
+    # 的 onChange 里写着 ({ ...f, … })，会被当成「属性展开传进来」而报错；另有四个文件里没写 type 的原生 <input> 被多算成「该登记的」
+    ("S09", TEST, r'if (depth === 0 && /^\{\s*\.\.\./.test(attrs.slice(i))) return i;', r'if (/^\{\s*\.\.\./.test(attrs.slice(i))) return i;',
+     [(T3, E, "展开传进来"), (R, A, "比登记的多"), (T4, E, "TYPE_FROM_CALLER")]),
     ("S10", TEST, "const WRAPPER_TAGS = TYPE_FROM_CALLER.map(([, tag]) => tag).filter(Boolean);", "const WRAPPER_TAGS: string[] = [];", [(T4, A, "")]),
     ("S11", TEST, "if (depth < 0) break;", "if (depth < -1000) break;", [(T4, A, "")]),
+    ("S12", TEST, "const bare = unwrapParens(expr.trim());", "const bare = expr.trim();", [(T4, E, "动态值")]),
+    ("S13", TEST, 'if (/^any$/i.test(value)) return "any";', 'if (/^\\s*any\\s*$/i.test(value)) return "any";', [(T4, A, "")]),
+    ("S14", TEST, r'/^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i', r'/^\s*-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*$/i', [(T4, A, "")]),
+    ("S15", TEST, 'next !== "?" && prev !== "?" &&', 'next !== "?" &&', [(T4, E, "动态值")]),
+    ("S16", TEST, *NO_QUOTES["hasSpreadAttr"], [(T4, E, "TYPE_FROM_CALLER")]),
+    ("S17", TEST, *NO_QUOTES["splitTernary"], [(T4, E, "动态值")]),
+    ("S18", TEST, *NO_QUOTES["unwrapParens"], [(T4, E, "动态值")]),
+    # type 由调用方给的判断、属性的位置。S19 退回旧口径——只认没写 type 的，「展开属性排在 type 后面」的被当成 type 写明了的，悄悄放过；
+    # S20 把属性的位置一律当成 -1，展开属性排在 type 前面的也被判成「由调用方给」，能判的报了错
+    ("S19", TEST, "return type.at < spreadAttrAt(tag.attrs);", "return type.at === -1 && 0 < spreadAttrAt(tag.attrs);", [(T4, A, "")]),
+    ("S20", TEST, "const at = m.index;", "const at = -1;", [(T4, E, "<SpInput> 的属性是展开传进来")]),
     # 双变异体：把用例里的一条断言弄瞎，同时做上面一个源码改动——用例应当全过，说明那个改动正是被这条断言抓住的
     ("D01", [(TEST, OBJ_GUARD, OBJ_GUARD_OFF), (REGISTER, REG_INP, REG_INP_NUMBER)], None, None, 等价),
     ("D02", [(TEST, NO_LONGER, NO_LONGER_OFF), (UI, SP_INPUT, SP_INPUT_FIXED_B)], None, None, 等价),
     ("D03", [(TEST, NOT_REG, NOT_REG_OFF), (UI, APPEND, SECOND_SPREAD)], None, None, 等价),
     ("D04", [(TEST, PROOF, PROOF_OFF), (UI, 'type?: "date" | "datetime-local" | "time" | "month"', 'type?: "date" | "datetime-local" | "time" | "month" | "number"')], None, None, 等价),
     ("D05", [(TEST, ONLY_ONE, ONLY_ONE_OFF), (UI, APPEND, "\nexport const D2 = ({ type }: { type: string }) => <input type={type} />;\n")], None, None, 等价),
+    ("D06", [(TEST, BINDING, BINDING_OFF), (UI, "export function SpInput(", "export function SpTextInput(")], None, None, 等价),
+    # D07 四处一起改：包装件那一处报错弄瞎、样本里验这处报错的两行删掉、源码里加一个属性整个展开的 <SpInput>——
+    # 这样还全过，说明源码里那一处正是被「包装件的属性带展开属性、type 可能跟着进来要报错」拦下的（T4 的样本只是验这处报错本身）
+    ("D07", [(TEST, WRAP_THROW, WRAP_THROW_OFF), (TEST, T4_WRAP_SAMPLE, ""), (TEST, T4_WRAP_TRAILING, ""), (UI, APPEND, "\nexport const __ps = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} />;\n")], None, None, 等价),
+    # D08–D10：S16–S18 的改坏 + 把对应的那一行样本删掉（D09 连期望里的那一项一起删）——还全过，说明那一行样本正是拦住这个改坏的。
+    # 三行样本各管一处、互不搭伙（第 8 行取括号里的字面、不经过拆三元；第 7 行不带括号）
+    ("D08", [(TEST, *NO_QUOTES["hasSpreadAttr"]), (TEST, '        \'<input placeholder="a {...p} b" />\',\n', "")], None, None, 等价),
+    ("D09", [(TEST, *NO_QUOTES["splitTernary"]), (TEST, '      \'<input type={mode === "a?b" ? "number" : "text"} step={0.5} />\',\n', ""),
+             (TEST, '["2:0.5", "3:0.01", "5:0.25", "7:0.5"]', '["2:0.5", "3:0.01", "5:0.25"]')], None, None, 等价),
+    ("D10", [(TEST, *NO_QUOTES["unwrapParens"]), (TEST, '      \'<input type={("a)")} />\',\n', "")], None, None, 等价),
+    # D11、D12：S19、S20 的改坏 + 把拦住它的那一行（或两行）样本弄瞎——还全过
+    ("D11", [(TEST, "return type.at < spreadAttrAt(tag.attrs);", "return type.at === -1 && 0 < spreadAttrAt(tag.attrs);"), (TEST, T4_RAW_TRAILING, ""), (TEST, T4_WRAP_TRAILING, "")], None, None, 等价),
+    ("D12", [(TEST, "const at = m.index;", "const at = -1;"), (TEST, T4_WRAP_SPREAD_FIRST, T4_WRAP_NO_SPREAD)], None, None, 等价),
 ]
 
 
@@ -201,7 +282,7 @@ def parse(out):
             continue
         block = []
         j = i + 1
-        while j < len(lines) and lines[j].strip() != "..." and not lines[j].startswith("#"):
+        while j < len(lines) and not block_end(lines[j]) and not lines[j].startswith("#"):
             block.append(lines[j])
             j += 1
         text = "\n".join(block)
@@ -210,6 +291,13 @@ def parse(out):
         rows.append((m.group(1), m.group(3), km.group(1) if km else E, text))
         i = j
     return rows
+
+
+def block_end(line):
+    """每条用例后面的块到「两个空格加 ...」那一行为止。
+    断言差异长的时候 node 拿一行省略号（缩进四个空格的 ...）代替中间几行——那不是块的结束。只看去了空格等不等于 ... 会把块截在
+    name: 之前，断言挂的就被记成用例自己抛的 Error（2026-12-04 实录：步长样本加到 14 行以后 S13、S14 被记成「红的原因不对」）"""
+    return line.rstrip() == "  ..."
 
 
 def run():
