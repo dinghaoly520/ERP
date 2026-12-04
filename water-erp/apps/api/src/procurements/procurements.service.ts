@@ -286,6 +286,7 @@ export class ProcurementsService {
       select: {
         id: true, name: true, creditCode: true, businessScope: true,
         registeredCapital: true, industry: true, isTemporary: true, status: true,
+        establishedDate: true,
       },
     });
     const supplierRows = suppliers.map((s) => ({
@@ -293,7 +294,9 @@ export class ProcurementsService {
       name: s.name, // 供应商名
       creditCode: s.creditCode, // 供应商统一信用代码
       mainBusiness: s.businessScope ?? '', // 主营业务
-      foundingDate: '', // 成立日期（系统无对应字段，待补录）
+      // 成立日期 = 供应商档案「企业注册成立日期」（注册向导必填、'YYYY-MM-DD' 按 UTC 零点入库，
+      // 与审批快照同款切片；2026-12-04 用户裁定关联到监管对接表格）。存量无值的仍留空待补录。
+      foundingDate: d(s.establishedDate),
       industry: s.industry ?? '', // 所属行业
       profile: '', // 企业简介（待补录）
       // 注册资金（万元，数值型 N16,4）：库存为杂文本（如「5,000万元人民币」），解析出纯数字

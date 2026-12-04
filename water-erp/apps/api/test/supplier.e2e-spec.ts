@@ -629,6 +629,16 @@ describe('Supplier (e2e)', () => {
         name: `${supplierName}（撤回后重报）`,
         supplierNo: shell!.supplierNo,
       });
+
+      // 10. 国资监管对接表格「成立日期」列 = 供应商档案「企业注册成立日期」（2026-12-04 用户裁定）：
+      //     管理端提取接口（真库）里该供应商行的 foundingDate 取注册时填的 2010-01-01
+      const sasac = await request(app.getHttpServer())
+        .get('/api/sasac/extract')
+        .set('Cookie', adminCookie)
+        .set('X-Portal', 'web')
+        .expect(200);
+      expect(sasac.body.suppliers.find((r: { name: string }) => r.name === `${supplierName}（撤回后重报）`))
+        .toMatchObject({ creditCode, foundingDate: '2010-01-01' });
     });
   });
 
