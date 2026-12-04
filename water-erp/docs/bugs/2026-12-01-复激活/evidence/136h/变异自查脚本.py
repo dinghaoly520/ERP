@@ -23,6 +23,12 @@ S46–S69、W54–W64、D01/D06（换过内容）、D27–D30、D32–D37、D40�
 S22、W16、W40、D13、D16、D20、D21、D23；D25 撤了（那一处现在由「内部写死 type」的样本先拦下，见 S22）；BINDING（按文本找 function 标签名( 的那段断言）已并进用例的 wrapperInner，D06 换成弄瞎那一处检查。
 开工前先核对：每个改坏用例的原文、每个删掉的样本行，在用例里都得恰好出现一次。
 
+2026-12-04 第三次（验收时用户裁定两项）：①去掉报价框的箭头微调——步进按钮靠样式 .b-inp-no-spin 藏掉、上下键由 ignoreStepKeys 拦下，
+用例加了第三条（提交页报价框不出步进按钮），V 组改坏提交页、样式表、ignore-step-keys，D50–D56 把第三条的断言各弄瞎一次；
+②第五轮评审 B4、C1——辅助函数实参里展开的对象字面量也拆开算（visibleProps），按文件比数目只比留空的登记，样本那条用例自带登记表、
+不再跟真实登记表纠缠：S70–S87 改坏用例（S87：只删真实登记里 SpInput 那一条，样本那条用例不红），W65／W66 在真实注册页上验 B4，D60／D62／D63 是双变异体；
+按新判法改了原文或指望的有 S13、S15、S21、S50、S52、D02、D13、D19、D20、D21、D43、W05、W20。原样对照从 5 条变 6 条。
+
 用法：python3 -I -B 变异自查脚本.py [编号前缀...]
 """
 import os
@@ -59,6 +65,7 @@ E = "Error"  # 用例自己读不懂源码、主动报错
 TE = "TypeError"  # 改坏以后用例自己崩了（读 undefined 的属性）
 等价 = "等价"
 APPEND = "<<追加到文件末尾>>"
+N_TESTS = 6  # 这份用例的条数：原样对照、等价变异体都要跑完这么多条
 
 
 def probe(jsx):
@@ -126,12 +133,12 @@ T_LAST_WINS = "if (got) attrs.set(got[0], got[1]);"
 T_LAST_WINS_OFF = "if (got) attrs.set(got[0], attrs.get(got[0]) ?? got[1]);"
 T_SPREAD_POS = "    else spreads.push(at);\n"
 T_SPREAD_POS_OFF = "    else void 0;\n"
-T_WRAPPER_SCAN = 'if (tag === "input" || WRAPPER_TAGS.includes(tag)) {'
+T_WRAPPER_SCAN = 'if (tag === "input" || wrapperTags().includes(tag)) {'
 T_WRAPPER_SCAN_OFF = 'if (tag === "input") {'
 T_INLINE_OBJ = "ts.isJsxSpreadAttribute(p) && ts.isObjectLiteralExpression(p.expression)"
 T_INLINE_OBJ_OFF = "false"
-T_HELPER_SCAN = "if (!TYPE_FROM_CALLER.some(([file, tag]) => file === source.file && !tag)) return [];"
-T_HELPER_SCAN_OFF = "if (true) return [];"
+T_HELPER_SCAN = 'function fromHelperCalls(source: Source): InputTag[] {\n  if (!blankRegistered(source.file)) return [];'  # 同一行在 blankHelperInners 里也有，带上函数头才唯一
+T_HELPER_SCAN_OFF = 'function fromHelperCalls(source: Source): InputTag[] {\n  if (true) return [];'
 T_PARAM_AT = "paramAt: fn ? fn.parameters.findIndex((p) => p.name.getText(sf) === spreads[0]) : -1"
 T_PARAM_AT_OFF = "paramAt: fn ? fn.parameters.length - 1 : -1"
 T_PARAM_MUST = "if (paramAt < 0 || !name) {"
@@ -144,8 +151,8 @@ T_OBJ_ARG = "if (!ts.isObjectLiteralExpression(arg)) {"
 T_OBJ_ARG_OFF = "if (false) {"
 T_HELPER_USED = "if (asComponent || !calls.some((c) => c.expression.getText(sf) === name)) {"
 T_HELPER_USED_OFF = "if (false) {"
-T_DYN_EXEMPT = 'if (type.kind === "expr" && !type.literals) return false;'
-T_DYN_EXEMPT_OFF = "if (false) return false;"
+T_DYN_CONTINUE = "        // 登记担保的是这一个输入框；排在 type 后面的展开属性也一并算在内（登记的那一处内部就是这样写的）\n        continue;\n"
+T_DYN_CONTINUE_OFF = "        // 登记担保的是这一个输入框；排在 type 后面的展开属性也一并算在内（登记的那一处内部就是这样写的）\n"  # 登记过的动态 type 不让路，接着往下判
 T_AFTER_TYPE = "return tag.spreads.some((at) => at > type.at);"
 T_AFTER_TYPE_OFF = "return type.at === -1 && tag.spreads.length > 0;"
 T_AFTER_TYPE_REV = "return tag.spreads.some((at) => at < type.at);"
@@ -203,8 +210,8 @@ T_WRAP_SPREADS = "if (found[0].spreads.length > 1) {"
 T_WRAP_SPREADS_OFF = "if (false) {"
 T_ALIAS = "const tag = wrapperAliases(source).get(written) ?? written;"
 T_ALIAS_OFF = "const tag = written;"
-T_ALIAS_PROP = "if (e.propertyName && WRAPPER_TAGS.includes(e.propertyName.text)) out.set(e.name.text, e.propertyName.text);"
-T_ALIAS_PROP_OFF = "if (e.propertyName && WRAPPER_TAGS.includes(e.name.text)) out.set(e.name.text, e.propertyName.text);"
+T_ALIAS_PROP = "if (e.propertyName && wrapperTags().includes(e.propertyName.text)) out.set(e.name.text, e.propertyName.text);"
+T_ALIAS_PROP_OFF = "if (e.propertyName && wrapperTags().includes(e.name.text)) out.set(e.name.text, e.propertyName.text);"
 # 内部写死的属性并进调用处算（merged）：包装件这一路不并；展开之前写的、之后写的有一头不并；调用处排到最后（盖掉内部展开之后写的）
 T_WRAP_INNER = "merged(inner, innerSf, { props, sf })"
 T_WRAP_INNER_OFF = "merged({ ...inner, before: [], after: [] }, innerSf, { props, sf })"
@@ -214,7 +221,7 @@ T_AFTER = "  groups.push({ props: inner.after, sf });\n  return groups;"
 T_AFTER_OFF = "  void inner.after;\n  return groups;"
 T_MERGE_ORDER = "  if (callSite) groups.push(callSite);\n  groups.push({ props: inner.after, sf });\n"
 T_MERGE_ORDER_OFF = "  groups.push({ props: inner.after, sf });\n  if (callSite) groups.push(callSite);\n"
-T_NO_CALLSITE = "callSite = { props: arg.properties, sf };"
+T_NO_CALLSITE = "callSite = { props: visibleProps(arg.properties), sf };"
 T_NO_CALLSITE_OFF = "callSite = { props: [], sf };"
 # 内部那个 <input> 自己的属性怎么读
 T_INNER_INLINE = "if (ts.isObjectLiteralExpression(p.expression)) (seenSpread ? after : before).push(...p.expression.properties);"
@@ -324,7 +331,75 @@ U = {
     "包装件内部写死 type 后跟展开属性": r'''    ["components/ui.tsx", `${typedWrapper}\n<SpInput {...p} />;`, /components\/ui\.tsx:7：<SpInput> 的属性是展开传进来.*把 type 写出来/],''' + "\n",
     "辅助函数内部写死 type 后跟展开属性": r'''    ["app/register/page.tsx", `${typedHelper}\nconst h = num(form.amount, setAmount, { ...p });`, /app\/register\/page\.tsx:14：<num\(…\)> 的属性是展开传进来.*把 type 写出来/],''' + "\n",
     "语法不对的样本": r'''    ["样本.tsx", '<input placeholder="a\\">b" type="number" />;', /读不懂 样本\.tsx:1：语法不对/],''' + "\n",
+    "样本·动态 type·变量": r'''    ["样本.tsx", "<input type={kind} />;", /样本\.tsx:1：<input> 的 type 是动态值（kind）.*DYNAMIC_TYPE_NOT_NUMBER/],''' + "\n",
+    "样本·动态 type·三元": r'''    ["样本.tsx", '<input type={mode ? kind : "text"} />;', /样本\.tsx:1：<input> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],''' + "\n",
+    "样本·动态 type·as const": r'''    ["样本.tsx", '<input type={"number" as const} />;', /样本\.tsx:1：<input> 的 type 是动态值.*DYNAMIC_TYPE_NOT_NUMBER/],''' + "\n",
+    "样本·动态 type·空花括号": r'''    ["样本.tsx", "<input type={} />;", /样本\.tsx:1：<input> 的 type 是动态值（）.*DYNAMIC_TYPE_NOT_NUMBER/],''' + "\n",
+    "样本·动态 type·JSX 元素": r'''    ["样本.tsx", "<input type=<b /> />;", /样本\.tsx:1：<input> 的 type 是动态值（<b \/>）.*DYNAMIC_TYPE_NOT_NUMBER/],''' + "\n",
 }
+
+# ── 2026-12-04 第三次：验收时用户裁定两项 ──
+# ① 去掉报价框的箭头微调：第三条用例（K）、提交页、样式表、ignoreStepKeys
+K = "提交页报价框不出步进按钮"
+CSS = "src/styles/pages/bids.css"
+KEYS = "src/lib/ignore-step-keys.ts"
+SUBMIT_NO_SPIN = '                            className="b-inp-no-spin"\n'
+SUBMIT_KEYS = "                            onKeyDown={ignoreStepKeys}\n"
+SUBMIT_IMPORT = 'import { ignoreStepKeys } from "@/lib/ignore-step-keys";\n'
+SUBMIT_GROUP = '                        <div className="b-inp-group">\n                          {/* 步长＝保存草稿的接口接受的最小单位'
+SUBMIT_GROUP_SPIN = '                        <div className="b-inp-group b-inp-no-spin">\n                          {/* 步长＝保存草稿的接口接受的最小单位'
+SUBMIT_ORDER = "                            onChange={(e) => updateForm({ bidPrice: e.target.value })}\n                            onKeyDown={ignoreStepKeys}\n"
+SUBMIT_ORDER_SWAPPED = "                            onKeyDown={ignoreStepKeys}\n                            onChange={(e) => updateForm({ bidPrice: e.target.value })}\n"
+CSS_RULE = ".b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }\n"
+CSS_PSEUDO = ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }\n"
+KEYS_IF = '  if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();\n'
+K_CLASS_REGEX = r'/\bclassName="[^"]*\bb-inp-no-spin\b[^"]*"/'
+K_KEYS_REGEX = r"/\bonKeyDown=\{ignoreStepKeys\}/"
+K_IMPORT_REGEX = '    /import \\{ ignoreStepKeys \\} from "@\\/lib\\/ignore-step-keys";/,\n'
+K_BASE1 = r"  assert.ok(base.some((r) => /(?:^|[\s;])appearance:\s*textfield;/.test(r.body)), "
+K_BASE2 = r"  assert.ok(base.some((r) => /-moz-appearance:\s*textfield;/.test(r.body)), "
+K_OK_TRUE = "  assert.ok(true, "
+K_PSEUDO = r'      withSelector(`.b-inp-no-spin${pseudo}`).some((r) => /-webkit-appearance:\s*none;/.test(r.body)),' + "\n"
+K_LIST_COMPUTED = '    ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Tab", "Enter", "Backspace", "Delete", "a", "1", ""].map((key) => `${key || "（空）"}:${blockedTimes(key)}`),\n'
+K_LIST_EXPECT = '    ["ArrowUp:1", "ArrowDown:1", "ArrowLeft:0", "ArrowRight:0", "Home:0", "End:0", "PageUp:0", "PageDown:0", "Tab:0", "Enter:0", "Backspace:0", "Delete:0", "a:0", "1:0", "（空）:0"],\n'
+# ② 第五轮评审 B4、C1：辅助函数实参里的对象字面量、登记表、按位置放行、按文件比数目
+REG_INP_LITERAL_SPREAD = '"营业执照上的企业全称", { ...{ maxLength: 18 }, onBlur: checkNameForCorrection }'
+REG_INP_LITERAL_SPREAD_NUMBER = '"营业执照上的企业全称", { ...{ type: "number" }, onBlur: checkNameForCorrection }'
+T_VISIBLE = 'return props.flatMap((p) => (ts.isSpreadAssignment(p) && ts.isObjectLiteralExpression(p.expression) ? [...p.expression.properties] : [p]));'
+T_VISIBLE_OFF = 'return props.flatMap((p) => [p]);'  # 辅助函数实参里的对象字面量不拆（函数里改；调用处那一行另有一个 S70）
+T_CALLSITE_RAW = "callSite = { props: arg.properties, sf };"
+T_VISIBLE_DROP = 'return props.flatMap((p) => (ts.isSpreadAssignment(p) ? (ts.isObjectLiteralExpression(p.expression) ? [...p.expression.properties] : []) : [p]));'  # 拆了，但展开的不是字面量的直接丢掉
+T_WRAPPER_TAGS = "const wrapperTags = (): string[] => registry().map(([, tag]) => tag).filter(Boolean);"
+T_WRAPPER_TAGS_OFF = "const wrapperTags = (): string[] => [];"
+T_REG_TABLE = "const registry = () => (sampleEntries.length ? sampleEntries : TYPE_FROM_CALLER);"
+T_REG_TABLE_CONCAT = "const registry = () => [...TYPE_FROM_CALLER, ...sampleEntries];"  # 样本的那几条和真实登记表拼在一起
+T_REG_TABLE_REAL = "const registry = () => TYPE_FROM_CALLER;"  # 样本不带自己的登记，看真实登记表
+T_WRAP_TABLE = "  const entry = registry().find(([, t]) => t === tag);\n"
+T_WRAP_TABLE_REAL = "  const entry = TYPE_FROM_CALLER.find(([, t]) => t === tag);\n"
+ENTRY_SP = '  ["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],\n'
+T_REG_POS_BLANK = "  for (const inner of blankHelperInners(source)) positions.add(inner.pos);\n"
+T_REG_POS_WRAP = "    if (file === source.file && wrapperTag) positions.add(wrapperInner(wrapperTag).inner.pos);\n"
+T_BLANK_HELPER = "function blankHelperInners(source: Source): Inner[] {\n  if (!blankRegistered(source.file)) return [];\n"
+T_BLANK_HELPER_OFF = "function blankHelperInners(source: Source): Inner[] {\n  if (true) return [];\n"
+T_BLANK_HELPER_ALWAYS = "function blankHelperInners(source: Source): Inner[] {\n"  # 不分文件，全算
+T_BLANK_REG = "const blankRegistered = (file: string) => registry().some(([f, tag]) => f === file && !tag);"
+T_BLANK_REG_FALSE = "const blankRegistered = (file: string) => false;"
+T_BLANK_REG_TAGGED = "const blankRegistered = (file: string) => registry().some(([f]) => f === file);"  # 带标签名的登记过的文件也算
+T_INSIDE = "  for (const s of all) inside[s.file] = blankHelperInners(s).length;\n"
+T_INSIDE_ZERO = "  for (const s of all) inside[s.file] = 0;\n"
+T_REG_COUNT = "  for (const [file, wrapperTag] of registry()) if (!wrapperTag) registered[file] = (registered[file] || 0) + 1;\n"
+T_REG_COUNT_ALL = "  for (const [file, wrapperTag] of registry()) registered[file] = (registered[file] || 0) + 1;"  # 带标签名的登记也比数目（C1 改回老样子）
+T_PROBLEM_CALL_1 = r'''      problemsOf("components/ui.tsx", 'export function SpInput({ ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {\n  return <input {...rest} type="text" />;\n}'),''' + "\n"
+T_PROBLEM_NONE = "      [],\n"  # 期望里对应的那一项就是空数组
+T_PROBLEM_CALL_2 = r'      problemsOf("components/ui.tsx", `${wrapper}\n<input type="text" {...rest} />;`),' + "\n"
+T_PROBLEM_EXPECT_MORE = '      ["「属性展开传进来、自己不写 type」的原生 <input> 比登记的多（app/register/page.tsx）——多出来的那一个要么在 TYPE_FROM_CALLER 里登记，要么直接写 type 和步长"],\n'
+T_PROBLEM_EXPECT_GONE = '      ["登记的「type 由调用方给」的 <input>（app/register/page.tsx）已经不是这种写法——登记用不上了，删掉"],\n'
+T_PROBLEM_HEAD = "  assert.deepEqual(\n    [\n" + T_PROBLEM_CALL_1
+T_PROBLEM_BLIND = "  Boolean(\n    [\n" + T_PROBLEM_CALL_1  # 那一条断言整个弄瞎：换成一个恒为真的函数调用，逗号后面的实参它不看（写成 void (…) 不行——括号里带结尾逗号语法不对）
+R_PROBLEMS_ASSERT = "  assert.deepEqual(registryProblems(all), []);\n"
+R_PROBLEMS_NONE = "  assert.deepEqual([], []);\n"
+T4_SPREAD_COMPUTED = '    numberInputs([sample("app/register/page.tsx", helperLiteralSpread)]).map((t) => `${t.line}:${t.step}`),\n'
+T4_SPREAD_EXPECT = '    ["6:", "7:0.5", "9:0.5", "12:0.5", "13:", "15:"],\n'
 
 MUTANTS = [
     # ───── 改坏源码：提交页 ─────
@@ -391,7 +466,7 @@ MUTANTS = [
     ("W03", PROBE_WRAP, None, NEW_SPREAD, [(T3, E, "__probe-wrap.tsx"), (T3, E, "TYPE_FROM_CALLER")]),
     # 包装件内部先写一个默认的 type="text"、展开属性还在后面：调用方照样能盖掉，仍是「type 由调用方给」——不该挂
     ("W04", UI, SP_INPUT, SP_INPUT_FIXED_A, 等价),
-    ("W05", UI, SP_INPUT, SP_INPUT_FIXED_B, [(R, A, "登记用不上了")]),
+    ("W05", UI, SP_INPUT, SP_INPUT_FIXED_B, 等价),  # 2026-12-04 第三次：按文件比数目只比留空的登记（第五轮评审 C1），包装件内部换了写法不再叫人删登记——登记还在，页面上 <SpInput …> 的调用处照样有人查
     ("W06", PASSWORD, '              type="password"\n              autoComplete="new-password"\n              placeholder="再次输入新密码"\n',
      "              type={'password'}\n              autoComplete=\"new-password\"\n              placeholder=\"再次输入新密码\"\n", 等价),
     ("W07", UI, APPEND, '\nexport const __pw = () => <SpInput type="number" step={0.5} />;\n', 等价),
@@ -403,7 +478,7 @@ MUTANTS = [
     # 展开属性排在 type 前面的照常判
     ("W18", UI, APPEND, "\nexport const __ps2 = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput type=\"text\" {...p} />;\n", [(T3, E, "<SpInput> 的属性是展开传进来")]),
     ("W19", UI, APPEND, "\nexport const __ps2 = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} type=\"text\" />;\n", 等价),
-    ("W20", PROBE_TRAILING, None, "export const P = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input type=\"text\" {...p} />;\n", [(T3, E, "TYPE_FROM_CALLER"), (R, A, "比登记的多")]),
+    ("W20", PROBE_TRAILING, None, "export const P = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input type=\"text\" {...p} />;\n", [(T3, E, "TYPE_FROM_CALLER")]),  # 2026-12-04 第三次：没登记的文件不比数目了（只比留空的登记），按位置放行那一处当场报错
     ("W11", UI, APPEND, "\nexport const __ps = (p: React.InputHTMLAttributes<HTMLInputElement>) => <SpInput {...p} />;\n", [(T3, E, "<SpInput> 的属性是展开传进来")]),
     # 辅助函数调用处：三元写法两头都是字面判得了，是数字的按没写步长报出来；常量不再是字面，用例不查它了；键加了引号的也算
     ("W12", REGISTER, REG_INP, '"营业执照上的企业全称", { type: isNum ? "number" : "text", onBlur: checkNameForCorrection }', [(T3, A, "app/register/page.tsx")]),
@@ -431,15 +506,15 @@ MUTANTS = [
     ("O19", PROBE, None, probe('<input type={(a ? "text" : "number")} />'), [(T3, A, "__probe-number.tsx:")]),
     # ───── 改坏源码：第三轮评审的 a1、c3、c4、c5 与语法树带来的新判法 ─────
     # 辅助函数：那个参数得是对象字面量；展开的不是所在函数的参数——都判不了，报错
-    ("W21", REGISTER, REG_INP, REG_INP_VAR, [(T3, E, "不是对象字面量"), (R, E, "不是对象字面量")]),
+    ("W21", REGISTER, REG_INP, REG_INP_VAR, [(T3, E, "不是对象字面量")]),  # 2026-12-04 第三次：「判不了的都登记了」那条不再经手辅助函数的检查（按文件比数目只数 spreadInputs 里的那几个），这几处只剩第三条红
     ("W22", REGISTER, REG_INP, REG_INP_SPREAD, [(T3, E, "的属性是展开传进来")]),
-    ("W23", REGISTER, REG_HELPER_INPUT, REG_HELPER_NOT_PARAM, [(T3, E, "展开的不是所在函数的参数"), (R, E, "展开的不是所在函数的参数")]),
+    ("W23", REGISTER, REG_HELPER_INPUT, REG_HELPER_NOT_PARAM, [(T3, E, "展开的不是所在函数的参数")]),  # 2026-12-04 第三次：「判不了的都登记了」那条不再经手辅助函数的检查（按文件比数目只数 spreadInputs 里的那几个），这几处只剩第三条红
     ("W41", REGISTER_TMP, TMP_CALL, TMP_CALL_NUMBER, [(T3, A, "app/register-temporary/page.tsx")]),
     ("W40", REGISTER, APPEND, REG_EXTRA_SPREAD, [(R, A, "比登记的多")]),  # 留空的文件里多出一个这样的 <input>：按文件比数目才看得出
-    ("W48", REGISTER, APPEND, REG_DYN_TRAILING, [(T3, E, "没有对它的函数调用"), (R, E, "没有对它的函数调用")]),
+    ("W48", REGISTER, APPEND, REG_DYN_TRAILING, [(T3, E, "没有对它的函数调用"), (R, A, "比登记的多")]),  # 2026-12-04 第三次：多出来的那一个也被数进去，第五条改报「比登记的多」（原来是跟着第三条一起抛错）
     # 留空的登记只管当函数调用的辅助函数：被当组件写在 JSX 里、一次都没被调用的——报错，让人按包装件登记标签名
-    ("W52", REGISTER, APPEND, REG_INP_AS_COMPONENT, [(T3, E, "当组件写在 JSX 里"), (R, E, "当组件写在 JSX 里")]),
-    ("W53", REGISTER_TMP, APPEND, TMP_UNCALLED_HELPER, [(T3, E, "没有对它的函数调用"), (R, E, "没有对它的函数调用")]),
+    ("W52", REGISTER, APPEND, REG_INP_AS_COMPONENT, [(T3, E, "当组件写在 JSX 里")]),  # 2026-12-04 第三次：「判不了的都登记了」那条不再经手辅助函数的检查（按文件比数目只数 spreadInputs 里的那几个），这几处只剩第三条红
+    ("W53", REGISTER_TMP, APPEND, TMP_UNCALLED_HELPER, [(T3, E, "没有对它的函数调用"), (R, A, "比登记的多")]),  # 同上
     # 步长后面跟了展开属性（a1：步长可能被盖掉、或者由它给）——报错；展开属性排在 type 和步长前面的照常判
     ("W24", PROBE, None, probe('<input step="0.01" {...p} type="number" />'), [(T3, E, "展开属性排在步长的后面")]),
     ("W25", PROBE, None, probe('<input {...p} type="number" />'), [(T3, E, "展开属性排在步长的后面")]),
@@ -481,8 +556,8 @@ MUTANTS = [
     ("W55", UI, SP_INPUT, SP_INPUT_NUMBER, [(T3, A, "数字输入框没有写步长")]),
     ("W59", UI, SP_INPUT, SP_INPUT_INLINE_NUMBER, [(T3, A, "数字输入框没有写步长")]),
     ("W58", UI, SP_INPUT, SP_INPUT_TWO_SPREADS, [(T1, E, "不止一个展开属性")]),
-    ("W56", REGISTER, REG_EXPORT_OFF, REG_EXPORT, [(T3, E, "被导出了"), (R, E, "被导出了")]),
-    ("W57", REGISTER_TMP, TMP_EXPORT_OFF, TMP_EXPORT, [(T3, E, "被导出了"), (R, E, "被导出了")]),
+    ("W56", REGISTER, REG_EXPORT_OFF, REG_EXPORT, [(T3, E, "被导出了")]),  # 2026-12-04 第三次：「判不了的都登记了」那条不再经手辅助函数的检查（按文件比数目只数 spreadInputs 里的那几个），这几处只剩第三条红
+    ("W57", REGISTER_TMP, TMP_EXPORT_OFF, TMP_EXPORT, [(T3, E, "被导出了")]),  # 2026-12-04 第三次：「判不了的都登记了」那条不再经手辅助函数的检查（按文件比数目只数 spreadInputs 里的那几个），这几处只剩第三条红
     # 改了名导入的按函数名查不到，连 import 一起认：从 react/jsx-runtime 引 jsx、从 react 引 createElement
     ("W62", PROBE, None, 'import { jsx as h } from "react/jsx-runtime";\nexport const el = h("input", { type: "number" });\n', [(T3, A, "createElement")]),
     ("W63", PROBE, None, 'import { createElement as h } from "react";\nexport const el = h("input", { type: "number" });\n', [(T3, A, "createElement")]),
@@ -507,7 +582,8 @@ MUTANTS = [
     ("S10", TEST, T_ELEM_VALUE, T_ELEM_VALUE_OFF, [(T4, A, "判不了的要报错")]),
     # 同名属性改成前面的盖掉后面的；展开属性的位置不记
     ("S11", TEST, T_LAST_WINS, T_LAST_WINS_OFF, [(T4, A, "")]),
-    ("S12", TEST, T_SPREAD_POS, T_SPREAD_POS_OFF, [(R, A, "登记用不上了"), (T4, A, "内部写死的属性也并进来算")]),  # 展开属性的位置不记：内部带着展开属性的那一个被当成自己写死了 type="number"
+    ("S12", TEST, T_SPREAD_POS, T_SPREAD_POS_OFF, [(T4, A, "内部写死的属性也并进来算")]),  # 展开属性的位置不记：内部带着展开属性的那一个被当成自己写死了 type="number"
+  # 2026-12-04 第三次：「判不了的都登记了」那条不再经手辅助函数的检查（按文件比数目只数 spreadInputs 里的那几个），这一处只剩样本那条红
     # 包装件不查；对象字面量的展开不拆开
     ("S13", TEST, T_WRAPPER_SCAN, T_WRAPPER_SCAN_OFF, [(T4, A, "")]),
     ("S14", TEST, T_INLINE_OBJ, T_INLINE_OBJ_OFF, [(T4, E, "TYPE_FROM_CALLER")]),
@@ -516,12 +592,13 @@ MUTANTS = [
     ("S15", TEST, T_HELPER_SCAN, T_HELPER_SCAN_OFF, [(T4, A, "")]),
     ("S16", TEST, T_PARAM_AT, T_PARAM_AT_OFF, [(T4, A, "")]),
     ("S17", TEST, T_PARAM_MUST, T_PARAM_MUST_OFF, [(T4, A, "判不了的要报错")]),
-    ("S18", TEST, T_CALL_NAME, T_CALL_NAME_OFF, [(T3, E, "不是对象字面量"), (R, E, "不是对象字面量"), (T4, A, "")]),
+    ("S18", TEST, T_CALL_NAME, T_CALL_NAME_OFF, [(T3, E, "不是对象字面量"), (T4, A, "")]),  # 2026-12-04 第三次：「判不了的都登记了」那条不再经手辅助函数的检查（按文件比数目只数 spreadInputs 里的那几个），这几处只剩第三条红
     ("S19", TEST, T_NO_ARG, T_NO_ARG_OFF, [(T4, A, "")]),  # 没传那个参数的调用不当输入框：内部写死了 type="number" 的那两行样本就没人报
     ("S20", TEST, T_OBJ_ARG, T_OBJ_ARG_OFF, [(T4, A, "判不了的要报错")]),
-    # 「type 由调用方给」：动态 type 的先让路去掉；只认没写 type 的；大小比较反了
-    # 动态 type 的先让路去掉：SpDateInput 内部那一个（登记过的动态 type，后面又跟着展开属性）被数成「type 由调用方给」，比登记的多
-    ("S21", TEST, T_DYN_EXEMPT, T_DYN_EXEMPT_OFF, [(R, A, "比登记的多")]),
+    # 「type 由调用方给」：登记过的动态 type 不让路；只认没写 type 的；大小比较反了
+    # 登记过的动态 type 不让路：SpDateInput 内部那一个（登记过的动态 type，后面又跟着展开属性）被当成没登记的，按位置放行那一处当场报错；
+    # 样本里动态 type 的几行也不报错了。typeFromCaller 里原先那行让路用不到（动态 type 在 numberInputs 里先走了），2026-12-04 第三次从用例里删了
+    ("S21", TEST, T_DYN_CONTINUE, T_DYN_CONTINUE_OFF, [(T3, E, "TYPE_FROM_CALLER")]),
     ("S22", TEST, T_AFTER_TYPE, T_AFTER_TYPE_OFF, [(T4, E, "展开属性排在步长的后面")]),  # 只认没写 type 的：内部写死了 type、后面又跟展开属性的那一个不再交给调用处，自己报了步长的错
     ("S23", TEST, T_AFTER_TYPE, T_AFTER_TYPE_REV, [(T4, E, "TYPE_FROM_CALLER")]),
     # type 分大小写
@@ -574,7 +651,8 @@ MUTANTS = [
     # 辅助函数：不止一个展开属性、导出的检查去掉；导出的名字：每个声明都算导出；function 声明、导出清单、export default 三种写法各不认
     ("S60", TEST, T_HELPER_SPREADS, T_HELPER_SPREADS_OFF, [(T4, A, "")]),
     ("S61", TEST, T_EXPORTED, T_EXPORTED_OFF, [(T4, A, "")]),
-    ("S62", TEST, T_EXPORTED_ALL, T_EXPORTED_ALL_OFF, [(T3, E, "被导出了"), (R, E, "被导出了")]),  # 每个声明都算导出：两个注册页里的 inp 就报了
+    ("S62", TEST, T_EXPORTED_ALL, T_EXPORTED_ALL_OFF, [(T3, E, "被导出了")]),  # 每个声明都算导出：两个注册页里的 inp 就报了
+  # 2026-12-04 第三次：「判不了的都登记了」那条不再经手辅助函数的检查（按文件比数目只数 spreadInputs 里的那几个），这几处只剩第三条红
     ("S68", TEST, T_EXPORT_DEPTH, T_EXPORT_DEPTH_OFF, [(T4, A, "")]),  # 只看最外层：函数体里的 export 不认
     ("S63", TEST, T_EXPORT_FUNC, T_EXPORT_FUNC_OFF, [(T4, A, "")]),
     ("S64", TEST, T_EXPORT_LIST, T_EXPORT_LIST_OFF, [(T4, A, "")]),
@@ -587,8 +665,8 @@ MUTANTS = [
     # ───── 双变异体：把用例里的一条断言弄瞎，同时做上面一个源码改动——用例应当全过 ─────
     # 「判不了的输入框都登记了」里的断言各弄瞎一次（D01：按那一处本身放行退回按文件＋顶掉名额）
     ("D01", [(TEST, T_RAW_REG, T_RAW_REG_FILE), (TEST, U["登记文件里未登记的展开属性"], ""), (TEST, U["包装件改固定type被未登记包装件顶替"], ""), (UI, SP_INPUT, SP_INPUT_FIXED_B), (UI, APPEND, '\nexport const SpNum = (props: React.InputHTMLAttributes<HTMLInputElement>) => <input type="number" {...props} />;\n')], None, None, 等价),
-    ("D02", [(TEST, NO_LONGER, NO_LONGER_OFF), (UI, SP_INPUT, SP_INPUT_FIXED_B)], None, None, 等价),
-    ("D03", [(TEST, NOT_REG, NOT_REG_OFF), (REGISTER, APPEND, REG_EXTRA_SPREAD)], None, None, 等价),
+    ("D02", [(TEST, NO_LONGER, NO_LONGER_OFF), (TEST, T_PROBLEM_EXPECT_GONE, T_PROBLEM_NONE), (REGISTER_TMP, TMP_INP, TMP_INP_TEXT)], None, None, 等价),  # 「登记的那个不在了」只比留空的登记：临时注册页的 inp 不再展开属性、样本里第 5 个（指望报「登记用不上了」），这两处弄瞎才全过（包装件那一处已不比，见 W05）
+    ("D03", [(TEST, NOT_REG, NOT_REG_OFF), (TEST, T_PROBLEM_EXPECT_MORE, T_PROBLEM_NONE), (REGISTER, APPEND, REG_EXTRA_SPREAD)], None, None, 等价),  # 「比登记的多」去掉：真实源码上多出一个、样本里第 4 个（指望报「比登记的多」），这两处弄瞎才全过
     ("D04", [(TEST, PROOF, PROOF_OFF), (UI, 'type?: "date" | "datetime-local" | "time" | "month"', 'type?: "date" | "datetime-local" | "time" | "month" | "number"')], None, None, 等价),
     ("D05", [(TEST, ONLY_ONE, ONLY_ONE_OFF), (UI, APPEND, "\nexport const D2 = ({ type }: { type: string }) => <input type={type} />;\n")], None, None, 等价),
     ("D06", [(TEST, T_WRAP_FOUND, T_WRAP_FOUND_OFF), (TEST, U["包装件内部找不到"], "")], None, None, 等价),
@@ -601,14 +679,14 @@ MUTANTS = [
     ("D12", [(TEST, T_CASE, T_CASE_OFF), (TEST, T4_CASE_SAMPLE, ""), (TEST, T4_RAW_EXPECT, T4_RAW_EXPECT_NO20)], None, None, 等价),
     ("D22", [(TEST, T_PAREN, T_PAREN_OFF), (TEST, T4_PAREN_A, ""), (TEST, T4_PAREN_B, ""), (TEST, T4_PAREN_C, ""), (TEST, T4_DYN_EXPECT, T4_DYN_EXPECT_NO5)], None, None, 等价),
     # 辅助函数的几处改坏：把辅助函数那一段样本的期望清空、连着的「判不了」样本删掉——还全过
-    ("D13", [(TEST, T_PARAM_AT, T_PARAM_AT_OFF), (TEST, T4_HELPER_EXPECT, T4_EMPTY_EXPECT), (TEST, U["辅助函数调用处的动态 type"], ""), (TEST, U["辅助函数参数不是对象字面量"], ""), (TEST, U["辅助函数调用处的展开属性"], ""), (TEST, U["辅助函数展开的不是参数"], "")], None, None, 等价),
-    ("D21", [(TEST, T_HELPER_SCAN, T_HELPER_SCAN_OFF), (TEST, T4_HELPER_EXPECT, T4_EMPTY_EXPECT), (TEST, T4_TYPED_HELPER_EXPECT, T4_TYPED_HELPER_RAW), (TEST, U["辅助函数调用处的动态 type"], ""), (TEST, U["辅助函数参数不是对象字面量"], ""), (TEST, U["辅助函数调用处的展开属性"], ""), (TEST, U["辅助函数展开的不是参数"], ""), (TEST, U["辅助函数被当组件写"], ""), (TEST, U["辅助函数没人调用"], ""), (TEST, U["登记页里没人调用的组件"], ""), (TEST, U["辅助函数展开两个参数"], ""), (TEST, U["辅助函数被导出"], ""), (TEST, U["辅助函数经导出清单导出"], ""), (TEST, U["辅助函数默认导出"], ""), (TEST, U["辅助函数声明导出"], ""), (TEST, U["函数体里的 export"], ""), (TEST, U["辅助函数内部写死 type 后跟展开属性"], "")], None, None, 等价),
+    ("D13", [(TEST, T_PARAM_AT, T_PARAM_AT_OFF), (TEST, T4_HELPER_EXPECT, T4_EMPTY_EXPECT), (TEST, T4_SPREAD_COMPUTED, T4_SPREAD_EXPECT), (TEST, U["辅助函数调用处的动态 type"], ""), (TEST, U["辅助函数参数不是对象字面量"], ""), (TEST, U["辅助函数调用处的展开属性"], ""), (TEST, U["辅助函数展开的不是参数"], "")], None, None, 等价),
+    ("D21", [(TEST, T_HELPER_SCAN, T_HELPER_SCAN_OFF), (TEST, T4_HELPER_EXPECT, T4_EMPTY_EXPECT), (TEST, T4_SPREAD_COMPUTED, T4_SPREAD_EXPECT), (TEST, T4_TYPED_HELPER_EXPECT, T4_TYPED_HELPER_RAW), (TEST, U["辅助函数调用处的动态 type"], ""), (TEST, U["辅助函数参数不是对象字面量"], ""), (TEST, U["辅助函数调用处的展开属性"], ""), (TEST, U["辅助函数展开的不是参数"], ""), (TEST, U["辅助函数被当组件写"], ""), (TEST, U["辅助函数没人调用"], ""), (TEST, U["登记页里没人调用的组件"], ""), (TEST, U["辅助函数展开两个参数"], ""), (TEST, U["辅助函数被导出"], ""), (TEST, U["辅助函数经导出清单导出"], ""), (TEST, U["辅助函数默认导出"], ""), (TEST, U["辅助函数声明导出"], ""), (TEST, U["函数体里的 export"], ""), (TEST, U["辅助函数内部写死 type 后跟展开属性"], "")], None, None, 等价),
     ("D14", [(TEST, T_STEP_OVERRIDE, T_STEP_OVERRIDE_OFF), (TEST, U["步长写在展开属性前面"], ""), (TEST, U["没写步长、后面跟展开属性"], "")], None, None, 等价),
     ("D15", [(TEST, T_DIAG, T_DIAG_OFF), (TEST, U["语法不对的样本"], "")], None, None, 等价),
     ("D16", [(TEST, T_CREATE, T_CREATE_OFF), (TEST, T4_CREATE_EXPECT, T4_CREATE_IMPORT_ONLY)], None, None, 等价),
     ("D17", [(TEST, T_OBJ_ARG, T_OBJ_ARG_OFF), (TEST, U["辅助函数参数不是对象字面量"], "")], None, None, 等价),
     ("D18", [(TEST, T_PARAM_MUST, T_PARAM_MUST_OFF), (TEST, U["辅助函数展开的不是参数"], "")], None, None, 等价),
-    ("D19", [(TEST, T_DYN_EXEMPT, T_DYN_EXEMPT_OFF), (TEST, NOT_REG, NOT_REG_OFF)], None, None, 等价),
+    ("D19", [(TEST, T_DYN_CONTINUE, T_DYN_CONTINUE_OFF), (TEST, T_RAW_REG, T_RAW_REG_OFF), (TEST, U["没写 type、只带展开属性"], ""), (TEST, U["展开属性排在 type 后面的文本框"], ""), (TEST, U["夹在两个展开属性中间"], ""), (TEST, U["展开属性排在 type 后面的数字框"], ""), (TEST, U["登记文件里未登记的展开属性"], ""), (TEST, U["包装件改固定type被未登记包装件顶替"], ""), (TEST, U["样本·动态 type·变量"], ""), (TEST, U["样本·动态 type·三元"], ""), (TEST, U["样本·动态 type·as const"], ""), (TEST, U["样本·动态 type·空花括号"], ""), (TEST, U["样本·动态 type·JSX 元素"], ""), (TEST, U["包装件上的动态 type 带展开属性"], ""), (TEST, U["包装件上的动态 type"], ""), (TEST, U["辅助函数调用处的动态 type"], "")], None, None, 等价),  # 登记过的动态 type 不让路：真实文件里 SpDateInput 内部那一个由按位置放行那一处拦下、样本里动态 type 的 8 行不再报错——这两处都弄瞎／删掉才全过
     ("D20", [(TEST, T_WRAPPER_SCAN, T_WRAPPER_SCAN_OFF), (TEST, T4_WRAP_EXPECT, T4_EMPTY_EXPECT), (TEST, T4_TYPED_WRAP_EXPECT, T4_EMPTY_EXPECT), (TEST, T4_INLINE_WRAP_EXPECT, T4_INLINE_WRAP_NONE), (TEST, U["包装件上的动态 type"], ""), (TEST, U["包装件上的动态 type 带展开属性"], ""), (TEST, U["包装件属性整个展开"], ""), (TEST, U["包装件展开属性在 type 后"], ""), (TEST, U["包装件内部找不到"], ""), (TEST, U["包装件内部两个展开属性"], ""), (TEST, U["包装件内部写死 type 后跟展开属性"], "")], None, None, 等价),
     ("D23", [(TEST, T_WRAP_THROW, T_WRAP_THROW_OFF), (TEST, U["包装件属性整个展开"], ""), (TEST, U["包装件展开属性在 type 后"], ""), (TEST, U["辅助函数调用处的展开属性"], ""), (TEST, U["包装件内部写死 type 后跟展开属性"], ""), (TEST, U["辅助函数内部写死 type 后跟展开属性"], "")], None, None, 等价),
     ("D24", [(TEST, T_RAW_REG, T_RAW_REG_OFF), (TEST, U["没写 type、只带展开属性"], ""), (TEST, U["展开属性排在 type 后面的文本框"], ""), (TEST, U["夹在两个展开属性中间"], ""), (TEST, U["展开属性排在 type 后面的数字框"], ""), (TEST, U["登记文件里未登记的展开属性"], ""), (TEST, U["包装件改固定type被未登记包装件顶替"], "")], None, None, 等价),
@@ -632,6 +710,88 @@ MUTANTS = [
     ("D44", [(TEST, T_JSX_IMPORT, T_JSX_IMPORT_OFF), (TEST, T4_CREATE_EXPECT, T4_CREATE_NO_RUNTIME)], None, None, 等价),
     ("D45", [(TEST, T_ALIAS_CREATE, T_ALIAS_CREATE_OFF), (TEST, T4_CREATE_EXPECT, T4_CREATE_NO_ALIAS)], None, None, 等价),
     ("D46", [(TEST, T_RAW_REG, T_RAW_REG_FILE), (TEST, U["登记文件里未登记的展开属性"], ""), (TEST, U["包装件改固定type被未登记包装件顶替"], "")], None, None, 等价),
+    # ───── 2026-12-04 第三次：验收时用户裁定去掉箭头微调——提交页报价框、样式表、ignoreStepKeys ─────
+    # 报价框不带那个类、类挂到外层、不接上下键、接错了事件、不引入：第三条用例当场红
+    ("V01", SUBMIT, SUBMIT_NO_SPIN, "", [(K, A, "要带 b-inp-no-spin")]),
+    ("V02", SUBMIT, SUBMIT_NO_SPIN, '                            className="b-inp"\n', [(K, A, "要带 b-inp-no-spin")]),
+    ("V03", [(SUBMIT, SUBMIT_GROUP, SUBMIT_GROUP_SPIN), (SUBMIT, SUBMIT_NO_SPIN, "")], None, None, [(K, A, "要带 b-inp-no-spin")]),  # 类挂到外层的 div 上：选择器管的是输入框自己，挂外层藏不掉
+    ("V04", SUBMIT, SUBMIT_KEYS, "", [(K, A, "要把 onKeyDown 接到 ignoreStepKeys")]),
+    ("V05", SUBMIT, SUBMIT_KEYS, "                            onKeyDown={(e) => e.stopPropagation()}\n", [(K, A, "要把 onKeyDown 接到 ignoreStepKeys")]),
+    ("V06", SUBMIT, SUBMIT_KEYS, "                            onKeyUp={ignoreStepKeys}\n", [(K, A, "要把 onKeyDown 接到 ignoreStepKeys")]),  # 接在 keyup 上：按下去的时候浏览器已经把值加了
+    ("V07", SUBMIT, SUBMIT_IMPORT, "", [(K, A, "引入 ignoreStepKeys")]),
+    # ignoreStepKeys：只拦一个方向、拦多了、不拦、拦错了方法、条件永远不成立
+    ("V10", KEYS, KEYS_IF, '  if (e.key === "ArrowUp") e.preventDefault();\n', [(K, A, "ignoreStepKeys 只拦上下键")]),
+    ("V11", KEYS, KEYS_IF, '  if (e.key === "ArrowDown") e.preventDefault();\n', [(K, A, "ignoreStepKeys 只拦上下键")]),
+    ("V12", KEYS, KEYS_IF, '  if (e.key.startsWith("Arrow")) e.preventDefault();\n', [(K, A, "ignoreStepKeys 只拦上下键")]),
+    ("V13", KEYS, KEYS_IF, "", [(K, A, "ignoreStepKeys 只拦上下键")]),
+    ("V14", KEYS, KEYS_IF, "  e.preventDefault();\n", [(K, A, "ignoreStepKeys 只拦上下键")]),
+    ("V15", KEYS, KEYS_IF, '  if (e.key === "ArrowUp" && e.key === "ArrowDown") e.preventDefault();\n', [(K, A, "ignoreStepKeys 只拦上下键")]),
+    ("V16", KEYS, KEYS_IF, '  if (e.key === "ArrowUp" || e.key === "ArrowDown") e.stopPropagation();\n', [(K, A, "ignoreStepKeys 只拦上下键")]),
+    # 换个写法、行为不变——不该挂
+    ("V20", KEYS, KEYS_IF, '  if (["ArrowUp", "ArrowDown"].includes(e.key)) e.preventDefault();\n', 等价),
+    ("V21", KEYS, KEYS_IF, '  if (e.key === "ArrowDown" || e.key === "ArrowUp") e.preventDefault();\n', 等价),
+    ("V22", SUBMIT, SUBMIT_ORDER, SUBMIT_ORDER_SWAPPED, 等价),
+    ("V23", SUBMIT, SUBMIT_NO_SPIN, '                            className="wide b-inp-no-spin"\n', 等价),  # 类名里多一个别的类：用例认的是「带着它」
+    # 样式表：两条 appearance、两个伪元素、注释掉
+    ("V30", CSS, CSS_RULE, "", [(K, A, "的 appearance: textfield")]),
+    ("V31", CSS, CSS_RULE, ".b-inp-no-spin { -moz-appearance: textfield; }\n", [(K, A, "的 appearance: textfield")]),
+    ("V32", CSS, CSS_RULE, ".b-inp-no-spin { appearance: textfield; }\n", [(K, A, "-moz-appearance: textfield")]),
+    ("V33", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }\n", [(K, A, "::-webkit-inner-spin-button")]),
+    ("V34", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }\n", [(K, A, "::-webkit-outer-spin-button")]),
+    ("V35", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: auto; margin: 0; }\n", [(K, A, "::-webkit-inner-spin-button")]),
+    ("V36", CSS, CSS_PSEUDO, ".b-inp-nospin::-webkit-inner-spin-button,\n.b-inp-nospin::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }\n", [(K, A, "::-webkit-inner-spin-button")]),
+    ("V37", CSS, CSS_PSEUDO, "/* " + CSS_PSEUDO + " */\n", [(K, A, "::-webkit-inner-spin-button")]),
+    ("V38", CSS, CSS_RULE, "/* " + CSS_RULE + " */\n", [(K, A, "的 appearance: textfield")]),
+    # 换个写法、样式不变——不该挂
+    ("V39", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button { -webkit-appearance: none; }\n.b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }\n", 等价),  # 两条规则分开写
+    ("V40", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-outer-spin-button,\n.b-inp-no-spin::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }\n", 等价),  # 谁先谁后
+    ("V41", CSS, CSS_RULE, ".b-inp-no-spin { -moz-appearance: textfield; appearance: textfield; }\n", 等价),
+    ("V42", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: none; }\n", 等价),  # margin 与藏不藏无关
+    ("V43", CSS, CSS_PSEUDO, ".b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-outer-spin-button {\n  -webkit-appearance: none;\n  margin: 0;\n}\n", 等价),
+    # 双变异体：第三条用例的断言各弄瞎一次，同时做上面一个源码改动——用例应当全过
+    ("D50", [(TEST, K_CLASS_REGEX, "/./"), (SUBMIT, SUBMIT_NO_SPIN, "")], None, None, 等价),
+    ("D51", [(TEST, K_KEYS_REGEX, "/./"), (SUBMIT, SUBMIT_KEYS, "")], None, None, 等价),
+    ("D52", [(TEST, K_IMPORT_REGEX, "    /./,\n"), (SUBMIT, SUBMIT_IMPORT, "")], None, None, 等价),
+    ("D53", [(TEST, K_BASE1, K_OK_TRUE), (CSS, CSS_RULE, ".b-inp-no-spin { -moz-appearance: textfield; }\n")], None, None, 等价),
+    ("D54", [(TEST, K_BASE2, K_OK_TRUE), (CSS, CSS_RULE, ".b-inp-no-spin { appearance: textfield; }\n")], None, None, 等价),
+    ("D55", [(TEST, K_PSEUDO, "      true,\n"), (CSS, CSS_PSEUDO, "")], None, None, 等价),
+    ("D56", [(TEST, K_LIST_COMPUTED, K_LIST_EXPECT), (KEYS, KEYS_IF, '  if (e.key === "ArrowUp") e.preventDefault();\n')], None, None, 等价),
+    # ───── 2026-12-04 第三次：第五轮评审 B4、C1（用户裁定要改）——改坏用例 ─────
+    # 辅助函数实参里的对象字面量不拆（两处）；拆了但不是字面量的展开直接丢掉
+    ("S70", TEST, T_NO_CALLSITE, T_CALLSITE_RAW, [(T4, E, "展开传进来")]),
+    ("S86", TEST, T_VISIBLE, T_VISIBLE_OFF, [(T4, E, "展开传进来")]),
+    ("S71", TEST, T_VISIBLE, T_VISIBLE_DROP, [(T4, A, "判不了的要报错")]),
+    # 登记表：包装件那几个标签名取不到
+    ("S76", TEST, T_WRAPPER_TAGS, T_WRAPPER_TAGS_OFF, [(T4, A, "登记的包装件按输入框查")]),
+    # 样本那条用例自带的登记表（C1）：换成「和真实登记表拼在一起」，样本里登记的数目对不上，样本那条用例自己红
+    ("S83", TEST, T_REG_TABLE, T_REG_TABLE_CONCAT, [(T4, A, "按文件比数目只管留空的登记")]),
+    # 下面两个是「改坏用例＋把真实登记里 SpInput 那条删掉」两处一起改：样本那条用例得红——说明样本是不是真的不看真实登记表
+    # （只改用例不删登记，原样源码上看不出分别：这正是要守的性质，所以两处一起改）
+    ("S84", [(TEST, T_REG_TABLE, T_REG_TABLE_REAL), (TEST, ENTRY_SP, "")], None, None, [(T3, E, "TYPE_FROM_CALLER"), (T4, E, "展开传进来")]),  # 样本那条用例也跟着红：样本写的是 SpInput，真实登记里没了它，样本里的内部 <input> 就成了没登记的
+    ("S85", [(TEST, T_WRAP_TABLE, T_WRAP_TABLE_REAL), (TEST, ENTRY_SP, "")], None, None, [(T4, E, "内部找不到")]),
+    # 只把真实登记里 SpInput 那一条删掉（源码不动）：第三条红（ui.tsx 里 SpInput 内部那个 <input {...rest} /> 没登记了），
+    # 样本那条用例不红——改以前样本那条跟着红（第五轮评审 C1「两条报错打架」的第二步：照提示删了登记，第五条又红）
+    ("S87", TEST, ENTRY_SP, "", [(T3, E, "TYPE_FROM_CALLER")]),
+    # 放行的位置：留空登记的那几个不认、带标签名的那一个不认——登记的内部实现当场被当成没登记
+    ("S77", TEST, T_REG_POS_BLANK, "", [(T3, E, "TYPE_FROM_CALLER")]),
+    ("S78", TEST, T_REG_POS_WRAP, "", [(T3, E, "TYPE_FROM_CALLER")]),
+    # 归留空登记管的内部 <input>：一个都不算；不分文件全算。文件是不是留空登记过的：一律不是；带标签名的也算
+    ("S72", TEST, T_BLANK_HELPER, T_BLANK_HELPER_OFF, [(T3, E, "TYPE_FROM_CALLER"), (R, A, "登记用不上了"), (T4, E, "展开传进来")]),
+    ("S73", TEST, T_BLANK_HELPER, T_BLANK_HELPER_ALWAYS, [(R, A, "比登记的多"), (T4, A, "按文件比数目只管留空的登记")]),
+    ("S74", TEST, T_BLANK_REG, T_BLANK_REG_FALSE, [(T3, E, "TYPE_FROM_CALLER"), (R, A, "登记用不上了"), (T4, E, "展开传进来")]),
+    ("S75", TEST, T_BLANK_REG, T_BLANK_REG_TAGGED, [(T3, E, "展开的不是所在函数的参数"), (R, E, "展开的不是所在函数的参数"), (T4, A, "按文件比数目只管留空的登记")]),  # ui.tsx 算留空登记的文件：SpDateInput 内部那一个（展开的是解构出来的 rest）被当成辅助函数，它展开的不是所在函数的参数
+    # 按文件比数目（只比留空的登记）：里面有的一律记 0；带标签名的登记也比；多出来的、不在了的两个方向各去掉一个
+    ("S79", TEST, T_INSIDE, T_INSIDE_ZERO, [(R, A, "登记用不上了"), (T4, A, "按文件比数目只管留空的登记")]),
+    ("S80", TEST, T_REG_COUNT, T_REG_COUNT_ALL, [(R, A, "登记用不上了"), (T4, A, "按文件比数目只管留空的登记")]),
+    ("S81", TEST, NOT_REG, NOT_REG_OFF, [(T4, A, "按文件比数目只管留空的登记")]),
+    ("S82", TEST, NO_LONGER, NO_LONGER_OFF, [(T4, A, "按文件比数目只管留空的登记")]),
+    # 双变异体：把拦着的断言弄瞎/删掉，同时做上面一个改坏——用例应当全过
+    ("D60", [(TEST, T_VISIBLE, T_VISIBLE_OFF), (TEST, T4_SPREAD_COMPUTED, T4_SPREAD_EXPECT)], None, None, 等价),
+    ("D62", [(TEST, T_REG_COUNT, T_REG_COUNT_ALL), (TEST, T_PROBLEM_HEAD, T_PROBLEM_BLIND), (TEST, R_PROBLEMS_ASSERT, R_PROBLEMS_NONE)], None, None, 等价),  # 带标签名的登记也比数目（第五轮评审 C1 的老样子）：真实源码上 ui.tsx「登记用不上了」、样本那一条断言的五项里有四项跟着变——这两处弄瞎才全过
+    ("D63", [(TEST, T_BLANK_HELPER, T_BLANK_HELPER_ALWAYS), (TEST, T_PROBLEM_CALL_2, T_PROBLEM_NONE), (TEST, R_PROBLEMS_ASSERT, R_PROBLEMS_NONE), (TEST, U["没写 type、只带展开属性"], ""), (TEST, U["展开属性排在 type 后面的文本框"], ""), (TEST, U["夹在两个展开属性中间"], ""), (TEST, U["展开属性排在 type 后面的数字框"], ""), (TEST, U["登记文件里未登记的展开属性"], ""), (TEST, U["包装件改固定type被未登记包装件顶替"], "")], None, None, 等价),  # 不分文件全算：没登记的文件里那些 <input {...p} /> 也被按位置放行——真实源码上 ui.tsx「比登记的多」、样本里第 2 个、还有六行「展开传进来」的样本，这几处都弄瞎／删掉才全过
+    # ───── 真实注册页上验 B4：inp(…) 的实参里展开对象字面量的，不是数字输入框的不报（改以前报「展开传进来」）、是数字的照查步长 ─────
+    ("W65", REGISTER, REG_INP, REG_INP_LITERAL_SPREAD, 等价),
+    ("W66", REGISTER, REG_INP, REG_INP_LITERAL_SPREAD_NUMBER, [(T3, A, "app/register/page.tsx")]),
 ]
 
 
@@ -725,8 +885,8 @@ def judge(mid, change, expect, rows, code):
     ran = len(rows)
     tail = [f"      ✖ {r[1]}（{r[2]}）" for r in failed]
     if expect is 等价:
-        if failed or code != 0 or ran != 5:
-            return "eq_fail", [f"{mid}  等价·误报（挂了 {len(failed)} 条，跑完 {ran} 条）  {change}"] + tail
+        if failed or code != 0 or ran != N_TESTS:
+            return "eq_fail", [f"{mid}  等价·误报（挂了 {len(failed)} 条，应跑完 {N_TESTS} 条、实际 {ran} 条）  {change}"] + tail
         return "eq_pass", [f"{mid}  等价·通过  {change}"]
     misses = []
     for name, kind, snippet in expect:
@@ -750,8 +910,8 @@ def main(prefixes):
     fresh_work()
     rows, code = run()
     bad = [r for r in rows if r[0] != "ok"]
-    assert len(rows) == 5 and not bad and code == 0, f"原样对照应是 5 条全过，实际：{[(r[0], r[1]) for r in rows]}"
-    print("原样对照：5 条全过")
+    assert len(rows) == N_TESTS and not bad and code == 0, f"原样对照应是 {N_TESTS} 条全过，实际：{[(r[0], r[1]) for r in rows]}"
+    print(f"原样对照：{N_TESTS} 条全过")
     # 用例里要改坏的每一行原文、要删掉的每一行样本，都得在用例里恰好出现一次——写错一个字，那个变异体就成了原样（会被记成「存活」或者「等价·通过」）
     pristine_test = (PRISTINE / TEST).read_text(encoding="utf-8")
     for mid, spec, old, new, expect in MUTANTS:

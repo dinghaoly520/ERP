@@ -1,5 +1,5 @@
-镜像：从工作区拷了 209 个源码文件；每跑一个变异体重拷一份
-原样对照：5 条全过
+镜像：从工作区拷了 210 个源码文件；每跑一个变异体重拷一份
+原样对照：6 条全过
 开工前核对：改坏用例、删样本用的原文都在用例里恰好出现一次
 M01  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'step="0.0001"' → ''
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（AssertionError）
@@ -18,9 +18,11 @@ M07  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'step="0.0001"' → 'ste
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（AssertionError）
 M08  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'step="0.0001"' → "step={Number('0.0001')}"
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（Error）
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（Error）
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
 M10  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'type="number"' → 'type="text"'
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（AssertionError）
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 E01  等价·通过  src/app/(main)/bids/[id]/submit/page.tsx：'step="0.0001"' → 'step = "0.0001"'
 E02  等价·通过  src/app/(main)/bids/[id]/submit/page.tsx：'step="0.0001"' → "step={'0.0001'}"
@@ -74,10 +76,8 @@ O20  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 O21  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
 O22  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
 O23  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W01  杀死  src/components/auth/password-reset-request-dialog.tsx：'type="password"\n              autoComplete="new-password"\n            ' → 'type="number"\n              autoComplete="new-password"\n              '
@@ -86,17 +86,14 @@ W02  杀死  src/components/ui.tsx 末尾追加 'export const __pw = () => <SpIn
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W03  杀死  新建 src/components/__probe-wrap.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
 W04  等价·通过  src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input type="text" className={cn("neu-input", className)} {...rest} />'
-W05  杀死  src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input className={cn("neu-input", className)} {...rest} type="text" />'
-      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
+W05  等价·通过  src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input className={cn("neu-input", className)} {...rest} type="text" />'
 W06  等价·通过  src/components/auth/password-reset-request-dialog.tsx：'type="password"\n              autoComplete="new-password"\n            ' → 'type={\'password\'}\n              autoComplete="new-password"\n          '
 W07  等价·通过  src/components/ui.tsx 末尾追加 'export const __pw = () => <SpInput type="number" step={0.5} />;'
 W08  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { type: "number", onBlur: checkNameForCorrection }'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W09  杀死  src/components/ui.tsx 末尾追加 'export const I = (p: React.InputHTMLAttributes<HTMLInputElement>) => <'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
 W10  杀死  src/app/register-temporary/page.tsx：'<input className="reg-inp" value={v} placeholder={ph} onChange={(e) =>' → '<input type="text" className="reg-inp" value={v} placeholder={ph} onCh'
       ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
 W18  杀死  src/components/ui.tsx 末尾追加 'export const __ps2 = (p: React.InputHTMLAttributes<HTMLInputElement>) '
@@ -104,7 +101,6 @@ W18  杀死  src/components/ui.tsx 末尾追加 'export const __ps2 = (p: React.
 W19  等价·通过  src/components/ui.tsx 末尾追加 'export const __ps2 = (p: React.InputHTMLAttributes<HTMLInputElement>) '
 W20  杀死  新建 src/components/__probe-trailing.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
 W11  杀死  src/components/ui.tsx 末尾追加 'export const __ps = (p: React.InputHTMLAttributes<HTMLInputElement>) ='
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
 W12  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { type: isNum ? "number" : "text", onBlur: checkNameForC'
@@ -114,6 +110,7 @@ W14  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { on
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W16  杀死  src/components/ui.tsx：'export function SpInput(' → 'export function SpTextInput('
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（Error）
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（Error）
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
       ✖ 判不了的输入框都登记了，登记的还在用（Error）
 N01  杀死  新建 src/components/__probe-number.tsx
@@ -143,25 +140,22 @@ O19  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W21  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", extraAttr'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
 W22  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { ...extraAttr }'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
 W23  杀死  src/app/register/page.tsx：'onChange={(e) => set(e.target.value)} {...extra} />' → 'onChange={(e) => set(e.target.value)} {...props.row} />'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
 W41  杀死  src/app/register-temporary/page.tsx：'"18 位代码，注册后与公司名称均可用于登录", { maxLength: 18,' → '"18 位代码，注册后与公司名称均可用于登录", { type: "number", maxLength: 18,'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W40  杀死  src/app/register/page.tsx 末尾追加 'const __x = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input'
       ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
 W48  杀死  src/app/register/page.tsx 末尾追加 'export const k = (p: string, kind: string) => <input type={kind} {...p'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
+      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
 W52  杀死  src/app/register/page.tsx 末尾追加 'export const __u = () => <inp value={basic.name} />;'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
 W53  杀死  src/app/register-temporary/page.tsx 末尾追加 'export const __n = (v: string, extra: React.InputHTMLAttributes<HTMLIn'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
+      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
 W24  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
 W25  杀死  新建 src/components/__probe-number.tsx
@@ -192,7 +186,6 @@ W47  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W38  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
 W39  等价·通过  新建 src/components/__probe-number.tsx
 W42  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
@@ -211,14 +204,13 @@ W59  杀死  src/components/ui.tsx：'<input className={cn("neu-input", classNam
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W58  杀死  src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input {...base} className={cn("neu-input", className)} {...rest} />'
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（Error）
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（Error）
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
       ✖ 判不了的输入框都登记了，登记的还在用（Error）
 W56  杀死  src/app/register/page.tsx：'const inp = (v: string, set: (s: string) => void, ph: string,' → 'export const inp = (v: string, set, setKey, ph: string,'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
 W57  杀死  src/app/register-temporary/page.tsx：'const inp = (v: string, setKey: (s: string) => void, ph: string,' → 'export const inp = (v: string, setKey: (s: string) => void, ph: string'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
 W62  杀死  新建 src/components/__probe-number.tsx
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W63  杀死  新建 src/components/__probe-number.tsx
@@ -229,164 +221,163 @@ W60  杀死  src/components/auth/password-reset-request-dialog.tsx：'import { S
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 W61  等价·通过  src/components/auth/password-reset-request-dialog.tsx：'import { SpButton, SpDialog, SpInput } from "@/components/ui";' → 'import { SpButton, SpDialog, SpInput as SpTextInput } from "@/componen'
 S01  杀死  src/lib/__tests__/number-input-step.test.ts：'if (bad) {' → 'if (bad && false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S02  杀死  src/lib/__tests__/number-input-step.test.ts：'reportDiagnostics: true' → 'reportDiagnostics: false'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S03  杀死  src/lib/__tests__/number-input-step.test.ts：'const kind = /\\.(tsx|jsx)$/.test(source.file) ? ts.ScriptKind.TSX : /\\' → 'const kind = ts.ScriptKind.TS;'
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（AssertionError）
       ✖ 多轮报价页报价框的步长是 0.01（元，接口限 2 位小数）（AssertionError）
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
       ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S04  杀死  src/lib/__tests__/number-input-step.test.ts：'if (ts.isParenthesizedExpression(e)) return literalsOf(e.expression);' → 'if (false) return literalsOf(e.expression);'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S05  杀死  src/lib/__tests__/number-input-step.test.ts：'return yes && no ? [...yes, ...no] : null;' → 'return yes && no ? [...yes] : null;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S06  杀死  src/lib/__tests__/number-input-step.test.ts：'return yes && no ? [...yes, ...no] : null;' → 'return yes && no ? [...no] : null;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S07  杀死  src/lib/__tests__/number-input-step.test.ts：'return yes && no ? [...yes, ...no] : null;' → 'return [...(yes ?? []), ...(no ?? [])];'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S08  杀死  src/lib/__tests__/number-input-step.test.ts：'const name = ts.isIdentifier(p.name) || ts.isStringLiteral(p.name) || ' → 'const name = ts.isIdentifier(p.name) ? p.name.text : null;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S09  杀死  src/lib/__tests__/number-input-step.test.ts：'init.expression ? exprAttr(init.expression, at, sf) : { kind: "expr", ' → 'init.expression ? exprAttr(init.expression, at, sf) : { kind: "string"'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S10  杀死  src/lib/__tests__/number-input-step.test.ts：'return [p.name.getText(sf), { kind: "expr", text: init.getText(sf), at' → 'return [p.name.getText(sf), { kind: "string", text: "", at }];'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S11  杀死  src/lib/__tests__/number-input-step.test.ts：'if (got) attrs.set(got[0], got[1]);' → 'if (got) attrs.set(got[0], attrs.get(got[0]) ?? got[1]);'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S12  杀死  src/lib/__tests__/number-input-step.test.ts：'else spreads.push(at);' → 'else void 0;'
-      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
-S13  杀死  src/lib/__tests__/number-input-step.test.ts：'if (tag === "input" || WRAPPER_TAGS.includes(tag)) {' → 'if (tag === "input") {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S13  杀死  src/lib/__tests__/number-input-step.test.ts：'if (tag === "input" || wrapperTags().includes(tag)) {' → 'if (tag === "input") {'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S14  杀死  src/lib/__tests__/number-input-step.test.ts：'ts.isJsxSpreadAttribute(p) && ts.isObjectLiteralExpression(p.expressio' → 'false'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
-S15  杀死  src/lib/__tests__/number-input-step.test.ts：'if (!TYPE_FROM_CALLER.some(([file, tag]) => file === source.file && !t' → 'if (true) return [];'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
+S15  杀死  src/lib/__tests__/number-input-step.test.ts：'function fromHelperCalls(source: Source): InputTag[] {\n  if (!blankReg' → 'function fromHelperCalls(source: Source): InputTag[] {\n  if (true) ret'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S16  杀死  src/lib/__tests__/number-input-step.test.ts：'paramAt: fn ? fn.parameters.findIndex((p) => p.name.getText(sf) === sp' → 'paramAt: fn ? fn.parameters.length - 1 : -1'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S17  杀死  src/lib/__tests__/number-input-step.test.ts：'if (paramAt < 0 || !name) {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S18  杀死  src/lib/__tests__/number-input-step.test.ts：'if (call.expression.getText(sf) !== inner.name) continue;' → 'if (false) continue;'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S19  杀死  src/lib/__tests__/number-input-step.test.ts：'const arg = call.arguments[inner.paramAt];' → 'const arg = call.arguments[inner.paramAt];\n      if (!arg) continue;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S20  杀死  src/lib/__tests__/number-input-step.test.ts：'if (!ts.isObjectLiteralExpression(arg)) {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
-S21  杀死  src/lib/__tests__/number-input-step.test.ts：'if (type.kind === "expr" && !type.literals) return false;' → 'if (false) return false;'
-      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S21  杀死  src/lib/__tests__/number-input-step.test.ts：'// 登记担保的是这一个输入框；排在 type 后面的展开属性也一并算在内（登记的那一处内部就是这样写的）\n        continue' → '// 登记担保的是这一个输入框；排在 type 后面的展开属性也一并算在内（登记的那一处内部就是这样写的）'
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
 S22  杀死  src/lib/__tests__/number-input-step.test.ts：'return tag.spreads.some((at) => at > type.at);' → 'return type.at === -1 && tag.spreads.length > 0;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S23  杀死  src/lib/__tests__/number-input-step.test.ts：'return tag.spreads.some((at) => at > type.at);' → 'return tag.spreads.some((at) => at < type.at);'
-      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S24  杀死  src/lib/__tests__/number-input-step.test.ts：'s.toLowerCase() === "number";' → 's === "number";'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S25  杀死  src/lib/__tests__/number-input-step.test.ts：'if (value === "undefined" || value === "null") return "";' → 'if (false) return "";'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S26  杀死  src/lib/__tests__/number-input-step.test.ts：'if (/^any$/i.test(value)) return "any";' → 'if (/^\\s*any\\s*$/i.test(value)) return "any";'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S27  杀死  src/lib/__tests__/number-input-step.test.ts：'/^-?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?$/i' → '/^\\s*-?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?\\s*$/i'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S28  杀死  src/lib/__tests__/number-input-step.test.ts：'return n > 0 ? String(n) : "";' → 'return n >= 0 ? String(n) : "";'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S29  杀死  src/lib/__tests__/number-input-step.test.ts：'return n > 0 ? String(n) : "";' → 'return String(n);'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S30  杀死  src/lib/__tests__/number-input-step.test.ts：'if (step.kind === "string") return "";' → 'if (false) return "";'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S31  杀死  src/lib/__tests__/number-input-step.test.ts：'throw new Error(`${tag.file}:${tag.line}：<${tag.tag}> 的步长写在花括号里、这里看不出是' → 'return value;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S32  杀死  src/lib/__tests__/number-input-step.test.ts：'/^-?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?$/i' → '/^-?(?:\\d+\\.?\\d*|\\.\\d+)$/i'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S33  杀死  src/lib/__tests__/number-input-step.test.ts：'/^-?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?$/i' → '/^-?(?:\\d+\\.?\\d*)(?:e[+-]?\\d+)?$/i'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S34  杀死  src/lib/__tests__/number-input-step.test.ts：'if (!known) {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S35  杀死  src/lib/__tests__/number-input-step.test.ts：'if (tag.tag !== "input") {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S36  杀死  src/lib/__tests__/number-input-step.test.ts：'if (!allowed.has(tag.pos)) {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S37  杀死  src/lib/__tests__/number-input-step.test.ts：'const isNumber = type.kind === "string" ? isNumberType(type.text) : ty' → 'const isNumber = true;'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S38  杀死  src/lib/__tests__/number-input-step.test.ts：'const isNumber = type.kind === "string" ? isNumberType(type.text) : ty' → 'const isNumber = type.kind === "string" ? isNumberType(type.text) : ty'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S39  杀死  src/lib/__tests__/number-input-step.test.ts：'if (tag.spreads.some((at) => at > step.at)) {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S40  杀死  src/lib/__tests__/number-input-step.test.ts：'if (tag.spreads.some((at) => at > step.at)) {' → 'if (tag.spreads.some((at) => at < step.at)) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S41  杀死  src/lib/__tests__/number-input-step.test.ts：'if (bare === "createElement" || bare === "jsx" || bare === "jsxs") {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S42  杀死  src/lib/__tests__/number-input-step.test.ts：'ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(' → 'ts.isIdentifier(callee) ? callee.text : ""'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S43  杀死  src/lib/__tests__/number-input-step.test.ts：'if (isInput || (!dom && !isInput && !(first && ts.isStringLiteral(firs' → 'if (isInput) out.push('
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S44  杀死  src/lib/__tests__/number-input-step.test.ts：'const dom = ts.isPropertyAccessExpression(callee) &&' → 'const dom = false &&'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S45  杀死  src/lib/__tests__/number-input-step.test.ts：'if (asComponent || !calls.some((c) => c.expression.getText(sf) === nam' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S46  杀死  src/lib/__tests__/number-input-step.test.ts：'merged(inner, innerSf, { props, sf })' → 'merged({ ...inner, before: [], after: [] }, innerSf, { props, sf })'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S47  杀死  src/lib/__tests__/number-input-step.test.ts：'const groups: Group[] = [{ props: inner.before, sf }];' → 'const groups: Group[] = [{ props: [], sf }];'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S48  杀死  src/lib/__tests__/number-input-step.test.ts：'groups.push({ props: inner.after, sf });\n  return groups;' → 'void inner.after;\n  return groups;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S49  杀死  src/lib/__tests__/number-input-step.test.ts：'if (callSite) groups.push(callSite);\n  groups.push({ props: inner.afte' → 'groups.push({ props: inner.after, sf });\n  if (callSite) groups.push(c'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
-S50  杀死  src/lib/__tests__/number-input-step.test.ts：'callSite = { props: arg.properties, sf };' → 'callSite = { props: [], sf };'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S50  杀死  src/lib/__tests__/number-input-step.test.ts：'callSite = { props: visibleProps(arg.properties), sf };' → 'callSite = { props: [], sf };'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S51  杀死  src/lib/__tests__/number-input-step.test.ts：'const tag = wrapperAliases(source).get(written) ?? written;' → 'const tag = written;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
-S52  杀死  src/lib/__tests__/number-input-step.test.ts：'if (e.propertyName && WRAPPER_TAGS.includes(e.propertyName.text)) out.' → 'if (e.propertyName && WRAPPER_TAGS.includes(e.name.text)) out.set(e.na'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S52  杀死  src/lib/__tests__/number-input-step.test.ts：'if (e.propertyName && wrapperTags().includes(e.propertyName.text)) out' → 'if (e.propertyName && wrapperTags().includes(e.name.text)) out.set(e.n'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S53  杀死  src/lib/__tests__/number-input-step.test.ts：'if (!entry || !source || found.length !== 1) {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S54  杀死  src/lib/__tests__/number-input-step.test.ts：'if (found[0].spreads.length > 1) {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S55  杀死  src/lib/__tests__/number-input-step.test.ts：'known.set(source.file, source);' → 'void 0;'
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（Error）
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（Error）
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
       ✖ 判不了的输入框都登记了，登记的还在用（Error）
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S56  杀死  src/lib/__tests__/number-input-step.test.ts：'const key = `${source.file}\\n${source.raw}\\0${wrapperSig}`;' → 'const key = `${source.file}\\n${source.raw}`;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S57  杀死  src/lib/__tests__/number-input-step.test.ts：'if (ts.isObjectLiteralExpression(p.expression)) (seenSpread ? after : ' → 'if (ts.isObjectLiteralExpression(p.expression)) void p;'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S58  杀死  src/lib/__tests__/number-input-step.test.ts：'} else (seenSpread ? after : before).push(p);' → '} else after.push(p);'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S59  杀死  src/lib/__tests__/number-input-step.test.ts：'fn && fn.name ? fn.name.getText(sf) : fn && fn.parent && ts.isVariable' → '""'
       ✖ 提交页投标报价框的步长是 0.0001（万元保留 4 位小数，精确到元，与保存草稿的接口规则一致）（Error）
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（Error）
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
       ✖ 判不了的输入框都登记了，登记的还在用（Error）
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S60  杀死  src/lib/__tests__/number-input-step.test.ts：'if (spreads.length > 1) {\n      throw new Error(`${source.file}:${line' → 'if (false) {\n      throw new Error(`${source.file}:${line}：<input> 不止一'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S61  杀死  src/lib/__tests__/number-input-step.test.ts：'if (exported.has(name)) {' → 'if (false) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S62  杀死  src/lib/__tests__/number-input-step.test.ts：'const isExported = (node: ts.Node) => ts.canHaveModifiers(node) && !!t' → 'const isExported = (node: ts.Node) => ts.canHaveModifiers(node) && tru'
       ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
-      ✖ 判不了的输入框都登记了，登记的还在用（Error）
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
 S68  杀死  src/lib/__tests__/number-input-step.test.ts：'if (isExported(node) && ts.isFunctionDeclaration(node) && node.name) n' → 'if (isExported(node) && ts.isFunctionDeclaration(node) && node.name) n'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S63  杀死  src/lib/__tests__/number-input-step.test.ts：'if (isExported(node) && ts.isFunctionDeclaration(node) && node.name) n' → 'if (false) names.add(st.name.text);'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S64  杀死  src/lib/__tests__/number-input-step.test.ts：'if (ts.isExportDeclaration(st) && st.exportClause && ts.isNamedExports' → 'if (false) for ('
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S65  杀死  src/lib/__tests__/number-input-step.test.ts：'if (ts.isExportAssignment(st) && ts.isIdentifier(st.expression)) names' → 'if (false) names.add(st.expression.text);'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S66  杀死  src/lib/__tests__/number-input-step.test.ts：'/jsx(-dev)?-runtime$/.test(node.moduleSpecifier.text) || imported.some' → '/jsx(-dev)?-NEVER$/.test(node.moduleSpecifier.text) || imported.some'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S67  杀死  src/lib/__tests__/number-input-step.test.ts：'imported.some((e) => (e.propertyName ?? e.name).text === "createElemen' → 'imported.some((e) => (e.propertyName ?? e.name).text === "NEVER")'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 S69  杀死  src/lib/__tests__/number-input-step.test.ts：'if (!allowed.has(tag.pos)) {' → 'if (!TYPE_FROM_CALLER.some(([file]) => file === tag.file)) {'
-      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面四条靠它们）（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
 D01  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (!allowed.has(tag.pos)) {' → 'if (!TYPE_FROM_CALLER.some(([file]) => file === tag.file)) {'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<input type="text" {...rest} />;`, ' → ''；src/lib/__tests__/number-input-step.test.ts：'[\n      "components/ui.tsx",\n      \'export function SpInput({ ...rest ' → ''；src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input className={cn("neu-input", className)} {...rest} type="text" />'；src/components/ui.tsx 末尾追加 'export const SpNum = (props: React.InputHTMLAttributes<HTMLInputElemen'
-D02  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const noLonger = Object.keys(registered).filter((f) => registered[f] >' → 'const noLonger: string[] = [];'；src/components/ui.tsx：'<input className={cn("neu-input", className)} {...rest} />' → '<input className={cn("neu-input", className)} {...rest} type="text" />'
-D03  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const notRegistered = Object.keys(inside).filter((f) => inside[f] > (r' → 'const notRegistered: string[] = [];'；src/app/register/page.tsx 末尾追加 'const __x = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input'
+D02  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const noLonger = Object.keys(registered).filter((f) => registered[f] >' → 'const noLonger: string[] = [];'；src/lib/__tests__/number-input-step.test.ts：'["登记的「type 由调用方给」的 <input>（app/register/page.tsx）已经不是这种写法——登记用不上了，删掉"]' → '[],'；src/app/register-temporary/page.tsx：'<input className="reg-inp" value={v} placeholder={ph} onChange={(e) =>' → '<input type="text" className="reg-inp" value={v} placeholder={ph} onCh'
+D03  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const notRegistered = Object.keys(inside).filter((f) => inside[f] > (r' → 'const notRegistered: string[] = [];'；src/lib/__tests__/number-input-step.test.ts：'["「属性展开传进来、自己不写 type」的原生 <input> 比登记的多（app/register/page.tsx）——多出来的那一个' → '[],'；src/app/register/page.tsx 末尾追加 'const __x = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input'
 D04  等价·通过  src/lib/__tests__/number-input-step.test.ts：'proof.test(source?.src ?? ""),' → 'true,'；src/components/ui.tsx：'type?: "date" | "datetime-local" | "time" | "month"' → 'type?: "date" | "datetime-local" | "time" | "month" | "number"'
 D05  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.equal(\n      same.length,\n      1,\n      same.length > 1' → 'assert.ok(\n      same.length >= 1,\n      1,\n      same.length > 1'；src/components/ui.tsx 末尾追加 'export const D2 = ({ type }: { type: string }) => <input type={type} /'
 D06  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (!entry || !source || found.length !== 1) {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", \'<SpInput type="number" />;\', /登记的包装件 SpInput（co' → ''
@@ -396,15 +387,15 @@ D10  等价·通过  src/lib/__tests__/number-input-step.test.ts：'missing,\n  
 D11  等价·通过  src/lib/__tests__/number-input-step.test.ts：'ts.isJsxSpreadAttribute(p) && ts.isObjectLiteralExpression(p.expressio' → 'false'；src/lib/__tests__/number-input-step.test.ts：'\'<input {...{ type: "number", step: 0.5 }} />\',' → ''；src/lib/__tests__/number-input-step.test.ts：'\'<input type="text" {...{ className: "x" }} />\',' → ''；src/lib/__tests__/number-input-step.test.ts：'["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25", "15:", "16:", "17:", ' → '["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25", "15:", "16:", "17:", '
 D12  等价·通过  src/lib/__tests__/number-input-step.test.ts：'s.toLowerCase() === "number";' → 's === "number";'；src/lib/__tests__/number-input-step.test.ts：'\'<input type="Number" step={0.5} />\',' → ''；src/lib/__tests__/number-input-step.test.ts：'["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25", "15:", "16:", "17:", ' → '["1:", "2:0.5", "4:0.01", "5:0.0001", "14:0.25", "15:", "16:", "17:", '
 D22  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (ts.isParenthesizedExpression(e)) return literalsOf(e.expression);' → 'if (false) return literalsOf(e.expression);'；src/lib/__tests__/number-input-step.test.ts：'\'<input type={(a ? "text" : "password")} />\',' → ''；src/lib/__tests__/number-input-step.test.ts：'\'<input type={(mode === "num" ? "number" : "text")} step={0.25} />\',' → ''；src/lib/__tests__/number-input-step.test.ts：'\'<input type={("a)")} />\',' → ''；src/lib/__tests__/number-input-step.test.ts：'["2:0.5", "3:0.01", "5:0.25", "7:0.5"],' → '["2:0.5", "3:0.01", "5:0.5"],'
-D13  等价·通过  src/lib/__tests__/number-input-step.test.ts：'paramAt: fn ? fn.parameters.findIndex((p) => p.name.getText(sf) === sp' → 'paramAt: fn ? fn.parameters.length - 1 : -1'；src/lib/__tests__/number-input-step.test.ts：'["6:", "7:0.5", "9:0.5"],' → '[],'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'const inp = (v, set, ph) => (\\n  <input cla' → ''
-D21  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (!TYPE_FROM_CALLER.some(([file, tag]) => file === source.file && !t' → 'if (true) return [];'；src/lib/__tests__/number-input-step.test.ts：'["6:", "7:0.5", "9:0.5"],' → '[],'；src/lib/__tests__/number-input-step.test.ts：'["9:0.5", "4:", "5:", "6:0.5", "11:0.5", "12:0.5", "13:0.5"],' → '["9:0.5"],'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'const inp = (v, set, ph) => (\\n  <input cla' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst v = <inp value={basic.name' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'const inp = (v: string, extra: React.InputH' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", "const k = (p: string, kind: string) => <inp' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", "const two = (v: string, a: object, extra: o' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `export ${helper}`, /app\\/register\\/page\\.ts' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nexport { inp as field };`, /app\\' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nexport default inp;`, /app\\/regi' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'export function inp(v: string, extra: React' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'export function Page() {\\n  export const in' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${typedHelper}\\nconst h = num(form.amount, ' → ''
+D13  等价·通过  src/lib/__tests__/number-input-step.test.ts：'paramAt: fn ? fn.parameters.findIndex((p) => p.name.getText(sf) === sp' → 'paramAt: fn ? fn.parameters.length - 1 : -1'；src/lib/__tests__/number-input-step.test.ts：'["6:", "7:0.5", "9:0.5"],' → '[],'；src/lib/__tests__/number-input-step.test.ts：'numberInputs([sample("app/register/page.tsx", helperLiteralSpread)]).m' → '["6:", "7:0.5", "9:0.5", "12:0.5", "13:", "15:"],'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'const inp = (v, set, ph) => (\\n  <input cla' → ''
+D21  等价·通过  src/lib/__tests__/number-input-step.test.ts：'function fromHelperCalls(source: Source): InputTag[] {\n  if (!blankReg' → 'function fromHelperCalls(source: Source): InputTag[] {\n  if (true) ret'；src/lib/__tests__/number-input-step.test.ts：'["6:", "7:0.5", "9:0.5"],' → '[],'；src/lib/__tests__/number-input-step.test.ts：'numberInputs([sample("app/register/page.tsx", helperLiteralSpread)]).m' → '["6:", "7:0.5", "9:0.5", "12:0.5", "13:", "15:"],'；src/lib/__tests__/number-input-step.test.ts：'["9:0.5", "4:", "5:", "6:0.5", "11:0.5", "12:0.5", "13:0.5"],' → '["9:0.5"],'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'const inp = (v, set, ph) => (\\n  <input cla' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst v = <inp value={basic.name' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'const inp = (v: string, extra: React.InputH' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", "const k = (p: string, kind: string) => <inp' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", "const two = (v: string, a: object, extra: o' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `export ${helper}`, /app\\/register\\/page\\.ts' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nexport { inp as field };`, /app\\' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nexport default inp;`, /app\\/regi' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'export function inp(v: string, extra: React' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'export function Page() {\\n  export const in' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${typedHelper}\\nconst h = num(form.amount, ' → ''
 D14  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (tag.spreads.some((at) => at > step.at)) {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input step="0.01" {...rest} type="number" />;\', /样本\\.tsx:' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input {...a} type="number" />;\', /样本\\.tsx:1.*展开属性排在步长的后面.' → ''
 D15  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (bad) {' → 'if (bad && false) {'；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input placeholder="a\\\\">b" type="number" />;\', /读不懂 样本\\.t' → ''
 D16  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (bare === "createElement" || bare === "jsx" || bare === "jsxs") {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["b.tsx:1", "c.tsx:1", "d.tsx:1", "e.tsx:1", "f.tsx:1"],' → '["e.tsx:1", "f.tsx:1"],'
 D17  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (!ts.isObjectLiteralExpression(arg)) {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''
 D18  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (paramAt < 0 || !name) {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'const inp = (v, set, ph) => (\\n  <input cla' → ''
-D19  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (type.kind === "expr" && !type.literals) return false;' → 'if (false) return false;'；src/lib/__tests__/number-input-step.test.ts：'const notRegistered = Object.keys(inside).filter((f) => inside[f] > (r' → 'const notRegistered: string[] = [];'
-D20  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (tag === "input" || WRAPPER_TAGS.includes(tag)) {' → 'if (tag === "input") {'；src/lib/__tests__/number-input-step.test.ts：'["app/other/page.tsx:2:", "components/ui.tsx:4:", "components/ui.tsx:5' → '[],'；src/lib/__tests__/number-input-step.test.ts：'["4:", "5:0.25"],' → '[],'；src/lib/__tests__/number-input-step.test.ts：'[[], ["1:"]],' → '[[], []],'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput type={kind} />;`, /compone' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput type={kind} {...p} />;`, /' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput {...props} />;`, /componen' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput type="text" {...props} />;' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", \'<SpInput type="number" />;\', /登记的包装件 SpInput（co' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", \'export function SpInput({ ...rest }: React.Inpu' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${typedWrapper}\\n<SpInput {...p} />;`, /compone' → ''
+D19  等价·通过  src/lib/__tests__/number-input-step.test.ts：'// 登记担保的是这一个输入框；排在 type 后面的展开属性也一并算在内（登记的那一处内部就是这样写的）\n        continue' → '// 登记担保的是这一个输入框；排在 type 后面的展开属性也一并算在内（登记的那一处内部就是这样写的）'；src/lib/__tests__/number-input-step.test.ts：'if (!allowed.has(tag.pos)) {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", "<input {...props} />;", /样本\\.tsx:1.*展开传进来.*TYPE_FROM_CALLE' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input type="text" {...props} />;\', /样本\\.tsx:1.*展开传进来.*TYP' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input {...a} type="number" step={0.5} {...b} />;\', /样本\\.t' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input type="number" step={0.5} {...rest} />;\', /样本\\.tsx:1' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<input type="text" {...rest} />;`, ' → ''；src/lib/__tests__/number-input-step.test.ts：'[\n      "components/ui.tsx",\n      \'export function SpInput({ ...rest ' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", "<input type={kind} />;", /样本\\.tsx:1：<input> 的 type 是动态值（ki' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input type={mode ? kind : "text"} />;\', /样本\\.tsx:1：<input' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input type={"number" as const} />;\', /样本\\.tsx:1：<input> 的' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", "<input type={} />;", /样本\\.tsx:1：<input> 的 type 是动态值（）.*DYN' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", "<input type=<b /> />;", /样本\\.tsx:1：<input> 的 type 是动态值（<b ' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput type={kind} {...p} />;`, /' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput type={kind} />;`, /compone' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''
+D20  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (tag === "input" || wrapperTags().includes(tag)) {' → 'if (tag === "input") {'；src/lib/__tests__/number-input-step.test.ts：'["app/other/page.tsx:2:", "components/ui.tsx:4:", "components/ui.tsx:5' → '[],'；src/lib/__tests__/number-input-step.test.ts：'["4:", "5:0.25"],' → '[],'；src/lib/__tests__/number-input-step.test.ts：'[[], ["1:"]],' → '[[], []],'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput type={kind} />;`, /compone' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput type={kind} {...p} />;`, /' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput {...props} />;`, /componen' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput type="text" {...props} />;' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", \'<SpInput type="number" />;\', /登记的包装件 SpInput（co' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", \'export function SpInput({ ...rest }: React.Inpu' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${typedWrapper}\\n<SpInput {...p} />;`, /compone' → ''
 D23  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (tag.tag !== "input") {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput {...props} />;`, /componen' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<SpInput type="text" {...props} />;' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst f = inp(basic.name, set, "' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${typedWrapper}\\n<SpInput {...p} />;`, /compone' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${typedHelper}\\nconst h = num(form.amount, ' → ''
 D24  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (!allowed.has(tag.pos)) {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", "<input {...props} />;", /样本\\.tsx:1.*展开传进来.*TYPE_FROM_CALLE' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input type="text" {...props} />;\', /样本\\.tsx:1.*展开传进来.*TYP' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input {...a} type="number" step={0.5} {...b} />;\', /样本\\.t' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input type="number" step={0.5} {...rest} />;\', /样本\\.tsx:1' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<input type="text" {...rest} />;`, ' → ''；src/lib/__tests__/number-input-step.test.ts：'[\n      "components/ui.tsx",\n      \'export function SpInput({ ...rest ' → ''
 D26  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (asComponent || !calls.some((c) => c.expression.getText(sf) === nam' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nconst v = <inp value={basic.name' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'const inp = (v: string, extra: React.InputH' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", "const k = (p: string, kind: string) => <inp' → ''
@@ -413,7 +404,7 @@ D28  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const groups
 D29  等价·通过  src/lib/__tests__/number-input-step.test.ts：'groups.push({ props: inner.after, sf });\n  return groups;' → 'void inner.after;\n  return groups;'；src/lib/__tests__/number-input-step.test.ts：'["9:0.5", "4:", "5:", "6:0.5", "11:0.5", "12:0.5", "13:0.5"],' → '["9:0.5", "4:", "5:", "6:0.5"],'
 D30  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (callSite) groups.push(callSite);\n  groups.push({ props: inner.afte' → 'groups.push({ props: inner.after, sf });\n  if (callSite) groups.push(c'；src/lib/__tests__/number-input-step.test.ts：'["9:0.5", "4:", "5:", "6:0.5", "11:0.5", "12:0.5", "13:0.5"],' → '["9:0.5", "4:", "5:", "6:0.5", "11:0.5", "12:1"],'
 D32  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const tag = wrapperAliases(source).get(written) ?? written;' → 'const tag = written;'；src/lib/__tests__/number-input-step.test.ts：'["app/other/page.tsx:2:", "components/ui.tsx:4:", "components/ui.tsx:5' → '["components/ui.tsx:4:", "components/ui.tsx:5:0.5"],'
-D43  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (e.propertyName && WRAPPER_TAGS.includes(e.propertyName.text)) out.' → 'if (e.propertyName && WRAPPER_TAGS.includes(e.name.text)) out.set(e.na'；src/lib/__tests__/number-input-step.test.ts：'["app/other/page.tsx:2:", "components/ui.tsx:4:", "components/ui.tsx:5' → '["components/ui.tsx:4:", "components/ui.tsx:5:0.5"],'
+D43  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (e.propertyName && wrapperTags().includes(e.propertyName.text)) out' → 'if (e.propertyName && wrapperTags().includes(e.name.text)) out.set(e.n'；src/lib/__tests__/number-input-step.test.ts：'["app/other/page.tsx:2:", "components/ui.tsx:4:", "components/ui.tsx:5' → '["components/ui.tsx:4:", "components/ui.tsx:5:0.5"],'
 D33  等价·通过  src/lib/__tests__/number-input-step.test.ts：'const key = `${source.file}\\n${source.raw}\\0${wrapperSig}`;' → 'const key = `${source.file}\\n${source.raw}`;'；src/lib/__tests__/number-input-step.test.ts：'[[], ["1:"]],' → '[[], []],'
 D37  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (ts.isObjectLiteralExpression(p.expression)) (seenSpread ? after : ' → 'if (ts.isObjectLiteralExpression(p.expression)) void p;'；src/lib/__tests__/number-input-step.test.ts：'[[], ["1:"]],' → '[[], []],'
 D34  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (exported.has(name)) {' → 'if (false) {'；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `export ${helper}`, /app\\/register\\/page\\.ts' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nexport { inp as field };`, /app\\' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", `${helper}\\nexport default inp;`, /app\\/regi' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'export function inp(v: string, extra: React' → ''；src/lib/__tests__/number-input-step.test.ts：'["app/register/page.tsx", \'export function Page() {\\n  export const in' → ''
@@ -425,5 +416,123 @@ D36  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (found[0]
 D44  等价·通过  src/lib/__tests__/number-input-step.test.ts：'/jsx(-dev)?-runtime$/.test(node.moduleSpecifier.text) || imported.some' → '/jsx(-dev)?-NEVER$/.test(node.moduleSpecifier.text) || imported.some'；src/lib/__tests__/number-input-step.test.ts：'["b.tsx:1", "c.tsx:1", "d.tsx:1", "e.tsx:1", "f.tsx:1"],' → '["b.tsx:1", "c.tsx:1", "d.tsx:1", "f.tsx:1"],'
 D45  等价·通过  src/lib/__tests__/number-input-step.test.ts：'imported.some((e) => (e.propertyName ?? e.name).text === "createElemen' → 'imported.some((e) => (e.propertyName ?? e.name).text === "NEVER")'；src/lib/__tests__/number-input-step.test.ts：'["b.tsx:1", "c.tsx:1", "d.tsx:1", "e.tsx:1", "f.tsx:1"],' → '["b.tsx:1", "c.tsx:1", "d.tsx:1", "e.tsx:1"],'
 D46  等价·通过  src/lib/__tests__/number-input-step.test.ts：'if (!allowed.has(tag.pos)) {' → 'if (!TYPE_FROM_CALLER.some(([file]) => file === tag.file)) {'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<input type="text" {...rest} />;`, ' → ''；src/lib/__tests__/number-input-step.test.ts：'[\n      "components/ui.tsx",\n      \'export function SpInput({ ...rest ' → ''
+V01  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → ''
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V02  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → 'className="b-inp"'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V03  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'<div className="b-inp-group">\n                          {/* 步长＝保存草稿的接口' → '<div className="b-inp-group b-inp-no-spin">\n                          '；src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → ''
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V04  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → ''
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V05  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → 'onKeyDown={(e) => e.stopPropagation()}'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V06  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → 'onKeyUp={ignoreStepKeys}'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V07  杀死  src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → ''
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V10  杀死  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (e.key === "ArrowUp") e.preventDefault();'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V11  杀死  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (e.key === "ArrowDown") e.preventDefault();'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V12  杀死  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (e.key.startsWith("Arrow")) e.preventDefault();'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V13  杀死  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → ''
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V14  杀死  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'e.preventDefault();'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V15  杀死  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (e.key === "ArrowUp" && e.key === "ArrowDown") e.preventDefault();'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V16  杀死  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.stopPropagation();'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V20  等价·通过  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (["ArrowUp", "ArrowDown"].includes(e.key)) e.preventDefault();'
+V21  等价·通过  src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (e.key === "ArrowDown" || e.key === "ArrowUp") e.preventDefault();'
+V22  等价·通过  src/app/(main)/bids/[id]/submit/page.tsx：'onChange={(e) => updateForm({ bidPrice: e.target.value })}\n           ' → 'onKeyDown={ignoreStepKeys}\n                            onChange={(e) ='
+V23  等价·通过  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → 'className="wide b-inp-no-spin"'
+V30  杀死  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → ''
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V31  杀死  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { -moz-appearance: textfield; }'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V32  杀死  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { appearance: textfield; }'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V33  杀死  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-outer-spin-button { -webkit-appearance: none; '
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V34  杀死  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button { -webkit-appearance: none; '
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V35  杀死  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V36  杀死  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-nospin::-webkit-inner-spin-button,\n.b-inp-nospin::-webkit-outer'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V37  杀死  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '/* .b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V38  杀死  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '/* .b-inp-no-spin { appearance: textfield; -moz-appearance: textfield;'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+V39  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button { -webkit-appearance: none; '
+V40  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-outer-spin-button,\n.b-inp-no-spin::-webkit-inn'
+V41  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { -moz-appearance: textfield; appearance: textfield; }'
+V42  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+V43  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+D50  等价·通过  src/lib/__tests__/number-input-step.test.ts：'/\\bclassName="[^"]*\\bb-inp-no-spin\\b[^"]*"/' → '/./'；src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → ''
+D51  等价·通过  src/lib/__tests__/number-input-step.test.ts：'/\\bonKeyDown=\\{ignoreStepKeys\\}/' → '/./'；src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → ''
+D52  等价·通过  src/lib/__tests__/number-input-step.test.ts：'/import \\{ ignoreStepKeys \\} from "@\\/lib\\/ignore-step-keys";/,' → '/./,'；src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → ''
+D53  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.ok(base.some((r) => /(?:^|[\\s;])appearance:\\s*textfield;/.test(' → 'assert.ok(true,'；src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { -moz-appearance: textfield; }'
+D54  等价·通过  src/lib/__tests__/number-input-step.test.ts：'assert.ok(base.some((r) => /-moz-appearance:\\s*textfield;/.test(r.body' → 'assert.ok(true,'；src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { appearance: textfield; }'
+D55  等价·通过  src/lib/__tests__/number-input-step.test.ts：'withSelector(`.b-inp-no-spin${pseudo}`).some((r) => /-webkit-appearanc' → 'true,'；src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → ''
+D56  等价·通过  src/lib/__tests__/number-input-step.test.ts：'["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "Pa' → '["ArrowUp:1", "ArrowDown:1", "ArrowLeft:0", "ArrowRight:0", "Home:0", '；src/lib/ignore-step-keys.ts：'if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();' → 'if (e.key === "ArrowUp") e.preventDefault();'
+S70  杀死  src/lib/__tests__/number-input-step.test.ts：'callSite = { props: visibleProps(arg.properties), sf };' → 'callSite = { props: arg.properties, sf };'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
+S86  杀死  src/lib/__tests__/number-input-step.test.ts：'return props.flatMap((p) => (ts.isSpreadAssignment(p) && ts.isObjectLi' → 'return props.flatMap((p) => [p]);'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
+S71  杀死  src/lib/__tests__/number-input-step.test.ts：'return props.flatMap((p) => (ts.isSpreadAssignment(p) && ts.isObjectLi' → 'return props.flatMap((p) => (ts.isSpreadAssignment(p) ? (ts.isObjectLi'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S76  杀死  src/lib/__tests__/number-input-step.test.ts：'const wrapperTags = (): string[] => registry().map(([, tag]) => tag).f' → 'const wrapperTags = (): string[] => [];'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S83  杀死  src/lib/__tests__/number-input-step.test.ts：'const registry = () => (sampleEntries.length ? sampleEntries : TYPE_FR' → 'const registry = () => [...TYPE_FROM_CALLER, ...sampleEntries];'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S84  杀死  src/lib/__tests__/number-input-step.test.ts：'const registry = () => (sampleEntries.length ? sampleEntries : TYPE_FR' → 'const registry = () => TYPE_FROM_CALLER;'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],' → ''
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
+S85  杀死  src/lib/__tests__/number-input-step.test.ts：'const entry = registry().find(([, t]) => t === tag);' → 'const entry = TYPE_FROM_CALLER.find(([, t]) => t === tag);'；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],' → ''
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
+S87  杀死  src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],' → ''
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
+S77  杀死  src/lib/__tests__/number-input-step.test.ts：'for (const inner of blankHelperInners(source)) positions.add(inner.pos' → ''
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
+S78  杀死  src/lib/__tests__/number-input-step.test.ts：'if (file === source.file && wrapperTag) positions.add(wrapperInner(wra' → ''
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
+S72  杀死  src/lib/__tests__/number-input-step.test.ts：'function blankHelperInners(source: Source): Inner[] {\n  if (!blankRegi' → 'function blankHelperInners(source: Source): Inner[] {\n  if (true) retu'
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
+      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
+S73  杀死  src/lib/__tests__/number-input-step.test.ts：'function blankHelperInners(source: Source): Inner[] {\n  if (!blankRegi' → 'function blankHelperInners(source: Source): Inner[] {'
+      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S74  杀死  src/lib/__tests__/number-input-step.test.ts：'const blankRegistered = (file: string) => registry().some(([f, tag]) =' → 'const blankRegistered = (file: string) => false;'
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
+      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（Error）
+S75  杀死  src/lib/__tests__/number-input-step.test.ts：'const blankRegistered = (file: string) => registry().some(([f, tag]) =' → 'const blankRegistered = (file: string) => registry().some(([f]) => f ='
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（Error）
+      ✖ 判不了的输入框都登记了，登记的还在用（Error）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S79  杀死  src/lib/__tests__/number-input-step.test.ts：'for (const s of all) inside[s.file] = blankHelperInners(s).length;' → 'for (const s of all) inside[s.file] = 0;'
+      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S80  杀死  src/lib/__tests__/number-input-step.test.ts：'for (const [file, wrapperTag] of registry()) if (!wrapperTag) register' → 'for (const [file, wrapperTag] of registry()) registered[file] = (regis'
+      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S81  杀死  src/lib/__tests__/number-input-step.test.ts：'const notRegistered = Object.keys(inside).filter((f) => inside[f] > (r' → 'const notRegistered: string[] = [];'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+S82  杀死  src/lib/__tests__/number-input-step.test.ts：'const noLonger = Object.keys(registered).filter((f) => registered[f] >' → 'const noLonger: string[] = [];'
+      ✖ 取输入框属性的那几个函数：下面几种写法都认得（上面几条靠它们）（AssertionError）
+D60  等价·通过  src/lib/__tests__/number-input-step.test.ts：'return props.flatMap((p) => (ts.isSpreadAssignment(p) && ts.isObjectLi' → 'return props.flatMap((p) => [p]);'；src/lib/__tests__/number-input-step.test.ts：'numberInputs([sample("app/register/page.tsx", helperLiteralSpread)]).m' → '["6:", "7:0.5", "9:0.5", "12:0.5", "13:", "15:"],'
+D62  等价·通过  src/lib/__tests__/number-input-step.test.ts：'for (const [file, wrapperTag] of registry()) if (!wrapperTag) register' → 'for (const [file, wrapperTag] of registry()) registered[file] = (regis'；src/lib/__tests__/number-input-step.test.ts：'assert.deepEqual(\n    [\n      problemsOf("components/ui.tsx", \'export ' → 'Boolean(\n    [\n      problemsOf("components/ui.tsx", \'export function '；src/lib/__tests__/number-input-step.test.ts：'assert.deepEqual(registryProblems(all), []);' → 'assert.deepEqual([], []);'
+D63  等价·通过  src/lib/__tests__/number-input-step.test.ts：'function blankHelperInners(source: Source): Inner[] {\n  if (!blankRegi' → 'function blankHelperInners(source: Source): Inner[] {'；src/lib/__tests__/number-input-step.test.ts：'problemsOf("components/ui.tsx", `${wrapper}\\n<input type="text" {...re' → '[],'；src/lib/__tests__/number-input-step.test.ts：'assert.deepEqual(registryProblems(all), []);' → 'assert.deepEqual([], []);'；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", "<input {...props} />;", /样本\\.tsx:1.*展开传进来.*TYPE_FROM_CALLE' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input type="text" {...props} />;\', /样本\\.tsx:1.*展开传进来.*TYP' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input {...a} type="number" step={0.5} {...b} />;\', /样本\\.t' → ''；src/lib/__tests__/number-input-step.test.ts：'["样本.tsx", \'<input type="number" step={0.5} {...rest} />;\', /样本\\.tsx:1' → ''；src/lib/__tests__/number-input-step.test.ts：'["components/ui.tsx", `${wrapper}\\n<input type="text" {...rest} />;`, ' → ''；src/lib/__tests__/number-input-step.test.ts：'[\n      "components/ui.tsx",\n      \'export function SpInput({ ...rest ' → ''
+W65  等价·通过  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { ...{ maxLength: 18 }, onBlur: checkNameForCorrection }'
+W66  杀死  src/app/register/page.tsx：'"营业执照上的企业全称", { onBlur: checkNameForCorrection }' → '"营业执照上的企业全称", { ...{ type: "number" }, onBlur: checkNameForCorrection '
+      ✖ 门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）（AssertionError）
 
-变异体 230；指望挂的里面杀死 153、存活 0、红的原因不对 0；等价的里面通过 77、误报 0
+变异体 292；指望挂的里面杀死 194、存活 0、红的原因不对 0；等价的里面通过 98、误报 0
+exit=0
