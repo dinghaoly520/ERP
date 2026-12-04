@@ -513,9 +513,11 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
   // 2026-09-23 口径修订（方案 A）：评标启动后才锁死专家组——OPENING 且正选未签到仍可递补（现场签到前换人窗口）
   // 复审 F3（2026-09-24）：ABORTED（流标）同锁——后端同口径
   const isEvalStarted = stage === 'EVALUATING' || stage === 'ARCHIVED' || stage === 'ABORTED';
-  // 可用候补：排除已婉拒（后端 409 ALTERNATE_DECLINED 双保险）
+  // 可用候补：排除已婉拒（后端 409 ALTERNATE_DECLINED 双保险）与替换换出者
+  // （2026-12-04 用户口径：换出即无法到场，不再可被替换/递补）
+  const swappedOutSet = new Set(workspace?.swappedOutUserIds ?? []);
   const availableAlts = (workspace?.experts ?? []).filter(
-    x => x.expertRole === '候补' && x.invitationStatus !== 'declined',
+    x => x.expertRole === '候补' && x.invitationStatus !== 'declined' && !swappedOutSet.has(x.userId!),
   );
 
   /* ── 操作 ── */

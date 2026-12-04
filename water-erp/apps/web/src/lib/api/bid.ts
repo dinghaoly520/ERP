@@ -108,6 +108,8 @@ export interface BidWorkspace {
   experts: BidWorkspaceExpert[];
   /** 已婉拒/无法到场专家（2026-12-03 补抽）：仅 :3005 面板「专家确认情况」表消费（无法到场角色+补抽入口）；ws.experts 维持名册除名口径 */
   departedExperts?: BidWorkspaceExpert[];
+  /** 替换换出者 userId（2026-12-04 用户口径：换出即无法到场，替换弹窗候选排除） */
+  swappedOutUserIds?: string[];
   stats: {
     supplierTotal: number;
     submitted: number;

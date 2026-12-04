@@ -772,6 +772,17 @@ export class BidService {
     // A-100：接收列表按接收时间排序——已递交(submittedAt 升序)在前、未递交(名册序)居中、已撤回殿后
     sortSupplierRowsBySubmission(supplierRows);
 
+    // 替换换出者（2026-12-04 用户口径：换出即无法到场，不再可被替换/递补）：按邀请轨迹判定，
+    // 每行末次 SWAP_* 动作为 SWAP_OUT 即换出态（换回则为 SWAP_IN）——替换弹窗候选据此排除
+    const swapLogs = await this.prisma.expertInvitationLog.findMany({
+      where: { projectId: id, action: { in: ['SWAP_OUT', 'SWAP_IN'] } },
+      orderBy: { createdAt: 'asc' },
+      select: { bidExpertId: true, action: true },
+    }).catch(() => [] as Array<{ bidExpertId: string; action: string }>);
+    const lastSwapByBe = new Map<string, string>();
+    for (const l of swapLogs) lastSwapByBe.set(l.bidExpertId, l.action);
+    const swappedOutUserIds = experts.filter(e => lastSwapByBe.get(e.id) === 'SWAP_OUT').map(e => e.userId!).filter(Boolean);
+
     // 已婉拒/无法到场专家（2026-12-03 补抽功能）：单独数组下发——ws.experts 维持名册除名口径
     // （2026-10-27 用户裁定，:3007 各视图不受扰），仅 :3005 开标确认面板「专家确认情况」表
     // 以「无法到场」角色展示并作为补抽入口
@@ -786,6 +797,7 @@ export class BidService {
       suppliers: supplierRows,
       experts,
       departedExperts,
+      swappedOutUserIds,
       stats: {
         supplierTotal: suppliers.length,
         submitted: supplierRows.filter(s => s.submitted).length,
@@ -6736,6 +6748,18 @@ export class BidService {
     // 2026-09-23 方案 A：婉拒候补不可递补（此前前端候选列表未过滤，可换入 declined 行卡死启动评标）
     if (e2.invitationStatus === 'declined') {
       throw new ConflictException({ error: `候补专家【${e2.expertName}】已婉拒邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
+    }
+    // 2026-12-04 用户口径：替换换出者=无法到场，不可再被换入（末次 SWAP_* 动作判定；换回则 SWAP_IN 在后放行）
+    const lastSwap = await this.prisma.expertInvitationLog.findFirst({
+      where: { bidExpertId: e2.id, action: { in: ['SWAP_OUT', 'SWAP_IN'] } },
+      orderBy: { createdAt: 'desc' },
+      select: { action: true },
+    });
+    if (lastSwap?.action === 'SWAP_OUT') {
+      throw new ConflictException({
+        error: `候补专家【${e2.expertName}】系替换换出（无法到场），不可再被递补`,
+        code: 'ALTERNATE_SWAPPED_OUT',
+      });
     }
     // 2026-09-23 方案 A：换出组长时递补者须接任组长（否则委员会失去组长，末签/异议/表决全链死锁）。
     // P1-7（#47）：采购人代表不得担任评审组长——此类情形须先走 PATCH /expert-admin/extract/leader 换组长再替换。
