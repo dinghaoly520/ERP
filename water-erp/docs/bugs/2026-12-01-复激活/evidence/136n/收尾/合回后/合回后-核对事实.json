@@ -1,0 +1,183 @@
+[
+  {
+    "id": "P1",
+    "url": "http://localhost:3002/",
+    "finalUrl": "/",
+    "markerShown": false,
+    "bodyHas": {
+      "暂无公告": false,
+      "公告加载失败": false,
+      "会话加载失败": false,
+      "大厅交流暂不可用": false,
+      "服务器错误": false
+    },
+    "buttons": [],
+    "oldLabelButtons": 0,
+    "shot": "/tmp/136nf/shots-after-check/P1.png",
+    "clicked": null,
+    "markerAfter": false,
+    "bodyHasAfter": {
+      "公告加载失败": false,
+      "暂无公告": false,
+      "该阶段无规则": false,
+      "大厅公聊": false,
+      "大厅交流暂不可用": false,
+      "走查采购项目一": false
+    },
+    "errors": [],
+    "shotAfter": "/tmp/136nf/shots-after-check/P1-after.png",
+    "writesBlocked": []
+  },
+  {
+    "id": "W1",
+    "url": "http://localhost:3005/admin/compliance-rules",
+    "finalUrl": "/admin/compliance-rules",
+    "markerShown": true,
+    "bodyHas": {
+      "暂无公告": false,
+      "公告加载失败": false,
+      "会话加载失败": false,
+      "大厅交流暂不可用": false,
+      "服务器错误": false
+    },
+    "buttons": [
+      "刷新"
+    ],
+    "oldLabelButtons": 0,
+    "shot": "/tmp/136nf/shots-after-check/W1.png",
+    "toastAfter": {
+      "旧提示": false,
+      "新提示": false
+    },
+    "shotEarly": "/tmp/136nf/shots-after-check/W1-early-after.png",
+    "clicked": "刷新",
+    "rerequested": [
+      "/api/stage-compliance/stages"
+    ],
+    "recovered": [
+      "/api/stage-compliance/stages"
+    ],
+    "stillFailing": [],
+    "callsAfter": [
+      "/api/stage-compliance/stages",
+      "/api/stage-compliance/rules"
+    ],
+    "markerAfter": false,
+    "bodyHasAfter": {
+      "公告加载失败": false,
+      "暂无公告": false,
+      "该阶段无规则": true,
+      "大厅公聊": false,
+      "大厅交流暂不可用": false,
+      "走查采购项目一": false
+    },
+    "errors": [],
+    "shotAfter": "/tmp/136nf/shots-after-check/W1-after.png",
+    "writesBlocked": []
+  },
+  {
+    "id": "M1",
+    "url": "http://localhost:3011/",
+    "finalUrl": "/dashboard",
+    "markerShown": true,
+    "bodyHas": {
+      "暂无公告": false,
+      "公告加载失败": false,
+      "会话加载失败": false,
+      "大厅交流暂不可用": false,
+      "服务器错误": false
+    },
+    "buttons": [
+      "刷新"
+    ],
+    "oldLabelButtons": 0,
+    "shot": "/tmp/136nf/shots-after-check/M1.png",
+    "toastAfter": {
+      "旧提示": false,
+      "新提示": false
+    },
+    "shotEarly": "/tmp/136nf/shots-after-check/M1-early-after.png",
+    "clicked": "刷新",
+    "rerequested": [
+      "/api/dashboard/bid-stage-status",
+      "/api/dashboard/bid-stage-projects?bucket=running",
+      "/api/dashboard/project-status",
+      "/api/ai/mobile-brief",
+      "/api/dashboard?compare=true"
+    ],
+    "recovered": [
+      "/api/dashboard/bid-stage-status",
+      "/api/dashboard/bid-stage-projects?bucket=running",
+      "/api/dashboard/project-status",
+      "/api/ai/mobile-brief",
+      "/api/dashboard?compare=true"
+    ],
+    "stillFailing": [],
+    "callsAfter": [
+      "/api/dashboard",
+      "/api/dashboard/bid-stage-status",
+      "/api/dashboard/bid-stage-projects",
+      "/api/dashboard/project-status",
+      "/api/ai/mobile-brief"
+    ],
+    "markerAfter": false,
+    "bodyHasAfter": {
+      "公告加载失败": false,
+      "暂无公告": false,
+      "该阶段无规则": false,
+      "大厅公聊": false,
+      "大厅交流暂不可用": false,
+      "走查采购项目一": false
+    },
+    "errors": [],
+    "shotAfter": "/tmp/136nf/shots-after-check/M1-after.png",
+    "writesBlocked": []
+  },
+  {
+    "id": "S1",
+    "url": "http://localhost:3004/my-bids/walk-project-id/opening-hall",
+    "finalUrl": "/my-bids/walk-project-id/opening-hall",
+    "markerShown": true,
+    "bodyHas": {
+      "暂无公告": false,
+      "公告加载失败": false,
+      "会话加载失败": false,
+      "大厅交流暂不可用": true,
+      "服务器错误": true
+    },
+    "buttons": [
+      "刷新",
+      "刷新"
+    ],
+    "oldLabelButtons": 0,
+    "shot": "/tmp/136nf/shots-after-check/S1.png",
+    "toastAfter": {
+      "旧提示": false,
+      "新提示": true
+    },
+    "shotEarly": "/tmp/136nf/shots-after-check/S1-early-after.png",
+    "clicked": "刷新",
+    "rerequested": [
+      "/api/supplier-portal/profile"
+    ],
+    "recovered": [],
+    "stillFailing": [
+      "/api/supplier-portal/profile"
+    ],
+    "callsAfter": [
+      "/api/supplier-portal/profile"
+    ],
+    "markerAfter": true,
+    "bodyHasAfter": {
+      "公告加载失败": false,
+      "暂无公告": false,
+      "该阶段无规则": false,
+      "大厅公聊": false,
+      "大厅交流暂不可用": true,
+      "走查采购项目一": false
+    },
+    "errors": [],
+    "shotAfter": "/tmp/136nf/shots-after-check/S1-after.png",
+    "writesBlocked": []
+  }
+]

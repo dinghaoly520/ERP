@@ -1,0 +1,24 @@
+{
+  "load": {
+    "暂无公告": false,
+    "公告加载失败": false,
+    "空态卡片": false
+  },
+  "shotLoad": "/tmp/136nf/shots-after-check/P1b-load.png",
+  "emptyTab": {
+    "「资格预审」暂无公告": true,
+    "空态卡片": true,
+    "公告加载失败": false
+  },
+  "shotEmpty": "/tmp/136nf/shots-after-check/P1b-empty-tab.png",
+  "listTab": {
+    "空态卡片": false,
+    "暂无公告": false,
+    "公告加载失败": false,
+    "刷新按钮": 0
+  },
+  "shotList": "/tmp/136nf/shots-after-check/P1b-list-tab.png",
+  "api": [],
+  "writes": [],
+  "errors": []
+}
