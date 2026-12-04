@@ -28,12 +28,6 @@ function useCompanyDefaults() {
   };
 }
 
-/** 开标/采购地点：公司维护值优先，未维护沿用模板默认串 */
-function OpeningPlace({ fallback }: { fallback: string }) {
-  const d = useCompanyDefaults();
-  return <>{d.openingAddress || fallback}</>;
-}
-
 /** 平台主公司名——当前用户公司未知时的预览兜底（与导出端模板原值口径一致） */
 const OWNER_COMPANY_FALLBACK = "四川水发勘测设计研究有限公司";
 
@@ -84,6 +78,15 @@ function formatDateToChinese(dateString: string): string {
   const month = date.getMonth() + 1;
   const day = date.getDate();
   return `${yearStr}年${month}月${day}日`;
+}
+
+/** 公示期限天数标签（起止区间推算）：「N日」；起止任一缺失/不可解析返回 ''（预览落占位符）。
+ *  与导出端 formatPublicityPeriodRange 同口径（2026-12-04 用户裁定：格式「X 至 Y（N日）」，不再硬编码） */
+function publicityDaysLabel(start?: string, end?: string): string {
+  const s = start ? new Date(start).getTime() : NaN;
+  const e = end ? new Date(end).getTime() : NaN;
+  if (!isFinite(s) || !isFinite(e)) return "";
+  return `${Math.max(1, Math.round((e - s) / 86400000))}日`;
 }
 
 function formatMultilineText(text: string): string {
@@ -624,7 +627,7 @@ function FailedBidAnnouncementPreview({
             三、开标时间：{PV(formatDateToChinese(draft.bidOpeningTime), "{{开标时间}}", "bidOpeningTime")}
           </p>
           <p>
-            {"    "}开标地点：<OpeningPlace fallback="四川省成都市双流区红莲街三段383号四川省水利发展集团有限公司B座3楼采购中心" />
+            {"    "}开标地点：{PV(draft.openingLocation, "{{开标地点}}", "openingLocation")}
           </p>
         </div>
 
@@ -634,8 +637,13 @@ function FailedBidAnnouncementPreview({
           <p>{PV(draft.resultInfo, "{{流标原因}}", "resultInfo", true)}</p>
         </div>
 
-        {/* 五 */}
-        <p>五、公示期限：1日</p>
+        {/* 五、公示期限（2026-12-04 用户裁定）：正文取起止区间「X 至 Y（N日）」——不再硬编码「1日」，与导出端同口径 */}
+        <p>
+          五、公示期限：
+          {PV(formatDateToChinese(draft.announcementStart), "{{公示期限（起）}}", "announcementStart")}至
+          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期限（止）}}", "announcementEnd")}（
+          <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
+        </p>
 
         {/* 六 */}
         <div>
@@ -728,7 +736,7 @@ function WinningBidAnnouncementPreview({
           <p>
             四、开标时间：{PV(formatDateToChinese(draft.bidOpeningTime), "{{开标时间}}", "bidOpeningTime")}
           </p>
-          <p>开标地点：<OpeningPlace fallback="四川省成都市双流区红莲街三段383号四川省水利发展集团有限公司B座3楼采购中心" /></p>
+          <p>开标地点：{PV(draft.openingLocation, "{{开标地点}}", "openingLocation")}</p>
         </div>
 
         {/* 五、中标候选人 */}
@@ -810,8 +818,13 @@ function WinningBidAnnouncementPreview({
           </div>
         )}
 
-        {/* 七 */}
-        <p>七、中标候选人公示期限：1日</p>
+        {/* 七、公示期限（2026-12-04 用户裁定）：正文取起止区间「X 至 Y（N日）」——不再硬编码「1日」，与导出端同口径 */}
+        <p>
+          七、中标候选人公示期限：
+          {PV(formatDateToChinese(draft.announcementStart), "{{公示期限（起）}}", "announcementStart")}至
+          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期限（止）}}", "announcementEnd")}（
+          <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
+        </p>
 
         {/* 八 */}
         <div>
