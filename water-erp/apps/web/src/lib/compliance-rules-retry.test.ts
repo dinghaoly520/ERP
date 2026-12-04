@@ -34,7 +34,14 @@ const FETCH_STAGES = [
 /** 阶段列表取不到时，页面上显示的那一句经 userFacingMessage 取（接口给的中文说明才给用户看，网络层的原始报错换成兜底那一句） */
 const FAIL_MSG_DEF = "const STAGES_FAIL_MSG = '阶段列表加载失败';";
 const STAGES_FAIL_MSG = "setError(userFacingMessage(e, STAGES_FAIL_MSG))";
-const MOUNT_USES_IT = `useEffect(() => { fetchStages().catch(e => ${STAGES_FAIL_MSG}); }, [fetchStages]);`;
+/** 进页面那一次：写成异步自调函数（直接在效果里调 fetchStages()，lint 会多报一条「效果里同步写状态」的警告） */
+const MOUNT_USES_IT = [
+  "useEffect(() => {",
+  "void (async () => {",
+  `try { await fetchStages(); } catch (e) { ${STAGES_FAIL_MSG}; }`,
+  "})();",
+  "}, [fetchStages]);",
+].join("\n");
 /** 「刷新」：有选中的阶段就重读规则；没有就先把阶段列表取回来，取不到照旧把原因显示出来 */
 const RETRY = [
   "const retry = useCallback(async () => {",

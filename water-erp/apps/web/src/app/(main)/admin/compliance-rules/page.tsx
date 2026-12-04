@@ -53,7 +53,12 @@ export default function ComplianceRulesPage() {
     return keys;
   }, []);
 
-  useEffect(() => { fetchStages().catch(e => setError(userFacingMessage(e, STAGES_FAIL_MSG))); }, [fetchStages]);
+  // 写成异步自调函数：直接在效果里调 fetchStages()，lint 会报「效果里同步写状态」（它是异步的，状态写在第一个 await 之后）
+  useEffect(() => {
+    void (async () => {
+      try { await fetchStages(); } catch (e) { setError(userFacingMessage(e, STAGES_FAIL_MSG)); }
+    })();
+  }, [fetchStages]);
 
   const reload = useCallback(async () => {
     if (!stage) return;
