@@ -60,7 +60,7 @@ export function LoginErrorDialog({
         {/* ── Header — 图标井头部 ── */}
         <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-4 pt-6">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="neu-icon-well mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[color-mix(in_oklch,var(--danger)_12%,oklch(0.99_0.004_258))] text-[color:var(--danger)]">
+            <span className="neu-icon-well mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] !bg-[color-mix(in_oklch,var(--danger)_12%,oklch(0.99_0.004_258))] text-[color:var(--danger)]">
               <AlertCircle size={14} strokeWidth={1.8} />
             </span>
             <h2 className="text-lg font-bold tracking-[-0.02em] text-[color:var(--foreground)]">

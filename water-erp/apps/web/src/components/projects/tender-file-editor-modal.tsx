@@ -912,7 +912,7 @@ export function TenderFileEditorModal({ isOpen, projectId, attachmentId, attachm
           <div className="flex items-center gap-2">
             {/* 查找定位 */}
             <button type="button" onClick={openSearch} disabled={loading} title="在文档中查找（Ctrl/Cmd+F）"
-              className={`neu-btn-soft gap-1.5 h-8 text-xs ${searchOpen ? 'text-[var(--accent)]' : ''}`}>
+              className={`neu-btn-soft gap-1.5 h-8 text-xs ${searchOpen ? '!text-[var(--accent)]' : ''}`}>
               <Search size={13} />查找
             </button>
 

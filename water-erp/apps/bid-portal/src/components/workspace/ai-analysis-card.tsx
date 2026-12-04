@@ -238,7 +238,7 @@ export default function AiAnalysisCard({ projectId, stage }: { projectId: string
   ) : null;
 
   return (
-    <div className={`neu-card-static p-4 ${anomaly.hasAnomaly ? 'bg-[oklch(0.97_0.03_83_/_0.35)]' : ''}`}>
+    <div className={`neu-card-static p-4 ${anomaly.hasAnomaly ? '!bg-[oklch(0.97_0.03_83_/_0.35)]' : ''}`}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         {/* 左：环 + 计数 */}
         <div className="flex items-center gap-3">

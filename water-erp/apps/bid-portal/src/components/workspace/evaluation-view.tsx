@@ -964,7 +964,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                 /* P3（中断审查）：拉取未返回/失败与「确认未启用」区分——主持人不得被误显「未启用」误导
                    （误以为口令闸没开而漏传口令，专家端却在 403） */
                 roomCodeError ? (
-                  <button type="button" onClick={() => loadRoomCode()} className="neu-btn-xs !h-[24px] !px-2 !text-[10px] text-[var(--danger)]">
+                  <button type="button" onClick={() => loadRoomCode()} className="neu-btn-xs is-danger !h-[24px] !px-2 !text-[10px]">
                     加载失败 · 刷新
                   </button>
                 ) : (
