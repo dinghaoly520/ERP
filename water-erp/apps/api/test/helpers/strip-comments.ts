@@ -11,11 +11,12 @@
  * SingleLineCommentTrivia 与 MultiLineCommentTrivia；字符串、模板正文与正则字面量内的
  * // 与 /* 不会被误伤，模板插值 ${...} 内的注释照常剥掉。
  *
- * 放在 test/helpers/ 而非 src/：避免 nest build 把仅用于测试且依赖 typescript（devDependency）
- * 的文件编进 dist/。
+ * 放在 test/helpers/ 而非 src/：它是只给测试用、依赖 typescript（devDependency）的文件
+ * （nest build 用的 tsconfig.json 也排除 test/ 与各个 .spec.ts，编不进 dist/）。
  *
  * 输出有两种：
- * - 默认 keepLines: true 保留多行注释里的换行，行数不变（报出来的行号与原文件对得上）；
+ * - 默认 keepLines: true 保留注释里的行终止符（换行、回车、行分隔符、段分隔符都算），行数不变
+ *   （报出来的行号与原文件对得上）；
  * - keepLines: false 连同注释里的换行一并去掉。
  */
 import * as ts from 'typescript';
@@ -57,7 +58,8 @@ export function stripComments(
   let last = 0;
   for (const r of ranges) {
     out += src.slice(last, r.pos);
-    if (keepLines) out += src.slice(r.pos, r.end).replace(/[^\n]/g, '');
+    // 行终止符四种都留：\n \r\n \r \u2028 \u2029（只留 \n 的话，单独回车换行的文件行数会变少）
+    if (keepLines) out += src.slice(r.pos, r.end).replace(/[^\r\n\u2028\u2029]/g, '');
     last = r.end;
   }
   out += src.slice(last);

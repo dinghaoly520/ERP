@@ -134,6 +134,12 @@ describe('stripComments（接口测试共用的 TypeScript 去注释）', () => 
     expect(crlfOut).not.toContain('/* b');
     expect(crlfOut).toContain('const x = 1;');
     expect(crlfOut).toContain('const y = 2;');
+    // 保行数保的是行终止符本身（回车换行、单独的回车、行分隔符、段分隔符都算换行），不只是换行符——
+    // 只留换行符的话，单独回车换行的文件去掉注释后行数会变少，报出来的行号往前偏
+    expect(crlfOut).toBe('\r\nconst x = 1; \r\n\r\nconst y = 2;');
+    expect(stripComments('const a = 1; /* x\ry */\rconst b = 2;')).toBe('const a = 1; \r\rconst b = 2;');
+    expect(stripComments('const a = 1; /* x\u2028y */ const b = 2;')).toBe('const a = 1; \u2028 const b = 2;');
+    expect(stripComments('const a = 1; /* x\u2029y */ const b = 2;')).toBe('const a = 1; \u2029 const b = 2;');
 
     const unclosed = 'const a = 1;\n/* unclosed\nstill comment';
     expect(stripComments(unclosed)).toBe('const a = 1;\n\n');
@@ -155,6 +161,8 @@ const CLOSER = /\\{1,2}\*\\?\//;
  * 1. 正则字面量或传给 RegExp 的字面量同时认得块注释开头与结尾；
  * 2. 自己声明了名为 stripComments 的函数或变量（防绕过正则改成手写逐字扫描器）。
  * 写在注释里的、普通字符串样本、import/调用 stripComments 不算。
+ * 认不出的（它是绊线，不是证明）：正则先存进变量、拼接或转一道再传给 RegExp 的，模板串传给 RegExp 的，
+ * [/][*] 这种拆开写的，换了名字的手写扫描器。
  */
 function selfWrittenStripperHits(sourceText: string, fileName: string): string[] {
   const source = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
@@ -241,6 +249,17 @@ describe('接口测试里只用共用那一份去注释（绊线）', () => {
         const hits = selfWrittenStripperHits(readFileSync(join(API_ROOT, f), 'utf8'), f);
         return hits.map((h) => `${f}${h}`);
       });
-    expect(offenders).toEqual([]);
+    if (offenders.length > 0) {
+      throw new Error(
+        [
+          '接口的测试里又出现了自己写的去注释：',
+          ...offenders.map((o) => `  ${o}`),
+          '读源码的用例去注释一律用共用那一份：',
+          "  import { stripComments } from '<相对路径>/test/helpers/strip-comments';",
+          '它认得出字符串、正则字面量与模板串里的斜杠；自己写的正则与逐字扫描在真实源码上都失过步（见本文件开头）。',
+          '只是要在源码里找一句注释的位置、并不去掉注释的不算——认开头或认结尾写一半，别两个都写。',
+        ].join('\n'),
+      );
+    }
   });
 });
