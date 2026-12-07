@@ -86,6 +86,8 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
   const [selected, setSelected] = useState<string[]>(bidDoc?.allowedSupplierIds || []);
   const [busy, setBusy] = useState(false);
   const [docUpPct, setDocUpPct] = useState<number | null>(null); // 采购文件加密上传字节进度（2026-11-06）
+  // 配置区按需展开（2026-12-07 用户裁定：可见范围/下载方式不常驻，点「修改配置」才出现）
+  const [cfgOpen, setCfgOpen] = useState(false);
   const { confirm, dialog } = useConfirm();
   useEffect(() => { if (scope === "INVITED") getSupplierList({ status: "APPROVED", search: supplierSearch || undefined, pageSize: 50 }).then(r => setSuppliers(r.items)).catch(() => {}); }, [scope, supplierSearch]);
   // 外部配置刷新（onChanged 重拉 bidDoc）时回显下载方式
@@ -111,11 +113,20 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
     } catch (e: any) { toast.error(userFacingMessage(e, "上传失败")); }
     finally { setBusy(false); setDocUpPct(null); }
   };
+  /** 展开配置区前从已保存值起改（bidDoc 为准）；收起即弃置未保存的改动 */
+  const syncCfgFromDoc = () => {
+    setScope(bidDoc?.accessScope || 'OPEN');
+    setDlMode(bidDoc?.downloadMode === 'encrypted' ? 'encrypted' : 'free');
+    setDlPassword(bidDoc?.downloadPassword || '');
+    setSelected(bidDoc?.allowedSupplierIds || []);
+  };
+  const openCfg = () => { syncCfgFromDoc(); setCfgOpen(true); };
+  const closeCfg = () => { syncCfgFromDoc(); setCfgOpen(false); };
   const saveConfig = async () => {
     if (!bidDoc || !annId) return;
     if (dlMode === 'encrypted' && !dlPassword) { toast.error("解密下载需先设置下载密码"); return; }
     setBusy(true);
-    try { await updateBidDocumentConfig(annId, { accessScope: scope, requirePayment: false, allowedSupplierIds: scope === "INVITED" ? selected : undefined, downloadMode: dlMode, downloadPassword: dlMode === 'encrypted' ? dlPassword : undefined }); toast.success("配置已保存"); onChanged(); }
+    try { await updateBidDocumentConfig(annId, { accessScope: scope, requirePayment: false, allowedSupplierIds: scope === "INVITED" ? selected : undefined, downloadMode: dlMode, downloadPassword: dlMode === 'encrypted' ? dlPassword : undefined }); toast.success("配置已保存"); setCfgOpen(false); onChanged(); }
     catch (e: any) { toast.error(userFacingMessage(e, "保存失败")); }
     finally { setBusy(false); }
   };
@@ -144,8 +155,14 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
                 {bidDoc.fileName && bidDoc.fileName !== (bidDoc.title || bidDoc.fileName) && <>{bidDoc.fileName} · </>}{(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载
               </p>
             </div>
-            <button onClick={removeDoc} className="neu-btn-xs is-danger shrink-0">删除</button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button type="button" onClick={openCfg} className="neu-btn-xs">修改配置</button>
+              <button onClick={removeDoc} className="neu-btn-xs is-danger">删除</button>
+            </div>
           </div>
+          {/* 配置区（不常驻，点「修改配置」展开）：可见范围 + 下载方式 + 保存 */}
+          {cfgOpen && (
+            <>
           {/* 可见范围：标签行 + 原生下拉（notice 域下拉保持原生，2026-11-24 裁定） */}
           <div className="flex items-center justify-between gap-3">
             <span className="text-[11px] font-semibold text-[var(--muted-foreground)]">可见范围</span>
@@ -160,7 +177,12 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
               </div>
             </div>
           )}
-          <button onClick={saveConfig} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? "保存中..." : "保存配置"}</button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={closeCfg} className="neu-btn-xs shrink-0">取消</button>
+            <button onClick={saveConfig} disabled={busy} className="neu-btn-soft flex-1 justify-center disabled:opacity-50">{busy ? "保存中..." : "保存配置"}</button>
+          </div>
+            </>
+          )}
           {bidDoc.accesses.length > 0 && (
             <div className="rounded-lg bg-[var(--surface)] p-2 shadow-[inset_0_1px_0_oklch(1_0_0/0.4),inset_1px_1px_3px_oklch(0.55_0.03_258/0.06),inset_-1px_-1px_3px_oklch(1_0_0/0.5)]">
               <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--muted-foreground)]">到账确认</span>
