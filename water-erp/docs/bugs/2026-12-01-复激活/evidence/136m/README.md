@@ -1,7 +1,7 @@
 # 136m 验收证据 · 服务端投递入口关闭旧方式（dual-v2）仅接受 dual-v3
 
 > 票：`票修队列.md` 里 `136m` 那一行（S3）。2026-12-04 用户答复「5处理完前4条再做 136m」「暂不推送」后实施。
-> 提交：`0a9aeb7dc`（主修复与单测）、`75a8f2047`（第一轮评审补强，补回 `#101` 两条 `submitBidV3` 回归用例与 M3/M4 缺口）；变基前的原始提交号为 `77158fd55`、`001fc917f`（归档的评审与部分前序日志内记录该旧号，全部 16 个改动代码文件变基前后 blob 逐字节相同）。
+> 提交：`a2dc1f606`（主修复与单测）、`13f66a1ad`（第一轮评审补强，补回 `#101` 两条 `submitBidV3` 回归用例与 M3/M4 缺口）。提交号跟着本地 `main` 变基换过两次：基于 `887d53924` 时是 `0a9aeb7dc`、`75a8f2047`，最初是 `77158fd55`、`001fc917f`——归档的评审报告、部分前序日志和下面第三至六节里记的是这两代旧号，三代对照见第八节；代码文件每次变基前后 blob 逐字节相同。
 
 ## 一、这张票是什么
 
@@ -49,7 +49,7 @@
 - **1 / 1 对照组通过**（`M23_control_comment_only`：仅在注释里写 `BID_DUAL_ENVELOPE` 等符号，经 `stripComments` 过滤后保持绿，证明无误报）；
 - 总计 **31 / 31，0 不符**。
 
-## 六、整套验证（变基后最终代码点 `75a8f2047`）
+## 六、整套验证（2026-12-04 变基到 `887d53924` 后的代码点 `75a8f2047`，即现在的 `13f66a1ad`；2026-12-07 再次变基后的复验见第八节）
 
 在隔离工作区跑完整 28 步（等价 CI `validate` 作业，汇总见 `整套验证汇总.txt`）：**27 / 28 通过**。
 
@@ -94,3 +94,55 @@ ORDER BY stage, s."status";
 1. **存量开标期补传 `reuploadDualEnvelope`（`POST /api/supplier-portal/bid-submissions/:projectId/reupload-dual`）及 `findActiveUnexpiredCert`**：本票暂留（该端点仅放行 `OPENING` 阶段且 `submission.envelopeVersion === 'dual-v2'` 的既有提交，无法新建行）。待在生产库确认上表查询 #2 为 0 行后，决定是否另立票一并退役。
 2. **是否需要服务端「紧急停止供应商投递」开关**：原 `CA_SUPPLIER_V3_ENABLED` 已在 `136k` 删除、原 `BID_DUAL_ENVELOPE` 已在本票删除；若业务有应急停投需求，应在服务端 `submitBid` 与补传入口单独设计明确开关。
 3. **已知边界（有意未动）**：`SubmitBidDto` 保留可选 `envelope`/`signature`/`fileHash`、`SaveBidDraftDto` 保留 `clientDeks`（维持既有 `bid-submission.dto.spec.ts` 与 `supplier.e2e-spec.ts`）；`pickBidSubmissionFields` 仍保留 `fileHash`/`signature` 键（HTTP 入口已由 `SaveBidDraftDto` whitelist 剥离）。
+
+## 八、2026-12-07 二次变基与合回本地 `main`
+
+12-04 做完的两条分支（136n「接口收一份+六门户一致」、136m）当时因为主检出里有别的会话的在途改动，没有合回。2026-12-07 用户让检查会话产出，看过检查结果后答复「现在做」：变基到当前本地 `main`、重跑整套验证、快进合入本地 `main`。**仍然没有推送。**
+
+### 提交号对照
+
+按补丁指纹逐个核对，代码提交三代一一对应、作者时间保留：
+
+| 最初 | 变基到 `887d53924` 后（12-04） | 变基到 `4ccc1fb29` 后（12-07） | 提交 |
+|---|---|---|---|
+| `2889270e9` | `6d3699de5` | `c1a6b5be9` | test(api): 接口里读源码的测试统一用一份去注释 |
+| `221fb31e7` | `ea49ae54e` | `c53ea85e5` | test(portals): 守住六个门户的 `helpers/strip-comments.ts` 代码体一致 |
+| `095a492eb` | `8dc8c7551` | `4e16bf49b` | test(api): 补 JSDoc 内嵌注释用例并去掉冗余空 SyntaxList 判枝 |
+| `f52b311b5` | `ea671e2ae` | `3d90c31bf` | test(api): 两条全量巡检只解析一遍源码 |
+| `2f5476bfb` | `71a25a180` | `e90850e32` | test(api): 去注释保留全部行终止符，绊线红的时候写明该怎么做 |
+| `9d308b95e` | `82a4c582b` | `922c9812c` | test(portals): 六门户副本不一致改按内容分组来报 |
+| `f78ba651b` | `27e8bec48` | `fecb1dc66` | test(strip-comments): 跨门户段的起点只许出现一次 |
+| — | `0ea4cab56` | `a81f5a18f` | docs(136n): 证据、队列行与 CLAUDE.md 同步 |
+| `77158fd55` | `0a9aeb7dc` | `a2dc1f606` | fix(136m): 服务端投递入口关闭 dual-v2 仅接受 dual-v3 |
+| `001fc917f` | `75a8f2047` | `13f66a1ad` | test(136m): 补回 submitBidV3 的 #101 回执号回归用例 |
+| — | `8ddcaf5c7` | `fbf4edeba` | docs(136m): 证据、队列行与 CLAUDE.md 同步 |
+
+上面第三至六节和 `整套验证汇总.txt` 里记的 `0a9aeb7dc`、`75a8f2047` 是第二代号，归档的评审报告里记的 `77158fd55`、`001fc917f` 是最初一代；两个文档提交每变基一次换一次号。
+
+### 变基核对
+
+- 分支 `fix/136m-close-dual-v2`（线性带着 136n 的 8 个提交）从 `887d53924` 变基到 `4ccc1fb29`，没有冲突——本地 `main` 新进的 6 个提交动的是 136h 的用例与证据、发布脚本、两份 `.dockerignore` 和 `票修队列` 第 24 行，与这两条分支只在 `票修队列.md` 同文件、不同行。
+- 改动文件 46 个：与变基前是同一集合，增删改状态相同；`票修队列.md` 以外的补丁逐字节相同；17 个代码与 `CLAUDE.md` 文件 blob 逐字节相同。`票修队列.md` 第 24 行取 `main` 的（136h），第 28、30 行取分支的（136m、136n）。
+- 本地 `main` 新进的提交没动 `packages/*/src`、`apps/api/src`、锁文件、schema 与迁移——不用重装依赖，也没有数据库迁移要跑。
+
+### 共享包产物
+
+四个共享包在隔离工作区里按各包的构建脚本重建，另建一份到临时目录逐文件比对，四包零差异。`@water-erp/ukey` 的产物里有两份 10 月留下的旧文件（`scca-transport.spec.js` 与它的 `.d.ts`——spec 后来被排除出构建，干净构建里没有），已从工作区产物里去掉；主检出的产物没有动。
+
+### 整套验证（树 `fbf4edeba`）
+
+在隔离工作区跑完整 28 步（汇总见 `整套验证汇总-1207.txt`）：**27 / 28 通过**。
+
+- `prisma-validate`、9 端 `tsc --noEmit`：全部通过
+- `api-eslint`：0 错误；197 条警告与 12-04 那一轮逐条相同（存量）
+- `redcards`：通过（0 处）；`copy-lint` 与自测（42 项）、`hand-color` 与自测（18 项）：全部通过
+- `api-jest-utc` / `api-jest-local`：**434 / 434 套件、6291 / 6291 用例全过**（`api-jest-utc-汇总-1207.txt`、`api-jest-local-汇总-1207.txt`）
+- 本票直接相关的 7 个套件单独逐项跑：**7 / 7 套件、282 / 282 用例**（`本票套件逐项-1207.txt`）——136m 拒收 9 条、能力接口两个分组各 5 条、第一轮评审补回的 #101 两条、接口去注释 8 条
+- 包用例全过：`@water-erp/shared` 82/82、`supplier-portal-next` 588/588（比 12-04 多 1 条，是本地 `main` 新进的 136h 用例）、`expert-portal` 151/151、`bid-portal` 83/83、`public-portal` 62/62、`mobile-portal` 33/33、`bigscreen` 15/15、`assistant` 2/2；六个门户的两条跨门户一致用例都过
+- `api-build`：通过
+- **唯一失败（与本票无关，同 12-04）**：`pkgtest-web` 381 项里 376 过 / 4 存量跳过 / 1 失败——工作台 `strip-comments.test.ts:242` 的绊线抓到同事 `36c5ac208` 的 `apps/web/src/lib/expert-trail-chinese.test.ts` 自带一份去注释（`工作台用例失败摘录-1207.txt`）。那份文件与 `main` 逐字节相同，没有替同事改，谁来改仍待用户定。
+
+### 没有做的
+
+- 没有推送。
+- 没有跑 e2e，也没有做浏览器实演（同 12-04：改动内容与 12-04 逐字节相同，只换了基点）。

@@ -1,0 +1,7 @@
+# API 全量单测，TZ=UTC（apps/api 下 node_modules/.bin/jest，2026-12-07 09:25–09:26）——日志末尾
+
+Test Suites: 434 passed, 434 total
+Tests:       6291 passed, 6291 total
+Snapshots:   0 total
+Time:        48.207 s
+Ran all test suites.
