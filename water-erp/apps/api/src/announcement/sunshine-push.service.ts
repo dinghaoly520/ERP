@@ -11,7 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
  *
  * env（未配置或未启用 → 跳过，公告照常发布，结果记 skipped）：
  *   SUNSHINE_PUSH_ENABLED（默认 false；true 才外发）
- *   SUNSHINE_API_URL（环境基址，如测试 http://preplatform2.scjzy.net / 生产 https://platform.hxyc.com.cn）
+ *   SUNSHINE_API_URL（环境基址，如测试 http://platformtest.scjzy.net（V2.0.6.1 起，旧 preplatform2 已废）/ 生产 https://platform.hxyc.com.cn）
  *   SUNSHINE_IDENTITY（平台方分配的身份识别编码）
  *
  * 结果留痕 metadata.sunshinePushResult（at/baseUrl/ok/results[{iface,path,status,message}]），
