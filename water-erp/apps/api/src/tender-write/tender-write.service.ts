@@ -74,6 +74,7 @@ import {
 import { parseUploadedFile } from './import-autofill.file-parser';
 import { extractAnnouncementContentHtml } from './announcement-content-html.util';
 import { stripMojibake } from '../common/text-clean.util';
+import { recordScoringExportFingerprint } from '../bid/scoring-export-fingerprint.util';
 import {
   buildAnnouncementMappingGuidance,
   getFieldDefsForAnnouncement,
@@ -227,7 +228,8 @@ export class TenderWriteService {
   }
 
   /** PMI 权威评分快照：按 (projectManagementItemId, round) 只查不建解析 BP（幽灵 BP 防呆），
-   *  读 BidScoreItem+Points 归一快照；无 BP/无评分项返回 null（回退草稿）。
+   *  读 BidScoreItem+Points 归一快照；无 BP/无评分项 snapshot 为 null（回退草稿）。
+   *  bpId 一并返回（导出指纹记录复用，免二次查询；无 BP 为 null）。
    *  读评分项前先过归属闸（登录人公司 vs PMI 归属，跨公司 403）。
    *  排序与评分标准页面读路径 listScoreItems 同口径（类目法定序：资格→响应→商务→技术→价格，
    *  同类目按创建序）——导出的法定文书与屏上同序，而非裸创建序。 */
@@ -235,34 +237,37 @@ export class TenderWriteService {
     pmiProjectId: string,
     round: number,
     user?: { sub?: string },
-  ): Promise<ScoringStandardSnapshot | null> {
+  ): Promise<{ snapshot: ScoringStandardSnapshot | null; bpId: string | null }> {
     const bp = await this.prisma.bidProject.findFirst({
       where: { projectManagementItemId: pmiProjectId, round },
       select: { id: true },
     });
-    if (!bp) return null;
+    if (!bp) return { snapshot: null, bpId: null };
     await this.assertPmiInCompanyScope(pmiProjectId, user);
     const items = await this.prisma.bidScoreItem.findMany({
       where: { projectId: bp.id },
       orderBy: [{ category: 'asc' }, { createdAt: 'asc' }],
       include: { points: { orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }] } },
     });
-    if (!items.length) return null;
+    if (!items.length) return { snapshot: null, bpId: bp.id };
     return {
-      items: items.map((it) => ({
-        category: it.category,
-        name: it.name,
-        maxScore: Number(it.maxScore),
-        scoringCriteria: it.scoringCriteria ?? undefined,
-        evidenceHint: it.evidenceHint ?? undefined,
-        points: (it.points ?? []).map((p) => ({
-          name: p.name,
-          fullScore: Number(p.fullScore),
-          evidenceHint: p.evidenceHint ?? undefined,
-          remark: p.remark ?? undefined,
-          objective: p.objective,
+      bpId: bp.id,
+      snapshot: {
+        items: items.map((it) => ({
+          category: it.category,
+          name: it.name,
+          maxScore: Number(it.maxScore),
+          scoringCriteria: it.scoringCriteria ?? undefined,
+          evidenceHint: it.evidenceHint ?? undefined,
+          points: (it.points ?? []).map((p) => ({
+            name: p.name,
+            fullScore: Number(p.fullScore),
+            evidenceHint: p.evidenceHint ?? undefined,
+            remark: p.remark ?? undefined,
+            objective: p.objective,
+          })),
         })),
-      })),
+      },
     };
   }
 
@@ -283,6 +288,9 @@ export class TenderWriteService {
   }
 
   async exportDocument(dto: ExportTenderWriteDto, user?: { sub?: string }) {
+    // 导出指纹记录上下文（四评分必填类型 + PMI 已关联 BP 时填充；见 PMI 权威覆写块）
+    let exportBpId: string | null = null;
+    let exportSnapshot: ScoringStandardSnapshot | null = null;
     // 四评分必填类型（评审方法固定综合评分法）：询比 v2 2026-10-29 裁定「导出前拦截」，
     // 2026-11-24 用户裁定扩面邀请招标/公开招标/谈判采购。
     // 2026-12-01 一体化：
@@ -303,9 +311,13 @@ export class TenderWriteService {
     ) {
       if (dto.pmiProjectId) {
         const authoritative = await this.tryLoadScoringSnapshotFromPmi(dto.pmiProjectId, dto.round ?? 1, user);
-        if (authoritative) {
-          (dto.answers as Record<string, unknown>).scoringItems = authoritative.items;
+        if (authoritative.snapshot) {
+          (dto.answers as Record<string, unknown>).scoringItems = authoritative.snapshot.items;
         }
+        // 导出指纹上下文（2026-12-07 用户裁定：导出后只改评分标准 → 开标/启动评标硬拦）：
+        // 成功生成文档时把本次写入文件的评分标准快照指纹落库（见下方 docxBuffer 生成后）
+        exportBpId = authoritative.bpId;
+        exportSnapshot = authoritative.snapshot;
       }
       this.assertExportScoringReady(this.resolveDraftScoringSnapshot(dto.answers as Record<string, unknown>));
     }
@@ -392,6 +404,13 @@ export class TenderWriteService {
     zip.file('word/document.xml', tenantedXml);
 
     const docxBuffer = await zip.generateAsync({ type: 'nodebuffer' });
+
+    // 导出指纹落库（2026-12-07 用户裁定）：文档成功生成即记录本次写入文件的评分标准指纹——
+    // 开标/启动评标硬闸据此拦「导出后评分标准又被改」（SCORING_EXPORT_STALE），重导出即刷新。
+    // 只改备注不算不一致（remark 不入指纹）；无 BP（全局台导出）无处落键，自然不设闸
+    if (exportBpId) {
+      await recordScoringExportFingerprint(this.prisma, exportBpId, exportSnapshot);
+    }
     const docxFileName = this.resolveDownloadFileName(
       dto.documentType,
       (dto.answers.projectName as string) ?? '',

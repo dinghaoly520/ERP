@@ -175,6 +175,8 @@ describe('BidService — stage transitions', () => {
       bidQuote: { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       projectManagementStage: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
+      // 导出一致性硬闸（2026-12-07）：默认无记录（findUnique null → 放行），存量用例零变化
+      systemConfig: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn().mockResolvedValue([]),
       // Support both callback-based and batch-based $transaction patterns
       $transaction: jest.fn(async (callbackOrOps: any) => {
@@ -3102,6 +3104,7 @@ describe('BidService — 得分点管理 (ScorePoint CRUD)', () => {
       bidScoreItem: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn(), createMany: jest.fn() },
       bidScorePoint: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn(), createMany: jest.fn() },
       bidSupervisionLog: { create: jest.fn() },
+      systemConfig: { findUnique: jest.fn().mockResolvedValue(null) }, // 导出一致性硬闸（默认无记录放行）
       $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
@@ -3139,7 +3142,7 @@ describe('BidService — 得分点管理 (ScorePoint CRUD)', () => {
     prisma.bidScorePoint.create.mockResolvedValue({ id: 'pt1' });
     await service.createScorePoint('p1', 'i1', { name: '施工组织', fullScore: 10 });
     expect(prisma.bidScorePoint.create).toHaveBeenCalledWith({
-      data: { scoreItemId: 'i1', name: '施工组织', fullScore: 10, seq: 0, evidenceHint: null, objective: true },
+      data: { scoreItemId: 'i1', name: '施工组织', fullScore: 10, seq: 0, evidenceHint: null, remark: null, objective: true },
     });
   });
 
@@ -3195,8 +3198,8 @@ describe('BidService — 得分点管理 (ScorePoint CRUD)', () => {
     expect(r).toEqual({ count: 2 });
     expect(prisma.bidScorePoint.createMany).toHaveBeenCalledWith({
       data: [
-        { scoreItemId: 'i1', name: '点A', fullScore: 5, evidenceHint: null, evidenceSection: null, confidence: null, objective: true },
-        { scoreItemId: 'i1', name: '点B', fullScore: 3, evidenceHint: null, evidenceSection: null, confidence: null, objective: false },
+        { scoreItemId: 'i1', name: '点A', fullScore: 5, evidenceHint: null, remark: null, evidenceSection: null, confidence: null, objective: true },
+        { scoreItemId: 'i1', name: '点B', fullScore: 3, evidenceHint: null, remark: null, evidenceSection: null, confidence: null, objective: false },
       ],
     });
   });
@@ -3560,6 +3563,7 @@ describe('startOpening 指派前置闸门 (R2) — Task 4', () => {
       bidExpert: { count: jest.fn().mockResolvedValue(3) },
       bidSupplier: { count: jest.fn().mockResolvedValue(3) },
       bidSupervisionLog: { create: jest.fn() },
+      systemConfig: { findUnique: jest.fn().mockResolvedValue(null) }, // 导出一致性硬闸（默认无记录放行）
       $transaction: jest.fn((cb: any) => cb(prisma)),
     };
     const module = await Test.createTestingModule({

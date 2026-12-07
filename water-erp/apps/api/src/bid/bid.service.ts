@@ -33,6 +33,7 @@ import { assertCommitteeComposition, isWaterProject, MIN_COMMITTEE_WATER } from 
 import { sortSupplierRowsBySubmission } from './supplier-row-order.util';
 import { stripOpeningConfirmSignature } from '../supplier-portal/opening-confirm-signature.util';
 import { assertArchiveScopeStage, assertBidStageTransition, assertSignGateClosed, lockAndReassertStage, type BidStage } from './bid-state';
+import { assertScoringMatchesLatestExport } from './scoring-export-fingerprint.util';
 import { signLoopExpertScope } from './sign-loop.util';
 import { resolveProjectCreatorId, resolveActiveUserId } from './bid-project-notify.util';
 import { computeArchiveChain, genesisHash as archiveGenesisHash } from './bid-archive.digest';
@@ -1876,6 +1877,10 @@ export class BidService {
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     assertBidStageTransition(project.stage, 'OPENING');
 
+    // 导出一致性硬闸（2026-12-07 用户裁定）：导出采购文件后评分标准又被改过 → 拦在进入开标前
+    //（最后的干净补救窗口：此时评分还能改、03 还能重开；重导出即刷新指纹放行）
+    await assertScoringMatchesLatestExport(this.prisma, id);
+
     // 整个阶段变更 + Session 创建用事务包裹，防止并发竞争
     const isTransitioning = project.stage !== 'OPENING';
 
@@ -2438,6 +2443,10 @@ export class BidService {
     // 移交兜底（B）：阶段离开 OPENING 前自动补齐开标文件包（幂等；失败仅告警——移交本非启动评标闸门）
     if (project.stage === 'OPENING') await this.autoHandoverIfDone(id, '启动评标兜底', project);
     assertBidStageTransition(project.stage, 'EVALUATING');
+
+    // 导出一致性硬闸（2026-12-07 用户裁定）：专家打分依据是库内现行评分标准，供应商投标依据是
+    // 导出文件内评分表——导出后评分标准又被改过则两者错位，启动评标前拦下（开标闸的兜底）
+    await assertScoringMatchesLatestExport(this.prisma, id);
 
     // 闸2（2026-09-20 spec §3）：启动评标前检查本项目专家是否存在跨项目未闭合评标窗口
     //（签到起→报告确认止）——同时段双活跃硬拦（同日不同时段合法：冲突专家在开标后确认完

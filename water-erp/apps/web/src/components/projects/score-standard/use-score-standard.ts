@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   validateScoringSnapshot,
@@ -8,16 +8,12 @@ import {
   type ScoringStandardSnapshot,
 } from '@water-erp/shared';
 import {
-  parseScoringExportRecord,
-  readScoringExportRecordRaw,
-  subscribeScoringExportRecord,
-} from '@/lib/tender-write/scoring-export-record';
-import {
   batchCreateScorePoints,
   createScoreItem,
   deleteScoreItem,
   ensureBidProject,
   getBidProjectDetail,
+  getScoringExportStatus,
   listScoreItems,
   publishScoreStandard,
   updateScoreItem,
@@ -145,6 +141,8 @@ export function useLiveScoreStandard(opts: {
     procurementMethod: '',
     projectCategory: '',
   });
+  // 导出一致性（2026-12-07 用户裁定升级：指纹落服务端）——null=未导出过；false=导出后已变更
+  const [exportMatches, setExportMatches] = useState<boolean | null>(null);
   /* eslint-disable react-hooks/set-state-in-effect -- 弹窗打开加载，符合模态惯例 */
   useEffect(() => {
     let cancelled = false;
@@ -161,6 +159,11 @@ export function useLiveScoreStandard(opts: {
         setValidatedAt(detail.scoreStandardPublishedAt ?? null);
         setTplDims({ procurementMethod: detail.procurementMethod || '', projectCategory: project.procurementCategory || '' });
         setItems(its);
+        // 导出一致性状态（2026-12-07）：与详情同批读，失败静默（硬闸在后端）
+        try {
+          const status = await getScoringExportStatus(bp.id);
+          if (!cancelled) setExportMatches(status.exportedAt ? status.matches : null);
+        } catch { /* 静默 */ }
       } catch {
         if (!cancelled) toast.error('评分标准加载失败');
       } finally {
@@ -181,19 +184,19 @@ export function useLiveScoreStandard(opts: {
   // 有无可提取的源（显式 extractSource 或「采购文件」步骤有附件）——无源时「AI 全部提取」入口收起
   const extractCapability = !!(extractSource || (tenderCandidates?.length ?? 0) > 0);
 
-  // 盖章版一致性提示（一体化 spec §6 简化口径）：弹窗导出采购文件成功时按 BP 记下「导出时校验戳」
-  // （localStorage），当前校验戳与记录不一致（含 null↔值）即「导出后有变更」。评分标准任何编辑都会
-  // 作废校验戳、校验/回读又换新戳——经 validatedAt 自然重算；记录本身由弹窗写入，localStorage 不可
-  // 订阅，故走 useSyncExternalStore 监听其同页广播（原始字符串按值比较，未变更不触发重渲染）。
-  const exportRecordRaw = useSyncExternalStore(
-    subscribeScoringExportRecord,
-    () => (bpId ? readScoringExportRecordRaw(bpId) : null),
-    () => null,
-  );
-  const staleExportHint = useMemo(() => {
-    const record = parseScoringExportRecord(exportRecordRaw);
-    return !!bpId && record !== null && record.validatedAt !== validatedAt;
-  }, [bpId, exportRecordRaw, validatedAt]);
+  // 盖章版一致性提示（2026-12-07 用户裁定升级：指纹落服务端）——导出时后端记录「写入文件的
+  // 评分标准指纹」，此处读一致性状态（跨浏览器/跨经办人可见；原 localStorage 记录已退役）。
+  // matches=false 即「导出后已变更」→ 琥珀提示 + 开标/启动评标硬闸（SCORING_EXPORT_STALE）。
+  const refreshExportStatus = useCallback(async () => {
+    if (!bpId) return;
+    try {
+      const status = await getScoringExportStatus(bpId);
+      setExportMatches(status.exportedAt ? status.matches : null);
+    } catch {
+      /* 状态读取失败不挡面板——硬闸在后端 */
+    }
+  }, [bpId]);
+  const staleExportHint = exportMatches === false;
 
   // 得分点增删改后刷新 items（含 points 字段）+ 同步阶段/校验态（修改会作废已校验状态）并通知父组件
   const reloadItems = useCallback(async () => {
@@ -206,8 +209,9 @@ export function useLiveScoreStandard(opts: {
     } catch {
       /* 保留旧数据 */
     }
+    void refreshExportStatus();
     onChanged?.();
-  }, [bpId, onChanged]);
+  }, [bpId, onChanged, refreshExportStatus]);
 
   /** 校验评分标准（2026-09-28 方案 A：原「发布」重释义——复用 publishScoreStandard 端点做
    *  完整性校验并盖时间戳，纯前端语义调整，零后端改动；校验非破坏性，无需确认框）。 */

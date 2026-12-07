@@ -34,16 +34,17 @@ describe('TenderWriteService 评分导出链', () => {
       },
     };
     const svc = build(prisma);
-    const snap = await svc.tryLoadScoringSnapshotFromPmi('pmi-1', 2);
+    const r = await svc.tryLoadScoringSnapshotFromPmi('pmi-1', 2);
     expect(prisma.bidProject.findFirst).toHaveBeenCalledWith({ where: { projectManagementItemId: 'pmi-1', round: 2 }, select: { id: true } });
-    expect(snap?.items[0].maxScore).toBe(60);
-    expect(snap?.items[0].points[0].fullScore).toBe(40);
+    expect(r.bpId).toBe('bp1');
+    expect(r.snapshot?.items[0].maxScore).toBe(60);
+    expect(r.snapshot?.items[0].points[0].fullScore).toBe(40);
   });
 
   it('BP 不存在 → null（不凭空建 BP）', async () => {
     const prisma = { bidProject: { findFirst: jest.fn().mockResolvedValue(null) } };
     const svc = build(prisma);
-    expect(await svc.tryLoadScoringSnapshotFromPmi('pmi-x', 1)).toBeNull();
+    expect(await svc.tryLoadScoringSnapshotFromPmi('pmi-x', 1)).toEqual({ snapshot: null, bpId: null });
   });
 
   it('assertExportScoringReady：完整标准放行；未填/不完整分别报错', () => {
@@ -89,6 +90,7 @@ describe('TenderWriteService exportDocument PMI 覆写接线', () => {
     company: { findUnique: jest.fn().mockResolvedValue(null) },
     bidProject: { findFirst: jest.fn().mockResolvedValue({ id: 'bp1' }) },
     bidScoreItem: { findMany: jest.fn().mockResolvedValue(authoritativeRows) },
+    systemConfig: { upsert: jest.fn().mockResolvedValue({}) },
   });
   // 够过真模板渲染的最小答案集（占位符缺省留空，不抛）
   const base = {
@@ -115,6 +117,10 @@ describe('TenderWriteService exportDocument PMI 覆写接线', () => {
     );
     expect((answers.scoringItems as Array<Record<string, unknown>>).map((it) => it.name)).toEqual(['价格部分', '技术方案']);
     expect(r.format).toBe('docx');
+    // 导出指纹落库（2026-12-07 用户裁定）：键按 BP、值为本次写入文件的评分标准指纹
+    expect(prisma.systemConfig.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { key: 'scoring-export-fingerprint:bp1' } }),
+    );
   }, EXPORT_DOCX_TIMEOUT_MS);
 
   it('非四类型（竞价）携 pmiProjectId：不查 BP、answers.scoringItems 原样', async () => {

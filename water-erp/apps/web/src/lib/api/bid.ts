@@ -236,6 +236,13 @@ export function publishScoreStandard(bidProjectId: string) {
   return api.post<BidProjectDetail>(`/bid/projects/${bidProjectId}/score-items/publish`, {});
 }
 
+/** 评分标准与最近导出采购文件的一致性状态（2026-12-07 用户裁定：指纹落服务端）——
+ *  exportedAt=null 未导出过；matches=null 未导出过；false=导出后已变更（琥珀提示 + 开标/启动评标硬闸）。 */
+export function getScoringExportStatus(bidProjectId: string) {
+  return api.get<{ exportedAt: string | null; matches: boolean | null }>(
+    `/bid/projects/${bidProjectId}/scoring-export-status`);
+}
+
 /** AI 生成得分点建议（同步、不落库；120s 超时可经 options.signal 中断）。限流 3 次/分。
  *  2026-12-07 用户裁定融合：编写内容为主（context=草稿项目名+商务/技术要求），有文件则
  *  读文件综合生成——sourceAttachmentId 不传=自动取该轮「采购文件」步骤最新附件，无文件

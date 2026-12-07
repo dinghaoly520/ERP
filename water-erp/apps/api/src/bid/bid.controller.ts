@@ -3,6 +3,8 @@ import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiCookieAuth, ApiConsumes } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { BidService } from './bid.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { getScoringExportStatus } from './scoring-export-fingerprint.util';
 import { portalSourceOf } from '../common/portal-source.util';
 import type { SunshineAwardResultConfigDto } from '../announcement/sunshine-push.service';
 import { BondLedgerService } from './bond-ledger.service';
@@ -75,6 +77,7 @@ export class BidController {
     private readonly openingRecord: BidOpeningRecordService,
     private readonly decrypt: BidDecryptService,
     private readonly workTemplates: WorkTemplateService,
+    private readonly prisma: PrismaService,
   ) {}
 
   @Get('projects')
@@ -857,6 +860,14 @@ export class BidController {
   @ApiOperation({ summary: '发布评分标准(发布后只读)' })
   publishScoreStandard(@Param('id') id: string, @CurrentUser('sub') userId: string, @CurrentUser('role') role: string, @CurrentUser('username') username: string) {
     return this.bidService.publishScoreStandard(id, { userId, role, username });
+  }
+
+  /** 导出一致性状态（2026-12-07 用户裁定）：琥珀提示改读服务端指纹——跨浏览器/跨经办人可见。
+   *  exportedAt=null 未导出过；matches=null 未导出过或记录不可解析；false=导出后已变更。 */
+  @Get('projects/:id/scoring-export-status')
+  @ApiOperation({ summary: '评分标准与最近导出采购文件的一致性状态' })
+  getScoringExportStatus(@Param('id') id: string) {
+    return getScoringExportStatus(this.prisma, id);
   }
 
   @Patch('projects/:id/score-items/:itemId')

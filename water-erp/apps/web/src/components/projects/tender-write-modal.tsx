@@ -27,8 +27,6 @@ import {
   isScoringRequiredType,
 } from '@/lib/tender-write/templates';
 import { exportTenderDocument } from '@/lib/api/tender-write';
-import { ensureBidProject, getBidProjectDetail } from '@/lib/api/bid';
-import { recordScoringExport } from '@/lib/tender-write/scoring-export-record';
 import { tenderSectionPrereq } from '@/lib/tender-write/progress';
 import { sanitizeTenderDraftsState } from '@/lib/tender-write/storage';
 import { mergePrefillFillingGaps } from '@/lib/tender-write/prefill-from-project';
@@ -781,21 +779,6 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
 
   // ---------- 导出 / 审查 ----------
 
-  /** 盖章版一致性记录（一体化 spec §6 简化口径，Task 10）：导出采购文件成功后按 BP 记下「导出时
-   *  校验戳」，评分标准编辑器（03 面板/弹窗内）据此提示「导出后已变更，请重新导出并更新盖章版」。
-   *  仅四评分必填类型——文件内有评分表才有一致性可言，也不为直接采购/竞价导出凭空建 BP；
-   *  ensure 幂等（(itemId, round) 查重）；记录链路失败不影响导出结果。 */
-  const recordScoringExportForProject = useCallback(async () => {
-    if (!project || !selectedType || !isScoringRequiredType(selectedType)) return;
-    try {
-      const bp = await ensureBidProject(project.id, round);
-      const detail = await getBidProjectDetail(bp.id);
-      recordScoringExport(bp.id, detail.scoreStandardPublishedAt ?? null);
-    } catch {
-      /* 提示链路，静默 */
-    }
-  }, [project, selectedType, round]);
-
   /** 导出入口：弹格式选择（2026-11-12：Word/PDF 二选一）。
    *  评分标准闸不在此处（2026-12-01 一体化）：弹窗恒 live——评分标准直连 BidProject 权威、草稿恒空，
    *  前端草稿闸会把填好的标准也拦死；导出携带 pmiProjectId+round，由服务端读 BP 快照过三闸
@@ -821,7 +804,6 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
         pmiProjectId: project.id,
         round,
       });
-      void recordScoringExportForProject();
       // 下载
       const url = URL.createObjectURL(result.blob);
       const a = document.createElement('a');
@@ -857,7 +839,7 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
     } finally {
       setExporting(false);
     }
-  }, [selectedType, currentDraft, project, round, recordScoringExportForProject, onAttachmentUploaded, onUpdated]);
+  }, [selectedType, currentDraft, project, round, onAttachmentUploaded, onUpdated]);
 
   /** 审查完成 → 取「已应用接受修改」的审查任务文件，由用户决定是否上传至项目采购文件阶段。
    *  闭环修复（2026-09-28 审计 #15）：审查中逐条"接受"的修改由后端写入审查任务自己的
@@ -897,14 +879,12 @@ export function TenderWriteModal({ isOpen, onClose, procurementMethod, projectTi
         blob = result.blob;
         fileName = result.fileName;
       }
-      // 两条路径产出的都是本项目的采购文件（审查稿/回退草稿稿）——同样记盖章版一致性记录
-      void recordScoringExportForProject();
       reviewPendingFileRef.current = { blob, fileName };
       setShowReviewUploadDialog(true);
     } catch (err) {
       toast.error(userFacingMessage(err, '导出失败'));
     }
-  }, [selectedType, currentDraft, project, round, recordScoringExportForProject]);
+  }, [selectedType, currentDraft, project, round]);
 
   /** 审查完成后用户确认上传 */
   const handleConfirmReviewUpload = useCallback(async () => {
