@@ -130,11 +130,11 @@ export type SunshinePublishConfig = {
  *  （2026-10-28 抽出）。返回缺失项中文标签清单；空数组=要素齐全，可通过平台侧校验。 */
 export function validateSunshineConfig(config: SunshinePublishConfig, category: AnnouncementCategory): string[] {
   const missingFields: string[] = [];
-  // 变更/补遗公告（SCM0003）必传面窄：发布时间+内容即可（轮次随快照，不走 SCM0001 全字段）
+  // 变更/补遗公告（SCM0003）必传面窄：发布时间即可——content 推送时兜底公告正文
+  // （后端 sunshine-push：announcement.content 优先、快照 content 次之，与 SCM0004/6 的
+  //  「公示内容留空随正文」同口径）；轮次随快照，不走 SCM0001 全字段
   if (category === 'change_notice' || category === 'addendum') {
-    const req3 = (label: string, v: string) => { if (!v.trim()) missingFields.push(label); };
-    req3('公告发布时间', config.publishTime);
-    req3('变更内容', config.content);
+    if (!config.publishTime.trim()) missingFields.push('公告发布时间');
     return missingFields;
   }
   const reqText = (label: string, v: string) => { if (!v.trim()) missingFields.push(label); };
@@ -288,7 +288,9 @@ function buildDefaultConfig(
     endTime: daysFromNow(3),
     // 发布人同经办人口径（2026-11-09）
     issueUserName: operatorName || '',
-    content: '',
+    // 变更/补遗公告（SCM0003）：变更内容预填草稿 changeContent（变更弹窗注入），
+    // 其余类目无此键不受影响；推送时留空兜底公告正文
+    content: d.changeContent || '',
     candidates,
   };
 }
@@ -455,7 +457,7 @@ export function SunshinePlatformDialog({
         // 文档 SCM0004 changes 变更集合标必传——首发无变更传空集合（联调时与平台确认空数组语义）
         changes: [],
       };
-    } else {
+    } else if (category === 'failed_bid') {
       announcement = {
         identity: IDENTITY,
         unique: `${project.id}-termination`,
@@ -466,8 +468,25 @@ export function SunshinePlatformDialog({
         startTime: toApiTime(config.startTime),
         endTime: toApiTime(config.endTime),
       };
+    } else {
+      // SCM0003 变更/补遗公告：单接口直发 changes 集合，不带 SCM0001 前缀
+      // （招标计划已由首发公告建立）；round=变更/补遗轮次——与后端推送同形状
+      const round = parseInt((draft as Record<string, string>).changeRound || '1', 10) || 1;
+      announcement = {
+        identity: IDENTITY,
+        planUnique: project.id,
+        changes: [{
+          unique: `${project.id}-change-${round}`,
+          publishTime: toApiTime(config.publishTime),
+          round,
+          content: config.content || '（随公告正文自动生成）',
+        }],
+      };
     }
-    return JSON.stringify({ 'SCM0001 招标基础信息': scm0001, [`${iface.code} ${iface.name}`]: announcement }, null, 2);
+    // SCM0003 不发 SCM0001 前缀——预览与后端实际报文一致（其余接口先推基础信息再推公告）
+    return category === 'change_notice' || category === 'addendum'
+      ? JSON.stringify({ [`${iface.code} ${iface.name}`]: announcement }, null, 2)
+      : JSON.stringify({ 'SCM0001 招标基础信息': scm0001, [`${iface.code} ${iface.name}`]: announcement }, null, 2);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config, category, visibility, project.id]);
 
@@ -643,6 +662,20 @@ export function SunshinePlatformDialog({
               </div>
               <Field label="公示内容">
                 <textarea maxLength={2000} className={`${inputCls} mt-1 min-h-[72px]`} value={config.content} onChange={(e) => set('content', e.target.value)} placeholder="留空则随公告正文自动生成（文档限长 2000 字）" />
+              </Field>
+            </SectionCard>
+          )}
+
+          {(category === 'change_notice' || category === 'addendum') && (
+            <SectionCard icon={FileText} title="变更公告信息" tag="SCM0003">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="公告发布时间"><DatetimeInput className={inputCls} value={config.publishTime} onChange={(v) => set('publishTime', v)} /></Field>
+                <Field label="变更轮次">
+                  <input className={lockedInputCls} value={`第 ${parseInt((draft as Record<string, string>).changeRound || '1', 10) || 1} 轮`} readOnly title="轮次随变更/补遗登记自动携带" />
+                </Field>
+              </div>
+              <Field label={category === 'change_notice' ? '变更内容' : '补遗内容'}>
+                <textarea maxLength={2000} className={`${inputCls} mt-1 min-h-[96px]`} value={config.content} onChange={(e) => set('content', e.target.value)} placeholder="已按变更登记预填，可修改；留空则随公告正文自动生成" />
               </Field>
             </SectionCard>
           )}
