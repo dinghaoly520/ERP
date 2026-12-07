@@ -4850,7 +4850,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
     // HIDDEN + metadata.recycle 快照 + 历史 HIDE——与 AnnouncementService.applyRecycle 同构
     const recycleTerminatedAnnouncement = async (
       db: any,
-      ann: { id: string; status: string; title: string; type: string; metadata: unknown },
+      ann: { id: string; status: string; title: string; type: string; companyId: string | null; metadata: unknown },
     ) => {
       const meta = { ...((ann.metadata as Record<string, any> | null) ?? {}) };
       meta.recycle = { from: ann.status, action: 'HIDDEN', at: terminatedAt.toISOString(), by: terminatorLabel ?? '系统（项目终止联动）' };
@@ -4862,6 +4862,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
         data: {
           announcementId: ann.id, action: 'HIDE', title: ann.title, type: ann.type,
           status: 'HIDDEN', changedFields: ['status'],
+          companyId: ann.companyId, // 公司归属快照（2026-12-07 公司隔离）——公告操作历史读端过滤用
           operatorId: userId ?? null, operatorName: terminatorLabel,
         },
       });
@@ -4973,7 +4974,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       if (linkedProjectCodes.length > 0) {
         const linkedAnnouncements = await tx.announcement.findMany({
           where: { relatedProjectCode: { in: linkedProjectCodes }, status: { in: ['PUBLISHED', 'DRAFT'] } },
-          select: { id: true, status: true, title: true, type: true, metadata: true },
+          select: { id: true, status: true, title: true, type: true, companyId: true, metadata: true },
         });
         for (const ann of linkedAnnouncements) {
           await recycleTerminatedAnnouncement(tx, ann);
@@ -4996,7 +4997,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       try {
         const late = await this.prisma.announcement.findMany({
           where: { relatedProjectCode: { in: linkedProjectCodes }, status: { in: ['PUBLISHED', 'DRAFT'] } },
-          select: { id: true, status: true, title: true, type: true, metadata: true },
+          select: { id: true, status: true, title: true, type: true, companyId: true, metadata: true },
         });
         for (const ann of late) {
           await recycleTerminatedAnnouncement(this.prisma, ann);
