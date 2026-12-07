@@ -11,48 +11,11 @@ import {
 } from 'class-validator';
 import { EmptyAsUndefined } from '../../common/decorators/empty-as-undefined.decorator';
 
-export class InitiationAttachmentDto {
-  @IsString()
-  @IsNotEmpty({ message: '附件文件名不能为空' })
-  fileName!: string;
-
-  @IsString()
-  @IsNotEmpty({ message: '附件存储键不能为空' })
-  objectKey!: string;
-
-  @IsString()
-  @IsNotEmpty({ message: '附件类型不能为空' })
-  mimeType!: string;
-
-  @IsNumber({}, { message: '附件大小应为不小于 1 的数字' })
-  @Min(1, { message: '附件大小应不小于 1' })
-  fileSize!: number;
-
-  @IsString()
-  @IsOptional()
-  uploadedById?: string;
-}
-
-export class DemandAttachmentDto {
-  @IsString()
-  @IsNotEmpty()
-  fileName!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  objectKey!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  mimeType!: string;
-
-  @IsNumber()
-  @Min(1)
-  fileSize!: number;
-
-  @IsString()
-  @IsOptional()
-  uploadedById?: string;
+/** 建项目时引用的附件：只带解析入口登记的记录 id（2026-12 审计第 2 处）——文件名、存储键、类型、大小、上传人都取登记的行内值，请求体不再自报 */
+export class AttachmentRefDto {
+  @IsString({ message: '附件标识格式不正确' })
+  @IsNotEmpty({ message: '附件标识不能为空' })
+  attachmentId!: string;
 }
 
 export class DemandFieldsDto {
@@ -190,20 +153,16 @@ export class CreateProjectFromInitiationDto {
   initiationDate?: string;
 
   @ValidateNested()
-  @Type(() => InitiationAttachmentDto)
+  @Type(() => AttachmentRefDto)
   @IsOptional()
-  initiationAttachment?: InitiationAttachmentDto;
+  initiationAttachment?: AttachmentRefDto;
 
   /** 多文件（2026-11-11 用户裁定：需求/立项支持多文件上传识别）；数组优先，单数字段向后兼容 */
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => InitiationAttachmentDto)
+  @Type(() => AttachmentRefDto)
   @IsOptional()
-  initiationAttachments?: InitiationAttachmentDto[];
-
-  @IsString()
-  @IsOptional()
-  createdById?: string;
+  initiationAttachments?: AttachmentRefDto[];
 
   // 采购需求表相关
   @Type(() => Boolean)
@@ -216,13 +175,13 @@ export class CreateProjectFromInitiationDto {
   demandFields?: DemandFieldsDto;
 
   @ValidateNested()
-  @Type(() => DemandAttachmentDto)
+  @Type(() => AttachmentRefDto)
   @IsOptional()
-  demandAttachment?: DemandAttachmentDto;
+  demandAttachment?: AttachmentRefDto;
 
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => DemandAttachmentDto)
+  @Type(() => AttachmentRefDto)
   @IsOptional()
-  demandAttachments?: DemandAttachmentDto[];
+  demandAttachments?: AttachmentRefDto[];
 }

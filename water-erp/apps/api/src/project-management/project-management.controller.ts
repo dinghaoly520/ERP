@@ -201,10 +201,9 @@ export class ProjectManagementController {
   ) {
     // 公司归属从登录人后端取（写时快照），不信任前端传入
     const stamp = await this.companyScope.stampFor(user);
-    // 项目归属同样以服务端登录身份为准：前端 fetchCurrentUser 存在竞态（未加载完时
-    // createdById=undefined → 项目无主，隔离过滤下任何人都看不到）。dto 值仅作无会话时的兜底。
-    const dtoWithOwner = { ...dto, createdById: user?.sub ?? dto.createdById };
-    return this.projectManagementService.createFromInitiation(dtoWithOwner, stamp);
+    // 创建人与附件认领都以登录人为准（2026-12 审计第 2 处）：请求体不再带创建人，
+    // 前端 fetchCurrentUser 没加载完时曾把项目建成无主，隔离过滤下谁都看不到
+    return this.projectManagementService.createFromInitiation(dto, stamp, user?.sub);
   }
 
   @PmiPending('ai-identify-field')

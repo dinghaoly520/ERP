@@ -54,6 +54,7 @@ import { stripAnnouncementTitlePrefix } from '../common/announcement-title.util'
 import { stripMojibake } from '../common/text-clean.util';
 import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, removeAttachmentFiles } from '../common/attachment-object-store';
 import { resolveLocalAttachmentPath } from '../common/attachment-key.util';
+import { detectMimeByMagic } from '../upload/file-content-policy';
 
 type ProjectManagementStatusValue = 'ACTIVE' | 'ARCHIVED' | 'RECYCLED' | 'TERMINATED';
 type ProjectStageStatusValue = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
@@ -67,6 +68,9 @@ type StoredAttachment = {
   /** 内容指纹（2026-11-26 全项目同文件查重）：persist 时计算随建行落列 */
   sha256?: string;
 };
+
+/** 解析入口登记后交给页面的暂存附件：只有记录 id 与展示字段，不带存储键（2026-12 审计第 2 处） */
+export type StagedAttachment = { id: string; fileName: string; mimeType: string; fileSize: number };
 
 const PROJECT_MANAGEMENT_STATUS: Record<
   ProjectManagementStatusValue,
@@ -1557,9 +1561,11 @@ ${shortlist}
     return `${prefix}${String(lastSeq + 1).padStart(3, '0')}`;
   }
 
+  /** 创建人：只认登录人（第三个参数），不读请求体——`createdById` 已从 DTO 删除（2026-12 审计第 2 处） */
   async createFromInitiation(
     dto: CreateProjectFromInitiationDto,
     companyStamp: { companyId?: string; companyName?: string } = {},
+    operatorId?: string,
   ) {
     // name 唯一性改公司内（2026-11-02）——upsert by name 改 findFirst+create
     const foundDept = await this.prisma.department.findFirst({ where: { name: dto.requesterDepartment }, select: { id: true } });
@@ -1658,7 +1664,7 @@ ${shortlist}
           // 历史数据导入（2026-11-30 台账向导）：打标记——后续 import-fields 回填端点与
           // 归档采购日期直传仅认带标记项目，防其成为绕过「变更/补遗」留痕的旁路
           importedAt: dto.isHistoricalImport === true ? now : null,
-          createdById: dto.createdById,
+          createdById: operatorId ?? null,
           companyId: companyStamp.companyId ?? null,
           companyName: companyStamp.companyName ?? null,
           hasProcurementDemand: dto.hasProcurementDemand,
@@ -1730,19 +1736,13 @@ ${shortlist}
             data: { completedAt: new Date() },
           });
 
-          // Save demand attachments（多文件逐份挂到需求阶段）
-          await tx.attachment.createMany({
-            data: demandAtts.map((a) => ({
-              projectManagementItemId: project.id,
-              projectManagementStageId: demandStage.id,
-              attachmentType: 'SUPPORTING_MATERIAL',
-              fileName: a.fileName,
-              objectKey: a.objectKey,
-              mimeType: a.mimeType,
-              fileSize: a.fileSize,
-              uploadedById: a.uploadedById,
-            })),
-          });
+          // Demand attachments：凭记录 id 认领解析入口登记的暂存行（多文件逐份挂到需求阶段）
+          await this.claimStagedAttachments(
+            tx,
+            demandAtts,
+            { projectManagementItemId: project.id, projectManagementStageId: demandStage.id },
+            operatorId,
+          );
         }
       }
 
@@ -1757,19 +1757,13 @@ ${shortlist}
             data: { completedAt: new Date() },
           });
 
-          // Save initiation attachments（多文件逐份挂到立项阶段）
-          await tx.attachment.createMany({
-            data: initiationAtts.map((a) => ({
-              projectManagementItemId: project.id,
-              projectManagementStageId: initiationStage.id,
-              attachmentType: 'SUPPORTING_MATERIAL',
-              fileName: a.fileName,
-              objectKey: a.objectKey,
-              mimeType: a.mimeType,
-              fileSize: a.fileSize,
-              uploadedById: a.uploadedById,
-            })),
-          });
+          // Initiation attachments：同上，挂到立项阶段
+          await this.claimStagedAttachments(
+            tx,
+            initiationAtts,
+            { projectManagementItemId: project.id, projectManagementStageId: initiationStage.id },
+            operatorId,
+          );
         }
       }
 
@@ -1800,6 +1794,8 @@ ${shortlist}
       'initiation',
       uploadedById,
     );
+    // 落盘即登记（2026-12 审计第 2 处）：先建暂存行再取文——取文失败也不留一个库里没账的文件
+    const registered = await this.registerStagedAttachment(file, attachment, uploadedById);
 
     const extractedText = await this.extractFileText(
       absolutePath,
@@ -1809,7 +1805,7 @@ ${shortlist}
 
     return {
       fields: await this.extractInitiationFieldsFromText(extractedText),
-      attachment,
+      attachment: registered,
       extractedText,
     };
   }
@@ -3922,6 +3918,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
       'demand',
       uploadedById,
     );
+    // 落盘即登记（2026-12 审计第 2 处）：先建暂存行再取文——取文失败也不留一个库里没账的文件
+    const registered = await this.registerStagedAttachment(file, attachment, uploadedById);
 
     const extractedText = await this.extractFileText(
       absolutePath,
@@ -3931,9 +3929,62 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     return {
       fields: await this.extractDemandFieldsFromText(extractedText),
-      attachment,
+      attachment: registered,
       extractedText,
     };
+  }
+
+  /**
+   * 登记暂存附件（2026-12 审计第 2 处）：解析入口落盘后立即建行，项目、阶段都为空；
+   * 类型按文件头识别（认不出取声明类型）、大小按实际字节数——不信客户端自报。
+   * 返回给页面的只有记录 id 与展示字段，不带存储键。
+   */
+  private async registerStagedAttachment(
+    file: Express.Multer.File,
+    stored: StoredAttachment,
+    uploadedById?: string,
+  ): Promise<StagedAttachment> {
+    const detected = detectMimeByMagic(file.buffer.subarray(0, 4096));
+    return this.prisma.attachment.create({
+      data: {
+        attachmentType: 'SUPPORTING_MATERIAL',
+        fileName: stored.fileName,
+        objectKey: stored.objectKey,
+        mimeType: detected ?? file.mimetype,
+        fileSize: file.buffer.length,
+        uploadedById,
+        sha256: stored.sha256,
+      },
+      select: { id: true, fileName: true, mimeType: true, fileSize: true },
+    });
+  }
+
+  /**
+   * 建项目只认 id（2026-12 审计第 2 处）：逐条认领暂存附件——必须是登录人自己上传、还没挂到任何项目上的行。
+   * 认不到即 400，整个事务回滚。带附件却拿不到登录人同样 400：过滤条件里的「上传人」一旦是 undefined，
+   * 查询条件就被忽略，等于谁上传的都能认领。
+   */
+  private async claimStagedAttachments(
+    tx: Prisma.TransactionClient,
+    refs: ReadonlyArray<{ attachmentId: string }>,
+    target: { projectManagementItemId: string; projectManagementStageId: string },
+    operatorId?: string,
+  ): Promise<void> {
+    const ids = Array.from(new Set(refs.map((r) => r.attachmentId)));
+    if (ids.length === 0) return;
+    const notClaimable = () =>
+      new BadRequestException({
+        error: '附件无法使用：不存在、不是本人上传或已被项目使用。若刚提交过，请先刷新确认项目是否已建好；没有建好就重新上传附件',
+        code: 'ATTACHMENT_NOT_CLAIMABLE',
+      });
+    if (!operatorId) throw notClaimable();
+    for (const id of ids) {
+      const { count } = await tx.attachment.updateMany({
+        where: { id, uploadedById: operatorId, projectManagementItemId: null, projectManagementStageId: null },
+        data: target,
+      });
+      if (count !== 1) throw notClaimable();
+    }
   }
 
   /** PMI 可变更前置闸（见文件头 PMI_STATUS_MUTABLE_LABEL 注释）——写路径统一入口。 */

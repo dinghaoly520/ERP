@@ -467,6 +467,7 @@ describe('ProjectManagementService', () => {
         findMany: jest.fn(),
         findUnique: jest.fn(),
         findFirst: jest.fn(),
+        updateMany: jest.fn(),
         delete: jest.fn(),
         deleteMany: jest.fn(),
       },
@@ -576,7 +577,7 @@ describe('ProjectManagementService', () => {
       status: 'ACTIVE',
     });
     prisma.projectManagementStage.createMany.mockResolvedValue({ count: 8 });
-    prisma.attachment.create.mockResolvedValue({ id: 'att-01' });
+    prisma.attachment.updateMany.mockResolvedValue({ count: 1 });
 
     await expect(
       service.createFromInitiation({
@@ -591,14 +592,8 @@ describe('ProjectManagementService', () => {
         hasProcurementDemand: false,
         projectReason: '年度办公环境升级',
         supplierRequirements: '具备同类项目供货经验',
-        initiationAttachment: {
-          fileName: '采购立项申请表.pdf',
-          objectKey: 'uploads/initiation.pdf',
-          mimeType: 'application/pdf',
-          fileSize: 12345,
-          uploadedById: 'user-01',
-        },
-      }),
+        initiationAttachment: { attachmentId: 'stg-i1' },
+      }, {}, 'u-1'),
     ).resolves.toMatchObject({
       id: 'pm-01',
       currentStage: 'INITIATION',
@@ -638,6 +633,7 @@ describe('ProjectManagementService', () => {
     prisma.department.upsert.mockResolvedValue({ id: 'dept-01', name: '采购中心' });
     prisma.projectManagementItem.create.mockResolvedValue({ id: 'pm-small', title: '小额', status: 'ACTIVE' });
     prisma.projectManagementStage.createMany.mockResolvedValue({ count: 3 });
+    prisma.attachment.updateMany.mockResolvedValue({ count: 1 });
 
     await service.createFromInitiation({
       requesterName: '李四',
@@ -651,14 +647,8 @@ describe('ProjectManagementService', () => {
       hasProcurementDemand: false,
       projectReason: '测试',
       supplierRequirements: '无',
-      initiationAttachment: {
-        fileName: '采购立项申请表.pdf',
-        objectKey: 'uploads/initiation-small.pdf',
-        mimeType: 'application/pdf',
-        fileSize: 12345,
-        uploadedById: 'user-01',
-      },
-    } as never);
+      initiationAttachment: { attachmentId: 'stg-i1' },
+    } as never, {}, 'u-1');
 
     const rows = prisma.projectManagementStage.createMany.mock.calls[0][0].data as Array<{
       stageKey: string; status: string;
@@ -2864,9 +2854,8 @@ describe('跳过建项待补充（2026-11-09 用户裁定）', () => {
 });
 
 describe('多文件建项（2026-11-11 用户裁定：需求/立项多文件上传识别）', () => {
-  const mkAtt = (name: string) => ({
-    fileName: name, objectKey: `uploads/${name}`, mimeType: 'application/pdf', fileSize: 100, uploadedById: 'u1',
-  });
+  // 2026-12 审计第 2 处：建项目只认解析入口登记的记录 id，文件名、键、类型、大小、上传人都取行内值
+  const mkAtt = (id: string) => ({ attachmentId: id });
 
   function mockCreatePath(prisma: any) {
     prisma.department.upsert.mockResolvedValue({ id: 'dept-01', name: '采购中心' });
@@ -2875,6 +2864,7 @@ describe('多文件建项（2026-11-11 用户裁定：需求/立项多文件上�
     prisma.projectManagementStage.findFirst.mockImplementation(({ where }: any) =>
       Promise.resolve(where.stageKey ? { id: `st-${where.stageKey}`, stageKey: where.stageKey } : undefined),
     );
+    prisma.attachment.updateMany.mockResolvedValue({ count: 1 });
   }
 
   it('多附件建项：全部附件逐份挂到对应阶段，双表完成、指针越过', async () => {
@@ -2886,17 +2876,21 @@ describe('多文件建项（2026-11-11 用户裁定：需求/立项多文件上�
       procurementMethod: '询比采购', procurementCategory: '货物', procurementOrganizationForm: '自行招标',
       budgetAmount: 10, isAnnualBudget: false, hasProcurementDemand: true,
       projectReason: '测试', supplierRequirements: '无',
-      demandAttachments: [mkAtt('需求审批文件1.pdf'), mkAtt('调研报告2.pdf')],
-      initiationAttachments: [mkAtt('立项证明1.pdf')],
-    } as never);
+      demandAttachments: [mkAtt('stg-d1'), mkAtt('stg-d2')],
+      initiationAttachments: [mkAtt('stg-i1')],
+    } as never, {}, 'u-1');
 
-    expect(prisma.attachment.createMany).toHaveBeenCalledTimes(2);
-    const demandCall = prisma.attachment.createMany.mock.calls[0][0];
-    expect(demandCall.data).toHaveLength(2);
-    expect(demandCall.data.every((r: any) => r.projectManagementStageId === 'st-PROCUREMENT_DEMAND')).toBe(true);
-    const initiationCall = prisma.attachment.createMany.mock.calls[1][0];
-    expect(initiationCall.data).toHaveLength(1);
-    expect(initiationCall.data[0].projectManagementStageId).toBe('st-INITIATION');
+    expect(prisma.attachment.createMany).not.toHaveBeenCalled();
+    expect(prisma.attachment.updateMany).toHaveBeenCalledTimes(3);
+    expect(prisma.attachment.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'stg-d1', uploadedById: 'u-1', projectManagementItemId: null, projectManagementStageId: null },
+      data: { projectManagementItemId: 'pm-m', projectManagementStageId: 'st-PROCUREMENT_DEMAND' },
+    });
+    expect(prisma.attachment.updateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: expect.objectContaining({ id: 'stg-d2' }) }));
+    expect(prisma.attachment.updateMany).toHaveBeenNthCalledWith(3, {
+      where: { id: 'stg-i1', uploadedById: 'u-1', projectManagementItemId: null, projectManagementStageId: null },
+      data: { projectManagementItemId: 'pm-m', projectManagementStageId: 'st-INITIATION' },
+    });
     // 双表模式：需求/立项均已完成，指针越过到采购文件
     const rows = prisma.projectManagementStage.createMany.mock.calls[0][0].data as Array<{ stageKey: string; status: string }>;
     const byKey = Object.fromEntries(rows.map((r) => [r.stageKey, r.status]));
@@ -2916,12 +2910,13 @@ describe('多文件建项（2026-11-11 用户裁定：需求/立项多文件上�
       procurementMethod: '询比采购', procurementCategory: '货物', procurementOrganizationForm: '自行招标',
       budgetAmount: 10, isAnnualBudget: false, hasProcurementDemand: true,
       projectReason: '测试', supplierRequirements: '无',
-      demandAttachment: mkAtt('需求审批文件.pdf'),
-    } as never);
+      demandAttachment: mkAtt('stg-d1'),
+    } as never, {}, 'u-1');
 
-    // 仅有需求件：需求完成、立项进行中为当前阶段
-    expect(prisma.attachment.createMany).toHaveBeenCalledTimes(1);
-    expect(prisma.attachment.createMany.mock.calls[0][0].data).toHaveLength(1);
+    // 仅有需求件（单数字段）：只认领这一条；需求完成、立项进行中为当前阶段
+    expect(prisma.attachment.createMany).not.toHaveBeenCalled();
+    expect(prisma.attachment.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.attachment.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'stg-d1' }) }));
     const rows = prisma.projectManagementStage.createMany.mock.calls[0][0].data as Array<{ stageKey: string; status: string }>;
     const byKey = Object.fromEntries(rows.map((r) => [r.stageKey, r.status]));
     expect(byKey['PROCUREMENT_DEMAND']).toBe('COMPLETED');
@@ -3541,103 +3536,214 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
     });
   });
 
-describe('落盘路径单一解析（审计第 2 处：封 N3-1、N3-2）', () => {
-  const real = jest.requireActual('node:fs/promises') as typeof import('node:fs/promises');
-  const removeFiles = removeAttachmentFiles as jest.Mock;
-  let home: string;
-  let tmp: string;
-  let probe: string;
+  describe('落盘路径单一解析（审计第 2 处：封 N3-1、N3-2）', () => {
+    const real = jest.requireActual('node:fs/promises') as typeof import('node:fs/promises');
+    const removeFiles = removeAttachmentFiles as jest.Mock;
+    let home: string;
+    let tmp: string;
+    let probe: string;
 
-  /** 这几条用例要真读文件：把工厂桩指回真实实现。makeService 会把它们重置成空桩，所以必须放在它之后 */
-  const useRealFs = () => {
-    (stat as jest.Mock).mockImplementation(real.stat);
-    (readFile as jest.Mock).mockImplementation(real.readFile);
-  };
+    /** 这几条用例要真读文件：把工厂桩指回真实实现。makeService 会把它们重置成空桩，所以必须放在它之后 */
+    const useRealFs = () => {
+      (stat as jest.Mock).mockImplementation(real.stat);
+      (readFile as jest.Mock).mockImplementation(real.readFile);
+    };
 
-  beforeEach(async () => {
-    home = process.cwd();
-    tmp = await real.mkdtemp(join(tmpdir(), 'pmi-resolve-'));
-    process.chdir(tmp);
-    await real.mkdir(resolve(tmp, 'uploads/project-management'), { recursive: true });
-    // 探针放在 uploads/ 的上一层：库里把键写成 ../probe.txt，修复前它就指向这个文件
-    probe = resolve(tmp, 'probe.txt');
-    await real.writeFile(probe, 'PROBE');
-    removeFiles.mockReset();
+    beforeEach(async () => {
+      home = process.cwd();
+      tmp = await real.mkdtemp(join(tmpdir(), 'pmi-resolve-'));
+      process.chdir(tmp);
+      await real.mkdir(resolve(tmp, 'uploads/project-management'), { recursive: true });
+      // 探针放在 uploads/ 的上一层：库里把键写成 ../probe.txt，修复前它就指向这个文件
+      probe = resolve(tmp, 'probe.txt');
+      await real.writeFile(probe, 'PROBE');
+      removeFiles.mockReset();
+    });
+    afterEach(async () => {
+      process.chdir(home);
+      await real.rm(tmp, { recursive: true, force: true });
+    });
+
+    it('键越界的存量行（../probe.txt）：读附件 400 INVALID_OBJECT_KEY，探针读不出来', async () => {
+      const ctx = makeService();
+      useRealFs();
+      ctx.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-x', fileName: 'probe.txt', objectKey: '../probe.txt', mimeType: 'text/plain' });
+
+      await expect(ctx.service.getAttachmentFile('att-x')).rejects.toMatchObject({ response: { code: 'INVALID_OBJECT_KEY' } });
+      expect(await real.readFile(probe, 'utf8')).toBe('PROBE');
+    });
+
+    it('键不在白名单前缀的存量行（knowledge/x）：同样 400，不去对象存储按原始全键取', async () => {
+      const ctx = makeService();
+      useRealFs();
+      ctx.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-x', fileName: 'x', objectKey: 'knowledge/x', mimeType: 'text/plain' });
+      (readAttachmentBuffer as jest.Mock).mockClear();
+
+      await expect(ctx.service.getAttachmentFile('att-x')).rejects.toMatchObject({ response: { code: 'INVALID_OBJECT_KEY' } });
+      expect(readAttachmentBuffer).not.toHaveBeenCalled();
+    });
+
+    it('键越界的存量行：删附件照常删行，文件交 removeAttachmentFiles（它对白名单外的键不碰文件）', async () => {
+      const ctx = makeService();
+      ctx.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-x', fileName: 'probe.txt', objectKey: '../probe.txt', projectManagementItemId: 'pm-1', projectManagementStageId: null });
+      ctx.prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE' });
+
+      await (ctx.service as unknown as { deleteAttachment: (p: string, a: string) => Promise<void> }).deleteAttachment('pm-1', 'att-x');
+
+      expect(ctx.prisma.attachment.delete).toHaveBeenCalledWith({ where: { id: 'att-x' } });
+      expect(removeFiles).toHaveBeenCalledTimes(1);
+      expect(removeFiles).toHaveBeenCalledWith('../probe.txt');
+    });
+
+    it('修订版本归档：源键越界 → 400，不读探针', async () => {
+      const ctx = makeService();
+      useRealFs();
+
+      await expect((ctx.service as unknown as { archiveAttachmentVersion: (id: string, key: string, size: number, hash: string, uid?: string) => Promise<void> })
+        .archiveAttachmentVersion('a1', '../probe.txt', 5, 'h')).rejects.toMatchObject({ response: { code: 'INVALID_OBJECT_KEY' } });
+    });
+
+    it('readAttachmentText：键不在白名单 → 抛出，不去对象存储按原始全键取（分析与归档的调用点都包着 try/catch，只跳过这一个文件）', async () => {
+      const ctx = makeService();
+      useRealFs();
+
+      await expect((ctx.service as unknown as { readAttachmentText: (k: string, m?: string | null, f?: string) => Promise<string> })
+        .readAttachmentText('knowledge/x', 'application/pdf', 'x.pdf')).rejects.toBeTruthy();
+      expect(ctx.storage.download).not.toHaveBeenCalled();
+    });
+
+    it('replaceAttachmentWithText：旧附件的两轨文件交 removeAttachmentFiles', async () => {
+      const { service, prisma } = makeService();
+      (writeAttachmentCopy as jest.Mock).mockResolvedValue(true);
+      prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE' });
+      prisma.attachment.findUnique.mockResolvedValue({ id: 'old-1', fileName: '旧.docx', objectKey: 'project-management/1-old.docx', projectManagementItemId: 'pm-1', projectManagementStageId: null });
+      // 本条只看「旧附件的两轨文件交给谁」。落盘那一步另有存量缺陷（文件名以 Buffer 传入、一进来就抛错，
+      // 且不建新附件记录），另票处理——这里把它换掉，免得用例还没走到删除那一行就断在别处
+      jest.spyOn(service as unknown as { persistUploadedFile: (...args: unknown[]) => Promise<unknown> }, 'persistUploadedFile')
+        .mockResolvedValue({ absolutePath: '/not-used', attachment: { objectKey: 'project-management/1-new.docx' } });
+
+      await service.replaceAttachmentWithText('pm-1', 'old-1', '新文本', '新.docx', 'u-1');
+
+      expect(removeFiles).toHaveBeenCalledTimes(1);
+      expect(removeFiles).toHaveBeenCalledWith('project-management/1-old.docx');
+    });
+
+    it('服务里不再有绕过解析函数、直接拿键拼 uploads 路径的写法（读源码守接线）', () => {
+      const source = readFileSync(resolve(__dirname, 'project-management.service.ts'), 'utf8');
+      const bare = source.match(/resolve\(process\.cwd\(\), 'uploads', (?!'archive')[^)]*\)/g) ?? [];
+      expect(bare).toEqual([]);
+      expect(source).not.toMatch(/this\.storage\.download\(/);
+    });
+
   });
-  afterEach(async () => {
-    process.chdir(home);
-    await real.rm(tmp, { recursive: true, force: true });
+
+  describe('上传即登记、建项目只认 id（审计第 2 处：封 N3-1 的写入半边、N3-4）', () => {
+    const FILE = (buf: Buffer, mimetype = 'text/plain', declaredSize = buf.length) =>
+      ({ originalname: '立项表.txt', buffer: buf, mimetype, size: declaredSize, fieldname: 'file', encoding: '7bit', stream: null, destination: '', filename: '', path: '' }) as unknown as Express.Multer.File;
+    const BASE = { requesterName: '张三', requesterDepartment: '采购中心', procurementMethod: '询比采购', procurementCategory: '货物', procurementOrganizationForm: '自行招标', budgetAmount: 10, isAnnualBudget: false, hasProcurementDemand: false, projectReason: '测试', supplierRequirements: '无' };
+    const mockCreatePath = (prisma: any) => {
+      prisma.department.upsert.mockResolvedValue({ id: 'dept-01', name: '采购中心' });
+      prisma.projectManagementItem.create.mockResolvedValue({ id: 'pm-c', title: '认领', currentStage: 'INITIATION', status: 'ACTIVE' });
+      prisma.projectManagementStage.createMany.mockResolvedValue({ count: 8 });
+      prisma.projectManagementStage.findFirst.mockImplementation(({ where }: any) => Promise.resolve(where.stageKey ? { id: `st-${where.stageKey}`, stageKey: where.stageKey } : undefined));
+      prisma.attachment.updateMany.mockResolvedValue({ count: 1 });
+    };
+
+    it('extractInitiationFromUploadedFile：落盘后先登记一条不挂项目、不挂阶段的暂存行；返回里没有存储键', async () => {
+      const { service, prisma } = makeService();
+      prisma.attachment.create.mockResolvedValue({ id: 'stg-1', fileName: '立项表.txt', mimeType: 'text/plain', fileSize: 5 });
+
+      const result = await service.extractInitiationFromUploadedFile(FILE(Buffer.from('hello')), 'u-1');
+
+      const [args] = prisma.attachment.create.mock.calls[0];
+      expect(args.data).toMatchObject({
+        attachmentType: 'SUPPORTING_MATERIAL', fileName: '立项表.txt',
+        objectKey: expect.stringMatching(/^project-management\/\d+-initiation-/),
+        mimeType: 'text/plain', fileSize: 5, uploadedById: 'u-1', sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
+      expect(args.data).not.toHaveProperty('projectManagementItemId');
+      expect(args.data).not.toHaveProperty('projectManagementStageId');
+      expect(args.select).toEqual({ id: true, fileName: true, mimeType: true, fileSize: true });
+      expect(result.attachment).toEqual({ id: 'stg-1', fileName: '立项表.txt', mimeType: 'text/plain', fileSize: 5 });
+    });
+
+    it('extractDemandFromUploadedFile：同样登记暂存行', async () => {
+      const { service, prisma } = makeService();
+      prisma.attachment.create.mockResolvedValue({ id: 'stg-2', fileName: '需求表.txt', mimeType: 'text/plain', fileSize: 5 });
+
+      const result = await service.extractDemandFromUploadedFile(FILE(Buffer.from('hello')), 'u-1');
+
+      expect(prisma.attachment.create.mock.calls[0][0].data).toMatchObject({ uploadedById: 'u-1', objectKey: expect.stringMatching(/^project-management\/\d+-demand-/) });
+      expect(result.attachment.id).toBe('stg-2');
+    });
+
+    it('类型按内容识别、大小按实际字节数：内容是 PDF、声明成 octet-stream 且自报 1 字节 → application/pdf、真实长度；认不出取声明类型', async () => {
+      const { service, prisma } = makeService();
+      prisma.attachment.create.mockImplementation(async ({ data }: any) => ({ id: 'stg-3', fileName: data.fileName, mimeType: data.mimeType, fileSize: data.fileSize }));
+      const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n');
+
+      await service.extractInitiationFromUploadedFile(FILE(PDF, 'application/octet-stream', 1), 'u-1');
+      expect(prisma.attachment.create.mock.calls[0][0].data).toMatchObject({ mimeType: 'application/pdf', fileSize: PDF.length });
+
+      await service.extractInitiationFromUploadedFile(FILE(Buffer.from('plain'), 'text/html'), 'u-1');
+      expect(prisma.attachment.create.mock.calls[1][0].data).toMatchObject({ mimeType: 'text/html' });
+    });
+
+    it('取文失败（识别服务也救不回来）：暂存行已经建好、照常返回——不留一个库里没账的文件', async () => {
+      const { service, prisma, documentParser } = makeService();
+      prisma.attachment.create.mockResolvedValue({ id: 'stg-4', fileName: '立项表.txt', mimeType: 'text/plain', fileSize: 5 });
+      documentParser.parse.mockRejectedValue(new Error('parser down'));
+      documentParser.parseWithOcr.mockRejectedValue(new Error('ocr down'));
+
+      await expect(service.extractInitiationFromUploadedFile(FILE(Buffer.from('hello')), 'u-1')).resolves.toMatchObject({ attachment: { id: 'stg-4' }, extractedText: '' });
+      expect(prisma.attachment.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('认领不到（不是本人上传、已被别的项目用掉、或 id 不存在）→ 400 ATTACHMENT_NOT_CLAIMABLE', async () => {
+      const { service, prisma } = makeService();
+      mockCreatePath(prisma);
+      prisma.attachment.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.createFromInitiation({ ...BASE, procurementTitle: '认领失败', initiationAttachments: [{ attachmentId: '别人的' }] } as never, {}, 'u-2'))
+        .rejects.toMatchObject({ response: { code: 'ATTACHMENT_NOT_CLAIMABLE' } });
+    });
+
+    it('带附件却拿不到登录人 → 400 ATTACHMENT_NOT_CLAIMABLE（不能让「上传人为空」这个过滤条件被静默忽略）', async () => {
+      const { service, prisma } = makeService();
+      mockCreatePath(prisma);
+
+      await expect(service.createFromInitiation({ ...BASE, procurementTitle: '无登录人', initiationAttachments: [{ attachmentId: 'stg-1' }] } as never, {}, undefined))
+        .rejects.toMatchObject({ response: { code: 'ATTACHMENT_NOT_CLAIMABLE' } });
+      expect(prisma.attachment.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('同一个暂存 id 在一份请求里出现两次 → 只认领一次', async () => {
+      const { service, prisma } = makeService();
+      mockCreatePath(prisma);
+
+      await service.createFromInitiation({ ...BASE, procurementTitle: '重复 id', initiationAttachments: [{ attachmentId: 'stg-1' }, { attachmentId: 'stg-1' }] } as never, {}, 'u-1');
+
+      expect(prisma.attachment.updateMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('项目创建人取第三个参数（登录人），不再读请求体', async () => {
+      const { service, prisma } = makeService();
+      mockCreatePath(prisma);
+
+      // 请求体里即使带了创建人也无视（公司归属传空：带上公司会去查公司主数据，与本条无关）
+      await service.createFromInitiation({ ...BASE, procurementTitle: '创建人', createdById: 'body-user' } as never, {}, 'u-1');
+
+      expect(prisma.projectManagementItem.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ createdById: 'u-1' }) }));
+    });
+
+    it('空文件：大小按实际字节数落 0（旧校验要求不小于 1，那是信客户端的说法）', async () => {
+      const { service, prisma } = makeService();
+      prisma.attachment.create.mockResolvedValue({ id: 'stg-5', fileName: '立项表.txt', mimeType: 'text/plain', fileSize: 0 });
+
+      const result = await service.extractInitiationFromUploadedFile(FILE(Buffer.alloc(0)), 'u-1');
+
+      expect(prisma.attachment.create.mock.calls[0][0].data).toMatchObject({ fileSize: 0 });
+      expect(result.attachment.fileSize).toBe(0);
+    });
   });
-
-  it('键越界的存量行（../probe.txt）：读附件 400 INVALID_OBJECT_KEY，探针读不出来', async () => {
-    const ctx = makeService();
-    useRealFs();
-    ctx.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-x', fileName: 'probe.txt', objectKey: '../probe.txt', mimeType: 'text/plain' });
-
-    await expect(ctx.service.getAttachmentFile('att-x')).rejects.toMatchObject({ response: { code: 'INVALID_OBJECT_KEY' } });
-    expect(await real.readFile(probe, 'utf8')).toBe('PROBE');
-  });
-
-  it('键不在白名单前缀的存量行（knowledge/x）：同样 400，不去对象存储按原始全键取', async () => {
-    const ctx = makeService();
-    useRealFs();
-    ctx.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-x', fileName: 'x', objectKey: 'knowledge/x', mimeType: 'text/plain' });
-    (readAttachmentBuffer as jest.Mock).mockClear();
-
-    await expect(ctx.service.getAttachmentFile('att-x')).rejects.toMatchObject({ response: { code: 'INVALID_OBJECT_KEY' } });
-    expect(readAttachmentBuffer).not.toHaveBeenCalled();
-  });
-
-  it('键越界的存量行：删附件照常删行，文件交 removeAttachmentFiles（它对白名单外的键不碰文件）', async () => {
-    const ctx = makeService();
-    ctx.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-x', fileName: 'probe.txt', objectKey: '../probe.txt', projectManagementItemId: 'pm-1', projectManagementStageId: null });
-    ctx.prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE' });
-
-    await (ctx.service as unknown as { deleteAttachment: (p: string, a: string) => Promise<void> }).deleteAttachment('pm-1', 'att-x');
-
-    expect(ctx.prisma.attachment.delete).toHaveBeenCalledWith({ where: { id: 'att-x' } });
-    expect(removeFiles).toHaveBeenCalledTimes(1);
-    expect(removeFiles).toHaveBeenCalledWith('../probe.txt');
-  });
-
-  it('修订版本归档：源键越界 → 400，不读探针', async () => {
-    const ctx = makeService();
-    useRealFs();
-
-    await expect((ctx.service as unknown as { archiveAttachmentVersion: (id: string, key: string, size: number, hash: string, uid?: string) => Promise<void> })
-      .archiveAttachmentVersion('a1', '../probe.txt', 5, 'h')).rejects.toMatchObject({ response: { code: 'INVALID_OBJECT_KEY' } });
-  });
-
-  it('readAttachmentText：键不在白名单 → 抛出，不去对象存储按原始全键取（分析与归档的调用点都包着 try/catch，只跳过这一个文件）', async () => {
-    const ctx = makeService();
-    useRealFs();
-
-    await expect((ctx.service as unknown as { readAttachmentText: (k: string, m?: string | null, f?: string) => Promise<string> })
-      .readAttachmentText('knowledge/x', 'application/pdf', 'x.pdf')).rejects.toBeTruthy();
-    expect(ctx.storage.download).not.toHaveBeenCalled();
-  });
-
-  it('replaceAttachmentWithText：旧附件的两轨文件交 removeAttachmentFiles', async () => {
-    const { service, prisma } = makeService();
-    (writeAttachmentCopy as jest.Mock).mockResolvedValue(true);
-    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE' });
-    prisma.attachment.findUnique.mockResolvedValue({ id: 'old-1', fileName: '旧.docx', objectKey: 'project-management/1-old.docx', projectManagementItemId: 'pm-1', projectManagementStageId: null });
-    // 本条只看「旧附件的两轨文件交给谁」。落盘那一步另有存量缺陷（文件名以 Buffer 传入、一进来就抛错，
-    // 且不建新附件记录），另票处理——这里把它换掉，免得用例还没走到删除那一行就断在别处
-    jest.spyOn(service as unknown as { persistUploadedFile: (...args: unknown[]) => Promise<unknown> }, 'persistUploadedFile')
-      .mockResolvedValue({ absolutePath: '/not-used', attachment: { objectKey: 'project-management/1-new.docx' } });
-
-    await service.replaceAttachmentWithText('pm-1', 'old-1', '新文本', '新.docx', 'u-1');
-
-    expect(removeFiles).toHaveBeenCalledTimes(1);
-    expect(removeFiles).toHaveBeenCalledWith('project-management/1-old.docx');
-  });
-
-  it('服务里不再有绕过解析函数、直接拿键拼 uploads 路径的写法（读源码守接线）', () => {
-    const source = readFileSync(resolve(__dirname, 'project-management.service.ts'), 'utf8');
-    const bare = source.match(/resolve\(process\.cwd\(\), 'uploads', (?!'archive')[^)]*\)/g) ?? [];
-    expect(bare).toEqual([]);
-    expect(source).not.toMatch(/this\.storage\.download\(/);
-  });
-});
 });
