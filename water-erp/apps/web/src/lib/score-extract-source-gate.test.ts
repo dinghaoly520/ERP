@@ -1,15 +1,16 @@
 /**
- * 评分标准 AI 提取源闸（2026-12-07 编写域实录）。
+ * 评分标准 AI 入口分域闸（2026-12-07 用户裁定）。
  *
- * 缺陷：采购文件编写页（tender-write 工作台）的 live 挂载不传提取源候选——「AI 全部提取」
- * 因无源收起，逐项「AI 补充建议」却照常显示，点击只能 toast「采购文件未就绪：请先在
- * 「采购文件编写」导出」——人在编写页里被指回编写页，自相矛盾。
+ * 编写域（采购文件编写页）不需要从文件提取——AI 一律以编写中填写的内容生成（「AI 生成
+ * 标准」，上下文=草稿字段）；提取入口（「AI 全部提取」/逐项「AI 补充建议」）只属于有文件
+ * 可读的阵地（项目详情·评分标准面板读 03 附件、完成向导读正式盖章版）。
+ * （沿革：同日早间曾按「补传候选修死按钮」方向接线，用户随后裁定推翻——编写页不留提取。）
  *
  * 本闸读源码钉两件事：
- * - 编写域 live 挂载传 tenderCandidates（该轮 03「采购文件」附件），与项目详情·评分标准
- *   面板同源——导出/手动上传过即可提取，不再是死按钮；
- * - 逐项「AI 补充建议」按钮受 extractCapability 门控（与「AI 全部提取」同口径）——
- *   无源时收起入口，不得出现「点了必 toast 未就绪」的死按钮。
+ * - 编写域 live 挂载不传 tenderCandidates/extractSource——extractCapability=false，
+ *   两个提取入口整体收起，编写页只剩「AI 生成标准」；
+ * - 逐项「AI 补充建议」按钮受 extractCapability 门控——无源的挂载不会出现
+ *   「点了必 toast 采购文件未就绪」的死按钮。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,16 +21,16 @@ import { stripComments } from './__tests__/helpers/strip-comments';
 
 const SRC = fileURLToPath(new URL('../../', import.meta.url));
 
-test('编写域 live 挂载传提取源候选（该轮 03 附件，与评分标准面板同源）', () => {
+test('编写域 live 挂载不传提取源（提取入口不进采购文件编写页，AI 只以编写内容生成）', () => {
   const src = stripComments(readFileSync(
     join(SRC, 'src/components/tender-write/tender-section-editor.tsx'), 'utf8'));
-  // ScoreStandardEditor 的 live 挂载必须带 tenderCandidates，且取该轮 TENDER_DOCUMENT 阶段附件
   const mountIdx = src.indexOf('<ScoreStandardEditor');
   assert.ok(mountIdx >= 0, 'tender-section-editor 须挂载 ScoreStandardEditor');
   const mountEnd = src.indexOf('/>', mountIdx);
   const mount = src.slice(mountIdx, mountEnd);
-  assert.match(mount, /tenderCandidates=\{/, 'live 挂载须传 tenderCandidates（2026-12-07 修复：漏传即逐项提取无源可解析）');
-  assert.match(mount, /stageKey === 'TENDER_DOCUMENT'/, '候选须取 TENDER_DOCUMENT 阶段附件（与项目详情·评分标准面板同口径）');
+  assert.ok(!/tenderCandidates=/.test(mount), '编写域挂载不得传 tenderCandidates（2026-12-07 用户裁定：编写页不需要提取——传了提取入口就会出现）');
+  assert.ok(!/extractSource=/.test(mount), '编写域挂载不得传 extractSource（同上）');
+  assert.match(mount, /aiContext=\{/, '编写域须传 aiContext（「AI 生成标准」以编写中填写的内容生成）');
 });
 
 test('逐项「AI 补充建议」受 extractCapability 门控（无源收起，不做点了必 toast 的死按钮）', () => {
