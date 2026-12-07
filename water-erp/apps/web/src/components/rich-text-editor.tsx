@@ -6,11 +6,14 @@ interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
   className?: string;
+  /** 内容区附加类（2026-12-07）：公告编辑传 notice-doc-content 获公文排版
+   *  （标题居中加粗/「一、」节标题加粗/正文首行缩进/Times 数字），与只读视图同款所见即所得 */
+  contentClassName?: string;
   placeholder?: string;
   minHeight?: string;
 }
 
-export function RichTextEditor({ value, onChange, className, placeholder, minHeight = '200px' }: RichTextEditorProps) {
+export function RichTextEditor({ value, onChange, className, contentClassName, placeholder, minHeight = '200px' }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const [initialized, setInitialized] = useState(false);
 
@@ -83,13 +86,15 @@ export function RichTextEditor({ value, onChange, className, placeholder, minHei
         </div>
       </div>
 
+      {/* 内容区基线排版（2026-12-07）：Tailwind preflight 把 p/h 的默认外距清零，
+          编辑器里曾是整篇粘连的密排文字——段落/标题/列表/表格补回基础间距 */}
       <div
         ref={editorRef}
         contentEditable
         suppressContentEditableWarning
         onInput={handleInput}
         onBlur={handleInput}
-        className="px-4 py-3 text-sm text-[#18243a] leading-relaxed outline-none"
+        className={`px-4 py-3 text-sm text-[#18243a] leading-relaxed outline-none [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:mt-4 [&_h2]:mb-2 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1.5 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-[#e5ecf4] [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[#e5ecf4] [&_th]:px-2 [&_th]:py-1 ${contentClassName || ''}`}
         style={{ minHeight }}
         data-placeholder={placeholder || '开始输入正文内容...'}
         onKeyDown={e => {

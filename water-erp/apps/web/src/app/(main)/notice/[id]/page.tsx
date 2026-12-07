@@ -553,7 +553,10 @@ function ReadOnlyView({ ann }: { ann: AnnouncementListItem }) {
 function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCancel: () => void; onSaved: (updated: AnnouncementListItem) => void }) {
   const [type, setType] = useState<AnnouncementType>(ann.type);
   const [title, setTitle] = useState(ann.title);
-  const [content, setContent] = useState(ann.content);
+  // 正文载入即过公文归一（2026-12-07 用户裁定「编辑时的正文内容输入框」格式优化）：
+  // 粘连标题拆为居中标题段、「一、」节标题加粗、编号项拆段——与只读视图同一归一函数，
+  // 编辑器内所见即所得；保存落库的是结构化 HTML（各读端归一幂等，消毒保留 p 的 class）
+  const [content, setContent] = useState(() => normalizeAnnouncementContentHtml(ann.content, ann.title));
   const [summary, setSummary] = useState(ann.summary || '');
   // 摘要多行完整显示（2026-12-07 用户裁定）：textarea 随内容自动增高（最低两行），
   // 高度与竖向内边距走内联——.neu-input 是未分层手写类，工具类压不过它的 44px/零竖 padding
@@ -789,7 +792,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
 
         <div>
           <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">正文内容</label>
-          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容..." />
+          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容..." contentClassName="notice-doc-content" />
         </div>
 
         <div>
@@ -865,6 +868,8 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         <PublishConfigSection config={publishConfig} onChange={setPublishConfig} legacyRestricted={wasRestricted} />
       </div>
       )}
+      {/* 编辑器内容区同款公文排版（.notice-doc-content 规则随编辑视图一并注入） */}
+      <style>{NOTICE_DOC_CONTENT_CSS}</style>
       {dialog}
     </div>
   );
