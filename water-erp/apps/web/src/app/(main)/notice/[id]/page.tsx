@@ -633,11 +633,12 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
     } catch { /* 预填失败不阻塞 */ }
   };
 
-  const save = async (targetStatus: AnnouncementStatus): Promise<AnnouncementPublishResult | null> => {
+  const save = async (targetStatus: AnnouncementStatus, opts?: { immediate?: boolean }): Promise<AnnouncementPublishResult | null> => {
     if (!title.trim()) { toast.error('请填写标题'); return null; }
-    // 定时发布：实际保存为 DRAFT，由 scheduler 到点自动发布
+    // 定时发布：实际保存为 DRAFT，由 scheduler 到点自动发布；
+    // immediate（2026-12-07「立即更新」）：忽略残留定时配置原位落库，已发布不回退草稿
     const actualStatus: AnnouncementStatus =
-      targetStatus === 'PUBLISHED' && publishConfig.scheduleMode === 'scheduled' && publishConfig.scheduledPublishDate
+      !opts?.immediate && targetStatus === 'PUBLISHED' && publishConfig.scheduleMode === 'scheduled' && publishConfig.scheduledPublishDate
         ? 'DRAFT'
         : targetStatus;
     setBusy(true);
@@ -706,6 +707,19 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
     if (s) {
       toast.success(publishConfig.scheduleMode === 'scheduled' ? `已设定定时发布（${publishConfig.scheduledPublishDate.replace('T', ' ')}）` : '已发布');
       // 联动失败不静默（2026-10-30）：流标/采购公告发布但联动未完成时亮出服务端警示
+      if (s.projectSyncWarning) toast.error(s.projectSyncWarning);
+      if ((s as any).openTimeSyncWarning) toast.error((s as any).openTimeSyncWarning);
+      onSaved(s);
+    }
+  };
+
+  /** 立即更新（2026-12-07 用户裁定，采购公告）：正文等内容按本次编辑原位落库——
+   *  已发布保持发布（忽略残留定时配置、不回退草稿，configToMetadata 同步剥定时键），
+   *  草稿保持草稿（定时约定保留）。发布动作收口到发布向导，编辑页不再提供发布/定时语义 */
+  const updateNow = async () => {
+    const s = await save(ann.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT', { immediate: true });
+    if (s) {
+      toast.success('内容已更新');
       if (s.projectSyncWarning) toast.error(s.projectSyncWarning);
       if ((s as any).openTimeSyncWarning) toast.error((s as any).openTimeSyncWarning);
       onSaved(s);
@@ -824,8 +838,16 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
           </div>
         )}
         <div className="flex flex-col gap-2 pt-1">
-          <button onClick={saveDraft} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? "保存中..." : "保存草稿"}</button>
-          <button onClick={publish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中..." : publishConfig.scheduleMode === 'scheduled' ? "设定时发布" : "发布"}</button>
+          {/* 采购公告（2026-12-07 用户裁定）：删「保存草稿」、「设定时发布/发布」改「立即更新」——
+              按本次编辑原位更新内容；发布与定时收口到发布向导。其他类型维持发布工作流 */}
+          {type === 'BID_NOTICE' ? (
+            <button onClick={updateNow} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "更新中..." : "立即更新"}</button>
+          ) : (
+            <>
+              <button onClick={saveDraft} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? "保存中..." : "保存草稿"}</button>
+              <button onClick={publish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中..." : publishConfig.scheduleMode === 'scheduled' ? "设定时发布" : "发布"}</button>
+            </>
+          )}
         </div>
       </div>
       </div>
