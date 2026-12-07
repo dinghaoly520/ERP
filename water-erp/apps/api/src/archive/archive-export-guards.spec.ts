@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { stripComments } from '../../test/helpers/strip-comments';
 import { assertNoMissingRefs, uniqueEntryName, fetchAllPaged } from './archive-export.service';
+import { pmiAttachmentEntryName } from '../project-management/archive-name.util';
 
 /**
  * 2026-09-20 审查修复三守卫：
@@ -77,5 +81,17 @@ describe('fetchAllPaged（take 截断守卫）', () => {
     const out = await fetchAllPaged(f as any, { where: {}, select: { id: true } });
     expect(out).toHaveLength(200);
     expect(f).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('项目管理阶段附件的条目名（审计第 2 处 N15-1）', () => {
+  it('条目名经清洗：路径分隔符进不了归档包', () => {
+    expect(pmiAttachmentEntryName(1, 'x/../../../../其他/元数据.json')).toBe('01_元数据.json');
+  });
+
+  it('导出服务用的是它（读源码守接线）', () => {
+    const source = stripComments(readFileSync(resolve(__dirname, 'archive-export.service.ts'), 'utf8'));
+    expect(source).toMatch(/pmiAttachmentEntryName\(seq, att\.fileName\)/);
+    expect(source).not.toMatch(/\$\{String\(seq\)\.padStart\(2, '0'\)\}_\$\{att\.fileName\}/);
   });
 });

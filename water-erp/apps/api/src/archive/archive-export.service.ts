@@ -20,6 +20,7 @@ import { ApprovalTrailExporter } from './approval-trail.exporter';
 // 此处 re-export 保持既有外部 import（archive-pickup-categories.spec / guards.spec）不变
 export { ARCHIVE_PICKUP_CATEGORIES, HANDOVER_PICKUP_PAGE_SIZE, fetchAllPaged } from './archive-evidence.collector';
 import { collectBidEvidenceAssets } from './archive-evidence.collector';
+import { pmiAttachmentEntryName } from '../project-management/archive-name.util';
 
 /** 引用件缺行对账（2026-09-20 审查修复）：FileAsset 行缺失 = 引用悬空，与下载失败同口径整体拒绝 */
 export function assertNoMissingRefs(refIds: ReadonlySet<string>, foundIds: ReadonlySet<string>): void {
@@ -118,7 +119,8 @@ export class ArchiveExportService {
             code: 'ARCHIVE_FILE_MISSING',
           });
         });
-        const name = `${String(seq).padStart(2, '0')}_${att.fileName}`;
+        // 条目名先清洗（审计第 2 处 N15-1）：附件名里的路径分隔符进不了归档包条目
+        const name = pmiAttachmentEntryName(seq, att.fileName);
         dir.file(name, buf);
         manifest.push({
           path: `${volName}/项目管理/${String(st.stageOrder).padStart(2, '0')}_${st.stageName}/${name}`,

@@ -5,6 +5,7 @@ import { readFile, writeFile, mkdir, unlink, mkdtemp } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { Writable } from 'node:stream';
 import { getTenderTextCachePath, buildStageAnalysisFingerprint, getProjectSummaryCachePath } from './docx/file-utils';
 import { ProjectManagementService } from './project-management.service';
 import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, removeAttachmentFiles } from '../common/attachment-object-store';
@@ -3744,6 +3745,198 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
 
       expect(prisma.attachment.create.mock.calls[0][0].data).toMatchObject({ fileSize: 0 });
       expect(result.attachment.fileSize).toBe(0);
+    });
+  });
+
+  describe('归档路径清洗（审计第 2 处：封 N5-1、N5-3，顺带 N5-2）', () => {
+    const real = jest.requireActual('node:fs/promises') as typeof import('node:fs/promises');
+    const HOME = process.cwd();
+    const ARCHIVED_AT = new Date('2026-12-02T10:00:00+08:00');
+    let tmp: string;
+    let monthDir: string;
+    let prevNas: string | undefined;
+    const exists = (p: string) => real.access(p).then(() => true, () => false);
+    /** 归档要走真实的建目录、写文件、拷贝 */
+    const useRealFs = () => {
+      (mkdir as jest.Mock).mockImplementation(real.mkdir);
+      (writeFile as jest.Mock).mockImplementation(real.writeFile);
+      (readFile as jest.Mock).mockImplementation(real.readFile);
+    };
+    const STAGE = { id: 'st-1', stageKey: 'TENDER_DOCUMENT', stageName: '采购文件', stageOrder: 1, round: 1, status: 'COMPLETED' };
+    const archivedItem = (over: Record<string, unknown> = {}) => ({
+      id: 'pm-b', title: '同名项目', projectCode: 'GB-B', archivedAt: ARCHIVED_AT, archiveHook: 'ARCHIVE-B', departmentNumber: null, currentRound: 1,
+      stages: [{ ...STAGE, attachments: [{ id: 'att-b', fileName: '采购文件.pdf', mimeType: 'application/pdf', fileSize: 6 }] }],
+      ...over,
+    });
+    /** 这组用例要真读写文件；归档详情还会顺带查评分段——假库里没有开评标项目的模型，这里补上（查不到即无评分段） */
+    const makeArchiveService = () => {
+      const ctx = makeService();
+      useRealFs();
+      ctx.prisma.projectManagementItem.findFirst = jest.fn();
+      ctx.prisma.bidProject = { findFirst: jest.fn().mockResolvedValue(null) };
+      return ctx;
+    };
+    type ArchiveRunner = { generateArchiveFiles: (project: any, stages: any[], archivedAt: Date, archiveHook: string) => Promise<void> };
+    const generate = (service: unknown, project: Record<string, unknown>, stages: any[], hook: string) =>
+      (service as ArchiveRunner).generateArchiveFiles(project, stages, ARCHIVED_AT, hook);
+    /** serveArchiveFile 直接往响应里灌流：用可写流收下来，等它写完；响应头一并带回（Task 6 要断言 nosniff） */
+    const collect = (run: (res: unknown) => Promise<void>) => {
+      const chunks: Buffer[] = [];
+      const res = Object.assign(new Writable({ write(c, _enc, cb) { chunks.push(Buffer.from(c)); cb(); } }), { setHeader: jest.fn() });
+      const finished = new Promise<void>((resolveDone) => res.on('finish', resolveDone));
+      return run(res).then(() => finished).then(() => ({ body: Buffer.concat(chunks).toString('utf8'), headers: (res.setHeader as jest.Mock).mock.calls }));
+    };
+    /** 同月归档的两个同名项目：写入侧先归档的占着「同名项目」，后归档的落「同名项目（2）」（后缀从 2 起） */
+    const seedArchives = async () => {
+      await real.mkdir(join(monthDir, '同名项目/1.采购文件'), { recursive: true });
+      await real.mkdir(join(monthDir, '同名项目（2）/1.采购文件'), { recursive: true });
+      await real.writeFile(join(monthDir, '同名项目/项目归档说明.txt'), '归档标识：ARCHIVE-A\n');
+      await real.writeFile(join(monthDir, '同名项目（2）/项目归档说明.txt'), '归档标识：ARCHIVE-B\n');
+      await real.writeFile(join(monthDir, '同名项目/1.采购文件/采购文件.pdf'), 'A-FILE');
+      await real.writeFile(join(monthDir, '同名项目（2）/1.采购文件/采购文件.pdf'), 'B-FILE');
+    };
+
+    beforeEach(async () => {
+      tmp = await real.mkdtemp(join(tmpdir(), 'pmi-archive-'));
+      process.chdir(tmp);
+      // 归档还会往备份目录写一份：指到临时目录下一个不存在的位置，哪台机器上跑都不会碰真的备份目录
+      prevNas = process.env.NAS_PATH;
+      process.env.NAS_PATH = join(tmp, 'nas-本用例不建');
+      await real.mkdir(resolve(tmp, 'uploads/project-management'), { recursive: true });
+      monthDir = resolve(tmp, 'uploads/archive', `${ARCHIVED_AT.getFullYear()}年${String(ARCHIVED_AT.getMonth() + 1).padStart(2, '0')}月`);
+    });
+    afterEach(async () => {
+      if (prevNas === undefined) delete process.env.NAS_PATH;
+      else process.env.NAS_PATH = prevNas;
+      process.chdir(HOME);
+      await real.rm(tmp, { recursive: true, force: true });
+    });
+
+    it('标题 ../../x、附件名 a/../../b：归档目录与文件都落在当月归档目录之内', async () => {
+      const { service } = makeArchiveService();
+      const src = resolve(tmp, 'uploads/project-management/1-src.pdf');
+      await real.writeFile(src, 'SRC');
+      jest.spyOn(service as unknown as { ensureAttachmentLocal: (k: string) => Promise<string | null> }, 'ensureAttachmentLocal').mockResolvedValue(src);
+
+      await generate(
+        service,
+        { id: 'pm-x', title: '../../x', projectCode: 'GB-X', requesterName: '张三', requesterDepartment: '采购中心', procurementMethod: '询比采购', procurementCategory: '货物', budgetAmount: 1, projectReason: '', supplierRequirements: '', initiationDate: null, demandProject: '', contractNumber: '', departmentNumber: '' },
+        [{ ...STAGE, attachments: [{ fileName: 'a/../../b', objectKey: 'project-management/1-src.pdf' }] }],
+        'ARCHIVE-pm-x-1',
+      );
+
+      // 修复前：目录是 join(当月目录, '../../x') = uploads/x；文件是 join(阶段目录, 'a/../../b') = uploads/x/b
+      expect(await exists(resolve(tmp, 'uploads/x'))).toBe(false);
+      expect(await real.readFile(resolve(monthDir, 'x', '1.采购文件', 'b'), 'utf8')).toBe('SRC');
+      expect(await real.readFile(resolve(monthDir, 'x', '项目归档说明.txt'), 'utf8')).toContain('归档标识：ARCHIVE-pm-x-1');
+    });
+
+    it('归档后取得回：标题带 ../../ 的项目，取件按归档钩子在当月归档目录里找到它（写入侧与读侧用同一套名字）', async () => {
+      const { service, prisma } = makeArchiveService();
+      const src = resolve(tmp, 'uploads/project-management/1-src.pdf');
+      await real.writeFile(src, 'SRC');
+      jest.spyOn(service as unknown as { ensureAttachmentLocal: (k: string) => Promise<string | null> }, 'ensureAttachmentLocal').mockResolvedValue(src);
+      await generate(
+        service,
+        { id: 'pm-x', title: '../../x', projectCode: 'GB-X' },
+        [{ ...STAGE, attachments: [{ fileName: 'a/../../b', objectKey: 'project-management/1-src.pdf' }] }],
+        'ARCHIVE-pm-x-1',
+      );
+
+      prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem({
+        title: '../../x', archiveHook: 'ARCHIVE-pm-x-1',
+        stages: [{ ...STAGE, attachments: [{ id: 'att-b', fileName: 'a/../../b', mimeType: 'text/plain', fileSize: 3 }] }],
+      }));
+      const { body } = await collect((res) => service.serveArchiveFile('round-x', 'TENDER_DOCUMENT', 0, res as never));
+
+      expect(body).toBe('SRC');
+    });
+
+    it('同名项目同月归档两份：取件按归档钩子找目录，拿到的是自己那一份（N5-2）', async () => {
+      await seedArchives();
+      const { service, prisma } = makeArchiveService();
+      prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem());
+
+      const { body } = await collect((res) => service.serveArchiveFile('round-b', 'TENDER_DOCUMENT', 0, res as never));
+
+      expect(body).toBe('B-FILE');
+    });
+
+    it('同名项目同月归档两份（真实写入）：取件按归档钩子各取各的——写入侧落的目录名读侧认得（N5-2）', async () => {
+      const { service, prisma } = makeArchiveService();
+      const sources: Record<string, string> = {};
+      for (const id of ['a', 'b']) {
+        sources[`project-management/${id}.pdf`] = resolve(tmp, `uploads/project-management/${id}.pdf`);
+        await real.writeFile(sources[`project-management/${id}.pdf`], `${id.toUpperCase()}-REAL`);
+      }
+      jest.spyOn(service as unknown as { ensureAttachmentLocal: (k: string) => Promise<string | null> }, 'ensureAttachmentLocal')
+        .mockImplementation(async (key) => sources[key] ?? null);
+      for (const id of ['a', 'b']) {
+        await generate(
+          service,
+          { id: `pm-${id}`, title: '同名项目', projectCode: `GB-${id.toUpperCase()}` },
+          [{ ...STAGE, attachments: [{ fileName: '采购文件.pdf', objectKey: `project-management/${id}.pdf` }] }],
+          `ARCHIVE-${id}`,
+        );
+      }
+
+      for (const id of ['b', 'a']) {
+        prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem({ archiveHook: `ARCHIVE-${id}` }));
+        const { body } = await collect((res) => service.serveArchiveFile(`round-${id}`, 'TENDER_DOCUMENT', 0, res as never));
+        expect(body).toBe(`${id.toUpperCase()}-REAL`);
+      }
+    });
+
+    it('库里附件名是 ../../secret：取件 404，归档目录外的诱饵读不到（N5-3）', async () => {
+      await seedArchives();
+      // 修复前的取件路径是 join(项目目录, '1.采购文件', '../../secret') = 当月目录/secret
+      await real.writeFile(join(monthDir, 'secret'), 'SECRET');
+      const { service, prisma } = makeArchiveService();
+      prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem({
+        stages: [{ ...STAGE, attachments: [{ id: 'att-x', fileName: '../../secret', mimeType: 'text/plain', fileSize: 6 }] }],
+      }));
+
+      await expect(collect((res) => service.serveArchiveFile('round-b', 'TENDER_DOCUMENT', 0, res as never)))
+        .rejects.toMatchObject({ status: 404 });
+    });
+
+    it('按原标题命名的存量归档目录仍能取到件：标题带斜杠的嵌套目录、没有归档钩子的旧目录', async () => {
+      await real.mkdir(join(monthDir, '2026年水表/阀门采购/1.采购文件'), { recursive: true });
+      await real.writeFile(join(monthDir, '2026年水表/阀门采购/项目归档说明.txt'), '归档标识：ARCHIVE-OLD\n');
+      await real.writeFile(join(monthDir, '2026年水表/阀门采购/1.采购文件/采购文件.pdf'), 'LEGACY-FILE');
+      const { service, prisma } = makeArchiveService();
+
+      prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem({ title: '2026年水表/阀门采购', archiveHook: 'ARCHIVE-OLD' }));
+      expect((await collect((res) => service.serveArchiveFile('round-old', 'TENDER_DOCUMENT', 0, res as never))).body).toBe('LEGACY-FILE');
+
+      prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem({ title: '2026年水表/阀门采购', archiveHook: null }));
+      expect((await collect((res) => service.serveArchiveFile('round-old', 'TENDER_DOCUMENT', 0, res as never))).body).toBe('LEGACY-FILE');
+    });
+
+    it('归档详情用同一个定位结果：第二个同名项目的详情指向它自己的目录', async () => {
+      await seedArchives();
+      const { service, prisma } = makeArchiveService();
+      prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem());
+
+      const detail = await service.getArchiveDetail('round-b') as unknown as { archiveDir: string | null; stages: Array<{ attachments: Array<{ filePath: string | null }> }> };
+
+      expect(detail.archiveDir).toBe(join(monthDir, '同名项目（2）'));
+      expect(detail.stages[0].attachments[0].filePath).toBe(join(monthDir, '同名项目（2）', '1.采购文件', '采购文件.pdf'));
+    });
+
+    it('归档详情里的文件路径用清洗后的文件名：库里是 ../../secret.pdf，路径落在阶段目录之内', async () => {
+      await seedArchives();
+      const { service, prisma } = makeArchiveService();
+      prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem({
+        stages: [{ ...STAGE, attachments: [{ id: 'att-y', fileName: '../../secret.pdf', mimeType: 'text/plain', fileSize: 6 }] }],
+      }));
+
+      const detail = await service.getArchiveDetail('round-b') as unknown as { stages: Array<{ attachments: Array<{ fileName: string; filePath: string | null }> }> };
+
+      expect(detail.stages[0].attachments[0]).toMatchObject({
+        fileName: '../../secret.pdf',
+        filePath: join(monthDir, '同名项目（2）', '1.采购文件', 'secret.pdf'),
+      });
     });
   });
 });

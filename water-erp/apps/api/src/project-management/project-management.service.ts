@@ -53,7 +53,8 @@ import { getStageComplianceRules } from './stage-compliance-rules';
 import { stripAnnouncementTitlePrefix } from '../common/announcement-title.util';
 import { stripMojibake } from '../common/text-clean.util';
 import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, removeAttachmentFiles } from '../common/attachment-object-store';
-import { resolveLocalAttachmentPath } from '../common/attachment-key.util';
+import { isPathInside, resolveLocalAttachmentPath } from '../common/attachment-key.util';
+import { archiveDirCandidates, archiveFileCandidates, safeDirSegment, safeFileName } from './archive-name.util';
 import { detectMimeByMagic } from '../upload/file-content-policy';
 
 type ProjectManagementStatusValue = 'ACTIVE' | 'ARCHIVED' | 'RECYCLED' | 'TERMINATED';
@@ -5421,16 +5422,19 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     const monthStr = `${archivedAt.getFullYear()}年${String(archivedAt.getMonth() + 1).padStart(2, '0')}月`;
 
+    // 归档目录名先清洗（审计第 2 处 N5-1）：标题里的路径分隔符进不了目录名；为空回退项目编号
+    const archiveTitle = safeDirSegment(project.title, project.projectCode ?? '');
+
     // Archive to local first
     const localMonthDir = join(localArchiveBasePath, monthStr);
-    const localProjectDir = await this.createUniqueProjectDir(localMonthDir, project.title);
+    const localProjectDir = await this.createUniqueProjectDir(localMonthDir, archiveTitle);
 
     // Archive to NAS backup (if available)
     const nasMonthDir = join(nasArchivePath, monthStr);
     let nasProjectDir: string | null = null;
     try {
       await access(nasArchiveBasePath);
-      nasProjectDir = await this.createUniqueProjectDir(nasMonthDir, project.title);
+      nasProjectDir = await this.createUniqueProjectDir(nasMonthDir, archiveTitle);
     } catch {
       this.logger.warn(`NAS path ${nasArchiveBasePath} not available, skipping backup`);
     }
@@ -5565,12 +5569,12 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
           const srcPath = await this.ensureAttachmentLocal(att.objectKey);
           if (!srcPath) continue; // 双轨皆失（2026-11-20）：跳过该附件的归档拷贝
-          // Copy to local archive
-          const localDstPath = join(localStageDir, att.fileName);
+          // Copy to local archive（目的文件名先清洗，审计第 2 处 N5-1：说明文件里仍写库里的原名）
+          const localDstPath = join(localStageDir, safeFileName(att.fileName));
           try { await copyFile(srcPath, localDstPath); } catch { /* skip if file missing */ }
           // Copy to NAS backup
           if (nasStageDir) {
-            const nasDstPath = join(nasStageDir, att.fileName);
+            const nasDstPath = join(nasStageDir, safeFileName(att.fileName));
             try { await copyFile(srcPath, nasDstPath); } catch { /* skip if file missing */ }
           }
         }
@@ -6682,6 +6686,53 @@ ${JSON.stringify(algorithmResult, null, 2)}
   }
 
   /**
+   * 按归档钩子在本地与 NAS 两个归档根下定位项目目录（审计第 2 处：封 N5-2 取件不比钩子、N5-3 取件拼附件名）。
+   * 候选目录名来自 archiveDirCandidates——清洗后的在前、原标题在后（存量归档按原标题落盘），各带同名后缀；
+   * 每个候选拼出目录后先确认落在归档月份目录之内。归档详情与取件共用这一个结果。
+   */
+  private async locateArchiveProjectDir(pmItem: { title: string; projectCode: string | null; archivedAt: Date; archiveHook: string | null }):
+    Promise<{ projectDir: string; txtPath: string } | null> {
+    // Primary path: local archive (uploads/archive)
+    const localArchiveBasePath = resolve(process.cwd(), 'uploads', 'archive');
+    // Backup path: NAS storage
+    const nasArchiveBasePath = process.env.NAS_PATH || '/home/swhi/nas_procurement';
+    const nasArchivePath = join(nasArchiveBasePath, 'ProcurementData');
+
+    const archivedAt = pmItem.archivedAt;
+    const archiveHook = pmItem.archiveHook;
+    const monthStr = `${archivedAt.getFullYear()}年${String(archivedAt.getMonth() + 1).padStart(2, '0')}月`;
+
+    const searchDirs: string[] = [];
+    for (const base of archiveDirCandidates(pmItem.title, pmItem.projectCode ?? '')) {
+      searchDirs.push(base);
+      for (let suffix = 1; suffix < 100; suffix++) {
+        searchDirs.push(`${base}（${suffix}）`);
+      }
+    }
+
+    // Try local first, then NAS
+    for (const monthDir of [join(localArchiveBasePath, monthStr), join(nasArchivePath, monthStr)]) {
+      for (const dirName of searchDirs) {
+        const candidateDir = join(monthDir, dirName);
+        if (!isPathInside(monthDir, candidateDir)) continue;
+        const candidateTxt = join(candidateDir, '项目归档说明.txt');
+        try {
+          await access(candidateTxt);
+          const txtContent = await readFile(candidateTxt, 'utf8');
+          // If archiveHook exists, match by hook; otherwise fall back to name matching
+          if (archiveHook) {
+            if (!txtContent.includes(`归档标识：${archiveHook}`)) continue;
+          }
+          return { projectDir: candidateDir, txtPath: candidateTxt };
+        } catch {
+          // Directory doesn't exist, continue searching
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
    * Get archive detail for a procurement round (from archived project management item)
    * Reads and parses the archived TXT file
    */
@@ -6722,78 +6773,26 @@ ${JSON.stringify(algorithmResult, null, 2)}
     // #121②：评分段（正常/降级两路都带；终止详情不走此路——终止≠已评审）
     const scoreDetail = await this.buildArchiveScoreDetail(pmItem.id);
 
-    // Find the archive TXT file
-    // Primary path: local archive (uploads/archive)
-    const localArchiveBasePath = resolve(process.cwd(), 'uploads', 'archive');
-    // Backup path: NAS storage
-    const nasArchiveBasePath = process.env.NAS_PATH || '/home/swhi/nas_procurement';
-    const nasArchivePath = join(nasArchiveBasePath, 'ProcurementData');
-
-    const archivedAt = pmItem.archivedAt;
-    if (!archivedAt) {
+    // 按归档钩子定位归档目录（与取件共用同一个定位函数；审计第 2 处）
+    if (!pmItem.archivedAt) {
       throw new NotFoundException('项目尚未归档。');
     }
+    const archivedAt = pmItem.archivedAt;
+    const located = await this.locateArchiveProjectDir({
+      title: pmItem.title, projectCode: pmItem.projectCode, archivedAt, archiveHook: pmItem.archiveHook,
+    });
 
-    const monthStr = `${archivedAt.getFullYear()}年${String(archivedAt.getMonth() + 1).padStart(2, '0')}月`;
-    const localMonthDir = join(localArchiveBasePath, monthStr);
-    const nasMonthDir = join(nasArchivePath, monthStr);
-
-    // Use archiveHook to find the correct directory (unique identifier)
-    let txtPath: string | null = null;
-    let projectDir: string | null = null;
-
-    // Search for directory containing the archive hook in its TXT file
-    // This ensures we find the correct archive even with duplicate project names
-    const searchDirs = [pmItem.title];
-    for (let suffix = 1; suffix < 100; suffix++) {
-      searchDirs.push(`${pmItem.title}（${suffix}）`);
-    }
-
-    const archiveHook = pmItem.archiveHook;
-
-    // Try local first, then NAS
-    const searchLocations = [
-      { monthDir: localMonthDir, label: 'local' },
-      { monthDir: nasMonthDir, label: 'nas' },
-    ];
-
-    for (const location of searchLocations) {
-      for (const dirName of searchDirs) {
-        const candidateDir = join(location.monthDir, dirName);
-        const candidateTxt = join(candidateDir, '项目归档说明.txt');
-        try {
-          await access(candidateTxt);
-          const txtContent = await readFile(candidateTxt, 'utf8');
-          // If archiveHook exists, match by hook; otherwise fall back to name matching
-          if (archiveHook) {
-            if (txtContent.includes(`归档标识：${archiveHook}`)) {
-              txtPath = candidateTxt;
-              projectDir = candidateDir;
-              break;
-            }
-          } else {
-            // Legacy: no hook stored, use first matching directory by project name
-            txtPath = candidateTxt;
-            projectDir = candidateDir;
-            break;
-          }
-        } catch {
-          // Directory doesn't exist, continue searching
-        }
-      }
-      if (txtPath) break; // Found in this location, stop searching
-    }
-
-    if (!txtPath) {
+    if (!located) {
       // 归档 TXT 缺失（目录被清理/后台生成失败）→ 降级 DB 组装：
       // 不再硬 404——弹窗/步骤分析仍可用，逐文件 analysis 为空。补齐需重新生成归档文件。
       const fallback = this.buildFallbackArchiveDetail(pmItem);
       fallback.summary = `（归档文件缺失，以下信息由数据库组装）\n${fallback.summary}`;
       return { ...fallback, scoreDetail };
     }
+    const { projectDir } = located;
 
     // Read and parse the TXT file
-    const txtContent = await readFile(txtPath, 'utf8');
+    const txtContent = await readFile(located.txtPath, 'utf8');
 
     // Parse the TXT content into structured data
     const parsed = parseArchiveTxt(txtContent);
@@ -6824,7 +6823,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
           fileName: att.fileName,
           mimeType: att.mimeType,
           fileSize: att.fileSize,
-          filePath: projectDir ? join(projectDir, stageDir, att.fileName) : null,
+          // 归档时文件名先清洗后落盘（审计第 2 处 N5-1）：这里的路径同样用清洗后的名字
+          filePath: join(projectDir, stageDir, safeFileName(att.fileName)),
           // Get analysis from parsed data, matching by index or filename
           analysis: parsedFiles[index]?.analysis || parsedFiles.find(f => f.fileName === att.fileName)?.analysis || '',
         })),
@@ -6894,51 +6894,31 @@ ${JSON.stringify(algorithmResult, null, 2)}
       throw new NotFoundException('项目尚未归档。');
     }
 
-    // Build file path
-    // Primary path: local archive (uploads/archive)
-    const localArchiveBasePath = resolve(process.cwd(), 'uploads', 'archive');
-    // Backup path: NAS storage
-    const nasArchiveBasePath = process.env.NAS_PATH || '/home/swhi/nas_procurement';
-    const nasArchivePath = join(nasArchiveBasePath, 'ProcurementData');
-
-    const monthStr = `${archivedAt.getFullYear()}年${String(archivedAt.getMonth() + 1).padStart(2, '0')}月`;
-    const localMonthDir = join(localArchiveBasePath, monthStr);
-    const nasMonthDir = join(nasArchivePath, monthStr);
-
-    // Try to find the project directory - local first, then NAS
-    let projectDir: string | null = null;
-
-    for (const monthDir of [localMonthDir, nasMonthDir]) {
-      const exactDir = join(monthDir, pmItem.title);
-      try {
-        await access(exactDir);
-        projectDir = exactDir;
-        break;
-      } catch {
-        let suffix = 1;
-        while (suffix < 100) {
-          const suffixedDir = join(monthDir, `${pmItem.title}（${suffix}）`);
-          try {
-            await access(suffixedDir);
-            projectDir = suffixedDir;
-            break;
-          } catch {
-            suffix++;
-          }
-        }
-        if (projectDir) break; // Found in this location
-      }
-    }
-
-    if (!projectDir) {
+    // 按归档钩子定位归档目录（与归档详情共用同一个定位函数；审计第 2 处 N5-2）
+    const located = await this.locateArchiveProjectDir({
+      title: pmItem.title, projectCode: pmItem.projectCode, archivedAt, archiveHook: pmItem.archiveHook,
+    });
+    if (!located) {
       throw new NotFoundException('未找到归档目录。');
     }
 
-    const filePath = join(projectDir, `${stage.stageOrder}.${stage.stageName}`, attachment.fileName);
+    // 取文件：候选文件名（清洗后的在前、库里原名在后）逐个试，每个先确认落在项目目录之内
+    // （审计第 2 处 N5-3：不再直接拿库里的附件名拼路径）
+    const stageDirName = `${stage.stageOrder}.${stage.stageName}`;
+    let filePath: string | null = null;
+    for (const candidateName of archiveFileCandidates(attachment.fileName)) {
+      const candidate = join(located.projectDir, stageDirName, candidateName);
+      if (!isPathInside(located.projectDir, candidate)) continue;
+      try {
+        await access(candidate);
+        filePath = candidate;
+        break;
+      } catch {
+        // 这个名字下没有文件，试下一个
+      }
+    }
 
-    try {
-      await access(filePath);
-    } catch {
+    if (!filePath) {
       throw new NotFoundException('未找到归档文件。');
     }
 
