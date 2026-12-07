@@ -670,8 +670,8 @@ export function SunshinePlatformDialog({
             <SectionCard icon={FileText} title="变更公告信息" tag="SCM0003">
               <div className="grid grid-cols-2 gap-3">
                 <Field label="公告发布时间"><DatetimeInput className={inputCls} value={config.publishTime} onChange={(v) => set('publishTime', v)} /></Field>
-                <Field label="变更轮次">
-                  <input className={lockedInputCls} value={`第 ${parseInt((draft as Record<string, string>).changeRound || '1', 10) || 1} 轮`} readOnly title="轮次随变更/补遗登记自动携带" />
+                <Field label="变更轮次" hint="随变更/补遗登记自动携带">
+                  <input className={lockedInputCls} value={`第 ${parseInt((draft as Record<string, string>).changeRound || '1', 10) || 1} 轮`} readOnly />
                 </Field>
               </div>
               <Field label={category === 'change_notice' ? '变更内容' : '补遗内容'}>
