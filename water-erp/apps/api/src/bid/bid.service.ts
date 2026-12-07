@@ -36,6 +36,7 @@ import { assertArchiveScopeStage, assertBidStageTransition, assertSignGateClosed
 import { assertScoringMatchesLatestExport } from './scoring-export-fingerprint.util';
 import { signLoopExpertScope } from './sign-loop.util';
 import { resolveProjectCreatorId, resolveActiveUserId } from './bid-project-notify.util';
+import { assertBidProjectNotPastRound } from './bid-past-round.util';
 import { computeArchiveChain, genesisHash as archiveGenesisHash } from './bid-archive.digest';
 import { openField } from '../common/crypto/field-crypto';
 import { parseFlexibleDate } from '../common/parse-date.util';
@@ -4256,6 +4257,7 @@ export class BidService {
     dto: { receivedByName: string; note?: string; confirm?: boolean },
     operator: { userId: string; username: string },
   ) {
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）
     if (!dto.receivedByName?.trim()) throw new BadRequestException({ error: '请填写接收方', code: 'BAD_PARAMS' });
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
@@ -4405,6 +4407,7 @@ export class BidService {
     dto: { categoryKey: string; fileAssetId?: string; note?: string },
     actor?: { userId: string; username: string },
   ) {
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）：ARCHIVED 旧轮亦不可补录
     const cat = GB_ARCHIVE_CATEGORIES.find(c => c.key === dto.categoryKey);
     if (!cat) throw new BadRequestException({ error: '档案类别不合法', code: 'BAD_CATEGORY' });
     // N8（2026-11-20b 终审 C8 语义修正）：流标死项目不可补录；ARCHIVED 保 :3005
@@ -4527,6 +4530,7 @@ export class BidService {
    *   用于流标/废标等开标后不进入评标的场景。**终局操作**：归档后 ARCHIVED 不可逆。
    */
   async archiveAll(id: string, actorId?: string, scope: 'opening' | 'full' = 'full') {
+    await assertBidProjectNotPastRound(this.prisma, id); // 旧轮只读（2026-12-07）：流标收尾归档只在当前轮面板可达
     const project = await this.prisma.bidProject.findUnique({
       where: { id },
       select: { id: true, projectCode: true, stage: true, name: true, projectManagementItemId: true, round: true },
@@ -4985,6 +4989,7 @@ export class BidService {
     actorId?: string,
   ) {
     if (dto.sunshineResult) assertSunshineResultConfig(dto.sunshineResult);
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: { name: true, projectCode: true, projectManagementItemId: true, stage: true },
@@ -5322,6 +5327,7 @@ export class BidService {
   /** 阳光采购中标结果（SCM0005）手动推送/重新推送——须已发出中标通知书（定标事实已成立） */
   async pushSunshineAwardResult(projectId: string, config: SunshineAwardResultConfigDto, actorId?: string) {
     assertSunshineResultConfig(config);
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: { name: true, projectCode: true, projectManagementItemId: true },

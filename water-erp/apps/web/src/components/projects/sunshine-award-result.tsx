@@ -95,7 +95,8 @@ export function SunshineAwardResultStatusLine({
 }: {
   record: SunshineAwardResultRecord | null;
   busy?: boolean;
-  onPush: () => void;
+  /** 缺省=只读展示（旧轮只读回看 2026-12-07）：推送按钮不渲染 */
+  onPush?: () => void;
 }) {
   const tone = !record
     ? 'text-[var(--muted-foreground)]'
@@ -106,9 +107,11 @@ export function SunshineAwardResultStatusLine({
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-[var(--muted)]/45 px-2.5 py-2 text-[11px]">
       <span className="font-medium text-[var(--foreground)]">阳光采购平台中标结果</span>
       <span className={tone}>{record ? describeSunshineResultRecord(record) : '未推送'}</span>
-      <button type="button" onClick={onPush} disabled={busy} className="neu-btn-xs ml-auto shrink-0">
-        <CloudUpload size={11} />{record ? '重新推送' : '推送中标结果'}
-      </button>
+      {onPush && (
+        <button type="button" onClick={onPush} disabled={busy} className="neu-btn-xs ml-auto shrink-0">
+          <CloudUpload size={11} />{record ? '重新推送' : '推送中标结果'}
+        </button>
+      )}
     </div>
   );
 }

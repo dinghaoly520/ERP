@@ -90,6 +90,10 @@ type Props = {
   onClose: () => void;
   project: ProjectManagementItem | null;
   round?: number;
+  /** 旧轮只读回看（2026-12-07，spec 2026-12-07-pmi-past-round-bid-confirm-readonly）：
+   *  流标再采后历史轮次整体锁定——全区块展示（导出/下载保留），修改入口收起、
+   *  不回写 PMI 基本信息、不走 ensure 懒建。后端 PAST_ROUND_READONLY 硬闸同口径兜底。 */
+  viewOnly?: boolean;
   /** 同步确认参加/已投递的供应商+专家组到项目基本信息 */
   onSyncProjectInfo?: (info: { invitedSuppliers: string; expertInfo: string }) => void;
   /** 流标回调（开标完成后选择流标时触发，父面板打开流标公告制作） */
@@ -107,7 +111,7 @@ function formatDateTime(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function BidConfirmPanel({ isOpen, onClose, project, round, onAbort, onSyncProjectInfo, onPublishNotice }: Props) {
+export function BidConfirmPanel({ isOpen, onClose, project, round, viewOnly = false, onAbort, onSyncProjectInfo, onPublishNotice }: Props) {
   const [bidProject, setBidProject] = useState<BidProjectRef | null>(null);
   const [workspace, setWorkspace] = useState<BidWorkspace | null>(null);
   /** Phase 2：项目全量详情（开标进度/归档区块共用数据源；评标管理/异议裁决/澄清答疑已迁 :3007，分工 v3） */
@@ -301,10 +305,14 @@ export function BidConfirmPanel({ isOpen, onClose, project, round, onAbort, onSy
       // 只读优先（2026-10-21）：ensure 端点按写口径管理（PmiOwnershipGuard 将 /bid-project 划为
       // 懒建写路径，非创建人 403 PMI_READ_ONLY）。本轮已有项目时走只读 refs 解析——leader/admin
       // 监督视角可正常查看面板；仅本轮尚无项目（懒建场景）才回退 ensure（该分支本就仅创建人可达）。
+      // 旧轮 viewOnly（2026-12-07）不走 ensure——历史轮次只读，不允许懒建扰动。
       const refs = await fetchPmBidProjectRefs(project.id).catch(() => [] as PmBidProjectRefItem[]);
       const ref = refs.find((r) => r.round === (round ?? 1));
 let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefined;
-      if (!bp) bp = await ensureBidProject(project.id, round);
+      if (!bp) {
+        if (viewOnly) throw new Error('该轮次尚未建立投标项目');
+        bp = await ensureBidProject(project.id, round);
+      }
       setBidProject(bp);
       const [ws, dt] = await Promise.all([
         getBidWorkspace(bp.id),
@@ -329,13 +337,14 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
         setRsvpItems(merged);
       } catch { /* RSVP 加载失败不阻断 */ }
       // 同步确认参加/已投递的供应商+专家组到项目基本信息（FE-2：抽为 syncProjectInfo 复用）
-      syncProjectInfo(ws, rsvpLocal, onSyncRef.current);
+      // 旧轮 viewOnly（2026-12-07）不同步——历史轮次不回写 PMI 当前轮基本信息
+      if (!viewOnly) syncProjectInfo(ws, rsvpLocal, onSyncRef.current);
     } catch (e) {
       setError(userFacingMessage(e, '加载失败'));
     } finally {
       setLoading(false);
     }
-  }, [project, round, syncProjectInfo]);
+  }, [project, round, viewOnly, syncProjectInfo]);
 
   /* ── Phase 2：详情增量刷新（socket 事件驱动，防抖合并高频事件）── */
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -687,8 +696,18 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                 </div>
               </div>
             </div>
+            {/* 旧轮只读横幅（2026-12-07）：流标再采后的历史轮次——全区块展示、修改入口收起。
+                替代开标临近预警（终态轮次该预警无意义） */}
+            {viewOnly && (
+              <div className="wb-tone-banner wb-tone-banner--info ml-auto max-w-[560px] shrink">
+                <Shield size={16} className="shrink-0" />
+                <div className="text-[11px] leading-relaxed text-[color:var(--foreground)]">
+                  <strong>第 {round ?? 1} 轮 · 历史轮次只读</strong>——该轮已流标收尾，本面板仅供查阅，不可修改。
+                </div>
+              </div>
+            )}
             {/* 开标临近预警横幅：随行展开（剩余时长实时刷新）；整句单行不换行 */}
-            {!isOpened && isOpeningImminent && (
+            {!viewOnly && !isOpened && isOpeningImminent && (
               <div className="wb-tone-banner wb-tone-banner--warning ml-auto shrink">
                 <AlertTriangle size={16} className="shrink-0" />
                 <div className="whitespace-nowrap text-[11px] text-[color:var(--foreground)]">
@@ -958,11 +977,12 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                   </td>
                                   <td className="text-center">
                                     <div className="flex justify-center gap-1">
-                                      {/* 替换=与候补互换（2026-10-23 口径）；补抽=按席位就地重抽（2026-12-03） */}
-                                      {!departed && !isAlt && hasAlts && !isEvalStarted && !e.signedIn && (
+                                      {/* 替换=与候补互换（2026-10-23 口径）；补抽=按席位就地重抽（2026-12-03）；
+                                          旧轮 viewOnly（2026-12-07）不渲染（终态本已隐藏，双保险） */}
+                                      {!viewOnly && !departed && !isAlt && hasAlts && !isEvalStarted && !e.signedIn && (
                                         <button onClick={() => { setReplaceModalExpert({ ...e, name: e.expertName }); setReplaceModalAlt(null); setReplaceModalError(null); setReplaceModalOpen(true); }} className="neu-btn-xs">替换</button>
                                       )}
-                                      {!departed && !isAlt && !isEvalStarted && !e.signedIn && (
+                                      {!viewOnly && !departed && !isAlt && !isEvalStarted && !e.signedIn && (
                                         <button onClick={() => { setReExtractTarget({ userId: e.userId!, name: e.expertName, alreadyDeclined: false }); setReExtractOpen(true); }} className="neu-btn-xs is-info">补抽</button>
                                       )}
                                     </div>
@@ -1169,7 +1189,10 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                   accent="var(--stage-evaluation)"
                   accentSoft="var(--stage-evaluation-soft)"
                   action={
-                    talkUnlocked ? (
+                    viewOnly ? (
+                      /* 旧轮只读（2026-12-07）：历史轮次不提供填写入口 */
+                      <span className="rounded-full bg-[color-mix(in_oklch,var(--accent)_10%,transparent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)]">历史轮次 · 只读</span>
+                    ) : talkUnlocked ? (
                       <button type="button" onClick={() => setTalkOpen(true)} className="neu-btn-soft !h-[32px] !text-xs">
                         <ScrollText size={13} /> 填写商谈报告
                       </button>
@@ -1204,6 +1227,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                   <OpeningFieldConfigCard
                     bidProject={detail ?? bidProject}
                     onChanged={() => void load()}
+                    readOnly={viewOnly}
                   />
                 </SectionCard>
               )}
@@ -1228,18 +1252,21 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                           专家在线 {expertOnlineCount} 人
                         </span>
                       )}
-                      {/* D2/D3（GB/T 43711 4.1.5.2/8.2）：档案移交登记 + 监管数据包导出 */}
+                      {/* D2/D3（GB/T 43711 4.1.5.2/8.2）：档案移交登记 + 监管数据包导出；
+                          移交登记旧轮只读不渲染（2026-12-07），监管数据包导出保留 */}
                       {bidProject?.stage === 'ARCHIVED' && (
                         <>
-                          <button type="button" className="neu-btn-xs !text-[10px]" onClick={async () => {
-                            const receivedByName = prompt('档案移交接收方（档案管理部门/接收人）：');
-                            if (!receivedByName) return;
-                            try {
-                              await registerArchiveTransfer(bpId, { receivedByName, confirm: true });
-                              showToast('档案移交已登记（含清单快照与签收留痕）');
-                              void load();
-                            } catch (e: any) { showToast(userFacingMessage(e, '移交失败'), 'err'); }
-                          }}>档案移交</button>
+                          {!viewOnly && (
+                            <button type="button" className="neu-btn-xs !text-[10px]" onClick={async () => {
+                              const receivedByName = prompt('档案移交接收方（档案管理部门/接收人）：');
+                              if (!receivedByName) return;
+                              try {
+                                await registerArchiveTransfer(bpId, { receivedByName, confirm: true });
+                                showToast('档案移交已登记（含清单快照与签收留痕）');
+                                void load();
+                              } catch (e: any) { showToast(userFacingMessage(e, '移交失败'), 'err'); }
+                            }}>档案移交</button>
+                          )}
                           <button type="button" className="neu-btn-xs !text-[10px]" onClick={async () => {
                             try {
                               const data = await downloadRegulatoryExport(bpId);
@@ -1303,16 +1330,16 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                 <>
                   <OpeningProgressBlock
                     detail={detail}
-                    onAbort={() => setAbortDialogOpen(true)}
+                    onAbort={viewOnly ? undefined : () => setAbortDialogOpen(true)}
                   />
                   <EvaluationHandoverBlock bidProjectId={bpId} detail={detail} />
                   {/* A-153：监督推送（评标报告 → 公共服务平台监督通道；推送不作为归档闸门）；直接采购不显示（2026-11-18） */}
-                  {!isDirectProc && <SupervisionPushBlock bidProjectId={bpId} isAdmin={isAdminUser} />}
+                  {!isDirectProc && <SupervisionPushBlock bidProjectId={bpId} isAdmin={isAdminUser} readOnly={viewOnly} />}
                   {/* 对接专项 Phase 1：上级平台推送（383号文十类 → 省平台五通道，人工确认制；与 A-153 并列，Phase 2 再评估合并）；直接采购不显示 */}
-                  {!isDirectProc && <PlatformPushBlock bidProjectId={bpId} />}
-                  <ArchiveBlock bidProjectId={bpId} detail={detail} onChanged={refreshDetail} />
+                  {!isDirectProc && <PlatformPushBlock bidProjectId={bpId} readOnly={viewOnly} />}
+                  <ArchiveBlock bidProjectId={bpId} detail={detail} onChanged={refreshDetail} readOnly={viewOnly} />
                   {/* A1: 公示期状态指示（归档后显示） */}
-                  {detail?.stage === 'ARCHIVED' && <PublicityBanner bidProjectId={bpId} detail={detail} />}
+                  {detail?.stage === 'ARCHIVED' && <PublicityBanner bidProjectId={bpId} detail={detail} readOnly={viewOnly} />}
                   {/* B2: 流标串联——abort + 归档一步完成；公告经 onPublishNotice 完成后发布 */}
                   <AbortDialog
                     bidProjectId={bpId}
@@ -1329,8 +1356,8 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
           ) : null}
         </div>
 
-        {/* ▸ 区块9：开标决策（底部栏）── 仅在数据就绪且未归档时显示 */}
-        {workspace && bidProject && !loading && stage && stage !== 'ARCHIVED' && (
+        {/* ▸ 区块9：开标决策（底部栏）── 仅在数据就绪且未归档时显示；旧轮只读不渲染（2026-12-07） */}
+        {!viewOnly && workspace && bidProject && !loading && stage && stage !== 'ARCHIVED' && (
           <div className="shrink-0 px-6 py-3.5 wb-overlay-panel-footer">
             <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
@@ -1652,7 +1679,7 @@ const PUBLICITY_CARRIER_LABEL: Record<string, string> = {
 };
 
 /** A1+A3: 公示期状态指示 + 中标通知书推送——归档后显示公示倒计时 / 期满可发通知书 */
-function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detail: BidProjectDetail | null }) {
+function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjectId: string; detail: BidProjectDetail | null; readOnly?: boolean }) {
   const [status, setStatus] = useState<PublicityStatus | null>(null);
   const [letters, setLetters] = useState<AwardLetterStatus[]>([]);
   const [delivering, setDelivering] = useState(false);
@@ -1774,7 +1801,8 @@ function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detai
               </span>
             )}
           </div>
-          {detail?.evaluationResults?.some(r => r.rank === 1 && r.recommended) && deliveryUiState !== 'locked' && (
+          {/* 旧轮只读（2026-12-07）：通知书发出/重发与阳光采购推送入口收起，签收留痕照常展示 */}
+          {!readOnly && detail?.evaluationResults?.some(r => r.rank === 1 && r.recommended) && deliveryUiState !== 'locked' && (
             <div className="mt-3 rounded-lg bg-[var(--surface)] p-3">
               <label htmlFor={`award-letter-${bidProjectId}`} className="mb-1.5 block text-xs font-semibold text-[var(--foreground)]">
                 {deliveryUiState === 'reissue' ? '更换中标通知书文件' : '中标通知书文件'} <span className="font-normal text-[var(--danger)]">*</span>
@@ -1891,7 +1919,7 @@ function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detai
           <SunshineAwardResultStatusLine
             record={sunshineStatus?.record ?? null}
             busy={sunshineBusy}
-            onPush={() => { setSunshineError(null); setSunshineDialogMode('push'); }}
+            onPush={readOnly ? undefined : () => { setSunshineError(null); setSunshineDialogMode('push'); }}
           />
         </div>
       )}

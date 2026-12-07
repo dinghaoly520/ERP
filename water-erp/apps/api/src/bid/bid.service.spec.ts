@@ -1418,6 +1418,7 @@ describe('BidService — stage transitions', () => {
 
     it('uses transaction for atomic archive + stage update + supervision log', async () => {
       prisma.bidProject.findUnique
+        .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' }) // 旧轮写闸首读（无 PMI 挂载 → 放行）
         .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' })
         // Final findUnique returns archived project
         .mockResolvedValueOnce({ id: 'p1', stage: 'ARCHIVED', archiveItems: [] });
@@ -1691,6 +1692,7 @@ describe('BidService — stage transitions', () => {
 
     it('allows archive when results already generated', async () => {
       prisma.bidProject.findUnique
+        .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' }) // 旧轮写闸首读（无 PMI 挂载 → 放行）
         .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' })
         .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' }) // C1: 事务内行锁后复查读到同阶段
         .mockResolvedValueOnce({ id: 'p1', stage: 'ARCHIVED', archiveItems: [] });
@@ -2801,6 +2803,8 @@ describe('BidService.archiveAll — 不再生成预成交公示草稿（2026-11-
         groupBy: jest.fn(),
       },
       bidSupervisionLog: { findMany: jest.fn(), create: jest.fn() },
+      // 旧轮写闸（2026-12-07）：挂 PMI 的 BP 才查 currentRound——默认 null 走「无挂载放行」
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null) },
       // P2-2（2026-09-22）：开标文件包会场交流查询（默认空 → 存量用例零变化）
       openingHallMessage: { findMany: jest.fn().mockResolvedValue([]) },
       bidExpert: { groupBy: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), count: jest.fn(), update: jest.fn() },

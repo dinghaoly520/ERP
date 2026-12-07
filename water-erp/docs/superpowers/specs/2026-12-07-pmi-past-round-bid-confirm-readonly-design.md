@@ -49,9 +49,11 @@
 - `PUT /bid/projects/:id/opening-field-config`
 - `POST /bid/projects/:id/archive-transfer`、`POST /bid/projects/:id/archive-manual-item`
 - `POST /bid/projects/:id/award-letter/deliver`、`POST /bid/projects/:id/sunshine-award-result/push`
-- `POST /bid/projects/:id/swap-expert`（双保险）
 - `POST /supervision-push/projects/:id/push`
-- `POST /platform-push/dispatch`
+
+**实施时剔除两项**（2026-12-07 落地细化）：`swap-expert` 不加——终态（ABORTED/ARCHIVED/EVALUATING）已被 `EXPERT_SWAP_LOCKED` 阶段闸双保险拦截，旧轮恒为终态，再加闸是死代码；`platform-push/dispatch` 不加——其条目模型是公告/合同域（`announcement:`/`contract:`/`plan:` 前缀，383 号文法定报送），旧轮流标公告本身仍是可报事项，按轮硬闸会误伤合法报送，且条目解析不走轮次域（前端 viewOnly 已收起旧轮推送入口）。
+
+**闸的边界语义**：BP 不存在时静默返回——各调用方自带存在性检查与错误契约（400/404 各异），不由闸代管；无 PMI 挂载的存量 BP 无轮次概念，放行。
 
 ### 4. 测试
 

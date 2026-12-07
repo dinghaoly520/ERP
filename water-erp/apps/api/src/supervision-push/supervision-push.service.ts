@@ -6,6 +6,7 @@ import { StorageService } from '../storage/storage.service';
 import { SystemConfigService } from '../system-config/system-config.service';
 import { BidSignPacketService } from '../bid/bid-sign-packet.service';
 import { PlatformSigningService } from './platform-signing.service';
+import { assertBidProjectNotPastRound } from '../bid/bid-past-round.util';
 import { userFacingReason } from '../common/filters/describe-exception.util';
 import {
   buildPushEnvelope, envelopeFingerprint,
@@ -132,6 +133,7 @@ export class SupervisionPushService {
   // ── 推送（spec §4.7 序列 1-7）──
 
   async push(projectId: string, payloadType: SupervisionPayloadType, actorId: string) {
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）：终局旧轮不外发监督推送
     const cfg = await this.getConfig();
     if (!cfg.enabled || !cfg.endpoint) {
       throw new BadRequestException({ error: '监督推送未启用或未配置端点（管理端「监督推送」配置）', code: 'SUPERVISION_PUSH_DISABLED' });

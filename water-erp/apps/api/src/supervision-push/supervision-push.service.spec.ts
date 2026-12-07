@@ -65,6 +65,8 @@ describe('SupervisionPushService.getStatus gate.reason', () => {
     });
     svc.storage = { upload: async () => undefined };
     svc.prisma = {
+      // 旧轮写闸（2026-12-07）首读——无 PMI 挂载 → 放行
+      bidProject: { findUnique: async () => ({ round: 1, projectManagementItemId: null }) },
       fileAsset: { create: async () => ({ id: 'asset-1' }) },
       supervisionPushLog: { count: async () => 0, create: async (a: any) => ({ id: 'log-1', ...a.data }) },
       auditLog: { create: async () => ({}) },

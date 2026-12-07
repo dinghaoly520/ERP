@@ -615,6 +615,10 @@ export function ProjectDetailPanel({
   const [announcementPublishOpen, setAnnouncementPublishOpen] = useState(false);
   const [announcementCategory, setAnnouncementCategory] = useState<'procurement_document' | 'failed_bid' | 'winning_bid' | 'change_notice' | 'addendum'>('procurement_document');
   const [bidConfirmOpen, setBidConfirmOpen] = useState(false);
+  /** 开标确认面板只读态（2026-12-07）：旧轮「开标评标」已完成卡「查看开标确认」入口置 true——
+   *  流标再采后历史轮次整体锁定，面板全区块展示但修改入口收起；既有打开路径（进行中步骤卡、
+   *  流标提示条、深链）恒为当前轮可编辑态。 */
+  const [bidConfirmViewOnly, setBidConfirmViewOnly] = useState(false);
   /** 开标确认面板统一关闭（2026-11-13 时机修正）：面板内任何变更（按时/延时开标·流标·归档）
    *  关闭时回流——bpRefs 重拉驱动锁态翻转；handleUpdated 重拉列表与 PMI 字段（延时后开标时间同步值）。
    *  面板是模态覆盖层，打开期间父层不可交互，关闭即刷新足够即时。
@@ -630,6 +634,7 @@ export function ProjectDetailPanel({
   useEffect(() => {
     if (autoOpenBidConfirm && canModify && !autoOpenedBidConfirm.current) {
       autoOpenedBidConfirm.current = true;
+      setBidConfirmViewOnly(false);
       setBidConfirmOpen(true);
     }
   }, [autoOpenBidConfirm, canModify]);
@@ -1510,7 +1515,7 @@ export function ProjectDetailPanel({
               </div>
                             <button
                 type="button"
-                onClick={() => { setBidConfirmRound(item.currentRound ?? 1); setBidConfirmOpen(true); }}
+                onClick={() => { setBidConfirmRound(item.currentRound ?? 1); setBidConfirmViewOnly(false); setBidConfirmOpen(true); }}
                 className="neu-btn-soft !h-[32px] !text-xs shrink-0"
               >
                 打开开标确认面板
@@ -1729,6 +1734,7 @@ export function ProjectDetailPanel({
                 } else if (stageKey === 'BID_EVALUATION') {
                   // UX 增强（2026-09-21）：round 取步骤卡传入值（卡片主体直开时 onSelect 尚未落地）
                   setBidConfirmRound(round ?? selectedRound);
+                  setBidConfirmViewOnly(false);
                   setBidConfirmOpen(true);
                 } else if (stageKey === 'AWARD_DECISION') {
                   setAwardFileMakerOpen(true);
@@ -1744,6 +1750,12 @@ export function ProjectDetailPanel({
               canArchive={canArchive}
               onOpenScoreStandard={actionsDisabled ? undefined : (round) => openScorePanel(round, false)}
               onViewScoreStandard={(round) => openScorePanel(round, true)}
+              onViewBidConfirm={(round) => {
+                // 旧轮只读回看（2026-12-07）：不受 actionsDisabled 限制（对齐查看评分标准）
+                setBidConfirmRound(round);
+                setBidConfirmViewOnly(true);
+                setBidConfirmOpen(true);
+              }}
               roundHasBidProject={(round) => bpRefs.some(r => (r.round ?? 1) === round)}
               onReopenStage={actionsDisabled ? undefined : async (stageKey, round) => {
                 // 旧轮全部只读（2026-10-23 流标统一流）：历史轮次不可重开扰动（后端闸不认旧轮，前端先拦）
@@ -3139,6 +3151,7 @@ export function ProjectDetailPanel({
         onClose={closeBidConfirm}
         project={item}
         round={bidConfirmRound}
+        viewOnly={bidConfirmViewOnly}
         onSyncProjectInfo={(info) => {
           const hasInvited = info.invitedSuppliers.length > 0;
           const hasExpert = info.expertInfo.length > 0;
