@@ -146,16 +146,18 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
       {bidDoc ? (
         /* 已上传状态 */
         <div className="mt-3 space-y-3">
-          {/* 文件卡：图标井 + 单行截断文件名（title 与文件名相同时不再整行重复平铺） */}
-          <div className="flex items-center gap-2.5 rounded-[10px] bg-[var(--surface)] px-3 py-2.5 shadow-[inset_0_1px_0_oklch(1_0_0/0.5),1px_1px_2px_oklch(0.55_0.03_258/0.05),-1px_-1px_1px_oklch(1_0_0/0.6)]">
-            <span className="neu-icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"><Lock size={15} className="text-[var(--accent-strong)]" /></span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[0.85rem] font-bold text-[var(--foreground)] leading-snug" title={bidDoc.title || bidDoc.fileName}>{bidDoc.title || bidDoc.fileName}</p>
-              <p className="truncate text-[11px] text-[var(--muted-foreground)]">
-                {bidDoc.fileName && bidDoc.fileName !== (bidDoc.title || bidDoc.fileName) && <>{bidDoc.fileName} · </>}{(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载
-              </p>
+          {/* 文件卡（2026-12-07 布局裁定）：名称整行换行完整显示，按钮独占下一行右对齐 */}
+          <div className="rounded-[10px] bg-[var(--surface)] px-3 py-2.5 shadow-[inset_0_1px_0_oklch(1_0_0/0.5),1px_1px_2px_oklch(0.55_0.03_258/0.05),-1px_-1px_1px_oklch(1_0_0/0.6)]">
+            <div className="flex items-start gap-2.5">
+              <span className="neu-icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"><Lock size={15} className="text-[var(--accent-strong)]" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="break-all text-[0.85rem] font-bold text-[var(--foreground)] leading-snug">{bidDoc.title || bidDoc.fileName}</p>
+                <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                  {bidDoc.fileName && bidDoc.fileName !== (bidDoc.title || bidDoc.fileName) && <>{bidDoc.fileName} · </>}{(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载
+                </p>
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="mt-2 flex items-center justify-end gap-1.5">
               <button type="button" onClick={openCfg} className="neu-btn-xs">修改配置</button>
               <button onClick={removeDoc} className="neu-btn-xs is-danger">删除</button>
             </div>
@@ -286,8 +288,8 @@ export function AddendumRefDocSection({ annId, bidDoc, onChanged, ensureAnnId }:
           <div className="flex items-center justify-between gap-2 rounded-[10px] bg-[var(--surface)] px-3 py-2"
             style={{ boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5), 1px 1px 2px oklch(0.55 0.03 258 / 0.05), -1px -1px 1px oklch(1 0 0 / 0.6)' }}>
             <div className="min-w-0">
-              <div className="truncate text-[0.85rem] font-bold text-[var(--foreground)] leading-snug" title={bidDoc.title || bidDoc.fileName}><Lock size={12} className="inline shrink-0" /> {bidDoc.title || bidDoc.fileName}</div>
-              <div className="text-[11px] text-[var(--muted-foreground)] truncate">{bidDoc.fileName && bidDoc.fileName !== (bidDoc.title || bidDoc.fileName) && <>{bidDoc.fileName} · </>}{(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载</div>
+              <div className="break-all text-[0.85rem] font-bold text-[var(--foreground)] leading-snug"><Lock size={12} className="inline shrink-0" /> {bidDoc.title || bidDoc.fileName}</div>
+              <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">{bidDoc.fileName && bidDoc.fileName !== (bidDoc.title || bidDoc.fileName) && <>{bidDoc.fileName} · </>}{(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载</div>
             </div>
             <button type="button" onClick={removeDoc} className="neu-btn-xs is-danger shrink-0">删除</button>
           </div>

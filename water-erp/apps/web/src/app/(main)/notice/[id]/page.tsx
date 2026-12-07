@@ -827,7 +827,12 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
       </div>
       </div>
 
-      {/* 发布配置 — 全宽，在双列网格下方 */}
+      {/* 发布配置 — 全宽，在双列网格下方。
+          采购公告不渲染本卡（2026-12-07 用户裁定删除，与「结构化信息」同口径）：发布/定时配置
+          收口到发布向导；publishConfig 状态与保存链不动——存量定时/可见范围随保存原样带回，
+          发布按钮仍按存量配置显「设定时发布」。定时警示在只读视图照常展示（viewDupPendingErr）。
+          其他类型（补遗/资格预审/政策等）编辑仍是主配置入口，照常渲染 */}
+      {type !== 'BID_NOTICE' && (
       <div className="neu-table-card p-5">
         <div className="text-xs font-bold text-[var(--accent-strong)] mb-4">发布配置</div>
         {/* 定时未生效警示（2026-10-29 审计 F）：定时时刻已过仍是草稿——发布被闸拒绝或服务异常滞留。
@@ -859,6 +864,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         )}
         <PublishConfigSection config={publishConfig} onChange={setPublishConfig} legacyRestricted={wasRestricted} />
       </div>
+      )}
       {dialog}
     </div>
   );
