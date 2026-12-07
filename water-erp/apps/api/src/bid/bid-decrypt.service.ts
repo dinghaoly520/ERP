@@ -20,7 +20,7 @@ import { randomUUID } from 'crypto';
 import { DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
 import type { DualEnvelope, EnvelopeFileEntry, EnvelopeRole, DualV3Envelope, DualV3FileEntry } from '@water-erp/ukey';
 
-/** 双信封 v2 角色 → 提交记录资产引用列（与 supplier-portal reupload-dual 的 ROLE_ASSET_KEYS 同构，勿漂移） */
+/** 双信封 v2 角色 → 提交记录资产引用列（与 supplier-portal decrypt-upload 的 DUAL_ROLE_ASSET_KEY 同构，勿漂移） */
 const DUAL_ROLE_ASSET_KEYS = {
   technical: 'technicalFileAssetId',
   business: 'businessFileAssetId',

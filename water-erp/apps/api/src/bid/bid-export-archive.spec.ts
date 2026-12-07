@@ -45,7 +45,7 @@ async function buildService(prisma: any) {
       { provide: StorageService, useValue: { upload: jest.fn().mockResolvedValue(undefined) } },
       { provide: 'BullQueue_tender-processing', useValue: {} },
       { provide: AdminKeyService, useValue: { readPrivateKey: jest.fn(), getActiveCert: jest.fn(), ensureBootstrap: jest.fn(), generate: jest.fn() } },
-      { provide: DualEnvelopeService, useValue: { verifySignature: jest.fn(), assertEnvelopeIntact: jest.fn(), decryptOuterFile: jest.fn(), verifyFieldsCommit: jest.fn() } },
+      { provide: DualEnvelopeService, useValue: { decryptOuterFile: jest.fn(), verifyFieldsCommit: jest.fn() } },
       { provide: SignatureService, useValue: { verify: jest.fn().mockReturnValue(false) } },
     ],
   }).compile();

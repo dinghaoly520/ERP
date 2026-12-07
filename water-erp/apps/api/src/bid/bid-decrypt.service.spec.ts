@@ -47,7 +47,7 @@ const ADMIN_KEY_SVC = {
 };
 const DUAL_ENVELOPE_SVC = {
   provide: DualEnvelopeService,
-  useValue: { verifySignature: jest.fn(), assertEnvelopeIntact: jest.fn(), decryptOuterFile: jest.fn(), verifyFieldsCommit: jest.fn() },
+  useValue: { decryptOuterFile: jest.fn(), verifyFieldsCommit: jest.fn() },
 };
 const BID_SERVICE_STUB = { autoHandoverIfDone: jest.fn(), attributePendingDualSuppliers: jest.fn() };
 

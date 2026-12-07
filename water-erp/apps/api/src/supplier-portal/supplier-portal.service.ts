@@ -36,7 +36,7 @@ import { OID_SM2_ECC, parseCertificate } from '../common/crypto/x509/x509-cert';
 import { TrustStore } from '../common/crypto/x509/trust-store';
 import { ERR_PUBLIC_KEY_INVALID_SUPPLIER } from '../common/error-codes';
 import { DualEnvelopeService } from '../common/crypto/dual-envelope.service';
-import { canonicalEnvelopeHash, sha256Hex, canonicalJson, computeV3FieldsCommit } from '@water-erp/ukey';
+import { sha256Hex, canonicalJson, computeV3FieldsCommit } from '@water-erp/ukey';
 import type { DualEnvelope, EnvelopeRole, SealedFields, DualV3Envelope, V3Fields } from '@water-erp/ukey';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
 import { BidBackupService, BackupFileRole, StagedBackup } from '../bid-backup/bid-backup.service';
@@ -1048,26 +1048,6 @@ export class SupplierPortalService {
       where: { supplierId },
       orderBy: [{ bindingStatus: 'asc' }, { boundAt: 'desc' }],
     });
-  }
-
-  /**
-   * D2 时点闸门②③（投递/补传验签）：ACTIVE 且未过期（expiresAt null=长期）才可信为本次签名主体。
-   * - ACTIVE 但已过期 → 400 CERT_EXPIRED（换证+重绑指引）
-   * - 不存在/非 ACTIVE → 返回 null（调用方走既有 SM2_SIGNATURE_INVALID 收紧口径，不回退旧列）
-   * 历史签名复验不走此闸——签名有效性以签署时点为准（复验由 D4 签时快照承担）。
-   */
-  private async findActiveUnexpiredCert(supplierId: string, certSn: string) {
-    const cert = await this.prisma.supplierCert.findFirst({
-      where: { supplierId, certSn, bindingStatus: 'ACTIVE' },
-    });
-    if (!cert) return null;
-    if (cert.expiresAt && cert.expiresAt.getTime() <= Date.now()) {
-      throw new BadRequestException({
-        error: '绑定的 CA 证书已过期，请换发新证书并在「证书与U盾」页重新绑定后再投递',
-        code: 'CERT_EXPIRED',
-      });
-    }
-    return cert;
   }
 
   /**
@@ -2787,24 +2767,6 @@ export class SupplierPortalService {
     }
   }
 
-  /**
-   * 新轨补传（双信封 v2 · ）：dual-v2 解密异常恢复走供应商端双层重封。
-   * 与旧轨 reuploadBidFile 的本质差异：C_outer 是客户端双层加密产物（C_inner=SM4(DEK_S) → C_outer=SM4(DEK_A)），
-   * 服务端无任何一把 DEK 明文，KMS 重封管线不可用——重新双层加密由供应商客户端完成，
-   * 本端点 multipart 的 file 字段收的就是新 C_outer 密文（非明文），另交重签后的整体新 envelope 与 signature。
-   *
-   * 门控：供应商本人（supplierId 由登录态解析，submission 以 supplierId_projectId 定位）+ 阶段 OPENING +
-   * 已提交 dual-v2 submission + 该 role 的 FileAsset 在位且有 sha256。
-   * SHA-256 闸门（镜像旧轨拦截块语义）：新信封 files[role].sha256（新明文哈希声明）必须 == 原始 FileAsset.sha256
-   * （明文锚点）——密文可重封、明文不可替换；不符 → 400 FILE_HASH_MISMATCH + 监督日志「新轨补传拦截」+ WS 异常事件。
-   * 验签链（收紧口径，同 submitBid）：active 管理方证书匹配 adminCertId → certSn 命中本供应商 ACTIVE SupplierCert →
-   * canonicalEnvelopeHash SM2 验签 → fieldsCommit/fieldsSha256 与投递锚点逐字相等（Critical：开标期不得借补传改价）
-   * → assertEnvelopeIntact 全量 declared（多角色保全：他角色密封件不得在整体替换中丢失）。
-   * 恢复：新 C_outer 落 MinIO（dual-reupload/ 前缀，不覆盖原密文）→ FileAsset.sealedPath 指新密文
-   * （sha256 明文锚点不动、clientEncrypted 保持）→ submission 更新 envelope/signature/fileHash（canonicalEnvelopeHash）/
-   * signedAt → bidSupplier 重置 decryptStatus PENDING / decryptError null → 监督日志「新轨补传（供应商端双层重封）」。
-   * 自动重解密：decrypt-outer / decrypt-upload 的幂等管线落地后自然覆盖，本端点不重复触发。
-   */
   /** dual-v3 投递（Task4）：P7 验签 → CAS 版本快照 → outbox */
   private async submitBidV3(supplierId: string, projectId: string, data: BidSubmissionData) {
     const op = await this.prisma.caOperation.findUnique({ where: { id: data.operationId! } });
@@ -3039,214 +3001,6 @@ export class SupplierPortalService {
       }
       throw err;
     }
-  }
-
-  async reuploadDualEnvelope(
-    supplierId: string,
-    projectId: string,
-    input: {
-      role: string;
-      envelopeJson: string;        // 整体新 envelope（multipart text field，JSON string）
-      signature?: string;          // 供应商证书私钥对 canonicalEnvelopeHash(新 envelope) 的 SM2 签名
-      ciphertext: Buffer;          // 新 C_outer（客户端重新双层加密产物，非明文）
-      ciphertextSha256?: string;   // 可选：客户端自报密文哈希（传输完整性，提供即校验）
-    },
-  ): Promise<{ recovered: true; message: string }> {
-    // 角色字段映射（同旧轨 reuploadBidFile 三角色；bond 为程序性文件不入恢复通道）
-    const ROLE_MAP = {
-      technical:   { assetIdKey: 'technicalFileAssetId' },
-      business:    { assetIdKey: 'businessFileAssetId' },
-      coverLetter: { assetIdKey: 'coverLetterAssetId' },
-    } as const;
-    const fields = ROLE_MAP[input.role as keyof typeof ROLE_MAP];
-    if (!fields) throw new BadRequestException({ error: '无效文件角色', code: 'INVALID_ROLE' });
-
-    // 阶段门：仅 OPENING（评标开始后锁死，同旧轨）
-    const project = await this.prisma.bidProject.findUnique({
-      where: { id: projectId }, select: { stage: true, bondRequired: true },
-    });
-    if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    if (project.stage !== 'OPENING') {
-      throw new ForbiddenException({ error: '仅开标阶段可补传投标文件', code: 'STAGE_NOT_OPENING' });
-    }
-
-    // 成员 + 投递记录（供应商本人：supplierId 源自登录态，天然无法冒名）
-    const bidSupplier = await this.prisma.bidSupplier.findFirst({ where: { projectId, supplierId } });
-    if (!bidSupplier) throw new BadRequestException({ error: '供应商投标记录不存在', code: 'NOT_FOUND' });
-    const submission = await this.prisma.supplierBidSubmission.findUnique({
-      where: { supplierId_projectId: { supplierId, projectId } },
-    });
-    if (!submission || submission.status !== 'submitted') {
-      throw new BadRequestException({ error: '供应商未提交投标文件', code: 'NO_SUBMISSION' });
-    }
-    if (submission.envelopeVersion !== 'dual-v2') {
-      throw new BadRequestException({ error: '该项目为历史投递方式，请走主持端补传通道', code: 'NOT_DUAL_TRACK' });
-    }
-
-    // 原始明文锚点：该 role 的 FileAsset 须在位且有 sha256
-    const assetId = submission[fields.assetIdKey] as string | null;
-    if (!assetId) throw new BadRequestException({ error: `缺少${input.role} 文件引用`, code: 'NO_FILE_REF' });
-    const originalAsset = await this.prisma.fileAsset.findUnique({ where: { id: assetId } });
-    if (!originalAsset || !originalAsset.sha256) {
-      throw new BadRequestException({ error: '原始文件记录缺失，无法校验', code: 'FILE_RECORD_MISSING' });
-    }
-
-    // 解析新信封（multipart text field 传 JSON string）
-    let envelope: DualEnvelope;
-    try {
-      const parsed = JSON.parse(input.envelopeJson);
-      if (!parsed || typeof parsed !== 'object' || parsed.version !== 'dual-v2'
-        || typeof parsed.certSn !== 'string' || typeof parsed.adminCertId !== 'string'
-        || typeof parsed.fieldsCommit !== 'string'
-        || !parsed.sealedFields || typeof parsed.sealedFields !== 'object'
-        || !parsed.files || typeof parsed.files !== 'object') {
-        throw new Error('bad envelope shape');
-      }
-      envelope = parsed;
-    } catch {
-      throw new BadRequestException({ error: '投标文件数据格式不对，请重新生成后投递', code: 'INVALID_ENVELOPE' });
-    }
-
-    // SHA-256 安全闸门：新信封声明的新明文哈希必须与原始标书明文一致（密文可重封、明文不可替换）
-    const entry = envelope.files[input.role as EnvelopeRole];
-    if (!entry || entry.sha256 !== originalAsset.sha256) {
-      const detail = !entry
-        ? `新信封缺少 ${input.role} 密封件条目`
-        : `${input.role} 文件明文 SHA-256 与原始标书不一致`;
-      this.logger.warn(`reupload-dual SHA-256 mismatch: supplier=${bidSupplier.supplierName} role=${input.role} original=${originalAsset.sha256} declared=${entry?.sha256 ?? '(missing)'}`);
-      // 安全事件审计：疑似标书替换尝试，通知监督端（镜像旧轨 reupload 拦截块语义）
-      this.prisma.bidSupervisionLog.create({
-        data: { projectId, time: new Date(), role: '供应商', target: bidSupplier.supplierName,
-          action: '新轨补传拦截', result: `${detail}，拒绝恢复（疑似替换尝试）`, riskFlag: '高风险' },
-      }).catch((dbErr) =>
-        this.logger.warn(`新轨补传拦截监督日志写入失败（拦截已生效）: supplier=${bidSupplier.supplierName} role=${input.role} err=${(dbErr as Error).message}`),
-      );
-      this.gateway?.notifyAnomaly(projectId, {
-        type: 'tamper_attempt', supplierId: bidSupplier.id, supplierName: bidSupplier.supplierName,
-        detail: `${input.role} 新轨补传被拦截：${detail}`, severity: 'danger',
-      });
-      throw new BadRequestException({
-        error: !entry
-          ? `${detail}，拒绝恢复`
-          : '新信封明文哈希与原始标书不一致（SHA-256 不匹配），疑似非原始文件，拒绝恢复',
-        code: 'FILE_HASH_MISMATCH',
-      });
-    }
-
-    // 验签链（收紧口径，同 submitBid）：管理方证书 → ACTIVE SupplierCert → SM2 验签
-    // signature 缺失在入口显式拒收，不以空串冒充「验签失败」。
-    if (!input.signature) {
-      throw new BadRequestException({ error: '缺少签名或签名验证失败', code: 'SM2_SIGNATURE_INVALID' });
-    }
-    const activeCert = await this.prisma.adminEncryptionCert.findFirst({ where: { active: true } });
-    if (!activeCert || envelope.adminCertId !== activeCert.id) {
-      throw new BadRequestException({ error: '管理方加密证书已变更，请重新加密上传', code: 'ADMIN_CERT_CHANGED' });
-    }
-    const cert = await this.findActiveUnexpiredCert(supplierId, envelope.certSn); // D2：ACTIVE 且未过期（CERT_EXPIRED 闸）
-    const verified = cert
-      ? await this.dualEnvelope.verifySignature(envelope, input.signature, cert.publicKey)
-      : false;
-    if (!cert || !verified) {
-      throw new BadRequestException({ error: '未找到有效绑定证书或签名验证失败', code: 'SM2_SIGNATURE_INVALID' });
-    }
-
-    // Critical（spec v6 §5.6）：唱标字段密封件不得变更——补传仅恢复文件，不得重签价格信封。
-    //    开标期供应商可先听他人唱标，再借「补传」重算 fieldsCommit/fieldsSha256 并用自己证书重签
-    //    （签名链完全合法，SHA 闸门只锁 files[role] 拦不住）——新信封 fieldsCommit 与
-    //    sealedFields.fieldsSha256 必须与投递时 submission.envelope 原值逐字相等，不等即拒收。
-    const originalEnvelope = (submission.envelope ?? null) as DualEnvelope | null;
-    if (!originalEnvelope?.fieldsCommit || !originalEnvelope.sealedFields?.fieldsSha256
-      || envelope.fieldsCommit !== originalEnvelope.fieldsCommit
-      || envelope.sealedFields.fieldsSha256 !== originalEnvelope.sealedFields.fieldsSha256) {
-      this.prisma.bidSupervisionLog.create({
-        data: { projectId, time: new Date(), role: '供应商', target: bidSupplier.supplierName,
-          action: '新轨补传拦截', result: `${input.role} 唱标字段密封件（fieldsCommit/fieldsSha256）与投递时不一致，拒绝恢复（疑似借补传改价）`, riskFlag: '高风险' },
-      }).catch((dbErr) =>
-        this.logger.warn(`新轨补传拦截监督日志写入失败（拦截已生效）: supplier=${bidSupplier.supplierName} role=${input.role} err=${(dbErr as Error).message}`),
-      );
-      throw new BadRequestException({ error: '唱标字段密封件不得变更（补传仅恢复文件）', code: 'FIELDS_COMMIT_CHANGED' });
-    }
-
-    // 多角色保全：单角色补传不得整体替换信封——submission 每个非空 assetId 的角色
-    //    （technical/business/coverLetter + bondRequired 时的 bond），新信封对应条目必须在位且
-    //    sha256 等于该 FileAsset 明文锚点（assertEnvelopeIntact 全量 declared，防客户端 JSON
-    // 整体替换时静默丢失他角色密封件）
-    const ROLE_ASSET_KEYS = {
-      technical: 'technicalFileAssetId', business: 'businessFileAssetId',
-      coverLetter: 'coverLetterAssetId', bond: 'bidBondAssetId',
-    } as const;
-    const declared: Array<{ role: EnvelopeRole; sha256: string }> = [];
-    for (const [role, key] of Object.entries(ROLE_ASSET_KEYS) as Array<[EnvelopeRole, (typeof ROLE_ASSET_KEYS)[EnvelopeRole]]>) {
-      if (role === 'bond' && !project.bondRequired) continue;
-      const rid = submission[key] as string | null;
-      if (!rid) continue;
-      if (rid === assetId) {
-        declared.push({ role, sha256: originalAsset.sha256 }); // 补传角色：锚点已取，免重复查询
-        continue;
-      }
-      const asset = await this.prisma.fileAsset.findUnique({ where: { id: rid } });
-      if (!asset?.sha256) {
-        throw new BadRequestException({ error: '原始文件记录缺失，无法校验', code: 'FILE_RECORD_MISSING' });
-      }
-      declared.push({ role, sha256: asset.sha256 });
-    }
-    this.dualEnvelope.assertEnvelopeIntact(envelope, declared);
-
-    // 传输完整性（可选）：客户端自报密文哈希与上传密文比对
-    const ciphertextSha = crypto.createHash('sha256').update(input.ciphertext).digest('hex');
-    if (input.ciphertextSha256 && input.ciphertextSha256 !== ciphertextSha) {
-      throw new BadRequestException({ error: '上传密文哈希与自报值不一致（传输损坏或截断）', code: 'CIPHERTEXT_HASH_MISMATCH' });
-    }
-
-    // 新 C_outer 落 MinIO（独立 dual-reupload/ 前缀，不覆盖原密文——保留存证）
-    const sealedPath = `dual-reupload/${projectId}/${supplierId}/${input.role}-${Date.now()}.enc`;
-    try {
-      await minioClient.putObject(MINIO_BUCKET, sealedPath, input.ciphertext, input.ciphertext.length, {
-        'Content-Type': 'application/octet-stream',
-      });
-    } catch (err) {
-      this.logger.error(`reupload-dual MinIO putObject failed: ${sealedPath}`, (err as Error).stack);
-      throw new BadRequestException({ error: '文件存储失败，请重试', code: 'STORAGE_FAILED' });
-    }
-
-    // 事务：FileAsset 指新密文 + submission 换信封 + bidSupplier 重置 PENDING + 监督日志
-    const now = new Date();
-    await this.prisma.$transaction(async (tx) => {
-      // sha256 明文锚点不动；clientEncrypted 保持 true——新密文仍是客户端双层加密产物（区别于旧轨服务端重加密置 false）
-      await tx.fileAsset.update({
-        where: { id: assetId },
-        data: { sealedPath, encrypted: true },
-      });
-      await tx.supplierBidSubmission.update({
-        where: { supplierId_projectId: { supplierId, projectId } },
-        data: {
-          envelope: envelope as unknown as Prisma.InputJsonValue,
-          signature: input.signature ?? null,
-          fileHash: await canonicalEnvelopeHash(envelope),
-          signedAt: now,
-          // T12 契约（原注释钉死）：补传换新 C_outer 后必须重置解外层标记——
-          // 否则 decrypt-outer 的幂等跳过会因旧标记残留而永久跳过新 C_outer，旧 C_inner 归属链永不刷新。
-          outerDecryptedAt: null,
-          innerAssets: Prisma.DbNull,
-        },
-      });
-      await tx.bidSupplier.update({
-        // 若 decrypt-outer 新增 outerDecryptedAt/packageFetchedAt 等状态标记，
-        // 本端点必须同步重置——否则其幂等跳过逻辑会因旧标记残留而跳过补传后的新 C_outer，旧 C_inner 永不刷新。
-        where: { id: bidSupplier.id },
-        data: { decryptStatus: 'PENDING', decryptError: null, decryptedAt: null },
-      });
-      await tx.bidSupervisionLog.create({
-        data: { projectId, time: now, role: '供应商', target: bidSupplier.supplierName,
-          action: '新轨补传（供应商端双层重封）', result: `${input.role} 文件已恢复（明文 SHA-256 一致，信封已重签）`, riskFlag: '高风险' },
-      });
-    });
-    this.gateway?.notifySupervisionLog(projectId, {
-      role: '供应商', action: '新轨补传（供应商端双层重封）', target: bidSupplier.supplierName,
-      result: `${input.role} 文件已恢复（明文 SHA-256 一致，信封已重签）`, riskFlag: '高风险',
-    });
-
-    return { recovered: true, message: '已恢复，请等待开标解密' };
   }
 
   /* 供应商解内层（dual-v2）—— opening-package + decrypt-upload */
