@@ -3326,7 +3326,8 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       }).getAttachmentFile('att-1');
 
       expect(result.buffer.toString()).toBe('from-minio');
-      expect(result.mimeType).toBe('application/pdf');
+      // 类型改按内容识别（审计第 2 处 N9-1）：这段样本不是 PDF，不再回库里声明的类型
+      expect(result.mimeType).toBe('application/octet-stream');
       expect(result.fileName).toBe('谈判文件.pdf');
       expect(writeFileMock).toHaveBeenCalledWith(
         expect.stringContaining(ATT_ROW.objectKey),
@@ -3937,6 +3938,48 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
         fileName: '../../secret.pdf',
         filePath: join(monthDir, '同名项目（2）', '1.采购文件', 'secret.pdf'),
       });
+    });
+
+    it('归档取件的响应恒带 X-Content-Type-Options: nosniff', async () => {
+      await seedArchives();
+      const { service, prisma } = makeArchiveService();
+      prisma.projectManagementItem.findFirst.mockResolvedValue(archivedItem());
+
+      const { headers } = await collect((res) => service.serveArchiveFile('round-b', 'TENDER_DOCUMENT', 0, res as never));
+
+      expect(headers).toContainEqual(['X-Content-Type-Options', 'nosniff']);
+    });
+  });
+
+  describe('附件下载按内容识别（审计第 2 处：封 N9-1）', () => {
+    const ATT_ROW = (mimeType: string) => ({ id: 'att-1', fileName: 'x.pdf', objectKey: 'project-management/100-x.pdf', mimeType });
+    const localHit = (buffer: Buffer) => {
+      (stat as jest.Mock).mockResolvedValue({ isFile: () => true });
+      (readFile as jest.Mock).mockResolvedValue(buffer);
+    };
+
+    it('库里写的是 text/html、内容是 PDF → application/pdf', async () => {
+      const { service, prisma } = makeService();
+      localHit(Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF'));
+      prisma.attachment.findUnique.mockResolvedValue(ATT_ROW('text/html'));
+
+      await expect(service.getAttachmentFile('att-1')).resolves.toMatchObject({ mimeType: 'application/pdf' });
+    });
+
+    it('认不出内容 → application/octet-stream，不认库里的声明类型', async () => {
+      const { service, prisma } = makeService();
+      localHit(Buffer.from('<script>alert(1)</script>'));
+      prisma.attachment.findUnique.mockResolvedValue(ATT_ROW('application/pdf'));
+
+      await expect(service.getAttachmentFile('att-1')).resolves.toMatchObject({ mimeType: 'application/octet-stream' });
+    });
+
+    it('空文件：不去读文件头，按 application/octet-stream 下发、长度 0', async () => {
+      const { service, prisma } = makeService();
+      localHit(Buffer.alloc(0));
+      prisma.attachment.findUnique.mockResolvedValue(ATT_ROW('application/pdf'));
+
+      await expect(service.getAttachmentFile('att-1')).resolves.toMatchObject({ mimeType: 'application/octet-stream', buffer: Buffer.alloc(0) });
     });
   });
 });

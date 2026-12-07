@@ -106,3 +106,19 @@ const EXTENSION_BY_MIME: Record<string, string> = {
 export function extensionForMime(mime: string): string | null {
   return EXTENSION_BY_MIME[mime] ?? null;
 }
+
+/**
+ * 可以在页面里内联显示的类型：PDF 与四种图片。
+ * 只认按文件头识别出的结果（detectMimeByMagic 的返回值）——库里的 mimeType 是上传时的自报，不作数。
+ */
+export const INLINE_ATTACHMENT_MIME_TYPES: ReadonlySet<string> = new Set<DetectedMime>([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+]);
+
+export function isInlineAttachmentMime(mime: string): boolean {
+  return INLINE_ATTACHMENT_MIME_TYPES.has(mime);
+}

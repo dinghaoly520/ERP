@@ -1,4 +1,4 @@
-import { detectMimeByMagic, extensionForMime, matchesFileContentPolicy, PDF_WORD_IMAGE_MIME_TYPES } from './file-content-policy';
+import { detectMimeByMagic, extensionForMime, isInlineAttachmentMime, matchesFileContentPolicy, PDF_WORD_IMAGE_MIME_TYPES } from './file-content-policy';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -64,5 +64,12 @@ describe('detectMimeByMagic（审计第 5 处）', () => {
       expect(matchesFileContentPolicy({ originalname, mimetype, buffer }, PDF_WORD_IMAGE_MIME_TYPES)).toBe(true);
       expect(detectMimeByMagic(buffer)).toBe(mimetype);
     }
+  });
+});
+
+describe('isInlineAttachmentMime（审计第 2 处 N9-1）', () => {
+  it('只认 PDF 与四种图片；Word、Excel、压缩包、网页脚本、未知类型都不内联', () => {
+    for (const m of ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp']) expect(isInlineAttachmentMime(m)).toBe(true);
+    for (const m of ['text/html', 'application/zip', 'application/octet-stream', DOCX_MIME, XLSX_MIME, 'image/svg+xml', '']) expect(isInlineAttachmentMime(m)).toBe(false);
   });
 });

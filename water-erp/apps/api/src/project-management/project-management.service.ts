@@ -6938,6 +6938,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     const mimeType = mimeTypes[ext] || 'application/octet-stream';
 
+    // 恒带 nosniff：浏览器不得越过给出的类型自行嗅探（审计第 2 处 N9-1）
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(attachment.fileName)}"`);
 
@@ -8561,7 +8563,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return localPath;
   }
 
-  /** 直接返回附件原始文件（供 iframe 查看模式使用）。 */
+  /**
+   * 直接返回附件原始文件（供 iframe 查看模式使用）。
+   * mimeType 是按文件头识别的结果（认不出为 application/octet-stream），不回库里声明的类型——
+   * 那是上传时的自报，存量行可能把网页脚本存成了「PDF」（审计第 2 处 N9-1）。
+   */
   async getAttachmentFile(attachmentId: string): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
     const attachment = await this.prisma.attachment.findUnique({
       where: { id: attachmentId },
@@ -8576,7 +8582,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
       });
     }
     const buffer = await readFile(filePath);
-    return { buffer, mimeType: attachment.mimeType, fileName: attachment.fileName };
+    return {
+      buffer,
+      mimeType: detectMimeByMagic(buffer.subarray(0, 4096)) ?? 'application/octet-stream',
+      fileName: attachment.fileName,
+    };
   }
 
   /** 获取项目附件文件的纯文本内容（保留供旧代码兼容）。 */

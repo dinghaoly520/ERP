@@ -43,6 +43,7 @@ import { CompanyScopeService } from '../company/company-scope';
 import { PmiOwnershipGuard } from './pmi-ownership.guard';
 import { PmiPending } from './pmi-pending.interceptor';
 import { PmiStageUploadService } from './pmi-stage-upload.service';
+import { isInlineAttachmentMime } from '../upload/file-content-policy';
 import { ApiOperation } from '@nestjs/swagger';
 
 @Roles('leader', 'admin', 'staff')
@@ -585,8 +586,12 @@ export class ProjectManagementController {
     @Res() res: Response,
   ) {
     const data = await this.projectManagementService.getAttachmentFile(attachmentId);
-    res.setHeader('Content-Type', data.mimeType);
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(data.fileName)}"`);
+    // 类型只认服务按文件头识别的结果：PDF 与图片内联预览，其余一律按附件下发、类型统一为 octet-stream；
+    // 恒带 nosniff，浏览器不得自行嗅探（审计第 2 处 N9-1）
+    const inline = isInlineAttachmentMime(data.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', inline ? data.mimeType : 'application/octet-stream');
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(data.fileName)}"`);
     res.send(data.buffer);
   }
 
