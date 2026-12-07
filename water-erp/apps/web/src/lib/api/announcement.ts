@@ -229,9 +229,11 @@ export interface Participant {
   submittedAt?: string | null;
   /** 参与意向确认时间（2026-11-12；null=未确认） */
   intentConfirmedAt?: string | null;
-  /** 三项操作最近一次 IP（2026-12-07；null=未发生/存量无值——不渲染） */
+  /** 最近一次下载采购文件的 IP（2026-12-07；null=未发生/存量无值——不渲染） */
   lastDownloadIp?: string | null;
+  /** 首次确认意向的 IP（幂等确认不刷新，与 intentConfirmedAt 同口径；null 不渲染） */
   confirmedIp?: string | null;
+  /** 最近一次递交的 IP（撤回后重投随 submittedAt 刷新；null 不渲染） */
   submittedIp?: string | null;
 }
 export interface ParticipantsResult {

@@ -6,7 +6,7 @@
 
 **现状**：三张业务表（`BidDocumentAccess` / `SupplierBidIntent` / `SupplierBidSubmission`）均无 IP 列；但后端 OperationLog 已对这三类请求逐条记 IP（`GET /supplier-portal/bid-documents/:announcementId/download`、`POST /supplier-portal/bid-projects/:id/confirm-intent`、`POST /supplier-portal/bid-submissions/:projectId/submit` 均不在操作日志排除表），admin 可在 :3005「系统管理 → 操作日志」事后按用户/路径筛查。差距仅在于：业务表没落 IP、投标情况界面看不到、操作日志页 admin 专属且不按供应商聚合。
 
-**目标**：三项操作各落「最近一次操作 IP」到业务列，随 `getParticipants` 响应透出，公告侧两个展示面直接显示。staff/leader/admin 均可见。
+**目标**：三项操作各落「最近一次操作 IP」到业务列，随 `getParticipants` 响应透出，公告侧两个展示面直接显示。内部角色（staff/leader/bid_host/admin）均可见。
 
 ## 数据模型
 
@@ -44,7 +44,7 @@
 2. **公告详情卡片**（`apps/web/src/app/(main)/notice/[id]/page.tsx` ReadOnlyView）：副行各段括号附 IP——`最近下载 …（1.2.3.4）`、`意向确认于 …（1.2.3.4）`、`递交于 …（1.2.3.4）`，仅对应字段非空时追加。
 3. `apps/web/src/lib/api/announcement.ts` 的 `Participant` 接口加三个可选字段（`lastDownloadIp?` / `confirmedIp?` / `submittedIp?`，`string | null`）。
 
-**不改**：项目详情面板「供应商参与」、开标确认面板（二者数据同源、响应已带字段，展示后续按需）；供应商端任何页面（IP 属内部管理面信息，不对供应商展示）。
+**不改**：项目详情面板「供应商参与」（经 `getProjectParticipants` 复用 `getParticipants` 响应，已随带三个 IP 字段，展示后续按需）；开标确认面板（数据来自 `bid.service.ts` 的独立显式 select 查询，不含 IP，无需处理）；供应商端任何页面（IP 属内部管理面信息，不对供应商展示——供应商门户整行回传投递行的查询一律 `omit: { submittedIp: true }`，见 `supplier-portal.service.ts`）。
 
 ## 存量与历史分工
 
@@ -55,9 +55,12 @@
 
 IP 明文落列，与 OperationLog 同口径（`LOG_PII_MASK` 只打码手机号/身份证/银行卡/邮箱，不含 IP；操作日志本就明文记 IP）。不进 `FIELD_ENC_SECRET` 加密域。记录操作 IP 属网络日志留存的常规义务，对 staff/leader 展示属采购操作留痕正当用途。生产 `TRUST_PROXY=1` 已保证反代后取到真实客户端 IP；dev 环境为回环地址属预期。
 
+业务列的 IP 取自请求头（`getClientIp`，X-Forwarded-For 最左段），**不作证据采信、以网关日志为准**；格式未经校验，异常值以操作日志交叉核对。
+
 ## 测试
 
 - `bid-document.service.spec.ts`：下载落 IP——新建行带 `lastDownloadIp`、再次下载刷新。
 - `supplier-portal` 相关 spec：`confirmBidIntent` 首次落 `confirmedIp`、重复确认不刷；`submitBid` create/update 两分支落 `submittedIp`；草稿保存不落。
 - `announcement.service.spec.ts`：`getParticipants` 透出三字段（含 null 缺省）。
+- `supplier-portal.service.spec.ts`「submittedIp 不向供应商透出」：供应商门户整行回传投递行的六处查询均带 `omit: { submittedIp: true }`（mock 按查询参数模拟 omit 语义，服务漏传即红）。
 - 迁移为纯加列，无数据搬运。
