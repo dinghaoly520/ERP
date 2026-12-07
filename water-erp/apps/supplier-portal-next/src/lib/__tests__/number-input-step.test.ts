@@ -49,7 +49,11 @@ function sourceFiles(dir = SRC, out: Source[] = []): Source[] {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       sourceFiles(full, out);
-    } else if (/\.([jt]sx?|mjs)$/.test(entry.name) && !/\.(d\.ts|test|spec)\.[cm]?[jt]sx?$/.test(entry.name)) {
+    } else if (
+      /\.([jt]sx?|mjs)$/.test(entry.name)
+      && !/\.d\.[cm]?ts$/.test(entry.name)
+      && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(entry.name)
+    ) {
       const raw = readFileSync(full, "utf8");
       out.push(remember({ file: full.slice(SRC.length + 1), raw, src: stripComments(raw) }));
     }
@@ -522,6 +526,17 @@ test("多轮报价页报价框的步长是 0.01（元，接口限 2 位小数）
   const price = numberInputs(sourceFiles().filter((s) => s.file === QUOTE_PAGE)).filter((t) => /\bquotePriceText\b/.test(t.text));
   assert.equal(price.length, 1, "多轮报价页里取 quotePriceText 的数字输入框应恰好一个——取不到或取到多个，先看是不是换了写法");
   assert.equal(price[0].step, "0.01", `多轮报价页 ${QUOTE_PAGE}:${price[0].line} 的报价框步长是「${price[0].step || "没写"}」：接口限 2 位小数（元），步长要是 0.01`);
+});
+
+test("扫描不算类型声明文件：本机开发服务生成的 next-env.d.ts 在的时候，扫描照常能跑", () => {
+  // 这类文件不入库（.gitignore），流水线上没有；本机起过开发服务就有。原来的排除写法对不上「.d.ts」结尾
+  // （要求 .ts 后面还有一段扩展名），纯声明文件进了扫描——转译器对它不出产物，整份用例直接报错
+  const scanned = sourceFiles().map((s) => s.file);
+  assert.deepEqual(
+    scanned.filter((f) => /\.d\.[cm]?ts$/.test(f)),
+    [],
+    "类型声明文件不进扫描——里面没有输入框；进了扫描，建语法树那一步就会出错",
+  );
 });
 
 test("门户里每个数字输入框都写明步长（提交页、多轮报价页都要扫到）", () => {
