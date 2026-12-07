@@ -622,33 +622,19 @@ function BidDetailInner() {
                 </div>
               )}
 
-              {/* ═══ 资质要求（2026-11-24 UI 重构：独立卡，不再混在正文卡里）═══ */}
-              {(() => {
-                // 资质要求（2026-11-24 用户裁定）：正文同源 qualificationConditions 优先——
-                // announcement.metadata.qualification 是公告编写时 AI 填充的报名/资格长文（含编造日期），
-                // 正文「资格条件」才是问卷 canonical 值；无公告（邀请书项目）回落项目列
-                const meta = ((project.announcement?.metadata ?? {}) as Record<string, any>);
-                const qualification = String(meta.qualificationConditions ?? "").trim() || project.qualification;
-                if (!qualification && !project.qualityRequirement) return null;
-                return (
-                  <div className="content-card neu-card">
-                    <div className="cc-card-hd">资质要求</div>
-                    <div className="cc-conds">
-                      {qualification && (
-                        <div className="cc-cond">
-                          <p className="cc-cond-bd">{qualification}</p>
-                        </div>
-                      )}
-                      {project.qualityRequirement && (
-                        <div className="cc-cond">
-                          <span className="cc-cond-hd">质量要求</span>
-                          <p className="cc-cond-bd">{project.qualityRequirement}</p>
-                        </div>
-                      )}
+              {/* ═══ 质量要求：采购端建项时填写的项目质量目标（唱标带出），项目填写了才出卡 ═══
+                  「资质要求」卡已删（2026-12-07 用户裁定）：那段文字取自公告编写时的资格条件，与公告正文
+                  重复——资格要求以公告正文、采购文件为准，不再单独出卡 ═══ */}
+              {project.qualityRequirement && (
+                <div className="content-card neu-card">
+                  <div className="cc-card-hd">质量要求</div>
+                  <div className="cc-conds">
+                    <div className="cc-cond">
+                      <p className="cc-cond-bd">{project.qualityRequirement}</p>
                     </div>
                   </div>
-                );
-              })()}
+                </div>
+              )}
 
               {/* ═══ 公告正文 ═══ */}
               <div className="content-card neu-card">
