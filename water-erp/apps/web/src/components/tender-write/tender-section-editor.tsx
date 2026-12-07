@@ -1143,6 +1143,13 @@ export function TenderSectionEditor({
                       project={live.project}
                       round={live.round}
                       aiContext={aiContextFor(live.documentType)}
+                      // 提取源候选与项目详情·评分标准面板同源（2026-12-07）：该轮 03「采购文件」
+                      // 附件——编写域导出/手动上传后即可作 AI 提取源。此前编写域 live 挂载不传，
+                      // 「AI 全部提取」因无源收起、逐项「AI 补充建议」却照常显示，点击即 toast
+                      // 「请先在「采购文件编写」导出」——人在编写页里被指回编写页，自相矛盾
+                      tenderCandidates={live.project.stages.find(
+                        (s) => s.stageKey === 'TENDER_DOCUMENT' && (s.round ?? 1) === live.round,
+                      )?.attachments ?? []}
                       hideClauseLinks
                     />
                   ) : (

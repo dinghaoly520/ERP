@@ -49,6 +49,10 @@ interface Props {
    *  单文件/已选源直接返回；多文件未选时弹同一选择器，选定落定、取消返回 null（中止提取）。
    *  null 返回后不再静默走后端「该轮最新附件」兜底。 */
   resolveSource?: () => Promise<{ attachmentId: string; fileName: string } | null>;
+  /** 提取源可用性（2026-12-07，与「AI 全部提取」同口径）：无源（既无显式 extractSource 也无
+   *  「采购文件」附件）时逐项「AI 补充建议」一并收起——此前照常显示，点击只能 toast
+   *  「采购文件未就绪」（编写域实录：人在采购文件编写页里被指回编写页导出，自相矛盾）。 */
+  extractCapability?: boolean;
   /** local 模式写操作面（一体化 spec Task 7）：提供时增删改全部走它（带 item.id 前参），
    *  不走 bid API——与 projectId 二选一，由挂载方保证其一存在 */
   pointOps?: LocalPointOps;
@@ -59,7 +63,7 @@ interface Props {
  * 全部收编——行=半透白凸面、按钮=neu-btn-xs、输入=workbench-input 紧凑变体、
  * 两弹窗=workbench Modal（token 蒙层+focus trap+Esc；z-[600] 盖过 z-[500] 评分面板）。
  */
-export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, resolveSource, pointOps }: Props) {
+export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, extractCapability = true, resolveSource, pointOps }: Props) {
   const isPassFail = item.category === 'QUALIFICATION' || item.category === 'RESPONSIVE';
   const isPrice = item.category === 'PRICE'; // 价格分按公式计算,不提取得分点
   const [draft, setDraft] = useState({ name: '', fullScore: 0, evidenceHint: '', remark: '', objective: true });
@@ -304,8 +308,8 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
         <div className="flex items-center gap-2">
         {/* AI 补充建议对价格项同样开放（2026-09-28：与批量「AI 全部提取」对齐——后端 E5 撤除
             PRICE 排除后批量已含价格项；得分点名称/评审要点仍需 AI 代拟，计分方式与此无关）；
-            local 模式（无 projectId）无提取源，按钮不出现 */}
-          {!locked && !!projectId && (
+            local 模式（无 projectId）与无提取源（extractCapability，2026-12-07）按钮均不出现 */}
+          {!locked && !!projectId && extractCapability && (
           <button
             onClick={handleExtract}
             disabled={extracting}

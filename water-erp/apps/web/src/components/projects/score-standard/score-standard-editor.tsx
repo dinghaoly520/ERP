@@ -650,6 +650,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                                     onChanged={c.reloadItems}
                                     locked={locked}
                                     extractSource={extractSource ?? pickedSource}
+                                    extractCapability={c.extractCapability}
                                     resolveSource={c.resolveSourceForItem}
                                     pointOps={c.localPointOps}
                                   />
