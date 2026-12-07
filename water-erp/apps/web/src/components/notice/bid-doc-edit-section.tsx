@@ -32,10 +32,13 @@ export function DownloadModePicker({ mode, password, onMode, onPassword }: {
   ];
   return (
     <div className="space-y-1.5">
+      <span className="block text-[11px] font-semibold text-[var(--muted-foreground)]">下载方式</span>
       <div className="grid grid-cols-3 gap-1.5">
         {options.map(m => (
           <label key={m.value} className={`flex cursor-pointer items-start gap-1.5 rounded-lg px-2 py-2 transition ${mode === m.value ? 'ring-1 ring-[var(--accent)]/40' : ''}`}
-            style={{ background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
+            style={mode === m.value
+              ? { background: 'color-mix(in oklch, var(--accent) 9%, oklch(1 0 0 / 0.5))', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }
+              : { background: 'oklch(1 0 0 / 0.48)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
             <input type="radio" name="bidDocDownloadMode" checked={mode === m.value}
               onChange={() => { onMode(m.value); if (m.value === 'encrypted' && !password) onPassword(genPwd()); }}
               className="accent-[var(--accent)] mt-0.5 shrink-0" />
@@ -117,24 +120,38 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
     finally { setBusy(false); }
   };
   const confirmPay = async (id: string) => { if (!annId) return; try { await confirmBidDocPayment(annId, id); toast.success("已确认"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
-  const removeDoc = async () => { if (!bidDoc || !annId || !(await confirm({ message: "删除？", danger: true }))) return; try { await removeBidDocument(annId); toast.success("已删除"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
+  const removeDoc = async () => { if (!bidDoc || !annId || !(await confirm({ message: "删除该采购文件？删除后供应商端不再提供下载。", danger: true }))) return; try { await removeBidDocument(annId); toast.success("已删除"); onChanged(); } catch (e: any) { toast.error(userFacingMessage(e, "失败")); } };
 
   return (
     <div className="neu-table-card p-4 text-sm w-full max-w-[640px]">
-      <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">{heading}</span>
-      <span className="ml-2 text-[10px] text-[var(--muted-foreground)]">AES-256 加密</span>
+      {/* 头部（2026-12-07 UI 优化）：标题 + 加密徽章分列，替代原先挤在一行的灰字 */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">{heading}</span>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_oklch,var(--accent)_9%,transparent)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-strong)]">
+          <Lock size={10} />AES-256 加密
+        </span>
+      </div>
 
       {bidDoc ? (
         /* 已上传状态 */
         <div className="mt-3 space-y-3">
-          <div className="flex items-center justify-between rounded-[8px] bg-[var(--surface)] px-3 py-2 shadow-[inset_0_1px_0_oklch(1_0_0/0.5),1px_1px_2px_oklch(0.55_0.03_258/0.05),-1px_-1px_1px_oklch(1_0_0/0.6)]">
-            <div className="min-w-0"><p className="break-words text-[0.85rem] font-bold text-[var(--foreground)] leading-snug"><Lock size={12} className="inline shrink-0" /> {bidDoc.title}</p><p className="text-[11px] text-[var(--muted-foreground)]">{bidDoc.fileName} · {(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次</p></div>
-            <button onClick={removeDoc} className="neu-btn-xs is-danger ml-2 shrink-0">删除</button>
+          {/* 文件卡：图标井 + 单行截断文件名（title 与文件名相同时不再整行重复平铺） */}
+          <div className="flex items-center gap-2.5 rounded-[10px] bg-[var(--surface)] px-3 py-2.5 shadow-[inset_0_1px_0_oklch(1_0_0/0.5),1px_1px_2px_oklch(0.55_0.03_258/0.05),-1px_-1px_1px_oklch(1_0_0/0.6)]">
+            <span className="neu-icon-well flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"><Lock size={15} className="text-[var(--accent-strong)]" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[0.85rem] font-bold text-[var(--foreground)] leading-snug" title={bidDoc.title || bidDoc.fileName}>{bidDoc.title || bidDoc.fileName}</p>
+              <p className="truncate text-[11px] text-[var(--muted-foreground)]">
+                {bidDoc.fileName && bidDoc.fileName !== (bidDoc.title || bidDoc.fileName) && <>{bidDoc.fileName} · </>}{(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载
+              </p>
+            </div>
+            <button onClick={removeDoc} className="neu-btn-xs is-danger shrink-0">删除</button>
           </div>
-          <div className="space-y-1.5">
-            <select value={scope} onChange={e => setScope(e.target.value as any)} className="neu-input text-sm"><option value="OPEN">公开</option><option value="INVITED">邀请</option></select>
-            <DownloadModePicker mode={dlMode} password={dlPassword} onMode={setDlMode} onPassword={setDlPassword} />
+          {/* 可见范围：标签行 + 原生下拉（notice 域下拉保持原生，2026-11-24 裁定） */}
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11px] font-semibold text-[var(--muted-foreground)]">可见范围</span>
+            <select value={scope} onChange={e => setScope(e.target.value as any)} className="neu-input !h-7 w-28 px-2 text-[11px]"><option value="OPEN">公开</option><option value="INVITED">邀请</option></select>
           </div>
+          <DownloadModePicker mode={dlMode} password={dlPassword} onMode={setDlMode} onPassword={setDlPassword} />
           {scope === "INVITED" && (
             <div>
               <div className="flex items-center justify-between mb-1"><span className="text-[11px] text-[var(--muted-foreground)]">已选 {selected.length} 家</span><input value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)} placeholder="搜索供应商" className="neu-input !h-7 w-32 px-2 text-[11px]" /></div>
@@ -167,10 +184,11 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
             <input type="file" className="hidden" onChange={e => setFile(e.target.files?.[0] || null)} />
           </label>
 
-          <div className="space-y-1.5">
-            <select value={scope} onChange={e => setScope(e.target.value as any)} className="neu-input text-sm"><option value="OPEN">公开</option><option value="INVITED">邀请</option></select>
-            <DownloadModePicker mode={dlMode} password={dlPassword} onMode={setDlMode} onPassword={setDlPassword} />
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11px] font-semibold text-[var(--muted-foreground)]">可见范围</span>
+            <select value={scope} onChange={e => setScope(e.target.value as any)} className="neu-input !h-7 w-28 px-2 text-[11px]"><option value="OPEN">公开</option><option value="INVITED">邀请</option></select>
           </div>
+          <DownloadModePicker mode={dlMode} password={dlPassword} onMode={setDlMode} onPassword={setDlPassword} />
 
           {scope === "INVITED" && (
             <div>
@@ -246,8 +264,8 @@ export function AddendumRefDocSection({ annId, bidDoc, onChanged, ensureAnnId }:
           <div className="flex items-center justify-between gap-2 rounded-[10px] bg-[var(--surface)] px-3 py-2"
             style={{ boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5), 1px 1px 2px oklch(0.55 0.03 258 / 0.05), -1px -1px 1px oklch(1 0 0 / 0.6)' }}>
             <div className="min-w-0">
-              <div className="truncate text-[0.85rem] font-bold text-[var(--foreground)] leading-snug"><Lock size={12} className="inline shrink-0" /> {bidDoc.title}</div>
-              <div className="text-[11px] text-[var(--muted-foreground)] truncate">{bidDoc.fileName} · {(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载</div>
+              <div className="truncate text-[0.85rem] font-bold text-[var(--foreground)] leading-snug" title={bidDoc.title || bidDoc.fileName}><Lock size={12} className="inline shrink-0" /> {bidDoc.title || bidDoc.fileName}</div>
+              <div className="text-[11px] text-[var(--muted-foreground)] truncate">{bidDoc.fileName && bidDoc.fileName !== (bidDoc.title || bidDoc.fileName) && <>{bidDoc.fileName} · </>}{(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载</div>
             </div>
             <button type="button" onClick={removeDoc} className="neu-btn-xs is-danger shrink-0">删除</button>
           </div>

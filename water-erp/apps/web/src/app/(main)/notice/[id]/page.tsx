@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
@@ -485,8 +485,8 @@ function ReadOnlyView({ ann }: { ann: AnnouncementListItem }) {
           <div className="neu-table-card p-4">
             <span className="text-xs font-bold tracking-[0.06em] uppercase text-[var(--muted-foreground)]">采购文件</span>
             <div className="mt-3 rounded-[10px] bg-[var(--surface)] p-3 shadow-[inset_0_1px_0_oklch(1_0_0/0.5),1px_1px_3px_oklch(0.55_0.03_258/0.06),-1px_-1px_2px_oklch(1_0_0/0.6)]">
-              <p className="text-sm font-bold text-[var(--foreground)] break-words leading-snug"><Lock size={13} className="inline shrink-0" /> {bidDoc.title}</p>
-              <p className="mt-1 text-[11px] text-[var(--muted-foreground)] break-words leading-snug">{bidDoc.fileName} · {(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载</p>
+              <p className="text-sm font-bold text-[var(--foreground)] break-words leading-snug"><Lock size={13} className="inline shrink-0" /> {bidDoc.title || bidDoc.fileName}</p>
+              <p className="mt-1 text-[11px] text-[var(--muted-foreground)] break-words leading-snug">{bidDoc.fileName && bidDoc.fileName !== (bidDoc.title || bidDoc.fileName) && <>{bidDoc.fileName} · </>}{(bidDoc.fileSize / 1024).toFixed(0)} KB · {bidDoc.downloadCount} 次下载</p>
               {bidDoc.requirePayment && <span className="mt-1 inline-flex text-[11px] font-semibold text-[var(--warning)]">需付费下载</span>}
             </div>
           </div>
@@ -555,6 +555,15 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
   const [title, setTitle] = useState(ann.title);
   const [content, setContent] = useState(ann.content);
   const [summary, setSummary] = useState(ann.summary || '');
+  // 摘要多行完整显示（2026-12-07 用户裁定）：textarea 随内容自动增高（最低两行），
+  // 高度与竖向内边距走内联——.neu-input 是未分层手写类，工具类压不过它的 44px/零竖 padding
+  const summaryRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    const el = summaryRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(el.scrollHeight, 56)}px`;
+  }, [summary]);
   const [status, setStatus] = useState<AnnouncementStatus>(ann.status);
   const [isTop, setIsTop] = useState(ann.isTop);
   const [publishDate, setPublishDate] = useState(ann.publishDate ? ann.publishDate.slice(0, 10) : localDateInputValue());
@@ -785,7 +794,8 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
 
         <div>
           <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">摘要</label>
-          <input value={summary} onChange={e => setSummary(e.target.value)} className="neu-input" placeholder="简要概述..." />
+          <textarea ref={summaryRef} value={summary} onChange={e => setSummary(e.target.value)} placeholder="简要概述..."
+            className="neu-input resize-none overflow-hidden leading-relaxed" style={{ padding: '10px 14px' }} />
         </div>
 
 
