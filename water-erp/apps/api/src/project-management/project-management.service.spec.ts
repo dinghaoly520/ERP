@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile, mkdir, unlink, mkdtemp } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
