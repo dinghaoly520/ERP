@@ -195,6 +195,11 @@ export type ChangeAddendumAnnouncementFieldKey =
   | "supervisionPhone"
   | "signatureDate";
 
+export type ChangeAddendumAnnouncementDraft = Record<
+  ChangeAddendumAnnouncementFieldKey,
+  string
+>;
+
 export type AnnouncementFieldKey =
   | InvitedBiddingAnnouncementFieldKey
   | PublicBiddingAnnouncementFieldKey
@@ -208,7 +213,8 @@ export type AnnouncementDraft =
   | PublicBiddingAnnouncementDraft
   | SingleSourceAnnouncementDraft
   | FailedBidAnnouncementDraft
-  | WinningBidAnnouncementDraft;
+  | WinningBidAnnouncementDraft
+  | ChangeAddendumAnnouncementDraft;
 
 export type CompositeFieldConfig = {
   /** Key in the draft to store the selected type (e.g. "bidOpeningTimeType") */

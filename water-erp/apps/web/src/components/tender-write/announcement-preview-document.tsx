@@ -5,6 +5,7 @@ import type {
   SingleSourceAnnouncementDraft,
   FailedBidAnnouncementDraft,
   WinningBidAnnouncementDraft,
+  ChangeAddendumAnnouncementDraft,
   AnnouncementDraft,
   AnnouncementFieldKey,
 } from "../../lib/types/announcement";
@@ -846,6 +847,81 @@ function WinningBidAnnouncementPreview({
   );
 }
 
+// ─── 变更/补遗公告预览（2026-12-07 补齐——此前主入口对两类 return null，制作界面预览区空白）───
+// 版式照导出模板逐节镜像（模板文件/变更公告模板.docx、补遗公告模板.docx 同构，仅节标签不同）；
+// 轮次/理由/内容由变更弹窗经 initialDraftPatch 注入；监督块经 applyTenantTokens 统一替换
+// （模板含「监督部门」行——与中标公告 2026-12-04 删行口径不同，勿对齐）。
+
+/** 两类各自的节标签（2026-11-12 拆分裁定：两类各自表单与文案，不共用词） */
+const CHANGE_ADDENDUM_LABELS = {
+  change_notice: { docTitle: "变更公告", roundLabel: "变更轮次", reasonLabel: "变更理由", contentLabel: "变更内容" },
+  addendum: { docTitle: "补遗公告", roundLabel: "补遗轮次", reasonLabel: "补遗事由", contentLabel: "补遗内容" },
+} as const;
+
+function ChangeAddendumAnnouncementPreview({
+  category,
+  draft,
+  companyName,
+  onValueChange,
+}: {
+  category: "change_notice" | "addendum";
+  draft: ChangeAddendumAnnouncementDraft;
+  companyName?: string;
+  onValueChange?: (fieldKey: AnnouncementFieldKey, value: string) => void;
+}) {
+  const PV = (value: string, placeholder: string, fieldKey: AnnouncementFieldKey, multiline = false) => (
+    <PreviewValue value={value} placeholder={placeholder} fieldKey={fieldKey} multiline={multiline} onValueChange={onValueChange} />
+  );
+
+  const labels = CHANGE_ADDENDUM_LABELS[category];
+  const company = companyName?.trim() || OWNER_COMPANY_FALLBACK;
+  const cd = useCompanyDefaults();
+
+  return (
+    <div className="mx-auto max-w-[72ch] space-y-5">
+      {/* 标题（模板：{{项目名称}}{文种}（第{{轮次}}轮）） */}
+      <div className="text-center">
+        <div className="text-xl font-semibold tracking-[-0.03em] text-[color:var(--foreground)]">
+          {PV(draft.projectName, "{{项目名称}}", "projectName")}
+          {labels.docTitle}（第{PV(draft.changeRound, `{{${labels.roundLabel}}}`, "changeRound")}轮）
+        </div>
+      </div>
+
+      <div className="space-y-4 text-[0.92rem] leading-8">
+        <p>一、项目名称：{PV(draft.projectName, "{{项目名称}}", "projectName")}</p>
+        <p>二、项目编号：{PV(draft.projectCode, "{{项目编号}}", "projectCode")}</p>
+        <p>三、{labels.roundLabel}：第{PV(draft.changeRound, `{{${labels.roundLabel}}}`, "changeRound")}轮</p>
+        <p>四、{labels.reasonLabel}：{PV(draft.changeReason, `{{${labels.reasonLabel}}}`, "changeReason", true)}</p>
+        <div>
+          <p>五、{labels.contentLabel}：</p>
+          <p>{PV(draft.changeContent, `{{${labels.contentLabel}}}`, "changeContent", true)}</p>
+        </div>
+        {/* 六、公示期限（导出 formatPublicityPeriodRange：「X 至 Y（N日）」，未填兜底法定 3 日） */}
+        <p>
+          六、公示期限：
+          {PV(formatDateToChinese(draft.announcementStart), "{{公示期限（起）}}", "announcementStart")}至
+          {PV(formatDateToChinese(draft.announcementEnd), "{{公示期限（止）}}", "announcementEnd")}（
+          <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
+        </p>
+        {/* 七、监督举报 */}
+        <div>
+          <p>七、监督举报</p>
+          <p>监督部门：{PV(draft.supervisionDepartment || cd?.supervisionDept || '', "{{监督部门}}", "supervisionDepartment")}</p>
+          <p>地址：{PV(draft.supervisionAddress || cd?.supervisionAddress || '', "{{监督地址}}", "supervisionAddress")}</p>
+          <p>联系人：{PV(draft.supervisionContact || cd?.supervisionContact || '', "{{监督人}}", "supervisionContact")}</p>
+          <p>监督电话：{PV(draft.supervisionPhone || cd?.supervisionPhone || '', "{{监督电话}}", "supervisionPhone")}</p>
+        </div>
+      </div>
+
+      {/* 落款（{{采购人名称}} 导出经 applyTenantTokens 取登录人公司；预览同流标公告口径） */}
+      <div className="flex flex-col items-end pt-4 text-[0.92rem] leading-8">
+        <div>{company}</div>
+        <div>{PV(formatDateToChinese(draft.signatureDate), "{{落款日期}}", "signatureDate")}</div>
+      </div>
+    </div>
+  );
+}
+
 // ─── 主入口 ───
 
 export function AnnouncementPreviewDocument({
@@ -896,6 +972,17 @@ export function AnnouncementPreviewDocument({
     return (
       <WinningBidAnnouncementPreview
         draft={draft as WinningBidAnnouncementDraft}
+        companyName={companyName}
+        onValueChange={onValueChange}
+      />
+    );
+  }
+
+  if (category === "change_notice" || category === "addendum") {
+    return (
+      <ChangeAddendumAnnouncementPreview
+        category={category}
+        draft={draft as ChangeAddendumAnnouncementDraft}
         companyName={companyName}
         onValueChange={onValueChange}
       />

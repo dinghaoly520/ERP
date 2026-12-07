@@ -10,6 +10,7 @@ import type {
   SingleSourceAnnouncementDraft,
   FailedBidAnnouncementDraft,
   WinningBidAnnouncementDraft,
+  ChangeAddendumAnnouncementDraft,
   AnnouncementDraft,
 } from "@/lib/types/announcement";
 import { TENDER_DOCUMENT_TYPES } from "./templates";
@@ -610,6 +611,25 @@ export function createEmptyWinningBidAnnouncementDraft(): WinningBidAnnouncement
   };
 }
 
+/** 变更/补遗公告空草稿（2026-12-07 补齐——此前误挂流标空壳，change 域字段靠
+ *  变更弹窗 initialDraftPatch 动态混入，联合类型外字段无类型保障） */
+export function createEmptyChangeAddendumAnnouncementDraft(): ChangeAddendumAnnouncementDraft {
+  return {
+    projectName: "",
+    projectCode: "",
+    changeRound: "",
+    changeReason: "",
+    changeContent: "",
+    announcementStart: "",
+    announcementEnd: "",
+    supervisionDepartment: "",
+    supervisionAddress: "",
+    supervisionContact: "",
+    supervisionPhone: "",
+    signatureDate: "",
+  };
+}
+
 export function createEmptyAnnouncementDraft(
   tenderType: TenderDocumentType,
   category: AnnouncementCategory,
@@ -636,6 +656,9 @@ export function createEmptyAnnouncementDraft(
   }
   if (category === "winning_bid") {
     return createEmptyWinningBidAnnouncementDraft();
+  }
+  if (category === "change_notice" || category === "addendum") {
+    return createEmptyChangeAddendumAnnouncementDraft();
   }
   return createEmptyFailedBidAnnouncementDraft();
 }
