@@ -162,6 +162,21 @@ describe('ProjectChangeService.register', () => {
     ]);
   });
 
+  it('采购时间（2026-12-07 取值回落）：招标类公告 metadata 无该键 → from 回落公告开标时间 openTime', async () => {
+    const { prisma, svc } = mk({
+      pmi: { ...PMI, projectCode: 'SWHI-TP-1', currentStage: 'PUBLIC_ANNOUNCEMENT' },
+      announcement: { metadata: { openTime: '2026-05-18T14:00' } },
+    });
+    const r = await svc.register('p1', 'u1', '张三', {
+      type: 'CHANGE', reason: '采购时间调整', fields: { procurementTime: '2026-05-30T14:00' },
+    });
+    expect(r.needsAnnouncement).toBe(true);
+    const cs = (prisma.projectChangeRecord.create.mock.calls[0][0].data as { changeset: Array<{ field: string; from: string; to: string }> }).changeset;
+    expect(cs).toEqual([
+      { field: 'procurementTime', label: '采购时间', from: '2026年5月18日 14:00', to: '2026年5月30日 14:00', stageKey: 'PUBLIC_ANNOUNCEMENT' },
+    ]);
+  });
+
   it('公告字段：未发布采购公告 → 400 ANN_CHANGE_NO_SOURCE', async () => {
     const { svc } = mk({ pmi: { ...PMI, projectCode: 'SWHI-TP-1', currentStage: 'PUBLIC_ANNOUNCEMENT' }, announcement: null });
     await expect(svc.register('p1', 'u1', '张三', { type: 'CHANGE', reason: 'r', fields: { contactName: '赵六' } }))

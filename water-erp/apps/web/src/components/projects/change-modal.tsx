@@ -157,7 +157,15 @@ export function ChangeModal({
       const hit = (r.changeset ?? []).find((c: { field: string }) => c.field === f);
       if (hit) return String((hit as { to?: string }).to ?? '');
     }
-    const v = (annMeta ?? {})[f];
+    const meta = annMeta ?? {};
+    // 采购时间（2026-12-07 用户裁定「没有正确引入」）：招标类公告表单无该键（直接采购专用），
+    // 空值回落公告开标时间（openTime 同为 datetime-local），再回落项目开标时间——采购时刻与
+    // 开标时刻同源；后端 ANN 分支 from 同口径
+    if (f === 'procurementTime' && (meta[f] == null || String(meta[f]) === '')) {
+      const open = meta.openTime ? String(meta.openTime) : cnToDatetimeLocal(pm.bidOpeningTime as string);
+      if (open) return open;
+    }
+    const v = meta[f];
     return v == null ? '' : String(v);
   };
   const currentOf = (f: string): string => {

@@ -132,7 +132,12 @@ export class ProjectChangeService {
           if (publishedAnnMeta === null) {
             throw new BadRequestException({ error: '尚未发布采购公告，无公告内容可变更', code: 'ANN_CHANGE_NO_SOURCE' });
           }
-          const rawFrom = publishedAnnMeta[field];
+          let rawFrom = publishedAnnMeta[field];
+          // 采购时间（2026-12-07 用户裁定「没有正确引入」）：招标类公告 metadata 无该键
+          // （直接采购专用），空值回落公告开标时间——与前端 annCurrentOf 同口径
+          if (field === 'procurementTime' && (rawFrom == null || String(rawFrom) === '')) {
+            rawFrom = publishedAnnMeta.openTime ?? '';
+          }
           let from = rawFrom == null ? '' : String(rawFrom);
           let to: string;
           if (def.kind === 'number') {
