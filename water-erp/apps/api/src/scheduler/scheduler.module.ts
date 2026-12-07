@@ -4,6 +4,7 @@ import { SchedulerService } from './scheduler.service';
 import { OutboxDispatchService } from './outbox-dispatch.service';
 import { StagingCleanupService } from './staging-cleanup.service';
 import { ReviewSourceCleanupService } from './review-source-cleanup.service';
+import { StagedAttachmentCleanupService } from './staged-attachment-cleanup.service';
 import { PrismaModule } from '../prisma/prisma.module';
 import { NotificationModule } from '../notification/notification.module';
 import { ExpertModule } from '../expert/expert.module';
@@ -17,6 +18,7 @@ import { BidModule } from '../bid/bid.module';
     OutboxDispatchService,
     StagingCleanupService,
     ReviewSourceCleanupService,
+    StagedAttachmentCleanupService,
     SchedulerService],
 })
 export class SchedulerModule {}
