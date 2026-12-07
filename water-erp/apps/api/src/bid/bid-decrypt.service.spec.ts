@@ -7,7 +7,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import { AdminKeyService } from '../common/crypto/admin-keystore.service';
 import { DualEnvelopeService } from '../common/crypto/dual-envelope.service';
-import { SignatureService } from '../common/crypto/signature.service';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
 import { streamToBuffer } from './bid-submission.crypto';
 import { randomHex, sha256Hex, sm4Encrypt, wrapDekJson, sm2EncryptHex } from '@water-erp/ukey';
@@ -411,7 +410,7 @@ describe('BidDecryptService — decryptOuter 主持端解外层 (dual-v2 · Task
         updateMany: jest.fn().mockResolvedValue({ count: 1 }), // ① 原子抢占默认抢到
       },
       fileAsset: {
-        // technical：T10 补传后 sealedPath 指新 C_outer（读密文口径 sealedPath || key）
+        // technical：存量记录带 sealedPath（旧方式补传退役前写入的新 C_outer）——读密文口径 sealedPath || key
         findUnique: jest.fn().mockImplementation(async ({ where }: any) => where.id === 'fa-t'
           ? { id: 'fa-t', key: 'uploads/technical.enc', sealedPath: 'dual-reupload/p1/s1/technical-1.enc', sha256: 'sha-t' }
           : { id: 'fa-b', key: 'uploads/business.enc', sealedPath: null, sha256: 'sha-b' }),
@@ -436,7 +435,6 @@ describe('BidDecryptService — decryptOuter 主持端解外层 (dual-v2 · Task
       providers: [
         BidDecryptService,
         DualEnvelopeService, // 真实 decryptOuterFile（真实双层解密路径）
-        SignatureService, // DualEnvelopeService 依赖（无构造依赖的真实实现）
         { provide: AdminKeyService, useValue: adminKeyMock },
         { provide: PrismaService, useValue: prisma },
         { provide: NotificationService, useValue: { sendToRole: jest.fn(), resolveActionable: jest.fn().mockResolvedValue({ count: 0 }) } },
@@ -468,7 +466,7 @@ describe('BidDecryptService — decryptOuter 主持端解外层 (dual-v2 · Task
     });
     expect(result.innerAssets).toEqual({ technical: 'asset-t', business: 'asset-b' });
 
-    // 读密文口径：sealedPath 优先（technical 补传后），无 sealedPath 回退 key（business）
+    // 读密文口径：sealedPath 优先（technical 是带 sealedPath 的存量记录），无 sealedPath 回退 key（business）
     expect(minioClient.getObject).toHaveBeenNthCalledWith(1, MINIO_BUCKET, 'dual-reupload/p1/s1/technical-1.enc');
     expect(minioClient.getObject).toHaveBeenNthCalledWith(2, MINIO_BUCKET, 'uploads/business.enc');
     // C_inner 逐角色写 MinIO（内容=真实 SM4(DEK_S, M) 密文）
@@ -794,7 +792,6 @@ describe('BidDecryptService — decryptOuter 主持端解外层 (dual-v3 · Task
       providers: [
         BidDecryptService,
         DualEnvelopeService, // 真实 unwrapOuterDekV3/decryptOuterStreamV3（真实 SM2/SM4 解密链路）
-        SignatureService,
         { provide: AdminKeyService, useValue: adminKeyMock },
         { provide: PrismaService, useValue: prisma },
         { provide: NotificationService, useValue: { sendToRole: jest.fn(), resolveActionable: jest.fn().mockResolvedValue({ count: 0 }) } },

@@ -71,7 +71,6 @@ describe('旧方式（dual-v2）存量补传已退役（2026-12-07）', () => {
     for (const name of [
       'decryptOuterFile', // 主持端对旧方式存量记录剥外层
       'verifyFieldsCommit', // 旧方式存量记录解密上传的字段承诺闸
-      'decryptOuterFileV3',
       'unwrapOuterDekV3',
       'decryptOuterStreamV3',
     ]) {
