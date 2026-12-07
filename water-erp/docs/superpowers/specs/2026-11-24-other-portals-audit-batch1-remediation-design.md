@@ -78,7 +78,7 @@
 
 封 N3-1、N3-2、N5-1（P0）；N5-3、N9-1（P1）；N3-3、N15-1（P2）；N3-4（P3）。顺带封 N5-2（归档取件按标题找目录）。
 
-> **2026-12-07 已落地**（在分支上实现并验完，合回 main 的日期以合并记录为准；实施计划 `docs/superpowers/plans/2026-12-02-audit-batch1-02-project-attachments-server-registered.md`）。与设计的出入记在计划文末的表里，要点：纯规则放在 `attachment-key.util.ts`、存储模块只留薄包装；对象存储写删只认 `project-management/`、`tender-doc-versions/` 两个前缀；删除路径遇到不合规的键不碰文件、照常删行；读侧的原标题、原文件名只在落不出目录时才试；另收口了设计没点名的 `readAttachmentText` 对象存储回退。不在本处、另票处理的两件：`replaceAttachmentWithText` 的存量缺陷；`local-ai/tender-text.service.ts` 里一处不经解析函数、按前缀拼上传目录的读法。
+> **2026-12-07 已落地**（在分支上实现并验完，合回 main 的日期以合并记录为准；实施计划 `docs/superpowers/plans/2026-12-02-audit-batch1-02-project-attachments-server-registered.md`）。与设计的出入记在计划文末的表里，要点：纯规则放在 `attachment-key.util.ts`、存储模块只留薄包装；对象存储写删只认 `project-management/`、`tender-doc-versions/` 两个前缀；删除路径遇到不合规的键不碰文件、照常删行；读侧的原标题、原文件名只在落不出目录时才试；另收口了设计没点名的 `readAttachmentText` 对象存储回退。不在本处、另票处理的三件：`replaceAttachmentWithText` 的存量缺陷；`local-ai/tender-text.service.ts` 里一处不经解析函数、按前缀拼上传目录的读法；归档模块 `archive-export.service.ts` 与 `archive-check.service.ts` 里各一处拿键的文件名拼固定目录的读法（取不出目录之外的东西，但不走解析函数、不回退对象存储）。
 
 **现状**
 
