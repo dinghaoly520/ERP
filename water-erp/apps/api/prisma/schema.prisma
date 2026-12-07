@@ -554,6 +554,7 @@ model SupplierBidIntent {
   projectId   String
   supplierId  String
   confirmedAt DateTime   @default(now())
+  confirmedIp  String? // 首次确认参与意向的供应商 IP——与 confirmedAt「单向承诺以首次为准」同口径，幂等重认不刷新
   createdAt   DateTime   @default(now())
   project     BidProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
   supplier    Supplier   @relation(fields: [supplierId], references: [id], onDelete: Cascade)
@@ -2131,6 +2132,7 @@ model BidDocumentAccess {
   paymentRef     String? // 付款凭证/流水号
   downloadCount  Int       @default(0)
   lastDownloadAt DateTime?
+  lastDownloadIp String? // 最近一次下载采购文件的供应商 IP（2026-12-07 投标情况留痕，与 lastDownloadAt 同步刷新）
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -2183,6 +2185,7 @@ model SupplierBidSubmission {
   status                String    @default("draft") // draft, submitted, withdrawn
   submittedAt           DateTime?
   serverSubmittedAt     DateTime? // 服务端权威提交时间（审计信任锚点）
+  submittedIp           String? // 最近一次递交的供应商 IP（撤回重投随 submittedAt 刷新；草稿/补传不落）
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
