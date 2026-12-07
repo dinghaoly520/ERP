@@ -448,7 +448,7 @@ export class BidDocumentService {
   }
 
   /* ── 供应商端：鉴权下载（解密 + 流式 + 记录）── */
-  async downloadForSupplier(announcementId: string, supplierId: string, password?: string): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
+  async downloadForSupplier(announcementId: string, supplierId: string, password?: string, ip?: string | null): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
     const doc = await this.prisma.bidDocument.findUnique({ where: { announcementId }, include: { fileAsset: true, announcement: { select: { metadata: true } } } });
     if (!doc) throw new NotFoundException({ error: '招标文件不存在', code: 'NOT_FOUND' });
 
@@ -495,8 +495,8 @@ export class BidDocumentService {
       this.prisma.bidDocument.update({ where: { id: doc.id }, data: { downloadCount: { increment: 1 } } }),
       this.prisma.bidDocumentAccess.upsert({
         where: { documentId_supplierId: { documentId: doc.id, supplierId } },
-        update: { downloadCount: { increment: 1 }, lastDownloadAt: new Date() },
-        create: { documentId: doc.id, supplierId, eligible: true, downloadCount: 1, lastDownloadAt: new Date() },
+        update: { downloadCount: { increment: 1 }, lastDownloadAt: new Date(), lastDownloadIp: ip ?? null },
+        create: { documentId: doc.id, supplierId, eligible: true, downloadCount: 1, lastDownloadAt: new Date(), lastDownloadIp: ip ?? null },
       }),
     ]);
 

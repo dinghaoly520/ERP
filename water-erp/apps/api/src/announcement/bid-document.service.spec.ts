@@ -222,6 +222,22 @@ describe('BidDocumentService — 下载方式治理（2026-11-05）', () => {
       } finally { restore(); }
     });
 
+    it('下载计数 upsert 落 lastDownloadIp（2026-12-07 投标情况留痕——update/create 两分支同源）', async () => {
+      const { svc, prisma } = mk({
+        supplier: { findUnique: jest.fn().mockResolvedValue({ name: '供应商甲' }) },
+        bidSupplier: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
+      });
+      const { restore } = setupDoc(prisma, null);
+      try {
+        await svc.downloadForSupplier('a1', 's-1', undefined, '203.0.113.9');
+        expect(prisma.bidDocumentAccess.upsert).toHaveBeenCalledWith(expect.objectContaining({
+          where: { documentId_supplierId: { documentId: 'd1', supplierId: 's-1' } },
+          update: expect.objectContaining({ lastDownloadIp: '203.0.113.9' }),
+          create: expect.objectContaining({ lastDownloadIp: '203.0.113.9' }),
+        }));
+      } finally { restore(); }
+    });
+
     it('doc 无 bidProjectId（公告未联动建项/已解关联）→ 不写名册（增量下载计数照常）', async () => {
       const { svc, prisma } = mk({
         supplier: { findUnique: jest.fn().mockResolvedValue({ name: '供应商甲' }) },
