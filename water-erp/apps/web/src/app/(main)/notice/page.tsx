@@ -36,6 +36,8 @@ const typeMeta: Partial<Record<TypeTabKey, { label: string; tone: 'blue' | 'gree
   FAILED_BID_NOTICE: { label: '流标公告', tone: 'orange' },
   'WIN_BID_NOTICE,PRE_WIN_NOTICE': { label: '中标公告', tone: 'green' },
   ADDENDUM: { label: '补遗公告', tone: 'orange' },
+  // 变更公告（2026-12-07）：项目管理变更登记后发布，此处仅展示筛选（不提供手工创建）
+  CHANGE_NOTICE: { label: '变更公告', tone: 'orange' },
   PREQUAL_NOTICE: { label: '资格预审公告', tone: 'blue' },
   POLICY: { label: '政策法规', tone: 'orange' },
   PLATFORM: { label: '平台通知', tone: 'gray' },
@@ -443,7 +445,7 @@ export default function NoticePage() {
           className="neu-segment"
           role="group"
           aria-label="公告类型"
-          data-count="8"
+          data-count={String(TYPE_TABS.length)}
           data-index={String(TYPE_TABS.findIndex((t) => t.key === filterType))}
         >
           <span className="neu-segment-thumb" aria-hidden="true" />

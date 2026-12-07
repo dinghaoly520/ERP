@@ -143,6 +143,7 @@ export const ANNOUNCEMENT_TABS = [
   { key: 'FAILED_BID_NOTICE', label: '流标公告', color: '#e08a00' },
   { key: 'WIN_BID_NOTICE,PRE_WIN_NOTICE', label: '中标公告', color: '#18a56c' },
   { key: 'ADDENDUM', label: '补遗公告', color: '#e08a00' },
+  { key: 'CHANGE_NOTICE', label: '变更公告', color: '#e08a00' },
   { key: 'PREQUAL_NOTICE', label: '资格预审', color: '#0b63ce' },
   { key: 'POLICY', label: '政策法规', color: '#d43030' },
   { key: 'PLATFORM', label: '平台通知', color: '#f5a623' },
@@ -278,7 +279,7 @@ export async function fetchPublicAnnouncement(id: string): Promise<AnnouncementI
 /* ── 服务端预取（Server Component 专用）——须用 API 绝对地址（服务端无法用相对 /api），
    按类型各取 5 条，失败返回空数组、绝不抛错以免阻塞首屏渲染 ── */
 export async function fetchAnnouncementsServer(apiBase: string): Promise<AnnouncementItem[]> {
-  const types = ['BID_NOTICE', 'ADDENDUM', 'PREQUAL_NOTICE', 'PRE_WIN_NOTICE', 'WIN_BID_NOTICE', 'FAILED_BID_NOTICE', 'CLARIFY_NOTICE', 'WIN_NOTICE', 'CONTRACT_NOTICE', 'PERFORMANCE_NOTICE', 'POLICY', 'PLATFORM'];
+  const types = ['BID_NOTICE', 'ADDENDUM', 'CHANGE_NOTICE', 'PREQUAL_NOTICE', 'PRE_WIN_NOTICE', 'WIN_BID_NOTICE', 'FAILED_BID_NOTICE', 'CLARIFY_NOTICE', 'WIN_NOTICE', 'CONTRACT_NOTICE', 'PERFORMANCE_NOTICE', 'POLICY', 'PLATFORM'];
   const settled = await Promise.all(
     types.map(type =>
       fetch(`${apiBase}/api/announcements/public?type=${type}&pageSize=5`, { cache: 'no-store' })

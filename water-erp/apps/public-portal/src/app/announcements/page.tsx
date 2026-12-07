@@ -174,7 +174,7 @@ function AnnouncementsContent() {
             className="neu-segment"
             role="group"
             aria-label="公告类型"
-            data-count="8"
+            data-count={String(ANNOUNCEMENT_TABS.length)}
             data-index={String(ANNOUNCEMENT_TABS.findIndex(t => t.key === type))}
           >
             <span className="neu-segment-thumb" aria-hidden="true" />

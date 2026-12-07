@@ -29,6 +29,9 @@ export const ANNOUNCEMENT_TYPE_DATA_CLASS: Record<string, DataClassValue> = {
   PLATFORM: 'public_voluntary',
   FAILED_BID_NOTICE: 'public_mandatory',
   WIN_BID_NOTICE: 'public_mandatory',
+  // 变更公告（2026-12-07）：采购流程过程公告，同补遗口径应公开；此前缺映射落 public_voluntary
+  // 兜底（公开端同样可见），存量行不回填——仅此后新建按本口径落
+  CHANGE_NOTICE: 'public_mandatory',
 };
 
 /** 表 B.1：文件类目 → 默认分级与归属域 */

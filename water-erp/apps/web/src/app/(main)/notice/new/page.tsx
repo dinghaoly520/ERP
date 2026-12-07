@@ -408,7 +408,7 @@ export default function NewNoticePage() {
             ))}
           </div>
           <p className="mt-2 text-[11px] text-[var(--muted-foreground)]">
-            采购公告、流标公告、中标公告在项目管理中随流程进行制作和发布；补遗公告经项目变更登记后由变更流程发布——均不在此处创建。
+            采购公告、流标公告、中标公告在项目管理中随流程进行制作和发布；变更公告、补遗公告经项目变更登记后由变更流程发布——均不在此处创建。
           </p>
         </fieldset>
 

@@ -1317,12 +1317,14 @@ a.group:hover::after {
 .neu-segment[data-count="6"] .neu-segment-thumb { width: calc((100% - 8px) / 6); }
 .neu-segment[data-count="7"] .neu-segment-thumb { width: calc((100% - 8px) / 7); }
 .neu-segment[data-count="8"] .neu-segment-thumb { width: calc((100% - 8px) / 8); }
+.neu-segment[data-count="9"] .neu-segment-thumb { width: calc((100% - 8px) / 9); }
 .neu-segment[data-index="2"] .neu-segment-thumb { translate: 200% 0; }
 .neu-segment[data-index="3"] .neu-segment-thumb { translate: 300% 0; }
 .neu-segment[data-index="4"] .neu-segment-thumb { translate: 400% 0; }
 .neu-segment[data-index="5"] .neu-segment-thumb { translate: 500% 0; }
 .neu-segment[data-index="6"] .neu-segment-thumb { translate: 600% 0; }
 .neu-segment[data-index="7"] .neu-segment-thumb { translate: 700% 0; }
+.neu-segment[data-index="8"] .neu-segment-thumb { translate: 800% 0; }
 .neu-segment-btn {
   position: relative; z-index: 1;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;

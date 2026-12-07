@@ -46,7 +46,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
   // 按公告类型分别获取，避免全局分页导致各类型数量不均；分组与公告页 tab 口径一致
   // （2026-09-16 拍板：首页放全部分类——全部/采购/流标/中标(中标公告+预成交公示合并)/补遗/资格预审/政策/平台，空类型也显示 tab 呈空态）
   const typeGroups = useMemo(() =>
-    ['BID_NOTICE', 'FAILED_BID_NOTICE', 'WIN_BID_NOTICE', 'PRE_WIN_NOTICE', 'ADDENDUM', 'PREQUAL_NOTICE', 'POLICY', 'PLATFORM'], []);
+    ['BID_NOTICE', 'FAILED_BID_NOTICE', 'WIN_BID_NOTICE', 'PRE_WIN_NOTICE', 'ADDENDUM', 'CHANGE_NOTICE', 'PREQUAL_NOTICE', 'POLICY', 'PLATFORM'], []);
   /** 首页公告 tab 固定顺序（与 /announcements 页 ANNOUNCEMENT_TABS 同口径） */
   const HOME_ANNOUNCE_TABS = useMemo(() => [
     { key: 'all', label: '全部', color: '#064ea2', types: null as string[] | null },
@@ -54,6 +54,7 @@ export default function HomeClient({ initialAnnouncements }: { initialAnnounceme
     { key: 'FAILED_BID_NOTICE', label: '流标公告', color: '#e08a00', types: ['FAILED_BID_NOTICE'] },
     { key: 'win', label: '中标公告', color: '#18a56c', types: ['WIN_BID_NOTICE', 'PRE_WIN_NOTICE'] },
     { key: 'ADDENDUM', label: '补遗公告', color: '#e08a00', types: ['ADDENDUM'] },
+    { key: 'CHANGE_NOTICE', label: '变更公告', color: '#e08a00', types: ['CHANGE_NOTICE'] },
     { key: 'PREQUAL_NOTICE', label: '资格预审', color: '#0b63ce', types: ['PREQUAL_NOTICE'] },
     { key: 'POLICY', label: '政策法规', color: '#d43030', types: ['POLICY'] },
     { key: 'PLATFORM', label: '平台通知', color: '#f5a623', types: ['PLATFORM'] },

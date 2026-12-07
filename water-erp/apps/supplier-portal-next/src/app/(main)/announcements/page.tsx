@@ -178,7 +178,7 @@ export default function AnnouncementListPage() {
             className="neu-segment"
             role="group"
             aria-label="公告类型"
-            data-count="8"
+            data-count={String(typeOptions.length)}
             data-index={String(typeOptions.findIndex((t) => t.value === activeType))}
           >
             <span className="neu-segment-thumb" aria-hidden="true" />
