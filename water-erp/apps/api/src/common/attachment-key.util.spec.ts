@@ -3,10 +3,14 @@
  * （2026-11-24 审计第 1 处，封 P1-2 后半）。
  */
 import { Logger } from '@nestjs/common';
+import { resolve } from 'node:path';
 import {
   assertPmiAttachmentSourceKey,
+  isAllowedStoredAttachmentKey,
+  isPmiOwnedAttachmentKey,
   isSafeAttachmentKey,
   PMI_ATTACHMENT_KEY_PREFIX,
+  resolveLocalAttachmentPath,
 } from './attachment-key.util';
 
 /** 取抛出错误上的业务码；不抛返回 null */
@@ -62,5 +66,41 @@ describe('assertPmiAttachmentSourceKey / isSafeAttachmentKey（审计 P1-2 后�
     const lines = warnSpy.mock.calls.map((c) => String(c[0]));
     expect(lines).toHaveLength(1);
     expect(lines[0]).not.toContain('\n');
+  });
+});
+
+describe('落盘附件键的单一解析（审计第 2 处）', () => {
+  const cwd = process.cwd();
+
+  it('白名单内三个前缀的合法键解析到 uploads/ 下的绝对路径', () => {
+    expect(resolveLocalAttachmentPath('project-management/1733123456789-initiation-采购立项申请表.pdf'))
+      .toBe(resolve(cwd, 'uploads/project-management/1733123456789-initiation-采购立项申请表.pdf'));
+    expect(resolveLocalAttachmentPath('tender-doc-versions/project-management/1-a-x.pdf-1733123456789.docx'))
+      .toBe(resolve(cwd, 'uploads/tender-doc-versions/project-management/1-a-x.pdf-1733123456789.docx'));
+    // 非招标成交登记挂进来的通用上传件：本地不在这一轨，路径照算，读不到再回退对象存储
+    expect(resolveLocalAttachmentPath('uploads/2026-12-02/0123456789abcdef.pdf'))
+      .toBe(resolve(cwd, 'uploads/uploads/2026-12-02/0123456789abcdef.pdf'));
+  });
+
+  it.each<[string, string]>([
+    ['绝对路径', '/proc/self/environ'],
+    ['上跳到 uploads 之外', '../../.env'],
+    ['前缀之内上跳', 'project-management/../../.env'],
+    ['不在白名单的前缀', 'knowledge/x'],
+    ['反斜杠', 'project-management/a\\..\\..\\x'],
+    ['空键', ''],
+    ['只写前缀名不带斜杠', 'uploads'],
+    ['控制字符', 'project-management/a\n.env'],
+    ['超过 512 字符', `project-management/${'a'.repeat(513)}`],
+  ])('%s → 400 INVALID_OBJECT_KEY', (_label, key) => {
+    expect(codeOf(() => resolveLocalAttachmentPath(key))).toBe('INVALID_OBJECT_KEY');
+    expect(isAllowedStoredAttachmentKey(key)).toBe(false);
+  });
+
+  it('对象存储的写与删只认项目管理自己的两个前缀：通用上传的 uploads/ 键只读不删', () => {
+    expect(isPmiOwnedAttachmentKey('project-management/1-a-x.pdf')).toBe(true);
+    expect(isPmiOwnedAttachmentKey('tender-doc-versions/project-management/1-a-x.pdf-1.docx')).toBe(true);
+    expect(isPmiOwnedAttachmentKey('uploads/2026-12-02/0123456789abcdef.pdf')).toBe(false);
+    expect(isPmiOwnedAttachmentKey('operation-log-archive/2026_11.jsonl.gz')).toBe(false);
   });
 });

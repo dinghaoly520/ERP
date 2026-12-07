@@ -13,24 +13,27 @@
  * API 主进程与 ai-bid-analysis worker 进程通用。
  * 设计：docs/superpowers/specs/2026-11-20-pmi-attachment-dual-track-design.md
  */
-import { BadRequestException, Logger } from '@nestjs/common';
-import { readFile, stat } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+import { Logger } from '@nestjs/common';
+import { readFile, stat, unlink } from 'node:fs/promises';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
+import {
+  isAllowedStoredAttachmentKey,
+  isPmiOwnedAttachmentKey,
+  resolveLocalAttachmentPath,
+} from './attachment-key.util';
 
 const logger = new Logger('attachment-object-store');
 
-/** 本地优先读附件；两轨皆失返回 null（调用方决定 404 或降级空文本）。 */
+/** 进日志的键：曾经由客户端自报，经 JSON.stringify 再截断，控制字符伪造不出第二条日志 */
+const keyForLog = (objectKey: string): string => JSON.stringify(objectKey).slice(0, 120);
+
+/**
+ * 本地优先读附件；两轨皆失返回 null（调用方决定 404 或降级空文本）。
+ * 路径只出自 resolveLocalAttachmentPath——键不在三个白名单前缀内、形态不安全，400 且两轨都不碰
+ * （2026-12 审计第 2 处：此前的越界拦截只管本地路径，对象存储回退按原始全键取，桶内任意对象读得出）。
+ */
 export async function readAttachmentBuffer(objectKey: string): Promise<Buffer | null> {
-  // I-1（2026-11-23 增量审查）：键 containment——objectKey 本应为系统生成
-  //（project-management/<Date.now>-<prefix>-<sanitize>）。任何能令 resolve 逃出
-  // uploads/ 根的键（../ 穿越/绝对路径/空键）都非系统产物=注入尝试，硬拒 400。
-  // 注意必须用 resolve 后的前缀比对（先归一化再比对——裸字符串 startsWith 挡不住 a/../..）。
-  const uploadsRoot = resolve(process.cwd(), 'uploads');
-  const localPath = resolve(uploadsRoot, objectKey);
-  if (localPath !== uploadsRoot && !localPath.startsWith(uploadsRoot + sep)) {
-    throw new BadRequestException({ error: '非法附件键（路径越界）', code: 'INVALID_OBJECT_KEY' });
-  }
+  const localPath = resolveLocalAttachmentPath(objectKey);
   const st = await stat(localPath).catch(() => null);
   if (st?.isFile()) {
     try {
@@ -65,6 +68,12 @@ export async function writeAttachmentCopy(
   buffer: Buffer,
   mimeType: string,
 ): Promise<boolean> {
+  // 只给项目管理自己的两轨文件写副本（键的白名单在 attachment-key.util，不放进本模块——
+  // 多份 spec 把本模块整体桩掉，规则放这里会在那些测试里变成 undefined）
+  if (!isPmiOwnedAttachmentKey(objectKey)) {
+    logger.warn(`[ATTACHMENT_STORE] 不写副本：键不在项目管理的两个前缀内 key=${keyForLog(objectKey)}`);
+    return false;
+  }
   try {
     await minioClient.putObject(MINIO_BUCKET, objectKey, buffer, buffer.length, {
       'Content-Type': mimeType,
@@ -80,6 +89,11 @@ export async function writeAttachmentCopy(
 
 /** best-effort 删 MinIO 副本（本地 unlink 由调用方既有逻辑负责）。 */
 export async function removeAttachmentCopy(objectKey: string): Promise<void> {
+  if (!isPmiOwnedAttachmentKey(objectKey)) {
+    // uploads/ 是通用上传的对象（文件记录归上传模块），别的桶内对象更不该由附件键删
+    logger.warn(`[ATTACHMENT_STORE] 不删副本：键不在项目管理的两个前缀内 key=${keyForLog(objectKey)}`);
+    return;
+  }
   try {
     await minioClient.removeObject(MINIO_BUCKET, objectKey);
   } catch (err) {
@@ -87,4 +101,18 @@ export async function removeAttachmentCopy(objectKey: string): Promise<void> {
       `MinIO 副本删除失败（best-effort 忽略）: ${objectKey} — ${(err as Error)?.message ?? err}`,
     );
   }
+}
+
+/**
+ * 删附件的两轨文件（2026-12 审计第 2 处）：本地文件经解析器定位后删，再删对象存储副本。
+ * 键不在白名单内时不碰任何文件、只留一条警告——修复前落进来的行要删得掉，项目才归得了档。
+ * 任何一步失败都不抛：删除是尽力而为，数据库行由调用方去删。
+ */
+export async function removeAttachmentFiles(objectKey: string): Promise<void> {
+  if (!isAllowedStoredAttachmentKey(objectKey)) {
+    logger.warn(`[ATTACHMENT_STORE] 不删文件：键不在白名单内 key=${keyForLog(objectKey)}`);
+    return;
+  }
+  await unlink(resolveLocalAttachmentPath(objectKey)).catch(() => undefined);
+  await removeAttachmentCopy(objectKey);
 }

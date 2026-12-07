@@ -6,9 +6,29 @@
  * 只剩读写函数的假模块，规则放在那里会在那些测试里变成 undefined（DTO 校验静默失效）。
  */
 import { BadRequestException, Logger } from '@nestjs/common';
+import { resolve, sep } from 'node:path';
 
 /** 「引用采购文件」唯一合法的源：PMI 阶段附件键（project-management/<时间戳>-<前缀>-<文件名>） */
 export const PMI_ATTACHMENT_KEY_PREFIX = 'project-management/';
+
+/**
+ * 能落到 uploads/ 目录下（本地不在时回退对象存储）的附件键只有这三个前缀（2026-12 审计第 2 处）：
+ * 阶段附件与解析入口的主轨、招标文件修订版本、非招标成交登记挂进来的通用上传件。
+ */
+export const STORED_ATTACHMENT_KEY_PREFIXES: readonly string[] = [
+  'project-management/',
+  'tender-doc-versions/',
+  'uploads/',
+];
+
+/**
+ * 项目管理自己写的两轨文件：对象存储的写副本、删副本只对它们生效。
+ * uploads/ 是通用上传的对象（文件记录归上传模块），项目管理只读不删。
+ */
+export const PMI_OWNED_ATTACHMENT_KEY_PREFIXES: readonly string[] = [
+  'project-management/',
+  'tender-doc-versions/',
+];
 
 /** 附件键字符集：字母数字/中文开头，仅 [A-Za-z0-9一-龥/_\-.%]（% 兼容历史 URL 编码键）——拒绝对路径、空格、控制字符、反斜杠 */
 export const ATTACHMENT_KEY_CHARSET_RE = /^[A-Za-z0-9一-龥][A-Za-z0-9一-龥/_\-.%]*$/;
@@ -47,4 +67,43 @@ export function assertPmiAttachmentSourceKey(objectKey: string): void {
     });
   }
   throw new BadRequestException({ error: '非法附件键（路径越界或含非法字符）', code });
+}
+
+const hasAnyPrefix = (objectKey: string, prefixes: readonly string[]): boolean =>
+  prefixes.some((prefix) => objectKey.startsWith(prefix));
+
+/** 键能否落到 uploads/ 目录下或回退对象存储：形态安全，且以三个白名单前缀之一开头 */
+export function isAllowedStoredAttachmentKey(objectKey: unknown): objectKey is string {
+  return isSafeAttachmentKey(objectKey) && hasAnyPrefix(objectKey, STORED_ATTACHMENT_KEY_PREFIXES);
+}
+
+/** 键是否属于项目管理自己写的两轨文件（对象存储的写副本、删副本只认它） */
+export function isPmiOwnedAttachmentKey(objectKey: unknown): objectKey is string {
+  return isSafeAttachmentKey(objectKey) && hasAnyPrefix(objectKey, PMI_OWNED_ATTACHMENT_KEY_PREFIXES);
+}
+
+/** 路径是否落在目录之内（不含目录本身）；两边都先取绝对路径再比 */
+export function isPathInside(baseDir: string, candidate: string): boolean {
+  const root = resolve(baseDir);
+  const absolute = resolve(candidate);
+  return absolute.startsWith(root + sep);
+}
+
+/**
+ * 由附件键得到本地落盘路径的唯一入口（2026-12 审计第 2 处）。
+ *
+ * **凡是由 `Attachment.objectKey`（或修订版本键）得到本地路径的代码只许调它**，不再手写
+ * `resolve(process.cwd(), 'uploads', …)`——键曾经由客户端自报，手写的拼接读得到、删得到上传目录之外
+ * 的任意文件。键不在三个白名单前缀内、形态不安全、或拼出来落在 uploads/ 之外，一律 400。
+ */
+export function resolveLocalAttachmentPath(objectKey: string): string {
+  if (!isAllowedStoredAttachmentKey(objectKey)) {
+    throw new BadRequestException({ error: '非法附件键（路径越界或含非法字符）', code: 'INVALID_OBJECT_KEY' });
+  }
+  const uploadsRoot = resolve(process.cwd(), 'uploads');
+  const localPath = resolve(uploadsRoot, objectKey);
+  if (!isPathInside(uploadsRoot, localPath)) {
+    throw new BadRequestException({ error: '非法附件键（路径越界或含非法字符）', code: 'INVALID_OBJECT_KEY' });
+  }
+  return localPath;
 }
