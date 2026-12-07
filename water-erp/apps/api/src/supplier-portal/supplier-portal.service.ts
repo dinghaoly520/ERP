@@ -2028,7 +2028,7 @@ export class SupplierPortalService {
   }
 
   /** 确认参与意向（2026-11-12）：公开项目、单向不可撤回、幂等（重复确认保留首次时间）。 */
-  async confirmBidIntent(supplierId: string, projectId: string) {
+  async confirmBidIntent(supplierId: string, projectId: string, ip?: string | null) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: { id: true, companyId: true, stage: true, deadline: true, isExtractionOnly: true },
@@ -2053,7 +2053,7 @@ export class SupplierPortalService {
     const intent = await this.prisma.supplierBidIntent.upsert({
       where: { projectId_supplierId: { projectId, supplierId } },
       update: {}, // 幂等：重复确认不刷新 confirmedAt（单向承诺以首次为准）
-      create: { projectId, supplierId },
+      create: { projectId, supplierId, confirmedIp: ip ?? null },
       select: { confirmedAt: true },
     });
     return { confirmed: true, confirmedAt: intent.confirmedAt };
@@ -2383,7 +2383,7 @@ export class SupplierPortalService {
     return { supplier, project };
   }
 
-  async submitBid(supplierId: string, projectId: string, data: BidSubmissionData) {
+  async submitBid(supplierId: string, projectId: string, data: BidSubmissionData, ip?: string | null) {
     // Check if already submitted
     const existing = await this.prisma.supplierBidSubmission.findUnique({
       where: { supplierId_projectId: { supplierId, projectId } },
@@ -2422,7 +2422,7 @@ export class SupplierPortalService {
     // ── SCCA dual-v3 轨（阶段2，2026-10-14）──
     // operationId+signP7 → CaVerificationService 验签 → CAS 版本快照 + outbox
     if (data.operationId && data.signatureFormat === 'scca-pkcs7-base64' && data.signP7) {
-      return this.submitBidV3(supplierId, projectId, data);
+      return this.submitBidV3(supplierId, projectId, data, ip);
     }
 
     // ═══ 服务端投递入口仅接受新版双信封（dual-v3，本地票 136m，2026-12-04）═══
@@ -2768,7 +2768,7 @@ export class SupplierPortalService {
   }
 
   /** dual-v3 投递（Task4）：P7 验签 → CAS 版本快照 → outbox */
-  private async submitBidV3(supplierId: string, projectId: string, data: BidSubmissionData) {
+  private async submitBidV3(supplierId: string, projectId: string, data: BidSubmissionData, ip?: string | null) {
     const op = await this.prisma.caOperation.findUnique({ where: { id: data.operationId! } });
     if (!op || op.subjectId !== supplierId) {
       throw new BadRequestException({ error: '操作不存在或非本人', code: 'OPERATION_INVALID' });
@@ -2907,12 +2907,12 @@ export class SupplierPortalService {
         let sub = existing;
         if (!sub) {
           sub = await tx.supplierBidSubmission.create({
-            data: { supplierId, projectId, status: 'submitted', submittedAt: now, serverSubmittedAt: now } as any,
+            data: { supplierId, projectId, status: 'submitted', submittedAt: now, serverSubmittedAt: now, submittedIp: ip ?? null } as any,
           });
         } else {
           await tx.supplierBidSubmission.update({
             where: { id: sub.id },
-            data: { status: 'submitted', submittedAt: now, serverSubmittedAt: now } as any,
+            data: { status: 'submitted', submittedAt: now, serverSubmittedAt: now, submittedIp: ip ?? null } as any,
           });
         }
 

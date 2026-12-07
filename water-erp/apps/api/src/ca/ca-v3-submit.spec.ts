@@ -91,7 +91,7 @@ describe('submitBidV3（评审修复轮）', () => {
   const call = (over: Record<string, any> = {}) =>
     mkSvc(prisma).submitBid('sup-1', 'proj-1', {
       operationId: 'op-1', signatureFormat: 'scca-pkcs7-base64', signP7: 'MII.', ...over,
-    } as any);
+    } as any, '192.0.2.10');
 
   test('成功：名册写入+receiptNo 生成+serverSubmittedAt 落列+操作 CAS commit', async () => {
     const result = await call();
@@ -234,5 +234,25 @@ describe('submitBidV3（评审修复轮）', () => {
       result: { canonical: JSON.stringify(mkEnvelope()), canonicalSha256: 'c'.repeat(64) },
     });
     await expect(call()).rejects.toThrow(ConflictException);
+  });
+
+  test('递交落 submittedIp：首投 create 分支（2026-12-07 投标情况留痕）', async () => {
+    await call();
+    expect(t.supplierBidSubmission.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'submitted', submittedIp: '192.0.2.10' }),
+    }));
+  });
+
+  test('递交落 submittedIp：撤回重投 update 分支', async () => {
+    // 撤回行 revision=1：重投信封 context 须为 revision=2 且 submissionId 指回本行（I7 交叉校验，否则到不了断言）
+    prisma.caOperation.findUnique.mockResolvedValue({
+      id: 'op-1', subjectId: 'sup-1', purpose: 'submit', status: 'PAYLOAD_READY',
+      result: { canonical: JSON.stringify(mkEnvelope({ context: { revision: 2, submissionId: 'sub-1' } })), canonicalSha256: 'c'.repeat(64) },
+    });
+    t.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub-1', revision: 1, status: 'withdrawn' });
+    await call();
+    expect(t.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'submitted', submittedIp: '192.0.2.10' }),
+    }));
   });
 });

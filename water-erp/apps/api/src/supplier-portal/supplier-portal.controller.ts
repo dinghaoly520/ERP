@@ -486,7 +486,7 @@ export class SupplierPortalController {
   @ApiOperation({ summary: '确认参与意向' })
   async confirmBidIntent(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
-    return this.portalService.confirmBidIntent(supplierId, id);
+    return this.portalService.confirmBidIntent(supplierId, id, getClientIp(req));
   }
 
   @Get('bid-projects/:id/overview')
@@ -587,7 +587,7 @@ export class SupplierPortalController {
     @Body() dto: SubmitBidDto,
   ) {
     const supplierId = await this.getSupplierId(req.user.sub);
-    return this.portalService.submitBid(supplierId, projectId, dto);
+    return this.portalService.submitBid(supplierId, projectId, dto, getClientIp(req));
   }
 
   @Post('bid-submissions/:submissionId/withdraw')

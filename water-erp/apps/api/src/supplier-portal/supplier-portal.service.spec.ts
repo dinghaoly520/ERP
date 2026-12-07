@@ -2142,7 +2142,8 @@ describe('SupplierPortalService', () => {
         expect(res).toEqual({ id: 'sub-v3-1', status: 'submitted' });
         expect(prisma.bidProject.findUnique).toHaveBeenCalled();
         expect(v3Spy).toHaveBeenCalledTimes(1);
-        expect(v3Spy).toHaveBeenCalledWith('supplier-1', 'project-1', expect.objectContaining(payload));
+        // 第 4 参=供应商 IP：本用例不传，转发为 undefined（submitBidV3 落库时归一为 null）
+        expect(v3Spy).toHaveBeenCalledWith('supplier-1', 'project-1', expect.objectContaining(payload), undefined);
       } finally {
         v3Spy.mockRestore();
       }
@@ -2697,6 +2698,19 @@ describe('SupplierPortalService', () => {
       expect(prisma.supplierBidIntent.upsert).toHaveBeenCalledWith(expect.objectContaining({
         where: { projectId_supplierId: { projectId: 'p1', supplierId: 's1' } },
         update: {},
+      }));
+    });
+
+    it('首次确认落 confirmedIp、重复确认不刷新（IP 与 confirmedAt 同口径，2026-12-07）', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue(baseProject);
+      prisma.bidDocument.findFirst.mockResolvedValue({ accessScope: 'OPEN' });
+      mockVisible();
+      prisma.supplier.findUnique.mockResolvedValue({ status: 'APPROVED' });
+      prisma.supplierBidIntent.upsert.mockResolvedValue({ confirmedAt: new Date('2026-12-07T01:00:00Z') });
+      await service.confirmBidIntent('s1', 'p1', '198.51.100.7');
+      expect(prisma.supplierBidIntent.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ projectId: 'p1', supplierId: 's1', confirmedIp: '198.51.100.7' }),
+        update: {}, // 幂等：重复确认不刷新首次 IP
       }));
     });
 
