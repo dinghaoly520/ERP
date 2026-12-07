@@ -1183,7 +1183,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     if (!on) { setSunshineOn(false); return; }
     const ok = await confirmDialog({
       title: '同步发布至阳光采购平台',
-      message: '是否按规定需要发送到阳光采购平台？请谨慎选择。',
+      message: '本公告是否属于按规定须报送天府阳光采购平台的范围？确认后发布时将同步推送，请核对无误再确认。',
     });
     if (!ok) return;
     setSunshineOn(true);
