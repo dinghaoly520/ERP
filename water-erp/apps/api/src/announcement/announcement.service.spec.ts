@@ -3491,3 +3491,72 @@ describe('AnnouncementService — 公开端白名单投影（审计第 5 处）'
     expect(Object.keys(await service.get('w1'))).toContain('bidDocument');
   });
 });
+
+describe('AnnouncementService — getParticipants IP 透出（2026-12-07）', () => {
+  let service: AnnouncementService;
+  let prisma: any;
+
+  beforeEach(async () => {
+    prisma = {
+      announcement: { findUnique: jest.fn() },
+      bidProject: { findUnique: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
+      procurementProject: { findUnique: jest.fn().mockResolvedValue(null) },
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn() },
+      bidSupplier: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierBidSubmission: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierBidIntent: { findMany: jest.fn().mockResolvedValue([]) },
+      bidDocument: { findUnique: jest.fn().mockResolvedValue(null) },
+      bidDocumentAccess: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        AnnouncementService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: AnnouncementAiService, useValue: {} },
+        { provide: SunshinePushService, useValue: { onPublish: jest.fn() } },
+      ],
+    }).compile();
+    service = module.get(AnnouncementService);
+  });
+
+  it('三源 IP 各归各位、缺省 null：下载/意向/递交互不串列', async () => {
+    prisma.announcement.findUnique.mockResolvedValue({
+      id: 'ann1', type: 'BID_NOTICE', title: '某公告', relatedProjectCode: 'C1', companyId: null,
+    });
+    prisma.bidProject.findUnique.mockResolvedValue({ id: 'bp-1', name: '项目', projectCode: 'C1', stage: 'SUBMIT', deadline: null });
+    prisma.bidDocument.findUnique.mockResolvedValue({ id: 'doc-1' });
+    prisma.bidDocumentAccess.findMany.mockResolvedValue([
+      { supplierId: 's1', supplier: { name: '甲', tags: [] }, lastDownloadAt: new Date('2026-12-07T01:00:00Z'), downloadCount: 2, lastDownloadIp: '1.1.1.1' },
+    ]);
+    prisma.supplierBidSubmission.findMany.mockResolvedValue([
+      { supplierId: 's1', status: 'submitted', submittedAt: new Date('2026-12-07T02:00:00Z'), submittedIp: '3.3.3.3' },
+    ]);
+    prisma.supplierBidIntent.findMany.mockResolvedValue([
+      { supplierId: 's2', confirmedAt: new Date('2026-12-07T03:00:00Z'), confirmedIp: '2.2.2.2', supplier: { name: '乙', tags: [] } },
+    ]);
+    const r = await service.getParticipants('ann1');
+    const jia = r.suppliers.find((s: any) => s.supplierName === '甲')!;
+    expect(jia.lastDownloadIp).toBe('1.1.1.1');
+    expect(jia.submittedIp).toBe('3.3.3.3');
+    expect(jia.confirmedIp).toBeNull(); // 甲没确认过意向
+    const yi = r.suppliers.find((s: any) => s.supplierName === '乙')!;
+    expect(yi.confirmedIp).toBe('2.2.2.2');
+    expect(yi.lastDownloadIp).toBeNull();
+    expect(yi.submittedIp).toBeNull();
+  });
+
+  it('存量行无 IP → 字段 null 透出（前端按 null 不渲染）', async () => {
+    prisma.announcement.findUnique.mockResolvedValue({
+      id: 'ann2', type: 'BID_NOTICE', title: '某公告', relatedProjectCode: 'C2', companyId: null,
+    });
+    prisma.bidProject.findUnique.mockResolvedValue({ id: 'bp-2', name: '项目', projectCode: 'C2', stage: 'SUBMIT', deadline: null });
+    prisma.bidDocument.findUnique.mockResolvedValue({ id: 'doc-2' });
+    prisma.bidDocumentAccess.findMany.mockResolvedValue([
+      { supplierId: 's1', supplier: { name: '甲', tags: [] }, lastDownloadAt: new Date('2026-12-06T01:00:00Z'), downloadCount: 1, lastDownloadIp: null },
+    ]);
+    const r = await service.getParticipants('ann2');
+    expect(r.suppliers[0].lastDownloadIp).toBeNull();
+    expect(r.suppliers[0].confirmedIp).toBeNull();
+    expect(r.suppliers[0].submittedIp).toBeNull();
+  });
+});

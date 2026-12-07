@@ -2507,6 +2507,10 @@ export class AnnouncementService {
       withdrawn: boolean;
       submittedAt: Date | null;
       intentConfirmedAt: Date | null;
+      // 2026-12-07 投标情况 IP 留痕：三源各归各位，null=未发生/存量无值
+      lastDownloadIp: string | null;
+      confirmedIp: string | null;
+      submittedIp: string | null;
     };
 
     // 1. 解析关联项目（三级回退）
@@ -2582,8 +2586,8 @@ export class AnnouncementService {
       : [];
 
     let bidSuppliers: { supplierId: string | null; supplierName: string; lastDownloadAt: Date | null; submitStatus: string; supplier: { name: string; tags: string[] } | null }[] = [];
-    let submissions: { supplierId: string; status: string; submittedAt: Date | null }[] = [];
-    let intents: { supplierId: string; confirmedAt: Date; supplier: { name: string; tags: string[] } }[] = [];
+    let submissions: { supplierId: string; status: string; submittedAt: Date | null; submittedIp: string | null }[] = [];
+    let intents: { supplierId: string; confirmedAt: Date; confirmedIp: string | null; supplier: { name: string; tags: string[] } }[] = [];
 
     if (projectId) {
       [bidSuppliers, submissions, intents] = await Promise.all([
@@ -2594,7 +2598,7 @@ export class AnnouncementService {
         }),
         this.prisma.supplierBidSubmission.findMany({
           where: { projectId },
-          select: { supplierId: true, status: true, submittedAt: true },
+          select: { supplierId: true, status: true, submittedAt: true, submittedIp: true },
         }),
         this.prisma.supplierBidIntent.findMany({
           where: { projectId },
@@ -2620,6 +2624,9 @@ export class AnnouncementService {
         withdrawn: sub?.status === 'withdrawn' || false,
         submittedAt: sub?.submittedAt ?? null,
         intentConfirmedAt: null,
+        lastDownloadIp: d.lastDownloadIp ?? null,
+        confirmedIp: null,
+        submittedIp: sub?.submittedIp ?? null,
       });
     }
 
@@ -2640,6 +2647,9 @@ export class AnnouncementService {
         withdrawn: sub?.status === 'withdrawn' || false,
         submittedAt: sub?.submittedAt ?? null,
         intentConfirmedAt: null,
+        lastDownloadIp: null,
+        confirmedIp: null,
+        submittedIp: sub?.submittedIp ?? null,
       });
     }
 
@@ -2648,6 +2658,7 @@ export class AnnouncementService {
       const row = rowMap.get(it.supplierId);
       if (row) {
         row.intentConfirmedAt = it.confirmedAt;
+        row.confirmedIp = it.confirmedIp ?? null;
         continue;
       }
       const sub = subMap.get(it.supplierId);
@@ -2660,6 +2671,9 @@ export class AnnouncementService {
         withdrawn: sub?.status === 'withdrawn' || false,
         submittedAt: sub?.submittedAt ?? null,
         intentConfirmedAt: it.confirmedAt,
+        lastDownloadIp: null,
+        confirmedIp: it.confirmedIp ?? null,
+        submittedIp: sub?.submittedIp ?? null,
       });
     }
 
