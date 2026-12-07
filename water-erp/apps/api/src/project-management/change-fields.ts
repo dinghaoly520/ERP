@@ -8,8 +8,10 @@ export type ChangeFieldDef = {
   kind: 'text' | 'number' | 'datetime' | 'date';
   /** 写入目标：PMI=ProjectManagementItem（2026-11-11 用户裁定：变更范围=项目基本信息，采购文件域字段不入白名单）；
    *  DOC=采购文件本体（2026-11-20 变更采购文件）——值为「采购文件」阶段附件 id，
-   *  不写 PMI 标量；实际换文件在变更公告发布时联动（建新 BidDocument + 旧文件禁下载） */
-  target: 'PMI' | 'DOC';
+   *  不写 PMI 标量；实际换文件在变更公告发布时联动（建新 BidDocument + 旧文件禁下载）；
+   *  ANN=公告字段（2026-12-07 03 卡下「采购/招标公告」变更区）——from=最新已发布采购公告
+   *  metadata 同键值，不写任何业务表；命中即强制发布变更公告（铁律：公告区改了必发） */
+  target: 'PMI' | 'DOC' | 'ANN';
 };
 
 /** 禁入白名单的字段（点名字段+提示去向；新名单字段加入这里） */
@@ -50,6 +52,32 @@ export const CHANGE_FIELD_GROUPS = [
     ],
   },
   {
+    // 公告字段组（2026-12-07 spec 2026-12-07-announcement-change-panel-design）：编辑面=03 卡下
+    // 「采购/招标公告」区（变更弹窗不渲染本组）；字段键=公告草稿键（发布时随 finalDraft 全量
+    // 落 metadata，故 from 直取最新已发布采购公告的同键值）。项目名称/项目概况/开标时间仍是
+    // PMI 字段（basic/notice 组）——公告区提交时按 PMI 键路由，不在此重复登记。
+    key: 'announcement',
+    zone: 'pre',
+    label: '采购公告',
+    stageKey: 'PUBLIC_ANNOUNCEMENT',
+    fields: [
+      { field: 'maxPriceNumeric', label: '预算金额（元）', kind: 'number', target: 'ANN' },
+      { field: 'scheduleRequirements', label: '工期要求', kind: 'text', target: 'ANN' },
+      { field: 'registrationMethod', label: '报名方式及条件', kind: 'text', target: 'ANN' },
+      { field: 'announcementStart', label: '公示期限（起）', kind: 'datetime', target: 'ANN' },
+      { field: 'announcementEnd', label: '公示期限（止）', kind: 'datetime', target: 'ANN' },
+      { field: 'procurementTime', label: '采购时间', kind: 'datetime', target: 'ANN' },
+      { field: 'openingLocation', label: '开标地点', kind: 'text', target: 'ANN' },
+      { field: 'contactName', label: '联系人', kind: 'text', target: 'ANN' },
+      { field: 'contactPhone', label: '联系电话', kind: 'text', target: 'ANN' },
+      { field: 'contactEmail', label: '邮箱', kind: 'text', target: 'ANN' },
+      { field: 'supervisionDepartment', label: '监督部门', kind: 'text', target: 'ANN' },
+      { field: 'supervisionAddress', label: '监督地址', kind: 'text', target: 'ANN' },
+      { field: 'supervisionContact', label: '监督联系人', kind: 'text', target: 'ANN' },
+      { field: 'supervisionPhone', label: '监督电话', kind: 'text', target: 'ANN' },
+    ],
+  },
+  {
     key: 'award',
     zone: 'post',
     label: '定标',
@@ -70,7 +98,7 @@ export const CHANGE_FIELD_GROUPS = [
     ],
   },
 ] as const satisfies ReadonlyArray<{
-  key: 'basic' | 'award' | 'contract' | 'notice';
+  key: 'basic' | 'award' | 'contract' | 'notice' | 'announcement';
   /** 标段分区（2026-11-12 用户裁定）：pre=标前（开标确认后锁死）；post=标后（开标确认前锁死） */
   zone: 'pre' | 'post';
   label: string;

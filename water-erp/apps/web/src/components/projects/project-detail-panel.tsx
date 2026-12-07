@@ -69,6 +69,7 @@ import { ContractStageModal } from '../contracts/contract-stage-modal';
 import { TenderFileEditorModal } from './tender-file-editor-modal';
 import { ScoreStandardCard } from './score-standard-card';
 import { OfficialTenderWizard } from './official-tender-wizard';
+import { AnnouncementChangeSection } from './announcement-change-section';
 import { Modal, StatusBadge, NeuSelect , DatetimeInput } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
 import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/lib/upload-rules';
@@ -1251,6 +1252,31 @@ export function ProjectDetailPanel({
 
   const handleInitiateChange = () => {
     setChangeModalOpen(true);
+  };
+
+  /** 发布优先开变更公告向导（2026-11-12 裁定路径，2026-12-07 抽出共用）：
+   *  变更弹窗与 03 卡下「采购/招标公告」变更区两入口同归——信息尚未登记，
+   *  公告发布成功才补登记；向导被取消 = 放弃本次修改，数据不动。 */
+  const openChangeWizardPublishFirst = async (
+    ctx: { category: 'change_notice' | 'addendum'; round: number; reason: string; changeContent: string; patchExtra?: Record<string, string> },
+    pending: { type: 'CHANGE' | 'ADDENDUM'; reason: string; fields: Record<string, string> },
+  ) => {
+    setChangeWizardCtx({
+      category: ctx.category,
+      recordId: '',
+      patch: {
+        projectName: item.title,
+        projectCode: item.projectCode ?? '',
+        changeRound: String(ctx.round),
+        changeReason: ctx.reason,
+        changeContent: ctx.changeContent,
+        sourceAnnouncement: await fetchSourceAnnouncement(),
+        ...(ctx.patchExtra ?? {}),
+      },
+      pendingRegister: pending,
+    });
+    setAnnouncementCategory(ctx.category);
+    setAnnouncementPublishOpen(true);
   };
 
   const handleStartEdit = (field: string, currentValue?: string | number | null) => {
@@ -2565,6 +2591,22 @@ export function ProjectDetailPanel({
                 </>
               )}
 
+              {/* 采购/招标公告变更区（2026-12-07 spec）：03 卡内容末位追加——当前轮已发布
+                  采购公告后出现；改公告字段必发变更公告（发布优先，与变更弹窗同归向导） */}
+              {selectedStage.stageKey === 'TENDER_DOCUMENT' && (
+                <AnnouncementChangeSection
+                  project={item}
+                  method={(bpRefs.find(r => (r.round ?? 1) === selectedRound)?.procurementMethod) ?? item.procurementMethod}
+                  locked={actionsDisabled || isPastRound || isBidLocked}
+                  lockText={isBidLocked
+                    ? '开标已确认，公告内容不可再变更'
+                    : isPastRound
+                      ? '该步骤属历史轮次，仅供查看'
+                      : '只读视野：本项目由他人创建，内容仅供查阅'}
+                  onStartChange={(ctx, pending) => void openChangeWizardPublishFirst(ctx, pending)}
+                />
+              )}
+
           </div>
         </div>
       </div>
@@ -2838,24 +2880,22 @@ export function ProjectDetailPanel({
           if (publish && pending) {
             // 发布优先（2026-11-12 裁定）：信息尚未登记——公告发布成功才补登记；
             // 向导被取消 = 放弃本次修改，数据不动
-            setChangeWizardCtx({
-              category: ctx.category,
-              recordId: '',
-              patch: {
-                projectName: item.title,
-                projectCode: item.projectCode ?? '',
-                changeRound: String(ctx.round),
-                changeReason: ctx.reason,
+            await openChangeWizardPublishFirst(
+              {
+                category: ctx.category,
+                round: ctx.round,
+                reason: ctx.reason,
                 changeContent: ctx.changeContent,
-                sourceAnnouncement: await fetchSourceAnnouncement(),
-                ...(ctx.publishStart ? { announcementStart: ctx.publishStart } : {}),
-                ...(ctx.publishEnd ? { announcementEnd: ctx.publishEnd } : {}),
-                ...(ctx.patchExtra ?? {}),
+                ...(ctx.publishStart || ctx.publishEnd || ctx.patchExtra ? {
+                  patchExtra: {
+                    ...(ctx.publishStart ? { announcementStart: ctx.publishStart } : {}),
+                    ...(ctx.publishEnd ? { announcementEnd: ctx.publishEnd } : {}),
+                    ...(ctx.patchExtra ?? {}),
+                  },
+                } : {}),
               },
-              pendingRegister: pending,
-            });
-            setAnnouncementCategory(ctx.category);
-            setAnnouncementPublishOpen(true);
+              pending,
+            );
             return;
           }
           handleUpdated();

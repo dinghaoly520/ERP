@@ -14,6 +14,7 @@ import { RefreshCcw, FilePlus2, X, Sparkles, Loader2, ScrollText, ChevronRight, 
 import { toast } from 'sonner';
 import { registerChange, listChanges, type ProjectChangeRecord } from '@/lib/api/project-changes';
 import { CHANGE_FIELD_GROUPS, stageReached } from '@/lib/change-fields';
+import { formalChangeLine, formalChangeContent } from '@/lib/change-content';
 import { SearchSelect, type SearchSelectOption } from '@/components/workbench/search-select';
 import { fetchProjectAttributions, extractTenderFields, optimizeInitiationFields } from '@/lib/api/project-management';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
@@ -53,16 +54,8 @@ function datetimeDisplay(f: string, v: string): string {
   return f === 'initiationDate' ? local.slice(0, 10) : local.replace('T', ' ');
 }
 
-/** 变更内容正式表述（2026-12-07 用户裁定：「label：old → new」箭头式不够正式）：
- *  逐条「将“X”由“旧”变更为“新”。」，空值以「空」入句不加引号；
- *  多项时编号「1. 」（点后带空格——公告预览 formatMultilineText 按「\d+\.\s」分行同款）。 */
-function formalChangeLine(label: string, from: string, to: string): string {
-  const q = (v: string) => (v.trim() ? `“${v.trim()}”` : '空');
-  return `将“${label}”由${q(from)}变更为${q(to)}。`;
-}
-function formalChangeContent(lines: string[]): string {
-  return lines.length === 1 ? lines[0] : lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
-}
+/** 变更内容正式表述（2026-12-07 用户裁定）：已抽至 lib/change-content——与 03 卡下
+ *  「采购/招标公告」变更区共用同句式；此处不再本地定义。 */
 
 export function ChangeModal({
   isOpen,
@@ -136,8 +129,10 @@ export function ChangeModal({
 
   // 标段分区（2026-11-12 用户裁定）：标前开标确认后锁死（组内阶段闸仍适用）；
   // 标后开标确认前锁死、确认后解锁（不再看阶段指针）
+  // announcement 组（2026-12-07 公告区）不在此渲染——公告字段的编辑面是 03 卡下
+  // 「采购/招标公告」区（用户裁定：弹窗保留现状，公告字段不在弹窗出现）
   const groups = useMemo(
-    () => CHANGE_FIELD_GROUPS.map(g => {
+    () => CHANGE_FIELD_GROUPS.filter(g => g.key !== 'announcement').map(g => {
       if (g.zone === 'post') {
         return { ...g, unlocked: bidOpened, lockText: '开标确认前，不能编辑标后' };
       }

@@ -1,11 +1,24 @@
 import { CHANGE_FIELD_GROUPS, stageReached, FORBIDDEN_FIELDS, findFieldGroup } from './change-fields';
 
 describe('变更字段分组与阶段闸门（2026-11-11 spec §2）', () => {
-  it('四组均有阶段锚点，且开标时间在公告组', () => {
-    expect(CHANGE_FIELD_GROUPS.map(g => g.key)).toEqual(['basic', 'notice', 'award', 'contract']);
+  it('五组均有阶段锚点，且开标时间在采购文件组、公告字段组锚定公告公示', () => {
+    expect(CHANGE_FIELD_GROUPS.map(g => g.key)).toEqual(['basic', 'notice', 'announcement', 'award', 'contract']);
     const notice = findFieldGroup('bidOpeningTime');
     expect(notice?.key).toBe('notice');
     expect(notice?.stageKey).toBe('TENDER_DOCUMENT');
+    const ann = findFieldGroup('announcementStart');
+    expect(ann?.key).toBe('announcement');
+    expect(ann?.stageKey).toBe('PUBLIC_ANNOUNCEMENT');
+    expect((ann?.fields.find(f => f.field === 'announcementStart'))?.target).toBe('ANN');
+  });
+
+  it('公告字段组全部 target=ANN 且不与 PMI 字段重复（2026-12-07 公告区：同名键走 PMI 路由）', () => {
+    const annGroup = CHANGE_FIELD_GROUPS.find(g => g.key === 'announcement')!;
+    for (const f of annGroup.fields) expect(f.target).toBe('ANN');
+    const pmiFields = CHANGE_FIELD_GROUPS
+      .filter(g => g.key !== 'announcement')
+      .flatMap(g => g.fields.map(f => f.field));
+    for (const f of annGroup.fields) expect(pmiFields).not.toContain(f);
   });
 
   it('供应商/专家名单字段禁入白名单', () => {

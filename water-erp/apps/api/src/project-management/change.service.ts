@@ -26,6 +26,22 @@ export class ProjectChangeService {
     return `${bj.getUTCFullYear()}年${bj.getUTCMonth() + 1}月${bj.getUTCDate()}日`;
   }
 
+  /** 公告字段留痕格式（2026-12-07 公告区）：datetime-local（YYYY-MM-DDTHH:mm）/ ISO → 中文墙上
+   *  「YYYY年M月D日 HH:mm」（无时分省略）；解析失败原样返回（保留文字形态值不误杀）。
+   *  无时区标记串按 +08 墙钟解释（beijing-wallclock 裁定——生产 UTC 容器本地解释偏 8h） */
+  private static formatFlexibleCn(raw: string): string {
+    if (!raw) return raw;
+    const local = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(raw)
+      ? `${raw}${raw.length === 10 ? '' : ':00'}+08:00`
+      : raw;
+    const d = new Date(local);
+    if (Number.isNaN(d.getTime())) return raw;
+    const p = (x: number) => String(x).padStart(2, '0');
+    const bj = new Date(d.getTime() + 8 * 3600_000);
+    const date = `${bj.getUTCFullYear()}年${bj.getUTCMonth() + 1}月${bj.getUTCDate()}日`;
+    return /\d{2}:\d{2}/.test(raw) ? `${date} ${p(bj.getUTCHours())}:${p(bj.getUTCMinutes())}` : date;
+  }
+
   async register(
     projectId: string,
     operatorId: string,
@@ -63,6 +79,9 @@ export class ProjectChangeService {
     const pmiData: Record<string, unknown> = {};
     const diffs: Array<{ field: string; label: string; from: string; to: string; stageKey: string }> = [];
     let needsAnnouncement = false;
+    // 公告字段变更（2026-12-07 公告区）：from 取最新已发布采购公告 metadata 同键值——
+    // 按需查一次，无公告字段提交则不查
+    let publishedAnnMeta: Record<string, unknown> | null | undefined;
 
     if (dto.type === 'CHANGE') {
       for (const [field, raw] of Object.entries(dto.fields ?? {})) {
@@ -94,6 +113,47 @@ export class ProjectChangeService {
         // 现值与目标值归一比对（开标时间统一中文格式；数值统一 Number）
         let from: string;
         let to: string;
+        if (def.target === 'ANN') {
+          // 公告字段（2026-12-07 03 卡下「采购/招标公告」变更区）：不写任何业务表——
+          // 原公告数据永不动（法定：变更以变更公告形式发布）；留痕 from/to 即生效值的
+          // 事实来源（公告区展示「原发布值 + 已生效变更」按最新轮 changeset 覆盖）。
+          // 铁律：公告区改了必发变更公告。
+          if (publishedAnnMeta === undefined) {
+            if (!pmi.projectCode) {
+              throw new BadRequestException({ error: '项目无编号，无法定位已发布采购公告', code: 'ANN_CHANGE_NO_SOURCE' });
+            }
+            const ann = await this.prisma.announcement.findFirst({
+              where: { relatedProjectCode: pmi.projectCode, type: 'BID_NOTICE', status: 'PUBLISHED' },
+              orderBy: { publishDate: 'desc' },
+              select: { metadata: true },
+            });
+            publishedAnnMeta = (ann?.metadata as Record<string, unknown> | null) ?? null;
+          }
+          if (publishedAnnMeta === null) {
+            throw new BadRequestException({ error: '尚未发布采购公告，无公告内容可变更', code: 'ANN_CHANGE_NO_SOURCE' });
+          }
+          const rawFrom = publishedAnnMeta[field];
+          let from = rawFrom == null ? '' : String(rawFrom);
+          let to: string;
+          if (def.kind === 'number') {
+            const n = Number(raw);
+            if (!Number.isFinite(n)) {
+              throw new BadRequestException({ error: `「${def.label}」格式不正确`, code: 'BAD_FIELD_VALUE' });
+            }
+            from = rawFrom == null || rawFrom === '' ? '' : String(Number(rawFrom));
+            to = String(n);
+          } else if (def.kind === 'datetime') {
+            // 双侧统一中文墙上格式留痕（datetime-local / ISO 均可解析；解析失败原样）
+            to = ProjectChangeService.formatFlexibleCn(String(raw ?? ''));
+            from = from ? ProjectChangeService.formatFlexibleCn(from) : '';
+          } else {
+            to = String(raw ?? '');
+          }
+          if (from === to) continue;
+          diffs.push({ field, label: def.label, from, to, stageKey: group.stageKey });
+          needsAnnouncement = true;
+          continue;
+        }
         if (field === 'tenderDocument') {
           // 变更采购文件（2026-11-20 用户裁定）：值=「采购文件」阶段附件 id；不写 PMI 标量——
           // 换文件联动发生在变更公告发布时（建新 BidDocument + 旧采购公告文件禁下载 +

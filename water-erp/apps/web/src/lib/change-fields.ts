@@ -9,7 +9,9 @@ export type ChangeFieldDef = {
   field: string;
   label: string;
   kind: 'text' | 'number' | 'datetime' | 'date';
-  target: 'PMI' | 'BID' | 'DOC';
+  /** ANN=公告字段（2026-12-07 03 卡下「采购/招标公告」变更区）——from=最新已发布采购公告
+   *  metadata 同键值，不写业务表；命中即强制发布变更公告 */
+  target: 'PMI' | 'BID' | 'DOC' | 'ANN';
   /** 下拉选项（2026-11-11 用户裁定：采购类别用下拉）——仅前端表单渲染用，后端闸不感知 */
   options?: string[];
   /** 实体名单选择器（归属项目=项目清单，2026-11-11）：渲染走 SearchSelect，后端闸不感知。
@@ -25,7 +27,7 @@ export type ChangeFieldDef = {
 }
 
 export type ChangeFieldGroup = {
-  key: 'basic' | 'award' | 'contract' | 'notice';
+  key: 'basic' | 'award' | 'contract' | 'notice' | 'announcement';
   /** 标段分区（2026-11-12 用户裁定）：pre=标前（开标确认后锁死）；post=标后（开标确认前锁死） */
   zone: 'pre' | 'post';
   label: string;
@@ -67,6 +69,31 @@ export const CHANGE_FIELD_GROUPS: ChangeFieldGroup[] = [
       // 变更采购文件（2026-11-20 用户裁定，与后端注册表同步）：从「采购文件」阶段附件单选
       // 新文件；登记后强制走变更公告（发布优先），发布时自动换源联动
       { field: 'tenderDocument', label: '采购文件', kind: 'text', target: 'DOC', widget: 'tender-doc', fullRow: true },
+    ],
+  },
+  {
+    // 公告字段组（2026-12-07，与后端注册表同步）：编辑面=03 卡下「采购/招标公告」区
+    // （变更弹窗过滤本组不渲染）；字段键=公告草稿键（发布时随 finalDraft 全量落 metadata）
+    key: 'announcement',
+    zone: 'pre',
+    label: '采购公告',
+    stageKey: 'PUBLIC_ANNOUNCEMENT',
+    stageLabel: '公告公示',
+    fields: [
+      { field: 'maxPriceNumeric', label: '预算金额（元）', kind: 'number', target: 'ANN' },
+      { field: 'scheduleRequirements', label: '工期要求', kind: 'text', target: 'ANN', multiline: true, fullRow: true },
+      { field: 'registrationMethod', label: '报名方式及条件', kind: 'text', target: 'ANN', multiline: true, fullRow: true },
+      { field: 'announcementStart', label: '公示期限（起）', kind: 'datetime', target: 'ANN' },
+      { field: 'announcementEnd', label: '公示期限（止）', kind: 'datetime', target: 'ANN' },
+      { field: 'procurementTime', label: '采购时间', kind: 'datetime', target: 'ANN' },
+      { field: 'openingLocation', label: '开标地点', kind: 'text', target: 'ANN' },
+      { field: 'contactName', label: '联系人', kind: 'text', target: 'ANN' },
+      { field: 'contactPhone', label: '联系电话', kind: 'text', target: 'ANN' },
+      { field: 'contactEmail', label: '邮箱', kind: 'text', target: 'ANN' },
+      { field: 'supervisionDepartment', label: '监督部门', kind: 'text', target: 'ANN' },
+      { field: 'supervisionAddress', label: '监督地址', kind: 'text', target: 'ANN' },
+      { field: 'supervisionContact', label: '监督联系人', kind: 'text', target: 'ANN' },
+      { field: 'supervisionPhone', label: '监督电话', kind: 'text', target: 'ANN' },
     ],
   },
   {

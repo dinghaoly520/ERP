@@ -21,6 +21,10 @@ const mk = (over: Record<string, any> = {}) => {
       findFirst: jest.fn().mockResolvedValue(over.bp ?? { ...BP }),
       update: jest.fn().mockResolvedValue({}),
     },
+    announcement: {
+      // 公告字段变更（2026-12-07 公告区）：from=最新已发布采购公告 metadata
+      findFirst: jest.fn().mockResolvedValue(over.announcement ?? null),
+    },
     projectChangeRecord: {
       aggregate: jest.fn().mockResolvedValue({ _max: { round: over.maxRound ?? 0 } }),
       // 回显入参（type/round/changeset 随调用数据返回——断言的是服务传了什么）
@@ -138,6 +142,56 @@ describe('ProjectChangeService.register', () => {
     const { svc } = mk({ pmi: { ...PMI, currentStage: 'TENDER_DOCUMENT' } });
     await expect(svc.register('p1', 'u1', '张三', { type: 'CHANGE', reason: 'r', fields: { qualification: '新资格' } }))
       .rejects.toMatchObject({ response: { code: 'FIELD_NOT_ALLOWED' } });
+  });
+
+  it('公告字段（2026-12-07 公告区）：from=已发布公告 metadata、不写 PMI、needsAnnouncement=true、日期中文(+08)留痕', async () => {
+    const { prisma, svc } = mk({
+      pmi: { ...PMI, projectCode: 'SWHI-TP-1', currentStage: 'PUBLIC_ANNOUNCEMENT' },
+      announcement: { metadata: { announcementStart: '2026-12-01T09:00', contactName: '王五' } },
+    });
+    const r = await svc.register('p1', 'u1', '张三', {
+      type: 'CHANGE', reason: '时间调整',
+      fields: { announcementStart: '2026-12-08T10:30', contactName: '赵六' },
+    });
+    expect(r.needsAnnouncement).toBe(true);
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    const cs = (prisma.projectChangeRecord.create.mock.calls[0][0].data as { changeset: Array<{ field: string; from: string; to: string }> }).changeset;
+    expect(cs).toEqual([
+      { field: 'announcementStart', label: '公示期限（起）', from: '2026年12月1日 09:00', to: '2026年12月8日 10:30', stageKey: 'PUBLIC_ANNOUNCEMENT' },
+      { field: 'contactName', label: '联系人', from: '王五', to: '赵六', stageKey: 'PUBLIC_ANNOUNCEMENT' },
+    ]);
+  });
+
+  it('公告字段：未发布采购公告 → 400 ANN_CHANGE_NO_SOURCE', async () => {
+    const { svc } = mk({ pmi: { ...PMI, projectCode: 'SWHI-TP-1', currentStage: 'PUBLIC_ANNOUNCEMENT' }, announcement: null });
+    await expect(svc.register('p1', 'u1', '张三', { type: 'CHANGE', reason: 'r', fields: { contactName: '赵六' } }))
+      .rejects.toMatchObject({ response: { code: 'ANN_CHANGE_NO_SOURCE' } });
+  });
+
+  it('公告字段：与公告 metadata 同值 → 计入 NO_CHANGE（防空轮次）', async () => {
+    const { svc } = mk({
+      pmi: { ...PMI, projectCode: 'SWHI-TP-1', currentStage: 'PUBLIC_ANNOUNCEMENT' },
+      announcement: { metadata: { contactName: '王五' } },
+    });
+    await expect(svc.register('p1', 'u1', '张三', { type: 'CHANGE', reason: 'r', fields: { contactName: '王五' } }))
+      .rejects.toMatchObject({ response: { code: 'NO_CHANGE' } });
+  });
+
+  it('公告字段混提 PMI 字段（项目名称）：两类 diff 并存、PMI 照常落库', async () => {
+    const { prisma, svc } = mk({
+      pmi: { ...PMI, projectCode: 'SWHI-TP-1', currentStage: 'PUBLIC_ANNOUNCEMENT' },
+      announcement: { metadata: { contactName: '王五' } },
+    });
+    const r = await svc.register('p1', 'u1', '张三', {
+      type: 'CHANGE', reason: '双改',
+      fields: { title: '新名', contactName: '赵六' },
+    });
+    expect(r.needsAnnouncement).toBe(true);
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'p1' }, data: { title: '新名' } }),
+    );
+    const cs = (prisma.projectChangeRecord.create.mock.calls[0][0].data as { changeset: Array<{ field: string }> }).changeset;
+    expect(cs.map(c => c.field)).toEqual(['title', 'contactName']);
   });
 
   it('ADDENDUM：仅留痕（fields 空、reason 必填），不写业务表', async () => {
