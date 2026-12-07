@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 import { getTenderTextCachePath, buildStageAnalysisFingerprint, getProjectSummaryCachePath } from './docx/file-utils';
 import { ProjectManagementService } from './project-management.service';
+import { formatExpertSnapshotRoster, STAGE_REQUIRED_MATERIALS } from './pmi-step-analysis-sources';
 import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy } from '../common/attachment-object-store';
 import { stat, rename } from 'node:fs/promises';
 
@@ -502,10 +503,23 @@ describe('ProjectManagementService', () => {
       },
       announcement: {
         findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       bidRound: { findMany: jest.fn().mockResolvedValue([]) },
       bidSupplier: { findMany: jest.fn().mockResolvedValue([]) },
       bidEvaluationResult: { findMany: jest.fn().mockResolvedValue([]) },
+      // 步骤分析过程数据装配（2026-12-07 扩面）：默认空链路数据，各用例按需覆写
+      bidExpert: { findMany: jest.fn().mockResolvedValue([]) },
+      expertInvitationLog: { findMany: jest.fn().mockResolvedValue([]) },
+      bidInvalidBid: { findMany: jest.fn().mockResolvedValue([]) },
+      bidOpeningSession: { findUnique: jest.fn().mockResolvedValue(null) },
+      expertDispute: { findMany: jest.fn().mockResolvedValue([]) },
+      bidClarification: { findMany: jest.fn().mockResolvedValue([]) },
+      awardLetterDelivery: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      announcementHistory: { findMany: jest.fn().mockResolvedValue([]) },
+      bidScoreItem: { findMany: jest.fn().mockResolvedValue([]) },
+      bidScorePoint: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn(async (arg: ((tx: any) => unknown) | unknown[]) =>
         typeof arg === 'function' ? arg(prisma as any) : Promise.all(arg),
       ),
@@ -1229,16 +1243,22 @@ describe('ProjectManagementService', () => {
 
       expect(result).toEqual({ content: '过程段。\n\n名单段。\n\n合规核对段。', empty: false });
       const [systemPrompt, userPrompt] = (aiService as any).chat.mock.calls[0];
-      // 三段式指令 + 要点入 prompt（名称与法规依据都可见）
-      expect(systemPrompt).toContain('三段自然语言段落');
+      // 四段式契约（2026-12-07）+ 要点/应提供材料入 prompt（名称与法规依据都可见）
+      expect(systemPrompt).toContain('固定四段自然语言段落');
       expect(systemPrompt).toContain('合规审查要点');
       expect(userPrompt).toContain('回避原则');
       expect(userPrompt).toContain('《招标投标法》第三十七条');
-      // fingerprint 覆盖规则与材料 → 规则库/材料变更即失效缓存
-      //（fingerprint = sha256(过程数据|--|留痕|--|材料摘要|--|rules:要点JSON) 前 16 hex，空维过滤）
-      const stageFacts = '张三|地质部|岩土工程|高级工程师|组长';
+      expect(userPrompt).toContain('专家抽取方案（专业配额）'); // 应提供材料清单入第四段核对素材
+      // fingerprint 覆盖事实/时间线/结论素材/材料/应提供材料/规则 → 任一变更即失效缓存
+      //（快照名册经 formatExpertSnapshotRoster 转可读文本；无链路数据时附兜底结论行）
+      const factsRaw = `评委名册（基本信息快照，非实时）：${formatExpertSnapshotRoster('张三|地质部|岩土工程|高级工程师|组长')}`;
+      const conclusionsRaw = '本项目无投标侧评委链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）';
       const expectedFp = createHash('sha256')
-        .update([stageFacts, '', '（本阶段未上传任何材料）', `rules:${JSON.stringify(checkpoints)}`].filter(Boolean).join('\n|--|\n'))
+        .update(
+          [factsRaw, '', conclusionsRaw, '（本阶段未上传任何材料）', STAGE_REQUIRED_MATERIALS.EXPERT_SELECTION.join('、'), `rules:${JSON.stringify(checkpoints)}`]
+            .filter(Boolean)
+            .join('\n|--|\n'),
+        )
         .digest('hex')
         .slice(0, 16);
       // 步骤分析缓存写共享层（SystemConfig upsert，键 pm-step-analysis:*:r1）
@@ -1285,14 +1305,19 @@ describe('ProjectManagementService', () => {
       expect(systemPrompt).toContain('充分性');
       expect(userPrompt).toContain('立项审批表.docx：载明经分管领导批准');
       expect(userPrompt).toContain('阶段备注（含豁免理由）：立项审批表已归档');
-      // fingerprint 含材料摘要与备注 → 材料/留痕变更即失效
+      // fingerprint 含材料摘要与留痕时间线 → 材料/留痕变更即失效
       const filesBlock = '- 立项审批表.docx：载明经分管领导批准，预算金额 380,000 元，签章齐全';
-      const traceRaw = '阶段备注（含豁免理由）：立项审批表已归档，豁免预算批复（流标重招）；本阶段完成时间：2026-10-01 08:00';
+      const timelineRaw = ['阶段备注（含豁免理由）：立项审批表已归档，豁免预算批复（流标重招）', '本阶段完成时间：2026-10-01 08:00'].join('\n');
+      const conclusionsRaw = '本阶段无独立采购需求记录，需求要素并入立项登记';
       const stepUpsert = (prisma.systemConfig.create.mock.calls as Array<[any]>)
         .find(([a]) => a?.data?.key === 'pm-step-analysis:pm-01:initiation:r1');
       const cached = JSON.parse(stepUpsert![0].data.value as string);
       const expectedFp = createHash('sha256')
-        .update(['立项事由：某工程勘察', traceRaw, filesBlock, `rules:${JSON.stringify(checkpoints)}`].join('\n|--|\n'))
+        .update(
+          ['立项事由：某工程勘察', timelineRaw, conclusionsRaw, filesBlock, STAGE_REQUIRED_MATERIALS.INITIATION.join('、'), `rules:${JSON.stringify(checkpoints)}`]
+            .filter(Boolean)
+            .join('\n|--|\n'),
+        )
         .digest('hex')
         .slice(0, 16);
       expect(cached.fingerprint).toBe(expectedFp);
@@ -1313,7 +1338,18 @@ describe('ProjectManagementService', () => {
       stages: [{ status: 'COMPLETED', attachments: [], round: 1 }],
     });
     const expertFp = () => createHash('sha256')
-      .update(['张三|地质部|岩土工程|高级工程师|组长', '（本阶段未上传任何材料）', `rules:${JSON.stringify([])}`].join('\n|--|\n'))
+      .update(
+        [
+          `评委名册（基本信息快照，非实时）：${formatExpertSnapshotRoster('张三|地质部|岩土工程|高级工程师|组长')}`,
+          '',
+          '本项目无投标侧评委链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）',
+          '（本阶段未上传任何材料）',
+          STAGE_REQUIRED_MATERIALS.EXPERT_SELECTION.join('、'),
+          `rules:${JSON.stringify([])}`,
+        ]
+          .filter(Boolean)
+          .join('\n|--|\n'),
+      )
       .digest('hex')
       .slice(0, 16);
 

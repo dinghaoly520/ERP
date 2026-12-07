@@ -341,7 +341,8 @@ describe('extractTenderFields 落库', () => {
     inMemoryRow(prisma, { projectOverview: null, bidOpeningTime: null });
     const sync = armTenderExtract(service);
     const r = await service.extractTenderFields('pm-01', undefined, true);
-    expect(r).toEqual({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00' });
+    // cb48b44b3 起工期要求/报名方式也走 AI 提取（未命中为 null）——期望随提取面同步
+    expect(r).toEqual({ projectOverview: '机器概况', bidOpeningTime: '2027-01-01 09:00', registrationMethod: null, scheduleRequirements: null });
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(sync).not.toHaveBeenCalled();
   });

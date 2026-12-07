@@ -21,6 +21,7 @@ import { parseArchiveTxt } from './docx/archive-txt-parser';
 import { decodeXmlText, extractPlainText, applyTextToParagraphXml } from './docx/paragraph-xml';
 import { extractBiddingUnitsFromText, extractAwardedSupplierFromText, extractContractAmountFromText, extractAwardedSupplierFromAwardTable, extractAwardedSupplierFromContract, extractContractNumberFromText, extractExpertInfoFromText, extractProjectOverviewFromText, capOverviewLength } from './docx/field-extractor';
 import { ExtractedFieldWriter } from './extracted-field-writer';
+import { assembleStageSources, STAGE_REQUIRED_MATERIALS } from './pmi-step-analysis-sources';
 import { type StageExtractionContext, type StageExtractionFile, type StageExtractedInfo } from './stage-extraction.types';
 import { patchDocx, ConcurrentEditError } from './docx/html-to-docx.patcher';
 import { Document, Packer } from 'docx';
@@ -5725,7 +5726,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
           select: {
             status: true, round: true, note: true, completedAt: true,
             officialTenderConfirmedAt: true, officialTenderAttachment: { select: { fileName: true } },
-            attachments: { select: { fileName: true, objectKey: true } },
+            attachments: { select: { fileName: true, objectKey: true, createdAt: true, uploadedBy: { select: { displayName: true } } } },
           },
         },
       },
@@ -5758,149 +5759,18 @@ ${JSON.stringify(algorithmResult, null, 2)}
       traceParts.push(`正式盖章版采购文件：${stageRow.officialTenderAttachment?.fileName ?? '（原附件已删除）'}（确认于 ${fmtTime(stageRow.officialTenderConfirmedAt)}）`);
     }
 
-    // 按阶段构建分析数据（各取真实链路）
-    const isExpert = stageKey === 'EXPERT_SELECTION';
-    const parts: string[] = [];
-    let expertRosterRaw = '';
     const stageContext = `当前阶段：${meta.label}（${stageKey}）。采购方式：${project.procurementMethod || '未知'}。`;
 
-    if (isExpert) {
-      expertRosterRaw = (project.expertInfo ?? '').trim();
-      // 抽取行为留痕：最近一次确认审计（方式/候选池/命中数；resourceId 是 BidProject id 空间）
-      // 2026-10-28 二轮隔离：round 指定时只看该轮的抽取留痕
-      const roundBpForAudit = round != null ? await this.resolveRoundBidProject(projectId, round, { id: true }) : null;
-      const bpIds = roundBpForAudit
-        ? [roundBpForAudit]
-        : await this.prisma.bidProject.findMany({
-            where: { projectManagementItemId: projectId },
-            select: { id: true },
-          });
-      const audit = bpIds.length > 0
-        ? await this.prisma.auditLog.findFirst({
-            where: { action: 'EXPERT_EXTRACTION_CONFIRMED', resourceId: { in: bpIds.map((b) => b.id) } },
-            orderBy: { createdAt: 'desc' },
-            select: { createdAt: true, details: true },
-          })
-        : null;
-      if (audit) {
-        const d = (audit.details ?? {}) as { extractMode?: string | null; poolUserIds?: unknown[]; drawnUserIds?: unknown[] };
-        const modeLabel: Record<string, string> = { specialty_match: '专业匹配', random: '随机抽取', merit_best: '择优抽取' };
-        traceParts.push(`抽取确认：${fmtTime(audit.createdAt)}，方式=${d.extractMode ? (modeLabel[d.extractMode] ?? d.extractMode) : '未记录'}，候选池 ${d.poolUserIds?.length ?? 0} 人、正选命中 ${d.drawnUserIds?.length ?? 0} 人`);
-      }
-    } else if (stageKey === 'SUPPLIER_INVITATION') {
-      // 供应商邀请：invitedSuppliers 快照字段由邀请通知发送时累计写入（ai.service 2026-09-01 补链）；
-      // 存量/直改数据可能仍空 → 兜底改用 InvitationRsvp 真实链路数据（通知名单 + 逐家确认状态，
-      // 含正选/补选/采购端手动标记，兼容 PMI/BP 两个 id 空间）
-      const bpIds = await this.prisma.bidProject.findMany({
-        where: { projectManagementItemId: projectId },
-        select: { id: true },
-      });
-      // 2026-10-28 二轮隔离：round 指定时只读该轮回执（bpIds 全轮列表仅作缺省/存量兜底）
-      const roundBpForRsvp = round != null ? await this.resolveRoundBidProject(projectId, round, { id: true }) : null;
-      const rsvps = await this.prisma.invitationRsvp.findMany({
-        where: roundBpForRsvp
-          ? { projectId: roundBpForRsvp.id }
-          : { OR: [{ projectId }, { projectId: { in: bpIds.map((b) => b.id) } }] },
-        orderBy: { createdAt: 'asc' },
-        select: { supplierName: true, status: true, note: true },
-      });
-      const rsvpLabel: Record<string, string> = { ACCEPTED: '已确认参加', DECLINED: '已放弃', PENDING: '待确认' };
-      if (rsvps.length > 0) {
-        parts.push(`邀请与回执：${rsvps.map((r) => `${r.supplierName}（${rsvpLabel[r.status] ?? r.status}${r.note ? `；备注：${r.note}` : ''}）`).join('、')}`);
-      } else if (project.invitedSuppliers?.trim()) {
-        parts.push(`邀请名单（快照）：${project.invitedSuppliers.trim().slice(0, 300)}`);
-      }
-    } else if (stageKey === 'BID_EVALUATION' || stageKey === 'AWARD_DECISION') {
-      // 开评标/定标：BidProject 及其评审/成交数据（2026-10-28 二轮隔离：按轮解析）
-      const bp = await this.resolveRoundBidProject(projectId, round, {
-        id: true, stage: true, openTime: true, deadline: true, evaluationMethod: true,
-      });
-      if (bp) {
-        const stageLabel: Record<string, string> = { DOWNLOAD: '标书下载', SUBMIT: '投标递交', OPENING: '开标中', EVALUATING: '评标中', ARCHIVED: '已归档' };
-        parts.push(`招标项目当前状态：${stageLabel[bp.stage] ?? bp.stage}`);
-        if (bp.openTime) parts.push(`开标时间：${fmtTime(bp.openTime)}`);
-        if (bp.deadline) parts.push(`截标时间：${fmtTime(bp.deadline)}`);
-        if (bp.evaluationMethod) parts.push(`评标办法：${bp.evaluationMethod}`);
-        // 参评供应商 + 评审得分排名（按分数降序）+ 多轮报价（谈判/竞价，最近一轮）
-        const [bidSuppliers, evalResults, roundRows] = await Promise.all([
-          this.prisma.bidSupplier.findMany({ where: { projectId: bp.id }, select: { supplierName: true } }),
-          this.prisma.bidEvaluationResult.findMany({
-            where: { projectId: bp.id },
-            orderBy: { totalScore: 'desc' },
-            select: { supplierName: true, totalScore: true, averageScore: true, bidPrice: true },
-          }),
-          this.prisma.bidRound.findMany({
-            where: { projectId: bp.id },
-            orderBy: { roundNo: 'desc' },
-            take: 1,
-            include: { quotes: { include: { bidSupplier: { select: { supplierName: true } } } } },
-          }),
-        ]);
-        if (bidSuppliers.length > 0) parts.push(`参评供应商：${bidSuppliers.map((s) => s.supplierName).join('、')}`);
-        if (evalResults.length > 0) {
-          parts.push(`评审结果（按总分降序）：${evalResults.map((r) => `${r.supplierName} ${Number(r.totalScore)}分${r.bidPrice != null ? `/报价${Number(r.bidPrice).toLocaleString('zh-CN')}元` : ''}`).join('、')}`);
-        }
-        const latestRound = roundRows[0];
-        if (latestRound) {
-          const roundTypeLabel: Record<string, string> = { negotiation: '谈判', final_quote: '最终报价', sealed_auction: '密封竞价' };
-          const opened = latestRound.quotes.filter((q) => q.status === 'opened');
-          parts.push(`多轮报价：进行至第${latestRound.roundNo}轮（${roundTypeLabel[latestRound.roundType] ?? latestRound.roundType}）${opened.length > 0 ? `，本轮已开封报价：${opened.map((q) => `${q.bidSupplier?.supplierName ?? '—'} ${Number(q.quotePrice).toLocaleString('zh-CN')}元`).join('、')}` : ''}`);
-        }
-      }
-      if (stageKey === 'AWARD_DECISION') {
-        if (project.awardedSupplier) parts.push(`成交供应商：${project.awardedSupplier}`);
-        if (project.contractAmount) parts.push(`成交金额：${Number(project.contractAmount).toLocaleString('zh-CN')} 元`);
-        if (project.biddingUnits) parts.push(`中标单位：${project.biddingUnits}`);
-      }
-    } else if (stageKey === 'PUBLIC_ANNOUNCEMENT') {
-      // 公告公示：本项目编号关联的全部公告（发布行为与公示期留痕）+ 参与供应商快照
-      if (project.projectCode) {
-        const anns = await this.prisma.announcement.findMany({
-          where: { relatedProjectCode: project.projectCode },
-          orderBy: { createdAt: 'desc' },
-          take: 5,
-          select: { title: true, type: true, status: true, publishDate: true, publicityEnd: true },
-        });
-        const annTypeLabel: Record<string, string> = {
-          BID_NOTICE: '招标公告', ADDENDUM: '补遗公告', PREQUAL_NOTICE: '资格预审公告', PRE_WIN_NOTICE: '预成交公示',
-          WIN_NOTICE: '成交公告', CONTRACT_NOTICE: '合同公告', PERFORMANCE_NOTICE: '履约结果公告',
-          FAILED_BID_NOTICE: '流标公告', WIN_BID_NOTICE: '中标公告', CLARIFY_NOTICE: '澄清修改公告',
-        };
-        if (anns.length > 0) {
-          parts.push(`已发布公告：${anns.map((a) => `《${a.title}》（${annTypeLabel[a.type] ?? a.type}/${a.status}${a.publishDate ? `，${fmtTime(a.publishDate)}发布` : ''}${a.publicityEnd ? `，公示至${fmtTime(a.publicityEnd)}` : ''}）`).join('；')}`);
-        }
-      }
-      if (project.invitedSuppliers?.trim()) parts.push(`登记的参与供应商：${project.invitedSuppliers.trim().slice(0, 300)}`);
-      if (project.projectOverview) parts.push(`采购概况：${project.projectOverview.slice(0, 300)}`);
-    } else {
-      // 需求/立项/采购文件/合同/直接采购备案：以 PMI 阶段相关字段构成
-      if (stageKey === 'PROCUREMENT_DEMAND') {
-        if (project.demandProcurementTitle) parts.push(`需求事项：${project.demandProcurementTitle}`);
-        if (project.demandRequesterName || project.demandDepartment) parts.push(`需求提出：${project.demandRequesterName ?? ''}${project.demandDepartment ? `（${project.demandDepartment}）` : ''}`);
-        if (project.demandBudgetAmount) parts.push(`需求预算：${Number(project.demandBudgetAmount).toLocaleString('zh-CN')} 元`);
-        if (project.demandProjectReason) parts.push(`需求说明：${project.demandProjectReason.slice(0, 400)}`);
-      }
-      if (stageKey === 'INITIATION') {
-        if (project.projectReason) parts.push(`立项事由：${project.projectReason.slice(0, 400)}`);
-        if (project.supplierRequirements) parts.push(`供方要求：${project.supplierRequirements.slice(0, 300)}`);
-        if (project.initiationDate) parts.push(`立项日期：${project.initiationDate.toISOString().slice(0, 10)}`);
-      }
-      if (stageKey === 'TENDER_DOCUMENT') {
-        if (project.procurementOrganizationForm) parts.push(`采购组织形式：${project.procurementOrganizationForm}`);
-        if (project.projectOverview) parts.push(`采购概况：${project.projectOverview.slice(0, 400)}`);
-        if (project.bidOpeningTime) parts.push(`开标时间：${project.bidOpeningTime}`);
-      }
-      if (stageKey === 'CONTRACT') {
-        if (project.contractNumber) parts.push(`合同编号：${project.contractNumber}`);
-        if (project.contractAmount) parts.push(`合同金额：${Number(project.contractAmount).toLocaleString('zh-CN')} 元`);
-        if (project.awardedSupplier) parts.push(`签约供应商：${project.awardedSupplier}`);
-      }
-      if (stageKey === 'DIRECT_PURCHASE_FILING') {
-        const bp = await this.resolveRoundBidProject(projectId, round, { directSourcingReason: true });
-        if (bp?.directSourcingReason) parts.push(`直接采购理由：${bp.directSourcingReason.slice(0, 300)}`);
-      }
-      if (project.budgetAmount && stageKey !== 'PROCUREMENT_DEMAND') parts.push(`预算金额：${Number(project.budgetAmount).toLocaleString('zh-CN')} 元`);
-    }
+    // 过程数据装配（2026-12-07 用户裁定「全做」：各阶段按真实链路表实时装配——评委名册/
+    // 邀请轨迹/报价轮次全史/公告操作历史/评分标准配齐度/废标异议澄清等；PMI 快照字段
+    // 只在无链路数据时兜底。快照会冻结在抽取确认时刻，链路数据永远反映真实名册）
+    const sources = await assembleStageSources(this.prisma, {
+      projectId,
+      stageKey,
+      round: stageRow.round ?? 1,
+      project,
+      attachments,
+    });
 
     /* ── 阶段材料内容摘要（审批充分性的证据面）：读文件分析缓存（上传时自动生成，
        共享层按轮取——多轮项目两轮各自一份）；未分析/缺缓存时降级为文件名并显式标注
@@ -5932,21 +5802,26 @@ ${JSON.stringify(algorithmResult, null, 2)}
         }).join('\n')
       : '（本阶段未上传任何材料）';
 
-    const traceRaw = traceParts.join('；');
-    const stageFacts = isExpert ? expertRosterRaw : parts.join('；');
+    const timelineRaw = [...traceParts, ...sources.timeline].join('\n');
+    const factsRaw = [sources.roster, ...sources.facts].filter(Boolean).join('\n');
     // 空数据判定放宽：无结构化字段但有材料/留痕（如纯上传审批件的阶段）同样可分析
-    if (!stageFacts && !traceRaw && attachments.length === 0) {
+    if (!factsRaw && !timelineRaw && sources.conclusions.length === 0 && attachments.length === 0) {
       return { content: '', empty: true };
     }
 
-    // 合规审查要点（2026-10-13 并入步骤分析，用户裁定）：原「阶段合规审查」区块下线后，
-    // 规则库（DB 覆盖层 → 内置表兜底）改由步骤分析消费——第三段对照核对
+    // 合规审查要点（2026-10-13 并入步骤分析，用户裁定）：第四段对照核对
     const { checkpoints } = await this.stageCompliance.getRules(stageKey);
+    // 本步骤应提供材料清单（P2 材料核对维，与前端镜像）
+    const requiredMaterials = STAGE_REQUIRED_MATERIALS[stageKey] ?? [];
 
-    // fingerprint = 过程数据 + 操作留痕 + 材料摘要 + 审查要点（任一变更即失效；
-    // 各维并入 fingerprint 使本次扩面后旧缓存自然失效重生成）
+    // fingerprint = 过程事实 + 时间线 + 结论素材 + 材料摘要 + 应提供材料 + 审查要点
+    // （2026-12-07 扩面：链路数据后置变化——回执/递补/流标/评分标准调整——任一变更即失效重生成）
     const fingerprint = createHash('sha256')
-      .update([stageFacts, traceRaw, filesBlock, `rules:${JSON.stringify(checkpoints)}`].filter(Boolean).join('\n|--|\n'))
+      .update(
+        [factsRaw, timelineRaw, sources.conclusions.join('\n'), filesBlock, requiredMaterials.join('、'), `rules:${JSON.stringify(checkpoints)}`]
+          .filter(Boolean)
+          .join('\n|--|\n'),
+      )
       .digest('hex')
       .slice(0, 16);
 
@@ -5960,38 +5835,25 @@ ${JSON.stringify(algorithmResult, null, 2)}
       }
     }
 
-    // 构建 LLM prompt（阶段要点由元数据字典驱动；有合规要点时追加第三段核对要求）
+    // 构建 LLM prompt（四段式契约，2026-12-07 用户裁定：过程综述→关键事实→结论与判断→核对与整改）
     const hasCheckpoints = checkpoints.length > 0;
     const checkpointsText = checkpoints
       .map((c, i) => `${i + 1}. 【${c.dimension}】${c.name}：${c.criteria}（依据：${c.regulationRef}）`)
       .join('\n');
 
     const systemPrompt = [
-      '你是四川省水利发展集团有限公司招采ERP的 AI 采购步骤分析助手。请根据提供的项目信息与本阶段实际数据，',
-      `生成一段描述「${meta.label}」步骤开展情况的分析文字。本阶段分析要点：${meta.focus}。`,
+      '你是四川省水利发展集团有限公司招采ERP的 AI 采购步骤分析助手。请根据提供的项目信息、本阶段过程数据与操作留痕，',
+      `生成「${meta.label}」步骤的过程分析。本阶段分析要点：${meta.focus}。`,
       '',
       '输出要求：',
-      `1. 分为${hasCheckpoints ? '三' : '两'}段自然语言段落（用空行分隔），不要使用标题、编号或 Markdown 格式。`,
-      `2. 第一段「过程综述」：围绕${meta.label}阶段的实际数据与操作留痕描述该步骤如何开展（${isExpert ? '专家抽取涵盖专业配额/随机抽取或智能抽取/回避原则/需求方代表等' : '结合提供的项目字段、时间、状态、操作留痕与材料事实'}）。`,
-      '3. 第二段直接逐项陈述关键对象与结果，首词即事实本身——严禁任何引导句开头（如「关键事实如下：」「本阶段关键事实包括：」「主要情况：」等），也不得输出「、」等残留列表符（名单类逐家说明：供应商含确认状态，专家含姓名/部门/专业/职称；结果类含成交供应商与金额等）。',
-      ...(hasCheckpoints ? [
-        '4. 第三段对照「合规审查要点」逐项核对，并评估本阶段材料（重点审批文件）的充分性：依据「本阶段材料」的内容摘要判断审批链是否覆盖该阶段要点——谁提出、谁审核批准、金额是否在相应审批权限内、签章与日期是否可辨。只点名存在疑点、材料缺失或与要点冲突的项，各给一句整改建议（括注法规依据简称）；全部正常时用一句话概括已核对 N 项要点及材料未见异常。本段同样严禁引导句开头；「未生成内容摘要」的文件不得臆造内容，信息不足以印证的要点按「未见相关材料」如实点名，不得推定满足。',
-      ] : []),
-      `${hasCheckpoints ? '5' : '4'}. 只描述提供数据中的事实，不得编造未提供的内容。`,
-      `${hasCheckpoints ? '6' : '5'}. 总字数控制在 ${hasCheckpoints ? '300-600' : '200-400'} 字。`,
+      '1. 固定四段自然语言段落（用空行分隔），不要使用标题、编号或 Markdown 格式。',
+      '2. 第一段过程综述：按过程时间线叙述本步骤如何开展——何时启动、关键动作的先后与操作人、何时完成；时间与操作人只取自留痕，未记录的不写。',
+      '3. 第二段关键事实：直接逐项陈述关键对象与结果，首词即事实本身——严禁任何引导句开头（如「关键事实如下：」「本阶段关键事实包括：」「主要情况：」等），也不得输出「、」等残留列表符（名单类逐人/逐家说明：专家含姓名/公司/专业/职称/角色与回执状态，供应商含确认状态；结果类含成交供应商与金额等）。',
+      '4. 第三段结论：基于上述事实对本步骤下判断——目的是否达成、过程是否规范、异常是什么（流标、废标、未回执、未配齐等必须点名原因与去向）；「结论素材」融入判断，不得整段罗列，也不得复述事实充数；无事实依据的判断不写。',
+      `5. 第四段核对与整改：${hasCheckpoints ? '对照「合规审查要点」并' : ''}结合「本步骤应提供材料」核对过程数据与材料的充分性——谁提出、谁审核批准、金额是否在相应审批权限内、签章与日期是否可辨；只点名存在疑点、缺失或与要点冲突的项，各给一句整改建议（括注依据简称）；结尾必须一句话列明核对范围（已核对要点 N 项、应提供材料 M 项），不得以「未见异常」笼统收尾。「未生成内容摘要」的文件不得臆造内容，信息不足以印证的项按「未见相关材料」如实点名，不得推定满足。`,
+      '6. 只描述提供数据中的事实，不得编造未提供的内容；无记录的事项如实写「无记录」。',
+      '7. 总字数控制在 400-900 字。',
     ].join('\n');
-
-    // 解析专家名单（pipe 分隔 → 可读文本）
-    let rosterText: string;
-    if (isExpert) {
-      const experts = expertRosterRaw.split('\n').filter(l => l.trim()).map(line => {
-        const p = line.split('|');
-        return { name: p[0]?.trim() ?? '', dept: p[1]?.trim() ?? '', spec: p[2]?.trim() ?? '', title: p[3]?.trim() ?? '', role: p[4]?.trim() ?? '' };
-      });
-      rosterText = experts.map(e => `${e.name}（${e.dept}/${e.spec}/${e.title}${e.role ? '/' + e.role : ''}）`).join('、');
-    } else {
-      rosterText = stageFacts;
-    }
 
     const userPrompt = [
       `项目名称：${project.title}`,
@@ -6000,12 +5862,21 @@ ${JSON.stringify(algorithmResult, null, 2)}
       `立项事由：${project.projectReason || '未提供'}`,
       `供应商要求：${project.supplierRequirements || '未提供'}`,
       '',
-      '=== 本阶段过程数据与操作留痕 ===',
-      [rosterText, traceRaw].filter(Boolean).join('\n') || '（无结构化过程数据，仅材料与留痕）',
+      '=== 本阶段过程时间线（留痕，时间正序） ===',
+      timelineRaw || '（无留痕记录）',
+      '',
+      '=== 本阶段关键事实（过程数据） ===',
+      factsRaw || '（无结构化过程数据，仅材料与留痕）',
+      '',
+      '=== 结论素材（系统按过程数据直接得出；第三段融入判断，勿整段罗列） ===',
+      sources.conclusions.join('\n') || '（无）',
+      '',
+      '=== 本步骤应提供材料 ===',
+      requiredMaterials.length > 0 ? requiredMaterials.join('、') : '（未定义清单）',
       '',
       '=== 本阶段材料（审批/归档文件及内容摘要） ===',
       filesBlock,
-      ...(hasCheckpoints ? ['', '=== 合规审查要点（第三段逐项核对用） ===', checkpointsText] : []),
+      ...(hasCheckpoints ? ['', '=== 合规审查要点（第四段逐项核对用） ===', checkpointsText] : []),
     ].join('\n');
 
     let content = await this.aiService.chat(systemPrompt, userPrompt, 0.4);
