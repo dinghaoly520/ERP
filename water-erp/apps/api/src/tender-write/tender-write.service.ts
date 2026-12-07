@@ -259,6 +259,7 @@ export class TenderWriteService {
           name: p.name,
           fullScore: Number(p.fullScore),
           evidenceHint: p.evidenceHint ?? undefined,
+          remark: p.remark ?? undefined,
           objective: p.objective,
         })),
       })),

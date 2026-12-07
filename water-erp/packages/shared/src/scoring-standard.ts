@@ -15,6 +15,8 @@ export interface ScoringSnapshotPoint {
   name: string;
   fullScore: number;
   evidenceHint?: string;
+  /** 得分点备注（2026-12-07 新增，非必填）——编写域自由备注；不入 docx 盖章版与 AI 口径 */
+  remark?: string;
   objective?: boolean; // 缺省 true（客观=专家勾选制）
 }
 
@@ -175,6 +177,8 @@ export function coerceScoringSnapshot(raw: unknown): ScoringStandardSnapshot | n
       const point: ScoringSnapshotPoint = { name: pn, fullScore: pf };
       const pointHint = String(pr.evidenceHint ?? '').trim();
       if (pointHint) point.evidenceHint = pointHint;
+      const pointRemark = String(pr.remark ?? '').trim();
+      if (pointRemark) point.remark = pointRemark;
       if (typeof pr.objective === 'boolean') point.objective = pr.objective;
       return [point];
     });
@@ -219,7 +223,8 @@ export function scoringScoredTotal(snapshot: ScoringStandardSnapshot | null | un
 
 /** v2 快照 → docx 评分表四列行（服务端导出与前端预览共用同一渲染口径）。
  *  列映射：评分因素=「类目·名称」、分值=通过性「通过制」/打分类满分、
- *  评分标准=细则+得分点圈号逐条（点行要点只取得分点自身 evidenceHint，不继承评分项级——spec §3.4）、
+ *  评分标准=细则+得分点圈号逐条（点行要点只取得分点自身 evidenceHint，不继承评分项级——spec §3.4；
+ *  得分点 remark 是编写域内部备注，不入盖章版文书——2026-12-07 裁定）、
  *  说明=评审要点（评分项级 evidenceHint，空则「/」）。 */
 export function scoringSnapshotToDocxRows(
   snapshot: ScoringStandardSnapshot | null | undefined,

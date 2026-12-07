@@ -126,6 +126,7 @@ export function BringToProjectDialog({
               name: p.name,
               fullScore: p.fullScore,
               evidenceHint: p.evidenceHint,
+              remark: p.remark,
               objective: p.objective !== false,
             })),
           );

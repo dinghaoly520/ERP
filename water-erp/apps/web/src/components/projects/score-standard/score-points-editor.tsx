@@ -62,7 +62,7 @@ interface Props {
 export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, resolveSource, pointOps }: Props) {
   const isPassFail = item.category === 'QUALIFICATION' || item.category === 'RESPONSIVE';
   const isPrice = item.category === 'PRICE'; // 价格分按公式计算,不提取得分点
-  const [draft, setDraft] = useState({ name: '', fullScore: 0, evidenceHint: '', objective: true });
+  const [draft, setDraft] = useState({ name: '', fullScore: 0, evidenceHint: '', remark: '', objective: true });
   const [busy, setBusy] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [suggestions, setSuggestions] = useState<(ScorePointSuggestion & { selected: boolean })[] | null>(null);
@@ -91,16 +91,17 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
   const total = localPoints.reduce((s, p) => s + Number(p.fullScore), 0);
   const max = Number(item.maxScore);
 
-  // ── 得分点行内编辑（2026-09-27 用户裁定：已配得分点可改名称/评审要点）──
-  const [editingPoint, setEditingPoint] = useState<{ id: string; name: string; evidenceHint: string } | null>(null);
+  // ── 得分点行内编辑（2026-09-27 用户裁定：已配得分点可改名称/评审要点；2026-12-07 增备注）──
+  const [editingPoint, setEditingPoint] = useState<{ id: string; name: string; evidenceHint: string; remark: string } | null>(null);
   async function savePointEdit() {
     if (!editingPoint) return;
     const name = editingPoint.name.trim();
     if (!name) { toast.error('得分点名称不能为空'); return; }
     const evidenceHint = editingPoint.evidenceHint.trim();
+    const remark = editingPoint.remark.trim();
     try {
-      await doUpdate(editingPoint.id, { name, evidenceHint });
-      setLocalPoints((prev) => prev.map((x) => (x.id === editingPoint.id ? { ...x, name, evidenceHint } : x)));
+      await doUpdate(editingPoint.id, { name, evidenceHint, remark });
+      setLocalPoints((prev) => prev.map((x) => (x.id === editingPoint.id ? { ...x, name, evidenceHint, remark } : x)));
       setEditingPoint(null);
       notifyChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
@@ -180,10 +181,11 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
         name: draft.name.trim(),
         fullScore: isPassFail ? 0 : Number(draft.fullScore),
         evidenceHint: draft.evidenceHint.trim() || undefined,
+        remark: draft.remark.trim() || undefined,
         objective: draft.objective,
       });
       setLocalPoints((prev) => [...prev, created]);
-      setDraft({ name: '', fullScore: 0, evidenceHint: '', objective: true });
+      setDraft({ name: '', fullScore: 0, evidenceHint: '', remark: '', objective: true });
       notifyChanged();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.message 回退提示
     } catch (e: any) {
@@ -319,48 +321,60 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
         </div>
       </div>
 
-      {/* 已有得分点列表——名称/评审要点两列左对齐（2026-09-27 用户裁定，1:1.8 弹性列宽）；
-          行内编辑改名称/评审要点（悬浮浮层已按用户裁定移除——列宽放宽后全文可见） */}
+      {/* 已有得分点列表——名称与分数同一行、评审要点/备注换行整行完整显示（2026-12-07 用户裁定，
+          推翻 2026-09-27 单行双列 1:1.8 布局：要点字数可能较多，truncate 截断看不全） */}
       <div className="space-y-1">
         {localPoints.map((p, idx) => {
           const isEditing = editingPoint?.id === p.id;
           return (
-            <div key={p.id} className="flex items-center gap-2 rounded-[10px] bg-[oklch(1_0_0_/_0.62)] px-2.5 py-1.5 text-sm">
-              <GripVertical size={14} className="text-[var(--muted-foreground)]/60" />
-              <span className="w-6 text-[var(--muted-foreground)]">{idx + 1}.</span>
+            <div key={p.id} className="flex gap-2 rounded-[10px] bg-[oklch(1_0_0_/_0.62)] px-2.5 py-1.5 text-sm">
+              <div className="flex shrink-0 items-start gap-1 pt-0.5">
+                <GripVertical size={14} className="text-[var(--muted-foreground)]/60" />
+                <span className="w-6 text-right text-[var(--muted-foreground)]">{idx + 1}.</span>
+              </div>
+              <div className="min-w-0 flex-1">
               {isEditing ? (
-                /* 编辑态：名称 + 评审要点两输入 + 保存/取消（其余操作暂隐）——✓/✕ 与主表行内编辑同款 */
+                /* 编辑态：名称行 + 评审要点行 + 备注行（与展示态同构）——✓/✕ 与主表行内编辑同款 */
                 <>
-                  <input
-                    type="text"
-                    value={editingPoint!.name}
-                    onChange={(e) => setEditingPoint((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
-                    className="workbench-input min-w-0 flex-1 !h-8 !px-2 !text-xs"
-                    placeholder="得分点名称"
-                    autoFocus
-                    onKeyDown={(e) => { if (e.key === 'Enter') void savePointEdit(); if (e.key === 'Escape') setEditingPoint(null); }}
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={editingPoint!.name}
+                      onChange={(e) => setEditingPoint((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
+                      className="workbench-input min-w-0 flex-1 !h-8 !px-2 !text-xs"
+                      placeholder="得分点名称"
+                      autoFocus
+                      onKeyDown={(e) => { if (e.key === 'Enter') void savePointEdit(); if (e.key === 'Escape') setEditingPoint(null); }}
+                    />
+                    <button onClick={() => void savePointEdit()} disabled={!editingPoint!.name.trim()} className="neu-btn-xs is-success shrink-0" title="保存">
+                      <Check size={15} strokeWidth={1.8} />
+                    </button>
+                    <button onClick={() => setEditingPoint(null)} className="neu-btn-xs shrink-0" title="取消">
+                      <X size={15} strokeWidth={1.8} />
+                    </button>
+                  </div>
                   <input
                     type="text"
                     value={editingPoint!.evidenceHint}
                     onChange={(e) => setEditingPoint((prev) => (prev ? { ...prev, evidenceHint: e.target.value } : prev))}
-                    className="workbench-input min-w-0 flex-[1.8] !h-8 !px-2 !text-xs"
+                    className="workbench-input mt-1 w-full !h-8 !px-2 !text-xs"
                     placeholder="评审要点（可选）"
                     onKeyDown={(e) => { if (e.key === 'Enter') void savePointEdit(); if (e.key === 'Escape') setEditingPoint(null); }}
                   />
-                  <button onClick={() => void savePointEdit()} disabled={!editingPoint!.name.trim()} className="neu-btn-xs is-success" title="保存">
-                    <Check size={15} strokeWidth={1.8} />
-                  </button>
-                  <button onClick={() => setEditingPoint(null)} className="neu-btn-xs" title="取消">
-                    <X size={15} strokeWidth={1.8} />
-                  </button>
+                  <input
+                    type="text"
+                    value={editingPoint!.remark}
+                    onChange={(e) => setEditingPoint((prev) => (prev ? { ...prev, remark: e.target.value } : prev))}
+                    className="workbench-input mt-1 w-full !h-8 !px-2 !text-xs"
+                    placeholder="备注（可选）"
+                    onKeyDown={(e) => { if (e.key === 'Enter') void savePointEdit(); if (e.key === 'Escape') setEditingPoint(null); }}
+                  />
                 </>
               ) : (
                 <>
-                  <span className="min-w-0 flex-1 truncate text-left font-medium text-[var(--foreground)]">{p.name}</span>
-                  {p.evidenceHint && (
-                    <span className="min-w-0 flex-[1.8] truncate text-left text-xs text-[var(--muted-foreground)]">{p.evidenceHint}</span>
-                  )}
+                  {/* 行 1：名称 + 行内操作与满分（得分点名字和分数同一行——2026-12-07 用户裁定） */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 text-left font-medium text-[var(--foreground)]">{p.name}</span>
                   {/* 关联招标条款（映射编辑不受发布锁限制；专家端条款核对就地打分/批注的依据）；
                       条款挂在 BidProject 上，local 模式（无 projectId）不出现；编写域挂载传
                       hideClauseLinks（2026-12-04 裁定：映射归评标前准备，条款公告发布后才有） */}
@@ -405,9 +419,9 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
                   )}
                   {!locked && (
                     <button
-                      onClick={() => setEditingPoint({ id: p.id, name: p.name, evidenceHint: p.evidenceHint ?? '' })}
+                      onClick={() => setEditingPoint({ id: p.id, name: p.name, evidenceHint: p.evidenceHint ?? '', remark: p.remark ?? '' })}
                       className="neu-btn-xs shrink-0"
-                      title="编辑得分点名称与评审要点"
+                      title="编辑"
                     >
                       <Pencil size={13} strokeWidth={1.5} />
                     </button>
@@ -417,8 +431,24 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
                       <Trash2 size={13} strokeWidth={1.5} />
                     </button>
                   )}
+                  </div>
+                  {/* 行 2：评审要点整行完整显示（长文本换行，不再截断） */}
+                  {p.evidenceHint && (
+                    <div className="mt-1 break-words whitespace-pre-wrap text-left text-xs leading-relaxed text-[var(--muted-foreground)]">
+                      <span className="font-medium">评审要点：</span>
+                      {p.evidenceHint}
+                    </div>
+                  )}
+                  {/* 行 3：备注（2026-12-07 新增，非必填——有内容才出行） */}
+                  {p.remark && (
+                    <div className="mt-0.5 break-words whitespace-pre-wrap text-left text-xs leading-relaxed text-[var(--muted-foreground)]">
+                      <span className="font-medium">备注：</span>
+                      {p.remark}
+                    </div>
+                  )}
                 </>
               )}
+              </div>
             </div>
           );
         })}
@@ -427,47 +457,59 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
         )}
       </div>
 
-      {/* 新增行（发布后隐藏） */}
+      {/* 新增表单（发布后隐藏）——名称+满分同一行、评审要点/备注各自整行（2026-12-07 用户裁定，
+          与得分点展示行同构；备注非必填，添加按钮随末行） */}
       {!locked && (
-      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[oklch(0.6_0.04_258_/_0.12)] pt-2">
-        <input
-          type="text"
-          placeholder="得分点名称（如：施工组织设计）"
-          value={draft.name}
-          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          className="workbench-input min-w-[180px] flex-1 !h-8 !px-2 !text-xs"
-        />
-        {!isPassFail && (
+      <div className="mt-2 space-y-1.5 border-t border-[oklch(0.6_0.04_258_/_0.12)] pt-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
-            type="number"
-            min={0}
-            step={0.5}
-            placeholder="满分"
-            value={draft.fullScore}
-            onChange={(e) => setDraft({ ...draft, fullScore: Number(e.target.value) })}
-            className="workbench-input w-20 !h-8 !px-2 !text-xs"
+            type="text"
+            placeholder="得分点名称（如：施工组织设计）"
+            value={draft.name}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            className="workbench-input min-w-[180px] flex-1 !h-8 !px-2 !text-xs"
           />
-        )}
+          {!isPassFail && (
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              placeholder="满分"
+              value={draft.fullScore}
+              onChange={(e) => setDraft({ ...draft, fullScore: Number(e.target.value) })}
+              className="workbench-input w-20 shrink-0 !h-8 !px-2 !text-xs"
+            />
+          )}
+          <button
+            onClick={() => setDraft({ ...draft, objective: !draft.objective })}
+            className={`${objPillCls(draft.objective)} shrink-0`}
+          >
+            {draft.objective ? '客观' : '主观'}
+          </button>
+        </div>
         <input
           type="text"
           placeholder="评审要点（可选）"
           value={draft.evidenceHint}
           onChange={(e) => setDraft({ ...draft, evidenceHint: e.target.value })}
-          className="workbench-input min-w-[140px] flex-1 !h-8 !px-2 !text-xs"
+          className="workbench-input w-full !h-8 !px-2 !text-xs"
         />
-        <button
-          onClick={() => setDraft({ ...draft, objective: !draft.objective })}
-          className={objPillCls(draft.objective)}
-        >
-          {draft.objective ? '客观' : '主观'}
-        </button>
-        <button
-          onClick={add}
-          disabled={busy || !draft.name.trim()}
-          className="neu-btn-xs gap-1.5"
-        >
-          <Plus size={13} /> 添加
-        </button>
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            placeholder="备注（可选）"
+            value={draft.remark}
+            onChange={(e) => setDraft({ ...draft, remark: e.target.value })}
+            className="workbench-input min-w-0 flex-1 !h-8 !px-2 !text-xs"
+          />
+          <button
+            onClick={add}
+            disabled={busy || !draft.name.trim()}
+            className="neu-btn-xs shrink-0 gap-1.5"
+          >
+            <Plus size={13} /> 添加
+          </button>
+        </div>
       </div>
       )}
 

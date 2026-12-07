@@ -23,6 +23,11 @@ export class UpdateScorePointDto {
   @IsOptional()
   evidenceHint?: string;
 
+  /** 得分点备注（2026-12-07 新增，非必填）——空串视为清除 */
+  @IsString()
+  @IsOptional()
+  remark?: string;
+
   @EmptyAsUndefined()
   @IsBoolean()
   @IsOptional()

@@ -49,8 +49,8 @@ export interface ScoreItemInput {
 /** local 模式得分点写操作（一体化 spec Task 7）：签名对齐 bid API 的 create/update/deleteScorePoint
  *  去掉 bpId 前参——视图展开行把它与 projectId 二选一传给 ScorePointsEditor。 */
 export interface LocalPointOps {
-  create(itemId: string, data: { name: string; fullScore: number; evidenceHint?: string; objective?: boolean }): Promise<BidScorePoint>;
-  update(itemId: string, pointId: string, data: { name?: string; fullScore?: number; evidenceHint?: string; objective?: boolean }): Promise<BidScorePoint>;
+  create(itemId: string, data: { name: string; fullScore: number; evidenceHint?: string; remark?: string; objective?: boolean }): Promise<BidScorePoint>;
+  update(itemId: string, pointId: string, data: { name?: string; fullScore?: number; evidenceHint?: string; remark?: string; objective?: boolean }): Promise<BidScorePoint>;
   remove(itemId: string, pointId: string): Promise<void>;
 }
 
@@ -458,6 +458,7 @@ export function useLiveScoreStandard(opts: {
             name: p.name,
             fullScore: p.fullScore,
             evidenceHint: p.evidenceHint,
+            remark: p.remark,
             objective: p.objective !== false,
           })));
         }
@@ -561,6 +562,7 @@ export function useLocalScoreStandard(opts: {
         fullScore: String(data.fullScore ?? 0),
         seq: (target.points ?? []).length,
         evidenceHint: data.evidenceHint ?? null,
+        remark: data.remark ?? null,
         objective: data.objective !== false,
         createdAt: '',
       };

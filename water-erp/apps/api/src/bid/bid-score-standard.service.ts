@@ -226,6 +226,7 @@ export class BidScoreStandardService {
           fullScore: dto.fullScore,
           seq: dto.seq ?? 0,
           evidenceHint: dto.evidenceHint ?? null,
+          remark: dto.remark ?? null,
           objective: dto.objective ?? true,
           ...(dto.linkedRequirementIds !== undefined && { linkedRequirementIds: dto.linkedRequirementIds }),
         },
@@ -254,6 +255,7 @@ export class BidScoreStandardService {
           ...(dto.fullScore !== undefined && { fullScore: dto.fullScore }),
           ...(dto.seq !== undefined && { seq: dto.seq }),
           ...(dto.evidenceHint !== undefined && { evidenceHint: dto.evidenceHint }),
+          ...(dto.remark !== undefined && { remark: dto.remark }),
           ...(dto.objective !== undefined && { objective: dto.objective }),
           ...(dto.linkedRequirementIds !== undefined && { linkedRequirementIds: dto.linkedRequirementIds }),
         },
@@ -290,6 +292,7 @@ export class BidScoreStandardService {
           name: p.name,
           fullScore: p.fullScore,
           evidenceHint: p.evidenceHint ?? null,
+          remark: p.remark ?? null,
           evidenceSection: p.evidenceSection ?? null,
           confidence: p.confidence ?? null,
           objective: p.objective ?? true,
@@ -454,6 +457,7 @@ export class BidScoreStandardService {
           name: p.name,
           fullScore: Number(p.fullScore),
           evidenceHint: p.evidenceHint,
+          remark: p.remark,
           objective: p.objective,
         })),
       })),
@@ -516,7 +520,7 @@ export class BidScoreStandardService {
         maxScore: number;
         scoringCriteria?: string | null;
         evidenceHint?: string | null;
-        points?: Array<{ name: string; fullScore: number; evidenceHint?: string | null; objective?: boolean }>;
+        points?: Array<{ name: string; fullScore: number; evidenceHint?: string | null; remark?: string | null; objective?: boolean }>;
       }>;
     };
     // B1: 通过性类别 maxScore 必须为 0
@@ -546,6 +550,7 @@ export class BidScoreStandardService {
               name: p.name,
               fullScore: p.fullScore,
               evidenceHint: p.evidenceHint ?? null,
+              remark: p.remark ?? null,
               objective: p.objective ?? true,
             })),
           });

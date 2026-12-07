@@ -849,6 +849,7 @@ model BidScorePoint {
   confidence           Decimal?                @db.Decimal(3, 2) // 0-1 信心分（AI 提取时记录）
   linkedRequirementIds Json? // Phase 1：关联招标条款 requirementId 列表（N:M 指引；映射编辑不受发布锁限制）
   objective            Boolean                 @default(true)
+  remark               String? // 得分点备注（2026-12-07 用户裁定新增，非必填）——编写域自由备注，不入 docx 盖章版与 AI 口径
   scoreItem            BidScoreItem            @relation(fields: [scoreItemId], references: [id], onDelete: Cascade)
   decisions            BidScorePointDecision[]
   memos                ExpertMemo[]

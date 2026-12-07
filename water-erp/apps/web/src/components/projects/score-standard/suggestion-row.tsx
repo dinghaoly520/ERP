@@ -62,14 +62,14 @@ export function SuggestionRow({ suggestion: s, onToggleSelected, onChange }: Pro
           {conf >= 0.8 ? '●●●' : conf >= 0.5 ? '●●○' : '●○○'}
         </span>
       </div>
-      <div className="mt-1 flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+      <div className="mt-1 flex items-start gap-2 text-xs text-[var(--muted-foreground)]">
         {s.evidenceSection && (
-          <span className="flex min-w-0 items-center gap-1 truncate" title={s.evidenceSection}>
+          <span className="flex shrink-0 items-center gap-1 truncate" title={s.evidenceSection}>
             <Paperclip size={11} className="shrink-0" /> {s.evidenceSection}
           </span>
         )}
         {s.evidenceHint && (
-          <span className="max-w-[200px] truncate" title={s.evidenceHint}>
+          <span className="min-w-0 flex-1 break-words leading-relaxed">
             {s.evidenceHint}
           </span>
         )}

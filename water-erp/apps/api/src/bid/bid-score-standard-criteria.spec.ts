@@ -57,3 +57,68 @@ describe('BidScoreStandardService 评分项细则字段', () => {
     expect(tx.bidSupervisionLog.create).not.toHaveBeenCalled();
   });
 });
+
+/** 得分点备注（2026-12-07 用户裁定新增，非必填）：编写域自由备注——create/batch 落库、
+ *  update 局部更新（不带 remark 不动存量），与 evidenceHint 同一透传口径。 */
+describe('BidScoreStandardService 得分点备注', () => {
+  const tx = {
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'bp1' }]),
+    bidProject: {
+      update: jest.fn(),
+      findUnique: jest.fn().mockResolvedValue({ stage: 'DOWNLOAD' }),
+    },
+    bidSupervisionLog: { create: jest.fn() },
+    bidScorePoint: {
+      create: jest.fn().mockResolvedValue({ id: 'p1' }),
+      update: jest.fn().mockResolvedValue({ id: 'p1' }),
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      delete: jest.fn(),
+    },
+  };
+  const prisma = {
+    bidProject: { findUnique: jest.fn().mockResolvedValue({ stage: 'DOWNLOAD', name: '测试项目' }) },
+    bidScoreItem: { findFirst: jest.fn().mockResolvedValue({ id: 'it1', projectId: 'bp1', category: 'TECHNICAL', name: '技术', maxScore: 40, project: { stage: 'DOWNLOAD' } }) },
+    bidScorePoint: { findFirst: jest.fn().mockResolvedValue({ id: 'p1', scoreItemId: 'it1', fullScore: 10 }) },
+    $transaction: jest.fn((fn: (t: unknown) => unknown) => fn(tx)),
+  };
+  const validator = { assertPassFailMaxScore: jest.fn(), assertPointsSumWithinMax: jest.fn() };
+  const service = new BidScoreStandardService(prisma as any, validator as any);
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('create 携带 remark → 落库；缺省 null', async () => {
+    await service.createScorePoint('bp1', 'it1', { name: '服务方案', fullScore: 10, remark: '内部口径备注' } as any);
+    expect(tx.bidScorePoint.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ remark: '内部口径备注' }),
+    }));
+    await service.createScorePoint('bp1', 'it1', { name: '进度', fullScore: 5 } as any);
+    expect(tx.bidScorePoint.create).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ remark: null }),
+    }));
+  });
+
+  it('update 携带 remark（含空串=清除）→ 落库；不带 remark 不动存量', async () => {
+    await service.updateScorePoint('bp1', 'it1', 'p1', { remark: '改备注' } as any);
+    expect(tx.bidScorePoint.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ remark: '改备注' }),
+    }));
+    await service.updateScorePoint('bp1', 'it1', 'p1', { remark: '' } as any);
+    expect(tx.bidScorePoint.update).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ remark: '' }),
+    }));
+    await service.updateScorePoint('bp1', 'it1', 'p1', { fullScore: 8 } as any);
+    expect(tx.bidScorePoint.update).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.not.objectContaining({ remark: expect.anything() }),
+    }));
+  });
+
+  it('batch 导入携带 remark → 落库；缺省 null', async () => {
+    await service.batchCreateScorePoints('bp1', 'it1', { points: [{ name: 'a', fullScore: 5, remark: 'r1' }, { name: 'b', fullScore: 5 }] } as any);
+    expect(tx.bidScorePoint.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: [
+        expect.objectContaining({ name: 'a', remark: 'r1' }),
+        expect.objectContaining({ name: 'b', remark: null }),
+      ],
+    }));
+  });
+});
