@@ -55,7 +55,7 @@ const ADMIN_KEY_SVC = {
 };
 const DUAL_ENVELOPE_SVC = {
   provide: DualEnvelopeService,
-  useValue: { verifySignature: jest.fn(), assertEnvelopeIntact: jest.fn(), decryptOuterFile: jest.fn(), verifyFieldsCommit: jest.fn() },
+  useValue: { decryptOuterFile: jest.fn(), verifyFieldsCommit: jest.fn() },
 };
 /* A-143（Task 4）：BidService 构造器新增 SignatureService（verifyClarificationReply 用）——同口径全局 mock */
 const SIGNATURE_SVC = { provide: SignatureService, useValue: { verify: jest.fn().mockReturnValue(false) } };
@@ -4337,6 +4337,18 @@ describe('BidService — rerunAiAnalysis (N8 存量补建)', () => {
   it('F7：tender job 用确定性 jobId `tender-${taskId}`，且 add 前强制 remove（防保留态去重假成功）', async () => {
     await expect(service.rerunAiAnalysis('p1', 'u1')).resolves.toBeTruthy();
     expect(tenderQueue.remove).toHaveBeenCalledWith('tender-t1');
+    // 任务数据带 rerun：分析进程据此把采购文件重新识别一遍（补逐页来源），条款不重提
+    expect(tenderQueue.add).toHaveBeenCalledWith(
+      'process',
+      { taskId: 't1', rerun: true },
+      expect.objectContaining({ jobId: 'tender-t1' }),
+    );
+  });
+
+  it('发布 / 启动评标入队（非重新分析）→ 任务数据不带 rerun，采购文件不重新识别', async () => {
+    prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({ id: 't1', projectId: 'p1', status: 'COMPLETED' });
+    prisma.aiBidderResult.count = jest.fn(async () => 1);
+    await expect(service.ensureTenderAnalysis('p1')).resolves.toBe(true);
     expect(tenderQueue.add).toHaveBeenCalledWith(
       'process',
       { taskId: 't1' },

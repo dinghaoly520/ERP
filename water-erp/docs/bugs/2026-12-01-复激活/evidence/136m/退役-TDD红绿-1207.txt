@@ -1,0 +1,175 @@
+# 退役补传 · TDD 红绿记录（2026-12-07，隔离工作区 .worktrees/136m-retire-reupload）
+
+## 一、红（删除之前）：新增单测 4 条全红
+
+FAIL src/supplier-portal/dual-v2-reupload-retired.spec.ts (10.083 s)
+  旧方式（dual-v2）存量补传已退役（2026-12-07）
+    ✕ 路由表里没有 reupload-dual；递交与新版补传的路由都还在（阳性对照） (3 ms)
+    ✕ 服务层没有 reuploadDualEnvelope 与 findActiveUnexpiredCert；新版补传的两个方法还在 (1 ms)
+    ✕ dual-v2 投递/补传专用的两个服务端原语已删；开标读端与新版在用的都还在
+    ✕ 源码绊线：四个相关文件的代码里（注释不算）不再出现已退役的名字 (186 ms)
+  ● 旧方式（dual-v2）存量补传已退役（2026-12-07） › 路由表里没有 reupload-dual；递交与新版补传的路由都还在（阳性对照）
+    expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 3
+    - Array []
+    + Array [
+    +   "POST bid-submissions/:projectId/reupload-dual",
+    + ]
+      54 |       ]),
+      55 |     );
+    > 56 |     expect(routes.filter((r) => r.endsWith('/reupload-dual'))).toEqual([]);
+         |                                                                ^
+      57 |   });
+      58 |
+      59 |   it('服务层没有 reuploadDualEnvelope 与 findActiveUnexpiredCert；新版补传的两个方法还在', () => {
+      at Object.<anonymous> (supplier-portal/dual-v2-reupload-retired.spec.ts:56:64)
+  ● 旧方式（dual-v2）存量补传已退役（2026-12-07） › 服务层没有 reuploadDualEnvelope 与 findActiveUnexpiredCert；新版补传的两个方法还在
+    expect(received).toBeUndefined()
+    Received: {"configurable": true, "enumerable": false, "value": [Function reuploadDualEnvelope], "writable": true}
+      59 |   it('服务层没有 reuploadDualEnvelope 与 findActiveUnexpiredCert；新版补传的两个方法还在', () => {
+      60 |     const proto = SupplierPortalService.prototype as unknown as Record<string, unknown>;
+    > 61 |     expect(Object.getOwnPropertyDescriptor(proto, 'reuploadDualEnvelope')).toBeUndefined();
+         |                                                                            ^
+      62 |     expect(Object.getOwnPropertyDescriptor(proto, 'findActiveUnexpiredCert')).toBeUndefined();
+      63 |     expect(typeof proto.getReuploadContext).toBe('function');
+      64 |     expect(typeof proto.reuploadBidV3).toBe('function');
+      at Object.<anonymous> (supplier-portal/dual-v2-reupload-retired.spec.ts:61:76)
+  ● 旧方式（dual-v2）存量补传已退役（2026-12-07） › dual-v2 投递/补传专用的两个服务端原语已删；开标读端与新版在用的都还在
+    expect(received).toBeUndefined()
+    Received: {"configurable": true, "enumerable": false, "value": [Function verifySignature], "writable": true}
+      67 |   it('dual-v2 投递/补传专用的两个服务端原语已删；开标读端与新版在用的都还在', () => {
+      68 |     const proto = DualEnvelopeService.prototype as unknown as Record<string, unknown>;
+    > 69 |     expect(Object.getOwnPropertyDescriptor(proto, 'verifySignature')).toBeUndefined();
+         |                                                                       ^
+      70 |     expect(Object.getOwnPropertyDescriptor(proto, 'assertEnvelopeIntact')).toBeUndefined();
+      71 |     for (const name of [
+      72 |       'decryptOuterFile', // 主持端对旧方式存量记录剥外层
+      at Object.<anonymous> (supplier-portal/dual-v2-reupload-retired.spec.ts:69:71)
+  ● 旧方式（dual-v2）存量补传已退役（2026-12-07） › 源码绊线：四个相关文件的代码里（注释不算）不再出现已退役的名字
+    expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 9
+    - Array []
+    + Array [
+    +   "supplier-portal/supplier-portal.service.ts：\\breuploadDualEnvelope\\b",
+    +   "supplier-portal/supplier-portal.service.ts：\\breupload-dual\\b",
+    +   "supplier-portal/supplier-portal.service.ts：\\bfindActiveUnexpiredCert\\b",
+    +   "supplier-portal/supplier-portal.service.ts：\\bassertEnvelopeIntact\\b",
+    +   "supplier-portal/supplier-portal.controller.ts：\\breuploadDualEnvelope\\b",
+    +   "supplier-portal/supplier-portal.controller.ts：\\breupload-dual\\b",
+    +   "common/crypto/dual-envelope.service.ts：\\bassertEnvelopeIntact\\b",
+    + ]
+       95 |       }
+       96 |     }
+    >  97 |     expect(hits).toEqual([]);
+          |                  ^
+       98 |   });
+       99 | });
+      100 |
+      at Object.<anonymous> (supplier-portal/dual-v2-reupload-retired.spec.ts:97:18)
+Test Suites: 1 failed, 1 total
+Tests:       4 failed, 4 total
+Snapshots:   0 total
+Time:        10.204 s
+Ran all test suites matching src/supplier-portal/dual-v2-reupload-retired.spec.ts.
+
+## 二、红（删除之前）：新增 e2e 1 条红（路由还在，回 400）
+
+ts-jest[ts-compiler] (WARN) Unable to process '/home/asus/桌面/ERP/water-erp/packages/ukey/dist/dual-v3.js', falling back to original file content. You can also configure Jest config option `transformIgnorePatterns` to ignore /home/asus/桌面/ERP/water-erp/packages/ukey/dist/dual-v3.js from transformation or make sure that `outDir` in your tsconfig is neither `''` or `'.'`
+ts-jest[ts-compiler] (WARN) Unable to process '/home/asus/桌面/ERP/water-erp/packages/ukey/dist/sha256-increment.js', falling back to original file content. You can also configure Jest config option `transformIgnorePatterns` to ignore /home/asus/桌面/ERP/water-erp/packages/ukey/dist/sha256-increment.js from transformation or make sure that `outDir` in your tsconfig is neither `''` or `'.'`
+ts-jest[ts-compiler] (WARN) Unable to process '/home/asus/桌面/ERP/water-erp/packages/ukey/dist/sm4-cbc-chunked.js', falling back to original file content. You can also configure Jest config option `transformIgnorePatterns` to ignore /home/asus/桌面/ERP/water-erp/packages/ukey/dist/sm4-cbc-chunked.js from transformation or make sure that `outDir` in your tsconfig is neither `''` or `'.'`
+FAIL test/supplier.e2e-spec.ts (20.417 s)
+  Supplier (e2e)
+    ✕ 旧方式（dual-v2）补传入口已退役：POST …/reupload-dual 回 404（2026-12-07） (17 ms)
+    ○ skipped 变更申请字段白名单：status 应被拒绝（400）
+    ○ skipped 变更申请字段白名单：userId 应被拒绝（400）
+    ○ skipped 供应商门户身份由登录态决定：资质接口返回自己的数据（200）
+    ○ skipped 注册失败不留下孤立 user（重复信用代码→400，新用户名不存在）
+    ○ skipped 注册会话 token 轨：验证换发 token → 凭 token 上传附件 → 带 token 注册成功，且 token 一次性
+    ○ skipped A-94：非法报价 bidPrice:"abc" 保存草稿 → 400（DTO 格式校验）
+    ○ skipped A-94：非法报价 bidPrice:"12,600" 递交 → 400（SubmitBidDto 同一格式闸门）
+    ○ skipped A-94：合法草稿全字段（含 splitFiles/clientDeks）→ 201 且回读字段在（whitelist 不剥落、空串转未填）
+    ○ skipped A-94：空串报价 → 201 视为未填（bidPrice 落 null，其余草稿字段不受影响）
+    供应商注册驳回/补正全链 (e2e)
+      ○ skipped 注册必填契约：缺企业简介/成立日期 → 400（DTO 校验管道，2026-12-04）
+      ○ skipped 注册 → 退回 → 补正回填 → 重提 → 驳回清洗 → 壳重开 → 撤回 → 同手机号/法人证/联系人证重报
+    供应商多公司归属（SupplierCompanyLink e2e）
+      ○ skipped 申请 → 三级审批（staff→leader→admin）→ 终态 APPROVED
+      ○ skipped 申请驳回：STAFF 级驳回 → REJECTED + 原因回传
+      ○ skipped 申请退库 → LEAVE_PENDING → 三级审批（staff→leader→admin）→ 终态 WITHDRAWN
+      ○ skipped 退库驳回：STAFF 级驳回 → 状态回 APPROVED（仍在库）+ 原因留痕
+      ○ skipped 退光全部归属 → 登录闸 SUPPLIER_NO_COMPANY（2026-11-10 用户裁定）
+      ○ skipped 注册查重引导：他司已入库信用代码注册其他公司 → ACCOUNT_EXISTS_JOIN_INSTEAD
+      ○ skipped 新注册件（companyId=建设、无 link）→ 建设 staff 的 PENDING 列表可见（raw+ORM 双路径）、库视图不可见
+    投标意向确认链路（2026-11-12）
+      ○ skipped 未确认→投递 400 INTENT_REQUIRED→确认→重复确认幂等→投递过意向闸
+      ○ skipped 邀请回执确认×3 未投递→开标→自动拉黑+处罚留痕+通知
+  ● Supplier (e2e) › 旧方式（dual-v2）补传入口已退役：POST …/reupload-dual 回 404（2026-12-07）
+    expect(received).toBe(expected) // Object.is equality
+    Expected: 404
+    Received: 400
+      305 |       .set('X-Portal', 'supplier')
+      306 |       .send({ role: 'technical', envelope: '{}' });
+    > 307 |     expect(res.status).toBe(404);
+          |                        ^
+      308 |     expect(res.body.statusCode).toBe(404);
+      309 |   });
+      310 |
+      at Object.<anonymous> (supplier.e2e-spec.ts:307:24)
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 20 skipped, 21 total
+Snapshots:   0 total
+Time:        20.538 s
+Ran all test suites matching test/supplier.e2e-spec.ts with tests matching "reupload-dual".
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?
+
+## 三、绿（删除之后）：新增单测 4 条
+
+Test Suites: 1 passed, 1 total
+Tests:       4 passed, 4 total
+Snapshots:   0 total
+Time:        10.3 s
+Ran all test suites matching src/supplier-portal/dual-v2-reupload-retired.spec.ts.
+
+## 四、绿（删除之后）：相关的 10 个套件
+
+PASS src/common/strip-comments.spec.ts (6.888 s)
+PASS src/bid/bid-export-archive.spec.ts (8.206 s)
+PASS src/bid/bid-handover.spec.ts (8.349 s)
+PASS src/supplier-portal/dual-v2-reupload-retired.spec.ts (8.603 s)
+PASS src/ca/ca-v3-submit.spec.ts (8.914 s)
+PASS src/ca/ca-v3-reupload.spec.ts (9.071 s)
+PASS src/bid/bid.service.spec.ts (9.491 s)
+PASS src/bid/bid-decrypt.service.spec.ts (10.727 s)
+PASS src/supplier-portal/supplier-portal.service.spec.ts (14.281 s)
+PASS src/common/crypto/dual-envelope.service.spec.ts (16.535 s)
+Test Suites: 10 passed, 10 total
+Tests:       805 passed, 805 total
+Time:        17.236 s
+
+## 五、绿（删除之后）：supplier e2e 整套
+
+    ✓ 变更申请字段白名单：status 应被拒绝（400） (40 ms)
+    ✓ 变更申请字段白名单：userId 应被拒绝（400） (8 ms)
+    ✓ 供应商门户身份由登录态决定：资质接口返回自己的数据（200） (5 ms)
+    ✓ 注册失败不留下孤立 user（重复信用代码→400，新用户名不存在） (40 ms)
+    ✓ 注册会话 token 轨：验证换发 token → 凭 token 上传附件 → 带 token 注册成功，且 token 一次性 (138 ms)
+    ✓ A-94：非法报价 bidPrice:"abc" 保存草稿 → 400（DTO 格式校验） (5 ms)
+    ✓ A-94：非法报价 bidPrice:"12,600" 递交 → 400（SubmitBidDto 同一格式闸门） (3 ms)
+    ✓ A-94：合法草稿全字段（含 splitFiles/clientDeks）→ 201 且回读字段在（whitelist 不剥落、空串转未填） (17 ms)
+    ✓ A-94：空串报价 → 201 视为未填（bidPrice 落 null，其余草稿字段不受影响） (17 ms)
+    ✓ 旧方式（dual-v2）补传入口已退役：POST …/reupload-dual 回 404（2026-12-07） (5 ms)
+      ✓ 注册必填契约：缺企业简介/成立日期 → 400（DTO 校验管道，2026-12-04） (12 ms)
+      ✓ 注册 → 退回 → 补正回填 → 重提 → 驳回清洗 → 壳重开 → 撤回 → 同手机号/法人证/联系人证重报 (346 ms)
+      ✓ 申请 → 三级审批（staff→leader→admin）→ 终态 APPROVED (49 ms)
+      ✓ 申请驳回：STAFF 级驳回 → REJECTED + 原因回传 (26 ms)
+      ✓ 申请退库 → LEAVE_PENDING → 三级审批（staff→leader→admin）→ 终态 WITHDRAWN (49 ms)
+      ✓ 退库驳回：STAFF 级驳回 → 状态回 APPROVED（仍在库）+ 原因留痕 (59 ms)
+      ✓ 退光全部归属 → 登录闸 SUPPLIER_NO_COMPANY（2026-11-10 用户裁定） (103 ms)
+      ✓ 注册查重引导：他司已入库信用代码注册其他公司 → ACCOUNT_EXISTS_JOIN_INSTEAD (3 ms)
+      ✓ 新注册件（companyId=建设、无 link）→ 建设 staff 的 PENDING 列表可见（raw+ORM 双路径）、库视图不可见 (28 ms)
+      ✓ 未确认→投递 400 INTENT_REQUIRED→确认→重复确认幂等→投递过意向闸 (31 ms)
+      ✓ 邀请回执确认×3 未投递→开标→自动拉黑+处罚留痕+通知 (43 ms)
+Test Suites: 1 passed, 1 total
+Tests:       21 passed, 21 total

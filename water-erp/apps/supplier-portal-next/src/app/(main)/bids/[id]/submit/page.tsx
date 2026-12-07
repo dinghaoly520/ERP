@@ -12,6 +12,7 @@ import { bidApi } from "@/lib/api/bid";
 import { supplierApi } from "@/lib/api/supplier";
 import { submissionStatusLabel, showSaveDraft, WITHDRAWN_BID_HINT } from "@/lib/bid-submission-status";
 import { preflightFailTitle } from "@/lib/submit-preflight-copy";
+import { ignoreStepKeys } from "@/lib/ignore-step-keys";
 import {
   judgeSubmitReadiness, submitBlockFor, cannotSubmitTitle, SUBMIT_BLOCK_COPY,
   type SccaSubmitContext, type SubmitBlock,
@@ -691,7 +692,8 @@ function BidSubmitInner() {
                   <div className="flex flex-wrap items-center gap-3">
                     <SpButton variant="xs" onClick={acceptRecovery}>恢复草稿</SpButton>
                     <SpButton variant="xs" onClick={discardRecovery}>丢弃</SpButton>
-                    <span className="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span>
+                    {/* 小字不带弱化的辅助色（本地票 136i）：绿色底上只有 3.66:1，继承提示条的常规文字色 */}
+                    <span className="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span>
                   </div>
                 </BAlert>
               )}
@@ -739,14 +741,17 @@ function BidSubmitInner() {
                       <div className="b-form-content">
                         <div className="b-inp-group">
                           {/* 步长＝保存草稿的接口接受的最小单位（万元保留 4 位小数，精确到元；用例 number-input-step 认这个数）。
-                              不写的话浏览器按步长 1 校验，带小数的报价在原生校验里是「无效」，无障碍树里带着这个标记 */}
+                              不写的话浏览器按步长 1 校验，带小数的报价在原生校验里是「无效」，无障碍树里带着这个标记。
+                              步长只用来对齐小数位，不拿来步进（2026-12-04 用户裁定去掉箭头微调）：步进按钮靠 b-inp-no-spin 藏掉，上下键由 ignoreStepKeys 拦下 */}
                           <input
                             type="number"
                             min={0}
                             step="0.0001"
+                            className="b-inp-no-spin"
                             value={form.bidPrice}
                             disabled={formDisabled}
                             onChange={(e) => updateForm({ bidPrice: e.target.value })}
+                            onKeyDown={ignoreStepKeys}
                             placeholder="报价金额（万元），如：1260"
                           />
                           <span className="b-inp-addon">万元</span>

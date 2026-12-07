@@ -9,10 +9,12 @@ import io
 import numpy as np
 from PIL import Image
 
+# 上下两条在页面中间重叠多少：重叠带是它的两倍，每行字至少完整落在一条里。
+# 数只写在 text_fusion 里一处：拼回一页时去掉重叠带里的行要按它估（text_fusion.STRIP_OVERLAP_SHARE）
+from text_fusion import STRIP_OVERLAP  # noqa: E402
+
 # 一个像素的红比绿、蓝里较高的那个高出这么多，算「明显偏红」——红章的颜色
 RED_DIFF_THRESHOLD = 40
-# 上下两条在页面中间重叠多少：重叠带是它的两倍，每行字至少完整落在一条里
-STRIP_OVERLAP = 0.10
 
 
 def remove_red(img: Image.Image, threshold: int = RED_DIFF_THRESHOLD) -> Image.Image:

@@ -216,5 +216,62 @@ class DetectPageRotationTest(unittest.TestCase):
         self.assertEqual(len(fake.detected), 1)
 
 
+class SharedDetectorConfigGuardTest(unittest.TestCase):
+    """判朝向在 _ocr_lock 之外驱动与本机识别共用的那一个检测器——这条守着它没有副作用的前提。
+
+    ocr_engine.detect_page_rotation 直接调 RapidOCR 包装对象里的原始引擎（找文字框），不占 _ocr_lock：
+    它跑在 executor 线程里时，本机识别的线程可能正用同一个检测器。检测器每认一张图都按这张图的长边重设
+    自己的预处理参数（TextDetector.__call__ → get_preprocess）；配置里 Det.limit_type=min 时，各种长边拿到的
+    参数一模一样——两个线程交错着调，谁也不搅谁。哪种配置下参数会随图的大小变，这条会红：那时判朝向要改成占
+    _ocr_lock（/health 的 busy 会跟着变）。
+    """
+
+    @staticmethod
+    def detector_configs() -> list:
+        """服务可能用到的每一份 RapidOCR 配置里的 Det 段：(配置名, Det 段)。CPU 走包里自带的那份，GPU 走服务目录里的那份。"""
+        import yaml
+        import rapidocr_onnxruntime
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        packaged = os.path.join(os.path.dirname(rapidocr_onnxruntime.__file__), "config.yaml")
+        gpu = os.path.join(here, "config_gpu.yaml")
+        paths = [("rapidocr_onnxruntime/config.yaml", packaged)]
+        if os.path.exists(gpu):
+            paths.append(("services/ocr/config_gpu.yaml", gpu))
+        configs = []
+        for name, path in paths:
+            with open(path, encoding="utf-8") as handle:
+                configs.append((name, yaml.safe_load(handle)["Det"]))
+        return configs
+
+    @staticmethod
+    def resize_varies_with_image_size(det_config: dict) -> bool:
+        """按引擎自己的 get_preprocess 算：图的长边不同时，预处理参数是不是不一样。"""
+        from rapidocr_onnxruntime.ch_ppocr_det.text_detect import TextDetector
+
+        detector = types.SimpleNamespace(limit_side_len=det_config.get("limit_side_len"), limit_type=det_config.get("limit_type"),
+                                         mean=det_config.get("mean"), std=det_config.get("std"))
+        parameters = set()
+        for long_side in (300, 1200, 2000, 4000):
+            preprocess = TextDetector.get_preprocess(detector, long_side)
+            parameters.add((preprocess.limit_side_len, preprocess.limit_type))
+        return len(parameters) > 1
+
+    def test_the_detector_preprocess_does_not_depend_on_the_image_size(self):
+        configs = self.detector_configs()
+        self.assertGreaterEqual(len(configs), 1)
+        for name, det_config in configs:
+            with self.subTest(config=name):
+                self.assertEqual(det_config.get("limit_type"), "min")
+                self.assertFalse(self.resize_varies_with_image_size(det_config),
+                                 f"{name}: Det.limit_type 不是 min——检测器的预处理随图的大小变，"
+                                 "判朝向不能在本机识别的锁外面驱动它")
+
+    def test_the_guard_itself_spots_a_size_dependent_configuration(self):
+        # 守卫自证：按长边缩放的配置（max）下，同一个判断要能看出来
+        self.assertTrue(self.resize_varies_with_image_size({"limit_side_len": 2000, "limit_type": "max"}))
+        self.assertFalse(self.resize_varies_with_image_size({"limit_side_len": 736, "limit_type": "min"}))
+
+
 if __name__ == "__main__":
     unittest.main()

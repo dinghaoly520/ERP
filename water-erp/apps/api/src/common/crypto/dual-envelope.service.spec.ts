@@ -1,4 +1,5 @@
-/* DualEnvelopeService —— 服务端验签/解外层/fieldsCommit 双闸（双信封 v2 · Phase 2）
+/* DualEnvelopeService —— 服务端解外层/fieldsCommit 双闸/新版流式解外层（双信封 · Phase 2 起；
+   写侧验签的两个原语已随旧方式投递与补传退役，2026-12-07）
    加密样本按生产侧语义构造（spec §4 与 Task 11 encryptAndUploadFile 同款）：
      M → C_inner = SM4(DEK_S, M) → C_outer = SM4(DEK_A, C_inner)
      kself  = sm2EncryptHex(供应商证书公钥, hex(wrapDekJson(DEK_S)))
@@ -6,12 +7,10 @@
    加密 helper 全部复用 @water-erp/ukey 生产函数（非被测服务自身），杜绝自证循环。 */
 import { BadRequestException } from '@nestjs/common';
 import {
-  canonicalEnvelopeHash,
   canonicalJson,
   computeFieldsCommit,
   randomHex,
   sha256Hex,
-  signEnvelopeMsg,
   sm2EncryptHex,
   sm4Decrypt,
   sm4Encrypt,
@@ -20,7 +19,6 @@ import {
 } from '@water-erp/ukey';
 import type { DualEnvelope, DualV3FileEntry, SealedFields } from '@water-erp/ukey';
 import { DualEnvelopeService } from './dual-envelope.service';
-import { SignatureService } from './signature.service';
 
 const sm2 = require('sm-crypto').sm2;
 
@@ -93,22 +91,6 @@ async function buildEnvelope(
   };
 }
 
-/** 断言同步抛 BadRequestException 且 getResponse() 形如 { error, code }（Nest 11 对象入参原样透出）。
- *  threw 标志模式：jest-circus（Jest 30 默认）无全局 fail()，且 try 内自抛会被本 catch 吞掉。 */
-function expectBizError(fn: () => unknown, error: string, code: string): void {
-  let err: unknown = null;
-  let threw = false;
-  try {
-    fn();
-  } catch (e) {
-    threw = true;
-    err = e;
-  }
-  expect(threw).toBe(true);
-  expect(err).toBeInstanceOf(BadRequestException);
-  expect((err as BadRequestException).getResponse()).toMatchObject({ error, code });
-}
-
 async function expectBizErrorAsync(fn: () => Promise<unknown>, error: string, code: string): Promise<void> {
   let err: unknown = null;
   let threw = false;
@@ -124,7 +106,6 @@ async function expectBizErrorAsync(fn: () => Promise<unknown>, error: string, co
 }
 
 const OUTER_FAILED = { error: '外层解密失败（管理方私钥不匹配或信封损坏）', code: 'OUTER_DECRYPT_FAILED' };
-const INCOMPLETE = { error: '信封缺少角色密封件或哈希不符', code: 'ENVELOPE_INCOMPLETE' };
 // 与 bid-decrypt.service.ts pass1 前置闸同码同文案（pass2 源字节再散列闸 · 终审二轮）
 const OUTER_HASH_MISMATCH = { error: '外层密文哈希与信封声明不符（疑似暂存件被调包）', code: 'OUTER_HASH_MISMATCH' };
 
@@ -140,7 +121,7 @@ describe('DualEnvelopeService', () => {
   let envelope: DualEnvelope;
 
   beforeAll(async () => {
-    svc = new DualEnvelopeService(new SignatureService());
+    svc = new DualEnvelopeService();
     adminKp = sm2.generateKeyPairHex();
     supplierKp = sm2.generateKeyPairHex();
     // 混入无效 utf8 序列字节——钉住 hex 字节通道精确性（sm-crypto 字符串通道对无效序列 U+FFFD 有损）
@@ -372,55 +353,6 @@ describe('DualEnvelopeService', () => {
         () => svc.decryptOuterStreamV3(feed(), dekA, () => {}, fedSha),
         OUTER_FAILED.error,
         OUTER_FAILED.code,
-      );
-    });
-  });
-
-  describe('verifySignature', () => {
-    it('供应商证书私钥对规范哈希签名 → 验签通过', async () => {
-      const sig = signEnvelopeMsg(await canonicalEnvelopeHash(envelope), supplierKp.privateKey);
-      await expect(svc.verifySignature(envelope, sig, supplierKp.publicKey)).resolves.toBe(true);
-    });
-
-    it('错公钥（管理方证书公钥）→ 验签失败', async () => {
-      const sig = signEnvelopeMsg(await canonicalEnvelopeHash(envelope), supplierKp.privateKey);
-      await expect(svc.verifySignature(envelope, sig, adminKp.publicKey)).resolves.toBe(false);
-    });
-
-    it('篡改信封（fieldsCommit 被换）→ 验签失败', async () => {
-      const sig = signEnvelopeMsg(await canonicalEnvelopeHash(envelope), supplierKp.privateKey);
-      const tampered: DualEnvelope = { ...envelope, fieldsCommit: 'a'.repeat(64) };
-      await expect(svc.verifySignature(tampered, sig, supplierKp.publicKey)).resolves.toBe(false);
-    });
-
-    it('公钥格式非法（非 04 前缀 130 hex）→ false 不进入验签', async () => {
-      const sig = signEnvelopeMsg(await canonicalEnvelopeHash(envelope), supplierKp.privateKey);
-      await expect(svc.verifySignature(envelope, sig, supplierKp.publicKey.slice(2))).resolves.toBe(false);
-    });
-  });
-
-  describe('assertEnvelopeIntact', () => {
-    it('角色条目齐全且哈希相符 → 不抛', () => {
-      expect(() =>
-        svc.assertEnvelopeIntact(envelope, [
-          { role: 'technical', sha256: envelope.files.technical!.sha256 },
-        ]),
-      ).not.toThrow();
-    });
-
-    it('信封缺角色条目 → 400 ENVELOPE_INCOMPLETE', () => {
-      expectBizError(
-        () => svc.assertEnvelopeIntact(envelope, [{ role: 'business', sha256: 'ab'.repeat(32) }]),
-        INCOMPLETE.error,
-        INCOMPLETE.code,
-      );
-    });
-
-    it('声明哈希与信封不符 → 400 ENVELOPE_INCOMPLETE', () => {
-      expectBizError(
-        () => svc.assertEnvelopeIntact(envelope, [{ role: 'technical', sha256: 'cd'.repeat(32) }]),
-        INCOMPLETE.error,
-        INCOMPLETE.code,
       );
     });
   });

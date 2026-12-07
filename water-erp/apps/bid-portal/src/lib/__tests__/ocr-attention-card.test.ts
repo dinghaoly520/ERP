@@ -23,4 +23,9 @@ describe('AI 辅助评标进度卡 — 识别说明接线（2026-12-04 难页识
     assert.ok(src.includes('以下页面可能识别不完整，{progress.ocrAttention.guide}'));
     assert.ok(src.includes('第 ${p.page} 页'));
   });
+
+  it('识别说明块的图标描边 1.5（与本端其余小图标一致）', () => {
+    const src = stripComments(readFileSync(cardPath, 'utf8'));
+    assert.ok(src.includes('<AlertTriangle size={13} strokeWidth={1.5} className="shrink-0" />'));
+  });
 });

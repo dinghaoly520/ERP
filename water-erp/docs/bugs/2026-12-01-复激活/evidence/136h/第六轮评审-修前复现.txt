@@ -1,0 +1,40 @@
+136h 第六轮评审给的写法在改以前的用例上（05f76c0c2 的 number-input-step.test.ts，6 条）实跑的结果——评审的每一条先原样复现再动手。
+记录时间：2026-12-04 20:21:21；脚本：变异自查脚本.py 的 X 组（python3 -I -B 变异自查脚本.py X）
+
+镜像：从工作区拷了 210 个源码文件；每跑一个变异体重拷一份
+原样对照：6 条全过
+开工前核对：改坏用例、删样本用的原文都在用例里恰好出现一次
+X01  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'import "@/styles/pages/bids.css";' → ''
+X02  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → '// className="b-inp-no-spin"'；src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → '// onKeyDown={ignoreStepKeys}'
+X02a  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → '// className="b-inp-no-spin"'
+X02b  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → '// onKeyDown={ignoreStepKeys}'
+X03  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'onKeyDown={ignoreStepKeys}' → '/* onKeyDown={ignoreStepKeys} */'
+X03a  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → '/* className="b-inp-no-spin" */'
+X04  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'function BidSubmitInner() {' → 'function BidSubmitInner() {\n  const ignoreStepKeys = () => {};'
+X05  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'placeholder="报价金额（万元），如：1260"' → 'placeholder="报价金额（万元），如：1260"\n                            className=""'
+X06  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'placeholder="报价金额（万元），如：1260"' → 'placeholder="报价金额（万元），如：1260"\n                            onKeyDown={u'
+X09  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'import "@/styles/pages/bids.css";' → 'import "@/styles/pages/other.css";'
+X16  存活（全过）  src/app/(main)/bids/[id]/submit/page.tsx：'type="number"\n                            min={0}\n                    ' → 'className="b-inp-no-spin"\n                            {...form}\n      '
+X10  存活（全过）  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '@media print {\n.b-inp-no-spin { appearance: textfield; -moz-appearance'；src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+X11  存活（全过）  src/styles/pages/bids.css 末尾追加 '.b-inp-no-spin { appearance: auto; -moz-appearance: auto; }\n.b-inp-no-'
+X11b  存活（全过）  src/styles/pages/bids.css 末尾追加 '.b-inp.b-inp-no-spin { appearance: auto; }'
+X12  存活（全过）  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { margin: 0/* appearance: textfield; -moz-appearance: t'
+X12b  存活（全过）  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+X13  存活（全过）  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+X07  等价·误报（挂了 1 条，应跑完 6 条、实际 6 条）  src/app/(main)/bids/[id]/submit/page.tsx：'className="b-inp-no-spin"' → 'className={"b-inp-no-spin"}'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X08  等价·误报（挂了 1 条，应跑完 6 条、实际 6 条）  src/app/(main)/bids/[id]/submit/page.tsx：'import { ignoreStepKeys } from "@/lib/ignore-step-keys";' → "import { ignoreStepKeys } from '@/lib/ignore-step-keys';"
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X14  等价·误报（挂了 1 条，应跑完 6 条、实际 6 条）  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { -moz-appearance: textfield; appearance: textfield }'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X14b  等价·误报（挂了 1 条，应跑完 6 条、实际 6 条）  src/styles/pages/bids.css：'.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out' → '.b-inp-no-spin::-webkit-inner-spin-button,\n.b-inp-no-spin::-webkit-out'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X14c  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.b-inp-no-spin { margin: 0; /* appearance 写在这里 */ appearance: textfiel'
+X14d  等价·误报（挂了 1 条，应跑完 6 条、实际 6 条）  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '.__x::after { content: "a;{/*b}c\\"d"; color: red; }\n.b-inp-no-spin { a'
+      ✖ 提交页报价框不出步进按钮、上下键不改值（步长只用来对齐接口的小数位，不拿来步进）（AssertionError）
+X14e  等价·通过  src/styles/pages/bids.css：'.b-inp-no-spin { appearance: textfield; -moz-appearance: textfield; }' → '@media (max-width: 640px) { .__y { color: red } }\n.b-inp-no-spin { app'
+X14f  等价·通过  src/styles/pages/bids.css 末尾追加 '@media print {\n  .b-inp-no-spin { appearance: auto; }\n}'
+X15  等价·误报（挂了 1 条，应跑完 6 条、实际 6 条）  src/app/register/page.tsx 末尾追加 'const __extraNum = (p: React.InputHTMLAttributes<HTMLInputElement>) =>'
+      ✖ 判不了的输入框都登记了，登记的还在用（AssertionError）
+
+变异体 26；指望挂的里面杀死 0、存活 17、红的原因不对 0；等价的里面通过 3、误报 6

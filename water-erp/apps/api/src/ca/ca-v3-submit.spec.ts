@@ -149,6 +149,53 @@ describe('submitBidV3（评审修复轮）', () => {
     expect(t.bidSupplier.create).not.toHaveBeenCalled();
   });
 
+  test('#101 名册行已存在且无回执号 → update 分支补生成 TB- 号并传给备份固化', async () => {
+    mockBidBackup.persistBackup.mockClear();
+    let findCalls = 0;
+    t.bidSupplier.findFirst.mockImplementation(async () => {
+      findCalls += 1;
+      // 首查返回已存在但无回执号的名册行；后续为 nextBidReceiptNo 的撞号查重（返回 null）
+      return findCalls === 1
+        ? { id: 'bs-existing', supplierId: 'sup-1', supplierName: '测试供应商', receiptNo: null }
+        : null;
+    });
+
+    await call();
+
+    expect(t.bidSupplier.create).not.toHaveBeenCalled();
+    expect(t.bidSupplier.update).toHaveBeenCalledTimes(1);
+    const upd = t.bidSupplier.update.mock.calls[0][0];
+    expect(upd.where).toEqual({ id: 'bs-existing' });
+    expect(upd.data.receiptNo).toMatch(/^TB-\d{8}-\d{3}$/);
+    expect(upd.data.submitStatus).toBe('已提交');
+    expect(mockBidBackup.persistBackup).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ receiptNo: upd.data.receiptNo }),
+    );
+  });
+
+  test('#101 名册行已有回执号 → update 不覆盖（幂等；data 不含 receiptNo 键，备份沿用原号）', async () => {
+    mockBidBackup.persistBackup.mockClear();
+    t.bidSupplier.findFirst.mockResolvedValue({
+      id: 'bs-existing', supplierId: 'sup-1', supplierName: '测试供应商', receiptNo: 'TB-20260101-001',
+    });
+
+    await call();
+
+    expect(t.bidSupplier.create).not.toHaveBeenCalled();
+    expect(t.bidSupplier.update).toHaveBeenCalledTimes(1);
+    const upd = t.bidSupplier.update.mock.calls[0][0];
+    expect(upd.where).toEqual({ id: 'bs-existing' });
+    expect(upd.data).not.toHaveProperty('receiptNo');
+    expect(upd.data.submitStatus).toBe('已提交');
+    expect(mockBidBackup.persistBackup).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ receiptNo: 'TB-20260101-001' }),
+    );
+  });
+
   test('I1：baseRevision 与服务端不符 → 409 REVISION_CONFLICT（客户端 CAS）', async () => {
     t.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub-1', revision: 2, status: 'withdrawn' });
     t.supplierBidSubmission.update.mockResolvedValue({});

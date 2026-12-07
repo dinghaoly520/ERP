@@ -1,23 +1,23 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import {
-  canonicalEnvelopeHash,
   computeFieldsCommit,
   Sha256Incremental,
   Sm4CbcChunkedDecryptor,
   sm2DecryptHex,
   sm4Decrypt,
   unwrapDekJson,
-  verifyEnvelopeMsg,
 } from '@water-erp/ukey';
 import type { DualEnvelope, EnvelopeRole, SealedFields, DualV3FileEntry } from '@water-erp/ukey';
-import { SignatureService } from './signature.service';
 
 /* =================================================================
-   DualEnvelopeService — 双信封 v2 服务端原语
+   DualEnvelopeService — 双信封服务端原语（只服务开标读端）
    （纯组合 @water-erp/ukey 生产函数；无状态、无 prisma 依赖）
 
-   消费方：submitBid 验签（T9）、主持端 decrypt-outer（T12）、
-   供应商 decrypt-upload 双闸（T13）。
+   消费方：主持端 decrypt-outer（T12，旧方式 dual-v2 的存量记录）、
+   供应商 decrypt-upload 的 fieldsCommit 双闸（T13，旧方式存量记录）、
+   新版 dual-v3 的剥外层与流式解密（开标解密）。
+   旧方式的投递验签与开标期补传已退役（2026-12-04 关投递入口、2026-12-07 删补传通道），
+   写侧的两个原语（verifySignature / assertEnvelopeIntact）随之删除，不再有写侧消费方。
 
    失败语义（Task 2 实测契约）：
    - sm2DecryptHex 解密失败返回 ''（sm-crypto 从不抛错）→ 必须判 ''；
@@ -27,29 +27,6 @@ import { SignatureService } from './signature.service';
    ================================================================= */
 @Injectable()
 export class DualEnvelopeService {
-  constructor(private readonly signature: SignatureService) {}
-
-  /** 供应商证书私钥对 envelope 规范哈希的 SM2 签名验签（canonicalEnvelopeHash → verifyEnvelopeMsg）。 */
-  async verifySignature(envelope: DualEnvelope, signature: string, certPublicKey: string): Promise<boolean> {
-    // 公钥格式先按 SignatureService.isValidPublicKey 收口——与 bindCert 同一正则口径，杜绝复制漂移
-    if (!signature || !this.signature.isValidPublicKey(certPublicKey)) return false;
-    const msg = await canonicalEnvelopeHash(envelope);
-    return verifyEnvelopeMsg(msg, signature, certPublicKey);
-  }
-
-  /**
-   * 逐角色核对信封密封件：envelope.files[role] 须有条目，且 sha256（明文哈希）
-   * 与投递声明一致。缺失/不符同码（ENVELOPE_INCOMPLETE），调用方无需区分。
-   */
-  assertEnvelopeIntact(envelope: DualEnvelope, declared: Array<{ role: EnvelopeRole; sha256: string }>): void {
-    for (const { role, sha256 } of declared) {
-      const entry = envelope.files[role];
-      if (!entry || entry.sha256 !== sha256) {
-        throw new BadRequestException(INCOMPLETE);
-      }
-    }
-  }
-
   /**
    * 剥掉管理方外层：SM2 解 kadmin → DEK_A → SM4 解 C_outer → C_inner（Buffer）。
    * 只剥外层——C_inner 仍是供应商密文，平台开标前不可读内容（保密屏障在内层）。
@@ -173,7 +150,6 @@ export class DualEnvelopeService {
   }
 }
 
-const INCOMPLETE = { error: '信封缺少角色密封件或哈希不符', code: 'ENVELOPE_INCOMPLETE' } as const;
 const OUTER_FAILED = { error: '外层解密失败（管理方私钥不匹配或信封损坏）', code: 'OUTER_DECRYPT_FAILED' } as const;
 // 与 bid-decrypt.service.ts pass1 前置闸同码同文案（终审二轮 TOCTOU 修复：pass2 源字节再散列比对）
 const OUTER_HASH_MISMATCH = { error: '外层密文哈希与信封声明不符（疑似暂存件被调包）', code: 'OUTER_HASH_MISMATCH' } as const;

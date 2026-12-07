@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+// 去注释用工作台共用的那一份（lib/__tests__/helpers/strip-comments.ts）：块注释里若写着动作值，不算页面真的配了标签
 import { stripComments } from './__tests__/helpers/strip-comments';
 
 const SRC = fileURLToPath(new URL('../../', import.meta.url));

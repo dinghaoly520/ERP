@@ -1,0 +1,157 @@
+# e2e expert-room-window 的 P2-4 修复（2026-12-07，用户「e2e那条也顺手修」）
+
+环境：隔离环境（库 water_erp_e2e、Redis :6390、桶 water-erp-e2e），不碰开发库；每遍之前 fresh.sh 重灌。提交：f8124ba3c（test(e2e): 替换专家的窗口闸改在自建项目上测，换出者不可再被换入的口径排在窗口复查之前…）。实现代码没有改。
+
+## 一、改前：单跑这一条（重灌后 jest water-erp/apps/api/test/expert-room-window.e2e-spec.ts -t 'P2-4'）
+
+$ bash fresh.sh && jest water-erp/apps/api/test/expert-room-window.e2e-spec.ts -t 'P2-4' --reporters=default
+Test Suites: 1 failed, 1 total Tests:       1 failed, 16 skipped, 17 total 
+  ● Expert room code & window isolation (e2e) › P2-4：swapExpertRole 进场专家有开窗 → 409；无窗候补 → 放行
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "EXPERT_WINDOW_CONFLICT"
+    Received: "ALTERNATE_SWAPPED_OUT"
+
+      412 |       .send({ fromExpertId: tRow.id, toExpertId: wRow.id });
+      413 |     expect(blocked.status).toBe(409);
+    > 414 |     expect(blocked.body.code).toBe('EXPERT_WINDOW_CONFLICT');
+          |                               ^
+      415 |     expect(blocked.body.error).toContain(U.wexp);
+      416 |     // 收尾：闭合窗口
+      417 |     await prisma.bidExpert.update({ where: { id: (await prisma.bidExpert.findFirst({ where: { projectId: projectA, userId: wexpId } }))!.id }, data: { reportC
+
+      at Object.<anonymous> (expert-room-window.e2e-spec.ts:414:31)
+
+
+## 二、根因：swapExpertRole 里两道闸的先后（bid.service.ts，改前改后相同）
+
+```ts
+6881-      orderBy: { createdAt: 'desc' },
+6882-      select: { action: true },
+6883-    });
+6884:    if (lastSwap?.action === 'SWAP_OUT') {
+6885-      throw new ConflictException({
+6886-        error: `候补专家【${e2.expertName}】系替换换出（无法到场），不可再被递补`,
+6887-        code: 'ALTERNATE_SWAPPED_OUT',
+6888-      });
+6889-    }
+6890-    // 2026-09-23 方案 A：换出组长时递补者须接任组长（否则委员会失去组长，末签/异议/表决全链死锁）。
+
+        ……（中间是组长/采购人代表那道闸）……
+6896-    // 派单在开标前、开窗可能在派单后——防止开窗专家经候补递补通道进场（signIn 硬闸的提前兜底）。
+6897-    const toWindows = await findOpenEvaluationWindows(this.prisma, e2.userId, projectId);
+6898:    if (toWindows.length > 0) {
+6899-      throw new ConflictException({
+6900-        error: `候补专家【${e2.expertName}】在项目【${toWindows.map(w => w.project.name).join('、')}】评标未结束（未确认报告），不可递补进场`,
+6901-        code: 'EXPERT_WINDOW_CONFLICT',
+6902-      });
+6903-    }
+6904-    // 复审 F1（2026-09-24）：并发防——镜像 P2-5 signIn 的 User 行锁模式，锁两行后在锁内重断言
+
+```
+
+用例第二步拿「刚在第一步被换出的 wexp」反向递补：先撞上 ALTERNATE_SWAPPED_OUT，走不到窗口闸；收尾的「闭合窗口」也没执行。
+
+## 三、改动（git show，只动这一个用例，标题不变）
+
+```diff
+--- a/water-erp/apps/api/test/expert-room-window.e2e-spec.ts
++++ b/water-erp/apps/api/test/expert-room-window.e2e-spec.ts
+@@ -397,2 +397,7 @@ describe('Expert room code & window isolation (e2e)', () => {
+     const adminCookie = await loginCookie(U.admin, 'web');
++    const swap = (projectId: string, fromExpertId: string, toExpertId: string) =>
++      request(app.getHttpServer())
++        .post(`/api/bid/projects/${projectId}/swap-expert`)
++        .set('Cookie', adminCookie).set('X-Portal', 'web')
++        .send({ fromExpertId, toExpertId });
+     const rows = await prisma.bidExpert.findMany({ where: { projectId: projectD }, select: { id: true, userId: true, expertRole: true } });
+@@ -401,18 +406,35 @@ describe('Expert room code & window isolation (e2e)', () => {
+     // 先验证无窗候补可正常递补（正选 wexp → 候补 texp）
+-    const ok1 = await request(app.getHttpServer())
+-      .post(`/api/bid/projects/${projectD}/swap-expert`)
+-      .set('Cookie', adminCookie).set('X-Portal', 'web')
+-      .send({ fromExpertId: wRow.id, toExpertId: tRow.id });
++    const ok1 = await swap(projectD, wRow.id, tRow.id);
+     expect([200, 201]).toContain(ok1.status);
+-    // 重开 wexp 窗口 → 反向递补（正选 texp → 候补 wexp）应被阻断
+-    await prisma.bidExpert.update({ where: { id: (await prisma.bidExpert.findFirst({ where: { projectId: projectA, userId: wexpId } }))!.id }, data: { reportConfirmed: false } });
+-    const blocked = await request(app.getHttpServer())
+-      .post(`/api/bid/projects/${projectD}/swap-expert`)
+-      .set('Cookie', adminCookie).set('X-Portal', 'web')
+-      .send({ fromExpertId: tRow.id, toExpertId: wRow.id });
+-    expect(blocked.status).toBe(409);
+-    expect(blocked.body.code).toBe('EXPERT_WINDOW_CONFLICT');
+-    expect(blocked.body.error).toContain(U.wexp);
+-    // 收尾：闭合窗口
+-    await prisma.bidExpert.update({ where: { id: (await prisma.bidExpert.findFirst({ where: { projectId: projectA, userId: wexpId } }))!.id }, data: { reportConfirmed: true } });
++    // 2026-12-04 用户口径：替换换出者（末次 SWAP_OUT）不可再被换入，且这道闸排在窗口复查之前——
++    // 刚换出的 wexp 不能再借「反向递补」来测窗口闸：请求会先被 ALTERNATE_SWAPPED_OUT 拦下，与窗口无关。
++    const again = await swap(projectD, tRow.id, wRow.id);
++    expect(again.status).toBe(409);
++    expect(again.body.code).toBe('ALTERNATE_SWAPPED_OUT');
++    // 窗口闸改在自建项目上测：wexp 作候补（没有被换出过）、窗口开 → 正选 texp → 候补 wexp 应被阻断
++    const past = new Date(Date.now() - 2 * 3600_000); // beforeAll 内同名变量不外泄，本用例自备
++    const projI = await prisma.bidProject.create({
++      data: { projectCode: 'RW-I-2026', name: '窗口复查测试-I', procurementMethod: '公开招标', openTime: past, deadline: past, stage: 'SUBMIT' },
++    });
++    const wRowAId = (await prisma.bidExpert.findFirst({ where: { projectId: projectA, userId: wexpId }, select: { id: true } }))!.id;
++    try {
++      // 两行专家记录也建在 try 里：建到一半失败时，finally 仍会把自建项目清掉（编号是唯一的，残留会让下一次运行起不来）
++      const tRowI = await prisma.bidExpert.create({
++        data: { projectId: projI.id, userId: texpId, expertName: U.texp, major: '造价', expertRole: '正选', invitationStatus: 'confirmed' },
++      });
++      const wRowI = await prisma.bidExpert.create({
++        data: { projectId: projI.id, userId: wexpId, expertName: U.wexp, major: '造价', expertRole: '候补', invitationStatus: 'confirmed' },
++      });
++      // 重开 wexp 窗口（A 上已签到、撤销报告确认）→ 递补进场应被阻断
++      await prisma.bidExpert.update({ where: { id: wRowAId }, data: { reportConfirmed: false } });
++      const blocked = await swap(projI.id, tRowI.id, wRowI.id);
++      expect(blocked.status).toBe(409);
++      expect(blocked.body.code).toBe('EXPERT_WINDOW_CONFLICT');
++      expect(blocked.body.error).toContain(U.wexp);
++    } finally {
++      // 收尾：闭合窗口、清掉自建项目——放在 finally 里，断言不过也执行（窗口不关会漏到后面的用例）
++      await prisma.bidExpert.update({ where: { id: wRowAId }, data: { reportConfirmed: true } });
++      await prisma.bidExpert.deleteMany({ where: { projectId: projI.id } });
++      await prisma.bidProject.delete({ where: { id: projI.id } });
++    }
+   });
+
+```
+
+## 四、改后：整套（17 条全跑）
+
+Test Suites: 1 passed, 1 total Tests:       17 passed, 17 total 
+✓ 闸2：signIn 跨项目开窗 → 409 EXPERT_WINDOW_CONFLICT（错误体含冲突项目名） (136 ms)
+✓ 闸2：startEvaluation 存在冲突专家 → 409（含名单） (99 ms)
+✓ 闸2：startOpening 冲突不阻断——开标成功 + 预警监督日志 (392 ms)
+✓ 闸1：抽取候选排除开窗专家（死 include 变真排除） (82 ms)
+✓ 密：无口令放行（存量兼容）→ 启用后未验 403 → 正确口令通过 → 执行点解锁 (127 ms)
+✓ 密：连错 3 次锁 10 分钟——正确口令也不放行 + 高风险监督日志 (142 ms)
+✓ 密：轮换即全员失效——已验专家下次操作重回 403 (117 ms)
+✓ 闸4：评标窗口开——登录 409 ACCOUNT_EVALUATING（此前测试已建会话，直接锁定） (118 ms)
+✓ 闸4 阀门：主持人 release-login-lock 后重新可登录 (123 ms)
+✓ 闸3：listProjects 携带 reportConfirmed——窗口闭合后展示层可分组 (226 ms)
+✓ P0-1：listProjects 不泄漏 roomCode（口令启用时） (56 ms)
+✓ P0-2：esign-payload / esign 未验口令 → 403 ROOM_CODE_REQUIRED（电子签名不可绕闸） (56 ms)
+✓ P1-3：signIn 冲突与登录锁定拒绝均留监督日志 + admin 通知 (176 ms)
+✓ P2-4：swapExpertRole 进场专家有开窗 → 409；无窗候补 → 放行 (90 ms)
+✓ P2-5：并发双签到串行化——同专家两项目同时签到，恰成一败一成（User 行锁消 TOCTOU） (74 ms)
+✓ P2-6：ABORTED（流标）后口令闸保持——未验 403，补验后放行 (123 ms)
+✓ 启动闸：OPENING 评标资料/草稿 403 EVALUATION_NOT_STARTED；身份核验照常；启动后转口令闸 (156 ms)
+
+
+## 五、eslint（这一个文件）
+
+0 错误、2 条警告（第 28 行 adminId、第 251 行 rot 没用到）——与改动前同一文件逐条相同（存量）。
+
+## 六、全量 e2e（29 个套件，两个时区各一遍）
+
+[a] fresh: fresh: seeded (exit=0) 10:59:25
+[a] TZ=Asia/Shanghai rc=0
+jest exit=0  Test Suites: 29 passed, 29 total Tests:       284 passed, 284 total Time:        106.066 s   log=/tmp/136r/e2e-full-a.log
+[b] fresh: fresh: seeded (exit=0) 11:01:24
+[b] TZ=UTC rc=0
+jest exit=0  Test Suites: 29 passed, 29 total Tests:       284 passed, 284 total Time:        100.89 s, estimated 106 s   log=/tmp/136r/e2e-full-b.log
+

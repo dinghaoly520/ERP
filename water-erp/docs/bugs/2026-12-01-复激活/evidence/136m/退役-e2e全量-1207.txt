@@ -1,0 +1,35 @@
+# 全量 e2e（2026-12-07，退役补传之后；树 a4efeae37）
+
+隔离环境，两个时区各一遍，每遍之前 fresh.sh 重灌隔离库。命令等价于 CI e2e 作业的 jest 一步（test/jest-e2e.json，maxWorkers=1，全部 *.e2e-spec.ts）。日志名不带时区名（有用例按文件名找东西）。
+
+[a] fresh: fresh: seeded (exit=0) 10:59:25
+[a] TZ=Asia/Shanghai rc=0
+jest exit=0  Test Suites: 29 passed, 29 total Tests:       284 passed, 284 total Time:        106.066 s   log=/tmp/136r/e2e-full-a.log
+[b] fresh: fresh: seeded (exit=0) 11:01:24
+[b] TZ=UTC rc=0
+jest exit=0  Test Suites: 29 passed, 29 total Tests:       284 passed, 284 total Time:        100.89 s, estimated 106 s   log=/tmp/136r/e2e-full-b.log
+DONE 11:03:05
+
+
+## 第 a 遍：逐套件
+
+
+
+Test Suites: 29 passed, 29 total
+Tests:       284 passed, 284 total
+Time:        106.066 s
+
+本票相关：
+
+
+## 第 b 遍：逐套件
+
+
+
+Test Suites: 29 passed, 29 total
+Tests:       284 passed, 284 total
+Time:        100.89 s, estimated 106 s
+
+本票相关：
+
+

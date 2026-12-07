@@ -395,26 +395,48 @@ describe('Expert room code & window isolation (e2e)', () => {
 
   it('P2-4：swapExpertRole 进场专家有开窗 → 409；无窗候补 → 放行', async () => {
     const adminCookie = await loginCookie(U.admin, 'web');
+    const swap = (projectId: string, fromExpertId: string, toExpertId: string) =>
+      request(app.getHttpServer())
+        .post(`/api/bid/projects/${projectId}/swap-expert`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web')
+        .send({ fromExpertId, toExpertId });
     const rows = await prisma.bidExpert.findMany({ where: { projectId: projectD }, select: { id: true, userId: true, expertRole: true } });
     const tRow = rows.find(r => r.userId === texpId)!; // 候补（无窗）
     const wRow = rows.find(r => r.userId === wexpId)!;  // 正选（此刻 wexp 窗口已闭合——重开再测阻断）
     // 先验证无窗候补可正常递补（正选 wexp → 候补 texp）
-    const ok1 = await request(app.getHttpServer())
-      .post(`/api/bid/projects/${projectD}/swap-expert`)
-      .set('Cookie', adminCookie).set('X-Portal', 'web')
-      .send({ fromExpertId: wRow.id, toExpertId: tRow.id });
+    const ok1 = await swap(projectD, wRow.id, tRow.id);
     expect([200, 201]).toContain(ok1.status);
-    // 重开 wexp 窗口 → 反向递补（正选 texp → 候补 wexp）应被阻断
-    await prisma.bidExpert.update({ where: { id: (await prisma.bidExpert.findFirst({ where: { projectId: projectA, userId: wexpId } }))!.id }, data: { reportConfirmed: false } });
-    const blocked = await request(app.getHttpServer())
-      .post(`/api/bid/projects/${projectD}/swap-expert`)
-      .set('Cookie', adminCookie).set('X-Portal', 'web')
-      .send({ fromExpertId: tRow.id, toExpertId: wRow.id });
-    expect(blocked.status).toBe(409);
-    expect(blocked.body.code).toBe('EXPERT_WINDOW_CONFLICT');
-    expect(blocked.body.error).toContain(U.wexp);
-    // 收尾：闭合窗口
-    await prisma.bidExpert.update({ where: { id: (await prisma.bidExpert.findFirst({ where: { projectId: projectA, userId: wexpId } }))!.id }, data: { reportConfirmed: true } });
+    // 2026-12-04 用户口径：替换换出者（末次 SWAP_OUT）不可再被换入，且这道闸排在窗口复查之前——
+    // 刚换出的 wexp 不能再借「反向递补」来测窗口闸：请求会先被 ALTERNATE_SWAPPED_OUT 拦下，与窗口无关。
+    const again = await swap(projectD, tRow.id, wRow.id);
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('ALTERNATE_SWAPPED_OUT');
+    // 窗口闸改在自建项目上测：wexp 作候补（没有被换出过）、窗口开 → 正选 texp → 候补 wexp 应被阻断
+    const past = new Date(Date.now() - 2 * 3600_000); // beforeAll 内同名变量不外泄，本用例自备
+    const projI = await prisma.bidProject.create({
+      data: { projectCode: 'RW-I-2026', name: '窗口复查测试-I', procurementMethod: '公开招标', openTime: past, deadline: past, stage: 'SUBMIT' },
+    });
+    const wRowAId = (await prisma.bidExpert.findFirst({ where: { projectId: projectA, userId: wexpId }, select: { id: true } }))!.id;
+    try {
+      // 两行专家记录也建在 try 里：建到一半失败时，finally 仍会把自建项目清掉（编号是唯一的，残留会让下一次运行起不来）
+      const tRowI = await prisma.bidExpert.create({
+        data: { projectId: projI.id, userId: texpId, expertName: U.texp, major: '造价', expertRole: '正选', invitationStatus: 'confirmed' },
+      });
+      const wRowI = await prisma.bidExpert.create({
+        data: { projectId: projI.id, userId: wexpId, expertName: U.wexp, major: '造价', expertRole: '候补', invitationStatus: 'confirmed' },
+      });
+      // 重开 wexp 窗口（A 上已签到、撤销报告确认）→ 递补进场应被阻断
+      await prisma.bidExpert.update({ where: { id: wRowAId }, data: { reportConfirmed: false } });
+      const blocked = await swap(projI.id, tRowI.id, wRowI.id);
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.code).toBe('EXPERT_WINDOW_CONFLICT');
+      expect(blocked.body.error).toContain(U.wexp);
+    } finally {
+      // 收尾：闭合窗口、清掉自建项目——放在 finally 里，断言不过也执行（窗口不关会漏到后面的用例）
+      await prisma.bidExpert.update({ where: { id: wRowAId }, data: { reportConfirmed: true } });
+      await prisma.bidExpert.deleteMany({ where: { projectId: projI.id } });
+      await prisma.bidProject.delete({ where: { id: projI.id } });
+    }
   });
 
   it('P2-5：并发双签到串行化——同专家两项目同时签到，恰成一败一成（User 行锁消 TOCTOU）', async () => {

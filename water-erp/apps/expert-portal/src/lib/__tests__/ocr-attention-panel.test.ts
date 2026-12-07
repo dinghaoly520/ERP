@@ -16,4 +16,9 @@ describe('专家门户辅助评标面板 — 识别说明接线（2026-12-04 难
     assert.ok(src.includes('以下页面可能识别不完整，{ocrAttention.guide}'));
     assert.ok(src.includes('第 ${p.page} 页'));
   });
+
+  it('识别说明块的图标描边 1.5（与本门户其余小图标一致）', () => {
+    const src = stripComments(readFileSync(panelPath, 'utf8'));
+    assert.ok(src.includes('<AlertCircle size={14} strokeWidth={1.5} className="shrink-0" />'));
+  });
 });

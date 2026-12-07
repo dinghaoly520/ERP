@@ -1,0 +1,26 @@
+# 工作台同事用例文件的差分（2026-12-07）
+
+比较对象：apps/web/src/lib/expert-trail-chinese.test.ts 原来内嵌的去注释（三步替换）与工作台共用的 src/lib/__tests__/helpers/strip-comments.ts（默认 keepLines）。
+范围：apps/web/src 下全部 .ts/.tsx/.css/.js/.mjs 文件，逐文件比较两者输出。
+
+files=444 changed-by-stripping=403 differing=0
+
+## 改前：工作台绊线红（同事文件 6 条过）
+✖ 门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (50.456341ms)
+ℹ tests 18
+ℹ pass 17
+ℹ fail 1
+✖ failing tests:
+✖ 门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (50.456341ms)
+  AssertionError [ERR_ASSERTION]: 读源码的用例先去注释就用 lib/__tests__/helpers/strip-comments.ts 那一份。自己再写一份的话，「前面是字母、数字就不算注释开头」这个条件容易漏（漏了用例照绿，只是把代码抹掉了一段）。确实不是在去注释、只是要找一句注释的：认开头或认结尾写一半，别两个都写。
+  +   'lib/expert-trail-chinese.test.ts：自己写了一份去注释'
+    actual: [ 'lib/expert-trail-chinese.test.ts：自己写了一份去注释' ],
+
+## 改后：工作台全量用例
+ℹ tests 381
+ℹ pass 377
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 4
+ℹ todo 0
+[run-pkg-test] web: tsx --test "src/**/*.test.ts" → exit 0 (2.9s)

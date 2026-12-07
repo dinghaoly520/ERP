@@ -296,6 +296,18 @@ describe('Supplier (e2e)', () => {
     expect(read.body.deliveryPeriod).toBe('90 日历天');
   });
 
+  it('旧方式（dual-v2）补传入口已退役：POST …/reupload-dual 回 404（2026-12-07）', async () => {
+    // 整条通道删除，不留回 400 的墓碑：请求连处理器都进不去，回 Nest 的 404。
+    // 路由不在，路径参数不参与判定——借用 A-94 的临时项目与外层会话即可（这一处供应商会话仍有效）。
+    const res = await request(app.getHttpServer())
+      .post(`/api/supplier-portal/bid-submissions/${draftProjectId}/reupload-dual`)
+      .set('Cookie', supplierCookie)
+      .set('X-Portal', 'supplier')
+      .send({ role: 'technical', envelope: '{}' });
+    expect(res.status).toBe(404);
+    expect(res.body.statusCode).toBe(404);
+  });
+
   // ── 注册驳回/补正全链（2026-10-14 Task 9）：注册 → 退回 → 补正回填 → 重提 → 驳回清洗 → 壳重开 ──
 
   describe('供应商注册驳回/补正全链 (e2e)', () => {

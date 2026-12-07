@@ -70,7 +70,7 @@ async function buildService(prisma: any) {
       { provide: 'BullQueue_tender-processing', useValue: {} },
       // Task 12 新增构造依赖（Nest 测试模块不自动实例化未注册 provider）
       { provide: AdminKeyService, useValue: { readPrivateKey: jest.fn(), getActiveCert: jest.fn(), ensureBootstrap: jest.fn(), generate: jest.fn() } },
-      { provide: DualEnvelopeService, useValue: { verifySignature: jest.fn(), assertEnvelopeIntact: jest.fn(), decryptOuterFile: jest.fn(), verifyFieldsCommit: jest.fn() } },
+      { provide: DualEnvelopeService, useValue: { decryptOuterFile: jest.fn(), verifyFieldsCommit: jest.fn() } },
       // A-143（Task 4）：BidService 构造器新增 SignatureService（verifyClarificationReply 用）
       { provide: SignatureService, useValue: { verify: jest.fn().mockReturnValue(false) } },
     ],

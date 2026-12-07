@@ -1607,12 +1607,44 @@ def _retry_after_label(status: int, value: Optional[str]) -> str:
     return ", Retry-After=-" if seconds is None else f", Retry-After={seconds:g}s"
 
 
+class RescueBudget:
+    """一次请求的补救时间预算：过了截止时刻，补救请求不再发（R-30）。
+
+    接口那头一批最多等 900 秒，超时就把整批重发——重复计费。复读页一页最多要补发 7 次，端点慢的时候光补救就能把
+    一批拖过这条线。预算从请求开始算；已经在飞的请求等它结束（不发新的、不掐旧的），没救回的页照旧落本机引擎。
+    `skipped` 记下因此没发的请求数（只给汇总行用）。seconds 为 0 / None = 不限。
+    """
+
+    __slots__ = ("deadline", "skipped")
+
+    def __init__(self, seconds: Optional[float] = None):
+        self.deadline = time.monotonic() + seconds if seconds else None
+        self.skipped = 0
+
+    def exhausted(self) -> bool:
+        return self.deadline is not None and time.monotonic() >= self.deadline
+
+    def skip(self, page_no, step: str) -> None:
+        """一步补救因为预算用完没有发。page_no 是文档页号；补发一轮是整批，记 batch。"""
+        self.skipped += 1
+        logger.info("remediate page=%s: %s not sent (rescue budget exhausted)", page_no, step)
+
+
 async def _remediate_resend(client: OnlineOcrClient, filename: str, data: bytes, content_type: str,
-                            purpose: str, page_no: int, step: str) -> Optional[str]:
+                            purpose: str, page_no: int, step: str, budget: Optional[RescueBudget] = None) -> Optional[str]:
     """补救链一步重发：限并发 3。任何不成（429/传输错/超时/非 2xx/响应畸形/非 stop/无可见文字）都只算
-    本步失败、返回 None——不抛、不记降级（页级重试不是端点健康的独立证据）。成功返回可见文字。"""
+    本步失败、返回 None——不抛、不记降级（页级重试不是端点健康的独立证据）。成功返回可见文字。
+
+    预算用完（RescueBudget）就不发：排在限流门里等到了位置也要再看一次——等的时候预算可能刚好用完。
+    """
+    if budget is not None and budget.exhausted():
+        budget.skip(page_no, step)
+        return None
     try:
         async with client._remediate_gate:
+            if budget is not None and budget.exhausted():
+                budget.skip(page_no, step)
+                return None
             response = await client._post_ocr(purpose, filename, data, content_type)
     except (asyncio.TimeoutError, httpx.HTTPError) as exc:
         logger.info("remediate page=%s: %s resend failed (%s: %s)", page_no, step, type(exc).__name__,
@@ -1640,12 +1672,15 @@ async def _remediate_resend(client: OnlineOcrClient, filename: str, data: bytes,
 
 
 async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, page_no: int, *,
-                                text: Optional[str] = None, orient=None, notes: Optional[dict] = None) -> Optional[dict]:
-    """复读页（finish_reason=length）补救链——重发在前、删废字兜底（R-11）。
+                                text: Optional[str] = None, orient=None, notes: Optional[dict] = None,
+                                budget: Optional[RescueBudget] = None) -> Optional[dict]:
+    """难页补救链——重发在前、删废字兜底（R-11）。难页 = 复读页（finish_reason=length），或在线回了空文本、
+    本机却认出了字的页（R-28，这种页不带 text，不走删废字）。
 
     成功返回页条目 {page, text, finish_reason: "stop", remediation, incomplete}：remediation ∈ rich_layout /
     png / upright / strips / strips_red / trim 说明这一页是怎么救回来的，incomplete=True 只在删废字兜底时出现
     （文本可能只有半页）。全败返回 None，调用方把这一页落本机引擎——那之后本机怎么认，看 `notes`。
+    `budget`（RescueBudget）用完后，后面每一步重发都不发。
 
     ① 版面识别单页重发（purpose=rich_layout_recognition，同一端点、同两字段）：输出带 <｜ref｜>/<｜box｜>
        标注，去掉后取可见文字。
@@ -1665,7 +1700,7 @@ async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, 
     """
     stem = f"page-{page_no:04d}"
     recovered = await _remediate_resend(client, f"{stem}.pdf", page_pdf_bytes, "application/pdf",
-                                        LAYOUT_PURPOSE, page_no, "rich_layout")
+                                        LAYOUT_PURPOSE, page_no, "rich_layout", budget)
     if recovered is not None:
         logger.info("remediate page=%s: rich_layout resend ok (%d chars)", page_no, len(recovered))
         return _remediated(page_no, recovered, "rich_layout")
@@ -1675,13 +1710,13 @@ async def remediate_length_page(client: OnlineOcrClient, page_pdf_bytes: bytes, 
         logger.warning("remediate page=%s: PNG render failed (%s: %s), trying trimmed fallback",
                        page_no, type(exc).__name__, exc)
     else:
-        recovered = await _remediate_resend(client, f"{stem}.png", png, "image/png", OCR_PURPOSE, page_no, "png")
+        recovered = await _remediate_resend(client, f"{stem}.png", png, "image/png", OCR_PURPOSE, page_no, "png", budget)
         if recovered is not None:
             logger.info("remediate page=%s: png resend ok (%d chars)", page_no, len(recovered))
             return _remediated(page_no, recovered, "png")
         regions = await rescue_by_regions(
             lambda filename, data, step: _remediate_resend(client, filename, data, "image/png", OCR_PURPOSE,
-                                                            page_no, step),
+                                                            page_no, step, budget),
             Image.open(io.BytesIO(png)), stem, page_no, orient=orient)
         if notes is not None:
             notes["rotation"] = regions["rotation"]

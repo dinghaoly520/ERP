@@ -60,4 +60,6 @@ dist
 .dockerignore
 **/.dockerignore
 README*.md
-docs
+# 排除 docs 目录，仅放行打入 API 镜像的国资监管接口说明（Dockerfile.api COPY 依赖）
+docs/*
+!docs/国资监管数据提取接口说明-V1.0.md

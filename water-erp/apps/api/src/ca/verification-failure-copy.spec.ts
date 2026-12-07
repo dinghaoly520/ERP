@@ -7,12 +7,8 @@
  */
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
+import { stripComments } from '../../test/helpers/strip-comments';
 import { verificationFailureText, verificationFailedMessage } from './verification-failure-copy';
-
-/** 去掉块注释与整行的 // 注释（与门户按代码行断言的测试同一做法） */
-const stripComments = (src: string) => src
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/^[ \t]*\/\/.*$/gm, '');
 
 const ALL_CODES = [
   'CA_CONTENT_MISMATCH', 'CA_SIGNER_COUNT', 'CA_ALG_UNSUPPORTED', 'CA_FINGERPRINT_MISMATCH',

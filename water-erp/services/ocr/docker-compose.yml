@@ -38,6 +38,7 @@ services:
       OCR_ONLINE_SHARD_MAX_MB: "${OCR_ONLINE_SHARD_MAX_MB:-40}"
       OCR_ONLINE_SHARD_MAX_PAGES: "${OCR_ONLINE_SHARD_MAX_PAGES:-200}"
       OCR_ONLINE_RECOVER_MS: "${OCR_ONLINE_RECOVER_MS:-300000}"
+      OCR_RESCUE_DEADLINE_S: "${OCR_RESCUE_DEADLINE_S:-360}"
     ports:
       - "${OCR_PORT_MAP:-18100}:8100"        # 宿主机端口可覆盖：OCR_PORT_MAP=18200 docker compose up -d
     healthcheck:

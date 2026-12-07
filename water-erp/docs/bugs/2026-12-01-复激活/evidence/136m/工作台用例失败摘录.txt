@@ -1,0 +1,45 @@
+✔ 发送入会申请时抛错：按一次入会失败处理并断开，不向外抛 (0.153887ms)
+✔ 迟到的未授权应答（连接已被替换）：不记失败、不断开 (4.284184ms)
+✔ 第三次失败：先要求停止重连、再断开（断开回调据此不再排重连） (3.623038ms)
+✔ 回源一直连不上（重试耗尽）：文案是中文、说明连不上、不带原始报错与内部地址 (5.69715ms)
+✔ 响应读到一半中断：中性文案，不误报成后端没起或超时，不带英文 (1.601331ms)
+✔ 底层失败原因进服务端日志，排查线索不丢 (0.71123ms)
+✔ 点开直链时后端连不上：回一页中文说明，不是 JSON；说明与接口调用拿到的是同一句 (0.781308ms)
+✔ 点开直链时后端迟迟不回包（代理计时器到点）：同样回一页中文说明 (1.432729ms)
+ℹ tests 381
+ℹ suites 0
+ℹ pass 376
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 4
+ℹ todo 0
+ℹ duration_ms 2342.880643
+
+✖ failing tests:
+
+test at src/lib/strip-comments.test.ts:242:1
+✖ 门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (60.025201ms)
+  AssertionError [ERR_ASSERTION]: 读源码的用例先去注释就用 lib/__tests__/helpers/strip-comments.ts 那一份。自己再写一份的话，「前面是字母、数字就不算注释开头」这个条件容易漏（漏了用例照绿，只是把代码抹掉了一段）。确实不是在去注释、只是要找一句注释的：认开头或认结尾写一半，别两个都写。
+  + actual - expected
+  
+  + [
+  +   'lib/expert-trail-chinese.test.ts：自己写了一份去注释'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/.worktrees/136m-close-dual-v2/water-erp/apps/web/src/lib/strip-comments.test.ts:255:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'lib/expert-trail-chinese.test.ts：自己写了一份去注释' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+[run-pkg-test] web: tsx --test "src/**/*.test.ts" → exit 1 (2.4s)

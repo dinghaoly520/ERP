@@ -380,4 +380,116 @@ describe('TenderProcessor', () => {
       expect(Object.keys(saved(prisma).llmUsage as object)).toEqual(['tenderExtraction']);
     });
   });
+
+  describe('重新分析（任务数据带 rerun）：采购文件重新识别一遍，条款不重提', () => {
+    const rerunJob = { data: { taskId: 'task-1', rerun: true } } as unknown as Job;
+    const STORED_PAGES = [{ page: 1, text: '旧的一页' }];
+    const FRESH_PAGES = [
+      { page: 1, text: '旧的一页' },
+      { page: 2, text: '新认出的一页', engine: 'local', remediation: 'local_multipass', attention: true },
+    ];
+    const FRESH_TEXT = '旧的一页\n\n新认出的一页';
+    /** 上线前建的任务：正文与条款都在，页上没有逐页来源 */
+    const legacyTask = {
+      tenderText: '旧的一页',
+      tenderPages: STORED_PAGES,
+      requirements: threeEach(),
+      scoringCriteriaSnapshot: { items: [] },
+    };
+    const freshFile = (fetcher: { fetchTenderPlaintext: jest.Mock }) =>
+      fetcher.fetchTenderPlaintext.mockResolvedValue({ buffer: Buffer.from('pdf'), fileName: 'tender.pdf' });
+
+    it('重新识别采购文件：新的正文与逐页来源（含提醒标记）落库', async () => {
+      const { processor, prisma, fetcher } = await build(legacyTask);
+      freshFile(fetcher);
+      (processFile as jest.Mock).mockResolvedValue({ text: FRESH_TEXT, pages: FRESH_PAGES, pageCount: 2 });
+      await expect(processor.process(rerunJob)).resolves.toEqual({ success: true, taskId: 'task-1' });
+      expect(fetcher.fetchTenderPlaintext).toHaveBeenCalledWith('project-1');
+      expect(processFile).toHaveBeenCalledTimes(1);
+      expect(saved(prisma).tenderText).toBe(FRESH_TEXT);
+      expect(saved(prisma).tenderPages).toEqual(FRESH_PAGES);
+    });
+
+    it('条款不重提：不调模型、不记用量、不碰 aiProvenance，照常入队投标', async () => {
+      const { processor, prisma, extractor, llm, fetcher, bidderQueue } = await build(legacyTask);
+      freshFile(fetcher);
+      (processFile as jest.Mock).mockResolvedValue({ text: FRESH_TEXT, pages: FRESH_PAGES, pageCount: 2 });
+      await processor.process(rerunJob);
+      expect(extractor.extractChunked).not.toHaveBeenCalled();
+      expect(extractor.extract).not.toHaveBeenCalled();
+      expect(llm.chatJson).not.toHaveBeenCalled();
+      expect(saved(prisma).requirements).toEqual(threeEach());
+      expect(saved(prisma)).not.toHaveProperty('aiProvenance');
+      expect(saved(prisma)).not.toHaveProperty('llmUsage');
+      expect(bidderQueue.add).toHaveBeenCalledTimes(2);
+    });
+
+    it('不是重新分析（任务数据不带 rerun）→ 沿用已存的正文，不重新识别', async () => {
+      const { processor, job, prisma, fetcher } = await build({ ...legacyTask, requirements: null });
+      await processor.process(job);
+      expect(fetcher.fetchTenderPlaintext).not.toHaveBeenCalled();
+      expect(processFile).not.toHaveBeenCalled();
+      expect(saved(prisma).tenderText).toBe('旧的一页');
+      expect(saved(prisma).tenderPages).toEqual(STORED_PAGES);
+    });
+
+    it('取不到采购文件 → 沿用已存的正文，分析照常进行', async () => {
+      const { processor, prisma, fetcher, bidderQueue } = await build(legacyTask);
+      fetcher.fetchTenderPlaintext.mockResolvedValue(null);
+      await expect(processor.process(rerunJob)).resolves.toEqual({ success: true, taskId: 'task-1' });
+      expect(saved(prisma).tenderText).toBe('旧的一页');
+      expect(saved(prisma).tenderPages).toEqual(STORED_PAGES);
+      expect(bidderQueue.add).toHaveBeenCalledTimes(2);
+    });
+
+    it('重新识别出错（识别服务不可用）→ 不算分析失败：沿用已存的正文继续', async () => {
+      // 逐页来源只是提示；已经有一份正文时，不为补它把整轮分析打失败
+      const { processor, prisma, fetcher, bidderQueue } = await build(legacyTask);
+      freshFile(fetcher);
+      (processFile as jest.Mock).mockRejectedValue(new ServiceUnavailableException('OCR request failed: 500'));
+      await expect(processor.process(rerunJob)).resolves.toEqual({ success: true, taskId: 'task-1' });
+      expect(calls(prisma).some((c) => c.data.status === 'FAILED')).toBe(false);
+      expect(saved(prisma).tenderText).toBe('旧的一页');
+      expect(saved(prisma).tenderPages).toEqual(STORED_PAGES);
+      expect(bidderQueue.add).toHaveBeenCalledTimes(2);
+    });
+
+    it('重新识别认不出字（空正文）→ 不拿空的覆盖已存的正文', async () => {
+      const { processor, prisma, fetcher } = await build(legacyTask);
+      freshFile(fetcher);
+      (processFile as jest.Mock).mockResolvedValue({ text: '', pages: [{ page: 1, text: '' }], pageCount: 1 });
+      await processor.process(rerunJob);
+      expect(saved(prisma).tenderText).toBe('旧的一页');
+      expect(saved(prisma).tenderPages).toEqual(STORED_PAGES);
+    });
+
+    it('当初没取到文件的任务（没有正文）：重新分析时取到了 → 照常提取条款', async () => {
+      const { processor, prisma, extractor, fetcher } = await build({
+        tenderText: null,
+        tenderPages: null,
+        requirements: null,
+        scoringCriteriaSnapshot: null,
+      });
+      freshFile(fetcher);
+      (processFile as jest.Mock).mockResolvedValue({ text: FRESH_TEXT, pages: FRESH_PAGES, pageCount: 2 });
+      await processor.process(rerunJob);
+      expect(extractor.extractChunked).toHaveBeenCalledTimes(1);
+      expect(saved(prisma).tenderText).toBe(FRESH_TEXT);
+      expect(saved(prisma).tenderPages).toEqual(FRESH_PAGES);
+      expect(saved(prisma).requirements).toEqual(threeEach());
+    });
+
+    it('当初没取到文件的任务：重新识别出错 → 照旧按「读取招标文件」阶段记失败', async () => {
+      const { processor, prisma, fetcher } = await build({
+        tenderText: null,
+        tenderPages: null,
+        requirements: null,
+        scoringCriteriaSnapshot: null,
+      });
+      freshFile(fetcher);
+      (processFile as jest.Mock).mockRejectedValue(new ServiceUnavailableException('OCR request failed: 500'));
+      await expect(processor.process(rerunJob)).rejects.toThrow();
+      expect(String(failed(prisma).failureReason)).toContain('读取招标文件');
+    });
+  });
 });

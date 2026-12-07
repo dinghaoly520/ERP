@@ -20,7 +20,7 @@ import { randomUUID } from 'crypto';
 import { DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
 import type { DualEnvelope, EnvelopeFileEntry, EnvelopeRole, DualV3Envelope, DualV3FileEntry } from '@water-erp/ukey';
 
-/** 双信封 v2 角色 → 提交记录资产引用列（与 supplier-portal reupload-dual 的 ROLE_ASSET_KEYS 同构，勿漂移） */
+/** 双信封 v2 角色 → 提交记录资产引用列（与 supplier-portal decrypt-upload 的 DUAL_ROLE_ASSET_KEY 同构，勿漂移） */
 const DUAL_ROLE_ASSET_KEYS = {
   technical: 'technicalFileAssetId',
   business: 'businessFileAssetId',
@@ -182,7 +182,7 @@ export class BidDecryptService {
     if (claim.count === 0) {
       // ── 陈旧楔接管（同 decryptSupplier 60s 口径）：对手在 ② 解密期间崩溃（kill/OOM）→
       // catch 未执行 → outerDecryptedAt 残留、innerAssets 永久 null，快路径/抢占都跳过、批量
-      // 预筛静默剔除，恢复只剩补传或改库。此处判定：innerAssets null 且 updatedAt 停摆超 60s →
+      // 预筛静默剔除，恢复只剩改库（旧方式的开标期补传已于 2026-12-07 退役）。此处判定：innerAssets null 且 updatedAt 停摆超 60s →
       // 条件重占（带旧值上限；@updatedAt 刷新使并发第二笔接管 count=0）──
       const fresh = await this.prisma.supplierBidSubmission.findUnique({
         where: { supplierId_projectId: { supplierId: submissionSupplierId, projectId } },
@@ -197,7 +197,7 @@ export class BidDecryptService {
       const takeover = await this.prisma.supplierBidSubmission.updateMany({
         where: {
           supplierId: submissionSupplierId, projectId,
-          outerDecryptedAt: fresh.outerDecryptedAt, // 只重占这份陈旧标记，防覆盖补传并发重置
+          outerDecryptedAt: fresh.outerDecryptedAt, // 只重占看到的这份陈旧标记，值变了就不动
           updatedAt: { lt: new Date(Date.now() - 60_000) },
         },
         data: { outerDecryptedAt: claimAt },
@@ -220,7 +220,8 @@ export class BidDecryptService {
         }
         const asset = await this.prisma.fileAsset.findUnique({ where: { id: assetId } });
         if (!asset) throw new BadRequestException({ error: `投标文件记录缺失: ${assetId}`, code: 'FILE_RECORD_MISSING' });
-        const readKey = asset.sealedPath || asset.key; // 新轨补传后 sealedPath 指新 C_outer（T10 钉死口径）
+        // 读密文口径 sealedPath 优先：存量记录的 sealedPath 是旧方式补传（2026-12-07 退役）写入的补传件，没有的回退 key
+        const readKey = asset.sealedPath || asset.key;
         const stream = await minioClient.getObject(MINIO_BUCKET, readKey);
         const cOuter = await streamToBuffer(stream);
         const cInner = await this.dualEnvelope.decryptOuterFile(envelope, role, cOuter, adminPrivateKey);
@@ -288,8 +289,8 @@ export class BidDecryptService {
         roles: written.map(w => w.role), innerAssets,
       };
     } catch (e) {
-      // 失败回滚抢占（条件更新 outerDecryptedAt=claimAt 防覆盖并发补传的重置）：
-      // 复原 null 后可直接重试，无需供应商走补传通道
+      // 失败回滚抢占（条件更新 outerDecryptedAt=claimAt，值变了就不动）：
+      // 复原 null 后主持人可直接重试——旧方式已没有供应商补传通道（2026-12-07 退役）
       await this.prisma.supplierBidSubmission.updateMany({
         where: { supplierId: submissionSupplierId, projectId, outerDecryptedAt: claimAt },
         data: { outerDecryptedAt: null },

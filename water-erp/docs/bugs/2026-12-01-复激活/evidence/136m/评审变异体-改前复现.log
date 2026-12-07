@@ -1,0 +1,4 @@
+R_M1_v3_drop_receipt_gen                 rc=0 fails=0 -> []
+R_M2_v3_overwrite_receipt                rc=0 fails=0 -> []
+R_M3_v3_skip_blacklist_intent            rc=0 fails=0 -> []
+R_M4_v2_bypass_when_draft_or_withdrawn   rc=0 fails=0 -> []

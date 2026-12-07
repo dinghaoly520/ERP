@@ -1,0 +1,30 @@
+[33m[Nest] 1134199  - [39m2026/12/04 12:38:34 [33m   WARN[39m [38;5;3m[SunshinePushService] [39m[33m阳光采购推送失败 (announcementId=ann-3): [{"iface":"SCM0001","path":"/dataService/import/information","status":4,"message":"主体数据缺失"}][39m
+[32m[Nest] 1134226  - [39m2026/12/04 12:38:34 [32m    LOG[39m [38;5;3m[SunshinePushService] [39m[32m阳光采购变更公告推送完成 (announcementId=ann-1): SCM0003=0[39m
+[32m[Nest] 1134226  - [39m2026/12/04 12:38:34 [32m    LOG[39m [38;5;3m[SunshinePushService] [39m[32m阳光采购变更公告推送完成 (announcementId=ann-2): SCM0003=0[39m
+[32m[Nest] 1134214  - [39m2026/12/04 12:38:34 [32m    LOG[39m [38;5;3m[OcrService] [39m[32mOCR 多副本模式：http://a:8100, http://b:8100（round-robin 分发）[39m
+[32m[Nest] 1134214  - [39m2026/12/04 12:38:34 [32m    LOG[39m [38;5;3m[OcrService] [39m[32mOCR 多副本模式：http://a:8100, http://b:8100, http://c:8100（round-robin 分发）[39m
+[31m[Nest] 1134175  - [39m2026/12/04 12:38:42 [31m  ERROR[39m [38;5;3m[SupplierPortalService] [39m[31mdecrypt-upload MinIO putObject failed: bid-decrypted/project-1/bs-1/technical.plain[39m
+Error: disk full
+    at Object.<anonymous> (/home/asus/桌面/ERP/.worktrees/136m-close-dual-v2/water-erp/apps/api/src/supplier-portal/supplier-portal.service.spec.ts:2930:66)
+    at Promise.finally.completed (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1561:28)
+    at new Promise (<anonymous>)
+    at callAsyncCircusFn (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1501:10)
+    at _callCircusTest (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1011:40)
+    at _runTest (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:951:3)
+    at /home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:853:7
+    at _runTestsForDescribeBlock (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:866:11)
+    at _runTestsForDescribeBlock (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:861:11)
+    at _runTestsForDescribeBlock (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:861:11)
+    at run (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:765:3)
+    at runAndTransformResultsToJestFormat (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/jestAdapterInit.js:1993:21)
+    at jestAdapter (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-circus@30.4.2/node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-runner@30.4.2/node_modules/jest-runner/build/testWorker.js:276:16)
+    at runTest (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-runner@30.4.2/node_modules/jest-runner/build/testWorker.js:344:7)
+    at Object.worker (/home/asus/桌面/ERP/water-erp/node_modules/.pnpm/jest-runner@30.4.2/node_modules/jest-runner/build/testWorker.js:498:12)
+A worker process has failed to exit gracefully and has been force exited. This is likely caused by tests leaking due to improper teardown. Try running with --detectOpenHandles to find leaks. Active timers can also cause this, ensure that .unref() was called on them.
+
+Test Suites: 434 passed, 434 total
+Tests:       6291 passed, 6291 total
+Snapshots:   0 total
+Time:        39.764 s
+Ran all test suites.

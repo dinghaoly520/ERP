@@ -1,6 +1,6 @@
-import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, Request, Res, UseInterceptors, UploadedFile, UploadedFiles, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, Request, Res, UseInterceptors, UploadedFiles, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
-import { FileInterceptor, FileFieldsInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { SupplierPortalService } from './supplier-portal.service';
 import { TenderClarificationService } from '../tender-clarification/tender-clarification.service';
@@ -589,33 +589,6 @@ export class SupplierPortalController {
     return this.portalService.submitBid(supplierId, projectId, dto);
   }
 
-  // 新轨补传（双信封 v2：解密异常恢复由供应商端双层重封）
-  // file 字段收的是新 C_outer 密文（客户端重新双层加密产物，非明文）；envelope 为整体新信封 JSON string。
-  @Post('bid-submissions/:projectId/reupload-dual')
-  @ApiOperation({ summary: '补传投标文件（双信封 v2）' })
-  @Throttle({ default: { ttl: 60000, limit: 5 } }) // 旧轨 reupload 5/min 同款，防刷拦截路径灌监督日志
-  // 全库 500MB 统一口径（对齐 attachment-rules.ts）；v2 信封实际 ≤50MB——统一上调防口径漂移
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 500 * 1024 * 1024 } }))
-  async reuploadDual(
-    @Request() req: any,
-    @Param('projectId') projectId: string,
-    @UploadedFile() file: Express.Multer.File,
-    @Body() body: { role: string; envelope: string; signature?: string; ciphertextSha256?: string },
-  ) {
-    if (!file) throw new BadRequestException({ error: '请选择文件', code: 'NO_FILE' });
-    if (!body?.role || !body?.envelope) {
-      throw new BadRequestException({ error: '缺少 role 或 envelope 参数', code: 'MISSING_PARAMS' });
-    }
-    const supplierId = await this.getSupplierId(req.user.sub);
-    return this.portalService.reuploadDualEnvelope(supplierId, projectId, {
-      role: body.role,
-      envelopeJson: body.envelope,
-      signature: body.signature,
-      ciphertext: file.buffer,
-      ciphertextSha256: body.ciphertextSha256,
-    });
-  }
-
   @Post('bid-submissions/:submissionId/withdraw')
   @ApiOperation({ summary: '撤回投标' })
   async withdrawSubmission(@Request() req: any, @Param('submissionId') submissionId: string) {
@@ -658,7 +631,7 @@ export class SupplierPortalController {
   /** 解密上传：各角色解密明文（file_* 四文件 optional）+ F+nonce 承诺（fieldsJson/nonce）——服务端双闸校验 */
   @Post('bid-submissions/:projectId/decrypt-upload')
   @ApiOperation({ summary: '开标解密上传' })
-  @Throttle({ default: { ttl: 60000, limit: 5 } }) // 与 reupload-dual 使用相同的请求频率限制。
+  @Throttle({ default: { ttl: 60000, limit: 5 } }) // 与新版补传同一档的请求频率限制，防刷拦截路径灌监督日志。
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'file_technical', maxCount: 1 },
     { name: 'file_business', maxCount: 1 },

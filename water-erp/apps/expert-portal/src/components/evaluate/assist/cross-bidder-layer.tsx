@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BarChart3, Download } from 'lucide-react';
+import { AlertCircle, BarChart3, Download } from 'lucide-react';
 import { sortAssistRanking } from '@water-erp/shared';
 import type { AssistCompareResponse } from '@water-erp/shared';
 import { api } from '@/lib/api';
 import { showSystemInvalidMark } from '@/lib/assist-gate';
+import { otherSuppliersAttention } from '@/lib/assist-attention';
 import { RankBadge } from './shared/rank-badge';
 import { RadarChart } from './charts/radar-chart';
 import type { RadarAxis } from './charts/radar-chart';
@@ -147,6 +148,9 @@ export function CrossBidderLayer({
     .map((b) => ({ name: b.supplierName, price: b.openingAmountWan as number }))
     .sort((a, b) => a.price - b.price);
 
+  // 识别说明：采购文件与当前投标单位的那几份在单供应商区已经列过，这里只列别家的；别家没有要核对的页就不占位
+  const otherDocs = otherSuppliersAttention(data?.ocrAttention, activeSupplier);
+
   return (
     <div className="space-y-4">
       {/* 排名表 */}
@@ -221,6 +225,31 @@ export function CrossBidderLayer({
       </div>
       {sorted.some((b) => b.qualificationStatus === '不通过') && (
         <p className="text-center text-[11px] text-[var(--muted-foreground)]">资格审查未通过的投标单位排在最后</p>
+      )}
+
+      {/* 识别说明（其他投标单位）：与单供应商区那一块同一副样子 */}
+      {otherDocs.length > 0 && data?.ocrAttention && (
+        <div className="rounded-xl bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-4 py-3 text-xs leading-relaxed">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-[var(--warning)]">
+            <AlertCircle size={14} strokeWidth={1.5} className="shrink-0" />
+            <span>识别说明</span>
+            <span className="font-normal text-[var(--muted-foreground)]">
+              其他投标单位有以下页面可能识别不完整，{data.ocrAttention.guide}
+            </span>
+          </div>
+          <ul className="mt-2 space-y-1 text-[var(--foreground)]">
+            {otherDocs.map((doc, idx) => (
+              <li key={`${doc.supplierId}-${doc.label}-${idx}`}>
+                <span className="font-semibold">
+                  {doc.supplierName} · {doc.label}：
+                </span>
+                <span className="text-[var(--muted-foreground)]">
+                  {doc.pages.map((p) => `第 ${p.page} 页（${p.note}）`).join('；')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {/* 维度对比 + 投标报价对比（合并卡片）*/}

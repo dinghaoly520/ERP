@@ -1,10 +1,10 @@
 /**
- * 能力接口 GET /api/ca/capabilities——「可投递方式」是给旧门户读的兼容字段（本地票 136k，2026-12-02）。
+ * 能力接口 GET /api/ca/capabilities——「可投递方式」是给旧门户读的兼容字段（本地票 136k 2026-12-02；136m 2026-12-04 收口）。
  *
- * 平台已全面开放加密投递。这个字段过去要「已绑证书且开关开」才列新版、对谁都列旧方式，
- * 2026-12-02 之前的提交页又拿它当第一道闸——没绑证书的供应商因此被说成
- * 「新版加密投递通道尚未开放，请联系管理员」。
- * 现在它恒列两种方式（回答「平台收哪些方式」，与绑定无关），环境变量 CA_SUPPLIER_V3_ENABLED 不再被任何代码读取。
+ * 平台已全面开放新版加密投递（dual-v3），旧方式（dual-v2）的服务端投递入口已关闭。
+ * 这个字段过去要「已绑证书且开关开」才列新版、对谁都列旧方式，2026-12-02 之前的提交页又拿它当第一道闸——
+ * 没绑证书的供应商因此被说成「新版加密投递通道尚未开放，请联系管理员」。
+ * 现在它恒只列新版 `['dual-v3']`（回答「平台收哪些方式」，与绑定无关），环境变量 CA_SUPPLIER_V3_ENABLED 不再被任何代码读取。
  * 字段本身保留：删掉或改值成空，都会让先于门户上线时的旧页面把没绑证书的人继续说成「平台没开放」。
  * 「这个账号现在能不能投」看 activeBinding；投递链从不看这个字段。
  */
@@ -104,7 +104,7 @@ describe('能力接口：绑定状态照实返回', () => {
   test('未登录、或登录人不是供应商：provider none，没有绑定、没有可用操作', async () => {
     // 提前返回的响应固定这四个键（没有供应商行，取不到 credentialScheme / caCredentialRevision）；
     // 页面要读的键都在，读法与正常响应一致
-    const none = { provider: 'none', activeBinding: null, allowedActions: [], allowedEnvelopeVersions: ['dual-v2', 'dual-v3'] };
+    const none = { provider: 'none', activeBinding: null, allowedActions: [], allowedEnvelopeVersions: ['dual-v3'] };
     for (const options of [{ userId: '' }, { userId: undefined }, { supplier: null }]) {
       expect(await capabilitiesOf([caBindingRow()], options)).toEqual(none);
     }
@@ -122,13 +122,17 @@ describe('能力接口：「可投递方式」是兼容字段，恒等于平台�
     return '可以投';
   }
 
-  test('恒列两种方式，与有没有绑定无关（没绑、旧绑定方式、已撤销、已绑、未登录、非供应商都一样）', async () => {
-    const both = ['dual-v2', 'dual-v3'];
+  test('恒只列新版（dual-v3），不含已关闭的 dual-v2，与有没有绑定无关（没绑、旧绑定方式、已撤销、已绑、未登录、非供应商都一样）', async () => {
+    const onlyV3 = ['dual-v3'];
     for (const certs of [[], [legacyBindingRow()], [revokedRow()], [caBindingRow()]]) {
-      expect((await capabilitiesOf(certs)).allowedEnvelopeVersions).toEqual(both);
+      const versions = (await capabilitiesOf(certs)).allowedEnvelopeVersions;
+      expect(versions).toEqual(onlyV3);
+      expect(versions).not.toContain('dual-v2');
     }
     for (const options of [{ userId: '' }, { supplier: null }]) {
-      expect((await capabilitiesOf([caBindingRow()], options)).allowedEnvelopeVersions).toEqual(both);
+      const versions = (await capabilitiesOf([caBindingRow()], options)).allowedEnvelopeVersions;
+      expect(versions).toEqual(onlyV3);
+      expect(versions).not.toContain('dual-v2');
     }
   });
 
@@ -139,12 +143,12 @@ describe('能力接口：「可投递方式」是兼容字段，恒等于平台�
     expect(oldSubmitPageVerdict(await capabilitiesOf([caBindingRow()]))).toBe('可以投');
   });
 
-  test('环境变量 CA_SUPPLIER_V3_ENABLED 不再起作用：设成 false，仍列新版', async () => {
+  test('环境变量 CA_SUPPLIER_V3_ENABLED 不再起作用：设成 false，仍只列新版', async () => {
     const prev = process.env.CA_SUPPLIER_V3_ENABLED;
     process.env.CA_SUPPLIER_V3_ENABLED = 'false';
     try {
-      expect((await capabilitiesOf([])).allowedEnvelopeVersions).toEqual(['dual-v2', 'dual-v3']);
-      expect((await capabilitiesOf([caBindingRow()])).allowedEnvelopeVersions).toEqual(['dual-v2', 'dual-v3']);
+      expect((await capabilitiesOf([])).allowedEnvelopeVersions).toEqual(['dual-v3']);
+      expect((await capabilitiesOf([caBindingRow()])).allowedEnvelopeVersions).toEqual(['dual-v3']);
     } finally {
       if (prev === undefined) delete process.env.CA_SUPPLIER_V3_ENABLED;
       else process.env.CA_SUPPLIER_V3_ENABLED = prev;

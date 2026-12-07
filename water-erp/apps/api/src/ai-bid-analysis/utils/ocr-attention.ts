@@ -119,6 +119,55 @@ export function mergeBidderOcrProvenance(
   return base;
 }
 
+/** aiProvenance.ocr.bidders 里的条目；哪一层不是对象就当没有条目 */
+function bidderEntries(provenance: unknown): Record<string, unknown> {
+  if (!isPlainObject(provenance)) return {};
+  const ocr = provenance.ocr;
+  if (!isPlainObject(ocr)) return {};
+  const bidders = ocr.bidders;
+  return isPlainObject(bidders) ? bidders : {};
+}
+
+function dropBidderEntries(
+  existingProvenance: unknown,
+  ids: string[],
+): Record<string, unknown> {
+  const base = isPlainObject(existingProvenance) ? { ...existingProvenance } : {};
+  const ocr = isPlainObject(base.ocr) ? { ...base.ocr } : {};
+  const bidders = isPlainObject(ocr.bidders) ? { ...ocr.bidders } : {};
+  for (const id of ids) delete bidders[id];
+  ocr.bidders = bidders;
+  base.ocr = ocr;
+  return base;
+}
+
+/**
+ * 算出写入一家的标记之后的 aiProvenance；没有要改的返回原对象（同一个引用），调用方据此决定要不要动库。
+ *
+ * - 本家有标记：写入本家的条目（覆盖上一轮的）；
+ * - 本家没有标记：不留本家的条目——上一轮留下的也摘掉（单家重试之后识别结果变了，旧标记不能继续显示）；
+ * - 已经不在这一任务里的家留下的条目顺手摘掉（「重新分析」会删掉结果行再建新的，旧行的条目没人认领）。
+ *   `liveIds` 是这一任务现有的结果行；传空集表示查不出来有哪些家，这时谁也不摘。
+ */
+export function nextBidderOcrProvenance(
+  existingProvenance: unknown,
+  bidderResultId: string,
+  marks: BidderOcrMarks,
+  liveIds: ReadonlySet<string>,
+): unknown {
+  const entries = bidderEntries(existingProvenance);
+  const stale = Object.keys(entries).filter(
+    (id) => id !== bidderResultId && liveIds.size > 0 && !liveIds.has(id),
+  );
+  if (marks.technical.length > 0 || marks.business.length > 0) {
+    const pruned = stale.length > 0 ? dropBidderEntries(existingProvenance, stale) : existingProvenance;
+    return mergeBidderOcrProvenance(pruned, bidderResultId, marks);
+  }
+  const ownLeft = isPlainObject(entries[bidderResultId]);
+  if (stale.length === 0 && !ownLeft) return existingProvenance;
+  return dropBidderEntries(existingProvenance, [...stale, bidderResultId]);
+}
+
 export function readBidderOcrProvenance(
   provenance: unknown,
   bidderResultId: string,

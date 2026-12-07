@@ -1,0 +1,212 @@
+(node:832936) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/api-forward.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 回源地址、方法、请求头按原样带到接口：逐跳头不带，没带门户标识时补上 (17.222679ms)
+✔ 请求已带门户标识时不覆盖 (0.659852ms)
+✔ 接口的应答原样回给浏览器：状态码、下载相关的头、多枚 Set-Cookie；正文边到边回，不攒齐 (1.356478ms)
+✔ 接口的应答带压缩时：fetch 已解压正文，压缩头与原长度不再成立，不带给浏览器 (0.520642ms)
+✔ 后端连不上：接口调用拿到「连不上」这一型的中文说明，不带原始报错与内部地址；原始报错进服务端日志 (0.677073ms)
+✔ 后端连不上、点开的是直链：回一页中文说明，说法与接口调用一致 (0.493588ms)
+✔ 连上了但传输中断等其余失败：回中性的一句，不把中断说成后端没启动 (0.376422ms)
+✔ 后端迟迟不回包（空闲超过上限）：504，说明是超时这一型并带路径与上限秒数，不说成连不上 (4.45531ms)
+✔ 直链等不到回包：同样回中文页 (0.636565ms)
+✔ 上传时有数据在流动就不掐（累计时长超过上限也没关系），停下来超过上限才掐断 (1.071422ms)
+✔ 请求体传完后后端一直不回包：等回包的这一段同样按空闲上限掐断，报的是超时而不是笼统的失败 (1.130822ms)
+✔ 下载到一半后端不再出数据：应答阶段同样按空闲上限掐断，正文以出错结束（不会一直挂着） (0.723001ms)
+✔ 浏览器中途取消请求：回源随之中止，不另回错误页 (0.569216ms)
+✔ 空闲计时：数据在流动就顺延，空闲超过上限才中止 (0.129809ms)
+✔ 空闲计时：停止之后不再中止 (0.073029ms)
+(node:832937) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/assist-fallback-copy.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 没有失败原因：两行文案保持原样（分析还在跑、或旧数据没留下原因） (0.90839ms)
+✔ 有失败原因：说明行换成「请独立评审」的口径，下一行给出原因 (0.115503ms)
+✔ 原因两头的空白去掉；带阶段的原因原样显示 (0.970217ms)
+(node:832938) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/assist-gate.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 系统已标记废标：系统标了、AI 自己也判了不通过 → 显示标签 (0.528734ms)
+✔ AI 没判不通过的不显示标签（即使系统已标记废标）：通过、待审查、pending、没有结论 (0.084067ms)
+✔ 系统没有标记废标的不显示标签（即使 AI 判了不通过）：标记为 false、空、缺失 (0.061466ms)
+✔ 旧结果（没有 pending、pass 为空）：各标志与改造前逐个相同 (0.435498ms)
+✔ ★条款需人工核对：响应性不算过也不算败，清单原样带出 (0.673854ms)
+✔ 审查项待核对：所在的那一道门不算过；计数只算资格、响应两类 (0.107125ms)
+✔ 「系统有没有标记废标」取自评标页实时维护的废标名单，一路传到合规门横幅与对比表（读源码守接线） (0.693314ms)
+✔ 合规门横幅、跨供应商对比表都把标签接在显示条件上（读源码守接线） (0.173681ms)
+(node:832944) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/assist-price-text.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 配了公式：只出计算依据，模型写的理由与证据都不出 (1.046226ms)
+✔ 没配公式、办法是最低价类：同样只出计算依据（来源写实际那一个），模型写的理由与证据都不出 (0.151942ms)
+✔ 其余口径（估算、没有依据的旧结果）：模型写的照常出，理由前面标明「报价分析（仅供参考）」，证据不带「证据」 (0.140089ms)
+✔ 程序写的理由（未计价格分）与普通评分项：与原来一样 (0.120938ms)
+✔ 理由是程序写的、证据是模型写的：证据照旧带「证据」标题（与改造前一样），不接成裸的一行 (0.128736ms)
+✔ 接线：评分条的三行字都取自这一个函数，不再自己拼「计算依据」「证据」 (0.195874ms)
+✔ 接线：两处渲染评分条的地方都把结构化报价分析一起传进去（没有它认不出模型写的字） (0.079315ms)
+✔ 接线：价格项照旧在「客观·公式」卡里出（平铺） (0.067668ms)
+(node:832945) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/calculator-core.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ v3·四则与优先级：2+3×4=14；10÷4=2.5；(2+3)×4=20 (0.832641ms)
+✔ v3·幂右结合与一元负号弱于幂：2^3^2=512；-2^2=-4；2^-2=0.25 (0.107219ms)
+✔ v3·隐式乘法：2(3+4)=14；2π；(2)(3)=6；2sin(30)=1 (0.148373ms)
+✔ v3·百分号后缀（=/100，缀于操作数）：1500×5%=75；50%×200=100；5%%=0.0005；2+5%=2.05 (0.081083ms)
+✔ v3·常量：π 与 e（12 位有效数字） (0.081944ms)
+✔ v3·三角 DEG：sin(30)=0.5；cos(60)=0.5；tan(45)=1 (0.0637ms)
+✔ v3·RAD 模式：sin(π÷2)=1 (0.060333ms)
+✔ v3·对数与根：√(2)；ln(e)=1；log(100)=2（log=以10为底） (0.068785ms)
+✔ v3·ASCII 键盘混排与空格：2*3/4=1.5；2 + 3=5（* / - 归一为 × ÷ −） (0.0746ms)
+✔ v3·浮点精度：0.1+0.2=0.3（toPrecision(12) 归一） (0.089121ms)
+✔ v3·错误族：空/不完整/括号/除零/定义域/未知符号/相邻数字 (0.562598ms)
+✔ v3·ok 形状：{ok:true,value,text} (0.065675ms)
+✔ normCalc：12 位有效数字归一导出 (0.066567ms)
+✔ 终审#3·深嵌套防护：1600 层括号 → 中文「算式过于复杂」（不透出英文栈溢出） (1.50216ms)
+(node:832951) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/draft-merge.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ ① 仅远端改（本地==基线）→ 静默接受远端，next 与新 baseline 均为远端值 (0.827108ms)
+✔ ② 仅本地改（远端==基线）→ 保留本地，无冲突 (0.082367ms)
+✔ ②b 本地独有新键（远端缺键）→ 保留本地 (0.07161ms)
+✔ ③ 双端并发改同键不同值 → conflict 携带双侧原值，next 保留本地 (0.072558ms)
+✔ ③b 双端并发改成相同值（自回声形态，savedAt 各自打点）→ 不算冲突，保留本地并推进 baseline (0.076506ms)
+✔ 本地仅重刷 savedAt（内容未变）不误判为已改 → 远端已改仍接受远端 (0.156186ms)
+✔ ④ §12.2 序列：平板 85 → 桌面 75 → 平板 90，双端各自视角终态 90 全程零冲突 (0.116118ms)
+✔ ⑤ 键集不对称：local 独有保留 / remote 独有接受 / 仅 baseline 残留键剔除（含新 baseline） (0.126738ms)
+✔ 远端缺键但 baseline/本地仍带同值 → 保守保留本地（不传播删除） (0.067561ms)
+✔ points 嵌套差异参与变更判定（score/reason 相同仍视为已改） (0.849702ms)
+✔ 可选字段显式 undefined 与缺省视为相等（不误判为本地已改） (0.089824ms)
+✔ 纯度：next 与 baseline 互不共享条目引用，改动 next 不影响 baseline 与入参 (0.080902ms)
+✔ MPD-① 输入侧归一：远端 passed:null 与本地缺省同值 → 不假冲突、静默接受/保留 (0.160536ms)
+✔ MPD-② 自回声：本机刚推的编辑原样回流（local==remote≠baseline）→ 保留本地、不冲突 (0.068475ms)
+✔ MPD-③ 双端并发分歧 → conflicts 携带双侧原值，next 保留本地 (0.049951ms)
+✔ ABS-① 服务端提及键 → 基线推进为服务端值（含基线缺省键=首拉形态） (0.06323ms)
+✔ ABS-② 未提及键保留旧基线——本地未推送编辑（不在 serverEntries）不烧入基线 (0.031693ms)
+✔ ABS-③ 空 serverEntries → 原引用短路（零提及零改动） (0.031321ms)
+✔ EQ-① 远端原始 jsonb 键序（passed 提前）内容等价回声 → 不判分歧 (0.049213ms)
+✔ EQ-② points 点键序互倒、内容等价 → 不判分歧；passed null≡缺省 (0.052373ms)
+✔ EQ-③ 本端已编辑 + 远端为基线内容的 jsonb 键序回声 → 判「远端未变」保留本地，不弹假冲突 (0.045329ms)
+✔ FSC-① 陈旧剔除/提交后新编辑保留/无记录保留/槽顶层回退（四合一语义钉） (0.079142ms)
+✔ B6② ②×pull 组合：服务端过滤剔除陈旧 committed 键（r 缺）→ 本地 committed 终值存活，键不因远端缺键被删 (0.053887ms)
+(node:832958) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/face-assess.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 真实正脸夹具 ×3 判定通过（修复前全部误判「请勿侧脸」） (0.733792ms)
+✔ 侧脸（右耳滑到右眼图像右侧之内）仍拒绝 (0.094763ms)
+✔ 人脸过小（bbox 占画面 <15%）拒绝——bbox 为像素，须按画面尺寸归一 (0.103089ms)
+✔ 置信度不足拒绝 (0.06645ms)
+✔ 关键点不足 6 个拒绝（遮挡检出） (0.070349ms)
+(node:832964) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/ocr-attention-panel.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ 专家门户辅助评标面板 — 识别说明接线（2026-12-04 难页识别第三层）
+  ✔ assist-panel 仅在 ocrAttention.documents 非空时渲染「识别说明」与 guide (0.486464ms)
+✔ 专家门户辅助评标面板 — 识别说明接线（2026-12-04 难页识别第三层） (0.88782ms)
+(node:832965) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/phone-input.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ sanitizePhoneInput 空格/连字符分隔的完整手机号不丢数字 (0.443735ms)
+✔ sanitizePhoneInput 全角数字（中文输入法）归一为半角而非丢弃 (0.103995ms)
+✔ sanitizePhoneInput +86/86 前缀粘贴（通讯录复制）剥国家码 (0.088185ms)
+✔ sanitizePhoneInput 13 位但非 86 前缀形态按位截断（不猜） (0.056398ms)
+✔ sanitizePhoneInput 超过 11 位截断（保留逐位键入的 maxLength 行为） (0.066104ms)
+✔ sanitizePhoneInput 纯非数字输入归空 (0.051425ms)
+(node:832972) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/refresh-button-wording.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 取源码文件：目录一层层找进去；用例、类型声明、别的扩展名不要；内容去过注释 (2.460877ms)
+✔ 不再有「重新加载」这个叫法：源码（块注释与整行注释不算）里一处都没有 (8.794545ms)
+✔ 取按钮属性与文字的那个函数：下面几种写法都取得对（绊线靠它，它自己也要有用例守着） (0.903484ms)
+✔ 一份源码读不懂按钮的属性段时报错，带上文件名——不悄悄跳过（悄悄跳过等于这个文件不查） (0.108594ms)
+✔ 按钮里写在文字位置的字面：花括号里的算，嵌在里面的标签属性里的不算；标签的结尾认得属性里的引号与花括号 (0.205453ms)
+✔ 一个按钮的文字是不是「刷新」：就是「刷新」、带图标、前面带一句说明、写在花括号里的字面，都算；连着别的字写的不算 (0.209856ms)
+✔ 改过名的按钮，文字都是「刷新」（按文件数，只数下限） (11.051156ms)
+✔ 「重试」单独成一个词：前后都不是汉字才算 (0.167443ms)
+✔ 属性值里带「重试」的四种写法都认：双引号、单引号、反引号、花括号里当行写下的；别的属性、值里没有的不算 (0.237232ms)
+✔ 找「重试」的三路：拿几行样例源码试——哪些报、报成什么、登记了的不报、登记认文件 (0.49063ms)
+✔ 登记的核对：每一行都还在、处数对得上、还用得上 (0.260865ms)
+▶ 「重试」只剩登记在册的那些：重试的是一个动作的按钮，以及不是按钮的文字（提示句、审计里的动作名、内部日志）
+  ✔ ① 单独成词的「重试」，每一处都登记在册 (0.149961ms)
+  ✔ ② 按钮里的文字带「重试」的，这个按钮登记在册 (0.06678ms)
+  ✔ ③ 按钮的名字（aria-label）与按钮上的悬浮提示（title）里不写「重试」，除非这个按钮登记在册 (0.043772ms)
+  ✔ 登记的每一行都还在、处数对得上、还用得上 (0.922203ms)
+✔ 「重试」只剩登记在册的那些：重试的是一个动作的按钮，以及不是按钮的文字（提示句、审计里的动作名、内部日志） (16.188491ms)
+(node:832992) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/score-validation.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ EXP-P0-01: 价格分公式激活时剔除 PRICE 项（不进校验/payload/进度分母） (0.701434ms)
+✔ EXP-P0-01: 公式未激活（专家手填模式）保留 PRICE 项 (0.077354ms)
+✔ EXP-P0-01: 无 PRICE 项时原样返回（含空数组） (0.072608ms)
+✔ BPSD-① 与已提交记录等价（三字段+得分点）→ 不入草稿 (0.178304ms)
+✔ BPSD-② 与已提交记录不等价（改了分）→ 保留 (0.079422ms)
+✔ BPSD-③ 无已提交记录 → 保留（未提交编辑是草稿本体） (0.060589ms)
+✔ BSM-① 提及键有 committed 记录 → 三字段取记录值、points 服务端决策优先 + 未提及点补全默认（B5） (0.170603ms)
+✔ BSM-② 提及键无 committed 记录 → 三字段取零值兜底、points 服务端（防本地未推送值经 cur 混入基线） (0.086223ms)
+✔ BSM-③ pointId 不属于任何评分项 → 跳过（不造悬空键）；空决策 → 空对象 (0.084338ms)
+✔ B5 补全后基线与本地 checklist 全量同构：对端编辑同键不再误判双端分歧（假冲突率收口） (0.220963ms)
+✔ B6⑤ buildPostSubmitSlotPayload：本供应商键清除、他供应商未提交分保留、等价已提交条目不入（组合） (0.111601ms)
+(node:832994) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/strip-comments.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 去注释：先去掉整行的双斜杠注释；注释里、字符串里出现的「斜杠星号」不当成块注释的开头；行数不变 (0.523515ms)
+✔ 去注释：乘号、字符串里的斜杠星号、星号后面不是斜杠，都不当成注释 (0.079773ms)
+✔ 去注释：通配写法里的斜杠星号（前面是星号或数字）、制表符缩进的整行注释、同一段里的第二处 JSX 注释，都照规矩来 (0.347687ms)
+✔ 去注释：整行的双斜杠注释只去自己那一行——前面的空行、连同它们之间的换行都不动，行数不变 (0.07709ms)
+✔ 去注释：样式表也用它（按规则断言的用例先去掉注释） (0.154202ms)
+✔ keepLines: false——注释占的行一并去掉，输出更紧凑（按代码片段数的用例用这种） (0.115442ms)
+✔ 「自己写了一份去注释」怎么认：正则字面、传给 RegExp 的字符串里，块注释的开头和结尾都认得才算；样本里的真注释、注释里写的、只认一半的都不算 (4.57036ms)
+✔ 门户里读源码的用例只用这一份去注释：别的用例文件里不再自己写一份 (30.457284ms)
+✔ 取代码体：开头文档注释不同、函数体相同则判同；函数体改一字或多一条语句则判异；缺 export function stripComments 报错 (0.81133ms)
+✔ 按内容分组：全部相同返回 null；一份不同就写成「哪几份 与 哪一份」（内容先出现在哪个门户，哪一组排前面） (0.187239ms)
+✔ 六个门户的 helpers/strip-comments.ts 代码体保持逐字相同，也不漏算新增的门户副本 (1.258329ms)
+✔ 跨门户那一段用例本身六个门户各一份：从起点那一行到文件末尾逐字相同（守六份相同的用例，自己不能先分叉） (0.548552ms)
+(node:833019) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/asus/%E6%A1%8C%E9%9D%A2/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/src/lib/__tests__/ws-join.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/asus/桌面/ERP/.worktrees/136-followup-3/water-erp/apps/expert-portal/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 未授权两次后成功：共发三次，返回成功 (3.786434ms)
+✔ 一直未授权：发满三次后原样返回 UNAUTHORIZED (3.698973ms)
+✔ 重试间隔逐次翻倍：150 → 300 (2.550849ms)
+✔ 业务性拒绝不重试 (1.479457ms)
+✔ 等不到应答：返回 JOIN_TIMEOUT 且不重试 (5.450694ms)
+✔ 连接已作废：停止重发 (1.376591ms)
+✔ 入会成功：失败计数清零，不断开 (2.429746ms)
+✔ 重试耗尽：断开连接，失败次数记为 1 (3.724647ms)
+✔ 连续三次连接入会失败：第三次时要求停止重连并断开 (10.589763ms)
+✔ 迟到的应答（连接已被替换）：不改动任何状态、不断开 (0.563328ms)
+[ws] join:project 被拒 NOT_PROJECT_MEMBER
+✔ 业务性拒绝：不重试、不断开、不计失败 (1.368341ms)
+✔ 入会成功：返回 true (1.522524ms)
+✔ 入会失败：返回 false (3.61963ms)
+✔ 迟到的成功应答（连接已被替换）：返回 false，不算入会成功 (1.953329ms)
+✔ 连上却被断开、从未入会：记一次入会失败，不满三次不要求停 (0.116958ms)
+✔ 连续三条连接连上即被断开：第三次要求停止重连 (0.046703ms)
+✔ 断开的是已入会的连接：不计 (0.035966ms)
+✔ 未入会的连接以其他原因断开（如传输层关闭）也计：服务端断开时客户端报到的原因并不固定 (0.021235ms)
+✔ 客户端自己断开的不计：入会未授权、超时那条路已经记过一次 (0.020555ms)
+✔ 入会超时：记一次并断开；随后客户端自己断开不重复记 (9.150204ms)
+✔ 中途入会成功一次：连续计数清零，之后的断开重新从 1 记 (1.3875ms)
+✔ 发送入会申请时抛错：按一次入会失败处理并断开，不向外抛 (0.155624ms)
+✔ 迟到的未授权应答（连接已被替换）：不记失败、不断开 (3.493594ms)
+✔ 第三次失败：先要求停止重连、再断开（断开回调据此不再排重连） (3.753926ms)
+ℹ tests 146
+ℹ suites 1
+ℹ pass 146
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 265.451269
+
+[run-pkg-test] expert-portal: node --test src/lib/__tests__/*.test.ts → exit 0 (0.3s)

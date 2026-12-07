@@ -1,0 +1,62 @@
+# 本票直接相关的 7 个接口套件逐项（TZ=Asia/Shanghai，jest --verbose，2026-12-07）——日志去色；套件行、汇总与各分组用例名
+# 调用：apps/api 下 node_modules/.bin/jest --verbose <下列 7 个 spec> --reporters=default
+
+PASS src/common/strip-comments.spec.ts (6.01 s)
+PASS src/ca/supplier-page-name.spec.ts (6.18 s)
+PASS src/common/filters/exception-copy.spec.ts (6.264 s)
+PASS src/ca/verification-failure-copy.spec.ts (6.315 s)
+PASS src/ca/ca-binding.controller.spec.ts (8.262 s)
+PASS src/ca/ca-v3-submit.spec.ts (8.952 s)
+PASS src/supplier-portal/supplier-portal.service.spec.ts (22.041 s)
+
+Test Suites: 7 passed, 7 total
+Tests:       282 passed, 282 total
+Time:        22.621 s, estimated 26 s
+
+## supplier-portal.service.spec.ts —— describe「submitBid 拒收 dual-v2 投递（本地票 136m，仅接受 dual-v3）」
+✓ 合法且完备的 dual-v2 信封（未设 BID_DUAL_ENVELOPE）→ 400 LEGACY_TRACK_CLOSED，零落库零备份零验签 (595 ms)
+✓ 环境变量 BID_DUAL_ENVELOPE 已废除：设为 true 或 false 传入合法 dual-v2 均 400 LEGACY_TRACK_CLOSED 零副作用 (589 ms)
+✓ 伪造/未知 envelope.version（junk-v1、无 v3 三件套的 dual-v3）→ 400 LEGACY_TRACK_CLOSED 零副作用 (584 ms)
+✓ 已有 draft 或 withdrawn 行时传入合法 dual-v2 信封 → 同样 400 LEGACY_TRACK_CLOSED 零副作用 (592 ms)
+✓ 仅提供部分 dual-v3 字段（即使同时携带合法 dual-v2 信封）→ 不进入 submitBidV3，400 LEGACY_TRACK_CLOSED (588 ms)
+✓ 完整 dual-v3 三件套（operationId + signatureFormat + signP7）仍正常过前置闸门并分派至 submitBidV3 (2 ms)
+✓ 完整 dual-v3 三件套命中前置闸门（黑名单 / 临时过期 / 未确认意向 / 已过截止）→ 在前置闸门被拒、不进 submitBidV3 (2 ms)
+✓ saveBidDraft 携带 envelope（新建与更新两路）→ 草稿不落信封，写入数据不含 envelope/envelopeVersion 键且不改写调用方入参 (581 ms)
+✓ 源码绊线：supplier-portal.service.ts 代码里不再残留 BID_DUAL_ENVELOPE 与已退役投递分支的死符号 (53 ms)
+
+## ca-binding.controller.spec.ts —— describe「能力接口：绑定状态照实返回」
+✓ 没绑证书：provider none、没有绑定、没有任何可用操作 (2 ms)
+✓ 已绑定 CA 证书：provider scca、绑定种类 ca，带双证与指纹
+✓ 生效中的绑定是旧的绑定方式：绑定行照实返回、种类 legacy，不算 CA 证书绑定 (1 ms)
+✓ 已撤销的绑定行不算绑定
+✓ 未登录、或登录人不是供应商：provider none，没有绑定、没有可用操作
+
+## ca-binding.controller.spec.ts —— describe「能力接口：「可投递方式」是兼容字段，恒等于平台收的方式」
+✓ 恒只列新版（dual-v3），不含已关闭的 dual-v2，与有没有绑定无关（没绑、旧绑定方式、已撤销、已绑、未登录、非供应商都一样） (1 ms)
+✓ 接口先于门户上线也没事：旧提交页拿这个字段当第一道闸——没绑证书的人现在走到的是「请先绑定」，不再是「平台没开放」
+✓ 环境变量 CA_SUPPLIER_V3_ENABLED 不再起作用：设成 false，仍只列新版
+✓ 不再返回「不可用原因」字段——没绑证书这件事页面自己会说
+✓ 开关函数已删：代码里不再有读这个环境变量的地方 (1 ms)
+
+## ca-v3-submit.spec.ts —— describe「submitBidV3（评审修复轮）」里第一轮评审补回的两条（该分组共 10 条，这里只列这两条）
+✓ #101 名册行已存在且无回执号 → update 分支补生成 TB- 号并传给备份固化
+✓ #101 名册行已有回执号 → update 不覆盖（幂等；data 不含 receiptNo 键，备份沿用原号） (1 ms)
+
+## common/strip-comments.spec.ts（136n：接口去注释收一份）——套件内全部分组，共 8 条
+✓ 去掉整行与行尾 // 注释、块注释、JSDoc，字符串里的网址与通配原样保留，默认行数不变 (6 ms)
+✓ 正则字面量里的引号、斜杠、块注释字样不会让去注释失步（覆盖原手写扫描器在真实语料踩中的四类场景） (1 ms)
+✓ 行尾 // 注释里的 /* 不张开成块注释（覆盖原正则在 bid.controller.ts 踩中的场景） (1 ms)
+✓ 模板字符串：正文里的 // 与 /* 保留，${...} 表达式里的注释剥掉（含嵌套模板） (1 ms)
+✓ keepLines: false 把多行块注释占的换行一并去掉；默认保行数 (1 ms)
+✓ 边界情形：空串、纯注释、文件末尾无换行的 //、CRLF、shebang、空函数体里的注释、未闭合块注释 (3 ms)
+✓ 识别器：抓正则去注释、抓 RegExp 字面量、抓自写 function/const stripComments；不误报 import/调用/注释/样本 (3 ms)
+✓ 除 test/helpers/strip-comments.ts 之外，apps/api 全部测试文件不再自己写去注释 (668 ms)
+
+## 各分组条数（全部为 ✓）
+```
+supplier-portal.service.spec.ts｜submitBid 拒收: 9
+ca-binding.controller.spec.ts｜能力接口：绑定状态照实返: 5
+ca-binding.controller.spec.ts｜能力接口：「可投递方式」: 5
+ca-v3-submit.spec.ts｜#101: (2, 10)
+strip-comments.spec.ts: 8
+```

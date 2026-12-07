@@ -1,0 +1,25 @@
+# 退役补传 · 变异自查（2026-12-07；在最终代码点 `a4efeae37` 上重跑——评审跟进提交动过退役用例的阳性对照清单，也动过一个被源码绊线扫描的文件）
+
+脚本：/tmp/136r/mutate.py——把工作区文件里的一处原文换成变异，跑新增的 4 条用例，按原样还原并核对文件与变异前逐字节相同。每个变异只改一件事、用「整段原文 → 替换文」的写法；用例整套没跑起来（编译失败、0 项）记「无效」而不是红。第一遍（主删除提交上）结果相同，6 个全符合。
+
+[符合] M1 服务层放回一个同名的公开方法 findActiveUnexpiredCert  期望 RED 实得 RED  还原逐字节相同=True
+    Test Suites: 1 failed, 1 total ｜ Tests:       2 failed, 2 passed, 4 total  （jest 退出码 1）
+    用意：第二条里「findActiveUnexpiredCert 不在原型上」这个断言要自己能红
+[符合] M2 原语类放回一个同名的 assertEnvelopeIntact  期望 RED 实得 RED  还原逐字节相同=True
+    Test Suites: 1 failed, 1 total ｜ Tests:       2 failed, 2 passed, 4 total  （jest 退出码 1）
+    用意：第三条里第二个描述符断言要自己能红
+[符合] M3 控制器放回同路径但换了动词的路由 GET …/reupload-dual  期望 RED 实得 RED  还原逐字节相同=True
+    Test Suites: 1 failed, 1 total ｜ Tests:       2 failed, 2 passed, 4 total  （jest 退出码 1）
+    用意：按「路径结尾」认，不按动词认
+[符合] M4 服务层代码里出现已退役的名字（一句没用的表达式）  期望 RED 实得 RED  还原逐字节相同=True
+    Test Suites: 1 failed, 1 total ｜ Tests:       1 failed, 3 passed, 4 total  （jest 退出码 1）
+    用意：源码绊线认的是去注释后的代码
+[符合] M5 对照：服务层注释里提到已退役的名字  期望 GREEN 实得 GREEN  还原逐字节相同=True
+    Test Suites: 1 passed, 1 total ｜ Tests:       4 passed, 4 total  （jest 退出码 0）
+    用意：注释不算代码——留档说明不该被绊线拦
+[符合] M6 阳性对照失效应报错：注释掉新版补传路由 reupload-v3 的 @Post  期望 RED 实得 RED  还原逐字节相同=True
+    Test Suites: 1 failed, 1 total ｜ Tests:       1 failed, 3 passed, 4 total  （jest 退出码 1）
+    用意：对照不是摆设：对照的路由没了同样要红
+全部符合
+
+跑完后工作区 `git status` 干净（全部还原）。
