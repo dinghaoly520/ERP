@@ -668,14 +668,18 @@ export function SunshinePlatformDialog({
 
           {(category === 'change_notice' || category === 'addendum') && (
             <SectionCard icon={FileText} title="变更公告信息" tag="SCM0003">
+              {/* 2026-12-07 用户裁定：本段直接关联公告内容，不允许在此编辑（锁定态同组织四字段）——
+                  发布时间=公告公示起、轮次/内容=变更登记注入的草稿值，推送时随公告快照直取 */}
               <div className="grid grid-cols-2 gap-3">
-                <Field label="公告发布时间"><DatetimeInput className={inputCls} value={config.publishTime} onChange={(v) => set('publishTime', v)} /></Field>
+                <Field label="公告发布时间">
+                  <input className={lockedInputCls} value={config.publishTime ? config.publishTime.replace('T', ' ') : ''} readOnly />
+                </Field>
                 <Field label="变更轮次" hint="随变更/补遗登记自动携带">
                   <input className={lockedInputCls} value={`第 ${parseInt((draft as Record<string, string>).changeRound || '1', 10) || 1} 轮`} readOnly />
                 </Field>
               </div>
               <Field label={category === 'change_notice' ? '变更内容' : '补遗内容'}>
-                <textarea maxLength={2000} className={`${inputCls} mt-1 min-h-[96px]`} value={config.content} onChange={(e) => set('content', e.target.value)} placeholder="已按变更登记预填，可修改；留空则随公告正文自动生成" />
+                <textarea className={`${lockedInputCls} mt-1 min-h-[96px] resize-none`} value={config.content} readOnly />
               </Field>
             </SectionCard>
           )}
