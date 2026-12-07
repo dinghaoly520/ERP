@@ -75,6 +75,7 @@ import {
   SunshinePushService,
   type SunshineAwardResultConfigDto,
   type SunshineAwardResultRecord,
+  type SunshineBaseInfoConfig,
 } from '../announcement/sunshine-push.service';
 import JSZip = require('jszip');
 
@@ -5299,6 +5300,8 @@ export class BidService {
       winner: winner
         ? { supplierName: winner.supplierName, creditCode, winningAmount: sunshineWinningAmountWan(winner.bidPrice) }
         : null,
+      // 本项目的招标基础信息（弹窗只读核对：中标结果推送前随之一并重推，标段阶段落「招标完成」）
+      baseInfo: await this.resolveSunshineBaseInfo(project),
       record: (await this.sunshinePush?.getAwardResult(projectId)) ?? null,
     };
   }
@@ -5353,7 +5356,44 @@ export class BidService {
       content: config.content.trim(),
       issueUserName,
       isPublicityPublish: config.isPublicityPublish ?? 1,
+      baseInfo: await this.resolveSunshineBaseInfo(project),
     });
+  }
+
+  /** 本项目最近一次同步发布的招标基础信息（SCM0001）——中标结果推送前重推基础信息用。只认已发布
+   *  且快照启用的公告（草稿里的配置从未推送过，平台侧没有这份基础信息）；溯源键须与本次推送的标段键
+   *  一致（同项目多标段不串）。查不到或查询出错 → null（只推中标结果，不阻断） */
+  private async resolveSunshineBaseInfo(
+    project: { projectManagementItemId: string | null; projectCode: string },
+  ): Promise<{
+    config: SunshineBaseInfoConfig; issueType: 1 | 2; isExternal: 0 | 1; source: string;
+  } | null> {
+    try {
+      const planUnique = sunshinePlanUnique(project);
+      const codes = await this.resolveAnnouncementCodes(project);
+      const rows = await this.prisma.announcement.findMany({
+        where: { relatedProjectCode: { in: codes }, status: 'PUBLISHED' },
+        orderBy: { createdAt: 'desc' },
+        select: { title: true, publishDate: true, createdAt: true, metadata: true },
+      });
+      for (const row of rows) {
+        const snap = ((row.metadata as Record<string, unknown> | null)?.sunshinePublish ?? undefined) as {
+          enabled?: boolean; projectId?: string; issueType?: 1 | 2; isExternal?: 0 | 1; config?: SunshineBaseInfoConfig;
+        } | undefined;
+        if (!snap?.enabled || !snap.config?.planCode) continue;
+        if ((snap.projectId || '') !== planUnique) continue;
+        return {
+          config: snap.config,
+          issueType: snap.issueType === 2 ? 2 : 1,
+          isExternal: snap.isExternal === 0 ? 0 : 1,
+          source: `${row.title}（${formatNoteTime(new Date(row.publishDate ?? row.createdAt))}）`,
+        };
+      }
+      return null;
+    } catch (e) {
+      this.logger.warn(`阳光采购招标基础信息查询失败 project=${project.projectCode}: ${String(e)}`);
+      return null;
+    }
   }
 
   /** 中标人统一社会信用代码（BidSupplier → Supplier.creditCode；未登记 → null，推送侧据此不外发） */

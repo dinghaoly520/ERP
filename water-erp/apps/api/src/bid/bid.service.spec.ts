@@ -5813,7 +5813,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
   beforeEach(async () => {
     prisma = {
       bidProject: { findUnique: jest.fn() },
-      announcement: { findFirst: jest.fn() },
+      announcement: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       bidEvaluationResult: { findFirst: jest.fn() },
       awardLetterDelivery: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -5827,7 +5827,11 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
       supplier: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       supplierBidSubmission: { findMany: jest.fn().mockResolvedValue([]) },
       bidSupplier: { findUnique: jest.fn() },
-      projectManagementItem: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
+      projectManagementItem: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue({ projectCode: 'PMI-CODE' }),
+        update: jest.fn(),
+      },
       user: { findUnique: jest.fn() },
     };
     prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
@@ -5865,7 +5869,42 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
       content: '中标结果公示内容',
       issueUserName: '张三',
       isPublicityPublish: 1,
+      baseInfo: null, // 本项目没有同步发布过公告 → 只推中标结果
     });
+  });
+
+  it('招标基础信息：取本项目最近一次已发布且快照启用的公告（溯源键须与标段键一致）——随中标结果一并重推', async () => {
+    const snapConfig = { planCode: 'GK-1', planName: 'P', packageName: 'P' };
+    const published = (id: string, projectId: string | undefined, createdAt: string) => ({
+      title: `公告${id}`,
+      publishDate: new Date('2026-12-01T02:00:00.000Z'),
+      createdAt: new Date(createdAt),
+      metadata: { sunshinePublish: { enabled: true, projectId, issueType: 1, isExternal: 1, config: snapConfig } },
+    });
+    prisma.announcement.findMany.mockResolvedValue([
+      published('新-别的标段', 'pmi-other', '2026-12-05T00:00:00Z'), // 同项目多标段：不是本标段 → 跳过
+      published('中标公告', 'pmi-1', '2026-12-03T00:00:00Z'),        // 命中
+      published('旧', 'pmi-1', '2026-11-01T00:00:00Z'),              // 更旧 → 不取
+    ]);
+    letterReady();
+    await svc.deliverAwardLetter('p1', { winnerName: '中标公司', letterAssetId: 'letter-1', sunshineResult: CONFIG }, 'actor-1');
+    // 只认已发布的公告、按发布先后取最近（resolveAnnouncementCodes 在本套件里桩成只回投标项目编号）
+    expect(prisma.announcement.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { relatedProjectCode: { in: ['GK-1'] }, status: 'PUBLISHED' },
+      orderBy: { createdAt: 'desc' },
+    }));
+    expect(sunshinePush.onAwardResult).toHaveBeenCalledWith(expect.objectContaining({
+      baseInfo: { config: snapConfig, issueType: 1, isExternal: 1, source: '公告中标公告（2026-12-01 10:00）' },
+    }));
+
+    // 快照未启用 / 缺基础字段的公告不算；查询出错 → null 且不抛
+    prisma.announcement.findMany.mockResolvedValue([
+      { title: 'x', publishDate: null, createdAt: new Date(), metadata: { sunshinePublish: { enabled: false, projectId: 'pmi-1', config: snapConfig } } },
+      { title: 'y', publishDate: null, createdAt: new Date(), metadata: { sunshinePublish: { enabled: true, projectId: 'pmi-1', config: {} } } },
+    ]);
+    expect(await (svc as any).resolveSunshineBaseInfo({ projectManagementItemId: 'pmi-1', projectCode: 'GK-1' })).toBeNull();
+    prisma.announcement.findMany.mockRejectedValue(new Error('db down'));
+    expect(await (svc as any).resolveSunshineBaseInfo({ projectManagementItemId: 'pmi-1', projectCode: 'GK-1' })).toBeNull();
   });
 
   it('不带配置 → 通知书照常发出、零推送', async () => {
@@ -5908,7 +5947,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
     const record = await svc.pushSunshineAwardResult('p1', { content: '内容', companyUnique: 'SUP-000001' }, 'actor-1');
     expect(record).toEqual({ ok: true });
     expect(sunshinePush.onAwardResult).toHaveBeenCalledWith(expect.objectContaining({
-      planUnique: 'GK-1', issueUserName: '李四', isPublicityPublish: 1, companyUnique: 'SUP-000001',
+      planUnique: 'GK-1', issueUserName: '李四', isPublicityPublish: 1, companyUnique: 'SUP-000001', baseInfo: null,
     }));
   });
 
@@ -5934,6 +5973,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
       planUnique: 'pmi-1',
       packageName: 'P',
       winner: { supplierName: '中标公司', creditCode: null, winningAmount: 150 },
+      baseInfo: null,
       record: { ok: false, results: [] },
     });
     // 无 rank1 推荐记录 → winner null（不抛）

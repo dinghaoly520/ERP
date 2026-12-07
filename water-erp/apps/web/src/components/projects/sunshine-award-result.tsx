@@ -6,19 +6,23 @@
  * 中标结果与公告不同：定标事实由系统解析（标段 / 中标人 / 中标金额 / 统一社会信用代码，只读核对），
  * 经办只补「结果公示内容 / 发布人 / 是否对外发布公示」。公告发布向导的阳光配置弹窗
  *（sunshine-platform-dialog）面向公告类目、字段三十余项，本处按弹窗规范 A 版另起一份小弹窗。
+ * 报文与公告推送同构：先推招标基础信息（SCM0001，取本项目最近一次同步发布时确认过的值，标段阶段落
+ * 「招标完成」）再推中标结果（SCM0005）——平台侧阶段靠基础信息推进，只推结果标段会停在「公示已发布」。
  *   - SunshineAwardResultSyncRow：发出前的「同步中标结果」勾选行（与向导 SunshineSyncRow 同款）
  *   - SunshineAwardResultDialog：配置弹窗（保存 = 只存配置、随通知书发出；推送 = 存并立即推送）
  *   - SunshineAwardResultStatusLine：通知书已发出后的推送结果行 + 推送 / 重新推送入口
  */
 
 import { useId, useMemo, useState, type ReactNode } from 'react';
-import { CloudUpload, FileText, Trophy, type LucideIcon } from 'lucide-react';
+import { Building2, CloudUpload, FileText, Trophy, type LucideIcon } from 'lucide-react';
 import { Modal } from '@/components/workbench';
 import type {
   SunshineAwardResultConfig,
   SunshineAwardResultRecord,
   SunshineAwardResultStatus,
+  SunshineBaseInfo,
 } from '@/lib/api/bid';
+import { PROCTYPE_OPTIONS } from './sunshine-platform-dialog';
 import {
   SUNSHINE_RESULT_CONTENT_MAX,
   defaultSunshineResultConfig,
@@ -166,24 +170,62 @@ function ResultFormModal({
   const contentLength = config.content.trim().length;
   const winner = status.winner;
 
-  // 推送报文预览（按文档字段组织）：identity 由后端按平台分配值注入、发布时间取推送时刻
-  const payloadPreview = useMemo(() => JSON.stringify({
-    identity: '<平台分配，推送时注入>',
-    planUnique: status.planUnique,
-    unique: `${status.planUnique}-result`,
-    publishTime: '<推送时刻>',
-    content: config.content,
-    issueUserName: config.issueUserName,
-    isPublicityPublish: config.isPublicityPublish,
-    winnings: [{
-      packageName: status.packageName,
-      packageUnique: status.planUnique,
-      supplierName: winner?.supplierName ?? '',
-      supplierCode: winner?.creditCode ?? '',
-      winningAmount: winner?.winningAmount ?? null,
-      companyUnique: config.companyUnique,
-    }],
-  }, null, 2), [config, status, winner]);
+  // 推送报文预览（按文档字段组织，与后端实际报文同形状）：identity 由后端按平台分配值注入、
+  // 时间取推送时刻；本项目有招标基础信息时先推 SCM0001（阶段落「招标完成」），没有则只有 SCM0005
+  const payloadPreview = useMemo(() => {
+    const IDENTITY = '<平台分配，推送时注入>';
+    const base = status.baseInfo;
+    const scm0001 = base ? {
+      identity: IDENTITY,
+      unique: status.planUnique,
+      type: base.config.type,
+      phase: 10,
+      proctype: base.config.proctype,
+      issueType: base.issueType,
+      isExternal: base.isExternal,
+      planCode: base.config.planCode,
+      planName: base.config.planName,
+      projectCode: base.config.projectCode,
+      projectName: base.config.projectName,
+      organizationCode: base.config.organizationCode,
+      organizationName: base.config.organizationName,
+      organizationUnique: base.config.organizationUnique,
+      parentOrganization: base.config.parentOrganization,
+      handUserName: base.config.handUserName,
+      handOrganizationName: base.config.handOrganizationName,
+      contacts: base.config.contacts,
+      phone: base.config.phone,
+      email: base.config.email,
+      tenderAmount: base.config.tenderAmount,
+      createTime: '<推送时刻>',
+      centralized: base.config.centralized,
+      procuringentity: base.config.procuringentity,
+      standardQuota: base.config.standardQuota,
+      publicQuota: base.config.publicQuota,
+      tenderPackage: [{ unique: status.planUnique, name: base.config.packageName }],
+    } : null;
+    const scm0005 = {
+      identity: IDENTITY,
+      planUnique: status.planUnique,
+      unique: `${status.planUnique}-result`,
+      publishTime: '<推送时刻>',
+      content: config.content,
+      issueUserName: config.issueUserName,
+      isPublicityPublish: config.isPublicityPublish,
+      winnings: [{
+        packageName: status.packageName,
+        packageUnique: status.planUnique,
+        supplierName: winner?.supplierName ?? '',
+        supplierCode: winner?.creditCode ?? '',
+        winningAmount: winner?.winningAmount ?? null,
+        companyUnique: config.companyUnique,
+      }],
+    };
+    return JSON.stringify(
+      scm0001 ? { 'SCM0001 招标基础信息': scm0001, 'SCM0005 中标结果': scm0005 } : { 'SCM0005 中标结果': scm0005 },
+      null, 2,
+    );
+  }, [config, status, winner]);
 
   const set = <K extends keyof SunshineAwardResultConfig>(key: K, value: SunshineAwardResultConfig[K]) =>
     setConfig((prev) => ({ ...prev, [key]: value }));
@@ -220,6 +262,22 @@ function ResultFormModal({
         </div>
       }
     >
+      {/* 招标基础信息：只读核对——取本项目最近一次同步发布时确认过的值，随中标结果一并重推 */}
+      <Section icon={Building2} title="招标基础信息" tag="SCM0001">
+        {status.baseInfo ? (
+          <>
+            <dl className="grid grid-cols-1 gap-x-5 gap-y-2.5 text-xs sm:grid-cols-2">
+              <BaseInfoFacts config={status.baseInfo.config} />
+            </dl>
+            <p className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
+              随中标结果一并更新，标段阶段落为「招标完成」。取自本项目最近一次同步发布：{status.baseInfo.source}。
+            </p>
+          </>
+        ) : (
+          <Notice>阳光采购平台上没有本项目的招标基础信息（此前没有同步发布过公告）——本次只推送中标结果，可能被平台以「主体数据缺失」拒收。</Notice>
+        )}
+      </Section>
+
       <Section icon={Trophy} title="中标结果" tag="SCM0005">
         <dl className="grid grid-cols-1 gap-x-5 gap-y-2.5 text-xs sm:grid-cols-2">
           <Fact label="标段标识" value={status.planUnique} mono />
@@ -312,6 +370,32 @@ function ResultFormModal({
 }
 
 /* ── 局部小件 ── */
+
+/** 招标方式文档码 → 下拉同款文案（如「24-谈判采购」）；表外码值原样显示 */
+export function proctypeLabel(code: number): string {
+  return PROCTYPE_OPTIONS.find((o) => o.value === code)?.label ?? String(code);
+}
+
+/** 招标基础信息只读核对项（与发布弹窗「招标基础信息」区块同源，挑经办需要过目的） */
+function BaseInfoFacts({ config: c }: { config: SunshineBaseInfo }) {
+  const wan = (v: number | null) => (v != null ? String(+v.toFixed(4)) : '—');
+  return (
+    <>
+      <Fact label="招标计划编码" value={c.planCode} mono />
+      <Fact label="招标计划名称" value={c.planName} />
+      <Fact label="项目名称" value={c.projectName} />
+      <Fact label="招标方式" value={proctypeLabel(c.proctype)} />
+      <Fact label="招标金额（万元）" value={wan(c.tenderAmount)} mono />
+      <Fact label="标包名称" value={c.packageName} />
+      <Fact label="组织名称" value={c.organizationName} />
+      <Fact label="招标经办人" value={c.handUserName} />
+      <Fact label="联系人" value={c.contacts} />
+      <Fact label="联系电话" value={c.phone} mono />
+      <Fact label="采购主体 ID" value={c.procuringentity} mono />
+      <Fact label="是否集中采购" value={c.centralized === 1 ? '是' : '否'} />
+    </>
+  );
+}
 
 const LABEL_CLS = 'block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted-foreground)]';
 

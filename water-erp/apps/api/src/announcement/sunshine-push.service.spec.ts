@@ -27,6 +27,7 @@ const snap = (interfaceCode: 'SCM0002' | 'SCM0004' | 'SCM0006') => ({
       annrequire: 1, annreason: '', startTime: '2026-10-28T10:00', endTime: '2026-10-31T10:00',
       issueUserName: '张三', content: '',
       candidates: [{ packageName: '钻机采购', packageUnique: 'proj-1', supplierName: '甲公司', ranking: 1, companyUnique: 'SUP1', bidAmount: 118 }],
+      publicityChangeRound: null as number | null,
     },
   },
 });
@@ -72,7 +73,7 @@ describe('SunshinePushService', () => {
     expect(rec.sunshinePushResult.results).toHaveLength(2);
   });
 
-  it('SCM0004：走 /publicity，候选单位与空 changes 集合、isPublicityPublish 随对外口径', async () => {
+  it('SCM0004：走 /publicity，候选单位与空 changes 集合、isPublicityPublish 随对外口径；公示内容留空才随公告正文', async () => {
     fetchMock.mockResolvedValue(okBody);
     await service.onPublish({ id: 'ann-2', content: '公示正文', metadata: snap('SCM0004') });
     const [u, b] = fetchMock.mock.calls[1];
@@ -82,6 +83,36 @@ describe('SunshinePushService', () => {
     expect(p.phase ?? p.isPublicityPublish).toBe(1);
     expect(p.candidates[0].supplierName).toBe('甲公司');
     expect(p.changes).toEqual([]);
+    // 快照 content 留空 → 随公告正文
+    expect(p.content).toBe('公示正文');
+    // 阶段落点：中标公示 → 公示已发布(9)
+    const base = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(base.phase).toBe(9);
+  });
+
+  it('SCM0004/SCM0006：弹窗里填了公示内容就用填的（此前恒被公告正文顶掉）；候选人变更轮次进 changes 集合', async () => {
+    fetchMock.mockResolvedValue(okBody);
+    const meta = snap('SCM0004');
+    meta.sunshinePublish.config.content = '  经办填写的公示内容  ';
+    meta.sunshinePublish.config.publicityChangeRound = 2;
+    await service.onPublish({ id: 'ann-2b', content: '<p>公告正文</p>', metadata: meta });
+    const p = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(p.content).toBe('经办填写的公示内容');
+    expect(p.changes).toEqual([{
+      round: 2,
+      candidates: [{ packageName: '钻机采购', packageUnique: 'proj-1', supplierName: '甲公司', ranking: 1 }],
+    }]);
+    // 候选单位集合本体照常带投标金额
+    expect(p.candidates[0]).toHaveProperty('bidAmount', 118);
+
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValue(okBody);
+    const term = snap('SCM0006');
+    term.sunshinePublish.config.content = '终止招标公示内容';
+    await service.onPublish({ id: 'ann-2c', content: '<p>流标公告正文</p>', metadata: term });
+    const t = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(t.content).toBe('终止招标公示内容');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).phase).toBe(-2); // 流标公告 → 终止招标
   });
 
   it('基础信息返回非 0（status=4 主体缺失）→ 中止后续推送并留痕失败', async () => {
@@ -174,6 +205,46 @@ describe('SunshinePushService — 中标结果 SCM0005', () => {
     }));
     expect(lastRecord().ok).toBe(true);
     expect(prisma.announcement.update).not.toHaveBeenCalled();
+  });
+
+  const baseInfo = {
+    config: {
+      planCode: 'SWHI-TP-1', planName: '钻机采购', projectCode: 'SWHI-TP-1', projectName: '钻机采购',
+      proctype: 24, type: 11, tenderAmount: 120, centralized: 1 as const,
+      handUserName: '张三', handOrganizationName: '采购中心', contacts: '张三', phone: '13800000000', email: 'a@b.c',
+      organizationCode: 'ORG1', organizationName: '设计院', organizationUnique: 'U1', parentOrganization: '集团',
+      standardQuota: 400, publicQuota: 200, procuringentity: 'PE1', packageName: '钻机采购',
+    },
+    issueType: 1 as const,
+    isExternal: 1 as const,
+  };
+
+  it('带招标基础信息（本项目同步发布过）→ 先推 SCM0001（阶段落「招标完成 10」）再推 SCM0005，留痕两条', async () => {
+    fetchMock.mockResolvedValue({ json: async () => ({ status: 0, msg: '成功' }) } as unknown as Response);
+    const record = await service.onAwardResult({ ...input, baseInfo });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [u1, b1] = fetchMock.mock.calls[0];
+    const [u2] = fetchMock.mock.calls[1];
+    expect(u1).toBe('http://preplatform2.scjzy.net/dataService/import/information');
+    expect(u2).toBe('http://preplatform2.scjzy.net/dataService/import/result');
+    const base = JSON.parse(b1.body);
+    expect(base).toMatchObject({
+      identity: 'test-identity-0001', unique: 'pmi-1', phase: 10, planCode: 'SWHI-TP-1', procuringentity: 'PE1',
+      tenderPackage: [{ unique: 'pmi-1', name: '钻机采购' }],
+    });
+    expect(base.createTime).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(record.ok).toBe(true);
+    expect(record.results.map(r => r.iface)).toEqual(['SCM0001', 'SCM0005']);
+    expect(lastRecord().results).toHaveLength(2);
+  });
+
+  it('基础信息被平台拒收 → 中标结果不再推，留痕 ok=false 且首条是 SCM0001 的原因', async () => {
+    fetchMock.mockResolvedValue({ json: async () => ({ status: 4, message: '主体数据缺失' }) } as unknown as Response);
+    const record = await service.onAwardResult({ ...input, baseInfo });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(record.ok).toBe(false);
+    expect(record.results[0]).toMatchObject({ iface: 'SCM0001', status: 4 });
   });
 
   it('平台返回非 0（status=4 主体缺失）→ ok=false 留痕带平台原因，不抛出', async () => {

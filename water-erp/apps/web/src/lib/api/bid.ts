@@ -199,6 +199,8 @@ export interface BidScorePoint {
   fullScore: string; // Prisma Decimal → 字符串
   seq: number;
   evidenceHint: string | null;
+  /** 得分点备注（2026-12-07 新增，非必填）——编写域自由备注 */
+  remark: string | null;
   objective: boolean;
   createdAt: string;
   /** Phase 1：关联招标条款 requirementId 列表（N:M 指引） */
@@ -208,7 +210,7 @@ export interface BidScorePoint {
 export function createScorePoint(
   bidProjectId: string,
   itemId: string,
-  data: { name: string; fullScore: number; evidenceHint?: string; objective?: boolean },
+  data: { name: string; fullScore: number; evidenceHint?: string; remark?: string; objective?: boolean },
 ) {
   return api.post<BidScorePoint>(`/bid/projects/${bidProjectId}/score-items/${itemId}/points`, data);
 }
@@ -217,7 +219,7 @@ export function updateScorePoint(
   bidProjectId: string,
   itemId: string,
   pointId: string,
-  data: { name?: string; fullScore?: number; evidenceHint?: string; objective?: boolean; linkedRequirementIds?: string[] },
+  data: { name?: string; fullScore?: number; evidenceHint?: string; remark?: string; objective?: boolean; linkedRequirementIds?: string[] },
 ) {
   return api.patch<BidScorePoint>(`/bid/projects/${bidProjectId}/score-items/${itemId}/points/${pointId}`, data);
 }
@@ -273,6 +275,7 @@ export function batchCreateScorePoints(
     fullScore: number;
     seq?: number;
     evidenceHint?: string;
+    remark?: string;
     objective?: boolean;
     evidenceSection?: string;
     confidence?: number;
@@ -324,7 +327,7 @@ export interface ScoreTemplateRef {
       maxScore: number;
       scoringCriteria?: string;
       evidenceHint?: string;
-      points?: Array<{ name: string; fullScore: number; evidenceHint?: string; objective?: boolean }>;
+      points?: Array<{ name: string; fullScore: number; evidenceHint?: string; remark?: string; objective?: boolean }>;
     }>;
   };
 }
@@ -536,12 +539,45 @@ export interface SunshineAwardResultRecord {
   results: Array<{ iface: string; path: string; status: number; message: string }>;
 }
 
+/** 招标基础信息（SCM0001）——本项目最近一次同步发布公告时确认过的一组值（标段级事实，不随公告类型变） */
+export interface SunshineBaseInfo {
+  planCode: string;
+  planName: string;
+  projectCode: string;
+  projectName: string;
+  /** 文档码值（1 公开招标 … 25 直接采购） */
+  proctype: number;
+  /** 文档码值（2 物资采购 … 12 服务采购） */
+  type: number;
+  /** 万元 */
+  tenderAmount: number | null;
+  centralized: 0 | 1;
+  handUserName: string;
+  handOrganizationName: string;
+  contacts: string;
+  phone: string;
+  email: string;
+  organizationCode: string;
+  organizationName: string;
+  organizationUnique: string;
+  parentOrganization: string;
+  /** 万元 */
+  standardQuota: number | null;
+  /** 万元 */
+  publicQuota: number | null;
+  procuringentity: string;
+  packageName: string;
+}
+
 /** GET /bid/projects/:id/sunshine-award-result：区块预填数据（系统解析的定标事实）+ 最近一次推送留痕 */
 export interface SunshineAwardResultStatus {
   /** 招标计划（标段）唯一标识（与首发公告推送的基础信息同键） */
   planUnique: string;
   packageName: string;
   winner: { supplierName: string; creditCode: string | null; winningAmount: number | null } | null;
+  /** 本项目的招标基础信息及出处——推送中标结果前随之一并重推（标段阶段落「招标完成」）；
+   *  此前没有同步发布过公告 → null（只推中标结果） */
+  baseInfo: { config: SunshineBaseInfo; issueType: 1 | 2; isExternal: 0 | 1; source: string } | null;
   record: SunshineAwardResultRecord | null;
 }
 

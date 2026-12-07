@@ -10,6 +10,7 @@
  *   - 采购公告 procurement_document → SCM0002 招标公告信息
  *   - 中标公告 winning_bid         → SCM0004 中标公示信息
  *   - 流标公告 failed_bid          → SCM0006 终止招标信息
+ *   - 变更/补遗 change_notice/addendum → SCM0003 变更公告信息（单接口直发 changes 集合，不带 SCM0001）
  * 配置随公告发布快照写入 Announcement.metadata.sunshinePublish，供后端推送链路消费
  * （推送需平台方分配 identity + IP 白名单，接入前配置仅落档不外发）。
  */
@@ -23,8 +24,8 @@ import { NeuSelect , DatetimeInput } from '@/components/workbench';
 
 /* ── 接口枚举映射（文档 byte 码值） ── */
 
-/** SCM0001.proctype 招标方式（文档值域，集团采购方式名→码） */
-const PROCTYPE_OPTIONS: Array<{ value: number; label: string }> = [
+/** SCM0001.proctype 招标方式（文档值域，集团采购方式名→码）——中标结果配置弹窗只读核对共用 */
+export const PROCTYPE_OPTIONS: Array<{ value: number; label: string }> = [
   { value: 1, label: '1-公开招标' },
   { value: 2, label: '2-邀请招标' },
   { value: 3, label: '3-竞争性谈判' },
@@ -67,6 +68,16 @@ const PLAN_TYPE_BY_CATEGORY: Record<string, number> = {
   信息化采购: 12, // 服务采购
   其他: 7,
   货物: 11, 物资: 11, 工程: 10, 服务: 12, 劳务: 3, // 兜底泛词
+};
+
+/** 各公告类型推送后 SCM0001.phase 标段落点（文档阶段值域）：采购公告→公告已发布；中标公示→公示已发布；
+ *  流标公告→终止招标（变更/补遗不带基础信息，无落点）。与后端 sunshine-push 同口径 */
+const PHASE_LABEL_BY_CATEGORY: Record<AnnouncementCategory, string> = {
+  procurement_document: '4-公告已发布',
+  winning_bid: '9-公示已发布',
+  failed_bid: '-2-终止招标',
+  change_notice: '—',
+  addendum: '—',
 };
 
 /** 各公告类型对应的平台接口（文档接口编码）——向导发布快照复用 */
@@ -124,6 +135,8 @@ export type SunshinePublishConfig = {
   issueUserName: string;
   content: string;
   candidates: SunshineCandidate[];
+  /** 中标公示变更轮次（SCM0004 changes 集合）：null=首发无变更（传空集合）；≥1=本次为中标候选人变更 */
+  publicityChangeRound: number | null;
 };
 
 /** 必传要素自检（文档「必传=是」且不由系统自动携带的字段）——弹窗内提示与发布前拦截共用
@@ -173,6 +186,9 @@ export function validateSunshineConfig(config: SunshinePublishConfig, category: 
         if (!c.companyUnique.trim()) missingFields.push(`候选单位${i + 1}供应商标识`);
         if (c.bidAmount == null) missingFields.push(`候选单位${i + 1}投标金额`);
       });
+      // 变更集合：勾了「中标候选人变更」轮次须为正整数（文档 round 必传）
+      const round = config.publicityChangeRound ?? null;
+      if (round != null && (!Number.isInteger(round) || round < 1)) missingFields.push('候选人变更轮次（正整数）');
     }
   }
   return missingFields;
@@ -292,6 +308,7 @@ function buildDefaultConfig(
     // 其余类目无此键不受影响；推送时留空兜底公告正文
     content: d.changeContent || '',
     candidates,
+    publicityChangeRound: null,
   };
 }
 
@@ -439,7 +456,8 @@ export function SunshinePlatformDialog({
         planUnique: project.id,
         publishTime: toApiTime(config.publishTime || config.startTime),
         issueUserName: config.issueUserName,
-        content: config.content || '（公示内容，随公告正文）',
+        // 公示内容：填了用填的（文档此字段标限长 100 字），留空才随公告正文
+        content: config.content.trim() || '（公示内容，随公告正文）',
         startTime: toApiTime(config.startTime),
         endTime: toApiTime(config.endTime),
         // 是否对外发布公示：随公告范围（全部可见=对外）
@@ -454,8 +472,16 @@ export function SunshinePlatformDialog({
           companyUnique: c.companyUnique,
           bidAmount: c.bidAmount,
         })),
-        // 文档 SCM0004 changes 变更集合标必传——首发无变更传空集合（联调时与平台确认空数组语义）
-        changes: [],
+        // 文档 SCM0004 changes 变更集合标必传——首发无变更传空集合（联调时与平台确认空数组语义）；
+        // 勾了「中标候选人变更」按轮次带上变更后的候选名单（名次为 0 的门户不显示）
+        changes: (config.publicityChangeRound ?? 0) > 0
+          ? [{
+              round: config.publicityChangeRound,
+              candidates: config.candidates.map((c) => ({
+                packageName: c.packageName, packageUnique: c.packageUnique, supplierName: c.supplierName, ranking: c.ranking,
+              })),
+            }]
+          : [],
       };
     } else if (category === 'failed_bid') {
       announcement = {
@@ -464,7 +490,7 @@ export function SunshinePlatformDialog({
         planUnique: project.id,
         publishTime: toApiTime(config.publishTime || config.startTime),
         issueUserName: config.issueUserName,
-        content: config.content || '（公示内容，随公告正文）',
+        content: config.content.trim() || '（公示内容，随公告正文）',
         startTime: toApiTime(config.startTime),
         endTime: toApiTime(config.endTime),
       };
@@ -479,7 +505,8 @@ export function SunshinePlatformDialog({
           unique: `${project.id}-change-${round}`,
           publishTime: toApiTime(config.publishTime),
           round,
-          content: config.content || '（随公告正文自动生成）',
+          // 后端取变更公告正文 HTML（公告发布时生成），不取这段变更内容文字
+          content: '（变更公告正文，随发布自动生成）',
         }],
       };
     }
@@ -542,7 +569,16 @@ export function SunshinePlatformDialog({
         {/* 内容 */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
 
-          {/* SCM0001 基础信息（字段英文名已按 2026-09-27 用户裁定移除——技术对照见「推送报文预览」） */}
+          {/* SCM0001 基础信息（字段英文名已按 2026-09-27 用户裁定移除——技术对照见「推送报文预览」）。
+              变更/补遗公告（SCM0003）不带基础信息前缀——招标计划已由首发公告建立；此前这里照常渲染整张
+              可编辑表单但保存后并不推送，2026-12-07 起只留一句说明 */}
+          {(category === 'change_notice' || category === 'addendum') && (
+            <div className="wb-note px-4 py-3 text-xs leading-relaxed text-[var(--muted-foreground)]">
+              <span className="font-semibold text-[var(--foreground)]">招标基础信息不在本次推送范围内</span>
+              ——已随本项目首发公告推送，变更公告不重复推送。
+            </div>
+          )}
+          {category !== 'change_notice' && category !== 'addendum' && (
           <SectionCard icon={Building2} title="招标基础信息" tag="SCM0001">
             <div className="grid grid-cols-2 gap-3">
               <Field label="招标计划编码"><input className={inputCls} value={config.planCode} onChange={(e) => set('planCode', e.target.value)} /></Field>
@@ -587,8 +623,11 @@ export function SunshinePlatformDialog({
             <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 rounded-lg bg-[color-mix(in_oklch,var(--accent)_5%,transparent)] px-3 py-2 text-[11px] text-[var(--muted-foreground)]">
               <span>发布方式：<b className="text-[var(--foreground)]">{visibility === 'PUBLIC' ? '1-公开方式' : '2-邀请方式'}</b>（随公告范围）</span>
               <span>是否对外公开：<b className="text-[var(--foreground)]">{visibility === 'PUBLIC' ? '1-是' : '0-否'}</b></span>
+              {/* 阶段落点：SCM0001.phase——本次推送后标段在平台上的状态 */}
+              <span>推送后标段阶段：<b className="text-[var(--foreground)]">{PHASE_LABEL_BY_CATEGORY[category]}</b></span>
             </div>
           </SectionCard>
+          )}
 
           {/* 按公告类型的接口区块 */}
           {category === 'procurement_document' && (
@@ -606,7 +645,7 @@ export function SunshinePlatformDialog({
                   <Field label="不满足原因"><input className={inputCls} value={config.annreason} onChange={(e) => set('annreason', e.target.value)} placeholder="发售期不满足要求原因" /></Field>
                 )}
               </div>
-              <p className="mt-2 text-[10px] text-[var(--muted-foreground)]">公告正文与附件地址将在发布时由系统自动携带，无需填写。</p>
+              <p className="mt-2 text-[10px] text-[var(--muted-foreground)]">公告正文在发布时由系统自动携带；附件地址、跳转链接为平台预留字段，暂不推送。</p>
             </SectionCard>
           )}
 
@@ -646,9 +685,38 @@ export function SunshinePlatformDialog({
                   {config.candidates.length === 0 && <p className="py-2 text-center text-[11px] text-[var(--muted-foreground)]">公告草稿中暂无投标单位，可点击「添加」手动录入候选单位</p>}
                 </div>
               </div>
-              <Field label="公示内容">
+              <Field label="公示内容" hint="文档标注限长 100 字">
                 <textarea className={`${inputCls} mt-1 min-h-[72px]`} value={config.content} onChange={(e) => set('content', e.target.value)} placeholder="留空则随公告正文自动生成" />
               </Field>
+              {/* 变更集合（文档必传）：首发无变更传空集合；中标候选人变更时按轮次带上变更后的候选名单 */}
+              <div className="mt-3 rounded-lg bg-[color-mix(in_oklch,var(--accent)_5%,transparent)] px-3 py-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    className="neu-checkbox shrink-0"
+                    checked={config.publicityChangeRound != null}
+                    onChange={(e) => set('publicityChangeRound', e.target.checked ? 1 : null)}
+                  />
+                  本次发布为中标候选人变更
+                </label>
+                {config.publicityChangeRound != null && (
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <span className="text-xs text-[var(--muted-foreground)]">变更轮次</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      aria-label="变更轮次"
+                      className={`${inputCls} !w-28`}
+                      value={config.publicityChangeRound}
+                      onChange={(e) => set('publicityChangeRound', e.target.value === '' ? 0 : Number(e.target.value))}
+                    />
+                    <span className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
+                      按上方候选单位名单推送变更后的名单；名次填 0 的候选人门户不显示。
+                    </span>
+                  </div>
+                )}
+              </div>
             </SectionCard>
           )}
 

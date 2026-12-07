@@ -50,6 +50,24 @@ describe('SunshinePushService — SCM0003 变更公告', () => {
     expect(body.changes[0].content).toContain('变更内容');
   });
 
+  it('快照缺 projectId → 标段键回落配置里的项目编码 / 计划编码（与 SCM0002/0004/0006 同一回落链）', async () => {
+    const { fetchMock, svc } = mk();
+    await svc.onPublish({
+      id: 'ann-3',
+      content: '正文',
+      metadata: {
+        sunshinePublish: {
+          enabled: true, interfaceCode: 'SCM0003', round: 1,
+          issueType: 1, isExternal: 1,
+          config: { publishTime: '2026-11-11T02:00:00.000Z', projectCode: 'GK-2026-001' },
+        },
+      },
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.planUnique).toBe('GK-2026-001');
+    expect(body.changes[0].unique).toBe('GK-2026-001-change-1');
+  });
+
   it('round 缺省兜底 1（旧快照容错）', async () => {
     const { fetchMock, svc } = mk();
     await svc.onPublish({

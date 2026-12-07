@@ -81,3 +81,11 @@ test('开标确认面板：中标通知书区块接入同步勾选、随发载�
   // 启用先经确认（2026-12-07 用户裁定，与公告发布向导同口径）：点明判断对象与推送后果
   assert.match(panel, /本项目中标结果是否属于按规定须报送天府阳光采购平台的范围/);
 });
+
+test('中标结果配置弹窗：招标基础信息（SCM0001）只读核对段 + 中标结果段，报文预览与后端同构（基础信息阶段落「招标完成」）', () => {
+  const dialog = readFileSync(new URL('../components/projects/sunshine-award-result.tsx', import.meta.url), 'utf8');
+  assert.match(dialog, /title="招标基础信息" tag="SCM0001"/);
+  assert.match(dialog, /title="中标结果" tag="SCM0005"/);
+  assert.match(dialog, /phase: 10/);
+  assert.match(dialog, /'SCM0001 招标基础信息': scm0001, 'SCM0005 中标结果': scm0005/);
+});
