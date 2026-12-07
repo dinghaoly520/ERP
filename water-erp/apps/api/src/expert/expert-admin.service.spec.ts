@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { NotFoundException, BadRequestException, ServiceUnavailableException, ForbiddenException } from '@nestjs/common';
 import { ExpertAdminService, expertBreachEventsFromLogs } from './expert-admin.service';
 import { ExpertExtractionService } from './expert-extraction.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -51,6 +51,7 @@ describe('ExpertAdminService', () => {
       expertInvitationLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
       bidProject: {
         findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn().mockResolvedValue({}),
       },
       company: {
@@ -82,6 +83,7 @@ describe('ExpertAdminService', () => {
       auditLog: {
         create: jest.fn().mockResolvedValue({}),
         count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       notification: {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -115,6 +117,70 @@ describe('ExpertAdminService', () => {
 
     service = module.get<ExpertAdminService>(ExpertAdminService);
     notification = module.get(NotificationService);
+  });
+
+  // 公司隔离（2026-12-07 补漏——2026-09-24 裁定「expert-admin 全端点接入公司隔离」的历史端点漏网）：
+  // 抽取历史（resourceId=项目 id）与专家操作历史（resourceId=专家 userId）原为全量 AuditLog 查询，
+  // 任何 staff 可见全部公司记录。与 getViolations 同构收窄。
+  describe('历史端点公司隔离（2026-12-07）', () => {
+    const leader = { sub: 'u-leader', role: 'leader' } as any;
+
+    it('getExtractionHistory：非 admin 只查本公司项目（resourceId in 隔离集）', async () => {
+      companyScope.resolveScope.mockResolvedValue({ all: false, companyIds: ['co-me'] });
+      prisma.bidProject.findMany.mockResolvedValue([{ id: 'pj-1' }, { id: 'pj-2' }]);
+      await service.getExtractionHistory(undefined, 1, 20, leader);
+      expect(prisma.bidProject.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { companyId: { in: ['co-me'] } },
+      }));
+      expect(prisma.auditLog.count).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ resourceId: { in: ['pj-1', 'pj-2'] } }),
+      }));
+    });
+
+    it('getExtractionHistory：指定他公司项目 → 空页（不发查询）', async () => {
+      companyScope.resolveScope.mockResolvedValue({ all: false, companyIds: ['co-me'] });
+      prisma.bidProject.findMany.mockResolvedValue([{ id: 'pj-1' }]);
+      const r = await service.getExtractionHistory('pj-foreign', 1, 20, leader);
+      expect(r).toEqual({ total: 0, page: 1, pageSize: 20, items: [] });
+      expect(prisma.auditLog.findMany).not.toHaveBeenCalled();
+    });
+
+    it('getExtractionHistory：admin 全量（不加 resourceId 条件）', async () => {
+      companyScope.resolveScope.mockResolvedValue({ all: true });
+      await service.getExtractionHistory(undefined, 1, 20, { sub: 'u-admin', role: 'admin' } as any);
+      const where = prisma.auditLog.count.mock.calls[0][0].where;
+      expect(where.resourceId).toBeUndefined();
+    });
+
+    it('getExpertOperationHistory：非 admin 全量列表 resourceId 收窄到本公司专家', async () => {
+      companyScope.resolveScope.mockResolvedValue({ all: false, companyIds: ['co-me'] });
+      prisma.user.findMany.mockResolvedValue([{ id: 'ex-1' }, { id: 'ex-2' }]);
+      await service.getExpertOperationHistory({}, leader);
+      expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { role: 'bid_expert', companyId: { in: ['co-me'] } },
+      }));
+      expect(prisma.auditLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ resourceId: { in: ['ex-1', 'ex-2'] } }),
+      }));
+    });
+
+    it('getExpertOperationHistory：指定他公司专家 → 越权 403（与违规页同口径）', async () => {
+      companyScope.resolveScope.mockResolvedValue({ all: false, companyIds: ['co-me'] });
+      companyScope.assertInScope.mockImplementation(() => {
+        throw new ForbiddenException({ error: '该数据不属于本公司，无权访问', code: 'COMPANY_SCOPE_FORBIDDEN' });
+      });
+      prisma.user.findUnique.mockResolvedValue({ id: 'ex-foreign', companyId: 'co-other' });
+      await expect(service.getExpertOperationHistory({ expertId: 'ex-foreign' }, leader)).rejects.toMatchObject({
+        response: { code: 'COMPANY_SCOPE_FORBIDDEN' },
+      });
+    });
+
+    it('getExpertOperationHistory：admin 全量（不加 resourceId 条件）', async () => {
+      companyScope.resolveScope.mockResolvedValue({ all: true });
+      await service.getExpertOperationHistory({}, { sub: 'u-admin', role: 'admin' } as any);
+      const where = prisma.auditLog.findMany.mock.calls[0][0].where;
+      expect(where.resourceId).toBeUndefined();
+    });
   });
 
   describe('listExperts', () => {

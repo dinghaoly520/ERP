@@ -1806,9 +1806,25 @@ export class ExpertAdminService {
   }
 
   /** 查询项目的抽取历史（从审计日志中提取） */
-  async getExtractionHistory(projectId?: string, page = 1, pageSize = 20) {
+  async getExtractionHistory(projectId?: string, page = 1, pageSize = 20, user?: AuthenticatedUser) {
     const where: any = { action: 'EXPERT_EXTRACTION_CONFIRMED' };
     if (projectId) where.resourceId = projectId;
+    // 公司隔离（2026-12-07 补漏——2026-09-24 裁定「expert-admin 全端点接入公司隔离」的历史端点漏网）：
+    // resourceId=项目 id；非 admin 视野只看本公司项目（getViolations 的 resourceId 收窄同构），
+    // 指定他公司项目返回空页
+    const scope = await this.companyScope.resolveScope(user);
+    if (!scope.all) {
+      const ids = (await this.prisma.bidProject.findMany({
+        where: { companyId: { in: scope.companyIds } },
+        select: { id: true },
+      })).map((p) => p.id);
+      if (projectId) {
+        if (!ids.includes(projectId)) return { total: 0, page, pageSize, items: [] };
+        where.resourceId = projectId;
+      } else {
+        where.resourceId = { in: ids };
+      }
+    }
 
     const [total, items] = await Promise.all([
       this.prisma.auditLog.count({ where }),
@@ -3570,14 +3586,29 @@ ${combined}`,
   /* 操作历史（审计，只读） */
 
   /** 专家管理操作历史：仅白名单动作，附操作人/时间/事由，供审计追溯（无改删端点，不可篡改）。 */
-  async getExpertOperationHistory(params: { expertId?: string; action?: string; startDate?: string; endDate?: string; search?: string; page?: number; pageSize?: number }) {
+  async getExpertOperationHistory(params: { expertId?: string; action?: string; startDate?: string; endDate?: string; search?: string; page?: number; pageSize?: number }, user?: AuthenticatedUser) {
     const page = params.page && params.page > 0 ? params.page : 1;
     const pageSize = Math.min(params.pageSize && params.pageSize > 0 ? params.pageSize : 20, 500);
 
     const where: Prisma.AuditLogWhereInput = {
       action: { in: [...EXPERT_AUDIT_ACTIONS] },
     };
-    if (params.expertId) where.resourceId = params.expertId;
+    // 公司隔离（2026-12-07 补漏——2026-09-24 裁定漏网的历史端点）：指定专家=assertExpertInScope
+    // 越权 403（与违规页同口径）；全量列表=resourceId 收窄到隔离集内专家（getViolations 同构）。
+    // 批量动作（resourceId 非 userId，如批量导入/批量启停/一键清空）不进公司视野——仅 admin 可见。
+    if (params.expertId) {
+      await this.assertExpertInScope(params.expertId, user);
+      where.resourceId = params.expertId;
+    } else {
+      const scope = await this.companyScope.resolveScope(user);
+      if (!scope.all) {
+        const ids = (await this.prisma.user.findMany({
+          where: { role: 'bid_expert', companyId: { in: scope.companyIds } },
+          select: { id: true },
+        })).map((u) => u.id);
+        where.resourceId = { in: ids };
+      }
+    }
     if (params.action) where.action = params.action;
     // 搜索（2026-11-09 操作历史统一配筛选+搜索）：resourceType/expertName/reason 等
     // 文本键逐 path 命中（整篇 string_contains 对对象值恒 false，见 common/audit-search.util）

@@ -253,16 +253,18 @@ export class ExpertAdminController {
   }
 
   @Get('extract/history')
-  @ApiOperation({ summary: '抽取历史记录（从审计日志查询）' })
+  @ApiOperation({ summary: '抽取历史记录（从审计日志查询，按公司隔离）' })
   getExtractionHistory(
     @Query('projectId') projectId?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Request() req?: any,
   ) {
     return this.expertAdminService.getExtractionHistory(
       projectId,
       page ? parseInt(page, 10) : 1,
       pageSize ? parseInt(pageSize, 10) : 20,
+      req?.user,
     );
   }
 
@@ -343,7 +345,7 @@ export class ExpertAdminController {
   }
 
   @Get('operation-history')
-  @ApiOperation({ summary: '专家管理操作历史（审计，只读：入库/评价/停用/暂停/退库等，附操作人/时间/事由）' })
+  @ApiOperation({ summary: '专家管理操作历史（审计，只读：入库/评价/停用/暂停/退库等，附操作人/时间/事由；按公司隔离）' })
   getOperationHistory(
     @Query('expertId') expertId?: string,
     @Query('action') action?: string,
@@ -352,6 +354,7 @@ export class ExpertAdminController {
     @Query('search') search?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Request() req?: any,
   ) {
     return this.expertAdminService.getExpertOperationHistory({
       expertId,
@@ -361,7 +364,7 @@ export class ExpertAdminController {
       ...(search?.trim() ? { search: search.trim() } : {}),
       page: page ? parseInt(page, 10) : 1,
       pageSize: pageSize ? parseInt(pageSize, 10) : 20,
-    });
+    }, req?.user);
   }
 
   /** 清空专家库名单·勾选式（2026-11-09 用户裁定：弹窗勾选+搜索+全选）——强保险：
