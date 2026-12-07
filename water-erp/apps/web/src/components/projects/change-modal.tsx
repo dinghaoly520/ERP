@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { registerChange, listChanges, type ProjectChangeRecord } from '@/lib/api/project-changes';
 import { CHANGE_FIELD_GROUPS, stageReached } from '@/lib/change-fields';
 import { formalChangeLine, formalChangeContent } from '@/lib/change-content';
+import { listAnnouncements } from '@/lib/api/announcement';
 import { SearchSelect, type SearchSelectOption } from '@/components/workbench/search-select';
 import { fetchProjectAttributions, extractTenderFields, optimizeInitiationFields } from '@/lib/api/project-management';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
@@ -49,6 +50,12 @@ export function isoToDatetimeLocal(iso: string | Date | null | undefined): strin
 
 /** 变更正文展示值：开标时间「YYYY-MM-DD HH:mm」、立项日期「YYYY-MM-DD」（ISO 先转北京墙上） */
 function datetimeDisplay(f: string, v: string): string {
+  // 公告字段（2026-12-07）：datetime-local → 中文墙上（变更内容成文口径，字符串直解不穿时区）
+  if (f === 'announcementStart' || f === 'announcementEnd' || f === 'procurementTime') {
+    const m = (v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/);
+    if (!m) return v ?? '';
+    return `${m[1]}年${parseInt(m[2], 10)}月${parseInt(m[3], 10)}日${m[4] ? ` ${m[4]}:${m[5]}` : ''}`;
+  }
   if (f !== 'bidOpeningTime' && f !== 'initiationDate') return v;
   const local = v.endsWith('Z') || v.includes('+') ? isoToDatetimeLocal(v) : v;
   return f === 'initiationDate' ? local.slice(0, 10) : local.replace('T', ' ');
@@ -104,6 +111,31 @@ export function ChangeModal({
   const [pubStart, setPubStart] = useState('');
   const [pubEnd, setPubEnd] = useState('');
   const [pubContent, setPubContent] = useState('');
+  // 公告字段取值源（2026-12-07 公告字段并入本弹窗）：已发布采购公告 metadata +
+  // 变更流水按最新轮覆盖（最新生效值）。undefined=加载中；null=未发布公告（不显示公告组）
+  const [annMeta, setAnnMeta] = useState<Record<string, unknown> | null | undefined>(undefined);
+  const [annChanges, setAnnChanges] = useState<ProjectChangeRecord[]>([]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let alive = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 弹窗打开按项目拉公告与变更流水（异步载入）；置空防换项目残留
+    setAnnMeta(undefined);
+    Promise.all([
+      listAnnouncements({ type: 'BID_NOTICE', status: 'PUBLISHED', pageSize: 100 })
+        .then(res => {
+          const list = (res.items ?? []) as Array<{ relatedProjectCode?: string; publishDate?: string; metadata?: Record<string, unknown> }>;
+          const src = list
+            .filter(x => item.projectCode && x.relatedProjectCode === item.projectCode)
+            .sort((x, y) => new Date(y.publishDate ?? 0).getTime() - new Date(x.publishDate ?? 0).getTime())[0];
+          return src ? (src.metadata ?? {}) : null;
+        })
+        .catch(() => null as Record<string, unknown> | null),
+      listChanges(item.id).catch(() => [] as ProjectChangeRecord[]),
+    ])
+      .then(([meta, changes]) => { if (alive) { setAnnMeta(meta); setAnnChanges(changes); } });
+    return () => { alive = false; };
+  }, [isOpen, item.id, item.projectCode]);
 
   // 归属项目候选：归属项目库（ProjectAttribution，公司隔离）——与新建弹窗/详情面板同源，
   // 选中写归属项目名称。2026-11-24 修正：原实现在办项目清单当候选，普通采购项目
@@ -119,20 +151,33 @@ export function ChangeModal({
   }, [isOpen]);
 
   const pm = { ...(item as unknown as Record<string, string | number | null>), ...(currentValues ?? {}) };
+  /** 公告字段现值（2026-12-07）：最新生效值=已发布公告 metadata 按最新变更轮覆盖 */
+  const annCurrentOf = (f: string): string => {
+    for (const r of annChanges) { // listChanges 按 round 倒序
+      const hit = (r.changeset ?? []).find((c: { field: string }) => c.field === f);
+      if (hit) return String((hit as { to?: string }).to ?? '');
+    }
+    const v = (annMeta ?? {})[f];
+    return v == null ? '' : String(v);
+  };
   const currentOf = (f: string): string => {
     if (f === 'bidOpeningTime') return cnToDatetimeLocal(pm.bidOpeningTime as string);
     // 立项日期=DateTime 列（API 返 ISO UTC）→ 北京墙上日期（纯日期控件，不带时分）
     if (f === 'initiationDate') return isoToDatetimeLocal(pm.initiationDate as string).slice(0, 10);
+    // 公告字段组（target=ANN）——值源=已发布公告，不走 PMI
+    if (CHANGE_FIELD_GROUPS.find(g => g.key === 'announcement')?.fields.some(x => x.field === f)) {
+      return annCurrentOf(f);
+    }
     const v = pm[f];
     return v == null ? '' : String(v);
   };
 
   // 标段分区（2026-11-12 用户裁定）：标前开标确认后锁死（组内阶段闸仍适用）；
   // 标后开标确认前锁死、确认后解锁（不再看阶段指针）
-  // announcement 组（2026-12-07 公告区）不在此渲染——公告字段的编辑面是 03 卡下
-  // 「采购/招标公告」区（用户裁定：弹窗保留现状，公告字段不在弹窗出现）
+  // announcement 组（2026-12-07 用户裁定改）：公告字段并入本弹窗编辑——仅在已发布
+  // 采购公告后出现（未发布无公告内容可改；加载中不显示防闪锁）
   const groups = useMemo(
-    () => CHANGE_FIELD_GROUPS.filter(g => g.key !== 'announcement').map(g => {
+    () => CHANGE_FIELD_GROUPS.filter(g => g.key !== 'announcement' || annMeta != null).map(g => {
       if (g.zone === 'post') {
         return { ...g, unlocked: bidOpened, lockText: '开标确认前，不能编辑标后' };
       }
@@ -143,7 +188,7 @@ export function ChangeModal({
         lockText: bidOpened ? '开标后不可修改标前数据' : `未进入 ${g.stageLabel} 阶段，不可变更`,
       };
     }),
-    [currentStage, bidOpened],
+    [currentStage, bidOpened, annMeta],
   );
   const changedCount = groups.reduce(
     (n, g) => n + g.fields.filter(f => (values[f.field] ?? '') !== '' && values[f.field] !== currentOf(f.field)).length,
@@ -297,8 +342,11 @@ export function ChangeModal({
         patchExtra.tenderDocumentAttachmentId = tenderAtt.id;
       }
       onRegistered({
-        // 开标时间与采购文件变更必须发公告（2026-11-20：tenderDocument 同入强制集）
-        needsAnnouncement: 'bidOpeningTime' in payload.fields || 'tenderDocument' in payload.fields,
+        // 开标时间与采购文件变更必须发公告（2026-11-20：tenderDocument 同入强制集）；
+        // 公告字段（2026-12-07 铁律）改了必发——公告区内容变了即强制
+        needsAnnouncement: 'bidOpeningTime' in payload.fields
+          || 'tenderDocument' in payload.fields
+          || Object.keys(payload.fields).some(k => CHANGE_FIELD_GROUPS.find(g => g.key === 'announcement')?.fields.some(x => x.field === k)),
         recordId: '',
         category: payload.type === 'CHANGE' ? 'change_notice' : 'addendum',
         round: nextRound,
@@ -342,7 +390,7 @@ export function ChangeModal({
               <button type="button" onClick={() => { setType('CHANGE'); setStep('form'); }} className="neu-card block w-full p-4 text-left">
                 <div className="flex items-center gap-2 text-sm font-bold text-[var(--foreground)]"><RefreshCcw size={15} className="text-[var(--warning)]" />变更</div>
                 <p className="mt-1.5 text-xs leading-5 text-[var(--muted-foreground)]">
-                  修改已发布的项目信息，写明变更理由留档；改了开标时间的还要发变更公告。
+                  修改项目信息或已发布公告的内容，写明变更理由留档；改了公告内容的须发布变更公告。
                 </p>
               </button>
               <button type="button" onClick={() => { setType('ADDENDUM'); setStep('form'); }} className="neu-card block w-full p-4 text-left">

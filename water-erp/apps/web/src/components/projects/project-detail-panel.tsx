@@ -69,7 +69,6 @@ import { ContractStageModal } from '../contracts/contract-stage-modal';
 import { TenderFileEditorModal } from './tender-file-editor-modal';
 import { ScoreStandardCard } from './score-standard-card';
 import { OfficialTenderWizard } from './official-tender-wizard';
-import { AnnouncementChangeSection } from './announcement-change-section';
 import { Modal, StatusBadge, NeuSelect , DatetimeInput } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
 import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/lib/upload-rules';
@@ -2589,22 +2588,6 @@ export function ProjectDetailPanel({
                     </div>
                   )}
                 </>
-              )}
-
-              {/* 采购/招标公告变更区（2026-12-07 spec）：03 卡内容末位追加——当前轮已发布
-                  采购公告后出现；改公告字段必发变更公告（发布优先，与变更弹窗同归向导） */}
-              {selectedStage.stageKey === 'TENDER_DOCUMENT' && (
-                <AnnouncementChangeSection
-                  project={item}
-                  method={(bpRefs.find(r => (r.round ?? 1) === selectedRound)?.procurementMethod) ?? item.procurementMethod}
-                  locked={actionsDisabled || isPastRound || isBidLocked}
-                  lockText={isBidLocked
-                    ? '开标已确认，公告内容不可再变更'
-                    : isPastRound
-                      ? '该步骤属历史轮次，仅供查看'
-                      : '只读视野：本项目由他人创建，内容仅供查阅'}
-                  onStartChange={(ctx, pending) => void openChangeWizardPublishFirst(ctx, pending)}
-                />
               )}
 
           </div>
