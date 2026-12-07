@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import {
   assertPmiAttachmentSourceKey,
   isAllowedStoredAttachmentKey,
+  isPathInside,
   isPmiOwnedAttachmentKey,
   isSafeAttachmentKey,
   PMI_ATTACHMENT_KEY_PREFIX,
@@ -102,5 +103,20 @@ describe('落盘附件键的单一解析（审计第 2 处）', () => {
     expect(isPmiOwnedAttachmentKey('tender-doc-versions/project-management/1-a-x.pdf-1.docx')).toBe(true);
     expect(isPmiOwnedAttachmentKey('uploads/2026-12-02/0123456789abcdef.pdf')).toBe(false);
     expect(isPmiOwnedAttachmentKey('operation-log-archive/2026_11.jsonl.gz')).toBe(false);
+  });
+});
+
+describe('isPathInside（审计第 2 处：解析函数与归档取件各自复核一次的第二道闸——原语单测）', () => {
+  const root = resolve('/srv/water-erp/uploads');
+
+  it('只认严格在目录之下的路径：子目录里的文件为真，目录本身为假', () => {
+    expect(isPathInside(root, resolve(root, 'project-management/1-a-x.pdf'))).toBe(true);
+    expect(isPathInside(root, resolve(root, 'project-management'))).toBe(true);
+    expect(isPathInside(root, root)).toBe(false);
+  });
+
+  it('只差后缀的兄弟目录不算在内：比较时带目录分隔符', () => {
+    expect(isPathInside(root, resolve('/srv/water-erp/uploads-x/f.pdf'))).toBe(false);
+    expect(isPathInside(root, resolve('/srv/water-erp/uploads.bak/f.pdf'))).toBe(false);
   });
 });
