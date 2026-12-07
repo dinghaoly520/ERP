@@ -763,8 +763,8 @@
 .b-alert--readable .b-alert-title { color: var(--foreground); }
 
 /* ── el-tag（small · plain）→ 原生 ── */
-/* 文字用常规文字色（本地票 136i）：四色调那组浅色是给图标和底色用的，12px 的字在浅底上只有 2.0–2.8:1，
-   「未签署」「重验签未通过」这种整句标签读不清（要求 4.5:1）。色调靠底色和边框区分。 */
+/* 文字用常规文字色（本地票 136i）：四个色调原来沿用的那组浅色与提示条的图标同色，放在同样浅的底色上，
+   12px 的字只有 2.0–2.8:1，「未签署」「重验签未通过」这种整句标签读不清（要求 4.5:1）。色调靠底色和边框区分。 */
 .b-tag {
   display: inline-flex; align-items: center; height: 24px; padding: 0 9px;
   border-radius: 4px; font-size: 12px; font-weight: 600; line-height: 1;
