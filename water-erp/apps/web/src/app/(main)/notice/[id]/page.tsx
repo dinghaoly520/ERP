@@ -736,7 +736,11 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
           <input type="checkbox" checked={isTop} onChange={e => setIsTop(e.target.checked)} className="accent-[var(--accent)]" />置顶
         </label>
 
-        {/* 结构化元数据 —— 内凹底色区，无可见框线 */}
+        {/* 结构化元数据 —— 内凹底色区，无可见框线。
+            采购公告不渲染本区（2026-12-07 用户裁定删除）：要素字段维护收口到发布向导与
+            项目「变更」弹窗（改已发布公告要素须发变更公告）；metadata 状态与保存链不动，
+            删区不删数据 */}
+        {type !== 'BID_NOTICE' && (
         <div className="rounded-xl bg-[var(--accent-soft)]/15 p-5 shadow-[inset_0_1px_0_oklch(1_0_0/0.3),inset_1px_1px_4px_oklch(0.55_0.03_258/0.06),inset_-1px_-1px_4px_oklch(1_0_0/0.5)]">
           <div className="text-xs font-bold text-[var(--accent-strong)] mb-4">{typeLabel[type]} — 结构化信息</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -772,6 +776,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
             </div>
           )}
         </div>
+        )}
 
         <div>
           <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">正文内容</label>
