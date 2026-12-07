@@ -1143,11 +1143,13 @@ export function TenderSectionEditor({
                       project={live.project}
                       round={live.round}
                       aiContext={aiContextFor(live.documentType)}
-                      // 2026-12-07 用户裁定：编写域不需要从文件提取——AI 一律以编写中填写的
-                      // 内容生成（「AI 生成标准」，上下文即上方 aiContext 草稿字段）。提取入口
-                      // （「AI 全部提取」/逐项「AI 补充建议」）只属于有文件可读的阵地（项目详情·
-                      // 评分标准面板读 03 附件、完成向导读正式盖章版），此处不传 tenderCandidates/
-                      // extractSource——extractCapability=false 即整体收起，勿再补传
+                      // 2026-12-07 用户裁定（终版，推翻同日早间「编写域不读文件」）：
+                      // 「AI生成评分标准」/「AI 补充建议」融合为一个入口——编写内容为主，
+                      // 该轮 03「采购文件」附件存在则读文件综合生成（无文件仅按编写内容）。
+                      // 候选取法与项目详情·评分标准面板同源
+                      tenderCandidates={live.project.stages.find(
+                        (s) => s.stageKey === 'TENDER_DOCUMENT' && (s.round ?? 1) === live.round,
+                      )?.attachments ?? []}
                       hideClauseLinks
                     />
                   ) : (

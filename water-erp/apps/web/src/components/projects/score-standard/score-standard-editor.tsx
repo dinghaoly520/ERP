@@ -26,7 +26,6 @@ import { ScorePointsEditor } from './score-points-editor';
 import { ScoringOverviewBar } from './scoring-overview-bar';
 import { SaveTemplateDialog } from './save-template-dialog';
 import { TemplateLibraryDialog } from './template-library-dialog';
-import { BulkExtractReviewDialog } from './bulk-extract-review-dialog';
 import { ExtractSourcePickerDialog } from './extract-source-picker-dialog';
 import { ScoringAiPreviewDialog } from './scoring-ai-preview-dialog';
 import { BringToProjectDialog } from './bring-to-project-dialog';
@@ -168,7 +167,7 @@ type ViewProps = {
  *  live / local 两入口挂同一视图。 */
 export function ScoreStandardEditorView({ controller: c, formResetKey, variant = 'standalone', viewOnly, extractSource, tenderCandidates, aiContext, hideClauseLinks }: ViewProps) {
   const {
-    items, bpId, stage, validatedAt, loading, locked, tplDims, showSourcePicker, bulkGroups, sourceLabel, extractingAll,
+    items, bpId, stage, validatedAt, loading, locked, tplDims, showSourcePicker,
     pickedSource, scoredTotal, sumOk, pointsIncompleteCount, gateWarnText, staleExportHint,
   } = c;
   const [showAdd, setShowAdd] = useState(false);
@@ -253,15 +252,38 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
     setDeleteConfirm(null);
   };
 
+  /** 融合生成（2026-12-07 用户裁定：一个「AI生成评分标准」入口）——编写内容为主，
+   *  有可读采购文件则读文件综合生成：多文件弹选择器（取消/无文件 → 不带文件仅按编写内容）；
+   *  带文件时盖章版扫描件 OCR 分钟级，超时放宽到 600s。 */
   const handleAiGenerate = async () => {
-    if (!aiContext) return;
+    if (!aiContext && !c.extractCapability) return;
     setAiGenerating(true);
+    let sourceId: string | undefined;
+    if (c.extractCapability) {
+      const src = await c.resolveSourceForItem('generate');
+      sourceId = src?.attachmentId;
+    }
+    const controller = new AbortController();
+    const timer = sourceId ? setTimeout(() => controller.abort(), 600_000) : null;
     try {
-      const snap = await generateScoringStandard(aiContext);
+      const snap = await generateScoringStandard(
+        {
+          ...aiContext,
+          projectId: bpId ?? undefined,
+          sourceAttachmentId: sourceId,
+        },
+        ...(timer ? [{ signal: controller.signal }] : []),
+      );
       setAiSnapshot(snap);
-    } catch (e) {
-      toast.error(userFacingMessage(e, 'AI 生成失败，请稍后重试'));
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.name 判 AbortError + e?.message 回退
+    } catch (e: any) {
+      if (e?.name === 'AbortError') {
+        toast.error('AI 生成超时（600 秒）：盖章版扫描件识别较慢，请稍后重试；重复生成会直接使用已识别的内容，不会重新识别');
+      } else {
+        toast.error(userFacingMessage(e, 'AI 生成失败，请稍后重试'));
+      }
     } finally {
+      if (timer) clearTimeout(timer);
       setAiGenerating(false);
     }
   };
@@ -398,10 +420,11 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
     </tr>
   );
 
-  // AI 生成入口三条件：挂载方给了 aiContext、未锁定、且有可写入的载体——live 须 BP 已载入（载入中/失败
-  // 时 applyAiSnapshot 对 null bpId 直接空返，按钮与空态提示一并收起，防「生成成功却零写入」的假成功）、
-  // local 走 localPointOps。工具行按钮与空态文案同读此值。
-  const aiEntryReady = !!aiContext && !locked && (!!bpId || !!c.localPointOps);
+  // 「AI生成评分标准」单一入口（2026-12-07 用户裁定融合：编写内容为主，有文件则读文件综合生成）：
+  // 编写上下文（aiContext）或可读文件（extractCapability）其一即可生成；未锁定；且有可写入的载体——
+  // live 须 BP 已载入（载入中/失败时 applyAiSnapshot 对 null bpId 直接空返，按钮与空态提示一并收起，
+  // 防「生成成功却零写入」的假成功）、local 走 localPointOps（local 无文件恒靠 aiContext）。
+  const aiEntryReady = (!!aiContext || c.extractCapability) && !locked && (!!bpId || !!c.localPointOps);
   // 模板库「应用」入口（Task 11 local 侧）：live 走 bid API 须 BP，local 走 onApplyLocal 合入草稿——
   // 与 aiEntryReady 同口径；「存为模板」仍绑定 BidProject（快照走 bid API）恒 bpId only。
   const tplEntryReady = !!bpId || !!c.localPointOps;
@@ -422,35 +445,20 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
             <FileSpreadsheet size={13} />应用模板
           </button>
         )}
-        {/* AI 生成标准（一体化 spec §5）：挂载方给了 aiContext 才出现，与模板库、OCR 提取并列为三入口 */}
+        {/* 「AI生成评分标准」单一入口（2026-12-07 用户裁定融合）：编写内容为主，有采购文件则读文件
+            综合生成——原「AI 生成标准」与「AI 全部提取」两入口合并；无 aiContext 的挂载（项目详情·
+            评分标准面板）按文件生成。 */}
         {aiEntryReady && (
           <button onClick={handleAiGenerate} disabled={aiGenerating} className="neu-btn-xs gap-1.5 is-info">
             <Sparkles size={13} />
-            {aiGenerating ? '生成中…' : 'AI 生成标准'}
+            {aiGenerating ? '生成中…' : 'AI生成评分标准'}
           </button>
         )}
-        {/* 无提取源（既无显式 extractSource 也无「采购文件」附件）时整个入口收起——原先点了只会 toast「采购文件未就绪」 */}
-        {!locked && c.extractCapability && (
-          <>
-            <button
-              onClick={c.handleBulkExtract}
-              disabled={extractingAll}
-              className="neu-btn-xs gap-1.5 is-info"
-              title={extractSource
-                ? `从${extractSource.isOfficial === false ? '指定提取源' : '正式盖章版采购文件'}提取得分点${extractSource.isOfficial === false ? '' : '（OCR）'}：${extractSource.fileName}`
-                : pickedSource
-                  ? `提取源：${pickedSource.fileName}`
-                  : '从「采购文件」步骤的采购文件提取得分点（多文件时可选）'}
-            >
-              <Sparkles size={13} />
-              {extractingAll ? '提取中…' : 'AI 全部提取'}
-            </button>
-            {/* U4（2026-11-23）：时长预期——同步提取（600s 超时/限流 3 次/分钟）此前无任何反馈预期，
-                用户点进黑箱等待。 */}
-            <span className="text-[10px] leading-tight text-[var(--muted-foreground)]">
-              {extractingAll ? '提取中，请勿关闭本面板' : '同步提取约 1～10 分钟'}
-            </span>
-          </>
+        {/* U4（2026-11-23）时长预期：仅将读文件时提示——同步生成，盖章版扫描件 OCR 分钟级 */}
+        {aiEntryReady && c.extractCapability && !aiGenerating && (
+          <span className="text-[10px] leading-tight text-[var(--muted-foreground)]">
+            读取采购文件时约 1～10 分钟
+          </span>
         )}
       </div>
       {/* 右侧：校验 + 新增（P1，2026-09-28 语义；活合计 2026-12-02 移入构成总览条——
@@ -650,7 +658,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                                     onChanged={c.reloadItems}
                                     locked={locked}
                                     extractSource={extractSource ?? pickedSource}
-                                    extractCapability={c.extractCapability}
+                                    aiContext={aiContext}
                                     resolveSource={c.resolveSourceForItem}
                                     pointOps={c.localPointOps}
                                   />
@@ -809,19 +817,9 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
           onApplyLocal={c.localPointOps ? handleApplyTemplateLocal : undefined}
         />
       )}
-      {bulkGroups && bpId && (
-        <BulkExtractReviewDialog
-          open
-          groups={bulkGroups}
-          locked={locked}
-          sourceLabel={sourceLabel}
-          onClose={() => c.closeBulkReview()}
-          onImport={c.handleBulkImport}
-        />
-      )}
 
-      {/* 提取源选择（用户裁定 2026-09-26）：「采购文件」步骤多文件时询问提取哪一个；
-          2026-09-27 起一键与逐项共用——逐项唤起时选定落定挂起 Promise、取消返回 null */}
+      {/* 提取源选择（用户裁定 2026-09-26）：「采购文件」步骤多文件时询问读哪一个；
+          融合后「AI生成评分标准」与逐项「AI 补充建议」共用——选定落定挂起 Promise、取消返回 null */}
       {showSourcePicker && (
         <ExtractSourcePickerDialog
           open

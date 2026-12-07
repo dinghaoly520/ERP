@@ -961,13 +961,18 @@ export class BidController {
 
   @Throttle({ default: { ttl: 60000, limit: 3 } })
   @Post('projects/:id/score-items/:itemId/points/extract')
-  @ApiOperation({ summary: 'AI 从采购文件提取得分点建议（同步，不落库；sourceAttachmentId 可指定提取源）' })
+  @ApiOperation({ summary: 'AI 生成得分点建议（编写内容为主，有采购文件则读文件综合；同步不落库）' })
   extractScorePoints(
     @Param('id') id: string,
     @Param('itemId') itemId: string,
     @Body() dto: ExtractScorePointsDto,
   ) {
-    return this.scorePointExtractor.extractScorePoints(id, itemId, dto?.sourceAttachmentId);
+    return this.scorePointExtractor.extractScorePoints(
+      id,
+      itemId,
+      dto?.sourceAttachmentId,
+      dto ? { projectName: dto.projectName, procurementDemand: dto.procurementDemand } : undefined,
+    );
   }
 
   @Throttle({ default: { ttl: 60000, limit: 3 } })

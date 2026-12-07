@@ -9,6 +9,7 @@ jest.mock('node:fs/promises', () => ({
 
 import { ServiceUnavailableException } from '@nestjs/common';
 import { ScorePointExtractorService, filterNoteLikeSuggestions } from './score-point-extractor.service';
+import { TenderTextService } from '../local-ai/tender-text.service';
 
 describe('ScorePointExtractorService', () => {
   let service: ScorePointExtractorService;
@@ -39,12 +40,14 @@ describe('ScorePointExtractorService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     prisma.attachment.update.mockResolvedValue({});
+    // 取文已抽出 TenderTextService（2026-12-07 融合）——真实例 + 同一套 prisma/fs mock
     service = new ScorePointExtractorService(
       llm as any,
       validator as any,
       ocr as any,
       embedding as any,
       prisma as any,
+      new TenderTextService(prisma as any, ocr as any),
     );
   });
 
@@ -75,12 +78,14 @@ describe('ScorePointExtractorService', () => {
     expect(where.round).toBe(1);
   });
 
-  it('03 阶段无附件 → 抛 TENDER_NOT_READY（公告链兜底已撤，2026-09-26 用户裁定）', async () => {
+  it('03 阶段无附件 → 不再抛 TENDER_NOT_READY（2026-12-07 融合裁定：无文件=仅按编写内容/评分项信息生成）', async () => {
     prisma.bidScoreItem.findFirst.mockResolvedValue({ id: 'i1', projectId: 'p1', category: 'TECHNICAL', name: '技术评分', maxScore: 40, points: [] });
     prisma.bidProject.findUnique.mockResolvedValue({ projectManagementItemId: 'pmi-1', round: 1 });
     prisma.attachment.findFirst.mockResolvedValue(null);
-    await expect(service.extractScorePoints('p1', 'i1'))
-      .rejects.toMatchObject({ response: { code: 'TENDER_NOT_READY' } });
+    validator.retryChatJson.mockResolvedValue({ items: [] });
+    // 无文件且无草稿上下文也照常走生成（提示词走「无文件」段），不再报「采购文件未就绪」
+    await expect(service.extractScorePoints('p1', 'i1')).resolves.toEqual([]);
+    expect(validator.retryChatJson).toHaveBeenCalled();
   });
 
   it('显式指定源：读该附件并校验归属本项目 03 步骤', async () => {
@@ -369,5 +374,32 @@ describe('ScorePointExtractorService', () => {
       status: 503,
       response: { code: 'OCR_UNAVAILABLE', error: '文字识别服务暂时不可用，请稍后重试或联系系统维护人员' },
     });
+  });
+
+  // ───────── 融合生成（2026-12-07 用户裁定：编写内容为主，有文件则读文件综合生成） ─────────
+  it('无文件不报「未就绪」——按编写内容继续生成，草稿上下文进提示词', async () => {
+    prisma.bidScoreItem.findFirst.mockResolvedValue({ id: 'i1', projectId: 'p1', category: 'TECHNICAL', name: '技术评分', maxScore: 40, points: [] });
+    prisma.bidProject.findUnique.mockResolvedValue({ projectManagementItemId: 'pmi-1', round: 1 });
+    prisma.attachment.findFirst.mockResolvedValue(null); // 无 03 附件
+    validator.retryChatJson.mockResolvedValue({ items: [{ name: '服务方案', fullScore: 40, evidenceHint: '', objective: false }] });
+    const out = await service.extractScorePoints('p1', 'i1', undefined, {
+      projectName: '智慧水务平台',
+      procurementDemand: '商务要求：三年质保；技术要求：支持国产化部署',
+    });
+    expect(out.map((p) => p.name)).toEqual(['服务方案']);
+    const prompt = validator.retryChatJson.mock.calls[0][2] as string;
+    expect(prompt).toContain('智慧水务平台');
+    expect(prompt).toContain('支持国产化部署');
+    expect(prompt).toContain('如为空则无文件');
+  });
+
+  it('有文件时草稿上下文与文件节选同时进提示词（综合生成）', async () => {
+    prisma.bidScoreItem.findFirst.mockResolvedValue({ id: 'i1', projectId: 'p1', category: 'TECHNICAL', name: '技术评分', maxScore: 40, points: [] });
+    mockAutoSource('文件里的技术要求章节……');
+    validator.retryChatJson.mockResolvedValue({ items: [] });
+    await service.extractScorePoints('p1', 'i1', undefined, { procurementDemand: '草稿技术要求' });
+    const prompt = validator.retryChatJson.mock.calls[0][2] as string;
+    expect(prompt).toContain('草稿技术要求');
+    expect(prompt).toContain('文件里的技术要求章节');
   });
 });

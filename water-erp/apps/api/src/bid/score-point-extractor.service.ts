@@ -1,13 +1,10 @@
-import { Injectable, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import { LlmService } from '../local-ai/llm.service';
 import { LlmOutputValidator } from '../local-ai/llm-output-validator';
 import { OcrService } from '../local-ai/ocr.service';
 import { EmbeddingService } from '../local-ai/embedding.service';
+import { TenderTextService } from '../local-ai/tender-text.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { getUploadDir } from '../project-management/docx/file-utils';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { processFile } from '../ai-bid-analysis/utils/file-processor';
 import { SCORE_POINTS_EXTRACT_SYSTEM, SCORE_POINTS_EXTRACT_PROMPT } from './prompts/score-points.prompt';
 import { ScorePointSuggestion, ScorePointSuggestionGroup } from '@water-erp/shared';
 
@@ -24,17 +21,26 @@ export function filterNoteLikeSuggestions(points: ScorePointSuggestion[]): Score
 
 @Injectable()
 export class ScorePointExtractorService {
-  private readonly tenderTextCache = new Map<string, { text: string; expiresAt: number }>();
-  private static readonly CACHE_TTL_MS = 1 * 60 * 1000; // 1 min；重型提取已有 DB 级懒缓存兜底
-
   constructor(
     private readonly llm: LlmService,
     private readonly validator: LlmOutputValidator,
     private readonly ocr: OcrService,
     private readonly embedding: EmbeddingService,
     private readonly prisma: PrismaService,
+    private readonly tenderText: TenderTextService,
   ) {}
-  async extractScorePoints(projectId: string, itemId: string, sourceAttachmentId?: string): Promise<ScorePointSuggestion[]> {
+
+  /**
+   * 得分点建议（2026-12-07 用户裁定融合：编写内容为主、有文件则读文件综合生成）。
+   * - context：编写中的草稿上下文（项目名称+商务/技术要求）——编写域传入；
+   * - tenderText：该轮 03「采购文件」附件（无文件 = 合法输入态，仅按编写内容与评分项信息生成）。
+   */
+  async extractScorePoints(
+    projectId: string,
+    itemId: string,
+    sourceAttachmentId?: string,
+    context?: { projectName?: string; procurementDemand?: string },
+  ): Promise<ScorePointSuggestion[]> {
     const item = await this.prisma.bidScoreItem.findFirst({
       where: { id: itemId, projectId },
       include: { points: true },
@@ -45,19 +51,22 @@ export class ScorePointExtractorService {
 
     // E5 撤除（2026-09-26 用户裁定）：03 阶段即配得分要点——招标文件含价格项则一并提取；
     // 价格分由公式算的口径仅适用于"公式已启用"项目，由 FE 联动切评标办法为专家评审兜底
-    const tenderText = await this.getTenderText(projectId, sourceAttachmentId);
-    if (!tenderText) {
-      throw new BadRequestException({ error: '采购文件未就绪：请先在「采购文件」步骤通过「采购文件编写」导出或手动上传采购文件', code: 'TENDER_NOT_READY' });
-    }
+    const tenderText = await this.tenderText.getTenderText(projectId, sourceAttachmentId); // null=无文件，仅按编写内容生成
 
-    // E1: 语义定位（规则优先 → embedding 兜底）
-    const relevantText = await this.getRelevantTenderSection(tenderText, item);
+    // E1: 语义定位（规则优先 → embedding 兜底）——无文件时给空串走「无文件」提示段
+    const relevantText = tenderText ? await this.getRelevantTenderSection(tenderText, item) : '';
+
+    const draftContext = [
+      context?.projectName ? `项目名称：${context.projectName}` : '',
+      context?.procurementDemand ? `采购需求（商务/技术要求摘要）：\n${context.procurementDemand.slice(0, 4000)}` : '',
+    ].filter(Boolean).join('\n');
 
     const prompt = SCORE_POINTS_EXTRACT_PROMPT
       .replace('{{SCORE_ITEM}}', JSON.stringify({ category: item.category, name: item.name }))
       .replace(/{{MAX_SCORE}}/g, String(Number(item.maxScore)))
       .replace('{{EXISTING_POINTS}}', JSON.stringify(item.points.map((p) => p.name)))
-      .replace('{{TENDER_TEXT}}', JSON.stringify(relevantText));
+      .replace('{{DRAFT_CONTEXT}}', JSON.stringify(draftContext || '（未提供——按评分项类别与名称生成）'))
+      .replace('{{TENDER_TEXT}}', JSON.stringify(relevantText || ''));
 
     // E6: LLM 降级 —— 失败不抛 500,返回空数组让管理员手动添加
     let result: { items: ScorePointSuggestion[] };
@@ -119,7 +128,7 @@ export class ScorePointExtractorService {
     });
     if (items.length === 0) return [];
 
-    const tenderText = await this.getTenderText(projectId, sourceAttachmentId);
+    const tenderText = await this.tenderText.getTenderText(projectId, sourceAttachmentId);
     if (!tenderText) {
       throw new BadRequestException({ error: '采购文件未就绪：请先在「采购文件」步骤通过「采购文件编写」导出或手动上传采购文件', code: 'TENDER_NOT_READY' });
     }
@@ -328,117 +337,4 @@ export class ScorePointExtractorService {
     return maxLen > 0 && dist / maxLen <= 0.3;
   }
 
-  /** 03 阶段提取源解析（2026-09-26 用户裁定：撤公告链——公告是 04 之后才有的内容，
-   *  评分标准已前置到 03，提取只认「采购文件」步骤的文件）：
-   *  - sourceAttachmentId 给定（完成向导=正式盖章版指针；评分标准按钮=用户多文件时选定的源）
-   *    → 直读该附件，并校验其归属本项目（PMI）的「采购文件」步骤；
-   *  - 未给定 → 兜底取该轮 03 阶段最新附件（不限类型）。
-   *  注意 PMI 阶段附件是**本地盘存储**（persistUploadedFile→getUploadDir()+writeFile，
-   *  objectKey 仅 `project-management/<file>` 命名约定，不进 MinIO）——须读本地文件。
-   *  重型提取（扫描件 OCR 分钟级）结果经 Attachment.extractedText 落库懒缓存，
-   *  saveAttachmentHtml 换文件时置空失效。 */
-  private async resolveTenderAttachment(
-    projectId: string,
-    sourceAttachmentId?: string,
-  ): Promise<{ id: string; fileName: string; extractedText: string | null; buffer: Buffer | null } | null> {
-    const bp = await this.prisma.bidProject.findUnique({
-      where: { id: projectId },
-      select: { projectManagementItemId: true, round: true },
-    });
-    if (!bp?.projectManagementItemId) return null;
-
-    const att = sourceAttachmentId
-      ? await this.prisma.attachment.findUnique({
-          where: { id: sourceAttachmentId },
-          select: {
-            id: true,
-            fileName: true,
-            objectKey: true,
-            extractedText: true,
-            projectManagementStageId: true,
-          },
-        })
-      : await this.prisma.attachment.findFirst({
-          where: {
-            projectManagementStage: {
-              projectManagementItemId: bp.projectManagementItemId,
-              stageKey: 'TENDER_DOCUMENT',
-              round: bp.round ?? 1,
-            },
-          },
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            fileName: true,
-            objectKey: true,
-            extractedText: true,
-            projectManagementStageId: true,
-          },
-        });
-    if (!att) return null;
-
-    // 显式指定源：校验归属（本项目 03 步骤；不强制轮次——跨轮取旧文件无危害，仅提示层面约束）。
-    // stageId 为空（项目级/其他归属附件）同样拒绝——审查修复：初版仅在 stageId 非空时校验，
-    // 无阶段附件会静默绕过（越权提取口子）。
-    if (sourceAttachmentId) {
-      const stage = att.projectManagementStageId
-        ? await this.prisma.projectManagementStage.findUnique({
-            where: { id: att.projectManagementStageId },
-            select: { projectManagementItemId: true, stageKey: true },
-          })
-        : null;
-      if (!stage
-        || stage.projectManagementItemId !== bp.projectManagementItemId
-        || stage.stageKey !== 'TENDER_DOCUMENT') {
-        throw new BadRequestException({ error: '提取源文件不属于本项目「采购文件」步骤', code: 'SOURCE_INVALID' });
-      }
-    }
-
-    try {
-      const stored = att.objectKey.replace(/^project-management\//, '');
-      const buffer = await readFile(resolve(getUploadDir(), stored));
-      return { id: att.id, fileName: att.fileName, extractedText: att.extractedText, buffer };
-    } catch {
-      return null;
-    }
-  }
-
-  private async getTenderText(projectId: string, sourceAttachmentId?: string): Promise<string | null> {
-    const cacheKey = sourceAttachmentId ? `${projectId}:${sourceAttachmentId}` : `${projectId}:auto`;
-    const cached = this.tenderTextCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.text;
-    }
-    const att = await this.resolveTenderAttachment(projectId, sourceAttachmentId);
-    if (!att?.buffer) return null;
-
-    // DB 懒缓存直读（扫描件 OCR 分钟级——重提取/换入口不再重跑）
-    if (att.extractedText) {
-      this.tenderTextCache.set(cacheKey, { text: att.extractedText, expiresAt: Date.now() + ScorePointExtractorService.CACHE_TTL_MS });
-      return att.extractedText;
-    }
-
-    let processed: Awaited<ReturnType<typeof processFile>>;
-    try {
-      processed = await processFile(this.ocr, att.buffer, att.fileName);
-    } catch (err) {
-      // 识别服务故障 ≠ 采购文件没文字——说明白是服务的问题，别让 500 引导经办人去换文件
-      if (err instanceof ServiceUnavailableException) {
-        throw new ServiceUnavailableException({
-          code: 'OCR_UNAVAILABLE',
-          error: '文字识别服务暂时不可用，请稍后重试或联系系统维护人员',
-        });
-      }
-      throw err;
-    }
-    this.tenderTextCache.set(cacheKey, { text: processed.text, expiresAt: Date.now() + ScorePointExtractorService.CACHE_TTL_MS });
-    // 提取文本落库懒缓存（fire-and-forget；失败不影响本次提取）
-    if (processed.text.trim().length > 0) {
-      this.prisma.attachment.update({
-        where: { id: att.id },
-        data: { extractedText: processed.text, extractedTextAt: new Date() },
-      }).catch(() => { /* 缓存写入失败静默 */ });
-    }
-    return processed.text;
-  }
 }

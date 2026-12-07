@@ -20,6 +20,18 @@ import { ReferenceBudgetDto } from './dto/reference-budget.dto';
 import { ScoringStandardGenerateDto } from './dto/scoring-standard-generate.dto';
 import { Throttle } from '@nestjs/throttler';
 import { sanitizeHardConditions } from './supplier-hard-conditions';
+import { TenderTextService } from '../local-ai/tender-text.service';
+import { PrismaService } from '../prisma/prisma.service';
+
+/** BidProject.procurementMethod → 编写侧 documentType（别名同映射：谈判采购=竞争性谈判）。
+ *  无映射（直接采购/竞价采购等）→ undefined → 服务端按「不使用综合评分法」拒绝。 */
+const PROCUREMENT_METHOD_TO_DOCUMENT_TYPE: Record<string, string> = {
+  '询比采购': 'INQUIRY_PURCHASE',
+  '邀请招标': 'INVITED_BIDDING',
+  '公开招标': 'PUBLIC_BIDDING',
+  '竞争性谈判': 'COMPETITIVE_NEGOTIATION',
+  '谈判采购': 'COMPETITIVE_NEGOTIATION',
+};
 
 @ApiTags('AI辅助评标')
 @ApiCookieAuth('token')
@@ -34,6 +46,8 @@ export class AiController {
     private qualificationMatch: SupplierQualificationMatchService,
     private invitationLetter: InvitationLetterService,
     private mobileBrief: MobileBriefService,
+    private tenderText: TenderTextService,
+    private prisma: PrismaService,
   ) {}
 
   /* mobile-greeting 端点已退役（2026-11-18 用户裁定「AI 感太重」：欢迎语抒情句
@@ -261,11 +275,28 @@ export class AiController {
     return this.aiService.generateTenderFieldContent(payload);
   }
 
+  /** 融合生成（2026-12-07 用户裁定：一个「AI生成评分标准」入口）——编写内容为主，
+   *  带 projectId 时读该轮「采购文件」附件（可指定 sourceAttachmentId）与编写内容综合生成。
+   *  无文件仅按编写内容；documentType 可缺省（由 BP 采购方式推导）。 */
+  @Throttle({ default: { ttl: 60_000, limit: 3 } })
   @Post('scoring-standard-generate')
-  @ApiOperation({ summary: 'AI生成综合评分法评审标准（结构化）' })
+  @ApiOperation({ summary: 'AI生成综合评分法评审标准（编写内容为主，有采购文件则综合文件生成）' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async generateScoringStandard(@Body() payload: ScoringStandardGenerateDto) {
-    return this.aiService.generateScoringStandard(payload);
+    let documentType = payload.documentType;
+    let tenderText: string | null = null;
+    if (payload.projectId) {
+      // documentType 缺省由 BP 采购方式推导（项目详情·评分标准面板不掌握编写侧类型）
+      if (!documentType) {
+        const bp = await this.prisma.bidProject.findUnique({
+          where: { id: payload.projectId },
+          select: { procurementMethod: true },
+        });
+        documentType = PROCUREMENT_METHOD_TO_DOCUMENT_TYPE[bp?.procurementMethod ?? ''];
+      }
+      tenderText = await this.tenderText.getTenderText(payload.projectId, payload.sourceAttachmentId);
+    }
+    return this.aiService.generateScoringStandard({ ...payload, documentType: documentType! }, tenderText);
   }
 
   @Post('generate-notification')

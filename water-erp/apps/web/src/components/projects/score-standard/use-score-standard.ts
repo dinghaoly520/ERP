@@ -14,11 +14,9 @@ import {
 } from '@/lib/tender-write/scoring-export-record';
 import {
   batchCreateScorePoints,
-  updatePriceConfig,
   createScoreItem,
   deleteScoreItem,
   ensureBidProject,
-  extractAllScorePoints,
   getBidProjectDetail,
   listScoreItems,
   publishScoreStandard,
@@ -30,7 +28,6 @@ import {
 } from '@/lib/api/bid';
 import type { ProjectManagementAttachment, ProjectManagementItem } from '@/lib/types/project-management';
 import { snapshotToViewItems, viewItemsToSnapshot } from '@/lib/tender-write/scoring-snapshot';
-import type { EditableGroup } from './bulk-extract-review-dialog';
 import { userFacingMessage } from '@water-erp/client';
 
 // N10：与后端 ScoreStandardValidator SCORE_ITEM_ZERO_MAX 文案一致
@@ -106,28 +103,25 @@ export interface ScoreStandardController {
    *  ——视图据此渲染「请重新导出并更新盖章版」琥珀提示；local 无导出记录恒 false */
   staleExportHint: boolean;
   tplDims: { procurementMethod: string; projectCategory: string };
+  /** 有无可读的采购文件（显式 extractSource 或「采购文件」步骤附件）——「AI生成评分标准」
+   *  据此决定是否读文件（无 aiContext 的挂载也据此决定按钮显隐） */
   extractCapability: boolean;
-  extractingAll: boolean;
-  bulkGroups: EditableGroup[] | null;
   /** 面板内最近一次选定的提取源（选择器挑过即沿用）——视图以其作 ScorePointsEditor 的
-   *  `extractSource ?? pickedSource` 回退与「AI 全部提取」title 标注 */
+   *  `extractSource ?? pickedSource` 回退与生成入口的取源 */
   pickedSource: { attachmentId: string; fileName: string } | null;
-  sourceLabel: string | null;
   showSourcePicker: boolean;
   reloadItems(): Promise<void>;
   handleValidate(): Promise<void>;
   createItem(input: ScoreItemInput): Promise<boolean>;
   saveItemEdit(id: string, input: ScoreItemInput): Promise<boolean>;
   deleteItem(id: string): Promise<boolean>;
-  handleBulkExtract(): Promise<void>;
-  handleBulkImport(groups: EditableGroup[]): Promise<void>;
-  /** 关闭「AI 全部提取」审核弹窗（取消/关闭，不导入） */
-  closeBulkReview(): void;
   /** 应用模板后回写：以弹窗返回的整表替换 items，并回读详情同步校验态（应用可能作废已校验状态） */
   applyTemplateResult(updated: BidScoreItem[]): void;
   closeSourcePicker(): void;
   pickSource(source: { attachmentId: string; fileName: string }): void;
-  resolveSourceForItem(): Promise<{ attachmentId: string; fileName: string } | null>;
+  /** 就地取源（2026-12-07 融合）：多文件弹选择器（purpose 标记唤起方），取消/无候选返回
+   *  null=不带文件仅按编写内容生成 */
+  resolveSourceForItem(purpose?: 'item' | 'generate'): Promise<{ attachmentId: string; fileName: string } | null>;
   /** AI 生成结果采纳（预览确认后调用，一体化 spec §5）：与现有评分项同名的跳过，其余逐项写入 */
   applyAiSnapshot(snapshot: ScoringStandardSnapshot): Promise<{ created: number; skipped: string[] }>;
   /** 模板库 local 应用（Task 11）：快照同名跳过合入草稿；live 恒 undefined（走 bid API 应用） */
@@ -160,15 +154,13 @@ export function useLiveScoreStandard(opts: {
     procurementMethod: '',
     projectCategory: '',
   });
-  const [bulkGroups, setBulkGroups] = useState<EditableGroup[] | null>(null);
-  const [extractingAll, setExtractingAll] = useState(false);
-  // 提取源（2026-09-26）：面板内最近一次选定的源（选择器挑过即沿用）；sourceLabel 供审核弹窗标注
+  // 提取源（2026-09-26）：面板内最近一次选定的源（选择器挑过即沿用）——
+  // 「AI生成评分标准」/逐项「AI 补充建议」取文件时共用（2026-12-07 融合裁定）
   const [pickedSource, setPickedSource] = useState<{ attachmentId: string; fileName: string } | null>(null);
   const [showSourcePicker, setShowSourcePicker] = useState(false);
-  const [sourceLabel, setSourceLabel] = useState<string | null>(null);
-  // 逐项「AI 提取建议」经选择器取源（2026-09-27 用户裁定：与一键提取同口径）——
-  // 选择器由哪个动作唤起 + 挂起的 Promise 落定器（onPick/onClose 各自回调）
-  const pickerForRef = useRef<'bulk' | 'item'>('bulk');
+  // 选择器由哪个动作唤起 + 挂起的 Promise 落定器（onPick/onClose 各自回调）——
+  // 融合后两类取源（整表生成/逐项生成）都走挂起 Promise
+  const pickerForRef = useRef<'item' | 'generate'>('item');
   const pendingItemSourceRef = useRef<((s: { attachmentId: string; fileName: string } | null) => void) | null>(null);
 
   /* eslint-disable react-hooks/set-state-in-effect -- 弹窗打开加载，符合模态惯例 */
@@ -256,129 +248,30 @@ export function useLiveScoreStandard(opts: {
     }
   };
 
-  /** 取源核心（一键/逐项共用，2026-09-27 统一口径）：显式 extractSource（完成向导=正式盖章版）
-   *  优先 → 无候选 toast（返回 'none'）→ 单候选自动 → 已选沿用 → 多候选需弹选择器（'picker'）。 */
+  /** 取源核心（整表生成/逐项生成共用，2026-12-07 融合裁定）：显式 extractSource（完成向导=正式
+   *  盖章版）优先 → 无候选返回 'none'（融合后是合法态：仅按编写内容生成，不再 toast）→
+   *  单候选自动 → 已选沿用 → 多候选需弹选择器（'picker'）。 */
   const resolveSourceCore = (): { attachmentId: string; fileName: string } | 'picker' | 'none' => {
     if (extractSource) return extractSource;
     const candidates = (tenderCandidates ?? []).filter((c) => !!c.id);
-    if (candidates.length === 0) {
-      toast.error('采购文件未就绪：请先在「采购文件编写」导出或手动上传采购文件');
-      return 'none';
-    }
+    if (candidates.length === 0) return 'none';
     if (candidates.length === 1) return { attachmentId: candidates[0].id!, fileName: candidates[0].fileName };
     if (pickedSource) return pickedSource; // 多文件但本面板已选过源——沿用，避免反复询问
-    return 'picker'; // 多文件：用户裁定须询问提取哪一个
+    return 'picker'; // 多文件：用户裁定须询问读哪一个
   };
 
-  /** 一键提取用：同步解析；null = 流程中止（已弹选择器或已 toast），调用方直接 return。 */
-  const resolveExtractSource = (): { attachmentId: string; fileName: string } | null => {
+  /** 逐项「AI 补充建议」用（2026-09-27 裁定 + 2026-12-07 融合）——多文件未选时弹选择器并
+   *  Promise 挂起，选定落定 / 取消与无候选都返回 null（调用方按「无文件，仅按编写内容生成」继续）。 */
+  const resolveSourceForItem = (purpose: 'item' | 'generate' = 'item'): Promise<{ attachmentId: string; fileName: string } | null> => {
     const r = resolveSourceCore();
     if (r === 'picker') {
-      pickerForRef.current = 'bulk';
-      setShowSourcePicker(true);
-      return null;
-    }
-    if (r === 'none') return null;
-    return r;
-  };
-
-  /** 逐项「AI 提取建议」用（2026-09-27 用户裁定：不再静默走后端兜底）——与一键同口径；
-   *  多文件未选时弹同一选择器并 Promise 挂起，选定落定 / 取消返回 null（调用方中止）。 */
-  const resolveSourceForItem = (): Promise<{ attachmentId: string; fileName: string } | null> => {
-    const r = resolveSourceCore();
-    if (r === 'picker') {
-      pickerForRef.current = 'item';
+      pickerForRef.current = purpose;
       setShowSourcePicker(true);
       return new Promise((resolve) => {
         pendingItemSourceRef.current = resolve;
       });
     }
     return Promise.resolve(r === 'none' ? null : r);
-  };
-
-  const runBulkExtract = async (source: { attachmentId: string; fileName: string }) => {
-    if (!bpId) return;
-    setExtractingAll(true);
-    setSourceLabel(source.fileName);
-    const controller = new AbortController();
-    // 提取均带显式源（正式盖章版多为扫描件，OCR 分钟级）——超时放宽到 600s
-    const timer = setTimeout(() => controller.abort(), 600_000);
-    try {
-      const groups = await extractAllScorePoints(bpId, { sourceAttachmentId: source.attachmentId, signal: controller.signal });
-      const withSelection: EditableGroup[] = groups
-        .filter((g) => g.suggestions.length > 0)
-        .map((g) => ({
-          ...g,
-          suggestions: [...g.suggestions]
-            .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
-            .map((s) => ({ ...s, selected: !s.duplicate })),
-        }));
-      if (withSelection.length === 0) {
-        toast.info('AI 未提取到任何得分点建议');
-      } else {
-        setBulkGroups(withSelection);
-      }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.name 判 AbortError + e?.message 回退（与单项提取一致）
-    } catch (e: any) {
-      if (e?.name === 'AbortError') {
-        toast.error('AI 提取超时（600 秒）：盖章版扫描件识别较慢，请稍后重试；重复提取会直接使用已识别的内容，不会重新识别');
-      } else {
-        toast.error(userFacingMessage(e, 'AI 提取暂时不可用，请稍后重试或逐项提取。'));
-      }
-    } finally {
-      clearTimeout(timer);
-      setExtractingAll(false);
-    }
-  };
-
-  const handleBulkExtract = async () => {
-    if (!bpId) return;
-    if (items.length === 0) {
-      toast.error('请先「应用模板」或手动新增评分项');
-      return;
-    }
-    if (items.every((i) => i.category === 'PRICE')) {
-      toast.error('当前评分项均为价格项，无需 AI 提取');
-      return;
-    }
-    const source = resolveExtractSource();
-    if (!source) return;
-    await runBulkExtract(source);
-  };
-
-  const handleBulkImport = async (groups: EditableGroup[]) => {
-    if (!bpId) return;
-    const picked = groups
-      .map((g) => ({ itemId: g.itemId, points: g.suggestions.filter((s) => s.selected) }))
-      .filter((g) => g.points.length > 0);
-    if (picked.length === 0) {
-      setBulkGroups(null);
-      return;
-    }
-    const results = await Promise.allSettled(picked.map((g) => batchCreateScorePoints(bpId, g.itemId, g.points)));
-    const okCount = results.filter((r) => r.status === 'fulfilled').length;
-    for (const r of results) {
-      if (r.status === 'rejected') {
-        toast.error(r.reason instanceof Error ? r.reason.message : '部分得分点导入失败');
-      }
-    }
-    if (okCount > 0) {
-      // 2026-09-26 用户裁定：导入含价格类（PRICE）评分项 → 评标办法自动切「专家评审」
-      // （价格作为打分项由专家逐项手填；幂等写——已是 manual 时无副作用）
-      const hasPriceItem = picked.some((g) => items.find((i) => i.id === g.itemId)?.category === 'PRICE');
-      if (hasPriceItem) {
-        try {
-          await updatePriceConfig(bpId, { evaluationMethod: 'manual' });
-          toast.info('检测到价格类评分项——评标办法已切换为「专家评审」（价格分由专家按项打分）');
-        } catch {
-          // 切换失败不阻断导入；评标办法可在上方「评标办法与最高限价」手动调整
-        }
-      }
-      toast.success(`已导入得分点（${okCount}/${picked.length} 个评分项）`);
-      setBulkGroups(null);
-      await reloadItems();
-      onChanged?.(); // PRICE 联动后重拉详情 → 上方块回显 manual
-    }
   };
 
   const createItem = async (input: ScoreItemInput): Promise<boolean> => {
@@ -472,8 +365,8 @@ export function useLiveScoreStandard(opts: {
 
   const closeSourcePicker = () => {
     setShowSourcePicker(false);
-    if (pickerForRef.current === 'item') {
-      pickerForRef.current = 'bulk';
+    if (pendingItemSourceRef.current) {
+      pickerForRef.current = 'item';
       pendingItemSourceRef.current?.(null);
       pendingItemSourceRef.current = null;
     }
@@ -483,12 +376,10 @@ export function useLiveScoreStandard(opts: {
     const { attachmentId, fileName } = source;
     setShowSourcePicker(false);
     setPickedSource({ attachmentId, fileName });
-    if (pickerForRef.current === 'item') {
-      pickerForRef.current = 'bulk';
+    if (pendingItemSourceRef.current) {
+      pickerForRef.current = 'item';
       pendingItemSourceRef.current?.({ attachmentId, fileName });
       pendingItemSourceRef.current = null;
-    } else {
-      void runBulkExtract({ attachmentId, fileName });
     }
   };
 
@@ -503,19 +394,13 @@ export function useLiveScoreStandard(opts: {
     staleExportHint,
     tplDims,
     extractCapability,
-    extractingAll,
-    bulkGroups,
     pickedSource,
-    sourceLabel,
     showSourcePicker,
     reloadItems,
     handleValidate,
     createItem,
     saveItemEdit,
     deleteItem,
-    handleBulkExtract,
-    handleBulkImport,
-    closeBulkReview: () => setBulkGroups(null),
     applyTemplateResult,
     closeSourcePicker,
     pickSource,
@@ -613,10 +498,7 @@ export function useLocalScoreStandard(opts: {
     staleExportHint: false, // local 无 BidProject 亦无导出记录
     tplDims: { procurementMethod: '', projectCategory: '' },
     extractCapability: false,
-    extractingAll: false,
-    bulkGroups: null,
     pickedSource: null,
-    sourceLabel: null,
     showSourcePicker: false,
     reloadItems: async () => {
       /* 受控态无远端可刷：父级 onChange 回写即重渲染 */
@@ -654,13 +536,6 @@ export function useLocalScoreStandard(opts: {
       toast.success('已删除');
       return true;
     },
-    handleBulkExtract: async () => {
-      /* local 无提取源，视图不挂载入口 */
-    },
-    handleBulkImport: async () => {
-      /* 同上 */
-    },
-    closeBulkReview: () => {},
     applyTemplateResult: (updated) => {
       // 接口补齐：与模板库合并规则同口径——同名跳过、其余追加后回写草稿
       // （当前视图仅在 live 挂载模板库弹窗，local 不会触发）

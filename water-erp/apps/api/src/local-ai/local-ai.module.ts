@@ -4,6 +4,7 @@ import { LlmService } from './llm.service';
 import { OcrService } from './ocr.service';
 import { EmbeddingService } from './embedding.service';
 import { VllmMonitorService } from './vllm-monitor.service';
+import { TenderTextService } from './tender-text.service';
 
 /**
  * LocalAiModule — LLM + OCR + Embedding 服务
@@ -12,7 +13,7 @@ import { VllmMonitorService } from './vllm-monitor.service';
  */
 @Global()
 @Module({
-  providers: [LlmService, LlmOutputValidator, OcrService, EmbeddingService, VllmMonitorService],
-  exports: [LlmService, LlmOutputValidator, OcrService, EmbeddingService, VllmMonitorService],
+  providers: [LlmService, LlmOutputValidator, OcrService, EmbeddingService, VllmMonitorService, TenderTextService],
+  exports: [LlmService, LlmOutputValidator, OcrService, EmbeddingService, VllmMonitorService, TenderTextService],
 })
 export class LocalAiModule {}

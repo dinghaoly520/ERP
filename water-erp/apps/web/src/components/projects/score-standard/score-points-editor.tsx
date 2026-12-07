@@ -45,14 +45,13 @@ interface Props {
   /** 提取源（2026-09-26）：完成向导=正式盖章版（isOfficial）；「评分标准」面板=用户多文件时
    *  选定的源（isOfficial 缺省——非正式文件时文案不得冒称"正式盖章版"） */
   extractSource?: { attachmentId: string; fileName: string; isOfficial?: boolean } | null;
-  /** 就地取源（2026-09-27 用户裁定：逐项与一键同口径）——extractSource 未定时由父级解析：
-   *  单文件/已选源直接返回；多文件未选时弹同一选择器，选定落定、取消返回 null（中止提取）。
-   *  null 返回后不再静默走后端「该轮最新附件」兜底。 */
-  resolveSource?: () => Promise<{ attachmentId: string; fileName: string } | null>;
-  /** 提取源可用性（2026-12-07，与「AI 全部提取」同口径）：无源（既无显式 extractSource 也无
-   *  「采购文件」附件）时逐项「AI 补充建议」一并收起——此前照常显示，点击只能 toast
-   *  「采购文件未就绪」（编写域实录：人在采购文件编写页里被指回编写页导出，自相矛盾）。 */
-  extractCapability?: boolean;
+  /** 就地取源（2026-09-27 用户裁定 + 2026-12-07 融合）——extractSource 未定时由父级解析：
+   *  单文件/已选源直接返回；多文件未选时弹同一选择器，选定落定、取消与无候选返回 null
+   *  （null = 不带文件，仅按编写内容生成）。purpose 标记唤起方（选择器文案用）。 */
+  resolveSource?: (purpose?: 'item' | 'generate') => Promise<{ attachmentId: string; fileName: string } | null>;
+  /** 编写中的草稿上下文（2026-12-07 用户裁定融合）：逐项「AI 补充建议」以编写内容为主——
+   *  有可读采购文件则读文件综合生成，无文件仅按编写内容与评分项信息生成 */
+  aiContext?: { documentType: string; projectName?: string; procurementDemand?: string };
   /** local 模式写操作面（一体化 spec Task 7）：提供时增删改全部走它（带 item.id 前参），
    *  不走 bid API——与 projectId 二选一，由挂载方保证其一存在 */
   pointOps?: LocalPointOps;
@@ -63,7 +62,7 @@ interface Props {
  * 全部收编——行=半透白凸面、按钮=neu-btn-xs、输入=workbench-input 紧凑变体、
  * 两弹窗=workbench Modal（token 蒙层+focus trap+Esc；z-[600] 盖过 z-[500] 评分面板）。
  */
-export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, extractCapability = true, resolveSource, pointOps }: Props) {
+export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, aiContext, resolveSource, pointOps }: Props) {
   const isPassFail = item.category === 'QUALIFICATION' || item.category === 'RESPONSIVE';
   const isPrice = item.category === 'PRICE'; // 价格分按公式计算,不提取得分点
   const [draft, setDraft] = useState({ name: '', fullScore: 0, evidenceHint: '', remark: '', objective: true });
@@ -118,30 +117,27 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
     if (!projectId) return; // local 模式按钮已隐藏，守卫只为类型收窄
     setExtracting(true);
     setExtractError(null);
-    // 取源（2026-09-27 用户裁定：与一键提取同口径）——面板多文件未选时先弹选择器；
-    // 用户取消则中止，不再静默走后端「该轮最新附件」兜底
+    // 融合取源（2026-12-07 用户裁定：编写内容为主，有文件则读文件综合生成）——多文件未选时
+    // 先弹选择器；取消与无候选都按「不带文件」继续（仅按编写内容与评分项信息生成）
     let source = extractSource ?? null;
     if (!source && resolveSource) {
-      source = await resolveSource();
-      if (!source) {
-        setExtracting(false);
-        return;
-      }
+      source = await resolveSource('item');
     }
     const controller = new AbortController();
-    // 有显式源（正式盖章版扫描件 OCR 分钟级）超时放宽到 300s；无源兜底 120s
+    // 有显式源（正式盖章版扫描件 OCR 分钟级）超时放宽到 300s；无源 120s
     const timeoutMs = source ? 300_000 : 120_000;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const list = await extractScorePoints(projectId, item.id, {
         sourceAttachmentId: source?.attachmentId,
+        context: aiContext ? { projectName: aiContext.projectName, procurementDemand: aiContext.procurementDemand } : undefined,
         signal: controller.signal,
       });
       // E3: 按 confidence 降序,重复项默认不选
       const sorted = [...list].sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
       setSuggestions(sorted.map((s) => ({ ...s, selected: !s.duplicate })));
       if (list.length === 0) {
-        setExtractError('AI 未从采购文件提取到得分点建议。');
+        setExtractError('AI 未生成得分点建议。');
       }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.name 判 AbortError + e?.message 回退
     } catch (e: any) {
@@ -306,19 +302,17 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
           </div>
         ) : <span />}
         <div className="flex items-center gap-2">
-        {/* AI 补充建议对价格项同样开放（2026-09-28：与批量「AI 全部提取」对齐——后端 E5 撤除
-            PRICE 排除后批量已含价格项；得分点名称/评审要点仍需 AI 代拟，计分方式与此无关）；
-            local 模式（无 projectId）与无提取源（extractCapability，2026-12-07）按钮均不出现 */}
-          {!locked && !!projectId && extractCapability && (
+        {/* 逐项「AI 补充建议」（2026-12-07 用户裁定融合）：编写内容为主、有采购文件则读文件综合
+            生成——无文件也可用（按编写内容与评分项信息生成），价格项同样开放（2026-09-28 E5：
+            得分点名称/评审要点仍需 AI 代拟，计分方式与此无关）；local 模式（无 projectId）不出现 */}
+          {!locked && !!projectId && (
           <button
             onClick={handleExtract}
             disabled={extracting}
             className="neu-btn-xs gap-1.5 is-info"
-            title={extractSource
-              ? `从${extractSource.isOfficial ? '正式盖章版采购文件' : '指定提取源'}提取得分条款建议${extractSource.isOfficial ? '（OCR）' : ''}：${extractSource.fileName}`
-              : '补充本评分项的得分条款建议——提取源与「AI 全部提取」一致（多文件未选时将先请选择）'}
+            title="AI 生成得分点建议"
           >
-            <Sparkles size={13} /> {extracting ? '提取中…' : 'AI 补充建议'}
+            <Sparkles size={13} /> {extracting ? '生成中…' : 'AI 补充建议'}
           </button>
           )}
           {extractError && <span className="text-xs text-[var(--danger)]">{extractError}</span>}

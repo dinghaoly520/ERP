@@ -2783,10 +2783,15 @@ stageMatch 字段需要输出两部分判断结果：
     projectName?: string;
     procurementMethod?: string;
     procurementDemand?: string;
-  }) {
+  }, tenderText?: string | null) {
     const REQUIRED = ['INQUIRY_PURCHASE', 'INVITED_BIDDING', 'PUBLIC_BIDDING', 'COMPETITIVE_NEGOTIATION'];
     if (!REQUIRED.includes(payload.documentType)) {
       throw new BadRequestException({ error: '该采购方式不使用综合评分法，无需生成评分标准', code: 'SCORING_TYPE_NOT_REQUIRED' });
+    }
+    // 融合生成（2026-12-07 用户裁定）：编写内容 + 采购文件（如提供）综合编制——无编写内容也无文件时拒绝
+    const fileExcerpt = tenderText?.trim() ? tenderText.trim().slice(0, 12000) : '';
+    if (!payload.procurementDemand?.trim() && !fileExcerpt) {
+      throw new BadRequestException({ error: '既无编写内容也无采购文件可依据，请先填写采购需求或导出采购文件', code: 'SCORING_NO_BASIS' });
     }
     const methodLabel = payload.documentType === 'COMPETITIVE_NEGOTIATION' ? '竞争性谈判' : payload.documentType === 'INQUIRY_PURCHASE' ? '询比采购' : '招标';
     const systemPrompt = [
@@ -2798,12 +2803,14 @@ stageMatch 字段需要输出两部分判断结果：
       '2. BUSINESS/TECHNICAL/PRICE 为打分类，全部 maxScore 合计必须正好等于 100；',
       '3. 每个打分类项必须至少 1 个得分点，且得分点 fullScore 合计等于该项 maxScore；',
       '4. 打分类产出 4-8 个评分项，覆盖价格、技术、商务维度；价格项细则给公式（如 价格分=（评审基准价/评审报价）×分值，四舍五入保留两位小数）；',
-      '5. scoringCriteria 写具体可执行的打分规则，禁止出现「待定」「另行约定」或下划线占位；evidenceHint 写评审依据，无则写「/」。',
+      '5. scoringCriteria 写具体可执行的打分规则，禁止出现「待定」「另行约定」或下划线占位；evidenceHint 写评审依据，无则写「/」；',
+      '6. 同时提供了采购需求摘要与采购文件内容时，以采购文件为权威依据（评分办法、分值、表述与文件一致），结合需求摘要综合编制。',
     ].join('\n');
     const userBase = [
       payload.projectName ? `项目名称：${payload.projectName}` : '',
       payload.procurementMethod ? `采购方式：${payload.procurementMethod}` : '',
       payload.procurementDemand ? `采购需求（商务/技术要求摘要）：\n${payload.procurementDemand.slice(0, 4000)}` : '',
+      fileExcerpt ? `采购文件内容（节选）：\n${fileExcerpt}` : '',
     ].filter(Boolean).join('\n');
     let problems: string[] = [];
     for (let attempt = 0; attempt < 3; attempt++) {
