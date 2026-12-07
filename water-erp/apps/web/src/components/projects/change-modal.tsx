@@ -115,6 +115,10 @@ export function ChangeModal({
   // 变更流水按最新轮覆盖（最新生效值）。undefined=加载中；null=未发布公告（不显示公告组）
   const [annMeta, setAnnMeta] = useState<Record<string, unknown> | null | undefined>(undefined);
   const [annChanges, setAnnChanges] = useState<ProjectChangeRecord[]>([]);
+  // 公告字段原文预填（2026-12-07 用户裁定）：输入框直接带现值、在原文基础上改——
+  // 修改后文字标红、未修改保持黑色。仅首次载入预填（不清用户已改内容）；弹窗重开重置
+  const annPrefilledRef = useRef(false);
+  useEffect(() => { if (!isOpen) annPrefilledRef.current = false; }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -179,6 +183,23 @@ export function ChangeModal({
     const v = pm[f];
     return v == null ? '' : String(v);
   };
+
+  // 公告字段原文预填（2026-12-07 用户裁定）：公告载入后把现值填进输入框（空位才填，
+  // 不清用户已改内容），在原文基础上编辑；提交链不变——与现值相同的预填在 submit 按
+  // 同值跳过，仍只提交真正改过的字段
+  useEffect(() => {
+    if (annMeta === undefined || annPrefilledRef.current) return;
+    annPrefilledRef.current = true;
+    const annFields = CHANGE_FIELD_GROUPS.find(g => g.key === 'announcement')?.fields ?? [];
+    setValues(prev => {
+      const next = { ...prev };
+      for (const f of annFields) {
+        if ((next[f.field] ?? '') === '') next[f.field] = currentOf(f.field);
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annMeta, annChanges]);
 
   // 标段分区（2026-11-12 用户裁定）：标前开标确认后锁死（组内阶段闸仍适用）；
   // 标后开标确认前锁死、确认后解锁（不再看阶段指针）
@@ -524,6 +545,10 @@ export function ChangeModal({
                             placeholder={currentOf(f.field) || '（空）'}
                             value={values[f.field] ?? ''}
                             onChange={e => setValues(v => ({ ...v, [f.field]: e.target.value }))}
+                            /* 公告字段（2026-12-07 用户裁定）：原文预填、改后文字标红未改保持黑 */
+                            style={f.target === 'ANN' && (values[f.field] ?? '') !== '' && values[f.field] !== currentOf(f.field)
+                              ? { color: 'var(--danger)' }
+                              : undefined}
                           />
                         /* 变更采购文件（2026-11-20；2026-11-23 排版简化 + 新版本判定）：
                            当前正式版独立一行，下接「替换为」单选——仅列晚于当前正式版上传的
@@ -613,6 +638,10 @@ export function ChangeModal({
                             placeholder={currentOf(f.field) || '（空）'}
                             value={values[f.field] ?? ''}
                             onChange={e => setValues(v => ({ ...v, [f.field]: e.target.value }))}
+                            /* 公告字段（2026-12-07 用户裁定）：原文预填、改后文字标红未改保持黑 */
+                            style={f.target === 'ANN' && (values[f.field] ?? '') !== '' && values[f.field] !== currentOf(f.field)
+                              ? { color: 'var(--danger)' }
+                              : undefined}
                           />
                         )}
                       </div>
