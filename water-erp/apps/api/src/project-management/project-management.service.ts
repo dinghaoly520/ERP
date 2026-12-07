@@ -1137,6 +1137,14 @@ export class ProjectManagementService {
       if (val) updateData.bidOpeningTime = val;
       result.bidOpeningTime = val;
     }
+    // 公告字段（2026-12-07 变更弹窗「AI 提取并优化」）：工期要求/报名方式及条件——
+    // 散文段落无稳定正则可循，AI 直提；只返回不落库（非 PMI 列，updateData 不动）
+    if (wants('scheduleRequirements')) {
+      result.scheduleRequirements = await this.aiExtractAnnouncementField(text, 'scheduleRequirements');
+    }
+    if (wants('registrationMethod')) {
+      result.registrationMethod = await this.aiExtractAnnouncementField(text, 'registrationMethod');
+    }
 
     // 直接采购「拟定供应商」不再写入 awardedSupplier（2026-10-16 收口）：「中标单位」
     // 在开标评标完成前恒空——合法写入时点 = 评标结果回写/定标审批表/中标通知书/合同附件。
@@ -7809,6 +7817,35 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
   /** AI 从采购文件文本中提取"项目概况/采购内容"（正则/关键词提取失败时的兜底）。
    *  procurementMethod 用于适配不同采购方式的段落结构。 */
+  /** 公告字段 AI 提取（2026-12-07 变更弹窗）：工期要求/报名方式及条件——散文段落 AI 直提，
+   *  无稳定正则；口径同 aiExtractProjectOverview（"无"→null、长度硬闸、60s×1 重试） */
+  private async aiExtractAnnouncementField(
+    text: string,
+    field: 'scheduleRequirements' | 'registrationMethod',
+  ): Promise<string | null> {
+    try {
+      const systemPrompt = field === 'scheduleRequirements'
+        ? '从以下采购文件文本中提取工期/供货期限/服务期限/交货期要求，' +
+          '只写期限本身（如"自合同签订之日起60日内完成供货、安装调试及操作培训"或起止日期区间），' +
+          '用一两句话完整转述，保留天数、日期等关键数字，不改写、不引申。' +
+          '不要输出章节编号或标题，不要添加解释。如果文本中没有明确的期限要求，输出"无"。'
+        : '从以下采购文件文本中提取"报名方式及报名条件"（或供应商/投标人报名、参与采购的方式与条件），' +
+          '内容涵盖：如何报名/获取采购文件、需满足的资格条件、需提交的资料等；' +
+          '按原文实质完整转述为一段话（80-200字），不逐字照抄条款编号，不添加解释或评价。' +
+          '如果文本中没有报名方式及条件的内容，输出"无"。';
+      const result = await this.aiService.chat(systemPrompt, text.slice(0, 8000), 0.2, undefined, undefined, {
+        maxTokens: 2048, timeoutMs: 60_000, retries: 1,
+      });
+      const cleaned = result?.trim();
+      if (cleaned && cleaned !== '无' && cleaned.length >= 5) {
+        return cleaned.slice(0, 600);
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   private async aiExtractProjectOverview(text: string, procurementMethod?: string): Promise<string | null> {
     try {
       const isDirect = procurementMethod === '直接采购';
