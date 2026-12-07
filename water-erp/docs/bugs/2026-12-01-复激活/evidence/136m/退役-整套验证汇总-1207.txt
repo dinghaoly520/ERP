@@ -1,0 +1,137 @@
+# 整套验证汇总（2026-12-07，树 a4efeae37）
+
+start 10:57:19 head=a4efeae37 tracked-dirty=0 main=f3ed2d3f8
+validate rc=0    
+[a] TZ=Asia/Shanghai rc=0
+jest exit=0  Test Suites: 29 passed, 29 total Tests:       284 passed, 284 total Time:        106.066 s   log=/tmp/136r/e2e-full-a.log
+[b] TZ=UTC rc=0
+jest exit=0  Test Suites: 29 passed, 29 total Tests:       284 passed, 284 total Time:        100.89 s, estimated 106 s   log=/tmp/136r/e2e-full-b.log
+boot-smoke rc=0  api：/api/docs=200 /api/health=200 进程存活=yes（起于 11:03:07） worker：起后 12 秒存活=yes 
+end 11:03:20 head=a4efeae37 tracked-dirty=0 main=f3ed2d3f8
+DONE
+
+## 整套 28 步（镜像 CI validate 作业，不经 pnpm）
+
+=== 汇总（树：a4efeae37，已跟踪脏文件 0，工作区 /home/asus/桌面/ERP/.worktrees/136m-retire-reupload/water-erp）
+prisma-validate                    PASS 0s
+api-tsc                            PASS 10s
+tsc-web                            PASS 12s
+tsc-bid-portal                     PASS 2s
+tsc-expert-portal                  PASS 3s
+tsc-supplier-portal-next           PASS 4s
+tsc-public-portal                  PASS 1s
+tsc-assistant                      PASS 1s
+tsc-bigscreen                      PASS 1s
+tsc-mobile-portal                  PASS 3s
+api-eslint                         PASS 7s
+redcards                           PASS 2s
+copy-lint-selftest                 PASS 1s
+copy-lint                          PASS 1s
+hand-color-selftest                PASS 2s
+hand-color                         PASS 0s
+api-jest-utc                       PASS 30s
+api-jest-local                     PASS 29s
+pkgtest-shared                     PASS 0s
+pkgtest-supplier-portal-next       PASS 6s
+pkgtest-web                        PASS 2s
+pkgtest-assistant                  PASS 0s
+pkgtest-public-portal              PASS 1s
+pkgtest-bid-portal                 PASS 0s
+pkgtest-expert-portal              PASS 0s
+pkgtest-bigscreen                  PASS 0s
+pkgtest-mobile-portal              PASS 1s
+api-build                          PASS 10s
+失败步数: 0 / 28
+
+## 各步要点
+
+### api-tsc
+
+
+### api-eslint
+  389:11  warning  'm3' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+✖ 197 problems (0 errors, 197 warnings)
+
+
+
+### redcards
+
+──── 硬性模式（--ci 阻断级）────
+
+红牌 --ci：0 处硬性违规 → PASS
+
+
+### copy-lint
+── copy-lint: 扫描前端+packages（词表 U1-U8、结构 U9/S1-S3）与 apps/api/src 异常文案（A1）
+✓ 文案巡检通过
+
+
+### hand-color
+手写类上的颜色工具类：没有新增（基线内存量 24 处）
+
+
+### api-build
+
+
+### api-jest-utc
+Test Suites: 435 passed, 435 total
+Tests:       6279 passed, 6279 total
+
+
+### api-jest-local
+Test Suites: 435 passed, 435 total
+Tests:       6279 passed, 6279 total
+
+
+### pkgtest-assistant
+tests 2 pass 2 fail 0 skipped 0 
+
+### pkgtest-bid-portal
+tests 83 pass 83 fail 0 skipped 0 
+
+### pkgtest-bigscreen
+tests 15 pass 15 fail 0 skipped 0 
+
+### pkgtest-expert-portal
+tests 151 pass 151 fail 0 skipped 0 
+
+### pkgtest-mobile-portal
+tests 33 pass 33 fail 0 skipped 0 
+
+### pkgtest-public-portal
+tests 62 pass 62 fail 0 skipped 0 
+
+### pkgtest-shared
+tests 82 pass 82 fail 0 skipped 0 
+
+### pkgtest-supplier-portal-next
+tests 593 pass 593 fail 0 skipped 0 
+
+### pkgtest-web
+tests 381 pass 377 fail 0 skipped 4 
+
+## 启动冒烟（镜像 CI 的 Boot smoke，另起 ai-worker）
+
+dist 构建时间：2026-12-07 10:59:06
+起于 11:03:05
+api：/api/docs=200 /api/health=200 进程存活=yes（起于 11:03:07）
+api 已停，退出码=143
+worker：起后 12 秒存活=yes
+worker 已停，退出码=0
+止于 11:03:20
+boot-smoke rc=0
+--- api.log 关键行（只取启动/错误类，不打印配置）---
+1:2026-12-07 11:03:06.639  INFO api [NestFactory] Starting Nest application...
+1009:2026-12-07 11:03:06.915  INFO api [NestApplication] Nest application successfully started
+--- worker.log 关键行 ---
+1:2026-12-07 11:03:08.367  INFO ai-worker [NestFactory] Starting Nest application...
+2:2026-12-07 11:03:08.376  INFO ai-worker [InstanceLoader] BullModule dependencies initialized
+3:2026-12-07 11:03:08.377  INFO ai-worker [InstanceLoader] PrismaModule dependencies initialized
+4:2026-12-07 11:03:08.377  INFO ai-worker [InstanceLoader] RedisModule dependencies initialized
+5:2026-12-07 11:03:08.377  INFO ai-worker [InstanceLoader] StorageModule dependencies initialized
+6:2026-12-07 11:03:08.377  INFO ai-worker [InstanceLoader] AiBidQueueModule dependencies initialized
+7:2026-12-07 11:03:08.377  INFO ai-worker [InstanceLoader] KnowledgeQueueModule dependencies initialized
+8:2026-12-07 11:03:08.377  INFO ai-worker [InstanceLoader] ConfigHostModule dependencies initialized
+api.log 行数 1012，worker.log 行数 38
+

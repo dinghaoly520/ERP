@@ -1,0 +1,79 @@
+# P2-4 变异自查（2026-12-07）
+
+在另一份导出副本上做（分支在 f8124ba3c 上 water-erp/apps/api 与 packages 的 git archive 导出，依赖经链接读主检出），不动工作区。
+原版 bid.service.ts sha256=322ba50a06d4ffdffa8df5e3248f2aeb4618893618a98d8c7474efb085f4303c
+每个变异：套用 → fresh.sh → 整套 17 条全跑 → 还原（sha256 与原版相同才继续）。
+
+## 对照（不变异）：整套 17 条全过
+
+Test Suites: 1 passed, 1 total Tests:       17 passed, 17 total 
+## 变异 A：去掉「换出者不可再被换入」这道闸（期望：红在新加的 again 两条断言上）
+
+```diff
+-    if (lastSwap?.action === 'SWAP_OUT') {
++    if (lastSwap?.action === 'SWAP_OUT_DISABLED') {
+
+```
+
+Test Suites: 1 failed, 1 total Tests:       1 failed, 16 passed, 17 total 
+  ● Expert room code & window isolation (e2e) › P2-4：swapExpertRole 进场专家有开窗 → 409；无窗候补 → 放行
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 409
+    Received: 201
+
+      410 |     // 刚换出的 wexp 不能再借「反向递补」来测窗口闸：请求会先被 ALTERNATE_SWAPPED_OUT 拦下，与窗口无关。
+      411 |     const again = await swap(projectD, tRow.id, wRow.id);
+    > 412 |     expect(again.status).toBe(409);
+          |                          ^
+      413 |     expect(again.body.code).toBe('ALTERNATE_SWAPPED_OUT');
+
+
+## 变异 B：去掉窗口复查这道闸（期望：红在 blocked 的断言上）
+
+```diff
+-    if (toWindows.length > 0) {
++    if (toWindows.length < 0) {
+
+```
+
+Test Suites: 1 failed, 1 total Tests:       1 failed, 16 passed, 17 total 
+  ● Expert room code & window isolation (e2e) › P2-4：swapExpertRole 进场专家有开窗 → 409；无窗候补 → 放行
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 409
+    Received: 201
+
+      428 |       await prisma.bidExpert.update({ where: { id: wRowAId }, data: { reportConfirmed: false } });
+      429 |       const blocked = await swap(projI.id, tRowI.id, wRowI.id);
+    > 430 |       expect(blocked.status).toBe(409);
+          |                              ^
+      431 |       expect(blocked.body.code).toBe('EXPERT_WINDOW_CONFLICT');
+
+
+## 变异 E（等价变异）：只把「换出者」闸挪到窗口闸之后（期望：仍绿——用例不依赖两道闸的先后）
+
+```diff
+-    if (lastSwap?.action === 'SWAP_OUT') {
+-      throw new ConflictException({
+-        error: `候补专家【${e2.expertName}】系替换换出（无法到场），不可再被递补`,
+-        code: 'ALTERNATE_SWAPPED_OUT',
+-      });
+-    }
++    if (lastSwap?.action === 'SWAP_OUT') {
++      throw new ConflictException({
++        error: `候补专家【${e2.expertName}】系替换换出（无法到场），不可再被递补`,
++        code: 'ALTERNATE_SWAPPED_OUT',
++      });
++    }
+
+```
+
+Test Suites: 1 passed, 1 total Tests:       17 passed, 17 total 
+
+
+## 还原核对
+
+三个变异跑完后，副本上的 bid.service.ts 与原版逐字节相同（sha256 322ba50a06d4ffdffa8df5e3248f2aeb4618893618a98d8c7474efb085f4303c）。
