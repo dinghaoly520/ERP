@@ -112,7 +112,7 @@ describe('SunshinePushService', () => {
     await service.onPublish({ id: 'ann-2c', content: '<p>流标公告正文</p>', metadata: term });
     const t = JSON.parse(fetchMock.mock.calls[1][1].body);
     expect(t.content).toBe('终止招标公示内容');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).phase).toBe(-2); // 流标公告 → 终止招标
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).phase).toBe(-1); // 流标公告 → 流标（不是 -2 终止招标）
   });
 
   it('基础信息返回非 0（status=4 主体缺失）→ 中止后续推送并留痕失败', async () => {

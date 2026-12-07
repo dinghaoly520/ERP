@@ -7,7 +7,8 @@ import { PrismaService } from '../prisma/prisma.service';
  * 消费公告 metadata.sunshinePublish 快照（发布向导按《天府阳光采购平台招标数据接口文档 V2.0.5》
  * 组织的配置），在公告发布后推送两类报文：
  *   1. SCM0001 招标基础信息 → POST {base}/dataService/import/information（公告数据依赖基础信息先行，status=4 即未先推）
- *   2. 公告侧接口按类目 → SCM0002 /announcement（采购公告）/ SCM0004 /publicity（中标公示）/ SCM0006 /termination（终止招标）
+ *   2. 公告侧接口按类目 → SCM0002 /announcement（采购公告）/ SCM0004 /publicity（中标公示）/ SCM0006 /termination
+ *      （平台把 SCM0006 叫「终止招标信息」、未单设流标接口——系统里这类公告只有流标公告一种，走的就是它）
  *   3. SCM0003 /announcementChanges（变更公告，单接口直发）
  *
  * 另承接中标结果 SCM0005 /result（2026-12-07）：不走公告快照——中标通知书发出时随发，或事后在
@@ -147,8 +148,10 @@ export type SunshineBaseInfoConfig = Pick<
 >;
 
 /** 标段阶段落点（SCM0001.phase 文档值域节选——我方推送用到的四个）：
- *  4 公告已发布 / 9 公示已发布 / 10 招标完成 / -2 终止招标 */
-const PHASE = { ANNOUNCED: 4, PUBLICITY: 9, COMPLETED: 10, TERMINATED: -2 } as const;
+ *  4 公告已发布 / 9 公示已发布 / 10 招标完成 / -1 流标。
+ *  流标公告落 -1 而非 -2 终止招标（2026-12-07 用户裁定）：系统里这类公告只可能是流标——项目终止
+ *  走另一条路且有发布闸（关联项目已终止的公告发不出去），与水利厅报送「投标项目流标报流标」同口径 */
+const PHASE = { ANNOUNCED: 4, PUBLICITY: 9, COMPLETED: 10, FAILED: -1 } as const;
 
 /** 当前时刻 → 文档时间格式 yyyy-MM-dd HH:mm:ss（本地时区） */
 function localApiNow(): string {
@@ -222,9 +225,9 @@ export class SunshinePushService {
 
       const c = snap.config;
       const unique = snap.projectId || c.projectCode || c.planCode; // 溯源键：项目 id，缺省回落编号
-      // 阶段落点：本次推送后标段在平台上的状态（中标公示→公示已发布；流标公告→终止招标）
+      // 阶段落点：本次推送后标段在平台上的状态（中标公示→公示已发布；流标公告→流标）
       const phase = snap.interfaceCode === 'SCM0002'
-        ? PHASE.ANNOUNCED : snap.interfaceCode === 'SCM0004' ? PHASE.PUBLICITY : PHASE.TERMINATED;
+        ? PHASE.ANNOUNCED : snap.interfaceCode === 'SCM0004' ? PHASE.PUBLICITY : PHASE.FAILED;
 
       const scm0001 = this.buildScm0001({
         identity, unique, config: c, phase, issueType: snap.issueType, isExternal: snap.isExternal, createTime: localApiNow(),

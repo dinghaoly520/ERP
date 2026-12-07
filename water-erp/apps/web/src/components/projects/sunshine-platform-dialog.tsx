@@ -9,7 +9,7 @@
  *   - 所有公告共用：SCM0001 招标基础信息（平台侧先有计划，公告数据才能导入——文档 status=4）
  *   - 采购公告 procurement_document → SCM0002 招标公告信息
  *   - 中标公告 winning_bid         → SCM0004 中标公示信息
- *   - 流标公告 failed_bid          → SCM0006 终止招标信息
+ *   - 流标公告 failed_bid          → SCM0006（平台名「终止招标信息」，未单设流标接口；标段阶段落 -1 流标）
  *   - 变更/补遗 change_notice/addendum → SCM0003 变更公告信息（单接口直发 changes 集合，不带 SCM0001）
  * 配置随公告发布快照写入 Announcement.metadata.sunshinePublish，供后端推送链路消费
  * （推送需平台方分配 identity + IP 白名单，接入前配置仅落档不外发）。
@@ -71,11 +71,12 @@ const PLAN_TYPE_BY_CATEGORY: Record<string, number> = {
 };
 
 /** 各公告类型推送后 SCM0001.phase 标段落点（文档阶段值域）：采购公告→公告已发布；中标公示→公示已发布；
- *  流标公告→终止招标（变更/补遗不带基础信息，无落点）。与后端 sunshine-push 同口径 */
+ *  流标公告→流标（不是 -2 终止招标——系统里这类公告只可能是流标，2026-12-07 用户裁定）；变更/补遗不带
+ *  基础信息，无落点。与后端 sunshine-push 同口径 */
 const PHASE_LABEL_BY_CATEGORY: Record<AnnouncementCategory, string> = {
   procurement_document: '4-公告已发布',
   winning_bid: '9-公示已发布',
-  failed_bid: '-2-终止招标',
+  failed_bid: '-1-流标',
   change_notice: '—',
   addendum: '—',
 };
@@ -410,8 +411,8 @@ export function SunshinePlatformDialog({
       identity: IDENTITY,
       unique: project.id,
       type: config.type,
-      // phase 取推送后的落点状态：采购公告随发即「公告已发布(4)」；中标公示→「公示已发布(9)」；流标→「终止招标(-2)」
-      phase: category === 'procurement_document' ? 4 : category === 'winning_bid' ? 9 : -2,
+      // phase 取推送后的落点状态：采购公告随发即「公告已发布(4)」；中标公示→「公示已发布(9)」；流标→「流标(-1)」
+      phase: category === 'procurement_document' ? 4 : category === 'winning_bid' ? 9 : -1,
       proctype: config.proctype,
       issueType: visibility === 'PUBLIC' ? 1 : 2,
       isExternal: visibility === 'PUBLIC' ? 1 : 0,
@@ -721,13 +722,15 @@ export function SunshinePlatformDialog({
           )}
 
           {category === 'failed_bid' && (
-            <SectionCard icon={Ban} title="终止招标信息" tag="SCM0006">
+            /* 标题用系统自己的叫法「流标公告」（平台接口名叫「终止招标信息」——曾因此被读成两类公告） */
+            <SectionCard icon={Ban} title="流标公告信息" tag="SCM0006">
               <div className="grid grid-cols-2 gap-3">
                 <Field label="公示发布时间"><DatetimeInput className={inputCls} value={config.publishTime} onChange={(v) => set('publishTime', v)} /></Field>
                 <Field label="发布人"><input className={inputCls} value={config.issueUserName} onChange={(e) => set('issueUserName', e.target.value)} /></Field>
                 <Field label="公示期起"><DatetimeInput className={inputCls} value={config.startTime} onChange={(v) => set('startTime', v)} /></Field>
                 <Field label="公示期止"><DatetimeInput className={inputCls} value={config.endTime} onChange={(v) => set('endTime', v)} /></Field>
               </div>
+              <p className="mb-2 text-[10px] text-[var(--muted-foreground)]">按平台的「终止招标信息」接口推送，推送后标段阶段为「流标」。</p>
               <Field label="公示内容">
                 <textarea maxLength={2000} className={`${inputCls} mt-1 min-h-[72px]`} value={config.content} onChange={(e) => set('content', e.target.value)} placeholder="留空则随公告正文自动生成（文档限长 2000 字）" />
               </Field>
