@@ -53,6 +53,17 @@ function datetimeDisplay(f: string, v: string): string {
   return f === 'initiationDate' ? local.slice(0, 10) : local.replace('T', ' ');
 }
 
+/** 变更内容正式表述（2026-12-07 用户裁定：「label：old → new」箭头式不够正式）：
+ *  逐条「将“X”由“旧”变更为“新”。」，空值以「空」入句不加引号；
+ *  多项时编号「1. 」（点后带空格——公告预览 formatMultilineText 按「\d+\.\s」分行同款）。 */
+function formalChangeLine(label: string, from: string, to: string): string {
+  const q = (v: string) => (v.trim() ? `“${v.trim()}”` : '空');
+  return `将“${label}”由${q(from)}变更为${q(to)}。`;
+}
+function formalChangeContent(lines: string[]): string {
+  return lines.length === 1 ? lines[0] : lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
+}
+
 export function ChangeModal({
   isOpen,
   onClose,
@@ -236,7 +247,7 @@ export function ChangeModal({
       toast.success(`已登记第 ${r.record.round} 轮${payload.type === 'CHANGE' ? '变更' : '补遗'}`);
       const cs = (r.record.changeset ?? []) as Array<{ label: string; from: string; to: string }>;
       const changeContent = cs.length > 0
-        ? cs.map(c => `${c.label}：${c.from || '（空）'} → ${c.to || '（空）'}`).join('\n')
+        ? formalChangeContent(cs.map(c => formalChangeLine(c.label, c.from, c.to)))
         : (values.changeContent ?? payload.reason);
       // 变更采购文件（2026-11-20）：登记路径同样带文件引用键（后续发布公告时向导可直取）
       const tenderAttReg = (tenderDocOptions ?? []).find(o => o.id === payload.fields.tenderDocument);
@@ -272,10 +283,10 @@ export function ChangeModal({
       const nextRound = (recs[0]?.round ?? 0) + 1;
       const cs = Object.entries(payload.fields);
       const changeContent = cs.length > 0
-        ? cs.map(([f]) => {
+        ? formalChangeContent(cs.map(([f]) => {
             const def = CHANGE_FIELD_GROUPS.flatMap(g => g.fields).find(x => x.field === f);
-            return `${def?.label ?? f}：${datetimeDisplay(f, currentOf(f) || '（空）')} → ${datetimeDisplay(f, payload.fields[f])}`;
-          }).join('\n')
+            return formalChangeLine(def?.label ?? f, datetimeDisplay(f, currentOf(f)), datetimeDisplay(f, payload.fields[f]));
+          }))
         : (values.changeContent ?? payload.reason);
       // 补遗：公告表单值（正文/公示期/监督块/落款）随 patch 注入向导
       // 补遗只预填内容（2026-11-12 裁定）：名称/公示期/监督块/落款在公告发布页面填入
