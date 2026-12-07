@@ -42,13 +42,9 @@ interface Props {
   points: BidScorePoint[];
   onChanged: () => void; // 增删改后通知父组件刷新（local 模式不调用：父级经 onChange 回写草稿即重渲染）
   locked?: boolean; // 项目已进 OPENING/EVALUATING/ARCHIVED 时禁用修改（校验标记不锁编辑，锁编辑的是阶段闸）
-  /** 提取源（2026-09-26）：完成向导=正式盖章版（isOfficial）；「评分标准」面板=用户多文件时
-   *  选定的源（isOfficial 缺省——非正式文件时文案不得冒称"正式盖章版"） */
+  /** 提取源（2026-09-26）：完成向导=正式盖章版（isOfficial）。2026-12-07 用户裁定：AI 入口
+   *  不弹文件选择窗——未传时不传 id，后端自动取该轮最新的 03「采购文件」附件（多版本取最新） */
   extractSource?: { attachmentId: string; fileName: string; isOfficial?: boolean } | null;
-  /** 就地取源（2026-09-27 用户裁定 + 2026-12-07 融合）——extractSource 未定时由父级解析：
-   *  单文件/已选源直接返回；多文件未选时弹同一选择器，选定落定、取消与无候选返回 null
-   *  （null = 不带文件，仅按编写内容生成）。purpose 标记唤起方（选择器文案用）。 */
-  resolveSource?: (purpose?: 'item' | 'generate') => Promise<{ attachmentId: string; fileName: string } | null>;
   /** 编写中的草稿上下文（2026-12-07 用户裁定融合）：逐项「AI 补充建议」以编写内容为主——
    *  有可读采购文件则读文件综合生成，无文件仅按编写内容与评分项信息生成 */
   aiContext?: { documentType: string; projectName?: string; procurementDemand?: string };
@@ -62,7 +58,7 @@ interface Props {
  * 全部收编——行=半透白凸面、按钮=neu-btn-xs、输入=workbench-input 紧凑变体、
  * 两弹窗=workbench Modal（token 蒙层+focus trap+Esc；z-[600] 盖过 z-[500] 评分面板）。
  */
-export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, aiContext, resolveSource, pointOps }: Props) {
+export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, aiContext, pointOps }: Props) {
   const isPassFail = item.category === 'QUALIFICATION' || item.category === 'RESPONSIVE';
   const isPrice = item.category === 'PRICE'; // 价格分按公式计算,不提取得分点
   const [draft, setDraft] = useState({ name: '', fullScore: 0, evidenceHint: '', remark: '', objective: true });
@@ -117,19 +113,15 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
     if (!projectId) return; // local 模式按钮已隐藏，守卫只为类型收窄
     setExtracting(true);
     setExtractError(null);
-    // 融合取源（2026-12-07 用户裁定：编写内容为主，有文件则读文件综合生成）——多文件未选时
-    // 先弹选择器；取消与无候选都按「不带文件」继续（仅按编写内容与评分项信息生成）
-    let source = extractSource ?? null;
-    if (!source && resolveSource) {
-      source = await resolveSource('item');
-    }
+    // 取源（2026-12-07 用户裁定：AI 入口不弹文件选择窗）——显式 extractSource（完成向导
+    // 盖章版指针）用之；否则不传 id，后端自动取该轮最新 03 附件（多版本取最新）；无文件
+    // 仅按编写内容与评分项信息生成
     const controller = new AbortController();
-    // 有显式源（正式盖章版扫描件 OCR 分钟级）超时放宽到 300s；无源 120s
-    const timeoutMs = source ? 300_000 : 120_000;
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // 后端可能读文件（自动取源也可能命中扫描件 OCR 分钟级）——统一 300s 空闲上限
+    const timer = setTimeout(() => controller.abort(), 300_000);
     try {
       const list = await extractScorePoints(projectId, item.id, {
-        sourceAttachmentId: source?.attachmentId,
+        sourceAttachmentId: extractSource?.attachmentId,
         context: aiContext ? { projectName: aiContext.projectName, procurementDemand: aiContext.procurementDemand } : undefined,
         signal: controller.signal,
       });
@@ -142,9 +134,9 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 读 e?.name 判 AbortError + e?.message 回退
     } catch (e: any) {
       if (e?.name === 'AbortError') {
-        setExtractError(`AI 提取超时（${timeoutMs / 1000}s），正式盖章版扫描件 OCR 较慢，请稍后重试`);
+        setExtractError('AI 生成超时（300 秒）：采购文件为扫描件时识别较慢，请稍后重试');
       } else {
-        setExtractError(userFacingMessage(e, 'AI 提取暂时不可用,请稍后重试或手动添加。'));
+        setExtractError(userFacingMessage(e, 'AI 生成暂时不可用，请稍后重试或手动添加。'));
       }
     } finally {
       clearTimeout(timer);

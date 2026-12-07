@@ -106,10 +106,6 @@ export interface ScoreStandardController {
   /** 有无可读的采购文件（显式 extractSource 或「采购文件」步骤附件）——「AI生成评分标准」
    *  据此决定是否读文件（无 aiContext 的挂载也据此决定按钮显隐） */
   extractCapability: boolean;
-  /** 面板内最近一次选定的提取源（选择器挑过即沿用）——视图以其作 ScorePointsEditor 的
-   *  `extractSource ?? pickedSource` 回退与生成入口的取源 */
-  pickedSource: { attachmentId: string; fileName: string } | null;
-  showSourcePicker: boolean;
   reloadItems(): Promise<void>;
   handleValidate(): Promise<void>;
   createItem(input: ScoreItemInput): Promise<boolean>;
@@ -117,11 +113,6 @@ export interface ScoreStandardController {
   deleteItem(id: string): Promise<boolean>;
   /** 应用模板后回写：以弹窗返回的整表替换 items，并回读详情同步校验态（应用可能作废已校验状态） */
   applyTemplateResult(updated: BidScoreItem[]): void;
-  closeSourcePicker(): void;
-  pickSource(source: { attachmentId: string; fileName: string }): void;
-  /** 就地取源（2026-12-07 融合）：多文件弹选择器（purpose 标记唤起方），取消/无候选返回
-   *  null=不带文件仅按编写内容生成 */
-  resolveSourceForItem(purpose?: 'item' | 'generate'): Promise<{ attachmentId: string; fileName: string } | null>;
   /** AI 生成结果采纳（预览确认后调用，一体化 spec §5）：与现有评分项同名的跳过，其余逐项写入 */
   applyAiSnapshot(snapshot: ScoringStandardSnapshot): Promise<{ created: number; skipped: string[] }>;
   /** 模板库 local 应用（Task 11）：快照同名跳过合入草稿；live 恒 undefined（走 bid API 应用） */
@@ -154,15 +145,6 @@ export function useLiveScoreStandard(opts: {
     procurementMethod: '',
     projectCategory: '',
   });
-  // 提取源（2026-09-26）：面板内最近一次选定的源（选择器挑过即沿用）——
-  // 「AI生成评分标准」/逐项「AI 补充建议」取文件时共用（2026-12-07 融合裁定）
-  const [pickedSource, setPickedSource] = useState<{ attachmentId: string; fileName: string } | null>(null);
-  const [showSourcePicker, setShowSourcePicker] = useState(false);
-  // 选择器由哪个动作唤起 + 挂起的 Promise 落定器（onPick/onClose 各自回调）——
-  // 融合后两类取源（整表生成/逐项生成）都走挂起 Promise
-  const pickerForRef = useRef<'item' | 'generate'>('item');
-  const pendingItemSourceRef = useRef<((s: { attachmentId: string; fileName: string } | null) => void) | null>(null);
-
   /* eslint-disable react-hooks/set-state-in-effect -- 弹窗打开加载，符合模态惯例 */
   useEffect(() => {
     let cancelled = false;
@@ -246,32 +228,6 @@ export function useLiveScoreStandard(opts: {
     } catch (e) {
       toast.error(userFacingMessage(e, '校验失败'));
     }
-  };
-
-  /** 取源核心（整表生成/逐项生成共用，2026-12-07 融合裁定）：显式 extractSource（完成向导=正式
-   *  盖章版）优先 → 无候选返回 'none'（融合后是合法态：仅按编写内容生成，不再 toast）→
-   *  单候选自动 → 已选沿用 → 多候选需弹选择器（'picker'）。 */
-  const resolveSourceCore = (): { attachmentId: string; fileName: string } | 'picker' | 'none' => {
-    if (extractSource) return extractSource;
-    const candidates = (tenderCandidates ?? []).filter((c) => !!c.id);
-    if (candidates.length === 0) return 'none';
-    if (candidates.length === 1) return { attachmentId: candidates[0].id!, fileName: candidates[0].fileName };
-    if (pickedSource) return pickedSource; // 多文件但本面板已选过源——沿用，避免反复询问
-    return 'picker'; // 多文件：用户裁定须询问读哪一个
-  };
-
-  /** 逐项「AI 补充建议」用（2026-09-27 裁定 + 2026-12-07 融合）——多文件未选时弹选择器并
-   *  Promise 挂起，选定落定 / 取消与无候选都返回 null（调用方按「无文件，仅按编写内容生成」继续）。 */
-  const resolveSourceForItem = (purpose: 'item' | 'generate' = 'item'): Promise<{ attachmentId: string; fileName: string } | null> => {
-    const r = resolveSourceCore();
-    if (r === 'picker') {
-      pickerForRef.current = purpose;
-      setShowSourcePicker(true);
-      return new Promise((resolve) => {
-        pendingItemSourceRef.current = resolve;
-      });
-    }
-    return Promise.resolve(r === 'none' ? null : r);
   };
 
   const createItem = async (input: ScoreItemInput): Promise<boolean> => {
@@ -363,26 +319,6 @@ export function useLiveScoreStandard(opts: {
     return { created, skipped };
   };
 
-  const closeSourcePicker = () => {
-    setShowSourcePicker(false);
-    if (pendingItemSourceRef.current) {
-      pickerForRef.current = 'item';
-      pendingItemSourceRef.current?.(null);
-      pendingItemSourceRef.current = null;
-    }
-  };
-
-  const pickSource = (source: { attachmentId: string; fileName: string }) => {
-    const { attachmentId, fileName } = source;
-    setShowSourcePicker(false);
-    setPickedSource({ attachmentId, fileName });
-    if (pendingItemSourceRef.current) {
-      pickerForRef.current = 'item';
-      pendingItemSourceRef.current?.({ attachmentId, fileName });
-      pendingItemSourceRef.current = null;
-    }
-  };
-
   return {
     bpId,
     stage,
@@ -394,17 +330,12 @@ export function useLiveScoreStandard(opts: {
     staleExportHint,
     tplDims,
     extractCapability,
-    pickedSource,
-    showSourcePicker,
     reloadItems,
     handleValidate,
     createItem,
     saveItemEdit,
     deleteItem,
     applyTemplateResult,
-    closeSourcePicker,
-    pickSource,
-    resolveSourceForItem,
     applyAiSnapshot,
   };
 }
@@ -498,8 +429,6 @@ export function useLocalScoreStandard(opts: {
     staleExportHint: false, // local 无 BidProject 亦无导出记录
     tplDims: { procurementMethod: '', projectCategory: '' },
     extractCapability: false,
-    pickedSource: null,
-    showSourcePicker: false,
     reloadItems: async () => {
       /* 受控态无远端可刷：父级 onChange 回写即重渲染 */
     },
@@ -543,9 +472,6 @@ export function useLocalScoreStandard(opts: {
       const merged = updated.filter((it) => !existing.has(it.name.trim()));
       if (merged.length) commit([...items, ...merged]);
     },
-    closeSourcePicker: () => {},
-    pickSource: () => {},
-    resolveSourceForItem: async () => null,
     applyAiSnapshot: applySnapshotAdditive,
     applySnapshotAdditive,
     localPointOps,

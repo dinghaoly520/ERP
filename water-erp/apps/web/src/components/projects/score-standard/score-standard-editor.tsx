@@ -26,7 +26,6 @@ import { ScorePointsEditor } from './score-points-editor';
 import { ScoringOverviewBar } from './scoring-overview-bar';
 import { SaveTemplateDialog } from './save-template-dialog';
 import { TemplateLibraryDialog } from './template-library-dialog';
-import { ExtractSourcePickerDialog } from './extract-source-picker-dialog';
 import { ScoringAiPreviewDialog } from './scoring-ai-preview-dialog';
 import { BringToProjectDialog } from './bring-to-project-dialog';
 import { viewItemsToSnapshot } from '@/lib/tender-write/scoring-snapshot';
@@ -167,8 +166,8 @@ type ViewProps = {
  *  live / local 两入口挂同一视图。 */
 export function ScoreStandardEditorView({ controller: c, formResetKey, variant = 'standalone', viewOnly, extractSource, tenderCandidates, aiContext, hideClauseLinks }: ViewProps) {
   const {
-    items, bpId, stage, validatedAt, loading, locked, tplDims, showSourcePicker,
-    pickedSource, scoredTotal, sumOk, pointsIncompleteCount, gateWarnText, staleExportHint,
+    items, bpId, stage, validatedAt, loading, locked, tplDims,
+    scoredTotal, sumOk, pointsIncompleteCount, gateWarnText, staleExportHint,
   } = c;
   const [showAdd, setShowAdd] = useState(false);
   const [draft, setDraft] = useState<ItemFormDraft>(emptyItemDraft());
@@ -253,18 +252,15 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
   };
 
   /** 融合生成（2026-12-07 用户裁定：一个「AI生成评分标准」入口）——编写内容为主，
-   *  有可读采购文件则读文件综合生成：多文件弹选择器（取消/无文件 → 不带文件仅按编写内容）；
-   *  带文件时盖章版扫描件 OCR 分钟级，超时放宽到 600s。 */
+   *  有可读采购文件则读文件综合生成。取源不弹窗（同日用户裁定）：显式 extractSource
+   *  （完成向导盖章版指针）用之，否则不传 id 后端自动取该轮最新 03 附件（多版本取最新）。
+   *  带 projectId 时后端可能读文件（扫描件 OCR 分钟级），超时放宽到 600s。 */
   const handleAiGenerate = async () => {
     if (!aiContext && !c.extractCapability) return;
     setAiGenerating(true);
-    let sourceId: string | undefined;
-    if (c.extractCapability) {
-      const src = await c.resolveSourceForItem('generate');
-      sourceId = src?.attachmentId;
-    }
+    const sourceId = extractSource?.attachmentId;
     const controller = new AbortController();
-    const timer = sourceId ? setTimeout(() => controller.abort(), 600_000) : null;
+    const timer = bpId ? setTimeout(() => controller.abort(), 600_000) : null;
     try {
       const snap = await generateScoringStandard(
         {
@@ -657,9 +653,8 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                                     points={points}
                                     onChanged={c.reloadItems}
                                     locked={locked}
-                                    extractSource={extractSource ?? pickedSource}
+                                    extractSource={extractSource}
                                     aiContext={aiContext}
-                                    resolveSource={c.resolveSourceForItem}
                                     pointOps={c.localPointOps}
                                   />
                                 </div>
@@ -818,16 +813,6 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
         />
       )}
 
-      {/* 提取源选择（用户裁定 2026-09-26）：「采购文件」步骤多文件时询问读哪一个；
-          融合后「AI生成评分标准」与逐项「AI 补充建议」共用——选定落定挂起 Promise、取消返回 null */}
-      {showSourcePicker && (
-        <ExtractSourcePickerDialog
-          open
-          candidates={tenderCandidates ?? []}
-          onClose={() => c.closeSourcePicker()}
-          onPick={(attachmentId, fileName) => c.pickSource({ attachmentId, fileName })}
-        />
-      )}
     </div>
   );
 }

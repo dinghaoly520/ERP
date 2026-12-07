@@ -44,6 +44,18 @@ test('逐项「AI 补充建议」无文件也可用（不按无文件收起，�
   assert.match(src, /context: aiContext \? \{ projectName/, '逐项生成请求须带编写内容上下文');
 });
 
+test('AI 入口不弹文件选择窗（多文件自动取最新，2026-12-07 用户裁定）', () => {
+  const view = read('src/components/projects/score-standard/score-standard-editor.tsx');
+  const item = read('src/components/projects/score-standard/score-points-editor.tsx');
+  const hook = read('src/components/projects/score-standard/use-score-standard.ts');
+  for (const [name, src] of [['score-standard-editor', view], ['score-points-editor', item], ['use-score-standard', hook]] as const) {
+    assert.ok(!src.includes('ExtractSourcePickerDialog'), `${name} 不得再挂文件选择弹窗（AI 入口自动取最新 03 附件，多版本取最新）`);
+    assert.ok(!src.includes('showSourcePicker'), `${name} 不得残留选择器开关状态`);
+  }
+  // 取源语义：只认显式 extractSource（完成向导盖章版指针），否则不传 id 走后端自动取最新
+  assert.match(item, /sourceAttachmentId: extractSource\?\.attachmentId/, '逐项请求的源只取显式 extractSource，其余交给后端自动取最新');
+});
+
 test('编写域 live 挂载同时传 aiContext 与 tenderCandidates（内容为主、有文件读文件）', () => {
   const src = read('src/components/tender-write/tender-section-editor.tsx');
   const mountIdx = src.indexOf('<ScoreStandardEditor');
