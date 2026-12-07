@@ -40,9 +40,11 @@ import {
   getBidProjectDetail,
   getBidWorkspace,
   getPublicityStatus,
+  getSunshineAwardResult,
   nudgeSuppliers,
   notifyOpeningDecision,
   type OpeningDecisionNotifyPayload,
+  pushSunshineAwardResult,
   startOpening,
   swapExpertRole,
   updateBidProjectSchedule,
@@ -53,7 +55,15 @@ import {
   type BidWorkspaceExpert,
   type AwardLetterStatus,
   type PublicityStatus,
+  type SunshineAwardResultConfig,
+  type SunshineAwardResultStatus,
 } from '@/lib/api/bid';
+import {
+  SunshineAwardResultDialog,
+  SunshineAwardResultStatusLine,
+  SunshineAwardResultSyncRow,
+} from './sunshine-award-result';
+import { confirmDialog } from '@/components/catalog/confirm-dialog';
 import { ApiError, userFacingMessage } from '@water-erp/client';
 import { getRsvpList, downloadParticipationExport, type RsvpListItem, type RsvpListResult } from '@/lib/api/supplier';
 import { downloadExtractionExport } from '@/lib/api/expert';
@@ -1649,11 +1659,28 @@ function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detai
   const [letterUpPct, setLetterUpPct] = useState(0); // 通知书上传字节进度（2026-11-06）
   const [letterFile, setLetterFile] = useState<File | null>(null);
   const [deliverError, setDeliverError] = useState<string | null>(null);
+  // 阳光采购中标结果（SCM0005，2026-12-07）：发出前勾选随发，发出后可补推/重推——与公告发布向导
+  // 「同步发布至阳光采购平台」同款（默认不勾）；标段/中标人等预填数据与最近一次推送留痕由状态接口返回
+  const [sunshineStatus, setSunshineStatus] = useState<SunshineAwardResultStatus | null>(null);
+  const [sunshineOn, setSunshineOn] = useState(false);
+  const [sunshineConfig, setSunshineConfig] = useState<SunshineAwardResultConfig | null>(null);
+  const [sunshineDialogMode, setSunshineDialogMode] = useState<'save' | 'push' | null>(null);
+  const [sunshineBusy, setSunshineBusy] = useState(false);
+  const [sunshineError, setSunshineError] = useState<string | null>(null);
+  // 弹窗「发布人」预填当前登录人（取不到则留空可手填）
+  const [operatorName, setOperatorName] = useState('');
 
   const refresh = useCallback(() => {
     getPublicityStatus(bidProjectId).then(setStatus).catch(() => {});
     getAwardLetterStatus(bidProjectId).then(setLetters).catch(() => {});
+    getSunshineAwardResult(bidProjectId).then(setSunshineStatus).catch(() => {});
   }, [bidProjectId]);
+
+  useEffect(() => {
+    fetchCurrentUser()
+      .then((u) => setOperatorName(u.displayName || u.username))
+      .catch(() => { /* 会话异常不阻塞：发布人留空可手填 */ });
+  }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -1663,6 +1690,12 @@ function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detai
     const validationError = validateAwardLetterFile(letterFile);
     if (validationError || !letterFile) {
       setDeliverError(validationError);
+      return;
+    }
+    // 阳光采购平台：勾选同步但未完成配置 → 拦截并拉起配置弹窗（与公告发布向导同口径）
+    if (sunshineOn && !sunshineConfig) {
+      setDeliverError('请先完成阳光采购平台中标结果配置，或取消勾选「同步中标结果至阳光采购平台」');
+      setSunshineDialogMode('save');
       return;
     }
     setDelivering(true);
@@ -1680,6 +1713,7 @@ function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detai
           winnerName: winner.supplierName,
           ...(winner.bidPrice != null ? { winnerPrice: `¥${Number(winner.bidPrice).toLocaleString('zh-CN')}` } : {}),
         },
+        ...(sunshineOn && sunshineConfig ? { sunshineResult: sunshineConfig } : {}),
       });
       setLetterFile(null);
       refresh();
@@ -1687,6 +1721,28 @@ function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detai
       setDeliverError(userFacingMessage(error, '中标通知书发出失败，请重试'));
     }
     finally { setDelivering(false); }
+  };
+
+  /** 弹窗保存：save 模式只存配置（随通知书发出）；push 模式（通知书已发出）保存并立即推送 */
+  const handleSunshineSave = async (cfg: SunshineAwardResultConfig) => {
+    if (sunshineDialogMode !== 'push') {
+      setSunshineConfig(cfg);
+      setSunshineOn(true);
+      setSunshineDialogMode(null);
+      return;
+    }
+    setSunshineBusy(true);
+    setSunshineError(null);
+    try {
+      await pushSunshineAwardResult(bidProjectId, cfg);
+      setSunshineConfig(cfg);
+      setSunshineDialogMode(null);
+      refresh();
+    } catch (error) {
+      setSunshineError(userFacingMessage(error, '中标结果推送失败，请重试'));
+    } finally {
+      setSunshineBusy(false);
+    }
   };
 
   if (!status) return null;
@@ -1752,6 +1808,25 @@ function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detai
                 支持 PDF、DOC、DOCX，最大 100 MB；供应商将在门户内查看、下载并签收该文件。
               </p>
               {deliverError && <p role="alert" className="mt-1.5 text-xs font-medium text-[var(--danger)]">{deliverError}</p>}
+              <SunshineAwardResultSyncRow
+                id={`award-letter-${bidProjectId}`}
+                sunshineOn={sunshineOn}
+                configured={Boolean(sunshineConfig)}
+                disabled={delivering}
+                onToggle={async (on) => {
+                  if (!on) { setSunshineOn(false); return; }
+                  // 启用先经确认（与公告发布向导同口径，2026-12-07 用户裁定）：是否属须报送范围由经办判断，
+                  // 确认后发出中标通知书时即推送外部平台；取消则保持未勾选
+                  const ok = await confirmDialog({
+                    title: '同步中标结果至阳光采购平台',
+                    message: '本项目中标结果是否属于按规定须报送天府阳光采购平台的范围？确认后发出中标通知书时将同步推送，请核对无误再确认。',
+                  });
+                  if (!ok) return;
+                  setSunshineOn(true);
+                  setSunshineDialogMode('save');
+                }}
+                onOpenConfig={() => setSunshineDialogMode('save')}
+              />
             </div>
           )}
         </div>
@@ -1813,7 +1888,26 @@ function PublicityBanner({ bidProjectId, detail }: { bidProjectId: string; detai
               )}
             </div>
           ))}
+          <SunshineAwardResultStatusLine
+            record={sunshineStatus?.record ?? null}
+            busy={sunshineBusy}
+            onPush={() => { setSunshineError(null); setSunshineDialogMode('push'); }}
+          />
         </div>
+      )}
+
+      {sunshineDialogMode && (
+        <SunshineAwardResultDialog
+          open
+          mode={sunshineDialogMode}
+          busy={sunshineBusy}
+          error={sunshineError}
+          status={sunshineStatus}
+          operatorName={operatorName}
+          initialConfig={sunshineConfig ?? sunshineStatus?.record?.config ?? null}
+          onClose={() => { if (!sunshineBusy) { setSunshineDialogMode(null); setSunshineError(null); } }}
+          onSave={handleSunshineSave}
+        />
       )}
     </div>
   );

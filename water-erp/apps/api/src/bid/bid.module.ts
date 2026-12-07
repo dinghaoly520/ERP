@@ -35,6 +35,7 @@ import { AdminKeyService } from '../common/crypto/admin-keystore.service';
 import { DualEnvelopeService } from '../common/crypto/dual-envelope.service';
 import { SignatureService } from '../common/crypto/signature.service';
 import { ExpertPairingModule } from '../auth/expert-pairing.module';
+import { SunshinePushService } from '../announcement/sunshine-push.service';
 
 @Module({
   imports: [
@@ -53,7 +54,10 @@ import { ExpertPairingModule } from '../auth/expert-pairing.module';
   ],
   controllers: [BidController, BidPairingController, BidSignPacketController, AdminCertController, NonTenderDealController, OpeningSignController, WorkTemplateController],
   providers: [
-    GbCodeService, BidPairingService, NonTenderDealService, WorkTemplateService, BidService, BidEvaluationResultsService, BidOpeningRecordService, BidDecryptService, BidBondService, BondLedgerService, BidScoreStandardService, BidGateway, ClarificationAiService, ScorePointExtractorService, ScoreStandardValidator, PriceFormulaService, BidSignPacketService, BidSignPacketDocxService, AdminKeyService, SignatureService, DualEnvelopeService, OpeningSignService],
+    GbCodeService, BidPairingService, NonTenderDealService, WorkTemplateService, BidService, BidEvaluationResultsService, BidOpeningRecordService, BidDecryptService, BidBondService, BondLedgerService, BidScoreStandardService, BidGateway, ClarificationAiService, ScorePointExtractorService, ScoreStandardValidator, PriceFormulaService, BidSignPacketService, BidSignPacketDocxService, AdminKeyService, SignatureService, DualEnvelopeService, OpeningSignService,
+    // 阳光采购中标结果（SCM0005）推送：无状态服务，与 AnnouncementModule 那份各注册一份
+    //（两模块已互引，不能走模块导入——同 GbCodeService 双挂先例）
+    SunshinePushService],
   exports: [BidGateway, BidService, ClarificationAiService, AdminKeyService, DualEnvelopeService, BidSignPacketService, ScoreStandardValidator],
 })
 export class BidModule implements OnModuleInit {

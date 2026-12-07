@@ -69,6 +69,11 @@ const UPSTREAM_SLOW_PATH_SUFFIXES = [
   '/ai-identify-field',
   '/extract-initiation',
   '/extract-demand',
+  // 2026-12-07 阳光采购中标结果（SCM0005）推送：同步等平台回执（单次 15 秒超时上限）——随中标通知书
+  // 发出（/award-letter/deliver 带 sunshineResult）与手动推送（/sunshine-award-result/push）两条路径；
+  // 留在 15 秒快速档会在平台迟滞时把「已交付的通知书」掐成 504（交付已落库、响应丢失）
+  '/award-letter/deliver',
+  '/sunshine-award-result/push',
 ];
 // 2026-11-24 同审计：extract-tender-fields / analyze-direct-procurement 客户端自带
 // 150s/180s AbortController 兜底（api/project-management.ts），代理档必须 ≥ 客户端预算

@@ -4,6 +4,7 @@ import { ApiTags, ApiOperation, ApiCookieAuth, ApiConsumes } from '@nestjs/swagg
 import { FileInterceptor } from '@nestjs/platform-express';
 import { BidService } from './bid.service';
 import { portalSourceOf } from '../common/portal-source.util';
+import type { SunshineAwardResultConfigDto } from '../announcement/sunshine-push.service';
 import { BondLedgerService } from './bond-ledger.service';
 import { BidBondService } from './bid-bond.service';
 import { BidEvaluationResultsService } from './bid-evaluation-results.service';
@@ -409,12 +410,27 @@ export class BidController {
 
   @Post('projects/:id/award-letter/deliver')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'A3: 推送中标通知书给中标供应商' })
+  @ApiOperation({ summary: 'A3: 推送中标通知书给中标供应商（带 sunshineResult 即随发阳光采购中标结果）' })
   deliverAwardLetter(
     @Param('id') id: string,
-    @Body() dto: { winnerName: string; winnerSupplierId?: string; content?: Record<string, unknown>; letterAssetId?: string },
+    @Body() dto: {
+      winnerName: string; winnerSupplierId?: string; content?: Record<string, unknown>; letterAssetId?: string;
+      sunshineResult?: SunshineAwardResultConfigDto;
+    },
     @CurrentUser('sub') userId?: string,
   ) { return this.bidService.deliverAwardLetter(id, dto, userId); }
+
+  @Get('projects/:id/sunshine-award-result')
+  @ApiOperation({ summary: '阳光采购中标结果（SCM0005）：区块预填数据与最近一次推送结果' })
+  getSunshineAwardResult(@Param('id') id: string) { return this.bidService.getSunshineAwardResult(id); }
+
+  @Post('projects/:id/sunshine-award-result/push')
+  @ApiOperation({ summary: '阳光采购中标结果（SCM0005）：推送或重新推送（须已发出中标通知书）' })
+  pushSunshineAwardResult(
+    @Param('id') id: string,
+    @Body() dto: SunshineAwardResultConfigDto,
+    @CurrentUser('sub') userId?: string,
+  ) { return this.bidService.pushSunshineAwardResult(id, dto, userId); }
 
   @Get('projects/:id/workspace')
   @ApiOperation({ summary: '项目工作台（供应商/标书/专家组聚合，开标准备判断）' })

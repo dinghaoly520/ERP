@@ -505,8 +505,58 @@ export function deliverAwardLetter(bidProjectId: string, data: {
   winnerSupplierId?: string;
   content?: Record<string, unknown>;
   letterAssetId: string;
+  /** 随发阳光采购中标结果（SCM0005）——带即推送；不带则只发通知书 */
+  sunshineResult?: SunshineAwardResultConfig;
 }) {
   return api.post(`/bid/projects/${bidProjectId}/award-letter/deliver`, data);
+}
+
+/** 阳光采购平台中标结果（SCM0005，2026-12-07）推送配置——随中标通知书发出，或在中标通知书区块单独推送 */
+export interface SunshineAwardResultConfig {
+  /** 结果公示内容（必传，≤5000 字） */
+  content: string;
+  /** 发布人名称（必传，≤100 字；预填当前登录人） */
+  issueUserName: string;
+  /** 是否对外发布公示（1 是 / 0 否，预填 1） */
+  isPublicityPublish: 0 | 1;
+  /** 供应商唯一标识（必传；预填中标人统一社会信用代码） */
+  companyUnique: string;
+}
+
+/** 最近一次中标结果推送留痕（后端 SunshineAwardResultRecord 镜像） */
+export interface SunshineAwardResultRecord {
+  at: string;
+  baseUrl: string;
+  ok: boolean;
+  /** 推送未启用或未配置——未外发 */
+  skipped?: boolean;
+  /** 本地前置校验未过（信用代码/中标金额缺失）——未外发 */
+  blocked?: boolean;
+  config: { content: string; issueUserName: string; isPublicityPublish: 0 | 1 };
+  results: Array<{ iface: string; path: string; status: number; message: string }>;
+}
+
+/** GET /bid/projects/:id/sunshine-award-result：区块预填数据（系统解析的定标事实）+ 最近一次推送留痕 */
+export interface SunshineAwardResultStatus {
+  /** 招标计划（标段）唯一标识（与首发公告推送的基础信息同键） */
+  planUnique: string;
+  packageName: string;
+  winner: { supplierName: string; creditCode: string | null; winningAmount: number | null } | null;
+  record: SunshineAwardResultRecord | null;
+}
+
+export function getSunshineAwardResult(bidProjectId: string) {
+  return api.get<SunshineAwardResultStatus>(
+    `/bid/projects/${bidProjectId}/sunshine-award-result`,
+  );
+}
+
+/** 中标结果推送/重新推送（须已发出中标通知书；配置随请求提交，结果同步返回） */
+export function pushSunshineAwardResult(bidProjectId: string, config: SunshineAwardResultConfig) {
+  return api.post<SunshineAwardResultRecord>(
+    `/bid/projects/${bidProjectId}/sunshine-award-result/push`,
+    config,
+  );
 }
 
 /** A3: 中标通知书签收状态 */

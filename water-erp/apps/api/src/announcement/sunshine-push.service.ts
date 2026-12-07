@@ -8,24 +8,76 @@ import { PrismaService } from '../prisma/prisma.service';
  * 组织的配置），在公告发布后推送两类报文：
  *   1. SCM0001 招标基础信息 → POST {base}/dataService/import/information（公告数据依赖基础信息先行，status=4 即未先推）
  *   2. 公告侧接口按类目 → SCM0002 /announcement（采购公告）/ SCM0004 /publicity（中标公示）/ SCM0006 /termination（终止招标）
+ *   3. SCM0003 /announcementChanges（变更公告，单接口直发）
+ *
+ * 另承接中标结果 SCM0005 /result（2026-12-07）：不走公告快照——中标通知书发出时随发，或事后在
+ * 中标通知书区块手动推送（bid.service 解析既成事实后调 onAwardResult）。
  *
  * env（未配置或未启用 → 跳过，公告照常发布，结果记 skipped）：
  *   SUNSHINE_PUSH_ENABLED（默认 false；true 才外发）
  *   SUNSHINE_API_URL（环境基址，如测试 http://platformtest.scjzy.net（V2.0.6.1 起，旧 preplatform2 已废）/ 生产 https://platform.hxyc.com.cn）
  *   SUNSHINE_IDENTITY（平台方分配的身份识别编码）
  *
- * 结果留痕 metadata.sunshinePushResult（at/baseUrl/ok/results[{iface,path,status,message}]），
- * 发布不因推送失败回滚（联调期观察留痕即可）；重发=同 unique 重复推送（语义联调确认点，代码已记注释）。
+ * 结果留痕：公告推送写 metadata.sunshinePushResult（at/baseUrl/ok/results[{iface,path,status,message}]）；
+ * 中标结果推送写 SystemConfig `sunshine:award-result:<projectId>`（中标通知书行会被供应商门户整行
+ * 透出，留痕不落 AwardLetterDelivery）。发布不因推送失败回滚（联调期观察留痕即可）；
+ * 重发=同 unique 重复推送（语义联调确认点，代码已记注释）。
  */
 
-/** 接口编码 → 平台路径（文档 V2.0.5「接口地址」列） */
+/** 接口编码 → 平台路径（文档「接口地址」列） */
 const SCM_PATHS: Record<string, string> = {
   SCM0001: '/dataService/import/information',
   SCM0002: '/dataService/import/announcement',
-  SCM0004: '/dataService/import/publicity',
-  SCM0006: '/dataService/import/termination',
   SCM0003: '/dataService/import/announcementChanges',
+  SCM0004: '/dataService/import/publicity',
+  SCM0005: '/dataService/import/result',
+  SCM0006: '/dataService/import/termination',
 };
+
+/** 中标结果推送配置（中标通知书区块「同步中标结果至阳光采购平台」弹窗提交的内容，前后端同名镜像） */
+export interface SunshineAwardResultConfigDto {
+  /** 结果公示内容（文档必传，≤5000 字） */
+  content: string;
+  /** 发布人名称（文档必传；缺省回落操作人姓名） */
+  issueUserName?: string;
+  /** 是否对外发布公示（文档选填；缺省 1） */
+  isPublicityPublish?: 0 | 1;
+  /** 供应商唯一标识（文档必传；缺省取统一社会信用代码） */
+  companyUnique?: string;
+}
+
+/** 中标结果（SCM0005）推送输入——中标通知书发出链路解析好的既成事实 */
+export interface SunshineAwardResultInput {
+  projectId: string;
+  /** 招标计划（标段）唯一标识 = SCM0001 的 unique（首发公告按项目管理项 id 推送，此处同键） */
+  planUnique: string;
+  packageName: string;
+  supplierName: string;
+  /** 统一社会信用代码（winnings.supplierCode，文档必传；档案缺失则不外发） */
+  creditCode: string | null;
+  /** 中标金额（万元，4 位小数；缺失则不外发） */
+  winningAmount: number | null;
+  /** 供应商唯一标识（winnings.companyUnique，文档必传） */
+  companyUnique: string;
+  content: string;
+  issueUserName: string;
+  isPublicityPublish: 0 | 1;
+}
+
+/** 中标结果推送留痕（SystemConfig sunshine:award-result:<projectId> 的值） */
+export interface SunshineAwardResultRecord {
+  at: string;
+  baseUrl: string;
+  ok: boolean;
+  /** 推送未启用或未配置——未外发 */
+  skipped?: boolean;
+  /** 本地前置校验未过（信用代码/中标金额缺失）——未外发 */
+  blocked?: boolean;
+  config: { content: string; issueUserName: string; isPublicityPublish: 0 | 1 };
+  results: Array<{ iface: string; path: string; status: number; message: string }>;
+}
+
+const awardResultKey = (projectId: string) => `sunshine:award-result:${projectId}`;
 
 /** 发布向导写入的快照（sunshine-platform-dialog SunshinePublishConfig 镜像——字段以文档为准） */
 interface SunshineSnapshot {
@@ -237,6 +289,81 @@ export class SunshinePushService {
       return { status: Number.isFinite(status) ? status : -1, message: String(data.message ?? data.msg ?? '') };
     } catch (e) {
       return { status: -1, message: (e as Error).message };
+    }
+  }
+
+  /** 中标结果（SCM0005）推送——中标通知书发出时随发，或事后在中标通知书区块手动推送（bid.service 调用）。
+   *  单接口直发：招标基础信息已由首发公告建立，不前置 SCM0001。全程不抛——结果写
+   *  SystemConfig `sunshine:award-result:<projectId>` 并返回，供接口回显与区块展示。 */
+  async onAwardResult(input: SunshineAwardResultInput): Promise<SunshineAwardResultRecord> {
+    const path = SCM_PATHS.SCM0005;
+    const config = { content: input.content, issueUserName: input.issueUserName, isPublicityPublish: input.isPublicityPublish };
+    const enabled = process.env.SUNSHINE_PUSH_ENABLED === 'true';
+    const base = process.env.SUNSHINE_API_URL?.trim().replace(/\/+$/, '') ?? '';
+    const identity = process.env.SUNSHINE_IDENTITY?.trim();
+    const build = (patch: Partial<SunshineAwardResultRecord>): SunshineAwardResultRecord => ({
+      at: new Date().toISOString(), baseUrl: base, ok: false, config, results: [], ...patch,
+    });
+
+    let record: SunshineAwardResultRecord;
+    if (!enabled || !base || !identity) {
+      record = build({ skipped: true, results: [{ iface: 'SCM0005', path, status: -1, message: '推送未启用或未配置，请联系管理员' }] });
+    } else if (!input.creditCode) {
+      record = build({ blocked: true, results: [{ iface: 'SCM0005', path, status: -1, message: '中标供应商档案缺少统一社会信用代码，未推送' }] });
+    } else if (input.winningAmount == null) {
+      record = build({ blocked: true, results: [{ iface: 'SCM0005', path, status: -1, message: '中标金额缺失，未推送' }] });
+    } else {
+      const r = await this.post(`${base}${path}`, {
+        identity,
+        planUnique: input.planUnique,
+        unique: `${input.planUnique}-result`, // 同标段重复推送=覆盖上一版（平台重发语义）
+        content: input.content,
+        publishTime: localApiNow(),
+        issueUserName: input.issueUserName,
+        isPublicityPublish: input.isPublicityPublish,
+        winnings: [{
+          packageName: input.packageName,
+          packageUnique: input.planUnique,
+          supplierName: input.supplierName,
+          supplierCode: input.creditCode,
+          winningAmount: input.winningAmount,
+          companyUnique: input.companyUnique,
+        }],
+      });
+      record = build({ ok: r.status === 0, results: [{ iface: 'SCM0005', path, ...r }] });
+    }
+
+    await this.recordAwardResult(input.projectId, record);
+    if (record.ok) this.logger.log(`阳光采购中标结果推送完成 (projectId=${input.projectId}): SCM0005=0`);
+    else this.logger.warn(`阳光采购中标结果推送未成功 (projectId=${input.projectId}): ${record.results[0]?.message ?? ''}`);
+    return record;
+  }
+
+  /** 最近一次中标结果推送留痕（无记录/读取失败 → null，不阻断状态查询） */
+  async getAwardResult(projectId: string): Promise<SunshineAwardResultRecord | null> {
+    if (!this.prisma) return null;
+    try {
+      const row = await this.prisma.systemConfig.findUnique({ where: { key: awardResultKey(projectId) } });
+      if (!row) return null;
+      const parsed = JSON.parse(row.value) as SunshineAwardResultRecord;
+      return parsed && Array.isArray(parsed.results) ? parsed : null;
+    } catch (e) {
+      this.logger.warn(`阳光采购中标结果留痕读取失败 (projectId=${projectId}): ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  /** 中标结果留痕落 SystemConfig（整条覆盖=只留最近一次；失败不抛——推送留痕尽力而为） */
+  private async recordAwardResult(projectId: string, record: SunshineAwardResultRecord): Promise<void> {
+    if (!this.prisma) return;
+    try {
+      await this.prisma.systemConfig.upsert({
+        where: { key: awardResultKey(projectId) },
+        update: { value: JSON.stringify(record) },
+        create: { key: awardResultKey(projectId), value: JSON.stringify(record) },
+      });
+    } catch (e) {
+      this.logger.warn(`阳光采购中标结果留痕写入失败 (projectId=${projectId}): ${(e as Error).message}`);
     }
   }
 

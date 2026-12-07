@@ -107,3 +107,113 @@ describe('SunshinePushService', () => {
     expect(prisma.announcement.update).not.toHaveBeenCalled();
   });
 });
+
+/* 中标结果（SCM0005，2026-12-07）：不走公告快照——中标通知书发出链路解析好既成事实后调 onAwardResult。
+   锁定：单接口直发 /result（不前置 SCM0001）、unique 派生自 planUnique、winnings 字段齐、
+   信用代码/金额缺失不外发、env 未配 skipped、留痕落 SystemConfig 而非公告。 */
+describe('SunshinePushService — 中标结果 SCM0005', () => {
+  let service: SunshinePushService;
+  const fetchMock = jest.fn();
+  const prisma = {
+    systemConfig: { upsert: jest.fn().mockResolvedValue({}), findUnique: jest.fn() },
+    announcement: { update: jest.fn().mockResolvedValue({}) },
+  };
+  const input = {
+    projectId: 'bid-1',
+    planUnique: 'pmi-1',
+    packageName: '钻机采购',
+    supplierName: '甲公司',
+    creditCode: '91510000MA000000XX',
+    winningAmount: 118.5,
+    companyUnique: '91510000MA000000XX',
+    content: '钻机采购项目中标结果：中标人甲公司，中标金额 118.5 万元。',
+    issueUserName: '张三',
+    isPublicityPublish: 1 as const,
+  };
+
+  beforeAll(() => { global.fetch = fetchMock as unknown as typeof fetch; });
+  afterAll(() => { // @ts-expect-error 恢复宿主 fetch
+    delete global.fetch; });
+  beforeEach(() => {
+    fetchMock.mockReset();
+    prisma.systemConfig.upsert.mockReset().mockResolvedValue({});
+    prisma.systemConfig.findUnique.mockReset();
+    Object.entries(ENV).forEach(([k, v]) => (process.env[k] = v));
+    service = new SunshinePushService(prisma as never);
+  });
+  afterEach(() => { Object.keys(ENV).forEach(k => delete process.env[k]); });
+
+  const lastRecord = () => JSON.parse(prisma.systemConfig.upsert.mock.calls[prisma.systemConfig.upsert.mock.calls.length - 1][0].create.value);
+
+  it('单接口直发 /result：不前置基础信息，unique 派生自 planUnique，winnings 字段齐、金额为万元原值', async () => {
+    fetchMock.mockResolvedValue({ json: async () => ({ status: 0, msg: '成功' }) } as unknown as Response);
+    const record = await service.onAwardResult(input);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://preplatform2.scjzy.net/dataService/import/result');
+    const p = JSON.parse(init.body);
+    expect(p).toMatchObject({
+      identity: 'test-identity-0001',
+      planUnique: 'pmi-1',
+      unique: 'pmi-1-result',
+      content: input.content,
+      issueUserName: '张三',
+      isPublicityPublish: 1,
+      winnings: [{
+        packageName: '钻机采购', packageUnique: 'pmi-1', supplierName: '甲公司',
+        supplierCode: '91510000MA000000XX', winningAmount: 118.5, companyUnique: '91510000MA000000XX',
+      }],
+    });
+    expect(p.publishTime).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(record.ok).toBe(true);
+    // 留痕落 SystemConfig（按项目键、整条覆盖），不碰公告 metadata
+    expect(prisma.systemConfig.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { key: 'sunshine:award-result:bid-1' },
+      update: { value: expect.any(String) },
+    }));
+    expect(lastRecord().ok).toBe(true);
+    expect(prisma.announcement.update).not.toHaveBeenCalled();
+  });
+
+  it('平台返回非 0（status=4 主体缺失）→ ok=false 留痕带平台原因，不抛出', async () => {
+    fetchMock.mockResolvedValue({ json: async () => ({ status: 4, message: '主体数据缺失' }) } as unknown as Response);
+    const record = await service.onAwardResult(input);
+    expect(record.ok).toBe(false);
+    expect(record.results[0]).toMatchObject({ iface: 'SCM0005', status: 4, message: '主体数据缺失' });
+    expect(lastRecord().ok).toBe(false);
+  });
+
+  it('信用代码缺失 → 本地拦下不外发（blocked 留痕）', async () => {
+    const record = await service.onAwardResult({ ...input, creditCode: null });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(record).toMatchObject({ ok: false, blocked: true });
+    expect(record.results[0].message).toContain('统一社会信用代码');
+    expect(lastRecord().blocked).toBe(true);
+  });
+
+  it('中标金额缺失 → 本地拦下不外发', async () => {
+    const record = await service.onAwardResult({ ...input, winningAmount: null });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(record.blocked).toBe(true);
+    expect(record.results[0].message).toContain('中标金额');
+  });
+
+  it('env 未启用 → skipped 留痕、不触网', async () => {
+    delete process.env.SUNSHINE_PUSH_ENABLED;
+    const record = await service.onAwardResult(input);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(record.skipped).toBe(true);
+    expect(lastRecord().skipped).toBe(true);
+  });
+
+  it('getAwardResult：读回留痕；无记录/坏 JSON → null 不抛', async () => {
+    prisma.systemConfig.findUnique.mockResolvedValueOnce({ value: JSON.stringify({ at: 't', baseUrl: 'b', ok: true, config: {}, results: [] }) });
+    expect(await service.getAwardResult('bid-1')).toMatchObject({ ok: true });
+    expect(prisma.systemConfig.findUnique).toHaveBeenCalledWith({ where: { key: 'sunshine:award-result:bid-1' } });
+    prisma.systemConfig.findUnique.mockResolvedValueOnce(null);
+    expect(await service.getAwardResult('bid-1')).toBeNull();
+    prisma.systemConfig.findUnique.mockResolvedValueOnce({ value: '{坏' });
+    expect(await service.getAwardResult('bid-1')).toBeNull();
+  });
+});

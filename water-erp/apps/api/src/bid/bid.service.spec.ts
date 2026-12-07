@@ -5789,6 +5789,160 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   });
 });
 
+/* 阳光采购中标结果（SCM0005，2026-12-07）：中标通知书区块「同步中标结果至阳光采购平台」。
+   锁定：随发只读评标结果/供应商档案并交推送服务（金额 元→万元 4 位小数、标段键=项目管理项 id）、
+   配置有误在落库前拒绝、不带配置零推送、手动推送须已发出通知书、发布人留空回落操作人姓名。 */
+describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => {
+  let svc: any;
+  let prisma: any;
+  let sunshinePush: any;
+
+  const CONFIG = { content: '中标结果公示内容', issueUserName: '张三', isPublicityPublish: 1 as const };
+  const letterReady = () => {
+    prisma.bidProject.findUnique.mockResolvedValue({
+      stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: 'pmi-1',
+    });
+    prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
+    prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: 1185000 });
+    prisma.bidSupplier.findUnique.mockImplementation(({ select }: any) =>
+      select?.supplier?.select?.creditCode
+        ? { supplier: { creditCode: ' 91510000MA000000XX ' } }
+        : { supplier: { userId: 'u-win' } });
+  };
+
+  beforeEach(async () => {
+    prisma = {
+      bidProject: { findUnique: jest.fn() },
+      announcement: { findFirst: jest.fn() },
+      bidEvaluationResult: { findFirst: jest.fn() },
+      awardLetterDelivery: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'd1' }),
+        updateMany: jest.fn(),
+      },
+      contract: { findFirst: jest.fn().mockResolvedValue(null) },
+      contractFulfillment: { findFirst: jest.fn().mockResolvedValue(null) },
+      fileAsset: { findFirst: jest.fn().mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1_024 }) },
+      supplier: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+      supplierBidSubmission: { findMany: jest.fn().mockResolvedValue([]) },
+      bidSupplier: { findUnique: jest.fn() },
+      projectManagementItem: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
+      user: { findUnique: jest.fn() },
+    };
+    prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
+    const { Test } = require('@nestjs/testing');
+    const module = await Test.createTestingModule({
+      providers: [
+        { provide: 'BidService', useFactory: async () => {
+          const { BidService } = await import('./bid.service');
+          const instance: any = Object.create(BidService.prototype);
+          instance.prisma = prisma;
+          instance.notificationService = { sendToRole: jest.fn(), sendToUser: jest.fn().mockResolvedValue({}) };
+          instance.logger = { warn: jest.fn() };
+          instance.resolveAnnouncementCodes = jest.fn(async (p: any) => [p.projectCode]);
+          sunshinePush = { onAwardResult: jest.fn().mockResolvedValue({ ok: true }), getAwardResult: jest.fn().mockResolvedValue(null) };
+          instance.sunshinePush = sunshinePush;
+          return instance;
+        } },
+      ],
+    }).compile();
+    svc = module.get('BidService');
+  });
+
+  it('随发：解析既成事实后交推送服务——标段键=项目管理项 id、金额 元→万元 4 位小数、信用代码去空白', async () => {
+    letterReady();
+    await svc.deliverAwardLetter('p1', { winnerName: '中标公司', letterAssetId: 'letter-1', sunshineResult: CONFIG }, 'actor-1');
+    expect(sunshinePush.onAwardResult).toHaveBeenCalledTimes(1);
+    expect(sunshinePush.onAwardResult).toHaveBeenCalledWith({
+      projectId: 'p1',
+      planUnique: 'pmi-1',
+      packageName: 'P',
+      supplierName: '中标公司',
+      creditCode: '91510000MA000000XX',
+      winningAmount: 118.5,
+      companyUnique: '91510000MA000000XX', // 未单给供应商标识 → 回落信用代码
+      content: '中标结果公示内容',
+      issueUserName: '张三',
+      isPublicityPublish: 1,
+    });
+  });
+
+  it('不带配置 → 通知书照常发出、零推送', async () => {
+    letterReady();
+    await svc.deliverAwardLetter('p1', { winnerName: '中标公司', letterAssetId: 'letter-1' }, 'actor-1');
+    expect(prisma.awardLetterDelivery.create).toHaveBeenCalled();
+    expect(sunshinePush.onAwardResult).not.toHaveBeenCalled();
+  });
+
+  it('配置有误（公示内容为空）→ 落库前拒绝 400，零交付零推送', async () => {
+    letterReady();
+    await expect(svc.deliverAwardLetter('p1', { winnerName: '中标公司', letterAssetId: 'letter-1', sunshineResult: { ...CONFIG, content: '  ' } }, 'actor-1'))
+      .rejects.toMatchObject({ response: { code: 'SUNSHINE_RESULT_CONFIG_INVALID' } });
+    expect(prisma.awardLetterDelivery.create).not.toHaveBeenCalled();
+    expect(sunshinePush.onAwardResult).not.toHaveBeenCalled();
+  });
+
+  it('推送服务缺位（单测直构/独立进程）→ 随发静默跳过，不抛', async () => {
+    letterReady();
+    svc.sunshinePush = undefined;
+    await expect(svc.deliverAwardLetter('p1', { winnerName: '中标公司', letterAssetId: 'letter-1', sunshineResult: CONFIG }, 'actor-1'))
+      .resolves.toEqual({ id: 'd1' });
+  });
+
+  it('手动推送：未发出中标通知书 → 409 AWARD_RESULT_BEFORE_LETTER 零推送', async () => {
+    prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: null });
+    prisma.awardLetterDelivery.findFirst.mockResolvedValue(null);
+    await expect(svc.pushSunshineAwardResult('p1', CONFIG, 'actor-1'))
+      .rejects.toMatchObject({ response: { code: 'AWARD_RESULT_BEFORE_LETTER' } });
+    expect(sunshinePush.onAwardResult).not.toHaveBeenCalled();
+  });
+
+  it('手动推送：发布人留空 → 回落操作人姓名；无宿主项目管理项 → 标段键回落项目编号；对外公示缺省 1', async () => {
+    prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: null });
+    prisma.awardLetterDelivery.findFirst.mockResolvedValue({ id: 'd1' });
+    prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: 1185000 });
+    prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { creditCode: '91510000MA000000XX' } });
+    prisma.user.findUnique.mockResolvedValue({ displayName: '李四', username: 'lisi' });
+
+    const record = await svc.pushSunshineAwardResult('p1', { content: '内容', companyUnique: 'SUP-000001' }, 'actor-1');
+    expect(record).toEqual({ ok: true });
+    expect(sunshinePush.onAwardResult).toHaveBeenCalledWith(expect.objectContaining({
+      planUnique: 'GK-1', issueUserName: '李四', isPublicityPublish: 1, companyUnique: 'SUP-000001',
+    }));
+  });
+
+  it('手动推送：发布人留空且操作人查不到 → 400 SUNSHINE_RESULT_CONFIG_INVALID', async () => {
+    prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: 'pmi-1' });
+    prisma.awardLetterDelivery.findFirst.mockResolvedValue({ id: 'd1' });
+    prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: 1185000 });
+    prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { creditCode: '91510000MA000000XX' } });
+    prisma.user.findUnique.mockResolvedValue(null);
+    await expect(svc.pushSunshineAwardResult('p1', { content: '内容' }, 'actor-1'))
+      .rejects.toMatchObject({ response: { code: 'SUNSHINE_RESULT_CONFIG_INVALID' } });
+    expect(sunshinePush.onAwardResult).not.toHaveBeenCalled();
+  });
+
+  it('区块预填：返回标段键/标包名/中标人（信用代码+万元金额）与最近一次推送留痕', async () => {
+    prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: 'pmi-1' });
+    prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: '1500000' });
+    prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { creditCode: null } });
+    sunshinePush.getAwardResult.mockResolvedValue({ ok: false, results: [] });
+
+    const res = await svc.getSunshineAwardResult('p1');
+    expect(res).toEqual({
+      planUnique: 'pmi-1',
+      packageName: 'P',
+      winner: { supplierName: '中标公司', creditCode: null, winningAmount: 150 },
+      record: { ok: false, results: [] },
+    });
+    // 无 rank1 推荐记录 → winner null（不抛）
+    prisma.bidEvaluationResult.findFirst.mockResolvedValue(null);
+    sunshinePush.getAwardResult.mockResolvedValue(null);
+    expect((await svc.getSunshineAwardResult('p1')).winner).toBeNull();
+  });
+});
+
 describe('P1-5 — 评委名单评标前保密（EXPERTS_CONFIDENTIAL）', () => {
   let svc: any;
   let prisma: any;

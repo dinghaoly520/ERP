@@ -71,6 +71,11 @@ import { findCrossWindowExperts, findOpenEvaluationWindows, generateRoomCode, no
 import { BidIntentOversightService } from '../supplier/bid-intent-oversight.service';
 import { ExpertPairingRegistry } from '../auth/expert-pairing.registry';
 import { budgetNumberOrNull } from '../common/budget-number.util';
+import {
+  SunshinePushService,
+  type SunshineAwardResultConfigDto,
+  type SunshineAwardResultRecord,
+} from '../announcement/sunshine-push.service';
 import JSZip = require('jszip');
 
 /** AI 分析「卡住」判定阈值：bidder 处于中间态且 updatedAt 停摆超过该时长（单家 OCR+LLM 约 5-15 分钟，30 分钟留足余量） */
@@ -88,6 +93,30 @@ const AWARD_LETTER_MIME_TYPES = new Set([
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
+
+/** 阳光采购中标结果（SCM0005）溯源键：招标计划（标段）唯一标识 = 首发公告 SCM0001 的 unique
+ *  （发布向导按项目管理项 id 推送）；无宿主项目管理项的存量项目回落投标项目编号 */
+function sunshinePlanUnique(project: { projectManagementItemId: string | null; projectCode: string }): string {
+  return project.projectManagementItemId || project.projectCode;
+}
+
+/** 评标结果中标价（元）→ 文档中标金额（万元，4 位小数，与发布弹窗候选单位口径一致）；缺失/非法 → null */
+function sunshineWinningAmountWan(bidPrice: unknown): number | null {
+  if (bidPrice == null) return null;
+  const yuan = Number(bidPrice);
+  return Number.isFinite(yuan) ? +(yuan / 10000).toFixed(4) : null;
+}
+
+/** 中标结果推送配置校验（文档字段长度；发布人留空由推送时回落操作人姓名，不在此拦） */
+function assertSunshineResultConfig(config: SunshineAwardResultConfigDto): void {
+  const fail = (error: string) => { throw new BadRequestException({ error, code: 'SUNSHINE_RESULT_CONFIG_INVALID' }); };
+  if (!config?.content?.trim()) fail('请填写结果公示内容');
+  if (config.content.trim().length > 5000) fail('结果公示内容不得超过 5000 字');
+  if ((config.issueUserName?.trim().length ?? 0) > 100) fail('发布人名称不得超过 100 字');
+  if (config.isPublicityPublish !== undefined && config.isPublicityPublish !== 0 && config.isPublicityPublish !== 1) {
+    fail('是否对外发布公示取值有误');
+  }
+}
 
 /** 留痕时间戳：本地时区可读格式（YYYY-MM-DD HH:mm）——裸 ISO 对用户即串码观感 */
 function formatNoteTime(d: Date): string {
@@ -123,6 +152,9 @@ export class BidService {
     @Optional()
     @InjectQueue(QUEUE_NAMES.BIDDER_PROCESSING)
     private readonly bidderQueue?: Queue,
+    // 阳光采购中标结果（SCM0005）推送：BidModule 自带一份 SunshinePushService（无状态，与
+    // AnnouncementModule 那份互不相干——两模块已互引，不走模块导入）；@Optional 同款（单测直构降级）
+    @Optional() private readonly sunshinePush?: SunshinePushService,
   ) {}
 
   private readonly logger = new Logger(BidService.name);
@@ -4931,9 +4963,14 @@ export class BidService {
   /** A3: 推送中标通知书给中标供应商 */
   async deliverAwardLetter(
     projectId: string,
-    dto: { winnerName: string; winnerSupplierId?: string; content?: Record<string, unknown>; letterAssetId?: string },
+    dto: {
+      winnerName: string; winnerSupplierId?: string; content?: Record<string, unknown>; letterAssetId?: string;
+      /** 随发阳光采购中标结果（SCM0005）——带即推送；配置有误在落库前拒绝 */
+      sunshineResult?: SunshineAwardResultConfigDto;
+    },
     actorId?: string,
   ) {
+    if (dto.sunshineResult) assertSunshineResultConfig(dto.sunshineResult);
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: { name: true, projectCode: true, projectManagementItemId: true, stage: true },
@@ -5229,7 +5266,103 @@ export class BidService {
       }
     } catch { /* 落标通知失败不阻塞中标通知书（法45条义务由重发路径兜底） */ }
 
+    // 阳光采购中标结果（SCM0005）随发：定标事实已由上面的交付落库，推送只读评标结果与供应商档案；
+    // 同步等待（平台侧单次 15 秒超时上限），响应回来时留痕已落、区块即能显示推送结果。
+    // 任何异常只告警——不改写已发出的通知书，事后可从区块手动补推
+    if (dto.sunshineResult) {
+      try {
+        await this.doPushSunshineAwardResult(projectId, project, dto.sunshineResult, actorId);
+      } catch (e) {
+        this.logger.warn(`阳光采购中标结果随发推送异常 project=${projectId}: ${String(e)}`);
+      }
+    }
+
     return delivery;
+  }
+
+  /** 阳光采购中标结果（SCM0005）：区块预填数据 + 最近一次推送留痕（只读，无闸门） */
+  async getSunshineAwardResult(projectId: string) {
+    const project = await this.prisma.bidProject.findUnique({
+      where: { id: projectId },
+      select: { name: true, projectCode: true, projectManagementItemId: true },
+    });
+    if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
+    // 中标人与通知书出口同一查询（rank1 推荐）——推送的就是收到通知书的那一家
+    const winner = await this.prisma.bidEvaluationResult.findFirst({
+      where: { projectId, recommended: true, rank: 1 },
+      select: { supplierId: true, supplierName: true, bidPrice: true },
+    });
+    const creditCode = winner ? await this.resolveWinnerCreditCode(winner.supplierId) : null;
+    return {
+      planUnique: sunshinePlanUnique(project),
+      packageName: project.name,
+      winner: winner
+        ? { supplierName: winner.supplierName, creditCode, winningAmount: sunshineWinningAmountWan(winner.bidPrice) }
+        : null,
+      record: (await this.sunshinePush?.getAwardResult(projectId)) ?? null,
+    };
+  }
+
+  /** 阳光采购中标结果（SCM0005）手动推送/重新推送——须已发出中标通知书（定标事实已成立） */
+  async pushSunshineAwardResult(projectId: string, config: SunshineAwardResultConfigDto, actorId?: string) {
+    assertSunshineResultConfig(config);
+    const project = await this.prisma.bidProject.findUnique({
+      where: { id: projectId },
+      select: { name: true, projectCode: true, projectManagementItemId: true },
+    });
+    if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
+    const delivered = await this.prisma.awardLetterDelivery.findFirst({ where: { projectId }, select: { id: true } });
+    if (!delivered) {
+      throw new ConflictException({ error: '请先发出中标通知书，再推送中标结果', code: 'AWARD_RESULT_BEFORE_LETTER' });
+    }
+    return this.doPushSunshineAwardResult(projectId, project, config, actorId);
+  }
+
+  /** 解析中标人信用代码/金额并交推送服务（随发与手动推送共用；发布人留空回落操作人姓名） */
+  private async doPushSunshineAwardResult(
+    projectId: string,
+    project: { name: string; projectCode: string; projectManagementItemId: string | null },
+    config: SunshineAwardResultConfigDto,
+    actorId?: string,
+  ): Promise<SunshineAwardResultRecord | null> {
+    if (!this.sunshinePush) return null;
+    const winner = await this.prisma.bidEvaluationResult.findFirst({
+      where: { projectId, recommended: true, rank: 1 },
+      select: { supplierId: true, supplierName: true, bidPrice: true },
+    });
+    if (!winner) {
+      throw new BadRequestException({ error: '缺少中标候选人推荐记录，无法推送中标结果', code: 'WINNER_MISMATCH' });
+    }
+    const creditCode = await this.resolveWinnerCreditCode(winner.supplierId);
+    let issueUserName = config.issueUserName?.trim() ?? '';
+    if (!issueUserName && actorId) {
+      const actor = await this.prisma.user.findUnique({ where: { id: actorId }, select: { displayName: true, username: true } });
+      issueUserName = actor?.displayName || actor?.username || '';
+    }
+    if (!issueUserName) {
+      throw new BadRequestException({ error: '无法确定发布人，请填写发布人名称', code: 'SUNSHINE_RESULT_CONFIG_INVALID' });
+    }
+    return this.sunshinePush.onAwardResult({
+      projectId,
+      planUnique: sunshinePlanUnique(project),
+      packageName: project.name,
+      supplierName: winner.supplierName,
+      creditCode,
+      winningAmount: sunshineWinningAmountWan(winner.bidPrice),
+      companyUnique: config.companyUnique?.trim() || creditCode || '',
+      content: config.content.trim(),
+      issueUserName,
+      isPublicityPublish: config.isPublicityPublish ?? 1,
+    });
+  }
+
+  /** 中标人统一社会信用代码（BidSupplier → Supplier.creditCode；未登记 → null，推送侧据此不外发） */
+  private async resolveWinnerCreditCode(bidSupplierId: string): Promise<string | null> {
+    const row = await this.prisma.bidSupplier.findUnique({
+      where: { id: bidSupplierId },
+      select: { supplier: { select: { creditCode: true } } },
+    });
+    return row?.supplier?.creditCode?.trim() || null;
   }
 
   /** A3: 查询中标通知书签收状态 */
