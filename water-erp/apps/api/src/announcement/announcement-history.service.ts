@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { createHash } from 'node:crypto';
+import type { CompanyWhere } from '../company/company-scope';
 
 /** 公告历史动作（与前端展示对应） */
 export type AnnouncementHistoryAction =
@@ -23,6 +24,9 @@ export type WriteHistoryInput = {
   operatorName?: string;
   ipAddress?: string;
   userAgent?: string;
+  /** 公司归属快照（2026-12-07 公司隔离）：写端从公告行带入——公告硬删（DELETE 留痕）后
+   *  无法再从公告行解析，删除路径必须传删除前快照；其余路径传操作后的公告行值。 */
+  companyId?: string | null;
 };
 
 /**
@@ -77,6 +81,7 @@ export class AnnouncementHistoryService {
         operatorName: await this.resolvedName(input.operatorId, input.operatorName),
         ipAddress: input.ipAddress ?? null,
         userAgent: input.userAgent ?? null,
+        companyId: input.companyId ?? null,
       },
     });
   }
@@ -90,11 +95,17 @@ export class AnnouncementHistoryService {
     return this.healOperatorNames(rows);
   }
 
-  /** 全局公告操作历史（新→旧，公告管理页总览）；支持按日期/操作类型/标题关键词过滤。 */
-  async listAll(params?: { page?: number; pageSize?: number; dateFrom?: string; dateTo?: string; action?: string; search?: string }) {
+  /** 全局公告操作历史（新→旧，公告管理页总览）；支持按日期/操作类型/标题关键词过滤。
+   *  companyWhere（2026-12-07 公司隔离）：注入 CompanyScopeService.filter 片段——非 admin
+   *  只见本公司公告的历史行；平台级（companyId null，存量回填不到的已删公告）仅 admin 可见。 */
+  async listAll(
+    params?: { page?: number; pageSize?: number; dateFrom?: string; dateTo?: string; action?: string; search?: string },
+    companyWhere?: CompanyWhere,
+  ) {
     const page = params?.page ?? 1;
     const pageSize = Math.min(params?.pageSize ?? 50, 200);
     const where: any = {};
+    if (companyWhere?.companyId !== undefined) where.companyId = companyWhere.companyId;
     if (params?.action) where.action = params.action;
     if (params?.search) where.title = { contains: params.search };
     // 日期范围（YYYY-MM-DD，按本地时区边界）

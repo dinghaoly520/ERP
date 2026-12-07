@@ -3389,10 +3389,15 @@ model AnnouncementHistory {
   operatorName   String? // 操作人姓名（快照）
   ipAddress      String?
   userAgent      String?
+  // 公司归属快照（2026-12-07 公司隔离）：写时从公告行带入——公告硬删后历史行仍在，
+  // 读端（公告管理「操作历史」）按它注入公司过滤。存量回填自 Announcement；
+  // 公告已删的行保持 null（仅 admin 可见）。
+  companyId      String?
   createdAt      DateTime @default(now())
 
   @@index([announcementId, createdAt])
   @@index([action, createdAt])
+  @@index([companyId, createdAt])
   @@map("announcement_histories")
 }
 

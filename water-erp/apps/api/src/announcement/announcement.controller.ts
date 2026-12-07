@@ -290,6 +290,7 @@ export class AnnouncementController {
       type: result.type,
       status: result.status,
       content: result.content,
+      companyId: result.companyId ?? null,
       operatorId: req.user.sub,
       operatorName: req.user.username,
       ipAddress: this.clientIp(req),
@@ -302,6 +303,7 @@ export class AnnouncementController {
         title: result.title,
         type: result.type,
         status: result.status,
+        companyId: result.companyId ?? null,
         operatorId: req.user.sub,
         operatorName: req.user.username,
         ipAddress: this.clientIp(req),
@@ -340,6 +342,7 @@ export class AnnouncementController {
         status: result.status,
         content: dto.content ?? before.content,
         changedFields: contentFields,
+        companyId: result.companyId ?? null,
         operatorId: req.user.sub,
         operatorName: req.user.username,
         ipAddress: this.clientIp(req),
@@ -353,6 +356,7 @@ export class AnnouncementController {
         title: result.title,
         type: result.type,
         status: result.status,
+        companyId: result.companyId ?? null,
         operatorId: req.user.sub,
         operatorName: req.user.username,
         ipAddress: this.clientIp(req),
@@ -365,13 +369,14 @@ export class AnnouncementController {
   @Get(':id/history')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @ApiOperation({ summary: '公告操作历史（只读，不可删改）' })
-  async historyOf(@Param('id') id: string) {
+  async historyOf(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
+    await this.assertAnnouncementScope(id, user); // 公司越权闸（2026-12-07）：与 GET /:id 同口径
     return this.history.timeline(id);
   }
 
   @Get('histories/all')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '全部公告操作历史（只读）' })
+  @ApiOperation({ summary: '全部公告操作历史（只读，按公司隔离）' })
   async allHistories(
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
@@ -379,15 +384,21 @@ export class AnnouncementController {
     @Query('dateTo') dateTo?: string,
     @Query('action') action?: string,
     @Query('search') search?: string,
+    @Query('companyId') companyId?: string, // 仅 admin 生效：随公告管理页公司选择器切换
+    @Request() req?: any,
   ) {
-    return this.history.listAll({
-      page: page ? Number(page) : undefined,
-      pageSize: pageSize ? Number(pageSize) : undefined,
-      dateFrom,
-      dateTo,
-      action,
-      search,
-    });
+    const scope = await this.companyScope.resolveScope(req?.user, companyId);
+    return this.history.listAll(
+      {
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+        dateFrom,
+        dateTo,
+        action,
+        search,
+      },
+      this.companyScope.filter(scope),
+    );
   }
 
   /** 提取客户端 IP（信任反代一跳） */
@@ -500,6 +511,7 @@ export class AnnouncementController {
       type: before.type,
       status: before.status,
       content: before.content,
+      companyId: before.companyId ?? null, // 删除前快照——公告行已删，归属只剩这里
       operatorId: req.user.sub,
       operatorName: req.user.username,
       ipAddress: this.clientIp(req),

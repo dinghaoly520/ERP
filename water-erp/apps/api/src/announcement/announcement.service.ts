@@ -813,7 +813,7 @@ export class AnnouncementService {
   /** 终止发布闸内部回收（与 applyRecycle(HIDDEN) 同构）：HIDDEN + metadata.recycle 快照 + HIDE 历史。
    *  操作人留痕=「系统（项目终止联动）」——该路径无用户操作上下文（定时发布/批量发布同汇于此）。 */
   private async recycleForTerminatedProject(ann: {
-    id: string; title: string; type: string; status: string; metadata: unknown;
+    id: string; title: string; type: string; status: string; metadata: unknown; companyId: string | null;
   }) {
     const meta = { ...((ann.metadata as Record<string, any> | null) ?? {}) };
     meta.recycle = { from: ann.status ?? 'DRAFT', action: 'HIDDEN', at: new Date().toISOString(), by: '系统（项目终止联动）' };
@@ -825,6 +825,7 @@ export class AnnouncementService {
       data: {
         announcementId: ann.id, action: 'HIDE', title: ann.title, type: ann.type,
         status: 'HIDDEN', changedFields: ['status'], operatorName: '系统（项目终止联动）',
+        companyId: ann.companyId,
       },
     }).catch(e => this.logger.warn(`终止发布闸回收留痕失败（不阻塞）: ${(e as Error).message}`));
   }
@@ -1415,12 +1416,14 @@ export class AnnouncementService {
         {
           announcementId: pre.id, action: 'UPDATE', title: pre.title, type: pre.type,
           status: pre.status, changedFields: ['confirmWinnerNotice', `derived:${winnerNotice.id}`],
+          companyId: pre.companyId,
           operatorId: operator.operatorId ?? null, operatorName: derivedOpName,
           ipAddress: operator.ipAddress ?? null, userAgent: operator.userAgent ?? null,
         },
         {
           announcementId: winnerNotice.id, action: 'CREATE', title: winnerNotice.title, type: winnerNotice.type,
           status: winnerNotice.status, changedFields: [`derivedFrom:${pre.id}`],
+          companyId: winnerNotice.companyId,
           operatorId: operator.operatorId ?? null, operatorName: derivedOpName,
           ipAddress: operator.ipAddress ?? null, userAgent: operator.userAgent ?? null,
         },
@@ -1553,6 +1556,7 @@ export class AnnouncementService {
       data: {
         announcementId: id, action: target === 'HIDDEN' ? 'HIDE' : 'OFFLINE',
         title: result.title, type: result.type, status: result.status, changedFields: ['status'],
+        companyId: result.companyId,
         operatorId: operator.operatorId ?? null, operatorName: recycleOpName,
         ipAddress: operator.ipAddress ?? null, userAgent: operator.userAgent ?? null,
       },
@@ -1607,6 +1611,7 @@ export class AnnouncementService {
       data: {
         announcementId: id, action: 'RESTORE', title: result.title, type: result.type, status: result.status,
         changedFields: ['status'],
+        companyId: result.companyId,
         operatorId: operator.operatorId ?? null, operatorName: restoreOpName,
         ipAddress: operator.ipAddress ?? null, userAgent: operator.userAgent ?? null,
       },
@@ -1922,11 +1927,11 @@ export class AnnouncementService {
   ) {
     const operatorName = await this.resolveOperatorName(operator?.operatorId ?? authorId, operator?.operatorName);
     // 调用方已在锁项目行之后查过互斥（同项目的建行请求全部排队），这里只复核待替换草稿本身的状态
-    const still: Array<{ id: string; title: string; type: string; status: string; authorId: string | null; metadata: unknown }> = [];
+    const still: Array<{ id: string; title: string; type: string; status: string; authorId: string | null; companyId: string | null; metadata: unknown }> = [];
     for (const t of targets) {
       const fresh = await tx.announcement.findUnique({
         where: { id: t.id },
-        select: { id: true, title: true, type: true, status: true, authorId: true, metadata: true },
+        select: { id: true, title: true, type: true, status: true, authorId: true, companyId: true, metadata: true },
       });
       if (!fresh || fresh.status === 'HIDDEN' || fresh.status === 'OFFLINE') continue;
       if (!isPendingScheduledDraft(fresh)) {
@@ -1963,7 +1968,7 @@ export class AnnouncementService {
    *  同口径，操作人上下文由控制器传入）；被替换草稿的原作者与替换人不是同一人时，通知原作者
    *  （纯告知，不占待办——原作者无此事可办）。失败只告警不阻塞。 */
   private async finishPendingSupersede(
-    superseded: Array<{ id: string; title: string; type: string; authorId: string | null }>,
+    superseded: Array<{ id: string; title: string; type: string; authorId: string | null; companyId: string | null }>,
     operatorName: string | null,
     authorId?: string,
     operator?: RecycleOperator,
@@ -1973,6 +1978,7 @@ export class AnnouncementService {
         data: {
           announcementId: old.id, action: 'HIDE', title: old.title, type: old.type, status: 'HIDDEN',
           changedFields: ['status', 'metadata.scheduledPublishDate'],
+          companyId: old.companyId,
           operatorId: operator?.operatorId ?? authorId ?? null, operatorName,
           ipAddress: operator?.ipAddress ?? null, userAgent: operator?.userAgent ?? null,
         },

@@ -149,7 +149,7 @@ export function fetchAnnouncementHistory(id: string) {
   return api.get<AnnouncementHistoryItem[]>(`/announcements/${id}/history`);
 }
 
-export function fetchAllAnnouncementHistories(params?: { page?: number; pageSize?: number; dateFrom?: string; dateTo?: string; action?: string; search?: string }) {
+export function fetchAllAnnouncementHistories(params?: { page?: number; pageSize?: number; dateFrom?: string; dateTo?: string; action?: string; search?: string; companyId?: string }) {
   const q = new URLSearchParams();
   if (params?.page) q.set('page', String(params.page));
   if (params?.pageSize) q.set('pageSize', String(params.pageSize));
@@ -157,6 +157,8 @@ export function fetchAllAnnouncementHistories(params?: { page?: number; pageSize
   if (params?.dateTo) q.set('dateTo', params.dateTo);
   if (params?.action) q.set('action', params.action);
   if (params?.search) q.set('search', params.search);
+  // 公司隔离（2026-12-07）：admin 随公告管理页公司选择器切换；非 admin 由后端强制本公司、传参忽略
+  if (params?.companyId && params.companyId !== 'all') q.set('companyId', params.companyId);
   return api.get<{ items: AnnouncementHistoryItem[]; total: number; page: number; pageSize: number }>(`/announcements/histories/all?${q.toString()}`);
 }
 

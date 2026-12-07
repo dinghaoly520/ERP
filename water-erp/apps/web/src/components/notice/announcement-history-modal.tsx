@@ -190,8 +190,10 @@ export function AnnouncementHistoryModal({ announcementId, onClose }: { announce
   );
 }
 
-/** 全部公告操作历史弹窗（公告管理总览）——按天分组，支持日期范围 + 操作类型 + 关键词检索。 */
-export function AllAnnouncementHistoriesModal({ onClose }: { onClose: () => void }) {
+/** 全部公告操作历史弹窗（公告管理总览）——按天分组，支持日期范围 + 操作类型 + 关键词检索。
+ *  companyId（2026-12-07 公司隔离）：admin 传当前公司选择器的值（跟随列表口径）；非 admin 不传
+ *  （后端强制本公司）。 */
+export function AllAnnouncementHistoriesModal({ onClose, companyId }: { onClose: () => void; companyId?: string }) {
   const [data, setData] = useState<{ items: AnnouncementHistoryItem[]; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -217,6 +219,7 @@ export function AllAnnouncementHistoriesModal({ onClose }: { onClose: () => void
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
           search: search || undefined,
+          companyId: companyId || undefined,
         });
         all = all.concat(res.items);
         if (res.items.length === 0 || all.length >= res.total) break;
@@ -248,6 +251,7 @@ export function AllAnnouncementHistoriesModal({ onClose }: { onClose: () => void
         dateFrom: df || undefined,
         dateTo: dt || undefined,
         search: kw || undefined,
+        companyId: companyId || undefined,
       });
       if (rid !== reqIdRef.current) return;
       setData({ items: res.items, total: res.total });
@@ -257,7 +261,7 @@ export function AllAnnouncementHistoriesModal({ onClose }: { onClose: () => void
     } finally {
       setLoading(false);
     }
-  }, [pageSize]);
+  }, [pageSize, companyId]);
 
   useEffect(() => { doLoad(1, "", "", "", ""); }, [doLoad]);
   useEffect(() => () => { if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current); }, []); // R7 终审：卸载清定时器

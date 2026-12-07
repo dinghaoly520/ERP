@@ -540,7 +540,7 @@ export default function NoticePage() {
 
       {partAnn && <ParticipantsModal announcement={partAnn} onClose={() => setPartAnn(null)} />}
       {historyAnnId && <AnnouncementHistoryModal announcementId={historyAnnId} onClose={() => setHistoryAnnId(null)} />}
-      {showAllHistories && <AllAnnouncementHistoriesModal onClose={() => setShowAllHistories(false)} />}
+      {showAllHistories && <AllAnnouncementHistoriesModal onClose={() => setShowAllHistories(false)} companyId={companyId} />}
       {showRecycle && <AnnouncementRecycleModal onClose={() => setShowRecycle(false)} onChanged={load} />}
       {dialog}
 
