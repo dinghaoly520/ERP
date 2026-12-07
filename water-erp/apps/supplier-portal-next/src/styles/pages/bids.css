@@ -764,15 +764,18 @@
 .b-alert--readable .b-alert-title { color: var(--foreground); }
 
 /* ── el-tag（small · plain）→ 原生 ── */
+/* 文字用常规文字色（本地票 136i）：四色调那组浅色是给图标和底色用的，12px 的字在浅底上只有 2.0–2.8:1，
+   「未签署」「重验签未通过」这种整句标签读不清（要求 4.5:1）。色调靠底色和边框区分。 */
 .b-tag {
   display: inline-flex; align-items: center; height: 24px; padding: 0 9px;
   border-radius: 4px; font-size: 12px; font-weight: 600; line-height: 1;
   border: 1px solid transparent; white-space: nowrap;
+  color: var(--foreground);
 }
-.b-tag--info    { color: #909399; background: #f4f4f5; border-color: #e9e9eb; }
-.b-tag--warning { color: #e6a23c; background: #fdf6ec; border-color: #faecd8; }
-.b-tag--success { color: #67c23a; background: #f0f9eb; border-color: #e1f3d8; }
-.b-tag--danger  { color: #f56c6c; background: #fef0f0; border-color: #fde2e2; }
+.b-tag--info    { background: #f4f4f5; border-color: #e9e9eb; }
+.b-tag--warning { background: #fdf6ec; border-color: #faecd8; }
+.b-tag--success { background: #f0f9eb; border-color: #e1f3d8; }
+.b-tag--danger  { background: #fef0f0; border-color: #fde2e2; }
 
 /* ── el-form（label-width 120px · size large）→ 原生网格 ── */
 .b-form { display: flex; flex-direction: column; gap: 22px; }

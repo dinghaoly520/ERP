@@ -692,7 +692,8 @@ function BidSubmitInner() {
                   <div className="flex flex-wrap items-center gap-3">
                     <SpButton variant="xs" onClick={acceptRecovery}>恢复草稿</SpButton>
                     <SpButton variant="xs" onClick={discardRecovery}>丢弃</SpButton>
-                    <span className="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span>
+                    {/* 小字不带弱化的辅助色（本地票 136i）：绿色底上只有 3.66:1，继承提示条的常规文字色 */}
+                    <span className="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span>
                   </div>
                 </BAlert>
               )}
