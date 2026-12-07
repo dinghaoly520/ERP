@@ -1233,7 +1233,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
               )}
 
               {/* ▸ D1（GB/T 43711 4.1.5.1）：档案清单对标 + 线下材料人工登记；直接采购不显示（2026-11-18） */}
-              {bpId && !isDirectProc && <ArchiveTemplateCard bidProjectId={bpId} />}
+              {bpId && !isDirectProc && <ArchiveTemplateCard bidProjectId={bpId} readOnly={viewOnly} />}
 
               {/* ▸ 区块5-8（Phase 2 指挥中心）：开标进度 / 归档
                   —— :3007 开标执行数据经同一 API 回流；评标管理/异议裁决/澄清答疑已迁 :3007（分工 v3，2026-08-13） */}

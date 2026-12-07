@@ -160,7 +160,9 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
         </div>
       )}
 
-      {/* 工具行：编辑入口 + 保存（脏检查） */}
+      {/* 工具行：编辑入口 + 保存（脏检查）；readOnly（旧轮只读 2026-12-07）整行收起——
+          存为模板/管理模板库不受 locked 禁用，但历史轮次不应从只读视图写模板库 */}
+      {!readOnly && (
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={addField} disabled={locked} className="neu-btn-xs gap-1.5">
@@ -186,6 +188,7 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
           <Save size={13} /> {saving ? '保存中…' : '保存配置'}
         </button>
       </div>
+      )}
 
       <div className="overflow-x-auto">
         {/* bug#42（2026-11-12）：td 补左对齐覆写——表头 th 均 !text-left，而 neu-table td 基类居中，

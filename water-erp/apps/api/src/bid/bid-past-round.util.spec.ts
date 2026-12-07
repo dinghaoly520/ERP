@@ -44,11 +44,15 @@ describe('assertBidProjectNotPastRound', () => {
 });
 
 /** 接线绊线：面板可达且终态下仍可写的写端点，方法体内必须先过旧轮闸。
+ *  updateProject 另计：ABORTED「流标重启前修正」是正当窗口但仅指当前轮——旧轮 PATCH 会
+ *  污染历史（新轮快照/台账已按旧轮终值落档），故同闸（全 null PATCH 无实义写入不触发）。
  *  其余 bid 写端点依赖阶段状态机（旧轮恒为 ABORTED/ARCHIVED 终态已天然挡住），不在此列；
- *  platform-push dispatch 剔除：条目是公告/合同域（383 号文法定报送，旧轮流标公告仍可报），
- *  swap-expert 剔除：终态已被 EXPERT_SWAP_LOCKED 阶段闸双保险拦截。 */
+ *  platform-push dispatch 剔除：条目是公告/合同域（383 号文法定报送，旧轮流标公告仍可报）；
+ *  swap-expert 剔除：终态已被 EXPERT_SWAP_LOCKED 阶段闸双保险拦截；
+ *  bond-return/bond-ledger 剔除：流标后退还旧轮供应商保证金是合法收尾业务。 */
 describe('旧轮写闸接线', () => {
   const GUARDED: Array<[string, string]> = [
+    ['./bid.service.ts', 'updateProject'],
     ['./bid.service.ts', 'registerArchiveTransfer'],
     ['./bid.service.ts', 'registerManualArchiveItem'],
     ['./bid.service.ts', 'archiveAll'],

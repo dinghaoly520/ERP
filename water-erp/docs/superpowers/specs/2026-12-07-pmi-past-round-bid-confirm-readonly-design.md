@@ -31,7 +31,7 @@
 | `load()` 里 `syncProjectInfo` 回写 PMI 基本信息 | viewOnly 时跳过 |
 | `ensureBidProject` 兜底（refs 找不到时懒建 BP） | viewOnly 时不建，提示「该轮次尚未建立投标项目」 |
 | 替换/补抽专家按钮 | viewOnly 时不渲染（ABORTED 终态本已隐藏，双保险） |
-| 商谈报告填写（直接采购）、唱标字段配置编辑 | viewOnly 时隐藏填写/编辑入口，唱标字段只读展示字段清单 |
+| 商谈报告填写（直接采购）、唱标字段配置编辑 | viewOnly 时隐藏填写/编辑入口，唱标字段只读展示字段清单；唱标字段卡工具行（含「存为模板/管理模板库」——不受阶段锁禁用）整行收起；档案清单对标卡「批量登记」（archive-manual-item 写径）收起；上级平台推送清单勾选禁用 |
 | 归档区块「开标归档/完整归档」按钮 | viewOnly 时隐藏（CSV/JSON 导出、指纹复制、清单保留） |
 | 监督推送/上级平台推送的推送与配置按钮 | viewOnly 时隐藏（状态与日志留痕保留） |
 | 档案移交登记、中标通知书发出、阳光采购推送 | viewOnly 时隐藏（监管数据包导出保留） |
@@ -50,8 +50,9 @@
 - `POST /bid/projects/:id/archive-transfer`、`POST /bid/projects/:id/archive-manual-item`
 - `POST /bid/projects/:id/award-letter/deliver`、`POST /bid/projects/:id/sunshine-award-result/push`
 - `POST /supervision-push/projects/:id/push`
+- `PATCH /bid/projects/:id`（updateProject，2026-12-07 稳健性补强：ABORTED「流标重启前修正」的正当窗口仅指当前轮——再采后旧轮行再 PATCH 即污染历史；闸放在 providedAnyField 分支内，全 null PATCH 无实义写入、维持其零查询不变量）
 
-**实施时剔除两项**（2026-12-07 落地细化）：`swap-expert` 不加——终态（ABORTED/ARCHIVED/EVALUATING）已被 `EXPERT_SWAP_LOCKED` 阶段闸双保险拦截，旧轮恒为终态，再加闸是死代码；`platform-push/dispatch` 不加——其条目模型是公告/合同域（`announcement:`/`contract:`/`plan:` 前缀，383 号文法定报送），旧轮流标公告本身仍是可报事项，按轮硬闸会误伤合法报送，且条目解析不走轮次域（前端 viewOnly 已收起旧轮推送入口）。
+**实施时剔除两项**（2026-12-07 落地细化）：`swap-expert` 不加——终态（ABORTED/ARCHIVED/EVALUATING）已被 `EXPERT_SWAP_LOCKED` 阶段闸双保险拦截，旧轮恒为终态，再加闸是死代码；`platform-push/dispatch` 不加——其条目模型是公告/合同域（`announcement:`/`contract:`/`plan:` 前缀，383 号文法定报送），旧轮流标公告本身仍是可报事项，按轮硬闸会误伤合法报送，且条目解析不走轮次域（前端 viewOnly 已收起旧轮推送入口）。`bond-return`/`bond-ledger` 亦不设闸——流标后退还旧轮供应商保证金是合法收尾业务。
 
 **闸的边界语义**：BP 不存在时静默返回——各调用方自带存在性检查与错误契约（400/404 各异），不由闸代管；无 PMI 挂载的存量 BP 无轮次概念，放行。
 

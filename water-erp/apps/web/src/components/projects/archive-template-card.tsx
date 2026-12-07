@@ -29,7 +29,14 @@ interface TemplateRow {
   applicable: boolean;
 }
 
-export function ArchiveTemplateCard({ bidProjectId }: { bidProjectId: string }) {
+export function ArchiveTemplateCard({
+  bidProjectId,
+  readOnly = false,
+}: {
+  bidProjectId: string;
+  /** 旧轮只读回看（2026-12-07）：人工登记入口收起，对标结果照常展示（后端 archive-manual-item 同闸） */
+  readOnly?: boolean;
+}) {
   const [rows, setRows] = useState<TemplateRow[] | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
@@ -96,7 +103,7 @@ export function ArchiveTemplateCard({ bidProjectId }: { bidProjectId: string }) 
           <span className={`text-xs font-semibold ${allSatisfied ? 'text-[var(--success)]' : 'text-[var(--warning)]'}`}>
             {satisfiedCount}/{applicableRows.length} 类齐备{exemptCount > 0 ? ` · 豁免 ${exemptCount}` : ''}
           </span>
-          {pendingRows.length > 0 && (
+          {!readOnly && pendingRows.length > 0 && (
             <button type="button" onClick={openBulk} className="neu-btn-xs">
               <ClipboardCheck size={12} /> 批量登记（{pendingRows.length}）
             </button>

@@ -99,10 +99,11 @@ test("面板：修改类入口在 viewOnly 下收起（替换/补抽、商谈报
   );
 });
 
-test("面板：四个子块都收到 readOnly 透传", () => {
+test("面板：五个子块都收到 readOnly 透传（含档案清单对标卡——人工登记走 archive-manual-item）", () => {
   assert.ok(bidConfirm.includes("<SupervisionPushBlock bidProjectId={bpId} isAdmin={isAdminUser} readOnly={viewOnly} />"));
   assert.ok(bidConfirm.includes("<PlatformPushBlock bidProjectId={bpId} readOnly={viewOnly} />"));
   assert.ok(bidConfirm.includes("readOnly={viewOnly}") && bidConfirm.includes("<ArchiveBlock"), "ArchiveBlock 收 readOnly");
+  assert.ok(bidConfirm.includes("<ArchiveTemplateCard bidProjectId={bpId} readOnly={viewOnly} />"), "档案清单对标卡收 readOnly");
   assert.ok(bidConfirm.includes("<OpeningFieldConfigCard") && bidConfirm.includes("readOnly={viewOnly}"));
 });
 
@@ -115,10 +116,25 @@ test("归档区块：readOnly 收起三个归档操作入口，note 换只读口
   assert.ok(archiveBlock.includes("该轮次属已完成的历史轮次，归档操作已收起，材料仅供查阅"), "未归档态 note 换只读口径");
 });
 
-test("唱标字段配置：readOnly 并入 locked（ABORTED 不在 LOCKED_STAGES，靠此收口）", () => {
+test("唱标字段配置：readOnly 并入 locked（ABORTED 不在 LOCKED_STAGES，靠此收口）；工具行整行收起——存为模板/管理模板库不受 locked 禁用，历史轮次不应从只读视图写模板库", () => {
   assert.ok(
     fieldConfig.includes("const locked = LOCKED_STAGES.includes(bidProject.stage) || readOnly;"),
     "readOnly 与阶段锁定共用同一 disabled 面",
   );
   assert.ok(fieldConfig.includes("历史轮次只读——唱标字段配置仅供查看"), "锁定横幅按只读口径出字");
+  assert.ok(fieldConfig.includes("{!readOnly && ("), "工具行（添加/恢复默认/存为模板/管理模板库/保存）整行按 readOnly 收起");
+});
+
+test("档案清单对标卡：readOnly 收起「批量登记」（archive-manual-item 写径，后端同闸兜底）", () => {
+  const archiveTemplate = read("../components/projects/archive-template-card.tsx");
+  assert.ok(
+    archiveTemplate.includes("{!readOnly && pendingRows.length > 0 && ("),
+    "批量登记入口受 readOnly 收起",
+  );
+});
+
+test("上级平台推送块：readOnly 禁用清单勾选（组选与行选）——推送入口已收起，勾选不再可交互", () => {
+  const platformPush = read("../components/projects/bid-confirm/platform-push-block.tsx");
+  assert.ok(platformPush.includes("disabled={readOnly || readyIds.length === 0}"), "组选勾选禁用");
+  assert.ok(platformPush.includes("disabled={readOnly || !row.ready || busy}"), "行选勾选禁用");
 });

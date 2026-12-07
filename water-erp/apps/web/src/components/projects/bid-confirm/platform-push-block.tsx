@@ -354,7 +354,7 @@ export function PlatformPushBlock({ bidProjectId, readOnly = false }: Props) {
                         type="checkbox"
                         className="neu-checkbox"
                         checked={allOn}
-                        disabled={readyIds.length === 0}
+                        disabled={readOnly || readyIds.length === 0}
                         onChange={() => toggleGroup(itemType, readyIds)}
                       />
                       {ITEM_TYPE_LABELS[itemType]}
@@ -374,7 +374,7 @@ export function PlatformPushBlock({ bidProjectId, readOnly = false }: Props) {
                           type="checkbox"
                           className="neu-checkbox"
                           checked={selected.has(row.itemId)}
-                          disabled={!row.ready || busy}
+                          disabled={readOnly || !row.ready || busy}
                           onChange={() => toggleItem(row.itemId)}
                         />
                       </td>

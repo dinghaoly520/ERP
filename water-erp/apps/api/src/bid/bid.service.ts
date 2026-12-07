@@ -1091,6 +1091,10 @@ export class BidService {
       'sectionNo', 'sectionName', 'legalMandatory',
     ].some(k => (dto as Record<string, unknown>)[k] != null);
     if (providedAnyField) {
+      // 旧轮写闸（2026-12-07）：ABORTED 可编辑是「流标重启前修正」的正当窗口——仅指当前轮；
+      // 再采（reproc）后旧轮行再 PATCH 即污染历史（新轮快照/台账已按旧轮终值落档）。
+      // 放在 providedAnyField 内：全 null PATCH 无实义写入，维持其零查询不变量
+      await assertBidProjectNotPastRound(this.prisma, id);
       const stageRow = await this.prisma.bidProject.findUnique({ where: { id }, select: { stage: true } });
       if (stageRow) {
         if (stageRow.stage === 'ARCHIVED') {
