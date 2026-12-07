@@ -43,16 +43,27 @@
 
 `apps/api/src/bid/` 新增 `assertBidProjectNotPastRound(prisma, projectId)`：BP 挂 PMI（`projectManagementItemId` 非空）且 `(bp.round ?? 1) < (pmi.currentRound ?? 1)` → 409 `PAST_ROUND_READONLY`「该项目属已完成的历史轮次，仅供查看」；无 PMI 挂载的存量 BP 跳过（无轮次概念）。
 
-接入端点（面板可达且终态下仍可写的；其余 bid 写端点依赖阶段状态机，旧轮恒为 ABORTED/ARCHIVED 终态已天然挡住）：
+接入端点（初版 7 处 + 审查后 4 处扩面，共 11 处）：
+
+**面板可达面（初版）：**
 
 - `POST /bid/projects/:id/archive-all`（BidService.archiveAll）
 - `PUT /bid/projects/:id/opening-field-config`
 - `POST /bid/projects/:id/archive-transfer`、`POST /bid/projects/:id/archive-manual-item`
 - `POST /bid/projects/:id/award-letter/deliver`、`POST /bid/projects/:id/sunshine-award-result/push`
 - `POST /supervision-push/projects/:id/push`
-- `PATCH /bid/projects/:id`（updateProject，2026-12-07 稳健性补强：ABORTED「流标重启前修正」的正当窗口仅指当前轮——再采后旧轮行再 PATCH 即污染历史；闸放在 providedAnyField 分支内，全 null PATCH 无实义写入、维持其零查询不变量）
 
-**实施时剔除两项**（2026-12-07 落地细化）：`swap-expert` 不加——终态（ABORTED/ARCHIVED/EVALUATING）已被 `EXPERT_SWAP_LOCKED` 阶段闸双保险拦截，旧轮恒为终态，再加闸是死代码；`platform-push/dispatch` 不加——其条目模型是公告/合同域（`announcement:`/`contract:`/`plan:` 前缀，383 号文法定报送），旧轮流标公告本身仍是可报事项，按轮硬闸会误伤合法报送，且条目解析不走轮次域（前端 viewOnly 已收起旧轮推送入口）。`bond-return`/`bond-ledger` 亦不设闸——流标后退还旧轮供应商保证金是合法收尾业务。
+**审查扩面（2026-12-07 独立代码审查 Important 1-3）：**
+
+- `PATCH /bid/projects/:id`（updateProject：ABORTED「流标重启前修正」窗口仅指当前轮，旧轮同拦。**null-PATCH 修正**：providedAnyField 原按 `!= null` 判「提供」，而写侧 spread 按 `!== undefined`——`{qualification:null}` 类全 null PATCH 会写 null 清历史列值却绕过阶段锁与本闸（ARCHIVED 不可变锁同洞），已改为 `!== undefined`；时间字段「null 视同未提供」语义只归 align 校验块，不受影响）
+- `POST /bid/projects/:id/reopen`（reopenFromAborted：reproc 统一流前的旧重启路径，无前端调用方但端点存活——旧轮 ABORTED 行穿「仅流标可重启」闸后会建 round+1 撞轮 BP、清当前轮 PMI 活字段五列、旧轮行写 riskNote，跨轮爆破半径最大）
+- `PATCH /bid/projects/:id/price-config`（updatePriceConfig：PRICE_CONFIG_LOCKED 只锁 EVALUATING/ARCHIVED，ABORTED 敞开同属「重启前修正窗口仅指当前轮」）
+- 评分标准全家（score-items CRUD/publish/apply 全部端点）：收敛在 `bid-score-standard.service.ts` `assertScoreItemsEditable` 单一 choke point（含 P1-17 事务内复查径）——其阶段锁不含 ABORTED，同窗口
+- `PATCH /bid/projects/:id/assigned-host`（assignHost：不改派历史轮主持人、不写历史行留痕；审查 Minor-4）
+
+**其余端点口径（修正初版「天然挡住」的过强表述）**：多数 bid 写端点（开标/评标/澄清/异议/唱标/供应商名册等）依赖阶段状态机，旧轮恒为 ABORTED/ARCHIVED 终态确实不可达；但「ABORTED 敞开」类修正窗口端点不天然挡住，须逐一过闸——**新增对旧轮终态仍可写的端点时必须过同一把闸**（读源码绊线 `bid-past-round.util.spec.ts` GUARDED 清单 12 处钉住）。
+
+**显式豁免**：`swap-expert` 不加——终态（ABORTED/ARCHIVED/EVALUATING）已被 `EXPERT_SWAP_LOCKED` 阶段闸双保险拦截，再加闸是死代码；`platform-push/dispatch` 不加——其条目模型是公告/合同域（`announcement:`/`contract:`/`plan:` 前缀，383 号文法定报送），旧轮流标公告本身仍是可报事项，按轮硬闸会误伤合法报送（前端 viewOnly 已收起旧轮推送入口）；`bond-return`/`bond-ledger` 不设闸——流标后退还旧轮供应商保证金是合法收尾业务。
 
 **闸的边界语义**：BP 不存在时静默返回——各调用方自带存在性检查与错误契约（400/404 各异），不由闸代管；无 PMI 挂载的存量 BP 无轮次概念，放行。
 

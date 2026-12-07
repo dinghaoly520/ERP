@@ -43,13 +43,16 @@ describe('assertBidProjectNotPastRound', () => {
   });
 });
 
-/** 接线绊线：面板可达且终态下仍可写的写端点，方法体内必须先过旧轮闸。
- *  updateProject 另计：ABORTED「流标重启前修正」是正当窗口但仅指当前轮——旧轮 PATCH 会
- *  污染历史（新轮快照/台账已按旧轮终值落档），故同闸（全 null PATCH 无实义写入不触发）。
- *  其余 bid 写端点依赖阶段状态机（旧轮恒为 ABORTED/ARCHIVED 终态已天然挡住），不在此列；
- *  platform-push dispatch 剔除：条目是公告/合同域（383 号文法定报送，旧轮流标公告仍可报）；
- *  swap-expert 剔除：终态已被 EXPERT_SWAP_LOCKED 阶段闸双保险拦截；
- *  bond-return/bond-ledger 剔除：流标后退还旧轮供应商保证金是合法收尾业务。 */
+/** 接线绊线：旧轮可写的端点，方法体内必须先过旧轮闸（审查后口径 2026-12-07）。
+ *  updateProject/updatePriceConfig/score-items 家族：ABORTED「流标重启前修正」是正当窗口
+ *  但仅指当前轮——旧轮同拦（updateProject 的 providedAnyField 按 !== undefined 判「提供」，
+ *  null PATCH 亦入闸）；score-items 全家收敛在 assertScoreItemsEditable 单一 choke point
+ *  （含 tx 复查径）。reopenFromAborted：旧重启路径无前端调用方但端点存活，穿闸会建撞轮
+ *  BP + 清当前轮 PMI 字段。assignHost：不改派历史轮主持人。
+ *  其余多数 bid 写端点依赖阶段状态机（旧轮恒为 ABORTED/ARCHIVED 终态已挡住）。
+ *  显式豁免：platform-push dispatch（条目是公告/合同域，383 号文法定报送，旧轮流标公告
+ *  仍可报）；swap-expert（终态已被 EXPERT_SWAP_LOCKED 双保险）；bond-return/bond-ledger
+ *  （流标后退还旧轮供应商保证金是合法收尾业务）。 */
 describe('旧轮写闸接线', () => {
   const GUARDED: Array<[string, string]> = [
     ['./bid.service.ts', 'updateProject'],
@@ -58,7 +61,11 @@ describe('旧轮写闸接线', () => {
     ['./bid.service.ts', 'archiveAll'],
     ['./bid.service.ts', 'deliverAwardLetter'],
     ['./bid.service.ts', 'pushSunshineAwardResult'],
+    ['./bid.service.ts', 'reopenFromAborted'],
+    ['./bid.service.ts', 'updatePriceConfig'],
+    ['./bid.service.ts', 'assignHost'],
     ['./bid-opening-record.service.ts', 'setOpeningFieldConfig'],
+    ['./bid-score-standard.service.ts', 'assertScoreItemsEditable'],
     ['../supervision-push/supervision-push.service.ts', 'push'],
   ];
 

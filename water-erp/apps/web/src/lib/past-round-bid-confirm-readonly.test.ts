@@ -78,11 +78,15 @@ test("面板：viewOnly 不回写 PMI 基本信息、不走 ensure 懒建", () =
   );
 });
 
-test("面板：viewOnly 顶部横幅替代开标临近预警；底部开标决策栏不渲染", () => {
+test("面板：viewOnly 顶部横幅替代开标临近预警与「已开标」横幅（ARCHIVED 旧轮不双横幅并排）；底部开标决策栏不渲染", () => {
   assert.ok(bidConfirm.includes("历史轮次只读"), "只读横幅文案存在");
   assert.ok(
     bidConfirm.includes("{!viewOnly && !isOpened && isOpeningImminent && ("),
     "开标临近预警在 viewOnly 下不显示",
+  );
+  assert.ok(
+    bidConfirm.includes("{!viewOnly && isOpened && ("),
+    "「已开标」横幅在 viewOnly 下不显示（顶部已有历史轮次只读横幅）",
   );
   assert.ok(
     bidConfirm.includes("{!viewOnly && workspace && bidProject && !loading && stage && stage !== 'ARCHIVED' && ("),

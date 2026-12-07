@@ -715,8 +715,8 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                 </div>
               </div>
             )}
-            {/* 开标后锁定提示 */}
-            {isOpened && (
+            {/* 开标后锁定提示（viewOnly 下不重复出——顶部已有历史轮次只读横幅，审查 Minor-5） */}
+            {!viewOnly && isOpened && (
               <div className="wb-tone-banner wb-tone-banner--info ml-auto max-w-[560px] shrink">
                 <Shield size={16} className="shrink-0" />
                 <div className="text-[11px] leading-relaxed text-[color:var(--foreground)]">
