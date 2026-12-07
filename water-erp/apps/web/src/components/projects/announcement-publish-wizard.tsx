@@ -1176,6 +1176,20 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     if (project && category) saveWizardState(project.id, category, { sunshineConfig: cfg, sunshineOn: true });
   }, [project, category]);
 
+  // 阳光采购启用确认（2026-12-07 用户裁定）：勾选「同步发布至阳光采购平台」先确认——
+  // 是否按规定需要发送由经办判断（发布即推送外部平台，请谨慎选择）；取消则保持未勾选。
+  // 两处挂载（Step2 公告范围卡 / Step3 发布卡）共用；取消勾选不确认，直落。
+  const handleSunshineToggle = useCallback(async (on: boolean) => {
+    if (!on) { setSunshineOn(false); return; }
+    const ok = await confirmDialog({
+      title: '同步发布至阳光采购平台',
+      message: '是否按规定需要发送到阳光采购平台？请谨慎选择。',
+    });
+    if (!ok) return;
+    setSunshineOn(true);
+    setSunshineModalOpen(true);
+  }, []);
+
   // Notification callback from embedded AnnouncementDialog
   const handleDraftChange = useCallback((d: AnnouncementDraft, cat: AnnouncementCategory) => {
     setDraft(d);
@@ -1992,7 +2006,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                   <SunshineSyncRow
                     sunshineOn={sunshineOn}
                     sunshineConfig={sunshineConfig}
-                    onToggle={(on) => { setSunshineOn(on); if (on) setSunshineModalOpen(true); }}
+                    onToggle={handleSunshineToggle}
                     onOpenConfig={() => setSunshineModalOpen(true)}
                   />
                 </div>
@@ -2011,7 +2025,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                 <SunshineSyncRow
                   sunshineOn={sunshineOn}
                   sunshineConfig={sunshineConfig}
-                  onToggle={(on) => { setSunshineOn(on); if (on) setSunshineModalOpen(true); }}
+                  onToggle={handleSunshineToggle}
                   onOpenConfig={() => setSunshineModalOpen(true)}
                 />
               </div>
