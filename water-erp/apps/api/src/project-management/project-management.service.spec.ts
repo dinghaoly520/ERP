@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import { stripComments } from '../../test/helpers/strip-comments';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
@@ -3631,7 +3632,7 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
     });
 
     it('服务里不再有绕过解析函数、直接拿键拼 uploads 路径的写法（读源码守接线）', () => {
-      const source = readFileSync(resolve(__dirname, 'project-management.service.ts'), 'utf8');
+      const source = stripComments(readFileSync(resolve(__dirname, 'project-management.service.ts'), 'utf8'));
       const bare = source.match(/resolve\(process\.cwd\(\), 'uploads', (?!'archive')[^)]*\)/g) ?? [];
       expect(bare).toEqual([]);
       expect(source).not.toMatch(/this\.storage\.download\(/);
