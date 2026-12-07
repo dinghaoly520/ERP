@@ -1,5 +1,7 @@
 import { toApiError } from '@water-erp/client';
 import type {
+  AttachmentRef,
+  ExtractedAttachment,
   ProjectDeletionRecord,
   ProjectDetailAnalysis,
   ProjectManagementAttachment,
@@ -50,17 +52,17 @@ export type InitiationFields = {
   projectReason: string;
   supplierRequirements: string;
   hasProcurementDemand: boolean;
-  demandAttachment?: ProjectManagementAttachment;
-  initiationAttachment?: ProjectManagementAttachment;
+  /** 附件是解析入口返回的暂存记录（带 id）；提交时由 buildProjectManagementCreatePayload 换成只带 attachmentId 的形状 */
+  demandAttachment?: ExtractedAttachment;
+  initiationAttachment?: ExtractedAttachment;
   /** 多文件（2026-11-11）：数组优先，单数字段向后兼容 */
-  demandAttachments?: ProjectManagementAttachment[];
-  initiationAttachments?: ProjectManagementAttachment[];
+  demandAttachments?: ExtractedAttachment[];
+  initiationAttachments?: ExtractedAttachment[];
   demandProject?: string;
   demandContractNumber?: string;
   initiationDate?: string;
   procurementOrganizationForm?: string;
   isAnnualBudget?: boolean;
-  createdById?: string;
   // B1（GB/T 43711 7.2.1.2 采购方案要素，选填）
   implementerName?: string;
   contractPricingType?: string;
@@ -81,11 +83,37 @@ async function parseJsonResponse<T>(response: Response, opts?: PendingPollOption
   return parseJsonWithPending<T>(response, opts);
 }
 
+/** 把页面手里的暂存附件换成提交用的引用：只带记录 id；有一件拿不到 id 就返回 null（不出载荷） */
+function toAttachmentRefs(atts: ReadonlyArray<{ id?: string }> = []): AttachmentRef[] | null {
+  const refs: AttachmentRef[] = [];
+  for (const att of atts) {
+    if (!att.id) return null;
+    refs.push({ attachmentId: att.id });
+  }
+  return refs;
+}
+
+/**
+ * 建项目载荷（2026-12 审计第 2 处）：附件只带解析入口登记的记录 id——存储键、文件名、类型、大小、上传人
+ * 都由接口按登记的行取，创建人取登录态。有一件附件拿不到 id（页面与接口版本不齐）时抛出带中文说明的错误，
+ * 不出载荷；调用方在 try 块里构造，错误会经 userFacingMessage 原样显示。
+ */
 export function buildProjectManagementCreatePayload(fields: InitiationFields) {
-  const { demandProject, demandContractNumber, ...rest } = fields;
+  const {
+    demandProject, demandContractNumber,
+    demandAttachment, initiationAttachment, demandAttachments, initiationAttachments,
+    ...rest
+  } = fields;
   const hasDemandMeta = demandProject != null || demandContractNumber != null;
+  const demandRefs = toAttachmentRefs(demandAttachments?.length ? demandAttachments : demandAttachment ? [demandAttachment] : []);
+  const initiationRefs = toAttachmentRefs(initiationAttachments?.length ? initiationAttachments : initiationAttachment ? [initiationAttachment] : []);
+  if (demandRefs === null || initiationRefs === null) {
+    throw new Error('附件信息已失效，请重新上传');
+  }
   return {
     ...rest,
+    ...(demandRefs.length > 0 ? { demandAttachments: demandRefs } : {}),
+    ...(initiationRefs.length > 0 ? { initiationAttachments: initiationRefs } : {}),
     ...(hasDemandMeta
       ? { demandFields: { demandProject, demandContractNumber } }
       : {}),
@@ -200,7 +228,7 @@ export async function extractInitiationFields(
 
   const result = await api.upload<{
     fields: Omit<InitiationFields, 'initiationAttachment' | 'hasProcurementDemand' | 'demandAttachment' | 'procurementMethod'>;
-    attachment: ProjectManagementAttachment;
+    attachment: ExtractedAttachment;
     extractedText: string;
   }>('/project-management/extract-initiation', formData, opts);
   return resolvePending(result, { signal: opts?.signal });
@@ -215,7 +243,7 @@ export async function extractDemandFields(
 
   const result = await api.upload<{
     fields: DemandFields;
-    attachment: ProjectManagementAttachment;
+    attachment: ExtractedAttachment;
     extractedText: string;
   }>('/project-management/extract-demand', formData, opts);
   return resolvePending(result, { signal: opts?.signal });

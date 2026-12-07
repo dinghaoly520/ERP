@@ -23,22 +23,14 @@ import {
   type ProcurementMethod,
   type FieldCandidate,
   type FieldComparison,
+  type ExtractedAttachment,
 } from '@/lib/types/project-management';
-import { fetchCurrentUser, type AuthUser } from '@/lib/api/auth';
 import { LoginErrorDialog } from '@/components/login/login-error-dialog';
 import { SearchSelect } from '@/components/workbench/search-select';
 import { NeuSelect } from '@/components/workbench';
 import { userFacingMessage } from '@water-erp/client';
 
 type Step = 'upload' | 'compare' | 'review';
-
-type Attachment = {
-  fileName: string;
-  objectKey: string;
-  mimeType: string;
-  fileSize: number;
-  uploadedById?: string;
-};
 
 /** 多文件识别字段合并：先解析的文件优先，后续文件只补空白值（不覆盖已识别结果） */
 function mergeFieldsFill<T extends Record<string, unknown>>(base: T, patch: T): T {
@@ -63,19 +55,18 @@ export function CreateProjectDialog({
 }) {
   const [step, setStep] = useState<Step>('upload');
   const [submitting, setSubmitting] = useState(false);
-  // Ref mirror of `submitting`：setState 异步，双击可在 disabled 生效前都过闸——第二次提交
-  // 复用同一 objectKey 触发后端唯一约束，报出误导性的「登录失败 / 服务处理失败」错误。
+  // Ref mirror of `submitting`：setState 异步，双击可在 disabled 生效前都过闸——第二次提交会被接口拒掉：
+  // 暂存附件已被第一次提交认领（ATTACHMENT_NOT_CLAIMABLE），所以这里仍要先挡住重复点击。
   const submittingRef = useRef(false);
   const [extractingDemand, setExtractingDemand] = useState(false);
   const [extractingInitiation, setExtractingInitiation] = useState(false);
   const [upPct, setUpPct] = useState(0); // 上传字节进度（2026-11-06 上传进度条，解析按钮旁展示）
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
 
   // Demand document state（多文件，2026-11-11 用户裁定：需求/立项均可多选上传识别）
   const [demandFiles, setDemandFiles] = useState<File[]>([]);
   const [demandFields, setDemandFields] = useState<DemandFields>({});
-  const [demandAttachments, setDemandAttachments] = useState<Attachment[]>([]);
+  const [demandAttachments, setDemandAttachments] = useState<ExtractedAttachment[]>([]);
   const [demandExtractedText, setDemandExtractedText] = useState<string>('');
 
   // Initiation document state
@@ -94,7 +85,7 @@ export function CreateProjectDialog({
     procurementOrganizationForm: '',
     isAnnualBudget: false,
   });
-  const [initiationAttachments, setInitiationAttachments] = useState<Attachment[]>([]);
+  const [initiationAttachments, setInitiationAttachments] = useState<ExtractedAttachment[]>([]);
   const [initiationExtractedText, setInitiationExtractedText] = useState<string>('');
 
   // Procurement method
@@ -153,14 +144,6 @@ export function CreateProjectDialog({
       }
     }
   }, [isOpen, demandExtracted, initiationExtracted, demandAttachments, initiationAttachments, demandFiles, initiationFiles, step, demandFields, initiationFields]);
-
-  useEffect(() => {
-    if (isOpen) {
-      fetchCurrentUser()
-        .then(setCurrentUser)
-        .catch(() => setCurrentUser(null));
-    }
-  }, [isOpen]);
 
   // Load project attributions when dialog opens
   useEffect(() => {
@@ -260,7 +243,7 @@ export function CreateProjectDialog({
 
     try {
       let merged: DemandFields = {};
-      const atts: Attachment[] = [];
+      const atts: ExtractedAttachment[] = [];
       const texts: string[] = [];
       // 多文件逐份识别（2026-11-11）：字段合并=先解析优先、后续补空白；附件全量保留
       for (let i = 0; i < demandFiles.length; i++) {
@@ -296,7 +279,7 @@ export function CreateProjectDialog({
 
     try {
       let merged: Record<string, unknown> = {};
-      const atts: Attachment[] = [];
+      const atts: ExtractedAttachment[] = [];
       const texts: string[] = [];
       for (let i = 0; i < initiationFiles.length; i++) {
         const result = await extractInitiationFields(initiationFiles[i], {
@@ -457,7 +440,6 @@ export function CreateProjectDialog({
         demandProject: String(resolveFieldValue('demandProject', demandFields.demandProject || '')) || undefined,
         demandContractNumber: demandFields.demandContractNumber,
         initiationDate: mergedFields.initiationDate || undefined,
-        createdById: currentUser?.id,
       });
       onCreated(createdItem.id);
       onClose();

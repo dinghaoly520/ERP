@@ -172,6 +172,11 @@ export type ProjectManagementAttachment = {
   createdAt?: string;
 };
 
+/** 解析入口登记的暂存附件：只有记录 id 与展示字段，不带存储键（2026-12 审计第 2 处） */
+export type ExtractedAttachment = { id: string; fileName: string; mimeType: string; fileSize: number };
+/** 提交到接口的附件引用——只带解析入口返回的记录 id（`buildProjectManagementCreatePayload` 的返回里用它） */
+export type AttachmentRef = { attachmentId: string };
+
 export type ProjectManagementStage = {
   id: string;
   stageKey: ProjectWorkflowStageKey;
