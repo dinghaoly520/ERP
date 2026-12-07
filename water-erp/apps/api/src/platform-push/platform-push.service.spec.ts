@@ -5,6 +5,7 @@
 // 依赖全部 mock（同 supervision-push.service.spec 的轻量直构风格）；通道用真实薄实现。
 import { canonicalJson } from '@water-erp/ukey';
 import * as crypto from 'crypto';
+import { ForbiddenException } from '@nestjs/common';
 import { PlatformPushService } from './platform-push.service';
 import { ScProvinceChannel } from './channels/sc-province.channel';
 import { CebNationalChannel } from './channels/ceb-national.channel';
@@ -76,8 +77,10 @@ function makeSvc(ov: {
     fileAsset: { create: async (a: any) => { created.fileAssets.push(a.data); return { id: 'asset-1' }; } },
   };
   const storage = { upload: async () => { if (ov.uploadError) throw ov.uploadError; return { key: 'ok' }; } };
+  const companyScope = { resolveScope: async () => ({ all: true }), assertInScope: () => undefined } as never;
   const svc = new PlatformPushService(
     prisma as never,
+    companyScope,
     new ScProvinceChannel(), new CebNationalChannel(), new MwrWaterChannel(),
     ov.mockChannel ?? new MockChannel(), new OfflineExportChannel(prisma as never, storage as never),
   );
@@ -97,8 +100,10 @@ function makePendingSvc(data: { anns: any[]; contracts: any[]; penalties: any[];
     fileAsset: { create: async () => ({ id: 'a' }) },
     bidEvaluationResult: { findMany: async () => [] },
   };
+  const companyScope = { resolveScope: async () => ({ all: true }), assertInScope: () => undefined } as never;
   return new PlatformPushService(
     prisma as never,
+    companyScope,
     new ScProvinceChannel(), new CebNationalChannel(), new MwrWaterChannel(),
     new MockChannel(), new OfflineExportChannel(prisma as never, { upload: async () => ({}) } as never),
   );
@@ -407,5 +412,94 @@ describe('PlatformPushService.exportItems（offline 三件套）', () => {
       channel: 'mock', itemIds: ['announcement:a1'], payloadHashes: [{ itemId: 'announcement:a1', payloadHash: hash }],
     }, 'u1');
     expect(created.pushLogs[created.pushLogs.length - 1].errorMessage).toBe('签名失败：管理方证书私钥不可用');
+  });
+});
+
+// ── 公司隔离（2026-12-07 用户裁定：不存在跨公司经办，主持人亦不豁免——例外仅 admin）──
+describe('PlatformPushService 公司隔离', () => {
+  const scopedCompanyScope = {
+    resolveScope: async () => ({ all: false, companyIds: ['co-me'] }),
+    assertInScope: (companyId: string | null | undefined) => {
+      if (companyId !== 'co-me') throw new ForbiddenException({ error: '该项目不属于本公司，无权访问', code: 'COMPANY_SCOPE_FORBIDDEN' });
+    },
+  } as never;
+
+  function makeScopedSvc(projectCompanyId: string | null, logWhere: { where?: unknown } = {}, cs: unknown = scopedCompanyScope) {
+    const prisma = {
+      bidProject: { findUnique: async () => ({ ...PROJECT, companyId: projectCompanyId }), findMany: async () => [{ id: 'p-me' }] },
+      announcement: { findUnique: async () => ANN, findMany: async () => [] },
+      contract: { findUnique: async () => null, findMany: async () => [] },
+      supplierPenalty: { findUnique: async () => null, findMany: async () => [] },
+      contractFulfillment: { findMany: async () => [] },
+      bidEvaluationResult: { findMany: async () => [] },
+      platformPushLog: {
+        findMany: async (args?: any) => { logWhere.where = args?.where; return []; },
+        count: async () => 0,
+        create: async (a: any) => ({ id: 'l', ...a.data }),
+      },
+      bidSupervisionLog: { create: async () => ({}) },
+      auditLog: { create: async () => ({}) },
+      fileAsset: { create: async () => ({ id: 'a' }) },
+    };
+    const svc = new PlatformPushService(
+      prisma as never,
+      cs as never,
+      new ScProvinceChannel(), new CebNationalChannel(), new MwrWaterChannel(),
+      new MockChannel(), new OfflineExportChannel(prisma as never, { upload: async () => ({}) } as never),
+    );
+    return { svc, logWhere };
+  }
+
+  const staff = { sub: 'u-staff', role: 'staff' } as never;
+
+  it('pending：他公司项目 → 403', async () => {
+    const { svc } = makeScopedSvc('co-other');
+    await expect(svc.pending({ projectId: 'p1' } as never, staff)).rejects.toMatchObject({
+      response: { code: 'COMPANY_SCOPE_FORBIDDEN' },
+    });
+  });
+
+  it('pending：本公司项目 → 正常装配', async () => {
+    const { svc } = makeScopedSvc('co-me');
+    const r = await svc.pending({ projectId: 'p1' } as never, staff);
+    expect(r.project.id).toBe('p1');
+  });
+
+  it('preview：数据项经项目归属闸（他公司公告 → 403，公告快照 companyId 权威）', async () => {
+    const foreignAnn = { ...ANN, companyId: 'co-other' } as never;
+    // 独立构造以覆盖公告行——直接断言 preview 拒绝
+    const prisma = {
+      bidProject: { findUnique: async () => ({ ...PROJECT, companyId: 'co-other' }), findMany: async () => [] },
+      announcement: { findUnique: async () => foreignAnn },
+      contract: { findUnique: async () => null, findMany: async () => [] },
+      supplierPenalty: { findUnique: async () => null, findMany: async () => [] },
+      contractFulfillment: { findMany: async () => [] },
+      bidEvaluationResult: { findMany: async () => [] },
+      platformPushLog: { findMany: async () => [], count: async () => 0, create: async (a: any) => ({ id: 'l', ...a.data }) },
+      bidSupervisionLog: { create: async () => ({}) },
+      auditLog: { create: async () => ({}) },
+      fileAsset: { create: async () => ({ id: 'a' }) },
+    };
+    const svc2 = new PlatformPushService(
+      prisma as never,
+      scopedCompanyScope,
+      new ScProvinceChannel(), new CebNationalChannel(), new MwrWaterChannel(),
+      new MockChannel(), new OfflineExportChannel(prisma as never, { upload: async () => ({}) } as never),
+    );
+    await expect(svc2.preview({ itemIds: ['announcement:a1'] }, staff)).rejects.toMatchObject({
+      response: { code: 'COMPANY_SCOPE_FORBIDDEN' },
+    });
+  });
+
+  it('status：非 admin 台账收窄到本公司项目（where.projectId in）', async () => {
+    const { svc, logWhere } = makeScopedSvc('co-me');
+    await svc.status(undefined, staff);
+    expect(logWhere.where).toMatchObject({ projectId: { in: ['p-me'] } });
+  });
+
+  it('status：admin 全量（不加 projectId 条件）', async () => {
+    const { svc, logWhere } = makeScopedSvc('co-me', {}, { resolveScope: async () => ({ all: true }) } as never);
+    await svc.status(undefined, { sub: 'a', role: 'admin' } as never);
+    expect((logWhere.where as any).projectId).toBeUndefined();
   });
 });

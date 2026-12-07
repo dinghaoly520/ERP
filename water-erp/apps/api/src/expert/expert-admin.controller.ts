@@ -2,6 +2,8 @@ import { Controller, Get, Post, Put, Patch, Body, Param, Query, Request, Res, Ba
 import { ApiTags, ApiOperation, ApiCookieAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Roles } from '../common/decorators/roles.decorator';
+import { UseGuards } from '@nestjs/common';
+import { ProjectCompanyScopeGuard } from '../company/project-company-scope.guard';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ExpertAdminService } from './expert-admin.service';
@@ -169,6 +171,7 @@ export class ExpertAdminController {
   }
 
   @Post('extract')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '专家智能抽取预览（三种模式：specialty_match/random/merit_best；候选池按操作人公司隔离）' })
   previewExtraction(@Body() dto: ExtractPreviewDto, @Request() req: any = {}) {
     return this.extractionService.previewExtraction(dto.projectId, dto, req.user);
@@ -184,6 +187,7 @@ export class ExpertAdminController {
   }
 
   @Post('extract/analysis')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '组队逻辑总结（重进/恢复场景）：AI 按已分配评审组名单总结组队逻辑，替代前端占位句' })
   committeeAnalysis(@Body() body: { projectId?: string }) {
     const projectId = String(body?.projectId || '').trim();
@@ -192,30 +196,35 @@ export class ExpertAdminController {
   }
 
   @Post('extract/confirm')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '确认专家抽取（建 BidExpert + 写审计日志；复核专家归属公司）' })
   confirmExtraction(@Body() dto: ConfirmExtractionDto, @Request() req: any) {
     return this.extractionService.confirmExtraction(dto.projectId, dto, req.user?.sub, req.user);
   }
 
   @Patch('extract/leader')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '设置/切换评审组长（取消旧组长 isLead，设置新组长）' })
   setLeader(@Body() dto: { projectId: string; userId: string }) {
     return this.expertAdminService.setLeader(dto.projectId, dto.userId);
   }
 
   @Post('extract/ai-leader')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: 'AI 选定评审组长（综合职称/经验/偏离度等推荐）' })
   aiSelectLeader(@Body() dto: { projectId: string }) {
     return this.expertAdminService.aiSelectLeader(dto.projectId);
   }
 
   @Put('projects/:id/committee/assignment')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: 'A-132: 评委职责分工（分组/主审复核，partial）' })
   setCommitteeAssignment(@Param('id') projectId: string, @Body() dto: CommitteeAssignmentDto, @Request() req: any) {
     return this.expertAdminService.setCommitteeAssignment(projectId, dto, req.user?.sub);
   }
 
   @Post('extract/notify')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '抽取确认后发送通知（短信渠道）' })
   sendExtractionNotify(@Body() dto: ExtractionNotifyDto, @Request() req: any = {}) {
     // 请求头透传：RSVP 链接按「当前访问主机」三态生成（域名→expert-ssyc 子域 https、IP:端口→同 IP 换 :3006、localhost→本机 LAN IP）
@@ -226,6 +235,7 @@ export class ExpertAdminController {
   }
 
   @Post('projects/:projectId/rsvp-links')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '预生成 RSVP 确认链接（进入通知页时调用，写入通知模板）；body.force=强制换发（未回复行换新 token）' })
   prersvpLinks(@Param('projectId') projectId: string, @Request() req: any = {}, @Body() dto: { force?: boolean } = {}) {
     const h = (req.headers || {}) as Record<string, string>;
@@ -235,6 +245,7 @@ export class ExpertAdminController {
   }
 
   @Post('extract/analyze-project')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '已有项目 AI 推断专业配额（仅分析项目不实际抽取，用于预填配额）' })
   analyzeProject(@Body() dto: AnalyzeProjectDto) {
     return this.expertAdminService.analyzeProjectSpecialties(dto.projectId);
@@ -269,6 +280,7 @@ export class ExpertAdminController {
   }
 
   @Get('extract/retrospect')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '抽取质量复盘（专家组构成 vs 履职表现，LLM 总结）' })
   retrospectExtraction(@Query('projectId') projectId: string) {
     return this.expertAdminService.retrospectExtraction(projectId);
@@ -276,18 +288,21 @@ export class ExpertAdminController {
 
   /** 专家抽取完成时刻（2026-11-13 用户裁定）：前端进入「专家组确认」（向导第 5 步）时点击落戳——幂等，首次为准 */
   @Post('projects/:id/expert-extract-stamp')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '专家抽取完成落戳：进入专家组确认步骤时记录时刻（首次点击为准，重复点击不漂移）' })
   async stampExpertExtract(@Param('id') id: string) {
     return this.expertAdminService.stampExpertExtractFinalized(id);
   }
 
   @Get('invitations/:projectId')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '查询项目专家邀请状态（正选+候补）' })
   getProjectInvitations(@Param('projectId') projectId: string) {
     return this.expertAdminService.getProjectInvitations(projectId);
   }
 
   @Get('projects/:projectId/extraction-export')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '导出专家抽取情况（PDF：抽取方式细节 + 各轮人员状态 + 正选/候补专家详情表证明材料）' })
   async extractionExport(@Param('projectId') projectId: string, @Res({ passthrough: true }) res: any) {
     const { buffer, filename } = await this.extractionReportPdf.build(projectId);
@@ -297,6 +312,7 @@ export class ExpertAdminController {
   }
 
   @Post('invitations/:projectId/:userId/proxy-mark')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiOperation({ summary: '工作人员代回应/代变更专家邀请（理由必填；确认→婉拒联动通知本人并触发递补）' })
   proxyMarkInvitation(
@@ -398,6 +414,7 @@ export class ExpertAdminController {
   }
 
   @Get('projects/:projectId/memos')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '管理端：查看项目专家备忘/批注（只读，按 expert/supplier/scoreItem 过滤）' })
   listProjectMemos(
     @Param('projectId') projectId: string,
@@ -409,6 +426,7 @@ export class ExpertAdminController {
   }
 
   @Get('projects/:projectId/memos/:memoId/ink')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '管理端：获取专家笔迹原图预签名 URL' })
   getProjectMemoInkUrl(
     @Param('projectId') projectId: string,
@@ -494,6 +512,7 @@ export class ExpertAdminController {
   }
 
   @Post('projects/:projectId/experts/:expertId/unconfirm-report')
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @Roles('admin', 'bid_host')
   @ApiOperation({ summary: '撤销专家报告确认（允许专家修改评分后重新确认）' })
   unconfirmReport(

@@ -1,12 +1,16 @@
 // apps/api/src/supervision-push/supervision-push.controller.ts
-import { Body, Controller, Get, Param, Post, Req, Request } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req, Request, UseGuards } from '@nestjs/common';
 import { Roles } from '../common/decorators/roles.decorator';
 import { SupervisionPushService } from './supervision-push.service';
 import { PlatformSigningService } from './platform-signing.service';
 import { SaveSupervisionConfigDto, SupervisionPushDto } from './dto/supervision-push.dto';
 import { ApiOperation } from '@nestjs/swagger';
+import { ProjectCompanyScopeGuard } from '../company/project-company-scope.guard';
 
 @Controller('supervision-push')
+// 项目公司闸（2026-12-07 用户裁定：不存在跨公司经办、主持人不豁免——例外仅 admin）：
+// projects/:id/* 读推/回执换 id 即达他公司项目数据；config/platform-cert 无项目参数自动放行
+@UseGuards(ProjectCompanyScopeGuard)
 export class SupervisionPushController {
   constructor(
     private readonly svc: SupervisionPushService,

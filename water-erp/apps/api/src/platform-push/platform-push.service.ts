@@ -5,6 +5,8 @@ import {
   BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { CompanyScopeService } from '../company/company-scope';
+import type { AuthenticatedUser } from '../auth/auth.types';
 import { userFacingReason } from '../common/filters/describe-exception.util';
 import { PlatformPushLog as PlatformPushLogRow } from '@prisma/client';
 import {
@@ -90,6 +92,7 @@ export class PlatformPushService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly companyScope: CompanyScopeService,
     scProvince: ScProvinceChannel,
     cebNational: CebNationalChannel,
     mwrWater: MwrWaterChannel,
@@ -99,14 +102,23 @@ export class PlatformPushService {
     this.channels = new Map([scProvince, cebNational, mwrWater, mock, offline].map((c) => [c.code, c]));
   }
 
+  // ── 公司隔离（2026-12-07 用户裁定：不存在跨公司经办，主持人亦不豁免——例外仅 admin）──
+
+  /** 推送面项目/数据项归属闸：非 admin 内部角色，归属公司不在视野 → 403（与全库公司隔离同口径） */
+  private async assertPushScope(companyId: string | null | undefined, user?: AuthenticatedUser): Promise<void> {
+    if (!user || user.role === 'admin' || !['leader', 'staff', 'bid_host'].includes(user.role)) return;
+    this.companyScope.assertInScope(companyId ?? null, await this.companyScope.resolveScope(user));
+  }
+
   // ── 待推清单（doc §五：信息类别/编号/映射完整度/历史推送态）──
 
-  async pending(query: PendingQueryDto) {
+  async pending(query: PendingQueryDto, user?: AuthenticatedUser) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: query.projectId },
       include: { projectManagementItem: { select: { title: true, procurementCategory: true } } },
     });
     if (!project) throw new NotFoundException({ error: '项目不存在', code: 'PROJECT_NOT_FOUND' });
+    await this.assertPushScope(project.companyId, user); // 项目公司闸（2026-12-07）
 
     const announcements = await this.prisma.announcement.findMany({
       where: { relatedProjectCode: project.projectCode, status: 'PUBLISHED', type: { in: PUSHABLE_ANNOUNCEMENT_TYPES } },
@@ -158,8 +170,8 @@ export class PlatformPushService {
 
   // ── 预览（人工确认制第一步：payload + 脱敏 + 指纹）──
 
-  async preview(dto: PreviewPushDto) {
-    const items = await this.loadItems(dto.itemIds);
+  async preview(dto: PreviewPushDto, user?: AuthenticatedUser) {
+    const items = await this.loadItems(dto.itemIds, user);
     this.assertNotReady(items);
     const out: { itemId: string; itemType: PushItemType; envelope: PlatformPushEnvelope; payloadHash: string }[] = [];
     for (const item of items) {
@@ -171,13 +183,13 @@ export class PlatformPushService {
 
   // ── 确认推送（doc §二铁律：必须携带 preview 的 payloadHash；stub 501 引导离线导出）──
 
-  async dispatch(dto: DispatchPushDto, actorId: string) {
+  async dispatch(dto: DispatchPushDto, actorId: string, user?: AuthenticatedUser) {
     const channel = this.channels.get(dto.channel);
     if (!channel) throw new BadRequestException({ error: `未知通道：${dto.channel}`, code: 'INVALID_CHANNEL' });
     if (dto.channel === 'offline') {
       throw new BadRequestException({ error: '离线通道请使用「离线导出」', code: 'OFFLINE_USE_EXPORT' });
     }
-    const prepared = await this.prepareConfirmed(dto, dto.channel);
+    const prepared = await this.prepareConfirmed(dto, dto.channel, user);
 
     // stub 期（省/国家/水利三通道）：逐项落 STUB_REFUSED 台账行，再 501 引导离线导出
     if (!channel.connected) {
@@ -212,8 +224,8 @@ export class PlatformPushService {
 
   // ── 离线导出（现役主出口：offline 通道 dispatch → 文件包三件套，status=EXPORTED）──
 
-  async exportItems(dto: ExportPushDto, actorId: string) {
-    const prepared = await this.prepareConfirmed(dto, 'offline');
+  async exportItems(dto: ExportPushDto, actorId: string, user?: AuthenticatedUser) {
+    const prepared = await this.prepareConfirmed(dto, 'offline', user);
     const channel = this.channels.get('offline')!;
     const results: {
       itemId: string; status: string; packetAssetId: string | null;
@@ -242,9 +254,20 @@ export class PlatformPushService {
 
   // ── 推送台账 ──
 
-  async status(projectId?: string) {
+  async status(projectId?: string, user?: AuthenticatedUser) {
+    const where: { projectId?: string | { in: string[] } } = projectId ? { projectId } : {};
+    // 公司隔离（2026-12-07）：台账只看本公司项目的推送行；平台级行（projectId 空，如全局处罚推送）
+    // 仅 admin 可见。指定他公司项目 → 空结果。
+    const scope = await this.companyScope.resolveScope(user);
+    if (!scope.all) {
+      const ids = (await this.prisma.bidProject.findMany({
+        where: { companyId: { in: scope.companyIds } },
+        select: { id: true },
+      })).map((p) => p.id);
+      where.projectId = projectId ? (ids.includes(projectId) ? projectId : '__none__') : { in: ids };
+    }
     const logs = await this.prisma.platformPushLog.findMany({
-      where: projectId ? { projectId } : {},
+      where,
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
@@ -256,7 +279,7 @@ export class PlatformPushService {
   // ── 数据项装载与行构造 ──
 
   /** preview/dispatch/export 入口：逐项解析 itemId 前缀并回源装载（含项目上下文解析） */
-  private async loadItems(itemIds: string[]): Promise<PushItem[]> {
+  private async loadItems(itemIds: string[], user?: AuthenticatedUser): Promise<PushItem[]> {
     const items: PushItem[] = [];
     for (const raw of [...new Set(itemIds)]) {
       const m = ITEM_ID_PATTERN.exec(raw);
@@ -272,6 +295,7 @@ export class PlatformPushService {
         const project = a.relatedProjectCode
           ? await this.prisma.bidProject.findUnique({ where: { projectCode: a.relatedProjectCode } })
           : null;
+        await this.assertPushScope(a.companyId ?? project?.companyId, user); // 项目公司闸（2026-12-07）
         items.push(this.announcementToItem(a, project));
       } else if (kind === 'contract') {
         const c = await this.prisma.contract.findUnique({ where: { id } });
@@ -279,6 +303,7 @@ export class PlatformPushService {
         const project = c.projectId
           ? await this.prisma.bidProject.findUnique({ where: { id: c.projectId } })
           : await this.prisma.bidProject.findUnique({ where: { projectCode: c.projectCode } });
+        await this.assertPushScope(project?.companyId, user); // 项目公司闸：归属解析不到（无项目的线下合同）→ 非 admin 拒
         items.push(this.contractToItem(c, project));
       } else if (kind === 'plan') {
         const p = await this.prisma.bidProject.findUnique({
@@ -290,6 +315,7 @@ export class PlatformPushService {
         if (p.stage !== 'DOWNLOAD' && p.stage !== 'SUBMIT') {
           throw new BadRequestException({ error: `招标计划项不在可推送范围（须为开标前的项目；开标后由招标公告类信息承接）：${raw}`, code: 'ITEM_NOT_PUSHABLE' });
         }
+        await this.assertPushScope(p.companyId, user); // 项目公司闸（2026-12-07）
         items.push(this.planToItem(p));
       } else {
         const p = await this.prisma.supplierPenalty.findUnique({
@@ -536,8 +562,9 @@ export class PlatformPushService {
   private async prepareConfirmed(
     dto: PreviewPushDto & { payloadHashes: { itemId: string; payloadHash: string }[] },
     channel: PushChannelCode,
+    user?: AuthenticatedUser,
   ): Promise<PreparedItem[]> {
-    const items = await this.loadItems(dto.itemIds);
+    const items = await this.loadItems(dto.itemIds, user);
     this.assertNotReady(items);
 
     const expected = new Map<string, string>();
