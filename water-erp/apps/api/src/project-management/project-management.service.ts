@@ -52,7 +52,8 @@ import { BID_TAIL_STAGE_KEYS, LOCKED_STAGES, PROJECT_WORKFLOW_STAGES } from './p
 import { getStageComplianceRules } from './stage-compliance-rules';
 import { stripAnnouncementTitlePrefix } from '../common/announcement-title.util';
 import { stripMojibake } from '../common/text-clean.util';
-import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy } from '../common/attachment-object-store';
+import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, removeAttachmentFiles } from '../common/attachment-object-store';
+import { resolveLocalAttachmentPath } from '../common/attachment-key.util';
 
 type ProjectManagementStatusValue = 'ACTIVE' | 'ARCHIVED' | 'RECYCLED' | 'TERMINATED';
 type ProjectStageStatusValue = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
@@ -373,6 +374,8 @@ export class ProjectManagementService {
     private readonly aiService: AiService,
     private readonly llm: LlmService,
     private readonly documentParser: DocumentParserService,
+    // storage：本服务里已无调用点（2026-12 审计第 2 处起附件读写删都走 attachment-object-store 与解析函数）。
+    // 参数保留——模块装配与多份 spec 都按位置传参，删掉要连带改七处
     private readonly storage: StorageService,
     private readonly archiveScope: ArchiveScopeService,
     private readonly archiveFlow: ArchiveFlowService,
@@ -7098,14 +7101,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
       .resolveActionable('BOND_REFUND_DUE', `/projects?projectId=${projectId}`)
       .catch(() => {});
 
-    // 磁盘文件 best-effort（事务已提交；失败仅留孤儿文件，与 deleteAttachment 容错口径一致）
+    // 磁盘文件 best-effort（事务已提交；失败仅留孤儿文件，与 deleteAttachment 容错口径一致）。
+    // 两轨文件都交给 removeAttachmentFiles：本地路径只出自解析函数，键不在白名单的存量行不碰任何文件
     for (const att of attachments) {
       try {
-        await unlink(resolve(process.cwd(), 'uploads', att.objectKey));
+        await removeAttachmentFiles(att.objectKey);
       } catch {
         // 文件可能已不存在，继续
       }
-      await removeAttachmentCopy(att.objectKey); // MinIO 副本双清（内部吞错）
     }
 
     return { success: true };
@@ -7134,14 +7137,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
     // 冻结锁（2026-09-27）：已完成的 03 正式盖章版不可删除（防归档断链）
     await this.assertAttachmentNotFrozen(attachment);
 
-    // Delete the file from filesystem
-    const filePath = resolve(process.cwd(), 'uploads', attachment.objectKey);
+    // 两轨文件交 removeAttachmentFiles（2026-12 审计第 2 处）：本地路径只出自解析函数；
+    // 键不在白名单的存量行不碰任何文件，数据库行照常删——否则这种行永远删不掉
     try {
-      await unlink(filePath);
-    } catch {
-      // File may not exist, continue with database deletion
+      await removeAttachmentFiles(attachment.objectKey);
+    } catch (err) {
+      // 文件删除是尽力而为：不让它挡住下面的数据库行删除
+      this.logger.warn(`[deleteAttachment] 附件文件清理失败（行照删）: ${JSON.stringify(attachment.objectKey).slice(0, 120)} — ${(err as Error)?.message ?? err}`);
     }
-    await removeAttachmentCopy(attachment.objectKey); // MinIO 副本双清（内部吞错）
 
     // Delete the attachment record
     await this.prisma.attachment.delete({
@@ -7886,24 +7889,24 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
 
   /**
-   * 读取项目管理阶段附件文本。persistUploadedFile 将附件保存至本地
-   * uploads/project-management/<storedFileName>，objectKey 为其相对路径。
-   * 优先读取本地文件，缺失时回退 MinIO，以兼容对象存储中的附件。
+   * 读取项目管理阶段附件文本：本地优先，缺失时回退对象存储副本（兼容容器重建后只剩副本的附件）。
+   * 路径只出自 ensureAttachmentLocal——它经 resolveLocalAttachmentPath 过白名单；键不在白名单内时抛 400，
+   * 不再按原始全键去对象存储取（2026-12 审计第 2 处：此前那一步桶内任意对象都读得出）。
+   * 调用点（分析与归档）都包着 try/catch，遇到这种键只跳过这一个文件。
    */
 
   private async readAttachmentText(objectKey: string, mimeType?: string | null, fileName?: string): Promise<string> {
+    const localPath = await this.ensureAttachmentLocal(objectKey);
+    if (!localPath) {
+      throw new NotFoundException({
+        error: '附件文件缺失（本地与对象存储均未找到）',
+        code: 'ATTACHMENT_FILE_MISSING',
+      });
+    }
     const storedName = objectKey.split('/').pop() ?? objectKey;
-    const localPath = resolve(getUploadDir(), storedName);
+    const buffer = await readFile(localPath);
     // 出口剔除替换符（2026-10-15 公告乱码实录）：解析器偶发产出含 U+FFFD 的文本，
     // 直接落 text 缓存后每次提取都带着乱码进字段/公告
-    try {
-      const stat = await (await import('fs/promises')).stat(localPath).catch(() => null);
-      if (stat?.isFile()) {
-        const buffer = await (await import('fs/promises')).readFile(localPath);
-        return stripMojibake(await this.documentParser.parse(buffer, mimeType ?? '', fileName ?? storedName));
-      }
-    } catch { /* 本地读取失败继续尝试 MinIO */ }
-    const buffer = await this.storage.download(objectKey);
     return stripMojibake(await this.documentParser.parse(buffer, mimeType ?? '', fileName ?? storedName));
   }
 
@@ -8505,7 +8508,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
   /** 双轨读（2026-11-20）：本地优先；miss 则从 MinIO 副本物化回本地后返回路径；两轨皆失返 null。 */
   private async ensureAttachmentLocal(objectKey: string): Promise<string | null> {
-    const localPath = resolve(process.cwd(), 'uploads', objectKey);
+    // 路径只出自解析函数（2026-12 审计第 2 处）：键不在三个白名单前缀内、形态不安全，一律 400，两轨都不碰
+    const localPath = resolveLocalAttachmentPath(objectKey);
     // M5 防御：stat 抛错或返回非 Promise（测试桩未配置）都按 miss 走，不炸 TypeError
     const st = await Promise.resolve(stat(localPath)).catch(() => null);
     if (st && typeof (st as { isFile?: () => boolean }).isFile === 'function' && (st as { isFile: () => boolean }).isFile()) {
@@ -8608,8 +8612,12 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     // 删除旧附件并连接新附件到同一阶段
     await this.prisma.attachment.delete({ where: { id: oldAttachment.id } });
-    try { await unlink(resolve(process.cwd(), 'uploads', oldAttachment.objectKey)); } catch {}
-    await removeAttachmentCopy(oldAttachment.objectKey); // MinIO 副本双清（内部吞错）
+    // 旧附件的两轨文件交 removeAttachmentFiles（本地路径只出自解析函数）
+    try {
+      await removeAttachmentFiles(oldAttachment.objectKey);
+    } catch (err) {
+      this.logger.warn(`[replaceAttachmentWithText] 旧附件文件清理失败: ${JSON.stringify(oldAttachment.objectKey).slice(0, 120)} — ${(err as Error)?.message ?? err}`);
+    }
 
     // 找到刚创建的附件记录并关联到原阶段
     const createdAttachment = await this.prisma.attachment.findFirst({
@@ -8969,10 +8977,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
     userId?: string,
     changeSummary?: string,
   ) {
-    const src = resolve(process.cwd(), 'uploads', objectKey);
+    // 源文件与修订版本的目标路径都只出自解析函数：源键不合规时 400，不去读别的文件
+    const src = resolveLocalAttachmentPath(objectKey);
     const data = await readFile(src);
     const versionKey = `tender-doc-versions/${objectKey}-${Date.now()}.docx`;
-    const dest = resolve(process.cwd(), 'uploads', versionKey);
+    const dest = resolveLocalAttachmentPath(versionKey);
     await mkdir(dirname(dest), { recursive: true });
     await writeFile(dest, data);
     await this.prisma.attachmentVersion.create({

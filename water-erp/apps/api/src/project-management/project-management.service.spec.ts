@@ -1,16 +1,20 @@
 import type { Express } from 'express';
 import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, unlink, mkdtemp } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { getTenderTextCachePath, buildStageAnalysisFingerprint, getProjectSummaryCachePath } from './docx/file-utils';
 import { ProjectManagementService } from './project-management.service';
-import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy } from '../common/attachment-object-store';
+import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, removeAttachmentFiles } from '../common/attachment-object-store';
 import { stat, rename } from 'node:fs/promises';
 
 jest.mock('../common/attachment-object-store', () => ({
   readAttachmentBuffer: jest.fn(),
   writeAttachmentCopy: jest.fn(),
   removeAttachmentCopy: jest.fn(),
+  removeAttachmentFiles: jest.fn(),
 }));
 import { BID_DEADLINE_BEFORE_OPENING_MS } from '@water-erp/shared';
 
@@ -462,6 +466,7 @@ describe('ProjectManagementService', () => {
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
         findMany: jest.fn(),
         findUnique: jest.fn(),
+        findFirst: jest.fn(),
         delete: jest.fn(),
         deleteMany: jest.fn(),
       },
@@ -515,6 +520,7 @@ describe('ProjectManagementService', () => {
       read: jest.fn(),
       write: jest.fn(),
       delete: jest.fn(),
+      download: jest.fn(),
     };
 
     const archiveScope = { checkStageGate: jest.fn().mockResolvedValue([]) };
@@ -552,6 +558,7 @@ describe('ProjectManagementService', () => {
       readFileMock,
       writeFileMock,
       mkdirMock,
+      storage,
     };
   };
 
@@ -1960,6 +1967,21 @@ describe('ProjectManagementService', () => {
       prisma.bidProject.findMany.mockResolvedValue([]);
     };
 
+    it('附件的两轨文件逐个交 removeAttachmentFiles；单个失败不阻断（事务已提交）', async () => {
+      const { service, prisma } = makeService();
+      makeReady(prisma);
+      prisma.attachment.findMany.mockResolvedValue([{ objectKey: 'project-management/1.pdf' }, { objectKey: 'project-management/2.pdf' }]);
+      const removeFiles = removeAttachmentFiles as jest.Mock;
+      removeFiles.mockReset();
+      removeFiles.mockResolvedValue(undefined);
+      removeFiles.mockRejectedValueOnce(new Error('boom')); // 只有第一件的文件删失败
+
+      await service.deletePermanently('pm-01', USER);
+
+      expect(removeFiles.mock.calls.map((c) => c[0])).toEqual(['project-management/1.pdf', 'project-management/2.pdf']);
+      expect(prisma.attachment.deleteMany).toHaveBeenCalledTimes(1);
+    });
+
     it('TERMINATED 直删：写墓碑留痕（快照 + displayName + 轮次号 + recycledAt 恒 null）', async () => {
       const { service, prisma } = makeService();
       makeReady(prisma);
@@ -2011,14 +2033,21 @@ describe('ProjectManagementService', () => {
       expect(prisma.projectManagementItem.delete).toHaveBeenCalledWith({ where: { id: 'pm-01' } });
     });
 
-    it('磁盘文件事务后 best-effort 清理（unlink 容错）', async () => {
+    it('磁盘文件事务后 best-effort 清理（两轨文件逐件交 removeAttachmentFiles，单件失败不阻断）', async () => {
       const { service, prisma } = makeService();
       makeReady(prisma);
-      const unlinkMock = unlink as unknown as jest.Mock;
-      unlinkMock.mockReset().mockResolvedValue(undefined);
-      await service.deletePermanently('pm-01', USER);
+      // 2026-12 审计第 2 处起不再由服务直接 unlink：两轨文件交给 removeAttachmentFiles（unlink 在它里面，
+      // 由 attachment-object-store 的用例守）。原意的两点保留：事务提交后逐件清理、清理失败不阻断
+      const removeFilesMock = removeAttachmentFiles as unknown as jest.Mock;
+      removeFilesMock.mockReset();
+      removeFilesMock.mockRejectedValue(new Error('boom')); // 每一件的文件删除都失败
+      try {
+        await expect(service.deletePermanently('pm-01', USER)).resolves.toEqual({ success: true });
 
-      expect(unlinkMock).toHaveBeenCalledTimes(2);
+        expect(removeFilesMock.mock.calls.map((c) => c[0])).toEqual(['a/b.pdf', 'c/d.docx']);
+      } finally {
+        removeFilesMock.mockReset();
+      }
     });
 
     it('无轮次项目不触碰 procurementRound', async () => {
@@ -3392,8 +3421,11 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
   describe('附件删除 MinIO 副本双清', () => {
     const removeCopyMock = removeAttachmentCopy as unknown as jest.Mock;
 
-    it('deleteAttachment → 本地 unlink 后 removeAttachmentCopy 以 objectKey 调用一次', async () => {
+    it('deleteAttachment → 两轨文件交 removeAttachmentFiles 以 objectKey 处理一次', async () => {
       removeCopyMock.mockReset();
+      const removeFilesMock = removeAttachmentFiles as unknown as jest.Mock;
+      removeFilesMock.mockReset();
+      removeFilesMock.mockResolvedValue(undefined);
       const { service, prisma } = makeService();
       // stageId=null：三闸走早退（MUT 属主对齐 / FROZEN 直接返回），且跳过缓存重建分支
       prisma.attachment.findUnique.mockResolvedValue({
@@ -3407,8 +3439,8 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
 
       await (service as unknown as { deleteAttachment: (p: string, a: string) => Promise<void> }).deleteAttachment('pm-1', 'att-5');
 
-      expect(removeCopyMock).toHaveBeenCalledTimes(1);
-      expect(removeCopyMock).toHaveBeenCalledWith('project-management/300-x.pdf');
+      expect(removeFilesMock).toHaveBeenCalledTimes(1);
+      expect(removeFilesMock).toHaveBeenCalledWith('project-management/300-x.pdf');
     });
   });
 
@@ -3508,4 +3540,104 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       expect(out).toBeNull();
     });
   });
+
+describe('落盘路径单一解析（审计第 2 处：封 N3-1、N3-2）', () => {
+  const real = jest.requireActual('node:fs/promises') as typeof import('node:fs/promises');
+  const removeFiles = removeAttachmentFiles as jest.Mock;
+  let home: string;
+  let tmp: string;
+  let probe: string;
+
+  /** 这几条用例要真读文件：把工厂桩指回真实实现。makeService 会把它们重置成空桩，所以必须放在它之后 */
+  const useRealFs = () => {
+    (stat as jest.Mock).mockImplementation(real.stat);
+    (readFile as jest.Mock).mockImplementation(real.readFile);
+  };
+
+  beforeEach(async () => {
+    home = process.cwd();
+    tmp = await real.mkdtemp(join(tmpdir(), 'pmi-resolve-'));
+    process.chdir(tmp);
+    await real.mkdir(resolve(tmp, 'uploads/project-management'), { recursive: true });
+    // 探针放在 uploads/ 的上一层：库里把键写成 ../probe.txt，修复前它就指向这个文件
+    probe = resolve(tmp, 'probe.txt');
+    await real.writeFile(probe, 'PROBE');
+    removeFiles.mockReset();
+  });
+  afterEach(async () => {
+    process.chdir(home);
+    await real.rm(tmp, { recursive: true, force: true });
+  });
+
+  it('键越界的存量行（../probe.txt）：读附件 400 INVALID_OBJECT_KEY，探针读不出来', async () => {
+    const ctx = makeService();
+    useRealFs();
+    ctx.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-x', fileName: 'probe.txt', objectKey: '../probe.txt', mimeType: 'text/plain' });
+
+    await expect(ctx.service.getAttachmentFile('att-x')).rejects.toMatchObject({ response: { code: 'INVALID_OBJECT_KEY' } });
+    expect(await real.readFile(probe, 'utf8')).toBe('PROBE');
+  });
+
+  it('键不在白名单前缀的存量行（knowledge/x）：同样 400，不去对象存储按原始全键取', async () => {
+    const ctx = makeService();
+    useRealFs();
+    ctx.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-x', fileName: 'x', objectKey: 'knowledge/x', mimeType: 'text/plain' });
+    (readAttachmentBuffer as jest.Mock).mockClear();
+
+    await expect(ctx.service.getAttachmentFile('att-x')).rejects.toMatchObject({ response: { code: 'INVALID_OBJECT_KEY' } });
+    expect(readAttachmentBuffer).not.toHaveBeenCalled();
+  });
+
+  it('键越界的存量行：删附件照常删行，文件交 removeAttachmentFiles（它对白名单外的键不碰文件）', async () => {
+    const ctx = makeService();
+    ctx.prisma.attachment.findUnique.mockResolvedValue({ id: 'att-x', fileName: 'probe.txt', objectKey: '../probe.txt', projectManagementItemId: 'pm-1', projectManagementStageId: null });
+    ctx.prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE' });
+
+    await (ctx.service as unknown as { deleteAttachment: (p: string, a: string) => Promise<void> }).deleteAttachment('pm-1', 'att-x');
+
+    expect(ctx.prisma.attachment.delete).toHaveBeenCalledWith({ where: { id: 'att-x' } });
+    expect(removeFiles).toHaveBeenCalledTimes(1);
+    expect(removeFiles).toHaveBeenCalledWith('../probe.txt');
+  });
+
+  it('修订版本归档：源键越界 → 400，不读探针', async () => {
+    const ctx = makeService();
+    useRealFs();
+
+    await expect((ctx.service as unknown as { archiveAttachmentVersion: (id: string, key: string, size: number, hash: string, uid?: string) => Promise<void> })
+      .archiveAttachmentVersion('a1', '../probe.txt', 5, 'h')).rejects.toMatchObject({ response: { code: 'INVALID_OBJECT_KEY' } });
+  });
+
+  it('readAttachmentText：键不在白名单 → 抛出，不去对象存储按原始全键取（分析与归档的调用点都包着 try/catch，只跳过这一个文件）', async () => {
+    const ctx = makeService();
+    useRealFs();
+
+    await expect((ctx.service as unknown as { readAttachmentText: (k: string, m?: string | null, f?: string) => Promise<string> })
+      .readAttachmentText('knowledge/x', 'application/pdf', 'x.pdf')).rejects.toBeTruthy();
+    expect(ctx.storage.download).not.toHaveBeenCalled();
+  });
+
+  it('replaceAttachmentWithText：旧附件的两轨文件交 removeAttachmentFiles', async () => {
+    const { service, prisma } = makeService();
+    (writeAttachmentCopy as jest.Mock).mockResolvedValue(true);
+    prisma.projectManagementItem.findUnique.mockResolvedValue({ status: 'ACTIVE' });
+    prisma.attachment.findUnique.mockResolvedValue({ id: 'old-1', fileName: '旧.docx', objectKey: 'project-management/1-old.docx', projectManagementItemId: 'pm-1', projectManagementStageId: null });
+    // 本条只看「旧附件的两轨文件交给谁」。落盘那一步另有存量缺陷（文件名以 Buffer 传入、一进来就抛错，
+    // 且不建新附件记录），另票处理——这里把它换掉，免得用例还没走到删除那一行就断在别处
+    jest.spyOn(service as unknown as { persistUploadedFile: (...args: unknown[]) => Promise<unknown> }, 'persistUploadedFile')
+      .mockResolvedValue({ absolutePath: '/not-used', attachment: { objectKey: 'project-management/1-new.docx' } });
+
+    await service.replaceAttachmentWithText('pm-1', 'old-1', '新文本', '新.docx', 'u-1');
+
+    expect(removeFiles).toHaveBeenCalledTimes(1);
+    expect(removeFiles).toHaveBeenCalledWith('project-management/1-old.docx');
+  });
+
+  it('服务里不再有绕过解析函数、直接拿键拼 uploads 路径的写法（读源码守接线）', () => {
+    const source = readFileSync(resolve(__dirname, 'project-management.service.ts'), 'utf8');
+    const bare = source.match(/resolve\(process\.cwd\(\), 'uploads', (?!'archive')[^)]*\)/g) ?? [];
+    expect(bare).toEqual([]);
+    expect(source).not.toMatch(/this\.storage\.download\(/);
+  });
+});
 });
