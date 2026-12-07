@@ -1,6 +1,7 @@
 import {
   applyTenantTokens,
   buildTenantPlaceholderReplacements,
+  renderTemplateWithTenantNet,
   replaceTextAcrossRuns,
   TENANT_OWNER_COMPANY_TOKEN,
 } from './tenant-tokens';
@@ -199,5 +200,73 @@ describe('replaceTextAcrossRuns — 自含替换防膨胀（稳健性加固）',
     const out = replaceTextAcrossRuns(xml, '王先生、徐先生', '王先生、徐先生、李女士');
     expect(out).toContain('王先生、徐先生、李女士');
     expect(out).not.toContain('李女士、李女士');
+  });
+});
+
+describe('renderTemplateWithTenantNet —— 安全网先于占位符渲染（2026-12-07 修复）', () => {
+  // 生产实录（项目管理·采购公告编写）：公司信息管理的「监督人」输入提示即
+  // 「多人顿号分隔，如：王先生、徐先生」，照填的值与安全网固定串 token 同文——
+  // 旧顺序（先渲染后安全网）下，安全网在已渲染文档里全局替换固定串，唯一命中处
+  // 就是刚填进去的用户值：联系人恰为「王先生」时被监督人值整段覆盖；监督人/电话
+  // 值含固定串时替换把尾元素重复（王先生、徐先生 → 王先生、徐先生、徐先生）。
+  // 本组用例锁「安全网必须见不到已填值」的调用顺序契约。
+  const supervision = {
+    department: '纪检监察部',
+    address: '成都市某区某路1号',
+    contact: '王先生、徐先生',
+    phone: '028-81753276、12345678',
+  };
+  const placeholderTpl = [
+    '<w:body>',
+    '<w:p><w:r><w:t>联系人：{{联系人}}</w:t></w:r></w:p>',
+    '<w:p><w:r><w:t>联系电话：{{联系电话}}</w:t></w:r></w:p>',
+    '<w:p><w:r><w:t>监督人：{{监督人}}</w:t></w:r></w:p>',
+    '<w:p><w:r><w:t>监督电话：{{监督电话}}</w:t></w:r></w:p>',
+    '</w:body>',
+  ].join('');
+  const plan = [
+    { targetText: '联系人', replacementText: '王先生', highlight: false },
+    { targetText: '联系电话', replacementText: '13800000000', highlight: false },
+    ...buildTenantPlaceholderReplacements('甲公司', supervision),
+  ];
+
+  it('联系人值恰为固定串（王先生）不被监督人值覆盖（串位症状）', () => {
+    const out = renderTemplateWithTenantNet(placeholderTpl, plan, '甲公司', supervision);
+    expect(out).toContain('联系人：王先生</w:t>');
+    expect(out).not.toContain('联系人：王先生、徐先生');
+  });
+
+  it('监督人/电话值含固定串时尾元素不重复（重复症状）', () => {
+    const out = renderTemplateWithTenantNet(placeholderTpl, plan, '甲公司', supervision);
+    expect(out).toContain('监督人：王先生、徐先生</w:t>');
+    expect(out).not.toContain('徐先生、徐先生');
+    expect(out).toContain('监督电话：028-81753276、12345678</w:t>');
+    expect(out).not.toContain('12345678、12345678');
+  });
+
+  it('旧式固定串模板仍兜底填值（安全网保留）：拆 run 的 王先生、徐先生 被替换', () => {
+    const legacyTpl = [
+      '<w:body>',
+      '<w:p><w:r><w:t>监督人：王先生、</w:t></w:r><w:r><w:t>徐先生</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>监督电话：028-81753276</w:t></w:r></w:p>',
+      '</w:body>',
+    ].join('');
+    const out = renderTemplateWithTenantNet(legacyTpl, [], '甲公司', supervision);
+    expect(out).toContain('监督人：王先生、徐先生');
+    expect(out).not.toContain('徐先生、徐先生');
+    expect(out).toContain('监督电话：028-81753276、12345678');
+    expect(out).not.toContain('12345678、12345678');
+  });
+
+  it('混合模板（占位符 + 残留固定串）两处都填入同一监督值', () => {
+    const mixedTpl = [
+      '<w:body>',
+      '<w:p><w:r><w:t>监督人：{{监督人}}</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>值班监督：王先生、</w:t></w:r><w:r><w:t>徐先生</w:t></w:r></w:p>',
+      '</w:body>',
+    ].join('');
+    const out = renderTemplateWithTenantNet(mixedTpl, plan, '甲公司', supervision);
+    expect(out.match(/王先生、徐先生/g)?.length).toBe(2);
+    expect(out).not.toContain('徐先生、徐先生');
   });
 });

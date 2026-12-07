@@ -4,12 +4,19 @@
  *   {{采购人名称}}/{{监督部门}}/{{监督地址}}/{{监督人}}/{{监督电话}} 显式占位符，
  *   渲染计划经 buildTenantPlaceholderReplacements 追加填充项（公司=当前用户公司，
  *   监督块=公告表单值，留空回退统一默认值）。
- * - 安全网：applyTenantTokens 在 renderTemplateXml 之后兜底——若重导入了带固定串的
- *   旧式模板（用户手工维护、git 历史即有重命名/删除），固定串仍被替换，不漏印。
- *   顺序敏感：监督块整串（含公司名）先替换，公司名兜底放最后。
+ * - 安全网：applyTenantTokens 在**原始模板 XML**上兜底（经 renderTemplateWithTenantNet
+ *   先于占位符渲染调用）——若重导入了带固定串的旧式模板（用户手工维护、git 历史
+ *   即有重命名/删除），固定串仍被替换，不漏印。顺序敏感：监督块整串（含公司名）
+ *   先替换，公司名兜底放最后。
+ *   ⚠ 安全网不得对已渲染文档调用（2026-12-07 修复）：现行模板已无固定串，渲染后
+ *   文档里固定串唯一的栖身处是刚填进去的用户值（公司信息管理「监督人」输入提示
+ *   即「如：王先生、徐先生」，照填必中）——全局替换会把联系人值「王先生」整段
+ *   覆盖成监督人值，并把含固定串的监督人/电话值的尾元素重复
+ *   （王先生、徐先生 → 王先生、徐先生、徐先生）。新增渲染入口一律走
+ *   renderTemplateWithTenantNet，勿手工排「先 renderTemplateXml 后 applyTenantTokens」。
  */
 
-import type { TemplateReplacement } from './tender-write.template';
+import { renderTemplateXml, type TemplateReplacement } from './tender-write.template';
 
 /** 平台主公司名——模板内作为「采购人」固定串出现，导出时替换为当前用户公司 */
 export const TENANT_OWNER_COMPANY_TOKEN = '四川水发勘测设计研究有限公司';
@@ -35,6 +42,7 @@ const SUPERVISION_ADDRESS_TOKENS = [
   // 中标公告模板（第三种历史写法：无省前缀、B栋、无「三段」）
   '成都市天府新区红莲街383号B栋9楼',
 ];
+// 模板内监督联系人固定串（两形态互为前缀；单趟交替正则消费，见 applyTenantTokens）
 const SUPERVISION_CONTACT_TOKENS = ['王先生、徐先生', '王先生'];
 const SUPERVISION_PHONE_TOKEN = '028-81753276';
 
@@ -71,10 +79,15 @@ function collectTextSegments(xml: string): TextSegment[] {
  * 会漏。做法：把全文 <w:t> 文本拼成一条逻辑串定位目标，替换文本写入首个命中段、其余
  * 命中段抹掉重叠部分；各段标签与未命中文本原样保留，替换文本继承首段字体格式。
  * 循环替换直至无命中（同串多处出现全替换）。
+ *
+ * target 支持 RegExp（2026-12-07）：同一字段的多个历史固定串（监督人「王先生、徐先生」
+ * 与「王先生」互为前缀）必须**单趟交替匹配**（长备选在前、整对作为一次命中消费）——
+ * 逐串各跑一遍会让短串命中长串刚写入的值内部，把尾元素重复
+ * （王先生、徐先生 → 王先生、徐先生、徐先生）。字符串路径行为不变。
  */
 export function replaceTextAcrossRuns(
   xml: string,
-  target: string,
+  target: string | RegExp,
   replacement: string,
 ): string {
   if (!target) return xml;
@@ -83,7 +96,11 @@ export function replaceTextAcrossRuns(
   // 防自含膨胀（稳健性加固）：替换串包含目标串时（如「王先生、徐先生」含「王先生」），
   // 朴素循环会把替换产物里的目标再次替换、逐轮增长出损坏文本——先统一换成文中
   // 不存在的哨兵字符，再一次性还原（哨兵不含目标，两阶段都天然收敛）
-  if (escapedReplacement.includes(target)) {
+  const selfContained =
+    typeof target === 'string'
+      ? escapedReplacement.includes(target)
+      : new RegExp(target.source).test(escapedReplacement);
+  if (selfContained) {
     let sentinel = '\uE000'; // 私用区字符，正常文档不出现
     while (xml.includes(sentinel) || escapedReplacement.includes(sentinel)) {
       sentinel += '\uE000';
@@ -95,10 +112,24 @@ export function replaceTextAcrossRuns(
   return replaceAllOccurrencesOnceAtATime(xml, target, escapedReplacement);
 }
 
+/** 目标命中器：字符串走 indexOf（原行为），正则每次全新全局实例（不携带 lastIndex 状态） */
+function findTarget(
+  combined: string,
+  target: string | RegExp,
+): { index: number; length: number } | null {
+  if (typeof target === 'string') {
+    const i = combined.indexOf(target);
+    return i < 0 ? null : { index: i, length: target.length };
+  }
+  const flags = target.flags.includes('g') ? target.flags : `${target.flags}g`;
+  const m = new RegExp(target.source, flags).exec(combined);
+  return m ? { index: m.index, length: m[0].length } : null;
+}
+
 /** 逐次替换全部命中（单目标 ≤11 次；200 次上限仅为防意外死循环） */
 function replaceAllOccurrencesOnceAtATime(
   xml: string,
-  target: string,
+  target: string | RegExp,
   escapedReplacement: string,
 ): string {
   for (let guard = 0; guard < 200; guard += 1) {
@@ -110,16 +141,16 @@ function replaceAllOccurrencesOnceAtATime(
       total += seg.text.length;
     }
     const combined = segments.map((s) => s.text).join('');
-    const hit = combined.indexOf(target);
-    if (hit < 0) return xml;
+    const hit = findTarget(combined, target);
+    if (!hit) return xml;
 
-    const hitEnd = hit + target.length;
+    const hitEnd = hit.index + hit.length;
     let firstSeg = -1;
     let lastSeg = -1;
     for (let i = 0; i < segments.length; i += 1) {
       const start = offsets[i];
       const end = start + segments[i].text.length;
-      if (firstSeg < 0 && end > hit) firstSeg = i;
+      if (firstSeg < 0 && end > hit.index) firstSeg = i;
       if (start < hitEnd) lastSeg = i;
     }
     if (firstSeg < 0 || lastSeg < firstSeg) return xml;
@@ -130,7 +161,7 @@ function replaceAllOccurrencesOnceAtATime(
       const segText = segments[i].text;
       let newText = '';
       if (i === firstSeg) {
-        newText += segText.slice(0, hit - start) + escapedReplacement;
+        newText += segText.slice(0, hit.index - start) + escapedReplacement;
       }
       if (i === lastSeg) {
         newText += segText.slice(Math.max(hitEnd - start, 0));
@@ -206,9 +237,14 @@ export function applyTenantTokens(
     }
   }
   if (contact) {
-    for (const token of SUPERVISION_CONTACT_TOKENS) {
-      out = replaceTextAcrossRuns(out, token, contact);
-    }
+    // 单趟交替匹配（2026-12-07）：两枚历史固定串互为前缀，逐串各跑一遍会让
+    // 「王先生」命中「王先生、徐先生」刚写入的值内部、把尾元素重复——
+    // 长备选在前（数组序即备选序）、整对作为一次命中消费
+    out = replaceTextAcrossRuns(
+      out,
+      new RegExp(SUPERVISION_CONTACT_TOKENS.join('|'), 'g'),
+      contact,
+    );
   }
   if (phone) {
     out = replaceTextAcrossRuns(out, SUPERVISION_PHONE_TOKEN, phone);
@@ -219,4 +255,23 @@ export function applyTenantTokens(
     out = replaceTextAcrossRuns(out, TENANT_OWNER_COMPANY_TOKEN, owner);
   }
   return out;
+}
+
+/**
+ * 占位符渲染 + 租户安全网的唯一编排骨架（2026-12-07 修复）：安全网先跑、
+ * 渲染后跑。安全网只可能命中模板残留的固定串（旧式模板兜底），永远见不到
+ * 渲染填入的用户值——此前「先渲染后安全网」的顺序让安全网把用户值当固定串
+ * 二次替换，产成公告联系/监督人串位与「xxx、yyy、yyy」尾元素重复（生产实录，
+ * 见文件头注释）。公告/采购文件/中标通知书/备案表/商谈报告五处导出共用。
+ */
+export function renderTemplateWithTenantNet(
+  rawXml: string,
+  plan: TemplateReplacement[],
+  ownerCompanyName: string | null | undefined,
+  supervision?: SupervisionTokens,
+): string {
+  return renderTemplateXml(
+    applyTenantTokens(rawXml, ownerCompanyName, supervision),
+    plan,
+  );
 }
