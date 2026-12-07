@@ -229,6 +229,10 @@ export interface Participant {
   submittedAt?: string | null;
   /** 参与意向确认时间（2026-11-12；null=未确认） */
   intentConfirmedAt?: string | null;
+  /** 三项操作最近一次 IP（2026-12-07；null=未发生/存量无值——不渲染） */
+  lastDownloadIp?: string | null;
+  confirmedIp?: string | null;
+  submittedIp?: string | null;
 }
 export interface ParticipantsResult {
   project: { name: string; projectCode: string; stage: string; deadline: string | null } | null;

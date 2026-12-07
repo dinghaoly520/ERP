@@ -740,13 +740,13 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
                     <td className="text-center">
                       <div className="flex flex-col items-center gap-0.5">
                         <StatusPill text={s.lastDownloadAt ? '已下载' : '未下载'} tone={s.lastDownloadAt ? 'success' : 'muted'} />
-                        <StatusTime iso={s.lastDownloadAt} extra={s.downloadCount > 1 ? ` · ${s.downloadCount}次` : undefined} />
+                        <StatusTime iso={s.lastDownloadAt} extra={s.downloadCount > 1 ? ` · ${s.downloadCount}次` : undefined} ip={s.lastDownloadIp} />
                       </div>
                     </td>
                     <td className="text-center">
                       <div className="flex flex-col items-center gap-0.5">
                         <StatusPill text={s.intentConfirmedAt ? '已确认' : '未确认'} tone={s.intentConfirmedAt ? 'accent' : 'muted'} />
-                        <StatusTime iso={s.intentConfirmedAt} extra={undefined} />
+                        <StatusTime iso={s.intentConfirmedAt} extra={undefined} ip={s.confirmedIp} />
                       </div>
                     </td>
                     <td className="text-center">
@@ -755,7 +755,7 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
                           text={s.withdrawn ? '已撤回' : s.submitted ? '已提交' : '未提交'}
                           tone={s.withdrawn ? 'danger' : s.submitted ? 'success' : 'muted'}
                         />
-                        <StatusTime iso={s.submittedAt} extra={undefined} />
+                        <StatusTime iso={s.submittedAt} extra={undefined} ip={s.submittedIp} />
                       </div>
                     </td>
                   </tr>
@@ -779,13 +779,16 @@ function StatusPill({ text, tone }: { text: string; tone: 'success' | 'accent' |
   return <span className={`inline-flex items-center rounded-md px-2 py-1 text-[11px] font-semibold ${toneCls}`}>{text}</span>;
 }
 
-function StatusTime({ iso, extra }: { iso?: string | null; extra?: string }) {
+function StatusTime({ iso, extra, ip }: { iso?: string | null; extra?: string; ip?: string | null }) {
   if (!iso) return <span className="text-[10px] text-[var(--muted-foreground)]/40">—</span>;
   const d = new Date(iso);
   return (
-    <span className="text-[10px] tabular-nums text-[var(--muted-foreground)]">
-      {d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })}{' '}
-      {d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}{extra}
-    </span>
+    <>
+      <span className="text-[10px] tabular-nums text-[var(--muted-foreground)]">
+        {d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })}{' '}
+        {d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}{extra}
+      </span>
+      {ip && <span className="text-[10px] tabular-nums text-[var(--muted-foreground)]/70">{ip}</span>}
+    </>
   );
 }
