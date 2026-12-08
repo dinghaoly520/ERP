@@ -3733,6 +3733,8 @@ export class SupplierPortalService {
         select: {
           projectId: true, supplierId: true, rank: true, recommended: true,
           disqualified: true, bidPrice: true, averageScore: true,
+          // 定标事实（2026-12-08 多家中标）：下面判「我是否中标」要用——这里漏选的话，读到的永远是 undefined
+          winner: true,
         },
       }),
       this.prisma.awardLetterDelivery.findMany({
@@ -3766,7 +3768,7 @@ export class SupplierPortalService {
         // 中标人 = 本人名册行收到中标通知书，或本人结果行属定标事实 winner 集合（2026-12-08
         // 多家中标改口径，与 deliverAwardLetter、公示、阳光推送各读端同一判据）。recommended
         // 是「中标候选人」标记（见 getWinnerCount），不等于中标人。
-        awarded: letterSet.has(pid) || (!!mine && (mine as { winner?: boolean }).winner === true),
+        awarded: letterSet.has(pid) || mine?.winner === true,
         myRank: mine?.rank ?? null,
         myScore: mine ? Number(mine.averageScore) : null,
         myEvalBidPrice: mine?.bidPrice != null ? Number(mine.bidPrice) : null,
