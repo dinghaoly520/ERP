@@ -37,6 +37,11 @@ const EXPERT_STATUS_TABS = [
 const activeInFlightOf = (rows: { invitationStatus: string; expertRole?: string; project?: { stage?: string } | null }[]) =>
   rows.filter(b => b.invitationStatus !== 'declined' && ['DOWNLOAD', 'SUBMIT', 'OPENING', 'EVALUATING'].includes(b.project?.stage ?? ''));
 
+/** 上过项目（2026-12-08 审计第 4 处）：有任一未婉拒的工作位，不论项目阶段——与清空名单的后端挡闸
+ *  同口径（有则 409 EXPERT_HAS_REVIEW_HISTORY，整单拒绝）。只在清空弹窗里给「上过项目」徽标，
+ *  让人提交前就看得出谁会挡；在评中的另标「在评中」。后端仍是唯一裁判——弹窗名单是打开时的快照。 */
+const everBoundOf = (rows: { invitationStatus: string }[]) => rows.some(b => b.invitationStatus !== 'declined');
+
 export default function ExpertRepositoryPage() {
   const router = useRouter();
   const [experts, setExperts] = useState<ExpertListItem[]>([]);
@@ -75,7 +80,7 @@ export default function ExpertRepositoryPage() {
   const [evalTarget, setEvalTarget] = useState<ExpertListItem | null>(null);
   // 录入专家弹窗
   const [showEntryModal, setShowEntryModal] = useState(false);
-  // 一键清空专家名单（2026-11-09 用户裁定：仅删名单；admin+非生产才显示按钮）
+  // 一键清空专家名单（2026-11-09 用户裁定：仅删名单；同日二次裁定撤生产环境闸——全环境可用）
   const [showClearModal, setShowClearModal] = useState(false);
   const [clearText, setClearText] = useState('');
   const [clearing, setClearing] = useState(false);
@@ -117,7 +122,7 @@ export default function ExpertRepositoryPage() {
     setEntryEdit({ expert: e, target });
   };
 
-  /** 一键清空专家库名单：后端强闸（确认词/生产禁用/开评标中挡闸），此处再兜 UI 确认词 */
+  /** 一键清空专家库名单：后端强闸（确认词 / 上过项目挡闸——只对没上过项目的专家生效），此处再兜 UI 确认词 */
   /** 打开勾选弹窗：全库名单逐页拉全（不随公司视图；上限 1000 防意外巨量） */
   const openClearModal = async () => {
     setShowClearModal(true);
@@ -153,7 +158,7 @@ export default function ExpertRepositoryPage() {
     setClearing(true);
     try {
       const r = await clearExpertRoster(clearText, [...rosterIds]);
-      toast.success(`已清空专家名单 ${r.clearedExperts} 名（评审记录已保留）`);
+      toast.success(`已清空专家名单 ${r.clearedExperts} 名`);
       setShowClearModal(false); setClearText(''); setRosterIds(new Set()); setRoster([]);
       load();
       refreshExpStats(); // hero 库况四联随清空归零（变更类操作后手动刷，同三审 P2-3 口径）
@@ -558,7 +563,7 @@ export default function ExpertRepositoryPage() {
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
           {/* 录入专家仅 admin（2026-10-15 用户裁定）；导出对全部工作台角色保留 */}
           {isAdmin && <button onClick={() => setShowEntryModal(true)} className="neu-btn-xs"><PlusCircle size={12} />录入专家</button>}
-          {/* 一键清空（2026-11-09；同日二次裁定撤生产环境闸——全环境可用，保险=确认词+勾选+在评拦截+审计） */}
+          {/* 一键清空（2026-11-09；同日二次裁定撤生产环境闸——全环境可用，保险=确认词+勾选+上过项目拦截+审计） */}
           {isAdmin && (
             <button onClick={() => void openClearModal()} className="neu-btn-xs is-danger"><AlertTriangle size={12} />清空专家列表</button>
           )}
@@ -744,7 +749,7 @@ export default function ExpertRepositoryPage() {
       {/* 清空专家名单弹窗·勾选式（2026-11-09 用户裁定：搜索+全选+勾选；强保险：输入「清空」二字） */}
       <Modal open={showClearModal} onClose={() => setShowClearModal(false)}
         title={<span className="flex items-center gap-2"><span className="neu-icon-well inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px]"><AlertTriangle size={14} strokeWidth={1.9} className="text-[var(--danger)]" /></span>清空专家名单</span>}
-        description="勾选要删除的专家——仅删名单与随账号档案，评审记录保留"
+        description="勾选要删除的专家——只删名单与随账号档案"
         size="lg"
         footer={
           <div className="flex items-center justify-between w-full">
@@ -762,8 +767,8 @@ export default function ExpertRepositoryPage() {
           <div className="flex items-start gap-2 rounded-[10px] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] px-3 py-2.5">
             <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[var(--danger)]" />
             <p className="text-xs leading-relaxed text-[var(--foreground)]">
-              删除勾选专家的名单与账号档案（含证书、履职评价、站内通知）；
-              <strong>评审记录（评分/抽取/异议/备忘）与全部审计留痕保留</strong>。参与开标/评标中项目的专家会被后端拒绝。
+              删除勾选专家的名单与账号档案（含证书、履职评价、站内通知），审计留痕保留。
+              <strong>上过项目的专家不能在这里清空</strong>——清空会连同他们的评审记录一起删掉。这类专家请在专家列表里先停用、再「退库」。
             </p>
           </div>
           {/* 搜索 + 全选 */}
@@ -801,6 +806,7 @@ export default function ExpertRepositoryPage() {
             <div className="max-h-[42vh] space-y-1.5 overflow-y-auto pr-1">
               {rosterFiltered.map(e => {
                 const checked = rosterIds.has(e.id);
+                const bound = everBoundOf(e.bidExperts ?? []);
                 const live = activeInFlightOf(e.bidExperts ?? []).some(b => b.project?.stage === 'OPENING' || b.project?.stage === 'EVALUATING');
                 return (
                   <label key={e.id} className={`flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 transition-colors ${checked ? 'bg-[color-mix(in_oklch,var(--danger)_7%,transparent)]' : 'hover:bg-[color-mix(in_oklch,var(--muted-foreground)_6%,transparent)]'}`}>
@@ -811,6 +817,7 @@ export default function ExpertRepositoryPage() {
                       <span className="block truncate text-[13px] font-semibold text-[var(--foreground)]">
                         {e.displayName}
                         {live && <span className="ml-1.5 rounded bg-[color-mix(in_oklch,var(--danger)_12%,transparent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--danger)]">在评中</span>}
+                        {!live && bound && <span className="ml-1.5 rounded bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--warning)]">上过项目</span>}
                       </span>
                       <span className="block truncate text-[11px] text-[var(--muted-foreground)]">
                         {[e.expertProfile?.specialty, e.expertProfile?.employer ?? e.company].filter(Boolean).join(' · ') || '—'}

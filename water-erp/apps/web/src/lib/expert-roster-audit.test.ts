@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { stripComments } from './__tests__/helpers/strip-comments';
+
+// 专家库的破坏性动作与留痕（审计第 4 处，2026-12-08）——工作台这一侧的读源码用例都放在这一个文件里。
+// 页面没有 DOM 测试环境，渲染出来是什么样另走浏览器走查；这里守的是文案与判定写法的口径，
+// 任一头被改回旧写法就红。
+
+const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+
+test('清空名单弹窗：说明与提示跟后端挡闸一致（2026-12-08 审计第 4 处）', () => {
+  /** 专家库页，去掉注释——被注释掉的旧文案不算在用 */
+  const page = stripComments(read('../app/(main)/expert/repository/page.tsx'));
+
+  // 旧口径的两句不再出现：清空只对没上过项目的专家生效，「评审记录保留」留着会让人以为上过项目的也能清
+  assert.doesNotMatch(page, /评审记录已保留/);
+  assert.doesNotMatch(page, /参与开标\/评标中项目的专家会被后端拒绝/);
+  // 新口径：说明只删名单与随账号档案；正文点明上过项目的不能在这里清空、走「先停用、再退库」
+  assert.match(page, /勾选要删除的专家——只删名单与随账号档案/);
+  assert.match(page, /上过项目的专家不能在这里清空/);
+  assert.match(page, /先停用、再「退库」/);
+  // 成功提示：只报人数，不带「评审记录已保留」
+  assert.match(page, /toast\.success\(`已清空专家名单 \$\{[\w.]+\} 名`\)/);
+
+  // 「上过项目」的判定：有任一未婉拒的工作位，不看阶段——与后端清空名单挡闸同口径
+  assert.match(page, /const everBoundOf = \([^)]*\) => rows\.some\(\s*\w+ => \w+\.invitationStatus !== 'declined'\s*\)/);
+  // 定义之外还要有调用（定义那一行写的是 `everBoundOf = (`，不在这个计数里）
+  assert.ok((page.match(/everBoundOf\(/g) ?? []).length >= 1, '定义之外还要有调用');
+
+  // 徽标：在评中的仍标「在评中」；其余上过项目的标「上过项目」（警示色），不重复标
+  const badgeLine = page.split('\n').find(l => l.includes('>上过项目</span>'));
+  assert.ok(badgeLine, '名单行里要有「上过项目」徽标');
+  assert.match(badgeLine!, /\{!live && bound &&/);
+  assert.match(badgeLine!, /var\(--warning\)/);
+
+  // 指引走得通：同一页上有「退库」按钮
+  assert.match(page, />退库<\/button>/);
+});

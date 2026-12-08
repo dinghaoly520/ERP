@@ -641,7 +641,10 @@ export function revealExpertField(userId: string, field: 'idNumber' | 'phone' | 
 }
 
 /** 清空专家库名单·勾选式（2026-11-09 用户裁定：弹窗勾选+搜索+全选，仅勾选账号；
- *  强保险=确认词「清空」+生产禁用+勾选集在评挡闸——后端硬闸，前端亦有环境隐藏） */
+ *  强保险=确认词「清空」+勾选集上过项目挡闸——后端硬闸，全环境可用。
+ *  挡闸口径（2026-12-08 审计第 4 处）：勾选集里有任一未婉拒的工作位即 409 EXPERT_HAS_REVIEW_HISTORY，
+ *  不论项目阶段；弹窗里的「上过项目」徽标只是提示，后端是唯一裁判。
+ *  响应的三个计数是数字（此前后端回的是批量写入的 `{ count }` 对象，拼进提示会成了 [object Object]） */
 export function clearExpertRoster(confirm: string, userIds: string[]) {
   return api.post<{ clearedExperts: number; auditDetached: number; reviewTasksRemoved: number }>(
     '/expert-admin/clear-expert-roster', { confirm, userIds },
