@@ -82,3 +82,31 @@ test('工作台公告详情：补遗 openTime/deadline 行 + 存量 newOpenTime 
   assert.ok(src.includes('!meta.openTime && meta.newOpenTime'), 'openTime 归一兜底');
   assert.ok(src.includes('!meta.deadline && meta.newDeadline'), 'deadline 归一兜底');
 });
+
+test('公告编写表单：变更/补遗字段表含「开标时间」（datetime-local，自动带入可改）', () => {
+  const src = stripComments(readFileSync(join(process.cwd(), 'src/lib/tender-write/announcement-templates.ts'), 'utf8'));
+  for (const anchor of ['CHANGE_NOTICE_ANNOUNCEMENT_FIELDS', 'ADDENDUM_ANNOUNCEMENT_FIELDS']) {
+    const i = src.indexOf(anchor);
+    assert.ok(i > 0, `${anchor} 存在`);
+    const block = src.slice(i, i + 700);
+    assert.ok(block.includes('key: "bidOpeningTime"'), `${anchor} 含开标时间字段`);
+    assert.ok(block.includes('type: "datetime-local"'), 'datetime 控件');
+  }
+  // 空草稿带键（Record 类型完备）
+  const d = src.indexOf('createEmptyChangeAddendumAnnouncementDraft');
+  const dBlock = src.slice(d, d + 500);
+  assert.ok(dBlock.includes('bidOpeningTime: ""'), '空草稿 bidOpeningTime 键');
+});
+
+test('发布回传：向导 onPublished 带最终稿开标时间，面板补登记以它对齐（多位一体不脱节）', () => {
+  // 向导：发布成功回传 finalBidOpeningTime（空串=清空未填）
+  const w = wizardSrc.indexOf('finalBidOpeningTime');
+  assert.ok(w > 0, '向导回传 finalBidOpeningTime');
+  // 面板：补登记载荷按最终稿覆写（改了→登记新值；清空→摘除字段纯说明）
+  const panel = stripComments(readFileSync(join(process.cwd(), 'src/components/projects/project-detail-panel.tsx'), 'utf8'));
+  const p = panel.indexOf("result?.finalBidOpeningTime");
+  assert.ok(p > 0, '面板读取 finalBidOpeningTime');
+  const seg = panel.slice(p, p + 700);
+  assert.ok(seg.includes('payload.fields.bidOpeningTime = localInputToIso(finalOpen)'), '改过→登记新值');
+  assert.ok(seg.includes('delete payload.fields.bidOpeningTime'), '清空→纯说明不动时间');
+});

@@ -121,6 +121,10 @@ function syncOpeningTimeFromPmi(
   if (pmiOpening && toDatetimeLocal(cachedSource ?? '') !== pmiOpening) {
     if (tt === 'SINGLE_SOURCE') {
       fd.procurementTime = pmiOpening;
+      // 直接采购的补遗/变更公告同样要开标时间节（2026-12-08）——语义字段 procurementTime
+      // 之外同步写 bidOpeningTime（该方式的采购文件表单不含此键，多余赋值无副作用）
+      fd.bidOpeningTime = pmiOpening;
+      if (!fd.bidOpeningTimeType?.trim()) fd.bidOpeningTimeType = 'datetime';
     } else {
       fd.bidOpeningTime = pmiOpening;
       if (!fd.bidOpeningTimeType?.trim()) fd.bidOpeningTimeType = 'datetime';
@@ -159,8 +163,10 @@ type Props = {
   isOpen: boolean;
   onClose: () => void;
   project: ProjectManagementItem | null;
-  /** 发布成功回调（带公告 id——变更/补遗公告回填 ProjectChangeRecord 用） */
-  onPublished: (result: { id: string; scheduledAt?: string }) => void;
+  /** 发布成功回调（带公告 id——变更/补遗公告回填 ProjectChangeRecord 用；
+   *  finalBidOpeningTime=公告最终稿的开标时间（2026-12-08：经办可能在公告编写里改过，
+   *  发布优先模式的补登记以它为准，保开标时间多位一体） */
+  onPublished: (result: { id: string; scheduledAt?: string; finalBidOpeningTime?: string }) => void;
   /** 公告文件上传至 PUBLIC_ANNOUNCEMENT 阶段成功后回调，供父面板即时刷新（无需手动刷新页面） */
   onStageAttachmentUploaded?: (result: UploadStageAttachmentResult) => void;
   /** 锁定的公告分类；默认 procurement_document（采购文件公告）。定标阶段复用时传 winning_bid / failed_bid */
@@ -1705,7 +1711,12 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
           ? '流标公告已发布，即将进入收尾决策'
           : '流标公告已定时：到点自动发布并完成流标后，方可在项目管理中继续采购或终止收尾');
       }
-      onPublished({ id, ...(publishTiming !== 'now' && healedSchedule.value ? { scheduledAt: healedSchedule.value } : {}) });
+      onPublished({
+        id,
+        ...(publishTiming !== 'now' && healedSchedule.value ? { scheduledAt: healedSchedule.value } : {}),
+        // 公告最终稿开标时间（空串=清空未填）：发布优先补登记以此对齐多位一体联动
+        finalBidOpeningTime: ((draft ?? {}) as Record<string, string>).bidOpeningTime?.trim() || '',
+      });
       onClose();
     } catch (e) {
       toast.error(userFacingMessage(e, '发布失败'));

@@ -456,6 +456,8 @@ export const CHANGE_NOTICE_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
   { key: "projectName", label: "项目名称", placeholder: "请输入项目名称", autoFill: "projectName" },
   { key: "projectCode", label: "项目编号", placeholder: "请输入项目编号" },
   { key: "changeRound", label: "变更轮次", placeholder: "自动带入，可修改" },
+  // 开标时间（2026-12-08 用户裁定）：变更/补遗公告必须载明——未调整=当前生效值（自动带入），调整=新值
+  { key: "bidOpeningTime", label: "开标时间", placeholder: "自动带入，可修改", type: "datetime-local" },
   { key: "changeReason", label: "变更理由", placeholder: "自动带入，可修改", multiline: true },
   { key: "changeContent", label: "变更内容", placeholder: "自动带入，可修改", multiline: true },
   {
@@ -474,6 +476,8 @@ export const ADDENDUM_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
   { key: "projectName", label: "项目名称", placeholder: "请输入项目名称", autoFill: "projectName" },
   { key: "projectCode", label: "项目编号", placeholder: "请输入项目编号" },
   { key: "changeRound", label: "补遗轮次", placeholder: "自动带入，可修改" },
+  // 开标时间（2026-12-08 用户裁定）：变更/补遗公告必须载明——未调整=当前生效值（自动带入），调整=新值
+  { key: "bidOpeningTime", label: "开标时间", placeholder: "自动带入，可修改", type: "datetime-local" },
   { key: "changeReason", label: "补遗事由", placeholder: "请输入补遗事由", multiline: true },
   { key: "changeContent", label: "补遗内容", placeholder: "请输入补充说明正文", multiline: true },
   {
@@ -618,6 +622,8 @@ export function createEmptyChangeAddendumAnnouncementDraft(): ChangeAddendumAnno
     projectName: "",
     projectCode: "",
     changeRound: "",
+    bidOpeningTime: "",
+    bidOpeningTimeType: "",
     changeReason: "",
     changeContent: "",
     announcementStart: "",

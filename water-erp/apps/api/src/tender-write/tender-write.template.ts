@@ -2728,6 +2728,8 @@ export function buildChangeNoticeAnnouncementPlan(
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目编号', ...buildReplacement('项目编号', answers.projectCode) },
     { targetText: '变更轮次', ...buildReplacement('变更轮次', answers.changeRound) },
+    // 开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——未调整=当前生效值，调整=新值）
+    { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
     { targetText: '变更理由', ...buildReplacement('变更理由', answers.changeReason) },
     { targetText: '变更内容', ...buildReplacement('变更内容', answers.changeContent), isHierarchicalText: true },
     { targetText: '公示期限', replacementText: formatPublicityPeriodRange(answers) || '3日', highlight: false },
@@ -2743,6 +2745,8 @@ export function buildAddendumAnnouncementPlan(
     { targetText: '项目名称', ...buildReplacement('项目名称', answers.projectName) },
     { targetText: '项目编号', ...buildReplacement('项目编号', answers.projectCode) },
     { targetText: '变更轮次', ...buildReplacement('补遗轮次', answers.changeRound) },
+    // 开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——未调整=当前生效值，调整=新值）
+    { targetText: '开标时间', ...buildReplacement('开标时间', formatBidOpeningTime(answers.bidOpeningTime, answers.bidOpeningTimeType)) },
     { targetText: '变更理由', ...buildReplacement('补遗事由', answers.changeReason) },
     { targetText: '变更内容', ...buildReplacement('补遗内容', answers.changeContent), isHierarchicalText: true },
     { targetText: '公示期限', replacementText: formatPublicityPeriodRange(answers) || '3日', highlight: false },

@@ -185,6 +185,9 @@ export type ChangeAddendumAnnouncementFieldKey =
   | "projectName"
   | "projectCode"
   | "changeRound"
+  // 开标时间（2026-12-08 用户裁定：补遗/变更公告必须载明开标时间——未调整=当前生效值，调整=新值）
+  | "bidOpeningTime"
+  | "bidOpeningTimeType"
   | "changeReason"
   | "changeContent"
   | "announcementStart"
