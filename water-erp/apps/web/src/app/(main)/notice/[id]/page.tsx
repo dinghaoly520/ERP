@@ -525,10 +525,10 @@ function ReadOnlyView({ ann }: { ann: AnnouncementListItem }) {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-[var(--foreground)]" title={s.supplierName}>{s.supplierName}</p>
                       <p className="text-[11px] leading-snug text-[var(--muted-foreground)]">
-                        {s.lastDownloadAt ? `最近下载 ${new Date(s.lastDownloadAt).toLocaleString('zh-CN')}${s.lastDownloadIp ? `（${s.lastDownloadIp}）` : ''}` : '未下载过采购文件'}
-                        {s.intentConfirmedAt && ` · 意向确认于 ${new Date(s.intentConfirmedAt).toLocaleString('zh-CN')}${s.confirmedIp ? `（${s.confirmedIp}）` : ''}`}
+                        {s.lastDownloadAt ? `最近下载 ${new Date(s.lastDownloadAt).toLocaleString('zh-CN')}${s.lastDownloadIp ? `（IP ${s.lastDownloadIp}）` : ''}` : '未下载过采购文件'}
+                        {s.intentConfirmedAt && ` · 意向确认于 ${new Date(s.intentConfirmedAt).toLocaleString('zh-CN')}${s.confirmedIp ? `（IP ${s.confirmedIp}）` : ''}`}
                         {s.downloadCount > 0 && ` · ${s.downloadCount} 次`}
-                        {s.submittedAt && ` · 递交于 ${new Date(s.submittedAt).toLocaleString('zh-CN')}${s.submittedIp ? `（${s.submittedIp}）` : ''}`}
+                        {s.submittedAt && ` · 递交于 ${new Date(s.submittedAt).toLocaleString('zh-CN')}${s.submittedIp ? `（IP ${s.submittedIp}）` : ''}`}
                       </p>
                     </div>
                     {s.withdrawn ? (

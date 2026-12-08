@@ -785,10 +785,10 @@ function StatusTime({ iso, extra, ip }: { iso?: string | null; extra?: string; i
   return (
     <>
       <span className="text-[10px] tabular-nums text-[var(--muted-foreground)]">
-        {d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })}{' '}
+        {d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })}{' '}
         {d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}{extra}
       </span>
-      {ip && <span className="text-[10px] tabular-nums text-[var(--muted-foreground)]/70">{ip}</span>}
+      {ip && <span className="text-[10px] tabular-nums text-[var(--muted-foreground)]/70">IP {ip}</span>}
     </>
   );
 }
