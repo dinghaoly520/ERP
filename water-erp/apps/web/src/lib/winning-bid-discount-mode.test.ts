@@ -23,9 +23,11 @@ test("表单 BidderEditor：两行头部（标题一行；公示列选择器+操
   assert.ok(dialog.includes('onChange("bidderPriceMode", e.target.value === "discount" ? "discount" : "")'), "选择落 bidderPriceMode（price 归一为空串=存量缺省）");
   assert.ok(dialog.includes('<option value="price">投标人报价（元）</option>'), "选项一：投标人报价（元）");
   assert.ok(dialog.includes('<option value="discount">折扣比例</option>'), "选项二：折扣比例");
-  // 下拉与「备注」处枚举下拉同款：NeuSelect（2026-12-08 用户裁定「与备注处保持一致」）
+  // 下拉与「备注」处枚举下拉同款：NeuSelect（2026-12-08 用户裁定「与备注处保持一致」）；
+  // 选项弹层收窄（同日裁定）：panelMinWidth 160，不恒 280px 盖过周边
   const selStart = dialog.indexOf('aria-label="公示列"');
   assert.ok(selStart > 0 && dialog.lastIndexOf("<NeuSelect", selStart) > 0, "公示列用 NeuSelect");
+  assert.ok(dialog.includes("panelMinWidth={160}"), "选项弹层最小宽度 160（随触发器收窄）");
   // 两行结构：flex-col 包标题与第二行（第二行内含选择器与按钮）
   const headerStart = dialog.indexOf("投标单位（{bidders.length}家）");
   const buttonsAt = dialog.indexOf("从审批表导入");
