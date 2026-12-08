@@ -31,9 +31,13 @@ export function projectCandidates(params: unknown): string[] {
   return out;
 }
 
-/** 落库用的文本：先净化（控制字符换 `?`，换行与制表符留着），去首尾空白，再按上限截 */
+/**
+ * 落库用的文本：先净化（控制字符换 `?`，换行与制表符留着），去首尾空白，再按上限截。
+ * 截的时候按字符截：`slice` 按码元切，会把 emoji、扩展区汉字这类四字节字符切成半个，
+ * 落单的代理项入库时整行被数据库拒收，这一条日志就丢了。
+ */
 function storedText(value: unknown, max: number): string {
-  return typeof value === 'string' ? sanitizeLogText(value).trim().slice(0, max) : '';
+  return typeof value === 'string' ? Array.from(sanitizeLogText(value).trim()).slice(0, max).join('') : '';
 }
 
 /** 查到的行 → 落库形状。编号与名称是用户填的内容，净化后才存；编号为空不带 code 键 */

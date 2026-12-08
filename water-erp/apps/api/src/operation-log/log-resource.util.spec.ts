@@ -34,6 +34,18 @@ describe('toLogProject（设计稿 5.4）', () => {
     expect(toLogProject({ kind: 'bid', id: 'x', code: 'C'.repeat(70), name: '名'.repeat(120) }))
       .toEqual({ kind: 'bid', id: 'x', code: 'C'.repeat(64), name: '名'.repeat(100) });
   });
+
+  it('上限正好落在四字节字符中间时按字符截：存下来的是完整的字符，不留半个（半个代理项入库，整行被数据库拒收、这条日志就丢了）', () => {
+    const emoji = '\u{1F600}';
+    const rare = '\u{20000}'; // 扩展区汉字，也是四字节
+    const stored = toLogProject({ kind: 'pmi', id: 'x', code: `${'C'.repeat(63)}${rare}D`, name: `${'名'.repeat(99)}${emoji}尾` });
+    expect(stored.name).toBe(`${'名'.repeat(99)}${emoji}`); // 100 个字符，101 个码元
+    expect(stored.name.length).toBe(101);
+    expect(stored.code).toBe(`${'C'.repeat(63)}${rare}`);
+    const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    expect(loneSurrogate.test(stored.name)).toBe(false);
+    expect(loneSurrogate.test(stored.code!)).toBe(false);
+  });
 });
 
 describe('projectLineLabel（设计稿 5.3）', () => {
