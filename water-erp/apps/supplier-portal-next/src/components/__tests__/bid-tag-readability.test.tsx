@@ -12,17 +12,58 @@
  *    工具类、不带自带文字颜色的手写类、不写内联样式、不展开属性；全门户写到标签的源码文件都在清单里，清单里的文件中标签的类名只写在
  *    标签的 className 上（写成 HTML 的 class，放进现成的 HTML——dangerouslySetInnerHTML——里出现了，也算写到别处；地址——href、src——里
  *    放着一段样式的才算，文件名里碰巧有 b-tag 的不算）；
- *  - 提交页：草稿恢复提示条里面没有任何元素带自己的文字颜色、带透明度，不写内联样式，不在标签上写颜色。提示条里面 = 提示条组件的
+ *  - 提交页：草稿恢复提示条里面没有任何元素带自己的文字颜色、带透明度、带让字变淡、变糊的滤镜和动画，不写内联样式，不在标签上写颜色（SVG 里面画字的
+ *    text、tspan，和 svg 里面包着字的，自己设 fill、stroke、透明度的也算，写在哪儿都算——「包着字的」是字写在它自己的 JSX 里面的，或者是它里面用到的
+ *    本文件组件、放着元素的常量渲染出来的〔<g fill="#8a8a8a"><DraftHint /></g>；里面画的是图标的不算〕；标签上的展示属性〔fill、stroke、fill-opacity、opacity，fillOpacity
+ *    这种写法一样；filter、mask 也算〕、fill- stroke- 开头的工具类和 [fill:…] 方括号属性、[fill-opacity:0.5] 方括号属性、它和外面几层带着的类的样式表规则〔fill-opacity、
+ *    stroke-opacity 也算〕、按标签选到它的规则〔不带上下文的 text { fill }、前面写着提示条的 .b-alert text { fill }〕；字在别的本文件组件里用 SVG 画时，
+ *    进那个组件的定义以前包着的每一层〔引用处外面一层套一层进来的〕带的这些也算——fill、stroke、透明度是继承的，字跟着用；定义里包着字的那几层
+    按用到它的地方判，在 svg 里面用到时带着 svg 进定义查，同一个组件在 svg 外面、里面各用到一处的各算各的）。图标保留色调色，别的字不放进图标的位置
+ *    （直接写的字、非 svg/g 元素、children / dangerouslySetInnerHTML 属性〔自闭合元素也算〕、本文件里渲染文字的自闭合组件都算；图标位置放本文件以外的自闭合组件、裸子类继承基类 render 的认不出）。
  *    调用处、它自己的内容区、里面用到的本文件组件（包在 memo()、forwardRef() 里的、类组件、转了几道的），和顺着取值跟过去的本文件里的
- *    定义：放着元素的常量——带 as、satisfies 的，调本文件函数得来的，放在 state 里的，对象的一个属性（RECOVERY_NOTES.short），数组里的，
- *    在 if 的两支里赋值的；本文件的函数和对象上的方法，花括号里的和 title={…} 这种属性里的都跟（children、render 属性里的算花括号里的）。
- *    读不了的写法报「认不出」：类名经过变量、函数，属性展开，用 jsx()、createElement()、cloneElement() 造元素。从别的文件引入的组件、
+ *    定义：放着元素的常量——带 as、satisfies 的，调本文件函数得来的，放在 state 里的，对象的一个属性（RECOVERY_NOTES.short），数组里的
+ *    （按数字下标取一项的也算：STEPS[0]；越界的、下标取不到值的报认不出），在 if 的两支里赋值的；本文件的函数和对象上的方法，花括号里的
+ *    和 title={…} 这种属性里的都跟（children、render 属性里的算花括号里的；别的属性里引用的本文件的函数、现写的函数（title={renderTitle}、
+ *    icon={() => …}）也进去查；事件处理的属性〔名字是 on… 开头的，onClick={…}〕里写的整个不进去查——点了以后才跑，里面的元素渲染在别处；
+ *    名字是 on… 开头、挂在本文件组件上、组件定义里把它当值用了的（onEmpty={() => …}，定义里在渲染的路上调用）不是事件处理，照别的属性
+ *    进去查（当值用了 = 定义里在事件处理以外的地方取这个名字的值：解构出来换了名字的、props["onEmpty"] 这种写着的下标也算；分不清读没读的
+ *    也当它读了——没解构的那个参数整个交出去的（{...props}、Object.values(props)）、下标不是写着的字符串的（props[key]）、解构时留着余下的
+ *    （{ title, ...rest }，只认从 props 上解构的：参数上写的、等号右边是 props、this.props 的——类组件的构造器参数就是组件的那个参数；原样交给父类的
+ *    super(props) 不算整个交出去；从数组、别的对象上解构的不相干）、往深一层解构的
+ *    （{ onEmpty: { render } }））；外面几层的本文件组件里同理。「在事件处理里」= 写在事件处理的属性里，或者写在只在事件处理里用到的函数里——
+ *    属性里写着名字的（onClick={exportCsv}、onClick={this.exportCsv}）、属性里现写的函数里调到的（onClick={() => fire(1)}；const fire = useCallback(() => …, [])
+ *    这种包在调用里的也算）、只在它们里面才调到的（一层层往下算：按钮调 b、b 调 a，自己调自己的也算）；渲染的路上也用到那个函数的（{fmt()}、onClick={fmt}）
+ *    不算，它里面写的字会在提示条里。用到的地方不算赋值号左边那一处（this.handleClick = …），不算把方法绑回它自己身上的那一处
+ *    （this.handleClick = this.handleClick.bind(this)）；只是换个名字交给别处用的（const g = go、const bound = go.bind(this)），那个名字也算它的名字；
+ *    赋值号右边直接写的函数（this.handleClick = () => …）按赋值号左边的名字叫。事件处理里用 jsx()、createElement()、cloneElement() 的不算——类组件的 this.×× 也算）。
+ *    本文件的变量、函数按名字找定义，不分作用域：名字在本文件里定义了几处的（不同作用域里的同名变量也算），各处的值都算。
+ *    读不了的写法报「认不出」：类名经过别的变量、函数（字面量用加号拼的、解构赋值对着字面量的那几项认得），属性展开（提示条根节点上的
+ *    也算），用 React 的
+ *    jsx()、createElement()、cloneElement() 造元素（document.createElement 这些是操作页面上别的节点的，不算），对象里用方括号取一项、
+ *    下标取不到值的（RECOVERY_NOTES[kind]——进去查会把别的项也当成渲染出来的）。从别的文件引入的组件、
  *    函数、常量读不到，和返回文字的调用（dayjs(…).format() 这些）一样不进去查、也不报；
- *    提示条组件根节点的类名里拼进去的字面部分不带带 ! 的文字颜色工具类、不带自带文字颜色的手写类、不写内联样式；
- *    外面再包着几层的（是本文件组件的，算它定义里包着 children 的那几层元素）只拦带 ! 的和给里面的元素设颜色的（*:、**:、[&_x]:；不带 !
- *    的压不过提示条根节点自己的文字色）、带透明度的、内联样式里改 --foreground 的，和类名在样式表里有给里面的元素设文字颜色、改
- *    --foreground 的规则的（.x * { color }、.x { --foreground: … }）；样式表里给提示条里面的元素设文字颜色的规则（.b-alert-body span
- *    { color }，和不带上下文、只按标签选的 span { color }）只许对着短标题和图标；
+ *    提示条组件根节点的类名是组件拼的，拼出来的每一种结果都看（拼进去的本文件的变量、函数、组件参数跟进去取——之后又用 += 往上接过字的
+ *    算接上去以后的，只算和它绑在同一处的〔同一个参数、同一个函数里声明的那个；别的函数里同名的参数、自己声明的同名变量上的不接〕；本文件的
+ *    枚举成员取它的值，数组 join 出来的取不到；取不到的报认不出）：
+ *    不带带 ! 的文字颜色工具类、不给里面的元素设颜色的工具类、不带自带文字颜色的手写类、不带透明度、滤镜、让字变淡的动画（opacity-60、[filter:blur(2px)]、
+ *    blur-sm、brightness-50、grayscale、hue-rotate-90 这些滤镜工具类、[-webkit-filter:blur(2px)]，animate-pulse、animate-ping；主题里自定义的动画、[animation:…]、蒙版 [mask-image:…]
+ *    认不出，也算〔带 -webkit- 前缀的写法、方括号里写的动画 animate-[fade_1s] 也一样〕；opacity-100、blur-none、hue-rotate-360、animate-[none] 这些等于不变的
+ *    不算），不写内联样式（不带 ! 的文字颜色压不过样式里可读修饰类那条规则，不算）；
+ *    外面再包着几层的（是本文件组件的，算它定义里包着 children 的那几层元素；children 放在属性里传给别的组件、经函数或调用转了一道的分不清，按定义里全部元素查，
+ *    报出来的写「全查」、不说「外面包着的一层」）
+ *    只拦带 ! 的和给里面的元素设颜色的（*:、**:、[&_x]:；不带 ! 的压不过提示条根节点自己的文字色）、带透明度、滤镜、动画的（等于不变的不算）、
+ *    内联样式里改 --foreground 的，和类名在样式表里有给里面的元素设文字颜色、改 --foreground、设透明度滤镜的规则的
+ *    （.x * { color }、.x { --foreground: … }、.x * { opacity }）；提示条里有 SVG 画的字时，这几层带着的 fill、stroke、字的透明度它也跟着用，同样拦；
+ *    样式表里给提示条里面的元素设文字颜色的规则（.b-alert-body span { color }，和不带上下文、只按标签选的 span { color }）只许对着短标题和图标；
+ *    让提示条根节点、正文容器、里面的元素变淡的规则（.b-alert--readable { opacity }、.b-alert-body { filter }、span { opacity }，里面的元素、根节点
+ *    带着的类的 .b-draft-note { opacity }）不许有——图标那个位置的类不算「里面的元素带着的类」，选择器最后一段落在图标上的那一条（.b-alert-ico { opacity }、
+ *    .b-alert-body .b-alert-ico { opacity }）不拦（图标里面画着 SVG 的字时照 SVG 的字查；挂在图标下面的如 .b-alert-ico > svg、.b-alert-ico path、.b-alert-ico span 和
+ *    图标上另有别的类的如 .ico-x { opacity } 认不清、照拦；短标题的类照算）；滤镜只算让字变淡、变糊的（opacity(小于 1)、blur(不为 0)、brightness、contrast 不等于 1 的，
+ *    和认不出效果的；只加投影的 drop-shadow(…)、等于不变的 blur(0)、hue-rotate 转整数圈的〔360deg、1turn〕不算）；动画（animation）、蒙版（mask）
+ *    认不出里面改没改，设了就算〔带 -webkit- 前缀的写法也算；简写、长写好几个都写了的按写的先后，后写的赢——animation-name: none; animation: fade 1s 的
+ *    动画是 fade〕；SVG 的字的 fill-opacity、stroke-opacity 也算，只对着画字的元素和它一路带着的类查（它自己的、所在那一段里往外每一层的、
+ *    进本文件组件的定义时从引用处带下来的、提示条根节点的）。带着别的上下文的选择器不查：类上下文的（.x span）
+ *    看不出提示条在不在那个上下文里；标签上下文的（section span { color }）判得出，这份用例没查；
  *    它继承的是提示条根节点的文字色，而根节点上设文字颜色的规则里，常规文字色那一条是顶层规则、排在四个色调的规则之后（权重相同，
  *    写在后面才生效），放正文的容器自己不设文字颜色。
  *
@@ -39,7 +80,8 @@
  * 应当一字不差：对不上的、原文里字符串没收口（样式表的字符串不能跨行）的、去完还留着记号的，报「读不了」，不猜——
  * 认漏了会拿少了规则的文本去判断，认多了样式表就读不了，两头都拿样本校准。
  * 最后两条用例核对共用的那一份的规矩，那一份改了，这里会红。
- * 页面的类名从 TypeScript 的语法树上取：字符串、模板串、三元都列出所有结果，经过变量、函数调用的认不出。
+ * 页面的类名从 TypeScript 的语法树上取：字符串、模板串、三元、字面量用加号拼的都列出所有结果，经过别的变量、函数调用的认不出
+ * （提示条根节点拼类名的那一段、解构赋值对着字面量的那几项，跟着本文件里的定义取；之后用 += 接上去的、本文件的枚举成员也取得到）。
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -418,20 +460,44 @@ function unescapeCss(text: string): string {
   });
 }
 
-/** 规则体里的声明：属性名（小写，转义换回原字）→ 值。按分号切（括号里的分号不算），同名属性后者覆盖、带 !important 的压过后写的。
- *  字符串里的分号照切（宁可多认出一条颜色，也不漏） */
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
+/** 规则体里的声明，按写的先后：[属性名（小写，转义换回原字）, 值]。按分号切（括号里的分号不算）；字符串里的分号照切（宁可多认出一条颜色，也不漏） */
+function orderedDeclarations(body: string): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
   for (const p of splitTopLevel(body, (ch) => ch === ';')) {
     const m = p.trim().match(/^((?:\\[0-9a-fA-F]{1,6}[ \t\n\r\f]?|\\[\s\S]|[-\w])+)\s*:\s*([\s\S]*)$/);
     if (!m) continue;
     const key = unescapeCss(m[1]).toLowerCase();
     const value = m[2].trim();
+    out.push([key, value]);
+  }
+  return out;
+}
+/** 规则体里的声明：属性名（小写，转义换回原字）→ 值。同名属性后者覆盖、带 !important 的压过后写的 */
+function declarations(body: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [key, value] of orderedDeclarations(body)) {
     // 同名后者覆盖，除非前一条带 !important 而后一条不带
     const important = (v: string): boolean => /!\s*important/i.test(v);
     if (!out.has(key) || important(value) || !important(out.get(key) ?? '')) out.set(key, value);
   }
   return out;
+}
+/** 这几个属性（animation 和 animation-name 这种简写、长写，带 -webkit- 前缀的写法）里最后生效的那个值：按写的先后，后写的赢——简写会把前面的长写重置掉
+ *  （animation-name: none; animation: fade 1s 的，动画是 fade），反过来后写的长写压过前面的简写；带 !important 的压过不带的。回的值去掉了 !important，
+ *  一条都没写回 undefined */
+function lastOf(body: string, names: readonly string[]): string | undefined {
+  let winner: string | undefined;
+  let winnerImportant = false;
+  for (const [name, raw] of orderedDeclarations(body)) {
+    if (!names.includes(name)) continue;
+    const value = raw.replace(/!\s*important/i, '').trim();
+    const important = value !== raw;
+    if (winner === undefined || important || !winnerImportant) {
+      winner = value;
+      winnerImportant = important;
+    }
+  }
+  return winner;
 }
 
 const blocksCache = new Map<string, Block[]>();
@@ -546,7 +612,7 @@ const isLiteralText = (node: ts.Node): node is ts.StringLiteral | ts.NoSubstitut
 const isElement = (node: ts.Node): node is ts.JsxOpeningElement | ts.JsxSelfClosingElement => ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node);
 const tagNameOf = (sf: ts.SourceFile, el: ts.JsxElement | ts.JsxSelfClosingElement): string => (ts.isJsxSelfClosingElement(el) ? el.tagName : el.openingElement.tagName).getText(sf);
 
-/** className 的取值：字符串、模板串、三元——列出所有可能的结果。经过变量、函数调用、拼接的认不出，结果是 null */
+/** className 的取值：字符串、模板串、三元、字面量用加号拼的——列出所有可能的结果。经过别的变量、函数调用的认不出，结果是 null */
 function classLists(expr: ts.Expression, used: Set<ts.Node>): Array<string | null> {
   if (ts.isParenthesizedExpression(expr)) return classLists(expr.expression, used);
   if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
@@ -554,6 +620,11 @@ function classLists(expr: ts.Expression, used: Set<ts.Node>): Array<string | nul
     return [expr.text];
   }
   if (ts.isConditionalExpression(expr)) return [...classLists(expr.whenTrue, used), ...classLists(expr.whenFalse, used)];
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = classLists(expr.left, used);
+    const right = classLists(expr.right, used);
+    return left.flatMap((a) => right.map((b) => (a === null || b === null ? null : a + b)));
+  }
   if (ts.isTemplateExpression(expr)) {
     used.add(expr.head);
     let out: Array<string | null> = [expr.head.text];
@@ -791,8 +862,9 @@ const LOGICAL = [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToke
 const ASSIGNMENT = [ts.SyntaxKind.EqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken, ts.SyntaxKind.AmpersandAmpersandEqualsToken];
 /** 一个 JSX 元素（开标签，或者自闭合的那个） */
 type El = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
-/** 用调用造元素、改元素的那几个：jsx()、jsxs()、_jsx()、createElement()、cloneElement()（带不带 React. 前缀都算） */
-const MAKERS = /(?:^|\.)(?:_?jsxs?|createElement|cloneElement)$/;
+/** React 里用调用造元素、改元素的那几个：jsx()、jsxs()、_jsx()、createElement()、cloneElement()（带不带 React. 前缀都算）。
+ *  document.createElement 这些是去操作页面上别的节点的，不算 */
+const MAKERS = /^(?:React\.)?(?:_?jsxs?|createElement|cloneElement)$/;
 /** 括号、as、satisfies、! 包着的：里面那个表达式 */
 const peel = (node: ts.Node): ts.Node => {
   while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) node = node.expression;
@@ -821,8 +893,24 @@ function flowsOut(node: ts.Node): boolean {
   return false;
 }
 
+/** 对象里名字叫 key 的那一项（属性赋值、简写、方法）；没有回 undefined */
+const memberNamed = (literal: ts.ObjectLiteralExpression, key: string, sf: ts.SourceFile): ts.ObjectLiteralElementLike | undefined => {
+  const nameOf = (p: ts.ObjectLiteralElementLike): string => {
+    const name = p.name;
+    return name === undefined ? '' : ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : name.getText(sf);
+  };
+  return literal.properties.find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p) || ts.isMethodDeclaration(p)) && nameOf(p) === key);
+};
+/** 这个节点是对象、数组的字面量（括号、as 这些不算）；是一个名字时，看它在 lookup 里的定义是不是字面量 */
+function literalValuesOf(init: ts.Node | undefined, lookup: (name: string) => ts.Node[]): Array<ts.ObjectLiteralExpression | ts.ArrayLiteralExpression> {
+  const target = init && peel(init);
+  if (target && (ts.isObjectLiteralExpression(target) || ts.isArrayLiteralExpression(target))) return [target];
+  if (target && ts.isIdentifier(target)) return lookup(target.text).map(peel).filter((d): d is ts.ObjectLiteralExpression | ts.ArrayLiteralExpression => ts.isObjectLiteralExpression(d) || ts.isArrayLiteralExpression(d));
+  return [];
+}
 /** 本文件里的定义：名字 → 定义它的节点。function X、class X 是声明本身（只有签名、没有函数体的不算）；const X = … 是等号右边那段
- *  （解构出来的每一项也算，值从那段里来）；x = … 赋值是右边那段。只按名字对，不看作用域；从别的文件引入的不在里面 */
+ *  （解构出来的每一项也算：初始值是对象、数组的字面量〔或者名字是本文件里定义的字面量〕时，每一项对到里面那一项——{ note } = OBJ 是
+ *  OBJ.note，不是整个 OBJ；对不上的才用整个初始值）；x = … 赋值是右边那段。只按名字对，不看作用域；从别的文件引入的不在里面 */
 function localDefinitions(sf: ts.SourceFile): Map<string, ts.Node[]> {
   const out = new Map<string, ts.Node[]>();
   const add = (name: ts.Identifier | undefined, node: ts.Node | undefined): void => {
@@ -831,15 +919,115 @@ function localDefinitions(sf: ts.SourceFile): Map<string, ts.Node[]> {
     if (!list.includes(node)) list.push(node);
     out.set(name.text, list);
   };
+  const literalsOf = (init: ts.Node | undefined): Array<ts.ObjectLiteralExpression | ts.ArrayLiteralExpression> => literalValuesOf(init, (name) => out.get(name) ?? []);
   /** 解构出来的名字：[a, b] = …、{ a, b: { c } } = … 里的每一项 */
-  const bind = (pattern: ts.BindingName, init: ts.Expression): void => {
+  const bind = (pattern: ts.BindingName, init: ts.Node | undefined): void => {
+    if (!init) return;
     if (ts.isIdentifier(pattern)) return add(pattern, init);
-    for (const el of pattern.elements) if (ts.isBindingElement(el)) bind(el.name, init);
+    if (ts.isObjectBindingPattern(pattern)) {
+      for (const el of pattern.elements) {
+        if (!ts.isBindingElement(el)) continue;
+        const named = el.propertyName && (ts.isIdentifier(el.propertyName) || ts.isStringLiteralLike(el.propertyName)) ? el.propertyName : ts.isIdentifier(el.name) ? el.name : undefined;
+        let target: ts.Node | undefined;
+        if (named && !el.dotDotDotToken) {
+          for (const literal of literalsOf(init)) {
+            const member = ts.isObjectLiteralExpression(literal) ? memberNamed(literal, named.text, sf) : undefined;
+            if (member) {
+              target = member;
+              break;
+            }
+          }
+        }
+        bind(el.name, target ?? init);
+      }
+      return;
+    }
+    for (const [index, el] of pattern.elements.entries()) {
+      if (!ts.isBindingElement(el)) continue;
+      let target: ts.Node | undefined;
+      if (!el.dotDotDotToken) {
+        for (const literal of literalsOf(init)) {
+          const item = ts.isArrayLiteralExpression(literal) ? literal.elements[index] : undefined;
+          if (item && !ts.isOmittedExpression(item)) {
+            target = item;
+            break;
+          }
+        }
+      }
+      bind(el.name, target ?? init);
+    }
   };
   const visit = (node: ts.Node): void => {
     if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name && (ts.isClassDeclaration(node) || node.body)) add(node.name, node);
     else if (ts.isVariableDeclaration(node) && node.initializer) bind(node.name, node.initializer);
     else if (ts.isBinaryExpression(node) && ASSIGNMENT.includes(node.operatorToken.kind) && ts.isIdentifier(node.left)) add(node.left, node.right);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/** 本文件里用 += 往一个名字上接字的那些语句（rootCls += " opacity-60"）：名字 → 那些语句，按出现的先后。这里只按名字收、不看作用域；
+ *  用的时候只算和用到这个名字的地方绑在同一处的（见 sameBinding） */
+function localAppends(sf: ts.SourceFile): Map<string, ts.BinaryExpression[]> {
+  const out = new Map<string, ts.BinaryExpression[]>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken && ts.isIdentifier(node.left)) {
+      const list = out.get(node.left.text) ?? [];
+      list.push(node);
+      out.set(node.left.text, list);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/** 这个标识符只是一个声明的名字（变量、参数、函数、方法、类、对象的属性名、JSX 的属性名、解构出来的那一项），不是在取它的值。
+ *  解构时换了名字的（{ onEmpty: show }）两个都算名字：onEmpty 是取哪一项，show 是取出来以后叫什么；对象里简写的 { show } 是在取它的值，不算 */
+const isDeclarationName = (id: ts.Node): boolean => {
+  const p = id.parent;
+  if (ts.isBindingElement(p)) return p.name === id || p.propertyName === id;
+  return (
+    (ts.isParameter(p) || ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodSignature(p) ||
+      ts.isFunctionDeclaration(p) || ts.isMethodDeclaration(p) || ts.isNamedTupleMember(p) || ts.isTypeParameterDeclaration(p) || ts.isClassDeclaration(p) ||
+      ts.isClassExpression(p) || ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p) || ts.isEnumDeclaration(p) || ts.isModuleDeclaration(p) || ts.isJsxAttribute(p)) &&
+    (p as ts.NamedDeclaration).name === id
+  );
+};
+/** 一个函数叫什么：function 声明、对象里和类里的方法用它们自己的名字；别的看它是不是哪个声明的等号右边那段——const 定义的、类的属性、对象里的一项
+ *  （const fire = () => …、go: () => …），隔着调用的括号、括号表达式、as 这些的也算（const onGo = useCallback(() => …, [])）；赋值号右边那段按赋值号左边
+ *  那个名字叫（this.handleClick = () => …、obj.go = function () { … }）。认不出回 undefined */
+function fnNameOf(fn: ts.Node): string | undefined {
+  if (ts.isFunctionDeclaration(fn) || ts.isMethodDeclaration(fn)) return fn.name && ts.isIdentifier(fn.name) ? fn.name.text : undefined;
+  let node: ts.Node = fn;
+  // 顺着包着它的往外走，走到声明那儿
+  for (;;) {
+    const p = node.parent;
+    if (!p) return undefined;
+    if (
+      ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isNonNullExpression(p) || ts.isTypeAssertionExpression(p) ||
+      (ts.isCallExpression(p) && p.arguments.includes(node as ts.Expression))
+    ) {
+      node = p;
+      continue;
+    }
+    // 赋值号右边那段（this.handleClick = () => …、obj.go = function () { … }）：按赋值号左边那个名字叫
+    if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.left !== node) {
+      return ts.isIdentifier(p.left) ? p.left.text : ts.isPropertyAccessExpression(p.left) && ts.isIdentifier(p.left.name) ? p.left.name.text : undefined;
+    }
+    return (ts.isVariableDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isPropertyAssignment(p)) && p.name && ts.isIdentifier(p.name) ? p.name.text : undefined;
+  }
+}
+/** 本文件里的枚举：名字 → 成员 → 值。只收写成字符串的那几种（AlertTone.Success = "success"） */
+function localEnums(sf: ts.SourceFile): Map<string, Map<string, string>> {
+  const out = new Map<string, Map<string, string>>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isEnumDeclaration(node) && node.name) {
+      const members = new Map<string, string>();
+      for (const m of node.members) if (ts.isEnumMember(m) && m.initializer && ts.isStringLiteralLike(m.initializer)) members.set(m.name.getText(sf), m.initializer.text);
+      out.set(node.name.text, members);
+    }
     ts.forEachChild(node, visit);
   };
   visit(sf);
@@ -868,20 +1056,156 @@ function memberInit(node: ts.PropertyAccessExpression | ts.ElementAccessExpressi
   return undefined;
 }
 
-/** 类名里设透明度的工具类（opacity-60、opacity-[0.6]、[opacity:0.6]、/[opacity:0.6]）：整段变淡，和文字颜色变浅是一个效果 */
-function opacityClasses(outcome: string): string[] {
+/** 去掉条件前缀、前后的 ! 以后的工具类 */
+const bareUtility = (raw: string): string => {
+  let utility = raw;
+  for (let round = 0; round < 2; round++) {
+    utility = utility.replace(/^!/, '').replace(/!$/, '');
+    utility = withoutVariants(utility);
+  }
+  return utility;
+};
+/** 类名里给 SVG 的字设 fill、stroke 的工具类（fill-[#67c23a]、stroke-green-500、fill-red-500/50）；等于继承的（fill-current、fill-inherit）、透明的不算。
+ *  方括号属性的（[fill:#67c23a]、[stroke:rgba(0,0,0,0.4)]）也算，值等于不画的（none）、跟着外面用的（currentColor）不算。
+ *  fill-opacity-、stroke-opacity- 开头的不算颜色：Tailwind 4 里没有这种工具类，写了什么都不设 */
+function paintClasses(outcome: string): string[] {
+  return outcome.split(/\s+/).filter(Boolean).filter((raw) => {
+    const utility = bareUtility(raw);
+    const property = /^\[(fill|stroke):(.*)\]$/.exec(utility);
+    if (property) return !NOTHING.test(property[2].trim()) && !CURRENT_COLOR.test(property[2].trim());
+    if (/^(?:fill|stroke)-opacity-/.test(utility)) return false;
+    return /^(?:fill|stroke)-/.test(utility) && !/^(?:fill|stroke)-(?:current|inherit|transparent|none)$/.test(utility);
+  });
+}
+/** SVG 的 fill、stroke 等于跟着外面用的：currentColor */
+const CURRENT_COLOR = /^(?:current|currentcolor)$/i;
+/** 一条声明是不是给 SVG 的字设了颜色：设了 fill、stroke，值不是等于不画的（none）、跟着外面用的（currentColor） */
+const paintsText = (props: Map<string, string>, name: 'fill' | 'stroke'): boolean => {
+  const value = props.get(name)?.replace(/!\s*important/i, '').trim();
+  return value !== undefined && !NOTHING.test(value) && !CURRENT_COLOR.test(value);
+};
+/** 样式表里给这几个类名的元素设 fill、stroke 的规则（SVG 里画字的元素带着这些类时，fill、stroke 就是字的颜色；外面几层带着的——svg、g，
+ *  再往外的 div 也算，fill、stroke 是继承的——里面的字跟着用）：写到报错的话里的样子。等于不画的（none）、跟着外面用的（currentColor）不算 */
+function paintRulesOn(classes: Set<string>): string[] {
   const out: string[] = [];
-  for (const raw of outcome.split(/\s+/).filter(Boolean)) {
-    let utility = raw;
-    for (let round = 0; round < 2; round++) {
-      utility = utility.replace(/^!/, '').replace(/!$/, '');
-      utility = withoutVariants(utility);
-    }
-    if (/^(?:opacity-|\[opacity:)|^\/\[/.test(utility)) out.push(raw);
+  if (!classes.size) return out;
+  for (const [file, block] of allBlocks()) {
+    if (block.head.startsWith('@') || !byComma(block.head).some((part) => (ownClasses(subjectOf(part)) ?? []).some((c) => classes.has(c)))) continue;
+    const props = declarations(block.body);
+    const paints = (['fill', 'stroke'] as const).filter((name) => paintsText(props, name));
+    if (paints.length) out.push(`${file} 第 ${block.line} 行 ${block.head} {${paints.map((name) => ` ${name}: ${props.get(name)};`).join('')}}`);
   }
   return out;
 }
-
+/** 样式表里设了 fill、stroke、真的画了颜色的规则（按标签选到 SVG 画的字的那些用：text { fill }、.b-alert text { fill }） */
+function paintRuleOf(file: string, block: Block): ColorRule | undefined {
+  const props = declarations(block.body);
+  return (['fill', 'stroke'] as const).some((name) => paintsText(props, name)) ? { file, head: block.head, line: block.line, important: false, depth: block.depth } : undefined;
+}
+/** 方括号里写的透明度等于没变的：1、100%，或者等于初始值的 */
+const OPAQUE_ARBITRARY = /^(?:1(?:\.0*)?|100%|initial|inherit|unset|revert|revert-layer)$/i;
+/** 滤镜的各个函数不写参数时的默认值（CSS 滤镜规范 6.1）：blur()、hue-rotate() 是 0，其余都是 1（灰度、乌贼墨、反相不写就是全效） */
+const FILTER_DEFAULT: Record<string, number> = { blur: 0, 'hue-rotate': 0, grayscale: 1, sepia: 1, invert: 1, opacity: 1, brightness: 1, contrast: 1, saturate: 1 };
+/** 滤镜的各个函数等于不变的那个数：blur、hue-rotate、灰度、乌贼墨、反相是 0，其余是 1 */
+const FILTER_UNCHANGED: Record<string, number> = { blur: 0, 'hue-rotate': 0, grayscale: 0, sepia: 0, invert: 0, opacity: 1, brightness: 1, contrast: 1, saturate: 1 };
+/** 一个数：百分数换成小数，像素（blur(2px)）也认；0 带什么单位都是 0（0px、0deg）。别的写法（变量、calc()、带别的单位的数）认不出 */
+const TURNS = { deg: 1 / 360, grad: 1 / 400, rad: 1 / 2 / Math.PI, turn: 1 } as const;
+/** hue-rotate 的角度是不是整数圈（360deg、-720deg、1turn、400grad、约 6.28rad）：整数圈颜色不变。不写是 0，只写 0 的也是；别的不带单位的、带小数的圈数都不算 */
+const wholeTurns = (arg: string): boolean => {
+  if (arg === '') return true;
+  const m = /^-?(\d*\.?\d+)(deg|grad|rad|turn)$/.exec(arg);
+  if (!m) return /^-?0+(?:\.0*)?$/.test(arg);
+  const turns = (arg.startsWith('-') ? -1 : 1) * Number(m[1]) * TURNS[m[2] as keyof typeof TURNS];
+  return Math.abs(turns - Math.round(turns)) < 1e-9;
+};
+const ratioOf = (arg: string): number | undefined => {
+  const m = /^(\d*\.?\d+)([a-z%]*)$/.exec(arg);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  if (n === 0) return 0;
+  return m[2] === '%' ? n / 100 : m[2] === '' || m[2] === 'px' ? n : undefined;
+};
+/** 滤镜里有没有让字变淡、变糊的：opacity 小于 1（整段变透明）、blur 不为 0（变糊）；brightness、contrast、饱和度不等于 1 的（变亮、变暗都算），
+ *  灰度、乌贼墨、反相不为 0 的，hue-rotate 不是整数圈的——文字的颜色变了，和底色差多少看不出来，认不出效果的都算；不认识的函数、括号配不上的、
+ *  变量也一样。只加投影的 drop-shadow(…)不算；等于不变的（blur(0)、opacity(1)、hue-rotate(0deg)、hue-rotate(360deg)）不算，none、inherit 这些等于没设的也不算 */
+function filterDims(value: string): boolean {
+  let rest = value.trim();
+  // none、initial、inherit 这些等于没设滤镜
+  if (NOTHING.test(rest)) return false;
+  while (rest) {
+    const m = /^([a-zA-Z-]*)(\([^()]*(?:\([^()]*\)[^()]*)*\))?\s*/.exec(rest);
+    if (!m || m[0] === '') return true;
+    rest = rest.slice(m[0].length);
+    const name = m[1].toLowerCase();
+    if (name === 'drop-shadow') continue;
+    if (FILTER_UNCHANGED[name] === undefined) return true;
+    const arg = (m[2] ?? '').slice(1, -1).trim();
+    // hue-rotate 转了整数圈的（360deg、-720deg、1turn、400grad）颜色不变
+    if (name === 'hue-rotate' && wholeTurns(arg)) continue;
+    const ratio = arg === '' ? FILTER_DEFAULT[name] : ratioOf(arg);
+    if (ratio === undefined || Math.abs(ratio - FILTER_UNCHANGED[name]) > 1e-9) return true;
+  }
+  return false;
+}
+/** 滤镜工具类换成 filter 里的那一个函数，交给 filterDims 看（blur-sm → blur(8px)、brightness-50 → brightness(50%)、grayscale → grayscale(100%)、
+ *  hue-rotate-90 → hue-rotate(90deg)）；不是滤镜工具类回 undefined。写法按 Tailwind 4：名字后面不写的，blur 是 8px，灰度、反相、乌贼墨是全效；
+ *  -数字 的，blur 是像素、hue-rotate 是度，其余是百分数；-[…] 方括号里的照写（下划线当空格）；-(…) 取变量的、-尺寸 的（blur-sm）认不出值，算；
+ *  blur-none 等于不滤。brightness、contrast、saturate、hue-rotate 不带数字的写法 Tailwind 4 里没有，什么都不设 */
+const filterOfUtility = (utility: string): string | undefined => {
+  const m = /^(blur|brightness|contrast|grayscale|invert|saturate|sepia|hue-rotate)(?:-\[(.*)\]|-(.*))?$/.exec(utility);
+  if (!m) return undefined;
+  const [, name, bracket, tail] = m;
+  const percent = name !== 'blur' && name !== 'hue-rotate';
+  if (bracket !== undefined) return `${name}(${bracket.replace(/_/g, ' ')})`;
+  if (tail === undefined) return name === 'blur' ? 'blur(8px)' : percent ? `${name}(100%)` : '';
+  if (tail === 'none') return '';
+  return `${name}(${tail}${name === 'blur' ? 'px' : name === 'hue-rotate' ? 'deg' : '%'})`;
+};
+/** 类名里设透明度的工具类（opacity-60、opacity-[0.6]、[opacity:0.6]、/[opacity:0.6]、[filter:opacity(0.6)]、[filter:blur(2px)]；滤镜工具类 blur-sm、
+ *  brightness-50、grayscale、hue-rotate-90）：整段变淡、变糊，和文字颜色变浅是一个效果。不变淡的不算：opacity-100、opacity-[1]、[opacity:1]、
+ *  [filter:blur(0)]、blur-none、brightness-100；认不出值的（变量、calc()）按会变淡算。
+ *  动画：animate-pulse、animate-ping 让字一遍遍变淡、消失；主题里自定义的动画（animate-fade-in）和方括号里写的（[animation:fade 1s]）认不出，也算；
+ *  animate-none、转圈和弹跳（animate-spin、animate-bounce）不算；方括号里写的（animate-[fade_1s]）当 animation 的值看，animate-[none] 不算。蒙版（[mask-image:linear-gradient(…,transparent)]）
+ *  会把字的一部分盖掉，认不出也算，none 不算。带 -webkit- 前缀的写法（[-webkit-filter:blur(2px)]、[-webkit-mask-image:…]、[-webkit-animation:…]）也一样；
+ *  带前缀的属性名大小写不分（[-WEBKIT-mask-image:…]）——Tailwind 带前缀的这么写也生成样式；不带前缀的属性名写大了 Tailwind 不生成样式，这里照样认（宁可多报）。
+ *  svg = true 时（只对着 SVG 画的字看）再加 [fill-opacity:0.5]、[stroke-opacity:0.5]——它们就是字的透明度 */
+function opacityClasses(outcome: string, svg = false): string[] {
+  const out: string[] = [];
+  for (const raw of outcome.split(/\s+/).filter(Boolean)) {
+    const utility = bareUtility(raw);
+    const filterUtility = filterOfUtility(utility);
+    if (filterUtility !== undefined) {
+      if (filterDims(filterUtility)) out.push(raw);
+      continue;
+    }
+    // 方括号里直接写属性的（[filter:blur(2px)]、[opacity:0.6]、[animation:fade 1s]）
+    const property = /^\/?\[([a-z-]+):(.*)\]$/i.exec(utility);
+    if (property) {
+      const [, spelled, written] = property;
+      const name = spelled.toLowerCase();
+      const value = written.replace(/!\s*important/i, '').trim();
+      // 工具类里写空格用的下划线，换回空格（[filter:opacity(1)_blur(0)]）；滤镜带 -webkit- 前缀的写法一样算
+      if (/^(?:-webkit-)?filter$/.test(name) ? filterDims(value.replace(/_/g, ' ')) : name === 'opacity' ? !OPAQUE_ARBITRARY.test(value) : (name === 'fill-opacity' || name === 'stroke-opacity') && svg && !OPAQUE_ARBITRARY.test(value)) out.push(raw);
+      // 动画、蒙版（animation、animation-name、mask、mask-image；带 -webkit- 前缀的写法也一样）：值是 none 这些等于没设的不算
+      else if (/^(?:-webkit-)?(?:animation(?:-name)?|mask(?:-image)?)$/.test(name) && !NOTHING.test(value)) out.push(raw);
+      continue;
+    }
+    // 动画：animate-none、转圈和弹跳（animate-spin、animate-bounce）不动透明度，不算；其余的都算——animate-pulse、animate-ping 让字一遍遍变淡、消失，
+    // 主题里自定义的（animate-fade-in）认不出。方括号里写的（animate-[fade_1s]）当 animation 的值看：none、inherit 这些等于没设的不算（animate-[none]）
+    const bracketed = /^animate-\[(.*)\]$/.exec(utility);
+    if (/^animate-(?!none$|spin$|bounce$)/.test(utility) && !(bracketed && NOTHING.test(bracketed[1].replace(/_/g, ' ').replace(/!\s*important/i, '').trim()))) {
+      out.push(raw);
+      continue;
+    }
+    const m = /^opacity-\[(.*)\]$|^opacity-([^[].*)$/i.exec(utility);
+    if (!m) continue;
+    const value = (m[1] ?? m[2] ?? '').replace(/!\s*important/i, '').trim();
+    // 不带方括号的（opacity-60、opacity-100）是百分数：只有 100 是不变
+    if (m[2] !== undefined ? value !== '100' : !OPAQUE_ARBITRARY.test(value)) out.push(raw);
+    continue;
+  }
+  return out;
+}
 /** 一条规则，设了文字颜色（color、-webkit-text-fill-color）、或者改了 --foreground 才算；等于继承的不算。没设回 undefined */
 function colorRuleOf(file: string, block: Block): ColorRule | undefined {
   const props = declarations(block.body);
@@ -970,13 +1294,14 @@ function reachesInside(raw: string): boolean {
 
 /** 样式表里给提示条里面的元素设文字颜色的规则：选择器前面写着提示条的类（.b-alert span、.b-alert-body > *），或者不带上下文、
  *  只按标签选的（span { … }，标签是提示条里面现写的元素的小写标签名；* { … } 和 :not(…) { … }、:is(…) { … } 这些不带标签、谁都有份的
- *  也一样；属性选择器不算，同标签那边）。带着别的上下文的（.x span）提示条在不在这个上下文里面看不出来，也不算。
- *  只许对着短标题和图标（它们保留色调色） */
-function colorRulesInside(tags: Set<string>): ColorRule[] {
+ *  也一样；属性选择器不算，同标签那边）。带着别的上下文的（.x span）提示条在不在这个上下文里面看不出来，也不算——标签上下文的（section span）
+ *  判得出，这里也没查。
+ *  只许对着短标题和图标（它们保留色调色）。设透明度、滤镜的规则按同一个口径找（pick 换成 dimRuleOf） */
+function colorRulesInside(tags: Set<string>, pick: (file: string, block: Block) => ColorRule | undefined = colorRuleOf): ColorRule[] {
   const out: ColorRule[] = [];
   for (const [file, block] of allBlocks()) {
     if (block.head.startsWith('@')) continue;
-    const rule = colorRuleOf(file, block);
+    const rule = pick(file, block);
     if (!rule) continue;
     for (const part of byComma(block.head)) {
       const subject = subjectOf(part);
@@ -1018,11 +1343,84 @@ function colorRulesReaching(classes: Set<string>): ColorRule[] {
   return out;
 }
 
+/** 一条规则，设了不等于 1 的透明度、或者让字变淡、变糊的滤镜（见 filterDims；只加投影的 drop-shadow 不算）：它管到的元素整段变淡、变糊，里面的字一起变。
+ *  svg = true 时（只对着 SVG 画的字查）fill-opacity、stroke-opacity 也算——它们就是字的透明度；对着别的元素不算，图标的路径设了与字无关。
+ *  动画（animation、animation-name）、蒙版（mask、mask-image）认不出里面改没改透明度、颜色、滤镜：设了就算，none 这些等于没设的不算；带 -webkit- 前缀的写法也算；
+ *  简写、长写好几个都写了的按写的先后，后写的赢（见 lastOf） */
+type DimRule = ColorRule & { opacity?: string; filter?: string; fillOpacity?: string; strokeOpacity?: string; animation?: string; mask?: string };
+function dimRuleOf(file: string, block: Block, svg = false): DimRule | undefined {
+  const props = declarations(block.body);
+  const value = (name: string): string | undefined => props.get(name)?.replace(/!\s*important/i, '').trim();
+  const opacity = value('opacity');
+  const filter = lastOf(block.body, ['filter', '-webkit-filter']);
+  const fillOpacity = svg ? value('fill-opacity') : undefined;
+  const strokeOpacity = svg ? value('stroke-opacity') : undefined;
+  // 简写、长写都写了的按写的先后，后写的赢（animation: none; animation-name: fade 的动画是 fade；animation-name: none; animation: fade 1s 的也是 fade）；
+  // 带 -webkit- 前缀的写法一起算（见 lastOf）
+  const animation = lastOf(block.body, ['animation', 'animation-name', '-webkit-animation', '-webkit-animation-name']);
+  const mask = lastOf(block.body, ['mask', 'mask-image', '-webkit-mask', '-webkit-mask-image']);
+  if (
+    (opacity === undefined || OPAQUE_ARBITRARY.test(opacity)) &&
+    (filter === undefined || NOTHING.test(filter) || !filterDims(filter)) &&
+    (fillOpacity === undefined || OPAQUE_ARBITRARY.test(fillOpacity)) &&
+    (strokeOpacity === undefined || OPAQUE_ARBITRARY.test(strokeOpacity)) &&
+    (animation === undefined || NOTHING.test(animation)) &&
+    (mask === undefined || NOTHING.test(mask))
+  )
+    return undefined;
+  return { file, head: block.head, line: block.line, opacity, filter, fillOpacity, strokeOpacity, animation, mask, important: false, depth: block.depth };
+}
+const describeDim = (r: DimRule): string => {
+  const written: Array<[string, string | undefined]> = [
+    ['opacity', r.opacity],
+    ['filter', r.filter],
+    ['fill-opacity', r.fillOpacity],
+    ['stroke-opacity', r.strokeOpacity],
+    ['animation', r.animation],
+    ['mask', r.mask],
+  ];
+  return `${r.file} 第 ${r.line} 行 ${r.head} {${written.filter(([, v]) => v !== undefined).map(([name, v]) => ` ${name}: ${v};`).join('')}}`;
+};
+/** 样式表里让「选择器最后一段里带着 isOwn 认得的类名」的元素自己变淡的规则（这个元素整段变淡，里面的都在里面） */
+function dimRulesOn(isOwn: (className: string) => boolean, svg = false): DimRule[] {
+  const out: DimRule[] = [];
+  for (const [file, block] of allBlocks()) {
+    if (block.head.startsWith('@')) continue;
+    if (!byComma(block.head).some((part) => (ownClasses(subjectOf(part)) ?? []).some(isOwn))) continue;
+    const rule = dimRuleOf(file, block, svg);
+    if (rule) out.push(rule);
+  }
+  return out;
+}
+/** 样式表里让这几个类名的元素里面的东西变淡的规则：这些元素自己变淡（最后一段里写着它们），或者选择器前面写着它们（.x *、.x span） */
+function dimRulesOf(classes: Set<string>, svg = false): DimRule[] {
+  const out: DimRule[] = [];
+  const escaped = [...classes].map((c) => new RegExp(`(?:^|[^\\w-])\\.${c.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\w-])`));
+  if (!escaped.length) return out;
+  for (const [file, block] of allBlocks()) {
+    if (block.head.startsWith('@')) continue;
+    for (const part of byComma(block.head)) {
+      const subject = subjectOf(part);
+      const context = part.slice(0, part.length - subject.length);
+      if (escaped.some((re) => re.test(context)) || (ownClasses(subject) ?? []).some((c) => classes.has(c))) {
+        const rule = dimRuleOf(file, block, svg);
+        if (rule) {
+          out.push(rule);
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
 test('提交页：草稿恢复提示条里的文字不带自己的颜色，继承提示条的常规文字色', () => {
   const sf = tree(SUBMIT);
   const rendered = recoveryAlert(sf);
   assert.ok(rendered, '找到草稿恢复提示条（showRecovery 为真时渲染的那一段）——换了开关的名字时一并改这里');
   const definitions = localDefinitions(sf);
+  const appends = localAppends(sf);
+  const enums = localEnums(sf);
   const ownColor = classesWithOwnColor();
   /** 定义里排在前面的第一个元素 */
   const firstElementIn = (def: ts.Node): El | undefined => {
@@ -1070,16 +1468,234 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
   /** 提示条组件自己最外层的那个元素：类名是组件拼的，不按「类名直接写在外层元素上」查 */
   const alertRoot = alertDef ? firstElementIn(alertDef) : undefined;
   assert.ok(alertDef && alertRoot, `提示条组件 ${alertTag} 的定义里没找到元素`);
+  /** 调用处写的属性 */
+  const usageAttributes: ts.NodeArray<ts.JsxAttributeLike> = (ts.isJsxElement(usage) ? usage.openingElement : usage).attributes.properties;
+  const usageAttr = (name: string): ts.JsxAttribute | undefined => usageAttributes.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === name);
+  type Fn = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration;
+  const isFn = (node: ts.Node | undefined): node is Fn => node !== undefined && (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node));
+  /** 声明变量的那一层：函数这几种，加类的构造方法、取值、赋值的方法 */
+  const isScope = (node: ts.Node | undefined): boolean =>
+    isFn(node) || (node !== undefined && (ts.isConstructorDeclaration(node) || ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node)));
+  /** 提示条组件自己那个函数（包在 memo()、forwardRef() 里的，是里面那一个；类组件是 render 方法） */
+  let componentFn: Fn | undefined;
+  for (let up: ts.Node | undefined = alertRoot; up; up = up.parent) {
+    if (isFn(up)) {
+      componentFn = up;
+      break;
+    }
+    if (up === alertDef) break;
+  }
+  /** 组件参数的名字（解构的按属性名）：定义里用到这些名字时，值取调用处的同名属性 */
+  const defParams = new Set<string>();
+  componentFn?.parameters.forEach((p) => {
+    if (ts.isIdentifier(p.name)) defParams.add(p.name.text);
+    else if (ts.isObjectBindingPattern(p.name)) {
+      for (const el of p.name.elements) {
+        if (!ts.isBindingElement(el)) continue;
+        const named = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName : ts.isIdentifier(el.name) ? el.name : undefined;
+        if (named) defParams.add(named.text);
+      }
+    }
+  });
+  /** 类组件里从 this.props 解构出来的名字：{ type, className } = this.props——名字 → 属性名 */
+  const classProps = new Map<string, string>();
+  if (ts.isClassDeclaration(alertDef)) {
+    const find = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer && peel(node.initializer).getText(sf) === 'this.props') {
+        for (const el of node.name.elements) {
+          if (!ts.isBindingElement(el)) continue;
+          const named = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName : ts.isIdentifier(el.name) ? el.name : undefined;
+          if (named) classProps.set(named.text, named.text);
+        }
+      }
+      ts.forEachChild(node, find);
+    };
+    find(alertDef);
+  }
+  const unique = (list: string[]): string[] => [...new Set(list)];
+  /** 拼出来的组合太多就不列了（按取不到算） */
+  const STRINGS_CAP = 64;
+  /** 调用处一个属性的取值：没写值的（只写了属性名）、写成字符串的、花括号里的 */
+  const usageAttrStrings = (attr: ts.JsxAttribute | undefined, depth: number): string[] | undefined => {
+    if (!attr) return undefined;
+    if (!attr.initializer) return [''];
+    return ts.isStringLiteral(attr.initializer) ? [attr.initializer.text] : stringsOf(attr.initializer, depth);
+  };
+  /** 对象里那一项的值 */
+  const memberValue = (member: ts.ObjectLiteralElementLike): ts.Node | undefined =>
+    ts.isPropertyAssignment(member) ? member.initializer : ts.isShorthandPropertyAssignment(member) ? member.name : undefined;
+  /** 本文件里一个函数 return 的字：全部 return 合起来；箭头函数直接写的那个值也算；嵌套在里面的函数的 return 不算。
+   *  有一支取不到就都取不到；一支 return 都没有的按空串算 */
+  const returnsOf = (fn: Fn, depth: number): string[] | undefined => {
+    if (ts.isArrowFunction(fn) && fn.body && !ts.isBlock(fn.body)) return stringsOf(fn.body, depth);
+    const out: string[] = [];
+    let bad = false;
+    const visit = (node: ts.Node): void => {
+      if (bad) return;
+      if (ts.isReturnStatement(node)) {
+        const value = node.expression ? stringsOf(node.expression, depth) : [''];
+        if (value === undefined) bad = true;
+        else out.push(...value);
+        return;
+      }
+      if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) return;
+      ts.forEachChild(node, visit);
+    };
+    if (fn.body) visit(fn.body);
+    return bad ? undefined : unique(out.length ? out : ['']);
+  };
+  /** 本文件里一个定义能得出的字：函数取它 return 的；别的（变量）看等号右边那段 */
+  const fromDef = (d: ts.Node, depth: number): string[] | undefined => (isFn(d) ? returnsOf(d, depth) : stringsOf(d, depth));
+  /** 一个表达式能得出的全部字面量（去重）：字符串、模板串（每一段的取值拼出来的所有组合）、三元、加号拼接、括号和 as 这些；
+   *  经过本文件里的变量（之后又用 += 往上接过字的，算接上去以后的——只算绑在同一处的）、本文件的函数（调它是为了拿它返回的字）、本文件的枚举成员、
+   *  组件参数和 this.props.x（取调用处的属性）的跟进去取。别的取不到（从别的文件引入的、调别的函数得来的、参数、组合起来太多）回 undefined */
+  const stringsOf = (node: ts.Node | undefined, depth: number): string[] | undefined => {
+    if (!node || depth > 12) return undefined;
+    const expr = ts.isJsxExpression(node) ? node.expression : peel(node);
+    if (!expr) return undefined;
+    if (ts.isStringLiteralLike(expr)) return [expr.text];
+    if (expr.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(expr) && expr.text === 'undefined')) return [''];
+    if (ts.isTemplateExpression(expr)) {
+      let out = [expr.head.text];
+      for (const span of expr.templateSpans) {
+        const options = stringsOf(span.expression, depth + 1);
+        if (!options) return undefined;
+        out = out.flatMap((a) => options.map((b) => a + b + span.literal.text));
+        if (out.length > STRINGS_CAP) return undefined;
+      }
+      return out;
+    }
+    if (ts.isConditionalExpression(expr)) {
+      const yes = stringsOf(expr.whenTrue, depth + 1);
+      const no = stringsOf(expr.whenFalse, depth + 1);
+      return yes && no ? unique([...yes, ...no]) : undefined;
+    }
+    if (ts.isBinaryExpression(expr)) {
+      const left = stringsOf(expr.left, depth + 1);
+      const right = stringsOf(expr.right, depth + 1);
+      if (!left || !right) return undefined;
+      // 加号是拼起来；||、??、&& 是两支里的一支
+      const out = expr.operatorToken.kind === ts.SyntaxKind.PlusToken ? left.flatMap((a) => right.map((b) => a + b)) : LOGICAL.includes(expr.operatorToken.kind) ? [...left, ...right] : undefined;
+      return out && out.length <= STRINGS_CAP ? unique(out) : undefined;
+    }
+    if (ts.isIdentifier(expr)) {
+      let out: string[] | undefined;
+      if (defParams.has(expr.text)) out = usageAttrStrings(usageAttr(expr.text), depth + 1);
+      else {
+        const prop = classProps.get(expr.text);
+        if (prop !== undefined) out = usageAttrStrings(usageAttr(prop), depth + 1);
+        else {
+          const values = (definitions.get(expr.text) ?? []).map((d) => fromDef(d, depth + 1));
+          out = values.length && !values.some((v) => v === undefined) ? unique(values.flatMap((v) => v ?? [])) : undefined;
+        }
+      }
+      // 之后又用 += 往上接了字的（rootCls += " opacity-60"；组件参数、this.props 上解构出来的也一样）：接上去的那一段跟着取，接在每一种取值的后面。
+      // 只算和这里是同一个的——名字一样、绑在同一层声明的；别的函数里同名的参数、自己声明的同名变量上的 += 不接
+      for (const append of appends.get(expr.text) ?? []) {
+        if (!sameBinding(append.left, expr, expr.text)) continue;
+        const tail = out && stringsOf(append.right, depth + 1);
+        out = out && tail ? out.flatMap((a) => tail.map((b) => a + b)) : undefined;
+        if (out && out.length > STRINGS_CAP) return undefined;
+      }
+      return out;
+    }
+    if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) {
+      // 类组件里的 this.props.x：取调用处的属性
+      if (ts.isPropertyAccessExpression(expr) && expr.expression.getText(sf) === 'this.props') return usageAttrStrings(usageAttr(expr.name.text), depth + 1);
+      // 本文件的枚举成员（AlertTone.Success）：取它的值
+      const member = ts.isPropertyAccessExpression(expr) ? enums.get(expr.expression.getText(sf))?.get(expr.name.text) : undefined;
+      if (member !== undefined) return [member];
+      // OBJ.key、OBJ[key]：对象是本文件里的对象字面量（或者就写在这儿）时，取里面那一项；方括号里是变量时，它的每一种取值各取一项，都取得到才算
+      const literals = literalValuesOf(expr.expression, (name) => definitions.get(name) ?? []);
+      const keys = ts.isPropertyAccessExpression(expr) ? [expr.name.text] : stringsOf(expr.argumentExpression, depth + 1);
+      if (!keys || !literals.length) return undefined;
+      const out: string[] = [];
+      for (const key of keys) {
+        const member = literals.map((d) => (ts.isObjectLiteralExpression(d) ? memberNamed(d, key, sf) : undefined)).find((m) => m !== undefined);
+        const value = member ? stringsOf(memberValue(member), depth + 1) : undefined;
+        if (!value) return undefined;
+        out.push(...value);
+      }
+      return unique(out);
+    }
+    if (ts.isCallExpression(expr)) {
+      if (MAKERS.test(expr.expression.getText(sf))) return undefined;
+      const callee = expr.expression;
+      const targets = ts.isIdentifier(callee) ? definitions.get(callee.text) ?? [] : ts.isPropertyAccessExpression(callee) ? [memberInit(callee, definitions)] : [];
+      // 调的是本文件的函数、本文件里对象上的方法：取它 return 的
+      const values = targets.map((d) => (d && isFn(d) ? returnsOf(d, depth + 1) : undefined));
+      return values.length && !values.some((v) => v === undefined) ? unique(values.flatMap((v) => v ?? [])) : undefined;
+    }
+    return undefined;
+  };
 
+  /** 一段解构参数里有没有解构出来叫 name 的一个（{ className }、{ className: cls }、[className]） */
+  const bindsName = (pattern: ts.Node, name: string): boolean =>
+    ts.isIdentifier(pattern)
+      ? pattern.text === name
+      : ts.isObjectBindingPattern(pattern) || ts.isArrayBindingPattern(pattern)
+        ? pattern.elements.some((el) => ts.isBindingElement(el) && ts.isIdentifier(el.name) && el.name.text === name)
+        : false;
+  /** 一个函数里有没有声明叫 name 的一个：参数上（解构出来叫 name 的也算），或者函数体里直接声明的变量、函数（嵌在里面的函数里声明的不算） */
+  const declared = new Map<string, boolean>();
+  const declares = (fn: ts.Node, name: string): boolean => {
+    const key = `${fn.pos}\v${name}`;
+    const cached = declared.get(key);
+    if (cached !== undefined) return cached;
+    let answer = false;
+    const visit = (node: ts.Node): void => {
+      if (answer) return;
+      if (ts.isParameter(node)) answer = node.name !== undefined && bindsName(node.name, name);
+      else if ((ts.isVariableDeclaration(node) || ts.isFunctionDeclaration(node)) && node.name !== undefined && ts.isIdentifier(node.name)) answer = node.name.text === name;
+      else if (node !== fn && isScope(node)) return;
+      ts.forEachChild(node, visit);
+    };
+    visit(fn);
+    declared.set(key, answer);
+    return answer;
+  };
+  /** 名字叫 name 的这一个是在哪一层声明的：往外的第一个声明过这个名字的函数（组件的参数、函数体里的变量都算）；一层都没有的是整个文件的最外层 */
+  const scopeOf = (node: ts.Node, name: string): ts.Node => {
+    for (let up: ts.Node | undefined = node; up; up = up.parent) if (isScope(up) && declares(up, name)) return up;
+    return sf;
+  };
+  /** 两处写着的同一个名字是不是同一个：绑在同一层声明的那个 */
+  const sameBinding = (a: ts.Node, b: ts.Node, name: string): boolean => scopeOf(a, name) === scopeOf(b, name);
   /** 调用处（它的属性、它的子元素）里现写的元素：这份用例守的小字在这里面 */
   const content: number[] = [];
   const unknown: number[] = [];
+  /** 认不出的写法具体是哪一段（根节点类名里取不到值的那一段） */
+  const unknownWhy: string[] = [];
+  /** 外面几层元素的类名（查样式表里有没有让它们、它们里面的东西变淡的规则） */
+  const outerClasses = new Set<string>();
   const colored: string[] = [];
   const handwritten: string[] = [];
   const inlineStyled: number[] = [];
   const dimmed: string[] = [];
   /** 提示条里面现写的元素的小写标签名（div、span 这些；组件渲染出来的是什么标签，这里认不出） */
   const tagsInside = new Set<string>();
+  /** 提示条里画着字的 SVG 元素的标签名（小写）：text、tspan，和里面画着字的 svg、g */
+  const paintTags = new Set<string>();
+  /** 提示条里面的元素带着的类名 */
+  const innerClasses = new Set<string>();
+  /** SVG 画的字一路带着的类名（见 textAncestors，加提示条根节点的） */
+  const textClasses = new Set<string>();
+  /** 进定义时从外面带下来的层，一层一个（每层是引用处外面每一层带着的类名，一种结果一个字符串）：定义里渲染出来的元素，在页面上是包在它们里面的 */
+  const pathSets: string[][] = [];
+  /** 现在走进的这一段在不在 svg 里面（引用处在 svg 里面，带进来的）：和 pathSets 一起进出 */
+  const svgPaths: boolean[] = [];
+  /** 包着别的本文件组件的那些层带着的类名（一种结果一个字符串；那些组件里用 SVG 画字，fill、stroke、透明度字跟着用） */
+  const textOutcomes: string[] = [];
+  /** 现在一路走进来的定义（调用处本身不算） */
+  const defStack: ts.Node[] = [];
+  /** 渲染出来带 SVG 画的字的定义：它的引用处外面带着的类，字也跟着用 */
+  const defsRenderingText = new Set<ts.Node>();
+  /** 提示条根节点拼出来的每一种结果里的类名 */
+  const rootClasses = new Set<string>();
+  /** 外面几层带的 fill、stroke（提示条里有 SVG 画的字、字跟着用时才算） */
+  const outerPaint: string[] = [];
+  /** 外面几层带的 SVG 的字的透明度（同上） */
+  const outerFaint: string[] = [];
 
   /** 元素上的内联样式改没改 --foreground（提示条根节点的颜色取的就是它）：none 没写；plain 写了、没改；foreground 改了；unknown 认不出 */
   const styleEffect = (node: El): 'none' | 'plain' | 'foreground' | 'unknown' => {
@@ -1097,10 +1713,15 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
   };
 
   /** 外面一层（包着提示条的）元素：类名经属性展开的报认不出；不带 ! 的文字颜色压不过提示条根节点自己的文字色，不拦；带 ! 的、给里面的元素设颜色的（*:、**:、[&_x]:）、
-   *  带透明度的、内联样式里改 --foreground 的拦；它的类名在样式表里有给里面的元素设文字颜色、改 --foreground 的规则
-   *  （.x * { color }、.x { --foreground: … }）的也拦 */
-  const checkOuterElement = (outer: El): void => {
+   *  带透明度的（opacity-100 这些等于不变的不算）、内联样式里改 --foreground 的拦；它的类名在样式表里有给里面的元素设文字颜色、改 --foreground 的规则
+   *  （.x * { color }、.x { --foreground: … }）的也拦；类名记下来，最后查样式表里有没有让它、让它里面的东西变淡的规则。
+   *  提示条里有 SVG 画的字时，它带着的 fill、stroke、字的透明度字也跟着用。
+   *  whole：children 经函数、调用转了一道、分不清哪几层真包着它，按包着提示条的组件里全部元素查——并排的元素也查，报话里不说「外面包着的一层」 */
+  const WHOLE = '（包着提示条的组件里，分不清哪几层真包着它，全查）';
+  const checkOuterElement = (outer: El, whole = false): void => {
     const line = lineOf(sf, outer);
+    const where = whole ? '包着提示条的组件里的元素' : '外面包着的一层';
+    const mark = whole ? WHOLE : '（外面包着的一层）';
     if (outer.attributes.properties.some(ts.isJsxSpreadAttribute)) unknown.push(line);
     const classes = new Set<string>();
     for (const outcome of classNamesOf(sf, outer, new Set())) {
@@ -1109,14 +1730,22 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
         continue;
       }
       const forced = textColorClasses(outcome).filter((raw) => textColorClasses(raw, true).length > 0 || reachesInside(raw));
-      if (forced.length) colored.push(`第 ${line} 行 ${forced.join(' ')}（外面包着的一层）`);
+      if (forced.length) colored.push(`第 ${line} 行 ${forced.join(' ')}${mark}`);
       const faint = opacityClasses(outcome);
-      if (faint.length) dimmed.push(`第 ${line} 行 ${faint.join(' ')}（外面包着的一层）`);
-      outcome.split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      if (faint.length) dimmed.push(`第 ${line} 行 ${faint.join(' ')}${mark}`);
+      // 提示条里有 SVG 画的字时，这几层带着的 fill、stroke（fill-、stroke- 开头的工具类，[fill:…]）和字的透明度（[fill-opacity:0.5]）字也跟着用：先记下
+      const paint = paintClasses(outcome);
+      if (paint.length) outerPaint.push(`第 ${line} 行 ${paint.join(' ')}${mark}`);
+      const faintText = opacityClasses(outcome, true).filter((c) => !faint.includes(c));
+      if (faintText.length) outerFaint.push(`第 ${line} 行 ${faintText.join(' ')}${mark}`);
+      outcome.split(/\s+/).filter(Boolean).forEach((c) => {
+        classes.add(c);
+        outerClasses.add(c);
+      });
     }
     const effect = styleEffect(outer);
-    if (effect !== 'none' && effect !== 'plain') colored.push(`第 ${line} 行 style（外面包着的一层，${effect === 'foreground' ? '改了 --foreground' : '认不出'}）`);
-    for (const r of colorRulesReaching(classes)) colored.push(`${describe(r)}——外面包着的一层的类名，这条规则管到了里面的元素`);
+    if (effect !== 'none' && effect !== 'plain') colored.push(`第 ${line} 行 style（${where}，${effect === 'foreground' ? '改了 --foreground' : '认不出'}）`);
+    for (const r of colorRulesReaching(classes)) colored.push(`${describe(r)}——${where}的类名，这条规则管到了里面的元素`);
   };
 
   /** 这一层是本文件里定义的组件时，它定义里的每个元素都按外面的规矩查；定义里再用到本文件组件的接着查（同一个只查一遍） */
@@ -1124,7 +1753,7 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
     seen.add(def);
     const visit = (node: ts.Node): void => {
       if (isElement(node)) {
-        checkOuterElement(node);
+        checkOuterElement(node, true);
         for (const inner of definitions.get(node.tagName.getText(sf)) ?? []) if (!seen.has(inner)) checkOuterTree(inner, seen);
       }
       ts.forEachChild(node, visit);
@@ -1132,19 +1761,15 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
     visit(def);
   };
   /** 本文件组件包着 children 的那几层元素：{children}、{props.children} 所在位置的祖先元素，里面再用到本文件组件的接着找（同一个只找一遍）。
-   *  和提示条并排的元素够不着提示条里面的文字，不算。children 不是这样直接渲染出来的（传给了别的组件、改过、没渲染）回 null——分不清，按全部元素查 */
+   *  和提示条并排的元素够不着提示条里面的文字，不算。children 不是这样直接渲染出来的（传给了别的组件、经函数或调用转了一道、改过、没渲染）
+   *  回 null——分不清，按全部元素查 */
   const enveloping = (def: ts.Node, seen: Set<ts.Node>): El[] | null => {
     if (seen.has(def)) return [];
     seen.add(def);
-    /** 这个标识符是不是只当名字用（参数、属性名、声明）：不是在取它的值 */
-    const isName = (id: ts.Identifier): boolean => {
-      const p = id.parent;
-      return (ts.isBindingElement(p) || ts.isParameter(p) || ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertySignature(p) || ts.isFunctionDeclaration(p) || ts.isMethodDeclaration(p) || ts.isNamedTupleMember(p)) && (p as ts.NamedDeclaration).name === id;
-    };
     const spots: ts.Node[] = [];
     let other = false;
     const find = (node: ts.Node): void => {
-      if (ts.isIdentifier(node) && node.text === 'children' && !isName(node)) {
+      if (ts.isIdentifier(node) && node.text === 'children' && !isDeclarationName(node)) {
         const holder = ts.isPropertyAccessExpression(node.parent) ? node.parent : node;
         const at = holder.parent;
         if (at && ts.isJsxExpression(at) && at.expression === holder && (ts.isJsxElement(at.parent) || ts.isJsxFragment(at.parent))) spots.push(at);
@@ -1157,16 +1782,18 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
     const out: El[] = [];
     for (const spot of spots) {
       for (let up: ts.Node | undefined = spot.parent; up; up = up.parent) {
+        // 到了组件定义本身（箭头函数直接写的那个值），或者是在 return 的后面：就是这个组件渲染的，包着的都找齐了
+        if (up === def || ts.isReturnStatement(up)) break;
         if (ts.isJsxElement(up)) {
           out.push(up.openingElement);
           continue;
         }
-        if (ts.isJsxFragment(up) || ts.isConditionalExpression(up) || ts.isParenthesizedExpression(up) || (ts.isBinaryExpression(up) && LOGICAL.includes(up.operatorToken.kind))) continue;
-        // 放在属性里传给别的组件的（body={<div>{children}</div>}）：那个组件怎么渲染它，这里看不出来
-        if (ts.isJsxExpression(up)) {
-          if (ts.isJsxAttribute(up.parent)) other = true;
-          continue;
-        }
+        if (ts.isJsxFragment(up) || ts.isConditionalExpression(up) || ts.isParenthesizedExpression(up) || ts.isArrayLiteralExpression(up) || ts.isAsExpression(up) || ts.isSatisfiesExpression(up) || ts.isNonNullExpression(up) || ts.isTypeAssertionExpression(up) || (ts.isBinaryExpression(up) && LOGICAL.includes(up.operatorToken.kind))) continue;
+        // 只有花括号本身（{<div>{children}</div>}、{cond && <div>{children}</div>}）不算一层，接着往上找
+        if (ts.isJsxExpression(up) && !ts.isJsxAttribute(up.parent)) continue;
+        // children 放在属性里传给了别的组件（body={<div>{children}</div>}——那个组件怎么渲染它，这里看不出来）、经函数或调用转了一道
+        // （放进 map 的回调里、传给了别的函数），或者放进了变量、对象里：哪几层真包着它分不清，按全部元素查
+        other = true;
         break;
       }
     }
@@ -1179,10 +1806,230 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
     }
     return other ? null : out;
   };
-  /** 定义里用 jsx()、createElement()、cloneElement() 造元素、改 children：类名认不出 */
+  /** 名字是 on… 开头的属性：事件处理 */
+  const HANDLER_ATTR = /^on[A-Z]/;
+  /** 定义里的事件处理：事件处理的属性（名字是 on… 开头的），和只在事件处理里用到的函数——属性里写着名字的（onClick={exportCsv}、onClick={this.exportCsv}）、
+   *  属性里现写的函数里调到的（onClick={() => fire(1)}；const fire = useCallback(() => …, []) 这种包在调用里的也算）、只在它们里面才调到的（一层层往下算：
+   *  按钮调 b、b 调 a；自己调自己的那一处不算用到）。用到它的地方有一处不在事件处理里的（渲染的路上也调它——{fmt()}），就不算：它里面写的字会在提示条里。
+   *  按名字找用到的地方，不分作用域。用到的地方不算赋值号左边那一处、不算把方法绑回它自己身上的那一处；换个名字交给别处用的（const g = go、
+   *  const bound = go.bind(this)），那个名字也算这个函数的名字。回「这个节点在不在事件处理里」 */
+  const handlerScopeOf = (def: ts.Node): ((node: ts.Node) => boolean) => {
+    const handlers: ts.Node[] = [];
+    const collect = (node: ts.Node): void => {
+      if (ts.isJsxAttribute(node) && HANDLER_ATTR.test(node.name.getText(sf)) && !renderPropOf(node)) handlers.push(node);
+      ts.forEachChild(node, collect);
+    };
+    collect(def);
+    const named = new Map<Fn, Set<string>>();
+    /** 赋值号左边那个名字（go = …、this.go = …、obj.go = …）；不是这几种回 undefined */
+    const assignedName = (left: ts.Node): string | undefined => (ts.isIdentifier(left) ? left.text : ts.isPropertyAccessExpression(left) && ts.isIdentifier(left.name) ? left.name.text : undefined);
+    /** 写进去的那一处（赋值号左边）：是在给它赋值，不是在用它的值 */
+    const writtenHere = (id: ts.Node): boolean => {
+      const p = id.parent;
+      if (ts.isBinaryExpression(p) && p.left === id && p.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && p.operatorToken.kind <= ts.SyntaxKind.LastAssignment) return true;
+      return ts.isPropertyAccessExpression(p) && p.name === id && writtenHere(p);
+    };
+    /** 这一处在取绑定副本（go.bind(this)、this.go.bind(this)、obj.go.bind(this)）：回被绑的那个名字；不是的回 undefined */
+    const boundName = (call: ts.Node): string | undefined => {
+      const dot = ts.isCallExpression(call) ? call.expression : undefined;
+      if (!(dot && ts.isPropertyAccessExpression(dot))) return undefined;
+      return ts.isIdentifier(dot.name) && dot.name.text === 'bind' ? assignedName(dot.expression) : undefined;
+    };
+    /** 这个标识符是在取它自己的绑定副本：回那一处调用；不是回 undefined */
+    const bindCopyOf = (id: ts.Identifier): ts.Node | undefined => {
+      const own = id.parent;
+      const on = ts.isPropertyAccessExpression(own) && own.name === id ? own : id;
+      const dot = on.parent;
+      return ts.isPropertyAccessExpression(dot) && dot.expression === on && boundName(dot.parent) === id.text ? dot.parent : undefined;
+    };
+    /** 取绑定副本的那一处不算在这个地方用了它，只有两种：绑回它自己身上（this.handleClick = this.handleClick.bind(this)）、交给一个新变量（const bound = go.bind(this)——
+     *  新名字下面另有算法）。交给别的属性、当参数传出去、当场就调的（go.bind(this)()——上面是调用，不是声明）照旧算用到（认不清后来在哪儿用，照旧报） */
+    const rebinding = (id: ts.Identifier): boolean => {
+      const copy = bindCopyOf(id);
+      if (!copy) return false;
+      const p = copy.parent;
+      return ts.isVariableDeclaration(p) || (ts.isBinaryExpression(p) && p.right === copy && assignedName(p.left) === id.text);
+    };
+    /** 等号右边只是某个函数换了样子的，回那个函数的名字：标识符本身（const g = go，包着括号、as 的也算），或者它的绑定副本（const bound = go.bind(this)） */
+    const aliasSource = (init: ts.Node | undefined): string | undefined => {
+      const core = init ? peel(init) : undefined;
+      return core && ts.isIdentifier(core) ? core.text : core && ts.isCallExpression(core) ? boundName(core) : undefined;
+    };
+    /** 这个标识符是某个变量声明的等号右边那个函数本身（const g = go、const g = (go as () => void)）：只是换个名字，不算在这个地方用了它 */
+    const aliasing = (id: ts.Node): boolean => {
+      let clad: ts.Node = id;
+      for (;;) {
+        const p = clad.parent;
+        if (!(ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isNonNullExpression(p))) break;
+        clad = p;
+      }
+      const decl = clad.parent;
+      return ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name) && peel(decl.initializer ?? id) === id;
+    };
+    /** 定义里的变量声明（换名字的那几处从这里找） */
+    const decls: ts.VariableDeclaration[] = [];
+    /** 每个名字在定义里当值用到的地方（声明的名字不算，赋值号左边的不算，取绑定副本的那两种不算，换个名字的等号右边不算） */
+    const uses = new Map<string, ts.Node[]>();
+    const walk = (node: ts.Node): void => {
+      if (isFn(node)) {
+        const name = fnNameOf(node);
+        if (name !== undefined) named.set(node, new Set([name]));
+      } else if (ts.isVariableDeclaration(node)) decls.push(node);
+      else if (ts.isIdentifier(node) && !isDeclarationName(node) && !writtenHere(node) && !rebinding(node) && !aliasing(node)) uses.set(node.text, [...(uses.get(node.text) ?? []), node]);
+      ts.forEachChild(node, walk);
+    };
+    walk(def);
+    /** 换名字的几处 [新名字, 原来的名字]：const g = go、const g = (go as () => void)、const bound = go.bind(this) */
+    const aliases: Array<[string, string]> = [];
+    for (const decl of decls) {
+      if (!ts.isIdentifier(decl.name)) continue;
+      const source = aliasSource(decl.initializer);
+      if (source !== undefined) aliases.push([decl.name.text, source]);
+    }
+    // 只是换个名字、换个绑定交给别处用的：那个名字也算这个函数的，算到不再增加为止
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const [alias, source] of aliases) {
+        for (const names of named.values()) {
+          if (names.has(source) && !names.has(alias)) {
+            names.add(alias);
+            grew = true;
+          }
+        }
+      }
+    }
+    /** 在不在 node 这一个里面 */
+    const inside = (node: ts.Node, of: ts.Node): boolean => {
+      for (let up: ts.Node | undefined = node; up; up = up.parent) if (up === of) return true;
+      return false;
+    };
+    /** 事件处理用的函数 */
+    const handlerFns = new Set<Fn>();
+    /** 在事件处理的属性里，或者在事件处理用的函数里 */
+    const inHandler = (node: ts.Node): boolean => {
+      for (let up: ts.Node | undefined = node; up && up !== def; up = up.parent) {
+        if (handlers.includes(up)) return true;
+        if (isFn(up) && handlerFns.has(up)) return true;
+      }
+      return false;
+    };
+    // 一层层往下算：b 先算进来，才看得出只在 b 里用到的 a 也在事件处理里；算到不再增加为止
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const [fn, names] of named) {
+        if (handlerFns.has(fn)) continue;
+        const outside = [...names].flatMap((name) => uses.get(name) ?? []).filter((use) => !inside(use, fn));
+        if (outside.length && outside.every(inHandler)) {
+          handlerFns.add(fn);
+          grew = true;
+        }
+      }
+    }
+    return inHandler;
+  };
+  /** on… 开头的属性挂在本文件组件上、组件定义里把这个参数当值用了（见 readsProp）：这不是事件处理，是个渲染属性——里面写的东西渲染在提示条里，
+   *  要进去查。挂在别的组件上的、定义读不到的、定义里只把它交给自己的事件处理的，照旧当事件处理 */
+  const renderProps = new Map<ts.JsxAttribute, boolean>();
+  const renderPropOf = (attr: ts.JsxAttribute): boolean => {
+    const cached = renderProps.get(attr);
+    if (cached !== undefined) return cached;
+    renderProps.set(attr, false); // 组件互相引用成环时，这一处先当不是
+    const holder = attr.parent.parent;
+    const answer = holder !== undefined && isElement(holder) && (definitions.get(holder.tagName.getText(sf)) ?? []).some((def) => readsProp(def, attr.name.getText(sf)));
+    renderProps.set(attr, answer);
+    return answer;
+  };
+  /** 组件定义里把叫 name 的参数当值用了：解构出来的那个名字（{ onEmpty }、换了名字的 { onEmpty: show }——参数上、函数体里、类组件的 this.props 上、
+   *  赋值的解构里的都一样）、props.onEmpty、props["onEmpty"]、类组件里的 this.props.onEmpty，在它自己的事件处理以外的地方取它的值（见 handlerScopeOf）。
+   *  分不清读没读这一个属性的也当它读了：没解构的那个参数（props）整个交出去的（{...props}、Object.values(props)）、下标不是写着的字符串的
+ *  （props[key]）、解构时留着余下的（{ title, ...rest }，之后交下去——只认从 props 上解构的：参数上写的、等号右边是 props、this.props 的，类组件的构造器参数
+ *  就是组件的那个参数；从数组、
+   *  别的对象上解构的不相干）、往深一层解构的（{ onEmpty: { render } }、{ onEmpty: [first] }）。按名字找，不分作用域 */
+  const readsProp = (def: ts.Node, name: string): boolean => {
+    // 定义里那个函数本身（包在 memo()、forwardRef() 里的是里面那一个）：顺着调用的括号往里找，第一个函数
+    const fnOf = (node: ts.Node | undefined): Fn | undefined => {
+      if (isFn(node)) return node;
+      if (node && ts.isCallExpression(node)) for (const a of node.arguments) {
+        const hit = fnOf(a);
+        if (hit) return hit;
+      }
+      return undefined;
+    };
+    // 类组件的构造器就是「组件的那个函数」：它的参数就是组件的那个参数（constructor(props)、constructor({ onDone, ...rest })）
+    const ctor = ts.isClassDeclaration(def) ? def.members.find((m) => ts.isConstructorDeclaration(m)) : undefined;
+    const fn: { parameters: ts.NodeArray<ts.ParameterDeclaration> } | undefined = fnOf(def) ?? ctor;
+    /** 没解构的那个参数的名字（props）：这一整个（类组件的 this.props 在 isWhole 里按写法认） */
+    const whole = new Set<string>();
+    for (const p of fn?.parameters ?? []) if (ts.isIdentifier(p.name)) whole.add(p.name.text);
+    const isWhole = (node: ts.Node): boolean => node.getText(sf) === 'this.props' || (ts.isIdentifier(node) && whole.has(node.text));
+    /** 解构时留着余下的那一项，是不是从 props 上解构的：这段解构是组件那个函数的参数，或者是一个声明的名字、等号右边是 props、this.props（嵌在别的项里的
+     *  { box: { title, ...rest } } 顺着往外找） */
+    const restOfProps = (el: ts.BindingElement): boolean => {
+      let holder: ts.Node | undefined = el.parent;
+      while (holder && ts.isObjectBindingPattern(holder)) {
+        const outer: ts.Node = holder.parent;
+        if (ts.isParameter(outer)) return outer.parent === fn;
+        if (ts.isVariableDeclaration(outer)) return outer.initializer !== undefined && isWhole(peel(outer.initializer));
+        if (!ts.isBindingElement(outer)) return false;
+        holder = outer.parent;
+      }
+      return false;
+    };
+    const inHandler = handlerScopeOf(def);
+    /** 定义里当这个名字用的：名字本身，和解构出来换了名字的（{ onEmpty: show } 里的 show） */
+    const bound = new Set<string>([name]);
+    /** 分不清、当它读了：往深一层解构的 */
+    let deeper = false;
+    /** 一段解构里对着 name 的那一项，在定义里叫什么（{ onEmpty } 这种没换名字的本来就在里面）；换成的不是单个名字的，是取它的里面的东西 */
+    const bind = (pattern: ts.ObjectBindingPattern): void => {
+      for (const el of pattern.elements) {
+        if (!ts.isBindingElement(el)) continue;
+        const prop = el.propertyName;
+        if (prop && (ts.isIdentifier(prop) || ts.isStringLiteralLike(prop)) && prop.text === name) {
+          if (ts.isIdentifier(el.name)) bound.add(el.name.text);
+          else deeper = true;
+        }
+      }
+    };
+    // 先把各处解构出来换了名字的都记下（先用、后在下面解构的也认得），再找
+    const collect = (node: ts.Node): void => {
+      if (ts.isObjectBindingPattern(node)) bind(node);
+      else if (ts.isBindingElement(node) && node.dotDotDotToken !== undefined && restOfProps(node)) deeper = true;
+      ts.forEachChild(node, collect);
+    };
+    collect(def);
+    if (deeper) return true;
+    /** 取它的某一项（props.title、props["title"]、const { title } = props） */
+    const memberOf = (id: ts.Node): boolean => {
+      const p = id.parent;
+      if (ts.isPropertyAccessExpression(p)) return p.expression === id;
+      if (ts.isElementAccessExpression(p)) return p.expression === id && p.argumentExpression !== undefined && ts.isStringLiteralLike(p.argumentExpression);
+      return ts.isVariableDeclaration(p) && p.initializer === id && ts.isObjectBindingPattern(p.name);
+    };
+    /** 构造器里原样交给父类的（super(props)）：交给的是 React.Component 自己，不是渲染的路上用了它，不算整个交出去 */
+    const handedToSuper = (id: ts.Node): boolean => {
+      const p = id.parent;
+      return ts.isCallExpression(p) && p.expression.kind === ts.SyntaxKind.SuperKeyword && p.arguments.some((a) => a === id);
+    };
+    let found = false;
+    const scan = (node: ts.Node): void => {
+      if (found) return;
+      if (ts.isIdentifier(node) && bound.has(node.text) && !isDeclarationName(node) && !inHandler(node)) found = true;
+      // props["onEmpty"]()：下标是写着的字符串的
+      else if (ts.isElementAccessExpression(node) && isWhole(node.expression) && node.argumentExpression !== undefined && ts.isStringLiteralLike(node.argumentExpression) && node.argumentExpression.text === name && !inHandler(node)) found = true;
+      // 整个交出去的（{...props}、Object.values(props)）、下标不是写着的字符串的（props[key]）：分不清，当它读了
+      else if (isWhole(node) && !isDeclarationName(node) && !memberOf(node) && !handedToSuper(node) && !inHandler(node)) found = true;
+      if (!found) ts.forEachChild(node, scan);
+    };
+    scan(def);
+    return found;
+  };
+  /** 定义里用 jsx()、createElement()、cloneElement() 造元素、改 children：类名认不出。事件处理里造的不算（见 handlerScopeOf）：
+   *  点了以后才跑，造出来的节点不在包着提示条的元素里 */
   const makersIn = (def: ts.Node): void => {
+    const inHandler = handlerScopeOf(def);
     const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node) && MAKERS.test(node.expression.getText(sf))) unknown.push(lineOf(sf, node));
+      if (ts.isCallExpression(node) && MAKERS.test(node.expression.getText(sf)) && !inHandler(node)) unknown.push(lineOf(sf, node));
       ts.forEachChild(node, visit);
     };
     visit(def);
@@ -1193,18 +2040,311 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
       makersIn(def);
       const wrap = enveloping(def, new Set<ts.Node>());
       if (wrap === null) checkOuterTree(def, new Set<ts.Node>());
-      else wrap.forEach(checkOuterElement);
+      else wrap.forEach((el) => checkOuterElement(el));
     }
   }
 
-  /** 提示条里面的一个元素。类名认不出的、展开属性的、在标签上写颜色的（color 属性、<font>）报认不出；带自己的文字颜色的、带透明度的、
-   *  内联样式的记下来；手写的类自己带文字颜色的也算；图标和短标题保留色调色 */
+  /** 属性里写着一个名字是 name 的（不分大小写） */
+  const attributeNamed = (node: El, name: string): ts.JsxAttribute | undefined => node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf).toLowerCase() === name);
+  /** 这一层自己的 JSX 里面画着字（SVG 的 text、tspan）：自闭合的里面没有东西 */
+  const textWithin = (node: El): boolean => {
+    let found = false;
+    const visit = (n: ts.Node): void => {
+      if (found) return;
+      if (isElement(n) && /^(?:text|tspan)$/.test(n.tagName.getText(sf))) {
+        found = true;
+        return;
+      }
+      ts.forEachChild(n, visit);
+    };
+    if (ts.isJsxOpeningElement(node)) visit(node.parent);
+    return found;
+  };
+  /** 事件处理的属性（名字是 on… 开头的）：里面写的东西点了以后才渲染，不在包着它的元素里面。挂在本文件组件上的渲染属性
+   *  （onDone={() => <text />}，定义里当值用了）不是事件处理，照常往下看 */
+  const handlerOnly = (n: ts.Node): boolean => ts.isJsxAttribute(n) && HANDLER_ATTR.test(n.name.getText(sf)) && !renderPropOf(n);
+  /** 这个节点用到的是哪个本文件定义：本文件的组件（<DraftHint />），或者写着本文件名字的标识符（{el}、renderHint()）——声明里的名字不算 */
+  const referencedName = (n: ts.Node): string | undefined => (isElement(n) ? n.tagName.getText(sf) : ts.isIdentifier(n) && !isDeclarationName(n) ? n.text : undefined);
+  /** 画着 SVG 的字的本文件定义（按名字找定义，不分作用域）：定义的 JSX 里面直接有 text、tspan 的，和用到这些定义的——<DraftHint />、{el}、调它、
+   *  取它的属性，一层套一层也算。里面画的是图标（path）的不算；事件处理里用到的不算（见 handlerOnly） */
+  const defsDrawingText = new Set<ts.Node>();
+  {
+    /** 用到某个定义的定义们（反着查）：顺着「谁用到谁」把「画着字」往外传一遍 */
+    const users = new Map<ts.Node, ts.Node[]>();
+    for (const defs of definitions.values()) {
+      for (const def of defs) {
+        const look = (n: ts.Node): void => {
+          if (isElement(n) && /^(?:text|tspan)$/.test(n.tagName.getText(sf))) defsDrawingText.add(def);
+          else if (handlerOnly(n)) return;
+          else {
+            const name = referencedName(n);
+            if (name !== undefined) {
+              for (const d of definitions.get(name) ?? []) {
+                if (d === def) continue; // 自己用到自己（递归的组件），传不出去什么
+                users.set(d, [...(users.get(d) ?? []), def]);
+              }
+            }
+          }
+          ts.forEachChild(n, look);
+        };
+        look(def);
+      }
+    }
+    for (const draws of defsDrawingText) for (const user of users.get(draws) ?? []) if (!defsDrawingText.has(user)) defsDrawingText.add(user);
+  }
+  /** 这一层里面画着字：写在它自己的 JSX 里面的（见 textWithin），或者是它里面用到的本文件组件、放着元素的常量渲染出来的（见 defsDrawingText）。
+   *  事件处理的属性里写的不算（见 handlerOnly） */
+  const svgTextWithin = (node: El): boolean => {
+    let found = false;
+    const visit = (n: ts.Node): void => {
+      if (found) return;
+      if (handlerOnly(n)) return;
+      const name = referencedName(n);
+      if ((isElement(n) && /^(?:text|tspan)$/.test(name ?? '')) || (name !== undefined && (definitions.get(name) ?? []).some((d) => defsDrawingText.has(d)))) {
+        found = true;
+        return;
+      }
+      ts.forEachChild(n, visit);
+    };
+    if (ts.isJsxOpeningElement(node)) visit(node.parent);
+    return found;
+  };
+  /** 图标那个位置的类（b-alert-ico）包着字：字放进去就跟着图标用色调色。自闭合的图标（本文件以外的导入件、或者本文件里只画 svg/g/导入图标的组件）
+   *  和 svg、g 不算（经空片 <>…</> 包着的也一样）；children / dangerouslySetInnerHTML 属性（含自闭合的 <span className="b-alert-ico" children="字" />）、
+   *  空片里放着字、本文件里渲染文字的自闭合组件（<IcoTxt />）都算。图标位置放本文件以外的自闭合组件、裸子类继承基类 render 的认不出 */
+  const iconKeeperWrapsText = (node: El): boolean => {
+    const hasContentAttr = (el: El): boolean =>
+      el.attributes.properties.some((p) => ts.isJsxAttribute(p) && (p.name.getText(sf) === 'children' || p.name.getText(sf) === 'dangerouslySetInnerHTML'));
+    if (hasContentAttr(node)) return true;
+    const element = ts.isJsxOpeningElement(node) ? node.parent : undefined;
+    if (!element) return false;
+    const seen = new Set<ts.Node>();
+    /** 类组件里按名字找自己的成员（方法、属性初始值、getter），供 this.xxx() / this.xxx 解析 */
+    const classMemberOf = (cls: ts.ClassLikeDeclaration | undefined, name: string): ts.Node | undefined => {
+      if (!cls) return undefined;
+      for (const m of cls.members) {
+        if ((ts.isMethodDeclaration(m) || ts.isGetAccessorDeclaration(m)) && m.name.getText(sf) === name) return m;
+        if (ts.isPropertyDeclaration(m) && m.name.getText(sf) === name && m.initializer) return m.initializer;
+      }
+      return undefined;
+    };
+    /** 节点是本文件里的表达式或返回值，会不会渲染出文字（fromReturn：写在函数 return 里的，查不到的标识符/属性/调用当作会渲染出字；顶层别名如 const MyIcon = Icon 不算） */
+    const exprRendersText = (raw: ts.Node, fromReturn: boolean, cls?: ts.ClassLikeDeclaration): boolean => {
+      const e = peel(raw);
+      if (ts.isJsxElement(e) || ts.isJsxSelfClosingElement(e) || ts.isJsxFragment(e)) return holds(e);
+      if (ts.isStringLiteralLike(e)) return e.text.trim() !== '';
+      if (ts.isTemplateExpression(e) || ts.isNumericLiteral(e)) return true;
+      if (e.kind === ts.SyntaxKind.NullKeyword || e.kind === ts.SyntaxKind.FalseKeyword || e.kind === ts.SyntaxKind.TrueKeyword) return false;
+      if (ts.isConditionalExpression(e)) return exprRendersText(e.whenTrue, fromReturn, cls) || exprRendersText(e.whenFalse, fromReturn, cls);
+      if (ts.isBinaryExpression(e)) {
+        const k = e.operatorToken.kind;
+        if (k === ts.SyntaxKind.AmpersandAmpersandToken) return exprRendersText(e.right, fromReturn, cls);
+        if (k === ts.SyntaxKind.BarBarToken || k === ts.SyntaxKind.QuestionQuestionToken) return exprRendersText(e.left, fromReturn, cls) || exprRendersText(e.right, fromReturn, cls);
+        if (k === ts.SyntaxKind.PlusToken) return fromReturn;
+        return false;
+      }
+      if (ts.isArrayLiteralExpression(e)) return e.elements.some((el) => !ts.isOmittedExpression(el) && !ts.isSpreadElement(el) && exprRendersText(el, fromReturn, cls));
+      if (ts.isIdentifier(e)) {
+        if (e.text === 'undefined') return false;
+        const defs = definitions.get(e.text);
+        return defs ? defs.some((d) => defRendersText(d)) : fromReturn;
+      }
+      if (ts.isPropertyAccessExpression(e)) {
+        if (e.expression.kind === ts.SyntaxKind.ThisKeyword) {
+          const own = classMemberOf(cls, e.name.text);
+          if (own) return defRendersText(own, cls);
+        }
+        const member = memberInit(e, definitions);
+        return member ? defRendersText(member) : fromReturn;
+      }
+      if (ts.isElementAccessExpression(e)) {
+        const member = memberInit(e, definitions);
+        if (member) return defRendersText(member);
+        const literals = literalValuesOf(e.expression, (name) => definitions.get(name) ?? []);
+        if (literals.length) {
+          return literals.some((lit) =>
+            ts.isObjectLiteralExpression(lit)
+              ? lit.properties.some((p) => (ts.isPropertyAssignment(p) ? exprRendersText(p.initializer, fromReturn, cls) : ts.isShorthandPropertyAssignment(p) ? exprRendersText(p.name, fromReturn, cls) : false))
+              : lit.elements.some((el) => !ts.isOmittedExpression(el) && !ts.isSpreadElement(el) && exprRendersText(el, fromReturn, cls)),
+          );
+        }
+        return fromReturn;
+      }
+      if (ts.isCallExpression(e)) {
+        if (MAKERS.test(e.expression.getText(sf))) return true;
+        const callee = peel(e.expression);
+        if (ts.isIdentifier(callee)) {
+          const defs = definitions.get(callee.text);
+          if (defs) return defs.some((d) => defRendersText(d));
+        }
+        if (ts.isPropertyAccessExpression(callee)) {
+          if (callee.expression.kind === ts.SyntaxKind.ThisKeyword) {
+            const own = classMemberOf(cls, callee.name.text);
+            if (own) return defRendersText(own, cls);
+          }
+          const member = memberInit(callee, definitions);
+          if (member) return defRendersText(member);
+        }
+        if (isFunctionLike(callee)) return defRendersText(callee, cls);
+        // 包在 memo() / forwardRef() / useMemo() / arr.map() 里的函数或本文件组件引用；
+        // 都没解析到（如 return String(p.n)）时按 fromReturn 回退：return 位置认不出的调用保守算会渲染出字
+        let inspected = false;
+        for (const arg of e.arguments) {
+          if (ts.isSpreadElement(arg)) continue;
+          const a = peel(arg);
+          if (isFunctionLike(a)) {
+            inspected = true;
+            if (defRendersText(a, cls)) return true;
+          } else if (ts.isCallExpression(a) && /^(?:React\.)?(?:memo|forwardRef)$/.test(a.expression.getText(sf))) {
+            inspected = true;
+            if (exprRendersText(a, false, cls)) return true;
+          } else if (ts.isIdentifier(a)) {
+            const fnDefs = (definitions.get(a.text) ?? []).filter((d) => isFunctionLike(peel(d)));
+            if (fnDefs.length) {
+              inspected = true;
+              if (fnDefs.some((d) => defRendersText(d))) return true;
+            }
+          }
+        }
+        return inspected ? false : fromReturn;
+      }
+      return false;
+    };
+    /** 本文件里一个定义（函数、类组件、memo/forwardRef、常量）渲染出来的东西有没有字 */
+    const defRendersText = (raw: ts.Node, cls?: ts.ClassLikeDeclaration): boolean => {
+      const def = ts.isExpression(raw) ? peel(raw) : raw;
+      if (seen.has(def)) return false;
+      seen.add(def);
+      if (ts.isPropertyAssignment(def)) return defRendersText(def.initializer);
+      if (ts.isShorthandPropertyAssignment(def)) return exprRendersText(def.name, false);
+      if (ts.isArrowFunction(def) && !ts.isBlock(def.body)) return exprRendersText(def.body, true, cls);
+      if (ts.isFunctionDeclaration(def) || ts.isFunctionExpression(def) || ts.isArrowFunction(def) || ts.isMethodDeclaration(def) || ts.isGetAccessorDeclaration(def)) {
+        let found = false;
+        const scan = (n: ts.Node): void => {
+          if (found) return;
+          if (n !== def && (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n) || ts.isGetAccessorDeclaration(n))) return;
+          if (ts.isReturnStatement(n) && n.expression && exprRendersText(n.expression, true, cls)) { found = true; return; }
+          ts.forEachChild(n, scan);
+        };
+        if (def.body) scan(def.body);
+        return found;
+      }
+      if (ts.isClassDeclaration(def) || ts.isClassExpression(def)) {
+        const render = classMemberOf(def, 'render');
+        return render ? defRendersText(render, def) : false;
+      }
+      return exprRendersText(def, false, cls);
+    };
+    /** 这个子节点里放着字或者别的元素（空片算一层，看它里面放着的；自闭合组件查本文件定义里有没有渲染文字） */
+    const holds = (child: ts.Node): boolean => {
+      if (ts.isJsxText(child)) return child.text.trim() !== '';
+      if (ts.isJsxExpression(child)) return child.expression !== undefined;
+      if (ts.isJsxFragment(child)) return child.children.some(holds);
+      if (ts.isJsxElement(child)) return hasContentAttr(child.openingElement) || !/^(?:svg|g)$/.test(tagNameOf(sf, child));
+      if (ts.isJsxSelfClosingElement(child)) {
+        if (hasContentAttr(child)) return true;
+        if (ts.isPropertyAccessExpression(child.tagName)) {
+          const member = memberInit(child.tagName, definitions);
+          return member ? defRendersText(member) : false;
+        }
+        return (definitions.get(tagNameOf(sf, child)) ?? []).some((d) => defRendersText(d));
+      }
+      return false;
+    };
+    return element.children.some(holds);
+  };
+  /** 从 from 这个位置往外，它所在的那一段里包着它的元素带着的类名（每种结果一个字符串；在提示条组件、别的本文件组件的定义里，到定义本身为止；在调用处，到调用处
+   *  那个元素为止——再往外的〔调用处的上头、文件里别的东西〕不是它的祖先），加上进定义时从外面带下来的那几层；from 自己是元素的话，它自己的类也在 */
+  const textAncestors = (from: ts.Node): string[] => {
+    const out: string[] = [];
+    pathSets.forEach((level) => out.push(...level));
+    for (let holder = from.parent; holder && holder !== enteredDef() && holder !== usage; holder = holder.parent) {
+      const el = ts.isJsxElement(holder) ? holder.openingElement : ts.isJsxSelfClosingElement(holder) ? holder : undefined;
+      if (el) for (const outcome of classNamesOf(sf, el, new Set())) if (outcome !== null) out.push(outcome);
+    }
+    if (isElement(from)) for (const outcome of classNamesOf(sf, from, new Set())) if (outcome !== null) out.push(outcome);
+    return out;
+  };
+  /** 几种类名结果拆成类名 */
+  const classesOf = (outcomes: string[]): Set<string> => new Set(outcomes.flatMap((o) => o.split(/\s+/)).filter(Boolean));
+  /** SVG 的元素上写透明度的属性：opacity（整段）、fill-opacity、stroke-opacity（都是继承的，外面一层写了字跟着用）；JSX 里写成 fillOpacity、strokeOpacity 的也一样
+   *  （属性名去掉连字符、不分大小写对） */
+  const FAINT_SVG_ATTR = new Set(['opacity', 'fillopacity', 'strokeopacity']);
+  /** 这个元素在不在 svg 里面（svg 自己也算）：往外找到提示条根节点为止 */
+  const inSvg = (node: El): boolean => {
+    if (node.tagName.getText(sf) === 'svg') return true;
+    for (let holder = node.parent; holder; holder = holder.parent) {
+      const opening = ts.isJsxElement(holder) ? holder.openingElement : undefined;
+      if (opening === alertRoot) return opening.tagName.getText(sf) === 'svg';
+      if (opening && opening.tagName.getText(sf) === 'svg') return true;
+    }
+    return false;
+  };
+  /** 提示条里面的一个元素。类名认不出的、展开属性的、在标签上写颜色的（color 属性、<font>）报认不出；带自己的文字颜色的（SVG 里面画字的
+   *  text、tspan、包着字的 svg、g 自己设 fill、stroke 的也算）、带透明度的（SVG 的字上写的 fill-opacity、opacity 这些展示属性、filter、mask 也算）、内联样式的记下来；
+   *  手写的类自己带文字颜色的也算；图标保留色调色——别的字不放进图标的位置（b-alert-ico 包着字）。
+   *  短标题在可读修饰类之下用的也是常规文字色，不另管 */
   const checkElement = (node: El): void => {
     const line = lineOf(sf, node);
     const tag = node.tagName.getText(sf);
-    if (/^[a-z][\w-]*$/.test(tag)) tagsInside.add(tag);
+    const host = /^[a-z][\w-]*$/.test(tag);
+    if (host) tagsInside.add(tag);
     if (node.attributes.properties.some(ts.isJsxSpreadAttribute)) unknown.push(line);
-    if (tag.toLowerCase() === 'font' || node.attributes.properties.some((p) => ts.isJsxAttribute(p) && p.name.getText(sf).toLowerCase() === 'color')) unknown.push(line);
+    // color 属性只认标签名是小写的（div、span、svg 这些）：组件的属性叫 color 的，是组件自己的事，不是在标签上写颜色
+    if (tag.toLowerCase() === 'font' || (host && attributeNamed(node, 'color'))) unknown.push(line);
+    // SVG 里画字的元素：text、tspan 自己，和 svg 里面包着字的（svg、g，别的容器也一样；fill、stroke、透明度都是继承的，字跟着用）——字写在这个元素自己的
+    // JSX 里面的，或者是它里面用到的本文件组件、放着元素的常量渲染出来的（<g fill="#8a8a8a"><DraftHint /></g>）。自闭合的里面没有东西
+    // 在 svg 里面：自己的 JSX 这么包着的，或者引用处在 svg 里面带进来的
+    const svgHere = inSvg(node) || (svgPaths[svgPaths.length - 1] ?? false);
+    const paints = tag === 'text' || tag === 'tspan' || (svgHere && svgTextWithin(node));
+    // 字写在这个元素自己的 JSX 里面的：它带的 fill-、stroke- 工具类、[fill-opacity:…] 在这儿报；经本文件组件、常量渲染的字不在这儿报——走完按引用处
+    // 外面带着的报一遍（见 textOutcomes），免得报两遍
+    const drawsHere = tag === 'text' || tag === 'tspan' || (svgHere && textWithin(node));
+    if (paints) {
+      // 按标签选到它的规则（text { fill }）查样式表时用
+      paintTags.add(tag.toLowerCase());
+      for (const name of ['fill', 'stroke']) {
+        const value = attributeNamed(node, name)?.initializer;
+        if (!value) continue;
+        if (ts.isStringLiteral(value) && (NOTHING.test(value.text.trim()) || CURRENT_COLOR.test(value.text.trim()))) continue;
+        if (ts.isStringLiteral(value)) colored.push(`第 ${line} 行 ${name}=${value.text}（SVG 画的字）`);
+        else unknown.push(line);
+      }
+      // 透明度：等于 1 的、跟外面的不算；小于 1 的报；认不出值的（变量、只写了属性名）报认不出
+      for (const attr of node.attributes.properties) {
+        if (!ts.isJsxAttribute(attr) || !FAINT_SVG_ATTR.has(attr.name.getText(sf).toLowerCase().replace(/-/g, ''))) continue;
+        const init = attr.initializer;
+        const text = !init ? undefined : ts.isStringLiteral(init) ? init.text.trim() : ts.isJsxExpression(init) && init.expression && ts.isNumericLiteral(init.expression) ? init.expression.text : undefined;
+        const ratio = text === undefined ? undefined : OPAQUE_ARBITRARY.test(text) ? 1 : ratioOf(text);
+        if (ratio === undefined) unknown.push(line);
+        else if (ratio < 1 - 1e-9) dimmed.push(`第 ${line} 行 ${attr.name.getText(sf)}=${text}（SVG 的字）`);
+      }
+      // 滤镜、蒙版的展示属性和样式表里写的是一回事：filter 按参数看（见 filterDims），蒙版的设了就算、none 不算；取不到值的报认不出
+      for (const name of ['filter', 'mask']) {
+        const value = attributeNamed(node, name)?.initializer;
+        if (!value) continue;
+        if (!ts.isStringLiteral(value)) unknown.push(line);
+        else if (name === 'filter' ? filterDims(value.text) : !NOTHING.test(value.text.trim())) dimmed.push(`第 ${line} 行 ${name}=${value.text}（SVG 的字）`);
+      }
+    }
+    // 这个元素带着的类（类名的每一种结果里的）：看有没有图标的那个类（b-alert-ico），和样式表里给它设了 fill、stroke 的规则
+    const keepers = new Set<string>();
+    for (const outcome of classNamesOf(sf, node, new Set())) if (outcome !== null) outcome.split(/\s+/).forEach((c) => keepers.add(c));
+    // 记下「里面的元素带着的类」——图标那个位置的类不算：图标不是字，样式表里只淡图标的规则（.b-alert-ico { opacity }）不拦。字放进图标的位置由下一行报；
+    // 图标里面画着 SVG 的字时，它带着的类按 SVG 的字那一套查（textClasses）。短标题是字，照算
+    keepers.forEach((c) => { if (c !== 'b-alert-ico') innerClasses.add(c); });
+    // 图标那个位置包着字：字跟着图标用色调色
+    if (keepers.has('b-alert-ico') && iconKeeperWrapsText(node)) handwritten.push(`第 ${line} 行 b-alert-ico 里放了字（那个位置的字是图标的色调色）`);
+    // SVG 画的字一路带着的类（它自己的、所在的那一段里往外每一层的、进定义时从外面带下来的、提示条根节点的）只记下来，走完再查一遍样式表：
+    // fill、stroke、透明度都是继承的，字跟着用——设了 fill、stroke 的规则是字的颜色，设了透明度的让它变淡。现在走进的这几个定义里画着字，记下：
+    // 它们在别处被用到时，那里外面带着的类，这些字也跟着用
+    if (paints) {
+      defStack.forEach((d) => defsRenderingText.add(d));
+      // 进定义时从外面带下来的那几层：工具类走完按 SVG 的字再查一遍（查元素那一处查不到——包着引用处的那一层，它自己的 JSX 里面没有 text）
+      pathSets.forEach((level) => textOutcomes.push(...level));
+      classesOf(textAncestors(node)).forEach((c) => textClasses.add(c));
+      rootClasses.forEach((c) => textClasses.add(c));
+    }
     for (const outcome of classNamesOf(sf, node, new Set())) {
       if (outcome === null) {
         unknown.push(line);
@@ -1212,58 +2352,122 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
       }
       const own = textColorClasses(outcome);
       if (own.length) colored.push(`第 ${line} 行 ${own.join(' ')}`);
+      // SVG 的字：fill-、stroke- 开头的工具类也是字的颜色（只算写在自己 JSX 里的，见 drawsHere）
+      const paint = drawsHere ? paintClasses(outcome) : [];
+      if (paint.length) colored.push(`第 ${line} 行 ${paint.join(' ')}（SVG 画的字）`);
       const faint = opacityClasses(outcome);
       if (faint.length) dimmed.push(`第 ${line} 行 ${faint.join(' ')}`);
+      // SVG 的字：方括号里写的字的透明度（[fill-opacity:0.5]）——同样只算写在自己 JSX 里的
+      const faintText = drawsHere ? opacityClasses(outcome, true).filter((c) => !faint.includes(c)) : [];
+      if (faintText.length) dimmed.push(`第 ${line} 行 ${faintText.join(' ')}（SVG 的字）`);
       const toned = outcome.split(/\s+/).filter((c) => ownColor.has(c) && !ALERT_TONE_KEEPERS.includes(c));
       if (toned.length) handwritten.push(`第 ${line} 行 ${toned.join(' ')}`);
     }
     if (hasStyleAttribute(sf, node)) inlineStyled.push(line);
   };
 
-  /** 提示条组件自己最外层的那个元素：类名是组件拼的，只看拼进去的字面部分——那里写了带 ! 的文字颜色工具类，每一个提示条都跟着变；
-   *  不带 ! 的压不过样式里可读修饰类那条规则，不算。拼进去的手写类自己带文字颜色的、设透明度的、内联样式同样会盖过去 */
+  /** 提示条组件自己最外层的那个元素：类名是组件拼的，拼出来的每一种结果都看。那里写了带 ! 的文字颜色工具类、给里面的元素设颜色的工具类，
+   *  每一个提示条都跟着变；不带 ! 的文字颜色压不过样式里可读修饰类那条规则，不算。拼进去的手写类自己带文字颜色的、设透明度的、内联样式
+   *  同样会盖过去。根节点上展开了属性的（{...ROOT_STYLE}）：带进来什么看不见，报认不出 */
   let rootChecked = false;
-  const checkAlertRoot = (def: ts.Node): void => {
-    const visit = (node: ts.Node): void => {
-      if (!isElement(node)) {
-        ts.forEachChild(node, visit);
-        return;
-      }
-      const line = lineOf(sf, node);
-      if (hasStyleAttribute(sf, node)) inlineStyled.push(line);
-      const parts = literalParts(classNameInitializer(sf, node));
-      const forced = parts.flatMap((part) => textColorClasses(part, true));
+  const checkAlertRoot = (): void => {
+    const line = lineOf(sf, alertRoot);
+    if (alertRoot.attributes.properties.some(ts.isJsxSpreadAttribute)) {
+      unknown.push(line);
+      unknownWhy.push(`第 ${line} 行提示条根节点上展开了属性（带进来什么看不见）`);
+    }
+    if (hasStyleAttribute(sf, alertRoot)) inlineStyled.push(line);
+    const init = classNameInitializer(sf, alertRoot);
+    if (!init) return;
+    const outcomes = stringsOf(init, 0);
+    if (!outcomes) {
+      unknown.push(line);
+      unknownWhy.push(`第 ${line} 行 className 里有一段取不到值（${init.getText(sf).slice(0, 60)}）`);
+      return;
+    }
+    for (const outcome of outcomes) {
+      const classes = outcome.split(/\s+/).filter(Boolean);
+      classes.forEach((c) => rootClasses.add(c));
+      const forced = textColorClasses(outcome, true);
       if (forced.length) colored.push(`第 ${line} 行 ${forced.join(' ')}`);
-      const faint = parts.flatMap((part) => opacityClasses(part));
+      // 给里面的元素设颜色的工具类（*:text-…、[&_span]:text-…）
+      const inside = classes.filter((c) => reachesInside(c));
+      if (inside.length) colored.push(`第 ${line} 行 ${inside.join(' ')}（根节点上，给里面的元素设颜色）`);
+      const faint = opacityClasses(outcome);
       if (faint.length) dimmed.push(`第 ${line} 行 ${faint.join(' ')}`);
-      // 拼进去的手写类自己带文字颜色的也算（提示条自己的那几个类不在此：它们的先后由下一条用例守着；图标和短标题保留色调色，同里面逐个元素查的那一段）
-      const tonedRoot = parts.flatMap((part) => part.split(/\s+/)).filter((c) => c !== '' && !isAlertRootClassName(c) && !ALERT_TONE_KEEPERS.includes(c) && ownColor.has(c));
+      // 拼进去的手写类自己带文字颜色的也算（提示条自己的那几个类不在此：它们的先后由下一条用例守着；图标和短标题保留色调色）
+      const tonedRoot = classes.filter((c) => !isAlertRootClassName(c) && !ALERT_TONE_KEEPERS.includes(c) && ownColor.has(c));
       if (tonedRoot.length) handwritten.push(`第 ${line} 行 ${tonedRoot.join(' ')}`);
-    };
-    visit(def);
+    }
   };
 
   /** 引用所在的位置按哪种规矩查：'render' 是会渲染出元素的位置（JSX 的花括号里、children 和 render 属性里，定义里面值往外流的地方沿用
    *  进来时的那一种）——本文件的组件、函数、放着元素的常量都进去查；'attr' 是别的属性里的——放着元素的常量、调本文件的函数进去查，
-   *  写着函数名字的不进去（多半是事件处理）；undefined 是别的属性里的函数的返回值——不渲染在提示条里，里面不跟着引用查 */
+   *  本文件的函数（调它的、写着名字的）进去查，函数按 'render' 查；undefined 是别的属性里的函数的返回值——不渲染在提示条里，
+   *  里面不跟着引用查。事件处理的属性（名字是 on… 开头的，onClick={…}）里写的整个不进去查：点了以后才跑，里面的元素渲染在别处
+   *  （挂在本文件组件上、组件定义里把它当值用了的渲染属性不算事件处理，照别的属性进去查，见 renderPropOf） */
   type Realm = 'render' | 'attr' | undefined;
   /** 进过的定义：同一种规矩下只进一遍（互相引用成环的也转得出来） */
   const entered = new Set<string>();
-  const enter = (def: ts.Node | undefined, realm: Realm): void => {
+  /** 这些是「引用处在 svg 里面」进过的：头一遍从 svg 外面进过、后来又在 svg 里面用到的，带着 svg 再进一遍——定义里包着字的那几层只有在 svg 里面才管到字 */
+  const enteredInSvg = new Set<string>();
+  /** 现在走进的是哪个定义（调用处本身是 undefined；defStack 的顶）：查一个元素的祖先时到它为止 */
+  const enteredDef = (): ts.Node | undefined => defStack[defStack.length - 1];
+  /** 引用的那个地方在不在 svg 里面：从它往外到所在那一段的边上为止（同 textAncestors）有没有 svg。定义里渲染出来的元素，在页面上是包在它里面的 */
+  const insideSvg = (from: ts.Node): boolean => {
+    for (let holder = from.parent; holder && holder !== enteredDef() && holder !== usage; holder = holder.parent) {
+      const el = ts.isJsxElement(holder) ? holder.openingElement : undefined;
+      if (el && el.tagName.getText(sf) === 'svg') return true;
+    }
+    return false;
+  };
+  /** 进定义时带进去的「在不在 svg 里面」：外面带进来的，或者引用处自己在 svg 里面 */
+  const fromInSvg = (from: ts.Node): boolean => (svgPaths[svgPaths.length - 1] ?? false) || insideSvg(from);
+  /** 走进一个定义（from 是引用它的地方、用它的那个元素）。进来时把 from 外面带着的类带下去——定义里渲染出来的元素，在页面上是包在它们里面的；
+   *  已经走进过的定义里画着字的话，from 外面带着的类那些字也跟着用，记下来 */
+  const enter = (def: ts.Node | undefined, realm: Realm, from: ts.Node): void => {
     if (!def) return;
     const key = `${realm}\v${def.pos}`;
-    if (entered.has(key)) return;
+    const inSvg = fromInSvg(from);
+    if (entered.has(key) && (!inSvg || enteredInSvg.has(key))) {
+      if (defsRenderingText.has(def)) {
+        const carried = textAncestors(from);
+        carried.forEach((o) => textOutcomes.push(o));
+        classesOf(carried).forEach((c) => textClasses.add(c));
+      }
+      return;
+    }
     entered.add(key);
+    if (inSvg) enteredInSvg.add(key);
+    pathSets.push(textAncestors(from));
+    svgPaths.push(inSvg);
+    defStack.push(def);
     visit(def, realm);
+    defStack.pop();
+    pathSets.pop();
+    svgPaths.pop();
   };
   /** JSX 里的按位置（花括号里、children、render 属性里是 'render'，别的属性是 'attr'）；定义里面值往外流的地方沿用进来时的那一种 */
   const placeOf = (node: ts.Node, realm: Realm): Realm => positionOf(sf, node as ts.Expression) ?? (flowsOut(node) ? realm : undefined);
+  /** 这个节点是直接写在某个属性里的（属性值那一个节点，属性本身也算）：回那个属性；不是回 undefined。
+   *  往里再走的节点到不了这儿——事件处理的属性，走到属性值那一个节点就回去了 */
+  const attributeHolding = (node: ts.Node): ts.JsxAttribute | undefined => {
+    const p: ts.Node | undefined = node.parent;
+    if (p && ts.isJsxAttribute(p)) return p;
+    if (p && ts.isJsxExpression(p) && p.parent !== undefined && ts.isJsxAttribute(p.parent)) return p.parent;
+    return undefined;
+  };
   /** 走一段语法树：现写的元素逐个查；引用、调用、取属性按所在位置的规矩跟到定义里去（见 Realm）；调别的函数的（返回文字的居多）
    *  返回什么读不到，不进去查也不报——和从别的文件引入的组件一样；参数里写的照常往下看 */
   const visit = (node: ts.Node, realm: Realm): void => {
+    // 事件处理的属性里写的（onClick={…}，隔着括号、三元的、调用的、现写的函数的也算）：点了以后才跑，里面的元素渲染在别处——整个不进去查。
+    // 名字是 on… 开头、可是挂在本文件组件上的渲染属性（onEmpty={() => …}）不是事件处理，照常往下查
+    const holding = attributeHolding(node);
+    if (holding && HANDLER_ATTR.test(holding.name.getText(sf)) && !renderPropOf(holding)) return;
     if (ts.isIdentifier(node)) {
       const place = placeOf(node, realm);
-      if (place) for (const def of definitions.get(node.text) ?? []) if (place !== 'attr' || !isFunctionLike(peel(def))) enter(def, place);
+      // 属性里引用的本文件的函数（title={renderTitle}）：它渲染出来的东西在提示条里，按 'render' 查
+      if (place) for (const def of definitions.get(node.text) ?? []) enter(def, place === 'attr' && isFunctionLike(peel(def)) ? 'render' : place, node);
       return;
     }
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
@@ -1276,7 +2480,7 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
         // 调的是本文件里的函数、本文件里对象上的方法：进去查
         const callee = node.expression;
         const targets = ts.isIdentifier(callee) ? definitions.get(callee.text) ?? [] : ts.isPropertyAccessExpression(callee) ? [memberInit(callee, definitions)] : [];
-        targets.forEach((def) => enter(def, place));
+        targets.forEach((def) => enter(def, place, node));
         // 立刻执行的函数：函数本身就写在调用里
         if (!targets.length && !ts.isIdentifier(callee) && !ts.isPropertyAccessExpression(callee)) visit(callee, place);
       }
@@ -1287,7 +2491,30 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
       const place = placeOf(node, realm);
       if (!place) return;
       const member = memberInit(node, definitions);
-      if (member) return enter(member, place);
+      if (member) return enter(member, place, node);
+      // 对象是本文件里的对象字面量、方括号里的下标取得到值：进它指着的那一项（数组按数字下标也是）；取不到值的、越界的报认不出
+      // （进整个对象会把别的项也当成渲染出来的，报出来的行还不在提示条里）
+      const literals = ts.isElementAccessExpression(node) ? literalValuesOf(node.expression, (name) => definitions.get(name) ?? []) : [];
+      if (ts.isElementAccessExpression(node) && literals.length) {
+        const line = lineOf(sf, node);
+        // 下标：数字字面量直接认（STEPS[0]），别的取它的值（NOTES["short"]、NOTES[kind]）
+        const keys = ts.isNumericLiteral(node.argumentExpression) ? [node.argumentExpression.text] : stringsOf(node.argumentExpression, 0);
+        // 下标是个数字：数组字面量取下标指着的那一项（越界的、这一项空着的、展开出来的认不出）；对象字面量照旧取这个名字的属性
+        const index = keys?.length === 1 && /^(?:0|[1-9]\d*)$/.test(keys[0]) ? Number(keys[0]) : undefined;
+        const members = index === undefined
+          ? (keys ?? []).map((key) => (ts.isObjectLiteralExpression(literals[0]) ? memberNamed(literals[0], key, sf) : undefined))
+          : literals.map((d) => {
+              if (!ts.isArrayLiteralExpression(d)) return ts.isObjectLiteralExpression(d) && keys !== undefined ? memberNamed(d, keys[0], sf) : undefined;
+              const item = d.elements[index];
+              return item && !ts.isOmittedExpression(item) && !ts.isSpreadElement(item) ? item : undefined;
+            });
+        if (!keys || !members.length || members.some((m) => m === undefined)) {
+          unknown.push(line);
+          return;
+        }
+        for (const m of members) if (m) enter(m, place, node);
+        return;
+      }
       return visit(node.expression, place);
     }
     if (ts.isShorthandPropertyAssignment(node)) return visit(node.name, realm);
@@ -1301,21 +2528,40 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
         if (node === alertRoot) {
           if (!rootChecked) {
             rootChecked = true;
-            checkAlertRoot(alertDef);
+            checkAlertRoot();
           }
         } else {
           checkElement(node);
-          for (const def of definitions.get(node.tagName.getText(sf)) ?? []) enter(def, placeOf(node, realm) ?? 'render');
+          for (const def of definitions.get(node.tagName.getText(sf)) ?? []) enter(def, placeOf(node, realm) ?? 'render', node);
         }
       }
     } else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
-      const inner = positionOf(sf, node) === 'attr' ? undefined : realm;
+      // 属性里现写的函数（icon={() => …}）：里面的元素在提示条里，按 'render' 查；事件处理的属性里写的，进这个函数之前就已经回去了
+      const inner = positionOf(sf, node) === 'attr' ? 'render' : realm;
       ts.forEachChild(node, (child) => visit(child, inner));
       return;
     }
     ts.forEachChild(node, (child) => visit(child, realm));
   };
   visit(usage, 'render');
+  // 提示条里有 SVG 画的字时，外面几层带着的 fill、stroke、字的透明度它也跟着用；样式表里按标签选到它的规则（不带上下文的 text { fill }、前面写着提示条的
+  // .b-alert text { fill }）给它设了 fill、stroke 的，也是字的颜色
+  if (paintTags.size) {
+    // 包着别的本文件组件的那些层带的 fill、stroke 工具类、[fill:…]、[fill-opacity:…]、[stroke-opacity:…]（那些组件里用 SVG 画的字跟着用）；
+    // 别的让字变淡的工具类（opacity-60、blur-sm 这些）那一层自己进 checkElement 时就报了，这里不重报
+    for (const outcome of new Set(textOutcomes)) {
+      const paint = paintClasses(outcome);
+      if (paint.length) colored.push(`${outcome}——包着别的本文件组件的一层带的 ${paint.join(' ')}（里面用 SVG 画的字跟着用）`);
+      const svgOnly = opacityClasses(outcome, true).filter((c) => opacityClasses(c, false).length === 0);
+      if (svgOnly.length) dimmed.push(`${outcome}——包着别的本文件组件的一层带的 ${svgOnly.join(' ')}（里面用 SVG 画的字跟着变淡）`);
+    }
+    for (const r of paintRulesOn(outerClasses)) colored.push(`${r}——外面包着的几层的类名，这条规则给它设了 fill、stroke（SVG 画的字跟着用）`);
+    colored.push(...outerPaint);
+    dimmed.push(...outerFaint);
+    for (const r of colorRulesInside(paintTags, paintRuleOf)) colored.push(`${r.file} 第 ${r.line} 行 ${r.head}——按标签选到 SVG 画的字的规则，给它设了 fill、stroke`);
+  }
+  // SVG 的字一路带着的类（见 textAncestors；里面包着它的本文件组件在别处被用到时，那里外面带着的类也算），样式表里给它设了 fill、stroke 的：也是字的颜色
+  for (const r of paintRulesOn(textClasses)) colored.push(`${r}——SVG 画的字一路带着的类名，这条规则给它设了 fill、stroke`);
   // 调用处里现写的元素：开标签的属性里、子元素里
   const countContent = (node: ts.Node): void => {
     if (isElement(node)) content.push(lineOf(sf, node));
@@ -1326,12 +2572,39 @@ test('提交页：草稿恢复提示条里的文字不带自己的颜色，继�
     usage.children.forEach(countContent);
   }
 
-  assert.deepEqual(unknown, [], `提示条里的类名、写法认不出（只认 JSX 写法，类名只认字符串、模板串和三元；属性不展开，不在标签上写颜色；用 jsx()、createElement()、cloneElement() 造元素、改 children 的认不出）：第 ${unknown.join('、')} 行`);
+  // 样式表里让提示条根节点、正文容器、里面用到的标签变淡的规则（.b-alert--readable { opacity }、.b-alert-body { filter }、span { opacity }），
+  // 和提示条根节点、里面的元素带着的类变淡的（.b-draft-note { opacity }）；提示条里有 SVG 画的字时，按标签选的、字一路带着的类里设了 fill-opacity 的也算
+  const dimInside = [
+    ...dimRulesOn((name) => rootClasses.has(name) || isAlertRootClassName(name) || name === 'b-alert-body'),
+    ...dimRulesOn((name) => innerClasses.has(name)),
+    ...colorRulesInside(tagsInside, (file, block) => dimRuleOf(file, block, paintTags.size > 0)),
+    ...(paintTags.size ? dimRulesOn((name) => textClasses.has(name), true) : []),
+  ];
+  const dimOuter = dimRulesOf(outerClasses, paintTags.size > 0);
+  assert.deepEqual(
+    unknown,
+    [],
+    `提示条里的类名、写法认不出（只认 JSX 写法，类名只认字符串、模板串、三元和字面量用加号拼的；属性不展开——提示条根节点上的也不展开，不在标签上写颜色；用 jsx()、createElement()、cloneElement() 造元素、改 children 的认不出；对象里方括号的下标取不到值的、数组下标越界的认不出；提示条根节点的类名里拼进去的本文件的变量、函数、组件参数取不到值的认不出）：第 ${unknown.join('、')} 行${unknownWhy.length ? `——${unknownWhy.join('；')}` : ''}`,
+  );
   assert.ok(content.length >= 1, '提示条里还有内容——这份用例守的辅助小字没了的话，确认后改用例');
-  assert.deepEqual(colored, [], '提示条里的文字不带自己的文字颜色（图标要带色调色的，像提示条自己的图标那样用登记过的手写类——这份用例分不清组件渲染出来的是图标还是文字）');
-  assert.deepEqual(handwritten, [], '提示条里的文字不用自带文字颜色的手写类（图标和短标题除外）——确实要用的，先量对比度、再改这份用例');
-  assert.deepEqual(inlineStyled, [], `提示条里不写内联样式：第 ${inlineStyled.join('、')} 行`);
-  assert.deepEqual(dimmed, [], `提示条里面、外面包着的几层不带透明度（整段变淡，和文字颜色变浅是一个效果）：${dimmed.join('；')}`);
+  assert.deepEqual(
+    unique(colored),
+    [],
+    '提示条里的文字不带自己的文字颜色，SVG 里画的字不自己设 fill、stroke（标签上、fill- stroke- 开头的工具类上和 [fill:…] 方括号属性上、它和外面几层带的类的样式表规则上、按标签选到它的规则上都不设；svg、g 上写 fill、stroke 属性、里面放本文件组件画的字的也算；图标要带色调色的，像提示条自己的图标那样用登记过的手写类——这份用例分不清组件渲染出来的是图标还是文字）',
+  );
+  assert.deepEqual(unique(handwritten), [], '提示条里的文字不用自带文字颜色的手写类，也不放进图标的位置（b-alert-ico 包着字；图标自己除外）——确实要用的，先量对比度、再改这份用例');
+  assert.deepEqual(inlineStyled, [], `提示条里不写内联样式（不改颜色的也不写——这份用例分不清）：第 ${inlineStyled.join('、')} 行`);
+  assert.deepEqual(
+    unique(dimmed),
+    [],
+    `提示条里面、外面包着的几层、提示条根节点不带透明度（整段变淡，和文字颜色变浅是一个效果；让字变淡、变糊的滤镜工具类，让字变淡的动画，SVG 的字上的 fill-opacity、opacity 这些也算；标签上 filter、mask 属性包着字的也算）：${unique(dimmed).join('；')}`,
+  );
+  assert.deepEqual(
+    dimInside.map(describeDim),
+    [],
+    '样式表里不设透明度、滤镜让提示条根节点、正文容器、里面的元素变淡（小字跟着变淡、变糊；里面的元素带着的类、SVG 的字的 fill-opacity 也算；动画、蒙版认不出里面改没改，设了就算）——确实要加的，先量对比度、再改这份用例',
+  );
+  assert.deepEqual(dimOuter.map(describeDim), [], '样式表里不设透明度、滤镜让外面包着的几层变淡——提示条整段跟着变淡');
   assert.deepEqual(
     colorRulesInside(tagsInside).map(describe),
     [],
