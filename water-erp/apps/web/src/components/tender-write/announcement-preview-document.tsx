@@ -804,20 +804,21 @@ function WinningBidAnnouncementPreview({
           </div>
         </div>
 
-        {/* 六、中标结果 */}
-        {hasBidders && draft.bidder1Name.trim() && (
-          <div className="mt-4">
-            <p>六、中标结果公示信息</p>
-            <p>现将本次项目的中标结果公示如下：</p>
-            <p>
-              {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
-              {draft.bidder1Name}，{isTextAmount(draft.bidder1Price)
-                ? <>中标金额为{draft.bidder1Price}。</>
-                : <>中标金额为人民币
-              {draft.bidder1Price}（¥{draft.bidder1Price}）（含税价）。</>}
-            </p>
-          </div>
-        )}
+        {/* 六、中标结果（2026-12-08）：始终显示——导出模板第六点是固定段落（占位符未填时
+            原样保留），预览不得因第一名为空而隐藏；未填按占位符展示，与一~五同口径 */}
+        <div className="mt-4">
+          <p>六、中标结果公示信息</p>
+          <p>现将本次项目的中标结果公示如下：</p>
+          <p>
+            {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
+            {PV(draft.bidder1Name, "{{投标单位1}}", "bidder1Name")}
+            ，{isTextAmount(draft.bidder1Price)
+              ? <>中标金额为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+              : <>中标金额为人民币
+            {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}（¥
+            {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}）（含税价）。</>}
+          </p>
+        </div>
 
         {/* 七、公示期限（2026-12-04 用户裁定）：正文取起止区间「X 至 Y（N日）」——不再硬编码「1日」，与导出端同口径 */}
         <p>
