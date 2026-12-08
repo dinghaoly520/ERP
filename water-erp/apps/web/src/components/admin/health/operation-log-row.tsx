@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { OperationLogRow } from '@/lib/api/operation-log';
 import {
-  OPERATION_LOG_COLUMNS, handlerLabelOf, operationLabelOf, portalNameOf, roleLabelOf,
+  OPERATION_LOG_COLUMNS, handlerLabelOf, operationLabelOf, portalNameOf, projectFilterKey, projectOf, projectText, roleLabelOf,
 } from '@/lib/operation-log-view';
 import { CopyIconButton } from '@/components/copy-icon-button';
 
@@ -11,16 +11,20 @@ import { CopyIconButton } from '@/components/copy-icon-button';
  * 操作日志行（任务 11 六列布局）：主行 = 展开箭头 + 操作/用户/来源/状态/耗时/时间，
  * 展开行 = 查询串/处理位置/请求号/Referer/UA/错误 + 参数。行组件不持有展开状态，
  * 由 tab 传入（expandedId 与分页同生命周期，翻页即收起）。
+ * 操作列里动作与方法之间多一行项目（设计稿 2026-12-08-log-project-label 5.6）：
+ * 网址里带项目主键的请求，日志行里存了项目的编号与名称；点编号按它筛（onFilterProject），不带动行的展开。
  */
-export function OperationLogTableRow({ row, expanded, onToggle }: {
+export function OperationLogTableRow({ row, expanded, onToggle, onFilterProject }: {
   row: OperationLogRow;
   expanded: boolean;
   onToggle: () => void;
+  onFilterProject: (keyword: string) => void;
 }) {
   const actionLabel = operationLabelOf(row);
   // 无中文动作时退回处理位置（灰色弱化），两者皆无则只渲染方法+路径行
   const primary = actionLabel ?? handlerLabelOf(row);
   const requestId = row.meta?.requestId;
+  const project = projectOf(row);
 
   return (
     <>
@@ -39,6 +43,22 @@ export function OperationLogTableRow({ row, expanded, onToggle }: {
             {primary && (
               <div className={`text-[0.78rem] font-semibold ${actionLabel ? '' : 'text-[var(--muted-foreground)]'}`}>
                 {primary}
+              </div>
+            )}
+            {project && (
+              <div className="flex min-w-0 items-center gap-1.5">
+                {/* 编号与名称都能缩：编号再长也不至于把名称挤出这一行，各自放不下的末尾打省略号 */}
+                <button
+                  type="button"
+                  className="max-w-[280px] cursor-pointer truncate text-left font-mono text-[0.7rem] font-bold text-[var(--foreground)] transition-colors hover:text-[var(--accent)] hover:underline"
+                  title="只看这个项目的记录"
+                  onClick={(e) => { e.stopPropagation(); onFilterProject(projectFilterKey(project)); }}
+                >
+                  {projectFilterKey(project)}
+                </button>
+                {project.code && project.name && (
+                  <span className="truncate text-[0.72rem]" title={project.name}>{project.name}</span>
+                )}
               </div>
             )}
             <div className="flex items-center gap-1.5">
@@ -95,6 +115,7 @@ export function OperationLogTableRow({ row, expanded, onToggle }: {
           <td colSpan={OPERATION_LOG_COLUMNS}>
             <div className="grid gap-2 px-1 py-2 text-left sm:grid-cols-2">
               <div className="space-y-2">
+                {project && <DetailItem label="项目" value={projectText(project) ?? '—'} />}
                 <DetailItem label="查询串" value={row.query || '—'} mono />
                 <DetailItem label="处理位置" value={[handlerLabelOf(row), row.meta?.route].filter(Boolean).join(' · ') || '—'} mono />
                 <DetailItem label="请求号" value={requestId || '—'} mono />
