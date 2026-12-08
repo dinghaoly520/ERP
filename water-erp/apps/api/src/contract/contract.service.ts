@@ -416,10 +416,11 @@ export class ContractService {
   }
 
   private async resolveAwardSource(contract: { projectId: string | null; projectCode: string }): Promise<AwardSource> {
-    // ① 线上评审结果（rank1 recommended）
+    // ① 线上定标事实（2026-12-08 多家中标：winner 集合首位）
     if (contract.projectId) {
       const evaluation = await this.prisma.bidEvaluationResult.findFirst({
-        where: { projectId: contract.projectId, recommended: true, rank: 1 },
+        where: { projectId: contract.projectId, winner: true },
+        orderBy: { rank: 'asc' },
         select: { supplierName: true, bidPrice: true },
       });
       if (evaluation) return { from: 'evaluation', supplierName: evaluation.supplierName, price: evaluation.bidPrice != null ? Number(evaluation.bidPrice) : null };

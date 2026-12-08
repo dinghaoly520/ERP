@@ -1606,7 +1606,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                     <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--foreground)]">
                       {s.supplierName}
                       {winner && (
-                        <span className="bid-pill bid-pill--gold ml-1.5" title="定标事实：中标人（生成默认第一名；并列中标经现场标记，中标公告发布后锁定）">
+                        <span className="bid-pill bid-pill--gold ml-1.5">
                           <Trophy size={10} className="inline" />
                           中标
                         </span>

@@ -1696,6 +1696,10 @@ function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjec
   const [sunshineError, setSunshineError] = useState<string | null>(null);
   // 弹窗「发布人」预填当前登录人（取不到则留空可手填）
   const [operatorName, setOperatorName] = useState('');
+  // 多家中标（2026-12-08）：逐家发出的文件与忙碌态（单家走既有 letterFile/handleDeliver 路径，零变化）
+  const [multiLetterFiles, setMultiLetterFiles] = useState<Record<string, File | null>>({});
+  const [multiBusyId, setMultiBusyId] = useState<string | null>(null);
+  const [multiErrors, setMultiErrors] = useState<Record<string, string | null>>({});
 
   const refresh = useCallback(() => {
     getPublicityStatus(bidProjectId).then(setStatus).catch(() => {});
@@ -1712,7 +1716,9 @@ function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjec
   useEffect(() => { refresh(); }, [refresh]);
 
   const handleDeliver = async () => {
-    const winner = (detail?.evaluationResults ?? []).find(r => r.rank === 1 && r.recommended);
+    // 单家路径（多家走 deliverOne 逐家）：定标事实 winner（回退旧 rank1 推导兼容）
+    const winner = (detail?.evaluationResults ?? []).find(r => r.winner)
+      ?? (detail?.evaluationResults ?? []).find(r => r.rank === 1 && r.recommended);
     if (!winner) return;
     const validationError = validateAwardLetterFile(letterFile);
     if (validationError || !letterFile) {
@@ -1774,8 +1780,47 @@ function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjec
 
   if (!status) return null;
 
-  // M12: 中标价格展示
-  const winner = (detail?.evaluationResults ?? []).find(r => r.rank === 1 && r.recommended);
+  // M12: 中标价格展示 + 多家中标（2026-12-08）：定标事实 winner 集合（回退旧 rank1 推导兼容）
+  const winnerRows = (() => {
+    const rows = (detail?.evaluationResults ?? []).filter(r => r.winner).sort((a, b) => a.rank - b.rank);
+    if (rows.length > 0) return rows;
+    const legacy = (detail?.evaluationResults ?? []).find(r => r.rank === 1 && r.recommended);
+    return legacy ? [legacy] : [];
+  })();
+  const winner = winnerRows[0];
+  const deliverOne = async (w: { supplierId: string; supplierName: string; bidPrice?: string | null }, file: File | null) => {
+    const validationError = validateAwardLetterFile(file);
+    if (validationError || !file) {
+      setMultiErrors((prev) => ({ ...prev, [w.supplierId]: validationError }));
+      return;
+    }
+    if (sunshineOn && !sunshineConfig) {
+      setMultiErrors((prev) => ({ ...prev, [w.supplierId]: '请先完成阳光采购平台中标结果配置，或取消勾选「同步中标结果至阳光采购平台」' }));
+      setSunshineDialogMode('save');
+      return;
+    }
+    setMultiBusyId(w.supplierId);
+    setMultiErrors((prev) => ({ ...prev, [w.supplierId]: null }));
+    try {
+      const asset = await uploadFile(file, 'contract_document');
+      await deliverAwardLetter(bidProjectId, {
+        winnerName: w.supplierName,
+        winnerSupplierId: w.supplierId,
+        letterAssetId: asset.id,
+        content: {
+          winnerName: w.supplierName,
+          ...(w.bidPrice != null ? { winnerPrice: `¥${Number(w.bidPrice).toLocaleString('zh-CN')}` } : {}),
+        },
+        ...(sunshineOn && sunshineConfig ? { sunshineResult: sunshineConfig } : {}),
+      });
+      setMultiLetterFiles((prev) => ({ ...prev, [w.supplierId]: null }));
+      refresh();
+    } catch (error) {
+      setMultiErrors((prev) => ({ ...prev, [w.supplierId]: userFacingMessage(error, '中标通知书发出失败，请重试') }));
+    } finally {
+      setMultiBusyId(null);
+    }
+  };
   const deliveryUiState = awardLetterDeliveryUiState(letters[0]);
 
   return (
@@ -1801,8 +1846,68 @@ function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjec
               </span>
             )}
           </div>
-          {/* 旧轮只读（2026-12-07）：通知书发出/重发与阳光采购推送入口收起，签收留痕照常展示 */}
-          {!readOnly && detail?.evaluationResults?.some(r => r.rank === 1 && r.recommended) && deliveryUiState !== 'locked' && (
+          {/* 旧轮只读（2026-12-07）：通知书发出/重发与阳光采购推送入口收起，签收留痕照常展示。
+              多家中标（2026-12-08）：定标 winner 集合逐家一份——各家独立文件与发出按钮 */}
+          {winnerRows.length >= 2 && !readOnly && deliveryUiState !== 'locked' && (
+            <div className="mt-3 space-y-2 rounded-lg bg-[var(--surface)] p-3">
+              <div className="text-xs font-semibold text-[var(--foreground)]">
+                多家并列中标（{winnerRows.length} 家）——每家一份中标通知书，逐家上传发出
+              </div>
+              {winnerRows.map((w) => {
+                const deliveredRow = letters.find((l) => l.supplierName === w.supplierName);
+                const busy = multiBusyId === w.supplierId;
+                const file = multiLetterFiles[w.supplierId] ?? null;
+                const err = multiErrors[w.supplierId] ?? null;
+                return (
+                  <div key={w.supplierId} className="rounded-lg border border-[color-mix(in_oklch,var(--foreground)_8%,transparent)] p-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--foreground)]">{w.supplierName}</span>
+                      {deliveredRow?.signedAt
+                        ? <span className="text-[11px] font-semibold text-[var(--success)]">已签收（锁定）</span>
+                        : deliveredRow?.deliveredAt
+                          ? <span className="text-[11px] text-[var(--muted-foreground)]">已送达，可更换文件重发（签收前）</span>
+                          : <span className="text-[11px] text-[var(--muted-foreground)]">未发出</span>}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <input
+                        type="file"
+                        accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        disabled={busy}
+                        onChange={(event) => {
+                          const f = event.target.files?.[0] ?? null;
+                          setMultiLetterFiles((prev) => ({ ...prev, [w.supplierId]: f }));
+                          setMultiErrors((prev) => ({ ...prev, [w.supplierId]: validateAwardLetterFile(f) }));
+                        }}
+                        className="min-w-0 flex-1 text-xs file:mr-2 file:rounded-md file:border-0 file:bg-[var(--muted)] file:px-3 file:py-2 file:text-xs file:font-semibold"
+                      />
+                      <button type="button" onClick={() => void deliverOne(w, file)} disabled={busy || !file || Boolean(validateAwardLetterFile(file))} className="neu-btn-primary is-water !min-h-9 !px-3 !text-xs">
+                        {busy ? '发出中…' : deliveredRow?.deliveredAt && !deliveredRow.signedAt ? '更换文件并重发' : '上传并发出'}
+                      </button>
+                    </div>
+                    {err && <p role="alert" className="mt-1 text-[11px] font-medium text-[var(--danger)]">{err}</p>}
+                  </div>
+                );
+              })}
+              <SunshineAwardResultSyncRow
+                id={`award-letter-multi-${bidProjectId}`}
+                sunshineOn={sunshineOn}
+                configured={Boolean(sunshineConfig)}
+                disabled={multiBusyId != null}
+                onToggle={async (on) => {
+                  if (!on) { setSunshineOn(false); return; }
+                  const ok = await confirmDialog({
+                    title: '同步中标结果至阳光采购平台',
+                    message: '本项目中标结果是否属于按规定须报送天府阳光采购平台的范围？确认后发出中标通知书时将同步推送（多家中标一条推全部中标人），请核对无误再确认。',
+                  });
+                  if (!ok) return;
+                  setSunshineOn(true);
+                  setSunshineDialogMode('save');
+                }}
+                onOpenConfig={() => setSunshineDialogMode('save')}
+              />
+            </div>
+          )}
+          {!readOnly && winnerRows.length === 1 && deliveryUiState !== 'locked' && (
             <div className="mt-3 rounded-lg bg-[var(--surface)] p-3">
               <label htmlFor={`award-letter-${bidProjectId}`} className="mb-1.5 block text-xs font-semibold text-[var(--foreground)]">
                 {deliveryUiState === 'reissue' ? '更换中标通知书文件' : '中标通知书文件'} <span className="font-normal text-[var(--danger)]">*</span>

@@ -285,7 +285,7 @@ function ResultFormModal({
         <dl className="grid grid-cols-1 gap-x-5 gap-y-2.5 text-xs sm:grid-cols-2">
           <Fact label="标段标识" value={status.planUnique} mono />
           <Fact label="标包名称" value={status.packageName} />
-          <Fact label="中标人" value={winner?.supplierName ?? '—'} />
+          <Fact label="中标人" value={(status.winners ?? (winner ? [winner] : [])).map((w) => w.supplierName).join('、') || '—'} />
           <Fact label="中标金额（万元）" value={winner?.winningAmount != null ? String(+winner.winningAmount.toFixed(4)) : '—'} mono />
           <Fact label="统一社会信用代码" value={winner?.creditCode ?? '未登记'} mono={Boolean(winner?.creditCode)} />
         </dl>

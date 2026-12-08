@@ -494,6 +494,14 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 - **管理方密钥轮转**：`POST /api/bid/admin-cert/generate` 置旧证 inactive；历史信封按 `envelope.adminCertId` 定位旧私钥（keystore 目录每证一文件，保留至其覆盖提交全部归档）。
 - **供应商证书有效期与验签口径（2026-09-17）**：`SupplierCert.notBefore/expiresAt`（null=长期——mock 存量介质/旧中间件实例证书）；mock 新证书发行即带 60 天有效期（D1v2 用户裁定）。时点闸门=绑定（`BIND_CERT_EXPIRED`）；投递/补传验签那一道（`CERT_EXPIRED`，`findActiveUnexpiredCert`）已随旧方式投递入口（2026-12-04）与存量补传（2026-12-07）退役，新投递与新版补传的时点判断走 `CaVerificationService`（`CA_CERT_NOT_YET_VALID`/`CA_CERT_EXPIRED`），**历史签名复验不因嗣后过期/撤销失效**——复验走签时快照（`receiptSignature`/`confirmSignature` 增 `certSn/certPublicKey`，存量无快照回退 `Supplier.sm2PublicKey` 旧列，旧列已 @deprecated 仅回填+回退读）。回执/开标确认验签公钥已统一 ACTIVE SupplierCert（`findActiveCertForSigning`，不再读旧列——revoke 不清旧列的抵赖窗口就此关闭）。A-13 到期提醒=Scheduler `scanSupplierCertExpiry`（每日 08:15，30/7 天两档+过期补发，`expiryNotifyStage` 0/1/2 幂等）。运行中的 :17999 mock 中间件实例须重启后才会对**新生成**证书带有效期（存量盾文件向后兼容=长期）。
 
+## 多家中标体系（2026-12-08 用户裁定，spec docs/superpowers/specs/2026-12-08-multi-winner-design.md）
+
+**三种情形**：①联合体=第五点第一名填联合体全称一行（不改代码）；②分标段=每标段独立项目（不改代码）；③**同标段多家并列中标=真改造**——定标事实落评标结果层。
+
+**数据模型**：`BidEvaluationResult.winner`（定标事实=中标人集合，可多行；`recommended` 维持委员会推荐原语义）。生成默认 rank1 非废标行唯一；**并列标记** = :3007 评标结果行「标为中标/取消中标」（`PATCH /bid/projects/:id/evaluation-results/winner`，AssignedHostGuard；废标行不可标/至少保留一家/**中标公告已发布或通知书已发出 409 WINNER_LOCKED**；监督日志+审计）；重生成重置回默认。**单一读入口** `bid/bid-winner.util.ts` `winnersOf`（按名次序）/`winnerNamesText`——全库「谁是中标人」读端一律走它或 `winner` 列，勿再裸查 `rank=1&&recommended`（兼容回退须带注释，读端清零由 `multi-winner-letters.test.ts` 守）。
+
+**读端**：deliverAwardLetter 闸=「∈winner 集合」（多家每家一份）；公示状态/阳光 SCM0005（`winnings` 数组一条推多家，任一家缺信用代码/金额整条 blocked 具名）带 winners 全集；中标公告第六点以「中标行勾选」（draft 键 `bidderNWinner`，无勾选回退第一名——存量草稿零变化）生成列举句「中标单位为甲、乙，中标金额分别为人民币A（¥A）、人民币B（¥B）（含税价）」（各家金额；折扣模式各家折扣直出）；`winCandidates` 元数据落 winners 全集；供应商门户 awarded=`mine.winner`；合同解析按集合（多家歧义 409 CONTRACT_SUPPLIER_AMBIGUOUS）；保证金/平台推送/合同来源同切换。**通知书**：:3005 制作弹窗多家出选择器逐家编制（每家一份、抬头/金额各自）；开标确认 PublicityBanner 多家逐家文件+发出；台账多行。
+
 ## 唱标金额单位铁律（2026-09-14 定案）
 
 **dual-v2（双信封新轨）投标/唱标金额以「万元」入库（裸数字，投标表单口径）；旧轨为元/带单位自由文本。** 单位隐式化是 2026-09-14 全线事故根因（供应商大厅「153.95 元」误标、价格公式与限价差一万倍、中标通知书 ¥153.95 等四波同根修复）。
