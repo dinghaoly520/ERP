@@ -66,12 +66,18 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
   const isPrice = item.category === 'PRICE'; // 价格分按公式计算,不提取得分点
   const [draft, setDraft] = useState({ name: '', fullScore: 0, evidenceHint: '', remark: '', objective: true });
   const [busy, setBusy] = useState(false);
-  // 行级「新增得分点」聚焦（2026-12-08）：信号变化即聚焦新增表单名称输入框（面板随展开挂载，
-  // 首挂即收到信号同样触发）
+  // 行级「新增得分点」聚焦（2026-12-08）：信号变化即展开新增表单并聚焦名称输入框（面板随
+  // 展开挂载，首挂即收到信号同样触发）。表单不常驻（2026-12-08 用户裁定：点开评分项只看
+  // 已有得分点，只有点「新增得分点」才出现填写项）
+  const [showAddForm, setShowAddForm] = useState(false);
   const addNameRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (addFocusSeq) addNameRef.current?.focus();
+    if (addFocusSeq) setShowAddForm(true);
   }, [addFocusSeq]);
+  useEffect(() => {
+    if (showAddForm && addFocusSeq) addNameRef.current?.focus();
+  }, [showAddForm, addFocusSeq]);
+  const resetDraft = () => setDraft({ name: '', fullScore: 0, evidenceHint: '', remark: '', objective: true });
   const [extracting, setExtracting] = useState(false);
   const [suggestions, setSuggestions] = useState<(ScorePointSuggestion & { selected: boolean })[] | null>(null);
   const [extractError, setExtractError] = useState<string | null>(null);
@@ -452,13 +458,14 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
           );
         })}
         {localPoints.length === 0 && (
-          <div className="py-1 text-xs text-[var(--muted-foreground)]">暂无得分点，在下方添加。</div>
+          <div className="py-1 text-xs text-[var(--muted-foreground)]">暂无得分点——点击类别栏「新增得分点」添加。</div>
         )}
       </div>
 
-      {/* 新增表单（发布后隐藏）——名称+满分同一行、评审要点/备注各自整行（2026-12-07 用户裁定，
+      {/* 新增表单（发布后隐藏；且不常驻——2026-12-08 用户裁定：只有点「新增得分点」才出现，
+          收起即清空草稿）——名称+满分同一行、评审要点/备注各自整行（2026-12-07 用户裁定，
           与得分点展示行同构；备注非必填，添加按钮随末行） */}
-      {!locked && (
+      {!locked && showAddForm && (
       <div className="mt-2 space-y-1.5 border-t border-[oklch(0.6_0.04_258_/_0.12)] pt-2">
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -508,6 +515,13 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
             className="neu-btn-xs shrink-0 gap-1.5"
           >
             <Plus size={13} /> 添加
+          </button>
+          <button
+            onClick={() => { setShowAddForm(false); resetDraft(); }}
+            className="neu-btn-xs shrink-0"
+            title="收起新增表单"
+          >
+            收起
           </button>
         </div>
       </div>

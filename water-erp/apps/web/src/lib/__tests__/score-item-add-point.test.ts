@@ -57,3 +57,10 @@ test('ScorePointsEditor：addFocusSeq 信号聚焦新增表单名称输入框', 
   const block = pointsSrc.slice(Math.max(0, i - 400), i + 100);
   assert.ok(block.includes('ref={addNameRef}'), '名称输入框挂 addNameRef');
 });
+
+test('新增表单不常驻（2026-12-08 用户裁定：点开评分项只看已有得分点）', () => {
+  assert.ok(pointsSrc.includes('{!locked && showAddForm && ('), '表单受 showAddForm 门控');
+  assert.ok(pointsSrc.includes('setShowAddForm(true)'), '聚焦信号到→展开表单');
+  assert.ok(pointsSrc.includes('setShowAddForm(false)'), '有收起入口（收起即清草稿）');
+  assert.ok(pointsSrc.includes('暂无得分点——点击类别栏「新增得分点」添加'), '空态指引指向按钮');
+});
