@@ -46,18 +46,19 @@ export function OperationLogTableRow({ row, expanded, onToggle, onFilterProject 
               </div>
             )}
             {project && (
-              <div className="flex min-w-0 items-center gap-1.5">
-                {/* 编号与名称都能缩：编号再长也不至于把名称挤出这一行，各自放不下的末尾打省略号 */}
+              // 这一行有上限（与下面路径的上限相同）：这张表是自动布局，没有上限的话长名称会把「操作」列撑宽，省略号永远出不来
+              <div className="flex max-w-[280px] min-w-0 items-center gap-1.5">
+                {/* 名称先缩：放不下的末尾打省略号，悬浮看全称。编号不跟着缩，但旁边有名称时至多 184 像素——给名称留出位置 */}
                 <button
                   type="button"
-                  className="max-w-[280px] cursor-pointer truncate text-left font-mono text-[0.7rem] font-bold text-[var(--foreground)] transition-colors hover:text-[var(--accent)] hover:underline"
+                  className={`shrink-0 cursor-pointer truncate text-left font-mono text-[0.7rem] font-bold text-[var(--foreground)] transition-colors hover:text-[var(--accent)] hover:underline ${project.code && project.name ? 'max-w-[184px]' : 'max-w-[280px]'}`}
                   title="只看这个项目的记录"
                   onClick={(e) => { e.stopPropagation(); onFilterProject(projectFilterKey(project)); }}
                 >
                   {projectFilterKey(project)}
                 </button>
                 {project.code && project.name && (
-                  <span className="truncate text-[0.72rem]" title={project.name}>{project.name}</span>
+                  <span className="min-w-0 truncate text-[0.72rem]" title={project.name}>{project.name}</span>
                 )}
               </div>
             )}
