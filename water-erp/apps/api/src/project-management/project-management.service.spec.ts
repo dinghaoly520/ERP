@@ -3878,7 +3878,10 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
     };
 
     beforeEach(async () => {
-      tmp = await real.mkdtemp(join(tmpdir(), 'pmi-archive-'));
+      // macOS 上 tmpdir()（/var/folders/…）经 process.chdir 后 process.cwd() 归一成
+      // /private/var/…——服务端路径从 cwd 出、期望值从 tmp 串出，两边对不上（CI 的
+      // Linux /tmp 无符号链接恒绿、本地恒红的假信号）。建临时目录前先 realpath 同源。
+      tmp = await real.mkdtemp(join(await real.realpath(tmpdir()), 'pmi-archive-'));
       process.chdir(tmp);
       // 归档还会往备份目录写一份：指到临时目录下一个不存在的位置，哪台机器上跑都不会碰真的备份目录
       prevNas = process.env.NAS_PATH;

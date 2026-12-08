@@ -2998,6 +2998,10 @@ body::after,
 .tender-field-card {
   position: relative;
   display: grid;
+  /* 轨道上限 minmax(0,1fr)（2026-12-08）：隐式 auto 轨道按内容 max-content 生长——
+     字段内的 nowrap 文本（评分项细则 truncate 单行 ~1400px）曾把整卡顶出编辑列出横向
+     滚动条；minmax(0,…) 封住 max-content 方向，min-width:0 管不到这里 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
   border-radius: 14px;

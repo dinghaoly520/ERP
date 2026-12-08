@@ -3771,9 +3771,12 @@ export class SupplierService {
     for (const bs of bidSuppliers) {
       const result = await this.prisma.bidEvaluationResult.findFirst({
         where: { projectId: bs.projectId, supplierId: bs.id },
-        select: { recommended: true },
+        // 只读定标事实 winner（多家中标，2026-12-08）：recommended 是「中标候选人」标记（默认前几名
+        // 都有），按它数会把没中标的候选人也算成中标、又漏掉改标后中标的名次——这里漏选 winner
+        // 的话读到的永远是 undefined，所以只许读这一列
+        select: { winner: true },
       }).catch(() => null);
-      participations.push({ won: !!result?.recommended });
+      participations.push({ won: result?.winner === true });
     }
 
     return buildSupplierPortrait({

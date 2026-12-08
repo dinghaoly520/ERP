@@ -135,6 +135,12 @@ export class ExportNotificationLetterDto {
   @IsString()
   @IsOptional()
   remark?: string;
+
+  /** 项目管理项编号（可选）：带了就按项目归属公司出通知书的落款（采购人）——与制作弹窗的预览同口径；
+   *  不带按登录人公司。只有导出中标通知书读它，台账导出不读。 */
+  @IsString()
+  @IsOptional()
+  pmiProjectId?: string;
 }
 
 /** 直接采购备案表（集团采购管理办法 附件6）：生成备案表 docx（上传至 09 阶段） */

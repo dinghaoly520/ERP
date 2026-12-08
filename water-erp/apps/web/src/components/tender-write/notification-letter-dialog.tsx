@@ -138,8 +138,8 @@ export function NotificationLetterDialog({
   isOpen: boolean;
   tenderType: ReadyTenderDocumentType;
   tenderDraft: ReadyTenderDraft;
-  /** 定标回填 + 自动填入数据源：完整项目管理项（含 awardedSupplier/contractAmount/requesterDepartment） */
-  project?: ProjectManagementItem | { id: string } | null;
+  /** 定标回填 + 自动填入数据源：完整项目管理项（含 companyName/awardedSupplier/contractAmount/requesterDepartment） */
+  project?: ProjectManagementItem | null;
   onClose: () => void;
   /** 通知书发出成功后回调（刷新项目/开标面板） */
   onPublished?: () => void;
@@ -153,8 +153,9 @@ export function NotificationLetterDialog({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
-  // 登录人公司名（落款兜底）：预览的落款（采购人）取 project.companyName 优先，没有项目时用这里的登录人公司；
-  // 导出文档的落款不在这里定——由服务端按登录人公司解析（导出接口只收草稿本身，不带项目）
+  // 落款（采购人）：项目归属公司优先，没有项目时用登录人公司。预览在这里取 project.companyName；
+  // 导出与发出的文档由服务端解析，顺序相同——调用接口时把当前项目的编号带过去（pmiProjectId），
+  // 服务端据此取项目归属公司，取不到再回退登录人公司。两边的取值顺序要一起改。
   const [companyName, setCompanyName] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -183,7 +184,8 @@ export function NotificationLetterDialog({
     setExporting(true);
     setErrorMessage(null);
     try {
-      const { blob, fileName } = await exportNotificationLetter(draft);
+      // 独立入口没有 project：不带项目编号，服务端按登录人公司出落款
+      const { blob, fileName } = await exportNotificationLetter(draft, { pmiProjectId: project?.id || undefined });
       await saveFileWithPicker(blob, fileName, ["docx"]);
     } catch (e) {
       setErrorMessage(userFacingMessage(e, "导出失败，请稍后重试"));
@@ -296,8 +298,8 @@ export function NotificationLetterDialog({
       if (draft.winnerName?.trim() && draft.winnerName.trim() !== winner.supplierName) {
         throw new Error(`通知书中标人（${draft.winnerName}）与定标中标人（${winnerSet.map(w => w.supplierName).join('、')}）不一致，请修正`);
       }
-      // 1. 生成通知书 docx（后端模板渲染；落款由服务端按登录人公司解析）
-      const docxResult = await exportNotificationLetter(draft);
+      // 1. 生成通知书 docx（后端模板渲染；落款由服务端按项目归属公司解析，与预览同口径）
+      const docxResult = await exportNotificationLetter(draft, { pmiProjectId: project?.id || undefined });
       // 2. 上传为 FileAsset（与开标确认「中标通知书发出」同款 category）
       const file = new File([docxResult.blob], docxResult.fileName, {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

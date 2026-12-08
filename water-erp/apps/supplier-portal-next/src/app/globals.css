@@ -1936,7 +1936,10 @@ textarea.neu-input { height: auto; min-height: 88px; padding: 10px 14px; resize:
 }
 .neu-select-popover {
   position: fixed;
-  z-index: 700;
+  /* 2600：弹层 portal 到 body，与本门户全屏弹窗遮罩（add/ct/crp/dlg/pwd/gdlg 均 2000）
+     同处根层叠上下文——须盖过遮罩，否则弹窗内的下拉点开即被遮罩压住（2026-12-08
+     资料变更·添加资质的资质类型点不开实录；契约见 lib/__tests__/neu-select-popover-zindex.test.ts）*/
+  z-index: 2600;
   max-height: 260px;
   overflow-y: auto;
   border-radius: 16px;

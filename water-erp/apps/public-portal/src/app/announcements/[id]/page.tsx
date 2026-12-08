@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { Ban, Download, FileText, Inbox, Loader2, Paperclip, PhoneCall, TriangleAlert } from 'lucide-react';
-import { fetchPublicAnnouncement, downloadAnnouncementAttachment, type AnnouncementItem, ANNOUNCEMENT_TYPE_META, formatMetaValue, type MetaField } from '@/lib/announcements';
+import { fetchPublicAnnouncement, downloadAnnouncementAttachment, type AnnouncementItem, ANNOUNCEMENT_TYPE_META, formatMetaValue, withAddendumTimeFallback, type MetaField } from '@/lib/announcements';
 import { normalizeAnnouncementContentHtml } from '@/lib/announcement-prose';
 import { UnifiedHeader } from '@/components/unified-header';
 import { FlowBackdrop } from '@/components/flow-stage';
@@ -116,7 +116,8 @@ export default function AnnouncementDetailPage() {
           {/* 结构化元数据（招标方式/预算金额/时间等）—— 与采购管理工作台一致；
               项目编号已上移标题下（2026-11-23 用户裁定），不进芯片区 */}
           {!item.titleOnly && (() => {
-            const meta = item.metadata || {};
+            // 存量补遗只带 newOpenTime/newDeadline：先归一到 openTime/deadline，两行才显示得出来
+            const meta = withAddendumTimeFallback(item.type, item.metadata || {});
             const fields = (ANNOUNCEMENT_TYPE_META[item.type] || []).filter(f => f.key !== 'projectCode' && meta[f.key]);
             if (fields.length === 0) return null;
             const shortFields = fields.filter(f => !f.area);
