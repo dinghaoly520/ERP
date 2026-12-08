@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
@@ -13,6 +13,7 @@ import type { AnnouncementListItem, AnnouncementPublishResult, AnnouncementType,
 import { localDateInputValue } from '@/lib/local-date';
 import { handleListFormatPaste } from '@/lib/paste-list-format';
 import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/lib/upload-rules';
+import { collectSharedIps } from '@/lib/participant-shared-ip';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
 import { getSupplierList } from '@/lib/api/supplier';
 import type { Supplier } from '@/lib/types';
@@ -445,6 +446,14 @@ function ReadOnlyView({ ann }: { ann: AnnouncementListItem }) {
     finally { btn.disabled = false; }
   };
 
+  // 同 IP 多家供应商标红（2026-12-08 用户裁定，与列表弹窗同口径）
+  const sharedIps = useMemo(
+    () => (participants ? collectSharedIps(participants.suppliers) : new Set<string>()),
+    [participants],
+  );
+  const ipTag = (ip: string | null | undefined) =>
+    ip ? <span className={sharedIps.has(ip) ? 'font-semibold text-[var(--danger)]' : undefined}>（IP {ip}）</span> : null;
+
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
       {/* 左列：正文 —— 凸起卡片 */}
@@ -525,10 +534,12 @@ function ReadOnlyView({ ann }: { ann: AnnouncementListItem }) {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-[var(--foreground)]" title={s.supplierName}>{s.supplierName}</p>
                       <p className="text-[11px] leading-snug text-[var(--muted-foreground)]">
-                        {s.lastDownloadAt ? `最近下载 ${new Date(s.lastDownloadAt).toLocaleString('zh-CN')}${s.lastDownloadIp ? `（IP ${s.lastDownloadIp}）` : ''}` : '未下载过采购文件'}
-                        {s.intentConfirmedAt && ` · 意向确认于 ${new Date(s.intentConfirmedAt).toLocaleString('zh-CN')}${s.confirmedIp ? `（IP ${s.confirmedIp}）` : ''}`}
+                        {s.lastDownloadAt
+                          ? <>最近下载 {new Date(s.lastDownloadAt).toLocaleString('zh-CN')}{ipTag(s.lastDownloadIp)}</>
+                          : '未下载过采购文件'}
+                        {s.intentConfirmedAt && <> · 意向确认于 {new Date(s.intentConfirmedAt).toLocaleString('zh-CN')}{ipTag(s.confirmedIp)}</>}
                         {s.downloadCount > 0 && ` · ${s.downloadCount} 次`}
-                        {s.submittedAt && ` · 递交于 ${new Date(s.submittedAt).toLocaleString('zh-CN')}${s.submittedIp ? `（IP ${s.submittedIp}）` : ''}`}
+                        {s.submittedAt && <> · 递交于 {new Date(s.submittedAt).toLocaleString('zh-CN')}{ipTag(s.submittedIp)}</>}
                       </p>
                     </div>
                     {s.withdrawn ? (

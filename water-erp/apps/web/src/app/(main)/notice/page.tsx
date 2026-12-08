@@ -24,6 +24,7 @@ import {
 import { AnnouncementHistoryModal, AllAnnouncementHistoriesModal } from '@/components/notice/announcement-history-modal';
 import { AnnouncementRecycleModal } from '@/components/notice/announcement-recycle-modal';
 import { ANN_TYPE_LABEL, ANN_TYPE_TONE, ANN_STATUS_LABEL, ANN_STATUS_TONE } from '@/lib/announcement-meta';
+import { collectSharedIps } from '@/lib/participant-shared-ip';
 import { userFacingMessage } from '@water-erp/client';
 
 /* ── 类型/状态映射 ── */
@@ -626,6 +627,8 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
   }, [announcement.id]);
   const pct = result && result.stats.total > 0 ? Math.round((result.stats.submitted / result.stats.total) * 100) : 0;
   const downloadCount = result?.suppliers.filter(s => s.downloadCount > 0).length ?? 0;
+  // 同 IP 多家供应商标红（2026-12-08 用户裁定）：任一操作（下载/意向/递交）的 IP 被 ≥2 家共用即红
+  const sharedIps = useMemo(() => (result ? collectSharedIps(result.suppliers) : new Set<string>()), [result]);
 
   // 2026-11-24 用户裁定：弹窗只保留「投标情况」标题，不再显示公告名副标题
   return (
@@ -740,13 +743,13 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
                     <td className="text-center">
                       <div className="flex flex-col items-center gap-0.5">
                         <StatusPill text={s.lastDownloadAt ? '已下载' : '未下载'} tone={s.lastDownloadAt ? 'success' : 'muted'} />
-                        <StatusTime iso={s.lastDownloadAt} extra={s.downloadCount > 1 ? ` · ${s.downloadCount}次` : undefined} ip={s.lastDownloadIp} />
+                        <StatusTime iso={s.lastDownloadAt} extra={s.downloadCount > 1 ? ` · ${s.downloadCount}次` : undefined} ip={s.lastDownloadIp} danger={!!s.lastDownloadIp && sharedIps.has(s.lastDownloadIp)} />
                       </div>
                     </td>
                     <td className="text-center">
                       <div className="flex flex-col items-center gap-0.5">
                         <StatusPill text={s.intentConfirmedAt ? '已确认' : '未确认'} tone={s.intentConfirmedAt ? 'accent' : 'muted'} />
-                        <StatusTime iso={s.intentConfirmedAt} extra={undefined} ip={s.confirmedIp} />
+                        <StatusTime iso={s.intentConfirmedAt} extra={undefined} ip={s.confirmedIp} danger={!!s.confirmedIp && sharedIps.has(s.confirmedIp)} />
                       </div>
                     </td>
                     <td className="text-center">
@@ -755,7 +758,7 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
                           text={s.withdrawn ? '已撤回' : s.submitted ? '已提交' : '未提交'}
                           tone={s.withdrawn ? 'danger' : s.submitted ? 'success' : 'muted'}
                         />
-                        <StatusTime iso={s.submittedAt} extra={undefined} ip={s.submittedIp} />
+                        <StatusTime iso={s.submittedAt} extra={undefined} ip={s.submittedIp} danger={!!s.submittedIp && sharedIps.has(s.submittedIp)} />
                       </div>
                     </td>
                   </tr>
@@ -779,7 +782,7 @@ function StatusPill({ text, tone }: { text: string; tone: 'success' | 'accent' |
   return <span className={`inline-flex items-center rounded-md px-2 py-1 text-[11px] font-semibold ${toneCls}`}>{text}</span>;
 }
 
-function StatusTime({ iso, extra, ip }: { iso?: string | null; extra?: string; ip?: string | null }) {
+function StatusTime({ iso, extra, ip, danger }: { iso?: string | null; extra?: string; ip?: string | null; danger?: boolean }) {
   if (!iso) return <span className="text-[10px] text-[var(--muted-foreground)]/40">—</span>;
   const d = new Date(iso);
   return (
@@ -788,7 +791,11 @@ function StatusTime({ iso, extra, ip }: { iso?: string | null; extra?: string; i
         {d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })}{' '}
         {d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}{extra}
       </span>
-      {ip && <span className="text-[10px] tabular-nums text-[var(--muted-foreground)]/70">IP {ip}</span>}
+      {ip && (
+        <span className={`text-[10px] tabular-nums ${danger ? 'font-semibold text-[var(--danger)]' : 'text-[var(--muted-foreground)]/70'}`}>
+          IP {ip}
+        </span>
+      )}
     </>
   );
 }
