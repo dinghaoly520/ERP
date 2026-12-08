@@ -526,13 +526,6 @@ export class ExpertAdminController {
     return this.expertAdminService.unconfirmReport(projectId, expertId, dto.reason, req.user?.sub);
   }
 
-  @Post('import-from-seed')
-  @Roles('admin') // 录入通道随「录入专家」一并收窄 admin
-  @ApiOperation({ summary: '从种子数据批量导入专家（仅 admin；跳过已存在的；归操作人公司）' })
-  importFromSeed(@Request() req: any = {}) {
-    return this.expertAdminService.importFromSeed(req.user?.sub);
-  }
-
   @Post('ai-evaluations/refresh')
   @Roles('admin') // AI 综合评价批量生成（2026-11-04）：Scheduler 每月 1 日自动跑，此端点供上线/补跑
   @ApiOperation({ summary: '全量刷新专家 AI 综合评价（仅 admin；无履职数据的专家跳过）' })

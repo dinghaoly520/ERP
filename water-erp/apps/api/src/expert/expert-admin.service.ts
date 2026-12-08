@@ -1,7 +1,5 @@
 import { Injectable, Optional, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { hashSync } from 'bcryptjs';
 import { Prisma, ExpertLevel } from '@prisma/client';
 import { SASAC_UNITS, SASAC_NAME_ALIASES } from '@water-erp/shared';
@@ -192,7 +190,7 @@ export class ExpertAdminService {
     this.companyScope.assertInScope(expert.companyId, scope);
   }
 
-  /** 专家管理审计留痕（AuditLog 仅追加、无改删端点，天然不可篡改）。操作人缺失（种子导入等系统动作）静默跳过；写失败不阻断主流程。 */
+  /** 专家管理审计留痕（AuditLog 仅追加、无改删端点，天然不可篡改）。操作人缺失（系统动作）静默跳过；写失败不阻断主流程。 */
   private async auditExpert(actorId: string | undefined, action: string, expertId: string, details?: Record<string, unknown>) {
     if (!actorId) return;
     try {
@@ -737,7 +735,7 @@ export class ExpertAdminService {
         };
       }
       if (safeUser.email) (safeUser as any).email = maskEmail(openPiiForMask(safeUser.email));
-      // 审计留痕：单条录入（CSV 导入与种子导入不在此列，各自单独记账）
+      // 审计留痕：单条录入（CSV 导入不在此列，整批单独记账）
       await this.auditExpert(operatorId, 'EXPERT_CREATE', user.id, {
         expertName: normalizedName, specialty: dto.specialty, employer: employer ?? null,
       });
@@ -920,87 +918,6 @@ export class ExpertAdminService {
     const stats = await refreshAllExpertAiEvaluations(this.prisma, this.llm, msg => logger.warn(msg));
     logger.log(`AI 综合评价刷新完成：共 ${stats.total} 人，生成 ${stats.generated}，跳过 ${stats.skipped}`);
     return stats;
-  }
-
-  /** 从种子数据批量导入专家（仅导入尚未存在于数据库中的专家） */
-  async importFromSeed(operatorId?: string) {
-    const logger = new Logger(ExpertAdminService.name);
-    const seedDir = join(__dirname, '..', '..', '..', 'prisma', 'seed-data');
-    // R2（2026-09-18 身份核验设计）：批量导入口令=各自档案身份证号，缺失回退 expert@2026（按口令去重哈希）
-    const pwHashCache = new Map<string, string>();
-    const hashOf = (pw: string) => {
-      let h = pwHashCache.get(pw);
-      if (!h) { h = hashSync(pw, 10); pwHashCache.set(pw, h); }
-      return h;
-    };
-
-    // 读取种子数据
-    let users: any[] = [];
-    let profiles: any[] = [];
-    try {
-      users = JSON.parse(readFileSync(join(seedDir, 'User.json'), 'utf-8')) as any[];
-      profiles = JSON.parse(readFileSync(join(seedDir, 'ExpertProfile.json'), 'utf-8')) as any[];
-    } catch {
-      throw new BadRequestException('专家名单数据文件不存在，请联系管理员生成名单后重试');
-    }
-
-    const expertProfileUserIds = new Set(profiles.map((p: any) => p.userId));
-    const seedExpertUsers = users.filter((u: any) => expertProfileUserIds.has(u.id) && u.role === 'bid_expert');
-
-    // 已在库中的用户名
-    const existingUsernames = new Set(
-      (await this.prisma.user.findMany({ where: { role: 'bid_expert' }, select: { username: true } })).map(u => u.username)
-    );
-
-    let imported = 0;
-    let skipped = 0;
-
-    for (const seedUser of seedExpertUsers) {
-      const targetUsername = (seedUser.displayName ?? '').trim() || seedUser.username;
-
-      // 检查用户名是否已存在（bid_expert 下）
-      if (existingUsernames.has(targetUsername)) {
-        skipped++;
-        continue;
-      }
-
-      const profile = profiles.find((p: any) => p.userId === seedUser.id);
-
-      // 公司归属写时快照：种子导入同录入口径，归操作人公司
-      const { companyId: opCompanyId, companyName: opCompanyName } = operatorId ? await this.operatorCompanyOf(operatorId) : { companyId: null, companyName: null };
-
-      try {
-        await this.prisma.user.create({
-          data: {
-            username: targetUsername,
-            displayName: targetUsername,
-            passwordHash: hashOf((profile?.idNumber ?? '').toString().trim() || 'expert@2026'),
-            role: 'bid_expert',
-            isActive: true,
-            ...(opCompanyId && { companyId: opCompanyId, company: opCompanyName }),
-            expertProfile: {
-              create: {
-                specialty: profile?.specialty ?? '未分类',
-                title: profile?.title ?? '',
-                employer: profile?.employer ?? '',
-                phone: sealPii(profile?.phone ?? '') ?? '', // PII 国密密封（等保+密评）
-                idNumber: sealPii(profile?.idNumber ?? null) ?? null,
-                availability: '可用',
-                entryStatus: 'PENDING', // CTS A-218 批量导入同样待审核入库
-                notes: profile?.notes ?? '',
-              },
-            },
-          },
-        });
-        existingUsernames.add(targetUsername);
-        imported++;
-      } catch (err: any) {
-        logger.warn(`跳过专家「${targetUsername}」: ${err?.message ?? String(err)}`);
-        skipped++;
-      }
-    }
-
-    return { imported, skipped, total: seedExpertUsers.length };
   }
 
   /** 启用/停用专家（停用 = isActive=false + availability 停用；公司隔离）。

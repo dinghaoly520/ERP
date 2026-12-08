@@ -38,3 +38,11 @@ test('清空名单弹窗：说明与提示跟后端挡闸一致（2026-12-08 审
   // 指引走得通：同一页上有「退库」按钮
   assert.match(page, />退库<\/button>/);
 });
+
+test('种子导入已下线：工作台转发白名单里不再有它（2026-12-08 审计第 4 处）', () => {
+  /** 工作台的接口转发（proxy.ts），去掉注释 */
+  const proxy = stripComments(read('../proxy.ts'));
+  assert.doesNotMatch(proxy, /import-from-seed/);
+  // 对照：同一个白名单里 CSV 导入那一条还在——列举没有失效，「不在」才说明是删了
+  assert.match(proxy, /'\/api\/expert-admin\/import-csv'/);
+});

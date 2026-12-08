@@ -42,14 +42,13 @@ const UPSTREAM_SLOW_PATH_PREFIXES = ['/api/ai/', '/api/expert-admin/extract/'];
 // 2026-11-04：公告导入识别（LLM 同链路，耐心重试下可达 ~30s）——未列入时吃 15s 硬超时
 // 2026-11-09（生产实录）：专家 CSV 批量导入逐行串行（bcrypt 哈希+查重+事务），180 行在
 // 生产硬件上 >15s 被 504——后端实际跑完但前端丢失逐行结果与 importedIds（一键启用断链）。
-// 种子导入同链路串行哈希，一并放宽。同日慢路径审计补：定标审批表 LLM 识别（import-autofill
+// 同日慢路径审计补：定标审批表 LLM 识别（import-autofill
 // 同族）与抽取主端点（前缀漏 /extract 本身需精确补位）。
 const UPSTREAM_SLOW_PATH_EXACT = [
   '/api/tender-write/import-autofill',
   '/api/tender-write/announcement-import-autofill',
   '/api/tender-write/import-winning-bid',
   '/api/expert-admin/import-csv',
-  '/api/expert-admin/import-from-seed',
   '/api/expert-admin/extract',
 ];
 // 2026-11-09（慢路径审计·用户裁定）：动态 id 路径的同步 LLM 润色（/api/project-management/:id/attachment-ai-polish）
