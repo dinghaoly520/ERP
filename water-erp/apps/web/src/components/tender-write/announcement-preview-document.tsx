@@ -10,7 +10,7 @@ import type {
   AnnouncementFieldKey,
 } from "../../lib/types/announcement";
 import type { TenderDocumentType } from "../../lib/types/tender-write";
-import { isTextAmount } from "../../lib/tender-write/announcement-templates";
+import { isTextAmount, numberToChineseAmount } from "../../lib/tender-write/announcement-templates";
 import { useCompanyInfo } from "@/lib/api/company-info";
 
 /**
@@ -835,7 +835,7 @@ function WinningBidAnnouncementPreview({
                 : <>中标金额分别为{winnerEntries.map((w, i) =>
                     isTextAmount(w.price)
                       ? w.price.trim()
-                      : <Fragment key={i}>人民币{w.price.trim()}（¥{w.price.trim()}）</Fragment>,
+                      : <Fragment key={i}>人民币{numberToChineseAmount(w.price) || w.price.trim()}（¥{w.price.trim()}）</Fragment>,
                   ).reduce<React.ReactNode[]>((acc, node, i) => (i === 0 ? [node] : [...acc, "、", node]), [])}{winnerEntries.every((w) => isTextAmount(w.price)) ? "" : "（含税价）"}。</>}
             </p>
           ) : (
@@ -846,8 +846,7 @@ function WinningBidAnnouncementPreview({
                 ? <>中标折扣为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
                 : isTextAmount(draft.bidder1Price)
                   ? <>中标金额为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
-                  : <>中标金额为人民币
-              {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}（¥
+                  : <>中标金额为人民币{numberToChineseAmount(draft.bidder1Price) || draft.bidder1Price}（¥
               {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}）（含税价）。</>}
             </p>
           )}
