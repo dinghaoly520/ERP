@@ -279,8 +279,9 @@ function BidderEditor({
               placeholder={discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}
               className={`${commonInputClass} w-36`}
             />
-            {/* 中标标记（2026-12-08 多家中标）：第六点以勾选行集合生成（无勾选回退第一名） */}
-            <label className="flex shrink-0 cursor-pointer items-center gap-1 text-xs text-[color:var(--muted-foreground)]" title="勾选的行即第六点的中标单位（多家并列可勾多行；无勾选时按第一名）">
+            {/* 中标标记（2026-12-08 多家中标）：第六点以勾选行集合生成（无勾选回退第一名）。
+                这句话写在页面上（列表下方），不只放在悬浮提示里——触屏与键盘用户看不到悬浮提示 */}
+            <label className="flex shrink-0 cursor-pointer items-center gap-1 text-xs text-[color:var(--muted-foreground)]">
               <input
                 type="checkbox"
                 className="neu-checkbox"
@@ -298,6 +299,11 @@ function BidderEditor({
             </button>
           </div>
         ))}
+        {bidders.length > 0 && (
+          <p className="text-xs text-[color:var(--muted-foreground)]">
+            勾选「中标」的行即第六点的中标单位（多家并列可勾多行；没有勾选时按第一名）。
+          </p>
+        )}
         {bidders.length === 0 && (
           <div className="py-4 text-center text-xs text-[color:var(--muted-foreground)]">
             暂无投标单位，点击"从审批表导入"或"添加"
