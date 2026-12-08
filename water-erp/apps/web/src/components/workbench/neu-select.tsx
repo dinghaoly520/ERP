@@ -31,6 +31,7 @@ export function NeuSelect({
   title,
   autoFocus = false,
   placeholder,
+  panelMinWidth,
   "aria-label": ariaLabel,
 }: {
   value: string | number | null | undefined;
@@ -43,6 +44,9 @@ export function NeuSelect({
   autoFocus?: boolean;
   /** 空值占位文案（透传 SearchSelect；缺省「选择或搜索…」）——短枚举传「请选择」 */
   placeholder?: string;
+  /** 选项弹层最小宽度（px，透传 SearchSelect；缺省 280）。窄触发器场景（如行内紧凑
+   *  下拉）弹层随触发器收窄，不再恒 280px 盖过周边内容 */
+  panelMinWidth?: number;
   "aria-label"?: string;
 }) {
   const options = useMemo(() => collectOptions(children), [children]);
@@ -57,6 +61,7 @@ export function NeuSelect({
       ariaLabel={ariaLabel}
       autoFocus={autoFocus}
       placeholder={placeholder}
+      panelMinWidth={panelMinWidth}
     />
   );
 }

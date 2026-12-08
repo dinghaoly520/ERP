@@ -443,8 +443,10 @@ export interface PublicityStatus {
   canIssueAward: boolean;
   /** 公示载体公告（未发布/无公示时为 null） */
   announcement: { id: string; title: string; type: string } | null;
-  /** 已确认中标候选人（最近一轮 rank1 推荐；评标结果缺失时为 null） */
+  /** 已确认中标人（2026-12-08 多家中标：定标事实 winner 集合首位；缺失时为 null） */
   winner: { supplierName: string; bidPrice?: number } | null;
+  /** 中标人全集（多家并列逐家发出通知书；单家=一行） */
+  winners?: Array<{ supplierId: string; supplierName: string; bidPrice?: number }>;
 }
 
 export function getPublicityStatus(bidProjectId: string) {
@@ -573,6 +575,8 @@ export interface SunshineAwardResultStatus {
   planUnique: string;
   packageName: string;
   winner: { supplierName: string; creditCode: string | null; winningAmount: number | null } | null;
+  /** 中标人全集（2026-12-08 多家中标：winnings 数组一条推多家；单家=一行） */
+  winners?: Array<{ supplierName: string; creditCode: string | null; winningAmount: number | null }> | null;
   /** 本项目的招标基础信息及出处——推送中标结果前随之一并重推（标段阶段落「招标完成」）；
    *  此前没有同步发布过公告 → null（只推中标结果） */
   baseInfo: { config: SunshineBaseInfo; issueType: 1 | 2; isExternal: 0 | 1; source: string } | null;
@@ -767,6 +771,8 @@ export interface BidEvaluationResultInfo {
   averageScore: string;
   rank: number;
   recommended: boolean;
+  /** 定标事实（2026-12-08 多家中标）：中标人集合可多行；生成默认 rank1，并列经 :3007 标记 */
+  winner?: boolean;
   disqualified: boolean;
   bidPrice?: string | null; // A4: 供应商报价（从评标结果流入）
   generatedAt: string;

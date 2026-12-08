@@ -5393,7 +5393,8 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
     prisma = {
       bidProject: { findUnique: jest.fn() },
       announcement: { findFirst: jest.fn() },
-      bidEvaluationResult: { findFirst: jest.fn() },
+      // 2026-12-08 多家中标：定标事实 winner 集合读端（deliverAwardLetter/publicity）走 findMany
+      bidEvaluationResult: { findFirst: jest.fn(), findMany: jest.fn() },
       awardLetterDelivery: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(null),
@@ -5470,7 +5471,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('公示期满 → 放行且定向通知仅中标方（sendToUser 用供应商 userId，sendToRole 零调用）', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { userId: 'u-win' } });
 
     const res = await svc.deliverAwardLetter('p1', { winnerName: '中标公司', letterAssetId: 'letter-1' }, 'actor-1');
@@ -5497,7 +5498,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('定标回写（拍板#7）：中标人与台账不一致 → 自动回写 PMI.awardedSupplier；一致 → 幂等跳过', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { userId: 'u-win' } });
 
     // 不一致 → 回写
@@ -5518,7 +5519,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('winnerSupplierId 与 rank1 不符 → 400 WINNER_MISMATCH 零交付', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     await expect(svc.deliverAwardLetter('p1', { winnerName: '中标公司', winnerSupplierId: 'sup-other' }))
       .rejects.toMatchObject({ response: { code: 'WINNER_MISMATCH' } });
     expect(prisma.awardLetterDelivery.create).not.toHaveBeenCalled();
@@ -5528,7 +5529,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('通知书必须引用当前操作者上传的合同文档资产', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.fileAsset.findFirst.mockResolvedValue(null);
 
     await expect(svc.deliverAwardLetter(
@@ -5545,7 +5546,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('仅伪装成 PDF MIME 但不属于 contract_document 分类的资产仍拒绝交付', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     // Prisma 的复合过滤不会返回 category=general 的资产，即使其 mimeType 自称 PDF。
     prisma.fileAsset.findFirst.mockResolvedValue(null);
 
@@ -5567,7 +5568,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('通知书附件超过 20 MiB 时拒绝交付', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.fileAsset.findFirst.mockResolvedValue({
       id: 'letter-too-large',
       mimeType: 'application/pdf',
@@ -5588,7 +5589,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   ])('通知书附件存储 MIME 为 %s 时拒绝交付', async (mimeType) => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.fileAsset.findFirst.mockResolvedValue({ id: 'letter-wrong-type', mimeType, size: 1_024 });
 
     await expect(svc.deliverAwardLetter(
@@ -5605,7 +5606,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   ])('通知书附件允许可信 PDF/Word 存储 MIME：%s', async (mimeType) => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.fileAsset.findFirst.mockResolvedValue({
       id: 'letter-valid-type',
       mimeType,
@@ -5620,7 +5621,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('通知书缺少实际文件时拒绝发出', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
 
     await expect(svc.deliverAwardLetter('p1', { winnerName: '中标公司' }, 'actor-1'))
       .rejects.toMatchObject({ response: { code: 'AWARD_LETTER_ASSET_REQUIRED' } });
@@ -5631,7 +5632,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('通知书资产已绑定其他 delivery 时拒绝跨交付复用', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.awardLetterDelivery.findFirst.mockResolvedValue({ id: 'delivery-other' });
 
     await expect(svc.deliverAwardLetter(
@@ -5655,7 +5656,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
     async (contractAssetField) => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
       prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-      prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+      prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
       prisma.contract.findFirst.mockResolvedValue({ id: 'contract-1' });
 
       await expect(svc.deliverAwardLetter(
@@ -5682,7 +5683,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('通知书资产已作为合同履约证明时拒绝反向复用', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.contractFulfillment.findFirst.mockResolvedValue({ id: 'fulfillment-1' });
 
     await expect(svc.deliverAwardLetter(
@@ -5701,7 +5702,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('已签收通知书不可被覆盖或重新交付', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.awardLetterDelivery.findUnique.mockResolvedValue({
       id: 'delivery-1', signedAt: new Date('2026-09-03T08:00:00.000Z'),
     });
@@ -5720,7 +5721,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('未签收通知书重发时原子替换文件并清空旧查看回执', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { userId: 'u-win' } });
     prisma.awardLetterDelivery.findUnique
       .mockResolvedValueOnce({ id: 'delivery-1', signedAt: null, deliveredAt: new Date('2026-09-03T08:00:00Z') })
@@ -5756,7 +5757,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('未签收通知书可用同一资产幂等重发，且占用查询排除当前 delivery', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { userId: 'u-win' } });
     prisma.awardLetterDelivery.findUnique
       .mockResolvedValueOnce({ id: 'delivery-1', signedAt: null, deliveredAt: new Date('2026-09-03T08:00:00Z') })
@@ -5781,7 +5782,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('重发条件更新未命中时按并发签收冲突拒绝', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.awardLetterDelivery.findUnique
       .mockResolvedValueOnce({ id: 'delivery-1', signedAt: null, deliveredAt: new Date('2026-09-03T08:00:00Z') })
       .mockResolvedValueOnce({ id: 'delivery-1', signedAt: new Date('2026-09-03T08:01:00Z'), deliveredAt: new Date('2026-09-03T08:00:00Z') });
@@ -5798,7 +5799,7 @@ describe('P1-8 — 中标通知书公示期闸门与定向通知', () => {
   it('并发重发已换版时拒绝用旧版本继续覆盖', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P' });
     prisma.announcement.findFirst.mockResolvedValue(PUBLISHED_NOTICE(new Date(Date.now() - 1_000)));
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(RANK1);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([RANK1]);
     prisma.awardLetterDelivery.findUnique
       .mockResolvedValueOnce({ id: 'delivery-1', signedAt: null, deliveredAt: new Date('2026-09-03T08:00:00Z') })
       .mockResolvedValueOnce({ id: 'delivery-1', signedAt: null, deliveredAt: new Date('2026-09-03T08:01:00Z') });
@@ -5828,6 +5829,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
     });
     prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
     prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: 1185000 });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: 1185000 }]); // 2026-12-08 winner 集合同步
     prisma.bidSupplier.findUnique.mockImplementation(({ select }: any) =>
       select?.supplier?.select?.creditCode
         ? { supplier: { creditCode: ' 91510000MA000000XX ' } }
@@ -5838,7 +5840,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
     prisma = {
       bidProject: { findUnique: jest.fn() },
       announcement: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
-      bidEvaluationResult: { findFirst: jest.fn() },
+      bidEvaluationResult: { findFirst: jest.fn(), findMany: jest.fn() },
       awardLetterDelivery: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(null),
@@ -5890,6 +5892,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
       creditCode: '91510000MA000000XX',
       winningAmount: 118.5,
       companyUnique: '91510000MA000000XX', // 未单给供应商标识 → 回落信用代码
+      winners: [{ supplierName: '中标公司', creditCode: '91510000MA000000XX', winningAmount: 118.5, companyUnique: '91510000MA000000XX' }], // 2026-12-08 多家中标：winnings 数组一条推多家
       content: '中标结果公示内容',
       issueUserName: '张三',
       isPublicityPublish: 1,
@@ -5971,6 +5974,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: null });
     prisma.awardLetterDelivery.findFirst.mockResolvedValue({ id: 'd1' });
     prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: 1185000 });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: 1185000 }]); // 2026-12-08 winner 集合同步
     prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { creditCode: '91510000MA000000XX' } });
     prisma.user.findUnique.mockResolvedValue({ displayName: '李四', username: 'lisi' });
 
@@ -5985,6 +5989,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: 'pmi-1' });
     prisma.awardLetterDelivery.findFirst.mockResolvedValue({ id: 'd1' });
     prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: 1185000 });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: 1185000 }]); // 2026-12-08 winner 集合同步
     prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { creditCode: '91510000MA000000XX' } });
     prisma.user.findUnique.mockResolvedValue(null);
     await expect(svc.pushSunshineAwardResult('p1', { content: '内容' }, 'actor-1'))
@@ -5995,6 +6000,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
   it('区块预填：返回标段键/标包名/中标人（信用代码+万元金额）与最近一次推送留痕', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: 'pmi-1' });
     prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: '1500000' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'sup-win', supplierName: '中标公司', bidPrice: '1500000' }]); // 2026-12-08 winner 集合同步
     prisma.bidSupplier.findUnique.mockResolvedValue({ supplier: { creditCode: null } });
     sunshinePush.getAwardResult.mockResolvedValue({ ok: false, results: [] });
 
@@ -6002,14 +6008,17 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
     expect(res).toEqual({
       planUnique: 'pmi-1',
       packageName: 'P',
-      winner: { supplierName: '中标公司', creditCode: null, winningAmount: 150 },
+      winner: { supplierName: '中标公司', creditCode: null, winningAmount: 150, companyUnique: '' },
+      winners: [{ supplierName: '中标公司', creditCode: null, winningAmount: 150, companyUnique: '' }], // 2026-12-08 多家中标全集
       baseInfo: null,
       record: { ok: false, results: [] },
     });
-    // 无 rank1 推荐记录 → winner null（不抛）
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(null);
+    // 无定标记录（winner 集合空）→ winner/winners null/空（不抛）
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([]);
     sunshinePush.getAwardResult.mockResolvedValue(null);
-    expect((await svc.getSunshineAwardResult('p1')).winner).toBeNull();
+    const empty = await svc.getSunshineAwardResult('p1');
+    expect(empty.winner).toBeNull();
+    expect(empty.winners).toEqual([]);
   });
 });
 
@@ -6867,7 +6876,7 @@ describe('BidService — 定标联动保证金退还提醒 (A-105)', () => {
       supplierBidSubmission: { findMany: jest.fn() },
       bidOpeningRecord: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
-      bidEvaluationResult: { findFirst: jest.fn() },
+      bidEvaluationResult: { findFirst: jest.fn(), findMany: jest.fn() },
       // 并行会话新增中标通知书文件闸（letterAssetId 必填+上传人校验+三绑定防复用）所需 mock
       awardLetterDelivery: { upsert: jest.fn(), findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'd1' }), updateMany: jest.fn() },
       fileAsset: { findFirst: jest.fn().mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1024 }) },
@@ -6905,6 +6914,7 @@ describe('BidService — 定标联动保证金退还提醒 (A-105)', () => {
     prisma.projectManagementItem.findUnique.mockResolvedValue({ createdById: 'creator-1', createdBy: { isActive: true } });
     prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
     prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'sup-win', supplierName: '中标公司' }]); // 2026-12-08 winner 集合同步
     prisma.supplier.findUnique.mockResolvedValue({ userId: 'u-win' });
     // 2026-09-04 契约对齐：deliverAwardLetter 现需 letterAssetId + fileAsset 校验（upsert → findUnique/create）
     prisma.fileAsset.findFirst.mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1024 });
@@ -6949,6 +6959,7 @@ describe('BidService — 定标联动保证金退还提醒 (A-105)', () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: null });
     prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
     prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'sup-win', supplierName: '中标公司' }]); // 2026-12-08 winner 集合同步
     prisma.supplier.findUnique.mockResolvedValue({ userId: 'u-win' });
     prisma.fileAsset.findFirst.mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1024 });
     prisma.awardLetterDelivery.findUnique.mockResolvedValue(null);
@@ -6967,6 +6978,7 @@ describe('BidService — 定标联动保证金退还提醒 (A-105)', () => {
     prisma.projectManagementItem.findUnique.mockResolvedValue({ createdById: 'creator-1', createdBy: { isActive: true } });
     prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
     prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'sup-win', supplierName: '中标公司' }]); // 2026-12-08 winner 集合同步
     prisma.supplier.findUnique.mockResolvedValue({ userId: 'u-win' });
     prisma.fileAsset.findFirst.mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1024 });
     prisma.awardLetterDelivery.findUnique.mockResolvedValue(null);
@@ -6987,6 +6999,7 @@ describe('BidService — 定标联动保证金退还提醒 (A-105)', () => {
     prisma.projectManagementItem.findUnique.mockResolvedValue({ createdById: 'creator-1', createdBy: { isActive: false } });
     prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
     prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'sup-win', supplierName: '中标公司' }]); // 2026-12-08 winner 集合同步
     prisma.supplier.findUnique.mockResolvedValue({ userId: 'u-win' });
     prisma.fileAsset.findFirst.mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1024 });
     prisma.awardLetterDelivery.findUnique.mockResolvedValue(null);
@@ -7005,6 +7018,7 @@ describe('BidService — 定标联动保证金退还提醒 (A-105)', () => {
     prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: null });
     prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
     prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'sup-win', supplierName: '中标公司' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'sup-win', supplierName: '中标公司' }]); // 2026-12-08 winner 集合同步
     prisma.supplier.findUnique.mockResolvedValue({ userId: 'u-win' });
     prisma.fileAsset.findFirst.mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1024 });
     prisma.awardLetterDelivery.findUnique.mockResolvedValue(null);
@@ -7021,6 +7035,7 @@ describe('BidService — 定标联动保证金退还提醒 (A-105)', () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: null });
       prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
       prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'bs-win', supplierName: '中标公司' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'bs-win', supplierName: '中标公司' }]); // 2026-12-08 winner 集合同步
       prisma.supplier.findUnique.mockResolvedValue({ userId: 'u-win' });
       prisma.fileAsset.findFirst.mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1024 });
       prisma.awardLetterDelivery.findUnique.mockResolvedValue(null);
@@ -7050,6 +7065,7 @@ describe('BidService — 定标联动保证金退还提醒 (A-105)', () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: null });
       prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
       prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'bs-win', supplierName: '中标公司' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'bs-win', supplierName: '中标公司' }]); // 2026-12-08 winner 集合同步
       prisma.supplier.findUnique.mockResolvedValue({ userId: 'u-win' });
       prisma.fileAsset.findFirst.mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1024 });
       prisma.awardLetterDelivery.findUnique.mockResolvedValue(null);
@@ -7066,6 +7082,7 @@ describe('BidService — 定标联动保证金退还提醒 (A-105)', () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'ARCHIVED', projectCode: 'GK-1', name: 'P', projectManagementItemId: null });
       prisma.announcement.findFirst.mockResolvedValue({ status: 'PUBLISHED', publishDate: new Date(), publicityEnd: new Date(Date.now() - 1_000) });
       prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierId: 'bs-win', supplierName: '中标公司' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierId: 'bs-win', supplierName: '中标公司' }]); // 2026-12-08 winner 集合同步
       prisma.supplier.findUnique.mockResolvedValue({ userId: 'u-win' });
       prisma.fileAsset.findFirst.mockResolvedValue({ id: 'letter-1', mimeType: 'application/pdf', size: 1024 });
       prisma.awardLetterDelivery.findUnique.mockResolvedValue(null);

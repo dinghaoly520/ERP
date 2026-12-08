@@ -37,6 +37,7 @@ import { assertScoringMatchesLatestExport } from './scoring-export-fingerprint.u
 import { signLoopExpertScope } from './sign-loop.util';
 import { resolveProjectCreatorId, resolveActiveUserId } from './bid-project-notify.util';
 import { assertBidProjectNotPastRound } from './bid-past-round.util';
+import { winnersOf } from './bid-winner.util';
 import { computeArchiveChain, genesisHash as archiveGenesisHash } from './bid-archive.digest';
 import { openField } from '../common/crypto/field-crypto';
 import { parseFlexibleDate } from '../common/parse-date.util';
@@ -4810,22 +4811,24 @@ export class BidService {
     };
     const notice = (await firstPublished(true)) ?? (await firstPublished(false));
 
-    // 已确认中标候选人（最近一轮 rank1 推荐）——中标公告/预成交公示发布即确认，
-    // 随状态返回供前端「公示载体 + 中标候选人」展示与核对（查询失败不阻塞状态判定）
-    let winner: { supplierName: string; bidPrice: unknown } | null = null;
+    // 已确认中标人（2026-12-08 多家中标改口径：定标事实 winner 集合）——中标公告/预成交公示
+    // 发布即确认，随状态返回供前端「公示载体 + 中标人」展示与核对（查询失败不阻塞状态判定）；
+    // winner=首位（兼容既有单数消费面），winners=全集（每家一份通知书逐家发出）
+    let winnerRows: Array<{ supplierId: string; supplierName: string; rank: number; bidPrice: number | null }> = [];
     try {
-      winner = await this.prisma.bidEvaluationResult.findFirst({
-        where: { projectId, recommended: true, rank: 1 },
-        orderBy: { generatedAt: 'desc' },
-        select: { supplierName: true, bidPrice: true },
-      });
+      winnerRows = await winnersOf(this.prisma, projectId);
     } catch { /* 候选人投影缺失不影响公示闸门判定 */ }
-    const winnerProjection = winner
-      ? { supplierName: winner.supplierName, ...(winner.bidPrice != null ? { bidPrice: Number(winner.bidPrice) } : {}) }
+    const winnerProjection = winnerRows[0]
+      ? { supplierName: winnerRows[0].supplierName, ...(winnerRows[0].bidPrice != null ? { bidPrice: winnerRows[0].bidPrice } : {}) }
       : null;
+    const winnersProjection = winnerRows.map((w) => ({
+      supplierName: w.supplierName,
+      supplierId: w.supplierId,
+      ...(w.bidPrice != null ? { bidPrice: w.bidPrice } : {}),
+    }));
 
     if (!notice || notice.status !== 'PUBLISHED') {
-      return { hasPublicity: false, publicityEnd: null, canIssueAward: false, announcement: null, winner: winnerProjection };
+      return { hasPublicity: false, publicityEnd: null, canIssueAward: false, announcement: null, winner: winnerProjection, winners: winnersProjection };
     }
     const now = new Date();
     // 中标公告（WIN_BID_NOTICE）2026-11-06 用户裁定已与采购公告同口径落库 publicityEnd
@@ -4846,6 +4849,7 @@ export class BidService {
       canIssueAward,
       announcement: { id: notice.id, title: notice.title, type: notice.type },
       winner: winnerProjection,
+      winners: winnersProjection,
     };
   }
 
@@ -5029,19 +5033,21 @@ export class BidService {
       });
     }
 
-    // 中标人一致性：以 rank1 推荐为准，防向任意供应商发通知书
-    const winnerResult = await this.prisma.bidEvaluationResult.findFirst({
-      where: { projectId, recommended: true, rank: 1 },
-      select: { supplierId: true, supplierName: true },
-    });
-    if (!winnerResult) {
-      throw new BadRequestException({ error: '缺少中标候选人推荐记录，无法发出通知书', code: 'WINNER_MISMATCH' });
+    // 中标人一致性（2026-12-08 多家中标改口径）：以定标事实 winner 集合为准（生成默认 rank1，
+    // 并列中标经 :3007 标记）——接收人须 ∈ 集合，防向任意供应商发通知书；每家各发一份
+    const winnerSet = await winnersOf(this.prisma, projectId);
+    if (winnerSet.length === 0) {
+      throw new BadRequestException({ error: '缺少定标记录（中标人），无法发出通知书', code: 'WINNER_MISMATCH' });
     }
+    const winnerResult =
+      (dto.winnerSupplierId ? winnerSet.find((w) => w.supplierId === dto.winnerSupplierId) : undefined)
+      ?? (dto.winnerName ? winnerSet.find((w) => w.supplierName === dto.winnerName) : undefined)
+      ?? winnerSet[0];
     if (dto.winnerSupplierId && dto.winnerSupplierId !== winnerResult.supplierId) {
-      throw new BadRequestException({ error: '中标通知书接收人与推荐中标候选人不一致', code: 'WINNER_MISMATCH' });
+      throw new BadRequestException({ error: '中标通知书接收人与定标中标人不一致', code: 'WINNER_MISMATCH' });
     }
     if (dto.winnerName && dto.winnerName !== winnerResult.supplierName) {
-      throw new BadRequestException({ error: '中标通知书中标人与推荐中标候选人不一致', code: 'WINNER_MISMATCH' });
+      throw new BadRequestException({ error: '中标通知书中标人与定标中标人不一致', code: 'WINNER_MISMATCH' });
     }
     const supplierId = winnerResult.supplierId;
     const supplierName = winnerResult.supplierName;
@@ -5322,18 +5328,21 @@ export class BidService {
       select: { name: true, projectCode: true, projectManagementItemId: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    // 中标人与通知书出口同一查询（rank1 推荐）——推送的就是收到通知书的那一家
-    const winner = await this.prisma.bidEvaluationResult.findFirst({
-      where: { projectId, recommended: true, rank: 1 },
-      select: { supplierId: true, supplierName: true, bidPrice: true },
-    });
-    const creditCode = winner ? await this.resolveWinnerCreditCode(winner.supplierId) : null;
+    // 中标人与通知书出口同一查询（2026-12-08 多家中标：定标事实 winner 集合）——
+    // 推送的就是收到通知书的那几家；winner=首位（兼容单数消费面），winners=全集
+    const winnerRows = await winnersOf(this.prisma, projectId);
+    const winnerEntries = await Promise.all(winnerRows.map(async (w) => ({
+      supplierName: w.supplierName,
+      creditCode: await this.resolveWinnerCreditCode(w.supplierId),
+      winningAmount: sunshineWinningAmountWan(w.bidPrice),
+      companyUnique: '',
+    })));
+    const winner = winnerEntries[0] ?? null;
     return {
       planUnique: sunshinePlanUnique(project),
       packageName: project.name,
-      winner: winner
-        ? { supplierName: winner.supplierName, creditCode, winningAmount: sunshineWinningAmountWan(winner.bidPrice) }
-        : null,
+      winner,
+      winners: winnerEntries,
       // 本项目的招标基础信息（弹窗只读核对：中标结果推送前随之一并重推，标段阶段落「招标完成」）
       baseInfo: await this.resolveSunshineBaseInfo(project),
       record: (await this.sunshinePush?.getAwardResult(projectId)) ?? null,
@@ -5364,14 +5373,22 @@ export class BidService {
     actorId?: string,
   ): Promise<SunshineAwardResultRecord | null> {
     if (!this.sunshinePush) return null;
-    const winner = await this.prisma.bidEvaluationResult.findFirst({
-      where: { projectId, recommended: true, rank: 1 },
-      select: { supplierId: true, supplierName: true, bidPrice: true },
-    });
-    if (!winner) {
-      throw new BadRequestException({ error: '缺少中标候选人推荐记录，无法推送中标结果', code: 'WINNER_MISMATCH' });
+    // 2026-12-08 多家中标：定标事实 winner 集合逐家解析（信用代码/金额），winnings 数组一条推多家；
+    // 任一家缺失由推送服务整条 blocked（具名提示）。单家时同样走 winners 数组（单元素）
+    const winnerRows = await winnersOf(this.prisma, projectId);
+    if (winnerRows.length === 0) {
+      throw new BadRequestException({ error: '缺少定标记录（中标人），无法推送中标结果', code: 'WINNER_MISMATCH' });
     }
-    const creditCode = await this.resolveWinnerCreditCode(winner.supplierId);
+    const winnerList = await Promise.all(winnerRows.map(async (w) => {
+      const code = await this.resolveWinnerCreditCode(w.supplierId);
+      return {
+        supplierName: w.supplierName,
+        creditCode: code,
+        winningAmount: sunshineWinningAmountWan(w.bidPrice),
+        companyUnique: config.companyUnique?.trim() || code || '',
+      };
+    }));
+    const creditCode = winnerList[0].creditCode;
     let issueUserName = config.issueUserName?.trim() ?? '';
     if (!issueUserName && actorId) {
       const actor = await this.prisma.user.findUnique({ where: { id: actorId }, select: { displayName: true, username: true } });
@@ -5384,10 +5401,11 @@ export class BidService {
       projectId,
       planUnique: sunshinePlanUnique(project),
       packageName: project.name,
-      supplierName: winner.supplierName,
+      supplierName: winnerList[0].supplierName,
       creditCode,
-      winningAmount: sunshineWinningAmountWan(winner.bidPrice),
-      companyUnique: config.companyUnique?.trim() || creditCode || '',
+      winningAmount: winnerList[0].winningAmount,
+      companyUnique: winnerList[0].companyUnique,
+      winners: winnerList,
       content: config.content.trim(),
       issueUserName,
       isPublicityPublish: config.isPublicityPublish ?? 1,

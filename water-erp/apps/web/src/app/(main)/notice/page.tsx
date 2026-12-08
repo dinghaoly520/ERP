@@ -119,6 +119,8 @@ export default function NoticePage() {
   const [companyId, setCompanyId] = useState('all');
   // 公司级视图（2026-09-27 公告发布中心，供应商/专家库同款）：admin 全部公司=按公司分组
   const [isAdmin, setIsAdmin] = useState(false);
+  // 当前用户（2026-12-08 编辑闸）：批量发布仅对本人的公告生效（authorId 空的存量公告按 admin 口径）
+  const [me, setMe] = useState<{ id: string; role: string } | null>(null);
   const [companyCounts, setCompanyCounts] = useState<Array<{ name: string; count: number }> | null>(null);
   const selectedCompanyName = useCompanyName(companyId);
 
@@ -135,7 +137,7 @@ export default function NoticePage() {
     setLoading(false);
   }, [filterType, filterStatus, search, page, sortKey, sortDir, companyId]);
   useEffect(() => { setCompanyId(readInitialCompanyId()); }, []);
-  useEffect(() => { void fetchCurrentUser().then(u => setIsAdmin(u.role === 'admin')).catch(() => setIsAdmin(false)); }, []);
+  useEffect(() => { void fetchCurrentUser().then(u => { setIsAdmin(u.role === 'admin'); setMe({ id: u.id, role: u.role }); }).catch(() => setIsAdmin(false)); }, []);
   // admin 全部公司视图：拉后端全量分组计数（与列表同筛选），分组标题用全量口径
   useEffect(() => {
     if (!isAdmin || companyId !== 'all') { setCompanyCounts(null); return; }
@@ -329,7 +331,20 @@ export default function NoticePage() {
     if (selectedIds.size === 0) return;
     const label = action === 'publish' ? '发布' : '隐藏';
     // v2（2026-09-26）：隐藏对任意状态可用；「下架」动作 2026-11-16 用户裁定移除——回收站只留隐藏件
-    const target = Array.from(selectedIds);
+    let target = Array.from(selectedIds);
+    // 发布人编辑闸（2026-12-08）：发布走编辑面端点，仅本人公告生效——他人的跳过并提示；
+    // 隐藏是治理动作（含定时重复草稿处理流），不过滤
+    if (action === 'publish') {
+      const rowById = new Map(data.items.map(a => [a.id, a]));
+      const mine = target.filter(id => {
+        const row = rowById.get(id);
+        return row ? (row.authorId == null ? me?.role === 'admin' : row.authorId === me?.id) : true;
+      });
+      const skipped = target.length - mine.length;
+      if (skipped > 0) toast(`已跳过他人发布的公告 ${skipped} 条——仅发布人本人可以发布`);
+      if (mine.length === 0) { clearSelection(); return; }
+      target = mine;
+    }
     // R6-5③（2026-09-30 审计 #12）：批量发布补确认（最重的动作此前唯一无确认）+
     // RESTRICTED 空供应商名单拦截（单条新建页有校验、批量路径没有——可发出无人可见的公告）
     if (action === 'publish') {

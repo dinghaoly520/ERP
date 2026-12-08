@@ -56,7 +56,7 @@ export class BidBondService {
       select: { id: true, bondRequired: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    const [suppliers, openings, winner] = await Promise.all([
+    const [suppliers, openings, winners] = await Promise.all([
       this.prisma.bidSupplier.findMany({
         where: { projectId },
         select: { supplierName: true, bondReturnedAt: true, bondReturnReason: true },
@@ -66,8 +66,9 @@ export class BidBondService {
         where: { projectId },
         select: { supplierName: true, bondStatus: true },
       }),
-      this.prisma.bidEvaluationResult.findFirst({
-        where: { projectId, recommended: true, rank: 1 },
+      // 2026-12-08 多家中标：定标事实 winner 集合（可多行）
+      this.prisma.bidEvaluationResult.findMany({
+        where: { projectId, winner: true },
         select: { supplierName: true },
       }),
     ]);
@@ -79,7 +80,8 @@ export class BidBondService {
         bondStatus: bondStatusByName.get(s.supplierName) ?? null,
         bondReturnedAt: s.bondReturnedAt,
         bondReturnReason: s.bondReturnReason,
-        isWinner: !!winner && winner.supplierName === s.supplierName,
+        // 2026-12-08 多家中标：定标事实 winner 集合（可多家）
+        isWinner: winners.some((w) => w.supplierName === s.supplierName),
       })),
     };
   }

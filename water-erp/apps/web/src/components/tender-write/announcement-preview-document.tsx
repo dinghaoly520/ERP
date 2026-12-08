@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type {
   AnnouncementCategory,
   InvitedBiddingAnnouncementDraft,
@@ -10,7 +10,7 @@ import type {
   AnnouncementFieldKey,
 } from "../../lib/types/announcement";
 import type { TenderDocumentType } from "../../lib/types/tender-write";
-import { isTextAmount } from "../../lib/tender-write/announcement-templates";
+import { isTextAmount, numberToChineseAmount } from "../../lib/tender-write/announcement-templates";
 import { useCompanyInfo } from "@/lib/api/company-info";
 
 /**
@@ -698,6 +698,20 @@ function WinningBidAnnouncementPreview({
   const hasBidders = bidderRows.length > 0;
   const remark = (draft as Record<string, string>).bidder1Remark ?? "";
 
+  // 中标行集合（2026-12-08 多家中标）：勾选「中标」的行；无任何勾选回退第一名（存量草稿零变化）
+  const winnerEntries: Array<{ name: string; price: string }> = [];
+  for (let i = 1; i <= 20; i++) {
+    const name = draftAny[`bidder${i}Name`] ?? "";
+    const price = draftAny[`bidder${i}Price`] ?? "";
+    if ((name.trim() || price.trim()) && draftAny[`bidder${i}Winner`] === "1") {
+      winnerEntries.push({ name, price });
+    }
+  }
+  if (winnerEntries.length === 0 && draft.bidder1Name.trim()) {
+    winnerEntries.push({ name: draft.bidder1Name, price: draft.bidder1Price });
+  }
+  const multiWinner = winnerEntries.length >= 2;
+
   return (
     <div className="mx-auto max-w-[72ch] space-y-5">
       {/* 标题 */}
@@ -727,7 +741,7 @@ function WinningBidAnnouncementPreview({
           三、采购限价：
           <br />
           {isTextAmount(draft.maxPrice)
-            ? <>最高限价{PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}。</>
+            ? <>最高限价：{PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}。</>
             : <>最高限价人民币{PV((draft as Record<string, string>).maxPriceChinese ?? "", "{{最高限价（大写）}}", "maxPriceChinese" as AnnouncementFieldKey)}（¥
               {PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}）（含税价）。</>}
         </p>
@@ -757,7 +771,7 @@ function WinningBidAnnouncementPreview({
                     中标候选人名称
                   </th>
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
-                    投标人报价（元）
+                    {(draft as Record<string, string>).bidderPriceMode === "discount" ? "折扣比例" : "投标人报价（元）"}
                   </th>
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
                     备注
@@ -804,20 +818,39 @@ function WinningBidAnnouncementPreview({
           </div>
         </div>
 
-        {/* 六、中标结果 */}
-        {hasBidders && draft.bidder1Name.trim() && (
-          <div className="mt-4">
-            <p>六、中标结果公示信息</p>
-            <p>现将本次项目的中标结果公示如下：</p>
+        {/* 六、中标结果（2026-12-08）：始终显示——导出模板第六点是固定段落（占位符未填时
+            原样保留），预览不得因第一名为空而隐藏；未填按占位符展示，与一~五同口径。
+            折扣比例模式（同日用户裁定）：句式改「中标折扣为×××。」直出，不做大写包裹。
+            多家中标（同日裁定）：中标行集合（勾选行，无勾选回退第一名）列举——各家金额/折扣
+            直出；单家句式与存量完全一致 */}
+        <div className="mt-4">
+          <p>六、中标结果公示信息</p>
+          <p>现将本次项目的中标结果公示如下：</p>
+          {multiWinner ? (
             <p>
               {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
-              {draft.bidder1Name}，{isTextAmount(draft.bidder1Price)
-                ? <>中标金额为{draft.bidder1Price}。</>
-                : <>中标金额为人民币
-              {draft.bidder1Price}（¥{draft.bidder1Price}）（含税价）。</>}
+              {winnerEntries.map((w) => w.name.trim()).join("、")}
+              ，{(draft as Record<string, string>).bidderPriceMode === "discount"
+                ? <>中标折扣分别为{winnerEntries.map((w) => w.price.trim()).join("、")}。</>
+                : <>中标金额分别为{winnerEntries.map((w, i) =>
+                    isTextAmount(w.price)
+                      ? w.price.trim()
+                      : <Fragment key={i}>人民币{numberToChineseAmount(w.price) || w.price.trim()}（¥{w.price.trim()}）</Fragment>,
+                  ).reduce<React.ReactNode[]>((acc, node, i) => (i === 0 ? [node] : [...acc, "、", node]), [])}{winnerEntries.every((w) => isTextAmount(w.price)) ? "" : "（含税价）"}。</>}
             </p>
-          </div>
-        )}
+          ) : (
+            <p>
+              {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
+              {PV(draft.bidder1Name, "{{投标单位1}}", "bidder1Name")}
+              ，{(draft as Record<string, string>).bidderPriceMode === "discount"
+                ? <>中标折扣为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+                : isTextAmount(draft.bidder1Price)
+                  ? <>中标金额为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+                  : <>中标金额为人民币{numberToChineseAmount(draft.bidder1Price) || draft.bidder1Price}（¥
+              {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}）（含税价）。</>}
+            </p>
+          )}
+        </div>
 
         {/* 七、公示期限（2026-12-04 用户裁定）：正文取起止区间「X 至 Y（N日）」——不再硬编码「1日」，与导出端同口径 */}
         <p>
@@ -891,21 +924,23 @@ function ChangeAddendumAnnouncementPreview({
         <p>一、项目名称：{PV(draft.projectName, "{{项目名称}}", "projectName")}</p>
         <p>二、项目编号：{PV(draft.projectCode, "{{项目编号}}", "projectCode")}</p>
         <p>三、{labels.roundLabel}：第{PV(draft.changeRound, `{{${labels.roundLabel}}}`, "changeRound")}轮</p>
-        <p>四、{labels.reasonLabel}：{PV(draft.changeReason, `{{${labels.reasonLabel}}}`, "changeReason", true)}</p>
+        {/* 四、开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——与 docx 模板节序一致） */}
+        <p>四、开标时间：{PV(formatDateToChinese(draft.bidOpeningTime), "{{开标时间}}", "bidOpeningTime")}</p>
+        <p>五、{labels.reasonLabel}：{PV(draft.changeReason, `{{${labels.reasonLabel}}}`, "changeReason", true)}</p>
         <div>
-          <p>五、{labels.contentLabel}：</p>
+          <p>六、{labels.contentLabel}：</p>
           <p>{PV(draft.changeContent, `{{${labels.contentLabel}}}`, "changeContent", true)}</p>
         </div>
-        {/* 六、公示期限（导出 formatPublicityPeriodRange：「X 至 Y（N日）」，未填兜底法定 3 日） */}
+        {/* 七、公示期限（导出 formatPublicityPeriodRange：「X 至 Y（N日）」，未填兜底法定 3 日） */}
         <p>
-          六、公示期限：
+          七、公示期限：
           {PV(formatDateToChinese(draft.announcementStart), "{{公示期限（起）}}", "announcementStart")}至
           {PV(formatDateToChinese(draft.announcementEnd), "{{公示期限（止）}}", "announcementEnd")}（
           <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
         </p>
-        {/* 七、监督举报 */}
+        {/* 八、监督举报 */}
         <div>
-          <p>七、监督举报</p>
+          <p>八、监督举报</p>
           <p>监督部门：{PV(draft.supervisionDepartment || cd?.supervisionDept || '', "{{监督部门}}", "supervisionDepartment")}</p>
           <p>地址：{PV(draft.supervisionAddress || cd?.supervisionAddress || '', "{{监督地址}}", "supervisionAddress")}</p>
           <p>联系人：{PV(draft.supervisionContact || cd?.supervisionContact || '', "{{监督人}}", "supervisionContact")}</p>

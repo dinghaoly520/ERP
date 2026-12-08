@@ -52,7 +52,7 @@ import { ProjectChangeEntry } from './project-change-entry';
 import { bindChangeAnnouncement, registerChange } from '@/lib/api/project-changes';
 import { roundBidOpened, latestBidOpened } from '@/lib/bid-lock';
 import { listAnnouncements } from '@/lib/api/announcement';
-import { ChangeModal } from './change-modal';
+import { ChangeModal, cnToDatetimeLocal, localInputToIso } from './change-modal';
 import { ProjectStageTimeline } from './project-stage-timeline';
 import { StageFileList } from './stage-file-list';
 import { TenderWriteModal } from './tender-write-modal';
@@ -2939,7 +2939,13 @@ export function ProjectDetailPanel({
           // 发布优先模式（2026-11-12 裁定）：公告成功 → 现在补登记信息变更并回填关联
           if (changeWizardCtx?.pendingRegister && (announcementCategory === 'change_notice' || announcementCategory === 'addendum') && result?.id) {
             publishFirstDoneRef.current = true; // 先于 onClose 置位，防误报取消
-            const payload = changeWizardCtx.pendingRegister;
+            // 开标时间以公告最终稿为准（2026-12-08）：公告编写里可改开标时间——补登记载荷
+            // 随之对齐（登记的才是公告发布的时间，多位一体不脱节）；清空=纯说明、不动时间
+            const payload = { ...changeWizardCtx.pendingRegister, fields: { ...changeWizardCtx.pendingRegister.fields } };
+            const finalOpen = (result?.finalBidOpeningTime ?? '').trim();
+            const currentOpen = cnToDatetimeLocal(item.bidOpeningTime);
+            if (finalOpen && finalOpen !== currentOpen) payload.fields.bidOpeningTime = localInputToIso(finalOpen);
+            else if (!finalOpen) delete payload.fields.bidOpeningTime;
             void registerChange(item.id, payload)
               .then(async (r) => {
                 await bindChangeAnnouncement(item.id, r.record.id, result.id);

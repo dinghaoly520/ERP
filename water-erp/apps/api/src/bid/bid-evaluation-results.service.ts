@@ -123,6 +123,73 @@ export class BidEvaluationResultsService {
     }
   }
 
+  /**
+   * 标记/取消并列中标（2026-12-08 多家中标裁定，spec 2026-12-08-multi-winner-design）：
+   * 定标事实 = winner 集合（可多行）。生成时默认 rank1 唯一；同标段多家并列经此操作增删。
+   * 锁定闸：本项目已发布中标公告（公示载体，发布即对外定标事实）或已发出任一中标通知书
+   * → 409 不可再改——如需更正走数据修正流程。取消后至少保留一家中标人；废标行不可标记。
+   */
+  async setEvaluationWinner(projectId: string, supplierId: string, winner: boolean, actor?: { userId: string; username?: string }) {
+    const row = await this.prisma.bidEvaluationResult.findUnique({
+      where: { projectId_supplierId: { projectId, supplierId } },
+      select: { supplierName: true, rank: true, disqualified: true, winner: true },
+    });
+    if (!row) throw new BadRequestException({ error: '该项目没有该供应商的评标结果', code: 'NOT_FOUND' });
+    if (row.winner === winner) return { supplierId, supplierName: row.supplierName, winner };
+
+    if (winner && row.disqualified) {
+      throw new BadRequestException({ error: '废标供应商不能标记为中标', code: 'WINNER_INVALID' });
+    }
+    if (!winner) {
+      const remaining = await this.prisma.bidEvaluationResult.count({ where: { projectId, winner: true, supplierId: { not: supplierId } } });
+      if (remaining === 0) {
+        throw new BadRequestException({ error: '至少保留一家中标单位——多家并列时请先把其他家标记为中标，再取消本家', code: 'WINNER_LAST_ONE' });
+      }
+    }
+
+    // 锁定闸：中标公告已发布（公示载体=中标公告单轨）或通知书已发出
+    const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { projectCode: true, name: true } });
+    const publishedWinNotice = project?.projectCode
+      ? await this.prisma.announcement.count({
+          where: { type: 'WIN_NOTICE', status: 'PUBLISHED', relatedProjectCode: project.projectCode },
+        })
+      : 0;
+    const deliveredLetters = await this.prisma.awardLetterDelivery.count({
+      where: { projectId, deliveredAt: { not: null } },
+    });
+    if (publishedWinNotice > 0 || deliveredLetters > 0) {
+      throw new ConflictException({
+        error: '中标公告已发布或中标通知书已发出，定标事实已对外，不可再修改中标标记；如需更正请走数据修正流程',
+        code: 'WINNER_LOCKED',
+      });
+    }
+
+    await this.prisma.bidEvaluationResult.update({
+      where: { projectId_supplierId: { projectId, supplierId } },
+      data: { winner },
+    });
+    await this.prisma.bidSupervisionLog.create({
+      data: {
+        projectId, time: new Date(),
+        role: actor?.username ? `开标主持人（${actor.username}）` : '开标主持人',
+        target: row.supplierName,
+        action: winner ? '标记为并列中标' : '取消中标标记',
+        result: `名次第${row.rank}名（定标事实变更，操作人 ${actor?.username ?? '系统'}）`,
+        riskFlag: '中',
+      },
+    });
+    if (actor?.userId) {
+      await this.prisma.auditLog.create({
+        data: {
+          userId: actor.userId,
+          action: winner ? 'BID_EVALUATION_WINNER_SET' : 'BID_EVALUATION_WINNER_UNSET',
+          resourceType: `BidProject:${projectId}`,
+          details: { projectId, supplierId, supplierName: row.supplierName, rank: row.rank },
+        },
+      }).catch(() => {});
+    }
+    return { supplierId, supplierName: row.supplierName, winner };
+  }
 
   async generateEvaluationResults(projectId: string, actorId?: string) {
     const project = await this.prisma.bidProject.findUnique({
@@ -564,6 +631,9 @@ export class BidEvaluationResultsService {
             averageScore: r.averageScore,
             rank: index + 1,
             recommended: !r.disqualified && index < winnerCount,
+            // 定标事实默认值（2026-12-08 多家中标）：rank1 非废标行为唯一中标人；
+            // 并列中标由 :3007 评标结果「标记并列中标」操作增删（中标公告发布/通知书发出后锁定）
+            winner: !r.disqualified && index === 0,
             disqualified: r.disqualified,
             // #151：废标原因随结果落列下发（listEvaluationResults 无 select 自动带出）
             disqualifiedReason: r.disqualified ? (disqualifyReasonBySupplier.get(r.supplierId) ?? null) : null,

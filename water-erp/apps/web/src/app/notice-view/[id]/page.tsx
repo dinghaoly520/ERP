@@ -33,8 +33,9 @@ const TYPE_META: Record<AnnouncementType, MetaField[]> = {
   ADDENDUM: [
     { key: 'projectCode', label: '项目编号' }, { key: 'relatedAnnouncementTitle', label: '关联采购公告' },
     { key: 'changes', label: '澄清/修改内容', area: true },
-    { key: 'newOpenTime', label: '调整后开标时间', date: true },
-    { key: 'newDeadline', label: '调整后递交截止', date: true },
+    // 开标时间恒展示（2026-12-08 用户裁定：补遗公告无论是否调整都带开标时间——未调整=当前值，调整=新值）
+    { key: 'openTime', label: '开标时间', date: true },
+    { key: 'deadline', label: '递交截止', date: true },
   ],
   BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '招标方式' }, { key: 'budget', label: '预算金额' },
@@ -89,6 +90,12 @@ const TYPE_META: Record<AnnouncementType, MetaField[]> = {
 /** 结构化元数据芯片（纯展示，与 :3005 编辑页同源逻辑） */
 function MetaBlock({ ann }: { ann: AnnouncementListItem }) {
   const meta = (ann.metadata || {}) as Record<string, any>;
+  // 补遗公告开标时间恒展示（2026-12-08）：存量补遗只带 newOpenTime/newDeadline
+  //（信息发布中心「调整开标时间」轨）——归一到 openTime/deadline 后新版行恒可渲染
+  if (ann.type === 'ADDENDUM') {
+    if (!meta.openTime && meta.newOpenTime) meta.openTime = meta.newOpenTime;
+    if (!meta.deadline && meta.newDeadline) meta.deadline = meta.newDeadline;
+  }
   const hasVal = (f: { key: string }) => !!meta[f.key] || (f.key === 'amount' && meta.winner?.price != null);
   const allFields = (TYPE_META[ann.type] || []).filter(hasVal);
   if (allFields.length === 0) return null;

@@ -29,6 +29,8 @@ export interface AnnouncementListItem {
   isTop: boolean;
   viewCount: number;
   relatedProjectCode?: string;
+  /** 发布人（2026-12-08 编辑闸）：仅本人可编辑；null=系统链路/存量（仅 admin 可编辑） */
+  authorId?: string | null;
   metadata?: Record<string, any>;
   /** C1：预成交公示截止时间（发布时自动 = publishDate + 3 日历日） */
   publicityEnd?: string;

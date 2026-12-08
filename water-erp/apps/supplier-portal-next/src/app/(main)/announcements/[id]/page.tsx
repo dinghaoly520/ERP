@@ -39,8 +39,9 @@ const ANNO_TYPE_META: Record<string, MetaField[]> = {
   ADDENDUM: [
     { key: "projectCode", label: "项目编号" }, { key: "relatedAnnouncementTitle", label: "关联采购公告" },
     { key: "changes", label: "澄清/修改内容", area: true },
-    { key: "newOpenTime", label: "调整后开标时间", date: true },
-    { key: "newDeadline", label: "调整后递交截止", date: true },
+    // 开标时间恒展示（2026-12-08 用户裁定：补遗公告无论是否调整都带开标时间——未调整=当前值，调整=新值）
+    { key: "openTime", label: "开标时间", date: true },
+    { key: "deadline", label: "递交截止", date: true },
   ],
   // 资格预审公告：申请供应商是主要受众（2026-11-06 与 :3005 发布字段表对齐补齐——此前整块缺失）
   PREQUAL_NOTICE: [
@@ -220,6 +221,12 @@ export default function AnnouncementDetailPage() {
 
   const metaFields = useMemo(() => {
     const meta = (announcement?.metadata || {}) as Record<string, unknown>;
+    // 补遗公告开标时间恒展示（2026-12-08）：存量补遗只带 newOpenTime/newDeadline
+    //（信息发布中心「调整开标时间」轨）——归一到 openTime/deadline 后新版行恒可渲染
+    if (announcement?.type === "ADDENDUM") {
+      if (!meta.openTime && meta.newOpenTime) meta.openTime = meta.newOpenTime;
+      if (!meta.deadline && meta.newDeadline) meta.deadline = meta.newDeadline;
+    }
     // 项目编号上移至发布时间行（2026-11-23 用户裁定）：不与关键信息芯片混排
     const fields = (ANNO_TYPE_META[announcement?.type] || []).filter((f) => f.key !== "projectCode" && meta[f.key]);
     return { short: fields.filter((f) => !f.area), area: fields.filter((f) => f.area), meta };

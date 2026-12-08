@@ -60,6 +60,15 @@ export interface SunshineAwardResultInput {
   winningAmount: number | null;
   /** 供应商唯一标识（winnings.companyUnique，文档必传） */
   companyUnique: string;
+  /** 多家中标（2026-12-08，spec 2026-12-08-multi-winner-design）：winnings 数组逐家中标人——
+   *  缺省回退单家三字段（supplierName/creditCode/winningAmount/companyUnique）。
+   *  任一家缺信用代码/金额 → 整条 blocked（不推部分家，防平台侧口径残缺） */
+  winners?: Array<{
+    supplierName: string;
+    creditCode: string | null;
+    winningAmount: number | null;
+    companyUnique: string;
+  }>;
   content: string;
   issueUserName: string;
   isPublicityPublish: 0 | 1;
@@ -363,22 +372,29 @@ export class SunshinePushService {
       publishTime: localApiNow(),
       issueUserName: input.issueUserName,
       isPublicityPublish: input.isPublicityPublish,
-      winnings: [{
+      winnings: (input.winners ?? [{
+        supplierName: input.supplierName,
+        creditCode: input.creditCode,
+        winningAmount: input.winningAmount,
+        companyUnique: input.companyUnique,
+      }]).map((w) => ({
         packageName: input.packageName,
         packageUnique: input.planUnique,
-        supplierName: input.supplierName,
-        supplierCode: input.creditCode ?? '',
-        winningAmount: input.winningAmount ?? 0,
-        companyUnique: input.companyUnique,
-      }],
+        supplierName: w.supplierName,
+        supplierCode: w.creditCode ?? '',
+        winningAmount: w.winningAmount ?? 0,
+        companyUnique: w.companyUnique,
+      })),
     };
     let record: SunshineAwardResultRecord;
     if (!enabled || !base || !identity) {
       record = build({ skipped: true, results: [{ iface: 'SCM0005', path, status: -1, message: '推送未启用或未配置，请联系管理员' }] });
-    } else if (!input.creditCode) {
-      record = build({ blocked: true, results: [{ iface: 'SCM0005', path, status: -1, message: '中标供应商档案缺少统一社会信用代码，未推送' }] });
-    } else if (input.winningAmount == null) {
-      record = build({ blocked: true, results: [{ iface: 'SCM0005', path, status: -1, message: '中标金额缺失，未推送' }] });
+    } else if ((input.winners ?? [input]).some((w) => !w.creditCode)) {
+      const who = (input.winners ?? [input]).filter((w) => !w.creditCode).map((w) => w.supplierName).join('、');
+      record = build({ blocked: true, results: [{ iface: 'SCM0005', path, status: -1, message: `中标供应商档案缺少统一社会信用代码（${who}），未推送` }] });
+    } else if ((input.winners ?? [input]).some((w) => w.winningAmount == null)) {
+      const who = (input.winners ?? [input]).filter((w) => w.winningAmount == null).map((w) => w.supplierName).join('、');
+      record = build({ blocked: true, results: [{ iface: 'SCM0005', path, status: -1, message: `中标金额缺失（${who}），未推送` }] });
     } else if (input.baseInfo) {
       // 基础信息先行（status=4=主体缺失）：中标结果前把标段阶段推到「招标完成」；基础信息失败即止
       const r1 = await this.post(`${base}${SCM_PATHS.SCM0001}`, this.buildScm0001({

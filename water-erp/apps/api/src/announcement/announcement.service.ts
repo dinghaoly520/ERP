@@ -390,7 +390,8 @@ export class AnnouncementService {
 
   async list(
     params: { type?: string; status?: string; search?: string; page?: number; pageSize?: number; sortBy?: string; sortOrder?: 'asc' | 'desc' },
-    companyFilter: CompanyWhere = {},
+    /** 公司过滤（2026-12-08）：管理端读面经 announcementCompanyWhere，可为「本公司∪平台级」OR 形状 */
+    companyFilter: Prisma.AnnouncementWhereInput = {},
     opts: { publicVisibilityOnly?: boolean; excludeIds?: string[]; extraWhere?: Record<string, any>; includeAuthorName?: boolean } = {},
   ) {
     const page = params.page ?? 1;
@@ -529,7 +530,7 @@ export class AnnouncementService {
   /** 按公司分组全量计数（2026-09-27 公司下拉语境化 + 全部公司分组标题；与 list 同筛选） */
   async companyCounts(
     params: { type?: string; status?: string; search?: string },
-    companyFilter: CompanyWhere = {},
+    companyFilter: Prisma.AnnouncementWhereInput = {},
   ) {
     const where: any = { ...companyFilter };
     if (params.type) {
@@ -1465,13 +1466,14 @@ export class AnnouncementService {
       const results = await this.prisma.bidEvaluationResult.findMany({
         where: { projectId: project.id },
         orderBy: [{ generatedAt: 'desc' }, { rank: 'asc' }],
-        select: { rank: true, supplierName: true, bidPrice: true, totalScore: true, recommended: true, generatedAt: true },
+        select: { rank: true, supplierName: true, bidPrice: true, totalScore: true, recommended: true, generatedAt: true, winner: true },
       });
       if (results.length === 0) return;
       // 多轮采购只链接最近一轮（同批 generatedAt）
       const latestGeneratedAt = results[0].generatedAt as Date;
       const latest = results.filter(r => (r.generatedAt as Date).getTime() === latestGeneratedAt.getTime());
-      const winner = latest.find(r => r.rank === 1 && r.recommended);
+      // 2026-12-08 多家中标：定标事实 winner 集合（生成默认 rank1；并列经 :3007 标记）
+      const winnerRows = latest.filter(r => r.winner);
 
       const ann = await this.prisma.announcement.findUnique({
         where: { id: announcementId },
@@ -1480,13 +1482,20 @@ export class AnnouncementService {
       const meta = { ...((ann?.metadata as Record<string, any>) ?? {}) };
       meta.winCandidates = {
         confirmedAt: new Date().toISOString(),
-        winner: winner
-          ? { rank: 1, supplierName: winner.supplierName, ...(winner.bidPrice != null ? { bidPrice: Number(winner.bidPrice) } : {}) }
+        // winner=首位（兼容单数消费面）；winners=中标人全集（多家并列各自名次/金额）
+        winner: winnerRows[0]
+          ? { rank: winnerRows[0].rank, supplierName: winnerRows[0].supplierName, ...(winnerRows[0].bidPrice != null ? { bidPrice: Number(winnerRows[0].bidPrice) } : {}) }
           : null,
+        winners: winnerRows.map(r => ({
+          rank: r.rank,
+          supplierName: r.supplierName,
+          ...(r.bidPrice != null ? { bidPrice: Number(r.bidPrice) } : {}),
+        })),
         candidates: latest.map(r => ({
           rank: r.rank,
           supplierName: r.supplierName,
           recommended: r.recommended,
+          winner: r.winner,
           ...(r.bidPrice != null ? { bidPrice: Number(r.bidPrice) } : {}),
         })),
       };
@@ -2401,7 +2410,7 @@ export class AnnouncementService {
     return { deleted: true };
   }
 
-  async getStats(companyFilter: CompanyWhere = {}) {
+  async getStats(companyFilter: Prisma.AnnouncementWhereInput = {}) {
     // 公司隔离：统计聚合在隔离后的数据集上计算
     const where = { ...companyFilter };
     // 本月起点（服务端口径——此前前端用"当前页 15 条"冒充全量统计，2026-09-28 审计 P1）。

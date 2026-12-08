@@ -121,6 +121,10 @@ function syncOpeningTimeFromPmi(
   if (pmiOpening && toDatetimeLocal(cachedSource ?? '') !== pmiOpening) {
     if (tt === 'SINGLE_SOURCE') {
       fd.procurementTime = pmiOpening;
+      // 直接采购的补遗/变更公告同样要开标时间节（2026-12-08）——语义字段 procurementTime
+      // 之外同步写 bidOpeningTime（该方式的采购文件表单不含此键，多余赋值无副作用）
+      fd.bidOpeningTime = pmiOpening;
+      if (!fd.bidOpeningTimeType?.trim()) fd.bidOpeningTimeType = 'datetime';
     } else {
       fd.bidOpeningTime = pmiOpening;
       if (!fd.bidOpeningTimeType?.trim()) fd.bidOpeningTimeType = 'datetime';
@@ -159,8 +163,10 @@ type Props = {
   isOpen: boolean;
   onClose: () => void;
   project: ProjectManagementItem | null;
-  /** 发布成功回调（带公告 id——变更/补遗公告回填 ProjectChangeRecord 用） */
-  onPublished: (result: { id: string; scheduledAt?: string }) => void;
+  /** 发布成功回调（带公告 id——变更/补遗公告回填 ProjectChangeRecord 用；
+   *  finalBidOpeningTime=公告最终稿的开标时间（2026-12-08：经办可能在公告编写里改过，
+   *  发布优先模式的补登记以它为准，保开标时间多位一体） */
+  onPublished: (result: { id: string; scheduledAt?: string; finalBidOpeningTime?: string }) => void;
   /** 公告文件上传至 PUBLIC_ANNOUNCEMENT 阶段成功后回调，供父面板即时刷新（无需手动刷新页面） */
   onStageAttachmentUploaded?: (result: UploadStageAttachmentResult) => void;
   /** 锁定的公告分类；默认 procurement_document（采购文件公告）。定标阶段复用时传 winning_bid / failed_bid */
@@ -342,6 +348,10 @@ const PORTAL_META_FIELDS: Record<string, PortalMetaField[]> = {
   ADDENDUM: [
     { key: 'projectCode', label: '项目编号' }, { key: 'changeRound', label: '补遗轮次' },
     { key: 'sourceAnnouncement', label: '原采购公告' },
+    // 开标时间（2026-12-08 用户裁定：补遗公告无论是否调整都必须展示开标时间——
+    // 未调整=当前生效值（向导自 PMI 预填），调整=补丁新值；递交截止同源推导）
+    { key: 'openTime', label: '开标时间', date: true },
+    { key: 'deadline', label: '递交截止', date: true },
     { key: 'changeReason', label: '补遗事由', area: true },
   ],
 };
@@ -910,6 +920,17 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       // 开标/采购时间（2026-11-09 权威序）：基本信息优先，采购文件编写草稿降为兜底；源随缓存记录
       openSync = syncOpeningTimeFromPmi(fd, project, tt, undefined);
 
+      // 变更/补遗开标时间调整（2026-12-08 用户裁定「多位一体」）：initialDraftPatch 的
+      // bidOpeningTime 是经办刚在变更/补遗弹窗选定的新值——发布优先模式下登记尚未发生、
+      // PMI 仍是旧值，上方权威序同步会把它冲掉；同步后回放补丁值，公告全文推导、投递截止
+      // 与关键时间卡均以新开标时间为准
+      const patchedOpening = ((initialDraftPatch as Record<string, string | undefined> | undefined)?.bidOpeningTime ?? '').trim();
+      if (patchedOpening) {
+        fd.bidOpeningTime = patchedOpening;
+        if (!fd.bidOpeningTimeType?.trim()) fd.bidOpeningTimeType = 'datetime';
+        openSync = { source: patchedOpening, applied: true };
+      }
+
       // 落款日期 = 当前日期
       if (!fd.signatureDate?.trim()) {
         const today = new Date();
@@ -1467,6 +1488,18 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       }
       // 异议联系方式快照（2026-09-11）：随公告冻结在 metadata，详情页单独展示（澄清说明后续修改不影响已发公告）
       if (objectionContact.trim()) meta.objectionContact = objectionContact;
+      // 开标时间调整（2026-12-08 补遗/变更联动）：调整后开标时间与递交截止落 metadata——
+      // 门户补遗详情「调整后开标时间/调整后递交截止」行消费（newOpenTime/newDeadline 在
+      // 公开投影白名单内）；递交截止缺省按新开标前 10 分钟推导（与投递截止卡同口径）
+      if (category === 'change_notice' || category === 'addendum') {
+        const fdm = finalDraft as Record<string, string>;
+        if (fdm.openTimeChanged === '1' && fdm.newOpenTime?.trim()) {
+          const newOpen = fdm.newOpenTime.trim();
+          meta.openTimeChanged = '1';
+          meta.newOpenTime = newOpen;
+          meta.newDeadline = fdm.newDeadline?.trim() || msBeforeOpenTime(newOpen, BID_DEADLINE_BEFORE_OPENING_MS);
+        }
+      }
       // 引用采购文件（2026-09-26 用户裁定）：采购公告强制引用 03 步标记的正式盖章版文件；
       // 无指针（未标记/历史项目）→ 不引用、照常发布
       if (category === 'procurement_document' && officialTender) {
@@ -1678,7 +1711,12 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
           ? '流标公告已发布，即将进入收尾决策'
           : '流标公告已定时：到点自动发布并完成流标后，方可在项目管理中继续采购或终止收尾');
       }
-      onPublished({ id, ...(publishTiming !== 'now' && healedSchedule.value ? { scheduledAt: healedSchedule.value } : {}) });
+      onPublished({
+        id,
+        ...(publishTiming !== 'now' && healedSchedule.value ? { scheduledAt: healedSchedule.value } : {}),
+        // 公告最终稿开标时间（空串=清空未填）：发布优先补登记以此对齐多位一体联动
+        finalBidOpeningTime: ((draft ?? {}) as Record<string, string>).bidOpeningTime?.trim() || '',
+      });
       onClose();
     } catch (e) {
       toast.error(userFacingMessage(e, '发布失败'));

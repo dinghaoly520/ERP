@@ -83,7 +83,20 @@ export class ProjectChangeService {
     // 按需查一次，无公告字段提交则不查
     let publishedAnnMeta: Record<string, unknown> | null | undefined;
 
-    if (dto.type === 'CHANGE') {
+    // 补遗开标时间调整（2026-12-08 用户裁定：补遗常意味着变更开标时间为供应商预留充足
+    // 时间——开标时间多位一体，登记后经 PMI→BidProject 联动同步 openTime+投递截止）。
+    // 补遗仅支持这一个字段；纯说明补遗（无字段）保持合法，其余信息修改仍走「变更」。
+    if (dto.type === 'ADDENDUM') {
+      const extras = Object.keys(dto.fields ?? {}).filter((f) => f !== 'bidOpeningTime');
+      if (extras.length > 0) {
+        throw new BadRequestException({
+          error: '补遗仅支持调整开标时间，其他信息修改请走「变更」',
+          code: 'FIELD_NOT_ALLOWED',
+        });
+      }
+    }
+
+    {
       for (const [field, raw] of Object.entries(dto.fields ?? {})) {
         if ((FORBIDDEN_FIELDS as readonly string[]).includes(field)) {
           throw new BadRequestException({
@@ -186,8 +199,6 @@ export class ProjectChangeService {
           }
           from = (pmi as Record<string, unknown>).bidOpeningTime as string ?? '';
           to = ProjectChangeService.formatBeijingCn(d);
-          pmiData.bidOpeningTime = to;
-          needsAnnouncement = true;
         } else if (field === 'initiationDate') {
           // DateTime 列：值须为 ISO（前端 localInputToIso 产，北京零点）——裸日期串会被
           // 按服务器时区解释（生产 UTC 容器偏 8h）；留痕/同值比对统一北京墙上中文纯日期
@@ -205,9 +216,16 @@ export class ProjectChangeService {
           (pmiData as Record<string, unknown>)[field] = def.kind === 'number' ? Number(raw) : to;
         }
         if (from === to) continue; // 同值跳过；全表无差异 → NO_CHANGE
+        // 开标时间写入与公告强制标记后置到同值闸之后——补遗带同值开标时间=纯说明补遗，
+        // 不触发 PMI 写与 sync（2026-12-08；此前同值也会置 needsAnnouncement 并空转 sync）
+        if (field === 'bidOpeningTime') {
+          pmiData.bidOpeningTime = to;
+          needsAnnouncement = true;
+        }
         diffs.push({ field, label: def.label, from, to, stageKey: group.stageKey });
       }
-      if (diffs.length === 0) {
+      // 同值跳过后全表无差异：变更必须有实改；补遗允许纯说明（无字段差异也登记留档）
+      if (dto.type === 'CHANGE' && diffs.length === 0) {
         throw new BadRequestException({ error: '所填内容与当前值一致，无变更可登记', code: 'NO_CHANGE' });
       }
     }

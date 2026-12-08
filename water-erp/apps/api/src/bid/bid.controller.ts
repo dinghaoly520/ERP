@@ -827,6 +827,18 @@ export class BidController {
   @ApiOperation({ summary: '评分列表' })
   listScores(@Param('id') id: string) { return this.bidService.listScores(id); }
 
+  @Patch('projects/:id/evaluation-results/winner')
+  @UseGuards(AssignedHostGuard) // 与生成结果同口径：定标事实属 :3007 现场动作（2026-12-08 多家中标）
+  @ApiOperation({ summary: '标记/取消并列中标（定标事实=winner 集合；中标公告已发布/通知书已发出后锁定 409）' })
+  setEvaluationWinner(
+    @Param('id') id: string,
+    @Body() body: { supplierId: string; winner: boolean },
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('username') username?: string,
+  ) {
+    return this.evalResults.setEvaluationWinner(id, body.supplierId, body.winner, { userId, username });
+  }
+
   @Get('projects/:id/score-history')
   @ApiOperation({ summary: 'P5: 评分修订历史（防篡改取证）' })
   getScoreHistory(@Param('id') id: string) { return this.bidService.getScoreHistory(id); }

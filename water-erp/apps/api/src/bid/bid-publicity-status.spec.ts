@@ -31,12 +31,10 @@ describe('BidService — getPublicityStatus 中标公告（WIN_BID_NOTICE）公�
         findUnique: jest.fn().mockResolvedValue({ projectCode: 'ZJ-2026001' }),
       },
       bidEvaluationResult: {
-        // 第一次调用：最近评标结果 generatedAt（roundFilter 用）；第二次：rank1 推荐中标人
-        findFirst: jest.fn().mockImplementation((args: any) =>
-          args?.where?.recommended
-            ? Promise.resolve({ supplierName: '四川水发建设有限公司', bidPrice: 1539500 })
-            : Promise.resolve({ generatedAt }),
-        ),
+        // 第一次调用：最近评标结果 generatedAt（roundFilter 用）
+        findFirst: jest.fn().mockImplementation(() => Promise.resolve({ generatedAt })),
+        // 定标事实 winner 集合（2026-12-08 多家中标）
+        findMany: jest.fn().mockResolvedValue([{ supplierId: 'bs-1', supplierName: '四川水发建设有限公司', rank: 1, bidPrice: 1539500 }]),
       },
       announcement: { findFirst: announceFindFirst },
     };

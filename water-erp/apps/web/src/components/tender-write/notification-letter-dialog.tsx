@@ -153,7 +153,8 @@ export function NotificationLetterDialog({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
-  // 当前用户公司名（2026-10-09）：中标通知书落款公司名按登录账号公司展示（导出端同步替换）
+  // 登录人公司名（落款兜底）：落款（采购人）项目归属公司优先（2026-12-08）——
+  // 预览取 project.companyName，导出按 pmiProjectId 服务端解析；此处仅为无项目时的兜底
   const [companyName, setCompanyName] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -182,13 +183,44 @@ export function NotificationLetterDialog({
     setExporting(true);
     setErrorMessage(null);
     try {
-      const { blob, fileName } = await exportNotificationLetter(draft);
+      // 落款（采购人）项目归属优先（2026-12-08）：独立入口无 project 时按登录人公司
+      const { blob, fileName } = await exportNotificationLetter(draft, { pmiProjectId: project?.id || undefined });
       await saveFileWithPicker(blob, fileName, ["docx"]);
     } catch (e) {
       setErrorMessage(userFacingMessage(e, "导出失败，请稍后重试"));
     } finally {
       setExporting(false);
     }
+  };
+
+  // ── 多家中标（2026-12-08）：定标事实 winner 集合——通知书每家一份，选择器切换当前编制家 ──
+  const [winnerOptions, setWinnerOptions] = useState<Array<{ supplierId: string; supplierName: string; bidPrice?: string | null }>>([]);
+  useEffect(() => {
+    if (!isOpen || !project?.id) { setWinnerOptions([]); return; }
+    let alive = true;
+    const p = project as ProjectManagementItem;
+    getPmBidProject(project.id, p.currentRound ?? 1)
+      .then((bp) => getBidProjectDetail(bp.id))
+      .then((detail) => {
+        if (!alive) return;
+        const rows = (detail.evaluationResults ?? [])
+          .filter((r) => r.winner)
+          .sort((a, b) => a.rank - b.rank)
+          .map((r) => ({ supplierId: r.supplierId, supplierName: r.supplierName, bidPrice: r.bidPrice }));
+        setWinnerOptions(rows);
+      })
+      .catch(() => { if (alive) setWinnerOptions([]); });
+    return () => { alive = false; };
+  }, [isOpen, project]);
+
+  /** 选一家中标人 → 回填中标单位/金额（大小写）——每家各出一份通知书 */
+  const pickWinner = (w: { supplierName: string; bidPrice?: string | null }) => {
+    setDraft((prev) => ({
+      ...prev,
+      winnerName: w.supplierName,
+      winnerPrice: w.bidPrice != null ? String(w.bidPrice) : prev.winnerPrice,
+      winnerPriceChinese: w.bidPrice != null ? numberToChineseAmount(String(w.bidPrice)) : prev.winnerPriceChinese,
+    }));
   };
 
   // ── 模式1 自动填入：从项目数据 + 评标结果直接填入（无 PDF 也可发通知书）──
@@ -201,7 +233,8 @@ export function NotificationLetterDialog({
       const p = project as ProjectManagementItem;
       const bp = await getPmBidProject(project.id, p.currentRound ?? 1);
       const detail = await getBidProjectDetail(bp.id);
-      const winner = (detail.evaluationResults ?? []).find(r => r.rank === 1 && r.recommended)
+      // 2026-12-08 多家中标：定标事实 winner 集合首位（多家时用选择器逐家编制）
+      const winner = detail.evaluationResults?.filter(r => r.winner).sort((a, b) => a.rank - b.rank)[0]
         ?? detail.evaluationResults?.[0];
       const price = winner?.bidPrice ?? (p.contractAmount != null ? String(p.contractAmount) : '');
       const today = new Date();
@@ -256,13 +289,16 @@ export function NotificationLetterDialog({
       const p = project as ProjectManagementItem;
       const bp = await getPmBidProject(project.id, p.currentRound ?? 1);
       const detail = await getBidProjectDetail(bp.id);
-      const winner = (detail.evaluationResults ?? []).find(r => r.rank === 1 && r.recommended);
-      if (!winner) throw new Error('缺少评标结果（第一中标候选人推荐），无法定向发出；请先在开标确认完成评标');
+      // 2026-12-08 多家中标：定标事实 winner 集合（生成默认 rank1，并列经 :3007 标记）——
+      // 当前编制家按名称在集合内匹配；每家一份，逐家发出
+      const winnerSet = (detail.evaluationResults ?? []).filter(r => r.winner).sort((a, b) => a.rank - b.rank);
+      if (winnerSet.length === 0) throw new Error('缺少定标记录（中标人），无法定向发出；请先在开评标管理端生成评标结果');
+      const winner = (draft.winnerName?.trim() ? winnerSet.find(w => w.supplierName === draft.winnerName.trim()) : undefined) ?? winnerSet[0];
       if (draft.winnerName?.trim() && draft.winnerName.trim() !== winner.supplierName) {
-        throw new Error(`通知书中标人（${draft.winnerName}）与评标推荐中标人（${winner.supplierName}）不一致，请修正`);
+        throw new Error(`通知书中标人（${draft.winnerName}）与定标中标人（${winnerSet.map(w => w.supplierName).join('、')}）不一致，请修正`);
       }
-      // 1. 生成通知书 docx（后端模板渲染）
-      const docxResult = await exportNotificationLetter(draft);
+      // 1. 生成通知书 docx（后端模板渲染；落款按项目归属公司解析 2026-12-08）
+      const docxResult = await exportNotificationLetter(draft, { pmiProjectId: project?.id || undefined });
       // 2. 上传为 FileAsset（与开标确认「中标通知书发出」同款 category）
       const file = new File([docxResult.blob], docxResult.fileName, {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -704,6 +740,35 @@ export function NotificationLetterDialog({
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-5 tender-scroll">
                 <div className="grid gap-3">
+                  {/* 多家中标（2026-12-08）：定标 winner 集合逐家编制——选中即回填中标单位/金额，
+                      每家各出一份通知书（发布按当前编制家定向发出） */}
+                  {winnerOptions.length >= 2 && (
+                    <div className="rounded-[18px] border border-[color-mix(in_oklch,var(--accent)_18%,transparent)] bg-[color-mix(in_oklch,var(--accent)_5%,transparent)] px-4 py-3">
+                      <div className="text-xs font-semibold text-[var(--foreground)]">
+                        多家并列中标（{winnerOptions.length} 家）——选择当前编制的中标单位
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {winnerOptions.map((w) => {
+                          const active = draft.winnerName?.trim() === w.supplierName;
+                          return (
+                            <button
+                              key={w.supplierId}
+                              type="button"
+                              onClick={() => pickWinner(w)}
+                              className={[
+                                "rounded-full px-3 py-1.5 text-xs font-medium transition-all",
+                                active
+                                  ? "bg-[color-mix(in_oklch,var(--accent)_16%,transparent)] text-[rgba(75,110,200,1)]"
+                                  : "bg-[oklch(1_0_0/_0.55)] text-[color:var(--muted-foreground)] hover:bg-[oklch(1_0_0/_0.8)]",
+                              ].join(" ")}
+                            >
+                              {w.supplierName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   {fields.map((field) => {
                     const hasValue = draft[field.key]?.trim().length > 0;
                     const isAutoGenerated = field.readOnly;
@@ -877,7 +942,7 @@ export function NotificationLetterDialog({
               <div className="min-h-0 flex-1 overflow-y-auto tender-scroll">
                 <div className="mx-3 my-2 px-2 py-2">
                   {previewMode === "letter" ? (
-                    <NotificationPreview draft={draft} companyName={companyName ?? undefined} />
+                    <NotificationPreview draft={draft} companyName={(project as ProjectManagementItem | null)?.companyName?.trim() || companyName || undefined} />
                   ) : (
                     <LedgerPreview draft={draft} />
                   )}

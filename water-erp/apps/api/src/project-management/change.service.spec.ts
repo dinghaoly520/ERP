@@ -209,12 +209,44 @@ describe('ProjectChangeService.register', () => {
     expect(cs.map(c => c.field)).toEqual(['title', 'contactName']);
   });
 
-  it('ADDENDUM：仅留痕（fields 空、reason 必填），不写业务表', async () => {
+  it('ADDENDUM：纯说明补遗（fields 空、reason 必填）仅留痕，不写业务表', async () => {
     const { prisma, svc } = mk();
     const r = await svc.register('p1', 'u1', '张三', { type: 'ADDENDUM', reason: '补遗说明', fields: {} });
     expect(r.record.type).toBe('ADDENDUM');
     expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
     expect(prisma.bidProject.update).not.toHaveBeenCalled();
+  });
+
+  // ── 补遗开标时间调整（2026-12-08 用户裁定：多位一体联动经既有 sync 收口）──
+  it('ADDENDUM 带开标时间：写 PMI 中文格式 + diff 留痕 + needsAnnouncement + 触发 sync（与变更同链）', async () => {
+    const { prisma, pmiService, svc } = mk({ pmi: { ...PMI, currentStage: 'TENDER_DOCUMENT' } });
+    const r = await svc.register('p1', 'u1', '张三', { type: 'ADDENDUM', reason: '为供应商预留充足时间', fields: { bidOpeningTime: '2026-11-16T01:00:00.000Z' } });
+    expect(r.needsAnnouncement).toBe(true);
+    expect(prisma.projectManagementItem.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ bidOpeningTime: '2026年11月16日 09:00' }),
+    }));
+    expect(pmiService.syncBidProjectOpeningFromPmi).toHaveBeenCalledWith('p1', '2026年11月16日 09:00');
+    const created = prisma.projectChangeRecord.create.mock.calls[0][0].data;
+    expect(created.type).toBe('ADDENDUM');
+    expect(created.changeset).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'bidOpeningTime', label: '开标时间', from: '2026年11月15日 09:00', to: '2026年11月16日 09:00' }),
+    ]));
+  });
+
+  it('ADDENDUM 带开标时间以外的字段 → 400 FIELD_NOT_ALLOWED（其余修改走变更）', async () => {
+    const { svc } = mk({ pmi: { ...PMI, currentStage: 'TENDER_DOCUMENT' } });
+    await expect(svc.register('p1', 'u1', '张三', { type: 'ADDENDUM', reason: 'r', fields: { title: '新名' } }))
+      .rejects.toMatchObject({ response: { code: 'FIELD_NOT_ALLOWED' } });
+  });
+
+  it('ADDENDUM 开标时间同值 → 计入纯说明补遗登记（不写 PMI、不触发 sync）', async () => {
+    const { prisma, pmiService, svc } = mk({ pmi: { ...PMI, currentStage: 'TENDER_DOCUMENT' } });
+    // PMI 现值 2026年11月15日 09:00 = 北京 09:00 → 2026-11-15T01:00:00Z 同值
+    const r = await svc.register('p1', 'u1', '张三', { type: 'ADDENDUM', reason: '补遗说明', fields: { bidOpeningTime: '2026-11-15T01:00:00.000Z' } });
+    expect(r.record.type).toBe('ADDENDUM');
+    expect(r.needsAnnouncement).toBe(false);
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalled();
+    expect(pmiService.syncBidProjectOpeningFromPmi).not.toHaveBeenCalled();
   });
 });
 
