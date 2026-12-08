@@ -218,7 +218,7 @@ function BidderEditor({
             <NeuSelect
               value={discountMode ? "discount" : "price"}
               onChange={(e) => onChange("bidderPriceMode", e.target.value === "discount" ? "discount" : "")}
-              className="w-[170px]"
+              className="w-[150px]"
               aria-label="公示列"
             >
               <option value="price">投标人报价（元）</option>
