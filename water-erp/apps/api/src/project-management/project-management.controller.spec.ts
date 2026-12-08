@@ -148,7 +148,46 @@ describe('ProjectManagementController', () => {
     expect(upload).toHaveBeenCalledWith('pm-01', 'TENDER_DOCUMENT', file, 'u1', 2, { ownerId: 'u1', arrivedAt: 123 });
   });
 
+  it('附件下载：PDF 与图片内联，其余按附件下发且类型统一为 octet-stream；恒带 nosniff', async () => {
+    const getAttachmentFile = jest.fn();
+    const controller = new ProjectManagementController({ getAttachmentFile } as never, { stampFor: jest.fn() } as never, {} as never, {} as never, {} as never, {} as never);
+    const PDF = Buffer.from('%PDF-1.7\n');
+    const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const cases: Array<[string, string, string, string]> = [
+      // [服务给的类型, 响应 Content-Type, Content-Disposition 的方式, 文件名]
+      ['application/pdf', 'application/pdf', 'inline', '采购文件.pdf'],
+      ['image/png', 'image/png', 'inline', '截图.png'],
+      ['image/gif', 'image/gif', 'inline', '流程图.gif'],
+      ['application/zip', 'application/octet-stream', 'attachment', '附件.zip'],
+      [DOCX_MIME, 'application/octet-stream', 'attachment', '采购文件.docx'],
+      ['application/octet-stream', 'application/octet-stream', 'attachment', '说明.txt'],
+    ];
+
+    for (const [serviceMime, contentType, disposition, fileName] of cases) {
+      const res = { setHeader: jest.fn(), send: jest.fn() };
+      getAttachmentFile.mockResolvedValue({ buffer: PDF, mimeType: serviceMime, fileName });
+
+      await controller.serveAttachmentFile('pm-1', `att-${serviceMime}`, res as never);
+
+      expect(res.setHeader).toHaveBeenCalledWith('Content-Type', contentType);
+      expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', `${disposition}; filename="${encodeURIComponent(fileName)}"`);
+      expect(res.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+      expect(res.send).toHaveBeenCalledWith(PDF);
+    }
+  });
+
   // ── 简报之外的补充：模块登记——漏了要到启动装配时才报错，这里当场拦住 ──
+
+  it('新建项目：请求体原样、登录人作为第三个参数交给服务（附件认领要核对上传人）', async () => {
+    const createFromInitiation = jest.fn().mockResolvedValue({ id: 'pm-1' });
+    // 构造函数共六个参数（服务、公司范围、时间轴、草稿、变更、上传协调），本用例只用前两个，其余占位——少传一个是类型错，ts-jest 会让整套用例跑不起来
+    const controller = new ProjectManagementController({ createFromInitiation } as never, { stampFor: jest.fn().mockResolvedValue({ companyId: 'co-1' }) } as never, {} as never, {} as never, {} as never, {} as never);
+    const dto = { procurementTitle: 'x', initiationAttachments: [{ attachmentId: 'stg-1' }] };
+
+    await controller.create(dto as never, { sub: 'user-01', username: 'Swhi-CGZX-05', role: 'staff' });
+
+    expect(createFromInitiation).toHaveBeenCalledWith(dto, { companyId: 'co-1' }, 'user-01');
+  });
 
   it('PmiStageUploadService 登记在 ProjectManagementModule 的 providers 里', () => {
     const providers = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, ProjectManagementModule) as unknown[];

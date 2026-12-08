@@ -78,3 +78,9 @@ test("评审页字段编辑必须同步 compare 步 selectedValue——解析模
     "项目归属下拉选中须同步 demandProject 的比较 selectedValue",
   );
 });
+
+test("建项目对话框：附件状态只存解析入口返回的记录，提交不再带创建人与存储键", () => {
+  assert.match(source, /useState<ExtractedAttachment\[\]>/);
+  assert.ok(!source.includes("createdById"), "创建人由接口按登录态取，页面不再传");
+  assert.ok(!source.includes("objectKey"), "存储键不出现在建项目对话框里");
+});

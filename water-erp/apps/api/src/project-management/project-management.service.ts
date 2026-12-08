@@ -53,7 +53,10 @@ import { BID_TAIL_STAGE_KEYS, LOCKED_STAGES, PROJECT_WORKFLOW_STAGES } from './p
 import { getStageComplianceRules } from './stage-compliance-rules';
 import { stripAnnouncementTitlePrefix } from '../common/announcement-title.util';
 import { stripMojibake } from '../common/text-clean.util';
-import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy } from '../common/attachment-object-store';
+import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, removeAttachmentFiles } from '../common/attachment-object-store';
+import { isInvalidAttachmentKeyError, isPathInside, resolveLocalAttachmentPath } from '../common/attachment-key.util';
+import { archiveDirCandidates, archiveFileCandidates, safeDirSegment, safeFileName } from './archive-name.util';
+import { detectMimeByMagic } from '../upload/file-content-policy';
 
 type ProjectManagementStatusValue = 'ACTIVE' | 'ARCHIVED' | 'RECYCLED' | 'TERMINATED';
 type ProjectStageStatusValue = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
@@ -67,6 +70,9 @@ type StoredAttachment = {
   /** 内容指纹（2026-11-26 全项目同文件查重）：persist 时计算随建行落列 */
   sha256?: string;
 };
+
+/** 解析入口登记后交给页面的暂存附件：只有记录 id 与展示字段，不带存储键（2026-12 审计第 2 处） */
+export type StagedAttachment = { id: string; fileName: string; mimeType: string; fileSize: number };
 
 const PROJECT_MANAGEMENT_STATUS: Record<
   ProjectManagementStatusValue,
@@ -374,6 +380,8 @@ export class ProjectManagementService {
     private readonly aiService: AiService,
     private readonly llm: LlmService,
     private readonly documentParser: DocumentParserService,
+    // storage：本服务里已无调用点（2026-12 审计第 2 处起附件读写删都走 attachment-object-store 与解析函数）。
+    // 参数保留——模块装配与多份 spec 都按位置传参，删掉要连带改七处
     private readonly storage: StorageService,
     private readonly archiveScope: ArchiveScopeService,
     private readonly archiveFlow: ArchiveFlowService,
@@ -1555,9 +1563,11 @@ ${shortlist}
     return `${prefix}${String(lastSeq + 1).padStart(3, '0')}`;
   }
 
+  /** 创建人：只认登录人（第三个参数），不读请求体——`createdById` 已从 DTO 删除（2026-12 审计第 2 处） */
   async createFromInitiation(
     dto: CreateProjectFromInitiationDto,
     companyStamp: { companyId?: string; companyName?: string } = {},
+    operatorId?: string,
   ) {
     // name 唯一性改公司内（2026-11-02）——upsert by name 改 findFirst+create
     const foundDept = await this.prisma.department.findFirst({ where: { name: dto.requesterDepartment }, select: { id: true } });
@@ -1656,7 +1666,7 @@ ${shortlist}
           // 历史数据导入（2026-11-30 台账向导）：打标记——后续 import-fields 回填端点与
           // 归档采购日期直传仅认带标记项目，防其成为绕过「变更/补遗」留痕的旁路
           importedAt: dto.isHistoricalImport === true ? now : null,
-          createdById: dto.createdById,
+          createdById: operatorId ?? null,
           companyId: companyStamp.companyId ?? null,
           companyName: companyStamp.companyName ?? null,
           hasProcurementDemand: dto.hasProcurementDemand,
@@ -1728,19 +1738,13 @@ ${shortlist}
             data: { completedAt: new Date() },
           });
 
-          // Save demand attachments（多文件逐份挂到需求阶段）
-          await tx.attachment.createMany({
-            data: demandAtts.map((a) => ({
-              projectManagementItemId: project.id,
-              projectManagementStageId: demandStage.id,
-              attachmentType: 'SUPPORTING_MATERIAL',
-              fileName: a.fileName,
-              objectKey: a.objectKey,
-              mimeType: a.mimeType,
-              fileSize: a.fileSize,
-              uploadedById: a.uploadedById,
-            })),
-          });
+          // Demand attachments：凭记录 id 认领解析入口登记的暂存行（多文件逐份挂到需求阶段）
+          await this.claimStagedAttachments(
+            tx,
+            demandAtts,
+            { projectManagementItemId: project.id, projectManagementStageId: demandStage.id },
+            operatorId,
+          );
         }
       }
 
@@ -1755,19 +1759,13 @@ ${shortlist}
             data: { completedAt: new Date() },
           });
 
-          // Save initiation attachments（多文件逐份挂到立项阶段）
-          await tx.attachment.createMany({
-            data: initiationAtts.map((a) => ({
-              projectManagementItemId: project.id,
-              projectManagementStageId: initiationStage.id,
-              attachmentType: 'SUPPORTING_MATERIAL',
-              fileName: a.fileName,
-              objectKey: a.objectKey,
-              mimeType: a.mimeType,
-              fileSize: a.fileSize,
-              uploadedById: a.uploadedById,
-            })),
-          });
+          // Initiation attachments：同上，挂到立项阶段
+          await this.claimStagedAttachments(
+            tx,
+            initiationAtts,
+            { projectManagementItemId: project.id, projectManagementStageId: initiationStage.id },
+            operatorId,
+          );
         }
       }
 
@@ -1798,6 +1796,8 @@ ${shortlist}
       'initiation',
       uploadedById,
     );
+    // 落盘即登记（2026-12 审计第 2 处）：先建暂存行再取文——取文失败也不留一个库里没账的文件
+    const registered = await this.registerStagedAttachment(file, attachment, uploadedById);
 
     const extractedText = await this.extractFileText(
       absolutePath,
@@ -1807,7 +1807,7 @@ ${shortlist}
 
     return {
       fields: await this.extractInitiationFieldsFromText(extractedText),
-      attachment,
+      attachment: registered,
       extractedText,
     };
   }
@@ -3920,6 +3920,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
       'demand',
       uploadedById,
     );
+    // 落盘即登记（2026-12 审计第 2 处）：先建暂存行再取文——取文失败也不留一个库里没账的文件
+    const registered = await this.registerStagedAttachment(file, attachment, uploadedById);
 
     const extractedText = await this.extractFileText(
       absolutePath,
@@ -3929,9 +3931,83 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     return {
       fields: await this.extractDemandFieldsFromText(extractedText),
-      attachment,
+      attachment: registered,
       extractedText,
     };
+  }
+
+  /**
+   * 登记暂存附件（2026-12 审计第 2 处）：解析入口落盘后立即建行，项目、阶段都为空；
+   * 类型按文件头识别（认不出取声明类型）、大小按实际字节数——不信客户端自报。
+   * 返回给页面的只有记录 id 与展示字段，不带存储键。
+   */
+  private async registerStagedAttachment(
+    file: Express.Multer.File,
+    stored: StoredAttachment,
+    uploadedById?: string,
+  ): Promise<StagedAttachment> {
+    const detected = detectMimeByMagic(file.buffer.subarray(0, 4096));
+    try {
+      return await this.prisma.attachment.create({
+        data: {
+          attachmentType: 'SUPPORTING_MATERIAL',
+          fileName: stored.fileName,
+          objectKey: stored.objectKey,
+          mimeType: detected ?? file.mimetype,
+          fileSize: file.buffer.length,
+          uploadedById,
+          sha256: stored.sha256,
+        },
+        select: { id: true, fileName: true, mimeType: true, fileSize: true },
+      });
+    } catch (e) {
+      // 没登记上，刚落盘的文件就没有行管了（每日清理按行工作，清不到它）：能清就清掉，原来的错误照常抛
+      await this.discardUnregisteredStoredFile(stored.objectKey);
+      throw e;
+    }
+  }
+
+  /**
+   * 登记暂存行失败后清掉刚落盘的文件（尽力而为，清不掉不影响原来的错误）。
+   * 同一个键已有行在用时不删：键是「时间戳-前缀-文件名」，同一毫秒传了同名文件时后一份会覆盖前一份的文件，
+   * 这时文件归先来的那一行。
+   */
+  private async discardUnregisteredStoredFile(objectKey: string): Promise<void> {
+    try {
+      const inUse = await this.prisma.attachment.findFirst({ where: { objectKey }, select: { id: true } });
+      if (inUse) return;
+      await removeAttachmentFiles(objectKey);
+    } catch {
+      /* 清不掉就留着 */
+    }
+  }
+
+  /**
+   * 建项目只认 id（2026-12 审计第 2 处）：逐条认领暂存附件——必须是登录人自己上传、还没挂到任何项目上的行。
+   * 认不到即 400，整个事务回滚。带附件却拿不到登录人同样 400：过滤条件里的「上传人」一旦是 undefined，
+   * 查询条件就被忽略，等于谁上传的都能认领。
+   */
+  private async claimStagedAttachments(
+    tx: Prisma.TransactionClient,
+    refs: ReadonlyArray<{ attachmentId: string }>,
+    target: { projectManagementItemId: string; projectManagementStageId: string },
+    operatorId?: string,
+  ): Promise<void> {
+    const ids = Array.from(new Set(refs.map((r) => r.attachmentId)));
+    if (ids.length === 0) return;
+    const notClaimable = () =>
+      new BadRequestException({
+        error: '附件无法使用：不存在、不是本人上传或已被项目使用。若刚提交过，请先刷新确认项目是否已建好；没有建好就重新上传附件',
+        code: 'ATTACHMENT_NOT_CLAIMABLE',
+      });
+    if (!operatorId) throw notClaimable();
+    for (const id of ids) {
+      const { count } = await tx.attachment.updateMany({
+        where: { id, uploadedById: operatorId, projectManagementItemId: null, projectManagementStageId: null },
+        data: target,
+      });
+      if (count !== 1) throw notClaimable();
+    }
   }
 
   /** PMI 可变更前置闸（见文件头 PMI_STATUS_MUTABLE_LABEL 注释）——写路径统一入口。 */
@@ -5368,16 +5444,19 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     const monthStr = `${archivedAt.getFullYear()}年${String(archivedAt.getMonth() + 1).padStart(2, '0')}月`;
 
+    // 归档目录名先清洗（审计第 2 处 N5-1）：标题里的路径分隔符进不了目录名；为空回退项目编号
+    const archiveTitle = safeDirSegment(project.title, project.projectCode ?? '');
+
     // Archive to local first
     const localMonthDir = join(localArchiveBasePath, monthStr);
-    const localProjectDir = await this.createUniqueProjectDir(localMonthDir, project.title);
+    const localProjectDir = await this.createUniqueProjectDir(localMonthDir, archiveTitle);
 
     // Archive to NAS backup (if available)
     const nasMonthDir = join(nasArchivePath, monthStr);
     let nasProjectDir: string | null = null;
     try {
       await access(nasArchiveBasePath);
-      nasProjectDir = await this.createUniqueProjectDir(nasMonthDir, project.title);
+      nasProjectDir = await this.createUniqueProjectDir(nasMonthDir, archiveTitle);
     } catch {
       this.logger.warn(`NAS path ${nasArchiveBasePath} not available, skipping backup`);
     }
@@ -5510,14 +5589,20 @@ ${JSON.stringify(algorithmResult, null, 2)}
             lines.push(`  ${analysisFile.contentSummary}`);
           }
 
-          const srcPath = await this.ensureAttachmentLocal(att.objectKey);
-          if (!srcPath) continue; // 双轨皆失（2026-11-20）：跳过该附件的归档拷贝
-          // Copy to local archive
-          const localDstPath = join(localStageDir, att.fileName);
+          // 键不合规的存量行（修复前落进来的）：只跳过这一件、留一条警告，不让整个项目的归档文件都生成不出来。
+          // 别的错照旧抛——磁盘坏了这类故障要响，不能悄悄变成归档缺件
+          const srcPath = await this.ensureAttachmentLocal(att.objectKey).catch((e: unknown) => {
+            if (!isInvalidAttachmentKeyError(e)) throw e;
+            this.logger.warn(`归档文件生成：附件键不合规，跳过这一件 code=INVALID_OBJECT_KEY 附件=${String(att.id)} 项目=${String(project.id)}`);
+            return null;
+          });
+          if (!srcPath) continue; // 键不合规的存量行，或双轨皆失（2026-11-20）：跳过该附件的归档拷贝
+          // Copy to local archive（目的文件名先清洗，审计第 2 处 N5-1：说明文件里仍写库里的原名）
+          const localDstPath = join(localStageDir, safeFileName(att.fileName));
           try { await copyFile(srcPath, localDstPath); } catch { /* skip if file missing */ }
           // Copy to NAS backup
           if (nasStageDir) {
-            const nasDstPath = join(nasStageDir, att.fileName);
+            const nasDstPath = join(nasStageDir, safeFileName(att.fileName));
             try { await copyFile(srcPath, nasDstPath); } catch { /* skip if file missing */ }
           }
         }
@@ -6499,6 +6584,53 @@ ${JSON.stringify(algorithmResult, null, 2)}
   }
 
   /**
+   * 按归档钩子在本地与 NAS 两个归档根下定位项目目录（审计第 2 处：封 N5-2 取件不比钩子、N5-3 取件拼附件名）。
+   * 候选目录名来自 archiveDirCandidates——清洗后的在前、原标题在后（存量归档按原标题落盘），各带同名后缀；
+   * 每个候选拼出目录后先确认落在归档月份目录之内。归档详情与取件共用这一个结果。
+   */
+  private async locateArchiveProjectDir(pmItem: { title: string; projectCode: string | null; archivedAt: Date; archiveHook: string | null }):
+    Promise<{ projectDir: string; txtPath: string } | null> {
+    // Primary path: local archive (uploads/archive)
+    const localArchiveBasePath = resolve(process.cwd(), 'uploads', 'archive');
+    // Backup path: NAS storage
+    const nasArchiveBasePath = process.env.NAS_PATH || '/home/swhi/nas_procurement';
+    const nasArchivePath = join(nasArchiveBasePath, 'ProcurementData');
+
+    const archivedAt = pmItem.archivedAt;
+    const archiveHook = pmItem.archiveHook;
+    const monthStr = `${archivedAt.getFullYear()}年${String(archivedAt.getMonth() + 1).padStart(2, '0')}月`;
+
+    const searchDirs: string[] = [];
+    for (const base of archiveDirCandidates(pmItem.title, pmItem.projectCode ?? '')) {
+      searchDirs.push(base);
+      for (let suffix = 1; suffix < 100; suffix++) {
+        searchDirs.push(`${base}（${suffix}）`);
+      }
+    }
+
+    // Try local first, then NAS
+    for (const monthDir of [join(localArchiveBasePath, monthStr), join(nasArchivePath, monthStr)]) {
+      for (const dirName of searchDirs) {
+        const candidateDir = join(monthDir, dirName);
+        if (!isPathInside(monthDir, candidateDir)) continue;
+        const candidateTxt = join(candidateDir, '项目归档说明.txt');
+        try {
+          await access(candidateTxt);
+          const txtContent = await readFile(candidateTxt, 'utf8');
+          // If archiveHook exists, match by hook; otherwise fall back to name matching
+          if (archiveHook) {
+            if (!txtContent.includes(`归档标识：${archiveHook}`)) continue;
+          }
+          return { projectDir: candidateDir, txtPath: candidateTxt };
+        } catch {
+          // Directory doesn't exist, continue searching
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
    * Get archive detail for a procurement round (from archived project management item)
    * Reads and parses the archived TXT file
    */
@@ -6539,78 +6671,26 @@ ${JSON.stringify(algorithmResult, null, 2)}
     // #121②：评分段（正常/降级两路都带；终止详情不走此路——终止≠已评审）
     const scoreDetail = await this.buildArchiveScoreDetail(pmItem.id);
 
-    // Find the archive TXT file
-    // Primary path: local archive (uploads/archive)
-    const localArchiveBasePath = resolve(process.cwd(), 'uploads', 'archive');
-    // Backup path: NAS storage
-    const nasArchiveBasePath = process.env.NAS_PATH || '/home/swhi/nas_procurement';
-    const nasArchivePath = join(nasArchiveBasePath, 'ProcurementData');
-
-    const archivedAt = pmItem.archivedAt;
-    if (!archivedAt) {
+    // 按归档钩子定位归档目录（与取件共用同一个定位函数；审计第 2 处）
+    if (!pmItem.archivedAt) {
       throw new NotFoundException('项目尚未归档。');
     }
+    const archivedAt = pmItem.archivedAt;
+    const located = await this.locateArchiveProjectDir({
+      title: pmItem.title, projectCode: pmItem.projectCode, archivedAt, archiveHook: pmItem.archiveHook,
+    });
 
-    const monthStr = `${archivedAt.getFullYear()}年${String(archivedAt.getMonth() + 1).padStart(2, '0')}月`;
-    const localMonthDir = join(localArchiveBasePath, monthStr);
-    const nasMonthDir = join(nasArchivePath, monthStr);
-
-    // Use archiveHook to find the correct directory (unique identifier)
-    let txtPath: string | null = null;
-    let projectDir: string | null = null;
-
-    // Search for directory containing the archive hook in its TXT file
-    // This ensures we find the correct archive even with duplicate project names
-    const searchDirs = [pmItem.title];
-    for (let suffix = 1; suffix < 100; suffix++) {
-      searchDirs.push(`${pmItem.title}（${suffix}）`);
-    }
-
-    const archiveHook = pmItem.archiveHook;
-
-    // Try local first, then NAS
-    const searchLocations = [
-      { monthDir: localMonthDir, label: 'local' },
-      { monthDir: nasMonthDir, label: 'nas' },
-    ];
-
-    for (const location of searchLocations) {
-      for (const dirName of searchDirs) {
-        const candidateDir = join(location.monthDir, dirName);
-        const candidateTxt = join(candidateDir, '项目归档说明.txt');
-        try {
-          await access(candidateTxt);
-          const txtContent = await readFile(candidateTxt, 'utf8');
-          // If archiveHook exists, match by hook; otherwise fall back to name matching
-          if (archiveHook) {
-            if (txtContent.includes(`归档标识：${archiveHook}`)) {
-              txtPath = candidateTxt;
-              projectDir = candidateDir;
-              break;
-            }
-          } else {
-            // Legacy: no hook stored, use first matching directory by project name
-            txtPath = candidateTxt;
-            projectDir = candidateDir;
-            break;
-          }
-        } catch {
-          // Directory doesn't exist, continue searching
-        }
-      }
-      if (txtPath) break; // Found in this location, stop searching
-    }
-
-    if (!txtPath) {
+    if (!located) {
       // 归档 TXT 缺失（目录被清理/后台生成失败）→ 降级 DB 组装：
       // 不再硬 404——弹窗/步骤分析仍可用，逐文件 analysis 为空。补齐需重新生成归档文件。
       const fallback = this.buildFallbackArchiveDetail(pmItem);
       fallback.summary = `（归档文件缺失，以下信息由数据库组装）\n${fallback.summary}`;
       return { ...fallback, scoreDetail };
     }
+    const { projectDir } = located;
 
     // Read and parse the TXT file
-    const txtContent = await readFile(txtPath, 'utf8');
+    const txtContent = await readFile(located.txtPath, 'utf8');
 
     // Parse the TXT content into structured data
     const parsed = parseArchiveTxt(txtContent);
@@ -6641,7 +6721,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
           fileName: att.fileName,
           mimeType: att.mimeType,
           fileSize: att.fileSize,
-          filePath: projectDir ? join(projectDir, stageDir, att.fileName) : null,
+          // 归档时文件名先清洗后落盘（审计第 2 处 N5-1）：这里的路径同样用清洗后的名字
+          filePath: join(projectDir, stageDir, safeFileName(att.fileName)),
           // Get analysis from parsed data, matching by index or filename
           analysis: parsedFiles[index]?.analysis || parsedFiles.find(f => f.fileName === att.fileName)?.analysis || '',
         })),
@@ -6711,51 +6792,31 @@ ${JSON.stringify(algorithmResult, null, 2)}
       throw new NotFoundException('项目尚未归档。');
     }
 
-    // Build file path
-    // Primary path: local archive (uploads/archive)
-    const localArchiveBasePath = resolve(process.cwd(), 'uploads', 'archive');
-    // Backup path: NAS storage
-    const nasArchiveBasePath = process.env.NAS_PATH || '/home/swhi/nas_procurement';
-    const nasArchivePath = join(nasArchiveBasePath, 'ProcurementData');
-
-    const monthStr = `${archivedAt.getFullYear()}年${String(archivedAt.getMonth() + 1).padStart(2, '0')}月`;
-    const localMonthDir = join(localArchiveBasePath, monthStr);
-    const nasMonthDir = join(nasArchivePath, monthStr);
-
-    // Try to find the project directory - local first, then NAS
-    let projectDir: string | null = null;
-
-    for (const monthDir of [localMonthDir, nasMonthDir]) {
-      const exactDir = join(monthDir, pmItem.title);
-      try {
-        await access(exactDir);
-        projectDir = exactDir;
-        break;
-      } catch {
-        let suffix = 1;
-        while (suffix < 100) {
-          const suffixedDir = join(monthDir, `${pmItem.title}（${suffix}）`);
-          try {
-            await access(suffixedDir);
-            projectDir = suffixedDir;
-            break;
-          } catch {
-            suffix++;
-          }
-        }
-        if (projectDir) break; // Found in this location
-      }
-    }
-
-    if (!projectDir) {
+    // 按归档钩子定位归档目录（与归档详情共用同一个定位函数；审计第 2 处 N5-2）
+    const located = await this.locateArchiveProjectDir({
+      title: pmItem.title, projectCode: pmItem.projectCode, archivedAt, archiveHook: pmItem.archiveHook,
+    });
+    if (!located) {
       throw new NotFoundException('未找到归档目录。');
     }
 
-    const filePath = join(projectDir, `${stage.stageOrder}.${stage.stageName}`, attachment.fileName);
+    // 取文件：候选文件名（清洗后的在前、库里原名在后）逐个试，每个先确认落在项目目录之内
+    // （审计第 2 处 N5-3：不再直接拿库里的附件名拼路径）
+    const stageDirName = `${stage.stageOrder}.${stage.stageName}`;
+    let filePath: string | null = null;
+    for (const candidateName of archiveFileCandidates(attachment.fileName)) {
+      const candidate = join(located.projectDir, stageDirName, candidateName);
+      if (!isPathInside(located.projectDir, candidate)) continue;
+      try {
+        await access(candidate);
+        filePath = candidate;
+        break;
+      } catch {
+        // 这个名字下没有文件，试下一个
+      }
+    }
 
-    try {
-      await access(filePath);
-    } catch {
+    if (!filePath) {
       throw new NotFoundException('未找到归档文件。');
     }
 
@@ -6775,6 +6836,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     const mimeType = mimeTypes[ext] || 'application/octet-stream';
 
+    // 恒带 nosniff：浏览器不得越过给出的类型自行嗅探（审计第 2 处 N9-1）
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(attachment.fileName)}"`);
 
@@ -6969,14 +7032,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
       .resolveActionable('BOND_REFUND_DUE', `/projects?projectId=${projectId}`)
       .catch(() => {});
 
-    // 磁盘文件 best-effort（事务已提交；失败仅留孤儿文件，与 deleteAttachment 容错口径一致）
+    // 磁盘文件 best-effort（事务已提交；失败仅留孤儿文件，与 deleteAttachment 容错口径一致）。
+    // 两轨文件都交给 removeAttachmentFiles：本地路径只出自解析函数，键不在白名单的存量行不碰任何文件
     for (const att of attachments) {
       try {
-        await unlink(resolve(process.cwd(), 'uploads', att.objectKey));
+        await removeAttachmentFiles(att.objectKey);
       } catch {
         // 文件可能已不存在，继续
       }
-      await removeAttachmentCopy(att.objectKey); // MinIO 副本双清（内部吞错）
     }
 
     return { success: true };
@@ -7005,14 +7068,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
     // 冻结锁（2026-09-27）：已完成的 03 正式盖章版不可删除（防归档断链）
     await this.assertAttachmentNotFrozen(attachment);
 
-    // Delete the file from filesystem
-    const filePath = resolve(process.cwd(), 'uploads', attachment.objectKey);
+    // 两轨文件交 removeAttachmentFiles（2026-12 审计第 2 处）：本地路径只出自解析函数；
+    // 键不在白名单的存量行不碰任何文件，数据库行照常删——否则这种行永远删不掉
     try {
-      await unlink(filePath);
-    } catch {
-      // File may not exist, continue with database deletion
+      await removeAttachmentFiles(attachment.objectKey);
+    } catch (err) {
+      // 文件删除是尽力而为：不让它挡住下面的数据库行删除
+      this.logger.warn(`[deleteAttachment] 附件文件清理失败（行照删）: ${JSON.stringify(attachment.objectKey).slice(0, 120)} — ${(err as Error)?.message ?? err}`);
     }
-    await removeAttachmentCopy(attachment.objectKey); // MinIO 副本双清（内部吞错）
 
     // Delete the attachment record
     await this.prisma.attachment.delete({
@@ -7757,24 +7820,24 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
 
   /**
-   * 读取项目管理阶段附件文本。persistUploadedFile 将附件保存至本地
-   * uploads/project-management/<storedFileName>，objectKey 为其相对路径。
-   * 优先读取本地文件，缺失时回退 MinIO，以兼容对象存储中的附件。
+   * 读取项目管理阶段附件文本：本地优先，缺失时回退对象存储副本（兼容容器重建后只剩副本的附件）。
+   * 路径只出自 ensureAttachmentLocal——它经 resolveLocalAttachmentPath 过白名单；键不在白名单内时抛 400，
+   * 不再按原始全键去对象存储取（2026-12 审计第 2 处：此前那一步桶内任意对象都读得出）。
+   * 调用点（分析与归档）都包着 try/catch，遇到这种键只跳过这一个文件。
    */
 
   private async readAttachmentText(objectKey: string, mimeType?: string | null, fileName?: string): Promise<string> {
+    const localPath = await this.ensureAttachmentLocal(objectKey);
+    if (!localPath) {
+      throw new NotFoundException({
+        error: '附件文件缺失（本地与对象存储均未找到）',
+        code: 'ATTACHMENT_FILE_MISSING',
+      });
+    }
     const storedName = objectKey.split('/').pop() ?? objectKey;
-    const localPath = resolve(getUploadDir(), storedName);
+    const buffer = await readFile(localPath);
     // 出口剔除替换符（2026-10-15 公告乱码实录）：解析器偶发产出含 U+FFFD 的文本，
     // 直接落 text 缓存后每次提取都带着乱码进字段/公告
-    try {
-      const stat = await (await import('fs/promises')).stat(localPath).catch(() => null);
-      if (stat?.isFile()) {
-        const buffer = await (await import('fs/promises')).readFile(localPath);
-        return stripMojibake(await this.documentParser.parse(buffer, mimeType ?? '', fileName ?? storedName));
-      }
-    } catch { /* 本地读取失败继续尝试 MinIO */ }
-    const buffer = await this.storage.download(objectKey);
     return stripMojibake(await this.documentParser.parse(buffer, mimeType ?? '', fileName ?? storedName));
   }
 
@@ -8376,7 +8439,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
   /** 双轨读（2026-11-20）：本地优先；miss 则从 MinIO 副本物化回本地后返回路径；两轨皆失返 null。 */
   private async ensureAttachmentLocal(objectKey: string): Promise<string | null> {
-    const localPath = resolve(process.cwd(), 'uploads', objectKey);
+    // 路径只出自解析函数（2026-12 审计第 2 处）：键不在三个白名单前缀内、形态不安全，一律 400，两轨都不碰
+    const localPath = resolveLocalAttachmentPath(objectKey);
     // M5 防御：stat 抛错或返回非 Promise（测试桩未配置）都按 miss 走，不炸 TypeError
     const st = await Promise.resolve(stat(localPath)).catch(() => null);
     if (st && typeof (st as { isFile?: () => boolean }).isFile === 'function' && (st as { isFile: () => boolean }).isFile()) {
@@ -8397,7 +8461,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return localPath;
   }
 
-  /** 直接返回附件原始文件（供 iframe 查看模式使用）。 */
+  /**
+   * 直接返回附件原始文件（供 iframe 查看模式使用）。
+   * mimeType 是按文件头识别的结果（认不出为 application/octet-stream），不回库里声明的类型——
+   * 那是上传时的自报，存量行可能把网页脚本存成了「PDF」（审计第 2 处 N9-1）。
+   */
   async getAttachmentFile(attachmentId: string): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
     const attachment = await this.prisma.attachment.findUnique({
       where: { id: attachmentId },
@@ -8412,7 +8480,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
       });
     }
     const buffer = await readFile(filePath);
-    return { buffer, mimeType: attachment.mimeType, fileName: attachment.fileName };
+    return {
+      buffer,
+      mimeType: detectMimeByMagic(buffer.subarray(0, 4096)) ?? 'application/octet-stream',
+      fileName: attachment.fileName,
+    };
   }
 
   /** 获取项目附件文件的纯文本内容（保留供旧代码兼容）。 */
@@ -8479,8 +8551,12 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     // 删除旧附件并连接新附件到同一阶段
     await this.prisma.attachment.delete({ where: { id: oldAttachment.id } });
-    try { await unlink(resolve(process.cwd(), 'uploads', oldAttachment.objectKey)); } catch {}
-    await removeAttachmentCopy(oldAttachment.objectKey); // MinIO 副本双清（内部吞错）
+    // 旧附件的两轨文件交 removeAttachmentFiles（本地路径只出自解析函数）
+    try {
+      await removeAttachmentFiles(oldAttachment.objectKey);
+    } catch (err) {
+      this.logger.warn(`[replaceAttachmentWithText] 旧附件文件清理失败: ${JSON.stringify(oldAttachment.objectKey).slice(0, 120)} — ${(err as Error)?.message ?? err}`);
+    }
 
     // 找到刚创建的附件记录并关联到原阶段
     const createdAttachment = await this.prisma.attachment.findFirst({
@@ -8840,10 +8916,11 @@ ${JSON.stringify(algorithmResult, null, 2)}
     userId?: string,
     changeSummary?: string,
   ) {
-    const src = resolve(process.cwd(), 'uploads', objectKey);
+    // 源文件与修订版本的目标路径都只出自解析函数：源键不合规时 400，不去读别的文件
+    const src = resolveLocalAttachmentPath(objectKey);
     const data = await readFile(src);
     const versionKey = `tender-doc-versions/${objectKey}-${Date.now()}.docx`;
-    const dest = resolve(process.cwd(), 'uploads', versionKey);
+    const dest = resolveLocalAttachmentPath(versionKey);
     await mkdir(dirname(dest), { recursive: true });
     await writeFile(dest, data);
     await this.prisma.attachmentVersion.create({

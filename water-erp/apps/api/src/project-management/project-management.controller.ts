@@ -43,6 +43,7 @@ import { CompanyScopeService } from '../company/company-scope';
 import { PmiOwnershipGuard } from './pmi-ownership.guard';
 import { PmiPending } from './pmi-pending.interceptor';
 import { PmiStageUploadService } from './pmi-stage-upload.service';
+import { isInlineAttachmentMime } from '../upload/file-content-policy';
 import { ApiOperation } from '@nestjs/swagger';
 
 @Roles('leader', 'admin', 'staff')
@@ -201,10 +202,9 @@ export class ProjectManagementController {
   ) {
     // 公司归属从登录人后端取（写时快照），不信任前端传入
     const stamp = await this.companyScope.stampFor(user);
-    // 项目归属同样以服务端登录身份为准：前端 fetchCurrentUser 存在竞态（未加载完时
-    // createdById=undefined → 项目无主，隔离过滤下任何人都看不到）。dto 值仅作无会话时的兜底。
-    const dtoWithOwner = { ...dto, createdById: user?.sub ?? dto.createdById };
-    return this.projectManagementService.createFromInitiation(dtoWithOwner, stamp);
+    // 创建人与附件认领都以登录人为准（2026-12 审计第 2 处）：请求体不再带创建人，
+    // 前端 fetchCurrentUser 没加载完时曾把项目建成无主，隔离过滤下谁都看不到
+    return this.projectManagementService.createFromInitiation(dto, stamp, user?.sub);
   }
 
   @PmiPending('ai-identify-field')
@@ -586,8 +586,12 @@ export class ProjectManagementController {
     @Res() res: Response,
   ) {
     const data = await this.projectManagementService.getAttachmentFile(attachmentId);
-    res.setHeader('Content-Type', data.mimeType);
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(data.fileName)}"`);
+    // 类型只认服务按文件头识别的结果：PDF 与图片内联预览，其余一律按附件下发、类型统一为 octet-stream；
+    // 恒带 nosniff，浏览器不得自行嗅探（审计第 2 处 N9-1）
+    const inline = isInlineAttachmentMime(data.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', inline ? data.mimeType : 'application/octet-stream');
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(data.fileName)}"`);
     res.send(data.buffer);
   }
 
