@@ -76,4 +76,15 @@ describe('printRequestLine（设计稿 6.3）', () => {
     expect(spies.log).not.toHaveBeenCalled();
     expect(spies.error).not.toHaveBeenCalled();
   });
+
+  it('项目段取自 meta.project（2026-12-08）：4xx 行同样带；形状不对就不带', () => {
+    const project = { kind: 'pmi' as const, id: 'cmvt4oyta02lguur8a8ep21b5', code: 'DMGY-TP-2026103006', name: '1030谈判采购003' };
+    printRequestLine(mk({ meta: { action: 'AI 分析项目', project } }));
+    expect(spies.log.mock.calls).toEqual([['→ AI 分析项目〔项目 DMGY-TP-2026103006 · 1030谈判采购003〕 GET /api/x 200 5ms']]);
+    printRequestLine(mk({ statusCode: 403, meta: { action: '读取', project } }), new ForbiddenException());
+    expect(spies.warn.mock.calls[0][0]).toBe('→ 读取〔项目 DMGY-TP-2026103006 · 1030谈判采购003〕 GET /api/x 403 5ms [FORBIDDEN] 无权访问该功能 参数={"a":1}');
+    spies.log.mockClear();
+    printRequestLine(mk({ meta: { action: '读取', project: { kind: 'bid', id: 'x' } as any } }));
+    expect(spies.log.mock.calls).toEqual([['→ 读取 GET /api/x 200 5ms']]);
+  });
 });
