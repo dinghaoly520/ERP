@@ -65,7 +65,7 @@ describe('公告金额文字模式 — 计划分支', () => {
       bidder1Price: '按合同约定',
     } as any);
     const limit = plan.find((r) => r.targetText === '最高限价1')!;
-    expect(limit.replacementText).toBe('最高限价详见磋商文件。');
+    expect(limit.replacementText).toBe('最高限价：详见磋商文件。'); // 2026-12-08 补冒号
     expect(limit.replaceWholeParagraph).toBe(true);
     const award = plan.find((r) => r.targetText === '中标金额1')!;
     expect(award.replacementText).toBe('钻机采购的中标单位为某供应商，中标金额为按合同约定。');
@@ -137,7 +137,7 @@ describe('公告金额文字模式 — 真实模板渲染', () => {
       } as any),
     );
     const text = xmlText(rendered);
-    expect(text).toContain('最高限价详见磋商文件。');
+    expect(text).toContain('最高限价：详见磋商文件。'); // 2026-12-08 补冒号
     expect(text).toContain('钻机采购的中标单位为某供应商，中标金额为按合同约定。');
     expect(text).not.toContain('（含税价）');
   });

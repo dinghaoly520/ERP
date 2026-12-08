@@ -2869,11 +2869,12 @@ export function buildWinningBidAnnouncementPlan(
     { targetText: '项目简要说明', ...buildReplacement('项目简要说明', answers.projectBriefDescription), isHierarchicalText: true },
     // 模板占位符为编号式：{{最高限价1}}（大写）/ {{最高限价2}}（小写）——
     // 与询比/竞价/邀请招标公告同一套口径（旧版括号式目标在模板中不存在 → 占位符原样残留）
-    // 金额文字模式（2026-12-02）：整段替换为「最高限价原文。」（与预览端同口径）
+    // 金额文字模式（2026-12-02；2026-12-08 用户裁定补冒号）：整段替换为「最高限价：原文。」
+    //（与预览端同口径，亦与采购公告族「2、最高限价：原文。」句式对齐）
     ...(isTextAmount(answers.maxPrice)
       ? ([{
           targetText: '最高限价1',
-          replacementText: `最高限价${(answers.maxPrice ?? '').trim()}。`,
+          replacementText: `最高限价：${(answers.maxPrice ?? '').trim()}。`,
           highlight: false,
           replaceWholeParagraph: true,
         }] as TemplateReplacement[])

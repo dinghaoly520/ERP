@@ -741,7 +741,7 @@ function WinningBidAnnouncementPreview({
           三、采购限价：
           <br />
           {isTextAmount(draft.maxPrice)
-            ? <>最高限价{PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}。</>
+            ? <>最高限价：{PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}。</>
             : <>最高限价人民币{PV((draft as Record<string, string>).maxPriceChinese ?? "", "{{最高限价（大写）}}", "maxPriceChinese" as AnnouncementFieldKey)}（¥
               {PV(draft.maxPrice, "{{最高限价（小写）}}", "maxPrice")}）（含税价）。</>}
         </p>
