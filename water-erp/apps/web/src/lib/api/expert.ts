@@ -203,9 +203,11 @@ export function previewExtraction(data: {
   return api.post<ExtractionPreview>('/expert-admin/extract', data);
 }
 
-/** 批量专家画像（2026-11-04）：抽取结果重进/恢复场景（本地重建 preview、候选池为空）补拉联系方式与五指标 */
-export function fetchExtractionProfiles(userIds: string[]) {
-  return api.post<{ items: CandidatePoolItem[] }>('/expert-admin/extract/profiles', { userIds });
+/** 批量专家画像（2026-11-04）：抽取结果重进/恢复场景（本地重建 preview、候选池为空）补拉联系方式与五指标。
+ *  请求带项目（2026-12-08 审计第 4 处）：电话按人给明文或掩码——在本项目名单内、或属登录人公司视野的
+ *  给明文并留痕，其余给掩码（前 3 后 4）；五项指标人人照常有。 */
+export function fetchExtractionProfiles(projectId: string, userIds: string[]) {
+  return api.post<{ items: CandidatePoolItem[] }>('/expert-admin/extract/profiles', { projectId, userIds });
 }
 
 /** 组队逻辑总结（2026-11-04）：重进/恢复场景 AI 按已分配评审组名单总结组队逻辑 */

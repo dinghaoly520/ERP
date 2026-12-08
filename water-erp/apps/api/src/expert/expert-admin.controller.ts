@@ -178,12 +178,15 @@ export class ExpertAdminController {
   }
 
   @Post('extract/profiles')
-  @ApiOperation({ summary: '批量专家画像（抽取结果重进/恢复场景补拉）：联系方式+库内等级/履职等级/负荷/参评数/偏离度，与抽取候选池同口径' })
-  extractionProfiles(@Body() body: { userIds?: string[] }) {
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（与同族路由同一把；例外仅 admin）——请求必须带项目
+  @ApiOperation({ summary: '批量专家画像（抽取结果重进/恢复场景补拉）：联系方式+库内等级/履职等级/负荷/参评数/偏离度，与抽取候选池同口径；电话按项目名单与公司视野给明文或掩码，明文留痕' })
+  extractionProfiles(@Body() body: { projectId?: string; userIds?: string[] }, @Request() req: any) {
+    const projectId = String(body?.projectId ?? '').trim();
+    if (!projectId) throw new BadRequestException({ error: '缺少项目', code: 'PROJECT_ID_REQUIRED' });
     const userIds = Array.isArray(body?.userIds)
       ? body.userIds.filter((x) => typeof x === 'string' && x.trim()).slice(0, 30)
       : [];
-    return this.extractionService.candidateProfiles(userIds);
+    return this.extractionService.candidateProfiles(projectId, userIds, req.user, req.ip);
   }
 
   @Post('extract/analysis')

@@ -46,3 +46,19 @@ test('种子导入已下线：工作台转发白名单里不再有它（2026-12-
   // 对照：同一个白名单里 CSV 导入那一条还在——列举没有失效，「不在」才说明是删了
   assert.match(proxy, /'\/api\/expert-admin\/import-csv'/);
 });
+
+test('批量画像：请求带上项目，调用处传的是当前项目（2026-12-08 审计第 4 处）', () => {
+  const api = stripComments(read('api/expert.ts'));
+  assert.match(api, /export function fetchExtractionProfiles\(projectId: string, userIds: string\[\]\)/);
+  assert.match(api, /'\/expert-admin\/extract\/profiles', \{ projectId, userIds \}/);
+  const page = stripComments(read('../app/(main)/expert/extract/page.tsx'));
+  const calls = [...page.matchAll(/fetchExtractionProfiles\(([^)]*)\)/g)];
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].replace(/\s+/g, ''), 'pid,needIds');
+  const effect = page.slice(page.indexOf('const profileFetchedKeyRef'), page.indexOf('alternativeExperts, pid]'));
+  // 截出来的是那一段：起点找得到、终点在起点之后
+  assert.ok(page.indexOf('const profileFetchedKeyRef') >= 0 && page.indexOf('alternativeExperts, pid]') > page.indexOf('const profileFetchedKeyRef'));
+  assert.match(effect, /!pid/);      // 没有项目时不发请求
+  // 同一批人在另一个项目下要重新拉（明文还是掩码按项目判）：去重键里带上项目
+  assert.match(effect, /const key = `\$\{pid\}\|\$\{needIds\.sort\(\)\.join\(','\)\}`;/);
+});

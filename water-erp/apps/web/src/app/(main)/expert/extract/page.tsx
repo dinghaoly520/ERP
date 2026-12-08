@@ -1564,18 +1564,22 @@ export function ExpertExtractPage({
   const demandRepTempIds = useMemo(() => new Set(demandRepPersons.filter(p => p.isTemp).map(p => p.userId)), [demandRepPersons]);
 
   // 画像补齐（2026-11-04）：重进/恢复场景本地重建的 preview 候选池为空、需求方代表不在池内——
-  // 对结果表中不在候选池的行批量补拉联系方式+五指标（与抽取候选池同口径），失败静默保持「—」
+  // 对结果表中不在候选池的行批量补拉联系方式+五指标（与抽取候选池同口径），失败静默保持「—」。
+  // 请求带项目（2026-12-08 审计第 4 处）：电话是明文还是掩码由接口按项目名单与登录人公司逐人判；
+  // 没有项目时不发请求；同一批人换了项目要重新拉，去重键里带上项目
   const profileFetchedKeyRef = useRef('');
   useEffect(() => {
+    if (!pid) return;
     const poolIds = new Set((preview?.candidatePool || []).map(c => c.userId));
     const needIds = [...new Set([
       ...demandRepItems.map(d => d.userId),
       ...(preview ? [...selectedExperts, ...alternativeExperts].map(s => s.userId) : []),
     ].filter(id => id && !poolIds.has(id)))];
-    const key = needIds.sort().join(',');
-    if (!key || profileFetchedKeyRef.current === key) return;
+    if (needIds.length === 0) return;
+    const key = `${pid}|${needIds.sort().join(',')}`;
+    if (profileFetchedKeyRef.current === key) return;
     profileFetchedKeyRef.current = key;
-    fetchExtractionProfiles(needIds).then(res => {
+    fetchExtractionProfiles(pid, needIds).then(res => {
       if (!res.items?.length) return;
       setPreview(p => {
         if (!p) return p;
@@ -1583,7 +1587,7 @@ export function ExpertExtractPage({
         return { ...p, candidatePool: [...p.candidatePool, ...res.items.filter(i => !existing.has(i.userId))] };
       });
     }).catch(() => {});
-  }, [preview, demandRepItems, selectedExperts, alternativeExperts]);
+  }, [preview, demandRepItems, selectedExperts, alternativeExperts, pid]);
   // 需求方代表 userId → 真实专业（demandRepPersons 配置时选取的专业）
   const demandRepSpecialtyMap = useMemo(() => {
     const m = new Map<string, string>();
