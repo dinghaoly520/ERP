@@ -23,6 +23,35 @@ async function loginAs(app: INestApplication, username: string, password: string
   return Array.isArray(cookie) ? cookie : cookie ? [cookie] : [];
 }
 
+/** 轮询等到 probe 给出真值（至多 3 秒）：带项目主键的请求要等解析完才打行、才落库 */
+async function until<T>(probe: () => Promise<T | null | undefined | false>): Promise<NonNullable<T>> {
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    const v = await probe();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() > deadline) throw new Error('等不到预期的状态');
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+/** 打开请求完成行并收进行来（2xx 走 log、4xx 走 warn）；用完调 restore */
+function captureRequestLines(): { lines: string[]; restore: () => void } {
+  const previous = process.env.HTTP_ACCESS_LOG;
+  process.env.HTTP_ACCESS_LOG = 'on';
+  const lines: string[] = [];
+  const spies = (['log', 'warn'] as const).map((m) =>
+    jest.spyOn(Logger.prototype, m).mockImplementation((message: unknown) => { lines.push(String(message)); }));
+  return {
+    lines,
+    restore: () => {
+      spies.forEach((s) => s.mockRestore());
+      if (previous === undefined) delete process.env.HTTP_ACCESS_LOG; else process.env.HTTP_ACCESS_LOG = previous;
+    },
+  };
+}
+
+const metaProject = (row: { meta: unknown }) => (row.meta as { project?: unknown } | null)?.project;
+
 describe('OperationLog (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
@@ -53,6 +82,31 @@ describe('OperationLog (e2e)', () => {
   afterAll(async () => {
     await app.close();
   });
+
+  /** 一个阶段是 OPENING 的投标项目（没有归属公司）；测试结束删掉它与它产生的日志行 */
+  async function makeProject() {
+    const suffix = String(Date.now());
+    return prisma.bidProject.create({ data: {
+      projectCode: `BID-LOGP-${suffix}`, name: `日志项目名测试${suffix}`, stage: 'OPENING', procurementMethod: '公开招标',
+      openTime: new Date('2099-12-31T09:00:00Z'), deadline: new Date('2099-12-30T17:00:00Z'),
+    } });
+  }
+  async function cleanupProject(projectId: string) {
+    await prisma.operationLog.deleteMany({ where: { path: { startsWith: `/api/bid/projects/${projectId}` } } });
+    await prisma.bidProject.deleteMany({ where: { id: projectId } });
+  }
+  /** 这条路径最新的一行日志（请求收尾后解析项目名要一会儿，所以由调用方轮询到有为止） */
+  async function latestRow(path: string) {
+    return (await prisma.operationLog.findMany({ where: { path }, orderBy: { createdAt: 'desc' }, take: 1 }))[0];
+  }
+  /** 等到这条路径最新的日志行带上了项目 */
+  const rowWithProject = (path: string) => until(async () => {
+    const row = await latestRow(path);
+    return row && metaProject(row) ? row : null;
+  });
+  /** 等到完成行收进来：带项目段、方法、路径与状态码 */
+  const lineArrived = (lines: string[], proj: { projectCode: string; name: string }, methodAndPath: string) =>
+    until(async () => lines.find((l) => l.includes(`〔项目 ${proj.projectCode} · ${proj.name}〕 ${methodAndPath}`)));
 
   it('已认证请求被记录：带请求号、处理器与中文动作', async () => {
     // 样本取一条真实业务读（专家个人资料）。原样本 GET /api/auth/me 是会话自检，
@@ -241,6 +295,97 @@ describe('OperationLog (e2e)', () => {
     }
     for (const key of [...Object.keys(ACTION_LABEL_OVERRIDES), ...SENSITIVE_ROUTE_RULES.map((r) => `${r.method} ${r.path}`)]) {
       expect(routes.has(key)).toBe(true);
+    }
+  });
+
+  // ── 日志里带项目名（设计稿 2026-12-08-log-project-label）：样本路由三条——纯读（成功）、处理器抛错（拦截器的出错路）、
+  //    被类级的公司隔离守卫拒（守卫在拦截器之前，走异常过滤器）。项目不带归属公司，所以别的公司的人一定被拒 ──
+
+  it('带项目主键的请求：落库的 meta.project 有编号与名称，完成行带〔项目 …〕；关键词按编号、按名称都筛得到', async () => {
+    const capture = captureRequestLines();
+    const proj = await makeProject();
+    try {
+      const admin = await loginAs(app, 'Swhi-CGZX-admin', 'Swhi-CGZX-admin@2026', 'web');
+      const path = `/api/bid/projects/${proj.id}/score-items`;
+      await request(app.getHttpServer()).get(`${path}`).set('Cookie', admin).set('X-Portal', 'web').expect(200);
+      const row = await rowWithProject(path);
+      expect(metaProject(row)).toEqual({ kind: 'bid', id: proj.id, code: proj.projectCode, name: proj.name });
+      await lineArrived(capture.lines, proj, `GET ${path} 200 `);
+      for (const keyword of [proj.projectCode, proj.name]) {
+        const res = await request(app.getHttpServer())
+          .get(`/api/operation-log?keyword=${encodeURIComponent(keyword)}`)
+          .set('Cookie', admin).set('X-Portal', 'web').expect(200);
+        expect(res.body.items.some((r: { path: string }) => r.path === path)).toBe(true);
+      }
+    } finally {
+      capture.restore();
+      await cleanupProject(proj.id);
+    }
+  });
+
+  it('出错的请求（拦截器的出错路）同样带项目', async () => {
+    const capture = captureRequestLines();
+    const proj = await makeProject();
+    try {
+      const admin = await loginAs(app, 'Swhi-CGZX-admin', 'Swhi-CGZX-admin@2026', 'web');
+      // 项目已在开标阶段，「开放投递」是往回退：处理器抛 409，什么都没改
+      const path = `/api/bid/projects/${proj.id}/open-submission`;
+      await request(app.getHttpServer()).post(`${path}`).set('Cookie', admin).set('X-Portal', 'web').expect(409);
+      const row = await rowWithProject(path);
+      expect(row.statusCode).toBe(409);
+      expect(metaProject(row)).toMatchObject({ code: proj.projectCode, name: proj.name });
+      await lineArrived(capture.lines, proj, `POST ${path} 409 `);
+    } finally {
+      capture.restore();
+      await cleanupProject(proj.id);
+    }
+  });
+
+  it('被守卫拒绝的请求带项目落库，但非 admin 读不到、也搜不到；admin 读得到', async () => {
+    const capture = captureRequestLines();
+    const proj = await makeProject();
+    try {
+      const staff = await loginAs(app, 'Swhi-CGZX-05', 'Swhi-CGZX-05@2026', 'web');
+      const path = `/api/bid/projects/${proj.id}/expert-verification/logp-expert-0001/confirm-pairing-photo`;
+      await request(app.getHttpServer()).post(`${path}`).set('Cookie', staff).set('X-Portal', 'web').send({}).expect(403);
+      const row = await rowWithProject(path);
+      expect(row.statusCode).toBe(403);
+      expect(metaProject(row)).toMatchObject({ code: proj.projectCode, name: proj.name });
+      await lineArrived(capture.lines, proj, `POST ${path} 403 `);
+
+      // 库里有、控制台也有；这个人自己读出来没有，按名称也搜不到这一行
+      const mine = await request(app.getHttpServer())
+        .get(`/api/operation-log/my?path=${encodeURIComponent(path)}`)
+        .set('Cookie', staff).set('X-Portal', 'web').expect(200);
+      expect(mine.body.items[0]).toMatchObject({ statusCode: 403 });
+      expect(mine.body.items[0].meta.project).toBeUndefined();
+      const searched = await request(app.getHttpServer())
+        .get(`/api/operation-log/my?keyword=${encodeURIComponent(proj.name)}`)
+        .set('Cookie', staff).set('X-Portal', 'web').expect(200);
+      expect(searched.body.total).toBe(0);
+
+      const admin = await loginAs(app, 'Swhi-CGZX-admin', 'Swhi-CGZX-admin@2026', 'web');
+      const all = await request(app.getHttpServer())
+        .get(`/api/operation-log?path=${encodeURIComponent(path)}`)
+        .set('Cookie', admin).set('X-Portal', 'web').expect(200);
+      expect(all.body.items[0].meta.project).toMatchObject({ code: proj.projectCode, name: proj.name });
+    } finally {
+      capture.restore();
+      await cleanupProject(proj.id);
+    }
+  });
+
+  it('查不到项目时没有这个键', async () => {
+    const path = `/api/bid/projects/logp-not-exist-${Date.now()}/score-items`;
+    try {
+      const admin = await loginAs(app, 'Swhi-CGZX-admin', 'Swhi-CGZX-admin@2026', 'web');
+      const res = await request(app.getHttpServer()).get(`${path}`).set('Cookie', admin).set('X-Portal', 'web');
+      expect(res.status).toBeLessThan(500);
+      // 行是解析完才落库的：行在，说明查过了、没查到
+      const row = await until(() => latestRow(path));
+      expect(metaProject(row)).toBeUndefined();
+    } finally {
+      await prisma.operationLog.deleteMany({ where: { path: { startsWith: path } } });
     }
   });
 });
