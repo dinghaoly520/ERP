@@ -35,7 +35,9 @@ test('清空名单弹窗：说明与提示跟后端挡闸一致（2026-12-08 审
   const badgeLine = page.split('\n').find(l => l.includes('>上过项目</span>'));
   assert.ok(badgeLine, '名单行里要有「上过项目」徽标');
   assert.match(badgeLine!, /\{!live && bound &&/);
-  assert.match(badgeLine!, /var\(--warning\)/);
+  assert.match(badgeLine!, /bg-\[color-mix\(in_oklch,var\(--warning\)_12%,transparent\)\]/);
+  // 文字要压深：原色压在 12% 同色底上走查量出来只有 1.86:1，看不出等于没加（工作台里已有的压深写法）
+  assert.match(badgeLine!, /font-bold text-\[color-mix\(in_oklch,var\(--warning\)_70%,black\)\]">上过项目<\/span>/);
 
   // 指引走得通：同一页上有「退库」按钮
   assert.match(page, />退库<\/button>/);

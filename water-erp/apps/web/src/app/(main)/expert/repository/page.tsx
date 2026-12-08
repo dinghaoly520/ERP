@@ -817,7 +817,7 @@ export default function ExpertRepositoryPage() {
                       <span className="block truncate text-[13px] font-semibold text-[var(--foreground)]">
                         {e.displayName}
                         {live && <span className="ml-1.5 rounded bg-[color-mix(in_oklch,var(--danger)_12%,transparent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--danger)]">在评中</span>}
-                        {!live && bound && <span className="ml-1.5 rounded bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--warning)]">上过项目</span>}
+                        {!live && bound && <span className="ml-1.5 rounded bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] px-1.5 py-0.5 text-[10px] font-bold text-[color-mix(in_oklch,var(--warning)_70%,black)]">上过项目</span>}
                       </span>
                       <span className="block truncate text-[11px] text-[var(--muted-foreground)]">
                         {[e.expertProfile?.specialty, e.expertProfile?.employer ?? e.company].filter(Boolean).join(' · ') || '—'}
