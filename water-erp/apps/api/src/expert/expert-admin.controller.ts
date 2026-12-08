@@ -13,6 +13,7 @@ import { ExpertExtractionService } from './expert-extraction.service';
 import { ExpertMemoService } from './expert-memo.service';
 import { CreateExpertDto } from './dto/create-expert.dto';
 import { ExtractPreviewDto } from './dto/extract-preview.dto';
+import { ExtractionProfilesDto } from './dto/extract-profiles.dto';
 import { ConfirmExtractionDto } from './dto/confirm-extraction.dto';
 import { ExtractionNotifyDto } from './dto/extraction-notify.dto';
 import { CreateExpertEvaluationDto } from './dto/create-expert-evaluation.dto';
@@ -180,11 +181,12 @@ export class ExpertAdminController {
   @Post('extract/profiles')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（与同族路由同一把；例外仅 admin）——请求必须带项目
   @ApiOperation({ summary: '批量专家画像（抽取结果重进/恢复场景补拉）：联系方式+库内等级/履职等级/负荷/参评数/偏离度，与抽取候选池同口径；电话按项目名单与公司视野给明文或掩码，明文留痕' })
-  extractionProfiles(@Body() body: { projectId?: string; userIds?: string[] }, @Request() req: any) {
-    const projectId = String(body?.projectId ?? '').trim();
+  // 请求体是带装饰器的 DTO，不做 String() 强转：类型不对在校验管道就是 400（内联类型不校验，终审实证过）
+  extractionProfiles(@Body() dto: ExtractionProfilesDto, @Request() req: any) {
+    const projectId = (dto.projectId ?? '').trim();
     if (!projectId) throw new BadRequestException({ error: '缺少项目', code: 'PROJECT_ID_REQUIRED' });
-    const userIds = Array.isArray(body?.userIds)
-      ? body.userIds.filter((x) => typeof x === 'string' && x.trim()).slice(0, 30)
+    const userIds = Array.isArray(dto.userIds)
+      ? dto.userIds.filter((x) => typeof x === 'string' && x.trim()).slice(0, 30)
       : [];
     return this.extractionService.candidateProfiles(projectId, userIds, req.user, req.ip);
   }

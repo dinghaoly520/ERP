@@ -256,6 +256,22 @@ describe('专家库的破坏性动作与留痕（审计第 4 处）', () => {
       const res = await post(staffACookie, '/api/expert-admin/extract/profiles', { projectId: 'no-such-project', userIds: [expert.id] });
       expect(res.status).toBe(404);
     });
+
+    it('projectId 用数组形式（公司闸判断不了的类型）→ 400，没有画像、不留痕', async () => {
+      const { phone, idNumber } = nextIdentity();
+      const inRoster = await mkExpert('e2e-rg-数组形式用', companyAId, phone, idNumber);
+      await bindExpert(projectAId, inRoster.id, 'e2e-rg-数组形式用', 'confirmed');
+      const where = { entity: 'ExpertProfile', field: 'phone', targetId: inRoster.id } as const;
+      const logsBefore = await prisma.sensitiveAccessLog.count({ where });
+
+      // 乙公司的员工，把甲公司项目包在数组里——文本形式会被公司闸挡成 403（见上一条）
+      const res = await post(staffBCookie, '/api/expert-admin/extract/profiles', { projectId: [projectAId], userIds: [inRoster.id] });
+      expect(res.status).toBe(400);
+      expect(res.body?.code).toBe('VALIDATION_ERROR');
+      expect(res.body?.error).toBe('项目编号应为文本');
+      expect(res.body?.items).toBeUndefined();
+      expect(await prisma.sensitiveAccessLog.count({ where })).toBe(logsBefore);
+    });
   });
 
   describe('录入必须带身份证号', () => {
