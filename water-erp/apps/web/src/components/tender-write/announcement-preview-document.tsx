@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type {
   AnnouncementCategory,
   InvitedBiddingAnnouncementDraft,
@@ -832,8 +832,10 @@ function WinningBidAnnouncementPreview({
               {winnerEntries.map((w) => w.name.trim()).join("、")}
               ，{(draft as Record<string, string>).bidderPriceMode === "discount"
                 ? <>中标折扣分别为{winnerEntries.map((w) => w.price.trim()).join("、")}。</>
-                : <>中标金额分别为{winnerEntries.map((w) =>
-                    isTextAmount(w.price) ? w.price.trim() : <>人民币{w.price.trim()}（¥{w.price.trim()}）</>,
+                : <>中标金额分别为{winnerEntries.map((w, i) =>
+                    isTextAmount(w.price)
+                      ? w.price.trim()
+                      : <Fragment key={i}>人民币{w.price.trim()}（¥{w.price.trim()}）</Fragment>,
                   ).reduce<React.ReactNode[]>((acc, node, i) => (i === 0 ? [node] : [...acc, "、", node]), [])}{winnerEntries.every((w) => isTextAmount(w.price)) ? "" : "（含税价）"}。</>}
             </p>
           ) : (
