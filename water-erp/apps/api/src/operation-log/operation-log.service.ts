@@ -211,23 +211,23 @@ export class OperationLogService {
   async findAll(q: OperationLogQuery, viewerRole: string | null | undefined) {
     const limit = Math.min(q.limit ?? 50, 100);
     const offset = q.offset ?? 0;
-    const where = await this.buildWhere(q);
+    const where = await this.buildWhere(q, viewerRole);
     const [items, total] = await Promise.all([
       this.prisma.operationLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: limit, skip: offset }),
       this.prisma.operationLog.count({ where }),
     ]);
-    return { items: await this.withDisplayNames(this.maskBodiesForReader(items, viewerRole)), total };
+    return { items: await this.withDisplayNames(this.withholdFailedProjects(this.maskBodiesForReader(items, viewerRole), viewerRole)), total };
   }
 
   async findMine(userId: string, q: OperationLogQuery, viewerRole: string | null | undefined) {
     const limit = Math.min(q.limit ?? 50, 100);
     const offset = q.offset ?? 0;
-    const where: Prisma.OperationLogWhereInput = { ...(await this.buildWhere(q)), userId };
+    const where: Prisma.OperationLogWhereInput = { ...(await this.buildWhere(q, viewerRole)), userId };
     const [items, total] = await Promise.all([
       this.prisma.operationLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: limit, skip: offset }),
       this.prisma.operationLog.count({ where }),
     ]);
-    return { items: await this.withDisplayNames(this.maskBodiesForReader(items, viewerRole)), total };
+    return { items: await this.withDisplayNames(this.withholdFailedProjects(this.maskBodiesForReader(items, viewerRole), viewerRole)), total };
   }
 
   /** 非 admin 读者逐行重新打码请求体（admin 读到落库原文；`body` 为空的行不动）。
@@ -254,7 +254,33 @@ export class OperationLogService {
     return items.map((i) => ({ ...i, displayName: (i.userId && names.get(i.userId)) || i.username }));
   }
 
-  private async buildWhere(q: OperationLogQuery): Promise<Prisma.OperationLogWhereInput> {
+  /** admin 以外的读者读不到失败行（状态码不小于 400）里存的项目（设计稿 2026-12-08-log-project-label 5.7）——
+   *  查项目名时只验了主键的形状；被拒的那个请求可能带着别人的项目主键，守卫拒绝它的时候并没有读过那个项目，
+   *  带出来的话就成了「拿主键探一下、再从自己的操作历史里读出项目名」的口子。成功行照常带，admin 不受限。
+   *  只摘 project 一个键，其余 meta 照留；meta 只剩空对象就留空对象。 */
+  private withholdFailedProjects(items: OperationLog[], viewerRole: string | null | undefined): OperationLog[] {
+    if (viewerRole === 'admin') return items;
+    return items.map((row) => {
+      if (row.statusCode < 400) return row;
+      const meta = row.meta;
+      if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return row;
+      return { ...row, meta: Object.fromEntries(Object.entries(meta).filter(([key]) => key !== 'project')) };
+    });
+  }
+
+  /** 关键词也匹配日志里存的项目编号与名称（设计稿 5.8）。Json 路径过滤只对字符串值生效：
+   *  没有 project 键的行、或者键下不是字符串的行都不会命中。admin 以外的读者只对成功的行生效（见上一个方法）——
+   *  否则拿名称的片段去试、看命中条数，就能确认自己被拒的那个请求打在哪个项目上。 */
+  private projectKeywordClauses(keyword: string, viewerRole: string | null | undefined): Prisma.OperationLogWhereInput[] {
+    const byProject: Prisma.OperationLogWhereInput[] = [
+      { meta: { path: ['project', 'code'], string_contains: keyword } },
+      { meta: { path: ['project', 'name'], string_contains: keyword } },
+    ];
+    if (viewerRole === 'admin') return byProject;
+    return [{ AND: [{ statusCode: { lt: 400 } }, { OR: byProject }] }];
+  }
+
+  private async buildWhere(q: OperationLogQuery, viewerRole: string | null | undefined): Promise<Prisma.OperationLogWhereInput> {
     const where: Prisma.OperationLogWhereInput = {};
     if (q.userId) where.userId = q.userId;
     if (q.username) {
@@ -292,7 +318,7 @@ export class OperationLogService {
       if (q.endTime) (where.createdAt as any).lte = new Date(q.endTime);
     }
     if (q.keyword) {
-      where.OR = [{ path: { contains: q.keyword } }, { query: { contains: q.keyword } }];
+      where.OR = [{ path: { contains: q.keyword } }, { query: { contains: q.keyword } }, ...this.projectKeywordClauses(q.keyword, viewerRole)];
     }
     return where;
   }
