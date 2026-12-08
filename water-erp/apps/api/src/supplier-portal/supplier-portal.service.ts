@@ -3763,10 +3763,10 @@ export class SupplierPortalService {
         .slice()
         .sort((a, b) => a.rank - b.rank)[0] ?? null;
       facts.set(pid, {
-        // 中标人 = 本人名册行收到中标通知书，或本人结果行排名第一且被推荐且未废标——与
-        // deliverAwardLetter、公示、合同各读端同一判据。recommended 是「中标候选人」标记
-        // （见 getWinnerCount：最低价类办法与直接采购 1 名，其余默认 3 名），不等于中标人。
-        awarded: letterSet.has(pid) || (!!mine && mine.recommended && !mine.disqualified && mine.rank === 1),
+        // 中标人 = 本人名册行收到中标通知书，或本人结果行属定标事实 winner 集合（2026-12-08
+        // 多家中标改口径，与 deliverAwardLetter、公示、阳光推送各读端同一判据）。recommended
+        // 是「中标候选人」标记（见 getWinnerCount），不等于中标人。
+        awarded: letterSet.has(pid) || (!!mine && (mine as { winner?: boolean }).winner === true),
         myRank: mine?.rank ?? null,
         myScore: mine ? Number(mine.averageScore) : null,
         myEvalBidPrice: mine?.bidPrice != null ? Number(mine.bidPrice) : null,

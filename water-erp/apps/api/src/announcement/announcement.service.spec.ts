@@ -1683,9 +1683,9 @@ describe('AnnouncementService — 发布向导中标公告（WIN_BID_NOTICE）�
     },
     bidEvaluationResult: {
       findMany: jest.fn().mockResolvedValue([
-        { rank: 1, supplierName: '四川水发建设有限公司', bidPrice: 1539500, totalScore: 92.5, recommended: true, generatedAt },
-        { rank: 2, supplierName: '中科院成都信息技术股份有限公司', bidPrice: 1560000, totalScore: 88.1, recommended: true, generatedAt },
-        { rank: 3, supplierName: '四川省通信产业服务有限公司', bidPrice: 1580000, totalScore: 85.3, recommended: false, generatedAt },
+        { rank: 1, supplierName: '四川水发建设有限公司', bidPrice: 1539500, totalScore: 92.5, recommended: true, generatedAt, winner: true },
+        { rank: 2, supplierName: '中科院成都信息技术股份有限公司', bidPrice: 1560000, totalScore: 88.1, recommended: true, generatedAt, winner: false },
+        { rank: 3, supplierName: '四川省通信产业服务有限公司', bidPrice: 1580000, totalScore: 85.3, recommended: false, generatedAt, winner: false },
       ]),
     },
     announcement: {
@@ -1742,7 +1742,11 @@ describe('AnnouncementService — 发布向导中标公告（WIN_BID_NOTICE）�
     expect(linkage[0].data.publicityEnd).toBeUndefined();
     expect(linkage[0].data.metadata.winCandidates.winner).toMatchObject({ rank: 1, supplierName: '四川水发建设有限公司' });
     expect(linkage[0].data.metadata.winCandidates.candidates).toHaveLength(3);
-    expect(linkage[0].data.metadata.winCandidates.candidates[0]).toMatchObject({ supplierName: '四川水发建设有限公司', recommended: true });
+    expect(linkage[0].data.metadata.winCandidates.candidates[0]).toMatchObject({ supplierName: '四川水发建设有限公司', recommended: true, winner: true });
+    // 2026-12-08 多家中标：winners 全集随公告留档（单家=首位一行）
+    expect(linkage[0].data.metadata.winCandidates.winners).toEqual([
+      { rank: 1, supplierName: '四川水发建设有限公司', bidPrice: 1539500 },
+    ]);
   });
 
   it('update 草稿转发布缺起止 → 400 PUBLICITY_PERIOD_REQUIRED（定时发布路径同闸）', async () => {

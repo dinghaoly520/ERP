@@ -283,10 +283,12 @@ export class ContractService {
     projectId: string,
     input: { supplierId?: string; supplierName: string },
   ) {
-    const [evaluation, delivery] = await Promise.all([
-      this.prisma.bidEvaluationResult.findFirst({
-        where: { projectId, recommended: true, rank: 1, disqualified: false },
-        orderBy: { generatedAt: 'desc' },
+    // 2026-12-08 多家中标：定标事实 winner 集合（可多行；多家中标=多份合同，本方法按
+    // 入参 supplierId/supplierName 在集合内匹配一家）；通知书投递按同名校验一致
+    const [evaluationRows, delivery] = await Promise.all([
+      this.prisma.bidEvaluationResult.findMany({
+        where: { projectId, winner: true, disqualified: false },
+        orderBy: { rank: 'asc' },
         select: { supplierId: true, supplierName: true },
       }),
       this.prisma.awardLetterDelivery.findFirst({
@@ -295,14 +297,25 @@ export class ContractService {
         select: { supplierId: true, supplierName: true },
       }),
     ]);
-    if (evaluation && delivery && evaluation.supplierId !== delivery.supplierId) {
+    if (evaluationRows.length > 0 && delivery && !evaluationRows.some((r) => r.supplierId === delivery.supplierId)) {
       throw new ConflictException({
         error: '评审结果与成交通知书中的成交人不一致',
         code: 'CONTRACT_AWARD_CONFLICT',
       });
     }
-    const winner = evaluation ?? delivery;
+    // 单家（集合唯一或无集合时回退投递行）直接取该家；多家时按入参供应商名称在集合内匹配
+    //（input.supplierId 是门户 Supplier id、结果行存 BidSupplier id，不同域——id 校验留在下方
+    //  bidSupplier 解析之后既有Mismatch闸）
+    const winner = evaluationRows.length <= 1
+      ? (evaluationRows[0] ?? delivery)
+      : evaluationRows.find((r) => this.normalizedSupplierName(r.supplierName) === this.normalizedSupplierName(input.supplierName));
     if (!winner) {
+      if (evaluationRows.length > 1) {
+        throw new ConflictException({
+          error: '本项目为多家并列中标，请指明合同供应商（须为中标人之一）',
+          code: 'CONTRACT_SUPPLIER_AMBIGUOUS',
+        });
+      }
       throw new ConflictException({
         error: '线上项目尚未形成可核验的成交结果',
         code: 'CONTRACT_AWARD_NOT_FOUND',

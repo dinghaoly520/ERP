@@ -531,7 +531,8 @@ export class PlatformPushService {
       supplierName: r.supplierName, rank: r.rank, bidPrice: dec(r.bidPrice), totalScore: dec(r.totalScore),
     });
     if (kind === 'winner') {
-      const first = rows.find((r) => r.rank === 1 && !r.disqualified);
+      // 2026-12-08 多家中标：定标事实 winner 集合首位（winners 全集由 callers 按需取）
+      const first = rows.find((r) => (r as { winner?: boolean }).winner === true);
       return first ? toRow(first) : null;
     }
     return rows.filter((r) => r.recommended && !r.disqualified).map(toRow);

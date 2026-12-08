@@ -590,7 +590,8 @@ describe('ContractService — 线上成交合同绑定真实供应商', () => {
         findFirst: jest.fn().mockResolvedValue({ id: 'pmi-1', companyId: 'company-a' }),
       },
       bidProject: { findFirst: jest.fn().mockResolvedValue(PROJECT) },
-      bidEvaluationResult: { findFirst: jest.fn().mockResolvedValue(WINNER) },
+      // 2026-12-08 多家中标：resolveOnlineContractSupplier 读定标事实 winner 集合（findMany）
+      bidEvaluationResult: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([WINNER]) },
       awardLetterDelivery: { findFirst: jest.fn().mockResolvedValue(null) },
       bidSupplier: { findFirst: jest.fn().mockResolvedValue(REAL_SUPPLIER) },
       supplier: {
@@ -661,7 +662,7 @@ describe('ContractService — 线上成交合同绑定真实供应商', () => {
 
   it('评审结果缺失时可从已交付的成交通知书解析真实供应商', async () => {
     const { subject, prisma } = createSubject();
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(null);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([]);
     prisma.awardLetterDelivery.findFirst.mockResolvedValue({
       supplierId: 'bid-supplier-1', supplierName: '供应商甲', deliveredAt: new Date(),
     });
@@ -705,7 +706,7 @@ describe('ContractService — 线上成交合同绑定真实供应商', () => {
 
   it('存在线上项目但尚无中标或通知书时不得提前生成 offline 合同', async () => {
     const { subject, prisma } = createSubject();
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue(null);
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([]);
     prisma.awardLetterDelivery.findFirst.mockResolvedValue(null);
 
     await expect(subject.create({
@@ -726,7 +727,7 @@ describe('ContractService — 线上成交合同绑定真实供应商', () => {
       projectId: null,
       supplierId: expect.stringMatching(/^offline-/),
     });
-    expect(prisma.bidEvaluationResult.findFirst).not.toHaveBeenCalled();
+    expect(prisma.bidEvaluationResult.findMany).not.toHaveBeenCalled();
   });
 
   it('伪造跨公司 PMI 不得被当作线下项目绕过', async () => {

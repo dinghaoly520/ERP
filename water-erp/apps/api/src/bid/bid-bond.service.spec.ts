@@ -13,7 +13,7 @@ describe('BidBondService — 保证金逐家退还 (A-105)', () => {
       bidSupplier: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
       bidOpeningRecord: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
-      bidEvaluationResult: { findFirst: jest.fn() },
+      bidEvaluationResult: { findFirst: jest.fn(), findMany: jest.fn() }, // findMany=定标事实 winner 集合（2026-12-08）
       // C2 三写事务化：事务直通（tx 即 prisma mock）；兼容 batch 模式（同 bid.service.spec 共享骨架双模式口径）
       $transaction: jest.fn(async (callbackOrOps: any) => {
         if (typeof callbackOrOps === 'function') {
@@ -114,7 +114,7 @@ describe('BidBondService — 保证金逐家退还 (A-105)', () => {
       { supplierName: '丙公司', bondReturnedAt: null, bondReturnReason: '弄虚作假' },
     ]);
     prisma.bidOpeningRecord.findMany.mockResolvedValue([{ supplierName: '乙公司', bondStatus: '足额到账' }]);
-    prisma.bidEvaluationResult.findFirst.mockResolvedValue({ supplierName: '中标公司' });
+    prisma.bidEvaluationResult.findMany.mockResolvedValue([{ supplierName: '中标公司' }]); // 2026-12-08 winner 集合
 
     const res = await service.listBondReturns('p1');
     expect(res.rows).toHaveLength(3);
