@@ -31,9 +31,9 @@ describe('A-113 唱标字段配置入口（PUT opening-field-config / 模板 app
     };
     const openingRecord = new BidOpeningRecordService(prisma, {} as any);
     const workTemplates = new WorkTemplateService(prisma);
-    // BidController 其余依赖本用例路径不触碰，占位即可
+    // BidController 其余依赖本用例路径不触碰，占位即可（第 11 参 prisma 2026-12-07 进构造——评分标准导出一致性指纹用）
     const stub = () => ({}) as any;
-    bidController = new BidController(stub(), stub(), stub(), stub(), stub(), stub(), stub(), openingRecord, stub(), workTemplates);
+    bidController = new BidController(stub(), stub(), stub(), stub(), stub(), stub(), stub(), openingRecord, stub(), workTemplates, prisma);
     wtController = new WorkTemplateController(workTemplates, openingRecord);
   });
 

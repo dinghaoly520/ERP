@@ -264,7 +264,9 @@ describe('专家管理 ExpertAdmin (e2e)', () => {
     if (projects.status === 200 && Array.isArray(projects.body) && projects.body.length > 0) {
       projectId = projects.body[0].id;
     } else {
-      // 空库自建最小项目，保证抽取链路一定被执行（不再静默跳过）
+      // 空库自建最小项目，保证抽取链路一定被执行（不再静默跳过）。
+      // 公司隔离（2026-12-07）：抽取预览按项目归属公司校验经办人，自建项目必须落在登录领导的公司——
+      // 不带公司（null）的项目对非 admin 一律 403 COMPANY_SCOPE_FORBIDDEN
       const created = await prisma.bidProject.create({
         data: {
           projectCode: `E2E-EXTRACT-${Date.now()}`,
@@ -273,6 +275,8 @@ describe('专家管理 ExpertAdmin (e2e)', () => {
           openTime: new Date(Date.now() + 7 * 864e5),
           deadline: new Date(Date.now() + 14 * 864e5),
           scope: '水利枢纽施工',
+          companyId: scopeCompanyId,
+          companyName: scopeCompanyName,
         },
       });
       projectId = created.id;

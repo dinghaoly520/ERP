@@ -42,6 +42,8 @@ async function waitForAuditLog(prisma: PrismaService, where: { action: string; r
 }
 
 const PREFIX = 'E2E-PP-'; // fixture 唯一前缀：beforeAll 预清扫崩溃残留 + afterAll 定向清理都锚它
+/** 登录员工（种子 staff 账号）——推送面的公司闸按它的公司判，夹具项目必须落在同一公司 */
+const STAFF_USERNAME = 'Swhi-CGZX-05';
 
 describe('对接专项 platform-push 人工确认制 (e2e)', () => {
   let app: INestApplication;
@@ -116,22 +118,33 @@ describe('对接专项 platform-push 人工确认制 (e2e)', () => {
 
     prisma = app.get(PrismaService);
     storage = app.get(StorageService);
-    staffCookie = await loginAs(app, 'Swhi-CGZX-05', 'Swhi-CGZX-05@2026', 'web');
+    staffCookie = await loginAs(app, STAFF_USERNAME, 'Swhi-CGZX-05@2026', 'web');
 
     // 预清扫上一轮崩溃残留（幂等），再铺本轮 fixture
     await purgeFixture();
+
+    // 公司隔离（2026-12-07）：推送面（待推清单/预览/推送/导出/台账）按项目归属公司校验经办人——
+    // 夹具项目必须落在登录员工的公司；不带公司（null）的项目对非 admin 一律 403 COMPANY_SCOPE_FORBIDDEN
+    const staff = await prisma.user.findUnique({
+      where: { username_role: { username: STAFF_USERNAME, role: 'staff' } },
+      select: { companyId: true, company: true },
+    });
+    if (!staff?.companyId) throw new Error(`种子员工账号 ${STAFF_USERNAME} 没有公司归属——推送面公司闸放不了行，先核对种子`);
+    const staffCompany = { companyId: staff.companyId, companyName: staff.company ?? undefined };
 
     const projA = await prisma.bidProject.create({
       data: {
         projectCode: codeA, name: `${PREFIX}有码推送项目`, procurementMethod: '公开招标',
         deadline: new Date(ts + 48 * 3600_000), openTime: new Date(ts + 72 * 3600_000),
         gbProcureCode: gb21, budget: 1200000, ceilingPrice: 1100000,
+        ...staffCompany,
       },
     });
     const projB = await prisma.bidProject.create({
       data: {
         projectCode: codeB, name: `${PREFIX}无码闸项目`, procurementMethod: '询比',
         deadline: new Date(ts + 48 * 3600_000), openTime: new Date(ts + 72 * 3600_000),
+        ...staffCompany,
       },
     });
     projAId = projA.id;

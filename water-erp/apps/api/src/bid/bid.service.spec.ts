@@ -5899,9 +5899,15 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
 
   it('招标基础信息：取本项目最近一次已发布且快照启用的公告（溯源键须与标段键一致）——随中标结果一并重推', async () => {
     const snapConfig = { planCode: 'GK-1', planName: 'P', packageName: 'P' };
+    // 留痕时间按进程本地时区出字（formatNoteTime 的约定）——期望值跟着本地时区算，CI 是 UTC、开发机是 Asia/Shanghai
+    const publishedAt = new Date('2026-12-01T02:00:00.000Z');
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    const publishedLocalMinute =
+      `${publishedAt.getFullYear()}-${pad2(publishedAt.getMonth() + 1)}-${pad2(publishedAt.getDate())}` +
+      ` ${pad2(publishedAt.getHours())}:${pad2(publishedAt.getMinutes())}`;
     const published = (id: string, projectId: string | undefined, createdAt: string) => ({
       title: `公告${id}`,
-      publishDate: new Date('2026-12-01T02:00:00.000Z'),
+      publishDate: publishedAt,
       createdAt: new Date(createdAt),
       metadata: { sunshinePublish: { enabled: true, projectId, issueType: 1, isExternal: 1, config: snapConfig } },
     });
@@ -5918,7 +5924,7 @@ describe('阳光采购中标结果（SCM0005）随中标通知书推送', () => 
       orderBy: { createdAt: 'desc' },
     }));
     expect(sunshinePush.onAwardResult).toHaveBeenCalledWith(expect.objectContaining({
-      baseInfo: { config: snapConfig, issueType: 1, isExternal: 1, source: '公告中标公告（2026-12-01 10:00）' },
+      baseInfo: { config: snapConfig, issueType: 1, isExternal: 1, source: `公告中标公告（${publishedLocalMinute}）` },
     }));
 
     // 快照未启用 / 缺基础字段的公告不算；查询出错 → null 且不抛
