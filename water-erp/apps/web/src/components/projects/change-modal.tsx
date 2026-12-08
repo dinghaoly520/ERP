@@ -20,6 +20,7 @@ import { SearchSelect, type SearchSelectOption } from '@/components/workbench/se
 import { fetchProjectAttributions, extractTenderFields, optimizeInitiationFields } from '@/lib/api/project-management';
 import type { ProjectManagementItem } from '@/lib/types/project-management';
 import { NeuSelect , DatetimeInput } from '@/components/workbench';
+import { BID_DEADLINE_BEFORE_OPENING_MS } from '@water-erp/shared';
 import { userFacingMessage } from '@water-erp/client';
 
 type Step = 'type' | 'form' | 'records';
@@ -46,6 +47,17 @@ export function isoToDatetimeLocal(iso: string | Date | null | undefined): strin
   const d = iso instanceof Date ? iso : new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return new Date(d.getTime() + 8 * 3600_000).toISOString().slice(0, 16);
+}
+
+/** datetime-local − 毫秒 → datetime-local（本地墙上时钟恒等往返；递交截止=开标−10 分钟，
+ *  与向导 msBeforeOpenTime 同口径——公告「调整后递交截止」随补遗/变更开标时间调整推导） */
+export function datetimeLocalMinusMs(dtLocal: string, ms: number): string {
+  if (!dtLocal) return '';
+  const d = new Date(dtLocal);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setTime(d.getTime() - ms);
+  const p = (x: number) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 /** 变更正文展示值：开标时间「YYYY-MM-DD HH:mm」、立项日期「YYYY-MM-DD」（ISO 先转北京墙上） */
@@ -287,9 +299,19 @@ export function ChangeModal({
   const submit = async () => {
     const trimmedReason = reason.trim();
     if (!trimmedReason) { toast.error('请填写变更理由'); return; }
+    // 补遗开标时间调整（2026-12-08 用户裁定）：补遗常用于延后开标为供应商预留充足时间
+    const openingLocal = (values.bidOpeningTime ?? '').trim();
+    const openingTouched = type === 'ADDENDUM' && !!openingLocal && openingLocal !== currentOf('bidOpeningTime');
     if (type === 'CHANGE' && changedCount === 0) { toast.error('请至少修改一个字段'); return; }
-    if (type === 'ADDENDUM' && !(values.changeContent ?? '').trim()) { toast.error('请填写补遗内容'); return; }
+    if (type === 'ADDENDUM' && !(values.changeContent ?? '').trim() && !openingTouched) {
+      toast.error('请填写补遗内容或调整开标时间');
+      return;
+    }
     const fields: Record<string, string> = {};
+    if (openingTouched) {
+      // 与变更同口径：+08 墙钟转 ISO（后端按北京墙上时间解析入 PMI 中文格式）
+      fields.bidOpeningTime = localInputToIso(openingLocal);
+    }
     if (type === 'CHANGE') {
       for (const g of groups) {
         if (!g.unlocked) continue;
@@ -353,18 +375,40 @@ export function ChangeModal({
     try {
       const recs = await listChanges(item.id).catch(() => []);
       const nextRound = (recs[0]?.round ?? 0) + 1;
-      const cs = Object.entries(payload.fields);
-      const changeContent = cs.length > 0
-        ? formalChangeContent(cs.map(([f]) => {
-            const def = CHANGE_FIELD_GROUPS.flatMap(g => g.fields).find(x => x.field === f);
-            return formalChangeLine(def?.label ?? f, datetimeDisplay(f, currentOf(f)), datetimeDisplay(f, payload.fields[f]));
-          }))
-        : (values.changeContent ?? payload.reason);
+      const explainText = (values.changeContent ?? '').trim();
+      // 开标时间调整成文行（2026-12-08 补遗/变更共用）：供应商最关心的变更置顶，补遗说明随后
+      const openingLine = payload.fields.bidOpeningTime
+        ? formalChangeLine('开标时间', datetimeDisplay('bidOpeningTime', currentOf('bidOpeningTime')), datetimeDisplay('bidOpeningTime', payload.fields.bidOpeningTime))
+        : '';
+      let changeContent: string;
+      if (payload.type === 'ADDENDUM') {
+        changeContent = [openingLine, explainText || payload.reason].filter(Boolean).join('\n');
+      } else {
+        const cs = Object.entries(payload.fields);
+        changeContent = cs.length > 0
+          ? formalChangeContent(cs.map(([f]) => {
+              const def = CHANGE_FIELD_GROUPS.flatMap(g => g.fields).find(x => x.field === f);
+              return formalChangeLine(def?.label ?? f, datetimeDisplay(f, currentOf(f)), datetimeDisplay(f, payload.fields[f]));
+            }))
+          : (values.changeContent ?? payload.reason);
+      }
+      // 开标时间调整注入向导（2026-12-08 用户裁定「多位一体」）：draft.bidOpeningTime=新值
+      // ——公告全文推导/递交截止/预览关键时间均以新值为准（发布优先模式下 PMI 仍旧值，
+      // 补丁值须在向导胜出）；补遗公告 metadata 落 newOpenTime/newDeadline（三门户补遗详情
+      // 「调整后开标时间/调整后递交截止」行消费，公开投影白名单已含）
+      const openingLocalIso = payload.fields.bidOpeningTime ? isoToDatetimeLocal(payload.fields.bidOpeningTime) : '';
+      const openingPatch: Record<string, string> | null = openingLocalIso ? {
+        bidOpeningTime: openingLocalIso,
+        openTimeChanged: '1',
+        newOpenTime: openingLocalIso,
+        newDeadline: datetimeLocalMinusMs(openingLocalIso, BID_DEADLINE_BEFORE_OPENING_MS),
+      } : null;
       // 补遗：公告表单值（正文/公示期/监督块/落款）随 patch 注入向导
       // 补遗只预填内容（2026-11-12 裁定）：名称/公示期/监督块/落款在公告发布页面填入
       const patchExtra: Record<string, string> = payload.type === 'ADDENDUM' ? {
-        changeContent: values.changeContent ?? '',
-      } : {};
+        changeContent,
+        ...(openingPatch ?? {}),
+      } : { ...(openingPatch ?? {}) };
       // 变更采购文件（2026-11-20）：新文件引用键随 patch 注入公告向导（changeTender 消费）
       const tenderAtt = (tenderDocOptions ?? []).find(o => o.id === payload.fields.tenderDocument);
       if (payload.type === 'CHANGE' && tenderAtt) {
@@ -658,6 +702,36 @@ export function ChangeModal({
                   <p className="rounded-[12px] bg-[color-mix(in_oklch,var(--accent)_6%,transparent)] px-4 py-3 text-xs leading-5 text-[var(--muted-foreground)]">
                     补遗登记：填写补充说明与理由留档；名称、公示期限、监督块等在公告发布页面填入。
                   </p>
+                  {/* 开标时间调整（2026-12-08 用户裁定）：补遗常意味着变更开标时间为供应商
+                      预留充足时间——开标时间多位一体，调整后随补遗登记联动投标项目、
+                      投递截止与公告全文，不需另行多处修改 */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">开标时间调整</span>
+                      <span className="text-[11px] text-[var(--muted-foreground)]">
+                        现值 {currentOf('bidOpeningTime') || '未设定'}，留空为不调整
+                      </span>
+                    </div>
+                    {stageReached(currentStage, 'TENDER_DOCUMENT') && !bidOpened ? (
+                      <>
+                        <DatetimeInput
+                          className="workbench-input"
+                          value={values.bidOpeningTime ?? ''}
+                          onChange={v => setValues(vs => ({ ...vs, bidOpeningTime: v }))}
+                        />
+                        {(values.bidOpeningTime ?? '').trim() && (values.bidOpeningTime ?? '').trim() !== currentOf('bidOpeningTime') && (
+                          <p className="text-[11px] leading-5 text-[var(--muted-foreground)]">
+                            投递截止随新开标时间联动为其前 10 分钟（
+                            {datetimeLocalMinusMs((values.bidOpeningTime ?? '').trim(), BID_DEADLINE_BEFORE_OPENING_MS).replace('T', ' ')}），随补遗公告发布一并生效。
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="rounded-[10px] bg-[color-mix(in_oklch,var(--muted-foreground)_6%,transparent)] px-3 py-2 text-[11px] leading-5 text-[var(--muted-foreground)]">
+                        {bidOpened ? '开标已确认，开标时间不可调整。' : '进入「采购文件」阶段后可在此调整开标时间。'}
+                      </p>
+                    )}
+                  </div>
                   <label className="flex flex-col gap-1">
                     <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--muted-foreground)]">补遗内容</span>
                     <textarea className="neu-input min-h-[130px] text-sm" value={values.changeContent ?? ''} onChange={e => setValues(v => ({ ...v, changeContent: e.target.value }))} placeholder="补充说明正文（随公告发布）" />
