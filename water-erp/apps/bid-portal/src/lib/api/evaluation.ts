@@ -60,6 +60,8 @@ export interface BidEvaluationResultInfo {
   averageScore: string;
   rank: number;
   recommended: boolean;
+  /** 定标事实（2026-12-08 多家中标）：中标人集合可多行；生成默认 rank1，并列经 :3007 标记（公告发布/通知书发出后锁定） */
+  winner?: boolean;
   disqualified: boolean;
   disqualifiedReason?: string | null; // #151：废标原因（生成时自表决/超限价组装；live 预览无此字段）
   bidPrice?: string | null; // A4: 供应商报价（从评标结果流入）
@@ -108,6 +110,14 @@ export interface GenerateEvaluationResultsResponse {
 /** 生成评标结果（须全部专家 reportConfirmed） */
 export function generateEvaluationResults(bidProjectId: string) {
   return api.post<GenerateEvaluationResultsResponse>(`/bid/projects/${bidProjectId}/evaluation-results/generate`, {});
+}
+
+/** 标记/取消并列中标（2026-12-08 多家中标）：定标事实=winner 集合；中标公告已发布/通知书已发出后 409 */
+export function setEvaluationWinner(bidProjectId: string, supplierId: string, winner: boolean) {
+  return api.patch<{ supplierId: string; supplierName: string; winner: boolean }>(
+    `/bid/projects/${bidProjectId}/evaluation-results/winner`,
+    { supplierId, winner },
+  );
 }
 
 /* ── 澄清答疑 ── */

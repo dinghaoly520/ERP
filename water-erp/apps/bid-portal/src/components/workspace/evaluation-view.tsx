@@ -16,6 +16,7 @@ import {
 import {
   extendEvaluation,
   generateEvaluationResults,
+  setEvaluationWinner,
   nudgeExperts,
   reopenExpertScoring,
   getExpertMemoInkUrlForAdmin,
@@ -177,6 +178,8 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
   const [wizardStep, setWizardStep] = useState<0 | 1 | 2>(0);
   // 重生成二次确认弹窗（替代 window.confirm）
   const [regenerateConfirmOpen, setRegenerateConfirmOpen] = useState(false);
+  // 并列中标标记进行中的行（2026-12-08 多家中标）：supplierId → 按钮转圈
+  const [winnerBusyId, setWinnerBusyId] = useState<string | null>(null);
   const [annotationCell, setAnnotationCell] = useState<string | null>(null); // `${expertId}:${supplierId}:${scoreItemId}`
   const [annotationMemos, setAnnotationMemos] = useState<ExpertMemoForAdmin[]>([]);
   const [annotationLoading, setAnnotationLoading] = useState(false);
@@ -783,6 +786,22 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       showToast(userFacingMessage(e, '生成评标结果失败'), 'err');
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** 标记/取消并列中标（2026-12-08 多家中标）：定标事实=winner 集合——中标公告已发布/
+   *  通知书已发出后端 409 锁定；至少保留一家。成功后重拉结果并通知父层（中标公告/通知书预填联动） */
+  async function handleToggleWinner(supplierId: string, supplierName: string, next: boolean) {
+    setWinnerBusyId(supplierId);
+    try {
+      await setEvaluationWinner(projectId, supplierId, next);
+      showToast(next ? `已将 ${supplierName} 标记为并列中标` : `已取消 ${supplierName} 的中标标记`);
+      loadResults();
+      onChanged();
+    } catch (e) {
+      showToast(userFacingMessage(e, next ? '标记并列中标失败' : '取消中标标记失败'), 'err');
+    } finally {
+      setWinnerBusyId(null);
     }
   }
 
@@ -1570,6 +1589,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                 const avg = supplierAvg.get(s.id) ?? 0;
                 const disqualified = official?.disqualified ?? live?.disqualified ?? false;
                 const recommended = official?.recommended ?? false;
+                const winner = official?.winner ?? false;
                 return (
                   <div
                     key={s.id}
@@ -1585,6 +1605,12 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                     </span>
                     <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--foreground)]">
                       {s.supplierName}
+                      {winner && (
+                        <span className="bid-pill bid-pill--gold ml-1.5" title="定标事实：中标人（生成默认第一名；并列中标经现场标记，中标公告发布后锁定）">
+                          <Trophy size={10} className="inline" />
+                          中标
+                        </span>
+                      )}
                       {recommended && (
                         <span className="bid-pill bid-pill--gold ml-1.5">
                           <Star size={10} className="inline fill-[oklch(0.65_0.15_70)] text-[oklch(0.65_0.15_70)]" />
@@ -1609,6 +1635,22 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                       <span className="font-mono text-[10px] tabular-nums text-[var(--muted-foreground)]">
                         去极值均分 {live.averageScore.toFixed(1)}（{live.trimmedCount}/{live.expertCount} 位）
                       </span>
+                    )}
+                    {/* 并列中标标记（2026-12-08 多家中标）：定标事实=winner 集合。官方结果已生成且
+                        非废标行可标记/取消；中标公告已发布或通知书已发出后端 409 锁定（提示即达） */}
+                    {official && !disqualified && (
+                      <button
+                        type="button"
+                        disabled={winnerBusyId === s.id}
+                        onClick={() => void handleToggleWinner(s.id, s.supplierName, !winner)}
+                        className="shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold transition-all disabled:opacity-40"
+                        style={winner
+                          ? { background: 'color-mix(in oklch, var(--warning) 14%, transparent)', color: 'color-mix(in oklch, var(--warning) 75%, black)' }
+                          : { background: 'color-mix(in oklch, var(--accent) 10%, transparent)', color: 'var(--accent)' }}
+                        title={winner ? '取消本家中标标记（至少保留一家）' : '标记为并列中标（定标事实，中标公告发布后锁定）'}
+                      >
+                        {winnerBusyId === s.id ? '…' : winner ? '取消中标' : '标为中标'}
+                      </button>
                     )}
                   </div>
                 );

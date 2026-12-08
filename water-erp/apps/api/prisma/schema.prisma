@@ -1099,6 +1099,7 @@ model BidEvaluationResult {
   averageScore Decimal    @db.Decimal(6, 2)
   rank         Int
   recommended  Boolean    @default(false)
+  winner       Boolean    @default(false) // 定标事实（2026-12-08 多家中标裁定，spec 2026-12-08-multi-winner-design）：中标人集合可多行=true——生成时默认 rank1 非废标行；并列中标经 :3007 评标结果「标记并列中标」操作（中标公告发布/通知书发出后锁定）。recommended=委员会推荐（原语义不变）
   disqualified Boolean    @default(false) // 废标（资格审查/响应性审查 改通过/不通过制）
   disqualifiedReason String? // #151：废标原因（生成时自通过性表决/超限价组装，随结果下发——pill 悬停与决议块展示）
   bidPrice     Decimal?   @db.Decimal(15, 2) // A4: 供应商报价（从开标记录流入，供定标文件使用）
