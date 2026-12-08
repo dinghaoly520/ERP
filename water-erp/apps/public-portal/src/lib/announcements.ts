@@ -110,6 +110,18 @@ export const ANNOUNCEMENT_TYPE_META: Record<string, MetaField[]> = {
   ],
 };
 
+/** 补遗公告关键信息取值前的归一（与供应商门户详情页、采购管理工作台公告详情同口径）：
+ *  补遗的「开标时间／递交截止」两行读 openTime/deadline；存量补遗（调整开标时间的那一轨）
+ *  只带 newOpenTime/newDeadline——缺哪项用对应的旧键补上，这两行才显示得出来。
+ *  不改传入的对象；不是补遗公告原样返回。 */
+export function withAddendumTimeFallback(type: string, meta: Record<string, any>): Record<string, any> {
+  if (type !== 'ADDENDUM') return meta;
+  const out = { ...meta };
+  if (!out.openTime && out.newOpenTime) out.openTime = out.newOpenTime;
+  if (!out.deadline && out.newDeadline) out.deadline = out.newDeadline;
+  return out;
+}
+
 /* ── 金额（元）精确显示（与 :3005 formatYuanExact 同款，2026-11-23 用户裁定：公告顶部预算金额
       保持原始数字、不做四舍五入）：千分位分组 + 小数位原样 + 「元」，按字符串处理不丢精度；
       仅纯数字串/数值走分组，含单位或文字的自由文本原样返回 ── */
