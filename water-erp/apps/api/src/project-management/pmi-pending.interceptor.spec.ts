@@ -12,6 +12,7 @@ import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import type { NextFunction, Request, Response } from 'express';
 import { OperationLogInterceptor } from '../operation-log/operation-log.interceptor';
+import { LogResourceService } from '../operation-log/log-resource.service';
 import { OperationLogService } from '../operation-log/operation-log.service';
 import { PmiPendingJobService } from './pmi-pending-job.service';
 import { PMI_PENDING_DEFAULTS } from './pmi-pending.util';
@@ -51,6 +52,8 @@ class DummyController {
   providers: [
     PmiPendingJobService,
     { provide: OperationLogService, useValue: { create: jest.fn().mockResolvedValue(undefined) } },
+    // 拦截器收尾时查项目名：这份测试应用没有数据库，按「没有可查的参数」处理
+    { provide: LogResourceService, useValue: { resolve: () => null } },
     { provide: APP_INTERCEPTOR, useClass: OperationLogInterceptor },
   ],
 })
