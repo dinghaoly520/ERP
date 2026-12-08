@@ -34,6 +34,7 @@
     "build:public": "pnpm --filter public-portal build",
     "build:mobile": "pnpm --filter mobile-portal build",
     "lint": "pnpm -r lint",
+    "verify": "bash scripts/verify-ci-local.sh",
     "db:generate": "pnpm --filter api exec prisma generate",
     "db:migrate": "pnpm --filter api exec prisma migrate dev",
     "db:studio": "pnpm --filter api exec prisma studio",

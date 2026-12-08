@@ -582,6 +582,7 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 - **e2e job**（~4 min，pgvector:pg16 + redis:7 services + docker MinIO）：`migrate deploy` 全新库重放（迁移链健康）→ status 干净 → build → **boot smoke**（:4099 起 → docs 200 → 杀；单测绿≠能启动）→ 装 reportlab（seed 投标 PDF 依赖）→ seed（含供应商编号序列对齐）→ 起 :4001 → dual-selfcheck → 新轨 e2e 55 项 → 快照恢复（CI 重封模式）+ 旧轨 13 项 + 恢复。
 - **快照重封**（`SNAPSHOT_RESEAL_CRYPTO=1`，仅 CI）：快照内 sealedKey/bidPrice 是 dev KMS 包裹、FileAsset 引用 dev 产物——异 KMS 环境解不开。恢复时缺失 FileAsset 补桩（dummy 对象+哈希）、sealedKey 置空（走 legacy 完整性校验）、bidPrice 本地重封占位价。dev 关闭保持原值（快照是证据件）。产物仅作冒烟，非证据。
 - **教训闸**（memory `unit-tests-green-does-not-mean-boots` 的落地）：boot smoke 与 tsc 闸在 CI 首日各捕获一个真实 bug（ConflictException 导入漏 / Length 同类）。
+- **本地 verify 闸（2026-12-08，CI 反复红诊断落地）**：`pnpm verify`（`scripts/verify-ci-local.sh`）逐步镜像 validate job 全部步骤（shared 三包+client build → prisma generate/validate → api tsc/lint → 8 门户 tsc → cgzxui/copy-lint/hand-class-color 五闸 → api 全量单测 → shared+8 门户 node:test），**全程 `TZ=UTC` 与 CI runner 对齐**——时区敏感用例本地（Asia/Shanghai）恒绿、到 CI 才红（2026-12-08 `bid.service.spec` 期望 10:00 实收 02:00 实录）。**任务收尾、尤其【合并之后】push 之前必跑**。三类红的根因（2026-12-08 诊断，近 30 push 16 红）：①双线合并结果零验证就推——跨线构造参数/函数签名漂移、闸与 e2e 夹具错位只在合并后的树上出现；②一次破坏连续多次红——旧红未修，后续每次推送全背锅（CI 只看 main 的树）；③本地×CI 时区差。e2e 不在 verify 内（破坏性 seed，按需 `pnpm --filter api test:e2e`）。同日清理：仓库从 Desktop/ERP 搬家遗留的 `core.hooksPath` 死路径已 unset。
 
 ## 采购口径与命名裁定（2026-11-03）
 
