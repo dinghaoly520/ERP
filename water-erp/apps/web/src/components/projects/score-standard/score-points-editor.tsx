@@ -51,6 +51,9 @@ interface Props {
   /** local 模式写操作面（一体化 spec Task 7）：提供时增删改全部走它（带 item.id 前参），
    *  不走 bid API——与 projectId 二选一，由挂载方保证其一存在 */
   pointOps?: LocalPointOps;
+  /** 行级「新增得分点」聚焦信号（2026-12-08 用户裁定）：变化即把焦点落进新增表单的
+   *  「得分点名称」输入框——0/缺省不动 */
+  addFocusSeq?: number;
 }
 
 /**
@@ -58,11 +61,17 @@ interface Props {
  * 全部收编——行=半透白凸面、按钮=neu-btn-xs、输入=workbench-input 紧凑变体、
  * 两弹窗=workbench Modal（token 蒙层+focus trap+Esc；z-[600] 盖过 z-[500] 评分面板）。
  */
-export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, aiContext, pointOps }: Props) {
+export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, onChanged, locked, extractSource, aiContext, pointOps, addFocusSeq }: Props) {
   const isPassFail = item.category === 'QUALIFICATION' || item.category === 'RESPONSIVE';
   const isPrice = item.category === 'PRICE'; // 价格分按公式计算,不提取得分点
   const [draft, setDraft] = useState({ name: '', fullScore: 0, evidenceHint: '', remark: '', objective: true });
   const [busy, setBusy] = useState(false);
+  // 行级「新增得分点」聚焦（2026-12-08）：信号变化即聚焦新增表单名称输入框（面板随展开挂载，
+  // 首挂即收到信号同样触发）
+  const addNameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (addFocusSeq) addNameRef.current?.focus();
+  }, [addFocusSeq]);
   const [extracting, setExtracting] = useState(false);
   const [suggestions, setSuggestions] = useState<(ScorePointSuggestion & { selected: boolean })[] | null>(null);
   const [extractError, setExtractError] = useState<string | null>(null);
@@ -453,6 +462,7 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
       <div className="mt-2 space-y-1.5 border-t border-[oklch(0.6_0.04_258_/_0.12)] pt-2">
         <div className="flex flex-wrap items-center gap-2">
           <input
+            ref={addNameRef}
             type="text"
             placeholder="得分点名称（如：施工组织设计）"
             value={draft.name}

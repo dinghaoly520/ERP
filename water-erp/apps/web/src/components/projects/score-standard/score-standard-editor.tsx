@@ -175,6 +175,9 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
   const [editDraft, setEditDraft] = useState<ItemFormDraft>(emptyItemDraft());
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  // 行级「新增得分点」聚焦信号（2026-12-08 用户裁定：评分项右侧新增按钮=为该项加得分点）：
+  // 点击展开该行面板并让得分点编辑器把焦点落进「得分点名称」输入框
+  const [pointAddFocus, setPointAddFocus] = useState<{ itemId: string; seq: number } | null>(null);
   const [showSaveTpl, setShowSaveTpl] = useState(false);
   const [showLib, setShowLib] = useState(false);
   // AI 生成（一体化 spec §5）：生成→预览弹窗→确认后经 controller 采纳；aiGenerating 覆盖生成与写入两段
@@ -550,15 +553,31 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                               {passFail ? '通过性审查 · 不计分' : `小计 ${subtotal} 分`}
                             </span>
                           </div>
-                          {!locked && (
+                          {/* 节内动作（2026-12-08 用户裁定：该按钮是「为该类目下的评分项加得分点」）：
+                              类目已有评分项 → 新增得分点（展开首项并聚焦其新增表单——多评分项时
+                              其余项点行即可展开）；尚无评分项 → 维持新增评分项（类别预填，没有可挂
+                              得分点的项）。加评分项的正门=工具行「新增评分项」 */}
+                          {!locked && (rows.length > 0 && (!!bpId || !!c.localPointOps) ? (
+                            <button
+                              onClick={() => {
+                                const target = rows[0];
+                                setExpanded((prev) => ({ ...prev, [target.id]: true }));
+                                setPointAddFocus((f) => ({ itemId: target.id, seq: (f?.seq ?? 0) + 1 }));
+                              }}
+                              className="neu-btn-xs shrink-0 gap-1"
+                              title={`在${CATEGORY_LABEL[cat]}的评分项中新增得分点`}
+                            >
+                              <Plus size={12} />新增得分点
+                            </button>
+                          ) : (
                             <button
                               onClick={() => { setShowAdd(true); setDraft({ ...emptyItemDraft(), category: cat }); }}
                               className="neu-btn-xs shrink-0 gap-1"
                               title={`新增${CATEGORY_LABEL[cat]}${passFail ? '审查项' : '评分项'}（类别已预填）`}
                             >
-                              <Plus size={12} />新增
+                              <Plus size={12} />新增评分项
                             </button>
-                          )}
+                          ))}
                         </div>
                       </td>
                     </tr>
@@ -656,6 +675,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                                     extractSource={extractSource}
                                     aiContext={aiContext}
                                     pointOps={c.localPointOps}
+                                    addFocusSeq={pointAddFocus?.itemId === it.id ? pointAddFocus.seq : 0}
                                   />
                                 </div>
                               </td>
