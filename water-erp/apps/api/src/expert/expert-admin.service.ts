@@ -3625,9 +3625,11 @@ ${combined}`,
       const boundIds = new Set(everBound.map(b => b.userId));
       const nameOf = new Map(targets.map(u => [u.id, u.displayName]));
       // 人数 = 勾选集里上过项目的人数；姓名按勾选顺序取前 3 个，多于 3 个加「 等」
+      // 指引要说完：停用就是把账号停掉（isActive=false），AuthGuard 对停用账号的每个请求都回 401——
+      // 正在参加开评标的专家一停用就被挡在门外，所以提醒先等项目结束（终审 2026-12-08）。
       const named = ids.filter(id => boundIds.has(id)).map(id => nameOf.get(id) ?? '');
       throw new ConflictException({
-        error: `勾选的专家中有 ${named.length} 人上过项目（${named.slice(0, 3).join('、')}${named.length > 3 ? ' 等' : ''}），清空会连同他们的评审记录一起删掉。上过项目的专家请在专家列表里先停用、再退库，或取消勾选这些专家`,
+        error: `勾选的专家中有 ${named.length} 人上过项目（${named.slice(0, 3).join('、')}${named.length > 3 ? ' 等' : ''}），清空会连同他们的评审记录一起删掉。上过项目的专家请在专家列表里先停用、再退库，或取消勾选这些专家；正在参加开评标的专家请等项目结束（或流标）后再办理`,
         code: 'EXPERT_HAS_REVIEW_HISTORY',
       });
     }

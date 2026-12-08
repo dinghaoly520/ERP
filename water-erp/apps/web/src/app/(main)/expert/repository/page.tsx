@@ -768,7 +768,7 @@ export default function ExpertRepositoryPage() {
             <AlertTriangle size={14} className="mt-0.5 shrink-0 text-[var(--danger)]" />
             <p className="text-xs leading-relaxed text-[var(--foreground)]">
               删除勾选专家的名单与账号档案（含证书、履职评价、站内通知），审计留痕保留。
-              <strong>上过项目的专家不能在这里清空</strong>——清空会连同他们的评审记录一起删掉。这类专家请在专家列表里先停用、再「退库」。
+              <strong>上过项目的专家不能在这里清空</strong>——清空会连同他们的评审记录一起删掉。这类专家请在专家列表里先停用、再「退库」；正在参加开评标的专家请等项目结束（或流标）后再办理。
             </p>
           </div>
           {/* 搜索 + 全选 */}

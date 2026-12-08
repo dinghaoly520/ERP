@@ -126,6 +126,15 @@ describe('ExpertAdminService.clearExpertRoster', () => {
     },
   );
 
+  it('拒绝的指引提醒在途的专家先等项目结束——停用会立刻把他们挡在门外（终审 2026-12-08）', async () => {
+    BINDINGS = [{ userId: 'e1', projectId: 'p1', invitationStatus: 'confirmed' }];
+    const caught = await catchHttp(service.clearExpertRoster('op1', '清空', ['e1']));
+    expect(caught?.body?.code).toBe('EXPERT_HAS_REVIEW_HISTORY');
+    // 指引本身留着（先停用、再退库），但要说清在途的那一类不能现在办
+    expect(caught?.body?.error).toContain('先停用、再退库');
+    expect(caught?.body?.error).toContain('正在参加开评标的专家请等项目结束（或流标）后再办理');
+  });
+
   it('只有 declined 绑定 → 放行；删账号的语句带上该专家（工作位行随账号级联删）', async () => {
     // 婉拒/超时弃权者无签到无评分，删号不影响在场评审——即便它绑的是在评项目（E3 方案①，2026-11-19）
     BINDINGS = [{ userId: 'e1', projectId: 'p1', invitationStatus: 'declined' }];

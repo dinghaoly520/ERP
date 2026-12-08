@@ -159,6 +159,7 @@ describe('专家库的破坏性动作与留痕（审计第 4 处）', () => {
       expect(res.body?.code).toBe('EXPERT_HAS_REVIEW_HISTORY');
       expect(res.body?.error).toContain('e2e-rg-专家甲');
       expect(res.body?.error).toContain('退库');
+      expect(res.body?.error).toContain('正在参加开评标的专家请等项目结束');
       expect(await prisma.user.findUnique({ where: { id: expert.id }, select: { id: true } })).not.toBeNull();
       expect(await prisma.bidExpert.count({ where: { userId: expert.id } })).toBe(1);
     });
