@@ -42,7 +42,7 @@
 | `张尚明` | `<其身份证号，见 ExpertLibrary.json>` | `bid_expert` · 评标专家（建设） | 张尚明 |
 | …（共 180 名，8 家公司：集团本部 30/设计院 47/建设 30/投资 18/能源 5/亭子口 10/向家坝 20/引大 20） | | `bid_expert` · 评标专家 | 见专家库 |
 
-> `seed.ts` 公司归属重建段按 `ExpertLibrary.json` 整体装载专家库（清空快照旧专家后重建，归属公司直挂主数据）；`POST /expert-admin/import-from-seed` 同读该名单（走 PENDING 待审核）。旧 187 名真实库导出快照（`User.json`/`ExpertProfile.json`）不再作为专家来源。
+> `seed.ts` 公司归属重建段按 `ExpertLibrary.json` 整体装载专家库（清空快照旧专家后重建，归属公司直挂主数据）。旧 187 名真实库导出快照（`User.json`/`ExpertProfile.json`）不再作为专家来源。
 
 ## 开评标管理端 — http://localhost:3007
 
