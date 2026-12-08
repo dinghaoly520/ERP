@@ -1,0 +1,38 @@
+# 136p 立票复现记录（2026-12-08）
+# 命令：python3 -B evidence/136p/立票-复现.py /home/asus/桌面/ERP/water-erp/scripts/check-cgzxui-redcards.sh
+# 代码：本地 main 91c46a07b（与 origin/main 一致）；被测脚本的 sha256：d0715db533fee17e27eb7c2defc6cecfb7e47cd668e38c218bccd4f358440bef
+红牌闸脚本：/home/asus/桌面/ERP/water-erp/scripts/check-cgzxui-redcards.sh
+bash GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
+
+乙的输出全文：
+------------------------------------------------------------
+cgzxui 红牌检查 2026-12-08 · 模式: 全量报告
+扫描：1 tsx · 0 css
+
+──── 硬性模式（--ci 阻断级）────
+== H4 内联 boxShadow: 1 处 ==
+[H4 内联 boxShadow] a/one.tsx:4:      <div style={{ boxShadow: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+
+──── 报告模式（不阻断，供基线/对账）────
+== B1 内联 style={{ 逐文件计数 ==
+  a/one.tsx: 总 5 / 疑似豁免 0 / 待核 5
+
+== B2 疑似扁平无方向阴影 ==
+
+== B3 卡片族疑似外侧框线 ==
+
+== B4 shadow-sm/md（提示级）==
+
+报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+------------------------------------------------------------
+
+==== 逐项 ====
+不符合  甲  只有 tsx，标准输入是开着的管道：卡住，10 秒没退出；awk（pipe_read）
+符合    乙  同一范围，标准输入是 /dev/null：退出码 0，用时 0.0 秒
+符合    丙  带一个 css 文件，标准输入同甲：退出码 0，用时 0.0 秒
+不符合  丁  H4 对五种键写法报 5 处：报了 1 处
+不符合  戊  只有 css 时 B4 不列范围外的文件：B4 列了 4 行：c/outside.tsx；scripts/check.sh；scripts/check.sh；scripts/check.sh
+符合    己  路径不存在时仍提示、退出码 2：退出码 2
+
+符合 3 项、不符合 3 项（共 6 项）→ 退出码 1
+# 退出码：1

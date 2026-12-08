@@ -6,7 +6,10 @@
 
 import { normalizePastedListText } from './metadata-list-format';
 
-/** 两个门户「关键信息」字段表里的 43 个键，加表外直接读取的 downloadPeriod、objectionContact */
+/** 两个门户「关键信息」字段表里的 41 个键，加表外直接读取的四个键：
+ *  downloadPeriod、objectionContact（详情页直接读）；
+ *  newOpenTime、newDeadline（存量补遗公告的调整后开标时间/递交截止——补遗字段表 2026-12-08 起读
+ *  openTime/deadline，这两个键由两门户详情页兜底读取，旧公告还要显示，所以仍下发）。 */
 export const PUBLIC_ANNOUNCEMENT_METADATA_KEYS: ReadonlySet<string> = new Set([
   'projectCode', 'relatedAnnouncementTitle', 'changes', 'newOpenTime', 'newDeadline', 'method', 'budget',
   'downloadDeadline', 'deadline', 'openTime', 'contact', 'downloadMode', 'requirements', 'applyDeadline',

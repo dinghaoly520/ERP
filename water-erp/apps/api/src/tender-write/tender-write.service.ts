@@ -125,6 +125,30 @@ export class TenderWriteService {
     return company?.name ?? null;
   }
 
+  /** 中标通知书的落款（采购人）：带项目时取项目归属公司——与制作弹窗的预览同口径（预览也是项目
+   *  归属公司优先、没有项目用登录人公司）。项目查不到或项目没有归属公司名时，项目这边不出任何值，
+   *  回退登录人公司（独立编制入口、存量无归属项目都走这条），也就不过归属闸。
+   *  要用项目归属公司之前先过归属闸（口径同 exportDocument 携 pmiProjectId：管理员全量、其余须同
+   *  公司，跨公司 403）——落款是谁家公司不能由请求体随便指定。 */
+  private async resolveNotificationLetterOwner(
+    pmiProjectId: string | undefined,
+    user?: { sub?: string },
+  ): Promise<string | null> {
+    const pid = pmiProjectId?.trim();
+    if (pid) {
+      const project = await this.prisma.projectManagementItem.findUnique({
+        where: { id: pid },
+        select: { companyName: true, companyId: true },
+      });
+      const projectCompany = project?.companyName?.trim();
+      if (projectCompany) {
+        await this.assertPmiInCompanyScope(pid, user, project);
+        return projectCompany;
+      }
+    }
+    return this.resolveOwnerCompanyName(user);
+  }
+
   /** 草稿中的监督块四字段 → 租户替换令牌（未填字段不替换，保留模板原样） */
   private supervisionFromDraft(
     draft: Record<string, unknown> | undefined,
@@ -205,9 +229,13 @@ export class TenderWriteService {
    *  PMI.companyId === 登录人 companyId，任一侧为 null（存量无归属 / 账号未挂公司）即 403。
    *  本端点类级 @Roles 只放 leader/admin/staff，故不设守卫里「供应商/专家走既有授权」的旁路。
    *  无登录上下文（user/sub 缺省）跳过校验放行——该分支在守卫之后理论不可达，留 warn 排查。 */
-  private async assertPmiInCompanyScope(pmiProjectId: string, user?: { sub?: string }): Promise<void> {
+  private async assertPmiInCompanyScope(
+    pmiProjectId: string,
+    user?: { sub?: string },
+    loadedPmi?: { companyId: string | null } | null,
+  ): Promise<void> {
     if (!user?.sub) {
-      this.logger.warn(`PMI 评分标准读取缺登录上下文，跳过归属校验（pmiProjectId=${pmiProjectId}）`);
+      this.logger.warn(`PMI 归属校验缺登录上下文，跳过校验（pmiProjectId=${pmiProjectId}）`);
       return;
     }
     const me = await this.prisma.user.findUnique({
@@ -215,10 +243,12 @@ export class TenderWriteService {
       select: { companyId: true, role: true },
     });
     if (me?.role === 'admin') return;
-    const pmi = await this.prisma.projectManagementItem.findUnique({
-      where: { id: pmiProjectId },
-      select: { companyId: true },
-    });
+    const pmi = loadedPmi !== undefined
+      ? loadedPmi
+      : await this.prisma.projectManagementItem.findUnique({
+          where: { id: pmiProjectId },
+          select: { companyId: true },
+        });
     if (me?.companyId && pmi?.companyId === me.companyId) return;
     throw new ForbiddenException({
       error: '该项目不属于本公司',
@@ -1195,9 +1225,10 @@ export class TenderWriteService {
     }
 
     const replacementPlan = buildNotificationLetterPlan(dto);
-    // 显式占位符填充（2026-10-09 二期）：{{采购人名称}}（落款公司）按当前用户公司。
+    // 显式占位符填充（2026-10-09 二期）：{{采购人名称}}（落款公司）——带项目取项目归属公司，否则取
+    // 当前用户公司（见 resolveNotificationLetterOwner）。
     // 安全网先于渲染（2026-10-09 二期 + 2026-12-07 顺序修复，见 renderTemplateWithTenantNet）
-    const ownerCompanyName = await this.resolveOwnerCompanyName(user);
+    const ownerCompanyName = await this.resolveNotificationLetterOwner(dto.pmiProjectId, user);
     const tenantedXml = renderTemplateWithTenantNet(
       documentXml,
       [...replacementPlan, ...buildTenantPlaceholderReplacements(ownerCompanyName)],
