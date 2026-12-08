@@ -383,12 +383,14 @@ export class ExpertAdminController {
     }, req?.user);
   }
 
-  /** 清空专家库名单·勾选式（2026-11-09 用户裁定：弹窗勾选+搜索+全选）——强保险：
-   *  admin only + 生产禁用 + 确认词「清空」 + 勾选集在评挡闸 + 审计留痕；
-   *  评审记录（BidExpert/评分/抽取）保留；userIds 必为专家域账号（服务端校验） */
+  /** 清空专家库名单·勾选式（2026-11-09 用户裁定：弹窗勾选+搜索+全选；全环境可用）——强保险：
+   *  admin only + 确认词「清空」 + 上过项目挡闸 + 审计留痕；
+   *  只对从没上过项目的专家生效——删号会级联删掉工作位与评分链，上过项目的专家走「退库」
+   *  （2026-12-08 审计第 4 处：勾选集里有任一未婉拒的工作位即 409，不论项目阶段）；
+   *  userIds 必为专家域账号（服务端校验） */
   @Post('clear-expert-roster')
   @Roles('admin')
-  @ApiOperation({ summary: '清空勾选的专家名单（仅名单与随账号档案；评审记录保留；生产禁用）' })
+  @ApiOperation({ summary: '清空勾选的专家名单（仅名单与随账号档案；上过项目的专家会被拒绝，改用退库）' })
   clearExpertRoster(@Body() body: { confirm?: string; userIds?: string[] }, @Request() req: any = {}) {
     return this.expertAdminService.clearExpertRoster(req.user?.sub, body?.confirm ?? '', body?.userIds);
   }

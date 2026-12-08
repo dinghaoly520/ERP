@@ -3647,11 +3647,16 @@ ${combined}`,
 
   /**
    * 一键清空专家库名单（2026-11-09 用户裁定：仅删名单——User(bid_expert ∪ 临时需求方
-   * 代表账号)，档案随 User Cascade（ExpertProfile/ExpertCert/履职评价/通知/会话）；
-   * **评审记录全部保留**：BidExpert 工作位、评分链、抽取任务、异议、备忘、表决不动。
-   * 保险（同日二次裁定撤生产环境闸、全环境可用，其余保留）：确认词「清空」 + 开评标
-   * 中项目挡闸 + 审计留痕（本动作留痕不可被自身清掉——AuditLog→User 是 Cascade，
-   * 先断链 userId 置 null 保法定留痕再删账号，断链行操作人回退「系统」）。
+   * 代表账号)，档案随 User Cascade（ExpertProfile/ExpertCert/履职评价/通知/会话）。
+   * **只对从没上过项目的专家生效**（2026-12-08 审计第 4 处，用户 2026-11-24 裁定「有绑定即拒绝」）：
+   * 删号会级联删掉 BidExpert 工作位与挂在下面的评分链，所以勾选集里有任一未婉拒的工作位
+   * （invitationStatus != 'declined'）就整单拒绝（409 EXPERT_HAS_REVIEW_HISTORY），不论项目阶段
+   * ——已归档、流标、尚未开标的都算上过项目。上过项目的专家走「退库」（先停用、再退库）。
+   * declined 绑定不挡（E3 方案①，2026-11-19 用户裁定）：婉拒/超时弃权者无签到无评分，
+   * 该行随账号级联删掉不影响在场评审。
+   * 保险（同日二次裁定撤生产环境闸、全环境可用，其余保留）：确认词「清空」 + 上过项目挡闸 +
+   * 审计留痕（本动作留痕不可被自身清掉——AuditLog→User 是 Cascade，先断链 userId 置 null
+   * 保法定留痕再删账号，断链行操作人回退「系统」）。
    * fail-closed：漏 FK 引用即事务整体回滚，绝不半清。
    */
   async clearExpertRoster(operatorId: string, confirmText: string, userIds?: string[]) {
@@ -3665,31 +3670,26 @@ ${combined}`,
     // 目标校验：勾选 id 必须全部存在且为专家域账号（防误传管理员 id 连账号一起删）
     const targets = await this.prisma.user.findMany({
       where: { id: { in: ids } },
-      select: { id: true, role: true, isTempExpert: true },
+      select: { id: true, displayName: true, role: true, isTempExpert: true },
     });
     if (targets.length !== ids.length || targets.some(u => u.role !== 'bid_expert' && !u.isTempExpert)) {
       throw new BadRequestException({ error: '勾选中包含不存在或非专家域的账号，请刷新后重选', code: 'INVALID_TARGET' });
     }
-    // 在评挡闸（收窄到勾选集，2026-11-09 勾选式改版）：勾选专家绑定开标/评标中项目 → 拒绝。
-    // E3 方案①（2026-11-19 用户裁定）：declined 绑定不挡——婉拒/超时弃权者无签到无评分，
-    // 删号级联删该行不影响在场评审，与四态 canonical/库页 live 标记同口径。
-    // BidExpert.projectId 是松列无关系——先取其项目集再查活动态
-    const bindings = await this.prisma.bidExpert.findMany({
+    // 上过项目挡闸：勾选集里有任一未婉拒的工作位即拒绝。只看工作位、不看项目阶段——
+    // 旧口径只挡开标/评标中的项目，已归档与流标项目上的专家被清掉时评审记录一并没了。
+    const everBound = await this.prisma.bidExpert.findMany({
       where: { userId: { in: ids }, invitationStatus: { not: 'declined' } },
-      select: { projectId: true },
+      select: { userId: true },
     });
-    const projectIds = [...new Set(bindings.map(b => b.projectId))];
-    if (projectIds.length > 0) {
-      const liveProjects = await this.prisma.bidProject.findMany({
-        where: { id: { in: projectIds }, stage: { in: ['OPENING', 'EVALUATING'] } },
-        select: { name: true },
+    if (everBound.length > 0) {
+      const boundIds = new Set(everBound.map(b => b.userId));
+      const nameOf = new Map(targets.map(u => [u.id, u.displayName]));
+      // 人数 = 勾选集里上过项目的人数；姓名按勾选顺序取前 3 个，多于 3 个加「 等」
+      const named = ids.filter(id => boundIds.has(id)).map(id => nameOf.get(id) ?? '');
+      throw new ConflictException({
+        error: `勾选的专家中有 ${named.length} 人上过项目（${named.slice(0, 3).join('、')}${named.length > 3 ? ' 等' : ''}），清空会连同他们的评审记录一起删掉。上过项目的专家请在专家列表里先停用、再退库，或取消勾选这些专家`,
+        code: 'EXPERT_HAS_REVIEW_HISTORY',
       });
-      if (liveProjects.length > 0) {
-        throw new ConflictException({
-          error: `勾选的专家正参与 ${liveProjects.length} 个开标/评标中项目（${liveProjects.slice(0, 3).map(p => p.name).join('、')}${liveProjects.length > 3 ? ' 等' : ''}），删除会让在场评审失效——请先完成或流标，或取消勾选相关专家`,
-          code: 'EXPERT_IN_LIVE_EVALUATION',
-        });
-      }
     }
 
     const counts = await this.prisma.$transaction(async (tx) => {
@@ -3699,7 +3699,12 @@ ${combined}`,
       const reviewTasksRemoved = await tx.reviewTask.deleteMany({ where: { userId: { in: ids } } });
       // ③ 删名单：Cascade 带走 ExpertProfile/ExpertCert/ExpertEvaluation/Notification/AssistantConversation 等
       const clearedExperts = await tx.user.deleteMany({ where: { id: { in: ids } } });
-      return { clearedExperts, auditDetached, reviewTasksRemoved };
+      // 三处批量写入回的都是 { count }，对外给数字（工作台把计数拼进成功提示）
+      return {
+        clearedExperts: clearedExperts.count,
+        auditDetached: auditDetached.count,
+        reviewTasksRemoved: reviewTasksRemoved.count,
+      };
       // 交互事务默认 5s：大量勾选的级联删除在慢库可能超时（超时=安全回滚但误报失败），放宽到 30s
     }, { timeout: 30_000 });
 

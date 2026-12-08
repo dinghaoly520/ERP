@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { ExpertAdminService } from './expert-admin.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExpertCrossConflictService } from './expert-cross-conflict.service';
@@ -11,30 +11,56 @@ import { OcrService } from '../local-ai/ocr.service';
 import { ExpertExtractionService } from './expert-extraction.service';
 import { CompanyScopeService } from '../company/company-scope';
 
-/** 清空专家库名单·勾选式（2026-11-09 用户裁定：弹窗勾选+搜索+全选；仅勾选账号、评审记录保留） */
+/** 清空专家库名单·勾选式（2026-11-09 用户裁定：弹窗勾选+搜索+全选；仅勾选账号、评审记录保留）
+ *  挡闸口径（2026-12-08 审计第 4 处）：勾选集里有任一未婉拒的工作位，不论项目阶段，整单拒绝。 */
 describe('ExpertAdminService.clearExpertRoster', () => {
   let service: ExpertAdminService;
   let prisma: any;
   let tx: any;
 
   const EXPERTS = [
-    { id: 'e1', role: 'bid_expert', isTempExpert: false },
-    { id: 'e2', role: 'bid_expert', isTempExpert: true }, // 临时需求方代表同属专家域
+    { id: 'e1', role: 'bid_expert', isTempExpert: false, displayName: '专家一' },
+    { id: 'e2', role: 'bid_expert', isTempExpert: true, displayName: '专家二' }, // 临时需求方代表同属专家域
+    { id: 'e3', role: 'bid_expert', isTempExpert: false, displayName: '专家三' },
+    { id: 'e4', role: 'bid_expert', isTempExpert: false, displayName: '专家四' },
+    { id: 'e5', role: 'bid_expert', isTempExpert: false, displayName: '专家五' },
   ];
+  /** 工位表与项目表（每个用例自己摆）：挡闸只读工作位表，不读项目表 */
+  let BINDINGS: Array<{ userId: string; projectId: string; invitationStatus: string }> = [];
+  let PROJECTS: Array<{ id: string; name: string; stage: string }> = [];
+
+  /** 取被抛出的 HTTP 异常与响应体；没抛回 undefined，抛了别的异常原样上抛 */
+  async function catchHttp(p: Promise<unknown>): Promise<{ err: HttpException; body: any } | undefined> {
+    try {
+      await p;
+      return undefined;
+    } catch (err) {
+      if (err instanceof HttpException) return { err, body: err.getResponse() };
+      throw err;
+    }
+  }
 
   beforeEach(async () => {
+    BINDINGS = [];
+    PROJECTS = [];
+    // 批量写入的桩按 Prisma 的真实返回回 `{ count }`——数字要由服务自己取
     tx = {
-      auditLog: { updateMany: jest.fn().mockResolvedValue(7) },
-      reviewTask: { deleteMany: jest.fn().mockResolvedValue(0) },
-      // 按 where.id.in 动态计数（与真实 deleteMany 返回语义一致）
-      user: { deleteMany: jest.fn(async (args: any) => (args?.where?.id?.in ?? []).length) },
+      auditLog: { updateMany: jest.fn().mockResolvedValue({ count: 7 }) },
+      reviewTask: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      // 按 where.id.in 动态计数
+      user: { deleteMany: jest.fn(async (args: any) => ({ count: (args?.where?.id?.in ?? []).length })) },
     };
     prisma = {
       // 按 where.id.in 动态过滤（目标校验语义与真实查询一致）
       user: { findMany: jest.fn(async (args: any) =>
         EXPERTS.filter(e => (args?.where?.id?.in ?? EXPERTS.map(x => x.id)).includes(e.id))) },
-      bidExpert: { findMany: jest.fn().mockResolvedValue([]) }, // 勾选集无项目绑定
-      bidProject: { findMany: jest.fn().mockResolvedValue([]) },
+      // where 感知：userId.in 与 invitationStatus.not 都按数据库的语义过滤
+      bidExpert: { findMany: jest.fn(async (args: any) => BINDINGS.filter(b =>
+        (args?.where?.userId?.in ?? []).includes(b.userId)
+        && (args?.where?.invitationStatus?.not === undefined || b.invitationStatus !== args.where.invitationStatus.not))) },
+      bidProject: { findMany: jest.fn(async (args: any) => PROJECTS.filter(p =>
+        (args?.where?.id?.in ?? []).includes(p.id)
+        && (args?.where?.stage?.in === undefined || args.where.stage.in.includes(p.stage)))) },
       $transaction: jest.fn(async (fn: any) => fn(tx)),
       auditLog: { create: jest.fn().mockResolvedValue({}) },
     };
@@ -77,28 +103,63 @@ describe('ExpertAdminService.clearExpertRoster', () => {
   it('勾选含不存在或非专家域账号（如管理员 id）→ 400 INVALID_TARGET', async () => {
     prisma.user.findMany.mockResolvedValue([
       ...EXPERTS,
-      { id: 'admin1', role: 'admin', isTempExpert: false }, // 传入 id 命中了管理员
+      { id: 'admin1', role: 'admin', isTempExpert: false, displayName: '管理员' }, // 传入 id 命中了管理员
     ]);
     await expect(service.clearExpertRoster('op1', '清空', ['e1', 'e2', 'admin1'])).rejects.toThrow(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('勾选专家绑定开标/评标中项目 → 409 并点名项目', async () => {
-    prisma.bidExpert.findMany.mockResolvedValue([{ projectId: 'p1' }]);
-    prisma.bidProject.findMany.mockResolvedValue([{ name: '钻机采购' }]);
-    await expect(service.clearExpertRoster('op1', '清空', ['e1'])).rejects.toThrow(ConflictException);
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-  });
+  it.each(['ARCHIVED', 'ABORTED', 'DOWNLOAD', 'OPENING', 'EVALUATING'])(
+    '有 %s 项目上的 confirmed 工作位 → 409 EXPERT_HAS_REVIEW_HISTORY，不看项目阶段',
+    async (stage) => {
+      BINDINGS = [{ userId: 'e1', projectId: 'p1', invitationStatus: 'confirmed' }];
+      PROJECTS = [{ id: 'p1', name: '在评项目', stage }];
+      const caught = await catchHttp(service.clearExpertRoster('op1', '清空', ['e1']));
+      expect(caught).toBeDefined();
+      expect(caught?.err).toBeInstanceOf(ConflictException);
+      expect(caught?.body?.code).toBe('EXPERT_HAS_REVIEW_HISTORY');
+      expect(caught?.body?.error).toContain('专家一');
+      expect(caught?.body?.error).toContain('退库');
+      // 判定只看工作位：不再查项目表，也没进删除事务
+      expect(prisma.bidProject.findMany).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
 
-  it('E3 方案①（2026-11-19 用户裁定）：declined 绑定不挡清空——挡闸与四态 canonical/库页 live 标记同口径', async () => {
-    // where 感知（模拟 DB 过滤）：挡闸查询带 invitationStatus:{not:'declined'} → declined 行查询侧即排除
-    prisma.bidExpert.findMany.mockImplementation(async (args: any) =>
-      args?.where?.invitationStatus?.not === 'declined' ? [] : [{ projectId: 'p1' }]);
-    // 若挡闸仍按全量绑定（旧口径），p1 是在评项目会 409——新口径 declined-only 绑定直接放行
-    prisma.bidProject.findMany.mockResolvedValue([{ name: '在评项目' }]);
+  it('只有 declined 绑定 → 放行；删账号的语句带上该专家（工作位行随账号级联删）', async () => {
+    // 婉拒/超时弃权者无签到无评分，删号不影响在场评审——即便它绑的是在评项目（E3 方案①，2026-11-19）
+    BINDINGS = [{ userId: 'e1', projectId: 'p1', invitationStatus: 'declined' }];
+    PROJECTS = [{ id: 'p1', name: '在评项目', stage: 'EVALUATING' }];
     const r = await service.clearExpertRoster('op1', '清空', ['e1']);
     expect(r.clearedExperts).toBe(1);
+    expect(tx.user.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['e1'] } } });
+    // 挡闸查询自带 invitationStatus:{not:'declined'}——婉拒者在查询侧即排除
     expect(prisma.bidExpert.findMany.mock.calls[0][0].where.invitationStatus).toEqual({ not: 'declined' });
+  });
+
+  it('混选：一人上过项目 → 整单拒绝，没上过项目的那一个也不删', async () => {
+    BINDINGS = [{ userId: 'e2', projectId: 'p1', invitationStatus: 'confirmed' }];
+    const caught = await catchHttp(service.clearExpertRoster('op1', '清空', ['e1', 'e2']));
+    expect(caught?.err).toBeInstanceOf(ConflictException);
+    expect(caught?.body?.code).toBe('EXPERT_HAS_REVIEW_HISTORY');
+    expect(caught?.body?.error).toContain('专家二');
+    expect(caught?.body?.error).not.toContain('专家一');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.user.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('点名最多 3 人：4 人上过项目 → 列前 3 人并带「等」，人数写 4', async () => {
+    // 勾选顺序 e1 e2 e3 e5 e4；上过项目的是 e1 e2 e3 e5。工作位表的行序故意与勾选顺序不同——点名按勾选顺序
+    BINDINGS = [
+      { userId: 'e5', projectId: 'p1', invitationStatus: 'confirmed' },
+      { userId: 'e3', projectId: 'p1', invitationStatus: 'pending' },
+      { userId: 'e1', projectId: 'p1', invitationStatus: 'confirmed' },
+      { userId: 'e2', projectId: 'p1', invitationStatus: 'confirmed' },
+    ];
+    const caught = await catchHttp(service.clearExpertRoster('op1', '清空', ['e1', 'e2', 'e3', 'e5', 'e4']));
+    expect(caught?.body?.error).toMatch(/有 4 人上过项目（专家一、专家二、专家三 等）/);
+    expect(caught?.body?.error).not.toContain('专家五');
+    expect(caught?.body?.error).not.toContain('专家四');
   });
 
   it('正常清空勾选集：先断审计链 → 删审查任务 → 删账号，事后写审计', async () => {
@@ -117,9 +178,12 @@ describe('ExpertAdminService.clearExpertRoster', () => {
       data: { userId: null },
     });
     expect(tx.user.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['e1', 'e2'] } } });
-    // 审计在事务外写（操作人=admin 不在删除集，自身留痕不被清）
+    // 审计在事务外写（操作人=admin 不在删除集，自身留痕不被清）；计数是数字，不是批量写入的原始返回
     expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ userId: 'op-admin', action: 'EXPERT_ROSTER_CLEARED' }),
+      data: expect.objectContaining({
+        userId: 'op-admin', action: 'EXPERT_ROSTER_CLEARED',
+        details: { expertCount: 2, auditDetached: 7, reviewTasksRemoved: 0 },
+      }),
     }));
   });
 });
