@@ -100,6 +100,13 @@ export interface OperationLogExportEntry {
   action?: string | null;
   /** 请求号（meta.requestId）；老行没有则不输出 */
   requestId?: string | null;
+  /** 这条请求带的项目（meta.project，设计稿 2026-12-08-log-project-label 5.6）；老行、查不到项目的没有 */
+  project?: { code?: string | null; name: string } | null;
+}
+
+/** 项目那一行里的一段字：换行与连续空白压成一个空格，去首尾空白；不是文本的当空 */
+function oneLine(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
 }
 
 const PORTAL_LABELS: Record<string, string> = {
@@ -126,6 +133,10 @@ export function buildOperationLogTxt(scope: string, entries: OperationLogExportE
     const head = `[${mmdd} ${fmtTime(e.at)}] ${[e.operator, e.role, e.portal ? PORTAL_LABELS[e.portal] ?? e.portal : null].filter(Boolean).join(' · ') || '匿名请求'}`;
     lines.push(`${head}`);
     if (e.action) lines.push(`    ${e.action}`);
+    if (e.project) {
+      const project = [oneLine(e.project.code), oneLine(e.project.name)].filter(Boolean).join(' ');
+      if (project) lines.push(`    项目：${project}`);
+    }
     lines.push(`    ${e.method} ${e.path}${e.query ? `?${e.query}` : ''} → ${e.statusCode}${e.durationMs != null ? `（${e.durationMs}ms）` : ''}${e.ip ? ` · ${e.ip}` : ''}`);
     if (e.requestId) lines.push(`    请求号：${e.requestId}`);
   }

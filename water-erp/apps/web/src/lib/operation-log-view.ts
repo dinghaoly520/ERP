@@ -1,4 +1,4 @@
-import type { OperationLogRow } from '@/lib/api/operation-log';
+import type { OperationLogProject, OperationLogRow } from '@/lib/api/operation-log';
 import { ROLE_LABELS } from '@/lib/role-labels';
 
 /**
@@ -60,6 +60,29 @@ export function operationLabelOf(row: Pick<OperationLogRow, 'meta'>): string | n
 /** 处理位置（控制器.方法）；没有为 null */
 export function handlerLabelOf(row: Pick<OperationLogRow, 'meta'>): string | null {
   return row.meta?.handler ?? null;
+}
+
+// ── 项目（设计稿 2026-12-08-log-project-label 5.6）：网址里带项目主键的请求，日志行里存了项目的编号与名称 ──
+
+/** 这一行带的项目；没有、或形状不对（project 不是对象、name 不是文本）都算没有 */
+export function projectOf(row: Pick<OperationLogRow, 'meta'>): OperationLogProject | null {
+  const project = row.meta?.project;
+  if (!project || typeof project !== 'object' || typeof project.name !== 'string') return null;
+  return project;
+}
+
+/** 去首尾空白；不是文本的（接口没给、或库里的形状不对）当空 */
+const trimmed = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+/** 项目一行字：编号 · 名称；没有编号只有名称；两样都空的为 null */
+export function projectText(project: OperationLogProject | null): string | null {
+  if (!project) return null;
+  return [trimmed(project.code), trimmed(project.name)].filter(Boolean).join(' · ') || null;
+}
+
+/** 点项目时用来筛的关键词：有编号用编号，没有编号用名称 */
+export function projectFilterKey(project: OperationLogProject): string {
+  return trimmed(project.code) || trimmed(project.name);
 }
 
 /** 查询串：沿用既有字段；ip 去空格，两个开关为真才带；时间转 ISO */
