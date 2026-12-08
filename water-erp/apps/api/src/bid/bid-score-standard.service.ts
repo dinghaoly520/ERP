@@ -1,6 +1,7 @@
 import { Injectable, Optional, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { Prisma, ScoreCategory } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertBidProjectNotPastRound } from './bid-past-round.util';
 import { ScoreStandardValidator } from './score-standard-validator.service';
 import { getScoreTemplate } from './evaluation-method.config';
 import { BidGateway } from './bid.gateway';
@@ -50,8 +51,11 @@ export class BidScoreStandardService {
     });
   }
 
-  /** 评分标准仅在开标前（DOWNLOAD/SUBMIT）可编辑；开标（OPENING）/评标/归档阶段锁定（409）。 */
-  private assertScoreItemsEditable(stage: BidStage) {
+  /** 评分标准仅在开标前（DOWNLOAD/SUBMIT）可编辑；开标（OPENING）/评标/归档阶段锁定（409）。
+   *  旧轮写闸（2026-12-07 审查 Important-2）：ABORTED 不在阶段锁内是「流标重启前修正」窗口——
+   *  仅指当前轮；再采后旧轮行同拦（本方法是评分标准全家唯一阶段锁 choke point，含 tx 复查径）。 */
+  private async assertScoreItemsEditable(projectId: string, stage: BidStage) {
+    await assertBidProjectNotPastRound(this.prisma, projectId);
     if (stage === 'OPENING' || stage === 'EVALUATING' || stage === 'ARCHIVED') {
       throw new ConflictException({
         error: '项目已开标,评分标准已锁定,不可修改',
@@ -68,7 +72,7 @@ export class BidScoreStandardService {
     await tx.$queryRaw`SELECT id FROM "BidProject" WHERE id = ${projectId} FOR UPDATE`;
     const p = await tx.bidProject.findUnique({ where: { id: projectId }, select: { stage: true } });
     if (!p) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    this.assertScoreItemsEditable(p.stage as BidStage);
+    await this.assertScoreItemsEditable(projectId, p.stage as BidStage);
   }
 
   listScoreItems(projectId: string) {
@@ -85,7 +89,7 @@ export class BidScoreStandardService {
       select: { stage: true, name: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    this.assertScoreItemsEditable(project.stage);
+    await this.assertScoreItemsEditable(projectId, project.stage);
     this.scoreStandardValidator.assertPassFailMaxScore(dto.category, dto.maxScore);
 
     const result = `新增评分项「${dto.name}」（满分 ${dto.maxScore}）`;
@@ -120,7 +124,7 @@ export class BidScoreStandardService {
       select: { stage: true, name: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    this.assertScoreItemsEditable(project.stage);
+    await this.assertScoreItemsEditable(projectId, project.stage);
 
     const existing = await this.prisma.bidScoreItem.findFirst({ where: { id: itemId, projectId } });
     if (!existing) throw new BadRequestException({ error: '评分项不存在', code: 'NOT_FOUND' });
@@ -173,7 +177,7 @@ export class BidScoreStandardService {
       select: { stage: true, name: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    this.assertScoreItemsEditable(project.stage);
+    await this.assertScoreItemsEditable(projectId, project.stage);
 
     const existing = await this.prisma.bidScoreItem.findFirst({ where: { id: itemId, projectId } });
     if (!existing) throw new BadRequestException({ error: '评分项不存在', code: 'NOT_FOUND' });
@@ -201,7 +205,7 @@ export class BidScoreStandardService {
     if (!item) {
       throw new BadRequestException({ error: '评分项不存在', code: 'NOT_FOUND' });
     }
-    this.assertScoreItemsEditable(item.project.stage as BidStage);
+    await this.assertScoreItemsEditable(projectId, item.project.stage as BidStage);
     return item;
   }
 
@@ -356,7 +360,7 @@ export class BidScoreStandardService {
       select: { stage: true, name: true, evaluationMethod: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    this.assertScoreItemsEditable(project.stage);
+    await this.assertScoreItemsEditable(projectId, project.stage);
 
     // P2: 按评标办法选择模板(默认综合评估法)
     const evalMethod = (project.evaluationMethod as any) || 'comprehensive';
@@ -394,7 +398,7 @@ export class BidScoreStandardService {
       select: { stage: true, scoreStandardPublishedAt: true, name: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    this.assertScoreItemsEditable(project.stage);
+    await this.assertScoreItemsEditable(projectId, project.stage);
     if (project.scoreStandardPublishedAt) {
       throw new ConflictException({ error: '评分标准已发布,不可重复发布', code: 'SCORE_STANDARD_ALREADY_PUBLISHED' });
     }
@@ -508,7 +512,7 @@ export class BidScoreStandardService {
       select: { stage: true, name: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
-    this.assertScoreItemsEditable(project.stage);
+    await this.assertScoreItemsEditable(projectId, project.stage);
 
     const tpl = await this.prisma.scoreTemplate.findUnique({ where: { id: templateId } });
     if (!tpl) throw new BadRequestException({ error: '模板不存在', code: 'NOT_FOUND' });

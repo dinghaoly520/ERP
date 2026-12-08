@@ -26,6 +26,8 @@ import { userFacingMessage } from '@water-erp/client';
 type Props = {
   bidProject: { id: string; stage: BidStage; openingFieldConfig?: { fields?: OpeningFieldDef[] } | null };
   onChanged: () => void;
+  /** 旧轮只读回看（2026-12-07）：并入 locked——ABORTED 不在 LOCKED_STAGES，旧轮字段清单仅展示 */
+  readOnly?: boolean;
 };
 
 /** 编辑行：optionsRaw 为下拉选项的原始草稿文本（逗号分隔，保留输入中的尾逗号），保存时才解析成数组 */
@@ -80,8 +82,8 @@ function validateDraft(fields: OpeningFieldDef[]): string | null {
   return null;
 }
 
-export function OpeningFieldConfigCard({ bidProject, onChanged }: Props) {
-  const locked = LOCKED_STAGES.includes(bidProject.stage);
+export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false }: Props) {
+  const locked = LOCKED_STAGES.includes(bidProject.stage) || readOnly;
   const [fields, setFields] = useState<EditableField[]>(() => resolveOpeningFields(bidProject));
   const [saving, setSaving] = useState(false);
   /** 模板库弹窗：false 关闭 / 'manage' 管理 / 'save' 存为模板（打开即聚焦名称输入） */
@@ -152,11 +154,15 @@ export function OpeningFieldConfigCard({ bidProject, onChanged }: Props) {
     <div>
       {locked && (
         <div className="wb-alert wb-alert--warning mb-3 flex items-center gap-2 text-xs">
-          <Lock size={13} /> 开标已开始，唱标字段配置已锁定（《招标投标法》开标程序确定性）
+          <Lock size={13} /> {readOnly
+            ? '历史轮次只读——唱标字段配置仅供查看。'
+            : '开标已开始，唱标字段配置已锁定（《招标投标法》开标程序确定性）'}
         </div>
       )}
 
-      {/* 工具行：编辑入口 + 保存（脏检查） */}
+      {/* 工具行：编辑入口 + 保存（脏检查）；readOnly（旧轮只读 2026-12-07）整行收起——
+          存为模板/管理模板库不受 locked 禁用，但历史轮次不应从只读视图写模板库 */}
+      {!readOnly && (
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={addField} disabled={locked} className="neu-btn-xs gap-1.5">
@@ -182,6 +188,7 @@ export function OpeningFieldConfigCard({ bidProject, onChanged }: Props) {
           <Save size={13} /> {saving ? '保存中…' : '保存配置'}
         </button>
       </div>
+      )}
 
       <div className="overflow-x-auto">
         {/* bug#42（2026-11-12）：td 补左对齐覆写——表头 th 均 !text-left，而 neu-table td 基类居中，

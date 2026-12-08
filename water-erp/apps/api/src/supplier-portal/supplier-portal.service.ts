@@ -606,7 +606,11 @@ export class SupplierPortalService {
     signature: string,
     v3?: { operationId?: string; signatureFormat?: string; signP7?: string },
   ) {
-    const sub = await this.prisma.supplierBidSubmission.findUnique({ where: { id: submissionId } });
+    // 幂等分支把整行回给供应商——submittedIp 是内部管理面字段，查询层剔除（IP 不对供应商透出）
+    const sub = await this.prisma.supplierBidSubmission.findUnique({
+      where: { id: submissionId },
+      omit: { submittedIp: true },
+    });
     if (!sub || sub.supplierId !== supplierId) {
       throw new ForbiddenException({ error: '回执归属校验失败', code: 'NOT_YOUR_SUBMISSION' });
     }
@@ -693,6 +697,7 @@ export class SupplierPortalService {
     }
     return this.prisma.supplierBidSubmission.update({
       where: { id: submissionId },
+      omit: { submittedIp: true }, // 旧轨分支同样整行回给供应商
       data: {
         // D4 签时快照：certSn+certPublicKey 随证据存档——换绑/撤销/过期均不影响事后复验
         receiptSignature: {
@@ -2028,7 +2033,7 @@ export class SupplierPortalService {
   }
 
   /** 确认参与意向（2026-11-12）：公开项目、单向不可撤回、幂等（重复确认保留首次时间）。 */
-  async confirmBidIntent(supplierId: string, projectId: string) {
+  async confirmBidIntent(supplierId: string, projectId: string, ip?: string | null) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: { id: true, companyId: true, stage: true, deadline: true, isExtractionOnly: true },
@@ -2053,7 +2058,7 @@ export class SupplierPortalService {
     const intent = await this.prisma.supplierBidIntent.upsert({
       where: { projectId_supplierId: { projectId, supplierId } },
       update: {}, // 幂等：重复确认不刷新 confirmedAt（单向承诺以首次为准）
-      create: { projectId, supplierId },
+      create: { projectId, supplierId, confirmedIp: ip ?? null },
       select: { confirmedAt: true },
     });
     return { confirmed: true, confirmedAt: intent.confirmedAt };
@@ -2383,7 +2388,7 @@ export class SupplierPortalService {
     return { supplier, project };
   }
 
-  async submitBid(supplierId: string, projectId: string, data: BidSubmissionData) {
+  async submitBid(supplierId: string, projectId: string, data: BidSubmissionData, ip?: string | null) {
     // Check if already submitted
     const existing = await this.prisma.supplierBidSubmission.findUnique({
       where: { supplierId_projectId: { supplierId, projectId } },
@@ -2422,7 +2427,7 @@ export class SupplierPortalService {
     // ── SCCA dual-v3 轨（阶段2，2026-10-14）──
     // operationId+signP7 → CaVerificationService 验签 → CAS 版本快照 + outbox
     if (data.operationId && data.signatureFormat === 'scca-pkcs7-base64' && data.signP7) {
-      return this.submitBidV3(supplierId, projectId, data);
+      return this.submitBidV3(supplierId, projectId, data, ip);
     }
 
     // ═══ 服务端投递入口仅接受新版双信封（dual-v3，本地票 136m，2026-12-04）═══
@@ -2463,13 +2468,16 @@ export class SupplierPortalService {
       if (existing.status !== 'draft') {
         throw new BadRequestException({ error: '标书已递交，不可再保存草稿（如需修改请先撤回）', code: 'NOT_DRAFT' });
       }
+      // 两处返回整行直达供应商——统一剔除 submittedIp（草稿行本不落 IP，预防性收口；口径同 getMySubmissions）
       return this.prisma.supplierBidSubmission.update({
         where: { id: existing.id },
+        omit: { submittedIp: true },
         data: pickBidSubmissionFields(data),
       });
     }
 
     return this.prisma.supplierBidSubmission.create({
+      omit: { submittedIp: true },
       data: { supplierId, projectId, ...pickBidSubmissionFields(data), status: 'draft' },
     });
   }
@@ -2768,7 +2776,7 @@ export class SupplierPortalService {
   }
 
   /** dual-v3 投递（Task4）：P7 验签 → CAS 版本快照 → outbox */
-  private async submitBidV3(supplierId: string, projectId: string, data: BidSubmissionData) {
+  private async submitBidV3(supplierId: string, projectId: string, data: BidSubmissionData, ip?: string | null) {
     const op = await this.prisma.caOperation.findUnique({ where: { id: data.operationId! } });
     if (!op || op.subjectId !== supplierId) {
       throw new BadRequestException({ error: '操作不存在或非本人', code: 'OPERATION_INVALID' });
@@ -2907,12 +2915,12 @@ export class SupplierPortalService {
         let sub = existing;
         if (!sub) {
           sub = await tx.supplierBidSubmission.create({
-            data: { supplierId, projectId, status: 'submitted', submittedAt: now, serverSubmittedAt: now } as any,
+            data: { supplierId, projectId, status: 'submitted', submittedAt: now, serverSubmittedAt: now, submittedIp: ip ?? null } as any,
           });
         } else {
           await tx.supplierBidSubmission.update({
             where: { id: sub.id },
-            data: { status: 'submitted', submittedAt: now, serverSubmittedAt: now } as any,
+            data: { status: 'submitted', submittedAt: now, serverSubmittedAt: now, submittedIp: ip ?? null } as any,
           });
         }
 
@@ -3840,6 +3848,8 @@ export class SupplierPortalService {
         ...(opts?.includeFinished === false ? { project: { stage: { notIn: ['ARCHIVED', 'ABORTED'] } } } : {}),
       },
       orderBy: { createdAt: 'desc' },
+      // 整行展开回给供应商——submittedIp 是内部管理面字段，查询层剔除（IP 不对供应商透出）
+      omit: { submittedIp: true },
       include: {
         project: {
           select: {
@@ -3877,6 +3887,7 @@ export class SupplierPortalService {
   async getSubmission(supplierId: string, projectId: string) {
     const sub = await this.prisma.supplierBidSubmission.findUnique({
       where: { supplierId_projectId: { supplierId, projectId } },
+      omit: { submittedIp: true }, // 整行回给供应商——同 getMySubmissions
     });
     // 前端 BidSubmit.vue 按 fullBidFileAssetId/coverLetterFileAssetId 回读草稿——回传别名避免回显丢文件。
     if (sub) {
@@ -3926,6 +3937,8 @@ export class SupplierPortalService {
     const updated = await this.prisma.$transaction(async (tx) => {
       const result = await tx.supplierBidSubmission.update({
         where: { id: submissionId },
+        // 撤回后整行回给供应商——能走到这里的行必已递交、必带 submittedIp，查询层剔除
+        omit: { submittedIp: true },
         data: { status: 'withdrawn' },
       });
 

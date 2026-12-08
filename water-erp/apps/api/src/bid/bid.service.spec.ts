@@ -1418,6 +1418,7 @@ describe('BidService — stage transitions', () => {
 
     it('uses transaction for atomic archive + stage update + supervision log', async () => {
       prisma.bidProject.findUnique
+        .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' }) // 旧轮写闸首读（无 PMI 挂载 → 放行）
         .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' })
         // Final findUnique returns archived project
         .mockResolvedValueOnce({ id: 'p1', stage: 'ARCHIVED', archiveItems: [] });
@@ -1691,6 +1692,7 @@ describe('BidService — stage transitions', () => {
 
     it('allows archive when results already generated', async () => {
       prisma.bidProject.findUnique
+        .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' }) // 旧轮写闸首读（无 PMI 挂载 → 放行）
         .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' })
         .mockResolvedValueOnce({ id: 'p1', projectCode: 'BID-TEST', stage: 'EVALUATING', name: '测试项目' }) // C1: 事务内行锁后复查读到同阶段
         .mockResolvedValueOnce({ id: 'p1', stage: 'ARCHIVED', archiveItems: [] });
@@ -2369,7 +2371,9 @@ describe('BidService — score items (评分标准)', () => {
 
   it('P1-17：事务内复查——并发进入 EVALUATING 后改标准 → SCORE_ITEMS_LOCKED', async () => {
     // 事务外读：SUBMIT（可编辑）；事务内 FOR UPDATE 重读：EVALUATING（已被并发流转锁定）
+    // （2026-12-07 旧轮写闸并入 assertScoreItemsEditable：阶段锁前多一次闸读——第 2 拍）
     prisma.bidProject.findUnique
+      .mockResolvedValueOnce({ stage: 'SUBMIT', name: 'P' })
       .mockResolvedValueOnce({ stage: 'SUBMIT', name: 'P' })
       .mockResolvedValueOnce({ stage: 'EVALUATING', name: 'P' });
     prisma.bidScoreItem.findFirst.mockResolvedValue({ id: 'i1', projectId: 'p1', category: 'TECHNICAL', maxScore: 50, name: '技术' });
@@ -2801,6 +2805,8 @@ describe('BidService.archiveAll — 不再生成预成交公示草稿（2026-11-
         groupBy: jest.fn(),
       },
       bidSupervisionLog: { findMany: jest.fn(), create: jest.fn() },
+      // 旧轮写闸（2026-12-07）：挂 PMI 的 BP 才查 currentRound——默认 null 走「无挂载放行」
+      projectManagementItem: { findUnique: jest.fn().mockResolvedValue(null) },
       // P2-2（2026-09-22）：开标文件包会场交流查询（默认空 → 存量用例零变化）
       openingHallMessage: { findMany: jest.fn().mockResolvedValue([]) },
       bidExpert: { groupBy: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]), count: jest.fn(), update: jest.fn() },
@@ -3084,8 +3090,10 @@ describe('截标↔开标间隔（P0-2；间隔=共享常量）', () => {
       openTime: prevOpen, deadline: new Date(prevOpen.getTime() - GAP_MS), stage: 'SUBMIT',
     });
     await service.updateProject('p1', { openTime: null } as any);
-    // null 视同未提供：不读 prev（无 align/frozen 校验）、update 入参不含 openTime/deadline
-    expect(prisma.bidProject.findUnique).not.toHaveBeenCalled();
+    // null 时间视同未提供：不进 align 校验、update 入参不含 openTime/deadline。
+    // （2026-12-07 审查 Important-3：providedAnyField 改按 !== undefined 判「提供」——
+    // {qualification:null} 类 null PATCH 仍会写 null 清列值，须进阶段锁+旧轮闸，
+    // 原「全 null PATCH 零查询」断言保护的是假不变量，已撤；此处时间字段的 null 语义不变）
     const data = prisma.bidProject.update.mock.calls[0][0].data;
     expect(data.openTime).toBeUndefined();
     expect(data.deadline).toBeUndefined();

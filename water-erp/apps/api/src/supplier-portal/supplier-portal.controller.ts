@@ -29,6 +29,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import { SupplierLinkService } from '../supplier/supplier-link.service';
 import { ApplyCompanyLinkDto, ApplyCompanyLinkLeaveDto } from '../supplier/dto/company-link.dto';
+import { getClientIp } from '../common/client-ip.util';
 
 @Controller('supplier-portal')
 @Roles('supplier')
@@ -485,7 +486,7 @@ export class SupplierPortalController {
   @ApiOperation({ summary: '确认参与意向' })
   async confirmBidIntent(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
-    return this.portalService.confirmBidIntent(supplierId, id);
+    return this.portalService.confirmBidIntent(supplierId, id, getClientIp(req));
   }
 
   @Get('bid-projects/:id/overview')
@@ -586,7 +587,7 @@ export class SupplierPortalController {
     @Body() dto: SubmitBidDto,
   ) {
     const supplierId = await this.getSupplierId(req.user.sub);
-    return this.portalService.submitBid(supplierId, projectId, dto);
+    return this.portalService.submitBid(supplierId, projectId, dto, getClientIp(req));
   }
 
   @Post('bid-submissions/:submissionId/withdraw')
@@ -808,7 +809,7 @@ export class SupplierPortalController {
     if (self?.status === 'BLACKLIST') {
       throw new ForbiddenException({ error: '贵单位已被列入黑名单，无法获取招标文件', code: 'SUPPLIER_BLACKLISTED' });
     }
-    const { buffer, fileName, mimeType } = await this.bidDocumentService.downloadForSupplier(announcementId, supplierId, password);
+    const { buffer, fileName, mimeType } = await this.bidDocumentService.downloadForSupplier(announcementId, supplierId, password, getClientIp(req));
     res.setHeader('Content-Type', mimeType || 'application/octet-stream');
     res.setHeader('Content-Length', String(buffer.length));
     res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(fileName)}"`);

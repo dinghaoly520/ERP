@@ -106,6 +106,7 @@ export function ProjectStageTimeline({
   canArchive,
   onOpenScoreStandard,
   onViewScoreStandard,
+  onViewBidConfirm,
   roundHasBidProject,
   onReopenStage,
   isStageLocked,
@@ -132,6 +133,10 @@ export function ProjectStageTimeline({
   /** U1（2026-11-23）：只读查看评分标准——03 步骤已完成卡的「查看评分标准」入口（面板 viewOnly 态：
    *  全部写入口收起、不走 ensure 建链）。完成后 :3005 此前无任何回看途径，重开步骤警告过重。 */
   onViewScoreStandard?: (round: number) => void;
+  /** 旧轮「开标评标」已完成卡的只读回看入口（2026-12-07，spec 2026-12-07-pmi-past-round-bid-confirm-readonly）：
+   *  流标再采后历史轮次整体锁定，开标确认面板此前无任何入口可达——对齐 U1「查看评分标准」模式
+   *  （面板 viewOnly 态：全区块展示、修改入口收起；不受非创建人只读限制）。仅旧轮已完成卡渲染。 */
+  onViewBidConfirm?: (round: number) => void;
   /** U2（2026-11-23）：该轮是否已关联开评标项目（bpRefs 判定）——重开确认弹窗追加
    *  「公告↔采购文件一致性」联动警示。 */
   roundHasBidProject?: (round: number) => boolean;
@@ -453,6 +458,19 @@ export function ProjectStageTimeline({
                               title="只读查看本轮评分标准与评标办法"
                             >
                               查看评分标准
+                            </span>
+                          )}
+                          {/* 旧轮开标评标只读回看（2026-12-07）：流标再采后旧轮整体锁定，开标确认
+                              面板此前零入口——旧轮已完成卡给出只读查看入口（viewOnly 态）。 */}
+                          {stageKey === 'BID_EVALUATION' && entry.isCompleted && currentRound != null && entry.round < currentRound && onViewBidConfirm && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => { e.stopPropagation(); onViewBidConfirm(entry.round); }}
+                              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); onViewBidConfirm(entry.round); } }}
+                              className="pm-stage-action-btn shrink-0"
+                            >
+                              查看开标确认
                             </span>
                           )}
                         </div>

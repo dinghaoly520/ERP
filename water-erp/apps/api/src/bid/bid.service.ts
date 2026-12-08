@@ -36,6 +36,7 @@ import { assertArchiveScopeStage, assertBidStageTransition, assertSignGateClosed
 import { assertScoringMatchesLatestExport } from './scoring-export-fingerprint.util';
 import { signLoopExpertScope } from './sign-loop.util';
 import { resolveProjectCreatorId, resolveActiveUserId } from './bid-project-notify.util';
+import { assertBidProjectNotPastRound } from './bid-past-round.util';
 import { computeArchiveChain, genesisHash as archiveGenesisHash } from './bid-archive.digest';
 import { openField } from '../common/crypto/field-crypto';
 import { parseFlexibleDate } from '../common/parse-date.util';
@@ -272,6 +273,7 @@ export class BidService {
       select: { id: true, companyId: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）：不改派历史轮主持人（写历史行留痕）
 
     // R3: OpeningSession 存在则锁定改派
     const session = await this.prisma.bidOpeningSession.findUnique({ where: { projectId } });
@@ -1083,13 +1085,20 @@ export class BidService {
     // 会漂移法定家数门槛 getMinBidders 口径（评标中改「直接采购」使 3→1 事后合法化家数不足），
     // 更正须走更正公告；②ARCHIVED 不可逆终局，任何字段不可再改（开标文件包/归档包/签字包记录
     // 归档时值，事后 PATCH 污染历史证据）。DOWNLOAD/SUBMIT/ABORTED 可编辑（流标重启前修正是
-    // 正当窗口——reopenFromAborted 复制进新轮）。null 守卫：@IsOptional 放行显式 null，视同未提供
+    // 正当窗口——reopenFromAborted 复制进新轮）。
+    // null 判定（2026-12-07 审查 Important-3 修正）：按 !== undefined 判「提供」——写侧 spread
+    // 同口径（null 会落库清列值），若按 != null 判则 {qualification:null} 类全 null PATCH 绕过
+    // 本阶段锁与旧轮闸却仍清历史值（ARCHIVED 不可变锁同洞一并堵上）。时间字段的「null 视同
+    // 未提供」语义只归下方 align 校验块（不写时间、不读 prev），与本判无关。
     const providedAnyField = [
       'name', 'procurementMethod', 'openTime', 'deadline', 'riskNote', 'budget', 'scope',
       'qualification', 'contact', 'qualityRequirement', 'bondRequired', 'bondAmount',
       'sectionNo', 'sectionName', 'legalMandatory',
-    ].some(k => (dto as Record<string, unknown>)[k] != null);
+    ].some(k => (dto as Record<string, unknown>)[k] !== undefined);
     if (providedAnyField) {
+      // 旧轮写闸（2026-12-07）：ABORTED 可编辑是「流标重启前修正」的正当窗口——仅指当前轮；
+      // 再采（reproc）后旧轮行再 PATCH 即污染历史（新轮快照/台账已按旧轮终值落档）
+      await assertBidProjectNotPastRound(this.prisma, id);
       const stageRow = await this.prisma.bidProject.findUnique({ where: { id }, select: { stage: true } });
       if (stageRow) {
         if (stageRow.stage === 'ARCHIVED') {
@@ -1730,6 +1739,11 @@ export class BidService {
       },
     });
     if (!original) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
+    // 旧轮写闸（2026-12-07 审查 Important-1）：此端点是 reproc 统一流（2026-10-23）前的旧重启
+    // 路径、无前端调用方，但端点存活——旧轮 ABORTED 行穿「仅流标可重启」闸后会：建 round+1
+    // 重复 BP 与 reproc 本轮撞轮、快照+清空 PMI 当前轮活字段（bidOpeningTime 等五列）、
+    // 旧轮行写 riskNote。跨轮爆破半径最大，必须拦。
+    await assertBidProjectNotPastRound(this.prisma, id);
     if (original.stage !== 'ABORTED') {
       throw new BadRequestException({ error: '仅流标项目可重启', code: 'PROJECT_NOT_ABORTED' });
     }
@@ -4256,6 +4270,7 @@ export class BidService {
     dto: { receivedByName: string; note?: string; confirm?: boolean },
     operator: { userId: string; username: string },
   ) {
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）
     if (!dto.receivedByName?.trim()) throw new BadRequestException({ error: '请填写接收方', code: 'BAD_PARAMS' });
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
@@ -4405,6 +4420,7 @@ export class BidService {
     dto: { categoryKey: string; fileAssetId?: string; note?: string },
     actor?: { userId: string; username: string },
   ) {
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）：ARCHIVED 旧轮亦不可补录
     const cat = GB_ARCHIVE_CATEGORIES.find(c => c.key === dto.categoryKey);
     if (!cat) throw new BadRequestException({ error: '档案类别不合法', code: 'BAD_CATEGORY' });
     // N8（2026-11-20b 终审 C8 语义修正）：流标死项目不可补录；ARCHIVED 保 :3005
@@ -4527,6 +4543,7 @@ export class BidService {
    *   用于流标/废标等开标后不进入评标的场景。**终局操作**：归档后 ARCHIVED 不可逆。
    */
   async archiveAll(id: string, actorId?: string, scope: 'opening' | 'full' = 'full') {
+    await assertBidProjectNotPastRound(this.prisma, id); // 旧轮只读（2026-12-07）：流标收尾归档只在当前轮面板可达
     const project = await this.prisma.bidProject.findUnique({
       where: { id },
       select: { id: true, projectCode: true, stage: true, name: true, projectManagementItemId: true, round: true },
@@ -4840,6 +4857,9 @@ export class BidService {
   ) {
     const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { id: true, stage: true, ceilingPrice: true } });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
+    // 旧轮写闸（2026-12-07 审查 Important-2）：PRICE_CONFIG_LOCKED 只锁 EVALUATING/ARCHIVED，
+    // ABORTED 敞开是「流标重启前修正」窗口——仅指当前轮，旧轮同样拦
+    await assertBidProjectNotPastRound(this.prisma, projectId);
 
     // P2-17（二轮审查收尾）：评标/归档阶段锁定价格与评标办法配置——评标办法在招标文件确定，
     // 评标中变更评标办法/最高限价/价格分公式会改变评分与排名口径（合规风险）；更正须走法定程序。
@@ -4985,6 +5005,7 @@ export class BidService {
     actorId?: string,
   ) {
     if (dto.sunshineResult) assertSunshineResultConfig(dto.sunshineResult);
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: { name: true, projectCode: true, projectManagementItemId: true, stage: true },
@@ -5322,6 +5343,7 @@ export class BidService {
   /** 阳光采购中标结果（SCM0005）手动推送/重新推送——须已发出中标通知书（定标事实已成立） */
   async pushSunshineAwardResult(projectId: string, config: SunshineAwardResultConfigDto, actorId?: string) {
     assertSunshineResultConfig(config);
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: { name: true, projectCode: true, projectManagementItemId: true },

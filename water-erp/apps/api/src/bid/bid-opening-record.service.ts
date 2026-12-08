@@ -10,6 +10,7 @@ import { CreateOpeningRecordDto } from './dto/create-opening-record.dto';
 import { ResolveOpeningDisputeDto } from './dto/resolve-opening-dispute.dto';
 import { assertPriceMatchesSealed, assertPeriodMatchesSubmitted } from './opening-record-assert.util';
 import { resolveOpeningAmountUnitMap, DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
+import { assertBidProjectNotPastRound } from './bid-past-round.util';
 import { OpeningFieldDef, STATUTORY_OPENING_KEYS, resolveOpeningFieldConfig, assertValidOpeningFieldConfig } from './opening-field-config.util';
 
 /** A-113：唱标字段配置锁定阶段——开标已开始后改配置会造成既有唱标记录历史列漂移 */
@@ -309,6 +310,7 @@ export class BidOpeningRecordService {
       select: { stage: true, name: true, companyId: true },
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
+    await assertBidProjectNotPastRound(this.prisma, projectId); // 旧轮只读（2026-12-07）：ABORTED 不在锁定阶段表，旧轮仍可写——此闸补上
     if (actor && actor.role !== 'admin') {
       const me = await this.prisma.user.findUnique({ where: { id: actor.id }, select: { companyId: true } });
       if (!me?.companyId || me.companyId !== project.companyId) {

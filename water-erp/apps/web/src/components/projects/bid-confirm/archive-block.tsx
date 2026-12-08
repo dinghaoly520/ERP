@@ -29,6 +29,8 @@ type Props = {
   bidProjectId: string;
   detail: BidProjectDetail | null;
   onChanged: () => void;
+  /** 旧轮只读回看（2026-12-07）：归档操作入口收起，清单/指纹/导出保留 */
+  readOnly?: boolean;
 };
 
 function formatDateTime(iso: string | null): string {
@@ -39,7 +41,7 @@ function formatDateTime(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function ArchiveBlock({ bidProjectId, detail, onChanged }: Props) {
+export function ArchiveBlock({ bidProjectId, detail, onChanged, readOnly = false }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirmScope, setConfirmScope] = useState<'opening' | 'full' | null>(null);
   const [ackTerminate, setAckTerminate] = useState(false); // H5: 开标未完成时归档需勾选「已知晓终止」
@@ -151,17 +153,18 @@ export function ArchiveBlock({ bidProjectId, detail, onChanged }: Props) {
           <h3 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">项目归档</h3>
         </div>
         <div className="flex items-center gap-2">
-          {stage === 'OPENING' && (
+          {/* 旧轮只读（2026-12-07）：三个归档操作入口收起——流标收尾归档只在当前轮面板可达 */}
+          {!readOnly && stage === 'OPENING' && (
             <button type="button" disabled={busy} onClick={() => { setAckTerminate(false); setConfirmScope('opening'); }} className="neu-btn-soft !h-[32px] !text-xs">
               <Archive size={13} /> 开标归档（流标/废标）
             </button>
           )}
-          {stage === 'ABORTED' && (
+          {!readOnly && stage === 'ABORTED' && (
           <button type="button" disabled={busy} onClick={() => { setAckTerminate(false); setConfirmScope('opening'); }} className="neu-btn-soft !h-[32px] !text-xs">
           <Archive size={13} /> 开标归档（流标收尾）
           </button>
           )}
-          {stage === 'EVALUATING' && (
+          {!readOnly && stage === 'EVALUATING' && (
             <button type="button" disabled={busy || signGate.blocked} onClick={() => { setAckTerminate(false); setConfirmScope('full'); }} className="neu-btn-primary is-water !h-[32px] !text-xs">
               <Archive size={13} /> 完整归档
             </button>
@@ -214,7 +217,9 @@ export function ArchiveBlock({ bidProjectId, detail, onChanged }: Props) {
 
       {stage !== 'ARCHIVED' ? (
         <div className="wb-note px-4 py-3.5 text-xs leading-5 text-[var(--muted-foreground)]">
-          {stage === 'ABORTED' ? (
+          {readOnly ? (
+            <>该轮次属已完成的历史轮次，归档操作已收起，材料仅供查阅。</>
+          ) : stage === 'ABORTED' ? (
             <>项目投标流程已流标。可执行「开标归档」封存开标文件材料（不含评分明细与评标结果），<span className="font-semibold text-[var(--danger)]">归档后流程终结、不可逆。</span>归档不改动本页台账阶段——请另行发布流标公告、终止项目或完成项目以收尾；流标公告发布后自动发起再次采购。</>
           ) : stage === 'OPENING' ? (
             <>项目处于开标阶段。若本项目<span className="font-semibold text-[var(--foreground)]">不进入评标</span>（流标 / 废标 / 开标后终止），可执行「开标归档」——仅归档开标文件材料（不含评分明细与评标结果）。<span className="font-semibold text-[var(--danger)]">归档后流程终结，不可再启动评标。</span>需要评标请改用下方评标管理区块。</>

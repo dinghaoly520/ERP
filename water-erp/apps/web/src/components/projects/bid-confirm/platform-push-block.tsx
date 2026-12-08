@@ -21,7 +21,11 @@ import {
   type PushStatusResponse,
 } from '@/lib/api/platform-push';
 
-type Props = { bidProjectId: string };
+type Props = {
+  bidProjectId: string;
+  /** 旧轮只读回看（2026-12-07）：推送入口（通道选择/预览确认）收起，台账与清单保留 */
+  readOnly?: boolean;
+};
 
 /** 383号文信息范围十类标签（doc §三映射表） */
 const ITEM_TYPE_LABELS: Record<PushItemType, string> = {
@@ -69,7 +73,7 @@ function formatDateTime(iso: string): string {
 const sameSet = (a: Set<string>, b: Set<string>) =>
   a.size === b.size && [...a].every((x) => b.has(x));
 
-export function PlatformPushBlock({ bidProjectId }: Props) {
+export function PlatformPushBlock({ bidProjectId, readOnly = false }: Props) {
   const [pending, setPending] = useState<PendingResponse | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -284,24 +288,26 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
         {loadFailed && <span className="text-[var(--warning)]">清单加载失败，可重试操作</span>}
       </div>
 
-      {/* 工具行：通道选择 + 预览入口 + 台账 */}
+      {/* 工具行：通道选择 + 预览入口 + 台账（旧轮只读 2026-12-07：推送链入口收起，台账保留） */}
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
-        <NeuSelect
-          className="!h-[32px] min-w-[190px] !text-xs"
-          value={channel}
-          onChange={(e) => setChannel(e.target.value as PushChannelCode)}
-        >
-          {CHANNELS.map((c) => {
-            const connected = channelConnected(c.code);
-            return (
-              <option key={c.code} value={c.code}>
-                {c.title}
-                {connected === false ? '（未接通）' : ''}
-              </option>
-            );
-          })}
-        </NeuSelect>
-        {isStub && (
+        {!readOnly && (
+          <NeuSelect
+            className="!h-[32px] min-w-[190px] !text-xs"
+            value={channel}
+            onChange={(e) => setChannel(e.target.value as PushChannelCode)}
+          >
+            {CHANNELS.map((c) => {
+              const connected = channelConnected(c.code);
+              return (
+                <option key={c.code} value={c.code}>
+                  {c.title}
+                  {connected === false ? '（未接通）' : ''}
+                </option>
+              );
+            })}
+          </NeuSelect>
+        )}
+        {!readOnly && isStub && (
           <span className="text-[10px] font-semibold text-[var(--warning)]">
             该平台还没有接通，请用「离线导出」
           </span>
@@ -310,15 +316,17 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
           <button type="button" className="neu-btn-soft !h-[32px] !text-xs" onClick={openLedger}>
             <History size={13} /> 推送台账
           </button>
-          <button
-            type="button"
-            className="neu-btn-primary !h-[32px] !text-xs shrink-0"
-            onClick={openPreview}
-            disabled={busy || selected.size === 0}
-            title={selected.size === 0 ? '先勾选要推送的数据项（信息不全的暂不能选）' : '推送前必须先预览要推送的内容'}
-          >
-            <Eye size={13} /> 预览选中{selected.size > 0 ? `（${selected.size}）` : ''}
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              className="neu-btn-primary !h-[32px] !text-xs shrink-0"
+              onClick={openPreview}
+              disabled={busy || selected.size === 0}
+              title={selected.size === 0 ? '先勾选要推送的数据项（信息不全的暂不能选）' : '推送前必须先预览要推送的内容'}
+            >
+              <Eye size={13} /> 预览选中{selected.size > 0 ? `（${selected.size}）` : ''}
+            </button>
+          )}
         </div>
       </div>
 
@@ -346,7 +354,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
                         type="checkbox"
                         className="neu-checkbox"
                         checked={allOn}
-                        disabled={readyIds.length === 0}
+                        disabled={readOnly || readyIds.length === 0}
                         onChange={() => toggleGroup(itemType, readyIds)}
                       />
                       {ITEM_TYPE_LABELS[itemType]}
@@ -366,7 +374,7 @@ export function PlatformPushBlock({ bidProjectId }: Props) {
                           type="checkbox"
                           className="neu-checkbox"
                           checked={selected.has(row.itemId)}
-                          disabled={!row.ready || busy}
+                          disabled={readOnly || !row.ready || busy}
                           onChange={() => toggleItem(row.itemId)}
                         />
                       </td>

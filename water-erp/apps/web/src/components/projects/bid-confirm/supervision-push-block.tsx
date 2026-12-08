@@ -21,7 +21,12 @@ import { Modal } from '@/components/workbench';
 import { pushFailureText } from '@/lib/push-error-text';
 import { supervisionApi, type SupervisionPushLogItem, type SupervisionPushStatus } from '@/lib/api/supervision';
 
-type Props = { bidProjectId: string; isAdmin: boolean };
+type Props = {
+  bidProjectId: string;
+  isAdmin: boolean;
+  /** 旧轮只读回看（2026-12-07）：推送/配置/凭证导出入口收起，状态与日志留痕保留 */
+  readOnly?: boolean;
+};
 
 const LOG_STATUS_LABELS: Record<SupervisionPushLogItem['status'], string> = {
   SUCCESS: '成功',
@@ -44,7 +49,7 @@ type CfgForm = {
   platformCode: string;
 };
 
-export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
+export function SupervisionPushBlock({ bidProjectId, isAdmin, readOnly = false }: Props) {
   const [status, setStatus] = useState<SupervisionPushStatus | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -207,7 +212,7 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
         {loadFailed && <span className="text-[var(--warning)]">状态加载失败，可重试操作</span>}
       </div>
 
-      {/* 操作行 */}
+      {/* 操作行（旧轮只读 2026-12-07：推送/配置收起，凭证导出与日志保留） */}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
@@ -221,20 +226,22 @@ export function SupervisionPushBlock({ bidProjectId, isAdmin }: Props) {
         <button type="button" className="neu-btn-soft !h-[32px] !text-xs" onClick={() => void openLogs()} disabled={busy}>
           <History size={13} /> 推送日志
         </button>
-        {isAdmin && (
+        {!readOnly && isAdmin && (
           <button type="button" className="neu-btn-soft !h-[32px] !text-xs" onClick={openConfig} disabled={!cfg || busy}>
             <Settings2 size={13} /> 推送配置
           </button>
         )}
-        <button
-          type="button"
-          className="neu-btn-primary !h-[32px] !text-xs shrink-0"
-          onClick={() => void handlePush()}
-          disabled={busy || !cfg?.enabled || !gate?.ready}
-          title={!cfg?.enabled ? '推送未启用（管理员可在「推送配置」里开启）' : !gate?.ready ? '推送条件未满足' : '把评标报告推送到公共服务平台'}
-        >
-          <CloudUpload size={13} /> {busy ? '处理中…' : '推送监督平台'}
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className="neu-btn-primary !h-[32px] !text-xs shrink-0"
+            onClick={() => void handlePush()}
+            disabled={busy || !cfg?.enabled || !gate?.ready}
+            title={!cfg?.enabled ? '推送未启用（管理员可在「推送配置」里开启）' : !gate?.ready ? '推送条件未满足' : '把评标报告推送到公共服务平台'}
+          >
+            <CloudUpload size={13} /> {busy ? '处理中…' : '推送监督平台'}
+          </button>
+        )}
       </div>
       <p className="mt-2 text-[10px] text-[var(--muted-foreground)]">
         推送不成功也不影响归档——外部平台没有接通时，可以改用「离线导出凭证」线下报送。

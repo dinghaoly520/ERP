@@ -24,7 +24,14 @@ const isSocketIoPath = (pathname: string) => pathname === '/socket.io' || pathna
 // 要求）同步生成可达 2-5 分钟——120s 慢路径档先于后端 300s LLM 预算掐断。该端点单列
 // 特慢档 330s（> 后端单次 300s，罩住外层重试的首轮全墙钟）。
 const UPSTREAM_TIMEOUT_LLM_LONG_MS = 330_000;
-const UPSTREAM_LLM_LONG_EXACT = ['/api/ai/tender-field-generate'];
+const UPSTREAM_LLM_LONG_EXACT = [
+  '/api/ai/tender-field-generate',
+  // 2026-12-07（用户实录「AI 补充建议 报错 15 秒代理时限」）：「AI生成评分标准」融合入口
+  // 带文件时读该轮采购文件（扫描件 OCR 分钟级）+ LLM 多轮重试，客户端预算 600s——
+  // 原 /api/ai/ 前缀 120s 档先于用户侧掐断。330s ≥ 后端单次 300s LLM 预算；
+  // OCR 结果有 DB 懒缓存，首读超时后重试即命中缓存秒回。
+  '/api/ai/scoring-standard-generate',
+];
 const TRANSPORT_RETRY_DELAYS_MS = [400, 1_000, 3_000, 8_000];
 /** LLM 慢路径：后端内部另有重试退避，合法耗时可达分钟级。除 /api/ai/* 外还包括
  *  文件导入 AI 识别（解析 PDF/docx + LLM 全字段分析，同步慢路径）——2026-10-30 实录：
@@ -78,7 +85,14 @@ const UPSTREAM_SLOW_PATH_SUFFIXES = [
 // 2026-11-24 同审计：extract-tender-fields / analyze-direct-procurement 客户端自带
 // 150s/180s AbortController 兜底（api/project-management.ts），代理档必须 ≥ 客户端预算
 // 才不会先于用户侧超时掐断 → 330s 特慢档（同 /api/ai/tender-field-generate 先例）。
-const UPSTREAM_LLM_LONG_SUFFIXES = ['/extract-tender-fields', '/analyze-direct-procurement'];
+const UPSTREAM_LLM_LONG_SUFFIXES = [
+  '/extract-tender-fields',
+  '/analyze-direct-procurement',
+  // 2026-12-07（用户实录同源）：评分项逐项「AI 补充建议」融合生成（动态 :id/:itemId 路径，
+  // 精确列表够不着）——读文件 + embedding 定位 + LLM，客户端预算 300s，留在 15s 快速档
+  // 被掐成 504（后端实际仍在跑，重试会命中提取文本懒缓存）。
+  '/points/extract',
+];
 // 2026-11-06（生产实录）：知识库上传 235MB 经门户 arrayBuffer 缓冲转发，body 传输逼近 15s
 // 临界带宽（~15MB/s）即被击穿 → API 侧 multer Request aborted——放大到 120s 覆盖大件传输窗。
 // 异步化（202）已消掉处理侧长等待，此窗口只需罩住 body 本身的搬运。

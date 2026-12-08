@@ -1302,6 +1302,93 @@ describe('SupplierPortalService', () => {
     });
   });
 
+  // submittedIp（投标情况 IP，2026-12-07）是内部管理面字段，spec 裁定不对供应商透出。
+  // 供应商门户凡把 SupplierBidSubmission 整行回给调用方的查询，一律在查询层 omit——本文件里
+  // 供应商可见的整行返回共六处，逐条锁住：服务漏传 omit 时下面每条都会红。
+  describe('submittedIp 不向供应商透出', () => {
+    /** 模拟 Prisma omit 语义：查询参数带 omit.submittedIp 时把该键剔掉再返回。
+     *  真实引擎在行到达服务前已剥列；纯 mockResolvedValue 不认参数，不模拟就测不出服务有没有传 omit。 */
+    const omitting = (row: Record<string, any>) => async (args: any) => {
+      const out = { ...row };
+      if (args?.omit?.submittedIp) delete out.submittedIp;
+      return out;
+    };
+    const withIp = {
+      id: 'sub-ip', supplierId: 'supplier-1', projectId: 'p1', status: 'submitted', bidPrice: null, submittedIp: '9.9.9.9',
+    };
+
+    it('getMySubmissions：查询带 omit，返回项没有 submittedIp 键', async () => {
+      prisma.supplier.findUnique.mockResolvedValue(mockSupplier);
+      prisma.supplierBidSubmission.findMany = jest.fn(async (args: any) => [await omitting({ ...withIp, project: {} })(args)]);
+      prisma.bidSupplier.findMany = jest.fn().mockResolvedValue([]);
+
+      const rows = await service.getMySubmissions('supplier-1');
+
+      expect(prisma.supplierBidSubmission.findMany).toHaveBeenCalledWith(expect.objectContaining({ omit: { submittedIp: true } }));
+      expect(rows[0]).toMatchObject({ id: 'sub-ip' });
+      expect(rows[0]).not.toHaveProperty('submittedIp');
+    });
+
+    it('getSubmission：回读整行（并入 receiptNo）同样不带 submittedIp', async () => {
+      prisma.supplierBidSubmission.findUnique = jest.fn(omitting(withIp));
+      prisma.bidSupplier.findFirst.mockResolvedValue(null);
+
+      const sub = await service.getSubmission('supplier-1', 'p1');
+
+      expect(prisma.supplierBidSubmission.findUnique).toHaveBeenCalledWith(expect.objectContaining({ omit: { submittedIp: true } }));
+      expect(sub).toMatchObject({ id: 'sub-ip', receiptNo: null });
+      expect(sub).not.toHaveProperty('submittedIp');
+    });
+
+    it('withdrawSubmission：已递交行撤回后回给供应商的行不带 submittedIp', async () => {
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub-ip', supplierId: 'supplier-1', projectId: 'p1', status: 'submitted' });
+      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', stage: 'SUBMIT', name: '测试项目', deadline: new Date(Date.now() + 3600_000) });
+      prisma.supplierBidSubmission.update = jest.fn(omitting(withIp));
+      prisma.bidSupplier.updateMany.mockResolvedValue({ count: 1 });
+      prisma.bidSupervisionLog.create.mockResolvedValue({});
+
+      const result = await service.withdrawSubmission('supplier-1', 'sub-ip');
+
+      expect(prisma.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({ omit: { submittedIp: true } }));
+      expect(result).not.toHaveProperty('submittedIp');
+    });
+
+    it('signSubmissionReceipt 幂等分支：已签同版直接回行，不带 submittedIp', async () => {
+      prisma.supplierBidSubmission.findUnique = jest.fn(omitting({ ...withIp, revision: 1, receiptSignature: { revision: 1, signature: 'old' } }));
+
+      const result = await service.signSubmissionReceipt('sub-ip', 'supplier-1', 'anysig');
+
+      expect(prisma.supplierBidSubmission.findUnique).toHaveBeenCalledWith(expect.objectContaining({ omit: { submittedIp: true } }));
+      expect(result).toMatchObject({ receiptSignature: { revision: 1 } });
+      expect(result).not.toHaveProperty('submittedIp');
+    });
+
+    it('signSubmissionReceipt 旧轨分支：update 的返回行同样不带 submittedIp', async () => {
+      prisma.supplierCert.findFirst.mockResolvedValue({ id: 'cert-ip', supplierId: 'supplier-1', certSn: 'SN-IP', publicKey: '04abcd', bindingStatus: 'ACTIVE' });
+      prisma.bidSupplier.findFirst.mockResolvedValue(null);
+      prisma.supplierBidSubmission.findUnique = jest.fn(omitting({ ...withIp, revision: 1, envelopeVersion: null, fileHash: 'hash-x', createdAt: new Date('2026-12-07T00:00:00Z') }));
+      prisma.supplierBidSubmission.update = jest.fn(omitting(withIp));
+
+      const result = await service.signSubmissionReceipt('sub-ip', 'supplier-1', '');
+
+      expect(prisma.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({ omit: { submittedIp: true } }));
+      expect(result).toMatchObject({ status: 'submitted' });
+      expect(result).not.toHaveProperty('submittedIp');
+    });
+
+    it('saveBidDraft：保存后回给供应商的行同样不带 submittedIp（草稿行本不落 IP，预防性收口）', async () => {
+      prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', name: '测试供应商', status: 'APPROVED', userId: 'user-1' });
+      prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', stage: 'SUBMIT', deadline: new Date(Date.now() + 3600_000) });
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub-ip', status: 'draft' });
+      prisma.supplierBidSubmission.update = jest.fn(omitting({ id: 'sub-ip', status: 'draft', submittedIp: null }));
+
+      const result = await service.saveBidDraft('supplier-1', 'p1', { bidPrice: '100' });
+
+      expect(prisma.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({ omit: { submittedIp: true } }));
+      expect(result).not.toHaveProperty('submittedIp');
+    });
+  });
+
   describe('投递准入「受邀即准入」+ 门户可见性（P0-2）', () => {
     const futureProject = { id: 'p1', projectCode: 'BID-1', stage: 'SUBMIT', deadline: new Date(Date.now() + 3600_000), projectManagementItemId: 'pmi-1' };
 
@@ -2142,7 +2229,8 @@ describe('SupplierPortalService', () => {
         expect(res).toEqual({ id: 'sub-v3-1', status: 'submitted' });
         expect(prisma.bidProject.findUnique).toHaveBeenCalled();
         expect(v3Spy).toHaveBeenCalledTimes(1);
-        expect(v3Spy).toHaveBeenCalledWith('supplier-1', 'project-1', expect.objectContaining(payload));
+        // 第 4 参=供应商 IP：本用例不传，转发为 undefined（submitBidV3 落库时归一为 null）
+        expect(v3Spy).toHaveBeenCalledWith('supplier-1', 'project-1', expect.objectContaining(payload), undefined);
       } finally {
         v3Spy.mockRestore();
       }
@@ -2697,6 +2785,19 @@ describe('SupplierPortalService', () => {
       expect(prisma.supplierBidIntent.upsert).toHaveBeenCalledWith(expect.objectContaining({
         where: { projectId_supplierId: { projectId: 'p1', supplierId: 's1' } },
         update: {},
+      }));
+    });
+
+    it('首次确认落 confirmedIp、重复确认不刷新（IP 与 confirmedAt 同口径，2026-12-07）', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue(baseProject);
+      prisma.bidDocument.findFirst.mockResolvedValue({ accessScope: 'OPEN' });
+      mockVisible();
+      prisma.supplier.findUnique.mockResolvedValue({ status: 'APPROVED' });
+      prisma.supplierBidIntent.upsert.mockResolvedValue({ confirmedAt: new Date('2026-12-07T01:00:00Z') });
+      await service.confirmBidIntent('s1', 'p1', '198.51.100.7');
+      expect(prisma.supplierBidIntent.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ projectId: 'p1', supplierId: 's1', confirmedIp: '198.51.100.7' }),
+        update: {}, // 幂等：重复确认不刷新首次 IP
       }));
     });
 
