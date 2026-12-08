@@ -165,7 +165,7 @@ export function createExpert(data: {
   displayName: string; specialty: string;
   /** 归属公司（2026-10-15 工作单位=公司选择器）：后端以所选公司落 User 归属与 ExpertProfile.employer */
   companyId?: string;
-  title?: string; qualifications?: string; employer?: string; departmentName?: string; phone?: string; idNumber?: string; email?: string; notes?: string;
+  title?: string; qualifications?: string; employer?: string; departmentName?: string; phone?: string; idNumber: string; email?: string; notes?: string; // 身份证号必填（2026-12-08 审计第 4 处）
   ethnicity?: string; education?: string; licenseNo?: string;
 }) {
   return api.post<unknown>('/expert-admin', data);

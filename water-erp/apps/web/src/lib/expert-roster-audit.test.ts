@@ -62,3 +62,17 @@ test('批量画像：请求带上项目，调用处传的是当前项目（2026-
   // 同一批人在另一个项目下要重新拉（明文还是掩码按项目判）：去重键里带上项目
   assert.match(effect, /const key = `\$\{pid\}\|\$\{needIds\.sort\(\)\.join\(','\)\}`;/);
 });
+
+test('身份证号必填：录入弹窗与导入组件的说明不再提默认口令，必填说明带上身份证号（2026-12-08 审计第 4 处）', () => {
+  const entry = stripComments(read('../components/expert/expert-entry-dialog.tsx'));
+  const csv = stripComments(read('../components/expert/expert-csv-actions.tsx'));
+  // 没有默认口令这回事了：证号必填，口令缺省等于证号
+  assert.doesNotMatch(entry, /默认口令/);
+  assert.doesNotMatch(csv, /默认口令/);
+  // 导入组件的必填说明带上身份证号
+  assert.match(csv, /姓名、专业领域、身份证号必填/);
+  assert.match(csv, /必填姓名\/专业领域\/身份证号/);
+  // 对照：「初始口令=身份证号」这两处还在——上面两句不是把说明整句删了
+  assert.match(entry, /初始口令=身份证号/);
+  assert.match(csv, /初始口令=身份证号/);
+});

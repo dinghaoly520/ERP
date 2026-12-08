@@ -1,4 +1,28 @@
-import { IsString, IsNotEmpty, IsOptional, IsEmail, MinLength } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsEmail, MinLength, ValidationArguments, ValidationOptions, registerDecorator } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  EXPERT_ID_NUMBER_RE,
+  ID_NUMBER_INVALID_MESSAGE,
+  expertIdNumberProblem,
+} from '../expert-id-number.util';
+
+/** 身份证号必填且格式合规（2026-12-08 审计第 4 处）：没填、格式不对各只出一句。
+ *  没有叠「是文本 + 不为空 + 匹配」三个校验器——它们会一起报，一句话的事出三行。 */
+export function IsExpertIdNumber(validationOptions?: ValidationOptions): PropertyDecorator {
+  return (object, propertyName) => {
+    registerDecorator({
+      name: 'isExpertIdNumber',
+      target: object.constructor,
+      propertyName: String(propertyName),
+      options: validationOptions,
+      validator: {
+        validate: (value: unknown) => typeof value === 'string' && EXPERT_ID_NUMBER_RE.test(value.trim()),
+        defaultMessage: (args: ValidationArguments) =>
+          expertIdNumberProblem(args.value as string | null | undefined)?.message ?? ID_NUMBER_INVALID_MESSAGE,
+      },
+    });
+  };
+}
 
 export class CreateExpertDto {
   @IsOptional()
@@ -12,7 +36,7 @@ export class CreateExpertDto {
 
   @IsOptional()
   @IsString() @MinLength(6)
-  /** 登录口令；缺省时依次回退：身份证号 → expert@2026（R2 2026-09-18 身份核验设计） */
+  /** 登录口令；缺省=身份证号（身份证号必填，所以不再有别的回退） */
   password?: string;
 
   @IsString() @IsNotEmpty()
@@ -26,7 +50,10 @@ export class CreateExpertDto {
   @IsOptional() @IsString() employer?: string;
   @IsOptional() @IsString() departmentName?: string;
   @IsOptional() @IsString() phone?: string;
-  @IsOptional() @IsString() idNumber?: string;
+  /** 身份证号（必填，2026-12-08 审计第 4 处）：15 位数字或 18 位（末位可为 X）；口令缺省等于它，首尾空格先去掉 */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsExpertIdNumber()
+  idNumber!: string;
   @IsOptional() @IsString() ethnicity?: string;
   @IsOptional() @IsString() education?: string;
   @IsOptional() @IsString() licenseNo?: string;

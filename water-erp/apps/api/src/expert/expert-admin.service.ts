@@ -10,6 +10,11 @@ import { deriveBusyCounts, busyStateOf } from './expert-busy-state.util';
 import { sealPii, openPii, openPiiForMask } from '../common/crypto/sm-field-crypto';
 import { logSensitiveAccess } from '../common/sensitive-access.util';
 import { maskPhone, maskIdNumber, maskEmail, maskLicenseNo } from '../common/pii-mask';
+import {
+  ID_NUMBER_MISSING_CSV_REASON,
+  expertIdNumberProblem,
+  normalizeExpertIdNumber,
+} from './expert-id-number.util';
 import { refreshAllExpertAiEvaluations } from './expert-ai-evaluation';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { EmbeddingService } from '../local-ai/embedding.service';
@@ -636,6 +641,11 @@ export class ExpertAdminService {
   }
 
   async createExpert(dto: CreateExpertDto, operatorId?: string, opts?: { sheetAttribution?: boolean }) {
+    // 身份证号先于一切查库（2026-12-08 审计第 4 处）：录入与 CSV 导入都必须带证号——口令缺省等于它，
+    // 此前证号可空、口令落到固定默认值。入口处的 DTO 已拦一道，这里再拦一道给不经 DTO 的调用方（CSV 导入）。
+    const idProblem = expertIdNumberProblem(dto.idNumber);
+    if (idProblem) throw new BadRequestException({ error: idProblem.message, code: idProblem.code });
+    const idNumber = normalizeExpertIdNumber(dto.idNumber) as string;
     const normalizedName = dto.displayName.trim();
     // 登录账号缺省=姓名（2026-11-09 用户裁定：专家默认以姓名+身份证号登录，
     // 录入界面与 CSV 模板已删账号字段——显式传值仍兼容旧调用方）
@@ -701,7 +711,7 @@ export class ExpertAdminService {
           username,
           displayName: normalizedName,
           email: sealPii(dto.email) ?? null, // PII 国密密封（等保+密评）
-          passwordHash: hashSync(dto.password?.trim() || dto.idNumber?.trim() || 'expert@2026', 10), // R2：缺省口令=身份证号（原文哈希，先于密封）
+          passwordHash: hashSync(dto.password?.trim() || idNumber, 10), // 缺省口令=身份证号（去掉首尾空格的原文哈希，先于密封）
           role: 'bid_expert',
           isActive: true,
           departmentId,
@@ -712,7 +722,7 @@ export class ExpertAdminService {
               title: dto.title,
               employer,
               phone: sealPii(dto.phone) ?? null,
-              idNumber: sealPii(dto.idNumber) ?? null,
+              idNumber: sealPii(idNumber) ?? null,
               ethnicity: dto.ethnicity,
               education: dto.education,
               licenseNo: sealPii(dto.licenseNo) ?? null,
@@ -2544,8 +2554,11 @@ export class ExpertAdminService {
     const repairedIds: string[] = [];
 
     // ── 归属预解析（三档，见方法头注释）──
-    // 只收有效行（姓名+专业齐备）的单位名：必跳过的垃圾行不该把单位名带进指定面板
-    const validRows = rows.filter(r => pick(r, ['姓名', '名称']) && pick(r, ['专业领域', '专业']));
+    // 只收有效行（姓名+专业齐备、身份证号合规）的单位名：必跳过的垃圾行不该把单位名带进指定面板
+    const validRows = rows.filter(r =>
+      pick(r, ['姓名', '名称']) && pick(r, ['专业领域', '专业'])
+      && normalizeExpertIdNumber(pick(r, ['身份证号', '身份证']) || undefined) !== null
+    );
     const distinctEmployers = [...new Set(
       validRows.map(r => pick(r, ['工作单位', '单位']).trim()).filter(Boolean)
     )];
@@ -2677,13 +2690,23 @@ export class ExpertAdminService {
         results.push({ 姓名: displayName, 状态: '跳过', 原因: `执业资格「${badQual.join('、')}」不在标准清单` });
         skipped++; continue;
       }
+      // 身份证号（2026-12-08 审计第 4 处）：缺或格式不对的行不入库，写明原因让人补了再导
+      const idNumberRaw = pick(row, ['身份证号', '身份证']);
+      const idProblem = expertIdNumberProblem(idNumberRaw);
+      if (idProblem) {
+        results.push({
+          姓名: displayName, 状态: '跳过',
+          原因: idProblem.code === 'ID_NUMBER_REQUIRED' ? ID_NUMBER_MISSING_CSV_REASON : idProblem.message,
+        });
+        skipped++; continue;
+      }
       try {
         const sheetEmployer = pick(row, ['工作单位', '单位']);
         const resolved = sheetEmployer ? resolution.get(sheetEmployer) : undefined;
         const created = await this.createExpert({
           username,
           displayName,
-          // 密码列已从模板删除（2026-11-09）；缺省走 createExpert 回退链：身份证号 → expert@2026
+          // 密码列已从模板删除（2026-11-09）；缺省口令=身份证号（见 createExpert）
           password: pick(row, ['密码', '初始密码']) || undefined,
           specialty,
           title,
@@ -2693,7 +2716,7 @@ export class ExpertAdminService {
           ...(resolved?.id && { companyId: resolved.id }),
           departmentName: pick(row, ['所属部门', '部门']) || undefined,
           phone: pick(row, ['手机号', '手机', '电话']) || undefined,
-          idNumber: pick(row, ['身份证号', '身份证']) || undefined,
+          idNumber: normalizeExpertIdNumber(idNumberRaw) ?? '',
           ethnicity: pick(row, ['民族']) || undefined,
           education: pick(row, ['学历']) || undefined,
           licenseNo: pick(row, ['证书编号', '证书号', '资格证']) || undefined,
