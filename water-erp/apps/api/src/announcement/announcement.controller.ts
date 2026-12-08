@@ -18,6 +18,7 @@ import { AnnouncementHistoryService } from './announcement-history.service';
 import { CompanyScopeService } from '../company/company-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { scopeCompanyIds } from '../company/company-scope';
+import { assertAnnouncementEditable } from './announcement-authorship.util';
 
 @ApiTags('信息公告')
 @Controller('announcements')
@@ -39,6 +40,15 @@ export class AnnouncementController {
       select: { announcementId: true },
     }).catch(() => null);
     if (att) await this.assertAnnouncementScope(att.announcementId, user);
+  }
+
+  /** 附件编辑闸（2026-12-08 发布人编辑）：经附件反查所属公告再校验发布人 */
+  private async assertAttachmentEditable(attachmentId: string, user: AuthenticatedUser | undefined) {
+    const att = await this.prisma.announcementAttachment.findUnique({
+      where: { id: attachmentId },
+      select: { announcementId: true },
+    }).catch(() => null);
+    if (att) await assertAnnouncementEditable(this.prisma, att.announcementId, user);
   }
 
   /** 公告公司越权校验：非 admin 视野只能操作本公司公告（admin 全量） */
@@ -154,6 +164,7 @@ export class AnnouncementController {
   @ApiOperation({ summary: '添加公告附件' })
   async addAttachment(@Param('id') id: string, @Body() body: AddAnnouncementAttachmentDto, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
+    await assertAnnouncementEditable(this.prisma, id, user); // 发布人编辑闸（2026-12-08）
     return this.attachmentService.add(id, body.fileAssetId, body.title ?? '', user?.sub ?? '');
   }
 
@@ -162,6 +173,7 @@ export class AnnouncementController {
   @ApiOperation({ summary: '删除公告附件' })
   async removeAttachment(@Param('aid') aid: string, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAttachmentScope(aid, user);
+    await this.assertAttachmentEditable(aid, user); // 发布人编辑闸（2026-12-08）：附件反查公告
     return this.attachmentService.remove(aid);
   }
 
@@ -209,6 +221,7 @@ export class AnnouncementController {
   ) {
     if (!file) throw new BadRequestException({ error: '请选择文件', code: 'NO_FILE' });
     await this.assertAnnouncementScope(id, req.user);
+    await assertAnnouncementEditable(this.prisma, id, req.user); // 发布人编辑闸（2026-12-08）
     return this.bidDocumentService.upload(
       id,
       file,
@@ -231,6 +244,7 @@ export class AnnouncementController {
   @ApiOperation({ summary: '更新招标文件访问配置' })
   async updateBidDocument(@Param('id') id: string, @Body() body: UpdateBidDocumentConfigDto, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
+    await assertAnnouncementEditable(this.prisma, id, user); // 发布人编辑闸（2026-12-08）
     const toBool = (v: any): boolean | undefined => {
       if (v === undefined || v === null) return undefined;
       if (typeof v === 'boolean') return v;
@@ -253,6 +267,7 @@ export class AnnouncementController {
   @ApiOperation({ summary: '确认供应商付款到账' })
   async confirmPayment(@Param('id') id: string, @Body() body: { supplierId: string; paymentRef?: string }, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
+    await assertAnnouncementEditable(this.prisma, id, user); // 发布人编辑闸（2026-12-08）
     return this.bidDocumentService.confirmPayment(id, body.supplierId, body.paymentRef);
   }
 
@@ -261,6 +276,7 @@ export class AnnouncementController {
   @ApiOperation({ summary: '删除招标文件' })
   async removeBidDocument(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
+    await assertAnnouncementEditable(this.prisma, id, user); // 发布人编辑闸（2026-12-08）
     return this.bidDocumentService.remove(id);
   }
 
@@ -318,6 +334,7 @@ export class AnnouncementController {
   @ApiOperation({ summary: '更新公告' })
   async update(@Param('id') id: string, @Body() dto: UpdateAnnouncementDto, @Request() req: any) {
     await this.assertAnnouncementScope(id, req.user);
+    await assertAnnouncementEditable(this.prisma, id, req.user); // 发布人编辑闸（2026-12-08）：仅发布人可编辑（admin 亦不豁免）
     // 编辑前快照：判定状态流转与变更字段
     const before = await this.announcementService.get(id);
     const scope = await this.companyScope.resolveScope(req.user);
@@ -479,6 +496,7 @@ export class AnnouncementController {
   @ApiOperation({ summary: 'AI 重新生成摘要' })
   async generateSummary(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
+    await assertAnnouncementEditable(this.prisma, id, user); // 发布人编辑闸（2026-12-08）：AI 摘要直调 service.update，须在此闸
     if (!this.announcementAiService.isConfigured()) {
       throw new BadRequestException({ error: 'AI 摘要未启用：服务端未配置 AI 服务，请联系系统管理员开通', code: 'AI_NOT_CONFIGURED' });
     }

@@ -16,6 +16,7 @@ import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/li
 import { collectSharedIps } from '@/lib/participant-shared-ip';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
 import { getSupplierList } from '@/lib/api/supplier';
+import { fetchCurrentUser } from '@/lib/api/auth';
 import type { Supplier } from '@/lib/types';
 import { StatusBadge } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
@@ -140,7 +141,13 @@ export default function NoticeDetailPage() {
   const [ann, setAnn] = useState<AnnouncementListItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
+  // 当前用户（2026-12-08 编辑闸）：仅发布人本人可编辑；authorId 空的存量公告仅 admin
+  const [me, setMe] = useState<{ id: string; role: string } | null>(null);
   const { confirm, dialog } = useConfirm();
+
+  useEffect(() => {
+    fetchCurrentUser().then(u => setMe({ id: u.id, role: u.role })).catch(() => setMe(null));
+  }, []);
 
   useEffect(() => {
     getAnnouncement(id).then(setAnn).catch(() => setAnn(null)).finally(() => setLoading(false));
@@ -246,8 +253,11 @@ export default function NoticeDetailPage() {
               {ann.type === 'PRE_WIN_NOTICE' && ann.status === 'PUBLISHED' && <ConfirmWinnerButton ann={ann} />}
               {!editing ? (
                 <>
-                  {/* 回收态（HIDDEN/OFFLINE）只读：编辑隐藏、禁用隐藏按钮——恢复只走回收站，避免编辑态状态下拉绕过体系 */}
-                  {ann.status !== 'HIDDEN' && ann.status !== 'OFFLINE' && (
+                  {/* 回收态（HIDDEN/OFFLINE）只读：编辑隐藏、禁用隐藏按钮——恢复只走回收站，避免编辑态状态下拉绕过体系。
+                      发布人编辑闸（2026-12-08）：仅发布人本人可编辑（authorId 空的存量公告仅 admin）——
+                      其他人操作区只剩「隐藏」；后端 8 个编辑面端点同口径硬闸 */}
+                  {ann.status !== 'HIDDEN' && ann.status !== 'OFFLINE'
+                    && (ann.authorId == null ? me?.role === 'admin' : ann.authorId === me?.id) && (
                     <button onClick={() => setEditing(true)} className="neu-btn-soft"><Pencil size={14} /> 编辑</button>
                   )}
                   <button
