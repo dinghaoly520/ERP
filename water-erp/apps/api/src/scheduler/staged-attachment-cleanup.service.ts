@@ -4,8 +4,8 @@
    解析后没建项目的暂存行，连同两轨文件（本地 + 对象存储副本）每天清一次：
    每日 03:40（北京时间，与 03:30、03:50 的两个清理任务错开）清创建满七天、四个归属列都为空、
    三个关系（修订版本、归档元数据、正式盖章版标记）都没有的附件行。
-   顺序：先带条件删行（归属两列在库里再成立一次才删得到），删掉了才删文件——
-   取到候选之后这行若被建项目认领，删 0 行，文件不动。
+   顺序：先带条件删行（取候选的条件在库里原样再核一遍才删得到），删掉了才删文件——
+   取到候选之后这行若有了用处（被建项目认领、挂到轮次、有了修订版本……），删 0 行，文件不动。
    Review Focus：还在用的不删；删文件出错不连累其它条、不重试；满批续批，一整批没进展就停。
    ================================================================= */
 import { Injectable, Logger } from '@nestjs/common';
@@ -33,23 +33,24 @@ export class StagedAttachmentCleanupService {
   }
 
   async cleanupOnce(now: Date = new Date()): Promise<{ removed: number; kept: number }> {
-    const cutoff = new Date(now.getTime() - STAGED_ATTACHMENT_TTL_MS);
+    // 「还是一行暂存附件」在库里的写法：四个归属列都为空、三个关系都没有、创建满七天。
+    // 取候选用它，删行时原样再核一遍（只多一个「就是这一行」）——两处写同一条，才不会一边放宽了另一边还蒙在鼓里
+    const stillStaged = {
+      createdAt: { lt: new Date(now.getTime() - STAGED_ATTACHMENT_TTL_MS) },
+      projectManagementItemId: null,
+      projectManagementStageId: null,
+      projectId: null,
+      procurementRoundId: null,
+      versions: { none: {} },
+      archiveMeta: { is: null },
+      officialTenderStages: { none: {} },
+    };
     let removed = 0;
     let kept = 0;
     for (;;) {
-      // 暂存行：四个归属列都为空、三个关系都没有、创建满七天。条件都在库里筛（先筛后限量），
-      // 候选按创建时间升序、每批 200
+      // 条件都在库里筛（先筛后限量），候选按创建时间升序、每批 200
       const candidates = await this.prisma.attachment.findMany({
-        where: {
-          createdAt: { lt: cutoff },
-          projectManagementItemId: null,
-          projectManagementStageId: null,
-          projectId: null,
-          procurementRoundId: null,
-          versions: { none: {} },
-          archiveMeta: { is: null },
-          officialTenderStages: { none: {} },
-        },
+        where: stillStaged,
         select: { id: true, objectKey: true },
         orderBy: { createdAt: 'asc' },
         take: BATCH,
@@ -58,9 +59,10 @@ export class StagedAttachmentCleanupService {
 
       let removedInBatch = 0;
       for (const candidate of candidates) {
-        // 带条件删行：归属两列在库里再成立一次才删得到。删 0 行 = 刚被建项目认领，项目已经用上了它，文件不动
+        // 带条件删行：取候选的条件在库里再成立一次才删得到。删 0 行 = 取到候选之后它有了用处
+        // （被建项目认领、挂到轮次、有了修订版本……），文件不动
         const { count } = await this.prisma.attachment.deleteMany({
-          where: { id: candidate.id, projectManagementItemId: null, projectManagementStageId: null },
+          where: { id: candidate.id, ...stillStaged },
         });
         if (count !== 1) {
           kept += 1;

@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -3633,7 +3633,8 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
 
     it('服务里不再有绕过解析函数、直接拿键拼 uploads 路径的写法（读源码守接线）', () => {
       const source = stripComments(readFileSync(resolve(__dirname, 'project-management.service.ts'), 'utf8'));
-      const bare = source.match(/resolve\(process\.cwd\(\), 'uploads', (?!'archive')[^)]*\)/g) ?? [];
+      // 排除的只是归档根目录那两处（第三个参数就是 'archive' 本身）；'archive' 后面还接着别的参数的照样要抓
+      const bare = source.match(/resolve\(process\.cwd\(\), 'uploads', (?!'archive'\))[^)]*\)/g) ?? [];
       expect(bare).toEqual([]);
       expect(source).not.toMatch(/this\.storage\.download\(/);
     });
@@ -3747,6 +3748,48 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
 
       expect(prisma.attachment.create.mock.calls[0][0].data).toMatchObject({ fileSize: 0 });
       expect(result.attachment.fileSize).toBe(0);
+    });
+
+    it('登记暂存行失败：库里没有别的行用这个键时，刚落盘的文件删掉（不留一个没有行的文件），错误照常抛出', async () => {
+      const { service, prisma } = makeService();
+      const removeFiles = removeAttachmentFiles as jest.Mock;
+      removeFiles.mockReset();
+      removeFiles.mockResolvedValue(undefined);
+      prisma.attachment.create.mockRejectedValue(new Error('db down'));
+
+      await expect(service.extractInitiationFromUploadedFile(FILE(Buffer.from('hello')), 'u-1')).rejects.toThrow('db down');
+
+      const key = prisma.attachment.create.mock.calls[0][0].data.objectKey as string;
+      expect(key).toMatch(/^project-management\/\d+-initiation-/);
+      expect(prisma.attachment.findFirst).toHaveBeenCalledWith({ where: { objectKey: key }, select: { id: true } });
+      expect(removeFiles).toHaveBeenCalledTimes(1);
+      expect(removeFiles).toHaveBeenCalledWith(key);
+    });
+
+    it('登记暂存行失败、但库里已有行用着同一个键（同毫秒同名撞键）：文件不动——它归先来的那一行', async () => {
+      const { service, prisma } = makeService();
+      const removeFiles = removeAttachmentFiles as jest.Mock;
+      removeFiles.mockReset();
+      removeFiles.mockResolvedValue(undefined);
+      prisma.attachment.create.mockRejectedValue(new Error('unique violated'));
+      prisma.attachment.findFirst.mockResolvedValue({ id: 'earlier' });
+
+      await expect(service.extractInitiationFromUploadedFile(FILE(Buffer.from('hello')), 'u-1')).rejects.toThrow('unique violated');
+
+      expect(removeFiles).not.toHaveBeenCalled();
+    });
+
+    it('清理没清成也不改写原来的错误：查库就失败时不删文件，抛的还是登记时的那个错', async () => {
+      const { service, prisma } = makeService();
+      const removeFiles = removeAttachmentFiles as jest.Mock;
+      removeFiles.mockReset();
+      removeFiles.mockResolvedValue(undefined);
+      prisma.attachment.create.mockRejectedValue(new Error('db down'));
+      prisma.attachment.findFirst.mockRejectedValue(new Error('also down'));
+
+      await expect(service.extractInitiationFromUploadedFile(FILE(Buffer.from('hello')), 'u-1')).rejects.toThrow('db down');
+
+      expect(removeFiles).not.toHaveBeenCalled();
     });
   });
 
@@ -3949,6 +3992,51 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       const { headers } = await collect((res) => service.serveArchiveFile('round-b', 'TENDER_DOCUMENT', 0, res as never));
 
       expect(headers).toContainEqual(['X-Content-Type-Options', 'nosniff']);
+    });
+
+    it('归档文件生成遇到键不合规的存量附件行：只跳过那一件并留一条警告，其余附件与说明文件照常生成', async () => {
+      const { service } = makeArchiveService();
+      await real.writeFile(resolve(tmp, 'uploads/project-management/1-good.pdf'), 'GOOD');
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      // 这一组只放了建目录、写、读三样真函数；这里要走真实的「本地有就读」，stat 也用真的，用完换回原来的桩
+      const statMock = stat as jest.Mock;
+      const prevStat = statMock.getMockImplementation();
+      statMock.mockImplementation(real.stat);
+      try {
+        await expect(generate(
+          service,
+          { id: 'pm-bad', title: '带坏行', projectCode: 'GB-BAD' },
+          [{ ...STAGE, attachments: [
+            { id: 'att-bad', fileName: '坏行.pdf', objectKey: '../../.env' },
+            { id: 'att-good', fileName: '好行.pdf', objectKey: 'project-management/1-good.pdf' },
+          ] }],
+          'ARCHIVE-pm-bad-1',
+        )).resolves.toBeUndefined();
+
+        // 修复前：这一件让整份归档文件生成抛错，好行与说明文件都没有
+        expect(await exists(resolve(monthDir, '带坏行', '1.采购文件', '坏行.pdf'))).toBe(false);
+        expect(await real.readFile(resolve(monthDir, '带坏行', '1.采购文件', '好行.pdf'), 'utf8')).toBe('GOOD');
+        expect(await real.readFile(resolve(monthDir, '带坏行', '项目归档说明.txt'), 'utf8')).toContain('归档标识：ARCHIVE-pm-bad-1');
+        const lines = warnSpy.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('att-bad'));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('INVALID_OBJECT_KEY');
+      } finally {
+        statMock.mockImplementation(prevStat);
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('取附件时出的别的错（不是键不合规）照旧让归档文件生成失败——磁盘坏了这类故障不能悄悄变成归档缺件', async () => {
+      const { service } = makeArchiveService();
+      jest.spyOn(service as unknown as { ensureAttachmentLocal: (k: string) => Promise<string | null> }, 'ensureAttachmentLocal')
+        .mockRejectedValue(new Error('disk down'));
+
+      await expect(generate(
+        service,
+        { id: 'pm-err', title: '磁盘故障', projectCode: 'GB-ERR' },
+        [{ ...STAGE, attachments: [{ id: 'att-1', fileName: '采购文件.pdf', objectKey: 'project-management/1-src.pdf' }] }],
+        'ARCHIVE-pm-err-1',
+      )).rejects.toThrow('disk down');
     });
   });
 

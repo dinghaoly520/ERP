@@ -24,9 +24,23 @@ const row = (over: Partial<Row> = {}): Row => ({
   versions: [], archiveMeta: null, officialTenderStages: [], ...over,
 });
 
+/** 假库里的一行合不合一组查询条件：条件里出现了的才算（关系过滤只认这三种写法）。
+ *  删行用它——调用方传了哪些条件，库里就核哪些；传漏的条件在这里核不出来，正是要测的缺陷 */
+function matches(r: Row, w: any): boolean {
+  if (w.id !== undefined && r.id !== w.id) return false;
+  if (w.createdAt?.lt !== undefined && !(r.createdAt < w.createdAt.lt)) return false;
+  const owners = ['projectManagementItemId', 'projectManagementStageId', 'projectId', 'procurementRoundId'] as const;
+  if (owners.some((k) => k in w && r[k] !== w[k])) return false;
+  if (w.versions?.none && r.versions.length !== 0) return false;
+  if (w.archiveMeta?.is === null && r.archiveMeta !== null) return false;
+  if (w.officialTenderStages?.none && r.officialTenderStages.length !== 0) return false;
+  return true;
+}
+
 /** 假库：where、orderBy、take 都照做——「先限量后过滤」这类取数缺陷只有 take 说了算的假库才测得出来。
- *  claimAt：模拟「取到候选之后、删行之前，这个行被建项目认领了」 */
-function mkHarness(initial: Row[], claimAt?: string) {
+ *  claimAt：模拟「取到候选之后、删行之前，这个行被建项目认领了」；
+ *  beforeDelete：同一段窗口里对库里的行做别的改动（挂到轮次、有了版本记录……） */
+function mkHarness(initial: Row[], claimAt?: string, beforeDelete?: (rs: Row[]) => void) {
   const rows = [...initial];
   const deleted: string[] = [];
   const prisma = {
@@ -42,13 +56,14 @@ function mkHarness(initial: Row[], claimAt?: string) {
           .slice(0, args.take ?? rows.length);
         return hit.map(({ id, objectKey }) => ({ id, objectKey }));
       }),
-      // 条件删行：归属两列在库里再成立一次才删得到
+      // 条件删行：假库照调用方传来的条件核一遍，核得上才删得到
       deleteMany: jest.fn().mockImplementation(async (args: any) => {
         if (claimAt) {
           const i = rows.findIndex((r) => r.id === claimAt);
           if (i >= 0) rows[i] = { ...rows[i], projectManagementItemId: 'pm-1', projectManagementStageId: 'st-1' };
         }
-        const i = rows.findIndex((r) => r.id === args.where.id && r.projectManagementItemId === null && r.projectManagementStageId === null);
+        beforeDelete?.(rows);
+        const i = rows.findIndex((r) => matches(r, args.where));
         if (i < 0) return { count: 0 };
         rows.splice(i, 1);
         deleted.push(args.where.id);
@@ -130,7 +145,14 @@ describe('顺序与容错', () => {
 
     await service.cleanupOnce(NOW);
 
-    expect(prisma.attachment.deleteMany).toHaveBeenCalledWith({ where: { id: 'old-1', projectManagementItemId: null, projectManagementStageId: null } });
+    expect(prisma.attachment.deleteMany).toHaveBeenCalledWith({
+      where: {
+        id: 'old-1',
+        createdAt: { lt: new Date(NOW.getTime() - STAGED_ATTACHMENT_TTL_MS) },
+        projectManagementItemId: null, projectManagementStageId: null, projectId: null, procurementRoundId: null,
+        versions: { none: {} }, archiveMeta: { is: null }, officialTenderStages: { none: {} },
+      },
+    });
     expect(deleted).toEqual(['old-1']);
     expect(prisma.attachment.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(removeFiles.mock.invocationCallOrder[0]);
   });
@@ -173,6 +195,30 @@ describe('顺序与容错', () => {
 
     await expect(service.cleanupOnce(NOW)).resolves.toEqual({ removed: 0, kept: 3 });
     expect(prisma.attachment.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('带条件删行的条件 = 取候选的条件再加这一行的 id：四个归属列、三个关系、创建时间一个不少', async () => {
+    const { service, prisma } = mkHarness([row({ id: 'old-1' })]);
+
+    await service.cleanupOnce(NOW);
+
+    const found = prisma.attachment.findMany.mock.calls[0][0].where;
+    expect(prisma.attachment.deleteMany).toHaveBeenCalledWith({ where: { id: 'old-1', ...found } });
+  });
+
+  it.each<[string, Partial<Row>]>([
+    ['挂到了采购轮次', { procurementRoundId: 'round-1' }],
+    ['挂到了旧项目', { projectId: 'p-1' }],
+    ['有了修订版本', { versions: [{ id: 'v1' }] }],
+    ['有了归档元数据', { archiveMeta: { id: 'm1' } }],
+    ['被标成正式盖章版', { officialTenderStages: [{ id: 'st-1' }] }],
+    ['被建项目认领', { projectManagementItemId: 'pm-1', projectManagementStageId: 'st-1' }],
+  ])('删行时再核一遍：取到候选之后这一行%s → 删 0 行、文件不动', async (_label, patch) => {
+    const { service, rows } = mkHarness([row({ id: 'raced' })], undefined, (rs) => { Object.assign(rs[0], patch); });
+
+    await expect(service.cleanupOnce(NOW)).resolves.toEqual({ removed: 0, kept: 1 });
+    expect(removeFiles).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(1);
   });
 });
 

@@ -2,11 +2,12 @@
  * attachment-key.util 单测——PMI 附件键形态校验与「引用采购文件」源键闸
  * （2026-11-24 审计第 1 处，封 P1-2 后半）。
  */
-import { Logger } from '@nestjs/common';
+import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { resolve } from 'node:path';
 import {
   assertPmiAttachmentSourceKey,
   isAllowedStoredAttachmentKey,
+  isInvalidAttachmentKeyError,
   isPathInside,
   isPmiOwnedAttachmentKey,
   isSafeAttachmentKey,
@@ -118,5 +119,19 @@ describe('isPathInside（审计第 2 处：解析函数与归档取件各自复�
   it('只差后缀的兄弟目录不算在内：比较时带目录分隔符', () => {
     expect(isPathInside(root, resolve('/srv/water-erp/uploads-x/f.pdf'))).toBe(false);
     expect(isPathInside(root, resolve('/srv/water-erp/uploads.bak/f.pdf'))).toBe(false);
+  });
+});
+
+describe('isInvalidAttachmentKeyError（审计第 2 处：调用方要把键不合规的存量行跳过、别的错照抛）', () => {
+  it('resolveLocalAttachmentPath 抛的那一种是；同一句话的普通 400、别的原因的 400、同码的 404、普通错误、空值都不是', () => {
+    let thrown: unknown = null;
+    try { resolveLocalAttachmentPath('../../.env'); } catch (e) { thrown = e; }
+    expect(isInvalidAttachmentKeyError(thrown)).toBe(true);
+
+    expect(isInvalidAttachmentKeyError(new BadRequestException({ error: '别的事', code: 'SOMETHING_ELSE' }))).toBe(false);
+    expect(isInvalidAttachmentKeyError(new BadRequestException('非法附件键（路径越界或含非法字符）'))).toBe(false);
+    expect(isInvalidAttachmentKeyError(new NotFoundException({ error: '找不到附件', code: 'INVALID_OBJECT_KEY' }))).toBe(false);
+    expect(isInvalidAttachmentKeyError(new Error('disk down'))).toBe(false);
+    expect(isInvalidAttachmentKeyError(null)).toBe(false);
   });
 });

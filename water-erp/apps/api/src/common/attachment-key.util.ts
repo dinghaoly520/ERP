@@ -5,7 +5,7 @@
  * 存储工具。它不能放进 attachment-object-store——那个模块在不少测试里被整体桩成
  * 只剩读写函数的假模块，规则放在那里会在那些测试里变成 undefined（DTO 校验静默失效）。
  */
-import { BadRequestException, Logger } from '@nestjs/common';
+import { BadRequestException, HttpException, Logger } from '@nestjs/common';
 import { resolve, sep } from 'node:path';
 
 /** 「引用采购文件」唯一合法的源：PMI 阶段附件键（project-management/<时间戳>-<前缀>-<文件名>） */
@@ -106,4 +106,14 @@ export function resolveLocalAttachmentPath(objectKey: string): string {
     throw new BadRequestException({ error: '非法附件键（路径越界或含非法字符）', code: 'INVALID_OBJECT_KEY' });
   }
   return localPath;
+}
+
+/**
+ * 是不是「附件键不合规」的那个 400（resolveLocalAttachmentPath 抛的）。
+ * 调用方要把这种存量行跳过、别的错照抛时用它认——按状态码加业务码判，不看报错文字。
+ */
+export function isInvalidAttachmentKeyError(error: unknown): boolean {
+  if (!(error instanceof HttpException) || error.getStatus() !== 400) return false;
+  const response: unknown = error.getResponse();
+  return typeof response === 'object' && response !== null && (response as { code?: unknown }).code === 'INVALID_OBJECT_KEY';
 }

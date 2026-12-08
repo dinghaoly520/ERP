@@ -53,7 +53,7 @@ import { getStageComplianceRules } from './stage-compliance-rules';
 import { stripAnnouncementTitlePrefix } from '../common/announcement-title.util';
 import { stripMojibake } from '../common/text-clean.util';
 import { writeAttachmentCopy, readAttachmentBuffer, removeAttachmentCopy, removeAttachmentFiles } from '../common/attachment-object-store';
-import { isPathInside, resolveLocalAttachmentPath } from '../common/attachment-key.util';
+import { isInvalidAttachmentKeyError, isPathInside, resolveLocalAttachmentPath } from '../common/attachment-key.util';
 import { archiveDirCandidates, archiveFileCandidates, safeDirSegment, safeFileName } from './archive-name.util';
 import { detectMimeByMagic } from '../upload/file-content-policy';
 
@@ -3946,18 +3946,39 @@ ${JSON.stringify(algorithmResult, null, 2)}
     uploadedById?: string,
   ): Promise<StagedAttachment> {
     const detected = detectMimeByMagic(file.buffer.subarray(0, 4096));
-    return this.prisma.attachment.create({
-      data: {
-        attachmentType: 'SUPPORTING_MATERIAL',
-        fileName: stored.fileName,
-        objectKey: stored.objectKey,
-        mimeType: detected ?? file.mimetype,
-        fileSize: file.buffer.length,
-        uploadedById,
-        sha256: stored.sha256,
-      },
-      select: { id: true, fileName: true, mimeType: true, fileSize: true },
-    });
+    try {
+      return await this.prisma.attachment.create({
+        data: {
+          attachmentType: 'SUPPORTING_MATERIAL',
+          fileName: stored.fileName,
+          objectKey: stored.objectKey,
+          mimeType: detected ?? file.mimetype,
+          fileSize: file.buffer.length,
+          uploadedById,
+          sha256: stored.sha256,
+        },
+        select: { id: true, fileName: true, mimeType: true, fileSize: true },
+      });
+    } catch (e) {
+      // 没登记上，刚落盘的文件就没有行管了（每日清理按行工作，清不到它）：能清就清掉，原来的错误照常抛
+      await this.discardUnregisteredStoredFile(stored.objectKey);
+      throw e;
+    }
+  }
+
+  /**
+   * 登记暂存行失败后清掉刚落盘的文件（尽力而为，清不掉不影响原来的错误）。
+   * 同一个键已有行在用时不删：键是「时间戳-前缀-文件名」，同一毫秒传了同名文件时后一份会覆盖前一份的文件，
+   * 这时文件归先来的那一行。
+   */
+  private async discardUnregisteredStoredFile(objectKey: string): Promise<void> {
+    try {
+      const inUse = await this.prisma.attachment.findFirst({ where: { objectKey }, select: { id: true } });
+      if (inUse) return;
+      await removeAttachmentFiles(objectKey);
+    } catch {
+      /* 清不掉就留着 */
+    }
   }
 
   /**
@@ -5567,8 +5588,14 @@ ${JSON.stringify(algorithmResult, null, 2)}
             lines.push(`  ${analysisFile.contentSummary}`);
           }
 
-          const srcPath = await this.ensureAttachmentLocal(att.objectKey);
-          if (!srcPath) continue; // 双轨皆失（2026-11-20）：跳过该附件的归档拷贝
+          // 键不合规的存量行（修复前落进来的）：只跳过这一件、留一条警告，不让整个项目的归档文件都生成不出来。
+          // 别的错照旧抛——磁盘坏了这类故障要响，不能悄悄变成归档缺件
+          const srcPath = await this.ensureAttachmentLocal(att.objectKey).catch((e: unknown) => {
+            if (!isInvalidAttachmentKeyError(e)) throw e;
+            this.logger.warn(`归档文件生成：附件键不合规，跳过这一件 code=INVALID_OBJECT_KEY 附件=${String(att.id)} 项目=${String(project.id)}`);
+            return null;
+          });
+          if (!srcPath) continue; // 键不合规的存量行，或双轨皆失（2026-11-20）：跳过该附件的归档拷贝
           // Copy to local archive（目的文件名先清洗，审计第 2 处 N5-1：说明文件里仍写库里的原名）
           const localDstPath = join(localStageDir, safeFileName(att.fileName));
           try { await copyFile(srcPath, localDstPath); } catch { /* skip if file missing */ }
