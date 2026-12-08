@@ -686,7 +686,7 @@ export function TenderSectionEditor({
         </div>
       )}
       <section className="tender-section-enter" style={{ borderTop: "1px solid oklch(0.6 0.04 258 / 0.16)", paddingTop: "1rem" }}>
-        <div className="grid gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {section.fields.map((field) => {
             // Skip response deposit detail fields if not collecting (only for InternalBiddingDraft)
             const draftAny = draft as Record<string, string>;
