@@ -118,6 +118,7 @@ describe('投影的边界', () => {
 /**
  * 门户契约：白名单必须盖住 :3002 与 :3004 实际读取的字段（读的是两个门户的源码）。
  * 门户加了展示字段而这里红了——先确认那个字段该不该公开，该就加进白名单，并在上面的条数断言里改数。
+ * 门户不再读某个键、白名单里多出没人读的键而这里红了——确认两个门户都不读了，再从白名单里拿掉、改数。
  */
 describe('门户契约：白名单盖住两个门户实际读取的字段', () => {
   const APPS = resolve(__dirname, '../../../');
@@ -147,18 +148,32 @@ describe('门户契约：白名单盖住两个门户实际读取的字段', () =
     expect([...publicTable].filter((k) => !PUBLIC_ANNOUNCEMENT_METADATA_KEYS.has(k))).toEqual([]);
   });
 
-  it('白名单里没有字段表之外的闲置键——只多两个门户在表外直接读取的键', () => {
-    expect([...PUBLIC_ANNOUNCEMENT_METADATA_KEYS].filter((k) => !publicTable.has(k)).sort()).toEqual(['downloadPeriod', 'objectionContact']);
-  });
-
-  it.each([
+  /** 详情页：[名称, 文件]——字段表之外还会直接读 metadata 的页面 */
+  const DETAIL_PAGES: Array<[string, string]> = [
     ['门户详情页', 'public-portal/src/app/announcements/[id]/page.tsx'],
     ['供应商门户详情页', 'supplier-portal-next/src/app/(main)/announcements/[id]/page.tsx'],
-  ])('%s在字段表之外直接读取的 metadata 键都在白名单内', (_name, file) => {
-    const source = readFileSync(resolve(APPS, file), 'utf8');
+  ];
+  /** 一个详情页在字段表之外直接读取的 metadata 键（读的是页面源码） */
+  const directReadsOf = (file: string): Set<string> => {
     const reads = new Set<string>();
     const re = /\b(?:meta|metaFields\.meta|item\.metadata\??|announcement\.metadata \|\| \{\}\))\.([A-Za-z_]\w*)/g;
-    for (let m = re.exec(source); m; m = re.exec(source)) reads.add(m[1]);
+    for (const m of readFileSync(resolve(APPS, file), 'utf8').matchAll(re)) reads.add(m[1]);
+    return reads;
+  };
+
+  it('白名单里没有字段表之外的闲置键——只多详情页在表外直接读取的四个键', () => {
+    const outsideTable = [...PUBLIC_ANNOUNCEMENT_METADATA_KEYS].filter((k) => !publicTable.has(k)).sort();
+    // newOpenTime / newDeadline：存量补遗公告的调整后开标时间/递交截止只存在这两个键里。
+    // 2026-12-08 两个门户的补遗字段表改读 openTime / deadline（字段表里不再有这两个键），
+    // 旧公告靠详情页兜底读取——所以它们留在白名单里，算「表外直接读取的键」。
+    expect(outsideTable).toEqual(['downloadPeriod', 'newDeadline', 'newOpenTime', 'objectionContact']);
+    // 表外的每一个键都得有详情页真的在读——没人读的就是闲置键，该从白名单里拿掉
+    const readSomewhere = new Set(DETAIL_PAGES.flatMap(([, file]) => [...directReadsOf(file)]));
+    expect(outsideTable.filter((k) => !readSomewhere.has(k))).toEqual([]);
+  });
+
+  it.each(DETAIL_PAGES)('%s在字段表之外直接读取的 metadata 键都在白名单内', (_name, file) => {
+    const reads = directReadsOf(file);
     expect(reads.size).toBeGreaterThan(0);
     expect([...reads].filter((k) => !PUBLIC_ANNOUNCEMENT_METADATA_KEYS.has(k))).toEqual([]);
   });
