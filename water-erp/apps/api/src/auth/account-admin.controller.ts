@@ -1,10 +1,11 @@
 import { Body, BadRequestException, ConflictException, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
 import { hashSync } from 'bcryptjs';
 import { sealPii, openPiiForMask, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { maskPhone, maskEmail } from '../common/pii-mask';
+import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../common/validators/password-strength';
 import { decryptPasswordVault, encryptPasswordVault } from './password-vault.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -28,10 +29,10 @@ import { CompanyScopeService } from '../company/company-scope';
  * 引擎同口径），多选保存=替换集（直批/移出），Supplier.companyId 快照同步主归属。
  */
 
-class CreateAccountDto {
+export class CreateAccountDto {
   @IsString() @IsNotEmpty() username: string;
   @IsString() @IsNotEmpty() displayName: string;
-  @IsString() @MinLength(6) password: string;
+  @IsString() @Matches(PASSWORD_PATTERN, { message: PASSWORD_POLICY_MESSAGE }) password: string;
   @IsString() @IsIn(INTERNAL_ROLES as readonly string[], { message: '账号管理仅支持采购中心角色（管理/办公权限等）' }) role: string;
   @IsOptional() @IsString() company?: string;
   @IsOptional() @IsString() departmentName?: string;
@@ -49,8 +50,8 @@ class UpdateAccountDto {
   @IsOptional() @IsString() officeLocation?: string;
 }
 
-class ResetPasswordDto {
-  @IsString() @MinLength(6) password: string;
+export class ResetPasswordDto {
+  @IsString() @Matches(PASSWORD_PATTERN, { message: PASSWORD_POLICY_MESSAGE }) password: string;
 }
 
 class SupplierCompanyDto {

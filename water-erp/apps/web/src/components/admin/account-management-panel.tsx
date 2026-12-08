@@ -26,6 +26,8 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { userFacingMessage } from "@water-erp/client";
 import { fetchCurrentUser, type AuthRole } from "@/lib/api/auth";
+import { isPasswordAcceptable, PASSWORD_POLICY_MESSAGE } from "@water-erp/shared";
+import { PasswordStrengthMeter } from "@/components/password-strength-meter";
 import { RegistrationReviewPanel } from "@/components/admin/registration-review-panel";
 import { UnitSearchSelect } from "@/components/login/unit-search-select";
 import { PasswordRequestsPanel } from "@/components/admin/password-requests-panel";
@@ -858,7 +860,8 @@ function AccountFormModal({
     setError(null);
     if (mode === "create") {
       if (username.trim().length < 2) return setError("请输入用户名");
-      if (password.length < 6) return setError("密码不少于 6 位");
+      // 口令策略与注册同一口径（2026-12-08 统一）：≥8 位且三类字符，「中」及以上
+      if (!isPasswordAcceptable(password)) return setError(PASSWORD_POLICY_MESSAGE);
     }
     // 姓名 / 公司必填（2026-09-14）：新建与编辑统一
     if (!displayName.trim()) return setError("请输入姓名");
@@ -980,9 +983,11 @@ function AccountFormModal({
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="至少 6 位"
+              placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"
               className={inputCls}
+              autoComplete="new-password"
             />
+            {password ? <PasswordStrengthMeter password={password} /> : null}
           </label>
         ) : null}
         <div className="grid grid-cols-2 gap-3">
@@ -1056,7 +1061,8 @@ function ResetPasswordModal({
 
   const submit = async () => {
     setError(null);
-    if (password.length < 6) return setError("密码不少于 6 位");
+    // 口令策略与注册同一口径（2026-12-08 统一）：≥8 位且三类字符，「中」及以上
+    if (!isPasswordAcceptable(password)) return setError(PASSWORD_POLICY_MESSAGE);
     try {
       await resetAccountPassword(account.id, password);
       onDone(`已重置账号「${account.username}」的密码，其已登录的会话已全部下线。`);
@@ -1139,7 +1145,7 @@ function ResetPasswordModal({
               type={showNew ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="至少 6 位"
+              placeholder="至少 8 位，含大写、小写、数字、特殊字符中的 3 种"
               className={`${inputCls} pr-10 font-mono`}
               autoComplete="new-password"
             />
@@ -1152,6 +1158,7 @@ function ResetPasswordModal({
               {showNew ? <EyeOff size={13} strokeWidth={1.9} /> : <Eye size={13} strokeWidth={1.9} />}
             </button>
           </div>
+          {password ? <PasswordStrengthMeter password={password} /> : null}
         </label>
         {/* 影响面警示条（warning 淡底，与会话吊销语义一致） */}
         <div className="flex items-start gap-2 rounded-[10px] bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-3 py-2.5">

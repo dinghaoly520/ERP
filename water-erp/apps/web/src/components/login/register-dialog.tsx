@@ -16,44 +16,9 @@ import { REGISTER_AGREEMENT_TITLE, REGISTER_AGREEMENT } from "./register-agreeme
 import { userFacingMessage } from '@water-erp/client';
 import {
   isPasswordAcceptable,
-  passwordLevel,
-  PASSWORD_LEVEL_LABEL,
-  PASSWORD_LEVEL_ORDER,
   PASSWORD_POLICY_MESSAGE,
-  type PasswordLevel,
 } from "@water-erp/shared";
-
-// 口令强度档配色（弱=红 / 中=琥珀 / 强=绿；档位与判定在 @water-erp/shared 单源）
-const PASSWORD_LEVEL_COLOR: Record<PasswordLevel, string> = {
-  weak: "var(--danger)",
-  medium: "#d4a017",
-  strong: "var(--success)",
-};
-
-/** 输入实时强度条：三段（弱/中/强）+ 档位标签；「中」及以上才允许提交（2026-12-04） */
-function PasswordStrengthMeter({ password }: { password: string }) {
-  const level = passwordLevel(password);
-  const lit = PASSWORD_LEVEL_ORDER.indexOf(level);
-  return (
-    <div className="mt-1.5 flex items-center gap-2" role="status">
-      <span className="flex gap-1" aria-hidden="true">
-        {PASSWORD_LEVEL_ORDER.map((candidate, i) => (
-          <span
-            key={candidate}
-            className="h-1 w-7 rounded-full transition-colors duration-200"
-            style={{ backgroundColor: i <= lit ? PASSWORD_LEVEL_COLOR[level] : "oklch(0.55 0.01 258 / 0.08)" }}
-          />
-        ))}
-      </span>
-      <span className="text-[11px] font-bold" style={{ color: PASSWORD_LEVEL_COLOR[level] }}>
-        强度：{PASSWORD_LEVEL_LABEL[level]}
-      </span>
-      {level === "weak" && (
-        <span className="text-[11px] text-[var(--danger)]">未达「中」，此密码暂不能使用</span>
-      )}
-    </div>
-  );
-}
+import { PasswordStrengthMeter } from "@/components/password-strength-meter";
 
 type RegisterDialogProps = {
   isOpen: boolean;
