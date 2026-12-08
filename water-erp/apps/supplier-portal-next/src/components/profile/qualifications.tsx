@@ -7,7 +7,6 @@ import dayjs from "dayjs";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight,
-  ChevronDown,
   CircleCheck,
   CloudUpload,
   FileText,
@@ -355,7 +354,6 @@ export function QualAddPanel({ onAdded, onClose }: {
                   <option value="" disabled>请选择资质类型</option>
                   {QUAL_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </NeuSelect>
-                <span className="add-panel-select-arrow"><ChevronDown size={12} /></span>
               </div>
               <div className="add-panel-field">
                 <label className="add-panel-label">资质名称 <i>*</i></label>
