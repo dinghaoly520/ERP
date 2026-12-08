@@ -2848,15 +2848,18 @@ export function buildFailedBidAnnouncementPlan(
 export function buildWinningBidAnnouncementPlan(
   answers: AnnouncementDraft,
 ): TemplateReplacement[] {
-  // Collect dynamic bidders
-  const bidders: Array<{ name: string; price: string }> = [];
+  // Collect dynamic bidders（含中标行标记，2026-12-08 多家中标）
+  const bidders: Array<{ name: string; price: string; winner: boolean }> = [];
   for (let i = 1; i <= 20; i++) {
     const name = answers[`bidder${i}Name`] ?? '';
     const price = answers[`bidder${i}Price`] ?? '';
     if (name.trim() || price.trim()) {
-      bidders.push({ name, price });
+      bidders.push({ name, price, winner: answers[`bidder${i}Winner`] === '1' });
     }
   }
+  // 中标行集合：勾选「中标」的行；无任何勾选回退第一名（存量草稿零变化）
+  const winnerSet = bidders.filter((b) => b.winner);
+  const effectiveWinners = winnerSet.length > 0 ? winnerSet : (bidders[0] ? [bidders[0]] : []);
 
   const rankLabels = ['第一名', '第二名', '第三名', '第四名', '第五名', '第六名', '第七名', '第八名', '第九名', '第十名'];
 
@@ -2898,26 +2901,48 @@ export function buildWinningBidAnnouncementPlan(
     // 整句以 answers 现值拼装，与逐占位符替换结果一致）。
     // 折扣比例模式（2026-12-08 用户裁定）：第六点改「中标折扣为×××。」直出——折扣值形如 13%、
     // 1%，不做大写包裹（优先于金额文字模式判定，与预览端同口径）
-    ...(bidders.length > 0
-      ? answers.bidderPriceMode === 'discount'
-        ? ([{
-            targetText: '中标金额1',
-            replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标折扣为${bidders[0].price.trim()}。`,
-            highlight: false,
-            replaceWholeParagraph: true,
-          }] as TemplateReplacement[])
-        : isTextAmount(bidders[0].price)
+    ...(effectiveWinners.length >= 2
+      // 多家中标（2026-12-08 用户裁定：各家金额/折扣）：模板单家句式整段替换为列举句。
+      // 数值金额按「人民币大写（¥小写）」逐家；文字金额（按合同约定等）直列；全为文字时不带（含税价）。
+      ? ([{
+          targetText: '中标金额1',
+          replacementText: (() => {
+            const proj = (answers.projectName ?? '').trim();
+            const names = effectiveWinners.map((w) => w.name.trim()).join('、');
+            if (answers.bidderPriceMode === 'discount') {
+              return `${proj}的中标单位为${names}，中标折扣分别为${effectiveWinners.map((w) => w.price.trim()).join('、')}。`;
+            }
+            const parts = effectiveWinners.map((w) =>
+              isTextAmount(w.price)
+                ? w.price.trim()
+                : `人民币${numberToChineseUppercase(w.price)}（¥${w.price.trim()}）`,
+            );
+            const suffix = effectiveWinners.every((w) => isTextAmount(w.price)) ? '' : '（含税价）';
+            return `${proj}的中标单位为${names}，中标金额分别为${parts.join('、')}${suffix}。`;
+          })(),
+          highlight: false,
+          replaceWholeParagraph: true,
+        }] as TemplateReplacement[])
+      : bidders.length > 0
+        ? answers.bidderPriceMode === 'discount'
           ? ([{
               targetText: '中标金额1',
-              replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标金额为${bidders[0].price.trim()}。`,
+              replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标折扣为${bidders[0].price.trim()}。`,
               highlight: false,
               replaceWholeParagraph: true,
             }] as TemplateReplacement[])
-          : [
-              { targetText: '中标金额1', ...buildReplacement('中标金额（大写）', numberToChineseUppercase(bidders[0].price)) },
-              { targetText: '中标金额2', ...buildReplacement('中标金额（小写）', bidders[0].price) },
-            ]
-      : []),
+          : isTextAmount(bidders[0].price)
+            ? ([{
+                targetText: '中标金额1',
+                replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标金额为${bidders[0].price.trim()}。`,
+                highlight: false,
+                replaceWholeParagraph: true,
+              }] as TemplateReplacement[])
+            : [
+                { targetText: '中标金额1', ...buildReplacement('中标金额（大写）', numberToChineseUppercase(bidders[0].price)) },
+                { targetText: '中标金额2', ...buildReplacement('中标金额（小写）', bidders[0].price) },
+              ]
+        : []),
     // 公示期限（2026-09-07 占位符化；2026-11-06 改起止选择）：正文取公示期限起止区间
     // （draft.announcementStart/End，与公开端显示窗口同源），未填兜底法定 3 日
     { targetText: '公示期限', replacementText: formatPublicityPeriodRange(answers) || '3日', highlight: false },

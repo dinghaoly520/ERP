@@ -767,6 +767,8 @@ export interface BidEvaluationResultInfo {
   averageScore: string;
   rank: number;
   recommended: boolean;
+  /** 定标事实（2026-12-08 多家中标）：中标人集合可多行；生成默认 rank1，并列经 :3007 标记 */
+  winner?: boolean;
   disqualified: boolean;
   bidPrice?: string | null; // A4: 供应商报价（从评标结果流入）
   generatedAt: string;

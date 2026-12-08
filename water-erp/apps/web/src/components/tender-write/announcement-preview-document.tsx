@@ -698,6 +698,20 @@ function WinningBidAnnouncementPreview({
   const hasBidders = bidderRows.length > 0;
   const remark = (draft as Record<string, string>).bidder1Remark ?? "";
 
+  // 中标行集合（2026-12-08 多家中标）：勾选「中标」的行；无任何勾选回退第一名（存量草稿零变化）
+  const winnerEntries: Array<{ name: string; price: string }> = [];
+  for (let i = 1; i <= 20; i++) {
+    const name = draftAny[`bidder${i}Name`] ?? "";
+    const price = draftAny[`bidder${i}Price`] ?? "";
+    if ((name.trim() || price.trim()) && draftAny[`bidder${i}Winner`] === "1") {
+      winnerEntries.push({ name, price });
+    }
+  }
+  if (winnerEntries.length === 0 && draft.bidder1Name.trim()) {
+    winnerEntries.push({ name: draft.bidder1Name, price: draft.bidder1Price });
+  }
+  const multiWinner = winnerEntries.length >= 2;
+
   return (
     <div className="mx-auto max-w-[72ch] space-y-5">
       {/* 标题 */}
@@ -806,21 +820,35 @@ function WinningBidAnnouncementPreview({
 
         {/* 六、中标结果（2026-12-08）：始终显示——导出模板第六点是固定段落（占位符未填时
             原样保留），预览不得因第一名为空而隐藏；未填按占位符展示，与一~五同口径。
-            折扣比例模式（同日用户裁定）：句式改「中标折扣为×××。」直出，不做大写包裹 */}
+            折扣比例模式（同日用户裁定）：句式改「中标折扣为×××。」直出，不做大写包裹。
+            多家中标（同日裁定）：中标行集合（勾选行，无勾选回退第一名）列举——各家金额/折扣
+            直出；单家句式与存量完全一致 */}
         <div className="mt-4">
           <p>六、中标结果公示信息</p>
           <p>现将本次项目的中标结果公示如下：</p>
-          <p>
-            {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
-            {PV(draft.bidder1Name, "{{投标单位1}}", "bidder1Name")}
-            ，{(draft as Record<string, string>).bidderPriceMode === "discount"
-              ? <>中标折扣为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
-              : isTextAmount(draft.bidder1Price)
-                ? <>中标金额为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
-                : <>中标金额为人民币
-            {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}（¥
-            {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}）（含税价）。</>}
-          </p>
+          {multiWinner ? (
+            <p>
+              {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
+              {winnerEntries.map((w) => w.name.trim()).join("、")}
+              ，{(draft as Record<string, string>).bidderPriceMode === "discount"
+                ? <>中标折扣分别为{winnerEntries.map((w) => w.price.trim()).join("、")}。</>
+                : <>中标金额分别为{winnerEntries.map((w) =>
+                    isTextAmount(w.price) ? w.price.trim() : <>人民币{w.price.trim()}（¥{w.price.trim()}）</>,
+                  ).reduce<React.ReactNode[]>((acc, node, i) => (i === 0 ? [node] : [...acc, "、", node]), [])}{winnerEntries.every((w) => isTextAmount(w.price)) ? "" : "（含税价）"}。</>}
+            </p>
+          ) : (
+            <p>
+              {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
+              {PV(draft.bidder1Name, "{{投标单位1}}", "bidder1Name")}
+              ，{(draft as Record<string, string>).bidderPriceMode === "discount"
+                ? <>中标折扣为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+                : isTextAmount(draft.bidder1Price)
+                  ? <>中标金额为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+                  : <>中标金额为人民币
+              {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}（¥
+              {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}）（含税价）。</>}
+            </p>
+          )}
         </div>
 
         {/* 七、公示期限（2026-12-04 用户裁定）：正文取起止区间「X 至 Y（N日）」——不再硬编码「1日」，与导出端同口径 */}

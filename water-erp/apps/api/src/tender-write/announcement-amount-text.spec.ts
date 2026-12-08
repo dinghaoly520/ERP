@@ -203,3 +203,55 @@ describe('中标公告折扣比例模式 — 计划与渲染', () => {
     expect(plan.find((r) => r.targetText === '中标金额2')).toBeDefined();
   });
 });
+
+/** 多家中标（2026-12-08 用户裁定，spec 2026-12-08-multi-winner-design）：第六点以中标行
+ *  集合（bidderNWinner 勾选，无勾选回退第一名）生成列举句——各家金额/折扣；单家句式不变。 */
+describe('中标公告多家中标 — 第六点列举句', () => {
+  it('两家勾选中标（数值金额）：整段替换为「中标单位为甲、乙，中标金额分别为…（含税价）。」', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidder1Name: '甲公司', bidder1Price: '873000', bidder1Winner: '1',
+      bidder2Name: '乙公司', bidder2Price: '921000', bidder2Winner: '1',
+      bidder3Name: '丙公司', bidder3Price: '950000',
+    } as any);
+    const award = plan.find((r) => r.targetText === '中标金额1')!;
+    expect(award.replaceWholeParagraph).toBe(true);
+    expect(award.replacementText).toBe(
+      '钻机采购的中标单位为甲公司、乙公司，中标金额分别为人民币捌拾柒万叁仟元（¥873000）、人民币玖拾贰万壹仟元（¥921000）（含税价）。',
+    );
+    expect(plan.find((r) => r.targetText === '中标金额2')).toBeUndefined();
+  });
+
+  it('多家折扣模式：各家折扣直出、不做大写包裹', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidderPriceMode: 'discount',
+      bidder1Name: '甲公司', bidder1Price: '13%', bidder1Winner: '1',
+      bidder2Name: '乙公司', bidder2Price: '1%', bidder2Winner: '1',
+    } as any);
+    const award = plan.find((r) => r.targetText === '中标金额1')!;
+    expect(award.replacementText).toBe('钻机采购的中标单位为甲公司、乙公司，中标折扣分别为13%、1%。');
+  });
+
+  it('无勾选回退第一名：单家句式与存量完全一致（大小写两条占位符路径）', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidder1Name: '甲公司', bidder1Price: '873000',
+      bidder2Name: '乙公司', bidder2Price: '921000',
+    } as any);
+    expect(plan.find((r) => r.targetText === '中标金额2')).toBeDefined();
+    expect(plan.find((r) => r.targetText === '中标金额1')!.replacementText).toContain('捌拾柒万叁仟');
+  });
+
+  it('多家渲染真实模板：列举句整段落位、单家句式外文字不残留', async () => {
+    const xml = await loadTemplateXml(WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE);
+    const rendered = renderTemplateXml(xml, buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidder1Name: '甲公司', bidder1Price: '873000', bidder1Winner: '1',
+      bidder2Name: '乙公司', bidder2Price: '921000', bidder2Winner: '1',
+    } as any));
+    const text = xmlText(rendered);
+    expect(text).toContain('钻机采购的中标单位为甲公司、乙公司，中标金额分别为人民币捌拾柒万叁仟元（¥873000）、人民币玖拾贰万壹仟元（¥921000）（含税价）。');
+    expect(text).not.toContain('{{中标金额');
+  });
+});

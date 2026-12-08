@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useCallback } from "rea
 import { toast } from "sonner";
 import { validateFileSize } from "@/lib/upload-rules";
 import { handleListFormatPaste } from "@/lib/paste-list-format";
-import { FileDown, FileSearch, Plus, Trash2, ScrollText, FileCheck, Ban, Sparkles, Loader2 } from "lucide-react";
+import { FileDown, FileSearch, Plus, Trash2, ScrollText, FileCheck, Ban, Sparkles, Loader2, Trophy } from "lucide-react";
 import type { ProjectManagementItem } from "@/lib/types/project-management";
 
 const CATEGORY_ICONS: Record<string, typeof ScrollText> = {
@@ -51,7 +51,8 @@ import { ImportAutofillButton } from "./import-autofill-button";
 import { ImportAutofillDialog } from "./import-autofill-dialog";
 import type { ImportAutofillFieldResult } from "@/lib/types/tender-write-import";
 import { localDateInputValue, localTimeInputValue } from "@/lib/local-date";
-import { checkSupplierChange, pmiBudgetDisplay } from "@/lib/api/project-management";
+import { checkSupplierChange, pmiBudgetDisplay, fetchPmBidProjectRefs } from "@/lib/api/project-management";
+import { getBidProjectDetail } from "@/lib/api/bid";
 import { getSupplierList } from "@/lib/api/supplier";
 import { confirmDialog } from "@/components/catalog/confirm-dialog";
 import { tenderDraftStorageKey } from "@/lib/tender-write/storage";
@@ -145,15 +146,16 @@ function normalizeDateLikeToInput(raw: string, cfgType: string): string {
 }
 
 /** Read dynamic bidder entries from the draft record */
-function getBidders(draftRecord: Record<string, string>): Array<{ name: string; price: string }> {
+function getBidders(draftRecord: Record<string, string>): Array<{ name: string; price: string; winner: boolean }> {
   const count = parseInt(draftRecord.bidderCount || "0", 10);
-  const bidders: Array<{ name: string; price: string }> = [];
+  const bidders: Array<{ name: string; price: string; winner: boolean }> = [];
   // If bidderCount is set, use it; otherwise fall back to detecting non-empty fields
   const limit = count > 0 ? count : 3;
   for (let i = 1; i <= limit; i++) {
     const name = draftRecord[`bidder${i}Name`] ?? "";
     const price = draftRecord[`bidder${i}Price`] ?? "";
-    bidders.push({ name, price });
+    const winner = draftRecord[`bidder${i}Winner`] === "1";
+    bidders.push({ name, price, winner });
   }
   return bidders;
 }
@@ -164,11 +166,16 @@ function BidderEditor({
   onChange,
   onImport,
   importing,
+  onImportWinners,
+  importingWinners,
 }: {
   draftRecord: Record<string, string>;
   onChange: (key: string, value: string) => void;
   onImport: () => void;
   importing: boolean;
+  /** 从评标结果带入（2026-12-08 多家中标）：winner 集合+名次+报价一键预填，winner 行自动勾「中标」 */
+  onImportWinners?: () => void;
+  importingWinners?: boolean;
 }) {
   const bidders = getBidders(draftRecord);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -180,11 +187,13 @@ function BidderEditor({
     for (let i = 1; i <= bidders.length; i++) {
       onChange(`bidder${i}Name`, "");
       onChange(`bidder${i}Price`, "");
+      onChange(`bidder${i}Winner`, "");
     }
     // Rewrite with the filtered list
     updated.forEach((b, i) => {
       onChange(`bidder${i + 1}Name`, b.name);
       onChange(`bidder${i + 1}Price`, b.price);
+      onChange(`bidder${i + 1}Winner`, b.winner ? "1" : "");
     });
     onChange("bidderCount", String(updated.length));
   };
@@ -270,6 +279,16 @@ function BidderEditor({
               placeholder={discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}
               className={`${commonInputClass} w-36`}
             />
+            {/* 中标标记（2026-12-08 多家中标）：第六点以勾选行集合生成（无勾选回退第一名） */}
+            <label className="flex shrink-0 cursor-pointer items-center gap-1 text-xs text-[color:var(--muted-foreground)]" title="勾选的行即第六点的中标单位（多家并列可勾多行；无勾选时按第一名）">
+              <input
+                type="checkbox"
+                className="neu-checkbox"
+                checked={bidder.winner}
+                onChange={(e) => onChange(`bidder${idx + 1}Winner`, e.target.checked ? "1" : "")}
+              />
+              中标
+            </label>
             <button
               type="button"
               onClick={() => handleRemove(idx)}
@@ -750,6 +769,8 @@ export function AnnouncementDialog({
   }, []);
   const [aiError, setAiError] = useState<string | null>(null);
   const [importingBidders, setImportingBidders] = useState(false);
+  // 从评标结果带入（2026-12-08 多家中标）：winner 集合预填进行中
+  const [importingFromEval, setImportingFromEval] = useState(false);
   const [biddersUpPct, setBiddersUpPct] = useState(0); // 定标审批表导入上传字节进度（2026-11-06）
 
   // Reset state when dialog opens with a new tender type
@@ -1465,6 +1486,47 @@ export function AnnouncementDialog({
     fileInputRef.current?.click();
   };
 
+  /** 从评标结果带入（2026-12-08 多家中标）：当前轮评标结果按名次预填候选行（报价为元，
+   *  与「投标人报价（元）」列口径一致；废标行不导），中标行（定标事实 winner 集合）自动勾「中标」——
+   *  第六点多家句式随勾选集合生成。无关联投标项目/无评标结果时提示。 */
+  const handleImportFromEvaluation = async () => {
+    if (!project?.id) { toast.error("本项目尚未关联投标项目，无法带入评标结果"); return; }
+    setImportingFromEval(true);
+    try {
+      const refs = await fetchPmBidProjectRefs(project.id);
+      const ref = refs.find((r) => r.round === (project.currentRound ?? 1)) ?? refs[refs.length - 1];
+      if (!ref) { toast.error("本项目尚未关联投标项目，无法带入评标结果"); return; }
+      const detail = await getBidProjectDetail(ref.id);
+      const results = (detail.evaluationResults ?? [])
+        .filter((r: { disqualified?: boolean }) => !r.disqualified)
+        .sort((a: { rank: number }, b: { rank: number }) => a.rank - b.rank);
+      if (results.length === 0) { toast.error("尚未生成评标结果，无法带入——请先在开评标管理端生成"); return; }
+      setDraft((prev) => {
+        const rec = { ...prev } as Record<string, string>;
+        const count = parseInt(rec.bidderCount || "0", 10);
+        const limit = count > 0 ? count : 3;
+        for (let i = 1; i <= Math.max(limit, results.length); i++) {
+          rec[`bidder${i}Name`] = "";
+          rec[`bidder${i}Price`] = "";
+          rec[`bidder${i}Winner`] = "";
+        }
+        results.forEach((r: { supplierName: string; bidPrice?: string | null; winner?: boolean }, i: number) => {
+          rec[`bidder${i + 1}Name`] = r.supplierName;
+          rec[`bidder${i + 1}Price`] = r.bidPrice != null ? String(r.bidPrice) : "";
+          rec[`bidder${i + 1}Winner`] = r.winner ? "1" : "";
+        });
+        rec.bidderCount = String(results.length);
+        return rec as typeof prev;
+      });
+      const winners = results.filter((r: { winner?: boolean }) => r.winner).length;
+      toast.success(`已带入 ${results.length} 家候选（中标 ${winners} 家）——第六点将按中标行生成`);
+    } catch (e) {
+      toast.error(userFacingMessage(e, "带入评标结果失败"));
+    } finally {
+      setImportingFromEval(false);
+    }
+  };
+
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1677,6 +1739,8 @@ export function AnnouncementDialog({
                               onChange={(k, v) => handleFieldChange(k as AnnouncementFieldKey, v)}
                               onImport={handleImportBidders}
                               importing={importingBidders}
+                              onImportWinners={() => void handleImportFromEvaluation()}
+                              importingWinners={importingFromEval}
                             />
                           )}
                           <AnnouncementFieldEditor
