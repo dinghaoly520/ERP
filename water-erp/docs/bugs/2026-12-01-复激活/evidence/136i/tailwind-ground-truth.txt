@@ -1,0 +1,24 @@
+# Tailwind 4.3.0 实际编译（每个类单独重新编译一次，只列它自己那条规则；脚本 /tmp/136i-tw/probe6.mjs）；2026-12-08
+[-webkit-filter:blur(2px)]                           → .\[-webkit-filter\:blur\(2px\)\] { -webkit-filter: blur(2px); }
+[-Webkit-Filter:blur(2px)]                           → .\[-Webkit-Filter\:blur\(2px\)\] { -Webkit-Filter: blur(2px); }
+[-webkit-FILTER:blur(2px)]                           → .\[-webkit-FILTER\:blur\(2px\)\] { -webkit-FILTER: blur(2px); }
+[FILTER:blur(2px)]                                   → （没有生成规则）
+[filter:BLUR(2px)]                                   → .\[filter\:BLUR\(2px\)\] { filter: BLUR(2px); }
+[filter:none!important]                              → .\[filter\:none\!important\] { filter: none!important; }
+[filter:blur(2px)!important]                         → .\[filter\:blur\(2px\)\!important\] { filter: blur(2px)!important; }
+[animation:none!important]                           → .\[animation\:none\!important\] { animation: none!important; }
+[-WEBKIT-mask-image:linear-gradient(to_right,black,transparent)] → .\[-WEBKIT-mask-image\:linear-gradient\(to_right\,black\,transparent\)\] { -WEBKIT-mask-image: linear-gradient(to right,black,transparent); }
+[-Webkit-Mask-Image:linear-gradient(to_right,black,transparent)] → .\[-Webkit-Mask-Image\:linear-gradient\(to_right\,black\,transparent\)\] { -Webkit-Mask-Image: linear-gradient(to right,black,transparent); }
+[-WEBKIT-animation:fade_1s]                          → .\[-WEBKIT-animation\:fade_1s\] { -WEBKIT-animation: fade 1s; }
+[-Webkit-Animation-Name:fade]                        → .\[-Webkit-Animation-Name\:fade\] { -Webkit-Animation-Name: fade; }
+[MASK:url(#f)]                                       → （没有生成规则）
+[-webkit-mask:url(#f)]                               → .\[-webkit-mask\:url\(\#f\)\] { -webkit-mask: url(#f); }
+[-webkit-opacity:0.5]                                → .\[-webkit-opacity\:0\.5\] { -webkit-opacity: 0.5; }
+[OPACITY:.5]                                         → （没有生成规则）
+[-webkit-animation:fade_1s]                          → .\[-webkit-animation\:fade_1s\] { -webkit-animation: fade 1s; }
+animate-[none]                                       → .animate-\[none\] { animation: none; }
+animate-[none!important]                             → .animate-\[none\!important\] { animation: none!important; }
+animate-[fade_1s!important]                          → .animate-\[fade_1s\!important\] { animation: fade 1s!important; }
+[-webkit-mask:none]                                  → .\[-webkit-mask\:none\] { -webkit-mask: none; }
+[filter:none]                                        → .\[filter\:none\] { filter: none; }
+[filter:inherit]                                     → .\[filter\:inherit\] { filter: inherit; }

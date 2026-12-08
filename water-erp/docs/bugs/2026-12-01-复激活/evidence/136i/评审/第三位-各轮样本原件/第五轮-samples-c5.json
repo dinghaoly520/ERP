@@ -1,0 +1,329 @@
+[
+ {
+  "名字": "A1-数组下标渲染的字被 g 的 fill 包着",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\">{HINT_STEPS[0]}</g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nconst HINT_STEPS: Array<React.ReactNode> = [<text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text>, <b>占</b>];\n"
+   }
+  ]
+ },
+ {
+  "名字": "A2-对象属性渲染的字被 g 的 fill 包着",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\">{HINT_NOTES.short}</g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nconst HINT_NOTES = { short: <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text> };\n"
+   }
+  ]
+ },
+ {
+  "名字": "A3-同一组件用三处 div-svg-div",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<div><WrapT /></div><svg width=\"80\" height=\"20\"><WrapT /></svg><div><WrapT /></div>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction TextE() { return <text fontSize=\"12\">提示</text>; }\nfunction WrapT() { return <g fillOpacity=\"0.5\"><TextE /></g>; }\n"
+   }
+  ]
+ },
+ {
+  "名字": "B2-展开渲染的字被 g 的 fill 包着",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\">{...HINT_ARR}</g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nconst HINT_ARR: Array<React.ReactNode> = [<text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text>, \"\"];\n"
+   }
+  ]
+ },
+ {
+  "名字": "A4-构造器参数上解构余项",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteCtor5 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass NoteCtor5 extends React.Component<{ onDone?: () => React.ReactNode; [k: string]: unknown }> {\n  constructor({ onDone, ...rest }: { onDone?: () => React.ReactNode; [k: string]: unknown }) {\n    super({} as { onDone?: () => React.ReactNode });\n    void rest;\n  }\n  render() { return <span>占位</span>; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "A5-构造器里 = props 的余项",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteCtor6 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass NoteCtor6 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private rest: Record<string, unknown> = {};\n  constructor(props: { onDone?: () => React.ReactNode }) {\n    super(props);\n    const { title, ...rest } = props;\n    this.rest = rest;\n  }\n  render() { return <span>{String(this.rest[\"onDone\"] !== undefined)}</span>; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "A6--webkit-filter 任意值工具类",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [-webkit-filter:blur(2px)]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "A7-animation 带 important 在前 none 在后",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/styles/pages/bids.css",
+    "原文": "",
+    "改成": "\n.b-alert--readable { animation: fade 1s !important; animation: none; }\n"
+   }
+  ]
+ },
+ {
+  "名字": "A8-纯 animate-[none]",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs animate-[none]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "A9-类方法三层链",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteChain onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass NoteChain extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private c() { this.props.onDone?.(); }\n  private b() { this.c(); }\n  private a() { this.b(); }\n  render() { return <button type=\"button\" onClick={this.a}>更多</button>; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "B13-解构换名字交给 onClick",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteAlias onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nconst noteActs = { go: function () { return null as unknown as { onDone?: () => React.ReactNode }; } };\nfunction NoteAlias(props: { onDone?: () => React.ReactNode }) {\n  const { onDone } = props;\n  const acts = { fire: () => { onDone?.(); } };\n  const { fire: f } = acts;\n  return <button type=\"button\" onClick={f as unknown as () => void}>点</button>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "A11-filter 属性两个函数",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g filter=\"blur(2px) grayscale(1)\"><DraftHintA /></g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction DraftHintA() { return <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text>; }\n"
+   }
+  ]
+ },
+ {
+  "名字": "A12-filter none 属性对照",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g filter=\"none\"><DraftHintB /></g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction DraftHintB() { return <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text>; }\n"
+   }
+  ]
+ },
+ {
+  "名字": "B6-svg 本身 mask 属性包组件画的字",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\" mask=\"url(#m)\"><DraftHintC /></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction DraftHintC() { return <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text>; }\n"
+   }
+  ]
+ },
+ {
+  "名字": "B3-同名不画字的引用被误连",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\">{box3.short}</g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction short() { return <text fontSize=\"12\">x</text>; }\nconst box3 = { short: 3 };\n"
+   }
+  ]
+ },
+ {
+  "名字": "C1-三处次序 svg-div-svg",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"80\" height=\"20\"><WrapU /></svg><div className=\"fill-[#8a8a8a]\"><WrapU /></div><svg width=\"80\" height=\"20\"><WrapU /></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction TextU() { return <text fontSize=\"12\">提示</text>; }\nfunction WrapU() { return <g fillOpacity=\"0.5\"><TextU /></g>; }\n"
+   }
+  ]
+ },
+ {
+  "名字": "C2-none 在前 fade-important 在后",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/styles/pages/bids.css",
+    "原文": "",
+    "改成": "\n.b-alert--readable { animation: none; animation: fade 1s !important; }\n"
+   }
+  ]
+ },
+ {
+  "名字": "C3b-useMemo 字直接放（占位防误）",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "function BidSubmitInner() {",
+    "改成": "function HintOuter() {\n  const hintEl = useMemo(() => <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text>, []);\n  return <svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\">{hintEl}</g></svg>;\n}\nfunction BidSubmitInner() {"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<HintOuter />"
+   }
+  ]
+ },
+ {
+  "名字": "C9-类组件画的字被 g 的 fill 包着",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\"><ClassHint /></g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass ClassHint extends React.Component {\n  render() { return <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text>; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C4--webkit-mask-image 任意值工具类",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [-webkit-mask-image:linear-gradient(to_right,black,transparent)]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "D1-递归组件自引用防环",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\"><RecHint /></g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction RecHint(): React.ReactNode {\n  return Math.random() < 0.5 ? <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text> : <RecHint />;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "D2-两个组件互相引用防环",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\"><CycA /></g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction CycA(): React.ReactNode { return Math.random() < 0.5 ? <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text> : <CycB />; }\nfunction CycB(): React.ReactNode { return <CycA />; }\n"
+   }
+  ]
+ }
+]

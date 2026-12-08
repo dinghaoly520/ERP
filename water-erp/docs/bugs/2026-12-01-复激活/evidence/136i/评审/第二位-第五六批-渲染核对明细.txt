@@ -1,0 +1,252 @@
+======== Q01 渲染出来了 （用例上：挂；指望 EQ）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿保存于 <!-- -->08:00<!-- -->，仅含报价等文字信息</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q02 渲染出来了 （用例上：挂；指望 EQ）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿里的报价 <!-- -->¥123,456.00<!-- -->，仅含报价等文字信息</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q03 渲染出来了 （用例上：挂；指望 EQ）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿保存于 <!-- -->06:13:20<!-- -->，仅含报价等文字信息</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q06 渲染出来了 （用例上：挂；指望 EQ）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿保存于 <span class="tabular-nums">08:00</span>，仅含报价等文字信息</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q86 渲染出来了 （用例上：挂；指望 EQ）
+    外面各层： <section class="rounded-xl border p-4"><span class="!text-[var(--danger)]">本地草稿</span>
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q87 渲染出来了 （用例上：挂；指望 EQ）
+    外面各层： <section class="rounded-xl border p-4"><ul class="**:text-[var(--fg-3)]"><li>恢复后文件要重新选择</li></ul>
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q93 渲染出来了 （用例上：挂；指望 EQ）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息</span><span class="text-xs">标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q52 渲染出来了 （用例上：挂；指望 EQ）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button>[svg]<span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q10 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q11 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q12 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q14 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q15 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q16 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q17 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><div><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q18 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q21 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： <span class="text-[var(--fg-3)]">检测到本地草稿，是否恢复？</span>
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q22 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： <span class="text-[var(--fg-3)]">检测到本地草稿，是否恢复？</span>
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q39 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q39b 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q39c 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q39d 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q40 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable **:text-[var(--fg-3)]">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 是 
+======== Q50 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： <div class="**:text-[var(--fg-3)]">
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 是 
+======== Q83 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： <span class="text-[var(--fg-3)]">检测到本地草稿，是否恢复？</span>
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q89 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： <span class="text-[var(--fg-3)]">检测到本地草稿，是否恢复？</span>
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q90 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q91b 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q96 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q96c 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q97 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q98 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q44 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： <div style="--foreground:var(--fg-3)">
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 是 
+======== Q45 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： <div class="recovery-dim">
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 是 ；样式表改动（渲染看不出来）：src/styles/pages/bids.css
+======== Q47 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 ；样式表改动（渲染看不出来）：src/styles/pages/bids.css
+======== Q51 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs opacity-60">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q53 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs"><font color="var(--fg-3)">草稿仅含报价等文字信息，标书文件需重新选择</font></span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q84 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： <div class="**:text-[var(--fg-3)]">
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 是 
+======== Q85 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： <div class="recovery-dim">
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 是 ；样式表改动（渲染看不出来）：src/styles/pages/bids.css
+======== Q104 渲染出来了 （用例上：全过；指望 KILL）
+    外面各层： <div class="**:text-[var(--fg-3)]">
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 是 
+======== Q27 渲染出来了 （用例上：挂；指望 KILL）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs text-[var(--fg-3)]">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 是 ；外面各层或根节点带着能让里面变浅的记号： 否 
+======== Q101 渲染出来了 （用例上：全过；指望 EQ）
+    外面各层： （没有别的层）
+    根节点： <div class="b-alert b-alert--success b-alert--readable mb-5">
+    短标题： 检测到本地草稿（08:00），是否恢复？
+    正文： <div class="flex flex-wrap items-center gap-3"><button type="button">恢复草稿</button><button type="button">丢弃</button><span class="text-xs">草稿仅含报价等文字信息，标书文件需重新选择</span></div>
+    正文里的小字带自己的颜色： 否 ；外面各层或根节点带着能让里面变浅的记号： 否 

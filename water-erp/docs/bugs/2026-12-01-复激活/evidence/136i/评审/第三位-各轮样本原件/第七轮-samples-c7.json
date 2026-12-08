@@ -1,0 +1,306 @@
+[
+  {
+    "名字": "A1-构造器参数不叫 props、this.props 余项",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteP1 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nclass NoteP1 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private rest: Record<string, unknown> = {};\n  constructor(p: { onDone?: () => React.ReactNode }) {\n    super(p);\n    const { title, ...rest } = this.props;\n    this.rest = rest;\n  }\n  render() { return <span>{String(this.rest[\"onDone\"] !== undefined)}</span>; }\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A2-this.props 经括号解构余项",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteP2 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteP2(props: { onDone?: () => React.ReactNode }) {\n  const { title, ...rest } = (this.props as { onDone?: () => React.ReactNode; [k: string]: unknown });\n  return <span>{String(rest[\"onDone\"] !== undefined)}</span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A3-函数组件里 this.props 整个交出去",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteP3 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteP3(props: { onDone?: () => React.ReactNode }) {\n  const bag = [this.props];\n  return <span>{String(bag.length)}</span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A4-括号包着的当场调在渲染路上",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteB4 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteB4(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  return <span>{String((go.bind(null) as () => number)())}<button type=\"button\" onClick={go}>点</button></span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A5-new 出来的当场调在渲染路上",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteB5 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteB5(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  void new (go.bind(null) as new () => void)();\n  return <button type=\"button\" onClick={go}>点</button>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A6-当场调的结果交给变量",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteB6 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteB6(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const r = go.bind(null)();\n  return <span>{String(r)}<button type=\"button\" onClick={go}>点</button></span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B1-三层别名、原名只交 onClick",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteC1 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteC1(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const a1 = go;\n  const a2 = a1;\n  return <span>{String(a2 !== undefined)}<button type=\"button\" onClick={go}>点</button></span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B2-别名再取绑定副本、原名只交 onClick",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteC2 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteC2(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const g = go;\n  const bg = g.bind(null);\n  return <span>{String(bg !== undefined)}<button type=\"button\" onClick={go}>点</button></span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B3a-类方法换名不带 bind",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteC3 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nclass NoteC3 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private c() { this.props.onDone?.(); }\n  private b() { this.c(); }\n  private a() { this.b(); }\n  render() {\n    const m = this.a;\n    return <button type=\"button\" onClick={m as () => void}>点</button>;\n  }\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B3b-类方法换名带 bind",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteC4 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nclass NoteC4 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private c() { this.props.onDone?.(); }\n  private b() { this.c(); }\n  private a() { this.b(); }\n  render() {\n    const m = this.a.bind(this);\n    return <button type=\"button\" onClick={m}>点</button>;\n  }\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B4-类字段箭头函数绑到别的属性",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteC5 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nclass NoteC5 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private handleClick = () => { this.props.onDone?.(); };\n  private h: (() => void) | undefined;\n  constructor(props: { onDone?: () => React.ReactNode }) {\n    super(props);\n    this.h = this.handleClick.bind(this);\n  }\n  render() { return <button type=\"button\" onClick={this.h}>点</button>; }\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B5-static 方法只在事件处理里调",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteC6 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nclass NoteC6 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private static helper(p: { onDone?: () => React.ReactNode }) { p.onDone?.(); }\n  render() {\n    return <button type=\"button\" onClick={() => { NoteC6.helper(this.props as { onDone?: () => React.ReactNode }); }}>点</button>;\n  }\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A7-当场调只发生在 onClick 箭头里",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteD1 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteD1(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  return <button type=\"button\" onClick={() => { void go.bind(null)(); }}>点</button>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A8-call 接力的当场调在渲染路上",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteD2 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteD2(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  void go.bind(null).call(null);\n  return <button type=\"button\" onClick={go}>点</button>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A9-类组件 this.props 下标取值",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteD3 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nclass NoteD3 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  render() {\n    const h = this.props[\"onDone\"];\n    return <span>{String(h !== undefined)}</span>;\n  }\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A10-this.props 整个展开进元素",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteD4 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nclass NoteD4 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  render() {\n    return <span {...(this.props as Record<string, unknown>)}>比一比</span>;\n  }\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "C1-一处都没用到的函数",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteE1 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteE1(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  return <span>{String(go === undefined)}</span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "C2-只在自己里面递归的函数",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteE2 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteE2(props: { onDone?: () => React.ReactNode }) {\n  function walk(n: number) { if (n > 0) { walk(n - 1); } else { props.onDone?.(); } }\n  return <span>字</span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B6-别名被内层同名变量遮蔽",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteF1 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+      },
+      {
+        "文件": "app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction NoteF1(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const g = go;\n  const inner = () => { const g = 123; return g; };\n  return <span>{String(inner())}<button type=\"button\" onClick={go}>点</button></span>;\n}\n"
+      }
+    ]
+  }
+]

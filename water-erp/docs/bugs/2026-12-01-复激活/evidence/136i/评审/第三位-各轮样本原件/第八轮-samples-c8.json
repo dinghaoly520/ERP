@@ -1,0 +1,351 @@
+[
+  {
+    "名字": "B1-图标位置经自闭合组件放字+淡图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoTxt /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoTxt() {\n  return <span>提示</span>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B13-图标位置经自闭合组件放字、不加规则",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoTxt /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoTxt() {\n  return <span>提示</span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B25-图标位置经常量放字+淡图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\">{ICOEL}</span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst ICOEL = <span>提示</span>;\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B26-图标位置经非自闭合组件放字+淡图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoTxt></IcoTxt></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoTxt() {\n  return <span>提示</span>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B2-图标位置经自闭合组件放SVG字+淡图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoSvg /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoSvg() {\n  return <svg><text>字</text></svg>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B3-svg直接带图标的类+淡它",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<svg className=\"b-alert-ico\"><text>字</text></svg>"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B28-别的元素带图标的类包着字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <em className=\"b-alert-ico\">注</em>"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B4-只淡图标里面的svg",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico > svg { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B5-只淡图标里面的path",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico path { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B27-淡图标里面的text-xs（不存在）",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico .text-xs { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B6-媒体查询里的只淡图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n@media (min-width: 1px) {\n  .b-alert-ico { opacity: 0.5; }\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B7-分层里的只淡图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n@layer utilities {\n  .b-alert-ico { opacity: 0.5; }\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "B8-逗号并列带着text-xs",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico, .text-xs { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B9-is包着的只淡图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-body :is(.b-alert-ico) { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B10-is里带着text-xs",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n:is(.b-alert-ico, .text-xs) { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B11-hover只淡图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico:hover { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B12-伪元素只淡图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico::before { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B17a-mask只糊图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { mask-image: linear-gradient(to right, transparent, black); }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B17b-animation只闪图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n@keyframes icofade { from { opacity: 0.2; } to { opacity: 0.6; } }\n.b-alert-ico { animation: icofade 1s infinite; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B1f-自闭合组件放字+糊图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoTxt /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoTxt() {\n  return <span>提示</span>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { filter: blur(2px); }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B14-空片包svg、淡图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><><svg viewBox=\"0 0 16 16\"><path d=\"M1 1\" /></svg></></span>"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B15-空片包字、不加规则",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><>提示</></span>"
+      }
+    ]
+  },
+  {
+    "名字": "B16-图标位置放函数调用、淡图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\">{renderIco()}</span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction renderIco() {\n  return <span>提示</span>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "B29-children属性放字+淡图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\" children=\"提示\" />"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  }
+]

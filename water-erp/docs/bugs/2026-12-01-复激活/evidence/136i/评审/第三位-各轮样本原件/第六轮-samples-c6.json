@@ -1,0 +1,207 @@
+[
+ {
+  "名字": "B1-前缀大小写混合的 mask-image 长写",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [-Webkit-Mask-Image:linear-gradient(to_right,black,transparent)]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "B2-带前缀 filter 多函数下划线空格",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [-webkit-filter:blur(2px)_grayscale(1)]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "B3-带前缀 filter none important 对照",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [-webkit-filter:none!important]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "B4-filter blur 0 important 对照",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [filter:blur(0)!important]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "B5-不带前缀属性名写大 MASK",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [MASK:url(#f)]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "B6-带前缀 mask url",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [-webkit-mask:url(#f)]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "B7-函数名混合大小写 blur 0 对照",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [filter:Blur(0)]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "C1-别名套三层",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteA3 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteA3(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const a1 = go;\n  const a2 = a1;\n  const a3 = a2;\n  return <button type=\"button\" onClick={a3}>点</button>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C2-经函数包一道换名",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteA4 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction wrapFn<T>(fn: T): T { return fn; }\nfunction NoteA4(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const g = wrapFn(go);\n  return <button type=\"button\" onClick={g}>点</button>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C3-别名和别的变量同名",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteA5 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteA5(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const h = go;\n  return <button type=\"button\" onClick={h}>点</button>;\n}\nfunction SiblingA5() {\n  const h = \"就是一段文字\";\n  return <i>{h}</i>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C4-let 后赋值的换名",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteA6 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteA6(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  let g: (() => void) | undefined;\n  g = go;\n  return <button type=\"button\" onClick={g as () => void}>点</button>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C5-绑定副本包 as",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteA7 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteA7(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const g = (go.bind(null) as () => void);\n  return <button type=\"button\" onClick={g}>点</button>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C6-解构换名回归",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteA8 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteA8(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const acts = { go };\n  const { go: f } = acts;\n  return <button type=\"button\" onClick={f}>点</button>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C7-别名经 NonNull 断言",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteA9 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteA9(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const g = go!;\n  return <button type=\"button\" onClick={g}>点</button>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C8-别名放进对象再交出去",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteB1 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteB1(props: { onDone?: () => React.ReactNode }) {\n  const go = () => { props.onDone?.(); };\n  const g = go;\n  const acts = { h: g };\n  return <button type=\"button\" onClick={acts.h}>点</button>;\n}\n"
+   }
+  ]
+ }
+]

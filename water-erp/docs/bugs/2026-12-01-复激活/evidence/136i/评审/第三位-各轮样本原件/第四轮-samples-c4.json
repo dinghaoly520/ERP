@@ -1,0 +1,400 @@
+[
+ {
+  "名字": "B1-三层函数链只当事件处理",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteBox onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteBox({ onDone }: { onDone?: () => React.ReactNode }) {\n  const h3 = () => { onDone?.(); };\n  const h2 = () => { h3(); };\n  const h1 = () => { h2(); };\n  return <button type=\"button\" onClick={h1}>更多</button>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "B1b-类方法两层链",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteCls onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass NoteCls extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private deep() { this.props.onDone?.(); }\n  private mid() { this.deep(); }\n  render() { return <button type=\"button\" onClick={this.mid}>更多</button>; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "B1c-同名函数一边事件处理一边渲染（口径）",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <SlotBox onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction SlotBox({ onDone }: { onDone?: () => React.ReactNode }) {\n  const note = () => jsx(\"span\", { className: \"opacity-60\" }, \"x\");\n  const other = () => { const note = () => <b>好</b>; return note(); };\n  return <div>{other()}<button type=\"button\" onClick={note}>点</button></div>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "B2-赋值解构的余项从 props 上来",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteRest onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteRest(props: { onDone?: () => React.ReactNode; title?: string }) {\n  let rest: Record<string, unknown> = {};\n  ({ ...rest } = props);\n  return <span>{String(rest[\"onDone\"] !== undefined)}</span>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "B2b-类组件构造器里解构余项",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteCtor onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass NoteCtor extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private rest: Record<string, unknown> = {};\n  constructor(props: { onDone?: () => React.ReactNode }) {\n    super(props);\n    const { title, ...rest } = props;\n    this.rest = rest;\n  }\n  render() { return <span>{String(this.rest[\"onDone\"] !== undefined)}</span>; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "B4a-方括号 fill-opacity 百分数",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><text className=\"[fill-opacity:50%]\" fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text></svg>"
+   }
+  ]
+ },
+ {
+  "名字": "B4e-map 回调里的引用外面带 b-paint",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"b-paint\">{[\"a\"].map((k) => <DraftHint key={k} />)}</span>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction DraftHint() { return <svg width=\"80\" height=\"16\"><text fontSize=\"12\">提示</text></svg>; }\n"
+   },
+   {
+    "文件": "src/styles/pages/bids.css",
+    "原文": "",
+    "改成": "\n.b-paint { fill: #8a8a8a; }"
+   }
+  ]
+ },
+ {
+  "名字": "B14b-对照-g fill 直接包 text",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\"><text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text></g></svg>"
+   }
+  ]
+ },
+ {
+  "名字": "B14-g fill 属性包组件画的字",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><g fill=\"#8a8a8a\"><DraftHint2 /></g></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction DraftHint2() { return <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text>; }\n"
+   }
+  ]
+ },
+ {
+  "名字": "B15-svg opacity 属性包组件画的字",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\" opacity=\"0.5\"><DraftHint3 /></svg>"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction DraftHint3() { return <text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text>; }\n"
+   }
+  ]
+ },
+ {
+  "名字": "A7-tspan 裸标签规则",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><tspan fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</tspan></svg>"
+   },
+   {
+    "文件": "src/styles/pages/bids.css",
+    "原文": "",
+    "改成": "\ntspan { fill: #8a8a8a; }"
+   }
+  ]
+ },
+ {
+  "名字": "B5-外层样式表 fill-opacity 加 SVG 字",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "{showRecovery && (\n                <BAlert",
+    "改成": "{showRecovery && (\n                <div className=\"shell-faint\"><BAlert"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                  </div>\n                </BAlert>\n              )}",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                  </div>\n                </BAlert>\n                </div>\n              )}"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text></svg>"
+   },
+   {
+    "文件": "src/styles/pages/bids.css",
+    "原文": "",
+    "改成": "\n.shell-faint { fill-opacity: 0.5; }"
+   }
+  ]
+ },
+ {
+  "名字": "B6a-filter-none 对照",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs filter-none\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "B6b-animate-[none]",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs animate-[none]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "B7-opacity 变量写法",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs opacity-(--o)\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "B8a--webkit-mask-image 在根节点",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/styles/pages/bids.css",
+    "原文": "",
+    "改成": "\n.b-alert--readable { -webkit-mask-image: linear-gradient(to right, black, transparent); }"
+   }
+  ]
+ },
+ {
+  "名字": "B8b-animation-name none 后又写 animation",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/styles/pages/bids.css",
+    "原文": "",
+    "改成": "\n.b-alert--readable { animation-name: none; animation: fade 1s ease; }"
+   }
+  ]
+ },
+ {
+  "名字": "B8b-ctl-对照只有 animation 简写",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/styles/pages/bids.css",
+    "原文": "",
+    "改成": "\n.b-alert--readable { animation: fade 1s ease; }"
+   }
+  ]
+ },
+ {
+  "名字": "B9-media 里的 root opacity",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/styles/pages/bids.css",
+    "原文": "",
+    "改成": "\n@media (min-width: 640px) {\n  .b-alert--readable { opacity: 0.5; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C1-嵌套函数里给组件参数 +=",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "  const Icon = type === \"error\" ? CircleX : type === \"warning\" ? TriangleAlert : type === \"success\" ? CircleCheck : Info;",
+    "改成": "  const Icon = type === \"error\" ? CircleX : type === \"warning\" ? TriangleAlert : type === \"success\" ? CircleCheck : Info;\n  const decorate = () => { className += \" opacity-60\"; };"
+   }
+  ]
+ },
+ {
+  "名字": "C2-stroke-opacity 花括号数字",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<svg width=\"260\" height=\"16\"><text fontSize=\"12\" stroke-opacity={0.4}>草稿仅含报价等文字信息，标书文件需重新选择</text></svg>"
+   }
+  ]
+ },
+ {
+  "名字": "C3-对象属性名同名不算用",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteCfg onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nfunction NoteCfg({ onDone }: { onDone?: () => React.ReactNode }) {\n  const cfg = { onDone: 1 };\n  return <button type=\"button\" onClick={() => void cfg}>点</button>;\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C4-构造器参数上解构余项",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteCtor2 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass NoteCtor2 extends React.Component<{ onDone?: () => React.ReactNode; [k: string]: unknown }> {\n  constructor({ onDone, ...rest }: { onDone?: () => React.ReactNode; [k: string]: unknown }) {\n    super({ onDone });\n    void rest;\n  }\n  render() { return <span>占位</span>; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C5-render 里 this.props 余项（对照）",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteCtor3 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass NoteCtor3 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  render() { const { title, ...rest } = this.props; return <span>{String(rest[\"onDone\"] !== undefined)}</span>; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C5b-构造器里 this.props 余项（对照）",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteCtor4 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass NoteCtor4 extends React.Component<{ onDone?: () => React.ReactNode }> {\n  private rest: Record<string, unknown> = {};\n  constructor(props: { onDone?: () => React.ReactNode }) {\n    super(props);\n    const { title, ...rest } = this.props;\n    this.rest = rest;\n  }\n  render() { return <span>{String(this.rest[\"onDone\"] !== undefined)}</span>; }\n}\n"
+   }
+  ]
+ },
+ {
+  "名字": "C6--webkit-mask-image 工具类",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [-webkit-mask-image:linear-gradient(to_right,black,transparent)]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "C7-方括号 animation none（对照）",
+  "指望": "过",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs [animation:none]\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+   }
+  ]
+ },
+ {
+  "名字": "C4b-构造器参数解构余项（隔离）",
+  "指望": "挂",
+  "改动": [
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+    "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <NoteCtor5 onDone={() => <em className=\"text-foreground/60\">无数据</em>} />"
+   },
+   {
+    "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+    "原文": "",
+    "改成": "\nclass NoteCtor5 extends React.Component<{ onDone?: () => React.ReactNode; [k: string]: unknown }> {\n  constructor({ onDone, ...rest }: { onDone?: () => React.ReactNode; [k: string]: unknown }) {\n    super({} as { onDone?: () => React.ReactNode });\n    void rest;\n  }\n  render() { return <span>占位</span>; }\n}\n"
+   }
+  ]
+ }
+]
