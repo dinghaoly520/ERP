@@ -362,7 +362,7 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
                     type="text"
                     value={editingPoint!.evidenceHint}
                     onChange={(e) => setEditingPoint((prev) => (prev ? { ...prev, evidenceHint: e.target.value } : prev))}
-                    className="workbench-input mt-1 w-full !h-8 !px-2 !text-xs"
+                    className="workbench-input mt-1 w-full min-w-0 !h-8 !px-2 !text-xs"
                     placeholder="评审要点（可选）"
                     onKeyDown={(e) => { if (e.key === 'Enter') void savePointEdit(); if (e.key === 'Escape') setEditingPoint(null); }}
                   />
@@ -370,7 +370,7 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
                     type="text"
                     value={editingPoint!.remark}
                     onChange={(e) => setEditingPoint((prev) => (prev ? { ...prev, remark: e.target.value } : prev))}
-                    className="workbench-input mt-1 w-full !h-8 !px-2 !text-xs"
+                    className="workbench-input mt-1 w-full min-w-0 !h-8 !px-2 !text-xs"
                     placeholder="备注（可选）"
                     onKeyDown={(e) => { if (e.key === 'Enter') void savePointEdit(); if (e.key === 'Escape') setEditingPoint(null); }}
                   />
@@ -499,7 +499,7 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
           placeholder="评审要点（可选）"
           value={draft.evidenceHint}
           onChange={(e) => setDraft({ ...draft, evidenceHint: e.target.value })}
-          className="workbench-input w-full !h-8 !px-2 !text-xs"
+          className="workbench-input w-full min-w-0 !h-8 !px-2 !text-xs"
         />
         <div className="flex items-center gap-2">
           <input

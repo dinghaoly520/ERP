@@ -364,7 +364,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                 placeholder={NAME_PLACEHOLDER[d.category]}
                 value={d.name}
                 onChange={(e) => patch({ name: e.target.value })}
-                className={`${inputCls} w-full`}
+                className={`${inputCls} w-full min-w-0`}
               />
             </div>
             <div className="w-28 shrink-0">
@@ -392,7 +392,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
               placeholder="如：技术参数完全响应得满分，一般偏离一项扣2分"
               value={d.scoringCriteria}
               onChange={(e) => patch({ scoringCriteria: e.target.value })}
-              className={`${inputCls} min-h-[64px] w-full resize-none !py-2 leading-relaxed`}
+              className={`${inputCls} min-h-[64px] w-full min-w-0 resize-none !py-2 leading-relaxed`}
             />
           </div>
           {/* 评审要点 */}
@@ -403,7 +403,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
               placeholder="评审依据/证明材料要求，可留空"
               value={d.evidenceHint}
               onChange={(e) => patch({ evidenceHint: e.target.value })}
-              className={`${inputCls} w-full`}
+              className={`${inputCls} w-full min-w-0`}
             />
           </div>
           {/* 动作 */}
