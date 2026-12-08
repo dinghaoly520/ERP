@@ -757,7 +757,7 @@ function WinningBidAnnouncementPreview({
                     中标候选人名称
                   </th>
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
-                    投标人报价（元）
+                    {(draft as Record<string, string>).bidderPriceMode === "discount" ? "折扣比例" : "投标人报价（元）"}
                   </th>
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
                     备注
@@ -805,16 +805,19 @@ function WinningBidAnnouncementPreview({
         </div>
 
         {/* 六、中标结果（2026-12-08）：始终显示——导出模板第六点是固定段落（占位符未填时
-            原样保留），预览不得因第一名为空而隐藏；未填按占位符展示，与一~五同口径 */}
+            原样保留），预览不得因第一名为空而隐藏；未填按占位符展示，与一~五同口径。
+            折扣比例模式（同日用户裁定）：句式改「中标折扣为×××。」直出，不做大写包裹 */}
         <div className="mt-4">
           <p>六、中标结果公示信息</p>
           <p>现将本次项目的中标结果公示如下：</p>
           <p>
             {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
             {PV(draft.bidder1Name, "{{投标单位1}}", "bidder1Name")}
-            ，{isTextAmount(draft.bidder1Price)
-              ? <>中标金额为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
-              : <>中标金额为人民币
+            ，{(draft as Record<string, string>).bidderPriceMode === "discount"
+              ? <>中标折扣为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+              : isTextAmount(draft.bidder1Price)
+                ? <>中标金额为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+                : <>中标金额为人民币
             {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}（¥
             {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}）（含税价）。</>}
           </p>

@@ -549,6 +549,11 @@ export type TemplateReplacement = {
   // 的大写/括号/含税价等外文字在模板字面量里，占位符替换够不着——文字模式下计划侧给出整句
   // （如「2、最高限价：详见采购文件。」），渲染时把含 {{targetText}} 的整段重建为该句
   replaceWholeParagraph?: boolean;
+  /** 按「段落拼接纯文本」定位整段重建（2026-12-08 折扣比例表头）：表头单元格文字被
+   *  <w:br/> 拆成多个 run（如「投标人报价」+换行+「（元）」），既非占位符也非单 run
+   *  字面量——现有机制都够不着。此旗按段落 <w:t> 拼接文本精确匹配后整段重建为单文本
+   *  （保留段落属性与首个 run 字体）。 */
+  matchLiteralParagraph?: boolean;
   shouldDeleteComprehensiveScoringTable?: boolean;
   // 综合评分法评审标准表注入（询比 v2：评审方法固定综合评分法）——
   // 克隆模板空行生成数据行并写合计，空数组/缺省=不注入
@@ -2028,6 +2033,14 @@ export function renderTemplateXml(
     }
 
     // 整段落文本替换（2026-12-02 金额文字模式）：详见 TemplateReplacement.replaceWholeParagraph 注释
+    if (replacement.matchLiteralParagraph) {
+      return replaceParagraphLiteralText(
+        result,
+        replacement.targetText,
+        replacement.replacementText,
+      );
+    }
+
     if (replacement.replaceWholeParagraph) {
       return replaceParagraphTextPreservingFormat(
         result,
@@ -2267,6 +2280,63 @@ function replaceParagraphTextPreservingFormat(
     result = result.substring(0, s.start) + s.rebuilt + result.substring(s.end);
   }
 
+  return result;
+}
+
+/** 按段落拼接纯文本定位整段重建（matchLiteralParagraph，2026-12-08 折扣比例表头）：
+ *  表头单元格文字被 <w:br/> 拆成多个 run（「投标人报价」+换行+「（元）」），占位符与
+ *  单 run 字面量机制都够不着——按段落 <w:t> 拼接文本精确匹配，整段重建为单文本
+ *  （保留段落属性与首个含 <w:t> 的 run 字体；<w:br/> 随旧 runs 一并丢弃）。 */
+function replaceParagraphLiteralText(
+  xml: string,
+  paragraphText: string,
+  replacementText: string,
+): string {
+  const escapedReplacement = escapeXml(replacementText);
+  let result = xml;
+  const swaps: { start: number; end: number; rebuilt: string }[] = [];
+
+  const endPattern = /<\/w:p>/g;
+  let match;
+  while ((match = endPattern.exec(result)) !== null) {
+    const pEnd = match.index + 6;
+    let pStart = -1;
+    for (let i = match.index - 1; i >= 0; i--) {
+      if (
+        result.substring(i, i + 4) === '<w:p' &&
+        (result[i + 4] === ' ' || result[i + 4] === '>')
+      ) {
+        pStart = i;
+        break;
+      }
+    }
+    if (pStart < 0) continue;
+    const paragraph = result.substring(pStart, pEnd);
+    const joined = (paragraph.match(/<w:t[^>]*>([^<]*)<\/w:t>/g) ?? [])
+      .map((t) => t.replace(/<w:t[^>]*>/, '').replace(/<\/w:t>/, ''))
+      .join('');
+    if (joined !== paragraphText) continue;
+
+    const openTag = paragraph.match(/^<w:p[^>]*>/)![0];
+    const afterOpen = paragraph.slice(openTag.length);
+    const pPr = afterOpen.startsWith('<w:pPr')
+      ? afterOpen.slice(0, afterOpen.indexOf('</w:pPr>') + '</w:pPr>'.length)
+      : '';
+    // 首个含 <w:t> 的 run 的字体块（跨 run+br 拆分段落无单一「目标 run」，取首个即可）
+    const firstTextRun = paragraph.match(/<w:r[^>]*>(?:(?!<\/w:r>)[\s\S])*?<w:t[\s\S]*?<\/w:r>/);
+    const rPr = firstTextRun?.[0].match(/<w:rPr[\s\S]*?<\/w:rPr>/)?.[0] ?? '';
+
+    const rebuilt =
+      `${openTag}${pPr}` +
+      `<w:r>${rPr}<w:t xml:space="preserve">${escapedReplacement}</w:t></w:r>` +
+      `</w:p>`;
+    swaps.push({ start: pStart, end: pEnd, rebuilt });
+  }
+
+  for (let i = swaps.length - 1; i >= 0; i--) {
+    const s = swaps[i];
+    result = result.substring(0, s.start) + s.rebuilt + result.substring(s.end);
+  }
   return result;
 }
 
@@ -2553,6 +2623,9 @@ export type AnnouncementDraft = {
   bidder1Name?: string;
   bidder1Price?: string;
   bidder1Remark?: string;
+  /** 第五点公示列类型（2026-12-08 用户裁定）：''=投标人报价（元，默认）| 'discount'=折扣比例
+   *  ——表头文字、第六点句式（中标折扣为×××。不做大写包裹）随模式切换 */
+  bidderPriceMode?: string;
   bidder2Name?: string;
   bidder2Price?: string;
   bidder2Remark?: string;
@@ -2809,21 +2882,41 @@ export function buildWinningBidAnnouncementPlan(
     // 开标地点（2026-12-04 用户裁定）：模板固定串已占位符化（{{开标地点}}），取表单值——
     // 与采购公告同口径；未填导出「请填写开标地点」高亮
     { targetText: '开标地点', ...buildReplacement('开标地点', answers.openingLocation) },
+    // 第五点公示列表头（2026-12-08 用户裁定二选一）：折扣比例模式下模板固定表头
+    // 「投标人报价（元）」替换为「折扣比例」；报价模式（默认/存量）不动。表头单元格文字被
+    // <w:br/> 拆成两个 run，走 matchLiteralParagraph（按段落拼接文本定位整段重建）
+    ...(answers.bidderPriceMode === 'discount'
+      ? ([{
+          targetText: '投标人报价（元）',
+          replacementText: '折扣比例',
+          highlight: false,
+          matchLiteralParagraph: true,
+        }] as TemplateReplacement[])
+      : []),
     // 正文「{{项目名称}}的中标单位为{{投标单位1}}，中标金额为人民币{{中标金额1}}（￥{{中标金额2}}）（含税价）」：
     // 第一名报价大小写；金额文字模式（2026-12-02）整段替换（段落内含项目名称/投标单位占位符，
-    // 整句以 answers 现值拼装，与逐占位符替换结果一致）
+    // 整句以 answers 现值拼装，与逐占位符替换结果一致）。
+    // 折扣比例模式（2026-12-08 用户裁定）：第六点改「中标折扣为×××。」直出——折扣值形如 13%、
+    // 1%，不做大写包裹（优先于金额文字模式判定，与预览端同口径）
     ...(bidders.length > 0
-      ? isTextAmount(bidders[0].price)
+      ? answers.bidderPriceMode === 'discount'
         ? ([{
             targetText: '中标金额1',
-            replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标金额为${bidders[0].price.trim()}。`,
+            replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标折扣为${bidders[0].price.trim()}。`,
             highlight: false,
             replaceWholeParagraph: true,
           }] as TemplateReplacement[])
-        : [
-            { targetText: '中标金额1', ...buildReplacement('中标金额（大写）', numberToChineseUppercase(bidders[0].price)) },
-            { targetText: '中标金额2', ...buildReplacement('中标金额（小写）', bidders[0].price) },
-          ]
+        : isTextAmount(bidders[0].price)
+          ? ([{
+              targetText: '中标金额1',
+              replacementText: `${(answers.projectName ?? '').trim()}的中标单位为${bidders[0].name.trim()}，中标金额为${bidders[0].price.trim()}。`,
+              highlight: false,
+              replaceWholeParagraph: true,
+            }] as TemplateReplacement[])
+          : [
+              { targetText: '中标金额1', ...buildReplacement('中标金额（大写）', numberToChineseUppercase(bidders[0].price)) },
+              { targetText: '中标金额2', ...buildReplacement('中标金额（小写）', bidders[0].price) },
+            ]
       : []),
     // 公示期限（2026-09-07 占位符化；2026-11-06 改起止选择）：正文取公示期限起止区间
     // （draft.announcementStart/End，与公开端显示窗口同源），未填兜底法定 3 日

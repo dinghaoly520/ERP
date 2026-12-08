@@ -163,6 +163,8 @@ export type WinningBidAnnouncementFieldKey =
   | "bidder1Price"
   | "bidder1Remark"
   | "bidder1RemarkType"
+  /** 第五点表头列类型（2026-12-08 用户裁定）：''=投标人报价（元，默认）| 'discount'=折扣比例 */
+  | "bidderPriceMode"
   | "bidder2Name"
   | "bidder2Price"
   | "bidder3Name"

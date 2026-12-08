@@ -197,16 +197,34 @@ function BidderEditor({
   };
 
   const rankLabels = ["第一名", "第二名", "第三名", "第四名", "第五名", "第六名", "第七名", "第八名", "第九名", "第十名"];
+  const discountMode = (draftRecord.bidderPriceMode ?? "") === "discount";
 
   const commonInputClass =
     "w-full rounded-[14px] border border-[oklch(0.6_0.04_258_/_0.25)] bg-[oklch(1_0_0_/_0.5)] px-3 py-2.5 text-sm text-[color:var(--foreground)] outline-none transition-all duration-200 focus:border-[rgba(107,149,240,0.34)] focus:bg-[oklch(1_0_0_/_0.7)] focus:shadow-[0_0_0_4px_rgba(113,152,242,0.08)] hover:border-[oklch(0.6_0.04_258_/_0.35)]";
 
   return (
     <div className="neu-card-static !rounded-[16px] px-4 py-3.5">
-      <div className="flex items-center justify-between gap-2">
+      {/* 两行布局（2026-12-08 用户裁定）：标题一行；公示列选择器与操作按钮一行 */}
+      <div className="flex flex-col gap-2">
         <span className="text-sm font-medium text-[color:var(--foreground)]">
           投标单位（{bidders.length}家）
         </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* 第五点公示列类型（2026-12-08 用户裁定）：投标人报价（元）/折扣比例二选一——
+              表头/输入占位/预览/导出四处同口径；折扣值形如 13%、1%，第六点不做大写包裹。
+              下拉用 NeuSelect（与「备注」处枚举下拉同款，2026-12-08 用户裁定） */}
+          <label className="flex shrink-0 items-center gap-1.5 text-xs text-[color:var(--muted-foreground)]">
+            公示列
+            <NeuSelect
+              value={discountMode ? "discount" : "price"}
+              onChange={(e) => onChange("bidderPriceMode", e.target.value === "discount" ? "discount" : "")}
+              className="w-[170px]"
+              aria-label="公示列"
+            >
+              <option value="price">投标人报价（元）</option>
+              <option value="discount">折扣比例</option>
+            </NeuSelect>
+          </label>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -228,6 +246,7 @@ function BidderEditor({
             添加
           </button>
         </div>
+        </div>
       </div>
 
       <div className="mt-3 grid gap-2">
@@ -247,7 +266,7 @@ function BidderEditor({
               type="text"
               value={bidder.price}
               onChange={(e) => onChange(`bidder${idx + 1}Price`, e.target.value)}
-              placeholder="评审报价（元）"
+              placeholder={discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}
               className={`${commonInputClass} w-36`}
             />
             <button

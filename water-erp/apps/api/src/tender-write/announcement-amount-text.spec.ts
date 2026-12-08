@@ -155,3 +155,51 @@ describe('公告金额文字模式 — 真实模板渲染', () => {
     expect(xmlText(rendered)).toContain('2、最高限价：人民币捌拾柒万叁仟元整（¥873000）（含税价）。');
   });
 });
+
+/** 折扣比例模式（2026-12-08 用户裁定）：第五点公示列二选一——表头换「折扣比例」，
+ *  第六点改「中标折扣为×××。」直出（折扣值形如 13%、1%，不做大写包裹，优先于金额
+ *  文字模式判定）；报价模式（默认/存量）零变化。 */
+describe('中标公告折扣比例模式 — 计划与渲染', () => {
+  it('折扣模式：表头替换 + 第六点整句「中标折扣为13%。」+ 不出小写第二条', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidderPriceMode: 'discount',
+      bidder1Name: '某供应商',
+      bidder1Price: '13%',
+    } as any);
+    const header = plan.find((r) => r.targetText === '投标人报价（元）')!;
+    expect(header.replacementText).toBe('折扣比例');
+    const award = plan.find((r) => r.targetText === '中标金额1')!;
+    expect(award.replacementText).toBe('钻机采购的中标单位为某供应商，中标折扣为13%。');
+    expect(award.replaceWholeParagraph).toBe(true);
+    expect(plan.find((r) => r.targetText === '中标金额2')).toBeUndefined();
+  });
+
+  it('折扣模式渲染真实模板：表头显示「折扣比例」，第六点无大写包裹/无（含税价）残留', async () => {
+    const xml = await loadTemplateXml(WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE);
+    const rendered = renderTemplateXml(
+      xml,
+      buildWinningBidAnnouncementPlan({
+        projectName: '钻机采购',
+        bidderPriceMode: 'discount',
+        bidder1Name: '某供应商',
+        bidder1Price: '1%',
+      } as any),
+    );
+    const text = xmlText(rendered);
+    expect(text).toContain('折扣比例');
+    expect(text).not.toContain('投标人报价（元）');
+    expect(text).toContain('钻机采购的中标单位为某供应商，中标折扣为1%。');
+  });
+
+  it('报价模式回归：无表头替换项，第六点维持大小写两条占位符路径', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidder1Name: '某供应商',
+      bidder1Price: '873000',
+    } as any);
+    expect(plan.find((r) => r.targetText === '投标人报价（元）')).toBeUndefined();
+    expect(plan.find((r) => r.targetText === '中标金额1')!.replacementText).toContain('捌拾柒万叁仟');
+    expect(plan.find((r) => r.targetText === '中标金额2')).toBeDefined();
+  });
+});

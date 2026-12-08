@@ -601,6 +601,7 @@ export function createEmptyWinningBidAnnouncementDraft(): WinningBidAnnouncement
     bidder1Price: "",
     bidder1Remark: "",
     bidder1RemarkType: "",
+    bidderPriceMode: "",
     bidder2Name: "",
     bidder2Price: "",
     bidder3Name: "",
