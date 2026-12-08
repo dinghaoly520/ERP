@@ -125,6 +125,29 @@ export class TenderWriteService {
     return company?.name ?? null;
   }
 
+  /** 中标通知书的落款（采购人）：带项目时取项目归属公司——与制作弹窗的预览同口径（预览也是项目
+   *  归属公司优先、没有项目用登录人公司）。项目查不到或项目没有归属公司名时，项目这边不出任何值，
+   *  回退登录人公司（独立编制入口、存量无归属项目都走这条），也就不过归属闸。
+   *  要用项目归属公司之前先过归属闸（口径同 exportDocument 携 pmiProjectId：管理员全量、其余须同
+   *  公司，跨公司 403）——落款是谁家公司不能由请求体随便指定。 */
+  private async resolveNotificationLetterOwner(
+    pmiProjectId: string | undefined,
+    user?: { sub?: string },
+  ): Promise<string | null> {
+    if (pmiProjectId) {
+      const project = await this.prisma.projectManagementItem.findUnique({
+        where: { id: pmiProjectId },
+        select: { companyName: true },
+      });
+      const projectCompany = project?.companyName?.trim();
+      if (projectCompany) {
+        await this.assertPmiInCompanyScope(pmiProjectId, user);
+        return projectCompany;
+      }
+    }
+    return this.resolveOwnerCompanyName(user);
+  }
+
   /** 草稿中的监督块四字段 → 租户替换令牌（未填字段不替换，保留模板原样） */
   private supervisionFromDraft(
     draft: Record<string, unknown> | undefined,
@@ -1195,9 +1218,10 @@ export class TenderWriteService {
     }
 
     const replacementPlan = buildNotificationLetterPlan(dto);
-    // 显式占位符填充（2026-10-09 二期）：{{采购人名称}}（落款公司）按当前用户公司。
+    // 显式占位符填充（2026-10-09 二期）：{{采购人名称}}（落款公司）——带项目取项目归属公司，否则取
+    // 当前用户公司（见 resolveNotificationLetterOwner）。
     // 安全网先于渲染（2026-10-09 二期 + 2026-12-07 顺序修复，见 renderTemplateWithTenantNet）
-    const ownerCompanyName = await this.resolveOwnerCompanyName(user);
+    const ownerCompanyName = await this.resolveNotificationLetterOwner(dto.pmiProjectId, user);
     const tenantedXml = renderTemplateWithTenantNet(
       documentXml,
       [...replacementPlan, ...buildTenantPlaceholderReplacements(ownerCompanyName)],

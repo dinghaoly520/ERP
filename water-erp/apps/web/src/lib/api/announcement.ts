@@ -553,16 +553,21 @@ export async function extractNotificationData(
   return response.json();
 }
 
+/** opts.pmiProjectId：当前项目（项目管理项）的编号。带了，服务端才按项目归属公司出通知书的落款
+ *  （采购人）——与制作弹窗的预览同口径；独立编制入口没有项目，不带。 */
 export async function exportNotificationLetter(
   draft: NotificationLetterDraft,
+  opts?: { pmiProjectId?: string },
 ) {
+  const pmiProjectId = opts?.pmiProjectId?.trim() || undefined;
   const response = await apiFetch(
     `${API_BASE}/tender-write/export-notification`,
     {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(draft),
+      // 项目编号并进请求体（接口的数据契约收这个字段）；没有项目时不塞空键
+      body: JSON.stringify(pmiProjectId ? { ...draft, pmiProjectId } : draft),
     },
   );
 
