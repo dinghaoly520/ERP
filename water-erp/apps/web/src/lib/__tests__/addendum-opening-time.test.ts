@@ -10,7 +10,8 @@ import { stripComments } from './helpers/strip-comments';
  * ②提交校验允许「纯开标时间调整」的补遗；③发布优先载荷把新开标时间注入公告向导补丁
  * （bidOpeningTime/newOpenTime/newDeadline/递交截止=新开标−10 分钟）；
  * ④向导在 PMI 权威序同步后回放补丁值（发布优先模式 PMI 仍旧值，防止新值被冲掉），
- * 并把 newOpenTime/newDeadline 落公告 metadata（门户补遗详情「调整后」两行消费）。
+ * 把 newOpenTime/newDeadline 落公告 metadata；⑤补遗公告关键信息恒含开标时间/递交截止
+ * （2026-12-08 用户裁定：无论是否调整——openTime/deadline 行 + 存量 newOpenTime 归一）。
  * 读源码守卫：接线断了（字段被挪、键名改）即红——行为级验证在 e2e/手测。
  */
 
@@ -62,10 +63,22 @@ test('公告向导：变更/补遗发布把 newOpenTime/newDeadline 落 metadata
   assert.ok(after.includes("fdm.openTimeChanged === '1'"), '仅调整时落键');
 });
 
-test('公告向导补遗预览：关键信息含调整后开标时间/递交截止两行（与供应商门户同款）', () => {
+test('公告向导补遗预览：关键信息恒含开标时间/递交截止两行（2026-12-08 用户裁定：无论是否调整）', () => {
   const i = wizardSrc.indexOf("ADDENDUM: [");
   assert.ok(i > 0);
   const block = wizardSrc.slice(i, i + 600);
-  assert.ok(block.includes("'newOpenTime'"), '调整后开标时间行');
-  assert.ok(block.includes("'newDeadline'"), '调整后递交截止行');
+  assert.ok(block.includes("'openTime'"), '开标时间行');
+  assert.ok(block.includes("'deadline'"), '递交截止行');
+});
+
+test('工作台公告详情：补遗 openTime/deadline 行 + 存量 newOpenTime 归一（恒展示兜底）', () => {
+  const src = stripComments(readFileSync(join(process.cwd(), 'src/app/notice-view/[id]/page.tsx'), 'utf8'));
+  const i = src.indexOf('ADDENDUM: [');
+  assert.ok(i > 0);
+  const block = src.slice(i, i + 600);
+  assert.ok(block.includes("'openTime'"), '开标时间行');
+  assert.ok(block.includes("'deadline'"), '递交截止行');
+  // 存量补遗（信息发布中心轨）只带 newOpenTime/newDeadline——归一后新版行恒可渲染
+  assert.ok(src.includes('!meta.openTime && meta.newOpenTime'), 'openTime 归一兜底');
+  assert.ok(src.includes('!meta.deadline && meta.newDeadline'), 'deadline 归一兜底');
 });

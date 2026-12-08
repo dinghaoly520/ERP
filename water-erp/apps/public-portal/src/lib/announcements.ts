@@ -41,8 +41,9 @@ export const ANNOUNCEMENT_TYPE_META: Record<string, MetaField[]> = {
   ADDENDUM: [
     { key: 'projectCode', label: '项目编号' }, { key: 'relatedAnnouncementTitle', label: '关联采购公告' },
     { key: 'changes', label: '澄清/修改内容', area: true },
-    { key: 'newOpenTime', label: '调整后开标时间', date: true },
-    { key: 'newDeadline', label: '调整后递交截止', date: true },
+    // 开标时间恒展示（2026-12-08 用户裁定：补遗公告无论是否调整都带开标时间——未调整=当前值，调整=新值）
+    { key: 'openTime', label: '开标时间', date: true },
+    { key: 'deadline', label: '递交截止', date: true },
   ],
   BID_NOTICE: [
     { key: 'projectCode', label: '项目编号' }, { key: 'method', label: '招标方式' }, { key: 'budget', label: '预算金额' },

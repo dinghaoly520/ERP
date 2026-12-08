@@ -342,9 +342,10 @@ const PORTAL_META_FIELDS: Record<string, PortalMetaField[]> = {
   ADDENDUM: [
     { key: 'projectCode', label: '项目编号' }, { key: 'changeRound', label: '补遗轮次' },
     { key: 'sourceAnnouncement', label: '原采购公告' },
-    // 开标时间调整（2026-12-08）：与供应商门户补遗详情同款行——调整后开标/递交截止
-    { key: 'newOpenTime', label: '调整后开标时间', date: true },
-    { key: 'newDeadline', label: '调整后递交截止', date: true },
+    // 开标时间（2026-12-08 用户裁定：补遗公告无论是否调整都必须展示开标时间——
+    // 未调整=当前生效值（向导自 PMI 预填），调整=补丁新值；递交截止同源推导）
+    { key: 'openTime', label: '开标时间', date: true },
+    { key: 'deadline', label: '递交截止', date: true },
     { key: 'changeReason', label: '补遗事由', area: true },
   ],
 };
