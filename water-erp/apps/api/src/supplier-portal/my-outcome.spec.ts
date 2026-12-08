@@ -130,6 +130,125 @@ describe('SupplierPortalService.getMyOutcome', () => {
       ],
     });
     expect(r).toMatchObject({ outcome: 'AWARDED', myRank: 2, myScore: 90, myBidPrice: 1550000 });
+    // 中标金额是本家的报价——并列中标各家金额不同，不能显示第一名的
+    expect(r.awardAmount).toBe(1550000);
+  });
+
+  it('并列中标：本人名次第二、报价高于第一名 → 「我的结果」的中标金额是本家的报价', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 2, recommended: true, winner: true, disqualified: false, bidPrice: 1550000, averageScore: 90 },
+      ],
+    });
+    expect(r.awardAmount).toBe(1550000);
+    expect(r.myBidPrice).toBe(1550000);
+  });
+
+  it('本人凭中标通知书判中标、名次不是第一 → 中标金额取本家结果行的报价', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 2, recommended: true, winner: false, disqualified: false, bidPrice: 1550000, averageScore: 90 },
+      ],
+      letters: [{ projectId: 'p1', supplierId: MY_ROSTER }],
+    });
+    expect(r.outcome).toBe('AWARDED');
+    expect(r.awardAmount).toBe(1550000);
+  });
+
+  it('本人凭中标通知书判中标、本人没有结果行 → 中标金额取中标人里名次最前的一家', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
+      ],
+      letters: [{ projectId: 'p1', supplierId: MY_ROSTER }],
+    });
+    expect(r.awardAmount).toBe(1500000);
+  });
+
+  it('本人中标、本人结果行没有报价 → 中标金额为空，不拿同项目另一家中标人的报价顶', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 2, recommended: true, winner: true, disqualified: false, bidPrice: null, averageScore: 90 },
+      ],
+    });
+    expect(r.awardAmount).toBeNull();
+  });
+
+  it('未中标：中标金额取定标中标人里名次最前的一家（并列中标有多家时）', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 3, recommended: true, winner: false, disqualified: false, bidPrice: 1580000, averageScore: 85 },
+        { projectId: 'p1', supplierId: 'roster-third', rank: 2, recommended: true, winner: true, disqualified: false, bidPrice: 1520000, averageScore: 90 },
+      ],
+    });
+    expect(r.outcome).toBe('PARTICIPATED');
+    expect(r.awardAmount).toBe(1500000);
+  });
+
+  it('未中标、第一名未废标但中标标在别家（第一名的标记被取消）→ 中标金额取被标为中标的那家', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: false, disqualified: false, bidPrice: 1400000, averageScore: 95 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 2, recommended: true, winner: false, disqualified: false, bidPrice: 1550000, averageScore: 90 },
+        { projectId: 'p1', supplierId: 'roster-third', rank: 3, recommended: true, winner: true, disqualified: false, bidPrice: 1480000, averageScore: 88 },
+      ],
+    });
+    expect(r.outcome).toBe('PARTICIPATED');
+    expect(r.awardAmount).toBe(1480000);
+  });
+
+  it('结果行都没有中标标记（存量）、本人未中标 → 中标金额回退取第一名未废标的报价', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: false, disqualified: true, bidPrice: 1400000, averageScore: 95 },
+        { projectId: 'p1', supplierId: 'roster-third', rank: 2, recommended: true, winner: false, disqualified: false, bidPrice: 1520000, averageScore: 90 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 3, recommended: true, winner: false, disqualified: false, bidPrice: 1550000, averageScore: 89 },
+      ],
+    });
+    expect(r.outcome).toBe('PARTICIPATED');
+    expect(r.awardAmount).toBe(1520000);
+  });
+
+  it('结果行都没有中标标记（存量）、本人凭中标通知书判中标 → 中标金额取本家结果行的报价', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: false, disqualified: false, bidPrice: 1500000, averageScore: 93 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 2, recommended: true, winner: false, disqualified: false, bidPrice: 1550000, averageScore: 90 },
+      ],
+      letters: [{ projectId: 'p1', supplierId: MY_ROSTER }],
+    });
+    expect(r.awardAmount).toBe(1550000);
+  });
+
+  it('全部废标、没有任何未废标的结果行 → 中标金额为空', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 1, recommended: false, winner: false, disqualified: true, bidPrice: 1400000, averageScore: 95 },
+      ],
+    });
+    expect(r.awardAmount).toBeNull();
   });
 
   it('中标通知书投递（无评标行兜底）→ AWARDED', async () => {
@@ -272,6 +391,8 @@ describe('SupplierPortalService.listCompletedProjects', () => {
       ],
     }).listCompletedProjects(ME);
     expect(rows.map((x) => x.outcome)).toEqual(['AWARDED']);
+    // 「我的投标·已完成」与「合作历史」的中标金额列：本人中标时是本家的报价
+    expect(rows[0].awardAmount).toBe(1550000);
   });
 
   it('中标通知书已投递、无评标行 → AWARDED', async () => {

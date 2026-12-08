@@ -3696,7 +3696,8 @@ export class SupplierPortalService {
           : r.project.stage === 'ABORTED'
             ? 'ABORTED'
             : sub || f?.myRank ? 'PARTICIPATED' : 'INVITED',
-        awardAmount: f?.winnerBidPrice ?? null, // 中标金额 = 第一名报价（元侧）
+        // 中标金额（元侧）：本人中标＝本家报价；未中标＝定标中标人里名次最前一家
+        awardAmount: f?.winnerBidPrice ?? null,
         awardRoundNo: null, // bid 域无轮次号（契约字段保留，恒 null）
         myBidPrice: myPrice,
         submittedAt: sub?.submittedAt ?? null,
@@ -3753,26 +3754,32 @@ export class SupplierPortalService {
       list.push(r);
       byProject.set(r.projectId, list);
     }
+    const byRank = (a: { rank: number }, b: { rank: number }) => a.rank - b.rank;
     const facts = empty;
     for (const pid of projectIds) {
       const rows = byProject.get(pid) ?? [];
       // 本人在同一项目可能有多条名册行：取名次最好的一条，不依赖数据库返回顺序
-      const mine = rows
-        .filter((r) => rosterIds.has(r.supplierId))
-        .sort((a, b) => a.rank - b.rank)[0] ?? null;
-      const winner = rows
-        .filter((r) => !r.disqualified)
-        .slice()
-        .sort((a, b) => a.rank - b.rank)[0] ?? null;
+      const mine = rows.filter((r) => rosterIds.has(r.supplierId)).sort(byRank)[0] ?? null;
+      // 中标人 = 本人名册行收到中标通知书，或本人结果行属定标事实 winner 集合（2026-12-08
+      // 多家中标改口径，与 deliverAwardLetter、公示、阳光推送各读端同一判据）。recommended
+      // 是「中标候选人」标记（见 getWinnerCount），不等于中标人。
+      const awarded = letterSet.has(pid) || mine?.winner === true;
+      // 定标中标人里名次最前的一家（并列中标可多家）；结果行都没有中标标记时（存量）回退到
+      // 第一名未废标行
+      const topWinner =
+        rows.filter((r) => r.winner === true && !r.disqualified).sort(byRank)[0] ??
+        rows.filter((r) => !r.disqualified).sort(byRank)[0] ??
+        null;
+      // 中标金额给谁看：本人中标时是本家的报价——并列中标各家金额不同，显示第一名的就错了；
+      // 本人没有结果行（仅凭通知书判中标）时退而取中标人里名次最前的一家。未中标时显示的是
+      // 这个项目的中标金额，同样取中标人里名次最前的一家。
+      const awardRow = awarded ? (mine ?? topWinner) : topWinner;
       facts.set(pid, {
-        // 中标人 = 本人名册行收到中标通知书，或本人结果行属定标事实 winner 集合（2026-12-08
-        // 多家中标改口径，与 deliverAwardLetter、公示、阳光推送各读端同一判据）。recommended
-        // 是「中标候选人」标记（见 getWinnerCount），不等于中标人。
-        awarded: letterSet.has(pid) || mine?.winner === true,
+        awarded,
         myRank: mine?.rank ?? null,
         myScore: mine ? Number(mine.averageScore) : null,
         myEvalBidPrice: mine?.bidPrice != null ? Number(mine.bidPrice) : null,
-        winnerBidPrice: winner?.bidPrice != null ? Number(winner.bidPrice) : null,
+        winnerBidPrice: awardRow?.bidPrice != null ? Number(awardRow.bidPrice) : null,
         myDisqualified: mine?.disqualified ?? false,
       });
     }
@@ -3821,7 +3828,8 @@ export class SupplierPortalService {
             : roster
               ? 'INVITED'
               : null,
-      awardAmount: f.winnerBidPrice, // 中标金额 = 第一名（未废标）报价，元侧
+      // 中标金额（元侧）：本人中标＝本家报价；未中标＝定标中标人里名次最前一家
+      awardAmount: f.winnerBidPrice,
       myRank: f.myRank,
       myScore: f.myScore,
       myBidPrice: f.myEvalBidPrice ?? (sub?.bidPrice ? openField(sub.bidPrice, process.env.KMS_SECRET!) : null),
