@@ -189,9 +189,9 @@ function fmtLocalDate(v: string): string {
 }
 
 /* ── 报名/公示截止——发布向导 canonical 键 metadata.deadline（ISO 串）；
-      无值返回 ''（featured 卡按 falsy 隐藏该行，2026-11-05 前恒空是死特性） ── */
-function extractDeadline(a: any): string {
-  const v = a?.metadata?.deadline;
+      存量补遗只带 newDeadline 时一并回退；无值返回 ''（featured 卡按 falsy 隐藏该行） ── */
+export function extractDeadline(a: any): string {
+  const v = a?.metadata?.deadline || (a?.type === 'ADDENDUM' ? a?.metadata?.newDeadline : undefined);
   return typeof v === 'string' && v ? fmtLocalDate(v) : '';
 }
 

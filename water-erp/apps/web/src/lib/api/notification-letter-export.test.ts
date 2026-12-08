@@ -47,19 +47,34 @@ test("导出中标通知书：带项目时请求体里带项目编号，不带�
 
   try {
     const withProject = await exportNotificationLetter(draft, { pmiProjectId: "pmi-1" });
+    const withPaddedProject = await exportNotificationLetter(draft, { pmiProjectId: " pmi-2 " });
+    const withEmpty = await exportNotificationLetter(draft, { pmiProjectId: "" });
+    const withSpaces = await exportNotificationLetter(draft, { pmiProjectId: "   " });
     const withoutProject = await exportNotificationLetter(draft);
     assert.equal(withProject.blob.size, 3);
+    assert.equal(withPaddedProject.blob.size, 3);
+    assert.equal(withEmpty.blob.size, 3);
+    assert.equal(withSpaces.blob.size, 3);
     assert.equal(withoutProject.blob.size, 3);
   } finally {
     globalThis.fetch = originalFetch;
   }
 
-  assert.deepEqual(urls, ["/api/tender-write/export-notification", "/api/tender-write/export-notification"]);
-  assert.deepEqual(bodies, [{ ...draft, pmiProjectId: "pmi-1" }, draft]);
+  assert.deepEqual(urls, Array(5).fill("/api/tender-write/export-notification"));
+  assert.deepEqual(bodies, [
+    { ...draft, pmiProjectId: "pmi-1" },
+    { ...draft, pmiProjectId: "pmi-2" },
+    draft,
+    draft,
+    draft,
+  ]);
 });
 
 const dialog = stripComments(
   readFileSync(new URL("../../components/tender-write/notification-letter-dialog.tsx", import.meta.url), "utf8"),
+);
+const awardMaker = stripComments(
+  readFileSync(new URL("../../components/projects/award-file-maker.tsx", import.meta.url), "utf8"),
 );
 
 test("通知书弹窗：导出与发出两处调用都把当前项目的编号带给接口", () => {
@@ -70,11 +85,15 @@ test("通知书弹窗：导出与发出两处调用都把当前项目的编号�
   }
 });
 
-test("通知书弹窗：预览的落款与导出用的是同一个项目（预览取它的归属公司，导出带它的编号）", () => {
+test("通知书弹窗：预览的落款与导出用的是同一个项目（预览取它的归属公司，导出带它的编号），且调用方传入完整项目对象", () => {
   // 预览的落款：项目归属公司优先，没有项目用登录人公司——与服务端的取值顺序相同
   assert.ok(
     dialog.includes("companyName={(project as ProjectManagementItem | null)?.companyName?.trim() || companyName || undefined}"),
   );
   // 「没有项目时用登录人公司」这个兜底值来自登录人账号
   assert.ok(dialog.includes("setCompanyName(u.company?.trim() || null)"));
+  // prop 类型只收完整项目对象，不接受仅含 { id } 的残缺对象（否则预览与导出落款会错开）
+  assert.doesNotMatch(dialog, /project\?:\s*ProjectManagementItem\s*\|\s*\{\s*id:\s*string\s*\}/);
+  // 项目制作入口确实把完整的 project 传进弹窗
+  assert.match(awardMaker, /<NotificationLetterDialog[\s\S]*?\bproject=\{project\}/);
 });

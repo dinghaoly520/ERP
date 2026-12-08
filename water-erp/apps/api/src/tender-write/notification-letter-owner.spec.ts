@@ -18,17 +18,20 @@ type PmiRow = { companyName: string | null; companyId: string | null; createdByI
 const USERS: Record<string, UserRow> = {
   'u-staff': { company: LOGIN_COMPANY, companyId: 'co-A', role: 'staff' },
   'u-admin': { company: LOGIN_COMPANY, companyId: 'co-A', role: 'admin' },
+  'u-null-co': { company: LOGIN_COMPANY, companyId: null, role: 'staff' },
 };
 const PROJECTS: Record<string, PmiRow> = {
   'pmi-same': { companyName: PROJECT_COMPANY, companyId: 'co-A', createdById: 'u-staff' },
   'pmi-other': { companyName: PROJECT_COMPANY, companyId: 'co-B', createdById: 'u-someone' },
   // 空白公司名：项目这边不出任何值
   'pmi-blank': { companyName: '   ', companyId: 'co-B', createdById: 'u-someone' },
+  // 存量无归属 companyId=null 但填了 companyName
+  'pmi-null-co': { companyName: PROJECT_COMPANY, companyId: null, createdById: 'u-someone' },
 };
 
 /** 按 select 裁行的假库：只回查询里选到的列（与真库一致）——查询漏选一列时读到的是 undefined */
-const pick = (row: Record<string, unknown>, select?: Record<string, true>): Record<string, unknown> =>
-  select ? Object.fromEntries(Object.keys(select).filter((k) => k in row).map((k) => [k, row[k]])) : { ...row };
+const pick = (row: Record<string, unknown>, select?: Record<string, unknown>): Record<string, unknown> =>
+  select ? Object.fromEntries(Object.keys(select).filter((k) => select[k] === true && k in row).map((k) => [k, row[k]])) : { ...row };
 
 const build = () => {
   const prisma = {
@@ -74,25 +77,30 @@ const DRAFT: Record<string, string> = draft;
 const DOCX_TIMEOUT_MS = 60_000;
 
 describe('中标通知书落款：带项目按项目归属公司，否则登录人公司', () => {
-  it('同公司经办人带项目：落款是项目归属公司，文档里不出现登录人公司', async () => {
+  it('同公司经办人带项目：落款是项目归属公司，文档里不出现登录人公司，且项目行只查一次', async () => {
     const { svc, prisma } = build();
     const r = await svc.exportNotificationLetter({ ...DRAFT, pmiProjectId: 'pmi-same' } as never, { sub: 'u-staff' });
     const text = await docxText(r.buffer);
     expect(text).toContain(PROJECT_COMPANY);
     expect(text).not.toContain(LOGIN_COMPANY);
-    // 项目这边只读公司名；归属校验读登录人公司与角色
+    // 一次查齐公司名与归属，不重复打两次 projectManagementItem.findUnique
+    expect(prisma.projectManagementItem.findUnique).toHaveBeenCalledTimes(1);
     expect(prisma.projectManagementItem.findUnique).toHaveBeenCalledWith({
       where: { id: 'pmi-same' },
-      select: { companyName: true },
+      select: { companyName: true, companyId: true },
     });
   }, DOCX_TIMEOUT_MS);
 
-  it('不带项目（独立编制入口）：落款是登录人公司，不查项目', async () => {
+  it('不带项目（独立编制入口）或纯空白项目编号：落款是登录人公司，不查项目', async () => {
     const { svc, prisma } = build();
     const r = await svc.exportNotificationLetter(DRAFT, { sub: 'u-staff' });
     const text = await docxText(r.buffer);
     expect(text).toContain(LOGIN_COMPANY);
     expect(text).not.toContain(PROJECT_COMPANY);
+    expect(prisma.projectManagementItem.findUnique).not.toHaveBeenCalled();
+
+    const rBlank = await svc.exportNotificationLetter({ ...DRAFT, pmiProjectId: '   ' } as never, { sub: 'u-staff' });
+    expect(await docxText(rBlank.buffer)).toContain(LOGIN_COMPANY);
     expect(prisma.projectManagementItem.findUnique).not.toHaveBeenCalled();
   }, DOCX_TIMEOUT_MS);
 
@@ -110,14 +118,23 @@ describe('中标通知书落款：带项目按项目归属公司，否则登录�
     const text = await docxText(r.buffer);
     expect(text).toContain(LOGIN_COMPANY);
     expect(text).not.toContain(PROJECT_COMPANY);
-    // 没有用到项目的任何值，所以不过归属闸：项目只查了一次（闸里还会再读一次归属）
-    expect(prisma.projectManagementItem.findUnique).toHaveBeenCalledTimes(1);
+    // 没有用到项目的任何值，所以不过归属闸（不按 { companyId, role } 查登录人权限）
+    expect(prisma.user.findUnique).not.toHaveBeenCalledWith(
+      expect.objectContaining({ select: { companyId: true, role: true } }),
+    );
   }, DOCX_TIMEOUT_MS);
 
   it('跨公司：非管理员带别家公司的项目 → 403 COMPANY_SCOPE_FORBIDDEN，不产出文档', async () => {
     const { svc } = build();
     await expect(
       svc.exportNotificationLetter({ ...DRAFT, pmiProjectId: 'pmi-other' } as never, { sub: 'u-staff' }),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'COMPANY_SCOPE_FORBIDDEN', error: '该项目不属于本公司' } });
+  });
+
+  it('双方均无归属 companyId=null（非管理员）：不因 null===null 放行，照常 403', async () => {
+    const { svc } = build();
+    await expect(
+      svc.exportNotificationLetter({ ...DRAFT, pmiProjectId: 'pmi-null-co' } as never, { sub: 'u-null-co' }),
     ).rejects.toMatchObject({ status: 403, response: { code: 'COMPANY_SCOPE_FORBIDDEN', error: '该项目不属于本公司' } });
   });
 

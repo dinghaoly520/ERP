@@ -20,8 +20,8 @@ interface EvalRow {
 
 /** 按 select 裁行的假库：只回查询里选到的列——查询漏选某一列时读到的是 undefined（与真库一致）。
  *  不裁的假库把整行交出来，「查询漏选」就被盖过去了（供应商门户「我的中标结果」出过这一回）。 */
-const pick = (row: Record<string, unknown>, select?: Record<string, true>): Record<string, unknown> =>
-  select ? Object.fromEntries(Object.keys(select).filter((k) => k in row).map((k) => [k, row[k]])) : { ...row };
+const pick = (row: Record<string, unknown>, select?: Record<string, unknown>): Record<string, unknown> =>
+  select ? Object.fromEntries(Object.keys(select).filter((k) => select[k] === true && k in row).map((k) => [k, row[k]])) : { ...row };
 
 describe('SupplierService — portrait (Track E §3.3)', () => {
   let service: SupplierService;
@@ -119,7 +119,28 @@ describe('SupplierService — portrait (Track E §3.3)', () => {
       expect(p.winRate).toBeCloseTo(2 / 3, 2);
     });
 
-    it('本人没有结果行、或读取结果出错：不计入，参与次数照算', async () => {
+    it('本人没有结果行（查询正常返回 null，如在评或流标项目）：不计入，参与次数照算', async () => {
+      prisma.supplier.findUnique.mockResolvedValue({ id: 's1', name: '甲公司' });
+      prisma.bidSupplier.findMany.mockResolvedValue([
+        { id: 'bs1', projectId: 'p1' },
+        { id: 'bs2', projectId: 'p2' },
+      ]);
+      const table: EvalRow[] = [
+        // p1 没有任何结果行（findFirst 正常返回 null）
+        { projectId: 'p2', supplierId: 'bs2', rank: 1, recommended: true, winner: true, disqualified: false },
+      ];
+      prisma.bidEvaluationResult.findFirst.mockImplementation(async ({ where, select }: any) => {
+        const hit = table.find((r) => r.projectId === where.projectId && r.supplierId === where.supplierId) ?? null;
+        return hit ? pick({ ...hit }, select) : null;
+      });
+      prisma.supplierEvaluation.findMany.mockResolvedValue([]);
+
+      const p = await service.getSupplierPortrait('s1');
+      expect(p.participationCount).toBe(2);
+      expect(p.winCount).toBe(1);
+    });
+
+    it('读取结果出错（reject）：降级不计入，参与次数照算', async () => {
       const table = seed([{ rank: 1, winner: true }, { rank: 1, winner: true }]);
       prisma.bidEvaluationResult.findFirst.mockImplementation(async ({ where, select }: any) => {
         if (where.projectId === 'p1') throw new Error('db down');

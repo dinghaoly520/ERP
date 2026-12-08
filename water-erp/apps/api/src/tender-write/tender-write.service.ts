@@ -134,14 +134,15 @@ export class TenderWriteService {
     pmiProjectId: string | undefined,
     user?: { sub?: string },
   ): Promise<string | null> {
-    if (pmiProjectId) {
+    const pid = pmiProjectId?.trim();
+    if (pid) {
       const project = await this.prisma.projectManagementItem.findUnique({
-        where: { id: pmiProjectId },
-        select: { companyName: true },
+        where: { id: pid },
+        select: { companyName: true, companyId: true },
       });
       const projectCompany = project?.companyName?.trim();
       if (projectCompany) {
-        await this.assertPmiInCompanyScope(pmiProjectId, user);
+        await this.assertPmiInCompanyScope(pid, user, project);
         return projectCompany;
       }
     }
@@ -228,9 +229,13 @@ export class TenderWriteService {
    *  PMI.companyId === 登录人 companyId，任一侧为 null（存量无归属 / 账号未挂公司）即 403。
    *  本端点类级 @Roles 只放 leader/admin/staff，故不设守卫里「供应商/专家走既有授权」的旁路。
    *  无登录上下文（user/sub 缺省）跳过校验放行——该分支在守卫之后理论不可达，留 warn 排查。 */
-  private async assertPmiInCompanyScope(pmiProjectId: string, user?: { sub?: string }): Promise<void> {
+  private async assertPmiInCompanyScope(
+    pmiProjectId: string,
+    user?: { sub?: string },
+    loadedPmi?: { companyId: string | null } | null,
+  ): Promise<void> {
     if (!user?.sub) {
-      this.logger.warn(`PMI 评分标准读取缺登录上下文，跳过归属校验（pmiProjectId=${pmiProjectId}）`);
+      this.logger.warn(`PMI 归属校验缺登录上下文，跳过校验（pmiProjectId=${pmiProjectId}）`);
       return;
     }
     const me = await this.prisma.user.findUnique({
@@ -238,10 +243,12 @@ export class TenderWriteService {
       select: { companyId: true, role: true },
     });
     if (me?.role === 'admin') return;
-    const pmi = await this.prisma.projectManagementItem.findUnique({
-      where: { id: pmiProjectId },
-      select: { companyId: true },
-    });
+    const pmi = loadedPmi !== undefined
+      ? loadedPmi
+      : await this.prisma.projectManagementItem.findUnique({
+          where: { id: pmiProjectId },
+          select: { companyId: true },
+        });
     if (me?.companyId && pmi?.companyId === me.companyId) return;
     throw new ForbiddenException({
       error: '该项目不属于本公司',

@@ -3706,7 +3706,7 @@ export class SupplierPortalService {
     });
   }
 
-  /** bid 域中标事实装配（2026-10-23）：评标结果（rank/recommended/报价/得分）+ 中标通知书投递。
+  /** bid 域中标事实装配（2026-10-23）：评标结果（rank/winner/报价/得分）+ 中标通知书投递。
    *  此前以 ProcurementRound.awardedSupplierId 判「我是否中标」——该表 projectId 外键引 legacy
    *  Project 表，与 BidProject id 空间零交集（实测库内 7 轮全属 legacy 域、bid 模块从不建轮），
    *  bid 项目恒不命中（已完成列表「中标」列因此恒空的潜在缺陷，本次一并修复）。
@@ -3732,7 +3732,7 @@ export class SupplierPortalService {
       this.prisma.bidEvaluationResult.findMany({
         where: { projectId: { in: projectIds } },
         select: {
-          projectId: true, supplierId: true, rank: true, recommended: true,
+          projectId: true, supplierId: true, rank: true,
           disqualified: true, bidPrice: true, averageScore: true,
           // 定标事实（2026-12-08 多家中标）：下面判「我是否中标」要用——这里漏选的话，读到的永远是 undefined
           winner: true,
@@ -3745,9 +3745,13 @@ export class SupplierPortalService {
     ]);
     // 两张表的 supplierId 都是名册行 id：只认落在本人名册行上的行
     const rosterIds = new Set(roster.map((r) => r.id));
-    const letterSet = new Set(
-      letters.filter((l) => rosterIds.has(l.supplierId)).map((l) => l.projectId),
-    );
+    const myLetterRostersByProject = new Map<string, Set<string>>();
+    for (const l of letters) {
+      if (!rosterIds.has(l.supplierId)) continue;
+      const set = myLetterRostersByProject.get(l.projectId) ?? new Set<string>();
+      set.add(l.supplierId);
+      myLetterRostersByProject.set(l.projectId, set);
+    }
     const byProject = new Map<string, typeof results>();
     for (const r of results) {
       const list = byProject.get(r.projectId) ?? [];
@@ -3758,22 +3762,29 @@ export class SupplierPortalService {
     const facts = empty;
     for (const pid of projectIds) {
       const rows = byProject.get(pid) ?? [];
-      // 本人在同一项目可能有多条名册行：取名次最好的一条，不依赖数据库返回顺序
-      const mine = rows.filter((r) => rosterIds.has(r.supplierId)).sort(byRank)[0] ?? null;
-      // 中标人 = 本人名册行收到中标通知书，或本人结果行属定标事实 winner 集合（2026-12-08
+      // 本人在同一项目可能有多条名册行（BidSupplier 唯一键是 [projectId, supplierName]）：
+      // 优先取未废标的中标行，其次是通知书收件行，再其次未废标且名次最好的一条，不依赖数据库返回顺序
+      const myRows = rows.filter((r) => rosterIds.has(r.supplierId)).sort(byRank);
+      const myLetterRosters = myLetterRostersByProject.get(pid);
+      const myWinning =
+        myRows.find((r) => r.winner === true && !r.disqualified) ??
+        (myLetterRosters ? myRows.find((r) => myLetterRosters.has(r.supplierId)) : undefined) ??
+        null;
+      const mine = myWinning ?? myRows.find((r) => !r.disqualified) ?? myRows[0] ?? null;
+      // 中标人 = 本人名册行收到中标通知书，或本人存在未废标的定标中标行（2026-12-08
       // 多家中标改口径，与 deliverAwardLetter、公示、阳光推送各读端同一判据）。recommended
       // 是「中标候选人」标记（见 getWinnerCount），不等于中标人。
-      const awarded = letterSet.has(pid) || mine?.winner === true;
+      const awarded = Boolean(myLetterRosters?.size) || myRows.some((r) => r.winner === true && !r.disqualified);
       // 定标中标人里名次最前的一家（并列中标可多家）；结果行都没有中标标记时（存量）回退到
       // 第一名未废标行
       const topWinner =
         rows.filter((r) => r.winner === true && !r.disqualified).sort(byRank)[0] ??
         rows.filter((r) => !r.disqualified).sort(byRank)[0] ??
         null;
-      // 中标金额给谁看：本人中标时是本家的报价——并列中标各家金额不同，显示第一名的就错了；
-      // 本人没有结果行（仅凭通知书判中标）时退而取中标人里名次最前的一家。未中标时显示的是
-      // 这个项目的中标金额，同样取中标人里名次最前的一家。
-      const awardRow = awarded ? (mine ?? topWinner) : topWinner;
+      // 中标金额给谁看：本人中标时只取本家的报价——并列中标各家金额不同，不能显示第一名的；
+      // 本人没有结果行（仅凭通知书判中标）或本家报价为空时返回 null，不拿同项目别家中标人的报价顶。
+      // 未中标时显示的是这个项目的中标金额，取中标人里名次最前的一家。
+      const awardRow = awarded ? mine : topWinner;
       facts.set(pid, {
         awarded,
         myRank: mine?.rank ?? null,

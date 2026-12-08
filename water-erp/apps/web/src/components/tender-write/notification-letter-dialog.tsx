@@ -138,8 +138,8 @@ export function NotificationLetterDialog({
   isOpen: boolean;
   tenderType: ReadyTenderDocumentType;
   tenderDraft: ReadyTenderDraft;
-  /** 定标回填 + 自动填入数据源：完整项目管理项（含 awardedSupplier/contractAmount/requesterDepartment） */
-  project?: ProjectManagementItem | { id: string } | null;
+  /** 定标回填 + 自动填入数据源：完整项目管理项（含 companyName/awardedSupplier/contractAmount/requesterDepartment） */
+  project?: ProjectManagementItem | null;
   onClose: () => void;
   /** 通知书发出成功后回调（刷新项目/开标面板） */
   onPublished?: () => void;

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 // @ts-expect-error Node 原生 --test 的 ESM 解析需要显式 .ts 扩展；tsc（bundler 分辨）不接受——压此行（须单行 import：指令只作用于下一行）
-import { ANNOUNCEMENT_TYPE_META, withAddendumTimeFallback } from "./announcements.ts";
+import { ANNOUNCEMENT_TYPE_META, extractDeadline, withAddendumTimeFallback } from "./announcements.ts";
 // @ts-expect-error 同上
 import { stripComments } from "./__tests__/helpers/strip-comments.ts";
 
@@ -48,6 +48,42 @@ test("只缺一项就只补那一项", () => {
   assert.equal(out.openTime, "2026-11-27T09:30:00+08:00");
 });
 
+test("openTime/deadline 是空串或 null：同样由对应的旧键补上", () => {
+  const emptyStr = withAddendumTimeFallback("ADDENDUM", {
+    ...LEGACY,
+    openTime: "",
+    deadline: "",
+  });
+  assert.equal(emptyStr.openTime, LEGACY.newOpenTime);
+  assert.equal(emptyStr.deadline, LEGACY.newDeadline);
+
+  const nulled = withAddendumTimeFallback("ADDENDUM", {
+    ...LEGACY,
+    openTime: null,
+    deadline: null,
+  });
+  assert.equal(nulled.openTime, LEGACY.newOpenTime);
+  assert.equal(nulled.deadline, LEGACY.newDeadline);
+});
+
+test("首页轮播卡的截止日期提取：存量补遗回退 newDeadline，非补遗不读旧键", () => {
+  assert.equal(
+    extractDeadline({ type: "ADDENDUM", metadata: { newDeadline: "2026-10-31T09:47:00+08:00" } }),
+    "2026-10-31",
+  );
+  assert.equal(
+    extractDeadline({
+      type: "ADDENDUM",
+      metadata: { deadline: "2026-11-27T09:20:00+08:00", newDeadline: "2026-10-31T09:47:00+08:00" },
+    }),
+    "2026-11-27",
+  );
+  assert.equal(
+    extractDeadline({ type: "CHANGE_NOTICE", metadata: { newDeadline: "2026-10-31T09:47:00+08:00" } }),
+    "",
+  );
+});
+
 test("两项都没有：不凭空造值（页面不显示空行，也不显示「待定」）", () => {
   const out = withAddendumTimeFallback("ADDENDUM", { changes: "澄清一处表述" });
   assert.equal("openTime" in out, false);
@@ -88,9 +124,17 @@ test("公开详情页：关键信息从归一后的元数据取——页面上�
   );
 });
 
-test("公开详情页：字段表只在这一处读，且读的是 meta", () => {
+test("公开详情页：字段表与取值渲染都读归一后的 meta，不再在关键信息区块内裸读 item.metadata", () => {
   // 读字段表的那条语句必须同时读 meta——字段表挪去读别的对象，归一就不起作用了
   const stmts = pageSrc.split(";").filter((s) => s.includes("ANNOUNCEMENT_TYPE_META["));
   assert.equal(stmts.length, 1, "详情页里只在这一处读字段表");
   assert.ok(stmts[0].includes("meta["), "读字段表的那条语句读的是 meta");
+  // 渲染芯片值与多行字段时同样从 meta 取，不在关键信息区块内绕过归一去读 item.metadata
+  const blockMatch = pageSrc.match(
+    /const meta = withAddendumTimeFallback\([\s\S]*?\);([\s\S]*?)\}\)\(\)\}/,
+  );
+  assert.ok(blockMatch, "详情页应包含关键信息渲染区块");
+  const blockBody = blockMatch[1];
+  assert.match(blockBody, /formatMetaValue\(\s*f,\s*meta\[f\.key\]\s*\)/);
+  assert.doesNotMatch(blockBody, /\bitem\.metadata\b/, "关键信息区块内不得再直接读 item.metadata");
 });

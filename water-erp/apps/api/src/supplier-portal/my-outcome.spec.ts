@@ -48,6 +48,13 @@ const matchId = (cond: unknown, value: string) =>
       ? (cond as { in: string[] }).in.includes(value)
       : false;
 
+const pickRow = <T extends Record<string, unknown>>(row: T, select?: Record<string, unknown>): T => {
+  if (!select) return row;
+  const picked: Record<string, unknown> = {};
+  for (const k of Object.keys(row)) if (select[k] === true) picked[k] = row[k];
+  return picked as T;
+};
+
 const mkService = (seed: Seed & { project?: unknown }) => {
   const roster = seed.roster ?? [];
   const subs = seed.subs ?? [];
@@ -57,16 +64,20 @@ const mkService = (seed: Seed & { project?: unknown }) => {
     bidProject: { findUnique: jest.fn().mockResolvedValue(seed.project) },
     supplierCompanyLink: { findMany: jest.fn().mockResolvedValue(seed.link ? [{ companyId: 'co-1' }] : []) },
     // BidSupplier.supplierId / SupplierBidSubmission.supplierId 两列 = Supplier.id
+    // 假库统一按 select 裁列（2026-12-08）：真实库只回查询选出的列，漏选任何列都会立刻暴露。
     bidSupplier: {
-      findFirst: jest.fn().mockImplementation(async ({ where }: any) =>
-        roster.find((r) => r.projectId === where.projectId && r.supplierId === where.supplierId) ?? null),
-      findMany: jest.fn().mockImplementation(async ({ where }: any) =>
+      findFirst: jest.fn().mockImplementation(async ({ where, select }: any) => {
+        const hit = roster.find((r) => r.projectId === where.projectId && r.supplierId === where.supplierId) ?? null;
+        return hit ? pickRow(hit, select) : null;
+      }),
+      findMany: jest.fn().mockImplementation(async ({ where, select }: any) =>
         roster
           .filter((r) => r.supplierId === where.supplierId)
           .filter((r) =>
             where.project
               ? where.project.stage.in.includes((r.project as { stage: string }).stage)
-              : matchId(where.projectId, r.projectId))),
+              : matchId(where.projectId, r.projectId))
+          .map((r) => pickRow(r, select))),
     },
     supplierBidSubmission: {
       findFirst: jest.fn().mockImplementation(async ({ where }: any) =>
@@ -75,23 +86,18 @@ const mkService = (seed: Seed & { project?: unknown }) => {
         subs.filter((s) => s.supplierId === where.supplierId && matchId(where.projectId, s.projectId) && s.status === where.status)),
     },
     // BidEvaluationResult.supplierId / AwardLetterDelivery.supplierId 两列 = 名册行 id
-    // 假库按 select 给字段（2026-12-08）：真实库只回查询选出的列。此前假库整行给——读端的查询漏选
-    // winner 没人发现，「本人被标为中标」在线上永远判不出来，而夹具照样全绿。没带 select 才给整行。
     bidEvaluationResult: {
       findMany: jest.fn().mockImplementation(async ({ where, select }: any) =>
         evals
           .filter((e) => matchId(where.projectId, e.projectId))
-          .map((e) => {
-            if (!select) return e;
-            const picked: Record<string, unknown> = {};
-            for (const k of Object.keys(e)) if (select[k] === true) picked[k] = e[k as keyof EvalRow];
-            return picked as EvalRow;
-          })),
+          .map((e) => pickRow(e, select))),
     },
     awardLetterDelivery: {
-      findMany: jest.fn().mockImplementation(async ({ where }: any) =>
-        letters.filter((l) =>
-          matchId(where.projectId, l.projectId) && (where.supplierId === undefined || matchId(where.supplierId, l.supplierId)))),
+      findMany: jest.fn().mockImplementation(async ({ where, select }: any) =>
+        letters
+          .filter((l) =>
+            matchId(where.projectId, l.projectId) && (where.supplierId === undefined || matchId(where.supplierId, l.supplierId)))
+          .map((l) => pickRow(l, select))),
     },
   };
   return new (SupplierPortalService as any)(db) as SupplierPortalService;
@@ -134,17 +140,17 @@ describe('SupplierPortalService.getMyOutcome', () => {
     expect(r.awardAmount).toBe(1550000);
   });
 
-  it('并列中标：本人名次第二、报价高于第一名 → 「我的结果」的中标金额是本家的报价', async () => {
+  it('并列中标：本人名次第二、报价低于第一名 → 「我的结果」的中标金额也是本家的报价', async () => {
     const r = await outcomeOf({
       roster: [rosterRow(MY_ROSTER, 'p1')],
       subs: [submission('p1')],
       evals: [
-        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
-        { projectId: 'p1', supplierId: MY_ROSTER, rank: 2, recommended: true, winner: true, disqualified: false, bidPrice: 1550000, averageScore: 90 },
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1600000, averageScore: 93 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 2, recommended: true, winner: true, disqualified: false, bidPrice: 1450000, averageScore: 90 },
       ],
     });
-    expect(r.awardAmount).toBe(1550000);
-    expect(r.myBidPrice).toBe(1550000);
+    expect(r.awardAmount).toBe(1450000);
+    expect(r.myBidPrice).toBe(1450000);
   });
 
   it('本人凭中标通知书判中标、名次不是第一 → 中标金额取本家结果行的报价', async () => {
@@ -161,7 +167,7 @@ describe('SupplierPortalService.getMyOutcome', () => {
     expect(r.awardAmount).toBe(1550000);
   });
 
-  it('本人凭中标通知书判中标、本人没有结果行 → 中标金额取中标人里名次最前的一家', async () => {
+  it('本人凭中标通知书判中标、本人没有结果行 → 中标金额为空，不把别家中标人的报价当本家显示', async () => {
     const r = await outcomeOf({
       roster: [rosterRow(MY_ROSTER, 'p1')],
       subs: [submission('p1')],
@@ -170,7 +176,8 @@ describe('SupplierPortalService.getMyOutcome', () => {
       ],
       letters: [{ projectId: 'p1', supplierId: MY_ROSTER }],
     });
-    expect(r.awardAmount).toBe(1500000);
+    expect(r.outcome).toBe('AWARDED');
+    expect(r.awardAmount).toBeNull();
   });
 
   it('本人中标、本人结果行没有报价 → 中标金额为空，不拿同项目另一家中标人的报价顶', async () => {
@@ -185,14 +192,27 @@ describe('SupplierPortalService.getMyOutcome', () => {
     expect(r.awardAmount).toBeNull();
   });
 
-  it('未中标：中标金额取定标中标人里名次最前的一家（并列中标有多家时）', async () => {
+  it('报价为 0 元时保留 0，不误判为空', async () => {
     const r = await outcomeOf({
       roster: [rosterRow(MY_ROSTER, 'p1')],
       subs: [submission('p1')],
       evals: [
-        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
-        { projectId: 'p1', supplierId: MY_ROSTER, rank: 3, recommended: true, winner: false, disqualified: false, bidPrice: 1580000, averageScore: 85 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 0, averageScore: 95 },
+      ],
+    });
+    expect(r.awardAmount).toBe(0);
+    expect(r.myBidPrice).toBe(0);
+  });
+
+  it('未中标：中标金额取定标中标人里名次最前的一家（乱序返回也按名次取，不依赖数据库顺序）', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        // 刻意把 rank=2 的中标人排在 rank=1 前面：漏 sort(byRank) 会错拿 1520000
         { projectId: 'p1', supplierId: 'roster-third', rank: 2, recommended: true, winner: true, disqualified: false, bidPrice: 1520000, averageScore: 90 },
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 3, recommended: true, winner: false, disqualified: false, bidPrice: 1580000, averageScore: 85 },
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1500000, averageScore: 93 },
       ],
     });
     expect(r.outcome).toBe('PARTICIPATED');
@@ -213,14 +233,29 @@ describe('SupplierPortalService.getMyOutcome', () => {
     expect(r.awardAmount).toBe(1480000);
   });
 
-  it('结果行都没有中标标记（存量）、本人未中标 → 中标金额回退取第一名未废标的报价', async () => {
+  it('脏数据：废标行误带 winner=true → 本人不判中标、topWinner 也跳过它', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 1, recommended: true, winner: true, disqualified: true, bidPrice: 1400000, averageScore: 95 },
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 2, recommended: true, winner: true, disqualified: false, bidPrice: 1500000, averageScore: 90 },
+      ],
+    });
+    expect(r.outcome).toBe('PARTICIPATED');
+    expect(r.disqualified).toBe(true);
+    expect(r.awardAmount).toBe(1500000);
+  });
+
+  it('结果行都没有中标标记（存量）、本人未中标 → 中标金额回退取第一名未废标的报价（乱序同样按名次取）', async () => {
     const r = await outcomeOf({
       roster: [rosterRow(MY_ROSTER, 'p1')],
       subs: [submission('p1')],
       evals: [
         { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: false, disqualified: true, bidPrice: 1400000, averageScore: 95 },
-        { projectId: 'p1', supplierId: 'roster-third', rank: 2, recommended: true, winner: false, disqualified: false, bidPrice: 1520000, averageScore: 90 },
+        // 刻意把 rank=3 排在 rank=2 前面
         { projectId: 'p1', supplierId: MY_ROSTER, rank: 3, recommended: true, winner: false, disqualified: false, bidPrice: 1550000, averageScore: 89 },
+        { projectId: 'p1', supplierId: 'roster-third', rank: 2, recommended: true, winner: false, disqualified: false, bidPrice: 1520000, averageScore: 90 },
       ],
     });
     expect(r.outcome).toBe('PARTICIPATED');
@@ -332,6 +367,33 @@ describe('SupplierPortalService.getMyOutcome', () => {
       ],
     });
     expect(r).toMatchObject({ outcome: 'PARTICIPATED', myRank: 2, myScore: 90, myBidPrice: 1550000 });
+  });
+
+  it('本人在同一项目有多条名册行：rank=1 废标而 rank=2 中标 → 选未废标的中标行，判中标并取中标行报价', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1'), rosterRow('roster-me-2', 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 1, recommended: false, winner: false, disqualified: true, bidPrice: 1400000, averageScore: 95 },
+        { projectId: 'p1', supplierId: 'roster-me-2', rank: 2, recommended: true, winner: true, disqualified: false, bidPrice: 1550000, averageScore: 90 },
+      ],
+    });
+    expect(r).toMatchObject({
+      outcome: 'AWARDED', awardAmount: 1550000, myRank: 2, myScore: 90, myBidPrice: 1550000, disqualified: false,
+    });
+  });
+
+  it('本人在同一项目有多条名册行：通知书发给了名次排后的那条 → 选中通知书对应的名册行取报价', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1'), rosterRow('roster-me-2', 'p1')],
+      subs: [submission('p1')],
+      evals: [
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 1, recommended: true, winner: false, disqualified: false, bidPrice: 1400000, averageScore: 95 },
+        { projectId: 'p1', supplierId: 'roster-me-2', rank: 2, recommended: true, winner: false, disqualified: false, bidPrice: 1550000, averageScore: 90 },
+      ],
+      letters: [{ projectId: 'p1', supplierId: 'roster-me-2' }],
+    });
+    expect(r).toMatchObject({ outcome: 'AWARDED', awardAmount: 1550000, myRank: 2, myBidPrice: 1550000 });
   });
 
   it('ABORTED → 流标；进行中 → outcome=null；仅有名册 → INVITED', async () => {
