@@ -530,12 +530,17 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                 const passFail = isPassFailCategory(cat);
                 const addHere = showAdd && draft.category === cat;
                 return (
-                  <div key={cat} className={catIdx > 0 ? 'mt-5' : ''}>
-                    {/* 节头：色点 + 类名 + 副标注（通过性/小计）+ 节内新增（类别预填，免选） */}
-                    <div className="mb-2 flex items-center justify-between gap-2 rounded-[8px] bg-[oklch(0.968_0.008_258_/_0.4)] px-3 py-1.5">
+                  /* 类目组卡（2026-12-08 用户裁定「标题和内容放在一起」）：类目标题作卡内头带、
+                     评分项平铺其下——不再「浮着的标题条 + 各自为政的卡片」两截视觉 */
+                  <div
+                    key={cat}
+                    className={`${catIdx > 0 ? 'mt-4' : ''} overflow-hidden rounded-[16px] bg-[oklch(1_0_0/0.75)] shadow-[inset_0_1px_0_oklch(1_0_0/0.7),2px_2px_5px_oklch(0.55_0.03_258/0.08),-1px_-1px_3px_oklch(1_0_0/0.8)]`}
+                  >
+                    {/* 组头带：色点 + 类名 + 副标注（通过性/小计）+ 节内新增（类别预填，免选） */}
+                    <div className="flex items-center justify-between gap-2 px-4 py-2.5">
                           <div className="flex min-w-0 items-center gap-2">
                             <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: CATEGORY_COLOR[cat] }} />
-                            <span className="text-xs font-bold text-[var(--foreground)]">{CATEGORY_LABEL[cat]}</span>
+                            <span className="text-[13px] font-bold text-[var(--foreground)]">{CATEGORY_LABEL[cat]}</span>
                             <span className="truncate text-[11px] text-[var(--muted-foreground)]">
                               {passFail ? '通过性审查 · 不计分' : `小计 ${subtotal} 分`}
                             </span>
@@ -566,18 +571,18 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                             </button>
                           ))}
                     </div>
-                    <div className="space-y-2.5">
+                    {/* 条目区：组头下 hairline、条目间 hairline——评分项=组卡内平铺行 */}
+                    <div className="divide-y divide-[oklch(0.6_0.04_258_/_0.1)] border-t border-[oklch(0.6_0.04_258_/_0.14)]">
                     {rows.map((it) => {
                       const isEdit = editingId === it.id;
                       const open = !!expanded[it.id];
                       const points = it.points ?? [];
                       return (
-                        /* 评分项卡片（2026-12-08 用户裁定「UI 太分散」）：项头与展开内容同卡、
-                           卡间留白由容器 space-y-2.5 提供。整卡不挂点击——只有项头行可点展开，
-                           展开面板里的输入不会被误收起 */
+                        /* 评分项=组卡内平铺行（2026-12-08 二轮收紧）：项头与展开内容同属一行、
+                           行内点击展开（整行不挂点击——展开面板里的输入不会被误收起） */
                         <div
                           key={it.id}
-                          className="rounded-[14px] bg-[oklch(1_0_0/0.72)] px-4 py-3 shadow-[inset_0_1px_0_oklch(1_0_0/0.7),2px_2px_5px_oklch(0.55_0.03_258/0.08),-1px_-1px_3px_oklch(1_0_0/0.8)]"
+                          className="px-4 py-3 transition-colors hover:bg-[oklch(0.972_0.008_258_/_0.45)]"
                         >
                           {/* 编辑态=项头下接内凹表单面板（2026-12-02 改版）；面板落在项所在节，
                               改类别保存后挪节 */}
@@ -670,7 +675,7 @@ export function ScoreStandardEditorView({ controller: c, formResetKey, variant =
                     })}
                     {/* 空类占位：有新增表单落位本节时不显示 */}
                     {rows.length === 0 && !addHere && (
-                      <div className="rounded-[10px] bg-[oklch(0.972_0.01_258_/_0.5)] px-4 py-2.5 text-xs text-[var(--muted-foreground)]/60 shadow-[inset_1px_1px_2px_oklch(0.55_0.03_258_/_0.06),inset_-1px_-1px_1px_oklch(1_0_0_/_0.45)]">
+                      <div className="px-4 py-3 text-xs text-[var(--muted-foreground)]/60">
                         未设{passFail ? '审查项' : '评分项'}
                       </div>
                     )}
