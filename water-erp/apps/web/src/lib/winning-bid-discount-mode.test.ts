@@ -54,8 +54,10 @@ test("预览：第五点表头与第六点句式按模式切换（折扣模式�
     "第六点折扣句式（中标折扣为×××。直出）",
   );
   // 折扣分支在 isTextAmount 之前（折扣模式优先，不被金额文字模式截胡）
+  // 锚点不锁缩进（原 14 空格字面锚与 16 空格实现不匹配——6bd1a4a01 提交即红）
   const p6 = preview.indexOf("六、中标结果公示信息");
-  const discountAt = preview.indexOf("bidderPriceMode === \"discount\"\n              ? <>中标折扣为", p6);
+  const rel = preview.slice(p6).search(/bidderPriceMode === "discount"\s*\? <>中标折扣为/);
+  const discountAt = rel >= 0 ? p6 + rel : -1;
   const textAmountAt = preview.indexOf("isTextAmount(draft.bidder1Price)", p6);
   assert.ok(discountAt > 0 && textAmountAt > discountAt, "折扣分支优先于金额文字模式");
 });

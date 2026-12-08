@@ -923,21 +923,23 @@ function ChangeAddendumAnnouncementPreview({
         <p>一、项目名称：{PV(draft.projectName, "{{项目名称}}", "projectName")}</p>
         <p>二、项目编号：{PV(draft.projectCode, "{{项目编号}}", "projectCode")}</p>
         <p>三、{labels.roundLabel}：第{PV(draft.changeRound, `{{${labels.roundLabel}}}`, "changeRound")}轮</p>
-        <p>四、{labels.reasonLabel}：{PV(draft.changeReason, `{{${labels.reasonLabel}}}`, "changeReason", true)}</p>
+        {/* 四、开标时间（2026-12-08 用户裁定：变更/补遗公告必须载明——与 docx 模板节序一致） */}
+        <p>四、开标时间：{PV(formatDateToChinese(draft.bidOpeningTime), "{{开标时间}}", "bidOpeningTime")}</p>
+        <p>五、{labels.reasonLabel}：{PV(draft.changeReason, `{{${labels.reasonLabel}}}`, "changeReason", true)}</p>
         <div>
-          <p>五、{labels.contentLabel}：</p>
+          <p>六、{labels.contentLabel}：</p>
           <p>{PV(draft.changeContent, `{{${labels.contentLabel}}}`, "changeContent", true)}</p>
         </div>
-        {/* 六、公示期限（导出 formatPublicityPeriodRange：「X 至 Y（N日）」，未填兜底法定 3 日） */}
+        {/* 七、公示期限（导出 formatPublicityPeriodRange：「X 至 Y（N日）」，未填兜底法定 3 日） */}
         <p>
-          六、公示期限：
+          七、公示期限：
           {PV(formatDateToChinese(draft.announcementStart), "{{公示期限（起）}}", "announcementStart")}至
           {PV(formatDateToChinese(draft.announcementEnd), "{{公示期限（止）}}", "announcementEnd")}（
           <PreviewValue value={publicityDaysLabel(draft.announcementStart, draft.announcementEnd)} placeholder="{{公示天数}}" />）
         </p>
-        {/* 七、监督举报 */}
+        {/* 八、监督举报 */}
         <div>
-          <p>七、监督举报</p>
+          <p>八、监督举报</p>
           <p>监督部门：{PV(draft.supervisionDepartment || cd?.supervisionDept || '', "{{监督部门}}", "supervisionDepartment")}</p>
           <p>地址：{PV(draft.supervisionAddress || cd?.supervisionAddress || '', "{{监督地址}}", "supervisionAddress")}</p>
           <p>联系人：{PV(draft.supervisionContact || cd?.supervisionContact || '', "{{监督人}}", "supervisionContact")}</p>

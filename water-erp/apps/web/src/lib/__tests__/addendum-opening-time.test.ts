@@ -98,6 +98,20 @@ test('公告编写表单：变更/补遗字段表含「开标时间」（datetim
   assert.ok(dBlock.includes('bidOpeningTime: ""'), '空草稿 bidOpeningTime 键');
 });
 
+test('编辑区实时预览：变更/补遗预览含「四、开标时间」节且后续节序顺延（与 docx 模板一致）', () => {
+  const src = stripComments(readFileSync(join(process.cwd(), 'src/components/tender-write/announcement-preview-document.tsx'), 'utf8'));
+  const i = src.indexOf('function ChangeAddendumAnnouncementPreview');
+  assert.ok(i > 0, '变更/补遗预览组件存在');
+  const block = src.slice(i, i + 3200);
+  assert.ok(block.includes('四、开标时间：'), '四、开标时间节');
+  assert.ok(block.includes('"{{开标时间}}", "bidOpeningTime"'), '取 draft.bidOpeningTime（双击可编辑）');
+  assert.ok(block.includes('五、{labels.reasonLabel}'), '事由顺延为五');
+  assert.ok(block.includes('六、{labels.contentLabel}'), '内容顺延为六');
+  assert.ok(block.includes('七、公示期限'), '公示期限顺延为七');
+  assert.ok(block.includes('八、监督举报'), '监督举报顺延为八');
+  assert.ok(!block.includes('四、{labels.reasonLabel}'), '旧四（事由）不得残留');
+});
+
 test('发布回传：向导 onPublished 带最终稿开标时间，面板补登记以它对齐（多位一体不脱节）', () => {
   // 向导：发布成功回传 finalBidOpeningTime（空串=清空未填）
   const w = wizardSrc.indexOf('finalBidOpeningTime');
