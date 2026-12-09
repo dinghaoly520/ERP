@@ -2766,7 +2766,9 @@ test('校准：样式表原文里会被共用的去注释吃掉规则的写法�
 //  让字变淡的透明度、滤镜（工具类和样式表规则）不在这里管；
 //  内联样式只认底色、边框那六个属性，别的（圆角、内边距，值为 undefined 的也算）照拦——这份用例分不清哪些会让字变色；
 //  条件块里（@media print）给标签设文字颜色照拦；结果标签的文字颜色只认 var(--foreground) 这一种写法（var(--fg) 值相同也拦）；
-//  border 简写里写颜色名字的（"1px solid red"）、颜色在模板串的表达式里的，认不出、不算边框色的来源（用 borderColor，或者带变体类）；
+//  border 简写里写颜色名字的（"1px solid red"）、颜色在模板串的表达式里的，认不出、不算边框色的来源；写的是 none 或 transparent 的，
+//  也按没写颜色报（宁可多报）——这几种要么写 borderColor，要么带变体类；反过来，值整个从变量来的（border: "var(--tag-border)"）
+//  里面有没有颜色看不见，按带着颜色算；
 //  border-top 这些分边简写不在底色、边框那六个属性里，照拦。
 
 /** 公告标签：基础类 ann-tag，或变体 ann-tag--…（--sm、--lg 是尺寸，--primary 这些是色调） */
@@ -3373,4 +3375,9 @@ test('校准：类名的每一种结果、内联样式（含各项的值是不�
   assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ("1px solid" as string)! }}'), HALL), '标签的边框色可能没有来源', '简写套着括号、非空断言：里面没有颜色照记');
   assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid", borderColor: "var(--success)" }}'), HALL), undefined, 'borderColor 排在简写后面：盖不掉它');
   assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid var(--success)", borderColor: undefined }}'), HALL), undefined, '可能没有值的 borderColor 排在后面：不影响简写里写的颜色');
+  // 这一条规矩的两头（给已有的行为补的样本，加上就是绿的）：简写里写 none、transparent 的按没写颜色报，宁可多报；
+  // 值整个从变量来的，里面有没有颜色看不见，按带着颜色算——这份用例分不清变量里装的是一个颜色还是整个简写的值
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "none" }}'), HALL), '标签的边框色可能没有来源', '简写里写的是 none：按没写颜色报（宁可多报）');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid transparent" }}'), HALL), '标签的边框色可能没有来源', '简写里写的是 transparent：按没写颜色报（宁可多报）');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "var(--tag-border)" }}'), HALL), undefined, '简写的值整个从变量来：里面有没有颜色看不见，按带着颜色算');
 });
