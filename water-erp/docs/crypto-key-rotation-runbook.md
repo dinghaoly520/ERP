@@ -12,7 +12,6 @@
 | `PASSWORD_VIEW_SECRET` | 供应商密码副本保险柜 | ❌ 无版本 | ❌ 轮转=副本全不可读 | 无（静默降级为纯 bcrypt） |
 | `JWT_SECRET` | 会话令牌签名 | ❌ 无 kid | ⚠️ 换钥=全会话失效 | 生产缺失/<32 拒绝启动 |
 | `ADMIN_KEYSTORE_DIR`（目录） | 管理方外层信封 SM2 私钥（每证一文件） | ✅ 按 cert.id 定位 | ✅ 生成即轮转（旧证私钥保留） | 无启动守卫（bootstrap 自愈） |
-| `SUPERVISION_KEYSTORE_DIR` | 监督推送平台签名私钥 | 单文件 | ⚠️ 手工 | 无 |
 
 ---
 
@@ -49,7 +48,7 @@
 
 轮转 = 全部供应商密码副本静默不可读（`decryptPasswordVault` 失败返 null，降级为纯 bcrypt——功能不炸，admin 查看密码失效）。**无版本化，无轮转路径**；且「可恢复密码副本」本身是已记录的产品决策弱化项（`password-vault.util.ts` 头注释），建议列 roadmap 退出。
 
-## 5. ADMIN_KEYSTORE_DIR / SUPERVISION_KEYSTORE_DIR（文件密钥库）
+## 5. ADMIN_KEYSTORE_DIR（文件密钥库）
 
 - **永不删除**：轮转（`POST /api/bid/admin-cert/generate`）只置旧证 `active:false`，旧私钥文件必须保留至其覆盖的提交全部归档——按 `envelope.adminCertId` 定位。
 - **必须纳入备份**：不在 DB/MinIO 备份内，丢失 = 历史信封外层永久不可解（全量 PLATFORM 归因失败）。
@@ -69,5 +68,5 @@ npx tsx scripts/recompute-pii-blind-index.ts       # 盲索引 dry-run 应零待
 ## 7. 红线（再强调）
 
 1. 换 `FIELD_ENC_SECRET` 不跑盲索引重算 = 查重静默失效——这是本手册唯一「跳过即产生数据完整性漏洞」的步骤。
-2. `ADMIN_KEYSTORE_DIR`、`.data/supervision/` 不在 DB/MinIO 备份内——备份策略必须单独覆盖，保留期 ≥ 业务归档期。
+2. `ADMIN_KEYSTORE_DIR` 不在 DB/MinIO 备份内——备份策略必须单独覆盖，保留期 ≥ 业务归档期。
 3. 生产守卫三件套（JWT ≥32 / FIELD_ENC ≥32 / KMS 非空）依赖 `NODE_ENV=production` 正确设置——部署清单须含该项检查；dev 回退钥激活时启动日志有无条件告警，监控应对 `sm-field-crypto] FIELD_ENC_SECRET 未配置` 建告警项。
