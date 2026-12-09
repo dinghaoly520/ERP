@@ -20,7 +20,7 @@ import { fetchCurrentUser } from '@/lib/api/auth';
 import type { Supplier } from '@/lib/types';
 import { StatusBadge } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
-import { ArrowLeft, Pencil, X, EyeOff, Eye, Lock, Megaphone, Upload, Sparkles, Clock } from 'lucide-react';
+import { ArrowLeft, Pencil, X, EyeOff, Eye, Lock, Megaphone, Upload, Sparkles, Clock, Info } from 'lucide-react';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { fetchProjectManagementList, fetchPmBidProjectRefs } from '@/lib/api/project-management';
 import { PublishConfigSection, configFromMetadata, configToMetadata, type PublishConfig } from '@/components/notice/publish-config-section';
@@ -664,8 +664,17 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         ? 'DRAFT'
         : targetStatus;
     setBusy(true);
-    const meta: Record<string, any> = {};
-    for (const f of TYPE_META[type]) if (metadata[f.key]?.trim()) meta[f.key] = metadata[f.key].trim();
+    // 基底=原 metadata 的未识别键整体沿用（2026-12-08 编辑面匹配修复）：编辑表单按字段表
+    // 重建 metadata，此前白名单外的系统键会被整体丢弃——中标公告的 bidder2/3（第二三名）、
+    // 折扣比例模式（bidderPriceMode）、中标行标记（bidderNWinner）、发布联动写入的候选名单
+    // （winCandidates）、阳光同步快照（sunshinePublish）与推送留痕（sunshinePushResult）等
+    // 编辑一次即丢。现改为「表单键以表单为准（可清空=删键），表单外的键原样保留」；
+    // 后端 update 仍整体覆盖（changeRound/scheduledPublishError 沿用语义不变），由载荷带全。
+    const meta: Record<string, any> = { ...(((ann.metadata || {}) as Record<string, any>)) };
+    for (const f of TYPE_META[type]) {
+      if (metadata[f.key]?.trim()) meta[f.key] = metadata[f.key].trim();
+      else delete meta[f.key];
+    }
     // 补遗「引用采购文件」开关与「开标时间调整」随 meta 落库（2026-11-06；关=不写键）；存量 newDeadline 原样保留
     if (type === 'ADDENDUM') {
       if (metadata.refBidDoc === '1') meta.refBidDoc = '1';
@@ -753,6 +762,17 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
 
   return (
     <div className="flex flex-col gap-5">
+      {/* 中标公告结构化边界（2026-12-08 编辑面匹配）：候选行、中标标记（多家中标）、公示列
+          （报价/折扣比例）等结构化内容与第六点句式由定标发布向导生成——此处直接改正文不会
+          重算句式，需要调整候选与中标结构请从项目「定标」步骤重新发布 */}
+      {type === 'WIN_BID_NOTICE' && (
+        <div className="wb-alert wb-alert--info flex items-start gap-2 !p-3">
+          <Info size={13} className="mt-0.5 shrink-0" />
+          <span className="text-xs leading-5">
+            本页维护标题、正文、项目编号与公示期限等信息；中标候选行、中标标记（多家并列中标）与公示列（投标人报价／折扣比例）由项目「定标」步骤的发布向导生成——如需调整这些结构化内容，请从项目管理重新发布。
+          </span>
+        </div>
+      )}
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
       <div className="neu-table-card p-5 space-y-5">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
