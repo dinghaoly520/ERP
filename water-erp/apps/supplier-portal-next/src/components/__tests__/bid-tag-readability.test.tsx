@@ -42,6 +42,8 @@
  *    jsx()、createElement()、cloneElement() 造元素（document.createElement 这些是操作页面上别的节点的，不算），对象里用方括号取一项、
  *    下标取不到值的（RECOVERY_NOTES[kind]——进去查会把别的项也当成渲染出来的）。从别的文件引入的组件、
  *    函数、常量读不到，和返回文字的调用（dayjs(…).format() 这些）一样不进去查、也不报；
+ *    2026-12-09 起文件末尾另守两组同类的标签和详情页结果卡的结果标签（本地票 136q）：公告标签 .ann-tag、大厅标签 .hall-tag
+ *    （白底 2.04–3.08:1、灰底 2.80:1）改法同上——文字统一用常规文字色，色调靠底色和边框区分；规矩写在那一段的开头。
  *    提示条组件根节点的类名是组件拼的，拼出来的每一种结果都看（拼进去的本文件的变量、函数、组件参数跟进去取——之后又用 += 往上接过字的
  *    算接上去以后的，只算和它绑在同一处的〔同一个参数、同一个函数里声明的那个；别的函数里同名的参数、自己声明的同名变量上的不接〕；本文件的
  *    枚举成员取它的值，数组 join 出来的取不到；取不到的报认不出）：
@@ -2724,4 +2726,444 @@ test('校准：样式表原文里会被共用的去注释吃掉规则的写法�
     [".x[data-x='//'] { padding: 0 }\n.b-tag { color: red }", '双斜杠不在行首'],
   ];
   for (const [source, why] of harmless) assert.equal(where(source), '', why);
+});
+
+// ───────────── 其余标签：公告标签、大厅标签、结果标签（本地票 136q）─────────────
+//
+// 公告标签 .ann-tag（公告中心、公告详情、中标通知书，七个变体）、大厅标签 .hall-tag（开标大厅，两个变体）的文字色
+// 和 .b-tag 是同一组浅色：白底上 2.04–3.08:1、灰底上 2.80:1，大厅里内联写着同色文字的两处 2.14–2.71:1，
+// 带 text-success 的四处 2.71:1（正文要求 4.5:1）。改法和 .b-tag 一样：文字统一用常规文字色，色调靠底色和边框区分。守着：
+//  - 样式表：给这两组标签本身设文字颜色的只有各自基础类那一条（.ann-tag、.hall-tag），值是常规文字色、是顶层规则；
+//    各变体的规则还在，底色和边框照旧按色调区分（大厅的「唱标 ≠ 投递」本来就是透明底，只看边框），
+//    公告标签七个两两不同——文字统一了以后色调只靠它们；
+//  - 页面：清单里每个用到这两组标签的文件，标签（className 的某一种结果里写着这组类名的元素）的类名每一种结果都认得出
+//    （只认字符串、模板串、三元、字面量用加号拼的，和从本文件顶层的对照表里取的——那张表在本文件里只定义过一次、是顶层的 const、初值是对象字面量，
+//    取一项时每一项都是字符串，取一项的某个属性时每一项都是对象字面量、要的那一项都是字符串；别的认不出——名字按名字找、不看作用域，
+//    里层再声明一个同名的也算定义了两处）、带着基础类；
+//    不带设文字颜色的工具类（带 ! 的会盖过样式里的常规文字色；不带 ! 的压不过它、不起作用，也不许带着）、
+//    不带自带文字颜色的手写类（这组标签自己的类不算）；内联样式不写，或者只写底色和边框
+//    （background、background-color、border、border-color、border-width、border-style——大厅里解密状态、确认状态两个标签的底色、边框色
+//    是按状态算出来的，写在行内；文字颜色、透明度、滤镜、重新定义 --foreground 的都会让字不是常规文字色；写成字符串的、
+//    经过变量函数的、对象里有展开的认不出）；不展开属性。这组标签的类名只写在标签的 className 上
+//    （查询用的选择器、data-* 里写了的算写到别处）；
+//  - 清单：全门户写到这两组标签的源码文件都在清单里；
+//  - 项目详情页结果卡的结果标签（内联写法，没有自己的类）：文字颜色直接写常规文字色，不从结果对照表取
+//    （对照表里「受邀 · 未投递」是弱化色），底色照旧从对照表取；不带设文字颜色的工具类和自带颜色的手写类，不展开属性。
+//    它外面那层标题行（.bc-hd）自己设了次级文字色——去掉行内的文字颜色不会落回常规文字色，所以是明写。
+// 口径（可以改）：从别的文件引入的变量、函数、组件里拼着的类名读不到；对照表按写下来的初值认，之后改它哪一项的（T.A = …）看不出来；
+//  按容器、元素类型选到标签的选择器（.hall-desc td span）不查；
+// 样式表里给标签里面的元素设颜色的规则不查；让字变淡的透明度、滤镜工具类不在这里管。
+
+/** 公告标签：基础类 ann-tag，或变体 ann-tag--…（--sm、--lg 是尺寸，--primary 这些是色调） */
+const isAnnTagClassName = (name: string): boolean => name === 'ann-tag' || /^ann-tag--[\w-]+$/.test(name);
+/** 大厅标签：基础类 hall-tag，或变体 hall-tag--… */
+const isHallTagClassName = (name: string): boolean => name === 'hall-tag' || /^hall-tag--[\w-]+$/.test(name);
+/** 文本里写到公告标签的类名：按记号认，ann-tags、xann-tag 不算 */
+const mentionsAnnTag = (text: string): boolean => /(?:^|[^\w-])ann-tag(?!\w)/.test(text);
+/** 文本里写到大厅标签的类名 */
+const mentionsHallTag = (text: string): boolean => /(?:^|[^\w-])hall-tag(?!\w)/.test(text);
+/** 写到公告标签的源码文件（相对 src）：新增用到它的文件时在这里加一行 */
+const ANN_TAG_FILES = ['app/(main)/announcements/[id]/page.tsx', 'app/(main)/announcements/page.tsx', 'app/(main)/award-letters/page.tsx'];
+/** 写到大厅标签的源码文件（相对 src） */
+const HALL_TAG_FILES = ['app/(main)/my-bids/[projectId]/opening-hall/page.tsx'];
+/** 项目详情页（结果卡的结果标签在这里） */
+const OUTCOME_PAGE = 'app/(main)/bids/[id]/page.tsx';
+/** 标签上内联样式只许写的属性：底色、边框 */
+const TAG_STYLE_OK = new Set(['background', 'backgroundColor', 'border', 'borderColor', 'borderWidth', 'borderStyle']);
+/** 两组标签各一份：名称、清单、认类名的两个判法、基础类 */
+const TAG_FAMILIES: Array<[string, string[], (text: string) => boolean, (name: string) => boolean, string]> = [
+  ['公告标签', ANN_TAG_FILES, mentionsAnnTag, isAnnTagClassName, 'ann-tag'],
+  ['大厅标签', HALL_TAG_FILES, mentionsHallTag, isHallTagClassName, 'hall-tag'],
+];
+
+test('其余标签·样式：给公告标签、大厅标签设文字颜色的只有各自基础类那一条，用常规文字色（哪个样式表都算，但要是顶层规则）', () => {
+  for (const [label, , , isOwn, base] of TAG_FAMILIES) {
+    const rules = colorRulesOn(isOwn);
+    assert.deepEqual(
+      rules.map((r) => [r.head, effective(r), r.foreground, r.depth]),
+      [[`.${base}`, 'var(--foreground)', undefined, 0]],
+      `${label}：给标签本身设文字颜色的只有基础类那一条，值是常规文字色、不改它取的变量、是顶层规则（挪进条件块、分层里就不算）——实际：${
+        rules.map(describe).join('；') || '一条也没有'
+      }`,
+    );
+  }
+});
+
+test('其余标签·样式：各变体的规则还在，边框照旧按色调区分，底色照旧（透明底的只看边框）；同组的几个两两不同', () => {
+  /** [选择器, 是不是有底色] */
+  const variants: Array<[string, boolean]> = [
+    ['.ann-tag--primary', true],
+    ['.ann-tag--success', true],
+    ['.ann-tag--warning', true],
+    ['.ann-tag--info', true],
+    ['.ann-tag--light-success', true],
+    ['.ann-tag--light-warning', true],
+    ['.ann-tag--light-info', true],
+    ['.hall-tag--info', true],
+    ['.hall-tag--warning-plain', false],
+  ];
+  /** 选择器 → 底色、边框 */
+  const looks = new Map<string, string>();
+  for (const [selector, filled] of variants) {
+    // 顶层的规则按先后合并，同名属性写在后面的生效
+    const props = new Map(allBlocks().filter(([, b]) => b.depth === 0 && byComma(b.head).includes(selector)).flatMap(([, b]) => [...declarations(b.body)]));
+    assert.ok(props.size > 0, `${selector} 的规则还在（顶层）`);
+    assert.ok(hasBorderColor(props), `${selector} 的边框色还在——文字统一成常规文字色以后色调靠它区分`);
+    if (filled) assert.ok(hasBackground(props), `${selector} 的底色还在`);
+    looks.set(
+      selector,
+      JSON.stringify([...props].filter(([k, v]) => !NOTHING.test(v) && (/^(?:background|background-color)$/.test(k) || /^border(?:-(?:top|right|bottom|left))?(?:-color)?$/.test(k)))),
+    );
+  }
+  for (const [label, , , isOwn] of TAG_FAMILIES) {
+    const mine = variants.map(([selector]) => selector).filter((selector) => isOwn(selector.slice(1)));
+    assert.equal(new Set(mine.map((selector) => looks.get(selector))).size, mine.length, `${label}：几个变体的底色、边框两两不同——都改成同一种，标签就分不出色调了`);
+  }
+});
+
+// ───────────── 页面：语法树 ─────────────
+
+/** 一个名字在文件里的几处声明：变量（带初值、是不是 const、是不是写在文件顶层）、解构出来的、参数、catch 的、函数、类、枚举 */
+type NameDecl = { init: ts.Expression | undefined; top: boolean; const: boolean };
+function nameDeclarations(sf: ts.SourceFile): Map<string, NameDecl[]> {
+  const out = new Map<string, NameDecl[]>();
+  const add = (name: ts.Identifier, decl: NameDecl): void => {
+    out.set(name.text, [...(out.get(name.text) ?? []), decl]);
+  };
+  /** 解构出来的名字：[a, b] = …、{ a, b: { c } } = … 里的每一项都算声明过了 */
+  const bind = (name: ts.BindingName, decl: NameDecl): void => {
+    if (ts.isIdentifier(name)) add(name, decl);
+    else for (const element of name.elements) if (ts.isBindingElement(element) && !ts.isOmittedExpression(element)) bind(element.name, decl);
+  };
+  const visit = (node: ts.Node, top: boolean): void => {
+    if (ts.isVariableDeclaration(node)) bind(node.name, { init: node.initializer, top, const: !!ts.isVariableDeclarationList(node.parent) && (node.parent.flags & ts.NodeFlags.Const) !== 0 });
+    else if (ts.isParameter(node)) bind(node.name, { init: undefined, top: false, const: false });
+    else if (ts.isCatchClause(node) && node.variableDeclaration) bind(node.variableDeclaration.name, { init: undefined, top: false, const: false });
+    else if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isClassExpression(node) || ts.isEnumDeclaration(node)) && node.name) add(node.name, { init: undefined, top: false, const: false });
+    ts.forEachChild(node, (child) => visit(child, false));
+  };
+  for (const statement of sf.statements) {
+    if (ts.isVariableStatement(statement)) statement.declarationList.declarations.forEach((d) => visit(d, true));
+    else visit(statement, false);
+  }
+  return out;
+}
+const declsCache = new Map<string, Map<string, NameDecl[]>>();
+const declsOf = (file: string): Map<string, NameDecl[]> => {
+  let decls = declsCache.get(file);
+  if (!decls) {
+    decls = nameDeclarations(tree(file));
+    declsCache.set(file, decls);
+  }
+  return decls;
+};
+
+/** 类名里的一段顺着本文件顶层的对照表取：写着名字的（TABLE）、从它取一项的（TABLE[k]）、取一项的某个属性的（TABLE[k].type、TABLE[k]?.type）。
+ *  那张表在本文件里只定义过一次、是顶层的 const、初值是对象字面量才算得出——列出每一项的值（取一项时每一项都得是字符串，
+ *  取一项的某个属性时每一项都得是对象字面量、要的那一项都是字符串）。别的写法回 null */
+function tableValues(expr: ts.Expression, decls: Map<string, NameDecl[]>): string[] | null {
+  let node = peel(expr) as ts.Expression;
+  /** 从外往里要取的属性名 */
+  const access: string[] = [];
+  /** 是不是从表里取一项（TABLE[…]）；只写着名字的不算 */
+  let indexed = false;
+  for (;;) {
+    if (ts.isPropertyAccessExpression(node)) {
+      access.unshift(node.name.text);
+      node = peel(node.expression) as ts.Expression;
+    } else if (ts.isElementAccessExpression(node) && ts.isIdentifier(peel(node.expression))) {
+      indexed = true;
+      node = peel(node.expression) as ts.Expression;
+    } else break;
+  }
+  if (!ts.isIdentifier(node)) return null;
+  const found = decls.get(node.text) ?? [];
+  const table = found.length === 1 && found[0].top && found[0].const && found[0].init ? peel(found[0].init) : undefined;
+  if (!table || !ts.isObjectLiteralExpression(table)) return null;
+  let values: ts.Expression[] = [table];
+  if (indexed) {
+    if (table.properties.length === 0) return null; // 空表：一项都没有，取出来是什么认不出
+    values = [];
+    for (const p of table.properties) {
+      if (!ts.isPropertyAssignment(p)) return null; // 简写、展开、方法、计算出来的名字：认不出有哪些项
+      values.push(p.initializer);
+    }
+  }
+  for (const name of access) {
+    const next: ts.Expression[] = [];
+    for (const value of values) {
+      const literal = peel(value);
+      if (!ts.isObjectLiteralExpression(literal)) return null;
+      const hit = literal.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === name);
+      if (!hit) return null;
+      next.push(hit.initializer);
+    }
+    values = next;
+  }
+  const out: string[] = [];
+  for (const value of values) {
+    const literal = peel(value);
+    if (!ts.isStringLiteral(literal) && !ts.isNoSubstitutionTemplateLiteral(literal)) return null;
+    out.push(literal.text);
+  }
+  return out;
+}
+
+/** className 的每一种结果：字符串、模板串、三元、字面量用加号拼的都列出所有结果；|| 、?? 两边都算，&& 只算右边（左边是条件，渲染不出类名）；
+ *  undefined、null、true、false 当空。认不出的那一段记成 ?（经过别的变量、函数调用的）。用到的字面量记进 used */
+function classOutcomes(expr: ts.Expression | undefined, used: Set<ts.Node>, decls: Map<string, NameDecl[]>): string[] {
+  if (!expr) return [];
+  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isNonNullExpression(expr) || ts.isSatisfiesExpression(expr)) return classOutcomes(expr.expression, used, decls);
+  if (isLiteralText(expr)) {
+    used.add(expr);
+    return [expr.text];
+  }
+  if ([ts.SyntaxKind.NullKeyword, ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword].includes(expr.kind)) return [''];
+  // undefined 在语法树里是个名字、不是关键字：文件里没有自己声明过这个名字的，当空
+  if (ts.isIdentifier(expr) && expr.text === 'undefined' && !decls.has('undefined')) return [''];
+  if (ts.isConditionalExpression(expr)) return [...classOutcomes(expr.whenTrue, used, decls), ...classOutcomes(expr.whenFalse, used, decls)];
+  if (ts.isBinaryExpression(expr)) {
+    const kind = expr.operatorToken.kind;
+    if (kind === ts.SyntaxKind.PlusToken) return classOutcomes(expr.left, used, decls).flatMap((a) => classOutcomes(expr.right, used, decls).map((b) => a + b));
+    if (kind === ts.SyntaxKind.AmpersandAmpersandToken) return classOutcomes(expr.right, used, decls);
+    if (kind === ts.SyntaxKind.BarBarToken || kind === ts.SyntaxKind.QuestionQuestionToken) return [...classOutcomes(expr.left, used, decls), ...classOutcomes(expr.right, used, decls)];
+  }
+  if (ts.isTemplateExpression(expr)) {
+    used.add(expr.head);
+    let out = [expr.head.text];
+    for (const span of expr.templateSpans) {
+      used.add(span.literal);
+      const options = classOutcomes(span.expression, used, decls);
+      out = out.flatMap((prefix) => options.map((part) => prefix + part + span.literal.text));
+    }
+    return out;
+  }
+  return tableValues(expr, decls) ?? ['?'];
+}
+
+/** 元素上某个属性（className、class、style）的取值：写成字符串的当字符串字面量，花括号里的取里面的表达式；没写回 undefined */
+function attrExpression(sf: ts.SourceFile, node: El, name: string): ts.Expression | undefined {
+  const init = node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === name)?.initializer;
+  return init ? (ts.isStringLiteral(init) ? init : ts.isJsxExpression(init) ? init.expression : undefined) : undefined;
+}
+
+/** 元素上的内联样式：没写；直接写的对象（列出各项的名字）；认不出（写成字符串、经过变量函数、对象里有展开或有认不出的项） */
+type InlineStyle = { kind: 'none' } | { kind: 'object'; props: string[] } | { kind: 'unreadable'; why: string };
+function styleOf(sf: ts.SourceFile, node: El): InlineStyle {
+  const expr = attrExpression(sf, node, 'style');
+  if (!expr) return { kind: 'none' };
+  const inner = peel(expr);
+  if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)) return { kind: 'unreadable', why: '写成了字符串' };
+  if (!ts.isObjectLiteralExpression(inner)) return { kind: 'unreadable', why: '不是直接写的对象（经过变量、函数调用，或者是三元）' };
+  const props: string[] = [];
+  for (const p of inner.properties) {
+    if (ts.isSpreadAssignment(p)) return { kind: 'unreadable', why: '的样式对象里有展开（{...}）' };
+    if (!(ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))) return { kind: 'unreadable', why: '的样式对象里有认不出的项' };
+    props.push(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name) ? p.name.text : p.name.getText(sf));
+  }
+  return { kind: 'object', props };
+}
+
+/** 一个文件里用到某一组标签的 JSX 元素：className 的某一种结果里写着这组类名的。used 是这些 className 用到的字面量 */
+type FamilyElement = { line: number; outcomes: string[]; style: InlineStyle; spread: boolean };
+function familyElements(file: string, mention: (text: string) => boolean): { found: FamilyElement[]; used: Set<ts.Node> } {
+  const sf = tree(file);
+  const decls = declsOf(file);
+  const used = new Set<ts.Node>();
+  const found: FamilyElement[] = [];
+  const visit = (node: ts.Node): void => {
+    if (isElement(node)) {
+      const init = attrExpression(sf, node, 'className') ?? attrExpression(sf, node, 'class');
+      const outcomes = init ? classOutcomes(init, used, decls) : [''];
+      if (outcomes.some(mention)) {
+        found.push({ line: lineOf(sf, node), outcomes, style: styleOf(sf, node), spread: node.attributes.properties.some(ts.isJsxSpreadAttribute) });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return { found, used };
+}
+
+/** 语法树里写着某一组类名的字面量：字符串、模板串的各段、正则。注释不算；别的属性里写着的（data-testid="ann-tag"）不算；
+ *  地址里只是文件名带着的（href="/help/ann-tag.html"）也不算，放着一段样式的才算 */
+function mentionsInTree(sf: ts.SourceFile, mention: (text: string) => boolean): boolean {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxAttribute(node) && !CLASS_BEARING_ATTR.has(node.name.getText(sf))) return;
+    if (ts.isJsxAttribute(node) && (node.name.getText(sf) === 'href' || node.name.getText(sf) === 'src')) {
+      const address = literalPieces(node.initializer).join('');
+      if (LOOKS_LIKE_CSS.test(address) && mention(address)) found = true;
+      return;
+    }
+    if (isLiteralText(node) || ts.isRegularExpressionLiteral(node)) {
+      if (mention(node.text)) found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+test('其余标签·页面：清单里的文件中，标签带着基础类、类名每一种结果都认得出、自己不带设文字颜色的工具类和自带颜色的手写类；内联样式只写底色和边框，不展开属性', () => {
+  let total = 0;
+  // 样式表里自己带文字颜色的手写类
+  const ownColor = classesWithOwnColor();
+  for (const [label, files, mention, isOwn, base] of TAG_FAMILIES) {
+    for (const file of files) {
+      for (const { line, outcomes, style, spread } of familyElements(file, mention).found) {
+        total += 1;
+        const at = `${label}·${file} 第 ${line} 行`;
+        for (const outcome of outcomes) {
+          assert.ok(!outcome.includes('?'), `${at}：标签的类名认不出（只认字符串、模板串、三元、字面量用加号拼的，和从本文件顶层的对照表里取的）——把类名直接写在标签上，或者先改这份用例`);
+          const classes = outcome.split(/\s+/).filter(Boolean);
+          assert.ok(classes.includes(base), `${at}：标签没带基础类 ${base}（${outcome}）——文字颜色是它设的`);
+          const toning = textColorClasses(outcome);
+          assert.deepEqual(toning, [], `${at}：标签自己带了设文字颜色的工具类（${toning.join(' ')}）——带 ! 的会盖过样式里的常规文字色；不带 ! 的压不过它、不起作用`);
+          const toned = classes.filter((c) => !isOwn(c) && ownColor.has(c));
+          assert.deepEqual(toned, [], `${at}：标签自己带了自带文字颜色的手写类（${toned.join(' ')}）——会盖过样式里的常规文字色`);
+        }
+        if (style.kind === 'unreadable') assert.fail(`${at}：标签上的内联样式${style.why}——里面有没有写文字颜色，这份用例认不出`);
+        if (style.kind === 'object') {
+          const bad = style.props.filter((p) => !TAG_STYLE_OK.has(p));
+          assert.deepEqual(bad, [], `${at}：标签的内联样式里写了底色、边框以外的属性（${bad.join('、')}）——文字颜色、透明度、滤镜、改 --foreground 的都会让字不是常规文字色；内联样式只用来写按状态算出来的底色和边框`);
+        }
+        assert.ok(!spread, `${at}：标签上展开了属性（{...}）——里面的类名、样式这份用例认不出`);
+      }
+    }
+  }
+  assert.ok(total > 0, '清单里至少有一个文件用到这两组标签');
+});
+
+test('其余标签·页面：这两组标签的类名只写在标签的 className 上（不经过变量、常量、函数）', () => {
+  for (const [label, files, mention] of TAG_FAMILIES) {
+    for (const file of files) {
+      const sf = tree(file);
+      const { used } = familyElements(file, mention);
+      const elsewhere: number[] = [];
+      const visit = (node: ts.Node): void => {
+        // 别的属性（data-*、title、aria-* 这些）里写着标签的类名不是类名；写着类名、现成的 HTML 的那几个里面写了的算
+        const attrName = ts.isJsxAttribute(node) ? node.name.getText(sf) : '';
+        if (attrName && !CLASS_BEARING_ATTR.has(attrName)) return;
+        // 地址里放着一段样式的才算（<link> 的样式表、data:text/css…）；文件名里碰巧有这组类名的不算
+        if (attrName === 'href' || attrName === 'src') {
+          const init = (node as ts.JsxAttribute).initializer;
+          const address = literalPieces(init).join('');
+          if (init && LOOKS_LIKE_CSS.test(address) && mention(address)) elsewhere.push(lineOf(sf, init));
+          return;
+        }
+        if (isLiteralText(node) && mention(node.text) && !used.has(node)) elsewhere.push(lineOf(sf, node));
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+      assert.deepEqual(
+        elsewhere,
+        [],
+        `${label}·${file}：有标签的类名不是直接写在标签的 className 上（第 ${elsewhere.join('、')} 行）——注释里提到的不算；确实要写在别处的（比如查询用的选择器），先改这份用例`,
+      );
+    }
+  }
+});
+
+test('其余标签·清单没有漏：全门户写到公告标签、大厅标签的源码文件都在上面那两份清单里', () => {
+  for (const [label, listed, mention] of TAG_FAMILIES) {
+    const files = sourceFiles(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'])
+      .filter(([file]) => mentionsInTree(tree(file), mention))
+      .map(([file]) => file);
+    assert.deepEqual(files, listed, `${label}：清单与全门户写到这组标签的文件对不上（多出来的从清单里删掉，少掉的加进去）`);
+  }
+});
+
+test('项目详情页：结果卡的结果标签文字直接用常规文字色，底色照旧按结果取；不带设文字颜色的工具类和自带颜色的手写类，不展开属性', () => {
+  const sf = tree(OUTCOME_PAGE);
+  const pills: El[] = [];
+  const visit = (node: ts.Node): void => {
+    if (isElement(node)) {
+      const init = attrExpression(sf, node, 'style');
+      const object = init ? peel(init) : undefined;
+      // 内联样式里有一项 background、它的值里取了结果对照表（OUTCOME_META[…]）的，就是结果标签
+      if (object && ts.isObjectLiteralExpression(object) && object.properties.some((p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === 'background' && /OUTCOME_META\s*\[/.test(p.initializer.getText(sf)))) {
+        pills.push(node);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  assert.equal(pills.length, 1, '结果标签（内联样式里底色取自结果对照表 OUTCOME_META 的那个元素）要恰好找一个——写成别的样子了，先改这份用例');
+  const pill = pills[0];
+  const object = peel(attrExpression(sf, pill, 'style') as ts.Expression) as ts.ObjectLiteralExpression;
+  assert.ok(!pill.attributes.properties.some(ts.isJsxSpreadAttribute), `第 ${lineOf(sf, pill)} 行：结果标签上展开了属性——里面的类名、样式这份用例认不出`);
+  assert.ok(!object.properties.some(ts.isSpreadAssignment), `第 ${lineOf(sf, pill)} 行：结果标签的样式对象里有展开`);
+  assert.deepEqual(object.properties.map((p) => (p.name ? p.name.getText(sf) : '…')).sort(), ['background', 'color'], `第 ${lineOf(sf, pill)} 行：结果标签的内联样式只有文字颜色和底色两项`);
+  const valueOf = (name: string): string | undefined =>
+    object.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === name)?.initializer.getText(sf);
+  assert.equal(
+    valueOf('color'),
+    '"var(--foreground)"',
+    `第 ${lineOf(sf, pill)} 行：结果标签的文字颜色直接写常规文字色 var(--foreground)——实际：${valueOf('color')}。外面那层标题行自己设了次级文字色，不写会落到它上面；从结果对照表取会取到弱化色`,
+  );
+  assert.match(valueOf('background') ?? '', /OUTCOME_META\s*\[/, `第 ${lineOf(sf, pill)} 行：底色照旧按结果取`);
+  const ownColor = classesWithOwnColor();
+  for (const outcome of classOutcomes(attrExpression(sf, pill, 'className'), new Set(), declsOf(OUTCOME_PAGE))) {
+    const toning = textColorClasses(outcome);
+    assert.deepEqual(toning, [], `第 ${lineOf(sf, pill)} 行：结果标签自己带了设文字颜色的工具类（${toning.join(' ')}）`);
+    const toned = outcome.split(/\s+/).filter((c) => ownColor.has(c));
+    assert.deepEqual(toned, [], `第 ${lineOf(sf, pill)} 行：结果标签自己带了自带文字颜色的手写类（${toned.join(' ')}）`);
+  }
+});
+
+/** 样本源码里第一个元素的 className 每一种结果、内联样式认成什么 */
+function sampleElement(source: string): { outcomes: string[]; style: InlineStyle } {
+  const sf = ts.createSourceFile('样本.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: El[] = [];
+  const visit = (node: ts.Node): void => {
+    if (isElement(node)) found.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  const first = found[0];
+  const init = first ? attrExpression(sf, first, 'className') : undefined;
+  return { outcomes: first && init ? classOutcomes(init, new Set(), nameDeclarations(sf)) : [], style: first ? styleOf(sf, first) : { kind: 'none' } };
+}
+
+test('校准：类名的每一种结果、内联样式，这份用例按样本认——认得出的列出所有结果，认不出的记成问号', () => {
+  const SPAN = '<span className={EXPR} />';
+  /** 把样本里的 EXPR 换成要试的写法，回 className 的每一种结果 */
+  const outcomesOf = (expr: string, prelude = ''): string[] => sampleElement(prelude + SPAN.replace('EXPR', expr)).outcomes;
+  // 认得出的：列出所有结果
+  assert.deepEqual(outcomesOf('"ann-tag ann-tag--sm"'), ['ann-tag ann-tag--sm'], '字符串');
+  assert.deepEqual(outcomesOf('`ann-tag ann-tag--${T[k] || "info"}`', 'const T = { A: "primary", B: "warning" };\n'), ['ann-tag ann-tag--primary', 'ann-tag ann-tag--warning', 'ann-tag ann-tag--info'], '模板串里从本文件顶层的对照表取一项，取不到的回落');
+  assert.deepEqual(outcomesOf('`ann-tag--${M[k]?.type || "info"}`', 'const M = { A: { type: "success" }, B: { type: "info" } };\n'), ['ann-tag--success', 'ann-tag--info', 'ann-tag--info'], '取一项的某个属性：每一项都列出来（重复的留着）');
+  assert.deepEqual(outcomesOf('cond ? "ann-tag" : "x"'), ['ann-tag', 'x'], '三元：两支都算');
+  assert.deepEqual(outcomesOf('"ann-" + "tag" + (a ? "--sm" : "--lg")'), ['ann-tag--sm', 'ann-tag--lg'], '加号拼的：每种组合都算');
+  assert.deepEqual(outcomesOf('`ann-tag--${T[k]} ml-1.5 ${cond ? "x" : "y"}`', 'const T = { A: "info" };\n'), ['ann-tag--info ml-1.5 x', 'ann-tag--info ml-1.5 y'], '模板串里表达式前后的字面都留着，每个表达式的结果都组合');
+  assert.deepEqual(outcomesOf('cond && "ann-tag"'), ['ann-tag'], '&& 只算右边：左边是条件，渲染不出类名');
+  assert.deepEqual(outcomesOf('(T[k] || "info") as string', 'const T = { A: "primary", B: "warning" };\n'), ['primary', 'warning', 'info'], '括号、as 不碍事');
+  assert.deepEqual(outcomesOf('a ?? "ann-tag" || undefined', 'const T = { A: "primary", B: "warning" };\n'), ['?', 'ann-tag', ''], '?? 、|| 两边都算；undefined 当空；认不出的那一段记成问号');
+  // 认不出的：那一段记成问号（模板串里别的段照留），结果只有这一种
+  const unknown: string[] = ['?'];
+  const unknownSuffix = ['ann-tag--?'];
+  assert.deepEqual(outcomesOf('cls', 'const cls = "ann-tag";\n'), unknown, '经过变量的不跟');
+  assert.deepEqual(outcomesOf('`ann-tag--${T[k]}`', 'const T = { A: "primary", B: "warning" };\nfunction f(T: object) { return 1; }\n'), unknownSuffix, '同一个名字在文件里定义了两处的（参数遮住了它），不跟');
+  assert.deepEqual(outcomesOf('`ann-tag--${T[k]}`', 'const T = { A: "primary", B: "warning" };\nfunction f() { const T = {}; return 1; }\n'), unknownSuffix, '里层再声明一个同名变量的，不跟');
+  assert.deepEqual(outcomesOf('`ann-tag--${T[k]}`', 'import { T } from "./t";\n'), unknownSuffix, '从别的文件引入的，读不到');
+  assert.deepEqual(outcomesOf('`ann-tag--${T[k]}`', 'let T = { A: "primary" };\n'), unknownSuffix, '不是 const 的不认（let 的初值以后可能被改）');
+  assert.deepEqual(outcomesOf('`ann-tag--${T[k]}`', 'function g() {\n  const T = { A: "primary" };\n  return <i className={`ann-tag--${T[k]}`} />;\n}\n'), unknownSuffix, '只在里层定义过的 const 不跟：这里按名字找、不看作用域，里层定义、里层用的也认不出（宁可多报）');
+  assert.deepEqual(outcomesOf('`ann-tag--${T[k]}`', 'const T = { ...BASE, A: "primary" };\n'), unknownSuffix, '对照表里有展开的，认不出有哪些项');
+  assert.deepEqual(outcomesOf('`ann-tag--${T[k]}`', 'const T = { A: "primary", B: M[k] };\nconst M = { X: "info" };\n'), unknownSuffix, '对照表里有不是字符串的项');
+  assert.deepEqual(outcomesOf('`ann-tag--${T[k]}`', 'const T = {};\n'), unknownSuffix, '空表');
+  assert.deepEqual(outcomesOf('`ann-tag--${M[k].type}`', 'const M = { A: { type: "success" }, B: { label: "x" } };\n'), unknownSuffix, '要的那一项不是每一项都有');
+  assert.deepEqual(outcomesOf('T', 'const T = { A: "primary" };\n'), unknown, '只写着表的名字、没取项的');
+  assert.deepEqual(outcomesOf('cn("ann-tag", on && "--sm")'), unknown, '函数调用的不跟');
+  // 内联样式
+  const styleOfSample = (attrs: string): InlineStyle => sampleElement(`<span ${attrs} />`).style;
+  assert.deepEqual(styleOfSample(''), { kind: 'none' }, '没写内联样式');
+  assert.deepEqual(styleOfSample('style={{ background: "x", borderColor: "y", borderWidth: 1 }}'), { kind: 'object', props: ['background', 'borderColor', 'borderWidth'] }, '直接写的对象：列出各项');
+  assert.deepEqual(styleOfSample('style={{ color: "red" }}'), { kind: 'object', props: ['color'] }, '写了文字颜色的也列出来（拦不拦由用例判）');
+  assert.deepEqual(styleOfSample('style="color:red"'), { kind: 'unreadable', why: '写成了字符串' }, '写成字符串的认不出');
+  assert.deepEqual(styleOfSample('style={vars}'), { kind: 'unreadable', why: '不是直接写的对象（经过变量、函数调用，或者是三元）' }, '经过变量的认不出');
+  assert.deepEqual(styleOfSample('style={{ ...base, background: "x" }}'), { kind: 'unreadable', why: '的样式对象里有展开（{...}）' }, '对象里有展开的认不出');
+  assert.deepEqual(styleOfSample('style={cond ? { background: "x" } : undefined}'), { kind: 'unreadable', why: '不是直接写的对象（经过变量、函数调用，或者是三元）' }, '三元的认不出');
+  assert.deepEqual(styleOfSample('style={{ [name]: "x", background: "y" }}'), { kind: 'object', props: ['[name]', 'background'] }, '计算出来的属性名照原样列出来（拦不拦由用例判）');
 });
