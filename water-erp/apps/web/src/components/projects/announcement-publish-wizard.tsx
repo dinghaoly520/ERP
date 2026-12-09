@@ -1301,6 +1301,8 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
         category,
         draft: finalDraft,
         projectCode: project?.projectCode || undefined,
+        // 落款（采购人）按项目归属公司解析（2026-12-08）——采购中心经办为各需求公司编制时
+        pmiProjectId: project?.id || undefined,
       });
       // 门户效果预览载荷：title/类型/canonical 芯片与 handlePublish 的 meta 同源；
       // 中标公告公示期亦同口径（草稿正文优先，兜底发布后顺延 3 天）
@@ -1448,6 +1450,8 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
         category,
         draft: finalDraft,
         projectCode: project?.projectCode || undefined,
+        // 落款（采购人）按项目归属公司解析（2026-12-08）——与预览构建同口径
+        pmiProjectId: project?.id || undefined,
       });
       const { blob, fileName, textContent } = built;
 

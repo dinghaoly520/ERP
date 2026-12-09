@@ -17,7 +17,7 @@ import { AddAnnouncementAttachmentDto } from './dto/add-attachment.dto';
 import { AnnouncementHistoryService } from './announcement-history.service';
 import { CompanyScopeService } from '../company/company-scope';
 import { PrismaService } from '../prisma/prisma.service';
-import { scopeCompanyIds } from '../company/company-scope';
+import { announcementCompanyWhere, mayAccessAnnouncement, resolveCreateCompanyStamp } from './announcement-publisher-scope';
 import { assertAnnouncementEditable } from './announcement-authorship.util';
 
 @ApiTags('信息公告')
@@ -51,13 +51,14 @@ export class AnnouncementController {
     if (att) await assertAnnouncementEditable(this.prisma, att.announcementId, user);
   }
 
-  /** 公告公司越权校验：非 admin 视野只能操作本公司公告（admin 全量） */
-  private async assertAnnouncementScope(id: string, user: AuthenticatedUser | undefined) {
+  /** 公告公司越权校验：非 admin 视野只能操作本公司公告（admin 全量）。
+   *  platformReadable=true 为读端点（GET 族，2026-12-08）：平台级公告（「/」，companyId=null）
+   *  对所有公司可见——判定收口 mayAccessAnnouncement；写端点默认拦（谁建归谁管）。 */
+  private async assertAnnouncementScope(id: string, user: AuthenticatedUser | undefined, platformReadable = false) {
     const scope = await this.companyScope.resolveScope(user);
     if (scope.all) return;
     const ann = await this.announcementService.get(id).catch(() => null);
-    const ids = scopeCompanyIds(scope);
-    if (ann && ids && !ids.includes((ann as any).companyId)) {
+    if (ann && !mayAccessAnnouncement((ann as any).companyId, scope, platformReadable)) {
       throw new ForbiddenException({ error: '该公告不属于本公司，无权访问', code: 'COMPANY_SCOPE_FORBIDDEN' });
     }
   }
@@ -104,7 +105,7 @@ export class AnnouncementController {
     const scope = await this.companyScope.resolveScope(req?.user, companyId);
     return this.announcementService.list(
       { type, status, search, page, pageSize, sortBy, sortOrder },
-      this.companyScope.filter(scope),
+      announcementCompanyWhere(scope),
       // 发布人列（2026-11-24 用户裁定）：仅管理端联查附名——公开/供应商端共用 list 不带此旗标
       { includeAuthorName: true },
     );
@@ -115,7 +116,7 @@ export class AnnouncementController {
   @ApiOperation({ summary: '公告统计（按公司隔离）' })
   async getStats(@Query('companyId') companyId?: string, @Request() req?: any) {
     const scope = await this.companyScope.resolveScope(req?.user, companyId);
-    return this.announcementService.getStats(this.companyScope.filter(scope));
+    return this.announcementService.getStats(announcementCompanyWhere(scope));
   }
 
   /** 按公司分组全量计数（admin 全部公司视图分组标题；与列表同筛选，排除回收站） */
@@ -129,14 +130,14 @@ export class AnnouncementController {
     @Request() req?: any,
   ) {
     const scope = await this.companyScope.resolveScope(req?.user);
-    return this.announcementService.companyCounts({ type, status, search }, this.companyScope.filter(scope));
+    return this.announcementService.companyCounts({ type, status, search }, announcementCompanyWhere(scope));
   }
 
   @Get(':id/participants')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @ApiOperation({ summary: '招标公示投标情况（参与供应商 + 是否已投标）' })
   async getParticipants(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
-    await this.assertAnnouncementScope(id, user);
+    await this.assertAnnouncementScope(id, user, true);
     return this.announcementService.getParticipants(id);
   }
 
@@ -155,7 +156,7 @@ export class AnnouncementController {
   async listAttachments(@Param('id') id: string, @CurrentUser() user?: AuthenticatedUser) {
     // R6-5②（2026-09-30 审计 #13）：附件族唯一漏调越权校验的端点——他公司可枚举
     // 任意公告附件元数据（文件名/大小），破坏既定公司隔离；与 add/remove 同口径补齐
-    await this.assertAnnouncementScope(id, user);
+    await this.assertAnnouncementScope(id, user, true);
     return this.attachmentService.list(id);
   }
 
@@ -190,7 +191,7 @@ export class AnnouncementController {
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @ApiOperation({ summary: '查看招标文件配置（管理端）' })
   async getBidDocument(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
-    await this.assertAnnouncementScope(id, user);
+    await this.assertAnnouncementScope(id, user, true);
     return this.bidDocumentService.getForManagement(id);
   }
 
@@ -286,7 +287,7 @@ export class AnnouncementController {
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @ApiOperation({ summary: '公告详情' })
   async get(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
-    await this.assertAnnouncementScope(id, user);
+    await this.assertAnnouncementScope(id, user, true);
     return this.announcementService.get(id);
   }
 
@@ -294,7 +295,13 @@ export class AnnouncementController {
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @ApiOperation({ summary: '创建公告' })
   async create(@Body() dto: CreateAnnouncementDto, @Request() req: any) {
-    const companyStamp = await this.companyScope.stampFor(req.user);
+    // 发布单位（2026-12-08）：admin 可选「/」（平台级，落 null）或代任意公司发；
+    // 非 admin 传了两字段一律忽略走登录人快照——三分支收口在纯函数（防伪造同 companyId 查询参先例）
+    const companyStamp = await resolveCreateCompanyStamp(
+      { role: req.user?.role, platformWide: dto.platformWide, publisherCompanyId: dto.publisherCompanyId },
+      () => this.companyScope.stampFor(req.user),
+      (id) => this.prisma.company.findUnique({ where: { id }, select: { id: true, name: true } }),
+    );
     // 待发定时草稿互斥闸的公司范围（2026-11-24 审查）：经办人只能替换、在提示中看到本公司的草稿
     const scope = await this.companyScope.resolveScope(req.user);
     const result = await this.announcementService.create(dto, req.user.sub, companyStamp, scope, this.recycleOperator(req));
@@ -387,7 +394,7 @@ export class AnnouncementController {
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @ApiOperation({ summary: '公告操作历史（只读，不可删改）' })
   async historyOf(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
-    await this.assertAnnouncementScope(id, user); // 公司越权闸（2026-12-07）：与 GET /:id 同口径
+    await this.assertAnnouncementScope(id, user, true); // 公司越权闸（2026-12-07）：与 GET /:id 同口径
     return this.history.timeline(id);
   }
 
