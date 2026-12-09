@@ -5419,7 +5419,7 @@ export class BidService {
   private async resolveSunshineBaseInfo(
     project: { projectManagementItemId: string | null; projectCode: string },
   ): Promise<{
-    config: SunshineBaseInfoConfig; issueType: 1 | 2; isExternal: 0 | 1; source: string;
+    config: SunshineBaseInfoConfig; issueType: 1 | 2; isExternal: 0 | 1; source: string; sourceAt: string;
   } | null> {
     try {
       const planUnique = sunshinePlanUnique(project);
@@ -5439,7 +5439,9 @@ export class BidService {
           config: snap.config,
           issueType: snap.issueType === 2 ? 2 : 1,
           isExternal: snap.isExternal === 0 ? 0 : 1,
-          source: `${row.title}（${formatNoteTime(new Date(row.publishDate ?? row.createdAt))}）`,
+          // 出处时刻回 ISO、由页面按浏览器时区显示——服务端不按宿主时区拼墙上时间（宿主时区不保证是北京时间）
+          source: row.title,
+          sourceAt: new Date(row.publishDate ?? row.createdAt).toISOString(),
         };
       }
       return null;

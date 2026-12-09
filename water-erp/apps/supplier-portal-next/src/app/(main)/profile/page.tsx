@@ -51,7 +51,7 @@ import "@/styles/pages/profile.css";
 import { NeuSelect } from '@/components/neu-select';
 import "@/styles/pages/shared.css"; // 分段切换 .neu-segment（与「我的投标」状态切换同款）
 
-/* 常量（与 CompanyInfo.vue 一致） */
+/* 常量 */
 const STATUS_TEXT: Record<string, string> = {
   PENDING: "待审核", APPROVED: "已入库", REJECTED: "不通过", RETURNED: "退回补正", DISABLED: "已停用", BLACKLIST: "黑名单",
 };
@@ -820,7 +820,7 @@ export default function ProfilePage() {
         />
       )}
 
-      {/* 变更申请弹窗（crp — Teleport 等价） */}
+      {/* 变更申请弹窗（crp — createPortal 挂 body） */}
       {crDlg && createPortal(
         <div className="crp-overlay" onClick={(e) => { if (e.target === e.currentTarget) setCrDlg(false); }}>
           <div className="crp-panel">

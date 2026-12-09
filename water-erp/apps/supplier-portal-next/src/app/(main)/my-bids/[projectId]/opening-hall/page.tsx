@@ -83,7 +83,7 @@ export default function OpeningHallPage() {
   // 原来初值是 false——一进页面先画大厅外壳（标题「加载中…」、空卡片、聊天栏），数据回来再填；
   // 项目编号不存在时会先闪一下外壳，外壳里的聊天面板还会抢着发请求、失败后弹红色提示
   const [bootstrapping, setBootstrapping] = useState(true);
-  // 异议弹窗（ElMessageBox.prompt 的样式化等价）：textarea + 必填校验
+  // 异议弹窗（样式化确认框）：textarea + 必填校验
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [disputeReason, setDisputeReason] = useState("");
   const [disputeSubmitting, setDisputeSubmitting] = useState(false);
@@ -619,7 +619,7 @@ export default function OpeningHallPage() {
         )}
       </div>
 
-      {/* 提出开标异议（ElMessageBox.prompt 等价：textarea + 必填校验） */}
+      {/* 提出开标异议：textarea + 必填校验 */}
       <SpDialog
         open={disputeOpen}
         onClose={() => setDisputeOpen(false)}

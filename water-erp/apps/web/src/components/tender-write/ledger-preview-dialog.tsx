@@ -55,7 +55,6 @@ export function LedgerPreviewDialog({
     setErrorMessage(null);
     try {
       const data = await fetchNotificationLedger();
-      // Convert all cells to strings
       const strRows = (data || []).map((row: unknown[]) =>
         row.map((cell) => String(cell ?? ""))
       );

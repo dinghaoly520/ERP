@@ -399,7 +399,6 @@ export class DashboardService {
         ensureBucket(archivedAt.toISOString().slice(0, 10)).archived += 1;
       }
       trendItem.count += 1;
-      // Only count award amount for awarded projects
       if (round.resultStatus === ResultStatus.AWARDED) {
         trendItem.amount += decimalToNumber(round.awardAmount);
         // 节资率基数：仅口径内轮次（同 getStats 收口口径），分母=这些轮的预算合计
@@ -431,7 +430,6 @@ export class DashboardService {
       trendMap.set(dateKey, trendItem);
 
       const departmentName = round.department?.name ?? '未归属部门';
-      // Only count award amount for awarded projects, otherwise use budget for reference
       const budgetValue =
         round.resultStatus === ResultStatus.AWARDED
           ? decimalToNumber(round.awardAmount)
@@ -451,12 +449,10 @@ export class DashboardService {
       if (round.resultStatus === ResultStatus.AWARDED) {
         departmentItem.done += 1;
       }
-      // Track method count for department
       if (round.procurementMethod) {
         const mc = departmentItem.methodCount.get(round.procurementMethod) ?? 0;
         departmentItem.methodCount.set(round.procurementMethod, mc + 1);
       }
-      // Collect project details
       departmentItem.projects.push({
         name: round.project.name,
         date: procurementDateLabel(round),
@@ -514,7 +510,6 @@ export class DashboardService {
       });
       companyMap.set(companyName, companyItem);
 
-      // Collect method stats with projects
       const methodName = round.procurementMethod ?? '未填';
       if (!methodMap.has(methodName)) {
         methodMap.set(methodName, {
@@ -525,7 +520,6 @@ export class DashboardService {
       }
       const methodItem = methodMap.get(methodName)!;
       methodItem.count += 1;
-      // Only count award amount for awarded projects
       if (round.resultStatus === ResultStatus.AWARDED) {
         methodItem.amount += decimalToNumber(round.awardAmount);
       }
@@ -589,15 +583,12 @@ export class DashboardService {
         };
         supplierItem.participatedCount += 1;
 
-        // Track method frequency
         const mc = supplierItem.methodCount.get(round.procurementMethod) ?? 0;
         supplierItem.methodCount.set(round.procurementMethod, mc + 1);
 
-        // Track department frequency
         const dc = supplierItem.deptCount.get(deptName) ?? 0;
         supplierItem.deptCount.set(deptName, dc + 1);
 
-        // Collect procurement entries (keep last 4)
         supplierItem.procurements.push(procurementEntry);
 
         if (isWinner) {
@@ -897,7 +888,6 @@ export class DashboardService {
       .sort((left, right) => right.count - left.count)
       .slice(0, 5);
 
-    // Savings rate ranking: top projects by savings rate (budget - award for awarded rounds)
     const savingsRanking = rounds
       .filter((item) => {
         if (item.resultStatus !== ResultStatus.AWARDED) return false;
@@ -929,7 +919,6 @@ export class DashboardService {
         };
       })
       .sort((a, b) => {
-        // Sort by savings rate desc, then by savings amount desc
         if (b.savingsRate !== a.savingsRate)
           return b.savingsRate - a.savingsRate;
         return b.savings - a.savings;

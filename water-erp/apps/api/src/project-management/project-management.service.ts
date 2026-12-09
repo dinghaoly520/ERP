@@ -2349,7 +2349,6 @@ paymentPerformance 要求：提炼 3-6 条要点，涵盖支付方式与比例�
       }
     }
 
-    // Return the project's extracted info as it stands now; the caller hands it back to the frontend
     const updatedItem = await this.prisma.projectManagementItem.findUnique({
       where: { id: projectId },
       select: {
@@ -5467,7 +5466,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       await mkdir(nasProjectDir, { recursive: true });
     }
 
-    // Load file analysis cache and project summary（共享层读取，2026-11-25）
+    // 文件分析与项目简报：共享层读取（2026-11-25）
     let summary = '';
     {
       const cachedSummary = await this.readPmiCacheJson<{ summary?: string }>(
@@ -5597,7 +5596,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
             return null;
           });
           if (!srcPath) continue; // 键不合规的存量行，或双轨皆失（2026-11-20）：跳过该附件的归档拷贝
-          // Copy to local archive（目的文件名先清洗，审计第 2 处 N5-1：说明文件里仍写库里的原名）
+          // 拷贝进本地归档（目的文件名先清洗，审计第 2 处 N5-1：说明文件里仍写库里的原名）
           const localDstPath = join(localStageDir, safeFileName(att.fileName));
           try { await copyFile(srcPath, localDstPath); } catch { /* skip if file missing */ }
           // Copy to NAS backup
@@ -6046,7 +6045,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
       }
     }
 
-    // If summary was NOT loaded from cache AND we have file analyses, auto-generate summary.
     // degraded 批次（占位摘要）不生成简报——先等文件摘要重生成成功，避免把「AI 服务暂不可用」固化进简报缓存
     // single-flight + 双检（2026-11-25 稳健轮）：详情页预热（按阶段 analyze）与本调用并发时
     // 不再各生成一份简报各返各的——排队期间已有生成落缓存即直取，全员同内容。
@@ -6087,7 +6085,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
             })),
             isCompleted,
           });
-          // Cache the generated summary（共享层：全员此后同读这份）
+          // 简报落共享层缓存（全员此后同读这份）
           await this.writePmiCacheJson(summaryKey, { summary: generated });
           return generated;
         } catch {
@@ -6157,7 +6155,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
       contentSummary: string;
     }> | null = null;
 
-    // Try cache first (exact fingerprint match)
     const cachedByKey = new Map<string, { objectKey: string; fileName: string; stageMatch: string; contentSummary: string }>();
     if (!forceRefresh) {
       const cached = await this.readPmiCacheJson<{
@@ -6176,7 +6173,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
         if (cached.fingerprint === fingerprint && healthy.length === cached.files.length) {
           stageFiles = cached.files;
         } else {
-          // Fingerprint mismatch (or poisoned entries) but cache exists — record existing analyses by objectKey
           for (const f of healthy) {
             cachedByKey.set(f.objectKey, f);
           }
@@ -6186,7 +6182,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
 
     if (stageFiles) return { files: stageFiles, degraded: false };
 
-    // Generate if no valid cache
     let stageDegraded = false;
     // Only analyze files that aren't already in the cache (incremental)
     const newAttachments = stage.attachments.filter((a) => !cachedByKey.has(a.objectKey));
@@ -6635,7 +6630,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
    * Reads and parses the archived TXT file
    */
   async getArchiveDetail(procurementRoundId: string) {
-    // Find the project management item that was archived to this procurement round
     const pmItem = await this.prisma.projectManagementItem.findFirst({
       where: { archivedProcurementRoundId: procurementRoundId },
       include: {
@@ -7111,12 +7105,10 @@ ${JSON.stringify(algorithmResult, null, 2)}
           }>;
         }>(cacheKey, legacyPath);
         if (cached && Array.isArray(cached.files)) {
-          // Remove the deleted file's entry
           const remainingFiles = cached.files.filter(
             (f) => f.objectKey !== attachment.objectKey,
           );
           if (remainingFiles.length > 0) {
-            // Rebuild fingerprint from remaining stage attachments
             const remainingAttachments = await this.prisma.attachment.findMany({
               where: {
                 projectManagementStageId: stage.id,
@@ -7130,7 +7122,6 @@ ${JSON.stringify(algorithmResult, null, 2)}
             );
             await this.writePmiCacheJson(cacheKey, { fingerprint: newFingerprint, files: remainingFiles });
           } else {
-            // No files left — delete the cache entirely
             await this.deletePmiCache(cacheKey, legacyPath);
           }
         }

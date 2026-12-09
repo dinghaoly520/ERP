@@ -251,7 +251,6 @@ export class ProcurementsService {
     // 合规检查四项自动推算（2026-12-04）：发售期/公示期按系统公告事实 + 法定时限真算——
     // 发售期 ≥5 日（招标投标法实施条例第16条，复用公告发布闸同款 B-009 规则引擎）；
     // 公示期 ≥3 日（实施条例第54条；两段式公示载体=成交公告，2026-11-20 裁定）。
-    // 事实缺失（谈判/直接采购无发售公告、公告无下载截止等）→ 留空待补录，不推定达标（2026-09-28 审计铁律）；
     // 弹窗手改过的格子仍由 applyRowOverrides 覆盖推算值。
     const complianceByCode = await this.deriveComplianceChecks(
       [...pmiByRound.values(), ...pmiItems].map((m) => ({ id: m.id, projectCode: m.projectCode })),

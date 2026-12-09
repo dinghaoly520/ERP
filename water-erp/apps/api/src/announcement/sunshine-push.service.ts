@@ -162,11 +162,18 @@ export type SunshineBaseInfoConfig = Pick<
  *  走另一条路且有发布闸（关联项目已终止的公告发不出去），与水利厅报送「投标项目流标报流标」同口径 */
 const PHASE = { ANNOUNCED: 4, PUBLICITY: 9, COMPLETED: 10, FAILED: -1 } as const;
 
-/** 当前时刻 → 文档时间格式 yyyy-MM-dd HH:mm:ss（本地时区） */
-function localApiNow(): string {
-  const d = new Date();
+/** 时刻 → 文档时间格式 yyyy-MM-dd HH:mm:ss，**恒按北京时间**（固定 +8，无夏令时）——与宿主时区解耦：
+ *  生产容器在 2026-11-10 时区对齐前是 UTC（对齐设置 TZ=Asia/Shanghai 在服务器侧的 env/compose 里、不在仓库，
+ *  回滚或换机器即失效），按宿主本地取值差过 8 小时（2026-11-09 生产 +8h 实录） */
+function beijingApiTime(d: Date): string {
   const p = (x: number) => String(x).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  const bj = new Date(d.getTime() + 8 * 3600_000);
+  return `${bj.getUTCFullYear()}-${p(bj.getUTCMonth() + 1)}-${p(bj.getUTCDate())} ${p(bj.getUTCHours())}:${p(bj.getUTCMinutes())}:${p(bj.getUTCSeconds())}`;
+}
+
+/** 当前时刻（北京时间）→ 文档时间格式：SCM0001.createTime / SCM0005.publishTime 用 */
+function beijingNow(): string {
+  return beijingApiTime(new Date());
 }
 
 /** datetime-local（YYYY-MM-DDTHH:mm）→ 文档时间格式 yyyy-MM-dd HH:mm:ss（与弹窗 toApiTime 同口径） */
@@ -207,16 +214,15 @@ export class SunshinePushService {
         const snapConfig = (snap.config ?? {}) as SunshineSnapshot['config'];
         const planUnique = snap.projectId || snapConfig.projectCode || snapConfig.planCode || '';
         const round = snap.round ?? 1;
-        // 平台期望北京墙钟；快照时间可能是 ISO（Z）——统一 +08 归一（beijing-wallclock 裁定）
-        const rawPt = (snap.config as { publishTime?: string }).publishTime || new Date().toISOString();
-        const pd = new Date(rawPt);
-        const publishTime = Number.isNaN(pd.getTime())
+        // 平台期望北京墙钟。快照时间两种形态，都不随宿主时区变：弹窗里填的 datetime-local（本身就是
+        // 北京墙上时间，原样格式化——不能用 new Date() 解，宿主是 UTC 时会被当成 UTC 再 +8）；
+        // 带时区的 ISO（瞬间值，转北京墙上时间）。空值取当前时刻（beijing-wallclock 裁定）
+        const rawPt = String((snapConfig as { publishTime?: string }).publishTime || '').trim();
+        const publishTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(rawPt)
           ? apiTime(rawPt)
-          : (() => {
-              const p2 = (x: number) => String(x).padStart(2, '0');
-              const bj = new Date(pd.getTime() + 8 * 3600_000);
-              return `${bj.getUTCFullYear()}-${p2(bj.getUTCMonth() + 1)}-${p2(bj.getUTCDate())} ${p2(bj.getUTCHours())}:${p2(bj.getUTCMinutes())}:${p2(bj.getUTCSeconds())}`;
-            })();
+          : rawPt && !Number.isNaN(new Date(rawPt).getTime())
+            ? beijingApiTime(new Date(rawPt))
+            : rawPt ? apiTime(rawPt) : beijingNow();
         const changeContent = announcement.content || (snapConfig as { content?: string }).content || '';
         const r3 = await this.post(`${base}${SCM_PATHS.SCM0003}`, {
           identity,
@@ -239,7 +245,7 @@ export class SunshinePushService {
         ? PHASE.ANNOUNCED : snap.interfaceCode === 'SCM0004' ? PHASE.PUBLICITY : PHASE.FAILED;
 
       const scm0001 = this.buildScm0001({
-        identity, unique, config: c, phase, issueType: snap.issueType, isExternal: snap.isExternal, createTime: localApiNow(),
+        identity, unique, config: c, phase, issueType: snap.issueType, isExternal: snap.isExternal, createTime: beijingNow(),
       });
 
       let announcementPayload: Record<string, unknown>;
@@ -369,7 +375,7 @@ export class SunshinePushService {
       planUnique: input.planUnique,
       unique: `${input.planUnique}-result`,
       content: input.content,
-      publishTime: localApiNow(),
+      publishTime: beijingNow(),
       issueUserName: input.issueUserName,
       isPublicityPublish: input.isPublicityPublish,
       winnings: (input.winners ?? [{
@@ -399,7 +405,7 @@ export class SunshinePushService {
       // 基础信息先行（status=4=主体缺失）：中标结果前把标段阶段推到「招标完成」；基础信息失败即止
       const r1 = await this.post(`${base}${SCM_PATHS.SCM0001}`, this.buildScm0001({
         identity, unique: input.planUnique, config: input.baseInfo.config, phase: PHASE.COMPLETED,
-        issueType: input.baseInfo.issueType, isExternal: input.baseInfo.isExternal, createTime: localApiNow(),
+        issueType: input.baseInfo.issueType, isExternal: input.baseInfo.isExternal, createTime: beijingNow(),
       }));
       if (r1.status !== 0) {
         record = build({ results: [{ iface: 'SCM0001', path: SCM_PATHS.SCM0001, ...r1 }] });

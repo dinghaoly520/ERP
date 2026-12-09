@@ -579,7 +579,7 @@ export interface SunshineAwardResultStatus {
   winners?: Array<{ supplierName: string; creditCode: string | null; winningAmount: number | null }> | null;
   /** 本项目的招标基础信息及出处——推送中标结果前随之一并重推（标段阶段落「招标完成」）；
    *  此前没有同步发布过公告 → null（只推中标结果） */
-  baseInfo: { config: SunshineBaseInfo; issueType: 1 | 2; isExternal: 0 | 1; source: string } | null;
+  baseInfo: { config: SunshineBaseInfo; issueType: 1 | 2; isExternal: 0 | 1; source: string; sourceAt: string } | null;
   record: SunshineAwardResultRecord | null;
 }
 

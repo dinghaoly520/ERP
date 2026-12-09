@@ -255,3 +255,102 @@ describe('中标公告多家中标 — 第六点列举句', () => {
     expect(text).not.toContain('{{中标金额');
   });
 });
+
+/** 中标公告候选行 >3 家（2026-12-08 生产实录：投标单位加到 8 家发布后只有 3 家）：
+ *  模板五点表格固定 3 行，>3 家由 adjustWinningBidTableRows 克隆第三行注入——但模板占位符
+ *  被拆成多个 run（{{、投标单位3、}} 各自独立），扩行在合并前的原始 XML 上 indexOf 完整
+ *  占位符永远找不到、静默跳过（该机制上线以来从未生效）。修复：扩行前先 mergeSplitPlaceholders。 */
+describe('中标公告多候选行（>3 家）扩行', () => {
+  const loadRaw = async () => {
+    const zip = await JSZip.loadAsync(readFileSync(path.resolve(PROJECT_ROOT, WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE)));
+    return zip.file('word/document.xml')!.async('string');
+  };
+
+  it('修复回归：8 家 → 第五点表格 8 行全渲染（第四~第八名在文、无占位符残留）', async () => {
+    const { TenderWriteService } = await import('./tender-write.service');
+    const { mergeSplitPlaceholders } = await import('./tender-write.template');
+    const draft: Record<string, string> = { projectName: '钻机采购' };
+    for (let i = 1; i <= 8; i++) {
+      draft[`bidder${i}Name`] = `供应商${i}号`;
+      draft[`bidder${i}Price`] = String(1000 * i);
+    }
+    const svc: any = Object.create(TenderWriteService.prototype);
+    // 修复后的调用序：先合并拆分占位符，再扩行（与 tender-write.service 同序）
+    const adjusted = svc.adjustWinningBidTableRows(await loadRaw().then((x) => mergeSplitPlaceholders(x)), draft);
+    const text = xmlText(renderTemplateXml(adjusted, buildWinningBidAnnouncementPlan(draft as any)));
+    for (let i = 1; i <= 8; i++) {
+      expect(text).toContain(`供应商${i}号`);
+      expect(text).not.toContain(`{{投标单位${i}}}`);
+    }
+    expect(text).toContain('第四名');
+    expect(text).toContain('第八名');
+    // 结构完整性（2026-12-08 打不开实录）：克隆行曾因 '</w:tr>'+6 截断成残缺开标签——
+    // 文本断言拦不住（w:t 提取不受标签残缺影响），必须查标签配平
+    expect((adjusted.match(/<w:tr[ >]/g) || []).length).toBe((adjusted.match(/<\/w:tr>/g) || []).length);
+    expect((adjusted.match(/<w:tc>/g) || []).length).toBe((adjusted.match(/<\/w:tc>/g) || []).length);
+  });
+
+  it('拆分占位符形态钉死：原始模板 XML 无完整 {{投标单位3}}（回归闸——若模板被重新制作为整 run，此断言可更新）', async () => {
+    const raw = await loadRaw();
+    expect(raw.includes('{{投标单位3}}')).toBe(false);
+  });
+
+  it('≤3 家回归：两家时删空行（无第三名残留）', async () => {
+    const { TenderWriteService } = await import('./tender-write.service');
+    const { mergeSplitPlaceholders } = await import('./tender-write.template');
+    const draft: Record<string, string> = {
+      projectName: '钻机采购',
+      bidder1Name: '甲公司', bidder1Price: '100',
+      bidder2Name: '乙公司', bidder2Price: '200',
+    };
+    const svc: any = Object.create(TenderWriteService.prototype);
+    const adjusted = svc.adjustWinningBidTableRows(await loadRaw().then((x) => mergeSplitPlaceholders(x)), draft);
+    const text = xmlText(renderTemplateXml(adjusted, buildWinningBidAnnouncementPlan(draft as any)));
+    expect(text).toContain('甲公司');
+    expect(text).toContain('乙公司');
+    expect(text).not.toContain('第三名');
+    expect(text).not.toContain('第四名');
+  });
+});
+
+/** 综合评分模式（2026-12-08 用户裁定三选一）：公示列显示各家评分（值存 bidderNPrice 键）、
+ *  第六点不写金额——单家「×××的中标单位为×××。」、多家顿号列举；表头换「综合评分」。 */
+describe('中标公告综合评分模式', () => {
+  it('表头替换为「综合评分」+ 第六点单家不写金额', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidderPriceMode: 'score',
+      bidder1Name: '某供应商', bidder1Price: '92.5',
+    } as any);
+    expect(plan.find((r) => r.targetText === '投标人报价（元）')!.replacementText).toBe('综合评分');
+    const award = plan.find((r) => r.targetText === '中标金额1')!;
+    expect(award.replacementText).toBe('钻机采购的中标单位为某供应商，中标综合得分为92.5。');
+    expect(award.replaceWholeParagraph).toBe(true);
+    expect(plan.find((r) => r.targetText === '中标金额2')).toBeUndefined();
+  });
+
+  it('多家 + 综合评分：顿号列举、不带金额句', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidderPriceMode: 'score',
+      bidder1Name: '甲公司', bidder1Price: '92.5', bidder1Winner: '1',
+      bidder2Name: '乙公司', bidder2Price: '88.1', bidder2Winner: '1',
+    } as any);
+    const award = plan.find((r) => r.targetText === '中标金额1')!;
+    expect(award.replacementText).toBe('钻机采购的中标单位为甲公司、乙公司，中标综合得分分别为92.5、88.1。');
+  });
+
+  it('渲染真实模板：表头显示「综合评分」、第六点无金额外文字残留', async () => {
+    const xml = await loadTemplateXml(WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE);
+    const rendered = renderTemplateXml(xml, buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidderPriceMode: 'score',
+      bidder1Name: '某供应商', bidder1Price: '92.5',
+    } as any));
+    const text = xmlText(rendered);
+    expect(text).toContain('综合评分');
+    expect(text).not.toContain('投标人报价（元）');
+    expect(text).toContain('钻机采购的中标单位为某供应商，中标综合得分为92.5。');
+    expect(text).not.toContain('中标金额为人民币'); // 第六点无金额句式（第三点限价的（含税价）与此无关）
+  });
+});

@@ -88,7 +88,6 @@ export const publishSasac = (body: SasacPublishScope & { confirmIncomplete: bool
 export const fetchSasacLatest = (companyId?: string, profile: SasacProfile = "SASAC") =>
   api.get<SasacLatest | null>(`/sasac/publish/latest${q(companyId)}${profile === "SHUILI" ? `${companyId ? "&" : "?"}profile=SHUILI` : ""}`);
 
-/** 提取（已合并补录值）：国资委三张表或水利厅三张表 */
 /** 提取（已合并补录值）：国资委三张表或水利厅三张表；companyId 为 'all'（页面默认）=全部公司 */
 export const fetchSasacExtract = (companyId?: string, profile: SasacProfile = "SASAC"): Promise<SasacShuiliExtract> => {
   const id = companyId && companyId !== "all" ? companyId : undefined;

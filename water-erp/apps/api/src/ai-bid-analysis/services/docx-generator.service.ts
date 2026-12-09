@@ -249,7 +249,7 @@ export class DocxGeneratorService {
     }
     children.push(new Paragraph({ text: '' }));
 
-    // 四、报价分析
+    // 五、报价分析
     children.push(
       new Paragraph({ text: '五、报价分析', heading: HeadingLevel.HEADING_1 }),
     );
@@ -276,7 +276,7 @@ export class DocxGeneratorService {
     }
     children.push(new Paragraph({ text: '' }));
 
-    // 五、正向依据与需关注事项
+    // 六、正向依据与需关注事项
     children.push(
       new Paragraph({
         text: '六、正向依据与需关注事项',
@@ -398,7 +398,7 @@ export class DocxGeneratorService {
     }
     children.push(new Paragraph({ text: '' }));
 
-    // 六、风险提示
+    // 七、风险提示
     children.push(
       new Paragraph({
         text: '七、风险提示与建议',
@@ -459,7 +459,7 @@ export class DocxGeneratorService {
     }
     children.push(new Paragraph({ text: '' }));
 
-    // 七、综合结论
+    // 八、综合结论
     children.push(
       new Paragraph({ text: '八、综合结论', heading: HeadingLevel.HEADING_1 }),
     );

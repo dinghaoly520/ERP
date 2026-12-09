@@ -440,7 +440,6 @@ export class AccountAdminController {
     }
   }
 
-  /** 公司名归一化 → Company upsert（与注册链路同款：精确/去后缀匹配，未知公司即建档） */
   @Post(':id/reset-password')
   @ApiOperation({ summary: '重置密码（并吊销该账号全部 web 会话）' })
   async resetPassword(@Param('id') id: string, @Body() dto: ResetPasswordDto) {

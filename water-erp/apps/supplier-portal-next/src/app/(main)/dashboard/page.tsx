@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 业务工作台 — 迁移自 Vue supplier-portal Dashboard.vue
+ * 业务工作台
  * 数据源：getDashboardStats / getStatus（上下文）/ bidApi.listProjects(1,20) /
  *        通知上下文（30s 轮询刷新列表）；临时供应商分支含转正弹窗（预填 + 校验 + 上传）。
  */
@@ -51,7 +51,7 @@ import { serverNowMs, syncServerClock, STAGE_LABEL, SUPPLIER_STATUS_LABEL } from
 import "@/styles/pages/dashboard.css";
 import "@/styles/pages/notifications.css"; // 通知详情弹窗 nd-*（原 dashboard.css 子集，去重归一后共用）
 
-/* ─── 常量（与 Vue 版一致） ─── */
+/* ─── 常量 ─── */
 // B3-4（2026-09-30）：状态文案收编 shared 单一来源——原本地副本 RETURNED 写作「退回补正」，
 // 与 shared 的「已退回补正」分叉（:3005 已收编，此处跟进）
 const STATUS_LABEL: Record<string, string> = SUPPLIER_STATUS_LABEL;
@@ -91,7 +91,7 @@ interface CatDim {
 interface ConvertContact { name: string; phone: string; email: string; position: string; isPrimary: boolean }
 interface ConvertQual { type: string; name: string; fileUrl: string; validFrom: string; validTo: string }
 
-/** 骨架卡 — Vue SkeletonCard.vue（avatar 未用于本页，略） */
+/** 骨架卡 */
 function SkeletonCard({ lines = 3, className = "" }: { lines?: number; className?: string }) {
   return (
     <div className={`skeleton-card${className ? ` ${className}` : ""}`}>
@@ -117,7 +117,7 @@ export default function DashboardPage() {
   const [contracts, setContracts] = useState<SpContract[]>([]);
   const [nowMs, setNowMs] = useState(() => serverNowMs());
 
-  /* ─── 数据加载（Vue onMounted Promise.all + retryLoad） ─── */
+  /* ─── 数据加载 ─── */
   const load = useCallback(async () => {
     setError(false);
     setLoading(true);

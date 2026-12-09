@@ -1,5 +1,5 @@
 // apps/api/src/ai-bid-analysis/services/plaintext-fetcher.service.ts
-// 明文获取（方案 5.2）：复用 bid.service decryptSupplier 的解密流程，返回明文 buffer
+// 明文获取（方案 5.2）：旧轨 AES/KMS 密封口径解密，返回明文 buffer
 // fetchBidderPlaintext：供应商投标文件（technical/business/coverLetter）
 // fetchTenderPlaintext：招标文件（BidDocument，链路见方案 4.1）；谈判采购项目公告轨恒空
 //   → 回退 Redis negotiation-config 轨（refFileKeys=PMI 阶段附件主轨 / FileAsset 兼容轨，2026-10-20）
@@ -33,7 +33,6 @@ export class PlaintextFetcherService {
   /**
    * 获取供应商投标文件明文（方案 5.2）
    * ★ sealedKey 可空：有则 AES 解密，无则明文直读（兼容存量）
-   * 复用 bid.service decryptSupplier 的解密逻辑（668-694）
    */
   async fetchBidderPlaintext(
     bidSupplierId: string,

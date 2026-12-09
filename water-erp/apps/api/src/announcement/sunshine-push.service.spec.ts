@@ -239,6 +239,30 @@ describe('SunshinePushService — 中标结果 SCM0005', () => {
     expect(lastRecord().results).toHaveLength(2);
   });
 
+  it('时间字段恒按北京时间：宿主是 UTC 时（CI、未做时区对齐的容器）createTime / publishTime 仍是北京墙上时间', async () => {
+    // jest 沙箱里的 process.env 是副本，改时区须在真实进程上改（同 logging/log-format.util.spec 先例）
+    const run = require('node:vm').runInThisContext as (code: string) => unknown;
+    const origTz = run('process.env.TZ') as string | undefined;
+    run('process.env.TZ = "UTC"');
+    try {
+      const beijingNow = () => new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+      }).format(new Date()).replace('T', ' ');
+      fetchMock.mockResolvedValue({ json: async () => ({ status: 0, msg: '成功' }) } as unknown as Response);
+      const before = beijingNow();
+      await service.onAwardResult({ ...input, baseInfo });
+      const after = beijingNow();
+      const createTime = JSON.parse(fetchMock.mock.calls[0][1].body).createTime;
+      const publishTime = JSON.parse(fetchMock.mock.calls[1][1].body).publishTime;
+      for (const t of [createTime, publishTime]) {
+        expect(t >= before && t <= after).toBe(true); // 落在前后两次北京时刻之间；宿主 UTC 取值会早 8 小时
+      }
+    } finally {
+      run(origTz === undefined ? 'delete process.env.TZ' : `process.env.TZ = ${JSON.stringify(origTz)}`);
+    }
+  });
+
   it('基础信息被平台拒收 → 中标结果不再推，留痕 ok=false 且首条是 SCM0001 的原因', async () => {
     fetchMock.mockResolvedValue({ json: async () => ({ status: 4, message: '主体数据缺失' }) } as unknown as Response);
     const record = await service.onAwardResult({ ...input, baseInfo });

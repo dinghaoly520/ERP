@@ -49,7 +49,7 @@ export class FrameworkService {
     return fa;
   }
 
-  /** :3020 供应商：我入围的框架协议 */
+  /** :3004 供应商：我入围的框架协议 */
   async listForSupplier(supplierId: string) {
     const entries = await this.prisma.faEntry.findMany({
       where: { supplierId },

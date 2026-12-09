@@ -195,7 +195,6 @@ export class ExpertService {
       data,
     });
 
-    // Persist major to the expert's BidExpert records (current active assignments)
     // major 同样按 typeof 收口——空串如实清写（不再假成功），null 跳过
     if (typeof dto.major === 'string') {
       await this.prisma.bidExpert.updateMany({
@@ -321,7 +320,6 @@ export class ExpertService {
       ? records.filter((p) => p.project?.id === pairingScope.projectId)
       : records;
 
-    // Sort: active projects (OPENING > EVALUATING) first, then others by createdAt desc.
     const stagePriority: Record<string, number> = { OPENING: 0, EVALUATING: 1 };
     return visible.sort((a, b) => {
       const pa = stagePriority[a.project.stage] ?? 2;
@@ -396,7 +394,6 @@ export class ExpertService {
     // none（直接采购·不评分）轨道标志（2026-10-19 spec §4.4）：向导打分/核对步信息态分支（Task 7 前端消费）
     const noneEvaluation = isNoneEvaluation(project.evaluationMethod, project.procurementMethod);
 
-    // Compute masked phone from ExpertProfile
     const phone = expertRecord.user?.expertProfile?.phone ?? null;
     const phoneMasked = phone
       ? phone.slice(0, 3) + '****' + phone.slice(-4)
@@ -411,7 +408,6 @@ export class ExpertService {
     const myExpertRecord = {
       ...expertRecord,
       phoneMasked,
-      // Exclude nested user object from response
       user: undefined,
       scoreReviews: scoreReviews.map(r => ({
         supplierId: r.supplierId,

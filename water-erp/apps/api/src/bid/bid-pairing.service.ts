@@ -5,7 +5,7 @@ import { ExpertPairingRegistry } from '../auth/expert-pairing.registry';
 import { BidGateway } from './bid.gateway';
 
 /**
- * TAB-SYNC-02 P2-4：主持端远程解绑——:3007 现场」（核验矩阵）对配对中平板的
+ * TAB-SYNC-02 P2-4：主持端远程解绑——:3007「现场」（核验矩阵）对配对中平板的
  * 远程处置。与专家桌面自解绑（expert.service unpair）同轨：registry.revoke + 监督日志；
  * 差异点=操作人为主持方（日志注明）、并即时广播 pairing:revoked + 踢除 scoped socket
  * （P2-2 网关能力）。独立文件不并入 bid.controller（并行会话共享高危文件避让 +

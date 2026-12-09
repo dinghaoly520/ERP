@@ -163,7 +163,7 @@ export type WinningBidAnnouncementFieldKey =
   | "bidder1Price"
   | "bidder1Remark"
   | "bidder1RemarkType"
-  /** 第五点表头列类型（2026-12-08 用户裁定）：''=投标人报价（元，默认）| 'discount'=折扣比例 */
+  /** 第五点表头列类型（2026-12-08 用户裁定，三选一）：''=投标人报价（元，默认）| 'discount'=折扣比例 | 'score'=综合评分（第六点不写金额） */
   | "bidderPriceMode"
   /** 中标行标记（2026-12-08 多家中标）：'1'=该行是中标单位——第六点以勾选行集合生成，
    *  无任何勾选回退第一名（存量草稿零变化）；从评标结果带入时按 winner 集合自动置位 */

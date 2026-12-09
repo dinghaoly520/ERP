@@ -68,6 +68,31 @@ describe('SunshinePushService — SCM0003 变更公告', () => {
     expect(body.changes[0].unique).toBe('GK-2026-001-change-1');
   });
 
+  it('快照发布时间是弹窗里填的 datetime-local（北京墙上时间）→ 原样格式化，不按宿主时区再偏移', async () => {
+    const run = require('node:vm').runInThisContext as (code: string) => unknown;
+    const origTz = run('process.env.TZ') as string | undefined;
+    try {
+      for (const tz of ['UTC', 'Asia/Shanghai']) {
+        run(`process.env.TZ = ${JSON.stringify(tz)}`);
+        const { fetchMock, svc } = mk();
+        await svc.onPublish({
+          id: 'ann-4',
+          content: '正文',
+          metadata: {
+            sunshinePublish: {
+              enabled: true, interfaceCode: 'SCM0003', projectId: 'bp-4', round: 1, issueType: 1, isExternal: 1,
+              config: { publishTime: '2026-11-11T10:00', content: '变更说明' },
+            },
+          },
+        });
+        const body = JSON.parse((fetchMock.mock.calls[0][1] as any).body);
+        expect(body.changes[0].publishTime).toBe('2026-11-11 10:00:00');
+      }
+    } finally {
+      run(origTz === undefined ? 'delete process.env.TZ' : `process.env.TZ = ${JSON.stringify(origTz)}`);
+    }
+  });
+
   it('round 缺省兜底 1（旧快照容错）', async () => {
     const { fetchMock, svc } = mk();
     await svc.onPublish({
