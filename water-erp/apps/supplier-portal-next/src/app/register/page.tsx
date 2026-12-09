@@ -683,6 +683,10 @@ export default function RegisterPage() {
       if (!basic.name.trim()) e.name = "请输入企业名称";
       if (!basic.creditCode.trim()) e.creditCode = "请输入统一社会信用代码";
       else if (!/^[0-9A-Z]{18}$/.test(basic.creditCode.trim())) e.creditCode = "请输入18位统一社会信用代码";
+      // 2026-12-09 用户裁定：国别/所属行政区域/详细地址由选填改必填
+      if (!basic.country.trim()) e.country = "请输入国别";
+      if (!basic.region.trim()) e.region = "请输入所属行政区域";
+      if (!basic.detailedAddress.trim()) e.detailedAddress = "请输入详细地址";
       if (!basic.enterpriseType) e.enterpriseType = "请选择公司体制类型";
       if (!basic.registeredAddress.trim()) e.registeredAddress = "请输入注册地址";
       if (!basic.establishedDate) e.establishedDate = "请选择企业注册成立日期";
@@ -706,7 +710,7 @@ export default function RegisterPage() {
     if (targetStep === 2) {
       const contactEmptyRow = (c: ContactRow) => !c.name.trim() && !c.gender && !c.phone.trim() && !c.idCard.trim() && !c.email.trim() && !c.position.trim();
       const ok = contacts.some((c) => c.name.trim() && /^1[3-9]\d{9}$/.test(c.phone.trim()) && /^\d{17}[\dXx]$/.test(c.idCard.trim()));
-      if (!ok) e.contacts = "请至少完整填写 1 个联系人（姓名 + 11位手机号 + 18位身份证号）";
+      if (!ok) e.contacts = "请至少完整填写 1 个联系人（各项信息均必填）";
       const primaryContacts = contacts.filter((contact) => contact.isPrimary);
       if (primaryContacts.length !== 1) e.contacts = "请指定且只能指定 1 名主要联系人";
       else if (primaryContacts[0].phone.trim() !== registrationPhone.trim()) {
@@ -714,12 +718,16 @@ export default function RegisterPage() {
       }
       contacts.forEach((c, i) => {
         if (contactEmptyRow(c)) return; // 全空行提交时过滤
+        // 2026-12-09 用户裁定：联系人各项信息全部必填（性别/邮箱/部门职务由选填改必填）
         if (!c.name.trim()) e[`contact-${i}-name`] = "请输入姓名";
+        if (!c.gender) e[`contact-${i}-gender`] = "请选择性别";
         if (!c.phone.trim()) e[`contact-${i}-phone`] = "请输入手机号";
         else if (!/^1[3-9]\d{9}$/.test(c.phone.trim())) e[`contact-${i}-phone`] = "手机号格式不正确";
         if (!c.idCard.trim()) e[`contact-${i}-idCard`] = "请输入身份证号";
         else if (!/^\d{17}[\dXx]$/.test(c.idCard.trim())) e[`contact-${i}-idCard`] = "身份证号须为18位";
-        if (c.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email.trim())) e[`contact-${i}-email`] = "邮箱格式不正确";
+        if (!c.email.trim()) e[`contact-${i}-email`] = "请输入邮箱";
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email.trim())) e[`contact-${i}-email`] = "邮箱格式不正确";
+        if (!c.position.trim()) e[`contact-${i}-position`] = "请输入部门职务";
       });
     }
     if (targetStep === 3) {
@@ -1220,8 +1228,8 @@ export default function RegisterPage() {
                 <div className="reg-form-grid">
                   {item("name", "公司名称", inp(basic.name, (s) => setBasic((b) => ({ ...b, name: s })), "营业执照上的企业全称", { onBlur: checkNameForCorrection }), true)}
                   {item("creditCode", "统一社会信用代码", inp(basic.creditCode, (s) => setBasic((b) => ({ ...b, creditCode: s.toUpperCase() })), "18 位代码，注册后与公司名称均可用于登录", { maxLength: 18, onBlur: checkCreditCode, disabled: correction.status === "RETURNED" && !!correction.token }), true)}
-                  {item("country", "国别", inp(basic.country, (s) => setBasic((b) => ({ ...b, country: s })), "中国"))}
-                  {item("region", "所属行政区域", inp(basic.region, (s) => setBasic((b) => ({ ...b, region: s })), "如：四川省/成都市/双流区"))}
+                  {item("country", "国别", inp(basic.country, (s) => setBasic((b) => ({ ...b, country: s })), "中国"), true)}
+                  {item("region", "所属行政区域", inp(basic.region, (s) => setBasic((b) => ({ ...b, region: s })), "如：四川省/成都市/双流区"), true)}
                   {item("enterpriseType", "公司体制类型", (
                     <RegSearchSelect value={basic.enterpriseType} onChange={(v) => setBasic((b) => ({ ...b, enterpriseType: v }))}
                       placeholder="请选择公司体制类型" searchPlaceholder="搜索体制类型…" ariaLabel="选择公司体制类型"
@@ -1261,7 +1269,7 @@ export default function RegisterPage() {
                     </div>
                   ), true)}
                 </div>
-                {item("detailedAddress", "详细地址", inp(basic.detailedAddress, (s) => setBasic((b) => ({ ...b, detailedAddress: s })), "实际办公/经营详细地址"))}
+                {item("detailedAddress", "详细地址", inp(basic.detailedAddress, (s) => setBasic((b) => ({ ...b, detailedAddress: s })), "实际办公/经营详细地址"), true)}
                 {item("businessScope", "主要经营业务范围", (
                   <textarea className="reg-inp" rows={3} value={basic.businessScope} placeholder="请按营业执照填写主要经营业务范围" onChange={(e) => setBasic((b) => ({ ...b, businessScope: e.target.value }))} />
                 ), true)}
@@ -1328,7 +1336,7 @@ export default function RegisterPage() {
               <section className="reg-block">
                 <div className="reg-block-head">
                   <h2 className="reg-block-title">联系人信息</h2>
-                  <span className="reg-hint">至少 1 个完整联系人（姓名+手机号+身份证号）</span>
+                  <span className="reg-hint">至少 1 个联系人，各项信息均必填</span>
                   <button type="button" className="reg-btn reg-btn--ghost-sm"
                     onClick={() => setContacts((cs) => [...cs, { name: "", gender: "", phone: "", idCard: "", email: "", position: "", isPrimary: false }])}>
                     <Plus size={13} />添加联系人
@@ -1346,7 +1354,7 @@ export default function RegisterPage() {
                       </NeuSelect>
                       <input id={`contact-${i}-phone`} className={`reg-inp reg-row-input${errCls(`contact-${i}-phone`)}`} aria-label={`联系人 ${i + 1} 电话`} aria-invalid={Boolean(errors[`contact-${i}-phone`])} aria-describedby={errors[`contact-${i}-phone`] ? `contact-${i}-errors` : undefined} placeholder="联系电话" inputMode="tel" value={c.phone} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, phone: sanitizePhoneInput(e.target.value) } : x)))} />
                       <input id={`contact-${i}-idCard`} className={`reg-inp reg-row-input${errCls(`contact-${i}-idCard`)}`} aria-label={`联系人 ${i + 1} 身份证号`} aria-invalid={Boolean(errors[`contact-${i}-idCard`])} aria-describedby={errors[`contact-${i}-idCard`] ? `contact-${i}-errors` : undefined} placeholder="身份证号" maxLength={18} value={c.idCard} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, idCard: e.target.value } : x)))} />
-                      <input id={`contact-${i}-email`} className={`reg-inp reg-row-input${errCls(`contact-${i}-email`)}`} aria-label={`联系人 ${i + 1} 邮箱`} aria-invalid={Boolean(errors[`contact-${i}-email`])} aria-describedby={errors[`contact-${i}-email`] ? `contact-${i}-errors` : undefined} placeholder="邮箱（选填）" type="email" value={c.email} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} />
+                      <input id={`contact-${i}-email`} className={`reg-inp reg-row-input${errCls(`contact-${i}-email`)}`} aria-label={`联系人 ${i + 1} 邮箱`} aria-invalid={Boolean(errors[`contact-${i}-email`])} aria-describedby={errors[`contact-${i}-email`] ? `contact-${i}-errors` : undefined} placeholder="邮箱" type="email" value={c.email} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} />
                       <input className="reg-inp reg-row-input" aria-label={`联系人 ${i + 1} 部门职务`} placeholder="部门职务" value={c.position} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, position: e.target.value } : x)))} />
                       <label className="reg-row-switch">
                         <span className="reg-row-switch-label">主要联系人</span>
@@ -1565,7 +1573,7 @@ export default function RegisterPage() {
               <div className="reg-ov-sec">
                 <h4>联系人（{contacts.filter((c) => c.name.trim() || c.gender || c.phone.trim() || c.idCard.trim() || c.email.trim() || c.position.trim()).length}）</h4>
                 {contacts.filter((c) => c.name.trim() || c.gender || c.phone.trim() || c.idCard.trim() || c.email.trim() || c.position.trim()).map((c, i) => (
-                  <p key={i} className="reg-ov-line">{c.name || "未填写"}{c.gender ? ` · ${c.gender}` : ""} · {c.phone || "未填写"}{c.idCard ? ` · 身份证 ${c.idCard}` : ""}{c.position ? ` · ${c.position}` : ""}{c.isPrimary ? " · 主要" : ""}</p>
+                  <p key={i} className="reg-ov-line">{c.name || "未填写"}{c.gender ? ` · ${c.gender}` : ""} · {c.phone || "未填写"}{c.idCard ? ` · 身份证 ${c.idCard}` : ""}{c.position ? ` · ${c.position}` : ""}{c.email ? ` · ${c.email}` : ""}{c.isPrimary ? " · 主要" : ""}</p>
                 ))}
               </div>
               <div className="reg-ov-sec">
