@@ -16,7 +16,8 @@ import {
 } from "lucide-react";;;
 import { serverNowMs, STAGE_LABEL } from "@water-erp/shared";
 import { bidApi } from "@/lib/api/bid";
-import { BidIntentDialog } from "@/components/bid-intent-dialog";
+import { BidIntentCancelDialog, BidIntentDialog } from "@/components/bid-intent-dialog";
+import { intentButtonState } from "@/lib/bid-intent-button";
 import { SpPageHero } from "@/components/sp-page-hero";
 import { SpButton, SpPagination, EmptyState } from "@/components/ui";
 import { CountdownTimer } from "@/components/countdown-timer";
@@ -90,8 +91,10 @@ export default function BidListPage() {
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const [projects, setProjects] = useState<any[]>([]);
-  // 拟参与确认弹窗目标行（2026-11-12 履约闭环）：确认成功就地改行状态，不整页 reload
+  // 拟参与 / 取消参与 弹窗的目标行（2026-11-12 确认、2026-12-09 确认后 24 小时内可取消）：
+  // 成功后就地改行状态，不整页 reload
   const [intentTarget, setIntentTarget] = useState<any | null>(null);
+  const [intentCancelTarget, setIntentCancelTarget] = useState<any | null>(null);
   const [blacklisted, setBlacklisted] = useState(false);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -338,11 +341,29 @@ export default function BidListPage() {
                       <CountdownTimer deadline={p.deadline} />
                     </div>
                     <div className="row-actions">
-                      {p.intentApplicable && (p.myIntent ? (
-                        <button type="button" className="neu-btn-xs row-action" disabled>已确认参与</button>
-                      ) : p.intentConfirmable ? (
-                        <button type="button" className="neu-btn-xs row-action intent-cta" onClick={() => setIntentTarget(p)}>拟参与</button>
-                      ) : null)}
+                      {p.intentApplicable && (() => {
+                        // 拟参与 / 取消参与（确认后 24 小时内）/ 已确认参与——与详情操作条同一判定
+                        const button = intentButtonState({
+                          intentApplicable: true,
+                          confirmed: !!p.myIntent,
+                          intentConfirmable: !!p.intentConfirmable,
+                          intentCancellable: !!p.intentCancellable,
+                          intentCancelDeadline: p.intentCancelDeadline ?? null,
+                        }, serverNowMs());
+                        if (button === "hidden") return null;
+                        if (button === "cancel") {
+                          return (
+                            <button type="button" className="neu-btn-xs row-action" onClick={() => setIntentCancelTarget(p)}>
+                              取消参与
+                            </button>
+                          );
+                        }
+                        return button === "confirm" ? (
+                          <button type="button" className="neu-btn-xs row-action intent-cta" onClick={() => setIntentTarget(p)}>拟参与</button>
+                        ) : (
+                          <button type="button" className="neu-btn-xs row-action" disabled>已确认参与</button>
+                        );
+                      })()}
                       <Link
                         href={`/bids/${encodeURIComponent(p.id)}?from=list`}
                         className="opportunity-detail-link neu-btn-xs row-action"
@@ -390,16 +411,35 @@ export default function BidListPage() {
         onClose={() => setNegoPwdFor(null)}
         onConfirm={doDownloadNegoWithPwd} />
 
-      {/* 拟参与确认弹窗（2026-11-12）：确认成功就地改行状态 */}
+      {/* 拟参与确认 / 取消参与 弹窗：成功后就地改行状态（取消后能否重新确认看接口返回） */}
       {intentTarget && (
         <BidIntentDialog
           open
           projectId={intentTarget.id}
           projectName={intentTarget.name}
           onClose={() => setIntentTarget(null)}
-          onConfirmed={() =>
+          // 确认后：按钮换成「取消参与」，取消截止时刻取接口返回（确认时刻 + 24 小时）
+          onConfirmed={(state) =>
             setProjects((prev) =>
-              prev.map((x) => (x.id === intentTarget.id ? { ...x, myIntent: true, intentConfirmable: false } : x)),
+              prev.map((x) => (x.id === intentTarget.id
+                ? { ...x, myIntent: true, intentConfirmable: state.intentConfirmable, intentCancellable: state.intentCancellable, intentCancelDeadline: state.intentCancelDeadline }
+                : x)),
+            )
+          }
+        />
+      )}
+      {intentCancelTarget && (
+        <BidIntentCancelDialog
+          open
+          projectId={intentCancelTarget.id}
+          projectName={intentCancelTarget.name}
+          deadlinePassed={!!intentCancelTarget.deadline && new Date(intentCancelTarget.deadline).getTime() <= serverNowMs()}
+          onClose={() => setIntentCancelTarget(null)}
+          onCancelled={(state) =>
+            setProjects((prev) =>
+              prev.map((x) => (x.id === intentCancelTarget.id
+                ? { ...x, myIntent: false, intentConfirmable: state.intentConfirmable, intentCancellable: false, intentCancelDeadline: null }
+                : x)),
             )
           }
         />

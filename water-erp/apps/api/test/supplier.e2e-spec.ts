@@ -1124,6 +1124,52 @@ describe('Supplier (e2e)', () => {
       expect(passed.body.code).toBe('LEGACY_TRACK_CLOSED');
     });
 
+    it('确认后 24 小时内可取消：取消→投递回意向闸→重新确认；超窗口/已开标 → 409（2026-12-09）', async () => {
+      const projectId = await createOpenProject();
+      const submitBody = { bidPrice: '100', hostDecryptAuthorized: true };
+      const post = (path: string) =>
+        request(app.getHttpServer()).post(`/api/supplier-portal/bid-projects/${projectId}/${path}`)
+          .set('Cookie', intentCookie).set('X-Portal', 'supplier');
+      const submit = () =>
+        request(app.getHttpServer()).post(`/api/supplier-portal/bid-submissions/${projectId}/submit`)
+          .set('Cookie', intentCookie).set('X-Portal', 'supplier').send(submitBody);
+
+      // 1) 确认 → 返回取消窗口（确认时刻 + 24 小时）
+      const confirm = await post('confirm-intent').expect(201);
+      expect(confirm.body.intentCancellable).toBe(true);
+      expect(confirm.body.intentCancelDeadline).toBe(new Date(new Date(confirm.body.confirmedAt).getTime() + 86400_000).toISOString());
+
+      // 2) 窗口内取消 → 意向行删除；投递回到意向闸
+      const cancel = await post('cancel-intent').expect(201);
+      expect(cancel.body).toMatchObject({ cancelled: true, intentConfirmable: true, intentCancellable: false });
+      expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(0);
+      expect((await submit().expect(400)).body.code).toBe('INTENT_REQUIRED');
+
+      // 3) 重新确认 → 新的确认时刻（24 小时自此次起算）；重复取消幂等 201
+      const reconfirm = await post('confirm-intent').expect(201);
+      expect(new Date(reconfirm.body.confirmedAt).getTime()).toBeGreaterThanOrEqual(new Date(confirm.body.confirmedAt).getTime());
+      await post('cancel-intent').expect(201);
+      await post('cancel-intent').expect(201);
+      expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(0);
+
+      // 4) 确认超过 24 小时 → 409 INTENT_CANCEL_WINDOW_CLOSED，意向行保留
+      await post('confirm-intent').expect(201);
+      await prisma.supplierBidIntent.updateMany({
+        where: { projectId },
+        data: { confirmedAt: new Date(Date.now() - 25 * 3600_000) },
+      });
+      const late = await post('cancel-intent').expect(409);
+      expect(late.body.code).toBe('INTENT_CANCEL_WINDOW_CLOSED');
+      expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(1);
+
+      // 5) 已开标 → 409 INTENT_CANCEL_STAGE_CLOSED（窗口未满也不可取消）
+      await prisma.supplierBidIntent.updateMany({ where: { projectId }, data: { confirmedAt: new Date() } });
+      await prisma.bidProject.update({ where: { id: projectId }, data: { stage: 'OPENING' } });
+      const opened = await post('cancel-intent').expect(409);
+      expect(opened.body.code).toBe('INTENT_CANCEL_STAGE_CLOSED');
+      expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(1);
+    });
+
     it('邀请回执确认×3 未投递→开标→自动拉黑+处罚留痕+通知', async () => {
       // 专用供应商（防污染种子供应商——拉黑态会打断并行套件的登录/投递用例）
       const ts = Date.now();

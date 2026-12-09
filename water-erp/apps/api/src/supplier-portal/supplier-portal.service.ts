@@ -164,6 +164,10 @@ function extractDnCn(dn: string): string | null {
  *  与公告闸，未翻本集合）。 */
 const INVITATION_SCOPED_METHODS = new Set(['直接采购', '邀请招标']);
 
+/** 取消参与意向的窗口：确认后 24 小时内（2026-12-09 用户裁定，推翻 2026-11-12 口径「意向不可撤回」）。
+ *  只卡确认后的时长、不卡截标——截标后到开标前仍在 24 小时内的照常可取消（取消后不能再确认）。 */
+export const INTENT_CANCEL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class SupplierPortalService {
   constructor(
@@ -1694,7 +1698,8 @@ export class SupplierPortalService {
       // 否则列表显示按钮、点击确认却 400 INTENT_NOT_APPLICABLE。不返家数（口径裁定）。
       intentApplicable: scopeMap[i.id] === 'OPEN',
       myIntent: intentMap.has(i.id),
-      intentConfirmable: this.computeIntentConfirmable(i, intentMap.has(i.id)),
+      // 可确认 / 可取消 / 取消截止（2026-12-09）：与两个写端点的闸门同源
+      ...this.intentStateOf(i, intentMap.get(i.id) ?? null, submissionStatusMap.get(i.id) === 'submitted'),
     }));
 
     // 富化谈判配置（来自 Redis）：采购文件获取窗口、开标时间、下载模式、文件数
@@ -2019,6 +2024,28 @@ export class SupplierPortalService {
     return true;
   }
 
+  /** 意向不可取消的原因（2026-12-09；列表/详情 intentCancellable 与取消端点闸门同源）：
+   *  已开标（DOWNLOAD/SUBMIT 之外）——开标后承诺进入履约计数；确认已超过 24 小时。 */
+  private intentCancelBlocker(project: { stage: string }, confirmedAt: Date): { code: string; error: string } | null {
+    if (!['DOWNLOAD', 'SUBMIT'].includes(project.stage)) {
+      return { code: 'INTENT_CANCEL_STAGE_CLOSED', error: '项目已开标，参与意向不能取消' };
+    }
+    if (Date.now() - confirmedAt.getTime() > INTENT_CANCEL_WINDOW_MS) {
+      return { code: 'INTENT_CANCEL_WINDOW_CLOSED', error: '确认参与意向已超过 24 小时，不能取消' };
+    }
+    return null;
+  }
+
+  /** 意向派生态（2026-12-09）：可确认 / 可取消 / 取消截止时刻——确认与取消两个端点的返回、
+   *  列表与详情的读端都取这一份，前端只照着显示、不自己推。已投递（未撤回）标书的不可取消。 */
+  private intentStateOf(project: { stage: string; deadline: Date | null }, confirmedAt: Date | null, hasSubmitted: boolean) {
+    return {
+      intentConfirmable: this.computeIntentConfirmable(project, confirmedAt !== null),
+      intentCancellable: confirmedAt !== null && !hasSubmitted && this.intentCancelBlocker(project, confirmedAt) === null,
+      intentCancelDeadline: confirmedAt ? new Date(confirmedAt.getTime() + INTENT_CANCEL_WINDOW_MS).toISOString() : null,
+    };
+  }
+
   /** 履约闸（2026-11-12 用户裁定：确认意向后方可投递）：公开项目投递/存草稿前置校验。
    *  邀请制（定向/谈判）豁免——回执即承诺。意向窗口与投递窗口重合，无死锁。 */
   private async assertBidIntentConfirmed(supplierId: string, projectId: string) {
@@ -2032,7 +2059,8 @@ export class SupplierPortalService {
     }
   }
 
-  /** 确认参与意向（2026-11-12）：公开项目、单向不可撤回、幂等（重复确认保留首次时间）。 */
+  /** 确认参与意向（2026-11-12）：公开项目、幂等（重复确认保留首次时间）。
+   *  确认后 24 小时内可取消（2026-12-09，见 cancelBidIntent）；返回里带取消窗口供前端就地改按钮。 */
   async confirmBidIntent(supplierId: string, projectId: string, ip?: string | null) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
@@ -2057,11 +2085,45 @@ export class SupplierPortalService {
     }
     const intent = await this.prisma.supplierBidIntent.upsert({
       where: { projectId_supplierId: { projectId, supplierId } },
-      update: {}, // 幂等：重复确认不刷新 confirmedAt（单向承诺以首次为准）
+      update: {}, // 幂等：重复确认不刷新 confirmedAt（取消窗口自首次确认起算）
       create: { projectId, supplierId, confirmedIp: ip ?? null },
       select: { confirmedAt: true },
     });
-    return { confirmed: true, confirmedAt: intent.confirmedAt };
+    const submitted = await this.prisma.supplierBidSubmission.findFirst({
+      where: { projectId, supplierId, status: 'submitted' },
+      select: { id: true },
+    });
+    return { confirmed: true, confirmedAt: intent.confirmedAt, ...this.intentStateOf(project, intent.confirmedAt, !!submitted) };
+  }
+
+  /** 取消参与意向（2026-12-09 用户裁定，推翻 2026-11-12「不可撤回」）：确认后 24 小时内、项目仍在投标期、未投递标书。
+   *  删除意向行——不另设撤回态：全部读端都以「有意向行」为已确认，删行即回到未确认，无需逐处过滤。
+   *  取消后可在截标前重新确认，24 小时自再次确认时重新起算。无意向时幂等成功（并发双击兜底）。 */
+  async cancelBidIntent(supplierId: string, projectId: string) {
+    const project = await this.prisma.bidProject.findUnique({
+      where: { id: projectId },
+      select: { id: true, stage: true, deadline: true, isExtractionOnly: true },
+    });
+    if (!project || project.isExtractionOnly) {
+      throw new NotFoundException({ error: '项目不存在', code: 'NOT_FOUND' });
+    }
+    const intent = await this.prisma.supplierBidIntent.findUnique({
+      where: { projectId_supplierId: { projectId, supplierId } },
+      select: { confirmedAt: true },
+    });
+    if (!intent) return { cancelled: true, ...this.intentStateOf(project, null, false) };
+    const blocker = this.intentCancelBlocker(project, intent.confirmedAt);
+    if (blocker) throw new ConflictException({ error: blocker.error, code: blocker.code });
+    // 已投递标书：意向是投递的前置，投递后退意向会留下「没有意向的已投标书」——先撤回标书再取消
+    const submitted = await this.prisma.supplierBidSubmission.findFirst({
+      where: { projectId, supplierId, status: 'submitted' },
+      select: { id: true },
+    });
+    if (submitted) {
+      throw new ConflictException({ error: '贵单位已投递标书，不能取消参与意向；如需退出，请先撤回标书', code: 'INTENT_CANCEL_SUBMITTED' });
+    }
+    await this.prisma.supplierBidIntent.deleteMany({ where: { projectId, supplierId } });
+    return { cancelled: true, ...this.intentStateOf(project, null, false) };
   }
 
   /** 供应商项目可见性读闸（2026-10-21 边界闭环）：项目公司 ∈ APPROVED 归属 ∪ 受邀行 ∪ 本人投递。
@@ -2128,18 +2190,23 @@ export class SupplierPortalService {
     }
     if (project) {
       // 意向状态富化（2026-11-12）：供应商端按钮三态单一事实源
-      // （intentConfirmable 仅窗口派生——applicable 另判，与确认端点闸门同源）
+      // （intentConfirmable 仅窗口派生——applicable 另判，与确认端点闸门同源；
+      // 2026-12-09 增可取消与取消截止，与取消端点闸门同源）
       if (supplierId) {
-        const [applicable, intent] = await Promise.all([
+        const [applicable, intent, submitted] = await Promise.all([
           this.isIntentApplicable(id),
           this.prisma.supplierBidIntent.findUnique({
             where: { projectId_supplierId: { projectId: id, supplierId } },
             select: { confirmedAt: true },
           }),
+          this.prisma.supplierBidSubmission.findFirst({
+            where: { projectId: id, supplierId, status: 'submitted' },
+            select: { id: true },
+          }),
         ]);
         (project as any).intentApplicable = applicable;
         (project as any).myIntentConfirmedAt = intent?.confirmedAt ?? null;
-        (project as any).intentConfirmable = this.computeIntentConfirmable(project, !!intent);
+        Object.assign(project as any, this.intentStateOf(project, intent?.confirmedAt ?? null, !!submitted));
       }
       // 澄清答疑记录仅本项目投标成员可见——非成员（浏览机会的供应商）剥离，
       // 防评标期澄清答复（可能含他方商务信息）泄露给任意登录供应商（评标保密）。

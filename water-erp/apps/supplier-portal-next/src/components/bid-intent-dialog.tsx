@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { FileCheck2 } from "lucide-react";
+import { FileCheck2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { SpDialog, SpButton } from "./ui";
-import { bidApi } from "@/lib/api/bid";
+import { bidApi, type BidIntentState } from "@/lib/api/bid";
 
-/** 确认参与意向弹窗（2026-11-12 履约闭环）：红色警示+不可撤回说明。
- *  确认成功 toast + onConfirmed 回调（调用方自行刷新本地状态），失败由 API 层全局 toast。 */
+/** 确认参与意向弹窗（2026-11-12 履约闭环）：红色警示 + 取消窗口说明（列表/详情共用组件）。
+ *  确认成功 toast + onConfirmed（带服务端返回的意向状态，调用方就地改按钮，不整页重读）；
+ *  失败由 API 层全局 toast（后端的中文说明直接提示）。 */
 export function BidIntentDialog({
   open, projectId, projectName, onClose, onConfirmed,
 }: {
@@ -15,7 +16,7 @@ export function BidIntentDialog({
   projectId: string;
   projectName?: string | null;
   onClose: () => void;
-  onConfirmed: (confirmedAt: string) => void;
+  onConfirmed: (state: BidIntentState & { confirmedAt: string }) => void;
 }) {
   const [busy, setBusy] = useState(false);
 
@@ -24,10 +25,10 @@ export function BidIntentDialog({
     try {
       const r = await bidApi.confirmIntent(projectId);
       toast.success("已确认参与意向");
-      onConfirmed(r?.confirmedAt ?? new Date().toISOString());
+      onConfirmed(r);
       onClose();
     } catch {
-      /* API 层已全局错误 toast（INTENT_NOT_APPLICABLE / INTENT_STAGE_CLOSED 等按码提示） */
+      /* API 层已全局错误 toast（邀请制项目 / 已开标 / 已截标等） */
     } finally {
       setBusy(false);
     }
@@ -49,7 +50,59 @@ export function BidIntentDialog({
       }
     >
       <p className="sp-intent-warn">若多次确认投标意向却未参与，则可能会被移入黑名单。</p>
-      <p className="sp-intent-note">确认后不可撤回；确认参与意向后方可投递标书。</p>
+      <p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递标书，将可能被移入黑名单。</p>
+      <p className="sp-intent-note">确认后 24 小时内可取消参与意向，逾期不可取消；确认参与意向后方可投递标书。</p>
+    </SpDialog>
+  );
+}
+
+/** 取消参与意向弹窗（2026-12-09：确认后 24 小时内可取消）。说清取消后的去向——
+ *  截止时间前可以重新确认，已截止就不能了。成功后 toast + onCancelled（带服务端返回的意向状态）。 */
+export function BidIntentCancelDialog({
+  open, projectId, projectName, deadlinePassed, onClose, onCancelled,
+}: {
+  open: boolean;
+  projectId: string;
+  projectName?: string | null;
+  /** 投标截止时间已过：取消后不能再重新确认（提示语随之改） */
+  deadlinePassed: boolean;
+  onClose: () => void;
+  onCancelled: (state: BidIntentState) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  async function doCancel() {
+    setBusy(true);
+    try {
+      const r = await bidApi.cancelIntent(projectId);
+      toast.success("已取消参与意向");
+      onCancelled(r);
+      onClose();
+    } catch {
+      /* API 层已全局错误 toast（超过 24 小时 / 已开标 / 已投递标书等） */
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SpDialog
+      open={open}
+      onClose={onClose}
+      title="取消参与意向"
+      subtitle={projectName ?? undefined}
+      icon={Undo2}
+      width={440}
+      footer={
+        <>
+          <SpButton variant="soft" onClick={onClose}>暂不取消</SpButton>
+          <SpButton variant="primary" loading={busy} onClick={doCancel}>确认取消</SpButton>
+        </>
+      }
+    >
+      <p className="sp-intent-warn">
+        取消后不能投递标书；{deadlinePassed ? "投标截止时间已过，不能再重新确认参与意向。" : "如需继续参与，请在投标截止时间前重新确认参与意向。"}
+      </p>
     </SpDialog>
   );
 }
