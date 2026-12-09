@@ -51,6 +51,17 @@ export class CreateAnnouncementDto {
    *  须覆盖全部同键待发草稿，否则整体 409（不做部分替换）。 */
   @IsArray() @IsString({ each: true }) @IsOptional()
   supersedePendingScheduledIds?: string[];
+
+  /** 发布单位「/」（2026-12-08 用户裁定）：admin 新建公告可选平台级（对所有公司适用）——
+   *  true 时归属落空（companyId=null），供应商端/公开门户/管理端读面全员可见。
+   *  仅 admin 生效，非 admin 传了忽略（resolveCreateCompanyStamp 收口）。 */
+  @IsBoolean() @IsOptional()
+  platformWide?: boolean;
+
+  /** 发布单位代发公司（2026-12-08）：admin 可代任意公司发布公告，传其公司 id——
+   *  公司不存在 400 PUBLISHER_COMPANY_NOT_FOUND。与 platformWide 互斥（前者优先）。 */
+  @IsString() @IsOptional()
+  publisherCompanyId?: string;
 }
 
 export class UpdateAnnouncementDto {

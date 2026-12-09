@@ -90,7 +90,7 @@ export default function AnnouncementDetailPage() {
               return code ? <span>项目编号 <span className="font-mono font-semibold tracking-tight text-[#064ea2]">{code}</span></span> : null;
             })()}
             <span>发布时间：{item.date}</span>
-            {item.companyName ? <span>发布单位：{item.companyName}</span> : null}
+            <span>发布单位：{item.companyName || '/'}</span>
           </div>
 
           {/* 公示期满/已下线提示页（2026-10-20 用户裁定）：标题等元信息保留，正文不再显示 */}
@@ -117,6 +117,12 @@ export default function AnnouncementDetailPage() {
               项目编号已上移标题下（2026-11-23 用户裁定），不进芯片区 */}
           {!item.titleOnly && (() => {
             const meta = item.metadata || {};
+            // 补遗公告开标时间恒展示（2026-12-08）：存量补遗只带 newOpenTime/newDeadline
+            //（信息发布中心「调整开标时间」轨）——归一到 openTime/deadline 后新版行恒可渲染
+            if (item.type === 'ADDENDUM') {
+              if (!meta.openTime && meta.newOpenTime) meta.openTime = meta.newOpenTime;
+              if (!meta.deadline && meta.newDeadline) meta.deadline = meta.newDeadline;
+            }
             const fields = (ANNOUNCEMENT_TYPE_META[item.type] || []).filter(f => f.key !== 'projectCode' && meta[f.key]);
             if (fields.length === 0) return null;
             const shortFields = fields.filter(f => !f.area);

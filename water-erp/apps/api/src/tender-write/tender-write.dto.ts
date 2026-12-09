@@ -72,6 +72,13 @@ export class ExportAnnouncementDto {
   @IsString()
   @IsOptional()
   projectCode?: string;
+
+  /** 项目归属公司解析（2026-12-08）：项目绑定导出时「{{采购人名称}}」（落款/采购人）
+   *  按 PMI 归属公司而非登录人公司——采购中心经办为各需求公司编制公告时落款
+   *  此前恒取登录人公司（采购中心=设计院），与项目对不上。独立编写不传，口径不变。 */
+  @IsString()
+  @IsOptional()
+  pmiProjectId?: string;
 }
 
 export class ExportNotificationLetterDto {
@@ -135,6 +142,12 @@ export class ExportNotificationLetterDto {
   @IsString()
   @IsOptional()
   remark?: string;
+
+  /** 项目归属公司解析（2026-12-08）：落款「{{采购人名称}}」按 PMI 归属公司而非
+   *  登录人公司（口径同 ExportAnnouncementDto.pmiProjectId，见彼处注释） */
+  @IsString()
+  @IsOptional()
+  pmiProjectId?: string;
 }
 
 /** 直接采购备案表（集团采购管理办法 附件6）：生成备案表 docx（上传至 09 阶段） */

@@ -125,6 +125,37 @@ export class TenderWriteService {
     return company?.name ?? null;
   }
 
+  /**
+   * 导出落款公司（2026-12-08）：项目绑定场景按 PMI 归属公司解析（写时快照
+   * companyName 优先，缺失回退 companyId→Company 主数据）——采购中心经办
+   * （账号全部归属设计院）为各需求公司编制公告/通知书时，落款此前恒取登录人
+   * 公司与项目对不上。无 pmiProjectId、PMI 不存在或无归属时回退登录人公司
+   * （独立编写入口 /tender-write 口径不变）。
+   */
+  private async resolveOwnerCompanyForExport(
+    user: { sub?: string } | undefined,
+    pmiProjectId?: string | null,
+  ): Promise<string | null> {
+    const pid = pmiProjectId?.trim();
+    if (pid) {
+      const pmi = await this.prisma.projectManagementItem.findUnique({
+        where: { id: pid },
+        select: { companyName: true, companyId: true },
+      });
+      const snapshot = pmi?.companyName?.trim();
+      if (snapshot) return snapshot;
+      if (pmi?.companyId) {
+        const company = await this.prisma.company.findUnique({
+          where: { id: pmi.companyId },
+          select: { name: true },
+        });
+        const name = company?.name?.trim();
+        if (name) return name;
+      }
+    }
+    return this.resolveOwnerCompanyName(user);
+  }
+
   /** 草稿中的监督块四字段 → 租户替换令牌（未填字段不替换，保留模板原样） */
   private supervisionFromDraft(
     draft: Record<string, unknown> | undefined,
@@ -735,11 +766,12 @@ export class TenderWriteService {
       xmlToRender = this.adjustWinningBidTableRows(xmlToRender, draft as Record<string, string>);
     }
 
-    // 显式占位符填充（2026-10-09 二期）：公司名/监督块按当前用户公司与公告草稿填入。
+    // 显式占位符填充（2026-10-09 二期）：公司名/监督块按公告草稿填入；落款公司
+    // 2026-12-08 起项目绑定场景按 PMI 归属公司（见 resolveOwnerCompanyForExport）。
     // 安全网先于渲染（2026-12-07 修复，见 renderTemplateWithTenantNet）：此前「先渲染
     // 后安全网」把用户填的值当模板固定串二次替换——联系人=王先生时被监督人值整段
     // 覆盖（联系/监督串位）、监督人/电话含固定串时尾元素重复（xxx、yyy、yyy）
-    const ownerCompanyName = await this.resolveOwnerCompanyName(user);
+    const ownerCompanyName = await this.resolveOwnerCompanyForExport(user, dto.pmiProjectId);
     const supervisionTokens = this.supervisionFromDraft(dto.draft);
     const updatedXml = renderTemplateWithTenantNet(
       xmlToRender,
@@ -1195,9 +1227,10 @@ export class TenderWriteService {
     }
 
     const replacementPlan = buildNotificationLetterPlan(dto);
-    // 显式占位符填充（2026-10-09 二期）：{{采购人名称}}（落款公司）按当前用户公司。
+    // 显式占位符填充（2026-10-09 二期）：{{采购人名称}}（落款公司）项目绑定场景按
+    // PMI 归属公司（2026-12-08，见 resolveOwnerCompanyForExport），独立编写按登录人公司。
     // 安全网先于渲染（2026-10-09 二期 + 2026-12-07 顺序修复，见 renderTemplateWithTenantNet）
-    const ownerCompanyName = await this.resolveOwnerCompanyName(user);
+    const ownerCompanyName = await this.resolveOwnerCompanyForExport(user, dto.pmiProjectId);
     const tenantedXml = renderTemplateWithTenantNet(
       documentXml,
       [...replacementPlan, ...buildTenantPlaceholderReplacements(ownerCompanyName)],

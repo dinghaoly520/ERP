@@ -1,6 +1,7 @@
 import { api } from '../api';
 import { toApiError } from '@water-erp/client';
 import { apiFetch } from './api-fetch';
+import { parseJsonResponse } from './auth';
 import { resolvePending, type PendingPollOptions } from './pm-pending';
 
 /* ── 信息发布中心视图模型 ── */
@@ -374,6 +375,8 @@ export async function exportAnnouncementDocument(payload: {
   category: AnnouncementCategory;
   draft: AnnouncementDraft;
   projectCode?: string;
+  /** 项目绑定导出（2026-12-08）：落款（采购人）按 PMI 归属公司而非登录人公司 */
+  pmiProjectId?: string;
 }) {
   const response = await apiFetch(`${API_BASE}/tender-write/export-announcement`, {
     method: "POST",
@@ -401,6 +404,8 @@ export async function buildAnnouncement(payload: {
   category: AnnouncementCategory;
   draft: AnnouncementDraft;
   projectCode?: string;
+  /** 项目绑定生成（2026-12-08）：落款（采购人）按 PMI 归属公司而非登录人公司 */
+  pmiProjectId?: string;
 }): Promise<{ blob: Blob; fileName: string; textContent: string; contentHtml?: string }> {
   const response = await apiFetch(`${API_BASE}/tender-write/build-announcement`, {
     method: "POST",
@@ -435,6 +440,15 @@ export type WinningBidImporter = {
   name: string;
   price: string;
 };
+
+/** 公司列表（发布单位选择器用，2026-12-08）：admin 新建公告可选「/」或代任意公司发布 */
+export async function listPublisherCompanies(): Promise<Array<{ id: string; name: string }>> {
+  const response = await apiFetch(`${API_BASE}/companies`, { credentials: 'include' });
+  if (!response.ok) {
+    throw await toApiError(response, '公司列表加载失败，请稍后重试。');
+  }
+  return parseJsonResponse<Array<{ id: string; name: string }>>(response);
+}
 
 export async function importWinningBidFromPdf(
   file: File,
@@ -555,6 +569,7 @@ export async function extractNotificationData(
 
 export async function exportNotificationLetter(
   draft: NotificationLetterDraft,
+  opts?: { pmiProjectId?: string },
 ) {
   const response = await apiFetch(
     `${API_BASE}/tender-write/export-notification`,
@@ -562,7 +577,7 @@ export async function exportNotificationLetter(
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(draft),
+      body: JSON.stringify({ ...draft, pmiProjectId: opts?.pmiProjectId }),
     },
   );
 

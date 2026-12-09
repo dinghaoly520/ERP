@@ -206,8 +206,9 @@ export default function NoticeDetailPage() {
                 {ann.type === 'BID_NOTICE' && typeof ann.metadata?.method === 'string' && ann.metadata.method.trim() ? ann.metadata.method.trim() : typeLabel[ann.type]}
                 {projectCode && <span> · 项目编号 <span className="font-mono font-semibold tracking-tight text-[var(--accent-strong)]">{projectCode}</span></span>}
                 {ann.publishDate && <span> · {new Date(ann.publishDate).toLocaleDateString('zh-CN')} 发布</span>}
-                {/* 发布单位（2026-10-16）：发布的公告必须标明公司——写时快照 */}
-                {ann.companyName && <span> · 发布单位：{ann.companyName}</span>}
+                {/* 发布单位（2026-10-16）：发布的公告必须标明公司——写时快照；
+                    平台级「/」公告（2026-12-08）显示「/」 */}
+                <span> · 发布单位：{ann.companyName || '/'}</span>
               </div>
             </div>
           </div>

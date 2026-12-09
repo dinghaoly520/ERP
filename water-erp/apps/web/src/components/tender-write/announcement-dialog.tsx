@@ -280,7 +280,7 @@ function BidderEditor({
               className={`${commonInputClass} w-36`}
             />
             {/* 中标标记（2026-12-08 多家中标）：第六点以勾选行集合生成（无勾选回退第一名） */}
-            <label className="flex shrink-0 cursor-pointer items-center gap-1 text-xs text-[color:var(--muted-foreground)]" title="勾选的行即第六点的中标单位（多家并列可勾多行；无勾选时按第一名）">
+            <label className="flex shrink-0 cursor-pointer items-center gap-1 text-xs text-[color:var(--muted-foreground)]">
               <input
                 type="checkbox"
                 className="neu-checkbox"
@@ -747,7 +747,8 @@ export function AnnouncementDialog({
   const [supervisorPickerOpen, setSupervisorPickerOpen] = useState(false);
   // 开标地点条目选择（2026-11-12 与采购文件编写同款）：公司信息管理维护的地点条目单选
   const [placePickerOpen, setPlacePickerOpen] = useState(false);
-  // 当前用户公司名（预览公司名与监督部门默认值用）——取不到时预览按平台主公司口径展示
+  // 登录人公司名（落款兜底）：预览公司名项目归属公司优先（2026-12-08，见预览传参处）；
+  // 取不到时预览按平台主公司口径展示
   const [companyName, setCompanyName] = useState<string | null>(null);
   // 本公司维护信息（2026-10-10 联动）：监督块与采购人联系方式空缺时预填
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo | null>(null);
@@ -1597,6 +1598,8 @@ export function AnnouncementDialog({
         category,
         draft,
         projectCode: project?.projectCode || undefined,
+        // 项目绑定导出：落款（采购人）按 PMI 归属公司而非登录人公司（2026-12-08）
+        pmiProjectId: project?.id || undefined,
       });
       const saved = await saveFileWithPicker(result.blob, result.fileName);
       if (saved) {
@@ -1793,7 +1796,7 @@ export function AnnouncementDialog({
                       tenderType={tenderType}
                       category={category!}
                       draft={draft}
-                      companyName={companyName ?? undefined}
+                      companyName={project?.companyName?.trim() || companyName || undefined}
                       onValueChange={handlePreviewValueChange}
                     />
                   )}
