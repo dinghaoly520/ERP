@@ -228,8 +228,8 @@ function BidderEditor({
           <label className="flex shrink-0 items-center gap-1.5 text-xs text-[color:var(--muted-foreground)]">
             公示列
             <NeuSelect
-              value={discountMode ? "discount" : "price"}
-              onChange={(e) => onChange("bidderPriceMode", e.target.value === "discount" ? "discount" : "")}
+              value={scoreMode ? "score" : discountMode ? "discount" : "price"}
+              onChange={(e) => onChange("bidderPriceMode", e.target.value === "price" ? "" : e.target.value)}
               className="w-[150px]"
               panelMinWidth={160}
               aria-label="公示列"
