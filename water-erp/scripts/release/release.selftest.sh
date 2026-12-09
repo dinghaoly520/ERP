@@ -30,7 +30,7 @@ check_fail() {
 # 当时自测没覆盖到，跑到第 0 步才报「need_cmd: 未找到命令」）。这里按名字逐个核对，两头都查：
 # 名单里的都要有定义，_lib.sh 里新加了函数也要登记到名单
 say "0 共用函数一个不少"
-LIB_FUNCS="say ok tilde _drop_portal_holds tar_image_id info warn die hr on_err trap_onerr on_exit _run_exit_hooks take_lock release_lock packing_now confirm have_cmd need_cmd mval sha256_of untracked_in_context dockerignored _tar_manifest tar_repo_tags tar_layers _decompress tar_layer_file tar_config_json tar_label tar_created tar_is_intact tar_tags_text api_tar_tag_ok api_fp_of_tar portal_fp_of_tar fp_commit http_via json_online_enabled t_start elapsed wait_container show_logs detect_compose patch_ocr_compose set_compose_var read_ocr_labels container_env_names env_value_len set_env_switch ocr_swap_tag ocr_compose ensure_env_ocr portal_deploy_tar untagged_images to_epoch list_portal_services make_ocr_smoke_pdf ocr_smoke_via ocr_egress_probe ocr_service_version ocr_image_sources ocr_unittest make_ocr_text_pdf ocr_text_smoke_via ocr_keep_replaced free_bytes human_bytes file_bytes"
+LIB_FUNCS="say ok tilde _drop_portal_holds tar_image_id info warn die hr on_err trap_onerr on_exit _run_exit_hooks take_lock release_lock packing_now confirm have_cmd need_cmd mval sha256_of untracked_in_context dockerignored _tar_manifest tar_repo_tags tar_layers _decompress tar_layer_file tar_config_json tar_label tar_created tar_is_intact tar_tags_text api_tar_tag_ok api_fp_of_tar portal_fp_of_tar fp_commit http_via json_online_enabled t_start elapsed wait_container show_logs detect_compose patch_ocr_compose set_compose_var read_ocr_labels container_env_names env_value_len set_env_switch ocr_swap_tag ocr_compose ensure_env_ocr portal_deploy_tar untagged_images to_epoch list_portal_services make_ocr_smoke_pdf ocr_smoke_via ocr_egress_probe ocr_service_version ocr_image_sources ocr_unittest make_ocr_text_pdf ocr_text_smoke_via ocr_keep_replaced ocr_swap_undo free_bytes human_bytes file_bytes"
 missing=""
 for fn in $LIB_FUNCS; do [ "$(type -t "$fn" 2>/dev/null)" = function ] || missing="$missing $fn"; done
 check "名单里的函数都有定义" "" "$missing"
@@ -460,6 +460,66 @@ check "原来的构建已经不在了：不留（返回 1、没有留档标签�
 case "$(cat "$T/diag")" in *"找不到了"*) pass "原来的构建已经不在了：提醒了一句" ;; *) fail "原来的构建已经不在了：没有提醒（$(head -2 "$T/diag")）" ;; esac
 
 check "23-be-deploy-ocr.sh 接上了：导入前后比对镜像、回退记录可以指向留档的构建" 2 "$(grep -cE 'ocr_keep_replaced "|\.release-prev-tag' "$HERE/23-be-deploy-ocr.sh")"
+# ══ 9 「现在重建？」被拒以后：这一次改过的都还原 ═════════════════════════════════════
+say "9 「现在重建？」被拒以后：还原"
+swap_state() {   # 现场的样子
+    printf '编排=%s 插值=%s 编排备份=%s 插值备份=%s env.ocr=%s' \
+        "$(sed -n 's/^image: water-erp-ocr://p' "$T/sw/compose.yml")" \
+        "$([ -f "$T/sw/.env" ] && cat "$T/sw/.env" || echo 无文件)" \
+        "$([ -f "$T/sw/compose.bak" ] && echo 有 || echo 无)" \
+        "$([ -f "$T/sw/env.bak" ] && echo 有 || echo 无)" \
+        "$([ -f "$T/sw/.env.ocr" ] && echo 有 || echo 无)"
+}
+swap_setup() {   # 摆出 ocr_swap_tag 问「现在重建？」之前的样子：编排文件已改（备份留着）、插值变量已设（原文件备份了）、.env.ocr 是这次新建的
+    rm -rf "$T/sw"; mkdir -p "$T/sw"
+    printf 'image: water-erp-ocr:1.3.0\n' >"$T/sw/compose.bak"; printf 'OCR_TAG=1.3.0\n' >"$T/sw/env.bak"
+    printf 'image: water-erp-ocr:1.4.0\n' >"$T/sw/compose.yml"; printf 'OCR_TAG=1.4.0\n' >"$T/sw/.env"; : >"$T/sw/.env.ocr"
+    COMPOSE="$T/sw/compose.yml"; OCR_DIR="$T/sw"; OCR_PENV="$T/sw/.env"; OCR_BKP="$T/sw/compose.bak"
+    OCR_PENV_TOUCHED=1; OCR_PENV_HAD=1; OCR_PENV_BKP="$T/sw/env.bak"; ENV_OCR_CREATED=1
+}
+swap_undo() { swap_setup; ( OCR_SWAP_ARMED="${1:-1}"; ocr_swap_undo ) >"$T/diag" 2>&1; }
+swap_undo 0
+check "没布防（确认早就过了，或还没问到）：什么都不动" "编排=1.4.0 插值=OCR_TAG=1.4.0 编排备份=有 插值备份=有 env.ocr=有" "$(swap_state)"
+swap_undo 1
+check "布防了：编排文件取回备份，备份删掉" "编排=1.3.0 编排备份=无" "$(swap_state | cut -d' ' -f1,3)"
+check "插值变量还原成原来的值，备份删掉" "插值=OCR_TAG=1.3.0 插值备份=无" "$(swap_state | cut -d' ' -f2,4)"
+check "这次新建的 .env.ocr 删掉" "env.ocr=无" "$(swap_state | cut -d' ' -f5)"
+check "提示按实情说" "这一次改过的已经还原：编排文件 插值文件 新建的 .env.ocr。容器没动" "$(sed 's/^ *//' "$T/diag")"
+swap_setup; rm -f "$T/sw/env.bak"; : >"$T/sw/.env.ocr"
+( OCR_PENV_HAD=0; OCR_PENV_BKP=""; OCR_SWAP_ARMED=1; ocr_swap_undo ) >"$T/diag" 2>&1
+check "插值文件原本没有（这次新建的）：删掉" "插值=无文件 插值备份=无" "$(swap_state | cut -d' ' -f2,4)"
+check "插值文件原本没有：提示里照实说" "这一次改过的已经还原：编排文件 新建的插值文件 新建的 .env.ocr。容器没动" "$(sed 's/^ *//' "$T/diag")"
+swap_setup
+( OCR_PENV_TOUCHED=0; OCR_PENV_HAD=0; OCR_PENV_BKP=""; OCR_SWAP_ARMED=1; ocr_swap_undo ) >"$T/diag" 2>&1
+check "标签写死在编排里的部署（没动过插值文件）：插值文件不碰" "插值=OCR_TAG=1.4.0 插值备份=有" "$(swap_state | cut -d' ' -f2,4)"
+check "标签写死在编排里的部署：提示里不提插值文件" "这一次改过的已经还原：编排文件 新建的 .env.ocr。容器没动" "$(sed 's/^ *//' "$T/diag")"
+# 真走一遍退出那一步：confirm 在没有终端时 die，退出收尾要把文件还原
+cat >"$T/cancel.sh" <<'X'
+. "$1"; trap_onerr
+COMPOSE="$2/compose.yml"; OCR_DIR="$2"; OCR_BKP="$2/compose.bak"; OCR_PENV="$2/.env"
+OCR_PENV_TOUCHED=1; OCR_PENV_HAD=1; OCR_PENV_BKP="$2/env.bak"; ENV_OCR_CREATED=1
+on_exit ocr_swap_undo; OCR_SWAP_ARMED=1
+confirm "现在重建？"
+OCR_SWAP_ARMED=0
+X
+if have_cmd setsid; then
+    swap_setup; rc=0
+    setsid -w bash "$T/cancel.sh" "$HERE/_lib.sh" "$T/sw" </dev/null >"$T/diag" 2>&1 || rc=$?
+    check "没有终端：确认那一步退出（退出码 1），退出时还原了" "rc=1 编排=1.3.0 插值=OCR_TAG=1.3.0 编排备份=无 插值备份=无 env.ocr=无" "rc=$rc $(swap_state)"
+    case "$(cat "$T/diag")" in *"没有终端"*"已经还原"*) pass "没有终端：报错里既有「加 --yes 重跑」的提示，也有还原的那一句" ;; *) fail "没有终端：报错里缺「没有终端」或「已经还原」（$(head -3 "$T/diag")）" ;; esac
+else
+    info "（本机没有 setsid，跳过「没有终端」那两条）"
+fi
+if have_cmd script; then
+    swap_setup; rc=0
+    script -qec "bash '$T/cancel.sh' '$HERE/_lib.sh' '$T/sw'" /dev/null <<< "n" >"$T/diag" 2>&1 || rc=$?
+    check "回答 n：确认那一步退出（退出码 1），退出时还原了" "rc=1 编排=1.3.0 插值=OCR_TAG=1.3.0 编排备份=无 插值备份=无 env.ocr=无" "rc=$rc $(swap_state)"
+else
+    info "（本机没有 script，跳过「回答 n」那一条）"
+fi
+# 绊线：三句都要在 ocr_swap_tag 里——登记退出收尾、提问前布防、确认通过后撤防
+check "ocr_swap_tag 里登记了退出收尾 ocr_swap_undo，提问前布防、确认通过后撤防" 3 \
+    "$(sed -n '/^ocr_swap_tag() {/,/^}/p' "$HERE/_lib.sh" | grep -cE '^[[:space:]]*(on_exit ocr_swap_undo|OCR_SWAP_ARMED=[01])')"
 # 装了 docker compose 就把改完的样本交给它校验语法（样本里的 .env.ocr 要存在，不然 env_file 报找不到）
 if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     mkdir -p "$T/validate"; : >"$T/validate/.env.ocr"; : >"$T/validate/.env.common"; : >"$T/validate/.env.other"

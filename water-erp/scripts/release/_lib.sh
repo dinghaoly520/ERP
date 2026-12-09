@@ -484,6 +484,7 @@ set_env_switch() {
 # 成功返回 0：OCR_OLD_TAG（换之前容器用的镜像，可能是空）、OCR_BKP（编排备份）、OCR_SVC 留在全局变量里。
 # $3=1 是演练：打印编排文件会怎么改就返回，不动任何东西。失败一律 die。
 # $4=1 表示外层已经问过确认、这里不再问（第 D 步开关在线识别时用：镜像标签不变，只按新的环境文件重建）。
+# 「现在重建？」被拒（回答不是 y、没有终端）时，这一次改过的文件由退出收尾 ocr_swap_undo 还原；up 之后的失败不还原，按报错里的办法手工处理。
 ocr_swap_tag() { # $1=新标签 $2=日志文件 $3=演练 0/1 [$4=不再确认 0/1] [$5=不改「上一个版本」的记录 0/1]
     local tag="$1" log="$2" dry="$3" noask="${4:-0}" keep_prev="${5:-0}"
     local name="water-erp-be-ocr" svc penv diag bkp var diag2 msg cmd_text
@@ -540,9 +541,15 @@ ocr_swap_tag() { # $1=新标签 $2=日志文件 $3=演练 0/1 [$4=不再确认 0
         say "演练结束：没改文件、没动容器"
         return 0
     fi
+    on_exit ocr_swap_undo      # 只在「现在重建？」那一处布防，见 ocr_swap_undo
     cat "${COMPOSE}.tmp-release" >"$COMPOSE"      # 这样写保留原来的属主与权限
     rm -f "${COMPOSE}.tmp-release"
-    [ -z "$var" ] || set_compose_var "$penv" "$var" "$tag"
+    if [ -n "$var" ]; then
+        # 插值文件先备份：「现在重建？」被拒时按它还原（ocr_swap_undo）；换成了以后备份删掉
+        OCR_PENV_TOUCHED=1; OCR_PENV_HAD=0; OCR_PENV_BKP=""
+        if [ -f "$penv" ]; then OCR_PENV_HAD=1; OCR_PENV_BKP="${penv}.bak-release-$(date +%Y%m%d-%H%M%S)"; cp -p "$penv" "$OCR_PENV_BKP"; fi
+        set_compose_var "$penv" "$var" "$tag"
+    fi
     # 环境文件要先建好再校验：编排里挂了它，compose 校验时会去找这个文件
     say "环境文件 ${OCR_DIR}/.env.ocr"
     ensure_env_ocr "$OCR_DIR"
@@ -559,7 +566,11 @@ ${msg}"
     say "重建识别容器"
     cmd_text="${DC[*]}${OCR_PENV_ARGS[@]+ ${OCR_PENV_ARGS[*]}} -f ${OCR_COMPOSE_BASE} up -d --no-deps --force-recreate ${svc}"
     info "将在 ${OCR_DIR} 下执行：${cmd_text}"
-    [ "$noask" = 1 ] || confirm "现在重建？识别服务中断不到 1 分钟——这段时间接口里用到文字识别的功能（上传扫描件的文字提取、AI 分析取正文）会排队或报识别服务不可用，其余功能不受影响。"
+    if [ "$noask" != 1 ]; then
+        OCR_SWAP_ARMED=1          # 从这里到确认通过之间退出（回答不是 y、没有终端）都算取消——退出收尾还原这一次改过的
+        confirm "现在重建？识别服务中断不到 1 分钟——这段时间接口里用到文字识别的功能（上传扫描件的文字提取、AI 分析取正文）会排队或报识别服务不可用，其余功能不受影响。"
+        OCR_SWAP_ARMED=0
+    fi
     ocr_compose up -d --no-deps --force-recreate "$svc" 2>&1 | tee "$log" \
         || die "up 没成功。编排文件已经是改过的——还原：cp -p '${bkp}' '${COMPOSE}'
 旧容器可能已经被删了：还原编排文件后 cd ${OCR_DIR} && ${DC[*]} -f ${OCR_COMPOSE_BASE} up -d ${svc} 把旧的起回来（完整输出在 ${log}）"
@@ -580,6 +591,7 @@ ${msg}"
     # 回退本身也不改这份记录（keep_prev）：记的始终是「上一次往前换之前的那一个」。不然回退一次以后记录里就成了
     # 被换掉的那个坏版本，再跑一次回退就又把它换回来（2026-12-04 仿真里实测到：连跑两次，第二次把坏版本换回来了）
     [ "$keep_prev" = 1 ] || [ -z "$OCR_OLD_TAG" ] || [ "$OCR_OLD_TAG" = "water-erp-ocr:${tag}" ] || printf '%s\n' "$OCR_OLD_TAG" >"$OCR_DIR/.release-prev-tag"
+    [ -z "$OCR_PENV_BKP" ] || rm -f "$OCR_PENV_BKP"      # 换成了，插值文件的备份用不着了
 }
 
 # 在识别服务的目录里执行一条 compose 命令（自动带上它的插值文件与编排文件）
@@ -986,6 +998,31 @@ ocr_keep_replaced() {
         die "给原来的构建（${before:7:12}）打留档标签失败（docker tag）。先别接着换容器——换了以后回退不到它。
 手工打上再重跑本步：docker tag ${before} water-erp-ocr:prev-${image#water-erp-ocr:}-$(date +%Y%m%d-%H%M%S)"
     }
+}
+# ── 「现在重建？」被拒以后还原（ocr_swap_tag 的退出收尾）───────────────────────────────
+# ocr_swap_tag 改编排文件、设插值变量、建 .env.ocr 都在问「现在重建？」之前。只在提问那一处布防（OCR_SWAP_ARMED=1），
+# 确认通过就撤防；退出时还布着防（回答不是 y、没有终端），这里把这一次改过的还原：编排文件取回备份、插值变量还原、
+# 这次新建的 .env.ocr 删掉。容器本来就没动。up 之后的失败不经过这里——那时旧容器可能已经没了，按报错里的办法手工还原
+OCR_SWAP_ARMED=0; OCR_PENV_TOUCHED=0; OCR_PENV_HAD=0; OCR_PENV_BKP=""
+ocr_swap_undo() {
+    [ "${OCR_SWAP_ARMED:-0}" = 1 ] || return 0
+    OCR_SWAP_ARMED=0
+    local done=""
+    if [ -n "${OCR_BKP:-}" ] && [ -f "$OCR_BKP" ]; then
+        if cat "$OCR_BKP" >"$COMPOSE" 2>/dev/null; then rm -f "$OCR_BKP"; done="${done} 编排文件"
+        else warn "编排文件没还原成——手工还原：cp -p '${OCR_BKP}' '${COMPOSE}'"; fi
+    fi
+    if [ "${OCR_PENV_TOUCHED:-0}" = 1 ]; then
+        OCR_PENV_TOUCHED=0
+        if [ "$OCR_PENV_HAD" = 1 ]; then
+            if cat "$OCR_PENV_BKP" >"$OCR_PENV" 2>/dev/null; then rm -f "$OCR_PENV_BKP"; done="${done} 插值文件"
+            else warn "插值文件没还原成——手工还原：cp -p '${OCR_PENV_BKP}' '${OCR_PENV}'"; fi
+        else
+            rm -f "$OCR_PENV" && done="${done} 新建的插值文件"
+        fi
+    fi
+    if [ "${ENV_OCR_CREATED:-0}" = 1 ]; then rm -f "$OCR_DIR/.env.ocr"; ENV_OCR_CREATED=0; done="${done} 新建的 .env.ocr"; fi
+    [ -z "$done" ] || info "这一次改过的已经还原：${done# }。容器没动"
 }
 # free_bytes <目录>：这个目录所在文件系统还剩多少字节
 free_bytes() { df -Pk "$1" | awk 'NR==2{printf "%.0f", $4*1024}'; }   # printf 而不是 print：大数不会被 awk 写成科学计数法
