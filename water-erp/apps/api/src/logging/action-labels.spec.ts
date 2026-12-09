@@ -97,7 +97,6 @@ describe('中文动作名三级来源（设计稿 6.6）', () => {
       'GET /api/expert/projects/:projectId/my-scores',
       'GET /api/knowledge',
       'GET /api/opening-hall/:projectId/messages',
-      'GET /api/platform-push/pending',
       'GET /api/procurements',
       'GET /api/project-management',
       'GET /api/project-management/project-attributions',

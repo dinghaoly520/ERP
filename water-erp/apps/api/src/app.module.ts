@@ -11,8 +11,6 @@ import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { CompanyScopeModule } from './company/company-scope';
 import { BidModule } from './bid/bid.module';
-import { SupervisionPushModule } from './supervision-push/supervision-push.module';
-import { PlatformPushModule } from './platform-push/platform-push.module';
 import { SupplierModule } from './supplier/supplier.module';
 import { NotificationModule } from './notification/notification.module';
 import { UploadModule } from './upload/upload.module';
@@ -84,8 +82,6 @@ import { RequestMetaGuard } from './logging/request-meta.guard';
     VerificationModule,
     AuthModule,
     BidModule,
-    SupervisionPushModule,
-    PlatformPushModule,
     SupplierModule,
     NotificationModule,
     UploadModule,

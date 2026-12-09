@@ -50,9 +50,9 @@ describe('assertBidProjectNotPastRound', () => {
  *  （含 tx 复查径）。reopenFromAborted：旧重启路径无前端调用方但端点存活，穿闸会建撞轮
  *  BP + 清当前轮 PMI 字段。assignHost：不改派历史轮主持人。
  *  其余多数 bid 写端点依赖阶段状态机（旧轮恒为 ABORTED/ARCHIVED 终态已挡住）。
- *  显式豁免：platform-push dispatch（条目是公告/合同域，383 号文法定报送，旧轮流标公告
- *  仍可报）；swap-expert（终态已被 EXPERT_SWAP_LOCKED 双保险）；bond-return/bond-ledger
- *  （流标后退还旧轮供应商保证金是合法收尾业务）。 */
+ *  显式豁免：swap-expert（终态已被 EXPERT_SWAP_LOCKED 双保险）；bond-return/bond-ledger
+ *  （流标后退还旧轮供应商保证金是合法收尾业务）。platform-push dispatch 曾按「公告/合同域
+ *  383 号文法定报送」豁免——该模块已于 2026-12-09 整体下线删除。 */
 describe('旧轮写闸接线', () => {
   const GUARDED: Array<[string, string]> = [
     ['./bid.service.ts', 'updateProject'],
@@ -66,7 +66,6 @@ describe('旧轮写闸接线', () => {
     ['./bid.service.ts', 'assignHost'],
     ['./bid-opening-record.service.ts', 'setOpeningFieldConfig'],
     ['./bid-score-standard.service.ts', 'assertScoreItemsEditable'],
-    ['../supervision-push/supervision-push.service.ts', 'push'],
   ];
 
   test.each(GUARDED)('%s：%s() 方法体内调用旧轮闸', (file, method) => {
