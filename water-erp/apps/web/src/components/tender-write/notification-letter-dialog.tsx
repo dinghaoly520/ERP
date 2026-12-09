@@ -39,9 +39,8 @@ import { PurchaserPickerDialog } from "./purchaser-picker-dialog";
 import { fetchCurrentUser } from "@/lib/api/auth";
 import { userFacingMessage } from '@water-erp/client';
 
-/** 公示载体公告类型 → 中文名（publicity-status.announcement.type 展示用；系统实际只有中标公告一轨） */
-/** 公示载体类型名——用 shared 单一来源标签表（2026-11-09：本地残缺映射致存量
- *  PRE_WIN_NOTICE/WIN_NOTICE 载体裸出英文枚举） */
+/** 公示载体类型名（publicity-status.announcement.type 展示用；系统实际只有中标公告一轨）——
+ *  shared 单一来源标签表（2026-11-09：本地残缺映射致载体裸出英文枚举） */
 const PUBLICITY_CARRIER_LABEL: Record<string, string> = { ...ANNOUNCEMENT_TYPE_LABELS };
 
 function downloadBlobFile(blob: Blob, fileName: string) {
@@ -987,7 +986,6 @@ export function NotificationLetterDialog({
   );
 }
 
-/** Inline preview of the notification letter */
 /** Convert YYYY-MM-DD date input to Chinese date format: 2026年6月10日 */
 function toChineseDate(dateStr: string): string {
   if (!dateStr) return "";

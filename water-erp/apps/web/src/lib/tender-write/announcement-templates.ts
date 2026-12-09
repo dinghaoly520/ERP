@@ -449,9 +449,8 @@ export const WINNING_BID_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
 
 // ─── 获取字段配置 ───
 
-// ─── 变更/补遗公告 字段配置（2026-11-11 变更体系）——两类共用；轮次/理由/内容
-//     由变更弹窗经 initialDraftPatch 注入，公示期/监督块/落款与流标公告同款 ───
-// ─── 变更公告 字段配置（2026-11-12 拆分：两类各自表单与文案，不再共用）───
+// ─── 变更公告 字段配置（2026-11-11 变更体系；2026-11-12 拆分：两类各自表单与文案）───
+//     轮次/理由/内容由变更弹窗经 initialDraftPatch 注入，公示期/监督块/落款与流标公告同款
 export const CHANGE_NOTICE_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
   { key: "projectName", label: "项目名称", placeholder: "请输入项目名称", autoFill: "projectName" },
   { key: "projectCode", label: "项目编号", placeholder: "请输入项目编号" },
