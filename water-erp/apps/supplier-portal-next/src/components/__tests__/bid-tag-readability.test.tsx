@@ -2730,9 +2730,10 @@ test('校准：样式表原文里会被共用的去注释吃掉规则的写法�
 
 // ───────────── 其余标签：公告标签、大厅标签、结果标签（本地票 136q）─────────────
 //
-// 公告标签 .ann-tag（公告中心、公告详情、中标通知书，七个变体）、大厅标签 .hall-tag（开标大厅，两个变体）的文字色
-// 和 .b-tag 是同一组浅色：白底上 2.04–3.08:1、灰底上 2.80:1，大厅里内联写着同色文字的两处 2.14–2.71:1，
-// 带 text-success 的四处 2.71:1（正文要求 4.5:1）。改法和 .b-tag 一样：文字统一用常规文字色，色调靠底色和边框区分。守着：
+// 公告标签 .ann-tag（公告中心、公告详情、中标通知书，七个变体）、大厅标签 .hall-tag（开标大厅，三个变体）的文字色
+// 和 .b-tag 是同一组浅色：白底上 2.04–3.08:1、灰底上 2.80:1；大厅里按状态在行内写同色文字的两处是 2.14–3.17:1
+// （待解密 2.14、解密成功 2.60、解密失败 3.17），带 text-success 的四处 2.60:1（正文要求 4.5:1）。
+// 改法和 .b-tag 一样：文字统一用常规文字色，色调靠底色和边框区分。守着：
 //  - 样式表：给这两组标签本身设文字颜色的只有各自基础类那一条（.ann-tag、.hall-tag），值是常规文字色、是顶层规则；
 //    各变体的规则还在，底色和边框照旧按色调区分（大厅的「唱标 ≠ 投递」本来就是透明底，只看边框），
 //    公告标签七个两两不同——文字统一了以后色调只靠它们；
@@ -2746,13 +2747,20 @@ test('校准：样式表原文里会被共用的去注释吃掉规则的写法�
 //    是按状态算出来的，写在行内；文字颜色、透明度、滤镜、重新定义 --foreground 的都会让字不是常规文字色；写成字符串的、
 //    经过变量函数的、对象里有展开的认不出）；不展开属性。这组标签的类名只写在标签的 className 上
 //    （查询用的选择器、data-* 里写了的算写到别处）；
+//    标签的边框色要有来源：带着设了色调的变体类，或者在行内样式里写边框色。基础类里写了 border 简写、又没有分层，
+//    边框色跟着文字色走——文字改成常规文字色以后，「签名」「与投递一致」四个标签的边框就由绿变深了（评审抓到的）；
+//    所以底色、边框不用工具类写：bg-、border- 开头的工具类压不过没分层的基础类和变体类，写和不写一样、或者只生效一半；
 //  - 清单：全门户写到这两组标签的源码文件都在清单里；
 //  - 项目详情页结果卡的结果标签（内联写法，没有自己的类）：文字颜色直接写常规文字色，不从结果对照表取
 //    （对照表里「受邀 · 未投递」是弱化色），底色照旧从对照表取；不带设文字颜色的工具类和自带颜色的手写类，不展开属性。
 //    它外面那层标题行（.bc-hd）自己设了次级文字色——去掉行内的文字颜色不会落回常规文字色，所以是明写。
 // 口径（可以改）：从别的文件引入的变量、函数、组件里拼着的类名读不到；对照表按写下来的初值认，之后改它哪一项的（T.A = …）看不出来；
-//  按容器、元素类型选到标签的选择器（.hall-desc td span）不查；
-// 样式表里给标签里面的元素设颜色的规则不查；让字变淡的透明度、滤镜工具类不在这里管。
+//  三元另一支里没有这组类名的（undefined、空串、别的类）不要求带基础类——那一支里它不是标签；
+//  按容器、元素类型选到标签的选择器（.hall-desc td span）、按属性选到的（[class*="ann-tag"]）不查；
+//  样式表里给标签里面的元素设颜色的规则不查，外面一层给里面的元素设颜色的（[&_span]:text-…）也不查；
+//  让字变淡的透明度、滤镜（工具类和样式表规则）不在这里管；
+//  内联样式只认底色、边框那六个属性，别的（圆角、内边距，值为 undefined 的也算）照拦——这份用例分不清哪些会让字变色；
+//  条件块里（@media print）给标签设文字颜色照拦；结果标签的文字颜色只认 var(--foreground) 这一种写法（var(--fg) 值相同也拦）。
 
 /** 公告标签：基础类 ann-tag，或变体 ann-tag--…（--sm、--lg 是尺寸，--primary 这些是色调） */
 const isAnnTagClassName = (name: string): boolean => name === 'ann-tag' || /^ann-tag--[\w-]+$/.test(name);
@@ -2770,6 +2778,24 @@ const HALL_TAG_FILES = ['app/(main)/my-bids/[projectId]/opening-hall/page.tsx'];
 const OUTCOME_PAGE = 'app/(main)/bids/[id]/page.tsx';
 /** 标签上内联样式只许写的属性：底色、边框 */
 const TAG_STYLE_OK = new Set(['background', 'backgroundColor', 'border', 'borderColor', 'borderWidth', 'borderStyle']);
+/** 两组标签设了色调的变体：[选择器, 是不是有底色]（尺寸变体 --sm、--lg 不设色调，不在里面）。
+ *  新增变体时在这里加一行——标签的边框色从这些变体来，或者在行内样式里写 */
+const TAG_VARIANTS: Array<[string, boolean]> = [
+  ['.ann-tag--primary', true],
+  ['.ann-tag--success', true],
+  ['.ann-tag--warning', true],
+  ['.ann-tag--info', true],
+  ['.ann-tag--light-success', true],
+  ['.ann-tag--light-warning', true],
+  ['.ann-tag--light-info', true],
+  ['.hall-tag--success', true],
+  ['.hall-tag--info', true],
+  ['.hall-tag--warning-plain', false],
+];
+/** 类名里设底色、边框的工具类：bg-、border- 开头的（带 ! 的、带条件前缀的都算） */
+function surfaceUtilities(outcome: string): string[] {
+  return outcome.split(/\s+/).filter(Boolean).filter((raw) => /^(?:bg|border)-/.test(bareUtility(raw)));
+}
 /** 两组标签各一份：名称、清单、认类名的两个判法、基础类 */
 const TAG_FAMILIES: Array<[string, string[], (text: string) => boolean, (name: string) => boolean, string]> = [
   ['公告标签', ANN_TAG_FILES, mentionsAnnTag, isAnnTagClassName, 'ann-tag'],
@@ -2790,21 +2816,9 @@ test('其余标签·样式：给公告标签、大厅标签设文字颜色的只
 });
 
 test('其余标签·样式：各变体的规则还在，边框照旧按色调区分，底色照旧（透明底的只看边框）；同组的几个两两不同', () => {
-  /** [选择器, 是不是有底色] */
-  const variants: Array<[string, boolean]> = [
-    ['.ann-tag--primary', true],
-    ['.ann-tag--success', true],
-    ['.ann-tag--warning', true],
-    ['.ann-tag--info', true],
-    ['.ann-tag--light-success', true],
-    ['.ann-tag--light-warning', true],
-    ['.ann-tag--light-info', true],
-    ['.hall-tag--info', true],
-    ['.hall-tag--warning-plain', false],
-  ];
   /** 选择器 → 底色、边框 */
   const looks = new Map<string, string>();
-  for (const [selector, filled] of variants) {
+  for (const [selector, filled] of TAG_VARIANTS) {
     // 顶层的规则按先后合并，同名属性写在后面的生效
     const props = new Map(allBlocks().filter(([, b]) => b.depth === 0 && byComma(b.head).includes(selector)).flatMap(([, b]) => [...declarations(b.body)]));
     assert.ok(props.size > 0, `${selector} 的规则还在（顶层）`);
@@ -2816,7 +2830,7 @@ test('其余标签·样式：各变体的规则还在，边框照旧按色调区
     );
   }
   for (const [label, , , isOwn] of TAG_FAMILIES) {
-    const mine = variants.map(([selector]) => selector).filter((selector) => isOwn(selector.slice(1)));
+    const mine = TAG_VARIANTS.map(([selector]) => selector).filter((selector) => isOwn(selector.slice(1)));
     assert.equal(new Set(mine.map((selector) => looks.get(selector))).size, mine.length, `${label}：几个变体的底色、边框两两不同——都改成同一种，标签就分不出色调了`);
   }
 });
@@ -3006,29 +3020,63 @@ function mentionsInTree(sf: ts.SourceFile, mention: (text: string) => boolean): 
   return found;
 }
 
-test('其余标签·页面：清单里的文件中，标签带着基础类、类名每一种结果都认得出、自己不带设文字颜色的工具类和自带颜色的手写类；内联样式只写底色和边框，不展开属性', () => {
+/** 一组标签的认法：名称、文本里写到这组类名、是这组自己的类、基础类 */
+type Family = { label: string; mention: (text: string) => boolean; isOwn: (name: string) => boolean; base: string };
+const familyOf = ([label, , mention, isOwn, base]: (typeof TAG_FAMILIES)[number]): Family => ({ label, mention, isOwn, base });
+
+/** 标签类名的一种结果里的问题，每一条是一句原因。不是标签的那一支（三元另一支的 undefined、空串，或者别的类）没有问题——那时它不是标签 */
+function outcomeProblems(outcome: string, family: Family, ownColor: Map<string, string[]>): string[] {
+  if (outcome.includes('?')) {
+    return ['标签的类名认不出（只认字符串、模板串、三元、字面量用加号拼的，和从本文件顶层的对照表里取的）——把类名直接写在标签上，或者先改这份用例'];
+  }
+  if (!family.mention(outcome)) return [];
+  const classes = outcome.split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  if (!classes.includes(family.base)) out.push(`标签没带基础类 ${family.base}（${outcome}）——文字颜色是它设的`);
+  const toning = textColorClasses(outcome);
+  if (toning.length) out.push(`标签自己带了设文字颜色的工具类（${toning.join(' ')}）——带 ! 的会盖过样式里的常规文字色；不带 ! 的压不过它、不起作用`);
+  const toned = classes.filter((c) => !family.isOwn(c) && ownColor.has(c));
+  if (toned.length) out.push(`标签自己带了自带文字颜色的手写类（${toned.join(' ')}）——会盖过样式里的常规文字色`);
+  const surfaces = surfaceUtilities(outcome);
+  if (surfaces.length) {
+    out.push(
+      `标签的底色、边框用工具类写（${surfaces.join(' ')}）——基础类里写了 border 简写、又没有分层，border- 开头的工具类压不过它，写和不写一样；带底色的变体类也压过 bg- 的。底色和边框写在变体类里，按状态变的写在行内样式里`,
+    );
+  }
+  return out;
+}
+
+/** 标签的边框色没有来源时的一句原因。来源有两个：行内样式里的边框、边框色；它是标签的每一种结果里都带着这组设了色调的变体类 */
+function borderProblem(outcomes: string[], style: InlineStyle, family: Family): string | undefined {
+  const inlineBorder = style.kind === 'object' && style.props.some((p) => p === 'border' || p === 'borderColor');
+  const toned = new Set(TAG_VARIANTS.map(([selector]) => selector.slice(1)).filter(family.isOwn));
+  const tagOutcomes = outcomes.filter(family.mention);
+  const variantBorder = tagOutcomes.length > 0 && tagOutcomes.every((o) => o.split(/\s+/).some((c) => toned.has(c)));
+  if (inlineBorder || variantBorder) return undefined;
+  return `标签的边框色没有来源（${outcomes.join(' ｜ ')}）——带一个设了色调的变体类，或者在行内样式里写 borderColor。基础类里的 border 简写让边框色跟着文字色走，文字是常规文字色，边框就是深色的`;
+}
+
+test('其余标签·页面：清单里的文件中，标签带着基础类、类名每一种结果都认得出、自己不带设文字颜色的工具类和自带颜色的手写类；内联样式只写底色和边框，不展开属性；边框色有来源，底色边框不用工具类写', () => {
   let total = 0;
   // 样式表里自己带文字颜色的手写类
   const ownColor = classesWithOwnColor();
-  for (const [label, files, mention, isOwn, base] of TAG_FAMILIES) {
-    for (const file of files) {
-      for (const { line, outcomes, style, spread } of familyElements(file, mention).found) {
+  for (const entry of TAG_FAMILIES) {
+    const family = familyOf(entry);
+    for (const file of entry[1]) {
+      for (const { line, outcomes, style, spread } of familyElements(file, family.mention).found) {
         total += 1;
-        const at = `${label}·${file} 第 ${line} 行`;
+        const at = `${family.label}·${file} 第 ${line} 行`;
         for (const outcome of outcomes) {
-          assert.ok(!outcome.includes('?'), `${at}：标签的类名认不出（只认字符串、模板串、三元、字面量用加号拼的，和从本文件顶层的对照表里取的）——把类名直接写在标签上，或者先改这份用例`);
-          const classes = outcome.split(/\s+/).filter(Boolean);
-          assert.ok(classes.includes(base), `${at}：标签没带基础类 ${base}（${outcome}）——文字颜色是它设的`);
-          const toning = textColorClasses(outcome);
-          assert.deepEqual(toning, [], `${at}：标签自己带了设文字颜色的工具类（${toning.join(' ')}）——带 ! 的会盖过样式里的常规文字色；不带 ! 的压不过它、不起作用`);
-          const toned = classes.filter((c) => !isOwn(c) && ownColor.has(c));
-          assert.deepEqual(toned, [], `${at}：标签自己带了自带文字颜色的手写类（${toned.join(' ')}）——会盖过样式里的常规文字色`);
+          const problems = outcomeProblems(outcome, family, ownColor);
+          assert.deepEqual(problems, [], `${at}：${problems.join('；')}`);
         }
         if (style.kind === 'unreadable') assert.fail(`${at}：标签上的内联样式${style.why}——里面有没有写文字颜色，这份用例认不出`);
         if (style.kind === 'object') {
           const bad = style.props.filter((p) => !TAG_STYLE_OK.has(p));
           assert.deepEqual(bad, [], `${at}：标签的内联样式里写了底色、边框以外的属性（${bad.join('、')}）——文字颜色、透明度、滤镜、改 --foreground 的都会让字不是常规文字色；内联样式只用来写按状态算出来的底色和边框`);
         }
+        const border = borderProblem(outcomes, style, family);
+        assert.equal(border, undefined, `${at}：${border}`);
         assert.ok(!spread, `${at}：标签上展开了属性（{...}）——里面的类名、样式这份用例认不出`);
       }
     }
@@ -3127,7 +3175,7 @@ function sampleElement(source: string): { outcomes: string[]; style: InlineStyle
   return { outcomes: first && init ? classOutcomes(init, new Set(), nameDeclarations(sf)) : [], style: first ? styleOf(sf, first) : { kind: 'none' } };
 }
 
-test('校准：类名的每一种结果、内联样式，这份用例按样本认——认得出的列出所有结果，认不出的记成问号', () => {
+test('校准：类名的每一种结果、内联样式、底色边框的工具类、类名里的问题、边框色的来源，这份用例按样本认——认得出的列出所有结果，认不出的记成问号', () => {
   const SPAN = '<span className={EXPR} />';
   /** 把样本里的 EXPR 换成要试的写法，回 className 的每一种结果 */
   const outcomesOf = (expr: string, prelude = ''): string[] => sampleElement(prelude + SPAN.replace('EXPR', expr)).outcomes;
@@ -3166,4 +3214,40 @@ test('校准：类名的每一种结果、内联样式，这份用例按样本�
   assert.deepEqual(styleOfSample('style={{ ...base, background: "x" }}'), { kind: 'unreadable', why: '的样式对象里有展开（{...}）' }, '对象里有展开的认不出');
   assert.deepEqual(styleOfSample('style={cond ? { background: "x" } : undefined}'), { kind: 'unreadable', why: '不是直接写的对象（经过变量、函数调用，或者是三元）' }, '三元的认不出');
   assert.deepEqual(styleOfSample('style={{ [name]: "x", background: "y" }}'), { kind: 'object', props: ['[name]', 'background'] }, '计算出来的属性名照原样列出来（拦不拦由用例判）');
+  // 底色、边框的工具类
+  assert.deepEqual(
+    surfaceUtilities('hall-tag hall-tag--sm gap-1 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)]'),
+    ['bg-[color-mix(in_oklch,var(--success)_12%,transparent)]', 'border-[color-mix(in_oklch,var(--success)_30%,transparent)]'],
+    'bg-、border- 开头的工具类',
+  );
+  assert.deepEqual(surfaceUtilities('ann-tag !border-red-500 hover:border-[color:var(--x)] md:!bg-[#fff]'), ['!border-red-500', 'hover:border-[color:var(--x)]', 'md:!bg-[#fff]'], '带 ! 的、带条件前缀的都算');
+  assert.deepEqual(surfaceUtilities('hall-tag hall-tag--sm ml-1.5 gap-1 self-tag font-semibold'), [], '别的工具类、手写类不算');
+  // 标签类名的一种结果里的问题
+  const ANN: Family = { label: '公告标签', mention: mentionsAnnTag, isOwn: isAnnTagClassName, base: 'ann-tag' };
+  const HALL: Family = { label: '大厅标签', mention: mentionsHallTag, isOwn: isHallTagClassName, base: 'hall-tag' };
+  const noOwn = new Map<string, string[]>();
+  const heads = (problems: string[]): string[] => problems.map((p) => p.split('（')[0]);
+  assert.deepEqual(outcomeProblems('ann-tag ann-tag--sm ann-tag--warning', ANN, noOwn), [], '标签的类名没有问题');
+  assert.deepEqual(outcomeProblems('', ANN, noOwn), [], '三元另一支的空串：不是标签，不要求带基础类');
+  assert.deepEqual(outcomeProblems('mismatch', ANN, noOwn), [], '三元另一支的别的类：不是标签');
+  assert.deepEqual(outcomeProblems('ann-tag--sm', ANN, noOwn), ['标签没带基础类 ann-tag（ann-tag--sm）——文字颜色是它设的'], '写了这组类名、没带基础类');
+  assert.deepEqual(heads(outcomeProblems('ann-tag text-[var(--success)]', ANN, noOwn)), ['标签自己带了设文字颜色的工具类'], '设文字颜色的工具类');
+  assert.deepEqual(heads(outcomeProblems('ann-tag zz', ANN, new Map([['zz', ['color']]]))), ['标签自己带了自带文字颜色的手写类'], '自带文字颜色的手写类');
+  assert.deepEqual(
+    heads(outcomeProblems('hall-tag hall-tag--sm hall-tag--success bg-[#f0f9eb] !border-[#e1f3d8]', HALL, noOwn)),
+    ['标签的底色、边框用工具类写'],
+    '底色、边框用工具类写',
+  );
+  assert.equal(outcomeProblems('?', ANN, noOwn).length, 1, '认不出的记一条');
+  // 边框色的来源
+  const border = (outcomes: string[], style: InlineStyle, family: Family): string | undefined =>
+    (borderProblem(outcomes, style, family) ?? '').split('（')[0] || undefined;
+  assert.equal(border(['hall-tag hall-tag--sm hall-tag--success'], { kind: 'none' }, HALL), undefined, '带着设了色调的变体类');
+  assert.equal(border(['hall-tag hall-tag--sm'], { kind: 'object', props: ['background', 'borderColor'] }, HALL), undefined, '行内写了边框色');
+  assert.equal(border(['hall-tag hall-tag--sm'], { kind: 'object', props: ['border'] }, HALL), undefined, '行内写了边框简写');
+  assert.equal(border(['hall-tag hall-tag--success', ''], { kind: 'none' }, HALL), undefined, '另一支是空串的，只看它是标签的那几支');
+  assert.equal(border(['hall-tag hall-tag--sm'], { kind: 'none' }, HALL), '标签的边框色没有来源', '既没有变体类、行内也没写边框色');
+  assert.equal(border(['hall-tag hall-tag--success', 'hall-tag hall-tag--sm'], { kind: 'none' }, HALL), '标签的边框色没有来源', '有一支没带变体类');
+  assert.equal(border(['hall-tag ann-tag--success'], { kind: 'none' }, HALL), '标签的边框色没有来源', '别组的变体不算');
+  assert.equal(border(['hall-tag hall-tag--sm'], { kind: 'object', props: ['background', 'borderWidth'] }, HALL), '标签的边框色没有来源', '行内只写了边框宽度');
 });
