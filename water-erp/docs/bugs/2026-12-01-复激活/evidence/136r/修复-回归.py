@@ -20,7 +20,8 @@
   B  样例上逐个写法过一遍
      B1  H4：三十六行样例——该报的十九行都报、不该报的十七行都没报（其中五行钉左边界：键与 setProperty 前面
          不能紧挨着字母、数字、下划线——名字以 oBoxShadow、BoxShadow 结尾的、名字里带着 setProperty 的不算）
-     B2  扁平影：十八行样例——恰好列第 1、2、3、8、13、14 行（单层三种、第二层扁平、多行声明、首层扁平而第二层不扁平）
+     B2  扁平影：二十行样例——恰好列第 1、2、3、8、13、14、19 行（单层四种——rgba 色、oklch 色、冒号后没有空格、
+         零偏移写成 0px——第二层扁平、多行声明、首层扁平而第二层不扁平）；本文件里那条同口径的正则也认 0px
      B3  B4：只有一个文件的目录，那一行带文件名
      B4  --ci 配 --files：只有这次新认的写法的组件文件 → FAIL、退出码 1
      B5  --ci 配 --files：只有不该报的写法的组件文件 → PASS、退出码 0（不多拦）
@@ -50,12 +51,12 @@ B4_TITLE = '== B4 shadow-sm/md（提示级）=='
 H4_LINE = re.compile(r'^\[H4 内联 boxShadow\] (.+?\.tsx):(\d+):', re.MULTILINE)
 H4_COUNT = re.compile(r'== H4 内联 boxShadow: (\d+) 处 ==')
 
-# 扁平影的两套口径，除锚点外其余相同（整条声明没有 inset、没有 0 0 0）
-OLD_FLAT = re.compile(r'(^|,)\s*0\s+[0-9.]+px\s+[0-9.]+px')    # 136r 之前：0 Npx Npx 前面是行首或逗号
-NEW_FLAT = re.compile(r'(^|[,:])\s*0\s+[0-9.]+px\s+[0-9.]+px')  # 136r 起：行首、冒号或逗号
-FIRST_FLAT = re.compile(r'^0\s+[0-9.]+px\s+[0-9.]+px')          # 一层阴影的首层
+# 扁平影的两套口径，除「首层算不算」「零带不带单位」外其余相同（整条声明没有 inset、没有 0 0 0）
+OLD_FLAT = re.compile(r'(^|,)\s*0\s+[0-9.]+px\s+[0-9.]+px')    # 136r 之前：0 Npx Npx 前面是行首或逗号；零只能写成 0
+NEW_FLAT = re.compile(r'(^|[,:])\s*0(?:px)?\s+[0-9.]+px\s+[0-9.]+px')  # 136r 起：行首、冒号或逗号；零可以写成 0 或 0px（评审提出后补的）
+FIRST_FLAT = re.compile(r'^0(?:px)?\s+[0-9.]+px\s+[0-9.]+px')     # 一层阴影的首层
 # H4 在 136p 修好时的那条正则（脚本里由 H4_QUOTE、H4_PAT 两行拼出来的那条），原样抄在这里
-OLD_H4_PAT = r"(boxShadow[[:space:]]*[:=]|(\[[[:space:]]*)?[\"'`]box-?[sS]hadow[\"'`][[:space:]]*(\][[:space:]]*)?:)"
+OLD_H4_PAT = r"""(boxShadow[[:space:]]*[:=]|(\[[[:space:]]*)?["'`]box-?[sS]hadow["'`][[:space:]]*(\][[:space:]]*)?:)"""
 
 # H4 样例三十六行：（代码，136r 之前报不报，应当报不报，说明）
 FORMS = [
@@ -104,13 +105,14 @@ NEVER = {n for n, f in LINE.items() if not f[2]}
 OLD_DID = {n for n, f in LINE.items() if f[1]}
 NEW_FORMS = {n for n, f in LINE.items() if f[2] and not f[1]}
 
-# 扁平影样例（十八行）。行号与该不该列：
+# 扁平影样例（二十行）。行号与该不该列：
 #    1 单层扁平、rgba 色 → 列          2 单层扁平、oklch 色 → 列          3 第二层扁平 → 列
 #    4 带 inset → 不列                 5 带焦点环 → 不列                   6 方向性双影 → 不列
 #    7–10 多行声明，声明从第 8 行起（首层扁平）→ 列第 8 行
 #    11 none → 不列                    12 两层都是 inset → 不列            13 首层扁平、第二层不扁平 → 列
 #    14 冒号后没有空格的单层扁平 → 列   15 transition 里提到 box-shadow → 不列
 #    16 焦点环 → 不列                  17 只有模糊、没有横向偏移 → 不列     18 方向性 → 不列
+#    19 单层扁平、零偏移写成 0px → 列（评审提出后补的）   20 带 inset、第二层扁平且零偏移写成 0px → 不列
 FLAT_CSS = [
     '.a { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12); }',
     '.b { box-shadow: 0 4px 20px oklch(0.55 0.03 258 / 0.1); }',
@@ -130,8 +132,10 @@ FLAT_CSS = [
     '.m { box-shadow: 0 0 0 3px oklch(0.5 0.16 258 / 0.2); }',
     '.n { box-shadow: 0 0 16px oklch(0.5 0.16 258 / 0.2); }',
     '.o { box-shadow: 2px 2px 6px oklch(0.55 0.03 258 / 0.12); }',
+    '.p { box-shadow: 0px 8px 24px oklch(0.5 0.1 258 / 0.1); }',
+    '.q { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.7), 0px 8px 24px oklch(0.5 0.1 258 / 0.1); }',
 ]
-FLAT_WANT = [1, 2, 3, 8, 13, 14]
+FLAT_WANT = [1, 2, 3, 8, 13, 14, 19]
 B2_CAP = 80  # 闸脚本里 B2 那一段 head 的上限
 
 
@@ -163,14 +167,18 @@ def section(out, title):
 
 
 def walk(ext):
-    """仓库里五门户 src 下的文件：（绝对路径, 相对 water-erp 的路径）。组件文件不含用例文件。"""
+    """仓库里五门户 src 下的文件：（绝对路径, 相对 water-erp 的路径）。范围与闸脚本的 find 相同：
+    组件文件（tsx）不含用例文件（*.test.tsx 与 __tests__ 目录下的），样式表（css）不排除任何文件。"""
     out = []
     for a in APPS:
         for d, dirs, files in os.walk(os.path.join(WE, 'apps', a, 'src')):
             dirs[:] = [x for x in dirs if x not in ('node_modules', '.next', 'dist')]
             for f in files:
-                if f.endswith(ext) and not f.endswith('.test.' + ext) and '__tests__' not in d:
-                    out.append((os.path.join(d, f), os.path.relpath(os.path.join(d, f), WE)))
+                if not f.endswith('.' + ext):
+                    continue
+                if ext == 'tsx' and (f.endswith('.test.tsx') or '__tests__' in d):
+                    continue
+                out.append((os.path.join(d, f), os.path.relpath(os.path.join(d, f), WE)))
     return sorted(out)
 
 
@@ -208,6 +216,16 @@ def h4_reported(out):
     return {(m.group(1), int(m.group(2))) for m in H4_LINE.finditer(out)}
 
 
+def first_line(cmd):
+    """一条命令输出的第一行。版本信息有的实现只写到标准错误（BSD awk 的 -W version 就是），所以两路都看；都没有就写明读不到。"""
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    for text in (p.stdout, p.stderr):
+        for line in text.splitlines():
+            if line.strip():
+                return line.strip()
+    return '（版本读不到）'
+
+
 def main():
     script = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_SCRIPT)
     if not os.path.isfile(script):
@@ -215,15 +233,14 @@ def main():
         return 2
     print('红牌闸脚本：%s' % script)
     print('bash %s；%s；%s' % tuple(
-        subprocess.run(c, capture_output=True, text=True).stdout.splitlines()[0].strip()
-        for c in (['bash', '--version'], ['awk', '-W', 'version'], ['grep', '--version'])))
+        first_line(c) for c in (['bash', '--version'], ['awk', '-W', 'version'], ['grep', '--version'])))
     src = open(script, encoding='utf-8').read()
 
     tmp = tempfile.mkdtemp(prefix='136r-regress-')
-    assert os.path.realpath(tmp).startswith(os.path.realpath(tempfile.gettempdir()) + os.sep + '136r-regress-')
     apps = os.path.realpath(os.path.join(WE, 'apps'))
     results = []
     try:
+        assert os.path.realpath(tmp).startswith(os.path.realpath(tempfile.gettempdir()) + os.sep + '136r-regress-')  # 放在 try 里：不成立时这个目录也会被删掉
         os.makedirs(os.path.join(tmp, 'scripts'))
         shutil.copyfile(script, os.path.join(tmp, 'scripts', 'check.sh'))
         os.symlink(apps, os.path.join(tmp, 'apps'))
@@ -349,8 +366,12 @@ def main():
         hung_2, rc_2, out_2 = run(tmp, ['--files', rel_smp('b2')])
         css_rel = rel_smp('b2', 's.css')
         got_css = sorted(int(x.rpartition(':')[2]) for x in (section(out_2, B2_TITLE) or []) if x.rpartition(':')[0] == css_rel)
-        record((not hung_2) and rc_2 == 0 and got_css == FLAT_WANT, 'B2 十八行样例：恰好列第 %s 行' % '、'.join(map(str, FLAT_WANT)),
-               '%s；列了第 %s 行' % (ran(hung_2, rc_2), '、'.join(map(str, got_css)) or '（没有）'))
+        # 上面比的是闸脚本的输出；这里再比一下本文件里那条同口径的正则（A3、A4 拿它去数真实源码）——零写成 0px 也要认，
+        # 不然将来真实源码里出现这种写法时，A3 会报「脚本与独立数出来的不一致」的假红
+        mirror_ok = bool(NEW_FLAT.search('box-shadow: 0px 8px 24px red;')) and bool(NEW_FLAT.search('box-shadow: 0 8px 24px red;'))
+        record((not hung_2) and rc_2 == 0 and got_css == FLAT_WANT and mirror_ok,
+               'B2 二十行样例：恰好列第 %s 行' % '、'.join(map(str, FLAT_WANT)),
+               '%s；列了第 %s 行；同口径的正则认 0px：%s' % (ran(hung_2, rc_2), '、'.join(map(str, got_css)) or '（没有）', '认' if mirror_ok else '不认'))
 
         def b4_ok(out, want):
             """B4 那一段恰好是 want 这几行（每一行以各自的「文件:行号:」开头）。不比顺序——闸脚本的行序跟着文件系统走。"""

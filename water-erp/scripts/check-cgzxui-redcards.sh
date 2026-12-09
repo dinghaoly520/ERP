@@ -142,7 +142,7 @@ scan_tsx "H3 扁平预设阴影" 'shadow-(lg|xl|2xl|3xl)([^a-zA-Z]|$)'
 #   带引号的键（"box-shadow": / 'boxShadow':）与方括号里的计算键（["boxShadow"]: / ['box-shadow']:），后面跟冒号；
 #   方括号里的键后面跟等号（el.style["box-shadow"] = …）；
 #   setProperty("box-shadow", …)。
-# 驼峰键与 setProperty 前面不能紧挨着字母、数字、下划线、$——名字里带着这个尾巴的不算（infoBoxShadow = …、resetProperty(…）；
+# 驼峰键与 setProperty 前面不能紧挨着字母、数字、下划线、$——名字里带着这个尾巴的不算（infoBoxShadow = …、resetProperty(…)）；
 # 真写法前面是空格、花括号、点这些（el.style.boxShadow = …、{boxShadow: …}）。
 # 有意不认：自定义属性 "--box-shadow"（引号要紧挨着键，setProperty 的也一样）；带引号与计算键后面不是冒号的
 # （数组里的 'boxShadow'）与类型里的可选属性（boxShadow?:）；驼峰键不认连字符写法（box-shadow: 只会出现在字符串里的样式表文本里）；
@@ -227,10 +227,11 @@ echo
 
 # B2 扁平影启发（CSS：box-shadow 声明含 0 Npx Npx 层、非 inset、非环、非模态浮影白名单）
 #   拿去比的串从 box-shadow: 起，首层前面是冒号——所以锚点是行首、冒号或逗号（只认行首或逗号时，单层的扁平影列不出来）。
+#   零偏移写成 0 或 0px 都算（只认裸 0 时，0px 8px 24px 这种单层的扁平影列不出来）。
 echo "== B2 疑似扁平无方向阴影 =="
 awk_css '
   function flat(v) {
-    return (v ~ /(^|[,:])[[:space:]]*0[[:space:]]+[0-9.]+px[[:space:]]+[0-9.]+px/ \
+    return (v ~ /(^|[,:])[[:space:]]*0(px)?[[:space:]]+[0-9.]+px[[:space:]]+[0-9.]+px/ \
             && v !~ /inset/ && v !~ /0 0 0/)
   }
   indecl {

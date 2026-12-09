@@ -15,6 +15,7 @@ diff 组要给 136r 修复之前的闸脚本（领取时的那一份，从 git �
 以及 136p 的补充回归（evidence/136p/修复-回归.py——它的 A3、E1 两项钉着 B2 的口径，C1、C2 两项钉着 H4 的口径）。
 每个变异体写明「必须变红」的项：这些项里有一项没红，就算存活（抓住 = 必须变红的项全红了）。
 另有五个等价变异体：改了也不影响输出，应当三套全绿——它们是对照组，证明这套检查不是见改动就红。
+闸脚本的变异体共 23 个（18 个该被抓住、5 个等价对照）；G24 是 2026-12-09 评审提出后补的（零偏移写成 0px 的也要列）。
 
 修前修后对比脚本（evidence/136p/修复-差异.py，136r 给它加了 B2 段的例外规则）的变异体改坏的都是例外规则本身，
 必须被它自己的对照拦下——退出码 2，并在合计行里指明是哪个对照没报出不同；另有一个等价变异体（只改一处打印）
@@ -38,7 +39,8 @@ P_REGRESS = os.path.normpath(os.path.join(HERE, '..', '136p', '修复-回归.py'
 P_DIFF = os.path.normpath(os.path.join(HERE, '..', '136p', '修复-差异.py'))
 ITEM = re.compile(r'^(符合|不符合)  +(\S+)', re.M)
 
-B2_ANCHOR = r'/(^|[,:])[[:space:]]*0[[:space:]]+[0-9.]+px'
+B2_ANCHOR = r'/(^|[,:])[[:space:]]*0(px)?[[:space:]]+[0-9.]+px'   # B2 正则的开头：锚点与零偏移（带不带单位都认）
+B2_ZERO = r'(^|[,:])[[:space:]]*0(px)?[[:space:]]+'
 H4_CAMEL_LINE = r"H4_CAMEL='((Webkit|webkit|Moz|moz|ms|O|o)B|b)oxShadow'"
 B4_CALL = r"grep_tsx -HrnE 'shadow-(sm|md)"
 H4_PAT_HEAD = r'H4_PAT="(${H4_LEFT}${H4_CAMEL}[[:space:]]*[:=]|'
@@ -47,20 +49,23 @@ H4_PAT_HEAD = r'H4_PAT="(${H4_LEFT}${H4_CAMEL}[[:space:]]*[:=]|'
 GATE_MUTANTS = [
     # —— B2：首层扁平影 ——
     ('G1', 'B2 的锚点整个退回旧的（只认行首或逗号）',
-     B2_ANCHOR, r'/(^|,)[[:space:]]*0[[:space:]]+[0-9.]+px', {'甲', '乙', '丙'}, {'A3', 'A4', 'B2'}, {'A3', 'E1'}, False),
+     B2_ANCHOR, r'/(^|,)[[:space:]]*0(px)?[[:space:]]+[0-9.]+px', {'甲', '乙', '丙'}, {'A3', 'A4', 'B2'}, {'A3', 'E1'}, False),
     # G2 的「必须变红」里没有回归 A4：A4 只看旧口径以外的行是不是恰好等于新增的行——这个变异体下列出的恰好就是新增的那些行，
     # A4 按定义照样成立。「原来列出的行还在」由验收丙、回归 A3（逐行全等）与 B2 样例、136p 补充回归 A3 与 E1 钉着。
     # （2026-12-09 第一轮把 A4 也写进了必须变红，跑出来只有它没红——核过是预估错，不是检查有缺口。）
     ('G2', 'B2 的锚点不认逗号（第二层扁平的又不列了）',
-     B2_ANCHOR, r'/(^|:)[[:space:]]*0[[:space:]]+[0-9.]+px', {'丙'}, {'A3', 'B2'}, {'A3', 'E1'}, False),
+     B2_ANCHOR, r'/(^|:)[[:space:]]*0(px)?[[:space:]]+[0-9.]+px', {'丙'}, {'A3', 'B2'}, {'A3', 'E1'}, False),
     ('G3', 'B2 去掉「整条声明没有 inset」',
      r'&& v !~ /inset/ && v !~ /0 0 0/)', r'&& v !~ /0 0 0/)', {'丙'}, {'A3', 'A4', 'B2'}, set(), False),
     ('G4', 'B2 去掉「整条声明没有 0 0 0」（焦点环）',
      r'&& v !~ /inset/ && v !~ /0 0 0/)', r'&& v !~ /inset/)', {'丙'}, {'A3', 'A4', 'B2'}, set(), False),
     ('G5', 'B2 冒号后必须有空白才认（box-shadow:0 1px 2px 这种不列了）',
-     r'(^|[,:])[[:space:]]*0[[:space:]]+', r'(^|[,:])[[:space:]]+0[[:space:]]+', {'甲', '丙'}, {'B2'}, set(), False),
+     B2_ZERO, r'(^|[,:])[[:space:]]+0(px)?[[:space:]]+', {'甲', '丙'}, {'B2'}, set(), False),
     ('G6', '等价：B2 的锚点多列一个分号（取到的声明到分号就截断了，串里不会有分号）',
-     B2_ANCHOR, r'/(^|[,:;])[[:space:]]*0[[:space:]]+[0-9.]+px', set(), set(), set(), True),
+     B2_ANCHOR, r'/(^|[,:;])[[:space:]]*0(px)?[[:space:]]+[0-9.]+px', set(), set(), set(), True),
+    # G24 是 2026-12-09 评审提出后补的：零偏移带单位的写法（评审发现只改锚点时 0px 8px 24px 仍不列）
+    ('G24', 'B2 的零偏移不认带单位的写法（0px 8px 24px 这种单层扁平影又不列了）',
+     B2_ZERO, r'(^|[,:])[[:space:]]*0[[:space:]]+', {'甲', '丙'}, {'B2'}, set(), False),
     # —— B4：单文件也带文件名 ——
     ('G7', 'B4 去掉 -H（只有一个组件文件时又不带文件名）',
      B4_CALL, r"grep_tsx -rnE 'shadow-(sm|md)", {'丁'}, {'B3', 'B7'}, set(), False),
@@ -151,8 +156,8 @@ def main():
     ok_all = True
 
     tmp = tempfile.mkdtemp(prefix='136r-mutant-')
-    assert os.path.realpath(tmp).startswith(os.path.realpath(tempfile.gettempdir()) + os.sep + '136r-mutant-')
     try:
+        assert os.path.realpath(tmp).startswith(os.path.realpath(tempfile.gettempdir()) + os.sep + '136r-mutant-')  # 放在 try 里：不成立时这个目录也会被删掉
         if group in ('gate', 'all'):
             def judge_gate(label, desc, target, must_acc, must_reg, must_p, equivalent):
                 nonlocal ok_all
@@ -231,8 +236,10 @@ def main():
                     good = rc == 0 and bool(summary) and '对照一如实报了不同' in summary[-1] and '对照二如实报了不同' in summary[-1]
                     verdict = '等价·仍然退出码 0（符合预期）' if good else '✗ 等价变异却不是退出码 0——对比脚本有问题'
                 else:
-                    good = rc == 2 and bool(summary) and expect in summary[-1]
+                    crashed = rc not in (0, 1, 2) or not summary  # 对比脚本自己没跑完（异常退出时没有合计行）
+                    good = (not crashed) and rc == 2 and expect in summary[-1]
                     verdict = ('抓住——被自己的对照拦下（退出码 2，合计行指明「%s」）' % expect if good else
+                               '✗ 对比脚本没有正常跑完（退出码 %s，没有合计行）' % rc if crashed else
                                '存活——没被对照拦下（退出码 %s）' % rc)
                 ok_all = ok_all and good
                 print('%s  %s %s' % ('  ' if good else '✗', label, desc))

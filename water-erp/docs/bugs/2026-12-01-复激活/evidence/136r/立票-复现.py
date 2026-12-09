@@ -11,7 +11,8 @@
 
 三处老毛病（136p 收尾时提出，详见同目录 README.md 第二节）与修好之后应有的样子：
 
-  甲  B2 认不出单层的扁平影：单层的要列出来——rgba 色一行、oklch 色一行、冒号后没有空格的一行
+  甲  B2 认不出单层的扁平影：单层的要列出来——rgba 色一行、oklch 色一行、冒号后没有空格的一行、
+       零偏移写成 0px 的一行（2026-12-09 评审提出后补的：零带不带单位都算零）
   乙  同一处：多行声明的首层是扁平影，要列，报的是声明起始的那一行
   丙  同一处：只多列首层扁平的——带 inset 的、带焦点环的、方向性双影的、none 的照旧不列，
        第二层扁平的照旧列
@@ -50,6 +51,8 @@ TIMEOUT_S = 10
 #    7 none                           → 不列（丙）
 #    8 第二层扁平                       → 列（丙：原来就列，修完还列）
 #    9–12 多行声明，首层扁平，声明从第 10 行起   → 列第 10 行（乙）
+#    13 单层扁平、零偏移写成 0px          → 列（甲；评审提出后补的）
+#    14 带 inset、第二层扁平且零偏移写成 0px    → 不列（丙）
 FLAT_CSS = '''.a { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12); }
 .b { box-shadow: 0 4px 20px oklch(0.55 0.03 258 / 0.1); }
 .c { box-shadow:0 1px 2px oklch(0.45 0.05 258 / 0.16); }
@@ -62,8 +65,10 @@ FLAT_CSS = '''.a { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12); }
   box-shadow:
     0 6px 22px oklch(0.55 0.16 258 / 0.42);
 }
+.j { box-shadow: 0px 8px 24px oklch(0.5 0.1 258 / 0.1); }
+.k { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.7), 0px 8px 24px oklch(0.5 0.1 258 / 0.1); }
 '''
-B2_WANT = [1, 2, 3, 8, 10]  # 修好之后 B2 列出的行；修之前只有 [8]
+B2_WANT = [1, 2, 3, 8, 10, 13]  # 修好之后 B2 列出的行；修之前只有 [8]，只改锚点不加 0px 时是 [1, 2, 3, 8, 10]
 SINGLE_TSX = 'export const A = <div className="shadow-sm" />;\n'
 
 # h4/forms.tsx：第 4–11 行是带厂商前缀的驼峰键八种写法（戊）；
@@ -139,6 +144,16 @@ def listed_css_lines(out, css_path, root):
     return sorted(got)
 
 
+def first_line(cmd):
+    """一条命令输出的第一行。版本信息有的实现只写到标准错误（BSD awk 的 -W version 就是），所以两路都看；都没有就写明读不到。"""
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    for text in (p.stdout, p.stderr):
+        for line in text.splitlines():
+            if line.strip():
+                return line.strip()
+    return '（版本读不到）'
+
+
 def main():
     script = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_SCRIPT)
     if not os.path.isfile(script):
@@ -146,12 +161,11 @@ def main():
         return 2
     print('红牌闸脚本：%s' % script)
     print('bash %s；%s；%s' % tuple(
-        subprocess.run(c, capture_output=True, text=True).stdout.splitlines()[0].strip()
-        for c in (['bash', '--version'], ['awk', '-W', 'version'], ['grep', '--version'])))
+        first_line(c) for c in (['bash', '--version'], ['awk', '-W', 'version'], ['grep', '--version'])))
 
     tmp = tempfile.mkdtemp(prefix='136r-repro-')
-    assert os.path.realpath(tmp).startswith(os.path.realpath(tempfile.gettempdir()) + os.sep + '136r-repro-')
     try:
+        assert os.path.realpath(tmp).startswith(os.path.realpath(tempfile.gettempdir()) + os.sep + '136r-repro-')  # 放在 try 里：不成立时这个目录也会被删掉
         for d in ('scripts', 'b', 'one', 'h4'):
             os.makedirs(os.path.join(tmp, d))
         shutil.copyfile(script, os.path.join(tmp, 'scripts', 'check.sh'))
@@ -191,8 +205,8 @@ def main():
         ran = (lambda hung, rc: '卡住，%d 秒没退出' % TIMEOUT_S if hung else '退出码 %s' % rc)
         got = [] if hung_b2 else listed_css_lines(out_b2, css_path, tmp)
         show = 'B2 列了样例样式表的第 %s 行' % ('、'.join(str(x) for x in got) or '（没有）')
-        record('甲  单层的扁平影列出来（rgba 色、oklch 色、冒号后没有空格）',
-               (not hung_b2) and rc_b2 == 0 and {1, 2, 3} <= set(got),
+        record('甲  单层的扁平影列出来（rgba 色、oklch 色、冒号后没有空格、零偏移写成 0px）',
+               (not hung_b2) and rc_b2 == 0 and {1, 2, 3, 13} <= set(got),
                '%s；%s' % (ran(hung_b2, rc_b2), show))
         record('乙  多行声明的首层扁平影列出来，报的是声明起始的那一行',
                (not hung_b2) and rc_b2 == 0 and got.count(10) == 1 and not ({9, 11, 12} & set(got)),
