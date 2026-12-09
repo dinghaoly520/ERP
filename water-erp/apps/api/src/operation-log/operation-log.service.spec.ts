@@ -176,6 +176,39 @@ describe('OperationLogService', () => {
     prisma.$executeRawUnsafe.mockRejectedValue(new Error('db down'));
     await expect(service.scheduledCleanup()).resolves.toBeUndefined();
   });
+
+  it('关键词同时匹配项目编号与名称；非 admin 只对状态码小于 400 的行生效（设计稿 5.7、5.8）', async () => {
+    prisma.operationLog.findMany.mockResolvedValue([]);
+    prisma.operationLog.count.mockResolvedValue(0);
+    await service.findAll({ keyword: 'DMGY-TP' }, 'admin');
+    const or = prisma.operationLog.findMany.mock.calls[0][0].where.OR;
+    const byCode = { meta: { path: ['project', 'code'], string_contains: 'DMGY-TP' } };
+    const byName = { meta: { path: ['project', 'name'], string_contains: 'DMGY-TP' } };
+    expect(or).toEqual([{ path: { contains: 'DMGY-TP' } }, { query: { contains: 'DMGY-TP' } }, byCode, byName]);
+    await service.findMine('u1', { keyword: 'DMGY-TP' }, 'staff');
+    const mine = prisma.operationLog.findMany.mock.calls[1][0].where;
+    expect(mine.userId).toBe('u1');
+    expect(mine.OR).toEqual([{ path: { contains: 'DMGY-TP' } }, { query: { contains: 'DMGY-TP' } }, { AND: [{ statusCode: { lt: 400 } }, { OR: [byCode, byName] }] }]);
+    expect(prisma.operationLog.count.mock.calls[1][0].where).toEqual(mine); // 条数用同一个 where，不然「筛得到」与「数得出」对不上
+    await service.findAll({}, 'admin');
+    expect('OR' in prisma.operationLog.findMany.mock.calls[2][0].where).toBe(false); // 没有关键词时不加
+  });
+
+  it('非 admin 读到的失败行不带项目名，成功行带；admin 全带', async () => {
+    const project = { kind: 'bid', id: 'p1', code: 'C-1', name: '项目一' };
+    prisma.operationLog.findMany.mockResolvedValue([
+      { id: '1', userId: null, statusCode: 200, meta: { action: '读取', project }, body: null },
+      { id: '2', userId: null, statusCode: 403, meta: { action: '读取', project }, body: null },
+      { id: '3', userId: null, statusCode: 500, meta: { project }, body: null },
+      { id: '4', userId: null, statusCode: 403, meta: null, body: null },
+      { id: '5', userId: null, statusCode: 403, body: null },
+    ]);
+    prisma.operationLog.count.mockResolvedValue(5);
+    const asStaff = (await service.findAll({}, 'staff')).items;
+    expect(asStaff.map((r) => r.meta)).toEqual([{ action: '读取', project }, { action: '读取' }, {}, null, undefined]);
+    expect((await service.findAll({}, 'admin')).items.map((r) => r.meta)).toEqual([{ action: '读取', project }, { action: '读取', project }, { project }, null, undefined]);
+    expect((await service.findMine('u1', {}, 'bid_host')).items[2].meta).toEqual({});
+  });
 });
 
 describe('OperationLogService P1-12 — archive-before-drop 法定留存', () => {

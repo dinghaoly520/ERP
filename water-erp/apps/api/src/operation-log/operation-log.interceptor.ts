@@ -8,6 +8,9 @@ import { isOplogDeferred, registerDeferredOplog } from './deferred-oplog';
 import { currentLogContext } from '../logging/request-context.storage';
 import { describeException } from '../common/filters/describe-exception.util';
 import { httpAccessLogEnabled, printRequestLine } from '../logging/request-line';
+import { LogResourceService } from './log-resource.service';
+import { attachLogProject } from './log-resource.util';
+import type { LogProject, OperationLogEntry } from './operation-log.types';
 
 @Injectable()
 export class OperationLogInterceptor {
@@ -16,7 +19,7 @@ export class OperationLogInterceptor {
   private readonly bodyMaxBytes: number;
   private readonly exclude: ExcludePattern[];
 
-  constructor(private readonly service: OperationLogService) {
+  constructor(private readonly service: OperationLogService, private readonly resources: LogResourceService) {
     this.enabled = process.env.OPERATION_LOG_ENABLED !== 'false';
     this.bodyMaxBytes = (Number(process.env.OPERATION_LOG_BODY_MAX_KB) || 4) * 1024;
     this.exclude = [...DEFAULT_EXCLUDE_PATHS, ...parseExcludePaths(process.env.OPERATION_LOG_EXCLUDE)];
@@ -36,15 +39,22 @@ export class OperationLogInterceptor {
         // 耗时口径：从请求进入时刻（中间件 startedAt）起算；没有上下文（非 HTTP 路径）才退回拦截器自己记的起点
         const durationMs = ctx ? Date.now() - ctx.startedAt : Date.now() - start;
         const entry = buildLogEntry(req, statusCode, durationMs, error, this.bodyMaxBytes, ctx);
-        // 先打请求完成行（其内部按 HTTP_ACCESS_LOG 开关自判），落库开关开着才写 OperationLog
-        printRequestLine(entry, error);
-        if (this.enabled) {
-          this.service.create(entry).catch((e) => this.logger.warn(`OperationLog 记录失败: ${e?.message ?? e}`));
+        // 网址里带项目主键时查它的编号与名称（设计稿 2026-12-08-log-project-label 5.5）。耗时在上面就算好了，不含查的时间。
+        // 没有可查的参数时解析器同步返回 null，走原来的同步收尾，一步不变
+        const pending = this.resources.resolve(req);
+        if (pending) {
+          // 等解析完（至多 300 毫秒）再打行与落库——响应不等它，早就走了。解析器不该拒绝；真拒绝了也照常收尾
+          void pending.then(
+            (project) => this.output(entry, project, error),
+            () => this.output(entry, null, error),
+          );
+        } else {
+          this.output(entry, null, error);
         }
       } catch (e) {
         this.logger.warn(`OperationLog 构建失败: ${e?.message ?? e}`);
       } finally {
-        // 无论打没打成：本次请求的完成行与补记职责已尽，过滤器不再重打
+        // 无论打没打成、解析完没完：本次请求的完成行与补记职责已尽，过滤器不再重打
         (req as any).__oplogRecorded = true;
       }
     };
@@ -64,5 +74,22 @@ export class OperationLogInterceptor {
         return throwError(() => err);
       }),
     );
+  }
+
+  /**
+   * 打请求完成行（其内部按 HTTP_ACCESS_LOG 开关自判），落库开关开着才写 OperationLog。
+   * 它会在解析完项目名之后的微任务里被调用——那时外面的 try 已经走了，所以自己兜错：只告警，绝不往外抛
+   * （没人接的拒绝会让进程退出）。
+   */
+  private output(entry: OperationLogEntry, project: LogProject | null, error: unknown | null): void {
+    try {
+      attachLogProject(entry, project);
+      printRequestLine(entry, error);
+      if (this.enabled) {
+        this.service.create(entry).catch((e) => this.logger.warn(`OperationLog 记录失败: ${e?.message ?? e}`));
+      }
+    } catch (e) {
+      this.logger.warn(`OperationLog 输出失败: ${e?.message ?? e}`);
+    }
   }
 }

@@ -16,6 +16,8 @@ export interface RequestLineInput {
   statusCode: number;
   durationMs: number;
   action: string | null;
+  /** 项目段里括号内的那一段（设计稿 2026-12-08-log-project-label 5.3），如 `项目 DMGY-TP-2026103006 · 1030谈判采购003`；没有项目时不带 */
+  project?: string | null;
   errorCode?: string | null;
   message?: string | null;
   paramsPreview?: string | null;
@@ -31,10 +33,11 @@ export interface RequestLineOptions {
 }
 
 /**
- * 把一条请求排成完成行（设计稿 6.1）：`→ [动作 ]方法 路径[?查询串] 状态 耗时ms`，
+ * 把一条请求排成完成行（设计稿 6.1）：`→ [动作 ][〔项目 编号 · 名称〕 ]方法 路径[?查询串] 状态 耗时ms`，
  * 状态码不小于 400 再追加 `[错误码] 原因`，有参数摘要再追加 ` 参数=<摘要>`。
+ * 项目段（2026-12-08）在动作之后、方法之前，没有动作名时紧跟箭头；不着色——它是正文，不是结构。
  *
- * 一行只记一个请求：行内每一段文本（动作名、路径与查询串、原因、参数摘要）都过
+ * 一行只记一个请求：行内每一段文本（动作名、项目段、路径与查询串、原因、参数摘要）都过
  * singleLineLogText——原因与查询串常嵌入调用方传入的内容，不能信它们是单行的。
  */
 export function formatRequestLine(input: RequestLineInput, opts: RequestLineOptions = {}): string {
@@ -49,8 +52,10 @@ export function formatRequestLine(input: RequestLineInput, opts: RequestLineOpti
   const queryStart = input.query && path.length < PATH_QUERY_MAX ? path.length : -1;
   const shownPath = queryStart < 0 ? pathAndQuery : pathAndQuery.slice(0, queryStart);
   const queryPart = queryStart < 0 ? '' : pathAndQuery.slice(queryStart);
+  // 动作与项目段之间不留空格（用户认可的形式：`→ AI 分析项目〔项目 编号 · 名称〕 POST …`），两者合成一段后再接方法
+  const head = `${input.action ? singleLineLogText(input.action) : ''}${input.project ? `〔${singleLineLogText(input.project)}〕` : ''}`;
   let line =
-    `${tone(statusTone, '→')} ${input.action ? `${singleLineLogText(input.action)} ` : ''}${tone('cyan', input.method)} `
+    `${tone(statusTone, '→')} ${head ? `${head} ` : ''}${tone('cyan', input.method)} `
     + `${shownPath}${tone('gray', queryPart)} `
     + `${tone([statusTone, 'bold'], String(input.statusCode))} `
     + `${tone(input.durationMs > SLOW_REQUEST_MS ? 'yellow' : 'gray', `${input.durationMs}ms`)}`;

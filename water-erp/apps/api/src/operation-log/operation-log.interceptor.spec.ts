@@ -4,6 +4,8 @@ import { markOplogDeferred, settleDeferredOplog } from './deferred-oplog';
 import { Test } from '@nestjs/testing';
 import * as sanitizeUtil from './sanitize.util';
 import { currentLogContext, runWithLogContext } from '../logging/request-context.storage';
+import * as requestLine from '../logging/request-line';
+import { LogResourceService } from './log-resource.service';
 import { OperationLogInterceptor } from './operation-log.interceptor';
 import { OperationLogService } from './operation-log.service';
 
@@ -14,9 +16,10 @@ function make(responseStatus = 200) {
   } as never;
   const res = { statusCode: responseStatus };
   const service = { create: jest.fn().mockResolvedValue(undefined) };
-  const interceptor = new OperationLogInterceptor(service as never);
+  const resources = { resolve: jest.fn().mockReturnValue(null) };
+  const interceptor = new OperationLogInterceptor(service as never, resources as never);
   const ctx = { switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }) } as never;
-  return { req, service, interceptor, ctx };
+  return { req, service, resources, interceptor, ctx };
 }
 
 describe('OperationLogInterceptor', () => {
@@ -71,6 +74,7 @@ describe('OperationLogInterceptor', () => {
 
 describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
   let svc: { create: jest.Mock };
+  let resources: { resolve: jest.Mock };
   let spies: Record<'log' | 'warn' | 'error', jest.SpyInstance>;
   let saved: Record<string, string | undefined>;
   const identity = { userId: 'u1', username: 'Swhi-CGZX-05', role: 'staff', displayName: '彭强' };
@@ -85,7 +89,9 @@ describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
   const inRequest = <T>(req: any, body: () => T) =>
     runWithLogContext({ requestId: '4be10a77', kind: 'http', startedAt: Date.now() - 50, identity, portal: 'web' }, body);
   const build = async () => {
-    const mod = await Test.createTestingModule({ providers: [OperationLogInterceptor, { provide: OperationLogService, useValue: svc }] }).compile();
+    const mod = await Test.createTestingModule({
+      providers: [OperationLogInterceptor, { provide: OperationLogService, useValue: svc }, { provide: LogResourceService, useValue: resources }],
+    }).compile();
     // Nest 的 TestingModule.compile 会经 Logger.prototype.log 打一行「RootTestModule dependencies initialized」，
     // 被 beforeEach 装的 spy 记进计数——compile 后清掉，只数请求完成行的输出
     spies.log.mockClear();
@@ -98,6 +104,7 @@ describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
     delete process.env.OPERATION_LOG_ENABLED;
     delete process.env.HTTP_ACCESS_LOG;
     svc = { create: jest.fn().mockResolvedValue(undefined) };
+    resources = { resolve: jest.fn().mockReturnValue(null) };
     spies = {
       log: jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined),
       warn: jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined),
@@ -196,5 +203,131 @@ describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
     await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), fail(() => new BadRequestException('x')))).catch(() => undefined));
     expect(walk).toHaveBeenCalledTimes(1);
     expect(spies.warn.mock.calls[0][0]).toContain('参数={"data":"' + 'y'.repeat(291) + '…[截断]');
+  });
+
+  // ── 项目名（设计稿 docs/superpowers/specs/2026-12-08-log-project-label-design.md 5.5）──
+  const ID = 'cmvukm6km01b0uudiosouybmt';
+  const project = { kind: 'pmi' as const, id: ID, code: 'DMGY-TP-2026103006', name: '1030谈判采购003' };
+  const META_BASE = { requestId: '4be10a77', handler: 'ExpertController.getProfile', route: '/api/expert/profile', action: '专家个人资料' };
+  /** 带项目主键的请求；动作仍是 baseReq 里的「专家个人资料」 */
+  const withProject = () => ({
+    ...baseReq(), method: 'POST', params: { id: ID },
+    path: `/api/project-management/${ID}/analyze`, originalUrl: `/api/project-management/${ID}/analyze`, url: `/api/project-management/${ID}/analyze`,
+  });
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const lines = (spy: jest.SpyInstance) => spy.mock.calls.map((c) => c[0]);
+
+  it('项目名：没有可查的参数——同步打行、同步落库，与改动前一致', async () => {
+    const interceptor = await build();
+    const req = baseReq();
+    await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), { handle: () => of({ ok: true }) })));
+    // 不等任何异步段：行与落库都已经在
+    expect(lines(spies.log)).toMatchObject([expect.stringMatching(/^→ 专家个人资料 GET \/api\/expert\/profile 200 \d+ms$/)]);
+    expect(svc.create.mock.calls.map((c) => c[0].meta)).toEqual([META_BASE]);
+  });
+
+  it('项目名：有可查的参数——标志位当场置上，解析完才打行与落库，两处都带项目，各只有一次', async () => {
+    const interceptor = await build();
+    let settle!: (value: typeof project | null) => void;
+    resources.resolve.mockReturnValueOnce(new Promise((r) => { settle = r; }));
+    const req = withProject();
+    await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), { handle: () => of({ ok: true }) })));
+    expect(req.__oplogRecorded).toBe(true);
+    expect(spies.log).not.toHaveBeenCalled();
+    expect(svc.create).not.toHaveBeenCalled();
+    settle(project);
+    await flush();
+    expect(lines(spies.log)).toMatchObject([expect.stringMatching(/^→ 专家个人资料〔项目 DMGY-TP-2026103006 · 1030谈判采购003〕 POST \/api\/project-management\/cmvukm6km01b0uudiosouybmt\/analyze 200 \d+ms$/)]);
+    expect(svc.create).toHaveBeenCalledTimes(1);
+    expect(svc.create.mock.calls[0][0].meta).toEqual({ ...META_BASE, project });
+  });
+
+  it('项目名：查不到——行照打、库照落，meta 没有项目', async () => {
+    const interceptor = await build();
+    resources.resolve.mockResolvedValue(null);
+    const req = withProject();
+    await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), { handle: () => of({ ok: true }) })));
+    await flush();
+    expect(lines(spies.log)).toMatchObject([expect.stringMatching(/^→ 专家个人资料 POST \/api\/project-management\/cmvukm6km01b0uudiosouybmt\/analyze 200 \d+ms$/)]);
+    expect(svc.create).toHaveBeenCalledTimes(1);
+    expect(svc.create.mock.calls[0][0].meta).toEqual(META_BASE);
+  });
+
+  it('项目名：出错的请求同样带项目', async () => {
+    const interceptor = await build();
+    resources.resolve.mockResolvedValue(project);
+    const req = withProject();
+    await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), fail(() => new BadRequestException('缺件')))).catch(() => undefined));
+    await flush();
+    expect(lines(spies.warn)).toMatchObject([expect.stringMatching(/^→ 专家个人资料〔项目 DMGY-TP-2026103006 · 1030谈判采购003〕 POST \/api\/project-management\/cmvukm6km01b0uudiosouybmt\/analyze 400 \d+ms \[BAD_REQUEST\] 缺件$/)]);
+    expect(svc.create.mock.calls[0][0]).toMatchObject({ statusCode: 400, meta: expect.objectContaining({ project }) });
+  });
+
+  it('项目名：耗时不包含查项目名的时间', async () => {
+    const interceptor = await build();
+    let settle!: (value: typeof project | null) => void;
+    resources.resolve.mockReturnValueOnce(new Promise((r) => { settle = r; }));
+    const req = withProject();
+    await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), { handle: () => of({ ok: true }) })));
+    await new Promise((r) => setTimeout(r, 30));
+    settle(project);
+    await flush();
+    const { durationMs } = svc.create.mock.calls[0][0];
+    expect(durationMs).toBeGreaterThanOrEqual(50); // 从请求进入时刻起算（进入是 50 毫秒前）
+    expect(durationMs).toBeLessThan(80); // 没把等解析的那 30 毫秒算进去
+  });
+
+  it('项目名：转后台的请求，任务结束时补记的那条也带项目', async () => {
+    const interceptor = await build();
+    resources.resolve.mockResolvedValue(project);
+    const req = withProject();
+    markOplogDeferred(req);
+    await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), { handle: () => of({ pending: true }) })));
+    expect(svc.create).not.toHaveBeenCalled();
+    settleDeferredOplog(req, { status: 200, error: null });
+    await flush();
+    expect(svc.create).toHaveBeenCalledTimes(1);
+    expect(svc.create.mock.calls[0][0].meta.project).toEqual(project);
+  });
+
+  it('项目名：不打完成行时，库里照样带项目', async () => {
+    process.env.HTTP_ACCESS_LOG = 'off';
+    const interceptor = await build();
+    resources.resolve.mockResolvedValue(project);
+    const req = withProject();
+    await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), { handle: () => of({ ok: true }) })));
+    await flush();
+    expect(spies.log).not.toHaveBeenCalled();
+    expect(svc.create.mock.calls[0][0].meta.project).toEqual(project);
+  });
+
+  it('项目名：解析器拒绝了、或收尾自身出错——不留没人接的拒绝', async () => {
+    const interceptor = await build();
+    const onUnhandled = jest.fn();
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      // 解析器不该拒绝；真拒绝了也不能少了这一行、这一条
+      resources.resolve.mockRejectedValueOnce(new Error('解析器出错'));
+      const refused = withProject();
+      await inRequest(refused, () => lastValueFrom(interceptor.intercept(ctxFor(refused), { handle: () => of({ ok: true }) })));
+      await flush();
+      expect(lines(spies.log)).toMatchObject([expect.stringMatching(/^→ 专家个人资料 POST \/api\/project-management\/cmvukm6km01b0uudiosouybmt\/analyze 200 \d+ms$/)]);
+      expect(svc.create.mock.calls[0][0].meta).toEqual(META_BASE);
+
+      // 收尾函数在微任务里跑，外面没有 try 可靠：它自己出错只能告警
+      const print = jest.spyOn(requestLine, 'printRequestLine').mockImplementation(() => { throw new Error('打行出错'); });
+      try {
+        resources.resolve.mockResolvedValueOnce(project);
+        const req = withProject();
+        await inRequest(req, () => lastValueFrom(interceptor.intercept(ctxFor(req), { handle: () => of({ ok: true }) })));
+        await flush();
+        expect(spies.warn).toHaveBeenCalledWith(expect.stringContaining('打行出错'));
+      } finally {
+        print.mockRestore();
+      }
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+    expect(onUnhandled).not.toHaveBeenCalled();
   });
 });

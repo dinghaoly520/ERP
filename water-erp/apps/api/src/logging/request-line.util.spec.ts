@@ -33,6 +33,14 @@ describe('请求完成行排版（设计稿 6.1）', () => {
       message: '不支持的字段: a\n2026-11-26 10:00:00.000  INFO api 伪造行\u001b[0m',
     })).toBe('→ GET /api/x 400 1ms [BAD_FIELD] 不支持的字段: a?2026-11-26 10:00:00.000  INFO api 伪造行?[0m');
   });
+
+  it('项目段（2026-12-08）：放在动作之后、方法之前；没有动作名时紧跟箭头', () => {
+    const project = '项目 DMGY-TP-2026103006 · 1030谈判采购003';
+    expect(formatRequestLine({ method: 'POST', path: '/api/project-management/cmvukm6km01b0uudiosouybmt/analyze', query: null, statusCode: 201, durationMs: 7, action: 'AI 分析项目', project }))
+      .toBe('→ AI 分析项目〔项目 DMGY-TP-2026103006 · 1030谈判采购003〕 POST /api/project-management/cmvukm6km01b0uudiosouybmt/analyze 201 7ms');
+    expect(formatRequestLine({ method: 'GET', path: '/api/x', query: null, statusCode: 200, durationMs: 5, action: null, project: '项目 四川水发科创中心三方满意度调研服务项目' }))
+      .toBe('→ 〔项目 四川水发科创中心三方满意度调研服务项目〕 GET /api/x 200 5ms');
+  });
 });
 
 describe('请求完成行着色（2026-12-02）', () => {
@@ -86,5 +94,10 @@ describe('请求完成行着色（2026-12-02）', () => {
     expect(long).toContain('…[截断]');
     // 正文（去掉转义码）与不着色时等长：500 字上限 + 箭头/空格/状态/耗时
     expect(long.replace(/\u001b\[\d+(;\d+)*m/g, '').length).toBeLessThan(540);
+  });
+
+  it('项目段不着色，与动作、路径同为终端默认色', () => {
+    expect(formatRequestLine({ ...base, project: '项目 DMGY-TP-2026103006 · 1030谈判采购003' }, { color: true }))
+      .toBe('\u001b[32m→\u001b[0m 读取〔项目 DMGY-TP-2026103006 · 1030谈判采购003〕 \u001b[36mGET\u001b[0m /api/x \u001b[32;1m200\u001b[0m \u001b[38;5;245m5ms\u001b[0m');
   });
 });

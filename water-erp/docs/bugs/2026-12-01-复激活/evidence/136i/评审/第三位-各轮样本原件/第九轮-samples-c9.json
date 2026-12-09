@@ -1,0 +1,554 @@
+[
+  {
+    "名字": "R-B1-自闭合组件放字+淡图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoTxt /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoTxt() {\n  return <span>提示</span>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "R-B13-自闭合组件放字、无规则",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoTxt /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoTxt() {\n  return <span>提示</span>;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "R-B1f-自闭合组件放字+糊图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoTxt /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoTxt() {\n  return <span>提示</span>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { filter: blur(2px); }\n"
+      }
+    ]
+  },
+  {
+    "名字": "R-B29-children属性放字+淡图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\" children=\"提示\" />"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A1-解构出来的组件渲染字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoTxt /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst { IcoTxt } = { IcoTxt: () => <span>提示</span> };\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A2-数组按数字下标取字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoArr /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst TXT = <span>提示</span>;\nconst ARR = [TXT];\nfunction IcoArr() {\n  return ARR[0];\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A3-函数表达式赋值的组件",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoX /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst IcoX = function () {\n  return <span>提示</span>;\n};\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A4-useMemo返回字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoUM /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoUM() {\n  const el = React.useMemo(() => <span>提示</span>, []);\n  return el;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A5-useCallback取字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoCB /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst getEl = React.useCallback(() => <span>提示</span>, []);\nfunction IcoCB() {\n  return getEl();\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A6-多个return其一为字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoMulti /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoMulti(p: { x?: boolean }) {\n  if (p.x) {\n    return <span>甲</span>;\n  }\n  return <svg viewBox=\"0 0 16 16\"><path d=\"M1 1\" /></svg>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A7-空值合并出字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoNs /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoNs(p: { t?: string }) {\n  return p.t ?? <span>提示</span>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A8-别名链指向渲染字的组件",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><A2 /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst A1 = () => <span>提示</span>;\nconst A2 = A1;\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A9-动态键对象映射内联箭头渲染字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoDyn k=\"txt\" /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst PICK = { txt: () => <span>提示</span> };\nfunction IcoDyn(p: { k: string }) {\n  const C = PICK[p.k];\n  return <C />;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A15-return调String渲染字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoNum n={3} /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoNum(p: { n: number }) {\n  return String(p.n);\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F1-svg组件里有字符串变量",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoSvgVar /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoSvgVar() {\n  const label = \"提示\";\n  return <svg viewBox=\"0 0 16 16\" aria-label={label}><path d=\"M1 1\" /></svg>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F2-svg组件事件处理里有字",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoSvgEv /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoSvgEv() {\n  return <svg viewBox=\"0 0 16 16\" onClick={() => { const s = \"字\"; void s; }}><path d=\"M1 1\" /></svg>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F3-三元两支都是导入图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoT /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoT(p: { a?: boolean }) {\n  return p.a ? <Icon /> : <Upload />;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F4-别名指向导入图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoAlias /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst MyIcon = Icon;\nfunction IcoAlias() {\n  return <MyIcon />;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F5-对象映射动态键全导入图标",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoMap2 k=\"a\" /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst ICONS2 = { a: Icon, b: Upload };\nfunction IcoMap2(p: { k: string }) {\n  const C = ICONS2[p.k];\n  return <C />;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F6-互递归只画svg",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoA n={2} /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoA(p: { n: number }) {\n  return p.n > 0 ? <IcoB n={p.n - 1} /> : <svg viewBox=\"0 0 16 16\"><path d=\"M1 1\" /></svg>;\n}\nfunction IcoB(p: { n: number }) {\n  return <IcoA n={p.n} />;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F8-forwardRef包svg",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoFwd /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst IcoFwd = React.forwardRef(() => <svg viewBox=\"0 0 16 16\"><path d=\"M1 1\" /></svg>);\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F9-三元null与svg",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoN /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nfunction IcoN(p: { a?: boolean }) {\n  return p.a ? null : <svg viewBox=\"0 0 16 16\"><path d=\"M1 1\" /></svg>;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A9b-字面键取内联箭头渲染字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoLit /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst PICK = { txt: () => <span>提示</span> };\nfunction IcoLit() {\n  const C = PICK[\"txt\"];\n  return <C />;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F5b-字面键取导入图标",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoLit2 /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst ICONS3 = { a: Icon };\nfunction IcoLit2() {\n  const C = ICONS3[\"a\"];\n  return <C />;\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "F5c-同款映射放正文里（归属对照）",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>\n                    <IcoMap3 k=\"a\" />"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nconst ICONS4 = { a: Icon, b: Upload };\nfunction IcoMap3(p: { k: string }) {\n  const C = ICONS4[p.k];\n  return <C />;\n}\n"
+      }
+    ]
+  },
+  {
+    "名字": "A16-类组件箭头属性返回字",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoClsT /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nclass IcoClsT extends React.Component {\n  private t = () => <span>提示</span>;\n  render() {\n    return this.t();\n  }\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  },
+  {
+    "名字": "A16b-类组件箭头属性返回svg",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"b-alert-ico\"><Icon size={15} strokeWidth={2} /></span>",
+        "改成": "<span className=\"b-alert-ico\"><IcoClsS /></span>"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "",
+        "改成": "\nclass IcoClsS extends React.Component {\n  private t = () => <svg viewBox=\"0 0 16 16\"><path d=\"M1 1\" /></svg>;\n  render() {\n    return this.t();\n  }\n}\n"
+      },
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert-ico { opacity: 0.5; }\n"
+      }
+    ]
+  }
+]

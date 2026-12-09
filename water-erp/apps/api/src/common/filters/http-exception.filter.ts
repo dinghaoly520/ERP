@@ -9,9 +9,12 @@ import { renderErrorPage, wantsHtmlPage } from '@water-erp/config';
 import { OperationLogService } from '../../operation-log/operation-log.service';
 import { buildLogEntry } from '../../operation-log/log-entry.util';
 import { DEFAULT_EXCLUDE_PATHS, parseExcludePaths, shouldExclude, type ExcludePattern } from '../../operation-log/operation-log.filter';
+import { LogResourceService } from '../../operation-log/log-resource.service';
+import { attachLogProject } from '../../operation-log/log-resource.util';
+import type { LogProject, OperationLogEntry } from '../../operation-log/operation-log.types';
 import { describeException } from './describe-exception.util';
 import { currentLogContext } from '../../logging/request-context.storage';
-import { printRequestLine } from '../../logging/request-line';
+import { httpAccessLogEnabled, printRequestLine } from '../../logging/request-line';
 
 /**
  * 全量异常过滤器：对外把异常映射成标准响应（{ statusCode, code, error, timestamp, path, …附加键 }），
@@ -27,7 +30,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
   private readonly bodyMaxBytes: number;
   private readonly exclude: ExcludePattern[];
 
-  constructor(private readonly operationLog: OperationLogService) {
+  constructor(private readonly operationLog: OperationLogService, private readonly resources: LogResourceService) {
     this.oplogEnabled = process.env.OPERATION_LOG_ENABLED !== 'false';
     this.bodyMaxBytes = (Number(process.env.OPERATION_LOG_BODY_MAX_KB) || 4) * 1024;
     this.exclude = [...DEFAULT_EXCLUDE_PATHS, ...parseExcludePaths(process.env.OPERATION_LOG_EXCLUDE)];
@@ -44,15 +47,24 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // 排除表路径只打一行（不带参数摘要）、不落库；耗时与拦截器同口径（进入时刻起算，无上下文为 0）。──
     if (!(request as any).__oplogRecorded) {
       const excluded = shouldExclude(request.method, request.path, this.exclude);
+      // 这一行落不落库：操作日志开着、且不在排除表
+      const store = this.oplogEnabled && !excluded;
       try {
         const logCtx = currentLogContext();
         const entry = buildLogEntry(request, described.status, logCtx ? Date.now() - logCtx.startedAt : 0, exception, this.bodyMaxBytes);
-        printRequestLine(entry, exception, { params: !excluded });
-        if (this.oplogEnabled && !excluded) {
-          this.operationLog
-            .create(entry)
-            .catch((e) => this.logger.warn(`OperationLog(filter) 记录失败: ${e?.message ?? e}`));
-          (request as any).__oplogRecorded = true;
+        // 网址里带项目主键时查它的编号与名称（设计稿 2026-12-08-log-project-label 5.5）。这一行既不打也不存时不查
+        const pending = store || httpAccessLogEnabled() ? this.resources.resolve(request) : null;
+        if (pending) {
+          // 要落库的话「这次请求已记过」现在就置上，不等解析；解析完（至多 300 毫秒）再打行与落库——
+          // 响应不等它，下面照常发。解析器不该拒绝；真拒绝了也照常收尾
+          if (store) (request as any).__oplogRecorded = true;
+          void pending.then(
+            (project) => this.writeLine(entry, project, exception, !excluded, store),
+            () => this.writeLine(entry, null, exception, !excluded, store),
+          );
+        } else {
+          this.writeLine(entry, null, exception, !excluded, store);
+          if (store) (request as any).__oplogRecorded = true;
         }
       } catch (e) {
         this.logger.warn(`OperationLog(filter) 构建失败: ${e?.message ?? e}`);
@@ -82,5 +94,22 @@ export class HttpExceptionFilter implements ExceptionFilter {
       path: request.path,
       ...described.extra,
     });
+  }
+
+  /**
+   * 打这一行的请求完成行，要落库时落库（其内部按 HTTP_ACCESS_LOG 开关自判）。
+   * 它会在解析完项目名之后的微任务里被调用——那时外面的 try 已经走了，所以自己兜错：只告警，绝不往外抛
+   * （没人接的拒绝会让进程退出）。
+   */
+  private writeLine(entry: OperationLogEntry, project: LogProject | null, error: unknown, withParams: boolean, store: boolean): void {
+    try {
+      attachLogProject(entry, project);
+      printRequestLine(entry, error, { params: withParams });
+      if (store) {
+        this.operationLog.create(entry).catch((e) => this.logger.warn(`OperationLog(filter) 记录失败: ${e?.message ?? e}`));
+      }
+    } catch (e) {
+      this.logger.warn(`OperationLog(filter) 输出失败: ${e?.message ?? e}`);
+    }
   }
 }

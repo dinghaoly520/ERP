@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { OperationLogEntry } from '../operation-log/operation-log.types';
 import { describeException } from '../common/filters/describe-exception.util';
 import { bodyPreview } from '../operation-log/sanitize.util';
+import { projectLineLabel } from '../operation-log/log-resource.util';
 import { isLogColorEnabled, paint } from './log-color.util';
 import { singleLineLogText } from './log-format.util';
 import { formatRequestLine, PARAMS_PREVIEW_MAX } from './request-line.util';
@@ -48,6 +49,8 @@ export function printRequestLine(entry: OperationLogEntry, error?: unknown, opts
       statusCode: entry.statusCode,
       durationMs: entry.durationMs,
       action: entry.meta?.action ?? null,
+      // 行里显示的与库里存的是同一份：项目段只从 entry.meta.project 取
+      project: projectLineLabel(entry.meta?.project),
       errorCode,
       message,
       paramsPreview,

@@ -5,8 +5,10 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { HttpExceptionFilter } from './http-exception.filter';
+import { LogResourceService } from '../../operation-log/log-resource.service';
 import { OperationLogService } from '../../operation-log/operation-log.service';
 import { runWithLogContext } from '../../logging/request-context.storage';
+import * as requestLine from '../../logging/request-line';
 
 describe('HttpExceptionFilter — operation-log 补记', () => {
   let filter: HttpExceptionFilter;
@@ -25,7 +27,7 @@ describe('HttpExceptionFilter — operation-log 补记', () => {
   beforeEach(async () => {
     oplog = { create: jest.fn().mockResolvedValue(undefined) };
     const mod: TestingModule = await Test.createTestingModule({
-      providers: [HttpExceptionFilter, { provide: OperationLogService, useValue: oplog }],
+      providers: [HttpExceptionFilter, { provide: OperationLogService, useValue: oplog }, { provide: LogResourceService, useValue: { resolve: () => null } }],
     }).compile();
     filter = mod.get(HttpExceptionFilter);
   });
@@ -200,7 +202,7 @@ describe('HttpExceptionFilter — 报错信息中文化（2026-10-10 禁英文�
   beforeEach(async () => {
     oplog = { create: jest.fn().mockResolvedValue(undefined) };
     const mod: TestingModule = await Test.createTestingModule({
-      providers: [HttpExceptionFilter, { provide: OperationLogService, useValue: oplog }],
+      providers: [HttpExceptionFilter, { provide: OperationLogService, useValue: oplog }, { provide: LogResourceService, useValue: { resolve: () => null } }],
     }).compile();
     filter = mod.get(HttpExceptionFilter);
   });
@@ -304,7 +306,7 @@ describe('HttpExceptionFilter — 浏览器导航请求出错时回中文页面'
 
   beforeEach(async () => {
     const mod: TestingModule = await Test.createTestingModule({
-      providers: [HttpExceptionFilter, { provide: OperationLogService, useValue: { create: jest.fn().mockResolvedValue(undefined) } }],
+      providers: [HttpExceptionFilter, { provide: OperationLogService, useValue: { create: jest.fn().mockResolvedValue(undefined) } }, { provide: LogResourceService, useValue: { resolve: () => null } }],
     }).compile();
     filter = mod.get(HttpExceptionFilter);
   });
@@ -384,5 +386,151 @@ describe('HttpExceptionFilter — 浏览器导航请求出错时回中文页面'
     expect(page).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(page).not.toMatch(/<img\b/);
     expect(page).toContain('&amp; 不能为空');
+  });
+});
+
+// ── 项目名（设计稿 docs/superpowers/specs/2026-12-08-log-project-label-design.md 5.5）──
+describe('HttpExceptionFilter — 项目名', () => {
+  const ID = 'cmvukm6km01b0uudiosouybmt';
+  const project = { kind: 'bid' as const, id: ID, code: 'BID-LOGP-1', name: '日志项目名测试' };
+  const PROJECT_LINE = '〔项目 BID-LOGP-1 · 日志项目名测试〕 POST /api/bid/projects/cmvukm6km01b0uudiosouybmt/open-submission';
+  const NO_PROJECT_LINE = 'POST /api/bid/projects/cmvukm6km01b0uudiosouybmt/open-submission';
+  const REFUSED = '403 0ms [FORBIDDEN] 无权访问该功能';
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  let oplog: { create: jest.Mock };
+  let resources: { resolve: jest.Mock };
+  let saved: Record<string, string | undefined>;
+
+  const makeHost = (reqOver: Record<string, unknown> = {}) => {
+    const base: any = { method: 'GET', url: '/api/x', headers: {}, socket: {} };
+    const merged = { ...base, ...reqOver };
+    if (merged.path === undefined) merged.path = merged.url.split('?')[0];
+    const req: any = merged;
+    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+    return { switchToHttp: () => ({ getResponse: () => res, getRequest: () => req }), _req: req, _res: res } as any;
+  };
+  /** 被守卫拒绝的请求：网址里带项目主键（两个开关在构造时读环境，所以每次现建一份过滤器） */
+  const refused = (over: Record<string, unknown> = {}) => makeHost({ method: 'POST', url: `/api/bid/projects/${ID}/open-submission`, params: { id: ID }, ...over });
+  const newFilter = () => new HttpExceptionFilter(oplog as never, resources as never);
+  const lines = (spy: jest.SpyInstance) => spy.mock.calls.map((c) => c[0]);
+
+  beforeEach(() => {
+    saved = { HTTP_ACCESS_LOG: process.env.HTTP_ACCESS_LOG, OPERATION_LOG_ENABLED: process.env.OPERATION_LOG_ENABLED };
+    delete process.env.HTTP_ACCESS_LOG;
+    delete process.env.OPERATION_LOG_ENABLED;
+    oplog = { create: jest.fn().mockResolvedValue(undefined) };
+    resources = { resolve: jest.fn().mockReturnValue(null) };
+  });
+  afterEach(() => {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  });
+
+  it('项目名：没有可查的参数——同步打行、同步落库，与改动前一致', () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      newFilter().catch(new ForbiddenException(), makeHost());
+      // 不等任何异步段：行与落库都已经在
+      expect(lines(warn)).toEqual(['→ GET /api/x 403 0ms [FORBIDDEN] 无权访问该功能']);
+      expect(oplog.create).toHaveBeenCalledTimes(1);
+    } finally { warn.mockRestore(); }
+  });
+
+  it('项目名：有可查的参数——响应照发，标志位当场置上，解析完才打行与落库，两处都带项目', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      let settle!: (value: typeof project | null) => void;
+      resources.resolve.mockReturnValueOnce(new Promise((r) => { settle = r; }));
+      const host = refused();
+      newFilter().catch(new ForbiddenException(), host);
+      // 响应不等解析：已经发出去了
+      expect(host._res.status).toHaveBeenCalledWith(403);
+      expect(host._res.json).toHaveBeenCalledTimes(1);
+      expect(host._req.__oplogRecorded).toBe(true);
+      expect(warn).not.toHaveBeenCalled();
+      expect(oplog.create).not.toHaveBeenCalled();
+      settle(project);
+      await flush();
+      expect(lines(warn)).toEqual([`→ ${PROJECT_LINE} ${REFUSED}`]);
+      expect(oplog.create).toHaveBeenCalledTimes(1);
+      expect(oplog.create.mock.calls[0][0].meta).toEqual({ project });
+    } finally { warn.mockRestore(); }
+  });
+
+  it('项目名：排除表路径上的失败——打行带项目、不落库', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      resources.resolve.mockResolvedValue(project);
+      newFilter().catch(new HttpException('boom', HttpStatus.INTERNAL_SERVER_ERROR), refused({ url: '/api/docs', path: '/api/docs' }));
+      await flush();
+      expect(error).toHaveBeenCalledTimes(1);
+      const line = String(error.mock.calls[0][0]);
+      expect(line.split('\n')[0]).toBe('→ 〔项目 BID-LOGP-1 · 日志项目名测试〕 POST /api/docs 500 0ms [INTERNAL_ERROR] 服务器内部错误，请稍后重试或联系管理员');
+      expect(line).not.toContain('参数=');
+      expect(oplog.create).not.toHaveBeenCalled();
+    } finally { error.mockRestore(); }
+  });
+
+  it('项目名：操作日志关着——只打行，行里带项目', async () => {
+    process.env.OPERATION_LOG_ENABLED = 'false';
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      resources.resolve.mockResolvedValue(project);
+      const host = refused();
+      newFilter().catch(new ForbiddenException(), host);
+      await flush();
+      expect(lines(warn)).toEqual([`→ ${PROJECT_LINE} ${REFUSED}`]);
+      expect(oplog.create).not.toHaveBeenCalled();
+      expect(host._req.__oplogRecorded).toBeUndefined(); // 不落库就不置标志，与改动前一致
+    } finally { warn.mockRestore(); }
+  });
+
+  it('项目名：既不打也不存——不查项目', () => {
+    process.env.OPERATION_LOG_ENABLED = 'false';
+    process.env.HTTP_ACCESS_LOG = 'off';
+    const quiet = (['log', 'warn', 'error'] as const).map((m) => jest.spyOn(Logger.prototype, m).mockImplementation(() => undefined));
+    try {
+      newFilter().catch(new HttpException('boom', HttpStatus.INTERNAL_SERVER_ERROR), refused({ url: '/api/docs', path: '/api/docs' }));
+      expect(resources.resolve).not.toHaveBeenCalled();
+      for (const s of quiet) expect(s).not.toHaveBeenCalled();
+      expect(oplog.create).not.toHaveBeenCalled();
+    } finally { quiet.forEach((s) => s.mockRestore()); }
+  });
+
+  it('项目名：解析器拒绝了、或收尾自身出错——不留没人接的拒绝', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const onUnhandled = jest.fn();
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      // 解析器不该拒绝；真拒绝了也不能少了这一行、这一条
+      resources.resolve.mockRejectedValueOnce(new Error('解析器出错'));
+      newFilter().catch(new ForbiddenException(), refused());
+      await flush();
+      expect(lines(warn)).toEqual([`→ ${NO_PROJECT_LINE} ${REFUSED}`]);
+      expect(oplog.create).toHaveBeenCalledTimes(1);
+      expect(oplog.create.mock.calls[0][0].meta).toBeUndefined();
+
+      // 收尾函数在微任务里跑，外面没有 try 可靠：它自己出错只能告警
+      const print = jest.spyOn(requestLine, 'printRequestLine').mockImplementation(() => { throw new Error('打行出错'); });
+      try {
+        resources.resolve.mockResolvedValueOnce(project);
+        newFilter().catch(new ForbiddenException(), refused());
+        await flush();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('打行出错'));
+      } finally { print.mockRestore(); }
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      warn.mockRestore();
+    }
+    expect(onUnhandled).not.toHaveBeenCalled();
+  });
+
+  it('项目名：标志已设——不查、不打、不存', () => {
+    const quiet = (['log', 'warn', 'error'] as const).map((m) => jest.spyOn(Logger.prototype, m).mockImplementation(() => undefined));
+    try {
+      newFilter().catch(new HttpException('boom', HttpStatus.BAD_REQUEST), refused({ __oplogRecorded: true }));
+      expect(resources.resolve).not.toHaveBeenCalled();
+      for (const s of quiet) expect(s).not.toHaveBeenCalled();
+      expect(oplog.create).not.toHaveBeenCalled();
+    } finally { quiet.forEach((s) => s.mockRestore()); }
   });
 });

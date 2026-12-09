@@ -9,7 +9,7 @@ import { downloadOperationLogTxt } from '@/lib/history-export';
 import { ROLE_LABELS } from '@/lib/role-labels';
 import {
   EMPTY_OPERATION_LOG_FILTERS, OPERATION_LOG_COLUMNS, PORTAL_OPTIONS,
-  buildOperationLogParams, portalNameOf, roleLabelOf, type OperationLogFilters,
+  buildOperationLogParams, portalNameOf, projectOf, roleLabelOf, type OperationLogFilters,
 } from '@/lib/operation-log-view';
 import { OperationLogTableRow } from './operation-log-row';
 import { userFacingMessage } from '@water-erp/client';
@@ -108,6 +108,7 @@ export function OperationLogTab({ active }: { active: boolean }) {
         ip: r.ipAddress,
         action: r.meta?.action ?? null,
         requestId: r.meta?.requestId ?? null,
+        project: projectOf(r),
       })), truncated);
       toast.success(truncated ? `已导出最近 ${n} 条（共 ${total} 条，请收窄筛选后导出完整）` : `已导出 ${n} 条操作日志`);
     } catch {
@@ -140,7 +141,7 @@ export function OperationLogTab({ active }: { active: boolean }) {
         <div className="relative min-w-[160px] xl:min-w-[220px] flex-1">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)] z-10" />
           <input
-            className="neu-input neu-input-sm !pl-9" placeholder="关键词（路径 / 查询串）"
+            className="neu-input neu-input-sm !pl-9" placeholder="关键词（路径 / 查询串 / 项目）"
             value={filters.keyword}
             onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
           />
@@ -242,6 +243,7 @@ export function OperationLogTab({ active }: { active: boolean }) {
                   row={r}
                   expanded={expandedId === r.id}
                   onToggle={() => setExpandedId(expandedId === r.id ? null : r.id)}
+                  onFilterProject={(keyword) => applyFilter('keyword', keyword)}
                 />
               ))}
               {loading && rows.length === 0 && (

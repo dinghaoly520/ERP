@@ -1,0 +1,201 @@
+[
+  {
+    "名字": "V6-R1-上轮必改1-let 变量 += opacity-60",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "  const Icon = type === \"error\" ? CircleX : type === \"warning\" ? TriangleAlert : type === \"success\" ? CircleCheck : Info;\n  return (\n    <div className={`b-alert b-alert--${type} b-alert--readable${className ? \" \" + className : \"\"}`}>",
+        "改成": "  const Icon = type === \"error\" ? CircleX : type === \"warning\" ? TriangleAlert : type === \"success\" ? CircleCheck : Info;\n  let rootCls = `b-alert--${type} b-alert--readable${className ? \" \" + className : \"\"}`;\n  rootCls += \" opacity-60\";\n  return (\n    <div className={`b-alert ${rootCls}`}>"
+      }
+    ]
+  },
+  {
+    "名字": "V6-R2-上轮必改2-根节点展开属性注入 style",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "const DRAFT_PREFIX = \"supplier_draft:\";",
+        "改成": "const DRAFT_PREFIX = \"supplier_draft:\";\n\nconst ROOT_STYLE = { style: { opacity: 0.6 } };"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "    <div className={`b-alert b-alert--${type} b-alert--readable${className ? \" \" + className : \"\"}`}>",
+        "改成": "    <div className={`b-alert b-alert--${type} b-alert--readable${className ? \" \" + className : \"\"}`} {...ROOT_STYLE}>"
+      }
+    ]
+  },
+  {
+    "名字": "V6-R3-上轮建议5-drop-shadow 不再拦",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert--readable { filter: drop-shadow(0 1px 1px rgba(15, 42, 81, 0.08)); }\n"
+      }
+    ]
+  },
+  {
+    "名字": "V6-R4-上轮建议6-全查报话不再说外面包着",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "function BidSubmitInner() {",
+        "改成": "function RecoveryWrap3({ children }: { children?: any }) {\n  return (\n    <div>\n      <aside className=\"opacity-60\">旧版提示</aside>\n      {[\"draft\"].map((it) => (\n        <section key={it}>{children}</section>\n      ))}\n    </div>\n  );\n}\n\nfunction BidSubmitInner() {"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "              {showRecovery && (\n                <BAlert",
+        "改成": "              {showRecovery && (\n                <RecoveryWrap3>\n                <BAlert"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "                  </div>\n                </BAlert>\n              )}",
+        "改成": "                  </div>\n                </BAlert>\n                </RecoveryWrap3>\n              )}"
+      }
+    ]
+  },
+  {
+    "名字": "V6-F1-事件处理经内联箭头包一层本文件函数调用",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "function BidSubmitInner() {",
+        "改成": "function StepBar({ onDone }: { onDone?: (n: number) => void }) {\n  const fire = (n: number) => {\n    onDone?.(n);\n  };\n  return <div className=\"step-bar\"><button type=\"button\" className=\"backup-btn\" onClick={() => fire(1)}>第一步</button></div>;\n}\n\nfunction BidSubmitInner() {"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "const [showRecovery, setShowRecovery] = useState(false);",
+        "改成": "const [showRecovery, setShowRecovery] = useState(false);\n  const [stepTip, setStepTip] = useState<any>(null);"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "                    <SpButton variant=\"xs\" onClick={discardRecovery}>丢弃</SpButton>",
+        "改成": "                    <SpButton variant=\"xs\" onClick={discardRecovery}>丢弃</SpButton>\n                    <StepBar onDone={() => setStepTip(<em className=\"text-foreground/60\">已到第一步</em>)} />"
+      }
+    ]
+  },
+  {
+    "名字": "V6-F2-组件里有无关的数组 rest 解构",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "function BidSubmitInner() {",
+        "改成": "function StepBar({ onDone }: { onDone?: () => void }) {\n  const [first, ...others] = [\"a\", \"b\", \"c\"];\n  return <div className=\"step-bar\">{first}<button type=\"button\" className=\"backup-btn\" onClick={onDone}>完成</button></div>;\n}\n\nfunction BidSubmitInner() {"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "const [showRecovery, setShowRecovery] = useState(false);",
+        "改成": "const [showRecovery, setShowRecovery] = useState(false);\n  const [stepTip, setStepTip] = useState<any>(null);"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "                    <SpButton variant=\"xs\" onClick={discardRecovery}>丢弃</SpButton>",
+        "改成": "                    <SpButton variant=\"xs\" onClick={discardRecovery}>丢弃</SpButton>\n                    <StepBar onDone={() => setStepTip(<em className=\"text-foreground/60\">已完成</em>)} />"
+      }
+    ]
+  },
+  {
+    "名字": "V6-F3-别的函数里同名的 += 污染根节点取值",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "const DRAFT_PREFIX = \"supplier_draft:\";",
+        "改成": "const DRAFT_PREFIX = \"supplier_draft:\";\n\nfunction padCls(rootCls: string, n: number): string {\n  rootCls += ` pad-${n}`;\n  return rootCls;\n}"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "  const Icon = type === \"error\" ? CircleX : type === \"warning\" ? TriangleAlert : type === \"success\" ? CircleCheck : Info;\n  return (\n    <div className={`b-alert b-alert--${type} b-alert--readable${className ? \" \" + className : \"\"}`}>",
+        "改成": "  const Icon = type === \"error\" ? CircleX : type === \"warning\" ? TriangleAlert : type === \"success\" ? CircleCheck : Info;\n  let rootCls = `b-alert--${type} b-alert--readable${className ? \" \" + className : \"\"}`;\n  return (\n    <div className={`b-alert ${rootCls}`}>"
+      }
+    ]
+  },
+  {
+    "名字": "V6-M1-组件参数 className 上 += opacity-60",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "  const Icon = type === \"error\" ? CircleX : type === \"warning\" ? TriangleAlert : type === \"success\" ? CircleCheck : Info;\n  return (\n    <div className={`b-alert b-alert--${type} b-alert--readable${className ? \" \" + className : \"\"}`}>",
+        "改成": "  const Icon = type === \"error\" ? CircleX : type === \"warning\" ? TriangleAlert : type === \"success\" ? CircleCheck : Info;\n  className += \" opacity-60\";\n  return (\n    <div className={`b-alert b-alert--${type} b-alert--readable${className ? \" \" + className : \"\"}`}>"
+      }
+    ]
+  },
+  {
+    "名字": "V6-M2-svg 文字用 fill-opacity 展示属性",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<svg width=\"260\" height=\"16\"><text fill-opacity=\"0.45\" fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text></svg>"
+      }
+    ]
+  },
+  {
+    "名字": "V6-M3-样式表裸标签规则给 text 设 fill",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\ntext { fill: #67c23a; }\n"
+      },
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<svg width=\"260\" height=\"16\"><text fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text></svg>"
+      }
+    ]
+  },
+  {
+    "名字": "V6-M4-svg 文字用 opacity 展示属性",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<svg width=\"260\" height=\"16\"><text opacity=\"0.45\" fontSize=\"12\">草稿仅含报价等文字信息，标书文件需重新选择</text></svg>"
+      }
+    ]
+  },
+  {
+    "名字": "V6-S1-对照-小字加淡色工具类",
+    "指望": "挂",
+    "改动": [
+      {
+        "文件": "src/app/(main)/bids/[id]/submit/page.tsx",
+        "原文": "<span className=\"text-xs\">草稿仅含报价等文字信息，标书文件需重新选择</span>",
+        "改成": "<span className=\"text-xs text-foreground/60\">草稿仅含报价等文字信息，标书文件需重新选择</span>"
+      }
+    ]
+  },
+  {
+    "名字": "V6-S2-组合滤镜全是等于不变的",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert--readable { filter: drop-shadow(0 1px 1px #0f2a51) grayscale(0) opacity(1); }\n"
+      }
+    ]
+  },
+  {
+    "名字": "V6-S3-hue-rotate 360deg 视觉等于不变",
+    "指望": "过",
+    "改动": [
+      {
+        "文件": "src/styles/pages/bids.css",
+        "原文": "",
+        "改成": "\n.b-alert--readable { filter: hue-rotate(360deg); }\n"
+      }
+    ]
+  }
+]

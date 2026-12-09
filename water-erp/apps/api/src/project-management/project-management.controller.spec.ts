@@ -10,6 +10,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import { markRequestArrival } from '../common/request-arrival.middleware';
 import { CompanyScopeService } from '../company/company-scope';
 import { OperationLogInterceptor } from '../operation-log/operation-log.interceptor';
+import { LogResourceService } from '../operation-log/log-resource.service';
 import { OperationLogService } from '../operation-log/operation-log.service';
 import { ProjectChangeService } from './change.service';
 import { PmiOwnershipGuard } from './pmi-ownership.guard';
@@ -278,6 +279,8 @@ describe('ProjectManagementController 附件上传路由 over HTTP', () => {
         { provide: TenderDraftService, useValue: {} },
         { provide: ProjectChangeService, useValue: {} },
         { provide: OperationLogService, useValue: oplog },
+        // 拦截器收尾时查项目名：这份测试应用没有数据库，按「没有可查的参数」处理
+        { provide: LogResourceService, useValue: { resolve: () => null } },
         { provide: APP_INTERCEPTOR, useClass: OperationLogInterceptor },
       ],
     })
