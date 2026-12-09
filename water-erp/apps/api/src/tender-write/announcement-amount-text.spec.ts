@@ -255,3 +255,56 @@ describe('中标公告多家中标 — 第六点列举句', () => {
     expect(text).not.toContain('{{中标金额');
   });
 });
+
+/** 中标公告候选行 >3 家（2026-12-08 生产实录：投标单位加到 8 家发布后只有 3 家）：
+ *  模板五点表格固定 3 行，>3 家由 adjustWinningBidTableRows 克隆第三行注入——但模板占位符
+ *  被拆成多个 run（{{、投标单位3、}} 各自独立），扩行在合并前的原始 XML 上 indexOf 完整
+ *  占位符永远找不到、静默跳过（该机制上线以来从未生效）。修复：扩行前先 mergeSplitPlaceholders。 */
+describe('中标公告多候选行（>3 家）扩行', () => {
+  const loadRaw = async () => {
+    const zip = await JSZip.loadAsync(readFileSync(path.resolve(PROJECT_ROOT, WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE)));
+    return zip.file('word/document.xml')!.async('string');
+  };
+
+  it('修复回归：8 家 → 第五点表格 8 行全渲染（第四~第八名在文、无占位符残留）', async () => {
+    const { TenderWriteService } = await import('./tender-write.service');
+    const { mergeSplitPlaceholders } = await import('./tender-write.template');
+    const draft: Record<string, string> = { projectName: '钻机采购' };
+    for (let i = 1; i <= 8; i++) {
+      draft[`bidder${i}Name`] = `供应商${i}号`;
+      draft[`bidder${i}Price`] = String(1000 * i);
+    }
+    const svc: any = Object.create(TenderWriteService.prototype);
+    // 修复后的调用序：先合并拆分占位符，再扩行（与 tender-write.service 同序）
+    const adjusted = svc.adjustWinningBidTableRows(await loadRaw().then((x) => mergeSplitPlaceholders(x)), draft);
+    const text = xmlText(renderTemplateXml(adjusted, buildWinningBidAnnouncementPlan(draft as any)));
+    for (let i = 1; i <= 8; i++) {
+      expect(text).toContain(`供应商${i}号`);
+      expect(text).not.toContain(`{{投标单位${i}}}`);
+    }
+    expect(text).toContain('第四名');
+    expect(text).toContain('第八名');
+  });
+
+  it('拆分占位符形态钉死：原始模板 XML 无完整 {{投标单位3}}（回归闸——若模板被重新制作为整 run，此断言可更新）', async () => {
+    const raw = await loadRaw();
+    expect(raw.includes('{{投标单位3}}')).toBe(false);
+  });
+
+  it('≤3 家回归：两家时删空行（无第三名残留）', async () => {
+    const { TenderWriteService } = await import('./tender-write.service');
+    const { mergeSplitPlaceholders } = await import('./tender-write.template');
+    const draft: Record<string, string> = {
+      projectName: '钻机采购',
+      bidder1Name: '甲公司', bidder1Price: '100',
+      bidder2Name: '乙公司', bidder2Price: '200',
+    };
+    const svc: any = Object.create(TenderWriteService.prototype);
+    const adjusted = svc.adjustWinningBidTableRows(await loadRaw().then((x) => mergeSplitPlaceholders(x)), draft);
+    const text = xmlText(renderTemplateXml(adjusted, buildWinningBidAnnouncementPlan(draft as any)));
+    expect(text).toContain('甲公司');
+    expect(text).toContain('乙公司');
+    expect(text).not.toContain('第三名');
+    expect(text).not.toContain('第四名');
+  });
+});

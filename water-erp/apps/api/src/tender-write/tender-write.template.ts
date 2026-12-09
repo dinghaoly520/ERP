@@ -1760,7 +1760,10 @@ function mergeAdjacentTextTags(xml: string): string {
  * Key insight: When placeholders are split across runs, each <w:r> has identical <w:rPr>
  * (font properties). We need to preserve the font from the first run.
  */
-function mergeSplitPlaceholders(xml: string): string {
+/** 拆分占位符合并（跨 run 的 {{xx}} 归整为单 run 完整占位符）——导出供
+ *  tender-write.service 的中标公告扩行等结构操作在渲染前使用：扩行按占位符定位
+ *  <w:tr>，必须先合并才能找到（2026-12-08 八家只出三家的根因）。 */
+export function mergeSplitPlaceholders(xml: string): string {
   let result = xml;
   const paragraphPattern = /<w:p[\s\S]*?<\/w:p>/g;
   const paragraphs: { start: number; end: number; replacement: string }[] = [];
@@ -2982,6 +2985,16 @@ export function buildWinningBidAnnouncementPlan(
       replacements.push(
         { targetText: '投标单位3', replacementText: '', highlight: false },
         { targetText: '报价3', replacementText: '', highlight: false },
+      );
+    }
+
+    // >3 家（2026-12-08 修复配套）：模板表格固定三行，>3 家由 service 的
+    // adjustWinningBidTableRows 克隆第三行注入 {{投标单位N}}/{{报价N}}（N≥4）——
+    // 此前 plan 只出到第三家，注入行的占位符无替换项，发布正文残留 {{投标单位4}} 等字样
+    for (let i = 4; i <= bidders.length; i++) {
+      replacements.push(
+        { targetText: `投标单位${i}`, ...buildReplacement(`投标单位${i}`, bidders[i - 1]?.name ?? '') },
+        { targetText: `报价${i}`, ...buildReplacement(`报价${i}`, bidders[i - 1]?.price ?? '') },
       );
     }
   }

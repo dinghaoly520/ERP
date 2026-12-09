@@ -54,6 +54,7 @@ import {
   NOTIFICATION_LETTER_TEMPLATE_FILE,
   DIRECT_FILING_TEMPLATE_FILE,
   buildCoverProjectCodeReplacements,
+  mergeSplitPlaceholders,
   type AnnouncementCategory,
 } from './tender-write.template';
 import type {
@@ -759,10 +760,17 @@ export class TenderWriteService {
       );
     }
 
-    // For winning_bid, dynamically adjust the bidder table rows
+    // For winning_bid, dynamically adjust the bidder table rows.
+    // 2026-12-08 修复（八家只出三家的根因）：模板占位符被拆成多个 run（{{、投标单位3、}}
+    // 各自独立），扩行按完整占位符 indexOf 定位 <w:tr>——在合并前的原始 XML 上永远找不到，
+    // >3 家的扩行自此机制上线起从未生效（静默 return 原模板 3 行）。先 mergeSplitPlaceholders
+    // 再扩行（渲染管线 renderTemplateXml 首步亦做同款合并，重复调用幂等）
     let xmlToRender = documentXml;
     if (category === 'winning_bid') {
-      xmlToRender = this.adjustWinningBidTableRows(xmlToRender, draft as Record<string, string>);
+      xmlToRender = this.adjustWinningBidTableRows(
+        mergeSplitPlaceholders(xmlToRender),
+        draft as Record<string, string>,
+      );
     }
 
     // 显式占位符填充（2026-10-09 二期）：公司名/监督块按当前用户公司与公告草稿填入。
@@ -910,7 +918,9 @@ export class TenderWriteService {
     // Find the <w:tr> containing this placeholder
     let trStart = -1;
     for (let i = placeholderPos; i >= 0; i--) {
-      if (xml.substring(i, i + 4) === '<w:tr' && (xml[i + 4] === ' ' || xml[i + 4] === '>')) {
+      // 2026-12-08 修复：'<w:tr' 是 5 个字符——此前照抄 '<w:p'（4 字符）写法取 i+4 永远是 '<w:t'，
+      // 行定位从未命中，>3 家扩行静默失效（八家只出三家实录）
+      if (xml.substring(i, i + 5) === '<w:tr' && (xml[i + 5] === ' ' || xml[i + 5] === '>')) {
         trStart = i;
         break;
       }
@@ -931,7 +941,9 @@ export class TenderWriteService {
 
     let trStart = -1;
     for (let i = placeholderPos; i >= 0; i--) {
-      if (xml.substring(i, i + 4) === '<w:tr' && (xml[i + 4] === ' ' || xml[i + 4] === '>')) {
+      // 2026-12-08 修复：'<w:tr' 是 5 个字符——此前照抄 '<w:p'（4 字符）写法取 i+4 永远是 '<w:t'，
+      // 行定位从未命中，>3 家扩行静默失效（八家只出三家实录）
+      if (xml.substring(i, i + 5) === '<w:tr' && (xml[i + 5] === ' ' || xml[i + 5] === '>')) {
         trStart = i;
         break;
       }
@@ -952,7 +964,9 @@ export class TenderWriteService {
 
     let trStart = -1;
     for (let i = placeholderPos; i >= 0; i--) {
-      if (xml.substring(i, i + 4) === '<w:tr' && (xml[i + 4] === ' ' || xml[i + 4] === '>')) {
+      // 2026-12-08 修复：'<w:tr' 是 5 个字符——此前照抄 '<w:p'（4 字符）写法取 i+4 永远是 '<w:t'，
+      // 行定位从未命中，>3 家扩行静默失效（八家只出三家实录）
+      if (xml.substring(i, i + 5) === '<w:tr' && (xml[i + 5] === ' ' || xml[i + 5] === '>')) {
         trStart = i;
         break;
       }
