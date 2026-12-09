@@ -137,7 +137,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
         </span>
         <div>
           <div className="text-sm font-semibold text-[var(--ink)]">CA 证书登录</div>
-          <div className="text-[11px] text-[var(--fg-3)]">使用四川CA办理的 U 盾登录</div>
+          <div className="text-[11px] text-[var(--fg-2)]">使用四川CA办理的 U 盾登录</div>
         </div>
       </div>
 
@@ -175,7 +175,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
               </button>
             ))}
           </div>
-          <button onClick={cancel} className="mt-3 text-xs text-[var(--fg-3)] transition-colors hover:text-[var(--fg)]">取消</button>
+          <button onClick={cancel} className="mt-3 text-xs text-[var(--fg-2)] transition-colors hover:text-[var(--fg)]">取消</button>
         </div>
       )}
 
@@ -232,7 +232,7 @@ export function CaLoginCard({ redirect, autoStart, onClose }: { redirect?: strin
           </div>
           <div className="flex items-center gap-3">
             <button onClick={startCaLogin} className="neu-btn-xs justify-center">重试</button>
-            <button onClick={cancel} className="text-xs text-[var(--fg-3)] transition-colors hover:text-[var(--fg)]">返回</button>
+            <button onClick={cancel} className="text-xs text-[var(--fg-2)] transition-colors hover:text-[var(--fg)]">返回</button>
           </div>
         </div>
       )}

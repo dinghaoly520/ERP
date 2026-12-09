@@ -400,7 +400,6 @@ export default function OpeningHallPage() {
                       <span className="hall-tag hall-tag--sm" style={{
                         background: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 12%, transparent)`,
                         borderColor: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,
-                        color: decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)",
                       }}>
                         {DECRYPT_STATUS_LABEL[decryptStatus] ?? (decryptStatus || record?.decryptResult || "待解密")}
                       </span>
@@ -408,13 +407,12 @@ export default function OpeningHallPage() {
                         <span className="hall-tag hall-tag--sm" style={{
                           background: `color-mix(in oklch, ${record.confirmStatus === "供应商已确认" ? "var(--success)" : "var(--warning)"} 12%, transparent)`,
                           borderColor: `color-mix(in oklch, ${record.confirmStatus === "供应商已确认" ? "var(--success)" : "var(--warning)"} 30%, transparent)`,
-                          color: record.confirmStatus === "供应商已确认" ? "var(--success)" : "var(--warning)",
                         }}>
                           {OPENING_CONFIRM_LABELS[record.confirmStatus] ?? record.confirmStatus}
                         </span>
                       )}
                       {record?.confirmSignature && (
-                        <span className="hall-tag hall-tag--sm gap-1 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)] text-success"
+                        <span className="hall-tag hall-tag--sm hall-tag--success gap-1"
                           title={`已电子签名 · ${record.confirmSignature.algorithm ?? "SM2/SM3"}${record.confirmSignature.verifiedAt ? ` · ${dayjs(record.confirmSignature.verifiedAt).format("MM-DD HH:mm")}` : ""}`}>
                           <Lock size={11} strokeWidth={1.75} /> 签名
                         </span>
@@ -432,7 +430,7 @@ export default function OpeningHallPage() {
                     {record?.submitted?.priceMismatch ? (
                       <span className="hall-tag hall-tag--sm hall-tag--warning-plain ml-1.5">唱标 ≠ 投递 {submittedPriceText}</span>
                     ) : record?.submitted?.bidPrice ? (
-                      <span className="hall-tag hall-tag--sm ml-1.5 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)] text-success">与投递一致</span>
+                      <span className="hall-tag hall-tag--sm hall-tag--success ml-1.5">与投递一致</span>
                     ) : null}
                   </td>
                 </tr>
@@ -445,7 +443,7 @@ export default function OpeningHallPage() {
                     {record?.submitted?.periodMismatch ? (
                       <span className="hall-tag hall-tag--sm hall-tag--warning-plain ml-1.5">唱标 ≠ 投递 {record?.submitted?.deliveryPeriod || "—"}</span>
                     ) : record?.submitted?.deliveryPeriod ? (
-                      <span className="hall-tag hall-tag--sm ml-1.5 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)] text-success">与投递一致</span>
+                      <span className="hall-tag hall-tag--sm hall-tag--success ml-1.5">与投递一致</span>
                     ) : null}
                   </td>
                 </tr>
@@ -464,7 +462,7 @@ export default function OpeningHallPage() {
                     {record?.submitted?.qualityCommitment && record?.qualityTarget != null && record.qualityTarget !== record.submitted.qualityCommitment ? (
                       <span className="hall-tag hall-tag--sm hall-tag--warning-plain ml-1.5">唱标 ≠ 投递 {record.submitted.qualityCommitment}</span>
                     ) : record?.submitted?.qualityCommitment ? (
-                      <span className="hall-tag hall-tag--sm ml-1.5 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)] text-success">与投递一致</span>
+                      <span className="hall-tag hall-tag--sm hall-tag--success ml-1.5">与投递一致</span>
                     ) : null}
                   </td>
                 </tr>

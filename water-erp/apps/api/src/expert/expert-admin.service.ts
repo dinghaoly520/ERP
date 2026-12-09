@@ -1,7 +1,5 @@
 import { Injectable, Optional, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { hashSync } from 'bcryptjs';
 import { Prisma, ExpertLevel } from '@prisma/client';
 import { SASAC_UNITS, SASAC_NAME_ALIASES } from '@water-erp/shared';
@@ -12,6 +10,11 @@ import { deriveBusyCounts, busyStateOf } from './expert-busy-state.util';
 import { sealPii, openPii, openPiiForMask } from '../common/crypto/sm-field-crypto';
 import { logSensitiveAccess } from '../common/sensitive-access.util';
 import { maskPhone, maskIdNumber, maskEmail, maskLicenseNo } from '../common/pii-mask';
+import {
+  ID_NUMBER_MISSING_CSV_REASON,
+  expertIdNumberProblem,
+  normalizeExpertIdNumber,
+} from './expert-id-number.util';
 import { refreshAllExpertAiEvaluations } from './expert-ai-evaluation';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { EmbeddingService } from '../local-ai/embedding.service';
@@ -192,7 +195,7 @@ export class ExpertAdminService {
     this.companyScope.assertInScope(expert.companyId, scope);
   }
 
-  /** 专家管理审计留痕（AuditLog 仅追加、无改删端点，天然不可篡改）。操作人缺失（种子导入等系统动作）静默跳过；写失败不阻断主流程。 */
+  /** 专家管理审计留痕（AuditLog 仅追加、无改删端点，天然不可篡改）。操作人缺失（系统动作）静默跳过；写失败不阻断主流程。 */
   private async auditExpert(actorId: string | undefined, action: string, expertId: string, details?: Record<string, unknown>) {
     if (!actorId) return;
     try {
@@ -638,6 +641,11 @@ export class ExpertAdminService {
   }
 
   async createExpert(dto: CreateExpertDto, operatorId?: string, opts?: { sheetAttribution?: boolean }) {
+    // 身份证号先于一切查库（2026-12-08 审计第 4 处）：录入与 CSV 导入都必须带证号——口令缺省等于它，
+    // 此前证号可空、口令落到固定默认值。入口处的 DTO 已拦一道，这里再拦一道给不经 DTO 的调用方（CSV 导入）。
+    const idProblem = expertIdNumberProblem(dto.idNumber);
+    if (idProblem) throw new BadRequestException({ error: idProblem.message, code: idProblem.code });
+    const idNumber = normalizeExpertIdNumber(dto.idNumber) as string;
     const normalizedName = dto.displayName.trim();
     // 登录账号缺省=姓名（2026-11-09 用户裁定：专家默认以姓名+身份证号登录，
     // 录入界面与 CSV 模板已删账号字段——显式传值仍兼容旧调用方）
@@ -703,7 +711,7 @@ export class ExpertAdminService {
           username,
           displayName: normalizedName,
           email: sealPii(dto.email) ?? null, // PII 国密密封（等保+密评）
-          passwordHash: hashSync(dto.password?.trim() || dto.idNumber?.trim() || 'expert@2026', 10), // R2：缺省口令=身份证号（原文哈希，先于密封）
+          passwordHash: hashSync(dto.password?.trim() || idNumber, 10), // 缺省口令=身份证号（去掉首尾空格的原文哈希，先于密封）
           role: 'bid_expert',
           isActive: true,
           departmentId,
@@ -714,7 +722,7 @@ export class ExpertAdminService {
               title: dto.title,
               employer,
               phone: sealPii(dto.phone) ?? null,
-              idNumber: sealPii(dto.idNumber) ?? null,
+              idNumber: sealPii(idNumber) ?? null,
               ethnicity: dto.ethnicity,
               education: dto.education,
               licenseNo: sealPii(dto.licenseNo) ?? null,
@@ -737,7 +745,7 @@ export class ExpertAdminService {
         };
       }
       if (safeUser.email) (safeUser as any).email = maskEmail(openPiiForMask(safeUser.email));
-      // 审计留痕：单条录入（CSV 导入与种子导入不在此列，各自单独记账）
+      // 审计留痕：单条录入（CSV 导入不在此列，整批单独记账）
       await this.auditExpert(operatorId, 'EXPERT_CREATE', user.id, {
         expertName: normalizedName, specialty: dto.specialty, employer: employer ?? null,
       });
@@ -920,87 +928,6 @@ export class ExpertAdminService {
     const stats = await refreshAllExpertAiEvaluations(this.prisma, this.llm, msg => logger.warn(msg));
     logger.log(`AI 综合评价刷新完成：共 ${stats.total} 人，生成 ${stats.generated}，跳过 ${stats.skipped}`);
     return stats;
-  }
-
-  /** 从种子数据批量导入专家（仅导入尚未存在于数据库中的专家） */
-  async importFromSeed(operatorId?: string) {
-    const logger = new Logger(ExpertAdminService.name);
-    const seedDir = join(__dirname, '..', '..', '..', 'prisma', 'seed-data');
-    // R2（2026-09-18 身份核验设计）：批量导入口令=各自档案身份证号，缺失回退 expert@2026（按口令去重哈希）
-    const pwHashCache = new Map<string, string>();
-    const hashOf = (pw: string) => {
-      let h = pwHashCache.get(pw);
-      if (!h) { h = hashSync(pw, 10); pwHashCache.set(pw, h); }
-      return h;
-    };
-
-    // 读取种子数据
-    let users: any[] = [];
-    let profiles: any[] = [];
-    try {
-      users = JSON.parse(readFileSync(join(seedDir, 'User.json'), 'utf-8')) as any[];
-      profiles = JSON.parse(readFileSync(join(seedDir, 'ExpertProfile.json'), 'utf-8')) as any[];
-    } catch {
-      throw new BadRequestException('专家名单数据文件不存在，请联系管理员生成名单后重试');
-    }
-
-    const expertProfileUserIds = new Set(profiles.map((p: any) => p.userId));
-    const seedExpertUsers = users.filter((u: any) => expertProfileUserIds.has(u.id) && u.role === 'bid_expert');
-
-    // 已在库中的用户名
-    const existingUsernames = new Set(
-      (await this.prisma.user.findMany({ where: { role: 'bid_expert' }, select: { username: true } })).map(u => u.username)
-    );
-
-    let imported = 0;
-    let skipped = 0;
-
-    for (const seedUser of seedExpertUsers) {
-      const targetUsername = (seedUser.displayName ?? '').trim() || seedUser.username;
-
-      // 检查用户名是否已存在（bid_expert 下）
-      if (existingUsernames.has(targetUsername)) {
-        skipped++;
-        continue;
-      }
-
-      const profile = profiles.find((p: any) => p.userId === seedUser.id);
-
-      // 公司归属写时快照：种子导入同录入口径，归操作人公司
-      const { companyId: opCompanyId, companyName: opCompanyName } = operatorId ? await this.operatorCompanyOf(operatorId) : { companyId: null, companyName: null };
-
-      try {
-        await this.prisma.user.create({
-          data: {
-            username: targetUsername,
-            displayName: targetUsername,
-            passwordHash: hashOf((profile?.idNumber ?? '').toString().trim() || 'expert@2026'),
-            role: 'bid_expert',
-            isActive: true,
-            ...(opCompanyId && { companyId: opCompanyId, company: opCompanyName }),
-            expertProfile: {
-              create: {
-                specialty: profile?.specialty ?? '未分类',
-                title: profile?.title ?? '',
-                employer: profile?.employer ?? '',
-                phone: sealPii(profile?.phone ?? '') ?? '', // PII 国密密封（等保+密评）
-                idNumber: sealPii(profile?.idNumber ?? null) ?? null,
-                availability: '可用',
-                entryStatus: 'PENDING', // CTS A-218 批量导入同样待审核入库
-                notes: profile?.notes ?? '',
-              },
-            },
-          },
-        });
-        existingUsernames.add(targetUsername);
-        imported++;
-      } catch (err: any) {
-        logger.warn(`跳过专家「${targetUsername}」: ${err?.message ?? String(err)}`);
-        skipped++;
-      }
-    }
-
-    return { imported, skipped, total: seedExpertUsers.length };
   }
 
   /** 启用/停用专家（停用 = isActive=false + availability 停用；公司隔离）。
@@ -2627,8 +2554,11 @@ export class ExpertAdminService {
     const repairedIds: string[] = [];
 
     // ── 归属预解析（三档，见方法头注释）──
-    // 只收有效行（姓名+专业齐备）的单位名：必跳过的垃圾行不该把单位名带进指定面板
-    const validRows = rows.filter(r => pick(r, ['姓名', '名称']) && pick(r, ['专业领域', '专业']));
+    // 只收有效行（姓名+专业齐备、身份证号合规）的单位名：必跳过的垃圾行不该把单位名带进指定面板
+    const validRows = rows.filter(r =>
+      pick(r, ['姓名', '名称']) && pick(r, ['专业领域', '专业'])
+      && normalizeExpertIdNumber(pick(r, ['身份证号', '身份证']) || undefined) !== null
+    );
     const distinctEmployers = [...new Set(
       validRows.map(r => pick(r, ['工作单位', '单位']).trim()).filter(Boolean)
     )];
@@ -2760,13 +2690,23 @@ export class ExpertAdminService {
         results.push({ 姓名: displayName, 状态: '跳过', 原因: `执业资格「${badQual.join('、')}」不在标准清单` });
         skipped++; continue;
       }
+      // 身份证号（2026-12-08 审计第 4 处）：缺或格式不对的行不入库，写明原因让人补了再导
+      const idNumberRaw = pick(row, ['身份证号', '身份证']);
+      const idProblem = expertIdNumberProblem(idNumberRaw);
+      if (idProblem) {
+        results.push({
+          姓名: displayName, 状态: '跳过',
+          原因: idProblem.code === 'ID_NUMBER_REQUIRED' ? ID_NUMBER_MISSING_CSV_REASON : idProblem.message,
+        });
+        skipped++; continue;
+      }
       try {
         const sheetEmployer = pick(row, ['工作单位', '单位']);
         const resolved = sheetEmployer ? resolution.get(sheetEmployer) : undefined;
         const created = await this.createExpert({
           username,
           displayName,
-          // 密码列已从模板删除（2026-11-09）；缺省走 createExpert 回退链：身份证号 → expert@2026
+          // 密码列已从模板删除（2026-11-09）；缺省口令=身份证号（见 createExpert）
           password: pick(row, ['密码', '初始密码']) || undefined,
           specialty,
           title,
@@ -2776,7 +2716,7 @@ export class ExpertAdminService {
           ...(resolved?.id && { companyId: resolved.id }),
           departmentName: pick(row, ['所属部门', '部门']) || undefined,
           phone: pick(row, ['手机号', '手机', '电话']) || undefined,
-          idNumber: pick(row, ['身份证号', '身份证']) || undefined,
+          idNumber: normalizeExpertIdNumber(idNumberRaw) ?? '',
           ethnicity: pick(row, ['民族']) || undefined,
           education: pick(row, ['学历']) || undefined,
           licenseNo: pick(row, ['证书编号', '证书号', '资格证']) || undefined,
@@ -3647,11 +3587,16 @@ ${combined}`,
 
   /**
    * 一键清空专家库名单（2026-11-09 用户裁定：仅删名单——User(bid_expert ∪ 临时需求方
-   * 代表账号)，档案随 User Cascade（ExpertProfile/ExpertCert/履职评价/通知/会话）；
-   * **评审记录全部保留**：BidExpert 工作位、评分链、抽取任务、异议、备忘、表决不动。
-   * 保险（同日二次裁定撤生产环境闸、全环境可用，其余保留）：确认词「清空」 + 开评标
-   * 中项目挡闸 + 审计留痕（本动作留痕不可被自身清掉——AuditLog→User 是 Cascade，
-   * 先断链 userId 置 null 保法定留痕再删账号，断链行操作人回退「系统」）。
+   * 代表账号)，档案随 User Cascade（ExpertProfile/ExpertCert/履职评价/通知/会话）。
+   * **只对从没上过项目的专家生效**（2026-12-08 审计第 4 处，用户 2026-11-24 裁定「有绑定即拒绝」）：
+   * 删号会级联删掉 BidExpert 工作位与挂在下面的评分链，所以勾选集里有任一未婉拒的工作位
+   * （invitationStatus != 'declined'）就整单拒绝（409 EXPERT_HAS_REVIEW_HISTORY），不论项目阶段
+   * ——已归档、流标、尚未开标的都算上过项目。上过项目的专家走「退库」（先停用、再退库）。
+   * declined 绑定不挡（E3 方案①，2026-11-19 用户裁定）：婉拒/超时弃权者无签到无评分，
+   * 该行随账号级联删掉不影响在场评审。
+   * 保险（同日二次裁定撤生产环境闸、全环境可用，其余保留）：确认词「清空」 + 上过项目挡闸 +
+   * 审计留痕（本动作留痕不可被自身清掉——AuditLog→User 是 Cascade，先断链 userId 置 null
+   * 保法定留痕再删账号，断链行操作人回退「系统」）。
    * fail-closed：漏 FK 引用即事务整体回滚，绝不半清。
    */
   async clearExpertRoster(operatorId: string, confirmText: string, userIds?: string[]) {
@@ -3665,31 +3610,28 @@ ${combined}`,
     // 目标校验：勾选 id 必须全部存在且为专家域账号（防误传管理员 id 连账号一起删）
     const targets = await this.prisma.user.findMany({
       where: { id: { in: ids } },
-      select: { id: true, role: true, isTempExpert: true },
+      select: { id: true, displayName: true, role: true, isTempExpert: true },
     });
     if (targets.length !== ids.length || targets.some(u => u.role !== 'bid_expert' && !u.isTempExpert)) {
       throw new BadRequestException({ error: '勾选中包含不存在或非专家域的账号，请刷新后重选', code: 'INVALID_TARGET' });
     }
-    // 在评挡闸（收窄到勾选集，2026-11-09 勾选式改版）：勾选专家绑定开标/评标中项目 → 拒绝。
-    // E3 方案①（2026-11-19 用户裁定）：declined 绑定不挡——婉拒/超时弃权者无签到无评分，
-    // 删号级联删该行不影响在场评审，与四态 canonical/库页 live 标记同口径。
-    // BidExpert.projectId 是松列无关系——先取其项目集再查活动态
-    const bindings = await this.prisma.bidExpert.findMany({
+    // 上过项目挡闸：勾选集里有任一未婉拒的工作位即拒绝。只看工作位、不看项目阶段——
+    // 旧口径只挡开标/评标中的项目，已归档与流标项目上的专家被清掉时评审记录一并没了。
+    const everBound = await this.prisma.bidExpert.findMany({
       where: { userId: { in: ids }, invitationStatus: { not: 'declined' } },
-      select: { projectId: true },
+      select: { userId: true },
     });
-    const projectIds = [...new Set(bindings.map(b => b.projectId))];
-    if (projectIds.length > 0) {
-      const liveProjects = await this.prisma.bidProject.findMany({
-        where: { id: { in: projectIds }, stage: { in: ['OPENING', 'EVALUATING'] } },
-        select: { name: true },
+    if (everBound.length > 0) {
+      const boundIds = new Set(everBound.map(b => b.userId));
+      const nameOf = new Map(targets.map(u => [u.id, u.displayName]));
+      // 人数 = 勾选集里上过项目的人数；姓名按勾选顺序取前 3 个，多于 3 个加「 等」
+      // 指引要说完：停用就是把账号停掉（isActive=false），AuthGuard 对停用账号的每个请求都回 401——
+      // 正在参加开评标的专家一停用就被挡在门外，所以提醒先等项目结束（终审 2026-12-08）。
+      const named = ids.filter(id => boundIds.has(id)).map(id => nameOf.get(id) ?? '');
+      throw new ConflictException({
+        error: `勾选的专家中有 ${named.length} 人上过项目（${named.slice(0, 3).join('、')}${named.length > 3 ? ' 等' : ''}），清空会连同他们的评审记录一起删掉。上过项目的专家请在专家列表里先停用、再退库，或取消勾选这些专家；正在参加开评标的专家请等项目结束（或流标）后再办理`,
+        code: 'EXPERT_HAS_REVIEW_HISTORY',
       });
-      if (liveProjects.length > 0) {
-        throw new ConflictException({
-          error: `勾选的专家正参与 ${liveProjects.length} 个开标/评标中项目（${liveProjects.slice(0, 3).map(p => p.name).join('、')}${liveProjects.length > 3 ? ' 等' : ''}），删除会让在场评审失效——请先完成或流标，或取消勾选相关专家`,
-          code: 'EXPERT_IN_LIVE_EVALUATION',
-        });
-      }
     }
 
     const counts = await this.prisma.$transaction(async (tx) => {
@@ -3699,7 +3641,12 @@ ${combined}`,
       const reviewTasksRemoved = await tx.reviewTask.deleteMany({ where: { userId: { in: ids } } });
       // ③ 删名单：Cascade 带走 ExpertProfile/ExpertCert/ExpertEvaluation/Notification/AssistantConversation 等
       const clearedExperts = await tx.user.deleteMany({ where: { id: { in: ids } } });
-      return { clearedExperts, auditDetached, reviewTasksRemoved };
+      // 三处批量写入回的都是 { count }，对外给数字（工作台把计数拼进成功提示）
+      return {
+        clearedExperts: clearedExperts.count,
+        auditDetached: auditDetached.count,
+        reviewTasksRemoved: reviewTasksRemoved.count,
+      };
       // 交互事务默认 5s：大量勾选的级联删除在慢库可能超时（超时=安全回滚但误报失败），放宽到 30s
     }, { timeout: 30_000 });
 

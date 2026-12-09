@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CompanyScopeService, scopeCompanyIds } from './company-scope';
 import { portalSourceOf } from '../common/portal-source.util';
@@ -18,7 +18,11 @@ const COMPANY_BOUND_ROLES = new Set(['leader', 'staff', 'bid_host']);
  * 类级（控制器全部路由都是 projects/:id/* 形态；无项目参数的路由自动放行）。
  * - admin / :3011 总数据视野：放行；
  * - 项目不存在：放行（404 语义交给后续）；
- * - 其余内部角色：项目归属公司不在视野内 → 403 COMPANY_SCOPE_FORBIDDEN。
+ * - 其余内部角色：项目归属公司不在视野内 → 403 COMPANY_SCOPE_FORBIDDEN；
+ * - 带了项目编号但不是文本（数组、对象、数字……）：一律 400 VALIDATION_ERROR，不看角色（2026-12-08
+ *   审计第 4 处终审：原先判断不了类型就放行，处理器再 String() 强转，把项目编号包成单元素数组发来
+ *   就能拿到他公司项目的数据）。**正文里带项目编号的路由请用带 @IsString() 的 DTO，不要 String() 强转**——
+ *   全局校验管道对内联类型不校验，而守卫先于校验管道执行。
  */
 @Injectable()
 export class ProjectCompanyScopeGuard implements CanActivate {
@@ -30,7 +34,15 @@ export class ProjectCompanyScopeGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest();
     const projectId: unknown = req?.params?.projectId ?? req?.params?.id ?? req?.body?.projectId ?? req?.query?.projectId;
-    if (!projectId || typeof projectId !== 'string') return true;
+    // 没带项目（含 null、空串）→ 放行，交给端点自身语义
+    if (projectId == null || projectId === '') return true;
+    // 带了项目却不是文本：判断不了归属，一律拒绝——这一关在角色放行之前，管理员也一样
+    if (typeof projectId !== 'string') {
+      throw new BadRequestException({
+        error: '项目编号应为文本',
+        code: 'VALIDATION_ERROR',
+      });
+    }
 
     const user = req?.user;
     if (!user || user.role === 'admin') return true;

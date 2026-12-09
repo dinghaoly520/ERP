@@ -9,7 +9,7 @@
 #   bash scripts/check-cgzxui-redcards.sh                 # 全量报告（硬性 + 报告模式）
 #   bash scripts/check-cgzxui-redcards.sh --ci            # 仅硬性模式（整改范围内），命中即 exit 1
 #   bash scripts/check-cgzxui-redcards.sh --app web       # 单应用（web|bid-portal|supplier-portal-next|expert-portal|public-portal）
-#   bash scripts/check-cgzxui-redcards.sh --files <路径…> # 指定文件/目录
+#   bash scripts/check-cgzxui-redcards.sh --files <路径…> # 指定文件/目录（只有一类文件时照常出报告，另一类的那几段为空）
 #
 # --ci 执法范围（2026-11-11 扩面：原三门户全量 + web 链路区块 + public 全量）：
 #   - apps/bid-portal / supplier-portal-next / expert-portal / public-portal 四门户 src 全部
@@ -89,6 +89,19 @@ collect_files
 
 rel() { echo "${1#"$ROOT"/}"; }
 
+# 样式表与组件文件两个列表都可能为空（--files 只给了一类文件时就是）。
+# awk 没有文件参数会转去读标准输入——在终端里、或标准输入是开着的管道时，一直等下去；
+# grep -r 没有文件参数会转去扫当前目录，把范围外的文件也列出来。
+# 所以这两类命令一律经下面的函数调用：对应的列表为空就不调用，直接回空。
+awk_css() { # 参数与 awk 相同，文件固定为样式表列表
+  [[ ${#CSS_FILES[@]} -gt 0 ]] || return 0
+  awk "$@" "${CSS_FILES[@]}"
+}
+grep_tsx() { # 参数与 grep 相同，文件固定为组件文件列表
+  [[ ${#TSX_FILES[@]} -gt 0 ]] || return 0
+  grep "$@" "${TSX_FILES[@]}"
+}
+
 HARD_HITS=0
 declare -a HARD_LINES=()
 
@@ -123,13 +136,18 @@ echo "──── 硬性模式（--ci 阻断级）────"
 scan_tsx "H1 bg-white" 'bg-white(/|[^a-zA-Z]|$)'
 scan_tsx "H2 border-gray-*" 'border-gray-'
 scan_tsx "H3 扁平预设阴影" 'shadow-(lg|xl|2xl|3xl)([^a-zA-Z]|$)'
-scan_tsx "H4 内联 boxShadow" 'boxShadow[[:space:]]*[:=]'
+# H4 的键写法都认：裸写与赋值（boxShadow: / boxShadow =）、带引号的键（"box-shadow": / 'boxShadow':）、
+# 方括号里的计算键（["boxShadow"]: / ['box-shadow']:）；引号可以是双引号、单引号或反引号。
+# 引号要紧挨着键，所以自定义属性 "--box-shadow" 不算；后面必须跟冒号，所以数组里的 'boxShadow'、类型里的 boxShadow?: 都不算。
+H4_QUOTE='["'"'"'`]'
+H4_PAT="(boxShadow[[:space:]]*[:=]|(\\[[[:space:]]*)?${H4_QUOTE}box-?[sS]hadow${H4_QUOTE}[[:space:]]*(\\][[:space:]]*)?:)"
+scan_tsx "H4 内联 boxShadow" "$H4_PAT"
 scan_tsx "H6 深色蒙层" 'bg-(black|slate-9|gray-9)[0-9a-zA-Z/]*'
 scan_tsx "H7 exp-alert 幽灵类" 'exp-alert' "apps/web/"
 scan_tsx "H8 弹窗遗产扁平影" 'shadow-\[0_(20px_60px|24px_72px)'
 
 # H5 CSS box-shadow 声明块内 rgba/hex（awk 跨行至分号）
-H5_OUT="$(awk '
+H5_OUT="$(awk_css '
   function bad(v) { return (v ~ /rgba\(/ || v ~ /#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/) }
   indecl {
     buf = buf " " $0
@@ -152,7 +170,7 @@ H5_OUT="$(awk '
       }
     }
   }
-' "${CSS_FILES[@]}" 2>/dev/null)" || true
+' 2>/dev/null)" || true
 if [[ -n "$H5_OUT" ]]; then
   H5_N="$(echo "$H5_OUT" | wc -l)"
   HARD_HITS=$((HARD_HITS + H5_N))
@@ -197,7 +215,7 @@ echo
 
 # B2 扁平影启发（CSS：box-shadow 声明含 0 Npx Npx 层、非 inset、非环、非模态浮影白名单）
 echo "== B2 疑似扁平无方向阴影 =="
-awk '
+awk_css '
   function flat(v) {
     return (v ~ /(^|,)[[:space:]]*0[[:space:]]+[0-9.]+px[[:space:]]+[0-9.]+px/ \
             && v !~ /inset/ && v !~ /0 0 0/)
@@ -223,12 +241,12 @@ awk '
       }
     }
   }
-' "${CSS_FILES[@]}" 2>/dev/null | sed "s|$ROOT/||" | sort | uniq | head -80
+' 2>/dev/null | sed "s|$ROOT/||" | sort | uniq | head -80
 echo
 
 # B3 卡片族块级表面外侧框线启发（选择器含 card/panel/module/tile/banner 且声明非 none 的 border）
 echo "== B3 卡片族疑似外侧框线 =="
-awk '
+awk_css '
   {
     if ($0 ~ /(^|[\s,{.])([A-Za-z0-9_-]*(card|panel|module|tile|banner)[A-Za-z0-9_-]*)[[:space:]]*[^;]*\{/ ) { inblock=1; sel=$0; start=FNR }
     if (inblock && $0 ~ /border[[:space:]]*:[[:space:]]*[^;]*[0-9]/ && $0 !~ /border[[:space:]]*:[[:space:]]*none/ && $0 !~ /border-(top|bottom|left|right|radius|collapse)/) {
@@ -236,12 +254,12 @@ awk '
     }
     if (inblock && index($0, "}") > 0) inblock=0
   }
-' "${CSS_FILES[@]}" 2>/dev/null | sed "s|$ROOT/||" | head -80
+' 2>/dev/null | sed "s|$ROOT/||" | head -80
 echo
 
 # B4 轻量扁平预设（shadow-sm/md）与提示项
 echo "== B4 shadow-sm/md（提示级）=="
-grep -rnE 'shadow-(sm|md)([^a-zA-Z]|$)' "${TSX_FILES[@]}" 2>/dev/null | sed "s|$ROOT/||" | head -40
+grep_tsx -rnE 'shadow-(sm|md)([^a-zA-Z]|$)' 2>/dev/null | sed "s|$ROOT/||" | head -40
 echo
 
 echo "报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt"

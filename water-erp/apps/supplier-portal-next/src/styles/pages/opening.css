@@ -117,12 +117,19 @@ body.hall-resizing { user-select: none; cursor: col-resize; }
 .records-card .hall-card__body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .records-card .hall-table { flex: 1; }
 
-/* —— el-tag 原生等价（hall-tag）—— */
-.hall-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 4px; border: 1px solid; font-size: 12px; line-height: 1; white-space: nowrap; }
+/* —— el-tag 原生等价（hall-tag）——
+   文字用常规文字色（本地票 136q）：三个变体、还有大厅页里按状态写了行内底色的那几处，原来各用同色调的浅色字，
+   灰底上 2.80:1、浅绿浅橙浅红底上 2.14–3.17:1，读不清；色调只靠底色和边框区分。
+   标签上别再写文字颜色，行内样式只写底色和边框；底色、边框也不要用工具类写——基础类里的 border 简写没有分层，
+   border- 开头的工具类压不过它，边框色会跟着文字色走（「签名」「与投递一致」四个标签的边框就这么由绿变深过）。
+   守卫：bid-tag-readability.test.tsx 末尾那一段。 */
+.hall-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 4px; border: 1px solid; font-size: 12px; line-height: 1; white-space: nowrap; color: var(--foreground); }
 .hall-tag--sm { height: 20px; padding: 0 7px; }
-.hall-tag--info { background: #f4f4f5; color: #909399; border-color: #e9e9eb; }
-/* type="warning" effect="plain"：透明底 + 同色 hairline 边 + 深一档文字 */
-.hall-tag--warning-plain { background: transparent; color: #b88230; border-color: #e6a23c; }
+.hall-tag--info { background: #f4f4f5; border-color: #e9e9eb; }
+/* 成功色调（「签名」「与投递一致」）：浅绿底 + 同色 hairline 边，与解密状态、确认状态成功态的行内写法同色 */
+.hall-tag--success { background: color-mix(in oklch, var(--success) 12%, transparent); border-color: color-mix(in oklch, var(--success) 30%, transparent); }
+/* type="warning" effect="plain"：透明底 + 同色 hairline 边 */
+.hall-tag--warning-plain { background: transparent; border-color: #e6a23c; }
 
 @media (max-width: 960px) {
   .hall { grid-template-columns: minmax(0, 1fr); }

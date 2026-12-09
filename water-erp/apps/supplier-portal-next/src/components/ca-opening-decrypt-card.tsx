@@ -184,7 +184,7 @@ export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
         }
       >
         <p className="text-sm font-medium text-[var(--fg-1)]">输入 U盾 PIN 解密标书</p>
-        <p className="mt-1 text-xs text-[var(--fg-3)]">大文件约需 1 分钟，请勿关闭页面</p>
+        <p className="mt-1 text-xs text-[var(--fg-2)]">大文件约需 1 分钟，请勿关闭页面</p>
         <div className="mt-3">
           <label className="mb-1 block text-sm font-medium">U盾 PIN</label>
           <input
@@ -198,7 +198,7 @@ export function CaOpeningDecryptCard({ projectId, onDecrypted, done }: {
           />
         </div>
         {busy && (
-          <div className="mt-3 flex items-center gap-2 text-xs text-[var(--fg-3)]">
+          <div className="mt-3 flex items-center gap-2 text-xs text-[var(--fg-2)]">
             <LoaderCircle size={12} className="animate-spin" />{note || '处理中…'}
           </div>
         )}

@@ -116,7 +116,7 @@ export function CaClarificationSignDialog({ open, onClose, projectId, clarificat
         />
       </div>
       {busy && (
-        <div className="mt-3 flex items-center gap-2 text-xs text-[var(--fg-3)]">
+        <div className="mt-3 flex items-center gap-2 text-xs text-[var(--fg-2)]">
           <LoaderCircle size={12} className="animate-spin" />{note || '处理中…'}
         </div>
       )}

@@ -33,7 +33,7 @@
 
 ## 专家门户 — http://localhost:3006
 
-> 评审专家共 180 名，来自 2026-10 集团拟入库名单（`ExpertLibrary.json`，2026-10-19 起为专家库唯一来源）。**用户名 = 专家姓名，口令 = 身份证号**（名单缺身份证号者回退 `expert@2026`）。完整名单见 `apps/api/prisma/seed-data/ExpertLibrary.json`。
+> 评审专家共 180 名，来自 2026-10 集团拟入库名单（`ExpertLibrary.json`，2026-10-19 起为专家库唯一来源）。**用户名 = 专家姓名，口令 = 身份证号**（名单缺身份证号者回退 `expert@2026`——种子与名单导入脚本的口径；名单 180 条都带证号，回退走不到）。管理端录入与 CSV 导入自 2026-12-08 起必须带身份证号、没有默认口令。完整名单见 `apps/api/prisma/seed-data/ExpertLibrary.json`。
 
 | 用户名 | 密码 | 角色(role) | 姓名 |
 |--------|------|------------|------|
@@ -42,7 +42,7 @@
 | `张尚明` | `<其身份证号，见 ExpertLibrary.json>` | `bid_expert` · 评标专家（建设） | 张尚明 |
 | …（共 180 名，8 家公司：集团本部 30/设计院 47/建设 30/投资 18/能源 5/亭子口 10/向家坝 20/引大 20） | | `bid_expert` · 评标专家 | 见专家库 |
 
-> `seed.ts` 公司归属重建段按 `ExpertLibrary.json` 整体装载专家库（清空快照旧专家后重建，归属公司直挂主数据）；`POST /expert-admin/import-from-seed` 同读该名单（走 PENDING 待审核）。旧 187 名真实库导出快照（`User.json`/`ExpertProfile.json`）不再作为专家来源。
+> `seed.ts` 公司归属重建段按 `ExpertLibrary.json` 整体装载专家库（清空快照旧专家后重建，归属公司直挂主数据）。旧 187 名真实库导出快照（`User.json`/`ExpertProfile.json`）不再作为专家来源。
 
 ## 开评标管理端 — http://localhost:3007
 

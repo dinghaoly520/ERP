@@ -202,6 +202,7 @@ describe('专家管理 ExpertAdmin (e2e)', () => {
         username: E2E_EXPERT, displayName: 'E2E测试专家', password: 'test@2026',
         specialty: '水利工程', title: '高级工程师', companyId: scopeCompanyId,
         ethnicity: '汉族', education: '硕士', licenseNo: 'ZS-E2E-001',
+        idNumber: '990000199001010011', // 必填（2026-12-08 审计第 4 处）；99 开头，省份码不存在
       });
     expect([200, 201]).toContain(create.status);
     // 新口径（2026-10-15 工作单位=公司选择器）：User 归属与 ExpertProfile.employer 同用所选公司

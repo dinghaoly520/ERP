@@ -253,7 +253,7 @@ export function CaBidReuploadCard({ projectId, recheck = 0, onReuploaded }: {
         }
       >
         <p className="text-sm font-medium text-[var(--fg-1)]">重新上传原始标书文件</p>
-        <p className="mt-1 text-xs text-[var(--fg-3)]">文件须与投递时一致，报价不变</p>
+        <p className="mt-1 text-xs text-[var(--fg-2)]">文件须与投递时一致，报价不变</p>
         {ctx?.roles.map((r) => (
           <div key={r.role} className="mt-3">
             <label className="mb-1 block text-sm font-medium">{ROLE_LABEL[r.role] ?? r.role}</label>
@@ -263,7 +263,7 @@ export function CaBidReuploadCard({ projectId, recheck = 0, onReuploaded }: {
               className="neu-input w-full text-sm"
             />
             {files[r.role] && (
-              <p className="mt-1 text-xs text-[var(--fg-3)]">{files[r.role]!.name}（{Math.round(files[r.role]!.size / 1024)}KB）</p>
+              <p className="mt-1 text-xs text-[var(--fg-2)]">{files[r.role]!.name}（{Math.round(files[r.role]!.size / 1024)}KB）</p>
             )}
           </div>
         ))}
@@ -274,7 +274,7 @@ export function CaBidReuploadCard({ projectId, recheck = 0, onReuploaded }: {
             className="neu-input w-full" />
         </div>
         {stage === 'running' && (
-          <div className="mt-3 flex items-center gap-2 text-xs text-[var(--fg-3)]">
+          <div className="mt-3 flex items-center gap-2 text-xs text-[var(--fg-2)]">
             <LoaderCircle size={12} className="animate-spin" />{note || '处理中…'}
           </div>
         )}

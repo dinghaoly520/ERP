@@ -328,4 +328,51 @@ describe('ExpertAdminService.importCsv 归属三档解析', () => {
       expect(r.skipped).toBe(1);
     }
   });
+
+  // ── 身份证号必填（2026-12-08 审计第 4 处）：缺证号或格式不对的行不入库，进结果清单让人补 ──
+
+  it('缺身份证号的行跳过（原因「缺少身份证号」），不建号', async () => {
+    const r = await service.importCsv([
+      { 姓名: '无证号', 专业领域: '水利水电', 工作单位: EXISTING.name },
+      { 姓名: '有证号', 专业领域: '水利水电', 工作单位: EXISTING.name, 身份证号: '510000199001010011' },
+    ], 'op1');
+    expect(r.needMapping ?? false).toBe(false);
+    if (!r.needMapping) {
+      expect(r.imported).toBe(1);
+      expect(r.skipped).toBe(1);
+      expect(r.results[0]).toMatchObject({ 姓名: '无证号', 状态: '跳过', 原因: '缺少身份证号' });
+      expect(r.results[1].状态).toBe('成功');
+    }
+    expect(createdUsers.map(u => u.username)).toEqual(['有证号']);
+  });
+
+  it('证号格式不对的行跳过，原因说明格式', async () => {
+    const r = await service.importCsv([
+      { 姓名: '证号太短', 专业领域: '水利水电', 工作单位: EXISTING.name, 身份证号: '12345' },
+      { 姓名: '纯空格', 专业领域: '水利水电', 工作单位: EXISTING.name, 身份证号: '   ' },
+    ], 'op1');
+    expect(r.needMapping ?? false).toBe(false);
+    if (!r.needMapping) {
+      expect(r.imported).toBe(0);
+      expect(r.skipped).toBe(2);
+      expect(r.results[0]).toMatchObject({ 状态: '跳过' });
+      expect(r.results[0].原因).toContain('身份证号格式不正确');
+      expect(r.results[1].原因).toBe('缺少身份证号');
+    }
+    expect(createdUsers).toHaveLength(0);
+  });
+
+  it('缺身份证号的行不参与归属预解析——带未命中单位名也不触发 needMapping', async () => {
+    const r = await service.importCsv([
+      { 姓名: '无证号甲', 专业领域: '水利水电', 工作单位: '外部单位甲' },
+      { 姓名: '无证号乙', 专业领域: '水利水电', 工作单位: '外部单位乙', 身份证号: '12345' },
+    ], 'op1');
+    expect(r.needMapping ?? false).toBe(false);
+    if (!r.needMapping) {
+      expect(r.imported).toBe(0);
+      expect(r.skipped).toBe(2);
+    }
+    expect(prisma.company.create).not.toHaveBeenCalled();
+    expect(createdUsers).toHaveLength(0);
+  });
 });

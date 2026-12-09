@@ -75,3 +75,52 @@ describe('ProjectCompanyScopeGuard（项目公司闸，2026-12-07）', () => {
     await expect(guard.canActivate(ctx({ sub: 's1', role: 'supplier' }, { params: { projectId: 'p1' } }))).resolves.toBe(true);
   });
 });
+
+/**
+ * 带了项目编号但不是文本（2026-12-08 审计第 4 处终审）：公司闸判断不了的类型原先直接放行，处理器再 String() 强转——
+ * 用单元素数组就能拿到他公司项目的数据。现在一律拒绝：这一关不看角色（管理员也一样），null 与空串仍当作没带项目。
+ */
+describe('ProjectCompanyScopeGuard：带了项目编号但不是文本', () => {
+  const malformed: Array<[string, unknown]> = [
+    ['单元素数组', ['p1']],
+    ['多元素数组', ['p1', 'p2']],
+    ['对象', { id: 'p1' }],
+    ['数字', 1],
+    ['布尔', true],
+  ];
+
+  it.each(malformed)('body.projectId 是%s → 400 VALIDATION_ERROR，不查项目', async (_label, projectId) => {
+    const findUnique = jest.fn();
+    const guard = new ProjectCompanyScopeGuard({ bidProject: { findUnique } } as never, {} as never);
+    await expect(guard.canActivate(ctx(STAFF, { params: {}, body: { projectId } }))).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'VALIDATION_ERROR', error: '项目编号应为文本' },
+    });
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each(malformed)('query.projectId 是%s → 同样拒绝', async (_label, projectId) => {
+    const findUnique = jest.fn();
+    const guard = new ProjectCompanyScopeGuard({ bidProject: { findUnique } } as never, {} as never);
+    await expect(guard.canActivate(ctx(STAFF, { params: {}, query: { projectId } }))).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'VALIDATION_ERROR' },
+    });
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it('管理员发来同样的东西 → 一样拒绝（类型这一关不看角色）', async () => {
+    const guard = makeGuard('co-other', { all: true }).guard;
+    await expect(guard.canActivate(ctx({ sub: 'a', role: 'admin' }, { params: {}, body: { projectId: ['p1'] } }))).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['空串', ''],
+  ])('body.projectId 是%s → 仍当作没带项目，放行（交给端点自身语义）', async (_label, projectId) => {
+    const { guard } = makeGuard('co-other', { all: false, companyIds: ['co-me'] });
+    await expect(guard.canActivate(ctx(STAFF, { params: {}, body: { projectId } }))).resolves.toBe(true);
+  });
+});

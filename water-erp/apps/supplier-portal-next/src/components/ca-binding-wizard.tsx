@@ -169,11 +169,11 @@ export function CaBindingWizard({ onBound, nowMs }: {
         </span>
         <div>
           <div className="text-sm font-semibold text-[var(--ink)]">CA 证书绑定</div>
-          <div className="text-[11px] text-[var(--fg-3)]">使用四川CA签发的 U 盾（含签名证书和加密证书）——绑定后可用 CA 证书登录</div>
+          <div className="text-[11px] text-[var(--fg-2)]">使用四川CA签发的 U 盾（含签名证书和加密证书）——绑定后可用 CA 证书登录</div>
         </div>
       </div>
 
-      {loadingBound && <div className="py-2 text-sm text-[var(--fg-3)]">查询绑定状态…</div>}
+      {loadingBound && <div className="py-2 text-sm text-[var(--fg-2)]">查询绑定状态…</div>}
 
       {boundView && bound && (
         <div className={`ca-bound-box rounded-xl p-4 ${boundView.expired ? "bg-[var(--warning-soft)]" : "bg-[var(--success-soft)]"}`}>
@@ -241,14 +241,14 @@ export function CaBindingWizard({ onBound, nowMs }: {
                   active:translate-y-0 active:[box-shadow:inset_2px_2px_5px_oklch(0.55_0.03_258/0.15),inset_-2px_-2px_5px_oklch(1_0_0/0.5)]
                   motion-reduce:transition-none">
                 <span className="truncate font-medium">{certName(c)}</span>
-                <span className="flex items-center gap-1.5 text-xs text-[var(--fg-3)]">
+                <span className="flex items-center gap-1.5 text-xs text-[var(--fg-2)]">
                   <span className="font-mono">{c.container.slice(0, 12)}…</span>
                   <ChevronRight size={14} className="transition-transform group-hover:translate-x-0.5" />
                 </span>
               </button>
             ))}
           </div>
-          <button onClick={cancel} className="mt-3 text-xs text-[var(--fg-3)] transition-colors hover:text-[var(--fg)]">取消</button>
+          <button onClick={cancel} className="mt-3 text-xs text-[var(--fg-2)] transition-colors hover:text-[var(--fg)]">取消</button>
         </div>
       )}
 
@@ -300,7 +300,7 @@ export function CaBindingWizard({ onBound, nowMs }: {
           </div>
           <div className="flex items-center gap-3">
             <button onClick={start} className="neu-btn-xs justify-center">重试</button>
-            <button onClick={cancel} className="text-xs text-[var(--fg-3)] transition-colors hover:text-[var(--fg)]">返回</button>
+            <button onClick={cancel} className="text-xs text-[var(--fg-2)] transition-colors hover:text-[var(--fg)]">返回</button>
           </div>
         </div>
       )}

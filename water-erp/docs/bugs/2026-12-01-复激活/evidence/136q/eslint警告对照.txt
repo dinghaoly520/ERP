@@ -1,0 +1,27 @@
+# 136q：eslint 警告与修复前的对照（2026-12-09）
+
+查的是本票动过的 12 个产品文件（两份用例是本票新写的，没有修复前）。
+修复前 = 领票前的提交 `aa5a910b2`：把它当时的这 12 个文件导出到 /tmp 的一份副本里跑（副本的 node_modules 用软链指到应用的，跑完已删）；最终 = `8e2d1c4dd`，在检出里跑。
+命令相同：`pnpm exec eslint -f json <这 12 个文件>`（在 apps/supplier-portal-next 下）。
+
+结论：12 个文件的错误数、警告数、按规则的条数逐一相同——错误合计 0、警告合计 82；逐条对过，规则和列号也都相同。只有行号有前移（`bids/[id]/page.tsx` 前移 2–4 行，`opening-hall/page.tsx` 前移 0–2 行）——本票的修复提交和合并进来的注释清理提交 `5c28872d0` 都动过这两个文件的行数；其余 10 个文件行号也相同。没有新增的警告，也没有顺手修掉存量警告。
+
+| 文件 | 修复前 错误/警告 | 最终 错误/警告 | 按规则（两边相同） |
+|---|---|---|---|
+| `src/app/(main)/bids/[id]/page.tsx` | 0/29 | 0/29 | no-explicit-any 27、react-hooks/exhaustive-deps 1、react-hooks/set-state-in-effect 1 |
+| `src/app/(main)/bids/[id]/submit/page.tsx` | 0/9 | 0/9 | no-explicit-any 7、react-hooks/refs 2 |
+| `src/app/(main)/my-bids/[projectId]/opening-hall/page.tsx` | 0/20 | 0/20 | no-explicit-any 13、no-unused-vars 3、react-hooks/purity 2、react-hooks/set-state-in-effect 2 |
+| `src/app/(main)/profile/ukey/page.tsx` | 0/4 | 0/4 | no-unused-vars 4 |
+| `src/components/ca-bid-reupload-card.tsx` | 0/2 | 0/2 | no-explicit-any 1、no-unused-vars 1 |
+| `src/components/ca-binding-wizard.tsx` | 0/4 | 0/4 | no-explicit-any 4 |
+| `src/components/ca-clarification-sign-dialog.tsx` | 0/2 | 0/2 | no-explicit-any 1、react-hooks/set-state-in-effect 1 |
+| `src/components/ca-login-card.tsx` | 0/5 | 0/5 | no-explicit-any 3、no-unused-vars 1、react-hooks/set-state-in-effect 1 |
+| `src/components/ca-opening-confirm-button.tsx` | 0/1 | 0/1 | no-explicit-any 1 |
+| `src/components/ca-opening-decrypt-card.tsx` | 0/1 | 0/1 | no-explicit-any 1 |
+| `src/components/ca-receipt-sign-button.tsx` | 0/1 | 0/1 | no-explicit-any 1 |
+| `src/components/profile/ca-selftest-dialog.tsx` | 0/4 | 0/4 | no-explicit-any 2、no-unused-vars 2 |
+| 合计 | 0/82 | 0/82 | |
+
+两份用例（`bid-tag-readability.test.tsx`、`weak-text-color.test.ts`）是本票新写的：错误 0、警告 0。
+
+这些警告都是存量（`any`、没用到的变量、effect 里直接置状态等），不在本票范围，没有动。

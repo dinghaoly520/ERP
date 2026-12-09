@@ -133,9 +133,9 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
               </span>
               <div className="min-w-0 flex-1">
                 <div className="font-medium text-[var(--ink)]">{item.label}</div>
-                <div className="truncate text-xs text-[var(--fg-3)]">{item.detail}</div>
+                <div className="truncate text-xs text-[var(--fg-2)]">{item.detail}</div>
               </div>
-              {item.status === 'pending' && <span className="text-xs text-[var(--fg-3)]">待测</span>}
+              {item.status === 'pending' && <span className="text-xs text-[var(--fg-2)]">待测</span>}
               {item.status === 'running' && <LoaderCircle size={15} className="animate-spin text-[var(--brand)]" strokeWidth={1.9} />}
               {item.status === 'pass' && <Check size={15} className="text-[var(--success)]" strokeWidth={2.2} />}
               {item.status === 'fail' && <X size={15} className="text-[var(--danger)]" strokeWidth={2.2} />}

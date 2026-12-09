@@ -165,7 +165,7 @@ export function createExpert(data: {
   displayName: string; specialty: string;
   /** 归属公司（2026-10-15 工作单位=公司选择器）：后端以所选公司落 User 归属与 ExpertProfile.employer */
   companyId?: string;
-  title?: string; qualifications?: string; employer?: string; departmentName?: string; phone?: string; idNumber?: string; email?: string; notes?: string;
+  title?: string; qualifications?: string; employer?: string; departmentName?: string; phone?: string; idNumber: string; email?: string; notes?: string; // 身份证号必填（2026-12-08 审计第 4 处）
   ethnicity?: string; education?: string; licenseNo?: string;
 }) {
   return api.post<unknown>('/expert-admin', data);
@@ -203,9 +203,11 @@ export function previewExtraction(data: {
   return api.post<ExtractionPreview>('/expert-admin/extract', data);
 }
 
-/** 批量专家画像（2026-11-04）：抽取结果重进/恢复场景（本地重建 preview、候选池为空）补拉联系方式与五指标 */
-export function fetchExtractionProfiles(userIds: string[]) {
-  return api.post<{ items: CandidatePoolItem[] }>('/expert-admin/extract/profiles', { userIds });
+/** 批量专家画像（2026-11-04）：抽取结果重进/恢复场景（本地重建 preview、候选池为空）补拉联系方式与五指标。
+ *  请求带项目（2026-12-08 审计第 4 处）：电话按人给明文或掩码——在本项目名单内、或属登录人公司视野的
+ *  给明文并留痕，其余给掩码（前 3 后 4）；五项指标人人照常有。 */
+export function fetchExtractionProfiles(projectId: string, userIds: string[]) {
+  return api.post<{ items: CandidatePoolItem[] }>('/expert-admin/extract/profiles', { projectId, userIds });
 }
 
 /** 组队逻辑总结（2026-11-04）：重进/恢复场景 AI 按已分配评审组名单总结组队逻辑 */
@@ -641,7 +643,10 @@ export function revealExpertField(userId: string, field: 'idNumber' | 'phone' | 
 }
 
 /** 清空专家库名单·勾选式（2026-11-09 用户裁定：弹窗勾选+搜索+全选，仅勾选账号；
- *  强保险=确认词「清空」+生产禁用+勾选集在评挡闸——后端硬闸，前端亦有环境隐藏） */
+ *  强保险=确认词「清空」+勾选集上过项目挡闸——后端硬闸，全环境可用。
+ *  挡闸口径（2026-12-08 审计第 4 处）：勾选集里有任一未婉拒的工作位即 409 EXPERT_HAS_REVIEW_HISTORY，
+ *  不论项目阶段；弹窗里的「上过项目」徽标只是提示，后端是唯一裁判。
+ *  响应的三个计数是数字（此前后端回的是批量写入的 `{ count }` 对象，拼进提示会成了 [object Object]） */
 export function clearExpertRoster(confirm: string, userIds: string[]) {
   return api.post<{ clearedExperts: number; auditDetached: number; reviewTasksRemoved: number }>(
     '/expert-admin/clear-expert-roster', { confirm, userIds },

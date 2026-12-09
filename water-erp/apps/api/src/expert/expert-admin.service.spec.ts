@@ -10,7 +10,11 @@ import { LlmService } from '../local-ai/llm.service';
 import { OcrService } from '../local-ai/ocr.service';
 import { CompanyScopeService } from '../company/company-scope';
 import { ExpertCrossConflictService } from './expert-cross-conflict.service';
-import { sealPii } from '../common/crypto/sm-field-crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { compareSync } from 'bcryptjs';
+import { stripComments } from '../../test/helpers/strip-comments';
+import { sealPii, isSealedFieldSm, openPii } from '../common/crypto/sm-field-crypto';
 
 describe('ExpertAdminService', () => {
   let service: ExpertAdminService;
@@ -733,6 +737,7 @@ describe('ExpertAdminService', () => {
   describe('createExpert（2026-10-15 录入收窄 admin：工作单位=公司选择器）', () => {
     const dto: any = {
       username: 'expert_new', displayName: '测试专家', password: '123456', specialty: '水利工程',
+      idNumber: '99000019900101001X', // 必填（2026-12-08 审计第 4 处）
     };
     const createdExpert = {
       id: 'e1', username: dto.username, displayName: dto.displayName,
@@ -808,6 +813,76 @@ describe('ExpertAdminService', () => {
           expertProfile: expect.objectContaining({ create: expect.objectContaining({ employer: '自由文本单位' }) }),
         }),
       }));
+    });
+
+    // ── 身份证号必填（2026-12-08 审计第 4 处）：口令缺省等于证号，证号可空时口令会落到一个谁都知道的默认值上 ──
+    const { password: _password, ...withoutPassword } = dto;
+
+    it('缺身份证号 → 400 ID_NUMBER_REQUIRED，一次库都不查', async () => {
+      for (const missing of [undefined, null, '', '   ']) {
+        await expect(service.createExpert({ ...withoutPassword, idNumber: missing } as any)).rejects.toMatchObject({
+          response: { code: 'ID_NUMBER_REQUIRED', error: '请填写身份证号' },
+        });
+      }
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('证号格式不对 → 400 ID_NUMBER_INVALID', async () => {
+      for (const bad of ['12345', '99000019900101001', '9900001990010100AB']) {
+        await expect(service.createExpert({ ...dto, idNumber: bad } as any)).rejects.toMatchObject({
+          response: { code: 'ID_NUMBER_INVALID', error: '身份证号格式不正确，应为 15 位数字或 18 位（末位可为 X）' },
+        });
+      }
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('不带 password → 口令等于身份证号（比对通过），档案里的证号是密文', async () => {
+      prisma.user.findFirst.mockResolvedValue(null);
+      prisma.user.findUnique.mockResolvedValue({ companyId: 'co-op', company: '操作人公司' });
+      prisma.user.create.mockResolvedValue(createdExpert);
+
+      await service.createExpert(withoutPassword, 'op-1');
+
+      const data = prisma.user.create.mock.calls[0][0].data;
+      expect(compareSync('99000019900101001X', data.passwordHash)).toBe(true);
+      expect(compareSync('expert@2026', data.passwordHash)).toBe(false);
+      const stored = data.expertProfile.create.idNumber;
+      expect(stored).not.toBe('99000019900101001X');
+      expect(isSealedFieldSm(stored)).toBe(true);
+      expect(openPii(stored)).toBe('99000019900101001X');
+    });
+
+    it('证号首尾带空格 → 去掉空格后存，口令也按去掉空格的算', async () => {
+      prisma.user.findFirst.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue(createdExpert);
+
+      await service.createExpert({ ...withoutPassword, idNumber: ' 990000900101001 ' }, 'op-1');
+
+      const data = prisma.user.create.mock.calls[0][0].data;
+      expect(compareSync('990000900101001', data.passwordHash)).toBe(true);
+      expect(openPii(data.expertProfile.create.idNumber)).toBe('990000900101001');
+    });
+
+    it('15 位旧证号 → 放行', async () => {
+      prisma.user.findFirst.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue(createdExpert);
+
+      await service.createExpert({ ...dto, idNumber: '990000900101001' }, 'op-1');
+
+      expect(prisma.user.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('源码里不再有默认口令常量（服务与 DTO，去注释后）', () => {
+      const serviceSrc = stripComments(readFileSync(join(__dirname, 'expert-admin.service.ts'), 'utf8'));
+      const dtoSrc = stripComments(readFileSync(join(__dirname, 'dto', 'create-expert.dto.ts'), 'utf8'));
+      expect(serviceSrc).not.toMatch(/expert@2026/);
+      expect(dtoSrc).not.toMatch(/expert@2026/);
+      // 对照：读的确实是那两个文件（去注释后方法与类还在）
+      expect(serviceSrc).toMatch(/async createExpert\(/);
+      expect(dtoSrc).toMatch(/class CreateExpertDto/);
     });
   });
 

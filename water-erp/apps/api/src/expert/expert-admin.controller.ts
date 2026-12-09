@@ -13,6 +13,7 @@ import { ExpertExtractionService } from './expert-extraction.service';
 import { ExpertMemoService } from './expert-memo.service';
 import { CreateExpertDto } from './dto/create-expert.dto';
 import { ExtractPreviewDto } from './dto/extract-preview.dto';
+import { ExtractionProfilesDto } from './dto/extract-profiles.dto';
 import { ConfirmExtractionDto } from './dto/confirm-extraction.dto';
 import { ExtractionNotifyDto } from './dto/extraction-notify.dto';
 import { CreateExpertEvaluationDto } from './dto/create-expert-evaluation.dto';
@@ -178,12 +179,16 @@ export class ExpertAdminController {
   }
 
   @Post('extract/profiles')
-  @ApiOperation({ summary: '批量专家画像（抽取结果重进/恢复场景补拉）：联系方式+库内等级/履职等级/负荷/参评数/偏离度，与抽取候选池同口径' })
-  extractionProfiles(@Body() body: { userIds?: string[] }) {
-    const userIds = Array.isArray(body?.userIds)
-      ? body.userIds.filter((x) => typeof x === 'string' && x.trim()).slice(0, 30)
+  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（与同族路由同一把；例外仅 admin）——请求必须带项目
+  @ApiOperation({ summary: '批量专家画像（抽取结果重进/恢复场景补拉）：联系方式+库内等级/履职等级/负荷/参评数/偏离度，与抽取候选池同口径；电话按项目名单与公司视野给明文或掩码，明文留痕' })
+  // 请求体是带装饰器的 DTO，不做 String() 强转：类型不对在校验管道就是 400（内联类型不校验，终审实证过）
+  extractionProfiles(@Body() dto: ExtractionProfilesDto, @Request() req: any) {
+    const projectId = (dto.projectId ?? '').trim();
+    if (!projectId) throw new BadRequestException({ error: '缺少项目', code: 'PROJECT_ID_REQUIRED' });
+    const userIds = Array.isArray(dto.userIds)
+      ? dto.userIds.filter((x) => typeof x === 'string' && x.trim()).slice(0, 30)
       : [];
-    return this.extractionService.candidateProfiles(userIds);
+    return this.extractionService.candidateProfiles(projectId, userIds, req.user, req.ip);
   }
 
   @Post('extract/analysis')
@@ -383,12 +388,14 @@ export class ExpertAdminController {
     }, req?.user);
   }
 
-  /** 清空专家库名单·勾选式（2026-11-09 用户裁定：弹窗勾选+搜索+全选）——强保险：
-   *  admin only + 生产禁用 + 确认词「清空」 + 勾选集在评挡闸 + 审计留痕；
-   *  评审记录（BidExpert/评分/抽取）保留；userIds 必为专家域账号（服务端校验） */
+  /** 清空专家库名单·勾选式（2026-11-09 用户裁定：弹窗勾选+搜索+全选；全环境可用）——强保险：
+   *  admin only + 确认词「清空」 + 上过项目挡闸 + 审计留痕；
+   *  只对从没上过项目的专家生效——删号会级联删掉工作位与评分链，上过项目的专家走「退库」
+   *  （2026-12-08 审计第 4 处：勾选集里有任一未婉拒的工作位即 409，不论项目阶段）；
+   *  userIds 必为专家域账号（服务端校验） */
   @Post('clear-expert-roster')
   @Roles('admin')
-  @ApiOperation({ summary: '清空勾选的专家名单（仅名单与随账号档案；评审记录保留；生产禁用）' })
+  @ApiOperation({ summary: '清空勾选的专家名单（仅名单与随账号档案；上过项目的专家会被拒绝，改用退库）' })
   clearExpertRoster(@Body() body: { confirm?: string; userIds?: string[] }, @Request() req: any = {}) {
     return this.expertAdminService.clearExpertRoster(req.user?.sub, body?.confirm ?? '', body?.userIds);
   }
@@ -522,13 +529,6 @@ export class ExpertAdminController {
     @Request() req: any,
   ) {
     return this.expertAdminService.unconfirmReport(projectId, expertId, dto.reason, req.user?.sub);
-  }
-
-  @Post('import-from-seed')
-  @Roles('admin') // 录入通道随「录入专家」一并收窄 admin
-  @ApiOperation({ summary: '从种子数据批量导入专家（仅 admin；跳过已存在的；归操作人公司）' })
-  importFromSeed(@Request() req: any = {}) {
-    return this.expertAdminService.importFromSeed(req.user?.sub);
   }
 
   @Post('ai-evaluations/refresh')

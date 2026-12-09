@@ -959,7 +959,7 @@ function BidSubmitInner() {
             className="w-full bg-transparent px-2 py-1.5 text-sm outline-none"
           />
         </div>
-        <p className="mt-2 text-xs text-[var(--fg-3)]">PIN 仅用于本次盾签名，不缓存</p>
+        <p className="mt-2 text-xs text-[var(--fg-2)]">PIN 仅用于本次盾签名，不缓存</p>
       </SpDialog>
 
       {/* A-88：删除草稿确认 */}

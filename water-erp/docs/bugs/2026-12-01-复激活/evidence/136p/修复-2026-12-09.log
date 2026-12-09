@@ -1,0 +1,373 @@
+136p 修复验证 · 2026-12-09 12:15:11 CST · 本机 bash 5.1.16 · mawk 1.3.4 20200120 · grep (GNU grep) 3.7
+修之前的脚本：领取时仓库里的那一版（从 git 历史里取出来放进临时目录；闸脚本自 2026-11-11 起没改过）· sha256 d0715db533fee17e27eb7c2defc6cecfb7e47cd668e38c218bccd4f358440bef
+修之后的脚本：water-erp/scripts/check-cgzxui-redcards.sh（改过的）· sha256 e66b202de30b0ec2b99b274f34f80ebba9d234777bfd61e024b8025fabd05ad4
+
+---- 改动（git diff 684bdf061 -- water-erp/scripts/check-cgzxui-redcards.sh；684bdf061 是领取时的提交，闸脚本在那里没改过）----
+diff --git a/water-erp/scripts/check-cgzxui-redcards.sh b/water-erp/scripts/check-cgzxui-redcards.sh
+index dabc4859b..3e10511e3 100755
+--- a/water-erp/scripts/check-cgzxui-redcards.sh
++++ b/water-erp/scripts/check-cgzxui-redcards.sh
+@@ -9,7 +9,7 @@
+ #   bash scripts/check-cgzxui-redcards.sh                 # 全量报告（硬性 + 报告模式）
+ #   bash scripts/check-cgzxui-redcards.sh --ci            # 仅硬性模式（整改范围内），命中即 exit 1
+ #   bash scripts/check-cgzxui-redcards.sh --app web       # 单应用（web|bid-portal|supplier-portal-next|expert-portal|public-portal）
+-#   bash scripts/check-cgzxui-redcards.sh --files <路径…> # 指定文件/目录
++#   bash scripts/check-cgzxui-redcards.sh --files <路径…> # 指定文件/目录（只有一类文件时照常出报告，另一类的那几段为空）
+ #
+ # --ci 执法范围（2026-11-11 扩面：原三门户全量 + web 链路区块 + public 全量）：
+ #   - apps/bid-portal / supplier-portal-next / expert-portal / public-portal 四门户 src 全部
+@@ -89,6 +89,19 @@ collect_files
+ 
+ rel() { echo "${1#"$ROOT"/}"; }
+ 
++# 样式表与组件文件两个列表都可能为空（--files 只给了一类文件时就是）。
++# awk 没有文件参数会转去读标准输入——在终端里、或标准输入是开着的管道时，一直等下去；
++# grep -r 没有文件参数会转去扫当前目录，把范围外的文件也列出来。
++# 所以这两类命令一律经下面的函数调用：对应的列表为空就不调用，直接回空。
++awk_css() { # 参数与 awk 相同，文件固定为样式表列表
++  [[ ${#CSS_FILES[@]} -gt 0 ]] || return 0
++  awk "$@" "${CSS_FILES[@]}"
++}
++grep_tsx() { # 参数与 grep 相同，文件固定为组件文件列表
++  [[ ${#TSX_FILES[@]} -gt 0 ]] || return 0
++  grep "$@" "${TSX_FILES[@]}"
++}
++
+ HARD_HITS=0
+ declare -a HARD_LINES=()
+ 
+@@ -123,13 +136,18 @@ echo "──── 硬性模式（--ci 阻断级）────"
+ scan_tsx "H1 bg-white" 'bg-white(/|[^a-zA-Z]|$)'
+ scan_tsx "H2 border-gray-*" 'border-gray-'
+ scan_tsx "H3 扁平预设阴影" 'shadow-(lg|xl|2xl|3xl)([^a-zA-Z]|$)'
+-scan_tsx "H4 内联 boxShadow" 'boxShadow[[:space:]]*[:=]'
++# H4 的键写法都认：裸写与赋值（boxShadow: / boxShadow =）、带引号的键（"box-shadow": / 'boxShadow':）、
++# 方括号里的计算键（["boxShadow"]: / ['box-shadow']:）；引号可以是双引号、单引号或反引号。
++# 引号要紧挨着键，所以自定义属性 "--box-shadow" 不算；后面必须跟冒号，所以数组里的 'boxShadow'、类型里的 boxShadow?: 都不算。
++H4_QUOTE='["'"'"'`]'
++H4_PAT="(boxShadow[[:space:]]*[:=]|(\\[[[:space:]]*)?${H4_QUOTE}box-?[sS]hadow${H4_QUOTE}[[:space:]]*(\\][[:space:]]*)?:)"
++scan_tsx "H4 内联 boxShadow" "$H4_PAT"
+ scan_tsx "H6 深色蒙层" 'bg-(black|slate-9|gray-9)[0-9a-zA-Z/]*'
+ scan_tsx "H7 exp-alert 幽灵类" 'exp-alert' "apps/web/"
+ scan_tsx "H8 弹窗遗产扁平影" 'shadow-\[0_(20px_60px|24px_72px)'
+ 
+ # H5 CSS box-shadow 声明块内 rgba/hex（awk 跨行至分号）
+-H5_OUT="$(awk '
++H5_OUT="$(awk_css '
+   function bad(v) { return (v ~ /rgba\(/ || v ~ /#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/) }
+   indecl {
+     buf = buf " " $0
+@@ -152,7 +170,7 @@ H5_OUT="$(awk '
+       }
+     }
+   }
+-' "${CSS_FILES[@]}" 2>/dev/null)" || true
++' 2>/dev/null)" || true
+ if [[ -n "$H5_OUT" ]]; then
+   H5_N="$(echo "$H5_OUT" | wc -l)"
+   HARD_HITS=$((HARD_HITS + H5_N))
+@@ -197,7 +215,7 @@ echo
+ 
+ # B2 扁平影启发（CSS：box-shadow 声明含 0 Npx Npx 层、非 inset、非环、非模态浮影白名单）
+ echo "== B2 疑似扁平无方向阴影 =="
+-awk '
++awk_css '
+   function flat(v) {
+     return (v ~ /(^|,)[[:space:]]*0[[:space:]]+[0-9.]+px[[:space:]]+[0-9.]+px/ \
+             && v !~ /inset/ && v !~ /0 0 0/)
+@@ -223,12 +241,12 @@ awk '
+       }
+     }
+   }
+-' "${CSS_FILES[@]}" 2>/dev/null | sed "s|$ROOT/||" | sort | uniq | head -80
++' 2>/dev/null | sed "s|$ROOT/||" | sort | uniq | head -80
+ echo
+ 
+ # B3 卡片族块级表面外侧框线启发（选择器含 card/panel/module/tile/banner 且声明非 none 的 border）
+ echo "== B3 卡片族疑似外侧框线 =="
+-awk '
++awk_css '
+   {
+     if ($0 ~ /(^|[\s,{.])([A-Za-z0-9_-]*(card|panel|module|tile|banner)[A-Za-z0-9_-]*)[[:space:]]*[^;]*\{/ ) { inblock=1; sel=$0; start=FNR }
+     if (inblock && $0 ~ /border[[:space:]]*:[[:space:]]*[^;]*[0-9]/ && $0 !~ /border[[:space:]]*:[[:space:]]*none/ && $0 !~ /border-(top|bottom|left|right|radius|collapse)/) {
+@@ -236,12 +254,12 @@ awk '
+     }
+     if (inblock && index($0, "}") > 0) inblock=0
+   }
+-' "${CSS_FILES[@]}" 2>/dev/null | sed "s|$ROOT/||" | head -80
++' 2>/dev/null | sed "s|$ROOT/||" | head -80
+ echo
+ 
+ # B4 轻量扁平预设（shadow-sm/md）与提示项
+ echo "== B4 shadow-sm/md（提示级）=="
+-grep -rnE 'shadow-(sm|md)([^a-zA-Z]|$)' "${TSX_FILES[@]}" 2>/dev/null | sed "s|$ROOT/||" | head -40
++grep_tsx -rnE 'shadow-(sm|md)([^a-zA-Z]|$)' 2>/dev/null | sed "s|$ROOT/||" | head -40
+ echo
+ 
+ echo "报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt"
+
+==== 一、修之前：对旧脚本跑验收脚本与补充回归 ====
+$ git show <领取时的提交>:water-erp/scripts/check-cgzxui-redcards.sh > <临时目录>/修之前的脚本.sh
+$ python3 -B docs/bugs/2026-12-01-复激活/evidence/136p/立票-复现.py <临时目录>/修之前的脚本.sh
+红牌闸脚本：<临时目录>/修之前的脚本.sh
+bash GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
+
+乙的输出全文：
+------------------------------------------------------------
+cgzxui 红牌检查 2026-12-09 · 模式: 全量报告
+扫描：1 tsx · 0 css
+
+──── 硬性模式（--ci 阻断级）────
+== H4 内联 boxShadow: 1 处 ==
+[H4 内联 boxShadow] a/one.tsx:4:      <div style={{ boxShadow: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+
+──── 报告模式（不阻断，供基线/对账）────
+== B1 内联 style={{ 逐文件计数 ==
+  a/one.tsx: 总 5 / 疑似豁免 0 / 待核 5
+
+== B2 疑似扁平无方向阴影 ==
+
+== B3 卡片族疑似外侧框线 ==
+
+== B4 shadow-sm/md（提示级）==
+
+报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+------------------------------------------------------------
+
+==== 逐项 ====
+不符合  甲  只有 tsx，标准输入是开着的管道：卡住，10 秒没退出；awk（pipe_read）
+符合    乙  同一范围，标准输入是 /dev/null：退出码 0，用时 0.0 秒
+符合    丙  带一个 css 文件，标准输入同甲：退出码 0，用时 0.0 秒
+不符合  丁  H4 对五种键写法报 5 处：报了 1 处
+不符合  戊  只有 css 时 B4 不列范围外的文件：B4 列了 4 行：c/outside.tsx；scripts/check.sh；scripts/check.sh；scripts/check.sh
+符合    己  路径不存在时仍提示、退出码 2：退出码 2
+
+符合 3 项、不符合 3 项（共 6 项）→ 退出码 1
+退出码 1
+
+$ python3 -B docs/bugs/2026-12-01-复激活/evidence/136p/修复-回归.py <临时目录>/修之前的脚本.sh
+红牌闸脚本：<临时目录>/修之前的脚本.sh
+
+==== 逐项 ====
+符合    A1 只有样式表时不卡、退出码 0：退出码 0
+符合    A2 只有样式表时 H5 照常报 1 处：报了 1 处
+符合    A3 只有样式表时 B2 照常列 1 行：列了 1 行：b/bad.css:2
+符合    A4 只有样式表时 B3 照常列 1 行：列了 1 行：b/bad.css:3: .z-card { border: 1px solid oklch(0.5 0 0); }
+不符合  B1 只有组件文件时不卡、退出码 0：卡住，8 秒没退出
+符合    B2 只有组件文件时 H4 照常报 1 处：报了 1 处
+不符合  B3 只有组件文件时 B1 照常计数：没有这一段
+不符合  B4 只有组件文件时 B4 照常列出范围内的 2 行：没有这一段
+不符合  C1 十二种内联阴影的键写法报 12 处：卡住，8 秒没退出；报了 2 处
+不符合  C2 报的正是那十二行，四处不是内联阴影的没报：报的行：（没有）
+不符合  D1 --ci 配 --files：有硬性违规时不卡、退出码 1、写 FAIL：卡住，8 秒没退出
+不符合  D2 --ci 配 --files：没有硬性违规时不卡、退出码 0、写 PASS：卡住，8 秒没退出
+符合    D3 --ci 配 --files：只有样式表时不卡，样式表里的硬性违规照报、退出码 1、写 FAIL：退出码 1；H5 报了 1 处
+符合    E1 两类文件都有时不卡、退出码 0，H4、H5、B1、B2、B3、B4 六段都有产出：退出码 0
+
+符合 7 项、不符合 7 项（共 14 项）→ 退出码 1
+退出码 1
+
+==== 二、修之后：对仓库里的脚本（不带参数）====
+$ cd water-erp && python3 -B docs/bugs/2026-12-01-复激活/evidence/136p/立票-复现.py
+红牌闸脚本：water-erp/scripts/check-cgzxui-redcards.sh
+bash GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
+
+乙的输出全文：
+------------------------------------------------------------
+cgzxui 红牌检查 2026-12-09 · 模式: 全量报告
+扫描：1 tsx · 0 css
+
+──── 硬性模式（--ci 阻断级）────
+== H4 内联 boxShadow: 5 处 ==
+[H4 内联 boxShadow] a/one.tsx:4:      <div style={{ boxShadow: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+[H4 内联 boxShadow] a/one.tsx:5:      <div style={{ "box-shadow": "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+[H4 内联 boxShadow] a/one.tsx:6:      <div style={{ ["boxShadow"]: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+[H4 内联 boxShadow] a/one.tsx:7:      <div style={{ 'box-shadow': "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+[H4 内联 boxShadow] a/one.tsx:8:      <div style={{ ['boxShadow']: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+
+──── 报告模式（不阻断，供基线/对账）────
+== B1 内联 style={{ 逐文件计数 ==
+  a/one.tsx: 总 5 / 疑似豁免 0 / 待核 5
+
+== B2 疑似扁平无方向阴影 ==
+
+== B3 卡片族疑似外侧框线 ==
+
+== B4 shadow-sm/md（提示级）==
+
+报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+------------------------------------------------------------
+
+==== 逐项 ====
+符合    甲  只有 tsx，标准输入是开着的管道：退出码 0，用时 0.0 秒
+符合    乙  同一范围，标准输入是 /dev/null：退出码 0，用时 0.0 秒
+符合    丙  带一个 css 文件，标准输入同甲：退出码 0，用时 0.0 秒
+符合    丁  H4 对五种键写法报 5 处：报了 5 处
+符合    戊  只有 css 时 B4 不列范围外的文件：B4 列了 0 行：
+符合    己  路径不存在时仍提示、退出码 2：退出码 2
+
+符合 6 项、不符合 0 项（共 6 项）→ 退出码 0
+退出码 0
+
+$ cd water-erp && python3 -B docs/bugs/2026-12-01-复激活/evidence/136p/修复-回归.py
+红牌闸脚本：water-erp/scripts/check-cgzxui-redcards.sh
+
+==== 逐项 ====
+符合    A1 只有样式表时不卡、退出码 0：退出码 0
+符合    A2 只有样式表时 H5 照常报 1 处：报了 1 处
+符合    A3 只有样式表时 B2 照常列 1 行：列了 1 行：b/bad.css:2
+符合    A4 只有样式表时 B3 照常列 1 行：列了 1 行：b/bad.css:3: .z-card { border: 1px solid oklch(0.5 0 0); }
+符合    B1 只有组件文件时不卡、退出码 0：退出码 0
+符合    B2 只有组件文件时 H4 照常报 1 处：报了 1 处
+符合    B3 只有组件文件时 B1 照常计数：列了 1 行：a/one.tsx: 总 2 / 疑似豁免 1 / 待核 1
+符合    B4 只有组件文件时 B4 照常列出范围内的 2 行：列了 2 行：a/two.tsx:1:export const T = () => <div className="shadow-sm" />;；a/one.tsx:4:      <div className="shadow-md" />
+符合    C1 十二种内联阴影的键写法报 12 处：退出码 0；报了 12 处
+符合    C2 报的正是那十二行，四处不是内联阴影的没报：报的行：4,5,6,7,8,9,10,11,12,13,14,18
+符合    D1 --ci 配 --files：有硬性违规时不卡、退出码 1、写 FAIL：退出码 1
+符合    D2 --ci 配 --files：没有硬性违规时不卡、退出码 0、写 PASS：退出码 0
+符合    D3 --ci 配 --files：只有样式表时不卡，样式表里的硬性违规照报、退出码 1、写 FAIL：退出码 1；H5 报了 1 处
+符合    E1 两类文件都有时不卡、退出码 0，H4、H5、B1、B2、B3、B4 六段都有产出：退出码 0
+
+符合 14 项、不符合 0 项（共 14 项）→ 退出码 0
+退出码 0
+
+==== 三、--ci 在现在的代码上仍是 0 处 ====
+$ cd water-erp && bash scripts/check-cgzxui-redcards.sh --ci
+cgzxui 红牌检查 2026-12-09 · 模式: --ci 硬性
+扫描：205 tsx · 18 css
+
+──── 硬性模式（--ci 阻断级）────
+
+红牌 --ci：0 处硬性违规 → PASS
+退出码 0
+
+==== 四、修前修后对比：以前就能跑的 9 种情形，输出与退出码逐字比较 ====
+$ python3 -B docs/bugs/2026-12-01-复激活/evidence/136p/修复-差异.py <临时目录>/修之前的脚本.sh
+修之前的脚本：<临时目录>/修之前的脚本.sh · sha256 d0715db533fee17e27eb7c2defc6cecfb7e47cd668e38c218bccd4f358440bef
+修之后的脚本：water-erp/scripts/check-cgzxui-redcards.sh · sha256 e66b202de30b0ec2b99b274f34f80ebba9d234777bfd61e024b8025fabd05ad4
+相同  --ci
+      修之前：退出码 0，输出 6 行、182 字节
+      修之后：退出码 0，输出 6 行、182 字节
+相同  --app web
+      修之前：退出码 0，输出 556 行、108282 字节
+      修之后：退出码 0，输出 556 行、108282 字节
+相同  --app bid-portal
+      修之前：退出码 0，输出 24 行、1113 字节
+      修之后：退出码 0，输出 24 行、1113 字节
+相同  --app supplier-portal-next
+      修之前：退出码 0，输出 54 行、4009 字节
+      修之后：退出码 0，输出 54 行、4009 字节
+相同  --app expert-portal
+      修之前：退出码 0，输出 53 行、4149 字节
+      修之后：退出码 0，输出 53 行、4149 字节
+相同  --app public-portal
+      修之前：退出码 0，输出 33 行、2073 字节
+      修之后：退出码 0，输出 33 行、2073 字节
+相同  不带参数（全量报告）
+      修之前：退出码 0，输出 656 行、117794 字节
+      修之后：退出码 0，输出 656 行、117794 字节
+相同  --files 样式表与组件文件都有
+      修之前：退出码 0，输出 80 行、8350 字节
+      修之后：退出码 0，输出 80 行、8350 字节
+相同  --files 只有组件文件的目录
+      修之前：退出码 0，输出 25 行、1410 字节
+      修之后：退出码 0，输出 25 行、1410 字节
+
+==== 对照：把修之后的脚本第二行加三个字做成副本，它与修之后的脚本比必须报「不同」 ====
+不同  加了三个字的副本 与 仓库里的脚本（参数 --ci）
+      副本：退出码 0，输出 6 行、194 字节
+      仓库里的脚本：退出码 0，输出 6 行、182 字节
+      第 2 行起不一样：
+        副本：扫描（对照）：205 tsx · 18 css
+        仓库里的脚本：扫描：205 tsx · 18 css
+      判定：对比能报出不同（符合预期）
+
+临时目录已删（还在=否）
+合计：输出与退出码逐字相同 9 组、不同 0 组（共 9 组）；对照如实报了不同 → 退出码 0
+退出码 0
+
+==== 五、H4 新认的键写法在现有源码里有没有实例（按新旧两条正则各数一遍）====
+旧正则：boxShadow[[:space:]]*[:=]
+新正则：(boxShadow[[:space:]]*[:=]|(\[[[:space:]]*)?["'`]box-?[sS]hadow["'`][[:space:]]*(\][[:space:]]*)?:)
+apps/web/src 的 .tsx（不含用例文件）：旧正则 286 行，新正则 286 行
+apps/bid-portal/src 的 .tsx（不含用例文件）：旧正则 0 行，新正则 0 行
+apps/supplier-portal-next/src 的 .tsx（不含用例文件）：旧正则 0 行，新正则 0 行
+apps/expert-portal/src 的 .tsx（不含用例文件）：旧正则 0 行，新正则 0 行
+apps/public-portal/src 的 .tsx（不含用例文件）：旧正则 0 行，新正则 0 行
+
+==== 六、变异自查（全文见同目录「修复-变异-2026-12-09.log」）====
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 0，红项 无
+      判定：等价·仍然全绿（符合预期）
+    M1 样式表那道守卫去掉——列表为空也调用 awk
+      验收脚本：退出码 1，红项 甲
+      补充回归：退出码 1，红项 B1、B3、B4、C1、C2、D1、D2
+      判定：抓住
+    M2 组件文件那道守卫去掉——列表为空也调用 grep
+      验收脚本：退出码 1，红项 戊
+      补充回归：退出码 0，红项 无
+      判定：抓住
+    M3 样式表那道守卫判错了列表——看的是组件文件
+      验收脚本：退出码 1，红项 甲
+      补充回归：退出码 1，红项 A2、A3、A4、B1、B3、B4、C1、C2、D1、D2、D3
+      判定：抓住
+    M4 组件文件那道守卫判错了列表——看的是样式表
+      验收脚本：退出码 1，红项 戊
+      补充回归：退出码 1，红项 B4
+      判定：抓住
+    M5 H4 的正则整个退回旧的
+      验收脚本：退出码 1，红项 丁
+      补充回归：退出码 1，红项 C1、C2
+      判定：抓住
+    M6 H4 的引号类里少了单引号
+      验收脚本：退出码 1，红项 丁
+      补充回归：退出码 1，红项 C1、C2
+      判定：抓住
+    M7 H4 的计算键后面不再要求冒号
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 1，红项 C1、C2
+      判定：抓住
+    M8 H4 的引号不再要求紧挨着键
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 1，红项 C1、C2
+      判定：抓住
+    M9 H4 的正则里去掉了裸写那一种
+      验收脚本：退出码 1，红项 丁
+      补充回归：退出码 1，红项 B2、C1、C2、E1
+      判定：抓住
+    M10 样式表那道守卫写反了——有样式表才回空
+      验收脚本：退出码 1，红项 甲
+      补充回归：退出码 1，红项 A2、A3、A4、B1、B3、B4、C1、C2、D1、D2、D3、E1
+      判定：抓住
+    M11 等价：样式表那道守卫回空时返回 1（调用处不看返回值）
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 0，红项 无
+      判定：等价·仍然全绿（符合预期）
+    M12 等价：组件文件那道守卫回空时返回 1（调用处不看返回值）
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 0，红项 无
+      判定：等价·仍然全绿（符合预期）
+    M13 H5 在 --ci 模式下不计（样式表里的硬性违规放行）
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 1，红项 D3
+      判定：抓住
+    M14 H4 的裸写那一种不再认赋值（boxShadow = …）
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 1，红项 C1、C2
+      判定：抓住
+    M15 H4 带引号的键：引号与冒号之间不再允许空格
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 1，红项 C1、C2
+      判定：抓住
+    M16 等价：H4 的计算键——方括号那一段本来就可以不匹配（正则里引号前面那一段是可选的），去掉方括号里的空白容忍不影响认不认
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 0，红项 无
+      判定：等价·仍然全绿（符合预期）
+    M17 H4 的裸写：键与冒号或等号之间不再允许空格
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 1，红项 C1、C2
+      判定：抓住
+结果：全部符合预期（非等价变异 14 个、等价对照 3 个）→ 退出码 0
+变异自查脚本退出码=0 · 12:14:45
+
+记录结束 · 12:16:27

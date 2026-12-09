@@ -5,11 +5,13 @@ import { randomInt } from 'node:crypto';
 import { ExpertLevel } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { openPiiForMask } from '../common/crypto/sm-field-crypto';
+import { maskPhone } from '../common/pii-mask';
+import { logSensitiveAccess } from '../common/sensitive-access.util';
 import { EmbeddingService } from '../local-ai/embedding.service';
 import { computeExpertMeanDeviations } from '../common/scoring/expert-deviation';
 import { ExpertExtractionAiService } from './expert-extraction-ai.service';
 import { ExpertCrossConflictService } from './expert-cross-conflict.service';
-import { CompanyScopeService } from '../company/company-scope';
+import { CompanyScopeService, scopeCompanyIds } from '../company/company-scope';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type { LlmSpecialtyQuota, ExtractMode } from './expert-extraction-ai.service';
 import type { ExtractPreviewDto } from './dto/extract-preview.dto';
@@ -889,11 +891,32 @@ export class ExpertExtractionService {
   /**
    * 批量专家画像（2026-11-04）：抽取结果表重进/恢复场景（项目已有分配专家、前端本地重建
    * preview 且 candidatePool 为空）补拉联系方式与五指标——与 previewExtraction 候选池同口径。
-   * 电话为明文出口（2026-10-12 用户裁定：抽取/联系专家是操作场景，非浏览展示）。
+   *
+   * 电话逐人判（2026-12-08 审计第 4 处；原为「一律明文、不留痕」）：
+   *  - 在本项目工作位名单内，或属操作人公司视野（admin 不限）→ 明文，并逐人写一条留痕
+   *    （SensitiveAccessLog / phone）；
+   *  - 其余人五项指标照常，电话给掩码（前 3 后 4），不留痕——需求方代表在确认抽取前不在
+   *    名单里、单位又未必在公司主数据里，掩码是给这条路径留的退路。
+   * 视野只按操作人本人公司解析，不带门户来源（那个来源头调用方能自报，只用于统计口径，
+   * 不拿来放宽明文——专家库列表/详情同一口径）。没有操作人就没有可留痕的人，一律掩码。
    */
-  async candidateProfiles(userIds: string[]) {
+  async candidateProfiles(projectId: string, userIds: string[], operator?: AuthenticatedUser, ip?: string) {
     const ids = [...new Set((userIds || []).map((x) => String(x).trim()).filter(Boolean))].slice(0, 30);
     if (ids.length === 0) return { items: [] };
+
+    const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { id: true } });
+    if (!project) throw new NotFoundException('项目不存在');
+    const [rosterRows, scope] = await Promise.all([
+      this.prisma.bidExpert.findMany({ where: { projectId, userId: { in: ids } }, select: { userId: true } }),
+      this.companyScope.resolveScope(operator),
+    ]);
+    const inRoster = new Set(rosterRows.map((r) => r.userId));
+    const visibleCompanyIds = scopeCompanyIds(scope);
+    const canSeePlaintext = (u: { id: string; companyId: string | null }): boolean =>
+      !!operator?.sub
+      && (inRoster.has(u.id)
+        || visibleCompanyIds === null
+        || (u.companyId != null && visibleCompanyIds.includes(u.companyId)));
 
     const users = await this.prisma.user.findMany({
       where: { id: { in: ids } },
@@ -936,8 +959,12 @@ export class ExpertExtractionService {
     const loadMap = new Map<string, number>();
     for (const a of allActiveAssigns) loadMap.set(a.userId, (loadMap.get(a.userId) ?? 0) + 1);
 
+    const revealedIds: string[] = [];
     const items = users.map((u) => {
       const load = loadMap.get(u.id) ?? 0;
+      const phone = openPiiForMask(u.expertProfile?.phone) ?? null;
+      const plaintext = phone != null && canSeePlaintext(u);
+      if (plaintext) revealedIds.push(u.id);
       return {
         userId: u.id,
         name: u.displayName,
@@ -945,7 +972,7 @@ export class ExpertExtractionService {
         title: u.expertProfile?.title ?? null,
         employer: u.expertProfile?.employer ?? null,
         department: u.department?.name ?? null,
-        phone: openPiiForMask(u.expertProfile?.phone) ?? null,
+        phone: plaintext ? phone : maskPhone(phone),
         expertLevel: u.expertProfile?.expertLevel ?? null,
         evaluationLevel: latestEvalMap.get(u.id) ?? null,
         currentLoadStatus: load === 0 ? '空闲' : load <= 2 ? '正常' : '繁忙',
@@ -955,6 +982,10 @@ export class ExpertExtractionService {
         reason: '',
       };
     });
+    // 留痕写完再回：只记确实给出了明文的人（没填电话的没有东西可看）
+    await Promise.all(
+      revealedIds.map((userId) => logSensitiveAccess(this.prisma, operator, 'ExpertProfile', userId, 'phone', ip)),
+    );
     return { items };
   }
 
