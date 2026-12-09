@@ -37,7 +37,7 @@ import { NeuSelect } from '@/components/neu-select';
 interface ContactRow { name: string; gender: string; phone: string; idCard: string; email: string; position: string; isPrimary: boolean }
 interface BankRow { accountName: string; bankName: string; bankBranch: string; accountNo: string; isDefault: boolean }
 interface QualRow { type: string; name: string; fileUrl: string; attachments: { name: string; url: string }[]; validFrom: string; validTo: string; permanent?: boolean }
-interface PerfRow { projectName: string; clientName: string; contractAmount: string; signDate: string; description: string; proofFiles: { name: string; url: string }[]; paymentProofs: { name: string; url: string }[] }
+interface PerfRow { projectName: string; clientName: string; contractAmount: string; signDate: string; description: string; contractFirstPage: { name: string; url: string } | null; contractTocPage: { name: string; url: string } | null; contractSignPage: { name: string; url: string } | null; extraProofs: { name: string; url: string }[]; paymentProofs: { name: string; url: string }[] }
 interface FileAsset { url: string; originalName: string }
 
 const STEPS = [
@@ -53,6 +53,40 @@ const QUAL_TYPES = QUAL_TYPE_OPTIONS.filter((t) => t !== "营业执照");
 
 /* 注册会话 token 暂存键（tab 级；与密码同级的凭据不进 localStorage 草稿） */
 const REG_SESSION_KEY = "register:reg-session";
+
+/* ── 主体业绩（2026-12-09 用户裁定大改）：至少 2 项、各项信息均必填；证明材料须含
+   合同首页/目录页/盖章签字页三张必传页；银行汇款凭证或发票至少 1 份。
+   入库仍并进 proofFiles（kind 标记用途、三张页名称带页别前缀），读取端平铺展示不受影响 ── */
+/** 业绩整行全空判定（提交时过滤；填了任意一项则整行按必填校验） */
+function isPerfRowEmpty(p: PerfRow) {
+  return !p.projectName.trim() && !p.clientName.trim() && !p.contractAmount.trim() && !p.signDate && !p.description.trim()
+    && !p.contractFirstPage && !p.contractTocPage && !p.contractSignPage && p.extraProofs.length === 0 && p.paymentProofs.length === 0;
+}
+/** 表单行 → 入库载荷：三张必传页 + 其他证明 + 汇款/发票，kind 标记用途（注册与补正两条提交路共用） */
+function perfProofFilesOf(p: PerfRow) {
+  return [
+    ...(p.contractFirstPage ? [{ ...p.contractFirstPage, kind: "contract_first" }] : []),
+    ...(p.contractTocPage ? [{ ...p.contractTocPage, kind: "contract_toc" }] : []),
+    ...(p.contractSignPage ? [{ ...p.contractSignPage, kind: "contract_sign" }] : []),
+    ...p.extraProofs.map((f) => ({ ...f, kind: "proof" })),
+    ...p.paymentProofs.map((f) => ({ ...f, kind: "payment" })),
+  ];
+}
+/** 入库载荷 → 表单行（补正/撤回回填）：按 kind 拆回三张页/其他证明/汇款发票；无 kind 的旧数据归入其他证明 */
+function perfRowFromStored(p: any): PerfRow {
+  const files: { name?: string; url: string; kind?: string }[] = p.proofFiles ?? [];
+  const page = (kind: string) => {
+    const f = files.find((x) => x.kind === kind);
+    return f ? { name: f.name ?? "", url: f.url } : null;
+  };
+  return {
+    projectName: p.projectName ?? "", clientName: p.clientName ?? "", contractAmount: p.contractAmount ?? "",
+    signDate: p.signDate ?? "", description: p.description ?? "",
+    contractFirstPage: page("contract_first"), contractTocPage: page("contract_toc"), contractSignPage: page("contract_sign"),
+    extraProofs: files.filter((f) => !f.kind || f.kind === "proof").map((f) => ({ name: f.name ?? "", url: f.url })),
+    paymentProofs: files.filter((f) => f.kind === "payment").map((f) => ({ name: f.name ?? "", url: f.url })),
+  };
+}
 
 /* 多文件上传（附加材料 / 业绩证明） */
 function MultiFiles({ value, onChange, label = "上传附件", credentials, onPreview }: {
@@ -329,7 +363,17 @@ export default function RegisterPage() {
     setContacts(d.contacts?.length ? d.contacts.map((c: ContactRow) => ({ ...c })) : contacts);
     setBanks(d.banks?.length ? d.banks.map((b: BankRow) => ({ ...b })) : []);
     setQuals(d.quals?.length ? d.quals.map((q: QualRow) => ({ ...q, attachments: q.attachments ?? [] })) : quals);
-    setPerfs(d.perfs?.length ? d.perfs.map((p: PerfRow) => ({ ...p, proofFiles: p.proofFiles ?? [], paymentProofs: p.paymentProofs ?? [] })) : []);
+    setPerfs(d.perfs?.length ? d.perfs.map((p: PerfRow) => {
+      const legacy = p as PerfRow & { proofFiles?: { name: string; url: string }[] };
+      return {
+        ...p,
+        contractFirstPage: p.contractFirstPage ?? null,
+        contractTocPage: p.contractTocPage ?? null,
+        contractSignPage: p.contractSignPage ?? null,
+        extraProofs: p.extraProofs ?? legacy.proofFiles ?? [], // 旧草稿的平铺证明材料归入其他证明
+        paymentProofs: p.paymentProofs ?? [],
+      };
+    }) : []);
     if (d.legalIdFront) setLegalIdFront(d.legalIdFront);
     if (d.legalIdBack) setLegalIdBack(d.legalIdBack);
     const legacyLegalId = (d as { legalIdFile?: string }).legalIdFile; // 旧草稿兼容：单文件视为正面
@@ -646,13 +690,8 @@ export default function RegisterPage() {
     const rest = qualRows.filter((q) => q !== legalQual);
     const license = rest.find((q) => q.type === "营业执照");
     setQuals([license ?? { type: "营业执照", name: "", fileUrl: "", attachments: [], validFrom: "", validTo: "" }, ...rest.filter((q) => q !== license)]);
-    // 业绩证明材料按 kind 拆回证明/汇款凭证两栏（提交时再合并）
-    setPerfs((d.performances ?? []).map((p: any) => ({
-      projectName: p.projectName ?? "", clientName: p.clientName ?? "", contractAmount: p.contractAmount ?? "",
-      signDate: p.signDate ?? "", description: p.description ?? "",
-      proofFiles: (p.proofFiles ?? []).filter((f: any) => (f.kind ?? "proof") !== "payment"),
-      paymentProofs: (p.proofFiles ?? []).filter((f: any) => f.kind === "payment"),
-    })));
+    // 业绩证明材料按 kind 拆回三张必传页/其他证明/汇款发票（提交时再合并）
+    setPerfs((d.performances ?? []).map((p: any) => perfRowFromStored(p)));
     if (d.companyName) setBelongCompany(d.companyName);
     draft.clearDraft(); // 补正覆盖本机草稿
   }
@@ -748,10 +787,19 @@ export default function RegisterPage() {
         if (!q.fileUrl) e[`qual-${i}-fileUrl`] = "请上传资质文件";
         if (q.validFrom && q.validTo && q.validFrom > q.validTo) e[`qual-${i}-validTo`] = "有效期止须晚于有效期起";
       });
+      // 2026-12-09 用户裁定：业绩大改——至少 2 项、各项信息均必填；证明材料须含合同首页/目录页/盖章签字页；银行汇款凭证或发票至少 1 份
+      if (perfs.filter((p) => !isPerfRowEmpty(p)).length < 2) e.perfs = "请至少填写 2 项业绩";
       perfs.forEach((p, i) => {
-        if (!p.projectName.trim() && !p.clientName.trim() && !p.contractAmount.trim() && !p.signDate && !p.description.trim() && p.proofFiles.length === 0 && p.paymentProofs.length === 0) return; // 全空行提交时过滤
-        if (!p.projectName.trim()) e[`perf-${i}-projectName`] = "项目名称必填";
-        if (p.proofFiles.length === 0) e[`perf-${i}-proofFiles`] = "须上传至少 1 份证明材料";
+        if (isPerfRowEmpty(p)) return; // 全空行提交时过滤
+        if (!p.projectName.trim()) e[`perf-${i}-projectName`] = "请输入项目名称";
+        if (!p.clientName.trim()) e[`perf-x-${i}-client`] = "请输入业主/客户";
+        if (!p.contractAmount.trim()) e[`perf-x-${i}-amount`] = "请输入合同金额";
+        if (!p.signDate) e[`perf-x-${i}-date`] = "请选择签订日期";
+        if (!p.description.trim()) e[`perf-x-${i}-desc`] = "请输入业绩描述";
+        if (!p.contractFirstPage) e[`perf-${i}-contractFirst`] = "请上传合同首页";
+        if (!p.contractTocPage) e[`perf-${i}-contractToc`] = "请上传合同目录页";
+        if (!p.contractSignPage) e[`perf-${i}-contractSign`] = "请上传合同盖章签字页";
+        if (p.paymentProofs.length === 0) e[`perf-${i}-paymentProofs`] = "请至少上传 1 份银行汇款凭证或发票";
       });
     }
     setErrors(e);
@@ -843,7 +891,7 @@ export default function RegisterPage() {
             ...quals.filter((q) => q.type || q.name.trim() || q.fileUrl).map((q) => ({ type: q.type, name: q.name.trim(), fileUrl: q.fileUrl, attachments: q.attachments.length ? q.attachments : undefined, validFrom: q.validFrom || undefined, validTo: q.validTo || undefined })),
           ],
           bankAccounts: banks.filter((b) => b.accountName.trim() || b.accountNo.trim()).map((b) => ({ accountName: b.accountName.trim(), bankName: b.bankName.trim(), bankBranch: b.bankBranch.trim() || undefined, accountNo: b.accountNo.trim(), isDefault: b.isDefault })),
-          performances: perfs.filter((p) => p.projectName.trim() || p.proofFiles.length > 0).map((p) => ({ projectName: p.projectName.trim(), clientName: p.clientName.trim() || undefined, contractAmount: p.contractAmount.trim() || undefined, signDate: p.signDate || undefined, description: p.description.trim() || undefined, proofFiles: [...p.proofFiles.map((f) => ({ ...f, kind: "proof" })), ...p.paymentProofs.map((f) => ({ ...f, kind: "payment" }))] })),
+          performances: perfs.filter((p) => !isPerfRowEmpty(p)).map((p) => ({ projectName: p.projectName.trim(), clientName: p.clientName.trim() || undefined, contractAmount: p.contractAmount.trim() || undefined, signDate: p.signDate || undefined, description: p.description.trim() || undefined, proofFiles: perfProofFilesOf(p) })),
         });
         draft.clearDraft();
         toast.success("补正已重新提交，请等待审核");
@@ -951,15 +999,12 @@ export default function RegisterPage() {
           accountName: b.accountName.trim(), bankName: b.bankName.trim(), bankBranch: b.bankBranch.trim() || undefined,
           accountNo: b.accountNo.trim(), isDefault: b.isDefault,
         })),
-        performances: perfs.filter((p) => p.projectName.trim() || p.clientName.trim() || p.contractAmount.trim() || p.signDate || p.description.trim() || p.proofFiles.length > 0 || p.paymentProofs.length > 0).map((p) => ({
+        performances: perfs.filter((p) => !isPerfRowEmpty(p)).map((p) => ({
           projectName: p.projectName.trim(), clientName: p.clientName.trim() || undefined,
           contractAmount: p.contractAmount.trim() || undefined, signDate: p.signDate || undefined,
           description: p.description.trim() || undefined,
-          // 证明材料 + 银行汇款凭证（2026-09-29）合并存 proofFiles，kind 标记区分（读取端按 name/url 渲染，kind 为增强字段向后兼容）
-          proofFiles: [
-            ...p.proofFiles.map((f) => ({ ...f, kind: "proof" })),
-            ...p.paymentProofs.map((f) => ({ ...f, kind: "payment" })),
-          ],
+          // 证明材料（三张必传页+其他）与银行汇款凭证/发票合并存 proofFiles，kind 标记区分（读取端按 name/url 渲染，kind 为增强字段向后兼容）
+          proofFiles: perfProofFilesOf(p),
         })),
       });
       draft.clearDraft();
@@ -1480,13 +1525,13 @@ export default function RegisterPage() {
                 ))}
               </section>
 
-            {/* 主体业绩（2026-09-29 明确选填；汇款凭证作支撑材料） */}
+            {/* 主体业绩（2026-12-09 用户裁定大改：至少 2 项、各项信息均必填，三张必传页 + 汇款/发票至少 1 份） */}
               <section className="reg-block">
                 <div className="reg-block-head">
                   <h2 className="reg-block-title">主体业绩</h2>
-                  <span className="reg-hint">整个板块选填，可不填任何业绩；填写后项目名称与证明材料必填，银行汇款凭证可佐证合同履行</span>
+                  <span className="reg-hint">须至少填写 2 项业绩，各项信息均必填；证明材料须上传合同首页、目录页、盖章签字页，银行汇款凭证或发票至少 1 份</span>
                   <button type="button" className="reg-btn reg-btn--ghost-sm"
-                    onClick={() => setPerfs((ps) => [...ps, { projectName: "", clientName: "", contractAmount: "", signDate: "", description: "", proofFiles: [], paymentProofs: [] }])}>
+                    onClick={() => setPerfs((ps) => [...ps, { projectName: "", clientName: "", contractAmount: "", signDate: "", description: "", contractFirstPage: null, contractTocPage: null, contractSignPage: null, extraProofs: [], paymentProofs: [] }])}>
                     <Plus size={13} />添加业绩
                   </button>
                 </div>
@@ -1494,7 +1539,7 @@ export default function RegisterPage() {
                   <div className="sp-empty-panel">
                     <div className="sp-empty-icon"><Building2 size={22} strokeWidth={1.75} /></div>
                     <div className="sp-empty-text">暂无业绩</div>
-                    <div className="sp-empty-desc">可点击“添加业绩”填写代表性项目（含证明材料）</div>
+                    <div className="sp-empty-desc">点击“添加业绩”填写代表性项目，须至少填写 2 项</div>
                   </div>
                 )}
                 {perfs.map((p, i) => (
@@ -1507,38 +1552,76 @@ export default function RegisterPage() {
                     </div>
                     <div className="reg-form-grid">
                       {item(`perf-${i}-projectName`, "项目名称", inp(p.projectName, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, projectName: s } : x))), "如：XX水库泵站设备供货项目"), true)}
-                      {item(`perf-x-${i}-client`, "业主/客户", inp(p.clientName, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, clientName: s } : x))), "选填"))}
-                      {item(`perf-x-${i}-amount`, "合同金额", inp(p.contractAmount, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractAmount: s } : x))), "如：940 万元"))}
-                      {item(`perf-x-${i}-date`, "签订日期", <input type="date" className="reg-inp" value={p.signDate} onChange={(e) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, signDate: e.target.value } : x)))} />)}
+                      {item(`perf-x-${i}-client`, "业主/客户", inp(p.clientName, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, clientName: s } : x))), "业主/客户名称"), true)}
+                      {item(`perf-x-${i}-amount`, "合同金额", inp(p.contractAmount, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractAmount: s } : x))), "如：940 万元"), true)}
+                      {item(`perf-x-${i}-date`, "签订日期", <input type="date" className="reg-inp" value={p.signDate} onChange={(e) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, signDate: e.target.value } : x)))} />, true)}
                     </div>
                     {item(`perf-x-${i}-desc`, "业绩描述", (
-                      <textarea className="reg-inp" rows={2} value={p.description} placeholder="选填：供货范围/工程内容等"
+                      <textarea className="reg-inp" rows={2} value={p.description} placeholder="供货范围/工程内容等"
                         onChange={(e) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} />
-                    ))}
-                    <div className={`reg-item${errors[`perf-${i}-proofFiles`] ? " has-error" : ""}`}>
-                      <label className="reg-label">证明材料 <i className="not-italic text-danger">*</i></label>
+                    ), true)}
+                    {/* 证明材料三张必传页（2026-12-09 用户裁定）：独立上传口，页别前缀进文件名（审核端平铺展示可辨认） */}
+                    <div className={`reg-item${errors[`perf-${i}-contractFirst`] || errors[`perf-${i}-contractToc`] || errors[`perf-${i}-contractSign`] ? " has-error" : ""}`}>
+                      <label className="reg-label">证明材料（合同首页、目录页、盖章签字页均须上传） <i className="not-italic text-danger">*</i></label>
+                      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+                        <div>
+                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>合同首页 <i className="not-italic text-danger">*</i></p>
+                          <SingleFile
+                            url={p.contractFirstPage?.url ?? ""}
+                            credentials={regUploadCredentials()}
+                            onPicked={(a) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractFirstPage: a ? { name: `合同首页·${a.originalName}`, url: a.url } : null } : x)))}
+                            onPreview={(t) => setFilePreview(t)}
+                          />
+                          {errors[`perf-${i}-contractFirst`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-contractFirst`]}</span>}
+                        </div>
+                        <div>
+                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>目录页 <i className="not-italic text-danger">*</i></p>
+                          <SingleFile
+                            url={p.contractTocPage?.url ?? ""}
+                            credentials={regUploadCredentials()}
+                            onPicked={(a) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractTocPage: a ? { name: `目录页·${a.originalName}`, url: a.url } : null } : x)))}
+                            onPreview={(t) => setFilePreview(t)}
+                          />
+                          {errors[`perf-${i}-contractToc`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-contractToc`]}</span>}
+                        </div>
+                        <div>
+                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>盖章签字页 <i className="not-italic text-danger">*</i></p>
+                          <SingleFile
+                            url={p.contractSignPage?.url ?? ""}
+                            credentials={regUploadCredentials()}
+                            onPicked={(a) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractSignPage: a ? { name: `盖章签字页·${a.originalName}`, url: a.url } : null } : x)))}
+                            onPreview={(t) => setFilePreview(t)}
+                          />
+                          {errors[`perf-${i}-contractSign`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-contractSign`]}</span>}
+                        </div>
+                      </div>
+                    </div>
+                    {/* 其他证明材料（选填）：三张必传页之外的佐证（如中标通知书） */}
+                    <div className="reg-item">
+                      <label className="reg-label">其他证明材料</label>
                       <MultiFiles
-                        value={p.proofFiles}
+                        value={p.extraProofs}
                         credentials={regUploadCredentials()}
-                        onChange={(v) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, proofFiles: v } : x)))}
-                        label="上传证明材料"
+                        onChange={(v) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, extraProofs: v } : x)))}
+                        label="上传其他证明材料"
                         onPreview={(t) => setFilePreview(t)}
                       />
-                      {errors[`perf-${i}-proofFiles`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-proofFiles`]}</span>}
                     </div>
-                    {/* 银行汇款凭证（2026-09-29 选填支撑材料）：佐证业绩真实性，存 proofFiles 并带 kind 标记 */}
-                    <div className="reg-item">
-                      <label className="reg-label">银行汇款凭证</label>
+                    {/* 银行汇款凭证/发票（2026-12-09 用户裁定必填：至少 1 份）：佐证合同履行，存 proofFiles 并带 kind 标记 */}
+                    <div className={`reg-item${errors[`perf-${i}-paymentProofs`] ? " has-error" : ""}`}>
+                      <label className="reg-label">银行汇款凭证 / 发票（至少上传 1 份） <i className="not-italic text-danger">*</i></label>
                       <MultiFiles
                         value={p.paymentProofs}
                         credentials={regUploadCredentials()}
                         onChange={(v) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, paymentProofs: v } : x)))}
-                        label="上传汇款凭证"
+                        label="上传汇款凭证或发票"
                         onPreview={(t) => setFilePreview(t)}
                       />
+                      {errors[`perf-${i}-paymentProofs`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-paymentProofs`]}</span>}
                     </div>
                   </div>
                 ))}
+                {errors.perfs && <span className="reg-error-text" role="alert">{errors.perfs}</span>}
               </section>
               </div>
             </div>
@@ -1590,9 +1673,9 @@ export default function RegisterPage() {
                 ))}
               </div>
               <div className="reg-ov-sec">
-                <h4>资质与履历 · 主体业绩（{perfs.filter((p) => p.projectName.trim()).length}，选填）</h4>
-                {perfs.length === 0 ? <p className="reg-ov-line">未填写（业绩为选填）</p> : perfs.filter((p) => p.projectName.trim()).map((p, i) => (
-                  <p key={i} className="reg-ov-line">{p.projectName}{p.clientName ? ` · ${p.clientName}` : ""}{p.contractAmount ? ` · ${p.contractAmount}` : ""} · 证明 {p.proofFiles.length} 份{p.paymentProofs.length ? ` · 汇款凭证 ${p.paymentProofs.length} 份` : ""}</p>
+                <h4>资质与履历 · 主体业绩（{perfs.filter((p) => p.projectName.trim()).length}）</h4>
+                {perfs.length === 0 ? <p className="reg-ov-line">未填写</p> : perfs.filter((p) => p.projectName.trim()).map((p, i) => (
+                  <p key={i} className="reg-ov-line">{p.projectName}{p.clientName ? ` · ${p.clientName}` : ""}{p.contractAmount ? ` · ${p.contractAmount}` : ""} · 证明 {[p.contractFirstPage, p.contractTocPage, p.contractSignPage].filter(Boolean).length + p.extraProofs.length} 份 · 汇款/发票 {p.paymentProofs.length} 份</p>
                 ))}
               </div>
 
