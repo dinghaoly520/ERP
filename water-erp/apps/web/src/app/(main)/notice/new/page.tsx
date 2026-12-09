@@ -16,6 +16,7 @@ import { RichTextEditor } from '@/components/rich-text-editor';
 import { useConfirm } from '@/components/workbench/use-confirm';
 import { PublishConfigSection, DEFAULT_PUBLISH_CONFIG, configToMetadata, type PublishConfig } from '@/components/notice/publish-config-section';
 import { Modal } from '@/components/workbench';
+import { SearchSelect } from '@/components/workbench/search-select';
 import { fetchProjectManagementList, fetchPmBidProjectRefs } from '@/lib/api/project-management';
 import { localDateInputValue } from '@/lib/local-date';
 import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/lib/upload-rules';
@@ -450,18 +451,25 @@ export default function NewNoticePage() {
               <input type="date" value={publishDate} onChange={e => setPublishDate(e.target.value)} className="neu-input" />
             </label>
             {/* 发布单位（2026-10-16）：发布的公告必须标明公司——创建时后端按登录人 stampFor 落快照，此处同步展示。
-                admin（2026-12-08）：可选「/（适用所有公司）」= 平台级公告，或代任意公司发布——原生 select（编写域裁定） */}
+                admin（2026-12-08）：可选「/（适用所有公司）」= 平台级公告，或代任意公司发布。
+                2026-12-09 用户点名：本控件对齐注册页公司选择（SearchSelect 瓷片形态）——notice 域
+                「下拉保持原生」裁定的显式例外（同 2026-12-02 评分标准「类别」胶囊先例，勿推及其他编写域下拉） */}
             <label className="space-y-1">
               <span className="text-xs font-semibold text-[var(--muted-foreground)]">发布单位</span>
               {isAdmin && companies.length > 0 ? (
-                <select
+                <SearchSelect
+                  options={[
+                    { value: '__platform__', label: '/（适用所有公司）' },
+                    ...companies.map(c => ({ value: c.id, label: c.name })),
+                  ]}
                   value={publisherChoice ?? myCompanyId}
-                  onChange={e => setPublisherChoice(e.target.value)}
-                  className="neu-input"
-                >
-                  <option value="__platform__">/（适用所有公司）</option>
-                  {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                  onPick={o => setPublisherChoice(o.value)}
+                  placeholder="选择发布单位"
+                  searchPlaceholder="搜索公司…"
+                  emptyText="无匹配公司"
+                  panelMinWidth={260}
+                  ariaLabel="发布单位"
+                />
               ) : (
                 <input value={publisher || '账号未归属公司，发布后将无法标明'} disabled
                   className={`neu-input ${publisher ? '' : '!text-[var(--danger)]'}`} />
