@@ -13,9 +13,9 @@
 
   A  只有样式表时，H5、B2、B3 照常扫样式表——「不调用」只能是因为列表为空，不能是因为判错了列表
   B  只有组件文件时，H4、B1、B4 照常扫组件文件（B4 列出范围内两份文件里的各一行）
-  C  H4 的键写法认全、也不多认：十种内联阴影的写法各一处都报（验收脚本那五种，再加带引号的驼峰键两种、
-     方括号里的连字符键、反引号计算键、属性赋值 el.style.boxShadow = …）；四处不是内联阴影的写法不报
-     （自定义属性 --box-shadow、类型里的可选属性、数组元素、属性读取）
+  C  H4 的键写法认全、也不多认：十二种内联阴影的写法各一处都报（验收脚本那五种，再加带引号的驼峰键两种、
+     方括号里的连字符键、反引号计算键、属性赋值 el.style.boxShadow = …、引号与冒号之间带空格、方括号里带空格）；
+     四处不是内联阴影的写法不报（自定义属性 --box-shadow、类型里的可选属性、数组元素、属性读取）
   D  --ci 配 --files：只有组件文件时不卡；有硬性违规退出码 1、写 FAIL，没有退出码 0、写 PASS；
      只有样式表时不卡，样式表里的硬性违规照报（退出码 1、写 FAIL）
   E  样式表与组件文件都有时六段都有产出（范围里各放一处）：H4、H5、B1、B2、B3、B4
@@ -56,7 +56,8 @@ ONLY_CSS = (
     '.y { box-shadow: 0 -1px 0 oklch(1 0 0 / 0.8), 0 4px 12px oklch(0.5 0.1 258 / 0.1); }\n'
     '.z-card { border: 1px solid oklch(0.5 0 0); }\n'
 )
-# f/forms.tsx：第 4–12 行与第 16 行是十种内联阴影的写法，第 17–20 行是四处不是内联阴影的写法
+# f/forms.tsx：第 4–14 行与第 18 行是十二种内联阴影的写法（第 13、14 行是引号与冒号之间、方括号里带空格的），
+#   第 19–22 行是四处不是内联阴影的写法
 FORMS_TSX = '''export function P() {
   return (
     <div>
@@ -69,6 +70,8 @@ FORMS_TSX = '''export function P() {
       <div style={{ 'boxShadow': "inset 1px" }} />
       <div style={{ ["box-shadow"]: "inset 1px" }} />
       <div style={{ [`boxShadow`]: "inset 1px" }} />
+      <div style={{ "box-shadow" : "inset 1px" }} />
+      <div style={{ [ 'boxShadow' ] : "inset 1px" }} />
     </div>
   );
 }
@@ -78,7 +81,7 @@ type Props = { boxShadow?: string };
 const keys = ['boxShadow', 'opacity'];
 const read = (el: HTMLElement) => el.style.boxShadow;
 '''
-FORMS_POSITIVE_LINES = set(range(4, 13)) | {16}
+FORMS_POSITIVE_LINES = set(range(4, 15)) | {18}
 CLEAN_TSX = 'export const C = () => <div className="neu-card" />;\n'
 
 H4_COUNT = re.compile(r'== H4 内联 boxShadow: (\d+) 处 ==')
@@ -185,10 +188,10 @@ def main():
         record('a/one.tsx: 总 2 / 疑似豁免 1 / 待核 1' in b1, 'B3 只有组件文件时 B1 照常计数', listing(section_lines(out_b, B1_TITLE)))
         record(b4_ok(section_lines(out_b, B4_TITLE)), 'B4 只有组件文件时 B4 照常列出范围内的 2 行', listing(section_lines(out_b, B4_TITLE)))
 
-        record((not hung_c) and rc_c == 0 and count(out_c, H4_COUNT) == 10, 'C1 十种内联阴影的键写法报 10 处',
+        record((not hung_c) and rc_c == 0 and count(out_c, H4_COUNT) == 12, 'C1 十二种内联阴影的键写法报 12 处',
                '%s；报了 %s 处' % (ran(hung_c, rc_c), count(out_c, H4_COUNT)))
         got = {int(m.group(1)) for m in H4_LINE.finditer(out_c)}
-        record((not hung_c) and got == FORMS_POSITIVE_LINES, 'C2 报的正是那十行，四处不是内联阴影的没报',
+        record((not hung_c) and got == FORMS_POSITIVE_LINES, 'C2 报的正是那十二行，四处不是内联阴影的没报',
                '报的行：%s' % (','.join(str(x) for x in sorted(got)) or '（没有）'))
 
         record((not hung_d1) and rc_d1 == 1 and 'FAIL' in out_d1, 'D1 --ci 配 --files：有硬性违规时不卡、退出码 1、写 FAIL', ran(hung_d1, rc_d1))

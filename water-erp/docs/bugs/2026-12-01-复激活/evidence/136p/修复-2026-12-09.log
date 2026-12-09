@@ -1,8 +1,8 @@
-136p 修复验证 · 2026-12-09 11:36:43 CST · 本机 bash 5.1.16 · mawk 1.3.4 20200120 · grep (GNU grep) 3.7
+136p 修复验证 · 2026-12-09 12:15:11 CST · 本机 bash 5.1.16 · mawk 1.3.4 20200120 · grep (GNU grep) 3.7
 修之前的脚本：领取时仓库里的那一版（从 git 历史里取出来放进临时目录；闸脚本自 2026-11-11 起没改过）· sha256 d0715db533fee17e27eb7c2defc6cecfb7e47cd668e38c218bccd4f358440bef
 修之后的脚本：water-erp/scripts/check-cgzxui-redcards.sh（改过的）· sha256 e66b202de30b0ec2b99b274f34f80ebba9d234777bfd61e024b8025fabd05ad4
 
----- 改动（git diff -- water-erp/scripts/check-cgzxui-redcards.sh）----
+---- 改动（git diff 684bdf061 -- water-erp/scripts/check-cgzxui-redcards.sh；684bdf061 是领取时的提交，闸脚本在那里没改过）----
 diff --git a/water-erp/scripts/check-cgzxui-redcards.sh b/water-erp/scripts/check-cgzxui-redcards.sh
 index dabc4859b..3e10511e3 100755
 --- a/water-erp/scripts/check-cgzxui-redcards.sh
@@ -107,7 +107,7 @@ index dabc4859b..3e10511e3 100755
  echo "报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt"
 
 ==== 一、修之前：对旧脚本跑验收脚本与补充回归 ====
-$ git show <修复提交的父提交>:water-erp/scripts/check-cgzxui-redcards.sh > <临时目录>/修之前的脚本.sh
+$ git show <领取时的提交>:water-erp/scripts/check-cgzxui-redcards.sh > <临时目录>/修之前的脚本.sh
 $ python3 -B docs/bugs/2026-12-01-复激活/evidence/136p/立票-复现.py <临时目录>/修之前的脚本.sh
 红牌闸脚本：<临时目录>/修之前的脚本.sh
 bash GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
@@ -157,8 +157,8 @@ $ python3 -B docs/bugs/2026-12-01-复激活/evidence/136p/修复-回归.py <临�
 符合    B2 只有组件文件时 H4 照常报 1 处：报了 1 处
 不符合  B3 只有组件文件时 B1 照常计数：没有这一段
 不符合  B4 只有组件文件时 B4 照常列出范围内的 2 行：没有这一段
-不符合  C1 十种内联阴影的键写法报 10 处：卡住，8 秒没退出；报了 2 处
-不符合  C2 报的正是那十行，四处不是内联阴影的没报：报的行：（没有）
+不符合  C1 十二种内联阴影的键写法报 12 处：卡住，8 秒没退出；报了 2 处
+不符合  C2 报的正是那十二行，四处不是内联阴影的没报：报的行：（没有）
 不符合  D1 --ci 配 --files：有硬性违规时不卡、退出码 1、写 FAIL：卡住，8 秒没退出
 不符合  D2 --ci 配 --files：没有硬性违规时不卡、退出码 0、写 PASS：卡住，8 秒没退出
 符合    D3 --ci 配 --files：只有样式表时不卡，样式表里的硬性违规照报、退出码 1、写 FAIL：退出码 1；H5 报了 1 处
@@ -221,8 +221,8 @@ $ cd water-erp && python3 -B docs/bugs/2026-12-01-复激活/evidence/136p/修复
 符合    B2 只有组件文件时 H4 照常报 1 处：报了 1 处
 符合    B3 只有组件文件时 B1 照常计数：列了 1 行：a/one.tsx: 总 2 / 疑似豁免 1 / 待核 1
 符合    B4 只有组件文件时 B4 照常列出范围内的 2 行：列了 2 行：a/two.tsx:1:export const T = () => <div className="shadow-sm" />;；a/one.tsx:4:      <div className="shadow-md" />
-符合    C1 十种内联阴影的键写法报 10 处：退出码 0；报了 10 处
-符合    C2 报的正是那十行，四处不是内联阴影的没报：报的行：4,5,6,7,8,9,10,11,12,16
+符合    C1 十二种内联阴影的键写法报 12 处：退出码 0；报了 12 处
+符合    C2 报的正是那十二行，四处不是内联阴影的没报：报的行：4,5,6,7,8,9,10,11,12,13,14,18
 符合    D1 --ci 配 --files：有硬性违规时不卡、退出码 1、写 FAIL：退出码 1
 符合    D2 --ci 配 --files：没有硬性违规时不卡、退出码 0、写 PASS：退出码 0
 符合    D3 --ci 配 --files：只有样式表时不卡，样式表里的硬性违规照报、退出码 1、写 FAIL：退出码 1；H5 报了 1 处
@@ -355,7 +355,19 @@ apps/public-portal/src 的 .tsx（不含用例文件）：旧正则 0 行，新�
       验收脚本：退出码 0，红项 无
       补充回归：退出码 1，红项 C1、C2
       判定：抓住
-结果：全部符合预期（非等价变异 12 个、等价对照 2 个）→ 退出码 0
-变异自查脚本退出码=0 · 11:36:08
+    M15 H4 带引号的键：引号与冒号之间不再允许空格
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 1，红项 C1、C2
+      判定：抓住
+    M16 等价：H4 的计算键——方括号那一段本来就可以不匹配（正则里引号前面那一段是可选的），去掉方括号里的空白容忍不影响认不认
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 0，红项 无
+      判定：等价·仍然全绿（符合预期）
+    M17 H4 的裸写：键与冒号或等号之间不再允许空格
+      验收脚本：退出码 0，红项 无
+      补充回归：退出码 1，红项 C1、C2
+      判定：抓住
+结果：全部符合预期（非等价变异 14 个、等价对照 3 个）→ 退出码 0
+变异自查脚本退出码=0 · 12:14:45
 
-记录结束 · 11:38:01
+记录结束 · 12:16:27

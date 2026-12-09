@@ -66,6 +66,13 @@ MUTANTS = [
      'if [[ -n "$H5_OUT" ]]; then\n', 'if [[ -n "$H5_OUT" && $CI_MODE -eq 0 ]]; then\n', set(), {'D3'}, False),
     ('M14', 'H4 的裸写那一种不再认赋值（boxShadow = …）',
      '(boxShadow[[:space:]]*[:=]|(', '(boxShadow[[:space:]]*:|(', set(), {'C1', 'C2'}, False),
+    ('M15', 'H4 带引号的键：引号与冒号之间不再允许空格',
+     '${H4_QUOTE}box-?[sS]hadow${H4_QUOTE}[[:space:]]*(\\\\][[:space:]]*)?:)',
+     '${H4_QUOTE}box-?[sS]hadow${H4_QUOTE}(\\\\][[:space:]]*)?:)', set(), {'C1', 'C2'}, False),
+    ('M16', '等价：H4 的计算键——方括号那一段本来就可以不匹配（正则里引号前面那一段是可选的），去掉方括号里的空白容忍不影响认不认',
+     '(\\\\[[[:space:]]*)?${H4_QUOTE}box', '(\\\\[)?${H4_QUOTE}box', set(), set(), True),
+    ('M17', 'H4 的裸写：键与冒号或等号之间不再允许空格',
+     '(boxShadow[[:space:]]*[:=]|(', '(boxShadow[:=]|(', set(), {'C1', 'C2'}, False),
 ]
 
 
@@ -97,9 +104,14 @@ def main():
         nonlocal ok_all
         rc_a, red_a = run_script(ACCEPT, target)
         rc_r, red_r = run_script(REGRESS, target)
-        if equivalent:
-            good = not red_a and not red_r
-            verdict = '等价·仍然全绿（符合预期）' if good else '✗ 等价变异却变红了——检查脚本有问题'
+        if equivalent:  # 等价的：两套检查都正常跑完（退出码 0）且没有红项才算数——检查脚本自己崩了不算全绿
+            good = not red_a and not red_r and rc_a == 0 and rc_r == 0
+            if red_a or red_r:
+                verdict = '✗ 等价变异却变红了——检查脚本有问题'
+            elif rc_a != 0 or rc_r != 0:
+                verdict = '✗ 检查脚本没有正常跑完（验收 %s、回归 %s）' % (rc_a, rc_r)
+            else:
+                verdict = '等价·仍然全绿（符合预期）'
         else:
             missing = [(x, '验收') for x in sorted(must_acc - red_a)] + [(x, '回归') for x in sorted(must_reg - red_r)]
             good = not missing
