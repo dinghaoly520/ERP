@@ -90,7 +90,7 @@ export default function AnnouncementDetailPage() {
               return code ? <span>项目编号 <span className="font-mono font-semibold tracking-tight text-[#064ea2]">{code}</span></span> : null;
             })()}
             <span>发布时间：{item.date}</span>
-            {item.companyName ? <span>发布单位：{item.companyName}</span> : null}
+            <span>发布单位：{item.companyName || '/'}</span>
           </div>
 
           {/* 公示期满/已下线提示页（2026-10-20 用户裁定）：标题等元信息保留，正文不再显示 */}

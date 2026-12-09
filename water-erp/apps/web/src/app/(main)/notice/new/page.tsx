@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   createAnnouncement, updateAnnouncement, listAnnouncements,
-  listAttachments, addAttachment, removeAttachment, uploadFile, getBidDocument,
+  listAttachments, addAttachment, removeAttachment, uploadFile, getBidDocument, listPublisherCompanies,
 } from '@/lib/api/announcement';
 import type { AnnouncementType, AnnouncementStatus, AnnouncementAttachment, BidDocumentManage } from '@/lib/api/announcement';
 import { handleListFormatPaste } from '@/lib/paste-list-format';
@@ -181,8 +181,23 @@ export default function NewNoticePage() {
     setBidDoc(null);
   };
 
-  // 发布单位：登录人公司（后端 create 时 stampFor 落 companyName 快照，此处仅展示口径一致）
-  useEffect(() => { fetchCurrentUser().then(u => setPublisher(u.company || '')).catch(() => {}); }, []);
+  // 发布单位：登录人公司（后端 create 时 stampFor 落 companyName 快照，此处仅展示口径一致）。
+  // admin（2026-12-08 用户裁定）：发布单位可选「/（适用所有公司）」= 平台级公告（落 companyId=null，
+  // 全员可见），或代任意公司发布——公司列表取 GET /companies，默认登录人公司；非 admin 维持只读。
+  const [me, setMe] = useState<{ role?: string; company?: string | null } | null>(null);
+  const [companies, setCompanies] = useState<Array<{ id: string; name: string }>>([]);
+  const [publisherChoice, setPublisherChoice] = useState<string | null>(null); // null=默认登录人公司
+  const isAdmin = me?.role === 'admin';
+  const myCompanyId = companies.find(c => c.name === me?.company)?.id ?? '';
+  useEffect(() => { fetchCurrentUser().then(u => { setPublisher(u.company || ''); setMe(u); }).catch(() => {}); }, []);
+  useEffect(() => {
+    if (me?.role !== 'admin') return;
+    let alive = true;
+    listPublisherCompanies()
+      .then(list => { if (alive) setCompanies(list); })
+      .catch(() => { if (alive) setCompanies([]); });
+    return () => { alive = false; };
+  }, [me?.role]);
 
   const openProjectPicker = () => {
     setProjectPickerOpen(true);
@@ -290,6 +305,12 @@ export default function NewNoticePage() {
     // 项目绑定类公告挂项目编号：补遗公告供发布联动（补遗计数 + 供应商定向通知）；
     // 资格预审公告供项目反查与列表关联（中标/成交/合同/履行结果四类已收归项目向导，2026-10-16）
     if (PROJECT_LINKED_TYPES.includes(type) && meta.projectCode) payload.relatedProjectCode = meta.projectCode;
+    // 发布单位（2026-12-08）：admin 的选择只随 create 上送——update 不改归属（快照仅建时定）；
+    // 默认登录人公司不上送（走后端 stampFor 等价），「/」上 platformWide、他家公司上代发 id
+    if (!annId && isAdmin) {
+      if (publisherChoice === '__platform__') payload.platformWide = true;
+      else if (publisherChoice && publisherChoice !== myCompanyId) payload.publisherCompanyId = publisherChoice;
+    }
     try {
       // P0 修复（2026-09-28 审计）：已保存过草稿（annId 存在）时必须 update 原记录——
       // 此前无条件 create，导致「保存草稿→传附件→发布」必产生孤儿草稿且附件滞留旧记录，
@@ -316,7 +337,7 @@ export default function NewNoticePage() {
     if (id) toast.info('已自动保存草稿');
     return id;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [annId, busy, title, type, publishConfig, metadata, content, summary, isTop, publishDate, linkedProject, linkedAnnouncement]);
+  }, [annId, busy, title, type, publishConfig, metadata, content, summary, isTop, publishDate, linkedProject, linkedAnnouncement, isAdmin, publisherChoice, myCompanyId]);
 
   const saveDraft = async () => {
     if (publishedRef.current) { toast.error('公告已发布，如需调整请从详情页操作'); return; }
@@ -428,11 +449,23 @@ export default function NewNoticePage() {
               <span className="text-xs font-semibold text-[var(--muted-foreground)]">发布日期</span>
               <input type="date" value={publishDate} onChange={e => setPublishDate(e.target.value)} className="neu-input" />
             </label>
-            {/* 发布单位（2026-10-16）：发布的公告必须标明公司——创建时后端按登录人 stampFor 落快照，此处同步展示 */}
+            {/* 发布单位（2026-10-16）：发布的公告必须标明公司——创建时后端按登录人 stampFor 落快照，此处同步展示。
+                admin（2026-12-08）：可选「/（适用所有公司）」= 平台级公告，或代任意公司发布——原生 select（编写域裁定） */}
             <label className="space-y-1">
               <span className="text-xs font-semibold text-[var(--muted-foreground)]">发布单位</span>
-              <input value={publisher || '账号未归属公司，发布后将无法标明'} disabled
-                className={`neu-input ${publisher ? '' : '!text-[var(--danger)]'}`} />
+              {isAdmin && companies.length > 0 ? (
+                <select
+                  value={publisherChoice ?? myCompanyId}
+                  onChange={e => setPublisherChoice(e.target.value)}
+                  className="neu-input"
+                >
+                  <option value="__platform__">/（适用所有公司）</option>
+                  {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              ) : (
+                <input value={publisher || '账号未归属公司，发布后将无法标明'} disabled
+                  className={`neu-input ${publisher ? '' : '!text-[var(--danger)]'}`} />
+              )}
             </label>
           </div>
           <label className="space-y-1 mt-4 block">

@@ -241,7 +241,7 @@ function AnnouncementsContent() {
                 </div>
                 <div className="flex items-center gap-4 text-xs text-[#8a96aa] ml-1">
                   <span>{a.date}</span>
-                  {a.companyName && <span>发布单位：{a.companyName}</span>}
+                  <span>发布单位：{a.companyName || '/'}</span>
                   {a.code && <span>编号：{a.code}</span>}
                 </div>
               </div>
@@ -257,7 +257,7 @@ function AnnouncementsContent() {
                 <p className="text-xs text-[#5a6d8a] ml-1 mb-2 line-clamp-2">{a.desc}</p>
                 <div className="flex items-center gap-4 text-xs text-[#8a96aa] ml-1">
                   <span>{a.date}</span>
-                  {a.companyName && <span>发布单位：{a.companyName}</span>}
+                  <span>发布单位：{a.companyName || '/'}</span>
                   {a.code && <span>编号：{a.code}</span>}
                 </div>
               </div>
