@@ -46,7 +46,7 @@ from text_fusion import fuse_lines
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="OCR Service", version="1.3.0")
+app = FastAPI(title="OCR Service", version="1.4.0")
 
 # OCR 是 CPU 密集同步操作：必须在 executor 里跑并加锁串行化——
 # ① 事件循环不再被阻塞（/health 永远可用，可区分"在处理"与"挂死"）；

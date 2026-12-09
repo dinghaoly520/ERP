@@ -15,7 +15,7 @@
 services:
   ocr:
     build: .
-    image: water-erp-ocr:1.3.0
+    image: water-erp-ocr:1.4.0
     container_name: water-erp-ocr-dev
     restart: unless-stopped
     cpus: 6                                  # cgroup 硬限 6 核（与镜像内 2×3 线程预算双保险）

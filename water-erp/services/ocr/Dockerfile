@@ -3,10 +3,10 @@
 # Dockerfile.ocr 结构：BASE_IMAGE/PIP_INDEX/DEB_MIRROR 可参数化 + OCR_GPU 变体）
 #
 # 构建（CPU 版，8 核无 GPU 生产机用这个）：
-#   docker build -t water-erp-ocr:1.3.0 .
+#   docker build -t water-erp-ocr:1.4.0 .
 # 构建（GPU 变体，供有 CUDA 机器；镜像约 +6GB）：
-#   docker build --build-arg OCR_GPU=1 -t water-erp-ocr:1.3.0-gpu .
-# 搬运（生产无网）：docker save water-erp-ocr:1.3.0 | gzip > water-erp-ocr-1.3.0.tar.gz
+#   docker build --build-arg OCR_GPU=1 -t water-erp-ocr:1.4.0-gpu .
+# 手工搬运（生产无网）：docker save -o water-erp-ocr-1.4.0.tar water-erp-ocr:1.4.0
 #
 # v1.3.0 变更（相对生产 1.0.0）：
 #   - 依赖走 requirements-prod.txt（drop pdf2image——v1.2 起代码改用 PyMuPDF，已死）

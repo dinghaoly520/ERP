@@ -6,6 +6,7 @@ Dockerfile 是逐个文件拷贝的（不是整目录）。2026-11-30 漏拷 onl
 """
 import ast
 import os
+import re
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +46,30 @@ def copied_files() -> set:
         if parts and parts[0].upper() == "COPY":
             files.update(parts[1:-1])          # 最后一个是目的地
     return files
+
+
+def image_tags(path: str) -> set:
+    """这个文件里写着的 water-erp-ocr:<标签>（只认 x.y.z 形状的标签，1.4.0-gpu 里的 1.4.0 也算）。"""
+    text = open(os.path.join(HERE, path), encoding="utf-8").read()
+    return set(re.findall(r"water-erp-ocr:(\d+(?:\.\d+)+)", text))
+
+
+def service_version() -> str:
+    """main.py 里 FastAPI(version=…) 的版本号——它就是镜像标签（出包脚本的默认标签取自这里）。"""
+    text = open(os.path.join(HERE, "main.py"), encoding="utf-8").read()
+    m = re.search(r'^app = FastAPI\(.*version="([^"]+)"', text, re.M)
+    return m.group(1) if m else ""
+
+
+class ImageVersionTest(unittest.TestCase):
+    def test_default_tags_match_the_service_version(self):
+        """版本号只在 main.py 定义一处；两份编排的默认标签、Dockerfile 头注释里的构建命令都要跟它一致。"""
+        version = service_version()
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        for path in ("docker-compose.yml", "docker-compose.ocr.yml", "Dockerfile"):
+            with self.subTest(path=path):
+                self.assertEqual(image_tags(path), {version},
+                                 f"{path} 里写着的识别镜像标签应当只有 {version}——改了版本号要一并改")
 
 
 class DockerfileCopyTest(unittest.TestCase):
