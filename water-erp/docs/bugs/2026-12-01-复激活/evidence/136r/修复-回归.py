@@ -339,19 +339,21 @@ def main():
 
         gate_b2 = section(out_full, B2_TITLE)
         css_files = walk('css')
-        ind_old, ind_new, total = set(), set(), 0
+        ind_old, ind_new, total, decl_total = set(), set(), 0, 0
         for path, rel in css_files:
             for ln, val in decls(open(path, encoding='utf-8', errors='replace').read()):
                 total += 1
+                if re.match(r'box-shadow\s*:', val):
+                    decl_total += 1  # box-shadow 后面不是冒号的是过渡属性里的提及（transition: … box-shadow .2s），不算声明
                 if listed_old(val):
                     ind_old.add('%s:%d' % (rel, ln))
                 if listed_new(val):
                     ind_new.add('%s:%d' % (rel, ln))
         record((not hung_full) and rc_full == 0 and gate_b2 is not None and sorted(gate_b2) == sorted(ind_new),
                'A3 全量报告 B2 段与独立按新口径数出来的行逐行相同',
-               '%s；B2 段 %s 行，独立数出来 %d 行（样式表 %d 份、声明 %d 条）' % (
+               '%s；B2 段 %s 行，独立数出来 %d 行（样式表 %d 份、含 box-shadow 的片段 %d 处：声明 %d 条、过渡属性里的提及 %d 处）' % (
                    ran(hung_full, rc_full), len(gate_b2) if gate_b2 is not None else '没有这一段', len(ind_new),
-                   len(css_files), total))
+                   len(css_files), total, decl_total, total - decl_total))
 
         def reads_back_flat(item):
             """读回源码：从这一行里 box-shadow 起到分号止的声明，首层是不是 0 Npx Npx。"""

@@ -21,6 +21,8 @@ G25–G27 是第二轮评审提出后补的（带单位的零不能当成扁平�
 修前修后对比脚本（evidence/136p/修复-差异.py，136r 给它加了 B2 段的例外规则）的变异体改坏的都是例外规则本身，
 必须被它自己的对照拦下——退出码 2，并在合计行里指明是哪个对照没报出不同；另有一个等价变异体（只改一处打印）
 应当仍然退出码 0。这一组每跑一遍要两三分钟。
+对比脚本自己没跑完时（异常退出、没有合计行；或合计行里写着「对照二没做」——那一轮的全量报告没取到 B2 段的行，并行负载重的时候偶发）
+记成「没有正常跑完」、提示重跑，不记成「存活」——那是这一轮没跑干净，不是变异体没被抓住。
 
 先对没改坏的脚本跑一遍作基线（都应当全绿）。全部符合预期时退出码 0，否则 1。
 """
@@ -248,9 +250,13 @@ def main():
                     good = rc == 0 and bool(summary) and '对照一如实报了不同' in summary[-1] and '对照二如实报了不同' in summary[-1]
                     verdict = '等价·仍然退出码 0（符合预期）' if good else '✗ 等价变异却不是退出码 0——对比脚本有问题'
                 else:
-                    crashed = rc not in (0, 1, 2) or not summary  # 对比脚本自己没跑完（异常退出时没有合计行）
+                    # 对比脚本自己没跑完的两种样子：异常退出（没有合计行）；合计行里写着「对照二没做」——那一轮的全量报告没取到 B2 段的行
+                    # （并行负载重的时候偶发：有一遍没正常跑起来）。后一种原先被记成「存活」，结论的方向就错了——不是检查有缺口，是这一轮没跑干净，重跑即可。
+                    not_done = any('对照二没做' in line for line in summary)
+                    crashed = rc not in (0, 1, 2) or not summary or not_done
                     good = (not crashed) and rc == 2 and expect in summary[-1]
                     verdict = ('抓住——被自己的对照拦下（退出码 2，合计行指明「%s」）' % expect if good else
+                               '✗ 对比脚本没有正常跑完（对照二没做——那一轮的全量报告没取到 B2 段的行，多半是并行负载下没跑干净；重跑）' if not_done else
                                '✗ 对比脚本没有正常跑完（退出码 %s，没有合计行）' % rc if crashed else
                                '存活——没被对照拦下（退出码 %s）' % rc)
                 ok_all = ok_all and good
@@ -258,6 +264,8 @@ def main():
                 print('      退出码 %s' % rc)
                 for line in summary:
                     print('      ' + line)
+                for line in [l for l in out.splitlines() if '没有正常跑起来' in l][:3]:  # 哪一遍没正常跑起来、它输出的第一行是什么
+                    print('      ' + line.strip())
                 print('      判定：%s' % verdict)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
