@@ -4,7 +4,6 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as os from 'node:os';
 
-/** multer 默认把 multipart 文件名按 latin1 解析，中文变 mojibake；还原为 utf8 */
 /**
  * ⚠️ 已删除（2026-11-13）：无条件 latin1→utf8 的 sanitizeFileName 对正确 UTF-8 输入
  * （filename* 扩展参数/程序直写）会二次毁伤。multipart 文件名归一化统一改用

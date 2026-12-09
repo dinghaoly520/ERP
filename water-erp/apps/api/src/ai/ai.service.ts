@@ -2104,8 +2104,6 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
     };
   }
 
-  /** 去掉字符串开头的空白和中英文标点符号。
-   *  LLM 偶尔会把问候语漏掉、直接以句号开头（如"。今天有..."），这里做兜底清洗。 */
   /** focusItems 规整：LLM 可能把同一任务 id 输出两次（2026-10-19 实录，前端 key=item.id 触发
    *  React 双 key 告警）。剔除非对象项、按 id 去重保首；无 id 项保留（前端回退按序号 key）。 */
   private safeFocusItems(raw: unknown): any[] {
@@ -2124,6 +2122,8 @@ ${projectsInfo ? '关联项目:\n' + projectsInfo : ''}`,
     return out;
   }
 
+  /** 去掉字符串开头的空白和中英文标点符号。
+   *  LLM 偶尔会把问候语漏掉、直接以句号开头（如"。今天有..."），这里做兜底清洗。 */
   private trimLeadingPunctuation(s: string | null | undefined): string {
     if (!s) return '';
     return s.replace(/^[\s。，、；：！？.,;:!?'""''（）()【】《》<>\[\]\-—~·…]+/, '');
@@ -2821,7 +2821,7 @@ stageMatch 字段需要输出两部分判断结果：
       try {
         raw = await this.llm.chatJson<unknown>(systemPrompt, userPrompt, 0);
       } catch (e) {
-        if (attempt === 2) throw e; // 末次失败原样重抛——保留 LlmService 类型化异常（传输类走全局过滤器），不_mask 成 400
+        if (attempt === 2) throw e; // 末次失败原样重抛——保留 LlmService 类型化异常（传输类走全局过滤器），不 mask 成 400
         problems = ['AI 返回内容无法解析为评分标准结构'];
         continue;
       }

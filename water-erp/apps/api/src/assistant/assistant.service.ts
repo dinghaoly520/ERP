@@ -317,7 +317,7 @@ ${toolList}
 
     // 安全网：剥离 Markdown 格式符号（无论模型是否遵守提示词规则）
     answer = this.stripMarkdown(answer);
-// 安全网：剥离残留的英文字母/单词（无论模型是否遵守提示词规则）
+    // 安全网：剥离残留的英文字母/单词（无论模型是否遵守提示词规则）
     answer = this.stripEnglish(answer);
     this.logger.log(`stripEnglish 完成, 长度=${answer.length}`);
 
@@ -1091,9 +1091,6 @@ ${toolList}
     // 他人会话与不存在同口径返回 null（P0 会话隔离）
     return conv && ownedBy(conv, owner) ? conv : null;
   }
-
-  /** 操作预案鉴权（2026-09-29 二审 P1）：confirm 会经 ActionExecutor 执行真实写操作
-   *  （供应商状态流转等）——须登录且为预案所属会话的属主（admin 直通）；匿名/他人一律拒。 */
 
   async deleteConversation(id: string, owner: AssistantOwner | null = null) {
     const conv = await this.prisma.assistantConversation.findUnique({
