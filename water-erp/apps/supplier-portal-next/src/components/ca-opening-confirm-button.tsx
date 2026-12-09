@@ -76,7 +76,7 @@ export function CaOpeningConfirmButton({ projectId, onConfirmed, overrideLabel }
         }
       >
         <p className="text-sm font-medium text-[var(--fg-1)]">确认唱标信息无误后签名</p>
-        <p className="mt-1 text-xs text-[var(--fg-3)]">签名后不可撤销</p>
+        <p className="mt-1 text-xs text-[var(--fg-2)]">签名后不可撤销</p>
         <div className="mt-3">
           <label className="mb-1 block text-sm font-medium">U盾 PIN</label>
           <input
@@ -90,7 +90,7 @@ export function CaOpeningConfirmButton({ projectId, onConfirmed, overrideLabel }
           />
         </div>
         {busy && (
-          <div className="mt-3 flex items-center gap-2 text-xs text-[var(--fg-3)]">
+          <div className="mt-3 flex items-center gap-2 text-xs text-[var(--fg-2)]">
             <LoaderCircle size={12} className="animate-spin" />{note || '处理中…'}
           </div>
         )}

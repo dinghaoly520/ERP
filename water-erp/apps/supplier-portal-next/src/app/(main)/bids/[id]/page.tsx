@@ -724,7 +724,9 @@ function BidDetailInner() {
                     <span
                       className="rounded-full px-2.5 py-1 text-xs font-semibold"
                       style={{
-                        color: OUTCOME_META[outcome.outcome]?.cls,
+                        // 文字用常规文字色（本地票 136q）：对照表里「受邀 · 未投递」是弱化色；外面那层标题行自己设了次级文字色，
+                        // 去掉这一行会落到它上面，所以明写。底色照旧按结果取；标题里那个图标的色调色不动
+                        color: "var(--foreground)",
                         background: `color-mix(in oklch, ${OUTCOME_META[outcome.outcome]?.cls} 12%, transparent)`,
                       }}
                     >

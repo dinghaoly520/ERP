@@ -80,22 +80,24 @@
 }
 
 /* el-tag 原生等价 — plain 效果（公告类型徽标；AnnouncementList / AnnouncementDetail 共用）。
-   颜色 = Element Plus 默认调色板 + 门户 global.css 覆写（圆角 8px / 字重 600）。 */
+   颜色 = Element Plus 默认调色板 + 门户 global.css 覆写（圆角 8px / 字重 600）。
+   文字用常规文字色（本地票 136q）：七个变体原来各用同色调的浅色字，白底上只有 2.04–3.08:1、读不清；
+   色调只靠底色和边框区分。标签上别再写文字颜色（守卫：bid-tag-readability.test.tsx 末尾那一段）。 */
 .ann-tag {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex-shrink: 0;
-  height: 24px; padding: 0 9px; font-size: 12px; line-height: 1; font-weight: 600;
+  height: 24px; padding: 0 9px; font-size: 12px; line-height: 1; font-weight: 600; color: var(--foreground);
   border: 1px solid; border-radius: 8px; box-sizing: border-box; white-space: nowrap; vertical-align: middle;
 }
 .ann-tag--sm { height: 20px; padding: 0 7px; }
 .ann-tag--lg { height: 32px; padding: 0 11px; font-size: 14px; }
-.ann-tag--primary { color: #409eff; background: #fff; border-color: #a0cfff; }
-.ann-tag--success { color: #67c23a; background: #fff; border-color: #b3e19d; }
-.ann-tag--warning { color: #e6a23c; background: #fff; border-color: #f3d19e; }
-.ann-tag--info { color: #909399; background: #fff; border-color: #c8c9cc; }
+.ann-tag--primary { background: #fff; border-color: #a0cfff; }
+.ann-tag--success { background: #fff; border-color: #b3e19d; }
+.ann-tag--warning { background: #fff; border-color: #f3d19e; }
+.ann-tag--info { background: #fff; border-color: #c8c9cc; }
 /* light 效果（中标通知书状态徽标用，默认 effect） */
-.ann-tag--light-success { color: #67c23a; background: #f0f9eb; border-color: #e1f3d8; }
-.ann-tag--light-warning { color: #e6a23c; background: #fdf6ec; border-color: #faecd8; }
-.ann-tag--light-info { color: #909399; background: #f4f4f5; border-color: #e9e9eb; }
+.ann-tag--light-success { background: #f0f9eb; border-color: #e1f3d8; }
+.ann-tag--light-warning { background: #fdf6ec; border-color: #faecd8; }
+.ann-tag--light-info { background: #f4f4f5; border-color: #e9e9eb; }
 
 /* ── AnnouncementDetail ── */
 .flow-back.ann-back { margin: 16px 0; }

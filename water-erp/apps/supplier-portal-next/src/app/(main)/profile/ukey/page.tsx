@@ -65,11 +65,11 @@ function CertCard({ icon: Icon, title, serialHex, subject, notAfter, nowMs }: {
         </span>
         <div>
           <div className="text-sm font-semibold text-[var(--ink)]">{title}</div>
-          <div className="text-[11px] text-[var(--fg-3)]">{certCn(subject ?? undefined)}</div>
+          <div className="text-[11px] text-[var(--fg-2)]">{certCn(subject ?? undefined)}</div>
         </div>
       </div>
       <div className="ca-carved-box flex flex-col gap-1.5 rounded-[10px] bg-[var(--success-soft)] px-3 py-2.5">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--fg-3)]">证书序列号</span>
+        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--fg-2)]">证书序列号</span>
         <span className="font-mono text-xs text-[var(--fg)] break-all">{serialHex ?? "未绑定"}</span>
       </div>
       <div className={`flex items-center gap-1.5 text-xs ${v.expired ? "text-[var(--danger)]" : "text-[var(--fg-2)]"}`}>
