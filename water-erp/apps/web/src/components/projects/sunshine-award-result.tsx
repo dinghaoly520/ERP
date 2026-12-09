@@ -273,7 +273,8 @@ function ResultFormModal({
               <BaseInfoFacts config={status.baseInfo.config} />
             </dl>
             <p className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
-              随中标结果一并更新，标段阶段落为「招标完成」。取自本项目最近一次同步发布：{status.baseInfo.source}。
+              随中标结果一并更新，标段阶段落为「招标完成」。取自本项目最近一次同步发布：
+              {status.baseInfo.source}（{new Date(status.baseInfo.sourceAt).toLocaleString('zh-CN', { hour12: false })}）。
             </p>
           </>
         ) : (
