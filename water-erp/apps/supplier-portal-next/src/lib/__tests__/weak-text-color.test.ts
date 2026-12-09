@@ -11,6 +11,11 @@
  * 这里守着的是：全门户的源码里，弱化色的工具类只许出现在图标上。写法按前缀认（text- 后面不隔空白写着 --fg-3 的都算：
  * text-[var(--fg-3)]、带 ! 的、带条件前缀的、text-(--fg-3)、text-[color:var(--fg-3)]、带回落值的 text-[var(--fg-3,gray)]；
  * 不带前缀的方括号属性 [color:var(--fg-3)]、[-webkit-text-fill-color:var(--fg-3)] 也算）。
+ * 弱化色的填充色、描边色（fill-[var(--fg-3)]、stroke-[var(--fg-3)]，带 ! 的、带条件前缀的，和不带前缀的方括号属性
+ * [fill:var(--fg-3)]、[stroke:var(--fg-3)]）也是弱化文字色——svg 里的字是拿它们画出来的。判法和文字颜色那一种相同（落在只有图标的
+ * 元素上才算图标色），多一条：写在只画图形的 svg 元素上（path、circle、rect、line 这些）是图形色，不报；装着别的元素的（g、defs）
+ * 看它里面装的是什么。同一段字面量里两种写法都有的，按文字颜色那一种算（它更严）。写在 HTML 元素上的（span、div）按同一把尺子报——
+ * 填充色画不出 HTML 的字，但这里分不清它里面的 svg 画不画字，宁可多报。
  * 按 TypeScript 的语法树认，注释里写的不算：
  * - 写着它的字符串、模板串的各段，得是某个 JSX 元素 className（或 class）属性里的。写在变量里、函数调用的参数里、
  *   别的属性里的，报「认不出」——那个元素是谁、里面有没有字，这里看不见；
@@ -41,6 +46,13 @@ const ICON_LIBRARY = 'lucide-react';
  *  [-webkit-text-fill-color:var(--fg-3)]——同一个颜色的另一种写法）。--fg-33 这种后面还接着字的不是；方括号、圆括号里隔着空白的不算
  *  （类名按空白分开，那样写不成一个类） */
 const WEAK_TEXT_CLASS = /text-[^"'`\s]*--fg-3(?![\w-])|\[\s*(?:color|-webkit-text-fill-color)\s*:[^\]]*--fg-3(?![\w-])/;
+/** 弱化色的填充色、描边色工具类：fill-、stroke- 后面不隔空白、引号、反引号写着 --fg-3 的，和不带前缀的方括号属性
+ *  （[fill:var(--fg-3)]、[stroke:var(--fg-3)]）。svg 里的字是拿填充色、描边色画出来的，所以这也是弱化文字色——落在只画图形的元素上
+ *  才是图形色。别的颜色的（fill-[var(--success)]）、别的变量的（fill-[var(--fg-33)]）不是 */
+const WEAK_PAINT_CLASS = /(?:fill|stroke)-[^"'`\s]*--fg-3(?![\w-])|\[\s*(?:fill|stroke)\s*:[^\]]*--fg-3(?![\w-])/;
+/** svg 里只画图形、画不出字的元素：弱化色的填充色、描边色写在它们身上是图形色。装着别的元素的（g、defs）不在这里——
+ *  看它里面装的是什么 */
+const SVG_SHAPES = new Set(['path', 'circle', 'ellipse', 'line', 'rect', 'polyline', 'polygon']);
 
 type Verdict = '图标' | '文字' | '认不出';
 type Use = { file: string; line: number; verdict: Verdict; why: string };
@@ -82,12 +94,14 @@ function iconImports(sf: ts.SourceFile): { names: Set<string>; namespaces: Set<s
   return { names, namespaces };
 }
 
-/** 这个 JSX 元素是不是图标：从图标库引进来的组件（Icons.X 这种经名字空间取的也算），或者里面只画着图形的 svg */
-function isIcon(el: Element, sf: ts.SourceFile, icons: { names: Set<string>; namespaces: Set<string> }): boolean {
+/** 这个 JSX 元素是不是图标：从图标库引进来的组件（Icons.X 这种经名字空间取的也算），或者里面只画着图形的 svg。
+ *  paint：认的是填充色、描边色那一种——这时只画图形的 svg 元素（path、circle、rect 这些）也算 */
+function isIcon(el: Element, sf: ts.SourceFile, icons: { names: Set<string>; namespaces: Set<string> }, paint = false): boolean {
   const tag = tagNameOf(sf, el);
   if (icons.names.has(tag)) return true;
   const dot = tag.lastIndexOf('.');
   if (dot > 0 && icons.namespaces.has(tag.slice(0, dot))) return true;
+  if (paint && SVG_SHAPES.has(tag)) return true;
   if (tag !== 'svg') return false;
   let drawsText = false;
   const visit = (node: ts.Node): void => {
@@ -104,17 +118,17 @@ function isIcon(el: Element, sf: ts.SourceFile, icons: { names: Set<string>; nam
   return !drawsText;
 }
 
-/** 弱化色落在这个元素上时，这个元素是不是只有图标。是就回 true，不是就回一句原因 */
-function holdsOnlyIcons(el: Element, sf: ts.SourceFile, icons: { names: Set<string>; namespaces: Set<string> }): true | string {
-  // 自己就是图标的（图标库的组件，或者里面只画着图形的 svg）：弱化色写在它身上没事
-  if (isIcon(el, sf, icons)) return true;
+/** 弱化色落在这个元素上时，这个元素是不是只有图标。是就回 true，不是就回一句原因。paint：认的是填充色、描边色那一种 */
+function holdsOnlyIcons(el: Element, sf: ts.SourceFile, icons: { names: Set<string>; namespaces: Set<string> }, paint = false): true | string {
+  // 自己就是图标的（图标库的组件，或者里面只画着图形的 svg；填充色、描边色那一种，只画图形的 svg 元素也算）：弱化色写在它身上没事
+  if (isIcon(el, sf, icons, paint)) return true;
   if (ts.isJsxSelfClosingElement(el)) return `<${tagNameOf(sf, el)} /> 不是图标`;
   if (tagNameOf(sf, el) === 'svg') return 'svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）';
   for (const child of el.children) {
     if (ts.isJsxText(child)) {
       if (child.text.trim()) return '元素里写着字';
     } else if (isElement(child)) {
-      if (!isIcon(child, sf, icons)) return `里面的 <${tagNameOf(sf, child)}> 不是图标`;
+      if (!isIcon(child, sf, icons, paint)) return `里面的 <${tagNameOf(sf, child)}> 不是图标`;
     } else if (ts.isJsxExpression(child)) {
       // {/* 注释 */} 这种只有注释的不算；有表达式的可能渲染出字
       if (child.expression) return '元素里有花括号里的表达式，可能渲染出字';
@@ -130,23 +144,28 @@ function weakUses(file: string, text: string): Use[] {
   const icons = iconImports(sf);
   const out: Use[] = [];
   const visit = (node: ts.Node): void => {
-    if (isLiteralText(node) && WEAK_TEXT_CLASS.test(node.text)) {
-      const base = { file, line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1 };
-      let attr: ts.Node | undefined = node.parent;
-      while (attr && !ts.isJsxAttribute(attr)) attr = attr.parent;
-      if (!attr) {
-        out.push({ ...base, verdict: '认不出', why: '弱化色不是写在 JSX 的 className 属性里（变量里、函数调用的参数里）' });
-      } else {
-        const name = attr.name.getText(sf);
-        // 属性挂在「属性列表」上（JsxAttributes），属性列表才挂在开标签、自闭合标签上；带子节点的元素再往上一层才是它
-        const holder: ts.Node | undefined = attr.parent?.parent;
-        const owner: Element | undefined =
-          holder && ts.isJsxSelfClosingElement(holder) ? holder : holder && ts.isJsxOpeningElement(holder) && ts.isJsxElement(holder.parent) ? holder.parent : undefined;
-        if ((name === 'className' || name === 'class') && owner) {
-          const holds = holdsOnlyIcons(owner, sf, icons);
-          out.push(holds === true ? { ...base, verdict: '图标', why: '' } : { ...base, verdict: '文字', why: holds });
+    if (isLiteralText(node)) {
+      const textForm = WEAK_TEXT_CLASS.test(node.text);
+      // 填充色、描边色那一种（同一段字面量里有文字颜色那一种的，按文字颜色那一种算——它更严）
+      const paintForm = !textForm && WEAK_PAINT_CLASS.test(node.text);
+      if (textForm || paintForm) {
+        const base = { file, line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1 };
+        let attr: ts.Node | undefined = node.parent;
+        while (attr && !ts.isJsxAttribute(attr)) attr = attr.parent;
+        if (!attr) {
+          out.push({ ...base, verdict: '认不出', why: '弱化色不是写在 JSX 的 className 属性里（变量里、函数调用的参数里）' });
         } else {
-          out.push({ ...base, verdict: '认不出', why: `弱化色写在 ${name} 属性里，不是 className` });
+          const name = attr.name.getText(sf);
+          // 属性挂在「属性列表」上（JsxAttributes），属性列表才挂在开标签、自闭合标签上；带子节点的元素再往上一层才是它
+          const holder: ts.Node | undefined = attr.parent?.parent;
+          const owner: Element | undefined =
+            holder && ts.isJsxSelfClosingElement(holder) ? holder : holder && ts.isJsxOpeningElement(holder) && ts.isJsxElement(holder.parent) ? holder.parent : undefined;
+          if ((name === 'className' || name === 'class') && owner) {
+            const holds = holdsOnlyIcons(owner, sf, icons, paintForm);
+            out.push(holds === true ? { ...base, verdict: '图标', why: '' } : { ...base, verdict: '文字', why: holds });
+          } else {
+            out.push({ ...base, verdict: '认不出', why: `弱化色写在 ${name} 属性里，不是 className` });
+          }
         }
       }
     }
@@ -158,7 +177,7 @@ function weakUses(file: string, text: string): Use[] {
 
 const describeUse = (u: Use): string => `${u.file} 第 ${u.line} 行：${u.verdict}——${u.why}`;
 
-test('弱化文字色只出现在图标上：全门户的源码里，text-[var(--fg-3)] 这一类（含方括号属性 [color:var(--fg-3)] 的写法）不许用在字上', () => {
+test('弱化文字色只出现在图标上：全门户的源码里，text-[var(--fg-3)] 这一类（含方括号属性的写法，和 svg 画字用的 fill-／stroke-）不许用在字上', () => {
   const bad = sourceFiles().flatMap(([file, text]) => weakUses(file, text)).filter((u) => u.verdict !== '图标');
   assert.deepEqual(
     bad.map(describeUse),
@@ -203,6 +222,26 @@ test('校准：弱化色落在哪儿，这份用例按样本认——该报的�
     [`<svg className="a ${W}"><g dangerouslySetInnerHTML={{ __html: "<text>字</text>" }} /></svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
     [`<svg className="a ${W}"><path d="M0 0" /><tspan /></svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
     [`<svg className="a ${W}"><foreignObject /></svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
+    // 填充色、描边色的写法：svg 里的字是拿它们画出来的
+    [`<svg><text className="a fill-[var(--fg-3)]">字</text></svg>`, '文字｜元素里写着字'],
+    [`<svg><tspan className="a stroke-[var(--fg-3)]">{label}</tspan></svg>`, '文字｜元素里有花括号里的表达式，可能渲染出字'],
+    [`<svg className="a fill-[var(--fg-3)]"><path d="M0 0" /><text>字</text></svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
+    [`<svg className="a !stroke-[var(--fg-3)]">{label}</svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
+    [`<span className="a fill-[var(--fg-3)]"><svg><text>字</text></svg></span>`, '文字｜里面的 <svg> 不是图标'],
+    [`<span className="a hover:fill-[var(--fg-3)]">评分</span>`, '文字｜元素里写着字'],
+    [`<span className="a [fill:var(--fg-3)]">待测</span>`, '文字｜元素里写着字'],
+    [`<span className="a [stroke:var(--fg-3)]">{note}</span>`, '文字｜元素里有花括号里的表达式，可能渲染出字'],
+    [`<div className="fill-[var(--fg-3)]">写在 HTML 元素上的</div>`, '文字｜元素里写着字'],
+    // 两种写法写在同一行，按文字颜色那一种算（它更严）：图形上的豁免只给填充、描边那一种
+    [`<path className="a text-[var(--fg-3)]" d="M0 0" />`, '文字｜<path /> 不是图标'],
+    [`<span className="a text-[var(--fg-3)]"><path d="M0 0" /></span>`, '文字｜里面的 <path> 不是图标'],
+    [`<path className="a text-[var(--fg-3)] fill-[var(--fg-3)]" d="M0 0" />`, '文字｜<path /> 不是图标'],
+    [`<span className="a text-[var(--fg-3)] fill-[var(--fg-3)]"><path d="M0 0" /></span>`, '文字｜里面的 <path> 不是图标'],
+    // 装着别的元素的 g 不豁免：看它里面装的是什么
+    [`<g className="a fill-[var(--fg-3)]"><text>字</text></g>`, '文字｜里面的 <text> 不是图标'],
+    [`<g className="a fill-[var(--fg-3)]">{label}</g>`, '文字｜元素里有花括号里的表达式，可能渲染出字'],
+    [`<g className="a fill-[var(--fg-3)]" />`, '文字｜<g /> 不是图标'],
+    [`<defs className="a fill-[var(--fg-3)]"><text>字</text></defs>`, '文字｜里面的 <text> 不是图标'],
   ];
   for (const [body, expected] of onText) assert.deepEqual(weak(body), [expected], body);
   // 不该报的：只有图标
@@ -217,8 +256,30 @@ test('校准：弱化色落在哪儿，这份用例按样本认——该报的�
     `<svg className="a ${W}" width={w} height={h}><path d={d} fill="none" stroke="currentColor" strokeWidth={1.5} /></svg>`,
     `<svg className="a ${W}"><g><circle cx={cx} cy="2" r="1" /></g><defs><path id="a" d="M0 0" /></defs></svg>`,
     `<ChevronRight size={14} className="a ${W}"></ChevronRight>`,
+    // 填充色、描边色的写法：写在只画图形的 svg、图形元素、图标组件上，是图形色
+    `<svg className="a fill-[var(--fg-3)]"><path d="M0 0" /></svg>`,
+    `<svg className="a !stroke-[var(--fg-3)]" width={w} height={h}><path d={d} fill="none" strokeWidth={1.5} /></svg>`,
+    `<svg className="a fill-[var(--fg-3)]"><g><path d="M0 0" /></g><defs><path id="a" d="M0 0" /></defs></svg>`,
+    `<path className="a fill-[var(--fg-3)]" d="M0 0" />`,
+    `<g className="a stroke-[var(--fg-3)]"><circle cx={cx} cy={2} r={1} /></g>`,
+    `<span className="a fill-[var(--fg-3)]"><svg width="10"><path d="M0 0" /></svg></span>`,
+    `<span className="a [fill:var(--fg-3)]"><KeyRound size={14} /></span>`,
+    `<ChevronRight size={14} className="a fill-[var(--fg-3)]" />`,
+    `<span className="a fill-[var(--fg-3)]"><path d="M0 0" /></span>`,
+    `<circle className="a fill-[var(--fg-3)]" cx={cx} cy={2} r={1} />`,
+    `<ellipse className="a fill-[var(--fg-3)]" cx={cx} cy={2} rx={3} ry={1} />`,
+    `<line className="a stroke-[var(--fg-3)]" x1={0} y1={0} x2={w} y2={h} />`,
+    `<rect className="a fill-[var(--fg-3)]" x={0} y={0} width={w} height={h} />`,
+    `<polyline className="a stroke-[var(--fg-3)]" points="0,0 1,1 2,0" />`,
+    `<polygon className="a fill-[var(--fg-3)]" points="0,0 1,1 2,0" />`,
+    `<defs className="a fill-[var(--fg-3)]"><path id="a" d="M0 0" /></defs>`,
   ];
   for (const body of onIcon) assert.deepEqual(weak(body, "import * as Icons from 'lucide-react';\n" + LUCIDE), ['图标｜'], body);
+  assert.deepEqual(
+    weak(`<Star size={14} className="a fill-[var(--fg-3)]" />\n<span className="a fill-[var(--fg-3)]"><Star size={14} /></span>`, "import { Star } from 'lucide-react';\n"),
+    ['图标｜', '图标｜'],
+    '填充色写在图标组件上、或者写在只装着图标的元素上，都不报',
+  );
   assert.deepEqual(weak(`<Arrow size={14} className="a ${W}" />`, "import { ChevronRight as Arrow } from 'lucide-react';\n"), ['图标｜'], '换个名字引进来的，按引进以后的名字算');
   // 算不出的：没有从图标库引进来的组件不当图标
   assert.deepEqual(weak(`<span className="a ${W}"><ChevronRight size={14} /></span>`, ''), ['文字｜里面的 <ChevronRight> 不是图标'], '不是从图标库引进来的，不当图标');
@@ -227,4 +288,10 @@ test('校准：弱化色落在哪儿，这份用例按样本认——该报的�
   assert.deepEqual(weak(`// ${W}\n{/* ${W} */}\n/* ${W} */`), [], '注释里写的不算');
   assert.deepEqual(weak('<span className="text-xs text-[var(--fg-2)]">次级文字色</span>\n<span className="text-xs text-[var(--fg-33)]">别的变量</span>\n<span data-x="text- --fg-3">隔着空白的不算</span>'), [], '次级文字色、别的变量、隔了空白的都不算');
   assert.deepEqual(weak('<span className="a [background-color:var(--fg-3)]">底色</span>\n<span className="a [color:var(--fg-33)]">别的变量</span>'), [], '设底色的方括号属性、别的变量不算');
+  assert.deepEqual(
+    weak('<path className="a fill-[var(--success)]" d="M0 0" />\n<span className="a fill-[var(--fg-33)]">别的变量</span>\n<span className="a stroke-[color:var(--fg-2)]">次级文字色</span>\n<span className="a [fill:var(--fg-2)]">次级文字色的填充</span>'),
+    [],
+    '别的颜色的填充、描边不算',
+  );
+  assert.deepEqual(weak('<path className="a fill-[var(--success)]" d="M0 0" />'), [], '别的颜色的填充写在图形上，本来就不算弱化色');
 });
