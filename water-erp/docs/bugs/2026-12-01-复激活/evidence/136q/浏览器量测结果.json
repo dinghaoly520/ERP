@@ -1,0 +1,1182 @@
+{
+ "scenes": {
+  "01 登录页 CA 卡": {
+   "measured": [
+    {
+     "text": "使用四川CA办理的 U 盾登录",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "size": "11px",
+     "bgEff": "rgb(237,248,255,1)",
+     "ratio": 6.29
+    },
+    {
+     "text": "返回",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "size": "12px",
+     "bgEff": "rgb(237,248,255,1)",
+     "ratio": 6.29
+    }
+   ],
+   "shot": "01-login-ca-card.png"
+  },
+  "02 小字样张": {
+   "count": 22,
+   "colors": [
+    "lab(38.4335 -1.25951 -9.11982)"
+   ],
+   "minRatio": 6.79,
+   "maxRatio": 6.79,
+   "below45": [],
+   "shot": "02-weak-text-samples.png"
+  },
+  "03 公告中心": {
+   "realCount": 10,
+   "realVariants": [
+    "ann-tag.ann-tag--sm.ann-tag--warning",
+    "ann-tag.ann-tag--sm.ann-tag--primary",
+    "ann-tag.ann-tag--sm.ann-tag--success"
+   ],
+   "realColors": [
+    "lab(16.3477 -0.98893 -10.7631)"
+   ],
+   "realMinRatio": 14.63,
+   "real": [
+    {
+     "text": "补遗公告",
+     "cls": "ann-tag.ann-tag--sm.ann-tag--warning",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63
+    },
+    {
+     "text": "采购公告",
+     "cls": "ann-tag.ann-tag--sm.ann-tag--primary",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63
+    },
+    {
+     "text": "采购公告",
+     "cls": "ann-tag.ann-tag--sm.ann-tag--primary",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63
+    },
+    {
+     "text": "流标公告",
+     "cls": "ann-tag.ann-tag--sm.ann-tag--warning",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63
+    },
+    {
+     "text": "流标公告",
+     "cls": "ann-tag.ann-tag--sm.ann-tag--warning",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63
+    },
+    {
+     "text": "采购公告",
+     "cls": "ann-tag.ann-tag--sm.ann-tag--primary",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63
+    }
+   ],
+   "probe": [
+    {
+     "text": "primary（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63,
+     "size": "12px"
+    },
+    {
+     "text": "success（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63,
+     "size": "12px"
+    },
+    {
+     "text": "warning（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63,
+     "size": "12px"
+    },
+    {
+     "text": "info（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63,
+     "size": "12px"
+    },
+    {
+     "text": "light-success（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(240, 249, 235)",
+     "ratio": 13.55,
+     "size": "12px"
+    },
+    {
+     "text": "light-warning（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(253, 246, 236)",
+     "ratio": 13.63,
+     "size": "12px"
+    },
+    {
+     "text": "light-info（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(244, 244, 245)",
+     "ratio": 13.31,
+     "size": "12px"
+    },
+    {
+     "text": "大号·采购公告（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63,
+     "size": "14px"
+    }
+   ],
+   "shot": "03-announcements-list-real.png",
+   "shot2": "04-announcements-list-samples.png"
+  },
+  "04 公告详情": {
+   "url": "http://localhost:3004/announcements/cmxekiwn100rwuuarr5n5n18l",
+   "measured": [
+    {
+     "text": "采购公告",
+     "cls": "ann-tag.ann-tag--lg.ann-tag--primary",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(255, 255, 255)",
+     "ratio": 14.63,
+     "size": "14px"
+    }
+   ],
+   "shot": "05-announcement-detail-lg-tag.png"
+  },
+  "05 中标通知书": {
+   "realCount": 0,
+   "real": [],
+   "probe": [
+    {
+     "text": "已签收（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(240, 249, 235)",
+     "ratio": 13.55
+    },
+    {
+     "text": "待签收（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(253, 246, 236)",
+     "ratio": 13.63
+    },
+    {
+     "text": "待推送（样张）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(244, 244, 245)",
+     "ratio": 13.31
+    }
+   ],
+   "shot": "06-award-letters-samples.png"
+  },
+  "06 开标大厅": {
+   "twoBorders": [
+    {
+     "probe": "本票·解密成功",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)"
+    },
+    {
+     "probe": "本票·签名",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)"
+    },
+    {
+     "probe": "本票·与投递一致",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)"
+    },
+    {
+     "probe": "备选·解密成功",
+     "border": "lab(60.1467 -46.5208 27.9255)"
+    },
+    {
+     "probe": "备选·签名",
+     "border": "lab(60.1467 -46.5208 27.9255)"
+    },
+    {
+     "probe": "备选·与投递一致",
+     "border": "lab(60.1467 -46.5208 27.9255)"
+    }
+   ],
+   "shot3": "08b-hall-border-two-ways.png",
+   "realCount": 8,
+   "realMinRatio": 12.07,
+   "realMaxRatio": 13.31,
+   "real": [
+    {
+     "text": "解密成功",
+     "cls": "hall-tag.hall-tag--sm",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "ratio": 12.07
+    },
+    {
+     "text": "已确认",
+     "cls": "hall-tag.hall-tag--sm",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "ratio": 12.07
+    },
+    {
+     "text": "签名",
+     "cls": "hall-tag.hall-tag--sm.hall-tag--success.gap-1",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "ratio": 12.07
+    },
+    {
+     "text": "与投递一致",
+     "cls": "hall-tag.hall-tag--sm.hall-tag--success.ml-1.5",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "ratio": 12.07
+    },
+    {
+     "text": "与投递一致",
+     "cls": "hall-tag.hall-tag--sm.hall-tag--success.ml-1.5",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "ratio": 12.07
+    },
+    {
+     "text": "与投递一致",
+     "cls": "hall-tag.hall-tag--sm.hall-tag--success.ml-1.5",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "ratio": 12.07
+    },
+    {
+     "text": "已签到 14:46:19",
+     "cls": "hall-tag.hall-tag--info",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(244, 244, 245)",
+     "ratio": 13.31
+    },
+    {
+     "text": "本司",
+     "cls": "hall-tag.hall-tag--sm.hall-tag--info.self-tag",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(244, 244, 245)",
+     "ratio": 13.31
+    }
+   ],
+   "borders": [
+    {
+     "text": "解密成功",
+     "cls": "hall-tag hall-tag--sm",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)",
+     "rect": [
+      473,
+      173,
+      64,
+      20
+     ]
+    },
+    {
+     "text": "已确认",
+     "cls": "hall-tag hall-tag--sm",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)",
+     "rect": [
+      543,
+      173,
+      52,
+      20
+     ]
+    },
+    {
+     "text": "签名",
+     "cls": "hall-tag hall-tag--sm hall-tag--success gap-1",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)",
+     "rect": [
+      601,
+      173,
+      55,
+      20
+     ]
+    },
+    {
+     "text": "与投递一致",
+     "cls": "hall-tag hall-tag--sm hall-tag--success ml-1.5",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)",
+     "rect": [
+      519,
+      210,
+      76,
+      20
+     ]
+    },
+    {
+     "text": "与投递一致",
+     "cls": "hall-tag hall-tag--sm hall-tag--success ml-1.5",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)",
+     "rect": [
+      492,
+      247,
+      76,
+      20
+     ]
+    },
+    {
+     "text": "与投递一致",
+     "cls": "hall-tag hall-tag--sm hall-tag--success ml-1.5",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)",
+     "rect": [
+      492,
+      284,
+      76,
+      20
+     ]
+    },
+    {
+     "text": "已签到 14:46:19",
+     "cls": "hall-tag hall-tag--info",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(244, 244, 245)",
+     "border": "rgb(233, 233, 235)",
+     "rect": [
+      312,
+      329,
+      103,
+      24
+     ]
+    },
+    {
+     "text": "本司",
+     "cls": "hall-tag hall-tag--sm hall-tag--info self-tag",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(244, 244, 245)",
+     "border": "rgb(233, 233, 235)",
+     "rect": [
+      340,
+      573,
+      40,
+      20
+     ]
+    }
+   ],
+   "ruleLoaded": true,
+   "tagShots": {
+    "same": "07a-hall-tag-same.png",
+    "sign": "07a-hall-tag-sign.png",
+    "ok": "07a-hall-tag-ok.png"
+   },
+   "shotZoom": "07c-hall-desc-zoom.png",
+   "probe": [
+    {
+     "text": "解密成功（行内底色·成功）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "ratio": 12.89,
+     "size": "12px",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)",
+     "bgComputed": "oklch(0.639997 0.149999 151.996 / 0.12)"
+    },
+    {
+     "text": "解密失败（行内底色·危险）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.620008 0.209983 27.0057 / 0.12)",
+     "ratio": 12.34,
+     "size": "12px",
+     "border": "oklch(0.620008 0.209983 27.0057 / 0.3)",
+     "bgComputed": "oklch(0.620008 0.209983 27.0057 / 0.12)"
+    },
+    {
+     "text": "待解密（行内底色·警告）",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.720004 0.150003 72.0042 / 0.12)",
+     "ratio": 13.16,
+     "size": "12px",
+     "border": "oklch(0.720004 0.150003 72.0042 / 0.3)",
+     "bgComputed": "oklch(0.720004 0.150003 72.0042 / 0.12)"
+    },
+    {
+     "text": "签名",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "ratio": 12.89,
+     "size": "12px",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)",
+     "bgComputed": "oklch(0.639997 0.149999 151.996 / 0.12)"
+    },
+    {
+     "text": "与投递一致",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+     "ratio": 12.89,
+     "size": "12px",
+     "border": "oklch(0.639997 0.149999 151.996 / 0.3)",
+     "bgComputed": "oklch(0.639997 0.149999 151.996 / 0.12)"
+    },
+    {
+     "text": "唱标 ≠ 投递 ¥123.45 万元",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgba(0, 0, 0, 0)",
+     "ratio": 14.63,
+     "size": "12px",
+     "border": "rgb(230, 162, 60)",
+     "bgComputed": "rgba(0, 0, 0, 0)"
+    },
+    {
+     "text": "本司",
+     "color": "lab(16.3477 -0.98893 -10.7631)",
+     "bg": "rgb(244, 244, 245)",
+     "ratio": 13.31,
+     "size": "12px",
+     "border": "rgb(233, 233, 235)",
+     "bgComputed": "rgb(244, 244, 245)"
+    }
+   ],
+   "shot": "07-hall-real-tags.png",
+   "shot2": "08-hall-probe-strip.png"
+  },
+  "07 结果卡": {
+   "real": {
+    "url": "http://localhost:3004/bids/cmw2x1my700atuu9bkvfahx72",
+    "pill": [
+     {
+      "text": "项目流标",
+      "tag": "span",
+      "cls": "rounded-full.px-2.5.py-1.text-xs",
+      "color": "lab(16.3477 -0.98893 -10.7631)",
+      "size": "12px",
+      "weight": "600",
+      "bg": "oklch(0.620008 0.209983 27.0057 / 0.12)",
+      "bgEff": "rgb(241,224,231,1)",
+      "opacity": 1,
+      "ratio": 11.53,
+      "grads": [
+       "neu-card.bottom-card { linear-gradient(105deg, lab(100 0 0 / 0.94) 0%, lab(98.8322 -0.197142 -1.11712 / 0.62) 35%, lab(100 0 0 / 0.14) 70%) }"
+      ],
+      "rect": [
+       1315,
+       1320,
+       71,
+       24
+      ],
+      "visible": true
+     }
+    ],
+    "raw": "{\"stage\":\"ABORTED\",\"outcome\":\"ABORTED\",\"awardAmount\":null,\"myRank\":null,\"myScore\":null,\"myBidPrice\":null,\"submittedAt\":\"2026-11-05T02:26:18.696Z\",\"submitStatus\":\"已提交\",\"completedAt\":\"2026-11-05T03:08:31.720Z\",\"disqualified\":false}",
+    "shot": "09-detail-outcome-aborted-real.png"
+   },
+   "samples": [
+    {
+     "name": "AWARDED",
+     "pill": [
+      {
+       "text": "已中标",
+       "tag": "span",
+       "cls": "rounded-full.px-2.5.py-1.text-xs",
+       "color": "lab(16.3477 -0.98893 -10.7631)",
+       "size": "12px",
+       "weight": "600",
+       "bg": "oklch(0.639997 0.149999 151.996 / 0.12)",
+       "bgEff": "rgb(219,237,235,1)",
+       "opacity": 1,
+       "ratio": 12.07,
+       "grads": [
+        "neu-card.bottom-card { linear-gradient(105deg, lab(100 0 0 / 0.94) 0%, lab(98.8322 -0.197142 -1.11712 / 0.62) 35%, lab(100 0 0 / 0.14) 70%) }"
+       ],
+       "rect": [
+        1328,
+        1320,
+        58,
+        24
+       ],
+       "visible": true
+      }
+     ],
+     "shot": "10-detail-outcome-awarded-sample.png"
+    },
+    {
+     "name": "PARTICIPATED",
+     "pill": [
+      {
+       "text": "已投递 · 未中标",
+       "tag": "span",
+       "cls": "rounded-full.px-2.5.py-1.text-xs",
+       "color": "lab(16.3477 -0.98893 -10.7631)",
+       "size": "12px",
+       "weight": "600",
+       "bg": "oklch(0.720004 0.150003 72.0042 / 0.12)",
+       "bgEff": "rgb(240,235,226,1)",
+       "opacity": 1,
+       "ratio": 12.32,
+       "grads": [
+        "neu-card.bottom-card { linear-gradient(105deg, lab(100 0 0 / 0.94) 0%, lab(98.8322 -0.197142 -1.11712 / 0.62) 35%, lab(100 0 0 / 0.14) 70%) }"
+       ],
+       "rect": [
+        1275,
+        1320,
+        111,
+        24
+       ],
+       "visible": true
+      }
+     ],
+     "shot": "10-detail-outcome-participated-sample.png"
+    },
+    {
+     "name": "INVITED",
+     "pill": [
+      {
+       "text": "受邀 · 未投递",
+       "tag": "span",
+       "cls": "rounded-full.px-2.5.py-1.text-xs",
+       "color": "lab(16.3477 -0.98893 -10.7631)",
+       "size": "12px",
+       "weight": "600",
+       "bg": "oklch(0.599998 0.0299861 257.982 / 0.12)",
+       "bgEff": "rgb(227,233,242,1)",
+       "opacity": 1,
+       "ratio": 11.98,
+       "grads": [
+        "neu-card.bottom-card { linear-gradient(105deg, lab(100 0 0 / 0.94) 0%, lab(98.8322 -0.197142 -1.11712 / 0.62) 35%, lab(100 0 0 / 0.14) 70%) }"
+       ],
+       "rect": [
+        1288,
+        1320,
+        98,
+        24
+       ],
+       "visible": true
+      }
+     ],
+     "shot": "10-detail-outcome-invited-sample.png"
+    }
+   ],
+   "wrapped": false
+  },
+  "08 证书页与自检弹窗": {
+   "real": [
+    {
+     "text": "使用四川CA签发的 U 盾（含签名证书和加密证书）——绑定后可用 CA 证书登录",
+     "cls": "text-[11px].text-[var(--fg-2)]",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bg": "rgba(0, 0, 0, 0)",
+     "bgEff": "rgb(242,247,255,1)",
+     "ratio": 6.31,
+     "size": "11px"
+    },
+    {
+     "text": "签名证书 3bf7e28c1625…b35c · 加密证书 37bf4bfda8",
+     "cls": "text-xs.text-[var(--fg-2)]",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bg": "rgba(0, 0, 0, 0)",
+     "bgEff": "rgb(219,237,235,1)",
+     "ratio": 5.6,
+     "size": "12px"
+    },
+    {
+     "text": "测试发展有限公司",
+     "cls": "text-[11px].text-[var(--fg-2)]",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bg": "rgba(0, 0, 0, 0)",
+     "bgEff": "rgb(242,247,255,1)",
+     "ratio": 6.31,
+     "size": "11px"
+    },
+    {
+     "text": "证书序列号",
+     "cls": "text-[10px].font-semibold.uppercase.tracking-[0.08em]",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bg": "rgba(0, 0, 0, 0)",
+     "bgEff": "rgb(219,237,235,1)",
+     "ratio": 5.6,
+     "size": "10px"
+    },
+    {
+     "text": "有效期至 2027-10-16（剩 312 天）",
+     "cls": "flex.items-center.gap-1.5.text-xs",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bg": "rgba(0, 0, 0, 0)",
+     "bgEff": "rgb(242,247,255,1)",
+     "ratio": 6.31,
+     "size": "12px"
+    },
+    {
+     "text": "测试发展有限公司",
+     "cls": "text-[11px].text-[var(--fg-2)]",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bg": "rgba(0, 0, 0, 0)",
+     "bgEff": "rgb(242,247,255,1)",
+     "ratio": 6.31,
+     "size": "11px"
+    },
+    {
+     "text": "证书序列号",
+     "cls": "text-[10px].font-semibold.uppercase.tracking-[0.08em]",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bg": "rgba(0, 0, 0, 0)",
+     "bgEff": "rgb(219,237,235,1)",
+     "ratio": 5.6,
+     "size": "10px"
+    },
+    {
+     "text": "有效期至 2027-10-16（剩 312 天）",
+     "cls": "flex.items-center.gap-1.5.text-xs",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bg": "rgba(0, 0, 0, 0)",
+     "bgEff": "rgb(242,247,255,1)",
+     "ratio": 6.31,
+     "size": "12px"
+    }
+   ],
+   "shot": "11-ukey-page-real.png",
+   "dialogEarly": [
+    {
+     "text": "证书助手未启动或被浏览器拦截",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "ratio": 6.79
+    },
+    {
+     "text": "应有签名证书和加密证书",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "ratio": 6.79
+    },
+    {
+     "text": "待测",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "ratio": 6.79
+    },
+    {
+     "text": "检查签名证书能不能用",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "ratio": 6.79
+    },
+    {
+     "text": "待测",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "ratio": 6.79
+    },
+    {
+     "text": "检查加密证书能不能用",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "ratio": 6.79
+    },
+    {
+     "text": "待测",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "ratio": 6.79
+    }
+   ],
+   "dialogLate": [
+    {
+     "text": "证书助手未启动或被浏览器拦截",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bgEff": "rgb(255,255,255,1)",
+     "ratio": 6.79,
+     "size": "12px"
+    },
+    {
+     "text": "应有签名证书和加密证书",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bgEff": "rgb(255,255,255,1)",
+     "ratio": 6.79,
+     "size": "12px"
+    },
+    {
+     "text": "待测",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bgEff": "rgb(255,255,255,1)",
+     "ratio": 6.79,
+     "size": "12px"
+    },
+    {
+     "text": "检查签名证书能不能用",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bgEff": "rgb(255,255,255,1)",
+     "ratio": 6.79,
+     "size": "12px"
+    },
+    {
+     "text": "待测",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bgEff": "rgb(255,255,255,1)",
+     "ratio": 6.79,
+     "size": "12px"
+    },
+    {
+     "text": "检查加密证书能不能用",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bgEff": "rgb(255,255,255,1)",
+     "ratio": 6.79,
+     "size": "12px"
+    },
+    {
+     "text": "待测",
+     "color": "lab(38.4335 -1.25951 -9.11982)",
+     "bgEff": "rgb(255,255,255,1)",
+     "ratio": 6.79,
+     "size": "12px"
+    }
+   ],
+   "shot2": "12-selftest-dialog-real.png"
+  }
+ },
+ "blocked": [
+  {
+   "method": "POST",
+   "path": "/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read",
+   "at": "04:53:16"
+  },
+  {
+   "method": "POST",
+   "path": "/api/opening-hall/cmvulgs7o01geuudiz5c3s1xt/read",
+   "at": "04:53:16"
+  }
+ ],
+ "errors": [],
+ "clips": {
+  "01-login-ca-card.png": {
+   "x": 854,
+   "y": 505.25,
+   "width": 412,
+   "height": 206.5,
+   "scrollY": 0
+  },
+  "02-weak-text-samples.png": {
+   "x": 18,
+   "y": 18,
+   "width": 772,
+   "height": 812.5,
+   "scrollY": 0
+  },
+  "03-announcements-list-real.png": {
+   "x": 106,
+   "y": 275.75,
+   "width": 912,
+   "height": 342,
+   "scrollY": 0
+  },
+  "04-announcements-list-samples.png": {
+   "x": 18,
+   "y": 18,
+   "width": 1012,
+   "height": 102,
+   "scrollY": 0
+  },
+  "05-announcement-detail-lg-tag.png": {
+   "x": 294,
+   "y": 153.5,
+   "width": 1012,
+   "height": 84,
+   "scrollY": 0
+  },
+  "06-award-letters-samples.png": {
+   "x": 18,
+   "y": 18,
+   "width": 380,
+   "height": 64,
+   "scrollY": 0
+  },
+  "07a-hall-tag-same.png": {
+   "x": 511.234375,
+   "y": 202,
+   "width": 92,
+   "height": 36,
+   "scrollY": 0
+  },
+  "07a-hall-tag-sign.png": {
+   "x": 593,
+   "y": 165,
+   "width": 71,
+   "height": 36,
+   "scrollY": 0
+  },
+  "07a-hall-tag-ok.png": {
+   "x": 465,
+   "y": 165,
+   "width": 80,
+   "height": 36,
+   "scrollY": 0
+  },
+  "07-hall-real-tags.png": {
+   "x": 288,
+   "y": 70,
+   "width": 637.0625,
+   "height": 343,
+   "scrollY": 0
+  },
+  "08-hall-probe-strip.png": {
+   "x": 18,
+   "y": 18,
+   "width": 918.796875,
+   "height": 60,
+   "scrollY": 0
+  },
+  "08b-hall-border-two-ways.png": {
+   "x": 18,
+   "y": 18,
+   "width": 474.765625,
+   "height": 86,
+   "scrollY": 0
+  },
+  "07c-hall-desc-zoom.png": {
+   "x": 306,
+   "y": 158,
+   "width": 601.0625,
+   "height": 161,
+   "scrollY": 0
+  },
+  "09-detail-outcome-aborted-real.png": {
+   "x": 288,
+   "y": 444.344970703125,
+   "width": 1120,
+   "height": 127.25,
+   "scrollY": 0
+  },
+  "10-detail-outcome-awarded-sample.png": {
+   "x": 288,
+   "y": 444.350341796875,
+   "width": 1120,
+   "height": 132.5,
+   "scrollY": 0
+  },
+  "10-detail-outcome-participated-sample.png": {
+   "x": 288,
+   "y": 444.344970703125,
+   "width": 1120,
+   "height": 132.5,
+   "scrollY": 0
+  },
+  "10-detail-outcome-invited-sample.png": {
+   "x": 288,
+   "y": 444.344970703125,
+   "width": 1120,
+   "height": 132.5,
+   "scrollY": 0
+  },
+  "11-ukey-page-real.png": {
+   "x": 288,
+   "y": 552.9375,
+   "width": 556,
+   "height": 181.5,
+   "scrollY": 0
+  },
+  "12-selftest-dialog-real.png": {
+   "x": 456,
+   "y": 197.5,
+   "width": 528,
+   "height": 505,
+   "scrollY": 0
+  }
+ },
+ "dpr": 2,
+ "weakRows": [
+  {
+   "where": "bids/[id]/submit/page.tsx:962",
+   "text": "PIN 仅用于本次盾签名，不缓存",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    77,
+    194,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "profile/ukey/page.tsx:68",
+   "text": "四川某某工程建设有限公司（使用单位示例）",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    105,
+    280,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "profile/ukey/page.tsx:72",
+   "text": "证书序列号",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    133,
+    76,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-clarification-sign-dialog.tsx:119",
+   "text": "正在调用 U 盾签名，请稍候…（示例）",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    173,
+    241,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-receipt-sign-button.tsx:93",
+   "text": "正在调用 U 盾签名，请稍候…（示例）",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    213,
+    241,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-opening-decrypt-card.tsx:187",
+   "text": "大文件约需 1 分钟，请勿关闭页面",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    245,
+    211,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-opening-decrypt-card.tsx:201",
+   "text": "正在解密，请稍候…（示例）",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    285,
+    182,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-bid-reupload-card.tsx:256",
+   "text": "文件须与投递时一致，报价不变",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    317,
+    196,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-bid-reupload-card.tsx:266",
+   "text": "投标文件.pdf（2048KB）（示例）",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    349,
+    210,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-bid-reupload-card.tsx:277",
+   "text": "正在上传，请稍候…（示例）",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    389,
+    182,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "profile/ca-selftest-dialog.tsx:136",
+   "text": "未检测到 U 盾，请插入后重试（示例）",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    417,
+    241,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "profile/ca-selftest-dialog.tsx:138",
+   "text": "待测",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    445,
+    28,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-opening-confirm-button.tsx:79",
+   "text": "签名后不可撤销",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    477,
+    98,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-opening-confirm-button.tsx:93",
+   "text": "正在调用 U 盾签名，请稍候…（示例）",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    517,
+    241,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-login-card.tsx:140",
+   "text": "使用四川CA办理的 U 盾登录",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    545,
+    175,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-login-card.tsx:178",
+   "text": "取消",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    585,
+    28,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-login-card.tsx:235",
+   "text": "返回",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    613,
+    28,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-binding-wizard.tsx:172",
+   "text": "使用四川CA签发的 U 盾（含签名证书和加密证书）——绑定后可用 CA 证书登录",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    641,
+    472,
+    42
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-binding-wizard.tsx:176",
+   "text": "查询绑定状态…",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    690,
+    98,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-binding-wizard.tsx:244",
+   "text": "A1B2C3D4E5F60001…",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    718,
+    139,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-binding-wizard.tsx:251",
+   "text": "取消",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    758,
+    28,
+    21
+   ],
+   "size": "14px"
+  },
+  {
+   "where": "ca-binding-wizard.tsx:303",
+   "text": "返回",
+   "color": "lab(38.4335 -1.25951 -9.11982)",
+   "ratio": 6.79,
+   "rect": [
+    294,
+    786,
+    28,
+    21
+   ],
+   "size": "14px"
+  }
+ ],
+ "afterLogin": "http://localhost:3004/dashboard",
+ "toastInHall": "自己消失了",
+ "logoutStatus": 200
+}

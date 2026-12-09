@@ -1,0 +1,109 @@
+# 修复前（HEAD aa5a910b2 的产品代码 + 新写的两份用例）—— 2026-12-09 10:49:19 CST
+# node_modules/.bin/tsx --test src/components/__tests__/bid-tag-readability.test.tsx
+✔ 样式：给标签设文字颜色的只有基础类那一条，用常规文字色（哪个样式表都算，但要是顶层规则） (77.242181ms)
+✔ 样式：四个色调的变体各有规则，底色和边框照旧按色调区分（嵌套写在基础类里也算） (10.888346ms)
+✔ 页面：标签都带着色调的变体类，自己不带带 ! 的文字颜色工具类和自带颜色的手写类、不写内联样式、不展开属性（三元里每一种结果都要查） (58.247134ms)
+✔ 页面：标签的类名直接写在标签的 className 上（不经过变量、常量、函数） (4.022308ms)
+✔ 清单没有漏：全门户写到标签的源码文件都在上面那份清单里 (111.080579ms)
+✔ 提交页：草稿恢复提示条里的文字不带自己的颜色，继承提示条的常规文字色 (133.38051ms)
+✔ 提交页：小字继承的是提示条根节点的文字色——常规文字色那条是顶层规则，排在四个色调的规则之后 (13.841592ms)
+✔ 校准：共用的去注释对几个样本的处理，和这份用例按它推出来的一致——那一份以后改了规矩，这里会红，跟着改 (0.203378ms)
+✔ 校准：样式表原文里会被共用的去注释吃掉规则的写法，读样式表之前这份用例认得出；看着像、其实吃不掉的不报 (0.515545ms)
+✖ 其余标签·样式：给公告标签、大厅标签设文字颜色的只有各自基础类那一条，用常规文字色（哪个样式表都算，但要是顶层规则） (9.781478ms)
+✔ 其余标签·样式：各变体的规则还在，边框照旧按色调区分，底色照旧（透明底的只看边框）；同组的几个两两不同 (17.151388ms)
+✖ 其余标签·页面：清单里的文件中，标签带着基础类、类名每一种结果都认得出、自己不带设文字颜色的工具类和自带颜色的手写类；内联样式只写底色和边框，不展开属性 (24.239172ms)
+✔ 其余标签·页面：这两组标签的类名只写在标签的 className 上（不经过变量、常量、函数） (1.878269ms)
+✔ 其余标签·清单没有漏：全门户写到公告标签、大厅标签的源码文件都在上面那两份清单里 (40.726671ms)
+✖ 项目详情页：结果卡的结果标签文字直接用常规文字色，底色照旧按结果取；不带设文字颜色的工具类和自带颜色的手写类，不展开属性 (1.634384ms)
+✔ 校准：类名的每一种结果、内联样式，这份用例按样本认——认得出的列出所有结果，认不出的记成问号 (1.079666ms)
+ℹ tests 16
+ℹ pass 13
+ℹ fail 3
+✖ failing tests:
+✖ 其余标签·样式：给公告标签、大厅标签设文字颜色的只有各自基础类那一条，用常规文字色（哪个样式表都算，但要是顶层规则） (9.781478ms)
+  AssertionError [ERR_ASSERTION]: 公告标签：给标签本身设文字颜色的只有基础类那一条，值是常规文字色、不改它取的变量、是顶层规则（挪进条件块、分层里就不算）——实际：styles/pages/announcements.css 第 91 行 .ann-tag--primary { color: #409eff; }；styles/pages/announcements.css 第 92 行 .ann-tag--success { color: #67c23a; }；styles/pages/announcements.
+  + actual - expected
+  +     '.ann-tag--primary',
+  +     '#409eff',
+  -     '.ann-tag',
+  -     'var(--foreground)',
+  +   [
+  +     '.ann-tag--success',
+  +     '#67c23a',
+  +     undefined,
+  +     0
+  +   ],
+  +   [
+  +     '.ann-tag--warning',
+  +     '#e6a23c',
+  +     undefined,
+  +     0
+  +   ],
+  +   [
+  +     '.ann-tag--info',
+  +     '#909399',
+  +     undefined,
+  +     0
+  +   ],
+  +   [
+  +     '.ann-tag--light-success',
+  +     '#67c23a',
+  +     undefined,
+  +     0
+  +   ],
+  +   [
+  +     '.ann-tag--light-warning',
+  +     '#e6a23c',
+  +     undefined,
+  +     0
+  +   ],
+  +   [
+  +     '.ann-tag--light-info',
+  +     '#909399',
+  +     undefined,
+  +     0
+  +   ]
+✖ 其余标签·页面：清单里的文件中，标签带着基础类、类名每一种结果都认得出、自己不带设文字颜色的工具类和自带颜色的手写类；内联样式只写底色和边框，不展开属性 (24.239172ms)
+  AssertionError [ERR_ASSERTION]: 大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 400 行：标签的内联样式里写了底色、边框以外的属性（color）——文字颜色、透明度、滤镜、改 --foreground 的都会让字不是常规文字色；内联样式只用来写按状态算出来的底色和边框
+  + actual - expected
+  + [
+  +   'color'
+  + ]
+  - []
+✖ 项目详情页：结果卡的结果标签文字直接用常规文字色，底色照旧按结果取；不带设文字颜色的工具类和自带颜色的手写类，不展开属性 (1.634384ms)
+  AssertionError [ERR_ASSERTION]: 第 724 行：结果标签的文字颜色直接写常规文字色 var(--foreground)——实际：OUTCOME_META[outcome.outcome]?.cls。外面那层标题行自己设了次级文字色，不写会落到它上面；从结果对照表取会取到弱化色
+  + actual - expected
+  + 'OUTCOME_META[outcome.outcome]?.cls'
+  - '"var(--foreground)"'
+
+# node_modules/.bin/tsx --test src/lib/__tests__/weak-text-color.test.ts
+✖ 弱化文字色只出现在图标上：全门户的源码里，text-[var(--fg-3)] 这一类不许用在字上 (145.244815ms)
+✔ 校准：弱化色落在哪儿，这份用例按样本认——该报的报、只有图标的不报、注释里的不算 (1.455983ms)
+ℹ tests 2
+ℹ pass 1
+ℹ fail 1
+✖ failing tests:
+✖ 弱化文字色只出现在图标上：全门户的源码里，text-[var(--fg-3)] 这一类不许用在字上 (145.244815ms)
+  +   'app/(main)/bids/[id]/submit/page.tsx 第 962 行：文字——元素里写着字',
+  +   'app/(main)/profile/ukey/page.tsx 第 68 行：文字——元素里有花括号里的表达式，可能渲染出字',
+  +   'app/(main)/profile/ukey/page.tsx 第 72 行：文字——元素里写着字',
+  +   'components/ca-bid-reupload-card.tsx 第 256 行：文字——元素里写着字',
+  +   'components/ca-bid-reupload-card.tsx 第 266 行：文字——元素里有花括号里的表达式，可能渲染出字',
+  +   'components/ca-bid-reupload-card.tsx 第 277 行：文字——元素里有花括号里的表达式，可能渲染出字',
+  +   'components/ca-binding-wizard.tsx 第 172 行：文字——元素里写着字',
+  +   'components/ca-binding-wizard.tsx 第 176 行：文字——元素里写着字',
+  +   'components/ca-binding-wizard.tsx 第 244 行：文字——里面的 <span> 不是图标',
+  +   'components/ca-binding-wizard.tsx 第 251 行：文字——元素里写着字',
+  +   'components/ca-binding-wizard.tsx 第 303 行：文字——元素里写着字',
+  +   'components/ca-clarification-sign-dialog.tsx 第 119 行：文字——元素里有花括号里的表达式，可能渲染出字',
+  +   'components/ca-login-card.tsx 第 140 行：文字——元素里写着字',
+  +   'components/ca-login-card.tsx 第 178 行：文字——元素里写着字',
+  +   'components/ca-login-card.tsx 第 235 行：文字——元素里写着字',
+  +   'components/ca-opening-confirm-button.tsx 第 79 行：文字——元素里写着字',
+  +   'components/ca-opening-confirm-button.tsx 第 93 行：文字——元素里有花括号里的表达式，可能渲染出字',
+  +   'components/ca-opening-decrypt-card.tsx 第 187 行：文字——元素里写着字',
+  +   'components/ca-opening-decrypt-card.tsx 第 201 行：文字——元素里有花括号里的表达式，可能渲染出字',
+  +   'components/ca-receipt-sign-button.tsx 第 93 行：文字——元素里有花括号里的表达式，可能渲染出字',
+  +   'components/profile/ca-selftest-dialog.tsx 第 136 行：文字——元素里有花括号里的表达式，可能渲染出字',
+  +   'components/profile/ca-selftest-dialog.tsx 第 138 行：文字——元素里写着字'
+    actual: [ 'app/(main)/bids/[id]/submit/page.tsx 第 962 行：文字——元素里写着字', 'app/(main)/profile/ukey/page.tsx 第 68 行：文字——元素里有花括号里的表达式，可
