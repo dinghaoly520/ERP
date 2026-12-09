@@ -3,7 +3,8 @@
 #
 #   接口包    包着现有的 ~/桌面/部署/backend.sh 跑（删旧镜像 → 构建 → 核对指纹 → 导出）
 #   门户包    包着现有的 ~/桌面/部署/front.sh 跑
-#   识别镜像  在 services/ocr 下构建，打上来源标签，本机起临时容器冒烟（开关关、开各一次），再导出
+#   识别镜像  先跑 services/ocr 的单测，再在它下面构建、打上来源标签，本机起临时容器冒烟
+#             （开关关：合成扫描件 + 文字页；开：合成扫描件），再导出
 #
 # 三个包串行出，每出一包前后都核对 main 还停在预检记下的那个提交上、工作区没被改——
 # 打包期间别的会话提交了代码就停，否则两个包会来自不同的提交（出过一次：接口包和门户包的指纹差了 5 个提交）。
@@ -11,9 +12,11 @@
 # 最后生成 manifest.txt（指纹、大小、冒烟结果）与 SHA256SUMS*，把生产机要用的脚本收进发布目录。
 #
 # 用法：bash scripts/release/11-pack-build.sh [--release 目录] [--skip-api] [--skip-portal] [--skip-ocr]
-#            [--skip-online-smoke] [--dry-run] [--yes]
+#            [--skip-ocr-tests] [--skip-online-smoke] [--dry-run] [--yes]
 #   --release 目录       第 0 步建的发布目录（默认取最新的一个）
 #   --skip-api 等        这一个不重新构建，直接用 ~/桌面/部署 里现有的包（照样验证指纹，不对就停）
+#   --skip-ocr-tests     不跑识别服务的单测。默认每次出包前都跑（用 services/ocr/.venv，半分钟上下；带 --skip-ocr 也跑），
+#                        结果记进清单的 OCR_UNITTEST
 #   --skip-online-smoke  不做「开关打开」的那次冒烟（它会用开发密钥真调一次在线识别，3 页，几分钱）
 #   --dry-run            只做核对、列出要跑的命令，不构建、不导出、不生成清单
 #   --yes                不问「开始构建？」
@@ -27,13 +30,14 @@ WE="$REPO/water-erp"
 DEPLOY_DIR="${DEPLOY_DIR:-/home/asus/桌面/部署}"
 REL_ROOT="$DEPLOY_DIR/release"
 
-REL=""; SKIP_API=0; SKIP_PORTAL=0; SKIP_OCR=0; SKIP_ONLINE=0; DRY=0; ASSUME_YES=0
+REL=""; SKIP_API=0; SKIP_PORTAL=0; SKIP_OCR=0; SKIP_OCR_TESTS=0; SKIP_ONLINE=0; DRY=0; ASSUME_YES=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --release) REL="${2:?--release 后面要带目录}"; shift ;;
         --skip-api) SKIP_API=1 ;;
         --skip-portal) SKIP_PORTAL=1 ;;
         --skip-ocr) SKIP_OCR=1 ;;
+        --skip-ocr-tests) SKIP_OCR_TESTS=1 ;;
         --skip-online-smoke) SKIP_ONLINE=1 ;;
         --dry-run) DRY=1 ;;
         --yes|-y) ASSUME_YES=1 ;;
@@ -170,6 +174,12 @@ fi
 # ── 3 识别镜像 ───────────────────────────────────────────────────────────────
 say "3/3 识别镜像 ${img}（镜像里不含密钥，在线开关默认关）"
 recheck_head "识别"
+# 识别服务的单测：每次出包都跑（清单是这一次写的，要记这一次的结果——带 --skip-ocr 也跑），没过就不构建
+if [ "$DRY" = 1 ]; then
+    info "［演练］出识别镜像之前会先跑识别服务的单测（services/ocr/.venv，半分钟上下）$([ "$SKIP_OCR_TESTS" = 1 ] && printf '；按 --skip-ocr-tests 跳过')"
+else
+    ocr_unittest "$WE/services/ocr" "$REL/ocr-unittest.log" "$SKIP_OCR_TESTS"
+fi
 if [ "$SKIP_OCR" = 0 ]; then
     [ -f "$WE/services/ocr/Dockerfile" ] || die "找不到 $WE/services/ocr/Dockerfile"
     grep -qx '.env' "$WE/services/ocr/.dockerignore" || die "$WE/services/ocr/.dockerignore 里没有排除 .env——开发密钥会被打进镜像，先补上"
@@ -220,7 +230,7 @@ fi
 # 结果留在 SMOKE_OUT（一行）与 SMOKE_LOG（容器日志的最后几行，失败时给人看）
 SMOKE_OUT=""; SMOKE_LOG=""
 smoke_container() { # $1=容器名 $2=engine 参数 [docker run 的额外参数…]
-    local name="$1" engine="$2" health="" state rc=0
+    local name="$1" engine="$2" health="" state rc=0 text_out
     shift 2
     SMOKE_OUT=""; SMOKE_LOG=""
     docker rm -f "$name" >/dev/null 2>&1 || true
@@ -236,6 +246,11 @@ smoke_container() { # $1=容器名 $2=engine 参数 [docker run 的额外参数�
         state="$(json_online_enabled "$health")"
         SMOKE_OUT="$(ocr_smoke_via "$name" "$REL/ocr-smoke-3p.pdf" "$engine")" || rc=1
         SMOKE_OUT="${SMOKE_OUT:-没有输出} | /health 的 online 段：$([ "$state" = "" ] && echo 没有 || echo "enabled=${state}")"
+        if [ "$engine" = local ]; then        # 冒烟一多验一条：有文字层的页直接读文字层，不走识别
+            text_out="$(ocr_text_smoke_via "$name" "$REL/ocr-smoke-text.pdf")" || rc=1
+            SMOKE_OUT="${SMOKE_OUT}
+文字页：${text_out:-没有输出}"
+        fi
     fi
     SMOKE_LOG="$(docker logs --tail 15 "$name" 2>&1 || true)"
     docker rm -f "$name" >/dev/null 2>&1 || true
@@ -245,14 +260,20 @@ smoke_container() { # $1=容器名 $2=engine 参数 [docker run 的额外参数�
 say "  合成扫描件（在镜像里生成：3 页纯图片、没有文字层）"
 make_ocr_smoke_pdf "$img" "$REL/ocr-smoke-3p.pdf"
 
+say "  文字页（在镜像里生成：1 页带文字层，够走快速路径的字符数）"
+make_ocr_text_pdf "$img" "$REL/ocr-smoke-text.pdf" || die "生成冒烟用的文字页失败（上面是 docker 的输出）。重跑本步；仍不行就看看镜像里的 pymupdf"
+
 say "  冒烟一：开关关着（生产上第一次换镜像就是这个状态）"
 info "临时容器 ocr-rel-smoke-off …"
 OFF_SMOKE="没过"
-if smoke_container ocr-rel-smoke-off local && case "$SMOKE_OUT" in *"engine=local "*) true ;; *) false ;; esac; then
+# 两项都要有：合成扫描件按本机识别出了关键词（engine=local）；文字页读的是文字层（source=text-layer）
+if smoke_container ocr-rel-smoke-off local \
+   && case "$SMOKE_OUT" in *"engine=local "*) true ;; *) false ;; esac \
+   && case "$SMOKE_OUT" in *"source=text-layer "*) true ;; *) false ;; esac; then
     ok "$SMOKE_OUT"
     OFF_SMOKE="通过"
 else
-    die "开关关着时冒烟没过：${SMOKE_OUT}
+    die "开关关着时冒烟没过（合成扫描件要 engine=local，文字页要 source=text-layer）：${SMOKE_OUT}
 容器日志的最后几行：
 ${SMOKE_LOG}"
 fi
@@ -317,6 +338,7 @@ PORTAL_TAR=$(basename "$PORTAL_TAR")
 OCR_TAR=$(basename "$OCR_TAR")
 OCR_SMOKE_OFF=${OFF_SMOKE}
 OCR_SMOKE_ON=${ON_SMOKE}
+OCR_UNITTEST=${OCR_UNITTEST_LINE}
 EOF
 mkdir -p "$REL/scripts"
 rm -f "$REL"/scripts/*.sh
@@ -330,6 +352,7 @@ cat <<EOF
      门户包    $(tilde "$PORTAL_TAR")  $(human_bytes "$(file_bytes "$PORTAL_TAR")")   ${PORTAL_FP}
      识别镜像  $(tilde "$OCR_TAR")     $(human_bytes "$(file_bytes "$OCR_TAR")")   ${img}（来源 ${RELEASE_COMMIT}）
      冒烟      开关关：${OFF_SMOKE}；开关开：${ON_SMOKE}
+     单测      ${OCR_UNITTEST_LINE}
      清单      $(tilde "$REL")/manifest.txt、SHA256SUMS{,.backend,.front}
 
 下一步：bash $(tilde "$HERE")/12-pack-ship.sh

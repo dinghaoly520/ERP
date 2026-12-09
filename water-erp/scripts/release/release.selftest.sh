@@ -30,7 +30,7 @@ check_fail() {
 # 当时自测没覆盖到，跑到第 0 步才报「need_cmd: 未找到命令」）。这里按名字逐个核对，两头都查：
 # 名单里的都要有定义，_lib.sh 里新加了函数也要登记到名单
 say "0 共用函数一个不少"
-LIB_FUNCS="say ok tilde _drop_portal_holds tar_image_id info warn die hr on_err trap_onerr on_exit _run_exit_hooks take_lock release_lock packing_now confirm have_cmd need_cmd mval sha256_of untracked_in_context dockerignored _tar_manifest tar_repo_tags tar_layers _decompress tar_layer_file tar_config_json tar_label tar_created tar_is_intact tar_tags_text api_tar_tag_ok api_fp_of_tar portal_fp_of_tar fp_commit http_via json_online_enabled t_start elapsed wait_container show_logs detect_compose patch_ocr_compose set_compose_var read_ocr_labels container_env_names env_value_len set_env_switch ocr_swap_tag ocr_compose ensure_env_ocr portal_deploy_tar untagged_images to_epoch list_portal_services make_ocr_smoke_pdf ocr_smoke_via ocr_egress_probe ocr_service_version ocr_image_sources free_bytes human_bytes file_bytes"
+LIB_FUNCS="say ok tilde _drop_portal_holds tar_image_id info warn die hr on_err trap_onerr on_exit _run_exit_hooks take_lock release_lock packing_now confirm have_cmd need_cmd mval sha256_of untracked_in_context dockerignored _tar_manifest tar_repo_tags tar_layers _decompress tar_layer_file tar_config_json tar_label tar_created tar_is_intact tar_tags_text api_tar_tag_ok api_fp_of_tar portal_fp_of_tar fp_commit http_via json_online_enabled t_start elapsed wait_container show_logs detect_compose patch_ocr_compose set_compose_var read_ocr_labels container_env_names env_value_len set_env_switch ocr_swap_tag ocr_compose ensure_env_ocr portal_deploy_tar untagged_images to_epoch list_portal_services make_ocr_smoke_pdf ocr_smoke_via ocr_egress_probe ocr_service_version ocr_image_sources ocr_unittest make_ocr_text_pdf ocr_text_smoke_via free_bytes human_bytes file_bytes"
 missing=""
 for fn in $LIB_FUNCS; do [ "$(type -t "$fn" 2>/dev/null)" = function ] || missing="$missing $fn"; done
 check "名单里的函数都有定义" "" "$missing"
@@ -349,6 +349,86 @@ check "仓库里现在的清单：Dockerfile、requirements-prod.txt、main.py�
 
 check "10-pack-preflight.sh 接上了：默认标签取自版本号、同标签的旧包按进镜像的文件比对" 2 \
     "$(grep -cE 'ocr_service_version "|ocr_image_sources "' "$HERE/10-pack-preflight.sh")"
+# ══ 7 识别服务的单测（第 1 步出包前的闸；用一个假的解释器试各种结果，不跑真单测）═══════
+say "7 识别服务的单测（假的解释器）"
+mkvenv() { # $1=目录 $2=假的 python 里接着执行的几行
+    mkdir -p "$1/.venv/bin"
+    printf '#!/bin/sh\necho "参数 $*"\n%s\n' "$2" >"$1/.venv/bin/python"; chmod +x "$1/.venv/bin/python"
+    : >"$1/requirements.txt"; : >"$1/.venv/.ready"
+}
+run_unittest() { ( ocr_unittest "$@" ) 2>"$T/diag"; }      # 报错原文写进 diag 给 check_fail 看
+mkvenv "$T/uok" 'echo "Ran 37 tests in 0.010s"; echo; echo OK'
+ocr_unittest "$T/uok" "$T/uok.log" 0 2>"$T/diag"
+check "都过：记「通过 N 条」，N 取自「Ran N tests」" "通过 37 条" "$OCR_UNITTEST_LINE"
+check "跑的是这个目录自己的 .venv 里的 unittest discover，输出落在日志文件里" "参数 -m unittest discover" "$(head -1 "$T/uok.log")"
+mkvenv "$T/ubad" 'echo "Ran 37 tests in 0.010s"; echo; echo "FAIL: test_x (test_main.X)"; echo "FAILED (failures=1)"; exit 1'
+check_fail "没过就停，报出没过的用例" "FAIL: test_x" run_unittest "$T/ubad" "$T/ubad.log" 0
+mkdir -p "$T/unone"
+check_fail "没有 .venv 就停，并说出是没有解释器" "里没有解释器" run_unittest "$T/unone" "$T/unone.log" 0
+ocr_unittest "$T/uok" "$T/uok.log" 1 2>"$T/diag"
+check "跳过：清单里记「跳过」" "跳过" "$OCR_UNITTEST_LINE"
+touch -d '2000-01-01' "$T/uok/.venv/.ready"
+r="$(run_unittest "$T/uok" "$T/uok.log" 0; echo "rc=$?")"
+check "venv 比依赖清单旧：只提醒、照跑" 0 "$(printf '%s\n' "$r" | sed -n 's/^rc=//p')"
+case "$r $(cat "$T/diag")" in *"通过（37 条"*"可能比 requirements.txt 旧"*) pass "venv 比依赖清单旧：提醒了一句" ;; *) fail "venv 比依赖清单旧：没有提醒（$(head -2 "$T/diag")）" ;; esac
+
+
+# 文字页冒烟的判定（ocr_text_smoke_via）：容器里那段脚本放在本地跑，只把「发请求」换成回放一段应答——
+# 判定看五样：状态 200、页数 1、这一页的来源是 text-layer、标记原样回来，缺一样就判不过
+say "7 附：文字页冒烟的判定（假的 docker）"
+TEXT_FAKE_PY='
+import io, sys, urllib.error, urllib.request
+# 那段脚本是 exec 在这个命名空间里跑的，它自己的变量（body、status…）会盖掉同名的——这里用的名字都带 _fake 前缀
+_fake = {"status": int(sys.argv[2]), "body": sys.argv[3].encode()}
+def urlopen(req, timeout=None):        # 回放：状态不是 200 时照 HTTPError 的样子抛；请求的方法、地址、正文记进 sys.argv[4]
+    with open(sys.argv[4], "wb") as f:
+        f.write((req.get_method() + " " + req.full_url + "\n").encode()); f.write(req.data)
+    if _fake["status"] != 200:
+        raise urllib.error.HTTPError(req.full_url, _fake["status"], "fake", {}, io.BytesIO(_fake["body"]))
+    class R:
+        status = _fake["status"]
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return _fake["body"]
+    return R()
+urllib.request.urlopen = urlopen
+exec(compile(sys.argv[1], "smoke", "exec"))
+'
+printf 'not really a pdf' >"$T/t.pdf"
+text_run() { # $1=应答的状态 $2=应答的正文 → 「rc=<退出码> <那一行输出>」
+    ( TEXT_STATUS="$1" TEXT_BODY="$2"
+      docker() { [ "$1 $2 $4 $5" = "exec -i python -c" ] || { echo "假的 docker：不认识的调用 $*" >&2; return 9; }
+                 python3 -c "$TEXT_FAKE_PY" "$6" "$TEXT_STATUS" "$TEXT_BODY" "$T/textreq"; }
+      rc=0; out="$(ocr_text_smoke_via ocr-rel-smoke-off "$T/t.pdf")" || rc=$?
+      printf 'rc=%s %s\n' "$rc" "$out" )
+}
+OKJSON='{"page_count":1,"pages":[{"source":"text-layer","text":"说明 OCR-REL-SMOKE-TEXT-7Q2K 说明"}]}'
+if have_cmd python3; then
+    check "文字页：状态 200、1 页、来源 text-layer、标记在 → 返回 0" "rc=0 状态 200 | 页数 1 | source=text-layer | 标记在" "$(text_run 200 "$OKJSON")"
+    check "打的是 POST http://127.0.0.1:8100/ocr，带 engine=local 与 PDF 的内容" 0 \
+        "$(text_run 200 "$OKJSON" >/dev/null; case "$(cat "$T/textreq")" in "POST http://127.0.0.1:8100/ocr"$'\n'*'name="engine"'*local*'name="file"'*'not really a pdf'*) echo 0 ;; *) echo 1 ;; esac)"
+    check "来源不是文字层（这一页被送去识别了）：返回 1" "rc=1 状态 200 | 页数 1 | source=ocr | 标记在" \
+        "$(text_run 200 '{"page_count":1,"pages":[{"source":"ocr","text":"说明 OCR-REL-SMOKE-TEXT-7Q2K 说明"}]}')"
+    check "标记没原样回来：返回 1" "rc=1 状态 200 | 页数 1 | source=text-layer | 标记不在" \
+        "$(text_run 200 '{"page_count":1,"pages":[{"source":"text-layer","text":"别的字"}]}')"
+    check "页数不是 1：返回 1" "rc=1 状态 200 | 页数 2 | source=text-layer | 标记在" \
+        "$(text_run 200 '{"page_count":2,"pages":[{"source":"text-layer","text":"OCR-REL-SMOKE-TEXT-7Q2K"},{"source":"text-layer","text":"x"}]}')"
+    check "状态不是 200（哪怕正文看着是对的）：返回 1" "rc=1 状态 500 | 页数 1 | source=text-layer | 标记在" "$(text_run 500 "$OKJSON")"
+    check "回的不是 JSON：返回 1，说出状态" "rc=1 FAIL 接口回了不是 JSON 的内容（状态 200）" "$(text_run 200 '<html>bad gateway</html>')"
+else
+    info "（本机没有 python3，跳过文字页判定的那六条）"
+fi
+mk_calls="$T/mkcalls"
+mk_fake() { docker() { local a; for a in "$@"; do printf '%s\n' "$a" >>"$mk_calls"; done; }; }
+( mk_fake; make_ocr_text_pdf water-erp-ocr:1.4.0 "$T/sub dir/text.pdf" )
+check "生成文字页：docker run --rm -i、以当前用户的身份（文件属主不变）、输出目录挂到 /out、入口换成 python" \
+    "run|--rm|-i|--user|$(id -u):$(id -g)|-v|$T/sub dir:/out|--entrypoint|python|water-erp-ocr:1.4.0|-c" "$(head -11 "$mk_calls" | paste -sd'|')"
+check "容器里写的是 /out/<输出文件名>" "/out/text.pdf" "$(tail -1 "$mk_calls")"
+case "$(sed -n '12,$p' "$mk_calls" | head -n -1)" in *"OCR-REL-SMOKE-TEXT-7Q2K"*"insert_text"*)
+    pass "生成文字页的脚本带标记、往页上写字（判定那头找的就是同一个标记）" ;;
+    *) fail "生成文字页的脚本里没有标记或没有写字" ;; esac
+check "11-pack-build.sh 接上了：单测闸、生成文字页、文字页判定、清单里的 OCR_UNITTEST" 4 \
+    "$(grep -cE 'ocr_unittest "|make_ocr_text_pdf "|ocr_text_smoke_via "|^OCR_UNITTEST=' "$HERE/11-pack-build.sh")"
 # 装了 docker compose 就把改完的样本交给它校验语法（样本里的 .env.ocr 要存在，不然 env_file 报找不到）
 if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     mkdir -p "$T/validate"; : >"$T/validate/.env.ocr"; : >"$T/validate/.env.common"; : >"$T/validate/.env.other"
