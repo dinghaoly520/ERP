@@ -13,26 +13,19 @@ export class SystemConfigService {
     return this.prisma.systemConfig.findUnique({ where: { key } });
   }
 
+  /**
+   * 富文本键写入（写时消毒防存储型 XSS）。机器消费的 JSON 键勿走本方法——
+   * sanitizeHtmlContent 会把 `&`→`&amp;`、剥除 `<...>` 序列，静默破坏 JSON（读取侧
+   * 掩码展示，联网时才发现、不可诊断）。2026-08 监督推送配置曾为此专设不消毒的
+   * setRaw，该特性 2026-12-09 下线后已无此类键；现役机器值写方（阳光采购留痕、
+   * SASAC 凭证）不经本服务，直接 prisma.systemConfig.upsert。
+   */
   async set(key: string, value: string, updatedBy?: string) {
     const sanitized = sanitizeHtmlContent(value);
     return this.prisma.systemConfig.upsert({
       where: { key },
       update: { value: sanitized, updatedBy: updatedBy ?? null },
       create: { key, value: sanitized, updatedBy: updatedBy ?? null },
-    });
-  }
-
-  /**
-   * 原样写入（不消毒）——仅限机器消费的 JSON 配置键（如 supervision_push_config 的
-   * endpoint/authToken）：sanitizeHtmlContent 会把 `&`→`&amp;`、剥除 `<...>` 序列，
-   * 静默破坏 JSON（读取侧又掩码展示，省联网时才发现、不可诊断）。
-   * 面向用户展示的富文本键（供应商澄清文案等）仍走 set() 消毒防存储型 XSS。
-   */
-  async setRaw(key: string, value: string, updatedBy?: string) {
-    return this.prisma.systemConfig.upsert({
-      where: { key },
-      update: { value, updatedBy: updatedBy ?? null },
-      create: { key, value, updatedBy: updatedBy ?? null },
     });
   }
 }
