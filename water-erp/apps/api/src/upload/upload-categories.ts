@@ -40,8 +40,6 @@ export const UPLOAD_CATEGORIES = new Set<string>([
   'opening_sign_scan',              // 开标签字扫描件
   'bid_inner_ciphertext',           // 双信封内层密文
   'bid_decrypted',                  // 经校验的解密文件
-  'supervision_push_packet',        // A-153：监督推送信封（系统生成）
-  'supervision_push_voucher',       // A-153：监督推送离线凭证（系统生成）
   'ai_bid_report',                  // AI 投标分析报告（worker 生成，回流包引用件）
   // 审查源文件（tender_review_source / *_purging）不在这里：只能经 POST /tender-review/review/upload 登记——
   // 键由服务端生成、落在 review/ 命名空间。经这个口登出来的记录键在 uploads/ 下，执行审查不认、
@@ -55,7 +53,7 @@ export const UPLOAD_CATEGORIES = new Set<string>([
  * 排除口径（勿扩入，扩入前先审计直读消费方）：
  * - 投标轨：bid_document / bid_inner_ciphertext / bid_decrypted / commercial / technical
  *   —— 信封、供应商传标、开评标相关（2026-10-12 用户裁定不动）
- * - 开评标留痕/监督证据：EVIDENCE_PROTECTED_CATEGORIES + supervision_push_* +
+ * - 开评标留痕/监督证据：EVIDENCE_PROTECTED_CATEGORIES +
  *   clarification_reply + ai_bid_report（worker/归档链路按密文哈希/直读消费）
  * - announcement：公告附件为公开级（mandatory），公开门户直读 fa.key
  * - expert_memo_ink：走 presigned URL 直连 MinIO，绕过 streamFile 解密层
