@@ -15,13 +15,15 @@
      A1  --ci 仍是 0 处、通过
      A2  H4：脚本里的正则与 136p 修好时的那条旧正则，对着五门户全部组件文件（不含用例文件）逐文件逐行相同——今天不多拦不少拦
      A3  B2：全量报告 B2 段列出的行，与独立按新口径（首层也算）从样式表里数出来的行逐行相同
-     A4  B2：多出来的行恰好是两套口径的差集，而且逐行读回源码，声明首层确实是 0 Npx Npx
+     A4  B2：多出来的行恰好是两套口径的差集，旧口径列出的行都还在，而且逐行读回源码，声明首层确实是 0 Npx Npx（纵向偏移不是零）
      A5  B2：全量报告的 B2 段没到 80 行的上限（到了就是被截断了，提示段会静默少列）
   B  样例上逐个写法过一遍
      B1  H4：三十六行样例——该报的十九行都报、不该报的十七行都没报（其中五行钉左边界：键与 setProperty 前面
          不能紧挨着字母、数字、下划线——名字以 oBoxShadow、BoxShadow 结尾的、名字里带着 setProperty 的不算）
-     B2  扁平影：二十行样例——恰好列第 1、2、3、8、13、14、19 行（单层四种——rgba 色、oklch 色、冒号后没有空格、
-         零偏移写成 0px——第二层扁平、多行声明、首层扁平而第二层不扁平）；本文件里那条同口径的正则也认 0px
+     B2  扁平影：二十六行样例——恰好列第 1、2、3、8、13、14、19、26 行（单层四种——rgba 色、oklch 色、冒号后没有空格、
+         零偏移写成 0px——第二层扁平、多行声明、首层扁平而第二层不扁平、光晕层加一层扁平）；带单位的焦点环与光晕层不列；
+         本文件里那套同口径的判定（listed_new）对着这份样例数出来的，与闸脚本列的相同；A4 读回源码用的首层判定（FIRST_FLAT）
+         数出来首层是扁平影的恰好是第 1、2、5、8、13、14、19、24、25 行
      B3  B4：只有一个文件的目录，那一行带文件名
      B4  --ci 配 --files：只有这次新认的写法的组件文件 → FAIL、退出码 1
      B5  --ci 配 --files：只有不该报的写法的组件文件 → PASS、退出码 0（不多拦）
@@ -51,10 +53,34 @@ B4_TITLE = '== B4 shadow-sm/md（提示级）=='
 H4_LINE = re.compile(r'^\[H4 内联 boxShadow\] (.+?\.tsx):(\d+):', re.MULTILINE)
 H4_COUNT = re.compile(r'== H4 内联 boxShadow: (\d+) 处 ==')
 
-# 扁平影的两套口径，除「首层算不算」「零带不带单位」外其余相同（整条声明没有 inset、没有 0 0 0）
+# 扁平影的两套口径（与闸脚本的 flat() 是同一套规则、两种写法）。新口径比旧口径多认三样：首层也算（锚点多一个冒号）、
+# 零可以带单位（0px）、焦点环零带不带单位都整条不列。另有一处只在零带单位时才有差别：纵向偏移必须不是零——
+# 零带了单位看着像长度，0px 0px 16px（光晕）、0px 0px 0px 3px（焦点环）不是扁平影。零不带单位时两套口径逐条相同
+# （旧口径第二个分量必须是带 px 的长度，裸写的 0 本来就进不来）。
 OLD_FLAT = re.compile(r'(^|,)\s*0\s+[0-9.]+px\s+[0-9.]+px')    # 136r 之前：0 Npx Npx 前面是行首或逗号；零只能写成 0
-NEW_FLAT = re.compile(r'(^|[,:])\s*0(?:px)?\s+[0-9.]+px\s+[0-9.]+px')  # 136r 起：行首、冒号或逗号；零可以写成 0 或 0px（评审提出后补的）
-FIRST_FLAT = re.compile(r'^0(?:px)?\s+[0-9.]+px\s+[0-9.]+px')     # 一层阴影的首层
+NEW_FLAT = re.compile(r'(^|[,:])\s*0(?:px)?\s+[0-9.]*[1-9][0-9.]*px\s+[0-9.]+px')  # 136r 起：行首、冒号或逗号；零可以写成 0 或 0px；纵向偏移不是零
+FIRST_FLAT = re.compile(r'^0(?:px)?\s+[0-9.]*[1-9][0-9.]*px\s+[0-9.]+px')     # 一层阴影的首层（纵向偏移不是零）
+UNIT_RING = re.compile(r'(^|[,:])\s*0(?:px)?\s+0(?:px)?\s+0(?:px)?\s')      # 一层的前三个分量都是零（焦点环），零带不带单位
+
+
+def skipped_old(val):
+    """136r 之前整条不列的两种情形：带 inset、字面上有 0 0 0。"""
+    return 'inset' in val or '0 0 0' in val
+
+
+def skipped_new(val):
+    """136r 起整条不列的三种情形：上面两种，加「带焦点环层」（零带不带单位）。"""
+    return skipped_old(val) or bool(UNIT_RING.search(val))
+
+
+def listed_old(val):
+    """按 136r 之前的口径，这条声明列不列。"""
+    return not skipped_old(val) and bool(OLD_FLAT.search(val))
+
+
+def listed_new(val):
+    """按 136r 起的口径，这条声明列不列。A3、A4 拿它数真实源码。"""
+    return not skipped_new(val) and bool(NEW_FLAT.search(val))
 # H4 在 136p 修好时的那条正则（脚本里由 H4_QUOTE、H4_PAT 两行拼出来的那条），原样抄在这里
 OLD_H4_PAT = r"""(boxShadow[[:space:]]*[:=]|(\[[[:space:]]*)?["'`]box-?[sS]hadow["'`][[:space:]]*(\][[:space:]]*)?:)"""
 
@@ -105,14 +131,17 @@ NEVER = {n for n, f in LINE.items() if not f[2]}
 OLD_DID = {n for n, f in LINE.items() if f[1]}
 NEW_FORMS = {n for n, f in LINE.items() if f[2] and not f[1]}
 
-# 扁平影样例（二十行）。行号与该不该列：
+# 扁平影样例（二十六行）。行号与该不该列：
 #    1 单层扁平、rgba 色 → 列          2 单层扁平、oklch 色 → 列          3 第二层扁平 → 列
 #    4 带 inset → 不列                 5 带焦点环 → 不列                   6 方向性双影 → 不列
 #    7–10 多行声明，声明从第 8 行起（首层扁平）→ 列第 8 行
 #    11 none → 不列                    12 两层都是 inset → 不列            13 首层扁平、第二层不扁平 → 列
 #    14 冒号后没有空格的单层扁平 → 列   15 transition 里提到 box-shadow → 不列
 #    16 焦点环 → 不列                  17 只有模糊、没有横向偏移 → 不列     18 方向性 → 不列
-#    19 单层扁平、零偏移写成 0px → 列（评审提出后补的）   20 带 inset、第二层扁平且零偏移写成 0px → 不列
+#    19 单层扁平、零偏移写成 0px → 列（第一轮评审提出后补的）   20 带 inset、第二层扁平且零偏移写成 0px → 不列
+#    21 焦点环、零全带单位 → 不列       22 焦点环、零的写法混着 → 不列       23 光晕层、零全带单位 → 不列
+#    24 首层扁平、第二层是带单位的焦点环 → 不列   25 单层扁平、颜色串里有 0 0 0 → 不列（看字面的那条老规则）
+#    26 光晕层加一层扁平 → 列（光晕层不挡别的层）。21–26 是第二轮评审提出后补的：零带了单位看着像长度
 FLAT_CSS = [
     '.a { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12); }',
     '.b { box-shadow: 0 4px 20px oklch(0.55 0.03 258 / 0.1); }',
@@ -134,8 +163,15 @@ FLAT_CSS = [
     '.o { box-shadow: 2px 2px 6px oklch(0.55 0.03 258 / 0.12); }',
     '.p { box-shadow: 0px 8px 24px oklch(0.5 0.1 258 / 0.1); }',
     '.q { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.7), 0px 8px 24px oklch(0.5 0.1 258 / 0.1); }',
+    '.r { box-shadow: 0px 0px 0px 3px oklch(0.5 0.16 251 / 0.3); }',
+    '.s { box-shadow: 0 0px 0px 3px oklch(0.5 0.16 251 / 0.3); }',
+    '.t { box-shadow: 0px 0px 16px oklch(0.5 0.16 258 / 0.2); }',
+    '.u { box-shadow: 0px 1px 3px oklch(0.55 0.03 258 / 0.06), 0px 0px 0px 1px oklch(0.5 0.16 251 / 0.06); }',
+    '.v { box-shadow: 0 4px 20px oklch(0 0 0 / 0.2); }',
+    '.w { box-shadow: 0 0 16px oklch(0.5 0.16 258 / 0.2), 0 8px 24px oklch(0.5 0.1 258 / 0.1); }',
 ]
-FLAT_WANT = [1, 2, 3, 8, 13, 14, 19]
+FLAT_WANT = [1, 2, 3, 8, 13, 14, 19, 26]
+FIRST_FLAT_WANT = [1, 2, 5, 8, 13, 14, 19, 24, 25]  # 样例里声明的首层是扁平影的行——A4 读回源码用的 FIRST_FLAT 对着它核（带不带单位、纵向是不是零都压到）
 B2_CAP = 80  # 闸脚本里 B2 那一段 head 的上限
 
 
@@ -307,11 +343,9 @@ def main():
         for path, rel in css_files:
             for ln, val in decls(open(path, encoding='utf-8', errors='replace').read()):
                 total += 1
-                if 'inset' in val or '0 0 0' in val:
-                    continue
-                if OLD_FLAT.search(val):
+                if listed_old(val):
                     ind_old.add('%s:%d' % (rel, ln))
-                if NEW_FLAT.search(val):
+                if listed_new(val):
                     ind_new.add('%s:%d' % (rel, ln))
         record((not hung_full) and rc_full == 0 and gate_b2 is not None and sorted(gate_b2) == sorted(ind_new),
                'A3 全量报告 B2 段与独立按新口径数出来的行逐行相同',
@@ -334,11 +368,14 @@ def main():
             return bool(FIRST_FLAT.match(body.strip()))
         gate_set = set(gate_b2 or [])
         added = sorted(ind_new - ind_old)
+        lost_old = sorted(ind_old - gate_set)  # 136r 之前就列着的行，修完之后不列了——不该有
         bad = [x for x in sorted(gate_set - ind_old) if not reads_back_flat(x)]
-        record(gate_b2 is not None and sorted(gate_set - ind_old) == added and not bad and bool(added),
-               'A4 B2 多出来的行恰好是两套口径的差集，且逐行读回源码首层是 0 Npx Npx',
-               '脚本列的比旧口径（%d 行）多 %d 行，两套口径的差集 %d 行；多出来的行里读回源码不是首层扁平的 %d 行%s' % (
-                   len(ind_old), len(gate_set - ind_old), len(added), len(bad), ('：' + '；'.join(bad[:5])) if bad else ''))
+        record(gate_b2 is not None and sorted(gate_set - ind_old) == added and not bad and bool(added) and not lost_old,
+               'A4 B2 多出来的行恰好是两套口径的差集，旧口径列出的行都还在，且逐行读回源码首层是 0 Npx Npx',
+               '脚本列的比旧口径（%d 行）多 %d 行，两套口径的差集 %d 行；多出来的行里读回源码不是首层扁平的 %d 行%s；'
+               '旧口径列出的行里脚本没列的 %d 行%s' % (
+                   len(ind_old), len(gate_set - ind_old), len(added), len(bad), ('：' + '；'.join(bad[:5])) if bad else '',
+                   len(lost_old), ('：' + '；'.join(lost_old[:5])) if lost_old else ''))
         by_app = {}
         for x in added:
             by_app[x.split('/')[1]] = by_app.get(x.split('/')[1], 0) + 1
@@ -366,12 +403,28 @@ def main():
         hung_2, rc_2, out_2 = run(tmp, ['--files', rel_smp('b2')])
         css_rel = rel_smp('b2', 's.css')
         got_css = sorted(int(x.rpartition(':')[2]) for x in (section(out_2, B2_TITLE) or []) if x.rpartition(':')[0] == css_rel)
-        # 上面比的是闸脚本的输出；这里再比一下本文件里那条同口径的正则（A3、A4 拿它去数真实源码）——零写成 0px 也要认，
-        # 不然将来真实源码里出现这种写法时，A3 会报「脚本与独立数出来的不一致」的假红
-        mirror_ok = bool(NEW_FLAT.search('box-shadow: 0px 8px 24px red;')) and bool(NEW_FLAT.search('box-shadow: 0 8px 24px red;'))
-        record((not hung_2) and rc_2 == 0 and got_css == FLAT_WANT and mirror_ok,
-               'B2 二十行样例：恰好列第 %s 行' % '、'.join(map(str, FLAT_WANT)),
-               '%s；列了第 %s 行；同口径的正则认 0px：%s' % (ran(hung_2, rc_2), '、'.join(map(str, got_css)) or '（没有）', '认' if mirror_ok else '不认'))
+        # 上面比的是闸脚本的输出；这里再让本文件里那套同口径的判定（listed_new——A3、A4 拿它数真实源码）对着同一份样例也数一遍，
+        # 两边数出来的必须一样。它要是少了一条规则（不认 0px、把带单位的焦点环当成扁平影……），A3 会跟着脚本一起错、看不出来
+        mirror_lines = [ln for ln, val in decls('\n'.join(FLAT_CSS)) if listed_new(val)]
+        mirror_ok = mirror_lines == FLAT_WANT
+
+        def first_layer(val):
+            """声明值的第一层：冒号后到第一个括号外的逗号为止（rgba(…)、oklch(…) 的括号里有逗号）。"""
+            out, depth = '', 0
+            for ch in val.partition(':')[2]:
+                depth += (ch == '(') - (ch == ')')
+                if ch == ',' and depth == 0:
+                    break
+                out += ch
+            return out.strip()
+        # A4 读回源码用的首层判定（FIRST_FLAT）也对着同一份样例过一遍：它只在该列的行上用，认得太宽 A4 就白查了
+        first_lines = [ln for ln, val in decls('\n'.join(FLAT_CSS)) if FIRST_FLAT.match(first_layer(val))]
+        first_ok = first_lines == FIRST_FLAT_WANT
+        record((not hung_2) and rc_2 == 0 and got_css == FLAT_WANT and mirror_ok and first_ok,
+               'B2 二十六行样例：恰好列第 %s 行' % '、'.join(map(str, FLAT_WANT)),
+               '%s；闸脚本列了第 %s 行；同口径的判定数出来第 %s 行；首层是扁平影的（A4 读回源码用的判定）第 %s 行' % (
+                   ran(hung_2, rc_2), '、'.join(map(str, got_css)) or '（没有）', '、'.join(map(str, mirror_lines)) or '（没有）',
+                   '、'.join(map(str, first_lines)) or '（没有）'))
 
         def b4_ok(out, want):
             """B4 那一段恰好是 want 这几行（每一行以各自的「文件:行号:」开头）。不比顺序——闸脚本的行序跟着文件系统走。"""
