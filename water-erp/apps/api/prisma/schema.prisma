@@ -3707,9 +3707,6 @@ model AdminEncryptionCert {
   createdAt DateTime @default(now())
 }
 
-// A-153（2026-08-28）：监督推送适配层——每次推送/凭证导出一条日志（多尝试全留物证）
-
-/// 对接专项 Phase 1：上级平台推送台账（人工确认制——每次 dispatch/export 一行）。
 
 /// 国资监管数据发布快照（2026-11-30）：发布=弹窗当前三张表整版落库，对外接口恒返回最新版本
 model SasacPublishedSnapshot {
