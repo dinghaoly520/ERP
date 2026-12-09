@@ -74,8 +74,6 @@ import { useBidWebSocket } from '@/hooks/use-bid-websocket';
 import { ArchiveBlock } from './bid-confirm/archive-block';
 import { OpeningProgressBlock } from './bid-confirm/opening-progress-block';
 import { EvaluationHandoverBlock } from './bid-confirm/evaluation-handover-block';
-import { SupervisionPushBlock } from './bid-confirm/supervision-push-block';
-import { PlatformPushBlock } from './bid-confirm/platform-push-block';
 import { NudgeUnsubmittedModal } from './bid-confirm/nudge-unsubmitted-modal';
 import { OpeningDecisionModal, type OpeningDecisionMode } from './bid-confirm/opening-decision-modal';
 import { SectionCard } from './section-card';
@@ -125,8 +123,6 @@ export function BidConfirmPanel({ isOpen, onClose, project, round, viewOnly = fa
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [hostPickerOpen, setHostPickerOpen] = useState(false);
-  /** A-153 监督推送：当前用户是否 admin（配置按钮可见性；面板打开时经 /auth/me 获取） */
-  const [isAdminUser, setIsAdminUser] = useState(false);
 
   // 开标决策（按时/延时）：点击按钮先弹「决策+通知配置」弹窗，确认后执行决策并发通知
   const [decisionModal, setDecisionModal] = useState<OpeningDecisionMode | null>(null);
@@ -402,17 +398,6 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
     if (isOpen) void load();
   }, [isOpen, load]);
 
-  // A-153：本面板无既有当前用户角色来源，按本 app 惯例（project-management-page 同款）
-  // 打开时自取 /auth/me；拿不到按非 admin 处理（仅配置按钮隐藏，推送/凭证不受影响）
-  useEffect(() => {
-    if (!isOpen) return;
-    let alive = true;
-    fetchCurrentUser()
-      .then((u) => { if (alive) setIsAdminUser(u.role === 'admin'); })
-      .catch(() => { if (alive) setIsAdminUser(false); });
-    return () => { alive = false; };
-  }, [isOpen]);
-
   useEffect(() => {
     if (!isOpen) {
       // F14：清理挂起的防抖刷新，避免关闭后对旧项目发一次无效请求
@@ -588,8 +573,8 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
   // 其余方式（询比/邀请招标/竞价）以公告中供应商自行投递为准。
   const isNegotiation = project?.procurementMethod === '谈判采购';
   const showRsvpColumn = project?.procurementMethod === '谈判采购' || project?.procurementMethod === '直接采购';
-  // 直接采购开标确认精简（2026-11-18 用户裁定）：隐藏唱标字段配置/档案清单对标/监督时间线/
-  // 监督推送/上级平台推送五块——直采无唱标字段与公告档案对标诉求，监督链走线下
+  // 直接采购开标确认精简（2026-11-18 用户裁定）：隐藏唱标字段配置/档案清单对标/监督时间线
+  // 三块——直采无唱标字段与公告档案对标诉求，监督链走线下
   const isDirectProc = project?.procurementMethod === '直接采购';
 
   /* 商谈报告解锁判定（2026-11-18 用户裁定纯时间口径）：过了开标时间 10 分钟即可填写 */
@@ -1333,10 +1318,6 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                     onAbort={viewOnly ? undefined : () => setAbortDialogOpen(true)}
                   />
                   <EvaluationHandoverBlock bidProjectId={bpId} detail={detail} />
-                  {/* A-153：监督推送（评标报告 → 公共服务平台监督通道；推送不作为归档闸门）；直接采购不显示（2026-11-18） */}
-                  {!isDirectProc && <SupervisionPushBlock bidProjectId={bpId} isAdmin={isAdminUser} readOnly={viewOnly} />}
-                  {/* 对接专项 Phase 1：上级平台推送（383号文十类 → 省平台五通道，人工确认制；与 A-153 并列，Phase 2 再评估合并）；直接采购不显示 */}
-                  {!isDirectProc && <PlatformPushBlock bidProjectId={bpId} readOnly={viewOnly} />}
                   <ArchiveBlock bidProjectId={bpId} detail={detail} onChanged={refreshDetail} readOnly={viewOnly} />
                   {/* A1: 公示期状态指示（归档后显示） */}
                   {detail?.stage === 'ARCHIVED' && <PublicityBanner bidProjectId={bpId} detail={detail} readOnly={viewOnly} />}
