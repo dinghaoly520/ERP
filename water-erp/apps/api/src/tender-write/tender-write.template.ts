@@ -2889,13 +2889,13 @@ export function buildWinningBidAnnouncementPlan(
     // 开标地点（2026-12-04 用户裁定）：模板固定串已占位符化（{{开标地点}}），取表单值——
     // 与采购公告同口径；未填导出「请填写开标地点」高亮
     { targetText: '开标地点', ...buildReplacement('开标地点', answers.openingLocation) },
-    // 第五点公示列表头（2026-12-08 用户裁定二选一）：折扣比例模式下模板固定表头
-    // 「投标人报价（元）」替换为「折扣比例」；报价模式（默认/存量）不动。表头单元格文字被
+    // 第五点公示列表头（2026-12-08 用户裁定，三选一）：折扣比例/综合评分模式下模板固定表头
+    // 「投标人报价（元）」替换为所选列名；报价模式（默认/存量）不动。表头单元格文字被
     // <w:br/> 拆成两个 run，走 matchLiteralParagraph（按段落拼接文本定位整段重建）
-    ...(answers.bidderPriceMode === 'discount'
+    ...((answers.bidderPriceMode === 'discount' || answers.bidderPriceMode === 'score')
       ? ([{
           targetText: '投标人报价（元）',
-          replacementText: '折扣比例',
+          replacementText: answers.bidderPriceMode === 'score' ? '综合评分' : '折扣比例',
           highlight: false,
           matchLiteralParagraph: true,
         }] as TemplateReplacement[])
@@ -2905,7 +2905,18 @@ export function buildWinningBidAnnouncementPlan(
     // 整句以 answers 现值拼装，与逐占位符替换结果一致）。
     // 折扣比例模式（2026-12-08 用户裁定）：第六点改「中标折扣为×××。」直出——折扣值形如 13%、
     // 1%，不做大写包裹（优先于金额文字模式判定，与预览端同口径）
-    ...(effectiveWinners.length >= 2
+    ...(answers.bidderPriceMode === 'score'
+      // 综合评分（2026-12-08 用户裁定三选一，与折扣比例同构）：公示列为评分（值存 bidderNPrice），
+      // 第六点「中标综合得分为/分别为×××。」直出、不做大写包裹（金额不披露），整段替换
+      ? ([{
+          targetText: '中标金额1',
+          replacementText: effectiveWinners.length >= 2
+            ? `${(answers.projectName ?? '').trim()}的中标单位为${effectiveWinners.map((w) => w.name.trim()).join('、')}，中标综合得分分别为${effectiveWinners.map((w) => w.price.trim()).join('、')}。`
+            : `${(answers.projectName ?? '').trim()}的中标单位为${effectiveWinners[0]?.name.trim() ?? ''}，中标综合得分为${effectiveWinners[0]?.price.trim() ?? ''}。`,
+          highlight: false,
+          replaceWholeParagraph: true,
+        }] as TemplateReplacement[])
+      : effectiveWinners.length >= 2
       // 多家中标（2026-12-08 用户裁定：各家金额/折扣）：模板单家句式整段替换为列举句。
       // 数值金额按「人民币大写（¥小写）」逐家；文字金额（按合同约定等）直列；全为文字时不带（含税价）。
       ? ([{

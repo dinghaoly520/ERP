@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 import { stripComments } from "./__tests__/helpers/strip-comments";
 
 /**
- * 中标公告第五点公示列二选一（2026-12-08 用户裁定）：投标人报价（元）/折扣比例。
- * 折扣值形如 13%、1%——第六点句式改「中标折扣为×××。」不做大写包裹；表头/输入占位/
- * 预览/导出四处同口径（导出侧见 api announcement-amount-text.spec 折扣比例模式 describe）。
- * 页面带路由与接口跑不了行为测试，用读源码守着接线。
+ * 中标公告第五点公示列三选一（2026-12-08 用户裁定）：投标人报价（元）/折扣比例/综合评分。
+ * 折扣与综合评分完全同构：值形如 13%、92.5——第六点句式「中标折扣为/分别为×××。」
+ * 「中标综合得分为/分别为×××。」直出，不做大写包裹；表头/输入占位/预览/导出四处同口径
+ * （导出侧见 api announcement-amount-text.spec 综合评分模式 describe）。
  */
 
 const read = (p: string) =>
@@ -18,11 +18,12 @@ const preview = read("../components/tender-write/announcement-preview-document.t
 const types = read("../lib/types/announcement.ts");
 const templates = read("../lib/tender-write/announcement-templates.ts");
 
-test("表单 BidderEditor：两行头部（标题一行；公示列选择器+操作按钮一行），下拉用 NeuSelect（与「备注」处一致）二选一、缺省报价", () => {
+test("表单 BidderEditor：两行头部（标题一行；公示列选择器+操作按钮一行），下拉三选一、缺省报价", () => {
   assert.ok(dialog.includes('投标单位（{bidders.length}家）'), "标题");
   assert.ok(dialog.includes('onChange("bidderPriceMode", e.target.value === "discount" ? "discount" : "")'), "选择落 bidderPriceMode（price 归一为空串=存量缺省）");
   assert.ok(dialog.includes('<option value="price">投标人报价（元）</option>'), "选项一：投标人报价（元）");
   assert.ok(dialog.includes('<option value="discount">折扣比例</option>'), "选项二：折扣比例");
+  assert.ok(dialog.includes('<option value="score">综合评分</option>'), "选项三：综合评分");
   // 下拉与「备注」处枚举下拉同款：NeuSelect（2026-12-08 用户裁定「与备注处保持一致」）；
   // 选项弹层收窄（同日裁定）：panelMinWidth 160，不恒 280px 盖过周边
   const selStart = dialog.indexOf('aria-label="公示列"');
@@ -37,29 +38,32 @@ test("表单 BidderEditor：两行头部（标题一行；公示列选择器+操
   assert.ok(rowStart > headerStart && rowStart < buttonsAt, "第二行：选择器与按钮同排");
 });
 
-test("表单：行输入占位符跟随模式（评审报价（元）↔折扣比例（如 13%））", () => {
+test("表单：行输入占位符跟随模式（评审报价（元）↔折扣比例（如 13%）↔综合评分（如 92.5））；带入按模式取分/报价", () => {
   assert.ok(
-    dialog.includes('placeholder={discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}'),
-    "占位符随 discountMode 切换",
+    dialog.includes('placeholder={scoreMode ? "综合评分（如 92.5）" : discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}'),
+    "占位符随三模式切换",
   );
+  assert.ok(dialog.includes("wantScore"), "从评标结果带入按模式取 totalScore/bidPrice");
 });
 
-test("预览：第五点表头与第六点句式按模式切换（折扣模式不做大写包裹）", () => {
+test("预览：第五点表头三选一；第六点综合评分与折扣同构（为/分别为直出、不大写）", () => {
   assert.ok(
-    preview.includes('(draft as Record<string, string>).bidderPriceMode === "discount" ? "折扣比例" : "投标人报价（元）"'),
-    "表头二选一",
+    preview.includes('(draft as Record<string, string>).bidderPriceMode === "score" ? "综合评分" : "投标人报价（元）"'),
+    "表头三选一（含综合评分）",
   );
   assert.ok(
-    preview.includes("中标折扣为{PV(draft.bidder1Price"),
-    "第六点折扣句式（中标折扣为×××。直出）",
+    preview.includes('<>中标综合得分为{PV(draft.bidder1Price'),
+    "第六点单家：中标综合得分为×××。（与折扣句式同构）",
   );
-  // 折扣分支在 isTextAmount 之前（折扣模式优先，不被金额文字模式截胡）
-  // 锚点不锁缩进（原 14 空格字面锚与 16 空格实现不匹配——6bd1a4a01 提交即红）
+  assert.ok(
+    preview.includes("<>中标综合得分分别为{winnerEntries.map((w) => w.price.trim()).join(\"、\")}。</>"),
+    "第六点多家：中标综合得分分别为×××、×××。",
+  );
+  // 分支序：score 在 isTextAmount 之前（评分值 92.5 不走金额文字判定）
   const p6 = preview.indexOf("六、中标结果公示信息");
-  const rel = preview.slice(p6).search(/bidderPriceMode === "discount"\s*\? <>中标折扣为/);
-  const discountAt = rel >= 0 ? p6 + rel : -1;
+  const scoreAt = preview.indexOf("中标综合得分为", p6);
   const textAmountAt = preview.indexOf("isTextAmount(draft.bidder1Price)", p6);
-  assert.ok(discountAt > 0 && textAmountAt > discountAt, "折扣分支优先于金额文字模式");
+  assert.ok(scoreAt > 0 && textAmountAt > scoreAt, "综合评分分支先于金额文字模式");
 });
 
 test("类型与默认草稿：bidderPriceMode 入键联合、缺省空串（=报价模式，存量零变化）", () => {

@@ -771,7 +771,7 @@ function WinningBidAnnouncementPreview({
                     中标候选人名称
                   </th>
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
-                    {(draft as Record<string, string>).bidderPriceMode === "discount" ? "折扣比例" : "投标人报价（元）"}
+                    {(draft as Record<string, string>).bidderPriceMode === "discount" ? "折扣比例" : (draft as Record<string, string>).bidderPriceMode === "score" ? "综合评分" : "投标人报价（元）"}
                   </th>
                   <th className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
                     备注
@@ -830,7 +830,9 @@ function WinningBidAnnouncementPreview({
             <p>
               {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
               {winnerEntries.map((w) => w.name.trim()).join("、")}
-              ，{(draft as Record<string, string>).bidderPriceMode === "discount"
+              ，{(draft as Record<string, string>).bidderPriceMode === "score"
+                ? <>中标综合得分分别为{winnerEntries.map((w) => w.price.trim()).join("、")}。</>
+                : (draft as Record<string, string>).bidderPriceMode === "discount"
                 ? <>中标折扣分别为{winnerEntries.map((w) => w.price.trim()).join("、")}。</>
                 : <>中标金额分别为{winnerEntries.map((w, i) =>
                     isTextAmount(w.price)
@@ -842,7 +844,9 @@ function WinningBidAnnouncementPreview({
             <p>
               {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
               {PV(draft.bidder1Name, "{{投标单位1}}", "bidder1Name")}
-              ，{(draft as Record<string, string>).bidderPriceMode === "discount"
+              ，{(draft as Record<string, string>).bidderPriceMode === "score"
+                ? <>中标综合得分为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+                : (draft as Record<string, string>).bidderPriceMode === "discount"
                 ? <>中标折扣为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
                 : isTextAmount(draft.bidder1Price)
                   ? <>中标金额为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>

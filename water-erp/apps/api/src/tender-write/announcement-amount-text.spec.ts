@@ -308,3 +308,45 @@ describe('中标公告多候选行（>3 家）扩行', () => {
     expect(text).not.toContain('第四名');
   });
 });
+
+/** 综合评分模式（2026-12-08 用户裁定三选一）：公示列显示各家评分（值存 bidderNPrice 键）、
+ *  第六点不写金额——单家「×××的中标单位为×××。」、多家顿号列举；表头换「综合评分」。 */
+describe('中标公告综合评分模式', () => {
+  it('表头替换为「综合评分」+ 第六点单家不写金额', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidderPriceMode: 'score',
+      bidder1Name: '某供应商', bidder1Price: '92.5',
+    } as any);
+    expect(plan.find((r) => r.targetText === '投标人报价（元）')!.replacementText).toBe('综合评分');
+    const award = plan.find((r) => r.targetText === '中标金额1')!;
+    expect(award.replacementText).toBe('钻机采购的中标单位为某供应商，中标综合得分为92.5。');
+    expect(award.replaceWholeParagraph).toBe(true);
+    expect(plan.find((r) => r.targetText === '中标金额2')).toBeUndefined();
+  });
+
+  it('多家 + 综合评分：顿号列举、不带金额句', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidderPriceMode: 'score',
+      bidder1Name: '甲公司', bidder1Price: '92.5', bidder1Winner: '1',
+      bidder2Name: '乙公司', bidder2Price: '88.1', bidder2Winner: '1',
+    } as any);
+    const award = plan.find((r) => r.targetText === '中标金额1')!;
+    expect(award.replacementText).toBe('钻机采购的中标单位为甲公司、乙公司，中标综合得分分别为92.5、88.1。');
+  });
+
+  it('渲染真实模板：表头显示「综合评分」、第六点无金额外文字残留', async () => {
+    const xml = await loadTemplateXml(WINNING_BID_ANNOUNCEMENT_TEMPLATE_FILE);
+    const rendered = renderTemplateXml(xml, buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购',
+      bidderPriceMode: 'score',
+      bidder1Name: '某供应商', bidder1Price: '92.5',
+    } as any));
+    const text = xmlText(rendered);
+    expect(text).toContain('综合评分');
+    expect(text).not.toContain('投标人报价（元）');
+    expect(text).toContain('钻机采购的中标单位为某供应商，中标综合得分为92.5。');
+    expect(text).not.toContain('中标金额为人民币'); // 第六点无金额句式（第三点限价的（含税价）与此无关）
+  });
+});

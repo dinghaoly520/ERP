@@ -207,6 +207,9 @@ function BidderEditor({
 
   const rankLabels = ["第一名", "第二名", "第三名", "第四名", "第五名", "第六名", "第七名", "第八名", "第九名", "第十名"];
   const discountMode = (draftRecord.bidderPriceMode ?? "") === "discount";
+  // 综合评分（2026-12-08 用户裁定三选一）：公示列显示各家评分——值仍存 bidderNPrice 键，
+  // 「从评标结果带入」按模式取 totalScore/bidPrice；第六点不写金额
+  const scoreMode = (draftRecord.bidderPriceMode ?? "") === "score";
 
   const commonInputClass =
     "w-full rounded-[14px] border border-[oklch(0.6_0.04_258_/_0.25)] bg-[oklch(1_0_0_/_0.5)] px-3 py-2.5 text-sm text-[color:var(--foreground)] outline-none transition-all duration-200 focus:border-[rgba(107,149,240,0.34)] focus:bg-[oklch(1_0_0_/_0.7)] focus:shadow-[0_0_0_4px_rgba(113,152,242,0.08)] hover:border-[oklch(0.6_0.04_258_/_0.35)]";
@@ -233,6 +236,7 @@ function BidderEditor({
             >
               <option value="price">投标人报价（元）</option>
               <option value="discount">折扣比例</option>
+              <option value="score">综合评分</option>
             </NeuSelect>
           </label>
         <div className="flex items-center gap-2">
@@ -276,7 +280,7 @@ function BidderEditor({
               type="text"
               value={bidder.price}
               onChange={(e) => onChange(`bidder${idx + 1}Price`, e.target.value)}
-              placeholder={discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}
+              placeholder={scoreMode ? "综合评分（如 92.5）" : discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}
               className={`${commonInputClass} w-36`}
             />
             {/* 中标标记（2026-12-08 多家中标）：第六点以勾选行集合生成（无勾选回退第一名）。
@@ -1503,6 +1507,8 @@ export function AnnouncementDialog({
       const ref = refs.find((r) => r.round === (project.currentRound ?? 1)) ?? refs[refs.length - 1];
       if (!ref) { toast.error("本项目尚未关联投标项目，无法带入评标结果"); return; }
       const detail = await getBidProjectDetail(ref.id);
+      // 公示列=综合评分时带入 totalScore（其余模式带报价，元）——值统一落 bidderNPrice 键
+      const wantScore = ((draft as Record<string, string>).bidderPriceMode ?? "") === "score";
       const results = (detail.evaluationResults ?? [])
         .filter((r: { disqualified?: boolean }) => !r.disqualified)
         .sort((a: { rank: number }, b: { rank: number }) => a.rank - b.rank);
@@ -1516,9 +1522,11 @@ export function AnnouncementDialog({
           rec[`bidder${i}Price`] = "";
           rec[`bidder${i}Winner`] = "";
         }
-        results.forEach((r: { supplierName: string; bidPrice?: string | null; winner?: boolean }, i: number) => {
+        results.forEach((r: { supplierName: string; bidPrice?: string | null; totalScore?: string | null; winner?: boolean }, i: number) => {
           rec[`bidder${i + 1}Name`] = r.supplierName;
-          rec[`bidder${i + 1}Price`] = r.bidPrice != null ? String(r.bidPrice) : "";
+          rec[`bidder${i + 1}Price`] = wantScore
+            ? (r.totalScore != null ? String(r.totalScore) : "")
+            : (r.bidPrice != null ? String(r.bidPrice) : "");
           rec[`bidder${i + 1}Winner`] = r.winner ? "1" : "";
         });
         rec.bidderCount = String(results.length);
