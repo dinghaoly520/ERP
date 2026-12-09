@@ -768,7 +768,8 @@ export default function SupplierDetailPage() {
                             <td className="text-[var(--muted-foreground)] tabular-nums">{p.signDate ? new Date(p.signDate).toLocaleDateString('zh-CN') : '—'}</td>
                             <td>
                               {Array.isArray(p.proofFiles) && p.proofFiles.length > 0 ? (() => {
-                                // kind 分组（2026-09-29 与注册表统一）：payment=银行汇款凭证，其余/旧数据=证明材料
+                                // kind 分组（2026-09-29 与注册表统一；2026-12-09 业绩大改后 payment=银行汇款凭证/发票，
+                                // 三张必传页 contract_first/toc/sign 与其余/旧数据一并归证明材料组，文件名自带页别前缀）
                                 const files = p.proofFiles.filter((f: { url?: string }) => f?.url);
                                 const proofs = files.filter((f: { kind?: string }) => f.kind !== 'payment');
                                 const payments = files.filter((f: { kind?: string }) => f.kind === 'payment');
@@ -783,9 +784,9 @@ export default function SupplierDetailPage() {
                                     ))}
                                     {payments.map((f: { name?: string; url: string }, i: number) => (
                                       <a key={`y-${i}`} href={f.url} target="_blank" rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 text-xs text-[var(--success)] hover:underline" title="银行汇款凭证">
+                                        className="inline-flex items-center gap-1 text-xs text-[var(--success)] hover:underline" title="银行汇款凭证 / 发票">
                                         <Landmark size={11} className="flex-shrink-0" />
-                                        <span className="truncate max-w-[160px]" title={f.name}>{f.name || `汇款凭证 ${i + 1}`}</span>
+                                        <span className="truncate max-w-[160px]" title={f.name}>{f.name || `汇款凭证 / 发票 ${i + 1}`}</span>
                                       </a>
                                     ))}
                                   </div>

@@ -451,6 +451,17 @@ function CompanyLinksPanel({ myRole, onChanged }: { myRole?: string; onChanged: 
   );
 }
 
+/** 业绩证明文件的兜底标签（2026-12-09 注册业绩大改联动）：注册端三张必传页与汇款/发票带
+    kind 且文件名自带页别前缀，文件名缺失时按 kind 给名；旧数据无 kind 一律「证明材料」 */
+function perfFileLabel(f: { name?: string | null; kind?: string | null }): string {
+  if (f.name) return f.name;
+  if (f.kind === 'payment') return '汇款凭证 / 发票';
+  if (f.kind === 'contract_first') return '合同首页';
+  if (f.kind === 'contract_toc') return '目录页';
+  if (f.kind === 'contract_sign') return '盖章签字页';
+  return '证明材料';
+}
+
 /** 资料字段：短字段单行 ellipsis；full=长文本整行换行（经营范围/简介等） */
 function RCField({ k, v, full }: { k: string; v?: string | null; full?: boolean }) {
   const empty = !v || !v.trim();
@@ -1001,15 +1012,14 @@ function RegistrationPanel({ myRole, onChanged, preselectId }: { myRole?: string
                             {(p.proofFiles ?? []).filter(f => f?.url).length > 0 && (
                               <div className="mt-2 flex flex-wrap gap-2.5">
                                 {(p.proofFiles ?? []).filter(f => f?.url).map((f, fi) => (
-                                  <MediaThumb key={`${p.id}-proof-${fi}`} url={f.url} name={f.name || (f.kind === 'payment' ? '汇款凭证' : '证明材料')}
-                                    caption={f.name || (f.kind === 'payment' ? '汇款凭证' : '证明材料')} />
+                                  <MediaThumb key={`${p.id}-proof-${fi}`} url={f.url} name={perfFileLabel(f)} caption={perfFileLabel(f)} />
                                 ))}
                               </div>
                             )}
                           </div>
                         ))}
                       </div>
-                    ) : <span className="text-[10px] text-[var(--muted-foreground)]">未登记主体业绩（注册时选填）</span>}
+                    ) : <span className="text-[10px] text-[var(--muted-foreground)]">未登记主体业绩</span>}
                   </div>
                 </>);
               })()}
