@@ -30,7 +30,7 @@ check_fail() {
 # 当时自测没覆盖到，跑到第 0 步才报「need_cmd: 未找到命令」）。这里按名字逐个核对，两头都查：
 # 名单里的都要有定义，_lib.sh 里新加了函数也要登记到名单
 say "0 共用函数一个不少"
-LIB_FUNCS="say ok tilde _drop_portal_holds tar_image_id info warn die hr on_err trap_onerr on_exit _run_exit_hooks take_lock release_lock packing_now confirm have_cmd need_cmd mval sha256_of untracked_in_context dockerignored _tar_manifest tar_repo_tags tar_layers _decompress tar_layer_file tar_config_json tar_label tar_created tar_is_intact tar_tags_text api_tar_tag_ok api_fp_of_tar portal_fp_of_tar fp_commit http_via json_online_enabled t_start elapsed wait_container show_logs detect_compose patch_ocr_compose set_compose_var read_ocr_labels container_env_names env_value_len set_env_switch ocr_swap_tag ocr_compose ensure_env_ocr portal_deploy_tar untagged_images to_epoch list_portal_services make_ocr_smoke_pdf ocr_smoke_via ocr_egress_probe ocr_service_version ocr_image_sources ocr_unittest make_ocr_text_pdf ocr_text_smoke_via free_bytes human_bytes file_bytes"
+LIB_FUNCS="say ok tilde _drop_portal_holds tar_image_id info warn die hr on_err trap_onerr on_exit _run_exit_hooks take_lock release_lock packing_now confirm have_cmd need_cmd mval sha256_of untracked_in_context dockerignored _tar_manifest tar_repo_tags tar_layers _decompress tar_layer_file tar_config_json tar_label tar_created tar_is_intact tar_tags_text api_tar_tag_ok api_fp_of_tar portal_fp_of_tar fp_commit http_via json_online_enabled t_start elapsed wait_container show_logs detect_compose patch_ocr_compose set_compose_var read_ocr_labels container_env_names env_value_len set_env_switch ocr_swap_tag ocr_compose ensure_env_ocr portal_deploy_tar untagged_images to_epoch list_portal_services make_ocr_smoke_pdf ocr_smoke_via ocr_egress_probe ocr_service_version ocr_image_sources ocr_unittest make_ocr_text_pdf ocr_text_smoke_via ocr_keep_replaced free_bytes human_bytes file_bytes"
 missing=""
 for fn in $LIB_FUNCS; do [ "$(type -t "$fn" 2>/dev/null)" = function ] || missing="$missing $fn"; done
 check "名单里的函数都有定义" "" "$missing"
@@ -429,6 +429,37 @@ case "$(sed -n '12,$p' "$mk_calls" | head -n -1)" in *"OCR-REL-SMOKE-TEXT-7Q2K"*
     *) fail "生成文字页的脚本里没有标记或没有写字" ;; esac
 check "11-pack-build.sh 接上了：单测闸、生成文字页、文字页判定、清单里的 OCR_UNITTEST" 4 \
     "$(grep -cE 'ocr_unittest "|make_ocr_text_pdf "|ocr_text_smoke_via "|^OCR_UNITTEST=' "$HERE/11-pack-build.sh")"
+# ══ 8 同名标签换了内容：给被换掉的构建留标签（用假的 docker，不连 docker）═════════════
+say "8 同名标签换了内容：留档（假的 docker）"
+declare -A FAKE_IDS=(); FAKE_TAGS="$T/tagcalls"
+fake_docker() { # image inspect -f '{{.Id}}' <名字> 按名单回答；tag <ID> <标签> 记一行，名单里没有的 ID 打不上
+    case "$1" in
+        image)
+            if [ "$3" = -f ]; then printf '%s\n' "${FAKE_IDS[${!#}]:-}"      # image inspect -f '{{.Id}}' <名字>：名字是最后一个参数
+            else [ -n "${FAKE_IDS[$3]:-}" ]; fi ;;                              # image inspect <ID>：在不在名单里
+        tag)
+            [ -n "${FAKE_IDS[$2]:-}" ] || return 1                             # 名单里没有的镜像 ID 打不上标签
+            printf '%s\n' "$2 $3" >>"$FAKE_TAGS" ;;
+    esac
+}
+keep() { ( docker() { fake_docker "$@"; }; rc=0; ocr_keep_replaced "$@" || rc=$?; printf 'TAG=%s\n' "$OCR_REPLACED_TAG"; exit "$rc" ); }
+: >"$FAKE_TAGS"; FAKE_IDS=()
+check_rc "载入之前本机没有这个标签：不留（返回 1）" 1 keep water-erp-ocr:1.4.0 ""
+check "载入之前本机没有这个标签：没有去打标签" "" "$(cat "$FAKE_TAGS")"
+FAKE_IDS=([water-erp-ocr:1.4.0]=sha256:aaa [sha256:aaa]=sha256:aaa)
+check_rc "载入之后还是同一个构建：不留（返回 1）" 1 keep water-erp-ocr:1.4.0 sha256:aaa
+FAKE_IDS=([water-erp-ocr:1.4.0]=sha256:bbb [sha256:aaa]=sha256:aaa)
+rc=0; out="$(keep water-erp-ocr:1.4.0 sha256:aaa)" || rc=$?
+tag="$(printf '%s\n' "$out" | sed -n 's/^TAG=//p')"
+check "载入之后换成了别的构建：返回 0" 0 "$rc"
+check "留档标签的形状：water-erp-ocr:prev-<标签>-<时间>" ok "$(printf '%s' "$tag" | grep -qE '^water-erp-ocr:prev-1\.4\.0-[0-9]{8}-[0-9]{6}$' && echo ok || echo "实际 ${tag}")"
+check "标签打在原来的那个构建上" "sha256:aaa $tag" "$(cat "$FAKE_TAGS")"
+unset 'FAKE_IDS[sha256:aaa]'; : >"$FAKE_TAGS"
+rc=0; out="$(keep water-erp-ocr:1.4.0 sha256:aaa 2>"$T/diag")" || rc=$?
+check "原来的构建已经不在了：不留（返回 1、没有留档标签）" "1|" "$rc|$(printf '%s\n' "$out" | sed -n 's/^TAG=//p')"
+case "$(cat "$T/diag")" in *"找不到了"*) pass "原来的构建已经不在了：提醒了一句" ;; *) fail "原来的构建已经不在了：没有提醒（$(head -2 "$T/diag")）" ;; esac
+
+check "23-be-deploy-ocr.sh 接上了：导入前后比对镜像、回退记录可以指向留档的构建" 2 "$(grep -cE 'ocr_keep_replaced "|\.release-prev-tag' "$HERE/23-be-deploy-ocr.sh")"
 # 装了 docker compose 就把改完的样本交给它校验语法（样本里的 .env.ocr 要存在，不然 env_file 报找不到）
 if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     mkdir -p "$T/validate"; : >"$T/validate/.env.ocr"; : >"$T/validate/.env.common"; : >"$T/validate/.env.other"

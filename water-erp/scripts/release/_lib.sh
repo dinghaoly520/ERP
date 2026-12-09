@@ -963,6 +963,30 @@ sys.exit(0 if status == 200 and j.get("page_count") == 1 and src == "text-layer"
 ocr_text_smoke_via() {
     docker exec -i "$1" python -c "$OCR_TEXTSMOKE_PY" <"$2"
 }
+# ── 同名标签换了内容：给被换掉的构建留一个标签（第 C 步用）─────────────────────────────
+# docker load 遇到本机已有的同名标签，会把标签挪给新构建，原来那个构建还在、只是没了标签。三包同源，
+# 每一轮发布都重新构建识别镜像——识别代码没变、标签不变的那一轮，换下来的就是这个样子
+OCR_REPLACED_TAG=""
+# ocr_keep_replaced <镜像名> <载入之前这个标签指向的镜像 ID>：载入之后同一个标签换成了别的构建，
+# 就给原来那个构建打 water-erp-ocr:prev-<标签>-<时间>，标签名放进 OCR_REPLACED_TAG、返回 0；
+# 载入之前没有这个标签、还是同一个构建、原来的构建已经不在了 → OCR_REPLACED_TAG 为空、返回 1
+ocr_keep_replaced() {
+    local image="$1" before="$2" now
+    OCR_REPLACED_TAG=""
+    [ -n "$before" ] || return 1
+    now="$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null || true)"
+    [ -n "$now" ] && [ "$now" != "$before" ] || return 1
+    if ! docker image inspect "$before" >/dev/null 2>&1; then
+        warn "本机 ${image} 原来那个构建（${before:7:12}）导入之后找不到了，留不了回退用的标签"
+        return 1
+    fi
+    OCR_REPLACED_TAG="water-erp-ocr:prev-${image#water-erp-ocr:}-$(date +%Y%m%d-%H%M%S)"
+    docker tag "$before" "$OCR_REPLACED_TAG" 2>/dev/null || {
+        OCR_REPLACED_TAG=""
+        die "给原来的构建（${before:7:12}）打留档标签失败（docker tag）。先别接着换容器——换了以后回退不到它。
+手工打上再重跑本步：docker tag ${before} water-erp-ocr:prev-${image#water-erp-ocr:}-$(date +%Y%m%d-%H%M%S)"
+    }
+}
 # free_bytes <目录>：这个目录所在文件系统还剩多少字节
 free_bytes() { df -Pk "$1" | awk 'NR==2{printf "%.0f", $4*1024}'; }   # printf 而不是 print：大数不会被 awk 写成科学计数法
 # human_bytes <字节数>

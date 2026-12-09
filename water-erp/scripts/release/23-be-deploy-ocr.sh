@@ -8,6 +8,8 @@
 #   在原目录、用原文件名 up（只重建识别这一个服务）→ 等健康；
 #   核对镜像、/health 的 online 段、容器里的变量名；探一次容器到在线识别端点的出网（给第 D 步铺路）。
 # 旧的识别镜像不删，留着回退。
+#   本机已有同名的标签、而包里是另一个构建时（三包同源，识别代码没变的发布也会再出一遍同标签的包）不拦：
+#   原来那个构建留一个 water-erp-ocr:prev-<标签>-<时间> 的标签；换之前容器跑的就是它的话，回退记录指向这个留档标签。
 #
 # 用法：bash 23-be-deploy-ocr.sh [--staging 目录] [--ocr-dir /root/ocr] [--compose 文件] [--tag 标签]
 #            [--dry-run] [--drill] [--yes]
@@ -53,14 +55,20 @@ TAR="$STAGING/water-erp-ocr-${TAG}.tar"
 NAME="water-erp-be-ocr"
 [ "$DRILL" = 1 ] && warn "演练模式：不核对镜像的来源标签，/health 没有 online 段也算过"
 info "要换成的镜像：${IMAGE}（打包提交 ${want}）"
+prev_id=""; running_before=""; OCR_REPLACED_TAG=""
+running_before="$(docker inspect -f '{{.Image}}' "$NAME" 2>/dev/null || true)"     # 换之前容器跑的那个镜像（完整 ID）
 
 # ── 1 镜像 ───────────────────────────────────────────────────────────────────
 say "1. 导入镜像"
 if [ -f "$TAR" ]; then
     if [ "$DRY" = 1 ]; then
         info "［演练］将执行：sha256 核对 + docker load -i ${TAR}"
+        if [ -n "$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)" ]; then
+            info "［演练］本机已经有 ${IMAGE}。真跑时导入之后它如果换成了别的构建，原来那个构建会留一个回退用的标签（water-erp-ocr:prev-…）"
+        fi
     else
         ( cd "$STAGING" && grep " ${TAR##*/}\$" SHA256SUMS.backend | sha256sum -c - ) || die "识别镜像包不完整或被动过——回打包机重拷（12-pack-ship.sh --only backend）"
+        prev_id="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)"     # 导入之前这个标签指向的镜像（完整 ID）
         docker load -i "$TAR"
     fi
 else
@@ -78,12 +86,21 @@ else
 确认没有容器在用它之后 docker rmi ${IMAGE}，再重跑本步（包会重新导入）"
     ok "镜像 ${IMAGE} 就位，来源 ${want}"
 fi
+if [ -n "$prev_id" ] && ocr_keep_replaced "$IMAGE" "$prev_id"; then
+    warn "本机原来的 ${IMAGE} 和包里的是两个构建（标签相同、内容不同）。原来的构建留作 ${OCR_REPLACED_TAG}，回退时可以用它"
+fi
 
 # ── 2 编排文件与重建 ─────────────────────────────────────────────────────────
 say "2. 编排文件与重建"
 LOG="$STAGING/deploy-ocr-$(date +%Y%m%d-%H%M%S).log"
 ocr_swap_tag "$TAG" "$LOG" "$DRY"
 if [ "$DRY" = 1 ]; then say "去掉 --dry-run 再跑就是真的"; exit 0; fi
+# 同名换了内容：ocr_swap_tag 只在镜像名变了时写回退记录，这次名字没变、它不写。换之前容器跑的就是被换掉的那个构建 →
+# 回退记录指向留档的构建；换之前容器跑的是别的（比如从 1.3.0 往前换到 1.4.0），ocr_swap_tag 已经把那个记下了，这里不动
+if [ -n "$OCR_REPLACED_TAG" ] && [ "$running_before" = "$prev_id" ]; then
+    printf '%s\n' "$OCR_REPLACED_TAG" >"$OCR_DIR/.release-prev-tag"
+    info "回退记录指向留档的构建 ${OCR_REPLACED_TAG}（29-be-rollback.sh ocr 不带参数就用它）"
+fi
 
 # ── 3 核对 ───────────────────────────────────────────────────────────────────
 say "3. 核对"
@@ -125,7 +142,7 @@ fi
 
 cat <<NEXT
 
-== 识别镜像换好了：${OCR_OLD_TAG:-无} → ${IMAGE}
+== 识别镜像换好了：${OCR_OLD_TAG:-无} → ${IMAGE}${OCR_REPLACED_TAG:+（同名换了内容，原来的构建留作 ${OCR_REPLACED_TAG}）}
 
   回退：     bash ${HERE#$STAGING/}/29-be-rollback.sh ocr          （编排里的标签改回去重建，旧镜像还在本机；约 1 分钟）
   下一步：   到前端机 cd /home/images/release-${want} && bash 30-fe-deploy.sh
