@@ -490,7 +490,7 @@ Modal 壳之上的内容层标准结构（范本：`apps/web/src/components/admi
 
 ## 合规范本（新代码照抄这些）
 
-- web：`apps/web/src/app/(main)/archive/page.tsx`（page-hero + neu-table-card + 模态模板全套）、`bid-confirm/supervision-push-block.tsx`
+- web：`apps/web/src/app/(main)/archive/page.tsx`（page-hero + neu-table-card + 模态模板全套）、`bid-confirm/opening-progress-block.tsx`
 - bid-portal：`opening-hall-sign-block.tsx`（纯 neu-card-static/neu-btn-soft）、`ai-analysis-card.tsx`、`adjudicate-dialog.tsx`
 - expert-portal：`exp-pin-dialog.tsx`（.exp-dialog + neu-input + 38px 齐平按钮组）
 
