@@ -2863,6 +2863,9 @@ export function buildWinningBidAnnouncementPlan(
   // 中标行集合：勾选「中标」的行；无任何勾选回退第一名（存量草稿零变化）
   const winnerSet = bidders.filter((b) => b.winner);
   const effectiveWinners = winnerSet.length > 0 ? winnerSet : (bidders[0] ? [bidders[0]] : []);
+  // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下未填提示随列名——
+  // 「请填写折扣比例N」「请填写综合评分N」（targetText 仍对模板 {{报价N}} 占位符）
+  const priceLabel = answers.bidderPriceMode === 'discount' ? '折扣比例' : answers.bidderPriceMode === 'score' ? '综合评分' : '报价';
 
   const rankLabels = ['第一名', '第二名', '第三名', '第四名', '第五名', '第六名', '第七名', '第八名', '第九名', '第十名'];
 
@@ -2969,7 +2972,7 @@ export function buildWinningBidAnnouncementPlan(
   if (bidders.length > 0) {
     replacements.push(
       { targetText: '投标单位1', ...buildReplacement('投标单位1', bidders[0]?.name ?? '') },
-      { targetText: '报价1', ...buildReplacement('报价1', bidders[0]?.price ?? '') },
+      { targetText: '报价1', ...buildReplacement(priceLabel + '1', bidders[0]?.price ?? '') },
       { targetText: '备注', ...buildReplacement('备注', answers.bidder1Remark) },
     );
 
@@ -2977,7 +2980,7 @@ export function buildWinningBidAnnouncementPlan(
     if (bidders.length >= 2) {
       replacements.push(
         { targetText: '投标单位2', ...buildReplacement('投标单位2', bidders[1]?.name ?? '') },
-        { targetText: '报价2', ...buildReplacement('报价2', bidders[1]?.price ?? '') },
+        { targetText: '报价2', ...buildReplacement(priceLabel + '2', bidders[1]?.price ?? '') },
       );
     } else {
       // Clear row 2 & 3 placeholders
@@ -2990,7 +2993,7 @@ export function buildWinningBidAnnouncementPlan(
     if (bidders.length >= 3) {
       replacements.push(
         { targetText: '投标单位3', ...buildReplacement('投标单位3', bidders[2]?.name ?? '') },
-        { targetText: '报价3', ...buildReplacement('报价3', bidders[2]?.price ?? '') },
+        { targetText: '报价3', ...buildReplacement(priceLabel + '3', bidders[2]?.price ?? '') },
       );
     } else {
       replacements.push(
@@ -3005,7 +3008,7 @@ export function buildWinningBidAnnouncementPlan(
     for (let i = 4; i <= bidders.length; i++) {
       replacements.push(
         { targetText: `投标单位${i}`, ...buildReplacement(`投标单位${i}`, bidders[i - 1]?.name ?? '') },
-        { targetText: `报价${i}`, ...buildReplacement(`报价${i}`, bidders[i - 1]?.price ?? '') },
+        { targetText: `报价${i}`, ...buildReplacement(`${priceLabel}${i}`, bidders[i - 1]?.price ?? '') },
       );
     }
   }

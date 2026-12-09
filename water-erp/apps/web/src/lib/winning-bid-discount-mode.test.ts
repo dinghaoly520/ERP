@@ -20,7 +20,10 @@ const templates = read("../lib/tender-write/announcement-templates.ts");
 
 test("表单 BidderEditor：两行头部（标题一行；公示列选择器+操作按钮一行），下拉三选一、缺省报价", () => {
   assert.ok(dialog.includes('投标单位（{bidders.length}家）'), "标题");
-  assert.ok(dialog.includes('onChange("bidderPriceMode", e.target.value === "discount" ? "discount" : "")'), "选择落 bidderPriceMode（price 归一为空串=存量缺省）");
+  // 三值直通（2026-12-08 修复：此前二选一残句把 score 吞成空串——选不到综合评分）；
+  // price 归一空串=存量缺省
+  assert.ok(dialog.includes('onChange("bidderPriceMode", e.target.value === "price" ? "" : e.target.value)'), "选择三值直通落 bidderPriceMode（price 归一空串）");
+  assert.ok(dialog.includes('value={scoreMode ? "score" : discountMode ? "discount" : "price"}'), "受控值三态回显");
   assert.ok(dialog.includes('<option value="price">投标人报价（元）</option>'), "选项一：投标人报价（元）");
   assert.ok(dialog.includes('<option value="discount">折扣比例</option>'), "选项二：折扣比例");
   assert.ok(dialog.includes('<option value="score">综合评分</option>'), "选项三：综合评分");

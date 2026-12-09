@@ -212,13 +212,13 @@ export async function extractAnnouncementContentHtml(buffer: Buffer): Promise<st
   // 顺序：软换行安全网先跑（其段合并条件「前段无句末标点」会把刚断行的监督段
   // 重新粘回——断行必须在其后）；空白段剔除放在落款对齐前，别让空白段
   // 隔断「采购人段+日期段」的紧邻判定
-  return alignSignatureParagraphs(
+  return centerTableCells(alignSignatureParagraphs(
     stripBlankParagraphs(
       breakGluedSupervisionLabels(
         normalizeAnnouncementHtml(normalizeRepeatedCaiGou(result.value || '')),
       ),
     ),
-  );
+  ));
 }
 
 /* ── 监督举报块粘连断行 + 空白段剔除（2026-10-30 用户实录：5 个公告 docx 模板的
@@ -246,6 +246,21 @@ export function breakGluedSupervisionLabels(html: string): string {
       }, '');
     }
     return `<p${attrs}>${out}</p>`;
+  });
+}
+
+/** 表格单元格居中（2026-12-08 用户裁定：表格内容预览与发布成品都居中）：
+ *  mammoth 不携带 w:jc 单元格对齐，公告模板表格单元格全部居中——提取后统一给
+ *  td/th 注入 text-align:center（已有对齐样式的原样保留；消毒白名单 td/th 放行 style） */
+export function centerTableCells(html: string): string {
+  if (!/<t[dh]/i.test(html)) return html;
+  return html.replace(/<t([dh])([^>]*)>/gi, (tag, kind: string, attrs: string) => {
+    if (/style\s*=/i.test(attrs)) {
+      // 已带 style：仅当无任何 text-align 时补居中
+      if (/text-align/i.test(attrs)) return tag;
+      return `<t${kind}${attrs.replace(/style\s*=\s*"([^"]*)"/i, (_m, v: string) => `style="text-align:center;${v}"`)}>`;
+    }
+    return `<t${kind} style="text-align:center"${attrs}>`;
   });
 }
 

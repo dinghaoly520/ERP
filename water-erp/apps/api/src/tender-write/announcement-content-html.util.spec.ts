@@ -7,6 +7,7 @@ import {
   normalizeAnnouncementHtml,
   joinSoftWrappedPlainText,
   stripBlankParagraphs,
+  centerTableCells,
 } from './announcement-content-html.util';
 
 describe('alignSignatureParagraphs（落款右对齐）', () => {
@@ -253,5 +254,23 @@ describe('stripBlankParagraphs（纯空白段剔除，2026-10-30）', () => {
   it('无空白段时原样返回', () => {
     const html = '<p>正文</p>';
     expect(stripBlankParagraphs(html)).toBe(html);
+  });
+});
+
+describe('表格单元格居中（2026-12-08 用户裁定：预览与发布成品都居中）', () => {
+  it('td/th 无 style → 注入 text-align:center', () => {
+    const out = centerTableCells('<table><tr><th>中标候选人排序</th><td>第一名</td><td>四川××公司</td></tr></table>');
+    expect(out).toContain('<th style="text-align:center">');
+    expect(out).toContain('<td style="text-align:center">');
+  });
+
+  it('已有 style 无 text-align → 前置补居中；已有 text-align → 原样保留', () => {
+    const out = centerTableCells('<td style="color:red">A</td><td style="text-align:left">B</td>');
+    expect(out).toContain('<td style="text-align:center;color:red">');
+    expect(out).toContain('<td style="text-align:left">');
+  });
+
+  it('无表格零扰动（字符串原样返回）', () => {
+    expect(centerTableCells('<p>正文</p>')).toBe('<p>正文</p>');
   });
 });
