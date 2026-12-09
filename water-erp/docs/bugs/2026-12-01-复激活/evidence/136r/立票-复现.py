@@ -50,7 +50,7 @@ TIMEOUT_S = 10
 #    7 none                           → 不列（丙）
 #    8 第二层扁平                       → 列（丙：原来就列，修完还列）
 #    9–12 多行声明，首层扁平，声明从第 10 行起   → 列第 10 行（乙）
-FLAT_CSS = '''\.a { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12); }
+FLAT_CSS = '''.a { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12); }
 .b { box-shadow: 0 4px 20px oklch(0.55 0.03 258 / 0.1); }
 .c { box-shadow:0 1px 2px oklch(0.45 0.05 258 / 0.16); }
 .d { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.7), 0 4px 12px oklch(0.5 0.1 258 / 0.1); }
@@ -202,7 +202,8 @@ def main():
                '%s（应恰好是 %s）' % (show, B2_WANT))
 
         b4 = None if hung_one else section(out_one, B4_TITLE)
-        want = os.path.join(tmp, 'one', 'a.tsx') + ':1:'
+        # 闸脚本把根目录前缀去掉后再列，--files one 给的是相对路径，列出来的就是 one/a.tsx:1:…；绝对路径也认
+        want = (os.path.join('one', 'a.tsx') + ':1:', os.path.join(tmp, 'one', 'a.tsx') + ':1:')
         record('丁  只有一个组件文件时 B4 那一行带文件名',
                (not hung_one) and rc_one == 0 and b4 is not None and len(b4) == 1 and b4[0].startswith(want),
                '%s；B4 列了 %d 行：%s' % (ran(hung_one, rc_one), len(b4 or []),

@@ -136,11 +136,20 @@ echo "──── 硬性模式（--ci 阻断级）────"
 scan_tsx "H1 bg-white" 'bg-white(/|[^a-zA-Z]|$)'
 scan_tsx "H2 border-gray-*" 'border-gray-'
 scan_tsx "H3 扁平预设阴影" 'shadow-(lg|xl|2xl|3xl)([^a-zA-Z]|$)'
-# H4 的键写法都认：裸写与赋值（boxShadow: / boxShadow =）、带引号的键（"box-shadow": / 'boxShadow':）、
-# 方括号里的计算键（["boxShadow"]: / ['box-shadow']:）；引号可以是双引号、单引号或反引号。
-# 引号要紧挨着键，所以自定义属性 "--box-shadow" 不算；后面必须跟冒号，所以数组里的 'boxShadow'、类型里的 boxShadow?: 都不算。
+# H4 的键写法都认，四类；引号可以是双引号、单引号或反引号：
+#   驼峰键，带不带厂商前缀都算——裸写与赋值（boxShadow: / boxShadow =、WebkitBoxShadow:；
+#     厂商前缀认 Webkit、Moz、ms、O 四种，webkit、moz、o 小写也认）；
+#   带引号的键（"box-shadow": / 'boxShadow':）与方括号里的计算键（["boxShadow"]: / ['box-shadow']:），后面跟冒号；
+#   方括号里的键后面跟等号（el.style["box-shadow"] = …）；
+#   setProperty("box-shadow", …)。
+# 有意不认：自定义属性 "--box-shadow"（引号要紧挨着键，setProperty 的也一样）；带引号与计算键后面不是冒号的
+# （数组里的 'boxShadow'）与类型里的可选属性（boxShadow?:）；驼峰键不认连字符写法（box-shadow: 只会出现在字符串里的样式表文本里）；
+# setProperty 只认 "box-shadow"（"-webkit-box-shadow" 这种连字符前缀不认）；removeProperty、getPropertyValue 不是写。
+# 另：按行匹配，键与冒号（等号、括号、引号）之间换了行的不算。
 H4_QUOTE='["'"'"'`]'
-H4_PAT="(boxShadow[[:space:]]*[:=]|(\\[[[:space:]]*)?${H4_QUOTE}box-?[sS]hadow${H4_QUOTE}[[:space:]]*(\\][[:space:]]*)?:)"
+H4_CAMEL='((Webkit|webkit|Moz|moz|ms|O|o)B|b)oxShadow'
+H4_KEY="(${H4_CAMEL}|box-?[sS]hadow)"
+H4_PAT="(${H4_CAMEL}[[:space:]]*[:=]|(\\[[[:space:]]*)?${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*(\\][[:space:]]*)?:|\\[[[:space:]]*${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*\\][[:space:]]*=|setProperty[[:space:]]*\\([[:space:]]*${H4_QUOTE}box-shadow${H4_QUOTE})"
 scan_tsx "H4 内联 boxShadow" "$H4_PAT"
 scan_tsx "H6 深色蒙层" 'bg-(black|slate-9|gray-9)[0-9a-zA-Z/]*'
 scan_tsx "H7 exp-alert 幽灵类" 'exp-alert' "apps/web/"
@@ -214,10 +223,11 @@ done
 echo
 
 # B2 扁平影启发（CSS：box-shadow 声明含 0 Npx Npx 层、非 inset、非环、非模态浮影白名单）
+#   拿去比的串从 box-shadow: 起，首层前面是冒号——所以锚点是行首、冒号或逗号（只认行首或逗号时，单层的扁平影列不出来）。
 echo "== B2 疑似扁平无方向阴影 =="
 awk_css '
   function flat(v) {
-    return (v ~ /(^|,)[[:space:]]*0[[:space:]]+[0-9.]+px[[:space:]]+[0-9.]+px/ \
+    return (v ~ /(^|[,:])[[:space:]]*0[[:space:]]+[0-9.]+px[[:space:]]+[0-9.]+px/ \
             && v !~ /inset/ && v !~ /0 0 0/)
   }
   indecl {
@@ -257,9 +267,9 @@ awk_css '
 ' 2>/dev/null | sed "s|$ROOT/||" | head -80
 echo
 
-# B4 轻量扁平预设（shadow-sm/md）与提示项
+# B4 轻量扁平预设（shadow-sm/md）与提示项（-H：范围里只有一个组件文件时，列出的那一行也带文件名）
 echo "== B4 shadow-sm/md（提示级）=="
-grep_tsx -rnE 'shadow-(sm|md)([^a-zA-Z]|$)' 2>/dev/null | sed "s|$ROOT/||" | head -40
+grep_tsx -HrnE 'shadow-(sm|md)([^a-zA-Z]|$)' 2>/dev/null | sed "s|$ROOT/||" | head -40
 echo
 
 echo "报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt"
