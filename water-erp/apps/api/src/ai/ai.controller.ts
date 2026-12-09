@@ -16,6 +16,7 @@ import { MobileBriefService } from './mobile-brief.service';
 import { portalSourceOf } from '../common/portal-source.util';
 import { ProcurementAnalysisDto } from './dto/procurement-analysis.dto';
 import { TenderFieldGenerateDto } from './dto/tender-field-generate.dto';
+import { AnnouncementFieldGenerateDto } from './dto/announcement-field-generate.dto';
 import { ReferenceBudgetDto } from './dto/reference-budget.dto';
 import { ScoringStandardGenerateDto } from './dto/scoring-standard-generate.dto';
 import { Throttle } from '@nestjs/throttler';
@@ -273,6 +274,15 @@ export class AiController {
       throw new BadRequestException({ error: '项目名称不支持 AI 生成——已按项目信息预填，如需调整请在编辑器中直接修改', code: 'PROJECT_NAME_NO_AI' });
     }
     return this.aiService.generateTenderFieldContent(payload);
+  }
+
+  /** 公告结构化字段 AI 生成/优化（2026-12-09）：草稿态纯文本变换，无落库无发布人闸——
+   *  结果由前端回填表单，保存仍走既有公告保存链（链上有闸）。 */
+  @Post('announcement-field-generate')
+  @ApiOperation({ summary: 'AI公告结构化字段生成/优化（草稿态）' })
+  @Roles('admin', 'bid_host', 'leader', 'staff')
+  async announcementFieldGenerate(@Body() payload: AnnouncementFieldGenerateDto) {
+    return this.aiService.generateAnnouncementFieldContent(payload);
   }
 
   /** 融合生成（2026-12-07 用户裁定：一个「AI生成评分标准」入口）——编写内容为主，

@@ -576,6 +576,62 @@ describe('AiService', () => {
       expect(res.fileAnalyses[0].contentSummary).toBe('文件摘要。');
     });
   });
+
+  describe('generateAnnouncementFieldContent（公告结构化字段 AI 生成/优化，2026-12-09）', () => {
+    const basePayload = {
+      fieldKey: 'scope',
+      fieldLabel: '适用范围',
+      currentValue: '',
+      context: {
+        title: '关于XX系统升级的通知',
+        typeLabel: '平台通知',
+        content: '<p>平台将于本周六升级，涉及供应商门户。</p>',
+        siblings: { 影响范围: '全部用户' },
+      },
+    };
+
+    it('生成分支（当前值为空）：提示词含「直接生成」，上下文含标题/兄弟字段/剥标签后的正文', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '适用于集团全部下属单位。' });
+      const res = await service.generateAnnouncementFieldContent(basePayload);
+      expect(res.content).toBe('适用于集团全部下属单位。');
+
+      const [system, user] = (service as any).llm.chatJson.mock.calls[0];
+      expect(system).toContain('直接生成');
+      expect(system).toContain('适用范围');
+      expect(user).toContain('平台通知');
+      expect(user).toContain('关于XX系统升级的通知');
+      expect(user).toContain('影响范围：全部用户');
+      expect(user).toContain('平台将于本周六升级，涉及供应商门户。');
+      expect(user).not.toContain('<p>');
+    });
+
+    it('优化分支（当前值非空）：提示词含「优化润色」且要求保留事实，当前值进上下文', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '润色后的内容' });
+      await service.generateAnnouncementFieldContent({ ...basePayload, currentValue: '原始草稿' });
+      const [system, user] = (service as any).llm.chatJson.mock.calls[0];
+      expect(system).toContain('优化润色');
+      expect(system).toContain('严禁删改时间、金额、单位名');
+      expect(user).toContain('当前值：原始草稿');
+    });
+
+    it('模型回显字段名前缀（「适用范围：」）→ 服务端剥掉，回填不带前缀', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '适用范围：全省子公司及项目部' });
+      const res = await service.generateAnnouncementFieldContent(basePayload);
+      expect(res.content).toBe('全省子公司及项目部');
+    });
+
+    it('连续 3 次返回空 content → 明确报「空内容」而非笼统失败', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '' });
+      await expect(service.generateAnnouncementFieldContent(basePayload))
+        .rejects.toThrow('AI 连续 3 次返回空内容');
+    });
+
+    it('LLM 异常 → 走 toFriendlyLlmError 归一（超时 → 中文超时提示）', async () => {
+      (service as any).llm.chatJson.mockRejectedValue(new Error('request timed out after 90000ms'));
+      await expect(service.generateAnnouncementFieldContent(basePayload))
+        .rejects.toThrow('AI 响应超时');
+    });
+  });
 });
 
 describe('AiController — 供应商名称不允许 AI 生成（2026-10-16 用户裁定）', () => {

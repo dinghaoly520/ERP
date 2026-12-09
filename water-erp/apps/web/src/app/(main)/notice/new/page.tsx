@@ -6,12 +6,13 @@ import { toast } from 'sonner';
 import {
   createAnnouncement, updateAnnouncement, listAnnouncements,
   listAttachments, addAttachment, removeAttachment, uploadFile, getBidDocument, listPublisherCompanies,
+  aiGenerateAnnouncementField,
 } from '@/lib/api/announcement';
 import type { AnnouncementType, AnnouncementStatus, AnnouncementAttachment, BidDocumentManage } from '@/lib/api/announcement';
 import { handleListFormatPaste } from '@/lib/paste-list-format';
 import { AddendumRefDocSection } from '@/components/notice/bid-doc-edit-section';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
-import { Upload, PlusCircle, Save, Send, FolderKanban, Megaphone, Search, X } from 'lucide-react';
+import { Upload, PlusCircle, Save, Send, FolderKanban, Megaphone, Search, X, Sparkles } from 'lucide-react';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { useConfirm } from '@/components/workbench/use-confirm';
 import { PublishConfigSection, DEFAULT_PUBLISH_CONFIG, configToMetadata, type PublishConfig } from '@/components/notice/publish-config-section';
@@ -199,6 +200,35 @@ export default function NewNoticePage() {
       .catch(() => { if (alive) setCompanies([]); });
     return () => { alive = false; };
   }, [me?.role]);
+
+  // 结构化长文本字段「AI 生成/优化」（2026-12-09）：值为空=结合上下文生成、非空=优化润色；
+  // 上下文=标题/类型/正文/已填兄弟字段；单飞（忙期间全字段按钮禁用），结果回填草稿表单不落库
+  const [aiFieldBusy, setAiFieldBusy] = useState<string | null>(null);
+  const aiGenerateField = async (f: { key: string; label: string }) => {
+    if (aiFieldBusy) return;
+    setAiFieldBusy(f.key);
+    try {
+      const r = await aiGenerateAnnouncementField({
+        fieldKey: f.key,
+        fieldLabel: f.label,
+        currentValue: metadata[f.key] || '',
+        context: {
+          title,
+          typeLabel: typeLabel[type],
+          content,
+          siblings: Object.fromEntries(
+            TYPE_META[type].filter(x => x.key !== f.key).map(x => [x.label, metadata[x.key] || '']),
+          ),
+        },
+      });
+      if (r.content) setMetadata(m => ({ ...m, [f.key]: r.content }));
+      else toast.error('AI 未返回内容，请稍后重试');
+    } catch (e) {
+      toast.error(userFacingMessage(e, 'AI 生成失败，请稍后重试'));
+    } finally {
+      setAiFieldBusy(null);
+    }
+  };
 
   const openProjectPicker = () => {
     setProjectPickerOpen(true);
@@ -542,8 +572,17 @@ export default function NewNoticePage() {
               const val = metadata[f.key] || '';
               return (
                 <div key={f.key} className={f.area ? 'sm:col-span-2' : ''}>
-                  <label className="space-y-1">
+                  {/* AI 生成/优化（2026-12-09）：仅长文本字段（area）——短文本多为事实性字段
+                      （文号/日期/联系方式），AI 易编造不加 */}
+                  <div className="mb-1 flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[var(--muted-foreground)]">{f.label}{f.required && <span className="text-[var(--danger)]"> *</span>}</span>
+                    {f.area && (
+                      <button type="button" onClick={() => aiGenerateField(f)} disabled={aiFieldBusy !== null} className="neu-btn-xs is-info gap-1">
+                        <Sparkles size={11} />{aiFieldBusy === f.key ? 'AI 生成中…' : val.trim() ? 'AI 优化' : 'AI 生成'}
+                      </button>
+                    )}
+                  </div>
+                  <label className="block">
                     {f.area
                       ? <textarea value={val} placeholder={f.ph} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} onPaste={e => handleListFormatPaste(e, next => setMetadata({ ...metadata, [f.key]: next }))} className="neu-input h-20 resize-y" />
                       : f.date

@@ -2773,6 +2773,72 @@ stageMatch 字段需要输出两部分判断结果：
     throw new Error('AI 生成失败，请稍后重试');
   }
 
+  /** AI 公告结构化字段生成/优化（2026-12-09）：currentValue 空=结合上下文生成、非空=在其
+   *  基础上优化润色。镜像 generateTenderFieldContent 骨架（chatJson {content} + 3 次重试 +
+   *  sanitizeAiText + toFriendlyLlmError）；无落库——纯文本变换，结果由前端回填草稿表单，
+   *  保存仍走既有公告保存链。上下文=标题/类型/正文纯文本节选/已填兄弟字段。 */
+  async generateAnnouncementFieldContent(payload: {
+    fieldKey: string; fieldLabel: string; currentValue: string;
+    context?: { title?: string; typeLabel?: string; content?: string; siblings?: Record<string, string> };
+  }) {
+    const ctx = payload.context || {};
+    const modePrompt = payload.currentValue.trim()
+      ? '当前值非空：在当前值的基础上优化润色——必须保留原有事实与意图，只改善表达、补全结构与措辞；严禁删改时间、金额、单位名等事实信息。'
+      : '当前值为空：直接生成。';
+    const systemPrompt =
+      '你是四川省水利发展集团有限公司招采门户的信息编制助手，熟悉国企采购公告、政策法规与平台通知的正式表达。' +
+      `现为其结构化字段「${payload.fieldLabel}」编写内容。${modePrompt}` +
+      '要求：一、结合公告标题、正文与已填写的其他字段，内容必须与上下文一致；正文与已填字段中没有的时间、金额、单位名等事实不得编造；' +
+      '二、篇幅简洁，一般不超过 200 字；适合逐条罗列的内容（如功能变化、操作指引、澄清事项）可每条一行列出；' +
+      '三、只输出正文：不写标题、不写字段名前缀、不加「AI生成」等标记；四、语气正式、简洁，适合政府/国企采购门户。' +
+      '只返回 JSON: {"content": "正文"}，content 字段不得为空字符串。';
+    const siblingsText = Object.entries(ctx.siblings || {})
+      .filter(([, v]) => v && String(v).trim())
+      .map(([label, v]) => `${label}：${String(v).trim().slice(0, 200)}`)
+      .join('\n');
+    const userPrompt =
+      `公告类型：${ctx.typeLabel || '公告'}\n公告标题：${ctx.title || '（未填）'}\n` +
+      (siblingsText ? `已填写的其他字段：\n${siblingsText}\n` : '') +
+      `公告正文（纯文本节选）：\n${this.stripAnnouncementHtml(ctx.content || '').slice(0, 4000) || '（未填）'}\n\n` +
+      `字段：${payload.fieldLabel}（${payload.fieldKey}）\n当前值：${payload.currentValue || '（空）'}`;
+
+    // LLM 调用可能因限流/网络/解析偶发失败，重试 3 次以提升稳定性（同 tender 先例）
+    let lastError: unknown;
+    let emptyCount = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = await this.llm.chatJson<{ content: string }>(systemPrompt, userPrompt, 0.4);
+        const content = await this.sanitizeAiText((result.content || '').trim());
+        if (content) {
+          // 剥前导字段名回显（模型偶发把「适用范围：」当正文开头输出）
+          const labelEcho = new RegExp(`^${payload.fieldLabel}\\s*[：:]\\s*`);
+          return { content: content.replace(labelEcho, '') };
+        }
+        emptyCount++;
+      } catch (err) {
+        lastError = err;
+      }
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+      }
+    }
+    if (lastError instanceof Error) throw toFriendlyLlmError(lastError);
+    if (emptyCount > 0) {
+      throw new Error(`AI 连续 ${emptyCount} 次返回空内容，请重试或手动填写`);
+    }
+    throw new Error('AI 生成失败，请稍后重试');
+  }
+
+  /** 公告正文 HTML → 纯文本（与 announcement-ai.service 的 stripHtml 同口径，供字段生成上下文节选） */
+  private stripAnnouncementHtml(content: string): string {
+    return content
+      .replace(/<h2>.*?<\/h2>/gis, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   /** 评分标准结构化生成（2026-12-01 一体化 spec Task 3）：替代旧四列文本通路——
    *  LLM 输出 {items:[...]} 快照，coerce 防御归一后按共享校验器验三条闸，
    *  不合规携问题清单重试（上限 3 次），仍不合规明确报错不静默。

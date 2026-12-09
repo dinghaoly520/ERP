@@ -127,6 +127,18 @@ export function generateSummary(id: string) {
   return api.post<{ aiSummary: string }>(`/announcements/${id}/generate-summary`, {});
 }
 
+/** AI 生成/优化结构化字段（2026-12-09）：currentValue 空=结合上下文生成、非空=优化润色。
+ *  草稿态纯文本变换（无落库），结果由调用方回填表单；路径在 /ai/ 前缀下——web 门户
+ *  proxy 慢档白名单已覆盖该前缀（UPSTREAM_SLOW_PATH_PREFIXES），勿挪到别的前缀。 */
+export function aiGenerateAnnouncementField(payload: {
+  fieldKey: string;
+  fieldLabel: string;
+  currentValue: string;
+  context: { title: string; typeLabel: string; content: string; siblings: Record<string, string> };
+}): Promise<{ content: string }> {
+  return api.post('/ai/announcement-field-generate', payload);
+}
+
 /* ── 公告操作历史（append-only，只读）── */
 
 export type AnnouncementHistoryAction = 'CREATE' | 'PUBLISH' | 'UPDATE' | 'UNPUBLISH' | 'ARCHIVE' | 'DELETE' | 'HIDE' | 'OFFLINE' | 'RESTORE';

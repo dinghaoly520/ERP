@@ -7,7 +7,7 @@ import {
   getAnnouncement, updateAnnouncement, hideAnnouncement,
   listAttachments, addAttachment, removeAttachment, uploadFile,
   getBidDocument, uploadBidDocument, updateBidDocumentConfig, confirmBidDocPayment, removeBidDocument,
-  generateSummary, confirmWinnerNotice, getParticipants,
+  generateSummary, confirmWinnerNotice, getParticipants, aiGenerateAnnouncementField,
 } from '@/lib/api/announcement';
 import type { AnnouncementListItem, AnnouncementPublishResult, AnnouncementType, AnnouncementStatus, AnnouncementAttachment, BidDocumentManage, ParticipantsResult } from '@/lib/api/announcement';
 import { localDateInputValue } from '@/lib/local-date';
@@ -650,6 +650,35 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
 
   const onTypeChange = (t: AnnouncementType) => { setType(t); setMetadata(buildMeta(t)); };
 
+  // 结构化长文本字段「AI 生成/优化」（2026-12-09，与新建页同款）：值为空=结合上下文生成、
+  // 非空=优化润色；上下文=标题/类型/正文/已填兄弟字段；单飞，结果回填表单不落库
+  const [aiFieldBusy, setAiFieldBusy] = useState<string | null>(null);
+  const aiGenerateField = async (f: { key: string; label: string }) => {
+    if (aiFieldBusy) return;
+    setAiFieldBusy(f.key);
+    try {
+      const r = await aiGenerateAnnouncementField({
+        fieldKey: f.key,
+        fieldLabel: f.label,
+        currentValue: metadata[f.key] || '',
+        context: {
+          title,
+          typeLabel: typeLabel[type],
+          content,
+          siblings: Object.fromEntries(
+            TYPE_META[type].filter(x => x.key !== f.key).map(x => [x.label, metadata[x.key] || '']),
+          ),
+        },
+      });
+      if (r.content) setMetadata(m => ({ ...m, [f.key]: r.content }));
+      else toast.error('AI 未返回内容，请稍后重试');
+    } catch (e) {
+      toast.error(userFacingMessage(e, 'AI 生成失败，请稍后重试'));
+    } finally {
+      setAiFieldBusy(null);
+    }
+  };
+
   /** 补遗「改变开标时间」：按项目编号解析 PMI 后预填当前轮开标时间（只读 refs 不建项目，
    *  已有值不覆盖；解析失败留空由用户填写）——查全视野（公告可能关联他人创建的项目） */
   const enableOpenTimeChange = async () => {
@@ -836,7 +865,16 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
                 : f)
               : TYPE_META[type]).map(f => (
               <div key={f.key} className={f.area ? 'sm:col-span-2' : ''}>
-                <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">{f.label}{f.required && <span className="text-[var(--danger)]"> *</span>}</label>
+                {/* AI 生成/优化（2026-12-09，与新建页同款）：仅长文本字段（area）——
+                    短文本多为事实性字段（文号/日期/联系方式），AI 易编造不加 */}
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-[var(--muted-foreground)]">{f.label}{f.required && <span className="text-[var(--danger)]"> *</span>}</label>
+                  {f.area && (
+                    <button type="button" onClick={() => aiGenerateField(f)} disabled={aiFieldBusy !== null} className="neu-btn-xs is-info gap-1">
+                      <Sparkles size={11} />{aiFieldBusy === f.key ? 'AI 生成中…' : (metadata[f.key] || '').trim() ? 'AI 优化' : 'AI 生成'}
+                    </button>
+                  )}
+                </div>
                 {f.area
                   ? <textarea value={metadata[f.key] || ''} placeholder={f.ph} onChange={e => setMetadata({ ...metadata, [f.key]: e.target.value })} onPaste={e => handleListFormatPaste(e, next => setMetadata({ ...metadata, [f.key]: next }))} className="neu-input h-20 resize-none" />
                   : f.date
