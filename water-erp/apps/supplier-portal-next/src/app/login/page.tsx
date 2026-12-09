@@ -15,7 +15,7 @@ import { PasswordResetRequestDialog } from "@/components/auth/password-reset-req
 import { CaLoginCard } from '@/components/ca-login-card';
 
 /**
- * 品牌蓝 · 新拟态登录卡（lp-* 样式移植自 Vue Login.vue）。
+ * 品牌蓝 · 新拟态登录卡（lp-* 样式）。
  * 不预填任何演示账号——硬编码真实种子凭证会让访客一键登录他企，属安全事故。
  * ACCOUNT_PENDING → 查询审核进度面板；TEMPORARY_EXPIRED → 邀请码续期面板。
  * 撤销申请入口在进度查询（2026-11-30 用户裁定）：审核中/退回补正的申请凭注册手机号 + 短信验证码自撤。
@@ -29,7 +29,6 @@ const STATUS_TEXT: Record<string, string> = {
   WITHDRAWN: "已撤回：本次申请已撤销，可重新注册；注册时填写公司名称可加载撤回前填写的资料。",
 };
 
-// 审批动作文案（2026-10-15）：时间线节点用
 // 时间线紧凑级名（全称带括号说明太长）
 const REVIEW_STAGE_TEXT_SHORT: Record<string, string> = {
   STAFF: "初审",
@@ -37,6 +36,7 @@ const REVIEW_STAGE_TEXT_SHORT: Record<string, string> = {
   ADMIN: "终审",
 };
 
+// 审批动作文案（2026-10-15）：时间线节点用
 const APPROVAL_ACTION_TEXT: Record<string, string> = {
   APPROVED: "通过",
   REJECTED: "拒绝",

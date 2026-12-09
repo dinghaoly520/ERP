@@ -218,7 +218,6 @@ export default function RoundQuotePage() {
 
   return (
     <div>
-      {/* 注：Vue 版传的是未声明的 subtitle prop（实际不渲染）；装饰组合已删，页面名仅存 sr-only */}
       <SpPageHero icon={Coins} title="多轮报价" sub="查看与响应采购发起的多轮报价" />
 
       <div className="mx-auto max-w-3xl p-6">

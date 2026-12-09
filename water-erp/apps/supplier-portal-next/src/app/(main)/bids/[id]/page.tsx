@@ -82,8 +82,6 @@ function fmtMetaDate(raw: any): string {
   return d.isValid() ? d.format("YYYY/MM/DD HH:mm") : String(raw);
 }
 
-/** 将纯文本公告格式化为 HTML（处理中文招标公告结构；已是 HTML 则原样返回） */
-
 function BidDetailInner() {
   const router = useRouter();
   const params = useParams();
@@ -113,8 +111,6 @@ function BidDetailInner() {
   // 谈判采购文件解密下载（2026-11-05）：弹窗收集密码后统一下载
   const [negoPwdOpen, setNegoPwdOpen] = useState(false);
   const [negoPending, setNegoPending] = useState<NegoFilesMeta | null>(null);
-
-  // ── AI 融合概览（采购内容 + 通知内容 + 两个时间）──
 
   // ── 招标文件要点（A-87）板块已按 2026-09-11 拍板移除（解析不可用造成长期空态）──
 
@@ -1065,7 +1061,7 @@ function BidDetailInner() {
   );
 }
 
-/** 项目详情 + AI 融合概览 + 招标文件下载（useSearchParams 需 Suspense 包裹） */
+/** 项目详情 + 采购文件下载（useSearchParams 需 Suspense 包裹） */
 export default function BidDetailPage() {
   return (
     <Suspense fallback={<LoadingBlock />}>

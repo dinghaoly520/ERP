@@ -20,7 +20,7 @@ import { LoadingBlock, SpButton } from "@/components/ui";
 import { SpPageHero } from "@/components/sp-page-hero";
 import "@/styles/pages/profile.css";
 
-/* 变更申请状态 → 徽标色 / 图标（与 ChangeRequest.vue 一致） */
+/* 变更申请状态 → 徽标色 / 图标 */
 const STATUS: Record<string, { label: string; color: string; icon: LucideIcon }> = {
   PENDING: { label: "已申请", color: "var(--warning)", icon: Clock },
   APPROVED: { label: "已同意", color: "var(--success)", icon: CheckCircle2 },
@@ -36,9 +36,8 @@ function since(ts: string): string {
 }
 
 /**
- * 资料变更申请记录（ChangeRequest.vue 移植）。
- * 注：Vue 源的「申请资料变更」弹窗属不可达死代码（无入口调用 openDialog）未移植；
- * 变更入口在 /profile 页「申请资料变更」按钮，本页仅含记录列表（加载/重试/时间线/空态）。
+ * 资料变更申请记录。
+ * 注：变更入口在 /profile 页「申请资料变更」按钮，本页仅含记录列表（加载/重试/时间线/空态）。
  */
 export default function ChangeRecordsPage() {
   const [loading, setLoading] = useState(true);
