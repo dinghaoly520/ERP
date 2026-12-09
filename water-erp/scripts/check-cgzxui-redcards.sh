@@ -142,14 +142,17 @@ scan_tsx "H3 扁平预设阴影" 'shadow-(lg|xl|2xl|3xl)([^a-zA-Z]|$)'
 #   带引号的键（"box-shadow": / 'boxShadow':）与方括号里的计算键（["boxShadow"]: / ['box-shadow']:），后面跟冒号；
 #   方括号里的键后面跟等号（el.style["box-shadow"] = …）；
 #   setProperty("box-shadow", …)。
+# 驼峰键与 setProperty 前面不能紧挨着字母、数字、下划线、$——名字里带着这个尾巴的不算（infoBoxShadow = …、resetProperty(…）；
+# 真写法前面是空格、花括号、点这些（el.style.boxShadow = …、{boxShadow: …}）。
 # 有意不认：自定义属性 "--box-shadow"（引号要紧挨着键，setProperty 的也一样）；带引号与计算键后面不是冒号的
 # （数组里的 'boxShadow'）与类型里的可选属性（boxShadow?:）；驼峰键不认连字符写法（box-shadow: 只会出现在字符串里的样式表文本里）；
 # setProperty 只认 "box-shadow"（"-webkit-box-shadow" 这种连字符前缀不认）；removeProperty、getPropertyValue 不是写。
 # 另：按行匹配，键与冒号（等号、括号、引号）之间换了行的不算。
 H4_QUOTE='["'"'"'`]'
 H4_CAMEL='((Webkit|webkit|Moz|moz|ms|O|o)B|b)oxShadow'
+H4_LEFT='(^|[^A-Za-z0-9_$])'  # 键的左边界：行首，或者一个不是字母、数字、下划线、$ 的字符
 H4_KEY="(${H4_CAMEL}|box-?[sS]hadow)"
-H4_PAT="(${H4_CAMEL}[[:space:]]*[:=]|(\\[[[:space:]]*)?${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*(\\][[:space:]]*)?:|\\[[[:space:]]*${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*\\][[:space:]]*=|setProperty[[:space:]]*\\([[:space:]]*${H4_QUOTE}box-shadow${H4_QUOTE})"
+H4_PAT="(${H4_LEFT}${H4_CAMEL}[[:space:]]*[:=]|(\\[[[:space:]]*)?${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*(\\][[:space:]]*)?:|\\[[[:space:]]*${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*\\][[:space:]]*=|${H4_LEFT}setProperty[[:space:]]*\\([[:space:]]*${H4_QUOTE}box-shadow${H4_QUOTE})"
 scan_tsx "H4 内联 boxShadow" "$H4_PAT"
 scan_tsx "H6 深色蒙层" 'bg-(black|slate-9|gray-9)[0-9a-zA-Z/]*'
 scan_tsx "H7 exp-alert 幽灵类" 'exp-alert' "apps/web/"

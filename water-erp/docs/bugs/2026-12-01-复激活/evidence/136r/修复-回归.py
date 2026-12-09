@@ -18,7 +18,8 @@
      A4  B2：多出来的行恰好是两套口径的差集，而且逐行读回源码，声明首层确实是 0 Npx Npx
      A5  B2：全量报告的 B2 段没到 80 行的上限（到了就是被截断了，提示段会静默少列）
   B  样例上逐个写法过一遍
-     B1  H4：三十一行样例——该报的十七行都报、不该报的十四行都没报
+     B1  H4：三十六行样例——该报的十九行都报、不该报的十七行都没报（其中五行钉左边界：键与 setProperty 前面
+         不能紧挨着字母、数字、下划线——名字以 oBoxShadow、BoxShadow 结尾的、名字里带着 setProperty 的不算）
      B2  扁平影：十八行样例——恰好列第 1、2、3、8、13、14 行（单层三种、第二层扁平、多行声明、首层扁平而第二层不扁平）
      B3  B4：只有一个文件的目录，那一行带文件名
      B4  --ci 配 --files：只有这次新认的写法的组件文件 → FAIL、退出码 1
@@ -56,7 +57,7 @@ FIRST_FLAT = re.compile(r'^0\s+[0-9.]+px\s+[0-9.]+px')          # 一层阴影�
 # H4 在 136p 修好时的那条正则（脚本里由 H4_QUOTE、H4_PAT 两行拼出来的那条），原样抄在这里
 OLD_H4_PAT = r"(boxShadow[[:space:]]*[:=]|(\[[[:space:]]*)?[\"'`]box-?[sS]hadow[\"'`][[:space:]]*(\][[:space:]]*)?:)"
 
-# H4 样例三十一行：（代码，136r 之前报不报，应当报不报，说明）
+# H4 样例三十六行：（代码，136r 之前报不报，应当报不报，说明）
 FORMS = [
     ('<div style={{ boxShadow: "inset 1px" }} />', True, True, '裸写（136p 起认）'),
     ('<div style={{ WebkitBoxShadow: "inset 1px" }} />', False, True, '厂商前缀 Webkit'),
@@ -89,6 +90,12 @@ FORMS = [
     ('const read = (el: HTMLElement) => el.style.boxShadow;', False, False, '属性读取（136p 起不认）'),
     ('const css = "box-shadow: 0 0 0 2px red";', False, False, '字符串里的样式表文本'),
     ('const css2 = `.x { box-shadow: inset 1px; }`;', False, False, '模板串里的样式表文本'),
+    # 下面五行钉左边界：驼峰键与 setProperty 前面不能紧挨着字母、数字、下划线（名字里带着这个尾巴的不算）
+    ('const infoBoxShadow = "inset 2px";', False, False, '名字以 oBoxShadow 结尾——不是带厂商前缀的键'),
+    ('const heroBoxShadow: string = "inset 2px";', False, False, '名字以 BoxShadow 结尾、带类型标注'),
+    ('function k(el: HTMLElement) { el.style.resetProperty("box-shadow", "inset 2px"); }', False, False, '名字里带着 setProperty 的另一个方法'),
+    ('<div style={{boxShadow:"inset 1px"}} />', True, True, '裸写、前面紧挨着花括号、没有空格'),
+    ('function l(el: HTMLElement) { (el as HTMLElement).style.boxShadow = "inset 2px"; }', True, True, '属性赋值、前面是右括号加点'),
 ]
 PREFIX_LEN = 3  # 样例文件开头三行是 export function P() { / return ( / <div>，写法从第 4 行起
 LINE = {i + PREFIX_LEN + 1: f for i, f in enumerate(FORMS)}
@@ -336,7 +343,7 @@ def main():
             print('        %s 第 %2d 行 %-26s 136r 之前%s 现在%s 应%s' % (
                 '  ' if ((n in got_lines) == should) else '★', n, note, '报' if was else '不报', '报' if n in got_lines else '不报', '报' if should else '不报'))
         record((not hung_1) and rc_1 == 0 and got_lines == SHOULD,
-               'B1 H4 三十一行样例：该报的 %d 行都报、不该报的 %d 行都没报' % (len(SHOULD), len(NEVER)),
+               'B1 H4 %d 行样例：该报的 %d 行都报、不该报的 %d 行都没报' % (len(LINE), len(SHOULD), len(NEVER)),
                '%s；报了 %s 行：%s' % (ran(hung_1, rc_1), len(got_lines), ','.join(str(x) for x in sorted(got_lines)) or '（没有）'))
 
         hung_2, rc_2, out_2 = run(tmp, ['--files', rel_smp('b2')])

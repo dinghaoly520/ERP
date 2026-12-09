@@ -14,7 +14,7 @@ diff 组要给 136r 修复之前的闸脚本（领取时的那一份，从 git �
 闸脚本的变异体由三套检查抓：本目录的「立票-复现.py」（验收）与「修复-回归.py」（补充回归），
 以及 136p 的补充回归（evidence/136p/修复-回归.py——它的 A3、E1 两项钉着 B2 的口径，C1、C2 两项钉着 H4 的口径）。
 每个变异体写明「必须变红」的项：这些项里有一项没红，就算存活（抓住 = 必须变红的项全红了）。
-另有四个等价变异体：改了也不影响输出，应当三套全绿——它们是对照组，证明这套检查不是见改动就红。
+另有五个等价变异体：改了也不影响输出，应当三套全绿——它们是对照组，证明这套检查不是见改动就红。
 
 修前修后对比脚本（evidence/136p/修复-差异.py，136r 给它加了 B2 段的例外规则）的变异体改坏的都是例外规则本身，
 必须被它自己的对照拦下——退出码 2，并在合计行里指明是哪个对照没报出不同；另有一个等价变异体（只改一处打印）
@@ -41,7 +41,7 @@ ITEM = re.compile(r'^(符合|不符合)  +(\S+)', re.M)
 B2_ANCHOR = r'/(^|[,:])[[:space:]]*0[[:space:]]+[0-9.]+px'
 H4_CAMEL_LINE = r"H4_CAMEL='((Webkit|webkit|Moz|moz|ms|O|o)B|b)oxShadow'"
 B4_CALL = r"grep_tsx -HrnE 'shadow-(sm|md)"
-H4_PAT_HEAD = r'H4_PAT="(${H4_CAMEL}[[:space:]]*[:=]|'
+H4_PAT_HEAD = r'H4_PAT="(${H4_LEFT}${H4_CAMEL}[[:space:]]*[:=]|'
 
 # （编号，说明，查找串，替换串，验收里必须变红的项，补充回归里必须变红的项，136p 补充回归里必须变红的项，是不是等价变异）
 GATE_MUTANTS = [
@@ -78,21 +78,28 @@ GATE_MUTANTS = [
     ('G20', '等价：H4 键里 [sS] 换个顺序',
      r'H4_KEY="(${H4_CAMEL}|box-?[sS]hadow)"', r'H4_KEY="(${H4_CAMEL}|box-?[Ss]hadow)"', set(), set(), set(), True),
     ('G11', 'H4 不认「方括号里的键后跟等号」',
-     r'?:|\\[[[:space:]]*${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*\\][[:space:]]*=|setProperty', r'?:|setProperty',
+     r'?:|\\[[[:space:]]*${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*\\][[:space:]]*=|${H4_LEFT}setProperty', r'?:|${H4_LEFT}setProperty',
      {'己'}, {'B1', 'B4'}, set(), False),
     ('G12', 'H4 不认 setProperty',
-     r'|setProperty[[:space:]]*\\([[:space:]]*${H4_QUOTE}box-shadow${H4_QUOTE})"', r')"',
+     r'|${H4_LEFT}setProperty[[:space:]]*\\([[:space:]]*${H4_QUOTE}box-shadow${H4_QUOTE})"', r')"',
      {'己', '庚'}, {'B1', 'B4'}, set(), False),
     ('G13', 'H4 的 setProperty：引号不必紧挨着键（自定义属性 --box-shadow 也被报）',
      r'${H4_QUOTE}box-shadow${H4_QUOTE})"', r'${H4_QUOTE}[-a-zA-Z]*box-shadow${H4_QUOTE})"',
      {'己'}, {'B1', 'B5'}, set(), False),
     ('G14', 'H4 的驼峰键连字符串里的连字符写法也认（box-shadow: 出现在字符串里就被报）',
-     H4_PAT_HEAD, r'H4_PAT="(${H4_KEY}[[:space:]]*[:=]|', {'己'}, {'B1', 'B5'}, set(), False),
+     H4_PAT_HEAD, r'H4_PAT="(${H4_LEFT}${H4_KEY}[[:space:]]*[:=]|', {'己'}, {'B1', 'B5'}, set(), False),
     ('G15', 'H4 带引号与计算键后面不再要求冒号（数组元素、removeProperty 也被报）',
      r'(\\][[:space:]]*)?:|\\[[[:space:]]*${H4_QUOTE}', r'(\\][[:space:]]*)?|\\[[[:space:]]*${H4_QUOTE}',
      {'己'}, {'B1', 'B5'}, {'C1', 'C2'}, False),
     ('G16', 'H4 的驼峰键不再认赋值（boxShadow = … 漏认）',
-     H4_PAT_HEAD, r'H4_PAT="(${H4_CAMEL}[[:space:]]*:|', set(), {'B1'}, {'C1', 'C2'}, False),
+     H4_PAT_HEAD, r'H4_PAT="(${H4_LEFT}${H4_CAMEL}[[:space:]]*:|', set(), {'B1'}, {'C1', 'C2'}, False),
+    # —— H4：左边界 ——
+    ('G21', 'H4 的驼峰键去掉左边界（infoBoxShadow = … 这种名字也被报）',
+     r'H4_PAT="(${H4_LEFT}${H4_CAMEL}[[:space:]]*[:=]|', r'H4_PAT="(${H4_CAMEL}[[:space:]]*[:=]|', set(), {'B1', 'B5'}, set(), False),
+    ('G22', 'H4 的 setProperty 去掉左边界（resetProperty(…) 这种名字也被报）',
+     r'|${H4_LEFT}setProperty', r'|setProperty', set(), {'B1', 'B5'}, set(), False),
+    ('G23', '等价：H4 左边界那个字符类里的字母换个大小写写法',
+     r"H4_LEFT='(^|[^A-Za-z0-9_$])'", r"H4_LEFT='(^|[^a-zA-Z0-9_$])'", set(), set(), set(), True),
 ]
 
 # 修前修后对比脚本的变异体：（编号，说明，查找串，替换串，应当看到的合计行里的那句话；等价变异为 None）
