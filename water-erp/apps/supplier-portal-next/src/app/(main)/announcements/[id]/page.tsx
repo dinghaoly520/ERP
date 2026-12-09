@@ -228,12 +228,26 @@ export default function AnnouncementDetailPage() {
       if (!meta.deadline && meta.newDeadline) meta.deadline = meta.newDeadline;
     }
     // 项目编号上移至发布时间行（2026-11-23 用户裁定）：不与关键信息芯片混排
-    // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名
+    // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名；
+  // 多家中标（同日）：中标供应商/价格按中标行聚合（无标记回退第一家，存量单家零变化）——
+  // 聚合值写回 meta 副本，chip 渲染（fmtMeta(metaFields.meta[f.key])）原路径零改动
   const valueLabel = meta.bidderPriceMode === "discount" ? "折扣比例" : meta.bidderPriceMode === "score" ? "综合评分" : "中标价格";
+  const winnerRows = [
+    { name: meta.bidder1Name, price: meta.bidder1Price, win: meta.bidder1Winner },
+    { name: meta.bidder2Name, price: meta.bidder2Price, win: meta.bidder2Winner },
+    { name: meta.bidder3Name, price: meta.bidder3Price, win: meta.bidder3Winner },
+  ].filter((r) => r.name);
+  const markedWinners = winnerRows.filter((r) => r.win === "1");
+  const effectiveWinners = markedWinners.length > 0 ? markedWinners : winnerRows.slice(0, 1);
+  const metaAgg = { ...meta };
+  if (effectiveWinners.length >= 2) {
+    metaAgg.bidder1Name = effectiveWinners.map((r) => r.name).join("、");
+    metaAgg.bidder1Price = effectiveWinners.map((r) => r.price).filter(Boolean).join("、");
+  }
   const fields = (ANNO_TYPE_META[announcement?.type] || [])
-    .filter((f) => f.key !== "projectCode" && meta[f.key])
+    .filter((f) => f.key !== "projectCode" && metaAgg[f.key])
     .map((f) => (f.key === "bidder1Price" ? { ...f, label: valueLabel } : f));
-    return { short: fields.filter((f) => !f.area), area: fields.filter((f) => f.area), meta };
+    return { short: fields.filter((f) => !f.area), area: fields.filter((f) => f.area), meta: metaAgg };
   }, [announcement]);
 
   return (

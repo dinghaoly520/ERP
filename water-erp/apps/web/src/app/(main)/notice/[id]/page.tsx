@@ -309,6 +309,18 @@ function renderMeta(ann: AnnouncementListItem) {
     const vl = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标价格';
     const i = baseFields.findIndex((f) => f.key === 'bidder1Price');
     if (i >= 0) baseFields[i] = { ...baseFields[i], label: vl };
+    // 多家中标（2026-12-08）：中标供应商/价格按中标行聚合（无标记回退第一家，存量单家零变化）
+    const winnerRows = [
+      { name: meta.bidder1Name, price: meta.bidder1Price, win: meta.bidder1Winner },
+      { name: meta.bidder2Name, price: meta.bidder2Price, win: meta.bidder2Winner },
+      { name: meta.bidder3Name, price: meta.bidder3Price, win: meta.bidder3Winner },
+    ].filter((r) => r.name);
+    const marked = winnerRows.filter((r) => r.win === '1');
+    const winners = marked.length > 0 ? marked : winnerRows.slice(0, 1);
+    if (winners.length >= 2) {
+      meta.bidder1Name = winners.map((r) => r.name).join('、');
+      meta.bidder1Price = winners.map((r) => r.price).filter(Boolean).join('、');
+    }
   }
   if (ann.type === 'ADDENDUM') {
     baseFields.push(

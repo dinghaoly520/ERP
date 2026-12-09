@@ -15,6 +15,9 @@ export const PUBLIC_ANNOUNCEMENT_METADATA_KEYS: ReadonlySet<string> = new Set([
   'downloadDeadline', 'deadline', 'openTime', 'contact', 'downloadMode', 'requirements', 'applyDeadline',
   'documents', 'validUntil', 'title', 'winner', 'amount', 'period', 'publicityPeriod', 'objection',
   'bidder1Name', 'bidder1Price', 'bidderPriceMode', // bidderPriceMode：公示列模式（2026-12-08）——门户「中标价格」标签随列名（折扣比例/综合评分）
+  // 多家中标（2026-12-08）：关键信息「中标供应商/中标价格」按 winner 行聚合——兄弟行与中标标记
+  'bidder2Name', 'bidder2Price', 'bidder3Name', 'bidder3Price',
+  'bidder1Winner', 'bidder2Winner', 'bidder3Winner',
   'remark', 'contractCode', 'supplierName', 'signedAt', 'result',
   'changeRound', 'sourceAnnouncement', 'changeReason', 'quality', 'experts', 'docNo', 'issuer',
   'effectiveDate', 'status', 'scope', 'impactScope', 'schedule', 'guide', 'support',

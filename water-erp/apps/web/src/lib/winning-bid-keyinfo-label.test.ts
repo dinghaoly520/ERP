@@ -35,6 +35,21 @@ test("四个出字面：bidder1Price 标签按 bidderPriceMode 派生（折扣�
   }
 });
 
+test("多家聚合：四面按中标行（bidderNWinner）聚合名称/价格，无标记回退第一家", () => {
+  const surfaces: Array<[string, string]> = [
+    ["管理端详情", "../app/(main)/notice/[id]/page.tsx"],
+    ["公告查看页", "../app/notice-view/[id]/page.tsx"],
+    ["公开门户", "../../../public-portal/src/app/announcements/[id]/page.tsx"],
+    ["供应商门户", "../../../supplier-portal-next/src/app/(main)/announcements/[id]/page.tsx"],
+  ];
+  for (const [name, path] of surfaces) {
+    const src = read(path);
+    assert.ok(src.includes("bidder1Winner"), `${name}：读中标标记`);
+    assert.ok(/marked(Winners)?\.length > 0 \? marked(Winners)?/.test(src), `${name}：无标记回退第一家`);
+    assert.ok(/\.map\(\(r\) => r\.name\)\.join\(['"]、['"]\)/.test(src), `${name}：名称顿号聚合`);
+  }
+});
+
 test("管理端编辑网格同口径（编辑表单里的「中标价格」标签也随模式）", () => {
   assert.ok(
     adminDetail.includes("type === 'WIN_BID_NOTICE'\n              ? TYPE_META[type].map((f) => f.key === 'bidder1Price'"),
