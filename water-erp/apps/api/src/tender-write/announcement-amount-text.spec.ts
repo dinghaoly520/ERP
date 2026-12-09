@@ -284,6 +284,10 @@ describe('中标公告多候选行（>3 家）扩行', () => {
     }
     expect(text).toContain('第四名');
     expect(text).toContain('第八名');
+    // 结构完整性（2026-12-08 打不开实录）：克隆行曾因 '</w:tr>'+6 截断成残缺开标签——
+    // 文本断言拦不住（w:t 提取不受标签残缺影响），必须查标签配平
+    expect((adjusted.match(/<w:tr[ >]/g) || []).length).toBe((adjusted.match(/<\/w:tr>/g) || []).length);
+    expect((adjusted.match(/<w:tc>/g) || []).length).toBe((adjusted.match(/<\/w:tc>/g) || []).length);
   });
 
   it('拆分占位符形态钉死：原始模板 XML 无完整 {{投标单位3}}（回归闸——若模板被重新制作为整 run，此断言可更新）', async () => {

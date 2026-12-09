@@ -930,7 +930,8 @@ export class TenderWriteService {
     const trEnd = xml.indexOf('</w:tr>', trStart);
     if (trEnd === -1) return null;
 
-    return xml.substring(trStart, trEnd + 6);
+    // '</w:tr>' 长 7——此前照抄 '</w:p>' 的 +6 截掉 '>'，克隆行成残缺开标签（文档打不开）
+    return xml.substring(trStart, trEnd + 7);
   }
 
   /** Find the end position (after </w:tr>) of the Nth bidder row */
@@ -953,7 +954,7 @@ export class TenderWriteService {
     const trEnd = xml.indexOf('</w:tr>', trStart);
     if (trEnd === -1) return -1;
 
-    return trEnd + 6;
+    return trEnd + 7;
   }
 
   /** Delete the Nth bidder data row from the XML */
@@ -976,7 +977,7 @@ export class TenderWriteService {
     const trEnd = xml.indexOf('</w:tr>', trStart);
     if (trEnd === -1) return xml;
 
-    return xml.substring(0, trStart) + xml.substring(trEnd + 6);
+    return xml.substring(0, trStart) + xml.substring(trEnd + 7);
   }
 
   /**
