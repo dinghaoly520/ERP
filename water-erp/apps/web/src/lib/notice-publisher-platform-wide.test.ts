@@ -5,7 +5,8 @@ import { stripComments } from "./__tests__/helpers/strip-comments";
 
 /**
  * 发布单位 admin 可选「/」（平台级公告，2026-12-08 用户裁定三项口径）：
- * ① /notice/new admin 渲染原生 select（notice 域裁定：编写模块下拉保持原生）——
+ * ① /notice/new admin 渲染 SearchSelect（2026-12-09 用户点名对齐注册页公司选择——
+ *    notice 域「下拉保持原生」裁定的显式例外，勿推及其他编写域下拉）——
  *    「/（适用所有公司）」置顶 + 全部公司；② create 载荷按选择带 platformWide /
  *    publisherCompanyId（仅 admin、仅新建——update 不改归属）；③ 各展示面发布单位
  *    为空显示「/」。页面带路由与接口跑不了行为测试，用「读源码」守接线。
@@ -17,17 +18,25 @@ function src(rel: string): string {
 
 const newPage = src("../app/(main)/notice/new/page.tsx");
 
-test("新建页：admin 渲染原生 select（含「/（适用所有公司）」置顶选项 + 公司列表）", () => {
+test("新建页：admin 渲染 SearchSelect（注册页公司选择同款；「/（适用所有公司）」置顶 + 公司列表）", () => {
+  assert.ok(
+    newPage.includes("import { SearchSelect } from '@/components/workbench/search-select'"),
+    "发布单位应使用 SearchSelect（与注册页 UnitSearchSelect 同一规范形态）",
+  );
   const selectHit = newPage.includes('value={publisherChoice ?? myCompanyId}');
-  assert.ok(selectHit, "admin 的发布单位应为原生 select，选中值=显式选择 ?? 登录人公司");
+  assert.ok(selectHit, "选中值=显式选择 ?? 登录人公司（数据流不变，仅换呈现层）");
+  assert.ok(
+    newPage.includes("onPick={o => setPublisherChoice(o.value)}"),
+    "onPick 应回写 publisherChoice（按公司 id，与原生 onChange 同语义）",
+  );
 
   assert.ok(
-    newPage.includes('<option value="__platform__">/（适用所有公司）</option>'),
+    newPage.includes("{ value: '__platform__', label: '/（适用所有公司）' }"),
     "「/（适用所有公司）」应为置顶选项（value=__platform__）",
   );
   assert.ok(
-    /companies\.map\(\(?c\)?\s*=>\s*<option/.test(newPage),
-    "公司列表应逐家渲染 option",
+    /companies\.map\(c => \(\{ value: c\.id, label: c\.name \}\)\)/.test(newPage),
+    "公司列表应逐家转为选项（value=公司 id）",
   );
 
   // 非 admin 维持只读展示（原 disabled input 分支仍在）

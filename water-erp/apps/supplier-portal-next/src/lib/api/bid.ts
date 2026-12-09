@@ -20,6 +20,13 @@ export interface SupplierBidClarification {
   updatedAt: string;
 }
 
+/** 意向的派生状态（服务端单一事实源，2026-12-09）：能否确认 / 能否取消 / 取消截止时刻（确认时刻 + 24 小时） */
+export interface BidIntentState {
+  intentConfirmable: boolean;
+  intentCancellable: boolean;
+  intentCancelDeadline: string | null;
+}
+
 export const bidApi = {
   // 投标机会列表（供应商端，仅公开字段）
   listProjects(params?: { page?: number; pageSize?: number; search?: string; scope?: string }) {
@@ -42,9 +49,12 @@ export const bidApi = {
   getMyOutcome(projectId: string) {
     return api.get<any>(`/supplier-portal/bid-projects/${projectId}/my-outcome`);
   },
-  /** 确认参与意向（2026-11-12）：公开项目投递前置；幂等、不可撤回 */
+  /** 确认参与意向（2026-11-12）：公开项目投递前置；幂等。确认后 24 小时内可取消（2026-12-09），返回里带取消窗口 */
   confirmIntent: (projectId: string) =>
-    api.post<{ confirmed: true; confirmedAt: string }>(`/supplier-portal/bid-projects/${projectId}/confirm-intent`),
+    api.post<BidIntentState & { confirmed: true; confirmedAt: string }>(`/supplier-portal/bid-projects/${projectId}/confirm-intent`),
+  /** 取消参与意向（2026-12-09）：确认后 24 小时内、项目仍在投标期、未投递标书；返回取消后的状态（能否重新确认） */
+  cancelIntent: (projectId: string) =>
+    api.post<BidIntentState & { cancelled: true }>(`/supplier-portal/bid-projects/${projectId}/cancel-intent`),
   // 谈判采购文件（受邀项目，获取窗口内可下载）
   getNegotiationFiles(projectId: string) {
     return api.get<any>(`/supplier-portal/bid-projects/${projectId}/negotiation-files`);

@@ -97,7 +97,22 @@ function MetaBlock({ ann }: { ann: AnnouncementListItem }) {
     if (!meta.deadline && meta.newDeadline) meta.deadline = meta.newDeadline;
   }
   const hasVal = (f: { key: string }) => !!meta[f.key] || (f.key === 'amount' && meta.winner?.price != null);
-  const allFields = (TYPE_META[ann.type] || []).filter(hasVal);
+  // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名；
+  // 多家中标（同日）：中标供应商/价格按中标行聚合写回 meta（无标记回退第一家，存量单家零变化）
+  const valueLabel = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标价格';
+  const winnerRows = [
+    { name: meta.bidder1Name, price: meta.bidder1Price, win: meta.bidder1Winner },
+    { name: meta.bidder2Name, price: meta.bidder2Price, win: meta.bidder2Winner },
+    { name: meta.bidder3Name, price: meta.bidder3Price, win: meta.bidder3Winner },
+  ].filter((r) => r.name);
+  const marked = winnerRows.filter((r) => r.win === '1');
+  const winners = marked.length > 0 ? marked : winnerRows.slice(0, 1);
+  if (winners.length >= 2) {
+    meta.bidder1Name = winners.map((r) => r.name).join('、');
+    meta.bidder1Price = winners.map((r) => r.price).filter(Boolean).join('、');
+  }
+  const allFields = (TYPE_META[ann.type] || []).filter(hasVal)
+    .map((f) => (f.key === 'bidder1Price' ? { ...f, label: valueLabel } : f));
   if (allFields.length === 0) return null;
   const shortFields = allFields.filter(f => !f.area);
   const areaFields = allFields.filter(f => f.area);

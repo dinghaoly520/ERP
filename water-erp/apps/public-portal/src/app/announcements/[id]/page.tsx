@@ -118,7 +118,20 @@ export default function AnnouncementDetailPage() {
           {!item.titleOnly && (() => {
             // 存量补遗只带 newOpenTime/newDeadline：先归一到 openTime/deadline，两行才显示得出来
             const meta = withAddendumTimeFallback(item.type, item.metadata || {});
-            const fields = (ANNOUNCEMENT_TYPE_META[item.type] || []).filter(f => f.key !== 'projectCode' && meta[f.key]);
+            // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名；
+            // 多家中标（同日）：中标供应商/价格按中标行聚合（无标记回退第一家，存量单家零变化）
+            const valueLabel = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标价格';
+            const winnerRows = [
+              { name: meta.bidder1Name, price: meta.bidder1Price, win: meta.bidder1Winner },
+              { name: meta.bidder2Name, price: meta.bidder2Price, win: meta.bidder2Winner },
+              { name: meta.bidder3Name, price: meta.bidder3Price, win: meta.bidder3Winner },
+            ].filter((r) => r.name);
+            const markedWinners = winnerRows.filter((r) => r.win === '1');
+            const effectiveWinners = markedWinners.length > 0 ? markedWinners : winnerRows.slice(0, 1);
+            const multiWinner = effectiveWinners.length >= 2;
+            const fields = (ANNOUNCEMENT_TYPE_META[item.type] || [])
+              .filter(f => f.key !== 'projectCode' && meta[f.key])
+              .map(f => (f.key === 'bidder1Price' ? { ...f, label: valueLabel } : f));
             if (fields.length === 0) return null;
             const shortFields = fields.filter(f => !f.area);
             const areaFields = fields.filter(f => f.area);
@@ -142,6 +155,10 @@ export default function AnnouncementDetailPage() {
               } else if (f.key === 'downloadMode') {
                 const v = String(meta.downloadMode ?? '');
                 value = v === 'encrypted' ? '解密下载' : v === 'paid' ? '付费下载' : '免费下载';
+              } else if (multiWinner && f.key === 'bidder1Name') {
+                value = effectiveWinners.map((r) => r.name).join('、');
+              } else if (multiWinner && f.key === 'bidder1Price') {
+                value = effectiveWinners.map((r) => r.price).filter(Boolean).join('、');
               } else {
                 value = formatMetaValue(f, meta[f.key]);
               }

@@ -481,12 +481,19 @@ export class SupplierPortalController {
     return this.portalService.getBidProject(id, await this.getSupplierId(req.user?.sub));
   }
 
-  // 确认参与意向（2026-11-12 履约闭环）：仅公开项目；单向不可撤回；幂等
+  // 确认参与意向（2026-11-12 履约闭环）：仅公开项目；幂等；确认后 24 小时内可取消（2026-12-09）
   @Post('bid-projects/:id/confirm-intent')
   @ApiOperation({ summary: '确认参与意向' })
   async confirmBidIntent(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
     return this.portalService.confirmBidIntent(supplierId, id, getClientIp(req));
+  }
+
+  @Post('bid-projects/:id/cancel-intent')
+  @ApiOperation({ summary: '取消参与意向（确认后 24 小时内、未投递标书）' })
+  async cancelBidIntent(@Request() req: any, @Param('id') id: string) {
+    const supplierId = await this.getSupplierId(req.user.sub);
+    return this.portalService.cancelBidIntent(supplierId, id);
   }
 
   @Get('bid-projects/:id/overview')

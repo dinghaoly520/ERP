@@ -104,7 +104,7 @@ describe('投影的边界', () => {
   });
 
   it('白名单 45 个键，敏感键一个都不在', () => {
-    expect(PUBLIC_ANNOUNCEMENT_METADATA_KEYS.size).toBe(45);
+    expect(PUBLIC_ANNOUNCEMENT_METADATA_KEYS.size).toBe(53); // 2026-12-08 +bidderPriceMode 与多家中标聚合 7 键（兄弟行+中标标记）
     expect([...SHELL_ANNOUNCEMENT_METADATA_KEYS].sort()).toEqual(['deadline', 'projectCode']);
     const sensitive = ['downloadPassword', 'restrictedSupplierIds', 'recycle', 'selectedTenderObjectKey', 'selectedTenderFileName', 'sunshinePublish', 'scheduledPublishError', 'scheduledPublishDate', 'contactEmail', 'contactPhone', 'supervisionContact', 'projectOverview', 'visibility', 'notifyOnPublish', 'winCandidates', 'announcementStart', 'announcementEnd'];
     expect(sensitive.filter((k) => PUBLIC_ANNOUNCEMENT_METADATA_KEYS.has(k))).toEqual([]);
@@ -166,7 +166,7 @@ describe('门户契约：白名单盖住两个门户实际读取的字段', () =
     // newOpenTime / newDeadline：存量补遗公告的调整后开标时间/递交截止只存在这两个键里。
     // 2026-12-08 两个门户的补遗字段表改读 openTime / deadline（字段表里不再有这两个键），
     // 旧公告靠详情页兜底读取——所以它们留在白名单里，算「表外直接读取的键」。
-    expect(outsideTable).toEqual(['downloadPeriod', 'newDeadline', 'newOpenTime', 'objectionContact']);
+    expect(outsideTable).toEqual(['bidder1Winner', 'bidder2Name', 'bidder2Price', 'bidder2Winner', 'bidder3Name', 'bidder3Price', 'bidder3Winner', 'bidderPriceMode', 'downloadPeriod', 'newDeadline', 'newOpenTime', 'objectionContact']); // 模式/兄弟行/中标标记：详情页标签派生与多家聚合用（2026-12-08）
     // 表外的每一个键都得有详情页真的在读——没人读的就是闲置键，该从白名单里拿掉
     const readSomewhere = new Set(DETAIL_PAGES.flatMap(([, file]) => [...directReadsOf(file)]));
     expect(outsideTable.filter((k) => !readSomewhere.has(k))).toEqual([]);

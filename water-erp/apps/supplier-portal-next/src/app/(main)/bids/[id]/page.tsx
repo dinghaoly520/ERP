@@ -9,7 +9,7 @@ import {
   FileText, TriangleAlert, Lock, Upload, Download, ArrowLeft,
   CircleX, CircleCheck, Info, KeyRound, Copy, Check, Coins, Trophy, Paperclip, FileCheck,
 } from "lucide-react";
-import { bidApi } from "@/lib/api/bid";
+import { bidApi, type BidIntentState } from "@/lib/api/bid";
 import { TenderClarificationCard } from "@/components/tender-clarification-card";
 import { CaReceiptSignButton } from "@/components/ca-receipt-sign-button";
 import { normalizeAnnouncementContentHtml } from '@/lib/announcement-prose';
@@ -20,7 +20,8 @@ import { authedFileAction, saveBlob } from "@/lib/authed-file";
 import { downloadNegotiationFilesGated, NegoPasswordDialog, type NegoFilesMeta } from "@/components/nego-download";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { InvitationDocxPreview } from "@/components/invitation-docx-preview";
-import { BidIntentDialog } from "@/components/bid-intent-dialog";
+import { BidIntentCancelDialog, BidIntentDialog } from "@/components/bid-intent-dialog";
+import { intentButtonState } from "@/lib/bid-intent-button";
 import { intentGateBlocks } from "@/components/submitted-bid-summary";
 import { ProjectNotFound, PROJECT_LIST_HREF } from "@/components/project-not-found";
 import { SpButton, SpInput, SpDialog, LoadingBlock } from "@/components/ui";
@@ -191,11 +192,29 @@ function BidDetailInner() {
   // 维持原样；那时的回执信息在页面底部的投标回执卡。
   const submitted = submission?.status === "submitted"
     && ["DOWNLOAD", "SUBMIT"].includes(project?.stage ?? "");
-  // ── 拟参与意向（2026-11-12 履约闭环）：未确认前不可投递 ──
+  // ── 拟参与意向（2026-11-12 履约闭环）：未确认前不可投递；确认后 24 小时内可取消（2026-12-09）──
   const [intentOpen, setIntentOpen] = useState(false);
-  const [intentOverride, setIntentOverride] = useState<string | null>(null); // 确认后即时态（loadAll 会带 myIntentConfirmedAt，重载后自然对齐）
+  const [intentCancelOpen, setIntentCancelOpen] = useState(false);
+  // 意向即时态：确认/取消成功后用接口返回的状态盖住 project 上的同名字段（不整页重读；重读后自然对齐）
+  const [intentLive, setIntentLive] = useState<(BidIntentState & { confirmedAt: string | null }) | null>(null);
   const intentThenSubmitRef = useRef(false);
-  const myIntentConfirmedAt = intentOverride ?? project?.myIntentConfirmedAt ?? null;
+  const intentNow = intentLive
+    ? intentLive
+    : {
+        confirmedAt: project?.myIntentConfirmedAt ?? null,
+        intentConfirmable: !!project?.intentConfirmable,
+        intentCancellable: !!project?.intentCancellable,
+        intentCancelDeadline: project?.intentCancelDeadline ?? null,
+      };
+  const myIntentConfirmedAt = intentNow.confirmedAt;
+  // 按钮：拟参与 / 取消参与（确认后 24 小时内、未开标、未投递）/ 已确认参与；过了取消截止时刻由 30 秒重算翻回
+  const intentButton = intentButtonState({
+    intentApplicable: project?.intentApplicable,
+    confirmed: !!myIntentConfirmedAt,
+    intentConfirmable: !!intentNow.intentConfirmable,
+    intentCancellable: !!intentNow.intentCancellable,
+    intentCancelDeadline: intentNow.intentCancelDeadline,
+  }, serverNowMs());
   // 采购口径（2026-11-03）：招标不得泛指——仅方式名含「招标」用「招标」措辞（邀请招标本就无此按钮，实际命中=公开招标）
   const intentLabel = `拟参与本次${(project?.procurementMethod || "").includes("招标") ? "招标" : "采购"}`;
   // B4-1（2026-09-30）：去掉 Math.max 兜底——ABORTED（-1）曾被吞成 0，进度条把「下载中」
@@ -521,15 +540,22 @@ function BidDetailInner() {
                   )}
                 </span>
                 <div className="neu-btn-group">
-                  {project.intentApplicable && (project.intentConfirmable || myIntentConfirmedAt) && (
-                    <button
-                      type="button"
-                      className={`neu-btn-soft${myIntentConfirmedAt ? "" : " intent-cta"}`}
-                      disabled={!!myIntentConfirmedAt}
-                      onClick={() => { intentThenSubmitRef.current = false; setIntentOpen(true); }}
-                    >
-                      {myIntentConfirmedAt ? "已确认参与" : intentLabel}
-                    </button>
+                  {project.intentApplicable && intentButton !== "hidden" && (
+                    intentButton === "cancel" ? (
+                      /* 确认后 24 小时内可取消（2026-12-09）；常规样式——不及「拟参与」那样强调 */
+                      <button type="button" className="neu-btn-soft" onClick={() => setIntentCancelOpen(true)}>
+                        取消参与
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`neu-btn-soft${intentButton === "confirm" ? " intent-cta" : ""}`}
+                        disabled={intentButton === "confirmed"}
+                        onClick={() => { intentThenSubmitRef.current = false; setIntentOpen(true); }}
+                      >
+                        {intentButton === "confirm" ? intentLabel : "已确认参与"}
+                      </button>
+                    )
                   )}
                   <button
                     type="button"
@@ -1051,13 +1077,24 @@ function BidDetailInner() {
         projectId={projectId}
         projectName={project?.name}
         onClose={() => { setIntentOpen(false); intentThenSubmitRef.current = false; }}
-        onConfirmed={(confirmedAt) => {
-          setIntentOverride(confirmedAt);
+        onConfirmed={({ confirmedAt, ...intent }) => {
+          setIntentLive({ ...intent, confirmedAt });
           if (intentThenSubmitRef.current) {
             intentThenSubmitRef.current = false;
             router.push(`/bids/${projectId}/submit`);
           }
         }}
+      />
+      {/* 取消参与意向弹窗（2026-12-09）：确认后 24 小时内 */}
+      <BidIntentCancelDialog
+        open={intentCancelOpen}
+        projectId={projectId}
+        projectName={project?.name}
+        deadlinePassed={!!project?.deadline && new Date(project.deadline).getTime() <= serverNowMs()}
+        onClose={() => setIntentCancelOpen(false)}
+        // 取消后回到未确认：能否重新确认看接口返回（截标前可以）
+        onCancelled={(state) =>
+          setIntentLive({ intentConfirmable: state.intentConfirmable, intentCancellable: false, intentCancelDeadline: null, confirmedAt: null })}
       />
     </div>
   );
