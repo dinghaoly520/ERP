@@ -697,6 +697,10 @@ function WinningBidAnnouncementPreview({
 
   const hasBidders = bidderRows.length > 0;
   const remark = (draft as Record<string, string>).bidder1Remark ?? "";
+  // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下预览占位符随列名——
+  // {{报价N}} → {{折扣比例N}} / {{综合评分N}}（导出侧未填「请填写××N」同口径）
+  const priceMode = (draft as Record<string, string>).bidderPriceMode ?? "";
+  const valueLabel = priceMode === "discount" ? "折扣比例" : priceMode === "score" ? "综合评分" : "报价";
 
   // 中标行集合（2026-12-08 多家中标）：勾选「中标」的行；无任何勾选回退第一名（存量草稿零变化）
   const winnerEntries: Array<{ name: string; price: string }> = [];
@@ -798,7 +802,7 @@ function WinningBidAnnouncementPreview({
                     <td className="border border-[rgba(200,210,230,0.6)] px-3 py-2 text-center text-sm">
                       {PV(
                         bidder.price,
-                        `{{报价${idx + 1}}}`,
+                        `{{${valueLabel}${idx + 1}}}`,
                         `bidder${idx + 1}Price` as AnnouncementFieldKey,
                       )}
                     </td>
@@ -845,13 +849,13 @@ function WinningBidAnnouncementPreview({
               {PV(draft.projectName, "{{项目名称}}", "projectName")}的中标单位为
               {PV(draft.bidder1Name, "{{投标单位1}}", "bidder1Name")}
               ，{(draft as Record<string, string>).bidderPriceMode === "score"
-                ? <>中标综合得分为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+                ? <>中标综合得分为{PV(draft.bidder1Price, `{{${valueLabel}1}}`, "bidder1Price")}。</>
                 : (draft as Record<string, string>).bidderPriceMode === "discount"
-                ? <>中标折扣为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+                ? <>中标折扣为{PV(draft.bidder1Price, `{{${valueLabel}1}}`, "bidder1Price")}。</>
                 : isTextAmount(draft.bidder1Price)
-                  ? <>中标金额为{PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}。</>
+                  ? <>中标金额为{PV(draft.bidder1Price, `{{${valueLabel}1}}`, "bidder1Price")}。</>
                   : <>中标金额为人民币{numberToChineseAmount(draft.bidder1Price) || draft.bidder1Price}（¥
-              {PV(draft.bidder1Price, "{{报价1}}", "bidder1Price")}）（含税价）。</>}
+              {PV(draft.bidder1Price, `{{${valueLabel}1}}`, "bidder1Price")}）（含税价）。</>}
             </p>
           )}
         </div>

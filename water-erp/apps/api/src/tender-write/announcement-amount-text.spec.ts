@@ -354,3 +354,24 @@ describe('中标公告综合评分模式', () => {
     expect(text).not.toContain('中标金额为人民币'); // 第六点无金额句式（第三点限价的（含税价）与此无关）
   });
 });
+
+/** 占位符随公示列模式（2026-12-08 用户裁定）：折扣/评分模式下未填提示随列名——
+ *  导出「请填写折扣比例1」「请填写综合评分1」（targetText 仍对模板 {{报价N}}）；预览同口径。 */
+describe('公示列未填提示随模式', () => {
+  it('折扣模式：第一家未填 → 请填写折扣比例1（高亮）', () => {
+    const plan = buildWinningBidAnnouncementPlan({
+      projectName: '钻机采购', bidderPriceMode: 'discount',
+      bidder1Name: '某供应商',
+    } as any);
+    const r = plan.find((x) => x.targetText === '报价1')!;
+    expect(r.replacementText).toBe('请填写折扣比例1');
+    expect(r.highlight).toBe(true);
+  });
+
+  it('综合评分模式：第一家未填 → 请填写综合评分1；报价模式回归 → 请填写报价1', () => {
+    const score = buildWinningBidAnnouncementPlan({ projectName: 'P', bidderPriceMode: 'score', bidder1Name: '某供应商' } as any);
+    expect(score.find((x) => x.targetText === '报价1')!.replacementText).toBe('请填写综合评分1');
+    const price = buildWinningBidAnnouncementPlan({ projectName: 'P', bidder1Name: '某供应商' } as any);
+    expect(price.find((x) => x.targetText === '报价1')!.replacementText).toBe('请填写报价1');
+  });
+});
