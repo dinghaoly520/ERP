@@ -228,7 +228,11 @@ export default function AnnouncementDetailPage() {
       if (!meta.deadline && meta.newDeadline) meta.deadline = meta.newDeadline;
     }
     // 项目编号上移至发布时间行（2026-11-23 用户裁定）：不与关键信息芯片混排
-    const fields = (ANNO_TYPE_META[announcement?.type] || []).filter((f) => f.key !== "projectCode" && meta[f.key]);
+    // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名
+  const valueLabel = meta.bidderPriceMode === "discount" ? "折扣比例" : meta.bidderPriceMode === "score" ? "综合评分" : "中标价格";
+  const fields = (ANNO_TYPE_META[announcement?.type] || [])
+    .filter((f) => f.key !== "projectCode" && meta[f.key])
+    .map((f) => (f.key === "bidder1Price" ? { ...f, label: valueLabel } : f));
     return { short: fields.filter((f) => !f.area), area: fields.filter((f) => f.area), meta };
   }, [announcement]);
 

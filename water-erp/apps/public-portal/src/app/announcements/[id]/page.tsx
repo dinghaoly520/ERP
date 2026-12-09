@@ -118,7 +118,11 @@ export default function AnnouncementDetailPage() {
           {!item.titleOnly && (() => {
             // 存量补遗只带 newOpenTime/newDeadline：先归一到 openTime/deadline，两行才显示得出来
             const meta = withAddendumTimeFallback(item.type, item.metadata || {});
-            const fields = (ANNOUNCEMENT_TYPE_META[item.type] || []).filter(f => f.key !== 'projectCode' && meta[f.key]);
+            // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名
+            const valueLabel = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标价格';
+            const fields = (ANNOUNCEMENT_TYPE_META[item.type] || [])
+              .filter(f => f.key !== 'projectCode' && meta[f.key])
+              .map(f => (f.key === 'bidder1Price' ? { ...f, label: valueLabel } : f));
             if (fields.length === 0) return null;
             const shortFields = fields.filter(f => !f.area);
             const areaFields = fields.filter(f => f.area);

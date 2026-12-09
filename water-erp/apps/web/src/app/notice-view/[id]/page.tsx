@@ -97,7 +97,12 @@ function MetaBlock({ ann }: { ann: AnnouncementListItem }) {
     if (!meta.deadline && meta.newDeadline) meta.deadline = meta.newDeadline;
   }
   const hasVal = (f: { key: string }) => !!meta[f.key] || (f.key === 'amount' && meta.winner?.price != null);
-  const allFields = (TYPE_META[ann.type] || []).filter(hasVal);
+  // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名
+  const valueLabel = ((ann.metadata as Record<string, any> | null)?.bidderPriceMode === 'discount')
+    ? '折扣比例'
+    : ((ann.metadata as Record<string, any> | null)?.bidderPriceMode === 'score') ? '综合评分' : '中标价格';
+  const allFields = (TYPE_META[ann.type] || []).filter(hasVal)
+    .map((f) => (f.key === 'bidder1Price' ? { ...f, label: valueLabel } : f));
   if (allFields.length === 0) return null;
   const shortFields = allFields.filter(f => !f.area);
   const areaFields = allFields.filter(f => f.area);

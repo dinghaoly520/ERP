@@ -304,6 +304,12 @@ function renderMeta(ann: AnnouncementListItem) {
   const hasVal = (f: { key: string }) => !!meta[f.key] || (f.key === 'amount' && meta.winner?.price != null);
   // 补遗开标时间调整（2026-11-06）：展示专用键与存量 newDeadline（不在编辑网格 TYPE_META 内）
   const baseFields = TYPE_META[ann.type].slice();
+  // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名
+  if (ann.type === 'WIN_BID_NOTICE') {
+    const vl = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标价格';
+    const i = baseFields.findIndex((f) => f.key === 'bidder1Price');
+    if (i >= 0) baseFields[i] = { ...baseFields[i], label: vl };
+  }
   if (ann.type === 'ADDENDUM') {
     baseFields.push(
       { key: 'newOpenTime', label: '调整后开标时间', date: true },
@@ -812,7 +818,11 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         <div className="rounded-xl bg-[var(--accent-soft)]/15 p-5 shadow-[inset_0_1px_0_oklch(1_0_0/0.3),inset_1px_1px_4px_oklch(0.55_0.03_258/0.06),inset_-1px_-1px_4px_oklch(1_0_0/0.5)]">
           <div className="text-xs font-bold text-[var(--accent-strong)] mb-4">{typeLabel[type]} — 结构化信息</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {TYPE_META[type].map(f => (
+            {(type === 'WIN_BID_NOTICE'
+              ? TYPE_META[type].map((f) => f.key === 'bidder1Price'
+                ? { ...f, label: (metadata.bidderPriceMode === 'discount' ? '折扣比例' : metadata.bidderPriceMode === 'score' ? '综合评分' : '中标价格') }
+                : f)
+              : TYPE_META[type]).map(f => (
               <div key={f.key} className={f.area ? 'sm:col-span-2' : ''}>
                 <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">{f.label}{f.required && <span className="text-[var(--danger)]"> *</span>}</label>
                 {f.area
