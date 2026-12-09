@@ -863,6 +863,32 @@ except Exception as e:
     return $rc
 }
 
+# ── 识别镜像：版本号、进镜像的文件（第 0 步预检用）────────────────────────────────
+# ocr_service_version <services/ocr 目录> → main.py 里 app = FastAPI(… version="x.y.z") 的版本号；读不出来返回 1
+ocr_service_version() {
+    local v
+    v="$(sed -n 's/^app = FastAPI(.*version="\([^"]*\)").*/\1/p' "$1/main.py" | head -1)"
+    [ -n "$v" ] || return 1
+    printf '%s\n' "$v"
+}
+
+# ocr_image_sources <services/ocr 目录> → 每行一个会进镜像的文件（相对这个目录）：Dockerfile 里 COPY 的源文件
+# （续行也算，目标不算）＋ requirements-prod.txt ＋ Dockerfile。「识别镜像的代码变没变」看的就是这些
+ocr_image_sources() {
+    {
+        awk '
+            /^[[:space:]]*COPY[[:space:]]/ { incopy = 1; n = 0 }
+            incopy {
+                line = $0; sub(/\\$/, "", line)
+                m = split(line, w, /[[:space:]]+/)
+                for (i = 1; i <= m; i++) if (w[i] != "" && w[i] != "COPY") toks[++n] = w[i]
+                if ($0 ~ /\\$/) next
+                for (i = 1; i < n; i++) print toks[i]
+                incopy = 0
+            }' "$1/Dockerfile"
+        printf '%s\n' requirements-prod.txt Dockerfile
+    } | awk '!seen[$0]++'
+}
 # free_bytes <目录>：这个目录所在文件系统还剩多少字节
 free_bytes() { df -Pk "$1" | awk 'NR==2{printf "%.0f", $4*1024}'; }   # printf 而不是 print：大数不会被 awk 写成科学计数法
 # human_bytes <字节数>

@@ -30,7 +30,7 @@ check_fail() {
 # 当时自测没覆盖到，跑到第 0 步才报「need_cmd: 未找到命令」）。这里按名字逐个核对，两头都查：
 # 名单里的都要有定义，_lib.sh 里新加了函数也要登记到名单
 say "0 共用函数一个不少"
-LIB_FUNCS="say ok tilde _drop_portal_holds tar_image_id info warn die hr on_err trap_onerr on_exit _run_exit_hooks take_lock release_lock packing_now confirm have_cmd need_cmd mval sha256_of untracked_in_context dockerignored _tar_manifest tar_repo_tags tar_layers _decompress tar_layer_file tar_config_json tar_label tar_created tar_is_intact tar_tags_text api_tar_tag_ok api_fp_of_tar portal_fp_of_tar fp_commit http_via json_online_enabled t_start elapsed wait_container show_logs detect_compose patch_ocr_compose set_compose_var read_ocr_labels container_env_names env_value_len set_env_switch ocr_swap_tag ocr_compose ensure_env_ocr portal_deploy_tar untagged_images to_epoch list_portal_services make_ocr_smoke_pdf ocr_smoke_via ocr_egress_probe free_bytes human_bytes file_bytes"
+LIB_FUNCS="say ok tilde _drop_portal_holds tar_image_id info warn die hr on_err trap_onerr on_exit _run_exit_hooks take_lock release_lock packing_now confirm have_cmd need_cmd mval sha256_of untracked_in_context dockerignored _tar_manifest tar_repo_tags tar_layers _decompress tar_layer_file tar_config_json tar_label tar_created tar_is_intact tar_tags_text api_tar_tag_ok api_fp_of_tar portal_fp_of_tar fp_commit http_via json_online_enabled t_start elapsed wait_container show_logs detect_compose patch_ocr_compose set_compose_var read_ocr_labels container_env_names env_value_len set_env_switch ocr_swap_tag ocr_compose ensure_env_ocr portal_deploy_tar untagged_images to_epoch list_portal_services make_ocr_smoke_pdf ocr_smoke_via ocr_egress_probe ocr_service_version ocr_image_sources free_bytes human_bytes file_bytes"
 missing=""
 for fn in $LIB_FUNCS; do [ "$(type -t "$fn" 2>/dev/null)" = function ] || missing="$missing $fn"; done
 check "名单里的函数都有定义" "" "$missing"
@@ -319,6 +319,36 @@ check "失败时标准输出是空的（不会写出改了一半的文件）" ""
 # 换回旧标签（回退用的就是同一个函数）
 check "回退：标签 1.4.0 改回 1.3.0（挂上的环境文件留着）" "$(sed 's/1\.4\.0/1.3.0/' "$T/f1.want")" "$(patch_ocr_compose "$T/f1.want" 1.3.0 .env.ocr ocr 2>/dev/null)"
 
+# ══ 6 识别镜像：版本号与进镜像的文件（第 0 步预检用）═════════════════════════════════
+say "6 识别镜像：版本号与进镜像的文件（第 0 步预检用）"
+mkdir -p "$T/svc"
+printf 'from fastapi import FastAPI\n\napp = FastAPI(title="OCR Service", version="9.8.7")\n' >"$T/svc/main.py"
+check "版本号：取 app = FastAPI(… version=\"…\") 那一行" 9.8.7 "$(ocr_service_version "$T/svc")"
+printf 'app = FastAPI(title="OCR Service")\nversion = "1.0.0"\n' >"$T/svc/main.py"
+check_rc "版本号：那一行没有 version → 读不出（返回 1），预检据此停下" 1 ocr_service_version "$T/svc"
+ver="$(ocr_service_version "$HERE/../../services/ocr" || true)"
+ver_note="$(printf '%s' "$ver" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || printf '读到的是「%s」' "$ver")"
+check "版本号：仓库里现在的 main.py 读得出 x.y.z" "" "$ver_note"
+cat >"$T/svc/Dockerfile" <<'DF'
+FROM python:3.10-slim
+COPY requirements-prod.txt .
+RUN pip install -r requirements-prod.txt
+COPY main.py ocr_engine.py \
+     online_ocr.py \
+     config_gpu.yaml .
+# COPY commented.out .
+COPY test_main.py ./
+DF
+check "进镜像的文件：COPY 的源（续行拼起来）＋ requirements-prod.txt ＋ Dockerfile；目标、注释掉的不算，重复的只列一次" \
+    "requirements-prod.txt main.py ocr_engine.py online_ocr.py config_gpu.yaml test_main.py Dockerfile" \
+    "$(ocr_image_sources "$T/svc" | tr '\n' ' ' | sed 's/ $//')"
+real="$(ocr_image_sources "$HERE/../../services/ocr" | tr '\n' ' ')"
+check "仓库里现在的清单：Dockerfile、requirements-prod.txt、main.py、online_ocr.py、难页补救的四个模块都在" "" \
+    "$(for f in Dockerfile requirements-prod.txt main.py online_ocr.py page_image.py page_orientation.py region_rescue.py text_fusion.py; do
+        case " $real " in *" $f "*) ;; *) printf '缺 %s ' "$f" ;; esac; done)"
+
+check "10-pack-preflight.sh 接上了：默认标签取自版本号、同标签的旧包按进镜像的文件比对" 2 \
+    "$(grep -cE 'ocr_service_version "|ocr_image_sources "' "$HERE/10-pack-preflight.sh")"
 # 装了 docker compose 就把改完的样本交给它校验语法（样本里的 .env.ocr 要存在，不然 env_file 报找不到）
 if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     mkdir -p "$T/validate"; : >"$T/validate/.env.ocr"; : >"$T/validate/.env.common"; : >"$T/validate/.env.other"
