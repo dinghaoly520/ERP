@@ -412,7 +412,7 @@ export default function OpeningHallPage() {
                         </span>
                       )}
                       {record?.confirmSignature && (
-                        <span className="hall-tag hall-tag--sm gap-1 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)]"
+                        <span className="hall-tag hall-tag--sm hall-tag--success gap-1"
                           title={`已电子签名 · ${record.confirmSignature.algorithm ?? "SM2/SM3"}${record.confirmSignature.verifiedAt ? ` · ${dayjs(record.confirmSignature.verifiedAt).format("MM-DD HH:mm")}` : ""}`}>
                           <Lock size={11} strokeWidth={1.75} /> 签名
                         </span>
@@ -430,7 +430,7 @@ export default function OpeningHallPage() {
                     {record?.submitted?.priceMismatch ? (
                       <span className="hall-tag hall-tag--sm hall-tag--warning-plain ml-1.5">唱标 ≠ 投递 {submittedPriceText}</span>
                     ) : record?.submitted?.bidPrice ? (
-                      <span className="hall-tag hall-tag--sm ml-1.5 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)]">与投递一致</span>
+                      <span className="hall-tag hall-tag--sm hall-tag--success ml-1.5">与投递一致</span>
                     ) : null}
                   </td>
                 </tr>
@@ -443,7 +443,7 @@ export default function OpeningHallPage() {
                     {record?.submitted?.periodMismatch ? (
                       <span className="hall-tag hall-tag--sm hall-tag--warning-plain ml-1.5">唱标 ≠ 投递 {record?.submitted?.deliveryPeriod || "—"}</span>
                     ) : record?.submitted?.deliveryPeriod ? (
-                      <span className="hall-tag hall-tag--sm ml-1.5 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)]">与投递一致</span>
+                      <span className="hall-tag hall-tag--sm hall-tag--success ml-1.5">与投递一致</span>
                     ) : null}
                   </td>
                 </tr>
@@ -462,7 +462,7 @@ export default function OpeningHallPage() {
                     {record?.submitted?.qualityCommitment && record?.qualityTarget != null && record.qualityTarget !== record.submitted.qualityCommitment ? (
                       <span className="hall-tag hall-tag--sm hall-tag--warning-plain ml-1.5">唱标 ≠ 投递 {record.submitted.qualityCommitment}</span>
                     ) : record?.submitted?.qualityCommitment ? (
-                      <span className="hall-tag hall-tag--sm ml-1.5 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)]">与投递一致</span>
+                      <span className="hall-tag hall-tag--sm hall-tag--success ml-1.5">与投递一致</span>
                     ) : null}
                   </td>
                 </tr>
