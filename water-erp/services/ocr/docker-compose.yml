@@ -1,14 +1,19 @@
 # =============================================================================
 # OCR 服务·本文件夹自足编排（standalone）——在本目录即可完成 构建→起服→验证 全流程
 #
-#   docker compose up -d --build      # 构建镜像并起服务（首次约 3-5 分钟拉依赖，之后秒级）
+#   docker compose up -d --build      # 构建镜像并起服务（冷构建 15 分钟上下——拉系统包与依赖；层有缓存以后几分钟）
 #   curl localhost:18100/health       # 验证（应见 num_workers=2, intra_threads=3）
 #   docker compose down               # 停清
 #
-# 与 docker-compose.ocr.yml（生产覆盖层）的分工：
+# 只管本机起服，不走生产：生产的识别镜像是发布脚本出的包（water-erp/scripts/release/README.md，第 1 步在
+# 本目录构建、冒烟、导出），后端机 /root/ocr 下是另一个 compose 单独项目（编排文件不在仓库），第 C 步换容器。
+# 注意 up --build 会把下面的 image 标签指到本地构建上——之后要出包，第 1 步照常重新构建（带着 --skip-ocr
+# 会被来源标签核对拦下，不会把它导出去）。
+#
+# 与 docker-compose.ocr.yml（覆盖层，配 backend 基础文件用）的分工：
 #   本文件 = 自足（build: . 自动构建、无外部依赖），本机/新机快速起服用；
-#   覆盖层 = 配生产 docker-compose.backend.yml 双 -f 合并用（api 注入 OCR_SERVICE_URL、
-#           water-erp-backend 网络），生产部署专用。两者配置口径保持同步（含在线识别八项）。
+#   覆盖层 = 配 docker-compose.backend.yml 双 -f 合并用（api 注入 OCR_SERVICE_URL、
+#           water-erp-backend 网络）。两者配置口径保持同步（含在线识别八项）。
 #   注：本文件里 ${VAR:-缺省} 的取值走 compose 插值——默认读自本目录 .env（docker compose 的默认插值
 #       文件，dev 链实例读的也是这一份），也可用 shell 环境变量或 --env-file 给。
 # =============================================================================

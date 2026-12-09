@@ -1,7 +1,7 @@
 # OCR 服务架构文档
 
-> 最后更新：2026-12-01
-> 适用版本：`services/ocr/` v1.3.0（`main.py:44`；文中 `文件:行号` 按 2026-12-01 的代码核对——`main.py` 833 行、`ocr_engine.py` 711 行，代码改动后行号会漂）
+> 最后更新：2026-12-09
+> 适用版本：`services/ocr/` v1.4.0（版本号在 `main.py:49`，也是镜像标签——出包与生产发布见 §8.4）。文中 `文件:行号` 大多还是按 2026-12-01 的代码写的，那之后 `main.py` 从 833 行长到 1061 行、`ocr_engine.py` 到 747 行，行号会漂，按函数名定位
 > 当前引擎：`OCR_ENGINE=rapid`（RapidOCR PP-OCRv4，**CPU 模式**，GPU 自动检测未触发）
 > 变更摘要（2026-11-30，在线识别）：`/ocr` 新增**可选**的在线识别分支（`online_ocr.py`；缺省关闭，开关与参数全在 env）——扫描件 PDF 里需要识别的页先交在线端点（满档 12 路并发，回 429 降到 8 路，连续两个请求不可用转由本机识别，冷却后自动升回），没拿到文本的页由本机引擎补识别；单页图片与带 `engine=local` 的请求（API 侧知识库后台解析）恒用本机。见 §3.4、§6.1、§8.2、§12。生产启用前置项**均未验证**，列在 §8.2。
 > 变更摘要（2026-11-16）：**PM2 轨退役**——dev 托管收编 water-erp `pnpm dev` 链（`scripts/dev-supervise.sh` 守护，崩溃 5s 重启，watchdog 自杀→拉起语义保留）；procurement 项目已停用（其 :8100 OCR 与 :8003 bge-m3 宿主职责由本链接管）；`ecosystem.config.js` 删除。
@@ -453,7 +453,7 @@ patch hybrid_server.py < ../../../../patches/hybrid_server_rapidocr.patch
 | `OCR_ONLINE_SHARD_MAX_PAGES` | `200` | 每份页数上限，下限 1 |
 | `OCR_ONLINE_RECOVER_MS` | `300000` | 降档后尝试升回的冷却（毫秒），下限 1；升档条件与连续升档失败的冷却翻倍见 `DegradeState` |
 
-**线程铁律（低配生产机）**：`OCR_NUM_WORKERS × OCR_INTRA_THREADS ≤ 分配给 OCR 的核数`。生产机（麒麟 x86_64，8 核分 6 核给 OCR）预设 `2×3`——实测 :8110 总线程 86 vs 无限制 :8100 117，预算真实收窄线程池且同材料 OCR 反而更快（3.8s vs 5.8s，超额抢占本就吃亏）。非法 env 值一律回落默认 + warn，不崩启动。
+**线程铁律（低配生产机）**：`OCR_NUM_WORKERS × OCR_INTRA_THREADS ≤ 分配给 OCR 的核数`。生产机（麒麟 x86_64，8 核；现网识别容器的限额是 8 核，见 §8.4）预设 `2×3`——实测 :8110 总线程 86 vs 无限制 :8100 117，预算真实收窄线程池且同材料 OCR 反而更快（3.8s vs 5.8s，超额抢占本就吃亏）。非法 env 值一律回落默认 + warn，不崩启动。
 
 NestJS 消费端 env（`apps/api/.env`）9 项（2026-11-06 用户裁定推翻 11-05 零配置面，恢复 env 装配；全部带默认值，缺省零行为变化）：
 `OCR_SERVICE_URL`（:8110）、`OCR_BATCH_PAGES`（40）、`OCR_BATCH_TIMEOUT_MS`（300000）、`OCR_IMAGE_TIMEOUT_MS`（120000）、`OCR_BATCH_RETRIES`（3）、`OCR_RETRY_DELAY_MS`（500）、`OCR_LARGE_FILE_MB`（20）、`OCR_CACHE_TTL_SECONDS`（604800）、`OCR_CACHE_MAX_ENTRY_KB`（2048）。非法值回落默认并 warn；服务端引擎调参仍在 services/ocr/.env。
@@ -502,7 +502,7 @@ GLM-OCR vLLM（原 :8101，~2.2GB）已下线，相关 vLLM 环境适配补丁�
 | `test_page_image.py` / `test_text_fusion.py` / `test_page_orientation.py` / `test_region_rescue.py` | 难页补救四个模块的单元测试（图像处理、合并规则、朝向判定、转正分条；端点与引擎都是替身） |
 | `test_ocr_quality_check.py` / `test_dockerfile.py` | 回归清单脚本本身的用例（样本怎么画、怎么比字段、清单怎么读——识别引擎用替身）；镜像文件清单的守卫（服务 import 到的本地模块都要在 Dockerfile 的 COPY 里） |
 | `ocr_quality_check.py` | 难页识别回归清单（§13）：本机跑，不联网、不用密钥；不进镜像 |
-| `.env.example` | 全量配置旋钮契约（含 6 核预算预设注释） |
+| `.env.example` | 全量配置旋钮契约（含推荐预设 `2×3` 的注释） |
 > **镜像逐个文件拷贝，加模块要同时改 Dockerfile**：`COPY main.py ocr_engine.py online_ocr.py page_image.py page_orientation.py region_rescue.py text_fusion.py config_gpu.yaml ./`。漏拷的后果是容器启动即 `ModuleNotFoundError`（2026-11-30 的 `online_ocr.py` 这样红过一次）。`test_dockerfile.py` 守着这条——服务 import 到的本地模块没写进 COPY，单测先红。改了 `services/ocr/` 下任何一个进镜像的文件，都要重新出镜像才到得了生产。
 
 
@@ -537,14 +537,14 @@ curl localhost:8110/health
 # {"status":"ok","engine":"rapid","num_workers":2,"intra_threads":3,...}
 ```
 
-> **接管记录（2026-11-04）**：ERP API `OCR_SERVICE_URL` 由 procurement :8100 切至自管 `erp-ocr` :8110；procurement-ocr（:8100）属 procurement 项目、继续自用。生产部署为 Docker（麒麟 x86_64、8 核、6 核预算、无 GPU），本机调试完成后整体替换。
+> **接管记录（2026-11-04）**：ERP API `OCR_SERVICE_URL` 由 procurement :8100 切至自管 `erp-ocr` :8110；procurement-ocr（:8100）属 procurement 项目、继续自用。生产部署为 Docker（麒麟 x86_64、8 核、无 GPU；现网识别容器限额 8 核，见 §8.4），本机调试完成后整体替换。
 > **2026-11-16**：procurement 项目停用（:8100/:8003 随之退役）；erp-ocr 改由 `pnpm dev` 链 dev-supervise 守护，PM2 轨整体退役（`ecosystem.config.js` 删除）。
 
 > **在线识别的生产前置项（2026-11-30 起；是上线闸门，不是已完成事项。1–5 均未验证；6–9 是 2026-12-01 终审补记的四条关系——启用生产前分别要裁定、要看、要量、要确认，其中第 6 条同日已裁定：先不动、启用后看日志再定）**：
 > 1. OCR 容器出网到 `https://api.deepseek.com/v1/tools/ocr` 可达（生产出口有过拒连事件）；客户端直连、不读环境里的代理变量（§3.4）。
 > 2. 生产上行带宽实测（本机直连 9–23 MB/s；生产未量）。
-> 3. 重建 OCR 镜像（本目录 `Dockerfile` 构建，仓库编排里名为 `water-erp-ocr`，须含 `online_ocr.py` 与 `httpx`；生产侧镜像名以部署目录为准），换新 tag 并设 `OCR_TAG`；API 侧本批也改了（在线分档、缓存分桶），`api` 与 `ai-worker` 镜像同批重建，且**先部署 OCR、再部署 API**（API 会读 `/health` 的 `online` 段，旧版 OCR 服务没有这一段——API 按本机档处理，不会出错，只是在线不生效）。开关留到两边都是新版本之后再打开——旧版 API 不会带 `engine=local`（知识库后台解析也会走在线），且它的单批超时缺省 300 秒、批 40 页，对不上在线分支「在线单份最长 240 秒 + 回落本机补识别」的耗时，端点迟迟不应答时单批可能超时。
-> 4. 部署目录的 compose 插值文件里设 `OCR_ONLINE_ENABLED=1` 与 `DEEPSEEK_API_KEY`，并把 `docker-compose.ocr.yml` 的在线条目（`ocr.environment` 末尾八项）回灌到生产侧的 compose 覆盖层——生产容器不读 `services/ocr/.env`，条目不在覆盖层里就开不了。
+> 3. 重建 OCR 镜像并换到生产：走发布脚本（`water-erp/scripts/release/`，见 §8.4）——标签就是本目录 `main.py` 的版本号，**改了进镜像的文件先升版本号**（代码变了、版本号没升，第 0 步预检会停）；第 1 步出包前先跑本目录的单测，构建后冒烟；后端机第 C 步换容器。API 侧本批也改了（在线分档、缓存分桶），`api` 与 `ai-worker` 镜像同批出。**次序按脚本的编号：先接口（第 B2 步）后识别（第 C 步）**，与这一条早先写的相反——开关关着时两种次序都安全：新版 API 读旧版识别服务的 `/health`、没有 `online` 段时按本机档处理，不会出错，只是在线不生效。要紧的是开关最后开（第 4 条）：旧版 API 不会带 `engine=local`（知识库后台解析也会走在线），且它的单批超时缺省 300 秒、批 40 页，对不上在线分支「在线单份最长 240 秒 + 回落本机补识别」的耗时，端点迟迟不应答时单批可能超时。（2026-12-09 按发布脚本改写）
+> 4. 开关与密钥在后端机的 `/root/ocr/.env.ocr`（权限 600）：第 C 步换容器时没有就新建一份（开关关、密钥留空）并经 `env_file` 挂进容器，不用往 compose 覆盖层回灌条目；两边都是新版本、稳定以后填上密钥，用 `24-be-ocr-online.sh` 打开（`--off` 关掉）。（2026-12-09 按发布脚本改写）
 > 5. 部署后冒烟：开关关、开两态各验一次（`/health` 的 `online` 段、小标书 `/ocr` 响应的 `engine`、健康页卡片副行）。
 > 6. **已裁定（2026-12-01）——缓存条目上限与 200 页在线批**：API 侧 `OCR_CACHE_MAX_ENTRY_KB` 缺省 2048，批结果的缓存条目里文本存了两遍（整批 `text` 与 `pages[]` 各页文本），文字密集的 200 页在线批会超限而不留存（日志一条 `OCR cache skip store`），重跑或重试要重新识别（在线按页计费）。用户已裁定（2026-12-01）：**先都不动，启用生产后看日志里 `OCR cache skip store` 出现的频率再定**；届时两条路——在 API 的环境配置里调高 `OCR_CACHE_MAX_ENTRY_KB`，或让批条目不重复存文本。在那之前这类批吃不到缓存。本项只记关系，不改代码。
 > 7. **要看——API 进程内存与在飞请求体**：`OCR_ONLINE_MAX_INFLIGHT_MB`（缺省 1000）计的是请求体字节而不是内存，且**每个进程各一份预算**；API 与 ai-bid worker 是两个进程、各建一个 `OcrService`，缺省下两个进程合计可有约 2 GB 请求体同时在途（发往在线端点的份数不因此翻倍——OCR 服务按档位放行）。本机 2026-12-01 实测（单进程、缺省预算）：等待应答期间常驻约 1.1–1.5 GB、上传瞬时峰值约 2.1–3.0 GB——Node 内置 fetch 给每个未应答的请求保留一份完整请求体。生产按机器实际内存定这项预算，两个进程合起来看。
@@ -556,6 +556,15 @@ curl localhost:8110/health
 - 上传 PDF > 阈值时**客户端分批**：`page_range`，批页数按服务端模式分档——本机档 `OCR_BATCH_PAGES`（缺省 40 页）/ 在线档 `OCR_ONLINE_BATCH_PAGES`（缺省 200 页），不携带 dpi（服务端 `OCR_DEFAULT_DPI` 唯一权威）；
 - 服务端另有 `OCR_CHUNK_PAGES` 分块渲染兜底，两层分批互补；
 - 请求失败由 BullMQ 队列重试，与 watchdog 自愈闭环配合。
+
+### 8.4 镜像出包与生产发布
+
+- **标签就是版本号**：`main.py` 里 `app = FastAPI(title="OCR Service", version="x.y.z")` 的 `version`。会进镜像的文件（`Dockerfile` 里 COPY 的源文件、`requirements-prod.txt`、`Dockerfile` 本身）改了就先升版本号再出包——预检见到「出包目录里同标签的包之后这些文件变过、版本号没升」会停；确认要沿用同一个标签，出包时带 `--ocr-tag 标签`。
+- **走哪几篇脚本**（`water-erp/scripts/release/README.md`）：打包机第 0 步预检（`10-pack-preflight.sh`）→ 第 1 步出包（`11-pack-build.sh`：先跑本目录的单测，再构建、打来源标签、起临时容器冒烟——开关关时验合成扫描件与文字页各一条，开关开时验合成扫描件；导出不带压缩的 `water-erp-ocr-<版本号>.tar`；清单里记 `OCR_UNITTEST`）→ 第 2 步搬运（`12`）→ 后端机第 C 步换容器（`23-be-deploy-ocr.sh`）→ 稳定以后第 D 步打开在线识别（`24-be-ocr-online.sh`）。回退：`29-be-rollback.sh ocr`。
+- **现网起法**（2026-12-03 现网 `docker inspect`）：后端机 `/root/ocr` 下的 compose 单独项目——项目 `ocr`，编排文件 `/root/ocr/docker-compose.ocr-bundled.yml`（不在仓库），compose 2.24.7；容器 `water-erp-be-ocr`，host 网络占 8100，限额 8 核，健康检查 15 秒 / 超时 5 秒 / 重试 20 次 / 启动宽限 300 秒。第 C 步就在这个目录、用这个文件名只重建 `ocr` 一个服务。
+- **同名标签、两个构建**：三包同源，每一轮发布都重新构建识别镜像——识别代码没变的发布，包里的标签和后端机上已有的是同一个。第 C 步不拦：导入之后发现同名的标签换成了别的构建，就给原来那个构建打一个 `water-erp-ocr:prev-<标签>-<时间>` 的留档标签；换之前容器跑的就是它的话，回退记录（`/root/ocr/.release-prev-tag`）指向这个留档标签。
+- **在「现在重建？」取消**（回答不是 `y`，或者运行时没有终端）：这一步改过的文件——编排文件、插值文件里的标签变量、这一次新建的 `.env.ocr`——都会还原，容器不动，提示里写明还原了什么。重建开始以后的失败不还原，报错里给手工还原的命令。
+- **密钥与开关**只在后端机的 `/root/ocr/.env.ocr`（权限 600），经 `env_file` 挂进容器；第 C 步没有这个文件就新建一份（开关关、密钥留空）。不进镜像、不进包、不进仓库。
 
 ---
 
@@ -619,7 +628,7 @@ easy     仅在需要多语言混排且接受安装 easyocr/torch 时考虑
 | 日志 `[online-ocr] online client construction failed unexpectedly` | 在线客户端构造抛错（配置取值在导入时已校验，正常不可达） | 同上：该文档已整份回落本机、请求照常 200；按同一条日志的堆栈定位 `main.py` 的 `_get_online_client` |
 | 日志 `remediate page=N raised <异常类名>` | 某一页的复读补救抛了未预期异常（代码缺陷） | 只有这一页交本机多路（§3.5）、其余页不受影响，不记降级；该行不带堆栈与异常消息，按页号查 `remediate_length_page`（§3.4） |
 | 日志 `orientation detection raised` / `page orientation: detector raised` | 判页面朝向时本机引擎出错 | 只有这一页按没转处理，补救照常往下走（分条）；看同一时刻引擎有没有别的报错（模型文件、内存） |
-| 线上开不了在线识别 | 生产容器不读 `services/ocr/.env`；compose 覆盖层没有在线条目；镜像不含 `online_ocr.py` 或难页补救的四个模块；容器出网不通 | 逐条对照 §8.2「在线识别的生产前置项」：compose `environment` 条目、重建镜像、出网验证 |
+| 线上开不了在线识别 | 镜像不含 `online_ocr.py` 或难页补救的四个模块（现网 1.3.0 是 2026-11-06 构建的，不含）；`/root/ocr/.env.ocr` 里开关没置 1 或密钥为空；编排里没挂 `env_file: .env.ocr`；容器出网不通 | 逐条对照 §8.2「在线识别的生产前置项」：按 §8.4 走发布脚本换新镜像（第 C 步会挂上 `.env.ocr`），在 `.env.ocr` 里填开关与密钥后用第 D 步打开，做出网验证 |
 
 ---
 
