@@ -632,6 +632,124 @@ describe('AiService', () => {
         .rejects.toThrow('AI 响应超时');
     });
   });
+
+  describe('generateAnnouncementBodyContent（公告正文 AI 三模式，2026-12-09）', () => {
+    const basePayload = {
+      mode: 'generate' as const,
+      title: '关于XX系统升级的通知',
+      typeLabel: '平台通知',
+      currentValue: '',
+      siblings: { 影响范围: '全部用户', 时间安排: '2026-12-12 22:00 至次日 02:00' },
+    };
+
+    it('generate：提示词含类型骨架/公文层次序数/首段不写标题/ann-prose-h，上下文含标题/类型/兄弟字段；温度 0.4 + 8192/90s 预算', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、影响范围</p><p>本次升级涉及全部用户。</p>' });
+      const res = await service.generateAnnouncementBodyContent(basePayload);
+      expect(res.content).toContain('影响范围');
+
+      const [system, user, temperature, , , options] = (service as any).llm.chatJson.mock.calls[0];
+      expect(system).toContain('影响范围、功能变化、时间安排、操作指引');
+      expect(system).toContain('一、→（一）→1.→（1）');
+      expect(system).toContain('首段不得写公告标题');
+      expect(system).toContain('ann-prose-h');
+      expect(system).toContain('不得编造');
+      expect(user).toContain('平台通知');
+      expect(user).toContain('关于XX系统升级的通知');
+      expect(user).toContain('影响范围：全部用户');
+      expect(user).toContain('（未填）'); // generate 模式当前正文为空
+      expect(temperature).toBe(0.4);
+      expect(options).toEqual({ maxTokens: 8192, timeoutMs: 90_000 });
+    });
+
+    it('generate 类型骨架分派：政策法规→依据/适用范围/管理要求；采购公告→法定要素', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、发布依据</p>' });
+      await service.generateAnnouncementBodyContent({ ...basePayload, typeLabel: '政策法规' });
+      expect((service as any).llm.chatJson.mock.calls[0][0]).toContain('发布依据、适用范围、管理要求');
+
+      (service as any).llm.chatJson.mockClear();
+      await service.generateAnnouncementBodyContent({ ...basePayload, typeLabel: '采购公告' });
+      expect((service as any).llm.chatJson.mock.calls[0][0]).toContain('供应商（投标人）资格要求');
+    });
+
+    it('optimize：提示词含保事实硬约束（不得改写/不得增删/不得编造），当前正文纯文本节选进上下文（不带标签）', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>重组后的正文。</p>' });
+      await service.generateAnnouncementBodyContent({
+        ...basePayload, mode: 'optimize',
+        currentValue: '<p>平台将于 <strong>2026-12-12</strong> 22:00 升级。</p>',
+      });
+      const [system, user, temperature] = (service as any).llm.chatJson.mock.calls[0];
+      expect(system).toContain('保留当前正文中的全部事实');
+      expect(system).toContain('不得改写、不得增删、不得编造');
+      expect(system).toContain('重组结构、层次与行文');
+      expect(user).toContain('平台将于 2026-12-12 22:00 升级。');
+      expect(user).not.toContain('<strong>');
+      expect(temperature).toBe(0.4);
+    });
+
+    it('format：逐字保留硬约束 + 当前正文 HTML 原样入参（保用户 strong 标记）+ 温度 0.1（保字任务低随机性）', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、<strong>原文</strong></p><p>正文。</p>' });
+      await service.generateAnnouncementBodyContent({
+        ...basePayload, mode: 'format',
+        currentValue: '<p><strong>原文</strong></p>',
+      });
+      const [system, user, temperature] = (service as any).llm.chatJson.mock.calls[0];
+      expect(system).toContain('逐字保留');
+      expect(system).toContain('不得增删任何字词');
+      expect(user).toContain('<strong>原文</strong>'); // format 模式 HTML 原样直传
+      expect(temperature).toBe(0.1);
+    });
+
+    it('LLM 输出消毒：script 整体被剥、onclick 属性被剥，白名单标签与 ann-prose-h 类保留', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: '<p onclick="alert(1)">一、影响范围</p><script>alert(2)</script><p class="ann-prose-h">二、时间安排</p><p>正文。</p>',
+      });
+      const res = await service.generateAnnouncementBodyContent(basePayload);
+      expect(res.content).not.toContain('<script');
+      expect(res.content).not.toContain('alert');
+      expect(res.content).not.toContain('onclick');
+      expect(res.content).toContain('<p>一、影响范围</p>');
+      expect(res.content).toContain('class="ann-prose-h"');
+      expect(res.content).toContain('二、时间安排');
+    });
+
+    it('标题回显剥离：首段为纯标题行（以标题开头且 ≤60 字）→ 整段剥除，后续正文保留', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: '<p>关于XX系统升级的通知</p><p>一、影响范围</p><p>正文首段。</p>',
+      });
+      const res = await service.generateAnnouncementBodyContent(basePayload);
+      expect(res.content.startsWith('<p>一、影响范围</p>')).toBe(true);
+      expect(res.content).not.toContain('关于XX系统升级的通知');
+    });
+
+    it('标题打头的长正文段（>60 字，非纯标题行）不误剥', async () => {
+      const longPara = `关于XX系统升级的通知${'详'.repeat(60)}`; // 标题打头但整段 70 字
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: `<p>${longPara}</p><p>第二节。</p>`,
+      });
+      const res = await service.generateAnnouncementBodyContent(basePayload);
+      expect(res.content).toContain(longPara);
+    });
+
+    it('optimize/format 且正文为空 → 前置拒绝（不触达 LLM）', async () => {
+      await expect(service.generateAnnouncementBodyContent({ ...basePayload, mode: 'optimize' }))
+        .rejects.toThrow('当前正文为空');
+      await expect(service.generateAnnouncementBodyContent({ ...basePayload, mode: 'format' }))
+        .rejects.toThrow('当前正文为空');
+      expect((service as any).llm.chatJson).not.toHaveBeenCalled();
+    });
+
+    it('连续 3 次返回空 content → 明确报「空内容」而非笼统失败', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '' });
+      await expect(service.generateAnnouncementBodyContent(basePayload))
+        .rejects.toThrow('AI 连续 3 次返回空内容');
+    });
+
+    it('LLM 超时 → toFriendlyLlmError 归一为中文超时提示', async () => {
+      (service as any).llm.chatJson.mockRejectedValue(new Error('request timed out after 90000ms'));
+      await expect(service.generateAnnouncementBodyContent(basePayload))
+        .rejects.toThrow('AI 响应超时');
+    });
+  });
 });
 
 describe('AiController — 供应商名称不允许 AI 生成（2026-10-16 用户裁定）', () => {

@@ -17,6 +17,7 @@ import { portalSourceOf } from '../common/portal-source.util';
 import { ProcurementAnalysisDto } from './dto/procurement-analysis.dto';
 import { TenderFieldGenerateDto } from './dto/tender-field-generate.dto';
 import { AnnouncementFieldGenerateDto } from './dto/announcement-field-generate.dto';
+import { AnnouncementBodyGenerateDto } from './dto/announcement-body-generate.dto';
 import { ReferenceBudgetDto } from './dto/reference-budget.dto';
 import { ScoringStandardGenerateDto } from './dto/scoring-standard-generate.dto';
 import { Throttle } from '@nestjs/throttler';
@@ -283,6 +284,16 @@ export class AiController {
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async announcementFieldGenerate(@Body() payload: AnnouncementFieldGenerateDto) {
     return this.aiService.generateAnnouncementFieldContent(payload);
+  }
+
+  /** 公告正文 AI 三模式（2026-12-09 用户裁定）：generate=空正文按类型骨架生成整篇 /
+   *  optimize=保事实重建 / format=保字重排（只调格式不改字，同样走 LLM）。LLM 输出过
+   *  服务端白名单消毒后返回，无落库——草稿态纯文本变换，保存仍走既有公告保存链（链上有消毒与闸）。 */
+  @Post('announcement-body-generate')
+  @ApiOperation({ summary: 'AI公告正文生成/优化/格式调整（草稿态）' })
+  @Roles('admin', 'bid_host', 'leader', 'staff')
+  async announcementBodyGenerate(@Body() payload: AnnouncementBodyGenerateDto) {
+    return this.aiService.generateAnnouncementBodyContent(payload);
   }
 
   /** 融合生成（2026-12-07 用户裁定：一个「AI生成评分标准」入口）——编写内容为主，
