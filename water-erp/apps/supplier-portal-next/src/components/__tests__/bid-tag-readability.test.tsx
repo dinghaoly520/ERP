@@ -3056,6 +3056,16 @@ function borderProblem(outcomes: string[], style: InlineStyle, family: Family): 
   return `标签的边框色没有来源（${outcomes.join(' ｜ ')}）——带一个设了色调的变体类，或者在行内样式里写 borderColor。基础类里的 border 简写让边框色跟着文字色走，文字是常规文字色，边框就是深色的`;
 }
 
+/** 标签上的内联样式里的问题，每一条是一句原因。没写：没有问题；认不出的（写成字符串、经过变量函数、对象里有展开）报一条——
+ *  里面有没有写文字颜色这里看不见；写得出的，只许写底色、边框那几个属性 */
+function inlineStyleProblems(style: InlineStyle): string[] {
+  if (style.kind === 'none') return [];
+  if (style.kind === 'unreadable') return [`标签上的内联样式${style.why}——里面有没有写文字颜色，这份用例认不出`];
+  return style.props
+    .filter((p) => !TAG_STYLE_OK.has(p))
+    .map((p) => `标签的内联样式里写了 ${p}——文字颜色、透明度、滤镜、改 --foreground 的都会让字不是常规文字色；内联样式只用来写按状态算出来的底色和边框`);
+}
+
 test('其余标签·页面：清单里的文件中，标签带着基础类、类名每一种结果都认得出、自己不带设文字颜色的工具类和自带颜色的手写类；内联样式只写底色和边框，不展开属性；边框色有来源，底色边框不用工具类写', () => {
   let total = 0;
   // 样式表里自己带文字颜色的手写类
@@ -3070,11 +3080,7 @@ test('其余标签·页面：清单里的文件中，标签带着基础类、类
           const problems = outcomeProblems(outcome, family, ownColor);
           assert.deepEqual(problems, [], `${at}：${problems.join('；')}`);
         }
-        if (style.kind === 'unreadable') assert.fail(`${at}：标签上的内联样式${style.why}——里面有没有写文字颜色，这份用例认不出`);
-        if (style.kind === 'object') {
-          const bad = style.props.filter((p) => !TAG_STYLE_OK.has(p));
-          assert.deepEqual(bad, [], `${at}：标签的内联样式里写了底色、边框以外的属性（${bad.join('、')}）——文字颜色、透明度、滤镜、改 --foreground 的都会让字不是常规文字色；内联样式只用来写按状态算出来的底色和边框`);
-        }
+        for (const problem of inlineStyleProblems(style)) assert.fail(`${at}：${problem}`);
         const border = borderProblem(outcomes, style, family);
         assert.equal(border, undefined, `${at}：${border}`);
         assert.ok(!spread, `${at}：标签上展开了属性（{...}）——里面的类名、样式这份用例认不出`);
@@ -3214,6 +3220,18 @@ test('校准：类名的每一种结果、内联样式、底色边框的工具�
   assert.deepEqual(styleOfSample('style={{ ...base, background: "x" }}'), { kind: 'unreadable', why: '的样式对象里有展开（{...}）' }, '对象里有展开的认不出');
   assert.deepEqual(styleOfSample('style={cond ? { background: "x" } : undefined}'), { kind: 'unreadable', why: '不是直接写的对象（经过变量、函数调用，或者是三元）' }, '三元的认不出');
   assert.deepEqual(styleOfSample('style={{ [name]: "x", background: "y" }}'), { kind: 'object', props: ['[name]', 'background'] }, '计算出来的属性名照原样列出来（拦不拦由用例判）');
+  // 内联样式的规矩：只许写底色、边框；认不出的报出来
+  const inline = (attrs: string): string[] => inlineStyleProblems(styleOfSample(attrs)).map((p) => p.split('（')[0].split('——')[0]);
+  assert.deepEqual(inline(''), [], '没写内联样式');
+  assert.deepEqual(inline('style={{ background: "x", borderColor: "y", borderWidth: 1 }}'), [], '只写底色和边框');
+  assert.deepEqual(inline('style={{ borderRadius: 999 }}'), ['标签的内联样式里写了 borderRadius'], '写了别的属性（圆角）');
+  assert.deepEqual(inline('style={{ color: "var(--foreground)" }}'), ['标签的内联样式里写了 color'], '写了文字颜色，值对也拦');
+  assert.deepEqual(inline('style={{ opacity: undefined }}'), ['标签的内联样式里写了 opacity'], '值为 undefined 的也拦');
+  assert.deepEqual(inline('style={{ [name]: "x" }}'), ['标签的内联样式里写了 [name]'], '计算出来的属性名不算底色、边框');
+  assert.deepEqual(inline('style="color:red"'), ['标签上的内联样式写成了字符串'], '写成字符串的认不出');
+  assert.deepEqual(inline('style={vars}'), ['标签上的内联样式不是直接写的对象'], '经过变量的认不出');
+  assert.deepEqual(inline('style={{ ...base, background: "x" }}'), ['标签上的内联样式的样式对象里有展开'], '对象里有展开的认不出');
+  assert.deepEqual(inline('style={cond ? { background: "x" } : undefined}'), ['标签上的内联样式不是直接写的对象'], '三元的认不出');
   // 底色、边框的工具类
   assert.deepEqual(
     surfaceUtilities('hall-tag hall-tag--sm gap-1 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)]'),

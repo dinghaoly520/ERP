@@ -201,6 +201,8 @@ test('校准：弱化色落在哪儿，这份用例按样本认——该报的�
     [`<svg className="a ${W}"><path d="M0 0" /><text>字</text></svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
     [`<svg className="a ${W}"><path d="M0 0" />{label}</svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
     [`<svg className="a ${W}"><g dangerouslySetInnerHTML={{ __html: "<text>字</text>" }} /></svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
+    [`<svg className="a ${W}"><path d="M0 0" /><tspan /></svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
+    [`<svg className="a ${W}"><foreignObject /></svg>`, '文字｜svg 里不只是图形（有文字、画字的元素、花括号里的表达式，或者现成的 HTML）'],
   ];
   for (const [body, expected] of onText) assert.deepEqual(weak(body), [expected], body);
   // 不该报的：只有图标
@@ -217,6 +219,7 @@ test('校准：弱化色落在哪儿，这份用例按样本认——该报的�
     `<ChevronRight size={14} className="a ${W}"></ChevronRight>`,
   ];
   for (const body of onIcon) assert.deepEqual(weak(body, "import * as Icons from 'lucide-react';\n" + LUCIDE), ['图标｜'], body);
+  assert.deepEqual(weak(`<Arrow size={14} className="a ${W}" />`, "import { ChevronRight as Arrow } from 'lucide-react';\n"), ['图标｜'], '换个名字引进来的，按引进以后的名字算');
   // 算不出的：没有从图标库引进来的组件不当图标
   assert.deepEqual(weak(`<span className="a ${W}"><ChevronRight size={14} /></span>`, ''), ['文字｜里面的 <ChevronRight> 不是图标'], '不是从图标库引进来的，不当图标');
   assert.deepEqual(weak(`<span className="a ${W}"><ChevronRight size={14} /></span>`, "import { ChevronRight } from './icons';\n"), ['文字｜里面的 <ChevronRight> 不是图标'], '从别的文件引进来的同名组件，不当图标');
