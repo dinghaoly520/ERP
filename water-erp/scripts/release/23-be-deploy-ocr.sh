@@ -9,8 +9,9 @@
 #   核对镜像、/health 的 online 段、容器里的变量名；探一次容器到在线识别端点的出网（给第 D 步铺路）。
 # 旧的识别镜像不删，留着回退。
 #   本机已有同名的标签、而包里是另一个构建时（三包同源，识别代码没变的发布也会再出一遍同标签的包）不拦：
-#   原来那个构建留一个 water-erp-ocr:prev-<标签>-<时间> 的标签；换之前容器跑的就是它的话，回退记录指向这个留档标签。
-#   在「现在重建？」这一步取消（回答不是 y、没有终端）：这一次改过的文件都会还原，容器不动。
+#   原来那个构建留一个 water-erp-ocr:prev-<标签>-<时间> 的标签；换之前容器跑的就是它的话（容器创建时用的名字已经让给新的构建），
+#   导入一出完就把回退记录改指这个留档标签——之后停在哪儿（来源标签核对、「现在重建？」、换完以后的核对），按记录回退都回得到它。
+#   在「现在重建？」这一步取消（回答不是 y、没有终端）：这一次改过的文件都会还原，容器不动；导入时留的档和回退记录留着。
 #
 # 用法：bash 23-be-deploy-ocr.sh [--staging 目录] [--ocr-dir /root/ocr] [--compose 文件] [--tag 标签]
 #            [--dry-run] [--drill] [--yes]
@@ -56,8 +57,7 @@ TAR="$STAGING/water-erp-ocr-${TAG}.tar"
 NAME="water-erp-be-ocr"
 [ "$DRILL" = 1 ] && warn "演练模式：不核对镜像的来源标签，/health 没有 online 段也算过"
 info "要换成的镜像：${IMAGE}（打包提交 ${want}）"
-prev_id=""; running_before=""; OCR_REPLACED_TAG=""
-running_before="$(docker inspect -f '{{.Image}}' "$NAME" 2>/dev/null || true)"     # 换之前容器跑的那个镜像（完整 ID）
+prev_id=""; OCR_REPLACED_TAG=""
 
 # ── 1 镜像 ───────────────────────────────────────────────────────────────────
 say "1. 导入镜像"
@@ -71,6 +71,15 @@ if [ -f "$TAR" ]; then
         ( cd "$STAGING" && grep " ${TAR##*/}\$" SHA256SUMS.backend | sha256sum -c - ) || die "识别镜像包不完整或被动过——回打包机重拷（12-pack-ship.sh --only backend）"
         prev_id="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)"     # 导入之前这个标签指向的镜像（完整 ID）
         docker load -i "$TAR"
+        # 导入一出完就留档、改回退记录，赶在后面所有可能停下的地方之前：docker load 之后被换掉的构建已经没了名字，
+        # 这一刻不留档，停在哪儿它都是找不回来的
+        if [ -n "$prev_id" ] && ocr_keep_replaced "$IMAGE" "$prev_id"; then
+            warn "本机原来的 ${IMAGE} 和包里的是两个构建（标签相同、内容不同）。原来的构建留作 ${OCR_REPLACED_TAG}，回退时可以用它"
+        fi
+        if ocr_running_name "$NAME" && [ "$OCR_NAME_MOVED" = 1 ]; then
+            printf '%s\n' "$OCR_RUNNING_NAME" >"$OCR_DIR/.release-prev-tag"
+            info "换之前容器跑的就是被换掉的那个构建，它的名字已经让给包里的构建了——现在叫 ${OCR_RUNNING_NAME}，回退记录指向它（容器没动，照常在跑）"
+        fi
     fi
 else
     [ "$DRILL" = 1 ] || die "中转目录里没有 ${TAR#$STAGING/}"
@@ -84,11 +93,9 @@ else
     docker image inspect "$IMAGE" >/dev/null 2>&1 || die "导入之后本机还是没有 ${IMAGE}——包里的标签不对，或者导入失败了"
     got="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE")"
     [ "$got" = "$want_full" ] || die "本机 ${IMAGE} 的来源标签是「${got}」，不是打包提交 ${want}。这个标签名被以前的镜像占着：
-确认没有容器在用它之后 docker rmi ${IMAGE}，再重跑本步（包会重新导入）"
+确认没有容器在用它之后 docker rmi ${IMAGE}，再重跑本步（包会重新导入）${OCR_REPLACED_TAG:+
+导入时被换掉的那个构建留作 ${OCR_REPLACED_TAG}（换之前容器跑的就是它的话，回退记录已经指向它）}"
     ok "镜像 ${IMAGE} 就位，来源 ${want}"
-fi
-if [ -n "$prev_id" ] && ocr_keep_replaced "$IMAGE" "$prev_id"; then
-    warn "本机原来的 ${IMAGE} 和包里的是两个构建（标签相同、内容不同）。原来的构建留作 ${OCR_REPLACED_TAG}，回退时可以用它"
 fi
 
 # ── 2 编排文件与重建 ─────────────────────────────────────────────────────────
@@ -96,12 +103,10 @@ say "2. 编排文件与重建"
 LOG="$STAGING/deploy-ocr-$(date +%Y%m%d-%H%M%S).log"
 ocr_swap_tag "$TAG" "$LOG" "$DRY"
 if [ "$DRY" = 1 ]; then say "去掉 --dry-run 再跑就是真的"; exit 0; fi
-# 同名换了内容：ocr_swap_tag 只在镜像名变了时写回退记录，这次名字没变、它不写。换之前容器跑的就是被换掉的那个构建 →
-# 回退记录指向留档的构建；换之前容器跑的是别的（比如从 1.3.0 往前换到 1.4.0），ocr_swap_tag 已经把那个记下了，这里不动
-if [ -n "$OCR_REPLACED_TAG" ] && [ "$running_before" = "$prev_id" ]; then
-    printf '%s\n' "$OCR_REPLACED_TAG" >"$OCR_DIR/.release-prev-tag"
-    info "回退记录指向留档的构建 ${OCR_REPLACED_TAG}（29-be-rollback.sh ocr 不带参数就用它）"
-fi
+# 回退记录写的是「换之前容器跑的那个构建现在叫什么」。容器创建时用的名字让给别的构建了的那一次（同名换了内容），
+# ocr_swap_tag 按旧名字记的不对——导入的时候已经改成留档标签了，这里再写一遍，不让它被旧名字盖掉；
+# 其余的时候和它记的是同一个值。名字没变的重建不写（和 ocr_swap_tag 里那条同一个口径）
+[ -z "$OCR_RUNNING_NAME" ] || [ "$OCR_RUNNING_NAME" = "$IMAGE" ] || printf '%s\n' "$OCR_RUNNING_NAME" >"$OCR_DIR/.release-prev-tag"
 
 # ── 3 核对 ───────────────────────────────────────────────────────────────────
 say "3. 核对"
@@ -114,7 +119,7 @@ if [ "$state" = "" ]; then
         info "演练：这个镜像不带在线识别代码，/health 没有 online 段（符合预期）"
     else
         die "容器 healthy，但 /health 里没有 online 段——跑的不是带在线识别代码的新镜像。
-看一眼 docker images water-erp-ocr：标签 ${TAG} 是不是指着以前的镜像。回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_OLD_TAG:-1.3.0}"
+看一眼 docker images water-erp-ocr：标签 ${TAG} 是不是指着以前的镜像。回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_RUNNING_NAME:-${OCR_OLD_TAG:-1.3.0}}"
     fi
 else
     ok "/health 里有 online 段：enabled=${state}（这次换完应该是 false；上线稳定后用第 D 步打开）"
@@ -128,7 +133,7 @@ if [ -z "$missing" ]; then
     ok "容器读到了 .env.ocr 里的两个变量（OCR_ONLINE_ENABLED、DEEPSEEK_API_KEY）"
 else
     die "容器里没有读到 .env.ocr 的变量（缺：${missing# }；现在只有：${names}）——env_file 没挂到「${OCR_SVC}」这个服务上，或者插值文件里没有它。
-回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_OLD_TAG:-1.3.0}"
+回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_RUNNING_NAME:-${OCR_OLD_TAG:-1.3.0}}"
 fi
 info "本机的识别镜像（旧的不删，留着回退）："
 docker images water-erp-ocr --format '{{.Repository}}:{{.Tag}}  {{.ID}}  {{.Size}}  {{.CreatedSince}}' | sed 's/^/    /'
@@ -145,7 +150,7 @@ cat <<NEXT
 
 == 识别镜像换好了：${OCR_OLD_TAG:-无} → ${IMAGE}${OCR_REPLACED_TAG:+（同名换了内容，原来的构建留作 ${OCR_REPLACED_TAG}）}
 
-  回退：     bash ${HERE#$STAGING/}/29-be-rollback.sh ocr          （编排里的标签改回去重建，旧镜像还在本机；约 1 分钟）
+  回退：     bash ${HERE#$STAGING/}/29-be-rollback.sh ocr          （按回退记录把编排里的标签改成上一个版本的，再重建；旧镜像还在本机；约 1 分钟）
   下一步：   到前端机 cd /home/images/release-${want} && bash 30-fe-deploy.sh
   稳定以后： 在 ${OCR_DIR}/.env.ocr 里填上密钥，bash ${HERE#$STAGING/}/24-be-ocr-online.sh 打开在线识别
 NEXT
