@@ -1,27 +1,31 @@
 # 136s 证据目录：供应商门户同类浅色字加深
 
-修复提交：`6b834e6e6`（本地 main，未推送）。票面：`docs/bugs/2026-12-01-复激活/票修队列.md` 行 34。
+修复提交：`6b834e6e6`（第一批，已上 origin/main）＋ `1a1ba4931`（第二批·评审必改）。票面：`docs/bugs/2026-12-01-复激活/票修队列.md` 136s 行。独立评审一轮（必改 3 条已全部落实，见文末）。
 
 ## 根因与修法（口径沿用 136i/136q）
 
-供应商门户残留一批 Element Plus 浅色调文字（#909399 / #999 / #aaa / #529b2e / #e6a23c / #b88230 / #409eff / #67c23a）与两处 `text-warning`（门户无深色 warning 令牌，136i 已定用括号工具类 `text-[#895700]`，先例 `text-[#b3261e]`）。纯灰弱色一律换 `var(--fg-2)`（oklch(0.47 0.025 258)，136q 起 `--muted-foreground` 即其别名）；带色相的按底色实测加深到 ≥4.6:1；底色/边框/布局不动；图标色不动（奖杯图标豁免，票面已裁定）。
+供应商门户残留一批 Element Plus 浅色调文字（#909399 / #999 / #aaa / #529b2e / #e6a23c / #b88230 / #409eff / #67c23a）与 `text-warning`／`text-[var(--warning)]`／`text-amber-600` 类浅色（门户无深色 warning 令牌，136i 已定用括号工具类 `text-[#895700]`，先例 `text-[#b3261e]`）。纯灰弱色一律换 `var(--fg-2)`（oklch(0.47 0.025 258)——它自 2026-08-20 `3f7d7abf7` 起就是 `--muted-foreground` 的本体）；带色相的按底色实测加深到 ≥4.6:1；底色/边框/布局不动；图标色不动。
 
-改动面（8 个文件）：
+### 第一批（`6b834e6e6`，8 文件）
 
 | 文件 | 改动 |
 |---|---|
-| `src/styles/pages/opening.css` | 11 处 color：`.presence`/`.presence .num` #529b2e→#015d2d；`.records-count`/`.stage-hint`/`.hall-table-empty`/`.rq-tag--info-plain` #909399→var(--fg-2)；`.empty` #999→var(--fg-2)；`.mismatch` #e6a23c→#895700；`.rq-alert--success` #529b2e→#015d2d；`.rq-alert--warning` #b88230→#7a4d00；`.rq-input-number:disabled` #aaa→var(--fg-2) |
-| `src/app/(main)/bids/[id]/round-quote/page.tsx` | statusColors 五态：pending/closed→var(--fg-2)、open→#1e55a4、sealed→#7a4d00、published→#006731（同时作文字与边框色） |
-| `src/app/(main)/award-letters/page.tsx` | 5 处 `text-gray-400` 字段名→`text-muted-foreground`（=fg-2） |
-| `src/app/(main)/announcements/[id]/page.tsx` | 删除 `metaLabelColor` 分支着色函数 + 去掉行内 color |
-| `src/styles/pages/announcements.css` | `.meta-chip-label` 补 `color: var(--fg-2)` |
-| `src/app/(main)/my-bids/[projectId]/opening-hall/page.tsx` | 异议弹窗「请填写异议原因」text-warning→text-[#895700] |
-| `src/app/(main)/profile/page.tsx` | 「资质与联系人修改保存后立即生效（不走审核）」text-warning→text-[#895700] |
-| `src/lib/__tests__/weak-tone-text.test.ts` | 新增 8 条用例（11 处选择器逐个锁值、opening.css 弱值黑名单清扫、statusColors 精确锁、round-quote 无漏网弱值、award-letters 断言、公告双文件断言、列表 muted 保持、两处 text-[#895700]） |
+| `src/styles/pages/opening.css` | 11 处 color（.presence 系→#015d2d；灰系→var(--fg-2)；.mismatch→#895700；.rq-alert--success→#015d2d；--warning→#7a4d00；禁用→fg-2） |
+| `round-quote/page.tsx` | statusColors 五态（pending/closed→fg-2、open→#1e55a4、sealed→#7a4d00、published→#006731），文字与边框同色 |
+| `award-letters/page.tsx` | 5 处 `text-gray-400`→`text-muted-foreground` |
+| `announcements/[id]/page.tsx` + `announcements.css` | 删 `metaLabelColor` 分支着色＋行内 color；`.meta-chip-label` 补 `color: var(--fg-2)` |
+| `opening-hall/page.tsx` / `profile/page.tsx` | 两处 text-warning→text-[#895700] |
+| `weak-tone-text.test.ts` | 新增（第一批 8 条） |
 
-## 对比度实测（oklch→LMS→线性 sRGB→WCAG 相对亮度，算术为权威）
+### 第二批（`1a1ba4931`，评审必改）
 
-底色取各元素真实底色：#f0f9eb（success 提示条/在线徽标）、#fdf6ec（warning 提示条）、#ecf5ff（rq-tag 底）、#f5f7fa（禁用输入框）、白（text-[#895700] 两处）、chip 底=55% 白叠页底（≈rgb 249,251,255）。
+- **必改 1（撞名被压）**：大厅页先引 opening.css、后引 bid-components.css，`.empty` 同名规则被后者压住——opening.css 的修法在页面上**不生效**（实测仍 #999 2.85）。bid-components.css 的 `.empty` 一并按口径修，两份同值后层叠谁赢都一样；该文件纳入用例（逐选择器锁值＋全表扫）。
+- **必改 2（票面弱值漏网）**：大厅右栏聊天面板（bid-components.css）8 处——.conn/.sys-tip/.meta/.empty/.cp-input:disabled→fg-2、.conn-connected→#015d2d（与 .presence 在线态同值 8.06）、.conn-reconnecting/.muted-hint→#895700；公告详情 `.ann-alert--info`（整句「该公告公示期已过…／该公告已下线」）#909399 3.08→fg-2 6.82；大厅在场徽标**断开/重连态**行内 var(--danger)（绿底 3.73）→#b3261e 6.06（136i 先例深红）；个人中心「临时供应商」横幅文字 text-[var(--warning)]（2.55）→text-[#895700] 5.34（三角图标按口径保留色调）；round-quote「已提交（密封中）」text-amber-600（3.19）→text-[#7a4d00] 7.27（与同行「已截止」签同色，评审建议 5 一并收）。
+- **必改 3（证据改属实＋补真实页）**：原「可达性受限说明」两条与库不符已更正（见「真实页走查」），主要改动面全部补了真实页实测截图。
+
+## 对比度实测（oklch→LMS→线性 sRGB→WCAG，算术为权威；评审者独立复算差 ±0.03 内一致）
+
+底色取各元素真实底色。**改前列=修复前真实渲染值的算术复算**（第一批提交说明里的 7 个数有误，以本表为准）。
 
 | 位置 | 改前 | 改后 |
 |---|---|---|
@@ -29,46 +33,68 @@
 | rq-tag 报价中 #409eff on #ecf5ff | 2.55* | #1e55a4 6.57 |
 | rq-tag 已截止 #e6a23c on #ecf5ff | 1.99 | #7a4d00 6.61 |
 | rq-tag 已公布 #67c23a on #ecf5ff | 2.05* | #006731 6.37 |
-| rq-alert--success #529b2e on #f0f9eb | 3.52 | #015d2d 7.44 |
-| rq-alert--warning #b88230 on #fdf6ec | 3.65 | #7a4d00 6.78 |
-| presence 在线/实时 #529b2e on #f0f9eb | 3.52 | #015d2d 7.44 |
-| mismatch（大厅三处）#e6a23c on 白 | 2.28 | #895700 6.13 |
-| 禁用输入框 #aaa on #f5f7fa | ≈2.4 | fg-2 6.19 |
-| 灰字 #909399/#999 on 白 | 2.85/2.85 | fg-2 6.82 |
-| 公告 chips 预算/金额标签 --success(oklch .64) on chip 底 | 3.05 | fg-2 6.60 |
-| 公告 chips 日期标签 --warning(oklch .72) on chip 底 | 2.47 | fg-2 6.60 |
-| 异议原因/资质提示 text-warning(oklch .72) on 白 | 2.33 | #895700 6.13 |
+| 「已提交（密封中）」#d97706(amber-600) on 白 | 3.19 | #7a4d00 7.27 |
+| rq-alert--success #529b2e on #f0f9eb | 3.20 | #015d2d 7.44 |
+| rq-alert--warning #b88230 on #fdf6ec | 3.12 | #7a4d00 6.78 |
+| presence 在线/实时 #529b2e on #f0f9eb | 3.20 | #015d2d 7.44 |
+| presence 断开/重连态 var(--danger) on #f0f9eb | 3.73 | #b3261e 6.06 |
+| rq-tag--info-plain「已锁定」fg-2 on #f0f9eb | （灰系同族） | 6.32 |
+| mismatch（大厅三处）#e6a23c on 白 | 2.19 | #895700 6.13 |
+| 禁用输入框 #aaa on #f5f7fa（两份样式表同修） | 2.16 | fg-2 6.35 |
+| 灰字 #909399 on 白 | 3.08 | fg-2 6.82 |
+| .empty #999 on 白（两份同修） | 2.85 | fg-2 6.82 |
+| 通知书字段名 text-gray-400 | 2.54 | fg-2（--surface 上 6.53） |
+| 公告 chips 预算/金额标签 --success on chip 底 | 3.05 | fg-2 6.60 |
+| 公告 chips 日期标签 --warning on chip 底 | 2.47 | fg-2 6.60 |
+| 公告详情 .ann-alert--info #909399 on 白系底 | 3.08 | fg-2 6.82 |
+| 聊天 .conn-connected #67c23a on 白系渐变 | 2.24 | #015d2d 8.06 |
+| 聊天 .conn-reconnecting/.muted-hint #e6a23c on 白系 | 2.19 | #895700 6.13 |
+| 聊天 .sys-tip #909399 on #f0f2f5 | 2.75 | fg-2 6.08 |
+| 聊天 .meta #909399（11px）on 白系 | 3.08 | fg-2 6.82 |
+| 异议原因/资质提示/临时横幅 --warning 系 on 白系 | 2.42–2.55 | #895700 5.34–6.13 |
 
-*改前值为参照记录（这两态本轮才显式化）；其余改前值即修复前真实渲染值。
+*改前值为参照记录（这两态本轮才显式化）。
+
+**视觉连带（不是越界，验收对照时知悉）**：①待开放/已结束签的**边框**随文字由 #909399 变 fg-2（标签边框随文字色是既有模式）；②两条 .rq-alert 与 .presence 内的图标没有自己的颜色，跟文字变深（色相未变）；③公告详情「文号」标签原先走 --brand（6.12 本就达标），删分支着色后随字段名统一成灰。
 
 ## 测试与闸门（测试先行）
 
-- RED：8 条用例先写，改前 5 红（11 处锁值、黑名单、statusColors、award-letters、公告双文件）；修复后 8/8 绿。
-- 门户全量 `tsx --test` 666/666 绿；`tsc --noEmit` 0 错；`node scripts/check-hand-class-color.mjs --ci`「没有新增（基线内存量 24 处）」；`bash scripts/copy-lint.sh` ✓。
+- 第一批：8 条用例先写，改前 6 红（提交说明曾写「先红 5」少数了 text-warning 那条）；修复后 8/8 绿。
+- 第二批：扩到 14 条，改前 7 红（含检测收紧后抓到的公告详情既有 `var(--brand)` 行内编号色——其 6.12 达标，用例里显式豁免）→ 修复后 14/14 绿。
+- 检测收紧（评审建议 4）：statusColors 改**整表** deepEqual（多出的状态键会被抓）；公告详情行内 color 不再只认 `style={{ color` 开头（写在样式对象任何位置都算，brand 豁免）；hex 扫大小写都认；新覆盖 bid-components.css。
+- 门户全量 `pnpm test` 672/672 绿（第二批 +6）；`tsc --noEmit --incremental false` 0 错；`check-hand-class-color --ci`「没有新增（基线内存量 24 处）」；`copy-lint` ✓；`check-cgzxui-redcards --ci` 0 处（评审者另跑）。
 
-## 证据文件
+## 真实页走查（2026-12-10，只读操作、fetch 登出收尾；登录前各账号核过无活跃会话）
 
-| 文件 | 说明 |
-|---|---|
-| 样张-改前改后对照-多轮报价与大厅.png | 两列样张：真实 opening.css 经 file:// 直载，改前列行内复刻旧值、改后列真实现值；round-quote 标签为 statusColors 真值行内呈现。经视觉模型逐项核对：两列元素齐全、左浅右深、底色未动、无溢出断裂 |
-| 样张-改前改后对照-公告详情字段名.png | chips 两列样张：改前复刻 metaLabelColor 旧分支（--success/--warning/灰），改后走真实 announcements.css（fg-2）。开发库无可达真实样本（见下），故出样张 |
-| 真实页-公告列表-公示期满徽标muted不变.png | 蜀通登录公告列表：首行「公示期满」徽标 computed color = --fg-2 = --muted-foreground（136q 起同值，本轮未动 muted 语义） |
-| 真实页-个人中心-变更弹窗资质提示行.png | 「申请资料变更」弹窗资质 tab 页脚提示行，computed color = rgb(137,87,0)=#895700 ✓ |
-| 真实页-成交履约-空态页渲染正常.png | 蜀通无中标通知书 → 空态页正常渲染（页面不炸；字段名行属有数据形态，由用例+样张覆盖） |
+| 场景 | 账号 | 结果（计算色实测） | 截图 |
+|---|---|---|---|
+| 多轮报价页（DMGY-TP-2026103006，两轮已结束） | 四川弘沣（SUP-000559，名册成员） | 「已结束」签＝fg-2 精确命中（文字与边框同值） | 真实页-多轮报价-弘沣-已结束签fg2.png |
+| 开标大厅（SWHI-YQ-2026120901，SUBMIT） | 重庆蜀通（名册成员、已提交） | 在线/实时徽标＝#015d2d；唱标记录 .empty＝fg-2（**撞名两份同值，必改 1 实证**）；聊天面板「暂无消息」.empty＝fg-2、.meta＝fg-2、.muted-hint＝#895700、「实时」.conn-connected＝#015d2d、禁用输入＝fg-2 | 真实页-开标大厅-蜀通-徽标聊天面板.png |
+| 公告详情（公示期满壳） | 重庆蜀通 | `.ann-alert--info`「该公告公示期已过，不再显示公示内容」＝fg-2 | 真实页-公告详情-公示期满info条fg2.png |
+| 中标通知书（有数据行） | 成都世纪远景（SUP-000560，通知书归属人） | 中标单位/中标金额/推送时间/查看状态四个字段名＝text-muted-foreground＝fg-2 | 真实页-中标通知书-远景-字段名fg2.png |
+| 公告列表（muted 徽标不动） | 重庆蜀通 | 「公示期满」徽标＝--muted-foreground＝fg-2（未动） | 真实页-公告列表-公示期满徽标muted不变.png |
+| 个人中心（变更弹窗资质页脚） | 重庆蜀通 | 「资质与联系人修改保存后立即生效（不走审核）」＝#895700 | 真实页-个人中心-变更弹窗资质提示行.png |
 
-**真实页可达性受限说明**（只读探查开发库）：
+**更正（原说明与库不符，评审必改 3）**：原 README 称「多轮报价页成员大岷管业无 User 行」「通知书属远景、非种子口令未知」——复核：大岷管业是这些项目的**采购人**；DMGY-TP-2026103006 名册成员是弘沣/远景/烨友腾隽（SUP-000559/560/561，均种子供应商、启用账号、口令哈希与蜀通逐字节相同且从未改过——只比布尔未取回哈希）；「大厅页不看阶段」蜀通自己是 SWHI-YQ-2026120901 名册成员、进得去。以上三面均已按真实账号补演。
 
-- 多轮报价页成员闸：DMGY 项目成员「四川水网大岷管业有限公司」无 User 行（运行期供应商、口令未知），登录不进 → 样张替代。
-- 开标大厅：库内无 OPENING 阶段项目 → 大厅元素以样张覆盖（CSS 与页面共用 opening.css，锁值用例逐选择器钉死）。
-- 成交通知书有数据行属「成都世纪远景汽车贸易有限公司」（非种子、口令未知，不重置他人口令）→ 空态实截 + 用例锁字段名类名。
-- 公告详情 chips：带字段表的未过公示期公告都不在蜀通可见公司（公司隔离）→ 样张替代。
+**仍以样张/用例覆盖的（真实页出不来）**：轮次全 closed → 提示条（.rq-alert 两变体）与「已提交（密封中）」标记、徽标断开/重连态没在真实页出现；聊天 .sys-tip（无系统消息）。均有用例锁值＋opening/round-quote 样张。
 
-登录走查均为只读操作（开关 tab、打开弹窗未提交），fetch 登出收尾；单设备预检：登录前核 webSessionId=null、最近操作为 13:07 登出。
+## 样张（真实 CSS 直载，改前列行内复刻旧值）
 
-## 范围外遗留（票面裁定或另票）
+- 样张-改前改后对照-多轮报价与大厅.png：opening.css 经 file:// 直载；rq-tag 五态/提示条/徽标/计数/mismatch/禁用/空态。经视觉模型逐项核对：两列元素齐全、左浅右深、底色未动、无溢出断裂。
+- 样张-改前改后对照-公告详情字段名.png：announcements.css 直载；chips 字段名改前复刻 metaLabelColor 旧分支（--success/--warning/灰）、改后统一 fg-2。
 
-- `.hall-desc__group th` #8a97ab（2.75:1）：A-113 刻意分组表头设计，136i 已裁定不动。
-- `.hall-desc th` / `.hall-table th` #5a6d8a：实测 4.99 / 4.89 ≥4.5，达标未动。
-- `.top-badge` danger 变体（--danger 白底 ≈4.03、浅红底 ≈3.8）：红语义、非纯灰弱色，票面未列。
-- `text-danger` 8 处（--danger on 白 4.03）：同上。
-- 奖杯/装饰图标（award-letters 🏆）：票面裁定豁免——图标非阅读文字。
+## 范围外遗留（如实列明，待用户裁定）
+
+- `.top-badge` 的「置顶」danger 变体：--danger 压 10% 红底 3.73（白底 4.03）——**票面原文列了它**（队列行③），换 #b3261e 是 6.05。留裁定。
+- `.hall-desc__group th` #8a97ab（2.75）：A-113 注释写「弱于法定行标签」（法定行标签 #5a6d8a 实测 4.99）——是否加深、层级怎么表达，待另票裁定（此前 README 写「136i 已裁定不动」查无出处，已更正）。
+- `text-danger` 10 行（全是表单必填星号，--danger 白底 4.03）与聊天 `.conn-disconnected` #f56c6c——红色语义非本票色值。
+- 个人中心弹窗页脚 `.crp-ft-h.ok` 四态（--success 白底 3.15）与证书页横幅 `text-[var(--warning)]`——**令牌取色的整面问题**（profile.css 约 20 条同类：.crp-cc-hint 2.4、资质卡有效/过期徽标 2.36–3.67 等），要定深色文字口径得整面定，另票。
+- `.meta` 撞名的既有副作用：大厅标题栏容器会吃到聊天元信息的 11px 字号（子元素各自设色，颜色已无碍）——字号要不要拆类另说。
+- 奖杯图标、横幅三角警示图标（装饰性，口径：图标保留色调）。
+
+## 独立评审（2026-12-10，全新上下文）
+
+**结论：不建议进验收——必改 3 条**（修复在大厅页不生效／票面弱值漏网未列明／证据说明与库不符）；另建议 9 条、存疑 5 条。六项核对确认：第一批色值与测量全对（改后全部 ≥4.6）、逐文件只动文字色、回改变异 28 个全部转红、双闸过、提交说明数字除「先红 5」外属实。
+
+处理：必改 1/2/3 全部落实（`1a1ba4931`＋本 README 重写＋真实页四场补演）；建议 1（改前 7 数更正＋删脚注）、2（先红 6）、3（muted 别名日期）、4（检测收紧）、5（amber 同族）、6（文号连带点明）、7（队列行改叫颜色闸）、8（补「已锁定」行）、9（视觉连带说明）全部采纳；存疑 1–5 即上文「范围外遗留」对应项，留用户裁定。
