@@ -125,7 +125,7 @@ export class AwardTool implements AssistantTool {
       cards: [
         {
           type: 'table',
-          title: `最近成交结果（${results.length} 项）`,
+          title: `最近成交结果（${results.length} 条）`,
           columns: [
             { key: 'project', label: '项目' },
             { key: 'supplier', label: '成交供应商' },

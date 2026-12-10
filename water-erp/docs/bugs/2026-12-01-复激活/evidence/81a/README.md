@@ -38,8 +38,8 @@
 - 移动端 `supplier-detail-winner-badge.test.ts`：徽标链字面 + 类型镜像含 `winner` + 「第一候选人」不回归。
 - 变基后树上：API 全量 6761 项、web 461 项、mobile 35 项、三端 tsc、eslint 0 错。
 
-## 留给用户裁定的 Nit（评审提出、未改）
+## 评审 Nit（2026-12-10 用户裁定「统一修」，均已改）
 
-1. recent 卡标题「最近成交结果（N 项）」在并列中标时 N=行数≠项目数，个别场景有歧义（可改「N 条」或在标题注明）。
-2. :3005 工作台供应商「评价记录」弹窗（web 端）仍只显示「中标候选」标记，未加金「中标」区分（本票只修了接口透传与移动端/水叮当/步骤分析；web 弹窗展示面要动 UI）。
-3. `winner` 类型镜像 nullable 口径不一（mobile `boolean | null` / web `boolean`）——各自跟随文件既有风格，未统一。
+1. recent 卡标题「最近成交结果（N 项）」在并列中标时 N=行数≠项目数 → 改「（N **条**）」，用例钉字面。
+2. :3005 工作台供应商「评价记录」弹窗只显「中标候选」 → 行尾改三段链 `废标→中标→中标候选`（与移动端同序，`supplier-evaluation-dialog.tsx`）。
+3. `winner` 类型镜像 nullable 口径不一 → mobile 统一为 `boolean`（schema `Boolean @default(false)` 非空），用例改钉非空镜像。

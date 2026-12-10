@@ -58,6 +58,8 @@ it('recent：只取定标中标人（winner 列）——候选人行不进「最
   prisma.bidEvaluationResult.findMany.mockImplementation(async ({ where }: any) =>
     all.filter((x) => (where?.winner === undefined ? true : x.winner === where.winner)));
   const r = await tool.execute({ action: 'recent' }, ADMIN);
+  // 标题计数＝行数（并列中标一项目多行），故用「条」不用「项」（2026-12-10 用户裁定，避免行数≠项目数歧义）
+  expect((r.cards as Array<Record<string, unknown>>)[0].title).toBe('最近成交结果（2 条）');
   const rows = ((r.cards as Array<Record<string, unknown>>)[0].rows as Array<Record<string, unknown>>);
   expect(rows.map((x) => x.supplier)).toEqual(['甲公司', '丙公司']);
   expect(rows.every((x) => x.supplier !== '乙公司')).toBe(true);

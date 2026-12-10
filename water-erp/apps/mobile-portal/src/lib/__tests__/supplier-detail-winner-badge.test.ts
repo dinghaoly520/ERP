@@ -26,9 +26,10 @@ test("徽标按 winner 列分「中标」与「中标候选人」，废弃「第
 });
 
 test("接口类型：evaluation-projects 的 result 须带 winner 列（后端已透出，弹层据此判中标）", () => {
+  // winner 列 schema 非空（Boolean @default(false)），与 web 镜像统一为 boolean（2026-12-10 用户裁定）
   assert.match(
     libType,
-    /winner: boolean \| null/,
-    "result 类型须包含 winner 字段",
+    /winner: boolean[^|]/,
+    "result 类型须包含 winner 字段且非可空镜像",
   );
 });
