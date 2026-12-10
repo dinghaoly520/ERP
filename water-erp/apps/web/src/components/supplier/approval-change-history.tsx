@@ -258,24 +258,24 @@ function SnapshotDetail({ record: r }: { record: ApprovalRecord }) {
         <img src={r.snapshot.logoUrl} alt="公司 logo" className="mb-3 h-12 w-12 rounded-lg bg-[var(--muted)]/20 object-cover" />
       )}
       <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 text-xs">
-        <SnapshotItem label="企业名称" value={r.snapshot.name} />
+        <SnapshotItem label="公司名称" value={r.snapshot.name} />
         <SnapshotItem label="供应商编号" value={r.snapshot.supplierNo} mono />
         <SnapshotItem label="统一社会信用代码" value={r.snapshot.creditCode} mono copyable />
         <SnapshotItem label="机构代码" value={r.snapshot.organizationCode} mono copyable />
-        <SnapshotItem label="企业类型" value={r.snapshot.enterpriseType} />
-        <SnapshotItem label="所属行业" value={r.snapshot.industry} />
-        <SnapshotItem label="法定代表人" value={r.snapshot.legalPerson} />
-        <SnapshotItem label="法定代表人身份证号" value={r.snapshot.legalPersonIdCard} mono copyable />
+        <SnapshotItem label="公司体制类型" value={r.snapshot.enterpriseType} />
+        <SnapshotItem label="所属的国民经济行业" value={r.snapshot.industry} />
+        <SnapshotItem label="法人姓名" value={r.snapshot.legalPerson} />
+        <SnapshotItem label="法人身份证号" value={r.snapshot.legalPersonIdCard} mono copyable />
         <SnapshotItem label="法人联系电话" value={r.snapshot.legalPersonPhone} mono copyable />
-        <SnapshotItem label="注册资本" value={r.snapshot.registeredCapital} />
+        <SnapshotItem label="注册资金" value={r.snapshot.registeredCapital} />
         <SnapshotItem label="社保参保人数" value={r.snapshot.socialInsuranceHeadcount != null ? String(r.snapshot.socialInsuranceHeadcount) : undefined} />
         <SnapshotItem label="国别" value={r.snapshot.country} />
-        <SnapshotItem label="行政区域" value={r.snapshot.region} />
+        <SnapshotItem label="所属行政区域" value={r.snapshot.region} />
         <SnapshotItem label="公司邮箱" value={r.snapshot.companyEmail} copyable />
-        <SnapshotItem label="公司官网" value={r.snapshot.companyWebsite} />
+        <SnapshotItem label="公司官网地址" value={r.snapshot.companyWebsite} />
         <SnapshotItem label="注册地址" value={r.snapshot.registeredAddress} full />
         <SnapshotItem label="详细地址" value={r.snapshot.detailedAddress} full />
-        <SnapshotItem label="经营范围" value={r.snapshot.businessScope} full />
+        <SnapshotItem label="主要经营业务范围" value={r.snapshot.businessScope} full />
         <SnapshotItem label="业务标签" value={r.snapshot.tags?.join('、')} full />
         <SnapshotItem label="注册类型" value={r.snapshot.isTemporary ? '临时供应商' : '正式供应商'} />
       </dl>

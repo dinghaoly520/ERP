@@ -103,7 +103,7 @@ function deriveInsights(
     list.push({
       type: 'warning',
       title: `尚未发起任何供应商评价，${approved} 家在库供应商处于盲评状态`,
-      body: `供应商库已有 ${approved} 家入库供应商，但评估记录为 0。采购人员选取时仅能依据资质与企业类型做静态判断，风险较高。`,
+      body: `供应商库已有 ${approved} 家入库供应商，但评估记录为 0。采购人员选取时仅能依据资质与公司体制类型做静态判断，风险较高。`,
       suggestion: `立即针对已参与项目的供应商启动首轮评价——优先覆盖参与过 2 个以上项目的供应商。`,
     });
   }
@@ -291,7 +291,7 @@ function EvalColumn({
       {/* Enterprise type distribution */}
       {hasTypes && (
         <div className="flex flex-col gap-1">
-          <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-[var(--muted-foreground)]/50">企业类型</span>
+          <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-[var(--muted-foreground)]/50">公司体制类型</span>
           {typeSorted.map(([t, count]) => (
             <div key={t} className="flex items-center gap-2">
               <span className="text-[10px] font-medium text-[var(--foreground)] w-[68px] flex-shrink-0 truncate">{t}</span>

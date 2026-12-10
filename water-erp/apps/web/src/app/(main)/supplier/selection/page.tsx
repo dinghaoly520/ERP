@@ -208,7 +208,7 @@ function BusinessTagsPicker({
   );
 }
 
-/** 档案行可复制字段（2026-11-09）；法人电话为掩码，单独走 reveal */
+/** 档案行可复制字段（2026-11-09）；法人联系电话为掩码，单独走 reveal */
 const ARCHIVE_COPY_LABELS = new Set(['统一社会信用代码', '机构代码', '公司邮箱']);
 
 export function SupplierSelectionPage({
@@ -1532,7 +1532,7 @@ export function SupplierSelectionPage({
     const body = [...shortlist.entries()].map(([_, { item: r, note }], i) => {
       const contact = r.contacts?.find(c => c.isPrimary) || r.contacts?.[0];
       return [`${i + 1}. ${r.name}`,
-        `   企业类型：${r.enterpriseType || '—'}  匹配度：${r.matchScore}  ${scoreLabel(r.matchScore)}`,
+        `   公司体制类型：${r.enterpriseType || '—'}  匹配度：${r.matchScore}  ${scoreLabel(r.matchScore)}`,
         `${r.reason !== '手动选取' ? `   推荐理由：${r.reason}` : ''}`,
         contact ? `   联系人：${contact.name} ${contact.phone}` : '',
         note ? `   备注：${note}` : '',
@@ -2186,7 +2186,7 @@ export function SupplierSelectionPage({
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)] mb-3">供应商 AI 匹配规则</h3>
                 <ol className="space-y-2 text-xs text-[var(--muted-foreground)] leading-relaxed">
                   <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">1.</span>需求关键词提取：从采购需求描述中提取项目类型、资质要求、技术参数等关键信息</li>
-                  <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">2.</span>候选池粗筛：按业务标签、企业类型、历史评价分数进行合规过滤</li>
+                  <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">2.</span>候选池粗筛：按业务标签、公司体制类型、历史评价分数进行合规过滤</li>
                   <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">3.</span>资质与能力评分：综合资质匹配度、历史履约评价、经营范围与项目契合度，形成 0-100 匹配分</li>
                   <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">4.</span>综合排序：按匹配度降序输出推荐列表，≥85 强匹配 / ≥70 较匹配 / ≥55 可考虑 / 弱匹配</li>
                   <li className="flex gap-2"><span className="flex-shrink-0 font-extrabold text-[var(--success)]">5.</span>候选管理：支持加入/移除候选名单，拖拽排序，添加备注，导出为 TXT 名单</li>
@@ -3886,16 +3886,16 @@ export function SupplierSelectionPage({
                         ['统一社会信用代码', detailData.creditCode],
                         ['主体编码', detailData.subjectCode],
                         ['企业类型', detailData.enterpriseType ? normalizeEnterpriseType(detailData.enterpriseType) : null],
-                        ['法定代表人', detailData.legalPerson],
-                        ['法人电话', detailData.legalPersonPhone],
-                        ['注册资本', detailData.registeredCapital],
+                        ['法人姓名', detailData.legalPerson],
+                        ['法人联系电话', detailData.legalPersonPhone],
+                        ['注册资金', detailData.registeredCapital],
                         ['社保参保人数', detailData.socialInsuranceHeadcount != null ? String(detailData.socialInsuranceHeadcount) : null], // 2026-12-10 与供应商详情对齐
-                        ['所属行业', detailData.industry],
-                        ['所属区域', detailData.region],
+                        ['所属的国民经济行业', detailData.industry],
+                        ['所属行政区域', detailData.region],
                         ['国别', detailData.country],
                         ['机构代码', detailData.organizationCode],
                         ['公司邮箱', detailData.companyEmail],
-                        ['公司官网', detailData.companyWebsite],
+                        ['公司官网地址', detailData.companyWebsite],
                         ['注册地址', detailData.registeredAddress],
                         ['详细地址', detailData.detailedAddress],
                         ['入库时间', detailData.createdAt?.slice(0, 10)],
@@ -3904,9 +3904,9 @@ export function SupplierSelectionPage({
                           <span className="text-[var(--muted-foreground)]">{label}</span>
                           <p className="flex items-center gap-1 font-semibold text-[var(--foreground)]">
                             <span className="break-all">{String(value)}</span>
-                            {label === '法人电话' ? (
+                            {label === '法人联系电话' ? (
                               // 接口返回掩码，复制时走 reveal 端点取明文（留审计）
-                              <CopyIconButton label="法人电话" getText={async () => (await revealSupplierField(detailSupplier.supplierId, { entity: 'supplier', field: 'legalPersonPhone' })).value} />
+                              <CopyIconButton label="法人联系电话" getText={async () => (await revealSupplierField(detailSupplier.supplierId, { entity: 'supplier', field: 'legalPersonPhone' })).value} />
                             ) : ARCHIVE_COPY_LABELS.has(label as string) ? (
                               <CopyIconButton value={String(value)} label={label as string} />
                             ) : null}

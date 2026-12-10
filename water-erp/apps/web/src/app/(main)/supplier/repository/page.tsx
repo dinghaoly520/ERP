@@ -304,9 +304,9 @@ function SupplierRepositoryPageInner() {
           <thead>
             <tr>
                   <th style={{ width: 36 }}><input type="checkbox" className="neu-checkbox" checked={selected.size > 0 && selected.size === rows.length} ref={el => { if (el) el.indeterminate = selected.size > 0 && selected.size < rows.length; }} onChange={toggleAll} /></th>
-                  <th style={{ width: 100 }}>企业名称</th>
+                  <th style={{ width: 100 }}>公司名称</th>
                   <th className="text-center" style={{ width: 160 }}>统一社会信用代码</th>
-                  <th style={{ width: 140 }}>企业类型</th>
+                  <th style={{ width: 140 }}>公司体制类型</th>
                   <th className="text-center" style={{ width: 84 }}>评价次数</th>
                   <th className="text-center" style={{ width: 96 }}>平均等级</th>
                   <th className="text-center" style={{ width: 96 }}>最近评价</th>
@@ -637,7 +637,7 @@ function SupplierRepositoryPageInner() {
       {showAdvanced && (
         <div className="wb-toolbar !gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] text-[var(--muted-foreground)]/70 mr-1">企业类型：</span>
+            <span className="text-[10px] text-[var(--muted-foreground)]/70 mr-1">公司体制类型：</span>
             {ENTERPRISE_TYPES.map(t => (
               <button key={t} onClick={() => setAdvEnterpriseTypes(prev => prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t])}
                 className={`neu-tab text-[11px] !px-2 !py-1 ${advEnterpriseTypes.includes(t) ? 'is-active' : ''}`}>{t}</button>

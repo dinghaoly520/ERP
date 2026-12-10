@@ -73,11 +73,11 @@ export function RegistrationMaterialSections({ w }: { w: SupplierWithParts }) {
     <div className="rc-section">
       <div className="rc-section-label">企业信息</div>
       <dl className="rc-field-grid">
-        <RCField k="国别 / 行政区域" v={[w.country, w.region].filter(Boolean).join(' · ')} />
+        <RCField k="国别 / 所属行政区域" v={[w.country, w.region].filter(Boolean).join(' · ')} />
         <RCField k="公司体制类型" v={normalizeEnterpriseType(w.enterpriseType || '')} />
         <RCField k="所属的国民经济行业" v={w.industry} />
         <RCField k="注册资金（万元）" v={w.registeredCapital} />
-        <RCField k="成立日期" v={fmtDate(w.establishedDate)} />
+        <RCField k="企业注册成立日期" v={fmtDate(w.establishedDate)} />
         <RCField k="归属公司" v={w.companyName} />
         <RCField k="注册地址" v={w.registeredAddress} full />
         <RCField k="详细地址" v={w.detailedAddress} full />

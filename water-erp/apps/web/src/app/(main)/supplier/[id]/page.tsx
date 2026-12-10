@@ -584,8 +584,8 @@ export default function SupplierDetailPage() {
             {/* 中：关键摘要 */}
             <div className="space-y-2.5">
               {[
-                { icon: Building2, label: '企业类型', value: normalizeEnterpriseType(supplier.enterpriseType) },
-                { icon: ShieldCheck, label: '法定代表人', value: supplier.legalPerson },
+                { icon: Building2, label: '公司体制类型', value: normalizeEnterpriseType(supplier.enterpriseType) },
+                { icon: ShieldCheck, label: '法人姓名', value: supplier.legalPerson },
                 { icon: MapPin, label: '注册地址', value: supplier.registeredAddress || '未登记' },
               ].map(item => (
                 <div key={item.label} className="flex items-center gap-2">
@@ -670,8 +670,8 @@ export default function SupplierDetailPage() {
 
               {/* 字段网格：分组竖点标题 + 4 列紧凑（2026-11-06 去瓷片，同专家详情口径） */}
               <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-                <FieldGroup label="法定代表人" />
-                <InfoField label="姓名" value={supplier.legalPerson} />
+                <FieldGroup label="法人信息" />
+                <InfoField label="法人姓名" value={supplier.legalPerson} />
                 <InfoField label={<span className="inline-flex items-center">身份证号<PiiRevealBtn entity="supplier" field="legalPersonIdCard" /></span>} value={revealedPii["supplier::legalPersonIdCard"] ?? supplier.legalPersonIdCard} mono
                   copy={{ label: '身份证号', getText: async () => revealedPii["supplier::legalPersonIdCard"] ?? (await revealSupplierField(id, { entity: 'supplier', field: 'legalPersonIdCard' })).value }} />
                 <InfoField label={<span className="inline-flex items-center">联系电话<PiiRevealBtn entity="supplier" field="legalPersonPhone" /></span>} value={revealedPii["supplier::legalPersonPhone"] ?? supplier.legalPersonPhone} mono
@@ -680,14 +680,14 @@ export default function SupplierDetailPage() {
 
                 <FieldGroup label="注册与资质" />
                 <InfoField label="注册资金" value={supplier.registeredCapital} />
-                <InfoField label="成立日期" value={supplier.establishedDate ? new Date(supplier.establishedDate).toLocaleDateString('zh-CN') : null} />
+                <InfoField label="企业注册成立日期" value={supplier.establishedDate ? new Date(supplier.establishedDate).toLocaleDateString('zh-CN') : null} />
                 <InfoField label="社保参保人数" value={supplier.socialInsuranceHeadcount != null ? String(supplier.socialInsuranceHeadcount) : null} />
                 <InfoField label="机构代码" value={supplier.organizationCode} mono copy={{ label: '机构代码' }} />
-                <InfoField label="行政区域" value={supplier.region} />
+                <InfoField label="所属行政区域" value={supplier.region} />
 
-                <FieldGroup label="联系方式" />
+                <FieldGroup label="公司联系方式" />
                 <InfoField label="公司邮箱" value={supplier.companyEmail} copy={{ label: '公司邮箱' }} />
-                <InfoField label="公司官网" value={supplier.companyWebsite} copy={{ label: '公司官网' }} />
+                <InfoField label="公司官网地址" value={supplier.companyWebsite} copy={{ label: '公司官网地址' }} />
               </div>
 
               {/* 长文本（全宽瓷片） */}
@@ -755,7 +755,7 @@ export default function SupplierDetailPage() {
                   <div className="overflow-x-auto">
                     <table className="neu-table w-full min-w-[760px]">
                       <thead>
-                        <tr><th>项目</th><th>客户</th><th>合同金额</th><th>签订日期</th><th>证明材料</th></tr>
+                        <tr><th>项目</th><th>业主/客户</th><th>合同金额</th><th>签订日期</th><th>证明材料</th></tr>
                       </thead>
                       <tbody>
                         {supplier.performances.map(p => (
@@ -861,7 +861,7 @@ export default function SupplierDetailPage() {
               <div className="overflow-x-auto">
                 <table className="neu-table">
                   <thead>
-                    <tr><th>姓名</th><th>性别</th><th>联系方式</th><th>身份证号</th><th>邮箱</th><th>职位</th><th>类型</th></tr>
+                    <tr><th>姓名</th><th>性别</th><th>联系电话</th><th>身份证号</th><th>邮箱</th><th>部门职务</th><th>类型</th></tr>
                   </thead>
                   <tbody>
                     {supplier.contacts.map(c => (
