@@ -10,6 +10,7 @@ import {
 } from '@/lib/api/announcement';
 import type { AnnouncementType, AnnouncementStatus, AnnouncementAttachment, BidDocumentManage } from '@/lib/api/announcement';
 import { handleListFormatPaste } from '@/lib/paste-list-format';
+import { NOTICE_DOC_CONTENT_CSS } from '@/lib/notice-doc-content-css';
 import { AddendumRefDocSection } from '@/components/notice/bid-doc-edit-section';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
 import { Upload, PlusCircle, Save, Send, FolderKanban, Megaphone, Search, X, Sparkles, Wand2 } from 'lucide-react';
@@ -682,7 +683,11 @@ export default function NewNoticePage() {
               </button>
             </span>
           </legend>
-          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容..." />
+          {/* 公文排版 WYSIWYG（2026-12-10 用户裁定「标题加粗居中/段落首行缩进/大点加粗」）：
+              contentClassName + 规则注入两件配套——此前缺这两件，AI 格式调整输出的类名齐全
+              但编辑器渲染无样式（与编辑页同款，单一源 lib/notice-doc-content-css） */}
+          <style>{NOTICE_DOC_CONTENT_CSS}</style>
+          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容..." contentClassName="notice-doc-content" />
           {/* 摘要输入已删（2026-10-16 用户裁定）：summary state 保留恒空传参，公开页摘要展示回退 aiSummary/正文截取 */}
         </fieldset>
 

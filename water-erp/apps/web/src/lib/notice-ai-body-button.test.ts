@@ -123,3 +123,20 @@ test("正文双按钮贴最右（2026-12-10 用户裁定）：新建页 legend �
   const editFlex = editPage.includes("mb-1.5 flex items-center justify-between gap-2");
   assert.ok(editFlex, "编辑页正文头应 justify-between（label 左、按钮组右）");
 });
+
+test("编辑器公文排版 WYSIWYG（2026-12-10 用户裁定「标题加粗居中/段落缩进/大点加粗」）：两页 contentClassName + 规则注入两件配套（单一源共享常量）", () => {
+  for (const [name, page] of [["新建页", newPage], ["编辑页", editPage]] as const) {
+    assert.ok(
+      page.includes("NOTICE_DOC_CONTENT_CSS"),
+      `${name}应引入公文排版 CSS 常量（缺了则 AI 输出类名齐全但渲染无样式——新建页 2026-12-10 实录）`,
+    );
+    assert.ok(
+      page.includes("<style>{NOTICE_DOC_CONTENT_CSS}</style>"),
+      `${name}应注入公文排版规则`,
+    );
+    assert.ok(
+      page.includes('contentClassName="notice-doc-content"'),
+      `${name}编辑器应挂 notice-doc-content`,
+    );
+  }
+});
