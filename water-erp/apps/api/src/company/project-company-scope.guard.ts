@@ -10,7 +10,7 @@ const COMPANY_BOUND_ROLES = new Set(['leader', 'staff', 'bid_host']);
  * 项目维度公司隔离守卫（2026-12-07 用户裁定：不存在跨公司经办，主持人亦不豁免——例外仅 admin）。
  *
  * 与 BidCompanyScopeGuard 的差别：无「被指派主持人」例外（该例外属开评标现场的跨公司指派
- * 运营决策；本守卫面向 expert-admin 抽取向导 / 监督推送 / 平台推送等经办面——每家公司的
+ * 运营决策；本守卫面向 expert-admin 抽取向导等经办面——每家公司的
  * 项目由本公司经办人操作）。
  *
  * 项目 id 取法（按序）：路径 :projectId → 路径 :id → body.projectId → query.projectId。

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 // @ts-expect-error Node 原生 --test 的 ESM 解析需要显式 .ts 扩展；tsc（bundler 分辨）不接受——压此行
-import { normalizeAnnouncementContentHtml } from "./announcement-prose.ts";
+import { normalizeAnnouncementContentHtml } from "../announcement-prose.ts";
 
 test("公文排版：粘连标题拆分居中 + 「一、」节标题加粗标记 + 正文段落保留", () => {
   const html = "<p><strong>电梯维保服务项目</strong><strong>询比采购公告</strong>四川水发兴川置业管理有限公司拟采用询比方式采购，现公示如下：</p>"

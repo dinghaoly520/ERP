@@ -481,7 +481,6 @@ model BidProject {
   bidRounds                 BidRound[]
   motions                   BidMotion[]
   expertDisputes            ExpertDispute[]
-  supervisionPushLogs       SupervisionPushLog[]
   bondLedgers               BidBondLedger[]
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt
@@ -3708,55 +3707,6 @@ model AdminEncryptionCert {
   createdAt DateTime @default(now())
 }
 
-// A-153（2026-08-28）：监督推送适配层——每次推送/凭证导出一条日志（多尝试全留物证）
-model SupervisionPushLog {
-  id              String     @id @default(cuid())
-  projectId       String
-  payloadType     String // EVALUATION_REPORT | OPENING_RECORD | EXPERT_CREDIT | EXPERT_PERFORMANCE
-  status          String // SUCCESS | FAILED | VOUCHER_EXPORTED
-  endpoint        String?
-  requestSha256   String? // 信封 fingerprint
-  packetAssetId   String? // 信封 FileAsset（supervision_push_packet）
-  responseCode    Int?
-  responseSnippet String? // ≤2KB
-  errorMessage    String?
-  attemptNo       Int        @default(1)
-  signedBy        String? // 平台签名证书 DN
-  voucherAssetId  String? // 凭证 FileAsset（supervision_push_voucher）
-  createdById     String?
-  createdAt       DateTime   @default(now())
-  project         BidProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-
-  @@index([projectId, payloadType])
-}
-
-/// 对接专项 Phase 1：上级平台推送台账（人工确认制——每次 dispatch/export 一行）。
-/// 与 SupervisionPushLog（A-153 评标报告监督推送）并列隔离，互不侵入。
-/// 幂等：同通道+同数据项+同载荷哈希只许一次（重复 → 409 ALREADY_PUSHED）。
-model PlatformPushLog {
-  id              String   @id @default(cuid())
-  channel         String // offline | mock | sc_province | ceb_national | mwr_water
-  itemType        String // 383号文十类（bid_notice/clarify/failed_bid/pre_win/win/contract/fulfillment/penalty/prequal/plan）
-  itemId          String // 如 announcement:<cuid> / contract:<cuid>
-  projectId       String?
-  projectCode     String?
-  status          String // SUCCESS | FAILED | EXPORTED | STUB_REFUSED
-  payloadSha256   String // 预览/推送一致性锚（dispatch 校验）
-  endpoint        String?
-  packetAssetId   String? // 离线导出文件包 FileAsset（category=platform_push_package）
-  responseSnippet String? // ≤2KB
-  errorMessage    String?
-  attemptNo       Int      @default(1)
-  masked          Json? // 本次推送的脱敏项清单
-  createdById     String?
-  createdAt       DateTime @default(now())
-
-  // 幂等唯一性由 DB partial index 承载（迁移 20260909000001，刻意偏离在册）：
-  // UNIQUE (channel,itemId,payloadSha256) WHERE status IN ('SUCCESS','EXPORTED')
-  // ——仅成功推送/导出占坑；FAILED/STUB_REFUSED 可重试（attemptNo 递增）。Prisma 不支持 partial index 故 schema 不建模。
-  @@index([projectId])
-  @@index([itemType])
-}
 
 /// 国资监管数据发布快照（2026-11-30）：发布=弹窗当前三张表整版落库，对外接口恒返回最新版本
 model SasacPublishedSnapshot {

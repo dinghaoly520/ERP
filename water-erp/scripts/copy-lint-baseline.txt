@@ -42,12 +42,7 @@ A1	apps/api/src/notification/channels/sms.channel.ts	return { status: 'failed', 
 A1	apps/api/src/notification/channels/sms.channel.ts	return { status: 'failed', error: '融易达短信配置不完整（RYD_APPID/RYD_APPKEY/RYD_SIGN_NAME）' };
 A1	apps/api/src/operation-log/operation-log.controller.ts	throw new BadRequestException({ error: '月份格式应为 YYYY_MM', code: 'INVALID_MONTH' });
 A1	apps/api/src/operation-log/operation-log.service.ts	if (!rec) throw new Error('ARCHIVE_NOT_FOUND');
-A1	apps/api/src/platform-push/platform-push.service.ts	error: `以下数据项在通道 ${channel} 已成功推送或已导出过（相同载荷）：${ids.join('、')}——如需重发请先修改数据或等待内容变化`,
-A1	apps/api/src/platform-push/platform-push.service.ts	error: `数据项 ${p.item.itemId} 在通道 ${channel} 已按相同载荷处理过（幂等三元组重复）`,
-A1	apps/api/src/platform-push/platform-push.service.ts	error: `载荷指纹不一致（${drift.join('、')}）——预览后数据已变化，请重新预览确认`,
 A1	apps/api/src/project-management/project-management.service.ts	setTimeout(() => reject(new Error('AI_GROUPING_TIMEOUT')), 8000),
-A1	apps/api/src/supervision-push/supervision-push.service.ts	throw new BadRequestException({ error: '监督推送未启用或未配置端点（管理端「监督推送」配置）', code: 'SUPERVISION_PUSH_DISABLED' });
-A1	apps/api/src/supervision-push/supervision-push.service.ts	throw new BadRequestException({ error: `载荷类型 ${payloadType} 待接入省级公共服务平台后启用`, code: 'PAYLOAD_TYPE_NOT_READY' });
 A1	apps/api/src/supplier-portal/supplier-portal.service.ts	throw new BadRequestException({ error: '操作尚未冻结信封载荷', code: 'OPERATION_PAYLOAD_REQUIRED' });
 A1	apps/api/src/supplier-portal/supplier-portal.service.ts	throw new BadRequestException({ error: '操作尚未冻结信封载荷', code: 'OPERATION_PAYLOAD_REQUIRED' });
 A1	apps/api/src/upload/upload.controller.ts	error: `未知的文件分类: ${category}（允许值见 upload-categories.ts 的 UPLOAD_CATEGORIES）`,

@@ -125,7 +125,6 @@ const INTERNAL_COPY = [
   { re: /scope=/, why: '归档接口参数——说「完整归档 / 开标归档」' },
   { re: /host 面/, why: '角色内部叫法——说「主持人视图」' },
   { re: /backfill-gb-codes/, why: '脚本路径——说「联系管理员补录」' },
-  { re: /platform-push\/export/, why: '接口路径——说「离线导出」' },
   { re: /\bPhase\b/, why: '联调阶段内部叫法——说「省平台接口尚未启用」' },
   { re: /dump 导出/, why: '开发命令——说「名单数据文件不存在」' },
   { re: /（id：/, why: '记录编号不该进文案——编号留日志' },

@@ -103,9 +103,7 @@ test("面板：修改类入口在 viewOnly 下收起（替换/补抽、商谈报
   );
 });
 
-test("面板：五个子块都收到 readOnly 透传（含档案清单对标卡——人工登记走 archive-manual-item）", () => {
-  assert.ok(bidConfirm.includes("<SupervisionPushBlock bidProjectId={bpId} isAdmin={isAdminUser} readOnly={viewOnly} />"));
-  assert.ok(bidConfirm.includes("<PlatformPushBlock bidProjectId={bpId} readOnly={viewOnly} />"));
+test("面板：三个子块都收到 readOnly 透传（含档案清单对标卡——人工登记走 archive-manual-item；监督推送/上级平台推送已下线）", () => {
   assert.ok(bidConfirm.includes("readOnly={viewOnly}") && bidConfirm.includes("<ArchiveBlock"), "ArchiveBlock 收 readOnly");
   assert.ok(bidConfirm.includes("<ArchiveTemplateCard bidProjectId={bpId} readOnly={viewOnly} />"), "档案清单对标卡收 readOnly");
   assert.ok(bidConfirm.includes("<OpeningFieldConfigCard") && bidConfirm.includes("readOnly={viewOnly}"));
@@ -137,8 +135,8 @@ test("档案清单对标卡：readOnly 收起「批量登记」（archive-manual
   );
 });
 
-test("上级平台推送块：readOnly 禁用清单勾选（组选与行选）——推送入口已收起，勾选不再可交互", () => {
-  const platformPush = read("../components/projects/bid-confirm/platform-push-block.tsx");
-  assert.ok(platformPush.includes("disabled={readOnly || readyIds.length === 0}"), "组选勾选禁用");
-  assert.ok(platformPush.includes("disabled={readOnly || !row.ready || busy}"), "行选勾选禁用");
+test("监督推送与上级平台推送已下线（2026-12-09）：面板不得再引用两卡片", () => {
+  for (const gone of ["SupervisionPushBlock", "PlatformPushBlock", "监督推送", "上级平台推送"]) {
+    assert.ok(!bidConfirm.includes(gone), `开标确认面板不应再包含「${gone}」`);
+  }
 });

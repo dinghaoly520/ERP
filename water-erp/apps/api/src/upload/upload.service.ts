@@ -48,8 +48,6 @@ export const EVIDENCE_PROTECTED_CATEGORIES: readonly string[] = [
   'opening_sign_page',          // P1-3①A：开标记录签字页 PDF
   'opening_sign_scan',          // P1-3①A：开标签字扫描件（主持人/监督人）
   'clarification_reply',        // A-143：澄清答复附件（证据件，不得损毁）
-  'supervision_push_packet',    // A-153：推送信封物证
-  'supervision_push_voucher',   // A-153：离线凭证物证
   'ai_bid_report',              // AI 投标分析报告（worker 生成；回流包 aiAnalysis 引用件，防删致引用悬空）
 ];
 
@@ -421,15 +419,10 @@ export class UploadService implements OnModuleInit {
     if (isReviewSourceCategory(asset.category)) return user.role === 'admin';
 
     // A-143：澄清答复附件——上传人（供应商）之外，开评标现场/管理角色可见（答复本就在主持端展示）
-    // A-153：监督推送信封/凭证——管理角色可见
     // 2026-09-18 身份核验设计 §4.5：签到留档照——:3007 核验矩阵展示给现场/管理角色（本人之外首次对管理端可见）
     if (
       asset.category === 'clarification_reply' ||
-      asset.category === 'supervision_push_packet' ||
-      asset.category === 'supervision_push_voucher' ||
-      asset.category === 'expert_signin_photo' ||
-      // 对接专项 Phase 2 K3：上级平台推送离线文件包——管理角色可见（原走兜底分支，收口为显式白名单）
-      asset.category === 'platform_push_package'
+      asset.category === 'expert_signin_photo'
     ) {
       return ['admin', 'bid_host', 'leader', 'staff'].includes(user.role);
     }
