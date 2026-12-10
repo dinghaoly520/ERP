@@ -326,7 +326,7 @@ export default function RoundQuotePage() {
                   </div>
                   {/* sealed 轮次：已提交标记 */}
                   {r.status === "sealed" && myQuotes[r.id] && (
-                    <span className="flex items-center gap-1 text-xs text-amber-600">
+                    <span className="flex items-center gap-1 text-xs text-[#7a4d00]">
                       <Lock size={14} /> 已提交（密封中）
                     </span>
                   )}

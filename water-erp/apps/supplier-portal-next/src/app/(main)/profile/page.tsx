@@ -791,7 +791,7 @@ export default function ProfilePage() {
         <div className="mb-4 flex items-start gap-2.5 rounded-[14px] border border-[color-mix(in_oklch,var(--warning)_35%,transparent)] bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-4 py-3">
           <TriangleAlert size={15} className="mt-0.5 flex-shrink-0 text-[var(--warning)]" />
           <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-            当前为<strong className="mx-1 text-[var(--warning)]">临时供应商</strong>账号：联系人 / 资质 / 资料变更在本页暂不开放，
+            当前为<strong className="mx-1 text-[#895700]">临时供应商</strong>账号：联系人 / 资质 / 资料变更在本页暂不开放，
             请前往<strong className="mx-1">工作台 → 转为正式供应商</strong>一次性提交全部资料并经管理员审批。
           </p>
         </div>

@@ -376,7 +376,7 @@ export default function OpeningHallPage() {
                     三态用语与其他四处实时连接徽标统一（2026-11-30 文案裁定）；悬浮说明把后果说出来 */}
                 <span
                   className="presence"
-                  style={{ color: wsConnection === "connected" ? undefined : "var(--danger)" }}
+                  style={{ color: wsConnection === "connected" ? undefined : "#b3261e" }} /* 136s：断开/重连态 --danger 压绿底只有 3.73:1，改深红（#f0f9eb 底 6.06:1，136i 先例） */
                   title={wsConnection === "reconnecting" ? "实时连接中断，正在重连…" : wsConnection === "disconnected" ? "实时连接已断开，显示的可能不是最新数据，请点「刷新」" : undefined}
                 >
                   <Wifi size={14} strokeWidth={2} />
