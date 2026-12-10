@@ -13,7 +13,7 @@ import { handleListFormatPaste } from '@/lib/paste-list-format';
 import { NOTICE_DOC_CONTENT_CSS } from '@/lib/notice-doc-content-css';
 import { AddendumRefDocSection } from '@/components/notice/bid-doc-edit-section';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
-import { Upload, PlusCircle, Save, Send, FolderKanban, Megaphone, Search, X, Sparkles, Wand2 } from 'lucide-react';
+import { Upload, PlusCircle, Save, Send, FolderKanban, Megaphone, Search, X, Sparkles, Wand2, Loader2 } from 'lucide-react';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { useConfirm } from '@/components/workbench/use-confirm';
 import { normalizeAnnouncementContentHtml } from '@/lib/announcement-prose';
@@ -618,7 +618,7 @@ export default function NewNoticePage() {
         {/* ③/④ 结构化元数据（有项目关联区块时顺延一步） */}
         <fieldset>
           <legend className="flex items-center gap-2 mb-3 text-xs font-bold uppercase tracking-[0.1em] text-[var(--muted-foreground)]">
-            <Step n={isProjectLinked ? 4 : 3} />{typeLabel[type]} — 结构化信息（按字段填写，不混入正文）
+            <Step n={isProjectLinked ? 4 : 3} />{typeLabel[type]} — 关键信息（按字段填写，发布后随公告展示）
           </legend>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {TYPE_META[type].map(f => {
@@ -629,9 +629,14 @@ export default function NewNoticePage() {
                       （文号/日期/联系方式），AI 易编造不加 */}
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[var(--muted-foreground)]">{f.label}{f.required && <span className="text-[var(--danger)]"> *</span>}</span>
+                    {/* AI 钮图标化（2026-12-10 用户裁定「过于散乱」）：文字按钮在字段间读起来
+                        像内容噪声——改 ✨ 图标 + 悬浮提示（忙态转圈），语义进 title/aria-label */}
                     {f.area && (
-                      <button type="button" onClick={() => aiGenerateField(f)} disabled={aiFieldBusy !== null} className="neu-btn-xs is-info gap-1">
-                        <Sparkles size={11} />{aiFieldBusy === f.key ? 'AI 生成中…' : val.trim() ? 'AI 优化' : 'AI 生成'}
+                      <button type="button" onClick={() => aiGenerateField(f)} disabled={aiFieldBusy !== null}
+                        title={aiFieldBusy === f.key ? 'AI 生成中…' : val.trim() ? 'AI 优化：在现有内容上润色' : 'AI 生成：结合标题与正文生成'}
+                        aria-label={aiFieldBusy === f.key ? 'AI 生成中' : val.trim() ? 'AI 优化' : 'AI 生成'}
+                        className="neu-btn-xs is-info shrink-0">
+                        {aiFieldBusy === f.key ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
                       </button>
                     )}
                   </div>

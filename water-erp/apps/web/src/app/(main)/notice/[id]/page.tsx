@@ -20,7 +20,7 @@ import { fetchCurrentUser } from '@/lib/api/auth';
 import type { Supplier } from '@/lib/types';
 import { StatusBadge } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
-import { ArrowLeft, Pencil, X, EyeOff, Eye, Lock, Megaphone, Upload, Sparkles, Wand2, Clock, Info } from 'lucide-react';
+import { ArrowLeft, Pencil, X, EyeOff, Eye, Lock, Megaphone, Upload, Sparkles, Wand2, Clock, Info, Loader2 } from 'lucide-react';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { fetchProjectManagementList, fetchPmBidProjectRefs } from '@/lib/api/project-management';
 import { NoticePublishPreviewModal } from '@/components/notice/notice-publish-preview-modal';
@@ -925,7 +925,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
             删区不删数据 */}
         {type !== 'BID_NOTICE' && (
         <div className="rounded-xl bg-[var(--accent-soft)]/15 p-5 shadow-[inset_0_1px_0_oklch(1_0_0/0.3),inset_1px_1px_4px_oklch(0.55_0.03_258/0.06),inset_-1px_-1px_4px_oklch(1_0_0/0.5)]">
-          <div className="text-xs font-bold text-[var(--accent-strong)] mb-4">{typeLabel[type]} — 结构化信息</div>
+          <div className="text-xs font-bold text-[var(--accent-strong)] mb-4">{typeLabel[type]} — 关键信息</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {(type === 'WIN_BID_NOTICE'
               ? TYPE_META[type].map((f) => f.key === 'bidder1Price'
@@ -937,9 +937,13 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
                     短文本多为事实性字段（文号/日期/联系方式），AI 易编造不加 */}
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <label className="block text-xs font-semibold text-[var(--muted-foreground)]">{f.label}{f.required && <span className="text-[var(--danger)]"> *</span>}</label>
+                  {/* AI 钮图标化（2026-12-10 用户裁定「过于散乱」，与新建页同款） */}
                   {f.area && (
-                    <button type="button" onClick={() => aiGenerateField(f)} disabled={aiFieldBusy !== null} className="neu-btn-xs is-info gap-1">
-                      <Sparkles size={11} />{aiFieldBusy === f.key ? 'AI 生成中…' : (metadata[f.key] || '').trim() ? 'AI 优化' : 'AI 生成'}
+                    <button type="button" onClick={() => aiGenerateField(f)} disabled={aiFieldBusy !== null}
+                      title={aiFieldBusy === f.key ? 'AI 生成中…' : (metadata[f.key] || '').trim() ? 'AI 优化：在现有内容上润色' : 'AI 生成：结合标题与正文生成'}
+                      aria-label={aiFieldBusy === f.key ? 'AI 生成中' : (metadata[f.key] || '').trim() ? 'AI 优化' : 'AI 生成'}
+                      className="neu-btn-xs is-info shrink-0">
+                      {aiFieldBusy === f.key ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
                     </button>
                   )}
                 </div>
@@ -993,9 +997,13 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         <div>
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <label className="block text-xs font-semibold text-[var(--muted-foreground)]">摘要</label>
-            {/* 摘要 AI 生成/优化（2026-12-10 用户裁定）：走字段端点 summary 专项——见 runSummaryAi */}
-            <button type="button" onClick={runSummaryAi} disabled={aiFieldBusy !== null} className="neu-btn-xs is-info gap-1">
-              <Sparkles size={11} />{aiFieldBusy === 'summary' ? 'AI 生成中…' : summary.trim() ? 'AI 优化' : 'AI 生成'}
+            {/* 摘要 AI 生成/优化（2026-12-10 用户裁定）：走字段端点 summary 专项——见 runSummaryAi；
+                图标化与字段钮同款（用户裁定「过于散乱」当日二段） */}
+            <button type="button" onClick={runSummaryAi} disabled={aiFieldBusy !== null}
+              title={aiFieldBusy === 'summary' ? 'AI 生成中…' : summary.trim() ? 'AI 优化：在现有摘要上润色（收敛到 160-240 字）' : 'AI 生成：按归纳型摘要口径提炼正文'}
+              aria-label={aiFieldBusy === 'summary' ? 'AI 生成中' : summary.trim() ? 'AI 优化' : 'AI 生成'}
+              className="neu-btn-xs is-info shrink-0">
+              {aiFieldBusy === 'summary' ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
             </button>
           </div>
           <textarea ref={summaryRef} value={summary} onChange={e => setSummary(e.target.value)} placeholder="简要概述..."
