@@ -1,4 +1,5 @@
 import { SupplierPortalService } from './supplier-portal.service';
+import { sealField } from '../common/crypto/field-crypto';
 
 process.env.KMS_SECRET = process.env.KMS_SECRET || 'unit-test-kms-secret-32-chars-long!!';
 
@@ -23,7 +24,13 @@ type EvalRow = {
   disqualified: boolean; bidPrice: number | null; averageScore: number;
 };
 type LetterRow = { projectId: string; supplierId: string };
-type SubRow = { projectId: string; supplierId: string; status: string; bidPrice: null; submittedAt: Date };
+/** 投递行：双信封（dual-v2/v3）报价落在 decryptedPrice（万元裸数字，开标解密回写）、
+ *  旧轨落在密封 bidPrice（元/带单位自由文本）——两条轨道的读法互不通用（81b）。 */
+type SubRow = {
+  projectId: string; supplierId: string; status: string;
+  bidPrice: string | null; decryptedPrice: string | null; envelopeVersion: string | null;
+  submittedAt: Date;
+};
 type Seed = {
   roster?: RosterRow[]; subs?: SubRow[]; evals?: EvalRow[]; letters?: LetterRow[]; link?: boolean;
 };
@@ -36,8 +43,14 @@ const project = (id: string, stage = 'ARCHIVED', companyId: string | null = 'co-
 const rosterRow = (id: string, projectId: string, submitStatus = '已提交', stage = 'ARCHIVED'): RosterRow => ({
   id, projectId, supplierId: ME, submitStatus, updatedAt: new Date('2026-10-02'), project: project(projectId, stage),
 });
-const submission = (projectId: string): SubRow => ({
-  projectId, supplierId: ME, status: 'submitted', bidPrice: null, submittedAt: new Date('2026-10-03'),
+const submission = (
+  projectId: string,
+  extra?: Partial<Pick<SubRow, 'bidPrice' | 'decryptedPrice' | 'envelopeVersion'>>,
+): SubRow => ({
+  projectId, supplierId: ME, status: 'submitted',
+  bidPrice: null, decryptedPrice: null, envelopeVersion: null,
+  submittedAt: new Date('2026-10-03'),
+  ...extra,
 });
 
 /** 等值 / IN 条件（空 IN 不命中任何行），与真实查询引擎一致 */
@@ -414,6 +427,57 @@ describe('SupplierPortalService.getMyOutcome', () => {
     expect((await outcomeOf({ roster: [rosterRow(MY_ROSTER, 'p1', '未提交')], link: true })).outcome).toBe('INVITED');
   });
 
+  // ── 81b（2026-12-10）：没有结果行的投递人，「我的报价」不再显示「—」 ──
+  // 双信封投递的报价只在 decryptedPrice（万元，开标解密回写）；此前回退只读旧轨密封列
+  // bidPrice（双信封行恒空）→ 「我的报价」恒「—」（同一账号在开标记录里看得到自己的报价）。
+
+  it('无结果行的双信封投递（dual-v3，decryptedPrice=1 万元）→ 「我的报价」= 10000 元（万元经单位口径换算）', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1', { envelopeVersion: 'dual-v3', decryptedPrice: '1' })],
+      evals: [
+        { projectId: 'p1', supplierId: OTHER_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 12000, averageScore: 93 },
+      ],
+    });
+    expect(r).toMatchObject({ outcome: 'PARTICIPATED', myBidPrice: 10000 });
+  });
+
+  it('流标项目（ABORTED）的双信封投递人同样显示本人解密报价（已解密回写才有）', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1', '已提交', 'ABORTED')],
+      subs: [submission('p1', { envelopeVersion: 'dual-v3', decryptedPrice: '11111' })],
+    }, 'ABORTED');
+    expect(r).toMatchObject({ outcome: 'ABORTED', myBidPrice: 111110000 });
+  });
+
+  it('未解密（decryptedPrice 空，开标前流标）→ 仍是「—」（密封设计）', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1', '已提交', 'ABORTED')],
+      subs: [submission('p1', { envelopeVersion: 'dual-v3', decryptedPrice: null })],
+    }, 'ABORTED');
+    expect(r.myBidPrice).toBeNull();
+  });
+
+  it('结果行的报价（元侧）仍优先于解密价——myEvalBidPrice 赢', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1', { envelopeVersion: 'dual-v3', decryptedPrice: '153.95' })],
+      evals: [
+        { projectId: 'p1', supplierId: MY_ROSTER, rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 1539500, averageScore: 92 },
+      ],
+    });
+    expect(r.myBidPrice).toBe(1539500);
+  });
+
+  it('旧轨密封列回退不变：legacy 投递读解封 bidPrice（元/自由文本原文）', async () => {
+    const r = await outcomeOf({
+      roster: [rosterRow(MY_ROSTER, 'p1')],
+      subs: [submission('p1', { envelopeVersion: null, bidPrice: sealField('1539500', process.env.KMS_SECRET!) })],
+    });
+    expect(r.outcome).toBe('PARTICIPATED');
+    expect(r.myBidPrice).toBe('1539500');
+  });
+
   it('本人不在名册、仅有公司归属 → 不判中标，中标金额仍是第一名报价', async () => {
     const r = await outcomeOf({
       link: true,
@@ -492,5 +556,22 @@ describe('SupplierPortalService.listCompletedProjects', () => {
     expect(rows.find((x) => x.projectId === 'p1')).toMatchObject({ outcome: 'PARTICIPATED', awardAmount: 1530000, myBidPrice: 1550000 });
     expect(rows.find((x) => x.projectId === 'p2')).toMatchObject({ outcome: 'ABORTED', awardAmount: null, myBidPrice: null });
     expect(rows.find((x) => x.projectId === 'p3')).toMatchObject({ outcome: 'INVITED', awardAmount: null, myBidPrice: null });
+  });
+
+  it('81b：无结果行的双信封投递（含流标）→ 列表「我的报价」取 decryptedPrice 换算，不再「—」', async () => {
+    const rows = await mkService({
+      roster: [
+        rosterRow(MY_ROSTER, 'p1'),
+        rosterRow('roster-me-2', 'p2', '已提交', 'ABORTED'),
+      ],
+      subs: [
+        submission('p1', { envelopeVersion: 'dual-v3', decryptedPrice: '1' }),
+        submission('p2', { envelopeVersion: 'dual-v3', decryptedPrice: '11111' }),
+      ],
+      // p1 只有别家（中标人）的结果行，本人没有 → 本人报价须走投递轨道
+      evals: [otherRank(1, 'p1', 12000, 93)],
+    }).listCompletedProjects(ME);
+    expect(rows.find((x) => x.projectId === 'p1')).toMatchObject({ outcome: 'PARTICIPATED', myBidPrice: 10000 });
+    expect(rows.find((x) => x.projectId === 'p2')).toMatchObject({ outcome: 'ABORTED', myBidPrice: 111110000 });
   });
 });

@@ -23,7 +23,7 @@ import { isSupplierChangeAllowedField, supplierChangeFieldLabel } from '../suppl
 import { assertCreditCodeChangeable } from '../supplier/credit-code-change.util';
 import { resolveEnvelopeVersion } from './envelope-version.util';
 import { assertStagedAssetIntact } from './staged-asset-gate.util';
-import { resolveOpeningAmountUnitMap } from '../bid/opening-amount-unit.util';
+import { resolveOpeningAmountUnitMap, submissionAmountUnit } from '../bid/opening-amount-unit.util';
 import { decryptBuffer, streamToBuffer } from '../announcement/bid-document.crypto';
 import { unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
 import { sealField, openField } from '../common/crypto/field-crypto';
@@ -3715,6 +3715,23 @@ export class SupplierPortalService {
   }
 
   /**
+   * 本人投递报价（元侧展示归一，票 81b 2026-12-10）：双信封行（dual-v2/v3）读开标解密回写的
+   * decryptedPrice（万元入库，经 parseAmountToYuan 按单位口径换算——不裸乘）；未解密为 null
+   * （密封设计，开标前流标照旧「—」）。旧轨读密封 bidPrice 解封（单位隐含在自由文本，原文直出）。
+   * 与 getMyOpeningRecord 的 submittedBidPriceInYuan 同口径。
+   */
+  private ownSubmittedPrice(
+    sub: { bidPrice: string | null; decryptedPrice: string | null; envelopeVersion: string | null } | null | undefined,
+  ): number | string | null {
+    if (!sub) return null;
+    const unit = submissionAmountUnit(sub.envelopeVersion);
+    if (unit) {
+      return sub.decryptedPrice ? parseAmountToYuan(sub.decryptedPrice, { unitHint: unit }) : null;
+    }
+    return sub.bidPrice ? openField(sub.bidPrice, process.env.KMS_SECRET!) : null;
+  }
+
+  /**
    * 已完成项目：该供应商参与（曾进入候选名单）且项目已完结（ARCHIVED 归档 / ABORTED 流标）的
    * 合作历史。含本人投递状态与中标结果（中标结果取自 assembleOutcomeFacts：评标结果与中标通知书投递）。
    */
@@ -3739,17 +3756,17 @@ export class SupplierPortalService {
     // 采购域（projectId 外键引 Project 表），与 BidProject id 零交集，bid 项目恒不命中。
     const outcomeFacts = await this.assembleOutcomeFacts(supplierId, rows.map((r) => r.projectId));
 
-    // 本人有效投递（submitted 状态）
+    // 本人有效投递（submitted 状态）——decryptedPrice/envelopeVersion 供「我的报价」双轨取数（81b）
     const subs = await this.prisma.supplierBidSubmission.findMany({
       where: { supplierId, projectId: { in: rows.map((r) => r.projectId) }, status: 'submitted' },
-      select: { projectId: true, bidPrice: true, submittedAt: true },
+      select: { projectId: true, bidPrice: true, decryptedPrice: true, envelopeVersion: true, submittedAt: true },
     });
     const subMap = new Map(subs.map((x) => [x.projectId, x]));
 
     return rows.map((r) => {
       const f = outcomeFacts.get(r.projectId);
       const sub = subMap.get(r.projectId);
-      const myPrice = f?.myEvalBidPrice ?? (sub?.bidPrice ? openField(sub.bidPrice, process.env.KMS_SECRET!) : null);
+      const myPrice = f?.myEvalBidPrice ?? this.ownSubmittedPrice(sub);
       return {
         projectId: r.projectId,
         projectCode: r.project.projectCode,
@@ -3888,7 +3905,7 @@ export class SupplierPortalService {
       }),
       this.prisma.supplierBidSubmission.findFirst({
         where: { supplierId, projectId, status: 'submitted' },
-        select: { bidPrice: true, submittedAt: true },
+        select: { bidPrice: true, decryptedPrice: true, envelopeVersion: true, submittedAt: true },
         orderBy: { submittedAt: 'desc' },
       }),
       this.assembleOutcomeFacts(supplierId, [project.id]),
@@ -3910,7 +3927,7 @@ export class SupplierPortalService {
       awardAmount: f.winnerBidPrice,
       myRank: f.myRank,
       myScore: f.myScore,
-      myBidPrice: f.myEvalBidPrice ?? (sub?.bidPrice ? openField(sub.bidPrice, process.env.KMS_SECRET!) : null),
+      myBidPrice: f.myEvalBidPrice ?? this.ownSubmittedPrice(sub),
       submittedAt: sub?.submittedAt ?? null,
       submitStatus: roster?.submitStatus ?? null,
       completedAt: project.updatedAt,
