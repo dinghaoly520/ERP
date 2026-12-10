@@ -18,7 +18,9 @@ import { stripComments } from "./__tests__/helpers/strip-comments";
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const flatOf = (src: string) => stripComments(src).replace(/\s+/g, " ");
 
-const modal = flatOf(read("../components/supplier/review-center-modal.tsx"));
+""// 2026-12-10 分节抽成共用组件 registration-material-sections（注册审批与转正资料查看共用）
+const modal = flatOf(read("../components/supplier/registration-material-sections.tsx"));
+const reviewModal = flatOf(read("../components/supplier/review-center-modal.tsx"));
 const detail = flatOf(read("../app/(main)/supplier/[id]/page.tsx"));
 const history = flatOf(read("../components/supplier/approval-change-history.tsx"));
 const sharedTypes = flatOf(read("../../../../packages/shared/src/types.ts"));
@@ -26,7 +28,8 @@ const sharedTypes = flatOf(read("../../../../packages/shared/src/types.ts"));
 test("企业信用材料五类常量在模块顶层，逐字列出", () => {
   const decl = "const CREDIT_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明', '失信及严重违法查询截图', '无重大违法承诺书'];";
   assert.ok(modal.includes(decl), "模块顶层有 CREDIT_QUAL_TYPES 五类逐字常量");
-  assert.ok(modal.indexOf(decl) < modal.indexOf("export function ReviewCenterModal"), "常量声明在主组件之前（模块顶层）");
+  assert.ok(modal.indexOf(decl) < modal.indexOf("export function RegistrationMaterialSections"), "常量声明在分节组件之前（模块顶层）");
+  assert.ok(reviewModal.includes(") : <RegistrationMaterialSections w={full as SupplierWithParts} />}"), "注册审批弹窗引用共用分节");
 });
 
 test("资质行拆分：信用材料进 creditQuals，otherQuals 同时排除信用类型与法人身份证行", () => {

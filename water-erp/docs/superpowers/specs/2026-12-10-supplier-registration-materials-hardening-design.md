@@ -18,6 +18,8 @@
    把相关类型顶前**；版式为**行尾「推荐」小签**、不用分组头（12-10）。
 6. **企业信用步**（12-10）：注册新增一步，**必传**信用中国截图、纳税证明、社保缴纳证明，**必填**社保参保人数；
    另两样**选传**——失信及严重违法查询截图、无重大违法承诺书。「人数」口径 = **社保参保人数**（与社保缴纳证明互为印证）。
+7. **转为正式供应商必须提供完整数据**（12-10）：临时供应商转正与正式注册同一口径；**存量供应商不要求补录**；
+   **在审的申请不用管**（提交时还没有这些要求的，照旧审）。
 
 ## 注册向导（六步）
 
@@ -85,6 +87,66 @@ API 侧 `type` 是自由字符串（无白名单），入库零后端改动。
 
 字段类型落在 `@water-erp/shared` 的 `Supplier` 接口（类型单一来源；web 的 `lib/types.ts` 只是转出）。
 
+## 转为正式供应商（必须提供完整数据）
+
+### 前端：复用注册向导
+
+注册向导的实现从 `app/register/page.tsx` 抽成 `components/registration/registration-wizard.tsx`
+（`RegistrationWizard({ mode })`），`/register` 与新增的 `/convert` 各以一种模式挂载：
+
+| | `mode="register"` | `mode="convert"` |
+|---|---|---|
+| 步骤 | 六步 | 五步（去掉「身份与账号」——账号已在） |
+| 内部步骤序号 | 0～5 | **仍是 1～5**：`FIRST_STEP = 1`，步骤条显示时换算——校验与各步面板不用各写一套 |
+| 起底 | 补正/撤回时回填 | 读资料接口，复用补正回填那套映射填入临时注册时的企业信息、联系人、标签 |
+| 上传 | 注册上传口（短信凭证/会话令牌） | 登录态上传口（`uploadFile`，失败提示不二次弹） |
+| 企业名称 | 可填 | **只读**（更名走转正后的资料变更） |
+| 失焦/提交查重 | 走 | 不走（转正填的信用代码、法人证号必然命中自身）——由服务端在提交时点校验 |
+| 主联系人手机号 | 须 = 注册验证手机号 | 须 = 账号手机号（现有主要联系人） |
+| 草稿键 | `register:<userId>` / 匿名键 | `convert:<userId>`（不与注册草稿串；不执行「登录态清游客注册草稿」） |
+| 提交 | `POST /supplier/register` 等 | `POST /supplier-portal/convert-request`，成功回工作台 |
+
+`/convert` 不是游客页（proxy 拦未登录），页面等登录态就绪后才挂向导（草稿键按用户编号取）。
+工作台三个转正入口都跳 `/convert`；原转正弹窗（只收企业类型/法人/地址/经营范围/联系人/资质/标签）连同其样式整段删除。
+
+草稿与起底的交互（钩子的约定：恢复提示开着时不落盘、表单内容一变提示就收起）：
+
+- 有未完成的转正草稿时先让用户选「继续填写 / 重新开始」，**选了继续填写就不起底**（否则刚恢复的草稿被资料覆盖）；
+- 选了重新开始再起底；没理提示直接开填的，只补只读的企业名称，不覆盖他刚输入的内容；
+- 草稿恢复的步骤号以起始步为下限（转正没有第 0 步，缺步骤号时不能落到不渲染的面板）。
+
+### 后端：提交与审批两处同一把尺
+
+`convert-to-regular.util.ts`：
+
+- `validateConvertToRegularPayload(payload, { allowLegacy })`：`schemaVersion === 2` 按完整口径逐项校验并归一
+  （主档必填项、参保人数正整数、联系人六项且须且只能 1 名主要联系人、营业执照/法人身份证正反面/信用三样齐、
+  业绩 ≥2 项且各含三张必传页与汇款或发票、银行账户填了须齐、标签 2～8 个）。**校验幂等**——归一后的入库形态
+  （注册资金带「万元」）再过一遍仍通过，审批复核读到的就是它。错误码 `INCOMPLETE_DATA` / `INCOMPLETE_HEADCOUNT`。
+- 旧形状（无版本号，转正弹窗时期）：提交一律拒（`allowLegacy: false`）；审批放行（`allowLegacy: true`），沿用原有四道闸与错误码。
+- `assertConvertDuplicates`：法人身份证号 / 联系人身份证号（自排除本供应商）、联系人手机号唯一性、
+  主联系人 = 账号手机号、信用代码修正时的供应商侧与登录名占用。
+- `assertConvertFilesOwned`：载荷里每个材料文件地址都须是本账号上传的（`/api/upload/files/<id>` → `uploaderId`），
+  防止把别人上传的文件编号填进自己的材料。
+
+提交（`POST /supplier-portal/convert-request`）：校验 + 查重 + 文件归属 → 带版本号密封落变更记录
+（`change-record-pii` 的转正分支扩到法人电话、公司邮箱、银行账号）。审批（`approveConvertToRegular`）：
+再校验一遍（不信任提交时点）→ 事务内认领、复核查重与文件归属 → 六步资料整体落地（主档全字段、联系人/资质/
+银行账户**整体替换**、业绩新增、信用材料与参保人数随行）→ 消解待办、通知供应商、审计。
+旧形状记录仍走原来的落地逻辑（联系人追加、法人身份证另插一行）。
+
+公司邮箱在 `Supplier` 列里与注册入库同口径**不密封**（读端按明文展示）；变更记录 JSON 里密封。
+
+### :3005：审批前能看到完整资料
+
+注册审批的资料分节抽成共用组件 `registration-material-sections.tsx`（`RegistrationMaterialSections`）。
+「资料变更」审批里的转正行加「查看资料」：载荷经 `convert-payload-view.ts` 的 `convertPayloadToView` 映射成
+注册审批同一形状后走同一份分节——审批人看到的与注册审批一模一样。旧版记录只给一句说明；带版本号但不是完整数据
+（审批会被后端拒）的显示警示、不放行查看。列表摘要：完整载荷「联系人 N 人 · 资质 M 项 · 业绩 K 项」，旧版标「旧版」。
+
+> 待审变更列表接口（`GET /supplier/changes/pending`）按 2026-10 密评裁定是**审批场景明文出口**
+> （此前裸出密文审批人无法核对）——转正资料分节里联系人手机号/证号/邮箱、银行账号显示明文，与该接口既有口径一致。
+
 ## 资质类型词表与下拉
 
 `QUAL_TYPE_OPTIONS`（`apps/supplier-portal-next/src/constants/supplier.ts`）单源 34 类，营业执照居首、其他收尾。
@@ -96,11 +158,14 @@ API 侧 `type` 是自由字符串（无白名单），入库零后端改动。
 
 - API：`credit-step.dto.spec`、`supplier.change-headcount.spec`、`change-request.headcount.spec`、
   `supplier-change-fields.spec`、`change-old-value.util.spec`、`registration-upload-throttle.spec`、
-  `correction-diff.util.spec`
+  `correction-diff.util.spec`、`convert-to-regular.util.spec`、`convert-request.full-data.spec`、
+  `supplier.approve-convert-full.spec`、`change-record-pii.spec`
 - :3004（读源码 + 纯函数）：`register-required-fields`、`register-performance-required`、`register-credit-step`、
   `register-qualification-reminder`、`qualification-type-options`、`register-qual-type-search`、`profile-credit-step`、
-  `profile-qual-type-select`
-- :3005：`supplier-review-credit`、`supplier-review-perf-display`
+  `profile-qual-type-select`、`registration-wizard-convert`（向导与转正模式接线）
+- :3005：`supplier-review-credit`、`supplier-review-perf-display`、`convert-review-detail`（载荷映射按行为测 + 接线）
+- 实机（2026-12-10，dev）：临时供应商从工作台进 `/convert` 五步提交完整载荷 → `:3005`「资料变更」展开核对 → 通过 →
+  库里主档/联系人/资质/银行账户/业绩整体落地；注册页抽取后六步提交回归通过。
 
 ## 上线注意
 
@@ -109,12 +174,16 @@ API 侧 `type` 是自由字符串（无白名单），入库零后端改动。
   `whitelist` 静默剥掉（人数不入库、不报错）；旧门户配新接口时，人数缺失被必填校验拦下，注册直接 400。
 - :3005 审核中心对**存量待审申请**会显示「未提交企业信用材料」——这些申请提交时还没有该步骤，
   是否补正由审核员判断。
+- **转正同理须同批部署**：旧门户（旧转正弹窗）配新接口时，弹窗那几项提交被 `INCOMPLETE_DATA` 拒（新规则：
+  转正必须完整）；新门户配旧接口时，完整载荷的新字段被 `whitelist` 剥掉，只存下旧形状。在审的旧版转正记录
+  两种情况下都仍可批。
 
 ## 未裁定 / 已知边界
 
-- **存量供应商**没有参保人数与信用材料，企业资料的变更弹窗里人数为空、没有强制补录提示——
-  是否要求存量补录、何时补，未裁定。
-- **临时供应商**（邀请码注册）与「转为正式供应商」弹窗不走这六步，未收集信用材料与人数。
+- **存量供应商不补**（12-10 裁定）：没有参保人数与信用材料的在库供应商不要求补录，企业资料的变更弹窗里人数为空、无提示。
+- **在审的注册申请不用管**（12-10 裁定）：提交时还没有这些要求的照旧审，:3005 不额外区分。
+- **在审的旧版转正申请**（弹窗时期提交、无版本号）同样照旧可批（按旧口径落地）——同一天裁定的精神。
+- 临时注册本身（邀请码注册页）不收集这些材料；要求落在**转正**这一步。
 - **资料变更通道的业绩**（:3004 企业资料 · 主体业绩）仍是旧口径（一份非汇款证明即可）——
   存量供应商的历史业绩没有三张页结构，强制新口径会把人卡死，未动。
 - 后端 DTO 未对国别/行政区域/详细地址、联系人性别/邮箱/部门职务、业绩数量与三张页做硬校验
