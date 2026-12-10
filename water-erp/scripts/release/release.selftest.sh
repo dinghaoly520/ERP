@@ -544,8 +544,13 @@ if have_cmd script; then
     swap_setup; rc=0
     script -qec "bash '$T/cancel.sh' '$HERE/_lib.sh' '$T/sw'" /dev/null <<< "n" >"$T/diag" 2>&1 || rc=$?
     check "回答 n：确认那一步退出（退出码 1），退出时还原了" "rc=1 编排=1.3.0 插值=OCR_TAG=1.3.0 编排备份=无 插值备份=无 env.ocr=无" "rc=$rc $(swap_state)"
+    # 评审 Minor 3 的另一半：回答 n 的那一句只说「已取消」，不说「什么都没改」——后面紧跟「已经还原」，两句会打架
+    case "$(cat "$T/diag")" in
+        *"已取消"*) case "$(cat "$T/diag")" in *"什么都没改"*) fail "回答 n：还说「什么都没改」，和后面「已经还原」打架" ;;
+            *) pass "回答 n：只说「已取消」，没有「什么都没改」" ;; esac ;;
+        *) fail "回答 n：报错里没有「已取消」（$(head -2 "$T/diag")）" ;; esac
 else
-    info "（本机没有 script，跳过「回答 n」那一条）"
+    info "（本机没有 script，跳过「回答 n」那两条）"
 fi
 # 绊线：三句都要在 ocr_swap_tag 里——登记退出收尾、提问前布防、确认通过后撤防
 check "ocr_swap_tag 里登记了退出收尾 ocr_swap_undo，提问前布防、确认通过后撤防" 3 \
