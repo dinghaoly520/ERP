@@ -640,7 +640,7 @@ export default function OpeningHallPage() {
           placeholder="请输入异议原因"
           autoFocus
         />
-        {!disputeReason.trim() && <p className="mt-2 text-xs text-warning">请填写异议原因</p>}
+        {!disputeReason.trim() && <p className="mt-2 text-xs text-[#895700]">请填写异议原因</p>}
       </SpDialog>
     </div>
   );

@@ -50,12 +50,14 @@ const statusLabels: Record<string, string> = {
   published: "已公布",
   closed: "已结束",
 };
+// 136s：状态签文字色加深（Element Plus 浅色调在 #ecf5ff 底上只有 1.99–2.80:1）——
+// 蓝绿琥珀实测 ≥4.5（#1e55a4 6.57 / #006731 6.37 / #7a4d00 6.61），灰两态用次级文字色（6.19）
 const statusColors: Record<string, string> = {
-  pending: "#909399",
-  open: "#409eff",
-  sealed: "#e6a23c",
-  published: "#67c23a",
-  closed: "#909399",
+  pending: "var(--fg-2)",
+  open: "#1e55a4",
+  sealed: "#7a4d00",
+  published: "#006731",
+  closed: "var(--fg-2)",
 };
 
 function formatTime(iso: string | null): string {
