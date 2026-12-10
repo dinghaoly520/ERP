@@ -13,7 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Download, Eye, ImagePlus, Info, KeyRound, Mail, Paperclip, Plus, ShieldCheck, Tags, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Download, Eye, FileWarning, ImagePlus, Info, KeyRound, Mail, Paperclip, Plus, ShieldCheck, Tags, Trash2, Upload, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { authApi } from "@/lib/api/auth";
 import { uploadRegistrationFile, type RegistrationUploadCredentials } from "@/lib/api/upload";
@@ -26,7 +26,7 @@ import { RegSearchSelect, UnitSearchSelect } from "@/components/registration/uni
 import { SUPPLIER_WITHDRAW_LIMIT, isPasswordAcceptable, PASSWORD_POLICY_MESSAGE } from "@water-erp/shared";
 import { PasswordField } from "@/components/registration/password-field";
 import { RegistrationField, RegistrationSection, RegistrationShell, type RegistrationStep } from "@/components/registration/registration-shell";
-import { SpSwitch } from "@/components/ui";
+import { SpButton, SpDialog, SpSwitch } from "@/components/ui";
 import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, QUAL_TYPE_OPTIONS } from "@/constants/supplier";
 import { FilePreviewModal, type FilePreviewTarget } from "@/components/registration/file-preview-modal";
 import { formatCNYCaps, shiftDecimal } from "@/lib/currency-caps";
@@ -842,6 +842,24 @@ export default function RegisterPage() {
   }
   function prevStep() { setStep((s) => Math.max(s - 1, 0)); }
 
+  /* 资质材料软提醒（2026-12-10 用户裁定）：供应商常只上传营业执照、其余资质不上传，
+     影响数据完整性——提交时若除营业执照外没有任何资质材料，先弹确认提醒，不硬拦：
+     「仍要提交」放行继续提交流程，「去补充资质」跳回资质与履历步；关窗/遮罩视为不提交 */
+  const [qualReminderOpen, setQualReminderOpen] = useState(false);
+  const qualReminderResolve = useRef<((v: boolean) => void) | null>(null);
+  function settleQualReminder(v: boolean) {
+    qualReminderResolve.current?.(v);
+    qualReminderResolve.current = null;
+    setQualReminderOpen(false);
+  }
+  function askQualReminder(): Promise<boolean> {
+    return new Promise((resolve) => {
+      qualReminderResolve.current?.(false); // 二次提交：先结算上一个为不提交
+      qualReminderResolve.current = resolve;
+      setQualReminderOpen(true);
+    });
+  }
+
   /* 提交 */
   async function submit() {
     setSubmissionError("");
@@ -857,6 +875,9 @@ export default function RegisterPage() {
       toast.warning(message);
       return;
     }
+    // 资质软提醒（2026-12-10 用户裁定）：仅营业执照时先确认再提交（仍要提交=放行、去补充资质=跳回资质步），不硬拦
+    const extraQuals = quals.filter((q, i) => i > 0 && (q.type || q.name.trim() || q.fileUrl || q.validFrom || q.validTo || q.attachments.length > 0));
+    if (!extraQuals.length && !(await askQualReminder())) return;
     // 退回补正重提（2026-10-14）：凭一次性补正 token 原位更新 RETURNED 申请。
     // 分支置于注册查重之前——自身 RETURNED 行的信用代码/法人证号/联系人证号必然命中查重；
     // 补正验证链（主联系人短信 token）独立于步骤 0 注册验证，其余校验（资质/联系人/协议）与注册共用。
@@ -1464,7 +1485,7 @@ export default function RegisterPage() {
               <section className="reg-block">
                 <div className="reg-block-head">
                   <h2 className="reg-block-title">资质 / 代理证书等材料</h2>
-                  <span className="reg-hint">营业执照必填；其余任意种类材料可自由添加，每项均须上传文件</span>
+                  <span className="reg-hint">营业执照必填；其余材料建议尽量上传（资质证书、体系认证、代理证书等），资质越全越有利于采购匹配与审核；每项均须上传文件</span>
                   <button type="button" className="reg-btn reg-btn--ghost-sm"
                     onClick={() => setQuals((qs) => [...qs, { type: "", name: "", fileUrl: "", attachments: [], validFrom: "", validTo: "", permanent: false }])}>
                     <Plus size={13} />添加材料
@@ -1688,6 +1709,23 @@ export default function RegisterPage() {
             {submissionError && <p className="reg-submit-error" role="alert">{submissionError}</p>}
       {/* 注册全流程文件窗口预览（2026-10-09）：本地 objectURL，图片/PDF 内嵌渲染 */}
       <FilePreviewModal target={filePreview} onClose={() => setFilePreview(null)} />
+      {/* 资质材料软提醒（2026-12-10）：仅营业执照时提交前确认——仍要提交放行、去补充资质跳回资质步 */}
+      <SpDialog
+        open={qualReminderOpen}
+        onClose={() => settleQualReminder(false)}
+        title="资质材料提醒"
+        icon={FileWarning}
+        width={440}
+        footer={(
+          <>
+            <SpButton variant="soft" onClick={() => settleQualReminder(true)}>仍要提交</SpButton>
+            <SpButton variant="primary" onClick={() => { setStep(3); settleQualReminder(false); }}>去补充资质</SpButton>
+          </>
+        )}
+      >
+        <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">目前仅上传了营业执照，资质不全将影响数据完整性与后续匹配。</p>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--muted-foreground)]">建议在「资质与履历」中补充：资质证书、体系认证、代理证书、检验检测报告等材料。</p>
+      </SpDialog>
     </RegistrationShell>
   );
 }
