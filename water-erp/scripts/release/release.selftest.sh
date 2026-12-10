@@ -660,6 +660,19 @@ fake_first() {   # 真跑脚本之前核对：PATH 上排第一的 docker、dock
     echo "自测：PATH 上排第一的 docker / docker-compose 不是假的（$(command -v docker) / $(command -v docker-compose 2>/dev/null || echo 没有)）——这一条不真跑" >&2
     return 99
 }
+# 假 git：一切都转发给真 git，只有 FAKE_GIT_FAIL_DIFF=1 时把 diff 弄失败（6 附里试「7 附」的比对没做成那一场）。
+# 不设这个变量时与真 git 行为相同——真跑 10 的那些条目照常走真的 git
+REAL_GIT="$(command -v git || true)"
+if [ -n "$REAL_GIT" ]; then
+    cat >"$T/bin/git" <<FG
+#!/usr/bin/env bash
+case " \$* " in
+    *" diff "*) [ "\${FAKE_GIT_FAIL_DIFF:-0}" = 1 ] && { echo "fake git: diff 失败（模拟）" >&2; exit 1; } ;;
+esac
+exec $REAL_GIT "\$@"
+FG
+    chmod +x "$T/bin/git"
+fi
 mk_img_tar() {   # $1=输出 $2=镜像名 $3=来源提交：只有清单与配置的 docker save 结构的包（上面的假 docker 读它）
     local d="${1%.tar}.d" cfg
     mkdir -p "$d/blobs/sha256"
@@ -761,6 +774,29 @@ if have_cmd git && [ "$(free_bytes "$T")" -ge $((30 * 1024 * 1024 * 1024)) ]; th
     e10_repo 9.8.7; e10_oldtar 0123456789abcdef0123456789abcdef01234567; e10_run
     check "旧包的来源提交在本地找不到：判断不了，放行（退出码 0）" 0 "$rc10"
     case "$(cat "$T/e10.out")" in *"在本地找不到，判断不了"*) pass "来源提交找不到：提醒了一句判断不了" ;; *) fail "来源提交找不到：没有提醒判断不了" ;; esac
+
+    # 评审 Minor 7：git diff 没做成不能按「没有变化」放行——要说「比对没做成，往下走」（假 git 只弄失败 diff）
+    e10_repo 9.8.7; e10_oldtar "$(git -C "$T/e10/repo" rev-parse HEAD)"
+    printf '\n# 改了进镜像的代码，版本号没升\n' >>"$T/e10/repo/water-erp/services/ocr/main.py"; e10_commit
+    FAKE_GIT_FAIL_DIFF=1 e10_run
+    check "比对没做成（git diff 失败）：提醒一句、放行（退出码 0）" 0 "$rc10"
+    case "$(cat "$T/e10.out")" in
+        *"比对没做成"*) case "$(cat "$T/e10.out")" in *"没有变化"*) fail "比对没做成：却说了「没有变化」" ;;
+            *) pass "比对没做成：说了「比对没做成」，没说「没有变化」" ;; esac ;;
+        *) fail "比对没做成：没有提醒「比对没做成」（$(tail -3 "$T/e10.out")）" ;; esac
+
+    # 评审 Minor 7 的另一半：旧包反而是从更旧的提交出的（从旧分支出热修包）——停是对的，话不能说成「比现有的新」
+    e10_repo 9.8.7
+    h1="$(git -C "$T/e10/repo" rev-parse HEAD)"
+    printf '\n# 改动\n' >>"$T/e10/repo/water-erp/services/ocr/main.py"; e10_commit
+    h2="$(git -C "$T/e10/repo" rev-parse HEAD)"
+    git -C "$T/e10/repo" reset -q --hard "$h1"
+    e10_oldtar "$h2"; e10_run
+    check "旧包的来源提交比 HEAD 新（旧分支出热修包的样子）：停（退出码 1）" 1 "$rc10"
+    case "$(cat "$T/e10.out")" in
+        *"不比旧包的来源新"*) case "$(cat "$T/e10.out")" in *"比现有的"*) fail "方向反了：还是说「比现有的新」" ;;
+            *) pass "方向反了的时候：说「这次的提交不比旧包的来源新」，没说「比现有的新」" ;; esac ;;
+        *) fail "方向反了的时候：没有「不比旧包的来源新」的说法（$(tail -3 "$T/e10.out")）" ;; esac
 
     e10_repo no; e10_run
     check "main.py 读不出版本号、没带 --ocr-tag：停（退出码 1）" 1 "$rc10"

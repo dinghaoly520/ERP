@@ -232,19 +232,33 @@ elif ! git -C "$REPO" cat-file -e "${old}^{commit}" 2>/dev/null; then
     warn "现有的 water-erp-ocr-${OCR_TAG}.tar 的来源提交 ${old:0:9} 在本地找不到，判断不了识别代码变没变，往下走"
 else
     srcs="$(ocr_image_sources "$WE/services/ocr" | sed "s|^|$WE/services/ocr/|" | tr '\n' ' ')"
-    changed="$(git -C "$REPO" diff --name-only "$old" "$full" -- $srcs 2>/dev/null | tr '\n' ' ')"
-    if [ -z "$changed" ]; then
-        info "现有的 water-erp-ocr-${OCR_TAG}.tar（来源 ${old:0:9}）之后进镜像的文件没有变化——这次只是随三包重新构建"
-    elif [ "$OCR_TAG_SET" = 1 ]; then
-        warn "进镜像的文件比现有的 water-erp-ocr-${OCR_TAG}.tar（来源 ${old:0:9}）新：${changed% }
-按 --ocr-tag 的指定用同一个标签"
+    changed=""
+    if ! changed="$(git -C "$REPO" diff --name-only "$old" "$full" -- $srcs 2>/dev/null)"; then
+        warn "和现有的 water-erp-ocr-${OCR_TAG}.tar 比对没做成（git diff 没跑成），判断不了识别代码变没变，往下走"
     else
-        die "识别镜像的代码变了，版本号没升。进镜像的文件比现有的 water-erp-ocr-${OCR_TAG}.tar（来源 ${old:0:9}）新：
+        changed="$(printf '%s' "$changed" | tr '\n' ' ')"
+        # 方向：这次的提交比旧包的来源新才说「新」——从旧分支出热修包时 HEAD 反而更旧，停是对的，话只说「不同」
+        if git -C "$REPO" merge-base --is-ancestor "$old" "$full" 2>/dev/null; then dirm="新"; else dirm="不同（这次的提交不比旧包的来源新——比如从旧分支出热修包）"; fi
+        if [ -z "$changed" ]; then
+            info "现有的 water-erp-ocr-${OCR_TAG}.tar（来源 ${old:0:9}）之后进镜像的文件没有变化——这次只是随三包重新构建"
+        elif [ "$OCR_TAG_SET" = 1 ]; then
+            warn "进镜像的文件和现有的 water-erp-ocr-${OCR_TAG}.tar（来源 ${old:0:9}）${dirm}：${changed% }
+按 --ocr-tag 的指定用同一个标签"
+        elif [ "$dirm" = 新 ]; then
+            die "识别镜像的代码变了，版本号没升。进镜像的文件比现有的 water-erp-ocr-${OCR_TAG}.tar（来源 ${old:0:9}）新：
     ${changed% }
 同一个标签不装两份不同的代码。两条路：
   · 升版本号：改 ${WE}/services/ocr/main.py 里的 version=\"…\"（两份编排里的默认标签、Dockerfile 头注释里的构建命令一并改），
     提交、推送、等 CI 绿，从第 0 步重新开始；
   · 确认就用这个标签（比如现有那个包没发出去、不要了）：--ocr-tag ${OCR_TAG}"
+        else
+            die "识别镜像的代码和现有的 water-erp-ocr-${OCR_TAG}.tar ${dirm}。有变化的文件：
+    ${changed% }
+同一个标签不装两份不同的代码。两条路：
+  · 升版本号：改 ${WE}/services/ocr/main.py 里的 version=\"…\"（两份编排里的默认标签、Dockerfile 头注释里的构建命令一并改），
+    提交、推送、等 CI 绿，从第 0 步重新开始；
+  · 确认就用这个标签（确认旧包作废、不再用它）：--ocr-tag ${OCR_TAG}"
+        fi
     fi
 fi
 
