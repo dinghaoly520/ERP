@@ -27,14 +27,15 @@ import { uploadFile, type FileAssetResponse } from "@/lib/api/upload";
 import { cn } from "@/lib/utils";
 import "@/styles/pages/profile.css";
 
-import { QUAL_TYPE_OPTIONS, qualTypeSelectOptions } from "@/constants/supplier";
+import { QUAL_TYPE_OPTIONS, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES } from "@/constants/supplier";
 import { RegSearchSelect } from '@/components/registration/unit-search-select';
 
 /* ═══ 资质类型（B3-1：收敛至 constants/supplier 单一来源，三处口径一致）═══ */
 export const QUAL_TYPES = [...QUAL_TYPE_OPTIONS];
 
-/** 入驻必传材料（B4-2）：后端删除保护同款——前端直接不渲染删除按钮 */
-export const REQUIRED_QUAL_TYPES = new Set(["营业执照", "法定代表人身份证"]);
+/** 入驻必传材料（B4-2）：后端删除保护同款——前端直接不渲染删除按钮。
+ *  2026-12-10 企业信用步的信用中国截图/纳税证明/社保缴纳证明同款纳入（词表取 constants 单源） */
+export const REQUIRED_QUAL_TYPES = new Set(["营业执照", "法定代表人身份证", ...CREDIT_REQUIRED_QUAL_TYPES]);
 
 export type QualTypeMeta = { token: string; value: string; icon: LucideIcon };
 const QUAL_TYPE_TOKENS: Record<string, QualTypeMeta> = {

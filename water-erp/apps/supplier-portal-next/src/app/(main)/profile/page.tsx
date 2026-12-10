@@ -67,6 +67,8 @@ const CR_FIELDS = [
   "registeredCapital", "industry", "legalPersonPhone", "companyEmail", "companyWebsite",
   // 2026-09-16 国资监管指标扩展
   "establishedDate", "companyProfile",
+  // 2026-12-10 注册第 5 步「企业信用」：社保参保人数（走变更审批，后端白名单同步放行）
+  "socialInsuranceHeadcount",
 ] as const;
 const CR_FIELD_LABELS: Record<string, string> = {
   creditCode: "统一社会信用代码",
@@ -74,6 +76,7 @@ const CR_FIELD_LABELS: Record<string, string> = {
   logoUrl: "公司标志", country: "国别", region: "所属行政区域", detailedAddress: "详细地址",
   registeredCapital: "注册资金", industry: "所属的国民经济行业", legalPersonPhone: "法人联系电话", companyEmail: "公司邮箱", companyWebsite: "公司官网",
   establishedDate: "企业注册成立日期", companyProfile: "企业简介",
+  socialInsuranceHeadcount: "社保参保人数",
 };
 /** 基本资料弹窗中以多行文本呈现的字段 */
 const CR_TEXTAREA_FIELDS = new Set(["registeredAddress", "businessScope", "detailedAddress", "companyProfile"]);
@@ -219,6 +222,8 @@ export default function ProfilePage() {
       { label: "详细地址", value: p.detailedAddress, wide: true },
       { label: "主要经营业务范围", value: p.businessScope, wide: true },
       { label: "企业简介", value: p.companyProfile, wide: true },
+      // 企业信用步（2026-12-10）：社保参保人数（存量供应商未填为 null，不显示）
+      { label: "社保参保人数", value: p.socialInsuranceHeadcount != null ? String(p.socialInsuranceHeadcount) : null },
       { label: "更新时间", value: dayjs(p.updatedAt).format("YYYY-MM-DD HH:mm") },
     ];
   }, [profile]);
@@ -314,6 +319,7 @@ export default function ProfilePage() {
       const raw = p[k];
       const v = k === "establishedDate"
         ? (raw ? dayjs(raw).format("YYYY-MM-DD") : "")
+        : k === "socialInsuranceHeadcount" ? (raw != null ? String(raw) : "") // Int 列转串：变更记录的 newValue 是字符串
         : (raw as string) ?? "";
       form[k] = v; orig[k] = v;
     });
@@ -455,6 +461,13 @@ export default function ProfilePage() {
     }
     if (crMode === "basic") {
       if (!crReason.trim()) { toast.warning("请填写变更原因"); return; }
+      // 社保参保人数（2026-12-10 企业信用步）：入驻必填项，不允许经变更置空；改了须为正整数
+      if (crFieldChanged.includes("socialInsuranceHeadcount") && !crForm.socialInsuranceHeadcount.trim()) {
+        toast.warning("社保参保人数不能为空"); return;
+      }
+      if (crFieldChanged.includes("socialInsuranceHeadcount") && crForm.socialInsuranceHeadcount.trim() && !/^[1-9]\d*$/.test(crForm.socialInsuranceHeadcount.trim())) {
+        toast.warning("社保参保人数须为正整数"); return;
+      }
       // B2-4：身份证号格式守卫（18 位；仅在有值/有变更时拦截，存量空值走补填）
       if (crForm.legalPersonIdCard && !/^\d{17}[\dXx]$/.test(crForm.legalPersonIdCard.trim())) {
         toast.warning("法定代表人身份证号须为 18 位"); return;
@@ -879,6 +892,16 @@ export default function ProfilePage() {
                               <span className="reg-char-count">{crForm[k].length}/{COMPANY_PROFILE_MAX}</span>
                             )}
                           </>
+                        ) : k === "socialInsuranceHeadcount" ? (
+                          /* 社保参保人数（2026-12-10 企业信用步）：正整数数字输入，走变更审批；
+                             与社保缴纳证明上的参保人数互为印证 */
+                          <input
+                            className="neu-input"
+                            inputMode="numeric"
+                            placeholder="请输入社保参保人数（正整数）"
+                            value={crForm[k]}
+                            onChange={(e) => setCrForm((f) => ({ ...f, [k]: e.target.value.replace(/\D/g, "").slice(0, 7).replace(/^0+(?=\d)/, "") }))}
+                          />
                         ) : k === "establishedDate" ? (
                           <input
                             type="date"

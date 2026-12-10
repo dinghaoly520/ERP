@@ -102,3 +102,9 @@ export function qualTypeSelectOptions(
   const rest = vocab.filter((t) => !rec.includes(t));
   return [...rec.map((label) => ({ label, badge: "推荐" })), ...rest.map((label) => ({ label }))];
 }
+
+/** 企业信用步材料类型（2026-12-10 用户裁定）：必传三样 + 选传两样；随资质列表落库（type=材料名），
+ *  与「法定代表人身份证」同款轨（后端删除保护同款，必传三样）；「社保参保人数」走
+ *  Supplier.socialInsuranceHeadcount 列（API 字段同名）。 */
+export const CREDIT_REQUIRED_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明'] as const;
+export const CREDIT_OPTIONAL_QUAL_TYPES = ['失信及严重违法查询截图', '无重大违法承诺书'] as const;

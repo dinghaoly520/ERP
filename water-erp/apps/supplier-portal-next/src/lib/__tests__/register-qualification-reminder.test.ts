@@ -31,7 +31,9 @@ test("提醒弹窗：两键各归各位——仍要提交放行、去补充资�
   assert.ok(flat.includes("function askQualReminder(): Promise<boolean>"), "resolver 模式的确认函数");
   assert.ok(flat.includes("qualReminderResolve.current?.(false);"), "二次提交先结算上一个为不提交");
   assert.ok(flat.includes('title="资质材料提醒"'), "弹窗标题");
-  assert.ok(flat.includes("目前仅上传了营业执照，资质不全将影响数据完整性与后续匹配。"), "正文点名仅营业执照与影响");
+  // 2026-12-10 企业信用步独立成步后措辞收窄：供应商在第 5 步传了信用材料，再被说「仅上传了营业执照」会困惑——专指资质材料
+  assert.ok(flat.includes("资质材料目前仅有营业执照，资质不全将影响数据完整性与后续匹配。"), "正文专指资质材料、点名影响");
+  assert.ok(!flat.includes("目前仅上传了营业执照"), "不再说「目前仅上传了营业执照」（会与独立的企业信用步打架）");
   assert.ok(flat.includes("建议在「资质与履历」中补充：资质证书、体系认证、代理证书、检验检测报告等材料。"), "正文给出补充指引");
   assert.ok(flat.includes("onClick={() => settleQualReminder(true)}>仍要提交</SpButton>"), "「仍要提交」放行（软按钮）");
   assert.ok(flat.includes("onClick={() => { setStep(3); settleQualReminder(false); }}>去补充资质</SpButton>"), "「去补充资质」为主按钮并跳回资质步");

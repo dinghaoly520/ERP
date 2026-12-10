@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * 供应商正式注册五步向导：
- * 1 身份与账号  2 企业与业务  3 联系人  4 资质与履历  5 确认提交
+ * 供应商正式注册六步向导：
+ * 1 身份与账号  2 企业与业务  3 联系人  4 资质与履历  5 企业信用  6 确认提交
  *
  * useAutoSave 本机草稿：登录用户按 userId 键、游客按固定匿名键（register:anonymous），
  * 提交成功即清；登录态切回时匿名草稿由隐私清理 effect 移除（SUP-P2-07）。
@@ -27,7 +27,7 @@ import { SUPPLIER_WITHDRAW_LIMIT, isPasswordAcceptable, PASSWORD_POLICY_MESSAGE 
 import { PasswordField } from "@/components/registration/password-field";
 import { RegistrationField, RegistrationSection, RegistrationShell, type RegistrationStep } from "@/components/registration/registration-shell";
 import { SpButton, SpDialog, SpSwitch } from "@/components/ui";
-import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, qualTypeSelectOptions } from "@/constants/supplier";
+import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES, CREDIT_OPTIONAL_QUAL_TYPES } from "@/constants/supplier";
 import { FilePreviewModal, type FilePreviewTarget } from "@/components/registration/file-preview-modal";
 import { formatCNYCaps, shiftDecimal } from "@/lib/currency-caps";
 import { sanitizePhoneInput } from "@/lib/phone-input";
@@ -45,8 +45,18 @@ const STEPS = [
   { label: "企业与业务", description: "登记主体与业务方向" },
   { label: "联系人", description: "维护业务联系人" },
   { label: "资质与履历", description: "补充账户、证照与业绩" },
+  { label: "企业信用", description: "信用与合规材料" },
   { label: "确认提交", description: "核对资料并提交审核" },
 ] satisfies RegistrationStep[];
+
+/* 企业信用步材料说明（2026-12-10 用户裁定）：每个上传块的一行说明文案，键=CREDIT_*_QUAL_TYPES 材料名 */
+const CREDIT_QUAL_HINTS: Record<string, string> = {
+  信用中国截图: "creditchina.gov.cn 查询结果的截图",
+  纳税证明: "近一年纳税证明",
+  社保缴纳证明: "社保经办机构出具的缴纳证明（与所填参保人数互为印证）",
+  失信及严重违法查询截图: "失信被执行人与政府采购严重违法失信查询结果",
+  无重大违法承诺书: "企业盖章的无重大违法记录承诺函",
+};
 // B3-1：词表收敛至 constants/supplier 单一来源（旧本地表把「职业健康安全管理体系认证」
 // 误写为「职业健康管理体系认证」入库）；营业执照为首行 type 固定的必填资质行，下拉不重复提供
 // （候选构造见 qualTypeSelectOptions——注册经 excludeLicense 排除营业执照）
@@ -255,6 +265,11 @@ export default function RegisterPage() {
   const [quals, setQuals] = useState<QualRow[]>([{ type: "营业执照", name: "", fileUrl: "", attachments: [], validFrom: "", validTo: "", permanent: true }]);
   const [perfs, setPerfs] = useState<PerfRow[]>([]);
 
+  /* 第 5 部分：企业信用（2026-12-10 用户裁定）——必传三样材料+社保参保人数必填，两样选传；
+     材料随资质列表落库（type=材料名，与法定代表人身份证同款轨），人数走 socialInsuranceHeadcount */
+  const [creditUploads, setCreditUploads] = useState<Record<string, string>>({});
+  const [headcount, setHeadcount] = useState("");
+
   const [agree, setAgree] = useState(false);
   const [creditCodeDuplicate, setCreditCodeDuplicate] = useState(false);
   // 信用代码命中状态快照（2026-10-16）：REJECTED=驳回壳重开模式——手机号查重的「自命中」豁免依据
@@ -303,13 +318,14 @@ export default function RegisterPage() {
     registrationPhone,
     basic, tags, contacts, banks, quals, perfs,
     legalIdFront, legalIdBack,
+    creditUploads, headcount, // 企业信用步（2026-12-10）：漏存会导致恢复后静默丢失
     belongCompany, // 步骤 0 必填（B1-3，2026-09-30）：漏存会导致恢复后静默丢失、须自查重选
-  }), [step, registrationPhone, basic, tags, contacts, banks, quals, perfs, legalIdFront, legalIdBack, belongCompany]);
+  }), [step, registrationPhone, basic, tags, contacts, banks, quals, perfs, legalIdFront, legalIdBack, creditUploads, headcount, belongCompany]);
   const recoverableDraftKey = getRegistrationDraftKey(user?.id);
   const [showRecovery, setShowRecovery] = useState(false);
   // SUP-P2-07：游客（未登录）也启用本机草稿——固定匿名键；登录态切回时既有隐私清理
   // effect 会移除匿名草稿。此前 enabled 仅登录用户可享，页头注释与恢复横幅承诺的
-  // 能力对主流程（游客注册，五步长表单）不可达，误关/崩溃即全丢。
+  // 能力对主流程（游客注册，六步长表单）不可达，误关/崩溃即全丢。
   // 恢复提示还开着（用户还没选「继续填写」或「重新开始」）时先不自动保存：不然用户直接开始填，旧草稿 0.8 秒后就被新内容盖掉。
   // 草稿内容一变（用户直接开始填）就把提示收起——等于替用户选了不恢复，之后照常自动保存（与提交页同一口径）
   const draft = useAutoSave(recoverableDraftKey ?? "register:anonymous", draftData, { enabled: true, paused: showRecovery });
@@ -378,6 +394,8 @@ export default function RegisterPage() {
     if (d.legalIdBack) setLegalIdBack(d.legalIdBack);
     const legacyLegalId = (d as { legalIdFile?: string }).legalIdFile; // 旧草稿兼容：单文件视为正面
     if (!d.legalIdFront && legacyLegalId) setLegalIdFront(legacyLegalId);
+    if (d.creditUploads) setCreditUploads(d.creditUploads); // 企业信用步（2026-12-10）：材料上传映射一并恢复
+    if (d.headcount) setHeadcount(d.headcount);
     if (d.belongCompany) setBelongCompany(d.belongCompany); // B1-3：归属公司一并恢复
     const recoveredStep = Math.min(Number(d.step) || 0, STEPS.length - 1);
     setStep(recoveredStep);
@@ -687,11 +705,15 @@ export default function RegisterPage() {
     const legalQual = qualRows.find((q) => q.type === "法定代表人身份证");
     if (legalQual?.fileUrl) setLegalIdFront(legalQual.fileUrl);
     if (legalQual?.attachments?.[0]?.url) setLegalIdBack(legalQual.attachments[0].url);
-    const rest = qualRows.filter((q) => q !== legalQual);
+    // 企业信用材料（2026-12-10）：信用类型拆进企业信用步上传口回填，资质行列表不再重复成行
+    const CREDIT_ALL: string[] = [...CREDIT_REQUIRED_QUAL_TYPES, ...CREDIT_OPTIONAL_QUAL_TYPES];
+    CREDIT_ALL.forEach((t) => { const q = qualRows.find((r) => r.type === t); if (q?.fileUrl) setCreditUploads((m) => ({ ...m, [t]: q.fileUrl })); });
+    const rest = qualRows.filter((q) => q !== legalQual && !CREDIT_ALL.includes(q.type));
     const license = rest.find((q) => q.type === "营业执照");
     setQuals([license ?? { type: "营业执照", name: "", fileUrl: "", attachments: [], validFrom: "", validTo: "" }, ...rest.filter((q) => q !== license)]);
     // 业绩证明材料按 kind 拆回三张必传页/其他证明/汇款发票（提交时再合并）
     setPerfs((d.performances ?? []).map((p: any) => perfRowFromStored(p)));
+    if (d.socialInsuranceHeadcount != null) setHeadcount(String(d.socialInsuranceHeadcount)); // 企业信用步（2026-12-10）
     if (d.companyName) setBelongCompany(d.companyName);
     draft.clearDraft(); // 补正覆盖本机草稿
   }
@@ -802,6 +824,12 @@ export default function RegisterPage() {
         if (p.paymentProofs.length === 0) e[`perf-${i}-paymentProofs`] = "请至少上传 1 份银行汇款凭证或发票";
       });
     }
+    if (targetStep === 4) {
+      // 企业信用（2026-12-10 用户裁定）：必传三样材料 + 社保参保人数必填正整数（选传两样不设闸）
+      CREDIT_REQUIRED_QUAL_TYPES.forEach((t) => { if (!creditUploads[t]) e[`credit-${t}`] = `请上传${t}`; });
+      if (!headcount.trim()) e.headcount = "请填写社保参保人数";
+      else if (!/^\d+$/.test(headcount.trim()) || Number(headcount) < 1) e.headcount = "社保参保人数须为正整数";
+    }
     setErrors(e);
     const first = Object.values(e)[0];
     if (first) { toast.warning(first); focusFirstError(); return false; }
@@ -904,11 +932,14 @@ export default function RegisterPage() {
           companyProfile: basic.companyProfile.trim() || undefined,
           companyEmail: basic.companyEmail.trim() || undefined,
           companyWebsite: basic.companyWebsite.trim() || undefined,
+          socialInsuranceHeadcount: headcount.trim() ? Number(headcount.trim()) : undefined, // 企业信用步（2026-12-10）：留空不带该字段
           companyName: belongCompany || undefined,
           tags: [...new Set(tags.map((t) => t.trim()).filter(Boolean))],
           contacts: contacts.filter((c) => c.name.trim() || c.phone.trim() || c.idCard.trim()).map((c) => ({ name: c.name.trim(), gender: c.gender || undefined, phone: c.phone.trim(), idCard: c.idCard.trim(), email: c.email || undefined, position: c.position || undefined, isPrimary: c.isPrimary })),
           qualifications: [
             { type: "法定代表人身份证", name: `${basic.legalPerson.trim()}·身份证扫描件（人像面）`, fileUrl: legalIdFront, attachments: legalIdBack ? [{ name: `${basic.legalPerson.trim()}·身份证国徽面（反面）`, url: legalIdBack }] : undefined },
+            // 企业信用材料（2026-12-10 用户裁定）：必传三样+选传两样，随资质列表落库（type=材料名，与法定代表人身份证同款轨）
+            ...[...CREDIT_REQUIRED_QUAL_TYPES, ...CREDIT_OPTIONAL_QUAL_TYPES].filter((t) => creditUploads[t]).map((t) => ({ type: t, name: t, fileUrl: creditUploads[t] })),
             ...quals.filter((q) => q.type || q.name.trim() || q.fileUrl).map((q) => ({ type: q.type, name: q.name.trim(), fileUrl: q.fileUrl, attachments: q.attachments.length ? q.attachments : undefined, validFrom: q.validFrom || undefined, validTo: q.validTo || undefined })),
           ],
           bankAccounts: banks.filter((b) => b.accountName.trim() || b.accountNo.trim()).map((b) => ({ accountName: b.accountName.trim(), bankName: b.bankName.trim(), bankBranch: b.bankBranch.trim() || undefined, accountNo: b.accountNo.trim(), isDefault: b.isDefault })),
@@ -999,6 +1030,7 @@ export default function RegisterPage() {
         legalPersonPhone: basic.legalPersonPhone.trim() || undefined,
         companyEmail: basic.companyEmail.trim() || undefined,
         companyWebsite: basic.companyWebsite.trim() || undefined,
+        socialInsuranceHeadcount: Number(headcount.trim()), // 企业信用步必填（2026-12-10）：提交前已过第 4 步校验，恒为正整数
         tags: [...new Set(tags.map((t) => t.trim()).filter(Boolean))],
         contacts: contacts
           .filter((c) => c.name.trim() || c.gender || c.phone.trim() || c.idCard.trim() || c.email.trim() || c.position.trim())
@@ -1010,6 +1042,8 @@ export default function RegisterPage() {
           // 法人身份证扫描件（2026-09-29 必传）：作为一条材料随资质列表落库，审核端按材料清单直接可见
           { type: "法定代表人身份证", name: `${basic.legalPerson.trim()}·身份证扫描件（人像面）`, fileUrl: legalIdFront,
             attachments: legalIdBack ? [{ name: `${basic.legalPerson.trim()}·身份证国徽面（反面）`, url: legalIdBack }] : undefined },
+          // 企业信用材料（2026-12-10 用户裁定）：必传三样+选传两样，随资质列表落库（type=材料名，与法定代表人身份证同款轨）
+          ...[...CREDIT_REQUIRED_QUAL_TYPES, ...CREDIT_OPTIONAL_QUAL_TYPES].filter((t) => creditUploads[t]).map((t) => ({ type: t, name: t, fileUrl: creditUploads[t] })),
           ...quals.filter((q, i) => i === 0 || q.type || q.name.trim() || q.fileUrl || q.validFrom || q.validTo || q.attachments.length > 0).map((q) => ({
             type: q.type, name: q.name.trim(), fileUrl: q.fileUrl,
             attachments: q.attachments.length ? q.attachments : undefined,
@@ -1125,7 +1159,7 @@ export default function RegisterPage() {
   return (
     <RegistrationShell
       title="供应商正式注册"
-      subtitle="分五步完成完整资料入库，提交后由采购中心审核"
+      subtitle="分六步完成完整资料入库，提交后由采购中心审核"
       formLabel="供应商正式注册表单"
       steps={STEPS}
       currentStep={step}
@@ -1651,8 +1685,58 @@ export default function RegisterPage() {
               </div>
             </div>
 
-            {/* 5 · 确认提交 */}
+            {/* 5 · 企业信用（2026-12-10 用户裁定）：必传三样材料 + 社保参保人数必填，两样选传；
+                材料随资质列表落库（type=材料名，与法定代表人身份证同款轨），人数走 socialInsuranceHeadcount */}
             <div className="reg-step-pane" hidden={step !== 4}>
+              <div className="reg-form">
+                <RegistrationSection icon={ShieldCheck} title="企业信用" hint="三项材料与参保人数必传，另两项材料选传">
+                  <div className={`reg-item${CREDIT_REQUIRED_QUAL_TYPES.some((t) => errors[`credit-${t}`]) ? " has-error" : ""}`}>
+                    <label className="reg-label">信用与合规材料（以下三项必传） <i className="not-italic text-danger">*</i></label>
+                    <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+                      {CREDIT_REQUIRED_QUAL_TYPES.map((t) => (
+                        <div key={t}>
+                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>{t} <i className="not-italic text-danger">*</i></p>
+                          <p className="mb-1 text-[11px] opacity-70">{CREDIT_QUAL_HINTS[t]}</p>
+                          <SingleFile
+                            url={creditUploads[t] ?? ""}
+                            credentials={regUploadCredentials()}
+                            onPicked={(a) => setCreditUploads((m) => ({ ...m, [t]: a?.url || "" }))}
+                            onPreview={(t2) => setFilePreview(t2)}
+                          />
+                          {errors[`credit-${t}`] && <span className="reg-error-text" role="alert">{errors[`credit-${t}`]}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="reg-item">
+                    <label className="reg-label">信用与合规材料（以下两项选传）</label>
+                    <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+                      {CREDIT_OPTIONAL_QUAL_TYPES.map((t) => (
+                        <div key={t}>
+                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>{t}</p>
+                          <p className="mb-1 text-[11px] opacity-70">{CREDIT_QUAL_HINTS[t]}</p>
+                          <SingleFile
+                            url={creditUploads[t] ?? ""}
+                            credentials={regUploadCredentials()}
+                            onPicked={(a) => setCreditUploads((m) => ({ ...m, [t]: a?.url || "" }))}
+                            onPreview={(t2) => setFilePreview(t2)}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="reg-form-grid">
+                    {item("headcount", "社保参保人数", (
+                      <input className="reg-inp" inputMode="numeric" value={headcount} placeholder="请输入社保参保人数（正整数）"
+                        onChange={(e) => setHeadcount(e.target.value.replace(/\D/g, "").slice(0, 7))} />
+                    ), true)}
+                  </div>
+                </RegistrationSection>
+              </div>
+            </div>
+
+            {/* 6 · 确认提交 */}
+            <div className="reg-step-pane" hidden={step !== 5}>
               <div className="reg-ov-sec">
                 <h4>身份与账号</h4>
                 <dl className="reg-ov-grid">
@@ -1703,6 +1787,15 @@ export default function RegisterPage() {
                   <p key={i} className="reg-ov-line">{p.projectName}{p.clientName ? ` · ${p.clientName}` : ""}{p.contractAmount ? ` · ${p.contractAmount}` : ""} · 证明 {[p.contractFirstPage, p.contractTocPage, p.contractSignPage].filter(Boolean).length + p.extraProofs.length} 份 · 汇款/发票 {p.paymentProofs.length} 份</p>
                 ))}
               </div>
+              <div className="reg-ov-sec">
+                <h4>企业信用</h4>
+                <dl className="reg-ov-grid">
+                  <div className="reg-ov-item"><dt>社保参保人数</dt><dd>{headcount || "未填写"}</dd></div>
+                </dl>
+                {[...CREDIT_REQUIRED_QUAL_TYPES, ...CREDIT_OPTIONAL_QUAL_TYPES].map((t) => (
+                  <p key={t} className="reg-ov-line">{t}{creditUploads[t] ? " · 已上传" : " · 未上传"}</p>
+                ))}
+              </div>
 
               <div className="reg-notice">
                 <Info size={18} strokeWidth={1.7} aria-hidden="true" />
@@ -1727,7 +1820,7 @@ export default function RegisterPage() {
           </>
         )}
       >
-        <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">目前仅上传了营业执照，资质不全将影响数据完整性与后续匹配。</p>
+        <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">资质材料目前仅有营业执照，资质不全将影响数据完整性与后续匹配。</p>
         <p className="mt-1 text-sm leading-relaxed text-[var(--muted-foreground)]">建议在「资质与履历」中补充：资质证书、体系认证、代理证书、检验检测报告等材料。</p>
       </SpDialog>
     </RegistrationShell>
