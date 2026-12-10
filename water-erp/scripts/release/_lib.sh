@@ -484,7 +484,8 @@ set_env_switch() {
 # 成功返回 0：OCR_OLD_TAG（换之前容器用的镜像，可能是空）、OCR_BKP（编排备份）、OCR_SVC 留在全局变量里。
 # $3=1 是演练：打印编排文件会怎么改就返回，不动任何东西。失败一律 die。
 # $4=1 表示外层已经问过确认、这里不再问（第 D 步开关在线识别时用：镜像标签不变，只按新的环境文件重建）。
-# 「现在重建？」被拒（回答不是 y、没有终端）时，这一次改过的文件由退出收尾 ocr_swap_undo 还原；up 之后的失败不还原，按报错里的办法手工处理
+# 从改编排文件起到「现在重建？」确认通过之间退出（回答不是 y、没有终端、中途断线/Ctrl-C、改完的编排校验没过），
+# 这一次改过的文件由退出收尾 ocr_swap_undo 还原；up 之后的失败不还原，按报错里的办法手工处理
 # （同名换了内容、镜像写成 ${变量} 的形式时，那几句办法回不到换之前的样子——报错末尾多说的两句见 ocr_fail_hint）。
 ocr_swap_tag() { # $1=新标签 $2=日志文件 $3=演练 0/1 [$4=不再确认 0/1] [$5=不改「上一个版本」的记录 0/1]
     local tag="$1" log="$2" dry="$3" noask="${4:-0}" keep_prev="${5:-0}"
@@ -542,7 +543,8 @@ ocr_swap_tag() { # $1=新标签 $2=日志文件 $3=演练 0/1 [$4=不再确认 0
         say "演练结束：没改文件、没动容器"
         return 0
     fi
-    on_exit ocr_swap_undo      # 只在「现在重建？」那一处布防，见 ocr_swap_undo
+    on_exit ocr_swap_undo
+    OCR_SWAP_ARMED=1          # 从这里（第一次动文件：改编排）到确认通过之间退出（回答不是 y、没有终端、中途断线/Ctrl-C、校验没过停下）都算取消——退出收尾还原这一次改过的
     cat "${COMPOSE}.tmp-release" >"$COMPOSE"      # 这样写保留原来的属主与权限
     rm -f "${COMPOSE}.tmp-release"
     if [ -n "$var" ]; then
@@ -558,7 +560,7 @@ ocr_swap_tag() { # $1=新标签 $2=日志文件 $3=演练 0/1 [$4=不再确认 0
     if ! ocr_compose config -q 2>"$diag2"; then
         cp -p "$bkp" "$COMPOSE"
         msg="$(head -5 "$diag2")"; rm -f "$diag" "$diag2"
-        die "改完的编排文件校验没过，已还原成原来的样子$([ -n "$var" ] && printf '（插值文件里的 %s 已设成 %s，无害）' "$var" "$tag")。compose 报的是：
+        die "改完的编排文件校验没过，已还原成原来的样子；这一次改过的其余部分（插值文件里设的标签、新建的 .env.ocr）由退出收尾一并还原，见「已经还原」那一句。compose 报的是：
 ${msg}"
     fi
     rm -f "$diag" "$diag2"
@@ -568,10 +570,9 @@ ${msg}"
     cmd_text="${DC[*]}${OCR_PENV_ARGS[@]+ ${OCR_PENV_ARGS[*]}} -f ${OCR_COMPOSE_BASE} up -d --no-deps --force-recreate ${svc}"
     info "将在 ${OCR_DIR} 下执行：${cmd_text}"
     if [ "$noask" != 1 ]; then
-        OCR_SWAP_ARMED=1          # 从这里到确认通过之间退出（回答不是 y、没有终端）都算取消——退出收尾还原这一次改过的
         confirm "现在重建？识别服务中断不到 1 分钟——这段时间接口里用到文字识别的功能（上传扫描件的文字提取、AI 分析取正文）会排队或报识别服务不可用，其余功能不受影响。"
-        OCR_SWAP_ARMED=0
     fi
+    OCR_SWAP_ARMED=0          # 确认通过（或外层已确认、--yes）：从这往后退出不再走还原——up 之后的失败按报错里的办法手工处理
     ocr_compose up -d --no-deps --force-recreate "$svc" 2>&1 | tee "$log" \
         || die "up 没成功。编排文件已经是改过的——还原：cp -p '${bkp}' '${COMPOSE}'
 旧容器可能已经被删了：还原编排文件后 cd ${OCR_DIR} && ${DC[*]} -f ${OCR_COMPOSE_BASE} up -d ${svc} 把旧的起回来（完整输出在 ${log}）$(ocr_fail_hint "$tag")"
@@ -1080,9 +1081,10 @@ ocr_fail_hint() { # $1=这次要换成的标签
     printf '%s' "$out"
 }
 # ── 「现在重建？」被拒以后还原（ocr_swap_tag 的退出收尾）───────────────────────────────
-# ocr_swap_tag 改编排文件、设插值变量、建 .env.ocr 都在问「现在重建？」之前。只在提问那一处布防（OCR_SWAP_ARMED=1），
-# 确认通过就撤防；退出时还布着防（回答不是 y、没有终端），这里把这一次改过的还原：编排文件取回备份、插值变量还原、
-# 这次新建的 .env.ocr 删掉。容器本来就没动。up 之后的失败不经过这里——那时旧容器可能已经没了，按报错里的办法手工还原
+# ocr_swap_tag 改编排文件、设插值变量、建 .env.ocr 都在问「现在重建？」之前。布防（OCR_SWAP_ARMED=1）从第一次
+# 动文件（改编排）起、到确认通过撤防——退出时还布着防（回答不是 y、没有终端、提问之前断线/Ctrl-C、校验没过停下），
+# 这里把这一次改过的还原：编排文件取回备份、插值变量还原、这次新建的 .env.ocr 删掉。容器本来就没动。
+# up 之后的失败不经过这里——那时旧容器可能已经没了，按报错里的办法手工还原
 OCR_SWAP_ARMED=0; OCR_PENV_TOUCHED=0; OCR_PENV_HAD=0; OCR_PENV_BKP=""
 ocr_swap_undo() {
     [ "${OCR_SWAP_ARMED:-0}" = 1 ] || return 0

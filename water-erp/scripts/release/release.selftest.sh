@@ -634,7 +634,7 @@ case "$1" in
         case "$all" in
             *" | version | --short "*) echo 2.40.3; exit 0 ;;
             *" | version "*) echo "Docker Compose version v2.40.3"; exit 0 ;;
-            *" | config | -q "*) exit 0 ;;
+            *" | config | -q "*) [ "$(mode)" = cfgfail ] && { echo "fake compose: config 不合法（模拟）" >&2; exit 1; }; exit 0 ;;
             *" | up "*)
                 [ "$(mode)" = upfail ] && { echo "fake compose: up failed" >&2; exit 1; }
                 id="$(id_of "$FAKE_UP_IMAGE")"
@@ -933,6 +933,20 @@ if have_cmd setsid; then
     check '镜像写成 ${OCR_TAG}（--yes）：换好，回退记录是 1.3.0，换完插值文件的备份删掉' \
         'rc=0 编排=image="water-erp-ocr:${OCR_TAG:-1.3.0}" 插值=OTHER=1;OCR_TAG=1.4.0; env.ocr=有 记录=water-erp-ocr:1.3.0 留档=无 备份=1/0' "$(e23_state)"
     check '.env.ocr 里经办人填的内容没被改' 0 "$(cmp -s "$T/e23/envocr.pristine" "$T/e23/ocr/.env.ocr" && echo 0 || echo 1)"
+
+    # 评审 Minor 2：改完的编排校验没过（提问之前）——退出收尾要把这一次改过的都还原：插值文件按备份还原、
+    # 新建的 .env.ocr 删掉、两个备份都不留；报错里不再说插值文件里设的标签「无害」
+    e23_setup 'image: "water-erp-ocr:${OCR_TAG:-1.3.0}"' "$REV_B"; dk_tag water-erp-ocr:1.3.0 cccccccccccc; dk_ctr cccccccccccc water-erp-ocr:1.3.0
+    printf 'OTHER=1\nOCR_TAG=1.3.0\n' >"$T/e23/ocr/.env"; echo cfgfail >"$T/e23/dk/mode"
+    e23_run
+    check '校验没过（提问之前停）：停下；插值文件还原、新建的 .env.ocr 删掉、两个备份都不留' \
+        'rc=1 编排=image="water-erp-ocr:${OCR_TAG:-1.3.0}" 插值=OTHER=1;OCR_TAG=1.3.0; env.ocr=无 记录=无 留档=无 备份=0/0' "$(e23_state)"
+    case "$(cat "$T/e23.out")" in
+        *"校验没过"*) case "$(cat "$T/e23.out")" in
+            *"无害"*) fail "校验没过：还说插值文件里设的标签「无害」" ;;
+            *"已经还原：编排文件 插值文件 新建的 .env.ocr"*) pass "校验没过：退出收尾把改过的三样都还原了、没说「无害」" ;;
+            *) fail "校验没过：退出收尾的还原清单不对（$(grep 已经还原 "$T/e23.out" | head -1)）" ;; esac ;;
+        *) fail "校验没过：没有「校验没过」那句（$(tail -3 "$T/e23.out")）" ;; esac
 
     # up 以后的失败不还原（约束），报错里的办法要走得通
     e23_setup 'image: "water-erp-ocr:${OCR_TAG:-1.3.0}"' "$REV_B"; dk_tag water-erp-ocr:1.3.0 cccccccccccc; dk_ctr cccccccccccc water-erp-ocr:1.3.0
