@@ -139,6 +139,20 @@ export function aiGenerateAnnouncementField(payload: {
   return api.post('/ai/announcement-field-generate', payload);
 }
 
+/** AI 生成/优化/格式调整公告正文（2026-12-09）：mode generate=结合字段上下文生成、
+ *  optimize=润色改写现有正文、format=排版规范化（低温度）。服务端要求 optimize/format
+ *  时正文须有文字（前端按剥离标签后的空否自动选 mode）。路径在 /ai/ 前缀下——
+ *  proxy 慢档白名单已覆盖该前缀（UPSTREAM_SLOW_PATH_PREFIXES），勿挪到别的前缀。 */
+export function aiGenerateAnnouncementBody(payload: {
+  mode: 'generate' | 'optimize' | 'format';
+  title: string;
+  typeLabel: string;
+  currentValue: string;
+  siblings: Record<string, string>;
+}): Promise<{ content: string }> {
+  return api.post('/ai/announcement-body-generate', payload);
+}
+
 /* ── 公告操作历史（append-only，只读）── */
 
 export type AnnouncementHistoryAction = 'CREATE' | 'PUBLISH' | 'UPDATE' | 'UNPUBLISH' | 'ARCHIVE' | 'DELETE' | 'HIDE' | 'OFFLINE' | 'RESTORE';

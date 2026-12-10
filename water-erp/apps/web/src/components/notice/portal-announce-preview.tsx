@@ -19,6 +19,12 @@ export const PORTAL_TYPE_TAG: Record<string, { tag: string; color: string }> = {
   POLICY: { tag: '政策法规', color: '#7c3aed' },
   PLATFORM: { tag: '平台通知', color: '#0e7490' },
   PREQUAL_NOTICE: { tag: '资格预审公告', color: '#064ea2' },
+  // 2026-12-09 补四类型（编辑公告页发布预览所需——标签/色值照抄 :3002 TYPE_META，勿自创；
+  // 缺条目时兜底会把英文类型码裸露到预览标签上）
+  WIN_NOTICE: { tag: '成交公告', color: '#18a56c' },
+  CONTRACT_NOTICE: { tag: '合同公告', color: '#064ea2' },
+  PERFORMANCE_NOTICE: { tag: '履行结果公告', color: '#4c9a7a' },
+  CLARIFY_NOTICE: { tag: '澄清与修改', color: '#e08a00' },
 };
 export type PortalMetaField = { key: string; label: string; area?: boolean; date?: boolean };
 export const PORTAL_META_FIELDS: Record<string, PortalMetaField[]> = {
@@ -69,6 +75,23 @@ export const PORTAL_META_FIELDS: Record<string, PortalMetaField[]> = {
     { key: 'requirements', label: '申请人资格条件', area: true }, { key: 'method', label: '预审方式' },
     { key: 'applyDeadline', label: '申请截止时间', date: true }, { key: 'documents', label: '需提交的申请材料', area: true },
     { key: 'validUntil', label: '预审结果有效期', date: true }, { key: 'contact', label: '联系方式' },
+  ],
+  // 2026-12-09 补四类型关键信息字段表：键名/label/area/date 与 :3002 TYPE_META 及
+  // 编辑公告页 TYPE_META 一致（同 POLICY 等三类型的补齐口径）
+  WIN_NOTICE: [
+    { key: 'projectCode', label: '项目编号' }, { key: 'winner', label: '成交供应商' }, { key: 'amount', label: '成交金额' },
+    { key: 'period', label: '工期/交货期' }, { key: 'quality', label: '质量标准' }, { key: 'experts', label: '评审专家' },
+    { key: 'publicityPeriod', label: '公示期' }, { key: 'objection', label: '异议渠道', area: true },
+  ],
+  CONTRACT_NOTICE: [
+    { key: 'projectCode', label: '项目编号' }, { key: 'contractCode', label: '合同编号' }, { key: 'supplierName', label: '成交供应商' },
+    { key: 'amount', label: '合同价款' }, { key: 'signedAt', label: '签约时间', date: true },
+  ],
+  PERFORMANCE_NOTICE: [
+    { key: 'projectCode', label: '项目编号' }, { key: 'supplierName', label: '成交供应商' }, { key: 'result', label: '履行结果' },
+  ],
+  CLARIFY_NOTICE: [
+    { key: 'projectCode', label: '项目编号' },
   ],
 };
 /** 元数据值格式化（门户同款：日期 locale 化、预算/金额原始数字精确显示——不四舍五入，2026-11-23 用户裁定） */

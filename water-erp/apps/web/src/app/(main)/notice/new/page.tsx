@@ -6,15 +6,17 @@ import { toast } from 'sonner';
 import {
   createAnnouncement, updateAnnouncement, listAnnouncements,
   listAttachments, addAttachment, removeAttachment, uploadFile, getBidDocument, listPublisherCompanies,
-  aiGenerateAnnouncementField,
+  aiGenerateAnnouncementField, aiGenerateAnnouncementBody,
 } from '@/lib/api/announcement';
 import type { AnnouncementType, AnnouncementStatus, AnnouncementAttachment, BidDocumentManage } from '@/lib/api/announcement';
 import { handleListFormatPaste } from '@/lib/paste-list-format';
 import { AddendumRefDocSection } from '@/components/notice/bid-doc-edit-section';
 import { UploadProgressRow } from '@/components/upload/upload-progress-row';
-import { Upload, PlusCircle, Save, Send, FolderKanban, Megaphone, Search, X, Sparkles } from 'lucide-react';
+import { Upload, PlusCircle, Save, Send, FolderKanban, Megaphone, Search, X, Sparkles, Wand2 } from 'lucide-react';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { useConfirm } from '@/components/workbench/use-confirm';
+import { normalizeAnnouncementContentHtml } from '@/lib/announcement-prose';
+import { NoticePublishPreviewModal } from '@/components/notice/notice-publish-preview-modal';
 import { PublishConfigSection, DEFAULT_PUBLISH_CONFIG, configToMetadata, type PublishConfig } from '@/components/notice/publish-config-section';
 import { Modal } from '@/components/workbench';
 import { SearchSelect } from '@/components/workbench/search-select';
@@ -230,6 +232,35 @@ export default function NewNoticePage() {
     }
   };
 
+  // 正文双按钮（2026-12-09 用户裁定）：「AI 生成/优化」按正文空否自动选模式（空=结合字段
+  // 上下文生成、非空=润色改写），「自动调整格式」固定 format——服务端要求 optimize/format
+  // 正文须有文字，格式按钮对空正文先拦（AI 按钮空正文走 generate 不受影响）；两按钮共享
+  // 单飞 busy。上下文=标题/类型/TYPE_META 全字段（正文自身不在 siblings）；结果过公文
+  // 归一后回填编辑器（与各读端归一同款，幂等）。
+  const [aiBodyBusy, setAiBodyBusy] = useState<'ai' | 'format' | null>(null);
+  const bodyHasText = () => content.replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, '').trim().length > 0;
+  const runBodyAi = async (which: 'ai' | 'format') => {
+    if (aiBodyBusy) return;
+    const hasText = bodyHasText();
+    if (which === 'format' && !hasText) { toast.error('正文为空，请先生成或填写内容'); return; }
+    setAiBodyBusy(which);
+    try {
+      const r = await aiGenerateAnnouncementBody({
+        mode: which === 'format' ? 'format' : hasText ? 'optimize' : 'generate',
+        title,
+        typeLabel: typeLabel[type],
+        currentValue: content,
+        siblings: Object.fromEntries(TYPE_META[type].map(x => [x.label, metadata[x.key] || ''])),
+      });
+      if (r.content) setContent(normalizeAnnouncementContentHtml(r.content, title));
+      else toast.error(which === 'format' ? '未产生格式调整，正文已是规范结构' : 'AI 未返回内容，请稍后重试');
+    } catch (e) {
+      toast.error(userFacingMessage(e, which === 'format' ? '格式调整失败，请稍后重试' : 'AI 生成失败，请稍后重试'));
+    } finally {
+      setAiBodyBusy(null);
+    }
+  };
+
   const openProjectPicker = () => {
     setProjectPickerOpen(true);
     if (projectOptions === null) {
@@ -306,14 +337,9 @@ export default function NewNoticePage() {
   }, [annId, type]);
   useEffect(() => { loadExtras(); }, [loadExtras]);
 
-  const saveNew = async (targetStatus: AnnouncementStatus): Promise<string | null> => {
-    if (!title.trim()) { toast.error('请填写标题'); return null; }
-    // 定时发布模式下「发布」按钮实际保存为 DRAFT（scheduler 到点自动发布）
-    const actualStatus: AnnouncementStatus =
-      targetStatus === 'PUBLISHED' && publishConfig.scheduleMode === 'scheduled' && publishConfig.scheduledPublishDate
-        ? 'DRAFT'
-        : targetStatus;
-    setBusy(true);
+  /** 表单结构化字段 → metadata（2026-12-09 抽取）：保存与发布预览共用同一份组装——
+   *  预览所见即发布后门户读到的 meta，两处不再各拼各的 */
+  const buildFormMeta = () => {
     const meta: Record<string, any> = {};
     for (const f of TYPE_META[type]) if (metadata[f.key]?.trim()) meta[f.key] = metadata[f.key].trim();
     // 补遗「引用采购文件」开关与「开标时间调整」随 meta 落库（2026-11-06；关=不写键）
@@ -329,6 +355,18 @@ export default function NewNoticePage() {
       if (metadata.projectCode?.trim()) meta.projectCode = metadata.projectCode.trim();
       if (metadata.relatedAnnouncementTitle?.trim()) meta.relatedAnnouncementTitle = metadata.relatedAnnouncementTitle.trim();
     }
+    return meta;
+  };
+
+  const saveNew = async (targetStatus: AnnouncementStatus): Promise<string | null> => {
+    if (!title.trim()) { toast.error('请填写标题'); return null; }
+    // 定时发布模式下「发布」按钮实际保存为 DRAFT（scheduler 到点自动发布）
+    const actualStatus: AnnouncementStatus =
+      targetStatus === 'PUBLISHED' && publishConfig.scheduleMode === 'scheduled' && publishConfig.scheduledPublishDate
+        ? 'DRAFT'
+        : targetStatus;
+    setBusy(true);
+    const meta = buildFormMeta();
     // draft 闸（2026-10-23 修正）：剥除定时字段看用户动作（targetStatus）而非落库态（actualStatus——
     // 定时发布落库态也是 DRAFT，误用致 scheduler 永不发布，补遗定时失效实录）；保存草稿仍剥除，防误定时。
     const finalMeta = configToMetadata(publishConfig, meta, { draft: targetStatus === 'DRAFT' });
@@ -383,7 +421,10 @@ export default function NewNoticePage() {
       loadExtras();
     }
   };
-  const publish = async () => {
+  // 发布拆两段（2026-12-09 用户裁定，公告正文 AI+发布预览确认 spec §C）：发布按钮只做校验段
+  // （不通过仍原地 toast、不弹窗），通过后弹发布预览——「确认发布」才执行落库段（行为零变化）。
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const startPublish = async () => {
     if (publishConfig.scheduleMode === 'scheduled' && !publishConfig.scheduledPublishDate) {
       toast.error('请设置定时发布时间');
       return;
@@ -406,8 +447,13 @@ export default function NewNoticePage() {
     // 补遗声明引用采购文件但尚未上传：发布前确认（同采购公告口径，2026-11-06）
     if (type === 'ADDENDUM' && metadata.refBidDoc === '1' && !bidDoc && publishConfig.scheduleMode === 'immediate'
       && !(await confirm({ message: '该补遗公告声明引用采购文件但尚未上传，确认直接发布？' }))) return;
+    setPreviewOpen(true);
+  };
+  const confirmPublish = async () => {
+    if (busy) return;
     const id = await saveNew('PUBLISHED');
     if (id) {
+      setPreviewOpen(false);
       publishedRef.current = true;
       toast.success(publishConfig.scheduleMode === 'scheduled' ? `已设定定时发布（${publishConfig.scheduledPublishDate.replace('T', ' ')}）` : '已发布');
       const r = savedResultRef.current;
@@ -623,6 +669,16 @@ export default function NewNoticePage() {
         <fieldset>
           <legend className="flex items-center gap-2 mb-3 text-xs font-bold uppercase tracking-[0.1em] text-[var(--muted-foreground)]">
             <Step n={isProjectLinked ? 5 : 4} />正文内容
+            {/* 正文 AI 双按钮（2026-12-09 用户裁定）：AI 生成/优化（按正文空否自动选模式）+
+                自动调整格式——见 runBodyAi；normal-case 抵消 legend 的字距样式 */}
+            <span className="ml-auto flex items-center gap-2 normal-case tracking-normal">
+              <button type="button" onClick={() => runBodyAi('ai')} disabled={aiBodyBusy !== null} className="neu-btn-xs is-info gap-1">
+                <Sparkles size={11} />{aiBodyBusy === 'ai' ? 'AI 生成中…' : bodyHasText() ? 'AI 优化' : 'AI 生成'}
+              </button>
+              <button type="button" onClick={() => runBodyAi('format')} disabled={aiBodyBusy !== null} className="neu-btn-xs gap-1">
+                <Wand2 size={12} />{aiBodyBusy === 'format' ? '调整中…' : '自动调整格式'}
+              </button>
+            </span>
           </legend>
           <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容..." />
           {/* 摘要输入已删（2026-10-16 用户裁定）：summary state 保留恒空传参，公开页摘要展示回退 aiSummary/正文截取 */}
@@ -682,7 +738,7 @@ export default function NewNoticePage() {
             <button onClick={saveDraft} disabled={busy} className="neu-btn-soft is-info disabled:opacity-50">
               <Save size={14} />{busy ? '保存中...' : '保存草稿'}
             </button>
-            <button onClick={publish} disabled={busy} className="neu-btn-primary disabled:opacity-50">
+            <button onClick={startPublish} disabled={busy} className="neu-btn-primary disabled:opacity-50">
               <Send size={14} />{busy ? '处理中...' : publishConfig.scheduleMode === 'scheduled' ? '设定时发布' : '发布'}
             </button>
           </div>
@@ -714,6 +770,22 @@ export default function NewNoticePage() {
         </>
       )}
       {confirmDialog}
+      {/* 发布预览确认弹窗（2026-12-09）：meta 按保存同款组装（configToMetadata 叠发布配置）——预览即落库内容 */}
+      <NoticePublishPreviewModal
+        open={previewOpen}
+        busy={busy}
+        onClose={() => setPreviewOpen(false)}
+        onConfirm={confirmPublish}
+        announcementType={type}
+        typeLabel={typeLabel[type]}
+        title={title}
+        meta={configToMetadata(publishConfig, buildFormMeta())}
+        contentHtml={content}
+        scheduleMode={publishConfig.scheduleMode}
+        scheduledPublishDate={publishConfig.scheduledPublishDate}
+        publishDate={publishDate}
+        objectionContact={String(metadata.objectionContact ?? '')}
+      />
     </div>
   );
 }

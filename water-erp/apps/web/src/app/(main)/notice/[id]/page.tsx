@@ -7,7 +7,7 @@ import {
   getAnnouncement, updateAnnouncement, hideAnnouncement,
   listAttachments, addAttachment, removeAttachment, uploadFile,
   getBidDocument, uploadBidDocument, updateBidDocumentConfig, confirmBidDocPayment, removeBidDocument,
-  generateSummary, confirmWinnerNotice, getParticipants, aiGenerateAnnouncementField,
+  generateSummary, confirmWinnerNotice, getParticipants, aiGenerateAnnouncementField, aiGenerateAnnouncementBody,
 } from '@/lib/api/announcement';
 import type { AnnouncementListItem, AnnouncementPublishResult, AnnouncementType, AnnouncementStatus, AnnouncementAttachment, BidDocumentManage, ParticipantsResult } from '@/lib/api/announcement';
 import { localDateInputValue } from '@/lib/local-date';
@@ -20,9 +20,10 @@ import { fetchCurrentUser } from '@/lib/api/auth';
 import type { Supplier } from '@/lib/types';
 import { StatusBadge } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
-import { ArrowLeft, Pencil, X, EyeOff, Eye, Lock, Megaphone, Upload, Sparkles, Clock, Info } from 'lucide-react';
+import { ArrowLeft, Pencil, X, EyeOff, Eye, Lock, Megaphone, Upload, Sparkles, Wand2, Clock, Info } from 'lucide-react';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { fetchProjectManagementList, fetchPmBidProjectRefs } from '@/lib/api/project-management';
+import { NoticePublishPreviewModal } from '@/components/notice/notice-publish-preview-modal';
 import { PublishConfigSection, configFromMetadata, configToMetadata, type PublishConfig } from '@/components/notice/publish-config-section';
 import { BidDocEditSection, AddendumRefDocSection } from '@/components/notice/bid-doc-edit-section';
 import { DATA_CLASS_LABELS, ANNOUNCEMENT_TYPE_ORDER } from '@water-erp/shared';
@@ -679,6 +680,34 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
     }
   };
 
+  // 正文双按钮（2026-12-09 用户裁定，与新建页同款）：「AI 生成/优化」按正文空否自动选模式
+  // （空=结合字段上下文生成、非空=润色改写），「自动调整格式」固定 format——服务端要求
+  // optimize/format 正文须有文字，格式按钮对空正文先拦；两按钮共享单飞 busy。
+  // 上下文=标题/类型/TYPE_META 全字段；结果过公文归一后回填编辑器（幂等）。
+  const [aiBodyBusy, setAiBodyBusy] = useState<'ai' | 'format' | null>(null);
+  const bodyHasText = () => content.replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, '').trim().length > 0;
+  const runBodyAi = async (which: 'ai' | 'format') => {
+    if (aiBodyBusy) return;
+    const hasText = bodyHasText();
+    if (which === 'format' && !hasText) { toast.error('正文为空，请先生成或填写内容'); return; }
+    setAiBodyBusy(which);
+    try {
+      const r = await aiGenerateAnnouncementBody({
+        mode: which === 'format' ? 'format' : hasText ? 'optimize' : 'generate',
+        title,
+        typeLabel: typeLabel[type],
+        currentValue: content,
+        siblings: Object.fromEntries(TYPE_META[type].map(x => [x.label, metadata[x.key] || ''])),
+      });
+      if (r.content) setContent(normalizeAnnouncementContentHtml(r.content, title));
+      else toast.error(which === 'format' ? '未产生格式调整，正文已是规范结构' : 'AI 未返回内容，请稍后重试');
+    } catch (e) {
+      toast.error(userFacingMessage(e, which === 'format' ? '格式调整失败，请稍后重试' : 'AI 生成失败，请稍后重试'));
+    } finally {
+      setAiBodyBusy(null);
+    }
+  };
+
   /** 补遗「改变开标时间」：按项目编号解析 PMI 后预填当前轮开标时间（只读 refs 不建项目，
    *  已有值不覆盖；解析失败留空由用户填写）——查全视野（公告可能关联他人创建的项目） */
   const enableOpenTimeChange = async () => {
@@ -702,21 +731,14 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
     } catch { /* 预填失败不阻塞 */ }
   };
 
-  const save = async (targetStatus: AnnouncementStatus, opts?: { immediate?: boolean }): Promise<AnnouncementPublishResult | null> => {
-    if (!title.trim()) { toast.error('请填写标题'); return null; }
-    // 定时发布：实际保存为 DRAFT，由 scheduler 到点自动发布；
-    // immediate（2026-12-07「立即更新」）：忽略残留定时配置原位落库，已发布不回退草稿
-    const actualStatus: AnnouncementStatus =
-      !opts?.immediate && targetStatus === 'PUBLISHED' && publishConfig.scheduleMode === 'scheduled' && publishConfig.scheduledPublishDate
-        ? 'DRAFT'
-        : targetStatus;
-    setBusy(true);
-    // 基底=原 metadata 的未识别键整体沿用（2026-12-08 编辑面匹配修复）：编辑表单按字段表
-    // 重建 metadata，此前白名单外的系统键会被整体丢弃——中标公告的 bidder2/3（第二三名）、
-    // 折扣比例模式（bidderPriceMode）、中标行标记（bidderNWinner）、发布联动写入的候选名单
-    // （winCandidates）、阳光同步快照（sunshinePublish）与推送留痕（sunshinePushResult）等
-    // 编辑一次即丢。现改为「表单键以表单为准（可清空=删键），表单外的键原样保留」；
-    // 后端 update 仍整体覆盖（changeRound/scheduledPublishError 沿用语义不变），由载荷带全。
+  /** 编辑保存的 metadata 组装（2026-12-09 抽取）：保存与发布预览共用——预览所见即落库 meta。
+   *  基底=原 metadata 的未识别键整体沿用（2026-12-08 编辑面匹配修复）：编辑表单按字段表
+   *  重建 metadata，此前白名单外的系统键会被整体丢弃——中标公告的 bidder2/3（第二三名）、
+   *  折扣比例模式（bidderPriceMode）、中标行标记（bidderNWinner）、发布联动写入的候选名单
+   *  （winCandidates）、阳光同步快照（sunshinePublish）与推送留痕（sunshinePushResult）等
+   *  编辑一次即丢。现改为「表单键以表单为准（可清空=删键），表单外的键原样保留」；
+   *  后端 update 仍整体覆盖（changeRound/scheduledPublishError 沿用语义不变），由载荷带全。 */
+  const buildSaveMeta = () => {
     const meta: Record<string, any> = { ...(((ann.metadata || {}) as Record<string, any>)) };
     for (const f of TYPE_META[type]) {
       if (metadata[f.key]?.trim()) meta[f.key] = metadata[f.key].trim();
@@ -740,6 +762,19 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         meta.winner = { ...origWinner, supplierName: (meta.winner || origWinner.supplierName)?.trim() };
       }
     }
+    return meta;
+  };
+
+  const save = async (targetStatus: AnnouncementStatus, opts?: { immediate?: boolean }): Promise<AnnouncementPublishResult | null> => {
+    if (!title.trim()) { toast.error('请填写标题'); return null; }
+    // 定时发布：实际保存为 DRAFT，由 scheduler 到点自动发布；
+    // immediate（2026-12-07「立即更新」）：忽略残留定时配置原位落库，已发布不回退草稿
+    const actualStatus: AnnouncementStatus =
+      !opts?.immediate && targetStatus === 'PUBLISHED' && publishConfig.scheduleMode === 'scheduled' && publishConfig.scheduledPublishDate
+        ? 'DRAFT'
+        : targetStatus;
+    setBusy(true);
+    const meta = buildSaveMeta();
     // draft 闸（2026-10-23 修正，与 notice/new 同款）：按用户动作（targetStatus）判定——
     // 定时发布落库态也是 DRAFT，此前误用 actualStatus 把 scheduledPublishDate 剥掉致定时失效。
     const finalMeta = configToMetadata(publishConfig, meta, { draft: targetStatus === 'DRAFT' });
@@ -762,7 +797,10 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
       onSaved(s);
     }
   };
-  const publish = async () => {
+  // 发布拆两段（2026-12-09 用户裁定，与新建页同款）：发布按钮只做校验段（不通过原地 toast、
+  // 不弹窗），通过后弹发布预览——「确认发布」才执行落库段（行为零变化，按钮文案不变）。
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const startPublish = async () => {
     if (publishConfig.scheduleMode === 'scheduled' && !publishConfig.scheduledPublishDate) { toast.error('请设置定时发布时间'); return; }
     // 补遗/资格预审必须关联项目（2026-11-06 用户裁定）——编辑页以项目编号为准
     if ((type === 'ADDENDUM' || type === 'PREQUAL_NOTICE') && !metadata.projectCode?.trim()) {
@@ -781,8 +819,13 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
     if (type === 'BID_NOTICE' && !bidDoc && publishConfig.scheduleMode === 'immediate' && !(await confirm({ message: '该采购公告尚未上传采购文件，确认直接发布？' }))) return;
     // 补遗声明引用采购文件但尚未上传：发布前确认（同采购公告口径，2026-11-06）
     if (type === 'ADDENDUM' && metadata.refBidDoc === '1' && !bidDoc && publishConfig.scheduleMode === 'immediate' && !(await confirm({ message: '该补遗公告声明引用采购文件但尚未上传，确认直接发布？' }))) return;
+    setPreviewOpen(true);
+  };
+  const confirmPublish = async () => {
+    if (busy) return;
     const s = await save('PUBLISHED');
     if (s) {
+      setPreviewOpen(false);
       toast.success(publishConfig.scheduleMode === 'scheduled' ? `已设定定时发布（${publishConfig.scheduledPublishDate.replace('T', ' ')}）` : '已发布');
       // 联动失败不静默（2026-10-30）：流标/采购公告发布但联动未完成时亮出服务端警示
       if (s.projectSyncWarning) toast.error(s.projectSyncWarning);
@@ -907,7 +950,18 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         )}
 
         <div>
-          <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">正文内容</label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label className="block text-xs font-semibold text-[var(--muted-foreground)]">正文内容</label>
+            {/* 正文 AI 双按钮（2026-12-09 用户裁定，与新建页同款）：AI 生成/优化（按正文空否自动选模式）+ 自动调整格式 */}
+            <span className="flex items-center gap-2">
+              <button type="button" onClick={() => runBodyAi('ai')} disabled={aiBodyBusy !== null} className="neu-btn-xs is-info gap-1">
+                <Sparkles size={11} />{aiBodyBusy === 'ai' ? 'AI 生成中…' : bodyHasText() ? 'AI 优化' : 'AI 生成'}
+              </button>
+              <button type="button" onClick={() => runBodyAi('format')} disabled={aiBodyBusy !== null} className="neu-btn-xs gap-1">
+                <Wand2 size={12} />{aiBodyBusy === 'format' ? '调整中…' : '自动调整格式'}
+              </button>
+            </span>
+          </div>
           <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容..." contentClassName="notice-doc-content" />
         </div>
 
@@ -947,7 +1001,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
           ) : (
             <>
               <button onClick={saveDraft} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? "保存中..." : "保存草稿"}</button>
-              <button onClick={publish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中..." : publishConfig.scheduleMode === 'scheduled' ? "设定时发布" : "发布"}</button>
+              <button onClick={startPublish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中..." : publishConfig.scheduleMode === 'scheduled' ? "设定时发布" : "发布"}</button>
             </>
           )}
         </div>
@@ -995,6 +1049,23 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
       {/* 编辑器内容区同款公文排版（.notice-doc-content 规则随编辑视图一并注入） */}
       <style>{NOTICE_DOC_CONTENT_CSS}</style>
       {dialog}
+      {/* 发布预览确认弹窗（2026-12-09）：meta 按保存同款组装（configToMetadata 叠发布配置）——
+          预览即落库内容；异议联系方式取原 metadata 快照键（编辑表单不维护该键） */}
+      <NoticePublishPreviewModal
+        open={previewOpen}
+        busy={busy}
+        onClose={() => setPreviewOpen(false)}
+        onConfirm={confirmPublish}
+        announcementType={type}
+        typeLabel={typeLabel[type]}
+        title={title}
+        meta={configToMetadata(publishConfig, buildSaveMeta())}
+        contentHtml={content}
+        scheduleMode={publishConfig.scheduleMode}
+        scheduledPublishDate={publishConfig.scheduledPublishDate}
+        publishDate={publishDate}
+        objectionContact={String(((ann.metadata || {}) as Record<string, any>).objectionContact ?? '')}
+      />
     </div>
   );
 }

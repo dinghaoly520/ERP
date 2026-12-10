@@ -134,3 +134,19 @@ test("轮次后缀防误伤：正文引用句「详见第二章采购公告（�
     "<p>评审依据详见第二章采购公告（附录一）执行。</p><p>正文</p>", "某公告标题");
   assert.ok(!out.includes("ann-prose-title"), out);
 });
+
+test("归一幂等（2026-12-09 正文 AI 格式化回填前提）：二次归一不再变形——粘连标题/br 编号/句内拆段/监督块四形态", () => {
+  // 正文「自动调整格式」结果回填编辑器前过归一（两公告页 runBodyAi）；归一产物再过各读端
+  // 归一（预览/详情页渲染前）——两次归一结果必须一致，否则格式化回填后展示端二次变形
+  const forms: Array<[string, string | null]> = [
+    ["<p><strong>电梯维保服务项目</strong><strong>询比采购公告</strong>四川水发兴川置业管理有限公司拟采用询比方式采购，现公示如下：</p><p>一、项目信息</p>", "电梯维保服务项目询比采购公告"],
+    ["<p>3、工期及进度要求：<br/>1）合同签订之日起供货。<br/>2）到货后安装。</p>", null],
+    ["<p>报名方式：访问https://ssyc.scsfjt.com供应商门户进行注册、查询项目、确认投标意向和文件投递。资格条件：1.持有有效营业执照；2.未被列入名单。</p>", null],
+    ["<p>监督部门：兴川置业党支部联系人：邓云玲</p><p>正文</p>", null],
+  ];
+  for (const [html, title] of forms) {
+    const once = normalizeAnnouncementContentHtml(html, title);
+    const twice = normalizeAnnouncementContentHtml(once, title);
+    assert.equal(twice, once, `二次归一应稳定：${once}`);
+  }
+});
