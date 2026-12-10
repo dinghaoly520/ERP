@@ -2786,12 +2786,25 @@ stageMatch 字段需要输出两部分判断结果：
     const modePrompt = payload.currentValue.trim()
       ? '当前值非空：在当前值的基础上优化润色——必须保留原有事实与意图，只改善表达、补全结构与措辞；严禁删改时间、金额、单位名等事实信息。'
       : '当前值为空：直接生成。';
+    // 摘要专项（2026-12-10 用户裁定「摘要处也增加 AI 优化按钮」）：归纳型摘要有自己的成熟
+    // 口径（announcement-ai.service summarize 同源：160-240 汉字/不重复标题/不照抄首段/
+    // 按类型提炼重点），不走通用字段的「≤200 字可逐条列出」要求
+    const isSummary = payload.fieldKey === 'summary';
+    const requirements = isSummary
+      ? '摘要专项要求（归纳型摘要，供门户信息卡片展示）：一、160 至 240 个汉字，必须以完整句子结束，不得留半句话；' +
+        '二、不得重复公告标题、不得照抄公告正文第一段、不加「摘要」等任何前缀；' +
+        '三、按公告类型提炼重点：采购公告突出采购内容、预算金额、实施地点、交付周期与报名投标关键要求；' +
+        '中标/成交公示突出评审状态、中标候选人、报价、周期与异议渠道；政策法规突出适用对象、管理要求、执行边界、监督责任；' +
+        '平台通知突出影响范围、功能变化、时间安排、用户操作和支持渠道；' +
+        '四、只使用公告标题、已填字段与正文已有信息，不得编造。' +
+        (payload.currentValue.trim() ? '当前摘要非空：优化时保留其全部事实要点，字数收敛到 160 至 240 个汉字。' : '')
+      : '要求：一、结合公告标题、正文与已填写的其他字段，内容必须与上下文一致；正文与已填字段中没有的时间、金额、单位名等事实不得编造；' +
+        '二、篇幅简洁，一般不超过 200 字；适合逐条罗列的内容（如功能变化、操作指引、澄清事项）可每条一行列出；' +
+        '三、只输出正文：不写标题、不写字段名前缀、不加「AI生成」等标记；四、语气正式、简洁，适合政府/国企采购门户。';
     const systemPrompt =
       '你是四川省水利发展集团有限公司招采门户的信息编制助手，熟悉国企采购公告、政策法规与平台通知的正式表达。' +
-      `现为其结构化字段「${payload.fieldLabel}」编写内容。${modePrompt}` +
-      '要求：一、结合公告标题、正文与已填写的其他字段，内容必须与上下文一致；正文与已填字段中没有的时间、金额、单位名等事实不得编造；' +
-      '二、篇幅简洁，一般不超过 200 字；适合逐条罗列的内容（如功能变化、操作指引、澄清事项）可每条一行列出；' +
-      '三、只输出正文：不写标题、不写字段名前缀、不加「AI生成」等标记；四、语气正式、简洁，适合政府/国企采购门户。' +
+      `现为其${isSummary ? '摘要' : `结构化字段「${payload.fieldLabel}」`}编写内容。${modePrompt}` +
+      requirements +
       '只返回 JSON: {"content": "正文"}，content 字段不得为空字符串。';
     const siblingsText = Object.entries(ctx.siblings || {})
       .filter(([, v]) => v && String(v).trim())
@@ -2885,8 +2898,11 @@ stageMatch 字段需要输出两部分判断结果：
       `现为其撰写公告正文（富文本 HTML）。${modePrompts[payload.mode]}` +
       '输出约定：一、只返回 JSON：{"content": "<正文 HTML>"}，content 不得为空字符串；' +
       '二、正文 HTML 只用白名单标签：p/strong/em/u/s/sub/sup/h2/h3/h4/ul/ol/li/a/img/table/thead/tbody/tr/td/th/blockquote/hr/span/div，不得写脚本或事件属性（系统会剥离）；' +
-      '三、节标题写 <p class="ann-prose-h">节标题文字</p>；确需居中的主标题段写 <p class="ann-prose-title">文字</p>（门户与编辑器 CSS 均已支持）；' +
-      '四、首段不得写公告标题——标题是独立字段由门户单独展示，正文直接从引言或第一节开始；' +
+      '三、节标题写 <p class="ann-prose-h">节标题文字</p>（门户与编辑器 CSS 均已支持）；' +
+      // 2026-12-10 用户裁定「自动调整格式必须将标题写出来」：三模式统一以居中标题段开头
+      //（format 的逐字保留不含此段——服务端会以标题字段原文规范化重写，见 ensureLeadingTitleParagraph）
+      '四、首段写居中标题段 <p class="ann-prose-title">公告标题</p>——用入参「公告标题」原文，不得改写增删；' +
+      '公告标题为空时从正文直接开始；正文从第二段起（引言或第一节），不得再次重复标题；' +
       '五、公文层次序数逐级使用：一、→（一）→1.→（1）。';
 
     const siblingsText = Object.entries(payload.siblings || {})
@@ -2915,9 +2931,12 @@ stageMatch 字段需要输出两部分判断结果：
           { maxTokens: 8192, timeoutMs: 90_000 },
         );
         const content = await this.sanitizeAiText((result.content || '').trim());
-        // 服务端防线（顺序固定）：白名单消毒 → 剥标题回显段；全线后为空视为一次失败继续重试
-        const safeHtml = this.stripTitleEchoParagraph(sanitizeHtmlContent(content), payload.title || '');
-        if (safeHtml) return { content: safeHtml };
+        // 服务端防线（顺序固定）：白名单消毒 → 剥模型自写的标题回显段（措辞可能与标题字段
+        // 有出入）→ 空检查（标题补写之前——否则光杆模型输出会被标题段「救活」）→ 以标题
+        // 字段原文确定性补写规范居中标题段（2026-12-10 用户裁定「必须将标题写出来」——
+        // 三模式统一，format 逐字保留不含此段：标题段以标题字段为准规范化）
+        const baseHtml = this.stripTitleEchoParagraph(sanitizeHtmlContent(content), payload.title || '');
+        if (baseHtml) return { content: this.ensureLeadingTitleParagraph(baseHtml, payload.title || '') };
         emptyCount++;
       } catch (err) {
         lastError = err;
@@ -2966,6 +2985,17 @@ stageMatch 字段需要输出两部分判断结果：
       .trim();
     if (!text.startsWith(t) || text.length > 60) return html;
     return trimmed.slice(m[0].length).trim();
+  }
+
+  /** 居中标题段规范化补写（2026-12-10 用户裁定「必须将标题写出来」）：正文三模式输出统一
+ *  以 <p class="ann-prose-title">标题字段原文</p> 开头——模型自写的标题段已被上一道剥除
+ *  （措辞可能与标题字段有出入），此处以标题字段为准确定性补写，保证恰一段规范标题段；
+ *  标题为空不补。标题文本过 HTML 转义防注入。 */
+  private ensureLeadingTitleParagraph(html: string, title: string): string {
+    const t = (title || '').trim();
+    if (!t) return html;
+    const escaped = t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<p class="ann-prose-title">${escaped}</p>${html.trim() ? html : ''}`;
   }
 
   /** 评分标准结构化生成（2026-12-01 一体化 spec Task 3）：替代旧四列文本通路——

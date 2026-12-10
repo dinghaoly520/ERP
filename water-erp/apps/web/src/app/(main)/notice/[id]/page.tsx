@@ -680,6 +680,34 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
     }
   };
 
+  // 摘要 AI 生成/优化（2026-12-10 用户裁定）：走字段端点 summary 专项（服务端按
+  // fieldKey=summary 切归纳型摘要口径：160-240 汉字/不重复标题/按类型提炼重点）；
+  // 上下文含正文；编辑表单摘要为草稿态，回填 textarea 不落库——与详情区那枚按已存
+  // 公告 id 直改库的「AI 摘要」按钮是两条链，互不影响
+  const runSummaryAi = async () => {
+    if (aiFieldBusy) return;
+    setAiFieldBusy('summary');
+    try {
+      const r = await aiGenerateAnnouncementField({
+        fieldKey: 'summary',
+        fieldLabel: '摘要',
+        currentValue: summary,
+        context: {
+          title,
+          typeLabel: typeLabel[type],
+          content,
+          siblings: Object.fromEntries(TYPE_META[type].map(x => [x.label, metadata[x.key] || ''])),
+        },
+      });
+      if (r.content) setSummary(r.content);
+      else toast.error('AI 未返回内容，请稍后重试');
+    } catch (e) {
+      toast.error(userFacingMessage(e, 'AI 生成失败，请稍后重试'));
+    } finally {
+      setAiFieldBusy(null);
+    }
+  };
+
   // 正文双按钮（2026-12-09 用户裁定，与新建页同款）：「AI 生成/优化」按正文空否自动选模式
   // （空=结合字段上下文生成、非空=润色改写），「自动调整格式」固定 format——服务端要求
   // optimize/format 正文须有文字，格式按钮对空正文先拦；两按钮共享单飞 busy。
@@ -966,7 +994,13 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">摘要</label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label className="block text-xs font-semibold text-[var(--muted-foreground)]">摘要</label>
+            {/* 摘要 AI 生成/优化（2026-12-10 用户裁定）：走字段端点 summary 专项——见 runSummaryAi */}
+            <button type="button" onClick={runSummaryAi} disabled={aiFieldBusy !== null} className="neu-btn-xs is-info gap-1">
+              <Sparkles size={11} />{aiFieldBusy === 'summary' ? 'AI 生成中…' : summary.trim() ? 'AI 优化' : 'AI 生成'}
+            </button>
+          </div>
           <textarea ref={summaryRef} value={summary} onChange={e => setSummary(e.target.value)} placeholder="简要概述..."
             className="neu-input resize-none overflow-hidden leading-relaxed" style={{ padding: '10px 14px' }} />
         </div>

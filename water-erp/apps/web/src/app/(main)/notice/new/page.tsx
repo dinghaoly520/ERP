@@ -667,7 +667,9 @@ export default function NewNoticePage() {
 
         {/* ⑤ 正文 */}
         <fieldset>
-          <legend className="flex items-center gap-2 mb-3 text-xs font-bold uppercase tracking-[0.1em] text-[var(--muted-foreground)]">
+          {/* w-full（2026-12-10 用户裁定「按钮放最右侧」）：legend 默认收缩到内容宽，
+              ml-auto 推不动——拉满行宽后按钮组才真正贴右 */}
+          <legend className="flex w-full items-center gap-2 mb-3 text-xs font-bold uppercase tracking-[0.1em] text-[var(--muted-foreground)]">
             <Step n={isProjectLinked ? 5 : 4} />正文内容
             {/* 正文 AI 双按钮（2026-12-09 用户裁定）：AI 生成/优化（按正文空否自动选模式）+
                 自动调整格式——见 runBodyAi；normal-case 抵消 legend 的字距样式 */}

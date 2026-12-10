@@ -631,6 +631,31 @@ describe('AiService', () => {
       await expect(service.generateAnnouncementFieldContent(basePayload))
         .rejects.toThrow('AI 响应超时');
     });
+
+    it('摘要专项（2026-12-10 用户裁定「摘要处也增加 AI 优化按钮」）：fieldKey=summary 切归纳型摘要口径——160-240 汉字/不重复标题/不照抄首段/按类型提炼重点；通用字段的「≤200 字可逐条列出」不再出现', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '本次升级覆盖全部门户用户，涉及功能变化与操作指引，请按时间安排关注平台通知。' });
+      const res = await service.generateAnnouncementFieldContent({
+        ...basePayload, fieldKey: 'summary', fieldLabel: '摘要',
+        context: { ...basePayload.context, content: '<p>平台将于本周六升级，涉及供应商门户。</p>' },
+      });
+      expect(res.content).toContain('本次升级覆盖');
+
+      const [system] = (service as any).llm.chatJson.mock.calls[0];
+      expect(system).toContain('摘要专项要求');
+      expect(system).toContain('160 至 240 个汉字');
+      expect(system).toContain('不得重复公告标题');
+      expect(system).toContain('不得照抄公告正文第一段');
+      expect(system).toContain('平台通知突出影响范围、功能变化、时间安排');
+      expect(system).not.toContain('可每条一行列出');
+    });
+
+    it('摘要专项·优化分支：当前摘要非空 → 提示词带「保留其全部事实要点，字数收敛到 160 至 240 个汉字」', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '优化后的摘要。' });
+      await service.generateAnnouncementFieldContent({
+        ...basePayload, fieldKey: 'summary', fieldLabel: '摘要', currentValue: '原有摘要草稿。',
+      });
+      expect((service as any).llm.chatJson.mock.calls[0][0]).toContain('保留其全部事实要点，字数收敛到 160 至 240 个汉字');
+    });
   });
 
   describe('generateAnnouncementBodyContent（公告正文 AI 三模式，2026-12-09）', () => {
@@ -642,15 +667,17 @@ describe('AiService', () => {
       siblings: { 影响范围: '全部用户', 时间安排: '2026-12-12 22:00 至次日 02:00' },
     };
 
-    it('generate：提示词含类型骨架/公文层次序数/首段不写标题/ann-prose-h，上下文含标题/类型/兄弟字段；温度 0.4 + 8192/90s 预算', async () => {
+    it('generate：提示词含类型骨架/公文层次序数/居中标题段/ann-prose-h，上下文含标题/类型/兄弟字段；温度 0.4 + 8192/90s 预算；输出以规范标题段开头', async () => {
       (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、影响范围</p><p>本次升级涉及全部用户。</p>' });
       const res = await service.generateAnnouncementBodyContent(basePayload);
       expect(res.content).toContain('影响范围');
+      // 2026-12-10 用户裁定「必须将标题写出来」：服务端确定性补写居中标题段（标题字段原文）
+      expect(res.content.startsWith('<p class="ann-prose-title">关于XX系统升级的通知</p>')).toBe(true);
 
       const [system, user, temperature, , , options] = (service as any).llm.chatJson.mock.calls[0];
       expect(system).toContain('影响范围、功能变化、时间安排、操作指引');
       expect(system).toContain('一、→（一）→1.→（1）');
-      expect(system).toContain('首段不得写公告标题');
+      expect(system).toContain('首段写居中标题段 <p class="ann-prose-title">公告标题</p>');
       expect(system).toContain('ann-prose-h');
       expect(system).toContain('不得编造');
       expect(user).toContain('平台通知');
@@ -712,22 +739,31 @@ describe('AiService', () => {
       expect(res.content).toContain('二、时间安排');
     });
 
-    it('标题回显剥离：首段为纯标题行（以标题开头且 ≤60 字）→ 整段剥除，后续正文保留', async () => {
+    it('标题回显剥离+规范补写：模型自写标题段被剥，以标题字段原文补恰一段居中标题段（不重复）', async () => {
       (service as any).llm.chatJson.mockResolvedValue({
         content: '<p>关于XX系统升级的通知</p><p>一、影响范围</p><p>正文首段。</p>',
       });
       const res = await service.generateAnnouncementBodyContent(basePayload);
-      expect(res.content.startsWith('<p>一、影响范围</p>')).toBe(true);
-      expect(res.content).not.toContain('关于XX系统升级的通知');
+      expect(res.content.startsWith('<p class="ann-prose-title">关于XX系统升级的通知</p><p>一、影响范围</p>')).toBe(true);
+      // 恰一段标题——回显段被剥后不再残留第二处
+      expect(res.content.split('关于XX系统升级的通知').length).toBe(2);
     });
 
-    it('标题打头的长正文段（>60 字，非纯标题行）不误剥', async () => {
+    it('标题打头的长正文段（>60 字，非纯标题行）不误剥；标题段照常补写在最前', async () => {
       const longPara = `关于XX系统升级的通知${'详'.repeat(60)}`; // 标题打头但整段 70 字
       (service as any).llm.chatJson.mockResolvedValue({
         content: `<p>${longPara}</p><p>第二节。</p>`,
       });
       const res = await service.generateAnnouncementBodyContent(basePayload);
+      expect(res.content.startsWith('<p class="ann-prose-title">关于XX系统升级的通知</p>')).toBe(true);
       expect(res.content).toContain(longPara);
+    });
+
+    it('公告标题为空 → 不补标题段（正文原样开头）', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、影响范围</p>' });
+      const res = await service.generateAnnouncementBodyContent({ ...basePayload, title: '' });
+      expect(res.content.startsWith('<p>一、影响范围</p>')).toBe(true);
+      expect(res.content).not.toContain('ann-prose-title');
     });
 
     it('optimize/format 且正文为空 → 前置拒绝（不触达 LLM）', async () => {

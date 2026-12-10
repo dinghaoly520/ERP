@@ -49,3 +49,19 @@ test("lib 封装：路径在 /ai/ 前缀下（proxy 慢档白名单按前缀放�
     "aiGenerateAnnouncementField 应 POST /ai/announcement-field-generate",
   );
 });
+
+test("编辑页摘要 AI 生成/优化（2026-12-10 用户裁定）：走字段端点 summary 专项，回填表单摘要不落库", () => {
+  assert.ok(editPage.includes("const runSummaryAi = async"), "编辑页应有摘要 AI handler");
+  assert.ok(
+    editPage.includes("fieldKey: 'summary',"),
+    "摘要应走字段端点 summary 专项（服务端切归纳型摘要口径）",
+  );
+  assert.ok(editPage.includes("if (r.content) setSummary(r.content);"), "结果应回填表单摘要 textarea（草稿态不落库）");
+  assert.ok(
+    editPage.includes("onClick={runSummaryAi}") && editPage.includes("aiFieldBusy === 'summary' ? 'AI 生成中…'"),
+    "摘要按钮三态文案 + busy 键 summary",
+  );
+  // 上下文含正文（摘要从正文归纳）
+  const summaryHandler = editPage.slice(editPage.indexOf("const runSummaryAi"), editPage.indexOf("const runSummaryAi") + 900);
+  assert.ok(summaryHandler.includes("content,"), "摘要上下文应含正文");
+});

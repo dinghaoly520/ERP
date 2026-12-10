@@ -111,3 +111,15 @@ test("发布预览弹窗：内嵌共享预览件（高度约束）+「返回修�
   // 定时模式发布时间标签明示「定时发布」
   assert.ok(modalSrc.includes("定时发布"), "定时模式发布时间应明示");
 });
+
+test("正文双按钮贴最右（2026-12-10 用户裁定）：新建页 legend 拉满行宽（w-full——legend 默认收缩 ml-auto 推不动），编辑页容器 justify-between", () => {
+  assert.ok(
+    newPage.includes('legend className="flex w-full items-center'),
+    "新建页正文 legend 应 w-full 拉满行宽，ml-auto 按钮组才真正贴右",
+  );
+  assert.ok(newPage.includes("ml-auto"), "新建页按钮组应 ml-auto 贴右");
+  const editBodyHeader = editPage.split("\n").find((l) => l.includes("正文内容"));
+  assert.ok(editBodyHeader !== undefined, "编辑页应存在正文内容区块头");
+  const editFlex = editPage.includes("mb-1.5 flex items-center justify-between gap-2");
+  assert.ok(editFlex, "编辑页正文头应 justify-between（label 左、按钮组右）");
+});
