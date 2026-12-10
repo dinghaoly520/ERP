@@ -34,6 +34,7 @@ import { buildCalibration } from '../ai-bid-analysis/utils/calibration';
 import { openField } from '../common/crypto/field-crypto';
 import { resolveRsvpLinkOrigin, type PortalLinkHeaders } from '../common/portal-link-origin';
 import { openPiiForMask } from '../common/crypto/sm-field-crypto';
+import { sanitizeHtmlContent } from '../common/html-sanitize.util';
 
 /*
    AI 辅助评标引擎
@@ -2771,6 +2772,230 @@ stageMatch 字段需要输出两部分判断结果：
       );
     }
     throw new Error('AI 生成失败，请稍后重试');
+  }
+
+  /** AI 公告结构化字段生成/优化（2026-12-09）：currentValue 空=结合上下文生成、非空=在其
+   *  基础上优化润色。镜像 generateTenderFieldContent 骨架（chatJson {content} + 3 次重试 +
+   *  sanitizeAiText + toFriendlyLlmError）；无落库——纯文本变换，结果由前端回填草稿表单，
+   *  保存仍走既有公告保存链。上下文=标题/类型/正文纯文本节选/已填兄弟字段。 */
+  async generateAnnouncementFieldContent(payload: {
+    fieldKey: string; fieldLabel: string; currentValue: string;
+    context?: { title?: string; typeLabel?: string; content?: string; siblings?: Record<string, string> };
+  }) {
+    const ctx = payload.context || {};
+    const modePrompt = payload.currentValue.trim()
+      ? '当前值非空：在当前值的基础上优化润色——必须保留原有事实与意图，只改善表达、补全结构与措辞；严禁删改时间、金额、单位名等事实信息。'
+      : '当前值为空：直接生成。';
+    // 摘要专项（2026-12-10 用户裁定「摘要处也增加 AI 优化按钮」）：归纳型摘要有自己的成熟
+    // 口径（announcement-ai.service summarize 同源：160-240 汉字/不重复标题/不照抄首段/
+    // 按类型提炼重点），不走通用字段的「≤200 字可逐条列出」要求
+    const isSummary = payload.fieldKey === 'summary';
+    const requirements = isSummary
+      ? '摘要专项要求（归纳型摘要，供门户信息卡片展示）：一、160 至 240 个汉字，必须以完整句子结束，不得留半句话；' +
+        '二、不得重复公告标题、不得照抄公告正文第一段、不加「摘要」等任何前缀；' +
+        '三、按公告类型提炼重点：采购公告突出采购内容、预算金额、实施地点、交付周期与报名投标关键要求；' +
+        '中标/成交公示突出评审状态、中标候选人、报价、周期与异议渠道；政策法规突出适用对象、管理要求、执行边界、监督责任；' +
+        '平台通知突出影响范围、功能变化、时间安排、用户操作和支持渠道；' +
+        '四、只使用公告标题、已填字段与正文已有信息，不得编造。' +
+        (payload.currentValue.trim() ? '当前摘要非空：优化时保留其全部事实要点，字数收敛到 160 至 240 个汉字。' : '')
+      : '要求：一、结合公告标题、正文与已填写的其他字段，内容必须与上下文一致；正文与已填字段中没有的时间、金额、单位名等事实不得编造；' +
+        '二、篇幅简洁，一般不超过 200 字；适合逐条罗列的内容（如功能变化、操作指引、澄清事项）可每条一行列出；' +
+        '三、只输出正文：不写标题、不写字段名前缀、不加「AI生成」等标记；四、语气正式、简洁，适合政府/国企采购门户。';
+    const systemPrompt =
+      '你是四川省水利发展集团有限公司招采门户的信息编制助手，熟悉国企采购公告、政策法规与平台通知的正式表达。' +
+      `现为其${isSummary ? '摘要' : `结构化字段「${payload.fieldLabel}」`}编写内容。${modePrompt}` +
+      requirements +
+      '只返回 JSON: {"content": "正文"}，content 字段不得为空字符串。';
+    const siblingsText = Object.entries(ctx.siblings || {})
+      .filter(([, v]) => v && String(v).trim())
+      .map(([label, v]) => `${label}：${String(v).trim().slice(0, 200)}`)
+      .join('\n');
+    const userPrompt =
+      `公告类型：${ctx.typeLabel || '公告'}\n公告标题：${ctx.title || '（未填）'}\n` +
+      (siblingsText ? `已填写的其他字段：\n${siblingsText}\n` : '') +
+      `公告正文（纯文本节选）：\n${this.stripAnnouncementHtml(ctx.content || '').slice(0, 4000) || '（未填）'}\n\n` +
+      `字段：${payload.fieldLabel}（${payload.fieldKey}）\n当前值：${payload.currentValue || '（空）'}`;
+
+    // LLM 调用可能因限流/网络/解析偶发失败，重试 3 次以提升稳定性（同 tender 先例）
+    let lastError: unknown;
+    let emptyCount = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = await this.llm.chatJson<{ content: string }>(systemPrompt, userPrompt, 0.4);
+        const content = await this.sanitizeAiText((result.content || '').trim());
+        if (content) {
+          // 剥前导字段名回显（模型偶发把「适用范围：」当正文开头输出）
+          const labelEcho = new RegExp(`^${payload.fieldLabel}\\s*[：:]\\s*`);
+          return { content: content.replace(labelEcho, '') };
+        }
+        emptyCount++;
+      } catch (err) {
+        lastError = err;
+      }
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+      }
+    }
+    if (lastError instanceof Error) throw toFriendlyLlmError(lastError);
+    if (emptyCount > 0) {
+      throw new Error(`AI 连续 ${emptyCount} 次返回空内容，请重试或手动填写`);
+    }
+    throw new Error('AI 生成失败，请稍后重试');
+  }
+
+  /** 公告正文 HTML → 纯文本（与 announcement-ai.service 的 stripHtml 同口径，供字段生成上下文节选） */
+  private stripAnnouncementHtml(content: string): string {
+    return content
+      .replace(/<h2>.*?<\/h2>/gis, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** 公告正文 AI 三模式（2026-12-09 用户裁定：正文区「AI 生成/优化」+「自动调整格式」两按钮
+   *  均走 LLM，规则引擎退居读端兜底）：generate=正文为空按公告类型骨架写整篇；optimize=重建
+   *  整篇（保留全部事实，重组结构与行文）；format=逐字保留正文文字，只做段落划分/层次编号/
+   *  节标题提取/落款分行/HTML 结构化。镜像 generateAnnouncementFieldContent 骨架（chatJson
+   *  {content} + 3 次重试 + sanitizeAiText + toFriendlyLlmError）；无落库——草稿态纯文本变换，
+   *  结果由前端确定性归一后回填编辑器，保存仍走既有公告保存链。
+   *  服务端防线：LLM 输出先过 html-sanitize 同一白名单消毒（公告存库写时同闸——AI 通道不得
+   *  成为 XSS 旁路），再剥模型回显的标题段。temperature：generate/optimize 0.4、format 0.1
+   *  （保字任务要低随机性，spec §A）；maxTokens 8192 / timeout 90s（web proxy /ai/ 前缀慢档 120s 罩得住）。 */
+  async generateAnnouncementBodyContent(payload: {
+    mode: 'generate' | 'optimize' | 'format';
+    title?: string; typeLabel?: string; currentValue?: string;
+    siblings?: Record<string, string>;
+  }) {
+    const currentValue = (payload.currentValue || '').trim();
+    const currentPlain = this.stripAnnouncementHtml(currentValue);
+    // optimize/format 语义上要求已有正文（前端按钮按空/非空自动选模式，此处纵深拦截 API 直调）
+    if (payload.mode !== 'generate' && !currentPlain) {
+      throw new Error(payload.mode === 'format' ? '当前正文为空，无需调整格式' : '当前正文为空，请先填写或使用 AI 生成');
+    }
+
+    // 三模式差异化指令（spec §A）：generate 按公告类型骨架；optimize 保事实重建；format 逐字保留硬约束
+    const modePrompts: Record<'generate' | 'optimize' | 'format', string> = {
+      generate:
+        '当前任务：生成整篇公告正文（当前正文为空）。' +
+        `按公告类型骨架撰写：${this.announcementBodySkeletonFor(payload.typeLabel)}` +
+        '要求：一、内容必须与公告标题、类型及已填写的结构化字段一致，其中没有的时间、金额、单位名、编号等事实不得编造——确无依据的要素整节不写；' +
+        '二、结构完整、层次清晰，按公文体例分段分节；三、结尾按类型惯用语收束（公告类「特此公告」、通知类「特此通知」，政策法规可不加）。',
+      optimize:
+        '当前任务：优化重建整篇公告正文（当前正文非空）。' +
+        '硬性要求：一、必须保留当前正文中的全部事实——时间、金额、单位名、编号、联系方式、数量等不得改写、不得增删、不得编造新事实；' +
+        '二、重组结构、层次与行文：归并冗余段落、提炼节标题、套用公文层次序数，使行文正式、逻辑清晰；' +
+        '三、可修正明显的错别字与标点，但不得改变任何事实表述的含义。',
+      format:
+        '当前任务：格式调整（保字重排）。' +
+        '★逐字保留硬约束（必须严格遵守）★：当前正文中的全部文字必须逐字保留——不得增删任何字词、不得改写、不得润色、不得纠正错别字、不得同义替换。' +
+        '只允许做以下操作：一、段落划分（拆分或并段时文字仍逐字保留）；二、层次编号套用（一、→（一）→1.→（1））；' +
+        '三、节标题提取（只能提取原文既有文字作节标题，不得新造标题文字）；四、落款块分行（单位名/日期各占一行）；' +
+        '五、HTML 结构化（标签与 class 套用，保留原文加粗/斜体等既有标记的语义位置）。',
+    };
+    const systemPrompt =
+      '你是四川省水利发展集团有限公司招采门户的信息编制助手，熟悉国企采购公告、政策法规与平台通知的公文写作。' +
+      `现为其撰写公告正文（富文本 HTML）。${modePrompts[payload.mode]}` +
+      '输出约定：一、只返回 JSON：{"content": "<正文 HTML>"}，content 不得为空字符串；' +
+      '二、正文 HTML 只用白名单标签：p/strong/em/u/s/sub/sup/h2/h3/h4/ul/ol/li/a/img/table/thead/tbody/tr/td/th/blockquote/hr/span/div，不得写脚本或事件属性（系统会剥离）；' +
+      '三、节标题写 <p class="ann-prose-h">节标题文字</p>（门户与编辑器 CSS 均已支持）；' +
+      // 2026-12-10 用户裁定「自动调整格式必须将标题写出来」：三模式统一以居中标题段开头
+      //（format 的逐字保留不含此段——服务端会以标题字段原文规范化重写，见 ensureLeadingTitleParagraph）
+      '四、首段写居中标题段 <p class="ann-prose-title">公告标题</p>——用入参「公告标题」原文，不得改写增删；' +
+      '公告标题为空时从正文直接开始；正文从第二段起（引言或第一节），不得再次重复标题；' +
+      '五、公文层次序数逐级使用：一、→（一）→1.→（1）。';
+
+    const siblingsText = Object.entries(payload.siblings || {})
+      .filter(([, v]) => v && String(v).trim())
+      .map(([label, v]) => `${label}：${String(v).trim().slice(0, 200)}`)
+      .join('\n');
+    // format 逐字保留任务传 HTML 原样（保留用户 strong/em，DTO 同值 20000 上限）；
+    // generate/optimize 只需文字语义，剥标签取纯文本节选（≤8000 字）
+    const bodyBlock = payload.mode === 'format'
+      ? `当前正文（HTML 原样）：\n${currentValue || '（未填）'}`
+      : `当前正文（纯文本节选）：\n${currentPlain.slice(0, 8000) || '（未填）'}`;
+    const userPrompt =
+      `公告类型：${payload.typeLabel || '公告'}\n公告标题：${payload.title || '（未填）'}\n` +
+      (siblingsText ? `已填写的结构化字段：\n${siblingsText}\n` : '') +
+      `${bodyBlock}\n\n请按任务要求输出整篇正文 HTML。`;
+
+    // LLM 调用可能因限流/网络/解析偶发失败，重试 3 次以提升稳定性（同 field/tender 先例）
+    let lastError: unknown;
+    let emptyCount = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = await this.llm.chatJson<{ content: string }>(
+          systemPrompt, userPrompt,
+          payload.mode === 'format' ? 0.1 : 0.4,
+          undefined, undefined,
+          { maxTokens: 8192, timeoutMs: 90_000 },
+        );
+        const content = await this.sanitizeAiText((result.content || '').trim());
+        // 服务端防线（顺序固定）：白名单消毒 → 剥模型自写的标题回显段（措辞可能与标题字段
+        // 有出入）→ 空检查（标题补写之前——否则光杆模型输出会被标题段「救活」）→ 以标题
+        // 字段原文确定性补写规范居中标题段（2026-12-10 用户裁定「必须将标题写出来」——
+        // 三模式统一，format 逐字保留不含此段：标题段以标题字段为准规范化）
+        const baseHtml = this.stripTitleEchoParagraph(sanitizeHtmlContent(content), payload.title || '');
+        if (baseHtml) return { content: this.ensureLeadingTitleParagraph(baseHtml, payload.title || '') };
+        emptyCount++;
+      } catch (err) {
+        lastError = err;
+      }
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+      }
+    }
+    if (lastError instanceof Error) throw toFriendlyLlmError(lastError);
+    if (emptyCount > 0) {
+      throw new Error(`AI 连续 ${emptyCount} 次返回空内容，请重试或手动编辑`);
+    }
+    throw new Error('AI 生成失败，请稍后重试');
+  }
+
+  /** generate 模式按公告类型选骨架（2026-12-09 spec §A：采购类→法定要素；平台通知→影响范围/
+   *  功能变化/时间安排/操作指引；政策法规→依据/适用范围/管理要求）。typeLabel 为前端类型中文
+   *  名，关键词匹配；匹配不上落 generic 骨架是安全的（仅少领域要点提示，公文体例约束仍在）。 */
+  private announcementBodySkeletonFor(typeLabel?: string): string {
+    const t = typeLabel || '';
+    if (/平台|系统|运维|升级|停机|通知/.test(t)) {
+      return '本公告为平台通知类，按「影响范围、功能变化、时间安排、操作指引、支持渠道」的顺序组织正文，操作指引逐条列出。';
+    }
+    if (/政策|制度|办法|规定|法规|细则|意见/.test(t)) {
+      return '本公告为政策法规类，按「发布依据、适用范围、管理要求、执行边界、监督责任」的顺序组织正文，管理要求分条列述。';
+    }
+    if (/采购|招标|询比|谈判|竞价|中标|成交|公示|流标|补遗|澄清|预审/.test(t)) {
+      return '本公告为采购业务类，覆盖法定要素：项目概况与采购内容、供应商（投标人）资格要求、文件获取方式与期限、响应或投标截止时间与地点、评审或公示安排、联系方式等，按业务惯例排序；补遗/澄清类须逐条列述澄清或修改事项。';
+    }
+    return '按公文体例组织正文：先总述事项与背景，再分节列述具体内容，最后写执行要求或联系方式。';
+  }
+
+  /** 剥模型回显的公告标题段（2026-12-09 spec §A）：提示词已要求首段不写标题，模型偶发仍回显——
+   *  消毒后的 HTML 若首个 <p> 剥标签文本以入参标题开头且整段 ≤60 字（纯标题行而非正文段）则
+   *  整段剥除；标题打头但还带实质内容的长段（>60 字）不受影响。 */
+  private stripTitleEchoParagraph(html: string, title: string): string {
+    const t = (title || '').trim();
+    if (!t) return html;
+    const trimmed = html.trim();
+    const m = /^<p[^>]*>([\s\S]*?)<\/p>/.exec(trimmed);
+    if (!m) return html;
+    const text = m[1]
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!text.startsWith(t) || text.length > 60) return html;
+    return trimmed.slice(m[0].length).trim();
+  }
+
+  /** 居中标题段规范化补写（2026-12-10 用户裁定「必须将标题写出来」）：正文三模式输出统一
+ *  以 <p class="ann-prose-title">标题字段原文</p> 开头——模型自写的标题段已被上一道剥除
+ *  （措辞可能与标题字段有出入），此处以标题字段为准确定性补写，保证恰一段规范标题段；
+ *  标题为空不补。标题文本过 HTML 转义防注入。 */
+  private ensureLeadingTitleParagraph(html: string, title: string): string {
+    const t = (title || '').trim();
+    if (!t) return html;
+    const escaped = t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<p class="ann-prose-title">${escaped}</p>${html.trim() ? html : ''}`;
   }
 
   /** 评分标准结构化生成（2026-12-01 一体化 spec Task 3）：替代旧四列文本通路——

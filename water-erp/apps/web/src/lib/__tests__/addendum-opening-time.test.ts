@@ -17,6 +17,8 @@ import { stripComments } from './helpers/strip-comments';
 
 const modalSrc = stripComments(readFileSync(join(process.cwd(), 'src/components/projects/change-modal.tsx'), 'utf8'));
 const wizardSrc = stripComments(readFileSync(join(process.cwd(), 'src/components/projects/announcement-publish-wizard.tsx'), 'utf8'));
+// 门户发布效果预览共享件（2026-12-09 抽取）：PORTAL_META_FIELDS（补遗关键信息字段表）自向导迁此
+const previewSrc = stripComments(readFileSync(join(process.cwd(), 'src/components/notice/portal-announce-preview.tsx'), 'utf8'));
 
 test('变更弹窗 ADDENDUM：开标时间调整输入 + 留空不调整 + 提交允许纯时间调整', () => {
   // 补遗表单的开标时间调整块（stageReached 采购文件阶段 + 未开标确认双闸）
@@ -64,9 +66,10 @@ test('公告向导：变更/补遗发布把 newOpenTime/newDeadline 落 metadata
 });
 
 test('公告向导补遗预览：关键信息恒含开标时间/递交截止两行（2026-12-08 用户裁定：无论是否调整）', () => {
-  const i = wizardSrc.indexOf("ADDENDUM: [");
+  // 2026-12-09 预览字段表随共享组件迁至 portal-announce-preview.tsx（向导改引用，行为零变化）
+  const i = previewSrc.indexOf("ADDENDUM: [");
   assert.ok(i > 0);
-  const block = wizardSrc.slice(i, i + 600);
+  const block = previewSrc.slice(i, i + 600);
   assert.ok(block.includes("'openTime'"), '开标时间行');
   assert.ok(block.includes("'deadline'"), '递交截止行');
 });

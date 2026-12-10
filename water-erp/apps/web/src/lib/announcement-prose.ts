@@ -4,7 +4,7 @@
  * 生成端已根治；此处兜存量数据——与后端 announcement-content-html.util 同口径：
  * ≥2 个监督标签同段时在非段首标签前断行 + 剔除 docx 空格撑行的纯空白段。
  *
- * 公文排版（2026-11-23，CSS 侧见 announcement-publish-wizard.tsx 注入的 .portal-announce-preview）：
+ * 公文排版（2026-11-23，CSS 侧见 components/notice/portal-announce-preview.tsx 注入的 .portal-announce-preview）：
  *  1. 粘连标题拆分：首段文本以公告标题开头（生成端标题与首段粘连）→ 拆为居中标题段 + 正文段；
  *  2. 「一、」序号节标题：加粗 + 缩进 2 字符；
  *  3. 正文段首行缩进 2 字符；

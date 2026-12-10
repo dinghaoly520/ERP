@@ -13,7 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Download, Eye, ImagePlus, Info, KeyRound, Mail, Paperclip, Plus, ShieldCheck, Tags, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Download, Eye, FileWarning, ImagePlus, Info, KeyRound, Mail, Paperclip, Plus, ShieldCheck, Tags, Trash2, Upload, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { authApi } from "@/lib/api/auth";
 import { uploadRegistrationFile, type RegistrationUploadCredentials } from "@/lib/api/upload";
@@ -26,8 +26,8 @@ import { RegSearchSelect, UnitSearchSelect } from "@/components/registration/uni
 import { SUPPLIER_WITHDRAW_LIMIT, isPasswordAcceptable, PASSWORD_POLICY_MESSAGE } from "@water-erp/shared";
 import { PasswordField } from "@/components/registration/password-field";
 import { RegistrationField, RegistrationSection, RegistrationShell, type RegistrationStep } from "@/components/registration/registration-shell";
-import { SpSwitch } from "@/components/ui";
-import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, QUAL_TYPE_OPTIONS } from "@/constants/supplier";
+import { SpButton, SpDialog, SpSwitch } from "@/components/ui";
+import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, qualTypeSelectOptions } from "@/constants/supplier";
 import { FilePreviewModal, type FilePreviewTarget } from "@/components/registration/file-preview-modal";
 import { formatCNYCaps, shiftDecimal } from "@/lib/currency-caps";
 import { sanitizePhoneInput } from "@/lib/phone-input";
@@ -37,7 +37,7 @@ import { NeuSelect } from '@/components/neu-select';
 interface ContactRow { name: string; gender: string; phone: string; idCard: string; email: string; position: string; isPrimary: boolean }
 interface BankRow { accountName: string; bankName: string; bankBranch: string; accountNo: string; isDefault: boolean }
 interface QualRow { type: string; name: string; fileUrl: string; attachments: { name: string; url: string }[]; validFrom: string; validTo: string; permanent?: boolean }
-interface PerfRow { projectName: string; clientName: string; contractAmount: string; signDate: string; description: string; proofFiles: { name: string; url: string }[]; paymentProofs: { name: string; url: string }[] }
+interface PerfRow { projectName: string; clientName: string; contractAmount: string; signDate: string; description: string; contractFirstPage: { name: string; url: string } | null; contractTocPage: { name: string; url: string } | null; contractSignPage: { name: string; url: string } | null; extraProofs: { name: string; url: string }[]; paymentProofs: { name: string; url: string }[] }
 interface FileAsset { url: string; originalName: string }
 
 const STEPS = [
@@ -49,10 +49,44 @@ const STEPS = [
 ] satisfies RegistrationStep[];
 // B3-1：词表收敛至 constants/supplier 单一来源（旧本地表把「职业健康安全管理体系认证」
 // 误写为「职业健康管理体系认证」入库）；营业执照为首行 type 固定的必填资质行，下拉不重复提供
-const QUAL_TYPES = QUAL_TYPE_OPTIONS.filter((t) => t !== "营业执照");
+// （候选构造见 qualTypeSelectOptions——注册经 excludeLicense 排除营业执照）
 
 /* 注册会话 token 暂存键（tab 级；与密码同级的凭据不进 localStorage 草稿） */
 const REG_SESSION_KEY = "register:reg-session";
+
+/* ── 主体业绩（2026-12-09 用户裁定大改）：至少 2 项、各项信息均必填；证明材料须含
+   合同首页/目录页/盖章签字页三张必传页；银行汇款凭证或发票至少 1 份。
+   入库仍并进 proofFiles（kind 标记用途、三张页名称带页别前缀），读取端平铺展示不受影响 ── */
+/** 业绩整行全空判定（提交时过滤；填了任意一项则整行按必填校验） */
+function isPerfRowEmpty(p: PerfRow) {
+  return !p.projectName.trim() && !p.clientName.trim() && !p.contractAmount.trim() && !p.signDate && !p.description.trim()
+    && !p.contractFirstPage && !p.contractTocPage && !p.contractSignPage && p.extraProofs.length === 0 && p.paymentProofs.length === 0;
+}
+/** 表单行 → 入库载荷：三张必传页 + 其他证明 + 汇款/发票，kind 标记用途（注册与补正两条提交路共用） */
+function perfProofFilesOf(p: PerfRow) {
+  return [
+    ...(p.contractFirstPage ? [{ ...p.contractFirstPage, kind: "contract_first" }] : []),
+    ...(p.contractTocPage ? [{ ...p.contractTocPage, kind: "contract_toc" }] : []),
+    ...(p.contractSignPage ? [{ ...p.contractSignPage, kind: "contract_sign" }] : []),
+    ...p.extraProofs.map((f) => ({ ...f, kind: "proof" })),
+    ...p.paymentProofs.map((f) => ({ ...f, kind: "payment" })),
+  ];
+}
+/** 入库载荷 → 表单行（补正/撤回回填）：按 kind 拆回三张页/其他证明/汇款发票；无 kind 的旧数据归入其他证明 */
+function perfRowFromStored(p: any): PerfRow {
+  const files: { name?: string; url: string; kind?: string }[] = p.proofFiles ?? [];
+  const page = (kind: string) => {
+    const f = files.find((x) => x.kind === kind);
+    return f ? { name: f.name ?? "", url: f.url } : null;
+  };
+  return {
+    projectName: p.projectName ?? "", clientName: p.clientName ?? "", contractAmount: p.contractAmount ?? "",
+    signDate: p.signDate ?? "", description: p.description ?? "",
+    contractFirstPage: page("contract_first"), contractTocPage: page("contract_toc"), contractSignPage: page("contract_sign"),
+    extraProofs: files.filter((f) => !f.kind || f.kind === "proof").map((f) => ({ name: f.name ?? "", url: f.url })),
+    paymentProofs: files.filter((f) => f.kind === "payment").map((f) => ({ name: f.name ?? "", url: f.url })),
+  };
+}
 
 /* 多文件上传（附加材料 / 业绩证明） */
 function MultiFiles({ value, onChange, label = "上传附件", credentials, onPreview }: {
@@ -329,7 +363,17 @@ export default function RegisterPage() {
     setContacts(d.contacts?.length ? d.contacts.map((c: ContactRow) => ({ ...c })) : contacts);
     setBanks(d.banks?.length ? d.banks.map((b: BankRow) => ({ ...b })) : []);
     setQuals(d.quals?.length ? d.quals.map((q: QualRow) => ({ ...q, attachments: q.attachments ?? [] })) : quals);
-    setPerfs(d.perfs?.length ? d.perfs.map((p: PerfRow) => ({ ...p, proofFiles: p.proofFiles ?? [], paymentProofs: p.paymentProofs ?? [] })) : []);
+    setPerfs(d.perfs?.length ? d.perfs.map((p: PerfRow) => {
+      const legacy = p as PerfRow & { proofFiles?: { name: string; url: string }[] };
+      return {
+        ...p,
+        contractFirstPage: p.contractFirstPage ?? null,
+        contractTocPage: p.contractTocPage ?? null,
+        contractSignPage: p.contractSignPage ?? null,
+        extraProofs: p.extraProofs ?? legacy.proofFiles ?? [], // 旧草稿的平铺证明材料归入其他证明
+        paymentProofs: p.paymentProofs ?? [],
+      };
+    }) : []);
     if (d.legalIdFront) setLegalIdFront(d.legalIdFront);
     if (d.legalIdBack) setLegalIdBack(d.legalIdBack);
     const legacyLegalId = (d as { legalIdFile?: string }).legalIdFile; // 旧草稿兼容：单文件视为正面
@@ -646,13 +690,8 @@ export default function RegisterPage() {
     const rest = qualRows.filter((q) => q !== legalQual);
     const license = rest.find((q) => q.type === "营业执照");
     setQuals([license ?? { type: "营业执照", name: "", fileUrl: "", attachments: [], validFrom: "", validTo: "" }, ...rest.filter((q) => q !== license)]);
-    // 业绩证明材料按 kind 拆回证明/汇款凭证两栏（提交时再合并）
-    setPerfs((d.performances ?? []).map((p: any) => ({
-      projectName: p.projectName ?? "", clientName: p.clientName ?? "", contractAmount: p.contractAmount ?? "",
-      signDate: p.signDate ?? "", description: p.description ?? "",
-      proofFiles: (p.proofFiles ?? []).filter((f: any) => (f.kind ?? "proof") !== "payment"),
-      paymentProofs: (p.proofFiles ?? []).filter((f: any) => f.kind === "payment"),
-    })));
+    // 业绩证明材料按 kind 拆回三张必传页/其他证明/汇款发票（提交时再合并）
+    setPerfs((d.performances ?? []).map((p: any) => perfRowFromStored(p)));
     if (d.companyName) setBelongCompany(d.companyName);
     draft.clearDraft(); // 补正覆盖本机草稿
   }
@@ -683,6 +722,10 @@ export default function RegisterPage() {
       if (!basic.name.trim()) e.name = "请输入企业名称";
       if (!basic.creditCode.trim()) e.creditCode = "请输入统一社会信用代码";
       else if (!/^[0-9A-Z]{18}$/.test(basic.creditCode.trim())) e.creditCode = "请输入18位统一社会信用代码";
+      // 2026-12-09 用户裁定：国别/所属行政区域/详细地址由选填改必填
+      if (!basic.country.trim()) e.country = "请输入国别";
+      if (!basic.region.trim()) e.region = "请输入所属行政区域";
+      if (!basic.detailedAddress.trim()) e.detailedAddress = "请输入详细地址";
       if (!basic.enterpriseType) e.enterpriseType = "请选择公司体制类型";
       if (!basic.registeredAddress.trim()) e.registeredAddress = "请输入注册地址";
       if (!basic.establishedDate) e.establishedDate = "请选择企业注册成立日期";
@@ -706,7 +749,7 @@ export default function RegisterPage() {
     if (targetStep === 2) {
       const contactEmptyRow = (c: ContactRow) => !c.name.trim() && !c.gender && !c.phone.trim() && !c.idCard.trim() && !c.email.trim() && !c.position.trim();
       const ok = contacts.some((c) => c.name.trim() && /^1[3-9]\d{9}$/.test(c.phone.trim()) && /^\d{17}[\dXx]$/.test(c.idCard.trim()));
-      if (!ok) e.contacts = "请至少完整填写 1 个联系人（姓名 + 11位手机号 + 18位身份证号）";
+      if (!ok) e.contacts = "请至少完整填写 1 个联系人（各项信息均必填）";
       const primaryContacts = contacts.filter((contact) => contact.isPrimary);
       if (primaryContacts.length !== 1) e.contacts = "请指定且只能指定 1 名主要联系人";
       else if (primaryContacts[0].phone.trim() !== registrationPhone.trim()) {
@@ -714,12 +757,16 @@ export default function RegisterPage() {
       }
       contacts.forEach((c, i) => {
         if (contactEmptyRow(c)) return; // 全空行提交时过滤
+        // 2026-12-09 用户裁定：联系人各项信息全部必填（性别/邮箱/部门职务由选填改必填）
         if (!c.name.trim()) e[`contact-${i}-name`] = "请输入姓名";
+        if (!c.gender) e[`contact-${i}-gender`] = "请选择性别";
         if (!c.phone.trim()) e[`contact-${i}-phone`] = "请输入手机号";
         else if (!/^1[3-9]\d{9}$/.test(c.phone.trim())) e[`contact-${i}-phone`] = "手机号格式不正确";
         if (!c.idCard.trim()) e[`contact-${i}-idCard`] = "请输入身份证号";
         else if (!/^\d{17}[\dXx]$/.test(c.idCard.trim())) e[`contact-${i}-idCard`] = "身份证号须为18位";
-        if (c.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email.trim())) e[`contact-${i}-email`] = "邮箱格式不正确";
+        if (!c.email.trim()) e[`contact-${i}-email`] = "请输入邮箱";
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email.trim())) e[`contact-${i}-email`] = "邮箱格式不正确";
+        if (!c.position.trim()) e[`contact-${i}-position`] = "请输入部门职务";
       });
     }
     if (targetStep === 3) {
@@ -740,10 +787,19 @@ export default function RegisterPage() {
         if (!q.fileUrl) e[`qual-${i}-fileUrl`] = "请上传资质文件";
         if (q.validFrom && q.validTo && q.validFrom > q.validTo) e[`qual-${i}-validTo`] = "有效期止须晚于有效期起";
       });
+      // 2026-12-09 用户裁定：业绩大改——至少 2 项、各项信息均必填；证明材料须含合同首页/目录页/盖章签字页；银行汇款凭证或发票至少 1 份
+      if (perfs.filter((p) => !isPerfRowEmpty(p)).length < 2) e.perfs = "请至少填写 2 项业绩";
       perfs.forEach((p, i) => {
-        if (!p.projectName.trim() && !p.clientName.trim() && !p.contractAmount.trim() && !p.signDate && !p.description.trim() && p.proofFiles.length === 0 && p.paymentProofs.length === 0) return; // 全空行提交时过滤
-        if (!p.projectName.trim()) e[`perf-${i}-projectName`] = "项目名称必填";
-        if (p.proofFiles.length === 0) e[`perf-${i}-proofFiles`] = "须上传至少 1 份证明材料";
+        if (isPerfRowEmpty(p)) return; // 全空行提交时过滤
+        if (!p.projectName.trim()) e[`perf-${i}-projectName`] = "请输入项目名称";
+        if (!p.clientName.trim()) e[`perf-x-${i}-client`] = "请输入业主/客户";
+        if (!p.contractAmount.trim()) e[`perf-x-${i}-amount`] = "请输入合同金额";
+        if (!p.signDate) e[`perf-x-${i}-date`] = "请选择签订日期";
+        if (!p.description.trim()) e[`perf-x-${i}-desc`] = "请输入业绩描述";
+        if (!p.contractFirstPage) e[`perf-${i}-contractFirst`] = "请上传合同首页";
+        if (!p.contractTocPage) e[`perf-${i}-contractToc`] = "请上传合同目录页";
+        if (!p.contractSignPage) e[`perf-${i}-contractSign`] = "请上传合同盖章签字页";
+        if (p.paymentProofs.length === 0) e[`perf-${i}-paymentProofs`] = "请至少上传 1 份银行汇款凭证或发票";
       });
     }
     setErrors(e);
@@ -786,6 +842,24 @@ export default function RegisterPage() {
   }
   function prevStep() { setStep((s) => Math.max(s - 1, 0)); }
 
+  /* 资质材料软提醒（2026-12-10 用户裁定）：供应商常只上传营业执照、其余资质不上传，
+     影响数据完整性——提交时若除营业执照外没有任何资质材料，先弹确认提醒，不硬拦：
+     「仍要提交」放行继续提交流程，「去补充资质」跳回资质与履历步；关窗/遮罩视为不提交 */
+  const [qualReminderOpen, setQualReminderOpen] = useState(false);
+  const qualReminderResolve = useRef<((v: boolean) => void) | null>(null);
+  function settleQualReminder(v: boolean) {
+    qualReminderResolve.current?.(v);
+    qualReminderResolve.current = null;
+    setQualReminderOpen(false);
+  }
+  function askQualReminder(): Promise<boolean> {
+    return new Promise((resolve) => {
+      qualReminderResolve.current?.(false); // 二次提交：先结算上一个为不提交
+      qualReminderResolve.current = resolve;
+      setQualReminderOpen(true);
+    });
+  }
+
   /* 提交 */
   async function submit() {
     setSubmissionError("");
@@ -801,6 +875,9 @@ export default function RegisterPage() {
       toast.warning(message);
       return;
     }
+    // 资质软提醒（2026-12-10 用户裁定）：仅营业执照时先确认再提交（仍要提交=放行、去补充资质=跳回资质步），不硬拦
+    const extraQuals = quals.filter((q, i) => i > 0 && (q.type || q.name.trim() || q.fileUrl || q.validFrom || q.validTo || q.attachments.length > 0));
+    if (!extraQuals.length && !(await askQualReminder())) return;
     // 退回补正重提（2026-10-14）：凭一次性补正 token 原位更新 RETURNED 申请。
     // 分支置于注册查重之前——自身 RETURNED 行的信用代码/法人证号/联系人证号必然命中查重；
     // 补正验证链（主联系人短信 token）独立于步骤 0 注册验证，其余校验（资质/联系人/协议）与注册共用。
@@ -835,7 +912,7 @@ export default function RegisterPage() {
             ...quals.filter((q) => q.type || q.name.trim() || q.fileUrl).map((q) => ({ type: q.type, name: q.name.trim(), fileUrl: q.fileUrl, attachments: q.attachments.length ? q.attachments : undefined, validFrom: q.validFrom || undefined, validTo: q.validTo || undefined })),
           ],
           bankAccounts: banks.filter((b) => b.accountName.trim() || b.accountNo.trim()).map((b) => ({ accountName: b.accountName.trim(), bankName: b.bankName.trim(), bankBranch: b.bankBranch.trim() || undefined, accountNo: b.accountNo.trim(), isDefault: b.isDefault })),
-          performances: perfs.filter((p) => p.projectName.trim() || p.proofFiles.length > 0).map((p) => ({ projectName: p.projectName.trim(), clientName: p.clientName.trim() || undefined, contractAmount: p.contractAmount.trim() || undefined, signDate: p.signDate || undefined, description: p.description.trim() || undefined, proofFiles: [...p.proofFiles.map((f) => ({ ...f, kind: "proof" })), ...p.paymentProofs.map((f) => ({ ...f, kind: "payment" }))] })),
+          performances: perfs.filter((p) => !isPerfRowEmpty(p)).map((p) => ({ projectName: p.projectName.trim(), clientName: p.clientName.trim() || undefined, contractAmount: p.contractAmount.trim() || undefined, signDate: p.signDate || undefined, description: p.description.trim() || undefined, proofFiles: perfProofFilesOf(p) })),
         });
         draft.clearDraft();
         toast.success("补正已重新提交，请等待审核");
@@ -943,15 +1020,12 @@ export default function RegisterPage() {
           accountName: b.accountName.trim(), bankName: b.bankName.trim(), bankBranch: b.bankBranch.trim() || undefined,
           accountNo: b.accountNo.trim(), isDefault: b.isDefault,
         })),
-        performances: perfs.filter((p) => p.projectName.trim() || p.clientName.trim() || p.contractAmount.trim() || p.signDate || p.description.trim() || p.proofFiles.length > 0 || p.paymentProofs.length > 0).map((p) => ({
+        performances: perfs.filter((p) => !isPerfRowEmpty(p)).map((p) => ({
           projectName: p.projectName.trim(), clientName: p.clientName.trim() || undefined,
           contractAmount: p.contractAmount.trim() || undefined, signDate: p.signDate || undefined,
           description: p.description.trim() || undefined,
-          // 证明材料 + 银行汇款凭证（2026-09-29）合并存 proofFiles，kind 标记区分（读取端按 name/url 渲染，kind 为增强字段向后兼容）
-          proofFiles: [
-            ...p.proofFiles.map((f) => ({ ...f, kind: "proof" })),
-            ...p.paymentProofs.map((f) => ({ ...f, kind: "payment" })),
-          ],
+          // 证明材料（三张必传页+其他）与银行汇款凭证/发票合并存 proofFiles，kind 标记区分（读取端按 name/url 渲染，kind 为增强字段向后兼容）
+          proofFiles: perfProofFilesOf(p),
         })),
       });
       draft.clearDraft();
@@ -1005,6 +1079,10 @@ export default function RegisterPage() {
   const errCls = (key: string) => (errors[key] ? " is-err" : "");
   const rowErrText = (prefix: string, i: number) =>
     Object.entries(errors).filter(([k]) => k.startsWith(`${prefix}${i}-`)).map(([, v]) => v).join("；");
+
+  /* 资质类型候选（2026-12-10 用户裁定）：单源 qualTypeSelectOptions——行业相关顶前、
+     行尾标「推荐」（不用分组头），其余按词表原序（仅排序不裁剪）；注册首行营业执照固定，下拉不重复提供 */
+  const qualTypeOptions = useMemo(() => qualTypeSelectOptions(basic.industry, { excludeLicense: true }), [basic.industry]);
 
   const filledTags = tags.filter((t) => t.trim());
 
@@ -1220,8 +1298,8 @@ export default function RegisterPage() {
                 <div className="reg-form-grid">
                   {item("name", "公司名称", inp(basic.name, (s) => setBasic((b) => ({ ...b, name: s })), "营业执照上的企业全称", { onBlur: checkNameForCorrection }), true)}
                   {item("creditCode", "统一社会信用代码", inp(basic.creditCode, (s) => setBasic((b) => ({ ...b, creditCode: s.toUpperCase() })), "18 位代码，注册后与公司名称均可用于登录", { maxLength: 18, onBlur: checkCreditCode, disabled: correction.status === "RETURNED" && !!correction.token }), true)}
-                  {item("country", "国别", inp(basic.country, (s) => setBasic((b) => ({ ...b, country: s })), "中国"))}
-                  {item("region", "所属行政区域", inp(basic.region, (s) => setBasic((b) => ({ ...b, region: s })), "如：四川省/成都市/双流区"))}
+                  {item("country", "国别", inp(basic.country, (s) => setBasic((b) => ({ ...b, country: s })), "中国"), true)}
+                  {item("region", "所属行政区域", inp(basic.region, (s) => setBasic((b) => ({ ...b, region: s })), "如：四川省/成都市/双流区"), true)}
                   {item("enterpriseType", "公司体制类型", (
                     <RegSearchSelect value={basic.enterpriseType} onChange={(v) => setBasic((b) => ({ ...b, enterpriseType: v }))}
                       placeholder="请选择公司体制类型" searchPlaceholder="搜索体制类型…" ariaLabel="选择公司体制类型"
@@ -1261,7 +1339,7 @@ export default function RegisterPage() {
                     </div>
                   ), true)}
                 </div>
-                {item("detailedAddress", "详细地址", inp(basic.detailedAddress, (s) => setBasic((b) => ({ ...b, detailedAddress: s })), "实际办公/经营详细地址"))}
+                {item("detailedAddress", "详细地址", inp(basic.detailedAddress, (s) => setBasic((b) => ({ ...b, detailedAddress: s })), "实际办公/经营详细地址"), true)}
                 {item("businessScope", "主要经营业务范围", (
                   <textarea className="reg-inp" rows={3} value={basic.businessScope} placeholder="请按营业执照填写主要经营业务范围" onChange={(e) => setBasic((b) => ({ ...b, businessScope: e.target.value }))} />
                 ), true)}
@@ -1328,7 +1406,7 @@ export default function RegisterPage() {
               <section className="reg-block">
                 <div className="reg-block-head">
                   <h2 className="reg-block-title">联系人信息</h2>
-                  <span className="reg-hint">至少 1 个完整联系人（姓名+手机号+身份证号）</span>
+                  <span className="reg-hint">至少 1 个联系人，各项信息均必填</span>
                   <button type="button" className="reg-btn reg-btn--ghost-sm"
                     onClick={() => setContacts((cs) => [...cs, { name: "", gender: "", phone: "", idCard: "", email: "", position: "", isPrimary: false }])}>
                     <Plus size={13} />添加联系人
@@ -1346,7 +1424,7 @@ export default function RegisterPage() {
                       </NeuSelect>
                       <input id={`contact-${i}-phone`} className={`reg-inp reg-row-input${errCls(`contact-${i}-phone`)}`} aria-label={`联系人 ${i + 1} 电话`} aria-invalid={Boolean(errors[`contact-${i}-phone`])} aria-describedby={errors[`contact-${i}-phone`] ? `contact-${i}-errors` : undefined} placeholder="联系电话" inputMode="tel" value={c.phone} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, phone: sanitizePhoneInput(e.target.value) } : x)))} />
                       <input id={`contact-${i}-idCard`} className={`reg-inp reg-row-input${errCls(`contact-${i}-idCard`)}`} aria-label={`联系人 ${i + 1} 身份证号`} aria-invalid={Boolean(errors[`contact-${i}-idCard`])} aria-describedby={errors[`contact-${i}-idCard`] ? `contact-${i}-errors` : undefined} placeholder="身份证号" maxLength={18} value={c.idCard} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, idCard: e.target.value } : x)))} />
-                      <input id={`contact-${i}-email`} className={`reg-inp reg-row-input${errCls(`contact-${i}-email`)}`} aria-label={`联系人 ${i + 1} 邮箱`} aria-invalid={Boolean(errors[`contact-${i}-email`])} aria-describedby={errors[`contact-${i}-email`] ? `contact-${i}-errors` : undefined} placeholder="邮箱（选填）" type="email" value={c.email} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} />
+                      <input id={`contact-${i}-email`} className={`reg-inp reg-row-input${errCls(`contact-${i}-email`)}`} aria-label={`联系人 ${i + 1} 邮箱`} aria-invalid={Boolean(errors[`contact-${i}-email`])} aria-describedby={errors[`contact-${i}-email`] ? `contact-${i}-errors` : undefined} placeholder="邮箱" type="email" value={c.email} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} />
                       <input className="reg-inp reg-row-input" aria-label={`联系人 ${i + 1} 部门职务`} placeholder="部门职务" value={c.position} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, position: e.target.value } : x)))} />
                       <label className="reg-row-switch">
                         <span className="reg-row-switch-label">主要联系人</span>
@@ -1411,7 +1489,7 @@ export default function RegisterPage() {
               <section className="reg-block">
                 <div className="reg-block-head">
                   <h2 className="reg-block-title">资质 / 代理证书等材料</h2>
-                  <span className="reg-hint">营业执照必填；其余任意种类材料可自由添加，每项均须上传文件</span>
+                  <span className="reg-hint">营业执照必填；其余材料建议尽量上传（资质证书、体系认证、代理证书等），资质越全越有利于采购匹配与审核；每项均须上传文件</span>
                   <button type="button" className="reg-btn reg-btn--ghost-sm"
                     onClick={() => setQuals((qs) => [...qs, { type: "", name: "", fileUrl: "", attachments: [], validFrom: "", validTo: "", permanent: false }])}>
                     <Plus size={13} />添加材料
@@ -1422,17 +1500,17 @@ export default function RegisterPage() {
                     <div className="reg-row-line">
                     <span className="reg-row-idx">{i + 1}</span>
                     <div className="reg-row-fields reg-row-fields--qual">
-                      <NeuSelect id={`qual-${i}-type`} className={`reg-row-sel${errCls(`qual-${i}-type`)}`} value={q.type} disabled={i === 0} aria-label={`资质 ${i + 1} 类型`} aria-invalid={Boolean(errors[`qual-${i}-type`])} aria-describedby={errors[`qual-${i}-type`] ? `qual-${i}-errors` : undefined}
-                        onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}>
-                        {i === 0 ? (
+                      {i === 0 ? (
+                        <NeuSelect id={`qual-${i}-type`} className="reg-row-sel" value={q.type} disabled aria-label="资质 1 类型"
+                          onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}>
                           <option value="营业执照">营业执照</option>
-                        ) : (
-                          <>
-                            <option value="" disabled>请选择资质类型</option>
-                            {QUAL_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                          </>
-                        )}
-                      </NeuSelect>
+                        </NeuSelect>
+                      ) : (
+                        <div className={`reg-row-sel${errCls(`qual-${i}-type`)}`}>
+                          <RegSearchSelect value={q.type} onChange={(v) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, type: v } : x)))}
+                            placeholder="请选择资质类型" searchPlaceholder="搜索资质类型…" ariaLabel={`选择资质 ${i + 1} 类型`} options={qualTypeOptions} />
+                        </div>
+                      )}
                       <input id={`qual-${i}-name`} className={`reg-inp reg-row-input${errCls(`qual-${i}-name`)}`} aria-label={`材料 ${i + 1} 名称`} aria-invalid={Boolean(errors[`qual-${i}-name`])} aria-describedby={errors[`qual-${i}-name`] || (i === 0 && errors.license) ? `qual-${i}-errors` : undefined} placeholder={i === 0 ? "营业执照名称（必填）" : "材料名称（如：XX品牌代理证书）"} value={q.name}
                         onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
                       <input type="date" className="reg-date reg-row-date" value={q.validFrom} aria-label="有效期起" onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, validFrom: e.target.value } : x)))} />
@@ -1472,13 +1550,13 @@ export default function RegisterPage() {
                 ))}
               </section>
 
-            {/* 主体业绩（2026-09-29 明确选填；汇款凭证作支撑材料） */}
+            {/* 主体业绩（2026-12-09 用户裁定大改：至少 2 项、各项信息均必填，三张必传页 + 汇款/发票至少 1 份） */}
               <section className="reg-block">
                 <div className="reg-block-head">
                   <h2 className="reg-block-title">主体业绩</h2>
-                  <span className="reg-hint">整个板块选填，可不填任何业绩；填写后项目名称与证明材料必填，银行汇款凭证可佐证合同履行</span>
+                  <span className="reg-hint">须至少填写 2 项业绩，各项信息均必填；证明材料须上传合同首页、目录页、盖章签字页，银行汇款凭证或发票至少 1 份</span>
                   <button type="button" className="reg-btn reg-btn--ghost-sm"
-                    onClick={() => setPerfs((ps) => [...ps, { projectName: "", clientName: "", contractAmount: "", signDate: "", description: "", proofFiles: [], paymentProofs: [] }])}>
+                    onClick={() => setPerfs((ps) => [...ps, { projectName: "", clientName: "", contractAmount: "", signDate: "", description: "", contractFirstPage: null, contractTocPage: null, contractSignPage: null, extraProofs: [], paymentProofs: [] }])}>
                     <Plus size={13} />添加业绩
                   </button>
                 </div>
@@ -1486,7 +1564,7 @@ export default function RegisterPage() {
                   <div className="sp-empty-panel">
                     <div className="sp-empty-icon"><Building2 size={22} strokeWidth={1.75} /></div>
                     <div className="sp-empty-text">暂无业绩</div>
-                    <div className="sp-empty-desc">可点击“添加业绩”填写代表性项目（含证明材料）</div>
+                    <div className="sp-empty-desc">点击“添加业绩”填写代表性项目，须至少填写 2 项</div>
                   </div>
                 )}
                 {perfs.map((p, i) => (
@@ -1499,38 +1577,76 @@ export default function RegisterPage() {
                     </div>
                     <div className="reg-form-grid">
                       {item(`perf-${i}-projectName`, "项目名称", inp(p.projectName, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, projectName: s } : x))), "如：XX水库泵站设备供货项目"), true)}
-                      {item(`perf-x-${i}-client`, "业主/客户", inp(p.clientName, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, clientName: s } : x))), "选填"))}
-                      {item(`perf-x-${i}-amount`, "合同金额", inp(p.contractAmount, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractAmount: s } : x))), "如：940 万元"))}
-                      {item(`perf-x-${i}-date`, "签订日期", <input type="date" className="reg-inp" value={p.signDate} onChange={(e) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, signDate: e.target.value } : x)))} />)}
+                      {item(`perf-x-${i}-client`, "业主/客户", inp(p.clientName, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, clientName: s } : x))), "业主/客户名称"), true)}
+                      {item(`perf-x-${i}-amount`, "合同金额", inp(p.contractAmount, (s) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractAmount: s } : x))), "如：940 万元"), true)}
+                      {item(`perf-x-${i}-date`, "签订日期", <input type="date" className="reg-inp" value={p.signDate} onChange={(e) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, signDate: e.target.value } : x)))} />, true)}
                     </div>
                     {item(`perf-x-${i}-desc`, "业绩描述", (
-                      <textarea className="reg-inp" rows={2} value={p.description} placeholder="选填：供货范围/工程内容等"
+                      <textarea className="reg-inp" rows={2} value={p.description} placeholder="供货范围/工程内容等"
                         onChange={(e) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} />
-                    ))}
-                    <div className={`reg-item${errors[`perf-${i}-proofFiles`] ? " has-error" : ""}`}>
-                      <label className="reg-label">证明材料 <i className="not-italic text-danger">*</i></label>
+                    ), true)}
+                    {/* 证明材料三张必传页（2026-12-09 用户裁定）：独立上传口，页别前缀进文件名（审核端平铺展示可辨认） */}
+                    <div className={`reg-item${errors[`perf-${i}-contractFirst`] || errors[`perf-${i}-contractToc`] || errors[`perf-${i}-contractSign`] ? " has-error" : ""}`}>
+                      <label className="reg-label">证明材料（合同首页、目录页、盖章签字页均须上传） <i className="not-italic text-danger">*</i></label>
+                      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+                        <div>
+                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>合同首页 <i className="not-italic text-danger">*</i></p>
+                          <SingleFile
+                            url={p.contractFirstPage?.url ?? ""}
+                            credentials={regUploadCredentials()}
+                            onPicked={(a) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractFirstPage: a ? { name: `合同首页·${a.originalName}`, url: a.url } : null } : x)))}
+                            onPreview={(t) => setFilePreview(t)}
+                          />
+                          {errors[`perf-${i}-contractFirst`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-contractFirst`]}</span>}
+                        </div>
+                        <div>
+                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>目录页 <i className="not-italic text-danger">*</i></p>
+                          <SingleFile
+                            url={p.contractTocPage?.url ?? ""}
+                            credentials={regUploadCredentials()}
+                            onPicked={(a) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractTocPage: a ? { name: `目录页·${a.originalName}`, url: a.url } : null } : x)))}
+                            onPreview={(t) => setFilePreview(t)}
+                          />
+                          {errors[`perf-${i}-contractToc`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-contractToc`]}</span>}
+                        </div>
+                        <div>
+                          <p className="mb-1 text-[11px] font-semibold" style={{ color: "var(--reg-ink, #1e293b)" }}>盖章签字页 <i className="not-italic text-danger">*</i></p>
+                          <SingleFile
+                            url={p.contractSignPage?.url ?? ""}
+                            credentials={regUploadCredentials()}
+                            onPicked={(a) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, contractSignPage: a ? { name: `盖章签字页·${a.originalName}`, url: a.url } : null } : x)))}
+                            onPreview={(t) => setFilePreview(t)}
+                          />
+                          {errors[`perf-${i}-contractSign`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-contractSign`]}</span>}
+                        </div>
+                      </div>
+                    </div>
+                    {/* 其他证明材料（选填）：三张必传页之外的佐证（如中标通知书） */}
+                    <div className="reg-item">
+                      <label className="reg-label">其他证明材料</label>
                       <MultiFiles
-                        value={p.proofFiles}
+                        value={p.extraProofs}
                         credentials={regUploadCredentials()}
-                        onChange={(v) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, proofFiles: v } : x)))}
-                        label="上传证明材料"
+                        onChange={(v) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, extraProofs: v } : x)))}
+                        label="上传其他证明材料"
                         onPreview={(t) => setFilePreview(t)}
                       />
-                      {errors[`perf-${i}-proofFiles`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-proofFiles`]}</span>}
                     </div>
-                    {/* 银行汇款凭证（2026-09-29 选填支撑材料）：佐证业绩真实性，存 proofFiles 并带 kind 标记 */}
-                    <div className="reg-item">
-                      <label className="reg-label">银行汇款凭证</label>
+                    {/* 银行汇款凭证/发票（2026-12-09 用户裁定必填：至少 1 份）：佐证合同履行，存 proofFiles 并带 kind 标记 */}
+                    <div className={`reg-item${errors[`perf-${i}-paymentProofs`] ? " has-error" : ""}`}>
+                      <label className="reg-label">银行汇款凭证 / 发票（至少上传 1 份） <i className="not-italic text-danger">*</i></label>
                       <MultiFiles
                         value={p.paymentProofs}
                         credentials={regUploadCredentials()}
                         onChange={(v) => setPerfs((ps) => ps.map((x, j) => (j === i ? { ...x, paymentProofs: v } : x)))}
-                        label="上传汇款凭证"
+                        label="上传汇款凭证或发票"
                         onPreview={(t) => setFilePreview(t)}
                       />
+                      {errors[`perf-${i}-paymentProofs`] && <span className="reg-error-text" role="alert">{errors[`perf-${i}-paymentProofs`]}</span>}
                     </div>
                   </div>
                 ))}
+                {errors.perfs && <span className="reg-error-text" role="alert">{errors.perfs}</span>}
               </section>
               </div>
             </div>
@@ -1565,7 +1681,7 @@ export default function RegisterPage() {
               <div className="reg-ov-sec">
                 <h4>联系人（{contacts.filter((c) => c.name.trim() || c.gender || c.phone.trim() || c.idCard.trim() || c.email.trim() || c.position.trim()).length}）</h4>
                 {contacts.filter((c) => c.name.trim() || c.gender || c.phone.trim() || c.idCard.trim() || c.email.trim() || c.position.trim()).map((c, i) => (
-                  <p key={i} className="reg-ov-line">{c.name || "未填写"}{c.gender ? ` · ${c.gender}` : ""} · {c.phone || "未填写"}{c.idCard ? ` · 身份证 ${c.idCard}` : ""}{c.position ? ` · ${c.position}` : ""}{c.isPrimary ? " · 主要" : ""}</p>
+                  <p key={i} className="reg-ov-line">{c.name || "未填写"}{c.gender ? ` · ${c.gender}` : ""} · {c.phone || "未填写"}{c.idCard ? ` · 身份证 ${c.idCard}` : ""}{c.position ? ` · ${c.position}` : ""}{c.email ? ` · ${c.email}` : ""}{c.isPrimary ? " · 主要" : ""}</p>
                 ))}
               </div>
               <div className="reg-ov-sec">
@@ -1582,9 +1698,9 @@ export default function RegisterPage() {
                 ))}
               </div>
               <div className="reg-ov-sec">
-                <h4>资质与履历 · 主体业绩（{perfs.filter((p) => p.projectName.trim()).length}，选填）</h4>
-                {perfs.length === 0 ? <p className="reg-ov-line">未填写（业绩为选填）</p> : perfs.filter((p) => p.projectName.trim()).map((p, i) => (
-                  <p key={i} className="reg-ov-line">{p.projectName}{p.clientName ? ` · ${p.clientName}` : ""}{p.contractAmount ? ` · ${p.contractAmount}` : ""} · 证明 {p.proofFiles.length} 份{p.paymentProofs.length ? ` · 汇款凭证 ${p.paymentProofs.length} 份` : ""}</p>
+                <h4>资质与履历 · 主体业绩（{perfs.filter((p) => p.projectName.trim()).length}）</h4>
+                {perfs.length === 0 ? <p className="reg-ov-line">未填写</p> : perfs.filter((p) => p.projectName.trim()).map((p, i) => (
+                  <p key={i} className="reg-ov-line">{p.projectName}{p.clientName ? ` · ${p.clientName}` : ""}{p.contractAmount ? ` · ${p.contractAmount}` : ""} · 证明 {[p.contractFirstPage, p.contractTocPage, p.contractSignPage].filter(Boolean).length + p.extraProofs.length} 份 · 汇款/发票 {p.paymentProofs.length} 份</p>
                 ))}
               </div>
 
@@ -1597,6 +1713,23 @@ export default function RegisterPage() {
             {submissionError && <p className="reg-submit-error" role="alert">{submissionError}</p>}
       {/* 注册全流程文件窗口预览（2026-10-09）：本地 objectURL，图片/PDF 内嵌渲染 */}
       <FilePreviewModal target={filePreview} onClose={() => setFilePreview(null)} />
+      {/* 资质材料软提醒（2026-12-10）：仅营业执照时提交前确认——仍要提交放行、去补充资质跳回资质步 */}
+      <SpDialog
+        open={qualReminderOpen}
+        onClose={() => settleQualReminder(false)}
+        title="资质材料提醒"
+        icon={FileWarning}
+        width={440}
+        footer={(
+          <>
+            <SpButton variant="soft" onClick={() => settleQualReminder(true)}>仍要提交</SpButton>
+            <SpButton variant="primary" onClick={() => { setStep(3); settleQualReminder(false); }}>去补充资质</SpButton>
+          </>
+        )}
+      >
+        <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">目前仅上传了营业执照，资质不全将影响数据完整性与后续匹配。</p>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--muted-foreground)]">建议在「资质与履历」中补充：资质证书、体系认证、代理证书、检验检测报告等材料。</p>
+      </SpDialog>
     </RegistrationShell>
   );
 }

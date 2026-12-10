@@ -135,8 +135,14 @@ describe('专家库的破坏性动作与留痕（审计第 4 处）', () => {
   }, 60000);
 
   afterAll(async () => {
-    await purgeFixtures(prisma);
-    await app.close();
+    try {
+      await purgeFixtures(prisma);
+    } finally {
+      await app.close();
+      // PrismaService 没有销毁钩子，app.close() 不会断开连接池。同一个 jest 进程里后面的套件还要连库，
+      // 而 CI 的数据库只有 100 个连接、起整套应用的套件逐个累积——这里显式断开（2026-12-09）。
+      await prisma.$disconnect();
+    }
   }, 60000);
 
   describe('种子导入已下线', () => {

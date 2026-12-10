@@ -223,6 +223,8 @@ E2E suites (`apps/api/test/`): `auth`, `bid`, `supplier`, `upload` — each logs
 
 > **jest + ESM-only deps (pnpm):** `jest.config.js` 与 `test/jest-e2e.json` 用两条互补的 `transformIgnorePatterns`（pnpm 的 `.pnpm/<pkg>@<ver>/node_modules/<pkg>/` 含两段 `node_modules`，单正则会回溯误判）+ ts-jest `allowJs`，转译 ESM-only 依赖（`htmlparser2` / `@paralleldrive/cuid2` / `@noble/hashes`）。**新增 ESM-only 依赖导致测试报 `Cannot use import statement` → 加进两份 allowlist。** `test:e2e` 带 `--forceExit`（Nest 留有 Redis/BullMQ handle）。
 
+> **端到端用例与数据库连接（2026-12-10）**：`PrismaService` 带销毁钩子——`app.close()` 会断开应用自己的连接池；用例里**自己另建的** `PrismaClient`（探针、准备数据用的）要自己 `$disconnect()`。CI 的数据库上限 100 个连接，每个连接池的上限随核数走（默认物理核数×2+1）：远端 e2e 在末尾几个套件报 `too many clients already`，先查是不是哪份用例漏了连接，别去改那几个套件（2026-12-09 实录）。本机核数多、每份用例的池更大，余量比 CI 还紧——本机全量跑不出 CI 的结论；量一份用例漏不漏，让最小的探针文件排在同一个 jest 进程的最后数 `pg_stat_activity`。jest 的默认缓存目录是 `<临时目录>/jest_<用户号的 36 进制>`（本机 `/tmp/jest_rs`），全机共用——`--clearCache` 会把别的会话的缓存一起清掉，要清先给自己的工作区单独的 `--cacheDirectory`。
+
 ## Seed Data
 
 `pnpm db:seed` is **idempotent and destructive** — it `TRUNCATE ... RESTART IDENTITY CASCADE` on all business tables, then reloads from JSON snapshots at `apps/api/prisma/seed-data/*.json`. Edit the JSON snapshots to change seed data; `seed.ts` just orchestrates the load.
