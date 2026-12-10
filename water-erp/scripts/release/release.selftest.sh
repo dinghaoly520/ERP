@@ -339,10 +339,11 @@ COPY main.py ocr_engine.py \
      online_ocr.py \
      config_gpu.yaml .
 # COPY commented.out .
+COPY --chown=1000:1000 flagged.txt /app/
 COPY test_main.py ./
 DF
-check "进镜像的文件：COPY 的源（续行拼起来）＋ requirements-prod.txt ＋ Dockerfile；目标、注释掉的不算，重复的只列一次" \
-    "requirements-prod.txt main.py ocr_engine.py online_ocr.py config_gpu.yaml test_main.py Dockerfile" \
+check "进镜像的文件：COPY 的源（续行拼起来）＋ requirements-prod.txt ＋ Dockerfile；目标、注释掉的不算，--chown 之类参数不算，重复的只列一次" \
+    "requirements-prod.txt main.py ocr_engine.py online_ocr.py config_gpu.yaml flagged.txt test_main.py Dockerfile" \
     "$(ocr_image_sources "$T/svc" | tr '\n' ' ' | sed 's/ $//')"
 real="$(ocr_image_sources "$HERE/../../services/ocr" | tr '\n' ' ')"
 check "仓库里现在的清单：Dockerfile、requirements-prod.txt、main.py、online_ocr.py、难页补救的四个模块都在" "" \
@@ -351,6 +352,16 @@ check "仓库里现在的清单：Dockerfile、requirements-prod.txt、main.py�
 
 check "10-pack-preflight.sh 接上了：默认标签取自版本号、同标签的旧包按进镜像的文件比对" 2 \
     "$(grep -cE 'ocr_service_version "|ocr_image_sources "' "$HERE/10-pack-preflight.sh")"
+# 仓库里现在的 Dockerfile：bash 的 ocr_image_sources 与 test_dockerfile.copied_files() 两个实现必须对得上——
+# Dockerfile 改了写法（JSON 数组、参数、续行）时哪一边认错了，这一条就红（评审 Minor 8）
+if have_cmd python3; then
+    py="$( (cd "$HERE/../../services/ocr" && python3 -c 'import test_dockerfile; print("\n".join(sorted(test_dockerfile.copied_files())))') 2>/dev/null || true)"
+    sh="$(ocr_image_sources "$HERE/../../services/ocr" | grep -vEx 'Dockerfile' | sort | paste -sd' ')"
+    check "仓库里现在的 Dockerfile：ocr_image_sources 与 test_dockerfile.copied_files() 列出同一份清单" \
+        "$(printf '%s\n' "$py" | paste -sd' ')" "$sh"
+else
+    info "（本机没有 python3，跳过 ocr_image_sources 与 copied_files() 的对照那一条）"
+fi
 # ══ 7 识别服务的单测（第 1 步出包前的闸；用一个假的解释器试各种结果，不跑真单测）═══════
 say "7 识别服务的单测（假的解释器）"
 mkvenv() { # $1=目录 $2=假的 python 里接着执行的几行

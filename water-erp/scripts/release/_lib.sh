@@ -886,7 +886,8 @@ ocr_service_version() {
 }
 
 # ocr_image_sources <services/ocr 目录> → 每行一个会进镜像的文件（相对这个目录）：Dockerfile 里 COPY 的源文件
-# （续行也算，目标不算）＋ requirements-prod.txt ＋ Dockerfile。「识别镜像的代码变没变」看的就是这些
+# （续行也算，目标不算，--chown 之类参数不算——与 test_dockerfile.py 的 copied_files() 同一口径，自测有对照）＋
+# requirements-prod.txt ＋ Dockerfile。「识别镜像的代码变没变」看的就是这些
 ocr_image_sources() {
     {
         awk '
@@ -894,7 +895,7 @@ ocr_image_sources() {
             incopy {
                 line = $0; sub(/\\$/, "", line)
                 m = split(line, w, /[[:space:]]+/)
-                for (i = 1; i <= m; i++) if (w[i] != "" && w[i] != "COPY") toks[++n] = w[i]
+                for (i = 1; i <= m; i++) if (w[i] != "" && w[i] != "COPY" && w[i] !~ /^--/) toks[++n] = w[i]
                 if ($0 ~ /\\$/) next
                 for (i = 1; i < n; i++) print toks[i]
                 incopy = 0
