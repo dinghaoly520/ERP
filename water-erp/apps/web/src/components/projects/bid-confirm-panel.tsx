@@ -66,6 +66,7 @@ import {
 import { confirmDialog } from '@/components/catalog/confirm-dialog';
 import { ApiError, userFacingMessage } from '@water-erp/client';
 import { getRsvpList, downloadParticipationExport, type RsvpListItem, type RsvpListResult } from '@/lib/api/supplier';
+import { uploadProjectStageAttachment } from '@/lib/api/project-management';
 import { downloadExtractionExport } from '@/lib/api/expert';
 import { registerArchiveTransfer, downloadRegulatoryExport } from '@/lib/api/bid';
 import { fetchCurrentUser } from '@/lib/api/auth';
@@ -1320,7 +1321,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                   <EvaluationHandoverBlock bidProjectId={bpId} detail={detail} />
                   <ArchiveBlock bidProjectId={bpId} detail={detail} onChanged={refreshDetail} readOnly={viewOnly} />
                   {/* A1: 公示期状态指示（归档后显示） */}
-                  {detail?.stage === 'ARCHIVED' && <PublicityBanner bidProjectId={bpId} detail={detail} readOnly={viewOnly} />}
+                  {detail?.stage === 'ARCHIVED' && <PublicityBanner bidProjectId={bpId} detail={detail} readOnly={viewOnly} pmProject={project ? { id: project.id, currentRound: project.currentRound ?? 1 } : null} />}
                   {/* B2: 流标串联——abort + 归档一步完成；公告经 onPublishNotice 完成后发布 */}
                   <AbortDialog
                     bidProjectId={bpId}
@@ -1660,7 +1661,9 @@ const PUBLICITY_CARRIER_LABEL: Record<string, string> = {
 };
 
 /** A1+A3: 公示期状态指示 + 中标通知书推送——归档后显示公示倒计时 / 期满可发通知书 */
-function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjectId: string; detail: BidProjectDetail | null; readOnly?: boolean }) {
+function PublicityBanner({ bidProjectId, detail, readOnly = false, pmProject }: { bidProjectId: string; detail: BidProjectDetail | null; readOnly?: boolean; pmProject?: { id: string; currentRound: number } | null }) {
+  // 回传失败提示（banner 无外层 showToast——自建轻量 toast）
+  const [attachToast, setAttachToast] = useState<string | null>(null);
   const [status, setStatus] = useState<PublicityStatus | null>(null);
   const [letters, setLetters] = useState<AwardLetterStatus[]>([]);
   const [delivering, setDelivering] = useState(false);
@@ -1729,6 +1732,7 @@ function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjec
         },
         ...(sunshineOn && sunshineConfig ? { sunshineResult: sunshineConfig } : {}),
       });
+      await attachToAwardStage(letterFile!, winner.supplierName);
       setLetterFile(null);
       refresh();
     } catch (error) {
@@ -1769,6 +1773,18 @@ function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjec
     return legacy ? [legacy] : [];
   })();
   const winner = winnerRows[0];
+  /** 发出后回传「定标」步骤（2026-12-10 用户裁定：发布中标通知书即上传到该步骤）——
+   *  与通知书制作弹窗（NotificationLetterDialog 3.5）同口径；非阻塞：失败仅提示 */
+  const attachToAwardStage = async (file: File, supplierName: string) => {
+    if (!pmProject) return;
+    try {
+      await uploadProjectStageAttachment(pmProject.id, 'AWARD_DECISION', file, pmProject.currentRound);
+    } catch (e) {
+      setAttachToast(`通知书（${supplierName}）已发出，但回传「定标」阶段附件失败：${userFacingMessage(e, '请手动补传')}`);
+      setTimeout(() => setAttachToast(null), 6000);
+    }
+  };
+
   const deliverOne = async (w: { supplierId: string; supplierName: string; bidPrice?: string | null }, file: File | null) => {
     const validationError = validateAwardLetterFile(file);
     if (validationError || !file) {
@@ -1794,6 +1810,7 @@ function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjec
         },
         ...(sunshineOn && sunshineConfig ? { sunshineResult: sunshineConfig } : {}),
       });
+      await attachToAwardStage(file, w.supplierName);
       setMultiLetterFiles((prev) => ({ ...prev, [w.supplierId]: null }));
       refresh();
     } catch (error) {
@@ -1806,6 +1823,12 @@ function PublicityBanner({ bidProjectId, detail, readOnly = false }: { bidProjec
 
   return (
     <div className="space-y-2">
+      {attachToast && (
+        <div className="wb-alert wb-alert--danger flex items-start gap-2 !p-3" role="alert">
+          <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+          <span className="text-xs leading-5">{attachToast}</span>
+        </div>
+      )}
       {!status.hasPublicity ? (
         <div className="wb-alert wb-alert--info flex items-center gap-2 !p-3">
           <Clock size={14} strokeWidth={1.5} className="shrink-0" />

@@ -1611,12 +1611,16 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
         if (project) saveWizardState(project.id, category, { draft: finalDraft as Record<string, string> });
       }
 
-      // 4. 把生成的公告 docx 上传到项目 PUBLIC_ANNOUNCEMENT 阶段
+      // 4. 把生成的公告 docx 上传到对应项目阶段：中标公告（2026-12-10 用户裁定「发布即上传到
+      //  定标步骤」）挂 AWARD_DECISION（按当前轮，与通知书回传同口径）；其余类别维持
+      //  PUBLIC_ANNOUNCEMENT（04 公告公示）
       try {
         const docFile = new File([blob], fileName, {
           type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         });
-        const uploaded = await uploadProjectStageAttachment(project!.id, 'PUBLIC_ANNOUNCEMENT', docFile, undefined, {
+        const targetStage = category === 'winning_bid' ? 'AWARD_DECISION' : 'PUBLIC_ANNOUNCEMENT';
+        const targetRound = category === 'winning_bid' ? (project!.currentRound ?? 1) : undefined;
+        const uploaded = await uploadProjectStageAttachment(project!.id, targetStage, docFile, targetRound, {
           onProgress: (l, t) => setPubUp({ label: fileName, pct: t > 0 ? Math.round((l / t) * 100) : 0 }),
         });
         onStageAttachmentUploaded?.(uploaded);
