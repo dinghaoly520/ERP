@@ -1298,7 +1298,7 @@ describe('SupplierPortalService', () => {
     // 必然 403 的 /api/upload/files/<id> 入口（下载口只放行受邀，拒绝得对）——详情页多挂了。
     describe('采购邀请书文件预览只挂名册内（136j）', () => {
       const future = new Date(Date.now() + 3600_000);
-      /** 谈判项目底座：无关联公告（谈判不发布 BID_NOTICE）、已导出采购邀请书文件。 */
+      /** 无公告的邀请型项目底座（存量谈判项目等）：已导出采购邀请书文件。 */
       const negoProject = {
         id: 'p-nego', companyId: 'co-mine', projectCode: 'SWHI-TP-1', projectManagementItemId: null,
         procurementMethod: '谈判采购', name: '谈判项目', stage: 'SUBMIT',
@@ -1320,15 +1320,28 @@ describe('SupplierPortalService', () => {
         prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
         const r: any = await service.getBidProject('p-nego', 'sup-1');
         expect(r.invitationLetter).toBeUndefined();
+        // 名册查询按「本项目 + 本供应商」取（136j 评审建议 1：这条查询同时守澄清剥离与邀请书）
+        expect(prisma.bidSupplier.findFirst).toHaveBeenCalledWith({
+          where: { projectId: 'p-nego', supplierId: 'sup-1' }, select: { id: true },
+        });
       });
 
-      it('名册内（受邀）：照挂 kind=file（下载口放行受邀，预览可用）', async () => {
+      it('名册内（受邀）：照挂 kind=file（预览可用；下载口放行另由 upload 侧用例钉）', async () => {
         baseMocks();
         prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs-1' });
         const r: any = await service.getBidProject('p-nego', 'sup-1');
         expect(r.invitationLetter).toEqual({
           kind: 'file', fileAssetId: 'fa-letter', url: '/api/upload/files/fa-letter', fileName: '采购邀请书.docx',
         });
+        expect(prisma.bidSupplier.findFirst).toHaveBeenCalledWith({
+          where: { projectId: 'p-nego', supplierId: 'sup-1' }, select: { id: true },
+        });
+      });
+
+      it('无 supplierId（非供应商调用路径）：member 恒 null，不挂文件邀请书（本提交收掉的行为）', async () => {
+        baseMocks();
+        const r: any = await service.getBidProject('p-nego');
+        expect(r.invitationLetter).toBeUndefined();
       });
 
       it('名册外的 RSVP 回执摘要分支不受影响：本人回执照常挂 kind=rsvp（只收文件分支）', async () => {
