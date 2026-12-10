@@ -21,6 +21,8 @@ import { CreateEvaluationDto } from './dto/create-evaluation.dto';
 import { NegotiationConfigDto } from './dto/negotiation-config.dto';
 import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChangeFieldLabel } from './supplier-change-fields';
 import { validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned, type ConvertFullData } from './convert-to-regular.util';
+import { assertNoPendingChange } from './change-request-duplicate.util';
+import { assertPerformanceChangeAcceptable, existingFromSnapshot, loadExistingPerformances, parsePerformanceChangeRows } from './performance-change-rules.util';
 import { assertCreditCodeChangeable } from './credit-code-change.util';
 import { buildSupplierPortrait } from './supplier-portrait.util';
 import { generateBusinessTags, TAG_MAX, TAG_MIN } from './business-tags';
@@ -3009,13 +3011,14 @@ export class SupplierService {
       await assertCreditCodeChangeable(this.prisma, supplier, dto.newValue);
     }
 
-    // 同字段已有 PENDING 变更时拒绝——避免审核列表重复项 + 反复群发通知风暴。
-    const dupPending = await this.prisma.supplierChangeRecord.findFirst({
-      where: { supplierId, fieldName: dto.fieldName, status: 'PENDING' },
-      select: { id: true },
-    });
-    if (dupPending) {
-      throw new BadRequestException({ error: '该字段已有待审核的变更申请，请等待审核结果', code: 'DUPLICATE_PENDING_CHANGE' });
+    // 同字段已有待审变更时拒绝——避免审核列表重复项 + 反复群发通知风暴。
+    // 2026-12-10 收口到共用实现：门户路由此前漏了这道闸（用户裁定「拦下重复提交」），两条路由同一把尺、同码同话
+    await assertNoPendingChange(this.prisma, supplierId, dto.fieldName);
+
+    // 业绩变更口径（2026-12-10 用户裁定「新增按注册口径，存量不强制」）：提交时点按接口侧的尺校验，
+    // 与门户路由同一把尺；审批时点用原值快照再校一遍
+    if (dto.fieldName === 'performances') {
+      assertPerformanceChangeAcceptable(parsePerformanceChangeRows(dto.newValue), await loadExistingPerformances(this.prisma, supplierId));
     }
 
     // 聚合字段（关系表/数组列）取不到列值——改取当前行快照作原值（2026-12-02，见 util 注释）
@@ -3183,17 +3186,15 @@ export class SupplierService {
         let parsed: any[];
         try { parsed = JSON.parse(change.newValue || '[]'); if (!Array.isArray(parsed)) throw new Error(); }
         catch { throw new BadRequestException({ error: '业绩格式不正确', code: 'INVALID_PERFORMANCES' }); }
+        // 业绩变更口径（2026-12-10 用户裁定「新增按注册口径，存量不强制」）：审批时点再校一遍——
+        // 「存量」取提交时落的原值快照；没有快照的老记录判不出新增，只做最小校验
+        // （项目名称必填、至少一份非汇款证明；此前只看证明材料有没有，汇款凭证单独一份也算）
+        assertPerformanceChangeAcceptable(parsed, existingFromSnapshot(change.oldValue));
         // 只替换供应商自报业绩行（A-213 奖惩记录 recordType=reward/punishment 同表共存，
         // :3005 管理端录入）——此前 deleteMany 全表会把奖惩行随一次业绩变更审批静默抹掉
         await tx.supplierPerformance.deleteMany({ where: { supplierId: change.supplierId, recordType: 'performance' } });
         for (const p of parsed) {
-          if (!p?.projectName) {
-            throw new BadRequestException({ error: '业绩项目名称必填', code: 'INVALID_PERFORMANCES' });
-          }
           const proofFiles = Array.isArray(p.proofFiles) ? p.proofFiles : [];
-          if (proofFiles.length === 0) {
-            throw new BadRequestException({ error: '业绩须包含证明材料', code: 'INVALID_PERFORMANCES' });
-          }
           await tx.supplierPerformance.create({
             data: {
               supplierId: change.supplierId,

@@ -19,7 +19,7 @@ describe('SupplierPortalService 资料变更·社保参保人数', () => {
       },
       user: { findMany: jest.fn().mockResolvedValue([]) },
       notification: { create: jest.fn().mockResolvedValue({}) },
-      supplierChangeRecord: { create: jest.fn().mockResolvedValue({ id: 'chg-1' }) },
+      supplierChangeRecord: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'chg-1' }) }, // findFirst：同字段待审查重（默认无）
     };
     service = Object.create(SupplierPortalService.prototype) as SupplierPortalService;
     Object.assign(service, { prisma, notifications: undefined });

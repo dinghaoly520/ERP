@@ -30,6 +30,8 @@ import { sealField, openField } from '../common/crypto/field-crypto';
 import { sealChangeValue, openChangeValue } from '../supplier/change-record-pii';
 import { captureChangeOldValue } from '../supplier/change-old-value.util';
 import { CONVERT_PAYLOAD_VERSION, validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned } from '../supplier/convert-to-regular.util';
+import { assertNoPendingChange } from '../supplier/change-request-duplicate.util';
+import { assertPerformanceChangeAcceptable, loadExistingPerformances, parsePerformanceChangeRows } from '../supplier/performance-change-rules.util';
 import { openPii, openPiiForMask, sealPii, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { assertContactPhonesUnique, assertPrimaryContactMatchesAccount } from '../supplier/contact-phone-unique';
 import { SignatureService } from '../common/crypto/signature.service';
@@ -1288,6 +1290,16 @@ export class SupplierPortalService {
     // 不落一条注定审批失败的悬死记录（审批时点另有同款校验，不信任提交时点）
     if (dto.fieldName === 'socialInsuranceHeadcount' && parseHeadcountChangeValue(dto.newValue) === null) {
       throw new BadRequestException({ error: '社保参保人数须为正整数', code: 'INVALID_HEADCOUNT' });
+    }
+
+    // 同字段已有待审变更时拒绝（2026-12-10 用户裁定「拦下重复提交」）：与 :3005 直连路由同一把尺——
+    // 此前只有那条路由有这道闸，门户这条漏了，可以反复提交同一字段、审批列表出现两套一样的记录
+    await assertNoPendingChange(this.prisma, supplierId, dto.fieldName);
+
+    // 业绩变更口径（2026-12-10 用户裁定「新增按注册口径，存量不强制」）：提交时点按接口侧的尺校验，
+    // 此前只靠页面把关，直接调接口仍能提交简略的新增业绩；审批时点用原值快照再校一遍
+    if (dto.fieldName === 'performances') {
+      assertPerformanceChangeAcceptable(parsePerformanceChangeRows(dto.newValue), await loadExistingPerformances(this.prisma, supplierId));
     }
 
     // 统一社会信用代码四闸（2026-11-10 放开变更）：格式/同值/全库查重/登录名占用——
@@ -4597,7 +4609,7 @@ export class SupplierPortalService {
     const basicTotal = 17;
     let basicFilled = 0;
     const basicItems: Array<[string, any, number]> = [
-      ['企业名称', supplier.name, 3],
+      ['公司名称', supplier.name, 3],
       ['统一社会信用代码', supplier.creditCode, 3],
       ['机构代码', supplier.organizationCode, 3],
       ['公司体制类型', supplier.enterpriseType, 2],
@@ -4606,14 +4618,14 @@ export class SupplierPortalService {
       ['法人联系电话', supplier.legalPersonPhone, 3],
       ['注册地址', supplier.registeredAddress, 2],
       ['详细地址', supplier.detailedAddress, 3],
-      ['经营范围', supplier.businessScope, 2],
-      ['公司logo', supplier.logoUrl, 3],
+      ['主要经营业务范围', supplier.businessScope, 2],
+      ['公司标志', supplier.logoUrl, 3],
       ['国别', supplier.country, 3],
       ['所属行政区域', supplier.region, 3],
-      ['注册资本', supplier.registeredCapital, 2],
-      ['所属行业', supplier.industry, 3],
+      ['注册资金', supplier.registeredCapital, 2],
+      ['所属的国民经济行业', supplier.industry, 3],
       ['公司邮箱', supplier.companyEmail, 3],
-      ['公司官网', supplier.companyWebsite, 3],
+      ['公司官网地址', supplier.companyWebsite, 3],
     ];
     for (const [label, value, pts] of basicItems) {
       if (value !== null && value !== undefined && String(value).trim() !== '') { basicScore += pts; basicFilled++; }

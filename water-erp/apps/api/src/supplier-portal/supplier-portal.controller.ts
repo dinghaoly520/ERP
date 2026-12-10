@@ -11,7 +11,6 @@ import { CreateContactDto } from '../supplier/dto/create-contact.dto';
 import { UpdateContactDto } from '../supplier/dto/update-contact.dto';
 import { CreateQualificationDto } from '../supplier/dto/create-qualification.dto';
 import { CreateChangeRequestDto } from '../supplier/dto/create-change-request.dto';
-import { assertNoPendingChange } from './change-request-duplicate.util';
 import { ConvertToRegularDto } from './dto/convert-to-regular.dto';
 import { SaveBidDraftDto, SubmitBidDto, SignReceiptDto } from './dto/bid-submission.dto';
 import { OpeningConfirmDto } from './dto/opening-confirm.dto';
@@ -288,8 +287,6 @@ export class SupplierPortalController {
   @ApiOperation({ summary: '提交变更申请' })
   async createChangeRequest(@Request() req: any, @Body() dto: CreateChangeRequestDto) {
     const supplierId = await this.getSupplierId(req.user.sub);
-    // 同字段已有待审批的变更时拒绝（2026-12-10 用户裁定「拦下重复提交」）——闸在 controller 层
-    await assertNoPendingChange(this.prisma, supplierId, dto.fieldName);
     return this.portalService.createChangeRequest(supplierId, req.user.sub, dto);
   }
 

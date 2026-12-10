@@ -26,7 +26,7 @@ describe('SupplierPortalService 资料变更·聚合字段原值快照', () => {
       supplier: { findUnique: jest.fn().mockResolvedValue(supplierFixture) },
       user: { findMany: jest.fn().mockResolvedValue([]) }, // notifyChangeReviewers 收件人解析（admin 兜底空）
       notification: { create: jest.fn().mockResolvedValue({}) },
-      supplierChangeRecord: { create: jest.fn().mockResolvedValue({ id: 'chg-1' }) },
+      supplierChangeRecord: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'chg-1' }) }, // findFirst：同字段待审查重（默认无）
       supplierPerformance: { findMany: jest.fn().mockResolvedValue([
         {
           projectName: '存量业绩一', clientName: '甲公司', contractAmount: '100',
@@ -52,8 +52,17 @@ describe('SupplierPortalService 资料变更·聚合字段原值快照', () => {
       fieldLabel: '主体业绩',
       newValue: JSON.stringify([
         { projectName: '存量业绩一', clientName: '甲公司', contractAmount: '100', signDate: '2026-01-05', description: '', proofFiles: [{ name: '证明.pdf', url: '/api/upload/files/p1' }] },
-        { projectName: '存量业绩二', clientName: '', contractAmount: '', signDate: '', description: '说明', proofFiles: [] },
-        { projectName: '合同验收', clientName: '四川水勘勘测设计研究有限公司', contractAmount: '450000', signDate: '2026-11-30', description: '', proofFiles: [{ name: '验收单.pdf', url: '/api/upload/files/x' }] },
+        // 存量行不强制补三张页，但与页面口径一致须有一份证明（2026-12-10 接口侧同尺）
+        { projectName: '存量业绩二', clientName: '', contractAmount: '', signDate: '', description: '说明', proofFiles: [{ name: '补充证明.pdf', url: '/api/upload/files/p2' }] },
+        // 新增行（名称不在库里）按注册口径：全字段 + 三张必传页 + 汇款/发票
+        { projectName: '合同验收', clientName: '四川水勘勘测设计研究有限公司', contractAmount: '450000', signDate: '2026-11-30', description: '设备验收',
+          proofFiles: [
+            { name: '合同首页·a.pdf', url: '/api/upload/files/f1', kind: 'contract_first' },
+            { name: '目录页·b.pdf', url: '/api/upload/files/f2', kind: 'contract_toc' },
+            { name: '盖章签字页·c.pdf', url: '/api/upload/files/f3', kind: 'contract_sign' },
+            { name: '验收单.pdf', url: '/api/upload/files/x' },
+            { name: '发票.pdf', url: '/api/upload/files/p', kind: 'payment' },
+          ] },
       ]),
       reason: '履约档案转入：合同验收',
     });
