@@ -67,7 +67,7 @@ describe('SupplierPortalService 资料变更·聚合字段原值快照', () => {
       { projectName: '存量业绩二', clientName: '', contractAmount: '', signDate: '', description: '说明', proofFiles: [] },
     ]);
     expect(data.newValue).toContain('合同验收');
-    expect(data.fieldLabel).toBe('业绩信息'); // 服务端词表归一
+    expect(data.fieldLabel).toBe('主体业绩'); // 服务端词表归一（2026-12-10 起与门户「主体业绩」同叫法）
   });
 
   it('bankAccounts：原值=当前账户行快照（密封 accountNo 透传不再二次密封）', async () => {
