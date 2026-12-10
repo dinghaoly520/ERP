@@ -268,6 +268,7 @@ function SnapshotDetail({ record: r }: { record: ApprovalRecord }) {
         <SnapshotItem label="法定代表人身份证号" value={r.snapshot.legalPersonIdCard} mono copyable />
         <SnapshotItem label="法人联系电话" value={r.snapshot.legalPersonPhone} mono copyable />
         <SnapshotItem label="注册资本" value={r.snapshot.registeredCapital} />
+        <SnapshotItem label="社保参保人数" value={r.snapshot.socialInsuranceHeadcount != null ? String(r.snapshot.socialInsuranceHeadcount) : undefined} />
         <SnapshotItem label="国别" value={r.snapshot.country} />
         <SnapshotItem label="行政区域" value={r.snapshot.region} />
         <SnapshotItem label="公司邮箱" value={r.snapshot.companyEmail} copyable />

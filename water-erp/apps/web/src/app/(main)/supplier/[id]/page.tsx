@@ -681,6 +681,7 @@ export default function SupplierDetailPage() {
                 <FieldGroup label="注册与资质" />
                 <InfoField label="注册资金" value={supplier.registeredCapital} />
                 <InfoField label="成立日期" value={supplier.establishedDate ? new Date(supplier.establishedDate).toLocaleDateString('zh-CN') : null} />
+                <InfoField label="社保参保人数" value={supplier.socialInsuranceHeadcount != null ? String(supplier.socialInsuranceHeadcount) : null} />
                 <InfoField label="机构代码" value={supplier.organizationCode} mono copy={{ label: '机构代码' }} />
                 <InfoField label="行政区域" value={supplier.region} />
 

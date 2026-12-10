@@ -62,6 +62,10 @@ const STATUS_TABS = [
 ] as const;
 const PAGE_SIZE = 8;
 
+/** 企业信用材料类型（2026-12-10 注册第 5 步「企业信用」）：这五类资质行从「资质证照」拆出到独立
+ *  「企业信用」节（与「法定代表人身份证」拆出归法人信息节同款）；前三类注册必传、后两类选传 */
+const CREDIT_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明', '失信及严重违法查询截图', '无重大违法承诺书'];
+
 /* 审批中心三 panel（2026-10-16 增「加入审批」；2026-11-10 并轨退库轨：供应商自主申请加入/退出本公司的三级审批件） */
 const PANEL_TABS = [
   { key: 'registration', label: '注册审批' },
@@ -838,7 +842,8 @@ function RegistrationPanel({ myRole, onChanged, preselectId }: { myRole?: string
 
               {/* 分段二～N：注册申请资料——按注册向导分节（2026-11-20 用户裁定：审批展示与
                   注册填报同构——企业信息→法人信息→公司联系方式→业务标签→联系人→银行账户→
-                  资质证照→主体业绩；材料图片直接平铺，点击放大/旋转，不再收进「查看文件」按钮） */}
+                  资质证照→企业信用（2026-12-10 新增）→主体业绩；材料图片直接平铺，点击放大/旋转，
+                  不再收进「查看文件」按钮） */}
               {full === null ? (
                 <div className="rc-section"><div className="rc-section-label">企业信息</div>
                   <div className="flex flex-col gap-2"><div className="rc-skel h-3 w-2/3" /><div className="rc-skel h-3 w-1/2" /><div className="rc-skel h-3 w-3/5" /></div>
@@ -846,10 +851,12 @@ function RegistrationPanel({ myRole, onChanged, preselectId }: { myRole?: string
               ) : (() => {
                 const w = full as SupplierWithParts;
                 const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString('zh-CN') : null);
-                // 身份证行拆出归「法人信息」节（注册时在法人信息区上传），其余资质按原序展示
+                // 身份证行拆出归「法人信息」节（注册时在法人信息区上传），企业信用材料拆出归
+                // 「企业信用」节（2026-12-10 注册第 5 步），其余资质按原序留在「资质证照」
                 const quals = w.qualifications ?? [];
                 const legalIdQual = quals.find(q => q.type === '法定代表人身份证');
-                const otherQuals = quals.filter(q => q !== legalIdQual);
+                const creditQuals = quals.filter(q => CREDIT_QUAL_TYPES.includes(q.type));
+                const otherQuals = quals.filter(q => q !== legalIdQual && !CREDIT_QUAL_TYPES.includes(q.type));
                 const legalIdBack = (legalIdQual?.attachments ?? []).find(a => a?.url);
                 const contacts = w.contacts ?? [];
                 const banks = w.bankAccounts ?? [];
@@ -993,6 +1000,37 @@ function RegistrationPanel({ myRole, onChanged, preselectId }: { myRole?: string
                         ))}
                       </div>
                     ) : <span className="text-[10px] text-[var(--muted-foreground)]">未提交其他资质证照</span>}
+                  </div>
+
+                  {/* 企业信用（注册第 5 步，2026-12-10 新增：信用/纳税/社保材料与参保人数独立成节，结构同「资质证照」） */}
+                  <div className="rc-section">
+                    <div className="rc-section-label">企业信用
+                      <span className="ml-1.5 font-normal normal-case tracking-normal">信用中国截图、纳税证明、社保缴纳证明为注册必传项</span>
+                    </div>
+                    {/* 社保参保人数随材料出在本节：注册填报时它就在企业信用这一步（审批展示与填报同构） */}
+                    <dl className="rc-field-grid">
+                      <RCField k="社保参保人数" v={w.socialInsuranceHeadcount != null ? String(w.socialInsuranceHeadcount) : undefined} />
+                    </dl>
+                    {creditQuals.length > 0 ? (
+                      <div className="flex flex-col gap-2">
+                        {creditQuals.map(q => (
+                          <div key={q.id} className="rounded-xl p-2.5" style={{ background: 'oklch(0.965 0.012 258 / 0.55)' }}>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] leading-4">
+                              <span className="rc-stage-chip" style={{ '--rc-accent': 'var(--accent)' } as React.CSSProperties}>{q.type}</span>
+                              <span className="font-semibold text-[var(--foreground)]">{q.name}</span>
+                            </div>
+                            {(q.fileUrl || (q.attachments ?? []).some(a => a?.url)) && (
+                              <div className="mt-2 flex flex-wrap gap-2.5">
+                                {q.fileUrl && <MediaThumb url={q.fileUrl} name={q.name} caption="材料原件" />}
+                                {(q.attachments ?? []).filter(a => a?.url).map((a, ai) => (
+                                  <MediaThumb key={`${q.id}-att-${ai}`} url={a.url} name={a.name || `附加材料${ai + 1}`} />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : <span className="text-[10px] text-[var(--muted-foreground)]">未提交企业信用材料</span>}
                   </div>
 
                   {/* 主体业绩（注册第 4 部分：证明材料平铺） */}

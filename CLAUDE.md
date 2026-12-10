@@ -59,6 +59,8 @@ The public-facing landing page. Features a hero banner with water-themed imagery
 Self-service portal for suppliers. Supports registration (with enterprise info + qualification uploads), browsing bid opportunities, submitting encrypted bids, viewing bid progress, managing company profile/contacts/qualifications, and requesting change approvals.
 
 **Tech:** Next.js 16 App Router + React 19 + Tailwind v4（视图类名沿用迁移时的 sp-*/reg-* 体系，样式在 globals.css + `src/styles/pages/*.css` 分组）。**登录用户名 = 统一社会信用代码（机构代码）**——注册/临时注册/Excel 导入三处后端强制，`organizationCode` 仅作冗余同步存储。  
+
+> **正式注册六步与必填材料（2026-12-09 ～ 12-10 用户裁定，spec `water-erp/docs/superpowers/specs/2026-12-10-supplier-registration-materials-hardening-design.md`）**：`/register` 向导 = 身份与账号 → 企业与业务 → 联系人 → 资质与履历 → **企业信用** → 确认提交。必填口径：国别/行政区域/详细地址、联系人六项全必填；**业绩 ≥2 项且全字段必填**，证明材料含**合同首页/目录页/盖章签字页**三张必传页（`proofFiles[].kind`=contract_first/toc/sign，文件名带页别前缀）+ **银行汇款凭证/发票 ≥1 份**（kind=payment）；**企业信用**必传 信用中国截图/纳税证明/社保缴纳证明 + 必填**社保参保人数**（`Supplier.socialInsuranceHeadcount`，Int 列；注册 DTO 必填、补正 DTO 可选、资料变更走白名单并在提交/审批两处校验正整数），选传 失信及严重违法查询截图/无重大违法承诺书——**信用材料随资质行落库（type=材料名，与法定代表人身份证同款轨，不建新表）**，必传三样进门户删除保护清单。资质区**软提醒不拦截**（仅营业执照时提交前确认）。资质类型词表 `QUAL_TYPE_OPTIONS` 单源 34 类，下拉可搜索并按所选国民经济行业把相关类型顶前标「推荐」（`qualTypeSelectOptions`，仅排序不裁剪）。注册上传口限流 `POST /upload/registration` 提到每分钟 40 次（一次完整注册最少 14 个文件，原 10 次会撞）。:3005 注册审批有独立「企业信用」节（参保人数与材料从资质证照拆出）。**接口与 :3004/:3005 须同批部署**（新门户配旧接口人数被 whitelist 静默剥掉；旧门户配新接口注册 400）。存量供应商无人数与信用材料、临时注册与转正弹窗不走这六步、资料变更通道的业绩仍是旧口径——均未裁定。  
 **Access:** Requires login as `supplier` role.  
 **Login cookie:** `token_supplier`.  
 **Target audience:** Registered suppliers and new suppliers registering.
