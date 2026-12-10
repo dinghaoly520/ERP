@@ -2208,16 +2208,18 @@ export class SupplierPortalService {
         (project as any).myIntentConfirmedAt = intent?.confirmedAt ?? null;
         Object.assign(project as any, this.intentStateOf(project, intent?.confirmedAt ?? null, !!submitted));
       }
+      // 名册（BidSupplier）成员判定：澄清答疑剥离与采购邀请书文件预览共用（136j）——
+      // 两者都只对本项目投标成员开放。
+      const member = supplierId
+        ? await this.prisma.bidSupplier.findFirst({
+            where: { projectId: id, supplierId },
+            select: { id: true },
+          })
+        : null;
       // 澄清答疑记录仅本项目投标成员可见——非成员（浏览机会的供应商）剥离，
       // 防评标期澄清答复（可能含他方商务信息）泄露给任意登录供应商（评标保密）。
-      if (supplierId) {
-        const member = await this.prisma.bidSupplier.findFirst({
-          where: { projectId: id, supplierId },
-          select: { id: true },
-        });
-        if (!member) {
-          project.clarifications = [];
-        }
+      if (supplierId && !member) {
+        project.clarifications = [];
       }
       // 脱敏：供应商提问(type=question)的 issuer 含竞对企业名，开标前属保密信息（防串标/围标）；
       // 管理端发起的澄清/通知(type=clarification 等)保留 issuer。
@@ -2254,7 +2256,9 @@ export class SupplierPortalService {
       // 无关联公告时（谈判/邀请采购以邀请书代替公告）：优先挂采购邀请书 DOCX（:3005 邀请流程
       // 导出落 MinIO 的公文，key=general/invitation/{业务编号}/{ts}.docx），详情页在线预览原文；
       // 无邀请书文件时退回 RSVP 回执摘要（title + summary 结构化字段）。
-      if (!announcement) {
+      // 136j：文件预览只挂名册（BidSupplier）内的受邀供应商——下载口本就只放行受邀，
+      // 名册外（公司归属可见）挂了必然 403；RSVP 回退按本人回执自滤，不受此限。
+      if (!announcement && member) {
         const codes = await this.resolveAnnouncementCodes(project);
         const letterAsset = codes.length > 0
           ? await this.prisma.fileAsset.findFirst({

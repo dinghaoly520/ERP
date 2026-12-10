@@ -131,6 +131,8 @@ describe('SupplierPortalService', () => {
       bidOpeningRecord: { findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
       bidOpeningSession: { findUnique: jest.fn(), update: jest.fn() },
       fileAsset: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
+      // 136j：getBidProject 邀请书 RSVP 回退分支查表
+      invitationRsvp: { findFirst: jest.fn(), findMany: jest.fn() },
       bidSupervisionLog: { create: jest.fn() },
       supplierChangeRecord: { count: jest.fn() },
       supplierQualification: { count: jest.fn() },
@@ -1289,6 +1291,61 @@ describe('SupplierPortalService', () => {
       // handoverAt（2026-11-05）随交流终局判定下发；exchangeControl（2026-11-17 禁言兜底）同窗；
       // 白名单仅限五字段，openingSession 其余字段（主持人/口令/会话元数据）仍不得暴露
       expect(select.openingSession).toEqual({ select: { decryptWindowStart: true, decryptWindowEnd: true, pausedAt: true, handoverAt: true, exchangeControl: true } });
+    });
+
+    // 136j：谈判项目详情页的采购邀请书文件预览，只挂给名册（BidSupplier）内的受邀供应商。
+    // 页面侧曾对看得到项目的供应商一律挂（公司归属即可见），名册外供应商拿到一个
+    // 必然 403 的 /api/upload/files/<id> 入口（下载口只放行受邀，拒绝得对）——详情页多挂了。
+    describe('采购邀请书文件预览只挂名册内（136j）', () => {
+      const future = new Date(Date.now() + 3600_000);
+      /** 谈判项目底座：无关联公告（谈判不发布 BID_NOTICE）、已导出采购邀请书文件。 */
+      const negoProject = {
+        id: 'p-nego', companyId: 'co-mine', projectCode: 'SWHI-TP-1', projectManagementItemId: null,
+        procurementMethod: '谈判采购', name: '谈判项目', stage: 'SUBMIT',
+        deadline: future, openTime: future, downloadDeadline: future,
+        isExtractionOnly: false, clarifications: [], roundMode: null, currentRoundNo: 1,
+      };
+      const baseMocks = () => {
+        // 每条用例拿独立副本：服务把 invitationLetter 挂在 findUnique 返回的对象上，
+        // 共享同一对象会把上一条用例挂上的信带进下一条（夹具污染，2026-12-10 立票当场踩到）
+        prisma.bidProject.findUnique.mockResolvedValue({ ...negoProject });
+        prisma.supplierCompanyLink.findMany.mockResolvedValue([{ companyId: 'co-mine' }]);
+        prisma.announcement.findFirst.mockResolvedValue(null); // 无公告 → 走邀请书分支
+        prisma.fileAsset.findFirst.mockResolvedValue({ id: 'fa-letter', originalName: '采购邀请书.docx' });
+      };
+
+      it('名册外（公司归属可见、非受邀）：不挂邀请书——前端落「暂无邀请书」，不再给 403 入口', async () => {
+        baseMocks();
+        prisma.bidSupplier.findFirst.mockResolvedValue(null); // 名册无行（可见性闸与 member 查询都问到）
+        prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
+        const r: any = await service.getBidProject('p-nego', 'sup-1');
+        expect(r.invitationLetter).toBeUndefined();
+      });
+
+      it('名册内（受邀）：照挂 kind=file（下载口放行受邀，预览可用）', async () => {
+        baseMocks();
+        prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs-1' });
+        const r: any = await service.getBidProject('p-nego', 'sup-1');
+        expect(r.invitationLetter).toEqual({
+          kind: 'file', fileAssetId: 'fa-letter', url: '/api/upload/files/fa-letter', fileName: '采购邀请书.docx',
+        });
+      });
+
+      it('名册外的 RSVP 回执摘要分支不受影响：本人回执照常挂 kind=rsvp（只收文件分支）', async () => {
+        // RSVP 回退分支要求 projectManagementItemId 非空（双 id 空间查询）——这条用带 PMI 的底座
+        baseMocks();
+        prisma.bidProject.findUnique.mockResolvedValue({ ...negoProject, projectManagementItemId: 'pmi-1' });
+        prisma.projectManagementItem.findUnique.mockResolvedValue({ projectCode: 'SWHI-PM-1' });
+        prisma.bidSupplier.findFirst.mockResolvedValue(null);
+        prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
+        prisma.fileAsset.findFirst.mockResolvedValue(null); // 无邀请书文件 → 落 RSVP 回退
+        prisma.invitationRsvp.findFirst.mockResolvedValue({
+          title: '采购邀请书', summary: null, status: 'PENDING',
+          expiresAt: future, respondedAt: null,
+        });
+        const r: any = await service.getBidProject('p-nego', 'sup-1');
+        expect(r.invitationLetter).toMatchObject({ kind: 'rsvp', title: '采购邀请书' });
+      });
     });
   });
 
