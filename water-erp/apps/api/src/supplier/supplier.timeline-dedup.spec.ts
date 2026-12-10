@@ -54,7 +54,8 @@ describe('SupplierService.getSupplierTimeline——绩效评价双源去重', ()
     const r = await service.getSupplierTimeline('s1');
     const evals = r.events.filter(e => e.label === '绩效评价');
     expect(evals).toHaveLength(1);
-    expect(evals[0].detail).toBe('评价人：陈源远');
+    expect(evals[0].detail).toBe('综合履约评价');
+    expect(evals[0].actor).toEqual({ name: '陈源远' });
     expect(evals[0].grade).toBe('A');
   });
 
@@ -79,7 +80,7 @@ describe('SupplierService.getSupplierTimeline——绩效评价双源去重', ()
     const r = await service.getSupplierTimeline('s1');
     const evals = r.events.filter(e => e.label === '绩效评价');
     expect(evals).toHaveLength(2);
-    expect(evals.map(e => e.detail)).toEqual(['评价人：陈源远', '评价人：陈源远']);
+    expect(evals.map(e => e.detail)).toEqual(['综合履约评价', '综合履约评价']);
     expect(evals.map(e => e.grade)).toEqual(['C', 'E']);
   });
 
@@ -93,7 +94,8 @@ describe('SupplierService.getSupplierTimeline——绩效评价双源去重', ()
     const evals = r.events.filter(e => e.label === '绩效评价');
     expect(evals).toHaveLength(1);
     expect(evals[0].grade).toBe('D');
-    expect(evals[0].detail).toBe('评价人：陈源远');
+    expect(evals[0].detail).toBe('综合履约评价');
+    expect(evals[0].actor).toEqual({ name: '陈源远' });
   });
 
   it('一评至多配一审：窄窗内 1 评价 + 2 审计（其一评价已删）→ 2 条事件不丢', async () => {

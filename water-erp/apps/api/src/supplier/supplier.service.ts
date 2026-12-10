@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, ConflictException, ForbiddenException,
 import { hashSync } from 'bcryptjs';
 import { Prisma, ExpertLevel, SupplierStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { buildSubjectCode, BID_DEADLINE_BEFORE_OPENING_MS } from '@water-erp/shared';
+import { buildSubjectCode, BID_DEADLINE_BEFORE_OPENING_MS, SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
 import { encryptPasswordVault } from '../auth/password-vault.util';
 import { NotificationService } from '../notification/notification.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -2534,7 +2534,7 @@ export class SupplierService {
         content: `您的供应商注册申请已通过三级审核（初审/复审/终审）正式入库，企业名称：${supplier.name}`,
         link: `/dashboard`,
       });
-      if (userId) await this.audit(userId, 'SUPPLIER_APPROVED', id, { name: supplier.name, stage });
+      if (userId) await this.audit(userId, 'SUPPLIER_APPROVED', id, { name: supplier.name, stage, reason: trimmed });
       await this.recordApproval(id, 'APPROVED', userId, trimmed, stage, attachmentIds);
       return { success: true, stage: 'DONE' as const };
     }
@@ -4024,12 +4024,14 @@ export class SupplierService {
       this.prisma.auditLog.findMany({
         where: { resourceType: 'supplier', resourceId: supplierId },
         orderBy: { createdAt: 'asc' },
-        select: { action: true, details: true, createdAt: true, userId: true, user: { select: { displayName: true } } },
+        select: { action: true, details: true, createdAt: true, userId: true, user: { select: { displayName: true, role: true } } },
       }),
       this.prisma.supplierEvaluation.findMany({
         where: { supplierId },
         orderBy: { createdAt: 'asc' },
-        select: { finalGrade: true, createdAt: true, evaluator: { select: { displayName: true } } },
+        // SupplierEvaluation.projectId 为裸列（无 @relation，同 getEvaluationHistory）：项目名不能在
+        // select 里联查，Promise.all 之后按 id 另查（见下方 evalProjectById）
+        select: { finalGrade: true, createdAt: true, projectId: true, evaluator: { select: { displayName: true, role: true } } },
       }),
       this.prisma.bidSupplier.findMany({
         where: { supplierId },
@@ -4039,13 +4041,28 @@ export class SupplierService {
     ]);
     if (!supplier) throw new NotFoundException('供应商不存在');
 
-    const events: Array<{ type: string; label: string; detail: string; at: string; grade?: string }> = [];
+    // 绩效评价关联项目名（2026-12-10）：评价事件 detail 由「评价人：…」改为关联项目名（评价人迁 actor 栏）；
+    // projectId 为裸列（无 @relation，同 getEvaluationHistory 口径），按 id 另查——无关联评价不查
+    const evalProjectIds = [...new Set(evaluations.map(e => e.projectId).filter((p): p is string => !!p))];
+    const evalProjects = evalProjectIds.length > 0
+      ? await this.prisma.bidProject.findMany({ where: { id: { in: evalProjectIds } }, select: { id: true, name: true } })
+      : [];
+    const evalProjectById = new Map(evalProjects.map(p => [p.id, p.name]));
+
+    const events: Array<{ type: string; label: string; detail: string; at: string; grade?: string; actor?: { name: string; role?: string } }> = [];
+
+    /** 审批人/经办人（2026-12-10）：审批类动态不得只记节点与时间。供应商账号自身动作
+     *  不设 actor——动作主体即供应商本身，且供应商账号 username=信用代码不进界面。 */
+    const actorOf = (u?: { displayName: string | null; role?: string | null } | null) => {
+      if (!u?.displayName || u.role === 'supplier') return undefined;
+      return { name: u.displayName, ...(u.role ? { role: u.role } : {}) };
+    };
 
     // #1 注册
     const regLabel = supplier.isTemporary ? '临时注册' : '注册提交';
     events.push({ type: 'register', label: regLabel, detail: `${supplier.name} 提交${supplier.isTemporary ? '临时' : ''}注册申请`, at: supplier.createdAt.toISOString() });
 
-    // #2 审核日志（注册审批、变更审批、状态变更、转正等）
+    // #2 审核日志（注册审批、变更审批、状态变更、转正等）——带审批人/经办人（2026-12-10）
     for (const log of auditLogs) {
       const labelMap: Record<string, string> = {
         SUPPLIER_APPROVED: '审核通过',
@@ -4055,6 +4072,8 @@ export class SupplierService {
         SUPPLIER_REVIEW_PASSED_LEADER: '复审通过',
         SUPPLIER_REJECTED: '审核不通过',
         SUPPLIER_RETURNED: '退回补正',
+        // 撤回注册（2026-12-10 补录：有审计但此前 labelMap 缺位被整条跳过）
+        SUPPLIER_WITHDRAWN: '撤回注册申请',
         SUPPLIER_DISABLED: '停用',
         SUPPLIER_BLACKLIST: '拉黑',
         SUPPLIER_UNBLACKLIST: '解除拉黑',
@@ -4070,22 +4089,30 @@ export class SupplierService {
         // SUPPLIER_EVALUATION_CREATED 不在此展示：与评价表同事件双写（两次独立写入毫秒级时差），
         // 归 #3 按 ±5s 时间窗配对去重，防止同一次评价出两条
       };
-      const label = labelMap[log.action];
-      if (!label) continue; // 跳过无标签的审计事件
+      // 三级终审与旧单级通过同为 SUPPLIER_APPROVED——按 stage 细分（存量无 stage 仍「审核通过」）
+      const label = log.action === 'SUPPLIER_APPROVED' && (log.details as any)?.stage === 'ADMIN'
+        ? '终审通过'
+        : labelMap[log.action];
+      if (!label) continue; // 跳过无标签的审计事件（水叮当访问留痕等非供应商动态）
       let detail = label;
+      if (log.action === 'SUPPLIER_WITHDRAWN') {
+        detail = `${supplier.name} 自行撤回，重新注册将从初审重新走审`;
+      }
       const deets = log.details as any;
       if (deets?.field) {
         // 字段中文名归一（2026-10-29）：复用供应商变更词表——旧局部词表缺白名单新字段且裸英文兜底直达时间线
         detail = `${label}：${supplierChangeFieldLabel(deets.field)}`;
       }
+      // 恢复来源状态中文化（2026-12-10）：SUPPLIER_STATUS_LABEL 映射，不裸出英文枚举；
+      // 先于缘由括号——此前覆盖写把同一行的 reason 一并丢掉
+      if (deets?.from) detail = `从「${SUPPLIER_STATUS_LABEL[deets.from] ?? deets.from}」恢复`;
       if (deets?.reason) detail += `（${deets.reason}）`;
-      if (deets?.from) detail = `从「${deets.from}」恢复`;
       if (deets?.before && deets?.after) {
         const before = Array.isArray(deets.before) ? deets.before.join('、') || '（空）' : '';
         const after = Array.isArray(deets.after) ? deets.after.join('、') : '';
         detail = `${label}：${before} → ${after}`;
       }
-      events.push({ type: log.action, label, detail, at: log.createdAt.toISOString() });
+      events.push({ type: log.action, label, detail, at: log.createdAt.toISOString(), actor: actorOf(log.user) });
     }
 
     // #3 绩效评价：评价表为准（带评价人）。评价记录与审计日志是两次独立写入、毫秒级时差，
@@ -4102,11 +4129,12 @@ export class SupplierService {
           break; // 一次评价至多配对一条审计——配满即止
         }
       }
-      events.push({ type: 'evaluation', label: '绩效评价', detail: `评价人：${e.evaluator?.displayName || '—'}`, grade: e.finalGrade, at: e.createdAt.toISOString() });
+      const projectName = e.projectId ? evalProjectById.get(e.projectId) : undefined;
+      events.push({ type: 'evaluation', label: '绩效评价', detail: projectName ?? '综合履约评价', grade: e.finalGrade, at: e.createdAt.toISOString(), actor: actorOf(e.evaluator) });
     }
     evalAudits.forEach((l, idx) => {
       if (pairedAuditIdx.has(idx)) return;
-      events.push({ type: 'SUPPLIER_EVALUATION_CREATED', label: '绩效评价', detail: `评价人：${l.user?.displayName || '—'}`, grade: (l.details as any)?.finalGrade, at: l.createdAt.toISOString() });
+      events.push({ type: 'SUPPLIER_EVALUATION_CREATED', label: '绩效评价', detail: '综合履约评价', grade: (l.details as any)?.finalGrade, at: l.createdAt.toISOString(), actor: actorOf(l.user) });
     });
 
     // #4 参与项目（投标/合作）
