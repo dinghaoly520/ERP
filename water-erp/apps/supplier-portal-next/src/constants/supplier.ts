@@ -90,14 +90,15 @@ export function recommendedQualTypesForIndustry(industry: string | null | undefi
 }
 
 /** 资质类型下拉候选构造单源（注册/企业资料·添加资质共用，2026-12-10）：按行业把相关类型
- *  顶前分组「与本行业相关」，其余按词表原序——仅排序不裁剪；excludeLicense 供注册下拉
- *  排除固定首行的营业执照（资料面板不排除，允许补传执照）。 */
+ *  顶前、行尾标「推荐」（2026-12-10 用户裁定：不用分组头、推荐项放前排并在右侧标注），
+ *  其余按词表原序——仅排序不裁剪；excludeLicense 供注册下拉排除固定首行的营业执照
+ *  （资料面板不排除，允许补传执照）。 */
 export function qualTypeSelectOptions(
   industry: string | null | undefined,
   opts?: { excludeLicense?: boolean },
-): { label: string; group?: string }[] {
+): { label: string; badge?: string }[] {
   const vocab = (QUAL_TYPE_OPTIONS as readonly string[]).filter((t) => !opts?.excludeLicense || t !== "营业执照");
   const rec = recommendedQualTypesForIndustry(industry).filter((t) => vocab.includes(t));
   const rest = vocab.filter((t) => !rec.includes(t));
-  return [...rec.map((label) => ({ label, group: "与本行业相关" })), ...rest.map((label) => ({ label }))];
+  return [...rec.map((label) => ({ label, badge: "推荐" })), ...rest.map((label) => ({ label }))];
 }

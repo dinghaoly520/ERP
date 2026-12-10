@@ -19,6 +19,8 @@ export interface RegSelectOption {
   label: string;
   /** 可选分组头（如 GB/T 4754 门类「E 建筑业」）；同组连续渲染，参与标题但不参与过滤高亮 */
   group?: string;
+  /** 可选行尾标记（2026-12-10 资质类型「推荐」）：选项行右侧小签，与分组头二选一 */
+  badge?: string;
 }
 
 export function UnitSearchSelect({
@@ -39,6 +41,15 @@ export function UnitSearchSelect({
       ariaLabel="选择归属公司"
       options={SASAC_UNITS.map((u) => ({ label: u.name }))}
     />
+  );
+}
+
+/** 选项行尾小签（2026-12-10 资质类型「推荐」）：品牌蓝浅底，右对齐不截断主文案 */
+function OptionBadge({ text }: { text: string }) {
+  return (
+    <span className="shrink-0" style={{ fontSize: 10, fontWeight: 700, lineHeight: 1.5, color: "var(--sp-primary, #064ea2)", background: "color-mix(in oklch, var(--sp-primary, #064ea2) 8%, transparent)", borderRadius: 6, padding: "1px 6px" }}>
+      {text}
+    </span>
   );
 }
 
@@ -149,16 +160,22 @@ export function RegSearchSelect({
               />
             </div>
           </div>
-          {/* 当前值：白瓷片凸起 + 品牌蓝（全站激活语义） */}
-          {value && filtered.some((o) => o.label === value) ? (
-            <button type="button" role="option" aria-selected onClick={() => pick(value)}
-              className="uss-shadow-plate flex w-full items-center justify-between"
-              style={{ borderRadius: 10, padding: "7px 10px", marginBottom: 3, background: "#ffffff", color: "var(--sp-primary, #064ea2)", fontSize: 12.5, fontWeight: 700, textAlign: "left", cursor: "pointer" }}>
-              <span className="truncate">{value}</span>
-              <Check size={12} strokeWidth={2.6} className="shrink-0" />
-            </button>
-          ) : null}
-          {/* 其余选项：平伏，hover 抬起；带分组头的先渲染门类标签（不可点） */}
+          {/* 当前值：白瓷片凸起 + 品牌蓝（全站激活语义）；带 badge 的选项保留行尾标记 */}
+          {value && filtered.some((o) => o.label === value) ? (() => {
+            const current = options.find((o) => o.label === value);
+            return (
+              <button type="button" role="option" aria-selected onClick={() => pick(value)}
+                className="uss-shadow-plate flex w-full items-center justify-between gap-2"
+                style={{ borderRadius: 10, padding: "7px 10px", marginBottom: 3, background: "#ffffff", color: "var(--sp-primary, #064ea2)", fontSize: 12.5, fontWeight: 700, textAlign: "left", cursor: "pointer" }}>
+                <span className="truncate">{value}</span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {current?.badge && <OptionBadge text={current.badge} />}
+                  <Check size={12} strokeWidth={2.6} />
+                </span>
+              </button>
+            );
+          })() : null}
+          {/* 其余选项：平伏，hover 抬起；带分组头的先渲染门类标签（不可点）；badge 渲染在行尾右侧 */}
           {filtered.filter((o) => o.label !== value).map((o, i, arr) => (
             <Fragment key={o.label}>
               {o.group && o.group !== arr[i - 1]?.group && (
@@ -167,9 +184,10 @@ export function RegSearchSelect({
                 </div>
               )}
               <button type="button" role="option" aria-selected={false} onClick={() => pick(o.label)}
-                className="unit-opt w-full truncate"
+                className="unit-opt flex w-full items-center justify-between gap-2"
                 style={{ borderRadius: 10, padding: "7px 10px", fontSize: 12.5, color: "var(--reg-ink, #1e293b)", textAlign: "left", cursor: "pointer", background: "transparent", border: "none", outline: "none", transition: "background .15s" }}>
-                {o.label}
+                <span className="truncate">{o.label}</span>
+                {o.badge && <OptionBadge text={o.badge} />}
               </button>
             </Fragment>
           ))}

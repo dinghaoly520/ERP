@@ -44,18 +44,19 @@ test("三处消费面仍引用单一来源，不得自建词表", () => {
   assert.ok(register.includes('qualTypeSelectOptions(basic.industry, { excludeLicense: true })'), "注册下拉排除固定首行的营业执照");
 });
 
-test("下拉候选构造单源 qualTypeSelectOptions：行业推荐顶前分组、其余原序、全量不裁剪", () => {
+test("下拉候选构造单源 qualTypeSelectOptions：行业推荐顶前标「推荐」、其余原序、全量不裁剪", () => {
   const vocab = QUAL_TYPE_OPTIONS as readonly string[];
   const opts = qualTypeSelectOptions("土木工程建筑业", { excludeLicense: true });
   assert.ok(opts.every((o) => o.label !== "营业执照"), "excludeLicense 时不含营业执照");
   assert.equal(opts.length, vocab.length - 1, "全量 33 项不裁剪");
-  const grouped = opts.filter((o) => o.group === "与本行业相关");
-  assert.ok(grouped.length >= 4, "建筑业推荐组在列");
-  assert.equal(grouped[0].label, "资质证书");
-  assert.ok(opts.slice(grouped.length).every((o) => o.group === undefined), "其余项不带分组、按词表原序");
+  const rec = opts.filter((o) => o.badge === "推荐");
+  assert.ok(rec.length >= 4, "建筑业推荐组在列");
+  assert.equal(rec[0].label, "资质证书");
+  assert.deepEqual(opts.slice(0, rec.length).map((o) => o.label), rec.map((o) => o.label), "推荐项排在最前");
+  assert.ok(opts.slice(rec.length).every((o) => o.badge === undefined), "其余项无标记、按词表原序");
   const full = qualTypeSelectOptions(null);
   assert.equal(full.length, vocab.length, "未选行业=全量原序（含营业执照）");
-  assert.ok(full.every((o) => o.group === undefined), "未选行业不分组");
+  assert.ok(full.every((o) => o.badge === undefined), "未选行业无标记");
 });
 
 test("行业推荐（2026-12-10 用户裁定）：按国民经济行业门类给相关资质类型，仅排序不裁剪", () => {

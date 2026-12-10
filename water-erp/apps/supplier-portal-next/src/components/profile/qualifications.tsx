@@ -350,7 +350,7 @@ export function QualAddPanel({ onAdded, onClose, industry }: {
             <div className="add-panel-row">
               <div className="add-panel-field">
                 <label className="add-panel-label">资质类型 <i>*</i></label>
-                {/* 2026-12-10 与注册同口径：可搜索 + 按本企业行业把相关类型顶前分组（34 类词表单源） */}
+                {/* 2026-12-10 与注册同口径：可搜索 + 按本企业行业把相关类型顶前并标「推荐」（34 类词表单源） */}
                 <RegSearchSelect
                   value={form.type}
                   onChange={(v) => { setForm((f) => ({ ...f, type: v })); markDirty(); }}

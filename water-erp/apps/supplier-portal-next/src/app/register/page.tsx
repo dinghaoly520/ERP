@@ -1080,8 +1080,8 @@ export default function RegisterPage() {
   const rowErrText = (prefix: string, i: number) =>
     Object.entries(errors).filter(([k]) => k.startsWith(`${prefix}${i}-`)).map(([, v]) => v).join("；");
 
-  /* 资质类型候选（2026-12-10 用户裁定）：单源 qualTypeSelectOptions——行业相关顶前分组，
-     其余按词表原序（仅排序不裁剪）；注册首行营业执照固定，下拉不重复提供 */
+  /* 资质类型候选（2026-12-10 用户裁定）：单源 qualTypeSelectOptions——行业相关顶前、
+     行尾标「推荐」（不用分组头），其余按词表原序（仅排序不裁剪）；注册首行营业执照固定，下拉不重复提供 */
   const qualTypeOptions = useMemo(() => qualTypeSelectOptions(basic.industry, { excludeLicense: true }), [basic.industry]);
 
   const filledTags = tags.filter((t) => t.trim());

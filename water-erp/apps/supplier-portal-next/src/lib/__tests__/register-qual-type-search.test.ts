@@ -19,9 +19,17 @@ const flatOf = (src: string) => stripComments(src).replace(/\s+/g, " ");
 const register = flatOf(read("../../app/register/page.tsx"));
 const searchSelect = flatOf(read("../../components/registration/unit-search-select.tsx"));
 
-test("候选构造：走单源 qualTypeSelectOptions（行业推荐顶前分组、排除营业执照，构造契约在词表用例按行为测）", () => {
+test("候选构造：走单源 qualTypeSelectOptions（行业推荐顶前标「推荐」、排除营业执照，构造契约在词表用例按行为测）", () => {
   assert.ok(register.includes("qualTypeSelectOptions(basic.industry, { excludeLicense: true })"), "注册下拉候选走单源构造");
   assert.ok(register.includes("options={qualTypeOptions}"), "下拉候选走构造结果");
+  assert.ok(!register.includes("与本行业相关"), "注册资质下拉不再用分组头");
+});
+
+test("推荐标记：选项行右侧渲染 badge 小签（当前值行保留标记）", () => {
+  assert.ok(searchSelect.includes("badge?: string"), "选项类型支持 badge");
+  assert.ok(searchSelect.includes("{o.badge && <OptionBadge text={o.badge} />}"), "选项行右侧渲染标记");
+  assert.ok(searchSelect.includes("function OptionBadge"), "标记为独立小签组件");
+  assert.ok(searchSelect.includes("current?.badge && <OptionBadge text={current.badge} />"), "当前值行保留标记");
 });
 
 test("资质类型下拉改用可搜索选择器，首行仍锁定营业执照", () => {
