@@ -58,6 +58,29 @@ describe('SupplierService.approve — 终审 upsert company link', () => {
     });
     await svc.approve('s2', 'rev-1');
   });
+
+  it('终审审计载荷：details 带 stage=ADMIN 与 reason（未填缘由归一 null，不留空串）', async () => {
+    const run = async (reason?: string) => {
+      const prisma: any = buildPrisma({
+        id: 's3', userId: 'u3', companyId: null, status: 'PENDING', reviewStage: 'ADMIN', name: '丙',
+        createdAt: new Date('2026-10-16T08:00:00Z'), user: {},
+        contacts: [], qualifications: [], bankAccounts: [], performances: [],
+      });
+      prisma.$transaction.mockImplementation(async (fn: any) => fn({
+        supplier: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        user: { update: jest.fn() },
+        supplierCompanyLink: { upsert: jest.fn() },
+      }));
+      await newService(prisma).approve('s3', 'rev-1', reason);
+      return prisma.auditLog.create.mock.calls[0][0];
+    };
+    // 时间轴「终审通过」按 details.stage 细分，同意缘由进 detail 括号
+    expect(await run('同意')).toEqual({
+      data: { userId: 'rev-1', action: 'SUPPLIER_APPROVED', resourceType: 'supplier', resourceId: 's3', details: { name: '丙', stage: 'ADMIN', reason: '同意' } },
+    });
+    // admin 终审缘由可选：未填落 null 而非空串（与 recordApproval 及其余审计写点同口径）
+    expect((await run()).data.details.reason).toBeNull();
+  });
 });
 
 /** 审批角标 joins 计数（多公司归属 2026-10-16）——与注册审批同口径：

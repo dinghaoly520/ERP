@@ -2534,7 +2534,7 @@ export class SupplierService {
         content: `您的供应商注册申请已通过三级审核（初审/复审/终审）正式入库，企业名称：${supplier.name}`,
         link: `/dashboard`,
       });
-      if (userId) await this.audit(userId, 'SUPPLIER_APPROVED', id, { name: supplier.name, stage, reason: trimmed });
+      if (userId) await this.audit(userId, 'SUPPLIER_APPROVED', id, { name: supplier.name, stage, reason: trimmed || null });
       await this.recordApproval(id, 'APPROVED', userId, trimmed, stage, attachmentIds);
       return { success: true, stage: 'DONE' as const };
     }
@@ -4016,7 +4016,7 @@ export class SupplierService {
   }
 
   async getSupplierTimeline(supplierId: string) {
-    const [supplier, auditLogs, evaluations, bidSuppliers] = await Promise.all([
+    const [supplier, auditLogs, evaluations, bidSuppliers, changeRecords, links] = await Promise.all([
       this.prisma.supplier.findUnique({
         where: { id: supplierId },
         select: { id: true, name: true, status: true, createdAt: true, updatedAt: true, isTemporary: true, industry: true },
@@ -4029,7 +4029,7 @@ export class SupplierService {
       this.prisma.supplierEvaluation.findMany({
         where: { supplierId },
         orderBy: { createdAt: 'asc' },
-        // SupplierEvaluation.projectId 为裸列（无 @relation，同 getEvaluationHistory）：项目名不能在
+        // SupplierEvaluation.projectId 为裸列（无 @relation，同 listEvaluations）：项目名不能在
         // select 里联查，Promise.all 之后按 id 另查（见下方 evalProjectById）
         select: { finalGrade: true, createdAt: true, projectId: true, evaluator: { select: { displayName: true, role: true } } },
       }),
@@ -4038,12 +4038,46 @@ export class SupplierService {
         select: { project: { select: { name: true, projectCode: true } }, submitStatus: true, createdAt: true },
         orderBy: { createdAt: 'asc' },
       }),
+      this.prisma.supplierChangeRecord.findMany({
+        where: { supplierId },
+        orderBy: { createdAt: 'asc' },
+        select: { fieldName: true, fieldLabel: true, reason: true, createdAt: true },
+      }),
+      this.prisma.supplierCompanyLink.findMany({
+        where: { supplierId },
+        select: { id: true, companyId: true },
+      }),
     ]);
     if (!supplier) throw new NotFoundException('供应商不存在');
 
+    // 归属公司链审批审计（resourceType=supplier_company_link，resourceId=linkId——此前按
+    // resourceId=supplierId 查询永远查不到，2026-12-10 补缺）+ 公司名联查
+    const linkAudits = links.length
+      ? await this.prisma.auditLog.findMany({
+          where: { resourceType: 'supplier_company_link', resourceId: { in: links.map((l) => l.id) } },
+          orderBy: { createdAt: 'asc' },
+          select: { action: true, details: true, createdAt: true, user: { select: { displayName: true, role: true } } },
+        })
+      : [];
+    const linkCompanyIds = new Set<string>([
+      ...links.map((l) => l.companyId),
+      ...linkAudits.map((l) => (l.details as any)?.companyId).filter((v): v is string => typeof v === 'string'),
+    ]);
+    const companyNameById = new Map(
+      (linkCompanyIds.size
+        ? await this.prisma.company.findMany({ where: { id: { in: [...linkCompanyIds] } }, select: { id: true, name: true } })
+        : []
+      ).map((c) => [c.id, c.name.trim()]),
+    );
+
     // 绩效评价关联项目名（2026-12-10）：评价事件 detail 由「评价人：…」改为关联项目名（评价人迁 actor 栏）；
-    // projectId 为裸列（无 @relation，同 getEvaluationHistory 口径），按 id 另查——无关联评价不查
-    const evalProjectIds = [...new Set(evaluations.map(e => e.projectId).filter((p): p is string => !!p))];
+    // projectId 为裸列（无 @relation，同 listEvaluations 口径），按 id 另查——无关联评价不查。
+    // 孤儿审计条目（评价已删、#3 未配对兜底展示）的关联项目只剩审计 details.projectId 可查，一并并入查找集合
+    const evalAudits = auditLogs.filter(l => l.action === 'SUPPLIER_EVALUATION_CREATED');
+    const evalProjectIds = [...new Set([
+      ...evaluations.map(e => e.projectId),
+      ...evalAudits.map(l => (l.details as any)?.projectId),
+    ].filter((p): p is string => typeof p === 'string' && !!p))];
     const evalProjects = evalProjectIds.length > 0
       ? await this.prisma.bidProject.findMany({ where: { id: { in: evalProjectIds } }, select: { id: true, name: true } })
       : [];
@@ -4061,6 +4095,19 @@ export class SupplierService {
     // #1 注册
     const regLabel = supplier.isTemporary ? '临时注册' : '注册提交';
     events.push({ type: 'register', label: regLabel, detail: `${supplier.name} 提交${supplier.isTemporary ? '临时' : ''}注册申请`, at: supplier.createdAt.toISOString() });
+
+    // #1.5 变更/转正提交（供应商侧动作，2026-12-10 补缺——此前只有审批结果，提交动作缺位）
+    for (const c of changeRecords) {
+      const isConvert = c.fieldName === 'convertToRegular';
+      events.push({
+        type: 'change_submitted',
+        label: isConvert ? '提交转正申请' : '提交变更申请',
+        // 字段中文名走变更词表（与 #2 的 SUPPLIER_CHANGE_* 同一把尺）：存量/异构客户端曾把原始
+        // 字段键当 fieldLabel 落库（2026-10-29 实录），直接取 fieldLabel/fieldName 会把裸英文直达时间线
+        detail: `${isConvert ? (c.fieldLabel || '企业资料') : supplierChangeFieldLabel(c.fieldName, c.fieldLabel)}${c.reason ? `（原因：${c.reason}）` : ''}`,
+        at: c.createdAt.toISOString(),
+      });
+    }
 
     // #2 审核日志（注册审批、变更审批、状态变更、转正等）——带审批人/经办人（2026-12-10）
     for (const log of auditLogs) {
@@ -4115,10 +4162,31 @@ export class SupplierService {
       events.push({ type: log.action, label, detail, at: log.createdAt.toISOString(), actor: actorOf(log.user) });
     }
 
+    // #2.5 归属公司链审批（加入/退出公司的三级审批与治理动作）
+    const linkLabelMap: Record<string, string> = {
+      SUPPLIER_LINK_PASSED_STAFF: '加入公司初审通过',
+      SUPPLIER_LINK_PASSED_LEADER: '加入公司复审通过',
+      SUPPLIER_LINK_APPROVED: '加入公司审核通过',
+      SUPPLIER_LINK_REJECTED: '加入公司被拒',
+      SUPPLIER_LINK_LEAVE_PASSED_STAFF: '退出公司初审通过',
+      SUPPLIER_LINK_LEAVE_PASSED_LEADER: '退出公司复审通过',
+      SUPPLIER_LINK_LEAVE_APPROVED: '退出公司审核通过',
+      SUPPLIER_LINK_LEAVE_REJECTED: '退出公司被拒',
+      SUPPLIER_LINK_DISABLED: '公司归属停用',
+      SUPPLIER_LINK_ENABLED: '公司归属恢复',
+    };
+    for (const log of linkAudits) {
+      const label = linkLabelMap[log.action];
+      if (!label) continue;
+      const companyName = companyNameById.get((log.details as any)?.companyId) ?? '未知公司';
+      let detail = `公司：${companyName}`;
+      if ((log.details as any)?.reason) detail += `（${(log.details as any).reason}）`;
+      events.push({ type: log.action, label, detail, at: log.createdAt.toISOString(), actor: actorOf(log.user) });
+    }
+
     // #3 绩效评价：评价表为准（带评价人）。评价记录与审计日志是两次独立写入、毫秒级时差，
     //    按就近 ±5s 时间窗配对去重——一评配一审（至多一条，防批量导入窄窗内多审被单评
     //    连环吞掉、孤儿兜底失效）；未配对的审计条目（评价已被删）兜底展示防丢事件
-    const evalAudits = auditLogs.filter(l => l.action === 'SUPPLIER_EVALUATION_CREATED');
     const pairedAuditIdx = new Set<number>();
     for (const e of evaluations) {
       const eAt = e.createdAt.getTime();
@@ -4134,7 +4202,8 @@ export class SupplierService {
     }
     evalAudits.forEach((l, idx) => {
       if (pairedAuditIdx.has(idx)) return;
-      events.push({ type: 'SUPPLIER_EVALUATION_CREATED', label: '绩效评价', detail: '综合履约评价', grade: (l.details as any)?.finalGrade, at: l.createdAt.toISOString(), actor: actorOf(l.user) });
+      // 孤儿条目无评价行可取——关联项目按审计 details.projectId 查名，查不到回落通用文案
+      events.push({ type: 'SUPPLIER_EVALUATION_CREATED', label: '绩效评价', detail: evalProjectById.get((l.details as any)?.projectId) ?? '综合履约评价', grade: (l.details as any)?.finalGrade, at: l.createdAt.toISOString(), actor: actorOf(l.user) });
     });
 
     // #4 参与项目（投标/合作）

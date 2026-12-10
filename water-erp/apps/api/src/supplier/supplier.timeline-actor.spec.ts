@@ -1,4 +1,5 @@
 import { SupplierService } from './supplier.service';
+import { SUPPLIER_CHANGE_FIELD_LABELS } from './supplier-change-fields';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import { VerificationService } from '../verification/verification.service';
@@ -132,5 +133,83 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
     const ev = r.events.find(e => e.type === 'SUPPLIER_RESTORED')!;
     expect(ev.detail).toBe('从「已停用」恢复（整改完成）');
     expect(ev.actor).toEqual({ name: '李四', role: 'leader' });
+  });
+
+  it('变更/转正提交事件生成（此前提交动作完全缺位）', async () => {
+    await make();
+    (prisma.supplierChangeRecord.findMany as jest.Mock).mockResolvedValue([
+      { fieldName: 'companyEmail', fieldLabel: '公司邮箱', reason: '邮箱变更', createdAt: new Date('2026-11-20T08:00:00Z') },
+      { fieldName: 'convertToRegular', fieldLabel: '临时转正', reason: null, createdAt: new Date('2026-11-22T08:00:00Z') },
+    ]);
+    const r = await service.getSupplierTimeline('s1');
+    const cs = r.events.filter(e => e.type === 'change_submitted');
+    expect(cs).toHaveLength(2);
+    expect(cs[0].label).toBe('提交变更申请');
+    expect(cs[0].detail).toBe('公司邮箱（原因：邮箱变更）');
+    expect(cs[0].actor).toBeUndefined();
+    expect(cs[1].label).toBe('提交转正申请');
+    expect(cs[1].detail).toBe('临时转正');
+  });
+
+  it('变更提交的字段名经词表归一：存量裸英文 fieldLabel 不外泄', async () => {
+    await make();
+    (prisma.supplierChangeRecord.findMany as jest.Mock).mockResolvedValue([
+      // 异构客户端曾把字段键直接当 fieldLabel 落库（2026-10-29 实录）——按词表出中文名
+      { fieldName: 'legalPerson', fieldLabel: 'legalPerson', reason: null, createdAt: new Date('2026-11-21T08:00:00Z') },
+      // 词表外字段且无可用中文名——通用兜底，不回落裸 fieldName
+      { fieldName: 'legacyField', fieldLabel: '', reason: null, createdAt: new Date('2026-11-21T09:00:00Z') },
+    ]);
+    const r = await service.getSupplierTimeline('s1');
+    const details = r.events.filter(e => e.type === 'change_submitted').map(e => e.detail);
+    // 词表里每个字段的中文名由 supplier-change-fields.spec 逐字守，这里只钉「取的是词表输出」
+    expect(details).toEqual([SUPPLIER_CHANGE_FIELD_LABELS.legalPerson, '资料信息']);
+    expect(details[0]).not.toBe('legalPerson');
+  });
+
+  it('归属公司链审批事件：公司名 join + 审批人', async () => {
+    await make();
+    (prisma.supplierCompanyLink.findMany as jest.Mock).mockResolvedValue([
+      { id: 'l1', companyId: 'c1' },
+    ]);
+    (prisma.auditLog.findMany as jest.Mock)
+      .mockResolvedValueOnce([]) // #2 supplier 资源审计
+      .mockResolvedValueOnce([   // 链审计（第二次调用）
+        { action: 'SUPPLIER_LINK_PASSED_STAFF', details: { supplierId: 's1', companyId: 'c1', reason: '同意引入' }, createdAt: new Date('2026-11-25T03:00:00Z'), user: { displayName: '李四', role: 'staff' } },
+        { action: 'SUPPLIER_LINK_LEAVE_APPROVED', details: { supplierId: 's1', companyId: 'c1' }, createdAt: new Date('2026-11-26T03:00:00Z'), user: { displayName: '管理员甲', role: 'admin' } },
+      ]);
+    (prisma.company.findMany as jest.Mock).mockResolvedValue([{ id: 'c1', name: ' 四川水发建设有限公司 ' }]);
+    const r = await service.getSupplierTimeline('s1');
+    const join = r.events.find(e => e.type === 'SUPPLIER_LINK_PASSED_STAFF')!;
+    expect(join.label).toBe('加入公司初审通过');
+    expect(join.detail).toBe('公司：四川水发建设有限公司（同意引入）');
+    expect(join.actor).toEqual({ name: '李四', role: 'staff' });
+    expect(r.events.find(e => e.type === 'SUPPLIER_LINK_LEAVE_APPROVED')!.label).toBe('退出公司审核通过');
+  });
+
+  it('链审计按 resourceType=supplier_company_link + linkId 查询（不是 supplierId）；无归属公司链时不发这两次查询', async () => {
+    await make();
+    (prisma.supplierCompanyLink.findMany as jest.Mock).mockResolvedValue([{ id: 'l1', companyId: 'c1' }]);
+    // 链审计的 details.companyId 也并入公司名查找集合——公司名解析不只靠 link 行
+    (prisma.auditLog.findMany as jest.Mock)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { action: 'SUPPLIER_LINK_REJECTED', details: { supplierId: 's1', companyId: 'c2', stage: 'STAFF', reason: '材料不全' }, createdAt: new Date('2026-11-25T03:00:00Z'), user: { displayName: '李四', role: 'staff' } },
+      ]);
+    (prisma.company.findMany as jest.Mock).mockResolvedValue([{ id: 'c1', name: '甲公司' }, { id: 'c2', name: '乙公司' }]);
+    const r = await service.getSupplierTimeline('s1');
+    expect(r.events.find(e => e.type === 'SUPPLIER_LINK_REJECTED')!.detail).toBe('公司：乙公司（材料不全）');
+    expect(prisma.auditLog.findMany).toHaveBeenCalledTimes(2);
+    expect((prisma.auditLog.findMany as jest.Mock).mock.calls[1][0]).toEqual({
+      where: { resourceType: 'supplier_company_link', resourceId: { in: ['l1'] } },
+      orderBy: { createdAt: 'asc' },
+      select: { action: true, details: true, createdAt: true, user: { select: { displayName: true, role: true } } },
+    });
+    expect(prisma.company.findMany).toHaveBeenCalledWith({ where: { id: { in: ['c1', 'c2'] } }, select: { id: true, name: true } });
+
+    // 无归属公司链：不发链审计与公司名两次查询
+    await make();
+    await service.getSupplierTimeline('s1');
+    expect(prisma.auditLog.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.company.findMany).not.toHaveBeenCalled();
   });
 });

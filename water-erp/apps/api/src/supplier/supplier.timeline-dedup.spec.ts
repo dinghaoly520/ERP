@@ -27,6 +27,10 @@ describe('SupplierService.getSupplierTimeline——绩效评价双源去重', ()
       auditLog: { findMany: jest.fn().mockResolvedValue([]) },
       supplierEvaluation: { findMany: jest.fn().mockResolvedValue([]) },
       bidSupplier: { findMany: jest.fn().mockResolvedValue([]) },
+      bidProject: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierChangeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierCompanyLink: { findMany: jest.fn().mockResolvedValue([]) },
+      company: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const { Test } = await import('@nestjs/testing');
     const module = await Test.createTestingModule({
@@ -111,5 +115,22 @@ describe('SupplierService.getSupplierTimeline——绩效评价双源去重', ()
     const evals = r.events.filter(e => e.label === '绩效评价');
     expect(evals).toHaveLength(2); // 评价表 1 条 + 孤儿审计 1 条——旧 forEach 无短路会把两条审计都吞成 1 条
     expect(evals.map(e => e.grade).sort()).toEqual(['A', 'B']);
+  });
+
+  it('孤儿审计条目带关联项目：项目名取自审计 details.projectId，解析不到回落「综合履约评价」', async () => {
+    await make();
+    (prisma.supplierEvaluation.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.auditLog.findMany as jest.Mock).mockResolvedValue([
+      // 评价已删：关联项目只剩审计 details.projectId 可查
+      { action: 'SUPPLIER_EVALUATION_CREATED', details: { finalGrade: 'A', projectId: 'p1' }, createdAt: new Date('2026-09-01T02:00:00Z'), userId: 'u1', user: { displayName: '陈源远' } },
+      // 项目本身也查不到 → 回落通用文案
+      { action: 'SUPPLIER_EVALUATION_CREATED', details: { finalGrade: 'C', projectId: 'p-gone' }, createdAt: new Date('2026-09-02T02:00:00Z'), userId: 'u1', user: { displayName: '陈源远' } },
+    ]);
+    (prisma.bidProject.findMany as jest.Mock).mockResolvedValue([{ id: 'p1', name: 'XX闸门采购' }]);
+    const r = await service.getSupplierTimeline('s1');
+    const evals = r.events.filter(e => e.label === '绩效评价');
+    expect(evals.map(e => e.detail)).toEqual(['XX闸门采购', '综合履约评价']);
+    expect(evals.map(e => e.grade)).toEqual(['A', 'C']);
+    expect(prisma.bidProject.findMany).toHaveBeenCalledWith({ where: { id: { in: ['p1', 'p-gone'] } }, select: { id: true, name: true } });
   });
 });
