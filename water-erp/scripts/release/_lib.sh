@@ -918,10 +918,29 @@ ocr_unittest() {
     if [ -f "$d/.venv/.ready" ] && [ "$d/requirements.txt" -nt "$d/.venv/.ready" ]; then
         warn "${d}/.venv 可能比 requirements.txt 旧（单测照跑）。依赖确实变过的话在 ${d} 下重建：rm -r .venv && bash start.sh"
     fi
-    if ! ( cd "$d" && .venv/bin/python -m unittest discover ) >"$log" 2>&1; then
-        die "识别服务的单测没过，不出包。没过的用例：
-$(grep -E '^(FAIL|ERROR):' "$log" | head -5 | sed 's/^/    /')
+    # 有超时（OCR_UNITTEST_TIMEOUT，缺省 900 秒）：用例挂住时第 1 步不能一直等一个没人看的日志；
+    # 本机没有 timeout 命令就照原样跑（不限时）
+    local rc=0 tmo="${OCR_UNITTEST_TIMEOUT:-900}"
+    if have_cmd timeout; then
+        ( cd "$d" && timeout "$tmo" .venv/bin/python -m unittest discover ) >"$log" 2>&1 || rc=$?
+    else
+        ( cd "$d" && .venv/bin/python -m unittest discover ) >"$log" 2>&1 || rc=$?
+    fi
+    if [ "$rc" = 124 ]; then
+        die "识别服务的单测 ${tmo} 秒没跑完，不出包（多半是用例挂住了）。完整输出在 $(tilde "$log")。修好以后从第 0 步重新开始；确实要跳过：--skip-ocr-tests"
+    elif [ "$rc" != 0 ]; then
+        local failed
+        failed="$(grep -E '^(FAIL|ERROR):' "$log" | head -5)"
+        if [ -n "$failed" ]; then
+            die "识别服务的单测没过，不出包。没过的用例：
+$(printf '%s\n' "$failed" | sed 's/^/    /')
 完整输出在 $(tilde "$log")。修好以后从第 0 步重新开始；确实要跳过：--skip-ocr-tests"
+        else
+            die "识别服务的单测没跑起来（输出里没有用例失败行），不出包。完整输出在 $(tilde "$log")。
+多半是解释器或环境坏了——在 ${d} 下照 start.sh 的做法重建 .venv（几分钟）：
+    python3 -m venv --clear .venv && .venv/bin/pip install --upgrade pip && .venv/bin/pip install -r requirements.txt && touch .venv/.ready
+或者这一轮不跑单测：--skip-ocr-tests（清单里记「跳过」）"
+        fi
     fi
     # 退出码是 0 还不够：一条都没跑（Ran 0 tests）、输出里数不出跑了几条，也不算过——这两种情况下「没过」当然不会有
     OCR_TESTS_RAN="$(sed -n 's/^Ran \([0-9]*\) tests\?.*/\1/p' "$log" | tail -1 || true)"

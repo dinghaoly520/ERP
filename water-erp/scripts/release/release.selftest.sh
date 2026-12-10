@@ -378,6 +378,18 @@ r="$(run_unittest "$T/uok" "$T/uok.log" 0; echo "rc=$?")"
 check "venv 比依赖清单旧：只提醒、照跑" 0 "$(printf '%s\n' "$r" | sed -n 's/^rc=//p')"
 case "$r $(cat "$T/diag")" in *"通过（37 条"*"可能比 requirements.txt 旧"*) pass "venv 比依赖清单旧：提醒了一句" ;; *) fail "venv 比依赖清单旧：没有提醒（$(head -2 "$T/diag")）" ;; esac
 
+# 单测挂住：有超时（OCR_UNITTEST_TIMEOUT 可调），到点停下并指路完整输出——不能让第 1 步一直等一个没人看的日志
+mkvenv "$T/uhang" 'sleep 5'
+rcu=0; OCR_UNITTEST_TIMEOUT=2 run_unittest "$T/uhang" "$T/uhang.log" 0 || rcu=$?
+check "单测挂住（2 秒没跑完）：停下（退出码 1）" 1 "$rcu"
+case "$(cat "$T/diag")" in *"2 秒没跑完"*"完整输出"*) pass "单测挂住：报错里说了几秒没跑完、看完整输出" ;;
+    *) fail "单测挂住：报错里没有超时那句（$(head -2 "$T/diag")）" ;; esac
+# 失败了、输出里却没有 FAIL/ERROR 行（解释器起不来、进程崩溃）：别给一份空列表，说「没跑起来」并给重建 .venv 的办法
+mkvenv "$T/ucrash" 'echo "Traceback (most recent call last):"; exit 1'
+check_fail "单测没跑起来（输出里没有失败用例行）：停下，报错说「没跑起来」" "没跑起来" run_unittest "$T/ucrash" "$T/ucrash.log" 0
+case "$(cat "$T/diag")" in *"venv --clear"*) pass "单测没跑起来：报错里带着重建 .venv 的那条命令" ;;
+    *) fail "单测没跑起来：报错里没有重建 .venv 的命令（$(head -3 "$T/diag")）" ;; esac
+
 
 # 文字页冒烟的判定（ocr_text_smoke_via）：容器里那段脚本放在本地跑，只把「发请求」换成回放一段应答——
 # 判定看五样：状态 200、页数 1、这一页的来源是 text-layer、标记原样回来，缺一样就判不过
