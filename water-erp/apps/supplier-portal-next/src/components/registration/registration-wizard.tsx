@@ -38,13 +38,18 @@ import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, qualTypeSelectO
 import { FilePreviewModal, type FilePreviewTarget } from "@/components/registration/file-preview-modal";
 import { formatCNYCaps, shiftDecimal } from "@/lib/currency-caps";
 import { sanitizePhoneInput } from "@/lib/phone-input";
+import {
+  isPerformanceRowEmpty as isPerfRowEmpty,
+  performanceProofFilesOf as perfProofFilesOf,
+  performanceRowFromStored as perfRowFromStored,
+  type PerformanceRow as PerfRow,
+} from "@/lib/performance-proof-files";
 import "@/styles/pages/register2.css";
 import { NeuSelect } from '@/components/neu-select';
 
 interface ContactRow { name: string; gender: string; phone: string; idCard: string; email: string; position: string; isPrimary: boolean }
 interface BankRow { accountName: string; bankName: string; bankBranch: string; accountNo: string; isDefault: boolean }
 interface QualRow { type: string; name: string; fileUrl: string; attachments: { name: string; url: string }[]; validFrom: string; validTo: string; permanent?: boolean }
-interface PerfRow { projectName: string; clientName: string; contractAmount: string; signDate: string; description: string; contractFirstPage: { name: string; url: string } | null; contractTocPage: { name: string; url: string } | null; contractSignPage: { name: string; url: string } | null; extraProofs: { name: string; url: string }[]; paymentProofs: { name: string; url: string }[] }
 interface FileAsset { url: string; originalName: string }
 /** 转正起底用的临时供应商资料（资料接口回包，只列这里读到的字段） */
 interface ConvertProfile { isTemporary?: boolean; name?: string; contacts?: { isPrimary?: boolean; phone?: string }[] }
@@ -78,40 +83,6 @@ type UploadFn = (file: File) => Promise<FileAsset>;
 /** 登录态上传自带失败提示——用它包一层，上传小组件不再二次弹「上传失败，请重试」 */
 class SilentUploadError extends Error {
   constructor(cause: unknown) { super(cause instanceof Error ? cause.message : "上传失败"); }
-}
-
-/* ── 主体业绩（2026-12-09 用户裁定大改）：至少 2 项、各项信息均必填；证明材料须含
-   合同首页/目录页/盖章签字页三张必传页；银行汇款凭证或发票至少 1 份。
-   入库仍并进 proofFiles（kind 标记用途、三张页名称带页别前缀），读取端平铺展示不受影响 ── */
-/** 业绩整行全空判定（提交时过滤；填了任意一项则整行按必填校验） */
-function isPerfRowEmpty(p: PerfRow) {
-  return !p.projectName.trim() && !p.clientName.trim() && !p.contractAmount.trim() && !p.signDate && !p.description.trim()
-    && !p.contractFirstPage && !p.contractTocPage && !p.contractSignPage && p.extraProofs.length === 0 && p.paymentProofs.length === 0;
-}
-/** 表单行 → 入库载荷：三张必传页 + 其他证明 + 汇款/发票，kind 标记用途（注册与补正两条提交路共用） */
-function perfProofFilesOf(p: PerfRow) {
-  return [
-    ...(p.contractFirstPage ? [{ ...p.contractFirstPage, kind: "contract_first" }] : []),
-    ...(p.contractTocPage ? [{ ...p.contractTocPage, kind: "contract_toc" }] : []),
-    ...(p.contractSignPage ? [{ ...p.contractSignPage, kind: "contract_sign" }] : []),
-    ...p.extraProofs.map((f) => ({ ...f, kind: "proof" })),
-    ...p.paymentProofs.map((f) => ({ ...f, kind: "payment" })),
-  ];
-}
-/** 入库载荷 → 表单行（补正/撤回回填）：按 kind 拆回三张页/其他证明/汇款发票；无 kind 的旧数据归入其他证明 */
-function perfRowFromStored(p: any): PerfRow {
-  const files: { name?: string; url: string; kind?: string }[] = p.proofFiles ?? [];
-  const page = (kind: string) => {
-    const f = files.find((x) => x.kind === kind);
-    return f ? { name: f.name ?? "", url: f.url } : null;
-  };
-  return {
-    projectName: p.projectName ?? "", clientName: p.clientName ?? "", contractAmount: p.contractAmount ?? "",
-    signDate: p.signDate ? String(p.signDate).slice(0, 10) : "", description: p.description ?? "",
-    contractFirstPage: page("contract_first"), contractTocPage: page("contract_toc"), contractSignPage: page("contract_sign"),
-    extraProofs: files.filter((f) => !f.kind || f.kind === "proof").map((f) => ({ name: f.name ?? "", url: f.url })),
-    paymentProofs: files.filter((f) => f.kind === "payment").map((f) => ({ name: f.name ?? "", url: f.url })),
-  };
 }
 
 /* 多文件上传（附加材料 / 业绩证明） */
@@ -828,9 +799,9 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
       if (!basic.companyProfile.trim()) e.companyProfile = "请输入企业简介";
       else if (basic.companyProfile.length > COMPANY_PROFILE_MAX) e.companyProfile = `企业简介不能超过 ${COMPANY_PROFILE_MAX} 字`;
       if (!basic.businessScope.trim()) e.businessScope = "请输入主要经营业务范围";
-      if (!basic.legalPerson.trim()) e.legalPerson = "请输入法定代表人姓名";
-      if (!basic.legalPersonIdCard.trim()) e.legalPersonIdCard = "请输入法定代表人身份证号";
-      else if (!/^\d{17}[\dXx]$/.test(basic.legalPersonIdCard.trim())) e.legalPersonIdCard = "请输入18位身份证号";
+      if (!basic.legalPerson.trim()) e.legalPerson = "请输入法人姓名";
+      if (!basic.legalPersonIdCard.trim()) e.legalPersonIdCard = "请输入法人身份证号";
+      else if (!/^\d{17}[\dXx]$/.test(basic.legalPersonIdCard.trim())) e.legalPersonIdCard = "法人身份证号须为 18 位";
       if (!legalIdFront) e.legalIdFront = "请上传法定代表人身份证正面（人像面）";
       if (!legalIdBack) e.legalIdBack = "请上传法定代表人身份证反面（国徽面）";
       if (basic.legalPersonPhone && !/^1[3-9]\d{9}$/.test(basic.legalPersonPhone.trim())) e.legalPersonPhone = "法人电话须为11位手机号";
@@ -1603,7 +1574,7 @@ export function RegistrationWizard({ mode = "register" }: { mode?: "register" | 
                         <option value="男">男</option>
                         <option value="女">女</option>
                       </NeuSelect>
-                      <input id={`contact-${i}-phone`} className={`reg-inp reg-row-input${errCls(`contact-${i}-phone`)}`} aria-label={`联系人 ${i + 1} 电话`} aria-invalid={Boolean(errors[`contact-${i}-phone`])} aria-describedby={errors[`contact-${i}-phone`] ? `contact-${i}-errors` : undefined} placeholder="联系电话" inputMode="tel" value={c.phone} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, phone: sanitizePhoneInput(e.target.value) } : x)))} />
+                      <input id={`contact-${i}-phone`} className={`reg-inp reg-row-input${errCls(`contact-${i}-phone`)}`} aria-label={`联系人 ${i + 1} 联系电话`} aria-invalid={Boolean(errors[`contact-${i}-phone`])} aria-describedby={errors[`contact-${i}-phone`] ? `contact-${i}-errors` : undefined} placeholder="联系电话" inputMode="tel" value={c.phone} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, phone: sanitizePhoneInput(e.target.value) } : x)))} />
                       <input id={`contact-${i}-idCard`} className={`reg-inp reg-row-input${errCls(`contact-${i}-idCard`)}`} aria-label={`联系人 ${i + 1} 身份证号`} aria-invalid={Boolean(errors[`contact-${i}-idCard`])} aria-describedby={errors[`contact-${i}-idCard`] ? `contact-${i}-errors` : undefined} placeholder="身份证号" maxLength={18} value={c.idCard} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, idCard: e.target.value } : x)))} />
                       <input id={`contact-${i}-email`} className={`reg-inp reg-row-input${errCls(`contact-${i}-email`)}`} aria-label={`联系人 ${i + 1} 邮箱`} aria-invalid={Boolean(errors[`contact-${i}-email`])} aria-describedby={errors[`contact-${i}-email`] ? `contact-${i}-errors` : undefined} placeholder="邮箱" type="email" value={c.email} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)))} />
                       <input className="reg-inp reg-row-input" aria-label={`联系人 ${i + 1} 部门职务`} placeholder="部门职务" value={c.position} onChange={(e) => setContacts((cs) => cs.map((x, j) => (j === i ? { ...x, position: e.target.value } : x)))} />

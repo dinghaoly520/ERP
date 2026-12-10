@@ -45,14 +45,17 @@ test("三张必传页与汇款/发票：独立上传口 + 各自错误文案", (
 });
 
 test("入库与回填：kind 标记三张页、页别前缀进名称，注册与补正两条提交路共用", () => {
-  assert.ok(flat.includes("function perfProofFilesOf(p: PerfRow)"), "入库载荷单源函数");
-  assert.ok(flat.includes('kind: "contract_first"'), "合同首页 kind 标记");
-  assert.ok(flat.includes('kind: "contract_toc"'), "目录页 kind 标记");
-  assert.ok(flat.includes('kind: "contract_sign"'), "盖章签字页 kind 标记");
+  assert.ok(flat.includes('performanceProofFilesOf as perfProofFilesOf'), "入库载荷函数从共用模块引入（performance-proof-files，与业绩变更编辑器同一份）");
+  // kind 标记的组装在共用模块里（拆合与往返按行为测：performance-proof-files.test）
+  const lib = readFileSync(new URL("../performance-proof-files.ts", import.meta.url), "utf8");
+  for (const kind of ["contract_first", "contract_toc", "contract_sign"]) {
+    assert.ok(lib.includes(`kind: "${kind}"`), `共用模块带 ${kind} 标记`);
+  }
   assert.ok(flat.includes("`合同首页·${a.originalName}`"), "页别前缀进文件名（审核端平铺展示可辨认）");
   assert.equal(flat.split("proofFiles: perfProofFilesOf(p)").length - 1, 3, "注册、补正、转正三条提交路都走单源函数");
   assert.equal(flat.split("performances: perfs.filter((p) => !isPerfRowEmpty(p)).map((p) => ({").length - 1, 3, "三条提交路的非空行过滤同口径");
-  assert.ok(flat.includes("function perfRowFromStored"), "回填拆行函数");
+  assert.ok(flat.includes('performanceRowFromStored as perfRowFromStored'), "回填拆行函数从共用模块引入");
+  assert.ok(!flat.includes("function perfProofFilesOf("), "向导里不再自写组装函数");
   assert.ok(flat.includes("setPerfs((d.performances ?? []).map((p: any) => perfRowFromStored(p)));"), "补正/撤回回填走拆行函数");
   assert.ok(flat.includes("contractFirstPage: p.contractFirstPage ?? null"), "草稿恢复对旧草稿兜底（无三页字段时置空）");
   assert.ok(flat.includes("p.extraProofs ?? legacy.proofFiles ?? []"), "旧草稿的平铺证明材料归入其他证明");

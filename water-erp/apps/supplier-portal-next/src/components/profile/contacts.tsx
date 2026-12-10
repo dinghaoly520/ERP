@@ -38,11 +38,11 @@ export function ContactsTab({ contacts, onAdd, onEdit, onDelete }: {
                     摊开，宽屏不再单列拉肥。 */}
                 <th style={{ width: 150 }}>姓名</th>
                 <th style={{ width: 70 }}>性别</th>
-                <th style={{ width: 150 }}>手机号</th>
+                <th style={{ width: 150 }}>联系电话</th>
                 {/* 身份证号（2026-12-10 全链路核验补）：注册必填、审核端与 :3005 详情都展示，本人此前看不到自己填的证号 */}
                 <th style={{ width: 180 }}>身份证号</th>
                 <th style={{ width: 200 }}>邮箱</th>
-                <th style={{ width: 130 }}>职位</th>
+                <th style={{ width: 130 }}>部门职务</th>
                 <th style={{ width: 110 }}>主要联系人</th>
                 <th style={{ width: 150 }}>操作</th>
               </tr>
@@ -125,11 +125,11 @@ export function ContactPanel({ editing, onSaved, onClose }: {
   // 全字段必填（2026-10-22 用户口径）：逐字段精确报错——第一处失败即指名道姓，不再笼统提示
   const handleSubmit = async () => {
     if (!form.name.trim()) { toast.warning("请填写姓名"); return; }
-    if (!form.phone.trim()) { toast.warning("请填写手机号"); return; }
-    if (!/^1[3-9]\d{9}$/.test(form.phone)) { toast.warning("手机号格式不正确：须为 1 开头的 11 位数字"); return; }
+    if (!form.phone.trim()) { toast.warning("请填写联系电话"); return; }
+    if (!/^1[3-9]\d{9}$/.test(form.phone)) { toast.warning("联系电话格式不正确：须为 1 开头的 11 位数字"); return; }
     if (!form.email.trim()) { toast.warning("请填写邮箱"); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) { toast.warning("邮箱格式不正确，例如 name@example.com"); return; }
-    if (!form.position.trim()) { toast.warning("请填写职位/职务"); return; }
+    if (!form.position.trim()) { toast.warning("请填写部门职务"); return; }
     if (!form.gender) { toast.warning("请选择性别"); return; }
     if (!form.idCard.trim()) { toast.warning("请填写身份证号"); return; }
     if (!/^\d{17}[\dXx]$/.test(form.idCard)) { toast.warning("身份证号格式不正确：须为 18 位（末位可为 X）"); return; }
@@ -178,7 +178,7 @@ export function ContactPanel({ editing, onSaved, onClose }: {
                 />
               </div>
               <div className="ct-panel-field">
-                <label className="ct-panel-label">手机号 <i>*</i></label>
+                <label className="ct-panel-label">联系电话 <i>*</i></label>
                 <input
                   className="ct-panel-input"
                   value={form.phone}
@@ -189,7 +189,7 @@ export function ContactPanel({ editing, onSaved, onClose }: {
                     const healed = sanitizePhoneInput(e.target.value);
                     setForm((f) => (f.phone === healed ? f : { ...f, phone: healed }));
                   }}
-                  placeholder="请输入11位手机号"
+                  placeholder="请输入联系电话"
                   inputMode="numeric"
                 />
               </div>
@@ -205,12 +205,12 @@ export function ContactPanel({ editing, onSaved, onClose }: {
                 />
               </div>
               <div className="ct-panel-field">
-                <label className="ct-panel-label">职位/职务 <i>*</i></label>
+                <label className="ct-panel-label">部门职务 <i>*</i></label>
                 <input
                   className="ct-panel-input"
                   value={form.position}
                   onChange={(e) => { setForm((f) => ({ ...f, position: e.target.value })); markDirty(); }}
-                  placeholder="请输入职位/职务"
+                  placeholder="请输入部门职务"
                   maxLength={50}
                 />
               </div>

@@ -671,9 +671,17 @@
 .crp-file-x:hover { color: var(--danger); background: color-mix(in oklab, var(--danger) 10%, transparent); }
 .crp-file-x:active { transform: scale(0.9); }
 .crp-file-add { cursor: pointer; }
+.crp-opt { font-size: 10px; font-weight: 500; color: var(--muted-foreground); }
+/* 业绩证明材料页位（2026-12-10）：与注册向导同款——合同首页 / 目录页 / 盖章签字页各一个页位 */
+.crp-perf-pages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.crp-perf-page { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 8px 10px; border-radius: 9px; background: color-mix(in oklab, var(--muted-foreground) 5%, transparent); }
+.crp-perf-page .crp-file-chip { max-width: 100%; }
+.crp-perf-page-label { font-size: 11px; font-weight: 700; color: var(--muted-foreground); }
+.crp-perf-page-label i { font-style: normal; color: var(--danger); margin-left: 2px; }
+.crp-row-idx.is-new { color: var(--accent); }
 .crp-cc-hint { margin: 2px 0 0; font-size: 11px; font-weight: 600; line-height: 1.6; color: var(--warning); background: color-mix(in oklab, var(--warning) 8%, transparent); border-radius: 8px; padding: 6px 10px; }
 
-@media (max-width: 768px) { .crp-row-grid { grid-template-columns: 1fr; } .perf-grid { grid-template-columns: 1fr; } }
+@media (max-width: 768px) { .crp-row-grid { grid-template-columns: 1fr; } .crp-perf-pages { grid-template-columns: 1fr; } .perf-grid { grid-template-columns: 1fr; } }
 
 /* ── 银行账户表格：内容居中显示 ── */
 .prof-bank-table th, .prof-bank-table td { text-align: center; vertical-align: middle; }

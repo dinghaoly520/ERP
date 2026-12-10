@@ -35,6 +35,14 @@ import {
 import { supplierApi } from "@/lib/api/supplier";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { uploadFile } from "@/lib/api/upload";
+import {
+  isPerformanceRowEmpty,
+  missingForNewPerformance,
+  performanceProofFilesOf,
+  performanceRowFromStored,
+  type PerformanceProofFile,
+  type PerformanceRow,
+} from "@/lib/performance-proof-files";
 import { cn } from "@/lib/utils";
 import { EmptyState, LoadingBlock, SpButton, SpDialog } from "@/components/ui";
 import { useConfirm } from "@/components/use-confirm";
@@ -72,9 +80,10 @@ const CR_FIELDS = [
 ] as const;
 const CR_FIELD_LABELS: Record<string, string> = {
   creditCode: "统一社会信用代码",
-  name: "企业名称", enterpriseType: "企业类型", legalPerson: "法定代表人", legalPersonIdCard: "法定代表人身份证号", registeredAddress: "注册地址", businessScope: "主要经营业务范围", tags: "业务标签",
+  // 2026-12-10 用户裁定：字段叫法统一为注册向导的叫法（供应商填表时看到什么，这里就是什么）
+  name: "公司名称", enterpriseType: "公司体制类型", legalPerson: "法人姓名", legalPersonIdCard: "法人身份证号", registeredAddress: "注册地址", businessScope: "主要经营业务范围", tags: "业务标签",
   logoUrl: "公司标志", country: "国别", region: "所属行政区域", detailedAddress: "详细地址",
-  registeredCapital: "注册资金", industry: "所属的国民经济行业", legalPersonPhone: "法人联系电话", companyEmail: "公司邮箱", companyWebsite: "公司官网",
+  registeredCapital: "注册资金", industry: "所属的国民经济行业", legalPersonPhone: "法人联系电话", companyEmail: "公司邮箱", companyWebsite: "公司官网地址",
   establishedDate: "企业注册成立日期", companyProfile: "企业简介",
   socialInsuranceHeadcount: "社保参保人数",
 };
@@ -97,12 +106,17 @@ function changeLockHint(st: string): string {
 
 /* 银行账户 / 主体业绩 变更草稿（提交时 JSON.stringify 整体替换） */
 type BankDraft = { accountName: string; bankName: string; bankBranch: string; accountNo: string; isDefault: boolean };
-type PerfDraft = { projectName: string; clientName: string; contractAmount: string; signDate: string; description: string; proofFiles: { name: string; url: string; kind?: string }[] };
+/** 业绩变更草稿 = 注册向导的表单行（三张页位 + 其他证明 + 汇款/发票，performance-proof-files）+ 是否本次新增
+ *  （2026-12-10 用户裁定：变更时新增的业绩按注册新口径，变更前已在库的存量不强制） */
+type PerfDraft = PerformanceRow & { isNew?: boolean };
+type PerfPageSlot = "contractFirstPage" | "contractTocPage" | "contractSignPage";
+const PERF_PAGE_SLOTS: ReadonlyArray<readonly [PerfPageSlot, string]> = [["contractFirstPage", "合同首页"], ["contractTocPage", "目录页"], ["contractSignPage", "盖章签字页"]];
+const perfPageName = (label: string, name: string) => `${label}·${name}`;
 const emptyBank = (): BankDraft => ({ accountName: "", bankName: "", bankBranch: "", accountNo: "", isDefault: false });
-const emptyPerf = (): PerfDraft => ({ projectName: "", clientName: "", contractAmount: "", signDate: "", description: "", proofFiles: [] });
+const emptyPerf = (): PerfDraft => ({ ...performanceRowFromStored({}), isNew: true });
 /** 归一化草稿行，保证 JSON 比较与提交载荷键序稳定 */
 const normBank = (b: BankDraft) => ({ accountName: b.accountName.trim(), bankName: b.bankName.trim(), bankBranch: b.bankBranch.trim(), accountNo: b.accountNo.trim(), isDefault: !!b.isDefault });
-const normPerf = (p: PerfDraft) => ({ projectName: p.projectName.trim(), clientName: p.clientName.trim(), contractAmount: p.contractAmount.trim(), signDate: p.signDate, description: p.description.trim(), proofFiles: p.proofFiles });
+const normPerf = (p: PerfDraft) => ({ projectName: p.projectName.trim(), clientName: p.clientName.trim(), contractAmount: p.contractAmount.trim(), signDate: p.signDate, description: p.description.trim(), proofFiles: performanceProofFilesOf(p) });
 
 /** 企业资料与变更申请。 */
 /* 变更申请状态 → 徽标色/图标（与 /change-records 页同源） */
@@ -203,10 +217,10 @@ export default function ProfilePage() {
     if (!p) return [];
     return [
       { label: "统一社会信用代码", value: p.creditCode },
-      { label: "企业类型", value: p.enterpriseType },
-      { label: "法定代表人", value: p.legalPerson },
+      { label: "公司体制类型", value: p.enterpriseType },
+      { label: "法人姓名", value: p.legalPerson },
       // B2-4：注册必传口径的身份证号在基本信息可见（此前仅注册采集、维护端零展示）
-      { label: "法定代表人身份证号", value: p.legalPersonIdCard },
+      { label: "法人身份证号", value: p.legalPersonIdCard },
       { label: "注册时间", value: dayjs(p.createdAt).format("YYYY-MM-DD") },
       // 注册 2.0 扩展字段
       { label: "机构代码（统一社会信用代码）", value: p.creditCode ?? p.organizationCode },
@@ -217,7 +231,7 @@ export default function ProfilePage() {
       { label: "企业注册成立日期", value: p.establishedDate ? dayjs(p.establishedDate).format("YYYY-MM-DD") : null },
       { label: "法人联系电话", value: p.legalPersonPhone },
       { label: "公司邮箱", value: p.companyEmail },
-      { label: "公司官网", value: p.companyWebsite },
+      { label: "公司官网地址", value: p.companyWebsite },
       { label: "注册地址", value: p.registeredAddress, wide: true },
       { label: "详细地址", value: p.detailedAddress, wide: true },
       { label: "主要经营业务范围", value: p.businessScope, wide: true },
@@ -342,12 +356,8 @@ export default function ProfilePage() {
     setCrBanksOrig(JSON.stringify(banks.map(normBank)));
     const perfs: PerfDraft[] = (Array.isArray(p.performances) ? p.performances : [])
       .filter((x: any) => !x.recordType || x.recordType === "performance") // 奖惩行不入业绩草稿（见上方 performances memo 注）
-      .map((x: any) => ({
-      projectName: x.projectName ?? "", clientName: x.clientName ?? "", contractAmount: x.contractAmount ?? "",
-      signDate: x.signDate ? dayjs(x.signDate).format("YYYY-MM-DD") : "", description: x.description ?? "",
-      // kind 随行保留（2026-09-29）：汇款凭证与证明材料在展示端按 kind 区分，编辑回读不丢标记
-      proofFiles: Array.isArray(x.proofFiles) ? x.proofFiles.filter((f: any) => f?.url).map((f: any) => ({ name: f.name ?? "", url: f.url, ...(f.kind ? { kind: f.kind } : {}) })) : [],
-    }));
+      // 按 kind 拆回三张页位 / 其他证明 / 汇款发票（旧数据无 kind 进其他证明，不丢文件）——与注册回填同一份
+      .map((x: any) => performanceRowFromStored(x));
     setCrPerfs(perfs);
     setCrPerfsOrig(JSON.stringify(perfs.map(normPerf)));
   };
@@ -404,9 +414,35 @@ export default function ProfilePage() {
     setCrPerfs((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const crPerfAdd = () => setCrPerfs((rows) => [...rows, emptyPerf()]);
   const crPerfRemove = (i: number) => setCrPerfs((rows) => rows.filter((_, j) => j !== i));
+  /** 将提交的业绩行数：整行全空的新增行不计（误点「添加业绩」不阻塞） */
+  const crPerfSubmitCount = useMemo(() => crPerfs.filter((p) => !(p.isNew && isPerformanceRowEmpty(p))).length, [crPerfs]);
   const crPerfRemoveFile = (i: number, url: string) =>
-    setCrPerfs((rows) => rows.map((r, j) => (j === i ? { ...r, proofFiles: r.proofFiles.filter((f) => f.url !== url) } : r)));
-  const crPerfUpload = async (i: number, e: React.ChangeEvent<HTMLInputElement>, kind?: "payment") => {
+    setCrPerfs((rows) => rows.map((r, j) => (j === i ? {
+      ...r,
+      contractFirstPage: r.contractFirstPage?.url === url ? null : r.contractFirstPage,
+      contractTocPage: r.contractTocPage?.url === url ? null : r.contractTocPage,
+      contractSignPage: r.contractSignPage?.url === url ? null : r.contractSignPage,
+      extraProofs: r.extraProofs.filter((f) => f.url !== url),
+      paymentProofs: r.paymentProofs.filter((f) => f.url !== url),
+    } : r)));
+  const crPerfSetPage = (i: number, slot: PerfPageSlot, file: PerformanceProofFile | null) =>
+    setCrPerfs((rows) => rows.map((r, j) => (j === i ? { ...r, [slot]: file } : r)));
+  /** 页位上传（单文件）：合同首页 / 目录页 / 盖章签字页——文件名带页别前缀（审核端平铺展示可辨认，与注册同款） */
+  const crPerfUploadPage = async (i: number, e: React.ChangeEvent<HTMLInputElement>, slot: PerfPageSlot) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    if (f.size > 10 * 1024 * 1024) { toast.error(`「${f.name}」超过10MB`); return; }
+    if (!/\.(pdf|jpe?g|png)$/i.test(f.name)) { toast.error(`「${f.name}」非 PDF/JPG/PNG`); return; }
+    setPerfUploadingIdx(i);
+    try {
+      const res = await uploadFile(f, "qualification");
+      const label = PERF_PAGE_SLOTS.find(([s]) => s === slot)![1];
+      crPerfSetPage(i, slot, { name: perfPageName(label, res.originalName || f.name), url: res.url });
+    } catch { /* 错误提示已由 API 层统一弹出 */ } finally { setPerfUploadingIdx(null); }
+  };
+  /** 列表上传（多文件）：其他证明 / 银行汇款凭证或发票 */
+  const crPerfUpload = async (i: number, e: React.ChangeEvent<HTMLInputElement>, slot: "extra" | "payment") => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (files.length === 0) return;
@@ -418,11 +454,22 @@ export default function ProfilePage() {
         if (!/\.(pdf|jpe?g|png)$/i.test(f.name)) { toast.error(`「${f.name}」非 PDF/JPG/PNG，已跳过`); continue; }
         try {
           const res = await uploadFile(f, "qualification");
-          setCrPerfs((rows) => rows.map((r, j) => (j === i ? { ...r, proofFiles: [...r.proofFiles, { name: res.originalName || f.name, url: res.url, ...(kind ? { kind } : {}) }] } : r)));
+          const file = { name: res.originalName || f.name, url: res.url };
+          setCrPerfs((rows) => rows.map((r, j) => (j === i ? { ...r, [slot === "payment" ? "paymentProofs" : "extraProofs"]: [...(slot === "payment" ? r.paymentProofs : r.extraProofs), file] } : r)));
         } catch { /* 单个文件失败不阻断其余 */ }
       }
     } finally { setPerfUploadingIdx(null); }
   };
+
+  /** 同字段已有待审批的变更时拦下（2026-12-10 用户裁定「拦下重复提交」）：此前可以反复提交，审批列表会出现
+      两套一样的记录，审批人要审两遍。读本人变更记录里的待审（PENDING）字段；读不到不阻塞提交。 */
+  async function findPendingChangeFields(fields: string[]): Promise<string[]> {
+    try {
+      const rows = await supplierApi.listChangeRecords();
+      const pending = new Set((Array.isArray(rows) ? rows : []).filter((r: any) => r?.status === "PENDING").map((r: any) => r.fieldName));
+      return fields.filter((f) => pending.has(f));
+    } catch { return []; }
+  }
 
   const crSubmit = async () => {
     if (!crHasChanges) { toast.warning("请至少修改一项资料"); return; }
@@ -433,6 +480,7 @@ export default function ProfilePage() {
         if (rows.some((b) => !b.accountName || !b.bankName || !b.accountNo)) {
           toast.warning("银行账户的户名、开户银行、账号为必填项"); return;
         }
+        const dup = await findPendingChangeFields([crMode === "bank" ? "bankAccounts" : "performances"]); if (dup.length) { toast.error(`「${crMode === "bank" ? "银行账户" : "主体业绩"}」已有待审批的变更，请等待审批后再提交`); return; }
         if (!(await confirm({ message: `将提交「银行账户」整体变更（共 ${rows.length} 个账户），审批通过后现有账户将被本次提交替换。\n\n———\n变更原因：${crReason}` }))) return;
         setCrSub(true);
         try {
@@ -442,14 +490,26 @@ export default function ProfilePage() {
         } catch { /* 错误提示已由 API 层统一弹出 */ }
         finally { setCrSub(false); }
       } else {
-        const rows = crPerfs.map(normPerf);
+        const rows = crPerfs.filter((p) => !(p.isNew && isPerformanceRowEmpty(p))).map(normPerf);
         if (rows.some((p) => !p.projectName)) { toast.warning("业绩项目名称为必填项"); return; }
+        // 2026-12-10 用户裁定：变更时新增的业绩按注册新口径（全字段必填 + 合同首页/目录页/盖章签字页 + 汇款或发票），
+        // 变更前已在库的存量业绩不强制补——此前只要求名称与一份证明，新增的业绩可以比注册口径简略
+        for (const [i, p] of crPerfs.entries()) {
+          if (p.isNew && !isPerformanceRowEmpty(p)) {
+            const miss = missingForNewPerformance(p);
+            if (miss.length > 0) { toast.warning(`新增业绩「${p.projectName.trim() || `第 ${i + 1} 项`}」还缺：${miss.join("、")}`); return; }
+          }
+        }
         // B4-2（2026-09-30）：证明材料按 kind 区分——汇款凭证（payment）不充当证明材料，
         // 此前用 proofFiles.length 判定，只剩汇款凭证、零证明的业绩也能过审
         if (rows.some((p) => !(p.proofFiles ?? []).some((f) => f.kind !== "payment"))) {
           toast.warning("每项业绩须至少上传一份证明材料，银行汇款凭证不作为证明材料"); return;
         }
-        if (!(await confirm({ message: `将提交「主体业绩」整体变更（共 ${rows.length} 项业绩），审批通过后现有业绩将被本次提交替换。\n\n———\n变更原因：${crReason}` }))) return;
+        // 总数下限（注册口径 2 项）：库中原有不足 2 项的存量供应商不强制补，但不能再减少
+        const floor = Math.min(2, performances.length);
+        if (rows.length < floor) { toast.warning(`提交后须至少保留 ${floor} 项业绩`); return; }
+        const dup = await findPendingChangeFields(["performances"]); if (dup.length) { toast.error("「主体业绩」已有待审批的变更，请等待审批后再提交"); return; }
+        if (!(await confirm({ message: `将提交「主体业绩」整体变更（共 ${rows.length} 项业绩，其中新增 ${crPerfs.filter((p) => p.isNew && !isPerformanceRowEmpty(p)).length} 项），审批通过后现有业绩将被本次提交替换。\n\n———\n变更原因：${crReason}` }))) return;
         setCrSub(true);
         try {
           await supplierApi.createChangeRequest({ fieldName: "performances", fieldLabel: "主体业绩", newValue: JSON.stringify(rows), reason: crReason.trim() });
@@ -471,7 +531,7 @@ export default function ProfilePage() {
       }
       // B2-4：身份证号格式守卫（18 位；仅在有值/有变更时拦截，存量空值走补填）
       if (crForm.legalPersonIdCard && !/^\d{17}[\dXx]$/.test(crForm.legalPersonIdCard.trim())) {
-        toast.warning("法定代表人身份证号须为 18 位"); return;
+        toast.warning("法人身份证号须为 18 位"); return;
       }
       // 统一社会信用代码守卫（2026-11-10 放开变更）：18 位大写字母/数字，与注册/后端同口径；
       // 按变更触发（清空也拦——信用代码不允许置空）
@@ -483,6 +543,7 @@ export default function ProfilePage() {
         toast.warning("业务标签至少选择 2 个");
         return;
       }
+      const dup = await findPendingChangeFields([...crFieldChanged, ...(crHasTagsChanges ? ["tags"] : [])]); if (dup.length) { toast.error(`「${dup.map((k) => CR_FIELD_LABELS[k]).join("、")}」已有待审批的变更，请等待审批后再提交`); return; }
       const changeCount = crFieldChanged.length + (crHasTagsChanges ? 1 : 0);
       const lines = crFieldChanged.map((k) => `${CR_FIELD_LABELS[k]}\n${crOrig[k] || "（空）"} → ${crForm[k] || "（清除）"}`);
       if (crHasTagsChanges) lines.push(`业务标签\n${crTags.filter((t) => t.trim()).join("、")}`);
@@ -624,7 +685,7 @@ export default function ProfilePage() {
                 {profileRows.map((row) => (
                   <div key={row.label} className={cn("info-item", row.wide && "wide")}>
                     <span>{row.label}</span>
-                    {row.label === "公司官网" && row.value ? (
+                    {row.label === "公司官网地址" && row.value ? (
                       <a className="info-item-link" href={/^https?:\/\//.test(row.value) ? row.value : `https://${row.value}`} target="_blank" rel="noopener noreferrer">{row.value}</a>
                     ) : (
                       <strong>{row.value || "—"}</strong>
@@ -670,7 +731,7 @@ export default function ProfilePage() {
                       <tr>
                         <th>户名</th>
                         <th>开户银行</th>
-                        <th>支行</th>
+                        <th>开户支行</th>
                         <th>账号</th>
                         <th>默认</th>
                       </tr>
@@ -719,7 +780,7 @@ export default function ProfilePage() {
                         {p.contractAmount && <span className="perf-amount">{p.contractAmount}</span>}
                       </div>
                       <div className="perf-meta">
-                        <span className="perf-meta-item"><span className="perf-meta-l">客户</span>{p.clientName || "—"}</span>
+                        <span className="perf-meta-item"><span className="perf-meta-l">业主/客户</span>{p.clientName || "—"}</span>
                         <span className="perf-meta-item"><span className="perf-meta-l">签订日期</span>{p.signDate ? dayjs(p.signDate).format("YYYY-MM-DD") : "—"}</span>
                       </div>
                       {p.description && <p className="perf-desc">{p.description}</p>}
@@ -919,7 +980,7 @@ export default function ProfilePage() {
                             value={crForm[k]}
                             onChange={(e) => setCrForm((f) => ({ ...f, [k]: e.target.value }))}
                           >
-                            <option value="">请选择企业类型</option>
+                            <option value="">请选择公司体制类型</option>
                             {ENTERPRISE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                             {crOrig[k] && !ENTERPRISE_TYPES.includes(crOrig[k] as never) && (
                               <option value={crOrig[k]}>（原值）{crOrig[k]}</option>
@@ -1092,7 +1153,7 @@ export default function ProfilePage() {
                 <div>
                   {crHasPerfChanges && (
                     <div className="crp-cnt">
-                      <span className="crp-cnt-n">{crPerfs.length}</span>
+                      <span className="crp-cnt-n">{crPerfSubmitCount}</span>
                       <span>项业绩将提交（审批通过后替换现有 {performances.length} 项业绩）</span>
                     </div>
                   )}
@@ -1109,7 +1170,7 @@ export default function ProfilePage() {
                     {crPerfs.map((p, i) => (
                       <div key={"crperf" + i} className="crp-row-card">
                         <div className="crp-row-head">
-                          <span className="crp-row-idx">业绩 {i + 1}</span>
+                          <span className={cn("crp-row-idx", p.isNew && "is-new")}>业绩 {i + 1}{p.isNew && " · 新增"}</span>
                           <button type="button" className="neu-btn-xs is-danger" onClick={() => crPerfRemove(i)}>
                             <Trash2 size={12} />删除
                           </button>
@@ -1120,26 +1181,53 @@ export default function ProfilePage() {
                             <input className="neu-input" value={p.projectName} onChange={(e) => crPerfPatch(i, { projectName: e.target.value })} placeholder="业绩项目名称" />
                           </div>
                           <div className="crp-cell">
-                            <label>客户</label>
-                            <input className="neu-input" value={p.clientName} onChange={(e) => crPerfPatch(i, { clientName: e.target.value })} placeholder="业主/客户名称（选填）" />
+                            <label>业主/客户{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}</label>
+                            <input className="neu-input" value={p.clientName} onChange={(e) => crPerfPatch(i, { clientName: e.target.value })} placeholder="业主/客户名称" />
                           </div>
                           <div className="crp-cell">
-                            <label>合同金额</label>
-                            <input className="neu-input" value={p.contractAmount} onChange={(e) => crPerfPatch(i, { contractAmount: e.target.value })} placeholder="如：500万元（选填）" />
+                            <label>合同金额{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}</label>
+                            <input className="neu-input" value={p.contractAmount} onChange={(e) => crPerfPatch(i, { contractAmount: e.target.value })} placeholder="如：500万元" />
                           </div>
                           <div className="crp-cell">
-                            <label>签订日期</label>
+                            <label>签订日期{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}</label>
                             <input className="neu-input" type="date" value={p.signDate} onChange={(e) => crPerfPatch(i, { signDate: e.target.value })} />
                           </div>
                           <div className="crp-cell crp-cell-wide">
-                            <label>业绩描述</label>
-                            <textarea className="neu-input" rows={2} value={p.description} onChange={(e) => crPerfPatch(i, { description: e.target.value })} placeholder="业绩简要描述（选填）" />
+                            <label>业绩描述{p.isNew && <> <i>*</i></>}{!p.isNew && <span className="crp-opt">（选填）</span>}</label>
+                            <textarea className="neu-input" rows={2} value={p.description} onChange={(e) => crPerfPatch(i, { description: e.target.value })} placeholder={p.isNew ? "供货范围/工程内容等" : "业绩简要描述"} />
                           </div>
                         </div>
+                        {/* 证明材料（2026-12-10 用户裁定）：与注册向导同款——合同首页 / 目录页 / 盖章签字页各一个页位 + 其他证明；
+                            新增业绩三张页必传，存量业绩不强制补传（补传后按页归类） */}
                         <div className="crp-cell crp-cell-wide">
-                          <label>证明材料 <i>*</i><span className="ml-1.5 text-[10px] font-normal text-[var(--muted-foreground)]">银行汇款凭证/发票须从右侧入口上传</span></label>
+                          <label>证明材料 <i>*</i><span className="ml-1.5 text-[10px] font-normal text-[var(--muted-foreground)]">{p.isNew ? "合同首页、目录页、盖章签字页均须上传" : "存量业绩不强制补传；补传后按页归类"}</span></label>
+                          <div className="crp-perf-pages">
+                            {PERF_PAGE_SLOTS.map(([slot, label]) => (
+                              <div key={slot} className="crp-perf-page">
+                                <span className="crp-perf-page-label">{label}{p.isNew && <i>*</i>}</span>
+                                {p[slot] && (
+                                  <span className="crp-file-chip">
+                                    <Paperclip size={12} />
+                                    <span className="crp-file-name" title={p[slot]!.name}>{p[slot]!.name}</span>
+                                    <button type="button" className="crp-file-x" onClick={() => crPerfSetPage(i, slot, null)} title="移除">
+                                      <X size={11} />
+                                    </button>
+                                  </span>
+                                )}
+                                <label className="neu-btn-xs crp-file-add">
+                                  <input
+                                    type="file"
+                                    hidden
+                                    accept=".pdf,.jpg,.jpeg,.png"
+                                    onChange={(e) => void crPerfUploadPage(i, e, slot)}
+                                  />
+                                  {p[slot] ? "重新上传" : `上传${label}`}
+                                </label>
+                              </div>
+                            ))}
+                          </div>
                           <div className="crp-files">
-                            {p.proofFiles.filter((f) => f.kind !== "payment").map((f) => (
+                            {p.extraProofs.map((f) => (
                               <span key={"crpf" + f.url} className="crp-file-chip">
                                 <Paperclip size={12} />
                                 <span className="crp-file-name">{f.name || "证明材料"}</span>
@@ -1154,21 +1242,21 @@ export default function ProfilePage() {
                                 hidden
                                 multiple
                                 accept=".pdf,.jpg,.jpeg,.png"
-                                onChange={(e) => void crPerfUpload(i, e)}
+                                onChange={(e) => void crPerfUpload(i, e, "extra")}
                               />
-                              {perfUploadingIdx === i ? "上传中…" : "+ 上传证明"}
+                              {perfUploadingIdx === i ? "上传中…" : "+ 上传其他证明"}
                             </label>
                           </div>
                         </div>
-                        {/* B4-2（2026-09-30）：汇款凭证独立分区——此前单一列表混排无标识、
-                            删掉 payment 文件后无法再补回该类（注册端是两个独立上传区） */}
+                        {/* 银行汇款凭证 / 发票：新增业绩至少 1 份（注册口径）；存量业绩选填。
+                            独立分区——与证明材料分开上传、分开标示 */}
                         <div className="crp-cell crp-cell-wide">
-                          <label>银行汇款凭证 / 发票 <span className="text-[10px] font-normal text-[var(--muted-foreground)]">（选填，作为业绩支撑材料）</span></label>
+                          <label>银行汇款凭证 / 发票{p.isNew && <> <i>*</i></>}<span className="text-[10px] font-normal text-[var(--muted-foreground)]">{p.isNew ? "（至少上传 1 份）" : "（选填，作为业绩支撑材料）"}</span></label>
                           <div className="crp-files">
-                            {p.proofFiles.filter((f) => f.kind === "payment").map((f) => (
+                            {p.paymentProofs.map((f) => (
                               <span key={"crpy" + f.url} className="crp-file-chip" title="银行汇款凭证 / 发票">
                                 <Landmark size={12} className="text-[var(--success)]" />
-                                <span className="crp-file-name">{f.name || "汇款凭证"}</span>
+                                <span className="crp-file-name">{f.name || "汇款凭证 / 发票"}</span>
                                 <button type="button" className="crp-file-x" onClick={() => crPerfRemoveFile(i, f.url)} title="移除">
                                   <X size={11} />
                                 </button>
@@ -1182,7 +1270,7 @@ export default function ProfilePage() {
                                 accept=".pdf,.jpg,.jpeg,.png"
                                 onChange={(e) => void crPerfUpload(i, e, "payment")}
                               />
-                              + 补传汇款凭证
+                              {perfUploadingIdx === i ? "上传中…" : "+ 上传汇款凭证或发票"}
                             </label>
                           </div>
                         </div>
@@ -1239,9 +1327,9 @@ export default function ProfilePage() {
                             <thead>
                               <tr>
                                 <th style={{ width: 120 }}>姓名</th>
-                                <th style={{ width: 140 }}>手机号</th>
+                                <th style={{ width: 140 }}>联系电话</th>
                                 <th>邮箱</th>
-                                <th style={{ width: 100 }}>职位</th>
+                                <th style={{ width: 100 }}>部门职务</th>
                                 <th style={{ width: 120 }}>操作</th>
                               </tr>
                             </thead>

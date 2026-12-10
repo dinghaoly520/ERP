@@ -32,6 +32,7 @@ test("RegSearchSelect 弹层 z-index 对齐 NeuSelect 契约（2600，盖过 add
 
 test("业绩材料组标签随注册口径改为「银行汇款凭证 / 发票」", () => {
   assert.ok(profile.includes('className="perf-files-l">银行汇款凭证 / 发票</span>'), "资料页业绩展示组标签");
-  assert.ok(profile.includes("银行汇款凭证 / 发票 <span"), "变更编辑器分区标签（后半句选填说明在子 span 内）");
+  // 2026-12-10 业绩变更编辑器改为注册同款页位后：存量业绩选填、新增业绩至少 1 份（profile-performance-change-rules 另测）
+  assert.ok(profile.includes('<label>银行汇款凭证 / 发票{p.isNew && <> <i>*</i></>}'), "变更编辑器分区标签（存量选填、新增必传）");
   assert.ok(!profile.includes('className="perf-files-l">银行汇款凭证</span>'), "旧组标签不再");
 });

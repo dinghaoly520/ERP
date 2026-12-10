@@ -19,8 +19,10 @@ const contacts = flatOf(read("../../components/profile/contacts.tsx"));
 const quals = flatOf(read("../../components/profile/qualifications.tsx"));
 const profile = flatOf(read("../../app/(main)/profile/page.tsx"));
 
-test("联系人表：有身份证号列（紧跟手机号），本人自视明文", () => {
-  const phoneAt = contacts.indexOf('<th style={{ width: 150 }}>手机号</th>');
+test("联系人表：有身份证号列（紧跟联系电话），本人自视明文；列名与注册向导同叫法", () => {
+  const phoneAt = contacts.indexOf('<th style={{ width: 150 }}>联系电话</th>');
+  assert.ok(contacts.includes('<th style={{ width: 130 }}>部门职务</th>'), "职位 → 部门职务");
+  assert.ok(!contacts.includes("<th") || !/<th[^>]*>(手机号|职位)</.test(contacts), "不再有「手机号 / 职位」列名");
   const idAt = contacts.indexOf('<th style={{ width: 180 }}>身份证号</th>');
   const emailAt = contacts.indexOf('<th style={{ width: 200 }}>邮箱</th>');
   assert.ok(phoneAt > 0 && idAt > phoneAt && emailAt > idAt, "列顺序：手机号 → 身份证号 → 邮箱");
