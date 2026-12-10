@@ -720,6 +720,9 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         typeLabel: typeLabel[type],
         currentValue: content,
         siblings: Object.fromEntries(TYPE_META[type].map(x => [x.label, metadata[x.key] || ''])),
+        // 结尾落款（2026-12-10 用户裁定）：发布单位=公告归属快照（编辑不改归属），日期=发布日期字段
+        publisherName: ann.companyName || '',
+        publishDate,
       });
       if (r.content) setContent(normalizeAnnouncementContentHtml(r.content, title));
       else toast.error(which === 'format' ? '未产生格式调整，正文已是规范结构' : 'AI 未返回内容，请稍后重试');

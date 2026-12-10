@@ -252,6 +252,12 @@ export default function NewNoticePage() {
         typeLabel: typeLabel[type],
         currentValue: content,
         siblings: Object.fromEntries(TYPE_META[type].map(x => [x.label, metadata[x.key] || ''])),
+        // 结尾落款（2026-12-10 用户裁定「若有发布单位，右下角需要落款和日期」）：
+        // 发布单位=admin 选定/登录人的公司名（平台级「/」不落款），日期=发布日期字段
+        publisherName: publisherChoice === '__platform__'
+          ? ''
+          : companies.find(c => c.id === (publisherChoice ?? myCompanyId))?.name ?? publisher,
+        publishDate,
       });
       if (r.content) setContent(normalizeAnnouncementContentHtml(r.content, title));
       else toast.error(which === 'format' ? '未产生格式调整，正文已是规范结构' : 'AI 未返回内容，请稍后重试');

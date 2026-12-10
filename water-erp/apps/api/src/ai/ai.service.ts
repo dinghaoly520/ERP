@@ -2866,6 +2866,10 @@ stageMatch 字段需要输出两部分判断结果：
     mode: 'generate' | 'optimize' | 'format';
     title?: string; typeLabel?: string; currentValue?: string;
     siblings?: Record<string, string>;
+    /** 发布单位名（2026-12-10 用户裁定「若有发布单位，右下角需要落款和日期」）——空=平台级/未归属，不落款 */
+    publisherName?: string;
+    /** 发布日期 YYYY-MM-DD（落款日期；缺省按北京时间当天） */
+    publishDate?: string;
   }) {
     const currentValue = (payload.currentValue || '').trim();
     const currentPlain = this.stripAnnouncementHtml(currentValue);
@@ -2889,8 +2893,11 @@ stageMatch 字段需要输出两部分判断结果：
       format:
         '当前任务：格式调整（保字重排）。' +
         '★逐字保留硬约束（必须严格遵守）★：当前正文中的全部文字必须逐字保留——不得增删任何字词、不得改写、不得润色、不得纠正错别字、不得同义替换。' +
-        '只允许做以下操作：一、段落划分（拆分或并段时文字仍逐字保留）；二、层次编号套用（一、→（一）→1.→（1））；' +
-        '三、节标题提取（只能提取原文既有文字作节标题，不得新造标题文字）；四、落款块分行（单位名/日期各占一行）；' +
+        '例外（结构标记不算「增删文字」，2026-12-10 用户裁定）：层次编号标记（一、/1./1）等序数）与结尾落款块属排版结构要素，可按规范套用、替换或补写——被编号/落款的正文文字本身仍逐字保留。' +
+        '只允许做以下操作：一、段落划分（拆分或并段时文字仍逐字保留）；' +
+        '二、层次编号套用：大点「一、」；大点下的一级子点套「1. 2. 3.」；一级子点下的二级子点套「1）2）3）」——原行已有其他样式编号（•、①、-、（1）等）替换为对应层级的规范编号；' +
+        '连续并列的短行（句式相仿、无编号）也识别为枚举子点并套一级编号；' +
+        '三、节标题提取（只能提取原文既有文字作节标题，不得新造标题文字）；四、落款块分行（单位名/日期各占一行、右对齐）；' +
         '五、HTML 结构化（标签与 class 套用，保留原文加粗/斜体等既有标记的语义位置）。',
     };
     const systemPrompt =
@@ -2903,7 +2910,11 @@ stageMatch 字段需要输出两部分判断结果：
       //（format 的逐字保留不含此段——服务端会以标题字段原文规范化重写，见 ensureLeadingTitleParagraph）
       '四、首段写居中标题段 <p class="ann-prose-title">公告标题</p>——用入参「公告标题」原文，不得改写增删；' +
       '公告标题为空时从正文直接开始；正文从第二段起（引言或第一节），不得再次重复标题；' +
-      '五、公文层次序数逐级使用：一、→（一）→1.→（1）。';
+      // 2026-12-10 用户裁定：子点编号一级「1.」二级「1）」（枚举项逐项独立段落——串行 <br/>
+      // 会被读端归一改号）；结尾落款参考采购/中标公告发布格式（右对齐单位名+日期）
+      '五、公文层次序数：大点「一、」；一级子点「1.」；二级子点「1）」；枚举子点每项独立 <p>，不得用 <br/> 串行多项；' +
+      '六、结尾若有发布单位：「特此通知/特此公告」之后加右对齐落款两行——' +
+      '<p style="text-align:right">发布单位名称</p> 与 <p style="text-align:right">YYYY年M月D日</p>（日期无前导零，如 2026年1月1日）；无发布单位不写落款。';
 
     const siblingsText = Object.entries(payload.siblings || {})
       .filter(([, v]) => v && String(v).trim())
@@ -2916,6 +2927,7 @@ stageMatch 字段需要输出两部分判断结果：
       : `当前正文（纯文本节选）：\n${currentPlain.slice(0, 8000) || '（未填）'}`;
     const userPrompt =
       `公告类型：${payload.typeLabel || '公告'}\n公告标题：${payload.title || '（未填）'}\n` +
+      (payload.publisherName?.trim() ? `发布单位（结尾落款用）：${payload.publisherName.trim()}\n` : '') +
       (siblingsText ? `已填写的结构化字段：\n${siblingsText}\n` : '') +
       `${bodyBlock}\n\n请按任务要求输出整篇正文 HTML。`;
 
@@ -2936,7 +2948,13 @@ stageMatch 字段需要输出两部分判断结果：
         // 字段原文确定性补写规范居中标题段（2026-12-10 用户裁定「必须将标题写出来」——
         // 三模式统一，format 逐字保留不含此段：标题段以标题字段为准规范化）
         const baseHtml = this.stripTitleEchoParagraph(sanitizeHtmlContent(content), payload.title || '');
-        if (baseHtml) return { content: this.ensureLeadingTitleParagraph(baseHtml, payload.title || '') };
+        if (baseHtml) {
+          return { content: this.ensureSignatureBlock(
+            this.ensureLeadingTitleParagraph(baseHtml, payload.title || ''),
+            payload.publisherName || '',
+            payload.publishDate || '',
+          ) };
+        }
         emptyCount++;
       } catch (err) {
         lastError = err;
@@ -2996,6 +3014,26 @@ stageMatch 字段需要输出两部分判断结果：
     if (!t) return html;
     const escaped = t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     return `<p class="ann-prose-title">${escaped}</p>${html.trim() ? html : ''}`;
+  }
+
+  /** 结尾落款块确定性补写（2026-12-10 用户裁定「若有发布单位，右下角还需要落款和日期」——
+ *  参考采购/中标公告发布格式）：右对齐两行——单位名 + YYYY年M月D日（无前导零）。
+ *  正文已含单位名（模型已写/用户原文已有）不重复补；发布单位为空不落款；
+ *  日期取 publishDate（YYYY-MM-DD），缺省按北京时间当天。style 属性消毒白名单保留。 */
+  private ensureSignatureBlock(html: string, publisherName: string, publishDate: string): string {
+    const name = (publisherName || '').trim();
+    if (!name) return html;
+    if (html.includes(name)) return html; // 已有落款（模型按提示词写或原文自带）不重复
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((publishDate || '').trim());
+    const now = m
+      ? { y: +m[1], mo: +m[2], d: +m[3] }
+      : (() => {
+          // 缺省按北京时间当天（墙上时间 +8 口径）
+          const beijing = new Date(Date.now() + 8 * 3600 * 1000);
+          return { y: beijing.getUTCFullYear(), mo: beijing.getUTCMonth() + 1, d: beijing.getUTCDate() };
+        })();
+    const escaped = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `${html}<p style="text-align:right">${escaped}</p><p style="text-align:right">${now.y}年${now.mo}月${now.d}日</p>`;
   }
 
   /** 评分标准结构化生成（2026-12-01 一体化 spec Task 3）：替代旧四列文本通路——

@@ -676,7 +676,7 @@ describe('AiService', () => {
 
       const [system, user, temperature, , , options] = (service as any).llm.chatJson.mock.calls[0];
       expect(system).toContain('影响范围、功能变化、时间安排、操作指引');
-      expect(system).toContain('一、→（一）→1.→（1）');
+      expect(system).toContain('大点「一、」；一级子点「1.」；二级子点「1）」'); // 2026-12-10 用户裁定：子点编号 1./1）
       expect(system).toContain('首段写居中标题段 <p class="ann-prose-title">公告标题</p>');
       expect(system).toContain('ann-prose-h');
       expect(system).toContain('不得编造');
@@ -764,6 +764,40 @@ describe('AiService', () => {
       const res = await service.generateAnnouncementBodyContent({ ...basePayload, title: '' });
       expect(res.content.startsWith('<p>一、影响范围</p>')).toBe(true);
       expect(res.content).not.toContain('ann-prose-title');
+    });
+
+    it('结尾落款（2026-12-10 用户裁定）：发布单位非空 → 结尾补右对齐两行（单位名+日期，日期无前导零）', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、影响范围</p><p>特此通知。</p>' });
+      const res = await service.generateAnnouncementBodyContent({
+        ...basePayload, publisherName: '四川水发勘测设计研究有限公司', publishDate: '2026-12-05',
+      });
+      expect(res.content.endsWith('<p style="text-align:right">四川水发勘测设计研究有限公司</p><p style="text-align:right">2026年12月5日</p>')).toBe(true);
+    });
+
+    it('结尾落款：发布单位为空 → 不落款；正文已含单位名（模型已写/原文自带）→ 不重复补', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、影响范围</p>' });
+      const noPub = await service.generateAnnouncementBodyContent(basePayload);
+      expect(noPub.content).not.toContain('text-align:right');
+
+      (service as any).llm.chatJson.mockClear();
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: '<p>一、影响范围</p><p style="text-align:right">四川水发勘测设计研究有限公司</p><p style="text-align:right">2026年10月19日</p>',
+      });
+      const already = await service.generateAnnouncementBodyContent({
+        ...basePayload, publisherName: '四川水发勘测设计研究有限公司', publishDate: '2026-12-05',
+      });
+      expect(already.content.match(/四川水发勘测设计研究有限公司/g)).toHaveLength(1); // 不重复
+      expect(already.content).toContain('2026年10月19日'); // 模型写的落款日期原样保留
+    });
+
+    it('format 模式子点编号（2026-12-10 用户裁定）：提示词含一级 1./二级 1）套号规则 + 逐字保留的编号例外 + 枚举独立段落约束', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、操作指引</p><p>1.第一项</p><p>2.第二项</p>' });
+      await service.generateAnnouncementBodyContent({ ...basePayload, mode: 'format', currentValue: '<p>一、操作指引</p><p>第一项</p><p>第二项</p>' });
+      const [system] = (service as any).llm.chatJson.mock.calls[0];
+      expect(system).toContain('一级子点套「1. 2. 3.」');
+      expect(system).toContain('二级子点套「1）2）3）」');
+      expect(system).toContain('层次编号标记（一、/1./1）等序数）与结尾落款块属排版结构要素');
+      expect(system).toContain('枚举子点每项独立 <p>');
     });
 
     it('optimize/format 且正文为空 → 前置拒绝（不触达 LLM）', async () => {

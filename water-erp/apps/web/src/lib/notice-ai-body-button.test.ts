@@ -140,3 +140,16 @@ test("编辑器公文排版 WYSIWYG（2026-12-10 用户裁定「标题加粗居�
     );
   }
 });
+
+test("正文 AI 载荷带落款要素（2026-12-10 用户裁定「若有发布单位，右下角需要落款和日期」）：两页传 publisherName+publishDate，新建页平台级不落款", () => {
+  assert.ok(
+    newPage.includes("publisherName: publisherChoice === '__platform__'"),
+    "新建页：发布单位=admin 选定/登录人公司名，平台级（__platform__）不落款",
+  );
+  assert.ok(newPage.includes("publishDate,"), "新建页应传发布日期");
+  assert.ok(
+    editPage.includes("publisherName: ann.companyName || ''"),
+    "编辑页：发布单位=公告归属快照（编辑不改归属）",
+  );
+  assert.ok(editPage.includes("publishDate,"), "编辑页应传发布日期");
+});
