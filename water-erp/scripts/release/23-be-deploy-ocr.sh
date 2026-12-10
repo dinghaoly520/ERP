@@ -75,7 +75,11 @@ if [ -f "$TAR" ]; then
         # 导入一出完就留档、改回退记录，赶在后面所有可能停下的地方之前：docker load 之后被换掉的构建已经没了名字，
         # 这一刻不留档，停在哪儿它都是找不回来的
         if [ -n "$prev_id" ] && ocr_keep_replaced "$IMAGE" "$prev_id"; then
-            warn "本机原来的 ${IMAGE} 和包里的是两个构建（标签相同、内容不同）。原来的构建留作 ${OCR_REPLACED_TAG}，回退时可以用它"
+            if [ "$OCR_REPLACED_SAME_LAYERS" = 1 ]; then
+                warn "本机原来的 ${IMAGE} 和包里的文件层相同，只差来源标签（每一轮发布都重新构建识别镜像、来源标签是当轮提交号，识别代码没变的发布也会这样）。原来的构建留作 ${OCR_REPLACED_TAG}，回退时可以用它"
+            else
+                warn "本机原来的 ${IMAGE} 和包里的是两个构建（标签相同、内容不同）。原来的构建留作 ${OCR_REPLACED_TAG}，回退时可以用它"
+            fi
         fi
         if ocr_running_name "$NAME" && [ "$OCR_NAME_MOVED" = 1 ]; then
             printf '%s\n' "$OCR_RUNNING_NAME" >"$OCR_DIR/.release-prev-tag"
@@ -149,7 +153,7 @@ fi
 
 cat <<NEXT
 
-== 识别镜像换好了：${OCR_OLD_TAG:-无} → ${IMAGE}${OCR_REPLACED_TAG:+（同名换了内容，原来的构建留作 ${OCR_REPLACED_TAG}）}
+== 识别镜像换好了：${OCR_OLD_TAG:-无} → ${IMAGE}$([ "$OCR_REPLACED_SAME_LAYERS" = 1 ] && printf '（同名、文件层相同，只差来源标签——原来的构建留作 %s）' "$OCR_REPLACED_TAG" || { [ -n "$OCR_REPLACED_TAG" ] && printf '（同名换了内容，原来的构建留作 %s）' "$OCR_REPLACED_TAG"; })
 
   回退：     bash ${HERE#$STAGING/}/29-be-rollback.sh ocr          （按回退记录把编排里的标签改成上一个版本的，再重建；旧镜像还在本机；约 1 分钟）
   下一步：   到前端机 cd /home/images/release-${want} && bash 30-fe-deploy.sh

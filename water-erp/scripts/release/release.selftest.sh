@@ -597,6 +597,10 @@ case "$1" in
         case "$fmt" in
             '{{.Id}}') echo "$id" ;;
             *'org.opencontainers.image.revision'*) echo "${rev:-}" ;;
+            '{{json .RootFS.Layers}}')
+                lay="$(awk -v n="$id" '$1==n{print $3; exit}' "$d/ids.txt" 2>/dev/null)"
+                [ -n "$lay" ] || { echo "假的 docker：这个构建（$id）没记文件层" >&2; exit 1; }
+                echo "[$lay]" ;;
             *) echo "假的 docker：不认识的格式 $fmt" >&2; exit 9 ;;
         esac
         exit 0 ;;
@@ -605,8 +609,9 @@ case "$1" in
         m="$(tar -xOf "$tar" manifest.json | tr -d '\n')"; cfg="$(printf '%s' "$m" | grep -o '"Config":"[^"]*"' | cut -d'"' -f4)"
         name="$(printf '%s' "$m" | grep -o '"RepoTags":\["[^"]*"\]' | sed 's/.*\["//; s/"\]//')"
         rev="$(tar -xOf "$tar" "$cfg" | grep -o '"org.opencontainers.image.revision":"[^"]*"' | cut -d'"' -f4)"
+        lay="$(tar -xOf "$tar" "$cfg" | grep -o '"x-fake-layers":"[^"]*"' | cut -d'"' -f4)"
         id="sha256:$(sha256sum "$tar" | cut -d' ' -f1)"
-        grep -q "^$id " "$d/ids.txt" 2>/dev/null || printf '%s %s\n' "$id" "$rev" >>"$d/ids.txt"
+        grep -q "^$id " "$d/ids.txt" 2>/dev/null || printf '%s %s %s\n' "$id" "$rev" "$lay" >>"$d/ids.txt"
         { [ -f "$d/tags.txt" ] && grep -v "^$name " "$d/tags.txt"; printf '%s %s %s\n' "$name" "$id" "$rev"; } >"$d/tags.tmp"
         mv -f "$d/tags.tmp" "$d/tags.txt"
         echo "Loaded image: $name"; exit 0 ;;
@@ -673,22 +678,22 @@ exec $REAL_GIT "\$@"
 FG
     chmod +x "$T/bin/git"
 fi
-mk_img_tar() {   # $1=输出 $2=镜像名 $3=来源提交：只有清单与配置的 docker save 结构的包（上面的假 docker 读它）
+mk_img_tar() {   # $1=输出 $2=镜像名 $3=来源提交 [$4=文件层（逗号隔的层名，进 config 的 x-fake-layers，假 docker 读它）]：只有清单与配置的 docker save 结构的包（上面的假 docker 读它）
     local d="${1%.tar}.d" cfg
     mkdir -p "$d/blobs/sha256"
-    printf '{"config":{"Labels":{"org.opencontainers.image.revision":"%s"}},"rootfs":{"type":"layers"}}' "$3" >"$d/cfg.json"
+    printf '{"config":{"Labels":{"org.opencontainers.image.revision":"%s"}},"rootfs":{"type":"layers","x-fake-layers":"%s"}}' "$3" "${4:-}" >"$d/cfg.json"
     cfg="$(sha256sum "$d/cfg.json" | cut -d' ' -f1)"; mv "$d/cfg.json" "$d/blobs/sha256/$cfg"
     printf '[{"Config":"blobs/sha256/%s","RepoTags":["%s"],"Layers":[]}]\n' "$cfg" "$2" >"$d/manifest.json"
     printf '{"imageLayoutVersion":"1.0.0"}\n' >"$d/oci-layout"; printf '{"schemaVersion":2}\n' >"$d/index.json"
     ( cd "$d" && tar -cf "$1" manifest.json oci-layout index.json blobs ) && rm -rf "$d"
 }
 REV_B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; REV_C=cccccccccccccccccccccccccccccccccccccccc
-e23_setup() {   # $1=编排里 image 那一行 $2=包的来源提交（清单里写的打包提交是 REV_B：要来源标签核对过得上的给 REV_B，过不上的给 REV_C）
+e23_setup() {   # $1=编排里 image 那一行 $2=包的来源提交（清单里写的打包提交是 REV_B：要来源标签核对过得上的给 REV_B，过不上的给 REV_C）[$3=包里构建的文件层]
     local o="$T/e23/ocr"
     rm -rf "$T/e23"; mkdir -p "$T/e23/stg" "$o" "$T/e23/dk"; : >"$T/e23/dk/tags.txt"; : >"$T/e23/dk/ids.txt"
     printf 'services:\n  ocr:\n    %s\n' "$1" >"$o/docker-compose.ocr-bundled.yml"
     printf 'RELEASE_COMMIT=bbbbbbbbb\nRELEASE_COMMIT_FULL=%s\nOCR_TAG=1.4.0\n' "$REV_B" >"$T/e23/stg/manifest.txt"
-    mk_img_tar "$T/e23/stg/water-erp-ocr-1.4.0.tar" water-erp-ocr:1.4.0 "$2"
+    mk_img_tar "$T/e23/stg/water-erp-ocr-1.4.0.tar" water-erp-ocr:1.4.0 "$2" "${3:-}"
     ( cd "$T/e23/stg" && sha256sum water-erp-ocr-1.4.0.tar >SHA256SUMS.backend )
     UPIMG=water-erp-ocr:1.4.0
 }
@@ -698,7 +703,7 @@ e23_newtar() {   # $1=新标签 $2=来源提交：接着已有现场，在中转
     ( cd "$T/e23/stg" && sha256sum "water-erp-ocr-$1.tar" >SHA256SUMS.backend )
     UPIMG="water-erp-ocr:$1"
 }
-dk_tag() { printf '%s %s %s\n' "$1" "sha256:$2" r >>"$T/e23/dk/tags.txt"; printf 'sha256:%s r\n' "$2" >>"$T/e23/dk/ids.txt"; }   # $1=镜像名 $2=构建（12 位）
+dk_tag() { printf '%s %s %s\n' "$1" "sha256:$2" r >>"$T/e23/dk/tags.txt"; printf 'sha256:%s r %s\n' "$2" "${3:-}" >>"$T/e23/dk/ids.txt"; }   # $1=镜像名 $2=构建（12 位）[$3=文件层]
 dk_ctr() { printf 'water-erp-be-ocr sha256:%s %s\n' "$1" "$2" >"$T/e23/dk/ctr.txt"; }                                       # 容器在跑 $2（名字），构建是 $1
 e23_run() {     # 真跑 23，没有终端（setsid）；参数原样传给它。退出码在 rc23，输出在 $T/e23.out
     rc23=0
@@ -902,6 +907,23 @@ if have_cmd setsid; then
     e23_newtar 1.5.0 "$REV_B"; e23_run --yes
     check "同名换了内容的那次停在提问上、之后改换 1.5.0：换好；回退记录是留档的构建，不是已经让出去的那个名字" \
         "rc=0 编排=image=water-erp-ocr:1.5.0 插值=无文件 env.ocr=有 记录=water-erp-ocr:prev-1.4.0-T 留档=water-erp-ocr:prev-1.4.0-T=sha256:aaaaaaaaaaaa 备份=1/0" "$(e23_state)"
+
+    # 评审 Minor 4：识别代码没变的发布也会算「两个构建」（每一轮都重新构建、来源标签是当轮提交号）——
+    # 文件层相同时那行警示不说「内容不同」，说清只是来源标签不同；文件层真不同才说「内容不同」
+    e23_setup 'image: water-erp-ocr:1.4.0' "$REV_B" L1,L2; dk_tag water-erp-ocr:1.4.0 aaaaaaaaaaaa L1,L2; dk_tag water-erp-ocr:1.3.0 cccccccccccc L1,L2
+    dk_ctr aaaaaaaaaaaa water-erp-ocr:1.4.0
+    e23_run --yes
+    case "$(cat "$T/e23.out")" in
+        *"文件层相同"*"只差来源标签"*) case "$(cat "$T/e23.out")" in
+            *"标签相同、内容不同"*) fail "文件层相同：还说「内容不同」" ;;
+            *"识别镜像换好了：water-erp-ocr:1.4.0 → water-erp-ocr:1.4.0（同名、文件层相同"*) pass "文件层相同：警示说清只差来源标签，末尾汇总也不说「换了内容」" ;;
+            *) fail "文件层相同：末尾汇总的措辞不对（$(grep 识别镜像换好了 "$T/e23.out")）" ;; esac ;;
+        *) fail "文件层相同：没有「文件层相同、只差来源标签」的说法" ;; esac
+    e23_setup 'image: water-erp-ocr:1.4.0' "$REV_B" L1,L3; dk_tag water-erp-ocr:1.4.0 aaaaaaaaaaaa L1,L2; dk_tag water-erp-ocr:1.3.0 cccccccccccc L1,L2
+    dk_ctr aaaaaaaaaaaa water-erp-ocr:1.4.0
+    e23_run --yes
+    case "$(cat "$T/e23.out")" in *"标签相同、内容不同"*) pass "文件层不同：才说「标签相同、内容不同」" ;;
+        *) fail "文件层不同：没有「标签相同、内容不同」的说法" ;; esac
 
     # 本机留着好几份留档标签：认的是和容器在跑的构建相同的那一份，不是排在头一个的那一份
     e23_setup 'image: water-erp-ocr:1.4.0' "$REV_B"; dk_tag water-erp-ocr:prev-1.4.0-20260101000001 dddddddddddd
