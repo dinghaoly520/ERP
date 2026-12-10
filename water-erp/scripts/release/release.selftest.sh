@@ -843,6 +843,13 @@ case "$(OCR_NAME_MOVED=0 OCR_PENV_TOUCHED=1 OCR_PENV_HAD=1 OCR_PENV=/x/ocr/.env 
         pass "ocr_fail_hint：插值文件原本就有 → 说的是按备份还原" ;;
     *) fail "ocr_fail_hint：插值文件原本就有的没说按备份还原" ;; esac
 e23_setup 'image: water-erp-ocr:1.3.0' "$REV_B"      # 先把假的 docker 的现场目录建出来（下面几条函数级的用例都用它）
+# 评审 Minor 10：编排文件的备份不在了（手工清理之类）——不能什么都不说，读的人还以为全还原了
+undo_nobkp() { ( COMPOSE=/x/ocr/docker-compose.yml OCR_BKP=/x/ocr/docker-compose.yml.bak-T
+                  OCR_SWAP_ARMED=1 OCR_PENV_TOUCHED=0 ENV_OCR_CREATED=0 ocr_swap_undo ) 2>"$T/diag"; }
+undo_nobkp
+case "$(cat "$T/diag")" in *"备份"*"不在"*) pass "ocr_swap_undo：编排文件的备份不在了 → 提醒了一句" ;;
+    *) fail "ocr_swap_undo：备份不在了却什么都没说（$(cat "$T/diag")）" ;; esac
+case "$(cat "$T/diag")" in *"已经还原"*) fail "ocr_swap_undo：备份不在了还说「已经还原」" ;; *) pass "ocr_swap_undo：备份不在了不说「已经还原」" ;; esac
 rn_tag_fail() { ( export PATH="$T/bin:$PATH" FAKE_DK="$T/e23/dk" FAKE_OCR_DIR="$T/e23/ocr"; fake_first
                   rm -f "$T/e23/dk/ctr.txt"; dk_ctr ffffffffffff water-erp-ocr:9.9.9      # 容器在跑的构建在本机没有登记，docker tag 打不上
                   [ -f "$T/e23/dk/ctr.txt" ] || { echo "自测：现场没摆好（$T/e23/dk 不存在）" >&2; exit 98; }   # 这个函数跑在 || 左边，摆现场失败不会自己停

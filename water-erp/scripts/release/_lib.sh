@@ -1088,9 +1088,13 @@ ocr_swap_undo() {
     [ "${OCR_SWAP_ARMED:-0}" = 1 ] || return 0
     OCR_SWAP_ARMED=0
     local done=""
-    if [ -n "${OCR_BKP:-}" ] && [ -f "$OCR_BKP" ]; then
-        if cat "$OCR_BKP" >"$COMPOSE" 2>/dev/null; then rm -f "$OCR_BKP"; done="${done} 编排文件"
-        else warn "编排文件没还原成——手工还原：cp -p '${OCR_BKP}' '${COMPOSE}'"; fi
+    if [ -n "${OCR_BKP:-}" ]; then
+        if [ -f "$OCR_BKP" ]; then
+            if cat "$OCR_BKP" >"$COMPOSE" 2>/dev/null; then rm -f "$OCR_BKP"; done="${done} 编排文件"
+            else warn "编排文件没还原成——手工还原：cp -p '${OCR_BKP}' '${COMPOSE}'"; fi
+        else
+            warn "编排文件的备份（${OCR_BKP}）不在了，编排文件没还原——要是它已经被手工还原过就没关系；不对的话照当时的差异手工改回"
+        fi
     fi
     if [ "${OCR_PENV_TOUCHED:-0}" = 1 ]; then
         OCR_PENV_TOUCHED=0
