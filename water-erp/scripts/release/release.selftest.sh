@@ -514,15 +514,15 @@ swap_undo 1
 check "布防了：编排文件取回备份，备份删掉" "编排=1.3.0 编排备份=无" "$(swap_state | cut -d' ' -f1,3)"
 check "插值变量还原成原来的值，备份删掉" "插值=OCR_TAG=1.3.0 插值备份=无" "$(swap_state | cut -d' ' -f2,4)"
 check "这次新建的 .env.ocr 删掉" "env.ocr=无" "$(swap_state | cut -d' ' -f5)"
-check "提示按实情说" "这一次改过的已经还原：编排文件 插值文件 新建的 .env.ocr。容器没动" "$(sed 's/^ *//' "$T/diag")"
+check "提示按实情说" "提问之前改过的文件已经还原：编排文件 插值文件 新建的 .env.ocr。容器没动" "$(sed 's/^ *//' "$T/diag")"
 swap_setup; rm -f "$T/sw/env.bak"; : >"$T/sw/.env.ocr"
 ( OCR_PENV_HAD=0; OCR_PENV_BKP=""; OCR_SWAP_ARMED=1; ocr_swap_undo ) >"$T/diag" 2>&1
 check "插值文件原本没有（这次新建的）：删掉" "插值=无文件 插值备份=无" "$(swap_state | cut -d' ' -f2,4)"
-check "插值文件原本没有：提示里照实说" "这一次改过的已经还原：编排文件 新建的插值文件 新建的 .env.ocr。容器没动" "$(sed 's/^ *//' "$T/diag")"
+check "插值文件原本没有：提示里照实说" "提问之前改过的文件已经还原：编排文件 新建的插值文件 新建的 .env.ocr。容器没动" "$(sed 's/^ *//' "$T/diag")"
 swap_setup
 ( OCR_PENV_TOUCHED=0; OCR_PENV_HAD=0; OCR_PENV_BKP=""; OCR_SWAP_ARMED=1; ocr_swap_undo ) >"$T/diag" 2>&1
 check "标签写死在编排里的部署（没动过插值文件）：插值文件不碰" "插值=OCR_TAG=1.4.0 插值备份=有" "$(swap_state | cut -d' ' -f2,4)"
-check "标签写死在编排里的部署：提示里不提插值文件" "这一次改过的已经还原：编排文件 新建的 .env.ocr。容器没动" "$(sed 's/^ *//' "$T/diag")"
+check "标签写死在编排里的部署：提示里不提插值文件" "提问之前改过的文件已经还原：编排文件 新建的 .env.ocr。容器没动" "$(sed 's/^ *//' "$T/diag")"
 # 真走一遍退出那一步：confirm 在没有终端时 die，退出收尾要把文件还原
 cat >"$T/cancel.sh" <<'X'
 . "$1"; trap_onerr
@@ -875,6 +875,15 @@ if have_cmd setsid; then
         "记录=water-erp-ocr:prev-1.4.0-T 留档=water-erp-ocr:prev-1.4.0-T=sha256:aaaaaaaaaaaa 备份=0/0" "$(e23_state | cut -d' ' -f5-)"
     case "$(cat "$T/e23.out")" in *"没有终端"*"已经还原"*) pass "同名换了内容、没有终端：报错里既有「加 --yes 重跑」，也有还原的那一句" ;;
         *) fail "同名换了内容、没有终端：报错里缺「没有终端」或「已经还原」" ;; esac
+    # 评审 Minor 3：取消时两句别打架——不说「什么都没改」（后面紧跟「已经还原」）；还原那句说清是提问之前改的；
+    # 镜像已经导入这件事要提，并给「让标签指回原来的构建」的那条命令
+    case "$(cat "$T/e23.out")" in
+        *"提问之前改过的文件已经还原"*) case "$(cat "$T/e23.out")" in *"什么都没改"*) fail "取消：还说「什么都没改」，和「已经还原」打架" ;;
+            *) pass "取消：还原那句说清了是提问之前改的，没有「什么都没改」" ;; esac ;;
+        *) fail "取消：没有「提问之前改过的文件已经还原」的说法" ;; esac
+    case "$(cat "$T/e23.out")" in
+        *"镜像已经导入"*"docker tag water-erp-ocr:prev-1.4.0-T water-erp-ocr:1.4.0"*) pass "取消：提了镜像已导入，给了让标签指回原来构建的命令" ;;
+        *) fail "取消：没提镜像已导入、或没有 docker tag 那条命令（$(grep -A1 镜像 "$T/e23.out" | head -2)）" ;; esac
     e23_run --yes
     check "接着带 --yes 重跑：换好；回退记录还指着留档的构建，没有再打第二个留档标签" \
         "rc=0 编排=image=water-erp-ocr:1.4.0 插值=无文件 env.ocr=有 记录=water-erp-ocr:prev-1.4.0-T 留档=water-erp-ocr:prev-1.4.0-T=sha256:aaaaaaaaaaaa 备份=1/0" "$(e23_state)"

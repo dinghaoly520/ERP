@@ -123,7 +123,7 @@ confirm() {
     local ans=""
     printf '   ? %s\n     确认请输入 y：' "$1" >&2
     read -r ans </dev/tty || ans=""
-    case "$ans" in y|Y|yes|YES) ;; *) die "已取消，什么都没改" ;; esac
+    case "$ans" in y|Y|yes|YES) ;; *) die "已取消" ;; esac
 }
 
 have_cmd() { command -v "$1" >/dev/null 2>&1; }
@@ -1005,13 +1005,13 @@ ocr_text_smoke_via() {
 # ── 同名标签换了内容：给被换掉的构建留一个标签（第 C 步用）─────────────────────────────
 # docker load 遇到本机已有的同名标签，会把标签挪给新构建，原来那个构建还在、只是没了标签。三包同源，
 # 每一轮发布都重新构建识别镜像——识别代码没变、标签不变的那一轮，换下来的就是这个样子
-OCR_REPLACED_TAG=""
+OCR_REPLACED_TAG=""; OCR_REPLACED_IMAGE=""
 # ocr_keep_replaced <镜像名> <载入之前这个标签指向的镜像 ID>：载入之后同一个标签换成了别的构建，
 # 就给原来那个构建打 water-erp-ocr:prev-<标签>-<时间>，标签名放进 OCR_REPLACED_TAG、返回 0；
 # 载入之前没有这个标签、还是同一个构建、原来的构建已经不在了 → OCR_REPLACED_TAG 为空、返回 1
 ocr_keep_replaced() {
     local image="$1" before="$2" now
-    OCR_REPLACED_TAG=""
+    OCR_REPLACED_TAG=""; OCR_REPLACED_IMAGE=""
     [ -n "$before" ] || return 1
     now="$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null || true)"
     [ -n "$now" ] && [ "$now" != "$before" ] || return 1
@@ -1025,6 +1025,7 @@ ocr_keep_replaced() {
         die "给原来的构建（${before:7:12}）打留档标签失败（docker tag）。先别接着换容器——换了以后回退不到它。
 手工打上再重跑本步：docker tag ${before} water-erp-ocr:prev-${image#water-erp-ocr:}-$(date +%Y%m%d-%H%M%S)"
     }
+    OCR_REPLACED_IMAGE="$image"
 }
 # ── 换之前容器跑的那个构建，现在叫什么（第 C 步用）────────────────────────────────────
 # 同名换了内容的时候，容器创建时用的名字（比如 water-erp-ocr:1.4.0）已经让给新的构建，容器里跑的还是原来那个。
@@ -1047,7 +1048,7 @@ ocr_running_name() { # $1=容器名
     for t in $(docker images water-erp-ocr --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true); do
         case "$t" in water-erp-ocr:prev-*) ;; *) continue ;; esac
         [ "$(docker image inspect -f '{{.Id}}' "$t" 2>/dev/null)" = "$id" ] || continue
-        OCR_RUNNING_NAME="$t"; OCR_REPLACED_TAG="$t"; return 0
+        OCR_RUNNING_NAME="$t"; OCR_REPLACED_TAG="$t"; OCR_REPLACED_IMAGE="$cfg"; return 0
     done
     OCR_REPLACED_TAG="water-erp-ocr:prev-${cfg#water-erp-ocr:}-$(date +%Y%m%d-%H%M%S)"
     docker tag "$id" "$OCR_REPLACED_TAG" 2>/dev/null || {
@@ -1055,7 +1056,7 @@ ocr_running_name() { # $1=容器名
         die "换之前容器跑的那个构建（${id:7:12}）的名字已经让给别的构建了，给它打留档标签失败（docker tag）。先别接着换容器——换了以后回退不到它。
 手工打上再重跑本步：docker tag ${id} water-erp-ocr:prev-${cfg#water-erp-ocr:}-$(date +%Y%m%d-%H%M%S)"
     }
-    OCR_RUNNING_NAME="$OCR_REPLACED_TAG"
+    OCR_RUNNING_NAME="$OCR_REPLACED_TAG"; OCR_REPLACED_IMAGE="$cfg"
 }
 # ── 换容器以后的失败提示里多说的两句（ocr_swap_tag 里 up 之后的三处报错用）──────────────
 # 那三处报错让人「还原编排文件、把旧的起回来」。下面两种情况照做回不到换之前的样子，所以多说一句：
@@ -1108,7 +1109,12 @@ ocr_swap_undo() {
         fi
     fi
     if [ "${ENV_OCR_CREATED:-0}" = 1 ]; then rm -f "$OCR_DIR/.env.ocr"; ENV_OCR_CREATED=0; done="${done} 新建的 .env.ocr"; fi
-    [ -z "$done" ] || info "这一次改过的已经还原：${done# }。容器没动"
+    [ -z "$done" ] || info "提问之前改过的文件已经还原：${done# }。容器没动"
+    # 同名换了内容的那一次：镜像已经导入，这个标签现在指着包里的构建——不说的话，读的人以为「什么都没改」
+    if [ -n "${OCR_REPLACED_TAG:-}" ] && [ -n "${OCR_REPLACED_IMAGE:-}" ]; then
+        info "镜像已经导入：${OCR_REPLACED_IMAGE} 现在指着包里的构建，原来的构建留作 ${OCR_REPLACED_TAG}（回退记录也指着它）。
+要让这个标签指回原来的构建：docker tag ${OCR_REPLACED_TAG} ${OCR_REPLACED_IMAGE}"
+    fi
 }
 # free_bytes <目录>：这个目录所在文件系统还剩多少字节
 free_bytes() { df -Pk "$1" | awk 'NR==2{printf "%.0f", $4*1024}'; }   # printf 而不是 print：大数不会被 awk 写成科学计数法
