@@ -3889,6 +3889,7 @@ export function SupplierSelectionPage({
                         ['法定代表人', detailData.legalPerson],
                         ['法人电话', detailData.legalPersonPhone],
                         ['注册资本', detailData.registeredCapital],
+                        ['社保参保人数', detailData.socialInsuranceHeadcount != null ? String(detailData.socialInsuranceHeadcount) : null], // 2026-12-10 与供应商详情对齐
                         ['所属行业', detailData.industry],
                         ['所属区域', detailData.region],
                         ['国别', detailData.country],
