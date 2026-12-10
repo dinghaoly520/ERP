@@ -3487,7 +3487,7 @@ export class SupplierService {
     const results = bids.length > 0
       ? await this.prisma.bidEvaluationResult.findMany({
         where: { supplierId: { in: bids.map(b => b.id) } },
-        select: { supplierId: true, rank: true, recommended: true, disqualified: true, bidPrice: true, generatedAt: true },
+        select: { supplierId: true, rank: true, recommended: true, winner: true, disqualified: true, bidPrice: true, generatedAt: true },
       })
       : [];
     const resultByBid = new Map(results.map(r => [r.supplierId, r]));
@@ -3504,6 +3504,8 @@ export class SupplierService {
           ? {
             rank: r.rank,
             recommended: r.recommended,
+            // 定标事实（2026-12-08 多家中标；票 81a 透出）：recommended 是候选人标记，不等于中标
+            winner: r.winner,
             disqualified: r.disqualified,
             bidPrice: r.bidPrice != null ? Number(r.bidPrice) : null,
             generatedAt: r.generatedAt,
