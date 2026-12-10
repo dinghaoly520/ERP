@@ -800,6 +800,23 @@ describe('AiService', () => {
       expect(system).toContain('枚举子点每项独立 <p>');
     });
 
+    it('稳健性（2026-12-10）：模型输出裹 ```html 围栏 → 消毒前剥掉，反引号残渣不进正文', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '```html\n<p>一、影响范围</p>\n<p>正文。</p>\n```' });
+      const res = await service.generateAnnouncementBodyContent(basePayload);
+      expect(res.content).not.toContain('```');
+      expect(res.content).toContain('<p>一、影响范围</p>');
+    });
+
+    it('稳健性：落款查重双判——正文已有右对齐段+日期行（单位措辞与字段有出入）→ 不重复补落款', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: '<p>一、影响范围</p><p style="text-align:right">四川水发勘测设计研究院（简写）</p><p style="text-align:right">2026年10月19日</p>',
+      });
+      const res = await service.generateAnnouncementBodyContent({
+        ...basePayload, publisherName: '四川水发勘测设计研究有限公司', publishDate: '2026-12-05',
+      });
+      expect((res.content.match(/text-align:right/g) || []).length).toBe(2); // 模型写的两行，未重复补
+    });
+
     it('optimize/format 且正文为空 → 前置拒绝（不触达 LLM）', async () => {
       await expect(service.generateAnnouncementBodyContent({ ...basePayload, mode: 'optimize' }))
         .rejects.toThrow('当前正文为空');

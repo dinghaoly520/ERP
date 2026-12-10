@@ -2947,7 +2947,10 @@ stageMatch 字段需要输出两部分判断结果：
         // 有出入）→ 空检查（标题补写之前——否则光杆模型输出会被标题段「救活」）→ 以标题
         // 字段原文确定性补写规范居中标题段（2026-12-10 用户裁定「必须将标题写出来」——
         // 三模式统一，format 逐字保留不含此段：标题段以标题字段为准规范化）
-        const baseHtml = this.stripTitleEchoParagraph(sanitizeHtmlContent(content), payload.title || '');
+        // 稳健性（2026-12-10「确保稳健」）：模型偶发把 HTML 包进 ``` 围栏（含 ```html），
+        // 消毒白名单不剥反引号——围栏残渣会以裸文本进编辑器；消毒前先剥首尾围栏
+        const unfenced = (content || '').replace(/^\s*```(?:html|HTML)?\s*/i, '').replace(/\s*```\s*$/, '');
+        const baseHtml = this.stripTitleEchoParagraph(sanitizeHtmlContent(unfenced), payload.title || '');
         if (baseHtml) {
           return { content: this.ensureSignatureBlock(
             this.ensureLeadingTitleParagraph(baseHtml, payload.title || ''),
@@ -3023,7 +3026,11 @@ stageMatch 字段需要输出两部分判断结果：
   private ensureSignatureBlock(html: string, publisherName: string, publishDate: string): string {
     const name = (publisherName || '').trim();
     if (!name) return html;
-    if (html.includes(name)) return html; // 已有落款（模型按提示词写或原文自带）不重复
+    // 已有落款不重复补（稳健性 2026-12-10「确保稳健」双判）：①单位名精确命中；②模型写的
+    // 落款措辞可能与单位名有出入（加空格/简写）——正文已含右对齐段 + 日期行形态即视为已落款
+    if (html.includes(name)) return html;
+    const plain = html.replace(/<[^>]+>/g, '');
+    if (/text-align:\s*right/i.test(html) && /\d{4}年\d{1,2}月\d{1,2}日/.test(plain)) return html;
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((publishDate || '').trim());
     const now = m
       ? { y: +m[1], mo: +m[2], d: +m[3] }
