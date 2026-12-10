@@ -18,7 +18,8 @@
 #            [--dry-run] [--drill] [--yes]
 #   --dry-run  只导出编排文件会怎么改（导入了镜像、核对了来源标签，然后停），不改文件、不动容器
 #   --drill    演练：拿本机已有的旧镜像把流程走一遍（没有包也行；不核对来源标签，/health 没有 online 段也算过）
-#              ——上线前想先走一遍流程，就用它，例如 --drill --tag 1.3.0 --dry-run
+#              必须搭配 --dry-run（只看会怎么改）或 --yes（真把旧镜像换上去练一遍再回退）——光用它不是干跑，
+#              会停下说明这一点。上线前想先熟悉一遍就用它，例如 --drill --tag 1.3.0 --dry-run
 # 环境变量：OCR_DIR（默认 /root/ocr）
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,6 +43,12 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+# --drill 只是放宽核对（拿本机已有的旧镜像走流程），不是干跑——光用它要停下说清楚，
+# 别让人看见「演练」两个字就以为不会动真格（改编排、建 .env.ocr、重建容器、写回退记录都是真的）
+if [ "$DRILL" = 1 ] && [ "$DRY" != 1 ] && [ "$ASSUME_YES" != 1 ]; then
+    die "--drill 不是干跑——不带 --dry-run 就是真换（改编排文件、建 .env.ocr、重建容器、写回退记录）。
+只想看会怎么改：加 --dry-run；真要拿旧镜像把换一遍练熟（换完可回退）：再加 --yes"
+fi
 STAGING="$(cd "$STAGING" 2>/dev/null && pwd)" || die "进不了中转目录：$STAGING"
 OCR_DIR="$(cd "$OCR_DIR" 2>/dev/null && pwd)" || die "进不了识别服务的目录：${OCR_DIR}。它在哪，看现有容器：
   docker inspect -f '{{ index .Config.Labels \"com.docker.compose.project.working_dir\" }}' water-erp-be-ocr"

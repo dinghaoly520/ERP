@@ -1026,6 +1026,24 @@ if have_cmd setsid; then
     check "--dry-run：不改文件、不留档、不动回退记录" \
         "rc=0 编排=image=water-erp-ocr:1.4.0 插值=无文件 env.ocr=无 记录=water-erp-ocr:1.3.0 留档=无 备份=0/0" "$(e23_state)"
 
+    # 遗留三件之 2：「演练」两个字不能让人以为 --drill 是干跑——不带 --dry-run 就是真换，光用它要停下说明
+    e23_setup 'image: water-erp-ocr:1.4.0' "$REV_B"; dk_tag water-erp-ocr:1.4.0 aaaaaaaaaaaa
+    e23_run --drill
+    check "光 --drill：停下（退出码 1），什么都没动" \
+        "rc=1 编排=image=water-erp-ocr:1.4.0 插值=无文件 env.ocr=无 记录=无 留档=无 备份=0/0" "$(e23_state)"
+    case "$(cat "$T/e23.out")" in
+        *"--dry-run"*"--yes"*) pass "光 --drill：报错里说全了两条路——加 --dry-run（只看会怎么改）或 --yes（真练一遍）" ;;
+        *) fail "光 --drill：报错里没把 --dry-run/--yes 两条路说全（$(head -3 "$T/e23.out")）" ;; esac
+    e23_setup 'image: water-erp-ocr:9.9.9' "$REV_B"; dk_tag water-erp-ocr:1.4.0 aaaaaaaaaaaa
+    rm "$T/e23/stg/water-erp-ocr-1.4.0.tar"; sed -i '/water-erp-ocr-1\.4\.0\.tar/d' "$T/e23/stg/SHA256SUMS.backend"
+    e23_run --drill --dry-run
+    check "--drill --dry-run：没有包也行，只看不改" \
+        "rc=0 编排=image=water-erp-ocr:9.9.9 插值=无文件 env.ocr=无 记录=无 留档=无 备份=0/0" "$(e23_state)"
+    dk_tag water-erp-ocr:9.9.9 eeeeeeeeeeee; dk_ctr eeeeeeeeeeee water-erp-ocr:9.9.9
+    e23_run --drill --yes
+    check "--drill --yes：真练——来源标签对不上也放行，换好、回退记录写换之前的" \
+        "rc=0 编排=image=water-erp-ocr:1.4.0 插值=无文件 env.ocr=有 记录=water-erp-ocr:9.9.9 留档=无 备份=1/0" "$(e23_state)"
+
     # 函数本身：ocr_running_name
     run_rn() { ( export PATH="$T/bin:$PATH" FAKE_DK="$T/e23/dk" FAKE_OCR_DIR="$T/e23/ocr"; fake_first
                  rm -f "$T/e23/dk/ctr.txt"; [ -z "$1" ] || dk_ctr "$1" "$2"; OCR_REPLACED_TAG=""; OCR_RUNNING_NAME=""
