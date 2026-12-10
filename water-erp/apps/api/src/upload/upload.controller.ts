@@ -41,7 +41,11 @@ export class UploadController {
    */
   @Post('registration')
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  // 每分钟 40 次（2026-12-10，原 10 次）：注册必传材料收紧后一次完整注册最少 14 个文件
+  //（法人身份证 2 + 营业执照 1 + 两项业绩各 4 + 企业信用三样 3），原限流会让正常速度的填报人
+  // 在必传项上撞「上传失败」。按 IP 计的防滥用闸——上传须凭已验证手机的会话令牌或有效短信码，
+  // 留 40 是给选传材料、其他资质与传错重传留余量（守卫：registration-upload-throttle.spec.ts）
+  @Throttle({ default: { limit: 40, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: '注册附件上传（会话 token 或有效短信验证码，10MB）' })

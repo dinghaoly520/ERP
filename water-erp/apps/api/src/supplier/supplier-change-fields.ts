@@ -37,6 +37,8 @@ export const SUPPLIER_CHANGE_ALLOWED_FIELDS = [
   // 2026-09-16 国资监管指标扩展
   'establishedDate',
   'companyProfile',
+  // 2026-12-10 注册第 5 步「企业信用」：社保参保人数（Int 列，提交/审批两处校验正整数）
+  'socialInsuranceHeadcount',
   // 聚合字段（JSON 整体替换）
   'bankAccounts',
   'performances',
@@ -67,6 +69,7 @@ export const SUPPLIER_CHANGE_FIELD_LABELS: Record<SupplierChangeAllowedField, st
   companyWebsite: '企业网站',
   establishedDate: '成立日期',
   companyProfile: '企业简介',
+  socialInsuranceHeadcount: '社保参保人数',
   bankAccounts: '银行账户',
   performances: '业绩信息',
 };
@@ -94,4 +97,14 @@ export function isSupplierChangeAllowedField(
   fieldName: string,
 ): fieldName is SupplierChangeAllowedField {
   return (SUPPLIER_CHANGE_ALLOWED_FIELDS as readonly string[]).includes(fieldName);
+}
+
+/** 社保参保人数变更值解析（2026-12-10 企业信用步；提交与审批两处共用同一把尺）：
+ *  变更记录的 newValue 是字符串、Supplier 列是 Int——正整数字符串转成整数返回，非法返回 null。 */
+export function parseHeadcountChangeValue(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const parsed = Number(text);
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : null;
 }

@@ -46,6 +46,7 @@ const MAIN_FIELDS: Array<{ key: string; label: string; pick: (s: Row) => string 
   { key: 'companyEmail', label: '公司邮箱', pick: (s) => dash(s.companyEmail) },
   { key: 'companyWebsite', label: '公司官网地址', pick: (s) => dash(s.companyWebsite) },
   { key: 'companyProfile', label: '企业简介', pick: (s) => dash(s.companyProfile) },
+  { key: 'socialInsuranceHeadcount', label: '社保参保人数', pick: (s) => dash(s.socialInsuranceHeadcount) },
   { key: 'tags', label: '业务标签', pick: (s) => (Array.isArray(s.tags) && s.tags.length ? (s.tags as unknown[]).join('、') : '—') },
 ];
 

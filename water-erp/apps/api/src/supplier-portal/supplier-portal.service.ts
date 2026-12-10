@@ -19,7 +19,7 @@ import { ConvertToRegularDto } from './dto/convert-to-regular.dto';
 import { buildClarificationReplyCanonical, buildClarificationReplyCanonicalV2 } from './clarification-reply.util';
 import { buildOpeningConfirmCanonical, buildOpeningConfirmCanonicalV2, computeOpeningRecordHash } from './opening-confirm-signature.util';
 import { ClarificationReplyDraftDto, SubmitClarificationReplyDto } from './dto/clarification-reply.dto';
-import { isSupplierChangeAllowedField, supplierChangeFieldLabel } from '../supplier/supplier-change-fields';
+import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChangeFieldLabel } from '../supplier/supplier-change-fields';
 import { assertCreditCodeChangeable } from '../supplier/credit-code-change.util';
 import { resolveEnvelopeVersion } from './envelope-version.util';
 import { assertStagedAssetIntact } from './staged-asset-gate.util';
@@ -1243,7 +1243,8 @@ export class SupplierPortalService {
     }
     // B4-2（2026-09-30）：注册必传材料删除保护——资质修改不走审核（即删即生效），
     // 此前营业执照/法人身份证扫描件可一键删除，且「法定代表人身份证」不在维护端词表、删后永不可补
-    if (['营业执照', '法定代表人身份证'].includes(qualification.type)) {
+    // 2026-12-10 企业信用步必传材料同款保护（信用中国截图/纳税证明/社保缴纳证明）
+    if (['营业执照', '法定代表人身份证', '信用中国截图', '纳税证明', '社保缴纳证明'].includes(qualification.type)) {
       throw new BadRequestException({
         error: `「${qualification.type}」为入驻必传材料，不可删除；如需更新请上传新件后联系管理员替换`,
         code: 'REQUIRED_QUAL_PROTECTED',
@@ -1280,6 +1281,12 @@ export class SupplierPortalService {
     // 字段白名单校验
     if (!isSupplierChangeAllowedField(dto.fieldName)) {
       throw new BadRequestException({ error: '该字段不允许通过变更申请修改', code: 'FIELD_NOT_ALLOWED' });
+    }
+
+    // 社保参保人数（2026-12-10 企业信用步）：提交时点校验正整数——非法值当场拒收，
+    // 不落一条注定审批失败的悬死记录（审批时点另有同款校验，不信任提交时点）
+    if (dto.fieldName === 'socialInsuranceHeadcount' && parseHeadcountChangeValue(dto.newValue) === null) {
+      throw new BadRequestException({ error: '社保参保人数须为正整数', code: 'INVALID_HEADCOUNT' });
     }
 
     // 统一社会信用代码四闸（2026-11-10 放开变更）：格式/同值/全库查重/登录名占用——

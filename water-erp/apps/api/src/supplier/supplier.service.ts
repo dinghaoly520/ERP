@@ -19,7 +19,7 @@ import { CreateChangeRequestDto } from './dto/create-change-request.dto';
 import { CreateQualificationDto } from './dto/create-qualification.dto';
 import { CreateEvaluationDto } from './dto/create-evaluation.dto';
 import { NegotiationConfigDto } from './dto/negotiation-config.dto';
-import { isSupplierChangeAllowedField, supplierChangeFieldLabel } from './supplier-change-fields';
+import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChangeFieldLabel } from './supplier-change-fields';
 import { assertCreditCodeChangeable } from './credit-code-change.util';
 import { buildSupplierPortrait } from './supplier-portrait.util';
 import { generateBusinessTags, TAG_MAX, TAG_MIN } from './business-tags';
@@ -487,6 +487,7 @@ export class SupplierService {
       industry: dto.industry || null,
       establishedDate: dto.establishedDate ? new Date(dto.establishedDate) : null,
       companyProfile: dto.companyProfile || null,
+      socialInsuranceHeadcount: dto.socialInsuranceHeadcount ?? null, // 企业信用步（2026-12-10）；Excel 导入无此列存空
       companyEmail: dto.companyEmail || null,
       companyWebsite: dto.companyWebsite || null,
       tags: dto.tags,
@@ -1788,6 +1789,7 @@ export class SupplierService {
       industry: full.industry ?? undefined,
       establishedDate: full.establishedDate ? full.establishedDate.toISOString().slice(0, 10) : undefined,
       companyProfile: full.companyProfile ?? undefined,
+      socialInsuranceHeadcount: full.socialInsuranceHeadcount ?? undefined,
       companyEmail: full.companyEmail ?? undefined,
       companyWebsite: full.companyWebsite ?? undefined,
       companyId: full.companyId ?? undefined,
@@ -1929,6 +1931,7 @@ export class SupplierService {
           industry: dto.industry || null,
           establishedDate: dto.establishedDate ? new Date(dto.establishedDate) : null,
           companyProfile: dto.companyProfile || null,
+          socialInsuranceHeadcount: dto.socialInsuranceHeadcount ?? null, // 企业信用步（2026-12-10）；旧壳未带存空
           companyEmail: dto.companyEmail || null,
           companyWebsite: dto.companyWebsite || null,
           tags: dto.tags,
@@ -2440,6 +2443,7 @@ export class SupplierService {
       companyName: supplier.companyName,
       establishedDate: supplier.establishedDate ? supplier.establishedDate.toISOString().slice(0, 10) : null,
       companyProfile: supplier.companyProfile,
+      socialInsuranceHeadcount: supplier.socialInsuranceHeadcount, // 企业信用步（2026-12-10）补正变化面
       tags: supplier.tags,
       isTemporary: supplier.isTemporary,
       account: { username: supplier.user?.username, displayName: supplier.user?.displayName, email: maskEmail(openPiiForMask(supplier.user?.email)) },
@@ -2673,7 +2677,7 @@ export class SupplierService {
           detailedAddress: null, logoUrl: null, organizationCode: null,
           country: null, region: null, registeredCapital: null, industry: null,
           companyEmail: null, companyWebsite: null, establishedDate: null,
-          companyProfile: null, classificationId: null, urgedAt: null, tags: [],
+          companyProfile: null, socialInsuranceHeadcount: null, classificationId: null, urgedAt: null, tags: [],
         },
       });
 
@@ -3085,6 +3089,15 @@ export class SupplierService {
       // establishedDate 为 Date 列：newValue（ISO 字符串或空）须转换
       if (change.fieldName === 'establishedDate') {
         data.establishedDate = change.newValue ? new Date(change.newValue) : null;
+      }
+      // socialInsuranceHeadcount 为 Int 列（2026-12-10 企业信用步）：newValue（正整数字符串）须转换；
+      // 审批时点再校验（不信任提交时点与存量脏值），非法即整单回滚
+      if (change.fieldName === 'socialInsuranceHeadcount') {
+        const headcount = parseHeadcountChangeValue(change.newValue);
+        if (headcount === null) {
+          throw new BadRequestException({ error: '社保参保人数须为正整数', code: 'INVALID_HEADCOUNT' });
+        }
+        data.socialInsuranceHeadcount = headcount;
       }
       if (change.fieldName === 'name') {
         // 公司名允许重复，不再按 normalizedName 查重；仅同步 normalizedName 与用户名（用户名仍须唯一，见下）
@@ -4757,6 +4770,7 @@ export class SupplierService {
     '企业名称*', '统一社会信用代码*', '企业类型', '法定代表人', '法定代表人身份证号', '注册地址', '经营范围',
     '联系人姓名', '联系人手机号', '联系人邮箱', '联系人职位',
     '成立日期', '企业简介', // 2026-12-04 注册必填裁定的导入侧对齐：选填列，有则入库
+    '社保参保人数', // 2026-12-10 企业信用步导入侧对齐：选填列，正整数才入库
   ];
 
   /** Excel 日期单元格 → ISO 日期（YYYY-MM-DD）。XLSX.read 未开 cellDates，日期型单元格读回是序列号
@@ -4823,6 +4837,11 @@ export class SupplierService {
           businessScope: (row[headers.indexOf('经营范围')] || '').trim() || '未知',
           establishedDate: this.excelDateCell(row[headers.indexOf('成立日期')]),
           companyProfile: String(row[headers.indexOf('企业简介')] ?? '').trim() || undefined,
+          // 社保参保人数（2026-12-10 企业信用步）：导入模板选填列，空/非正整数留空（导入不走校验管道）
+          socialInsuranceHeadcount: (() => {
+            const v = Number(String(row[headers.indexOf('社保参保人数')] ?? '').trim());
+            return Number.isInteger(v) && v >= 1 ? v : undefined;
+          })(),
           displayName,
           organizationCode: creditCode, // 机构代码 = 统一社会信用代码
           companyId: '', // 内部批量导入不选归属（DTO 必选仅约束注册端点；直调服务无校验，空串=未归属）

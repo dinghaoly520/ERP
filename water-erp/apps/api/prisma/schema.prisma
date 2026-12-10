@@ -1612,6 +1612,7 @@ model Supplier {
   reviewStage          String?
   establishedDate      DateTime? // 企业注册成立日期（营业执照登记日期）
   companyProfile       String? // 企业简介（≤1000 字）
+  socialInsuranceHeadcount Int? // 社保参保人数（2026-12-10 注册第 5 步企业信用必填；存量可空）
   tags                 String[]       @default([])
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt

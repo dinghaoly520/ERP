@@ -33,3 +33,14 @@ describe('supplierChangeFieldLabel（变更字段中文名归一——永不透�
     }
   });
 });
+
+/**
+ * 社保参保人数（2026-12-10 注册第 5 步「企业信用」）：入库后经 :3004 企业资料·基本资料变更，
+ * 须进白名单且有中文名——否则 :3005 审批列表透出裸英文键。
+ */
+describe('变更字段白名单 — 社保参保人数（企业信用步）', () => {
+  it('在白名单内，服务端词表中文名「社保参保人数」', () => {
+    expect(SUPPLIER_CHANGE_ALLOWED_FIELDS).toContain('socialInsuranceHeadcount');
+    expect(supplierChangeFieldLabel('socialInsuranceHeadcount', 'socialInsuranceHeadcount')).toBe('社保参保人数');
+  });
+});

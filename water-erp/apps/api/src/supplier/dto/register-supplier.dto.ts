@@ -1,4 +1,4 @@
-import { IsDateString, IsString, IsNotEmpty, IsEmail, IsOptional, ValidateNested, IsArray, ArrayMinSize, ArrayMaxSize, Matches, MaxLength, MinLength, Length, IsUUID } from 'class-validator';
+import { IsDateString, IsString, IsNotEmpty, IsEmail, IsOptional, ValidateNested, IsArray, ArrayMinSize, ArrayMaxSize, Matches, MaxLength, MinLength, Length, IsUUID, IsInt, Min } from 'class-validator';
 import { EmptyAsUndefined } from '../../common/decorators/empty-as-undefined.decorator';
 import { Type } from 'class-transformer';
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../../common/validators/password-strength';
@@ -60,6 +60,12 @@ export class RegisterSupplierDto {
   /** 企业简介（≤1000 字）。必填（2026-12-04 用户裁定），空串/空白串拒绝 */
   @IsString() @IsNotEmpty({ message: '企业简介不能为空' }) @Matches(/\S/, { message: '企业简介不能为空' }) @MaxLength(1000)
   companyProfile: string;
+
+  /** 社保参保人数（2026-12-10 注册第 5 步企业信用必填，正整数）。必填——Excel 批量导入用
+   *  as 断言直调 service 不走校验管道不受影响；service 侧 ?? null 兜底（导入无此列存空） */
+  @IsInt()
+  @Min(1)
+  socialInsuranceHeadcount: number;
 
   @EmptyAsUndefined()
   @IsString() @IsOptional() @Matches(/^1[3-9]\d{9}$/, { message: '法人联系电话须为 11 位手机号' })

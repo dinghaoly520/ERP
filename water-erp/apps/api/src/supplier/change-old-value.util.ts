@@ -55,5 +55,7 @@ export async function captureChangeOldValue(
   }
   // 数组列（tags）序列化为 JSON；简单字段原样透传（PII 字段列值本身已密封）
   if (fieldName === 'tags') return JSON.stringify(Array.isArray(columnValue) ? columnValue : []);
+  // Int 列（社保参保人数，2026-12-10 企业信用步）：与客户端提交的字符串 newValue 同形，审批端才有对照原值
+  if (fieldName === 'socialInsuranceHeadcount') return columnValue == null ? null : String(columnValue);
   return typeof columnValue === 'string' ? columnValue : null;
 }
