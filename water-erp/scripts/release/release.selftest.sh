@@ -1082,13 +1082,25 @@ if have_cmd setsid; then
         *"本机没有旧镜像 water-erp-ocr:9.9.9"*) pass "29：--to 给了就按它走（本机没有这个镜像时停在导入那一步）" ;;
         *) fail "29：--to 的路径输出不对（$(head -2 "$T/e29.out")）" ;; esac
     check "23 的报错里不再拿 1.3.0 兜底当旧标签（认不出时留占位，让经办自己挑）" 0 "$(grep -c ':-1\.3\.0' "$HERE/23-be-deploy-ocr.sh")"
+
+    # 遗留三件之 1：根 CLAUDE.md 的生产配置与核数说法对上现状（发布脚本的 env_file 做法、现网容器限额 8 核）
+    CL="$HERE/../../../CLAUDE.md"
+    if [ -f "$CL" ]; then
+        case "$(grep -m1 '生产容器不读该文件' "$CL")" in
+            *"env_file"*) pass "CLAUDE.md：生产配置的说法对上发布脚本（.env.ocr＋env_file，不是 compose environment）" ;;
+            *"environment"*) fail "CLAUDE.md：还说生产经 compose environment 注入——23 挂的是 env_file（.env.ocr）" ;;
+            *) fail "CLAUDE.md：生产配置那一句变了，这条守卫要跟着看一眼" ;; esac
+        check "CLAUDE.md：不再写「6核预算」（现网识别容器限额实测 8 核，线程预算 2×3 见 ARCHITECTURE）" 0 "$(grep -c '6核预算' "$CL")"
+    else
+        info "（仓库根没有 CLAUDE.md，跳过那两条）"
+    fi
 else
     info "（本机没有 setsid，跳过真走 23 的那几条）"
 fi
 rm -rf "$T/e23"
 
 # ══ 10 附：文档跟着代码走（评审 Minor 6、11）════════════════════════════════════════
-say "10 附：文档跟着代码走（Minor 6、11）"
+say "10 附：文档跟着代码走（Minor 6、11 与遗留三件）"
 OCRDOC="$HERE/../../services/ocr"
 ex="$(grep -m1 'docker compose -f docker-compose.backend.yml -f docker-compose.ocr.yml up' "$OCRDOC/docker-compose.ocr.yml")"
 case "$ex" in
