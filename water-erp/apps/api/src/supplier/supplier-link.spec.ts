@@ -78,7 +78,7 @@ describe('SupplierService.approve — 终审 upsert company link', () => {
     expect(await run('同意')).toEqual({
       data: { userId: 'rev-1', action: 'SUPPLIER_APPROVED', resourceType: 'supplier', resourceId: 's3', details: { name: '丙', stage: 'ADMIN', reason: '同意' } },
     });
-    // admin 终审缘由可选：未填落 null 而非空串（与 recordApproval 及其余审计写点同口径）
+    // admin 终审缘由可选：审计写点 details.reason 未填落 null 而非空串
     expect((await run()).data.details.reason).toBeNull();
   });
 });

@@ -42,3 +42,17 @@ describe('SupplierController 补正回填公开端点（correction/draft 缺参 
     expect(supplierService.getCorrectionDraft).toHaveBeenCalledWith('corr-token-1', '测试公司', '91510000MA62K5XX0X');
   });
 });
+
+/** 时间线路由把登录人透传给 service（2026-12-10 用户裁定：归属公司链审批事件按查看人公司收窄）。
+ *  service 侧 actor 缺省即不收窄——控制器漏传等于静默放开全量，接线须有用例守。 */
+describe('SupplierController 时间线路由——登录人透传', () => {
+  it('getTimeline 把 req.user 作为第二参传给 getSupplierTimeline', async () => {
+    const supplierService = { getSupplierTimeline: jest.fn().mockResolvedValue({ events: [] }) };
+    const ctrl = new SupplierController(supplierService as never, {} as never, {} as never, {} as never, {} as never);
+    const req = { user: { sub: 'u1', role: 'staff', username: 'x' } };
+
+    await ctrl.getTimeline('s1', req as never);
+
+    expect(supplierService.getSupplierTimeline).toHaveBeenCalledWith('s1', req.user);
+  });
+});

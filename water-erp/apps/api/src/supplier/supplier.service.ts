@@ -4015,7 +4015,7 @@ export class SupplierService {
     return { tags: cleaned };
   }
 
-  async getSupplierTimeline(supplierId: string) {
+  async getSupplierTimeline(supplierId: string, actor?: AuthenticatedUser) {
     const [supplier, auditLogs, evaluations, bidSuppliers, changeRecords, links] = await Promise.all([
       this.prisma.supplier.findUnique({
         where: { id: supplierId },
@@ -4050,17 +4050,24 @@ export class SupplierService {
     ]);
     if (!supplier) throw new NotFoundException('供应商不存在');
 
+    // 链审批事件按查看人公司收窄（2026-12-10 用户裁定）：非全视野只看本公司相关的链——被滤掉的链
+    // 整条不出现（含审批人与缘由）；未传 actor 与全视野（admin）维持全量。只收窄链事件：
+    // #2 审计环与 #4 参与项目不在裁定范围内
+    const scope = actor ? await this.companyScope.resolveScope(actor) : null;
+    const scopeIds = scope ? scopeCompanyIds(scope) : null;
+    const visibleLinks = scopeIds === null ? links : links.filter((l) => scopeIds.includes(l.companyId));
+
     // 归属公司链审批审计（resourceType=supplier_company_link，resourceId=linkId——此前按
     // resourceId=supplierId 查询永远查不到，2026-12-10 补缺）+ 公司名联查
-    const linkAudits = links.length
+    const linkAudits = visibleLinks.length
       ? await this.prisma.auditLog.findMany({
-          where: { resourceType: 'supplier_company_link', resourceId: { in: links.map((l) => l.id) } },
+          where: { resourceType: 'supplier_company_link', resourceId: { in: visibleLinks.map((l) => l.id) } },
           orderBy: { createdAt: 'asc' },
           select: { action: true, details: true, createdAt: true, user: { select: { displayName: true, role: true } } },
         })
       : [];
     const linkCompanyIds = new Set<string>([
-      ...links.map((l) => l.companyId),
+      ...visibleLinks.map((l) => l.companyId),
       ...linkAudits.map((l) => (l.details as any)?.companyId).filter((v): v is string => typeof v === 'string'),
     ]);
     const companyNameById = new Map(

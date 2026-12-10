@@ -14,6 +14,7 @@ import { CompanyScopeService } from '../company/company-scope';
 describe('SupplierService.getSupplierTimeline——审批人与行为补全', () => {
   let service: SupplierService;
   let prisma: any;
+  let scope: any; // CompanyScopeService mock——resolveScope 决定链审批事件按查看人公司收窄的视野
 
   const baseSupplier = {
     id: 's1', name: '测试供应商', status: 'APPROVED',
@@ -56,6 +57,7 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
       ],
     }).compile();
     service = module.get(SupplierService);
+    scope = module.get(CompanyScopeService);
   }
 
   it('审批事件带 actor（displayName+role），缘由仍进 detail 括号', async () => {
@@ -149,6 +151,7 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
     expect(cs[0].actor).toBeUndefined();
     expect(cs[1].label).toBe('提交转正申请');
     expect(cs[1].detail).toBe('临时转正');
+    expect(cs[1].actor).toBeUndefined(); // 转正同属供应商自提交——不设 actor
   });
 
   it('变更提交的字段名经词表归一：存量裸英文 fieldLabel 不外泄', async () => {
@@ -194,10 +197,13 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         { action: 'SUPPLIER_LINK_REJECTED', details: { supplierId: 's1', companyId: 'c2', stage: 'STAFF', reason: '材料不全' }, createdAt: new Date('2026-11-25T03:00:00Z'), user: { displayName: '李四', role: 'staff' } },
+        // 白名单外的 action 不出事件（与 #2 审计环同一道闸）
+        { action: 'SUPPLIER_LINK_MYSTERY', details: { supplierId: 's1', companyId: 'c2' }, createdAt: new Date('2026-11-25T04:00:00Z'), user: { displayName: '李四', role: 'staff' } },
       ]);
     (prisma.company.findMany as jest.Mock).mockResolvedValue([{ id: 'c1', name: '甲公司' }, { id: 'c2', name: '乙公司' }]);
     const r = await service.getSupplierTimeline('s1');
     expect(r.events.find(e => e.type === 'SUPPLIER_LINK_REJECTED')!.detail).toBe('公司：乙公司（材料不全）');
+    expect(r.events.some(e => e.type === 'SUPPLIER_LINK_MYSTERY')).toBe(false);
     expect(prisma.auditLog.findMany).toHaveBeenCalledTimes(2);
     expect((prisma.auditLog.findMany as jest.Mock).mock.calls[1][0]).toEqual({
       where: { resourceType: 'supplier_company_link', resourceId: { in: ['l1'] } },
@@ -211,5 +217,49 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
     await service.getSupplierTimeline('s1');
     expect(prisma.auditLog.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.company.findMany).not.toHaveBeenCalled();
+  });
+
+  it('链审批事件按查看人公司收窄：非全视野只见本公司相关的链，全视野（admin）两条都在', async () => {
+    await make();
+    (prisma.supplierCompanyLink.findMany as jest.Mock).mockResolvedValue([
+      { id: 'l1', companyId: 'c1' },
+      { id: 'l2', companyId: 'c2' },
+    ]);
+    const linkAudits = [
+      { resourceId: 'l1', action: 'SUPPLIER_LINK_APPROVED', details: { supplierId: 's1', companyId: 'c1', stage: 'ADMIN' }, createdAt: new Date('2026-11-25T03:00:00Z'), user: { displayName: '管理员甲', role: 'admin' } },
+      { resourceId: 'l2', action: 'SUPPLIER_LINK_LEAVE_REJECTED', details: { supplierId: 's1', companyId: 'c2', stage: 'STAFF', reason: '乙公司内部意见' }, createdAt: new Date('2026-11-26T03:00:00Z'), user: { displayName: '乙审批人', role: 'staff' } },
+    ];
+    // 按查询条件回数据（仿真库）：链审计只回 resourceId 命中的行
+    (prisma.auditLog.findMany as jest.Mock).mockImplementation((args: any) =>
+      args.where.resourceType === 'supplier_company_link'
+        ? linkAudits.filter(a => args.where.resourceId.in.includes(a.resourceId))
+        : []);
+    (prisma.company.findMany as jest.Mock).mockResolvedValue([{ id: 'c1', name: '甲公司' }, { id: 'c2', name: '乙公司' }]);
+    const linkTypes = (events: Array<{ type: string }>) => events.filter(e => e.type.startsWith('SUPPLIER_LINK_')).map(e => e.type);
+
+    // 非全视野（本公司=c1）：只出 c1 的链事件——乙公司的公司名、审批人、缘由整条不出现
+    (scope.resolveScope as jest.Mock).mockResolvedValue({ all: false, companyIds: ['c1'] });
+    const staff = { sub: 'u1', role: 'staff', username: 'x' } as any;
+    const r = await service.getSupplierTimeline('s1', staff);
+    expect(scope.resolveScope).toHaveBeenCalledWith(staff);
+    expect(linkTypes(r.events)).toEqual(['SUPPLIER_LINK_APPROVED']);
+    expect(JSON.stringify(r.events)).not.toContain('乙');
+    // 链审计与公司名都只按视野内的链查
+    expect((prisma.auditLog.findMany as jest.Mock).mock.calls[1][0].where).toEqual({ resourceType: 'supplier_company_link', resourceId: { in: ['l1'] } });
+    expect(prisma.company.findMany).toHaveBeenLastCalledWith({ where: { id: { in: ['c1'] } }, select: { id: true, name: true } });
+
+    // 全视野（admin）：两条都在
+    (scope.resolveScope as jest.Mock).mockResolvedValue({ all: true });
+    const r2 = await service.getSupplierTimeline('s1', { sub: 'adm', role: 'admin', username: 'a' } as any);
+    expect(linkTypes(r2.events)).toEqual(['SUPPLIER_LINK_APPROVED', 'SUPPLIER_LINK_LEAVE_REJECTED']);
+    expect((prisma.auditLog.findMany as jest.Mock).mock.calls[3][0].where).toEqual({ resourceType: 'supplier_company_link', resourceId: { in: ['l1', 'l2'] } });
+
+    // 视野内一条链都没有（如主归属在本公司、链全在他司）：零链事件，两次查询都不发
+    (scope.resolveScope as jest.Mock).mockResolvedValue({ all: false, companyIds: ['c3'] });
+    const r3 = await service.getSupplierTimeline('s1', { sub: 'u3', role: 'staff', username: 'c' } as any);
+    expect(linkTypes(r3.events)).toEqual([]);
+    // auditLog.findMany：三轮各一次 supplier 资源审计 + 前两轮各一次链审计 = 5，第三轮没发链审计
+    expect((prisma.auditLog.findMany as jest.Mock).mock.calls.length).toBe(5);
+    expect(prisma.company.findMany).toHaveBeenCalledTimes(2); // 前两轮各一次，第三轮不再查
   });
 });
