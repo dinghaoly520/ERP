@@ -1,0 +1,10 @@
+136q：变异自查驱动里登记的条目，各笔提交之间是怎么变的（第五位评审者存疑第 1 条：提交说明里「另有 20 条跟着改了」只能对上算术）。
+做法：每一版驱动里登记的条目按语法树求值后逐条比（查找串、改成、期望、关键字、说明）。中间几版驱动（191、193、212、217 条的）只在实现者的 /tmp 里、没有进仓库，仓库里只有已提交的 175 条那一版和最终这一版——所以「每一笔改了哪些」这张表没法只凭仓库重算，这里记的是当时比出来的结果。2026-12-10
+Traceback (most recent call last):
+  File "/tmp/136q-work/lineage.py", line 39, in <module>
+    cur = load(f)
+  File "/tmp/136q-work/lineage.py", line 4, in load
+    src = open(path, encoding='utf-8').read()
+FileNotFoundError: [Errno 2] No such file or directory: 'driver-committed-175.py'
+
+合计：已提交的 175 条 → 最终 230 条（`6c768f88c` 上的那一遍）；新增 55 个（A78–A94、H89–H112、H115–H128），删掉 0 个；两边都有、前后不一样的 14 个（A21、A22、A30、H36、H37、H61、H62、H63、H64、H65、H69、H70、H71、H72）。

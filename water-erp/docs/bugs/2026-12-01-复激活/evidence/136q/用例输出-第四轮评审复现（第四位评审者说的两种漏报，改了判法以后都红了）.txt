@@ -1,0 +1,11 @@
+136q：第四位评审者两条必改——改了样本和判法以后的用例，对下面这些改法都报。
+做法同前一份（/tmp 的镜像里逐个把页面改坏一处、跑、恢复）；镜像里两份用例换成改过以后的。2026-12-09 17:19:29
+
+基线 → bid-tag-: tests 16 pass 16 fail 0｜
+P07 「签名」＋没颜色的 border 简写 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 415 行：标签的边框色没有来源（hall-tag hall-tag--sm hall-tag--success gap-1）——行内写的 border 简写里看不见颜色（bordweak-tex: tests 2 pass 2 fail 0｜
+P08 「签名」＋border: "none" → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 415 行：标签的边框色没有来源（hall-tag hall-tag--sm hall-tag--success gap-1）——行内写的 border 简写里看不见颜色（bordweak-tex: tests 2 pass 2 fail 0｜
+P09 三处「与投递一致」＋没颜色的简写 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 433 行：标签的边框色没有来源（hall-tag hall-tag--sm hall-tag--success ml-1.5）——行内写的 border 简写里看不见颜色（borweak-tex: tests 2 pass 2 fail 0｜
+P10 中标通知书页「已签收」＋没颜色的简写 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：公告标签·app/(main)/award-letters/page.tsx 第 138 行：标签的边框色没有来源（ann-tag ann-tag--light-success）——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 noneweak-tex: tests 2 pass 2 fail 0｜
+P06 状态标签：带颜色的简写在前、没有值的 borderColor 在后 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 400 行：标签的边框色可能没有来源（hall-tag hall-tag--sm）——行内边框色的值不是直接写的（条件、变量），可能没有值。挂在页面上以后，没有值的项会被赋成空串，weak-tex: tests 2 pass 2 fail 0｜
+P06b 确认状态标签：同上，没有值的那一支是条件 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 407 行：标签的边框色可能没有来源（hall-tag hall-tag--sm）——行内边框色的值不是直接写的（条件、变量），可能没有值。挂在页面上以后，没有值的项会被赋成空串，weak-tex: tests 2 pass 2 fail 0｜
+镜像恢复后与干净副本的差别： 无

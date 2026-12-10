@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""136q 两份新用例的变异自查驱动（第三版：两轮评审以后补的规矩一并守；只在 /tmp 镜像里改，不碰仓库）。
+"""136q 两份新用例的变异自查驱动（第六版：五轮评审以后补的规矩一并守；只在 /tmp 镜像里改，不碰仓库）。
 每个变异体：从干净副本恢复 → 只改一处（断言确实改了）→ 跑两份用例 → 记哪条红、第一句报错原因 → 恢复。
 期望红的必须至少红一条，且红的原因里出现预期的关键字；期望绿的必须全绿（对照：等价变异、写明的看不见的写法）。
-一关没跑成（用例数对不上基线）不算过。"""
+一关没跑成（用例数对不上基线）不算过；改源码文件的变异体改完还要能解析，解析不了记「没做成」——
+页面文件有语法错时用例照样全绿（它读的是文本），「用例数对不上基线」那一关不会触发（第五位评审者指出的）。"""
 import json, os, re, shutil, subprocess, sys, time
 
 BASE = open('/tmp/136q-work/mut-base.txt').read().strip()
@@ -61,8 +62,8 @@ M = [
     R('A13', OCSS, '.hall-tag--sm { height: 20px; padding: 0 7px; }', '.hall-tag--sm { height: 20px; padding: 0 7px; color: #909399; }', 'red', ['.hall-tag--sm'], '大厅标签的尺寸变体里夹带文字颜色'),
     # ───── 页面：大厅 ─────
     R('A20', HALL, HALL_STYLE, HALL_STYLE.replace('style={{\n', 'style={{\n                        color: "var(--success)",\n', 1), 'red', ['opening-hall/page.tsx', 'color'], '大厅里解密状态标签的行内样式把文字颜色加回来'),
-    R('A21', HALL, HALL_SIGN, HALL_SIGN + ' text-success"', 'red', ['opening-hall/page.tsx'], '大厅里「签名」标签带 text-success'),
-    R('A22', HALL, HALL_SIGN, HALL_SIGN + ' !text-success"', 'red', ['opening-hall/page.tsx'], '大厅里「签名」标签带 !text-success'),
+    R('A21', HALL, 'hall-tag hall-tag--sm hall-tag--success gap-1', 'hall-tag hall-tag--sm hall-tag--success gap-1 text-success', 'red', ['opening-hall/page.tsx'], '大厅里「签名」标签带 text-success'),
+    R('A22', HALL, 'hall-tag hall-tag--sm hall-tag--success gap-1', 'hall-tag hall-tag--sm hall-tag--success gap-1 !text-success', 'red', ['opening-hall/page.tsx'], '大厅里「签名」标签带 !text-success'),
     R('A23', HALL, HALL_SELF, '<span className="hall-tag--sm hall-tag--info self-tag">本司</span>', 'red', ['基础类'], '大厅标签没带基础类'),
     {'id': 'A24', 'kind': 'multi', 'parts': [(HALL, HALL_SELF, '<span className={SELF}>本司</span>'), (HALL, "import dayjs", 'const SELF = "hall-tag hall-tag--sm hall-tag--info self-tag";\nimport dayjs')], 'files': [HALL], 'expect': 'red', 'by': ['只写在标签的 className 上'], 'why': '大厅标签的类名经过变量（变量里写着这组类名）'},
     R('A25', HALL, HALL_SELF, '<span className="hall-tag hall-tag--sm hall-tag--info self-tag mismatch">本司</span>', 'red', ['自带文字颜色的手写类'], '大厅标签带了自带文字颜色的手写类'),
@@ -70,7 +71,7 @@ M = [
     R('A27', HALL, HALL_STYLE, HALL_STYLE.replace('style={{\n', 'style={{ ...base,\n', 1), 'red', ['认不出'], '大厅标签的行内样式对象里有展开'),
     R('A28', HALL, HALL_STYLE, HALL_STYLE.replace('style={{\n', 'style={{\n                        opacity: 0.5,\n', 1), 'red', ['内联样式里写了 opacity'], '大厅标签的行内样式里写透明度'),
     R('A29', HALL, HALL_STYLE, HALL_STYLE.replace('style={{\n', 'style={{\n                        "--foreground": "red",\n', 1), 'red', ['内联样式里写了 --foreground'], '大厅标签的行内样式里改 --foreground'),
-    R('A30', HALL, HALL_SELF, HALL_SELF + '<i className="text-success">说明</i>', 'green', [], '对照：标签旁边的普通元素带文字颜色工具类，不拦'),
+    R('A30', HALL, '                      {row.bidSupplierId === record?.bidSupplierId && (\n                        <span className="hall-tag hall-tag--sm hall-tag--info self-tag">本司</span>\n                      )}', '                      {row.bidSupplierId === record?.bidSupplierId && (\n                        <>\n                          <span className="hall-tag hall-tag--sm hall-tag--info self-tag">本司</span>\n                          <i className="text-success">说明</i>\n                        </>\n                      )}', 'green', [], '对照：标签旁边的普通元素带文字颜色工具类，不拦'),
     R('A31', HALL, HALL_SELF, '<span className="hall-tag hall-tag--sm hall-tag--info self-tag" data-testid="hall-tag">本司</span>', 'green', [], '对照：data-* 里写着这组类名，不算类名'),
     R('A32', HALL, HALL_SELF, '<span className={`hall-tag hall-tag--sm hall-tag--${"info"} self-tag`}>本司</span>', 'green', [], '对照：类名是模板串里拼出来的，拼出来的结果认得出（变体类也在里'),
     J('A33', HALL, '\nexport const SEL = ".hall-tag";\n', 'red', ['只写在标签的 className 上'], '大厅页里把标签类名写进别的字符串（比如查询用的选择器）'),
@@ -167,8 +168,8 @@ M = [
     R('H33', TAGTEST, "TAG_VARIANTS.map(([selector]) => selector.slice(1)).filter(family.isOwn)", "TAG_VARIANTS.map(([selector]) => selector.slice(1))", 'red', ['别组的变体不算'], '用例代码：边框色的来源不再分是哪一组的变体'),
     R('H34', TAGTEST, "tagOutcomes.length > 0 && tagOutcomes.every(", "tagOutcomes.length > 0 && tagOutcomes.some(", 'red', ['有一支没带变体类'], '用例代码：边框色的来源只要求有一支带变体类'),
     R('H35', TAGTEST, "const tagOutcomes = outcomes.filter(family.mention);", "const tagOutcomes = outcomes;", 'red', ['另一支是空串的'], '用例代码：边框色的来源不看它是不是标签的那几支'),
-    R('H36', TAGTEST, "? style.props.filter((p) => p === 'border' || p === 'borderColor') : [];", "? style.props.filter((p) => p === 'borderColor') : [];", 'red', ['行内写了边框简写'], '用例代码：行内的边框简写不算边框色的来源'),
-    R('H37', TAGTEST, "  const inlineBorder = style.kind === 'object' && borderProps.some((p) => !style.unset.includes(p));", "  const inlineBorder = style.kind === 'object';", 'red', ['行内只写了边框宽度'], '用例代码：行内样式不看写没写边框色，一律当有来源'),
+    R('H36', TAGTEST, "    if (p !== 'border' && p !== 'borderColor') continue;", "    if (p !== 'borderColor') continue;", 'red', ['行内写了边框简写'], '用例代码：行内的边框简写不算边框色的来源'),
+    R('H37', TAGTEST, "  if (state === 'colour' || (variantBorder && state !== 'plain')) return undefined;", "  if (variantBorder && state !== 'plain') return undefined;", 'red', ['行内写了边框色'], '用例代码：行内样式不看，只看变体类'),
     R('H40', WEAK, "else if (ts.isJsxExpression(node) && node.expression && ts.isJsxElement(node.parent)) drawsText = true;", "else if (ts.isJsxExpression(node) && node.expression) drawsText = true;", 'red', ['width={w} height={h}'], '用例代码：svg 属性里的表达式又当成字'),
     R('H41', WEAK, '  if (isIcon(el, sf, icons, paint)) return true;\n  if (ts.isJsxSelfClosingElement(el))', '  if (ts.isJsxSelfClosingElement(el))', 'red', ['<KeyRound size={13} strokeWidth={1.75} className="ml-2 shrink-0 text-[var(--fg-3)]" />'], '用例代码：弱化色写在图标自己身上时，不先看它是不是图标'),
     R('H42', WEAK, 'const WEAK_TEXT_CLASS = /text-[^"\'`\\s]*--fg-3(?![\\w-])|\\[\\s*(?:color|-webkit-text-fill-color)\\s*:[^\\]]*--fg-3(?![\\w-])/;', 'const WEAK_TEXT_CLASS = /text-[^"\'`\\s]*--fg-3(?![\\w-])|\\[\\s*(?:color|-webkit-text-fill-color)\\s*:[^\\]]*--fg-30(?![\\w-])/;', 'red', ['方括号里只写 color 的'], '用例代码：弱化色的认法里方括号属性那一种对不上'),
@@ -204,18 +205,18 @@ M = [
     R('H58', TAGTEST, '  if (ts.isConditionalExpression(expr)) return alwaysSet(expr.whenTrue) && alwaysSet(expr.whenFalse);', '  if (ts.isConditionalExpression(expr)) return alwaysSet(expr.whenTrue);', 'red', ['三元：有一支没有值'], '用例代码：三元只看写在前面的一支'),
     R('H59', TAGTEST, '  if (ts.isConditionalExpression(expr)) return alwaysSet(expr.whenTrue) && alwaysSet(expr.whenFalse);', '  if (ts.isConditionalExpression(expr)) return alwaysSet(expr.whenFalse);', 'red', ['三元：没有值的那一支写在前面也算'], '用例代码：三元只看写在后面的一支'),
     R('H60', TAGTEST, '  if (ts.isConditionalExpression(expr)) return alwaysSet(expr.whenTrue) && alwaysSet(expr.whenFalse);', '  if (ts.isConditionalExpression(expr)) return true;', 'red', ['三元：有一支没有值'], '用例代码：三元一律当一定有值'),
-    R('H61', TAGTEST, '    if (!alwaysSet(ts.isPropertyAssignment(p) ? p.initializer : p.name)) unset.push(name);\n', '', 'red', ['三元：有一支没有值'], '用例代码：不记可能没有值的项'),
-    R('H62', TAGTEST, '    if (!alwaysSet(ts.isPropertyAssignment(p) ? p.initializer : p.name)) unset.push(name);', '    if (!alwaysSet(p.name)) unset.push(name);', 'red', ['直接写的对象：列出各项'], '用例代码：把属性名当成了值'),
-    R('H63', TAGTEST, 'ts.isNoSubstitutionTemplateLiteral(expr) || ts.isTemplateExpression(expr) || ts.isNumericLiteral(expr)', 'ts.isNoSubstitutionTemplateLiteral(expr) || ts.isNumericLiteral(expr)', 'red', ['模板串（大厅里的写法）'], '用例代码：模板串不当一定有值'),
-    R('H64', TAGTEST, 'ts.isNoSubstitutionTemplateLiteral(expr) || ts.isTemplateExpression(expr) || ts.isNumericLiteral(expr)', 'ts.isNoSubstitutionTemplateLiteral(expr) || ts.isTemplateExpression(expr)', 'red', ['直接写的对象：列出各项'], '用例代码：数字不当一定有值'),
-    R('H65', TAGTEST, 'function alwaysSet(expr: ts.Expression): boolean {\n  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)', 'function alwaysSet(expr: ts.Expression): boolean {\n  if (ts.isNoSubstitutionTemplateLiteral(expr)', 'red', ['直接写的对象：列出各项'], '用例代码：字符串不当一定有值'),
+    R('H61', TAGTEST, '      unsure.push(name);\n', '', 'red', ['三元：有一支没有值'], '用例代码：不记可能没有值的项'),
+    R('H62', TAGTEST, '    const value = ts.isPropertyAssignment(p) ? p.initializer : p.name;', '    const value = p.name;', 'red', ['直接写的对象：列出各项'], '用例代码：把属性名当成了值'),
+    R('H63', TAGTEST, '  if (ts.isTemplateExpression(expr) || ts.isNumericLiteral(expr)) return true;', '  if (ts.isNumericLiteral(expr)) return true;', 'red', ['模板串（大厅里的写法）'], '用例代码：模板串不当一定有值'),
+    R('H64', TAGTEST, '  if (ts.isTemplateExpression(expr) || ts.isNumericLiteral(expr)) return true;', '  if (ts.isTemplateExpression(expr)) return true;', 'red', ['直接写的对象：列出各项'], '用例代码：数字不当一定有值'),
+    R('H65', TAGTEST, "function alwaysSet(expr: ts.Expression): boolean {\n  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text.trim() !== '';", "function alwaysSet(expr: ts.Expression): boolean {\n  if (ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text.trim() !== '';", 'red', ['直接写的对象：列出各项'], '用例代码：字符串不当一定有值'),
     R('H66', TAGTEST, '  if (ts.isPrefixUnaryExpression(expr)) return alwaysSet(expr.operand);\n', '', 'red', ['带负号的数字'], '用例代码：带负号的数字不当一定有值'),
     R('H67', TAGTEST, '  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isNonNullExpression(expr)) return alwaysSet(expr.expression);', '  if (ts.isAsExpression(expr) || ts.isNonNullExpression(expr)) return alwaysSet(expr.expression);', 'red', ['括号、as 不碍事'], '用例代码：括号里的表达式不往下看'),
     R('H68', TAGTEST, '  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isNonNullExpression(expr)) return alwaysSet(expr.expression);', '  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr)) return alwaysSet(expr.expression);', 'red', ['括号套括号、非空断言不碍事'], '用例代码：非空断言里的表达式不往下看'),
-    R('H69', TAGTEST, "  const inlineBorder = style.kind === 'object' && borderProps.some((p) => !style.unset.includes(p));", "  const inlineBorder = style.kind === 'object' && borderProps.some((p) => true);", 'red', ['行内边框色是条件、变量'], '用例代码：行内边框色不看值是不是一定有'),
-    R('H70', TAGTEST, '  if (inlineBorder || variantBorder) return undefined;\n  if (borderProps.length) {\n', '  if (inlineBorder || variantBorder || borderProps.length) return undefined;\n  if (false) {\n', 'red', ['行内边框色是条件、变量'], '用例代码：行内写了边框色（哪怕可能没有值）就不报'),
-    R('H71', TAGTEST, "    return `标签的边框色可能没有来源（${outcomes.join(' ｜ ')}）——行内边框色的值不是直接写的（条件、变量），没有值的那一支边框色跟着文字色走，就是深色的。值直接写出来，或者带一个设了色调的变体类`;\n", "    return `标签的边框色没有来源（${outcomes.join(' ｜ ')}）——行内边框色的值不是直接写的`;\n", 'red', ['行内边框色是条件、变量'], '用例代码：边框色可能没有来源时报成了另一种'),
-    R('H72', TAGTEST, "    return `标签的边框色可能没有来源（${outcomes.join(' ｜ ')}）——行内边框色的值不是直接写的（条件、变量），没有值的那一支边框色跟着文字色走，就是深色的。值直接写出来，或者带一个设了色调的变体类`;\n", '', 'red', ['行内边框色是条件、变量'], '用例代码：边框色可能没有来源时不报'),
+    R('H69', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = 'colour';", 'red', ['行内边框色是条件、变量'], '用例代码：行内边框色不看值是不是一定有'),
+    R('H70', TAGTEST, "  if (state === 'colour' || (variantBorder && state !== 'plain')) return undefined;", "  if (state !== 'none' || variantBorder) return undefined;", 'red', ['行内边框色是条件、变量'], '用例代码：行内写了边框色（哪怕可能没有值）就不报'),
+    R('H71', TAGTEST, '    return `标签的边框色可能没有来源${whose}——行内边框色的值可能没有（写成条件、变量的，或者是空串）。挂在页面上以后，没有值的项、空串都会被赋成空串，行内边框色就没了——连排在它前面的 border、borderColor 写的颜色一起；没有变体类的边框色就落回基础类，跟着文字色走，就是深色的。值直接写出来（写 borderColor，或者简写里带上颜色），或者带一个设了色调的变体类`;', '    return `标签的边框色没有来源${whose}——行内边框色的值可能没有（写成条件、变量的，或者是空串）。挂在页面上以后，没有值的项、空串都会被赋成空串，行内边框色就没了——连排在它前面的 border、borderColor 写的颜色一起；没有变体类的边框色就落回基础类，跟着文字色走，就是深色的。值直接写出来（写 borderColor，或者简写里带上颜色），或者带一个设了色调的变体类`;', 'red', ['行内边框色是条件、变量'], '用例代码：边框色可能没有来源时报成了另一种'),
+    R('H72', TAGTEST, "  if (state === 'void') {\n    return `标签的边框色可能没有来源${whose}——行内边框色的值可能没有（写成条件、变量的，或者是空串）。挂在页面上以后，没有值的项、空串都会被赋成空串，行内边框色就没了——连排在它前面的 border、borderColor 写的颜色一起；没有变体类的边框色就落回基础类，跟着文字色走，就是深色的。值直接写出来（写 borderColor，或者简写里带上颜色），或者带一个设了色调的变体类`;\n  }\n", '', 'red', ['行内边框色是条件、变量'], '用例代码：边框色可能没有来源时不报'),
     R('H73', WEAK, '      const paintForm = !textForm && WEAK_PAINT_CLASS.test(node.text);', '      const paintForm = false;', 'red', ['<svg><text className="a fill-[var(--fg-3)]">字</text></svg>'], '用例代码：不认填充色、描边色那一种'),
     R('H74', WEAK, 'const WEAK_PAINT_CLASS = /(?:fill|stroke)-[^"\'`\\s]*--fg-3(?![\\w-])|\\[\\s*(?:fill|stroke)\\s*:[^\\]]*--fg-3(?![\\w-])/;', 'const WEAK_PAINT_CLASS = /fill-[^"\'`\\s]*--fg-3(?![\\w-])|\\[\\s*(?:fill|stroke)\\s*:[^\\]]*--fg-3(?![\\w-])/;', 'red', ['<tspan className="a stroke-[var(--fg-3)]">'], '用例代码：填充色、描边色那一种里漏了描边色'),
     R('H75', WEAK, 'const WEAK_PAINT_CLASS = /(?:fill|stroke)-[^"\'`\\s]*--fg-3(?![\\w-])|\\[\\s*(?:fill|stroke)\\s*:[^\\]]*--fg-3(?![\\w-])/;', 'const WEAK_PAINT_CLASS = /(?:fill|stroke)-[^"\'`\\s]*--fg-3(?![\\w-])/;', 'red', ['<span className="a [fill:var(--fg-3)]">'], '用例代码：填充色、描边色那一种里漏了方括号属性的写法'),
@@ -232,7 +233,69 @@ M = [
     R('H86', WEAK, "const SVG_SHAPES = new Set(['path', 'circle', 'ellipse', 'line', 'rect', 'polyline', 'polygon']);", "const SVG_SHAPES = new Set(['path', 'circle', 'ellipse', 'line', 'polyline', 'polygon']);", 'red', ['<rect className="a fill-[var(--fg-3)]" x={0} y={0} width={w} height={h} />'], '用例代码：图形元素名单里漏了 rect'),
     R('H87', WEAK, "const SVG_SHAPES = new Set(['path', 'circle', 'ellipse', 'line', 'rect', 'polyline', 'polygon']);", "const SVG_SHAPES = new Set(['path', 'circle', 'ellipse', 'line', 'rect', 'polygon']);", 'red', ['<polyline className="a stroke-[var(--fg-3)]" points="0,0 1,1 2,0" />'], '用例代码：图形元素名单里漏了 polyline'),
     R('H88', WEAK, "const SVG_SHAPES = new Set(['path', 'circle', 'ellipse', 'line', 'rect', 'polyline', 'polygon']);", "const SVG_SHAPES = new Set(['path', 'circle', 'ellipse', 'line', 'rect', 'polyline']);", 'red', ['<polygon className="a fill-[var(--fg-3)]" points="0,0 1,1 2,0" />'], '用例代码：图形元素名单里漏了 polygon'),
+    # ───── 第三轮评审以后补的规矩（行内 border 简写里写没写颜色；用户 2026-12-09 裁定收）─────
+    R('A78', HALL, 'borderColor: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,', 'border: "1px solid",', 'red', ['标签的边框色没有来源'], '大厅页解密状态标签的行内边框色换成 border 简写、里面没有写颜色（第三位评审者的做法）'),
+    R('A79', HALL, 'borderColor: `color-mix(in oklch, ${record.confirmStatus === "供应商已确认" ? "var(--success)" : "var(--warning)"} 30%, transparent)`,', 'border: `1px solid ${tone}`,', 'red', ['标签的边框色没有来源'], '大厅页确认状态标签的行内边框色换成 border 简写、颜色在模板串的表达式里'),
+    R('A80', HALL, 'borderColor: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,', 'border: `1px solid color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,', 'green', [], '对照：行内写的是 border 简写、里面带着颜色'),
+    R('A81', HALL, '<span className="hall-tag hall-tag--sm hall-tag--success gap-1"', '<span className="hall-tag hall-tag--sm hall-tag--success gap-1" style={{ border: "1px solid" }}', 'red', ['行内样式压过变体类'], '大厅「签名」标签带着变体类，行内又写了没颜色的 border 简写（第四位评审者的做法：行内压过变体类）'),
+    R('A82', HALL, 'borderColor: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,', 'borderColor: "var(--success)", border: "1px solid",', 'red', ['标签的边框色没有来源'], '大厅页解密状态标签：没写颜色的 border 简写排在 borderColor 后面，把它盖掉了'),
+    # ───── 第四轮评审以后补的规矩（看不见颜色的简写一定生效；可能没有值的项排在后面会清掉前面的边框色）─────
+    R('A83', HALL, '<span className="hall-tag hall-tag--sm hall-tag--success gap-1"', '<span className="hall-tag hall-tag--sm hall-tag--success gap-1" style={{ border: "none" }}', 'red', ['行内样式压过变体类'], '大厅「签名」标签带着变体类，行内写 border: "none"（边框整个没了）'),
+    {'id': 'A84', 'kind': 'multi', 'parts': [('app/(main)/my-bids/[projectId]/opening-hall/page.tsx', 'className="hall-tag hall-tag--sm hall-tag--success ml-1.5"', 'style={{ border: "1px solid" }} className="hall-tag hall-tag--sm hall-tag--success ml-1.5"'), ('app/(main)/my-bids/[projectId]/opening-hall/page.tsx', 'className="hall-tag hall-tag--sm hall-tag--success ml-1.5"', 'style={{ border: "1px solid" }} className="hall-tag hall-tag--sm hall-tag--success ml-1.5"'), ('app/(main)/my-bids/[projectId]/opening-hall/page.tsx', 'className="hall-tag hall-tag--sm hall-tag--success ml-1.5"', 'style={{ border: "1px solid" }} className="hall-tag hall-tag--sm hall-tag--success ml-1.5"')], 'files': ['app/(main)/my-bids/[projectId]/opening-hall/page.tsx'], 'expect': 'red', 'by': ['行内样式压过变体类'], 'why': '大厅三处「与投递一致」标签带着变体类，行内又写了没颜色的 border 简写'},
+    R('A85', 'app/(main)/award-letters/page.tsx', '<span className="ann-tag ann-tag--light-success"><Check size={12} strokeWidth={2.5} />已签收</span>', '<span className="ann-tag ann-tag--light-success" style={{ border: "1px solid" }}><Check size={12} strokeWidth={2.5} />已签收</span>', 'red', ['行内样式压过变体类'], '中标通知书页「已签收」标签带着变体类，行内又写了没颜色的 border 简写'),
+    R('A86', HALL, 'borderColor: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,', 'border: "1px solid var(--success)", borderColor: undefined,', 'red', ['标签的边框色可能没有来源'], '大厅页解密状态标签：带颜色的简写在前、没有值的 borderColor 排在后（挂上去把颜色清掉了）'),
+    R('A87', HALL, 'borderColor: `color-mix(in oklch, ${record.confirmStatus === "供应商已确认" ? "var(--success)" : "var(--warning)"} 30%, transparent)`,', 'border: "1px solid var(--success)", borderColor: record.confirmStatus === "供应商已确认" ? undefined : "var(--warning)",', 'red', ['标签的边框色可能没有来源'], '大厅页确认状态标签：带颜色的简写在前、没有值的那一支是条件的 borderColor 排在后'),
+    R('A88', HALL, '<span className="hall-tag hall-tag--sm hall-tag--success gap-1"', '<span className="hall-tag hall-tag--sm hall-tag--success gap-1" style={{ border: "1px solid", borderColor: "var(--success)" }}', 'green', [], '对照：看不见颜色的简写后面又写了 borderColor，以后面的为准'),
+    R('A89', HALL, '<span className="hall-tag hall-tag--sm hall-tag--success gap-1"', '<span className="hall-tag hall-tag--sm hall-tag--success gap-1" style={{ border: "1px solid var(--success)", borderColor: undefined }}', 'green', [], '对照：可能没有值的项排在后面，但标签带着变体类（落回变体类的边框色）'),
+    R('A90', HALL, 'borderColor: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,', 'border: "1px solid var(--success)", borderWidth: undefined,', 'green', [], '对照：可能没有值的是边框宽度，不影响边框色'),
+    # ───── 用例代码：简写里写没写颜色怎么认、按写的顺序怎么算 ─────
+    R('H89', TAGTEST, '  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return HAS_COLOR.test(expr.text);', '  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return true;', 'red', ['简写里没有写颜色的记进看不见颜色'], '用例代码：字符串的值不看写没写颜色'),
+    R('H90', TAGTEST, "  if (ts.isTemplateExpression(expr)) return HAS_COLOR.test(expr.head.text + expr.templateSpans.map((span) => span.literal.text).join(''));", '  if (ts.isTemplateExpression(expr)) return true;', 'red', ['边框简写是模板串、颜色在表达式里'], '用例代码：模板串不看字面里写没写颜色'),
+    R('H91', TAGTEST, 'const HAS_COLOR = /[#(]/;', 'const HAS_COLOR = /#/;', 'red', ['简写里带着颜色的不记'], '用例代码：括号开头的颜色（var(…)、color-mix(…)）不认'),
+    R('H92', TAGTEST, 'const HAS_COLOR = /[#(]/;', 'const HAS_COLOR = /\\(/;', 'red', ['简写里带着颜色（十六进制）'], '用例代码：十六进制的颜色不认'),
+    R('H93', TAGTEST, '  if (ts.isConditionalExpression(expr)) return writtenColor(expr.whenTrue) && writtenColor(expr.whenFalse);', '  if (ts.isConditionalExpression(expr)) return writtenColor(expr.whenTrue);', 'red', ['简写是三元、有一支没带颜色'], '用例代码：三元只看写在前面的一支带没带颜色'),
+    R('H94', TAGTEST, '  if (ts.isConditionalExpression(expr)) return writtenColor(expr.whenTrue) && writtenColor(expr.whenFalse);', '  if (ts.isConditionalExpression(expr)) return writtenColor(expr.whenFalse);', 'red', ['简写是三元、没带颜色的那一支写在前面也算'], '用例代码：三元只看写在后面的一支带没带颜色'),
+    R('H95', TAGTEST, '  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isNonNullExpression(expr)) return writtenColor(expr.expression);\n', '', 'red', ['简写套着括号、as 不碍事'], '用例代码：套着括号、as、非空断言的值不往下看'),
+    R('H96', TAGTEST, "    } else if (name === 'border' && !writtenColor(value)) {", '    } else if (false) {', 'red', ['简写里没有写颜色的记进看不见颜色'], '用例代码：border 简写不看写没写颜色'),
+    R('H97', TAGTEST, "  for (const p of style.props) {\n    if (p !== 'border' && p !== 'borderColor') continue;", "  for (const p of [...style.props].reverse()) {\n    if (p !== 'border' && p !== 'borderColor') continue;", 'red', ['没写颜色的简写排在 borderColor 后面，把它盖掉了'], '用例代码：按写的顺序倒着算'),
+    R('H98', TAGTEST, "    } else if (name === 'border' && !writtenColor(value)) {", "    } else if (name !== 'border' && !writtenColor(value)) {", 'red', ['直接写的对象：列出各项'], '用例代码：写没写颜色不去看 border，反去看别的属性'),
+    R('H99', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = style.unsure.includes(p) ? 'void' : 'colour';", 'red', ['边框简写里没有写颜色'], '用例代码：看不见颜色的简写一律当带着颜色'),
+    R('H100', TAGTEST, 'const HAS_COLOR = /[#(]/;', 'const HAS_COLOR = /[#(]|none|transparent/;', 'red', ['简写里写的是 none'], '用例代码：简写里写 none、transparent 的当成带着颜色'),
+    R('H101', TAGTEST, '  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return HAS_COLOR.test(expr.text);', '  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return HAS_COLOR.test(expr.text) && !/^var\\(--[\\w-]+\\)$/.test(expr.text);', 'red', ['简写的值整个从 CSS 变量来'], '用例代码：值整个从 CSS 变量来的不按带着颜色算'),
+    R('H102', TAGTEST, 'const HAS_COLOR = /[#(]/;', 'const HAS_COLOR = /[#(]|transparent/;', 'red', ['简写里写的是 transparent'], '用例代码：简写里写 transparent 的单独当成带着颜色（和 none 分开证）'),
+    R('H103', TAGTEST, "  if (state === 'colour' || (variantBorder && state !== 'plain')) return undefined;", "  if (state === 'colour' || variantBorder) return undefined;", 'red', ['简写里没有写颜色：带着设了色调的变体类也救不回来'], '用例代码：看不见颜色的简写也让变体类救'),
+    R('H104', TAGTEST, "  if (state === 'colour' || (variantBorder && state !== 'plain')) return undefined;", "  if (state === 'colour') return undefined;", 'red', ['app/(main)/announcements/[id]/page.tsx 第 274 行：标签的边框色没有来源'], '用例代码：可能没有值的行内边框色不让变体类救（页面用例先红：带着变体类、行内没写边框的标签全被报了）'),
+    R('H105', TAGTEST, '    return `标签的边框色没有来源${whose}——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着文字色走，就是深色的，带着设了色调的变体类也没用。简写里带上颜色，或者去掉这一项、改写 borderColor`;', '    return `标签的边框色可能没有来源${whose}——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着文字色走，就是深色的，带着设了色调的变体类也没用。简写里带上颜色，或者去掉这一项、改写 borderColor`;', 'red', ['边框简写里没有写颜色'], '用例代码：看不见颜色的简写报成了「可能」'),
+    R('H106', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = false ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", 'red', ['行内边框色是条件、变量'], '用例代码：按顺序算的时候不看值是不是一定有'),
+    R('H107', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = style.unsure.includes(p) ? 'plain' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", 'red', ['行内边框色是条件、变量'], '用例代码：可能没有值的项当成看不见颜色的简写（带着变体类也报）'),
+    R('H108', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';\n    break;", 'red', ['没写颜色的简写排在 borderColor 后面，把它盖掉了'], '用例代码：只算写在最前面的那一项'),
+    R('H109', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = style.unsure.includes(p) ? (state === 'colour' ? state : 'void') : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", 'red', ['可能没有值的 borderColor 排在后面：把简写里的颜色清掉了'], '用例代码：可能没有值的项排在后面不清掉前面的颜色'),
+    # ───── 用例代码：第四位评审者说没钉住的三处（模板串后一段的字面、非空断言、没有替换的模板串）─────
+    R('H110', TAGTEST, "  if (ts.isTemplateExpression(expr)) return HAS_COLOR.test(expr.head.text + expr.templateSpans.map((span) => span.literal.text).join(''));", '  if (ts.isTemplateExpression(expr)) return HAS_COLOR.test(expr.head.text);', 'red', ['简写是模板串、颜色在后一段的字面里'], '用例代码：模板串只看 head、不看各段字面'),
+    R('H111', TAGTEST, '  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isNonNullExpression(expr)) return writtenColor(expr.expression);\n', '  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr)) return writtenColor(expr.expression);\n', 'red', ['简写套着非空断言、里面带着颜色：不碍事'], '用例代码：写没写颜色不往下看非空断言'),
+    R('H112', TAGTEST, '  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return HAS_COLOR.test(expr.text);', '  if (ts.isStringLiteral(expr)) return HAS_COLOR.test(expr.text);', 'red', ['简写是没有替换的模板串：和字符串一样看'], '用例代码：没有替换的模板串不走字符串那一支'),
+    # ───── 用例代码：三句原因各自指的路（看不见颜色的简写那句不建议带变体类——第四位评审者指出照着做边框还是深色）─────
+    R('H115', TAGTEST, '  if (state === \'plain\') {\n    return `标签的边框色没有来源${whose}——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着文字色走，就是深色的，带着设了色调的变体类也没用。简写里带上颜色，或者去掉这一项、改写 borderColor`;\n', '  if (state === \'plain\' && false) {\n    return `标签的边框色没有来源${whose}——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着文字色走，就是深色的，带着设了色调的变体类也没用。简写里带上颜色，或者去掉这一项、改写 borderColor`;\n', 'red', ['看不见颜色的简写：不建议带变体类（带着也没用）'], '用例代码：看不见颜色的简写不单独说，落回「带一个变体类」那句'),
+    R('H116', TAGTEST, '    return `标签的边框色可能没有来源${whose}——行内边框色的值可能没有（写成条件、变量的，或者是空串）。挂在页面上以后，没有值的项、空串都会被赋成空串，行内边框色就没了——连排在它前面的 border、borderColor 写的颜色一起；没有变体类的边框色就落回基础类，跟着文字色走，就是深色的。值直接写出来（写 borderColor，或者简写里带上颜色），或者带一个设了色调的变体类`;', '    return `标签的边框色可能没有来源${whose}——行内边框色的值可能没有（写成条件、变量的，或者是空串）。挂在页面上以后，没有值的项、空串都会被赋成空串，行内边框色就没了——连排在它前面的 border、borderColor 写的颜色一起；没有变体类的边框色就落回基础类，跟着文字色走，就是深色的。值直接写出来（写 borderColor，或者简写里带上颜色）`;', 'red', ['可能没有值的排在后面：建议带变体类（救得回来）'], '用例代码：可能没有值的那句不说带变体类救得回来'),
+    R('H117', TAGTEST, '  return `标签的边框色没有来源${whose}——带一个设了色调的变体类，或者在行内样式里写 borderColor。基础类里的 border 简写让边框色跟着文字色走，文字是常规文字色，边框就是深色的`;', '  return `标签的边框色没有来源${whose}——或者在行内样式里写 borderColor。基础类里的 border 简写让边框色跟着文字色走，文字是常规文字色，边框就是深色的`;', 'red', ['行内什么都没写：建议带变体类'], '用例代码：行内什么都没写的那句不建议带变体类'),
+    R('H118', TAGTEST, '    return `标签的边框色没有来源${whose}——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着文字色走，就是深色的，带着设了色调的变体类也没用。简写里带上颜色，或者去掉这一项、改写 borderColor`;', '    return `标签的边框色没有来源${whose}——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着文字色走，就是深色的，带着设了色调的变体类也没用。简写里带上颜色，或者去掉这一项、改写 borderColor，或者带一个设了色调的变体类`;', 'red', ['看不见颜色的简写：不建议带变体类（带着也没用）'], '用例代码：看不见颜色的简写那句又建议带变体类（第四位评审者指出会带偏人）'),
+    R('H119', TAGTEST, '    return `标签的边框色没有来源${whose}——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着文字色走，就是深色的，带着设了色调的变体类也没用。简写里带上颜色，或者去掉这一项、改写 borderColor`;', '    return `标签的边框色没有来源${whose}——看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着文字色走，就是深色的，带着设了色调的变体类也没用。简写里带上颜色，或者去掉这一项、改写 borderColor`;', 'red', ['看不见颜色的简写：说清是行内简写里看不见颜色'], '用例代码：看不见颜色的简写那句不说清是行内简写里看不见颜色'),
 
+    # ───── 用例代码：按写的顺序的另外几个方向、空串算没有值（第五位评审者指出：「可能没有值的状态一出现就不再被后面的项盖掉」原来没有样本红）─────
+    R('H120', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    if (state !== 'void') state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", 'red', ['可能没有值的简写排在 borderColor 前面：后面的边框色是来源'], '用例代码：可能没有值的状态一出现就不再被后面的项盖掉（第五位评审者的变异，原来没有样本红）'),
+    R('H121', TAGTEST, "  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text.trim() !== '';", '  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return true;', 'red', ['空串：和没有值一样'], '用例代码：字符串、没有替换的模板串一律当一定有值（空串也算）'),
+    R('H122', TAGTEST, "  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text.trim() !== '';", "  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return ts.isNoSubstitutionTemplateLiteral(expr) || expr.text.trim() !== '';", 'red', ['空的模板串：和没有值一样'], '用例代码：没有替换的模板串不走空串那一支'),
+    R('H123', TAGTEST, "  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text.trim() !== '';", "  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text !== '';", 'red', ['只有空白的字符串：和没有值一样'], '用例代码：只有空白的字符串当成写着的（React 赋成空串）'),
+    R('H124', TAGTEST, '  if (ts.isConditionalExpression(expr)) return alwaysSet(expr.whenTrue) && alwaysSet(expr.whenFalse);', '  if (ts.isConditionalExpression(expr)) return ts.isStringLiteral(expr.whenTrue) || ts.isStringLiteral(expr.whenFalse) || (alwaysSet(expr.whenTrue) && alwaysSet(expr.whenFalse));', 'red', ['三元：有一支没有值'], '用例代码：三元里有一支是字符串字面量就算一定有值（先红的是排在前面的「三元：有一支没有值」）'),
+    R('H125', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = style.unsure.includes(p) ? (state === 'plain' ? state : 'void') : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", 'red', ['看不见颜色的简写排在前面、后面是没有值的边框色：以后面的为准'], '用例代码：看不见颜色的简写排在前面时，后面可能没有值的项不算'),
+    R('H126', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? (state === 'colour' ? state : 'plain') : 'colour';", 'red', ['没写颜色的简写排在 borderColor 后面，把它盖掉了'], '用例代码：看不见颜色的简写排在后面不盖掉前面的边框色'),
+    R('H127', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : (state === 'plain' ? state : 'colour');", 'red', ['borderColor 排在简写后面：盖不掉它'], '用例代码：边框色排在后面不盖掉看不见颜色的简写'),
+    R('H128', TAGTEST, "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';", "    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? (state === 'void' ? state : 'plain') : 'colour';", 'red', ['可能没有值的边框色排在前面、后面是看不见颜色的简写：简写一定生效'], '用例代码：看不见颜色的简写排在后面不盖掉前面可能没有值的项'),
+    # ───── 页面：行内边框色写空串（第五位评审者的做法：React 把空串赋成空串，挂上去就是深色边框，原来用例不报）─────
+    R('A91', HALL, 'borderColor: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,', 'borderColor: "",', 'red', ['标签的边框色可能没有来源'], '大厅页解密状态标签（没有变体类）的行内边框色写成空串'),
+    R('A92', HALL, 'borderColor: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,', 'border: undefined, borderColor: "var(--success)",', 'green', [], '对照：可能没有值的简写排在前面、后面是带颜色的 borderColor'),
+    R('A93', HALL, 'borderColor: `color-mix(in oklch, ${decryptStatus === "SUCCESS" ? "var(--success)" : decryptStatus === "DANGER" ? "var(--danger)" : "var(--warning)"} 30%, transparent)`,', 'border: "1px solid var(--success)", borderColor: "",', 'red', ['标签的边框色可能没有来源'], '大厅页解密状态标签：带颜色的简写在前、空串的 borderColor 排在后（挂上去把颜色清掉了）'),
+    R('A94', HALL, '<span className="hall-tag hall-tag--sm hall-tag--success gap-1"', '<span className="hall-tag hall-tag--sm hall-tag--success gap-1" style={{ borderColor: "" }}', 'green', [], '对照：空串的行内边框色，但标签带着变体类（落回变体类的边框色）'),
 ]
 
 
@@ -268,6 +331,18 @@ def run(which):
     return {'tests': count('tests'), 'pass': count('pass'), 'fail': count('fail'), 'red': names, 'first': first, 'blocks': blocks, 'raw_head': out[:400] if count('tests') < 0 else ''}
 
 
+PARSE_JS = ("const ts=require('typescript'),fs=require('fs');const f=process.argv[1];const t=fs.readFileSync(f,'utf8');"
+            "const sf=ts.createSourceFile(f,t,ts.ScriptTarget.Latest,true,f.endsWith('.tsx')?ts.ScriptKind.TSX:ts.ScriptKind.TS);"
+            "const bad=sf.parseDiagnostics.filter(d=>d.category===1);"
+            "if(bad.length){console.error(bad.slice(0,3).map(d=>(sf.getLineAndCharacterOfPosition(d.start).line+1)+' '+ts.flattenDiagnosticMessageText(d.messageText,' ')).join('；'));process.exit(1)}")
+
+
+def syntax_errors(rel):
+    """改完的源码文件解析不了时回第一处报错；能解析回空串。页面文件有语法错时用例照样全绿（它读的是文本），所以这一关要自己把"""
+    probe = subprocess.run(['node', '-e', PARSE_JS, os.path.join(MI, rel)], cwd=os.path.dirname(MI), capture_output=True, text=True)
+    return '' if probe.returncode == 0 else (probe.stderr or probe.stdout).strip()[:400]
+
+
 BASELINE = {k: run(k) for k in TESTS}
 for k, b in BASELINE.items():
     assert b['fail'] == 0 and b['tests'] > 0, (k, b)
@@ -300,6 +375,10 @@ for n, m in enumerate(M, 1):
             open(path, 'w', encoding='utf-8').write(m['content'])
         changed = (m['kind'] == 'create') or open(path, 'rb').read() != open(os.path.join(PR, m['files'][0]), 'rb').read()
         assert changed, f"{m['id']}：变异体和原版一样"
+        for rel in ([p[0] for p in m['parts']] if m['kind'] == 'multi' else m['files']):
+            if rel.endswith(('.ts', '.tsx')):
+                err = syntax_errors(rel)
+                assert not err, f"{m['id']}：改完的 {rel} 解析不了——{err}"
     except AssertionError as e:
         results.append({'id': m['id'], 'status': '没做成', 'error': str(e), 'why': m['why']})
         bad.append(m['id'])

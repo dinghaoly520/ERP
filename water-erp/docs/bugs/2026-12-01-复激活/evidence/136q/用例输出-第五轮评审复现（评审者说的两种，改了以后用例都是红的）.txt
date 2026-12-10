@@ -1,0 +1,8 @@
+136q：第五位评审者的建议 1（判法变异成「可能没有值的状态粘住」，原来没有样本红）和存疑里的一支（行内边框色写空串，页面挂上去就是深色、原来用例不报），改了以后再跑一遍。
+做法：/tmp 的镜像里（git archive a07228f24 的页面，两份用例换成工作区里改过的）逐个改坏一处、跑、恢复。2026-12-10 09:22:41
+基线 → bid-tag-: tests 16 pass 16 fail 0｜weak-tex: tests 2 pass 2 fail 0｜
+评审者的变异（用例代码）：可能没有值的状态一旦出现就不再被后面的项覆盖（期望红） → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：可能没有值的简写排在 borderColor 前面：后面的边框色是来源weak-tex: tests 2 pass 2 fail 0｜
+页面：状态标签（没有变体类）的行内边框色写成空串（期望红） → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 400 行：标签的边框色可能没有来源（hall-tag hall-tag--sm）——行内边框色的值可能没有（写成条件、变量的，或者是空串）。挂在页面上以后，没有值的项、空串都会被赋成空串，行内边框色就没了——连排在它前面的 border、borderColor 写的颜色一起；没weak-tex: tests 2 pass 2 fail 0｜
+页面：状态标签（没有变体类）带颜色的简写在前、空串的边框色在后（期望红） → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 400 行：标签的边框色可能没有来源（hall-tag hall-tag--sm）——行内边框色的值可能没有（写成条件、变量的，或者是空串）。挂在页面上以后，没有值的项、空串都会被赋成空串，行内边框色就没了——连排在它前面的 border、borderColor 写的颜色一起；没weak-tex: tests 2 pass 2 fail 0｜
+页面（对照）：状态标签可能没有值的简写在前、带颜色的边框色在后（期望照旧绿） → bid-tag-: tests 16 pass 16 fail 0｜weak-tex: tests 2 pass 2 fail 0｜
+镜像恢复后与干净副本的差别： 无
