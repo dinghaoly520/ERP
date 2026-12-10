@@ -44,6 +44,8 @@ const QUAL_TYPE_TOKENS: Record<string, QualTypeMeta> = {
   质量管理体系认证: { token: "var(--success)", value: "oklch(0.64 0.15 152)", icon: CircleCheck },
   环境管理体系认证: { token: "var(--water)", value: "oklch(0.5 0.12 175)", icon: Sun },
   职业健康安全管理体系认证: { token: "var(--danger)", value: "oklch(0.62 0.21 27)", icon: UserRound },
+  // 2026-12-10 词表扩容后新增类型走中性兜底；高新技术企业证书为最常用新类型，单列配色
+  高新技术企业证书: { token: "var(--brand)", value: "oklch(0.5 0.16 258)", icon: Medal },
 };
 export function qualTypeMeta(t: string): QualTypeMeta {
   return QUAL_TYPE_TOKENS[t] || { token: "var(--muted-foreground)", value: "oklch(0.6 0.02 258)", icon: MoreHorizontal };
