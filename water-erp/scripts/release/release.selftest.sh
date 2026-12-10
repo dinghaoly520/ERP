@@ -1057,6 +1057,31 @@ if have_cmd setsid; then
     check "ocr_running_name：名字还指着它在跑的构建 → 就是这个名字，不打标签" "rc=0 名字=water-erp-ocr:9.9.9 留档=无 留档数=1" "$(run_rn eeeeeeeeeeee water-erp-ocr:9.9.9)"
     check "ocr_running_name：名字不是 water-erp-ocr:… 的样子、又不指着它在跑的构建 → 定不出留档标签，返回 1、不打标签" \
         "rc=1 名字=无 留档=无 留档数=1" "$(run_rn eeeeeeeeeeee registry.example.com/ocr:9.9.9)"
+
+    # 遗留三件之 3：29 在「--to 没给、也没有回退记录」时不再静默缺省 1.3.0——停下来问；23 报错里的回退命令也不再拿 1.3.0 兜底
+    rm -rf "$T/e29"; mkdir -p "$T/e29/ocr" "$T/e29/dk"; : >"$T/e29/dk/tags.txt"; : >"$T/e29/dk/ids.txt"
+    printf 'services:\n  ocr:\n    image: water-erp-ocr:1.4.0\n' >"$T/e29/ocr/docker-compose.ocr-bundled.yml"
+    run29() { rc29=0
+        ( export PATH="$T/bin:$PATH" FAKE_DK="$T/e29/dk" FAKE_OCR_DIR="$T/e29/ocr"; cd "$T"; fake_first
+          setsid -w bash "$HERE/29-be-rollback.sh" ocr --ocr-dir "$T/e29/ocr" "$@" </dev/null >"$T/e29.out" 2>&1 ) || rc29=$?; }
+    run29
+    check "29：--to 没给、也没有回退记录 → 停下（退出码 1），编排不动" \
+        "rc=1 编排=image=water-erp-ocr:1.4.0" "rc=$rc29 编排=$(sed -n 's/^ *image: /image=/p' "$T/e29/ocr/docker-compose.ocr-bundled.yml")"
+    case "$(cat "$T/e29.out")" in
+        *"不知道该退到哪个标签"*"--to"*) pass "29：报错里说了缺什么（--to 没给、记录没有）、怎么办（看 docker images 挑一个）" ;;
+        *) fail "29：报错里没把「--to 没给怎么办」说清楚（$(head -2 "$T/e29.out")）" ;; esac
+    printf 'water-erp-ocr:1.3.0\n' >"$T/e29/ocr/.release-prev-tag"
+    run29
+    case "$(cat "$T/e29.out")" in
+        *"本机没有旧镜像 water-erp-ocr:1.3.0"*) pass "29：有回退记录 → 按记录走到镜像核对那一步（不是被当成没有记录拦下）" ;;
+        *"不知道该退到哪个标签"*) fail "29：有回退记录也被当成没有" ;;
+        *) fail "29：有回退记录的路径输出不对（$(grep -m1 '镜像\|回退' "$T/e29.out")）" ;; esac
+    rm -f "$T/e29/ocr/.release-prev-tag"
+    run29 --to 9.9.9
+    case "$(cat "$T/e29.out")" in
+        *"本机没有旧镜像 water-erp-ocr:9.9.9"*) pass "29：--to 给了就按它走（本机没有这个镜像时停在导入那一步）" ;;
+        *) fail "29：--to 的路径输出不对（$(head -2 "$T/e29.out")）" ;; esac
+    check "23 的报错里不再拿 1.3.0 兜底当旧标签（认不出时留占位，让经办自己挑）" 0 "$(grep -c ':-1\.3\.0' "$HERE/23-be-deploy-ocr.sh")"
 else
     info "（本机没有 setsid，跳过真走 23 的那几条）"
 fi

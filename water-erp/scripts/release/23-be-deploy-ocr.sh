@@ -131,7 +131,7 @@ if [ "$state" = "" ]; then
         info "演练：这个镜像不带在线识别代码，/health 没有 online 段（符合预期）"
     else
         die "容器 healthy，但 /health 里没有 online 段——跑的不是带在线识别代码的新镜像。
-看一眼 docker images water-erp-ocr：标签 ${TAG} 是不是指着以前的镜像。回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_RUNNING_NAME:-${OCR_OLD_TAG:-1.3.0}}"
+看一眼 docker images water-erp-ocr：标签 ${TAG} 是不是指着以前的镜像。回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_RUNNING_NAME:-${OCR_OLD_TAG:-<旧标签>}}"
     fi
 else
     ok "/health 里有 online 段：enabled=${state}（这次换完应该是 false；上线稳定后用第 D 步打开）"
@@ -145,7 +145,7 @@ if [ -z "$missing" ]; then
     ok "容器读到了 .env.ocr 里的两个变量（OCR_ONLINE_ENABLED、DEEPSEEK_API_KEY）"
 else
     die "容器里没有读到 .env.ocr 的变量（缺：${missing# }；现在只有：${names}）——env_file 没挂到「${OCR_SVC}」这个服务上，或者插值文件里没有它。
-回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_RUNNING_NAME:-${OCR_OLD_TAG:-1.3.0}}"
+回退：bash ${HERE#$STAGING/}/29-be-rollback.sh ocr --to ${OCR_RUNNING_NAME:-${OCR_OLD_TAG:-<旧标签>}}"
 fi
 info "本机的识别镜像（旧的不删，留着回退）："
 docker images water-erp-ocr --format '{{.Repository}}:{{.Tag}}  {{.ID}}  {{.Size}}  {{.CreatedSince}}' | sed 's/^/    /'
