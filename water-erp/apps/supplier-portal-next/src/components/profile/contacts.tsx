@@ -39,7 +39,9 @@ export function ContactsTab({ contacts, onAdd, onEdit, onDelete }: {
                 <th style={{ width: 150 }}>姓名</th>
                 <th style={{ width: 70 }}>性别</th>
                 <th style={{ width: 150 }}>手机号</th>
-                <th style={{ width: 230 }}>邮箱</th>
+                {/* 身份证号（2026-12-10 全链路核验补）：注册必填、审核端与 :3005 详情都展示，本人此前看不到自己填的证号 */}
+                <th style={{ width: 180 }}>身份证号</th>
+                <th style={{ width: 200 }}>邮箱</th>
                 <th style={{ width: 130 }}>职位</th>
                 <th style={{ width: 110 }}>主要联系人</th>
                 <th style={{ width: 150 }}>操作</th>
@@ -56,6 +58,7 @@ export function ContactsTab({ contacts, onAdd, onEdit, onDelete }: {
                   </td>
                   <td>{row.gender || "—"}</td>
                   <td>{row.phone}</td>
+                  <td><span className="ct-cell-ellipsis" title={row.idCard || undefined}>{row.idCard || "—"}</span></td>
                   <td><span className="ct-cell-ellipsis" title={row.email || undefined}>{row.email || "—"}</span></td>
                   <td><span className="ct-cell-ellipsis" title={row.position || undefined}>{row.position || "—"}</span></td>
                   <td>
@@ -216,8 +219,8 @@ export function ContactPanel({ editing, onSaved, onClose }: {
               <div className="ct-panel-field">
                 <label className="ct-panel-label">性别 <i>*</i></label>
                 <NeuSelect
-                 
                   value={form.gender}
+                  aria-label="性别"
                   onChange={(e) => { setForm((f) => ({ ...f, gender: e.target.value })); markDirty(); }}
                 >
                   <option value="">请选择</option>

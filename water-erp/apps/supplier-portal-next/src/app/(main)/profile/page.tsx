@@ -393,7 +393,8 @@ export default function ProfilePage() {
   /* 银行账户草稿编辑 */
   const crBankPatch = (i: number, patch: Partial<BankDraft>) =>
     setCrBanks((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const crBankAdd = () => setCrBanks((rows) => [...rows, emptyBank()]);
+  // 新行户名默认带出企业名称（2026-12-10 全链路核验）：与注册向导同口径——留空要到提交才被「户名必填」拦下
+  const crBankAdd = () => setCrBanks((rows) => [...rows, { ...emptyBank(), accountName: profile?.name ?? "" }]);
   const crBankRemove = (i: number) => setCrBanks((rows) => rows.filter((_, j) => j !== i));
   const crBankSetDefault = (i: number) =>
     setCrBanks((rows) => rows.map((r, j) => ({ ...r, isDefault: j === i })));
@@ -772,7 +773,7 @@ export default function ProfilePage() {
                   <SpButton variant="primary" onClick={() => void loadQualifications()}>刷新</SpButton>
                 </div>
               ) : (
-                <QualsTab qualifications={qualifications} onDelete={(id) => void qHandleDelete(id)} />
+                <QualsTab qualifications={qualifications} onDelete={(id) => void qHandleDelete(id)} onAdd={(profile as any)?.isTemporary ? undefined : () => setQualDialogOpen(true)} />
               )}
             </div>
           )}

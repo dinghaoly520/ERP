@@ -15,6 +15,7 @@ import {
   Medal,
   MoreHorizontal,
   Paperclip,
+  Plus,
   Stamp,
   Sun,
   Trash2,
@@ -25,6 +26,7 @@ import { supplierApi } from "@/lib/api/supplier";
 import { useConfirm } from "@/components/use-confirm";
 import { uploadFile, type FileAssetResponse } from "@/lib/api/upload";
 import { cn } from "@/lib/utils";
+import { SpButton } from "@/components/ui";
 import "@/styles/pages/profile.css";
 
 import { QUAL_TYPE_OPTIONS, qualTypeSelectOptions, CREDIT_REQUIRED_QUAL_TYPES } from "@/constants/supplier";
@@ -110,15 +112,24 @@ export function qualRingDash(quals: any[]): string {
 }
 
 /* ═══ 资质与证照 Tab（CompanyInfo 内联版 — 健康面板 + 卡片 + 空态）═══ */
-export function QualsTab({ qualifications, onDelete }: {
+export function QualsTab({ qualifications, onDelete, onAdd }: {
   qualifications: any[];
   onDelete: (id: string) => void;
+  /** 直接添加入口（不传则不渲染）：保存后立即生效，与变更弹窗里的添加同一条路 */
+  onAdd?: () => void;
 }) {
   const qHealth = qualHealthSummary(qualifications);
   const qTone = qualHealthTone(qualifications);
 
   return (
     <>
+      {/* 直接添加入口（2026-12-10 全链路核验补）：此前只有「申请资料变更」弹窗里有，
+          空态却写着「点击上方「添加资质」按钮」；联系人 tab 本就有直接入口，两者对齐 */}
+      {onAdd && (
+        <div className="mb-3">
+          <SpButton variant="primary" water icon={Plus} className="!h-[38px] !px-5" onClick={onAdd}>添加资质</SpButton>
+        </div>
+      )}
       {qHealth.total > 0 && (
         /* 健康面板（2026-10-28 重构）：环 + 状态语引导块 ‖ 四枚 KPI 瓷片（:3005 page-hero
            同语言）——此前「小环 + 一排 21px chips + 一行小字」在大横条里信息密度失衡 */
