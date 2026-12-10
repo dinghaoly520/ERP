@@ -93,10 +93,18 @@ const mkService = (seed: Seed & { project?: unknown }) => {
           .map((r) => pickRow(r, select))),
     },
     supplierBidSubmission: {
-      findFirst: jest.fn().mockImplementation(async ({ where }: any) =>
-        subs.find((s) => s.supplierId === where.supplierId && s.projectId === where.projectId && s.status === where.status) ?? null),
-      findMany: jest.fn().mockImplementation(async ({ where }: any) =>
-        subs.filter((s) => s.supplierId === where.supplierId && matchId(where.projectId, s.projectId) && s.status === where.status)),
+      // 与生产一致按 select 裁列：生产的投递查询只选列（含 decryptedPrice/envelopeVersion），
+      // 假库若整行透传，将来生产 select 漏列不会在此红（评审 Important 2026-12-10）。
+      findFirst: jest.fn().mockImplementation(async ({ where, select }: any) => {
+        const row = subs.find(
+          (s) => s.supplierId === where.supplierId && s.projectId === where.projectId && s.status === where.status,
+        );
+        return row ? pickRow(row, select) : null;
+      }),
+      findMany: jest.fn().mockImplementation(async ({ where, select }: any) =>
+        subs
+          .filter((s) => s.supplierId === where.supplierId && matchId(where.projectId, s.projectId) && s.status === where.status)
+          .map((s) => pickRow(s, select))),
     },
     // BidEvaluationResult.supplierId / AwardLetterDelivery.supplierId 两列 = 名册行 id
     bidEvaluationResult: {

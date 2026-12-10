@@ -4096,11 +4096,11 @@ export class SupplierPortalService {
     // 双信封（与主持端 draft 同口径）：报价指 decryptedPrice（新轨 bidPrice 列恒 null，
     // 读旧列会显示 null 价），单位为「万元」；旧轨读密封 bidPrice 解封，单位隐含在自由文本。
     // I4（评审）：dual-v3 同轨读法 + submitted 投影回传 envelopeVersion（前端解密卡挂载依据）。
-    const isDualV2 = submission?.envelopeVersion === 'dual-v2' || submission?.envelopeVersion === 'dual-v3';
-    const submittedBidPrice = isDualV2
+    // 单位口径统一走 submissionAmountUnit（票 81b 评审：别再内联比对版本串）。
+    const submittedUnit = submissionAmountUnit(submission?.envelopeVersion);
+    const submittedBidPrice = submittedUnit != null
       ? (submission?.decryptedPrice ?? null)
       : (submission?.bidPrice ? openField(submission.bidPrice, process.env.KMS_SECRET!) : null);
-    const submittedUnit = isDualV2 ? '万元' : null;
     // 投递报价显示归一为元（与唱标总表「报价」单位统一；投递表单万元/元口径）。
     // dual-v2：以单位标记换算（153.95 万元 → 1539500），不再走旧轨锚点启发式（锚点同为
     // 万元裸数字会误判）；旧轨维持锚点归一（零漂移）。未唱标无锚点 → null，前端回落原值 + 表单单位。
