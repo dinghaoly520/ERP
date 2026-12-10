@@ -27,7 +27,7 @@ import { SUPPLIER_WITHDRAW_LIMIT, isPasswordAcceptable, PASSWORD_POLICY_MESSAGE 
 import { PasswordField } from "@/components/registration/password-field";
 import { RegistrationField, RegistrationSection, RegistrationShell, type RegistrationStep } from "@/components/registration/registration-shell";
 import { SpButton, SpDialog, SpSwitch } from "@/components/ui";
-import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, QUAL_TYPE_OPTIONS } from "@/constants/supplier";
+import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, QUAL_TYPE_OPTIONS, recommendedQualTypesForIndustry } from "@/constants/supplier";
 import { FilePreviewModal, type FilePreviewTarget } from "@/components/registration/file-preview-modal";
 import { formatCNYCaps, shiftDecimal } from "@/lib/currency-caps";
 import { sanitizePhoneInput } from "@/lib/phone-input";
@@ -49,7 +49,7 @@ const STEPS = [
 ] satisfies RegistrationStep[];
 // B3-1：词表收敛至 constants/supplier 单一来源（旧本地表把「职业健康安全管理体系认证」
 // 误写为「职业健康管理体系认证」入库）；营业执照为首行 type 固定的必填资质行，下拉不重复提供
-const QUAL_TYPES = QUAL_TYPE_OPTIONS.filter((t) => t !== "营业执照");
+const QUAL_TYPES: readonly string[] = QUAL_TYPE_OPTIONS.filter((t) => t !== "营业执照");
 
 /* 注册会话 token 暂存键（tab 级；与密码同级的凭据不进 localStorage 草稿） */
 const REG_SESSION_KEY = "register:reg-session";
@@ -1080,6 +1080,14 @@ export default function RegisterPage() {
   const rowErrText = (prefix: string, i: number) =>
     Object.entries(errors).filter(([k]) => k.startsWith(`${prefix}${i}-`)).map(([, v]) => v).join("；");
 
+  /* 资质类型候选（2026-12-10 用户裁定）：按所属国民经济行业把相关类型顶前分组展示，
+     其余按词表原序——仅排序不裁剪，全量仍可搜可选 */
+  const qualTypeOptions = useMemo(() => {
+    const rec = recommendedQualTypesForIndustry(basic.industry).filter((t) => QUAL_TYPES.includes(t));
+    const rest = QUAL_TYPES.filter((t) => !rec.includes(t));
+    return [...rec.map((label) => ({ label, group: "与本行业相关" })), ...rest.map((label) => ({ label }))];
+  }, [basic.industry]);
+
   const filledTags = tags.filter((t) => t.trim());
 
   const recoveryNotice = showRecovery ? (
@@ -1496,17 +1504,17 @@ export default function RegisterPage() {
                     <div className="reg-row-line">
                     <span className="reg-row-idx">{i + 1}</span>
                     <div className="reg-row-fields reg-row-fields--qual">
-                      <NeuSelect id={`qual-${i}-type`} className={`reg-row-sel${errCls(`qual-${i}-type`)}`} value={q.type} disabled={i === 0} aria-label={`资质 ${i + 1} 类型`} aria-invalid={Boolean(errors[`qual-${i}-type`])} aria-describedby={errors[`qual-${i}-type`] ? `qual-${i}-errors` : undefined}
-                        onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}>
-                        {i === 0 ? (
+                      {i === 0 ? (
+                        <NeuSelect id={`qual-${i}-type`} className="reg-row-sel" value={q.type} disabled aria-label="资质 1 类型"
+                          onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}>
                           <option value="营业执照">营业执照</option>
-                        ) : (
-                          <>
-                            <option value="" disabled>请选择资质类型</option>
-                            {QUAL_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                          </>
-                        )}
-                      </NeuSelect>
+                        </NeuSelect>
+                      ) : (
+                        <div className={`reg-row-sel${errCls(`qual-${i}-type`)}`}>
+                          <RegSearchSelect value={q.type} onChange={(v) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, type: v } : x)))}
+                            placeholder="请选择资质类型" searchPlaceholder="搜索资质类型…" ariaLabel={`选择资质 ${i + 1} 类型`} options={qualTypeOptions} />
+                        </div>
+                      )}
                       <input id={`qual-${i}-name`} className={`reg-inp reg-row-input${errCls(`qual-${i}-name`)}`} aria-label={`材料 ${i + 1} 名称`} aria-invalid={Boolean(errors[`qual-${i}-name`])} aria-describedby={errors[`qual-${i}-name`] || (i === 0 && errors.license) ? `qual-${i}-errors` : undefined} placeholder={i === 0 ? "营业执照名称（必填）" : "材料名称（如：XX品牌代理证书）"} value={q.name}
                         onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
                       <input type="date" className="reg-date reg-row-date" value={q.validFrom} aria-label="有效期起" onChange={(e) => setQuals((qs) => qs.map((x, j) => (j === i ? { ...x, validFrom: e.target.value } : x)))} />

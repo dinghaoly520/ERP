@@ -140,7 +140,7 @@ export function RegSearchSelect({
                 ref={searchRef}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="搜索公司…"
+                placeholder={searchPlaceholder}
                 style={{ width: "100%", height: 34, border: "none", outline: "none", borderRadius: 10, paddingLeft: 30, paddingRight: 10, fontSize: 12.5, color: "var(--reg-ink, #1e293b)", background: "var(--surface, oklch(0.965 0.012 252))" }}
                 className="uss-shadow-sunk"
               />

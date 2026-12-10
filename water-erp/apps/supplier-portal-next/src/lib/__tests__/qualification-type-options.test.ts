@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { QUAL_TYPE_OPTIONS } from "../../constants/supplier";
+import { QUAL_TYPE_OPTIONS, INDUSTRY_GROUPS, recommendedQualTypesForIndustry } from "../../constants/supplier";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -42,4 +42,24 @@ test("三处消费面仍引用单一来源，不得自建词表", () => {
   assert.ok(dashboard.includes('from "@/constants/supplier"') && dashboard.includes("QUAL_TYPE_OPTIONS"), "转正弹窗引用单源");
   assert.ok(profile.includes('QUAL_TYPES = [...QUAL_TYPE_OPTIONS]'), "资质面板派生自单源");
   assert.ok(register.includes('QUAL_TYPE_OPTIONS.filter((t) => t !== "营业执照")'), "注册下拉排除固定首行的营业执照");
+});
+
+test("行业推荐（2026-12-10 用户裁定）：按国民经济行业门类给相关资质类型，仅排序不裁剪", () => {
+  const recConstruction = recommendedQualTypesForIndustry("土木工程建筑业"); // E 建筑业
+  assert.ok(recConstruction.includes("资质证书") && recConstruction.includes("安全生产许可证"), "建筑业推荐资质证书与安许");
+  const recSoftware = recommendedQualTypesForIndustry("软件和信息技术服务业"); // I 门类
+  assert.ok(recSoftware.includes("信息安全管理体系认证") && recSoftware.includes("高新技术企业证书") && recSoftware.includes("科技型中小企业"), "软件业推荐信息安全/高新/科技型");
+  const recWater = recommendedQualTypesForIndustry("水利管理业"); // N 门类
+  assert.ok(recWater.includes("检验检测机构资质认定证书（CMA）"), "水利环境推荐 CMA");
+  const recRetail = recommendedQualTypesForIndustry("批发业"); // F 门类
+  assert.ok(recRetail.includes("代理证书") && recRetail.includes("授权委托书"), "批发零售推荐代理/授权");
+  assert.deepEqual(recommendedQualTypesForIndustry(""), [], "未选行业返回空=不平移顺序");
+  assert.deepEqual(recommendedQualTypesForIndustry("不存在的行业"), [], "未知行业返回空");
+  // 契约：每个门类的推荐项都必须在词表内、输出顺序与词表一致（顶前展示不乱序、不出现词表外类型）
+  for (const g of INDUSTRY_GROUPS) {
+    const rec = recommendedQualTypesForIndustry(g.items[0]);
+    const vocab = QUAL_TYPE_OPTIONS as readonly string[];
+    assert.equal(rec.filter((t) => !vocab.includes(t)).length, 0, `门类 ${g.category} 有推荐项不在词表内`);
+    assert.deepEqual(rec, vocab.filter((t) => rec.includes(t)), `门类 ${g.category} 推荐项应按词表顺序`);
+  }
 });
