@@ -29,6 +29,7 @@ import { unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
 import { sealField, openField } from '../common/crypto/field-crypto';
 import { sealChangeValue, openChangeValue } from '../supplier/change-record-pii';
 import { captureChangeOldValue } from '../supplier/change-old-value.util';
+import { CONVERT_PAYLOAD_VERSION, validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned } from '../supplier/convert-to-regular.util';
 import { openPii, openPiiForMask, sealPii, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { assertContactPhonesUnique, assertPrimaryContactMatchesAccount } from '../supplier/contact-phone-unique';
 import { SignatureService } from '../common/crypto/signature.service';
@@ -4769,25 +4770,18 @@ export class SupplierPortalService {
     const supplier = await this.prisma.supplier.findUnique({ where: { userId } });
     if (!supplier) throw new BadRequestException({ error: '供应商信息不存在', code: 'NOT_FOUND' });
     if (!supplier.isTemporary) throw new BadRequestException({ error: '非临时供应商无需转正', code: 'NOT_TEMPORARY' });
+    // 2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」：提交时点即按完整口径逐项校验，
+    // 查重与材料文件归属一并前置——不留「提交成功、审批时才炸」的悬死记录
+    const { data } = validateConvertToRegularPayload(dto, { allowLegacy: false });
+    await assertConvertDuplicates(this.prisma, supplier.id, data!);
+    await assertConvertFilesOwned(this.prisma, userId, data!);
     const record = await this.prisma.supplierChangeRecord.create({
       data: {
         supplierId: supplier.id,
         fieldName: 'convertToRegular',
         fieldLabel: '临时转正式',
-        // PII（法人身份证/联系人手机邮箱）在 JSON 内密封落库（等保+密评）；审批应用端拆封
-        newValue: sealChangeValue('convertToRegular', JSON.stringify({
-          enterpriseType: dto.enterpriseType,
-          legalPerson: dto.legalPerson,
-          // B2-4（2026-09-30）：转正采集法人身份证号+扫描件（与正式注册同口径）
-          legalPersonIdCard: dto.legalPersonIdCard,
-          legalIdFileUrl: dto.legalIdFileUrl,
-          registeredAddress: dto.registeredAddress,
-          businessScope: dto.businessScope,
-          creditCode: dto.creditCode,
-          contacts: dto.contacts,
-          qualifications: dto.qualifications,
-          tags: dto.tags,
-        })) as string,
+        // PII（法人身份证/法人电话/公司邮箱/联系人证号手机邮箱/银行账号）在 JSON 内密封落库（等保+密评）；审批应用端拆封
+        newValue: sealChangeValue('convertToRegular', JSON.stringify({ ...data!, schemaVersion: CONVERT_PAYLOAD_VERSION })) as string,
         status: 'PENDING',
       },
     });

@@ -20,6 +20,7 @@ import { CreateQualificationDto } from './dto/create-qualification.dto';
 import { CreateEvaluationDto } from './dto/create-evaluation.dto';
 import { NegotiationConfigDto } from './dto/negotiation-config.dto';
 import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChangeFieldLabel } from './supplier-change-fields';
+import { validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned, type ConvertFullData } from './convert-to-regular.util';
 import { assertCreditCodeChangeable } from './credit-code-change.util';
 import { buildSupplierPortrait } from './supplier-portrait.util';
 import { generateBusinessTags, TAG_MAX, TAG_MIN } from './business-tags';
@@ -3243,20 +3244,15 @@ export class SupplierService {
     } catch {
       throw new BadRequestException({ error: '转正资料解析失败', code: 'INVALID_PAYLOAD' });
     }
+    // 2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」：当前版本载荷在审批时点按完整口径
+    // 逐项复核（不信任提交时点），通过则六步资料整体落地；存量在审的旧形状记录（无 schemaVersion，
+    // 只带旧弹窗那几项）按旧口径放行——「在审的申请不用管」，别让旧记录卡死在审批里
+    const validation = validateConvertToRegularPayload(payload, { allowLegacy: true });
+    if (!validation.legacy) {
+      await this.applyConvertFullData(change, reviewerId, validation.data!);
+      return this.finishConvertToRegular(change, reviewerId);
+    }
     const { enterpriseType, legalPerson, registeredAddress, businessScope, creditCode, contacts = [], qualifications = [], tags = [], legalPersonIdCard, legalIdFileUrl } = payload;
-    if (![enterpriseType, legalPerson, registeredAddress, businessScope].every((v: any) => v && String(v).trim())) {
-      throw new BadRequestException({ error: '转正资料不完整，无法通过审批', code: 'INCOMPLETE_DATA' });
-    }
-    if (!creditCode || !/^[0-9A-Z]{18}$/.test(String(creditCode))) {
-      throw new BadRequestException({ error: '统一社会信用代码格式不正确', code: 'INVALID_CREDIT_CODE' });
-    }
-    // B2-4（2026-09-30）：法人身份证号+扫描件为注册必传口径——缺失/格式不对即资料不完整
-    if (!legalPersonIdCard || !/^\d{17}[\dXx]$/.test(String(legalPersonIdCard))) {
-      throw new BadRequestException({ error: '法定代表人身份证号缺失或格式不正确，无法通过审批', code: 'INVALID_LEGAL_ID_CARD' });
-    }
-    if (!legalIdFileUrl || !String(legalIdFileUrl).trim()) {
-      throw new BadRequestException({ error: '缺少法定代表人身份证扫描件，无法通过审批', code: 'MISSING_LEGAL_ID_SCAN' });
-    }
 
     await this.prisma.$transaction(async (tx) => {
       // 条件置位防并发双审
@@ -3372,6 +3368,135 @@ export class SupplierService {
       }
     });
 
+    return this.finishConvertToRegular(change, reviewerId);
+  }
+
+  /**
+   * 转正完整载荷落地（2026-12-10）：六步资料整体写回——主档全字段、联系人/资质/银行账户整体替换、
+   * 主体业绩新增、信用材料与参保人数随行，与正式注册入库同形（PII 落列处密封、日期转 Date）。
+   * 查重与材料文件归属在事务内复核（提交后状态可能漂移），任一步失败整单回滚、记录仍是待审。
+   */
+  private async applyConvertFullData(change: { id: string; supplierId: string }, reviewerId: string, data: ConvertFullData) {
+    const supplierId = change.supplierId;
+    await this.prisma.$transaction(async (tx) => {
+      // 条件置位防并发双审
+      const claimed = await tx.supplierChangeRecord.updateMany({
+        where: { id: change.id, status: 'PENDING' },
+        data: { status: 'APPROVED', reviewedBy: reviewerId, reviewedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException({ error: '变更记录已被处理，请勿重复审批', code: 'CONFLICT' });
+      }
+
+      const cur = await tx.supplier.findUnique({
+        where: { id: supplierId },
+        select: { userId: true, creditCode: true },
+      });
+      if (!cur) throw new BadRequestException({ error: '供应商不存在', code: 'NOT_FOUND' });
+      await assertConvertDuplicates(tx, supplierId, data);
+      await assertConvertFilesOwned(tx, cur.userId, data);
+
+      // 1) 主档补全 + 信用代码 + 取消临时标记
+      await tx.supplier.update({
+        where: { id: supplierId },
+        data: {
+          enterpriseType: data.enterpriseType,
+          legalPerson: data.legalPerson,
+          legalPersonIdCard: sealPii(data.legalPersonIdCard) as string, // PII 国密密封 + 盲索引
+          legalPersonIdCardIdx: blindIndexPii(data.legalPersonIdCard) ?? null,
+          legalPersonPhone: data.legalPersonPhone ? sealPii(data.legalPersonPhone) ?? null : null,
+          registeredAddress: data.registeredAddress,
+          detailedAddress: data.detailedAddress,
+          businessScope: data.businessScope,
+          logoUrl: data.logoUrl,
+          country: data.country,
+          region: data.region,
+          registeredCapital: data.registeredCapital,
+          industry: data.industry,
+          establishedDate: new Date(data.establishedDate),
+          companyProfile: data.companyProfile,
+          companyEmail: data.companyEmail, // 公司邮箱与注册入库同口径（不密封——读端按明文展示）
+          companyWebsite: data.companyWebsite,
+          socialInsuranceHeadcount: data.socialInsuranceHeadcount,
+          tags: data.tags,
+          // organizationCode=creditCode 冗余同源（建档三处口径）
+          creditCode: data.creditCode,
+          organizationCode: data.creditCode,
+          isTemporary: false,
+          temporaryExpiresAt: null,
+        },
+      });
+      // 信用代码修正 → 登录名联动（username=信用代码口径，2026-11-10 补；同值不动登录名）
+      if (data.creditCode !== (cur.creditCode ?? '').trim()) {
+        await tx.user.update({ where: { id: cur.userId }, data: { username: data.creditCode } });
+      }
+
+      // 2) 联系人整体替换（完整口径：六项齐、须且只能 1 名主要联系人）
+      await tx.supplierContact.deleteMany({ where: { supplierId } });
+      await tx.supplierContact.createMany({
+        data: data.contacts.map((c) => ({
+          supplierId,
+          name: c.name,
+          gender: c.gender,
+          phone: sealPii(c.phone) as string,
+          phoneIdx: blindIndexPii(c.phone) ?? null,
+          idCard: sealPii(c.idCard) ?? null,
+          idCardIdx: blindIndexPii(c.idCard) ?? null,
+          email: c.email ? sealPii(c.email) as string : null,
+          position: c.position,
+          isPrimary: c.isPrimary,
+        })),
+      });
+
+      // 3) 资质整体替换：营业执照居首、法定代表人身份证正反面在同一行（主文件 + attachments）、
+      //    信用材料随行——不再另插一条法人身份证行
+      await tx.supplierQualification.deleteMany({ where: { supplierId } });
+      await tx.supplierQualification.createMany({
+        data: data.qualifications.map((q) => ({
+          supplierId,
+          type: q.type,
+          name: q.name,
+          fileUrl: q.fileUrl,
+          attachments: q.attachments.length > 0 ? (q.attachments as unknown as Prisma.InputJsonValue) : undefined,
+          validFrom: q.validFrom ? new Date(q.validFrom) : null,
+          validTo: q.validTo ? new Date(q.validTo) : null,
+        })),
+      });
+
+      // 4) 银行账户整体替换（选填块；账号密封）
+      await tx.supplierBankAccount.deleteMany({ where: { supplierId } });
+      if (data.bankAccounts.length > 0) {
+        await tx.supplierBankAccount.createMany({
+          data: data.bankAccounts.map((b) => ({
+            supplierId,
+            accountName: b.accountName,
+            bankName: b.bankName,
+            bankBranch: b.bankBranch,
+            accountNo: sealPii(b.accountNo) as string,
+            isDefault: b.isDefault,
+          })),
+        });
+      }
+
+      // 5) 主体业绩（临时供应商没有历史业绩行，直接新增；recordType=performance 与注册入库同口径）
+      await tx.supplierPerformance.createMany({
+        data: data.performances.map((p) => ({
+          supplierId,
+          projectName: p.projectName,
+          clientName: p.clientName,
+          contractAmount: p.contractAmount,
+          signDate: new Date(p.signDate!),
+          description: p.description,
+          proofFiles: p.proofFiles as unknown as Prisma.InputJsonValue,
+          recordType: 'performance',
+        })),
+      }
+      );
+    });
+  }
+
+  /** 转正通过后的收尾（新旧两种载荷共用）：消解待办 + 站内通知供应商 + 审计留痕 */
+  private async finishConvertToRegular(change: { supplierId: string }, reviewerId: string) {
     // resolve 待办（转正亦为变更审批，2026-11-20 修正消解形态见 clearSupplierChangeTodos）
     // + 站内通知供应商转正成功
     await this.clearSupplierChangeTodos(change.supplierId);

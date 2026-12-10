@@ -4,7 +4,7 @@
    变更记录的值有两类载体：
    - 简单字段（legalPersonIdCard / legalPersonPhone）：列值直接密封
    - 聚合 JSON（bankAccounts / convertToRegular）：只对 JSON 内 PII 键
-     （accountNo / legalPersonIdCard / contacts[].phone|idCard|email）处理
+     （accountNo / legalPersonIdCard / legalPersonPhone / companyEmail / contacts[].phone|idCard|email）处理
 
    三种模式：
    - sealChangeValue：供应商门户提交时落库前密封
@@ -48,17 +48,21 @@ function transformJson(fieldName: string, value: string, mode: 'seal' | 'open' |
   if (obj == null || typeof obj !== 'object') return value;
 
   if (fieldName === 'bankAccounts' && Array.isArray(obj)) {
-    for (const item of obj) {
-      if (item && typeof item === 'object' && 'accountNo' in item) {
-        (item as Record<string, unknown>).accountNo = applyMode(mode, (item as Record<string, unknown>).accountNo, maskBankAccount);
-      }
-    }
+    transformBankRows(obj, mode);
   }
   if (fieldName === 'convertToRegular') {
     const rec = obj as Record<string, unknown>;
     if ('legalPersonIdCard' in rec) {
       rec.legalPersonIdCard = applyMode(mode, rec.legalPersonIdCard, maskIdNumber);
     }
+    // 完整载荷（2026-12-10「转正必须提供完整数据」）新增的 PII 键：法人联系电话、公司邮箱、银行账号
+    if ('legalPersonPhone' in rec) {
+      rec.legalPersonPhone = applyMode(mode, rec.legalPersonPhone, maskPhone);
+    }
+    if ('companyEmail' in rec) {
+      rec.companyEmail = applyMode(mode, rec.companyEmail, maskEmail);
+    }
+    if (Array.isArray(rec.bankAccounts)) transformBankRows(rec.bankAccounts, mode);
     if (Array.isArray(rec.contacts)) {
       for (const c of rec.contacts) {
         if (!c || typeof c !== 'object') continue;
@@ -70,6 +74,15 @@ function transformJson(fieldName: string, value: string, mode: 'seal' | 'open' |
     }
   }
   return JSON.stringify(obj);
+}
+
+/** 银行账户行的账号列密封/拆封/掩码（bankAccounts 变更与转正完整载荷共用） */
+function transformBankRows(list: unknown[], mode: 'seal' | 'open' | 'mask'): void {
+  for (const item of list) {
+    if (item && typeof item === 'object' && 'accountNo' in item) {
+      (item as Record<string, unknown>).accountNo = applyMode(mode, (item as Record<string, unknown>).accountNo, maskBankAccount);
+    }
+  }
 }
 
 function transform(fieldName: string, value: string | null, mode: 'seal' | 'open' | 'mask'): string | null {
