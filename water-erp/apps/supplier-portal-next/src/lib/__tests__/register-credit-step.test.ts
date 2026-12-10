@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { stripComments } from "./helpers/strip-comments";
 
-const flat = stripComments(readFileSync(new URL("../../app/register/page.tsx", import.meta.url), "utf8")).replace(/\s+/g, " ");
+const flat = stripComments(readFileSync(new URL("../../components/registration/registration-wizard.tsx", import.meta.url), "utf8")).replace(/\s+/g, " ");
 const flatConstants = stripComments(readFileSync(new URL("../../constants/supplier.ts", import.meta.url), "utf8")).replace(/\s+/g, " ");
 
 test("STEPS 六步：「企业信用」在「资质与履历」之后、「确认提交」之前", () => {
@@ -41,8 +41,8 @@ test("两条提交路：socialInsuranceHeadcount 与信用行并入 qualificatio
   );
   assert.equal(
     flat.split("...[...CREDIT_REQUIRED_QUAL_TYPES, ...CREDIT_OPTIONAL_QUAL_TYPES].filter((t) => creditUploads[t])").length - 1,
-    2,
-    "注册与补正两条提交路都在法定代表人身份证行之后并入信用材料行",
+    3,
+    "注册、补正、转正（2026-12-10）三条提交路都在法定代表人身份证行之后并入信用材料行",
   );
 });
 

@@ -34,12 +34,12 @@ test("顺序契约：营业执照居首（注册首行锁定项）、其他收�
   assert.ok(!QUAL_TYPE_OPTIONS.includes("信用评级" as never), "已废弃的「信用评级」不得回潮（B3-1）");
 });
 
-test("三处消费面仍引用单一来源，不得自建词表", () => {
-  const register = read("../../app/register/page.tsx");
+test("消费面仍引用单一来源，不得自建词表（2026-12-10 起转正复用注册向导，旧转正弹窗已删）", () => {
+  const register = read("../../components/registration/registration-wizard.tsx");
   const dashboard = read("../../app/(main)/dashboard/page.tsx");
   const profile = read("../../components/profile/qualifications.tsx");
   assert.ok(register.includes('from "@/constants/supplier"') && register.includes("qualTypeSelectOptions"), "注册页引用单源");
-  assert.ok(dashboard.includes('from "@/constants/supplier"') && dashboard.includes("QUAL_TYPE_OPTIONS"), "转正弹窗引用单源");
+  assert.ok(dashboard.includes('router.push("/convert")') && !dashboard.includes("QUAL_TYPE"), "工作台的转正入口去 /convert（复用注册向导），不再自带资质词表");
   assert.ok(profile.includes('QUAL_TYPES = [...QUAL_TYPE_OPTIONS]'), "资质面板派生自单源");
   assert.ok(register.includes('qualTypeSelectOptions(basic.industry, { excludeLicense: true })'), "注册下拉排除固定首行的营业执照");
 });

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const registerSource = readFileSync(
-  new URL("../../app/register/page.tsx", import.meta.url),
+  new URL("../../components/registration/registration-wizard.tsx", import.meta.url),
   "utf8",
 );
 

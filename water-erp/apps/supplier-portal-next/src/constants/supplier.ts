@@ -108,3 +108,8 @@ export function qualTypeSelectOptions(
  *  Supplier.socialInsuranceHeadcount 列（API 字段同名）。 */
 export const CREDIT_REQUIRED_QUAL_TYPES = ['信用中国截图', '纳税证明', '社保缴纳证明'] as const;
 export const CREDIT_OPTIONAL_QUAL_TYPES = ['失信及严重违法查询截图', '无重大违法承诺书'] as const;
+
+/** 转正载荷版本（2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」）：与后端
+ *  CONVERT_PAYLOAD_VERSION 同值——服务端只对当前版本按完整口径校验；没有版本号的是转正弹窗时期的
+ *  旧形状记录（提交一律拒、在审的按旧口径放行）。改这个数前后端要一起改。 */
+export const CONVERT_PAYLOAD_VERSION = 2;

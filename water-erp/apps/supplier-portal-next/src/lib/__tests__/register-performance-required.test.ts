@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { stripComments } from "./helpers/strip-comments";
 
-const src = readFileSync(new URL("../../app/register/page.tsx", import.meta.url), "utf8");
+const src = readFileSync(new URL("../../components/registration/registration-wizard.tsx", import.meta.url), "utf8");
 /** 去注释（共用的那一份）、连续空白并成一个空格——断言不受缩进影响 */
 const flat = stripComments(src).replace(/\s+/g, " ");
 
@@ -50,8 +50,8 @@ test("入库与回填：kind 标记三张页、页别前缀进名称，注册与
   assert.ok(flat.includes('kind: "contract_toc"'), "目录页 kind 标记");
   assert.ok(flat.includes('kind: "contract_sign"'), "盖章签字页 kind 标记");
   assert.ok(flat.includes("`合同首页·${a.originalName}`"), "页别前缀进文件名（审核端平铺展示可辨认）");
-  assert.equal(flat.split("proofFiles: perfProofFilesOf(p)").length - 1, 2, "注册与补正两条提交路都走单源函数");
-  assert.equal(flat.split("performances: perfs.filter((p) => !isPerfRowEmpty(p)).map((p) => ({").length - 1, 2, "两条提交路的非空行过滤同口径");
+  assert.equal(flat.split("proofFiles: perfProofFilesOf(p)").length - 1, 3, "注册、补正、转正三条提交路都走单源函数");
+  assert.equal(flat.split("performances: perfs.filter((p) => !isPerfRowEmpty(p)).map((p) => ({").length - 1, 3, "三条提交路的非空行过滤同口径");
   assert.ok(flat.includes("function perfRowFromStored"), "回填拆行函数");
   assert.ok(flat.includes("setPerfs((d.performances ?? []).map((p: any) => perfRowFromStored(p)));"), "补正/撤回回填走拆行函数");
   assert.ok(flat.includes("contractFirstPage: p.contractFirstPage ?? null"), "草稿恢复对旧草稿兜底（无三页字段时置空）");

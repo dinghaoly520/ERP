@@ -139,7 +139,7 @@ test('恢复提示：开着的时候内容变了就收起（用户没点「恢�
 
 const hookSrc = readFileSync(new URL('../../hooks/use-auto-save.ts', import.meta.url), 'utf8');
 const submitSrc = readFileSync(new URL('../../app/(main)/bids/[id]/submit/page.tsx', import.meta.url), 'utf8');
-const registerSrc = readFileSync(new URL('../../app/register/page.tsx', import.meta.url), 'utf8');
+const registerSrc = readFileSync(new URL('../../components/registration/registration-wizard.tsx', import.meta.url), 'utf8');
 
 /** 去掉注释（共用的那一份）再压平空白——注释里留着一句旧代码不算数，断言不受缩进影响 */
 const flat = (src: string) => stripComments(src).replace(/\s+/g, ' ');
@@ -320,7 +320,7 @@ test('注册页：「重新开始」恢复提示改调 discardDraft；补正回�
   assert.ok(callAt(body, 'discardDraft') > 0, '「重新开始」要调 discardDraft');
   assert.ok(!body.includes('clearDraft('), '「重新开始」不能调 clearDraft');
   assert.equal(count(code, 'discardDraft()'), 1, '「重新开始」是 discardDraft 唯一的调用处');
-  assert.equal(count(code, 'clearDraft()'), 3, '清除草稿仍是三处：补正回填、补正重新提交成功、注册提交成功');
+  assert.equal(count(code, 'clearDraft()'), 4, '清除草稿是四处：补正回填、补正重新提交成功、注册提交成功、转正提交成功（2026-12-10 向导与转正共用）');
   assert.ok(buttonBinds(code, 'discardRecovery', '重新开始'), '恢复提示上的「重新开始」按钮接的是这个处理函数');
   assert.equal(count(code, 'discardRecovery'), 2, '这个处理函数只定义一次、只被「重新开始」按钮用一次');
   const refill = braceBody(code, 'function applyCorrectionDraft(');

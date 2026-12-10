@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { stripComments } from "./helpers/strip-comments";
 
-const src = readFileSync(new URL("../../app/register/page.tsx", import.meta.url), "utf8");
+const src = readFileSync(new URL("../../components/registration/registration-wizard.tsx", import.meta.url), "utf8");
 /** 去注释（共用的那一份）、连续空白并成一个空格——断言不受缩进影响 */
 const flat = stripComments(src).replace(/\s+/g, " ");
 

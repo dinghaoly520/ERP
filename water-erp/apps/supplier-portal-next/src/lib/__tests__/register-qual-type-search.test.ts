@@ -16,7 +16,7 @@ import { stripComments } from "./helpers/strip-comments";
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const flatOf = (src: string) => stripComments(src).replace(/\s+/g, " ");
 
-const register = flatOf(read("../../app/register/page.tsx"));
+const register = flatOf(read("../../components/registration/registration-wizard.tsx"));
 const searchSelect = flatOf(read("../../components/registration/unit-search-select.tsx"));
 
 test("候选构造：走单源 qualTypeSelectOptions（行业推荐顶前标「推荐」、排除营业执照，构造契约在词表用例按行为测）", () => {
