@@ -63,7 +63,7 @@ describe('getCorrectionDiff + 快照补字段（2026-11-24 spec）', () => {
     const r = await svc.getCorrectionDiff('sup-1');
     expect(r.hasRound).toBe(true);
     expect(r.sections[0].items).toContainEqual(
-      { kind: 'modified', rowLabel: '注册资金（万元）', oldValue: '100万元', newValue: '500万元' });
+      { kind: 'modified', rowLabel: '注册资金', oldValue: '100万元', newValue: '500万元' });
   });
 
   it('终局态（APPROVED/REJECTED/DISABLED/BLACKLIST）→ hasRound=false', async () => {

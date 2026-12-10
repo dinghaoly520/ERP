@@ -21,7 +21,7 @@ describe('buildCorrectionDiff（补正变更清单，2026-11-24 spec）', () => 
     expect(sections).toHaveLength(1);
     expect(sections[0].key).toBe('main');
     expect(sections[0].items).toEqual([
-      { kind: 'modified', rowLabel: '注册资金（万元）', oldValue: '100万元', newValue: '500万元' },
+      { kind: 'modified', rowLabel: '注册资金', oldValue: '100万元', newValue: '500万元' },
     ]);
   });
 

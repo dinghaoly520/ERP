@@ -51,7 +51,7 @@ describe('SupplierService 资料变更字段中文名归一', () => {
     } as any);
     expect(prisma.supplierChangeRecord.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ fieldLabel: '法定代表人', fieldName: 'legalPerson' }),
+        data: expect.objectContaining({ fieldLabel: '法人姓名', fieldName: 'legalPerson' }),
       }),
     );
   });
@@ -62,7 +62,7 @@ describe('SupplierService 资料变更字段中文名归一', () => {
       { id: 'b', fieldName: 'legalRepresentative', fieldLabel: 'legalRepresentative', oldValue: null, newValue: null, supplier: { id: 's2', name: '乙', supplierNo: 'SUP-000002' } },
     ]);
     const rows = await service.listPendingChanges();
-    expect(rows[0].fieldLabel).toBe('法定代表人');
+    expect(rows[0].fieldLabel).toBe('法人姓名');
     expect(rows[1].fieldLabel).toBe('资料信息');
   });
 

@@ -27,7 +27,8 @@ type Row = Record<string, unknown>;
 
 const dash = (v: unknown): string => (v === undefined || v === null || v === '' ? '—' : String(v));
 
-/** 主档比对字段：key 为旧快照存在性门槛（缺键跳过），pick 为两侧统一取值（展示形态） */
+/** 主档比对字段：key 为旧快照存在性门槛（缺键跳过），pick 为两侧统一取值（展示形态）。
+ *  字段名用注册向导的叫法（2026-12-10 用户裁定统一）；注册资金的值自带单位（如 5000万元），名字不带括号单位 */
 const MAIN_FIELDS: Array<{ key: string; label: string; pick: (s: Row) => string }> = [
   { key: 'name', label: '公司名称', pick: (s) => dash(s.name) },
   { key: 'enterpriseType', label: '公司体制类型', pick: (s) => dash(s.enterpriseType) },
@@ -37,11 +38,11 @@ const MAIN_FIELDS: Array<{ key: string; label: string; pick: (s: Row) => string 
   { key: 'registeredAddress', label: '注册地址', pick: (s) => dash(s.registeredAddress) },
   { key: 'detailedAddress', label: '详细地址', pick: (s) => dash(s.detailedAddress) },
   { key: 'businessScope', label: '主要经营业务范围', pick: (s) => dash(s.businessScope) },
-  { key: 'country', label: '国别 / 行政区域', pick: (s) => [s.country, s.region].filter(Boolean).join(' · ') || '—' },
-  { key: 'registeredCapital', label: '注册资金（万元）', pick: (s) => dash(s.registeredCapital) },
-  { key: 'establishedDate', label: '成立日期', pick: (s) => dash(s.establishedDate) },
+  { key: 'country', label: '国别 / 所属行政区域', pick: (s) => [s.country, s.region].filter(Boolean).join(' · ') || '—' },
+  { key: 'registeredCapital', label: '注册资金', pick: (s) => dash(s.registeredCapital) },
+  { key: 'establishedDate', label: '企业注册成立日期', pick: (s) => dash(s.establishedDate) },
   { key: 'industry', label: '所属的国民经济行业', pick: (s) => dash(s.industry) },
-  { key: 'organizationCode', label: '组织机构代码', pick: (s) => dash(s.organizationCode) },
+  { key: 'organizationCode', label: '机构代码', pick: (s) => dash(s.organizationCode) },
   { key: 'companyId', label: '归属公司', pick: (s) => dash(s.companyName ?? s.companyId) },
   { key: 'companyEmail', label: '公司邮箱', pick: (s) => dash(s.companyEmail) },
   { key: 'companyWebsite', label: '公司官网地址', pick: (s) => dash(s.companyWebsite) },

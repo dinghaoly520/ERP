@@ -50,15 +50,15 @@ export type SupplierChangeAllowedField =
 /** 字段中文名（通知摘要用，2026-10-29 文案治理）：此前通知文案直接回退裸英文字段名
  *  （如 legalPerson）， DTO 的 fieldLabel 缺失时黑话直达审批人通知。 */
 /** 变更记录字段名的唯一出口（:3005 变更审批列表、供应商「变更记录」页、审批通知都用它）。
- *  2026-12-10 全链路核验：叫法与供应商门户「申请资料变更」里的字段名逐字对齐——此前这里是另一套
- *  简称（所在地区 / 法定代表人电话 / 企业邮箱…），供应商改「所属行政区域」、审批人看到的是「所在地区」。
+ *  2026-12-10 用户裁定字段叫法统一为注册向导的叫法，这里与供应商门户「申请资料变更」里的字段名逐字相同
+ *  （此前各有一套：所在地区 / 法定代表人电话 / 企业邮箱 / 企业类型 / 法定代表人…）。
  *  改这里要与 :3004 profile 页的 CR_FIELD_LABELS 同步（supplier-change-fields.spec 逐字守）。 */
 export const SUPPLIER_CHANGE_FIELD_LABELS: Record<SupplierChangeAllowedField, string> = {
   creditCode: '统一社会信用代码',
-  name: '企业名称',
-  enterpriseType: '企业类型',
-  legalPerson: '法定代表人',
-  legalPersonIdCard: '法定代表人身份证号',
+  name: '公司名称',
+  enterpriseType: '公司体制类型',
+  legalPerson: '法人姓名',
+  legalPersonIdCard: '法人身份证号',
   registeredAddress: '注册地址',
   businessScope: '主要经营业务范围',
   tags: '业务标签',
@@ -70,7 +70,7 @@ export const SUPPLIER_CHANGE_FIELD_LABELS: Record<SupplierChangeAllowedField, st
   industry: '所属的国民经济行业',
   legalPersonPhone: '法人联系电话',
   companyEmail: '公司邮箱',
-  companyWebsite: '公司官网',
+  companyWebsite: '公司官网地址',
   establishedDate: '企业注册成立日期',
   companyProfile: '企业简介',
   socialInsuranceHeadcount: '社保参保人数',

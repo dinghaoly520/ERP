@@ -12,9 +12,9 @@ import {
  */
 describe('supplierChangeFieldLabel（变更字段中文名归一——永不透出裸英文字段键）', () => {
   it('白名单字段：服务端词表优先——即使客户端/存量 label 是英文键本身', () => {
-    expect(supplierChangeFieldLabel('legalPerson', 'legalPerson')).toBe('法定代表人');
+    expect(supplierChangeFieldLabel('legalPerson', 'legalPerson')).toBe('法人姓名');
     expect(supplierChangeFieldLabel('businessScope', 'businessScope')).toBe('主要经营业务范围');
-    expect(supplierChangeFieldLabel('legalPerson')).toBe('法定代表人');
+    expect(supplierChangeFieldLabel('legalPerson')).toBe('法人姓名');
   });
 
   it('词表外存量脏行（legalRepresentative/address/contactName 等）：裸英文 label 不透出，落通用兜底', () => {
@@ -53,11 +53,11 @@ describe('变更字段白名单 — 社保参保人数（企业信用步）', ()
  */
 describe('变更字段叫法 = 供应商门户「申请资料变更」里的字段名', () => {
   const PORTAL_LABELS: Record<string, string> = {
-    creditCode: '统一社会信用代码', name: '企业名称', enterpriseType: '企业类型', legalPerson: '法定代表人',
-    legalPersonIdCard: '法定代表人身份证号', registeredAddress: '注册地址', businessScope: '主要经营业务范围',
+    creditCode: '统一社会信用代码', name: '公司名称', enterpriseType: '公司体制类型', legalPerson: '法人姓名',
+    legalPersonIdCard: '法人身份证号', registeredAddress: '注册地址', businessScope: '主要经营业务范围',
     tags: '业务标签', logoUrl: '公司标志', country: '国别', region: '所属行政区域', detailedAddress: '详细地址',
     registeredCapital: '注册资金', industry: '所属的国民经济行业', legalPersonPhone: '法人联系电话',
-    companyEmail: '公司邮箱', companyWebsite: '公司官网', establishedDate: '企业注册成立日期', companyProfile: '企业简介',
+    companyEmail: '公司邮箱', companyWebsite: '公司官网地址', establishedDate: '企业注册成立日期', companyProfile: '企业简介',
     socialInsuranceHeadcount: '社保参保人数', bankAccounts: '银行账户', performances: '主体业绩',
   };
 
