@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { QUAL_TYPE_OPTIONS, INDUSTRY_GROUPS, recommendedQualTypesForIndustry } from "../../constants/supplier";
+import { QUAL_TYPE_OPTIONS, INDUSTRY_GROUPS, recommendedQualTypesForIndustry, qualTypeSelectOptions } from "../../constants/supplier";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -38,10 +38,24 @@ test("三处消费面仍引用单一来源，不得自建词表", () => {
   const register = read("../../app/register/page.tsx");
   const dashboard = read("../../app/(main)/dashboard/page.tsx");
   const profile = read("../../components/profile/qualifications.tsx");
-  assert.ok(register.includes('from "@/constants/supplier"') && register.includes("QUAL_TYPE_OPTIONS"), "注册页引用单源");
+  assert.ok(register.includes('from "@/constants/supplier"') && register.includes("qualTypeSelectOptions"), "注册页引用单源");
   assert.ok(dashboard.includes('from "@/constants/supplier"') && dashboard.includes("QUAL_TYPE_OPTIONS"), "转正弹窗引用单源");
   assert.ok(profile.includes('QUAL_TYPES = [...QUAL_TYPE_OPTIONS]'), "资质面板派生自单源");
-  assert.ok(register.includes('QUAL_TYPE_OPTIONS.filter((t) => t !== "营业执照")'), "注册下拉排除固定首行的营业执照");
+  assert.ok(register.includes('qualTypeSelectOptions(basic.industry, { excludeLicense: true })'), "注册下拉排除固定首行的营业执照");
+});
+
+test("下拉候选构造单源 qualTypeSelectOptions：行业推荐顶前分组、其余原序、全量不裁剪", () => {
+  const vocab = QUAL_TYPE_OPTIONS as readonly string[];
+  const opts = qualTypeSelectOptions("土木工程建筑业", { excludeLicense: true });
+  assert.ok(opts.every((o) => o.label !== "营业执照"), "excludeLicense 时不含营业执照");
+  assert.equal(opts.length, vocab.length - 1, "全量 33 项不裁剪");
+  const grouped = opts.filter((o) => o.group === "与本行业相关");
+  assert.ok(grouped.length >= 4, "建筑业推荐组在列");
+  assert.equal(grouped[0].label, "资质证书");
+  assert.ok(opts.slice(grouped.length).every((o) => o.group === undefined), "其余项不带分组、按词表原序");
+  const full = qualTypeSelectOptions(null);
+  assert.equal(full.length, vocab.length, "未选行业=全量原序（含营业执照）");
+  assert.ok(full.every((o) => o.group === undefined), "未选行业不分组");
 });
 
 test("行业推荐（2026-12-10 用户裁定）：按国民经济行业门类给相关资质类型，仅排序不裁剪", () => {

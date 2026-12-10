@@ -19,13 +19,8 @@ const flatOf = (src: string) => stripComments(src).replace(/\s+/g, " ");
 const register = flatOf(read("../../app/register/page.tsx"));
 const searchSelect = flatOf(read("../../components/registration/unit-search-select.tsx"));
 
-test("候选构造：行业相关类型顶前分组，其余按词表原序", () => {
-  assert.ok(
-    register.includes("const rec = recommendedQualTypesForIndustry(basic.industry).filter((t) => QUAL_TYPES.includes(t));"),
-    "推荐项取自所选国民经济行业",
-  );
-  assert.ok(register.includes('...rec.map((label) => ({ label, group: "与本行业相关" }))'), "推荐项分组「与本行业相关」");
-  assert.ok(register.includes("...rest.map((label) => ({ label }))"), "其余项不带分组、按词表原序");
+test("候选构造：走单源 qualTypeSelectOptions（行业推荐顶前分组、排除营业执照，构造契约在词表用例按行为测）", () => {
+  assert.ok(register.includes("qualTypeSelectOptions(basic.industry, { excludeLicense: true })"), "注册下拉候选走单源构造");
   assert.ok(register.includes("options={qualTypeOptions}"), "下拉候选走构造结果");
 });
 

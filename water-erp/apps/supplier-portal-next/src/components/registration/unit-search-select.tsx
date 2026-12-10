@@ -126,10 +126,13 @@ export function RegSearchSelect({
         <ChevronDown size={15} strokeWidth={2} className="shrink-0 transition-transform duration-200" style={{ color: "oklch(0.62 0.03 258)", transform: open ? "rotate(180deg)" : undefined }} />
       </button>
       {open && rect && createPortal(
+        // 2600：弹层 portal 到 body，与 NeuSelect 弹层同契约（.neu-select-popover）——
+        // 本组件进了 z-2000 级 add-panel 弹窗（企业资料·添加资质，2026-12-10），
+        // 原 700 会被遮罩压住点不开（2026-12-08 NeuSelect 同病实录）
         <div
           ref={popRef}
           role="listbox"
-          style={{ position: "fixed", top: rect.top, left: rect.left, width: rect.width, zIndex: 700, maxHeight: 248, overflowY: "auto", borderRadius: 16, padding: "0 6px 6px", background: "linear-gradient(145deg, #ffffff 0%, #f1f4f9 100%)" }}
+          style={{ position: "fixed", top: rect.top, left: rect.left, width: rect.width, zIndex: 2600, maxHeight: 248, overflowY: "auto", borderRadius: 16, padding: "0 6px 6px", background: "linear-gradient(145deg, #ffffff 0%, #f1f4f9 100%)" }}
           className="uss-shadow-pop"
         >
           {/* 搜索行：内凹小输入 + 图标 */}

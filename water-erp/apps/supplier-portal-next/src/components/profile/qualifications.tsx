@@ -27,8 +27,8 @@ import { uploadFile, type FileAssetResponse } from "@/lib/api/upload";
 import { cn } from "@/lib/utils";
 import "@/styles/pages/profile.css";
 
-import { QUAL_TYPE_OPTIONS } from "@/constants/supplier";
-import { NeuSelect } from '@/components/neu-select';
+import { QUAL_TYPE_OPTIONS, qualTypeSelectOptions } from "@/constants/supplier";
+import { RegSearchSelect } from '@/components/registration/unit-search-select';
 
 /* ═══ 资质类型（B3-1：收敛至 constants/supplier 单一来源，三处口径一致）═══ */
 export const QUAL_TYPES = [...QUAL_TYPE_OPTIONS];
@@ -257,9 +257,11 @@ export function QualsTab({ qualifications, onDelete }: {
 
 /* ═══ 添加资质弹窗（add-panel — Teleport 等价）═══
    挂载即重置表单（对应 Vue 打开前 qualForm 置空）；dirty 时关闭需确认（createDialogLeaveGuard 等价）。 */
-export function QualAddPanel({ onAdded, onClose }: {
+export function QualAddPanel({ onAdded, onClose, industry }: {
   onAdded: () => void;
   onClose: () => void;
+  /** 本企业所属国民经济行业（2026-12-10 与注册同口径）：资质类型候选按行业把相关类型顶前分组 */
+  industry?: string | null;
 }) {
   const [form, setForm] = useState({ type: "", name: "", fileUrl: "", validFrom: "", validTo: "" });
   const [uploadedMeta, setUploadedMeta] = useState<FileAssetResponse | null>(null);
@@ -348,14 +350,15 @@ export function QualAddPanel({ onAdded, onClose }: {
             <div className="add-panel-row">
               <div className="add-panel-field">
                 <label className="add-panel-label">资质类型 <i>*</i></label>
-                <NeuSelect
-                 
+                {/* 2026-12-10 与注册同口径：可搜索 + 按本企业行业把相关类型顶前分组（34 类词表单源） */}
+                <RegSearchSelect
                   value={form.type}
-                  onChange={(e) => { setForm((f) => ({ ...f, type: e.target.value })); markDirty(); }}
-                >
-                  <option value="" disabled>请选择资质类型</option>
-                  {QUAL_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                </NeuSelect>
+                  onChange={(v) => { setForm((f) => ({ ...f, type: v })); markDirty(); }}
+                  placeholder="请选择资质类型"
+                  searchPlaceholder="搜索资质类型…"
+                  ariaLabel="选择资质类型"
+                  options={qualTypeSelectOptions(industry)}
+                />
               </div>
               <div className="add-panel-field">
                 <label className="add-panel-label">资质名称 <i>*</i></label>

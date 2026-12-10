@@ -727,7 +727,7 @@ export default function ProfilePage() {
                             </div>
                             {payments.length > 0 && (
                               <div className="perf-files">
-                                <span className="perf-files-l">银行汇款凭证</span>
+                                <span className="perf-files-l">银行汇款凭证 / 发票</span>
                                 {payments.map((f: any, i: number) => (
                                   <a key={`py-${i}`} className="perf-file-link" href={f.url} target="_blank" rel="noopener noreferrer">
                                     <Landmark size={13} />
@@ -805,6 +805,7 @@ export default function ProfilePage() {
             try { setQualifications(await supplierApi.listQualifications()); } catch { /* 全局已提示 */ }
           }}
           onClose={() => setQualDialogOpen(false)}
+          industry={profile?.industry ?? ""}
         />
       )}
 
@@ -1112,7 +1113,7 @@ export default function ProfilePage() {
                           </div>
                         </div>
                         <div className="crp-cell crp-cell-wide">
-                          <label>证明材料 <i>*</i><span className="ml-1.5 text-[10px] font-normal text-[var(--muted-foreground)]">银行汇款凭证须从右侧入口上传</span></label>
+                          <label>证明材料 <i>*</i><span className="ml-1.5 text-[10px] font-normal text-[var(--muted-foreground)]">银行汇款凭证/发票须从右侧入口上传</span></label>
                           <div className="crp-files">
                             {p.proofFiles.filter((f) => f.kind !== "payment").map((f) => (
                               <span key={"crpf" + f.url} className="crp-file-chip">
@@ -1138,10 +1139,10 @@ export default function ProfilePage() {
                         {/* B4-2（2026-09-30）：汇款凭证独立分区——此前单一列表混排无标识、
                             删掉 payment 文件后无法再补回该类（注册端是两个独立上传区） */}
                         <div className="crp-cell crp-cell-wide">
-                          <label>银行汇款凭证 <span className="text-[10px] font-normal text-[var(--muted-foreground)]">（选填，作为业绩支撑材料）</span></label>
+                          <label>银行汇款凭证 / 发票 <span className="text-[10px] font-normal text-[var(--muted-foreground)]">（选填，作为业绩支撑材料）</span></label>
                           <div className="crp-files">
                             {p.proofFiles.filter((f) => f.kind === "payment").map((f) => (
-                              <span key={"crpy" + f.url} className="crp-file-chip" title="银行汇款凭证">
+                              <span key={"crpy" + f.url} className="crp-file-chip" title="银行汇款凭证 / 发票">
                                 <Landmark size={12} className="text-[var(--success)]" />
                                 <span className="crp-file-name">{f.name || "汇款凭证"}</span>
                                 <button type="button" className="crp-file-x" onClick={() => crPerfRemoveFile(i, f.url)} title="移除">

@@ -27,7 +27,7 @@ import { SUPPLIER_WITHDRAW_LIMIT, isPasswordAcceptable, PASSWORD_POLICY_MESSAGE 
 import { PasswordField } from "@/components/registration/password-field";
 import { RegistrationField, RegistrationSection, RegistrationShell, type RegistrationStep } from "@/components/registration/registration-shell";
 import { SpButton, SpDialog, SpSwitch } from "@/components/ui";
-import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, QUAL_TYPE_OPTIONS, recommendedQualTypesForIndustry } from "@/constants/supplier";
+import { ENTERPRISE_TYPES, INDUSTRY_GROUPS, COMPANY_PROFILE_MAX, qualTypeSelectOptions } from "@/constants/supplier";
 import { FilePreviewModal, type FilePreviewTarget } from "@/components/registration/file-preview-modal";
 import { formatCNYCaps, shiftDecimal } from "@/lib/currency-caps";
 import { sanitizePhoneInput } from "@/lib/phone-input";
@@ -49,7 +49,7 @@ const STEPS = [
 ] satisfies RegistrationStep[];
 // B3-1：词表收敛至 constants/supplier 单一来源（旧本地表把「职业健康安全管理体系认证」
 // 误写为「职业健康管理体系认证」入库）；营业执照为首行 type 固定的必填资质行，下拉不重复提供
-const QUAL_TYPES: readonly string[] = QUAL_TYPE_OPTIONS.filter((t) => t !== "营业执照");
+// （候选构造见 qualTypeSelectOptions——注册经 excludeLicense 排除营业执照）
 
 /* 注册会话 token 暂存键（tab 级；与密码同级的凭据不进 localStorage 草稿） */
 const REG_SESSION_KEY = "register:reg-session";
@@ -1080,13 +1080,9 @@ export default function RegisterPage() {
   const rowErrText = (prefix: string, i: number) =>
     Object.entries(errors).filter(([k]) => k.startsWith(`${prefix}${i}-`)).map(([, v]) => v).join("；");
 
-  /* 资质类型候选（2026-12-10 用户裁定）：按所属国民经济行业把相关类型顶前分组展示，
-     其余按词表原序——仅排序不裁剪，全量仍可搜可选 */
-  const qualTypeOptions = useMemo(() => {
-    const rec = recommendedQualTypesForIndustry(basic.industry).filter((t) => QUAL_TYPES.includes(t));
-    const rest = QUAL_TYPES.filter((t) => !rec.includes(t));
-    return [...rec.map((label) => ({ label, group: "与本行业相关" })), ...rest.map((label) => ({ label }))];
-  }, [basic.industry]);
+  /* 资质类型候选（2026-12-10 用户裁定）：单源 qualTypeSelectOptions——行业相关顶前分组，
+     其余按词表原序（仅排序不裁剪）；注册首行营业执照固定，下拉不重复提供 */
+  const qualTypeOptions = useMemo(() => qualTypeSelectOptions(basic.industry, { excludeLicense: true }), [basic.industry]);
 
   const filledTags = tags.filter((t) => t.trim());
 
