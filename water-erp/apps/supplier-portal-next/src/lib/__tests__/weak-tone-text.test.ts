@@ -10,10 +10,10 @@
  *
  * 第二批（评审必改 1/2）：大厅页同时加载 opening.css 与 bid-components.css（后者在后，同名规则压过前者——
  * .empty 在 opening.css 的修法被压掉不生效，两份都要修）；大厅右栏聊天面板（bid-components.css）8 处、
- * 公告详情 .ann-alert--info（#909399 3.02，整句「公示期已过/已下线」）、大厅在场徽标断开/重连态
+ * 公告详情 .ann-alert--info（#909399 3.08，整句「公示期已过/已下线」）、大厅在场徽标断开/重连态
  * （行内 var(--danger) 压绿底 3.73，票面原文点过）、个人中心「临时供应商」横幅的警示文字
  * （text-[var(--warning)] 2.42，与已修的页脚提示同一个颜色）、多轮报价「已提交（密封中）」
- * （text-amber-600 3.12，与同行刚加深的「已截止」签成了两种琥珀）。
+ * （text-amber-600 3.19，与同行刚加深的「已截止」签成了两种琥珀）。
  *
  * 改法（与 136i/136q 同一条思路）：纯弱化灰一律改次级文字色 var(--fg-2)（白底 6.82:1；它自 2026-08-20
  * `3f7d7abf7` 起就是 --muted-foreground 的本体，早于 136q）；保留色调的地方（绿徽标、琥珀警示、状态签四色）
@@ -25,8 +25,10 @@
  *   - .hall-desc__group th 的 #8a97ab（2.75:1）——A-113 注释写「弱于法定行标签」，是否加深待另票裁定；
  *   - .hall-desc th / .hall-table th 的 #5a6d8a——实测 4.99 / 4.89:1，达标不动；
  *   - 结果卡的奖杯图标、个人中心横幅的三角警示图标（装饰性图标，口径：图标保留色调）；
- *   - .conn-disconnected #f56c6c 与 text-danger 族（--danger 白底 4.03）——红色语义非本票色值，待统一裁定；
- *   - 个人中心弹窗页脚 .crp-ft-h.ok 四态（--success 3.06）与证书页横幅 text-[var(--warning)]——
+ *   - text-danger 10 行（必填星号，--danger 白底 4.03）、text-[var(--danger)] 6 处（大厅解密卡/补传卡错误行等
+ *     12px 白底 4.03）、公告详情 .ann-alert--danger（回收站失效公告整句 4.03，2026-11-16 用户裁定样式）——
+ *     红色语义非本票色值，待统一裁定（.conn-disconnected 原在此列，二轮评审后与同屏徽标断开态统一为 #b3261e）；
+ *   - 个人中心弹窗页脚 .crp-ft-h.ok 四态（--success 3.15）与证书页横幅 text-[var(--warning)]——
  *     令牌取色的整面问题（profile.css 约 20 条同类），待统一裁定另票。
  *
  * 这里用「读源码」守着：opening.css 与 bid-components.css 逐选择器锁值 + 全表扫弱色、round-quote 的
@@ -102,7 +104,7 @@ test('多轮报价页：statusColors 之外的源码里不许再写这批浅色�
   }
 });
 
-test('多轮报价页：「已提交（密封中）」不再用 text-amber-600（3.12），与同行「已截止」签同一深琥珀', () => {
+test('多轮报价页：「已提交（密封中）」不再用 text-amber-600（3.19），与同行「已截止」签同一深琥珀', () => {
   const page = read('../../app/(main)/bids/[id]/round-quote/page.tsx');
   assert.equal(page.includes('text-amber-600'), false, 'round-quote 页还有 text-amber-600——与同行 #7a4d00 的「已截止」签成了两种琥珀');
   assert.ok(page.includes('text-[#7a4d00]'), '「已提交（密封中）」应与「已截止」签同用 text-[#7a4d00]');
@@ -130,7 +132,7 @@ test('公告详情：字段名不再按类型行内着色，.meta-chip-label 统
   assert.equal(/(?<![\w-])color\s*:\s*var\(--fg-2\)/.test(label), true, '.meta-chip-label 的文字色应是 var(--fg-2)（白底 6.82:1）');
 });
 
-test('公告详情：.ann-alert--info 的整句提示（公示期已过/已下线）不再用 #909399（3.02），改次级文字色', () => {
+test('公告详情：.ann-alert--info 的整句提示（公示期已过/已下线）不再用 #909399（3.08），改次级文字色', () => {
   const css = read('../../styles/pages/announcements.css');
   assert.equal(colorOf(css, '.ann-alert--info'), 'var(--fg-2)', '.ann-alert--info 文字色应是 var(--fg-2)——整句「该公告公示期已过，不再显示公示内容」/「该公告已下线」是阅读文字');
 });
@@ -157,10 +159,11 @@ test('大厅聊天面板（bid-components.css）：弱色按票修后的值落�
   // 两份都得修，否则 opening.css 的修法被压掉不生效（评审必改 1）
   const locks: Array<[string, string]> = [
     ['.conn', 'var(--fg-2)'],            // 面板头「实时连接」灰字，白系渐变底 6.8:1
-    ['.conn-connected', '#015d2d'],      // 「实时」绿，白底 ~8.2:1（与 .presence 在线态同一深绿）
+    ['.conn-connected', '#015d2d'],      // 「实时」绿，白底 8.06:1（与 .presence 在线态同一深绿）
     ['.conn-reconnecting', '#895700'],   // 「正在重连」琥珀，白底 6.13:1（与 .mismatch 同一深琥珀）
+    ['.conn-disconnected', '#b3261e'],   // 「已断开」深红，白底 6.54:1（二轮：与同屏标题栏徽标断开态同一状态同一红）
     ['.empty', 'var(--fg-2)'],           // 「暂无消息」；压过 opening.css 同名规则的正是这条
-    ['.sys-tip', 'var(--fg-2)'],         // 系统消息（如「主持人已开启解密」），#f0f2f5 底 ~6.5:1
+    ['.sys-tip', 'var(--fg-2)'],         // 系统消息（如「主持人已开启解密」），#f0f2f5 底 6.08:1
     ['.meta', 'var(--fg-2)'],            // 发言人·时间 11px，白底 6.82:1
     ['.muted-hint', '#895700'],          // 输入框上方提示，白底 6.13:1
     ['.cp-input:disabled', 'var(--fg-2)'], // 禁用输入框，#f5f7fa 底 6.35:1
@@ -189,8 +192,28 @@ test('大厅页：在场徽标断开/重连态不再用行内 var(--danger) 压�
 
 test('个人中心：「临时供应商」横幅的警示文字不再用 text-[var(--warning)]（2.42），与页脚提示同一深琥珀', () => {
   const page = read('../../app/(main)/profile/page.tsx');
-  // 横幅上的三角警示图标按口径保留色调（图标不动）——整页只允许剩那一处 var(--warning) 取色
+  // 横幅上的三角警示图标按口径保留色调（图标不动）——text-[var(--warning)] 这种写法整页只许剩那一处
+  // （profile.css 里还有约 20 条 --success/--warning 令牌取色的文字规则，是已知整面问题、另票，这里只数这一种写法）
   const hits = (page.match(/text-\[var\(--warning\)\]/g) ?? []).length;
   assert.equal(hits, 1, `profile 页 text-[var(--warning)] 应只剩横幅图标 1 处（实得 ${hits}）——横幅文字「临时供应商」应改 text-[#895700]`);
   assert.ok(/<strong[^>]*text-\[#895700\][^>]*>/.test(page), '「临时供应商」强调字应使用 text-[#895700]');
+});
+
+test('个人中心：弹窗页脚「保存后立即生效（不走审核）」提示单独锁住（横幅那处满足不了这条）', () => {
+  const page = read('../../app/(main)/profile/page.tsx');
+  assert.ok(
+    page.includes('ml-auto text-[11px] font-semibold text-[#895700]'),
+    '页脚提示行应保持 ml-auto text-[11px] font-semibold text-[#895700]（横幅 strong 的写法满足不了这条锁）',
+  );
+});
+
+test('announcements.css：文字 color 声明里不许出现修掉的那批浅色（全表扫）', () => {
+  const css = read('../../styles/pages/announcements.css');
+  const weak = ['#909399', '#999', '#999999', '#aaa', '#aaaaaa', '#529b2e', '#e6a23c', '#b88230', '#409eff', '#67c23a'];
+  const found: string[] = [];
+  for (const m of css.matchAll(/(?<![\w-])color\s*:\s*([^;}]+)/g)) {
+    const value = m[1].trim().toLowerCase();
+    if (weak.includes(value)) found.push(value);
+  }
+  assert.deepEqual(found, [], `announcements.css 的文字色里还有修掉的浅色（${[...new Set(found)].join('、')}）`);
 });
