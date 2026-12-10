@@ -1039,6 +1039,23 @@ else
 fi
 rm -rf "$T/e23"
 
+# ══ 10 附：文档跟着代码走（评审 Minor 6、11）════════════════════════════════════════
+say "10 附：文档跟着代码走（Minor 6、11）"
+OCRDOC="$HERE/../../services/ocr"
+ex="$(grep -m1 'docker compose -f docker-compose.backend.yml -f docker-compose.ocr.yml up' "$OCRDOC/docker-compose.ocr.yml")"
+case "$ex" in
+    *"OCR_TAG=1.3.0"*) fail "docker-compose.ocr.yml 的用法示例还带着写死的旧标签（$ex）" ;;
+    *"up -d"*) pass "docker-compose.ocr.yml：用法示例不带写死的旧标签" ;;
+    *) fail "docker-compose.ocr.yml 的用法示例改了样子，对着改这条（$ex）" ;; esac
+check "docker-compose.ocr.yml：不再说「离线部署线 docker save/load」" 0 "$(grep -c '离线部署线' "$OCRDOC/docker-compose.ocr.yml")"
+arch_line="$(grep -m1 '确认要沿用同一个标签' "$OCRDOC/ARCHITECTURE.md")"
+case "$arch_line" in
+    *"第 0 步预检时带"*) pass "ARCHITECTURE §8.4：--ocr-tag 说的是第 0 步预检时带" ;;
+    *) fail "ARCHITECTURE §8.4：--ocr-tag 的时机没说成第 0 步预检（$arch_line）" ;; esac
+case "$(grep -A3 '识别镜像的代码变了、版本号没升' "$HERE/README.md" | tr '\n' ' ')" in
+    *"第一次出包"*"上一轮"*) pass "README：写了第一次出包停在这一点多半是出包目录里留着上一轮的同标签包" ;;
+    *) fail "README：没写第一次出包停在「7 附」的那段话" ;; esac
+
 printf '\n%s\n' "$(hr)"
 if [ "$FAIL" = 0 ]; then
     echo "自测通过：${PASS} 项"

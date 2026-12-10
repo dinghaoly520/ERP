@@ -5,13 +5,14 @@
 # 不在仓库），由发布脚本换镜像、挂环境文件（water-erp/scripts/release/README.md 第 C 步）。
 #
 # 用法：
-#   OCR_TAG=1.3.0 docker compose -f docker-compose.backend.yml -f docker-compose.ocr.yml up -d
+#   docker compose -f docker-compose.backend.yml -f docker-compose.ocr.yml up -d
 #   ↑ 双 -f 合并：ocr 服务加入 water-erp-backend 网络，并给 api 注入 OCR_SERVICE_URL；
-#     compose 检测到 api 环境变量变化会自动重建 api 容器（秒级）
+#     compose 检测到 api 环境变量变化会自动重建 api 容器（秒级）。镜像标签默认取下面 image: 行
+#     的 ${OCR_TAG:-…}，要换标签才在前面带 OCR_TAG=<标签>
 #
 # 网络：ocr 与 api 同在 backend 网络（water-erp-backend），互访走服务名 http://ocr:8100
-# 镜像：本目录 Dockerfile 构建（docker build -t water-erp-ocr:1.4.0 .），
-#       离线部署线 docker save/load（见 Dockerfile 头注释）
+# 镜像：本目录 Dockerfile 构建（docker build -t water-erp-ocr:1.4.0 .）；
+#       出包与上生产走发布脚本（water-erp/scripts/release/，含导出与导入）
 #
 # 在线识别（2026-11-30 新增）：ocr.environment 末尾新增在线识别八项（OCR_ONLINE_* / DEEPSEEK_*），功能缺省关闭。
 #   生产容器不读 services/ocr/.env（.dockerignore 排除、镜像内没有）。用本文件起服时，这几项经下面的

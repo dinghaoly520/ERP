@@ -974,7 +974,8 @@ make_ocr_text_pdf() {
 }
 
 # ocr_text_smoke_via <容器名> <PDF 文件>：在识别容器里以 engine=local 打 /ocr（只用标准库），输出一行；
-# 返回 0 = 状态 200、1 页、这一页的来源是 text-layer、标记原样回来了。不看应答顶层的 engine（文字层应答没有这个键）
+# 返回 0 = 状态 200、1 页、这一页的来源是 text-layer、标记原样回来了。不看每一页的 engine（文字层那一页的
+# 页记录没有这个键；应答顶层的 engine 是 local，比对它说明不了这一页走的哪条路）
 OCR_TEXTSMOKE_PY='
 import json, sys, urllib.error, urllib.request, uuid
 data = sys.stdin.buffer.read(); marker = "OCR-REL-SMOKE-TEXT-7Q2K"

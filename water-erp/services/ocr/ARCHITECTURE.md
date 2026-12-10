@@ -559,7 +559,7 @@ curl localhost:8110/health
 
 ### 8.4 镜像出包与生产发布
 
-- **标签就是版本号**：`main.py` 里 `app = FastAPI(title="OCR Service", version="x.y.z")` 的 `version`。会进镜像的文件（`Dockerfile` 里 COPY 的源文件、`requirements-prod.txt`、`Dockerfile` 本身）改了就先升版本号再出包——预检见到「出包目录里同标签的包之后这些文件变过、版本号没升」会停；确认要沿用同一个标签，出包时带 `--ocr-tag 标签`。
+- **标签就是版本号**：`main.py` 里 `app = FastAPI(title="OCR Service", version="x.y.z")` 的 `version`。会进镜像的文件（`Dockerfile` 里 COPY 的源文件、`requirements-prod.txt`、`Dockerfile` 本身）改了就先升版本号再出包——预检见到「出包目录里同标签的包之后这些文件变过、版本号没升」会停；确认要沿用同一个标签，第 0 步预检时带 `--ocr-tag 标签`。
 - **走哪几篇脚本**（`water-erp/scripts/release/README.md`）：打包机第 0 步预检（`10-pack-preflight.sh`）→ 第 1 步出包（`11-pack-build.sh`：先跑本目录的单测，再构建、打来源标签、起临时容器冒烟——开关关时验合成扫描件与文字页各一条，开关开时验合成扫描件；导出不带压缩的 `water-erp-ocr-<版本号>.tar`；清单里记 `OCR_UNITTEST`）→ 第 2 步搬运（`12`）→ 后端机第 C 步换容器（`23-be-deploy-ocr.sh`）→ 稳定以后第 D 步打开在线识别（`24-be-ocr-online.sh`）。回退：`29-be-rollback.sh ocr`。
 - **现网起法**（2026-12-03 现网 `docker inspect`）：后端机 `/root/ocr` 下的 compose 单独项目——项目 `ocr`，编排文件 `/root/ocr/docker-compose.ocr-bundled.yml`（不在仓库），compose 2.24.7；容器 `water-erp-be-ocr`，host 网络占 8100，限额 8 核，健康检查 15 秒 / 超时 5 秒 / 重试 20 次 / 启动宽限 300 秒。第 C 步就在这个目录、用这个文件名只重建 `ocr` 一个服务。
 - **同名标签、两个构建**：三包同源，每一轮发布都重新构建识别镜像——识别代码没变的发布，包里的标签和后端机上已有的是同一个（文件层相同、只差来源标签，警示按这个说；文件层真不同才说「内容不同」）。第 C 步不拦：导入一出完（赶在来源标签核对和「现在重建？」之前）发现同名的标签换成了别的构建，就给原来那个构建打一个 `water-erp-ocr:prev-<标签>-<时间>` 的留档标签；换之前容器跑的就是它（容器创建时用的名字已经让给新的构建）的话，回退记录（`/root/ocr/.release-prev-tag`）同一刻就指向这个留档标签——之后停在哪儿、重跑，回退都回得到它。重跑时认容器：容器创建时用的名字已经指着别的构建，就按镜像找到现成的留档标签，没有才再打一个。
