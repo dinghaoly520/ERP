@@ -468,7 +468,7 @@ export default function SigningTab({ projectId, stage, refreshSignal, assignedHo
                   )}
                   <span className="ml-1 text-[11px] text-[var(--muted-foreground)]">{e.major}</span>
                 </td>
-                <td className="text-[var(--muted-foreground)]">{e.role}{e.isPurchaserRepresentative ? '·业主代表' : ''}</td>
+                <td className="text-[var(--muted-foreground)]">{e.role}{e.isPurchaserRepresentative ? '·需求方代表' : ''}</td>
                 <td>
                   <span className="sign-status font-semibold" data-status={e.signStatus}>
                     {STATUS_LABEL[e.signStatus] ?? e.signStatus}
