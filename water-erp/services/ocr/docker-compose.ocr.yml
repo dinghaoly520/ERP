@@ -11,7 +11,7 @@
 #     的 ${OCR_TAG:-…}，要换标签才在前面带 OCR_TAG=<标签>
 #
 # 网络：ocr 与 api 同在 backend 网络（water-erp-backend），互访走服务名 http://ocr:8100
-# 镜像：本目录 Dockerfile 构建（docker build -t water-erp-ocr:1.4.0 .）；
+# 镜像：本目录 Dockerfile 构建（docker build -t water-erp-ocr:1.4.1 .）；
 #       出包与上生产走发布脚本（water-erp/scripts/release/，含导出与导入）
 #
 # 在线识别（2026-11-30 新增）：ocr.environment 末尾新增在线识别八项（OCR_ONLINE_* / DEEPSEEK_*），功能缺省关闭。
@@ -23,7 +23,7 @@
 services:
   # ── OCR 识别服务（FastAPI + RapidOCR，纯 CPU）──
   ocr:
-    image: water-erp-ocr:${OCR_TAG:-1.4.0}
+    image: water-erp-ocr:${OCR_TAG:-1.4.1}
     container_name: water-erp-be-ocr
     restart: unless-stopped
     networks: [backend]

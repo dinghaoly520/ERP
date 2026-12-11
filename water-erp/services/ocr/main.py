@@ -46,7 +46,7 @@ from text_fusion import fuse_lines
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="OCR Service", version="1.4.0")
+app = FastAPI(title="OCR Service", version="1.4.1")
 
 
 # ── 访问日志：成功的健康探测不记（2026-12-11）──────────────────────────────────────────
