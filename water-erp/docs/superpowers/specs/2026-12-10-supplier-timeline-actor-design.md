@@ -66,6 +66,19 @@
   `updatedAt` 造事件（不可靠）；留痕待后续需要时加专列。
 - `BidSupplier.lastDownloadAt` 只有最近一次，获取文件事件以最近一次为准（近似）。
 
+## 9. 实施勘误与跟进项（2026-12-11 终审补记）
+
+**实施中确认的数据面事实（修正本 spec §3.3/§5 原文）**：
+- `SupplierBidSubmission.bidPrice` **落库即密封**（sealField），新轨承诺价在 `decryptedPrice`（bidPrice 恒 null）。投递报价事件走拆封闸：`decryptStatus=SUCCESS` 才出报价（decryptedPrice 经单位工具），旧轨 `openField` 解封直出——与主持端既有读点同款；直接读 bidPrice 会把 `v1:…` 密文当自由文本直出。
+- 报价轮（BidQuote）金额只在 `status='opened'`（主持端公布）后显示；密封期只出「第 N 轮报价」事件不带金额。
+- `SupplierEvaluation` 无 project 关联（projectId 裸列）——评价事件的项目名经 bidProject 联查解析。
+- 归属公司链审批事件按查看人公司收窄（2026-12-10 用户裁定，修正 §5.1 原「不收窄」的默认）：非 admin 只见本公司相关链事件。
+
+**跟进项（另票，终审分诊均可延后）**：
+1. SupplierBidIntent / BidClarification / BidEvaluationResult / AwardLetterDelivery 四表补 `supplierId` 索引（一个迁移）——当前量级顺序扫描无感，数据增长后放大。
+2. :3011 移动端供应商详情弹层：TIMELINE_TONE 扩新 type + actor 一行渲染（现降级灰色调、不显审批人，不炸不漏）。
+3. `rsvp_notified` 是否显示工作人员 actorName 待产品裁定。
+
 ## 4. 事件结构（前后端契约）
 
 ```ts
