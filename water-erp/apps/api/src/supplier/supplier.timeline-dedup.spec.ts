@@ -31,6 +31,15 @@ describe('SupplierService.getSupplierTimeline——绩效评价双源去重', ()
       supplierChangeRecord: { findMany: jest.fn().mockResolvedValue([]) },
       supplierCompanyLink: { findMany: jest.fn().mockResolvedValue([]) },
       company: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierBidIntent: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierBidSubmission: { findMany: jest.fn().mockResolvedValue([]) },
+      bidQuote: { findMany: jest.fn().mockResolvedValue([]) },
+      bidEvaluationResult: { findMany: jest.fn().mockResolvedValue([]) },
+      awardLetterDelivery: { findMany: jest.fn().mockResolvedValue([]) },
+      invitationRsvpLog: { findMany: jest.fn().mockResolvedValue([]) },
+      bidClarification: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierObjection: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierBidNoShow: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const { Test } = await import('@nestjs/testing');
     const module = await Test.createTestingModule({

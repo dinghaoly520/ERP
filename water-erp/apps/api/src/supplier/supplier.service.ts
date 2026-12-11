@@ -30,6 +30,7 @@ import { LlmService } from '../local-ai/llm.service';
 import { CompanyScopeService, scopeCompanyIds } from '../company/company-scope';
 import { auditDetailSearchClauses } from '../common/audit-search.util';
 import { formatLocalDate } from '../common/local-date-format.util';
+import { formatAmountWithUnit } from '../bid/opening-amount-unit.util';
 import { supplierCompanyWhere } from './supplier-company-filter';
 import * as XLSX from 'xlsx';
 import { createHash } from 'crypto';
@@ -37,6 +38,7 @@ import { registrationAssetIdFromUrl, registrationUploadNamespace } from '../uplo
 import { sealPii, openPii, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { assertContactPhonesUnique, assertContactsArrayPhonesUnique, assertPrimaryContactMatchesAccount } from './contact-phone-unique';
 import { isSealedFieldSm, openPiiForMask } from '../common/crypto/sm-field-crypto';
+import { openField } from '../common/crypto/field-crypto';
 import { logSensitiveAccess } from '../common/sensitive-access.util';
 import { EVALUATION_COOLDOWN_MS, reevalAllowed, latestSupplierEvals } from '../common/evaluation-dedupe.util';
 import { openChangeValue, maskChangeValue } from './change-record-pii';
@@ -4036,7 +4038,8 @@ export class SupplierService {
       }),
       this.prisma.bidSupplier.findMany({
         where: { supplierId },
-        select: { project: { select: { name: true, projectCode: true } }, submitStatus: true, createdAt: true },
+        // id=报价轮（BidQuote）按名册行 id 集查；projectId+decryptStatus=投递报价拆封闸（见 #4.5）
+        select: { id: true, projectId: true, decryptStatus: true, project: { select: { name: true, projectCode: true } }, submitStatus: true, lastDownloadAt: true, createdAt: true },
         orderBy: { createdAt: 'asc' },
       }),
       this.prisma.supplierChangeRecord.findMany({
@@ -4091,6 +4094,50 @@ export class SupplierService {
       : [];
     const evalProjectById = new Map(evalProjects.map(p => [p.id, p.name]));
 
+    // 全量行为域（2026-12-10 用户裁定「供应商的所有行为都需记录」）：
+    // 邀请回执轨迹 / 参与意向 / 投递 / 报价轮 / 澄清 / 异议 / 评标结果 / 中标通知书 / 未投递事故。
+    // 不按查看人公司收窄——与 #4 参与项目同口径（收窄裁定只覆盖链审批事件）
+    const [bidIntents, submissions, quotes, evalResults, awardLetters, rsvpLogs, clarifications, objections, noShows] = await Promise.all([
+      this.prisma.supplierBidIntent.findMany({
+        where: { supplierId },
+        select: { confirmedAt: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.supplierBidSubmission.findMany({
+        where: { supplierId, status: 'submitted' },
+        select: { bidPrice: true, decryptedPrice: true, envelopeVersion: true, serverSubmittedAt: true, submittedAt: true, projectId: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.bidQuote.findMany({
+        where: { bidSupplierId: { in: bidSuppliers.map((b) => b.id) } },
+        select: { quotePrice: true, submittedAt: true, status: true, round: { select: { roundNo: true, project: { select: { name: true, projectCode: true } } } } },
+      }),
+      this.prisma.bidEvaluationResult.findMany({
+        where: { supplierId },
+        select: { winner: true, rank: true, totalScore: true, disqualified: true, disqualifiedReason: true, bidPrice: true, generatedAt: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.awardLetterDelivery.findMany({
+        where: { supplierId },
+        select: { deliveredAt: true, signedAt: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.invitationRsvpLog.findMany({
+        where: { supplierId },
+        orderBy: { createdAt: 'asc' },
+        select: { action: true, actorName: true, fromStatus: true, toStatus: true, reason: true, note: true, createdAt: true, rsvp: { select: { title: true } } },
+      }),
+      this.prisma.bidClarification.findMany({
+        where: { supplierId },
+        select: { question: true, status: true, reply: true, replyChannel: true, createdAt: true, updatedAt: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.supplierObjection.findMany({
+        where: { supplierId },
+        orderBy: { createdAt: 'asc' },
+        select: { title: true, projectCode: true, createdAt: true, answeredAt: true, answeredByName: true },
+      }),
+      this.prisma.supplierBidNoShow.findMany({
+        where: { supplierId },
+        select: { track: true, detectedAt: true, legacy: true, project: { select: { name: true, projectCode: true } } },
+      }),
+    ]);
+
     const events: Array<{ type: string; label: string; detail: string; at: string; grade?: string; actor?: { name: string; role?: string } }> = [];
 
     /** 审批人/经办人（2026-12-10）：审批类动态不得只记节点与时间。供应商账号自身动作
@@ -4098,6 +4145,12 @@ export class SupplierService {
     const actorOf = (u?: { displayName: string | null; role?: string | null } | null) => {
       if (!u?.displayName || u.role === 'supplier') return undefined;
       return { name: u.displayName, ...(u.role ? { role: u.role } : {}) };
+    };
+
+    /** 长文本截断（澄清问句/答复进 detail 的展示截断） */
+    const clip = (s: string | null | undefined, n = 40) => {
+      const t = (s ?? '').trim();
+      return t.length > n ? `${t.slice(0, n)}…` : t;
     };
 
     // #1 注册
@@ -4192,6 +4245,29 @@ export class SupplierService {
       events.push({ type: log.action, label, detail, at: log.createdAt.toISOString(), actor: actorOf(log.user) });
     }
 
+    // #2.6 邀请与回执（InvitationRsvpLog 全轨迹：收到邀请/自答/代回应/超时弃权）
+    const rsvpStatusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '无法参加' : '待回执');
+    for (const l of rsvpLogs) {
+      const title = l.rsvp?.title || '采购邀请';
+      if (l.action === 'NOTIFIED') {
+        events.push({ type: 'rsvp_notified', label: '收到采购邀请', detail: title, at: l.createdAt.toISOString() });
+      } else if (l.action === 'RESPONDED') {
+        events.push({ type: 'rsvp_responded', label: `回执：${rsvpStatusCn(l.toStatus ?? l.fromStatus)}`, detail: `${title}${l.note ? `（备注：${l.note}）` : ''}`, at: l.createdAt.toISOString() });
+      } else if (l.action === 'STAFF_MARKED') {
+        const changeTxt = l.fromStatus && l.toStatus && l.fromStatus !== l.toStatus ? `：${rsvpStatusCn(l.fromStatus)} → ${rsvpStatusCn(l.toStatus)}` : '';
+        events.push({ type: 'rsvp_staff_marked', label: '代回应回执', detail: `${title}${changeTxt}${l.reason ? `（${l.reason}）` : ''}`, at: l.createdAt.toISOString(), actor: l.actorName ? { name: l.actorName } : undefined });
+      } else if (l.action === 'AUTO_DECLINED') {
+        events.push({ type: 'rsvp_auto_declined', label: '超时未回执', detail: `${title}（超时自动弃权）`, at: l.createdAt.toISOString() });
+      }
+    }
+    // #2.7 参与意向与确认未投递事故（履约黑点）
+    for (const bi of bidIntents) {
+      events.push({ type: 'bid_intent', label: '确认参与意向', detail: `${bi.project.name}（${bi.project.projectCode}）`, at: bi.confirmedAt.toISOString() });
+    }
+    for (const ns of noShows) {
+      events.push({ type: 'bid_noshow', label: '确认参与未投递', detail: `${ns.project.name}（${ns.project.projectCode}）· ${ns.track === 'INTENT' ? '公开意向' : '回执确认'}${ns.legacy ? ' · 存量标记' : ''}`, at: ns.detectedAt.toISOString() });
+    }
+
     // #3 绩效评价：评价表为准（带评价人）。评价记录与审计日志是两次独立写入、毫秒级时差，
     //    按就近 ±5s 时间窗配对去重——一评配一审（至多一条，防批量导入窄窗内多审被单评
     //    连环吞掉、孤儿兜底失效）；未配对的审计条目（评价已被删）兜底展示防丢事件
@@ -4214,11 +4290,70 @@ export class SupplierService {
       events.push({ type: 'SUPPLIER_EVALUATION_CREATED', label: '绩效评价', detail: evalProjectById.get((l.details as any)?.projectId) ?? '综合履约评价', grade: (l.details as any)?.finalGrade, at: l.createdAt.toISOString(), actor: actorOf(l.user) });
     });
 
-    // #4 参与项目（投标/合作）
+    // #4 参与项目（投标/合作）+ 获取采购文件（lastDownloadAt=最近一次，近似口径）
     for (const bs of bidSuppliers) {
       const statusText = bs.submitStatus === '已提交' ? ' · 已投标' : bs.submitStatus !== '待提交' ? ` · ${bs.submitStatus}` : '';
       const detail = `${bs.project.name}（${bs.project.projectCode}）${statusText}`;
       events.push({ type: 'bid', label: '参与项目', detail, at: bs.createdAt.toISOString() });
+      if (bs.lastDownloadAt) {
+        events.push({ type: 'doc_download', label: '获取采购文件', detail: `${bs.project.name}（${bs.project.projectCode}）`, at: bs.lastDownloadAt.toISOString() });
+      }
+    }
+    // #4.5 投递标书——唱标金额单位铁律：报价一律经 formatAmountWithUnit 出字，禁止裸数字。
+    //     报价来源两轨（与开标确认面板、唱标草稿两处主持端读法同口径）：新轨（dual-v2/v3）承诺价在
+    //     decryptedPrice（bidPrice 列恒 null），万元入库→「153.95 万元」；旧轨 bidPrice 入库即密封，
+    //     须经 openField 解封，自由文本原文直出。
+    //     拆封闸：仅对应名册行解密成功（decryptStatus=SUCCESS）才出报价——密封报价在开标解密前
+    //     不到工作台（时间轴对供应商视野内的内部角色开放）；未解密/解密失败的投递只记事件、不带报价
+    const unsealedProjectIds = new Set(bidSuppliers.filter((b) => b.decryptStatus === 'SUCCESS').map((b) => b.projectId));
+    for (const s of submissions) {
+      const at = s.serverSubmittedAt ?? s.submittedAt;
+      if (!at) continue;
+      let price = '';
+      if (unsealedProjectIds.has(s.projectId)) {
+        const isDualTrack = s.envelopeVersion === 'dual-v2' || s.envelopeVersion === 'dual-v3';
+        const raw = isDualTrack
+          ? (s.decryptedPrice ?? null)
+          : (s.bidPrice ? openField(s.bidPrice, process.env.KMS_SECRET!) : null);
+        price = formatAmountWithUnit(raw, isDualTrack ? '万元' : null);
+      }
+      events.push({ type: 'bid_submitted', label: '投递标书', detail: `${s.project.name}（${s.project.projectCode}）${price ? ` · 报价 ${price}` : ''}`, at: at.toISOString() });
+    }
+    // #4.6 多轮报价（BidQuote 单位=元）。金额只在报价开标后出：报价提交即密封（status=sealed），
+    //     主持端「公布报价」才置 opened——未公布的只记事件、不带金额（与供应商端只见已公布报价同口径）
+    for (const q of quotes) {
+      const quoteText = q.status === 'opened' ? ` · 报价 ¥${String(q.quotePrice)}` : '';
+      events.push({ type: 'bid_quote', label: `第 ${q.round.roundNo} 轮报价`, detail: `${q.round.project.name}（${q.round.project.projectCode}）${quoteText}`, at: q.submittedAt.toISOString() });
+    }
+    // #4.7 澄清（评委提问/供应商答复；答复时间取 updatedAt 近似——无专列，已知边界）
+    for (const c of clarifications) {
+      events.push({ type: 'clarification_received', label: '收到澄清要求', detail: `${c.project.name}（${c.project.projectCode}）：${clip(c.question)}`, at: c.createdAt.toISOString() });
+      if (c.status !== '待回复' && (c.reply || c.replyChannel)) {
+        events.push({ type: 'clarification_replied', label: '答复澄清', detail: `${c.project.name}（${c.project.projectCode}）${c.reply ? `：${clip(c.reply)}` : ''}`, at: c.updatedAt.toISOString() });
+      }
+    }
+    // #4.8 异议（供应商提交/平台答复带经办）
+    for (const o of objections) {
+      events.push({ type: 'objection_filed', label: '提交异议', detail: `${o.title}${o.projectCode ? `（${o.projectCode}）` : ''}`, at: o.createdAt.toISOString() });
+      if (o.answeredAt) {
+        events.push({ type: 'objection_answered', label: '异议已答复', detail: o.title, at: o.answeredAt.toISOString(), actor: o.answeredByName ? { name: o.answeredByName } : undefined });
+      }
+    }
+    // #4.9 评标结果三态（bidPrice/totalScore 单位=元；winner 为定标事实列）
+    for (const r of evalResults) {
+      const proj = `${r.project.name}（${r.project.projectCode}）`;
+      if (r.disqualified) {
+        events.push({ type: 'bid_result_invalid', label: '废标', detail: `${proj}${r.disqualifiedReason ? `（${r.disqualifiedReason}）` : ''}`, at: r.generatedAt.toISOString() });
+      } else if (r.winner) {
+        events.push({ type: 'bid_result_win', label: '中标', detail: `${proj}${r.bidPrice != null ? ` · 中标金额 ¥${String(r.bidPrice)}` : ''}`, at: r.generatedAt.toISOString() });
+      } else {
+        events.push({ type: 'bid_result_rank', label: `评标结果：第 ${r.rank} 名`, detail: `${proj} · 总分 ${String(r.totalScore)}`, at: r.generatedAt.toISOString() });
+      }
+    }
+    // #4.10 中标通知书送达与签收
+    for (const a of awardLetters) {
+      if (a.deliveredAt) events.push({ type: 'award_letter_delivered', label: '中标通知书送达', detail: `${a.project.name}（${a.project.projectCode}）`, at: a.deliveredAt.toISOString() });
+      if (a.signedAt) events.push({ type: 'award_letter_signed', label: '签收中标通知书', detail: `${a.project.name}（${a.project.projectCode}）`, at: a.signedAt.toISOString() });
     }
 
     events.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());

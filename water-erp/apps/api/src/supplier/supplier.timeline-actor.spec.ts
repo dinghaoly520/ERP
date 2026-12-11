@@ -5,11 +5,13 @@ import { NotificationService } from '../notification/notification.service';
 import { VerificationService } from '../verification/verification.service';
 import { LlmService } from '../local-ai/llm.service';
 import { CompanyScopeService } from '../company/company-scope';
+import { sealField } from '../common/crypto/field-crypto';
 
 /**
  * 供应商全行为时间轴（2026-12-10，spec docs/superpowers/specs/2026-12-10-supplier-timeline-actor-design.md）：
  * 审批类事件必须带审批人（actor 结构化栏，用户裁定「不能只记录节点和时间」）；
  * 撤回注册不再被白名单跳过；评价人迁 actor 栏；水叮当访问留痕等非生命周期审计仍被过滤。
+ * 邀请意向域与投标域（回执轨迹/意向/未投递/获取文件/投递/报价轮/澄清/异议/评标结果/通知书）事件在后半。
  */
 describe('SupplierService.getSupplierTimeline——审批人与行为补全', () => {
   let service: SupplierService;
@@ -261,5 +263,174 @@ describe('SupplierService.getSupplierTimeline——审批人与行为补全', ()
     // auditLog.findMany：三轮各一次 supplier 资源审计 + 前两轮各一次链审计 = 5，第三轮没发链审计
     expect((prisma.auditLog.findMany as jest.Mock).mock.calls.length).toBe(5);
     expect(prisma.company.findMany).toHaveBeenCalledTimes(2); // 前两轮各一次，第三轮不再查
+  });
+
+  it('邀请回执轨迹四态事件化（通知/自答/代回应带经办/超时弃权）', async () => {
+    await make();
+    (prisma.invitationRsvpLog.findMany as jest.Mock).mockResolvedValue([
+      { action: 'NOTIFIED', actorType: 'SYSTEM', createdAt: new Date('2026-10-01T01:00:00Z'), rsvp: { title: 'XX项目采购邀请' } },
+      { action: 'RESPONDED', actorType: 'SUPPLIER', toStatus: 'ACCEPTED', note: '可参加', createdAt: new Date('2026-10-02T01:00:00Z'), rsvp: { title: 'XX项目采购邀请' } },
+      { action: 'STAFF_MARKED', actorType: 'STAFF', actorName: '李四', fromStatus: 'ACCEPTED', toStatus: 'DECLINED', reason: '电话确认档期冲突', createdAt: new Date('2026-10-03T01:00:00Z'), rsvp: { title: 'XX项目采购邀请' } },
+      { action: 'AUTO_DECLINED', actorType: 'SYSTEM', createdAt: new Date('2026-10-04T01:00:00Z'), rsvp: { title: 'YY项目采购邀请' } },
+    ]);
+    const r = await service.getSupplierTimeline('s1');
+    expect(r.events.find(e => e.type === 'rsvp_notified')!.detail).toBe('XX项目采购邀请');
+    const resp = r.events.find(e => e.type === 'rsvp_responded')!;
+    expect(resp.label).toBe('回执：确认参加');
+    expect(resp.detail).toContain('（备注：可参加）');
+    expect(resp.actor).toBeUndefined();
+    const marked = r.events.find(e => e.type === 'rsvp_staff_marked')!;
+    expect(marked.detail).toContain('确认参加 → 无法参加');
+    expect(marked.actor).toEqual({ name: '李四' });
+    expect(r.events.find(e => e.type === 'rsvp_auto_declined')!.label).toBe('超时未回执');
+  });
+
+  it('意向确认与确认未投递事故', async () => {
+    await make();
+    (prisma.supplierBidIntent.findMany as jest.Mock).mockResolvedValue([
+      { confirmedAt: new Date('2026-10-05T01:00:00Z'), project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
+    ]);
+    (prisma.supplierBidNoShow.findMany as jest.Mock).mockResolvedValue([
+      { track: 'RSVP', legacy: false, detectedAt: new Date('2026-10-20T01:00:00Z'), project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
+    ]);
+    const r = await service.getSupplierTimeline('s1');
+    expect(r.events.find(e => e.type === 'bid_intent')!.label).toBe('确认参与意向');
+    expect(r.events.find(e => e.type === 'bid_noshow')!.detail).toContain('回执确认');
+  });
+
+  it('投标域：获取文件/投递（万元单位直出）/报价轮（元）', async () => {
+    await make();
+    // 夹具按真实行形状给（防「夹具通过、线上恒空」）：新轨承诺价在 decryptedPrice、bidPrice 列恒 null；
+    // 报价只在名册行解密成功后出（拆封闸见下一条用例）
+    (prisma.bidSupplier.findMany as jest.Mock).mockResolvedValue([
+      { id: 'bs1', projectId: 'p1', decryptStatus: 'SUCCESS', submitStatus: '已提交', lastDownloadAt: new Date('2026-10-10T01:00:00Z'), createdAt: new Date('2026-10-08T01:00:00Z'), project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
+    ]);
+    (prisma.supplierBidSubmission.findMany as jest.Mock).mockResolvedValue([
+      { bidPrice: null, decryptedPrice: '153.95', envelopeVersion: 'dual-v3', projectId: 'p1', serverSubmittedAt: new Date('2026-10-15T01:00:00Z'), submittedAt: null, project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
+    ]);
+    (prisma.bidQuote.findMany as jest.Mock).mockResolvedValue([
+      // 报价提交即密封（status=sealed），主持端「公布报价」才置 opened——已开标的报价带金额（元侧直显）
+      { quotePrice: { toString: () => '980000' }, status: 'opened', submittedAt: new Date('2026-10-16T01:00:00Z'), round: { roundNo: 2, project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } } },
+    ]);
+    const r = await service.getSupplierTimeline('s1');
+    expect(r.events.find(e => e.type === 'doc_download')!.label).toBe('获取采购文件');
+    const sub = r.events.find(e => e.type === 'bid_submitted')!;
+    expect(sub.detail).toContain('报价 153.95 万元');
+    expect(r.events.find(e => e.type === 'bid_quote')!.label).toBe('第 2 轮报价');
+    expect(r.events.find(e => e.type === 'bid_quote')!.detail).toBe('XX项目（SWHI-TP-1） · 报价 ¥980000');
+    // 查询契约：报价轮按名册行 id 集查；投递只取已投递（撤回的投递不出事件）
+    expect(prisma.bidQuote.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { bidSupplierId: { in: ['bs1'] } } }));
+    expect(prisma.supplierBidSubmission.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { supplierId: 's1', status: 'submitted' } }));
+  });
+
+  it('投递报价拆封闸：未解密不出报价；解密成功后新轨读 decryptedPrice（万元）、旧轨密封价解封后原文直出', async () => {
+    await make();
+    // 旧轨 bidPrice 入库即密封（v1: 前缀）——用真实密封函数造夹具，钉「读端解封」这一步
+    const kms = 'timeline-spec-kms-secret';
+    const prevKms = process.env.KMS_SECRET;
+    process.env.KMS_SECRET = kms;
+    try {
+      (prisma.bidSupplier.findMany as jest.Mock).mockResolvedValue([
+        { id: 'bs-sealed', projectId: 'p-sealed', decryptStatus: 'PENDING', submitStatus: '已提交', createdAt: new Date('2026-10-18T01:00:00Z'), project: { name: '未解密项目', projectCode: 'SWHI-TP-9' } },
+        { id: 'bs-legacy', projectId: 'p-legacy', decryptStatus: 'SUCCESS', submitStatus: '已提交', createdAt: new Date('2026-06-18T01:00:00Z'), project: { name: '旧轨项目', projectCode: 'SWHI-TP-8' } },
+      ]);
+      (prisma.supplierBidSubmission.findMany as jest.Mock).mockResolvedValue([
+        // 真实行未解密时 decryptedPrice 恒 null——这里故意给值：闸看的是名册行的解密状态，不是「有没有值」
+        { bidPrice: null, decryptedPrice: '153.95', envelopeVersion: 'dual-v3', projectId: 'p-sealed', serverSubmittedAt: new Date('2026-10-18T02:00:00Z'), submittedAt: null, project: { name: '未解密项目', projectCode: 'SWHI-TP-9' } },
+        { bidPrice: sealField('1150万元', kms), decryptedPrice: null, envelopeVersion: null, projectId: 'p-legacy', serverSubmittedAt: new Date('2026-06-18T02:00:00Z'), submittedAt: null, project: { name: '旧轨项目', projectCode: 'SWHI-TP-8' } },
+        // 服务端提交时间缺失（存量）→ 回退客户端提交时间
+        { bidPrice: null, decryptedPrice: null, envelopeVersion: 'dual-v3', projectId: 'p-fallback', serverSubmittedAt: null, submittedAt: new Date('2026-07-18T02:00:00Z'), project: { name: '回退项目', projectCode: 'SWHI-TP-7' } },
+        // 两个时间戳都没有：不造事件（无可靠时间锚点）
+        { bidPrice: null, decryptedPrice: null, envelopeVersion: 'dual-v3', projectId: 'p-none', serverSubmittedAt: null, submittedAt: null, project: { name: '无时间戳', projectCode: 'SWHI-TP-6' } },
+      ]);
+      const r = await service.getSupplierTimeline('s1');
+      const subs = r.events.filter(e => e.type === 'bid_submitted');
+      expect(subs).toHaveLength(3);
+      expect(subs.find(e => e.detail.includes('SWHI-TP-9'))!.detail).toBe('未解密项目（SWHI-TP-9）');
+      expect(subs.find(e => e.detail.includes('SWHI-TP-8'))!.detail).toBe('旧轨项目（SWHI-TP-8） · 报价 1150万元');
+      expect(subs.find(e => e.detail.includes('SWHI-TP-7'))!.at).toBe('2026-07-18T02:00:00.000Z');
+      // 密文本身不外泄：读的是解封后的明文，不是落库的密封串
+      expect(JSON.stringify(r.events)).not.toContain('v1:');
+    } finally {
+      if (prevKms === undefined) delete process.env.KMS_SECRET;
+      else process.env.KMS_SECRET = prevKms;
+    }
+  });
+
+  it('评标结果三态：中标（带金额）/名次/废标（带原因）', async () => {
+    await make();
+    (prisma.bidEvaluationResult.findMany as jest.Mock).mockResolvedValue([
+      { winner: true, rank: 1, disqualified: false, bidPrice: { toString: () => '1539500' }, totalScore: { toString: () => '92.5' }, generatedAt: new Date('2026-11-01T01:00:00Z'), project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
+      { winner: false, rank: 2, disqualified: false, bidPrice: null, totalScore: { toString: () => '88' }, generatedAt: new Date('2026-11-02T01:00:00Z'), project: { name: 'YY项目', projectCode: 'SWHI-TP-2' } },
+      { winner: false, rank: 3, disqualified: true, disqualifiedReason: '资质不符', bidPrice: null, totalScore: { toString: () => '0' }, generatedAt: new Date('2026-11-03T01:00:00Z'), project: { name: 'ZZ项目', projectCode: 'SWHI-TP-3' } },
+    ]);
+    const r = await service.getSupplierTimeline('s1');
+    const win = r.events.find(e => e.type === 'bid_result_win')!;
+    expect(win.label).toBe('中标');
+    expect(win.detail).toContain('¥1539500');
+    expect(r.events.find(e => e.type === 'bid_result_rank')!.label).toBe('评标结果：第 2 名');
+    const inv = r.events.find(e => e.type === 'bid_result_invalid')!;
+    expect(inv.detail).toContain('（资质不符）');
+  });
+
+  it('澄清两态/异议两态/通知书送达与签收', async () => {
+    await make();
+    (prisma.bidClarification.findMany as jest.Mock).mockResolvedValue([
+      { question: '请说明质保期', status: '已回复', reply: '质保期两年', replyChannel: 'online', createdAt: new Date('2026-11-05T01:00:00Z'), updatedAt: new Date('2026-11-06T01:00:00Z'), project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
+      // 长问句进 detail 截断（40 字加省略号）；待回复且无答复——只出「收到」，不出「答复」
+      { question: '一'.repeat(45), status: '待回复', reply: null, replyChannel: null, createdAt: new Date('2026-11-07T01:00:00Z'), updatedAt: new Date('2026-11-07T01:00:00Z'), project: { name: 'YY项目', projectCode: 'SWHI-TP-2' } },
+    ]);
+    (prisma.supplierObjection.findMany as jest.Mock).mockResolvedValue([
+      { title: '对评标结果的异议', projectCode: 'SWHI-TP-1', createdAt: new Date('2026-11-10T01:00:00Z'), answeredAt: new Date('2026-11-12T01:00:00Z'), answeredByName: '李四' },
+    ]);
+    (prisma.awardLetterDelivery.findMany as jest.Mock).mockResolvedValue([
+      { deliveredAt: new Date('2026-11-20T01:00:00Z'), signedAt: new Date('2026-11-21T01:00:00Z'), project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
+    ]);
+    const r = await service.getSupplierTimeline('s1');
+    expect(r.events.find(e => e.type === 'clarification_received')!.label).toBe('收到澄清要求');
+    expect(r.events.find(e => e.type === 'clarification_replied')!.detail).toContain('质保期两年');
+    expect(r.events.filter(e => e.type === 'clarification_replied')).toHaveLength(1);
+    expect(r.events.find(e => e.type === 'clarification_received' && e.detail.includes('SWHI-TP-2'))!.detail).toBe(`YY项目（SWHI-TP-2）：${'一'.repeat(40)}…`);
+    expect(r.events.find(e => e.type === 'objection_answered')!.actor).toEqual({ name: '李四' });
+    expect(r.events.find(e => e.type === 'award_letter_signed')!.label).toBe('签收中标通知书');
+  });
+
+  it('行为域边界分支：补录代回应不出变更箭头/公开意向存量未投递/婉拒回执/中标无金额/未公布报价不出金额/未答复异议/通知书只送达未签收', async () => {
+    await make();
+    (prisma.invitationRsvpLog.findMany as jest.Mock).mockResolvedValue([
+      // 电话核实补录路径：无 fromStatus——只出缘由，不拼「待回执 → …」箭头
+      { action: 'STAFF_MARKED', actorType: 'STAFF', actorName: '王五', toStatus: 'ACCEPTED', reason: '电话核实可参加', createdAt: new Date('2026-10-06T01:00:00Z'), rsvp: { title: 'ZZ项目采购邀请' } },
+      { action: 'RESPONDED', actorType: 'SUPPLIER', fromStatus: 'PENDING', toStatus: 'DECLINED', note: null, createdAt: new Date('2026-10-07T01:00:00Z'), rsvp: { title: 'ZZ项目采购邀请' } },
+    ]);
+    (prisma.supplierBidNoShow.findMany as jest.Mock).mockResolvedValue([
+      { track: 'INTENT', legacy: true, detectedAt: new Date('2026-10-21T01:00:00Z'), project: { name: 'YY项目', projectCode: 'SWHI-TP-2' } },
+    ]);
+    (prisma.bidEvaluationResult.findMany as jest.Mock).mockResolvedValue([
+      { winner: true, rank: 1, disqualified: false, bidPrice: null, totalScore: { toString: () => '90' }, generatedAt: new Date('2026-11-01T01:00:00Z'), project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
+    ]);
+    (prisma.bidQuote.findMany as jest.Mock).mockResolvedValue([
+      // 报价未公布（仍密封）：只记「第几轮报价」这件事，不出金额
+      { quotePrice: { toString: () => '500000' }, status: 'sealed', submittedAt: new Date('2026-11-08T01:00:00Z'), round: { roundNo: 1, project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } } },
+    ]);
+    (prisma.supplierObjection.findMany as jest.Mock).mockResolvedValue([
+      { title: '对采购文件的异议', projectCode: null, createdAt: new Date('2026-11-09T01:00:00Z'), answeredAt: null, answeredByName: null },
+    ]);
+    (prisma.awardLetterDelivery.findMany as jest.Mock).mockResolvedValue([
+      { deliveredAt: new Date('2026-11-20T01:00:00Z'), signedAt: null, project: { name: 'XX项目', projectCode: 'SWHI-TP-1' } },
+    ]);
+    const r = await service.getSupplierTimeline('s1');
+    const byType = (t: string) => r.events.filter(e => e.type === t);
+    expect(byType('rsvp_staff_marked')).toHaveLength(1);
+    expect(byType('rsvp_staff_marked')[0].detail).toBe('ZZ项目采购邀请（电话核实可参加）');
+    expect(byType('rsvp_staff_marked')[0].actor).toEqual({ name: '王五' });
+    expect(byType('rsvp_responded')[0].label).toBe('回执：无法参加');
+    expect(byType('rsvp_notified')).toHaveLength(0);
+    expect(byType('bid_noshow')[0].detail).toBe('YY项目（SWHI-TP-2）· 公开意向 · 存量标记');
+    expect(byType('bid_result_win')[0].detail).toBe('XX项目（SWHI-TP-1）');
+    expect(byType('bid_quote')[0].detail).toBe('XX项目（SWHI-TP-1）');
+    expect(byType('objection_filed')[0].detail).toBe('对采购文件的异议');
+    expect(byType('objection_answered')).toHaveLength(0);
+    expect(byType('award_letter_delivered')[0].label).toBe('中标通知书送达');
+    expect(byType('award_letter_signed')).toHaveLength(0);
   });
 });
