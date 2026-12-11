@@ -1058,7 +1058,7 @@ describe('Supplier (e2e)', () => {
         data: {
           projectCode: `E2E-INTENT-${ts}`, name: 'E2E 意向确认链路项目', stage: 'SUBMIT',
           procurementMethod: '公开招标',
-          openTime: new Date(Date.now() + 24 * 3600_000), deadline: new Date(Date.now() + 48 * 3600_000),
+          openTime: new Date(Date.now() + 48 * 3600_000), deadline: new Date(Date.now() + 49 * 3600_000),
         },
       });
       const announcement = await prisma.announcement.create({
@@ -1124,7 +1124,7 @@ describe('Supplier (e2e)', () => {
       expect(passed.body.code).toBe('LEGACY_TRACK_CLOSED');
     });
 
-    it('确认后 24 小时内可取消：取消→投递回意向闸→重新确认；超窗口/已开标 → 409（2026-12-09）', async () => {
+    it('开标前 24 小时前可取消：取消→投递回意向闸→重新确认；距开标不足 24 小时/已开标 → 409（2026-12-11）', async () => {
       const projectId = await createOpenProject();
       const submitBody = { bidPrice: '100', hostDecryptAuthorized: true };
       const post = (path: string) =>
@@ -1133,11 +1133,12 @@ describe('Supplier (e2e)', () => {
       const submit = () =>
         request(app.getHttpServer()).post(`/api/supplier-portal/bid-submissions/${projectId}/submit`)
           .set('Cookie', intentCookie).set('X-Portal', 'supplier').send(submitBody);
+      const proj = await prisma.bidProject.findUnique({ where: { id: projectId }, select: { openTime: true } });
 
-      // 1) 确认 → 返回取消窗口（确认时刻 + 24 小时）
+      // 1) 确认 → 返回取消窗口（开标时间 − 24 小时）
       const confirm = await post('confirm-intent').expect(201);
       expect(confirm.body.intentCancellable).toBe(true);
-      expect(confirm.body.intentCancelDeadline).toBe(new Date(new Date(confirm.body.confirmedAt).getTime() + 86400_000).toISOString());
+      expect(confirm.body.intentCancelDeadline).toBe(new Date(proj!.openTime!.getTime() - 86400_000).toISOString());
 
       // 2) 窗口内取消 → 意向行删除；投递回到意向闸
       const cancel = await post('cancel-intent').expect(201);
@@ -1145,25 +1146,25 @@ describe('Supplier (e2e)', () => {
       expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(0);
       expect((await submit().expect(400)).body.code).toBe('INTENT_REQUIRED');
 
-      // 3) 重新确认 → 新的确认时刻（24 小时自此次起算）；重复取消幂等 201
+      // 3) 重新确认（新行新确认时刻；取消窗口只看开标时间）；重复取消幂等 201
       const reconfirm = await post('confirm-intent').expect(201);
       expect(new Date(reconfirm.body.confirmedAt).getTime()).toBeGreaterThanOrEqual(new Date(confirm.body.confirmedAt).getTime());
       await post('cancel-intent').expect(201);
       await post('cancel-intent').expect(201);
       expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(0);
 
-      // 4) 确认超过 24 小时 → 409 INTENT_CANCEL_WINDOW_CLOSED，意向行保留
+      // 4) 距开标不足 24 小时 → 409 INTENT_CANCEL_WINDOW_CLOSED，意向行保留
       await post('confirm-intent').expect(201);
-      await prisma.supplierBidIntent.updateMany({
-        where: { projectId },
-        data: { confirmedAt: new Date(Date.now() - 25 * 3600_000) },
+      await prisma.bidProject.update({
+        where: { id: projectId },
+        data: { openTime: new Date(Date.now() + 10 * 3600_000) },
       });
       const late = await post('cancel-intent').expect(409);
       expect(late.body.code).toBe('INTENT_CANCEL_WINDOW_CLOSED');
       expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(1);
 
       // 5) 已开标 → 409 INTENT_CANCEL_STAGE_CLOSED（窗口未满也不可取消）
-      await prisma.supplierBidIntent.updateMany({ where: { projectId }, data: { confirmedAt: new Date() } });
+      await prisma.bidProject.update({ where: { id: projectId }, data: { openTime: new Date(Date.now() + 48 * 3600_000) } });
       await prisma.bidProject.update({ where: { id: projectId }, data: { stage: 'OPENING' } });
       const opened = await post('cancel-intent').expect(409);
       expect(opened.body.code).toBe('INTENT_CANCEL_STAGE_CLOSED');
