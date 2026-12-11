@@ -27,6 +27,29 @@ export interface BidIntentState {
   intentCancelDeadline: string | null;
 }
 
+/** 资格条件条款（2026-12-11 资格条款流）：公告发布前确认的条款稿，按序；条款编号由服务端分配 */
+export interface QualificationClauseItem {
+  id: string;
+  content: string;
+  orderIndex: number;
+}
+
+export type QualificationClauseStatus = "符合" | "不符合" | "待核实";
+
+/** 条款 AI 检验的答复：结论只是提示，不阻断拟参与。模型不可用、超时等情形回 degraded（仍是 200），不带结论 */
+export interface QualificationClauseCheckResult {
+  degraded: boolean;
+  reason?: string;
+  results?: Array<{ clauseId: string; status: QualificationClauseStatus; note?: string }>;
+}
+
+/** 确认参与意向带回的一条勾选记录；aiStatus 是客户端回传的检验结论，只作留痕 */
+export interface ClauseAckInput {
+  clauseId: string;
+  checked: boolean;
+  aiStatus?: string;
+}
+
 export const bidApi = {
   // 投标机会列表（供应商端，仅公开字段）
   listProjects(params?: { page?: number; pageSize?: number; search?: string; scope?: string }) {
@@ -49,12 +72,23 @@ export const bidApi = {
   getMyOutcome(projectId: string) {
     return api.get<any>(`/supplier-portal/bid-projects/${projectId}/my-outcome`);
   },
-  /** 确认参与意向（2026-11-12）：公开项目投递前置；幂等。开标前 24 小时前可取消（2026-12-11），返回里带取消窗口 */
-  confirmIntent: (projectId: string) =>
-    api.post<BidIntentState & { confirmed: true; confirmedAt: string }>(`/supplier-portal/bid-projects/${projectId}/confirm-intent`),
+  /** 确认参与意向（2026-11-12）：公开项目投递前置；幂等。开标前 24 小时前可取消（2026-12-11），返回里带取消窗口。
+   *  公告带资格条件条款时须带逐条勾选，由后端校验（2026-12-11）；不带条款的调用，请求与原来一样不带请求体 */
+  confirmIntent: (projectId: string, clauseAcks?: ClauseAckInput[]) =>
+    clauseAcks?.length
+      ? api.post<BidIntentState & { confirmed: true; confirmedAt: string }>(`/supplier-portal/bid-projects/${projectId}/confirm-intent`, { clauseAcks })
+      : api.post<BidIntentState & { confirmed: true; confirmedAt: string }>(`/supplier-portal/bid-projects/${projectId}/confirm-intent`),
   /** 取消参与意向（2026-12-11）：开标前 24 小时前、项目仍未开标、未投递标书；返回取消后的状态（能否重新确认） */
   cancelIntent: (projectId: string) =>
     api.post<BidIntentState & { cancelled: true }>(`/supplier-portal/bid-projects/${projectId}/cancel-intent`),
+  /** 资格条件条款（2026-12-11 资格条款流）：拟参与逐条确认的来源，取公告确认稿。clauses 为空 = 公告没带条款，
+   *  拟参与照旧一步确认。接口没有这一项时（门户先于接口上线，404 / 405）调用方传 silentStatuses，按没带条款走 */
+  getQualificationClauses: (projectId: string, opts?: { silentStatuses?: number[] }) =>
+    api.get<{ announcementId: string | null; clauses: QualificationClauseItem[] }>(`/supplier-portal/bid-projects/${projectId}/qualification-clauses`, opts),
+  /** 条款 AI 检验（同步调用模型，几秒级）。失败一律降级：模型不可用回 degraded；超时、超频、服务端出错照常抛——
+   *  调用方传 { silent: true }，两种情形都按「自行逐条核对」处理，不走全局提示 */
+  checkQualificationClauses: (projectId: string, opts?: { silent?: boolean }) =>
+    api.post<QualificationClauseCheckResult>(`/supplier-portal/bid-projects/${projectId}/qualification-clauses/check`, {}, opts),
   // 谈判采购文件（受邀项目，获取窗口内可下载）
   getNegotiationFiles(projectId: string) {
     return api.get<any>(`/supplier-portal/bid-projects/${projectId}/negotiation-files`);
