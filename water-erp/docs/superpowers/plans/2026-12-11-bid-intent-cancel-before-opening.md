@@ -150,7 +150,7 @@
       openTime: new Date(Date.now() + 48 * 3600_000), isExtractionOnly: false, // 48 小时后开标：距开标超 24 小时 → 可取消
     };
 
-    function mockIntent(confirmedAt: Date | null, project = live) {
+    function mockIntent(confirmedAt: Date | null, project: Partial<typeof live> = live) { // Partial：未排开标用例要传去掉 openTime 的对象
       prisma.bidProject.findUnique.mockResolvedValue(project);
       prisma.supplierBidIntent.findUnique.mockResolvedValue(confirmedAt ? { confirmedAt } : null);
       prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
