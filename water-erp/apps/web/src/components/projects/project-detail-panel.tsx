@@ -30,7 +30,7 @@ import {
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
 import { getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidScoreItem } from '@/lib/api/bid';
-import { isPassFailCategory } from '@water-erp/shared';
+import { isPassFailCategory, bidDocumentLabel } from '@water-erp/shared';
 import { getProjectParticipants, type Participant } from '@/lib/api/announcement';
 import { isPublicEnrollMethod, isOpeningPassed, filterPublicEnrollRows } from '@/lib/procurement-participation';
 import { zhToDatetimeLocal, datetimeLocalToZh } from '@/lib/utils/format-acquire-time';
@@ -719,7 +719,7 @@ export function ProjectDetailPanel({
     if (!participantData || participantData.announcementId === null) return null;
     return filterPublicEnrollRows(participantData.suppliers, participantOpened).map((s) => ({
       name: s.supplierName,
-      status: s.submitted ? '已投递标书' : '确认参与',
+      status: s.submitted ? `已投递${bidDocumentLabel(item?.procurementMethod)}` : '已确认参与',
       tone: (s.submitted ? 'green' : 'blue') as 'blue' | 'green',
     }));
   }, [item?.procurementMethod, participantData, participantOpened]);
@@ -2158,7 +2158,7 @@ export function ProjectDetailPanel({
                   label={['邀请招标', '直接采购'].includes(item.procurementMethod) ? '邀请的供应商' : '参与的供应商'}
                   value={participantNames ?? (extractedInfoOverride?.invitedSuppliers ?? item.invitedSuppliers ?? null)}
                   rows={isPublicEnrollMethod(item.procurementMethod) ? participantDisplayRows : undefined}
-                  emptyText={participantOpened ? '暂无已投递标书的供应商' : '暂无供应商确认参与'}
+                  emptyText={participantOpened ? `暂无已投递${bidDocumentLabel(item.procurementMethod)}的供应商` : '暂无已确认参与的供应商'}
                 />
               </div>
               )}
@@ -2170,7 +2170,7 @@ export function ProjectDetailPanel({
                   <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px]" style={{background:"var(--stage-expert-soft)",boxShadow:"inset 0 1px 0 oklch(1 0 0 / 0.6), 2px 2px 3px oklch(0.55 0.03 258 / 0.08)"}}>
                     <Shield size={14} style={{color:"var(--stage-expert)"}} />
                   </div>
-                  <span className="text-sm font-semibold tracking-[-0.02em] text-[color:var(--foreground)]">评审专家名单</span>
+                  <span className="text-sm font-semibold tracking-[-0.02em] text-[color:var(--foreground)]">评标专家名单</span>
                 </div>
                 <ExpertInfoField
                   value={extractedInfoOverride?.expertInfo ?? item.expertInfo}
@@ -2190,7 +2190,7 @@ export function ProjectDetailPanel({
                 <div className="space-y-3">
                   {/* 中标单位 — 重要结果，突出展示 */}
                   <div className="col-span-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">中标单位</span>
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--muted-foreground)]">中标人</span>
                     {editingField === 'awardedSupplier' ? (
                       <div className="mt-1 flex items-center gap-1.5">
                         <input type="text" value={editValues.awardedSupplier} onChange={(e) => setEditValues((prev) => ({ ...prev, awardedSupplier: e.target.value }))} className="workbench-input !h-[28px] !text-xs" autoFocus />
@@ -2287,11 +2287,11 @@ export function ProjectDetailPanel({
                     : selectedStage.stageKey === 'PUBLIC_ANNOUNCEMENT' && isCurrentStage
                       ? '请点击流程卡「公告制作与发布」生成并发布采购公告。'
                     : selectedStage.stageKey === 'EXPERT_SELECTION' && isCurrentStage
-                      ? '请点击流程卡「专家抽取」从专家库中选取评审专家。'
+                      ? '请点击流程卡「专家抽取」从专家库中选取评标专家。'
                     : selectedStage.stageKey === 'BID_EVALUATION' && isCurrentStage
                       ? '请点击流程卡「开标确认」查看供应商投递情况并推进开标流程。'
                     : selectedStage.stageKey === 'AWARD_DECISION' && isCurrentStage
-                      ? '请上传评标报告和定标文件，确认中标单位信息。'
+                      ? '请上传评标报告和定标文件，确认中标人信息。'
                     : selectedStage.stageKey === 'CONTRACT' && isCurrentStage
                       ? '请点击流程卡「合同订立」发起结构化合同：校验→内审→签署→公告→履行台账→验收；亦可直接上传合同文件。'
                     : selectedStage.stageKey === 'DIRECT_PURCHASE_FILING' && isCurrentStage
@@ -2714,7 +2714,7 @@ export function ProjectDetailPanel({
               <div className="space-y-1.5">
                 {([
                   { key: 'none', label: '不发送通知', desc: '' },
-                  { key: 'accepted', label: '通知已确认参与的供应商', desc: '仅回执「已确认参加」的供应商' },
+                  { key: 'accepted', label: '通知已确认参加的供应商', desc: '仅回执「已确认参加」的供应商' },
                 ] as const).map((opt) => (
                   <label
                     key={opt.key}

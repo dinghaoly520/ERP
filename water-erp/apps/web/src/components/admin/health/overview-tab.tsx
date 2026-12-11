@@ -110,8 +110,8 @@ export function OverviewTab({ data, loading, isAdmin, reload }: {
   };
 
   const queues = [
-    { key: 'tender' as const, name: '招标文件解析', q: data?.queues.tenderProcessing },
-    { key: 'bidder' as const, name: '投标书逐项分析', q: data?.queues.bidderProcessing },
+    { key: 'tender' as const, name: '采购文件解析', q: data?.queues.tenderProcessing },
+    { key: 'bidder' as const, name: '投递文件逐项分析', q: data?.queues.bidderProcessing },
   ];
   const waitingTotal = (data?.queues.tenderProcessing?.waiting ?? 0) + (data?.queues.bidderProcessing?.waiting ?? 0);
 

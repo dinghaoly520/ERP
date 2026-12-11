@@ -541,7 +541,7 @@ export function AccountManagementPanel() {
                       <div className="truncate font-medium text-[color:var(--foreground)]" title={account.username}>
                         {account.username}
                         {self ? (
-                          <span className="ml-1.5 text-[10px] text-[color:var(--muted-foreground)]">(我)</span>
+                          <span className="ml-1.5 text-[10px] text-[color:var(--muted-foreground)]">（我）</span>
                         ) : null}
                       </div>
                       <div className="truncate text-xs text-[color:var(--muted-foreground)]" title={account.phone ?? ''}>{account.phone ?? "—"}</div>

@@ -106,9 +106,9 @@ export default function CompanyInfoPage() {
       const renamed = saved.codeCascade?.renamed?.length ?? 0;
       const skipped = saved.codeCascade?.skipped?.length ?? 0;
       if (renamed > 0 || skipped > 0) {
-        toast.success(`公司信息已保存，${renamed} 个在办项目的编号已同步更新`);
+        toast.success(`公司信息已保存，${renamed} 个进行中项目的编号已同步更新`);
         if (skipped > 0) {
-          toast.warning(`另有 ${skipped} 个在办项目因目标编号被占用未跟随，已保留原编号`);
+          toast.warning(`另有 ${skipped} 个进行中项目因目标编号被占用未跟随，已保留原编号`);
         }
       } else {
         toast.success('公司信息已保存，后续采购文件与公告编写将按此带入');
@@ -225,7 +225,7 @@ export default function CompanyInfoPage() {
             <span className="text-sm font-semibold text-[var(--foreground)]">基本信息</span>
           </div>
           <p className="mb-4 mt-1.5 text-xs leading-5 text-[var(--muted-foreground)]">
-            公司名称用于采购文件落款和公告发布方展示；公司编码是项目编号开头段（大写字母或数字，≤20 位），修改后本公司在办项目编号自动同步，已归档与回收站项目不变。
+            公司名称用于采购文件落款和公告发布方展示；公司编码是项目编号开头段（大写字母或数字，≤20 位），修改后本公司进行中项目编号自动同步，已归档与回收站项目不变。
           </p>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <label className="block">
@@ -258,7 +258,7 @@ export default function CompanyInfoPage() {
                 onChange={(e) => set('code', e.target.value)}
                 placeholder="例如：SWHI（留空则用 SW）"
                 className="workbench-input w-full font-mono"
-                title="项目编号首段（编号格式：公司编码-方式前缀-日期序号，全局唯一）；修改将同步更新本公司在办项目编号，归档/回收项目不动。大写字母/数字，≤20 字符"
+                title="项目编号首段（编号格式：公司编码-方式前缀-日期序号，全局唯一）；修改将同步更新本公司进行中项目编号，归档/回收项目不动。大写字母/数字，≤20 字符" /* copy-lint-allow: 输入框的格式与联动说明放悬浮提示，可见处有标签「公司编码」与占位示例（原行在基线，本次只改术语） */
               />
             </label>
           </div>

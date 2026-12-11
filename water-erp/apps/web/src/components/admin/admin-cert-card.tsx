@@ -46,8 +46,8 @@ export function AdminCertPage() {
 
   const handleGenerate = async () => {
     if (!(await confirm({
-      message: "更换证书后，新的投标文件将立即改用新证书加密。\n" +
-        "此前已递交的投标不受任何影响——系统保留旧钥匙，开标时照常解密。\n\n确认更换新证书？",
+      message: "更换证书后，此后投递的文件将立即改用新证书加密。\n" +
+        "此前已投递的投标不受任何影响——系统保留旧钥匙，开标时照常解密。\n\n确认更换新证书？",
       danger: true,
     }))) return;
     setGenerating(true);
@@ -75,7 +75,7 @@ export function AdminCertPage() {
             </div>
             <div>
               <div className="page-hero__title">加密管理</div>
-              <div className="page-hero__sub">管理投标文件加密所用的平台证书，可查看状态或更换</div>
+              <div className="page-hero__sub">管理供应商投递文件加密所用的平台证书，可查看状态或更换</div>
             </div>
           </div>
           <div className="page-hero__right">
@@ -112,7 +112,7 @@ export function AdminCertPage() {
               </div>
               <div>
                 <div className="text-sm font-bold text-[color:var(--foreground)]">当前生效证书</div>
-                <div className="text-[11px] text-[var(--muted-foreground)]">已生效 {activeDays} 天 · 新投标递交即用此证书加密</div>
+                <div className="text-[11px] text-[var(--muted-foreground)]">已生效 {activeDays} 天 · 新投标投递即用此证书加密</div>
               </div>
             </div>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold text-[var(--success)]"
@@ -151,7 +151,7 @@ export function AdminCertPage() {
               {generating ? "更换中…" : "更换新证书"}
             </button>
             <p className="min-w-0 flex-1 pt-1 text-[11px] leading-relaxed text-[color:var(--muted-foreground)]">
-              更换后新的投标改用新证书加密；此前已递交的投标不受影响——系统为每份投标记录所用证书，
+              更换后新的投标改用新证书加密；此前已投递的投标不受影响——系统为每份投标记录所用证书，
               开标时凭对应的旧钥匙照常解密。解密钥匙只保存在服务器专用保管目录，任何页面、任何人都看不到、取不走。
             </p>
           </div>

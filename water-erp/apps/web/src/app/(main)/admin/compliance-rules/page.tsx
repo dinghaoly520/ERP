@@ -174,7 +174,12 @@ export default function ComplianceRulesPage() {
               <StatusBadge tone="green">数据库 · 生效中</StatusBadge>
             )}
             {data?.source === 'builtin' && (
-              <button onClick={() => void initFromBuiltin()} className="neu-btn-xs" disabled={busy} title="将内置规则导入数据库，行内编辑或停用时自动保存">
+              <button
+                onClick={() => void initFromBuiltin()}
+                className="neu-btn-xs"
+                disabled={busy}
+                title="将内置规则导入数据库，之后可行内编辑与启停" /* copy-lint-allow: 按钮有可见文字「从内置初始化」，这句只是悬浮补充说明（原行在基线，本次只改术语） */
+              >
                 <Sparkles size={13} /> 从内置初始化
               </button>
             )}
@@ -258,7 +263,7 @@ export default function ComplianceRulesPage() {
                     </td>
                     {/* 操作按钮恒渲染（2026-10-28）：builtin 阶段（DB 无记录）原为空列，现首次操作自动入库 */}
                     <td className="align-top">
-                      <div className="flex justify-center gap-1.5" title={data?.source === 'db' ? undefined : '内置规则：首次操作时会自动保存后执行'}>
+                      <div className="flex justify-center gap-1.5" title={data?.source === 'db' ? undefined : '内置规则：首次操作时会先保存再执行'}>
                         <button onClick={() => void startEdit(r)} className="neu-btn-xs" disabled={busy}>
                           <Pencil size={12} /> 编辑
                         </button>

@@ -649,10 +649,10 @@ function LedgerRow({
               </div>
             ) : null)}
 
-            {/* 中标单位 */}
+            {/* 中标人 */}
             {awardedSupplier && (
               <div className="mt-2.5">
-                <div className="text-[10px] font-semibold text-[rgba(92,181,150,0.8)] uppercase tracking-wide">中标单位</div>
+                <div className="text-[10px] font-semibold text-[rgba(92,181,150,0.8)] uppercase tracking-wide">中标人</div>
                 <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-[8px] bg-[rgba(92,181,150,0.12)] px-3 py-1.5 text-xs font-medium text-[rgba(92,181,150,1)]">
                   <Trophy size={14} />
                   {awardedSupplier}
@@ -660,10 +660,10 @@ function LedgerRow({
               </div>
             )}
 
-            {/* 未中标单位 - 仅非项目管理来源显示 */}
+            {/* 未中标人 - 仅非项目管理来源显示 */}
             {item.sourceType !== "PROJECT_MANAGEMENT" && nonAwardedSuppliers.length > 0 && (
               <div className="mt-2.5">
-                <div className="text-[10px] font-semibold text-[color:var(--muted-foreground)] uppercase tracking-wide">未中标单位</div>
+                <div className="text-[10px] font-semibold text-[color:var(--muted-foreground)] uppercase tracking-wide">未中标人</div>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {nonAwardedSuppliers.map((name, i) => (
                     <span key={i} className="rounded-[6px] bg-[rgba(96,139,239,0.08)] px-2.5 py-1 text-[11px] text-[color:var(--muted-foreground)]">
@@ -760,7 +760,7 @@ function RecycleConfirmModal({
       </div>
 
       <div className="rounded-[14px] bg-[rgba(230,129,102,0.07)] px-4 py-3 text-xs leading-5 text-[rgba(145,82,62,1)]">
-        该记录将移入采购台账回收站，不会再出现在正常台账列表中。你可以在本页面切换到“回收站”后恢复或彻底删除。
+        该记录将移入采购台账回收站，不会再出现在正常台账列表中。你可以在本页面切换到「回收站」后恢复或彻底删除。
       </div>
 
       {error && (

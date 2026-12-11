@@ -133,10 +133,10 @@ export function CompaniesModal({
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         <KpiCard label="公司数" value={rows.length} />
         <KpiCard label="在编人员" value={totals.office} />
-        <KpiCard label="评审专家" value={totals.experts} />
-        <KpiCard label="在办项目" value={totals.active} />
+        <KpiCard label="评标专家" value={totals.experts} />
+        <KpiCard label="进行中项目" value={totals.active} />
         <KpiCard label="已归档项目" value={totals.archived} />
-        <KpiCard label="合同额合计" value={totals.contract} isMoney />
+        <KpiCard label="成交总额" value={totals.contract} isMoney />
       </div>
 
       {error && <p className="text-xs text-[var(--danger)]">{error}</p>}
@@ -153,10 +153,10 @@ export function CompaniesModal({
               <tr className="text-left">
                 <th>公司</th>
                 <th>在编人员</th>
-                <th>评审专家</th>
-                <th>在办项目</th>
+                <th>评标专家</th>
+                <th>进行中项目</th>
                 <th>已归档</th>
-                <th>合同额合计</th>
+                <th>成交总额</th>
                 <th>建档时间</th>
                 <th className="text-right">操作</th>
               </tr>

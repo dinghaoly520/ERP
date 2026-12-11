@@ -182,7 +182,7 @@ export function SavingsRankingPanel({ items, index, reducedMotion }: { items: Sa
                 <span className="truncate font-mono text-xs font-semibold text-[var(--foreground)]">{active.projectCode || "—"}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-[var(--muted-foreground)] shrink-0">中标供应商</span>
+                <span className="text-xs text-[var(--muted-foreground)] shrink-0">中标人</span>
                 <span className="truncate text-xs font-semibold text-[var(--foreground)]">{active.awardedSupplierName || "—"}</span>
               </div>
               <div className="flex items-center justify-between gap-2">

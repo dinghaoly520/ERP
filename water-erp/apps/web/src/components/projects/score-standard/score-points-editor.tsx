@@ -535,7 +535,7 @@ export function ScorePointsEditor({ projectId, hideClauseLinks, item, points, on
           size="lg"
           title={
             <span className="flex items-center gap-1.5">
-              AI 提取得分点建议（来自招标文件） · <span className="font-mono">{suggestions.length}</span> 项
+              AI 提取得分点建议（来自采购文件） · <span className="font-mono">{suggestions.length}</span> 项
             </span>
           }
           footer={

@@ -233,7 +233,7 @@ export function NudgeUnsubmittedModal({ isOpen, onClose, project, bidProjectId, 
       onClose={onClose}
       size="lg"
       title="催促未投递供应商"
-      description="仅催“已回执参加但尚未投递”的供应商 · 人工/自动共用一次"
+      description="仅催「已回执参加但尚未投递」的供应商 · 人工/自动共用一次"
       footer={
         mode === 'sent' ? (
           <button type="button" onClick={onClose} className="neu-btn-soft !h-[38px]">关闭</button>
@@ -286,7 +286,7 @@ export function NudgeUnsubmittedModal({ isOpen, onClose, project, bidProjectId, 
         </div>
       ) : targets.length === 0 ? (
         <div className="rounded-[16px] bg-[oklch(0.975_0.012_258/0.4)] px-4 py-6 text-center text-xs text-[var(--muted-foreground)]">
-          当前没有“已回执参加但尚未投递”的供应商，无需催促。
+          当前没有「已回执参加但尚未投递」的供应商，无需催促。
         </div>
       ) : (
         <>

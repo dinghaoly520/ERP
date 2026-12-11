@@ -82,12 +82,12 @@ test("分析服务瓷片：在跑但队列读不到——不虚构「空闲」",
 test("分析服务瓷片：两个队列只读到一个——按读到的那个算，并点明另一类读不到", () => {
   // 读不到的那一类里有没有任务无从得知——不能让「暂无待处理任务」盖住它
   const view = analysisServiceView(alive, { tenderProcessing: snapshot({ active: 1, waiting: 2 }), bidderProcessing: null });
-  assert.equal(view.sub, "正在处理 1 个分析任务，另有 2 个在等待（投标书逐项分析的任务情况读不到）");
+  assert.equal(view.sub, "正在处理 1 个分析任务，另有 2 个在等待（投递文件逐项分析的任务情况读不到）");
 });
 
 test("分析服务瓷片：只读到的那个空闲——不说笼统的「暂无待处理任务」", () => {
   const view = analysisServiceView(alive, { tenderProcessing: null, bidderProcessing: snapshot() });
-  assert.equal(view.sub, "暂无待处理任务（招标文件解析的任务情况读不到）");
+  assert.equal(view.sub, "暂无待处理任务（采购文件解析的任务情况读不到）");
 });
 
 test("分析服务瓷片：只读到的那个空闲且有过完成记录——不带「最近完成」，那只是半截信息", () => {
@@ -95,12 +95,12 @@ test("分析服务瓷片：只读到的那个空闲且有过完成记录——�
     tenderProcessing: null,
     bidderProcessing: snapshot({ lastFinishedAt: new Date(Date.now() - 3 * 60 * 1000).toISOString() }),
   });
-  assert.equal(view.sub, "暂无待处理任务（招标文件解析的任务情况读不到）");
+  assert.equal(view.sub, "暂无待处理任务（采购文件解析的任务情况读不到）");
 });
 
 test("分析服务瓷片：没在跑且只读到一个队列——同样点明读不到的那一类", () => {
   const view = analysisServiceView(dead, { tenderProcessing: null, bidderProcessing: snapshot({ waiting: 4 }) });
-  assert.deepEqual(view, { pill: "未运行", sub: "有 4 个分析任务在等待（招标文件解析的任务情况读不到）" });
+  assert.deepEqual(view, { pill: "未运行", sub: "有 4 个分析任务在等待（采购文件解析的任务情况读不到）" });
 });
 
 test("分析服务瓷片：没在跑、有任务在等——徽标未运行，副行说几个在等", () => {

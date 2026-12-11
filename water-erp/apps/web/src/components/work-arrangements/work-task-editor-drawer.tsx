@@ -204,7 +204,7 @@ export function WorkTaskEditorDrawer({
               onChange={(event) =>
                 onChange((current) => ({ ...current, customTags: event.target.value }))
               }
-              placeholder="用逗号分隔，例如：招标文件，今日重点"
+              placeholder="用逗号分隔，例如：采购文件，今日重点"
               className="workbench-input"
             />
           </label>

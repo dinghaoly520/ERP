@@ -279,7 +279,7 @@ export function OpeningTemplateLibraryDialog({
                       />
                       <p className="text-[10px] leading-relaxed text-[var(--muted-foreground)]">
                         字段对象：{'{ key, label(≤20 字), type: text|number|select, options?(select 必带), required?, prefillFrom?(仅法定键) }'}；
-                        法定四键（amount/period/qualityTarget/bondStatus）不可删、type 不可改——完整校验由后端执行，非法形状保存时回报错。
+                        法定四键（amount/period/qualityTarget/bondStatus）不可删、type 不可改——保存时会做完整校验，格式不合法将提示错误。
                       </p>
                       {editing.error && <p className="text-xs font-medium text-[var(--danger)]">{editing.error}</p>}
                       <div className="flex items-center justify-end gap-2">
@@ -328,7 +328,7 @@ export function OpeningTemplateLibraryDialog({
             </button>
           </div>
           <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">
-            将配置卡当前 {currentFields.length} 个字段（含未保存的草稿）保存为可复用模板；同名（kind+name）已存在时后端拒绝。
+            将配置卡当前 {currentFields.length} 个字段（含未保存的草稿）保存为可复用模板；同类内已有同名模板时不能保存。
           </p>
         </div>
       </Modal>

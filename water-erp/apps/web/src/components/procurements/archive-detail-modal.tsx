@@ -477,7 +477,7 @@ export function ArchiveDetailModal({ procurementRoundId, onClose }: ArchiveDetai
                       </div>
                     </div>
                     <div className="rounded-[10px] bg-[color-mix(in_oklch,var(--accent)_8%,transparent)] shadow-[inset_0_1px_0_oklch(1_0_0_/_0.6)] px-3 py-2 text-center">
-                      <div className="text-xs text-[color-mix(in_oklch,var(--accent)_70%,black)]">中标单位</div>
+                      <div className="text-xs text-[color-mix(in_oklch,var(--accent)_70%,black)]">中标人</div>
                       <div className="mt-0.5 truncate text-[0.85rem] font-bold text-[color-mix(in_oklch,var(--accent)_85%,black)]" title={data.extractedInfo['中标单位'] || ''}>
                         {data.extractedInfo['中标单位'] || '-'}
                       </div>
