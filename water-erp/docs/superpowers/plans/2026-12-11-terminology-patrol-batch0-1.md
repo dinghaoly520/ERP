@@ -179,10 +179,11 @@ if __name__ == '__main__':
 ```bash
 python3 -I scripts/term-sweep.py '评审报告' apps/expert-portal/src
 python3 -I scripts/term-sweep.py '截标' apps/assistant/src/components
-python3 -I scripts/term-sweep.py '评审报告' apps/expert-portal/src --tests
+python3 -I scripts/term-sweep.py '评审' apps/expert-portal/src | wc -l
+python3 -I scripts/term-sweep.py '评审' apps/expert-portal/src --tests | wc -l
 ```
 
-预期：第一条里有 `apps/expert-portal/src/components/evaluate/report-step.tsx`；第二条里有 `assistant-home.tsx` 的三行；第三条比第一条多出测试文件。注释行（`app/bidding-hall` 里那行 `截标=开标前间隔常量`）不出现在结果里。
+预期：第一条里有 `apps/expert-portal/src/components/evaluate/report-step.tsx`；第二条里有 `assistant-home.tsx` 的三行；第四条的行数大于第三条（多出 `__tests__/` 下的测试文件）。注释行（`app/bidding-hall` 里那行 `截标=开标前间隔常量`）不出现在结果里。
 
 - [ ] **Step 3: 写总台账骨架**
 
