@@ -39,7 +39,10 @@ import {
 @ApiCookieAuth('token')
 @Controller('expert-admin')
 
-@Roles('admin', 'bid_host', 'leader', 'staff')
+// 2026-12-11 用户裁定（审计 M4-2）：专家库管理端整体收窄为工作台三角色、去 bid_host——
+// 专家库列表/详情/导出（明文电话+身份证）等读端 :3007 现场端不再需要；:3007 仅有的两个
+// 消费点（项目专家备忘列表/笔迹原图，评标管理 tab）在方法级保留 bid_host。
+@Roles('admin', 'leader', 'staff')
 export class ExpertAdminController {
   constructor(
     private expertAdminService: ExpertAdminService,
@@ -421,6 +424,7 @@ export class ExpertAdminController {
   }
 
   @Get('projects/:projectId/memos')
+  @Roles('admin', 'bid_host', 'leader', 'staff') // 方法级保留 bid_host（类默认已收窄）：:3007 评标管理 tab 消费点
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '管理端：查看项目专家备忘/批注（只读，按 expert/supplier/scoreItem 过滤）' })
   listProjectMemos(
@@ -433,6 +437,7 @@ export class ExpertAdminController {
   }
 
   @Get('projects/:projectId/memos/:memoId/ink')
+  @Roles('admin', 'bid_host', 'leader', 'staff') // 方法级保留 bid_host（类默认已收窄）：:3007 评标管理 tab 消费点
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @ApiOperation({ summary: '管理端：获取专家笔迹原图预签名 URL' })
   getProjectMemoInkUrl(
