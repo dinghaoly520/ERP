@@ -3,7 +3,7 @@ import { Observable, catchError, tap, throwError } from 'rxjs';
 import { Request } from 'express';
 import { OperationLogService } from './operation-log.service';
 import { buildLogEntry } from './log-entry.util';
-import { DEFAULT_EXCLUDE_PATHS, parseExcludePaths, shouldExclude, type ExcludePattern } from './operation-log.filter';
+import { DEFAULT_EXCLUDE_PATHS, parseExcludePaths, shouldExclude, shouldStoreOnly, type ExcludePattern } from './operation-log.filter';
 import { isOplogDeferred, registerDeferredOplog } from './deferred-oplog';
 import { currentLogContext } from '../logging/request-context.storage';
 import { describeException } from '../common/filters/describe-exception.util';
@@ -30,7 +30,12 @@ export class OperationLogInterceptor {
     if (!this.enabled && !httpAccessLogEnabled()) return next.handle();
     const http = context.switchToHttp();
     const req = http.getRequest<Request>();
-    if (shouldExclude(req.method, req.path, this.exclude)) return next.handle();
+    const excluded = shouldExclude(req.method, req.path, this.exclude);
+    // storeOnly（2026-12-11 用户裁定，审计 Q1/P7-3）：匿名公开读——控制台照拦（12-02 降噪解决的
+    // 刷屏继续压住），OperationLog 照常落库（平台后端完整记录，成败都记）
+    const storeOnly = excluded && shouldStoreOnly(req.method, req.path, this.exclude);
+    if (excluded && !storeOnly) return next.handle();
+    if (storeOnly && !this.enabled) return next.handle(); // 落库关了则无事可做（控制台本来就不打）
 
     const start = Date.now();
     const record = (statusCode: number, error: unknown | null) => {
@@ -45,11 +50,11 @@ export class OperationLogInterceptor {
         if (pending) {
           // 等解析完（至多 300 毫秒）再打行与落库——响应不等它，早就走了。解析器不该拒绝；真拒绝了也照常收尾
           void pending.then(
-            (project) => this.output(entry, project, error),
-            () => this.output(entry, null, error),
+            (project) => this.output(entry, project, error, { print: !storeOnly }),
+            () => this.output(entry, null, error, { print: !storeOnly }),
           );
         } else {
-          this.output(entry, null, error);
+          this.output(entry, null, error, { print: !storeOnly });
         }
       } catch (e) {
         this.logger.warn(`OperationLog 构建失败: ${e?.message ?? e}`);
@@ -79,12 +84,12 @@ export class OperationLogInterceptor {
   /**
    * 打请求完成行（其内部按 HTTP_ACCESS_LOG 开关自判），落库开关开着才写 OperationLog。
    * 它会在解析完项目名之后的微任务里被调用——那时外面的 try 已经走了，所以自己兜错：只告警，绝不往外抛
-   * （没人接的拒绝会让进程退出）。
+   * （没人接的拒绝会让进程退出）。print=false 是 storeOnly（Q1/P7-3）：只落库、不打控制台行。
    */
-  private output(entry: OperationLogEntry, project: LogProject | null, error: unknown | null): void {
+  private output(entry: OperationLogEntry, project: LogProject | null, error: unknown | null, opts: { print: boolean }): void {
     try {
       attachLogProject(entry, project);
-      printRequestLine(entry, error);
+      if (opts.print) printRequestLine(entry, error);
       if (this.enabled) {
         this.service.create(entry).catch((e) => this.logger.warn(`OperationLog 记录失败: ${e?.message ?? e}`));
       }

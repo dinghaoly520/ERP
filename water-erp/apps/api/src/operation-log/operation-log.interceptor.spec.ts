@@ -178,6 +178,42 @@ describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
     expect(svc.create.mock.calls[0][0]).toMatchObject({ method: 'PATCH', path: '/api/auth/me', statusCode: 200 });
   });
 
+  it('storeOnly（2026-12-11 Q1/P7-3）：①匿名公开读——控制台不打行、OperationLog 照落、标志照置', async () => {
+    const interceptor = await build();
+    const pub = {
+      ...baseReq(), path: '/api/announcements/public', originalUrl: '/api/announcements/public', url: '/api/announcements/public',
+      route: { path: '/api/announcements/public' },
+      handlerMeta: { handler: 'AnnouncementController.publicList', route: '/api/announcements/public', action: '公告公开列表' },
+    };
+    await inRequest(pub, () => lastValueFrom(interceptor.intercept(ctxFor(pub), { handle: () => of({ items: [] }) })));
+    expect(spies.log).not.toHaveBeenCalled();
+    expect(svc.create).toHaveBeenCalledTimes(1);
+    expect(svc.create.mock.calls[0][0]).toMatchObject({ method: 'GET', path: '/api/announcements/public', statusCode: 200 });
+    expect((pub as any).__oplogRecorded).toBe(true); // 已记：真出错时过滤器不重打
+  });
+
+  it('storeOnly 失败：也不打控制台行，但失败行照落库（后端完整记录）', async () => {
+    const interceptor = await build();
+    const time = {
+      ...baseReq(), path: '/api/time', originalUrl: '/api/time', url: '/api/time',
+      route: { path: '/api/time' },
+      handlerMeta: { handler: 'AppController.time', route: '/api/time', action: '服务器标准时钟' },
+    };
+    await inRequest(time, () => lastValueFrom(interceptor.intercept(ctxFor(time), fail(() => new Error('kaboom')))).catch(() => undefined));
+    expect(spies.error).not.toHaveBeenCalled();
+    expect(svc.create).toHaveBeenCalledTimes(1);
+    expect(svc.create.mock.calls[0][0]).toMatchObject({ method: 'GET', path: '/api/time', statusCode: 500 });
+  });
+
+  it('storeOnly 且操作日志关掉：与普通排除一样整链放行（无事可做）', async () => {
+    process.env.OPERATION_LOG_ENABLED = 'false';
+    const interceptor = await build();
+    const pub = { ...baseReq(), path: '/api/system-config/objection-contact', originalUrl: '/api/system-config/objection-contact' };
+    await inRequest(pub, () => lastValueFrom(interceptor.intercept(ctxFor(pub), { handle: () => of(1) })));
+    expect(spies.log).not.toHaveBeenCalled();
+    expect(svc.create).not.toHaveBeenCalled();
+  });
+
   it('操作日志关掉：请求完成行照打，但不落库', async () => {
     process.env.OPERATION_LOG_ENABLED = 'false';
     const interceptor = await build();

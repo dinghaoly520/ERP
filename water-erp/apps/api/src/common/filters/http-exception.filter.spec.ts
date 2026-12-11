@@ -75,6 +75,33 @@ describe('HttpExceptionFilter — operation-log 补记', () => {
     expect(host._res.status).toHaveBeenCalledWith(500);
   });
 
+  // ── storeOnly（2026-12-11 Q1/P7-3）：①匿名公开读——控制台拦截、后端完整记录 ──
+  it('storeOnly 路径上的异常（guard 拒绝等拦截器没记到的失败）→ 落库但不打控制台行', () => {
+    const print = jest.spyOn(requestLine, 'printRequestLine').mockImplementation(() => undefined);
+    try {
+      const host = makeHost({ url: '/api/announcements/public', path: '/api/announcements/public' });
+      filter.catch(new HttpException('boom', HttpStatus.INTERNAL_SERVER_ERROR), host);
+      expect(oplog.create).toHaveBeenCalledTimes(1); // 后端完整记录
+      expect(oplog.create.mock.calls[0][0]).toMatchObject({ statusCode: 500, path: '/api/announcements/public' });
+      expect(print).not.toHaveBeenCalled(); // 控制台拦截
+      expect(host._res.status).toHaveBeenCalledWith(500);
+    } finally {
+      print.mockRestore();
+    }
+  });
+
+  it('普通排除路径（非 storeOnly）上的异常 → 照旧只打一行、不落库', () => {
+    const print = jest.spyOn(requestLine, 'printRequestLine').mockImplementation(() => undefined);
+    try {
+      const host = makeHost({ url: '/api/auth/me', path: '/api/auth/me' });
+      filter.catch(new UnauthorizedException('未登录'), host);
+      expect(oplog.create).not.toHaveBeenCalled();
+      expect(print).toHaveBeenCalledTimes(1); // 失败仍打一行（12-02 原口径不变）
+    } finally {
+      print.mockRestore();
+    }
+  });
+
   // ── 2026-11-30 报错直出用户检查清单 漏点 8：path 此前回显完整请求地址（含查询串）──
   it('path 只回显路由路径，不回显查询串（查询串里可能带令牌、口令、验证码）', () => {
     const host = makeHost({ url: '/api/supplier/rsvp/verify?t=secret-token&code=123456', path: '/api/supplier/rsvp/verify' });

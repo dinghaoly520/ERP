@@ -232,6 +232,28 @@ describe('OperationLog (e2e)', () => {
     }
   });
 
+  it('storeOnly（2026-12-11 Q1/P7-3）：匿名公开读①类——控制台不打行、OperationLog 照落；②类维持不落库', async () => {
+    const lines: Array<{ message: string }> = [];
+    const previous = process.env.HTTP_ACCESS_LOG;
+    process.env.HTTP_ACCESS_LOG = 'on';
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation((message: unknown) => {
+      lines.push({ message: String(message) });
+    });
+    try {
+      const before = new Date();
+      await request(app.getHttpServer()).get('/api/time').expect(200);
+      await new Promise((r) => setTimeout(r, 300));
+      // 控制台拦截：成功不打完成行
+      expect(lines.some((l) => l.message.includes('GET /api/time 200'))).toBe(false);
+      // 后端完整记录：按时间窗数，新行必须落库
+      const stored = await prisma.operationLog.count({ where: { path: '/api/time', method: 'GET', createdAt: { gt: before } } });
+      expect(stored).toBeGreaterThan(0);
+    } finally {
+      log.mockRestore();
+      if (previous === undefined) delete process.env.HTTP_ACCESS_LOG; else process.env.HTTP_ACCESS_LOG = previous;
+    }
+  });
+
   it('手机号默认明文，LOG_PII_MASK=true 时掩码；短信验证码恒为 ***', async () => {
     const call = () => request(app.getHttpServer()).post('/api/verification/check-registration-code').set('X-Portal', 'public').send({ phone: '13800001234', code: '654321' });
     const last = async () => (await prisma.operationLog.findMany({ where: { path: '/api/verification/check-registration-code', method: 'POST' }, orderBy: { createdAt: 'desc' }, take: 1 }))[0];

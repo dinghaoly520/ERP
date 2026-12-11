@@ -8,7 +8,7 @@ import { Response, Request } from 'express';
 import { renderErrorPage, wantsHtmlPage } from '@water-erp/config';
 import { OperationLogService } from '../../operation-log/operation-log.service';
 import { buildLogEntry } from '../../operation-log/log-entry.util';
-import { DEFAULT_EXCLUDE_PATHS, parseExcludePaths, shouldExclude, type ExcludePattern } from '../../operation-log/operation-log.filter';
+import { DEFAULT_EXCLUDE_PATHS, parseExcludePaths, shouldExclude, shouldStoreOnly, type ExcludePattern } from '../../operation-log/operation-log.filter';
 import { LogResourceService } from '../../operation-log/log-resource.service';
 import { attachLogProject } from '../../operation-log/log-resource.util';
 import type { LogProject, OperationLogEntry } from '../../operation-log/operation-log.types';
@@ -44,11 +44,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const described = describeException(exception);
 
     // ── 补记条件改为「标志没设」（拦截器已打的失败不重打）：是否入库另看「操作日志开着且不在排除表」。
-    // 排除表路径只打一行（不带参数摘要）、不落库；耗时与拦截器同口径（进入时刻起算，无上下文为 0）。──
+    // 排除表路径只打一行（不带参数摘要）、不落库；耗时与拦截器同口径（进入时刻起算，无上下文为 0）。
+    // storeOnly（2026-12-11 Q1/P7-3）：匿名公开读——控制台不打行，OperationLog 照落。──
     if (!(request as any).__oplogRecorded) {
       const excluded = shouldExclude(request.method, request.path, this.exclude);
-      // 这一行落不落库：操作日志开着、且不在排除表
-      const store = this.oplogEnabled && !excluded;
+      const storeOnly = excluded && shouldStoreOnly(request.method, request.path, this.exclude);
+      // 这一行落不落库：操作日志开着、且（不在排除表 或 是 storeOnly 条目）
+      const store = this.oplogEnabled && (!excluded || storeOnly);
       try {
         const logCtx = currentLogContext();
         const entry = buildLogEntry(request, described.status, logCtx ? Date.now() - logCtx.startedAt : 0, exception, this.bodyMaxBytes);
@@ -59,11 +61,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
           // 响应不等它，下面照常发。解析器不该拒绝；真拒绝了也照常收尾
           if (store) (request as any).__oplogRecorded = true;
           void pending.then(
-            (project) => this.writeLine(entry, project, exception, !excluded, store),
-            () => this.writeLine(entry, null, exception, !excluded, store),
+            (project) => this.writeLine(entry, project, exception, { params: !excluded, print: !excluded || !storeOnly }, store),
+            () => this.writeLine(entry, null, exception, { params: !excluded, print: !excluded || !storeOnly }, store),
           );
         } else {
-          this.writeLine(entry, null, exception, !excluded, store);
+          this.writeLine(entry, null, exception, { params: !excluded, print: !excluded || !storeOnly }, store);
           if (store) (request as any).__oplogRecorded = true;
         }
       } catch (e) {
@@ -99,12 +101,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
   /**
    * 打这一行的请求完成行，要落库时落库（其内部按 HTTP_ACCESS_LOG 开关自判）。
    * 它会在解析完项目名之后的微任务里被调用——那时外面的 try 已经走了，所以自己兜错：只告警，绝不往外抛
-   * （没人接的拒绝会让进程退出）。
+   * （没人接的拒绝会让进程退出）。print=false 是 storeOnly（Q1/P7-3）：只落库、不打控制台行。
    */
-  private writeLine(entry: OperationLogEntry, project: LogProject | null, error: unknown, withParams: boolean, store: boolean): void {
+  private writeLine(entry: OperationLogEntry, project: LogProject | null, error: unknown, opts: { params: boolean; print: boolean }, store: boolean): void {
     try {
       attachLogProject(entry, project);
-      printRequestLine(entry, error, { params: withParams });
+      if (opts.print) printRequestLine(entry, error, { params: opts.params });
       if (store) {
         this.operationLog.create(entry).catch((e) => this.logger.warn(`OperationLog(filter) 记录失败: ${e?.message ?? e}`));
       }

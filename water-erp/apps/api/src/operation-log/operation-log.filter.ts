@@ -3,11 +3,14 @@
  * - string：路径前缀匹配（任意方法）
  * - RegExp：路径正则匹配（任意方法）
  * - { method, path }：方法限定 + 路径（字符串前缀或正则）——用于「只排除轮询 GET、保留写操作审计」的场景
+ * - { method, path, storeOnly: true }：命中后控制台照拦（成功静默、失败也不打行），但
+ *   OperationLog 照常落库——2026-12-11 用户裁定（审计 Q1/P7-3）：「生产控制台日志拦截，
+ *   但是平台后端必须完整记录」。目前只用于 12-02 降噪三类里的①匿名公开读。
  */
 export type ExcludePattern =
   | string
   | RegExp
-  | { method?: string; path: string | RegExp };
+  | { method?: string; path: string | RegExp; storeOnly?: boolean };
 
 /** 确定性噪声：Swagger / socket.io / 健康检查 + 各门户高频轮询端点 */
 export const DEFAULT_EXCLUDE_PATHS: ExcludePattern[] = [
@@ -47,12 +50,15 @@ export const DEFAULT_EXCLUDE_PATHS: ExcludePattern[] = [
   // ── 日志降噪（2026-12-02）：生产日志被「不带业务含义的成功读」刷屏，读不出谁在做什么。
   //    判据三条——匿名公开读、会话与布局自检、按定时器轮询的只读接口。命中后成功静默、不落库；
   //    失败仍由异常过滤器打一行。全部限定 GET：同前缀/同路径的写操作与子资源读照常记录。
-  //    进页面只读一次状态的接口不在此列（那是真实查看行为）；新增按定时器轮询的接口须照此登记 ──
-  // ① 匿名公开读：没有「谁」，成功也没有信息量
-  { method: 'GET', path: '/api/announcements/public' }, // 公开门户首页每次访问并发取 12 类公告（生产实录：110ms 内 24 行）；含公开详情
-  { method: 'GET', path: /^\/api\/time\/?$/ }, // 服务器标准时钟（截止预检 / 标准时钟组件校时）
-  { method: 'GET', path: '/api/system-config/clarification-notice' }, // 公开配置：投标详情页每次加载取一次；同路径 PUT 是管理员写操作
-  { method: 'GET', path: '/api/system-config/objection-contact' },
+  //    进页面只读一次状态的接口不在此列（那是真实查看行为）；新增按定时器轮询的接口须照此登记。
+  //    2026-12-11 修订（审计 Q1/P7-3 用户裁定）：①匿名公开读改 storeOnly——控制台照拦
+  //    （刷屏问题继续压住），但 OperationLog 照常落库（平台后端完整记录，含失败行）；
+  //    ②会话自检、③定时轮询维持「成功静默、不落库」原口径。
+  // ① 匿名公开读：没有「谁」，成功也没有信息量——storeOnly：控制台拦截、后端照记
+  { method: 'GET', path: '/api/announcements/public', storeOnly: true }, // 公开门户首页每次访问并发取 12 类公告（生产实录：110ms 内 24 行）；含公开详情
+  { method: 'GET', path: /^\/api\/time\/?$/, storeOnly: true }, // 服务器标准时钟（截止预检 / 标准时钟组件校时）
+  { method: 'GET', path: '/api/system-config/clarification-notice', storeOnly: true }, // 公开配置：投标详情页每次加载取一次；同路径 PUT 是管理员写操作
+  { method: 'GET', path: '/api/system-config/objection-contact', storeOnly: true },
   // ② 会话与布局自检：每次进页面都带一遍、不表达业务动作
   { method: 'GET', path: /^\/api\/auth\/me\/?$/ }, // 各门户的会话闸门（中间件每次页面导航、外壳挂载各调一次；开发库近 14 天占全部行的 11.9%）。PATCH me、me/login-history 照常记
   { method: 'GET', path: '/api/user-settings' }, // 工作台布局级个人设置；同路径 PATCH 照常记
@@ -107,6 +113,22 @@ export function shouldExclude(
   return exclude.some((p) => {
     if (typeof p === 'string') return path.startsWith(p);
     if (p instanceof RegExp) return p.test(path);
+    if (p.method && p.method.toUpperCase() !== method.toUpperCase()) return false;
+    return typeof p.path === 'string' ? path.startsWith(p.path) : p.path.test(path);
+  });
+}
+
+/**
+ * 是否「只拦控制台、后端照记」（storeOnly，2026-12-11 Q1/P7-3）：命中任一带 storeOnly 的对象模式
+ * 即为真——即便同请求也命中了普通排除项，storeOnly 优先（落库不能丢）。调用方须先经 shouldExclude。
+ */
+export function shouldStoreOnly(
+  method: string,
+  path: string,
+  exclude: ExcludePattern[],
+): boolean {
+  return exclude.some((p) => {
+    if (typeof p === 'string' || p instanceof RegExp || !p.storeOnly) return false;
     if (p.method && p.method.toUpperCase() !== method.toUpperCase()) return false;
     return typeof p.path === 'string' ? path.startsWith(p.path) : p.path.test(path);
   });

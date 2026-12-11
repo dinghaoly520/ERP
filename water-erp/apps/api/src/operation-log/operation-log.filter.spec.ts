@@ -1,4 +1,4 @@
-import { DEFAULT_EXCLUDE_PATHS, parseExcludePaths, shouldExclude } from './operation-log.filter';
+import { DEFAULT_EXCLUDE_PATHS, parseExcludePaths, shouldExclude, shouldStoreOnly } from './operation-log.filter';
 
 describe('shouldExclude', () => {
   it('非 /api 前缀（静态资源）排除', () => {
@@ -174,6 +174,34 @@ describe('shouldExclude', () => {
     expect(shouldExclude('GET', '/api/knowledge/assistant-overview', DEFAULT_EXCLUDE_PATHS)).toBe(true);
     expect(shouldExclude('GET', '/api/knowledge/k1', DEFAULT_EXCLUDE_PATHS)).toBe(false);
     expect(shouldExclude('POST', '/api/knowledge', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+  });
+
+  it('storeOnly（2026-12-11 Q1/P7-3）：①匿名公开读四条只拦控制台、后端照记；②③维持全排除；同路径写操作不受影响', () => {
+    // ① 匿名公开读：排除（控制台拦截）且 storeOnly（OperationLog 照落）
+    for (const p of [
+      '/api/announcements/public',
+      '/api/announcements/public/abc123',
+      '/api/time',
+      '/api/system-config/clarification-notice',
+      '/api/system-config/objection-contact',
+    ]) {
+      expect(shouldExclude('GET', p, DEFAULT_EXCLUDE_PATHS)).toBe(true);
+      expect(shouldStoreOnly('GET', p, DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    }
+    // 同路径写操作照常完整记录（既不排除更不 storeOnly）
+    expect(shouldExclude('PUT', '/api/system-config/clarification-notice', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldStoreOnly('PUT', '/api/system-config/clarification-notice', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // ② 会话自检 / ③ 定时轮询：维持「成功静默、不落库」原口径——排除但不 storeOnly
+    for (const p of ['/api/auth/me', '/api/notifications', '/api/bid/projects/p1', '/api/knowledge']) {
+      expect(shouldExclude('GET', p, DEFAULT_EXCLUDE_PATHS)).toBe(true);
+      expect(shouldStoreOnly('GET', p, DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    }
+    // 未命中排除表的普通请求不是 storeOnly
+    expect(shouldStoreOnly('GET', '/api/expert/profile', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    // 环境变量追加的排除项（纯字符串/正则）永远不是 storeOnly
+    const envOnly = parseExcludePaths('/api/foo,/^\\/api\\/bar\\//');
+    expect(shouldExclude('GET', '/api/foo', envOnly)).toBe(true);
+    expect(shouldStoreOnly('GET', '/api/foo', envOnly)).toBe(false);
   });
 
   it('日志降噪不扩大：进页面读一次状态的接口、各端子资源读仍是真实查看行为，照常记录', () => {
