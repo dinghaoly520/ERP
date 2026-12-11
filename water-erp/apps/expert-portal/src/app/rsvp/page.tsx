@@ -8,13 +8,12 @@ import { userFacingMessage } from '@water-erp/client';
 const fmt = (iso: string) => iso ? new Date(iso).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 
 interface RsvpView {
-  expertName: string; major: string; expertRole: string;
-  projectName: string; projectCode: string; procurementMethod: string;
-  /** 2026-10-27 用户裁定：信息卡四项=所属公司/开标时间/开标地点/采购方式（删名称/编号/角色/专业/概况） */
+  expertName: string; expertRole: string; procurementMethod: string;
+  /** 2026-10-27 用户裁定：信息卡四项=所属公司/开标时间/开标地点/采购方式（删名称/编号/角色/专业/概况）；
+   *  I7-1（2026-12-11）：接口回包同步收窄，类型镜像删掉 major/projectName/projectCode/isLead/projectScope */
   companyName?: string | null;
   openLocation?: string | null;
-  openTime: string; status: string; expired: boolean; isLead: boolean;
-  projectScope?: string | null;
+  openTime: string; status: string; expired: boolean;
   rsvpNo?: string; respondedAt?: string | null;
   /** N6：后端 rsvp/verify 已返回实际过期时间——过期态文案展示真实时刻，不再写死时长 */
   expiresAt?: string | null;
