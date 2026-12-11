@@ -1,0 +1,885 @@
+136r 修复记录 · 2026-12-09 · 红牌闸脚本 check-cgzxui-redcards.sh 三处老毛病
+生成：2026-12-10 09:54:38（make-fix-log.py，全部跑完才落这一个文件）
+工作区：/home/asus/桌面/ERP/.worktrees/136r-redcard-gate/water-erp（分支 fix/136r-redcard-gate，头 16a50ced6）
+提交号是生成这份日志时的值（分支再变基会变）；三份脚本是不是同一份，以下面的 sha256 为准。
+工具：GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
+
+两份脚本（都从 git 历史里取，核对 sha256）：
+  136r 修复之前 = 领取提交 105de15010118aac4c55ab7ed35cd355bca2f860 里的那一份：sha256 e66b202de30b0ec2b99b274f34f80ebba9d234777bfd61e024b8025fabd05ad4
+  136p 修复之前 = 修复提交 87e2ebbc3ccd49e56ea378a5aacc64195e0473a3 的父提交里的那一份：sha256 d0715db533fee17e27eb7c2defc6cecfb7e47cd668e38c218bccd4f358440bef
+  修之后 = 仓库里现在的 water-erp/scripts/check-cgzxui-redcards.sh：sha256 2152649f2c8fe1e7020ff41495aa072b43f2c9d8c609e7bc38e864651a05f9d0
+
+####################################################################################################
+# 一、--ci（硬性闸）
+####################################################################################################
+
+====================================================================================================
+--ci · 136r 修复之前 → 退出码 0
+====================================================================================================
+cgzxui 红牌检查 2026-12-10 · 模式: --ci 硬性
+扫描：203 tsx · 18 css
+
+──── 硬性模式（--ci 阻断级）────
+
+红牌 --ci：0 处硬性违规 → PASS
+
+====================================================================================================
+--ci · 修之后 → 退出码 0
+====================================================================================================
+cgzxui 红牌检查 2026-12-10 · 模式: --ci 硬性
+扫描：203 tsx · 18 css
+
+──── 硬性模式（--ci 阻断级）────
+
+红牌 --ci：0 处硬性违规 → PASS
+
+小结：修之前 0 处、退出码 0；修之后 0 处、退出码 0
+
+####################################################################################################
+# 二、三处毛病在终端里的前后对比（样例与验收脚本里的相同；标准输入是 /dev/null）
+####################################################################################################
+
+样例 b/flat.css（行号写在左边）：
+   1  .a { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12); }
+   2  .b { box-shadow: 0 4px 20px oklch(0.55 0.03 258 / 0.1); }
+   3  .c { box-shadow:0 1px 2px oklch(0.45 0.05 258 / 0.16); }
+   4  .d { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.7), 0 4px 12px oklch(0.5 0.1 258 / 0.1); }
+   5  .e { box-shadow: 0 1px 3px oklch(0.55 0.03 258 / 0.06), 0 0 0 1px oklch(0.5 0.16 251 / 0.06); }
+   6  .f { box-shadow: 2px 2px 6px oklch(0.55 0.03 258 / 0.12), -1px -1px 3px oklch(1 0 0 / 0.7); }
+   7  .g { box-shadow: none; }
+   8  .h { box-shadow: 0 -1px 0 oklch(1 0 0 / 0.8), 0 4px 12px oklch(0.5 0.1 258 / 0.1); }
+   9  .i {
+  10    box-shadow:
+  11      0 6px 22px oklch(0.55 0.16 258 / 0.42);
+  12  }
+  13  .j { box-shadow: 0px 8px 24px oklch(0.5 0.1 258 / 0.1); }
+  14  .k { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.7), 0px 8px 24px oklch(0.5 0.1 258 / 0.1); }
+  15  .l { box-shadow: 0px 0px 0px 3px oklch(0.5 0.16 251 / 0.3); }
+  16  .m { box-shadow: 0 0px 0px 3px oklch(0.5 0.16 251 / 0.3); }
+  17  .n { box-shadow: 0px 0px 16px oklch(0.5 0.16 258 / 0.2); }
+  18  .o { box-shadow: 0px 1px 3px oklch(0.55 0.03 258 / 0.06), 0px 0px 0px 1px oklch(0.5 0.16 251 / 0.06); }
+  19  .p { box-shadow: 0 4px 20px oklch(0 0 0 / 0.2); }
+  20  .q { box-shadow: 0 0 16px oklch(0.5 0.16 258 / 0.2), 0 8px 24px oklch(0.5 0.1 258 / 0.1); }
+样例 one/a.tsx：export const A = <div className="shadow-sm" />;
+样例 h4/forms.tsx：
+   1  export function P() {
+   2    return (
+   3      <div>
+   4        <div style={{ WebkitBoxShadow: "inset 1px" }} />
+   5        <div style={{ MozBoxShadow: "inset 1px" }} />
+   6        <div style={{ msBoxShadow: "inset 1px" }} />
+   7        <div style={{ OBoxShadow: "inset 1px" }} />
+   8        <div style={{ webkitBoxShadow: "inset 1px" }} />
+   9        <div style={{ mozBoxShadow: "inset 1px" }} />
+  10        <div style={{ "WebkitBoxShadow": "inset 1px" }} />
+  11        <div style={{ ['WebkitBoxShadow']: "inset 1px" }} />
+  12      </div>
+  13    );
+  14  }
+  15  function b(el: HTMLElement) { el.style["box-shadow"] = "inset 2px"; }
+  16  function c(el: HTMLElement) { el.style.setProperty("box-shadow", "inset 2px"); }
+  17  function g(el: HTMLElement) { el.style.setProperty("--box-shadow", "0 0 0 2px red"); }
+  18  function i(el: HTMLElement) { el.style.removeProperty("box-shadow"); }
+  19  const keys = ["box-shadow"];
+  20  const css = "box-shadow: 0 0 0 2px red";
+
+----------------------------------------------------------------------------------------------------
+## 毛病 1（B2 认不出单层的扁平影）
+
+### 修之前：$ bash scripts/check-cgzxui-redcards.sh --files b   （退出码 0，去掉开头几行标题）
+    
+    ──── 硬性模式（--ci 阻断级）────
+    == H5 CSS box-shadow 内 rgba/hex: 1 处 ==
+    [H5] b/flat.css:1:box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12)
+    
+    ──── 报告模式（不阻断，供基线/对账）────
+    == B1 内联 style={{ 逐文件计数 ==
+    
+    == B2 疑似扁平无方向阴影 ==
+      b/flat.css:20
+      b/flat.css:8
+    
+    == B3 卡片族疑似外侧框线 ==
+    
+    == B4 shadow-sm/md（提示级）==
+    
+    报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+
+### 修之后：$ bash scripts/check-cgzxui-redcards.sh --files b   （退出码 0，去掉开头几行标题）
+    
+    ──── 硬性模式（--ci 阻断级）────
+    == H5 CSS box-shadow 内 rgba/hex: 1 处 ==
+    [H5] b/flat.css:1:box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12)
+    
+    ──── 报告模式（不阻断，供基线/对账）────
+    == B1 内联 style={{ 逐文件计数 ==
+    
+    == B2 疑似扁平无方向阴影 ==
+      b/flat.css:1
+      b/flat.css:10
+      b/flat.css:13
+      b/flat.css:2
+      b/flat.css:20
+      b/flat.css:3
+      b/flat.css:8
+    
+    == B3 卡片族疑似外侧框线 ==
+    
+    == B4 shadow-sm/md（提示级）==
+    
+    报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+
+----------------------------------------------------------------------------------------------------
+## 毛病 2（只有一个组件文件时 B4 不带文件名）
+
+### 修之前：$ bash scripts/check-cgzxui-redcards.sh --files one   （退出码 0，去掉开头几行标题）
+    
+    ──── 硬性模式（--ci 阻断级）────
+    （无硬性命中）
+    
+    ──── 报告模式（不阻断，供基线/对账）────
+    == B1 内联 style={{ 逐文件计数 ==
+    
+    == B2 疑似扁平无方向阴影 ==
+    
+    == B3 卡片族疑似外侧框线 ==
+    
+    == B4 shadow-sm/md（提示级）==
+    1:export const A = <div className="shadow-sm" />;
+    
+    报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+
+### 修之后：$ bash scripts/check-cgzxui-redcards.sh --files one   （退出码 0，去掉开头几行标题）
+    
+    ──── 硬性模式（--ci 阻断级）────
+    （无硬性命中）
+    
+    ──── 报告模式（不阻断，供基线/对账）────
+    == B1 内联 style={{ 逐文件计数 ==
+    
+    == B2 疑似扁平无方向阴影 ==
+    
+    == B3 卡片族疑似外侧框线 ==
+    
+    == B4 shadow-sm/md（提示级）==
+    one/a.tsx:1:export const A = <div className="shadow-sm" />;
+    
+    报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+
+----------------------------------------------------------------------------------------------------
+## 毛病 3（H4 认不出厂商前缀、方括号键后跟等号、setProperty）
+
+### 修之前：$ bash scripts/check-cgzxui-redcards.sh --files h4   （退出码 0，去掉开头几行标题）
+    
+    ──── 硬性模式（--ci 阻断级）────
+    （无硬性命中）
+    
+    ──── 报告模式（不阻断，供基线/对账）────
+    == B1 内联 style={{ 逐文件计数 ==
+      h4/forms.tsx: 总 8 / 疑似豁免 0 / 待核 8
+    
+    == B2 疑似扁平无方向阴影 ==
+    
+    == B3 卡片族疑似外侧框线 ==
+    
+    == B4 shadow-sm/md（提示级）==
+    
+    报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+
+### 修之后：$ bash scripts/check-cgzxui-redcards.sh --files h4   （退出码 0，去掉开头几行标题）
+    
+    ──── 硬性模式（--ci 阻断级）────
+    == H4 内联 boxShadow: 10 处 ==
+    [H4 内联 boxShadow] h4/forms.tsx:4:      <div style={{ WebkitBoxShadow: "inset 1px" }} />
+    [H4 内联 boxShadow] h4/forms.tsx:5:      <div style={{ MozBoxShadow: "inset 1px" }} />
+    [H4 内联 boxShadow] h4/forms.tsx:6:      <div style={{ msBoxShadow: "inset 1px" }} />
+    [H4 内联 boxShadow] h4/forms.tsx:7:      <div style={{ OBoxShadow: "inset 1px" }} />
+    [H4 内联 boxShadow] h4/forms.tsx:8:      <div style={{ webkitBoxShadow: "inset 1px" }} />
+    [H4 内联 boxShadow] h4/forms.tsx:9:      <div style={{ mozBoxShadow: "inset 1px" }} />
+    [H4 内联 boxShadow] h4/forms.tsx:10:      <div style={{ "WebkitBoxShadow": "inset 1px" }} />
+    [H4 内联 boxShadow] h4/forms.tsx:11:      <div style={{ ['WebkitBoxShadow']: "inset 1px" }} />
+    [H4 内联 boxShadow] h4/forms.tsx:15:function b(el: HTMLElement) { el.style["box-shadow"] = "inset 2px"; }
+    [H4 内联 boxShadow] h4/forms.tsx:16:function c(el: HTMLElement) { el.style.setProperty("box-shadow", "inset 2px"); }
+    
+    ──── 报告模式（不阻断，供基线/对账）────
+    == B1 内联 style={{ 逐文件计数 ==
+      h4/forms.tsx: 总 8 / 疑似豁免 0 / 待核 8
+    
+    == B2 疑似扁平无方向阴影 ==
+    
+    == B3 卡片族疑似外侧框线 ==
+    
+    == B4 shadow-sm/md（提示级）==
+    
+    报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+
+----------------------------------------------------------------------------------------------------
+
+====================================================================================================
+修之后：这些写法让 --ci 失败   $ bash scripts/check-cgzxui-redcards.sh --ci --files h4 → 退出码 1
+====================================================================================================
+cgzxui 红牌检查 2026-12-10 · 模式: --ci 硬性
+扫描：1 tsx · 0 css
+
+──── 硬性模式（--ci 阻断级）────
+== H4 内联 boxShadow: 10 处 ==
+
+[H4 内联 boxShadow] h4/forms.tsx:4:      <div style={{ WebkitBoxShadow: "inset 1px" }} />
+[H4 内联 boxShadow] h4/forms.tsx:5:      <div style={{ MozBoxShadow: "inset 1px" }} />
+[H4 内联 boxShadow] h4/forms.tsx:6:      <div style={{ msBoxShadow: "inset 1px" }} />
+[H4 内联 boxShadow] h4/forms.tsx:7:      <div style={{ OBoxShadow: "inset 1px" }} />
+[H4 内联 boxShadow] h4/forms.tsx:8:      <div style={{ webkitBoxShadow: "inset 1px" }} />
+[H4 内联 boxShadow] h4/forms.tsx:9:      <div style={{ mozBoxShadow: "inset 1px" }} />
+[H4 内联 boxShadow] h4/forms.tsx:10:      <div style={{ "WebkitBoxShadow": "inset 1px" }} />
+[H4 内联 boxShadow] h4/forms.tsx:11:      <div style={{ ['WebkitBoxShadow']: "inset 1px" }} />
+[H4 内联 boxShadow] h4/forms.tsx:15:function b(el: HTMLElement) { el.style["box-shadow"] = "inset 2px"; }
+[H4 内联 boxShadow] h4/forms.tsx:16:function c(el: HTMLElement) { el.style.setProperty("box-shadow", "inset 2px"); }
+
+红牌 --ci：10 处硬性违规 → FAIL
+
+####################################################################################################
+# 三、136r 验收脚本 evidence/136r/立票-复现.py（七项）
+####################################################################################################
+
+====================================================================================================
+验收 · 136r 修复之前 → 退出码 1
+====================================================================================================
+红牌闸脚本：/tmp/136r-fixlog-uippre6b/pre-136r.sh
+bash GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
+
+--files b 的输出全文：
+------------------------------------------------------------
+cgzxui 红牌检查 2026-12-10 · 模式: 全量报告
+扫描：0 tsx · 1 css
+
+──── 硬性模式（--ci 阻断级）────
+== H5 CSS box-shadow 内 rgba/hex: 1 处 ==
+[H5] b/flat.css:1:box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12)
+
+──── 报告模式（不阻断，供基线/对账）────
+== B1 内联 style={{ 逐文件计数 ==
+
+== B2 疑似扁平无方向阴影 ==
+  b/flat.css:20
+  b/flat.css:8
+
+== B3 卡片族疑似外侧框线 ==
+
+== B4 shadow-sm/md（提示级）==
+
+报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+------------------------------------------------------------
+
+==== 逐项 ====
+不符合  甲  单层的扁平影列出来（rgba 色、oklch 色、冒号后没有空格、零偏移写成 0px）：退出码 0；B2 列了样例样式表的第 8、20 行
+不符合  乙  多行声明的首层扁平影列出来，报的是声明起始的那一行：B2 列了样例样式表的第 8、20 行；第 10 行没列
+不符合  丙  只多列首层扁平的——带 inset、带焦点环（零带不带单位）、带光晕层、方向性双影、none 的照旧不列，第二层扁平的、光晕层加一层扁平的照旧列：B2 列了样例样式表的第 8、20 行（应恰好是 [1, 2, 3, 8, 10, 13, 20]）
+不符合  丁  只有一个组件文件时 B4 那一行带文件名：退出码 0；B4 列了 1 行：1:export const A = <div className="shadow-sm" />;
+不符合  戊  带厂商前缀的驼峰键八种写法各报一处：退出码 0；报的行：（没有）
+不符合  己  方括号里的键后跟等号、setProperty 各报一处；四处不是内联阴影的不报：报的行：（没有）；不该报的都没报
+不符合  庚  --ci 配 --files：带这些写法的组件文件让 --ci 失败（退出码 1、写 FAIL）：退出码 0；没写 FAIL；H4 报了 ？ 处（应 10 处）
+
+符合 0 项、不符合 7 项（共 7 项）→ 退出码 1
+
+====================================================================================================
+验收 · 修之后 → 退出码 0
+====================================================================================================
+红牌闸脚本：/home/asus/桌面/ERP/.worktrees/136r-redcard-gate/water-erp/scripts/check-cgzxui-redcards.sh
+bash GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
+
+--files b 的输出全文：
+------------------------------------------------------------
+cgzxui 红牌检查 2026-12-10 · 模式: 全量报告
+扫描：0 tsx · 1 css
+
+──── 硬性模式（--ci 阻断级）────
+== H5 CSS box-shadow 内 rgba/hex: 1 处 ==
+[H5] b/flat.css:1:box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12)
+
+──── 报告模式（不阻断，供基线/对账）────
+== B1 内联 style={{ 逐文件计数 ==
+
+== B2 疑似扁平无方向阴影 ==
+  b/flat.css:1
+  b/flat.css:10
+  b/flat.css:13
+  b/flat.css:2
+  b/flat.css:20
+  b/flat.css:3
+  b/flat.css:8
+
+== B3 卡片族疑似外侧框线 ==
+
+== B4 shadow-sm/md（提示级）==
+
+报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+------------------------------------------------------------
+
+==== 逐项 ====
+符合    甲  单层的扁平影列出来（rgba 色、oklch 色、冒号后没有空格、零偏移写成 0px）：退出码 0；B2 列了样例样式表的第 1、2、3、8、10、13、20 行
+符合    乙  多行声明的首层扁平影列出来，报的是声明起始的那一行：B2 列了样例样式表的第 1、2、3、8、10、13、20 行；第 10 行列了
+符合    丙  只多列首层扁平的——带 inset、带焦点环（零带不带单位）、带光晕层、方向性双影、none 的照旧不列，第二层扁平的、光晕层加一层扁平的照旧列：B2 列了样例样式表的第 1、2、3、8、10、13、20 行（应恰好是 [1, 2, 3, 8, 10, 13, 20]）
+符合    丁  只有一个组件文件时 B4 那一行带文件名：退出码 0；B4 列了 1 行：one/a.tsx:1:export const A = <div className="shadow-sm" />;
+符合    戊  带厂商前缀的驼峰键八种写法各报一处：退出码 0；报的行：4,5,6,7,8,9,10,11,15,16
+符合    己  方括号里的键后跟等号、setProperty 各报一处；四处不是内联阴影的不报：报的行：4,5,6,7,8,9,10,11,15,16；不该报的都没报
+符合    庚  --ci 配 --files：带这些写法的组件文件让 --ci 失败（退出码 1、写 FAIL）：退出码 1；写了 FAIL；H4 报了 10 处（应 10 处）
+
+符合 7 项、不符合 0 项（共 7 项）→ 退出码 0
+
+####################################################################################################
+# 四、136r 补充回归 evidence/136r/修复-回归.py（13 项）
+####################################################################################################
+
+====================================================================================================
+补充回归 · 136r 修复之前 → 退出码 1
+====================================================================================================
+红牌闸脚本：/tmp/136r-fixlog-uippre6b/pre-136r.sh
+bash GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
+
+==== 逐项 ====
+符合    A1 --ci 通过、0 处：退出码 0；红牌 --ci：0 处硬性违规 → PASS
+符合    A2 H4 的正则与旧正则对着五门户组件文件逐文件逐行相同：组件文件 449 份；旧正则 286 行、脚本里的正则 286 行，逐文件逐行相同（web 286、bid-portal 0、supplier-portal-next 0、expert-portal 0、public-portal 0）
+      脚本里的正则：(boxShadow[[:space:]]*[:=]|(\[[[:space:]]*)?["'`]box-?[sS]hadow["'`][[:space:]]*(\][[:space:]]*)?:)
+不符合  A3 全量报告 B2 段与独立按新口径数出来的行逐行相同：退出码 0；B2 段 6 行，独立数出来 29 行（样式表 20 份、含 box-shadow 的片段 1106 处：声明 988 条、过渡属性里的提及 118 处）
+不符合  A4 B2 多出来的行恰好是两套口径的差集，旧口径列出的行都还在，且逐行读回源码首层是 0 Npx Npx：脚本列的比旧口径（6 行）多 0 行，两套口径的差集 23 行；多出来的行里读回源码不是首层扁平的 0 行；旧口径列出的行里脚本没列的 0 行
+      多出来的行按门户：bid-portal 3、public-portal 4、supplier-portal-next 10、web 6
+        apps/bid-portal/src/app/globals.css:839                        box-shadow: 0 6px 14px oklch(0.55 0.16 258 / 0.24);
+        apps/bid-portal/src/app/globals.css:844                        0%, 100% { box-shadow: 0 6px 14px oklch(0.55 0.16 258 / 0.24); o
+        apps/bid-portal/src/app/globals.css:845                        50%      { box-shadow: 0 6px 22px oklch(0.55 0.16 258 / 0.42); o
+        apps/public-portal/src/app/globals.css:2069                    box-shadow: 0 10px 26px oklch(0.5 0.16 258 / 0.18);
+        apps/public-portal/src/app/globals.css:2358                    box-shadow: 0 2px 4px -2px oklch(0.55 0.03 258 / 0.18);
+        apps/public-portal/src/app/globals.css:654                     box-shadow: 0 3px 10px oklch(0.45 0.1 258 / 0.06);
+        apps/public-portal/src/app/globals.css:667                     box-shadow: 0 6px 18px oklch(0.5 0.16 258 / 0.25);
+        apps/supplier-portal-next/src/app/globals.css:165              box-shadow: 0 6px 14px oklch(0.6 0.181 265 / 0.24);
+        apps/supplier-portal-next/src/app/globals.css:176              0%, 100% { box-shadow: 0 6px 14px oklch(0.6 0.181 265 / 0.24); o
+        apps/supplier-portal-next/src/app/globals.css:177              50%      { box-shadow: 0 6px 22px oklch(0.6 0.181 265 / 0.42); o
+        apps/supplier-portal-next/src/app/globals.css:2366             box-shadow: 0 1px 3px oklch(0.31 0.081 256 / 0.04);
+        apps/supplier-portal-next/src/app/globals.css:2544             border: none; box-shadow: 0 4px 16px oklch(0.49 0.16 256 / 0.4);
+        apps/supplier-portal-next/src/app/globals.css:2635             box-shadow: 0 4px 16px oklch(0.31 0.081 256 / 0.08); transition:
+        apps/supplier-portal-next/src/app/globals.css:2637             .btt-btn:hover { border-color: var(--sp-primary); color: var(--s
+        apps/supplier-portal-next/src/app/globals.css:2697             .sp-switch-knob { position: absolute; top: 3px; left: 3px; width
+        apps/supplier-portal-next/src/styles/pages/dashboard.css:175   box-shadow: 0 1px 2px oklch(0.45 0.05 258 / 0.16);
+        apps/supplier-portal-next/src/styles/pages/register2.css:551   box-shadow: 0 2px 4px -2px oklch(0.55 0.03 258 / 0.18);
+        apps/web/src/app/globals.css:2858                              .tender-btn--purple:hover { box-shadow: 0 6px 20px rgba(147,112,
+        apps/web/src/app/globals.css:293                               box-shadow: 0 6px 14px rgba(72, 120, 235, 0.24);
+        apps/web/src/app/globals.css:348                               0%, 100% { box-shadow: 0 6px 14px rgba(72, 120, 235, 0.24); opac
+        apps/web/src/app/globals.css:349                               50%      { box-shadow: 0 6px 22px rgba(72, 120, 235, 0.42); opac
+        apps/web/src/app/globals.css:4143                              box-shadow: 0 2px 8px rgba(50, 80, 140, 0.04);
+        apps/web/src/app/globals.css:5320                              box-shadow: 0 1px 2px oklch(0.55 0.03 258 / 0.3);
+符合    A5 全量报告的 B2 段没到 80 行的上限：B2 段 6 行（到 80 行就是被截断了）
+      H4 样例逐行（新脚本退出码 0）：
+           第  4 行 裸写（136p 起认）                136r 之前报 现在报 应报
+        ★ 第  5 行 厂商前缀 Webkit                136r 之前不报 现在不报 应报
+        ★ 第  6 行 厂商前缀 Moz                   136r 之前不报 现在不报 应报
+        ★ 第  7 行 厂商前缀 ms                    136r 之前不报 现在不报 应报
+        ★ 第  8 行 厂商前缀 O                     136r 之前不报 现在不报 应报
+        ★ 第  9 行 厂商前缀小写 webkit              136r 之前不报 现在不报 应报
+        ★ 第 10 行 厂商前缀小写 moz                 136r 之前不报 现在不报 应报
+        ★ 第 11 行 带引号的键带厂商前缀                 136r 之前不报 现在不报 应报
+        ★ 第 12 行 方括号里的键带厂商前缀、后跟冒号           136r 之前不报 现在不报 应报
+           第 13 行 带引号的连字符键（136p 起认）          136r 之前报 现在报 应报
+           第 14 行 方括号里的键驼峰、后跟冒号（136p 起认）     136r 之前报 现在报 应报
+           第 15 行 属性赋值（136p 起认）              136r 之前报 现在报 应报
+        ★ 第 16 行 方括号里的键、后跟等号                136r 之前不报 现在不报 应报
+        ★ 第 17 行 方括号里的键带空格、后跟等号             136r 之前不报 现在不报 应报
+        ★ 第 18 行 setProperty                136r 之前不报 现在不报 应报
+        ★ 第 19 行 setProperty、括号里带空格、单引号     136r 之前不报 现在不报 应报
+        ★ 第 20 行 setProperty、反引号            136r 之前不报 现在不报 应报
+           第 21 行 自定义属性                      136r 之前不报 现在不报 应不报
+           第 22 行 setProperty 的连字符厂商前缀（有意不认） 136r 之前不报 现在不报 应不报
+           第 23 行 removeProperty             136r 之前不报 现在不报 应不报
+           第 24 行 getPropertyValue           136r 之前不报 现在不报 应不报
+           第 25 行 自定义属性（136p 起不认）            136r 之前不报 现在不报 应不报
+           第 26 行 自定义属性、名字里带厂商前缀的字样          136r 之前不报 现在不报 应不报
+           第 27 行 类型里的可选属性（136p 起不认）         136r 之前不报 现在不报 应不报
+           第 28 行 类型里的可选属性带厂商前缀              136r 之前不报 现在不报 应不报
+           第 29 行 数组元素（136p 起不认）             136r 之前不报 现在不报 应不报
+           第 30 行 数组元素、连字符                   136r 之前不报 现在不报 应不报
+           第 31 行 数组元素、双引号连字符、后面是方括号与分号      136r 之前不报 现在不报 应不报
+           第 32 行 属性读取（136p 起不认）             136r 之前不报 现在不报 应不报
+           第 33 行 字符串里的样式表文本                 136r 之前不报 现在不报 应不报
+           第 34 行 模板串里的样式表文本                 136r 之前不报 现在不报 应不报
+           第 35 行 名字以 oBoxShadow 结尾——不是带厂商前缀的键 136r 之前不报 现在不报 应不报
+           第 36 行 名字以 BoxShadow 结尾、带类型标注     136r 之前不报 现在不报 应不报
+           第 37 行 名字里带着 setProperty 的另一个方法   136r 之前不报 现在不报 应不报
+           第 38 行 裸写、前面紧挨着花括号、没有空格           136r 之前报 现在报 应报
+           第 39 行 属性赋值、前面是右括号加点              136r 之前报 现在报 应报
+不符合  B1 H4 36 行样例：该报的 19 行都报、不该报的 17 行都没报：退出码 0；报了 6 行：4,13,14,15,38,39
+不符合  B2 二十六行样例：恰好列第 1、2、3、8、13、14、19、26 行：退出码 0；闸脚本列了第 3、26 行；同口径的判定数出来第 1、2、3、8、13、14、19、26 行；首层是扁平影的（A4 读回源码用的判定）第 1、2、5、8、13、14、19、24、25 行
+不符合  B3 B4 只有一个文件的目录：那一行带文件名：退出码 0；1:export const A = <div className="shadow-sm" />;
+符合    B6 B4 两个文件的目录：两行各带自己的文件名：退出码 0；samples/b4two/b.tsx:1:export const B = <div className="shadow-sm" />;；samples/b4two/a.tsx:1:export const A = <div className="shadow-md" />;
+不符合  B7 B4 直接给一个文件：那一行带文件名：退出码 0；1:export const A = <div className="shadow-sm" />;
+不符合  B4 --ci 配 --files：只有这次新认的 13 种写法的组件文件 → FAIL、退出码 1：退出码 0；没写 FAIL；H4 报了 ？ 处
+符合    B5 --ci 配 --files：只有不该报的 17 行写法的组件文件 → PASS、退出码 0：退出码 0；写了 PASS；H4 没有命中
+符合    C1 bash -n 语法检查通过：没有报错
+
+临时目录已删（还在=否）
+符合 6 项、不符合 7 项（共 13 项）→ 退出码 1
+
+====================================================================================================
+补充回归 · 修之后 → 退出码 0
+====================================================================================================
+红牌闸脚本：/home/asus/桌面/ERP/.worktrees/136r-redcard-gate/water-erp/scripts/check-cgzxui-redcards.sh
+bash GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
+
+==== 逐项 ====
+符合    A1 --ci 通过、0 处：退出码 0；红牌 --ci：0 处硬性违规 → PASS
+符合    A2 H4 的正则与旧正则对着五门户组件文件逐文件逐行相同：组件文件 449 份；旧正则 286 行、脚本里的正则 286 行，逐文件逐行相同（web 286、bid-portal 0、supplier-portal-next 0、expert-portal 0、public-portal 0）
+      脚本里的正则：((^|[^A-Za-z0-9_$])((Webkit|webkit|Moz|moz|ms|O|o)B|b)oxShadow[[:space:]]*[:=]|(\[[[:space:]]*)?["'`](((Webkit|webkit|Moz|moz|ms|O|o)B|b)oxShadow|box-?[sS]hadow)["'`][[:space:]]*(\][[:space:]]*)?:|\[[[:space:]]*["'`](((Webkit|webkit|Moz|moz|ms|O|o)B|b)oxShadow|box-?[sS]hadow)["'`][[:space:]]*\][[:space:]]*=|(^|[^A-Za-z0-9_$])setProperty[[:space:]]*\([[:space:]]*["'`]box-shadow["'`])
+符合    A3 全量报告 B2 段与独立按新口径数出来的行逐行相同：退出码 0；B2 段 29 行，独立数出来 29 行（样式表 20 份、含 box-shadow 的片段 1106 处：声明 988 条、过渡属性里的提及 118 处）
+符合    A4 B2 多出来的行恰好是两套口径的差集，旧口径列出的行都还在，且逐行读回源码首层是 0 Npx Npx：脚本列的比旧口径（6 行）多 23 行，两套口径的差集 23 行；多出来的行里读回源码不是首层扁平的 0 行；旧口径列出的行里脚本没列的 0 行
+      多出来的行按门户：bid-portal 3、public-portal 4、supplier-portal-next 10、web 6
+        apps/bid-portal/src/app/globals.css:839                        box-shadow: 0 6px 14px oklch(0.55 0.16 258 / 0.24);
+        apps/bid-portal/src/app/globals.css:844                        0%, 100% { box-shadow: 0 6px 14px oklch(0.55 0.16 258 / 0.24); o
+        apps/bid-portal/src/app/globals.css:845                        50%      { box-shadow: 0 6px 22px oklch(0.55 0.16 258 / 0.42); o
+        apps/public-portal/src/app/globals.css:2069                    box-shadow: 0 10px 26px oklch(0.5 0.16 258 / 0.18);
+        apps/public-portal/src/app/globals.css:2358                    box-shadow: 0 2px 4px -2px oklch(0.55 0.03 258 / 0.18);
+        apps/public-portal/src/app/globals.css:654                     box-shadow: 0 3px 10px oklch(0.45 0.1 258 / 0.06);
+        apps/public-portal/src/app/globals.css:667                     box-shadow: 0 6px 18px oklch(0.5 0.16 258 / 0.25);
+        apps/supplier-portal-next/src/app/globals.css:165              box-shadow: 0 6px 14px oklch(0.6 0.181 265 / 0.24);
+        apps/supplier-portal-next/src/app/globals.css:176              0%, 100% { box-shadow: 0 6px 14px oklch(0.6 0.181 265 / 0.24); o
+        apps/supplier-portal-next/src/app/globals.css:177              50%      { box-shadow: 0 6px 22px oklch(0.6 0.181 265 / 0.42); o
+        apps/supplier-portal-next/src/app/globals.css:2366             box-shadow: 0 1px 3px oklch(0.31 0.081 256 / 0.04);
+        apps/supplier-portal-next/src/app/globals.css:2544             border: none; box-shadow: 0 4px 16px oklch(0.49 0.16 256 / 0.4);
+        apps/supplier-portal-next/src/app/globals.css:2635             box-shadow: 0 4px 16px oklch(0.31 0.081 256 / 0.08); transition:
+        apps/supplier-portal-next/src/app/globals.css:2637             .btt-btn:hover { border-color: var(--sp-primary); color: var(--s
+        apps/supplier-portal-next/src/app/globals.css:2697             .sp-switch-knob { position: absolute; top: 3px; left: 3px; width
+        apps/supplier-portal-next/src/styles/pages/dashboard.css:175   box-shadow: 0 1px 2px oklch(0.45 0.05 258 / 0.16);
+        apps/supplier-portal-next/src/styles/pages/register2.css:551   box-shadow: 0 2px 4px -2px oklch(0.55 0.03 258 / 0.18);
+        apps/web/src/app/globals.css:2858                              .tender-btn--purple:hover { box-shadow: 0 6px 20px rgba(147,112,
+        apps/web/src/app/globals.css:293                               box-shadow: 0 6px 14px rgba(72, 120, 235, 0.24);
+        apps/web/src/app/globals.css:348                               0%, 100% { box-shadow: 0 6px 14px rgba(72, 120, 235, 0.24); opac
+        apps/web/src/app/globals.css:349                               50%      { box-shadow: 0 6px 22px rgba(72, 120, 235, 0.42); opac
+        apps/web/src/app/globals.css:4143                              box-shadow: 0 2px 8px rgba(50, 80, 140, 0.04);
+        apps/web/src/app/globals.css:5320                              box-shadow: 0 1px 2px oklch(0.55 0.03 258 / 0.3);
+符合    A5 全量报告的 B2 段没到 80 行的上限：B2 段 29 行（到 80 行就是被截断了）
+      H4 样例逐行（新脚本退出码 0）：
+           第  4 行 裸写（136p 起认）                136r 之前报 现在报 应报
+           第  5 行 厂商前缀 Webkit                136r 之前不报 现在报 应报
+           第  6 行 厂商前缀 Moz                   136r 之前不报 现在报 应报
+           第  7 行 厂商前缀 ms                    136r 之前不报 现在报 应报
+           第  8 行 厂商前缀 O                     136r 之前不报 现在报 应报
+           第  9 行 厂商前缀小写 webkit              136r 之前不报 现在报 应报
+           第 10 行 厂商前缀小写 moz                 136r 之前不报 现在报 应报
+           第 11 行 带引号的键带厂商前缀                 136r 之前不报 现在报 应报
+           第 12 行 方括号里的键带厂商前缀、后跟冒号           136r 之前不报 现在报 应报
+           第 13 行 带引号的连字符键（136p 起认）          136r 之前报 现在报 应报
+           第 14 行 方括号里的键驼峰、后跟冒号（136p 起认）     136r 之前报 现在报 应报
+           第 15 行 属性赋值（136p 起认）              136r 之前报 现在报 应报
+           第 16 行 方括号里的键、后跟等号                136r 之前不报 现在报 应报
+           第 17 行 方括号里的键带空格、后跟等号             136r 之前不报 现在报 应报
+           第 18 行 setProperty                136r 之前不报 现在报 应报
+           第 19 行 setProperty、括号里带空格、单引号     136r 之前不报 现在报 应报
+           第 20 行 setProperty、反引号            136r 之前不报 现在报 应报
+           第 21 行 自定义属性                      136r 之前不报 现在不报 应不报
+           第 22 行 setProperty 的连字符厂商前缀（有意不认） 136r 之前不报 现在不报 应不报
+           第 23 行 removeProperty             136r 之前不报 现在不报 应不报
+           第 24 行 getPropertyValue           136r 之前不报 现在不报 应不报
+           第 25 行 自定义属性（136p 起不认）            136r 之前不报 现在不报 应不报
+           第 26 行 自定义属性、名字里带厂商前缀的字样          136r 之前不报 现在不报 应不报
+           第 27 行 类型里的可选属性（136p 起不认）         136r 之前不报 现在不报 应不报
+           第 28 行 类型里的可选属性带厂商前缀              136r 之前不报 现在不报 应不报
+           第 29 行 数组元素（136p 起不认）             136r 之前不报 现在不报 应不报
+           第 30 行 数组元素、连字符                   136r 之前不报 现在不报 应不报
+           第 31 行 数组元素、双引号连字符、后面是方括号与分号      136r 之前不报 现在不报 应不报
+           第 32 行 属性读取（136p 起不认）             136r 之前不报 现在不报 应不报
+           第 33 行 字符串里的样式表文本                 136r 之前不报 现在不报 应不报
+           第 34 行 模板串里的样式表文本                 136r 之前不报 现在不报 应不报
+           第 35 行 名字以 oBoxShadow 结尾——不是带厂商前缀的键 136r 之前不报 现在不报 应不报
+           第 36 行 名字以 BoxShadow 结尾、带类型标注     136r 之前不报 现在不报 应不报
+           第 37 行 名字里带着 setProperty 的另一个方法   136r 之前不报 现在不报 应不报
+           第 38 行 裸写、前面紧挨着花括号、没有空格           136r 之前报 现在报 应报
+           第 39 行 属性赋值、前面是右括号加点              136r 之前报 现在报 应报
+符合    B1 H4 36 行样例：该报的 19 行都报、不该报的 17 行都没报：退出码 0；报了 19 行：4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,38,39
+符合    B2 二十六行样例：恰好列第 1、2、3、8、13、14、19、26 行：退出码 0；闸脚本列了第 1、2、3、8、13、14、19、26 行；同口径的判定数出来第 1、2、3、8、13、14、19、26 行；首层是扁平影的（A4 读回源码用的判定）第 1、2、5、8、13、14、19、24、25 行
+符合    B3 B4 只有一个文件的目录：那一行带文件名：退出码 0；samples/b4one/a.tsx:1:export const A = <div className="shadow-sm" />;
+符合    B6 B4 两个文件的目录：两行各带自己的文件名：退出码 0；samples/b4two/b.tsx:1:export const B = <div className="shadow-sm" />;；samples/b4two/a.tsx:1:export const A = <div className="shadow-md" />;
+符合    B7 B4 直接给一个文件：那一行带文件名：退出码 0；samples/b4one/a.tsx:1:export const A = <div className="shadow-sm" />;
+符合    B4 --ci 配 --files：只有这次新认的 13 种写法的组件文件 → FAIL、退出码 1：退出码 1；写了 FAIL；H4 报了 13 处
+符合    B5 --ci 配 --files：只有不该报的 17 行写法的组件文件 → PASS、退出码 0：退出码 0；写了 PASS；H4 没有命中
+符合    C1 bash -n 语法检查通过：没有报错
+
+临时目录已删（还在=否）
+符合 13 项、不符合 0 项（共 13 项）→ 退出码 0
+
+####################################################################################################
+# 五、136p 的验收脚本与补充回归（对着修之后的脚本；补充回归的 A3、E1 两项 136r 改过期望）
+####################################################################################################
+
+====================================================================================================
+136p 验收 · 修之后 → 退出码 0
+====================================================================================================
+红牌闸脚本：/home/asus/桌面/ERP/.worktrees/136r-redcard-gate/water-erp/scripts/check-cgzxui-redcards.sh
+bash GNU bash，版本 5.1.16(1)-release (x86_64-pc-linux-gnu)；mawk 1.3.4 20200120；grep (GNU grep) 3.7
+
+乙的输出全文：
+------------------------------------------------------------
+cgzxui 红牌检查 2026-12-10 · 模式: 全量报告
+扫描：1 tsx · 0 css
+
+──── 硬性模式（--ci 阻断级）────
+== H4 内联 boxShadow: 5 处 ==
+[H4 内联 boxShadow] a/one.tsx:4:      <div style={{ boxShadow: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+[H4 内联 boxShadow] a/one.tsx:5:      <div style={{ "box-shadow": "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+[H4 内联 boxShadow] a/one.tsx:6:      <div style={{ ["boxShadow"]: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+[H4 内联 boxShadow] a/one.tsx:7:      <div style={{ 'box-shadow': "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+[H4 内联 boxShadow] a/one.tsx:8:      <div style={{ ['boxShadow']: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.15)" }} />
+
+──── 报告模式（不阻断，供基线/对账）────
+== B1 内联 style={{ 逐文件计数 ==
+  a/one.tsx: 总 5 / 疑似豁免 0 / 待核 5
+
+== B2 疑似扁平无方向阴影 ==
+
+== B3 卡片族疑似外侧框线 ==
+
+== B4 shadow-sm/md（提示级）==
+
+报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt
+------------------------------------------------------------
+
+==== 逐项 ====
+符合    甲  只有 tsx，标准输入是开着的管道：退出码 0，用时 0.0 秒
+符合    乙  同一范围，标准输入是 /dev/null：退出码 0，用时 0.0 秒
+符合    丙  带一个 css 文件，标准输入同甲：退出码 0，用时 0.0 秒
+符合    丁  H4 对五种键写法报 5 处：报了 5 处
+符合    戊  只有 css 时 B4 不列范围外的文件：B4 列了 0 行：
+符合    己  路径不存在时仍提示、退出码 2：退出码 2
+
+符合 6 项、不符合 0 项（共 6 项）→ 退出码 0
+
+====================================================================================================
+136p 补充回归 · 136r 修复之前 → 退出码 1
+====================================================================================================
+红牌闸脚本：/tmp/136r-fixlog-uippre6b/pre-136r.sh
+
+==== 逐项 ====
+符合    A1 只有样式表时不卡、退出码 0：退出码 0
+符合    A2 只有样式表时 H5 照常报 1 处：报了 1 处
+不符合  A3 只有样式表时 B2 照常列 2 行：列了 1 行：b/bad.css:2
+符合    A4 只有样式表时 B3 照常列 1 行：列了 1 行：b/bad.css:3: .z-card { border: 1px solid oklch(0.5 0 0); }
+符合    B1 只有组件文件时不卡、退出码 0：退出码 0
+符合    B2 只有组件文件时 H4 照常报 1 处：报了 1 处
+符合    B3 只有组件文件时 B1 照常计数：列了 1 行：a/one.tsx: 总 2 / 疑似豁免 1 / 待核 1
+符合    B4 只有组件文件时 B4 照常列出范围内的 2 行：列了 2 行：a/two.tsx:1:export const T = () => <div className="shadow-sm" />;；a/one.tsx:4:      <div className="shadow-md" />
+符合    C1 十二种内联阴影的键写法报 12 处：退出码 0；报了 12 处
+符合    C2 报的正是那十二行，四处不是内联阴影的没报：报的行：4,5,6,7,8,9,10,11,12,13,14,18
+符合    D1 --ci 配 --files：有硬性违规时不卡、退出码 1、写 FAIL：退出码 1
+符合    D2 --ci 配 --files：没有硬性违规时不卡、退出码 0、写 PASS：退出码 0
+符合    D3 --ci 配 --files：只有样式表时不卡，样式表里的硬性违规照报、退出码 1、写 FAIL：退出码 1；H5 报了 1 处
+不符合  E1 两类文件都有时不卡、退出码 0，H4、H5、B1、B2、B3、B4 六段都有产出：退出码 0
+
+符合 12 项、不符合 2 项（共 14 项）→ 退出码 1
+
+====================================================================================================
+136p 补充回归 · 修之后 → 退出码 0
+====================================================================================================
+红牌闸脚本：/home/asus/桌面/ERP/.worktrees/136r-redcard-gate/water-erp/scripts/check-cgzxui-redcards.sh
+
+==== 逐项 ====
+符合    A1 只有样式表时不卡、退出码 0：退出码 0
+符合    A2 只有样式表时 H5 照常报 1 处：报了 1 处
+符合    A3 只有样式表时 B2 照常列 2 行：列了 2 行：b/bad.css:1；b/bad.css:2
+符合    A4 只有样式表时 B3 照常列 1 行：列了 1 行：b/bad.css:3: .z-card { border: 1px solid oklch(0.5 0 0); }
+符合    B1 只有组件文件时不卡、退出码 0：退出码 0
+符合    B2 只有组件文件时 H4 照常报 1 处：报了 1 处
+符合    B3 只有组件文件时 B1 照常计数：列了 1 行：a/one.tsx: 总 2 / 疑似豁免 1 / 待核 1
+符合    B4 只有组件文件时 B4 照常列出范围内的 2 行：列了 2 行：a/two.tsx:1:export const T = () => <div className="shadow-sm" />;；a/one.tsx:4:      <div className="shadow-md" />
+符合    C1 十二种内联阴影的键写法报 12 处：退出码 0；报了 12 处
+符合    C2 报的正是那十二行，四处不是内联阴影的没报：报的行：4,5,6,7,8,9,10,11,12,13,14,18
+符合    D1 --ci 配 --files：有硬性违规时不卡、退出码 1、写 FAIL：退出码 1
+符合    D2 --ci 配 --files：没有硬性违规时不卡、退出码 0、写 PASS：退出码 0
+符合    D3 --ci 配 --files：只有样式表时不卡，样式表里的硬性违规照报、退出码 1、写 FAIL：退出码 1；H5 报了 1 处
+符合    E1 两类文件都有时不卡、退出码 0，H4、H5、B1、B2、B3、B4 六段都有产出：退出码 0
+
+符合 14 项、不符合 0 项（共 14 项）→ 退出码 0
+
+####################################################################################################
+# 六、修前修后对比 evidence/136p/修复-差异.py（以前就能跑的 9 种情形；136r 起报告模式 B2 段允许修之后多列）
+####################################################################################################
+
+====================================================================================================
+修前修后对比 · 136p 修复之前 对 修之后 → 退出码 0
+====================================================================================================
+修之前的脚本：/tmp/136r-fixlog-uippre6b/pre-136p.sh · sha256 d0715db533fee17e27eb7c2defc6cecfb7e47cd668e38c218bccd4f358440bef
+修之后的脚本：/home/asus/桌面/ERP/.worktrees/136r-redcard-gate/water-erp/scripts/check-cgzxui-redcards.sh · sha256 2152649f2c8fe1e7020ff41495aa072b43f2c9d8c609e7bc38e864651a05f9d0
+相同  --ci
+      修之前：退出码 0，输出 6 行、182 字节
+      修之后：退出码 0，输出 6 行、182 字节
+相同  --app web（B2 段修之后多列 6 行）
+      修之前：退出码 0，输出 554 行、108067 字节
+      修之后：退出码 0，输出 560 行、108280 字节
+      B2 段多出来的行：apps/web/src/app/globals.css:2858
+      B2 段多出来的行：apps/web/src/app/globals.css:293
+      B2 段多出来的行：apps/web/src/app/globals.css:348
+      B2 段多出来的行：apps/web/src/app/globals.css:349
+      B2 段多出来的行：apps/web/src/app/globals.css:4143
+      B2 段多出来的行：apps/web/src/app/globals.css:5320
+相同  --app bid-portal（B2 段修之后多列 3 行）
+      修之前：退出码 0，输出 24 行、1113 字节
+      修之后：退出码 0，输出 27 行、1239 字节
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:839
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:844
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:845
+相同  --app supplier-portal-next（B2 段修之后多列 10 行）
+      修之前：退出码 0，输出 54 行、4009 字节
+      修之后：退出码 0，输出 64 行、4556 字节
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:165
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:176
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:177
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2366
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2544
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2635
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2637
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2697
+      B2 段多出来的行：apps/supplier-portal-next/src/styles/pages/dashboard.css:175
+      B2 段多出来的行：apps/supplier-portal-next/src/styles/pages/register2.css:551
+相同  --app expert-portal
+      修之前：退出码 0，输出 53 行、4149 字节
+      修之后：退出码 0，输出 53 行、4149 字节
+相同  --app public-portal（B2 段修之后多列 4 行）
+      修之前：退出码 0，输出 33 行、2073 字节
+      修之后：退出码 0，输出 37 行、2255 字节
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:2069
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:2358
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:654
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:667
+相同  不带参数（全量报告）（B2 段修之后多列 23 行）
+      修之前：退出码 0，输出 654 行、117579 字节
+      修之后：退出码 0，输出 677 行、118647 字节
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:839
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:844
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:845
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:2069
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:2358
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:654
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:667
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:165
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:176
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:177
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2366
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2544
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2635
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2637
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2697
+      B2 段多出来的行：apps/supplier-portal-next/src/styles/pages/dashboard.css:175
+      B2 段多出来的行：apps/supplier-portal-next/src/styles/pages/register2.css:551
+      B2 段多出来的行：apps/web/src/app/globals.css:2858
+      B2 段多出来的行：apps/web/src/app/globals.css:293
+      B2 段多出来的行：apps/web/src/app/globals.css:348
+      B2 段多出来的行：apps/web/src/app/globals.css:349
+      B2 段多出来的行：apps/web/src/app/globals.css:4143
+      B2 段多出来的行：apps/web/src/app/globals.css:5320
+相同  --files 样式表与组件文件都有（B2 段修之后多列 6 行）
+      修之前：退出码 0，输出 78 行、8134 字节
+      修之后：退出码 0，输出 84 行、8347 字节
+      B2 段多出来的行：apps/web/src/app/globals.css:2858
+      B2 段多出来的行：apps/web/src/app/globals.css:293
+      B2 段多出来的行：apps/web/src/app/globals.css:348
+      B2 段多出来的行：apps/web/src/app/globals.css:349
+      B2 段多出来的行：apps/web/src/app/globals.css:4143
+      B2 段多出来的行：apps/web/src/app/globals.css:5320
+相同  --files 只有组件文件的目录
+      修之前：退出码 0，输出 23 行、1194 字节
+      修之后：退出码 0，输出 23 行、1194 字节
+
+==== 对照一：把修之后的脚本第二行加三个字做成副本，它与修之后的脚本比必须报「不同」（--ci 与不带参数各比一次） ====
+不同  加了三个字的副本（扮修之前） 与 仓库里的脚本（--ci）
+      副本：退出码 0，输出 6 行、194 字节
+      仓库里的脚本：退出码 0，输出 6 行、182 字节
+      原因：B2 段以外有不同
+      第 2 行起不一样：
+        副本：扫描（对照）：203 tsx · 18 css
+        仓库里的脚本：扫描：203 tsx · 18 css
+      判定：对比能报出不同（符合预期）
+不同  加了三个字的副本（扮修之前） 与 仓库里的脚本（不带参数）
+      副本：退出码 0，输出 677 行、118659 字节
+      仓库里的脚本：退出码 0，输出 677 行、118647 字节
+      原因：B2 段以外有不同
+      第 2 行起不一样：
+        副本：扫描（对照）：449 tsx · 20 css
+        仓库里的脚本：扫描：449 tsx · 20 css
+      判定：对比能报出不同（符合预期）
+
+==== 对照二：把修之后的脚本 B2 那一段截到比实际少一行（全量报告里 B2 有 29 行，head -80 改成 head -28）做成副本，让它扮「修之后」去比，必须报「不同」 ====
+不同  仓库里的脚本（扮修之前） 与 B2 截到 28 行的副本（扮修之后）（不带参数）
+      仓库里的脚本：退出码 0，输出 677 行、118647 字节
+      截短的副本：退出码 0，输出 676 行、118611 字节
+      B2 段少掉的行：apps/web/src/app/globals.css:5320
+      原因：B2 段少了 1 行
+      第 645 行起不一样：
+        仓库里的脚本：  apps/web/src/app/globals.css:5320
+        截短的副本：
+      判定：对比能报出 B2 段少了行（符合预期）
+
+临时目录已删（还在=否）
+合计：相同 9 组（其中 6 组只是 B2 段修之后多列）、不同 0 组（共 9 组）；对照一如实报了不同；对照二如实报了不同 → 退出码 0
+
+====================================================================================================
+修前修后对比 · 136r 修复之前 对 修之后 → 退出码 0
+====================================================================================================
+修之前的脚本：/tmp/136r-fixlog-uippre6b/pre-136r.sh · sha256 e66b202de30b0ec2b99b274f34f80ebba9d234777bfd61e024b8025fabd05ad4
+修之后的脚本：/home/asus/桌面/ERP/.worktrees/136r-redcard-gate/water-erp/scripts/check-cgzxui-redcards.sh · sha256 2152649f2c8fe1e7020ff41495aa072b43f2c9d8c609e7bc38e864651a05f9d0
+相同  --ci
+      修之前：退出码 0，输出 6 行、182 字节
+      修之后：退出码 0，输出 6 行、182 字节
+相同  --app web（B2 段修之后多列 6 行）
+      修之前：退出码 0，输出 554 行、108067 字节
+      修之后：退出码 0，输出 560 行、108280 字节
+      B2 段多出来的行：apps/web/src/app/globals.css:2858
+      B2 段多出来的行：apps/web/src/app/globals.css:293
+      B2 段多出来的行：apps/web/src/app/globals.css:348
+      B2 段多出来的行：apps/web/src/app/globals.css:349
+      B2 段多出来的行：apps/web/src/app/globals.css:4143
+      B2 段多出来的行：apps/web/src/app/globals.css:5320
+相同  --app bid-portal（B2 段修之后多列 3 行）
+      修之前：退出码 0，输出 24 行、1113 字节
+      修之后：退出码 0，输出 27 行、1239 字节
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:839
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:844
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:845
+相同  --app supplier-portal-next（B2 段修之后多列 10 行）
+      修之前：退出码 0，输出 54 行、4009 字节
+      修之后：退出码 0，输出 64 行、4556 字节
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:165
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:176
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:177
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2366
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2544
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2635
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2637
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2697
+      B2 段多出来的行：apps/supplier-portal-next/src/styles/pages/dashboard.css:175
+      B2 段多出来的行：apps/supplier-portal-next/src/styles/pages/register2.css:551
+相同  --app expert-portal
+      修之前：退出码 0，输出 53 行、4149 字节
+      修之后：退出码 0，输出 53 行、4149 字节
+相同  --app public-portal（B2 段修之后多列 4 行）
+      修之前：退出码 0，输出 33 行、2073 字节
+      修之后：退出码 0，输出 37 行、2255 字节
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:2069
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:2358
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:654
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:667
+相同  不带参数（全量报告）（B2 段修之后多列 23 行）
+      修之前：退出码 0，输出 654 行、117579 字节
+      修之后：退出码 0，输出 677 行、118647 字节
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:839
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:844
+      B2 段多出来的行：apps/bid-portal/src/app/globals.css:845
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:2069
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:2358
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:654
+      B2 段多出来的行：apps/public-portal/src/app/globals.css:667
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:165
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:176
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:177
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2366
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2544
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2635
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2637
+      B2 段多出来的行：apps/supplier-portal-next/src/app/globals.css:2697
+      B2 段多出来的行：apps/supplier-portal-next/src/styles/pages/dashboard.css:175
+      B2 段多出来的行：apps/supplier-portal-next/src/styles/pages/register2.css:551
+      B2 段多出来的行：apps/web/src/app/globals.css:2858
+      B2 段多出来的行：apps/web/src/app/globals.css:293
+      B2 段多出来的行：apps/web/src/app/globals.css:348
+      B2 段多出来的行：apps/web/src/app/globals.css:349
+      B2 段多出来的行：apps/web/src/app/globals.css:4143
+      B2 段多出来的行：apps/web/src/app/globals.css:5320
+相同  --files 样式表与组件文件都有（B2 段修之后多列 6 行）
+      修之前：退出码 0，输出 78 行、8134 字节
+      修之后：退出码 0，输出 84 行、8347 字节
+      B2 段多出来的行：apps/web/src/app/globals.css:2858
+      B2 段多出来的行：apps/web/src/app/globals.css:293
+      B2 段多出来的行：apps/web/src/app/globals.css:348
+      B2 段多出来的行：apps/web/src/app/globals.css:349
+      B2 段多出来的行：apps/web/src/app/globals.css:4143
+      B2 段多出来的行：apps/web/src/app/globals.css:5320
+相同  --files 只有组件文件的目录
+      修之前：退出码 0，输出 23 行、1194 字节
+      修之后：退出码 0，输出 23 行、1194 字节
+
+==== 对照一：把修之后的脚本第二行加三个字做成副本，它与修之后的脚本比必须报「不同」（--ci 与不带参数各比一次） ====
+不同  加了三个字的副本（扮修之前） 与 仓库里的脚本（--ci）
+      副本：退出码 0，输出 6 行、194 字节
+      仓库里的脚本：退出码 0，输出 6 行、182 字节
+      原因：B2 段以外有不同
+      第 2 行起不一样：
+        副本：扫描（对照）：203 tsx · 18 css
+        仓库里的脚本：扫描：203 tsx · 18 css
+      判定：对比能报出不同（符合预期）
+不同  加了三个字的副本（扮修之前） 与 仓库里的脚本（不带参数）
+      副本：退出码 0，输出 677 行、118659 字节
+      仓库里的脚本：退出码 0，输出 677 行、118647 字节
+      原因：B2 段以外有不同
+      第 2 行起不一样：
+        副本：扫描（对照）：449 tsx · 20 css
+        仓库里的脚本：扫描：449 tsx · 20 css
+      判定：对比能报出不同（符合预期）
+
+==== 对照二：把修之后的脚本 B2 那一段截到比实际少一行（全量报告里 B2 有 29 行，head -80 改成 head -28）做成副本，让它扮「修之后」去比，必须报「不同」 ====
+不同  仓库里的脚本（扮修之前） 与 B2 截到 28 行的副本（扮修之后）（不带参数）
+      仓库里的脚本：退出码 0，输出 677 行、118647 字节
+      截短的副本：退出码 0，输出 676 行、118611 字节
+      B2 段少掉的行：apps/web/src/app/globals.css:5320
+      原因：B2 段少了 1 行
+      第 645 行起不一样：
+        仓库里的脚本：  apps/web/src/app/globals.css:5320
+        截短的副本：
+      判定：对比能报出 B2 段少了行（符合预期）
+
+临时目录已删（还在=否）
+合计：相同 9 组（其中 6 组只是 B2 段修之后多列）、不同 0 组（共 9 组）；对照一如实报了不同；对照二如实报了不同 → 退出码 0
+
+####################################################################################################
+# 七、全量报告里的 B2 段（修之前、修之后；五门户的样式表）
+####################################################################################################
+
+## 修之前：$ bash scripts/check-cgzxui-redcards.sh   （全量报告 654 行、退出码 0；这里只摘 B2 一段，共 6 行）
+    == B2 疑似扁平无方向阴影 ==
+      apps/bid-portal/src/app/globals.css:943
+      apps/public-portal/src/app/globals.css:2093
+      apps/supplier-portal-next/src/app/globals.css:2506
+      apps/supplier-portal-next/src/app/globals.css:2531
+      apps/supplier-portal-next/src/app/globals.css:4161
+      apps/supplier-portal-next/src/app/globals.css:4186
+
+## 修之后：$ bash scripts/check-cgzxui-redcards.sh   （全量报告 677 行、退出码 0；这里只摘 B2 一段，共 29 行）
+    == B2 疑似扁平无方向阴影 ==
+      apps/bid-portal/src/app/globals.css:839
+      apps/bid-portal/src/app/globals.css:844
+      apps/bid-portal/src/app/globals.css:845
+      apps/bid-portal/src/app/globals.css:943
+      apps/public-portal/src/app/globals.css:2069
+      apps/public-portal/src/app/globals.css:2093
+      apps/public-portal/src/app/globals.css:2358
+      apps/public-portal/src/app/globals.css:654
+      apps/public-portal/src/app/globals.css:667
+      apps/supplier-portal-next/src/app/globals.css:165
+      apps/supplier-portal-next/src/app/globals.css:176
+      apps/supplier-portal-next/src/app/globals.css:177
+      apps/supplier-portal-next/src/app/globals.css:2366
+      apps/supplier-portal-next/src/app/globals.css:2506
+      apps/supplier-portal-next/src/app/globals.css:2531
+      apps/supplier-portal-next/src/app/globals.css:2544
+      apps/supplier-portal-next/src/app/globals.css:2635
+      apps/supplier-portal-next/src/app/globals.css:2637
+      apps/supplier-portal-next/src/app/globals.css:2697
+      apps/supplier-portal-next/src/app/globals.css:4161
+      apps/supplier-portal-next/src/app/globals.css:4186
+      apps/supplier-portal-next/src/styles/pages/dashboard.css:175
+      apps/supplier-portal-next/src/styles/pages/register2.css:551
+      apps/web/src/app/globals.css:2858
+      apps/web/src/app/globals.css:293
+      apps/web/src/app/globals.css:348
+      apps/web/src/app/globals.css:349
+      apps/web/src/app/globals.css:4143
+      apps/web/src/app/globals.css:5320
+
+####################################################################################################
+# 八、变异自查与评审
+####################################################################################################
+变异自查（evidence/136r/修复-变异.py，另跑）的完整输出在同目录的「修复-变异-2026-12-09.log」；评审意见见「评审-第一轮.md」。
+
+用时 165 秒；临时目录已删。

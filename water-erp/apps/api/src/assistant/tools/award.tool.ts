@@ -12,14 +12,16 @@ function formatWan(value: unknown): string {
 
 /**
  * 成交结果工具（2026-11-04 数据广度补齐）：BidEvaluationResult=评标定标产物
- * （排名/总分/报价/推荐/废标）——「谁中标、成交额多少、第几名、比别家便宜多少」
+ * （排名/总分/报价/中标人与中标候选人/废标）——「谁中标、成交额多少、第几名、比别家便宜多少」
  * 此前只有台账轮次的汇总金额，项目级点名不可查。金额口径：bidPrice=元。
+ * 中标人判据＝winner 列（2026-12-08 多家中标裁定，可多行）；recommended 是委员会的
+ * 「中标候选人」标记（默认办法最多 3 名），不得当成交口径（票 81a）。
  */
 @Injectable()
 export class AwardTool implements AssistantTool {
   name = 'award';
   description =
-    '查询项目成交结果（评标定标明细：供应商排名/总分/报价/推荐中标/废标）。args: { action: "by_project"|"recent", keyword?, projectId?, limit? }——by_project 按项目名关键词查该项目全部供应商的评审排名（keyword 支持项目名简写），recent=最近生成的成交结果。问「谁中标/成交多少钱/排名」用本工具。';
+    '查询项目成交结果（评标定标明细：供应商排名/总分/报价/中标人与中标候选人/废标）。args: { action: "by_project"|"recent", keyword?, projectId?, limit? }——by_project 按项目名关键词查该项目全部供应商的评审排名（keyword 支持项目名简写），recent=最近定标的成交结果（每项目只列中标人）。问「谁中标/成交多少钱/排名」用本工具。';
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -80,7 +82,7 @@ export class AwardTool implements AssistantTool {
               score: r.averageScore != null ? Number(r.averageScore).toFixed(2) : '-',
               scoreNum: r.averageScore != null ? Number(r.averageScore) : 0,
               price: r.bidPrice != null ? formatWan(r.bidPrice) : '-',
-              note: r.disqualified ? '废标' : r.recommended ? '推荐中标' : '-',
+              note: r.disqualified ? '废标' : r.winner ? '中标人' : r.recommended ? '中标候选人' : '-',
             })),
           },
           ...(minPrice != null
@@ -98,10 +100,12 @@ export class AwardTool implements AssistantTool {
       };
     }
 
-    // default: recent（最近成交结果——按生成时间倒序，行=项目×推荐中标人）
-    /* 结果表无 companyId——公司口径穿 project 关系（轮次/项目表才有归属） */
+    // default: recent（最近成交结果——按生成时间倒序，行=项目×中标人；多家中标可多行）
+    /* 结果表无 companyId——公司口径穿 project 关系（轮次/项目表才有归属）。
+       中标人判据＝winner 列（票 81a）：recommended 是候选人标记（默认办法前三名都有），
+       按它取会把整个候选人名单当成交结果。 */
     const results = await this.prisma.bidEvaluationResult.findMany({
-      where: { recommended: true, project: { ...companyWhere, isExtractionOnly: false } },
+      where: { winner: true, project: { ...companyWhere, isExtractionOnly: false } },
       orderBy: { generatedAt: 'desc' },
       take: limit,
       include: { project: { select: { name: true, projectCode: true, stage: true } } },
@@ -121,7 +125,7 @@ export class AwardTool implements AssistantTool {
       cards: [
         {
           type: 'table',
-          title: `最近成交结果（${results.length} 项）`,
+          title: `最近成交结果（${results.length} 条）`,
           columns: [
             { key: 'project', label: '项目' },
             { key: 'supplier', label: '成交供应商' },

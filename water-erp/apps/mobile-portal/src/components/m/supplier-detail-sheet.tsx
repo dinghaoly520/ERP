@@ -322,7 +322,7 @@ export function SupplierDetailSheet({
                         <span className="text-[var(--muted-foreground)]">解密 <span className="font-semibold text-[var(--foreground)]">{b.decryptStatus || "—"}</span></span>
                         {r ? (
                           <>
-                            {r.disqualified ? <Badge tone="red">已废标</Badge> : r.recommended ? <Badge tone="green">第一候选人</Badge> : null}
+                            {r.disqualified ? <Badge tone="red">已废标</Badge> : r.winner ? <Badge tone="gold">中标</Badge> : r.recommended ? <Badge tone="green">中标候选人</Badge> : null}
                             {r.rank != null ? <Badge tone={r.rank === 1 ? "gold" : "blue"}>排名 {r.rank}</Badge> : null}
                             {r.bidPrice != null ? <span className="ml-auto font-bold tabular-nums text-[var(--foreground)]">报价 ¥{r.bidPrice.toLocaleString("zh-CN")}</span> : null}
                           </>

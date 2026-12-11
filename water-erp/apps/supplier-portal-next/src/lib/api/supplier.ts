@@ -385,7 +385,7 @@ export interface CompletedProjectRow {
   outcome: "AWARDED" | "PARTICIPATED" | "INVITED" | "ABORTED";
   awardAmount: any;
   awardRoundNo: number | null;
-  myBidPrice: string | null;
+  myBidPrice: number | string | null;
   submittedAt: string | null;
   submitStatus: string;
 }

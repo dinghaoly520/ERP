@@ -70,13 +70,14 @@ describe('SupplierService — 评价关联项目（真实参评）', () => {
       ]);
       // 结果只挂 bs1（rank 1 中标候选）；若误用 Supplier.id('s1') 匹配则两条都空
       prisma.bidEvaluationResult.findMany.mockResolvedValue([
-        { supplierId: 'bs1', rank: 1, recommended: true, disqualified: false, bidPrice: '980000.00', generatedAt: now },
+        { supplierId: 'bs1', rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: '980000.00', generatedAt: now },
       ]);
 
       const rows = await service.listEvaluationProjects('s1');
       expect(rows).toHaveLength(2);
       expect(rows[0]).toMatchObject({ projectId: 'p1', submitStatus: '已提交' });
-      expect(rows[0].result).toMatchObject({ rank: 1, recommended: true, disqualified: false, bidPrice: 980000 });
+      // 81a（2026-12-10）：result 须透出 winner 列（定标事实）——移动端弹层据此区分「中标」与「中标候选人」
+      expect(rows[0].result).toMatchObject({ rank: 1, recommended: true, winner: true, disqualified: false, bidPrice: 980000 });
       expect(rows[1].result).toBeNull();
       expect(prisma.bidEvaluationResult.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { supplierId: { in: ['bs1', 'bs2'] } } }),

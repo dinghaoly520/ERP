@@ -9,7 +9,7 @@
 #         里按指纹.txt 挑一份，拷到这台机器。
 #         做法：放进 backend.sh 要找的位置，跑 backend.sh（停删 → 导入 → 迁移 → 起）。
 #         数据库迁移不回滚——这次的迁移只是加可空列，旧代码带着新表结构能跑；以后的发布带了别的迁移时，回退前先问开发。
-#   ocr   默认 --to 取 /root/ocr/.release-prev-tag 里记的旧标签（23 步换镜像时记下的），没有这个文件就是 1.3.0。
+#   ocr   默认 --to 取 /root/ocr/.release-prev-tag 里记的旧标签（23 步换镜像时记下的）；没有这个文件就停下，得用 --to 指定（不猜 1.3.0——这台机器上第一个镜像未必是它）。
 #         旧镜像得还在本机（23 步不删旧镜像）；不在就用 --tar 指定旧镜像包，先导入。
 #         编排里挂 .env.ocr 的那两行留着不动——旧镜像不认这几个变量，没有影响。
 set -euo pipefail
@@ -108,7 +108,10 @@ detect_compose 2
 NAME="water-erp-be-ocr"
 [ -n "$TAG" ] || { [ -f "$OCR_DIR/.release-prev-tag" ] && TAG="$(tail -1 "$OCR_DIR/.release-prev-tag")"; }
 TAG="${TAG#water-erp-ocr:}"      # 记录里存的是完整镜像名，--to 也可能给成完整镜像名
-TAG="${TAG:-1.3.0}"
+if [ -z "$TAG" ]; then
+    die "不知道该退到哪个标签：--to 没给，${OCR_DIR}/.release-prev-tag 也没有（23 步换镜像时会写它，没有多半是从没在这台机器上换过）。
+看一眼 docker images water-erp-ocr 挑一个旧标签（23 步不删旧镜像，旧的多半还在），--to <标签> 给出来再跑"
+fi
 IMAGE="water-erp-ocr:${TAG}"
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     [ -n "$TAR" ] || die "本机没有旧镜像 ${IMAGE}（23 步不删旧镜像，没有的话是被清掉了）。用 --tar 指定旧镜像包（先拷到这台机器）"

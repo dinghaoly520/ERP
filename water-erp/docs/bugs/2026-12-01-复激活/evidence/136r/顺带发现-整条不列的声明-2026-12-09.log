@@ -1,0 +1,88 @@
+136r 顺带发现清点 · 2026-12-09 · B2「整条不列」的规则（带 inset、字面上带 0 0 0、带焦点环层）挡在外面、里面又有扁平层的声明
+生成：2026-12-10 10:02:35（清点脚本 evidence/136r/顺带发现-整条不列的声明.py 的完整输出；只读，退出码恒 0；头 16a50ced6）
+对着：生成时仓库里五门户的样式表（water-erp/apps/<门户>/src 下的 .css，不含 node_modules、.next、dist）
+
+五门户样式表里取到含 box-shadow 的片段 1106 处：声明 988 条，另有过渡属性里的提及 118 处（box-shadow 后面不是冒号）。声明里「整条带 inset、带 0 0 0 或带焦点环层、外侧投影里又有扁平层」的 36 条：
+
+== 一、外侧投影只有扁平层（没有方向性投影）：30 条 ==
+   按门户：bid-portal 1、expert-portal 2、public-portal 7、supplier-portal-next 2、web 18
+   bid-portal:app/globals.css:437  .neu-table tbody tr:hover
+       0 1px 3px oklch(0.55 0.03 258 / 0.06), inset 0 0 0 1px oklch(0.5 0.16 251 / 0.06)
+   expert-portal:app/globals.css:488  .neu-table tbody tr:hover
+       0 1px 3px oklch(0.55 0.03 258 / 0.06), inset 0 0 0 1px oklch(0.5 0.16 251 / 0.06)
+   expert-portal:app/globals.css:798  .exp-topbar
+       inset 0 -1px 0 oklch(1 0 0 / 0.6), 0 4px 18px oklch(0.5 0.06 258 / 0.1)
+   public-portal:app/globals.css:1114  .back-to-top
+       0 4px 20px oklch(0.5 0.16 258 / 0.1), inset 0 1px 0 oklch(1 0 0 / 0.9)
+   public-portal:app/globals.css:1171  .back-to-top:hover
+       0 8px 32px oklch(0.5 0.16 258 / 0.25), 0 0 0 4px oklch(0.5 0.16 258 / 0.06)
+   public-portal:app/globals.css:1802  .announce-side-item-rank
+       0 7px 16px color-mix(in srgb, var(--rank-color, oklch(0.5 0.16 258)) 24%, transparent), inset 0 1px 0 oklch(1 0 0 / 0.28)
+   public-portal:app/globals.css:2073  50%
+       0 14px 34px oklch(0.5 0.16 258 / 0.28), 0 0 0 6px oklch(0.5 0.16 258 / 0.06)
+   public-portal:app/globals.css:421  .value-icon
+       0 4px 16px oklch(0.5 0.16 258 / 0.08), inset 0 1px 0 oklch(1 0 0 / 0.8)
+   public-portal:app/globals.css:429  .value-icon:hover
+       0 6px 24px oklch(0.5 0.16 258 / 0.15), inset 0 1px 0 oklch(1 0 0 / 0.9)
+   public-portal:app/globals.css:564  .glass
+       0 8px 30px oklch(0.45 0.1 258 / 0.08), inset 0 1px 0 oklch(1 0 0 / 0.75)
+   supplier-portal-next:app/globals.css:2089  .neu-table tbody tr
+       0 1px 3px oklch(0.55 0.03 258 / 0.06), inset 0 0 0 1px oklch(0.5 0.16 258 / 0.06)
+   supplier-portal-next:styles/pages/register2.css:397  .reg-module
+       0 8px 24px oklch(0.4 0.04 258 / 0.055), inset 0 1px 0 oklch(1 0 0 / 0.9)
+   web:app/globals.css:1824  lected='true'] .pm-stage-node--completed
+       inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 6px 18px rgba(78, 142, 121, 0.16), 0 0 16px rgba(92, 181, 150, 0.12)
+   web:app/globals.css:1842  selected='true'] .pm-stage-node--current
+       inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 12px 26px color-mix(in oklch, var(--card-accent) 20%, transparent), 0 0 26px color-mix(in oklch, 
+   web:app/globals.css:1875  --archive-done .pm-stage-node--completed
+       inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 10px 22px rgba(85, 160, 136, 0.12)
+   web:app/globals.css:2240  .live-clock-pill
+       0 6px 20px var(--lc-glow, rgba(59,130,246,0.12)), inset 0 1px 0 rgba(255,255,255,0.6)
+   web:app/globals.css:2629  .dark .neu-table tbody tr:hover
+       0 1px 3px rgba(0, 0, 0, 0.2), inset 0 0 0 1px rgba(100, 140, 210, 0.12)
+   web:app/globals.css:2639  ble tbody tr[data-selected="true"]:hover
+       inset 2px 0 0 var(--accent-strong), 0 2px 8px rgba(0, 0, 0, 0.3)
+   web:app/globals.css:2901  .tender-btn--export
+       inset 0 1px 0 rgba(255,255,255,0.78), 0 10px 24px rgba(70,102,166,0.08)
+   web:app/globals.css:2908  .tender-btn--export:hover
+       inset 0 1px 0 rgba(255,255,255,0.84), 0 16px 34px rgba(70,102,166,0.13)
+   web:app/globals.css:4232  0%, 100%
+       0 4px 20px rgba(108, 160, 246, 0.28), inset 0 -4px 12px rgba(60, 110, 210, 0.14), inset 0 4px 8px rgba(255, 255, 255, 0.4)
+   web:app/globals.css:4239  50%
+       0 6px 26px rgba(108, 160, 246, 0.36), inset 0 -4px 12px rgba(60, 110, 210, 0.18), inset 0 4px 8px rgba(255, 255, 255, 0.5)
+   web:app/globals.css:4345  .flow-header
+       0 8px 24px rgba(57, 88, 142, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9)
+   web:app/globals.css:5604  .neu-table tbody tr:hover
+       0 1px 3px oklch(0.55 0.03 258 / 0.06), inset 0 0 0 1px oklch(0.5 0.16 251 / 0.06)
+   web:app/globals.css:5615  neu-table tbody tr[data-selected="true"]
+       inset 0 1px 0 oklch(1 0 0 / 0.9), inset 0 -1px 0 oklch(0.55 0.03 258 / 0.05), 0 2px 6px oklch(0.55 0.03 258 / 0.1)
+   web:app/globals.css:5622  ble tbody tr[data-selected="true"]:hover
+       inset 0 1px 0 oklch(1 0 0 / 0.95), inset 0 -1px 0 oklch(0.55 0.03 258 / 0.05), 0 3px 8px oklch(0.55 0.03 258 / 0.14)
+   web:app/globals.css:6704  .step-node--active .step-node__circle
+       inset 0 1px 0 oklch(1 0 0 / 0.3), 0 2px 10px oklch(0.56 0.153 251 / 0.4), 0 0 0 5px oklch(0.56 0.153 251 / 0.12)
+   web:app/globals.css:6713  0%, 100%
+       inset 0 1px 0 oklch(1 0 0 / 0.3), 0 2px 10px oklch(0.56 0.153 251 / 0.4), 0 0 0 5px oklch(0.56 0.153 251 / 0.12)
+   web:app/globals.css:6719  50%
+       inset 0 1px 0 oklch(1 0 0 / 0.3), 0 3px 14px oklch(0.56 0.153 251 / 0.5), 0 0 0 7px oklch(0.56 0.153 251 / 0.07)
+   web:app/globals.css:6823  .biz-tag:hover
+       inset 0 1px 0 oklch(1 0 0 / 0.85), 0 7px 16px color-mix(in oklab, var(--accent) 20%, transparent)
+
+== 二、另有方向性投影，扁平层是多出来的一层：6 条 ==
+   按门户：expert-portal 1、web 5
+   expert-portal:app/globals.css:427  .wb-panel
+       inset 0 1px 0 oklch(1 0 0 / 0.8), 3px 3px 14px oklch(0.5 0.06 258 / 0.18), -3px -3px 10px oklch(1 0 0 / 0.95), 0 12px 24px oklch(0.48 0.07 2
+   web:app/globals.css:3641  .asst-mini
+       inset 0 1px 0 oklch(1 0 0 / 0.6), 3px 4px 12px oklch(0.5 0.04 258 / 0.14), -2px -2px 8px oklch(1 0 0 / 0.85), 0 8px 32px oklch(0.3 0.03 258 
+   web:app/globals.css:4994  .neu-pop
+       inset 0 1px 0 oklch(1 0 0 / 0.85), 4px 4px 16px oklch(0.5 0.06 258 / 0.22), -2px -2px 6px oklch(1 0 0 / 0.5), 0 12px 32px oklch(0.48 0.07 25
+   web:app/globals.css:5810  .wb-panel
+       inset 0 1px 0 oklch(1 0 0 / 0.8), 3px 3px 14px oklch(0.5 0.06 258 / 0.18), -3px -3px 10px oklch(1 0 0 / 0.95), 0 12px 24px oklch(0.48 0.07 2
+   web:app/globals.css:6156  .chat-window
+       inset 0 1px 0 oklch(1 0 0 / 0.85), 4px 4px 16px oklch(0.5 0.06 258 / 0.18), -4px -4px 14px oklch(1 0 0 / 0.95), 0 24px 60px oklch(0.4 0.08 2
+   web:app/globals.css:6841  review-host .docx-wrapper > section.docx
+       inset 0 1px 0 oklch(1 0 0 / 0.6), 2px 2px 6px oklch(0.45 0.04 258 / 0.16), 0 10px 24px oklch(0.4 0.04 258 / 0.1)
+
+== 三、顺带：带「0 0 Npx」光晕层（只有模糊、没有偏移）的声明：47 条 ==
+   按门户：bid-portal 1、expert-portal 4、public-portal 4、supplier-portal-next 6、web 32
+
+退出码 0

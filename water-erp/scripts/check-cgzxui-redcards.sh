@@ -26,7 +26,7 @@
 # 豁免（SKILL 条款）：
 #   - <th style={{ width: N }}>（SKILL「数据表格」模板原文许可）→ B1 豁免
 #   - page-hero hairline 内联 borderTop: "1px solid oklch(…"（SKILL page-hero 示例自带）→ B1 豁免
-#   - 焦点环 0 0 0 Npx（环无方向性）→ B2 白名单（色空间仍受 H5 约束）
+#   - 焦点环 0 0 0 Npx（环无方向性；零写成 0px 也算）→ B2 白名单（色空间仍受 H5 约束）
 #   - （旧「模态浮影 0 20px 60px 白名单」已废——2026-11-11 弹窗规范后该值为 H8 硬性）
 #   - CSS 变量传递/动态宽高等需上下文判断者：B1 逐条输出由人工/台账对账
 # ─────────────────────────────────────────────────────────────────────────────
@@ -136,11 +136,23 @@ echo "──── 硬性模式（--ci 阻断级）────"
 scan_tsx "H1 bg-white" 'bg-white(/|[^a-zA-Z]|$)'
 scan_tsx "H2 border-gray-*" 'border-gray-'
 scan_tsx "H3 扁平预设阴影" 'shadow-(lg|xl|2xl|3xl)([^a-zA-Z]|$)'
-# H4 的键写法都认：裸写与赋值（boxShadow: / boxShadow =）、带引号的键（"box-shadow": / 'boxShadow':）、
-# 方括号里的计算键（["boxShadow"]: / ['box-shadow']:）；引号可以是双引号、单引号或反引号。
-# 引号要紧挨着键，所以自定义属性 "--box-shadow" 不算；后面必须跟冒号，所以数组里的 'boxShadow'、类型里的 boxShadow?: 都不算。
+# H4 的键写法都认，四类；引号可以是双引号、单引号或反引号：
+#   驼峰键，带不带厂商前缀都算——裸写与赋值（boxShadow: / boxShadow =、WebkitBoxShadow:；
+#     厂商前缀认 Webkit、Moz、ms、O 四种，webkit、moz、o 小写也认）；
+#   带引号的键（"box-shadow": / 'boxShadow':）与方括号里的计算键（["boxShadow"]: / ['box-shadow']:），后面跟冒号；
+#   方括号里的键后面跟等号（el.style["box-shadow"] = …）；
+#   setProperty("box-shadow", …)。
+# 驼峰键与 setProperty 前面不能紧挨着字母、数字、下划线、$——名字里带着这个尾巴的不算（infoBoxShadow = …、resetProperty(…)）；
+# 真写法前面是空格、花括号、点这些（el.style.boxShadow = …、{boxShadow: …}）。
+# 有意不认：自定义属性 "--box-shadow"（引号要紧挨着键，setProperty 的也一样）；带引号与计算键后面不是冒号的
+# （数组里的 'boxShadow'）与类型里的可选属性（boxShadow?:）；驼峰键不认连字符写法（box-shadow: 只会出现在字符串里的样式表文本里）；
+# setProperty 只认 "box-shadow"（"-webkit-box-shadow" 这种连字符前缀不认）；removeProperty、getPropertyValue 不是写。
+# 另：按行匹配，键与冒号（等号、括号、引号）之间换了行的不算。
 H4_QUOTE='["'"'"'`]'
-H4_PAT="(boxShadow[[:space:]]*[:=]|(\\[[[:space:]]*)?${H4_QUOTE}box-?[sS]hadow${H4_QUOTE}[[:space:]]*(\\][[:space:]]*)?:)"
+H4_CAMEL='((Webkit|webkit|Moz|moz|ms|O|o)B|b)oxShadow'
+H4_LEFT='(^|[^A-Za-z0-9_$])'  # 键的左边界：行首，或者一个不是字母、数字、下划线、$ 的字符
+H4_KEY="(${H4_CAMEL}|box-?[sS]hadow)"
+H4_PAT="(${H4_LEFT}${H4_CAMEL}[[:space:]]*[:=]|(\\[[[:space:]]*)?${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*(\\][[:space:]]*)?:|\\[[[:space:]]*${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*\\][[:space:]]*=|${H4_LEFT}setProperty[[:space:]]*\\([[:space:]]*${H4_QUOTE}box-shadow${H4_QUOTE})"
 scan_tsx "H4 内联 boxShadow" "$H4_PAT"
 scan_tsx "H6 深色蒙层" 'bg-(black|slate-9|gray-9)[0-9a-zA-Z/]*'
 scan_tsx "H7 exp-alert 幽灵类" 'exp-alert' "apps/web/"
@@ -214,10 +226,15 @@ done
 echo
 
 # B2 扁平影启发（CSS：box-shadow 声明含 0 Npx Npx 层、非 inset、非环、非模态浮影白名单）
+#   拿去比的串从 box-shadow: 起，首层前面是冒号——所以锚点是行首、冒号或逗号（只认行首或逗号时，单层的扁平影列不出来）。
+#   零偏移写成 0 或 0px 都算（只认裸 0 时，0px 8px 24px 这种单层的扁平影列不出来）。
+#   纵向偏移必须不是零：零带了单位看着像长度，不然 0px 0px 16px（光晕）、0 0px 0px 3px（焦点环）也被当成扁平影。
+#   焦点环（一层的前三个分量都是零）零带不带单位都整条不列；下面看字面的 0 0 0 是原来那条，没动。
 echo "== B2 疑似扁平无方向阴影 =="
 awk_css '
   function flat(v) {
-    return (v ~ /(^|,)[[:space:]]*0[[:space:]]+[0-9.]+px[[:space:]]+[0-9.]+px/ \
+    return (v ~ /(^|[,:])[[:space:]]*0(px)?[[:space:]]+[0-9.]*[1-9][0-9.]*px[[:space:]]+[0-9.]+px/ \
+            && v !~ /(^|[,:])[[:space:]]*0(px)?[[:space:]]+0(px)?[[:space:]]+0(px)?[[:space:]]/ \
             && v !~ /inset/ && v !~ /0 0 0/)
   }
   indecl {
@@ -257,9 +274,9 @@ awk_css '
 ' 2>/dev/null | sed "s|$ROOT/||" | head -80
 echo
 
-# B4 轻量扁平预设（shadow-sm/md）与提示项
+# B4 轻量扁平预设（shadow-sm/md）与提示项（-H：范围里只有一个组件文件时，列出的那一行也带文件名）
 echo "== B4 shadow-sm/md（提示级）=="
-grep_tsx -rnE 'shadow-(sm|md)([^a-zA-Z]|$)' 2>/dev/null | sed "s|$ROOT/||" | head -40
+grep_tsx -HrnE 'shadow-(sm|md)([^a-zA-Z]|$)' 2>/dev/null | sed "s|$ROOT/||" | head -40
 echo
 
 echo "报告完毕。基线对账：docs/cgzxui-remediation/baseline-*.txt"

@@ -17,6 +17,17 @@ import { PrismaService } from '../prisma/prisma.service';
 export const DUAL_V2_AMOUNT_UNIT = '万元';
 
 /**
+ * 投递轨道 → 入库金额单位（纯函数，2026-12-10 票 81b）：
+ * dual-v2 / dual-v3 的 SupplierBidSubmission.decryptedPrice 以万元入库（投标表单口径）；
+ * 旧轨 / 无投递 → null（读端回退旧轨密封列或锚点启发式）。
+ * 读投递报价列的端点一律经它取单位提示，不各自内联裸比版本串。
+ * （不用 resolveEnvelopeVersion：它对未知版本抛 400，会把整个列表端点带崩。）
+ */
+export function submissionAmountUnit(envelopeVersion: string | null | undefined): string | null {
+  return envelopeVersion === 'dual-v2' || envelopeVersion === 'dual-v3' ? DUAL_V2_AMOUNT_UNIT : null;
+}
+
+/**
  * 证据/纸面渲染（2026-09-14）：dual-v2 万元裸数字补单位后缀直出（「153.95 万元」）；
  * 带单位文本（「1150万元」）与不可解析自由文本（「面议」）原文直出。
  * 签字包 PDF / 开标文件包 / 归档 CSV 等法定证据件一律经此渲染——纸面金额必须自含单位。
@@ -57,7 +68,7 @@ export async function resolveOpeningAmountUnitMap(
   // P3-12（2026-11-20 全链路审查）：回退推导补 dual-v3——v3 投递同样以万元入库（无戳存量
   // 记录按元解读会差一万倍）；主写点均已盖戳，本回退仅覆盖缺戳存量与补建记录。
   const dualSet = new Set(
-    submissions.filter((s) => s.envelopeVersion === 'dual-v2' || s.envelopeVersion === 'dual-v3').map((s) => s.supplierId),
+    submissions.filter((s) => submissionAmountUnit(s.envelopeVersion)).map((s) => s.supplierId),
   );
   const stampedByBs = new Map(
     stamped

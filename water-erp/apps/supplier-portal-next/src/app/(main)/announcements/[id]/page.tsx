@@ -129,12 +129,6 @@ function fmtMeta(field: MetaField, raw: unknown): string {
   }
   return String(raw);
 }
-function metaLabelColor(f: MetaField): string {
-  if (f.key === "projectCode" || f.key === "docNo") return "var(--brand)";
-  if (f.key === "budget" || f.key === "amount") return "var(--success)";
-  if (f.date) return "var(--warning)";
-  return "var(--muted-foreground)";
-}
 function fmtAttSize(raw: unknown): string {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return "";
@@ -298,7 +292,7 @@ export default function AnnouncementDetailPage() {
               {metaFields.short.length > 0 && (() => {
                 const Chip = ({ f }: { f: MetaField }) => (
                   <span className="meta-chip">
-                    <span className="meta-chip-label" style={{ color: metaLabelColor(f) }}>{f.label}</span>
+                    <span className="meta-chip-label">{f.label}</span>
                     {/* 采购文件下载时间：新公告存区间（downloadPeriod），旧公告止点（downloadDeadline）——区间优先 */}
                     <span className="meta-chip-value">{(() => {
                       if (f.key === 'downloadDeadline') {

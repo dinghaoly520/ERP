@@ -1,0 +1,10 @@
+136q：第四位评审者其余三种页面改法（P08b、P11、P35）和一种合规写法（P04），在改了样本和判法以后的用例上跑。
+做法同前两份（/tmp 的镜像里逐个把页面改坏一处、跑、恢复）；镜像里两份用例是改过以后的（又补了钉三句原因的四条样本）。2026-12-09 17:47:08
+基线 → bid-tag-: tests 16 pass 16 fail 0｜weak-tex: tests 2 pass 2 fail 0｜
+P08b 「签名」＋模板串的简写、颜色在表达式里 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 415 行：标签的边框色没有来源（hall-tag hall-tag--sm hall-tag--success gap-1）——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边weak-tex: tests 2 pass 2 fail 0｜
+P11 三处「唱标 ≠ 投递」＋没颜色的简写 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 431 行：标签的边框色没有来源（hall-tag hall-tag--sm hall-tag--warning-plain ml-1.5）——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparweak-tex: tests 2 pass 2 fail 0｜
+P35 「已签到」＋没颜色的简写 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 498 行：标签的边框色没有来源（hall-tag hall-tag--info）——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着weak-tex: tests 2 pass 2 fail 0｜
+P04（合规）状态标签写带颜色的 border 简写 → bid-tag-: tests 16 pass 16 fail 0｜weak-tex: tests 2 pass 2 fail 0｜
+P07（对照，前一份已经红过）「签名」＋没颜色的 border 简写 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 415 行：标签的边框色没有来源（hall-tag hall-tag--sm hall-tag--success gap-1）——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边weak-tex: tests 2 pass 2 fail 0｜
+P06（对照，前一份已经红过）带颜色的简写在前、没有值的 borderColor 在后 → bid-tag-: tests 16 pass 15 fail 1｜ 第一句：大厅标签·app/(main)/my-bids/[projectId]/opening-hall/page.tsx 第 400 行：标签的边框色可能没有来源（hall-tag hall-tag--sm）——行内边框色的值不是直接写的（条件、变量），可能没有值。挂在页面上以后，没有值的项会被赋成空串，行内边框色就没了——连排在它前面的 border、borderColor 写的颜色一起；没有变体类的weak-tex: tests 2 pass 2 fail 0｜
+镜像恢复后与干净副本的差别： 无

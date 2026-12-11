@@ -461,7 +461,7 @@ export interface SupplierEvaluationProject {
   submitStatus: string;
   decryptStatus: string;
   confirmStatus: string;
-  result: { rank: number; recommended: boolean; disqualified: boolean; bidPrice: number | null; generatedAt: string } | null;
+  result: { rank: number; recommended: boolean; winner: boolean; disqualified: boolean; bidPrice: number | null; generatedAt: string } | null;
 }
 
 export function getSupplierEvaluationProjects(id: string) {

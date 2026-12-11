@@ -11,7 +11,8 @@
 # 用法：bash scripts/release/10-pack-preflight.sh [--skip-ci] [--allow-untracked] [--ocr-tag 1.4.0]
 #   --skip-ci          不查「已推送」与「CI 绿」——确实要打未推送的提交时用，清单里会记上没核对
 #   --allow-untracked  工作区里有没提交、又会被打进镜像的文件时照常往下走（清单里记下这些文件）
-#   --ocr-tag 标签     识别镜像的标签，默认 1.4.0
+#   --ocr-tag 标签     识别镜像的标签。不带就是 services/ocr/main.py 里的版本号（app = FastAPI(… version="x.y.z")）——
+#                      版本号是标签的唯一来源：改了进镜像的代码，先升版本号再出包
 #
 # 环境变量（都有默认值）：
 #   REPO          ERP 仓库根
@@ -36,18 +37,30 @@ NEED_FREE_BYTES=$((30 * 1024 * 1024 * 1024))
 err="$(umask 077; mktemp)"; on_exit "rm -f '$err'"   # 存放 git / gh 的报错原文，只在出错时取头几行给人看
 n=0
 
-SKIP_CI=0; ALLOW_UNTRACKED=0; OCR_TAG=1.4.0
+SKIP_CI=0; ALLOW_UNTRACKED=0; OCR_TAG=""; OCR_TAG_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --skip-ci) SKIP_CI=1 ;;
         --allow-untracked) ALLOW_UNTRACKED=1 ;;
-        --ocr-tag) OCR_TAG="${2:?--ocr-tag 后面要带标签}"; shift ;;
+        --ocr-tag) OCR_TAG="${2:?--ocr-tag 后面要带标签}"; OCR_TAG_SET=1; shift ;;
         -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "不认识的参数：$1（--help 看用法）" ;;
     esac
     shift
 done
-case "$OCR_TAG" in ''|*[!A-Za-z0-9._-]*) die "--ocr-tag「${OCR_TAG}」不是合法的镜像标签（只能有字母、数字、点、横线、下划线）" ;; esac
+# 标签的唯一来源是代码里的版本号（services/ocr/main.py）；显式给了 --ocr-tag 才用给的
+if [ "$OCR_TAG_SET" = 0 ]; then
+    OCR_TAG="$(ocr_service_version "$WE/services/ocr" || true)"
+    case "$OCR_TAG" in
+        '') die "读不出识别服务的版本号——${WE}/services/ocr/main.py 里应有 app = FastAPI(title=\"OCR Service\", version=\"x.y.z\") 这一行。
+请核对那一行；确实要指定标签：--ocr-tag 标签" ;;
+        *[!0-9.]*) die "识别服务的版本号是「${OCR_TAG}」，不像 x.y.z（只有数字和点）——${WE}/services/ocr/main.py。
+请核对那一行；确实要指定标签：--ocr-tag 标签" ;;
+    esac
+fi
+if [ "$OCR_TAG_SET" = 1 ]; then
+    case "$OCR_TAG" in ''|*[!A-Za-z0-9._-]*) die "--ocr-tag「${OCR_TAG}」不是合法的镜像标签（只能有字母、数字、点、横线、下划线）" ;; esac
+fi
 
 # ── 1 工具与出包脚本 ──────────────────────────────────────────────────────────
 say "1. 工具与出包脚本"
@@ -203,6 +216,52 @@ else
     ok "没有需要备份的旧包"
 fi
 
+# 同一个标签以前出过包没有：出包目录里现有的同标签识别包，和这次要出的装的是不是同一份代码。
+# 标签来自版本号，而第 1 步每一轮都重新构建识别镜像（三包同源）——识别代码没变的发布，再出一遍同标签的包是常态；
+# 代码变了、版本号没升才是问题：同一个标签不装两份不同的代码。放在备份之后：旧包先备份好再停
+say "7 附：识别镜像同标签的旧包"
+old_ocr="$DEPLOY_DIR/water-erp-ocr-${OCR_TAG}.tar"
+old="$( [ -f "$old_ocr" ] && tar_label "$old_ocr" org.opencontainers.image.revision || true)"
+if [ ! -f "$old_ocr" ]; then
+    info "出包目录里没有 water-erp-ocr-${OCR_TAG}.tar——这个标签第一次出包"
+elif [ -z "$old" ]; then
+    info "现有的 water-erp-ocr-${OCR_TAG}.tar 没有来源标签，判断不了识别代码变没变，往下走"
+elif [ "$old" = "$full" ]; then
+    info "现有的 water-erp-ocr-${OCR_TAG}.tar 就是这次提交出的（上一轮没发出去，或中途中断后重来）"
+elif ! git -C "$REPO" cat-file -e "${old}^{commit}" 2>/dev/null; then
+    warn "现有的 water-erp-ocr-${OCR_TAG}.tar 的来源提交 ${old:0:9} 在本地找不到，判断不了识别代码变没变，往下走"
+else
+    srcs="$(ocr_image_sources "$WE/services/ocr" | sed "s|^|$WE/services/ocr/|" | tr '\n' ' ')"
+    changed=""
+    if ! changed="$(git -C "$REPO" diff --name-only "$old" "$full" -- $srcs 2>/dev/null)"; then
+        warn "和现有的 water-erp-ocr-${OCR_TAG}.tar 比对没做成（git diff 没跑成），判断不了识别代码变没变，往下走"
+    else
+        changed="$(printf '%s' "$changed" | tr '\n' ' ')"
+        # 方向：这次的提交比旧包的来源新才说「新」——从旧分支出热修包时 HEAD 反而更旧，停是对的，话只说「不同」
+        if git -C "$REPO" merge-base --is-ancestor "$old" "$full" 2>/dev/null; then dirm="新"; else dirm="不同（这次的提交不比旧包的来源新——比如从旧分支出热修包）"; fi
+        if [ -z "$changed" ]; then
+            info "现有的 water-erp-ocr-${OCR_TAG}.tar（来源 ${old:0:9}）之后进镜像的文件没有变化——这次只是随三包重新构建"
+        elif [ "$OCR_TAG_SET" = 1 ]; then
+            warn "进镜像的文件和现有的 water-erp-ocr-${OCR_TAG}.tar（来源 ${old:0:9}）${dirm}：${changed% }
+按 --ocr-tag 的指定用同一个标签"
+        elif [ "$dirm" = 新 ]; then
+            die "识别镜像的代码变了，版本号没升。进镜像的文件比现有的 water-erp-ocr-${OCR_TAG}.tar（来源 ${old:0:9}）新：
+    ${changed% }
+同一个标签不装两份不同的代码。两条路：
+  · 升版本号：改 ${WE}/services/ocr/main.py 里的 version=\"…\"（两份编排里的默认标签、Dockerfile 头注释里的构建命令一并改），
+    提交、推送、等 CI 绿，从第 0 步重新开始；
+  · 确认就用这个标签（比如现有那个包没发出去、不要了）：--ocr-tag ${OCR_TAG}"
+        else
+            die "识别镜像的代码和现有的 water-erp-ocr-${OCR_TAG}.tar ${dirm}。有变化的文件：
+    ${changed% }
+同一个标签不装两份不同的代码。两条路：
+  · 升版本号：改 ${WE}/services/ocr/main.py 里的 version=\"…\"（两份编排里的默认标签、Dockerfile 头注释里的构建命令一并改），
+    提交、推送、等 CI 绿，从第 0 步重新开始；
+  · 确认就用这个标签（确认旧包作废、不再用它）：--ocr-tag ${OCR_TAG}"
+        fi
+    fi
+fi
+
 # ── 8 建本轮发布目录 ─────────────────────────────────────────────────────────
 say "8. 本轮发布目录"
 REL="$REL_ROOT/$(date +%Y%m%d-%H%M%S)-g${short}"
@@ -225,7 +284,7 @@ say "预检通过"
 cat <<EOF
      打包提交   ${short}（${fp}）
      CI         ${ci_line}
-     识别镜像   water-erp-ocr:${OCR_TAG}
+     识别镜像   water-erp-ocr:${OCR_TAG}$([ "$OCR_TAG_SET" = 1 ] || printf '（取自 main.py 的版本号）')
      发布目录   ${REL}
 
 下一步：bash $(tilde "$HERE")/11-pack-build.sh

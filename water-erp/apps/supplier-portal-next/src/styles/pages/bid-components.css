@@ -35,16 +35,16 @@
   border-radius: 999px; background: var(--sp-red); color: #fff; font-size: 10px; font-weight: 800;
   display: flex; align-items: center; justify-content: center;
 }
-.conn { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #909399; }
+.conn { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--fg-2); } /* 136s：#909399→次级文字色（白系渐变底 6.8:1） */
 .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.conn-connected { color: #67c23a; }
-.conn-reconnecting { color: #e6a23c; }
-.conn-disconnected { color: #f56c6c; }
+.conn-connected { color: #015d2d; } /* 136s：#67c23a→深绿（白底 8.06:1，与 .presence 在线态同值） */
+.conn-reconnecting { color: #895700; } /* 136s：#e6a23c→深琥珀（白底 6.13:1） */
+.conn-disconnected { color: #b3261e; } /* 136s 二轮：#f56c6c(白底 2.90)→深红——与同屏标题栏徽标断开态（已改 #b3261e）同一状态同一红 */
 .cp-reconnect { border: none; background: none; color: var(--sp-primary); font-size: 12px; font-weight: 700; cursor: pointer; padding: 0; }
 /* 消息列表/输入行的水平内衬：Vue 版由 el-card__body（20px）提供，Next 无 body 层，拆到直接子元素 */
 .msg-list { flex: 1; overflow-y: auto; min-height: 320px; padding: 10px 20px; }
-.empty { color: #999; text-align: center; padding: 40px 0; }
-.sys-tip { margin: 10px auto; padding: 3px 12px; width: fit-content; max-width: 85%; border-radius: 999px; background: #f0f2f5; color: #909399; font-size: 12px; text-align: center; }
+.empty { color: var(--fg-2); text-align: center; padding: 40px 0; } /* 136s：#999→次级文字色；大厅页本表压过 opening.css 同名规则 */
+.sys-tip { margin: 10px auto; padding: 3px 12px; width: fit-content; max-width: 85%; border-radius: 999px; background: #f0f2f5; color: var(--fg-2); font-size: 12px; text-align: center; } /* 136s：#909399→次级文字色（#f0f2f5 底 6.08:1） */
 .chat-row { display: flex; gap: 8px; margin: 12px 0; align-items: flex-start; }
 .chat-row.is-mine { flex-direction: row-reverse; }
 /* globals.css 的 .chat-row（水叮当会话列表行：凸起浅底 + hover 抬升 + active 内凹 + cursor:pointer）
@@ -57,11 +57,11 @@
 .avatar-host { background: #064ea2; }
 .bubble-col { display: flex; flex-direction: column; max-width: 74%; }
 .is-mine .bubble-col { align-items: flex-end; }
-.meta { font-size: 11px; color: #909399; margin-bottom: 3px; }
+.meta { font-size: 11px; color: var(--fg-2); margin-bottom: 3px; } /* 136s：#909399→次级文字色（白底 6.82:1） */
 .is-mine .meta { text-align: right; }
 .bubble { padding: 8px 12px; border-radius: 12px; border-top-left-radius: 3px; background: #f5f7fa; border: 1px solid #e8ebf0; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
 .is-mine .bubble { background: #064ea2; border-color: #064ea2; color: #fff; border-radius: 12px; border-top-right-radius: 3px; }
-.muted-hint { color: #e6a23c; font-size: 12px; padding: 4px 20px; flex-shrink: 0; }
+.muted-hint { color: #895700; font-size: 12px; padding: 4px 20px; flex-shrink: 0; } /* 136s：#e6a23c→深琥珀（白底 6.13:1） */
 .input-row { display: flex; gap: 8px; margin-top: 8px; padding: 0 20px 14px; flex-shrink: 0; }
 .cp-input {
   flex: 1; height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid #dce6f3;
@@ -69,7 +69,7 @@
   box-shadow: inset 1px 1px 3px oklch(0.4 0.05 258 / 0.05);
 }
 .cp-input:focus { border-color: var(--sp-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp-primary) 12%, transparent); }
-.cp-input:disabled { background: #f5f7fa; color: #aaa; }
+.cp-input:disabled { background: #f5f7fa; color: var(--fg-2); } /* 136s：#aaa→次级文字色（#f5f7fa 底 6.35:1） */
 .cp-send {
   padding: 0 20px; border: none; border-radius: 10px; background: var(--sp-primary); color: #fff;
   font-size: 13px; font-weight: 700; cursor: pointer; transition: opacity .15s;

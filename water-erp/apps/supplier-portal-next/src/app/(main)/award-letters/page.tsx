@@ -147,23 +147,23 @@ function AwardLetterListContent() {
                   <div className="space-y-2 text-sm text-gray-600">
                     {letter.content?.winnerName && (
                       <div>
-                        <span className="text-gray-400">中标单位：</span>{letter.content.winnerName}
+                        <span className="text-muted-foreground">中标单位：</span>{letter.content.winnerName}
                       </div>
                     )}
                     {letter.content?.winnerPrice && (
                       <div>
-                        <span className="text-gray-400">中标金额：</span>{letter.content.winnerPrice}
+                        <span className="text-muted-foreground">中标金额：</span>{letter.content.winnerPrice}
                       </div>
                     )}
                     <div>
-                      <span className="text-gray-400">推送时间：</span>{formatTime(letter.deliveredAt)}
+                      <span className="text-muted-foreground">推送时间：</span>{formatTime(letter.deliveredAt)}
                     </div>
                     <div>
-                      <span className="text-gray-400">查看状态：</span>{letter.receivedAt ? `已于 ${formatTime(letter.receivedAt)} 查看` : "尚未查看"}
+                      <span className="text-muted-foreground">查看状态：</span>{letter.receivedAt ? `已于 ${formatTime(letter.receivedAt)} 查看` : "尚未查看"}
                     </div>
                     {letter.signedAt && (
                       <div>
-                        <span className="text-gray-400">签收时间：</span>{formatTime(letter.signedAt)}
+                        <span className="text-muted-foreground">签收时间：</span>{formatTime(letter.signedAt)}
                       </div>
                     )}
                   </div>

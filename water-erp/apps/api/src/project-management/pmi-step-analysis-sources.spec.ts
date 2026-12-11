@@ -138,6 +138,54 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
     expect(data.timeline.join('\n')).toContain('2026-11-23 23:40 投标侧流标');
   });
 
+  it('开标评标：评审结果事实按 winner 列标注中标人/中标候选人，结论按中标人集合出（多家并列）', async () => {
+    const prisma = mkPrisma({
+      bidProject: {
+        findFirst: noop({ id: 'bp-1', stage: 'EVALUATING', openTime: new Date('2026-11-23T22:30:00Z'), deadline: new Date('2026-11-23T22:20:00Z'), evaluationMethod: 'comprehensive', riskNote: null, abortedAt: null, budget: null, ceilingPrice: null }),
+      },
+      bidEvaluationResult: {
+        // 评标结果行（按总分降序返回）——默认办法前三名都是候选人（recommended），中标人＝winner 列
+        findMany: noop([
+          { supplierName: '甲公司', totalScore: 92, averageScore: 91, bidPrice: 3980000, rank: 1, recommended: true, winner: true, disqualified: false },
+          { supplierName: '乙公司', totalScore: 90, averageScore: 89, bidPrice: 4020000, rank: 2, recommended: true, winner: true, disqualified: false },
+          { supplierName: '丙公司', totalScore: 88, averageScore: 87, bidPrice: 4050000, rank: 3, recommended: true, winner: false, disqualified: false },
+          { supplierName: '丁公司', totalScore: 0, averageScore: 0, bidPrice: null, rank: 4, recommended: false, winner: false, disqualified: true },
+        ]),
+      },
+    });
+    const data = await assembleStageSources(prisma as never, ctx({ stageKey: 'BID_EVALUATION' }));
+
+    const facts = data.facts.join('\n');
+    expect(facts).toContain('甲公司 92分/报价3,980,000元（中标人）');
+    expect(facts).toContain('乙公司 90分/报价4,020,000元（中标人）');
+    expect(facts).toContain('丙公司 88分/报价4,050,000元（中标候选人）'); // 候选人不当中标人
+    expect(facts).toContain('丁公司 0分（不合格）');
+    // 结论按 winner 集合出中标人（多家并列按名次序），不再把「评审推荐」当定标
+    expect(data.conclusions.join('\n')).toContain('中标人：甲公司、乙公司（并列中标）');
+  });
+
+  it('开标评标：单一中标人 → 结论「中标人：X（报价 N 元）」；无 winner 行 → 未产生中标人', async () => {
+    const single = mkPrisma({
+      bidProject: { findFirst: noop({ id: 'bp-1', stage: 'EVALUATING', openTime: null, deadline: null, evaluationMethod: 'comprehensive', riskNote: null, abortedAt: null, budget: null, ceilingPrice: null }) },
+      bidEvaluationResult: { findMany: noop([
+        { supplierName: '甲公司', totalScore: 92, averageScore: 91, bidPrice: 3980000, rank: 1, recommended: true, winner: true, disqualified: false },
+        { supplierName: '乙公司', totalScore: 90, averageScore: 89, bidPrice: 4020000, rank: 2, recommended: true, winner: false, disqualified: false },
+      ]) },
+    });
+    const data = await assembleStageSources(single as never, ctx({ stageKey: 'BID_EVALUATION' }));
+    expect(data.conclusions.join('\n')).toContain('中标人：甲公司（报价 3,980,000 元）');
+
+    // 没有任何 winner 行（流标/异常）→ 如实说未产生，不再回退「评审推荐」
+    const none = mkPrisma({
+      bidProject: { findFirst: noop({ id: 'bp-1', stage: 'EVALUATING', openTime: null, deadline: null, evaluationMethod: 'comprehensive', riskNote: null, abortedAt: null, budget: null, ceilingPrice: null }) },
+      bidEvaluationResult: { findMany: noop([
+        { supplierName: '甲公司', totalScore: 92, averageScore: 91, bidPrice: 3980000, rank: 1, recommended: true, winner: false, disqualified: false },
+      ]) },
+    });
+    const data2 = await assembleStageSources(none as never, ctx({ stageKey: 'BID_EVALUATION' }));
+    expect(data2.conclusions.join('\n')).toContain('评审结果未产生中标人（流标或未定标）');
+  });
+
   it('定标：中标通知书 + 成交公告构成定标链条结论', async () => {
     const prisma = mkPrisma({
       bidProject: { findFirst: noop({ id: 'bp-1', stage: 'ARCHIVED', openTime: null, deadline: null, evaluationMethod: null, riskNote: null, abortedAt: null, budget: null, ceilingPrice: null }) },

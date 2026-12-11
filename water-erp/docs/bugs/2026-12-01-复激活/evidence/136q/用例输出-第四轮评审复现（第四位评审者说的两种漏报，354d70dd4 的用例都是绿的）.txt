@@ -1,0 +1,12 @@
+136q：第四位评审者两条必改的复现——提交 354d70dd4 里的用例对下面这些改法都不报。
+做法：git archive a07228f24 取出供应商门户的 src 放在 /tmp 的镜像里（与 354d70dd4 的供应商门户只差别的会话合进来的 9 个文件），逐个把页面改坏一处、跑两份用例、恢复。2026-12-09 17:15:34
+真实源码里没有这些写法，所以界面没有问题；这里记的是用例的漏报。
+
+基线 → bid-tag-: tests 16 pass 16 fail 0｜
+P07 「签名」＋没颜色的 border 简写 → bid-tag-: tests 16 pass 16 fail 0｜
+P08 「签名」＋border: "none" → bid-tag-: tests 16 pass 16 fail 0｜
+P09 三处「与投递一致」＋没颜色的简写 → bid-tag-: tests 16 pass 16 fail 0｜
+P10 中标通知书页「已签收」＋没颜色的简写 → bid-tag-: tests 16 pass 16 fail 0｜
+P06 状态标签：带颜色的简写在前、没有值的 borderColor 在后 → bid-tag-: tests 16 pass 16 fail 0｜
+P06b 确认状态标签：同上，没有值的那一支是条件 → bid-tag-: tests 16 pass 16 fail 0｜
+镜像恢复后与干净副本的差别： 无

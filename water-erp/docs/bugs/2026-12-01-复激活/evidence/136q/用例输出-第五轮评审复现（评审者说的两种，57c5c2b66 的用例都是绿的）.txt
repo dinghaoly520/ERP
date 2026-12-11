@@ -1,0 +1,8 @@
+136q：第五位评审者的建议 1（判法变异成「可能没有值的状态粘住」，没有样本红）和存疑里的一支（行内边框色写空串，页面挂上去就是深色、用例不报），在 57c5c2b66 的用例上复现。
+做法：/tmp 的镜像里（git archive a07228f24 的页面，两份用例换成 57c5c2b66 的）逐个改坏一处、跑、恢复。2026-12-09 18:19:42
+基线 → bid-tag-: tests 16 pass 16 fail 0｜weak-tex: tests 2 pass 2 fail 0｜
+评审者的变异（用例代码）：可能没有值的状态一旦出现就不再被后面的项覆盖 → bid-tag-: tests 16 pass 16 fail 0｜weak-tex: tests 2 pass 2 fail 0｜
+页面：状态标签（没有变体类）的行内边框色写成空串 → bid-tag-: tests 16 pass 16 fail 0｜weak-tex: tests 2 pass 2 fail 0｜
+页面：状态标签（没有变体类）带颜色的简写在前、空串的边框色在后 → bid-tag-: tests 16 pass 16 fail 0｜weak-tex: tests 2 pass 2 fail 0｜
+页面（对照）：状态标签可能没有值的简写在前、带颜色的边框色在后 → bid-tag-: tests 16 pass 16 fail 0｜weak-tex: tests 2 pass 2 fail 0｜
+镜像恢复后与干净副本的差别： 无

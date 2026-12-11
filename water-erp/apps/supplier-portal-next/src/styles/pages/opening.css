@@ -32,8 +32,8 @@ body.hall-resizing { user-select: none; cursor: col-resize; }
 .name { font-weight: 700; line-height: 1.4; flex: 1; min-width: 0; }
 .meta { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 /* 在场徽标：绿色浅底 hairline 药丸（徽标不用新拟态阴影，见 .impeccable.md 反模式），左对齐 */
-.presence { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: #f0f9eb; border: 1px solid #e1f3d8; color: #529b2e; font-size: 12px; font-weight: 600; }
-.presence .num { color: #529b2e; font-weight: 800; font-variant-numeric: tabular-nums; }
+.presence { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: #f0f9eb; border: 1px solid #e1f3d8; color: #015d2d; font-size: 12px; font-weight: 600; }
+.presence .num { color: #015d2d; font-weight: 800; font-variant-numeric: tabular-nums; }
 /* 可换行：窄屏下按钮放不下时折行，不挤出卡片；下面的原因说明也靠它另起一行 */
 .actions { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 /* 按钮并排等高：primary(44px) 与 soft(38px) 并排不齐（cgzxui 反模式「保存高于取消」）——
@@ -58,11 +58,11 @@ body.hall-resizing { user-select: none; cursor: col-resize; }
 .records-card { margin-top: 16px; flex: 1; min-height: 240px; display: flex; flex-direction: column; }
 .records-head { display: flex; align-items: center; justify-content: space-between; }
 .records-title { font-weight: 600; }
-.records-count { color: #909399; font-size: 12px; font-variant-numeric: tabular-nums; }
+.records-count { color: var(--fg-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .self-tag { margin-left: 6px; }
-.stage-hint { margin-top: 8px; color: #909399; font-size: 12px; }
-.empty { padding: 40px; text-align: center; color: #999; }
-.mismatch { color: #e6a23c; font-weight: 600; }
+.stage-hint { margin-top: 8px; color: var(--fg-2); font-size: 12px; }
+.empty { padding: 40px; text-align: center; color: var(--fg-2); }
+.mismatch { color: #895700; font-weight: 600; }
 
 /* —— el-card 原生等价（hall-card）。
    Vue 端 el-card 已被 cgzxui 全局改造为无描边新拟态卡（border:none +
@@ -111,7 +111,7 @@ body.hall-resizing { user-select: none; cursor: col-resize; }
 /* 供应商名称列允许换行（原 :deep(.col-supplier .cell) 规则：el-table 单元格默认 nowrap 截断，改用整列换行而非 tooltip） */
 .hall-table .col-supplier { white-space: normal; word-break: break-all; line-height: 1.5; }
 /* el-table 空数据块（empty-text） */
-.hall-table-empty { padding: 32px 0; text-align: center; color: #909399; font-size: 12px; }
+.hall-table-empty { padding: 32px 0; text-align: center; color: var(--fg-2); font-size: 12px; }
 
 /* 唱标总表卡在左列 flex 中撑满（原 :deep(.el-card__body)/:deep(.el-table) 的 flex 链，桌面端与右列聊天面板底边对齐） */
 .records-card .hall-card__body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
@@ -178,12 +178,12 @@ body.hall-resizing { user-select: none; cursor: col-resize; }
 .rq-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 3px; border: 1px solid #d9ecff; background: #ecf5ff; font-size: 12px; line-height: 1; white-space: nowrap; }
 .rq-tag--sm { height: 20px; padding: 0 7px; }
 /* type="info" effect="plain"（已锁定 · 不可修改） */
-.rq-tag--info-plain { background: transparent; color: #909399; border-color: #d3d4d6; }
+.rq-tag--info-plain { background: transparent; color: var(--fg-2); border-color: #d3d4d6; }
 
 /* —— el-alert 原生等价（rq-alert，show-icon 由页面内 lucide 图标承担）—— */
 .rq-alert { display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 4px; font-size: 13px; line-height: 1.5; }
-.rq-alert--success { background: #f0f9eb; color: #529b2e; }
-.rq-alert--warning { background: #fdf6ec; color: #b88230; }
+.rq-alert--success { background: #f0f9eb; color: #015d2d; }
+.rq-alert--warning { background: #fdf6ec; color: #7a4d00; }
 
 /* —— el-input-number 原生等价（rq-input-number；min=0.01 / precision=2 由原生 number 步进 + 提交端 round 提供）—— */
 .rq-input-number {
@@ -194,7 +194,7 @@ body.hall-resizing { user-select: none; cursor: col-resize; }
   box-shadow: inset 1px 1px 3px oklch(0.4 0.05 258 / 0.05);
 }
 .rq-input-number:focus { border-color: var(--sp-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp-primary) 12%, transparent); }
-.rq-input-number:disabled { background: #f5f7fa; color: #aaa; }
+.rq-input-number:disabled { background: #f5f7fa; color: var(--fg-2); }
 
 /* ── 双信封 v2：解密我的投标卡片（移植自 Vue OpeningHall.vue）── */
 .decrypt-card { margin-top: 16px; }

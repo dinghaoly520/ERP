@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { assertNoCrossUnitEntry, formatAmountWithUnit, resolveOpeningAmountUnitMap } from './opening-amount-unit.util';
+import { assertNoCrossUnitEntry, formatAmountWithUnit, resolveOpeningAmountUnitMap, submissionAmountUnit } from './opening-amount-unit.util';
 
 /** 唱标金额单位解析（单一来源）——dual-v2=万元、旧轨=null（裸数字按元语义） */
 describe('resolveOpeningAmountUnitMap', () => {
@@ -18,10 +18,12 @@ describe('resolveOpeningAmountUnitMap', () => {
       { id: 'bs-1', supplierId: 'sup-1' },
       { id: 'bs-2', supplierId: 'sup-2' },
       { id: 'bs-3', supplierId: null },
+      { id: 'bs-4', supplierId: 'sup-4' },
     ]);
     prisma.supplierBidSubmission.findMany.mockResolvedValue([
       { supplierId: 'sup-1', envelopeVersion: 'dual-v2' },
       { supplierId: 'sup-2', envelopeVersion: 'legacy' },
+      { supplierId: 'sup-4', envelopeVersion: 'dual-v3' }, // P3-12：v3 同万元口径
     ]);
 
     const map = await resolveOpeningAmountUnitMap(prisma, 'p1');
@@ -29,6 +31,7 @@ describe('resolveOpeningAmountUnitMap', () => {
     expect(map.get('bs-1')).toBe('万元');
     expect(map.get('bs-2')).toBeNull();
     expect(map.get('bs-3')).toBeNull();
+    expect(map.get('bs-4')).toBe('万元');
   });
 
   it('无投标记录 → 空表', async () => {
@@ -60,6 +63,19 @@ describe('resolveOpeningAmountUnitMap', () => {
     expect(map.get('bs-1')).toBe('万元');
     expect(map.get('bs-2')).toBe('万元'); // 无戳回退推导
     expect(map.get('bs-3')).toBe('万元'); // 戳覆盖推导（legacy 推导本是 null）
+  });
+});
+
+describe('submissionAmountUnit（投递轨道 → 入库金额单位，纯函数）', () => {
+  it('dual-v2 / dual-v3 → 万元；空与其余 → null（读端回退旧轨锚点/密封列）', () => {
+    expect(submissionAmountUnit('dual-v2')).toBe('万元');
+    expect(submissionAmountUnit('dual-v3')).toBe('万元');
+    expect(submissionAmountUnit(null)).toBeNull();
+    expect(submissionAmountUnit(undefined)).toBeNull();
+    expect(submissionAmountUnit('')).toBeNull();
+    expect(submissionAmountUnit('legacy')).toBeNull();
+    // 未知版本不炸、也不当万元（读端按旧轨处理；显式拒绝归 resolveEnvelopeVersion 的调用面）
+    expect(submissionAmountUnit('dual-v4')).toBeNull();
   });
 });
 

@@ -1,0 +1,57 @@
+136q：第三位评审者的建议（行内 border 简写里带不带颜色）——先补校准样本、还没加规矩时的输出。2026-12-09 15:17:50
+做法：只补样本（值靠不住的项 5 条、边框色的来源 15 条），判法没动。
+
+✔ 样式：给标签设文字颜色的只有基础类那一条，用常规文字色（哪个样式表都算，但要是顶层规则） (89.642799ms)
+✔ 样式：四个色调的变体各有规则，底色和边框照旧按色调区分（嵌套写在基础类里也算） (10.826819ms)
+✔ 页面：标签都带着色调的变体类，自己不带带 ! 的文字颜色工具类和自带颜色的手写类、不写内联样式、不展开属性（三元里每一种结果都要查） (61.215687ms)
+✔ 页面：标签的类名直接写在标签的 className 上（不经过变量、常量、函数） (5.362599ms)
+✔ 清单没有漏：全门户写到标签的源码文件都在上面那份清单里 (115.66841ms)
+✔ 提交页：草稿恢复提示条里的文字不带自己的颜色，继承提示条的常规文字色 (133.012ms)
+✔ 提交页：小字继承的是提示条根节点的文字色——常规文字色那条是顶层规则，排在四个色调的规则之后 (15.532548ms)
+✔ 校准：共用的去注释对几个样本的处理，和这份用例按它推出来的一致——那一份以后改了规矩，这里会红，跟着改 (0.258372ms)
+✔ 校准：样式表原文里会被共用的去注释吃掉规则的写法，读样式表之前这份用例认得出；看着像、其实吃不掉的不报 (0.736575ms)
+✔ 其余标签·样式：给公告标签、大厅标签设文字颜色的只有各自基础类那一条，用常规文字色（哪个样式表都算，但要是顶层规则） (13.620265ms)
+✔ 其余标签·样式：各变体的规则还在，边框照旧按色调区分，底色照旧（透明底的只看边框）；同组的几个两两不同 (22.096639ms)
+✔ 其余标签·页面：清单里的文件中，标签带着基础类、类名每一种结果都认得出、自己不带设文字颜色的工具类和自带颜色的手写类；内联样式只写底色和边框，不展开属性；边框色有来源，底色边框不用工具类写 (31.312052ms)
+✔ 其余标签·页面：这两组标签的类名只写在标签的 className 上（不经过变量、常量、函数） (1.976257ms)
+✔ 其余标签·清单没有漏：全门户写到公告标签、大厅标签的源码文件都在上面那两份清单里 (44.025565ms)
+✔ 项目详情页：结果卡的结果标签文字直接用常规文字色，底色照旧按结果取；不带设文字颜色的工具类和自带颜色的手写类，不展开属性 (23.971832ms)
+✖ 校准：类名的每一种结果、内联样式（含各项的值是不是一定有、border 简写里写没写颜色）、底色边框的工具类、类名里的问题、边框色的来源，这份用例按样本认——认得出的列出所有结果，认不出的记成问号 (7.274857ms)
+✔ 弱化文字色只出现在图标上：全门户的源码里，text-[var(--fg-3)] 这一类（含方括号属性的写法，和 svg 画字用的 fill-／stroke-）不许用在字上 (150.545782ms)
+✔ 校准：弱化色落在哪儿，这份用例按样本认——该报的报、只有图标的不报、注释里的不算 (4.653853ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 17
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1002.347248
+
+✖ failing tests:
+
+test at src/components/__tests__/bid-tag-readability.test.tsx:2:140506
+✖ 校准：类名的每一种结果、内联样式（含各项的值是不是一定有、border 简写里写没写颜色）、底色边框的工具类、类名里的问题、边框色的来源，这份用例按样本认——认得出的列出所有结果，认不出的记成问号 (7.274857ms)
+  AssertionError [ERR_ASSERTION]: 简写里没有写颜色的也记进来
+  + actual - expected
+  
+  + []
+  - [
+  -   'border'
+  - ]
+  
+      at TestContext.<anonymous> (/home/asus/桌面/ERP/water-erp/apps/supplier-portal-next/src/components/__tests__/bid-tag-readability.test.tsx:3283:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ 'border' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+退出码 1

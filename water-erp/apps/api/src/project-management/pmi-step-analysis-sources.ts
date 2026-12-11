@@ -423,7 +423,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
     prisma.bidEvaluationResult.findMany({
       where: { projectId: bp.id },
       orderBy: { totalScore: 'desc' },
-      select: { supplierName: true, totalScore: true, averageScore: true, bidPrice: true, rank: true, recommended: true, disqualified: true },
+      select: { supplierName: true, totalScore: true, averageScore: true, bidPrice: true, rank: true, recommended: true, winner: true, disqualified: true },
     }),
     prisma.bidRound.findMany({
       where: { projectId: bp.id },
@@ -450,14 +450,20 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
       `评审结果（按总分降序）：${evalResults
         .map((r) => {
           const price = r.bidPrice != null ? `/报价${yuan(r.bidPrice)}元` : '';
-          const flag = r.disqualified ? '（不合格）' : r.recommended ? '（推荐）' : '';
+          // 中标人判据＝winner 列（票 81a）：recommended 是候选人标记（默认办法前三名都有）
+          const flag = r.disqualified ? '（不合格）' : r.winner ? '（中标人）' : r.recommended ? '（中标候选人）' : '';
           return `${cell(r.supplierName)} ${num(r.totalScore) ?? '—'}分${price}${flag}`;
         })
         .join('、')}`,
     );
-    const winner = evalResults.find((r) => r.recommended && !r.disqualified);
-    if (winner) conclusions.push(`评审推荐：${cell(winner.supplierName)}（报价 ${yuan(winner.bidPrice) ?? '—'} 元）`);
-    else conclusions.push('评审结果中无推荐候选（流标或未定标）');
+    const winners = evalResults.filter((r) => r.winner && !r.disqualified).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+    if (winners.length > 1) {
+      conclusions.push(`中标人：${winners.map((w) => cell(w.supplierName)).join('、')}（并列中标）`);
+    } else if (winners.length === 1) {
+      conclusions.push(`中标人：${cell(winners[0].supplierName)}（报价 ${yuan(winners[0].bidPrice) ?? '—'} 元）`);
+    } else {
+      conclusions.push('评审结果未产生中标人（流标或未定标）');
+    }
   }
   // 报价轮次全史（此前只取最近一轮——多轮谈判过程不可只看尾部）
   for (const r of roundRows) {

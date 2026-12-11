@@ -17,10 +17,19 @@ water-erp/apps 指向本仓库的 apps（只读）。两边用同一条命令、
 两边跑的时候标准输入都是 /dev/null（修之前的脚本在没有样式表的范围里要读到文件末尾才往下走）。
 
 两边谁的第一行不是脚本自己的标题行，算它没正常跑起来，这一组记「不同」并说明原因（免得两边同样没跑起来却被记成相同）。
-最后带一个对照：把修之后的脚本的第二行加三个字（「扫描：」改成「扫描（对照）：」）做成副本，拿它与修之后的脚本比，
-必须报「不同」——
-对照不报不同，说明这个对比本身坏了，退出码 2。
-全部相同且对照如实报了不同，退出码 0；否则 1。
+
+2026-12-09（票 136r）起有一条例外，只对报告模式里 B2 那一段：136r 让 B2 连首层的扁平影也列（evidence/136r/README.md），
+所以修之后的脚本在 B2 段允许比修之前多列——修之前列出的每一行修之后都还在，才算相同，多出来的行逐行打印出来；
+B2 段少了行，或者 B2 段以外有任何一处不同，仍算不同。拿 136p 修复之前的脚本、或 136r 修复之前的脚本当「修之前」都是这个口径
+（两处改动都叠在修之后的脚本里）。
+
+最后带两个对照，必须报「不同」：
+  对照一  把修之后的脚本第二行加三个字（「扫描：」改成「扫描（对照）：」）做成副本，拿它跟修之后的脚本比，
+          --ci 与不带参数各比一次（不带参数的输出里有 B2 段——要证明报告模式下 B2 段以外的不同照样比得出来）；
+  对照二  把 B2 那一段截到比实际少一行（全量报告里 B2 现在有 N 行，把 head -80 改成 head -N+1）做成副本，
+          让它扮「修之后」、仓库里的脚本扮「修之前」，不带参数——证明 B2 段少了行会比得出来，放行的只是「多列」。
+有一个对照不报不同，说明这个对比本身坏了，退出码 2。
+全部相同且两个对照都如实报了不同，退出码 0；否则 1。
 """
 import hashlib
 import os
@@ -29,6 +38,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NEW_SCRIPT = os.path.normpath(os.path.join(
@@ -36,9 +46,13 @@ NEW_SCRIPT = os.path.normpath(os.path.join(
 SCRIPT_REL = os.path.join('scripts', 'check-cgzxui-redcards.sh')
 TIMEOUT_S = 180
 BANNER = 'cgzxui 红牌检查 '  # 脚本第一行输出以此开头
-# 对照用的改动：第二行「扫描：N tsx · N css」里加三个字（标题行不动——「正常跑起来」认的就是它）
+# 对照一用的改动：第二行「扫描：N tsx · N css」里加三个字（标题行不动——「正常跑起来」认的就是它）
 CONTROL_FIND = 'echo "扫描：'
 CONTROL_REPL = 'echo "扫描（对照）：'
+# B2 那一段的标题行，与它的管道结尾（样式表那三段里只有 B2 带 sort | uniq）
+B2_TITLE = '== B2 疑似扁平无方向阴影 =='
+B2_TAIL = '| sort | uniq | head -80\n'
+FULL_REPORT = '不带参数（全量报告）'
 
 # （情形名，参数）
 CASES = [
@@ -48,7 +62,7 @@ CASES = [
     ('--app supplier-portal-next', ['--app', 'supplier-portal-next']),
     ('--app expert-portal', ['--app', 'expert-portal']),
     ('--app public-portal', ['--app', 'public-portal']),
-    ('不带参数（全量报告）', []),
+    (FULL_REPORT, []),
     ('--files 样式表与组件文件都有', ['--files', 'apps/web/src/components/projects/bid-confirm', 'apps/web/src/app/globals.css']),
     ('--files 只有组件文件的目录', ['--files', 'apps/web/src/components/projects/bid-confirm']),
 ]
@@ -79,12 +93,38 @@ def started(result):
     return (not timed_out) and out.startswith(BANNER)
 
 
-def compare(old_root, new_root, args):
-    """两边各跑一遍，回（两边都正常跑起来且输出与退出码逐字相同, 修之前那一遍, 修之后那一遍）。"""
-    r_old = run(old_root, args)
-    r_new = run(new_root, args)
-    ok = started(r_old) and started(r_new) and r_old[1:] == r_new[1:]
-    return ok, r_old, r_new
+def split_b2(out):
+    """把输出分成（B2 段以外的各行, B2 段里的各行）。标题行留在前一部分里（标题变了也算不同）；没有 B2 这一段时后一项是 None。"""
+    lines = out.splitlines()
+    if B2_TITLE not in lines:
+        return lines, None
+    i = lines.index(B2_TITLE)
+    j = i + 1
+    while j < len(lines) and lines[j].strip():
+        j += 1
+    return lines[:i + 1] + lines[j:], lines[i + 1:j]
+
+
+def judge(r_old, r_new):
+    """回（算不算相同, B2 段修之后多出来的行, B2 段修之后少掉的行, 不相同的原因）。"""
+    if not started(r_old) or not started(r_new):
+        return False, [], [], '有一边没有正常跑起来'
+    if r_old[1:] == r_new[1:]:  # 退出码与输出逐字相同
+        return True, [], [], ''
+    rest_old, b2_old = split_b2(r_old[2])
+    rest_new, b2_new = split_b2(r_new[2])
+    if r_old[1] != r_new[1]:
+        return False, [], [], '退出码不同'
+    if rest_old != rest_new:
+        return False, [], [], 'B2 段以外有不同'
+    if b2_old is None or b2_new is None:
+        return False, [], [], '一边有 B2 段、一边没有'
+    c_old, c_new = Counter(b2_old), Counter(b2_new)
+    lost = sorted((c_old - c_new).elements())
+    added = sorted((c_new - c_old).elements())
+    if lost:
+        return False, added, lost, 'B2 段少了 %d 行' % len(lost)
+    return True, added, [], ''
 
 
 def brief(label, result):
@@ -95,12 +135,18 @@ def brief(label, result):
     return '%s：退出码 %s，输出 %d 行、%d 字节%s' % (label, rc, len(out.splitlines()), len(out.encode('utf-8')), note)
 
 
-def show(name, ok, r_left, r_right, left='修之前', right='修之后', same_word='相同', diff_word='不同'):
-    """打印一组的两遍结果；不一样时指出从第几行起不一样。"""
-    print('%s  %s' % (same_word if ok else diff_word, name))
+def show(name, r_left, r_right, left='修之前', right='修之后', same_word='相同', diff_word='不同'):
+    """打印一组对比：判定、两遍的结果；不相同指出从第几行起不一样，B2 段多列、少掉的行逐行列出。回（算不算相同, 是否只是 B2 段多列）。"""
+    ok, added, lost, why = judge(r_left, r_right)
+    print('%s  %s%s' % (same_word if ok else diff_word, name, ('（B2 段%s多列 %d 行）' % (right, len(added))) if ok and added else ''))
     print('      ' + brief(left, r_left))
     print('      ' + brief(right, r_right))
+    for lines, word in ((added, '多出来的行'), (lost, '少掉的行')):
+        for x in lines:
+            print('      B2 段%s：%s' % (word, x.strip()))
     if not ok:
+        if why:
+            print('      原因：%s' % why)
         a, b = r_left[2].splitlines(), r_right[2].splitlines()
         for i in range(max(len(a), len(b))):
             x = a[i] if i < len(a) else '（没有这一行）'
@@ -112,6 +158,7 @@ def show(name, ok, r_left, r_right, left='修之前', right='修之后', same_wo
                 break
         if r_left[1] != r_right[1] and r_left[2] == r_right[2]:
             print('      输出相同，退出码不同')
+    return ok, ok and bool(added)
 
 
 def main():
@@ -139,6 +186,10 @@ def main():
         print('修之后的脚本里做对照要改的那一处（%s）没找到或不止一处（%d 处），做不了对照'
               % (CONTROL_FIND, new_src.count(CONTROL_FIND)), file=sys.stderr)
         return 2
+    if new_src.count(B2_TITLE) != 1 or new_src.count(B2_TAIL) != 1:
+        print('修之后的脚本里 B2 那一段（标题 %d 处、管道结尾 %d 处，应各 1 处）没找到或不止一处，做不了对照二'
+              % (new_src.count(B2_TITLE), new_src.count(B2_TAIL)), file=sys.stderr)
+        return 2
 
     tmp = tempfile.mkdtemp(prefix='136p-diff-')
     assert os.path.realpath(tmp).startswith(os.path.realpath(tempfile.gettempdir()) + os.sep + '136p-diff-')
@@ -158,30 +209,65 @@ def main():
         assert os.readlink(os.path.join(root, 'apps')) == apps
         return root
 
-    same = 0
+    same = relaxed = 0
+    full_new = None
+    control_ok = True  # 对照一两种模式都成立才成立，所以从「成立」起算、有一种不成立就翻回去
+    control2_ok = False
+    control2_done = False
     try:
         old_root = make_tree('旧', old, None)
         for name, args in CASES:
-            ok, r_old, r_new = compare(old_root, new_root, args)
+            r_old, r_new = run(old_root, args), run(new_root, args)
+            if name == FULL_REPORT:
+                full_new = r_new
+            ok, only_more = show(name, r_old, r_new)
             same += ok
-            show(name, ok, r_old, r_new)
+            relaxed += only_more
 
         print()
-        print('==== 对照：把修之后的脚本第二行加三个字做成副本，它与修之后的脚本比必须报「不同」 ====')
-        control_root = make_tree('对照', None, new_src.replace(CONTROL_FIND, CONTROL_REPL))
-        ok_c, r_a, r_b = compare(control_root, new_root, ['--ci'])
-        control_ok = (not ok_c) and started(r_a) and started(r_b) and r_a[2] != r_b[2]
-        show('加了三个字的副本 与 仓库里的脚本（参数 --ci）', ok_c, r_a, r_b,
-             left='副本', right='仓库里的脚本', same_word='✗ 相同', diff_word='不同')
-        print('      判定：%s' % ('对比能报出不同（符合预期）' if control_ok else '✗ 对比本身有问题——加了三个字也没比出来'))
+        print('==== 对照一：把修之后的脚本第二行加三个字做成副本，它与修之后的脚本比必须报「不同」（--ci 与不带参数各比一次） ====')
+        control_root = make_tree('对照一', None, new_src.replace(CONTROL_FIND, CONTROL_REPL))
+        # 两种模式各比一次：--ci 的输出里没有 B2 段；不带参数的输出里有 B2 段——例外规则只在报告模式下起作用，
+        # 所以要证明的是报告模式下 B2 段以外的不同照样比得出来。
+        # 两边都正常跑起来、输出确实不同、不同的原因正是 B2 段以外——才算对照成立（一边没跑起来不算）。
+        for args, note in ((['--ci'], '--ci'), ([], '不带参数')):
+            r_a, r_b = run(control_root, args), run(new_root, args)
+            ok_c, _ = show('加了三个字的副本（扮修之前） 与 仓库里的脚本（%s）' % note, r_a, r_b,
+                           left='副本', right='仓库里的脚本', same_word='✗ 相同', diff_word='不同')
+            this_ok = (not ok_c) and started(r_a) and started(r_b) and r_a[2] != r_b[2] and judge(r_a, r_b)[3] == 'B2 段以外有不同'
+            control_ok = control_ok and this_ok
+            print('      判定：%s' % ('对比能报出不同（符合预期）' if this_ok else '✗ 对比本身有问题——加了三个字也没比出来'))
+
+        print()
+        n_b2 = len(split_b2(full_new[2])[1] or []) if started(full_new) else 0
+        print('==== 对照二：把修之后的脚本 B2 那一段截到比实际少一行（全量报告里 B2 有 %d 行，head -80 改成 head -%d）做成副本，'
+              '让它扮「修之后」去比，必须报「不同」 ====' % (n_b2, max(n_b2 - 1, 0)))
+        if n_b2 < 1 or not started(full_new):
+            print('      对照二没做：全量报告的 B2 段没有行（或这一组没正常跑起来），没有行可截')
+        else:
+            assert new_src.count(B2_TAIL) == 1
+            control2_root = make_tree('对照二', None, new_src.replace(B2_TAIL, B2_TAIL.replace('head -80', 'head -%d' % (n_b2 - 1))))
+            # 方向不能摆反：放行的是「修之后比修之前多列」，所以让截短的副本扮「修之后」、仓库里的脚本扮「修之前」——
+            # 这样少掉的那一行才是「修之后少了」。反过来摆，多出来的一行正好落在放行范围里（2026-12-09 头一版就摆反了，被这个对照拦下）。
+            r_repo, r_copy = run(new_root, []), run(control2_root, [])
+            ok_c2, _ = show('仓库里的脚本（扮修之前） 与 B2 截到 %d 行的副本（扮修之后）（不带参数）' % (n_b2 - 1), r_repo, r_copy,
+                            left='仓库里的脚本', right='截短的副本', same_word='✗ 相同', diff_word='不同')
+            control2_done = True
+            # 两边都正常跑起来、不相同的原因正是 B2 段少了行（少的就是一行）——才算对照成立
+            ok_j, _, lost, why = judge(r_repo, r_copy)
+            control2_ok = (not ok_j) and started(r_repo) and started(r_copy) and len(lost) == 1
+            print('      判定：%s' % ('对比能报出 B2 段少了行（符合预期）' if control2_ok else '✗ 对比本身有问题——B2 段少了一行也没比出来'))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print()
     print('临时目录已删（还在=%s）' % ('是' if os.path.exists(tmp) else '否'))
-    print('合计：输出与退出码逐字相同 %d 组、不同 %d 组（共 %d 组）；对照%s → 退出码 %d' % (
-        same, len(CASES) - same, len(CASES), '如实报了不同' if control_ok else '没有报出不同',
-        0 if (same == len(CASES) and control_ok) else (2 if not control_ok else 1)))
-    return 0 if (same == len(CASES) and control_ok) else (2 if not control_ok else 1)
+    controls_ok = control_ok and (control2_ok or not control2_done)
+    print('合计：相同 %d 组（其中 %d 组只是 B2 段修之后多列）、不同 %d 组（共 %d 组）；对照一%s；对照二%s → 退出码 %d' % (
+        same, relaxed, len(CASES) - same, len(CASES),
+        '如实报了不同' if control_ok else '没有报出不同',
+        ('如实报了不同' if control2_ok else '没有报出不同') if control2_done else '没做（B2 段没有行）',
+        0 if (same == len(CASES) and controls_ok) else (2 if not controls_ok else 1)))
+    return 0 if (same == len(CASES) and controls_ok) else (2 if not controls_ok else 1)
 
 
 if __name__ == '__main__':

@@ -22,6 +22,8 @@
 
 全部符合时退出码 0，否则 1。
 （2026-12-09 修之前对着仓库里的脚本跑：B、C、D 三组不符合，见同目录的「修复-2026-12-09.log」。）
+（2026-12-09 票 136r：B2 那一段改成连首层的扁平影也列，样例 b/bad.css 第 1 行（单层扁平、rgba 色）也会被列出，
+所以 A3、E1 里 B2 的期望由 1 行改成 2 行；样例没动。136r 的来龙去脉见 evidence/136r/README.md。）
 """
 import os
 import re
@@ -38,7 +40,7 @@ DEFAULT_SCRIPT = os.path.normpath(os.path.join(
 TIMEOUT_S = 8
 
 # a/：两份组件文件——one.tsx 里 H4 一处、style={{ 两处（其中一处是表格列宽的豁免写法）、shadow-md 一处；two.tsx 里 shadow-sm 一处
-#   （B4 放两份文件：grep -r 只给一个文件时不带文件名，给两个以上才带，两份才看得出 B4 扫的是不是范围内的文件）
+#   （B4 放两份文件：136r 起一个文件也带文件名；两份都列出来，才看得出 B4 扫的是不是范围内的文件）
 ONE_TSX = '''export function S() {
   return (
     <div>
@@ -50,7 +52,8 @@ ONE_TSX = '''export function S() {
 }
 '''
 TWO_TSX = 'export const T = () => <div className="shadow-sm" />;\n'
-# b/：一份样式表——H5 一处（box-shadow 里用 rgba）、B2 一处（第二层是 0 Npx Npx、没有 inset、不是环）、B3 一处（card 类外侧框线）
+# b/：一份样式表——H5 一处（第 1 行，box-shadow 里用 rgba）、B3 一处（第 3 行，card 类外侧框线）；
+#   B2 两行——第 1 行是单层的扁平影（136r 起 B2 连首层也列）、第 2 行第二层是 0 Npx Npx、没有 inset、不是环
 ONLY_CSS = (
     '.x { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12); }\n'
     '.y { box-shadow: 0 -1px 0 oklch(1 0 0 / 0.8), 0 4px 12px oklch(0.5 0.1 258 / 0.1); }\n'
@@ -178,7 +181,7 @@ def main():
         print('==== 逐项 ====')
         record((not hung_a) and rc_a == 0, 'A1 只有样式表时不卡、退出码 0', ran(hung_a, rc_a))
         record(count(out_a, H5_COUNT) == 1, 'A2 只有样式表时 H5 照常报 1 处', '报了 %s 处' % count(out_a, H5_COUNT))
-        record(section_lines(out_a, B2_TITLE) == ['b/bad.css:2'], 'A3 只有样式表时 B2 照常列 1 行', listing(section_lines(out_a, B2_TITLE)))
+        record(section_lines(out_a, B2_TITLE) == ['b/bad.css:1', 'b/bad.css:2'], 'A3 只有样式表时 B2 照常列 2 行', listing(section_lines(out_a, B2_TITLE)))
         b3 = section_lines(out_a, B3_TITLE)
         record(b3 is not None and len(b3) == 1 and b3[0].startswith('b/bad.css:3'), 'A4 只有样式表时 B3 照常列 1 行', listing(b3))
 
@@ -205,7 +208,7 @@ def main():
             (not hung_e) and rc_e == 0
             and count(out_e, H4_COUNT) == 1 and count(out_e, H5_COUNT) == 1
             and 'a/one.tsx: 总 2 / 疑似豁免 1 / 待核 1' in (section_lines(out_e, B1_TITLE) or [])
-            and section_lines(out_e, B2_TITLE) == ['b/bad.css:2']
+            and section_lines(out_e, B2_TITLE) == ['b/bad.css:1', 'b/bad.css:2']
             and b3e is not None and len(b3e) == 1 and b3e[0].startswith('b/bad.css:3')
             and b4_ok(section_lines(out_e, B4_TITLE))
         )

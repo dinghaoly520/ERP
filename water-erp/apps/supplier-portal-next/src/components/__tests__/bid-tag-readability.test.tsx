@@ -2751,9 +2751,12 @@ test('校准：样式表原文里会被共用的去注释吃掉规则的写法�
 //    边框色跟着文字色走——文字改成常规文字色以后，「签名」「与投递一致」四个标签的边框就由绿变深了（评审抓到的）；
 //    行内边框色的值得是直接写出来的（字符串、模板串、数字，每一支都写着的三元）；写成条件、变量、函数调用的，
 //    没有值的那一支边框色又跟着文字色走——那样还得带着设了色调的变体类（第二轮评审指出的）；
-//    写成 border 简写的，值里要看得见颜色（# 或括号：var(…)、color-mix(…) 这些）才算——border: "1px solid" 里面没有颜色，
-//    边框色照样跟着文字色走；没写颜色的简写排在 borderColor 后面还会把它盖掉；写颜色名字的简写（"1px solid red"）认不出、不算
-//    （第三轮评审指出，用户 2026-12-09 裁定收）；
+//    空串、只有空白的字符串不算写着的——React 把它赋成空串，和没有值一样（第五轮评审指出的）；
+//    写成 border 简写的，值里要看得见颜色（# 或括号：var(…)、color-mix(…) 这些）才算（第三轮评审指出，用户 2026-12-09 裁定收）——
+//    看不见颜色的简写（border: "1px solid"；写颜色名字的 "1px solid red" 认不出、也算）一定生效，边框色跟着文字色走，
+//    行内样式压过变体类：带着变体类也救不回来（第四轮评审指出的第一条）；
+//    行内样式按写的顺序一项一项设下去：可能没有值的 border、borderColor 排在后面，挂到页面上以后会被赋成空串、把前面的边框色一起清掉
+//    ——带着变体类的落回变体类，没有的落回基础类、就是深色的（第四轮评审指出的第二条）；
 //    所以底色、边框不用工具类写：bg-、border- 开头的工具类压不过没分层的基础类和变体类，写和不写一样、或者只生效一半；
 //  - 清单：全门户写到这两组标签的源码文件都在清单里；
 //  - 项目详情页结果卡的结果标签（内联写法，没有自己的类）：文字颜色直接写常规文字色，不从结果对照表取
@@ -2766,9 +2769,9 @@ test('校准：样式表原文里会被共用的去注释吃掉规则的写法�
 //  让字变淡的透明度、滤镜（工具类和样式表规则）不在这里管；
 //  内联样式只认底色、边框那六个属性，别的（圆角、内边距，值为 undefined 的也算）照拦——这份用例分不清哪些会让字变色；
 //  条件块里（@media print）给标签设文字颜色照拦；结果标签的文字颜色只认 var(--foreground) 这一种写法（var(--fg) 值相同也拦）；
-//  border 简写里写颜色名字的（"1px solid red"）、颜色在模板串的表达式里的，认不出、不算边框色的来源；写的是 none 或 transparent 的，
-//  也按没写颜色报（宁可多报）——这几种要么写 borderColor，要么带变体类；反过来，值整个从变量来的（border: "var(--tag-border)"）
-//  里面有没有颜色看不见，按带着颜色算；
+//  border 简写里写颜色名字的（"1px solid red"）、颜色在模板串的表达式里的，认不出、按看不见颜色报；写的是 none 或 transparent 的，
+//  也按看不见颜色报（宁可多报，带着变体类也报）——这几种在简写里带上颜色，或者去掉这一项、改写 borderColor（带变体类救不回来）；
+//  值整个从 CSS 变量来的（border: "var(--tag-border)"）里面有没有颜色看不见，按带着颜色算；括号不一定是颜色（calc(…) 也算写了颜色）；
 //  border-top 这些分边简写不在底色、边框那六个属性里，照拦。
 
 /** 公告标签：基础类 ann-tag，或变体 ann-tag--…（--sm、--lg 是尺寸，--primary 这些是色调） */
@@ -2971,9 +2974,11 @@ function attrExpression(sf: ts.SourceFile, node: El, name: string): ts.Expressio
 }
 
 /** 内联样式一项的值一定是写着的：字符串、模板串、数字（带负号的），外面套着括号、as、非空断言的，每一支都写着的三元。
- *  条件里有一支可能没有值的、变量、函数调用、属性访问、&& || ?? 的，都不算 */
+ *  条件里有一支可能没有值的、变量、函数调用、属性访问、&& || ?? 的，都不算。
+ *  空串、只有空白的字符串也不算——React 把它赋成空串，和没有值一样（第五位评审者指出的） */
 function alwaysSet(expr: ts.Expression): boolean {
-  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr) || ts.isTemplateExpression(expr) || ts.isNumericLiteral(expr)) return true;
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text.trim() !== '';
+  if (ts.isTemplateExpression(expr) || ts.isNumericLiteral(expr)) return true;
   if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isNonNullExpression(expr)) return alwaysSet(expr.expression);
   if (ts.isPrefixUnaryExpression(expr)) return alwaysSet(expr.operand);
   if (ts.isConditionalExpression(expr)) return alwaysSet(expr.whenTrue) && alwaysSet(expr.whenFalse);
@@ -2992,9 +2997,9 @@ function writtenColor(expr: ts.Expression): boolean {
   return false;
 }
 
-/** 元素上的内联样式：没写；直接写的对象（列出各项的名字，和值靠不住的那几项 unsure——值可能没有的；border 简写里看不见颜色的，
- *  和被它盖掉的 borderColor）；认不出（写成字符串、经过变量函数、对象里有展开或有认不出的项） */
-type InlineStyle = { kind: 'none' } | { kind: 'object'; props: string[]; unsure: string[] } | { kind: 'unreadable'; why: string };
+/** 元素上的内联样式：没写；直接写的对象（列出各项的名字，值可能没有的那几项 unsure，和 border 简写里一定有值、却看不见颜色的那几项 plain）；
+ *  认不出（写成字符串、经过变量函数、对象里有展开或有认不出的项） */
+type InlineStyle = { kind: 'none' } | { kind: 'object'; props: string[]; unsure: string[]; plain: string[] } | { kind: 'unreadable'; why: string };
 function styleOf(sf: ts.SourceFile, node: El): InlineStyle {
   const expr = attrExpression(sf, node, 'style');
   if (!expr) return { kind: 'none' };
@@ -3003,6 +3008,7 @@ function styleOf(sf: ts.SourceFile, node: El): InlineStyle {
   if (!ts.isObjectLiteralExpression(inner)) return { kind: 'unreadable', why: '不是直接写的对象（经过变量、函数调用，或者是三元）' };
   const props: string[] = [];
   const unsure: string[] = [];
+  const plain: string[] = [];
   for (const p of inner.properties) {
     if (ts.isSpreadAssignment(p)) return { kind: 'unreadable', why: '的样式对象里有展开（{...}）' };
     if (!(ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))) return { kind: 'unreadable', why: '的样式对象里有认不出的项' };
@@ -3010,13 +3016,14 @@ function styleOf(sf: ts.SourceFile, node: El): InlineStyle {
     props.push(name);
     const value = ts.isPropertyAssignment(p) ? p.initializer : p.name;
     // 对象里简写的一项（{ borderColor }）：值就是那个名字
-    // border 简写里要看得见颜色才算有这一项——没写颜色（border: "1px solid"）的话，边框色跟着文字色走
-    const reliable = alwaysSet(value) && !(name === 'border' && !writtenColor(value));
-    // 没写颜色的 border 简写排在 borderColor 后面，会把前面写的颜色盖掉（按写的顺序记）
-    if (name === 'border' && !reliable && props.includes('borderColor')) unsure.push('borderColor');
-    if (!reliable) unsure.push(name);
+    if (!alwaysSet(value)) {
+      unsure.push(name);
+    } else if (name === 'border' && !writtenColor(value)) {
+      // border 简写一定生效；里面看不见颜色（border: "1px solid"）的话，边框色跟着文字色走
+      plain.push(name);
+    }
   }
-  return { kind: 'object', props, unsure };
+  return { kind: 'object', props, unsure, plain };
 }
 
 /** 一个文件里用到某一组标签的 JSX 元素：className 的某一种结果里写着这组类名的。used 是这些 className 用到的字面量 */
@@ -3087,19 +3094,37 @@ function outcomeProblems(outcome: string, family: Family, ownColor: Map<string, 
   return out;
 }
 
-/** 标签的边框色没有来源时的一句原因。来源有两个：行内样式里一定有值的边框、边框色（值是条件、变量的不算——没有值的那一支
- *  边框色又跟着文字色走）；它是标签的每一种结果里都带着这组设了色调的变体类 */
+/** 行内样式按写的顺序一项一项设下去，最后给边框色留下的是什么（只看 border、borderColor 两项，后面的盖前面的）：
+ *  'none' 没写；'colour' 一定带着颜色；'plain' 是看不见颜色的 border 简写——它一定生效；
+ *  'void' 可能没有值（写成条件、变量的，或者空串）——React 把没有值的项、空串赋成空串，行内边框色就没了，
+ *  连排在它前面的 border、borderColor 写的一起清掉，落回类里的 */
+type InlineBorder = 'none' | 'colour' | 'plain' | 'void';
+function inlineBorder(style: InlineStyle): InlineBorder {
+  let state: InlineBorder = 'none';
+  if (style.kind !== 'object') return state;
+  for (const p of style.props) {
+    if (p !== 'border' && p !== 'borderColor') continue;
+    state = style.unsure.includes(p) ? 'void' : p === 'border' && style.plain.includes(p) ? 'plain' : 'colour';
+  }
+  return state;
+}
+
+/** 标签的边框色没有来源时的一句原因。来源有两个：行内样式最后留下的一定带着颜色的边框色；标签的每一种结果里都带着这组设了色调的变体类
+ *  （行内那一项可能没有值的时候它才救得回来——看不见颜色的 border 简写一定生效，压过它） */
 function borderProblem(outcomes: string[], style: InlineStyle, family: Family): string | undefined {
-  const borderProps = style.kind === 'object' ? style.props.filter((p) => p === 'border' || p === 'borderColor') : [];
-  const inlineBorder = style.kind === 'object' && borderProps.some((p) => !style.unsure.includes(p));
+  const state = inlineBorder(style);
   const toned = new Set(TAG_VARIANTS.map(([selector]) => selector.slice(1)).filter(family.isOwn));
   const tagOutcomes = outcomes.filter(family.mention);
   const variantBorder = tagOutcomes.length > 0 && tagOutcomes.every((o) => o.split(/\s+/).some((c) => toned.has(c)));
-  if (inlineBorder || variantBorder) return undefined;
-  if (borderProps.length) {
-    return `标签的边框色可能没有来源（${outcomes.join(' ｜ ')}）——行内边框色的值不是直接写的（条件、变量），或者写的是 border 简写、里面没有写颜色（border: "1px solid"；排在 borderColor 后面的还会把它盖掉），边框色跟着文字色走，就是深色的。值直接写出来（写 borderColor，或者简写里带上颜色），或者带一个设了色调的变体类`;
+  if (state === 'colour' || (variantBorder && state !== 'plain')) return undefined;
+  const whose = `（${outcomes.join(' ｜ ')}）`;
+  if (state === 'plain') {
+    return `标签的边框色没有来源${whose}——行内写的 border 简写里看不见颜色（border: "1px solid"，或者条件里有一支是这样；写 none、transparent 的连边框也没有了）。行内样式压过变体类，边框色跟着文字色走，就是深色的，带着设了色调的变体类也没用。简写里带上颜色，或者去掉这一项、改写 borderColor`;
   }
-  return `标签的边框色没有来源（${outcomes.join(' ｜ ')}）——带一个设了色调的变体类，或者在行内样式里写 borderColor。基础类里的 border 简写让边框色跟着文字色走，文字是常规文字色，边框就是深色的`;
+  if (state === 'void') {
+    return `标签的边框色可能没有来源${whose}——行内边框色的值可能没有（写成条件、变量的，或者是空串）。挂在页面上以后，没有值的项、空串都会被赋成空串，行内边框色就没了——连排在它前面的 border、borderColor 写的颜色一起；没有变体类的边框色就落回基础类，跟着文字色走，就是深色的。值直接写出来（写 borderColor，或者简写里带上颜色），或者带一个设了色调的变体类`;
+  }
+  return `标签的边框色没有来源${whose}——带一个设了色调的变体类，或者在行内样式里写 borderColor。基础类里的 border 简写让边框色跟着文字色走，文字是常规文字色，边框就是深色的`;
 }
 
 /** 标签上的内联样式里的问题，每一条是一句原因。没写：没有问题；认不出的（写成字符串、经过变量函数、对象里有展开）报一条——
@@ -3259,13 +3284,13 @@ test('校准：类名的每一种结果、内联样式（含各项的值是不�
   // 内联样式
   const styleOfSample = (attrs: string): InlineStyle => sampleElement(`<span ${attrs} />`).style;
   assert.deepEqual(styleOfSample(''), { kind: 'none' }, '没写内联样式');
-  assert.deepEqual(styleOfSample('style={{ background: "x", borderColor: "y", borderWidth: 1 }}'), { kind: 'object', props: ['background', 'borderColor', 'borderWidth'], unsure: [] }, '直接写的对象：列出各项');
-  assert.deepEqual(styleOfSample('style={{ color: "red" }}'), { kind: 'object', props: ['color'], unsure: [] }, '写了文字颜色的也列出来（拦不拦由用例判）');
+  assert.deepEqual(styleOfSample('style={{ background: "x", borderColor: "y", borderWidth: 1 }}'), { kind: 'object', props: ['background', 'borderColor', 'borderWidth'], unsure: [], plain: [] }, '直接写的对象：列出各项');
+  assert.deepEqual(styleOfSample('style={{ color: "red" }}'), { kind: 'object', props: ['color'], unsure: [], plain: [] }, '写了文字颜色的也列出来（拦不拦由用例判）');
   assert.deepEqual(styleOfSample('style="color:red"'), { kind: 'unreadable', why: '写成了字符串' }, '写成字符串的认不出');
   assert.deepEqual(styleOfSample('style={vars}'), { kind: 'unreadable', why: '不是直接写的对象（经过变量、函数调用，或者是三元）' }, '经过变量的认不出');
   assert.deepEqual(styleOfSample('style={{ ...base, background: "x" }}'), { kind: 'unreadable', why: '的样式对象里有展开（{...}）' }, '对象里有展开的认不出');
   assert.deepEqual(styleOfSample('style={cond ? { background: "x" } : undefined}'), { kind: 'unreadable', why: '不是直接写的对象（经过变量、函数调用，或者是三元）' }, '三元的认不出');
-  assert.deepEqual(styleOfSample('style={{ [name]: "x", background: "y" }}'), { kind: 'object', props: ['[name]', 'background'], unsure: [] }, '计算出来的属性名照原样列出来（拦不拦由用例判）');
+  assert.deepEqual(styleOfSample('style={{ [name]: "x", background: "y" }}'), { kind: 'object', props: ['[name]', 'background'], unsure: [], plain: [] }, '计算出来的属性名照原样列出来（拦不拦由用例判）');
   // 内联样式的规矩：只许写底色、边框；认不出的报出来
   const inline = (attrs: string): string[] => inlineStyleProblems(styleOfSample(attrs)).map((p) => p.split('（')[0].split('——')[0]);
   assert.deepEqual(inline(''), [], '没写内联样式');
@@ -3304,12 +3329,20 @@ test('校准：类名的每一种结果、内联样式（含各项的值是不�
   assert.deepEqual(values('borderColor: "y" ?? undefined'), ['borderColor'], '??');
   assert.deepEqual(values('borderColor: undefined'), ['borderColor'], 'undefined');
   assert.deepEqual(values('background: undefined, borderColor: "y"'), ['background'], '底色的也照记（拦不拦由用例判）');
-  // 行内写的是 border 简写：值里要看得见颜色才算有这一项（简写里没写颜色，边框色跟着文字色走）
-  assert.deepEqual(values('border: "1px solid"'), ['border'], '简写里没有写颜色的也记进来');
-  assert.deepEqual(values('border: "1px solid var(--success)"'), [], '简写里带着颜色的不记');
-  assert.deepEqual(values('background: "x", borderWidth: 1'), [], '别的属性不看写没写颜色');
-  assert.deepEqual(values('borderColor: "y", border: "1px solid"'), ['borderColor', 'border'], '没写颜色的简写排在 borderColor 后面，把它盖掉了：两项都记');
-  assert.deepEqual(values('border: "1px solid", borderColor: "y"'), ['border'], '简写排在前面的盖不掉后面的 borderColor');
+  // 行内写的是 border 简写：值里要看得见颜色才算带着颜色（简写里没写颜色，边框色跟着文字色走）。一定有值、却看不见颜色的记进 plain——
+  // 这种简写一定生效（第四轮评审指出）；可能没有值的照旧记进 unsure，先后由边框色那条规矩按写的顺序算
+  const plains = (props: string): string[] => {
+    const style = styleOfSample(`style={{ ${props} }}`);
+    return style.kind === 'object' ? style.plain : ['认不出'];
+  };
+  assert.deepEqual(values('border: "1px solid"'), [], '简写里没有写颜色的：值一定有，不算靠不住');
+  assert.deepEqual(plains('border: "1px solid"'), ['border'], '简写里没有写颜色的记进看不见颜色');
+  assert.deepEqual(plains('border: "1px solid var(--success)"'), [], '简写里带着颜色的不记');
+  assert.deepEqual(plains('background: "x", borderWidth: 1'), [], '别的属性不看写没写颜色');
+  assert.deepEqual(plains('borderColor: "y"'), [], '边框色长写法不看写没写颜色');
+  assert.deepEqual(values('border: undefined'), ['border'], '可能没有值的简写记进靠不住的');
+  assert.deepEqual(plains('border: undefined'), [], '可能没有值的简写不记进看不见颜色');
+  assert.deepEqual(values('borderColor: "y", border: undefined'), ['border'], '可能没有值的简写排在 borderColor 后面：只记它自己');
   // 底色、边框的工具类
   assert.deepEqual(
     surfaceUtilities('hall-tag hall-tag--sm gap-1 bg-[color-mix(in_oklch,var(--success)_12%,transparent)] border-[color-mix(in_oklch,var(--success)_30%,transparent)]'),
@@ -3339,7 +3372,7 @@ test('校准：类名的每一种结果、内联样式（含各项的值是不�
   const border = (outcomes: string[], style: InlineStyle, family: Family): string | undefined =>
     (borderProblem(outcomes, style, family) ?? '').split('（')[0] || undefined;
   assert.equal(border(['hall-tag hall-tag--sm hall-tag--success'], { kind: 'none' }, HALL), undefined, '带着设了色调的变体类');
-  const written = (props: string[], unsure: string[] = []): InlineStyle => ({ kind: 'object', props, unsure });
+  const written = (props: string[], unsure: string[] = [], plain: string[] = []): InlineStyle => ({ kind: 'object', props, unsure, plain });
   assert.equal(border(['hall-tag hall-tag--sm'], written(['background', 'borderColor']), HALL), undefined, '行内写了边框色');
   assert.equal(border(['hall-tag hall-tag--sm'], written(['border']), HALL), undefined, '行内写了边框简写');
   assert.equal(border(['hall-tag hall-tag--success', ''], { kind: 'none' }, HALL), undefined, '另一支是空串的，只看它是标签的那几支');
@@ -3358,26 +3391,69 @@ test('校准：类名的每一种结果、内联样式（含各项的值是不�
   assert.equal(border(['hall-tag hall-tag--sm'], written(['borderColor', 'borderWidth'], ['borderWidth']), HALL), undefined, '可能没有值的是边框宽度');
   assert.equal(border(['hall-tag hall-tag--sm'], written(['borderStyle'], ['borderStyle']), HALL), '标签的边框色没有来源', '边框样式不算来源');
   assert.equal(border(['hall-tag hall-tag--sm'], written(['borderColor', 'borderWidth'], ['borderColor', 'borderWidth']), HALL), '标签的边框色可能没有来源', '写了两项、都可能没有值');
-  // 行内写的是 border 简写（第三轮评审指出）：值里要看得见颜色才算来源——简写里没写颜色，边框色照样跟着文字色走
+  // 行内写的是 border 简写（第三轮评审指出）：值里要看得见颜色才算来源——简写里没写颜色，边框色照样跟着文字色走。
+  // 这种简写一定生效，行内样式压过变体类：带着设了色调的变体类也救不回来（第四位评审者指出的第一条，原来那条样本的期望翻了过来）
   const styled = (style: string): InlineStyle => styleOfSample(style);
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid" }}'), HALL), '标签的边框色可能没有来源', '边框简写里没有写颜色');
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: `1px solid ${tone}` }}'), HALL), '标签的边框色可能没有来源', '边框简写是模板串、颜色在表达式里');
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid red" }}'), HALL), '标签的边框色可能没有来源', '边框简写里写的是颜色名字：认不出，不算');
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ borderColor: "var(--success)", border: "1px solid" }}'), HALL), '标签的边框色可能没有来源', '没写颜色的简写排在 borderColor 后面，把它盖掉了');
-  assert.equal(border(['hall-tag hall-tag--sm hall-tag--success'], styled('style={{ border: "1px solid" }}'), HALL), undefined, '简写里没有写颜色，但带着设了色调的变体类');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid" }}'), HALL), '标签的边框色没有来源', '边框简写里没有写颜色');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: `1px solid ${tone}` }}'), HALL), '标签的边框色没有来源', '边框简写是模板串、颜色在表达式里');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid red" }}'), HALL), '标签的边框色没有来源', '边框简写里写的是颜色名字：认不出，不算');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ borderColor: "var(--success)", border: "1px solid" }}'), HALL), '标签的边框色没有来源', '没写颜色的简写排在 borderColor 后面，把它盖掉了');
+  assert.equal(border(['hall-tag hall-tag--sm hall-tag--success'], styled('style={{ border: "1px solid" }}'), HALL), '标签的边框色没有来源', '简写里没有写颜色：带着设了色调的变体类也救不回来');
   assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid var(--success)" }}'), HALL), undefined, '简写里带着颜色（var）');
   assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid #b3e19d" }}'), HALL), undefined, '简写里带着颜色（十六进制）');
   assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: `1px solid color-mix(in oklch, ${tone} 30%, transparent)` }}'), HALL), undefined, '简写是模板串、字面里带着颜色（大厅里的写法）');
   assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ok ? "1px solid var(--success)" : "1px solid var(--danger)" }}'), HALL), undefined, '简写是三元、两支都带着颜色');
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ok ? "1px solid var(--success)" : "1px solid" }}'), HALL), '标签的边框色可能没有来源', '简写是三元、有一支没带颜色');
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ok ? "1px solid" : "1px solid var(--success)" }}'), HALL), '标签的边框色可能没有来源', '简写是三元、没带颜色的那一支写在前面也算');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ok ? "1px solid var(--success)" : "1px solid" }}'), HALL), '标签的边框色没有来源', '简写是三元、有一支没带颜色');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ok ? "1px solid" : "1px solid var(--success)" }}'), HALL), '标签的边框色没有来源', '简写是三元、没带颜色的那一支写在前面也算');
   assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ("1px solid var(--success)" as string) }}'), HALL), undefined, '简写套着括号、as 不碍事');
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ("1px solid" as string)! }}'), HALL), '标签的边框色可能没有来源', '简写套着括号、非空断言：里面没有颜色照记');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ("1px solid" as string)! }}'), HALL), '标签的边框色没有来源', '简写套着括号、非空断言：里面没有颜色照记');
   assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid", borderColor: "var(--success)" }}'), HALL), undefined, 'borderColor 排在简写后面：盖不掉它');
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid var(--success)", borderColor: undefined }}'), HALL), undefined, '可能没有值的 borderColor 排在后面：不影响简写里写的颜色');
-  // 这一条规矩的两头（给已有的行为补的样本，加上就是绿的）：简写里写 none、transparent 的按没写颜色报，宁可多报；
-  // 值整个从变量来的，里面有没有颜色看不见，按带着颜色算——这份用例分不清变量里装的是一个颜色还是整个简写的值
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "none" }}'), HALL), '标签的边框色可能没有来源', '简写里写的是 none：按没写颜色报（宁可多报）');
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid transparent" }}'), HALL), '标签的边框色可能没有来源', '简写里写的是 transparent：按没写颜色报（宁可多报）');
-  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "var(--tag-border)" }}'), HALL), undefined, '简写的值整个从变量来：里面有没有颜色看不见，按带着颜色算');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid var(--success)", borderColor: undefined }}'), HALL), '标签的边框色可能没有来源', '可能没有值的 borderColor 排在后面：把简写里的颜色清掉了');
+  // 这一条规矩的两头（给已有的行为补的样本，加上就是绿的）：简写里写 none、transparent 的按看不见颜色报，宁可多报；
+  // 值整个从 CSS 变量来的，里面有没有颜色看不见，按带着颜色算——这份用例分不清变量里装的是一个颜色还是整个简写的值
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "none" }}'), HALL), '标签的边框色没有来源', '简写里写的是 none：按看不见颜色报（宁可多报）');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid transparent" }}'), HALL), '标签的边框色没有来源', '简写里写的是 transparent：按看不见颜色报（宁可多报）');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "var(--tag-border)" }}'), HALL), undefined, '简写的值整个从 CSS 变量来：里面有没有颜色看不见，按带着颜色算');
+  // 按写的顺序一项一项往后算（第四位评审者指出的两条）：看不见颜色的简写一定生效，带着变体类也报；
+  // 可能没有值的项排在后面，挂到页面上以后会被赋成空串、把前面的边框色清掉——带着变体类的落回变体类，没有的落回基础类
+  assert.equal(border(['hall-tag hall-tag--sm hall-tag--success'], styled('style={{ border: "none" }}'), HALL), '标签的边框色没有来源', '写 none 的带着变体类也报：边框整个没了');
+  assert.equal(border(['hall-tag hall-tag--sm hall-tag--success'], styled('style={{ border: "1px solid", borderColor: "var(--success)" }}'), HALL), undefined, '看不见颜色的简写后面又写了 borderColor：以后面的为准');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid var(--success)", borderColor: null }}'), HALL), '标签的边框色可能没有来源', '没有值的 borderColor 排在后面：写成 null 的也一样');
+  assert.equal(border(['hall-tag hall-tag--sm hall-tag--success'], styled('style={{ border: "1px solid var(--success)", borderColor: undefined }}'), HALL), undefined, '可能没有值的 borderColor 排在后面，但带着变体类：落回变体类的边框色');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid var(--success)", borderWidth: undefined }}'), HALL), undefined, '可能没有值的是边框宽度：不影响边框色');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ borderColor: "var(--success)", border: undefined }}'), HALL), '标签的边框色可能没有来源', '可能没有值的简写排在 borderColor 后面');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ borderColor: "var(--success)", border: ok ? "1px solid" : undefined }}'), HALL), '标签的边框色可能没有来源', '简写有一支可能没有值、排在 borderColor 后面');
+  assert.equal(border(['hall-tag hall-tag--sm hall-tag--success'], styled('style={{ border: ok ? "1px solid" : undefined }}'), HALL), undefined, '简写有一支可能没有值：没生效的那一支落回变体类的边框色');
+  assert.equal(border(['hall-tag hall-tag--sm hall-tag--success', 'hall-tag hall-tag--sm'], styled('style={{ border: ok ? "1px solid" : undefined }}'), HALL), '标签的边框色可能没有来源', '简写有一支可能没有值，有一支结果没带变体类');
+  // 判法里的三处，第四位评审者说没有样本钉着（给已有的行为补的样本，加上就是绿的）
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: `${w}px solid #b3e19d` }}'), HALL), undefined, '简写是模板串、颜色在后一段的字面里');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: ("1px solid var(--success)")! }}'), HALL), undefined, '简写套着非空断言、里面带着颜色：不碍事');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: `1px solid var(--success)` }}'), HALL), undefined, '简写是没有替换的模板串：和字符串一样看');
+  // 三句原因各自指的路（第四位评审者指出：看不见颜色的简写那句原来建议「带一个设了色调的变体类」，照着做边框还是深色，会带偏人）。
+  // 给已有的行为补的样本，加上就是绿的；每一句能不能红见变异自查记录
+  const advice = (style: InlineStyle): string => borderProblem(['hall-tag hall-tag--sm'], style, HALL) ?? '';
+  const says = (why: string, text: string): boolean => why.includes(text);
+  const VARIANT_ADVICE = '带一个设了色调的变体类';
+  assert.equal(says(advice(styled('style={{ border: "1px solid" }}')), VARIANT_ADVICE), false, '看不见颜色的简写：不建议带变体类（带着也没用）');
+  assert.equal(says(advice(styled('style={{ border: "1px solid" }}')), '行内写的 border 简写里看不见颜色'), true, '看不见颜色的简写：说清是行内简写里看不见颜色');
+  assert.equal(says(advice(styled('style={{ border: "1px solid var(--success)", borderColor: undefined }}')), VARIANT_ADVICE), true, '可能没有值的排在后面：建议带变体类（救得回来）');
+  assert.equal(says(advice({ kind: 'none' }), VARIANT_ADVICE), true, '行内什么都没写：建议带变体类');
+  // 按写的顺序算的另外三个方向（第五位评审者指出：可能没有值的项排在前面、后面又写了可靠来源的这一头没有样本钉着——
+  // 把判法改成「可能没有值的状态一出现就不再被后面的项盖掉」，用例全绿）。期望都是在真实页面里量过的：
+  // 挂到页面上以后，可能没有值的项被赋成空串、等于没写；看不见颜色的简写一定生效；没有值的项排在后面会把前面的边框色清掉。
+  // 给已有的行为补的样本，加上就是绿的；能不能红见变异自查记录
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: undefined, borderColor: "var(--success)" }}'), HALL), undefined, '可能没有值的简写排在 borderColor 前面：后面的边框色是来源');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ borderColor: ok ? undefined : "var(--danger)", border: "1px solid var(--success)" }}'), HALL), undefined, '可能没有值的那一支写在前面：后面的简写是来源');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ borderColor: undefined, border: "1px solid" }}'), HALL), '标签的边框色没有来源', '可能没有值的边框色排在前面、后面是看不见颜色的简写：简写一定生效');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid", borderColor: undefined }}'), HALL), '标签的边框色可能没有来源', '看不见颜色的简写排在前面、后面是没有值的边框色：以后面的为准');
+  assert.equal(border(['hall-tag hall-tag--sm hall-tag--success'], styled('style={{ border: "1px solid", borderColor: undefined }}'), HALL), undefined, '看不见颜色的简写排在前面、后面是没有值的边框色，带着变体类：落回变体类的边框色');
+  // 值是空串、只有空白的：React 把它赋成空串，和没有值一样（第五位评审者指出的——原来当成写着的颜色，
+  // 行内边框色写空串的标签挂上去就是深色边框，用例不报）
+  assert.deepEqual(values('borderColor: ""'), ['borderColor'], '空串：和没有值一样');
+  assert.deepEqual(values('borderColor: ``'), ['borderColor'], '空的模板串：和没有值一样');
+  assert.deepEqual(values('borderColor: " "'), ['borderColor'], '只有空白的字符串：和没有值一样');
+  assert.deepEqual(values('border: ""'), ['border'], '简写是空串：和没有值一样');
+  assert.deepEqual(values('borderColor: ok ? "" : "var(--success)"'), ['borderColor'], '三元：有一支是空串');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ borderColor: "" }}'), HALL), '标签的边框色可能没有来源', '行内边框色是空串：可能没有来源');
+  assert.equal(border(['hall-tag hall-tag--sm'], styled('style={{ border: "1px solid var(--success)", borderColor: "" }}'), HALL), '标签的边框色可能没有来源', '空串的边框色排在后面：把简写里的颜色清掉了');
 });

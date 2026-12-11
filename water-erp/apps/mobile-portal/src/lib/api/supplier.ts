@@ -175,7 +175,7 @@ export type SupplierBidProject = {
   submitStatus: string;
   decryptStatus: string;
   confirmStatus: string;
-  result: { rank: number | null; recommended: boolean | null; disqualified: boolean | null; bidPrice: number | null; generatedAt: string | null } | null;
+  result: { rank: number | null; recommended: boolean | null; winner: boolean; disqualified: boolean | null; bidPrice: number | null; generatedAt: string | null } | null;
 };
 
 /** 时间线事件（注册/审核/状态变更/绩效评价/参与项目，升序） */

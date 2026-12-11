@@ -167,7 +167,7 @@ export function SupplierEvaluationDialog({
             {evalProjects.map(p => (
               <option key={p.projectId} value={p.projectId}>
                 {p.project.name}（{STAGE_LABEL[p.project.stage] ?? p.project.stage} · {p.submitStatus}
-                {p.result ? ` · 第${p.result.rank}名${p.result.recommended ? ' · 中标候选' : p.result.disqualified ? ' · 废标' : ''}` : ''}）
+                {p.result ? ` · 第${p.result.rank}名${p.result.disqualified ? ' · 废标' : p.result.winner ? ' · 中标' : p.result.recommended ? ' · 中标候选' : ''}` : ''}）
               </option>
             ))}
           </NeuSelect>

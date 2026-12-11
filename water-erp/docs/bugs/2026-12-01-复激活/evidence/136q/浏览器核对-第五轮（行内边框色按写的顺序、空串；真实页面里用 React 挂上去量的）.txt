@@ -1,0 +1,218 @@
+136q：第五位评审者的建议 1 和存疑 2 的前提，在真实页面里核对（浏览器实做，2026-12-09）。
+做法：独立的 headless Chrome（Chrome 153，无头；用的是自己另起的一个实例，不碰别的会话在用的浏览器）打开供应商门户的登录页 http://localhost:3004/login
+  （页面带着门户自己的样式表 globals），把样式表 src/styles/pages/opening.css 第 126–132 行（.hall-tag 那几条规则）原样加进页面；
+  用门户自己的 react 19.2.4、react-dom 19.2.4（从 node_modules 打包进页面，生产版和开发版各跑一遍）真的渲染 <span class="…" style={…}>字</span>，读计算样式。
+  每个例子都是新挂上去的（只看挂载这一下；更新时 React 只重设值变了的键，是第四位评审者建议 2 的事，这里没有做）。
+「写的」是 style 对象里写的内容；「挂上去以后」是浏览器里这个元素的行内声明（React 赋值以后留下的）。
+      （更正，2026-12-10：这份记录由脚本生成，脚本把 S10–S15 六行的「写的」都写成了 S1 的内容——第六位评审者指出。生成脚本已不在，这六行按各行的标题与「挂上去以后」补回；「挂上去以后」与结论行当时就是对的，没有动。）
+「边框=文字色」= 边框色和这个标签自己的文字色相同，就是本票修的那种深色边框；「和类的基准一样」= 和同一组类名不带行内样式时的边框色相同。
+两种构建的结果逐行相同。页面给的变量：success=lab(60.1467% -46.5208 27.9255), warning=lab(67.2572% 22.8799 68.6524), danger=lab(53.8415% 65.9514 44.8839), foreground=lab(16.3477% -.98893 -10.7631)。
+
+【只有基础类】不带行内样式时的边框色：常规文字色
+  S0 行内什么都没写（这一组类的边框色基准）
+      写的 （没写）
+      挂上去以后 （空）                                                                    → 边框=文字色（深），和类的基准一样
+  S1 可能没有值的简写在前、带颜色的 borderColor 在后
+      写的 { border: undefined, borderColor: "var(--success)" }
+      挂上去以后 border-color: var(--success);                                          → 边框=成功色
+  S2 可能没有值的 borderColor 在前、带颜色的简写在后
+      写的 { borderColor: undefined, border: "1px solid var(--success)" }
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S3 可能没有值的那一支写在前面、后面是带颜色的简写
+      写的 { borderColor: ok ? undefined : "var(--danger)", border: "1px solid var(--success)" }（ok 取真）
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S4 可能没有值的 borderColor 在前、看不见颜色的简写在后
+      写的 { borderColor: undefined, border: "1px solid" }
+      挂上去以后 border: 1px solid;                                                     → 边框=文字色（深），和类的基准一样
+  S5 看不见颜色的简写在前、没有值的 borderColor 在后
+      写的 { border: "1px solid", borderColor: undefined }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=文字色（深），和类的基准一样
+  S6 带颜色的简写在前、没有值的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: undefined }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=文字色（深），和类的基准一样
+  S7 borderColor 是空串
+      写的 { borderColor: "" }
+      挂上去以后 （空）                                                                    → 边框=文字色（深），和类的基准一样
+  S8 带颜色的简写在前、空串的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: "" }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=文字色（深），和类的基准一样
+  S9 看不见颜色的简写在前、空串的 borderColor 在后
+      写的 { border: "1px solid", borderColor: "" }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=文字色（深），和类的基准一样
+  S10 空串的简写在前、带颜色的 borderColor 在后
+      写的 { border: "", borderColor: "var(--success)" }
+      挂上去以后 border-color: var(--success);                                          → 边框=成功色
+  S11 看不见颜色的简写在前、null 的 borderColor 在后
+      写的 { border: "1px solid", borderColor: null }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=文字色（深），和类的基准一样
+  S12 空串的 borderColor 在前、带颜色的简写在后
+      写的 { borderColor: "", border: "1px solid var(--success)" }
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S13 带颜色的 borderColor 在前、看不见颜色的简写在后
+      写的 { borderColor: "var(--success)", border: "1px solid" }
+      挂上去以后 border: 1px solid;                                                     → 边框=文字色（深），和类的基准一样
+  S14 （参考，未处理）带颜色的简写在前、只有一个空格的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: " " }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=文字色（深），和类的基准一样
+  S15 （参考，未处理）borderColor 的值认不出（变量不存在）
+      写的 { borderColor: "var(--no-such-token)" }
+      挂上去以后 border-color: var(--no-such-token);                                    → 边框=文字色（深），和类的基准一样
+
+【基础类+尺寸变体】不带行内样式时的边框色：常规文字色
+  S0 行内什么都没写（这一组类的边框色基准）
+      写的 （没写）
+      挂上去以后 （空）                                                                    → 边框=文字色（深），和类的基准一样
+  S1 可能没有值的简写在前、带颜色的 borderColor 在后
+      写的 { border: undefined, borderColor: "var(--success)" }
+      挂上去以后 border-color: var(--success);                                          → 边框=成功色
+  S2 可能没有值的 borderColor 在前、带颜色的简写在后
+      写的 { borderColor: undefined, border: "1px solid var(--success)" }
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S3 可能没有值的那一支写在前面、后面是带颜色的简写
+      写的 { borderColor: ok ? undefined : "var(--danger)", border: "1px solid var(--success)" }（ok 取真）
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S4 可能没有值的 borderColor 在前、看不见颜色的简写在后
+      写的 { borderColor: undefined, border: "1px solid" }
+      挂上去以后 border: 1px solid;                                                     → 边框=文字色（深），和类的基准一样
+  S5 看不见颜色的简写在前、没有值的 borderColor 在后
+      写的 { border: "1px solid", borderColor: undefined }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=文字色（深），和类的基准一样
+  S6 带颜色的简写在前、没有值的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: undefined }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=文字色（深），和类的基准一样
+  S7 borderColor 是空串
+      写的 { borderColor: "" }
+      挂上去以后 （空）                                                                    → 边框=文字色（深），和类的基准一样
+  S8 带颜色的简写在前、空串的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: "" }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=文字色（深），和类的基准一样
+  S9 看不见颜色的简写在前、空串的 borderColor 在后
+      写的 { border: "1px solid", borderColor: "" }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=文字色（深），和类的基准一样
+  S10 空串的简写在前、带颜色的 borderColor 在后
+      写的 { border: "", borderColor: "var(--success)" }
+      挂上去以后 border-color: var(--success);                                          → 边框=成功色
+  S11 看不见颜色的简写在前、null 的 borderColor 在后
+      写的 { border: "1px solid", borderColor: null }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=文字色（深），和类的基准一样
+  S12 空串的 borderColor 在前、带颜色的简写在后
+      写的 { borderColor: "", border: "1px solid var(--success)" }
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S13 带颜色的 borderColor 在前、看不见颜色的简写在后
+      写的 { borderColor: "var(--success)", border: "1px solid" }
+      挂上去以后 border: 1px solid;                                                     → 边框=文字色（深），和类的基准一样
+  S14 （参考，未处理）带颜色的简写在前、只有一个空格的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: " " }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=文字色（深），和类的基准一样
+  S15 （参考，未处理）borderColor 的值认不出（变量不存在）
+      写的 { borderColor: "var(--no-such-token)" }
+      挂上去以后 border-color: var(--no-such-token);                                    → 边框=文字色（深），和类的基准一样
+
+【成功色调变体】不带行内样式时的边框色：成功色调的边（变体类写的那条）
+  S0 行内什么都没写（这一组类的边框色基准）
+      写的 （没写）
+      挂上去以后 （空）                                                                    → 边框=成功色调的边（变体类写的那条），和类的基准一样
+  S1 可能没有值的简写在前、带颜色的 borderColor 在后
+      写的 { border: undefined, borderColor: "var(--success)" }
+      挂上去以后 border-color: var(--success);                                          → 边框=成功色
+  S2 可能没有值的 borderColor 在前、带颜色的简写在后
+      写的 { borderColor: undefined, border: "1px solid var(--success)" }
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S3 可能没有值的那一支写在前面、后面是带颜色的简写
+      写的 { borderColor: ok ? undefined : "var(--danger)", border: "1px solid var(--success)" }（ok 取真）
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S4 可能没有值的 borderColor 在前、看不见颜色的简写在后
+      写的 { borderColor: undefined, border: "1px solid" }
+      挂上去以后 border: 1px solid;                                                     → 边框=文字色（深）
+  S5 看不见颜色的简写在前、没有值的 borderColor 在后
+      写的 { border: "1px solid", borderColor: undefined }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=成功色调的边（变体类写的那条），和类的基准一样
+  S6 带颜色的简写在前、没有值的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: undefined }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=成功色调的边（变体类写的那条），和类的基准一样
+  S7 borderColor 是空串
+      写的 { borderColor: "" }
+      挂上去以后 （空）                                                                    → 边框=成功色调的边（变体类写的那条），和类的基准一样
+  S8 带颜色的简写在前、空串的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: "" }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=成功色调的边（变体类写的那条），和类的基准一样
+  S9 看不见颜色的简写在前、空串的 borderColor 在后
+      写的 { border: "1px solid", borderColor: "" }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=成功色调的边（变体类写的那条），和类的基准一样
+  S10 空串的简写在前、带颜色的 borderColor 在后
+      写的 { border: "", borderColor: "var(--success)" }
+      挂上去以后 border-color: var(--success);                                          → 边框=成功色
+  S11 看不见颜色的简写在前、null 的 borderColor 在后
+      写的 { border: "1px solid", borderColor: null }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=成功色调的边（变体类写的那条），和类的基准一样
+  S12 空串的 borderColor 在前、带颜色的简写在后
+      写的 { borderColor: "", border: "1px solid var(--success)" }
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S13 带颜色的 borderColor 在前、看不见颜色的简写在后
+      写的 { borderColor: "var(--success)", border: "1px solid" }
+      挂上去以后 border: 1px solid;                                                     → 边框=文字色（深）
+  S14 （参考，未处理）带颜色的简写在前、只有一个空格的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: " " }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=成功色调的边（变体类写的那条），和类的基准一样
+  S15 （参考，未处理）borderColor 的值认不出（变量不存在）
+      写的 { borderColor: "var(--no-such-token)" }
+      挂上去以后 border-color: var(--no-such-token);                                    → 边框=文字色（深）
+
+【警示 plain 变体】不带行内样式时的边框色：警示色的边（变体类写的那条）
+  S0 行内什么都没写（这一组类的边框色基准）
+      写的 （没写）
+      挂上去以后 （空）                                                                    → 边框=警示色的边（变体类写的那条），和类的基准一样
+  S1 可能没有值的简写在前、带颜色的 borderColor 在后
+      写的 { border: undefined, borderColor: "var(--success)" }
+      挂上去以后 border-color: var(--success);                                          → 边框=成功色
+  S2 可能没有值的 borderColor 在前、带颜色的简写在后
+      写的 { borderColor: undefined, border: "1px solid var(--success)" }
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S3 可能没有值的那一支写在前面、后面是带颜色的简写
+      写的 { borderColor: ok ? undefined : "var(--danger)", border: "1px solid var(--success)" }（ok 取真）
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S4 可能没有值的 borderColor 在前、看不见颜色的简写在后
+      写的 { borderColor: undefined, border: "1px solid" }
+      挂上去以后 border: 1px solid;                                                     → 边框=文字色（深）
+  S5 看不见颜色的简写在前、没有值的 borderColor 在后
+      写的 { border: "1px solid", borderColor: undefined }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=警示色的边（变体类写的那条），和类的基准一样
+  S6 带颜色的简写在前、没有值的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: undefined }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=警示色的边（变体类写的那条），和类的基准一样
+  S7 borderColor 是空串
+      写的 { borderColor: "" }
+      挂上去以后 （空）                                                                    → 边框=警示色的边（变体类写的那条），和类的基准一样
+  S8 带颜色的简写在前、空串的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: "" }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=警示色的边（变体类写的那条），和类的基准一样
+  S9 看不见颜色的简写在前、空串的 borderColor 在后
+      写的 { border: "1px solid", borderColor: "" }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=警示色的边（变体类写的那条），和类的基准一样
+  S10 空串的简写在前、带颜色的 borderColor 在后
+      写的 { border: "", borderColor: "var(--success)" }
+      挂上去以后 border-color: var(--success);                                          → 边框=成功色
+  S11 看不见颜色的简写在前、null 的 borderColor 在后
+      写的 { border: "1px solid", borderColor: null }
+      挂上去以后 border-width: 1px; border-style: solid; border-image: none;（简写被拆开、颜色那一项没了） → 边框=警示色的边（变体类写的那条），和类的基准一样
+  S12 空串的 borderColor 在前、带颜色的简写在后
+      写的 { borderColor: "", border: "1px solid var(--success)" }
+      挂上去以后 border: 1px solid var(--success);                                      → 边框=成功色
+  S13 带颜色的 borderColor 在前、看不见颜色的简写在后
+      写的 { borderColor: "var(--success)", border: "1px solid" }
+      挂上去以后 border: 1px solid;                                                     → 边框=文字色（深）
+  S14 （参考，未处理）带颜色的简写在前、只有一个空格的 borderColor 在后
+      写的 { border: "1px solid var(--success)", borderColor: " " }
+      挂上去以后 border-top-style: ; border-top-width: ; …（简写被拆成一条条、值都是空的）              → 边框=警示色的边（变体类写的那条），和类的基准一样
+  S15 （参考，未处理）borderColor 的值认不出（变量不存在）
+      写的 { borderColor: "var(--no-such-token)" }
+      挂上去以后 border-color: var(--no-such-token);                                    → 边框=文字色（深）
+
+和用例判法对一遍（用例的样本在 bid-tag-readability.test.tsx 文件末尾的校准用例里）：
+- S1、S2、S3（可能没有值的项排在前面、后面又写了可靠来源）：四组类名下边框都是成功色——用例不报，对得上。
+- S4（可能没有值的边框色在前、看不见颜色的简写在后）、S13（带颜色的边框色在前、看不见颜色的简写在后）：边框是文字色，带着变体类也是深色——用例报「没有来源」，对得上。
+- S5、S11（看不见颜色的简写在前、没有值的边框色在后）、S9（后面是空串）、S6、S8（带颜色的简写在前、后面是没有值或空串的边框色）：没有变体类是深色，有变体类落回变体类——用例报「可能没有来源」（没有变体类才算问题），对得上。
+- S7（边框色是空串）、S12（空串的边框色在前、后面是带颜色的简写）、S10（空串的简写在前、后面是带颜色的边框色）：空串等于没写——用例把空串算「可能没有值」，对得上。
+- S14（参考）：只有一个空格的，React 赋值以前去掉首尾空白，挂上去和空串一样——用例这次把它也算进「可能没有值」。
+- S15（参考，等用户定，没有处理）：值认不出的变量，边框是深色，带着变体类也是深色——用例现在不报（长写法的值不看内容），和第四位评审者建议 1 说的一样。
+

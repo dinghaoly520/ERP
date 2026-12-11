@@ -14,6 +14,10 @@
 另有两个等价变异体：改了也不影响输出，应当仍然全绿——它们是对照组，证明这套检查不是见改动就红。
 
 先对没改坏的闸脚本跑一遍作基线（两套都应当全绿）。全部符合预期时退出码 0，否则 1。
+（2026-12-09 票 136r：闸脚本里 H4 的正则换了写法——拆成 H4_QUOTE、H4_LEFT、H4_CAMEL、H4_KEY、H4_PAT 几个变量，多认厂商前缀、
+方括号里的键后跟等号、setProperty——M7、M8、M9、M14、M15、M16、M17 这七个改 H4 的变异体，要改的那一处跟着换成新的写法，
+每个变异体改的是什么、「必须变红」的项都没变；M1–M6、M10–M13 不用动。136r 新认的几种写法由 evidence/136r/修复-变异.py 管。
+要对 136r 修复之前的脚本做这一套，用 git 历史里 136r 之前的这一份。）
 """
 import os
 import re
@@ -32,6 +36,7 @@ ITEM = re.compile(r'^(符合|不符合)  +(\S+)', re.M)
 GUARD_AWK = '  [[ ${#CSS_FILES[@]} -gt 0 ]] || return 0\n  awk "$@" "${CSS_FILES[@]}"\n'
 GUARD_GREP = '  [[ ${#TSX_FILES[@]} -gt 0 ]] || return 0\n  grep "$@" "${TSX_FILES[@]}"\n'
 H4_CALL = 'scan_tsx "H4 内联 boxShadow" "$H4_PAT"\n'
+H4_PAT_HEAD = 'H4_PAT="(${H4_LEFT}${H4_CAMEL}[[:space:]]*[:=]|'  # H4_PAT 那一行的开头：第一个分支是裸写的驼峰键（前面带左边界）
 
 # （编号，说明，查找串，替换串，验收脚本里必须变红的项，补充回归里必须变红的项，是不是等价变异）
 MUTANTS = [
@@ -50,11 +55,12 @@ MUTANTS = [
     ('M6', 'H4 的引号类里少了单引号',
      re.compile(r'^H4_QUOTE=.*$', re.M), 'H4_QUOTE=\'["`]\'', {'丁'}, {'C1', 'C2'}, False),
     ('M7', 'H4 的计算键后面不再要求冒号',
-     '(\\\\][[:space:]]*)?:)', '(\\\\][[:space:]]*)?)', set(), {'C1', 'C2'}, False),
+     '(\\\\][[:space:]]*)?:|', '(\\\\][[:space:]]*)?|', set(), {'C1', 'C2'}, False),
     ('M8', 'H4 的引号不再要求紧挨着键',
-     '${H4_QUOTE}box-?[sS]hadow${H4_QUOTE}', '${H4_QUOTE}[-a-zA-Z]*box-?[sS]hadow${H4_QUOTE}', set(), {'C1', 'C2'}, False),
+     ')?${H4_QUOTE}${H4_KEY}${H4_QUOTE}[[:space:]]*(\\\\]',
+     ')?${H4_QUOTE}[-a-zA-Z]*${H4_KEY}${H4_QUOTE}[[:space:]]*(\\\\]', set(), {'C1', 'C2'}, False),
     ('M9', 'H4 的正则里去掉了裸写那一种',
-     '(boxShadow[[:space:]]*[:=]|(', '((', {'丁'}, {'B2', 'C1', 'C2'}, False),
+     H4_PAT_HEAD, 'H4_PAT="(', {'丁'}, {'B2', 'C1', 'C2'}, False),
     ('M10', '样式表那道守卫写反了——有样式表才回空',
      GUARD_AWK, '  [[ ${#CSS_FILES[@]} -gt 0 ]] && return 0\n  awk "$@" "${CSS_FILES[@]}"\n',
      set(), {'A2', 'A3', 'A4', 'E1'}, False),
@@ -65,14 +71,14 @@ MUTANTS = [
     ('M13', 'H5 在 --ci 模式下不计（样式表里的硬性违规放行）',
      'if [[ -n "$H5_OUT" ]]; then\n', 'if [[ -n "$H5_OUT" && $CI_MODE -eq 0 ]]; then\n', set(), {'D3'}, False),
     ('M14', 'H4 的裸写那一种不再认赋值（boxShadow = …）',
-     '(boxShadow[[:space:]]*[:=]|(', '(boxShadow[[:space:]]*:|(', set(), {'C1', 'C2'}, False),
+     H4_PAT_HEAD, 'H4_PAT="(${H4_LEFT}${H4_CAMEL}[[:space:]]*:|', set(), {'C1', 'C2'}, False),
     ('M15', 'H4 带引号的键：引号与冒号之间不再允许空格',
-     '${H4_QUOTE}box-?[sS]hadow${H4_QUOTE}[[:space:]]*(\\\\][[:space:]]*)?:)',
-     '${H4_QUOTE}box-?[sS]hadow${H4_QUOTE}(\\\\][[:space:]]*)?:)', set(), {'C1', 'C2'}, False),
+     '${H4_KEY}${H4_QUOTE}[[:space:]]*(\\\\][[:space:]]*)?:|',
+     '${H4_KEY}${H4_QUOTE}(\\\\][[:space:]]*)?:|', set(), {'C1', 'C2'}, False),
     ('M16', '等价：H4 的计算键——方括号那一段本来就可以不匹配（正则里引号前面那一段是可选的），去掉方括号里的空白容忍不影响认不认',
-     '(\\\\[[[:space:]]*)?${H4_QUOTE}box', '(\\\\[)?${H4_QUOTE}box', set(), set(), True),
+     '(\\\\[[[:space:]]*)?${H4_QUOTE}${H4_KEY}', '(\\\\[)?${H4_QUOTE}${H4_KEY}', set(), set(), True),
     ('M17', 'H4 的裸写：键与冒号或等号之间不再允许空格',
-     '(boxShadow[[:space:]]*[:=]|(', '(boxShadow[:=]|(', set(), {'C1', 'C2'}, False),
+     H4_PAT_HEAD, 'H4_PAT="(${H4_LEFT}${H4_CAMEL}[:=]|', set(), {'C1', 'C2'}, False),
 ]
 
 

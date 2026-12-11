@@ -2,11 +2,16 @@
 # OCR 微服务镜像（FastAPI + RapidOCR）——生产线同构版（2026-11-05 对齐生产
 # Dockerfile.ocr 结构：BASE_IMAGE/PIP_INDEX/DEB_MIRROR 可参数化 + OCR_GPU 变体）
 #
-# 构建（CPU 版，8 核无 GPU 生产机用这个）：
-#   docker build -t water-erp-ocr:1.3.0 .
-# 构建（GPU 变体，供有 CUDA 机器；镜像约 +6GB）：
-#   docker build --build-arg OCR_GPU=1 -t water-erp-ocr:1.3.0-gpu .
-# 搬运（生产无网）：docker save water-erp-ocr:1.3.0 | gzip > water-erp-ocr-1.3.0.tar.gz
+# 标签就是版本号：main.py 里 app = FastAPI(title="OCR Service", version="x.y.z") 的 version。改了会进镜像的
+# 文件（下面 COPY 的源文件、requirements-prod.txt、本文件），先升版本号再出包——发布脚本的预检见到「代码变了、
+# 版本号没升」会停（water-erp/scripts/release/10-pack-preflight.sh）。
+#
+# 出包与上生产走发布脚本（water-erp/scripts/release/README.md）：第 1 步在本目录构建、冒烟、导出不带压缩的
+# water-erp-ocr-<版本号>.tar，后端机第 C 步导入并换容器。手工构建（CPU 版，生产机 8 核无 GPU；GPU 变体
+# 供有 CUDA 的机器，镜像约 +6GB）与手工搬运（生产无网）只在调试镜像时用：
+#   docker build -t water-erp-ocr:1.4.0 .
+#   docker build --build-arg OCR_GPU=1 -t water-erp-ocr:1.4.0-gpu .
+#   docker save -o water-erp-ocr-1.4.0.tar water-erp-ocr:1.4.0
 #
 # v1.3.0 变更（相对生产 1.0.0）：
 #   - 依赖走 requirements-prod.txt（drop pdf2image——v1.2 起代码改用 PyMuPDF，已死）
@@ -19,6 +24,9 @@
 #   text_fusion.py（去红章·分条·转正、朝向判定、多路合并——同样是顶层 import，漏拷即崩；没有新依赖，
 #   用的是 Pillow 与 numpy）。早于该日期构建的镜像不含这四个文件。服务 import 到的本地模块有没有都写进
 #   COPY，由 test_dockerfile.py 守着——再加模块时那条用例会先红。
+# v1.4.0（2026-12-09）：标签改由 main.py 的版本号决定（见文件头）。相对现网的 1.3.0（2026-11-06 构建），镜像里
+#   多出 2026-11-30 起的 online_ocr.py（在线识别）、2026-12-04 起的上面四个模块，以及这段时间识别代码的
+#   改动（上传内容外发前的图片流与注释剥离、难页补救、逐页带来源）。
 # =============================================================================
 ARG BASE_IMAGE=python:3.10-slim
 FROM ${BASE_IMAGE}

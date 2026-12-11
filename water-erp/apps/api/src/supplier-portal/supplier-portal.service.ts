@@ -23,7 +23,7 @@ import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChange
 import { assertCreditCodeChangeable } from '../supplier/credit-code-change.util';
 import { resolveEnvelopeVersion } from './envelope-version.util';
 import { assertStagedAssetIntact } from './staged-asset-gate.util';
-import { resolveOpeningAmountUnitMap } from '../bid/opening-amount-unit.util';
+import { resolveOpeningAmountUnitMap, submissionAmountUnit } from '../bid/opening-amount-unit.util';
 import { decryptBuffer, streamToBuffer } from '../announcement/bid-document.crypto';
 import { unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
 import { sealField, openField } from '../common/crypto/field-crypto';
@@ -2228,16 +2228,18 @@ export class SupplierPortalService {
         (project as any).myIntentConfirmedAt = intent?.confirmedAt ?? null;
         Object.assign(project as any, this.intentStateOf(project, intent?.confirmedAt ?? null, !!submitted));
       }
+      // 名册（BidSupplier）成员判定：澄清答疑剥离与采购邀请书文件预览共用（136j）——
+      // 两者都只对本项目投标成员开放。
+      const member = supplierId
+        ? await this.prisma.bidSupplier.findFirst({
+            where: { projectId: id, supplierId },
+            select: { id: true },
+          })
+        : null;
       // 澄清答疑记录仅本项目投标成员可见——非成员（浏览机会的供应商）剥离，
       // 防评标期澄清答复（可能含他方商务信息）泄露给任意登录供应商（评标保密）。
-      if (supplierId) {
-        const member = await this.prisma.bidSupplier.findFirst({
-          where: { projectId: id, supplierId },
-          select: { id: true },
-        });
-        if (!member) {
-          project.clarifications = [];
-        }
+      if (supplierId && !member) {
+        project.clarifications = [];
       }
       // 脱敏：供应商提问(type=question)的 issuer 含竞对企业名，开标前属保密信息（防串标/围标）；
       // 管理端发起的澄清/通知(type=clarification 等)保留 issuer。
@@ -2274,7 +2276,9 @@ export class SupplierPortalService {
       // 无关联公告时（谈判/邀请采购以邀请书代替公告）：优先挂采购邀请书 DOCX（:3005 邀请流程
       // 导出落 MinIO 的公文，key=general/invitation/{业务编号}/{ts}.docx），详情页在线预览原文；
       // 无邀请书文件时退回 RSVP 回执摘要（title + summary 结构化字段）。
-      if (!announcement) {
+      // 136j：文件预览只挂名册（BidSupplier）内的受邀供应商——下载口本就只放行受邀，
+      // 名册外（公司归属可见）挂了必然 403；RSVP 回退按本人回执自滤，不受此限。
+      if (!announcement && member) {
         const codes = await this.resolveAnnouncementCodes(project);
         const letterAsset = codes.length > 0
           ? await this.prisma.fileAsset.findFirst({
@@ -3735,6 +3739,23 @@ export class SupplierPortalService {
   }
 
   /**
+   * 本人投递报价（元侧展示归一，票 81b 2026-12-10）：双信封行（dual-v2/v3）读开标解密回写的
+   * decryptedPrice（万元入库，经 parseAmountToYuan 按单位口径换算——不裸乘）；未解密为 null
+   * （密封设计，开标前流标照旧「—」）。旧轨读密封 bidPrice 解封（单位隐含在自由文本，原文直出）。
+   * 与 getMyOpeningRecord 的 submittedBidPriceInYuan 同口径。
+   */
+  private ownSubmittedPrice(
+    sub: { bidPrice: string | null; decryptedPrice: string | null; envelopeVersion: string | null } | null | undefined,
+  ): number | string | null {
+    if (!sub) return null;
+    const unit = submissionAmountUnit(sub.envelopeVersion);
+    if (unit) {
+      return sub.decryptedPrice ? parseAmountToYuan(sub.decryptedPrice, { unitHint: unit }) : null;
+    }
+    return sub.bidPrice ? openField(sub.bidPrice, process.env.KMS_SECRET!) : null;
+  }
+
+  /**
    * 已完成项目：该供应商参与（曾进入候选名单）且项目已完结（ARCHIVED 归档 / ABORTED 流标）的
    * 合作历史。含本人投递状态与中标结果（中标结果取自 assembleOutcomeFacts：评标结果与中标通知书投递）。
    */
@@ -3759,17 +3780,17 @@ export class SupplierPortalService {
     // 采购域（projectId 外键引 Project 表），与 BidProject id 零交集，bid 项目恒不命中。
     const outcomeFacts = await this.assembleOutcomeFacts(supplierId, rows.map((r) => r.projectId));
 
-    // 本人有效投递（submitted 状态）
+    // 本人有效投递（submitted 状态）——decryptedPrice/envelopeVersion 供「我的报价」双轨取数（81b）
     const subs = await this.prisma.supplierBidSubmission.findMany({
       where: { supplierId, projectId: { in: rows.map((r) => r.projectId) }, status: 'submitted' },
-      select: { projectId: true, bidPrice: true, submittedAt: true },
+      select: { projectId: true, bidPrice: true, decryptedPrice: true, envelopeVersion: true, submittedAt: true },
     });
     const subMap = new Map(subs.map((x) => [x.projectId, x]));
 
     return rows.map((r) => {
       const f = outcomeFacts.get(r.projectId);
       const sub = subMap.get(r.projectId);
-      const myPrice = f?.myEvalBidPrice ?? (sub?.bidPrice ? openField(sub.bidPrice, process.env.KMS_SECRET!) : null);
+      const myPrice = f?.myEvalBidPrice ?? this.ownSubmittedPrice(sub);
       return {
         projectId: r.projectId,
         projectCode: r.project.projectCode,
@@ -3908,7 +3929,7 @@ export class SupplierPortalService {
       }),
       this.prisma.supplierBidSubmission.findFirst({
         where: { supplierId, projectId, status: 'submitted' },
-        select: { bidPrice: true, submittedAt: true },
+        select: { bidPrice: true, decryptedPrice: true, envelopeVersion: true, submittedAt: true },
         orderBy: { submittedAt: 'desc' },
       }),
       this.assembleOutcomeFacts(supplierId, [project.id]),
@@ -3930,7 +3951,7 @@ export class SupplierPortalService {
       awardAmount: f.winnerBidPrice,
       myRank: f.myRank,
       myScore: f.myScore,
-      myBidPrice: f.myEvalBidPrice ?? (sub?.bidPrice ? openField(sub.bidPrice, process.env.KMS_SECRET!) : null),
+      myBidPrice: f.myEvalBidPrice ?? this.ownSubmittedPrice(sub),
       submittedAt: sub?.submittedAt ?? null,
       submitStatus: roster?.submitStatus ?? null,
       completedAt: project.updatedAt,
@@ -4099,11 +4120,11 @@ export class SupplierPortalService {
     // 双信封（与主持端 draft 同口径）：报价指 decryptedPrice（新轨 bidPrice 列恒 null，
     // 读旧列会显示 null 价），单位为「万元」；旧轨读密封 bidPrice 解封，单位隐含在自由文本。
     // I4（评审）：dual-v3 同轨读法 + submitted 投影回传 envelopeVersion（前端解密卡挂载依据）。
-    const isDualV2 = submission?.envelopeVersion === 'dual-v2' || submission?.envelopeVersion === 'dual-v3';
-    const submittedBidPrice = isDualV2
+    // 单位口径统一走 submissionAmountUnit（票 81b 评审：别再内联比对版本串）。
+    const submittedUnit = submissionAmountUnit(submission?.envelopeVersion);
+    const submittedBidPrice = submittedUnit != null
       ? (submission?.decryptedPrice ?? null)
       : (submission?.bidPrice ? openField(submission.bidPrice, process.env.KMS_SECRET!) : null);
-    const submittedUnit = isDualV2 ? '万元' : null;
     // 投递报价显示归一为元（与唱标总表「报价」单位统一；投递表单万元/元口径）。
     // dual-v2：以单位标记换算（153.95 万元 → 1539500），不再走旧轨锚点启发式（锚点同为
     // 万元裸数字会误判）；旧轨维持锚点归一（零漂移）。未唱标无锚点 → null，前端回落原值 + 表单单位。
