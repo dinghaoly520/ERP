@@ -1592,6 +1592,72 @@ describe('ProjectManagementService', () => {
     );
   });
 
+  it('rejects allowIncomplete on a non-imported project (400 ALLOW_INCOMPLETE_IMPORT_ONLY)', async () => {
+    // 2026-12-11 用户裁定（审计 N7）：allowIncomplete 只绑历史导入项目（importedAt）——
+    // 在办项目未走完合同阶段不允许带过归档。
+    const { service, prisma } = makeService();
+
+    prisma.projectManagementItem.findUnique.mockResolvedValue({
+      id: 'pm-01',
+      title: '谈判采购测试',
+      requesterName: '张三',
+      requesterDepartment: '采购中心',
+      procurementMethod: '谈判采购',
+      procurementCategory: '服务',
+      budgetAmount: 100000,
+      currentStage: 'AWARD_DECISION',
+      status: 'ACTIVE',
+      importedAt: null,
+    });
+    prisma.bidProject.findMany.mockResolvedValue([]);
+
+    await expect(
+      service.completeProject('pm-01', { confirmedCompleted: true, allowIncomplete: true }),
+    ).rejects.toMatchObject({ response: { code: 'ALLOW_INCOMPLETE_IMPORT_ONLY' } });
+
+    expect(prisma.procurementRound.create).not.toHaveBeenCalled();
+    expect(prisma.projectManagementItem.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'ARCHIVED' }),
+      }),
+    );
+  });
+
+  it('allows allowIncomplete archiving for a history-imported project (importedAt marked)', async () => {
+    const { service, prisma } = makeService();
+
+    prisma.projectManagementItem.findUnique.mockResolvedValue({
+      id: 'pm-01',
+      title: '2024年历史项目',
+      requesterName: '张三',
+      requesterDepartment: '采购中心',
+      procurementMethod: '谈判采购',
+      procurementCategory: '服务',
+      budgetAmount: 100000,
+      currentStage: 'AWARD_DECISION',
+      status: 'ACTIVE',
+      importedAt: new Date('2026-11-30T08:00:00Z'),
+    });
+    // 末阶段未完成——allowInactive 本就为跳过该闸而设（导入项目无阶段过程数据）
+    prisma.projectManagementStage.findMany.mockResolvedValue([
+      { stageKey: 'CONTRACT', status: 'NOT_STARTED', attachments: [] },
+    ]);
+    prisma.bidProject.findMany.mockResolvedValue([]);
+    prisma.department.upsert.mockResolvedValue({ id: 'dept-01', name: '采购中心' });
+    prisma.project.create.mockResolvedValue({ id: 'project-01' });
+    prisma.procurementRound.create.mockResolvedValue({ id: 'round-01' });
+    prisma.projectManagementItem.update.mockResolvedValue({
+      id: 'pm-01',
+      status: 'ARCHIVED',
+      archivedProcurementRoundId: 'round-01',
+    });
+
+    await expect(
+      service.completeProject('pm-01', { confirmedCompleted: true, allowIncomplete: true }),
+    ).resolves.toMatchObject({ status: 'ARCHIVED' });
+    expect(prisma.procurementRound.create).toHaveBeenCalled();
+  });
+
   it('allows completing when linked bid projects are all terminal (ABORTED/ARCHIVED)', async () => {
     const { service, prisma } = makeService();
 

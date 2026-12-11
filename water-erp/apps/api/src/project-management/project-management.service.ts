@@ -4683,6 +4683,15 @@ ${JSON.stringify(algorithmResult, null, 2)}
       });
     }
 
+    // allowIncomplete 绑定 importedAt（2026-12-11 用户裁定，审计 N7）：跳过阶段完成校验的
+    // 口子只留给历史数据导入的项目——在办项目未走完合同阶段（或未办理终止）不允许带过归档。
+    if (dto.allowIncomplete && !project.importedAt) {
+      throw new BadRequestException({
+        error: '未完结即归档仅用于历史数据导入的项目；在办项目请先完成合同阶段或办理终止。',
+        code: 'ALLOW_INCOMPLETE_IMPORT_ONLY',
+      });
+    }
+
     // allowIncomplete：流标归档等场景，跳过"最后阶段完成"校验
     if (!dto.allowIncomplete && project.currentStage !== 'CONTRACT' && project.currentStage !== 'DIRECT_PURCHASE_FILING') {
       throw new BadRequestException('只有合同（直接采购含备案表）阶段完成后才允许归档。');

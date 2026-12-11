@@ -1155,20 +1155,6 @@ export function ProjectDetailPanel({
     }
   };
 
-  // 流标归档：绕过合同完成校验（allowIncomplete）
-  const handleAwardArchive = async () => {
-    setSubmitting(true);
-    setErrorMessage(null);
-    try {
-      await completeProjectManagementItem(item.id, true);
-      await handleUpdated();
-    } catch (error) {
-      setErrorMessage(userFacingMessage(error, '归档失败。'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   // 时间轴弹窗（2026-11-13）：refreshKey=timelineVersion 与原横条同刷新契约
   const [timelineOpen, setTimelineOpen] = useState(false);
 
