@@ -5,15 +5,16 @@ import { useSearchParams } from 'next/navigation';
 import './rsvp.css';
 import { userFacingMessage } from '@water-erp/client';
 
-const fmt = (iso: string) => iso ? new Date(iso).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+const fmt = (iso?: string | null) => iso ? new Date(iso).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 
 interface RsvpView {
-  expertName: string; expertRole: string; procurementMethod: string;
+  /** 过期链接只回状态位（I7-1 后半，2026-12-11）：下列身份/项目字段过期时不下发，页面按缺省隐藏 */
+  expertName?: string | null; expertRole?: string | null; procurementMethod?: string | null;
   /** 2026-10-27 用户裁定：信息卡四项=所属公司/开标时间/开标地点/采购方式（删名称/编号/角色/专业/概况）；
    *  I7-1（2026-12-11）：接口回包同步收窄，类型镜像删掉 major/projectName/projectCode/isLead/projectScope */
   companyName?: string | null;
   openLocation?: string | null;
-  openTime: string; status: string; expired: boolean;
+  openTime?: string | null; status: string; expired: boolean;
   rsvpNo?: string; respondedAt?: string | null;
   /** N6：后端 rsvp/verify 已返回实际过期时间——过期态文案展示真实时刻，不再写死时长 */
   expiresAt?: string | null;
@@ -56,7 +57,8 @@ function ExpertRsvpPage() {
   };
 
   const isDone = view && (view.status === 'confirmed' || view.status === 'declined');
-  const INFO = view ? [
+  // 过期链接接口只回状态位（I7-1 后半）：致谢行与信息卡整个不渲染
+  const INFO = view && !view.expired ? [
     ['项目所属公司', view.companyName || '—'], ['开标时间', fmt(view.openTime)],
     ['开标地点', view.openLocation || '—'], ['采购方式', view.procurementMethod || '—'],
   ] : [];
@@ -79,8 +81,12 @@ function ExpertRsvpPage() {
 
           {phase === 'ready' && view && (
             <>
-              <div className="rv-to"><span className="rv-to-label">本邀请致</span><strong className="rv-to-name">{view.expertName}</strong></div>
-              <dl className="rv-info">{INFO.map(([k, v]) => <div className="rv-info-row" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+              {view.expertName ? (
+                <div className="rv-to"><span className="rv-to-label">本邀请致</span><strong className="rv-to-name">{view.expertName}</strong></div>
+              ) : null}
+              {INFO.length > 0 && (
+                <dl className="rv-info">{INFO.map(([k, v]) => <div className="rv-info-row" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+              )}
 
               {view.expired && !isDone && (
                 <p className="rv-warn">

@@ -232,7 +232,7 @@ describe('OperationLog (e2e)', () => {
     }
   });
 
-  it('storeOnly（2026-12-11 Q1/P7-3）：匿名公开读①类——控制台不打行、OperationLog 照落；②类维持不落库', async () => {
+  it('storeOnly（2026-12-11 Q1/P7-3）：匿名公开读①类——控制台不打行、OperationLog 照落', async () => {
     const lines: Array<{ message: string }> = [];
     const previous = process.env.HTTP_ACCESS_LOG;
     process.env.HTTP_ACCESS_LOG = 'on';

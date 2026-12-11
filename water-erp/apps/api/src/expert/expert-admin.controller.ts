@@ -40,8 +40,9 @@ import {
 @Controller('expert-admin')
 
 // 2026-12-11 用户裁定（审计 M4-2）：专家库管理端整体收窄为工作台三角色、去 bid_host——
-// 专家库列表/详情/导出（明文电话+身份证）等读端 :3007 现场端不再需要；:3007 仅有的两个
-// 消费点（项目专家备忘列表/笔迹原图，评标管理 tab）在方法级保留 bid_host。
+// 专家库列表/详情（PII 默认掩码）/导出（明文电话+身份证，2026-11-04 裁定）等读端 :3007 现场
+// 端不再需要；:3007 仅有的两个消费点（projects/:projectId/memos 与 …/:memoId/ink，评标管理
+// tab）在方法级保留 bid_host。
 @Roles('admin', 'leader', 'staff')
 export class ExpertAdminController {
   constructor(
@@ -168,7 +169,7 @@ export class ExpertAdminController {
   }
 
   @Post()
-  @Roles('admin') // 方法级收窄（类默认含 bid_host/leader/staff）：专家录入仅 admin（2026-10-15 用户裁定）
+  @Roles('admin') // 方法级收窄：专家录入仅 admin（2026-10-15 用户裁定；类默认 2026-12-11 起为 admin/leader/staff）
   @ApiOperation({ summary: '录入专家（仅 admin）' })
   createExpert(@Body() dto: CreateExpertDto, @Request() req: any) {
     return this.expertAdminService.createExpert(dto, req.user?.sub);
@@ -456,7 +457,7 @@ export class ExpertAdminController {
   }
 
   @Post(':id/reveal')
-  @Roles('admin', 'leader', 'staff') // 方法级收窄（类默认含 bid_host）：密评最小授权，明文揭示仅工作台角色
+  @Roles('admin', 'leader', 'staff') // 密评最小授权：明文揭示仅工作台角色（2026-12-11 类默认收窄后与方法级一致，保留作显式声明）
   @ApiOperation({ summary: '专家 PII 明文揭示（默认掩码，明文走此处；SensitiveAccessLog 留痕）' })
   revealField(@Param('id') id: string, @Body() dto: RevealExpertFieldDto, @Request() req: any) {
     return this.expertAdminService.revealExpertField(id, dto.field, req.user, req.ip);

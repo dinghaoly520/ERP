@@ -76,15 +76,20 @@ describe('HttpExceptionFilter — operation-log 补记', () => {
   });
 
   // ── storeOnly（2026-12-11 Q1/P7-3）：①匿名公开读——控制台拦截、后端完整记录 ──
-  it('storeOnly 路径上的异常（guard 拒绝等拦截器没记到的失败）→ 落库但不打控制台行', () => {
+  it('storeOnly 路径上的 4xx 异常（guard/校验拒绝）→ 落库但不打控制台行；5xx 照打一行且落库', () => {
     const print = jest.spyOn(requestLine, 'printRequestLine').mockImplementation(() => undefined);
     try {
       const host = makeHost({ url: '/api/announcements/public', path: '/api/announcements/public' });
-      filter.catch(new HttpException('boom', HttpStatus.INTERNAL_SERVER_ERROR), host);
+      filter.catch(new BadRequestException('参数不对'), host);
       expect(oplog.create).toHaveBeenCalledTimes(1); // 后端完整记录
-      expect(oplog.create.mock.calls[0][0]).toMatchObject({ statusCode: 500, path: '/api/announcements/public' });
-      expect(print).not.toHaveBeenCalled(); // 控制台拦截
-      expect(host._res.status).toHaveBeenCalledWith(500);
+      expect(oplog.create.mock.calls[0][0]).toMatchObject({ statusCode: 400, path: '/api/announcements/public' });
+      expect(print).not.toHaveBeenCalled(); // 4xx 控制台拦截
+      expect(host._res.status).toHaveBeenCalledWith(400);
+
+      const host5 = makeHost({ url: '/api/time', path: '/api/time' });
+      filter.catch(new HttpException('boom', HttpStatus.INTERNAL_SERVER_ERROR), host5);
+      expect(oplog.create).toHaveBeenCalledTimes(2); // 5xx 也落库
+      expect(print).toHaveBeenCalledTimes(1); // 5xx 照打一行（与拦截器同口径）
     } finally {
       print.mockRestore();
     }

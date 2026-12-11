@@ -4692,7 +4692,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       });
     }
 
-    // allowIncomplete：流标归档等场景，跳过"最后阶段完成"校验
+    // allowIncomplete：跳过"最后阶段完成"校验（仅历史导入项目放行，闸在上面 importedAt 处）
     if (!dto.allowIncomplete && project.currentStage !== 'CONTRACT' && project.currentStage !== 'DIRECT_PURCHASE_FILING') {
       throw new BadRequestException('只有合同（直接采购含备案表）阶段完成后才允许归档。');
     }

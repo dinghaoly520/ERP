@@ -94,7 +94,9 @@ export function parseExcludePaths(raw?: string): ExcludePattern[] {
       const m = part.match(/^\/(.+)\/([gimsuy]*)$/);
       if (m) {
         try {
-          return new RegExp(m[1], m[2]);
+          // 剥掉 g/y 旗标（2026-12-11 评审）：test() 对带 g/y 的正则有状态（lastIndex 随命中前移），
+          // 同一条目的两次匹配（拦截器+过滤器）会按请求顺序得出不同结果
+          return new RegExp(m[1], m[2].replace(/[gy]/g, ''));
         } catch {
           return part;
         }
@@ -103,17 +105,25 @@ export function parseExcludePaths(raw?: string): ExcludePattern[] {
     });
 }
 
-/** 是否应排除记录：非 /api 前缀，或命中任一排除模式（对象模式按 method 限定） */
+/** 归一化方法：HEAD 由 Express 路由到 GET 处理器（req.method 仍是 HEAD）——排除口径按 GET 算，
+ *  否则健康探针 `HEAD /api/time` 之类绕过全部 GET 排除项（先例 pmi-ownership.guard.ts） */
+function normalizedMethod(method: string): string {
+  return method.toUpperCase() === 'HEAD' ? 'GET' : method.toUpperCase();
+}
+
+/** 是否应排除记录：非 /api 前缀（大小写不敏感——Express 路由本身不区分大小写，
+ *  `/API/…` 同样到达处理器，不能因大写前缀整条免记），或命中任一排除模式（对象模式按 method 限定） */
 export function shouldExclude(
   method: string,
   path: string,
   exclude: ExcludePattern[],
 ): boolean {
-  if (!path.startsWith('/api')) return true;
+  if (!path.toLowerCase().startsWith('/api')) return true;
+  const m = normalizedMethod(method);
   return exclude.some((p) => {
     if (typeof p === 'string') return path.startsWith(p);
     if (p instanceof RegExp) return p.test(path);
-    if (p.method && p.method.toUpperCase() !== method.toUpperCase()) return false;
+    if (p.method && p.method.toUpperCase() !== m) return false;
     return typeof p.path === 'string' ? path.startsWith(p.path) : p.path.test(path);
   });
 }
@@ -127,9 +137,10 @@ export function shouldStoreOnly(
   path: string,
   exclude: ExcludePattern[],
 ): boolean {
+  const m = normalizedMethod(method);
   return exclude.some((p) => {
     if (typeof p === 'string' || p instanceof RegExp || !p.storeOnly) return false;
-    if (p.method && p.method.toUpperCase() !== method.toUpperCase()) return false;
+    if (p.method && p.method.toUpperCase() !== m) return false;
     return typeof p.path === 'string' ? path.startsWith(p.path) : p.path.test(path);
   });
 }

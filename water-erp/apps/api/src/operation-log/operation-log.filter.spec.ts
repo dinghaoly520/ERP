@@ -204,6 +204,22 @@ describe('shouldExclude', () => {
     expect(shouldStoreOnly('GET', '/api/foo', envOnly)).toBe(false);
   });
 
+  it('排除口径的三个边界（2026-12-11 评审采纳）：/api 前缀大小写不敏感、HEAD 按 GET 算、env 正则剥 g/y', () => {
+    // Express 路由不区分大小写——/API/… 同样到达处理器，不能因大写前缀整条免记（法定留存旁路）
+    expect(shouldExclude('POST', '/API/project-management/p1/complete', DEFAULT_EXCLUDE_PATHS)).toBe(false);
+    expect(shouldStoreOnly('GET', '/API/TIME', DEFAULT_EXCLUDE_PATHS)).toBe(false); // 大写路径不吃 storeOnly，照常完整记录
+    // HEAD 由 Express 路由到 GET 处理器（req.method 仍是 HEAD）——健康探针不能绕过 GET 排除项
+    expect(shouldExclude('HEAD', '/api/time', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldStoreOnly('HEAD', '/api/time', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    expect(shouldExclude('HEAD', '/api/notifications', DEFAULT_EXCLUDE_PATHS)).toBe(true);
+    // env 追加的正则条目剥掉 g/y 旗标——带状态的 test() 会让同一条目在拦截器/过滤器两次匹配间漂移
+    const withFlags = parseExcludePaths('/^\\/api\\/foo\\//g');
+    expect(withFlags[0]).toBeInstanceOf(RegExp);
+    expect((withFlags[0] as RegExp).flags).not.toMatch(/[gy]/);
+    expect(shouldExclude('GET', '/api/foo/x', withFlags)).toBe(true);
+    expect(shouldExclude('GET', '/api/foo/y', withFlags)).toBe(true); // 连续两次命中一致（g 旗标下第二次会漏）
+  });
+
   it('日志降噪不扩大：进页面读一次状态的接口、各端子资源读仍是真实查看行为，照常记录', () => {
     for (const p of [
       // 供应商投标详情页 / 投递页每次进入读一次（不是定时器，频率有限）

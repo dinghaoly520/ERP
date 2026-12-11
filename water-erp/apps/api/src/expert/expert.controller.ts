@@ -211,6 +211,21 @@ export class ExpertController {
       be.invitationStatus = 'declined';
       // F6（2026-12-03 用户裁定）：超时弃权不再自动递补——空缺留给补选/手动替换
     }
+    // I7-1 后半（2026-12-11 评审补齐，报告建议原句「过期只回状态」）：链接已过期时不再吐
+    // 专家姓名与项目四项——过期链接的持有人无需（也不应）再看到评标专家与项目的对应关系；
+    // 只回状态位、过期时刻、回执号与作答方口径（过期提示页与已答快照够用）。
+    if (expired) {
+      return {
+        status: be.invitationStatus,
+        expired,
+        expiresAt: be.rsvpExpiresAt,
+        rsvpNo: be.id.slice(-8).toUpperCase(),
+        respondedAt: be.rsvpRespondedAt,
+        invitationActorType: (be.invitationActorType as string | null) ?? (be.rsvpRespondedAt ? 'EXPERT' : null),
+        expertRespondedAt: be.expertRespondedAt ?? null,
+        expertStatus: be.expertStatus ?? null,
+      };
+    }
     return {
       expertName: be.expertName,
       expertRole: be.expertRole,

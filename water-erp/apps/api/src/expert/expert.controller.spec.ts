@@ -208,6 +208,34 @@ describe('ExpertController', () => {
       // 连带：不再为编号/概况查 PMI
       expect(prisma.projectManagementItem.findUnique).not.toHaveBeenCalled();
     });
+
+    it('过期链接只回状态位（I7-1 后半，2026-12-11 评审补齐）——不吐专家姓名与项目四项', async () => {
+      prisma.companyPlace = { findFirst: jest.fn().mockResolvedValue({ address: '成都市高新区天府大道1号' }) };
+      prisma.bidExpert.findUnique.mockResolvedValue({
+        id: 'be-9', projectId: 'p1', rsvpToken: 't',
+        rsvpExpiresAt: new Date(Date.now() - 60_000), invitationStatus: 'confirmed', // 过期前已确认
+        expertRole: '正选', expertName: '甲', isLead: false,
+        rsvpRespondedAt: new Date(Date.now() - 120_000), invitationActorType: 'EXPERT',
+        expertRespondedAt: new Date(Date.now() - 120_000), expertStatus: 'confirmed',
+        project: {
+          name: '测试项目', projectCode: 'PC-1', procurementMethod: '公开招标',
+          openTime: new Date('2026-12-20T09:00:00Z'), projectManagementItemId: null,
+          scope: '', qualification: '', riskNote: '', stage: 'SUBMIT',
+          companyId: 'co-1', company: { name: '四川水发建设有限公司' },
+        },
+      });
+
+      const res = await controller.rsvpVerify('t');
+
+      // 只回状态位：status/expired/expiresAt/rsvpNo/作答方口径
+      expect(res).toMatchObject({ status: 'confirmed', expired: true, rsvpNo: expect.any(String), invitationActorType: 'EXPERT' });
+      // 身份与项目信息不再吐（过期链接持有人无需也不应再看到专家↔项目对应关系）
+      for (const key of ['expertName', 'expertRole', 'companyName', 'openLocation', 'procurementMethod', 'openTime']) {
+        expect(res).not.toHaveProperty(key);
+      }
+      // 连带：不过期才查的开标地点这次不查
+      expect(prisma.companyPlace.findFirst).not.toHaveBeenCalled();
+    });
   });
 
   describe('I2 — RSVP 过期/婉拒路径阶段感知递补', () => {

@@ -26,19 +26,23 @@ export class OperationLogInterceptor {
   }
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    // 落库与完成行两个开关都关时整条链不参与；命中排除表的请求也直接放行（这类请求失败由过滤器打一行）
+    // 落库与完成行两个开关都关时整条链不参与；命中排除表的请求也直接放行——storeOnly 例外
+    // （这类请求成功由本拦截器只落库不打行，失败见下方 5xx 规则；普通排除项的失败由过滤器打一行）
     if (!this.enabled && !httpAccessLogEnabled()) return next.handle();
     const http = context.switchToHttp();
     const req = http.getRequest<Request>();
     const excluded = shouldExclude(req.method, req.path, this.exclude);
     // storeOnly（2026-12-11 用户裁定，审计 Q1/P7-3）：匿名公开读——控制台照拦（12-02 降噪解决的
-    // 刷屏继续压住），OperationLog 照常落库（平台后端完整记录，成败都记）
+    // 刷屏继续压住），OperationLog 照常落库（平台后端完整记录，成败都记）。
+    // 5xx 例外（2026-12-11 评审采纳）：服务端缺陷不能从控制台消失——成功与 4xx 静默（客户端噪音、
+    // 爬虫刷错 id），5xx 照打一行（库里的行只有截断消息，没有堆栈）
     const storeOnly = excluded && shouldStoreOnly(req.method, req.path, this.exclude);
     if (excluded && !storeOnly) return next.handle();
     if (storeOnly && !this.enabled) return next.handle(); // 落库关了则无事可做（控制台本来就不打）
 
     const start = Date.now();
     const record = (statusCode: number, error: unknown | null) => {
+      const print = !storeOnly || statusCode >= 500;
       try {
         const ctx = currentLogContext();
         // 耗时口径：从请求进入时刻（中间件 startedAt）起算；没有上下文（非 HTTP 路径）才退回拦截器自己记的起点
@@ -50,11 +54,11 @@ export class OperationLogInterceptor {
         if (pending) {
           // 等解析完（至多 300 毫秒）再打行与落库——响应不等它，早就走了。解析器不该拒绝；真拒绝了也照常收尾
           void pending.then(
-            (project) => this.output(entry, project, error, { print: !storeOnly }),
-            () => this.output(entry, null, error, { print: !storeOnly }),
+            (project) => this.output(entry, project, error, { print }),
+            () => this.output(entry, null, error, { print }),
           );
         } else {
-          this.output(entry, null, error, { print: !storeOnly });
+          this.output(entry, null, error, { print });
         }
       } catch (e) {
         this.logger.warn(`OperationLog 构建失败: ${e?.message ?? e}`);
@@ -84,7 +88,8 @@ export class OperationLogInterceptor {
   /**
    * 打请求完成行（其内部按 HTTP_ACCESS_LOG 开关自判），落库开关开着才写 OperationLog。
    * 它会在解析完项目名之后的微任务里被调用——那时外面的 try 已经走了，所以自己兜错：只告警，绝不往外抛
-   * （没人接的拒绝会让进程退出）。print=false 是 storeOnly（Q1/P7-3）：只落库、不打控制台行。
+   * （没人接的拒绝会让进程退出）。print=false 是 storeOnly（Q1/P7-3）：只落库、不打控制台行
+   * （storeOnly 的 5xx 仍打——缺陷要从 docker logs 里看得见）。
    */
   private output(entry: OperationLogEntry, project: LogProject | null, error: unknown | null, opts: { print: boolean }): void {
     try {
