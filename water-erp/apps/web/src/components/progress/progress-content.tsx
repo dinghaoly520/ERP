@@ -133,7 +133,9 @@ function FilterSelect({ value, onChange, options, ariaLabel }: {
       if (!popRef.current?.contains(t) && !btnRef.current?.contains(t)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    const away = () => setOpen(false);
+    // 滚动即关闭要放过弹层自身（overflow-y-auto，选项多时靠内部滚动下滑；scroll 事件
+    // 不冒泡但会路过 window 捕获阶段——不判来源，滚轮一碰弹层就被关掉，2026-12-11）
+    const away = (e: Event) => { if (popRef.current?.contains(e.target as Node)) return; setOpen(false); };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", away, true);
@@ -637,7 +639,9 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
   }, [derivedProjects]);
   const dominantStage = useMemo(() => orderedStages.reduce<typeof orderedStages[number] | null>((c, i) => (!c || i.count > c.count ? i : c), null), [orderedStages]);
 
-  const projectNames = useMemo(() => [...new Set(derivedProjects.map((p) => p.projectName))].sort(), [derivedProjects]);
+  // 「全部项目」筛选用 title（列表行同源、非空必填）；projectName=需求项目名可空，
+  // 曾作出空白选项且与列表所见对不上（2026-12-11）
+  const projectNames = useMemo(() => [...new Set(derivedProjects.map((p) => p.title))].sort(), [derivedProjects]);
   const requesterNames = useMemo(() => [...new Set(derivedProjects.map((p) => p.createdBy?.displayName || p.requesterName).filter(Boolean))].sort() as string[], [derivedProjects]);
 
   const methodDist = useMemo(() => { const m = new Map<string, number>(); for (const p of derivedProjects) m.set(p.procurementMethod || "未设置", (m.get(p.procurementMethod || "未设置") ?? 0) + 1); return [...m].map(([n, c]) => ({ name: n, count: c })).sort((a, b) => b.count - a.count); }, [derivedProjects]);
@@ -657,7 +661,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
     let list = derivedProjects.filter((p) => {
       if (selectedProjectIds.size > 0 && !selectedProjectIds.has(p.id)) return false;
       if (selectedStage && p.currentStage !== selectedStage) return false;
-      if (selectedProject && p.projectName !== selectedProject) return false;
+      if (selectedProject && p.title !== selectedProject) return false;
       if (selectedRequester && (p.createdBy?.displayName || p.requesterName) !== selectedRequester) return false;
       if (!keyword.trim()) return true;
       return [p.title, p.requesterName, p.requesterDepartment, p.createdBy?.displayName].join(" ").toLowerCase().includes(keyword.trim().toLowerCase());
