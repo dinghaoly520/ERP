@@ -85,7 +85,8 @@ export class SupplierQualificationClauseService {
     projectCode: string;
     projectManagementItemId: string | null;
   }): Promise<ResolvedQualificationClauses | null> {
-    const announcement = await this.portal.resolveOwnAnnouncement<{ id: string }>(project, { id: true });
+    // metadata 本服务不用，但 resolveOwnAnnouncement 的撞号校正要读它——不选上，校正分支永远不触发
+    const announcement = await this.portal.resolveOwnAnnouncement<{ id: string }>(project, { id: true, metadata: true });
     if (!announcement) return null;
     const row = await this.prisma.announcementQualificationClause.findUnique({ where: { announcementId: announcement.id } });
     const clauses = flattenQualificationClauses(row?.clauses);

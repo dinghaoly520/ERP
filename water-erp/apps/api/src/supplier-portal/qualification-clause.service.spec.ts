@@ -7,6 +7,7 @@ import {
   type ClauseAckInput,
   type ResolvedQualificationClauses,
 } from './qualification-clause.service';
+import { SupplierPortalService } from './supplier-portal.service';
 import { stripComments } from '../../test/helpers/strip-comments';
 
 function mkSvc(prisma: any, llm: any, portal: any = {}) {
@@ -142,6 +143,52 @@ describe('SupplierQualificationClauseService', () => {
       await expect(mkSvc(withClauses([{ id: 'q1', content: '' }]), {}, portal).resolveClauses('bp1')).resolves.toBeNull();
       await expect(mkSvc(withClauses({ id: 'q1', content: '不是数组' }), {}, portal).resolveClauses('bp1')).resolves.toBeNull();
       await expect(mkSvc(withClauses(null), {}, portal).resolveClauses('bp1')).resolves.toBeNull();
+    });
+
+    it('撞号时取本项目公告的条款，不取撞号的别家公告——校正靠读公告 metadata，取条款集时必须选上', async () => {
+      // 本项目：内部编号 BID-1、业务编号 ZJ-001；别家公告的 relatedProjectCode 恰为 BID-1 且发布得更晚——
+      // 按编号查先命中别家，须靠「公告 metadata.projectCode ≠ 本项目业务编号」这一步校正回来。
+      // 用真实的 resolveOwnAnnouncement + 只认 select 的假 prisma：不选 metadata 就读不到校正依据。
+      const rows: any[] = [
+        { id: 'ann-mine', relatedProjectCode: 'ZJ-001', metadata: { projectCode: 'ZJ-001' }, createdAt: 1 },
+        { id: 'ann-other', relatedProjectCode: 'BID-1', metadata: { projectCode: 'BID-1' }, createdAt: 2 },
+      ];
+      const clauseRowOf: Record<string, unknown> = {
+        'ann-mine': { id: 'q1', content: '本项目条款' },
+        'ann-other': { id: 'q9', content: '别家条款' },
+      };
+      const prisma: any = {
+        projectManagementItem: { findUnique: jest.fn().mockResolvedValue({ projectCode: 'ZJ-001' }) },
+        announcement: {
+          findFirst: jest.fn(async ({ where, select }: any) => {
+            const hit = rows
+              .filter((r) => (where.relatedProjectCode
+                ? where.relatedProjectCode.in.includes(r.relatedProjectCode)
+                : r.metadata.projectCode === where.metadata.equals))
+              .sort((a, b) => b.createdAt - a.createdAt)[0];
+            if (!hit) return null;
+            const picked: Record<string, unknown> = {};
+            for (const key of Object.keys(select)) if (key in hit) picked[key] = hit[key];
+            return picked;
+          }),
+        },
+        bidProject: { findUnique: jest.fn().mockResolvedValue({ id: 'bp1', projectCode: 'BID-1', projectManagementItemId: 'pmi1' }) },
+        announcementQualificationClause: {
+          findUnique: jest.fn(async ({ where }: any) => ({ announcementId: where.announcementId, clauses: [clauseRowOf[where.announcementId]] })),
+        },
+      };
+      // 真实门户服务只用到 prisma（构造函数体为空）
+      const realPortal: any = new (SupplierPortalService as any)(prisma);
+      const spy = jest.spyOn(realPortal, 'resolveOwnAnnouncement');
+
+      await expect(mkSvc(prisma, {}, realPortal).resolveClauses('bp1')).resolves.toEqual({
+        announcementId: 'ann-mine',
+        clauses: [{ id: 'q1', content: '本项目条款', orderIndex: 0 }],
+      });
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({ projectCode: 'BID-1', projectManagementItemId: 'pmi1' }),
+        expect.objectContaining({ id: true, metadata: true }),
+      );
     });
   });
 
