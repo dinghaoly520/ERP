@@ -34,6 +34,7 @@ export const ACTION_LABEL_OVERRIDES: Record<string, string> = {
   'GET /api/supplier-portal/dashboard-stats': '供应商首页统计',
   'GET /api/time': '服务器时间',
   'POST /api/tender-sample': '新建范本',
+  'POST /api/project-management/:id/qualification-clauses/extract': 'AI 提取资格条件条款',
   'GET /api/expert/projects': '我的评审项目列表',
   'GET /api/expert/projects/:projectId': '评审项目详情',
   'GET /api/expert/projects/:projectId/my-scores': '我的评分',

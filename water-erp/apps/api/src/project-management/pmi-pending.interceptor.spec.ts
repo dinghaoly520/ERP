@@ -66,6 +66,7 @@ const LABELS: Record<string, string> = {
   analyzeDirectProcurement: 'analyze-direct-procurement', recommendSuppliersForProject: 'recommend-suppliers',
   checkSupplierChange: 'check-supplier-change', optimizeInitiation: 'optimize-initiation',
   refreshProjectSummary: 'refresh-summary', aiPolishAttachmentSelection: 'attachment-ai-polish',
+  extractQualificationClauses: 'extract-qualification-clauses',
 };
 
 describe('PmiPending over HTTP', () => {
@@ -204,7 +205,7 @@ describe('PmiPending over HTTP', () => {
     expect(interceptors[1]).toBe(PmiPendingInterceptor);
   });
 
-  it('标了 @PmiPending 的恰好是这 14 个方法：其余路由（含附件上传）不经过限时等待', () => {
+  it('标了 @PmiPending 的恰好是这 15 个方法：其余路由（含附件上传）不经过限时等待', () => {
     const proto = ProjectManagementController.prototype;
     const tagged = Object.getOwnPropertyNames(proto).filter((name) => Reflect.hasMetadata(PMI_PENDING_LABEL, proto[name]));
     expect(tagged.sort()).toEqual(Object.keys(LABELS).sort());

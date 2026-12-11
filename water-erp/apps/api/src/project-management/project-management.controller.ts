@@ -45,6 +45,9 @@ import { PmiPending } from './pmi-pending.interceptor';
 import { PmiStageUploadService } from './pmi-stage-upload.service';
 import { isInlineAttachmentMime } from '../upload/file-content-policy';
 import { ApiOperation } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { ExtractQualificationClausesDto } from './dto/extract-qualification-clauses.dto';
+import { QualificationClauseExtractService } from './qualification-clause-extract.service';
 
 @Roles('leader', 'admin', 'staff')
 @UseGuards(PmiOwnershipGuard) // 读写分级（2026-10-10）：读=创建人+本公司 leader+admin；写=仅创建人
@@ -57,6 +60,7 @@ export class ProjectManagementController {
     private readonly tenderDraftService: TenderDraftService,
     private readonly changeService: ProjectChangeService,
     private readonly stageUpload: PmiStageUploadService,
+    private readonly qualificationClauseExtractService: QualificationClauseExtractService,
   ) {}
 
   // ── 变更体系（2026-11-11 spec）：基本信息唯一人工编辑通道=变更登记；写=仅创建人（类级守卫），读=创建人+本公司 leader+admin ──
@@ -320,6 +324,16 @@ export class ProjectManagementController {
   @ApiOperation({ summary: '解析公告字段' })
   parseAnnouncementFields(@Param('id') id: string) {
     return this.projectManagementService.parseAnnouncementFields(id);
+  }
+
+  /** AI 提取资格条件条款（2026-12-11 资格条款流）：公告向导预览步右侧面板消费；
+   *  只读分析（不落库），@PmiPending 慢接口契约。 */
+  @PmiPending('extract-qualification-clauses')
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Post(':id/qualification-clauses/extract')
+  @ApiOperation({ summary: 'AI 提取资格条件条款（公告向导预览步）' })
+  extractQualificationClauses(@Param('id') id: string, @Body() body: ExtractQualificationClausesDto) {
+    return this.qualificationClauseExtractService.extract(id, body?.sourceAttachmentId);
   }
 
   /** 开标确认：获取（必要时创建）指定轮次的 BidProject */
