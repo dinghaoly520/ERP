@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { SupplierPortalService } from './supplier-portal.service';
+import { SupplierQualificationClauseService } from './qualification-clause.service';
 import { stripComments } from '../../test/helpers/strip-comments';
 import { BidService } from '../bid/bid.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -75,6 +76,8 @@ describe('SupplierPortalService', () => {
   let bidBackup: { stageBackup: jest.Mock; persistBackup: jest.Mock; isEnabled: jest.Mock };
   // REDIS_CLIENT mock——X.509 绑定轨 PoP（nonce 存取）与既有缓存用例共用
   let redis: any;
+  // 2026-12-11 资格条款流：confirm-intent 硬闸取公告条款集的协作者——默认「公告未携带条款集」
+  let clauseService: { resolveClauses: jest.Mock };
 
   const mockSupplier = {
     id: 'supplier-1',
@@ -146,9 +149,12 @@ describe('SupplierPortalService', () => {
       // Task 3 列表/详情富化另走 findMany（列表批量）/findUnique（详情，默认未确认）；
       // 取消意向（2026-12-11：开标前 24 小时前可取消）走 deleteMany——删行即恢复未确认
       supplierBidIntent: { upsert: jest.fn(), findFirst: jest.fn(), count: jest.fn(), findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null), deleteMany: jest.fn() },
+      // 2026-12-11 资格条款流：确认参与意向时的逐条勾选留痕（有意向且公告带条款集才写）
+      supplierIntentClauseAck: { create: jest.fn().mockResolvedValue({}) },
     };
     // G3 兜底默认放行（投递时校验已发布招标公告）；个别用例可覆盖为 null 验证拦截
     prisma.announcement.findFirst.mockResolvedValue({ id: 'notice-1' });
+    clauseService = { resolveClauses: jest.fn().mockResolvedValue(null) };
 
     // SignatureService mock（bindCert 公钥格式校验走 isValidPublicKey；默认 true，个别用例覆写 false）
     signature = { verify: jest.fn().mockReturnValue(true), isValidPublicKey: jest.fn().mockReturnValue(true) };
@@ -171,6 +177,8 @@ describe('SupplierPortalService', () => {
         { provide: LlmService, useValue: {} },
         // 终局即固化（A）：BidService 仅用 autoHandoverIfDone 钩子（no-op 桩，不触达真实移交）
         { provide: BidService, useValue: { autoHandoverIfDone: jest.fn().mockResolvedValue(undefined) } },
+        // 2026-12-11 资格条款流：confirm-intent 硬闸的协作者（条款服务自己的用例在 qualification-clause.service.spec）
+        { provide: SupplierQualificationClauseService, useValue: clauseService },
       ],
     }).compile();
 
@@ -2994,6 +3002,133 @@ describe('SupplierPortalService', () => {
       // 存量已投递者补确认：标书在，不能取消
       prisma.supplierBidSubmission.findFirst.mockResolvedValue({ id: 'sub-1' });
       expect((await service.confirmBidIntent('s1', 'p1')).intentCancellable).toBe(false);
+    });
+
+    // ── 资格条款硬闸（2026-12-11 资格条款流转）：公告带资格条款集时，首次确认须逐条勾选 ──
+    const clauseSet = {
+      announcementId: 'ann-1',
+      clauses: [
+        { id: 'q1', content: '具有独立法人资格。', orderIndex: 0 },
+        { id: 'q2', content: '具有二级资质。', orderIndex: 1 },
+      ],
+    };
+    const acks = [
+      { clauseId: 'q1', checked: true, aiStatus: '符合' },
+      { clauseId: 'q2', checked: true },
+    ];
+    /** 业务闸全过（公开项目、可见、未黑名单、窗口内）；条款服务按参数回条款集 */
+    function passBusinessGates(clauses: typeof clauseSet | null = clauseSet) {
+      prisma.bidProject.findUnique.mockResolvedValue(baseProject);
+      prisma.bidDocument.findFirst.mockResolvedValue({ accessScope: 'OPEN' });
+      mockVisible();
+      prisma.supplier.findUnique.mockResolvedValue({ status: 'APPROVED' });
+      prisma.supplierBidIntent.upsert.mockResolvedValue({ confirmedAt: new Date('2026-12-11T02:00:00Z') });
+      clauseService.resolveClauses.mockResolvedValue(clauses);
+    }
+
+    it('公告带资格条款集 + 首次确认 + 未带勾选 → 400 CLAUSE_ACK_REQUIRED，意向不落库', async () => {
+      passBusinessGates();
+      prisma.supplierBidIntent.findUnique.mockResolvedValue(null);
+      await expect(service.confirmBidIntent('s1', 'p1')).rejects.toMatchObject({ response: { code: 'CLAUSE_ACK_REQUIRED' } });
+      expect(prisma.supplierBidIntent.upsert).not.toHaveBeenCalled();
+      expect(prisma.supplierIntentClauseAck.create).not.toHaveBeenCalled();
+    });
+
+    it('带不全 / 含未勾 → 400 CLAUSE_ACK_INCOMPLETE；越界 → 400 CLAUSE_ACK_MISMATCH；意向不落库', async () => {
+      passBusinessGates();
+      prisma.supplierBidIntent.findUnique.mockResolvedValue(null);
+      await expect(service.confirmBidIntent('s1', 'p1', null, [{ clauseId: 'q1', checked: true }]))
+        .rejects.toMatchObject({ response: { code: 'CLAUSE_ACK_INCOMPLETE' } });
+      await expect(service.confirmBidIntent('s1', 'p1', null, [{ clauseId: 'q1', checked: true }, { clauseId: 'q2', checked: false }]))
+        .rejects.toMatchObject({ response: { code: 'CLAUSE_ACK_INCOMPLETE' } });
+      await expect(service.confirmBidIntent('s1', 'p1', null, [{ clauseId: 'q1', checked: true }, { clauseId: 'q9', checked: true }]))
+        .rejects.toMatchObject({ response: { code: 'CLAUSE_ACK_INCOMPLETE' } });
+      await expect(service.confirmBidIntent('s1', 'p1', null, [...acks, { clauseId: 'q9', checked: true }]))
+        .rejects.toMatchObject({ response: { code: 'CLAUSE_ACK_MISMATCH' } });
+      expect(prisma.supplierBidIntent.upsert).not.toHaveBeenCalled();
+      expect(prisma.supplierIntentClauseAck.create).not.toHaveBeenCalled();
+    });
+
+    it('全勾 → 意向落库并落勾选快照（条款正文取服务端条款集、带 IP 与勾选时刻）', async () => {
+      passBusinessGates();
+      prisma.supplierBidIntent.findUnique.mockResolvedValue(null);
+      const r = await service.confirmBidIntent('s1', 'p1', '198.51.100.7', acks);
+      expect(r).toMatchObject({ confirmed: true, intentCancellable: true });
+      expect(prisma.supplierBidIntent.upsert).toHaveBeenCalledTimes(1);
+      expect(prisma.supplierIntentClauseAck.create).toHaveBeenCalledTimes(1);
+      const data = prisma.supplierIntentClauseAck.create.mock.calls[0][0].data;
+      expect(data).toMatchObject({ supplierId: 's1', announcementId: 'ann-1', confirmedIp: '198.51.100.7' });
+      expect(data.acks).toEqual([
+        { clauseId: 'q1', content: '具有独立法人资格。', aiStatus: '符合', checkedAt: expect.any(String) },
+        { clauseId: 'q2', content: '具有二级资质。', aiStatus: undefined, checkedAt: expect.any(String) },
+      ]);
+    });
+
+    it('意向已在（幂等重认）+ 未带勾选 → 照常成功，不写留痕', async () => {
+      passBusinessGates();
+      prisma.supplierBidIntent.findUnique.mockResolvedValue({ id: 'intent-1' });
+      await expect(service.confirmBidIntent('s1', 'p1')).resolves.toMatchObject({ confirmed: true });
+      expect(prisma.supplierBidIntent.upsert).toHaveBeenCalledTimes(1);
+      expect(prisma.supplierIntentClauseAck.create).not.toHaveBeenCalled();
+    });
+
+    it('意向已在 + 带了合法勾选 → 另落一行留痕', async () => {
+      passBusinessGates();
+      prisma.supplierBidIntent.findUnique.mockResolvedValue({ id: 'intent-1' });
+      await service.confirmBidIntent('s1', 'p1', null, acks);
+      expect(prisma.supplierBidIntent.upsert).toHaveBeenCalledTimes(1);
+      expect(prisma.supplierIntentClauseAck.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('意向已在 + 带了不全的勾选 → 400（带了就须合法），什么都不写', async () => {
+      passBusinessGates();
+      prisma.supplierBidIntent.findUnique.mockResolvedValue({ id: 'intent-1' });
+      await expect(service.confirmBidIntent('s1', 'p1', null, [{ clauseId: 'q1', checked: true }]))
+        .rejects.toMatchObject({ response: { code: 'CLAUSE_ACK_INCOMPLETE' } });
+      expect(prisma.supplierBidIntent.upsert).not.toHaveBeenCalled();
+      expect(prisma.supplierIntentClauseAck.create).not.toHaveBeenCalled();
+    });
+
+    it('业务闸先于勾选闸：截标已过 + 未带勾选 → 409 INTENT_DEADLINE_PASSED，不取条款集', async () => {
+      passBusinessGates();
+      prisma.bidProject.findUnique.mockResolvedValue({ ...baseProject, deadline: new Date(Date.now() - 1000) });
+      await expect(service.confirmBidIntent('s1', 'p1')).rejects.toMatchObject({ response: { code: 'INTENT_DEADLINE_PASSED' } });
+      expect(clauseService.resolveClauses).not.toHaveBeenCalled();
+      expect(prisma.supplierBidIntent.upsert).not.toHaveBeenCalled();
+    });
+
+    it('公告未携带资格条款集 → 既有行为不变：不带勾选照常确认、不写留痕', async () => {
+      passBusinessGates(null);
+      await expect(service.confirmBidIntent('s1', 'p1')).resolves.toMatchObject({ confirmed: true });
+      expect(prisma.supplierBidIntent.upsert).toHaveBeenCalledTimes(1);
+      expect(prisma.supplierIntentClauseAck.create).not.toHaveBeenCalled();
+    });
+
+    it('意向与勾选留痕走同一事务——留痕写不进去时整笔确认失败', async () => {
+      passBusinessGates();
+      prisma.supplierBidIntent.findUnique.mockResolvedValue(null);
+      // 事务回调拿到的是另一个句柄：两笔写都须经它发出，才算在同一事务里
+      const tx: any = {
+        supplierBidIntent: { upsert: jest.fn().mockResolvedValue({ confirmedAt: new Date('2026-12-11T02:00:00Z') }) },
+        supplierIntentClauseAck: { create: jest.fn().mockRejectedValue(new Error('db down')) },
+      };
+      prisma.$transaction = jest.fn(async (cb: any) => cb(tx));
+      await expect(service.confirmBidIntent('s1', 'p1', null, acks)).rejects.toThrow('db down');
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(tx.supplierBidIntent.upsert).toHaveBeenCalledTimes(1);
+      expect(tx.supplierIntentClauseAck.create).toHaveBeenCalledTimes(1);
+      expect(prisma.supplierBidIntent.upsert).not.toHaveBeenCalled();
+      expect(prisma.supplierIntentClauseAck.create).not.toHaveBeenCalled();
+    });
+
+    it('条款服务未接线（可选注入缺席）→ 硬闸抛错、意向不落库（不得改成静默放行）', async () => {
+      passBusinessGates();
+      const bare = new SupplierPortalService(
+        prisma as any, ({} as any), ({} as any), ({} as any), ({} as any), ({} as any), ({} as any), ({} as any), ({} as any), undefined,
+      );
+      await expect(bare.confirmBidIntent('s1', 'p1')).rejects.toThrow(TypeError);
+      expect(prisma.supplierBidIntent.upsert).not.toHaveBeenCalled();
+      expect(prisma.supplierIntentClauseAck.create).not.toHaveBeenCalled();
     });
   });
 

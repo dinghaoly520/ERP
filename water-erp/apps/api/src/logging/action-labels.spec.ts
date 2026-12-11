@@ -116,6 +116,7 @@ describe('中文动作名三级来源（设计稿 6.6）', () => {
       'GET /api/work-arrangements/portrait',
       'PATCH /api/user-settings',
       'POST /api/project-management/:id/qualification-clauses/extract',
+      'POST /api/supplier-portal/bid-projects/:id/qualification-clauses/check', // 2026-12-11 资格条款流：供应商端检验
       'POST /api/tender-sample',
       'POST /api/work-arrangements/daily-plan/refresh',
     ]);

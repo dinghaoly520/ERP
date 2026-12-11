@@ -2,6 +2,7 @@ import { CaModule } from '../ca/ca.module';
 import { Module } from '@nestjs/common';
 import { SupplierPortalController } from './supplier-portal.controller';
 import { SupplierPortalService } from './supplier-portal.service';
+import { SupplierQualificationClauseService } from './qualification-clause.service';
 import { ObjectionController } from './objection.controller';
 import { ObjectionService } from './objection.service';
 import { SignatureService } from '../common/crypto/signature.service';
@@ -21,7 +22,7 @@ import { SupplierModule } from '../supplier/supplier.module';
 @Module({
   imports: [TenderClarificationModule, AuthModule, PrismaModule, AnnouncementModule, BidBackupModule, BidModule, NotificationModule, PrequalModule, FrameworkModule, PerformanceModule, CaModule, SupplierModule],
   controllers: [SupplierPortalController, ObjectionController],
-  providers: [SupplierPortalService, ObjectionService, SignatureService, DualEnvelopeService],
+  providers: [SupplierPortalService, SupplierQualificationClauseService, ObjectionService, SignatureService, DualEnvelopeService],
   exports: [SupplierPortalService, ObjectionService, DualEnvelopeService],
 })
 export class SupplierPortalModule {}

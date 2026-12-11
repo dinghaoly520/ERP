@@ -30,6 +30,8 @@ import { NotificationService } from '../notification/notification.service';
 import { SupplierLinkService } from '../supplier/supplier-link.service';
 import { ApplyCompanyLinkDto, ApplyCompanyLinkLeaveDto } from '../supplier/dto/company-link.dto';
 import { getClientIp } from '../common/client-ip.util';
+import { ConfirmIntentDto } from './dto/confirm-intent.dto';
+import { SupplierQualificationClauseService } from './qualification-clause.service';
 
 @Controller('supplier-portal')
 @Roles('supplier')
@@ -46,6 +48,7 @@ export class SupplierPortalController {
     private performanceService: PerformanceService,
     private notificationService: NotificationService,
     private linkService: SupplierLinkService,
+    private portalQualificationService: SupplierQualificationClauseService,
   ) {}
 
   private async getSupplierId(userId: string): Promise<string> {
@@ -481,12 +484,31 @@ export class SupplierPortalController {
     return this.portalService.getBidProject(id, await this.getSupplierId(req.user?.sub));
   }
 
-  // 确认参与意向（2026-11-12 履约闭环）：仅公开项目；幂等；开标前 24 小时前可取消（2026-12-11）
-  @Post('bid-projects/:id/confirm-intent')
-  @ApiOperation({ summary: '确认参与意向' })
-  async confirmBidIntent(@Request() req: any, @Param('id') id: string) {
+  // 资格条件条款（2026-12-11 资格条款流转）：拟参与「逐条确认」的数据面——条款取公告确认稿
+  @Get('bid-projects/:id/qualification-clauses')
+  @ApiOperation({ summary: '拟参与·资格条件条款（公告确认稿）' })
+  async getQualificationClauses(@Request() req: any, @Param('id') id: string) {
+    const supplierId = await this.getSupplierId(req.user?.sub);
+    const set = await this.portalQualificationService.resolveClausesForSupplier(supplierId, id);
+    return { announcementId: set?.announcementId ?? null, clauses: set?.clauses ?? [] };
+  }
+
+  // AI 检验只作提示：模型不可用或回的不合格，一律回 degraded，由供应商自行逐条核对——不阻断拟参与
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Post('bid-projects/:id/qualification-clauses/check')
+  @ApiOperation({ summary: '拟参与·资格条件条款 AI 检验（失败降级）' })
+  async checkQualificationClauses(@Request() req: any, @Param('id') id: string) {
     const supplierId = await this.getSupplierId(req.user.sub);
-    return this.portalService.confirmBidIntent(supplierId, id, getClientIp(req));
+    return this.portalQualificationService.checkClauses(supplierId, id);
+  }
+
+  // 确认参与意向（2026-11-12 履约闭环）：仅公开项目；幂等；开标前 24 小时前可取消（2026-12-11）
+  // 公告带资格条件条款时，首次确认须带逐条勾选（2026-12-11）；不带 body 的旧调用照旧可用
+  @Post('bid-projects/:id/confirm-intent')
+  @ApiOperation({ summary: '确认参与意向（公告带资格条件条款时须带逐条勾选）' })
+  async confirmBidIntent(@Request() req: any, @Param('id') id: string, @Body() body: ConfirmIntentDto) {
+    const supplierId = await this.getSupplierId(req.user.sub);
+    return this.portalService.confirmBidIntent(supplierId, id, getClientIp(req), body?.clauseAcks);
   }
 
   @Post('bid-projects/:id/cancel-intent')

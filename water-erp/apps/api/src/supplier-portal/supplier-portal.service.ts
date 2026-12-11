@@ -34,6 +34,8 @@ import { assertNoPendingChange } from '../supplier/change-request-duplicate.util
 import { assertPerformanceChangeAcceptable, loadExistingPerformances, parsePerformanceChangeRows } from '../supplier/performance-change-rules.util';
 import { openPii, openPiiForMask, sealPii, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { assertContactPhonesUnique, assertPrimaryContactMatchesAccount } from '../supplier/contact-phone-unique';
+import { SupplierQualificationClauseService, validateClauseAcks } from './qualification-clause.service';
+import type { ClauseAckInput, ClauseAckSnapshot } from './qualification-clause.service';
 import { SignatureService } from '../common/crypto/signature.service';
 import { OID_SM2_ECC, parseCertificate } from '../common/crypto/x509/x509-cert';
 import { TrustStore } from '../common/crypto/x509/trust-store';
@@ -187,6 +189,10 @@ export class SupplierPortalService {
     @Optional() @Inject(forwardRef(() => NotificationService))
     private readonly notifications?: NotificationService,
     @Optional() private readonly caVerificationService?: CaVerificationService,
+    // 2026-12-11 资格条款流转：确认参与意向的勾选硬闸取公告条款集。与条款服务同模块互相注入，
+    // 两侧都走 forwardRef；@Optional 只为既有 spec 的位置参数构造让路——缺席时硬闸抛错、意向不落库，不会静默放行
+    @Optional() @Inject(forwardRef(() => SupplierQualificationClauseService))
+    private readonly qualificationClauseService?: SupplierQualificationClauseService,
   ) {}
 
   /**
@@ -1434,7 +1440,8 @@ export class SupplierPortalService {
    *  以发布时写入的 metadata.projectCode 核对 PMI 业务编码；不符时按该编码精确重查。 */
 
 
-  private async resolveOwnAnnouncement<T extends { id: string; metadata?: unknown }>(
+  // 2026-12-11 资格条款流转 public：qualification-clause.service 复用
+  async resolveOwnAnnouncement<T extends { id: string; metadata?: unknown }>(
     project: { projectManagementItemId?: string | null; projectCode: string },
     select: Prisma.AnnouncementSelect,
   ): Promise<T | null> {
@@ -2084,8 +2091,9 @@ export class SupplierPortalService {
   }
 
   /** 确认参与意向（2026-11-12）：公开项目、幂等（重复确认保留首次时间——履约计数以首次确认为准）。
-   *  开标前 24 小时前可取消（2026-12-11，见 cancelBidIntent）；返回里带取消窗口供前端就地改按钮。 */
-  async confirmBidIntent(supplierId: string, projectId: string, ip?: string | null) {
+   *  开标前 24 小时前可取消（2026-12-11，见 cancelBidIntent）；返回里带取消窗口供前端就地改按钮。
+   *  公告带资格条件条款时，首次确认须逐条勾选（2026-12-11 资格条款流转），通过后落勾选留痕。 */
+  async confirmBidIntent(supplierId: string, projectId: string, ip?: string | null, clauseAcks?: ClauseAckInput[]) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
       select: { id: true, companyId: true, stage: true, deadline: true, openTime: true, isExtractionOnly: true },
@@ -2107,11 +2115,33 @@ export class SupplierPortalService {
     if (project.deadline && project.deadline.getTime() < Date.now()) {
       throw new ConflictException({ error: '投标截止时间已过，无法确认参与意向', code: 'INTENT_DEADLINE_PASSED' });
     }
-    const intent = await this.prisma.supplierBidIntent.upsert({
-      where: { projectId_supplierId: { projectId, supplierId } },
-      update: {}, // 幂等：重复确认不刷新 confirmedAt（取消窗口看开标时间、与确认时刻无关——2026-12-11）
-      create: { projectId, supplierId, confirmedIp: ip ?? null },
-      select: { confirmedAt: true },
+    // 资格条款硬闸（2026-12-11）：排在业务闸（黑名单/阶段/截标）之后——业务闸先报错；勾选校验全部先于落库。
+    // 意向已在（幂等重认）不要求勾选；带了就须合法，并另落一行留痕。
+    let ackSnapshot: ClauseAckSnapshot[] | null = null;
+    const clauseSet = await this.qualificationClauseService!.resolveClauses(projectId);
+    if (clauseSet) {
+      const intentExists = await this.prisma.supplierBidIntent.findUnique({
+        where: { projectId_supplierId: { projectId, supplierId } },
+        select: { id: true },
+      });
+      if (!intentExists || (clauseAcks && clauseAcks.length > 0)) {
+        ackSnapshot = validateClauseAcks(clauseSet, clauseAcks);
+      }
+    }
+    const intent = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.supplierBidIntent.upsert({
+        where: { projectId_supplierId: { projectId, supplierId } },
+        update: {}, // 幂等：重复确认不刷新 confirmedAt（取消窗口看开标时间、与确认时刻无关——2026-12-11）
+        create: { projectId, supplierId, confirmedIp: ip ?? null },
+        select: { confirmedAt: true },
+      });
+      // 意向与勾选留痕同一事务：留痕写不进去，意向一并不落
+      if (clauseSet && ackSnapshot) {
+        await tx.supplierIntentClauseAck.create({
+          data: { supplierId, announcementId: clauseSet.announcementId, acks: ackSnapshot, confirmedIp: ip ?? null },
+        });
+      }
+      return row;
     });
     const submitted = await this.prisma.supplierBidSubmission.findFirst({
       where: { projectId, supplierId, status: 'submitted' },
@@ -2151,8 +2181,9 @@ export class SupplierPortalService {
   }
 
   /** 供应商项目可见性读闸（2026-10-21 边界闭环）：项目公司 ∈ APPROVED 归属 ∪ 受邀行 ∪ 本人投递。
-   *  与 listBidProjects 列表隔离同口径——防拿到 id 的他司供应商直连读详情/概览/文件。 */
-  private async assertProjectVisibleToSupplier(project: { id: string; companyId?: string | null }, supplierId: string) {
+   *  与 listBidProjects 列表隔离同口径——防拿到 id 的他司供应商直连读详情/概览/文件。
+   *  2026-12-11 资格条款流转 public：qualification-clause.service 复用 */
+  async assertProjectVisibleToSupplier(project: { id: string; companyId?: string | null }, supplierId: string) {
     if (!project.companyId) return; // 存量无归属（seed 已回填、写时快照兜底）——防御放行
     const [links, invited, submitted] = await Promise.all([
       this.prisma.supplierCompanyLink.findMany({
