@@ -51,13 +51,13 @@ export function BidIntentDialog({
     >
       <p className="sp-intent-warn">若多次确认投标意向却未参与，则可能会被移入黑名单。</p>
       <p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递标书，将可能被移入黑名单。</p>
-      <p className="sp-intent-note">确认后 24 小时内可取消参与意向，逾期不可取消；确认参与意向后方可投递标书。</p>
+      <p className="sp-intent-note">开标前 24 小时前可随时取消参与意向，此后不可取消；确认参与意向后方可投递标书。</p>
     </SpDialog>
   );
 }
 
-/** 取消参与意向弹窗（2026-12-09：确认后 24 小时内可取消）。说清取消后的去向——
- *  截止时间前可以重新确认，已截止就不能了。成功后 toast + onCancelled（带服务端返回的意向状态）。 */
+/** 取消参与意向弹窗（2026-12-09 允许取消、2026-12-11 窗口改为开标前 24 小时）。说清取消后的去向——
+ *  截标时间前可以重新确认，已截标就不能了。成功后 toast + onCancelled（带服务端返回的意向状态）。 */
 export function BidIntentCancelDialog({
   open, projectId, projectName, deadlinePassed, onClose, onCancelled,
 }: {
@@ -79,7 +79,7 @@ export function BidIntentCancelDialog({
       onCancelled(r);
       onClose();
     } catch {
-      /* API 层已全局错误 toast（超过 24 小时 / 已开标 / 已投递标书等） */
+      /* API 层已全局错误 toast（距开标不足 24 小时 / 已开标 / 已投递标书等） */
     } finally {
       setBusy(false);
     }

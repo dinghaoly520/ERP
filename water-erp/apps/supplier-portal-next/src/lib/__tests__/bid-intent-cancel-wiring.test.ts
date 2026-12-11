@@ -1,7 +1,7 @@
 /**
  * 拟参与意向：提示文案与「取消参与」的接线（2026-12-09 用户裁定）。
- * - 确认弹窗加一句营业范围警示，并把「确认后 24 小时内可取消」写进提示；
- * - 确认后 24 小时内，项目机会列表行与详情操作条的按钮换成「取消参与」，点了先弹确认再取消。
+ * - 确认弹窗加一句营业范围警示，并把「开标前 24 小时前可随时取消」写进提示；
+ * - 开标前 24 小时前，项目机会列表行与详情操作条的按钮换成「取消参与」，点了先弹确认再取消。
  * 弹窗与页面带路由和接口，跑不了行为测试，照本目录其它用例的做法：读源码、按代码行断言。
  * 按钮什么时候显示成哪一种另按行为测（bid-intent-button.test.ts）。
  */
@@ -21,12 +21,12 @@ const api = flatOf(read("../api/bid.ts"));
 
 const OLD_NO_SHOW = '<p className="sp-intent-warn">若多次确认投标意向却未参与，则可能会被移入黑名单。</p>';
 const SCOPE_WARN = '<p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递标书，将可能被移入黑名单。</p>';
-const WINDOW_NOTE = '<p className="sp-intent-note">确认后 24 小时内可取消参与意向，逾期不可取消；确认参与意向后方可投递标书。</p>';
+const WINDOW_NOTE = '<p className="sp-intent-note">开标前 24 小时前可随时取消参与意向，此后不可取消；确认参与意向后方可投递标书。</p>';
 
 test("确认弹窗：营业范围警示加在原有警示之后、取消窗口说明之前，旧说法「确认后不可撤回」不再有", () => {
   assert.ok(dialog.includes(SCOPE_WARN), "营业范围警示原句在");
   assert.ok(dialog.includes(OLD_NO_SHOW), "原有的「确认未参与」警示保留");
-  assert.ok(dialog.includes(WINDOW_NOTE), "提示里写明确认后 24 小时内可取消");
+  assert.ok(dialog.includes(WINDOW_NOTE), "提示里写明开标前 24 小时前可随时取消");
   const a = dialog.indexOf(OLD_NO_SHOW);
   const b = dialog.indexOf(SCOPE_WARN);
   const c = dialog.indexOf(WINDOW_NOTE);

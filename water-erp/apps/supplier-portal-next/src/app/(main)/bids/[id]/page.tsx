@@ -192,7 +192,7 @@ function BidDetailInner() {
   // 维持原样；那时的回执信息在页面底部的投标回执卡。
   const submitted = submission?.status === "submitted"
     && ["DOWNLOAD", "SUBMIT"].includes(project?.stage ?? "");
-  // ── 拟参与意向（2026-11-12 履约闭环）：未确认前不可投递；确认后 24 小时内可取消（2026-12-09）──
+  // ── 拟参与意向（2026-11-12 履约闭环）：未确认前不可投递；开标前 24 小时前可取消（2026-12-11）──
   const [intentOpen, setIntentOpen] = useState(false);
   const [intentCancelOpen, setIntentCancelOpen] = useState(false);
   // 意向即时态：确认/取消成功后用接口返回的状态盖住 project 上的同名字段（不整页重读；重读后自然对齐）
@@ -207,7 +207,7 @@ function BidDetailInner() {
         intentCancelDeadline: project?.intentCancelDeadline ?? null,
       };
   const myIntentConfirmedAt = intentNow.confirmedAt;
-  // 按钮：拟参与 / 取消参与（确认后 24 小时内、未开标、未投递）/ 已确认参与；过了取消截止时刻由 30 秒重算翻回
+  // 按钮：拟参与 / 取消参与（开标前 24 小时前、未开标、未投递）/ 已确认参与；过了取消截止时刻由 30 秒重算翻回
   const intentButton = intentButtonState({
     intentApplicable: project?.intentApplicable,
     confirmed: !!myIntentConfirmedAt,
@@ -542,7 +542,7 @@ function BidDetailInner() {
                 <div className="neu-btn-group">
                   {project.intentApplicable && intentButton !== "hidden" && (
                     intentButton === "cancel" ? (
-                      /* 确认后 24 小时内可取消（2026-12-09）；常规样式——不及「拟参与」那样强调 */
+                      /* 开标前 24 小时前可取消（2026-12-11）；常规样式——不及「拟参与」那样强调 */
                       <button type="button" className="neu-btn-soft" onClick={() => setIntentCancelOpen(true)}>
                         取消参与
                       </button>
@@ -1085,7 +1085,7 @@ function BidDetailInner() {
           }
         }}
       />
-      {/* 取消参与意向弹窗（2026-12-09）：确认后 24 小时内 */}
+      {/* 取消参与意向弹窗（2026-12-11）：开标前 24 小时前可取消 */}
       <BidIntentCancelDialog
         open={intentCancelOpen}
         projectId={projectId}

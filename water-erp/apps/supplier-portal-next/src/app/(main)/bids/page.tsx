@@ -91,7 +91,7 @@ export default function BidListPage() {
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const [projects, setProjects] = useState<any[]>([]);
-  // 拟参与 / 取消参与 弹窗的目标行（2026-11-12 确认、2026-12-09 确认后 24 小时内可取消）：
+  // 拟参与 / 取消参与 弹窗的目标行（2026-11-12 确认、2026-12-11 起开标前 24 小时前可取消）：
   // 成功后就地改行状态，不整页 reload
   const [intentTarget, setIntentTarget] = useState<any | null>(null);
   const [intentCancelTarget, setIntentCancelTarget] = useState<any | null>(null);
@@ -342,7 +342,7 @@ export default function BidListPage() {
                     </div>
                     <div className="row-actions">
                       {p.intentApplicable && (() => {
-                        // 拟参与 / 取消参与（确认后 24 小时内）/ 已确认参与——与详情操作条同一判定
+                        // 拟参与 / 取消参与（开标前 24 小时前）/ 已确认参与——与详情操作条同一判定
                         const button = intentButtonState({
                           intentApplicable: true,
                           confirmed: !!p.myIntent,
@@ -418,7 +418,7 @@ export default function BidListPage() {
           projectId={intentTarget.id}
           projectName={intentTarget.name}
           onClose={() => setIntentTarget(null)}
-          // 确认后：按钮换成「取消参与」，取消截止时刻取接口返回（确认时刻 + 24 小时）
+          // 确认后：按钮换成「取消参与」，取消截止时刻取接口返回（开标时间 − 24 小时）
           onConfirmed={(state) =>
             setProjects((prev) =>
               prev.map((x) => (x.id === intentTarget.id
