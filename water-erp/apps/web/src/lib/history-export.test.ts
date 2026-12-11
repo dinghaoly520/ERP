@@ -12,7 +12,7 @@ const row = {
 
 test("系统操作日志导出：每条带动作名与请求号", () => {
   const out = buildOperationLogTxt("全部记录（无筛选）", [row]);
-  assert.match(out, /彭强 · 员工 · 采购管理端/);
+  assert.match(out, /彭强 · 员工 · 采购管理工作台/);
   assert.match(out, /获取当前用户信息/);
   assert.match(out, /GET \/api\/auth\/me → 200（3ms） · 10\.60\.3\.17/);
   assert.match(out, /请求号：4be10a77/);

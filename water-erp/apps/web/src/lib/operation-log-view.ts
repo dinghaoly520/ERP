@@ -29,7 +29,7 @@ export const EMPTY_OPERATION_LOG_FILTERS: OperationLogFilters = {
 
 /** 门户筛选下拉（设计稿附录 A 口径；采购商城已下线不入列） */
 export const PORTAL_OPTIONS: ReadonlyArray<readonly [string, string]> = [
-  ['web', '采购管理端'], ['bid', '开评标端'], ['supplier', '供应商门户'],
+  ['web', '采购管理工作台'], ['bid', '开评标管理端'], ['supplier', '供应商门户'],
   ['expert', '专家门户'], ['public', '信息门户'], ['assistant', '水叮当助手'],
 ];
 

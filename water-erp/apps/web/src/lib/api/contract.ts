@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { CONTRACT_STATUS_LABEL as SHARED_CONTRACT_STATUS_LABEL } from '@water-erp/shared';
 
 /* ── C2/C3/C4（GB/T 43711 7.5.4/7.6/7.5.4.4）：采购合同订立·履行·验收 ── */
 
@@ -58,15 +59,7 @@ export interface Contract {
   createdAt: string;
 }
 
-export const CONTRACT_STATUS_LABEL: Record<ContractStatus, string> = {
-  drafting: '草拟',
-  internal_review: '内审中',
-  approved_for_signing: '内审通过·待签署',
-  signed: '已签署',
-  performing: '履行中',
-  accepted: '已验收',
-  terminated: '已终止',
-};
+export const CONTRACT_STATUS_LABEL: Record<ContractStatus, string> = SHARED_CONTRACT_STATUS_LABEL;
 export const FULFILLMENT_LABEL: Record<FulfillmentType, string> = { delivery: '交付', payment: '付款', acceptance: '验收' };
 
 export function contractProofAssetUrl(assetId: string | null | undefined) {

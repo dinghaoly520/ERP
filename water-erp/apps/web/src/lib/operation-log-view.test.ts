@@ -22,7 +22,7 @@ test("查询参数：开关关着、输入为空时不带对应参数", () => {
 });
 
 test("门户：中文；移动驾驶舱靠来源识别；未收录原样；没有为 null；下拉不含采购商城", () => {
-  assert.equal(portalNameOf({ portal: "web", meta: null }), "采购管理端");
+  assert.equal(portalNameOf({ portal: "web", meta: null }), "采购管理工作台");
   assert.equal(portalNameOf({ portal: "web", meta: { source: "mobile-3011" } }), "移动驾驶舱");
   assert.equal(portalNameOf({ portal: "mall", meta: null }), "mall");
   assert.equal(portalNameOf({ portal: null, meta: null }), null);

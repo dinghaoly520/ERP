@@ -22,6 +22,7 @@ import {
   ChevronLeft, ChevronRight, Download, Search, X,
 } from 'lucide-react';
 import { downloadHistoryTxt } from '@/lib/history-export';
+import { ROLE_LABELS } from '@/lib/role-labels';
 import { userFacingMessage } from '@water-erp/client';
 
 /* ════════════════════════════════════════════════════════════════
@@ -291,7 +292,6 @@ const DETAIL_LABEL: Record<string, string> = {
 };
 const STAGE_CN: Record<string, string> = { STAFF: '初审', LEADER: '复审', ADMIN: '终审' };
 const EXTRACT_MODE_CN: Record<string, string> = { random: '随机抽取', rule: '规则引擎', ai: '智能抽取', custom: '自定义' };
-const ROLE_CN: Record<string, string> = { admin: '管理员', leader: '领导', staff: '员工', supplier: '供应商', bid_expert: '评标专家', bid_host: '开标主持人' };
 /** 资料变更字段英文名 → 中文（PROFILE_CHANGE payload 白名单同集） */
 const FIELD_CN: Record<string, string> = {
   displayName: '姓名', email: '邮箱', phone: '手机号', officeLocation: '办公地点',
@@ -319,7 +319,7 @@ function activityDetailLine(a: AuditActivity): string | null {
     if (!sv || sv.length > 40 || /^c[a-z0-9]{20,}$/.test(sv)) continue;
     const cn = k === 'stage' ? STAGE_CN[sv] ?? sv
       : k === 'extractMode' ? EXTRACT_MODE_CN[sv] ?? sv
-      : k === 'role' ? ROLE_CN[sv] ?? sv : sv;
+      : k === 'role' ? (ROLE_LABELS as Record<string, string>)[sv] ?? sv : sv;
     parts.push(`${label}：${cn}`);
     if (parts.length >= 4) break;
   }
@@ -436,7 +436,7 @@ export default function NotificationsPage() {
       }
       const entries = all.filter(a => !NOISE_ACTIONS.has(a.action)).map(a => ({
         at: a.createdAt,
-        operator: a.operator ? `${a.operator.name}${a.operator.role ? `（${ROLE_CN[a.operator.role] ?? a.operator.role}）` : ''}` : undefined,
+        operator: a.operator ? `${a.operator.name}${a.operator.role ? `（${(ROLE_LABELS as Record<string, string>)[a.operator.role] ?? a.operator.role}）` : ''}` : undefined,
         action: ACTION_LABEL[a.action] ?? a.action,
         subject: activityResourceLine(a) ?? undefined,
         detail: activityDetailLine(a) ?? undefined,
@@ -743,7 +743,7 @@ export default function NotificationsPage() {
                       <p className="flex flex-wrap items-center gap-2">
                         {a.operator && (
                           <span className="text-[11px] font-semibold text-[var(--foreground)]">
-                            {a.operator.name}{a.operator.role ? `（${ROLE_CN[a.operator.role] ?? a.operator.role}）` : ''}
+                            {a.operator.name}{a.operator.role ? `（${(ROLE_LABELS as Record<string, string>)[a.operator.role] ?? a.operator.role}）` : ''}
                           </span>
                         )}
                         <span className={`inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-[11px] font-bold ${

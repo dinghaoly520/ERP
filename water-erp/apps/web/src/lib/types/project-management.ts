@@ -1,3 +1,5 @@
+import { PROJECT_MANAGEMENT_STATUS_LABEL as SHARED_PMI_STATUS_LABEL } from '@water-erp/shared';
+
 export const PROCUREMENT_METHODS = [
   '谈判采购',
   '竞价采购',
@@ -223,12 +225,7 @@ export interface ProjectDeletionRecord {
   deletedByName: string;
 }
 
-export const PROJECT_MANAGEMENT_STATUS_LABELS: Record<ProjectManagementItemStatus, string> = {
-  ACTIVE: '进行中',
-  ARCHIVED: '已归档',
-  RECYCLED: '已移除',
-  TERMINATED: '已终止',
-};
+export const PROJECT_MANAGEMENT_STATUS_LABELS: Record<ProjectManagementItemStatus, string> = SHARED_PMI_STATUS_LABEL;
 
 export type ProjectFileAnalysis = {
   objectKey: string;

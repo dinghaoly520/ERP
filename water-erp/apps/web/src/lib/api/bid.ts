@@ -1,5 +1,5 @@
 import { api } from '../api';
-import { BOND_STATUS_OPTIONS } from '@water-erp/shared';
+import { BOND_STATUS_OPTIONS, STAGE_LABEL } from '@water-erp/shared';
 import type { ScorePointSuggestion, ScorePointSuggestionGroup } from '@water-erp/shared';
 
 export type { ScorePointSuggestion, ScorePointSuggestionGroup };
@@ -11,14 +11,8 @@ export type { ScorePointSuggestion, ScorePointSuggestionGroup };
 export type BidStage = 'DOWNLOAD' | 'SUBMIT' | 'OPENING' | 'EVALUATING' | 'ARCHIVED' | 'ABORTED';
 export type ScoreCategory = 'QUALIFICATION' | 'RESPONSIVE' | 'BUSINESS' | 'TECHNICAL' | 'PRICE';
 
-export const BID_STAGE_LABELS: Record<BidStage, string> = {
-  DOWNLOAD: '待开放投标',
-  SUBMIT: '投标中',
-  OPENING: '开标中',
-  EVALUATING: '评标中',
-  ARCHIVED: '已归档',
-  ABORTED: '已流标',
-};
+/** 投标项目阶段名——共享包单源（2026-12-11 裁定用共享包六名，原「待开放投标／投标中…」一套废弃） */
+export const BID_STAGE_LABELS: Record<BidStage, string> = STAGE_LABEL;
 
 export interface BidProjectRef {
   id: string;
