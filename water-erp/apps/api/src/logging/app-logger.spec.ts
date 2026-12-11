@@ -39,7 +39,7 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
       Logger.overrideLogger(new AppLogger({ processName: 'api', colors: true }));
       runWithLogContext({ requestId: '7f3a9c12', kind: 'http', startedAt: 0, identity: { userId: 'u1', username: 'Swhi-CGZX-05', role: 'staff', displayName: '王强' }, portal: 'web', ip: '10.60.3.17' }, () => new Logger('OcrService').warn('hello'));
       expect(out).toEqual([
-        `${G(FIXED)} \u001b[33m WARN\u001b[0m ${G('api')} ${G('[req=7f3a9c12]')} 王强(Swhi-CGZX-05·员工)${G('@采购管理端')}${G(' 10.60.3.17')} \u001b[33m[OcrService]\u001b[0m hello\n`,
+        `${G(FIXED)} \u001b[33m WARN\u001b[0m ${G('api')} ${G('[req=7f3a9c12]')} 王强(Swhi-CGZX-05·员工)${G('@采购管理工作台')}${G(' 10.60.3.17')} \u001b[33m[OcrService]\u001b[0m hello\n`,
       ]);
     });
 
@@ -161,7 +161,7 @@ describe('AppLogger（2026-11-26 日志完善）', () => {
     expect(out).toHaveLength(3);
     expect(out[0].startsWith(`${FIXED} ERROR api 上传失败 Error: x\n`)).toBe(true);
     expect(out[1]).toBe(`${FIXED}  WARN api 慢\n`);
-    expect(out[2]).toBe(`${FIXED}  INFO api [req=7f3a9c12] 匿名@采购管理端 127.0.0.1 请求里出错\n`);
+    expect(out[2]).toBe(`${FIXED}  INFO api [req=7f3a9c12] 匿名@采购管理工作台 127.0.0.1 请求里出错\n`);
   });
 
   it('LOG_LEVELS 全无效时回退环境默认级别并告警（笔误不能静默关掉全部级别）', () => {

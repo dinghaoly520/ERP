@@ -38,7 +38,7 @@ export class PmiTool implements AssistantTool {
     const method = args.method as string | undefined;
     const stage = args.stage as string | undefined;
     const statusRaw = args.status as string | undefined;
-    // 状态容错（「在办/已归档」反查枚举键；未知值按不过滤处理）
+    // 状态容错（「进行中/已归档」反查枚举键；未知值按不过滤处理）
     const status = statusRaw ? keyOfLabel(PMI_STATUS_LABEL, statusRaw) : undefined;
     const projectId = args.projectId as string | undefined;
     const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 20);
@@ -138,7 +138,7 @@ export class PmiTool implements AssistantTool {
             type: 'metric', title: '采购项目概览（PMI）',
             metrics: [
               { label: '在册项目', value: String(total) },
-              { label: '在办', value: String(statusCount('ACTIVE')) },
+              { label: '进行中', value: String(statusCount('ACTIVE')) },
               { label: '已归档', value: String(statusCount('ARCHIVED')) },
               { label: '已终止', value: String(statusCount('TERMINATED')) },
             ],

@@ -1,4 +1,5 @@
 import { AnnouncementType, ScoreCategory } from '@prisma/client';
+import { STAGE_LABEL, ANNOUNCEMENT_TYPE_LABELS, CONTRACT_STATUS_LABEL } from '@water-erp/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -93,12 +94,10 @@ export const STAGE_REQUIRED_MATERIALS: Record<string, string[]> = {
   DIRECT_PURCHASE_FILING: ['直接采购备案表', '备案佐证资料（商谈报告/确认单/通知书/合同书）'],
 };
 
-/* ── 标签映射（分析文案禁裸枚举：所有枚举值出字前必须过映射） ── */
+/* ── 标签映射（分析文案禁裸枚举：所有枚举值出字前必须过映射；
+   投标项目阶段、公告类型、合同状态三张取共享包单源——2026-12-11，此处只做转发） ── */
 
-const BP_STAGE_LABELS: Record<string, string> = {
-  DOWNLOAD: '标书下载', SUBMIT: '投标递交', OPENING: '开标中',
-  EVALUATING: '评标中', ARCHIVED: '已归档', ABORTED: '已流标',
-};
+const BP_STAGE_LABELS: Record<string, string> = STAGE_LABEL;
 const EXPERT_INVITE_LABELS: Record<string, string> = {
   pending: '待回复', confirmed: '已确认', declined: '已婉拒',
 };
@@ -121,15 +120,8 @@ const ROUND_STATUS_LABELS: Record<string, string> = {
 const ANN_ACTION_LABELS: Record<string, string> = {
   CREATE: '创建', PUBLISH: '发布', UPDATE: '编辑', UNPUBLISH: '下架', ARCHIVE: '归档', DELETE: '删除',
 };
-const ANN_TYPE_LABELS: Record<string, string> = {
-  BID_NOTICE: '招标公告', ADDENDUM: '补遗公告', PREQUAL_NOTICE: '资格预审公告', PRE_WIN_NOTICE: '预成交公示',
-  WIN_NOTICE: '成交公告', CONTRACT_NOTICE: '合同公告', PERFORMANCE_NOTICE: '履约结果公告',
-  FAILED_BID_NOTICE: '流标公告', WIN_BID_NOTICE: '中标公告', CLARIFY_NOTICE: '澄清修改公告',
-};
-const CONTRACT_STATUS_LABELS: Record<string, string> = {
-  drafting: '起草中', internal_review: '内审中', approved_for_signing: '待签署',
-  signed: '已签署', performing: '履行中', accepted: '已验收', terminated: '已终止',
-};
+const ANN_TYPE_LABELS: Record<string, string> = ANNOUNCEMENT_TYPE_LABELS;
+const CONTRACT_STATUS_LABELS: Record<string, string> = CONTRACT_STATUS_LABEL;
 /** 评标办法枚举 → 法定名（evaluation-method.config.ts 同口径；PMI 自由文本原样透传） */
 const EVAL_METHOD_LABELS: Record<string, string> = {
   comprehensive: '综合评估法', lowest_price: '最低价法', qualified_lowest_price: '经评审的最低价法',
