@@ -29,12 +29,42 @@ export const PMI_STAGE_LABEL: Record<string, string> = {
   INITIATION: '采购立项',
   TENDER_DOCUMENT: '采购文件',
   SUPPLIER_INVITATION: '供应商邀请',
-  PUBLIC_ANNOUNCEMENT: '公告公示',
+  PUBLIC_ANNOUNCEMENT: '采购公告公示', // 2026-12-11：与 progress.service 的 STAGE_LABELS 同口径（2026-11-03 裁定）
   EXPERT_SELECTION: '专家抽取',
   BID_EVALUATION: '开标评标',
   AWARD_DECISION: '定标',
   CONTRACT: '合同',
+  DIRECT_PURCHASE_FILING: '直接采购备案表',
   ARCHIVED: '已归档',
+};
+
+/* ── 角色名（登录角色；日志里的「匿名」另算）——工作台、接口日志、移动端同一套 ── */
+export const ROLE_LABEL: Record<string, string> = {
+  admin: '管理员',
+  leader: '领导',
+  staff: '员工',
+  bid_host: '开标主持',
+  bid_expert: '评标专家',
+  supplier: '供应商',
+};
+
+/* ── 项目管理项状态（「回收站」是入口的名字，不是状态名） ── */
+export const PROJECT_MANAGEMENT_STATUS_LABEL: Record<string, string> = {
+  ACTIVE: '进行中',
+  ARCHIVED: '已归档',
+  RECYCLED: '已移除',
+  TERMINATED: '已终止',
+};
+
+/* ── 合同状态 ── */
+export const CONTRACT_STATUS_LABEL: Record<string, string> = {
+  drafting: '草拟',
+  internal_review: '内审中',
+  approved_for_signing: '内审通过·待签署',
+  signed: '已签署',
+  performing: '履行中',
+  accepted: '已验收',
+  terminated: '已终止',
 };
 
 /* ── 供应商状态 ── */
@@ -104,7 +134,7 @@ export const LEVEL_WEIGHT = {
   attendanceGrade: 0.2,
 } as const;
 
-/** 评审专家角色（Prisma BidExpert.expertRole 中文值；候补仅正选缺席时递补）。 */
+/** 评标专家角色（Prisma BidExpert.expertRole 中文值；候补仅正选缺席时递补）。 */
 export const EXPERT_ROLE = {
   REGULAR: '正选',
   ALTERNATE: '候补',

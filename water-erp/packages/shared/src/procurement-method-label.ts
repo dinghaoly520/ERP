@@ -41,3 +41,12 @@ export function tenderDocumentLabel(procurementMethod: string | null | undefined
     ? '招标文件'
     : '采购文件';
 }
+
+/** 投标方提交的文件在界面上的称谓（2026-12-11 用户裁定）：法定招标方式→「标书」，
+ *  其余（含未知/缺失）→「响应文件」；「投标文件」只留在法定文书正文，不出现在界面。
+ *  「标书」只指供应商投递的文件——采购人发出的文件走 tenderDocumentLabel。 */
+export function bidDocumentLabel(procurementMethod: string | null | undefined): string {
+  return (LEGAL_TENDER_METHODS as readonly string[]).includes(procurementMethod ?? '')
+    ? '标书'
+    : '响应文件';
+}
