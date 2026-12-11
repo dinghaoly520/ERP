@@ -2074,10 +2074,38 @@ model Announcement {
 
   attachments AnnouncementAttachment[]
   bidDocument BidDocument?
+  qualificationClause AnnouncementQualificationClause?
 
   @@index([type])
   @@index([status])
   @@index([publishDate])
+}
+
+// ── 采购公告资格条件条款集（2026-12-11 资格条款流 spec）：仅首发采购公告（BID_NOTICE）携带。
+//    发布落库后不可变（管理端公告编辑不改条款；改条款=撤回重发）。clause id 由服务端按序分配 q1..qn。──
+model AnnouncementQualificationClause {
+  id             String    @id @default(cuid())
+  announcementId String    @unique
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  clauses        Json      // [{id:"q1", content, origin:"ai"|"manual", isEdited, aiOriginalContent?, sourceExcerpt?, sourcePage?}]（按序）
+  provenance     Json?     // {model, promptVersion, extractedAt, verified:[{id,ok}]}——AI 侧留痕
+  confirmedById  String?   // 确认稿提交人（发布经办）
+  confirmedAt    DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+// ── 供应商拟参与条款勾选留痕（2026-12-11 资格条款流）：逐条快照+勾选时间，供资格审查/审计追溯。
+//    不挂 SupplierBidIntent 硬外键——24h 取消会删意向行，留痕必须保留；取消后重新确认=新落一行。──
+model SupplierIntentClauseAck {
+  id             String   @id @default(cuid())
+  supplierId     String
+  announcementId String
+  acks           Json     // [{clauseId, content快照, aiStatus?(客户端上报), checkedAt}]
+  confirmedAt    DateTime @default(now())
+  confirmedIp    String?
+  createdAt      DateTime @default(now())
+
+  @@index([supplierId, announcementId])
 }
 
 // ── 公告附件（普通，公开可下载）──
