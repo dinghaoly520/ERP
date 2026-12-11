@@ -22,6 +22,7 @@ import { checkBidNoticeElements, type ChecklistWarning } from './bid-notice-chec
 import type { CompanyWhere, CompanyScope } from '../company/company-scope';
 import { GbCodeService } from '../common/gb-code.service';
 import { budgetNumberOrNull } from '../common/budget-number.util';
+import { normalizeQualificationClausesForCreate, type QualificationClauseInput } from './qualification-clauses.util';
 
 /** 回收站操作人上下文（与 confirmWinnerNotice 的 operator 同构，2026-09-26） */
 export type RecycleOperator = { operatorId?: string; operatorName?: string; ipAddress?: string; userAgent?: string };
@@ -125,6 +126,12 @@ export class AnnouncementService {
     const status = (dto.status as any) ?? 'DRAFT';
     // 本次提交是否形成「待发定时草稿」（DRAFT + 定时时刻）——与即时发布同受待发互斥闸与盖章版预检
     const becomesPendingScheduled = isPendingScheduledDraft({ status, metadata: dto.metadata });
+
+    // 资格条款确认稿（2026-12-11 资格条款流）：先校验后落库——类型不符/超限在建行前拒绝
+    const clauseSet = normalizeQualificationClausesForCreate(
+      dto.type, dto.qualificationClauses as QualificationClauseInput[] | undefined,
+      dto.qualificationClauseProvenance, authorId,
+    );
 
     // 项目归属校验（2026-11-24 用户裁定）——置于一切之前：有副作用的闸（赋码自愈、终止闸的回收）
     // 与建行都不得发生。存草稿时就拦，经办人立刻知道。
@@ -242,6 +249,20 @@ export class AnnouncementService {
     } else {
       // 没有互斥键（无项目编号的政策/平台通知等）：不存在同项目并发建行，直接建
       result = await this.prisma.announcement.create({ data: createData, include: ANNOUNCEMENT_CREATE_INCLUDE });
+    }
+
+    // 资格条款集落库（2026-12-11 资格条款流）：发布落库后不可变（改条款=撤回重发）；
+    // 建行成功后写，1:1 挂 announcementId——两路径（locked-tx/直建）汇合于此
+    if (clauseSet) {
+      await this.prisma.announcementQualificationClause.create({
+        data: {
+          announcementId: result.id,
+          clauses: clauseSet.clauses as any,
+          provenance: (clauseSet.provenance ?? undefined) as any,
+          confirmedById: clauseSet.confirmedById,
+          confirmedAt: clauseSet.confirmedAt,
+        },
+      });
     }
 
     // C1（7.5.2）：直接以 PUBLISHED 创建的预成交公示/成交公告同样设公示期（登记制路径，
