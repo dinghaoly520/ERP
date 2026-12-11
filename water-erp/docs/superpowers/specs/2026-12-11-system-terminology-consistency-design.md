@@ -131,9 +131,9 @@ P3 与 P4 同在工作台：按目录划开，谁也不改对方的文件；标�
 
 ## 6. 测试
 
-- 共享包：`bidDocumentLabel` 的用例（两种法定方式、已知非招标方式、未知与缺失值）；标签改齐后的既有用例同步。
+- 共享包：`bidDocumentLabel` 的用例（两种法定方式、已知非招标方式、未知与缺失值）；标签改齐后的既有用例同步；另加标签单源锁（共享包四张表、共享包与接口阶段名同名、助手按标签反查落在在用的键上）。
 - 各片：钉文案的测试同步改。已知的守卫有：各门户的 `refresh-button-wording.test.ts`、供应商资料字段的两组 vocabulary 测试、`exception-copy.spec.ts`、`action-labels.spec.ts`、`expert-trail-chinese.test.ts`、`verification-failure-copy.spec.ts`、`ukey-status-copy.test.ts`、`bid-copy-trim.test.ts`、水叮当各工具的 spec、`report-copy.spec.ts`。
-- 除新函数的用例外不新增测试面；基线里的规则靠台账与本轮的同步保证，术语闸另票。
+- 除新函数与单源锁的用例外不新增测试面；其余规则靠台账与本轮的同步保证，术语闸另票。
 
 ## 7. 交付物
 
