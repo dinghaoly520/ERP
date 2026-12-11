@@ -19,7 +19,7 @@ import {
 } from "@/lib/api/supplier";
 import { normalizeEnterpriseType } from "@/lib/enterprise-type";
 import { compactWanLabel, compactYuan } from "@/lib/amount-format";
-import { LEVEL_LABEL } from "@water-erp/shared";
+import { LEVEL_LABEL, PMI_STAGE_LABEL } from "@water-erp/shared";
 import {
   Award, Search, ClipboardList, Megaphone, ChartNoAxesCombined,
   AlertCircle,
@@ -65,14 +65,10 @@ import { RANGES, shiftYearIso, todayIso, type PresetKey, type RangeKey } from "@
 import { deltaOf, ratioCls, ratioTxt, type DeltaR } from "@/lib/ratios";
 import { SAVINGS_BAR_COLORS, barColorAt, barFill } from "@/lib/bar-style";
 
-/** PMI 阶段键→中文（数据分析进行中区；与进展页 STAGE_META 同 canon 词面） */
+/** PMI 阶段键→中文（数据分析进行中区；与进展页 STAGE_META 同 canon 词面）
+ *  ——词面取共享包单源（2026-12-11 用户裁定） */
 function PMI_STAGE_LABELS_OF(key: string): string {
-  const m: Record<string, string> = {
-    PROCUREMENT_DEMAND: "采购需求", INITIATION: "采购立项", TENDER_DOCUMENT: "采购文件",
-    SUPPLIER_INVITATION: "供应商邀请", PUBLIC_ANNOUNCEMENT: "采购公告公示", EXPERT_SELECTION: "专家抽取",
-    BID_EVALUATION: "开标评标", AWARD_DECISION: "定标", CONTRACT: "合同", DIRECT_PURCHASE_FILING: "直接采购备案表",
-  };
-  return m[key] ?? key;
+  return PMI_STAGE_LABEL[key] ?? key;
 }
 
 /* 比例条色板/填充统一走 @/lib/bar-style（2026-11-23 所有比例条增色裁定） */

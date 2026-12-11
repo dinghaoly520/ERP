@@ -5,21 +5,16 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { Bot, Crown, LogOut } from "lucide-react";
+import { ROLE_LABEL } from "@water-erp/shared";
 import { fetchCurrentUser, logout, type AuthUser } from "@/lib/api/auth";
 import { AuthProvider } from "@/components/m/auth-context";
 
 /* 导航形态（2026-11-19 用户裁定）：顶部通知钮与底部工具栏删除——水叮当改
  * 右下角悬浮钮（/chat 页自身不显，防自跳）；驾驶舱即登录落地首页 */
 
-/* 角色事实标签（2026-11-18 用户裁定「AI 感太重」：欢迎语抒情句撤销→事实行） */
-const ROLE_LABELS: Record<string, string> = {
-  admin: "管理员",
-  leader: "领导",
-  staff: "工作人员",
-  bid_host: "开评标主持人",
-  bid_expert: "评审专家",
-  supplier: "供应商",
-};
+/* 角色事实标签（2026-11-18 用户裁定「AI 感太重」：欢迎语抒情句撤销→事实行）
+ * ——词面取共享包单源（2026-12-11 用户裁定） */
+const ROLE_LABELS: Record<string, string> = ROLE_LABEL;
 
 /** 墙上时间（本地时区，30s 步进防分钟边界滞后）——日期事实行与仪表示时钟分开呈现 */
 function wallclockDate(d: Date): string {
