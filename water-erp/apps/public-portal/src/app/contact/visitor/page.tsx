@@ -101,7 +101,7 @@ export default function VisitorPage() {
                   <input type="tel" value={form.phone} onChange={e => update('phone', e.target.value)} placeholder="请输入手机号码" className="neu-input" />
                 </label>
                 <label className={labelCls}>
-                  <span className={labelText}>供应商单位</span>
+                  <span className={labelText}>供应商名称</span>
                   <input type="text" value={form.organization} onChange={e => update('organization', e.target.value)} placeholder="请输入供应商名称" className="neu-input" />
                 </label>
                 <label className={labelCls}>

@@ -99,7 +99,7 @@ export default function AnnouncementDetailPage() {
             <div className="announce-note-tint mb-6 rounded-2xl px-6 py-10 text-center">
               <Ban size={36} className="mb-4 text-[var(--color-danger)]" />
               <p className="text-lg font-bold text-[#18243a] mb-2">该公告已失效</p>
-              <p className="text-sm text-[#8a96aa]">公告内容不再显示；如有疑问请联系采购单位。</p>
+              <p className="text-sm text-[#8a96aa]">公告内容不再显示；如有疑问请联系采购人。</p>
             </div>
           ) : item.titleOnly && (
             <div className="announce-note-tint mb-6 rounded-2xl px-6 py-10 text-center">
@@ -108,7 +108,7 @@ export default function AnnouncementDetailPage() {
                 {item.offlinedReason === 'PUBLICITY_ENDED' ? '该公告公示期已过，不再显示公示内容' : '该公告已下线'}
               </p>
               <p className="text-sm text-[#8a96aa]">
-                公示期满不代表截标/开标时间已到，投标供应商请登录供应商门户在「项目机会」查看完整公告与采购文件。
+                公示期满不代表投标截止/开标时间已到，请登录供应商门户在「项目机会」查看完整公告与采购文件。
               </p>
             </div>
           )}
@@ -118,9 +118,9 @@ export default function AnnouncementDetailPage() {
           {!item.titleOnly && (() => {
             // 存量补遗只带 newOpenTime/newDeadline：先归一到 openTime/deadline，两行才显示得出来
             const meta = withAddendumTimeFallback(item.type, item.metadata || {});
-            // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名；
-            // 多家中标（同日）：中标供应商/价格按中标行聚合（无标记回退第一家，存量单家零变化）
-            const valueLabel = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标价格';
+            // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标金额」随列名；
+            // 多家中标（同日）：中标人/金额按中标行聚合（无标记回退第一家，存量单家零变化）
+            const valueLabel = meta.bidderPriceMode === 'discount' ? '折扣比例' : meta.bidderPriceMode === 'score' ? '综合评分' : '中标金额';
             const winnerRows = [
               { name: meta.bidder1Name, price: meta.bidder1Price, win: meta.bidder1Winner },
               { name: meta.bidder2Name, price: meta.bidder2Price, win: meta.bidder2Winner },
