@@ -123,7 +123,7 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
     });
     const data = await assembleStageSources(prisma as never, ctx({ stageKey: 'BID_EVALUATION' }));
 
-    expect(data.facts.join('\n')).toContain('投标项目状态：已流标'); // ABORTED 不再裸枚举
+    expect(data.facts.join('\n')).toContain('投标项目状态：流标'); // ABORTED 不再裸枚举
     expect(data.facts.join('\n')).toContain('评标办法：最低价法'); // 评标办法枚举映射法定名，不裸枚举
     expect(data.facts.join('\n')).toContain('流标记录：已流标（重新采购）（流标时间 2026-11-23 23:40）');
     expect(data.facts.join('\n')).toContain('最高限价：410,000 元');
@@ -234,7 +234,7 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
     const data = await assembleStageSources(prisma as never, ctx({ stageKey: 'PUBLIC_ANNOUNCEMENT' }));
     expect(data.facts.join('\n')).toContain('《流标公告》（流标公告/PUBLISHED');
     expect(data.timeline.join('\n')).toContain('2026-11-18 02:00 公告《采购公告》发布（经办甲）');
-    expect(data.conclusions.join('\n')).toContain('本阶段已形成公告 2 条（类型：招标公告、流标公告）');
+    expect(data.conclusions.join('\n')).toContain('本阶段已形成公告 2 条（类型：采购公告、流标公告）');
 
     // 谈判采购无公告 → 口径事实而非缺失结论
     const noAnn = mkPrisma();
