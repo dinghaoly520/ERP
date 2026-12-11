@@ -144,7 +144,7 @@ describe('SupplierPortalService', () => {
       bidDocument: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       // 2026-11-12 意向确认（Task 2）：confirmBidIntent 闸门走 bidDocument.findFirst + supplierBidIntent.upsert；
       // Task 3 列表/详情富化另走 findMany（列表批量）/findUnique（详情，默认未确认）；
-      // 2026-12-09 取消意向（确认后 24 小时内）走 deleteMany——删行即恢复未确认
+      // 取消意向（2026-12-11：开标前 24 小时前可取消）走 deleteMany——删行即恢复未确认
       supplierBidIntent: { upsert: jest.fn(), findFirst: jest.fn(), count: jest.fn(), findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null), deleteMany: jest.fn() },
     };
     // G3 兜底默认放行（投递时校验已发布招标公告）；个别用例可覆盖为 null 验证拦截
@@ -1167,6 +1167,7 @@ describe('SupplierPortalService', () => {
   describe('listBidProjects 意向富化（2026-11-12）', () => {
     it('公开文档项目 intentApplicable=true 并带 myIntent/intentConfirmable；谈判项目（无文档）false', async () => {
       const future = new Date(Date.now() + 3600_000);
+      const openAt = new Date(Date.now() + 48 * 3600_000); // 48 小时后开标：距开标超 24 小时 → 可取消
       // 底座参 listBidProjects 既有用例 mock 形状：p-open/p-invited 走公开分支解析
       // （bidDocument.findMany 对 openIds 查询与富化查询同回两行）；p-nego 走受邀分支
       // （谈判采购=邀请制、无 BidDocument 行——谈判项目恒空见「谈判采购文件读端口径」）
@@ -1192,15 +1193,15 @@ describe('SupplierPortalService', () => {
         // 主列表查询（OR 分支为 id.in）
         if (where?.OR) {
           return [
-            { id: 'p-open', projectCode: 'BID-1', name: '公开项目', stage: 'SUBMIT', deadline: future, openTime: future, createdAt: new Date() },
-            { id: 'p-invited', projectCode: 'BID-2', name: '邀请文档项目', stage: 'SUBMIT', deadline: future, openTime: future, createdAt: new Date() },
-            { id: 'p-nego', projectCode: 'BID-3', name: '谈判项目', stage: 'SUBMIT', deadline: future, openTime: future, createdAt: new Date() },
+            { id: 'p-open', projectCode: 'BID-1', name: '公开项目', stage: 'SUBMIT', deadline: future, openTime: openAt, createdAt: new Date() },
+            { id: 'p-invited', projectCode: 'BID-2', name: '邀请文档项目', stage: 'SUBMIT', deadline: future, openTime: openAt, createdAt: new Date() },
+            { id: 'p-nego', projectCode: 'BID-3', name: '谈判项目', stage: 'SUBMIT', deadline: future, openTime: openAt, createdAt: new Date() },
           ];
         }
         return [];
       });
       prisma.bidProject.count.mockResolvedValue(0);
-      const confirmedAt = new Date(Date.now() - 3600_000); // 一小时前确认：在 24 小时取消窗口内
+      const confirmedAt = new Date(Date.now() - 3600_000); // 一小时前确认
       prisma.supplierBidIntent.findMany.mockResolvedValue([{ projectId: 'p-open', confirmedAt }]);
       const r = await service.listBidProjects(1, 20, {}, 's1');
       const open: any = r.items.find((i: any) => i.id === 'p-open');
@@ -1208,9 +1209,9 @@ describe('SupplierPortalService', () => {
       expect(open.intentApplicable).toBe(true);
       expect(open.myIntent).toBe(true);
       expect(open.intentConfirmable).toBe(false); // 已确认→不可再确认
-      // 2026-12-09：窗口内且未投递 → 可取消，取消截止=确认时刻+24 小时
+      // 2026-12-11：距开标超 24 小时且未投递 → 可取消，取消截止=开标时间−24 小时（与确认时刻无关）
       expect(open.intentCancellable).toBe(true);
-      expect(open.intentCancelDeadline).toBe(new Date(confirmedAt.getTime() + 86400_000).toISOString());
+      expect(open.intentCancelDeadline).toBe(new Date(openAt.getTime() - 86400_000).toISOString());
       expect(invited.intentApplicable).toBe(false);
       expect(invited.myIntent).toBe(false);
       expect(invited.intentCancellable).toBe(false); // 未确认 → 无从取消
@@ -1226,9 +1227,11 @@ describe('SupplierPortalService', () => {
 
     it('详情三态：已确认公开项目 → myIntentConfirmedAt 有值、intentConfirmable=false', async () => {
       const confirmedAt = new Date('2026-11-12T02:00:00Z');
+      const openAt = new Date(Date.now() + 10 * 3600_000); // 10 小时后开标=距开标不足 24 小时
       prisma.bidProject.findUnique.mockResolvedValue({
         id: 'p-open', companyId: 'co-mine', projectCode: 'BID-1', projectManagementItemId: null,
         name: '公开项目', stage: 'SUBMIT', deadline: new Date(Date.now() + 3600_000),
+        openTime: openAt,
         isExtractionOnly: false, clarifications: [],
       });
       prisma.bidDocument.findFirst.mockResolvedValue({ accessScope: 'OPEN' });
@@ -1237,23 +1240,35 @@ describe('SupplierPortalService', () => {
       expect(r.intentApplicable).toBe(true);
       expect(r.myIntentConfirmedAt).toEqual(confirmedAt);
       expect(r.intentConfirmable).toBe(false);
-      // 2026-12-09：确认已久（2026-11-12）→ 超 24 小时不可取消；取消截止时刻照常给出（=确认时刻+24 小时）
+      // 2026-12-11：距开标不足 24 小时 → 不可取消；取消截止时刻照常给出（=开标时间−24 小时）
       expect(r.intentCancellable).toBe(false);
-      expect(r.intentCancelDeadline).toBe(new Date(confirmedAt.getTime() + 86400_000).toISOString());
+      expect(r.intentCancelDeadline).toBe(new Date(openAt.getTime() - 86400_000).toISOString());
     });
 
     it('详情：窗口内确认且未投递 → intentCancellable=true；已投递标书 → false', async () => {
+      const openAt = new Date(Date.now() + 48 * 3600_000);
       prisma.bidProject.findUnique.mockResolvedValue({
         id: 'p-open', companyId: 'co-mine', projectCode: 'BID-1', projectManagementItemId: null,
         name: '公开项目', stage: 'SUBMIT', deadline: new Date(Date.now() + 3600_000),
+        openTime: openAt,
         isExtractionOnly: false, clarifications: [],
       });
       prisma.bidDocument.findFirst.mockResolvedValue({ accessScope: 'OPEN' });
       prisma.supplierBidIntent.findUnique.mockResolvedValue({ confirmedAt: new Date(Date.now() - 600_000) });
       prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
       expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancellable).toBe(true);
+      expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancelDeadline).toBe(new Date(openAt.getTime() - 86400_000).toISOString());
       prisma.supplierBidSubmission.findFirst.mockResolvedValue({ id: 'sub-1' }); // 已投递（未撤回）的标书
       expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancellable).toBe(false);
+      // 未排开标（openTime 空，2026-12-11 裁定可取消）
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'p-open', companyId: 'co-mine', projectCode: 'BID-1', projectManagementItemId: null,
+        name: '公开项目', stage: 'SUBMIT', deadline: new Date(Date.now() + 3600_000),
+        isExtractionOnly: false, clarifications: [],
+      });
+      prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
+      expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancellable).toBe(true);
+      expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancelDeadline).toBeNull();
     });
 
     it('详情三态：未确认公开项目（窗口内）→ myIntentConfirmedAt=null、intentConfirmable=true；邀请制不适用', async () => {
@@ -2862,7 +2877,7 @@ describe('SupplierPortalService', () => {
   // A-87 getTenderRequirements 端点已删（2026-09-29 SUP-P3-03 死代码清理），spec 段随删
 
   describe('confirmBidIntent（2026-11-12 意向确认）', () => {
-    const baseProject = { id: 'p1', companyId: 'c1', stage: 'SUBMIT', deadline: new Date(Date.now() + 86400_000), isExtractionOnly: false };
+    const baseProject = { id: 'p1', companyId: 'c1', stage: 'SUBMIT', deadline: new Date(Date.now() + 86400_000), openTime: new Date(Date.now() + 48 * 3600_000), isExtractionOnly: false }; // 48 小时后开标——距开标超 24 小时，确认即可取消
 
     function mockVisible() {
       prisma.supplierCompanyLink.findMany.mockResolvedValue([{ companyId: 'c1' }]);
@@ -2965,7 +2980,7 @@ describe('SupplierPortalService', () => {
       });
     });
 
-    it('确认响应带取消窗口（2026-12-09）：未投递 → intentCancellable=true，intentCancelDeadline=确认时刻+24 小时', async () => {
+    it('确认响应带取消窗口（2026-12-11）：未投递 → intentCancellable=true，intentCancelDeadline=开标时间−24 小时', async () => {
       prisma.bidProject.findUnique.mockResolvedValue(baseProject);
       prisma.bidDocument.findFirst.mockResolvedValue({ accessScope: 'OPEN' });
       mockVisible();
@@ -2975,44 +2990,58 @@ describe('SupplierPortalService', () => {
       prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
       const r = await service.confirmBidIntent('s1', 'p1');
       expect(r).toMatchObject({ confirmed: true, intentConfirmable: false, intentCancellable: true });
-      expect(r.intentCancelDeadline).toBe(new Date(confirmedAt.getTime() + 86400_000).toISOString());
+      expect(r.intentCancelDeadline).toBe(new Date((baseProject.openTime as Date).getTime() - 86400_000).toISOString());
       // 存量已投递者补确认：标书在，不能取消
       prisma.supplierBidSubmission.findFirst.mockResolvedValue({ id: 'sub-1' });
       expect((await service.confirmBidIntent('s1', 'p1')).intentCancellable).toBe(false);
     });
   });
 
-  describe('cancelBidIntent（2026-12-09：确认后 24 小时内可取消，推翻 2026-11-12「不可撤回」）', () => {
-    const live = { id: 'p1', companyId: 'c1', stage: 'SUBMIT', deadline: new Date(Date.now() + 86400_000), isExtractionOnly: false };
+  describe('cancelBidIntent（2026-12-11：开标前 24 小时前可取消，窗口与确认时刻无关）', () => {
+    const live = {
+      id: 'p1', companyId: 'c1', stage: 'SUBMIT', deadline: new Date(Date.now() + 86400_000),
+      openTime: new Date(Date.now() + 48 * 3600_000), isExtractionOnly: false, // 48 小时后开标：距开标超 24 小时 → 可取消
+    };
 
-    function mockIntent(confirmedAt: Date | null, project = live) {
+    // project 放宽为 Partial：未排开标用例传去掉 openTime 的对象（默认参数按 live 推断会把 openTime 定成必填）
+    function mockIntent(confirmedAt: Date | null, project: Partial<typeof live> = live) {
       prisma.bidProject.findUnique.mockResolvedValue(project);
       prisma.supplierBidIntent.findUnique.mockResolvedValue(confirmedAt ? { confirmedAt } : null);
       prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
       prisma.supplierBidIntent.deleteMany.mockResolvedValue({ count: 1 });
     }
 
-    it('窗口内、未投递：删除意向行，回到未确认态（截标前可重新确认）', async () => {
-      mockIntent(new Date(Date.now() - 3600_000));
+    it('距开标超 24 小时、未投递：删除意向行，回到未确认态（截标前可重新确认）——确认多久了无关', async () => {
+      mockIntent(new Date('2026-11-01T00:00:00Z')); // 40 天前确认：窗口只看开标时间（2026-12-11）
       const r = await service.cancelBidIntent('s1', 'p1');
       expect(prisma.supplierBidIntent.deleteMany).toHaveBeenCalledWith({ where: { projectId: 'p1', supplierId: 's1' } });
       expect(r).toMatchObject({ cancelled: true, intentConfirmable: true, intentCancellable: false, intentCancelDeadline: null });
     });
 
-    it('恰满 24 小时（未超出）仍可取消', async () => {
-      mockIntent(new Date(Date.now() - 86400_000 + 2000));
+    it('未排开标（openTime 空）→ 照样可取消（2026-12-11 裁定）', async () => {
+      const { openTime: _omit, ...noOpen } = live;
+      mockIntent(new Date('2026-11-01T00:00:00Z'), noOpen);
       await expect(service.cancelBidIntent('s1', 'p1')).resolves.toMatchObject({ cancelled: true });
+      expect(prisma.supplierBidIntent.deleteMany).toHaveBeenCalled();
     });
 
-    it('超过 24 小时 → 409 INTENT_CANCEL_WINDOW_CLOSED，不删行', async () => {
-      mockIntent(new Date(Date.now() - 86400_000 - 5000));
+    it('距开标不足 24 小时 → 409 INTENT_CANCEL_WINDOW_CLOSED，不删行', async () => {
+      mockIntent(new Date(Date.now() - 3600_000), { ...live, openTime: new Date(Date.now() + 10 * 3600_000) });
       await expect(service.cancelBidIntent('s1', 'p1')).rejects.toMatchObject({
         response: { code: 'INTENT_CANCEL_WINDOW_CLOSED' },
       });
       expect(prisma.supplierBidIntent.deleteMany).not.toHaveBeenCalled();
     });
 
-    it('已开标 → 409 INTENT_CANCEL_STAGE_CLOSED（窗口未满也不可取消：开标后承诺进入履约计数）', async () => {
+    it('恰满开标前 24 小时 → 已不可取消（边界含）', async () => {
+      mockIntent(new Date(Date.now() - 3600_000), { ...live, openTime: new Date(Date.now() + 24 * 3600_000) });
+      await expect(service.cancelBidIntent('s1', 'p1')).rejects.toMatchObject({
+        response: { code: 'INTENT_CANCEL_WINDOW_CLOSED' },
+      });
+      expect(prisma.supplierBidIntent.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('已开标 → 409 INTENT_CANCEL_STAGE_CLOSED（距开标再远也不可取消：开标后承诺进入履约计数）', async () => {
       mockIntent(new Date(Date.now() - 3600_000), { ...live, stage: 'OPENING' });
       await expect(service.cancelBidIntent('s1', 'p1')).rejects.toMatchObject({
         response: { code: 'INTENT_CANCEL_STAGE_CLOSED' },
@@ -3037,11 +3066,14 @@ describe('SupplierPortalService', () => {
       expect(prisma.supplierBidIntent.deleteMany).not.toHaveBeenCalled();
     });
 
-    it('截标已过但仍在 24 小时内 → 照 24 小时口径可取消；取消后不能重新确认', async () => {
-      mockIntent(new Date(Date.now() - 3600_000), { ...live, deadline: new Date(Date.now() - 60_000) });
-      const r = await service.cancelBidIntent('s1', 'p1');
-      expect(prisma.supplierBidIntent.deleteMany).toHaveBeenCalled();
-      expect(r).toMatchObject({ cancelled: true, intentConfirmable: false });
+    it('截标已过且距开标不足 24 小时 → 409（旧口径「截标后 24 小时内仍可取消」作废）', async () => {
+      mockIntent(new Date(Date.now() - 3600_000), {
+        ...live, deadline: new Date(Date.now() - 60_000), openTime: new Date(Date.now() + 10 * 3600_000),
+      });
+      await expect(service.cancelBidIntent('s1', 'p1')).rejects.toMatchObject({
+        response: { code: 'INTENT_CANCEL_WINDOW_CLOSED' },
+      });
+      expect(prisma.supplierBidIntent.deleteMany).not.toHaveBeenCalled();
     });
 
     it('项目不存在 → 404 NOT_FOUND', async () => {

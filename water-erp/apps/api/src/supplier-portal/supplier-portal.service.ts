@@ -167,9 +167,9 @@ function extractDnCn(dn: string): string | null {
  *  与公告闸，未翻本集合）。 */
 const INVITATION_SCOPED_METHODS = new Set(['直接采购', '邀请招标']);
 
-/** 取消参与意向的窗口：确认后 24 小时内（2026-12-09 用户裁定，推翻 2026-11-12 口径「意向不可撤回」）。
- *  只卡确认后的时长、不卡截标——截标后到开标前仍在 24 小时内的照常可取消（取消后不能再确认）。 */
-export const INTENT_CANCEL_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** 取消参与意向的窗口：开标前 24 小时前可取消（2026-12-11 用户裁定，推翻 2026-12-09 口径「确认后 24 小时内」）。
+ *  取消截止 = 开标时间 − 24 小时，只看开标时间、与确认时刻无关。 */
+export const INTENT_CANCEL_BEFORE_OPENING_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class SupplierPortalService {
@@ -2044,25 +2044,29 @@ export class SupplierPortalService {
     return true;
   }
 
-  /** 意向不可取消的原因（2026-12-09；列表/详情 intentCancellable 与取消端点闸门同源）：
-   *  已开标（DOWNLOAD/SUBMIT 之外）——开标后承诺进入履约计数；确认已超过 24 小时。 */
-  private intentCancelBlocker(project: { stage: string }, confirmedAt: Date): { code: string; error: string } | null {
+  /** 意向不可取消的原因（2026-12-11 起按「开标前 24 小时」口径；列表/详情 intentCancellable 与取消端点闸门同源）：
+   *  已开标（DOWNLOAD/SUBMIT 之外）——开标后承诺进入履约计数；距开标不足 24 小时（恰满即不可）。
+   *  未排开标（openTime 为空）不卡窗口——2026-12-11 裁定可取消。 */
+  private intentCancelBlocker(project: { stage: string; openTime?: Date | null }): { code: string; error: string } | null {
     if (!['DOWNLOAD', 'SUBMIT'].includes(project.stage)) {
       return { code: 'INTENT_CANCEL_STAGE_CLOSED', error: '项目已开标，参与意向不能取消' };
     }
-    if (Date.now() - confirmedAt.getTime() > INTENT_CANCEL_WINDOW_MS) {
-      return { code: 'INTENT_CANCEL_WINDOW_CLOSED', error: '确认参与意向已超过 24 小时，不能取消' };
+    if (project.openTime && Date.now() >= project.openTime.getTime() - INTENT_CANCEL_BEFORE_OPENING_MS) {
+      return { code: 'INTENT_CANCEL_WINDOW_CLOSED', error: '距开标时间不足 24 小时，参与意向不能取消' };
     }
     return null;
   }
 
-  /** 意向派生态（2026-12-09）：可确认 / 可取消 / 取消截止时刻——确认与取消两个端点的返回、
-   *  列表与详情的读端都取这一份，前端只照着显示、不自己推。已投递（未撤回）标书的不可取消。 */
-  private intentStateOf(project: { stage: string; deadline: Date | null }, confirmedAt: Date | null, hasSubmitted: boolean) {
+  /** 意向派生态（2026-11-12 / 2026-12-09 / 2026-12-11）：可确认 / 可取消 / 取消截止时刻——确认与取消两个端点的返回、
+   *  列表与详情的读端都取这一份，前端只照着显示、不自己推。已投递（未撤回）标书的不可取消。
+   *  取消截止 = 开标时间 − 24 小时（与确认时刻无关）；未排开标 → null（此时可取消）。 */
+  private intentStateOf(project: { stage: string; deadline: Date | null; openTime?: Date | null }, confirmedAt: Date | null, hasSubmitted: boolean) {
     return {
       intentConfirmable: this.computeIntentConfirmable(project, confirmedAt !== null),
-      intentCancellable: confirmedAt !== null && !hasSubmitted && this.intentCancelBlocker(project, confirmedAt) === null,
-      intentCancelDeadline: confirmedAt ? new Date(confirmedAt.getTime() + INTENT_CANCEL_WINDOW_MS).toISOString() : null,
+      intentCancellable: confirmedAt !== null && !hasSubmitted && this.intentCancelBlocker(project) === null,
+      intentCancelDeadline: confirmedAt && project.openTime
+        ? new Date(project.openTime.getTime() - INTENT_CANCEL_BEFORE_OPENING_MS).toISOString()
+        : null,
     };
   }
 
@@ -2079,12 +2083,12 @@ export class SupplierPortalService {
     }
   }
 
-  /** 确认参与意向（2026-11-12）：公开项目、幂等（重复确认保留首次时间）。
-   *  确认后 24 小时内可取消（2026-12-09，见 cancelBidIntent）；返回里带取消窗口供前端就地改按钮。 */
+  /** 确认参与意向（2026-11-12）：公开项目、幂等（重复确认保留首次时间——履约计数以首次确认为准）。
+   *  开标前 24 小时前可取消（2026-12-11，见 cancelBidIntent）；返回里带取消窗口供前端就地改按钮。 */
   async confirmBidIntent(supplierId: string, projectId: string, ip?: string | null) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
-      select: { id: true, companyId: true, stage: true, deadline: true, isExtractionOnly: true },
+      select: { id: true, companyId: true, stage: true, deadline: true, openTime: true, isExtractionOnly: true },
     });
     if (!project || project.isExtractionOnly) {
       throw new NotFoundException({ error: '项目不存在', code: 'NOT_FOUND' });
@@ -2105,7 +2109,7 @@ export class SupplierPortalService {
     }
     const intent = await this.prisma.supplierBidIntent.upsert({
       where: { projectId_supplierId: { projectId, supplierId } },
-      update: {}, // 幂等：重复确认不刷新 confirmedAt（取消窗口自首次确认起算）
+      update: {}, // 幂等：重复确认不刷新 confirmedAt（取消窗口看开标时间、与确认时刻无关——2026-12-11）
       create: { projectId, supplierId, confirmedIp: ip ?? null },
       select: { confirmedAt: true },
     });
@@ -2116,13 +2120,13 @@ export class SupplierPortalService {
     return { confirmed: true, confirmedAt: intent.confirmedAt, ...this.intentStateOf(project, intent.confirmedAt, !!submitted) };
   }
 
-  /** 取消参与意向（2026-12-09 用户裁定，推翻 2026-11-12「不可撤回」）：确认后 24 小时内、项目仍在投标期、未投递标书。
+  /** 取消参与意向（2026-12-09 允许取消、2026-12-11 窗口改为开标前 24 小时）：距开标超 24 小时、项目仍在投标期、未投递标书。
    *  删除意向行——不另设撤回态：全部读端都以「有意向行」为已确认，删行即回到未确认，无需逐处过滤。
-   *  取消后可在截标前重新确认，24 小时自再次确认时重新起算。无意向时幂等成功（并发双击兜底）。 */
+   *  未排开标（openTime 空）可取消；取消后可在截标前重新确认。无意向时幂等成功（并发双击兜底）。 */
   async cancelBidIntent(supplierId: string, projectId: string) {
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
-      select: { id: true, stage: true, deadline: true, isExtractionOnly: true },
+      select: { id: true, stage: true, deadline: true, openTime: true, isExtractionOnly: true },
     });
     if (!project || project.isExtractionOnly) {
       throw new NotFoundException({ error: '项目不存在', code: 'NOT_FOUND' });
@@ -2132,7 +2136,7 @@ export class SupplierPortalService {
       select: { confirmedAt: true },
     });
     if (!intent) return { cancelled: true, ...this.intentStateOf(project, null, false) };
-    const blocker = this.intentCancelBlocker(project, intent.confirmedAt);
+    const blocker = this.intentCancelBlocker(project);
     if (blocker) throw new ConflictException({ error: blocker.error, code: blocker.code });
     // 已投递标书：意向是投递的前置，投递后退意向会留下「没有意向的已投标书」——先撤回标书再取消
     const submitted = await this.prisma.supplierBidSubmission.findFirst({
