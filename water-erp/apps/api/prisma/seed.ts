@@ -40,7 +40,7 @@ function load<T = Record<string, unknown>[]>(name: string): T {
   return JSON.parse(readFileSync(join(dataDir, `${name}.json`), 'utf-8')) as T;
 }
 
-// 所有业务表名（共 73 张，不含 Prisma 内部的 _prisma_migrations）。
+// 所有业务表名（共 102 张，不含 Prisma 内部的 _prisma_migrations）。
 const ALL_TABLES = [
   'Announcement', 'AnnouncementAttachment', 'AssistantActionLog',
   'Attachment', 'AuditLog',
@@ -104,6 +104,10 @@ const ALL_TABLES = [
   'SupplierFavorite',
   'SupplierInvitation',
   'SupplierSelectionHistory',
+  // 资格条件条款流（2026-12-11）：公告的条款确认稿与供应商拟参与勾选留痕。两张都显式登记——
+  // 留痕有意不挂外键（取消意向后须保留），级联清不到；漏登记则重灌种子后旧条款、旧留痕还在
+  'AnnouncementQualificationClause',
+  'SupplierIntentClauseAck',
 ] as const;
 
 // 按外键依赖分层写入（父表在前）。空快照 createMany 等价于空操作。

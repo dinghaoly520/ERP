@@ -5,6 +5,7 @@ import * as cookieParser from 'cookie-parser';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { BidIntentOversightService } from '../src/supplier/bid-intent-oversight.service';
+import { LlmService } from '../src/local-ai/llm.service';
 import { hashSync } from 'bcryptjs';
 
 /** 登录并返回 cookie；带 X-Portal 以匹配按门户命名的 cookie */
@@ -1041,18 +1042,29 @@ describe('Supplier (e2e)', () => {
     /** 供应商会话须现登：前文「退光全部归属→登录闸」用例重登过重庆蜀通（单设备登录会话轮换），
      *  外层 beforeAll 的 supplierCookie 已失效——本 describe 自取新会话。 */
     let intentCookie: string[] = [];
+    /** 经真实发布口建公告用的内部会话（admin）：带条款的夹具才登，用到才取 */
+    let publishCookie: string[] | null = null;
 
     beforeAll(async () => {
       intentCookie = await loginAs(app, '重庆蜀通岩土工程有限公司', 'supplier@2026', 'supplier');
     });
 
     /** 公开项目夹具：项目 + 已发布公告（过 G3 投递闸）+ OPEN 采购文件（过 isIntentApplicable）。
-     *  三者齐备才是履约闸口径下的「公开项目」——缺 BidDocument 即豁免。 */
+     *  三者齐备才是履约闸口径下的「公开项目」——缺 BidDocument 即豁免。
+     *  带 qualificationClauses 时公告不直建、走真实发布口（2026-12-11 资格条款流）：条款确认稿只有经
+     *  POST /api/announcements 才会过白名单校验、按序编号并落条款表——供应商端读到的是这一步的产物。
+     *  发布联动另会入队一条招标要点提取任务：本机开着 ai-bid worker 时，它会在夹具清理后报一次失败
+     *  （任务行随项目级联删），不影响用例。 */
     const openProjectIds: string[] = [];
     const openAnnouncementIds: string[] = [];
     const openAssetIds: string[] = [];
 
-    async function createOpenProject(): Promise<string> {
+    async function createOpenProject(
+      opts: {
+        qualificationClauses?: Array<{ content: string; origin: 'ai' | 'manual' }>;
+        qualificationClauseProvenance?: Record<string, unknown>;
+      } = {},
+    ): Promise<string> {
       const ts = Date.now();
       const project = await prisma.bidProject.create({
         data: {
@@ -1061,9 +1073,28 @@ describe('Supplier (e2e)', () => {
           openTime: new Date(Date.now() + 48 * 3600_000), deadline: new Date(Date.now() + 49 * 3600_000),
         },
       });
-      const announcement = await prisma.announcement.create({
-        data: { title: `E2E意向公告-${ts}`, content: '<p>x</p>', type: 'BID_NOTICE', status: 'PUBLISHED', relatedProjectCode: project.projectCode },
-      });
+      let announcement: { id: string };
+      if (opts.qualificationClauses?.length) {
+        publishCookie ??= await loginAs(app, 'Swhi-CGZX-admin', 'Swhi-CGZX-admin@2026', 'web');
+        const published = await request(app.getHttpServer())
+          .post('/api/announcements')
+          .set('Cookie', publishCookie)
+          .set('X-Portal', 'web')
+          .send({
+            title: `E2E意向公告-${ts}`, content: '<p>x</p>', type: 'BID_NOTICE', status: 'PUBLISHED',
+            relatedProjectCode: project.projectCode,
+            aiSummary: 'e2e', // 给定摘要：跳过建行后的后台模型摘要补写
+            metadata: { notifyOnPublish: false }, // 关闭发布通知，不向供应商刷站内信
+            qualificationClauses: opts.qualificationClauses,
+            qualificationClauseProvenance: opts.qualificationClauseProvenance,
+          })
+          .expect(201);
+        announcement = published.body;
+      } else {
+        announcement = await prisma.announcement.create({
+          data: { title: `E2E意向公告-${ts}`, content: '<p>x</p>', type: 'BID_NOTICE', status: 'PUBLISHED', relatedProjectCode: project.projectCode },
+        });
+      }
       const asset = await prisma.fileAsset.create({
         data: { key: `e2e/intent-doc-${ts}.txt`, originalName: 'doc.txt', mimeType: 'text/plain', size: 1, sha256: 'a'.repeat(64), category: 'bid_document' },
       });
@@ -1077,7 +1108,11 @@ describe('Supplier (e2e)', () => {
     }
 
     afterAll(async () => {
-      // 公告删=级联 BidDocument；FileAsset/BidProject 随后自清（SupplierBidIntent 挂 project 级联）
+      // 经发布口建的公告另有两处不随公告删的行：操作历史（无外键）与供应商勾选留痕（有意不挂外键——
+      // 取消意向后须保留）——按公告逐表自清
+      await prisma.announcementHistory.deleteMany({ where: { announcementId: { in: openAnnouncementIds } } }).catch(() => {});
+      await prisma.supplierIntentClauseAck.deleteMany({ where: { announcementId: { in: openAnnouncementIds } } }).catch(() => {});
+      // 公告删=级联 BidDocument 与资格条款确认稿；FileAsset/BidProject 随后自清（SupplierBidIntent 挂 project 级联）
       await prisma.announcement.deleteMany({ where: { id: { in: openAnnouncementIds } } }).catch(() => {});
       await prisma.fileAsset.deleteMany({ where: { id: { in: openAssetIds } } }).catch(() => {});
       await prisma.bidProject.deleteMany({ where: { id: { in: openProjectIds } } }).catch(() => {});
@@ -1169,6 +1204,118 @@ describe('Supplier (e2e)', () => {
       const opened = await post('cancel-intent').expect(409);
       expect(opened.body.code).toBe('INTENT_CANCEL_STAGE_CLOSED');
       expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(1);
+    });
+
+    it('资格条款链路（2026-12-11）：发布带条款→读取→AI 检验降级→缺勾选 400→全勾 201+留痕落库', async () => {
+      const projectId = await createOpenProject({
+        qualificationClauses: [
+          { content: '具有独立法人资格。', origin: 'ai' },
+          { content: '具有二级及以上资质。', origin: 'ai' },
+        ],
+        qualificationClauseProvenance: { model: 'e2e' },
+      });
+      /** 供应商侧对带条款项目的调用（下面各段共用；对照项目另写） */
+      const get = (path: string) =>
+        request(app.getHttpServer()).get(`/api/supplier-portal/bid-projects/${projectId}/${path}`)
+          .set('Cookie', intentCookie).set('X-Portal', 'supplier');
+      const post = (path: string, body: any) =>
+        request(app.getHttpServer()).post(`/api/supplier-portal/bid-projects/${projectId}/${path}`)
+          .set('Cookie', intentCookie).set('X-Portal', 'supplier').send(body);
+      /** 拒绝断言：400 且带指定业务码 */
+      const reject = async (body: any, code: string) => {
+        const r = await post('confirm-intent', body).expect(400);
+        expect(r.body.code).toBe(code);
+      };
+      const fullAcks = [
+        { clauseId: 'q1', checked: true, aiStatus: '符合' },
+        { clauseId: 'q2', checked: true, aiStatus: '不符合' },
+      ];
+      let announcementId = '';
+      const ackCount = () => prisma.supplierIntentClauseAck.count({ where: { announcementId } });
+
+      // 1) 条款读取：发布时的顺序（q1/q2）；announcementId 指向发布落库的确认稿——按序编号、确认人=发布人
+      const clauses = await get('qualification-clauses').expect(200);
+      announcementId = clauses.body.announcementId;
+      expect(clauses.body.clauses.map((c: any) => [c.id, c.content, c.orderIndex])).toEqual([
+        ['q1', '具有独立法人资格。', 0],
+        ['q2', '具有二级及以上资质。', 1],
+      ]);
+      const publisher = await prisma.user.findUniqueOrThrow({ where: { username_role: { username: 'Swhi-CGZX-admin', role: 'admin' } } });
+      const clauseRow = await prisma.announcementQualificationClause.findUniqueOrThrow({ where: { announcementId } });
+      expect(clauseRow.clauses).toEqual([
+        { id: 'q1', content: '具有独立法人资格。', origin: 'ai', isEdited: false },
+        { id: 'q2', content: '具有二级及以上资质。', origin: 'ai', isEdited: false },
+      ]);
+      expect(clauseRow).toMatchObject({ confirmedById: publisher.id, provenance: { model: 'e2e' } });
+
+      // 2) AI 检验只作提示：模型不可用 → 照常成功响应、body 带 degraded（不阻断拟参与）；可用 → 结论按条款顺序逐条回。
+      //    本机配了真实模型密钥、CI 没有——不打桩的话同一断言两边结果相反，故对模型调用打桩。
+      //    状态码取 Nest 对 POST 的默认 201（本控制器各 POST 同，如 confirm-intent）：降级不换错误码，与正常同一状态
+      const chatJson = jest.spyOn(app.get(LlmService), 'chatJson');
+      try {
+        chatJson.mockRejectedValueOnce(new Error('e2e：模型不可用'));
+        expect((await post('qualification-clauses/check', {}).expect(201)).body).toMatchObject({ degraded: true });
+
+        chatJson.mockResolvedValueOnce({
+          items: [
+            { index: 1, status: '符合', evidenceType: 'scope', refs: [], note: '经营范围覆盖' },
+            { index: 2, status: '待核实', evidenceType: 'none', refs: [], note: '库内无该资质' },
+          ],
+        });
+        const checked = await post('qualification-clauses/check', {}).expect(201);
+        expect(checked.body.degraded).toBe(false);
+        expect(checked.body.results.map((r: any) => [r.clauseId, r.status])).toEqual([['q1', '符合'], ['q2', '待核实']]);
+      } finally {
+        chatJson.mockRestore();
+      }
+
+      // 3) 硬闸：不带勾选 / 漏一条 / 含未勾 / 编号不属该集 → 400 三码；全部先于落库（意向与留痕一行不写）
+      await reject({}, 'CLAUSE_ACK_REQUIRED');
+      await reject({ clauseAcks: [{ clauseId: 'q1', checked: true }] }, 'CLAUSE_ACK_INCOMPLETE');
+      await reject({ clauseAcks: [{ clauseId: 'q1', checked: true }, { clauseId: 'q2', checked: false }] }, 'CLAUSE_ACK_INCOMPLETE');
+      await reject({ clauseAcks: [...fullAcks, { clauseId: 'q9', checked: true }] }, 'CLAUSE_ACK_MISMATCH');
+      expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(0);
+      expect(await ackCount()).toBe(0);
+
+      // 4) 全勾 → 201：判「不符合」的条款勾了照常通过（只警示、风险自担）；留痕落库——条款正文取
+      //    服务端条款集、带客户端回传的检验结论与勾选时刻
+      const ok = await post('confirm-intent', { clauseAcks: fullAcks }).expect(201);
+      expect(ok.body).toMatchObject({ confirmed: true, intentCancellable: true });
+      const supplierUser = await prisma.user.findUniqueOrThrow({ where: { username_role: { username: '重庆蜀通岩土工程有限公司', role: 'supplier' } } });
+      const supplierId = (await prisma.supplier.findUniqueOrThrow({ where: { userId: supplierUser.id } })).id;
+      expect(await prisma.supplierBidIntent.count({ where: { projectId, supplierId } })).toBe(1);
+      const ackRows = await prisma.supplierIntentClauseAck.findMany({ where: { announcementId }, orderBy: { createdAt: 'asc' } });
+      expect(ackRows).toHaveLength(1);
+      expect(ackRows[0]).toMatchObject({ supplierId, announcementId });
+      expect(ackRows[0].acks).toEqual([
+        { clauseId: 'q1', content: '具有独立法人资格。', aiStatus: '符合', checkedAt: expect.any(String) },
+        { clauseId: 'q2', content: '具有二级及以上资质。', aiStatus: '不符合', checkedAt: expect.any(String) },
+      ]);
+
+      // 5) 留痕与意向的关系：意向已在的重复确认不带勾选照常 201、不重复落痕；带了合法勾选另落一行。
+      //    取消意向删的是意向行——留痕保留；取消后重新确认回到「须重新勾选」
+      await post('confirm-intent', {}).expect(201);
+      expect(await ackCount()).toBe(1);
+      await post('confirm-intent', { clauseAcks: fullAcks }).expect(201);
+      expect(await ackCount()).toBe(2);
+      await post('cancel-intent', {}).expect(201);
+      expect(await prisma.supplierBidIntent.count({ where: { projectId } })).toBe(0);
+      expect(await ackCount()).toBe(2);
+      await reject({}, 'CLAUSE_ACK_REQUIRED');
+      await post('confirm-intent', { clauseAcks: fullAcks }).expect(201);
+      expect(await ackCount()).toBe(3);
+
+      // 6) 对照：公告不带条款集的项目维持现状——读到空集，不带请求体的旧调用照常 201
+      const plainId = await createOpenProject();
+      const plainClauses = await request(app.getHttpServer())
+        .get(`/api/supplier-portal/bid-projects/${plainId}/qualification-clauses`)
+        .set('Cookie', intentCookie).set('X-Portal', 'supplier')
+        .expect(200);
+      expect(plainClauses.body).toEqual({ announcementId: null, clauses: [] });
+      await request(app.getHttpServer())
+        .post(`/api/supplier-portal/bid-projects/${plainId}/confirm-intent`)
+        .set('Cookie', intentCookie).set('X-Portal', 'supplier')
+        .expect(201);
     });
 
     it('邀请回执确认×3 未投递→开标→自动拉黑+处罚留痕+通知', async () => {
