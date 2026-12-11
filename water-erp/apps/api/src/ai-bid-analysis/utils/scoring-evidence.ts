@@ -5,7 +5,7 @@ import type { RequirementResponse } from '@water-erp/shared';
 import type { TenderRequirements } from '../types';
 
 /** 没有条款、没有比对结果、或结果对不上条款时，证据段的整段替换文字 */
-export const NO_REQUIREMENT_EVIDENCE = '（本次没有拿到条款比对结果，请只依据「投标单位信息」判断）';
+export const NO_REQUIREMENT_EVIDENCE = '（本次没有拿到条款比对结果，请只依据「投标人信息」判断）';
 /** 「资格条款」「★实质性条款」两段各自的条数上限 */
 export const EVIDENCE_SECTION_CAP = 40;
 

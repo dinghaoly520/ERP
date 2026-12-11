@@ -128,9 +128,9 @@ export class AwardTool implements AssistantTool {
           title: `最近成交结果（${results.length} 条）`,
           columns: [
             { key: 'project', label: '项目' },
-            { key: 'supplier', label: '成交供应商' },
+            { key: 'supplier', label: '中标人' },
             { key: 'score', label: '平均分' },
-            { key: 'price', label: '成交报价' },
+            { key: 'price', label: '中标金额' },
             { key: 'stage', label: '项目阶段' },
           ],
           rows: results.map((r) => ({

@@ -50,6 +50,6 @@ export function starredParagraphs(
 }
 
 /** 报告排名表的列（末尾「资格」是 2026-12-02 加的：不通过的单位排在最后，表里要看得出原因） */
-export const RANKING_COLUMNS = ['排名', '投标单位', '总分', '技术分', '商务分', '报价分', '资格'];
+export const RANKING_COLUMNS = ['排名', '投标人', '总分', '技术分', '商务分', '报价分', '资格'];
 /** 各列宽度（百分比，合计 100） */
 export const RANKING_WIDTHS = [8, 27, 13, 13, 13, 13, 13];

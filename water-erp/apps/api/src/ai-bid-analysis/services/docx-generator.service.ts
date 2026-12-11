@@ -88,7 +88,7 @@ export class DocxGeneratorService {
         new Paragraph({ text: `项目名称：${s.projectName || '-'}` }),
       );
       children.push(
-        new Paragraph({ text: `投标单位数量：${s.totalBidders || 0} 家` }),
+        new Paragraph({ text: `投标人数量：${s.totalBidders || 0} 家` }),
       );
       children.push(
         new Paragraph({ text: `完成分析数量：${s.completedBidders || 0} 家` }),
@@ -409,7 +409,7 @@ export class DocxGeneratorService {
       const r = report.riskStats as any;
       children.push(
         new Paragraph({
-          text: `投标单位风险统计：低风险 ${r.lowCount || 0} 家，中风险 ${r.mediumCount || 0} 家，高风险 ${r.highCount || 0} 家`,
+          text: `投标人风险统计：低风险 ${r.lowCount || 0} 家，中风险 ${r.mediumCount || 0} 家，高风险 ${r.highCount || 0} 家`,
         }),
       );
       children.push(
@@ -595,7 +595,7 @@ export class DocxGeneratorService {
     const rows = [
       this.createTableRow(
         [
-          '投标单位',
+          '投标人',
           '报价(万元)',
           '法人',
           '资质等级',
@@ -688,7 +688,7 @@ export class DocxGeneratorService {
     }
 
     if (remarks.length === 1) {
-      remarks.push(this.createRemark('各投标单位关键字段均已提取。'));
+      remarks.push(this.createRemark('各投标人关键字段均已提取。'));
     }
 
     return remarks;

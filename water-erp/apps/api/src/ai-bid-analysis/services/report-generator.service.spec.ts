@@ -114,7 +114,7 @@ describe('ReportGeneratorService — 排名、评分方法与结论（2026-12-02
 
   it('最低价类办法：结论写「资格审查与响应性审查通过且报价最低的是…（报价）」，在资格通过的单位里取', () => {
     const text = (service as any).generateConclusion(task, [withPrice(bidder('br-3', '丙', 100, '不通过'), 98), withPrice(bidder('br-1', '甲', 100, '通过'), 98.5), withPrice(bidder('br-2', '乙', 99.4, '通过'), 99.2)], null);
-    expect(text).toContain('本次分析共 3 家投标单位。按最低评标价法，资格审查与响应性审查通过且报价最低的是甲（报价 98.5 万元）。');
+    expect(text).toContain('本次分析共 3 家投标人。按最低评标价法，资格审查与响应性审查通过且报价最低的是甲（报价 98.5 万元）。');
     expect(text).toContain('另有 1 家资格审查或响应性审查未通过，排在最后。');
     expect(text).not.toContain('综合评分最高');
   });
@@ -127,7 +127,7 @@ describe('ReportGeneratorService — 排名、评分方法与结论（2026-12-02
 
   it('全部不通过时写明，并沿用复核提示', () => {
     expect((service as any).generateConclusion(task, [bidder('br-1', '甲', 88, '不通过'), bidder('br-2', '乙', 80, '不通过')], null))
-      .toBe('本次分析共 2 家投标单位，均未通过资格审查或响应性审查。\n\n复核提示：需核实资格材料后再进行后续评审判断。');
+      .toBe('本次分析共 2 家投标人，均未通过资格审查或响应性审查。\n\n复核提示：需核实资格材料后再进行后续评审判断。');
   });
 
   it('最低价类办法：报价先看计算依据里的本报价（开标记录口径），不看模型读出来的关键信息报价；排序说明不写「综合评分最高」', () => {

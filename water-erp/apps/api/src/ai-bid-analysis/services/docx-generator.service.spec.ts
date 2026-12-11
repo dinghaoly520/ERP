@@ -108,7 +108,7 @@ describe('DocxGeneratorService — 待核对、计算依据、资格列、★需
       scoreItemsDetail: [{ bidderId: 'br-1', bidderName: 'A公司', totalScore: 80, starredResponse: { allMet: true, unmet: [] }, categoryGroups: [{ category: 'TECHNICAL', categoryName: '技术', score: 80, maxScore: 80, items: [{ name: '技术方案', score: 80, maxScore: 80 }] }] }],
       conclusion: '测试结论',
     } as any));
-    expect(legacyText).toContain('排名投标单位总分技术分商务分报价分资格');
+    expect(legacyText).toContain('排名投标人总分技术分商务分报价分资格');
     expect(legacyText).toContain('不通过');
     expect(legacyText).toContain('★ 实质性条款：全部响应满足');
     expect(legacyText).not.toContain('计算依据');

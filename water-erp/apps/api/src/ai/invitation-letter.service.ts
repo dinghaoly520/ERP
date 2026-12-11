@@ -88,8 +88,8 @@ export class InvitationLetterService {
       p.qualification
         ? `参加本次采购活动的供应商应当具备下列资格条件：${p.qualification}。`
         : '参加本次采购活动的供应商应当具备承担本项目的能力，具体资格条件以采购文件载明为准。',
-      `采购文件（含资格预审文件，如有）请贵单位登录${MEDIA_DEFAULT.split('（')[0]}，于${p.acquireStart ? fmt(p.acquireStart) : '公告发布后'}至${p.acquireEnd ? fmt(p.acquireEnd) : '截标前'}期间在线获取；逾期未获取的，视为放弃参与资格。`,
-      `响应文件请于${p.openTime ? fmt(p.openTime) : '采购文件载明的截止时间'}前通过上述平台在线递交，逾期递交的不予接收；递交截止时间即开启时间（竞价采购的报价开始时间以采购文件载明为准）。`,
+      `采购文件（含资格预审文件，如有）请贵单位登录${MEDIA_DEFAULT.split('（')[0]}，于${p.acquireStart ? fmt(p.acquireStart) : '公告发布后'}至${p.acquireEnd ? fmt(p.acquireEnd) : '提交响应文件截止时间前'}期间在线获取；逾期未获取的，视为放弃参与资格。`,
+      `响应文件请于${p.openTime ? fmt(p.openTime) : '采购文件载明的提交响应文件截止时间'}前通过上述平台在线投递，逾期投递的不予接收；提交响应文件截止时间即开启时间（竞价采购的报价开始时间以采购文件载明为准）。`,
       `本项目采购公告已同步通过${MEDIA_DEFAULT}发布，邀请书内容与公告不一致的，以采购文件为准。`,
       OBJECTION_DEFAULT,
     ];
@@ -127,7 +127,7 @@ export class InvitationLetterService {
           项目名称: p.name, 项目编码: p.code, 采购方式: p.method, 采购人: ctx.purchaser,
           资格条件原文: p.qualification, 质量要求: p.quality, 预算金额: p.budget,
           联系方式: p.contact, 采购文件获取起止: [p.acquireStart, p.acquireEnd].filter(Boolean).join(' ~ ') || undefined,
-          响应递交或开启时间: p.openTime || undefined, 已邀请供应商: p.invited || undefined,
+          响应提交或开启时间: p.openTime || undefined, 已邀请供应商: p.invited || undefined,
         },
         null, 2,
       );
@@ -138,7 +138,7 @@ export class InvitationLetterService {
         '- 书面公文体，连续段落行文，段与段之间内容自然衔接；',
         '- 严禁使用任何条目编号（一、1.、（1）等）、小标题或列表，每段就是一段完整的叙述；',
         '- 第一段为引言：以「四川省水利发展集团有限公司采购中心现就〈项目名称〉（项目编码：××）以××方式组织采购……现邀请贵单位参加」起笔；',
-        '- 之后 4~6 段依序涵盖：供应商资格条件、采购文件获取方法、响应文件递交方法与截止时间、公告发布媒介、异议渠道；',
+        '- 之后 4~6 段依序涵盖：供应商资格条件、采购文件获取方法、响应文件提交方法与截止时间、公告发布媒介、异议渠道；',
         '- 对受邀方统一称「贵单位」；语气正式庄重；',
         '- 纯文本，禁止任何 HTML 标签或 Markdown 标记；已知信息不足处按行业规范表述补全（不得编造具体人名/电话/金额）。',
         '',

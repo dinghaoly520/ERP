@@ -53,7 +53,7 @@ export const PRICE_ANALYSIS_PROMPT = `你是一个投标报价分析专家。请
   "strategyAssessment": {
     "type": "合理报价|低价竞标|超限报价",
     "confidence": 0.85,
-    "reasoning": "100字以上的策略分析：判断投标方的报价策略，分析其定价依据和合理性"
+    "reasoning": "100字以上的策略分析：判断投标人的报价策略，分析其定价依据和合理性"
   },
   "riskLevel": "low|medium|high",
   "riskWarning": "价格风险的具体描述（如无风险则说明理由）",

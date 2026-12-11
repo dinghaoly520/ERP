@@ -45,7 +45,7 @@ export class PlaintextFetcherService {
     if (!bs) {
       // 这条 404 会带到专家端取标书的人面前：说人话，记录编号只进日志
       this.logger.warn(`投标供应商记录不存在或已被删除（bidSupplierId=${bidSupplierId}）`);
-      throw new NotFoundException('投标供应商记录不存在或已被删除');
+      throw new NotFoundException('投标人记录不存在或已被删除');
     }
     if (!bs.supplierId) {
       throw new Error('供应商未关联系统账户，无法查询投标提交');
@@ -59,7 +59,7 @@ export class PlaintextFetcherService {
         },
       },
     });
-    if (!submission) throw new Error('供应商未提交投标文件');
+    if (!submission) throw new Error('供应商未投递，没有可读取的文件');
 
     // 双信封新轨（dual-v2/v3，阶段2 Task13 读端分派）：开标解密后 decryptedAssets[role] 存明文 FileAsset id，直接读明文——
     // 旧轨 sealedKey（iv:tag:data AES 包）与新轨 kself（SM2 密文 hex）格式不同，

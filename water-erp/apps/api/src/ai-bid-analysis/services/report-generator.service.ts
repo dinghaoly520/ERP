@@ -323,7 +323,7 @@ export class ReportGeneratorService {
   ): string {
     const completed = bidders.filter((b) => b.status === 'COMPLETED');
     if (completed.length === 0) {
-      return '暂无完成分析的投标单位，无法生成综合结论。';
+      return '暂无完成分析的投标人，无法生成综合结论。';
     }
 
     // 第一名只在资格通过的单位里取；资格不通过的排在最后，不参与「最高 / 最低」的表述
@@ -331,14 +331,14 @@ export class ReportGeneratorService {
     const passed = sorted.filter((b) => !isAssistQualificationFailed(b));
     const failedCount = completed.length - passed.length;
     if (passed.length === 0) {
-      return `本次分析共 ${completed.length} 家投标单位，均未通过资格审查或响应性审查。\n\n复核提示：需核实资格材料后再进行后续评审判断。`;
+      return `本次分析共 ${completed.length} 家投标人，均未通过资格审查或响应性审查。\n\n复核提示：需核实资格材料后再进行后续评审判断。`;
     }
 
     const basis = this.firstPriceBasis(completed);
     const lowestPriceMethod = basis != null && basis.label === PRICE_FORMULA_LABELS.lowest_price;
 
     let top: BidderWithSupplier;
-    let conclusion = `本次分析共 ${completed.length} 家投标单位。`;
+    let conclusion = `本次分析共 ${completed.length} 家投标人。`;
     if (lowestPriceMethod) {
       const winner = this.lowestPriceWinner(passed);
       top = winner.bidder;
@@ -375,7 +375,7 @@ export class ReportGeneratorService {
     if (qualificationPassed && top.riskLevel === 'low') {
       conclusion +=
         `\n\n排序说明：${topName} ${lowestPriceMethod ? '资格审查与响应性审查通过、报价最低' : '当前综合评分最高，资格状态为通过'}，风险等级为低。` +
-        '该结果为系统辅助分析，不构成中标建议，需结合评审委员会复核结果确定。';
+        '该结果为系统辅助分析，不构成中标建议，需结合评标委员会复核结果确定。';
     } else if (!qualificationPassed) {
       conclusion += `\n\n复核提示：${topName} 当前资格状态为${top.qualificationStatus || '待审查'}，需核实资格材料后再进行后续评审判断。`;
     }

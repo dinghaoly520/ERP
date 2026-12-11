@@ -168,7 +168,7 @@ export class SupplierEvaluationAnalysisService {
         dimension: '响应及时性(30%)',
         suggestedGrade: responsivenessGrade,
         rationale: projects > 0 ? `参与了 ${projects} 个项目，具备项目响应经验` : '暂无项目参与记录，无法评估响应速度',
-        evidencePoints: projects > 0 ? [`累计参与 ${projects} 个招标项目`] : ['暂无项目参与数据'],
+        evidencePoints: projects > 0 ? [`累计参与 ${projects} 个投标项目`] : ['暂无项目参与数据'],
       },
       {
         dimension: '配合协作(20%)',

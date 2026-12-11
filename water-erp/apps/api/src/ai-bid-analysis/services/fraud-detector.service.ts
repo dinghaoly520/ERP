@@ -129,7 +129,7 @@ export class FraudDetectorService {
             },
           ],
           involvedBidders: prices.map(({ id, name }) => ({ id, name })),
-          recommendation: '建议核实各投标单位报价计算过程',
+          recommendation: '建议核实各投标人报价计算过程',
           reviewAction: 'verify_pricing_basis',
         }),
       );
@@ -205,19 +205,19 @@ export class FraudDetectorService {
     this.appendContactIndicators(indicators, phoneMap, {
       ruleCode: 'CONTACT_PHONE_OVERLAP',
       label: '重复电话',
-      descriptionPrefix: '多家投标单位使用相同电话',
+      descriptionPrefix: '多家投标人使用相同电话',
       explanation: '不同投标人的联系电话归一化后完全一致',
     });
     this.appendContactIndicators(indicators, emailMap, {
       ruleCode: 'CONTACT_EMAIL_OVERLAP',
       label: '重复邮箱',
-      descriptionPrefix: '多家投标单位使用相同邮箱',
+      descriptionPrefix: '多家投标人使用相同邮箱',
       explanation: '不同投标人的电子邮箱归一化后完全一致',
     });
     this.appendContactIndicators(indicators, addressMap, {
       ruleCode: 'CONTACT_ADDRESS_OVERLAP',
       label: '重复地址',
-      descriptionPrefix: '多家投标单位使用相同地址',
+      descriptionPrefix: '多家投标人使用相同地址',
       explanation: '不同投标人的联系地址归一化后完全一致',
     });
   }
@@ -245,15 +245,15 @@ export class FraudDetectorService {
               ruleCode: severity === 'high' ? 'DOCUMENT_SIMILARITY_HIGH' : 'DOCUMENT_SIMILARITY_MEDIUM',
               severity,
               confidence: Number(similarity.overall.toFixed(2)),
-              description: `投标文件相似度较高 (${(similarity.overall * 100).toFixed(1)}%)`,
-              evidence: `${b1.name} 与 ${b2.name} 的投标文件存在较多相似内容（LCS相似度: ${(similarity.lcs * 100).toFixed(1)}%）`,
+              description: `两家提交的文件相似度较高 (${(similarity.overall * 100).toFixed(1)}%)`,
+              evidence: `${b1.name} 与 ${b2.name} 提交的文件存在较多相似内容（LCS相似度: ${(similarity.lcs * 100).toFixed(1)}%）`,
               evidenceItems: [
                 {
                   type: 'text',
                   label: '文本综合相似度',
                   value: `${(similarity.overall * 100).toFixed(1)}%`,
                   bidders: [b1.name, b2.name],
-                  explanation: '投标文件文本内容存在一定重合，建议比对原始文件来源',
+                  explanation: '两家提交的文件文本内容存在一定重合，建议比对原始文件来源',
                 },
               ],
               involvedBidders: [
@@ -303,7 +303,7 @@ export class FraudDetectorService {
             },
           ],
           involvedBidders,
-          recommendation: '建议核实投标单位独立性',
+          recommendation: '建议核实投标人独立性',
           reviewAction: 'verify_independence',
         }),
       );
@@ -451,7 +451,7 @@ export class FraudDetectorService {
             label: '作者一致',
             value: first.metadata.author,
             bidders: [first.name, second.name],
-            explanation: '多家投标文件元数据作者字段完全一致',
+            explanation: '多家提交的文件元数据作者字段完全一致',
           });
         }
 
@@ -461,7 +461,7 @@ export class FraudDetectorService {
             label: '编制软件一致',
             value: first.metadata.creator,
             bidders: [first.name, second.name],
-            explanation: '多家投标文件元数据创建软件字段完全一致',
+            explanation: '多家提交的文件元数据创建软件字段完全一致',
           });
         }
 
@@ -472,7 +472,7 @@ export class FraudDetectorService {
             label: '创建时间接近',
             value: `${createdGapMinutes}分钟`,
             bidders: [first.name, second.name],
-            explanation: '多家投标文件创建时间间隔小于 30 分钟',
+            explanation: '多家提交的文件创建时间间隔小于 30 分钟',
           });
         }
 
@@ -485,7 +485,7 @@ export class FraudDetectorService {
             ruleCode: 'DOCUMENT_METADATA_CONSISTENCY',
             severity: evidenceItems.length >= 3 ? 'medium' : 'low',
             confidence,
-            description: `${first.name} 与 ${second.name} 的投标文件元数据存在异常一致性`,
+            description: `${first.name} 与 ${second.name} 提交的文件元数据存在异常一致性`,
             evidence: evidenceItems.map((item) => `${item.label}: ${item.value}`).join('；'),
             evidenceItems,
             involvedBidders: [

@@ -23,6 +23,6 @@ it('★条款：未满足、需人工核对分列；都没有就是全部满足�
 });
 
 it('排名表的列与列宽对得上', () => {
-  expect(RANKING_COLUMNS).toEqual(['排名', '投标单位', '总分', '技术分', '商务分', '报价分', '资格']);
+  expect(RANKING_COLUMNS).toEqual(['排名', '投标人', '总分', '技术分', '商务分', '报价分', '资格']);
   expect(RANKING_WIDTHS).toHaveLength(RANKING_COLUMNS.length);
 });
