@@ -1,9 +1,12 @@
 import asyncio
+import contextlib
+import http.client
 import io
 import json
 import logging
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -13,7 +16,9 @@ from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 import httpx
-from fastapi import HTTPException
+import uvicorn
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
@@ -111,6 +116,153 @@ class HealthConfigReportTest(unittest.TestCase):
             self.assertIn(key, payload)
             self.assertIsInstance(payload[key], int)
         self.assertEqual(payload["num_workers"], main.NUM_WORKERS)
+
+
+def _strip_ansi(text: str) -> str:
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
+
+
+@contextlib.contextmanager
+def _uvicorn_on_a_thread(app):
+    """起一个真的 uvicorn（进程内线程、临时端口），产出（端口号，访问日志缓冲）。
+
+    访问日志的 handler 是 uvicorn 配置日志时按当时的 sys.stdout 建的——构造 Config 的那一下把标准输出换成
+    缓冲，访问行就都进了缓冲；uvicorn 自己的启动行走另一个 handler，压到 WARNING 不刷测试输出。
+    退出时停服务，并把事件循环策略与三个 uvicorn logger 的处理器、级别还原。
+    """
+    out = io.StringIO()
+    loggers = [logging.getLogger(name) for name in ("uvicorn", "uvicorn.error", "uvicorn.access")]
+    saved = [(item, item.level, item.handlers[:], item.propagate) for item in loggers]
+    policy = asyncio.get_event_loop_policy()
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    server = thread = None
+    try:
+        with contextlib.redirect_stdout(out):
+            # loop="asyncio"：不把全局的事件循环策略换成 uvloop（生产走 auto；访问行是在协议层打的，与循环实现无关）。
+            # ws="none"：本用例不起 websocket；uvicorn 起服时会导入自带的 websocket 协议模块，那个模块还在用
+            # 已弃用的 websockets.legacy，一导入就打弃用提示
+            config = uvicorn.Config(app, lifespan="off", loop="asyncio", ws="none")
+        for name in ("uvicorn", "uvicorn.error"):
+            logging.getLogger(name).setLevel(logging.WARNING)
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 10
+        while not server.started and thread.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if not server.started:
+            raise RuntimeError(f"uvicorn 10 秒内没起来（线程还活着＝{thread.is_alive()}）")
+        yield listener.getsockname()[1], out
+    finally:
+        if server is not None:
+            server.should_exit = True
+        stuck = False
+        if thread is not None:
+            thread.join(10)
+            stuck = thread.is_alive()
+        listener.close()
+        asyncio.set_event_loop_policy(policy)
+        for item, level, handlers, propagate in saved:
+            for handler in item.handlers[:]:
+                item.removeHandler(handler)
+            for handler in handlers:
+                item.addHandler(handler)
+            item.setLevel(level)
+            item.propagate = propagate
+        if stuck:
+            raise RuntimeError("uvicorn 线程 10 秒内没退出")
+
+
+class AccessLogTest(unittest.TestCase):
+    """uvicorn 访问日志不记成功的健康探测（生产日志被 `GET /health … 200 OK` 刷屏，2026-12-11）。
+
+    uvicorn 打一行访问日志带的参数是五元组（客户端、方法、路径、HTTP 版本、状态码）：规则表按这个形状逐种核，
+    最后一条起一个真的 uvicorn，核对实际打出来的行。
+    """
+
+    @staticmethod
+    def _record(*args):
+        return logging.LogRecord(
+            name="uvicorn.access",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=0,
+            msg='%s - "%s %s HTTP/%s" %d',
+            args=args,
+            exc_info=None,
+        )
+
+    def test_import_installs_the_filter_on_the_access_logger(self):
+        filters = logging.getLogger("uvicorn.access").filters
+        self.assertTrue(any(isinstance(f, main._SkipSuccessfulHealthProbe) for f in filters))
+
+    def test_rule_only_drops_successful_get_health(self):
+        probe = main._SkipSuccessfulHealthProbe()
+        cases = [  # (说明, uvicorn 打访问行带的参数, 该不该记)
+            ("健康检查成功", ("127.0.0.1:47534", "GET", "/health", "1.1", 200), False),
+            ("接口侧探测成功", ("172.19.0.6:55486", "GET", "/health", "1.1", 200), False),
+            ("健康检查失败 500", ("127.0.0.1:47534", "GET", "/health", "1.1", 500), True),
+            ("健康检查失败 503", ("127.0.0.1:47534", "GET", "/health", "1.1", 503), True),
+            ("/health 回 404（路由没了）", ("127.0.0.1:47534", "GET", "/health", "1.1", 404), True),
+            ("识别请求", ("172.19.0.5:50314", "POST", "/ocr", "1.1", 200), True),
+            ("别的 GET 成功", ("127.0.0.1:1", "GET", "/openapi.json", "1.1", 200), True),
+            ("HEAD /health", ("127.0.0.1:1", "HEAD", "/health", "1.1", 200), True),
+            ("/health 带查询串", ("127.0.0.1:1", "GET", "/health?x=1", "1.1", 200), True),
+            ("路径大小写不同", ("127.0.0.1:1", "GET", "/Health", "1.1", 200), True),
+            ("状态码不是整数", ("127.0.0.1:1", "GET", "/health", "1.1", "200"), True),
+            ("参数不是五元组", ("something else",), True),
+            ("没有参数", (), True),
+        ]
+        for label, args, kept in cases:
+            with self.subTest(label):
+                self.assertEqual(probe.filter(self._record(*args)), kept)
+
+    def test_real_uvicorn_keeps_every_line_but_successful_health_probes(self):
+        app = FastAPI()
+        app.state.health_status = 200
+
+        @app.get("/health")
+        async def health():
+            status = app.state.health_status
+            return JSONResponse({"status": "ok" if status == 200 else "down"}, status_code=status)
+
+        @app.post("/ocr")
+        async def ocr():
+            return {"ok": True}
+
+        with _uvicorn_on_a_thread(app) as (port, out):
+            def request(method, path):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    conn.request(method, path)
+                    response = conn.getresponse()
+                    response.read()
+                    return response.status
+                finally:
+                    conn.close()
+
+            def access_lines(quoted):
+                """缓冲里带这段请求行（如 `"GET /health HTTP/1.1"`）的访问行，已去掉着色转义码。"""
+                return [line for line in _strip_ansi(out.getvalue()).splitlines() if quoted in line]
+
+            for _ in range(3):
+                self.assertEqual(request("GET", "/health"), 200)
+            self.assertEqual(access_lines('"GET /health HTTP/1.1"'), [], "成功的健康探测不该有访问行")
+
+            self.assertEqual(request("POST", "/ocr"), 200)
+            lines = access_lines('"POST /ocr HTTP/1.1"')
+            self.assertEqual([line.rsplit(" ", 2)[-2:] for line in lines], [["200", "OK"]])
+
+            app.state.health_status = 503
+            self.assertEqual(request("GET", "/health"), 503)
+            lines = access_lines('"GET /health HTTP/1.1"')
+            self.assertEqual([line.rsplit(" ", 3)[-3:] for line in lines], [["503", "Service", "Unavailable"]])
+
+            self.assertEqual(request("GET", "/openapi.json"), 200)
+            lines = access_lines('"GET /openapi.json HTTP/1.1"')
+            self.assertEqual([line.rsplit(" ", 2)[-2:] for line in lines], [["200", "OK"]])
 
 
 class FormDefaultsTest(unittest.TestCase):
