@@ -63,6 +63,8 @@ import type {
   ProjectManagementAttachment,
 } from '@/lib/types/project-management';
 import { FilePreviewPane } from './file-preview-pane';
+import { QualificationClausePanel } from './qualification-clause-panel';
+import { buildQualificationClausesPayload, publishBlockedByClauses, type QualificationClauseDraft } from '@/lib/qualification-clause-gate';
 import { openingTimeFromSources, toDatetimeLocalValue as toDatetimeLocal, toDateInputValue as toDateInput } from '@/lib/tender-write/opening-time';
 import { tenderDraftStorageKey } from '@/lib/tender-write/storage';
 import { restoreSyncedDraft, createDraftPusher } from '@/lib/api/drafts';
@@ -570,6 +572,10 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
   } | null>(null);
   // 右栏「引用采购文件预览」折叠态（默认收起，用户点击展开）
   const [tenderPreviewOpen, setTenderPreviewOpen] = useState(false);
+  // 资格条件条款草稿与确认勾选（2026-12-11 资格条款流）：存在向导里，预览步与发布配置步之间来回不丢；
+  // 向导重开时清空（见下方打开流程），点「重新提取」由面板自己覆盖
+  const [clauseDraft, setClauseDraft] = useState<QualificationClauseDraft | null>(null);
+  const [clauseConfirmed, setClauseConfirmed] = useState(false);
   // Step3 摘要·公告附件预览（2026-09-27 用户反馈）：本地未上传文件按需建 blob URL，关闭即回收
   const [attPreview, setAttPreview] = useState<{ file: File; title: string } | null>(null);
   const [attPreviewUrl, setAttPreviewUrl] = useState('');
@@ -728,6 +734,9 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     setSunshineOn(false);
     setSunshineConfig(null);
     setSunshineModalOpen(false);
+    // 资格条件条款草稿只属于这一次打开：重新打开向导回到预览步时重新提取，不沿用上一次的确认稿
+    setClauseDraft(null);
+    setClauseConfirmed(false);
 
     const tt = mapProcurementMethodToTenderType(project.procurementMethod);
     if (!tt) { setLoading(false); return; }
@@ -1594,6 +1603,9 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
           ? { publicityEnd: new Date(effectiveAnnouncementEnd).toISOString() }
           : {}),
         metadata: meta,
+        // 资格条件条款确认稿（2026-12-11 资格条款流）：只有采购公告、且还留有条款时才带；
+        // 当前正式盖章版与提取时不是同一份（或标记已取消）时不带，与发布按钮的闸同一口径
+        ...(buildQualificationClausesPayload(category, clauseDraft, officialTender?.id ?? null) ?? {}),
         relatedProjectCode: project?.projectCode || undefined,
         ...(supersedePendingIds.length > 0 && { supersedePendingScheduledIds: supersedePendingIds }),
       });
@@ -1902,6 +1914,21 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                         公告附件为公开材料，发布后可在信息门户、供应商公告中心及「项目机会」的公告详情页下载；{tenderDocumentLabel(project?.procurementMethod)}仍仅在「项目机会」提供。
                       </p>
                     </div>
+
+                    {/* 资格条件条款（2026-12-11 资格条款流）：只有采购公告带；确认稿随发布落库，供供应商门户
+                        「拟参与」时逐条确认。正式盖章版换了就按附件整块重建（key），面板对新文件重新提取 */}
+                    {category === 'procurement_document' && (
+                      <QualificationClausePanel
+                        key={officialTender?.id ?? ''}
+                        projectId={project.id}
+                        sourceAttachmentId={officialTender?.id ?? null}
+                        tenderLabel={tenderDocumentLabel(project.procurementMethod)}
+                        draft={clauseDraft}
+                        setDraft={setClauseDraft}
+                        confirmed={clauseConfirmed}
+                        setConfirmed={setClauseConfirmed}
+                      />
+                    )}
 
                     {category === 'procurement_document' && (
                       officialTender ? (
@@ -2228,9 +2255,10 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                 <button onClick={() => setStep(2)} type="button" className="neu-btn-soft !h-[34px]">
                   <ChevronLeft size={14} /> 返回修改
                 </button>
+                {/* 资格条件条款未确认、或提取所用的正式盖章版已变时不放行——只有采购公告且已提取出条款才生效 */}
                 <button
                   onClick={handlePublish}
-                  disabled={busy}
+                  disabled={busy || publishBlockedByClauses(category, clauseDraft, clauseConfirmed, officialTender?.id ?? null)}
                   className="neu-btn-primary !h-[34px] disabled:opacity-50"
                 >
                   {busy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}

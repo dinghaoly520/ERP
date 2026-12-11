@@ -213,6 +213,9 @@ export function createAnnouncement(data: {
   /** 经办人确认替换的待发定时公告（2026-11-24 用户裁定）：同项目同类型已有定时待发草稿时，
    *  后端默认 409 拒绝本次发布；发布向导弹窗确认后携这些 id 放行——旧公告移入回收站并拆定时 */
   supersedePendingScheduledIds?: string[];
+  /** 资格条件条款确认稿（2026-12-11 资格条款流）：只有采购公告能带，发布落库后不可变 */
+  qualificationClauses?: Array<{ content: string; origin: 'ai' | 'manual'; isEdited?: boolean; aiOriginalContent?: string; sourceExcerpt?: string; sourcePage?: number }>;
+  qualificationClauseProvenance?: Record<string, unknown>;
 }) {
   return api.post<AnnouncementPublishResult>('/announcements', data);
 }
