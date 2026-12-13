@@ -192,26 +192,25 @@ describe('OperationLogInterceptor 请求完成行（设计稿 6.3）', () => {
     expect((pub as any).__oplogRecorded).toBe(true); // 已记：真出错时过滤器不重打
   });
 
-  it('storeOnly 失败分两档（2026-12-11 评审采纳）：4xx 不打行只落库；5xx 照打 ERROR 行且落库', async () => {
+  it('storeOnly 失败分两档（2026-12-13 评审跟进）：4xx 不打行不落库（客户端噪音）；5xx 照打 ERROR 行且落库', async () => {
     const interceptor = await build();
     const mk = () => ({
       ...baseReq(), path: '/api/announcements/public/abc', originalUrl: '/api/announcements/public/abc', url: '/api/announcements/public/abc',
       route: { path: '/api/announcements/public/:id' },
       handlerMeta: { handler: 'AnnouncementController.getPublic', route: '/api/announcements/public/:id', action: '公告公开详情' },
     });
-    // 4xx（爬虫刷错 id 之类）：静默 + 落库
+    // 4xx（爬虫刷错 id、限流 429 之类）：不打行也不落库
     const notFound = mk();
     await inRequest(notFound, () => lastValueFrom(interceptor.intercept(ctxFor(notFound), fail(() => new BadRequestException({ code: 'NOT_FOUND', error: '公告不存在' })))).catch(() => undefined));
     expect(spies.warn).not.toHaveBeenCalled();
-    expect(svc.create).toHaveBeenCalledTimes(1);
-    expect(svc.create.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
-    // 5xx（服务端缺陷）：照打一行——库里的行只有截断消息没有堆栈，控制台不能看不见
+    expect(svc.create).not.toHaveBeenCalled();
+    // 5xx（服务端缺陷）：照打一行——库里的行只有截断消息没有堆栈，控制台不能看不见；且照落（缺陷史）
     const crashed = mk();
     await inRequest(crashed, () => lastValueFrom(interceptor.intercept(ctxFor(crashed), fail(() => new Error('kaboom')))).catch(() => undefined));
     expect(spies.error).toHaveBeenCalledTimes(1);
     expect(spies.error.mock.calls[0][0]).toContain('GET /api/announcements/public/abc 500');
-    expect(svc.create).toHaveBeenCalledTimes(2);
-    expect(svc.create.mock.calls[1][0]).toMatchObject({ statusCode: 500 });
+    expect(svc.create).toHaveBeenCalledTimes(1);
+    expect(svc.create.mock.calls[0][0]).toMatchObject({ statusCode: 500 });
   });
 
   it('storeOnly 且操作日志关掉：与普通排除一样整链放行（无事可做）', async () => {

@@ -207,6 +207,20 @@ export class ProjectManagementController {
     return this.projectManagementService.createFromInitiation(dto, stamp, user?.sub);
   }
 
+  /** 历史数据导入专用建项目口（2026-12-13 评审跟进）：importedAt 标记在此服务端派生——
+   *  普通 POST /project-management 不再收 isHistoricalImport（任何建项目角色都能自报标记、
+   *  再经 allowIncomplete 带过归档写 AWARDED 轮次）。向导（台账·历史导入）是唯一调用方；
+   *  走这条口是一个显式、单独入操作日志的动作。 */
+  @Post('import')
+  @ApiOperation({ summary: '历史数据导入·建项目（打 importedAt 标记；普通新建不带标记）' })
+  async createImported(
+    @Body() dto: CreateProjectFromInitiationDto,
+    @CurrentUser() user: AuthenticatedUser | undefined,
+  ) {
+    const stamp = await this.companyScope.stampFor(user);
+    return this.projectManagementService.createFromInitiation(dto, stamp, user?.sub, { historicalImport: true });
+  }
+
   @PmiPending('ai-identify-field')
   @Post('ai-identify-field')
   @ApiOperation({ summary: 'AI 识别字段' })

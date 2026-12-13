@@ -1564,11 +1564,15 @@ ${shortlist}
     return `${prefix}${String(lastSeq + 1).padStart(3, '0')}`;
   }
 
-  /** 创建人：只认登录人（第三个参数），不读请求体——`createdById` 已从 DTO 删除（2026-12 审计第 2 处） */
+  /** 创建人：只认登录人（第三个参数），不读请求体——`createdById` 已从 DTO 删除（2026-12 审计第 2 处）。
+   *  opts.historicalImport（2026-12-13 评审跟进）：importedAt 标记改由专用导入端点服务端派生——
+   *  普通 create 不再收客户端自报的 isHistoricalImport（此前任何建项目角色都能伪造标记，
+   *  再经 allowIncomplete 带过归档写 AWARDED 轮次）。 */
   async createFromInitiation(
     dto: CreateProjectFromInitiationDto,
     companyStamp: { companyId?: string; companyName?: string } = {},
     operatorId?: string,
+    opts: { historicalImport?: boolean } = {},
   ) {
     // name 唯一性改公司内（2026-11-02）——upsert by name 改 findFirst+create
     const foundDept = await this.prisma.department.findFirst({ where: { name: dto.requesterDepartment }, select: { id: true } });
@@ -1665,8 +1669,9 @@ ${shortlist}
           currentStage: firstActiveStage,
           status: PROJECT_MANAGEMENT_STATUS.ACTIVE,
           // 历史数据导入（2026-11-30 台账向导）：打标记——后续 import-fields 回填端点与
-          // 归档采购日期直传仅认带标记项目，防其成为绕过「变更/补遗」留痕的旁路
-          importedAt: dto.isHistoricalImport === true ? now : null,
+          // 归档采购日期直传仅认带标记项目，防其成为绕过「变更/补遗」留痕的旁路。
+          // 2026-12-13：标记只经 POST /project-management/import 服务端派生，DTO 不再收
+          importedAt: opts.historicalImport === true ? now : null,
           createdById: operatorId ?? null,
           companyId: companyStamp.companyId ?? null,
           companyName: companyStamp.companyName ?? null,

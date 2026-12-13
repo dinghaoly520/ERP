@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Roles } from '../common/decorators/roles.decorator';
 import { UseGuards } from '@nestjs/common';
 import { ProjectCompanyScopeGuard } from '../company/project-company-scope.guard';
+import { ProjectMemoScopeGuard } from '../company/project-memo-scope.guard';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ExpertAdminService } from './expert-admin.service';
@@ -426,7 +427,7 @@ export class ExpertAdminController {
 
   @Get('projects/:projectId/memos')
   @Roles('admin', 'bid_host', 'leader', 'staff') // 方法级保留 bid_host（类默认已收窄）：:3007 评标管理 tab 消费点
-  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
+  @UseGuards(ProjectMemoScopeGuard) // 评标现场 face：被指派主持人放行（含无归属项目，2026-12-13）；其余同项目公司闸
   @ApiOperation({ summary: '管理端：查看项目专家备忘/批注（只读，按 expert/supplier/scoreItem 过滤）' })
   listProjectMemos(
     @Param('projectId') projectId: string,
@@ -439,7 +440,7 @@ export class ExpertAdminController {
 
   @Get('projects/:projectId/memos/:memoId/ink')
   @Roles('admin', 'bid_host', 'leader', 'staff') // 方法级保留 bid_host（类默认已收窄）：:3007 评标管理 tab 消费点
-  @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
+  @UseGuards(ProjectMemoScopeGuard) // 评标现场 face：被指派主持人放行（含无归属项目，2026-12-13）；其余同项目公司闸
   @ApiOperation({ summary: '管理端：获取专家笔迹原图预签名 URL' })
   getProjectMemoInkUrl(
     @Param('projectId') projectId: string,
@@ -526,7 +527,7 @@ export class ExpertAdminController {
 
   @Post('projects/:projectId/experts/:expertId/unconfirm-report')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @Roles('admin', 'bid_host')
+  @Roles('admin') // 2026-12-13 评审收窄：全库零前端调用方的维护动作，对齐 M4-2 去 bid_host 方向
   @ApiOperation({ summary: '撤销专家报告确认（允许专家修改评分后重新确认）' })
   unconfirmReport(
     @Param('projectId') projectId: string,

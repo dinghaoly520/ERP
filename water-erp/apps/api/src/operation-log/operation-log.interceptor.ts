@@ -38,27 +38,33 @@ export class OperationLogInterceptor {
     // 爬虫刷错 id），5xx 照打一行（库里的行只有截断消息，没有堆栈）
     const storeOnly = excluded && shouldStoreOnly(req.method, req.path, this.exclude);
     if (excluded && !storeOnly) return next.handle();
-    if (storeOnly && !this.enabled) return next.handle(); // 落库关了则无事可做（控制台本来就不打）
+    // storeOnly 且落库关：只剩「5xx 打行」一件事——访问日志也关了才整链放行
+    if (storeOnly && !this.enabled && !httpAccessLogEnabled()) return next.handle();
 
     const start = Date.now();
     const record = (statusCode: number, error: unknown | null) => {
       const print = !storeOnly || statusCode >= 500;
+      // storeOnly 落库面（2026-12-13 评审跟进）：成功与 5xx 照落（完整记录；5xx 罕见且是缺陷史），
+      // 4xx 不落——爬虫刷错 id 的 400/404 与限流 429 是客户端噪音，落库只会淹没真实操作
+      const store = this.enabled && (!storeOnly || statusCode < 400 || statusCode >= 500);
       try {
         const ctx = currentLogContext();
         // 耗时口径：从请求进入时刻（中间件 startedAt）起算；没有上下文（非 HTTP 路径）才退回拦截器自己记的起点
         const durationMs = ctx ? Date.now() - ctx.startedAt : Date.now() - start;
         const entry = buildLogEntry(req, statusCode, durationMs, error, this.bodyMaxBytes, ctx);
         // 网址里带项目主键时查它的编号与名称（设计稿 2026-12-08-log-project-label 5.5）。耗时在上面就算好了，不含查的时间。
-        // 没有可查的参数时解析器同步返回 null，走原来的同步收尾，一步不变
-        const pending = this.resources.resolve(req);
+        // 没有可查的参数时解析器同步返回 null，走原来的同步收尾，一步不变。
+        // 既不打行也不落库（storeOnly 的 4xx、或落库关闭时的成功读）就不查——匿名公开读
+        // 详情页的 id 形似主键，白查三次只是放大爬虫流量
+        const pending = print || store ? this.resources.resolve(req) : null;
         if (pending) {
           // 等解析完（至多 300 毫秒）再打行与落库——响应不等它，早就走了。解析器不该拒绝；真拒绝了也照常收尾
           void pending.then(
-            (project) => this.output(entry, project, error, { print }),
-            () => this.output(entry, null, error, { print }),
+            (project) => this.output(entry, project, error, { print, store }),
+            () => this.output(entry, null, error, { print, store }),
           );
         } else {
-          this.output(entry, null, error, { print });
+          this.output(entry, null, error, { print, store });
         }
       } catch (e) {
         this.logger.warn(`OperationLog 构建失败: ${e?.message ?? e}`);
@@ -89,13 +95,14 @@ export class OperationLogInterceptor {
    * 打请求完成行（其内部按 HTTP_ACCESS_LOG 开关自判），落库开关开着才写 OperationLog。
    * 它会在解析完项目名之后的微任务里被调用——那时外面的 try 已经走了，所以自己兜错：只告警，绝不往外抛
    * （没人接的拒绝会让进程退出）。print=false 是 storeOnly（Q1/P7-3）：只落库、不打控制台行
-   * （storeOnly 的 5xx 仍打——缺陷要从 docker logs 里看得见）。
+   * （storeOnly 的 5xx 仍打——缺陷要从 docker logs 里看得见）；store=false 是 storeOnly 的 4xx
+   * （2026-12-13：客户端噪音不落库）或落库总开关关闭。
    */
-  private output(entry: OperationLogEntry, project: LogProject | null, error: unknown | null, opts: { print: boolean }): void {
+  private output(entry: OperationLogEntry, project: LogProject | null, error: unknown | null, opts: { print: boolean; store: boolean }): void {
     try {
       attachLogProject(entry, project);
       if (opts.print) printRequestLine(entry, error);
-      if (this.enabled) {
+      if (opts.store) {
         this.service.create(entry).catch((e) => this.logger.warn(`OperationLog 记录失败: ${e?.message ?? e}`));
       }
     } catch (e) {

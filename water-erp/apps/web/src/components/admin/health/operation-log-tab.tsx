@@ -90,6 +90,7 @@ export function OperationLogTab({ active }: { active: boolean }) {
         filters.ip.trim() ? `IP：${filters.ip.trim()}` : null,
         filters.failed ? '只看失败' : null,
         filters.writesOnly ? '只看写操作' : null,
+        filters.includeAnonymous ? '含匿名公开读' : null,
         filters.method ? `方法：${filters.method}` : null,
         filters.statusClass ? `状态：${STATUS_CLASS_CN[filters.statusClass] ?? filters.statusClass}` : null,
         filters.keyword.trim() ? `关键词：${filters.keyword.trim()}` : null,
@@ -131,7 +132,7 @@ export function OperationLogTab({ active }: { active: boolean }) {
 
   const page = Math.floor(offset / limit) + 1;
   const totalPages = Math.max(1, Math.ceil(total / limit));
-  // 「有筛选」= 非空串或开关为真（两个新开关是布尔）
+  // 「有筛选」= 非空串或开关为真（布尔开关：只看失败/只看写操作/含匿名公开读）
   const hasFilters = Object.values(filters).some((v) => (typeof v === 'boolean' ? v : v !== ''));
 
   return (
@@ -200,6 +201,9 @@ export function OperationLogTab({ active }: { active: boolean }) {
         </button>
         <button type="button" className={`neu-btn-xs ${filters.writesOnly ? 'is-primary' : ''}`} aria-pressed={filters.writesOnly} onClick={() => applyFilter('writesOnly', !filters.writesOnly)}>
           只看写操作
+        </button>
+        <button type="button" className={`neu-btn-xs ${filters.includeAnonymous ? 'is-primary' : ''}`} aria-pressed={filters.includeAnonymous} onClick={() => applyFilter('includeAnonymous', !filters.includeAnonymous)}>
+          含匿名公开读
         </button>
         <div className="flex-1" />
         {hasFilters && (

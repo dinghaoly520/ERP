@@ -7,7 +7,8 @@ import { ROLE_LABELS } from '@/lib/role-labels';
  * 组件（operation-log-tab / operation-log-row）只做渲染。
  */
 
-/** 筛选状态：ip/failed/writesOnly 为查询接口新增三筛选（任务 10） */
+/** 筛选状态：ip/failed/writesOnly 为查询接口新增三筛选（任务 10）；
+ *  includeAnonymous（2026-12-13）：匿名公开读落库后默认视图滤掉匿名行，勾选才带出 */
 export type OperationLogFilters = {
   portal: string;
   role: string;
@@ -18,13 +19,14 @@ export type OperationLogFilters = {
   ip: string;
   failed: boolean;
   writesOnly: boolean;
+  includeAnonymous: boolean;
   startTime: string; // datetime-local 原始值
   endTime: string;
 };
 
 export const EMPTY_OPERATION_LOG_FILTERS: OperationLogFilters = {
   portal: '', role: '', method: '', statusClass: '', username: '', keyword: '',
-  ip: '', failed: false, writesOnly: false, startTime: '', endTime: '',
+  ip: '', failed: false, writesOnly: false, includeAnonymous: false, startTime: '', endTime: '',
 };
 
 /** 门户筛选下拉（设计稿附录 A 口径；采购商城已下线不入列） */
@@ -97,6 +99,7 @@ export function buildOperationLogParams(f: OperationLogFilters, limit: number, o
   if (f.ip.trim()) p.set('ip', f.ip.trim());
   if (f.failed) p.set('failed', 'true');
   if (f.writesOnly) p.set('writesOnly', 'true');
+  if (f.includeAnonymous) p.set('includeAnonymous', 'true');
   if (f.startTime) p.set('startTime', new Date(f.startTime).toISOString());
   if (f.endTime) p.set('endTime', new Date(f.endTime).toISOString());
   p.set('limit', String(limit));

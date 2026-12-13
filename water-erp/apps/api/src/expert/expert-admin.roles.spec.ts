@@ -63,4 +63,10 @@ describe('专家库管理端角色收窄（2026-12-11，M4-2）', () => {
     const reveal = routes.find((r) => r.name === 'revealField');
     expect(reveal?.methodRoles).toEqual(['admin', 'leader', 'staff']);
   });
+
+  it('unconfirm-report 收窄为 admin（2026-12-13 评审：全库零前端调用方的维护动作，对齐 M4-2 去 bid_host）', () => {
+    const route = routes.find((r) => r.name === 'unconfirmReport');
+    expect(route).toBeDefined();
+    expect(route!.methodRoles).toEqual(['admin']);
+  });
 });

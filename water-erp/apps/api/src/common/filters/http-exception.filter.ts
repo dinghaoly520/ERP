@@ -50,8 +50,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (!(request as any).__oplogRecorded) {
       const excluded = shouldExclude(request.method, request.path, this.exclude);
       const storeOnly = excluded && shouldStoreOnly(request.method, request.path, this.exclude);
-      // 这一行落不落库：操作日志开着、且（不在排除表 或 是 storeOnly 条目）
-      const store = this.oplogEnabled && (!excluded || storeOnly);
+      // 这一行落不落库：操作日志开着、且（不在排除表，或 storeOnly 且非 4xx——
+      // 2026-12-13 评审跟进：storeOnly 的 4xx 是客户端噪音不落，成功与 5xx 照落）
+      const store = this.oplogEnabled
+        && (!excluded || (storeOnly && !(described.status >= 400 && described.status < 500)));
       // 打不打行：普通路径照打；storeOnly 成功/4xx 静默、5xx 照打（守卫链上罕见 500，口径与拦截器对齐）
       const print = !excluded || !storeOnly || described.status >= 500;
       try {

@@ -2926,6 +2926,37 @@ describe('跳过建项待补充（2026-11-09 用户裁定）', () => {
     expect(byKey['TENDER_DOCUMENT']).toBe('IN_PROGRESS'); // 指针阶段照常进行中
   });
 
+  it('importedAt 只经专用导入口派生（2026-12-13 评审跟进）：普通 create 不认请求体自报、opts 才打标记', async () => {
+    const { service, prisma } = makeService();
+    prisma.department.upsert.mockResolvedValue({ id: 'dept-01', name: '采购中心' });
+    prisma.projectManagementItem.create.mockResolvedValue({ id: 'pm-x', title: 't', currentStage: 'INITIATION', status: 'ACTIVE' });
+    prisma.projectManagementStage.createMany.mockResolvedValue({ count: 8 });
+    const base = {
+      requesterName: '张三',
+      requesterDepartment: '采购中心',
+      procurementTitle: '标记派生',
+      procurementMethod: '询比采购',
+      procurementCategory: '货物',
+      procurementOrganizationForm: '自行招标',
+      budgetAmount: 10,
+      isAnnualBudget: false,
+      hasProcurementDemand: false,
+      projectReason: '测试',
+      supplierRequirements: '无',
+    };
+
+    // 旧客户端把 isHistoricalImport 塞进请求体：DTO 已删该字段，运行时多余键被忽略——不打标记
+    await service.createFromInitiation({ ...base, isHistoricalImport: true } as never, {}, 'u-1');
+    expect(prisma.projectManagementItem.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ importedAt: null }) }),
+    );
+
+    // 专用导入口（POST /project-management/import）走 opts —— 服务端派生标记
+    await service.createFromInitiation(base, {}, 'u-1', { historicalImport: true });
+    const importedAt = (prisma.projectManagementItem.create.mock.calls.at(-1)![0] as { data: { importedAt: unknown } }).data.importedAt;
+    expect(importedAt).toBeInstanceOf(Date);
+  });
+
   it('补录完成采购需求：仅更新完成状态，不推进项目', async () => {
     const { service, prisma, aiService } = makeService();
     prisma.projectManagementItem.findUnique.mockResolvedValue({
