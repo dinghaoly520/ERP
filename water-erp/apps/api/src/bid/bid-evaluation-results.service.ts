@@ -149,20 +149,7 @@ export class BidEvaluationResultsService {
 
     // 锁定闸：中标公告已发布（公示载体=中标公告单轨）或通知书已发出
     const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { projectCode: true, name: true } });
-    const publishedWinNotice = project?.projectCode
-      ? await this.prisma.announcement.count({
-          where: { type: 'WIN_NOTICE', status: 'PUBLISHED', relatedProjectCode: project.projectCode },
-        })
-      : 0;
-    const deliveredLetters = await this.prisma.awardLetterDelivery.count({
-      where: { projectId, deliveredAt: { not: null } },
-    });
-    if (publishedWinNotice > 0 || deliveredLetters > 0) {
-      throw new ConflictException({
-        error: '中标公告已发布或中标通知书已发出，定标事实已对外，不可再修改中标标记；如需更正请走数据修正流程',
-        code: 'WINNER_LOCKED',
-      });
-    }
+    await this.assertWinnerNotPublishedOrDelivered(projectId, project?.projectCode, '修改中标标记');
 
     await this.prisma.bidEvaluationResult.update({
       where: { projectId_supplierId: { projectId, supplierId } },
@@ -189,6 +176,31 @@ export class BidEvaluationResultsService {
       }).catch(() => {});
     }
     return { supplierId, supplierName: row.supplierName, winner };
+  }
+
+  /**
+   * 锁定闸（共享，P1-3）：中标公告已发布或中标通知书已发出后，定标事实已对外，
+   * 禁止修改中标标记或重生成评标结果（防并列中标集合与已公示/已发通知书失真）。
+   */
+  private async assertWinnerNotPublishedOrDelivered(
+    projectId: string,
+    projectCode: string | null | undefined,
+    actionLabel: string,
+  ): Promise<void> {
+    const publishedWinNotice = projectCode
+      ? await this.prisma.announcement.count({
+          where: { type: 'WIN_NOTICE', status: 'PUBLISHED', relatedProjectCode: projectCode },
+        })
+      : 0;
+    const deliveredLetters = await this.prisma.awardLetterDelivery.count({
+      where: { projectId, deliveredAt: { not: null } },
+    });
+    if (publishedWinNotice > 0 || deliveredLetters > 0) {
+      throw new ConflictException({
+        error: `中标公告已发布或中标通知书已发出，定标事实已对外，不可再${actionLabel}；如需更正请走数据修正流程`,
+        code: 'WINNER_LOCKED',
+      });
+    }
   }
 
   async generateEvaluationResults(projectId: string, actorId?: string) {
@@ -232,6 +244,9 @@ export class BidEvaluationResultsService {
     if (closedPacket?.closedAt) {
       throw new ConflictException({ error: '评标签字已闭环，禁止重生成评标结果；如需更正请走数据修正流程重开签字包', code: 'SIGN_PACKET_CLOSED' });
     }
+    // P1-3：定标事实已对外（已发布中标公告或已发中标通知书）后禁止重生成评标结果，
+    // 否则重生成会按 rank1 覆写 BidEvaluationResult.winner，与已公示/通知书脱节
+    await this.assertWinnerNotPublishedOrDelivered(projectId, project.projectCode, '重新生成评标结果');
 
     // 谈判（negotiation）/多轮类项目：专家评标完成后进行多轮报价，生成结果前校验轮次已完成 + 同步最终报价。
     // sealed_auction（密封竞价）为单轮唱标模式——唱标价即最终价，无报价轮次流程，

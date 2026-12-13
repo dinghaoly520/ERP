@@ -34,6 +34,8 @@ describe('BidEvaluationResultsService — evaluation results', () => {
       bidEvaluationResult: { deleteMany: jest.fn(), createMany: jest.fn(), findMany: jest.fn(), count: jest.fn(), findFirst: jest.fn().mockResolvedValue({ generatedAt: new Date(Date.now() - 3600_000) }) },
       // 签字闸门默认放行（闭环+回流齐）：full 归档用例不逐个 mock；单测闸门本身见 bid-sign-packet.service.spec
       bidSignPacket: { findUnique: jest.fn().mockResolvedValue({ fileAssetId: 'fa-sign', sha256: 'sha-sign', signPageScanFileId: null, closedAt: new Date(), handoverFileAssetId: 'fa-handover' }), delete: jest.fn().mockResolvedValue({}) },
+      announcement: { count: jest.fn().mockResolvedValue(0) },
+      awardLetterDelivery: { count: jest.fn().mockResolvedValue(0) },
       fileAsset: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       auditLog: { create: jest.fn() },
       bidInvalidBid: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
@@ -170,6 +172,30 @@ describe('BidEvaluationResultsService — evaluation results', () => {
       prisma.bidSignPacket.findUnique.mockResolvedValue({ closedAt: new Date() });
       await expect(service.generateEvaluationResults('p1'))
         .rejects.toMatchObject({ response: { code: 'SIGN_PACKET_CLOSED' } });
+    });
+
+    it('P1-3：中标公告已发布（WIN_NOTICE PUBLISHED）→ 重生成评标结果 409 WINNER_LOCKED', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'p1', stage: 'EVALUATING', name: '测试项目', projectCode: 'BID-WIN-001', leaderCoSigned: true,
+        experts: [{ id: 'e1', expertRole: '正选', invitationStatus: 'confirmed', reportConfirmed: true }],
+        suppliers: [{ id: 's1', supplierName: '甲', decryptStatus: 'SUCCESS', submitStatus: '已提交', confirmStatus: 'CONFIRMED' }],
+      });
+      prisma.announcement.count.mockResolvedValue(1);
+      await expect(service.generateEvaluationResults('p1'))
+        .rejects.toMatchObject({ status: 409, response: { code: 'WINNER_LOCKED' } });
+      expect(prisma.bidEvaluationResult.createMany).not.toHaveBeenCalled();
+    });
+
+    it('P1-3：中标通知书已发出（AwardLetterDelivery deliveredAt 非空）→ 重生成评标结果 409 WINNER_LOCKED', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'p1', stage: 'EVALUATING', name: '测试项目', projectCode: 'BID-WIN-002', leaderCoSigned: true,
+        experts: [{ id: 'e1', expertRole: '正选', invitationStatus: 'confirmed', reportConfirmed: true }],
+        suppliers: [{ id: 's1', supplierName: '甲', decryptStatus: 'SUCCESS', submitStatus: '已提交', confirmStatus: 'CONFIRMED' }],
+      });
+      prisma.awardLetterDelivery.count.mockResolvedValue(1);
+      await expect(service.generateEvaluationResults('p1'))
+        .rejects.toMatchObject({ status: 409, response: { code: 'WINNER_LOCKED' } });
+      expect(prisma.bidEvaluationResult.createMany).not.toHaveBeenCalled();
     });
 
     it('spec §10：未闭环签字包 → 重生成结果时删除包并重置全员签字状态', async () => {
@@ -1001,6 +1027,8 @@ describe('BidEvaluationResultsService — generateEvaluationResults 保证金软
       bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
       // spec §10 闸门/失效联动：无签字包（findUnique null），事务内 delete 不触发
       bidSignPacket: { findUnique: jest.fn().mockResolvedValue(null), delete: jest.fn().mockResolvedValue({}) },
+      announcement: { count: jest.fn().mockResolvedValue(0) },
+      awardLetterDelivery: { count: jest.fn().mockResolvedValue(0) },
       bidExpert: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) }, // P3-15：expertConflicts 组装查询
       $transaction: jest.fn(async (cb: any) => cb({
         bidProject: { findUnique: jest.fn().mockResolvedValue({ stage: 'EVALUATING', name: '测试项目' }) },
@@ -1146,6 +1174,8 @@ describe('generateEvaluationResults expertRole filter', () => {
       bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
       // spec §10 闸门/失效联动：无签字包（findUnique null），事务内 delete 不触发
       bidSignPacket: { findUnique: jest.fn().mockResolvedValue(null), delete: jest.fn().mockResolvedValue({}) },
+      announcement: { count: jest.fn().mockResolvedValue(0) },
+      awardLetterDelivery: { count: jest.fn().mockResolvedValue(0) },
       bidExpert: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) }, // P3-15：expertConflicts 组装
       $transaction: jest.fn(async (cb: any) => cb({
         bidProject: { findUnique: jest.fn().mockResolvedValue({ stage: 'EVALUATING', name: '测试项目' }) },
@@ -1211,6 +1241,8 @@ describe('generateEvaluationResults expertRole filter', () => {
       bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
       // spec §10 闸门/失效联动：无签字包（findUnique null），事务内 delete 不触发
       bidSignPacket: { findUnique: jest.fn().mockResolvedValue(null), delete: jest.fn().mockResolvedValue({}) },
+      announcement: { count: jest.fn().mockResolvedValue(0) },
+      awardLetterDelivery: { count: jest.fn().mockResolvedValue(0) },
       bidExpert: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) }, // P3-15：expertConflicts 组装
       $transaction: jest.fn(async (cb: any) => cb({
         bidProject: { findUnique: jest.fn().mockResolvedValue({ stage: 'EVALUATING', name: '测试项目' }) },

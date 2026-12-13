@@ -657,6 +657,33 @@ describe('BidService — stage transitions', () => {
       expect(prisma.bidProject.update).not.toHaveBeenCalled();
     });
 
+    it('startEvaluation：并发双击在事务行锁复查发现已 EVALUATING 时幂等早退，零重复副作用', async () => {
+      prisma.bidProject.findUnique
+        .mockResolvedValueOnce({ stage: 'OPENING', name: 'P' })      // pre-tx 读到 OPENING
+        .mockResolvedValueOnce({ stage: 'EVALUATING', name: 'P' });  // 锁后复查：并发先到者已写 EVALUATING
+      prisma.bidExpert.count = jest.fn()
+        .mockResolvedValueOnce(3)  // 确认正选数
+        .mockResolvedValue(0);     // 采购人代表数
+      prisma.bidSupplier.count = jest.fn().mockResolvedValue(3);
+      prisma.bidProject.update.mockResolvedValue({ id: 'p1', stage: 'EVALUATING' });
+      prisma.bidSupervisionLog.create.mockResolvedValue({});
+      const gatewayMock = {
+        notifyStageChange: jest.fn(),
+        notifyEvaluationStarted: jest.fn(),
+        notifySupervisionLog: jest.fn(),
+      };
+      (service as any).gateway = gatewayMock;
+      const ensureTenderSpy = jest.spyOn(service, 'ensureTenderAnalysis').mockResolvedValue(true);
+
+      const res = await service.startEvaluation('p1', 'u1');
+
+      expect(res).toEqual({ id: 'p1', stage: 'EVALUATING', alreadyStarted: true });
+      expect(prisma.bidProject.update).not.toHaveBeenCalled();
+      expect(prisma.bidSupervisionLog.create).not.toHaveBeenCalled();
+      expect(ensureTenderSpy).not.toHaveBeenCalled();
+      expect(gatewayMock.notifyEvaluationStarted).not.toHaveBeenCalled();
+    });
+
     it('openSubmission：事务内复查发现已 ARCHIVED 时抛 409，绝不写 SUBMIT', async () => {
       prisma.bidProject.findUnique
         .mockResolvedValueOnce({ stage: 'DOWNLOAD', name: 'P', projectCode: 'BID-1' })

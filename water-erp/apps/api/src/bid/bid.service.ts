@@ -2620,7 +2620,12 @@ export class BidService {
     await this.checkAbnormalLowPrices(id, evaluableSupplierIds.map(s => s.id));
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      await lockAndReassertStage(tx, id, 'EVALUATING'); // C1: 行锁后复查阶段（含 与评分标准编辑互斥的 FOR UPDATE）
+      const fresh = await lockAndReassertStage(tx, id, 'EVALUATING'); // C1: 行锁后复查阶段（含 与评分标准编辑互斥的 FOR UPDATE）
+      // P1-3：并发双击均通过外层 OPENING 检查进入事务时，先到者已提交 EVALUATING；
+      // 棘轮允许 EVALUATING→EVALUATING，须在行锁内二次早退，防止重换口令、重复写日志/通知/入队 AI
+      if (fresh.stage === 'EVALUATING') {
+        return { alreadyStarted: true as const };
+      }
       // 存量自愈：修复前已签到/回避确认的 none 项目专家 stored progress=0（spec §4.2；回避确认重算为第二道自然修复）。
       // 两因子（F-1 终审同口径，2026-10-20）：仅「none 且 0 评分项」才回填 100——none+已编评分项
       // （存量/误配，如 ZJ-2026101903 Σ=100）的专家须真打分，progress 保持真实比例；强设 100 会
@@ -2668,6 +2673,10 @@ export class BidService {
       }
       return result;
     });
+
+    if ('alreadyStarted' in updated && updated.alreadyStarted) {
+      return { id, stage: 'EVALUATING', alreadyStarted: true } as any;
+    }
 
     // 履约扫描（fire-and-forget，失败不影响流转；漏挂由每日 04:20 Cron 兜底）
     this.fireIntentSweep(id);

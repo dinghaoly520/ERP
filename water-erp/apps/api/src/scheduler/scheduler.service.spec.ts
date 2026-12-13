@@ -84,6 +84,19 @@ describe('scanConfirmTimeouts — #61回归A 确认超时扫描（10min cron 薄
     expect(bidService.autoCloseExpiredConfirmations).not.toHaveBeenCalled();
   });
 
+  it('查询过滤排除已完结「开标完成」而非写死从未写入的「进行中」（覆盖 open 默认写值「待开标」）', async () => {
+    const { scheduler, prisma } = makeScheduler();
+    prisma.bidOpeningSession.findMany.mockResolvedValue([]);
+    await scheduler.scanConfirmTimeouts();
+    expect(prisma.bidOpeningSession.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { not: '开标完成' },
+        }),
+      }),
+    );
+  });
+
   it('过期会话+OPENING 项目 → 闭环后触发自动固化（全静默场景无需人工）', async () => {
     const { scheduler, prisma, bidService } = makeScheduler();
     prisma.bidOpeningSession.findMany.mockResolvedValue([{ projectId: 'p1' }]);
