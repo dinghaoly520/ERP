@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import numpy as np
 import pymupdf as fitz  # PyMuPDF：新导入名（1.24.3 起有）；本文件其余处仍写 fitz.
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image
 
@@ -41,10 +41,12 @@ from online_ocr import (
     remediate_length_page,
 )
 from page_image import binarize, red_channel, remove_red, rotate_cw
+import reqlog
 from text_fusion import fuse_lines
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+reqlog.install()
 
 app = FastAPI(title="OCR Service", version="1.4.1")
 
@@ -308,30 +310,59 @@ async def ocr_file(
     max_pages: int = Form(DEFAULT_MAX_PAGES),
     page_range: str = Form(None),
     engine: str = Form("auto"),
+    source: str = Form(""),
+    doc_name: str = Form(""),
+    request: Request = None,
 ):
     """engine 表单参数（只对 PDF 生效，非 PDF 请求忽略）：auto=按开关与当前档位决定；local=调用方强制本机——
-    在线开关开着也不联系在线服务（知识库后台解析恒用本机，后续裁定 6）。"""
+    在线开关开着也不联系在线服务（知识库后台解析恒用本机，后续裁定 6）。
+    source 与 doc_name 仅用于日志辨识来源与文档名，不进缓存键、不影响响应。"""
     filename = file.filename or "unknown"
     content = await file.read()
+    src = source if isinstance(source, str) else ""
+    dname = doc_name if isinstance(doc_name, str) else ""
+    prange = page_range if isinstance(page_range, str) else None
 
-    if not content:
-        raise HTTPException(status_code=400, detail="Empty file")
+    token = None
+    try:
+        if not content:
+            raise HTTPException(status_code=400, detail="Empty file")
 
-    is_pdf = (
-        filename.lower().endswith(".pdf")
-        or file.content_type == "application/pdf"
-    )
+        is_pdf = (
+            filename.lower().endswith(".pdf")
+            or file.content_type == "application/pdf"
+        )
+        token = reqlog.open(
+            source=src,
+            doc_name=dname,
+            upload_name=filename,
+            client=request.client.host if request is not None and request.client else "",
+            page_range=prange,
+            route=reqlog.route_label(
+                is_pdf=is_pdf,
+                engine=engine,
+                health=_online_health(),
+                opendataloader=ENGINE_NAME == "opendataloader",
+            ),
+        )
+        fingerprint = await asyncio.get_running_loop().run_in_executor(None, reqlog.fingerprint_of, content)
+        reqlog.start(size=len(content), fingerprint=fingerprint)
 
-    if is_pdf:
-        if engine not in ("auto", "local"):
-            raise HTTPException(status_code=400, detail="Invalid engine")
-        if ENGINE_NAME == "opendataloader":
-            return await _parse_pdf_opendataloader(content, max_pages, page_range)
-        if engine == "auto" and _online_enabled():
-            return await _ocr_pdf_online(content, dpi, max_pages, page_range, filename)
-        return await _ocr_pdf(content, dpi, max_pages, page_range, filename)
-    else:
-        return await _ocr_image(content)
+        if is_pdf:
+            if engine not in ("auto", "local"):
+                raise HTTPException(status_code=400, detail="Invalid engine")
+            if ENGINE_NAME == "opendataloader":
+                return await _parse_pdf_opendataloader(content, max_pages, prange)
+            if engine == "auto" and _online_enabled():
+                return await _ocr_pdf_online(content, dpi, max_pages, prange, filename)
+            return await _ocr_pdf(content, dpi, max_pages, prange, filename)
+        else:
+            return await _ocr_image(content)
+    except BaseException as exc:
+        reqlog.fail(exc, upload_name=filename, empty=not content)
+        raise
+    finally:
+        reqlog.close(token)
 
 
 @app.on_event("startup")
@@ -381,7 +412,7 @@ def _extract_page_range(content: bytes, page_range: str) -> bytes:
         result = new_doc.tobytes()
         new_doc.close()
 
-        logger.info(f"Extracted pages {start_page}-{end_page} from {total_pages} total pages")
+        logger.debug(f"Extracted pages {start_page}-{end_page} from {total_pages} total pages")
         return result
     except HTTPException:
         raise
@@ -481,6 +512,7 @@ async def _parse_pdf_opendataloader(
 
     original_page_count, content = _prepare_pdf(content, max_pages, page_range)
     if content is None:
+        reqlog.done_count_only(total=original_page_count)
         return JSONResponse(
             {
                 "text": "",
@@ -513,6 +545,7 @@ async def _parse_pdf_opendataloader(
         pages = pages[:max_pages]
         logger.warning(f"Truncated from {orig} to {max_pages} pages")
 
+    reqlog.done_pdf(total=original_page_count, processed=len(pages), chars=len(full_text))
     return JSONResponse(
         {
             "text": full_text,
@@ -537,6 +570,7 @@ async def _ocr_pdf(content: bytes, dpi: int, max_pages: int, page_range: str = N
     """本机路径：分块渲染 → RapidOCR（经 _run_ocr_batch，持 _ocr_lock）。engine 恒为 local。"""
     original_page_count, content = _prepare_pdf(content, max_pages, page_range)
     if content is None:
+        reqlog.done_count_only(total=original_page_count)
         return JSONResponse(_count_only_body(original_page_count))
 
     doc, process_count = _open_pdf(content, max_pages)
@@ -576,10 +610,20 @@ async def _ocr_pdf(content: bytes, dpi: int, max_pages: int, page_range: str = N
         doc.close()
 
     pages = page_results
+    text = "\n\n".join(p["text"] for p in pages)
+    text_layer, local, blank = reqlog.count_local_pages(pages)
+    reqlog.done_pdf(
+        total=original_page_count,
+        processed=len(pages),
+        chars=len(text),
+        text_layer=text_layer,
+        local=local,
+        blank=blank,
+    )
 
     return JSONResponse(
         {
-            "text": "\n\n".join(p["text"] for p in pages),
+            "text": text,
             "page_count": original_page_count,
             "processed_pages": len(pages),
             "pages": pages,
@@ -644,6 +688,7 @@ async def _recognize_online(client: OnlineOcrClient, content: bytes, dpi: int, m
     started = time.monotonic()
     original_page_count, content = _prepare_pdf(content, max_pages, page_range)
     if content is None:
+        reqlog.done_count_only(total=original_page_count)
         return JSONResponse(_count_only_body(original_page_count))
 
     doc, process_count = _open_pdf(content, max_pages)
@@ -1074,6 +1119,7 @@ async def _ocr_image(content: bytes) -> JSONResponse:
         raise HTTPException(status_code=422, detail=f"Image open failed: {e}")
 
     text = await _run_ocr_single(img)
+    reqlog.done_image(chars=len(text))
     return JSONResponse(
         {
             "text": text,

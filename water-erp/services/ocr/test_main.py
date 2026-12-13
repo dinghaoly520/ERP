@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import http.client
 import io
+import itertools
 import json
 import logging
 import os
@@ -13,7 +14,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, call, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 import httpx
 import uvicorn
@@ -27,7 +28,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 import pymupdf as fitz  # PyMuPDF：新导入名，同 main.py（旧名 import fitz 会打一行弃用警告）
 
 import main
+import reqlog
 from main import _should_use_text_layer
+from test_reqlog import messages, root_lines
 from online_ocr import OnlineOcrClient, RecognizeResult
 from test_online_ocr import (
     API_KEY,
@@ -607,6 +610,255 @@ class RescueDeadlineConfigTest(unittest.TestCase):
         # 接口一批等 900 秒：预算 + 一次读超时（240 秒）之后还得留出本机五路的时间
         self.assertGreaterEqual(main.RESCUE_DEADLINE_S, 60)
         self.assertLess(main.RESCUE_DEADLINE_S + 240, 900)
+
+
+class RequestLogTest(_OnlineTestCase):
+    """请求级日志：开始/完成/失败行、两个新字段、本机各路径与并发请求号。"""
+
+    def setUp(self):
+        super().setUp()
+        self.disable_online()
+        self.local = _LocalOcr()
+        self.patch_main("_run_ocr_batch", self.local)
+
+    @staticmethod
+    def lines(logs, keyword: str) -> list:
+        """assertLogs 捕获的 main 行里带 keyword 的，去掉「级别:main:」前缀。"""
+        return [m for line in logs.output for m in [line.partition(":main:")[2]] if keyword in m]
+
+    def test_local_pdf_logs_a_start_line_and_a_done_line(self):
+        content = marker_pdf(3)
+        with self.assertLogs("main", level="INFO") as logs:
+            body = self.run_async(
+                self.ocr(content, source="知识库解析", doc_name="/x/采购文件.pdf", page_range="2-3")
+            )
+        starts = self.lines(logs, "识别开始")
+        dones = self.lines(logs, "识别完成")
+        self.assertEqual(
+            starts,
+            [
+                f"识别开始｜来源 知识库解析｜来自 ?｜文件 采购文件.pdf（上传名 scan.pdf）｜"
+                f"{len(content) / 1024 / 1024:.1f} MB｜指纹 {reqlog.fingerprint_of(content)}｜范围 2-3｜方式 本机（在线未启用）"
+            ],
+        )
+        self.assertEqual(len(dones), 1)
+        self.assertTrue(dones[0].startswith("识别完成｜采购文件.pdf｜第 2-3 / 3 页｜在线 0 页·本机 2 页·空白 0 页｜"))
+        self.assertIn(f"{len(body['text'])} 字", dones[0])
+        self.assertTrue(dones[0].endswith(" 秒"))
+
+    def test_text_layer_only_and_blank_pages_in_the_done_line(self):
+        with self.assertLogs("main", level="INFO") as logs:
+            self.run_async(self.ocr(mixed_pdf(2, [1, 2])))
+        dones = self.lines(logs, "识别完成")
+        self.assertEqual(len(dones), 1)
+        self.assertTrue(dones[0].startswith("识别完成｜scan.pdf｜共 2 页｜文字层 2 页｜"))
+        self.assertEqual(self.local.calls, [])
+
+        self.patch_main("_run_ocr_batch", _LocalOcr(text="", numbered=False))
+        with self.assertLogs("main", level="INFO") as logs:
+            self.run_async(self.ocr(marker_pdf(2)))
+        dones = self.lines(logs, "识别完成")
+        self.assertEqual(len(dones), 1)
+        self.assertTrue(dones[0].startswith("识别完成｜scan.pdf｜共 2 页｜在线 0 页·本机 0 页·空白 2 页｜"))
+
+    def test_count_only_request_logs_its_own_line(self):
+        with self.assertLogs("main", level="INFO") as logs:
+            self.run_async(self.ocr(marker_pdf(5), max_pages=0, source="AI 辅助评标·采购文件"))
+        items = self.lines(logs, "识别")
+        self.assertEqual(len(items), 2)
+        self.assertTrue(items[1].startswith("识别完成｜scan.pdf｜只数页数｜共 5 页｜"))
+
+    def test_image_request_logs_its_own_line(self):
+        buf = io.BytesIO()
+        Image.new("RGB", (4, 4), "white").save(buf, "PNG")
+        png = buf.getvalue()
+
+        async def fake_single(_img):
+            return "签名"
+
+        self.patch_main("_run_ocr_single", fake_single)
+        with self.assertLogs("main", level="INFO") as logs:
+            self.run_async(
+                main.ocr_file(
+                    file=_Upload(png, filename="memo-ink.png", content_type="image/png"),
+                    dpi=150,
+                    max_pages=10,
+                    page_range=None,
+                    engine="auto",
+                    source="专家手写备忘识别",
+                    doc_name="备忘.png",
+                )
+            )
+        starts = self.lines(logs, "识别开始")
+        dones = self.lines(logs, "识别完成")
+        self.assertEqual(len(starts), 1)
+        self.assertIn("文件 备忘.png（上传名 memo-ink.png）｜0.0 MB｜", starts[0])
+        self.assertIn("｜范围 整份｜方式 本机（图片）", starts[0])
+        self.assertEqual(len(dones), 1)
+        self.assertTrue(dones[0].startswith("识别完成｜备忘.png｜图片 1 张｜本机｜2 字｜"))
+        self.assertTrue(dones[0].endswith(" 秒"))
+
+    def test_old_callers_see_unnamed_source_and_the_upload_name(self):
+        with self.assertLogs("main", level="INFO") as logs:
+            self.run_async(self.ocr(marker_pdf(2), max_pages=0))
+        starts = self.lines(logs, "识别开始")
+        self.assertEqual(len(starts), 1)
+        self.assertTrue(starts[0].startswith("识别开始｜来源 未注明｜来自 ?｜文件 scan.pdf｜"))
+        self.assertNotIn("（上传名", starts[0])
+
+    def test_upload_name_is_sanitized_too(self):
+        with self.assertLogs("main", level="INFO") as logs:
+            self.run_async(
+                main.ocr_file(
+                    file=_Upload(marker_pdf(2), filename="..\\..\\etc\\evil\t.pdf"),
+                    dpi=150,
+                    max_pages=0,
+                    page_range=None,
+                    engine="auto",
+                    source="",
+                    doc_name="",
+                )
+            )
+        starts = self.lines(logs, "识别开始")
+        self.assertEqual(len(starts), 1)
+        self.assertIn("文件 evil.pdf｜", starts[0])
+
+    def test_lines_of_interleaved_requests_carry_their_own_number(self):
+        async def run():
+            entered = asyncio.Event()
+            gate = asyncio.Event()
+
+            class _Gated(_LocalOcr):
+                async def __call__(self, images, detail=""):
+                    logging.getLogger("online_ocr").info("inner")
+                    entered.set()
+                    await gate.wait()
+                    return await super().__call__(images, detail)
+
+            self.patch_main("_run_ocr_batch", _Gated())
+            with patch.object(reqlog, "_counter", itertools.count(7)), root_lines("main", "online_ocr") as out:
+                task_a = asyncio.create_task(self.ocr(marker_pdf(2), source="采购文件审查"))
+                try:
+                    await asyncio.wait_for(entered.wait(), timeout=2.0)
+                except asyncio.TimeoutError:
+                    if task_a.done():
+                        await task_a
+                    raise
+                await self.ocr(marker_pdf(4), max_pages=0, source="AI 辅助评标·采购文件")
+                gate.set()
+                await task_a
+            return [line for line in messages(out) if "识别" in line or "inner" in line]
+
+        got = self.run_async(run())
+        self.assertEqual(len(got), 5, got)
+        self.assertTrue(got[0].startswith("INFO:main:[#0007] 识别开始｜来源 采购文件审查｜来自 ?｜文件 scan.pdf｜"))
+        self.assertEqual(got[1], "INFO:online_ocr:[#0007] inner")
+        self.assertTrue(got[2].startswith("INFO:main:[#0008] 识别开始｜来源 AI 辅助评标·采购文件｜来自 ?｜文件 scan.pdf｜"))
+        self.assertTrue(got[3].startswith("INFO:main:[#0008] 识别完成｜scan.pdf｜只数页数｜共 4 页｜"))
+        self.assertTrue(got[4].startswith("INFO:main:[#0007] 识别完成｜scan.pdf｜共 2 页｜在线 0 页·本机 2 页·空白 0 页｜"))
+
+    def test_context_is_cleared_when_the_request_ends(self):
+        async def run():
+            with root_lines("main") as out:
+                await self.ocr(marker_pdf(2), max_pages=0)
+                logging.getLogger("main").info("outside")
+            return messages(out), reqlog.current()
+
+        lines, cur = self.run_async(run())
+        self.assertEqual(lines[-1], "INFO:main:outside")
+        self.assertIsNone(cur)
+
+    def test_invalid_page_range_logs_a_failure_line_and_still_raises(self):
+        with self.assertLogs("main", level="INFO") as logs:
+            with self.assertRaises(HTTPException) as ctx:
+                self.run_async(self.ocr(marker_pdf(3), page_range="5-2", source="采购文件审查", doc_name="a.pdf"))
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertEqual(
+            self.lines(logs, "识别失败"),
+            ["识别失败｜a.pdf｜范围 5-2｜HTTP 400｜原因 Invalid page_range for 3 pages: 5-2"],
+        )
+        fail_records = [r for r in logs.records if "识别失败" in r.getMessage()]
+        self.assertEqual(fail_records[0].levelno, logging.WARNING)
+
+    def test_unexpected_error_logs_an_error_line_with_traceback(self):
+        self.patch_main("_ocr_pdf", AsyncMock(side_effect=RuntimeError("boom")))
+        with self.assertLogs("main", level="INFO") as logs:
+            with self.assertRaises(RuntimeError):
+                self.run_async(self.ocr(marker_pdf(2)))
+        self.assertEqual(
+            [m.splitlines()[0] for m in self.lines(logs, "识别失败")],
+            ["识别失败｜scan.pdf｜范围 整份｜未预期异常 RuntimeError"],
+        )
+        fail_records = [r for r in logs.records if "识别失败" in r.getMessage()]
+        self.assertEqual(fail_records[0].levelno, logging.ERROR)
+        self.assertIsNotNone(fail_records[0].exc_info)
+
+    def test_empty_file_logs_a_failure_line_without_a_start_line(self):
+        with self.assertLogs("main", level="INFO") as logs:
+            with self.assertRaises(HTTPException) as ctx:
+                self.run_async(self.ocr(b""))
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertEqual(
+            self.lines(logs, "识别"),
+            ["识别失败｜scan.pdf（空文件）｜范围 整份｜HTTP 400｜原因 Empty file"],
+        )
+
+    def test_a_cancelled_request_logs_neither_done_nor_failure(self):
+        self.patch_main("_ocr_pdf", AsyncMock(side_effect=asyncio.CancelledError()))
+        with self.assertLogs("main", level="INFO") as logs:
+            with self.assertRaises(asyncio.CancelledError):
+                self.run_async(self.ocr(marker_pdf(2)))
+        items = self.lines(logs, "识别")
+        self.assertEqual(len(items), 1)
+        self.assertTrue(items[0].startswith("识别开始｜"))
+
+    def test_the_new_fields_do_not_change_the_response(self):
+        content = marker_pdf(3)
+        a = self.run_async(self.ocr(content))
+        b = self.run_async(self.ocr(content, source="采购文件审查", doc_name="采购文件.pdf"))
+        self.assertEqual(a, b)
+
+    def test_page_range_extraction_line_is_debug(self):
+        with self.assertLogs("main", level="INFO") as logs:
+            self.run_async(self.ocr(marker_pdf(3), page_range="1-2"))
+        self.assertEqual(self.lines(logs, "Extracted pages"), [])
+
+        with self.assertLogs("main", level="DEBUG") as logs:
+            self.run_async(self.ocr(marker_pdf(3), page_range="1-2"))
+        extracted = [r for r in logs.records if "Extracted pages" in r.getMessage()]
+        self.assertEqual(len(extracted), 1)
+        self.assertEqual(extracted[0].getMessage(), "Extracted pages 1-2 from 3 total pages")
+        self.assertEqual(extracted[0].levelno, logging.DEBUG)
+
+    def test_fingerprint_is_computed_off_the_event_loop(self):
+        seen_threads = []
+        real_fp = reqlog.fingerprint_of
+
+        def spy(data: bytes) -> str:
+            seen_threads.append(threading.get_ident())
+            return real_fp(data)
+
+        with patch.object(reqlog, "fingerprint_of", spy):
+            self.run_async(self.ocr(marker_pdf(2), max_pages=0))
+        self.assertEqual(len(seen_threads), 1)
+        self.assertNotEqual(seen_threads[0], threading.main_thread().ident)
+
+    def test_opendataloader_engine_logs_the_same_two_lines(self):
+        self.patch_main("ENGINE_NAME", "opendataloader")
+        fake_parser = Mock()
+        fake_parser.parse_pdf_local.return_value = ("全文", [{"page": 1, "text": "全文"}])
+        self.patch_main("get_pdf_parser", lambda: fake_parser)
+        self.patch_main("_is_scanned", lambda _pages: False)
+        self.patch_main("get_hybrid_pool", lambda: None)
+        self.patch_main("_pdf_page_count", lambda _c: 1)
+        with self.assertLogs("main", level="INFO") as logs:
+            self.run_async(self.ocr(b"%PDF", source="采购文件审查"))
+        starts = self.lines(logs, "识别开始")
+        dones = self.lines(logs, "识别完成")
+        self.assertEqual(len(starts), 1)
+        self.assertTrue(starts[0].endswith("｜方式 本机"))
+        self.assertEqual(len(dones), 1)
+        self.assertTrue(dones[0].startswith("识别完成｜scan.pdf｜共 1 页｜2 字｜"))
 
 
 class OnlineDefaultStateTest(_OnlineTestCase):
@@ -2535,6 +2787,21 @@ class OnlineHttpWiringTest(_OnlineTestCase):
         self.assertEqual(seen, [(8, 8), (8, 8)])
         self.assertEqual(endpoint.requests, [])
         self.assertEqual((client.state.level, client.state.last_failure_at), ("full", None))
+
+    def test_source_and_doc_name_arrive_through_the_real_form(self):
+        self.disable_online()
+        with self.assertLogs("main", level="INFO") as logs:
+            response, _local = self.post(
+                data={"source": "知识库\t解析", "doc_name": "C:\\dir\\采购文件.pdf"},
+                filename="document.pdf",
+                content=marker_pdf(2),
+            )
+        self.assertEqual(response.status_code, 200)
+        starts = [m for line in logs.output for m in [line.partition(":main:")[2]] if "识别开始" in m]
+        self.assertEqual(len(starts), 1)
+        self.assertIn("来自 testclient｜", starts[0])
+        self.assertIn("来源 知识库解析｜", starts[0])
+        self.assertIn("文件 采购文件.pdf（上传名 document.pdf）｜", starts[0])
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@
 #   改动（上传内容外发前的图片流与注释剥离、难页补救、逐页带来源）。
 # v1.4.1（2026-12-11）：访问日志不记成功的健康探测（main.py 给 uvicorn.access 挂了一个过滤器）——生产日志被
 #   容器健康检查与接口侧探测的 `GET /health … 200 OK` 刷屏；失败的探测、识别请求与其它请求的行照旧。
+#   COPY 增加 reqlog.py（请求级日志模块）。
 # =============================================================================
 ARG BASE_IMAGE=python:3.10-slim
 FROM ${BASE_IMAGE}
@@ -62,7 +63,7 @@ RUN set -eux; \
         pip install --no-cache-dir --index-url ${PIP_INDEX_URL} "opendataloader-pdf[hybrid]"; \
     fi
 
-COPY main.py ocr_engine.py online_ocr.py \
+COPY main.py ocr_engine.py online_ocr.py reqlog.py \
      page_image.py page_orientation.py region_rescue.py text_fusion.py \
      config_gpu.yaml ./
 
