@@ -108,7 +108,7 @@ def resolve_level(raw: str | None) -> int         # DEBUG／INFO／WARNING／ERR
 def set_level(level: int) -> None                 # 根 logger 级别；httpx：级别不高于 DEBUG 时 INFO，否则 WARNING
 def install() -> None                             # 幂等：set_level(resolve_level(os.environ.get("OCR_LOG_LEVEL"))) ＋ 根 handler 挂前缀过滤器
 def current() -> RequestLog | None
-def open(*, source: str, doc_name: str, upload_name: str, client: str, page_range: str, route: str) -> contextvars.Token
+def open(*, source: str, doc_name: str, upload_name: str, client: str, page_range: str | None, route: str) -> contextvars.Token
 def start(*, size: int, fingerprint: str) -> None  # 读完上传内容、算完指纹后调
 def count_local_pages(pages: list[dict]) -> tuple[int, int, int]     # (文字层页, 本机认出字的页, 空白页)
 def done_pdf(*, total: int, processed: int, chars: int, online: int = 0, local: int = 0, blank: int = 0,
@@ -202,7 +202,7 @@ Expected: ERROR——`ModuleNotFoundError: No module named 'reqlog'`。
 
 - [ ] **Step 3: 实现 `reqlog.py`**
 
-- `RequestLog` 数据类：`no, source, doc_name, upload_name, client, page_range, route, started, done=False`。`_current: ContextVar[RequestLog | None]`，`_counter = itertools.count(1)`。`open` 取号、置上下文、返回 token；`close` 做 `_current.reset(token)`（`None` 时不做事）。
+- `RequestLog` 数据类：`no, source, doc_name, upload_name, client, page_range, route, started, done=False`。`_current: ContextVar[RequestLog | None]`，`_counter = itertools.count(1)`。`open` 取号、清洗 `source`/`doc_name`/`upload_name`/`client`/`page_range`（`page_range` 用 `log_safe(page_range or "", 40)`）、置上下文、返回 token；`close` 做 `_current.reset(token)`（`None` 时不做事）。
 - 前缀过滤器 `_RequestPrefix(logging.Filter)`：上下文里有请求且 `record.msg` 是字符串时加 `[#号] `（4 位，至少）。在 `record` 上记 `ocr_request_no`，已是同一个号就不再加（两个 handler 的情形）。整个函数体包在 `try/except Exception` 里，恒返回 `True`。
 - `start`／`done_*`／`fail`：没有打开的请求就返回；函数体包在 `try/except Exception` 里；`done_*` 打完置 `done=True`。文件段：`doc_name` 非空且不等于 `upload_name` → `f"{doc_name}（上传名 {upload_name}）"`，否则 `upload_name`。页段：有 `page_range` → `第 {page_range} / {total} 页`；`processed < total` → `第 1-{processed} / {total} 页`；否则 `共 {total} 页`。方式页数三段恒在一起，只在 `online + local + blank > 0` 时出现；`文字层`／`复读补救`／`需对照原件` 三段只在大于 0 时出现。用时 `f"{time.monotonic() - started:.1f} 秒"`。
 - `fail`：`HTTPException` → WARNING，原因取 `exc.detail`（`" ".join(log_safe(str(detail), 400).split())[:REASON_MAX_CHARS]`，超长加 `…`）；其它 `Exception` → `logger.error(…, exc_info=exc)`；`BaseException` 里不是 `Exception` 的（`CancelledError`）→ 不打。文件段：有打开的请求按上面的规则；没有 → `log_safe(upload_name)`，`empty=True` 时后缀 `（空文件）`。`done` 已置位 → 不打。
@@ -672,7 +672,7 @@ Expected: FAIL——第 4 参里没有 `source`／`docName`（图片那条收到
 
 - [ ] **Step 3: 实现**
 
-- `document-parser.service.ts`：`ocrOptions(options, fileName)`——`engine === 'local'` 才带 `engine`；`options.source` 有才带 `source`；`fileName` 有才带 `docName`；三样都没有回 `undefined`。`parse` 把 `fileName` 传进 `parsePdf`；`parseWithOcr` 把 `options`、`fileName` 传进 `parsePdfWithOcr`，其它类型回落 `this.parse(buffer, mimeType, fileName, onProgress, options)`；两处 `parseImage` 调用传 `options`；三处 `ocrPdf` 的 `engineOption` 换成它；`ocrImage` 按「没有就不传第 4 个实参」调。
+- `document-parser.service.ts`：`ocrOptions(options, fileName)`——`engine === 'local'` 才带 `engine`；只在 `options?.source` 有值时带 `source`（并在 `fileName` 非空时一并带 `docName`）；都没有回 `undefined`（不带 `source` 时不塞 `docName`，保住既有用例第 4 参为 `undefined` / `{ engine: 'local' }` 的形态）。`parse` 把 `fileName` 传进 `parsePdf`；`parseWithOcr` 把 `options`、`fileName` 传进 `parsePdfWithOcr`，其它类型回落 `this.parse(buffer, mimeType, fileName, onProgress, options)`；两处 `parseImage` 调用传 `options`；三处 `ocrPdf` 的 `engineOption` 换成它；`ocrImage` 按「没有就不传第 4 个实参」调。
 - `file-processor.ts`：按 Interfaces 加末参，三处识别调用 `opts ? f(…, opts) : f(…)`。
 
 - [ ] **Step 4: 跑一遍确认是绿的，再跑既有两份 spec**
