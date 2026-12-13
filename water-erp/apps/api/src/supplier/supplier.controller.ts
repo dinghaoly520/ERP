@@ -778,8 +778,8 @@ export class SupplierController {
   @UseGuards(SupplierScopeGuard)
   @Roles('admin', 'leader', 'staff')
   @ApiOperation({ summary: '供应商生命周期时间线' })
-  async getTimeline(@Param('id') id: string) {
-    return this.supplierService.getSupplierTimeline(id);
+  async getTimeline(@Param('id') id: string, @Request() req: any) {
+    return this.supplierService.getSupplierTimeline(id, req.user);
   }
 
   @Patch(':id/tags')

@@ -81,9 +81,14 @@ test('bankAccounts / tags / convertToRegular / 简单字段各口径', () => {
   assert.equal(summarizeChangeValue('bankAccounts', j([{}, {}])), '2 个银行账户（整体更新）');
   assert.equal(summarizeChangeValue('tags', j(['水利水电', '勘测设计'])), '水利水电、勘测设计');
   assert.equal(summarizeChangeValue('tags', '[]'), '（空）');
+  // 2026-12-10 转正载荷分两种：带版本号的完整口径带业绩项数；不带版本号的是旧弹窗时期的旧版记录
   assert.equal(
     summarizeChangeValue('convertToRegular', j({ contacts: [{}, {}], qualifications: [{}, {}, {}] })),
-    '转正资料：联系人 2 人 · 资质 3 项',
+    '转正资料（旧版，仅企业基本信息、联系人与资质）：联系人 2 人 · 资质 3 项',
+  );
+  assert.equal(
+    summarizeChangeValue('convertToRegular', j({ schemaVersion: 2, contacts: [{}, {}], qualifications: [{}, {}, {}], performances: [{}, {}] })),
+    '转正资料：联系人 2 人 · 资质 3 项 · 业绩 2 项',
   );
   assert.equal(summarizeChangeValue('businessScope', '原经营范围'), '原经营范围');
   assert.equal(summarizeChangeValue('businessScope', null), '—');

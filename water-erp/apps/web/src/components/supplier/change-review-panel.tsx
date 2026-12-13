@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, FilePenLine, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,10 +13,16 @@ import {
 } from '@/lib/api/supplier';
 import { userFacingMessage } from '@water-erp/client';
 import { summarizeChangeValue } from '@/lib/change-value-summary';
+import { RegistrationMaterialSections } from './registration-material-sections';
+import { convertPayloadToView, isLegacyConvertPayload } from '@/lib/convert-payload-view';
 
 /**
  * 供应商资料变更审批：:3004 供应商门户「资料变更」提交（字段白名单内 oldValue→newValue + 理由），
  * 审批中心批准后由后端原子应用字段（公司名变更同步登录用户名）。
+ *
+ * 临时转正申请（2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」）：载荷是完整口径后，
+ * 行上可展开查看供应商提交的全部资料——与注册审批同一份分节组件，审批人通过前能逐项核对；
+ * 资料口径收紧前提交的旧版记录只给一句说明。
  */
 export function ChangeReviewPanel() {
   const router = useRouter();
@@ -24,6 +30,8 @@ export function ChangeReviewPanel() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<SupplierChangePendingRow | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  /** 展开着「查看资料」的转正行（一次只展开一条） */
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -100,7 +108,8 @@ export function ChangeReviewPanel() {
             </thead>
             <tbody>
               {pending.map((row) => (
-                <tr key={row.id} className="row-clickable">
+                <Fragment key={row.id}>
+                <tr className="row-clickable">
                   <td className="font-medium">
                     {/* 供应商名 → 档案「审核与变更记录」（?tab=changes 深链）：业绩等聚合变更的
                         行级明细与证明材料在详情页展开区，审批前可点进去核对 */}
@@ -131,6 +140,11 @@ export function ChangeReviewPanel() {
                   <td style={{ textAlign: 'center' }} className="text-xs">{new Date(row.createdAt).toLocaleString('zh-CN', { hour12: false })}</td>
                   <td style={{ textAlign: 'center' }}>
                     <div className="flex items-center justify-center gap-1.5">
+                      {row.fieldName === 'convertToRegular' && (
+                        <button onClick={() => setExpandedId(expandedId === row.id ? null : row.id)} className="neu-btn-xs">
+                          {expandedId === row.id ? '收起资料' : '查看资料'}
+                        </button>
+                      )}
                       <button onClick={() => approve(row)} disabled={busyId === row.id} className="neu-btn-xs is-success">
                         <Check size={12} />{busyId === row.id ? '处理中' : '通过'}
                       </button>
@@ -140,6 +154,31 @@ export function ChangeReviewPanel() {
                     </div>
                   </td>
                 </tr>
+                {/* 转正行的完整资料（占整行）：与注册审批同一份分节；旧版记录只给说明 */}
+                {row.fieldName === 'convertToRegular' && expandedId === row.id && (
+                  <tr>
+                    <td colSpan={6} className="bg-[color-mix(in_oklch,var(--accent)_3%,transparent)]">
+                      <div className="rounded-xl p-3 text-left">
+                        {isLegacyConvertPayload(row.newValue) ? (
+                          <p className="text-xs text-[var(--muted-foreground)]">这条转正申请提交于资料口径收紧之前（旧版，仅企业基本信息、联系人与资质），按当时的口径审批。</p>
+                        ) : (() => {
+                          const view = convertPayloadToView(row.newValue);
+                          return view ? (
+                            <>
+                              <p className="mb-2 text-xs text-[var(--muted-foreground)]">以下为供应商转正时提交的完整资料（与注册审批同口径），通过后整体写入供应商档案。</p>
+                              <div className="max-h-[60vh] overflow-y-auto pr-1">
+                                <RegistrationMaterialSections w={view} />
+                              </div>
+                            </>
+                          ) : (
+                            <p className="text-xs text-[var(--danger)]">转正资料读取失败或不是完整数据，请勿通过——请拒绝后让供应商重新提交。</p>
+                          );
+                        })()}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>

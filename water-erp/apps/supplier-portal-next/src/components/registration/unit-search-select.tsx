@@ -73,7 +73,8 @@ export function RegSearchSelect({
   const anchorRef = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [rect, setRect] = useState<{ top: number; left: number; width: number; flip: boolean } | null>(null);
+  // anchorTop/anchorLeft：打开时触发器的位置——滚动时对照它判断页面是否真滚了
+  const [rect, setRect] = useState<{ top: number; left: number; width: number; flip: boolean; anchorTop: number; anchorLeft: number } | null>(null);
 
   const text = (q || "").trim().toLowerCase();
   const filtered = options.filter((o) => !text || o.label.toLowerCase().includes(text));
@@ -87,6 +88,10 @@ export function RegSearchSelect({
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); setQ(""); } };
     const onScrollAway = (e: Event) => {
       if (popRef.current?.contains(e.target as Node)) return;
+      // 页面真滚动了才关：弹层一打开就自动聚焦搜索框，偶尔会带出一个滚动事件——触发器没动、弹层还对着位，
+      // 这时关掉就是「下拉闪一下即没、像点不开」（2026-12-10 实走实录，四次里出现一次）
+      const a = anchorRef.current?.getBoundingClientRect();
+      if (a && rect && Math.abs(a.top - rect.anchorTop) < 1 && Math.abs(a.left - rect.anchorLeft) < 1) return;
       setOpen(false); setQ("");
     };
     const away = () => { setOpen(false); setQ(""); };
@@ -100,10 +105,11 @@ export function RegSearchSelect({
       window.removeEventListener("scroll", onScrollAway, true);
       window.removeEventListener("resize", away);
     };
-  }, [open]);
+  }, [open, rect]);
 
   useEffect(() => {
-    if (open) searchRef.current?.focus();
+    // preventScroll：聚焦搜索框不带动页面滚动（那一次滚动会被上面的滚动监听误判成「滚走了」）
+    if (open) searchRef.current?.focus({ preventScroll: true });
   }, [open]);
 
   const pick = (v: string) => { setOpen(false); setQ(""); onChange(v); };
@@ -122,7 +128,7 @@ export function RegSearchSelect({
             const r = anchorRef.current?.getBoundingClientRect();
             if (r) {
               const flip = r.bottom + 256 > window.innerHeight && r.top > 280; // 下方放不下且上方够 → 向上弹
-              setRect({ top: flip ? r.top - 256 - 8 : r.bottom + 8, left: r.left, width: Math.max(r.width, 260), flip });
+              setRect({ top: flip ? r.top - 256 - 8 : r.bottom + 8, left: r.left, width: Math.max(r.width, 260), flip, anchorTop: r.top, anchorLeft: r.left });
             }
           }
           setOpen((o) => !o);

@@ -254,3 +254,27 @@ model SupplierBidNoShow {
 
 - 单测：`supplier-portal.service.spec.ts`「cancelBidIntent」八例（窗口内删行 / 恰满 24 小时 / 超窗口 / 已开标 / 已投递 / 无意向幂等 / 截标后仍可取消 / 404）与派生态（列表、详情、确认返回）；门户 `bid-intent-button.test.ts`（形态判定按行为）、`bid-intent-cancel-wiring.test.ts`（弹窗文案与两页接线，读源码）。
 - e2e：`test/supplier.e2e-spec.ts`「投标意向确认链路」新增一例——确认 → 取消 → 投递回 `INTENT_REQUIRED` → 重新确认 → 重复取消幂等 → 回拨 `confirmedAt` 至 25 小时前 409 → 置 OPENING 409。
+
+## 16. 2026-12-11 修订：取消窗口改为「开标前 24 小时」
+
+用户裁定：取消参与从「确认后 24 小时内」改为**开标前 24 小时随时可取消**——距开标时间不足 24 小时起不可取消（恰满 24 小时那一刻即不可），相应的说明与提示同步修改。窗口只看开标时间，与确认时刻无关。
+
+### 16.1 口径
+
+- 取消截止 = `openTime − 24 小时`（常量 `INTENT_CANCEL_BEFORE_OPENING_MS` 替换 `INTENT_CANCEL_WINDOW_MS`）；`intentCancelDeadline` 返回该时刻（ISO），未排开标或未确认为 null。
+- **openTime 为空（未排开标）→ 可取消**（2026-12-11 裁定）：只受阶段闸与已投递闸约束；开标时间排定后按上式收口。
+- §15.1 闸门表的 0/1/2/4/5 行（不存在/幂等/已开标/已投递/删行）不变；第 3 行改为「openTime 非空且当前时刻 ≥ `openTime` − 24 小时 → 409 `INTENT_CANCEL_WINDOW_CLOSED`『距开标时间不足 24 小时，参与意向不能取消』」。
+- §15 遗留的两条「未裁定」边界随之消解：①截标后——按「截标 = 开标 − 10 分钟」规则，截标后距开标必不足 24 小时 → 不可取消（旧口径「截标后 24 小时内仍可取消」作废）；②重新确认不再涉及「24 小时重算」——窗口与 `confirmedAt` 无关（确认幂等不刷新 `confirmedAt` 的行为保留，履约计数仍以首次确认为准）。
+- 确认侧不动（可确认至投标截止）：意向是投递前置，开标前最后 24 小时内仍须能确认才能投递；此时确认即处于不可取消窗口，弹窗说明已覆盖。
+
+### 16.2 变更面
+
+- 服务端：`intentCancelBlocker` 不再吃 `confirmedAt`，按 16.1 改窗口闸；`intentStateOf` 入参补 `openTime`；confirm/cancel 端点的 select 补 `openTime`（列表/详情已选）。
+- 前端 `intentButtonState`：截止时刻有值按时刻判（页面开着跨点翻回「已确认参与」）；**为 null（未排开标）时凭服务端 `intentCancellable` 放行**——改掉 §15.3「截止时刻读不出不放行」的保守口径：现在 null = 未排开标而非「读不出」，服务端闸门必放行，不存在点了会被拒的按钮。
+- 确认弹窗第三句改为「开标前 24 小时前可随时取消参与意向，此后不可取消；确认参与意向后方可投递标书。」；取消弹窗正文（按投标截止切换去向说明）不变。
+
+### 16.3 测试
+
+- 单测 `supplier-portal.service.spec.ts`：取消窗口用例组按新边界重写（距开标 >24h 可取消 / <24h → 409 / openTime 为空可取消 / 已开标 / 已投递 / 幂等 / 404）；列表、详情、确认返回的 `intentCancelDeadline` 断言改 `openTime − 24h`。
+- 门户：`bid-intent-button.test.ts` 补「截止 null 且可取消 → 取消参与」；`bid-intent-cancel-wiring.test.ts` 的 `WINDOW_NOTE` 换新句。
+- e2e `test/supplier.e2e-spec.ts`：夹具 `openTime` 挪到 now+48 小时（原 now+24 小时恰压在新边界上=不可取消）；「超窗口」步从回拨 `confirmedAt` 改为把 `openTime` 改到 now+10 小时；deadline 断言改 `openTime − 24h`。

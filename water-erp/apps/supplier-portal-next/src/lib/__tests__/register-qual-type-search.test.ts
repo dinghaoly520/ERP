@@ -16,7 +16,7 @@ import { stripComments } from "./helpers/strip-comments";
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const flatOf = (src: string) => stripComments(src).replace(/\s+/g, " ");
 
-const register = flatOf(read("../../app/register/page.tsx"));
+const register = flatOf(read("../../components/registration/registration-wizard.tsx"));
 const searchSelect = flatOf(read("../../components/registration/unit-search-select.tsx"));
 
 test("候选构造：走单源 qualTypeSelectOptions（行业推荐顶前标「推荐」、排除营业执照，构造契约在词表用例按行为测）", () => {
@@ -47,4 +47,20 @@ test("资质类型下拉改用可搜索选择器，首行仍锁定营业执照",
 test("RegSearchSelect 搜索框占位符修为透传 searchPlaceholder（原写死「搜索公司…」）", () => {
   assert.ok(searchSelect.includes("placeholder={searchPlaceholder}"), "搜索输入框占位符走参数");
   assert.equal(searchSelect.split("搜索公司…").length - 1, 1, "「搜索公司…」只剩归属公司选择器默认值一处");
+});
+
+test("下拉不会自己关自己（2026-12-10 实走实录）：自动聚焦搜索框不引发滚动，滚动时触发器没动就不关", () => {
+  // 实录：弹层打开 → 自动聚焦搜索框 → 页面冒出一个滚动事件 → 被当成「滚走了」立刻关闭，下拉闪一下即没，
+  // 四次里出现一次；归属公司/体制类型/行业/资质类型四个下拉共用本组件
+  assert.ok(searchSelect.includes("searchRef.current?.focus({ preventScroll: true })"), "聚焦搜索框不带动页面滚动");
+  assert.ok(
+    searchSelect.includes("anchorTop: r.top, anchorLeft: r.left"),
+    "打开时记下触发器位置",
+  );
+  assert.ok(
+    searchSelect.includes(
+      "if (a && rect && Math.abs(a.top - rect.anchorTop) < 1 && Math.abs(a.left - rect.anchorLeft) < 1) return;",
+    ),
+    "滚动时触发器没动（弹层还对着位）→ 不关",
+  );
 });

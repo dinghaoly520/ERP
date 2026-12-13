@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, ConflictException, ForbiddenException,
 import { hashSync } from 'bcryptjs';
 import { Prisma, ExpertLevel, SupplierStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { buildSubjectCode, BID_DEADLINE_BEFORE_OPENING_MS } from '@water-erp/shared';
+import { buildSubjectCode, BID_DEADLINE_BEFORE_OPENING_MS, SUPPLIER_STATUS_LABEL } from '@water-erp/shared';
 import { encryptPasswordVault } from '../auth/password-vault.util';
 import { NotificationService } from '../notification/notification.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -19,7 +19,10 @@ import { CreateChangeRequestDto } from './dto/create-change-request.dto';
 import { CreateQualificationDto } from './dto/create-qualification.dto';
 import { CreateEvaluationDto } from './dto/create-evaluation.dto';
 import { NegotiationConfigDto } from './dto/negotiation-config.dto';
-import { isSupplierChangeAllowedField, supplierChangeFieldLabel } from './supplier-change-fields';
+import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChangeFieldLabel } from './supplier-change-fields';
+import { validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned, type ConvertFullData } from './convert-to-regular.util';
+import { assertNoPendingChange } from './change-request-duplicate.util';
+import { assertPerformanceChangeAcceptable, existingFromSnapshot, loadExistingPerformances, parsePerformanceChangeRows } from './performance-change-rules.util';
 import { assertCreditCodeChangeable } from './credit-code-change.util';
 import { buildSupplierPortrait } from './supplier-portrait.util';
 import { generateBusinessTags, TAG_MAX, TAG_MIN } from './business-tags';
@@ -27,6 +30,7 @@ import { LlmService } from '../local-ai/llm.service';
 import { CompanyScopeService, scopeCompanyIds } from '../company/company-scope';
 import { auditDetailSearchClauses } from '../common/audit-search.util';
 import { formatLocalDate } from '../common/local-date-format.util';
+import { formatAmountWithUnit } from '../bid/opening-amount-unit.util';
 import { supplierCompanyWhere } from './supplier-company-filter';
 import * as XLSX from 'xlsx';
 import { createHash } from 'crypto';
@@ -34,6 +38,7 @@ import { registrationAssetIdFromUrl, registrationUploadNamespace } from '../uplo
 import { sealPii, openPii, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { assertContactPhonesUnique, assertContactsArrayPhonesUnique, assertPrimaryContactMatchesAccount } from './contact-phone-unique';
 import { isSealedFieldSm, openPiiForMask } from '../common/crypto/sm-field-crypto';
+import { openField } from '../common/crypto/field-crypto';
 import { logSensitiveAccess } from '../common/sensitive-access.util';
 import { EVALUATION_COOLDOWN_MS, reevalAllowed, latestSupplierEvals } from '../common/evaluation-dedupe.util';
 import { openChangeValue, maskChangeValue } from './change-record-pii';
@@ -487,6 +492,7 @@ export class SupplierService {
       industry: dto.industry || null,
       establishedDate: dto.establishedDate ? new Date(dto.establishedDate) : null,
       companyProfile: dto.companyProfile || null,
+      socialInsuranceHeadcount: dto.socialInsuranceHeadcount ?? null, // 企业信用步（2026-12-10）；Excel 导入无此列存空
       companyEmail: dto.companyEmail || null,
       companyWebsite: dto.companyWebsite || null,
       tags: dto.tags,
@@ -1788,6 +1794,7 @@ export class SupplierService {
       industry: full.industry ?? undefined,
       establishedDate: full.establishedDate ? full.establishedDate.toISOString().slice(0, 10) : undefined,
       companyProfile: full.companyProfile ?? undefined,
+      socialInsuranceHeadcount: full.socialInsuranceHeadcount ?? undefined,
       companyEmail: full.companyEmail ?? undefined,
       companyWebsite: full.companyWebsite ?? undefined,
       companyId: full.companyId ?? undefined,
@@ -1929,6 +1936,7 @@ export class SupplierService {
           industry: dto.industry || null,
           establishedDate: dto.establishedDate ? new Date(dto.establishedDate) : null,
           companyProfile: dto.companyProfile || null,
+          socialInsuranceHeadcount: dto.socialInsuranceHeadcount ?? null, // 企业信用步（2026-12-10）；旧壳未带存空
           companyEmail: dto.companyEmail || null,
           companyWebsite: dto.companyWebsite || null,
           tags: dto.tags,
@@ -2440,6 +2448,7 @@ export class SupplierService {
       companyName: supplier.companyName,
       establishedDate: supplier.establishedDate ? supplier.establishedDate.toISOString().slice(0, 10) : null,
       companyProfile: supplier.companyProfile,
+      socialInsuranceHeadcount: supplier.socialInsuranceHeadcount, // 企业信用步（2026-12-10）补正变化面
       tags: supplier.tags,
       isTemporary: supplier.isTemporary,
       account: { username: supplier.user?.username, displayName: supplier.user?.displayName, email: maskEmail(openPiiForMask(supplier.user?.email)) },
@@ -2529,7 +2538,7 @@ export class SupplierService {
         content: `您的供应商注册申请已通过三级审核（初审/复审/终审）正式入库，企业名称：${supplier.name}`,
         link: `/dashboard`,
       });
-      if (userId) await this.audit(userId, 'SUPPLIER_APPROVED', id, { name: supplier.name, stage });
+      if (userId) await this.audit(userId, 'SUPPLIER_APPROVED', id, { name: supplier.name, stage, reason: trimmed || null });
       await this.recordApproval(id, 'APPROVED', userId, trimmed, stage, attachmentIds);
       return { success: true, stage: 'DONE' as const };
     }
@@ -2673,7 +2682,7 @@ export class SupplierService {
           detailedAddress: null, logoUrl: null, organizationCode: null,
           country: null, region: null, registeredCapital: null, industry: null,
           companyEmail: null, companyWebsite: null, establishedDate: null,
-          companyProfile: null, classificationId: null, urgedAt: null, tags: [],
+          companyProfile: null, socialInsuranceHeadcount: null, classificationId: null, urgedAt: null, tags: [],
         },
       });
 
@@ -3004,13 +3013,14 @@ export class SupplierService {
       await assertCreditCodeChangeable(this.prisma, supplier, dto.newValue);
     }
 
-    // 同字段已有 PENDING 变更时拒绝——避免审核列表重复项 + 反复群发通知风暴。
-    const dupPending = await this.prisma.supplierChangeRecord.findFirst({
-      where: { supplierId, fieldName: dto.fieldName, status: 'PENDING' },
-      select: { id: true },
-    });
-    if (dupPending) {
-      throw new BadRequestException({ error: '该字段已有待审核的变更申请，请等待审核结果', code: 'DUPLICATE_PENDING_CHANGE' });
+    // 同字段已有待审变更时拒绝——避免审核列表重复项 + 反复群发通知风暴。
+    // 2026-12-10 收口到共用实现：门户路由此前漏了这道闸（用户裁定「拦下重复提交」），两条路由同一把尺、同码同话
+    await assertNoPendingChange(this.prisma, supplierId, dto.fieldName);
+
+    // 业绩变更口径（2026-12-10 用户裁定「新增按注册口径，存量不强制」）：提交时点按接口侧的尺校验，
+    // 与门户路由同一把尺；审批时点用原值快照再校一遍
+    if (dto.fieldName === 'performances') {
+      assertPerformanceChangeAcceptable(parsePerformanceChangeRows(dto.newValue), await loadExistingPerformances(this.prisma, supplierId));
     }
 
     // 聚合字段（关系表/数组列）取不到列值——改取当前行快照作原值（2026-12-02，见 util 注释）
@@ -3085,6 +3095,15 @@ export class SupplierService {
       // establishedDate 为 Date 列：newValue（ISO 字符串或空）须转换
       if (change.fieldName === 'establishedDate') {
         data.establishedDate = change.newValue ? new Date(change.newValue) : null;
+      }
+      // socialInsuranceHeadcount 为 Int 列（2026-12-10 企业信用步）：newValue（正整数字符串）须转换；
+      // 审批时点再校验（不信任提交时点与存量脏值），非法即整单回滚
+      if (change.fieldName === 'socialInsuranceHeadcount') {
+        const headcount = parseHeadcountChangeValue(change.newValue);
+        if (headcount === null) {
+          throw new BadRequestException({ error: '社保参保人数须为正整数', code: 'INVALID_HEADCOUNT' });
+        }
+        data.socialInsuranceHeadcount = headcount;
       }
       if (change.fieldName === 'name') {
         // 公司名允许重复，不再按 normalizedName 查重；仅同步 normalizedName 与用户名（用户名仍须唯一，见下）
@@ -3169,17 +3188,15 @@ export class SupplierService {
         let parsed: any[];
         try { parsed = JSON.parse(change.newValue || '[]'); if (!Array.isArray(parsed)) throw new Error(); }
         catch { throw new BadRequestException({ error: '业绩格式不正确', code: 'INVALID_PERFORMANCES' }); }
+        // 业绩变更口径（2026-12-10 用户裁定「新增按注册口径，存量不强制」）：审批时点再校一遍——
+        // 「存量」取提交时落的原值快照；没有快照的老记录判不出新增，只做最小校验
+        // （项目名称必填、至少一份非汇款证明；此前只看证明材料有没有，汇款凭证单独一份也算）
+        assertPerformanceChangeAcceptable(parsed, existingFromSnapshot(change.oldValue));
         // 只替换供应商自报业绩行（A-213 奖惩记录 recordType=reward/punishment 同表共存，
         // :3005 管理端录入）——此前 deleteMany 全表会把奖惩行随一次业绩变更审批静默抹掉
         await tx.supplierPerformance.deleteMany({ where: { supplierId: change.supplierId, recordType: 'performance' } });
         for (const p of parsed) {
-          if (!p?.projectName) {
-            throw new BadRequestException({ error: '业绩项目名称必填', code: 'INVALID_PERFORMANCES' });
-          }
           const proofFiles = Array.isArray(p.proofFiles) ? p.proofFiles : [];
-          if (proofFiles.length === 0) {
-            throw new BadRequestException({ error: '业绩须包含证明材料', code: 'INVALID_PERFORMANCES' });
-          }
           await tx.supplierPerformance.create({
             data: {
               supplierId: change.supplierId,
@@ -3230,20 +3247,15 @@ export class SupplierService {
     } catch {
       throw new BadRequestException({ error: '转正资料解析失败', code: 'INVALID_PAYLOAD' });
     }
+    // 2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」：当前版本载荷在审批时点按完整口径
+    // 逐项复核（不信任提交时点），通过则六步资料整体落地；存量在审的旧形状记录（无 schemaVersion，
+    // 只带旧弹窗那几项）按旧口径放行——「在审的申请不用管」，别让旧记录卡死在审批里
+    const validation = validateConvertToRegularPayload(payload, { allowLegacy: true });
+    if (!validation.legacy) {
+      await this.applyConvertFullData(change, reviewerId, validation.data!);
+      return this.finishConvertToRegular(change, reviewerId);
+    }
     const { enterpriseType, legalPerson, registeredAddress, businessScope, creditCode, contacts = [], qualifications = [], tags = [], legalPersonIdCard, legalIdFileUrl } = payload;
-    if (![enterpriseType, legalPerson, registeredAddress, businessScope].every((v: any) => v && String(v).trim())) {
-      throw new BadRequestException({ error: '转正资料不完整，无法通过审批', code: 'INCOMPLETE_DATA' });
-    }
-    if (!creditCode || !/^[0-9A-Z]{18}$/.test(String(creditCode))) {
-      throw new BadRequestException({ error: '统一社会信用代码格式不正确', code: 'INVALID_CREDIT_CODE' });
-    }
-    // B2-4（2026-09-30）：法人身份证号+扫描件为注册必传口径——缺失/格式不对即资料不完整
-    if (!legalPersonIdCard || !/^\d{17}[\dXx]$/.test(String(legalPersonIdCard))) {
-      throw new BadRequestException({ error: '法定代表人身份证号缺失或格式不正确，无法通过审批', code: 'INVALID_LEGAL_ID_CARD' });
-    }
-    if (!legalIdFileUrl || !String(legalIdFileUrl).trim()) {
-      throw new BadRequestException({ error: '缺少法定代表人身份证扫描件，无法通过审批', code: 'MISSING_LEGAL_ID_SCAN' });
-    }
 
     await this.prisma.$transaction(async (tx) => {
       // 条件置位防并发双审
@@ -3359,6 +3371,135 @@ export class SupplierService {
       }
     });
 
+    return this.finishConvertToRegular(change, reviewerId);
+  }
+
+  /**
+   * 转正完整载荷落地（2026-12-10）：六步资料整体写回——主档全字段、联系人/资质/银行账户整体替换、
+   * 主体业绩新增、信用材料与参保人数随行，与正式注册入库同形（PII 落列处密封、日期转 Date）。
+   * 查重与材料文件归属在事务内复核（提交后状态可能漂移），任一步失败整单回滚、记录仍是待审。
+   */
+  private async applyConvertFullData(change: { id: string; supplierId: string }, reviewerId: string, data: ConvertFullData) {
+    const supplierId = change.supplierId;
+    await this.prisma.$transaction(async (tx) => {
+      // 条件置位防并发双审
+      const claimed = await tx.supplierChangeRecord.updateMany({
+        where: { id: change.id, status: 'PENDING' },
+        data: { status: 'APPROVED', reviewedBy: reviewerId, reviewedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException({ error: '变更记录已被处理，请勿重复审批', code: 'CONFLICT' });
+      }
+
+      const cur = await tx.supplier.findUnique({
+        where: { id: supplierId },
+        select: { userId: true, creditCode: true },
+      });
+      if (!cur) throw new BadRequestException({ error: '供应商不存在', code: 'NOT_FOUND' });
+      await assertConvertDuplicates(tx, supplierId, data);
+      await assertConvertFilesOwned(tx, cur.userId, data);
+
+      // 1) 主档补全 + 信用代码 + 取消临时标记
+      await tx.supplier.update({
+        where: { id: supplierId },
+        data: {
+          enterpriseType: data.enterpriseType,
+          legalPerson: data.legalPerson,
+          legalPersonIdCard: sealPii(data.legalPersonIdCard) as string, // PII 国密密封 + 盲索引
+          legalPersonIdCardIdx: blindIndexPii(data.legalPersonIdCard) ?? null,
+          legalPersonPhone: data.legalPersonPhone ? sealPii(data.legalPersonPhone) ?? null : null,
+          registeredAddress: data.registeredAddress,
+          detailedAddress: data.detailedAddress,
+          businessScope: data.businessScope,
+          logoUrl: data.logoUrl,
+          country: data.country,
+          region: data.region,
+          registeredCapital: data.registeredCapital,
+          industry: data.industry,
+          establishedDate: new Date(data.establishedDate),
+          companyProfile: data.companyProfile,
+          companyEmail: data.companyEmail, // 公司邮箱与注册入库同口径（不密封——读端按明文展示）
+          companyWebsite: data.companyWebsite,
+          socialInsuranceHeadcount: data.socialInsuranceHeadcount,
+          tags: data.tags,
+          // organizationCode=creditCode 冗余同源（建档三处口径）
+          creditCode: data.creditCode,
+          organizationCode: data.creditCode,
+          isTemporary: false,
+          temporaryExpiresAt: null,
+        },
+      });
+      // 信用代码修正 → 登录名联动（username=信用代码口径，2026-11-10 补；同值不动登录名）
+      if (data.creditCode !== (cur.creditCode ?? '').trim()) {
+        await tx.user.update({ where: { id: cur.userId }, data: { username: data.creditCode } });
+      }
+
+      // 2) 联系人整体替换（完整口径：六项齐、须且只能 1 名主要联系人）
+      await tx.supplierContact.deleteMany({ where: { supplierId } });
+      await tx.supplierContact.createMany({
+        data: data.contacts.map((c) => ({
+          supplierId,
+          name: c.name,
+          gender: c.gender,
+          phone: sealPii(c.phone) as string,
+          phoneIdx: blindIndexPii(c.phone) ?? null,
+          idCard: sealPii(c.idCard) ?? null,
+          idCardIdx: blindIndexPii(c.idCard) ?? null,
+          email: c.email ? sealPii(c.email) as string : null,
+          position: c.position,
+          isPrimary: c.isPrimary,
+        })),
+      });
+
+      // 3) 资质整体替换：营业执照居首、法定代表人身份证正反面在同一行（主文件 + attachments）、
+      //    信用材料随行——不再另插一条法人身份证行
+      await tx.supplierQualification.deleteMany({ where: { supplierId } });
+      await tx.supplierQualification.createMany({
+        data: data.qualifications.map((q) => ({
+          supplierId,
+          type: q.type,
+          name: q.name,
+          fileUrl: q.fileUrl,
+          attachments: q.attachments.length > 0 ? (q.attachments as unknown as Prisma.InputJsonValue) : undefined,
+          validFrom: q.validFrom ? new Date(q.validFrom) : null,
+          validTo: q.validTo ? new Date(q.validTo) : null,
+        })),
+      });
+
+      // 4) 银行账户整体替换（选填块；账号密封）
+      await tx.supplierBankAccount.deleteMany({ where: { supplierId } });
+      if (data.bankAccounts.length > 0) {
+        await tx.supplierBankAccount.createMany({
+          data: data.bankAccounts.map((b) => ({
+            supplierId,
+            accountName: b.accountName,
+            bankName: b.bankName,
+            bankBranch: b.bankBranch,
+            accountNo: sealPii(b.accountNo) as string,
+            isDefault: b.isDefault,
+          })),
+        });
+      }
+
+      // 5) 主体业绩（临时供应商没有历史业绩行，直接新增；recordType=performance 与注册入库同口径）
+      await tx.supplierPerformance.createMany({
+        data: data.performances.map((p) => ({
+          supplierId,
+          projectName: p.projectName,
+          clientName: p.clientName,
+          contractAmount: p.contractAmount,
+          signDate: new Date(p.signDate!),
+          description: p.description,
+          proofFiles: p.proofFiles as unknown as Prisma.InputJsonValue,
+          recordType: 'performance',
+        })),
+      }
+      );
+    });
+  }
+
+  /** 转正通过后的收尾（新旧两种载荷共用）：消解待办 + 站内通知供应商 + 审计留痕 */
+  private async finishConvertToRegular(change: { supplierId: string }, reviewerId: string) {
     // resolve 待办（转正亦为变更审批，2026-11-20 修正消解形态见 clearSupplierChangeTodos）
     // + 站内通知供应商转正成功
     await this.clearSupplierChangeTodos(change.supplierId);
@@ -3879,8 +4020,8 @@ export class SupplierService {
     return { tags: cleaned };
   }
 
-  async getSupplierTimeline(supplierId: string) {
-    const [supplier, auditLogs, evaluations, bidSuppliers] = await Promise.all([
+  async getSupplierTimeline(supplierId: string, actor?: AuthenticatedUser) {
+    const [supplier, auditLogs, evaluations, bidSuppliers, changeRecords, links] = await Promise.all([
       this.prisma.supplier.findUnique({
         where: { id: supplierId },
         select: { id: true, name: true, status: true, createdAt: true, updatedAt: true, isTemporary: true, industry: true },
@@ -3888,28 +4029,150 @@ export class SupplierService {
       this.prisma.auditLog.findMany({
         where: { resourceType: 'supplier', resourceId: supplierId },
         orderBy: { createdAt: 'asc' },
-        select: { action: true, details: true, createdAt: true, userId: true, user: { select: { displayName: true } } },
+        select: { action: true, details: true, createdAt: true, userId: true, user: { select: { displayName: true, role: true } } },
       }),
       this.prisma.supplierEvaluation.findMany({
         where: { supplierId },
         orderBy: { createdAt: 'asc' },
-        select: { finalGrade: true, createdAt: true, evaluator: { select: { displayName: true } } },
+        // SupplierEvaluation.projectId 为裸列（无 @relation，同 listEvaluations）：项目名不能在
+        // select 里联查，Promise.all 之后按 id 另查（见下方 evalProjectById）
+        select: { finalGrade: true, createdAt: true, projectId: true, evaluator: { select: { displayName: true, role: true } } },
       }),
       this.prisma.bidSupplier.findMany({
         where: { supplierId },
-        select: { project: { select: { name: true, projectCode: true } }, submitStatus: true, createdAt: true },
+        // id=报价轮（BidQuote）按名册行 id 集查；projectId+decryptStatus=投递报价拆封闸（见 #4.5）
+        select: { id: true, projectId: true, decryptStatus: true, project: { select: { name: true, projectCode: true } }, submitStatus: true, lastDownloadAt: true, createdAt: true },
         orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.supplierChangeRecord.findMany({
+        where: { supplierId },
+        orderBy: { createdAt: 'asc' },
+        select: { fieldName: true, fieldLabel: true, reason: true, createdAt: true },
+      }),
+      this.prisma.supplierCompanyLink.findMany({
+        where: { supplierId },
+        select: { id: true, companyId: true },
       }),
     ]);
     if (!supplier) throw new NotFoundException('供应商不存在');
 
-    const events: Array<{ type: string; label: string; detail: string; at: string; grade?: string }> = [];
+    // 链审批事件按查看人公司收窄（2026-12-10 用户裁定）：非全视野只看本公司相关的链——被滤掉的链
+    // 整条不出现（含审批人与缘由）；未传 actor 与全视野（admin）维持全量。只收窄链事件：
+    // #2 审计环与 #4 参与项目不在裁定范围内
+    const scope = actor ? await this.companyScope.resolveScope(actor) : null;
+    const scopeIds = scope ? scopeCompanyIds(scope) : null;
+    const visibleLinks = scopeIds === null ? links : links.filter((l) => scopeIds.includes(l.companyId));
+
+    // 归属公司链审批审计（resourceType=supplier_company_link，resourceId=linkId——此前按
+    // resourceId=supplierId 查询永远查不到，2026-12-10 补缺）+ 公司名联查
+    const linkAudits = visibleLinks.length
+      ? await this.prisma.auditLog.findMany({
+          where: { resourceType: 'supplier_company_link', resourceId: { in: visibleLinks.map((l) => l.id) } },
+          orderBy: { createdAt: 'asc' },
+          select: { action: true, details: true, createdAt: true, user: { select: { displayName: true, role: true } } },
+        })
+      : [];
+    const linkCompanyIds = new Set<string>([
+      ...visibleLinks.map((l) => l.companyId),
+      ...linkAudits.map((l) => (l.details as any)?.companyId).filter((v): v is string => typeof v === 'string'),
+    ]);
+    const companyNameById = new Map(
+      (linkCompanyIds.size
+        ? await this.prisma.company.findMany({ where: { id: { in: [...linkCompanyIds] } }, select: { id: true, name: true } })
+        : []
+      ).map((c) => [c.id, c.name.trim()]),
+    );
+
+    // 绩效评价关联项目名（2026-12-10）：评价事件 detail 由「评价人：…」改为关联项目名（评价人迁 actor 栏）；
+    // projectId 为裸列（无 @relation，同 listEvaluations 口径），按 id 另查——无关联评价不查。
+    // 孤儿审计条目（评价已删、#3 未配对兜底展示）的关联项目只剩审计 details.projectId 可查，一并并入查找集合
+    const evalAudits = auditLogs.filter(l => l.action === 'SUPPLIER_EVALUATION_CREATED');
+    const evalProjectIds = [...new Set([
+      ...evaluations.map(e => e.projectId),
+      ...evalAudits.map(l => (l.details as any)?.projectId),
+    ].filter((p): p is string => typeof p === 'string' && !!p))];
+    const evalProjects = evalProjectIds.length > 0
+      ? await this.prisma.bidProject.findMany({ where: { id: { in: evalProjectIds } }, select: { id: true, name: true } })
+      : [];
+    const evalProjectById = new Map(evalProjects.map(p => [p.id, p.name]));
+
+    // 全量行为域（2026-12-10 用户裁定「供应商的所有行为都需记录」）：
+    // 邀请回执轨迹 / 参与意向 / 投递 / 报价轮 / 澄清 / 异议 / 评标结果 / 中标通知书 / 未投递事故。
+    // 不按查看人公司收窄——与 #4 参与项目同口径（收窄裁定只覆盖链审批事件）
+    const [bidIntents, submissions, quotes, evalResults, awardLetters, rsvpLogs, clarifications, objections, noShows] = await Promise.all([
+      this.prisma.supplierBidIntent.findMany({
+        where: { supplierId },
+        select: { confirmedAt: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.supplierBidSubmission.findMany({
+        where: { supplierId, status: 'submitted' },
+        select: { bidPrice: true, decryptedPrice: true, envelopeVersion: true, serverSubmittedAt: true, submittedAt: true, projectId: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.bidQuote.findMany({
+        where: { bidSupplierId: { in: bidSuppliers.map((b) => b.id) } },
+        select: { quotePrice: true, submittedAt: true, status: true, round: { select: { roundNo: true, project: { select: { name: true, projectCode: true } } } } },
+      }),
+      this.prisma.bidEvaluationResult.findMany({
+        where: { supplierId },
+        select: { winner: true, rank: true, totalScore: true, disqualified: true, disqualifiedReason: true, bidPrice: true, generatedAt: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.awardLetterDelivery.findMany({
+        where: { supplierId },
+        select: { deliveredAt: true, signedAt: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.invitationRsvpLog.findMany({
+        where: { supplierId },
+        orderBy: { createdAt: 'asc' },
+        select: { action: true, actorName: true, fromStatus: true, toStatus: true, reason: true, note: true, createdAt: true, rsvp: { select: { title: true } } },
+      }),
+      this.prisma.bidClarification.findMany({
+        where: { supplierId },
+        select: { question: true, status: true, reply: true, replyChannel: true, createdAt: true, updatedAt: true, project: { select: { name: true, projectCode: true } } },
+      }),
+      this.prisma.supplierObjection.findMany({
+        where: { supplierId },
+        orderBy: { createdAt: 'asc' },
+        select: { title: true, projectCode: true, createdAt: true, answeredAt: true, answeredByName: true },
+      }),
+      this.prisma.supplierBidNoShow.findMany({
+        where: { supplierId },
+        select: { track: true, detectedAt: true, legacy: true, project: { select: { name: true, projectCode: true } } },
+      }),
+    ]);
+
+    const events: Array<{ type: string; label: string; detail: string; at: string; grade?: string; actor?: { name: string; role?: string } }> = [];
+
+    /** 审批人/经办人（2026-12-10）：审批类动态不得只记节点与时间。供应商账号自身动作
+     *  不设 actor——动作主体即供应商本身，且供应商账号 username=信用代码不进界面。 */
+    const actorOf = (u?: { displayName: string | null; role?: string | null } | null) => {
+      if (!u?.displayName || u.role === 'supplier') return undefined;
+      return { name: u.displayName, ...(u.role ? { role: u.role } : {}) };
+    };
+
+    /** 长文本截断（澄清问句/答复进 detail 的展示截断） */
+    const clip = (s: string | null | undefined, n = 40) => {
+      const t = (s ?? '').trim();
+      return t.length > n ? `${t.slice(0, n)}…` : t;
+    };
 
     // #1 注册
     const regLabel = supplier.isTemporary ? '临时注册' : '注册提交';
     events.push({ type: 'register', label: regLabel, detail: `${supplier.name} 提交${supplier.isTemporary ? '临时' : ''}注册申请`, at: supplier.createdAt.toISOString() });
 
-    // #2 审核日志（注册审批、变更审批、状态变更、转正等）
+    // #1.5 变更/转正提交（供应商侧动作，2026-12-10 补缺——此前只有审批结果，提交动作缺位）
+    for (const c of changeRecords) {
+      const isConvert = c.fieldName === 'convertToRegular';
+      events.push({
+        type: 'change_submitted',
+        label: isConvert ? '提交转正申请' : '提交变更申请',
+        // 字段中文名走变更词表（与 #2 的 SUPPLIER_CHANGE_* 同一把尺）：存量/异构客户端曾把原始
+        // 字段键当 fieldLabel 落库（2026-10-29 实录），直接取 fieldLabel/fieldName 会把裸英文直达时间线
+        detail: `${isConvert ? (c.fieldLabel || '企业资料') : supplierChangeFieldLabel(c.fieldName, c.fieldLabel)}${c.reason ? `（原因：${c.reason}）` : ''}`,
+        at: c.createdAt.toISOString(),
+      });
+    }
+
+    // #2 审核日志（注册审批、变更审批、状态变更、转正等）——带审批人/经办人（2026-12-10）
     for (const log of auditLogs) {
       const labelMap: Record<string, string> = {
         SUPPLIER_APPROVED: '审核通过',
@@ -3919,6 +4182,8 @@ export class SupplierService {
         SUPPLIER_REVIEW_PASSED_LEADER: '复审通过',
         SUPPLIER_REJECTED: '审核不通过',
         SUPPLIER_RETURNED: '退回补正',
+        // 撤回注册（2026-12-10 补录：有审计但此前 labelMap 缺位被整条跳过）
+        SUPPLIER_WITHDRAWN: '撤回注册申请',
         SUPPLIER_DISABLED: '停用',
         SUPPLIER_BLACKLIST: '拉黑',
         SUPPLIER_UNBLACKLIST: '解除拉黑',
@@ -3934,28 +4199,80 @@ export class SupplierService {
         // SUPPLIER_EVALUATION_CREATED 不在此展示：与评价表同事件双写（两次独立写入毫秒级时差），
         // 归 #3 按 ±5s 时间窗配对去重，防止同一次评价出两条
       };
-      const label = labelMap[log.action];
-      if (!label) continue; // 跳过无标签的审计事件
+      // 三级终审与旧单级通过同为 SUPPLIER_APPROVED——按 stage 细分（存量无 stage 仍「审核通过」）
+      const label = log.action === 'SUPPLIER_APPROVED' && (log.details as any)?.stage === 'ADMIN'
+        ? '终审通过'
+        : labelMap[log.action];
+      if (!label) continue; // 跳过无标签的审计事件（水叮当访问留痕等非供应商动态）
       let detail = label;
+      if (log.action === 'SUPPLIER_WITHDRAWN') {
+        detail = `${supplier.name} 自行撤回，重新注册将从初审重新走审`;
+      }
       const deets = log.details as any;
       if (deets?.field) {
         // 字段中文名归一（2026-10-29）：复用供应商变更词表——旧局部词表缺白名单新字段且裸英文兜底直达时间线
         detail = `${label}：${supplierChangeFieldLabel(deets.field)}`;
       }
+      // 恢复来源状态中文化（2026-12-10）：SUPPLIER_STATUS_LABEL 映射，不裸出英文枚举；
+      // 先于缘由括号——此前覆盖写把同一行的 reason 一并丢掉
+      if (deets?.from) detail = `从「${SUPPLIER_STATUS_LABEL[deets.from] ?? deets.from}」恢复`;
       if (deets?.reason) detail += `（${deets.reason}）`;
-      if (deets?.from) detail = `从「${deets.from}」恢复`;
       if (deets?.before && deets?.after) {
         const before = Array.isArray(deets.before) ? deets.before.join('、') || '（空）' : '';
         const after = Array.isArray(deets.after) ? deets.after.join('、') : '';
         detail = `${label}：${before} → ${after}`;
       }
-      events.push({ type: log.action, label, detail, at: log.createdAt.toISOString() });
+      events.push({ type: log.action, label, detail, at: log.createdAt.toISOString(), actor: actorOf(log.user) });
+    }
+
+    // #2.5 归属公司链审批（加入/退出公司的三级审批与治理动作）
+    const linkLabelMap: Record<string, string> = {
+      SUPPLIER_LINK_PASSED_STAFF: '加入公司初审通过',
+      SUPPLIER_LINK_PASSED_LEADER: '加入公司复审通过',
+      SUPPLIER_LINK_APPROVED: '加入公司审核通过',
+      SUPPLIER_LINK_REJECTED: '加入公司被拒',
+      SUPPLIER_LINK_LEAVE_PASSED_STAFF: '退出公司初审通过',
+      SUPPLIER_LINK_LEAVE_PASSED_LEADER: '退出公司复审通过',
+      SUPPLIER_LINK_LEAVE_APPROVED: '退出公司审核通过',
+      SUPPLIER_LINK_LEAVE_REJECTED: '退出公司被拒',
+      SUPPLIER_LINK_DISABLED: '公司归属停用',
+      SUPPLIER_LINK_ENABLED: '公司归属恢复',
+    };
+    for (const log of linkAudits) {
+      const label = linkLabelMap[log.action];
+      if (!label) continue;
+      const companyName = companyNameById.get((log.details as any)?.companyId) ?? '未知公司';
+      let detail = `公司：${companyName}`;
+      if ((log.details as any)?.reason) detail += `（${(log.details as any).reason}）`;
+      events.push({ type: log.action, label, detail, at: log.createdAt.toISOString(), actor: actorOf(log.user) });
+    }
+
+    // #2.6 邀请与回执（InvitationRsvpLog 全轨迹：收到邀请/自答/代回应/超时弃权）
+    const rsvpStatusCn = (s: string | null) => (s === 'ACCEPTED' ? '确认参加' : s === 'DECLINED' ? '无法参加' : '待回执');
+    for (const l of rsvpLogs) {
+      const title = l.rsvp?.title || '采购邀请';
+      if (l.action === 'NOTIFIED') {
+        events.push({ type: 'rsvp_notified', label: '收到采购邀请', detail: title, at: l.createdAt.toISOString() });
+      } else if (l.action === 'RESPONDED') {
+        events.push({ type: 'rsvp_responded', label: `回执：${rsvpStatusCn(l.toStatus ?? l.fromStatus)}`, detail: `${title}${l.note ? `（备注：${l.note}）` : ''}`, at: l.createdAt.toISOString() });
+      } else if (l.action === 'STAFF_MARKED') {
+        const changeTxt = l.fromStatus && l.toStatus && l.fromStatus !== l.toStatus ? `：${rsvpStatusCn(l.fromStatus)} → ${rsvpStatusCn(l.toStatus)}` : '';
+        events.push({ type: 'rsvp_staff_marked', label: '代回应回执', detail: `${title}${changeTxt}${l.reason ? `（${l.reason}）` : ''}`, at: l.createdAt.toISOString(), actor: l.actorName ? { name: l.actorName } : undefined });
+      } else if (l.action === 'AUTO_DECLINED') {
+        events.push({ type: 'rsvp_auto_declined', label: '超时未回执', detail: `${title}（超时自动弃权）`, at: l.createdAt.toISOString() });
+      }
+    }
+    // #2.7 参与意向与确认未投递事故（履约黑点）
+    for (const bi of bidIntents) {
+      events.push({ type: 'bid_intent', label: '确认参与意向', detail: `${bi.project.name}（${bi.project.projectCode}）`, at: bi.confirmedAt.toISOString() });
+    }
+    for (const ns of noShows) {
+      events.push({ type: 'bid_noshow', label: '确认参与未投递', detail: `${ns.project.name}（${ns.project.projectCode}）· ${ns.track === 'INTENT' ? '公开意向' : '回执确认'}${ns.legacy ? ' · 存量标记' : ''}`, at: ns.detectedAt.toISOString() });
     }
 
     // #3 绩效评价：评价表为准（带评价人）。评价记录与审计日志是两次独立写入、毫秒级时差，
     //    按就近 ±5s 时间窗配对去重——一评配一审（至多一条，防批量导入窄窗内多审被单评
     //    连环吞掉、孤儿兜底失效）；未配对的审计条目（评价已被删）兜底展示防丢事件
-    const evalAudits = auditLogs.filter(l => l.action === 'SUPPLIER_EVALUATION_CREATED');
     const pairedAuditIdx = new Set<number>();
     for (const e of evaluations) {
       const eAt = e.createdAt.getTime();
@@ -3966,18 +4283,79 @@ export class SupplierService {
           break; // 一次评价至多配对一条审计——配满即止
         }
       }
-      events.push({ type: 'evaluation', label: '绩效评价', detail: `评价人：${e.evaluator?.displayName || '—'}`, grade: e.finalGrade, at: e.createdAt.toISOString() });
+      const projectName = e.projectId ? evalProjectById.get(e.projectId) : undefined;
+      events.push({ type: 'evaluation', label: '绩效评价', detail: projectName ?? '综合履约评价', grade: e.finalGrade, at: e.createdAt.toISOString(), actor: actorOf(e.evaluator) });
     }
     evalAudits.forEach((l, idx) => {
       if (pairedAuditIdx.has(idx)) return;
-      events.push({ type: 'SUPPLIER_EVALUATION_CREATED', label: '绩效评价', detail: `评价人：${l.user?.displayName || '—'}`, grade: (l.details as any)?.finalGrade, at: l.createdAt.toISOString() });
+      // 孤儿条目无评价行可取——关联项目按审计 details.projectId 查名，查不到回落通用文案
+      events.push({ type: 'SUPPLIER_EVALUATION_CREATED', label: '绩效评价', detail: evalProjectById.get((l.details as any)?.projectId) ?? '综合履约评价', grade: (l.details as any)?.finalGrade, at: l.createdAt.toISOString(), actor: actorOf(l.user) });
     });
 
-    // #4 参与项目（投标/合作）
+    // #4 参与项目（投标/合作）+ 获取采购文件（lastDownloadAt=最近一次，近似口径）
     for (const bs of bidSuppliers) {
       const statusText = bs.submitStatus === '已提交' ? ' · 已投标' : bs.submitStatus !== '待提交' ? ` · ${bs.submitStatus}` : '';
       const detail = `${bs.project.name}（${bs.project.projectCode}）${statusText}`;
       events.push({ type: 'bid', label: '参与项目', detail, at: bs.createdAt.toISOString() });
+      if (bs.lastDownloadAt) {
+        events.push({ type: 'doc_download', label: '获取采购文件', detail: `${bs.project.name}（${bs.project.projectCode}）`, at: bs.lastDownloadAt.toISOString() });
+      }
+    }
+    // #4.5 投递标书——唱标金额单位铁律：报价一律经 formatAmountWithUnit 出字，禁止裸数字。
+    //     报价来源两轨（与开标确认面板、唱标草稿两处主持端读法同口径）：新轨（dual-v2/v3）承诺价在
+    //     decryptedPrice（bidPrice 列恒 null），万元入库→「153.95 万元」；旧轨 bidPrice 入库即密封，
+    //     须经 openField 解封，自由文本原文直出。
+    //     拆封闸：仅对应名册行解密成功（decryptStatus=SUCCESS）才出报价——密封报价在开标解密前
+    //     不到工作台（时间轴对供应商视野内的内部角色开放）；未解密/解密失败的投递只记事件、不带报价
+    const unsealedProjectIds = new Set(bidSuppliers.filter((b) => b.decryptStatus === 'SUCCESS').map((b) => b.projectId));
+    for (const s of submissions) {
+      const at = s.serverSubmittedAt ?? s.submittedAt;
+      if (!at) continue;
+      let price = '';
+      if (unsealedProjectIds.has(s.projectId)) {
+        const isDualTrack = s.envelopeVersion === 'dual-v2' || s.envelopeVersion === 'dual-v3';
+        const raw = isDualTrack
+          ? (s.decryptedPrice ?? null)
+          : (s.bidPrice ? openField(s.bidPrice, process.env.KMS_SECRET!) : null);
+        price = formatAmountWithUnit(raw, isDualTrack ? '万元' : null);
+      }
+      events.push({ type: 'bid_submitted', label: '投递标书', detail: `${s.project.name}（${s.project.projectCode}）${price ? ` · 报价 ${price}` : ''}`, at: at.toISOString() });
+    }
+    // #4.6 多轮报价（BidQuote 单位=元）。金额只在报价开标后出：报价提交即密封（status=sealed），
+    //     主持端「公布报价」才置 opened——未公布的只记事件、不带金额（与供应商端只见已公布报价同口径）
+    for (const q of quotes) {
+      const quoteText = q.status === 'opened' ? ` · 报价 ¥${String(q.quotePrice)}` : '';
+      events.push({ type: 'bid_quote', label: `第 ${q.round.roundNo} 轮报价`, detail: `${q.round.project.name}（${q.round.project.projectCode}）${quoteText}`, at: q.submittedAt.toISOString() });
+    }
+    // #4.7 澄清（评委提问/供应商答复；答复时间取 updatedAt 近似——无专列，已知边界）
+    for (const c of clarifications) {
+      events.push({ type: 'clarification_received', label: '收到澄清要求', detail: `${c.project.name}（${c.project.projectCode}）：${clip(c.question)}`, at: c.createdAt.toISOString() });
+      if (c.status !== '待回复' && (c.reply || c.replyChannel)) {
+        events.push({ type: 'clarification_replied', label: '答复澄清', detail: `${c.project.name}（${c.project.projectCode}）${c.reply ? `：${clip(c.reply)}` : ''}`, at: c.updatedAt.toISOString() });
+      }
+    }
+    // #4.8 异议（供应商提交/平台答复带经办）
+    for (const o of objections) {
+      events.push({ type: 'objection_filed', label: '提交异议', detail: `${o.title}${o.projectCode ? `（${o.projectCode}）` : ''}`, at: o.createdAt.toISOString() });
+      if (o.answeredAt) {
+        events.push({ type: 'objection_answered', label: '异议已答复', detail: o.title, at: o.answeredAt.toISOString(), actor: o.answeredByName ? { name: o.answeredByName } : undefined });
+      }
+    }
+    // #4.9 评标结果三态（bidPrice/totalScore 单位=元；winner 为定标事实列）
+    for (const r of evalResults) {
+      const proj = `${r.project.name}（${r.project.projectCode}）`;
+      if (r.disqualified) {
+        events.push({ type: 'bid_result_invalid', label: '废标', detail: `${proj}${r.disqualifiedReason ? `（${r.disqualifiedReason}）` : ''}`, at: r.generatedAt.toISOString() });
+      } else if (r.winner) {
+        events.push({ type: 'bid_result_win', label: '中标', detail: `${proj}${r.bidPrice != null ? ` · 中标金额 ¥${String(r.bidPrice)}` : ''}`, at: r.generatedAt.toISOString() });
+      } else {
+        events.push({ type: 'bid_result_rank', label: `评标结果：第 ${r.rank} 名`, detail: `${proj} · 总分 ${String(r.totalScore)}`, at: r.generatedAt.toISOString() });
+      }
+    }
+    // #4.10 中标通知书送达与签收
+    for (const a of awardLetters) {
+      if (a.deliveredAt) events.push({ type: 'award_letter_delivered', label: '中标通知书送达', detail: `${a.project.name}（${a.project.projectCode}）`, at: a.deliveredAt.toISOString() });
+      if (a.signedAt) events.push({ type: 'award_letter_signed', label: '签收中标通知书', detail: `${a.project.name}（${a.project.projectCode}）`, at: a.signedAt.toISOString() });
     }
 
     events.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
@@ -4759,6 +5137,7 @@ export class SupplierService {
     '企业名称*', '统一社会信用代码*', '企业类型', '法定代表人', '法定代表人身份证号', '注册地址', '经营范围',
     '联系人姓名', '联系人手机号', '联系人邮箱', '联系人职位',
     '成立日期', '企业简介', // 2026-12-04 注册必填裁定的导入侧对齐：选填列，有则入库
+    '社保参保人数', // 2026-12-10 企业信用步导入侧对齐：选填列，正整数才入库
   ];
 
   /** Excel 日期单元格 → ISO 日期（YYYY-MM-DD）。XLSX.read 未开 cellDates，日期型单元格读回是序列号
@@ -4825,6 +5204,11 @@ export class SupplierService {
           businessScope: (row[headers.indexOf('经营范围')] || '').trim() || '未知',
           establishedDate: this.excelDateCell(row[headers.indexOf('成立日期')]),
           companyProfile: String(row[headers.indexOf('企业简介')] ?? '').trim() || undefined,
+          // 社保参保人数（2026-12-10 企业信用步）：导入模板选填列，空/非正整数留空（导入不走校验管道）
+          socialInsuranceHeadcount: (() => {
+            const v = Number(String(row[headers.indexOf('社保参保人数')] ?? '').trim());
+            return Number.isInteger(v) && v >= 1 ? v : undefined;
+          })(),
           displayName,
           organizationCode: creditCode, // 机构代码 = 统一社会信用代码
           companyId: '', // 内部批量导入不选归属（DTO 必选仅约束注册端点；直调服务无校验，空串=未归属）

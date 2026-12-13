@@ -49,7 +49,14 @@ function splitLeadingTitle(html: string, title?: string | null): string {
   if (!title?.trim() || !html.includes('<p')) return html;
   const m = html.match(/^\s*<p([^>]*)>([\s\S]*?)<\/p>/);
   if (!m) return html;
-  const text = m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, '');
+  // 稳健性 I-2 前端对位（2026-12-10 复审）：首段已是规范标题段（ann-prose-title 类，AI 收尾/
+  // 服务端补写产物）直接返回——旧实现会对它再做启发式拆分，A&B 类标题（实体形态）被误拆
+  // 两段、往返累积
+  if (/class\s*=\s*"[^"]*ann-prose-title/i.test(m[1])) return html;
+  // 实体解码后再比对（标题含 & < > 时旧实现永不命中）；回写时再转义保持合法 HTML
+  const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const text = decode(m[2]).replace(/<[^>]+>/g, '').replace(/\s+/g, '');
   let head = '';
   if (title.replace(/\s+/g, '') && text.startsWith(title.replace(/\s+/g, ''))) {
     head = title;
@@ -67,8 +74,8 @@ function splitLeadingTitle(html: string, title?: string | null): string {
     head = m2[1];
   }
   const body = text.slice(head.replace(/\s+/g, '').length);
-  if (!body.trim()) return `<p class="ann-prose-title">${head}</p>${html.slice(m[0].length)}`;
-  return `<p class="ann-prose-title">${head}</p><p>${body}</p>${html.slice(m[0].length)}`;
+  if (!body.trim()) return `<p class="ann-prose-title">${esc(head.trim())}</p>${html.slice(m[0].length)}`;
+  return `<p class="ann-prose-title">${esc(head)}</p><p>${esc(body)}</p>${html.slice(m[0].length)}`;
 }
 
 /** 「一、」序号节标题：加粗 + 缩进 2 字符（正文段维持首行缩进）。 */

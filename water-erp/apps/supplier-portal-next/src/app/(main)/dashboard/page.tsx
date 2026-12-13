@@ -3,12 +3,11 @@
 /**
  * 业务工作台
  * 数据源：getDashboardStats / getStatus（上下文）/ bidApi.listProjects(1,20) /
- *        通知上下文（30s 轮询刷新列表）；临时供应商分支含转正弹窗（预填 + 校验 + 上传）。
+ *        通知上下文（30s 轮询刷新列表）；临时供应商分支的转正入口跳 /convert（2026-12-10 起复用注册向导、必须提供完整数据）。
  */
 import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
-import { toast } from "sonner";
 import {
   ArrowRight,
   Bell,
@@ -22,28 +21,16 @@ import {
   Medal,
   MessageSquareWarning,
   Phone,
-  Plus,
   TriangleAlert,
   Trophy,
 } from "lucide-react";
-import { ApiError } from "@/lib/api";
 import { supplierApi } from "@/lib/api/supplier";
 import { bidApi } from "@/lib/api/bid";
 import { awardLetterApi, type AwardLetterDelivery } from "@/lib/api/award-letter";
 import { contractApi, type SpContract } from "@/lib/api/contract";
-import { uploadFile } from "@/lib/api/upload";
 import { useNotifications } from "@/lib/notification-context";
 import { useSupplierStatus } from "@/lib/supplier-status-context";
-import {
-  SpButton,
-  SpDateInput,
-  SpDialog,
-  SpInput,
-  SpSelect,
-  SpSwitch,
-  SpTextarea,
-} from "@/components/ui";
-import { ENTERPRISE_TYPES, QUAL_TYPE_OPTIONS } from "@/constants/supplier";
+import { SpButton, SpDialog } from "@/components/ui";
 import { ServerClock } from "@/components/server-clock";
 import { buildSupplierTasks } from "@/lib/supplier-tasks";
 import { serverNowMs, syncServerClock, STAGE_LABEL, SUPPLIER_STATUS_LABEL } from "@water-erp/shared";
@@ -88,8 +75,6 @@ interface CatDim {
   color: string; missing: string[]; count?: number; hasPrimary?: boolean; hasLicense?: boolean;
 }
 
-interface ConvertContact { name: string; phone: string; email: string; position: string; isPrimary: boolean }
-interface ConvertQual { type: string; name: string; fileUrl: string; validFrom: string; validTo: string }
 
 /** 骨架卡 */
 function SkeletonCard({ lines = 3, className = "" }: { lines?: number; className?: string }) {
@@ -241,108 +226,6 @@ export default function DashboardPage() {
   }, [daysRemaining]);
   const expireDate = statusInfo?.temporaryExpiresAt ? dayjs(statusInfo.temporaryExpiresAt).format("YYYY-MM-DD") : "";
 
-  /* ─── 转正弹窗 ─── */
-  const [convertDialog, setConvertDialog] = useState(false);
-  const [convertLoading, setConvertLoading] = useState(false);
-  const [convertForm, setConvertForm] = useState({
-    enterpriseType: "有限责任公司",
-    legalPerson: "",
-    // B2-4（2026-09-30）：与正式注册同口径——法人身份证号 + 扫描件（必传）
-    legalPersonIdCard: "",
-    legalIdFile: "",
-    registeredAddress: "",
-    businessScope: "",
-    creditCode: "",
-    contacts: [{ name: "", phone: "", email: "", position: "", isPrimary: true }] as ConvertContact[],
-    qualifications: [] as ConvertQual[],
-    tags: ["", ""] as string[],
-  });
-
-  function addTag() {
-    setConvertForm((f) => (f.tags.length >= 8 ? f : { ...f, tags: [...f.tags, ""] }));
-  }
-  function removeTag(i: number) {
-    setConvertForm((f) => (f.tags.length > 2 ? { ...f, tags: f.tags.filter((_, idx) => idx !== i) } : f));
-  }
-  function addContact() {
-    setConvertForm((f) => ({ ...f, contacts: [...f.contacts, { name: "", phone: "", email: "", position: "", isPrimary: false }] }));
-  }
-  function removeContact(i: number) {
-    setConvertForm((f) => (f.contacts.length > 1 ? { ...f, contacts: f.contacts.filter((_, idx) => idx !== i) } : f));
-  }
-  function addQualification() {
-    setConvertForm((f) => ({ ...f, qualifications: [...f.qualifications, { type: "资质证书", name: "", fileUrl: "", validFrom: "", validTo: "" }] }));
-  }
-  function removeQualification(i: number) {
-    setConvertForm((f) => ({ ...f, qualifications: f.qualifications.filter((_, idx) => idx !== i) }));
-  }
-  function onQualUploadSuccess(i: number, resp: any) {
-    setConvertForm((f) => {
-      const qs = [...f.qualifications];
-      qs[i] = { ...qs[i], fileUrl: resp?.url || "" };
-      return { ...f, qualifications: qs };
-    });
-    toast.success("资质材料上传成功");
-  }
-
-  async function openConvertDialog() {
-    // 预填已有资料（临时注册时填的企业信息/联系人），避免重复填写；信用代码可在此修正
-    try {
-      const profile = await supplierApi.getProfile() as any;
-      setConvertForm({
-        enterpriseType: profile.enterpriseType || "有限责任公司",
-        legalPerson: profile.legalPerson || "",
-        legalPersonIdCard: (profile.legalPersonIdCard as string) || "",
-        legalIdFile: "",
-        registeredAddress: profile.registeredAddress || "",
-        businessScope: profile.businessScope || "",
-        creditCode: profile.creditCode || "",
-        contacts: (profile.contacts && profile.contacts.length > 0)
-          ? profile.contacts.map((c: any) => ({ name: c.name || "", phone: c.phone || "", email: c.email || "", position: c.position || "", isPrimary: !!c.isPrimary }))
-          : [{ name: "", phone: "", email: "", position: "", isPrimary: true }],
-        qualifications: [],
-        tags: (profile.tags && profile.tags.length >= 2) ? [...profile.tags] : ["", ""],
-      });
-    } catch { /* 预填失败不阻塞打开弹窗 */ }
-    setConvertDialog(true);
-  }
-
-  async function submitConvert() {
-    const f = convertForm;
-    if ([f.enterpriseType, f.legalPerson, f.registeredAddress, f.businessScope].some((v) => !v.trim())) { toast.warning("请填写完整企业信息"); return; }
-    // B2-4：身份证号必填 18 位 + 扫描件必传（对齐正式注册与后端 approveConvertToRegular 闸）
-    if (!/^\d{17}[\dXx]$/.test(f.legalPersonIdCard.trim())) { toast.warning("法定代表人身份证号须为 18 位"); return; }
-    if (!f.legalIdFile) { toast.warning("请上传法定代表人身份证扫描件"); return; }
-    if (!/^[0-9A-Z]{18}$/.test(f.creditCode.trim())) { toast.warning("统一社会信用代码须为 18 位数字与大写字母"); return; }
-    if (f.contacts.some((c) => !c.name.trim() || !c.phone.trim())) { toast.warning("请填写完整联系人信息"); return; }
-    if (f.qualifications.length === 0) { toast.warning("请至少添加一项资质材料"); return; }
-    if (f.qualifications.some((q) => !q.type || !q.name.trim())) { toast.warning("请填写完所有资质信息（类型与名称必填）"); return; }
-    if (f.qualifications.some((q) => !q.fileUrl)) { toast.warning("每项资质材料均须上传文件（与注册时的要求一致）"); return; } // 审计自查：转正曾允许无文件资质入库
-    const filledTags = f.tags.filter((t) => t.trim());
-    if (filledTags.length < 2) { toast.warning("请至少填写 2 个业务标签"); return; }
-    setConvertLoading(true);
-    try {
-      const payload = {
-        enterpriseType: f.enterpriseType,
-        legalPerson: f.legalPerson.trim(),
-        legalPersonIdCard: f.legalPersonIdCard.trim(),
-        legalIdFileUrl: f.legalIdFile,
-        registeredAddress: f.registeredAddress.trim(),
-        businessScope: f.businessScope.trim(),
-        creditCode: f.creditCode.trim(),
-        contacts: f.contacts.map((c) => ({ name: c.name.trim(), phone: c.phone.trim(), email: c.email.trim() || undefined, position: c.position.trim() || undefined, isPrimary: c.isPrimary })),
-        qualifications: f.qualifications.map((q) => ({ type: q.type, name: q.name.trim(), fileUrl: q.fileUrl || undefined, validFrom: q.validFrom || undefined, validTo: q.validTo || undefined })),
-        tags: filledTags,
-      };
-      await supplierApi.convertToRegular(payload as Parameters<typeof supplierApi.convertToRegular>[0]);
-      toast.success("转正申请已提交，等待审核");
-      setConvertDialog(false);
-    } catch (e: any) {
-      toast.error(e instanceof ApiError ? String((e.data as any)?.error || "提交失败") : "提交失败");
-    } finally {
-      setConvertLoading(false);
-    }
-  }
 
   const ringCircumference = 2 * Math.PI * 36;
 
@@ -400,7 +283,7 @@ export default function DashboardPage() {
                       <Clock size={14} className="db-clock-ic" />
                       {expireDate} 到期 · 剩 <strong>{daysRemaining}</strong> 天
                     </span>
-                    <button className="neu-btn-soft" onClick={() => { void openConvertDialog(); }}>转为正式供应商</button>
+                    <button className="neu-btn-soft" onClick={() => router.push("/convert")}>转为正式供应商</button>
                   </div>
                 </div>
               ) : null}
@@ -510,11 +393,11 @@ export default function DashboardPage() {
 
             {/* RIGHT: profile + notifications stack */}
             <div className="db-right-stack">
-              {/* RIGHT TOP: 资料完整度（B3-2：临时供应商的补全出口=转正弹窗，别引向侧栏不存在的企业信息页） */}
+              {/* RIGHT TOP: 资料完整度（B3-2：临时供应商的补全出口=转正向导 /convert，别引向侧栏不存在的企业信息页） */}
               <section className="sp-module db-panel-comp">
                 <div className="sp-module-header">
                   <h2 className="sp-module-title">资料完善</h2>
-                  <button className="neu-btn-xs" onClick={() => (statusInfo.isTemporary ? void openConvertDialog() : router.push("/profile"))}>
+                  <button className="neu-btn-xs" onClick={() => (statusInfo.isTemporary ? router.push("/convert") : router.push("/profile"))}>
                     {statusInfo.isTemporary ? "转正" : "完善"}<ArrowRight size={12} />
                   </button>
                 </div>
@@ -559,7 +442,7 @@ export default function DashboardPage() {
                     {completenessCats.map((cat) => (
                       <span key={`m-${cat.key}`} style={{ "--c": cat.color } as React.CSSProperties}>
                         {cat.missing.map((m) => (
-                          <button type="button" key={m} className="db-comp-missing-tag" onClick={() => (statusInfo.isTemporary ? void openConvertDialog() : router.push("/profile"))}>
+                          <button type="button" key={m} className="db-comp-missing-tag" onClick={() => (statusInfo.isTemporary ? router.push("/convert") : router.push("/profile"))}>
                             <span className="db-comp-missing-dot" />
                             {m}
                           </button>
@@ -610,293 +493,6 @@ export default function DashboardPage() {
         </>
       ) : null}
 
-      {/* 临时供应商转正弹窗（完整表单：企业信息 + 联系人 + 资质材料） */}
-      <SpDialog
-        open={convertDialog}
-        onClose={() => setConvertDialog(false)}
-        title="转为正式供应商"
-        width={680}
-        footer={
-          <>
-            <SpButton onClick={() => setConvertDialog(false)}>取消</SpButton>
-            <SpButton variant="primary" loading={convertLoading} onClick={() => { void submitConvert(); }}>提交转正申请</SpButton>
-          </>
-        }
-      >
-        <div className="cv-body">
-          {/* ══ 企业信息 ══ */}
-          <section className="cv-section">
-            <h3 className="cv-sec-title">企业信息</h3>
-            <p className="cv-sec-desc">企业名称不可修改；统一社会信用代码可在此修正（需审批）</p>
-            <div className="cv-form">
-              <div className="cv-form-item">
-                <label>统一信用代码</label>
-                <div className="cv-form-ctrl">
-                  <SpInput
-                    value={convertForm.creditCode}
-                    maxLength={18}
-                    placeholder="18 位统一社会信用代码 *"
-                    onChange={(e) => setConvertForm((f) => ({ ...f, creditCode: e.target.value }))}
-                  />
-                </div>
-              </div>
-              <div className="cv-form-item">
-                <label>企业类型</label>
-                <div className="cv-form-ctrl">
-                  <SpSelect
-                    value={convertForm.enterpriseType}
-                    className="w-full"
-                    onChange={(e) => setConvertForm((f) => ({ ...f, enterpriseType: e.target.value }))}
-                  >
-                    {ENTERPRISE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </SpSelect>
-                </div>
-              </div>
-              <div className="cv-form-item">
-                <label>法定代表人</label>
-                <div className="cv-form-ctrl">
-                  <SpInput
-                    value={convertForm.legalPerson}
-                    placeholder="请输入法定代表人"
-                    onChange={(e) => setConvertForm((f) => ({ ...f, legalPerson: e.target.value }))}
-                  />
-                </div>
-              </div>
-              {/* B2-4：身份证号+扫描件（与正式注册同口径，注册必传材料的转正采集） */}
-              <div className="cv-form-item">
-                <label>法定代表人身份证号</label>
-                <div className="cv-form-ctrl">
-                  <SpInput
-                    value={convertForm.legalPersonIdCard}
-                    maxLength={18}
-                    placeholder="18 位身份证号"
-                    onChange={(e) => setConvertForm((f) => ({ ...f, legalPersonIdCard: e.target.value }))}
-                  />
-                </div>
-              </div>
-              <div className="cv-form-item">
-                <label>身份证扫描件</label>
-                <div className="cv-form-ctrl flex items-center gap-2">
-                  <label className="cv-upload">
-                    <input
-                      type="file"
-                      hidden
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.currentTarget.value = "";
-                        if (file) {
-                          uploadFile(file, "qualification")
-                            .then((resp) => { setConvertForm((f) => ({ ...f, legalIdFile: resp.url })); toast.success("身份证扫描件上传成功"); })
-                            .catch(() => { /* uploadFile 已全局 toast 错误 */ });
-                        }
-                      }}
-                    />
-                    <span className="neu-btn-xs">{convertForm.legalIdFile ? "重新上传" : "上传扫描件"}</span>
-                  </label>
-                  {convertForm.legalIdFile && (
-                    <a className="neu-btn-xs is-info" href={convertForm.legalIdFile} target="_blank" rel="noopener noreferrer">查看</a>
-                  )}
-                </div>
-              </div>
-              <div className="cv-form-item">
-                <label>注册地址</label>
-                <div className="cv-form-ctrl">
-                  <SpInput
-                    value={convertForm.registeredAddress}
-                    placeholder="请输入注册地址"
-                    onChange={(e) => setConvertForm((f) => ({ ...f, registeredAddress: e.target.value }))}
-                  />
-                </div>
-              </div>
-              <div className="cv-form-item">
-                <label>经营范围</label>
-                <div className="cv-form-ctrl">
-                  <SpTextarea
-                    value={convertForm.businessScope}
-                    placeholder="请输入经营范围"
-                    onChange={(e) => setConvertForm((f) => ({ ...f, businessScope: e.target.value }))}
-                  />
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* ══ 业务标签 ══ */}
-          <section className="cv-section">
-            <div className="cv-sec-head">
-              <h3 className="cv-sec-title">业务标签</h3>
-              <span className="cv-sec-hint">使用2-8个词语简述并概括业务方向，每个单独填写</span>
-              <SpButton variant="xs" disabled={convertForm.tags.length >= 8} onClick={addTag}>+ 添加标签</SpButton>
-            </div>
-            {convertForm.tags.map((t, i) => (
-              <div key={`tag${i}`} className="cv-contact-row">
-                <span className="cv-subrow-idx">{i + 1}</span>
-                <SpInput
-                  className="cv-ci-name"
-                  value={t}
-                  maxLength={20}
-                  placeholder={i === 0 ? "如：办公用品" : i === 1 ? "如：钻机销售" : "请输入业务标签"}
-                  onChange={(e) => setConvertForm((f) => {
-                    const tags = [...f.tags];
-                    tags[i] = e.target.value;
-                    return { ...f, tags };
-                  })}
-                />
-                {convertForm.tags.length > 2 ? (
-                  <SpButton variant="xs" danger onClick={() => removeTag(i)}>删除</SpButton>
-                ) : null}
-              </div>
-            ))}
-          </section>
-
-          {/* ══ 联系人 ══ */}
-          <section className="cv-section">
-            <div className="cv-sec-head">
-              <h3 className="cv-sec-title">联系人信息</h3>
-              <SpButton variant="xs" onClick={addContact}>+ 添加联系人</SpButton>
-            </div>
-            {convertForm.contacts.map((c, i) => (
-              <div key={`ct${i}`} className="cv-contact-row">
-                <span className="cv-subrow-idx">{i + 1}</span>
-                <SpInput
-                  className="cv-ci-name"
-                  placeholder="姓名 *"
-                  value={c.name}
-                  onChange={(e) => setConvertForm((f) => {
-                    const contacts = [...f.contacts];
-                    contacts[i] = { ...contacts[i], name: e.target.value };
-                    return { ...f, contacts };
-                  })}
-                />
-                <SpInput
-                  className="cv-ci-phone"
-                  placeholder="手机号 *"
-                  value={c.phone}
-                  onChange={(e) => setConvertForm((f) => {
-                    const contacts = [...f.contacts];
-                    contacts[i] = { ...contacts[i], phone: e.target.value };
-                    return { ...f, contacts };
-                  })}
-                />
-                <SpInput
-                  className="cv-ci-email"
-                  placeholder="邮箱（选填）"
-                  value={c.email}
-                  onChange={(e) => setConvertForm((f) => {
-                    const contacts = [...f.contacts];
-                    contacts[i] = { ...contacts[i], email: e.target.value };
-                    return { ...f, contacts };
-                  })}
-                />
-                <SpInput
-                  className="cv-ci-position"
-                  placeholder="职位/职务"
-                  value={c.position}
-                  onChange={(e) => setConvertForm((f) => {
-                    const contacts = [...f.contacts];
-                    contacts[i] = { ...contacts[i], position: e.target.value };
-                    return { ...f, contacts };
-                  })}
-                />
-                <label className="cv-ci-switch">
-                  <span className="cv-ci-switch-label">主要</span>
-                  <SpSwitch
-                    checked={c.isPrimary}
-                    onChange={(v) => setConvertForm((f) => {
-                      const contacts = [...f.contacts];
-                      contacts[i] = { ...contacts[i], isPrimary: v };
-                      return { ...f, contacts };
-                    })}
-                  />
-                </label>
-                {convertForm.contacts.length > 1 ? (
-                  <SpButton variant="xs" danger onClick={() => removeContact(i)}>删除</SpButton>
-                ) : null}
-              </div>
-            ))}
-          </section>
-
-          {/* ══ 资质材料 ══ */}
-          <section className="cv-section">
-            <div className="cv-sec-head">
-              <h3 className="cv-sec-title">资质材料</h3>
-              <SpButton variant="xs" icon={Plus} onClick={addQualification}>添加资质</SpButton>
-            </div>
-            {convertForm.qualifications.map((q, i) => (
-              <div key={`ql${i}`} className="cv-qual-row">
-                <span className="cv-subrow-idx">{i + 1}</span>
-                <SpSelect
-                  className="cv-qs-type"
-                  value={q.type}
-                  onChange={(e) => setConvertForm((f) => {
-                    const qualifications = [...f.qualifications];
-                    qualifications[i] = { ...qualifications[i], type: e.target.value };
-                    return { ...f, qualifications };
-                  })}
-                >
-                  {QUAL_TYPE_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
-                </SpSelect>
-                <SpInput
-                  className="cv-qs-name"
-                  placeholder="资质名称 *"
-                  value={q.name}
-                  onChange={(e) => setConvertForm((f) => {
-                    const qualifications = [...f.qualifications];
-                    qualifications[i] = { ...qualifications[i], name: e.target.value };
-                    return { ...f, qualifications };
-                  })}
-                />
-                <SpDateInput
-                  className="cv-qs-date"
-                  placeholder="有效期起"
-                  value={q.validFrom}
-                  onChange={(e) => setConvertForm((f) => {
-                    const qualifications = [...f.qualifications];
-                    qualifications[i] = { ...qualifications[i], validFrom: e.target.value };
-                    return { ...f, qualifications };
-                  })}
-                />
-                <SpDateInput
-                  className="cv-qs-date"
-                  placeholder="有效期止"
-                  value={q.validTo}
-                  onChange={(e) => setConvertForm((f) => {
-                    const qualifications = [...f.qualifications];
-                    qualifications[i] = { ...qualifications[i], validTo: e.target.value };
-                    return { ...f, qualifications };
-                  })}
-                />
-                <label className="cv-upload">
-                  <input
-                    type="file"
-                    hidden
-                    accept=".pdf,.jpg,.jpeg,.png"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.currentTarget.value = "";
-                      if (!file) return;
-                      // B3-3：与注册/维护端资质材料同口径（10MB + PDF/JPG/PNG）
-                      if (file.size > 10 * 1024 * 1024) { toast.error("文件不能超过10MB"); return; }
-                      if (!/\.(pdf|jpe?g|png)$/i.test(file.name)) { toast.error("仅支持 PDF、JPG 或 PNG 文件"); return; }
-                      uploadFile(file, "qualification")
-                        .then((resp) => onQualUploadSuccess(i, resp))
-                        .catch(() => { /* uploadFile 已全局 toast 错误 */ });
-                    }}
-                  />
-                  <span className="neu-btn-xs">上传</span>
-                </label>
-                {q.fileUrl ? (
-                  <a className="neu-btn-xs is-info" href={`/api/upload/files/${q.fileUrl}`} target="_blank" rel="noopener noreferrer">查看</a>
-                ) : null}
-                <SpButton variant="xs" danger onClick={() => removeQualification(i)}>删除</SpButton>
-              </div>
-            ))}
-          </section>
-
-          <p className="db-convert-hint">提交后需管理员审批，审批通过后自动转为正式供应商。</p>
-        </div>
-      </SpDialog>
 
       {/* 通知详情弹窗（cgzxui neumorphic） */}
       <SpDialog

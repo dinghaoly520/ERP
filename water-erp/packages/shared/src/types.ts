@@ -528,6 +528,8 @@ export interface Supplier {
   establishedDate?: string | null;
   /** 企业简介（≤1000 字，2026-09-16 国资监管指标扩展） */
   companyProfile?: string | null;
+  /** 社保参保人数（注册「企业信用」步必填，2026-12-10；存量供应商与 Excel 导入可空） */
+  socialInsuranceHeadcount?: number | null;
   /** 银行账户（注册第 3 部分，可多项） */
   bankAccounts?: SupplierBankAccount[];
   /** 主体业绩（注册第 5 部分，可多项） */

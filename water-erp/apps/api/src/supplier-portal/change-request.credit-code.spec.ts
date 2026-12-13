@@ -35,6 +35,7 @@ describe('SupplierPortalService 资料变更·统一社会信用代码', () => {
       },
       notification: { create: jest.fn().mockResolvedValue({}) },
       supplierChangeRecord: {
+        findFirst: jest.fn().mockResolvedValue(null), // 同字段待审查重（默认无）
         create: jest.fn().mockResolvedValue({ id: 'chg-1' }),
       },
     };

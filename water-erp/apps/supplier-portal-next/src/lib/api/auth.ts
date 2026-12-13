@@ -41,6 +41,8 @@ export interface RegisterParams {
   legalPersonPhone?: string;
   companyEmail?: string;
   companyWebsite?: string;
+  /** 社保参保人数（企业信用步必填，2026-12-10）：正整数，走 Supplier.socialInsuranceHeadcount 列 */
+  socialInsuranceHeadcount?: number;
   contacts: { name: string; gender?: string; phone: string; email?: string; idCard?: string; position?: string; isPrimary: boolean }[];
   qualifications: { type: string; name: string; fileUrl: string; attachments?: { name: string; url: string }[]; validFrom?: string; validTo?: string }[];
   bankAccounts?: { accountName: string; bankName: string; bankBranch?: string; accountNo: string; isDefault?: boolean }[];

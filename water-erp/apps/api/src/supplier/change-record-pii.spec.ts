@@ -102,3 +102,40 @@ describe('change-record-pii（供应商变更申请 PII 密封/拆封/脱敏）'
     });
   });
 });
+
+/**
+ * 转正完整载荷（2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」）：比旧弹窗多出
+ * 法人联系电话、公司邮箱、银行账号、联系人身份证号——这些 PII 键不密封就会明文落进变更记录。
+ */
+describe('convertToRegular 完整载荷：新增 PII 键同样密封/拆封/掩码', () => {
+  const fullPayload = () => JSON.stringify({
+    schemaVersion: 2,
+    legalPersonPhone: '13912345678',
+    companyEmail: 'company@example.com',
+    contacts: [{ name: '李四', phone: '13812345678', idCard: '51102319900101234X', email: 'lisi@example.com', isPrimary: true }],
+    bankAccounts: [{ accountName: '甲公司', bankName: '中国银行', accountNo: '6222021234567890123', isDefault: true }],
+    performances: [{ projectName: '业绩一', proofFiles: [{ name: '合同首页·a.pdf', url: 'https://minio/a', kind: 'contract_first' }] }],
+  });
+
+  it('密封/拆封 roundtrip：四个新增键与联系人身份证号', () => {
+    const sealed = sealChangeValue('convertToRegular', fullPayload())!;
+    for (const plain of ['13912345678', 'company@example.com', '51102319900101234X', '6222021234567890123']) {
+      expect(sealed).not.toContain(plain);
+    }
+    const opened = JSON.parse(openChangeValue('convertToRegular', sealed)!);
+    expect(opened.legalPersonPhone).toBe('13912345678');
+    expect(opened.companyEmail).toBe('company@example.com');
+    expect(opened.contacts[0].idCard).toBe('51102319900101234X');
+    expect(opened.bankAccounts[0].accountNo).toBe('6222021234567890123');
+    expect(opened.performances[0].proofFiles[0].url).toBe('https://minio/a'); // 证明材料地址不是 PII，不动
+  });
+
+  it('管理端展示：四个新增键掩码', () => {
+    const masked = JSON.parse(maskChangeValue('convertToRegular', sealChangeValue('convertToRegular', fullPayload())!)!);
+    expect(masked.legalPersonPhone).toBe('139****5678');
+    expect(masked.companyEmail).toBe('c***@example.com');
+    expect(masked.contacts[0].idCard).toBe('5110**********234X');
+    expect(masked.bankAccounts[0].accountNo).toBe('6222***********0123');
+    expect(masked.bankAccounts[0].bankName).toBe('中国银行');
+  });
+});

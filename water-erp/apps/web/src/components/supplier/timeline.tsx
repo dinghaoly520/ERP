@@ -6,39 +6,75 @@ import type { SupplierTimeline, TimelineEvent } from '@/lib/api/supplier';
 import {
   Loader2, UserPlus, CheckCircle2, XCircle, RotateCcw, Ban, ShieldOff,
   RefreshCw, Send, Activity, FileEdit, Award, Briefcase, Package, FileText,
-  ArrowRightLeft, Undo2,
+  ArrowRightLeft, Undo2, Building2, LogOut, Mail, Clock, Download, Upload,
+  Coins, MessageSquare, Reply, Flag, Medal, Trophy, CheckCheck, AlertTriangle, User,
 } from 'lucide-react';
+import { ROLE_LABELS } from '@/lib/role-labels';
 
-type TypeConfig = { color: string; bg: string; icon: React.ComponentType<{ size?: number; className?: string; strokeWidth?: number }> };
+type TypeConfig = { color: string; bg: string; icon: React.ComponentType<{ size?: number; className?: string; strokeWidth?: number }>; actorLabel?: string };
 
 const typeConfig: Record<string, TypeConfig> = {
   // 注册
   register:      { color: 'var(--accent)',       bg: 'var(--accent)',       icon: UserPlus },
   // 审核（分级通过 2026-11-25 补录：初审/复审里程碑此前被后端标签表跳过）
-  SUPPLIER_APPROVED:          { color: 'var(--success)', bg: 'var(--success)', icon: CheckCircle2 },
-  SUPPLIER_REVIEW_PASSED_STAFF:  { color: 'var(--accent)',  bg: 'var(--accent)',  icon: CheckCircle2 },
-  SUPPLIER_REVIEW_PASSED_LEADER: { color: 'var(--accent)',  bg: 'var(--accent)',  icon: CheckCircle2 },
-  SUPPLIER_REJECTED:          { color: 'var(--danger)',  bg: 'var(--danger)',  icon: XCircle },
-  SUPPLIER_RETURNED:          { color: 'var(--warning)', bg: 'var(--warning)', icon: RotateCcw },
+  SUPPLIER_APPROVED:          { color: 'var(--success)', bg: 'var(--success)', icon: CheckCircle2, actorLabel: '审批人' },
+  SUPPLIER_REVIEW_PASSED_STAFF:  { color: 'var(--accent)',  bg: 'var(--accent)',  icon: CheckCircle2, actorLabel: '审批人' },
+  SUPPLIER_REVIEW_PASSED_LEADER: { color: 'var(--accent)',  bg: 'var(--accent)',  icon: CheckCircle2, actorLabel: '审批人' },
+  SUPPLIER_REJECTED:          { color: 'var(--danger)',  bg: 'var(--danger)',  icon: XCircle, actorLabel: '审批人' },
+  SUPPLIER_RETURNED:          { color: 'var(--warning)', bg: 'var(--warning)', icon: RotateCcw, actorLabel: '审批人' },
   SUPPLIER_WITHDRAWN:         { color: 'var(--muted-foreground)', bg: 'var(--muted-foreground)', icon: Undo2 },
   // 状态变更
-  SUPPLIER_DISABLED:          { color: 'oklch(0.55 0.05 70)',  bg: 'oklch(0.55 0.05 70)',  icon: Ban },
-  SUPPLIER_BLACKLIST:         { color: 'var(--danger)',        bg: 'var(--danger)',        icon: ShieldOff },
-  SUPPLIER_UNBLACKLIST:       { color: 'var(--success)',       bg: 'var(--success)',       icon: RefreshCw },
-  SUPPLIER_RESTORED:          { color: 'var(--success)',       bg: 'var(--success)',       icon: RefreshCw },
+  SUPPLIER_DISABLED:          { color: 'oklch(0.55 0.05 70)',  bg: 'oklch(0.55 0.05 70)',  icon: Ban, actorLabel: '经办人' },
+  SUPPLIER_BLACKLIST:         { color: 'var(--danger)',        bg: 'var(--danger)',        icon: ShieldOff, actorLabel: '经办人' },
+  SUPPLIER_UNBLACKLIST:       { color: 'var(--success)',       bg: 'var(--success)',       icon: RefreshCw, actorLabel: '经办人' },
+  SUPPLIER_RESTORED:          { color: 'var(--success)',       bg: 'var(--success)',       icon: RefreshCw, actorLabel: '经办人' },
   SUPPLIER_RESUBMITTED:       { color: 'var(--accent)',        bg: 'var(--accent)',        icon: Send },
-  SUPPLIER_REACTIVATED:       { color: 'var(--success)',       bg: 'var(--success)',       icon: Activity },
+  SUPPLIER_REACTIVATED:       { color: 'var(--success)',       bg: 'var(--success)',       icon: Activity, actorLabel: '经办人' },
   // 变更
-  SUPPLIER_CHANGE_APPROVED:   { color: 'var(--success)', bg: 'var(--success)', icon: FileEdit },
-  SUPPLIER_CHANGE_REJECTED:   { color: 'var(--danger)',  bg: 'var(--danger)',  icon: FileEdit },
-  SUPPLIER_CONVERTED_REGULAR: { color: 'var(--success)', bg: 'var(--success)', icon: ArrowRightLeft },
-  SUPPLIER_TAGS_UPDATED:     { color: 'var(--accent)',  bg: 'var(--accent)',  icon: FileEdit },
-  SUPPLIER_TAGS_BACKFILL:    { color: 'var(--accent)',  bg: 'var(--accent)',  icon: FileEdit },
+  SUPPLIER_CHANGE_APPROVED:   { color: 'var(--success)', bg: 'var(--success)', icon: FileEdit, actorLabel: '审批人' },
+  SUPPLIER_CHANGE_REJECTED:   { color: 'var(--danger)',  bg: 'var(--danger)',  icon: FileEdit, actorLabel: '审批人' },
+  SUPPLIER_CONVERTED_REGULAR: { color: 'var(--success)', bg: 'var(--success)', icon: ArrowRightLeft, actorLabel: '审批人' },
+  SUPPLIER_TAGS_UPDATED:     { color: 'var(--accent)',  bg: 'var(--accent)',  icon: FileEdit, actorLabel: '经办人' },
+  SUPPLIER_TAGS_BACKFILL:    { color: 'var(--accent)',  bg: 'var(--accent)',  icon: FileEdit, actorLabel: '经办人' },
   // 业务
-  evaluation:      { color: 'var(--accent)', bg: 'var(--accent)', icon: Award },
-  SUPPLIER_EVALUATION_CREATED: { color: 'var(--accent)', bg: 'var(--accent)', icon: Award },
-  SUPPLIER_EVALUATION_UPDATED: { color: 'var(--accent)', bg: 'var(--accent)', icon: Award },
+  evaluation:      { color: 'var(--accent)', bg: 'var(--accent)', icon: Award, actorLabel: '评价人' },
+  SUPPLIER_EVALUATION_CREATED: { color: 'var(--accent)', bg: 'var(--accent)', icon: Award, actorLabel: '评价人' },
+  SUPPLIER_EVALUATION_UPDATED: { color: 'var(--accent)', bg: 'var(--accent)', icon: Award, actorLabel: '评价人' },
   bid:             { color: 'oklch(0.5 0.12 220)', bg: 'oklch(0.5 0.12 220)', icon: Briefcase },
+  // ── 2026-12-10 全量行为时间轴（spec 2026-12-10-supplier-timeline-actor-design.md）──
+  // 变更/转正提交（供应商自提交，无 actor）
+  change_submitted: { color: 'var(--accent)', bg: 'var(--accent)', icon: FileEdit },
+  // 归属公司链审批
+  SUPPLIER_LINK_PASSED_STAFF:      { color: 'var(--accent)',  bg: 'var(--accent)',  icon: Building2, actorLabel: '审批人' },
+  SUPPLIER_LINK_PASSED_LEADER:     { color: 'var(--accent)',  bg: 'var(--accent)',  icon: Building2, actorLabel: '审批人' },
+  SUPPLIER_LINK_APPROVED:          { color: 'var(--success)', bg: 'var(--success)', icon: Building2, actorLabel: '审批人' },
+  SUPPLIER_LINK_REJECTED:          { color: 'var(--danger)',  bg: 'var(--danger)',  icon: Building2, actorLabel: '审批人' },
+  SUPPLIER_LINK_LEAVE_PASSED_STAFF:  { color: 'var(--accent)',  bg: 'var(--accent)',  icon: LogOut, actorLabel: '审批人' },
+  SUPPLIER_LINK_LEAVE_PASSED_LEADER: { color: 'var(--accent)',  bg: 'var(--accent)',  icon: LogOut, actorLabel: '审批人' },
+  SUPPLIER_LINK_LEAVE_APPROVED:      { color: 'var(--success)', bg: 'var(--success)', icon: LogOut, actorLabel: '审批人' },
+  SUPPLIER_LINK_LEAVE_REJECTED:      { color: 'var(--danger)',  bg: 'var(--danger)',  icon: LogOut, actorLabel: '审批人' },
+  SUPPLIER_LINK_DISABLED:          { color: 'oklch(0.55 0.05 70)', bg: 'oklch(0.55 0.05 70)', icon: Ban, actorLabel: '经办人' },
+  SUPPLIER_LINK_ENABLED:           { color: 'var(--success)', bg: 'var(--success)', icon: RefreshCw, actorLabel: '经办人' },
+  // 邀请与意向
+  rsvp_notified:      { color: 'var(--accent)',  bg: 'var(--accent)',  icon: Mail },
+  rsvp_responded:     { color: 'var(--accent)',  bg: 'var(--accent)',  icon: Send },
+  rsvp_staff_marked:  { color: 'var(--warning)', bg: 'var(--warning)', icon: User, actorLabel: '经办人' },
+  rsvp_auto_declined: { color: 'var(--muted-foreground)', bg: 'var(--muted-foreground)', icon: Clock },
+  bid_intent:         { color: 'var(--accent)',  bg: 'var(--accent)',  icon: Send },
+  bid_noshow:         { color: 'var(--danger)',  bg: 'var(--danger)',  icon: AlertTriangle },
+  // 投标域
+  doc_download:           { color: 'var(--accent)',  bg: 'var(--accent)',  icon: Download },
+  bid_submitted:          { color: 'oklch(0.5 0.12 220)', bg: 'oklch(0.5 0.12 220)', icon: Upload },
+  bid_quote:              { color: 'oklch(0.5 0.12 220)', bg: 'oklch(0.5 0.12 220)', icon: Coins },
+  clarification_received: { color: 'var(--accent)',  bg: 'var(--accent)',  icon: MessageSquare },
+  clarification_replied:  { color: 'var(--success)', bg: 'var(--success)', icon: Reply },
+  objection_filed:        { color: 'var(--warning)', bg: 'var(--warning)', icon: Flag },
+  objection_answered:     { color: 'var(--success)', bg: 'var(--success)', icon: CheckCircle2, actorLabel: '经办人' },
+  bid_result_win:         { color: 'var(--success)', bg: 'var(--success)', icon: Trophy },
+  bid_result_rank:        { color: 'var(--accent)',  bg: 'var(--accent)',  icon: Medal },
+  bid_result_invalid:     { color: 'var(--danger)',  bg: 'var(--danger)',  icon: XCircle },
+  award_letter_delivered: { color: 'var(--accent)',  bg: 'var(--accent)',  icon: Send },
+  award_letter_signed:    { color: 'var(--success)', bg: 'var(--success)', icon: CheckCheck },
 };
 
 const fallback: TypeConfig = { color: 'var(--muted-foreground)', bg: 'var(--muted-foreground)', icon: FileText };
@@ -121,6 +157,21 @@ export function SupplierTimeline({ supplierId }: { supplierId: string }) {
                         {new Date(event.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
                       </span>
                     </div>
+                    {/* 结构化审批人栏（2026-12-10 用户裁定：审批类动态不得只记节点与时间）——
+                        供应商自提交事件后端不带 actor，此处自然不渲染 */}
+                    {event.actor && (
+                      <div className="mt-0.5 flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-[var(--foreground)]/85">
+                          {cfg.actorLabel ?? '经办人'} {event.actor.name}
+                        </span>
+                        {event.actor.role && (ROLE_LABELS as Record<string, string>)[event.actor.role] && (
+                          <span className="rounded-full px-1.5 py-px text-[10px] font-bold"
+                            style={{ color: 'var(--accent)', background: 'color-mix(in oklch, var(--accent) 9%, transparent)' }}>
+                            {(ROLE_LABELS as Record<string, string>)[event.actor.role]}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <p className="mt-0.5 text-xs text-[var(--muted-foreground)] leading-relaxed">{event.detail}</p>
                   </div>
                 );

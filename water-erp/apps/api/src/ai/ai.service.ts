@@ -2866,9 +2866,20 @@ stageMatch 字段需要输出两部分判断结果：
     mode: 'generate' | 'optimize' | 'format';
     title?: string; typeLabel?: string; currentValue?: string;
     siblings?: Record<string, string>;
+    /** 发布单位名（2026-12-10 用户裁定「若有发布单位，右下角需要落款和日期」）——空=平台级/未归属，不落款 */
+    publisherName?: string;
+    /** 发布日期 YYYY-MM-DD（落款日期；缺省按北京时间当天） */
+    publishDate?: string;
   }) {
     const currentValue = (payload.currentValue || '').trim();
-    const currentPlain = this.stripAnnouncementHtml(currentValue);
+    // 稳健性 I-4（2026-12-10 复审）：optimize 上下文不截断（DTO 已限 20000；旧 8000 字静默
+    // 截断致回填丢尾部无提示）且保留标题文字——stripAnnouncementHtml 删 h2 是「摘要」口径，
+    // 正文语境 h2 是编辑器「标题2」产物，删了模型看不到该节文字
+    const currentPlain = currentValue
+      .replace(/&nbsp;/g, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
     // optimize/format 语义上要求已有正文（前端按钮按空/非空自动选模式，此处纵深拦截 API 直调）
     if (payload.mode !== 'generate' && !currentPlain) {
       throw new Error(payload.mode === 'format' ? '当前正文为空，无需调整格式' : '当前正文为空，请先填写或使用 AI 生成');
@@ -2889,8 +2900,11 @@ stageMatch 字段需要输出两部分判断结果：
       format:
         '当前任务：格式调整（保字重排）。' +
         '★逐字保留硬约束（必须严格遵守）★：当前正文中的全部文字必须逐字保留——不得增删任何字词、不得改写、不得润色、不得纠正错别字、不得同义替换。' +
-        '只允许做以下操作：一、段落划分（拆分或并段时文字仍逐字保留）；二、层次编号套用（一、→（一）→1.→（1））；' +
-        '三、节标题提取（只能提取原文既有文字作节标题，不得新造标题文字）；四、落款块分行（单位名/日期各占一行）；' +
+        '例外（结构标记不算「增删文字」，2026-12-10 用户裁定）：层次编号标记（一、/1./1）等序数）与结尾落款块属排版结构要素，可按规范套用、替换或补写——被编号/落款的正文文字本身仍逐字保留。' +
+        '只允许做以下操作：一、段落划分（拆分或并段时文字仍逐字保留）；' +
+        '二、层次编号套用：大点「一、」；大点下的一级子点套「1. 2. 3.」；一级子点下的二级子点套「1）2）3）」——原行已有其他样式编号（•、①、-、（1）等）替换为对应层级的规范编号；' +
+        '连续并列的短行（句式相仿、无编号）也识别为枚举子点并套一级编号；' +
+        '三、节标题提取（只能提取原文既有文字作节标题，不得新造标题文字）；四、落款块分行（单位名/日期各占一行、右对齐）；' +
         '五、HTML 结构化（标签与 class 套用，保留原文加粗/斜体等既有标记的语义位置）。',
     };
     const systemPrompt =
@@ -2903,25 +2917,31 @@ stageMatch 字段需要输出两部分判断结果：
       //（format 的逐字保留不含此段——服务端会以标题字段原文规范化重写，见 ensureLeadingTitleParagraph）
       '四、首段写居中标题段 <p class="ann-prose-title">公告标题</p>——用入参「公告标题」原文，不得改写增删；' +
       '公告标题为空时从正文直接开始；正文从第二段起（引言或第一节），不得再次重复标题；' +
-      '五、公文层次序数逐级使用：一、→（一）→1.→（1）。';
+      // 2026-12-10 用户裁定：子点编号一级「1.」二级「1）」（枚举项逐项独立段落——串行 <br/>
+      // 会被读端归一改号）；结尾落款参考采购/中标公告发布格式（右对齐单位名+日期）
+      '五、公文层次序数：大点「一、」；一级子点「1.」；二级子点「1）」；枚举子点每项独立 <p>，不得用 <br/> 串行多项；' +
+      '六、结尾若有发布单位：「特此通知/特此公告」之后加右对齐落款两行——' +
+      '<p style="text-align:right">发布单位名称</p> 与 <p style="text-align:right">YYYY年M月D日</p>（日期无前导零，如 2026年1月1日）；无发布单位不写落款。';
 
     const siblingsText = Object.entries(payload.siblings || {})
       .filter(([, v]) => v && String(v).trim())
       .map(([label, v]) => `${label}：${String(v).trim().slice(0, 200)}`)
       .join('\n');
     // format 逐字保留任务传 HTML 原样（保留用户 strong/em，DTO 同值 20000 上限）；
-    // generate/optimize 只需文字语义，剥标签取纯文本节选（≤8000 字）
+    // generate/optimize 传全文纯文本（I-4：不截断、保标题文字）
     const bodyBlock = payload.mode === 'format'
       ? `当前正文（HTML 原样）：\n${currentValue || '（未填）'}`
-      : `当前正文（纯文本节选）：\n${currentPlain.slice(0, 8000) || '（未填）'}`;
+      : `当前正文（纯文本）：\n${currentPlain || '（未填）'}`;
     const userPrompt =
       `公告类型：${payload.typeLabel || '公告'}\n公告标题：${payload.title || '（未填）'}\n` +
+      (payload.publisherName?.trim() ? `发布单位（结尾落款用）：${payload.publisherName.trim()}\n` : '') +
       (siblingsText ? `已填写的结构化字段：\n${siblingsText}\n` : '') +
       `${bodyBlock}\n\n请按任务要求输出整篇正文 HTML。`;
 
     // LLM 调用可能因限流/网络/解析偶发失败，重试 3 次以提升稳定性（同 field/tender 先例）
     let lastError: unknown;
     let emptyCount = 0;
+    let violationCount = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const result = await this.llm.chatJson<{ content: string }>(
@@ -2935,9 +2955,30 @@ stageMatch 字段需要输出两部分判断结果：
         // 有出入）→ 空检查（标题补写之前——否则光杆模型输出会被标题段「救活」）→ 以标题
         // 字段原文确定性补写规范居中标题段（2026-12-10 用户裁定「必须将标题写出来」——
         // 三模式统一，format 逐字保留不含此段：标题段以标题字段为准规范化）
-        const baseHtml = this.stripTitleEchoParagraph(sanitizeHtmlContent(content), payload.title || '');
-        if (baseHtml) return { content: this.ensureLeadingTitleParagraph(baseHtml, payload.title || '') };
-        emptyCount++;
+        // 稳健性（2026-12-10「确保稳健」）：模型偶发把 HTML 包进 ``` 围栏（含 ```html），
+        // 消毒白名单不剥反引号——围栏残渣会以裸文本进编辑器；消毒前先剥首尾围栏
+        const unfenced = (content || '').replace(/^\s*```(?:html|HTML)?\s*/i, '').replace(/\s*```\s*$/, '');
+        // 稳健性 I-3（复审）：format 逐字保留只靠提示词不算稳健——确定性闸：输入句块须全部
+        // 出现在输出中、输出不得显著膨胀；不过闸计一次失败重试，3 次皆不过抛错不回填（原文不动）
+        if (payload.mode === 'format' && !this.formatPreservedVerbatim(currentPlain, unfenced)) {
+          violationCount++;
+        } else {
+          // 稳健性 I-5（复审）：模型违例用 <br/> 串行枚举项时，前端读端归一（2026-11-23 存量
+          // 规则）会把第 2 项起改号「N）」——服务端先把 br 串行编号行拆成独立 <p>（不改号），
+          // 前端归一见独立段即不动；随后剥标题回显段
+          const baseHtml = this.stripTitleEchoParagraph(
+            this.splitNumberedBrParagraphs(sanitizeHtmlContent(unfenced)),
+            payload.title || '',
+          );
+          if (baseHtml) {
+            return { content: this.ensureSignatureBlock(
+              this.ensureLeadingTitleParagraph(baseHtml, payload.title || ''),
+              payload.publisherName || '',
+              payload.publishDate || '',
+            ) };
+          }
+          emptyCount++;
+        }
       } catch (err) {
         lastError = err;
       }
@@ -2946,6 +2987,9 @@ stageMatch 字段需要输出两部分判断结果：
       }
     }
     if (lastError instanceof Error) throw toFriendlyLlmError(lastError);
+    if (violationCount > 0) {
+      throw new Error(`AI 连续 ${violationCount} 次未逐字保留原文（输出有改动或遗漏），已放弃修改——原文未动，请重试或手动调整`);
+    }
     if (emptyCount > 0) {
       throw new Error(`AI 连续 ${emptyCount} 次返回空内容，请重试或手动编辑`);
     }
@@ -2972,19 +3016,99 @@ stageMatch 字段需要输出两部分判断结果：
   /** 剥模型回显的公告标题段（2026-12-09 spec §A）：提示词已要求首段不写标题，模型偶发仍回显——
    *  消毒后的 HTML 若首个 <p> 剥标签文本以入参标题开头且整段 ≤60 字（纯标题行而非正文段）则
    *  整段剥除；标题打头但还带实质内容的长段（>60 字）不受影响。 */
+  /** 剥模型自写的标题回显段（稳健性复审 I-1/I-2，2026-12-10 重写）：
+ *  判定按「实体解码+空白归一后的文本比对」，去掉 60 字硬闸（超长标题曾致标题段逐次累积）：
+ *  ①首块元素带 ann-prose-title 类、或文本==标题 → 整段剥除（连续多段循环剥，防重复）；
+ *  ②文本以标题开头且带余文 → 只剥标题前缀，余文保留成段（format 保字——旧实现整段删曾致
+ *    「停机通知已于本周六执行完毕。」首段丢失）；③标题打头的 h2/h3/h4 回显同样剥。
+ *  剥除后由 ensureLeadingTitleParagraph 以标题字段原文统一补写规范段。 */
+  /** 剥模型自写的标题回显段（稳健性复审 I-1/I-2，2026-12-10 重写）：
+ *  判定按「实体解码+空白归一后的文本比对」，去掉 60 字硬闸（超长标题曾致标题段逐次累积）：
+ *  ①首块元素带 ann-prose-title 类、或文本==标题 → 整段剥除（连续多段循环剥，防重复累积）；
+ *  ②文本以标题开头且带余文 → 只剥标题前缀、余文保留成段（format 保字——旧实现整段删曾致
+ *    「停机通知已于本周六执行完毕。」首段丢失）；③标题打头的 h2/h3/h4 回显同样剥。
+ *  剥除后由 ensureLeadingTitleParagraph 以标题字段原文统一补写规范段。 */
   private stripTitleEchoParagraph(html: string, title: string): string {
-    const t = (title || '').trim();
-    if (!t) return html;
-    const trimmed = html.trim();
-    const m = /^<p[^>]*>([\s\S]*?)<\/p>/.exec(trimmed);
-    if (!m) return html;
-    const text = m[1]
-      .replace(/<[^>]+>/g, '')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!text.startsWith(t) || text.length > 60) return html;
-    return trimmed.slice(m[0].length).trim();
+    const decode = (s: string) =>
+      s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
+    const norm = (s: string) => decode(s).replace(/<[^>]+>/g, '').replace(/\s+/g, '');
+    const t = norm(title || '');
+    if (!t) return html.trim();
+    let out = html.trim();
+    // 至多剥 3 轮（连续重复标题段），防病态输出
+    for (let round = 0; round < 3; round++) {
+      // 先剔首部空段/br/hr（标题段前混入时旧实现判定不到 → 双标题，复审实录）
+      out = out.replace(/^(?:<(?:br|hr)\b[^>]*\/?>|<p[^>]*>[\s ]*<\/p>)\s*/i, '');
+      const mp = /^<p([^>]*)>([\s\S]*?)<\/p>/i.exec(out);
+      const mh = /^<h([234])([^>]*)>([\s\S]*?)<\/h[234]>/i.exec(out);
+      const m = mp || mh;
+      if (!m) break;
+      const isP = !!mp;
+      const attrs = isP ? mp![1] : mh![2];
+      const inner = isP ? mp![2] : mh![3];
+      const text = norm(inner);
+      if (!text) break;
+      const isTitlePara = /class\s*=\s*"[^"]*ann-prose-title/i.test(attrs);
+      if (isTitlePara || text === t) {
+        out = out.slice(m[0].length).trim();
+        continue;
+      }
+      if (isP && text.startsWith(t)) {
+        // 标题粘连余文：按可见字符逐个对齐剥前缀（跳过空白；对不上则保守不拆）
+        const d = decode(inner).replace(/<[^>]+>/g, '');
+        let di = 0;
+        let ti = 0;
+        while (di < d.length && ti < t.length) {
+          if (/\s/.test(d[di])) { di++; continue; }
+          if (d[di] === t[ti]) { di++; ti++; continue; }
+          ti = -1;
+          break;
+        }
+        const matched = ti === t.length;
+        const rest = matched ? d.slice(di).replace(/^\s+/, '') : '';
+        if (matched && rest) {
+          const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          out = `<p>${esc(rest)}</p>${out.slice(m[0].length).trim()}`;
+        }
+      }
+      break;
+    }
+    return out;
+  }
+
+  /** format 逐字保留校验（稳健性复审 I-3，2026-12-10）：输入按句读切块（块边界=句读/空白），
+ *  每块（≥4 字符，剥块首序号样式字符）的字符序列须原样出现在输出（两侧去空白、解码实体）
+ *  中——句间插入编号/标题段/落款不影响；句中改字、漏段、整段编造即不过闸。另设输出膨胀
+ *  上限（输入 +60% +150 字，容纳标题/落款/编号补写），防「保字之外夹带整段私货」。 */
+  private formatPreservedVerbatim(inputPlain: string, outputHtml: string): boolean {
+    const decode = (s: string) =>
+      s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
+    const flat = (s: string) => decode(s).replace(/<[^>]+>/g, '').replace(/\s+/g, '');
+    const input = flat(inputPlain);
+    const output = flat(outputHtml);
+    if (!input) return true;
+    if (output.length > input.length + Math.ceil(input.length * 0.6) + 150) return false;
+    // 分块边界=句读+空白（无句读的并列短行按行成块——块间插入编号不影响块内字符连续性）
+    const chunks = decode(inputPlain)
+      .replace(/<[^>]+>/g, ' ')
+      .split(/[。！？；;\n]+|\s+/)
+      .map((c) => c.replace(/^[\s、,，.．)）]/, '').trim())
+      .filter((c) => c.length >= 4);
+    return chunks.every((c) => output.includes(c));
+  }
+
+  /** br 串行编号项拆独立段（稳健性复审 I-5，2026-12-10）：≥2 个 <br/> 分段且 ≥2 段以编号
+ *  起始（1./1）/（1）/①/一、等形态）即视为枚举串行，拆成独立 <p>（逐字不改号）——
+ *  前端读端归一的存量改号规则（br 行首「N.」→「N）」）不再被 AI 结果触发。 */
+  private splitNumberedBrParagraphs(html: string): string {
+    const numberedStart = /^(?:[（(]?\d+[）)、.．]|[①②③④⑤⑥⑦⑧⑨⑩]|[一二三四五六七八九十]+[、）)])/;
+    return html.replace(/<p([^>]*)>([\s\S]*?)<\/p>/g, (whole, attrs: string, inner: string) => {
+      if (!/<br\s*\/?>/i.test(inner)) return whole;
+      const parts = inner.split(/<br\s*\/?>/i);
+      const numbered = parts.filter((p) => numberedStart.test(p.replace(/<[^>]+>/g, '').trim()));
+      if (parts.length < 2 || numbered.length < 2) return whole;
+      return parts.map((p) => `<p${attrs}>${p}</p>`).join('');
+    });
   }
 
   /** 居中标题段规范化补写（2026-12-10 用户裁定「必须将标题写出来」）：正文三模式输出统一
@@ -2996,6 +3120,30 @@ stageMatch 字段需要输出两部分判断结果：
     if (!t) return html;
     const escaped = t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     return `<p class="ann-prose-title">${escaped}</p>${html.trim() ? html : ''}`;
+  }
+
+  /** 结尾落款块确定性补写（2026-12-10 用户裁定「若有发布单位，右下角还需要落款和日期」——
+ *  参考采购/中标公告发布格式）：右对齐两行——单位名 + YYYY年M月D日（无前导零）。
+ *  正文已含单位名（模型已写/用户原文已有）不重复补；发布单位为空不落款；
+ *  日期取 publishDate（YYYY-MM-DD），缺省按北京时间当天。style 属性消毒白名单保留。 */
+  private ensureSignatureBlock(html: string, publisherName: string, publishDate: string): string {
+    const name = (publisherName || '').trim();
+    if (!name) return html;
+    // 已有落款不重复补（稳健性 2026-12-10「确保稳健」双判）：①单位名精确命中；②模型写的
+    // 落款措辞可能与单位名有出入（加空格/简写）——正文已含右对齐段 + 日期行形态即视为已落款
+    if (html.includes(name)) return html;
+    const plain = html.replace(/<[^>]+>/g, '');
+    if (/text-align:\s*right/i.test(html) && /\d{4}年\d{1,2}月\d{1,2}日/.test(plain)) return html;
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((publishDate || '').trim());
+    const now = m
+      ? { y: +m[1], mo: +m[2], d: +m[3] }
+      : (() => {
+          // 缺省按北京时间当天（墙上时间 +8 口径）
+          const beijing = new Date(Date.now() + 8 * 3600 * 1000);
+          return { y: beijing.getUTCFullYear(), mo: beijing.getUTCMonth() + 1, d: beijing.getUTCDate() };
+        })();
+    const escaped = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `${html}<p style="text-align:right">${escaped}</p><p style="text-align:right">${now.y}年${now.mo}月${now.d}日</p>`;
   }
 
   /** 评分标准结构化生成（2026-12-01 一体化 spec Task 3）：替代旧四列文本通路——

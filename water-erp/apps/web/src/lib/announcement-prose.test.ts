@@ -150,3 +150,18 @@ test("归一幂等（2026-12-09 正文 AI 格式化回填前提）：二次归�
     assert.equal(twice, once, `二次归一应稳定：${once}`);
   }
 });
+
+test("稳健性 I-2 前端对位（2026-12-10 复审）：规范标题段（ann-prose-title 类）不再被拆——实体标题不误拆两段、往返幂等", () => {
+  const canonical = '<p class="ann-prose-title">关于A&amp;B公司采购公告延期开标的通知</p><p>正文第一段。</p>';
+  const once = normalizeAnnouncementContentHtml(canonical, "关于A&B公司采购公告延期开标的通知");
+  assert.equal(once, canonical, "带类规范标题段应原样返回（不再启发式拆分）");
+  const twice = normalizeAnnouncementContentHtml(once, "关于A&B公司采购公告延期开标的通知");
+  assert.equal(twice, once);
+});
+
+test("稳健性 I-2：无类粘连段含实体标题 → 解码比对命中拆分，回写转义保持合法 HTML", () => {
+  const html = "<p>关于A&amp;B公司系统升级的通知各位同事：本周六升级。</p><p>正文。</p>";
+  const out = normalizeAnnouncementContentHtml(html, "关于A&B公司系统升级的通知");
+  assert.ok(out.includes('<p class="ann-prose-title">关于A&amp;B公司系统升级的通知</p>'), out);
+  assert.ok(out.includes("<p>各位同事：本周六升级。</p>"), out);
+});

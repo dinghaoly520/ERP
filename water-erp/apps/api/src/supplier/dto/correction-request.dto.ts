@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, Matches, Length, MaxLength, IsOptional, IsArray, ValidateNested, ArrayMinSize, ArrayMaxSize, IsEmail, IsDateString, IsUUID } from 'class-validator';
+import { IsString, IsNotEmpty, Matches, Length, MaxLength, IsOptional, IsArray, ValidateNested, ArrayMinSize, ArrayMaxSize, IsEmail, IsDateString, IsUUID, IsInt, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { RegisterContactDto } from './register-contact.dto';
 import { CreateQualificationDto } from './create-qualification.dto';
@@ -38,6 +38,9 @@ export class CorrectionSubmitDto {
   @IsString() @IsOptional() @MaxLength(100) industry?: string;
   @IsDateString() @IsOptional() establishedDate?: string;
   @IsString() @IsOptional() @MaxLength(1000) companyProfile?: string;
+  /** 社保参保人数（2026-12-10 企业信用步；补正由前端必填，DTO 可选防旧壳无值） */
+  @IsInt() @Min(1) @IsOptional()
+  socialInsuranceHeadcount?: number;
   @IsString() @IsOptional() @Matches(/^1[3-9]\d{9}$/, { message: '法人联系电话须为 11 位手机号' }) legalPersonPhone?: string;
   @IsEmail() @IsOptional() companyEmail?: string;
   @IsString() @IsOptional() @MaxLength(200) companyWebsite?: string;

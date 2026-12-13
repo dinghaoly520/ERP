@@ -149,6 +149,10 @@ export function aiGenerateAnnouncementBody(payload: {
   typeLabel: string;
   currentValue: string;
   siblings: Record<string, string>;
+  /** 发布单位名（2026-12-10 用户裁定）：非空时服务端补结尾右对齐落款（单位名+日期） */
+  publisherName?: string;
+  /** 发布日期 YYYY-MM-DD（落款日期；缺省服务端按北京时间当天） */
+  publishDate?: string;
 }): Promise<{ content: string }> {
   return api.post('/ai/announcement-body-generate', payload);
 }

@@ -15,7 +15,7 @@ import { stripComments } from "./__tests__/helpers/strip-comments";
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const flatOf = (src: string) => stripComments(src).replace(/\s+/g, " ");
 
-const modal = flatOf(read("../components/supplier/review-center-modal.tsx"));
+const modal = flatOf(read("../components/supplier/registration-material-sections.tsx")); // 2026-12-10 分节抽成共用组件
 const detail = flatOf(read("../app/(main)/supplier/[id]/page.tsx"));
 
 test("注册审核中心：业绩空态不再说选填，证明文件按 kind 兜底命名", () => {

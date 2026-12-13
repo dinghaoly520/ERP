@@ -19,7 +19,7 @@ import { ConvertToRegularDto } from './dto/convert-to-regular.dto';
 import { buildClarificationReplyCanonical, buildClarificationReplyCanonicalV2 } from './clarification-reply.util';
 import { buildOpeningConfirmCanonical, buildOpeningConfirmCanonicalV2, computeOpeningRecordHash } from './opening-confirm-signature.util';
 import { ClarificationReplyDraftDto, SubmitClarificationReplyDto } from './dto/clarification-reply.dto';
-import { isSupplierChangeAllowedField, supplierChangeFieldLabel } from '../supplier/supplier-change-fields';
+import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChangeFieldLabel } from '../supplier/supplier-change-fields';
 import { assertCreditCodeChangeable } from '../supplier/credit-code-change.util';
 import { resolveEnvelopeVersion } from './envelope-version.util';
 import { assertStagedAssetIntact } from './staged-asset-gate.util';
@@ -29,6 +29,9 @@ import { unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
 import { sealField, openField } from '../common/crypto/field-crypto';
 import { sealChangeValue, openChangeValue } from '../supplier/change-record-pii';
 import { captureChangeOldValue } from '../supplier/change-old-value.util';
+import { CONVERT_PAYLOAD_VERSION, validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned } from '../supplier/convert-to-regular.util';
+import { assertNoPendingChange } from '../supplier/change-request-duplicate.util';
+import { assertPerformanceChangeAcceptable, loadExistingPerformances, parsePerformanceChangeRows } from '../supplier/performance-change-rules.util';
 import { openPii, openPiiForMask, sealPii, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { assertContactPhonesUnique, assertPrimaryContactMatchesAccount } from '../supplier/contact-phone-unique';
 import { SignatureService } from '../common/crypto/signature.service';
@@ -1243,7 +1246,8 @@ export class SupplierPortalService {
     }
     // B4-2（2026-09-30）：注册必传材料删除保护——资质修改不走审核（即删即生效），
     // 此前营业执照/法人身份证扫描件可一键删除，且「法定代表人身份证」不在维护端词表、删后永不可补
-    if (['营业执照', '法定代表人身份证'].includes(qualification.type)) {
+    // 2026-12-10 企业信用步必传材料同款保护（信用中国截图/纳税证明/社保缴纳证明）
+    if (['营业执照', '法定代表人身份证', '信用中国截图', '纳税证明', '社保缴纳证明'].includes(qualification.type)) {
       throw new BadRequestException({
         error: `「${qualification.type}」为入驻必传材料，不可删除；如需更新请上传新件后联系管理员替换`,
         code: 'REQUIRED_QUAL_PROTECTED',
@@ -1280,6 +1284,22 @@ export class SupplierPortalService {
     // 字段白名单校验
     if (!isSupplierChangeAllowedField(dto.fieldName)) {
       throw new BadRequestException({ error: '该字段不允许通过变更申请修改', code: 'FIELD_NOT_ALLOWED' });
+    }
+
+    // 社保参保人数（2026-12-10 企业信用步）：提交时点校验正整数——非法值当场拒收，
+    // 不落一条注定审批失败的悬死记录（审批时点另有同款校验，不信任提交时点）
+    if (dto.fieldName === 'socialInsuranceHeadcount' && parseHeadcountChangeValue(dto.newValue) === null) {
+      throw new BadRequestException({ error: '社保参保人数须为正整数', code: 'INVALID_HEADCOUNT' });
+    }
+
+    // 同字段已有待审变更时拒绝（2026-12-10 用户裁定「拦下重复提交」）：与 :3005 直连路由同一把尺——
+    // 此前只有那条路由有这道闸，门户这条漏了，可以反复提交同一字段、审批列表出现两套一样的记录
+    await assertNoPendingChange(this.prisma, supplierId, dto.fieldName);
+
+    // 业绩变更口径（2026-12-10 用户裁定「新增按注册口径，存量不强制」）：提交时点按接口侧的尺校验，
+    // 此前只靠页面把关，直接调接口仍能提交简略的新增业绩；审批时点用原值快照再校一遍
+    if (dto.fieldName === 'performances') {
+      assertPerformanceChangeAcceptable(parsePerformanceChangeRows(dto.newValue), await loadExistingPerformances(this.prisma, supplierId));
     }
 
     // 统一社会信用代码四闸（2026-11-10 放开变更）：格式/同值/全库查重/登录名占用——
@@ -4610,7 +4630,7 @@ export class SupplierPortalService {
     const basicTotal = 17;
     let basicFilled = 0;
     const basicItems: Array<[string, any, number]> = [
-      ['企业名称', supplier.name, 3],
+      ['公司名称', supplier.name, 3],
       ['统一社会信用代码', supplier.creditCode, 3],
       ['机构代码', supplier.organizationCode, 3],
       ['公司体制类型', supplier.enterpriseType, 2],
@@ -4619,14 +4639,14 @@ export class SupplierPortalService {
       ['法人联系电话', supplier.legalPersonPhone, 3],
       ['注册地址', supplier.registeredAddress, 2],
       ['详细地址', supplier.detailedAddress, 3],
-      ['经营范围', supplier.businessScope, 2],
-      ['公司logo', supplier.logoUrl, 3],
+      ['主要经营业务范围', supplier.businessScope, 2],
+      ['公司标志', supplier.logoUrl, 3],
       ['国别', supplier.country, 3],
       ['所属行政区域', supplier.region, 3],
-      ['注册资本', supplier.registeredCapital, 2],
-      ['所属行业', supplier.industry, 3],
+      ['注册资金', supplier.registeredCapital, 2],
+      ['所属的国民经济行业', supplier.industry, 3],
       ['公司邮箱', supplier.companyEmail, 3],
-      ['公司官网', supplier.companyWebsite, 3],
+      ['公司官网地址', supplier.companyWebsite, 3],
     ];
     for (const [label, value, pts] of basicItems) {
       if (value !== null && value !== undefined && String(value).trim() !== '') { basicScore += pts; basicFilled++; }
@@ -4783,25 +4803,18 @@ export class SupplierPortalService {
     const supplier = await this.prisma.supplier.findUnique({ where: { userId } });
     if (!supplier) throw new BadRequestException({ error: '供应商信息不存在', code: 'NOT_FOUND' });
     if (!supplier.isTemporary) throw new BadRequestException({ error: '非临时供应商无需转正', code: 'NOT_TEMPORARY' });
+    // 2026-12-10 用户裁定「转为正式供应商就必须提供完整数据」：提交时点即按完整口径逐项校验，
+    // 查重与材料文件归属一并前置——不留「提交成功、审批时才炸」的悬死记录
+    const { data } = validateConvertToRegularPayload(dto, { allowLegacy: false });
+    await assertConvertDuplicates(this.prisma, supplier.id, data!);
+    await assertConvertFilesOwned(this.prisma, userId, data!);
     const record = await this.prisma.supplierChangeRecord.create({
       data: {
         supplierId: supplier.id,
         fieldName: 'convertToRegular',
         fieldLabel: '临时转正式',
-        // PII（法人身份证/联系人手机邮箱）在 JSON 内密封落库（等保+密评）；审批应用端拆封
-        newValue: sealChangeValue('convertToRegular', JSON.stringify({
-          enterpriseType: dto.enterpriseType,
-          legalPerson: dto.legalPerson,
-          // B2-4（2026-09-30）：转正采集法人身份证号+扫描件（与正式注册同口径）
-          legalPersonIdCard: dto.legalPersonIdCard,
-          legalIdFileUrl: dto.legalIdFileUrl,
-          registeredAddress: dto.registeredAddress,
-          businessScope: dto.businessScope,
-          creditCode: dto.creditCode,
-          contacts: dto.contacts,
-          qualifications: dto.qualifications,
-          tags: dto.tags,
-        })) as string,
+        // PII（法人身份证/法人电话/公司邮箱/联系人证号手机邮箱/银行账号）在 JSON 内密封落库（等保+密评）；审批应用端拆封
+        newValue: sealChangeValue('convertToRegular', JSON.stringify({ ...data!, schemaVersion: CONVERT_PAYLOAD_VERSION })) as string,
         status: 'PENDING',
       },
     });

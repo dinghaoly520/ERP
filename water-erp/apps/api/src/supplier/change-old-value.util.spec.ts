@@ -66,3 +66,12 @@ describe('captureChangeOldValue — 聚合字段原值快照', () => {
     expect(await captureChangeOldValue(prisma, 's1', 'logoUrl', undefined)).toBeNull();
   });
 });
+
+/** 社保参保人数是 Int 列（2026-12-10 企业信用步）：简单字段原值只透传字符串，数字列不转串则审批端原值恒空。 */
+describe('captureChangeOldValue — 社保参保人数（Int 列转串）', () => {
+  it('数字转串；空值仍为 null', async () => {
+    const { prisma } = mockPrisma();
+    expect(await captureChangeOldValue(prisma, 's1', 'socialInsuranceHeadcount', 36)).toBe('36');
+    expect(await captureChangeOldValue(prisma, 's1', 'socialInsuranceHeadcount', null)).toBeNull();
+  });
+});

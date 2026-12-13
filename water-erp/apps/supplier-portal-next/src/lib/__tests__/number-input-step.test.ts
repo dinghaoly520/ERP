@@ -84,7 +84,7 @@ const sample = (file: string, raw: string): Source => remember({ file, raw, src:
  *  带标签名的登记不比数目——包装件还在不在、内部还展不展开，由 wrapperInner 把关。 */
 const TYPE_FROM_CALLER: Array<[file: string, wrapperTag: string, why: string]> = [
   ["components/ui.tsx", "SpInput", "SpInput 的内部实现：把 rest 原样转给 <input>"],
-  ["app/register/page.tsx", "", "inp 辅助函数：那个 <input> 展开的是它的一个参数"],
+  ["components/registration/registration-wizard.tsx", "", "inp 辅助函数：那个 <input> 展开的是它的一个参数（2026-12-10 注册向导抽成共用组件，转正同用）"],
   ["app/register-temporary/page.tsx", "", "inp 辅助函数：同注册页"],
 ];
 /** 样本那条用例（排在最后、查那几个取属性的函数）自带的登记：样本靠它，不靠真实登记表。不然两条报错会来回打架——「判不了的都登记了」那条按真实登记

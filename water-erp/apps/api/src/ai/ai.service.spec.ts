@@ -676,7 +676,7 @@ describe('AiService', () => {
 
       const [system, user, temperature, , , options] = (service as any).llm.chatJson.mock.calls[0];
       expect(system).toContain('影响范围、功能变化、时间安排、操作指引');
-      expect(system).toContain('一、→（一）→1.→（1）');
+      expect(system).toContain('大点「一、」；一级子点「1.」；二级子点「1）」'); // 2026-12-10 用户裁定：子点编号 1./1）
       expect(system).toContain('首段写居中标题段 <p class="ann-prose-title">公告标题</p>');
       expect(system).toContain('ann-prose-h');
       expect(system).toContain('不得编造');
@@ -749,14 +749,72 @@ describe('AiService', () => {
       expect(res.content.split('关于XX系统升级的通知').length).toBe(2);
     });
 
-    it('标题打头的长正文段（>60 字，非纯标题行）不误剥；标题段照常补写在最前', async () => {
+    it('标题打头带余文的长段（稳健性 I-1/I-2 新语义）：剥标题前缀、余文保留成段（无 60 字硬闸，不再整段误删）', async () => {
       const longPara = `关于XX系统升级的通知${'详'.repeat(60)}`; // 标题打头但整段 70 字
       (service as any).llm.chatJson.mockResolvedValue({
         content: `<p>${longPara}</p><p>第二节。</p>`,
       });
       const res = await service.generateAnnouncementBodyContent(basePayload);
       expect(res.content.startsWith('<p class="ann-prose-title">关于XX系统升级的通知</p>')).toBe(true);
-      expect(res.content).toContain(longPara);
+      expect(res.content).toContain(`<p>${'详'.repeat(60)}</p>`); // 余文成段保留（旧实现整段删）
+    });
+
+    it('稳健性 I-1：首段=标题+余文（「停机通知已于本周六执行完毕。」形态）→ 余文保留不丢段', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: '<p>停机通知已于本周六执行完毕。</p><p>正文。</p>',
+      });
+      const res = await service.generateAnnouncementBodyContent({ ...basePayload, title: '停机通知' });
+      expect(res.content.startsWith('<p class="ann-prose-title">停机通知</p>')).toBe(true);
+      expect(res.content).toContain('<p>已于本周六执行完毕。</p>'); // 余文保留
+    });
+
+    it('稳健性 I-2：超长标题（>60 字）与含实体标题（A&B）的回显段都剥净、不逐次累积', async () => {
+      const longTitle = `关于${'某'.repeat(60)}系统升级的通知`; // 68 字
+      (service as any).llm.chatJson.mockResolvedValue({ content: `<p>${longTitle}</p><p>正文。</p>` });
+      const r1 = await service.generateAnnouncementBodyContent({ ...basePayload, title: longTitle });
+      // 第二次以第一次产物为输入（往返幂等）
+      (service as any).llm.chatJson.mockClear();
+      (service as any).llm.chatJson.mockResolvedValue({ content: r1.content });
+      const r2 = await service.generateAnnouncementBodyContent({ ...basePayload, mode: 'format', title: longTitle, currentValue: r1.content });
+      expect(r2.content.match(new RegExp(longTitle, 'g'))).toHaveLength(1); // 恰一处（规范标题段）
+
+      const entityTitle = '关于A&B公司系统升级的通知';
+      (service as any).llm.chatJson.mockClear();
+      (service as any).llm.chatJson.mockResolvedValue({ content: `<p>关于A&amp;B公司系统升级的通知</p><p>正文。</p>` });
+      const r3 = await service.generateAnnouncementBodyContent({ ...basePayload, title: entityTitle });
+      expect(r3.content.match(/关于A&amp;B公司系统升级的通知/g)).toHaveLength(1);
+      expect(r3.content.startsWith('<p class="ann-prose-title">关于A&amp;B公司系统升级的通知</p>')).toBe(true);
+    });
+
+    it('稳健性 I-3：format 逐字闸——模型漏段/改字不过闸，3 次皆不过抛错不回填', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>第一句原样。</p><p>模型编造的整段新内容，原文没有。</p>' });
+      await expect(service.generateAnnouncementBodyContent({
+        ...basePayload, mode: 'format', currentValue: '<p>第一句原样。</p><p>第二句被模型弄丢了。</p>',
+      })).rejects.toThrow('未逐字保留原文');
+    });
+
+    it('稳健性 I-3：format 合规输出（原句全在、仅加编号/标题/落款）过闸正常回填', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: '<p>一、操作指引</p><p>1.第一项。</p><p>2.第二项。</p><p>特此通知。</p>',
+      });
+      const res = await service.generateAnnouncementBodyContent({
+        ...basePayload, mode: 'format', currentValue: '<p>一、操作指引</p><p>第一项。</p><p>第二项。</p><p>特此通知。</p>',
+      });
+      expect(res.content).toContain('1.第一项。');
+      expect(res.content).toContain('2.第二项。');
+    });
+
+    it('稳健性 I-5：br 串行编号项在服务端拆独立段且不改号（前端读端归一不再触发改号）', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: '<p>一、操作指引</p><p>1.第一项<br/>2.第二项<br/>3.第三项</p>',
+      });
+      const res = await service.generateAnnouncementBodyContent({
+        ...basePayload, mode: 'format', currentValue: '<p>一、操作指引</p><p>第一项<br/>第二项<br/>第三项</p>',
+      });
+      expect(res.content).toContain('<p>1.第一项</p>');
+      expect(res.content).toContain('<p>2.第二项</p>');
+      expect(res.content).toContain('<p>3.第三项</p>');
+      expect(res.content).not.toContain('2）');
     });
 
     it('公告标题为空 → 不补标题段（正文原样开头）', async () => {
@@ -764,6 +822,57 @@ describe('AiService', () => {
       const res = await service.generateAnnouncementBodyContent({ ...basePayload, title: '' });
       expect(res.content.startsWith('<p>一、影响范围</p>')).toBe(true);
       expect(res.content).not.toContain('ann-prose-title');
+    });
+
+    it('结尾落款（2026-12-10 用户裁定）：发布单位非空 → 结尾补右对齐两行（单位名+日期，日期无前导零）', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、影响范围</p><p>特此通知。</p>' });
+      const res = await service.generateAnnouncementBodyContent({
+        ...basePayload, publisherName: '四川水发勘测设计研究有限公司', publishDate: '2026-12-05',
+      });
+      expect(res.content.endsWith('<p style="text-align:right">四川水发勘测设计研究有限公司</p><p style="text-align:right">2026年12月5日</p>')).toBe(true);
+    });
+
+    it('结尾落款：发布单位为空 → 不落款；正文已含单位名（模型已写/原文自带）→ 不重复补', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、影响范围</p>' });
+      const noPub = await service.generateAnnouncementBodyContent(basePayload);
+      expect(noPub.content).not.toContain('text-align:right');
+
+      (service as any).llm.chatJson.mockClear();
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: '<p>一、影响范围</p><p style="text-align:right">四川水发勘测设计研究有限公司</p><p style="text-align:right">2026年10月19日</p>',
+      });
+      const already = await service.generateAnnouncementBodyContent({
+        ...basePayload, publisherName: '四川水发勘测设计研究有限公司', publishDate: '2026-12-05',
+      });
+      expect(already.content.match(/四川水发勘测设计研究有限公司/g)).toHaveLength(1); // 不重复
+      expect(already.content).toContain('2026年10月19日'); // 模型写的落款日期原样保留
+    });
+
+    it('format 模式子点编号（2026-12-10 用户裁定）：提示词含一级 1./二级 1）套号规则 + 逐字保留的编号例外 + 枚举独立段落约束', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '<p>一、操作指引</p><p>1.第一项</p><p>2.第二项</p>' });
+      await service.generateAnnouncementBodyContent({ ...basePayload, mode: 'format', currentValue: '<p>一、操作指引</p><p>第一项</p><p>第二项</p>' });
+      const [system] = (service as any).llm.chatJson.mock.calls[0];
+      expect(system).toContain('一级子点套「1. 2. 3.」');
+      expect(system).toContain('二级子点套「1）2）3）」');
+      expect(system).toContain('层次编号标记（一、/1./1）等序数）与结尾落款块属排版结构要素');
+      expect(system).toContain('枚举子点每项独立 <p>');
+    });
+
+    it('稳健性（2026-12-10）：模型输出裹 ```html 围栏 → 消毒前剥掉，反引号残渣不进正文', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({ content: '```html\n<p>一、影响范围</p>\n<p>正文。</p>\n```' });
+      const res = await service.generateAnnouncementBodyContent(basePayload);
+      expect(res.content).not.toContain('```');
+      expect(res.content).toContain('<p>一、影响范围</p>');
+    });
+
+    it('稳健性：落款查重双判——正文已有右对齐段+日期行（单位措辞与字段有出入）→ 不重复补落款', async () => {
+      (service as any).llm.chatJson.mockResolvedValue({
+        content: '<p>一、影响范围</p><p style="text-align:right">四川水发勘测设计研究院（简写）</p><p style="text-align:right">2026年10月19日</p>',
+      });
+      const res = await service.generateAnnouncementBodyContent({
+        ...basePayload, publisherName: '四川水发勘测设计研究有限公司', publishDate: '2026-12-05',
+      });
+      expect((res.content.match(/text-align:right/g) || []).length).toBe(2); // 模型写的两行，未重复补
     });
 
     it('optimize/format 且正文为空 → 前置拒绝（不触达 LLM）', async () => {

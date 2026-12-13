@@ -123,3 +123,33 @@ test("正文双按钮贴最右（2026-12-10 用户裁定）：新建页 legend �
   const editFlex = editPage.includes("mb-1.5 flex items-center justify-between gap-2");
   assert.ok(editFlex, "编辑页正文头应 justify-between（label 左、按钮组右）");
 });
+
+test("编辑器公文排版 WYSIWYG（2026-12-10 用户裁定「标题加粗居中/段落缩进/大点加粗」）：两页 contentClassName + 规则注入两件配套（单一源共享常量）", () => {
+  for (const [name, page] of [["新建页", newPage], ["编辑页", editPage]] as const) {
+    assert.ok(
+      page.includes("NOTICE_DOC_CONTENT_CSS"),
+      `${name}应引入公文排版 CSS 常量（缺了则 AI 输出类名齐全但渲染无样式——新建页 2026-12-10 实录）`,
+    );
+    assert.ok(
+      page.includes("<style>{NOTICE_DOC_CONTENT_CSS}</style>"),
+      `${name}应注入公文排版规则`,
+    );
+    assert.ok(
+      page.includes('contentClassName="notice-doc-content"'),
+      `${name}编辑器应挂 notice-doc-content`,
+    );
+  }
+});
+
+test("正文 AI 载荷带落款要素（2026-12-10 用户裁定「若有发布单位，右下角需要落款和日期」）：两页传 publisherName+publishDate，新建页平台级不落款", () => {
+  assert.ok(
+    newPage.includes("publisherName: publisherChoice === '__platform__'"),
+    "新建页：发布单位=admin 选定/登录人公司名，平台级（__platform__）不落款",
+  );
+  assert.ok(newPage.includes("publishDate,"), "新建页应传发布日期");
+  assert.ok(
+    editPage.includes("publisherName: ann.companyName || ''"),
+    "编辑页：发布单位=公告归属快照（编辑不改归属）",
+  );
+  assert.ok(editPage.includes("publishDate,"), "编辑页应传发布日期");
+});

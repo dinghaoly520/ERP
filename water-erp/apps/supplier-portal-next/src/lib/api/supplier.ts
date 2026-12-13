@@ -336,15 +336,42 @@ export const supplierApi = {
     return api.post<any>("/supplier-portal/change-password", { oldPassword, newPassword }, { silent: true });
   },
 
-  /** 临时供应商申请转为正式（补全企业+联系人+资质资料，提交审批） */
-  convertToRegular(data: {
-    enterpriseType: string; legalPerson: string; legalPersonIdCard: string; legalIdFileUrl: string; registeredAddress: string; businessScope: string; creditCode: string;
-    contacts: { name: string; phone: string; email?: string; isPrimary?: boolean }[];
-    qualifications: { type: string; name: string; fileUrl?: string; validFrom?: string; validTo?: string }[];
-  }) {
-    return api.post<any>("/supplier-portal/convert-request", data);
+  /** 临时供应商申请转为正式（2026-12-10 用户裁定「必须提供完整数据」：入参与正式注册六步同构，提交审批） */
+  convertToRegular(data: ConvertToRegularPayload) {
+    return api.post<any>("/supplier-portal/convert-request", data, { silent: true });
   },
 };
+
+/** 转为正式供应商的入参：与正式注册向导去掉「身份与账号」后的五步同构（:3004 转正页复用同一套向导组装） */
+export interface ConvertToRegularPayload {
+  /** 载荷版本（CONVERT_PAYLOAD_VERSION）：服务端只对当前版本按完整口径校验 */
+  schemaVersion: number;
+  enterpriseType: string;
+  legalPerson: string;
+  legalPersonIdCard: string;
+  registeredAddress: string;
+  businessScope: string;
+  creditCode: string;
+  country: string;
+  region: string;
+  detailedAddress: string;
+  industry: string;
+  establishedDate: string;
+  /** 纯数字（不带单位），服务端入库时拼「万元」 */
+  registeredCapital: string;
+  companyProfile: string;
+  logoUrl?: string;
+  legalPersonPhone?: string;
+  companyEmail?: string;
+  companyWebsite?: string;
+  socialInsuranceHeadcount: number;
+  tags: string[];
+  contacts: { name: string; gender: string; phone: string; idCard: string; email: string; position: string; isPrimary: boolean }[];
+  /** 营业执照居首；法定代表人身份证正反面在同一行（主文件 + attachments）；信用材料随行 */
+  qualifications: { type: string; name: string; fileUrl: string; attachments?: { name: string; url: string }[]; validFrom?: string; validTo?: string }[];
+  bankAccounts: { accountName: string; bankName: string; bankBranch?: string; accountNo: string; isDefault: boolean }[];
+  performances: { projectName: string; clientName: string; contractAmount: string; signDate: string; description: string; proofFiles: { name: string; url: string; kind?: string }[] }[];
+}
 
 
 /** 已完成项目行（合作历史：ARCHIVED 归档 / ABORTED 流标） */

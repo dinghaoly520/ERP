@@ -7,6 +7,8 @@
  * （2026-12-02 起提交的变更才落，存量记录无）时进一步给出「新增/移除 N 项」行级摘要。
  */
 
+import { summarizeConvertPayload } from './convert-payload-view';
+
 export interface PerformanceRow {
   projectName: string;
   clientName?: string;
@@ -108,13 +110,8 @@ export function summarizeChangeValue(
     return v ? v.map(String).join('、') || '（空）' : raw;
   }
   if (F === 'convertToRegular') {
-    try {
-      const v = JSON.parse(raw) as Record<string, unknown>;
-      const quals = Array.isArray(v?.qualifications) ? v.qualifications.length : 0;
-      return `转正资料：联系人 ${Array.isArray(v?.contacts) ? v.contacts.length : 0} 人 · 资质 ${quals} 项`;
-    } catch {
-      return raw;
-    }
+    // 2026-12-10 转正完整载荷：摘要带业绩项数；旧版记录标明「旧版」（映射与判定见 convert-payload-view）
+    return summarizeConvertPayload(raw);
   }
   return raw;
 }

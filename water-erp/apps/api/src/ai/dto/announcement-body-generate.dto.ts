@@ -26,4 +26,13 @@ export class AnnouncementBodyGenerateDto {
   /** 已填写的结构化字段（label → value），作生成/优化的事实语料（服务端逐项截断 200 字） */
   @IsOptional() @IsObject()
   siblings?: Record<string, string>;
+
+  /** 发布单位名（2026-12-10 用户裁定「若有发布单位，右下角还需要落款和日期」）：非空时
+   *  服务端确定性补右对齐落款两行（单位名+日期）；空=平台级/未归属不落款 */
+  @IsOptional() @IsString() @MaxLength(200)
+  publisherName?: string;
+
+  /** 发布日期 YYYY-MM-DD（落款日期；缺省服务端按北京时间当天） */
+  @IsOptional() @IsString() @MaxLength(10)
+  publishDate?: string;
 }
