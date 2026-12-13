@@ -37,7 +37,7 @@ import { attachMinioErrorBridge } from '../common/minio-stream-bridge.util';
 const MAX_OUTER_BYTES = 500 * 1024 * 1024 + 32;
 // 2026-12-13（P0-2b）：改走 diskStorage + 单遍流式哈希上传，20×500MB 并发上传不再整文件驻留内存；
 // 无论成功或中途拒绝/异常，finally 必清理临时文件（由 UploadService 启动清扫兜底崩溃孤儿）。
-const STREAM_HIGH_WATER_MARK = 4 * 1024 * 1024;
+const STREAM_HIGH_WATER_MARK = 1024 * 1024; // 1 MiB 读缓冲：兼顾吞吐与 20 路并发低 RSS（<1GB）
 
 @ApiTags('CA 投标密文暂存')
 @Controller('supplier-portal/bid-submissions/:projectId/encrypted-assets')

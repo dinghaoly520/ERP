@@ -56,7 +56,7 @@ import * as crypto from 'crypto';
 /** 开标解密上传文件载荷：生产经 diskStorage 落盘走流式，单测与旧调用兼容内存 Buffer */
 export type DecryptUploadFile = Buffer | { path: string; size: number; length: number };
 
-const DECRYPT_STREAM_HWM = 4 * 1024 * 1024;
+const DECRYPT_STREAM_HWM = 1024 * 1024; // 1 MiB 读缓冲：兼顾吞吐与 20 路并发低 RSS（<1GB）
 const DECRYPT_ROLLBACK_GUARD_MS = 55_000;
 
 /** 供应商投标提交/草稿共用的可持久化字段 */
