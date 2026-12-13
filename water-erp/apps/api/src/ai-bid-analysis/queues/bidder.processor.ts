@@ -57,8 +57,10 @@ function mergeBidderUsage(
   return (merged ?? undefined) as Prisma.InputJsonValue | undefined;
 }
 
-/** 崩溃重投自愈阈值：高于在线 OCR 单批 15 分钟上限与 BullMQ 10 分钟 lockDuration，避免误抢跑仍在推进的大件 OCR */
-const BIDDER_STALE_RECLAIM_MS = 20 * 60 * 1000;
+/** 崩溃重投自愈阈值（4 分钟，严格低于 BullMQ 10 分钟 lockDuration − 5 分钟续约间隔）：
+ * 存活 worker 每 5 分钟自动续锁不会触发 stalledCounter；仅当 worker 崩溃失锁被 BullMQ 重投时
+ * （stalledCounter > 0 / attemptsStarted > 1 / attemptsMade > 0）才进入自愈认领。 */
+const BIDDER_STALE_RECLAIM_MS = 4 * 60 * 1000;
 const RECLAIMABLE_INTERMEDIATE_STATUSES: AiBidderStatus[] = [
   AiBidderStatus.OCR_PROCESSING,
   AiBidderStatus.OCR_COMPLETED,
@@ -121,23 +123,27 @@ export class BidderProcessor extends WorkerHost {
       const bidSupplierId = bidderResult.bidSupplierId;
       const task = bidderResult.task;
 
-      // F7（2026-08-28）+ P1-2（2026-12-13）认领守卫：
-      // - 首次投递（attemptsMade === 0）：严格只认领 PENDING→OCR_PROCESSING，防同 jobId 并发抢跑；
-      // - BullMQ 崩溃重投（attemptsMade > 0）：放行 PENDING 或停滞超 20 分钟的中间处理态自愈，
-      //   终态（COMPLETED/FAILED）与仍在活跃推进的中间态仍不被认领。
-      const claimWhere =
-        (job.attemptsMade ?? 0) > 0
-          ? {
-              id: bidderResultId,
-              OR: [
-                { status: AiBidderStatus.PENDING },
-                {
-                  status: { in: RECLAIMABLE_INTERMEDIATE_STATUSES },
-                  updatedAt: { lt: new Date(Date.now() - BIDDER_STALE_RECLAIM_MS) },
-                },
-              ],
-            }
-          : { id: bidderResultId, status: AiBidderStatus.PENDING };
+      // F7（2026-08-28）+ P1-2（2026-12-13）+ Critical #3 认领守卫：
+      // - 首次投递（未失锁且首次启动）：严格只认领 PENDING→OCR_PROCESSING，防同 jobId 并发抢跑；
+      // - BullMQ 崩溃/异常重投：worker SIGKILL/OOM 失锁重入队时 attemptsMade 仍为 0，
+      //   须同时检测 stalledCounter > 0 || attemptsStarted > 1 || attemptsMade > 0，
+      //   放行 PENDING 或停滞超 4 分钟的中间处理态自愈（终态 COMPLETED/FAILED 仍不被认领）。
+      const isRedelivery =
+        (job.stalledCounter ?? 0) > 0 ||
+        (job.attemptsStarted ?? 0) > 1 ||
+        (job.attemptsMade ?? 0) > 0;
+      const claimWhere = isRedelivery
+        ? {
+            id: bidderResultId,
+            OR: [
+              { status: AiBidderStatus.PENDING },
+              {
+                status: { in: RECLAIMABLE_INTERMEDIATE_STATUSES },
+                updatedAt: { lt: new Date(Date.now() - BIDDER_STALE_RECLAIM_MS) },
+              },
+            ],
+          }
+        : { id: bidderResultId, status: AiBidderStatus.PENDING };
       const claimed = await this.prisma.aiBidderResult.updateMany({
         where: claimWhere,
         data: { status: AiBidderStatus.OCR_PROCESSING },
@@ -251,8 +257,20 @@ export class BidderProcessor extends WorkerHost {
         return { requirementResponses, requirementEvidence };
       })();
 
-      const [{ keyInfo, extractedInfo }, { requirementResponses, requirementEvidence }] =
-        await Promise.all([extractPromise, matchPromise]);
+      // Important #7：allSettled 确保 extract 提前报错时等待并行 match 落定再落库 llmUsage 并抛出，
+      // 避免后台孤儿 LLM 调用跨入 BullMQ 重试占用并发槽位或造成用量统计不确定性
+      const [extractOutcome, matchOutcome] = await Promise.allSettled([
+        extractPromise,
+        matchPromise,
+      ]);
+      if (extractOutcome.status === 'rejected') {
+        throw extractOutcome.reason;
+      }
+      const { keyInfo, extractedInfo } = extractOutcome.value;
+      const { requirementResponses, requirementEvidence } =
+        matchOutcome.status === 'fulfilled'
+          ? matchOutcome.value
+          : { requirementResponses: [], requirementEvidence: NO_REQUIREMENT_EVIDENCE };
 
       const keyInfoUsage = mergeBidderUsage(bidderResult.llmUsage, [
         [KEY_INFO_USAGE_STAGE, keyInfoAcc.snapshot()],

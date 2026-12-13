@@ -43,6 +43,7 @@ import { DualEnvelopeService } from '../common/crypto/dual-envelope.service';
 import { canonicalJson, computeV3FieldsCommit } from '@water-erp/ukey';
 import type { DualEnvelope, EnvelopeRole, SealedFields, DualV3Envelope, V3Fields } from '@water-erp/ukey';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
+import { attachMinioErrorBridge } from '../common/minio-stream-bridge.util';
 import { BidBackupService, BackupFileRole, StagedBackup } from '../bid-backup/bid-backup.service';
 import { BidGateway } from '../bid/bid.gateway';
 import { isPeriodMismatch, isPriceMismatch, resolveExpectedInYuan, resolveDisplayInYuan } from '../bid/opening-compare.util';
@@ -3587,16 +3588,21 @@ export class SupplierPortalService {
           try {
             const body = Buffer.isBuffer(file)
               ? file
-              : (readStream = createReadStream(file.path, { highWaterMark: DECRYPT_STREAM_HWM }));
+              : size === 0
+                ? Buffer.alloc(0)
+                : attachMinioErrorBridge(
+                    (readStream = createReadStream(file.path, { highWaterMark: DECRYPT_STREAM_HWM })),
+                  );
             await minioClient.putObject(MINIO_BUCKET, objectKeyOf(role), body, size, {
               'Content-Type': 'application/octet-stream',
             });
           } catch (err) {
-            readStream?.destroy();
             this.logger.error(`decrypt-upload MinIO putObject failed: ${objectKeyOf(role)}`, (err as Error).stack);
             gateError = '文件存储失败，请重试';
             gateAttribution = 'PLATFORM';
             break;
+          } finally {
+            readStream?.destroy();
           }
         }
       }

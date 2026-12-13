@@ -1,4 +1,5 @@
 import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException, ConflictException, OnModuleInit } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { fileCategoryDefaults } from '@water-erp/shared';
@@ -86,6 +87,20 @@ export class UploadService implements OnModuleInit {
     }
     // 异步清扫上次进程异常退出遗留在专属临时目录的孤儿上传文件
     void cleanupStaleUploadTmpFiles().catch(() => {});
+  }
+
+  /**
+   * 定时清扫专属上传临时目录中的超期残留文件（Important #6）：
+   * 进程 OOM/SIGKILL 后秒级重启时，遗留文件尚不足 6 小时不会在 onModuleInit 立即清掉，
+   * 每小时定时补扫确保其超期后自动回收、不再长期占盘。
+   */
+  @Cron(CronExpression.EVERY_HOUR)
+  async cleanupUploadTmpCron(): Promise<number> {
+    const removed = await cleanupStaleUploadTmpFiles().catch(() => 0);
+    if (removed > 0) {
+      this.logger.log(`定时清扫上传临时目录超期孤儿文件 ${removed} 个`);
+    }
+    return removed;
   }
 
   /**

@@ -34,9 +34,7 @@ describe('minio.client 分片尺寸与请求超时', () => {
     delete process.env.MINIO_USE_SSL;
 
     jest.isolateModules(() => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const mod = require('./minio.client');
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { Client } = require('minio') as { Client: jest.Mock };
       expect(Client).toHaveBeenCalledTimes(1);
       const opts = Client.mock.calls[0][0];
@@ -51,9 +49,7 @@ describe('minio.client 分片尺寸与请求超时', () => {
   it('MINIO_PART_SIZE_MB 显式覆盖生效，低于 5MiB 钳位至 5MiB、高于 512MiB 钳位至 512MiB', () => {
     process.env.MINIO_PART_SIZE_MB = '16';
     jest.isolateModules(() => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const mod = require('./minio.client');
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { Client } = require('minio') as { Client: jest.Mock };
       expect(mod.MINIO_PART_SIZE_BYTES).toBe(16 * 1024 * 1024);
       const opts = Client.mock.calls[0][0];
@@ -64,9 +60,7 @@ describe('minio.client 分片尺寸与请求超时', () => {
     jest.clearAllMocks();
     process.env.MINIO_PART_SIZE_MB = '2';
     jest.isolateModules(() => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const mod = require('./minio.client');
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { Client } = require('minio') as { Client: jest.Mock };
       expect(mod.MINIO_PART_SIZE_BYTES).toBe(5 * 1024 * 1024);
       const opts = Client.mock.calls[0][0];
@@ -77,9 +71,7 @@ describe('minio.client 分片尺寸与请求超时', () => {
     jest.clearAllMocks();
     process.env.MINIO_PART_SIZE_MB = '1024';
     jest.isolateModules(() => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const mod = require('./minio.client');
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { Client } = require('minio') as { Client: jest.Mock };
       expect(mod.MINIO_PART_SIZE_BYTES).toBe(512 * 1024 * 1024);
       const opts = Client.mock.calls[0][0];
@@ -89,7 +81,6 @@ describe('minio.client 分片尺寸与请求超时', () => {
   });
 
   it('useSSL=true 时创建 https.Agent 实例', () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { createMinioTransportAgent } = require('./minio.client');
     const agent = createMinioTransportAgent(true, 1000);
     try {
@@ -99,8 +90,7 @@ describe('minio.client 分片尺寸与请求超时', () => {
     }
   });
 
-  it('真实 TCP 黑洞端口下在超时窗口内抛出 ETIMEDOUT 而非无限挂起', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+  it('真实 TCP 黑洞端口下在超时窗口内抛出 ETIMEDOUT 而非无限挂起（且异常文不含厂商名）', async () => {
     const { createMinioTransportAgent } = require('./minio.client');
     const actualMinio = jest.requireActual('minio') as typeof import('minio');
 
@@ -138,6 +128,7 @@ describe('minio.client 分片尺寸与请求超时', () => {
 
       expect(caught).not.toBeNull();
       expect(caught?.code).toBe('ETIMEDOUT');
+      expect(caught?.message).not.toMatch(/MinIO/i);
       expect(elapsed).toBeLessThan(1500);
     } finally {
       agent?.destroy();
@@ -146,13 +137,22 @@ describe('minio.client 分片尺寸与请求超时', () => {
     }
   });
 
-  it('空闲 keepAlive 连接超时静默关闭（零 uncaughtException），后续请求仍正常 200', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+  it('空闲 keepAlive 连接超时真正回收（TCP 连接数 1→2，零 uncaughtException）且复用连接卡死仍触发 ETIMEDOUT', async () => {
     const { createMinioTransportAgent } = require('./minio.client');
 
+    let connCount = 0;
+    let stallNext = false;
+    const heldRes: http.ServerResponse[] = [];
     const server = http.createServer((_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      if (stallNext) {
+        heldRes.push(res);
+        return; // 故意不回包，模拟复用连接上服务端卡死
+      }
+      res.writeHead(200, { 'Content-Type': 'text/plain', Connection: 'keep-alive' });
       res.end('ok');
+    });
+    server.on('connection', () => {
+      connCount += 1;
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     let agent: http.Agent | undefined;
@@ -181,17 +181,45 @@ describe('minio.client 分片尺寸与请求超时', () => {
           req.end();
         });
 
+      // 1. 首次请求建立 TCP #1
       const r1 = await doGet();
       expect(r1).toEqual({ status: 200, body: 'ok' });
+      expect(connCount).toBe(1);
 
-      // 等待空闲池连接超过 200ms 超时窗口并被静默回收
+      // 2. 立即发第 2 次请求，复用 TCP #1（不建新连接），此时服务端卡死 → 必须触发 ETIMEDOUT（非 timeout=0 挂死）
+      stallNext = true;
+      let reusedErr: (Error & { code?: string }) | null = null;
+      let hangTimer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          doGet(),
+          new Promise<never>((_, rej) => {
+            hangTimer = setTimeout(() => rej(new Error('REUSED_SOCKET_HUNG')), 1500);
+          }),
+        ]);
+      } catch (err) {
+        reusedErr = err as Error & { code?: string };
+      } finally {
+        if (hangTimer) clearTimeout(hangTimer);
+      }
+      expect(connCount).toBe(1); // 确实复用了同一条 TCP 连接
+      expect(reusedErr?.code).toBe('ETIMEDOUT');
+
+      // 3. 恢复正常，发 r3 建立 TCP #2，随后空闲 > 200ms 令空闲池连接真正超时关闭，r4 须新建 TCP #3
+      stallNext = false;
+      const r3 = await doGet();
+      expect(r3).toEqual({ status: 200, body: 'ok' });
+      expect(connCount).toBe(2);
+
       await new Promise((r) => setTimeout(r, 350));
 
-      const r2 = await doGet();
-      expect(r2).toEqual({ status: 200, body: 'ok' });
+      const r4 = await doGet();
+      expect(r4).toEqual({ status: 200, body: 'ok' });
+      expect(connCount).toBe(3);
       expect(uncaught).toEqual([]);
     } finally {
       process.off('uncaughtException', onUncaught);
+      for (const r of heldRes) r.destroy();
       agent?.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

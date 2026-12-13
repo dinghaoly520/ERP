@@ -31,6 +31,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
 import { createDiskUploadStorage, unlinkQuietly } from '../common/upload-tmp.util';
+import { attachMinioErrorBridge } from '../common/minio-stream-bridge.util';
 
 // 500MiB + 32B（两层 CBC padding 余量）——对齐全库单文件 500MB 统一口径（upload/attachment-rules.ts ATTACHMENT_MAX_BYTES）
 const MAX_OUTER_BYTES = 500 * 1024 * 1024 + 32;
@@ -118,26 +119,38 @@ export class EncryptedAssetController {
           });
         }
         objectKey = `v3-staging/${projectId}/${supplier.id}/${Date.now()}-${randomUUID().slice(0, 8)}.outer`;
-        const hasher = createHash('sha256');
-        const hashTransform = new Transform({
-          transform(chunk, _enc, cb) {
-            hasher.update(chunk);
-            cb(null, chunk);
-          },
-        });
-        const readStream = fs.createReadStream(tmpPath, { highWaterMark: STREAM_HIGH_WATER_MARK });
-        readStream.on('error', (err) => hashTransform.destroy(err));
-        const uploadStream = readStream.pipe(hashTransform);
-        try {
-          await minioClient.putObject(MINIO_BUCKET, objectKey, uploadStream, outerBytes, {
-            'Content-Type': 'application/octet-stream',
+        if (outerBytes === 0) {
+          outerSha256 = createHash('sha256').digest('hex');
+          try {
+            await minioClient.putObject(MINIO_BUCKET, objectKey, Buffer.alloc(0), 0, {
+              'Content-Type': 'application/octet-stream',
+            });
+          } catch {
+            throw new BadRequestException({ error: '密文存储失败，请重试', code: 'STORAGE_FAILED' });
+          }
+        } else {
+          const hasher = createHash('sha256');
+          const hashTransform = new Transform({
+            transform(chunk, _enc, cb) {
+              hasher.update(chunk);
+              cb(null, chunk);
+            },
           });
-        } catch {
-          readStream.destroy();
-          hashTransform.destroy();
-          throw new BadRequestException({ error: '密文存储失败，请重试', code: 'STORAGE_FAILED' });
+          const readStream = fs.createReadStream(tmpPath, { highWaterMark: STREAM_HIGH_WATER_MARK });
+          readStream.on('error', (err) => hashTransform.destroy(err));
+          const uploadStream = attachMinioErrorBridge(readStream.pipe(hashTransform));
+          try {
+            await minioClient.putObject(MINIO_BUCKET, objectKey, uploadStream, outerBytes, {
+              'Content-Type': 'application/octet-stream',
+            });
+          } catch {
+            throw new BadRequestException({ error: '密文存储失败，请重试', code: 'STORAGE_FAILED' });
+          } finally {
+            readStream.destroy();
+            hashTransform.destroy();
+          }
+          outerSha256 = hasher.digest('hex');
         }
-        outerSha256 = hasher.digest('hex');
       } else {
         // 兼容直接传入内存 Buffer 的单测与调用方
         outerSha256 = createHash('sha256').update(file.buffer).digest('hex');

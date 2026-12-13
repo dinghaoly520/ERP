@@ -33,7 +33,7 @@ function attachSocketIdleTimeout(stream: Duplex, timeoutMs: number): void {
     const hasActiveRequest = Boolean(socket._httpMessage);
     if (hasActiveRequest) {
       const err = Object.assign(
-        new Error(`MinIO socket idle timeout after ${timeoutMs}ms`),
+        new Error(`Object storage socket idle timeout after ${timeoutMs}ms`),
         { code: 'ETIMEDOUT' },
       );
       socket.destroy(err);
@@ -45,12 +45,19 @@ function attachSocketIdleTimeout(stream: Duplex, timeoutMs: number): void {
 
 /**
  * 构建带真实 socket 空闲超时的 MinIO transportAgent。
- * minio@8.0.7 无 setDefaultTimeout 方法，必须经 transportAgent 的 createConnection 挂载 socket 超时。
+ * minio@8.0.7 无 setDefaultTimeout 方法，必须经 transportAgent 挂载 socket 超时：
+ * - super 传入 timeout 确保 keepSocketAlive 回池时不把 socket.timeout 重置为 0（无限）；
+ * - override reuseSocket 在连接复用出池时重设 socket.setTimeout(timeoutMs)，防止被服务端较短 Keep-Alive hint 覆写。
  */
 export function createMinioTransportAgent(
   useSSL: boolean,
   timeoutMs: number,
 ): http.Agent {
+  const baseOpts = {
+    keepAlive: true,
+    ...(timeoutMs > 0 ? { timeout: timeoutMs } : {}),
+  };
+
   if (useSSL) {
     class TimeoutHttpsAgent extends https.Agent {
       override createConnection(
@@ -63,8 +70,15 @@ export function createMinioTransportAgent(
         }
         return socket;
       }
+
+      override reuseSocket(socket: Duplex, req: http.ClientRequest): void {
+        super.reuseSocket(socket, req);
+        if (timeoutMs > 0 && typeof (socket as net.Socket).setTimeout === 'function') {
+          (socket as net.Socket).setTimeout(timeoutMs);
+        }
+      }
     }
-    return new TimeoutHttpsAgent({ keepAlive: true });
+    return new TimeoutHttpsAgent(baseOpts);
   }
 
   class TimeoutHttpAgent extends http.Agent {
@@ -78,8 +92,15 @@ export function createMinioTransportAgent(
       }
       return socket;
     }
+
+    override reuseSocket(socket: Duplex, req: http.ClientRequest): void {
+      super.reuseSocket(socket, req);
+      if (timeoutMs > 0 && typeof (socket as net.Socket).setTimeout === 'function') {
+        (socket as net.Socket).setTimeout(timeoutMs);
+      }
+    }
   }
-  return new TimeoutHttpAgent({ keepAlive: true });
+  return new TimeoutHttpAgent(baseOpts);
 }
 
 // 请求超时兜底（2026-11-20 终审 M3，2026-12-13 改真实 transportAgent）：

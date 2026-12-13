@@ -166,4 +166,38 @@ describe('bid-decrypt v3（Task10）', () => {
     const svc = mkSvc(prisma, dualV3Decrypt);
     await expect(svc.decryptOuter('proj-1', 'bs-1', 'user-1')).rejects.toThrow(BadRequestException);
   });
+
+  test('Critical #1：putObject 走 minio uploadStream pipe 语义（不监听源流 error）时，pass2 解密失败不挂死并原样抛 OUTER_HASH_MISMATCH', async () => {
+    const { minioClient } = require('../upload/minio.client');
+    const { Writable } = require('node:stream');
+    // 复现 minio@8.0.7 uploadStream：异步准备后 body.pipe(chunkier)，只监听 chunkier.on('error')
+    minioClient.putObject.mockImplementationOnce(async (_b: string, _k: string, body: Readable) => {
+      await new Promise((r) => setTimeout(r, 30));
+      const chunkier = new Writable({ write(_c: any, _e: any, cb: any) { cb(); } });
+      await new Promise<void>((resolve, reject) => {
+        body.pipe(chunkier).on('error', reject);
+        chunkier.on('finish', resolve).on('error', reject);
+      });
+    });
+    const dualErr = jest.fn().mockRejectedValue(
+      new BadRequestException({ error: 'pass2 调包', code: 'OUTER_HASH_MISMATCH' }),
+    );
+    const svc = mkSvc(prisma, dualErr);
+    let deadlockTimer: NodeJS.Timeout | undefined;
+    try {
+      await expect(
+        Promise.race([
+          svc.decryptOuter('proj-1', 'bs-1', 'user-1'),
+          new Promise((_, rej) => {
+            deadlockTimer = setTimeout(() => rej(new Error('DECRYPT_DEADLOCK')), 1500);
+          }),
+        ]),
+      ).rejects.toMatchObject({ response: { code: 'OUTER_HASH_MISMATCH' } });
+    } finally {
+      if (deadlockTimer) clearTimeout(deadlockTimer);
+    }
+    expect(prisma.supplierBidSubmission.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { outerDecryptedAt: null },
+    }));
+  });
 });

@@ -12,6 +12,7 @@ import { assertDecryptCheckInQuorum } from './decrypt-quorum.util';
 import { encryptBuffer, decryptBuffer, streamToBuffer, verifyIntegrity, classifyDecryptOutcome } from './bid-submission.crypto';
 import { wrapKey, unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
+import { attachMinioErrorBridge } from '../common/minio-stream-bridge.util';
 import { Prisma } from '@prisma/client';
 import { AdminKeyService } from '../common/crypto/admin-keystore.service';
 import { DualEnvelopeService } from '../common/crypto/dual-envelope.service';
@@ -423,12 +424,49 @@ export class BidDecryptService {
         // TOCTOU 闸前置到 decipher.final() 之前，调包件在末块写出前即中止并经 decryptErr 原样抛出。
         const objectKey = `bid-inner/${projectId}/${bidSupplierId}/${role}.${submission.revision}.${attempt}.inner`;
         const outerStream = await minioClient.getObject(MINIO_BUCKET, readKey);
-        const passThrough = new PassThrough({ highWaterMark: PASS2_BUFFER_HWM });
-        // 兜底监听防止 passThrough 在 putObject 未挂监听器（或单测空桩）时 destroy(err) 触发未捕获异常；
-        // putObject 挂载的监听器仍会正常收到 error 并中止上传。
-        passThrough.on('error', () => {});
+        // 尺寸不变量（Task 11 minor①）：C_inner 本身是 SM4-CBC 密文恒 16 字节对齐 → 外层
+        // PKCS#7 填充恒为一整块 16B → innerBytes = outerBytes − 16 对一切良构信封恒成立
+        const expectedInnerBytes = entry.outerBytes - 16;
+        if (expectedInnerBytes === 0) {
+          // 0 字节内层：先完成 pass2 校验再写空对象，避免 minio size=0 短路跳过流读取而提前落盘
+          let meta: { plainBytes: number; plainSha256: string };
+          try {
+            meta = await this.dualEnvelope.decryptOuterStreamV3(
+              outerStream,
+              dek,
+              () => {},
+              entry.outerSha256,
+            );
+          } finally {
+            outerStream.destroy();
+          }
+          try {
+            await minioClient.putObject(MINIO_BUCKET, objectKey, Buffer.alloc(0), 0, {
+              'Content-Type': 'application/octet-stream',
+            });
+          } catch (err) {
+            this.logger.error(`decrypt-outer-v3 MinIO putObject failed: ${objectKey}`, (err as Error).stack);
+            throw new BadRequestException({ error: '文件存储失败，请重试', code: 'STORAGE_FAILED' });
+          }
+          written.push({ role, objectKey, innerBytes: meta.plainBytes, innerSha256: meta.plainSha256 });
+          continue;
+        }
+
+        // Critical #1：经 attachMinioErrorBridge 桥接错误到 minio@8.0.7 uploadStream/readAsBuffer，
+        // 彻底消除 passThrough.destroy(err) 在 >8MiB 分片上传或早于挂监听时导致的永久挂死
+        const passThrough = attachMinioErrorBridge(
+          new PassThrough({ highWaterMark: PASS2_BUFFER_HWM }),
+        );
         let decryptErr: unknown = null;
         let uploadAborted = false;
+        const putPromise = minioClient.putObject(
+          MINIO_BUCKET,
+          objectKey,
+          passThrough,
+          expectedInnerBytes,
+          { 'Content-Type': 'application/octet-stream' },
+        );
+        putPromise.catch(() => {}); // decryptPromise 先拒时吸收后续中止拒绝，防 unhandledRejection
         const decryptPromise = this.dualEnvelope
           .decryptOuterStreamV3(
             outerStream,
@@ -454,20 +492,19 @@ export class BidDecryptService {
               throw error;
             },
           );
-        decryptPromise.catch(() => {}); // 上传失败路径不再 await——防未处理拒绝
+        decryptPromise.catch(() => {}); // 上传先失败路径防 unhandledRejection
         try {
-          // 尺寸不变量（Task 11 minor①）：C_inner 本身是 SM4-CBC 密文恒 16 字节对齐 → 外层
-          // PKCS#7 填充恒为一整块 16B → innerBytes = outerBytes − 16 对一切良构信封恒成立
-          await minioClient.putObject(MINIO_BUCKET, objectKey, passThrough, entry.outerBytes - 16, {
-            'Content-Type': 'application/octet-stream',
-          });
-          const { plainBytes, plainSha256 } = await decryptPromise;
+          const [, { plainBytes, plainSha256 }] = await Promise.all([putPromise, decryptPromise]);
           written.push({ role, objectKey, innerBytes: plainBytes, innerSha256: plainSha256 });
         } catch (err) {
-          outerStream.destroy();
-          // 解密失败（PKCS#7 非法/密钥不匹配/pass2 调包等）优先原样抛保持归因语义，勿伪装存储失败
-          if (decryptErr) throw decryptErr;
+          if (decryptErr) {
+            uploadAborted = true;
+            outerStream.destroy();
+            if (!passThrough.destroyed) passThrough.destroy();
+            throw decryptErr;
+          }
           uploadAborted = true;
+          outerStream.destroy();
           if (!passThrough.destroyed) passThrough.destroy();
           this.logger.error(`decrypt-outer-v3 MinIO putObject failed: ${objectKey}`, (err as Error).stack);
           throw new BadRequestException({ error: '文件存储失败，请重试', code: 'STORAGE_FAILED' });

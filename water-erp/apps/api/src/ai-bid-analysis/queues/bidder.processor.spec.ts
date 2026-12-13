@@ -770,19 +770,29 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
       expect(matcher.match.mock.invocationCallOrder[0]).toBeLessThan(scorer.score.mock.invocationCallOrder[0]);
     });
 
-    it('首次投递（attemptsMade=0/未设）严格只认领 PENDING；BullMQ 重投（attemptsMade>0）放行超过 20 分钟的中间态自愈', async () => {
-      // 场景 A：首次投递（attemptsMade=0）仍严格 { id, status: 'PENDING' }
+    it('首次投递严格只认领 PENDING；真实 BullMQ 崩溃重投（stalledCounter=1, attemptsMade=0, attemptsStarted=2）放行超过 4 分钟的中间态自愈', async () => {
+      // 场景 A：首次投递（attemptsMade=0, attemptsStarted=1, stalledCounter=0）仍严格 { id, status: 'PENDING' }
       const a = await build();
-      await a.processor.process({ data: { bidderResultId: 'br-1', taskId: 't-1' }, attemptsMade: 0 } as unknown as Job);
+      await a.processor.process({
+        data: { bidderResultId: 'br-1', taskId: 't-1' },
+        attemptsMade: 0,
+        attemptsStarted: 1,
+        stalledCounter: 0,
+      } as unknown as Job);
       expect(a.prisma.aiBidderResult.updateMany).toHaveBeenCalledWith({
         where: { id: 'br-1', status: 'PENDING' },
         data: { status: 'OCR_PROCESSING' },
       });
 
-      // 场景 B：崩溃重投（attemptsMade=1）放行 PENDING 或超 20 分钟的中间态（不放行 COMPLETED/FAILED）
+      // 场景 B：真实 BullMQ v5 崩溃重投（SIGKILL/OOM 后锁超时重入队：attemptsMade 仍为 0，stalledCounter=1, attemptsStarted=2）
       const b = await build();
       const before = Date.now();
-      await b.processor.process({ data: { bidderResultId: 'br-1', taskId: 't-1' }, attemptsMade: 1 } as unknown as Job);
+      await b.processor.process({
+        data: { bidderResultId: 'br-1', taskId: 't-1' },
+        attemptsMade: 0,
+        attemptsStarted: 2,
+        stalledCounter: 1,
+      } as unknown as Job);
       const after = Date.now();
       const claimCall = b.prisma.aiBidderResult.updateMany.mock.calls[0][0];
       expect(claimCall.data).toEqual({ status: 'OCR_PROCESSING' });
@@ -806,9 +816,30 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
       const statuses: string[] = claimCall.where.OR[1].status.in;
       expect(statuses).not.toContain('COMPLETED');
       expect(statuses).not.toContain('FAILED');
+      // 阈值 4 分钟（严格低于 10 分钟 lockDuration - 5 分钟 lockRenewTime），避免崩溃后 5-10 分钟重投被漏掉
       const cutoffMs = claimCall.where.OR[1].updatedAt.lt.getTime();
-      expect(cutoffMs).toBeGreaterThanOrEqual(before - 20 * 60 * 1000 - 100);
-      expect(cutoffMs).toBeLessThanOrEqual(after - 20 * 60 * 1000 + 100);
+      expect(cutoffMs).toBeGreaterThanOrEqual(before - 4 * 60 * 1000 - 100);
+      expect(cutoffMs).toBeLessThanOrEqual(after - 4 * 60 * 1000 + 100);
+    });
+
+    it('Important #7：extract 提前抛错时等待并行 match 落定后再落库 llmUsage 并拒绝，不遗留后台孤儿 LLM 调用', async () => {
+      const { processor, job, prisma, extractor, matcher } = await build();
+      let matchSettled = false;
+      extractor.extract.mockRejectedValue(new LlmHttpError(429, 'fast fail'));
+      matcher.match.mockImplementation(
+        async (_r: unknown, _p: unknown, _ids: unknown, _t: unknown, onUsage?: (u: LlmUsage) => void) => {
+          await new Promise((r) => setTimeout(r, 60));
+          onUsage?.(usageOf(7));
+          matchSettled = true;
+          return [];
+        },
+      );
+
+      await expect(processor.process(job)).rejects.toBeInstanceOf(LlmHttpError);
+      expect(matchSettled).toBe(true);
+      expect(failedWrite(prisma).llmUsage).toEqual({
+        requirementMatching: MATCH_SNAPSHOT,
+      });
     });
   });
 });

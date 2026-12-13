@@ -2600,25 +2600,6 @@ export class BidService {
       }
     }
 
-    // R-2：启动评标前扫描投标供应商中的临时过期标记（不阻塞，写入监管日志供主持人确认）
-    const expiredTemps = await this.prisma.bidSupplier.findMany({
-      where: { projectId: id, submitStatus: { not: '已撤回' }, supplier: { isTemporary: true, temporaryExpiresAt: { lt: new Date() } } },
-      select: { supplierName: true },
-    });
-    if (expiredTemps.length > 0) {
-      console.warn(`[R-2] 启动评标 ${project.name} 时 ${expiredTemps.length} 个临时供应商已过期：${expiredTemps.map(s => s.supplierName).join('、')}`);
-      await this.prisma.bidSupervisionLog.create({
-        data: { projectId: id, time: new Date(), role: '系统', target: `临时过期供应商投标（${expiredTemps.map(s => s.supplierName).join('、')}）`, action: '评标启动时发现投标供应商临时权限已过期，请主持人确认是否排除', result: '待确认', riskFlag: '有' },
-      }).catch(() => {});
-    }
-
-    // 异常低价前置检测（评标启动时，让委员会在评分前知晓）
-    const evaluableSupplierIds = await this.prisma.bidSupplier.findMany({
-      where: { projectId: id, decryptStatus: 'SUCCESS', submitStatus: { not: '已撤回' } },
-      select: { id: true },
-    });
-    await this.checkAbnormalLowPrices(id, evaluableSupplierIds.map(s => s.id));
-
     const updated = await this.prisma.$transaction(async (tx) => {
       const fresh = await lockAndReassertStage(tx, id, 'EVALUATING'); // C1: 行锁后复查阶段（含 与评分标准编辑互斥的 FOR UPDATE）
       // P1-3：并发双击均通过外层 OPENING 检查进入事务时，先到者已提交 EVALUATING；
@@ -2677,6 +2658,25 @@ export class BidService {
     if ('alreadyStarted' in updated && updated.alreadyStarted) {
       return { id, stage: 'EVALUATING', alreadyStarted: true } as any;
     }
+
+    // R-2 + Important #8：非阻塞提醒类扫描置于行锁早退之后，避免并发双击重复写监督日志与异常广播
+    const expiredTemps = await this.prisma.bidSupplier.findMany({
+      where: { projectId: id, submitStatus: { not: '已撤回' }, supplier: { isTemporary: true, temporaryExpiresAt: { lt: new Date() } } },
+      select: { supplierName: true },
+    });
+    if (expiredTemps.length > 0) {
+      console.warn(`[R-2] 启动评标 ${project.name} 时 ${expiredTemps.length} 个临时供应商已过期：${expiredTemps.map(s => s.supplierName).join('、')}`);
+      await this.prisma.bidSupervisionLog.create({
+        data: { projectId: id, time: new Date(), role: '系统', target: `临时过期供应商投标（${expiredTemps.map(s => s.supplierName).join('、')}）`, action: '评标启动时发现投标供应商临时权限已过期，请主持人确认是否排除', result: '待确认', riskFlag: '有' },
+      }).catch(() => {});
+    }
+
+    // 异常低价前置检测（评标启动时，让委员会在评分前知晓）
+    const evaluableSupplierIds = await this.prisma.bidSupplier.findMany({
+      where: { projectId: id, decryptStatus: 'SUCCESS', submitStatus: { not: '已撤回' } },
+      select: { id: true },
+    });
+    await this.checkAbnormalLowPrices(id, evaluableSupplierIds.map(s => s.id));
 
     // 履约扫描（fire-and-forget，失败不影响流转；漏挂由每日 04:20 Cron 兜底）
     this.fireIntentSweep(id);

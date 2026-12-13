@@ -1080,4 +1080,15 @@ describe('UploadService — download permission', () => {
       expect(stored.equals(plain)).toBe(true);
     });
   });
+
+  describe('Important #6 — 上传临时目录定时清扫 Cron', () => {
+    it('UploadService 注册每小时 @Cron 定时清扫临时目录遗留孤儿文件', async () => {
+      const cronFn = (service as unknown as { cleanupUploadTmpCron?: () => Promise<number> }).cleanupUploadTmpCron;
+      expect(typeof cronFn).toBe('function');
+      const cronMeta = Reflect.getMetadata('SCHEDULE_CRON_OPTIONS', (UploadService.prototype as any).cleanupUploadTmpCron);
+      expect(cronMeta).toBeDefined();
+      const removed = await cronFn!.call(service);
+      expect(typeof removed).toBe('number');
+    });
+  });
 });

@@ -1441,7 +1441,7 @@ export class ExpertService {
     if (dualPlain) {
       if (!asset) throw new NotFoundException({ error: '投标文件不存在', code: 'NOT_FOUND' });
       stream = (await minioClient.getObject(MINIO_BUCKET, asset.key)) as Readable;
-      size = typeof asset.size === 'number' && asset.size >= 0 ? asset.size : undefined;
+      size = typeof asset.size === 'number' && asset.size > 0 ? asset.size : undefined;
     } else {
       const fetched = await this.plaintextFetcher.fetchBidderPlaintext(supplierId, which);
       if (!fetched) throw new NotFoundException({ error: '投标文件不存在', code: 'NOT_FOUND' });
@@ -1449,6 +1449,12 @@ export class ExpertService {
       size = fetched.buffer.length;
     }
 
+    // Important #5：recordBidDocumentView 涉及多次 DB 查询，期间暂挂 error 监听防止对象流早退触发 uncaughtException
+    let earlyStreamErr: Error | null = null;
+    const onEarlyError = (err: unknown) => {
+      earlyStreamErr = err instanceof Error ? err : new Error(String(err));
+    };
+    if (typeof stream.on === 'function') stream.on('error', onEarlyError);
     try {
       await this.recordBidDocumentView(
         userId,
@@ -1461,8 +1467,14 @@ export class ExpertService {
         fileName,
       );
     } catch (err) {
+      if (typeof stream.off === 'function') stream.off('error', onEarlyError);
       if (typeof stream.destroy === 'function') stream.destroy();
       throw err;
+    }
+    if (typeof stream.off === 'function') stream.off('error', onEarlyError);
+    if (earlyStreamErr) {
+      if (typeof stream.destroy === 'function') stream.destroy();
+      throw earlyStreamErr;
     }
 
     return { stream, size, fileName, mimeType: 'application/pdf' };

@@ -465,21 +465,31 @@ export class ExpertController {
       supplierId,
       fileId,
     );
+    if (res.destroyed || req.destroyed) {
+      if (typeof stream.destroy === 'function') stream.destroy();
+      return;
+    }
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(fileName)}"`);
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'private, max-age=600');
-    if (size !== undefined) {
+    if (size !== undefined && size > 0) {
       res.setHeader('Content-Length', size);
     }
     stream.on('error', () => {
       if (!res.headersSent) {
+        // 清除预先设置的 Content-Length/缓存头，避免返回带旧大长度的畸形 502 挂住浏览器/反代
+        res.removeHeader('Content-Length');
+        res.removeHeader('Content-Type');
+        res.removeHeader('Content-Disposition');
+        res.removeHeader('ETag');
+        res.removeHeader('Cache-Control');
         res.status(502).end();
       } else {
         res.destroy();
       }
     });
-    req.on('close', () => {
+    res.on('close', () => {
       if (!res.writableEnded) {
         stream.destroy();
       }

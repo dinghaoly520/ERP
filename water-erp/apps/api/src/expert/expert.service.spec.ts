@@ -4082,6 +4082,41 @@ describe('ExpertService', () => {
       expect(destroySpy).toHaveBeenCalled();
     });
 
+    it('Important #5 openBidDocumentStream（dual-v3）：写监督日志期间对象流提前报错不触发 uncaughtException 且销毁重抛，size=0 不下发 Content-Length', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
+      prisma.bidExpert.findFirst.mockResolvedValue(signedExpert);
+      prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'sup-1', supplierId: 'sys-1', supplierName: '川水建设', projectId: 'proj-1' });
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        envelopeVersion: 'dual-v3',
+        decryptedAssets: { technical: 'fa-dec-t' },
+      });
+      prisma.fileAsset.findUnique.mockResolvedValue({
+        id: 'fa-dec-t',
+        key: 'bid-decrypted/proj-1/sup-1/technical.plain',
+        originalName: '技术标.pdf',
+        size: 0,
+      });
+
+      // 场景 A：size=0 返回 size=undefined（防占位 0 截断真实响应）
+      const okStream = Readable.from([Buffer.from('%PDF-1.4')]);
+      jest.spyOn(minioClient, 'getObject').mockResolvedValueOnce(okStream as any);
+      prisma.bidSupervisionLog.create.mockResolvedValueOnce({});
+      const outA = await service.openBidDocumentStream('user-1', 'proj-1', 'sup-1', 'fa-dec-t');
+      expect(outA.size).toBeUndefined();
+
+      // 场景 B：recordBidDocumentView 异步等待期间 stream 触发 error → 捕获并重抛，零 uncaughtException
+      const errStream = new Readable({ read() {} });
+      const destroySpy = jest.spyOn(errStream, 'destroy');
+      jest.spyOn(minioClient, 'getObject').mockResolvedValueOnce(errStream as any);
+      prisma.bidSupervisionLog.create.mockImplementationOnce(async () => {
+        errStream.emit('error', new Error('minio reset mid-audit'));
+        return {};
+      });
+      await expect(service.openBidDocumentStream('user-1', 'proj-1', 'sup-1', 'fa-dec-t'))
+        .rejects.toThrow('minio reset mid-audit');
+      expect(destroySpy).toHaveBeenCalled();
+    });
+
     it('P0-2d openBidDocumentStream（旧轨）：委托 plaintextFetcher 并包装为 Readable 流', async () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
       prisma.bidExpert.findFirst.mockResolvedValue(signedExpert);
@@ -4153,7 +4188,7 @@ describe('ExpertService', () => {
       expect(headers['Content-Length']).toBe(payload.length);
       expect(Buffer.concat(written).equals(payload)).toBe(true);
 
-      // 场景 B：客户端提前断连 → 源流被销毁
+      // 场景 B：客户端提前断连（res close）→ 源流被销毁
       const slowStream = new Readable({ read() {} });
       const destroySpy = jest.spyOn(slowStream, 'destroy');
       expertSvcMock.openBidDocumentStream.mockResolvedValueOnce({
@@ -4162,19 +4197,76 @@ describe('ExpertService', () => {
         fileName: 'slow.pdf',
         mimeType: 'application/pdf',
       });
-      const reqB = Object.assign(new EventEmitter(), { headers: {} }) as any;
+      const reqB = Object.assign(new EventEmitter(), { headers: {}, destroyed: false }) as any;
       const resB = Object.assign(
         new Writable({ write(_c, _e, cb) { cb(); } }),
         {
           headersSent: false,
+          destroyed: false,
           setHeader: jest.fn(),
+          removeHeader: jest.fn(),
           status: jest.fn().mockReturnThis(),
         },
       ) as any;
 
       await ctrl.downloadBidDocument('user-1', 'proj-1', 'sup-1', 'file-2', reqB, resB);
-      reqB.emit('close');
+      resB.emit('close');
       expect(destroySpy).toHaveBeenCalled();
+
+      // 场景 C（Important #5）：首块写出前源流报错 → 清除已设 Content-Length/ETag/Cache-Control 后回 502
+      const failStream = new Readable({ read() {} });
+      expertSvcMock.openBidDocumentStream.mockResolvedValueOnce({
+        stream: failStream,
+        size: 100_000_000,
+        fileName: 'big.pdf',
+        mimeType: 'application/pdf',
+      });
+      const headersC: Record<string, string | number> = {};
+      const reqC = Object.assign(new EventEmitter(), { headers: {}, destroyed: false }) as any;
+      let statusC = 0;
+      const resC = Object.assign(
+        new Writable({ write(_c, _e, cb) { cb(); } }),
+        {
+          headersSent: false,
+          destroyed: false,
+          setHeader: jest.fn((k: string, v: string | number) => { headersC[k] = v; }),
+          removeHeader: jest.fn((k: string) => { delete headersC[k]; }),
+          status: jest.fn((code: number) => { statusC = code; return resC; }),
+        },
+      ) as any;
+
+      await ctrl.downloadBidDocument('user-1', 'proj-1', 'sup-1', 'file-3', reqC, resC);
+      failStream.emit('error', new Error('upstream reset'));
+      expect(statusC).toBe(502);
+      expect(headersC['Content-Length']).toBeUndefined();
+      expect(headersC['ETag']).toBeUndefined();
+      expect(headersC['Cache-Control']).toBeUndefined();
+
+      // 场景 D（Important #5）：进入 pipe 前连接已断开（res.destroyed=true）→ 直接销毁源流、不 pipe
+      const abortedStream = new Readable({ read() {} });
+      const abortDestroySpy = jest.spyOn(abortedStream, 'destroy');
+      const abortPipeSpy = jest.spyOn(abortedStream, 'pipe');
+      expertSvcMock.openBidDocumentStream.mockResolvedValueOnce({
+        stream: abortedStream,
+        size: 1024,
+        fileName: 'aborted.pdf',
+        mimeType: 'application/pdf',
+      });
+      const reqD = Object.assign(new EventEmitter(), { headers: {}, destroyed: false }) as any;
+      const resD = Object.assign(
+        new Writable({ write(_c, _e, cb) { cb(); } }),
+        {
+          headersSent: false,
+          destroyed: true,
+          setHeader: jest.fn(),
+          removeHeader: jest.fn(),
+          status: jest.fn().mockReturnThis(),
+        },
+      ) as any;
+
+      await ctrl.downloadBidDocument('user-1', 'proj-1', 'sup-1', 'file-4', reqD, resD);
+      expect(abortDestroySpy).toHaveBeenCalled();
+      expect(abortPipeSpy).not.toHaveBeenCalled();
     });
   });
 
