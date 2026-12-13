@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 reqlog.install()
 
-app = FastAPI(title="OCR Service", version="1.4.1")
+app = FastAPI(title="OCR Service", version="1.4.2")
 
 
 # ── 访问日志：成功的健康探测与成功的识别请求不记（2026-12-11）──────────────────────────────
