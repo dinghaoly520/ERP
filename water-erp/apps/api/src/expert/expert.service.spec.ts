@@ -1,7 +1,11 @@
+import { EventEmitter } from 'node:events';
+import { Readable, Writable } from 'node:stream';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
 import * as officeToPdf from '../common/office-to-pdf.util';
 import { ExpertService } from './expert.service';
+import { ExpertController } from './expert.controller';
+import * as bidDocCrypto from '../announcement/bid-document.crypto';
 import { sealPii, openPii } from '../common/crypto/sm-field-crypto';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -4014,6 +4018,163 @@ describe('ExpertService', () => {
 
       expect(out.buffer.toString()).toBe('%PDF-1.4');
       expect(plaintextFetcher.fetchBidderPlaintext).not.toHaveBeenCalled();
+    });
+
+    it('P0-2d openBidDocumentStream（dual-v3）：直接透传 MinIO Readable 流与精确 size，不调用 streamToBuffer，门控与日志照常执行', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
+      prisma.bidExpert.findFirst.mockResolvedValue(signedExpert);
+      prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'sup-1', supplierId: 'sys-1', supplierName: '川水建设', projectId: 'proj-1' });
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        envelopeVersion: 'dual-v3',
+        technicalFileAssetId: null,
+        businessFileAssetId: null,
+        coverLetterAssetId: null,
+        decryptedAssets: { technical: 'fa-dec-t' },
+      });
+      prisma.fileAsset.findUnique.mockResolvedValue({
+        id: 'fa-dec-t',
+        key: 'bid-decrypted/proj-1/sup-1/technical.plain',
+        originalName: '技术标.pdf',
+        size: 102400,
+      });
+      const fakeMinioStream = Readable.from([Buffer.from('%PDF-stream-1'), Buffer.from('-2')]);
+      jest.spyOn(minioClient, 'getObject').mockResolvedValue(fakeMinioStream as any);
+      const streamToBufferSpy = jest.spyOn(bidDocCrypto, 'streamToBuffer');
+      prisma.bidSupervisionLog.create.mockResolvedValue({});
+
+      const out = await service.openBidDocumentStream('user-1', 'proj-1', 'sup-1', 'fa-dec-t');
+
+      expect(out.stream).toBe(fakeMinioStream);
+      expect(out.size).toBe(102400);
+      expect(out.fileName).toBe('技术标.pdf');
+      expect(out.mimeType).toBe('application/pdf');
+      expect(streamToBufferSpy).not.toHaveBeenCalled();
+      expect(prisma.bidSupervisionLog.create).toHaveBeenCalledTimes(1);
+      expect(prisma.auditLog.create).toHaveBeenCalledTimes(1);
+
+      // 读完流校验内容
+      const chunks: Buffer[] = [];
+      for await (const c of out.stream) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      expect(Buffer.concat(chunks).toString()).toBe('%PDF-stream-1-2');
+    });
+
+    it('P0-2d openBidDocumentStream（dual-v3）：写监督日志异常时销毁已打开的 MinIO 流防止泄漏', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
+      prisma.bidExpert.findFirst.mockResolvedValue(signedExpert);
+      prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'sup-1', supplierId: 'sys-1', supplierName: '川水建设', projectId: 'proj-1' });
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        envelopeVersion: 'dual-v3',
+        decryptedAssets: { technical: 'fa-dec-t' },
+      });
+      prisma.fileAsset.findUnique.mockResolvedValue({
+        id: 'fa-dec-t',
+        key: 'bid-decrypted/proj-1/sup-1/technical.plain',
+        originalName: '技术标.pdf',
+        size: 128,
+      });
+      const fakeMinioStream = Readable.from([Buffer.from('%PDF-1.4')]);
+      const destroySpy = jest.spyOn(fakeMinioStream, 'destroy');
+      jest.spyOn(minioClient, 'getObject').mockResolvedValue(fakeMinioStream as any);
+      prisma.bidSupervisionLog.create.mockRejectedValueOnce(new Error('db write fail'));
+
+      await expect(service.openBidDocumentStream('user-1', 'proj-1', 'sup-1', 'fa-dec-t'))
+        .rejects.toThrow('db write fail');
+      expect(destroySpy).toHaveBeenCalled();
+    });
+
+    it('P0-2d openBidDocumentStream（旧轨）：委托 plaintextFetcher 并包装为 Readable 流', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
+      prisma.bidExpert.findFirst.mockResolvedValue(signedExpert);
+      prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'sup-1', supplierId: 'sys-1', supplierName: '川水建设', projectId: 'proj-1' });
+      prisma.supplierBidSubmission.findUnique.mockResolvedValue({
+        technicalFileAssetId: 'file-tech',
+        businessFileAssetId: null,
+        coverLetterAssetId: null,
+      });
+      prisma.fileAsset.findUnique.mockResolvedValue({ id: 'file-tech', originalName: '技术方案.pdf' });
+      prisma.bidSupervisionLog.create.mockResolvedValue({});
+      const payload = Buffer.from('%PDF-legacy');
+      plaintextFetcher.fetchBidderPlaintext.mockResolvedValue({ buffer: payload, fileId: 'file-tech' });
+
+      const out = await service.openBidDocumentStream('user-1', 'proj-1', 'sup-1', 'file-tech');
+      expect(out.stream).toBeInstanceOf(Readable);
+      expect(out.size).toBe(payload.length);
+      const chunks: Buffer[] = [];
+      for await (const c of out.stream) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      expect(Buffer.concat(chunks).toString()).toBe('%PDF-legacy');
+    });
+
+    it('P0-2d ExpertController.downloadBidDocument：设置 Content-Length 与缓存头、pipe 响应，并在客户端提前断连时销毁源流', async () => {
+      const payload = Buffer.from('%PDF-streamed-controller');
+      const srcStream = Readable.from([payload]);
+      const expertSvcMock = {
+        openBidDocumentStream: jest.fn().mockResolvedValue({
+          stream: srcStream,
+          size: payload.length,
+          fileName: '技术标.pdf',
+          mimeType: 'application/pdf',
+        }),
+      };
+      const ctrl = new ExpertController(
+        expertSvcMock as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+      );
+
+      // 场景 A：正常流式写出
+      const headers: Record<string, string | number> = {};
+      const written: Buffer[] = [];
+      const reqA = Object.assign(new EventEmitter(), { headers: {} }) as any;
+      const resA = Object.assign(
+        new Writable({
+          write(chunk, _enc, cb) {
+            written.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+            cb();
+          },
+        }),
+        {
+          headersSent: false,
+          setHeader: jest.fn((k: string, v: string | number) => { headers[k] = v; }),
+          status: jest.fn().mockReturnThis(),
+        },
+      ) as any;
+
+      await ctrl.downloadBidDocument('user-1', 'proj-1', 'sup-1', 'file-1', reqA, resA);
+      await new Promise<void>((resolve) => resA.on('finish', resolve));
+
+      expect(expertSvcMock.openBidDocumentStream).toHaveBeenCalledWith('user-1', 'proj-1', 'sup-1', 'file-1');
+      expect(headers['Content-Type']).toBe('application/pdf');
+      expect(headers['Content-Disposition']).toBe(`inline; filename="${encodeURIComponent('技术标.pdf')}"`);
+      expect(headers['ETag']).toBe('"file-1"');
+      expect(headers['Cache-Control']).toBe('private, max-age=600');
+      expect(headers['Content-Length']).toBe(payload.length);
+      expect(Buffer.concat(written).equals(payload)).toBe(true);
+
+      // 场景 B：客户端提前断连 → 源流被销毁
+      const slowStream = new Readable({ read() {} });
+      const destroySpy = jest.spyOn(slowStream, 'destroy');
+      expertSvcMock.openBidDocumentStream.mockResolvedValueOnce({
+        stream: slowStream,
+        size: 1000,
+        fileName: 'slow.pdf',
+        mimeType: 'application/pdf',
+      });
+      const reqB = Object.assign(new EventEmitter(), { headers: {} }) as any;
+      const resB = Object.assign(
+        new Writable({ write(_c, _e, cb) { cb(); } }),
+        {
+          headersSent: false,
+          setHeader: jest.fn(),
+          status: jest.fn().mockReturnThis(),
+        },
+      ) as any;
+
+      await ctrl.downloadBidDocument('user-1', 'proj-1', 'sup-1', 'file-2', reqB, resB);
+      reqB.emit('close');
+      expect(destroySpy).toHaveBeenCalled();
     });
   });
 

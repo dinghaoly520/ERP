@@ -459,12 +459,32 @@ export class ExpertController {
       res.status(304).end();
       return;
     }
-    const { buffer, fileName, mimeType } = await this.expertService.downloadBidDocument(userId, projectId, supplierId, fileId);
+    const { stream, size, fileName, mimeType } = await this.expertService.openBidDocumentStream(
+      userId,
+      projectId,
+      supplierId,
+      fileId,
+    );
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(fileName)}"`);
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'private, max-age=600');
-    res.send(buffer);
+    if (size !== undefined) {
+      res.setHeader('Content-Length', size);
+    }
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(502).end();
+      } else {
+        res.destroy();
+      }
+    });
+    req.on('close', () => {
+      if (!res.writableEnded) {
+        stream.destroy();
+      }
+    });
+    stream.pipe(res);
   }
 
   /* 辅助评标 */
