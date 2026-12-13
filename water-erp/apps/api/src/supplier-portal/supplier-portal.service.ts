@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, ForbiddenException, ConflictException, NotFoundException, Optional, Inject, Logger, forwardRef } from '@nestjs/common';
+import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readAttachmentBuffer } from '../common/attachment-object-store';
 import { resolve } from 'node:path';
@@ -39,7 +40,7 @@ import { OID_SM2_ECC, parseCertificate } from '../common/crypto/x509/x509-cert';
 import { TrustStore } from '../common/crypto/x509/trust-store';
 import { ERR_PUBLIC_KEY_INVALID_SUPPLIER } from '../common/error-codes';
 import { DualEnvelopeService } from '../common/crypto/dual-envelope.service';
-import { sha256Hex, canonicalJson, computeV3FieldsCommit } from '@water-erp/ukey';
+import { canonicalJson, computeV3FieldsCommit } from '@water-erp/ukey';
 import type { DualEnvelope, EnvelopeRole, SealedFields, DualV3Envelope, V3Fields } from '@water-erp/ukey';
 import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
 import { BidBackupService, BackupFileRole, StagedBackup } from '../bid-backup/bid-backup.service';
@@ -50,6 +51,12 @@ import { assertDecryptCheckInQuorum } from '../bid/decrypt-quorum.util';
 import { LlmService } from '../local-ai/llm.service';
 import type { TenderRequirements } from '../ai-bid-analysis/types';
 import * as crypto from 'crypto';
+
+/** 开标解密上传文件载荷：生产经 diskStorage 落盘走流式，单测与旧调用兼容内存 Buffer */
+export type DecryptUploadFile = Buffer | { path: string; size: number; length: number };
+
+const DECRYPT_STREAM_HWM = 4 * 1024 * 1024;
+const DECRYPT_ROLLBACK_GUARD_MS = 55_000;
 
 /** 供应商投标提交/草稿共用的可持久化字段 */
 type BidSubmissionData = {
@@ -3272,21 +3279,33 @@ export class SupplierPortalService {
     };
   }
 
+  private async computeDecryptFileSha256(file: DecryptUploadFile): Promise<string> {
+    if (Buffer.isBuffer(file)) {
+      return crypto.createHash('sha256').update(file).digest('hex');
+    }
+    const hash = crypto.createHash('sha256');
+    for await (const chunk of createReadStream(file.path, { highWaterMark: DECRYPT_STREAM_HWM })) {
+      hash.update(chunk as Buffer);
+    }
+    return hash.digest('hex');
+  }
+
   /**
-   * 供应商解内层上传（dual-v2）：上传各角色解密明文 + F+nonce 承诺揭示。
+   * 供应商解内层上传（dual-v2/v3）：上传各角色解密明文 + F+nonce 承诺揭示。
    * 三段式同 bid.service.decryptSupplier：
    *   ① 请求形状门（claim 前 400：MISSING_FILES/INVALID_FIELDS/MISSING_NONCE——不占 RUNNING、无楔子）
    *   ② 原子抢占 PENDING→RUNNING（并发双击只成一笔；60s 崩溃接管）
-   *   ③ 事务外内容级双闸（顺序短路：先逐文件 sha256 明文存证闸（含信封签名值交叉比对），后 fieldsCommit）
-   *   ④ 短事务终局：明文资产（bid_decrypted）+ decryptedAssets/decryptedPrice + 开标记录预填 + 监督日志
+   *   ③ 事务外内容级双闸（顺序短路：先逐文件原生流式 sha256 明文存证闸（含信封签名值交叉比对），后 fieldsCommit）
+   *   ④ 短事务终局：明文资产（bid_decrypted，直接复用已算 sha256）+ decryptedAssets/decryptedPrice + 开标记录预填 + 监督日志
    * 内容级闸失败 → DANGER+EXCEPTION+归因 UNKNOWN（密文损坏/错钥/篡改不可自动区分）；
-   * 平台侧异常（文件引用缺失/记录缺失/存储失败）→ 归因 PLATFORM（§5.5）。
+   * 平台侧异常（文件引用缺失/记录缺失/存储失败）→ 归因 PLATFORM（§5.5）；
+   * 终局事务等未预期异常（<55s 窗口内）→ 回滚 RUNNING→PENDING 允许供应商立即重试，不误踩 60s 崩溃接管。
    * 上传明文只落 bid_decrypted 对象，绝不覆写 C_outer/C_inner。
    */
   async decryptUpload(
     supplierId: string,
     projectId: string,
-    files: Partial<Record<EnvelopeRole, Buffer>>,
+    files: Partial<Record<EnvelopeRole, DecryptUploadFile>>,
     fieldsJson: string,
     nonce: string,
     v3Proof?: { operationId?: string; signatureFormat?: string; signP7?: string },
@@ -3458,236 +3477,270 @@ export class SupplierPortalService {
       }
     }
 
-    // ② 事务外内容级双闸校验（claim 后；顺序短路：先逐文件明文存证闸（含信封交叉比对），后
-    // fieldsCommit）。文件闸锚点=投递时原 FileAsset.sha256（明文存证哈希==envelope.files[role].
-    // sha256，签名覆盖；C_inner 资产的 sha256 是密文哈希，不能做明文锚点）。归因（§5.5）：内容级
-    // 失败（哈希/承诺不匹配）→UNKNOWN；平台侧异常（引用/记录缺失/存储失败）→PLATFORM。
+    // ② 事务外内容级双闸校验 + 终局事务（抢占 RUNNING 后全程受异常回滚守卫，
+    // 终局事务因 P2028 等未预期异常回滚时，在 <55s 窗口内把 RUNNING 退回 PENDING，
+    // 避免供应商被楔死 60s；正常内容校验失败落 DANGER 事务成功提交，不进 catch）。
+    const claimStartMs = Date.now();
     let gateError: string | null = null;
     let gateAttribution: 'UNKNOWN' | 'PLATFORM' = 'UNKNOWN';
-    const uploaded: Array<{ role: EnvelopeRole; buf: Buffer }> = [];
-    if (isV3) {
-      // ── dual-v3 内容闸（Task9）：快照交叉 + C_inner 锚点交叉 + 明文哈希 + V3 fieldsCommit ──
-      const env3 = envelope as unknown as DualV3Envelope;
-      // 快照交叉：submission.envelope 须与 SubmissionVersion 冻结快照一致（防投递后行内篡改）
-      const versionRow = await this.prisma.submissionVersion.findUnique({
-        where: { submissionId_revision: { submissionId: submission.id, revision: submission.revision } },
-      });
-      if (!versionRow) {
-        gateError = '版本快照缺失，无法校验解密上传';
-        gateAttribution = 'PLATFORM';
-      } else if (JSON.stringify(versionRow.envelope) !== JSON.stringify(envelope)) {
-        gateError = '信封与版本快照不一致（疑似行内篡改）';
+    let outcome: 'DANGER' | 'SUCCESS' = 'SUCCESS';
+    let finalState: any = null;
+    const uploaded: Array<{ role: EnvelopeRole; file: DecryptUploadFile; size: number; sha256: string }> = [];
+
+    try {
+      if (isV3) {
+        // ── dual-v3 内容闸（Task9）：快照交叉 + C_inner 锚点交叉 + 明文哈希 + V3 fieldsCommit ──
+        const env3 = envelope as unknown as DualV3Envelope;
+        // 快照交叉：submission.envelope 须与 SubmissionVersion 冻结快照一致（防投递后行内篡改）
+        const versionRow = await this.prisma.submissionVersion.findUnique({
+          where: { submissionId_revision: { submissionId: submission.id, revision: submission.revision } },
+        });
+        if (!versionRow) {
+          gateError = '版本快照缺失，无法校验解密上传';
+          gateAttribution = 'PLATFORM';
+        } else if (JSON.stringify(versionRow.envelope) !== JSON.stringify(envelope)) {
+          gateError = '信封与版本快照不一致（疑似行内篡改）';
+        } else {
+          for (const [role] of innerEntries) {
+            const file = files[role]!;
+            const entry = env3.files[role];
+            if (!entry) {
+              gateError = `信封缺少 ${role} 密封件条目`;
+              break;
+            }
+            // C_inner 锚点交叉：解密包资产哈希 == 信封签名覆盖的 innerSha256（防解密产物调包）
+            const innerAssetId = (submission.innerAssets as Record<string, string>)[role];
+            const innerAsset = innerAssetId
+              ? await this.prisma.fileAsset.findUnique({ where: { id: innerAssetId }, select: { sha256: true } })
+              : null;
+            if (!innerAsset) {
+              gateError = `缺少 ${role} 内层密文资产记录，无法交叉校验`;
+              gateAttribution = 'PLATFORM';
+              break;
+            }
+            if (innerAsset.sha256 !== entry.innerSha256) {
+              gateError = `${role} 内层密文锚点与信封签名值交叉比对不符（疑似解密产物被调包）`;
+              break; // UNKNOWN
+            }
+            const actualSha = await this.computeDecryptFileSha256(file);
+            if (actualSha !== entry.plainSha256) {
+              gateError = '标书文件完整性校验失败：SHA-256 不匹配（疑似篡改或损坏）';
+              break; // UNKNOWN
+            }
+            uploaded.push({
+              role,
+              file,
+              size: Buffer.isBuffer(file) ? file.length : file.size,
+              sha256: actualSha,
+            });
+          }
+          if (!gateError) {
+            const commit = await computeV3FieldsCommit(fields as unknown as V3Fields, nonce);
+            if (commit !== envelope.fieldsCommit) {
+              gateError = '唱标字段承诺校验失败（fieldsCommit 不匹配，疑似篡改报价字段或重放 nonce）';
+            }
+          }
+        }
       } else {
         for (const [role] of innerEntries) {
-          const buf = files[role]!;
-          const entry = env3.files[role];
-          if (!entry) {
-            gateError = `信封缺少 ${role} 密封件条目`;
-            break;
-          }
-          // C_inner 锚点交叉：解密包资产哈希 == 信封签名覆盖的 innerSha256（防解密产物调包）
-          const innerAssetId = (submission.innerAssets as Record<string, string>)[role];
-          const innerAsset = innerAssetId
-            ? await this.prisma.fileAsset.findUnique({ where: { id: innerAssetId }, select: { sha256: true } })
-            : null;
-          if (!innerAsset) {
-            gateError = `缺少 ${role} 内层密文资产记录，无法交叉校验`;
+          const file = files[role]!;
+          const refAssetId = (submission as any)[DUAL_ROLE_ASSET_KEY[role]] as string | null;
+          if (!refAssetId) {
+            gateError = `缺少 ${role} 原始文件引用，无法校验明文`;
             gateAttribution = 'PLATFORM';
             break;
           }
-          if (innerAsset.sha256 !== entry.innerSha256) {
-            gateError = `${role} 内层密文锚点与信封签名值交叉比对不符（疑似解密产物被调包）`;
+          const anchor = await this.prisma.fileAsset.findUnique({ where: { id: refAssetId } });
+          if (!anchor?.sha256) {
+            gateError = '原始文件记录缺失，无法校验明文';
+            gateAttribution = 'PLATFORM';
+            break;
+          }
+          // 纵深交叉比对：锚点须与签名覆盖的 envelope.files[role].sha256 一致——防锚点被替换
+          const entry = envelope.files[role];
+          if (!entry || entry.sha256 !== anchor.sha256) {
+            gateError = '标书文件锚点与信封签名值交叉比对不符（疑似锚点被替换）';
             break; // UNKNOWN
           }
-          if ((await sha256Hex(buf)) !== entry.plainSha256) {
+          const actualSha = await this.computeDecryptFileSha256(file);
+          if (actualSha !== anchor.sha256) {
             gateError = '标书文件完整性校验失败：SHA-256 不匹配（疑似篡改或损坏）';
             break; // UNKNOWN
           }
-          uploaded.push({ role, buf });
+          uploaded.push({
+            role,
+            file,
+            size: Buffer.isBuffer(file) ? file.length : file.size,
+            sha256: actualSha,
+          });
         }
-        if (!gateError) {
-          const commit = await computeV3FieldsCommit(fields as unknown as V3Fields, nonce);
-          if (commit !== envelope.fieldsCommit) {
-            gateError = '唱标字段承诺校验失败（fieldsCommit 不匹配，疑似篡改报价字段或重放 nonce）';
+      }
+      if (!isV3 && !gateError && !(await this.dualEnvelope.verifyFieldsCommit(fields, nonce, envelope.fieldsCommit))) {
+        gateError = '唱标字段承诺校验失败（fieldsCommit 不匹配，疑似篡改报价字段或重放 nonce）';
+      }
+
+      // 闸过才写 MinIO——明文只落 bid_decrypted 前缀，绝不覆写 C_outer/C_inner
+      const objectKeyOf = (role: EnvelopeRole) => `bid-decrypted/${projectId}/${bidSupplier.id}/${role}.plain`;
+      if (!gateError) {
+        for (const { role, file, size } of uploaded) {
+          let readStream: ReturnType<typeof createReadStream> | undefined;
+          try {
+            const body = Buffer.isBuffer(file)
+              ? file
+              : (readStream = createReadStream(file.path, { highWaterMark: DECRYPT_STREAM_HWM }));
+            await minioClient.putObject(MINIO_BUCKET, objectKeyOf(role), body, size, {
+              'Content-Type': 'application/octet-stream',
+            });
+          } catch (err) {
+            readStream?.destroy();
+            this.logger.error(`decrypt-upload MinIO putObject failed: ${objectKeyOf(role)}`, (err as Error).stack);
+            gateError = '文件存储失败，请重试';
+            gateAttribution = 'PLATFORM';
+            break;
           }
         }
       }
-    } else
-    for (const [role] of innerEntries) {
-      const buf = files[role]!;
-      const refAssetId = (submission as any)[DUAL_ROLE_ASSET_KEY[role]] as string | null;
-      if (!refAssetId) {
-        gateError = `缺少 ${role} 原始文件引用，无法校验明文`;
-        gateAttribution = 'PLATFORM';
-        break;
-      }
-      const anchor = await this.prisma.fileAsset.findUnique({ where: { id: refAssetId } });
-      if (!anchor?.sha256) {
-        gateError = '原始文件记录缺失，无法校验明文';
-        gateAttribution = 'PLATFORM';
-        break;
-      }
-      // 纵深交叉比对：锚点须与签名覆盖的 envelope.files[role].sha256 一致——防锚点被替换
-      const entry = envelope.files[role];
-      if (!entry || entry.sha256 !== anchor.sha256) {
-        gateError = '标书文件锚点与信封签名值交叉比对不符（疑似锚点被替换）';
-        break; // UNKNOWN
-      }
-      if ((await sha256Hex(buf)) !== anchor.sha256) {
-        gateError = '标书文件完整性校验失败：SHA-256 不匹配（疑似篡改或损坏）';
-        break; // UNKNOWN
-      }
-      uploaded.push({ role, buf });
-    }
-    if (!isV3 && !gateError && !(await this.dualEnvelope.verifyFieldsCommit(fields, nonce, envelope.fieldsCommit))) {
-      gateError = '唱标字段承诺校验失败（fieldsCommit 不匹配，疑似篡改报价字段或重放 nonce）';
-    }
 
-    // 闸过才写 MinIO——明文只落 bid_decrypted 前缀，绝不覆写 C_outer/C_inner
-    const objectKeyOf = (role: EnvelopeRole) => `bid-decrypted/${projectId}/${bidSupplier.id}/${role}.plain`;
-    if (!gateError) {
-      for (const { role, buf } of uploaded) {
-        try {
-          await minioClient.putObject(MINIO_BUCKET, objectKeyOf(role), buf, buf.length, {
-            'Content-Type': 'application/octet-stream',
-          });
-        } catch (err) {
-          this.logger.error(`decrypt-upload MinIO putObject failed: ${objectKeyOf(role)}`, (err as Error).stack);
-          gateError = '文件存储失败，请重试';
-          gateAttribution = 'PLATFORM';
-          break;
+      // #150（2026-11-12）：明文资产反显名继承投递原始名——专家端标书获取恒显 technical.plain 的根因修复。
+      // 名字源双轨：①外层资产列（dual-v2/legacy 投递写列）②信封 files[role].assetId（dual-v3 三列为空、
+      // staged C_outer 挂信封，submitBidV3 归属校验同款读法）——上传名=原名+.outer（dual-v3-client.ts:154），
+      // 剥尾缀即供应商原始名；C_inner 资产名亦为合成 `${role}.inner` 不可用。
+      // 查无资产→回退 role.plain；名字无 .outer 后缀→按原样用（最接近原始名的可用事实）。
+      const plainNameByRole = new Map<EnvelopeRole, string>();
+      if (!gateError && uploaded.length) {
+        const envAssetIdOf = (role: EnvelopeRole) =>
+          ((submission.envelope as { files?: Record<string, { assetId?: string }> } | null)?.files?.[role]?.assetId) ?? undefined;
+        const idByRole = new Map<EnvelopeRole, string>();
+        for (const { role } of uploaded) {
+          const colId = (submission as any)[DUAL_ROLE_ASSET_KEY[role]] as string | undefined;
+          const id = colId ?? envAssetIdOf(role);
+          if (id) idByRole.set(role, id);
+        }
+        const ids = [...new Set(idByRole.values())];
+        const rows = ids.length
+          ? await this.prisma.fileAsset.findMany({ where: { id: { in: ids } }, select: { id: true, originalName: true } })
+          : [];
+        const nameById = new Map(rows.map(r => [r.id, r.originalName]));
+        for (const { role } of uploaded) {
+          const outerName = idByRole.has(role) ? nameById.get(idByRole.get(role)!) : undefined;
+          // 后缀剥离双口径：dual-v3 上传名=原名+.outer（dual-v3-client.ts:154）、dual-v2=原名+.enc
+          // （submitBid :2376 剥离先例）；剥后空串（病态名恰为裸后缀）回退合成名
+          const stripped = outerName?.endsWith('.outer') ? outerName.slice(0, -'.outer'.length)
+            : outerName?.endsWith('.enc') ? outerName.slice(0, -'.enc'.length)
+            : outerName;
+          plainNameByRole.set(role, stripped || `${role}.plain`);
         }
       }
-    }
 
-    // #150（2026-11-12）：明文资产反显名继承投递原始名——专家端标书获取恒显 technical.plain 的根因修复。
-    // 名字源双轨：①外层资产列（dual-v2/legacy 投递写列）②信封 files[role].assetId（dual-v3 三列为空、
-    // staged C_outer 挂信封，submitBidV3 归属校验同款读法）——上传名=原名+.outer（dual-v3-client.ts:154），
-    // 剥尾缀即供应商原始名；C_inner 资产名亦为合成 `${role}.inner` 不可用。
-    // 查无资产→回退 role.plain；名字无 .outer 后缀→按原样用（最接近原始名的可用事实）。
-    const plainNameByRole = new Map<EnvelopeRole, string>();
-    if (!gateError && uploaded.length) {
-      const envAssetIdOf = (role: EnvelopeRole) =>
-        ((submission.envelope as { files?: Record<string, { assetId?: string }> } | null)?.files?.[role]?.assetId) ?? undefined;
-      const idByRole = new Map<EnvelopeRole, string>();
-      for (const { role } of uploaded) {
-        const colId = (submission as any)[DUAL_ROLE_ASSET_KEY[role]] as string | undefined;
-        const id = colId ?? envAssetIdOf(role);
-        if (id) idByRole.set(role, id);
-      }
-      const ids = [...new Set(idByRole.values())];
-      const rows = ids.length
-        ? await this.prisma.fileAsset.findMany({ where: { id: { in: ids } }, select: { id: true, originalName: true } })
-        : [];
-      const nameById = new Map(rows.map(r => [r.id, r.originalName]));
-      for (const { role } of uploaded) {
-        const outerName = idByRole.has(role) ? nameById.get(idByRole.get(role)!) : undefined;
-        // 后缀剥离双口径：dual-v3 上传名=原名+.outer（dual-v3-client.ts:154）、dual-v2=原名+.enc
-        // （submitBid :2376 剥离先例）；剥后空串（病态名恰为裸后缀）回退合成名
-        const stripped = outerName?.endsWith('.outer') ? outerName.slice(0, -'.outer'.length)
-          : outerName?.endsWith('.enc') ? outerName.slice(0, -'.enc'.length)
-          : outerName;
-        plainNameByRole.set(role, stripped || `${role}.plain`);
-      }
-    }
-
-    // ③ 短事务终局写入（DB 状态+归属链+唱标预填+监督日志；WS 全部后置）
-    const outcome = gateError ? ('DANGER' as const) : ('SUCCESS' as const);
-    let finalState: any = null;
-    await this.prisma.$transaction(async (tx) => {
-      if (outcome === 'DANGER') {
-        await tx.bidSupplier.update({
+      // ③ 短事务终局写入（DB 状态+归属链+唱标预填+监督日志；WS 全部后置）
+      // 2026-12-13（P0-3）：事务内直接复用已算 sha256，禁止在事务内重算哈希导致 P2028 超时。
+      outcome = gateError ? ('DANGER' as const) : ('SUCCESS' as const);
+      await this.prisma.$transaction(async (tx) => {
+        if (outcome === 'DANGER') {
+          await tx.bidSupplier.update({
+            where: { id: bidSupplier.id },
+            data: {
+              decryptStatus: 'DANGER', confirmStatus: 'EXCEPTION',
+              decryptError: gateError!, dangerAttribution: gateAttribution,
+            },
+          });
+          await tx.bidSupervisionLog.create({
+            data: {
+              projectId, time: new Date(), role: '系统', target: bidSupplier.supplierName,
+              action: '标书解密', result: `解密异常：${gateError}`, riskFlag: '高风险',
+            },
+          });
+        } else {
+          const decryptedAssets: Record<string, string> = {};
+          for (const { role, size, sha256 } of uploaded) {
+            // objectKey 确定性（project+bidSupplier+role）——DANGER 后「重置解密机会」重试会复用同 key：
+            // upsert 而非裸 create，否则撞 key @unique（P2002）令终局事务整体回滚、供应商卡 RUNNING
+            const asset = await tx.fileAsset.upsert({
+              where: { key: objectKeyOf(role) },
+              create: {
+                key: objectKeyOf(role),
+                // #150：继承投递原始名（剥 .outer）——专家端反显/证据链用；回退合成名
+                originalName: plainNameByRole.get(role) ?? `${role}.plain`,
+                mimeType: 'application/octet-stream',
+                size,
+                sha256, // 明文哈希（事务外原生流式实算，直接复用）
+                category: 'bid_decrypted',
+                clientEncrypted: false,
+                encrypted: false,
+                uploaderId: supplier.userId,
+              },
+              update: {
+                // #150：update 分支同刷 originalName——DANGER 后「重置解密机会」重试复用同 key，
+                // 不刷则修复前入库的旧错名（technical.plain）永久残留
+                originalName: plainNameByRole.get(role) ?? `${role}.plain`,
+                size,
+                sha256,
+                uploaderId: supplier.userId,
+              },
+            });
+            decryptedAssets[role] = asset.id;
+          }
+          await tx.supplierBidSubmission.update({
+            where: { supplierId_projectId: { supplierId, projectId } },
+            data: {
+              decryptedAssets: decryptedAssets as unknown as Prisma.InputJsonValue,
+              decryptedPrice: fields.price, // 已经 fieldsCommit 承诺验证（防开标时改价）
+              // 2026-10-15 唱标对比卡优化：投递侧工期/质量回填（承诺验证后的权威值）——
+              // 此前 dual 轨只回填价格，工期/质量读明文列恒空（确认卡「工期（投递）—」+mismatch 失效）
+              deliveryPeriod: fields.deliveryPeriod ?? null,
+              qualityCommitment: fields.qualityCommitment ?? null,
+            },
+          });
+          // 唱标预填（旧轨 decryptSupplier 同款 recordData 形状——唱标表/供应商确认流无感衔接；
+          // bondStatus 留空由主持人判定）。amount=fields.price（万元，fieldsCommit 承诺验证口径）。
+          const recordData = {
+            supplierName: bidSupplier.supplierName,
+            amount: fields.price,
+            // 单位戳：dual-v3 字段自带 amountUnit:'万元'（承诺域内显式）；dual-v2 回退硬编码
+            // 万元裸数字（读端优先取本列）
+            amountUnit: (fields as unknown as V3Fields).amountUnit ?? '万元',
+            period: fields.deliveryPeriod,
+            qualityTarget: fields.qualityCommitment,
+            bondStatus: '',
+            decryptResult: '解密成功',
+            confirmStatus: '待供应商确认',
+          };
+          await tx.bidOpeningRecord.upsert({
+            where: { projectId_bidSupplierId: { projectId, bidSupplierId: bidSupplier.id } },
+            create: { projectId, ...recordData, bidSupplierId: bidSupplier.id },
+            update: recordData,
+          });
+          await tx.bidSupplier.update({ where: { id: bidSupplier.id }, data: { decryptStatus: 'SUCCESS', decryptedAt: new Date() } });
+          await tx.bidSupervisionLog.create({
+            data: {
+              projectId, time: new Date(), role: '系统', target: bidSupplier.supplierName,
+              action: '标书解密',
+              // dual-v3（Task9）：P7 解密证明验证结论随监督日志留痕（certSn+网关 evidenceId）
+              result: decryptProof
+                ? `供应商解密成功（P7 证明已验：certSn=${decryptProof.certSn}），等待供应商确认唱标信息`
+                : '供应商解密成功，等待供应商确认唱标信息',
+              riskFlag: '无',
+            },
+          });
+        }
+        finalState = await tx.bidSupplier.update({
           where: { id: bidSupplier.id },
-          data: {
-            decryptStatus: 'DANGER', confirmStatus: 'EXCEPTION',
-            decryptError: gateError!, dangerAttribution: gateAttribution,
-          },
+          data: { confirmStatus: outcome === 'DANGER' ? 'EXCEPTION' : 'PENDING' },
         });
-        await tx.bidSupervisionLog.create({
-          data: {
-            projectId, time: new Date(), role: '系统', target: bidSupplier.supplierName,
-            action: '标书解密', result: `解密异常：${gateError}`, riskFlag: '高风险',
-          },
-        });
-      } else {
-        const decryptedAssets: Record<string, string> = {};
-        for (const { role, buf } of uploaded) {
-          // objectKey 确定性（project+bidSupplier+role）——DANGER 后「重置解密机会」重试会复用同 key：
-          // upsert 而非裸 create，否则撞 key @unique（P2002）令终局事务整体回滚、供应商卡 RUNNING
-          
-          const asset = await tx.fileAsset.upsert({
-            where: { key: objectKeyOf(role) },
-            create: {
-              key: objectKeyOf(role),
-              // #150：继承投递原始名（剥 .outer）——专家端反显/证据链用；回退合成名
-              originalName: plainNameByRole.get(role) ?? `${role}.plain`,
-              mimeType: 'application/octet-stream',
-              size: buf.length,
-              sha256: await sha256Hex(buf), // 明文哈希（下载链路/审计锚点）
-              category: 'bid_decrypted',
-              clientEncrypted: false,
-              encrypted: false,
-              uploaderId: supplier.userId,
-            },
-            update: {
-              // #150：update 分支同刷 originalName——DANGER 后「重置解密机会」重试复用同 key，
-              // 不刷则修复前入库的旧错名（technical.plain）永久残留
-              originalName: plainNameByRole.get(role) ?? `${role}.plain`,
-              size: buf.length,
-              sha256: await sha256Hex(buf),
-              uploaderId: supplier.userId,
-            },
-          });
-          decryptedAssets[role] = asset.id;
-        }
-        await tx.supplierBidSubmission.update({
-          where: { supplierId_projectId: { supplierId, projectId } },
-          data: {
-            decryptedAssets: decryptedAssets as unknown as Prisma.InputJsonValue,
-            decryptedPrice: fields.price, // 已经 fieldsCommit 承诺验证（防开标时改价）
-            // 2026-10-15 唱标对比卡优化：投递侧工期/质量回填（承诺验证后的权威值）——
-            // 此前 dual 轨只回填价格，工期/质量读明文列恒空（确认卡「工期（投递）—」+mismatch 失效）
-            deliveryPeriod: fields.deliveryPeriod ?? null,
-            qualityCommitment: fields.qualityCommitment ?? null,
-          },
-        });
-        // 唱标预填（旧轨 decryptSupplier 同款 recordData 形状——唱标表/供应商确认流无感衔接；
-        // bondStatus 留空由主持人判定）。amount=fields.price（万元，fieldsCommit 承诺验证口径）。
-        const recordData = {
-          supplierName: bidSupplier.supplierName,
-          amount: fields.price,
-          // 单位戳：dual-v3 字段自带 amountUnit:'万元'（承诺域内显式）；dual-v2 回退硬编码
-          // 万元裸数字（读端优先取本列）
-          amountUnit: (fields as unknown as V3Fields).amountUnit ?? '万元',
-          period: fields.deliveryPeriod,
-          qualityTarget: fields.qualityCommitment,
-          bondStatus: '',
-          decryptResult: '解密成功',
-          confirmStatus: '待供应商确认',
-        };
-        await tx.bidOpeningRecord.upsert({
-          where: { projectId_bidSupplierId: { projectId, bidSupplierId: bidSupplier.id } },
-          create: { projectId, ...recordData, bidSupplierId: bidSupplier.id },
-          update: recordData,
-        });
-        await tx.bidSupplier.update({ where: { id: bidSupplier.id }, data: { decryptStatus: 'SUCCESS', decryptedAt: new Date() } });
-        await tx.bidSupervisionLog.create({
-          data: {
-            projectId, time: new Date(), role: '系统', target: bidSupplier.supplierName,
-            action: '标书解密',
-            // dual-v3（Task9）：P7 解密证明验证结论随监督日志留痕（certSn+网关 evidenceId）
-            result: decryptProof
-              ? `供应商解密成功（P7 证明已验：certSn=${decryptProof.certSn}），等待供应商确认唱标信息`
-              : '供应商解密成功，等待供应商确认唱标信息',
-            riskFlag: '无',
-          },
-        });
-      }
-      finalState = await tx.bidSupplier.update({
-        where: { id: bidSupplier.id },
-        data: { confirmStatus: outcome === 'DANGER' ? 'EXCEPTION' : 'PENDING' },
       });
-    });
+    } catch (err) {
+      if (Date.now() - claimStartMs < DECRYPT_ROLLBACK_GUARD_MS) {
+        try {
+          await this.prisma.bidSupplier.updateMany({
+            where: { id: bidSupplier.id, decryptStatus: 'RUNNING' },
+            data: { decryptStatus: 'PENDING' },
+          });
+        } catch (rbErr) {
+          this.logger.warn(`decrypt-upload 异常回滚 RUNNING→PENDING 失败: ${(rbErr as Error).message}`);
+        }
+      }
+      throw err;
+    }
 
     // 终局事务已成：烧证明操作（T8 后移——CAS 单次；count=0 即已被消费 → 409）
     if (pendingProofOpId) {

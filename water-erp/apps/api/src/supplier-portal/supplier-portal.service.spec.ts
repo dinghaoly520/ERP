@@ -1,8 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
+import * as os from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import * as crypto from 'node:crypto';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { SupplierPortalService } from './supplier-portal.service';
+import { SupplierPortalController } from './supplier-portal.controller';
 import { stripComments } from '../../test/helpers/strip-comments';
 import { BidService } from '../bid/bid.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -2970,6 +2974,183 @@ describe('SupplierPortalService', () => {
         decryptError: expect.stringContaining('存储失败'),
       });
       expect(prisma.fileAsset.create).not.toHaveBeenCalled();
+    });
+
+    it('P0-2c + P0-3：decrypt-upload 磁盘流式路径——原生流式 SHA-256 + Readable 上传 + 事务内直接复用不重算', async () => {
+      const tmpT = join(os.tmpdir(), `du-tech-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`);
+      const tmpB = join(os.tmpdir(), `du-biz-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`);
+      writeFileSync(tmpT, plainT);
+      writeFileSync(tmpB, plainB);
+
+      const uploadedBodies: Record<string, Buffer> = {};
+      (minioClient.putObject as jest.Mock).mockImplementation(
+        async (_bucket: string, key: string, body: Readable | Buffer, size: number) => {
+          expect(body).toBeInstanceOf(Readable);
+          const chunks: Buffer[] = [];
+          for await (const c of body as Readable) {
+            chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+          }
+          const full = Buffer.concat(chunks);
+          expect(full.length).toBe(size);
+          uploadedBodies[key] = full;
+          return {};
+        },
+      );
+      const createHashSpy = jest.spyOn(crypto, 'createHash');
+
+      try {
+        const res: any = await service.decryptUpload(
+          'supplier-1',
+          'project-1',
+          {
+            technical: { path: tmpT, size: plainT.length, length: plainT.length } as any,
+            business: { path: tmpB, size: plainB.length, length: plainB.length } as any,
+          },
+          JSON.stringify(FIELDS),
+          NONCE,
+        );
+
+        expect(res.decryptStatus).toBe('SUCCESS');
+        expect(uploadedBodies['bid-decrypted/project-1/bs-1/technical.plain'].equals(plainT)).toBe(true);
+        expect(uploadedBodies['bid-decrypted/project-1/bs-1/business.plain'].equals(plainB)).toBe(true);
+        // 仅 2 个文件各算 1 次原生 SHA-256（事务内 create/update 复用，绝不二次/三次计算）
+        const shaCalls = createHashSpy.mock.calls.filter(([alg]) => alg === 'sha256');
+        expect(shaCalls.length).toBe(2);
+        expect(prisma.fileAsset.upsert).toHaveBeenNthCalledWith(1, expect.objectContaining({
+          create: expect.objectContaining({ size: plainT.length, sha256: plainTSha }),
+          update: expect.objectContaining({ size: plainT.length, sha256: plainTSha }),
+        }));
+      } finally {
+        createHashSpy.mockRestore();
+        (minioClient.putObject as jest.Mock).mockReset().mockResolvedValue({});
+        if (existsSync(tmpT)) unlinkSync(tmpT);
+        if (existsSync(tmpB)) unlinkSync(tmpB);
+      }
+    });
+
+    it('P0-3：decrypt-upload Buffer 路径——事务外仅用原生 crypto.createHash 算 1 遍，事务内直接复用', async () => {
+      const createHashSpy = jest.spyOn(crypto, 'createHash');
+      try {
+        const res: any = await service.decryptUpload(
+          'supplier-1',
+          'project-1',
+          { technical: plainT, business: plainB },
+          JSON.stringify(FIELDS),
+          NONCE,
+        );
+        expect(res.decryptStatus).toBe('SUCCESS');
+        const shaCalls = createHashSpy.mock.calls.filter(([alg]) => alg === 'sha256');
+        expect(shaCalls.length).toBe(2);
+        expect(prisma.fileAsset.upsert).toHaveBeenNthCalledWith(1, expect.objectContaining({
+          create: expect.objectContaining({ sha256: plainTSha, size: plainT.length }),
+          update: expect.objectContaining({ sha256: plainTSha, size: plainT.length }),
+        }));
+      } finally {
+        createHashSpy.mockRestore();
+      }
+    });
+
+    it('Review Focus #3：终局事务抛 P2028（<55s）回滚 RUNNING→PENDING；超时 ≥55s 不误踩 60s 接管；正常 DANGER 不回滚', async () => {
+      // 场景 A：抢占后 <55s 终局事务异常 → 回滚 RUNNING→PENDING 并原样重抛
+      const p2028 = Object.assign(new Error('Transaction already closed'), { code: 'P2028' });
+      prisma.$transaction.mockRejectedValueOnce(p2028);
+      await expect(
+        service.decryptUpload('supplier-1', 'project-1', { technical: plainT, business: plainB }, JSON.stringify(FIELDS), NONCE),
+      ).rejects.toThrow('Transaction already closed');
+      expect(prisma.bidSupplier.updateMany).toHaveBeenCalledWith({
+        where: { id: 'bs-1', decryptStatus: 'RUNNING' },
+        data: { decryptStatus: 'PENDING' },
+      });
+
+      // 场景 B：耗时 >= 55s 后终局事务异常 → 不回滚（防止误踩已按 60s 接管的并发请求）
+      prisma.bidSupplier.updateMany.mockClear();
+      const baseNow = Date.now();
+      let nowCalls = 0;
+      const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => {
+        nowCalls += 1;
+        // 首次给 claimStartMs 基准时刻，后续在 catch 检查时推进 56s
+        return nowCalls <= 1 ? baseNow : baseNow + 56_000;
+      });
+      prisma.$transaction.mockRejectedValueOnce(p2028);
+      try {
+        await expect(
+          service.decryptUpload('supplier-1', 'project-1', { technical: plainT, business: plainB }, JSON.stringify(FIELDS), NONCE),
+        ).rejects.toThrow('Transaction already closed');
+        const rollbackCall = prisma.bidSupplier.updateMany.mock.calls.find(
+          (c: any) => c[0]?.where?.decryptStatus === 'RUNNING' && c[0]?.data?.decryptStatus === 'PENDING',
+        );
+        expect(rollbackCall).toBeUndefined();
+      } finally {
+        nowSpy.mockRestore();
+      }
+
+      // 场景 C：正常明文校验失败落 DANGER → 绝不回滚为 PENDING
+      prisma.bidSupplier.updateMany.mockClear();
+      const res: any = await service.decryptUpload(
+        'supplier-1',
+        'project-1',
+        { technical: Buffer.from('tampered'), business: plainB },
+        JSON.stringify(FIELDS),
+        NONCE,
+      );
+      expect(res.decryptStatus).toBe('DANGER');
+      const rollbackAfterDanger = prisma.bidSupplier.updateMany.mock.calls.find(
+        (c: any) => c[0]?.data?.decryptStatus === 'PENDING',
+      );
+      expect(rollbackAfterDanger).toBeUndefined();
+    });
+
+    it('Review Focus #1：SupplierPortalController.decryptUpload 在服务抛错时也在 finally 删掉所有临时文件', async () => {
+      const tmpT = join(os.tmpdir(), `du-ctrl-t-${Date.now()}.tmp`);
+      const tmpB = join(os.tmpdir(), `du-ctrl-b-${Date.now()}.tmp`);
+      writeFileSync(tmpT, plainT);
+      writeFileSync(tmpB, plainB);
+
+      const portalSvcMock = { decryptUpload: jest.fn().mockRejectedValue(new Error('boom')) };
+      const prismaMock = { supplier: { findUnique: jest.fn().mockResolvedValue({ id: 'sup-1' }) } };
+      const ctrl = new SupplierPortalController(
+        portalSvcMock as any,
+        prismaMock as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+      );
+
+      try {
+        await expect(
+          ctrl.decryptUpload(
+            { user: { sub: 'u-1' } },
+            'project-1',
+            {
+              file_technical: [{ path: tmpT, size: plainT.length } as any],
+              file_business: [{ path: tmpB, size: plainB.length } as any],
+            },
+            { fieldsJson: '{}', nonce: 'n' },
+          ),
+        ).rejects.toThrow('boom');
+        expect(portalSvcMock.decryptUpload).toHaveBeenCalledWith(
+          'sup-1',
+          'project-1',
+          {
+            technical: { path: tmpT, size: plainT.length, length: plainT.length },
+            business: { path: tmpB, size: plainB.length, length: plainB.length },
+          },
+          '{}',
+          'n',
+          expect.any(Object),
+        );
+        expect(existsSync(tmpT)).toBe(false);
+        expect(existsSync(tmpB)).toBe(false);
+      } finally {
+        if (existsSync(tmpT)) unlinkSync(tmpT);
+        if (existsSync(tmpB)) unlinkSync(tmpB);
+      }
     });
   });
 

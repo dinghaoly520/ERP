@@ -2,7 +2,8 @@ import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, Request,
 import { ApiOperation } from '@nestjs/swagger';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
-import { SupplierPortalService } from './supplier-portal.service';
+import { SupplierPortalService, type DecryptUploadFile } from './supplier-portal.service';
+import { createDiskUploadStorage, unlinkQuietly } from '../common/upload-tmp.util';
 import { TenderClarificationService } from '../tender-clarification/tender-clarification.service';
 import { AskClarificationDto } from '../tender-clarification/dto/ask-clarification.dto';
 import { BidDocumentService } from '../announcement/bid-document.service';
@@ -645,8 +646,8 @@ export class SupplierPortalController {
     { name: 'file_business', maxCount: 1 },
     { name: 'file_coverLetter', maxCount: 1 },
     { name: 'file_bond', maxCount: 1 },
-  // memoryStorage（file.buffer 整驻）——单文件 500MB、至多 4 角色文件线性叠加的瞬态 RSS 预算（D4 口径，spec §9.5）
-  ], { limits: { fileSize: 500 * 1024 * 1024 } }))
+  // 2026-12-13（P0-2c）：diskStorage 落专属临时目录，消除 20×4×500MB 并发回传内存驻留；finally 立即清理
+  ], { storage: createDiskUploadStorage(), limits: { fileSize: 500 * 1024 * 1024 } }))
   async decryptUpload(
     @Request() req: any,
     @Param('projectId') projectId: string,
@@ -658,24 +659,37 @@ export class SupplierPortalController {
     },
     @Body() body: { fieldsJson?: string; nonce?: string },
   ) {
-    const supplierId = await this.getSupplierId(req.user.sub);
     const FIELD_ROLE_MAP: ReadonlyArray<readonly [string, EnvelopeRole]> = [
       ['file_technical', 'technical'],
       ['file_business', 'business'],
       ['file_coverLetter', 'coverLetter'],
       ['file_bond', 'bond'],
     ];
-    const files: Partial<Record<EnvelopeRole, Buffer>> = {};
+    const tmpPaths: string[] = [];
+    const files: Partial<Record<EnvelopeRole, DecryptUploadFile>> = {};
     for (const [field, role] of FIELD_ROLE_MAP) {
-      const f = (uploaded as any)?.[field]?.[0] as Express.Multer.File | undefined;
-      if (f) files[role] = f.buffer;
+      const f = (uploaded as any)?.[field]?.[0] as (Express.Multer.File & { path?: string }) | undefined;
+      if (!f) continue;
+      if (f.path) {
+        tmpPaths.push(f.path);
+        files[role] = { path: f.path, size: f.size, length: f.size };
+      } else if (f.buffer) {
+        files[role] = f.buffer;
+      }
     }
-    // dual-v3（Task9）：multipart body 附带 P7 解密证明（operationId/signP7/signatureFormat）
-    return this.portalService.decryptUpload(supplierId, projectId, files, body?.fieldsJson ?? '', body?.nonce ?? '', {
-      operationId: (body as any)?.operationId,
-      signatureFormat: (body as any)?.signatureFormat,
-      signP7: (body as any)?.signP7,
-    });
+    try {
+      const supplierId = await this.getSupplierId(req.user.sub);
+      // dual-v3（Task9）：multipart body 附带 P7 解密证明（operationId/signP7/signatureFormat）
+      return await this.portalService.decryptUpload(supplierId, projectId, files, body?.fieldsJson ?? '', body?.nonce ?? '', {
+        operationId: (body as any)?.operationId,
+        signatureFormat: (body as any)?.signatureFormat,
+        signP7: (body as any)?.signP7,
+      });
+    } finally {
+      for (const p of tmpPaths) {
+        await unlinkQuietly(p);
+      }
+    }
   }
 
   // 开标确认（供应商侧）
