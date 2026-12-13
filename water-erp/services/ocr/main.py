@@ -51,16 +51,15 @@ reqlog.install()
 app = FastAPI(title="OCR Service", version="1.4.1")
 
 
-# ── 访问日志：成功的健康探测不记（2026-12-11）──────────────────────────────────────────
-# uvicorn 每个请求打一行访问日志。/health 有两路常客：容器健康检查（生产编排 15 秒一次，一天五千七百多行）、
-# 接口侧送识别请求前探 online 段的那一下——成功的 `GET /health … 200 OK` 把真消息（识别请求、进度、报错）淹了。
-# 只拦「成功」的：失败的探测照记，健康检查一失败就要看得见。
+# ── 访问日志：成功的健康探测与成功的识别请求不记（2026-12-11）──────────────────────────────
+# uvicorn 每个请求打一行访问日志。/health 有两路常客（容器健康检查与接口侧探测）；
+# POST /ocr 成功的请求现已由「识别完成」行接替，访问行只是重复；没进处理函数就失败的（422/413 等）不是 2xx，照记。
 # 挂在 uvicorn.access 这个 logger 上、不挂在 handler 上——uvicorn 启动时按自己的配置重建 handler，logger 上的
 # 过滤器不受影响；开发链 start.sh 与镜像 CMD 走的都是这一份。不加配置项。
-class _SkipSuccessfulHealthProbe(logging.Filter):
+class _SkipSuccessfulRoutineRequests(logging.Filter):
     """uvicorn 的访问行按 '%s - "%s %s HTTP/%s" %d' 打，参数依次是客户端、方法、路径、HTTP 版本、状态码。
 
-    GET /health 且 2xx 不记；其余照记——参数形状对不上的也照记（宁可多记，不漏记）。
+    GET /health 且 2xx、POST /ocr 且 2xx 不记；其余照记——参数形状对不上的也照记（宁可多记，不漏记）。
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -68,10 +67,11 @@ class _SkipSuccessfulHealthProbe(logging.Filter):
         if not isinstance(args, tuple) or len(args) != 5:
             return True
         _, method, path, _, status = args
-        return not (method == "GET" and path == "/health" and isinstance(status, int) and 200 <= status < 300)
+        routine = (method == "GET" and path == "/health") or (method == "POST" and path == "/ocr")
+        return not (routine and isinstance(status, int) and 200 <= status < 300)
 
 
-logging.getLogger("uvicorn.access").addFilter(_SkipSuccessfulHealthProbe())
+logging.getLogger("uvicorn.access").addFilter(_SkipSuccessfulRoutineRequests())
 
 # OCR 是 CPU 密集同步操作：必须在 executor 里跑并加锁串行化——
 # ① 事件循环不再被阻塞（/health 永远可用，可区分"在处理"与"挂死"）；

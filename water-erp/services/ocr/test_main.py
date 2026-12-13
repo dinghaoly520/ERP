@@ -199,17 +199,26 @@ class AccessLogTest(unittest.TestCase):
 
     def test_import_installs_the_filter_on_the_access_logger(self):
         filters = logging.getLogger("uvicorn.access").filters
-        self.assertTrue(any(isinstance(f, main._SkipSuccessfulHealthProbe) for f in filters))
+        self.assertTrue(any(isinstance(f, main._SkipSuccessfulRoutineRequests) for f in filters))
 
-    def test_rule_only_drops_successful_get_health(self):
-        probe = main._SkipSuccessfulHealthProbe()
+    def test_rule_drops_successful_health_probes_and_ocr_requests(self):
+        probe = main._SkipSuccessfulRoutineRequests()
         cases = [  # (说明, uvicorn 打访问行带的参数, 该不该记)
             ("健康检查成功", ("127.0.0.1:47534", "GET", "/health", "1.1", 200), False),
             ("接口侧探测成功", ("172.19.0.6:55486", "GET", "/health", "1.1", 200), False),
             ("健康检查失败 500", ("127.0.0.1:47534", "GET", "/health", "1.1", 500), True),
             ("健康检查失败 503", ("127.0.0.1:47534", "GET", "/health", "1.1", 503), True),
             ("/health 回 404（路由没了）", ("127.0.0.1:47534", "GET", "/health", "1.1", 404), True),
-            ("识别请求", ("172.19.0.5:50314", "POST", "/ocr", "1.1", 200), True),
+            ("健康探测 3xx", ("127.0.0.1:1", "GET", "/health", "1.1", 307), True),
+            ("识别请求成功", ("172.19.0.5:50314", "POST", "/ocr", "1.1", 200), False),
+            ("识别请求成功 201", ("172.19.0.5:50314", "POST", "/ocr", "1.1", 201), False),
+            ("识别请求失败 422", ("172.19.0.5:50314", "POST", "/ocr", "1.1", 422), True),
+            ("识别请求失败 500", ("172.19.0.5:50314", "POST", "/ocr", "1.1", 500), True),
+            ("识别请求 3xx", ("172.19.0.5:50314", "POST", "/ocr", "1.1", 307), True),
+            ("/ocr 带查询串", ("172.19.0.5:1", "POST", "/ocr?x=1", "1.1", 200), True),
+            ("GET /ocr", ("127.0.0.1:1", "GET", "/ocr", "1.1", 200), True),
+            ("POST /health", ("127.0.0.1:1", "POST", "/health", "1.1", 200), True),
+            ("路径多一段", ("127.0.0.1:1", "POST", "/ocr/x", "1.1", 200), True),
             ("别的 GET 成功", ("127.0.0.1:1", "GET", "/openapi.json", "1.1", 200), True),
             ("HEAD /health", ("127.0.0.1:1", "HEAD", "/health", "1.1", 200), True),
             ("/health 带查询串", ("127.0.0.1:1", "GET", "/health?x=1", "1.1", 200), True),
@@ -222,9 +231,10 @@ class AccessLogTest(unittest.TestCase):
             with self.subTest(label):
                 self.assertEqual(probe.filter(self._record(*args)), kept)
 
-    def test_real_uvicorn_keeps_every_line_but_successful_health_probes(self):
+    def test_real_uvicorn_keeps_every_line_but_successful_probes_and_ocr_requests(self):
         app = FastAPI()
         app.state.health_status = 200
+        app.state.ocr_status = 200
 
         @app.get("/health")
         async def health():
@@ -233,7 +243,7 @@ class AccessLogTest(unittest.TestCase):
 
         @app.post("/ocr")
         async def ocr():
-            return {"ok": True}
+            return JSONResponse({"ok": app.state.ocr_status == 200}, status_code=app.state.ocr_status)
 
         with _uvicorn_on_a_thread(app) as (port, out):
             def request(method, path):
@@ -255,8 +265,13 @@ class AccessLogTest(unittest.TestCase):
             self.assertEqual(access_lines('"GET /health HTTP/1.1"'), [], "成功的健康探测不该有访问行")
 
             self.assertEqual(request("POST", "/ocr"), 200)
+            self.assertEqual(access_lines('"POST /ocr HTTP/1.1"'), [], "成功的识别请求不该有访问行")
+
+            app.state.ocr_status = 422
+            self.assertEqual(request("POST", "/ocr"), 422)
             lines = access_lines('"POST /ocr HTTP/1.1"')
-            self.assertEqual([line.rsplit(" ", 2)[-2:] for line in lines], [["200", "OK"]])
+            self.assertEqual(len(lines), 1, lines)
+            self.assertTrue(lines[0].endswith("422 Unprocessable Entity"), lines[0])
 
             app.state.health_status = 503
             self.assertEqual(request("GET", "/health"), 503)
