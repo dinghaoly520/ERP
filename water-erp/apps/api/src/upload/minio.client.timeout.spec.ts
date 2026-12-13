@@ -1,41 +1,199 @@
+import * as http from 'node:http';
+import * as https from 'node:https';
+import * as net from 'node:net';
+
 /**
- * 共享 minioClient 请求超时兜底（2026-11-20 终审 M3）：
- * 黑洞端点下副本写入/回退读不再无限挂——默认 120s，MINIO_REQUEST_TIMEOUT_MS 可覆盖。
+ * 共享 minioClient 分片尺寸与请求超时契约（P0-2a + P1-4）：
+ * 1. 默认 partSize=8 MiB（MINIO_PART_SIZE_MB 可覆盖，钳位 [5, 512] MiB），传真实 transportAgent；
+ * 2. 黑洞 TCP 端点下真实触发 ETIMEDOUT（不再依赖 minio@8 不存在的 setDefaultTimeout）；
+ * 3. keepAlive 空闲连接超时静默关闭，不抛 uncaughtException，后续复用正常 200。
  */
 jest.mock('minio', () => {
-  const setDefaultTimeout = jest.fn();
-  const Client = jest.fn().mockImplementation(() => ({ setDefaultTimeout }));
+  const Client = jest.fn().mockImplementation(() => ({}));
   return { Client };
 });
 
-describe('minio.client 请求超时（M3）', () => {
-  it('默认 120_000ms 兜底并挂在单例上', () => {
+describe('minio.client 分片尺寸与请求超时', () => {
+  const savedEnv = {
+    MINIO_PART_SIZE_MB: process.env.MINIO_PART_SIZE_MB,
+    MINIO_REQUEST_TIMEOUT_MS: process.env.MINIO_REQUEST_TIMEOUT_MS,
+    MINIO_USE_SSL: process.env.MINIO_USE_SSL,
+  };
+
+  afterEach(() => {
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    jest.clearAllMocks();
+  });
+
+  it('默认配置 partSize=8MiB、timeout=120s 并注入真实 http.Agent', () => {
+    delete process.env.MINIO_PART_SIZE_MB;
+    delete process.env.MINIO_REQUEST_TIMEOUT_MS;
+    delete process.env.MINIO_USE_SSL;
+
     jest.isolateModules(() => {
-       
-      const { minioClient } = require('./minio.client');
-       
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('./minio.client');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { Client } = require('minio') as { Client: jest.Mock };
       expect(Client).toHaveBeenCalledTimes(1);
-      const instance = Client.mock.results[0].value;
-      expect(instance.setDefaultTimeout).toHaveBeenCalledWith(120_000);
-      expect(minioClient).toBe(instance);
+      const opts = Client.mock.calls[0][0];
+      expect(mod.MINIO_PART_SIZE_BYTES).toBe(8 * 1024 * 1024);
+      expect(mod.MINIO_REQUEST_TIMEOUT_MS).toBe(120_000);
+      expect(opts.partSize).toBe(8 * 1024 * 1024);
+      expect(opts.transportAgent).toBeInstanceOf(http.Agent);
+      opts.transportAgent.destroy();
     });
   });
 
-  it('MINIO_REQUEST_TIMEOUT_MS 显式覆盖生效', () => {
-    const prev = process.env.MINIO_REQUEST_TIMEOUT_MS;
-    process.env.MINIO_REQUEST_TIMEOUT_MS = '5000';
+  it('MINIO_PART_SIZE_MB 显式覆盖生效，低于 5MiB 钳位至 5MiB、高于 512MiB 钳位至 512MiB', () => {
+    process.env.MINIO_PART_SIZE_MB = '16';
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('./minio.client');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { Client } = require('minio') as { Client: jest.Mock };
+      expect(mod.MINIO_PART_SIZE_BYTES).toBe(16 * 1024 * 1024);
+      const opts = Client.mock.calls[0][0];
+      expect(opts.partSize).toBe(16 * 1024 * 1024);
+      opts.transportAgent.destroy();
+    });
+
+    jest.clearAllMocks();
+    process.env.MINIO_PART_SIZE_MB = '2';
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('./minio.client');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { Client } = require('minio') as { Client: jest.Mock };
+      expect(mod.MINIO_PART_SIZE_BYTES).toBe(5 * 1024 * 1024);
+      const opts = Client.mock.calls[0][0];
+      expect(opts.partSize).toBe(5 * 1024 * 1024);
+      opts.transportAgent.destroy();
+    });
+
+    jest.clearAllMocks();
+    process.env.MINIO_PART_SIZE_MB = '1024';
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('./minio.client');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { Client } = require('minio') as { Client: jest.Mock };
+      expect(mod.MINIO_PART_SIZE_BYTES).toBe(512 * 1024 * 1024);
+      const opts = Client.mock.calls[0][0];
+      expect(opts.partSize).toBe(512 * 1024 * 1024);
+      opts.transportAgent.destroy();
+    });
+  });
+
+  it('useSSL=true 时创建 https.Agent 实例', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { createMinioTransportAgent } = require('./minio.client');
+    const agent = createMinioTransportAgent(true, 1000);
     try {
-      jest.isolateModules(() => {
-         
-        require('./minio.client');
-         
-        const { Client } = require('minio') as { Client: jest.Mock };
-        expect(Client.mock.results[0].value.setDefaultTimeout).toHaveBeenCalledWith(5000);
-      });
+      expect(agent).toBeInstanceOf(https.Agent);
     } finally {
-      if (prev === undefined) delete process.env.MINIO_REQUEST_TIMEOUT_MS;
-      else process.env.MINIO_REQUEST_TIMEOUT_MS = prev;
+      agent.destroy();
+    }
+  });
+
+  it('真实 TCP 黑洞端口下在超时窗口内抛出 ETIMEDOUT 而非无限挂起', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { createMinioTransportAgent } = require('./minio.client');
+    const actualMinio = jest.requireActual('minio') as typeof import('minio');
+
+    const heldSockets = new Set<net.Socket>();
+    const blackhole = net.createServer((sock) => {
+      heldSockets.add(sock);
+      sock.on('close', () => heldSockets.delete(sock));
+      // 故意不回任何字节，模拟黑洞对象存储
+    });
+    await new Promise<void>((resolve) => blackhole.listen(0, '127.0.0.1', resolve));
+    let agent: http.Agent | undefined;
+    try {
+      const addr = blackhole.address();
+      if (!addr || typeof addr === 'string') throw new Error('unexpected address');
+
+      agent = createMinioTransportAgent(false, 250);
+      const realClient = new actualMinio.Client({
+        endPoint: '127.0.0.1',
+        port: addr.port,
+        useSSL: false,
+        accessKey: 'test',
+        secretKey: 'test',
+        transportAgent: agent,
+        retryOptions: { disableRetry: true },
+      });
+
+      const startedAt = Date.now();
+      let caught: (Error & { code?: string }) | null = null;
+      try {
+        await realClient.bucketExists('test-bucket');
+      } catch (err) {
+        caught = err as Error & { code?: string };
+      }
+      const elapsed = Date.now() - startedAt;
+
+      expect(caught).not.toBeNull();
+      expect(caught?.code).toBe('ETIMEDOUT');
+      expect(elapsed).toBeLessThan(1500);
+    } finally {
+      agent?.destroy();
+      for (const s of heldSockets) s.destroy();
+      await new Promise<void>((resolve) => blackhole.close(() => resolve()));
+    }
+  });
+
+  it('空闲 keepAlive 连接超时静默关闭（零 uncaughtException），后续请求仍正常 200', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { createMinioTransportAgent } = require('./minio.client');
+
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('ok');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    let agent: http.Agent | undefined;
+    const uncaught: Error[] = [];
+    const onUncaught = (err: Error) => uncaught.push(err);
+    process.on('uncaughtException', onUncaught);
+
+    try {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') throw new Error('unexpected address');
+
+      agent = createMinioTransportAgent(false, 200);
+      const doGet = () =>
+        new Promise<{ status: number; body: string }>((resolve, reject) => {
+          const req = http.request(
+            { hostname: '127.0.0.1', port: addr.port, path: '/', agent },
+            (res) => {
+              const chunks: Buffer[] = [];
+              res.on('data', (c) => chunks.push(c));
+              res.on('end', () =>
+                resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }),
+              );
+            },
+          );
+          req.on('error', reject);
+          req.end();
+        });
+
+      const r1 = await doGet();
+      expect(r1).toEqual({ status: 200, body: 'ok' });
+
+      // 等待空闲池连接超过 200ms 超时窗口并被静默回收
+      await new Promise((r) => setTimeout(r, 350));
+
+      const r2 = await doGet();
+      expect(r2).toEqual({ status: 200, body: 'ok' });
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.off('uncaughtException', onUncaught);
+      agent?.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });
