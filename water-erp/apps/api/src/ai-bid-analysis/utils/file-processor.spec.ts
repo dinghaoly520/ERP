@@ -176,3 +176,29 @@ describe('processFile：数字版 PDF', () => {
     await expect(processFile(ocr, Buffer.from('pdf'), 'tender.pdf')).rejects.toBe(err);
   });
 });
+
+describe('processFile / fillSparsePages 来源与显示名透传（2026-12-11 日志可读性）', () => {
+  const opts = { source: 'AI 辅助评标·投标文件', docName: '测试供应商·技术标' };
+
+  it('扫描件：ocrPdf 第 4 参带来源与显示名', async () => {
+    layer('');
+    const ocr = ocrStub([{ page: 1, text: 'x' }]);
+    await processFile(ocr, Buffer.from('pdf'), 'technical.pdf', OCR_UNLIMITED_PAGES, opts);
+    expect(ocr.ocrPdf).toHaveBeenCalledWith(expect.any(Buffer), OCR_UNLIMITED_PAGES, undefined, opts);
+  });
+
+  it('数字版的稀疏页补识别：fillSparsePages 同样转交', async () => {
+    const ocr = ocrStub([{ page: 1, text: '补出的字' }]);
+    await fillSparsePages(ocr, Buffer.from('pdf'), [{ page: 1, text: '' }], OCR_UNLIMITED_PAGES, opts);
+    expect(ocr.ocrPdf).toHaveBeenCalledWith(expect.any(Buffer), OCR_UNLIMITED_PAGES, undefined, opts);
+  });
+
+  it('图片：ocrImage 第 4 参带来源与显示名', async () => {
+    const ocr = {
+      ocrPdf: jest.fn(),
+      ocrImage: jest.fn().mockResolvedValue({ text: '图', pageCount: 1, processedPages: 1 }),
+    } as unknown as OcrService;
+    await processFile(ocr, Buffer.from('png'), 'a.png', OCR_UNLIMITED_PAGES, opts);
+    expect(ocr.ocrImage).toHaveBeenCalledWith(expect.any(Buffer), '', 'a.png', opts);
+  });
+});

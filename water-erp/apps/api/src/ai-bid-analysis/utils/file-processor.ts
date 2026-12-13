@@ -2,7 +2,7 @@
 import * as mammoth from 'mammoth';
 import { execFileSync } from 'node:child_process';
 import { TenderPage } from '../types';
-import { OCR_UNLIMITED_PAGES, OcrService } from '../../local-ai/ocr.service';
+import { OCR_UNLIMITED_PAGES, OcrLogLabel, OcrService } from '../../local-ai/ocr.service';
 
 /** 文字层不足这么多字的页视为稀疏页（多半是扫描页，或只有页码、水印），交给识别服务补 */
 export const SPARSE_PAGE_MIN_CHARS = 100;
@@ -35,8 +35,11 @@ export async function fillSparsePages(
   buffer: Buffer,
   pages: TenderPage[],
   maxPages: number,
+  opts?: OcrLogLabel,
 ): Promise<TenderPage[]> {
-  const ocrResult = await ocrService.ocrPdf(buffer, maxPages);
+  const ocrResult = opts
+    ? await ocrService.ocrPdf(buffer, maxPages, undefined, opts)
+    : await ocrService.ocrPdf(buffer, maxPages);
   const byPage = new Map((ocrResult.pages ?? []).map((p) => [p.page, p]));
   return pages.map((p) => {
     if (!isSparsePage(p.text)) return p;
@@ -77,6 +80,7 @@ export async function processFile(
   buffer: Buffer,
   fileName?: string,
   maxPages = OCR_UNLIMITED_PAGES,
+  opts?: OcrLogLabel,
 ) {
   const ext = fileName?.toLowerCase().split('.').pop();
 
@@ -104,7 +108,9 @@ export async function processFile(
       // 这些页的文字层不足 100 字——交给识别服务只补这几页；此前整页丢失且没有任何提示。
       let pages = splitTextLayerToPages(textLayer);
       if (pages.some((p) => isSparsePage(p.text))) {
-        pages = await fillSparsePages(ocrService, buffer, pages, maxPages);
+        pages = opts
+          ? await fillSparsePages(ocrService, buffer, pages, maxPages, opts)
+          : await fillSparsePages(ocrService, buffer, pages, maxPages);
       }
       return {
         text: pages.map((p) => p.text).join('\n\n'),
@@ -116,7 +122,9 @@ export async function processFile(
 
   // 图片（盖章照片等，2026-09-26 正式文件不限类型）— 走 ocrImage 分支（与 FE 预览类型集对齐，含 gif）
   if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'bmp' || ext === 'webp' || ext === 'gif') {
-    const ocrResult = await ocrService.ocrImage(buffer, '', fileName ?? 'image.png');
+    const ocrResult = opts
+      ? await ocrService.ocrImage(buffer, '', fileName ?? 'image.png', opts)
+      : await ocrService.ocrImage(buffer, '', fileName ?? 'image.png');
     return {
       text: ocrResult.text,
       pages: [{ page: 1, text: ocrResult.text }],
@@ -125,7 +133,9 @@ export async function processFile(
   }
 
   // PDF（扫描件）/ images — use RapidOCR via OCR service
-  const ocrResult = await ocrService.ocrPdf(buffer, maxPages);
+  const ocrResult = opts
+    ? await ocrService.ocrPdf(buffer, maxPages, undefined, opts)
+    : await ocrService.ocrPdf(buffer, maxPages);
   return {
     text: ocrResult.text,
     pages: ocrResult.pages?.length
