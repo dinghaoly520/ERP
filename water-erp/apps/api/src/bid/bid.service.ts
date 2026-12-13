@@ -84,6 +84,42 @@ import JSZip = require('jszip');
 
 /** AI 分析「卡住」判定阈值：bidder 处于中间态且 updatedAt 停摆超过该时长（单家 OCR+LLM 约 5-15 分钟，30 分钟留足余量） */
 const AI_STUCK_THRESHOLD_MS = 30 * 60 * 1000;
+const AI_BIDDER_TERMINAL_STATUSES = new Set(['COMPLETED', 'FAILED']);
+
+/** 取项目 AI 任务与各投标分析行中最近一次推进时刻 */
+function resolveLatestAiActivityMs(
+  taskUpdatedAt: Date | null | undefined,
+  bidders: ReadonlyArray<{ updatedAt: Date | null | undefined }>,
+): number {
+  let latest = taskUpdatedAt ? new Date(taskUpdatedAt).getTime() : 0;
+  for (const b of bidders) {
+    if (!b.updatedAt) continue;
+    const t = new Date(b.updatedAt).getTime();
+    if (t > latest) latest = t;
+  }
+  return latest;
+}
+
+/**
+ * 判断单家投标分析行是否“卡住”（getAiAnalysisProgress 与 retryAiBidders 共用）：
+ * - 终态（COMPLETED/FAILED）不算卡住；
+ * - 中间处理态（OCR_PROCESSING/EXTRACTING/SCORING 等）看自身 updatedAt 超阈值即算卡住；
+ * - PENDING 排队态仅在自身超时且全项目（任务行与所有家）均超阈值无推进时算卡住，
+ *   避免 20 家并发分析正常排队时误报队尾卡住，同时保留 M1 混合死机态恢复入口。
+ */
+function isBidderStuck(
+  bidder: { status: string; updatedAt: Date | null | undefined },
+  latestActivityMs: number,
+  nowMs: number,
+): boolean {
+  if (AI_BIDDER_TERMINAL_STATUSES.has(bidder.status)) return false;
+  if (!bidder.updatedAt) return false;
+  if (nowMs - new Date(bidder.updatedAt).getTime() <= AI_STUCK_THRESHOLD_MS) return false;
+  if (bidder.status === 'PENDING') {
+    return nowMs - latestActivityMs > AI_STUCK_THRESHOLD_MS;
+  }
+  return true;
+}
 
 /** F14：workerIdle 队列探测宽限窗——task 行先建、job 后 add 的入队竞态余量，超窗才探测 */
 const AI_WORKER_IDLE_GRACE_MS = 30 * 1000;
@@ -2898,19 +2934,31 @@ export class BidService {
     }
     const task = await this.prisma.aiBidAnalysisTask.findUnique({
       where: { projectId },
-      include: { bidderResults: { include: { bidSupplier: { select: { supplierName: true } } } } },
+      select: {
+        id: true,
+        status: true,
+        updatedAt: true,
+        completedAt: true,
+        bidderResults: {
+          select: {
+            id: true,
+            status: true,
+            updatedAt: true,
+            failureReason: true,
+            bidSupplier: { select: { supplierName: true } },
+          },
+        },
+      },
     });
     if (!task) throw new BadRequestException({ error: '未找到 AI 分析任务', message: '未找到 AI 分析任务', code: 'TASK_NOT_FOUND' });
     if (task.status !== 'ANALYZING' && task.status !== 'COMPLETED_WITH_ERRORS') {
       throw new ConflictException({ error: `当前任务状态（${task.status}）不支持单家重试`, message: `当前任务状态（${task.status}）不支持单家重试`, code: 'TASK_STATE_NOT_RETRYABLE' });
     }
     const nowMs = Date.now();
-    // M1（2026-10-28 终审遗留修复）：非 COMPLETED（含 PENDING）超卡住阈值均纳入可重试——
-    // 部分完成+剩余 PENDING 的 worker 死亡停摆（job 丢失/重试耗尽未落行）此前无任何恢复入口；
-    // 正常排队误纳无害：重置 PENDING + remove-first 确定性 jobId 重入队，幂等收敛单 job。
-    const retryable = task.bidderResults.filter((b) =>
-      b.status === 'FAILED'
-      || (b.status !== 'COMPLETED' && nowMs - new Date(b.updatedAt).getTime() > AI_STUCK_THRESHOLD_MS),
+    const latestActivityMs = resolveLatestAiActivityMs(task.updatedAt, task.bidderResults);
+    // M1 + P1-2：FAILED 与真正卡住的家（含全项目零推进的 PENDING，排除健康队列中仍在排队的 PENDING）可单家重试
+    const retryable = task.bidderResults.filter(
+      (b) => b.status === 'FAILED' || isBidderStuck(b, latestActivityMs, nowMs),
     );
     const targets = bidderResultIds && bidderResultIds.length > 0
       ? retryable.filter((b) => bidderResultIds.includes(b.id))
@@ -3088,17 +3136,34 @@ export class BidService {
     };
     const task = await this.prisma.aiBidAnalysisTask.findUnique({
       where: { projectId },
-      include: { bidderResults: { include: { bidSupplier: { select: { supplierName: true } } } } },
+      select: {
+        id: true,
+        status: true,
+        updatedAt: true,
+        failureReason: true,
+        tenderPages: true,
+        aiProvenance: true,
+        bidderResults: {
+          select: {
+            id: true,
+            bidSupplierId: true,
+            status: true,
+            updatedAt: true,
+            failureReason: true,
+            bidSupplier: { select: { supplierName: true } },
+          },
+        },
+      },
     });
     if (!task) {
       return { exists: false, taskStatus: null, updatedAt: null, total: 0, completed: 0, failed: 0, bidders: [], anomaly: emptyAnomaly, ocrAttention: null };
     }
-    const isStuck = (d: Date | null) => !!d && now.getTime() - new Date(d).getTime() > AI_STUCK_THRESHOLD_MS;
-    const TERMINAL = new Set(['COMPLETED', 'FAILED']);
+    const nowMs = now.getTime();
+    const isStuck = (d: Date | null) => !!d && nowMs - new Date(d).getTime() > AI_STUCK_THRESHOLD_MS;
+    const latestActivityMs = resolveLatestAiActivityMs(task.updatedAt, task.bidderResults);
     const failed = task.bidderResults.filter((b) => b.status === 'FAILED');
-    // M1 同步：stuck 判定放开 PENDING（超阈值）——混合态（COMPLETED+PENDING 停摆）须能报
-    // stuckNames 驱动卡片异常文案与 chips 入口；全 PENDING 场景 allPending 文案优先级在前不受扰
-    const stuck = task.bidderResults.filter((b) => !TERMINAL.has(b.status) && isStuck(b.updatedAt));
+    // M1 + P1-2：健康队列排队中的 PENDING 不误报卡住；中间态超时与全项目零推进的 M1 混合态仍报 stuckNames
+    const stuck = task.bidderResults.filter((b) => isBidderStuck(b, latestActivityMs, nowMs));
     const taskFailed = task.status === 'FAILED';
     const completedRows = task.bidderResults.filter((b) => b.status === 'COMPLETED');
     const allPending = !taskFailed

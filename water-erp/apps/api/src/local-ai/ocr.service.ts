@@ -135,6 +135,10 @@ export class OcrService {
   private readonly modeProbeTtlMs: number;
   // 在飞请求体字节预算（R-33）：在线档批量路径同一时刻已发出、未落定的整文件请求体总字节上限
   private readonly onlineMaxInflightBytes: number;
+  // 本机档跨文档进程内并发上限（2026-12-13 P1-1）：6 路并发 AI 评标降级到本机 OCR 时防止把 2-worker CPU 服务打超时
+  private readonly localMaxConcurrency: number;
+  private localActive = 0;
+  private readonly localWaiters: Array<() => void> = [];
 
   constructor(
     private config: ConfigService,
@@ -169,6 +173,26 @@ export class OcrService {
     this.onlineBatchTimeoutMs = this.readIntConfig('OCR_ONLINE_BATCH_TIMEOUT_MS', 900_000);
     this.modeProbeTtlMs = this.readIntConfig('OCR_MODE_PROBE_TTL_MS', 60_000);
     this.onlineMaxInflightBytes = this.readIntConfig('OCR_ONLINE_MAX_INFLIGHT_MB', 1000) * 1024 * 1024;
+    this.localMaxConcurrency = this.readIntConfig('OCR_LOCAL_MAX_CONCURRENCY', 2);
+  }
+
+  /** 本机档进程内并发信号量（直接槽位交接，避免唤醒间隙并发超限）；仅作用于本机档 /ocr 识别请求 */
+  private async withLocalConcurrency<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.localActive < this.localMaxConcurrency) {
+      this.localActive += 1;
+    } else {
+      await new Promise<void>((resolve) => this.localWaiters.push(resolve));
+    }
+    try {
+      return await fn();
+    } finally {
+      const next = this.localWaiters.shift();
+      if (next) {
+        next();
+      } else {
+        this.localActive -= 1;
+      }
+    }
   }
 
   /** env 整数读取：缺失/非法/非正回落默认并 warn 一次（Number 严格解析，'20abc' 拒收） */
@@ -508,15 +532,19 @@ export class OcrService {
         ? { mode: 'local' as const, concurrency: 1 }
         : await this.getOcrMode();
       const timeoutMs = mode.mode === 'online' ? this.onlineBatchTimeoutMs : this.batchTimeoutMs;
-      const result = await this.ocrPdfSingle(
-        buffer,
-        maxPages,
-        null,
-        intent === 'local' ? 'local' : undefined,
-        timeoutMs,
-        undefined,
-        label,
-      );
+      const runSingle = () =>
+        this.ocrPdfSingle(
+          buffer,
+          maxPages,
+          null,
+          intent === 'local' ? 'local' : undefined,
+          timeoutMs,
+          undefined,
+          label,
+        );
+      const result = mode.mode === 'local'
+        ? await this.withLocalConcurrency(runSingle)
+        : await runSingle();
       await onProgress?.(result.processedPages, result.pageCount);
       this.logWholeDocument(label, result, 1, startedAt);
       return result;
@@ -686,6 +714,7 @@ export class OcrService {
               batchTimeout,
               uploadBlob,
               label,
+              mode.mode === 'local',
             );
           } catch (e) {
             // 这一批重试耗尽：与取消同等的停止条件。只记第一个——失败与取消先后都发生时，抛先发生的那个
@@ -766,6 +795,7 @@ export class OcrService {
     timeoutMs: number,
     uploadBlob?: UploadBlobFactory,
     label?: OcrLogLabel,
+    limitLocal = false,
   ): Promise<OcrResult> {
     const localKey = this.cacheKey('pdfbatch', buffer, rangePages, pageRange, 'local');
     const deepseekKey = this.cacheKey('pdfbatch', buffer, rangePages, pageRange, 'deepseek');
@@ -776,7 +806,7 @@ export class OcrService {
       `batch ${pageRange}`,
       readKeys,
       (r) => this.cacheKey('pdfbatch', buffer, rangePages, pageRange, r.engine ?? 'local'),
-      () => this.ocrPdfBatchWithRetry(buffer, rangePages, pageRange, batchNumber, engine, timeoutMs, uploadBlob, label),
+      () => this.ocrPdfBatchWithRetry(buffer, rangePages, pageRange, batchNumber, engine, timeoutMs, uploadBlob, label, limitLocal),
     );
   }
 
@@ -838,11 +868,14 @@ export class OcrService {
     timeoutMs?: number,
     uploadBlob?: UploadBlobFactory,
     label?: OcrLogLabel,
+    limitLocal = false,
   ): Promise<OcrResult> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= this.batchRetries; attempt++) {
       try {
-        return await this.ocrPdfSingle(buffer, maxPages, pageRange, engine, timeoutMs, uploadBlob, label);
+        const run = () =>
+          this.ocrPdfSingle(buffer, maxPages, pageRange, engine, timeoutMs, uploadBlob, label);
+        return limitLocal ? await this.withLocalConcurrency(run) : await run();
       } catch (error) {
         lastError = error;
         this.logger.warn(

@@ -1721,3 +1721,77 @@ describe('来源与文档名（2026-12-11 日志可读性）', () => {
     expect(wholeDocumentLines(log)).toHaveLength(2);
   });
 });
+
+describe('OcrService 本机档并发信号量（OCR_LOCAL_MAX_CONCURRENCY）', () => {
+  const origFetch = (global as any).fetch;
+  afterEach(() => {
+    (global as any).fetch = origFetch;
+  });
+
+  it('本机档同时发 4 个不同 PDF 请求 → 在飞 /ocr 严格不超过默认上限 2，其余排队完成不丢失', async () => {
+    const svc = await makeService('http://a:8100');
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let ocrCalls = 0;
+
+    (global as any).fetch = jest.fn(async (url: string) => {
+      if (url.endsWith('/health')) {
+        return {
+          ok: true,
+          json: async () => ({ status: 'ok', online: { enabled: false, level: 'local', concurrency: 0 } }),
+        };
+      }
+      ocrCalls += 1;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 25));
+      inFlight -= 1;
+      return { ok: true, json: async () => okJson, text: async () => JSON.stringify(okJson) };
+    });
+
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((n) => svc.ocrPdf(Buffer.from(`local-doc-${n}`), 10)),
+    );
+    expect(results).toHaveLength(4);
+    expect(ocrCalls).toBe(4);
+    expect(maxInFlight).toBeLessThanOrEqual(2);
+  });
+
+  it('在线档不受 OCR_LOCAL_MAX_CONCURRENCY 约束，4 个并发请求可同时在飞', async () => {
+    const svc = await makeService('http://a:8100', undefined, { OCR_LOCAL_MAX_CONCURRENCY: '1' });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let releaseAll!: () => void;
+    const allReached = new Promise<void>((resolve) => {
+      releaseAll = resolve;
+    });
+
+    (global as any).fetch = jest.fn(async (url: string) => {
+      if (url.endsWith('/health')) {
+        return {
+          ok: true,
+          json: async () => ({ status: 'ok', online: { enabled: true, level: 'full', concurrency: 12 } }),
+        };
+      }
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      if (inFlight === 4) releaseAll();
+      await Promise.race([
+        allReached,
+        new Promise((r) => setTimeout(r, 150)),
+      ]);
+      inFlight -= 1;
+      return {
+        ok: true,
+        json: async () => ({ ...okJson, engine: 'deepseek' }),
+        text: async () => JSON.stringify({ ...okJson, engine: 'deepseek' }),
+      };
+    });
+
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((n) => svc.ocrPdf(Buffer.from(`online-doc-${n}`), 10)),
+    );
+    expect(results).toHaveLength(4);
+    expect(maxInFlight).toBe(4);
+  });
+});

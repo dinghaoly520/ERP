@@ -311,14 +311,12 @@ export class LlmService {
     this.maxRetries = intEnv(config, 'LLM_MAX_RETRIES', 2);
     this.connectRetries = intEnv(config, 'LLM_CONNECT_RETRIES', 4, 0);
     this.retryBaseMs = Math.max(1, intEnv(config, 'LLM_RETRY_BASE_MS', 500, 1));
+    const maxConcurrency = Math.max(1, intEnv(config, 'LLM_MAX_CONCURRENCY', 18, 1));
     this.semaphore = new LlmSemaphore(
-      Math.max(1, intEnv(config, 'LLM_MAX_CONCURRENCY', 10, 1)),
+      maxConcurrency,
       () =>
         this.logger.warn(
-          `LLM 并发排队超过 20（LLM_MAX_CONCURRENCY=${Math.max(
-            1,
-            intEnv(config, 'LLM_MAX_CONCURRENCY', 10, 1),
-          )}）——上游可能过载或配额不足`,
+          `LLM 并发排队超过 20（LLM_MAX_CONCURRENCY=${maxConcurrency}）——上游可能过载或配额不足`,
         ),
     );
   }

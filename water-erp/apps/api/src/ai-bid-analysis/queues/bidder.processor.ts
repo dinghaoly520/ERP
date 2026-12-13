@@ -57,10 +57,21 @@ function mergeBidderUsage(
   return (merged ?? undefined) as Prisma.InputJsonValue | undefined;
 }
 
-// concurrency 默认 2（AI_BID_WORKER_CONCURRENCY 可调）— DeepSeek + rapid OCR 并行；lockDuration 10min 容忍 LLM/OCR 慢
-// 水平扩容：直接多开 worker 进程即可（BullMQ 同队列多 worker 天然分担、jobId 去重），见 docs/ops-scaling.md
+/** 崩溃重投自愈阈值：高于在线 OCR 单批 15 分钟上限与 BullMQ 10 分钟 lockDuration，避免误抢跑仍在推进的大件 OCR */
+const BIDDER_STALE_RECLAIM_MS = 20 * 60 * 1000;
+const RECLAIMABLE_INTERMEDIATE_STATUSES: AiBidderStatus[] = [
+  AiBidderStatus.OCR_PROCESSING,
+  AiBidderStatus.OCR_COMPLETED,
+  AiBidderStatus.EXTRACTING,
+  AiBidderStatus.EXTRACTED,
+  AiBidderStatus.CONCORDANCE_CHECKING,
+  AiBidderStatus.SCORING,
+];
+
+// concurrency 默认 6（2026-12-13 P1-1 由 2 升至 6，AI_BID_WORKER_CONCURRENCY 可调）— DeepSeek + OCR 并行；
+// lockDuration 10min 容忍 LLM/OCR 慢。水平扩容：直接多开 worker 进程即可（BullMQ 同队列多 worker 天然分担、jobId 去重）
 @Processor(QUEUE_NAMES.BIDDER_PROCESSING, {
-  concurrency: Math.max(1, Number(process.env.AI_BID_WORKER_CONCURRENCY) || 2),
+  concurrency: Math.max(1, Number(process.env.AI_BID_WORKER_CONCURRENCY) || 6),
   lockDuration: 600000,
 })
 export class BidderProcessor extends WorkerHost {
@@ -110,12 +121,25 @@ export class BidderProcessor extends WorkerHost {
       const bidSupplierId = bidderResult.bidSupplierId;
       const task = bidderResult.task;
 
-      // F7（2026-08-28）认领守卫：确定性 jobId（bidderResult-${id}）下同一行可能被重复投递
-      // （残留 job / 并发重试 / add-remove 间隙抢跑）。原子认领 PENDING→OCR_PROCESSING（同时完成
-      // 首个状态推进）；认领 0 行 = 已被其它 job 认领或非待处理态（BullMQ 自动重试撞到 FAILED 行也
-      // 在此跳过——失败显式化，交人工「单家重试」按钮，不再盲目双跑双写）。
+      // F7（2026-08-28）+ P1-2（2026-12-13）认领守卫：
+      // - 首次投递（attemptsMade === 0）：严格只认领 PENDING→OCR_PROCESSING，防同 jobId 并发抢跑；
+      // - BullMQ 崩溃重投（attemptsMade > 0）：放行 PENDING 或停滞超 20 分钟的中间处理态自愈，
+      //   终态（COMPLETED/FAILED）与仍在活跃推进的中间态仍不被认领。
+      const claimWhere =
+        (job.attemptsMade ?? 0) > 0
+          ? {
+              id: bidderResultId,
+              OR: [
+                { status: AiBidderStatus.PENDING },
+                {
+                  status: { in: RECLAIMABLE_INTERMEDIATE_STATUSES },
+                  updatedAt: { lt: new Date(Date.now() - BIDDER_STALE_RECLAIM_MS) },
+                },
+              ],
+            }
+          : { id: bidderResultId, status: AiBidderStatus.PENDING };
       const claimed = await this.prisma.aiBidderResult.updateMany({
-        where: { id: bidderResultId, status: AiBidderStatus.PENDING },
+        where: claimWhere,
         data: { status: AiBidderStatus.OCR_PROCESSING },
       });
       if (claimed.count === 0) {
@@ -173,16 +197,62 @@ export class BidderProcessor extends WorkerHost {
       await this.recordBidderOcrAttention(taskId, bidderResultId, techOcr.pages, bizOcr?.pages);
 
       stage = '提取标书关键信息';
-      // 2. 提取投标单位关键信息（LLM）
+      // 2. 并行执行：提取投标单位关键信息（LLM） + 条款-响应定位（P1-1：二者仅依赖采购文件与标书正文，
+      //    互无数据依赖，并行后均在评分前完成；条款比对失败非致命，不影响提取落库与后续评分）
       await this.updateBidderStatus(bidderResultId, AiBidderStatus.EXTRACTING);
 
-      const { keyInfo, extractedInfo } = await this.bidderExtractor.extract(
+      const extractPromise = this.bidderExtractor.extract(
         techOcr.text,
         bidderResult.bidSupplier.supplierName,
         task.requirements as any,
         taskId,
         { onUsage: keyInfoAcc.onUsage },
       );
+
+      const matchPromise = (async (): Promise<{
+        requirementResponses: any[];
+        requirementEvidence: string;
+      }> => {
+        let requirementResponses: any[] = [];
+        let requirementEvidence: string = NO_REQUIREMENT_EVIDENCE;
+        try {
+          const techPages = (techOcr.pages ?? []).map((p: any) => ({
+            file: 'technical',
+            page: p.page,
+            text: p.text,
+          }));
+          const bizPages =
+            businessText && bizOcr?.pages
+              ? (bizOcr.pages ?? []).map((p: any) => ({
+                  file: 'business',
+                  page: p.page,
+                  text: p.text,
+                }))
+              : [];
+          if (task.requirements) {
+            requirementResponses = await this.requirementMatcher.match(
+              task.requirements as any,
+              [...techPages, ...bizPages],
+              { technical: techFileId, business: bizFileId },
+              taskId,
+              matchAcc.onUsage,
+            );
+            requirementEvidence = buildScoringEvidence({
+              requirements: task.requirements as any,
+              responses: requirementResponses,
+              fileIds: { technical: techFileId, business: bizFileId },
+            });
+          }
+        } catch (e) {
+          this.logger.warn(
+            `bidderResult ${bidderResultId}: requirement matching failed: ${(e as Error).message.slice(0, 150)}`,
+          );
+        }
+        return { requirementResponses, requirementEvidence };
+      })();
+
+      const [{ keyInfo, extractedInfo }, { requirementResponses, requirementEvidence }] =
+        await Promise.all([extractPromise, matchPromise]);
 
       const keyInfoUsage = mergeBidderUsage(bidderResult.llmUsage, [
         [KEY_INFO_USAGE_STAGE, keyInfoAcc.snapshot()],
@@ -240,7 +310,7 @@ export class BidderProcessor extends WorkerHost {
         (c) => c.field === 'price' && c.status === 'conflict',
       );
 
-      // 4. GenericItemScorer（per-item 评分）
+      // 4. GenericItemScorer（per-item 评分；条款比对结果已于步骤 2 与提取并行完成）
       await this.updateBidderStatus(bidderResultId, AiBidderStatus.SCORING);
 
       const scoreItems = await this.prisma.bidScoreItem.findMany({
@@ -256,44 +326,6 @@ export class BidderProcessor extends WorkerHost {
         scoringCriteria: si.scoringCriteria || snapshot[si.id]?.scoringCriteria || null,
         evidenceHint: si.evidenceHint || snapshot[si.id]?.evidenceHint || null,
       }));
-
-      // 4a. 条款-响应定位（requirementResponses）— 2026-12-02 挪到评分之前（先比对、后评分）：
-      //     比对只用到采购文件条款和标书页，不依赖评分结果；失败非致命，记日志后继续（评分拿不到比对证据）
-      let requirementResponses: any[] = [];
-      let requirementEvidence: string = NO_REQUIREMENT_EVIDENCE;
-      try {
-        const techPages = (techOcr.pages ?? []).map((p: any) => ({
-          file: 'technical',
-          page: p.page,
-          text: p.text,
-        }));
-        const bizPages =
-          businessText && bizOcr?.pages
-            ? (bizOcr.pages ?? []).map((p: any) => ({
-                file: 'business',
-                page: p.page,
-                text: p.text,
-              }))
-            : [];
-        if (task.requirements) {
-          requirementResponses = await this.requirementMatcher.match(
-            task.requirements as any,
-            [...techPages, ...bizPages],
-            { technical: techFileId, business: bizFileId },
-            taskId,
-            matchAcc.onUsage,
-          );
-          requirementEvidence = buildScoringEvidence({
-            requirements: task.requirements as any,
-            responses: requirementResponses,
-            fileIds: { technical: techFileId, business: bizFileId },
-          });
-        }
-      } catch (e) {
-        this.logger.warn(
-          `bidderResult ${bidderResultId}: requirement matching failed: ${(e as Error).message.slice(0, 150)}`,
-        );
-      }
 
       // 4b. 价格分：按项目评标办法算好交给评分器（官方同一个公式引擎；没配公式才估算）。
       //     报价一致性冲突时不读价格（下面把 PRICE 项置 0）；读取出错不拖垮本家——先按兜底评分，收尾重算会补上。
