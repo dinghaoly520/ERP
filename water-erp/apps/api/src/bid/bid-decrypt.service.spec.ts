@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import * as crypto from 'crypto';
 import { Readable } from 'stream';
 import { BidDecryptService } from './bid-decrypt.service';
+import { BidController } from './bid.controller';
 import { BidService } from './bid.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
@@ -905,5 +906,11 @@ describe('BidDecryptService — decryptOuter 主持端解外层 (dual-v3 · Task
     expect(prisma.supplierBidSubmission.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
       data: { outerDecryptedAt: null },
     }));
+  });
+
+  it('P0-4 路由限流契约：BidController.decryptOuter 限流放宽至 60 次/分钟（支持 20 家及以上串行逐家解外层）', () => {
+    const handler = BidController.prototype.decryptOuter;
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(60);
+    expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
   });
 });

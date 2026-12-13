@@ -690,8 +690,8 @@ export class BidController {
   @Post('projects/:id/opening/decrypt-outer')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '主持端解外层（dual-v2）：管理方私钥解 K_admin → C_inner 归属链落库；supplierId 缺省=批量' })
-  @Throttle({ default: { ttl: 60000, limit: 10 } })
+  @ApiOperation({ summary: '主持端解外层（dual-v2/v3）：管理方私钥解 K_admin → C_inner 归属链落库；supplierId 缺省=批量' })
+  @Throttle({ default: { ttl: 60000, limit: 60 } })
   decryptOuter(@Param('id') id: string, @Body() dto?: DecryptOuterDto, @CurrentUser('sub') userId?: string) {
     return this.decrypt.decryptOuter(id, dto?.supplierId, userId);
   }

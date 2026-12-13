@@ -1,7 +1,7 @@
 /** 双信封解密域（F1d）。legacy 代解密剪除后（2026-10-14 用户裁定）：decryptOuter/decryptOuterOne(V3)/adjudicateDecryptFault/acceptSupplierDanger（+私有解密证明） */
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, Optional, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
-import { Readable } from 'stream';
+import { PassThrough } from 'stream';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import { BidGateway } from './bid.gateway';
@@ -15,10 +15,27 @@ import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
 import { Prisma } from '@prisma/client';
 import { AdminKeyService } from '../common/crypto/admin-keystore.service';
 import { DualEnvelopeService } from '../common/crypto/dual-envelope.service';
-import { sha256Hex, Sha256Incremental } from '@water-erp/ukey';
+import { sha256Hex } from '@water-erp/ukey';
 import { randomUUID } from 'crypto';
 import { DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
 import type { DualEnvelope, EnvelopeFileEntry, EnvelopeRole, DualV3Envelope, DualV3FileEntry } from '@water-erp/ukey';
+
+const PASS2_BUFFER_HWM = 1024 * 1024; // 1 MiB 有界背压缓冲
+
+function onceDrainOrClose(stream: PassThrough): Promise<void> {
+  if (stream.destroyed) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      stream.off('drain', done);
+      stream.off('close', done);
+      stream.off('error', done);
+      resolve();
+    };
+    stream.once('drain', done);
+    stream.once('close', done);
+    stream.once('error', done);
+  });
+}
 
 /** 双信封 v2 角色 → 提交记录资产引用列（与 supplier-portal decrypt-upload 的 DUAL_ROLE_ASSET_KEY 同构，勿漂移） */
 const DUAL_ROLE_ASSET_KEYS = {
@@ -386,12 +403,12 @@ export class BidDecryptService {
         const asset = await this.prisma.fileAsset.findUnique({ where: { id: entry.assetId } });
         if (!asset) throw new BadRequestException({ error: `投标文件记录缺失: ${entry.assetId}`, code: 'FILE_RECORD_MISSING' });
         const readKey = asset.sealedPath || asset.key;
-        // pass1：C_outer 完整性闸（流式哈希——闸语义/文案与整读版逐字一致，先于任何解密）
-        const gateHash = new Sha256Incremental();
+        // pass1：C_outer 完整性闸（原生流式 SHA-256——闸语义/文案与整读版逐字一致，先于任何解密）
+        const gateHash = crypto.createHash('sha256');
         for await (const chunk of await minioClient.getObject(MINIO_BUCKET, readKey)) {
           gateHash.update(chunk);
         }
-        if (gateHash.finalHex() !== entry.outerSha256) {
+        if (gateHash.digest('hex') !== entry.outerSha256) {
           throw new BadRequestException({ error: `${role} 外层密文哈希与信封声明不符（疑似暂存件被调包）`, code: 'OUTER_HASH_MISMATCH' });
         }
         let adminPrivateKey: string;
@@ -401,56 +418,57 @@ export class BidDecryptService {
           throw new BadRequestException({ error: '开标解密服务暂不可用（管理方证书私钥未就绪），请联系管理员', code: 'ADMIN_KEY_UNAVAILABLE' });
         }
         const dek = await this.dualEnvelope.unwrapOuterDekV3(entry, adminPrivateKey);
-        // pass2：二读 C_outer → 分块解密 → 无界队列桥 Readable → putObject 流式上传。
-        // SM4 解密吞吐 ≪ MinIO 上传，队列实践恒 ~1 段；极端失配上限亦只等价旧整驻峰值
-        // （不劣化）。上传侧中止时生成器 finally 掐断源流，孤儿解密随之终止。
-        // 终审二轮 TOCTOU 真修：pass2 内对源字节再散列并末尾比对信封声明（第 4 参）——
-        // 闸语义升格为「证明被解密的字节」，两遍读之间暂存件被调包即拒 OUTER_HASH_MISMATCH；
-        // pass1 保留为快预检（不合格件不浪费解密功），归因经下方 outcome() 原样抛出不伪装。
+        // pass2（P0-4 有界背压流）：二读 C_outer → 原生 OpenSSL 分块解密 → 1MiB PassThrough 背压流 → putObject。
+        // 原生 SM4 吞吐 (~170 MB/s) 可高于弱网 MinIO 上传，有界背压将缓冲锁死在 1MiB 内；
+        // TOCTOU 闸前置到 decipher.final() 之前，调包件在末块写出前即中止并经 decryptErr 原样抛出。
         const objectKey = `bid-inner/${projectId}/${bidSupplierId}/${role}.${submission.revision}.${attempt}.inner`;
-        const queue: Buffer[] = [];
-        let wake: (() => void) | null = null;
-        type Pass2Outcome = { ok: true; meta: { plainBytes: number; plainSha256: string } } | { ok: false; error: unknown };
-        let settled: Pass2Outcome | null = null;
-        const notify = (): void => { const w = wake; wake = null; w?.(); };
-        // 读经函数：闭包写不被直线流分析感知，直读会被 CFA 误窄化成 never
-        const outcome = (): Pass2Outcome | null => settled as Pass2Outcome | null;
         const outerStream = await minioClient.getObject(MINIO_BUCKET, readKey);
+        const passThrough = new PassThrough({ highWaterMark: PASS2_BUFFER_HWM });
+        // 兜底监听防止 passThrough 在 putObject 未挂监听器（或单测空桩）时 destroy(err) 触发未捕获异常；
+        // putObject 挂载的监听器仍会正常收到 error 并中止上传。
+        passThrough.on('error', () => {});
+        let decryptErr: unknown = null;
+        let uploadAborted = false;
         const decryptPromise = this.dualEnvelope
-          .decryptOuterStreamV3(outerStream, dek, (b) => { queue.push(b); notify(); }, entry.outerSha256)
+          .decryptOuterStreamV3(
+            outerStream,
+            dek,
+            async (chunk) => {
+              if (passThrough.destroyed || uploadAborted) return;
+              if (!passThrough.write(chunk)) {
+                await onceDrainOrClose(passThrough);
+              }
+            },
+            entry.outerSha256,
+          )
           .then(
-            (meta) => { settled = { ok: true, meta }; notify(); return meta; },
-            (error: unknown) => { settled = { ok: false, error }; notify(); throw error; },
+            (meta) => {
+              if (!passThrough.destroyed) passThrough.end();
+              return meta;
+            },
+            (error: unknown) => {
+              if (!uploadAborted) decryptErr = error;
+              if (!passThrough.destroyed) {
+                passThrough.destroy(error instanceof Error ? error : new Error(String(error)));
+              }
+              throw error;
+            },
           );
         decryptPromise.catch(() => {}); // 上传失败路径不再 await——防未处理拒绝
-        const upload = Readable.from((async function* (): AsyncGenerator<Buffer> {
-          try {
-            for (;;) {
-              while (queue.length > 0) yield queue.shift()!;
-              const s = outcome();
-              if (s) {
-                if (!s.ok) throw s.error;
-                break;
-              }
-              await new Promise<void>((resolve) => { wake = resolve; });
-            }
-          } finally {
-            // 生成器中止（正常排空/销毁/出错）→ 掐断源流，解密 for-await 随之终止
-            outerStream.destroy();
-          }
-        })());
         try {
           // 尺寸不变量（Task 11 minor①）：C_inner 本身是 SM4-CBC 密文恒 16 字节对齐 → 外层
           // PKCS#7 填充恒为一整块 16B → innerBytes = outerBytes − 16 对一切良构信封恒成立
-          await minioClient.putObject(MINIO_BUCKET, objectKey, upload, entry.outerBytes - 16, {
+          await minioClient.putObject(MINIO_BUCKET, objectKey, passThrough, entry.outerBytes - 16, {
             'Content-Type': 'application/octet-stream',
           });
           const { plainBytes, plainSha256 } = await decryptPromise;
           written.push({ role, objectKey, innerBytes: plainBytes, innerSha256: plainSha256 });
         } catch (err) {
-          // 解密失败（PKCS#7 非法/密钥不匹配等）会先经上传流浮出——原样抛保持归因语义，勿伪装存储失败
-          const s = outcome();
-          if (s && !s.ok) throw s.error;
+          outerStream.destroy();
+          // 解密失败（PKCS#7 非法/密钥不匹配/pass2 调包等）优先原样抛保持归因语义，勿伪装存储失败
+          if (decryptErr) throw decryptErr;
+          uploadAborted = true;
+          if (!passThrough.destroyed) passThrough.destroy();
           this.logger.error(`decrypt-outer-v3 MinIO putObject failed: ${objectKey}`, (err as Error).stack);
           throw new BadRequestException({ error: '文件存储失败，请重试', code: 'STORAGE_FAILED' });
         }
