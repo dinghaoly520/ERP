@@ -864,4 +864,7 @@ Expected:
 
 ## 执行记录
 
-（执行时填：每个任务的提交号、用例数、与计划的出入、终审结论。）
+- **2026-12-13（本会话执行，已合回本地 `main`）**：
+  - 任务 1–9 提交：`c2eacd796`、`0f3777a01`、`4fb4bb3fb`、`c61c610e9`、`e1d506022`、`a4aa6d476`、`ad2e89a96`、`086089e91`、`9cb087fae`；`CLAUDE.md` 单独提交 `9548b1fc6`。
+  - 与计划的出入：① 开工前审核修正两处（`c7a994fb4`：`reqlog.open` 的 `page_range` 改为 `str | None` 并经 `log_safe` 清洗；`DocumentParserService.ocrOptions` 仅在带 `source` 时附 `docName` 以保住既有用例第 4 参形态）；② 识别服务单测最终 508 条 OK（比计划估算 512 少 4 条，属拆分合并差异，覆盖点齐全）；③ 本机真容器目视冒烟与开发链联调未在本次执行，留待出包时或按需补跑。
+  - 验证：识别服务 `508/508 OK`；API `tsc --noEmit` 0 错、`457 suites / 6828 tests PASS`（`TZ=UTC`）；`pnpm verify` 全绿。

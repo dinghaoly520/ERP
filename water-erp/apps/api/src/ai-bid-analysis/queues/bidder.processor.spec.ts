@@ -702,5 +702,24 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
         requirementMatching: MATCH_SNAPSHOT,
       });
     });
+
+    it('交给识别的两份标书各带来源与显示名（供应商名称·技术标／商务标）', async () => {
+      const { processor, job } = await build();
+      await processor.process(job);
+      expect(processFileMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'technical.pdf',
+        1_000_000,
+        { source: 'AI 辅助评标·投标文件', docName: '测试供应商·技术标' },
+      );
+      expect(processFileMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'business.pdf',
+        1_000_000,
+        { source: 'AI 辅助评标·投标文件', docName: '测试供应商·商务标' },
+      );
+    });
   });
 });

@@ -406,6 +406,13 @@ describe('TenderProcessor', () => {
       await expect(processor.process(rerunJob)).resolves.toEqual({ success: true, taskId: 'task-1' });
       expect(fetcher.fetchTenderPlaintext).toHaveBeenCalledWith('project-1');
       expect(processFile).toHaveBeenCalledTimes(1);
+      expect(processFile).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(Buffer),
+        'tender.pdf',
+        1_000_000,
+        { source: 'AI 辅助评标·采购文件', docName: 'tender.pdf' },
+      );
       expect(saved(prisma).tenderText).toBe(FRESH_TEXT);
       expect(saved(prisma).tenderPages).toEqual(FRESH_PAGES);
     });
