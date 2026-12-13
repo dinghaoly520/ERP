@@ -132,6 +132,7 @@ describe('Supplier (e2e)', () => {
         businessScope: '测试范围',
         establishedDate: '2010-01-01',
         companyProfile: 'E2E 测试企业简介。',
+        socialInsuranceHeadcount: 10,
         username: orphanUsername,
         displayName: '孤儿测试',
         password: 'Test1234', // 注册 2.0 口令强度（≥8 位含字母数字）
@@ -193,6 +194,7 @@ describe('Supplier (e2e)', () => {
       businessScope: '水利工程',
       establishedDate: '2010-01-01',
       companyProfile: 'E2E 测试企业简介。',
+      socialInsuranceHeadcount: 10,
       displayName: 'E2E Token 轨',
       password: 'Test1234',
       registrationPhone: phone,
@@ -393,6 +395,7 @@ describe('Supplier (e2e)', () => {
       businessScope: '水利工程',
       establishedDate: '2010-01-01',
       companyProfile: 'E2E 测试企业简介。',
+      socialInsuranceHeadcount: 10,
       displayName: '赵六',
       password: 'Test1234',
       email: 'corr-e2e@test.com',
@@ -696,6 +699,7 @@ describe('Supplier (e2e)', () => {
       businessScope: '测试范围',
       establishedDate: '2010-01-01',
       companyProfile: 'E2E 测试企业简介。',
+      socialInsuranceHeadcount: 10,
       username: 'ignored', // 注册强制 username=统一社会信用代码，此值被忽略
       displayName: '查重引导',
       password: 'Test1234',
