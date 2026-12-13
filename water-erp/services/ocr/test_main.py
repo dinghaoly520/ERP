@@ -579,9 +579,34 @@ class _OnlineTestCase(unittest.TestCase):
         """页上的来源标记（engine / remediation / attention），没有的不出现。"""
         return {key: page[key] for key in ("engine", "remediation", "attention") if key in page}
 
+    def done_counts(self, logs) -> dict:
+        """从 assertLogs 捕获的 main 日志里取唯一一行「识别完成｜」，解析出各计数字段。"""
+        lines = [line.partition(":main:")[2] for line in logs.output if "识别完成｜" in line]
+        self.assertEqual(len(lines), 1, logs.output)
+        out: dict = {}
+        for seg in lines[0].split("｜"):
+            m = re.fullmatch(r"(?:共 (\d+) 页|第 [\d-]+ / (\d+) 页)", seg)
+            if m:
+                out["total"] = int(m.group(1) or m.group(2))
+            for k, v in re.findall(r"(文字层|在线|本机|空白|复读补救|需对照原件) (\d+) 页", seg):
+                out[k] = int(v)
+            mc = re.fullmatch(r"(\d+) 字", seg)
+            if mc:
+                out["chars"] = int(mc.group(1))
+        return out
+
     def summary_counts(self, logs) -> dict:
-        """从 assertLogs 捕获的 main 日志里取唯一一行 [online-ocr] 汇总，解析出各计数字段。"""
+        """从 assertLogs 捕获的 main 日志里取唯一一行 [online-ocr] 汇总，解析出各计数字段，并与完成行交叉核对。"""
         summary = self.summary_line(logs)
+        done = self.done_counts(logs)
+        for sum_key, done_key in (
+            ("online", "在线"),
+            ("local", "本机"),
+            ("blank", "空白"),
+            ("repeat", "复读补救"),
+            ("text_layer", "文字层"),
+        ):
+            self.assertEqual(done.get(done_key, 0), int(summary[sum_key]), (done, summary))
         return {key: summary[key] for key in self.SUMMARY_KEYS}
 
     def summary_line(self, logs) -> dict:
@@ -898,6 +923,17 @@ class OnlineDefaultStateTest(_OnlineTestCase):
 
 
 class OnlineBranchTest(_OnlineTestCase):
+    def test_a_clean_online_request_done_line(self):
+        self.enable_online()
+        self.install_client(FakeEndpoint())
+        self.patch_main("_run_ocr_batch", _LocalOcr())
+        with self.assertLogs("main", level="INFO") as logs:
+            self.run_async(self.ocr(marker_pdf(2), source="采购文件审查", doc_name="a.pdf"))
+        dones = [line.partition(":main:")[2] for line in logs.output if "识别完成｜" in line]
+        self.assertEqual(len(dones), 1, logs.output)
+        self.assertTrue(dones[0].startswith("识别完成｜a.pdf｜共 2 页｜在线 2 页·本机 0 页·空白 0 页｜"), dones[0])
+        for absent in ("复读补救", "需对照原件", "文字层"):
+            self.assertNotIn(absent, dones[0])
     def setUp(self):
         self.enable_online()
 
@@ -1106,7 +1142,7 @@ class OnlineBranchTest(_OnlineTestCase):
             client = self.install_client(endpoint, shard_max_pages=1)
             client.state.record_failure("unavailable")  # 预置 degraded：这一批再 unavailable 就到 local
             local = _LocalOcr()
-            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
                 body = await self.ocr(marker_pdf(3))
             return body, client, endpoint, local, logs
 
@@ -1137,11 +1173,11 @@ class OnlineBranchTest(_OnlineTestCase):
             local = _LocalOcr()
             with patch.object(main, "_run_ocr_batch", local), \
                     patch.object(client.state, "record_failure", wraps=client.state.record_failure) as record:
-                with self.assertLogs("main", level="INFO") as first_logs:
+                with self.assertLogs("main", level="DEBUG") as first_logs:
                     first = await self.ocr(marker_pdf(3))
                 level_after_first = client.state.level
                 calls_after_first = list(local.calls)
-                with self.assertLogs("main", level="INFO") as second_logs:
+                with self.assertLogs("main", level="DEBUG") as second_logs:
                     second = await self.ocr(marker_pdf(3))
             return (first, second, client, endpoint, local, first_logs, second_logs, level_after_first,
                     calls_after_first, record)
@@ -1439,7 +1475,7 @@ class OnlineBranchTest(_OnlineTestCase):
             })
             client = self.install_client(endpoint, shard_max_pages=1)
             local = _LocalOcr()
-            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
                 body = await self.ocr(marker_pdf(2))
             return body, client, endpoint, local, logs
 
@@ -1504,7 +1540,7 @@ class OnlineBranchTest(_OnlineTestCase):
             "page-0001.pdf": reply_page("整页重发结果", "stop"),
         })
         self.install_client(endpoint)
-        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO") as logs:
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="DEBUG") as logs:
             body = self.run_async(self.ocr(marker_pdf(2)))
         self.assertEqual([p["text"] for p in body["pages"]], ["整页重发结果", "第二页"])
         self.assertNotIn(REPEAT_LOOP, body["text"])
@@ -1525,7 +1561,7 @@ class OnlineBranchTest(_OnlineTestCase):
             **regions_loop(1),          # 转正整页、上下两条也都复读：这一页在线没救回
         })
         self.install_client(endpoint, shard_max_pages=1)
-        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
             body = self.run_async(self.ocr(marker_pdf(pages)))
         return endpoint, body, logs
 
@@ -1585,8 +1621,8 @@ class OnlineBranchTest(_OnlineTestCase):
         })
         self.install_client(endpoint)
         local = _LocalOcr()
-        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs, \
-                self.assertLogs("online_ocr", level="WARNING"):
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs, \
+                self.assertLogs("online_ocr", level="DEBUG"):
             body = self.run_async(self.ocr(marker_pdf(2)))
         self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf", "page-0002.pdf", "page-0002.png",
                                             "page-0002-strip-top.png", "page-0002-strip-bot.png",
@@ -1676,7 +1712,7 @@ class OnlineBranchTest(_OnlineTestCase):
                                  "page-0001.png": reply_page("…", "length"),
                                  "page-0001-upright.png": reply_page("转正后的结果", "stop")})
         self.install_client(endpoint)
-        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO") as logs:
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="DEBUG") as logs:
             body = self.run_async(self.ocr(marker_pdf(1)))
         self.assertEqual(endpoint.names(), ["shard-0001-0001.pdf", "page-0001.pdf", "page-0001.png",
                                             "page-0001-upright.png"], "转正后整页认出来了：不再切两条")
@@ -1880,7 +1916,7 @@ class OnlineBranchTest(_OnlineTestCase):
         })
         self.install_client(FakeEndpoint(routes))
         local = _ScriptedOcr({6: ["第一条 投标人名称", "", "", "", ""], 7: [""] * 5, 8: [""] * 5})
-        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
             body = self.run_async(self.ocr(marker_pdf(8)))
         self.assertEqual([(p["page"], p["text"]) for p in body["pages"]], [
             (1, "版面重发结果"), (2, "图片重发结果"), (3, "转正后结果"), (4, "上半页结果\n下半页结果"),
@@ -1924,7 +1960,7 @@ class OnlineBranchTest(_OnlineTestCase):
         endpoint = self._blank_first_page_endpoint()
         self.install_client(endpoint)
         local = _LocalOcr()
-        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
             body = self.run_async(self.ocr(marker_pdf(3)))
         self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/3")], "只把这一页交本机")
         self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf", "page-0001.pdf"],
@@ -1947,7 +1983,7 @@ class OnlineBranchTest(_OnlineTestCase):
                                 "page-0001-strip-bot.png": reply_page("下半页结果", "stop")})
         self.install_client(endpoint)
         local = _LocalOcr()
-        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs, \
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs, \
                 self.assertLogs("online_ocr", level="INFO"):
             body = self.run_async(self.ocr(marker_pdf(3)))
         self.assertEqual([(p["page"], p["text"]) for p in body["pages"]],
@@ -1969,8 +2005,8 @@ class OnlineBranchTest(_OnlineTestCase):
             "",                                                    # 去红章 300
             "",                                                    # 去红章 300 二值化
         ])
-        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs, \
-                self.assertLogs("online_ocr", level="WARNING"):
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs, \
+                self.assertLogs("online_ocr", level="DEBUG"):
             body = self.run_async(self.ocr(marker_pdf(3)))
         self.assertEqual(local.details(), [(1, "scan.pdf p1-1(1页本机补识别)/3"), (5, "scan.pdf p1-1(1页难页多路识别)/3")],
                          "先单路复核，认出了字再五路")
@@ -1994,7 +2030,7 @@ class OnlineBranchTest(_OnlineTestCase):
             client = self.install_client(endpoint, shard_max_pages=1)
             client.state.record_failure("unavailable")  # 预置 degraded：这一批再 unavailable 就到 local
             local = _LocalOcr()
-            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
                 body = await self.ocr(marker_pdf(2))
             return body, client, endpoint, local, logs
 
@@ -2015,7 +2051,7 @@ class OnlineBranchTest(_OnlineTestCase):
                 endpoint = self._blank_first_page_endpoint(blank=" \n\t")
                 self.install_client(endpoint)
                 local = _LocalOcr(text=local_text, numbered=False)
-                with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+                with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
                     body = self.run_async(self.ocr(marker_pdf(3)))
                 self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/3")])
                 self.assertEqual(endpoint.names(), ["shard-0001-0003.pdf"], "本机也认不出：真是空白页，不走补救链")
@@ -2035,7 +2071,7 @@ class OnlineBranchTest(_OnlineTestCase):
         # 只有一页、在线与本机都回空：没有非空的在线产出 → local
         self.install_client(FakeEndpoint({"shard-0001-0001.pdf": reply_page("", "stop")}))
         local = _LocalOcr(text="", numbered=False)
-        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
             body = self.run_async(self.ocr(marker_pdf(1)))
         self.assertEqual(local.calls, [(1, "scan.pdf p1-1(1页本机补识别)/1")], "空文本页先交本机复核")
         self.assertEqual([(p["page"], p["text"], p["source"]) for p in body["pages"]], [(1, "", "ocr")])
@@ -2055,7 +2091,7 @@ class OnlineBranchTest(_OnlineTestCase):
             endpoint = FakeEndpoint({"shard-0001-0003.pdf": missing_first, "shard-0001-0001.pdf": still_missing})
             client = self.install_client(endpoint)
             local = _LocalOcr()
-            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+            with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
                 body = await self.ocr(marker_pdf(3))
             return body, client, endpoint, local, logs
 
@@ -2090,8 +2126,8 @@ class OnlineBranchTest(_OnlineTestCase):
         endpoint = FakeEndpoint({"shard-0001-0002.pdf": self._slow_repeat_round(2)})
         client = self.install_client(endpoint)
         local = _ScriptedOcr({1: ["第一条 投标人名称", "", "", "", ""], 2: ["第二条 投标人名称", "", "", "", ""]})
-        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs, \
-                self.assertLogs("online_ocr", level="WARNING"):
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs, \
+                self.assertLogs("online_ocr", level="DEBUG"):
             body = self.run_async(self.ocr(marker_pdf(2)))
         self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf"], "主批之后一个补救请求都没发")
         self.assertEqual(local.details(), [(5, "scan.pdf p1-1(1页难页多路识别)/2"), (5, "scan.pdf p2-2(1页难页多路识别)/2")])
@@ -2114,7 +2150,7 @@ class OnlineBranchTest(_OnlineTestCase):
         endpoint = FakeEndpoint({"shard-0001-0002.pdf": slow})
         client = self.install_client(endpoint)
         local = _LocalOcr()
-        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="INFO") as logs:
+        with patch.object(main, "_run_ocr_batch", local), self.assertLogs("main", level="DEBUG") as logs:
             body = self.run_async(self.ocr(marker_pdf(2)))
         self.assertEqual(endpoint.names(), ["shard-0001-0002.pdf"], "缺的第 2 页不补发：直接交本机")
         self.assertEqual(local.calls, [(1, "scan.pdf p2-2(1页本机补识别)/2")])
@@ -2233,7 +2269,7 @@ class OnlineBranchTest(_OnlineTestCase):
                 with patch.object(main, "remediate_length_page", flaky), \
                         patch.object(main, "_run_ocr_batch", local), \
                         spy_failures(client) as record, \
-                        self.assertLogs("main", level="INFO") as logs:
+                        self.assertLogs("main", level="DEBUG") as logs:
                     task = asyncio.create_task(self.ocr(marker_pdf(3)))
                     await asyncio.wait_for(arrived.wait(), 5)
                     await asyncio.sleep(0.01)
@@ -2305,8 +2341,8 @@ class OnlineBranchTest(_OnlineTestCase):
             self.install_client(endpoint, shard_max_pages=1)
             local = _LocalOcr()
             with patch.object(main, "_run_ocr_batch", local), \
-                    self.assertLogs("main", level="INFO") as main_logs, \
-                    self.assertLogs("online_ocr", level="INFO") as client_logs, \
+                    self.assertLogs("main", level="DEBUG") as main_logs, \
+                    self.assertLogs("online_ocr", level="DEBUG") as client_logs, \
                     self.assertLogs("httpx", level="INFO") as transport_logs:
                 body = await self.ocr(marker_pdf(2))
             return body, endpoint, local, main_logs.output, client_logs.output, transport_logs.output
@@ -2579,7 +2615,7 @@ class OnlineUploadContentTest(_OnlineTestCase):
             "page-0001.pdf": reply_page("整页重发结果", "stop"),
         })
         self.install_client(endpoint)
-        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="INFO") as logs:
+        with patch.object(main, "_run_ocr_batch", _forbid_local), self.assertLogs("main", level="DEBUG") as logs:
             body = self.run_async(self.ocr(source))
         self.assertEqual([p["text"] for p in body["pages"]], ["整页重发结果", "第二页", "第三页"], "布置自证：第 1 页经版面重发救回")
         self.assertEqual(self.summary_counts(logs)["remediated"], "rich_layout:1")
@@ -2802,6 +2838,70 @@ class OnlineHttpWiringTest(_OnlineTestCase):
         self.assertIn("来自 testclient｜", starts[0])
         self.assertIn("来源 知识库解析｜", starts[0])
         self.assertIn("文件 采购文件.pdf（上传名 document.pdf）｜", starts[0])
+
+
+class RequestVolumeTest(_OnlineTestCase):
+    """默认级别下一次干净在线请求只出三行且无 200 OK；DEBUG 下明细回来。"""
+
+    def test_default_level_shows_three_lines_and_no_200_ok(self):
+        self.enable_online()
+        self.install_client(FakeEndpoint())
+        self.patch_main("_run_ocr_batch", _LocalOcr())
+        try:
+            reqlog.set_level(logging.INFO)
+            with root_lines("main", "online_ocr") as out:
+                self.run_async(self.ocr(marker_pdf(2), source="采购文件审查", doc_name="a.pdf"))
+            lines = messages(out)
+            tagged = [line for line in lines if "[#" in line]
+            self.assertEqual(len(tagged), 3, lines)
+            self.assertIn("识别开始｜", tagged[0])
+            self.assertIn("[online-ocr] batch shards=", tagged[1])
+            self.assertIn(" 识别完成｜a.pdf｜", tagged[2])
+            nums = [re.search(r"\[#(\d+)\]", line).group(1) for line in tagged]
+            self.assertEqual(len(set(nums)), 1, tagged)
+            self.assertNotIn("200 OK", "\n".join(lines))
+        finally:
+            reqlog.set_level(logging.INFO)
+
+    def test_debug_level_brings_the_details_back(self):
+        self.enable_online()
+        self.install_client(FakeEndpoint())
+        self.patch_main("_run_ocr_batch", _LocalOcr())
+        try:
+            reqlog.set_level(logging.DEBUG)
+            with root_lines("main", "online_ocr", "httpx", level=logging.DEBUG) as out:
+                self.run_async(self.ocr(marker_pdf(2), source="采购文件审查", doc_name="a.pdf"))
+            lines = messages(out)
+            self.assertTrue(
+                any(line.startswith("DEBUG:main:[#") and "[online-ocr] engine=deepseek level=" in line for line in lines),
+                lines,
+            )
+            self.assertTrue(
+                any("HTTP Request: POST " in line and "200 OK" in line for line in lines),
+                lines,
+            )
+        finally:
+            reqlog.set_level(logging.INFO)
+
+
+class ProgressLogLevelTest(unittest.TestCase):
+    """本机 OCR 进度行降到 DEBUG。"""
+
+    def test_ocr_progress_lines_are_debug(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import ocr_engine
+
+        imgs = [Image.new("RGB", (8, 8), "white") for _ in range(12)]
+        with ThreadPoolExecutor(max_workers=1) as pool, \
+             patch.object(ocr_engine, "get_engine", return_value=Mock()), \
+             patch.object(ocr_engine, "_ocr_single", side_effect=lambda _img: "x"), \
+             patch.object(ocr_engine, "_thread_pool", pool), \
+             self.assertLogs("ocr_engine", level="DEBUG") as logs:
+            out = ocr_engine.ocr_images(imgs)
+        self.assertEqual(out, ["x"] * 12)
+        prog = [r for r in logs.records if "OCR progress" in r.getMessage()]
+        self.assertEqual([r.getMessage() for r in prog], ["OCR progress: 10/12 pages", "OCR progress: 12/12 pages"])
+        self.assertTrue(all(r.levelno == logging.DEBUG for r in prog))
 
 
 if __name__ == "__main__":

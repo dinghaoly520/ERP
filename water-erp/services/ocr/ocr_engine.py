@@ -737,11 +737,11 @@ def ocr_images(images: list) -> list[str]:
     def process(idx):
         outputs[idx] = _ocr_single(arrays[idx])
         if (idx + 1) % 10 == 0:
-            logger.info(f"OCR progress: {idx + 1}/{total} pages")
+            logger.debug(f"OCR progress: {idx + 1}/{total} pages")
 
     list(_thread_pool.map(process, range(total)))
 
     if total > 0 and total % 10 != 0:
-        logger.info(f"OCR progress: {total}/{total} pages")
+        logger.debug(f"OCR progress: {total}/{total} pages")
 
     return outputs

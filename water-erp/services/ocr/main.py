@@ -725,15 +725,27 @@ async def _recognize_online(client: OnlineOcrClient, content: bytes, dpi: int, m
     engine = "deepseek" if online_count else "local"
     # 每个走在线的请求结束一行：只有计数与耗时，不记页文本、密钥、请求头。
     # repeat= 走过补救的页数（复读页 + 在线回空文本的页）；empty= 在线回空文本的页数；skipped= 补救预算用完后没发的请求数
-    logger.info(
+    logger.debug(
         "[online-ocr] engine=%s level=%s pages=%d text_layer=%d online=%d local=%d blank=%d repeat=%d empty=%d "
         "remediated=%s attention=%d skipped=%d elapsed=%.1fs",
         engine, client.state.level, process_count, len(layer_pages), online_count, local_count, blank_count,
         sum(remediated.values()), unreadable, _remediated_label(remediated), attention_count, budget.skipped,
         time.monotonic() - started)
+    text = "\n\n".join(p["text"] for p in pages)
+    reqlog.done_pdf(
+        total=original_page_count,
+        processed=len(pages),
+        chars=len(text),
+        online=online_count,
+        local=local_count,
+        blank=blank_count,
+        repeat=sum(remediated.values()),
+        attention=attention_count,
+        text_layer=len(layer_pages),
+    )
     return JSONResponse(
         {
-            "text": "\n\n".join(p["text"] for p in pages),
+            "text": text,
             "page_count": original_page_count,
             "processed_pages": len(pages),
             "pages": pages,

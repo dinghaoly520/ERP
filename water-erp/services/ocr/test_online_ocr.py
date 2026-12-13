@@ -1592,7 +1592,7 @@ class RemediateTest(unittest.TestCase):
         # 纯循环、无前缀：删废字为空——半页也没有，交本机引擎
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length"),
                                  "page-0007.png": reply_page("", "length"), **regions_loop(7)})
-        with self.assertLogs("online_ocr", level="WARNING"):
+        with self.assertLogs("online_ocr", level="DEBUG"):
             result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=REPEAT_LOOP * 4))
         self.assertIsNone(result)
 
@@ -1773,7 +1773,7 @@ class RemediateTest(unittest.TestCase):
     def test_exhausted_returns_none(self):
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("", "length"),
                                  "page-0007.png": reply_page("", "length"), **regions_loop(7)})
-        with self.assertLogs("online_ocr", level="WARNING") as logs:
+        with self.assertLogs("online_ocr", level="DEBUG") as logs:
             result, client = asyncio.run(run_remediate(endpoint, page_no=7))
         self.assertIsNone(result)
         self.assertEqual(endpoint.names(), ["page-0007.pdf", "page-0007.png", "page-0007-strip-top.png",
@@ -1799,7 +1799,7 @@ class RemediateTest(unittest.TestCase):
         budget = online_ocr.RescueBudget(30)
         budget.deadline = time.monotonic() - 1  # 预算已经用完
         endpoint = FakeEndpoint({"page-0007.pdf": reply_page("版面重发结果", "stop")})
-        with self.assertLogs("online_ocr", level="INFO") as logs:
+        with self.assertLogs("online_ocr", level="DEBUG") as logs:
             result, skipped = self.run_with_budget(endpoint, budget)
         self.assertIsNone(result, "预算用完：这一页没有救回，交本机")
         self.assertEqual(endpoint.names(), [], "补救链一步都不发")
@@ -1811,7 +1811,7 @@ class RemediateTest(unittest.TestCase):
         budget = online_ocr.RescueBudget(30)
         budget.deadline = time.monotonic() - 1
         endpoint = FakeEndpoint()
-        with self.assertLogs("online_ocr", level="INFO"):
+        with self.assertLogs("online_ocr", level="DEBUG"):
             result, _skipped = self.run_with_budget(endpoint, budget, text=self.PREFIX + REPEAT_LOOP * 3)
         self.assertEqual(result, {"page": 7, "text": self.PREFIX, "finish_reason": "stop",
                                   "remediation": "trim", "incomplete": True})
@@ -1834,7 +1834,7 @@ class RemediateTest(unittest.TestCase):
             with self.subTest(seconds=seconds):
                 endpoint = FakeEndpoint({"page-0007.pdf": reply_page("…", "length"),
                                          "page-0007.png": reply_page("…", "length"), **regions_loop(7)})
-                with self.assertLogs("online_ocr", level="WARNING"):
+                with self.assertLogs("online_ocr", level="DEBUG"):
                     result, skipped = self.run_with_budget(endpoint, online_ocr.RescueBudget(seconds))
                 self.assertIsNone(result)
                 self.assertEqual(len(endpoint.names()), 6, endpoint.names())
@@ -1872,7 +1872,7 @@ class RemediateTest(unittest.TestCase):
                                      "page-0007-red-top.png": raises(httpx.ConnectError("refused")),
                                      "page-0007-red-bot.png": reply(503, text="down")})
             client = make_client(endpoint)
-            with spy_failures(client) as record, self.assertLogs("online_ocr", level="WARNING"):
+            with spy_failures(client) as record, self.assertLogs("online_ocr", level="DEBUG"):
                 try:
                     result = await remediate_length_page(client, marker_pdf(1), 7)
                 finally:
@@ -1946,7 +1946,7 @@ class RemediateTest(unittest.TestCase):
         # 两次重发都回非字符串、原文本又是纯循环（删废字为空）：全败 → None，交本机引擎
         body = {"page_count": 1, "pages": [{"index": 0, "text": 42, "finish_reason": "stop"}]}
         endpoint = FakeEndpoint({"page-0007.pdf": reply_json(body), "page-0007.png": reply_json(body), **regions_loop(7)})
-        with self.assertLogs("online_ocr", level="WARNING"):
+        with self.assertLogs("online_ocr", level="DEBUG"):
             result, _ = asyncio.run(run_remediate(endpoint, page_no=7, text=REPEAT_LOOP * 4))
         self.assertIsNone(result)
 
@@ -1962,13 +1962,13 @@ class RemediateTest(unittest.TestCase):
             with self.subTest(headers=headers):
                 endpoint = FakeEndpoint({"page-0007.pdf": reply(429, headers=headers, text="SENTINEL-RATE-LIMIT-BODY"),
                                          "page-0007.png": reply_page("图片结果", "stop")})
-                with self.assertLogs("online_ocr", level="INFO") as logs:
+                with self.assertLogs("online_ocr", level="DEBUG") as logs:
                     result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
                 self.assertIn(f"rich_layout resend failed ({expected})", logs.output[0], logs.output)
                 self.assertNotIn("SENTINEL", "\n".join(logs.output))
         endpoint = FakeEndpoint({"page-0007.pdf": reply(401, json={"error": {"message": "SENTINEL-AUTH-BODY"}}),
                                  "page-0007.png": reply_page("图片结果", "stop")})
-        with self.assertLogs("online_ocr", level="INFO") as logs:
+        with self.assertLogs("online_ocr", level="DEBUG") as logs:
             result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
         self.assertIn("rich_layout resend failed (HTTP 401)", logs.output[0], logs.output)
         self.assertNotIn("SENTINEL", "\n".join(logs.output))
@@ -1987,7 +1987,7 @@ class RemediateTest(unittest.TestCase):
         for route, shape in shapes:
             with self.subTest(shape=shape):
                 endpoint = FakeEndpoint({"page-0007.pdf": route, "page-0007.png": reply_page("图片结果", "stop")})
-                with self.assertLogs("online_ocr", level="INFO") as logs:
+                with self.assertLogs("online_ocr", level="DEBUG") as logs:
                     result, _ = asyncio.run(run_remediate(endpoint, page_no=7))
                 self.assertEqual(result["remediation"], "png")
                 malformed = [line for line in logs.output if "malformed response" in line]
@@ -4399,7 +4399,7 @@ class UploadImageStreamTest(unittest.TestCase):
 
     def test_one_log_line_counts_what_was_rewritten(self):
         source = image_pdf()
-        with self.assertLogs("online_ocr", level="INFO") as logs:
+        with self.assertLogs("online_ocr", level="DEBUG") as logs:
             upload = self.build(source, (0, 3))
         self.assertEqual(len(logs.output), 1, "一次构建只打一行")
         self.assertIn("[online-ocr] upload images stripped jpeg=3 jp2=1 verified=2", logs.output[0])
