@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { assertRoomUnlocked, assertEvaluationStarted } from './expert-room.util';
 import { StorageService } from '../storage/storage.service';
 import { OcrService } from '../local-ai/ocr.service';
+import { OCR_SOURCES } from '../local-ai/ocr-sources';
 
 /**
  * ExpertMemoService — 评审专家手写备忘 CRUD + 墨迹原图上传 + OCR 降级
@@ -90,6 +91,7 @@ export class ExpertMemoService {
             dto.inkBuffer,
             'image/png',
             'memo-ink.png',
+            { source: OCR_SOURCES.expertMemo },
           );
           if (r.text?.trim())
             contentText = (contentText ? contentText + '\n' : '') + r.text.trim();

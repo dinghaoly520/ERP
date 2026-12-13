@@ -4,6 +4,8 @@ import * as mammoth from 'mammoth';
 // 必须用 require 形式（见根 CLAUDE.md「TS import 约定」）。
 import pdfParse = require('pdf-parse');
 import type { OcrService } from '../local-ai/ocr.service';
+import { OCR_UNLIMITED_PAGES } from '../local-ai/ocr.service';
+import { OCR_SOURCES } from '../local-ai/ocr-sources';
 
 export type ParsedFile = {
   name: string;
@@ -46,7 +48,7 @@ export async function parseUploadedFile(
 
     // 扫描件（无文字层）：回退到 OCR
     if (ocrService) {
-      const ocr = await ocrService.ocrPdf(fileBuffer);
+      const ocr = await ocrService.ocrPdf(fileBuffer, OCR_UNLIMITED_PAGES, undefined, { source: OCR_SOURCES.tenderWriteImport, docName: name });
       const ocrText = ocr.text?.trim();
       if (ocrText && ocrText.length >= 20) {
         return { name, text: ocrText, ocrUsed: true };

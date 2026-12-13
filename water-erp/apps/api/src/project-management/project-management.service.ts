@@ -26,6 +26,7 @@ import { type StageExtractionContext, type StageExtractionFile, type StageExtrac
 import { patchDocx, ConcurrentEditError } from './docx/html-to-docx.patcher';
 import { Document, Packer } from 'docx';
 import { DocumentParserService } from '../knowledge/services/document-parser.service';
+import { OCR_SOURCES } from '../local-ai/ocr-sources';
 import { LlmService } from '../local-ai/llm.service';
 import { ApplyImportFieldsDto } from './dto/apply-import-fields.dto';
 import { StorageService } from '../storage/storage.service';
@@ -1983,12 +1984,12 @@ ${shortlist}
    * extractFileText，仅截 6000 字/件（导入草稿提示词预算）。 */
   private async extractImportText(buffer: Buffer, mimeType: string, fileName: string): Promise<string> {
     try {
-      const text = await this.documentParser.parse(buffer, mimeType, fileName);
+      const text = await this.documentParser.parse(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.historyImport });
       const garbledRatio = (text.match(/�/g) || []).length / Math.max(1, text.length);
       if (text.trim().length > 50 && garbledRatio < 0.005) {
         return text.slice(0, 6000);
       }
-      const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName);
+      const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.historyImport });
       const ocrGarbledRatio = (ocrText.match(/�/g) || []).length / Math.max(1, ocrText.length);
       if (ocrText.trim().length > text.trim().length && ocrGarbledRatio <= garbledRatio) {
         return ocrText.slice(0, 6000);
@@ -1996,7 +1997,7 @@ ${shortlist}
       return text.slice(0, 6000);
     } catch {
       try {
-        return (await this.documentParser.parseWithOcr(buffer, mimeType, fileName)).slice(0, 6000);
+        return (await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.historyImport })).slice(0, 6000);
       } catch {
         return '';
       }
@@ -7229,7 +7230,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
   ): Promise<string> {
     try {
       const buffer = await readFile(filePath);
-      const text = await this.documentParser.parse(buffer, mimeType, fileName);
+      const text = await this.documentParser.parse(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
       // 乱码率（U+FFFD 替换符占比）：pdf-parse 对部分中文 PDF 产出「长但含替换符」
       // 的文本——此前仅 <50 字符才走 OCR，这类文本长度可观被直接放行（实测
       // 项目概况入库含 「调试��正常」）。≥0.5% 视为编码失败，走 OCR 兜底。
@@ -7245,7 +7246,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       } else {
         this.logger.log(`Text too sparse from ${fileName} (${text.trim().length} chars), trying OCR fallback`);
       }
-      const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName);
+      const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
       const ocrGarbledRatio = (ocrText.match(/\uFFFD/g) || []).length / Math.max(1, ocrText.length);
       if (ocrText.trim().length > text.trim().length && ocrGarbledRatio <= garbledRatio) {
         return ocrText.slice(0, 8000);
@@ -7256,7 +7257,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       // Last resort: try OCR even on parse failure
       try {
         const buffer = await readFile(filePath);
-        const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName);
+        const ocrText = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
         return ocrText.slice(0, 8000);
       } catch {
         return '';
@@ -7270,7 +7271,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
     fileName: string,
   ): Promise<string> {
     try {
-      const text = await this.documentParser.parseWithOcr(buffer, mimeType, fileName);
+      const text = await this.documentParser.parseWithOcr(buffer, mimeType, fileName, undefined, { source: OCR_SOURCES.pmiAttachment });
       return text.slice(0, 8000);
     } catch (error) {
       this.logger.error(`Failed to extract text with OCR from ${fileName}:`, error);
@@ -7838,7 +7839,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
     const buffer = await readFile(localPath);
     // 出口剔除替换符（2026-10-15 公告乱码实录）：解析器偶发产出含 U+FFFD 的文本，
     // 直接落 text 缓存后每次提取都带着乱码进字段/公告
-    return stripMojibake(await this.documentParser.parse(buffer, mimeType ?? '', fileName ?? storedName));
+    return stripMojibake(await this.documentParser.parse(buffer, mimeType ?? '', fileName ?? storedName, undefined, { source: OCR_SOURCES.pmiAttachment }));
   }
 
   private async persistUploadedFile(

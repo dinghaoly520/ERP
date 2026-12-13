@@ -27,6 +27,7 @@ import { StorageService } from '../storage/storage.service';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
 import { userFacingReason } from '../common/filters/describe-exception.util';
 import { DocumentParserService } from '../knowledge/services/document-parser.service';
+import { OCR_SOURCES } from '../local-ai/ocr-sources';
 import { RuleExtractorService } from './services/rule-extractor.service';
 import { FieldExtractorService } from './services/field-extractor.service';
 import { RuleExecutorService } from './services/rule-executor.service';
@@ -509,6 +510,8 @@ export class TenderReviewController implements OnModuleInit, OnModuleDestroy {
       file.buffer,
       file.mimetype,
       fileName,
+      undefined,
+      { source: OCR_SOURCES.tenderReview },
     );
     // 键由服务端生成、不含任何用户提供的字符；上传即登记为登录人名下的文件记录（审计第 3 处）
     const objectKey = assertReviewObjectKey(buildReviewSourceKey(type.ext));

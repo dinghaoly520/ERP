@@ -3485,7 +3485,7 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       }).extractFileTextWithOcr(input, 'application/pdf', 'a.pdf');
 
       expect(out.length).toBe(8000);
-      expect(ocrMock).toHaveBeenCalledWith(input, 'application/pdf', 'a.pdf');
+      expect(ocrMock).toHaveBeenCalledWith(input, 'application/pdf', 'a.pdf', undefined, { source: '项目附件解析' });
     });
 
     it('attachmentExtractedText：双失 → 空串不抛；MinIO 命中 → 提取文本', async () => {

@@ -6,7 +6,8 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { PrismaService } from '../../prisma/prisma.service';
-import { OcrService } from '../../local-ai/ocr.service';
+import { OCR_UNLIMITED_PAGES, OcrService } from '../../local-ai/ocr.service';
+import { OCR_SOURCES } from '../../local-ai/ocr-sources';
 import { BidderExtractorService } from '../services/bidder-extractor.service';
 import { PlaintextFetcherService } from '../services/plaintext-fetcher.service';
 import { SystemDataAggregatorService } from '../services/system-data-aggregator.service';
@@ -135,7 +136,7 @@ export class BidderProcessor extends WorkerHost {
       );
       const techBuffer = tech?.buffer ?? Buffer.from('');
       techFileId = tech?.fileId ?? null;
-      const techOcr = await processFile(this.ocrService, techBuffer, 'technical.pdf');
+      const techOcr = await processFile(this.ocrService, techBuffer, 'technical.pdf', OCR_UNLIMITED_PAGES, { source: OCR_SOURCES.aiBidBidder, docName: `${bidderResult.bidSupplier.supplierName}·技术标` });
 
       let businessText: string | null = null;
       try {
@@ -145,7 +146,7 @@ export class BidderProcessor extends WorkerHost {
         );
         const bizBuffer = biz?.buffer ?? Buffer.from('');
         bizFileId = biz?.fileId ?? null;
-        bizOcr = await processFile(this.ocrService, bizBuffer, 'business.pdf');
+        bizOcr = await processFile(this.ocrService, bizBuffer, 'business.pdf', OCR_UNLIMITED_PAGES, { source: OCR_SOURCES.aiBidBidder, docName: `${bidderResult.bidSupplier.supplierName}·商务标` });
         businessText = bizOcr.text;
       } catch (e) {
         this.logger.warn(

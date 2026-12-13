@@ -10,6 +10,7 @@ import type { Job, Queue } from 'bullmq';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
 import { DocumentParserService } from '../services/document-parser.service';
+import { OCR_SOURCES } from '../../local-ai/ocr-sources';
 import { TextSplitterService } from '../services/text-splitter.service';
 import { EmbeddingService } from '../../local-ai/embedding.service';
 import { VectorSearchService } from '../services/vector-search.service';
@@ -104,7 +105,7 @@ export class KnowledgeParseProcessor extends WorkerHost {
           })
           .catch(() => undefined);
         await assertAlive();
-      }, { strictOcr: true, engine: 'local' });
+      }, { strictOcr: true, engine: 'local', source: OCR_SOURCES.knowledgeParse });
 
       // 空内容防线（2026-11-19 扫描件准入修复）：任何路径产出空文本都不得 READY
       // ——空白 docx/txt、OCR 空结果的图片等；落 FAILED 让用户可见可重试，
