@@ -2802,7 +2802,10 @@ export class SupplierPortalService {
     try {
       type V3EntryR = NonNullable<DualV3Envelope['files'][keyof DualV3Envelope['files']]>;
       for (const [role, newEntry] of Object.entries(envelope.files ?? {}) as Array<[string, V3EntryR]>) {
-        const stagedAsset = await this.prisma.fileAsset.findUnique({ where: { id: newEntry.assetId }, select: { id: true, key: true, sha256: true } });
+        const stagedAsset = await this.prisma.fileAsset.findUnique({
+          where: { id: newEntry.assetId },
+          select: { id: true, key: true, sha256: true, size: true },
+        });
         // N13-A（2026-11-20b 复核轮）：行缺失不再静默跳过备份（原 continue 短路 M-2 硬中止）
         assertStagedAssetIntact(role, newEntry, stagedAsset);
         const staged = await this.bidBackup.stageBackup({
@@ -2810,7 +2813,11 @@ export class SupplierPortalService {
           fileRole: role as BackupFileRole,
           fileAssetId: stagedAsset.id,
           sealedPath: stagedAsset.key,
-          ciphertext: await streamToBuffer(await minioClient.getObject(MINIO_BUCKET, stagedAsset.key)),
+          sourceCopy: {
+            sourceKey: stagedAsset.key,
+            sha256: stagedAsset.sha256 ?? newEntry.outerSha256,
+            size: stagedAsset.size ?? newEntry.outerBytes,
+          },
           wrappedDek: JSON.stringify({ kself: newEntry.kself.value, kadmin: newEntry.kadmin.value, adminCertId: newEntry.kadmin.adminCertId }),
           plaintextSha256: newEntry.plainSha256,
         });
@@ -2987,7 +2994,11 @@ export class SupplierPortalService {
           fileRole: role as BackupFileRole,
           fileAssetId: stagedAsset.id,
           sealedPath: stagedAsset.key,
-          ciphertext: await streamToBuffer(await minioClient.getObject(MINIO_BUCKET, stagedAsset.key)),
+          sourceCopy: {
+            sourceKey: stagedAsset.key,
+            sha256: stagedAsset.sha256 ?? entry.outerSha256,
+            size: stagedAsset.size ?? entry.outerBytes,
+          },
           wrappedDek: JSON.stringify({ kself: entry.kself.value, kadmin: entry.kadmin.value, adminCertId: entry.kadmin.adminCertId }),
           plaintextSha256: entry.plainSha256,
         });

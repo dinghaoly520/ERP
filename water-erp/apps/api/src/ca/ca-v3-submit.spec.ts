@@ -12,7 +12,9 @@ jest.mock('../upload/minio.client', () => ({
 }));
 import { Readable } from 'stream';
 import { minioClient } from '../upload/minio.client';
-beforeEach(() => { (minioClient.getObject as jest.Mock).mockReturnValue(Readable.from([Buffer.from('outer-cipher')])); });
+beforeEach(() => {
+  (minioClient.getObject as jest.Mock).mockReset().mockReturnValue(Readable.from([Buffer.from('outer-cipher')]));
+});
 
 const mockVerify = jest.fn();
 const mockBidBackup = {
@@ -125,10 +127,16 @@ describe('submitBidV3（评审修复轮）', () => {
         payload: expect.objectContaining({ projectId: 'proj-1', submissionId: 'sub-1', revision: 1 }),
       }),
     }));
-    // T4（阶段2.5）：未解密备份固化——每 role 一条，双钥合账 + 版本维度
+    // T4（阶段2.5）+ P0-2b：未解密备份固化——走服务端 sourceCopy，不再经 getObject 回读整文件到内存
+    expect(minioClient.getObject).not.toHaveBeenCalled();
     expect(mockBidBackup.stageBackup).toHaveBeenCalledWith(expect.objectContaining({
       fileRole: 'technical',
-      sealedPath: expect.any(String),
+      sealedPath: 'v3-staging/x.outer',
+      sourceCopy: {
+        sourceKey: 'v3-staging/x.outer',
+        sha256: 'o'.repeat(64),
+        size: 3,
+      },
       wrappedDek: expect.stringContaining('kadmin'),
       plaintextSha256: 'p'.repeat(64),
     }));

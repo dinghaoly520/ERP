@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { fileCategoryDefaults } from '@water-erp/shared';
 import { minioClient, MINIO_BUCKET, ensureBucket } from './minio.client';
+import { cleanupStaleUploadTmpFiles } from '../common/upload-tmp.util';
 import { BID_FILE_ROLES } from '@water-erp/shared';
 import { convertOfficeToPdf } from '../common/office-to-pdf.util';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
@@ -83,6 +84,8 @@ export class UploadService implements OnModuleInit {
     } catch (err) {
       this.logger.error(`MinIO bucket 初始化失败：${(err as Error).message}`);
     }
+    // 异步清扫上次进程异常退出遗留在专属临时目录的孤儿上传文件
+    void cleanupStaleUploadTmpFiles().catch(() => {});
   }
 
   /**
