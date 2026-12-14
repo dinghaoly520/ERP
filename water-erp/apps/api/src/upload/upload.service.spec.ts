@@ -215,6 +215,17 @@ describe('UploadService — download permission', () => {
       expect(prisma.bidSupplier.findFirst).toHaveBeenCalledWith(expectedWhere('SWHI-GK-2026test'));
       await expect(service.streamFile('fa-letter', { sub: 'u-supplier', role: 'supplier' }, res))
         .rejects.toMatchObject({ response: { code: 'FILE_FORBIDDEN' } });
+      // 评审建议 2：放行那一次之外不得再触对象存储（名册外 403 未泄漏字节）
+      expect(minioClient.getObject).toHaveBeenCalledTimes(1);
+    });
+
+    it('136t 评审建议 1：空编号键（键里编号为空）安全降级——不发名册查询、403', async () => {
+      prisma.fileAsset.findUnique.mockResolvedValue(letter(''));
+      prisma.supplier.findUnique.mockResolvedValue({ id: 'supplier-1', userId: 'u-supplier', logoUrl: null });
+      await expect(service.streamFile('fa-letter', { sub: 'u-supplier', role: 'supplier' }, res))
+        .rejects.toMatchObject({ response: { code: 'FILE_FORBIDDEN' } });
+      expect(prisma.bidSupplier.findFirst).not.toHaveBeenCalled();
+      expect(minioClient.getObject).not.toHaveBeenCalled();
     });
   });
 
