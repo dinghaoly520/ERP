@@ -16,6 +16,9 @@ export class UnsupportedBidFormatError extends Error {
 }
 
 const UNSUPPORTED_ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz']);
+const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'bmp', 'webp', 'gif']);
+const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
+const PDF_HEADER_SCAN_BYTES = 1024;
 
 function hasBytes(buf: Buffer, sig: number[]): boolean {
   if (buf.length < sig.length) return false;
@@ -23,6 +26,36 @@ function hasBytes(buf: Buffer, sig: number[]): boolean {
     if (buf[i] !== sig[i]) return false;
   }
   return true;
+}
+
+/** ISO 32000 允许 %PDF- 出现在文件前 1024 字节内（兼容 BOM/前导空行） */
+function isPdfBuffer(buf: Buffer): boolean {
+  const limit = Math.min(buf.length, PDF_HEADER_SCAN_BYTES) - PDF_SIGNATURE.length;
+  for (let offset = 0; offset <= limit; offset++) {
+    let matched = true;
+    for (let i = 0; i < PDF_SIGNATURE.length; i++) {
+      if (buf[offset + i] !== PDF_SIGNATURE[i]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return true;
+  }
+  return false;
+}
+
+/** 剥离可能残留的双信封密文尾缀（.outer / .enc，大小写不敏感）后再提取业务扩展名 */
+function extractEffectiveExtension(fileName?: string): string | undefined {
+  if (!fileName) return undefined;
+  let normalized = fileName.trim();
+  if (/\.outer$/i.test(normalized)) {
+    normalized = normalized.slice(0, -'.outer'.length);
+  } else if (/\.enc$/i.test(normalized)) {
+    normalized = normalized.slice(0, -'.enc'.length);
+  }
+  const dot = normalized.lastIndexOf('.');
+  if (dot <= 0 || dot === normalized.length - 1) return undefined;
+  return normalized.slice(dot + 1).toLowerCase();
 }
 
 /**
@@ -150,7 +183,7 @@ export async function processFile(
   maxPages = OCR_UNLIMITED_PAGES,
   opts?: OcrLogLabel,
 ) {
-  const ext = fileName?.includes('.') ? fileName.toLowerCase().split('.').pop() : undefined;
+  const ext = extractEffectiveExtension(fileName);
 
   // 纯文本类（txt/md/csv）— 直接按 UTF-8 读取，无需 OCR
   if (ext === 'txt' || ext === 'md' || ext === 'csv') {
@@ -174,8 +207,9 @@ export async function processFile(
     throw new UnsupportedBidFormatError(unsupportedReason);
   }
 
-  // PDF（数字版）— 优先 pdftotext 提文本层，秒级返回；文本层缺失才 fallback OCR
-  if (ext === 'pdf') {
+  // PDF（数字版）— 优先 pdftotext 提文本层，秒级返回；兼容存量 technical.plain / 无扩展名 PDF（按魔数兜底），文本层缺失才 fallback OCR
+  const isImageExt = !!(ext && IMAGE_EXTS.has(ext));
+  if (ext === 'pdf' || (!isImageExt && isPdfBuffer(buffer))) {
     const textLayer = await tryPdfTextLayer(buffer);
     if (textLayer) {
       // 文字层按页切开，pages 是唯一真源（text 由它拼出）。夹着扫描页（封面、盖章页）时，
@@ -195,7 +229,7 @@ export async function processFile(
   }
 
   // 图片（盖章照片等，2026-09-26 正式文件不限类型）— 走 ocrImage 分支（与 FE 预览类型集对齐，含 gif）
-  if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'bmp' || ext === 'webp' || ext === 'gif') {
+  if (isImageExt) {
     const ocrResult = opts
       ? await ocrService.ocrImage(buffer, '', fileName ?? 'image.png', opts)
       : await ocrService.ocrImage(buffer, '', fileName ?? 'image.png');

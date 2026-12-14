@@ -318,4 +318,32 @@ describe('processFile：压缩包与非支持格式按扩展名+魔数明确拒�
     ).rejects.not.toBeInstanceOf(UnsupportedBidFormatError);
     expect(ocr.ocrPdf).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['technical.plain', Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n')],
+    ['技术标', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(' '.repeat(64)), Buffer.from('%PDF-1.4\n')])],
+    ['技术标.PDF.OUTER', Buffer.from('%PDF-1.7\n')],
+  ])('R-1：存量 %s 承载真实 PDF 时仍走 pdftotext 快速路径，不退化整份走 OCR', async (name, pdfBuf) => {
+    const longText = '水电工程技术标正文内容'.repeat(80);
+    (execFile as unknown as jest.Mock).mockClear();
+    (execFile as unknown as jest.Mock).mockImplementation(
+      (_cmd: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: Buffer) => void) => {
+        queueMicrotask(() => cb(null, Buffer.from(longText, 'utf8')));
+        return makeMockChild();
+      },
+    );
+    const ocr = ocrStub([]);
+    const res = await processFile(ocr, pdfBuf, name);
+    expect(execFile).toHaveBeenCalledTimes(1);
+    expect(ocr.ocrPdf).not.toHaveBeenCalled();
+    expect(res.text).toBe(longText);
+  });
+
+  it('R-1：带大写 .OUTER 尾缀的压缩包名（旧件.ZIP.OUTER）仍按压缩包拦截', async () => {
+    const ocr = ocrStub([]);
+    await expect(
+      processFile(ocr, Buffer.from('not-even-pk-bytes'), '旧件.ZIP.OUTER'),
+    ).rejects.toBeInstanceOf(UnsupportedBidFormatError);
+    expect(ocr.ocrPdf).not.toHaveBeenCalled();
+  });
 });
