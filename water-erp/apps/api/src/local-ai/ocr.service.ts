@@ -663,8 +663,11 @@ export class OcrService {
     // 整文件上传体整次计算只建一个（惰性），页数探测与各批复用同一实例
     const uploadBlob = lazyUploadBlob(buffer);
 
-    // 页数探测同样「先取额度后发」；探测经 ocrOnce 命中缓存/合并时会短暂占额——宁可多算不可少算
-    const totalPages = await guarded(() => this.getPdfPageCount(buffer, engine, uploadBlob, label));
+    // 页数探测同样「先取额度后发」；本机档同样受 OCR_LOCAL_MAX_CONCURRENCY 限流（25MB+ 大扫描件
+    // 探测亦传完整文件至 /ocr，不限流会在 6 路并行时把在飞 /ocr 推超上限）
+    const totalPages = await guarded(() =>
+      this.getPdfPageCount(buffer, engine, uploadBlob, label, mode.mode === 'local'),
+    );
     const effectivePages =
       maxPages > 0 ? Math.min(totalPages, maxPages) : totalPages;
     const batches = Math.ceil(effectivePages / batchPages);
@@ -815,6 +818,7 @@ export class OcrService {
     engine?: 'local',
     uploadBlob?: UploadBlobFactory,
     label?: OcrLogLabel,
+    limitLocal = false,
   ): Promise<number> {
     // max_pages=0 且无 page_range：服务端零 OCR 早返回页数（原实现 OCR 第 1 页纯浪费）。
     // ocrOnce 并发合并：重复上传不重复探测；探测键不分引擎（R-23：页数与引擎无关，所有调用方共用）。
@@ -824,7 +828,7 @@ export class OcrService {
       'probe',
       [probeKey],
       () => probeKey,
-      () => this.probeWithRetry(buffer, engine, uploadBlob, label),
+      () => this.probeWithRetry(buffer, engine, uploadBlob, label, limitLocal),
     );
     if (!probe.pageCount || probe.pageCount < 1) {
       throw new ServiceUnavailableException(
@@ -841,11 +845,13 @@ export class OcrService {
     engine?: 'local',
     uploadBlob?: UploadBlobFactory,
     label?: OcrLogLabel,
+    limitLocal = false,
   ): Promise<OcrResult> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= this.batchRetries; attempt++) {
       try {
-        return await this.ocrPdfSingle(buffer, 0, null, engine, undefined, uploadBlob, label);
+        const run = () => this.ocrPdfSingle(buffer, 0, null, engine, undefined, uploadBlob, label);
+        return limitLocal ? await this.withLocalConcurrency(run) : await run();
       } catch (error) {
         lastError = error;
         this.logger.warn(
@@ -955,20 +961,22 @@ export class OcrService {
     }
 
     const ocrBase = this.nextBaseUrl();
-    const response = await fetch(`${ocrBase}/ocr`, {
-      method: 'POST',
-      body: formData,
-      signal: AbortSignal.timeout(this.imageTimeoutMs),
+    const data = await this.withLocalConcurrency(async () => {
+      const response = await fetch(`${ocrBase}/ocr`, {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(this.imageTimeoutMs),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new ServiceUnavailableException(
+          `OCR service request failed: ${response.status} ${errorText}`,
+        );
+      }
+
+      return this.parseJsonResponse(response);
     });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new ServiceUnavailableException(
-        `OCR service request failed: ${response.status} ${errorText}`,
-      );
-    }
-
-    const data = await this.parseJsonResponse(response);
     const result: OcrResult = {
       text: data.text,
       pageCount: data.page_count,

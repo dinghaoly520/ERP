@@ -5,7 +5,7 @@ import { aggregateSupplierScores } from './aggregate-supplier-scores';
 import { getMinBiddersForMethod } from './decrypt-quorum.util';
 import { resolveOpeningAmountUnitMap } from './opening-amount-unit.util';
 import { parseConflictedIds } from '../common/scoring/expert.util';
-import { Prisma } from '@prisma/client';
+import { AnnouncementType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { BidGateway } from './bid.gateway';
 import { BidService } from './bid.service'; // 值导入：emitDecoratorMetadata 需运行时引用，import type 会退化为 Object 致 DI 失败
@@ -147,9 +147,12 @@ export class BidEvaluationResultsService {
       }
     }
 
-    // 锁定闸：中标公告已发布（公示载体=中标公告单轨）或通知书已发出
-    const project = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { projectCode: true, name: true } });
-    await this.assertWinnerNotPublishedOrDelivered(projectId, project?.projectCode, '修改中标标记');
+    // 锁定闸：中标公告已发布（覆盖现役 WIN_BID_NOTICE 及历史 WIN_NOTICE/PRE_WIN_NOTICE，双编号并集）或通知书已发出
+    const project = await this.prisma.bidProject.findUnique({
+      where: { id: projectId },
+      select: { projectCode: true, projectManagementItemId: true, name: true },
+    });
+    await this.assertWinnerNotPublishedOrDelivered(projectId, project, '修改中标标记');
 
     await this.prisma.bidEvaluationResult.update({
       where: { projectId_supplierId: { projectId, supplierId } },
@@ -178,21 +181,52 @@ export class BidEvaluationResultsService {
     return { supplierId, supplierName: row.supplierName, winner };
   }
 
+  /** 与 bid.service.ts getPublicityStatus 同口径：现役中标公告为 WIN_BID_NOTICE，兼容历史两段式类型 */
+  private static readonly WIN_ANNOUNCEMENT_TYPES: AnnouncementType[] = [
+    'WIN_BID_NOTICE',
+    'WIN_NOTICE',
+    'PRE_WIN_NOTICE',
+  ];
+
+  private async resolveWinnerAnnouncementCodes(
+    project: { projectCode?: string | null; projectManagementItemId?: string | null } | null | undefined,
+    db: PrismaService | Prisma.TransactionClient = this.prisma,
+  ): Promise<string[]> {
+    const codes = new Set<string>();
+    if (project?.projectCode) codes.add(project.projectCode);
+    if (project?.projectManagementItemId && db.projectManagementItem?.findUnique) {
+      const pm = await db.projectManagementItem.findUnique({
+        where: { id: project.projectManagementItemId },
+        select: { projectCode: true },
+      });
+      if (pm?.projectCode) codes.add(pm.projectCode);
+    }
+    return [...codes];
+  }
+
   /**
-   * 锁定闸（共享，P1-3）：中标公告已发布或中标通知书已发出后，定标事实已对外，
+   * 锁定闸（共享，P1-3 + R2-C1）：中标公告已发布或中标通知书已发出后，定标事实已对外，
    * 禁止修改中标标记或重生成评标结果（防并列中标集合与已公示/已发通知书失真）。
+   * 覆盖 WIN_BID_NOTICE（:3005 现役中标公告）+ 历史 WIN_NOTICE/PRE_WIN_NOTICE，
+   * 且按 BidProject.projectCode ∪ PMI.projectCode 双编号并集查询（与 getPublicityStatus 同口径）。
    */
   private async assertWinnerNotPublishedOrDelivered(
     projectId: string,
-    projectCode: string | null | undefined,
+    project: { projectCode?: string | null; projectManagementItemId?: string | null } | null | undefined,
     actionLabel: string,
+    db: PrismaService | Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
-    const publishedWinNotice = projectCode
-      ? await this.prisma.announcement.count({
-          where: { type: 'WIN_NOTICE', status: 'PUBLISHED', relatedProjectCode: projectCode },
+    const codes = await this.resolveWinnerAnnouncementCodes(project, db);
+    const publishedWinNotice = codes.length > 0
+      ? await db.announcement.count({
+          where: {
+            type: { in: BidEvaluationResultsService.WIN_ANNOUNCEMENT_TYPES },
+            status: 'PUBLISHED',
+            relatedProjectCode: { in: codes },
+          },
         })
       : 0;
-    const deliveredLetters = await this.prisma.awardLetterDelivery.count({
+    const deliveredLetters = await db.awardLetterDelivery.count({
       where: { projectId, deliveredAt: { not: null } },
     });
     if (publishedWinNotice > 0 || deliveredLetters > 0) {
@@ -244,9 +278,9 @@ export class BidEvaluationResultsService {
     if (closedPacket?.closedAt) {
       throw new ConflictException({ error: '评标签字已闭环，禁止重生成评标结果；如需更正请走数据修正流程重开签字包', code: 'SIGN_PACKET_CLOSED' });
     }
-    // P1-3：定标事实已对外（已发布中标公告或已发中标通知书）后禁止重生成评标结果，
+    // P1-3 + R2-C1：定标事实已对外（已发布中标公告或已发中标通知书）后禁止重生成评标结果，
     // 否则重生成会按 rank1 覆写 BidEvaluationResult.winner，与已公示/通知书脱节
-    await this.assertWinnerNotPublishedOrDelivered(projectId, project.projectCode, '重新生成评标结果');
+    await this.assertWinnerNotPublishedOrDelivered(projectId, project, '重新生成评标结果');
 
     // 谈判（negotiation）/多轮类项目：专家评标完成后进行多轮报价，生成结果前校验轮次已完成 + 同步最终报价。
     // sealed_auction（密封竞价）为单轮唱标模式——唱标价即最终价，无报价轮次流程，
@@ -614,6 +648,8 @@ export class BidEvaluationResultsService {
     await this.prisma.$transaction(async (tx) => {
       // #34: FOR UPDATE 行锁——防止并发 generateEvaluationResults 互相覆盖
       await lockAndReassertStage(tx, projectId, 'EVALUATING');
+      // R2-C1：行锁后复查中标公告/通知书锁，收窄事务前检查与删写结果表之间的 TOCTOU 竞态窗口
+      await this.assertWinnerNotPublishedOrDelivered(projectId, project, '重新生成评标结果', tx);
       await tx.bidEvaluationResult.deleteMany({ where: { projectId } });
       // spec §10：结果重生成 → 已有签字包失效（未闭环的包快照将与新结果分叉）。
       // 删除包记录 + 重置全员签字状态，主持人须重新生成签字包（闭环包已被上方闸门挡住）。

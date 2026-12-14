@@ -1794,4 +1794,58 @@ describe('OcrService 本机档并发信号量（OCR_LOCAL_MAX_CONCURRENCY）', (
     expect(results).toHaveLength(4);
     expect(maxInFlight).toBe(4);
   });
+
+  it('本机档大文件分批路径（>20MB，含 getPdfPageCount 探测与批次请求）：4 个并发大文件在飞 /ocr 严格 ≤ 2', async () => {
+    const svc = await makeService('http://a:8100');
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let ocrCalls = 0;
+
+    (global as any).fetch = jest.fn(async (url: string) => {
+      if (url.endsWith('/health')) {
+        return {
+          ok: true,
+          json: async () => ({ status: 'ok', online: { enabled: false, level: 'local', concurrency: 0 } }),
+        };
+      }
+      ocrCalls += 1;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 25));
+      inFlight -= 1;
+      const payload = { text: 'p1', page_count: 1, processed_pages: 1, pages: [{ page: 1, text: 'p1' }], engine: 'local' };
+      return { ok: true, json: async () => payload, text: async () => JSON.stringify(payload) };
+    });
+
+    // 4 个不同的 21 MiB Buffer（触发 ocrPdfBatched 的 getPdfPageCount 探测 + Batch 1/1）
+    const bufs = [1, 2, 3, 4].map((n) => {
+      const b = Buffer.alloc(21 * 1024 * 1024, 0);
+      b[0] = n;
+      return b;
+    });
+    const results = await Promise.all(bufs.map((b) => svc.ocrPdf(b, 10)));
+    expect(results).toHaveLength(4);
+    expect(ocrCalls).toBe(8); // 4 probes + 4 batches
+    expect(maxInFlight).toBeLessThanOrEqual(2);
+  });
+
+  it('ocrImage（恒走本机）并发 4 次：在飞 /ocr 严格 ≤ OCR_LOCAL_MAX_CONCURRENCY', async () => {
+    const svc = await makeService('http://a:8100');
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    (global as any).fetch = jest.fn(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 25));
+      inFlight -= 1;
+      return { ok: true, json: async () => okJson, text: async () => JSON.stringify(okJson) };
+    });
+
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((n) => svc.ocrImage(Buffer.from(`img-${n}`), 'image/png', `img-${n}.png`)),
+    );
+    expect(results).toHaveLength(4);
+    expect(maxInFlight).toBeLessThanOrEqual(2);
+  });
 });

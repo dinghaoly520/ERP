@@ -2659,24 +2659,33 @@ export class BidService {
       return { id, stage: 'EVALUATING', alreadyStarted: true } as any;
     }
 
-    // R-2 + Important #8：非阻塞提醒类扫描置于行锁早退之后，避免并发双击重复写监督日志与异常广播
-    const expiredTemps = await this.prisma.bidSupplier.findMany({
-      where: { projectId: id, submitStatus: { not: '已撤回' }, supplier: { isTemporary: true, temporaryExpiresAt: { lt: new Date() } } },
-      select: { supplierName: true },
-    });
-    if (expiredTemps.length > 0) {
-      console.warn(`[R-2] 启动评标 ${project.name} 时 ${expiredTemps.length} 个临时供应商已过期：${expiredTemps.map(s => s.supplierName).join('、')}`);
-      await this.prisma.bidSupervisionLog.create({
-        data: { projectId: id, time: new Date(), role: '系统', target: `临时过期供应商投标（${expiredTemps.map(s => s.supplierName).join('、')}）`, action: '评标启动时发现投标供应商临时权限已过期，请主持人确认是否排除', result: '待确认', riskFlag: '有' },
-      }).catch(() => {});
+    // R-2 + Important #8 + R2-I1：非阻塞提醒类扫描置于行锁早退之后，并各自隔离异常，
+    // 防止瞬时 DB/解析错误中断评标启动后的 WS 广播、AI 入队与专家通知（重试时会命中 alreadyStarted 永久跳过）
+    try {
+      const expiredTemps = await this.prisma.bidSupplier.findMany({
+        where: { projectId: id, submitStatus: { not: '已撤回' }, supplier: { isTemporary: true, temporaryExpiresAt: { lt: new Date() } } },
+        select: { supplierName: true },
+      });
+      if (expiredTemps.length > 0) {
+        console.warn(`[R-2] 启动评标 ${project.name} 时 ${expiredTemps.length} 个临时供应商已过期：${expiredTemps.map(s => s.supplierName).join('、')}`);
+        await this.prisma.bidSupervisionLog.create({
+          data: { projectId: id, time: new Date(), role: '系统', target: `临时过期供应商投标（${expiredTemps.map(s => s.supplierName).join('、')}）`, action: '评标启动时发现投标供应商临时权限已过期，请主持人确认是否排除', result: '待确认', riskFlag: '有' },
+        }).catch(() => {});
+      }
+    } catch (err) {
+      this.logger.warn(`启动评标后临时供应商过期检查失败（不阻塞后续通知与AI入队）: ${err instanceof Error ? err.message : String(err)}`);
     }
 
     // 异常低价前置检测（评标启动时，让委员会在评分前知晓）
-    const evaluableSupplierIds = await this.prisma.bidSupplier.findMany({
-      where: { projectId: id, decryptStatus: 'SUCCESS', submitStatus: { not: '已撤回' } },
-      select: { id: true },
-    });
-    await this.checkAbnormalLowPrices(id, evaluableSupplierIds.map(s => s.id));
+    try {
+      const evaluableSupplierIds = await this.prisma.bidSupplier.findMany({
+        where: { projectId: id, decryptStatus: 'SUCCESS', submitStatus: { not: '已撤回' } },
+        select: { id: true },
+      });
+      await this.checkAbnormalLowPrices(id, evaluableSupplierIds.map(s => s.id));
+    } catch (err) {
+      this.logger.warn(`启动评标后异常低价检查失败（不阻塞后续通知与AI入队）: ${err instanceof Error ? err.message : String(err)}`);
+    }
 
     // 履约扫描（fire-and-forget，失败不影响流转；漏挂由每日 04:20 Cron 兜底）
     this.fireIntentSweep(id);

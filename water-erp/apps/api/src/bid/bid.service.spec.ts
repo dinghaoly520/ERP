@@ -697,6 +697,59 @@ describe('BidService — stage transitions', () => {
       expect(gatewayMock.notifyEvaluationStarted).not.toHaveBeenCalled();
     });
 
+    it('startEvaluation：事务提交后非阻塞扫描（checkAbnormalLowPrices）异常时捕获并继续执行 WS 通知与 AI 入队', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({
+        id: 'p1', stage: 'OPENING', name: 'P', procurementMethod: '公开招标', openTime: new Date(Date.now() - 3600_000),
+      });
+      prisma.bidOpeningSession.findUnique.mockResolvedValue({ status: '待开标', decryptWindowEnd: new Date(Date.now() - 60_000) });
+      prisma.bidScoreItem.count.mockResolvedValue(2);
+      prisma.bidExpert.count = jest.fn()
+        .mockResolvedValueOnce(3)
+        .mockResolvedValue(0);
+      prisma.bidSupplier.count = jest.fn().mockResolvedValue(3);
+      prisma.bidExpert.findMany.mockImplementation(async (args: any) => {
+        if (args?.where?.projectId?.not) return [];
+        return [
+          { id: 'e1', userId: 'eu1', expertName: '张', expertRole: '正选', invitationStatus: 'confirmed', signedIn: true, avoidanceConfirmed: true, aiConsentConfirmed: true, confidentialityAgreed: true, disciplineAgreed: true },
+          { id: 'e2', userId: 'eu2', expertName: '李', expertRole: '正选', invitationStatus: 'confirmed', signedIn: true, avoidanceConfirmed: true, aiConsentConfirmed: true, confidentialityAgreed: true, disciplineAgreed: true },
+          { id: 'e3', userId: 'eu3', expertName: '王', expertRole: '正选', invitationStatus: 'confirmed', signedIn: true, avoidanceConfirmed: true, aiConsentConfirmed: true, confidentialityAgreed: true, disciplineAgreed: true },
+        ];
+      });
+      prisma.bidSupplier.findMany.mockImplementation(async (args: any) => {
+        if (args?.where?.supplier?.isTemporary) throw new Error('simulated transient DB error in expiredTemps');
+        return [
+          { id: 'bs-1', supplierName: '甲', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', submitStatus: '已提交' },
+          { id: 'bs-2', supplierName: '乙', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', submitStatus: '已提交' },
+          { id: 'bs-3', supplierName: '丙', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', submitStatus: '已提交' },
+        ];
+      });
+      prisma.bidProject.update.mockResolvedValue({ id: 'p1', stage: 'EVALUATING' });
+      prisma.bidSupervisionLog.create.mockResolvedValue({});
+      prisma.aiBidAnalysisTask = {
+        upsert: jest.fn().mockResolvedValue({ id: 'task-1' }),
+      };
+      prisma.aiBidderResult = {
+        findMany: jest.fn().mockResolvedValue([]),
+        createMany: jest.fn().mockResolvedValue({ count: 3 }),
+      };
+      const gatewayMock = {
+        notifyStageChange: jest.fn(),
+        notifyEvaluationStarted: jest.fn(),
+        notifySupervisionLog: jest.fn(),
+      };
+      (service as any).gateway = gatewayMock;
+      const ensureTenderSpy = jest.spyOn(service, 'ensureTenderAnalysis').mockResolvedValue(true);
+      jest.spyOn(service as any, 'checkAbnormalLowPrices').mockRejectedValue(new Error('simulated low-price check failure'));
+      jest.spyOn(service as any, 'fireIntentSweep').mockImplementation(() => {});
+      jest.spyOn(service as any, 'resolveHandoverTodo').mockImplementation(() => {});
+
+      const res = await service.startEvaluation('p1', 'u1');
+
+      expect(res).toMatchObject({ id: 'p1', stage: 'EVALUATING' });
+      expect(gatewayMock.notifyEvaluationStarted).toHaveBeenCalledWith('p1');
+      expect(ensureTenderSpy).toHaveBeenCalledWith('p1');
+    });
+
     it('openSubmission：事务内复查发现已 ARCHIVED 时抛 409，绝不写 SUBMIT', async () => {
       prisma.bidProject.findUnique
         .mockResolvedValueOnce({ stage: 'DOWNLOAD', name: 'P', projectCode: 'BID-1' })
