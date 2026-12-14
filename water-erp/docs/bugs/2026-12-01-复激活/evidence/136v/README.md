@@ -39,6 +39,18 @@
 
 蜀通只读走查（资质 tab）：证照健康结论句「有证照过期，请尽快更新」在场（danger 分支＝范围外口径，lab(53.8…) 与 --danger 一致）；`.cr-pill` 无真实数据（库内 ProfileChangeRequest 0 行），以注入探针在真实样式表上量计算色——PENDING 形态 `rgb(122,77,0)`＝#7a4d00、APPROVED 形态 lab(60.1,-46.5,27.9)＝#006731，探针即用即删。截图：修后-3004-蜀通-证照健康结论句与胶囊探针.png。修后全量 724/724、tsc 0、copy-lint ✓、颜色闸无新增。
 
-## 六、二批独立评审
+## 六、二批独立评审（2026-12-14，对增量 `c57abcb1a`）
 
-全新上下文评审者结论待补（对增量 `c57abcb1a` 复审）。
+结论：**必改 2、建议 3、存疑 1**（评审者亲测变异 M3–M6 全杀、724/724 与 tsc 0 复现、REJECTED/expired 走 danger 与 136s 范围外裁定忠实）。
+
+- **必改 1（已修，`1d536538d`）**：第三条间接路在证书页 KPI——ukey/page.tsx 把 `var(--success)`/`var(--${bindingCard.tone})` 挂进 `--kpi-tone`，globals.css `.kpi-card__value { color: var(--kpi-tone,…) }` 接力成 24px/800 文字；warning 态 2.55:1 连大字 3:1 都不过（tone 可达：签名证书过期，ukey-status-copy.ts:30）。修法：两处换 `var(--success-text)`/`var(--${bindingCard.tone}-text)`（tone∈success|warning 均有 -text 对）；136k 绊线字面同步。**建议③ SpKpi（sp-page-hero.tsx）同款 tone 直通但零生产调用方——注释标记复用口径（须传 -text 类深色令牌）**。
+- **必改 2（已修，同提交）**：二批新用例只锁映射常量、没锁挂载传参——亲测删两处 `"--st-text": …` 仍绿（经 CSS 回退静默退浅）。补两行传参锁（与 qual 路径 `"--ct"` 同款），删传参即红。
+- **建议 ①（已修）**：守卫正则伪类误报（`.foo:hover` 的 prop 捕获成 foo）——负向后行补 `.#:>-` 字符＋合成样本自证用例（伪类 color 不误伤、background 仍被抓）。②（已记录）「-text 只许 color:」现只扫 profile.css——tsx `bg-[var(--…-text)]` 与其他样式表是盲区，守卫注释已写明口径；后续如扩面另票。③（随必改 1 落实，见上）。
+- **存疑 1（验收时呈报）**：KPI success 分支 3.15:1 过大字 AA（3:1）但低于门户 4.6 目标——大字要不要同尺待裁定；另健康环弧 stroke 2.55 vs 非文字 3:1（首评存疑 1）同呈。
+- **范围外清单补充**：notifications TONE_COLOR→notifications.css:27、my-bids stageColor→bids.css:542/635、dashboard cat.color→dashboard.css:161、company-links --card-color（只染图标井，图标口径非文字）。
+
+三批实演补记：蜀通未绑定/无证书助手，toned KPI 无真实态——登录页注入探针量 `.kpi-card__value` 计算色：`--kpi-tone: var(--warning-text)`→rgb(122,77,0)、`var(--success-text)`→rgb(0,103,49)、旧挂法 var(--warning)→lab(67.2,22.9,68.7)（浅）。修后全量 727/727、tsc 0、双闸绿。
+
+## 七、三批独立评审
+
+全新上下文评审者结论待补（对增量 `1d536538d` 复审）。
