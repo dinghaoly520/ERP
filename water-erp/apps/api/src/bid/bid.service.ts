@@ -7309,7 +7309,7 @@ export class BidService {
       data: {
         projectId,
         time: new Date(),
-        role: '采购管理',
+        role: '采购管理工作台',
         target: project.name,
         action: `延长评标时限 ${extendHours}h`,
         result: reason,
@@ -7405,7 +7405,7 @@ export class BidService {
       }).catch(() => {});
       await tx.bidSupervisionLog.create({
         data: {
-          projectId, time: new Date(), role: '采购管理', target: project.name,
+          projectId, time: new Date(), role: '采购管理工作台', target: project.name,
           action: '重开评审确认（数据更正）',
           result: `理由：${trimmed}；${names} 的报告确认已解锁，可修改评分后重新确认（已提交评分完整保留，改分留痕）`,
           riskFlag: '高风险',
@@ -7419,7 +7419,7 @@ export class BidService {
       const tpl = renderNotificationPayload('EVALUATION_REOPEN', {
         projectId,
         projectName: project.name,
-        content: `项目【${project.name}】的评标报告确认已被采购管理工作台重开。您的评分记录已保留，可登录专家门户修改评分并重新确认报告。重开理由：${trimmed}`,
+        content: `项目【${project.name}】的评标报告确认已被开评标管理端重开。您的评分记录已保留，可登录专家门户修改评分并重新确认报告。重开理由：${trimmed}`,
       })!;
       await this.notifyParticipants(
         targets.map(t => t.userId).filter((u): u is string => !!u),

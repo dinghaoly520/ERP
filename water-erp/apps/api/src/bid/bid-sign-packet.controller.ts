@@ -88,7 +88,7 @@ export class BidSignPacketController {
   @Post('handover')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '生成评标回流包（签字闭环后，回传 :3005）' })
+  @ApiOperation({ summary: '生成评标回流包（签字闭环后回传采购管理工作台）' })
   generateHandover(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.service.generateHandover(id, userId);
   }

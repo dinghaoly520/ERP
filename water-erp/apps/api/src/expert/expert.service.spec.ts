@@ -864,7 +864,7 @@ describe('ExpertService', () => {
 
     /* ── P0（2026-12-01）：兜底视图带出 AI 分析的失败原因（专家端显示，免得只看到「尚未完成」） ── */
     const TASK_REASON = '提取招标条款未完成：AI 分析服务账户余额不足，请联系系统维护人员';
-    const ROW_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+    const ROW_REASON = '响应文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
     const readyForFallback = () => {
       prisma.bidProject.findUnique.mockResolvedValue({ stage: 'EVALUATING' });
       prisma.bidExpert.findFirst.mockResolvedValue({ ...mockExpert, signedIn: true, avoidanceConfirmed: true, aiConsentConfirmed: true, confidentialityAgreed: true, disciplineAgreed: true });

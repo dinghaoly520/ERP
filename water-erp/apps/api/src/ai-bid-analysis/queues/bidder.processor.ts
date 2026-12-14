@@ -21,6 +21,7 @@ import { BidPriceScoreService } from '../services/bid-price-score.service';
 import type { PrecomputedPriceScore } from '../services/bid-price-score.service';
 import { buildScoringEvidence, NO_REQUIREMENT_EVIDENCE } from '../utils/scoring-evidence';
 import { AiBidderStatus, Prisma } from '@prisma/client';
+import { bidDocumentLabel } from '@water-erp/shared';
 import { QUEUE_NAMES } from './queue.module';
 import { processFile } from '../utils/file-processor';
 import { UsageSnapshot, createUsageAccumulator, mergeStageUsage } from '../utils/usage-accumulator';
@@ -38,8 +39,10 @@ interface BidderJobData {
 /** 投标行上按阶段记用量的两个阶段名 */
 const KEY_INFO_USAGE_STAGE = 'keyInfoExtraction';
 const MATCH_USAGE_STAGE = 'requirementMatching';
-/** 标书正文超窗时的结论：确定的（不是某一步没跑完），所以不带阶段 */
-const BIDDER_TOO_LARGE_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+/** 投递文件正文超窗时的结论：确定的（不是某一步没跑完），所以不带阶段；称谓随项目采购方式切换 */
+function bidderTooLargeReason(docLabel: string): string {
+  return `${docLabel}过大，超出 AI 模型单次处理上限，未做该家 AI 分析`;
+}
 /**
  * 把各阶段的用量快照并到投标行既有的 llmUsage 上，返回可直接写入的 JSON 值。
  * 一次应答都没拿到的阶段不写（那一格的旧值不动）；各阶段都没有 → 返回 undefined（不写这一列）。
@@ -87,9 +90,9 @@ export class BidderProcessor extends WorkerHost {
     const { bidderResultId, taskId } = job.data;
     this.logger.log(`Processing bidderResult ${bidderResultId} for task ${taskId}`);
 
-    // 失败时写进投标行的原因按阶段组织：读取标书文件 → 提取标书关键信息 → 评分与报告
+    // 失败时写进投标行的原因按阶段组织：读取标书/响应文件 → 提取标书/响应文件关键信息 → 评分与报告
     // （条款比对的单批失败本来就被吞掉，不单独成阶段）
-    let stage = '读取标书文件';
+    let stage = '读取响应文件';
     let bidderRow: { llmUsage: unknown } | null = null;
     const keyInfoAcc = createUsageAccumulator();
     const matchAcc = createUsageAccumulator();
@@ -97,7 +100,7 @@ export class BidderProcessor extends WorkerHost {
       const bidderResult = await this.prisma.aiBidderResult.findUnique({
         where: { id: bidderResultId },
         include: {
-          task: true,
+          task: { include: { project: { select: { procurementMethod: true } } } },
           bidSupplier: { select: { id: true, supplierName: true } },
         },
       });
@@ -108,6 +111,9 @@ export class BidderProcessor extends WorkerHost {
 
       const bidSupplierId = bidderResult.bidSupplierId;
       const task = bidderResult.task;
+      const procurementMethod = task.project?.procurementMethod ?? null;
+      const docLabel = bidDocumentLabel(procurementMethod);
+      stage = `读取${docLabel}`;
 
       // F7（2026-08-28）认领守卫：确定性 jobId（bidderResult-${id}）下同一行可能被重复投递
       // （残留 job / 并发重试 / add-remove 间隙抢跑）。原子认领 PENDING→OCR_PROCESSING（同时完成
@@ -162,7 +168,7 @@ export class BidderProcessor extends WorkerHost {
           `bidderResult ${bidderResultId}: 标书正文超出模型单次处理上限（估计 ${estimateInputTokens(techOcr.text)} tokens），未做本家 AI 分析`,
         );
         await this.updateBidderStatus(bidderResultId, AiBidderStatus.FAILED, {
-          failureReason: BIDDER_TOO_LARGE_REASON,
+          failureReason: bidderTooLargeReason(docLabel),
         });
         // 其余家若都已终态，任务终态要在这里流转
         await this.checkTaskCompletion(taskId);
@@ -171,7 +177,7 @@ export class BidderProcessor extends WorkerHost {
 
       await this.recordBidderOcrAttention(taskId, bidderResultId, techOcr.pages, bizOcr?.pages);
 
-      stage = '提取标书关键信息';
+      stage = `提取${docLabel}关键信息`;
       // 2. 提取投标单位关键信息（LLM）
       await this.updateBidderStatus(bidderResultId, AiBidderStatus.EXTRACTING);
 
@@ -213,6 +219,7 @@ export class BidderProcessor extends WorkerHost {
       const concordance = this.concordanceVerifier.verify(
         systemData,
         keyInfo as any,
+        procurementMethod,
       );
 
       await this.prisma.aiConcordanceResult.upsert({

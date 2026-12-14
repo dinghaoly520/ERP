@@ -1180,7 +1180,7 @@ export default function ExpertEvaluatePage() {
       </button>
     </div>
   );
-  if (loading || !project) return <div className="flex h-64 items-center justify-center text-[var(--muted-foreground)]">加载中...</div>;
+  if (loading || !project) return <div className="flex h-64 items-center justify-center text-[var(--muted-foreground)]">加载中…</div>;
 
   // 启动闸待命页（2026-10-21 收紧口径）：主持人未启动评标（OPENING）→ 整个工作区只读待命——
   // 身份核验五项亦不可做（用户裁定：启动前签到会开评标窗口+登录锁，把主持端设备管理拖进启动前）。
@@ -2501,7 +2501,7 @@ export default function ExpertEvaluatePage() {
                         )}
                         <button onClick={handleSubmitScores} disabled={busy || !canScoreActiveSupplier || scoreLocked || evaluationOverdue}
                           className="neu-btn-primary flex-1">
-                          {busy ? '提交中...' : scoreLocked ? '评分已锁定' : evaluationOverdue ? '评标时限已到，提交已锁定' : `提交 ${scoringSupplierName} 的评分`}
+                          {busy ? '提交中…' : scoreLocked ? '评分已锁定' : evaluationOverdue ? '评标时限已到，提交已锁定' : `提交 ${scoringSupplierName} 的评分`}
                         </button>
                       </div>
                     </div>

@@ -913,7 +913,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
         </div>
         <div>
           <label className="block text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">标题</label>
-          <input value={title} onChange={e => setTitle(e.target.value)} className="neu-input" placeholder="信息标题..." />
+          <input value={title} onChange={e => setTitle(e.target.value)} className="neu-input" placeholder="信息标题…" />
         </div>
         <label className="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
           <input type="checkbox" checked={isTop} onChange={e => setIsTop(e.target.checked)} className="accent-[var(--accent)]" />置顶
@@ -991,7 +991,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
               </button>
             </span>
           </div>
-          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容..." contentClassName="notice-doc-content" />
+          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容…" contentClassName="notice-doc-content" />
         </div>
 
         <div>
@@ -1006,7 +1006,7 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
               {aiFieldBusy === 'summary' ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
             </button>
           </div>
-          <textarea ref={summaryRef} value={summary} onChange={e => setSummary(e.target.value)} placeholder="简要概述..."
+          <textarea ref={summaryRef} value={summary} onChange={e => setSummary(e.target.value)} placeholder="简要概述…"
             className="neu-input resize-none overflow-hidden leading-relaxed" style={{ padding: '10px 14px' }} />
         </div>
 
@@ -1036,11 +1036,11 @@ function EditView({ ann, onCancel, onSaved }: { ann: AnnouncementListItem; onCan
           {/* 采购公告（2026-12-07 用户裁定）：删「保存草稿」、「设定时发布/发布」改「立即更新」——
               按本次编辑原位更新内容；发布与定时收口到发布向导。其他类型维持发布工作流 */}
           {type === 'BID_NOTICE' ? (
-            <button onClick={updateNow} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "更新中..." : "立即更新"}</button>
+            <button onClick={updateNow} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "更新中…" : "立即更新"}</button>
           ) : (
             <>
-              <button onClick={saveDraft} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? "保存中..." : "保存草稿"}</button>
-              <button onClick={startPublish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中..." : publishConfig.scheduleMode === 'scheduled' ? "设定时发布" : "发布"}</button>
+              <button onClick={saveDraft} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? "保存中…" : "保存草稿"}</button>
+              <button onClick={startPublish} disabled={busy} className="neu-btn-soft is-success w-full justify-center disabled:opacity-50">{busy ? "处理中…" : publishConfig.scheduleMode === 'scheduled' ? "设定时发布" : "发布"}</button>
             </>
           )}
         </div>

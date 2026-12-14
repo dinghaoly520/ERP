@@ -249,7 +249,7 @@ function BidderEditor({
             <span className="tb-icon tb-icon--purple tb-anim-bounce">
               <FileSearch size={12} />
             </span>
-            {importing ? "导入中..." : "从审批表导入"}
+            {importing ? "导入中…" : "从审批表导入"}
           </button>
           <button
             type="button"
@@ -1869,7 +1869,7 @@ export function AnnouncementDialog({
                   className="tender-btn tender-btn--export disabled:cursor-not-allowed"
                 >
                   <span className="tb-icon tb-anim-bob"><FileDown size={13} /></span>
-                  {exporting ? "导出中..." : "导出公告"}
+                  {exporting ? "导出中…" : "导出公告"}
                 </button>
               </>
             ) : undefined

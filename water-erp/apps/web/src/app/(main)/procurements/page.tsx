@@ -228,7 +228,7 @@ function PageHero({
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--muted-foreground)] z-10" />
           <input
             type="text"
-            placeholder="搜索项目名称、供应商..."
+            placeholder="搜索项目名称、供应商…"
             value={searchInput}
             onChange={(e) => onFilterChange("searchKeyword", e.target.value)}
             className="neu-input neu-input-sm !pl-9"
@@ -682,7 +682,7 @@ function LedgerRow({
                   {summaryLoading ? (
                     <div className="flex items-center gap-2 text-[11px] text-[color:var(--muted-foreground)]">
                       <Loader2 size={12} className="animate-spin" />
-                      加载中...
+                      加载中…
                     </div>
                   ) : projectSummary ? (
                     <p className="text-[11px] leading-6 text-[color:var(--foreground)]">{projectSummary}</p>
@@ -1215,7 +1215,7 @@ export default function ProcurementsPage() {
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-[rgba(96,139,239,0.3)] border-t-[rgba(96,139,239,1)]" />
-          <span className="text-sm text-[color:var(--muted-foreground)]">验证访问权限...</span>
+          <span className="text-sm text-[color:var(--muted-foreground)]">验证访问权限…</span>
         </div>
       </div>
     );

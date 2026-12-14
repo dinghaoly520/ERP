@@ -250,7 +250,7 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: Number(process.env.THROTTLE_LOGIN_LIMIT ?? 10), ttl: Number(process.env.THROTTLE_TTL_MS ?? 60000) } })
-  @ApiOperation({ summary: ':3011 发送移动驾驶舱登录短信验证码（仅白名单手机号）' })
+  @ApiOperation({ summary: '发送移动驾驶舱登录短信验证码（仅白名单手机号）' })
   async mobileSendCode(@Body() dto: MobileSendCodeDto, @Req() req: Request) {
     return this.authService.sendMobileLoginCode(dto.phone.trim(), getClientIp(req) ?? '');
   }
@@ -280,7 +280,7 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: Number(process.env.THROTTLE_LOGIN_LIMIT ?? 10), ttl: Number(process.env.THROTTLE_TTL_MS ?? 60000) } })
-  @ApiOperation({ summary: ':3011 手机号+短信验证码登录（白名单）' })
+  @ApiOperation({ summary: '移动驾驶舱手机号+短信验证码登录（白名单）' })
   async mobileLogin(@Body() dto: MobileLoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const result = await this.authService.mobileSmsLogin(dto.phone.trim(), dto.code.trim());
     return this.finishMobileLogin(req, res, result, 'mobile_sms');
@@ -290,7 +290,7 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: Number(process.env.THROTTLE_LOGIN_LIMIT ?? 10), ttl: Number(process.env.THROTTLE_TTL_MS ?? 60000) } })
-  @ApiOperation({ summary: ':3011 白名单手机号+固定密码登录（13368360619）' })
+  @ApiOperation({ summary: '移动驾驶舱白名单手机号+固定密码登录' })
   async mobilePasswordLogin(@Body() dto: MobilePasswordLoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const result = await this.authService.mobilePasswordLogin(dto.phone.trim(), dto.password.trim());
     return this.finishMobileLogin(req, res, result, 'mobile_password');

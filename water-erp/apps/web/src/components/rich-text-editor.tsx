@@ -96,7 +96,7 @@ export function RichTextEditor({ value, onChange, className, contentClassName, p
         onBlur={handleInput}
         className={`px-4 py-3 text-sm text-[#18243a] leading-relaxed outline-none [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:mt-4 [&_h2]:mb-2 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1.5 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-[#e5ecf4] [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[#e5ecf4] [&_th]:px-2 [&_th]:py-1 ${contentClassName || ''}`}
         style={{ minHeight }}
-        data-placeholder={placeholder || '开始输入正文内容...'}
+        data-placeholder={placeholder || '开始输入正文内容…'}
         onKeyDown={e => {
           if (e.key === 'Tab') {
             e.preventDefault();

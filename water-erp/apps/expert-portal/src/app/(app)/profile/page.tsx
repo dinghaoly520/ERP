@@ -84,7 +84,7 @@ export default function ExpertProfilePage() {
     if (profile) fillForm(profile);
   };
 
-  if (loading) return <div className="py-20 text-center text-sm text-[var(--muted-foreground)]">加载中...</div>;
+  if (loading) return <div className="py-20 text-center text-sm text-[var(--muted-foreground)]">加载中…</div>;
   if (!profile) return <div className="py-20 text-center text-sm text-[var(--danger)]">未找到专家信息</div>;
 
   // KPI 四瓷片已删（2026-11-06 用户裁定）——派生量收编进标题副标题行（:3005 口径：
@@ -232,7 +232,7 @@ export default function ExpertProfilePage() {
           {editing && (
             <div className="mt-5 flex gap-3">
               <button onClick={handleSave} disabled={saving || !canSave} className="neu-btn-primary !h-[38px]">
-                {saving ? '保存中...' : '保存'}
+                {saving ? '保存中…' : '保存'}
               </button>
               <button onClick={cancelEdit} className="neu-btn-soft !h-[38px]">取消</button>
             </div>

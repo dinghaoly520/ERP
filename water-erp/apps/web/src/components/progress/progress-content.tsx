@@ -690,7 +690,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
       <div className="flex h-[60vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-[oklch(0.5_0.16_258_/_0.25)] border-t-[oklch(0.5_0.16_258)]" />
-          <span className="text-sm text-[color:var(--muted-foreground)]">正在汇总项目进展...</span>
+          <span className="text-sm text-[color:var(--muted-foreground)]">正在汇总项目进展…</span>
         </div>
       </div>
     );
@@ -783,7 +783,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
                 <h2 className="neu-section-heading">进度洞察</h2>
               </div>
               <div className="flex items-center gap-2">
-                {aiLoading && <span className="text-[11px] text-[color:var(--muted-foreground)]">分析中...</span>}
+                {aiLoading && <span className="text-[11px] text-[color:var(--muted-foreground)]">分析中…</span>}
                 {!aiLoading && (
                   <button type="button" onClick={() => void loadAiInsights(true)} className="neu-btn-soft !h-7 !px-2.5 !text-[11px]" aria-label={aiInsights ? "重新生成洞察" : "开始生成洞察"}>
                     <RefreshCw size={11} className="mr-1" />{aiInsights ? "重新分析" : "开始分析"}
@@ -795,7 +795,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
               {(aiLoading || !aiChecked) && !aiInsights ? (
                 <div className="flex flex-col items-center gap-2 py-8 text-xs text-[color:var(--muted-foreground)]">
                   <div className="h-5 w-5 animate-spin rounded-full border-2 border-[oklch(0.5_0.16_258_/_0.25)] border-t-[oklch(0.5_0.16_258)]" />
-                  正在分析项目数据...
+                  正在分析项目数据…
                 </div>
               ) : companyId.includes(",") && aiChecked && !aiInsights ? (
                 <div className="neu-card-static mb-3 !rounded-[12px] !border-none flex items-center gap-2.5 px-3 py-2.5">
@@ -833,7 +833,7 @@ export function ProgressContent({ currentUserRole }: { currentUserRole?: AuthRol
       <motion.div {...fadeIn(4, reducedMotion, 0.03)} className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[200px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--muted-foreground)] z-10" />
-          <input type="text" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索项目、经办人、部门..." className="neu-input !pl-9" />
+          <input type="text" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索项目、经办人、部门…" className="neu-input !pl-9" />
           {keyword && (
             <button onClick={() => setKeyword('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md hover:bg-[rgba(96,139,239,0.1)] text-[color:var(--muted-foreground)] z-10">
               <X size={14} />

@@ -362,7 +362,7 @@ export class ExpertController {
 
   /* 标书解密获取 */
   @Get('projects/:projectId/documents/:supplierId')
-  @ApiOperation({ summary: '标书解密获取（按供应商）' })
+  @ApiOperation({ summary: '标书／响应文件解密获取（按供应商）' })
   getDecryptedDocuments(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -373,13 +373,13 @@ export class ExpertController {
 
   /* 招标文件预览（专家独立核对原文） */
 
-  @ApiOperation({ summary: '招标文件元信息（专家核对原文，无则 null）' })
+  @ApiOperation({ summary: '采购／招标文件元信息（专家核对原文）' })
   @Get('projects/:projectId/tender-document')
   getTenderDocument(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.getTenderDocument(userId, projectId);
   }
 
-  @ApiOperation({ summary: '解密下载招标文件 PDF（inline 预览）' })
+  @ApiOperation({ summary: '解密预览采购／招标文件 PDF' })
   @Get('projects/:projectId/tender-document/download')
   async downloadTenderDocument(
     @CurrentUser('sub') userId: string,
@@ -410,7 +410,7 @@ export class ExpertController {
 
   /* A-136：澄清与修改文件（评委核对招标文件修改的法定输入） */
 
-  @ApiOperation({ summary: '本项目已发布澄清/修改文件列表（本项目评委）' })
+  @ApiOperation({ summary: '本项目已发布澄清说明文件列表（本项目评标专家）' })
   @Get('projects/:projectId/clarification-docs')
   async listClarificationDocs(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.clarifications.listDocsForExpert(projectId, userId);
@@ -436,7 +436,7 @@ export class ExpertController {
   }
 
   /* 投标文件解密下载（专家预览投标人 PDF） */
-  @ApiOperation({ summary: '解密下载投标文件 PDF（inline 预览）' })
+  @ApiOperation({ summary: '解密预览标书／响应文件 PDF' })
   @Get('projects/:projectId/suppliers/:supplierId/documents/:fileId/download')
   async downloadBidDocument(
     @CurrentUser('sub') userId: string,
@@ -694,13 +694,13 @@ export class ExpertController {
 
   /* 澄清答疑 */
   @Get('projects/:projectId/clarifications')
-  @ApiOperation({ summary: '澄清答疑列表' })
+  @ApiOperation({ summary: '评标澄清列表' })
   listClarifications(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.listClarifications(userId, projectId);
   }
 
   @Post('projects/:projectId/clarifications')
-  @ApiOperation({ summary: '发起澄清答疑' })
+  @ApiOperation({ summary: '发起评标澄清' })
   createClarification(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,
@@ -713,13 +713,13 @@ export class ExpertController {
 
   /* 评审报告 */
   @Get('projects/:projectId/report')
-  @ApiOperation({ summary: '评审报告' })
+  @ApiOperation({ summary: '评标报告' })
   getReport(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.getReport(userId, projectId);
   }
 
   @Post('projects/:projectId/report/confirm')
-  @ApiOperation({ summary: '确认评审报告' })
+  @ApiOperation({ summary: '确认评标报告' })
   confirmReport(
     @CurrentUser('sub') userId: string,
     @Param('projectId') projectId: string,

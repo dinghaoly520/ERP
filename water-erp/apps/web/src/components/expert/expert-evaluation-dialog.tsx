@@ -169,7 +169,7 @@ export function ExpertEvaluationDialog({
       footer={
         <>
           <button onClick={onClose} className="neu-btn-soft">取消</button>
-          <button onClick={submit} disabled={saving} className="neu-btn-soft is-success">{saving ? '提交中...' : '提交评价'}</button>
+          <button onClick={submit} disabled={saving} className="neu-btn-soft is-success">{saving ? '提交中…' : '提交评价'}</button>
         </>
       }
     >
@@ -284,7 +284,7 @@ export function ExpertEvaluationDialog({
         <span className="text-xs font-semibold text-[var(--muted-foreground)] block mb-1.5">评价说明</span>
         {/* 方案B频次闸（2026-10-21）：7 天内再次评价须填复评事由（leader/admin 免填） */}
         <input value={reviewReason} onChange={e => setReviewReason(e.target.value)} placeholder="复评事由（7 天内再次评价时必填，如：季度复评）" className="neu-input w-full text-sm" />
-        <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder={aiSuggested ? `${aiEngine === 'ai' ? 'AI' : '规则分析'}已填入参考说明，可编辑或补充...` : '评价说明（可选）'} className="neu-input w-full h-20 resize-none text-sm" />
+        <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder={aiSuggested ? `${aiEngine === 'ai' ? 'AI' : '规则分析'}已填入参考说明，可编辑或补充…` : '评价说明（可选）'} className="neu-input w-full h-20 resize-none text-sm" />
       </div>
     </Modal>
   );

@@ -589,7 +589,7 @@ export default function ExpertRepositoryPage() {
             <>
               <NeuSelect value={batchAction} onChange={e => setBatchAction(e.target.value as any)} className="!w-[90px] !h-[30px]"><option value="disable">批量停用</option><option value="enable">批量启用</option></NeuSelect>
               {batchAction === 'disable' && <input value={batchReason} onChange={e => setBatchReason(e.target.value)} placeholder="停用原因" className="workbench-input !w-[140px] !h-[30px] text-xs" />}
-              <button onClick={() => setConfirmBatch(true)} disabled={batchSaving} className="neu-btn-xs is-warning">{batchSaving ? '处理中...' : '执行'}</button>
+              <button onClick={() => setConfirmBatch(true)} disabled={batchSaving} className="neu-btn-xs is-warning">{batchSaving ? '处理中…' : '执行'}</button>
             </>
           )}
           <button onClick={() => setSelectedIds(new Set())} className="neu-btn-xs">取消选择</button>
@@ -722,7 +722,7 @@ export default function ExpertRepositoryPage() {
             <>
               <button onClick={() => setEntryEdit(null)} className="neu-btn-soft">取消</button>
               <button onClick={() => void submitEntryStatus()} disabled={entryBusy || !entryReason.trim()} className={`neu-btn-soft ${entryEdit.target === 'RETIRED' ? 'is-danger' : 'is-success'}`}>
-                {entryBusy ? '处理中...' : entryEdit.target === 'RETIRED' ? '确认退库' : '确认恢复'}
+                {entryBusy ? '处理中…' : entryEdit.target === 'RETIRED' ? '确认退库' : '确认恢复'}
               </button>
             </>
           }

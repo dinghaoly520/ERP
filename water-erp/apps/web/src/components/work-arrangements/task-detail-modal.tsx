@@ -547,7 +547,7 @@ export function TaskDetailModal({
                                 value={noteDraft}
                                 onChange={(e) => onNoteDraftChange(e.target.value)}
                                 rows={2}
-                                placeholder="记录今天推进到了哪一步..."
+                                placeholder="记录今天推进到了哪一步…"
                                 className="neu-input text-sm"
                               />
                               <button
@@ -556,7 +556,7 @@ export function TaskDetailModal({
                                 disabled={noteSubmitting || !noteDraft.trim()}
                                 className="neu-btn-primary self-start"
                               >
-                                {noteSubmitting ? '提交中...' : '添加记录'}
+                                {noteSubmitting ? '提交中…' : '添加记录'}
                               </button>
                             </div>
                           </div>

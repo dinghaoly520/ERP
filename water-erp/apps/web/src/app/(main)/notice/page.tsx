@@ -658,7 +658,7 @@ function ParticipantsModal({ announcement, onClose }: { announcement: Announceme
           <div className="neu-icon-well flex h-12 w-12 items-center justify-center rounded-2xl">
             <RefreshCw size={20} className="animate-spin text-[var(--muted-foreground)]" />
           </div>
-          <p className="text-sm text-[var(--muted-foreground)]">加载中...</p>
+          <p className="text-sm text-[var(--muted-foreground)]">加载中…</p>
         </div>
       ) : !result ? (
         <div className="flex flex-col items-center gap-3 py-12">

@@ -1061,7 +1061,7 @@ export function CreateProjectDialog({
                   className="neu-btn-primary !h-[38px]"
                 >
                   {extractingDemand || extractingInitiation ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-                  {extractingDemand || extractingInitiation ? '解析中...' : '解析文档'}
+                  {extractingDemand || extractingInitiation ? '解析中…' : '解析文档'}
                 </button>
               </div>
             )}
@@ -1114,7 +1114,7 @@ export function CreateProjectDialog({
                   className="neu-btn-primary !h-[38px]"
                 >
                   {submitting ? <Loader2 size={16} className="animate-spin" /> : null}
-                  {submitting ? '创建中...' : '创建项目'}
+                  {submitting ? '创建中…' : '创建项目'}
                 </button>
               </div>
             )}

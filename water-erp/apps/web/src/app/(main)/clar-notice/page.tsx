@@ -78,7 +78,7 @@ export default function ClarificationNoticePage() {
             className="neu-btn-soft !h-[38px] !px-5 disabled:opacity-50"
           >
             <Save size={14} />
-            {saving ? '发布中...' : '保存并发布'}
+            {saving ? '发布中…' : '保存并发布'}
           </button>
         </div>
         {/* hairline 下横线（cgzxui 规定：标题行与下方内容之间必有分割线，与其他页面高度一致） */}

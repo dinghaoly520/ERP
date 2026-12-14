@@ -39,7 +39,7 @@ export function TabPreferences() {
   if (loading) {
     return (
       <div className="wb-panel flex min-h-[320px] flex-1 items-center justify-center gap-2.5 text-sm text-[var(--muted-foreground)]">
-        <Loader2 size={18} className="animate-spin" />正在加载设置...
+        <Loader2 size={18} className="animate-spin" />正在加载设置…
       </div>
     );
   }

@@ -177,7 +177,7 @@ export function ExpertEntryDialog({ open, onClose, onSubmitted }: ExpertEntryDia
           <div className="flex gap-3">
             <button onClick={onClose} className="neu-btn-soft">取消</button>
             <button onClick={submit} disabled={saving} className="neu-btn-soft is-info">
-              {saving ? '保存中...' : <><UserPlus size={14} />录入专家</>}
+              {saving ? '保存中…' : <><UserPlus size={14} />录入专家</>}
             </button>
           </div>
         </div>

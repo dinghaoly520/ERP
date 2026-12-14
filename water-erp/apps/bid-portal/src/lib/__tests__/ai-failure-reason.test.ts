@@ -7,8 +7,8 @@ import { failureReasonSuffix } from "../ai-failure-reason.ts";
 
 test("有原因时接成「（原因：…）」；多个原因用「；」连接、保持后端给的顺序", () => {
   assert.equal(
-    failureReasonSuffix(["标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析"]),
-    "（原因：标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析）",
+    failureReasonSuffix(["响应文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析"]),
+    "（原因：响应文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析）",
   );
   assert.equal(failureReasonSuffix(["乙原因", "甲原因"]), "（原因：乙原因；甲原因）");
 });

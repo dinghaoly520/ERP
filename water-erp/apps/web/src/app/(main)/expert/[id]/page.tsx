@@ -808,7 +808,7 @@ export default function ExpertDetailPage() {
         </div>
       )}
       {tab === 'portrait' && !portrait && !tabError.portrait && (
-        <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载画像数据中...</div>
+        <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载画像数据中…</div>
       )}
       {tab === 'portrait' && tabError.portrait && (
         <div className="neu-table-card py-14 text-center">
@@ -828,7 +828,7 @@ export default function ExpertDetailPage() {
         </div>
       )}
       {tab === 'risk' && !risk && !riskError && (
-        <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]">正在生成风险简报...</div>
+        <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]">正在生成风险简报…</div>
       )}
       {tab === 'risk' && riskError && (
         <div className="neu-table-card py-14 text-center">
@@ -840,7 +840,7 @@ export default function ExpertDetailPage() {
       {tab === 'evaluations' && (
         <div className="neu-table-card">
           {tabLoading ? (
-            <div className="py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载中...</div>
+            <div className="py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载中…</div>
           ) : tabError.evaluations ? (
             <div className="py-14 text-center">
               <p className="text-sm font-semibold text-[var(--danger)] mb-3">加载失败，请点击刷新</p>
@@ -907,7 +907,7 @@ export default function ExpertDetailPage() {
                 <label className="space-y-1"><span className="text-xs font-semibold text-[var(--muted-foreground)]">违规类型</span><input value={vioType} onChange={e => setVioType(e.target.value)} placeholder="如 迟到、泄密、受贿" className="workbench-input" /></label>
                 <label className="space-y-1"><span className="text-xs font-semibold text-[var(--muted-foreground)]">严重程度</span><NeuSelect value={vioSeverity} onChange={e => setVioSeverity(e.target.value as any)}><option value="warning">警告</option><option value="danger">严重</option></NeuSelect></label>
               </div>
-              <label className="space-y-1 block"><span className="text-xs font-semibold text-[var(--muted-foreground)]">详情</span><textarea value={vioDetail} onChange={e => setVioDetail(e.target.value)} placeholder="详细描述违规事项..." className="neu-input text-sm w-full" rows={2} /></label>
+              <label className="space-y-1 block"><span className="text-xs font-semibold text-[var(--muted-foreground)]">详情</span><textarea value={vioDetail} onChange={e => setVioDetail(e.target.value)} placeholder="详细描述违规事项…" className="neu-input text-sm w-full" rows={2} /></label>
               <div className="flex justify-end gap-2">
                 <button onClick={() => setShowViolationForm(false)} className="neu-btn-xs">取消</button>
                 <button onClick={submitViolation} disabled={vioSaving} className="neu-btn-xs is-danger">{vioSaving ? '...' : '确认记录'}</button>
@@ -915,7 +915,7 @@ export default function ExpertDetailPage() {
             </div>
           )}
           {tabLoading ? (
-            <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载中...</div>
+            <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载中…</div>
           ) : violations.length === 0 ? (
             <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]">暂无违规记录</div>
           ) : (

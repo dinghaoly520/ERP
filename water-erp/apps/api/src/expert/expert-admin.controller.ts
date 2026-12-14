@@ -193,7 +193,7 @@ export class ExpertAdminController {
 
   @Post('extract/analysis')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '组队逻辑总结（重进/恢复场景）：AI 按已分配评审组名单总结组队逻辑，替代前端占位句' })
+  @ApiOperation({ summary: '评标委员会组建逻辑总结' })
   committeeAnalysis(@Body() body: { projectId?: string }) {
     const projectId = String(body?.projectId || '').trim();
     if (!projectId) throw new BadRequestException({ error: '缺少 projectId', code: 'PROJECT_ID_REQUIRED' });
@@ -209,21 +209,21 @@ export class ExpertAdminController {
 
   @Patch('extract/leader')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '设置/切换评审组长（取消旧组长 isLead，设置新组长）' })
+  @ApiOperation({ summary: '设置/切换评标组长' })
   setLeader(@Body() dto: { projectId: string; userId: string }) {
     return this.expertAdminService.setLeader(dto.projectId, dto.userId);
   }
 
   @Post('extract/ai-leader')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: 'AI 选定评审组长（综合职称/经验/偏离度等推荐）' })
+  @ApiOperation({ summary: 'AI 选定评标组长（综合职称/经验/偏离度等推荐）' })
   aiSelectLeader(@Body() dto: { projectId: string }) {
     return this.expertAdminService.aiSelectLeader(dto.projectId);
   }
 
   @Put('projects/:id/committee/assignment')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: 'A-132: 评委职责分工（分组/主审复核，partial）' })
+  @ApiOperation({ summary: '评标专家职责分工（分组/主审复核）' })
   setCommitteeAssignment(@Param('id') projectId: string, @Body() dto: CommitteeAssignmentDto, @Request() req: any) {
     return this.expertAdminService.setCommitteeAssignment(projectId, dto, req.user?.sub);
   }
@@ -319,7 +319,7 @@ export class ExpertAdminController {
   @Post('invitations/:projectId/:userId/proxy-mark')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
-  @ApiOperation({ summary: '工作人员代回应/代变更专家邀请（理由必填；确认→婉拒联动通知本人并触发递补）' })
+  @ApiOperation({ summary: '员工代回应/代变更专家邀请（理由必填）' })
   proxyMarkInvitation(
     @Param('projectId') projectId: string,
     @Param('userId') userId: string,
@@ -348,7 +348,7 @@ export class ExpertAdminController {
   }
 
   @Get('load-distribution')
-  @ApiOperation({ summary: '专家负荷分布（按活跃评审项目数；公司隔离）' })
+  @ApiOperation({ summary: '专家负荷分布（按活跃评标项目数；公司隔离）' })
   getLoadDistribution(@Query('companyId') companyId?: string, @Request() req: any = {}) {
     return this.expertAdminService.getLoadDistribution(req.user, companyId);
   }
@@ -422,7 +422,7 @@ export class ExpertAdminController {
 
   @Get('projects/:projectId/memos')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '管理端：查看项目专家备忘/批注（只读，按 expert/supplier/scoreItem 过滤）' })
+  @ApiOperation({ summary: '采购管理工作台：查看项目专家备忘与批注' })
   listProjectMemos(
     @Param('projectId') projectId: string,
     @Query('expertId') expertId?: string,
@@ -434,7 +434,7 @@ export class ExpertAdminController {
 
   @Get('projects/:projectId/memos/:memoId/ink')
   @UseGuards(ProjectCompanyScopeGuard) // 项目公司闸（2026-12-07 裁定：例外仅 admin）
-  @ApiOperation({ summary: '管理端：获取专家笔迹原图预签名 URL' })
+  @ApiOperation({ summary: '采购管理工作台：获取专家笔迹原图下载链接' })
   getProjectMemoInkUrl(
     @Param('projectId') projectId: string,
     @Param('memoId') memoId: string,

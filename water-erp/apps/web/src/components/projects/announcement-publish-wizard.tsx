@@ -1786,7 +1786,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                 </div>
               ) : (
                 <span className="ml-3 text-sm text-[var(--muted-foreground)]">
-                  正在加载项目采购数据...
+                  正在加载项目采购数据…
                 </span>
               )}
             </div>
@@ -2258,7 +2258,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                   className="neu-btn-primary !h-[34px] disabled:opacity-50"
                 >
                   {busy ? <Loader2 size={14} className="animate-spin" /> : <Eye size={14} />}
-                  {busy ? '生成预览...' : '预览并发布'}
+                  {busy ? '生成预览…' : '预览并发布'}
                 </button>
               </>
             ) : (
@@ -2273,7 +2273,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                   className="neu-btn-primary !h-[34px] disabled:opacity-50"
                 >
                   {busy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                  {busy ? '处理中...' : publishTiming === 'scheduled' ? '确认定时发布' : '确认发布'}
+                  {busy ? '处理中…' : publishTiming === 'scheduled' ? '确认定时发布' : '确认发布'}
                 </button>
               </>
             )}

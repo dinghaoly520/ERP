@@ -3818,7 +3818,7 @@ describe('BidService — getAiAnalysisProgress', () => {
   /* ── P0（2026-12-01）：失败原因随进度聚合带出（评标管理进度卡显示） ── */
   it('进度聚合带出任务级与供应商级失败原因（没留下原因的失败家不占位）', async () => {
     const TASK_REASON = '提取招标条款未完成：文档过大，超出 AI 模型单次处理上限，本次未做 AI 分析';
-    const BIDDER_REASON = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+    const BIDDER_REASON = '响应文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
     prisma.aiBidAnalysisTask.findUnique.mockResolvedValue(mkTask({
       status: 'FAILED', failureReason: TASK_REASON, bidderResults: [
         mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: BIDDER_REASON }),
@@ -4121,7 +4121,7 @@ describe('BidService — retryAiBidders', () => {
   });
 
   it('入队失败（Redis 异常）→ ENQUEUE_FAILED + 回滚本次 PENDING/ANALYZING 重置（不留假成功停摆）', async () => {
-    const ORIGINAL_REASON = '提取标书关键信息未完成：AI 分析服务繁忙，请稍后重试';
+    const ORIGINAL_REASON = '提取响应文件关键信息未完成：AI 分析服务繁忙，请稍后重试';
     prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({ id: 't1', projectId: 'p1', status: 'COMPLETED_WITH_ERRORS', completedAt: new Date(NOW - 60_000), bidderResults: [mkBidder({ id: 'br1', status: 'FAILED', bidSupplier: { supplierName: '甲公司' }, failureReason: ORIGINAL_REASON })] });
     bidderQueue.add.mockRejectedValueOnce(new Error('ECONNREFUSED'));
     await expect(service.retryAiBidders('p1', undefined, 'u1')).rejects.toMatchObject({ message: expect.stringContaining('入队失败') });
@@ -4201,8 +4201,8 @@ describe('BidService — retryAiBidders', () => {
   });
 
   it('单家重试入队失败 → 回滚还原原状态与原失败原因（原因不同的家分组还原）', async () => {
-    const A = '标书文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
-    const B = '提取标书关键信息未完成：AI 分析服务繁忙，请稍后重试';
+    const A = '响应文件过大，超出 AI 模型单次处理上限，未做该家 AI 分析';
+    const B = '提取响应文件关键信息未完成：AI 分析服务繁忙，请稍后重试';
     prisma.aiBidAnalysisTask.findUnique.mockResolvedValue({ id: 't1', projectId: 'p1', status: 'COMPLETED_WITH_ERRORS', bidderResults: [
       mkBidder({ id: 'br1', status: 'FAILED', bidSupplierId: 'bs1', bidSupplier: { supplierName: '甲公司' }, failureReason: A }),
       mkBidder({ id: 'br2', status: 'FAILED', bidSupplierId: 'bs2', bidSupplier: { supplierName: '乙公司' }, failureReason: B }),
@@ -6663,6 +6663,9 @@ describe('BidService — extendEvaluationDeadline 上限校验', () => {
     const r = await service.extendEvaluationDeadline('p1', 720, '理由', 'u1');
     expect(r.evaluationDeadline).toBeTruthy();
     expect(prisma.bidProject.update).toHaveBeenCalled();
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ role: '采购管理工作台' }),
+    });
   });
 
   it('P2-9（中断审查）：延期成功 → WS 广播 evaluation:extended（专家端「已截止/已锁定」陈旧态自动解锁）', async () => {
@@ -7218,6 +7221,7 @@ describe('BidService — reopenExpertScoring', () => {
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         projectId: 'p1',
+        role: '采购管理工作台',
         action: '重开评审确认（数据更正）',
         riskFlag: '高风险',
         operatorId: 'actor-1',
@@ -7234,7 +7238,11 @@ describe('BidService — reopenExpertScoring', () => {
       }),
     });
     expect(notificationSvc.create).toHaveBeenCalledTimes(2);
-    expect(notificationSvc.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', type: 'EVALUATION_REOPEN' }));
+    expect(notificationSvc.create).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'u1',
+      type: 'EVALUATION_REOPEN',
+      content: expect.stringContaining('已被开评标管理端重开'),
+    }));
     expect(r).toEqual({ reopenedExpertIds: ['e1', 'e2'], reopenedExpertNames: '专家甲、专家乙' });
   });
 

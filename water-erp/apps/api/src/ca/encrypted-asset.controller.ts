@@ -31,7 +31,7 @@ export class EncryptedAssetController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_OUTER_BYTES, files: 1 } }))
-  @ApiOperation({ summary: 'dual-v3 密文暂存——服务端实算哈希+24h 过期' })
+  @ApiOperation({ summary: '双信封密文暂存（实算哈希，24 小时过期）' })
   async uploadEncryptedAsset(
     @Param('projectId') projectId: string,
     @Req() req: Request,

@@ -314,7 +314,7 @@ export function AccountManagementPanel() {
       <div className="flex min-h-[360px] items-center justify-center">
         <div className="inline-flex items-center gap-3 text-sm text-[color:var(--muted-foreground)]">
           <Loader2 size={18} className="animate-spin" />
-          正在加载账号列表...
+          正在加载账号列表…
         </div>
       </div>
     );

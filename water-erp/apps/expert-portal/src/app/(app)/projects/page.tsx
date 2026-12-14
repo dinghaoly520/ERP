@@ -113,7 +113,7 @@ export default function ExpertProjectsPage() {
       {loading ? (
         <div className="neu-card-static p-12 text-center">
           <ClipboardList size={40} strokeWidth={1} className="mx-auto mb-3 animate-pulse text-[oklch(0.75_0.02_258)]" />
-          <p className="text-sm text-[var(--muted-foreground)]">加载中...</p>
+          <p className="text-sm text-[var(--muted-foreground)]">加载中…</p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="neu-card-static p-12 text-center">

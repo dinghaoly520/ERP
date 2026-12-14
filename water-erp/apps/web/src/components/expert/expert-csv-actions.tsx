@@ -365,7 +365,7 @@ export function ExpertCsvActions({ onImported }: ExpertCsvActionsProps) {
             </button>
             <label className={`neu-btn-xs cursor-pointer ${importing ? 'opacity-60 pointer-events-none' : ''}`}>
               {importing ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
-              {importing ? '导入中...' : '导入 Excel/CSV'}
+              {importing ? '导入中…' : '导入 Excel/CSV'}
               <input type="file" accept=".csv,.xlsx" onChange={handleImport} disabled={importing} className="hidden" />
             </label>
           </div>

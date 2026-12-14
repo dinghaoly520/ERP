@@ -159,7 +159,7 @@ export function AdminCertPage() {
       ) : (
         <div className="wb-panel p-6 space-y-4">
           <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--danger)]">
-            <ShieldAlert size={15} strokeWidth={1.7} /> 暂无生效证书（系统应已自动生成，请联系管理员检查服务端）
+            <ShieldAlert size={15} strokeWidth={1.7} /> 暂无生效证书（系统应已自动生成），请联系系统维护人员检查
           </div>
           <button
             type="button"

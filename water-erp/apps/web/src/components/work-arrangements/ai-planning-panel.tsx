@@ -58,7 +58,7 @@ export function AiPlanningPanel({
             <Sparkles size={18} className="animate-pulse text-[color:var(--accent)]" />
           </div>
           <span className="text-center text-sm text-[color:var(--muted-foreground)]">
-            正在综合任务和通知，规划今日最优排程...
+            正在综合任务和通知，规划今日最优排程…
           </span>
         </div>
       ) : dailyPlan ? (

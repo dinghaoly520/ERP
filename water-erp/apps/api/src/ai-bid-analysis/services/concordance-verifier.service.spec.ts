@@ -233,4 +233,56 @@ describe('ConcordanceVerifierService', () => {
     expect(result.overallStatus).toBe('conflict');
     expect(result.conflictCount).toBeGreaterThanOrEqual(2);
   });
+
+  // ── 采购方式文件称谓（bidDocumentLabel：招标→标书，其余/缺省→响应文件）──
+
+  it('六条核对说明按采购方式切换称谓：非招标／缺省用「响应文件」，招标用「标书」', () => {
+    const checkAllNotes = (method?: string) => {
+      const rConflict = service.verify(
+        mockSystem({ qualifications: [{ name: '水利水电施工总承包乙级' }] }),
+        mockKeyInfo({
+          constructionPeriod: '600天',
+          qualificationLevel: '甲级',
+          contactInfo: { phone: '', email: '', address: '' },
+        }),
+        method,
+      );
+      const rMissingQual = service.verify(
+        mockSystem({ qualifications: [] }),
+        mockKeyInfo({ qualificationLevel: '' }),
+        method,
+      );
+      const rNoSysQual = service.verify(
+        mockSystem({ qualifications: [] }),
+        mockKeyInfo({ qualificationLevel: '甲级' }),
+        method,
+      );
+      return {
+        period: rConflict.checks.find((c) => c.field === 'period')!.note,
+        qualConflict: rConflict.checks.find((c) => c.field === 'qualification')!.note,
+        qualMissing: rMissingQual.checks.find((c) => c.field === 'qualification')!.note,
+        qualNoSys: rNoSysQual.checks.find((c) => c.field === 'qualification')!.note,
+        contact: rConflict.checks.find((c) => c.field === 'contact')!.note,
+        creditCode: rConflict.checks.find((c) => c.field === 'creditCode')!.note,
+      };
+    };
+
+    expect(checkAllNotes('谈判采购')).toEqual({
+      period: '系统 540 vs 响应文件 600，差 60',
+      qualConflict: '响应文件声明「甲级」，系统资质为 乙级',
+      qualMissing: '响应文件未声明资质等级',
+      qualNoSys: '响应文件声明「甲级」，系统无对应资质记录',
+      contact: '响应文件未提供联系方式',
+      creditCode: '系统有记录，响应文件待人工核对',
+    });
+
+    expect(checkAllNotes('公开招标')).toEqual({
+      period: '系统 540 vs 标书 600，差 60',
+      qualConflict: '标书声明「甲级」，系统资质为 乙级',
+      qualMissing: '标书未声明资质等级',
+      qualNoSys: '标书声明「甲级」，系统无对应资质记录',
+      contact: '标书未提供联系方式',
+      creditCode: '系统有记录，标书待人工核对',
+    });
+  });
 });

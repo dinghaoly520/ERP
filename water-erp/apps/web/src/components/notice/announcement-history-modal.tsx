@@ -166,7 +166,7 @@ export function AnnouncementHistoryModal({ announcementId, onClose }: { announce
         <p className="text-sm text-[var(--danger)]">{error}</p>
       ) : items === null ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-[var(--muted-foreground)]">
-          <Loader2 size={16} className="animate-spin" /> 正在加载操作历史...
+          <Loader2 size={16} className="animate-spin" /> 正在加载操作历史…
         </div>
       ) : items.length === 0 ? (
         <div className="flex flex-col items-center gap-2 py-10 text-sm text-[var(--muted-foreground)]">
@@ -355,7 +355,7 @@ export function AllAnnouncementHistoriesModal({ onClose, companyId }: { onClose:
           {/* 列表（按天分组） */}
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-12 text-sm text-[var(--muted-foreground)]">
-              <Loader2 size={16} className="animate-spin" /> 正在加载...
+              <Loader2 size={16} className="animate-spin" /> 正在加载…
             </div>
           ) : groups.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-12 text-sm text-[var(--muted-foreground)]">

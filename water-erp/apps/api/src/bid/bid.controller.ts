@@ -108,7 +108,7 @@ export class BidController {
 
   @Get('hosts')
   @Roles('leader', 'staff', 'admin')
-  @ApiOperation({ summary: '列出可指派的开标主持人（:3005 选择器；候选=项目公司内 bid_host/leader/staff，2026-10-15 口径）' })
+  @ApiOperation({ summary: '列出可指派的开标主持人（采购管理工作台选择器）' })
   listHosts(@Query('projectId') projectId?: string, @CurrentUser('sub') userId?: string, @Req() req?: any) {
     const actor = userId && req?.user?.role ? { id: userId, role: req.user.role } : undefined;
     return this.bidService.listHosts(projectId, actor);
@@ -149,7 +149,7 @@ export class BidController {
   }
 
   @Get('projects/:id/publicity-status')
-  @ApiOperation({ summary: 'A1: 公示状态（公示截止时间 + 是否可发中标通知书）' })
+  @ApiOperation({ summary: '公示状态（公示期截止时间与中标通知书发出条件）' })
   getPublicityStatus(@Param('id') id: string) { return this.bidService.getPublicityStatus(id); }
 
   @Post('projects/:id/bond-return')
@@ -166,7 +166,7 @@ export class BidController {
 
   @Get('projects/:id/expert-verification')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '2026-09-18 身份核验 §4.5：核验矩阵（签到状态/留档照/遮挡检测结论/IP；host 态含核验人）——:3007 被动展示' })
+  @ApiOperation({ summary: '专家身份核验矩阵（开评标管理端展示）' })
   getExpertVerification(@Param('id') id: string) { return this.bidService.getExpertVerification(id); }
 
   @Post('projects/:id/expert-verification/:expertId/confirm-pairing-photo')
@@ -216,7 +216,7 @@ export class BidController {
   @Get('projects/:id/room-code')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '评标室口令查询（2026-09-20 spec §4）：:3007 主持人矩阵展示（明文仅主持人/管理员可见）' })
+  @ApiOperation({ summary: '评标室口令查询（开评标管理端主持人展示）' })
   getRoomCode(@Param('id') id: string) {
     return this.bidService.getRoomCode(id);
   }
@@ -413,7 +413,7 @@ export class BidController {
 
   @Post('projects/:id/award-letter/deliver')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'A3: 推送中标通知书给中标供应商（带 sunshineResult 即随发阳光采购中标结果）' })
+  @ApiOperation({ summary: '向中标人发送中标通知书' })
   deliverAwardLetter(
     @Param('id') id: string,
     @Body() dto: {
@@ -436,7 +436,7 @@ export class BidController {
   ) { return this.bidService.pushSunshineAwardResult(id, dto, userId); }
 
   @Get('projects/:id/workspace')
-  @ApiOperation({ summary: '项目工作台（供应商/标书/专家组聚合，开标准备判断）' })
+  @ApiOperation({ summary: '项目工作台（供应商、标书／响应文件与评标委员会聚合，开标准备判断）' })
   getWorkspace(@Param('id') id: string) { return this.bidService.getWorkspace(id); }
 
   @Patch('projects/:id/price-config')
@@ -498,7 +498,7 @@ export class BidController {
   }
 
   @Get('projects/:id/suppliers')
-  @ApiOperation({ summary: '投标供应商列表' })
+  @ApiOperation({ summary: '投标人列表' })
   listSuppliers(@Param('id') id: string) { return this.bidService.listSuppliers(id); }
 
   @Post('projects/:id/suppliers')
@@ -525,7 +525,7 @@ export class BidController {
   @Post('projects/:id/disputes/:disputeId/resolve')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard) // 裁定2 A 档：异议裁决纯 :3007 现场动作
-  @ApiOperation({ summary: 'D2: 采购端裁决专家异议工单' })
+  @ApiOperation({ summary: '裁决专家异议工单' })
   resolveExpertDispute(@Param('id') id: string, @Param('disputeId') disputeId: string, @Body() dto: ResolveExpertDisputeDto, @CurrentUser('sub') userId?: string) {
     return this.bidService.resolveExpertDispute(id, disputeId, dto, userId);
   }
@@ -566,7 +566,7 @@ export class BidController {
 
   @Post('projects/:id/complete-opening')
   @UseGuards(AssignedHostGuard) // 裁定2 A 档
-  @ApiOperation({ summary: '完成开标·资料移交（生成开标文件包回传 :3005；幂等，不改 stage）' })
+  @ApiOperation({ summary: '完成开标·资料移交（生成开标文件包回传采购管理工作台）' })
   completeOpening(@Param('id') id: string, @CurrentUser('sub') userId?: string) {
     return this.bidService.completeOpening(id, userId);
   }
@@ -667,7 +667,7 @@ export class BidController {
 
   @Post('projects/:id/notify-schedule-change')
   @Throttle({ default: { ttl: 60000, limit: 5 } }) // 广播类端点节流，防滥用刷信
-  @ApiOperation({ summary: '通知开标时间变更（向投标供应商 + 评标专家）' })
+  @ApiOperation({ summary: '通知开标时间变更（向投标人与评标专家）' })
   notifyScheduleChange(
     @Param('id') id: string,
     @Body() dto: { openTime: string },
@@ -690,7 +690,7 @@ export class BidController {
   @Post('projects/:id/opening/decrypt-outer')
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
-  @ApiOperation({ summary: '主持端解外层（dual-v2）：管理方私钥解 K_admin → C_inner 归属链落库；supplierId 缺省=批量' })
+  @ApiOperation({ summary: '开评标管理端解外层（双信封外层解密）' })
   @Throttle({ default: { ttl: 60000, limit: 10 } })
   decryptOuter(@Param('id') id: string, @Body() dto?: DecryptOuterDto, @CurrentUser('sub') userId?: string) {
     return this.decrypt.decryptOuter(id, dto?.supplierId, userId);
@@ -710,7 +710,7 @@ export class BidController {
   }
 
   @Get('projects/:id/backup-verify/:supplierId')
-  @ApiOperation({ summary: '核验未解密投标文件备份（争议举证：三方哈希比对，只读，仅 admin/bid_host）' })
+  @ApiOperation({ summary: '核验未解密标书／响应文件备份（三方哈希比对）' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @UseGuards(AssignedHostGuard)
   verifyBackup(@Param('id') id: string, @Param('supplierId') supplierId: string, @CurrentUser('sub') userId?: string) {
@@ -799,7 +799,7 @@ export class BidController {
   listEvaluationResults(@Param('id') id: string) { return this.evalResults.listEvaluationResults(id); }
 
   @Get('projects/:id/ai-analysis-progress')
-  @ApiOperation({ summary: 'AI 辅助评标进度聚合（:3007 进度卡片轮询；异常判定在后端）' })
+  @ApiOperation({ summary: 'AI 辅助评标进度聚合（开评标管理端进度卡片）' })
   getAiAnalysisProgress(@Param('id') id: string) { return this.bidService.getAiAnalysisProgress(id); }
 
   @Get('projects/:id/live-official-scores')
@@ -1016,7 +1016,7 @@ export class BidController {
   }
 
   @Patch('projects/:id/score-items/:itemId/points/:pointId/linked-requirements')
-  @ApiOperation({ summary: 'Phase 1：得分点↔招标条款映射（独立于发布锁；前置：clauseDeriveEnabled 已开启）' })
+  @ApiOperation({ summary: '得分点与采购条款映射' })
   @Roles('leader', 'staff', 'admin')
   updateLinkedRequirements(
     @Param('id') id: string,
@@ -1028,7 +1028,7 @@ export class BidController {
   }
 
   @Get('projects/:id/tender-requirements')
-  @ApiOperation({ summary: 'Phase 1：列出本项目招标条款（来源 AI 招标分析，与条款响应核对同源）' })
+  @ApiOperation({ summary: '列出本项目采购条款' })
   listTenderRequirements(@Param('id') id: string) {
     return this.bidService.getTenderRequirements(id);
   }
@@ -1039,7 +1039,7 @@ export class BidController {
 
   @Patch('projects/:id/clarifications/:cid/reply')
   @UseGuards(AssignedHostGuard) // 裁定2 A 档
-  @ApiOperation({ summary: '回复澄清（type=question 答疑原样；type=clarification 仅离线答复登记）' })
+  @ApiOperation({ summary: '回复评标澄清' })
   replyClarification(@Param('id') id: string, @Param('cid') cid: string, @Body() dto: ReplyClarificationDto, @Request() req: any) {
     return this.bidService.replyClarification(id, cid, req.user?.name ?? req.user?.username ?? '主持人', dto);
   }
@@ -1151,7 +1151,7 @@ export class BidController {
   @Post('projects/:id/extend-evaluation')
   @Roles('leader', 'admin', 'bid_host')
   @UseGuards(AssignedHostGuard) // 裁定2 A 档（复审追加）：唯一调用面=:3007 evaluation-view（仅被指派者/admin 可达）；未来 :3005 审批面出现须重审分档（覆盖锁会拦）
-  @ApiOperation({ summary: '审批延期评标（延长 evaluationDeadline）' })
+  @ApiOperation({ summary: '延长评标时限' })
   extendEvaluation(
     @Param('id') id: string,
     @Body() dto: ExtendEvaluationDto,

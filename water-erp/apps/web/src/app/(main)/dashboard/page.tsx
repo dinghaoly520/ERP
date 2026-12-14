@@ -43,7 +43,7 @@ export default function DashboardPage() {
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-[rgba(96,139,239,0.3)] border-t-[rgba(96,139,239,1)]" />
-          <span className="text-sm text-[color:var(--muted-foreground)]">验证登录状态...</span>
+          <span className="text-sm text-[color:var(--muted-foreground)]">验证登录状态…</span>
         </div>
       </div>
     );

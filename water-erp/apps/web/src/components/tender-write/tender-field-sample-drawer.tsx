@@ -82,7 +82,7 @@ export function TenderFieldSampleDialog({
     >
       {loading ? (
         <div className="flex items-center justify-center py-8 text-sm text-[color:var(--muted-foreground)]">
-          加载中...
+          加载中…
         </div>
       ) : samples.length === 0 ? (
         <div className="wb-panel flex items-center justify-center px-4 py-8 text-center text-sm text-[color:var(--muted-foreground)]">

@@ -109,7 +109,7 @@ function ClarificationDocsCard({ projectId, tenderLabel }: { projectId: string; 
         {docs === null ? (
           <div className="flex items-center justify-center gap-2 py-5 text-[var(--muted-foreground)]">
             <Loader size={14} strokeWidth={1.5} className="animate-spin" />
-            <span className="text-xs">正在加载澄清修改文件...</span>
+            <span className="text-xs">正在加载澄清修改文件…</span>
           </div>
         ) : docs.length === 0 ? (
           <div className="py-5 text-center text-[var(--muted-foreground)]">
@@ -268,7 +268,7 @@ export function DocumentsStep({ project, documents, onRefresh, refreshing }: Doc
       {Object.keys(documents).length === 0 ? (
         <div className="py-12 text-center text-[var(--muted-foreground)]">
           <div className="mb-3"><FileText size={40} strokeWidth={1} className="mx-auto opacity-50" /></div>
-          <p>正在加载{bidDocLabel}...</p>
+          <p>正在加载{bidDocLabel}…</p>
         </div>
       ) : (
         <div className="space-y-5">

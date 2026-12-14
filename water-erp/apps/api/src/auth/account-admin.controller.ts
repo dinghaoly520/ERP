@@ -94,7 +94,7 @@ export class AccountAdminController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: '账号列表（仅 :3005 采购中心人员账号）' })
+  @ApiOperation({ summary: '账号列表（仅采购管理工作台人员账号）' })
   list() {
     return this.prisma.user.findMany({
       where: { role: { in: [...INTERNAL_ROLES] } },
@@ -262,7 +262,7 @@ export class AccountAdminController {
   }
 
   @Get(':id/password')
-  @ApiOperation({ summary: '查看账号密码（passwordVault 解密；工作人员账号无副本返回 null）' })
+  @ApiOperation({ summary: '查看账号密码（内部人员账号无副本返回空）' })
   async revealPassword(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const account = await this.prisma.user.findUnique({
       where: { id },

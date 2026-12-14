@@ -149,7 +149,7 @@ export function LedgerPreviewDialog({
             <span className="tb-icon tb-anim-bob">
               <FileDown size={13} />
             </span>
-            {exporting ? "导出中..." : "导出台账"}
+            {exporting ? "导出中…" : "导出台账"}
           </button>
         </>
       }
@@ -157,7 +157,7 @@ export function LedgerPreviewDialog({
       {loading ? (
         <div className="flex items-center justify-center gap-3 py-20 text-sm text-[color:var(--muted-foreground)]">
           <Loader2 size={20} className="animate-spin" />
-          加载台账中...
+          加载台账中…
         </div>
       ) : rows.length === 0 ? (
         <div className="py-20 text-center text-sm text-[color:var(--muted-foreground)]">

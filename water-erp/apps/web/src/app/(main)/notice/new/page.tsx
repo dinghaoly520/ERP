@@ -563,7 +563,7 @@ export default function NewNoticePage() {
           </div>
           <label className="space-y-1 mt-4 block">
             <span className="text-xs font-semibold text-[var(--muted-foreground)]">标题</span>
-            <input value={title} onChange={e => setTitle(e.target.value)} className="neu-input" placeholder="信息标题..." />
+            <input value={title} onChange={e => setTitle(e.target.value)} className="neu-input" placeholder="信息标题…" />
           </label>
           <label className="flex items-center gap-2 mt-3 text-sm text-[var(--muted-foreground)] cursor-pointer">
             <input type="checkbox" checked={isTop} onChange={e => setIsTop(e.target.checked)} className="neu-checkbox" />置顶
@@ -700,7 +700,7 @@ export default function NewNoticePage() {
               contentClassName + 规则注入两件配套——此前缺这两件，AI 格式调整输出的类名齐全
               但编辑器渲染无样式（与编辑页同款，单一源 lib/notice-doc-content-css） */}
           <style>{NOTICE_DOC_CONTENT_CSS}</style>
-          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容..." contentClassName="notice-doc-content" />
+          <RichTextEditor value={content} onChange={setContent} placeholder="开始输入正文内容…" contentClassName="notice-doc-content" />
           {/* 摘要输入已删（2026-10-16 用户裁定）：summary state 保留恒空传参，公开页摘要展示回退 aiSummary/正文截取 */}
         </fieldset>
 
@@ -756,10 +756,10 @@ export default function NewNoticePage() {
           <div className="flex gap-3">
             <button onClick={() => router.push('/notice')} className="neu-btn-soft">取消</button>
             <button onClick={saveDraft} disabled={busy} className="neu-btn-soft is-info disabled:opacity-50">
-              <Save size={14} />{busy ? '保存中...' : '保存草稿'}
+              <Save size={14} />{busy ? '保存中…' : '保存草稿'}
             </button>
             <button onClick={startPublish} disabled={busy} className="neu-btn-primary disabled:opacity-50">
-              <Send size={14} />{busy ? '处理中...' : publishConfig.scheduleMode === 'scheduled' ? '设定时发布' : '发布'}
+              <Send size={14} />{busy ? '处理中…' : publishConfig.scheduleMode === 'scheduled' ? '设定时发布' : '发布'}
             </button>
           </div>
         </div>
@@ -849,7 +849,7 @@ function AttachmentUploader({ annId, ensureAnnId, attachments, onChanged }: { an
       <div className="flex gap-2">
         <input value={title} onChange={e => setTitle(e.target.value)} placeholder="附件标题（可选）" className="neu-input flex-1" />
         <label className={'neu-btn-primary cursor-pointer whitespace-nowrap ' + (uploading ? 'opacity-50' : '')}>
-          <Upload size={14} />{uploading ? '上传中...' : '添加附件'}
+          <Upload size={14} />{uploading ? '上传中…' : '添加附件'}
           <input type="file" multiple accept={ATTACHMENT_ACCEPT} className="hidden" onChange={onUpload} />
         </label>
       </div>

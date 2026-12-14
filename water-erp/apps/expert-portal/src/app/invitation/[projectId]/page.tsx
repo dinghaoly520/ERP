@@ -83,7 +83,7 @@ export default function InvitationConfirmPage() {
 
         {loading ? (
           <div className="neu-card-static flex items-center justify-center gap-2 py-16 text-sm text-[var(--muted-foreground)]">
-            <Loader2 size={16} className="animate-spin" /> 加载邀请信息...
+            <Loader2 size={16} className="animate-spin" /> 加载邀请信息…
           </div>
         ) : error ? (
           <div className="neu-card-static space-y-3 py-12 text-center">

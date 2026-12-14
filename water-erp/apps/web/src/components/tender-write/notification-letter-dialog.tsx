@@ -1020,7 +1020,7 @@ function NotificationPreview({ draft, companyName }: { draft: NotificationLetter
         <p>电子邮箱：<PreviewField value={draft.contactEmail} placeholder="联系邮箱" /></p>
       </div>
       <div className="pt-8 text-right">
-        <p>{companyName ?? "四川水发勘测设计研究有限公司"}</p>
+        <p>{companyName ?? "（采购人名称）"}</p>
         <p><PreviewField value={toChineseDate(draft.signatureDate)} placeholder="落款日期" /></p>
       </div>
     </div>

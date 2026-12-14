@@ -1475,7 +1475,7 @@ export function ExpertExtractPage({
     invitationRestoredRef.current = false;
     modalLocalRestoredRef.current = false;
     updateMessages(new Map());
-    toast.loading('AI 正在分析项目需求并抽取专家组...', { id: 'extract-loading' });
+    toast.loading('AI 正在分析项目需求并抽取专家组…', { id: 'extract-loading' });
 
     // 组装抽取配额：专业可空=不限专业桶（2026-09-24）；公司=配额所选（默认本公司，可跨公司）；部门需求方
     // 代表走 employer+department 限定配额并带 companyIds——跨公司池按白名单并集取（与普通配额同口径；
@@ -2359,7 +2359,7 @@ export function ExpertExtractPage({
                       <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading}
                         className="neu-drop-zone w-full">
                         {uploading ? <Loader2 size={20} className="animate-spin" /> : <Upload size={20} />}
-                        <span className="text-xs font-semibold">{uploading ? '上传中...' : '点击选择文件上传'}</span>
+                        <span className="text-xs font-semibold">{uploading ? '上传中…' : '点击选择文件上传'}</span>
                         <span className="text-[10px] text-[var(--muted-foreground)]">PDF / Word / 图片 / TXT，可多选</span>
                       </button>
                       {upRows.length > 0 && (
@@ -2386,7 +2386,7 @@ export function ExpertExtractPage({
                     <button type="button" onClick={handleAnalyze} disabled={analyzing || customFiles.length === 0}
                       className="neu-btn-soft is-info">
                       {analyzing ? <Loader2 size={13} className="animate-spin" /> : <Brain size={13} />}
-                      {analyzing ? 'AI 正在读取文件并推断需求...' : analysis ? '重新分析' : 'AI 分析文件'}
+                      {analyzing ? 'AI 正在读取文件并推断需求…' : analysis ? '重新分析' : 'AI 分析文件'}
                     </button>
 
                     {analysis && (
@@ -2428,7 +2428,7 @@ export function ExpertExtractPage({
                         )}
                         <button onClick={handleCreateCustomAndProceed} disabled={!analysis || creatingProject || !customName.trim()} className="neu-btn-soft is-info">
                           {creatingProject ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
-                          {creatingProject ? '创建项目并进入抽取...' : '创建项目并配置抽取'}
+                          {creatingProject ? '创建项目并进入抽取…' : '创建项目并配置抽取'}
                         </button>
                       </div>
                     )}
@@ -2548,7 +2548,7 @@ export function ExpertExtractPage({
                       <div className="flex items-center gap-2">
                         <div className="relative flex-1">
                           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)] z-10" />
-                          <input value={demandRepSearch} onChange={e => setDemandRepSearch(e.target.value)} placeholder="搜索代表姓名、专业或单位..." className="neu-input !pl-9 text-sm" />
+                          <input value={demandRepSearch} onChange={e => setDemandRepSearch(e.target.value)} placeholder="搜索代表姓名、专业或单位…" className="neu-input !pl-9 text-sm" />
                         </div>
                         <button onClick={() => setExtRepOpen(true)} disabled={demandRepPersons.length >= demandRepCount} title={demandRepPersons.length >= demandRepCount ? `代表人数已达上限（${demandRepCount} 名）` : '库外人员建临时账号，仅本项目评标期间可登录专家门户'} className="neu-btn-xs is-info shrink-0 gap-1"><Plus size={12} />手动录入</button>
                       </div>
@@ -2752,7 +2752,7 @@ export function ExpertExtractPage({
                   {!seatsBalanced ? '请先配平专业配额' : needDemandRep && !demandRepMode ? '请选择需求方代表方式' : needDemandRep && demandRepMode === 'designated' && demandRepPersons.length !== demandRepCount ? `请指定 ${demandRepCount} 名需求方代表（已选 ${demandRepPersons.length} 名）` : needDemandRep && demandRepMode === 'department' && !demandRepDept ? '请选择需求方代表部门' : ''}
                 </span>
               )}
-              <button onClick={run} disabled={loading || !canExtract} className="neu-btn-soft !w-auto justify-center px-6"><Sparkles size={15} />{loading ? '抽取中...' : '开始抽取'}</button>
+              <button onClick={run} disabled={loading || !canExtract} className="neu-btn-soft !w-auto justify-center px-6"><Sparkles size={15} />{loading ? '抽取中…' : '开始抽取'}</button>
             </div>
             </>
             )}
@@ -2770,7 +2770,7 @@ export function ExpertExtractPage({
       {/* ── 步骤 2：抽取结果 ── */}
       {step === 2 && (
         <div className="space-y-4">
-          {loading && <div className="neu-table-card py-14 text-center"><div className="inline-flex items-center gap-2 text-sm font-bold text-[var(--accent)]"><RefreshCw size={14} className="animate-spin" />AI 正在分析项目需求并抽取专家组...</div></div>}
+          {loading && <div className="neu-table-card py-14 text-center"><div className="inline-flex items-center gap-2 text-sm font-bold text-[var(--accent)]"><RefreshCw size={14} className="animate-spin" />AI 正在分析项目需求并抽取专家组…</div></div>}
 
           {preview && !loading && (
               <div className="space-y-4">
@@ -2938,7 +2938,7 @@ export function ExpertExtractPage({
                   </span>
                 ) : (
                   <button onClick={confirm} disabled={confirming || selectedExperts.length === 0} className="neu-btn-soft is-success">
-                    <Check size={16} />{confirming ? '组建中...' : `组建专家组（${selectedExperts.length + demandRepItems.length} 人）`}
+                    <Check size={16} />{confirming ? '组建中…' : `组建专家组（${selectedExperts.length + demandRepItems.length} 人）`}
                   </button>
                 )}
                 <button onClick={goToNotify} disabled={!step3Confirmed && confirmedExpertIds.length === 0} className="neu-btn-soft is-info">
@@ -3096,7 +3096,7 @@ export function ExpertExtractPage({
                 </span>
               ) : (
                 <button onClick={sendNotify} disabled={notifying} className="neu-btn-soft is-success">
-                  {notifying ? '发送中...' : '发送通知并邀请确认'}
+                  {notifying ? '发送中…' : '发送通知并邀请确认'}
                 </button>
               )}
               <button onClick={() => setStep(4)} disabled={!done && !(notifyResults && notifyResults.length > 0) && !serverAllNotified} className="neu-btn-soft is-info">
@@ -3429,7 +3429,7 @@ export function ExpertExtractPage({
             </>
           )}
           {!invitationData && (
-            <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载专家确认状态...</div>
+            <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载专家确认状态…</div>
           )}
 
               <div className="flex justify-between pr-4 pt-4 border-t border-[color-mix(in_oklch,var(--muted-foreground)_10%,transparent)]">
@@ -3608,7 +3608,7 @@ export function ExpertExtractPage({
             </>
           )}
           {!invitationData && (
-            <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载专家确认状态...</div>
+            <div className="neu-table-card py-14 text-center text-sm text-[var(--muted-foreground)]"><RefreshCw size={14} className="animate-spin inline mr-2" />加载专家确认状态…</div>
           )}
         </div>
       )}
@@ -3709,7 +3709,7 @@ export function ExpertExtractPage({
           {altExtracting ? (
             <div className="neu-table-card py-14 text-center">
               <RefreshCw size={26} className="animate-spin text-[var(--accent)] mx-auto mb-3" />
-              <p className="text-sm font-bold text-[var(--foreground)]">AI 正在抽取候补专家...</p>
+              <p className="text-sm font-bold text-[var(--foreground)]">AI 正在抽取候补专家…</p>
               <p className="text-xs text-[var(--muted-foreground)] mt-1">按专业配额抽取，自动排除已邀请专家</p>
             </div>
           ) : altPreview && altSelected.length > 0 ? (
@@ -3828,7 +3828,7 @@ export function ExpertExtractPage({
                       } catch (e: any) { toast.error(userFacingMessage(e, '发送失败')); }
                       setAltNotifying(false);
                     }} disabled={altNotifying} className="neu-btn-soft is-success">
-                      {altNotifying ? '发送中...' : '通知候补专家'}
+                      {altNotifying ? '发送中…' : '通知候补专家'}
                     </button>
                     </>
                   ) : null}
@@ -3856,7 +3856,7 @@ export function ExpertExtractPage({
           {altExtracting ? (
             <div className="flex flex-col items-center justify-center gap-3 py-16">
               <RefreshCw size={26} className="animate-spin text-[var(--accent)]" />
-              <p className="text-sm font-bold text-[var(--foreground)]">AI 正在抽取候补专家...</p>
+              <p className="text-sm font-bold text-[var(--foreground)]">AI 正在抽取候补专家…</p>
               <p className="text-xs text-[var(--muted-foreground)] mt-1">按配置配额抽取，自动排除已邀请专家</p>
             </div>
           ) : (
@@ -3912,7 +3912,7 @@ export function ExpertExtractPage({
           {reDraft.phase === 'extracting' ? (
             <div className="flex flex-col items-center justify-center gap-3 py-16">
               <RefreshCw size={26} className="animate-spin text-[var(--accent)]" />
-              <p className="text-sm font-bold text-[var(--foreground)]">{reDraft.quotas.length > 0 ? 'AI 正在抽取补选专家...' : 'AI 正在分析项目，推荐补选专业...'}</p>
+              <p className="text-sm font-bold text-[var(--foreground)]">{reDraft.quotas.length > 0 ? 'AI 正在抽取补选专家…' : 'AI 正在分析项目，推荐补选专业…'}</p>
             </div>
           ) : reDraft.phase === 'configuring' ? (
             <div className="space-y-4">
@@ -4021,7 +4021,7 @@ export function ExpertExtractPage({
                   {!reDraft.confirmed ? (
                     /* 2026-11-09 用户裁定：补选不提供自主选择（添加/替换/移除）与重新抽取，抽取结果仅确认 */
                     <button onClick={confirmReDraft} disabled={confirming || reDraft.selected.length === 0} className="neu-btn-soft is-success">
-                      <Check size={14} />{confirming ? '确认中...' : `确认补选专家（${reDraft.selected.length} 人）`}
+                      <Check size={14} />{confirming ? '确认中…' : `确认补选专家（${reDraft.selected.length} 人）`}
                     </button>
                   ) : !reDraft.notified ? (
                     <>
@@ -4029,7 +4029,7 @@ export function ExpertExtractPage({
                         <FileText size={14} className="inline mr-1" />通知内容
                       </button>
                       <button onClick={sendReDraftNotify} disabled={notifying} className="neu-btn-soft is-info">
-                        {notifying ? <><RefreshCw size={14} className="animate-spin inline mr-1" />通知中...</> : <><Send size={14} className="inline mr-1" />一键通知</>}
+                        {notifying ? <><RefreshCw size={14} className="animate-spin inline mr-1" />通知中…</> : <><Send size={14} className="inline mr-1" />一键通知</>}
                       </button>
                     </>
                   ) : (
@@ -4094,7 +4094,7 @@ export function ExpertExtractPage({
           {/* 内容区 */}
           {historyLoading ? (
             <div className="flex items-center justify-center gap-2 py-14 text-sm font-bold text-[var(--accent)]">
-              <RefreshCw size={14} className="animate-spin" />加载中...
+              <RefreshCw size={14} className="animate-spin" />加载中…
             </div>
           ) : !historyData || historyData.items.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-14">
@@ -4214,7 +4214,7 @@ export function ExpertExtractPage({
         >
           {retrospect.loading || !retrospect.data ? (
             <div className="flex items-center justify-center gap-2 py-14 text-sm font-bold text-[var(--accent)]">
-              <RefreshCw size={14} className="animate-spin" />正在生成复盘...
+              <RefreshCw size={14} className="animate-spin" />正在生成复盘…
             </div>
           ) : (
             <div className="space-y-4">
@@ -4471,5 +4471,5 @@ export function ExpertExtractPage({
 }
 
 export default function ExpertExtractPageWrapper() {
-  return <Suspense fallback={<div className="flex min-h-[300px] items-center justify-center text-sm text-[var(--muted-foreground)]">加载抽取配置...</div>}><ExpertExtractPage /></Suspense>;
+  return <Suspense fallback={<div className="flex min-h-[300px] items-center justify-center text-sm text-[var(--muted-foreground)]">加载抽取配置…</div>}><ExpertExtractPage /></Suspense>;
 }

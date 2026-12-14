@@ -101,12 +101,12 @@ export function ReportStep({ report, busy, onConfirmReport, evaluationOverdue = 
           )}
           {isLead && allMembersConfirmed && !leaderCoSigned && (
             <button onClick={onLeaderCoSign} disabled={busy} className="neu-btn-primary is-warning">
-              {busy ? '末签中...' : <span className="inline-flex items-center gap-1.5"><Check size={14} strokeWidth={2.5} />组长末签</span>}
+              {busy ? '末签中…' : <span className="inline-flex items-center gap-1.5"><Check size={14} strokeWidth={2.5} />组长末签</span>}
             </button>
           )}
           {report?.canConfirm && !reportConfirmed && (
             <button onClick={onConfirmReport} disabled={busy || evaluationOverdue} className="neu-btn-primary is-success">
-              {busy ? '确认中...' : evaluationOverdue ? '评标时限已到，确认已锁定' : <span className="inline-flex items-center gap-1.5"><Check size={14} strokeWidth={2.5} />确认评标报告</span>}
+              {busy ? '确认中…' : evaluationOverdue ? '评标时限已到，确认已锁定' : <span className="inline-flex items-center gap-1.5"><Check size={14} strokeWidth={2.5} />确认评标报告</span>}
             </button>
           )}
         </div>
@@ -375,7 +375,7 @@ export function ReportStep({ report, busy, onConfirmReport, evaluationOverdue = 
           )}
         </div>
       ) : (
-        <div className="py-12 text-center text-[var(--muted-foreground)]">加载报告数据...</div>
+        <div className="py-12 text-center text-[var(--muted-foreground)]">加载报告数据…</div>
       )}
 
       {/* ③ 委员会记录（只读附录） */}

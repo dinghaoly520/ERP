@@ -68,7 +68,7 @@ export class ProgressController {
   }
 
   @Get('upcoming')
-  @ApiOperation({ summary: ':3011 未来关键节点（截标/开标）' })
+  @ApiOperation({ summary: '移动驾驶舱未来关键节点（投标截止/开标）' })
   async getUpcoming(
     @CurrentUser() user: AuthenticatedUser,
     @Query('days') days?: string,

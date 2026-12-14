@@ -91,7 +91,7 @@ export class AnnouncementController {
 
   @Get()
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '公告列表（管理端，按公司隔离）' })
+  @ApiOperation({ summary: '公告列表（采购管理工作台，按公司隔离）' })
   async list(
     @Query('type') type?: string,
     @Query('status') status?: string,
@@ -136,7 +136,7 @@ export class AnnouncementController {
 
   @Get(':id/participants')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '招标公示投标情况（参与供应商 + 是否已投标）' })
+  @ApiOperation({ summary: '公告公示参与与投标情况' })
   async getParticipants(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user, true);
     return this.announcementService.getParticipants(id);
@@ -190,7 +190,7 @@ export class AnnouncementController {
 
   @Get(':id/bid-document')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '查看招标文件配置（管理端）' })
+  @ApiOperation({ summary: '查看采购文件配置（采购管理工作台）' })
   async getBidDocument(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user, true);
     return this.bidDocumentService.getForManagement(id);
@@ -214,7 +214,7 @@ export class AnnouncementController {
       },
     },
   })
-  @ApiOperation({ summary: '上传加密招标文件' })
+  @ApiOperation({ summary: '上传加密采购文件' })
   async uploadBidDocument(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
@@ -243,7 +243,7 @@ export class AnnouncementController {
 
   @Put(':id/bid-document')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '更新招标文件访问配置' })
+  @ApiOperation({ summary: '更新采购文件访问配置' })
   async updateBidDocument(@Param('id') id: string, @Body() body: UpdateBidDocumentConfigDto, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
     await assertAnnouncementEditable(this.prisma, id, user); // 发布人编辑闸（2026-12-08）
@@ -275,7 +275,7 @@ export class AnnouncementController {
 
   @Delete(':id/bid-document')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: '删除招标文件' })
+  @ApiOperation({ summary: '删除采购文件' })
   async removeBidDocument(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser | undefined) {
     await this.assertAnnouncementScope(id, user);
     await assertAnnouncementEditable(this.prisma, id, user); // 发布人编辑闸（2026-12-08）

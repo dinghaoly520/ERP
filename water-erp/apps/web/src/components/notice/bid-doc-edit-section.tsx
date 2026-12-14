@@ -181,7 +181,7 @@ export function BidDocEditSection({ annId, bidDoc, onChanged, ensureAnnId, headi
           )}
           <div className="flex items-center gap-2">
             <button type="button" onClick={closeCfg} className="neu-btn-xs shrink-0">取消</button>
-            <button onClick={saveConfig} disabled={busy} className="neu-btn-soft flex-1 justify-center disabled:opacity-50">{busy ? "保存中..." : "保存配置"}</button>
+            <button onClick={saveConfig} disabled={busy} className="neu-btn-soft flex-1 justify-center disabled:opacity-50">{busy ? "保存中…" : "保存配置"}</button>
           </div>
             </>
           )}
@@ -294,7 +294,7 @@ export function AddendumRefDocSection({ annId, bidDoc, onChanged, ensureAnnId }:
             <button type="button" onClick={removeDoc} className="neu-btn-xs is-danger shrink-0">删除</button>
           </div>
           <DownloadModePicker mode={dlMode} password={dlPassword} onMode={setDlMode} onPassword={setDlPassword} />
-          <button type="button" onClick={saveConfig} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? '保存中...' : '保存配置'}</button>
+          <button type="button" onClick={saveConfig} disabled={busy} className="neu-btn-soft w-full justify-center disabled:opacity-50">{busy ? '保存中…' : '保存配置'}</button>
         </>
       ) : (
         <>

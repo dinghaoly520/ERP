@@ -2,6 +2,7 @@
 // 双源一致性引擎（方案第七章）：系统结构化数据（权威）vs 标书 OCR（验证）
 // String 归一化（报价/工期是 String，资质等级从 name 正则解析）
 import { Injectable } from '@nestjs/common';
+import { bidDocumentLabel } from '@water-erp/shared';
 import type {
   SystemData,
   FieldCheck,
@@ -12,29 +13,38 @@ import type { BidderKeyInfo } from '../types';
 @Injectable()
 export class ConcordanceVerifierService {
   /**
-   * 校验系统数据 vs 标书提取的关键信息
+   * 校验系统数据 vs 标书／响应文件提取的关键信息
    * @param systemData ERP 聚合的系统结构化数据（权威源）
-   * @param docKeyInfo 标书 LLM/OCR 提取的关键信息（BidderKeyInfo）
+   * @param docKeyInfo 标书／响应文件 LLM/OCR 提取的关键信息（BidderKeyInfo）
+   * @param procurementMethod 采购方式（决定核对说明里的文件称谓：招标→标书，其余→响应文件）
    */
-  verify(systemData: SystemData, docKeyInfo: BidderKeyInfo): ConcordanceResult {
+  verify(
+    systemData: SystemData,
+    docKeyInfo: BidderKeyInfo,
+    procurementMethod?: string | null,
+  ): ConcordanceResult {
+    const docLabel = bidDocumentLabel(procurementMethod);
     const checks: FieldCheck[] = [
       this.checkPrice(
         this.normalizePriceYuan(systemData.openingAmount) ??
           this.normalizePriceYuan(systemData.submissionPrice),
         this.normalizePrice(docKeyInfo.quotePriceYuan) ?? docKeyInfo.quotePrice,
+        docLabel,
       ),
       this.checkPeriod(
         this.parsePeriodDays(systemData.openingPeriod) ??
           this.parsePeriodDays(systemData.submissionPeriod),
         this.parsePeriodDays(docKeyInfo.constructionPeriod),
+        docLabel,
       ),
       this.checkQualification(
         this.extractQualificationLevels(systemData.qualifications),
         docKeyInfo.qualificationLevel,
+        docLabel,
       ),
-      this.checkContact(systemData.contacts, docKeyInfo.contactInfo),
+      this.checkContact(systemData.contacts, docKeyInfo.contactInfo, docLabel),
       this.checkLegalPerson(systemData.legalPerson, docKeyInfo.legalPerson),
-      this.checkCreditCode(systemData.creditCode),
+      this.checkCreditCode(systemData.creditCode, docLabel),
     ];
     return this.summarize(checks);
   }
@@ -105,20 +115,20 @@ export class ConcordanceVerifierService {
 
   // ── 字段检查 ──
 
-  private checkPrice(sys: number | null, doc: number | null): FieldCheck {
+  private checkPrice(sys: number | null, doc: number | null, docLabel: string): FieldCheck {
     return this.checkNumeric('price', '报价', sys, doc, {
       consistentRatio: 0.001,
       minorRatio: 0.05,
-    });
+    }, docLabel);
   }
 
-  private checkPeriod(sys: number | null, doc: number | null): FieldCheck {
+  private checkPeriod(sys: number | null, doc: number | null, docLabel: string): FieldCheck {
     return this.checkNumeric('period', '工期(天)', sys, doc, {
       consistentRatio: 0,
       minorRatio: 0,
       absoluteMinor: 0, // 工期按整数比对
       absoluteConflict: 1, // 差 1 天即冲突（法律效力）
-    });
+    }, docLabel);
   }
 
   private checkNumeric(
@@ -132,6 +142,7 @@ export class ConcordanceVerifierService {
       absoluteMinor?: number;
       absoluteConflict?: number;
     },
+    docLabel: string,
   ): FieldCheck {
     if (sys == null || doc == null) {
       return this.field(field, label, sys, doc, 'insufficient_data', 'low');
@@ -147,7 +158,7 @@ export class ConcordanceVerifierService {
         doc,
         'conflict',
         'high',
-        `系统 ${sys} vs 标书 ${doc}，差 ${diff}`,
+        `系统 ${sys} vs ${docLabel} ${doc}，差 ${diff}`,
       );
     }
     if (ratio <= opts.consistentRatio) {
@@ -178,6 +189,7 @@ export class ConcordanceVerifierService {
   private checkQualification(
     sysLevels: string[],
     docLevel: string,
+    docLabel: string,
   ): FieldCheck {
     const hasDoc = !!docLevel;
     const matched = sysLevels.includes(docLevel);
@@ -188,11 +200,11 @@ export class ConcordanceVerifierService {
     if (!hasDoc) {
       status = 'insufficient_data';
       severity = 'low';
-      note = '标书未声明资质等级';
+      note = `${docLabel}未声明资质等级`;
     } else if (sysLevels.length === 0) {
       status = 'minor_diff';
       severity = 'medium';
-      note = `标书声明「${docLevel}」，系统无对应资质记录`;
+      note = `${docLabel}声明「${docLevel}」，系统无对应资质记录`;
     } else if (matched) {
       status = 'consistent';
       severity = 'low';
@@ -200,7 +212,7 @@ export class ConcordanceVerifierService {
     } else {
       status = 'conflict';
       severity = 'high';
-      note = `标书声明「${docLevel}」，系统资质为 ${sysLevels.join('/')}`;
+      note = `${docLabel}声明「${docLevel}」，系统资质为 ${sysLevels.join('/')}`;
     }
     return this.field(
       'qualification',
@@ -216,6 +228,7 @@ export class ConcordanceVerifierService {
   private checkContact(
     sysContacts: Array<{ phone?: string | null; email?: string | null }>,
     docContact: { phone: string; email: string; address: string },
+    docLabel: string,
   ): FieldCheck {
     const sysPhones = sysContacts
       .map((c) => this.normalizePhone(c.phone))
@@ -247,7 +260,7 @@ export class ConcordanceVerifierService {
         docDisplay,
         'insufficient_data',
         'low',
-        '标书未提供联系方式',
+        `${docLabel}未提供联系方式`,
       );
     }
     if (phoneMatch && (!docEmail || emailMatch)) {
@@ -292,12 +305,12 @@ export class ConcordanceVerifierService {
     );
   }
 
-  private checkCreditCode(sys: string | null | undefined): FieldCheck {
-    // 标书 OCR 通常提取不到信用代码（在 license 里），仅记录系统值供人工核对
+  private checkCreditCode(sys: string | null | undefined, docLabel: string): FieldCheck {
+    // 标书／响应文件 OCR 通常提取不到信用代码（在 license 里），仅记录系统值供人工核对
     if (!sys) {
       return this.field('creditCode', '统一社会信用代码', sys, null, 'insufficient_data', 'low');
     }
-    return this.field('creditCode', '统一社会信用代码', sys, null, 'insufficient_data', 'low', '系统有记录，标书待人工核对');
+    return this.field('creditCode', '统一社会信用代码', sys, null, 'insufficient_data', 'low', `系统有记录，${docLabel}待人工核对`);
   }
 
   // ── 辅助 ──

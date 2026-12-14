@@ -391,7 +391,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
     audiences: [{ kind: 'CONFIRMED_EXPERTS' }],
     channels: IN_APP,
     render: ctx => ({
-      title: `${ctx.kind === 'signin' ? '评审签到' : '评审进度'}提醒：${ctx.projectName}`,
+      title: `${ctx.kind === 'signin' ? '评标签到' : '评标进度'}提醒：${ctx.projectName}`,
       content: String(ctx.content),
     }),
     link: ctx => `/?projectId=${ctx.projectId}`,

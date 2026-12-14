@@ -138,7 +138,7 @@ export default function CompanyInfoPage() {
       <div className="flex min-h-[360px] items-center justify-center">
         <div className="inline-flex items-center gap-3 text-sm text-[var(--muted-foreground)]">
           <Loader2 size={18} className="animate-spin" />
-          正在加载公司信息...
+          正在加载公司信息…
         </div>
       </div>
     );
@@ -265,7 +265,7 @@ export default function CompanyInfoPage() {
           <div className="mt-4 flex justify-end">
             <button type="button" onClick={() => void save()} disabled={saving} className="neu-btn-primary !h-9 !text-xs shrink-0">
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              {saving ? '保存中...' : '保存基本信息'}
+              {saving ? '保存中…' : '保存基本信息'}
             </button>
           </div>
         </div>

@@ -130,7 +130,7 @@ export class CompanyController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
-  @ApiOperation({ summary: '公司列表（含用户数，管理端公司选择器用）' })
+  @ApiOperation({ summary: '公司列表（含用户数，公司选择器用）' })
   async list() {
     // 账号计数拆口径（2026-09-26）：专家库公司隔离后专家账号也挂 companyId，
     // 单一 users 计数会把「办公 6 + 专家 29」误读成 35 个办公人员——按角色分组后合并

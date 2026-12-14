@@ -236,7 +236,7 @@ export function RegisterDialog({ isOpen, onClose }: RegisterDialogProps) {
               disabled={submitting}
               className="neu-btn-primary"
             >
-              {submitting ? "提交中..." : "提交申请"}
+              {submitting ? "提交中…" : "提交申请"}
             </button>
           </>
         )

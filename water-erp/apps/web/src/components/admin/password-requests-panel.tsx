@@ -300,7 +300,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
       <div className="flex min-h-[360px] items-center justify-center">
         <div className="inline-flex items-center gap-3 text-sm text-[var(--muted-foreground)]">
           <Loader2 size={18} className="animate-spin" />
-          正在加载审批面板...
+          正在加载审批面板…
         </div>
       </div>
     );

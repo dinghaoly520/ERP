@@ -622,7 +622,7 @@ export default function RulesPanelCompact({ knowledgeBaseId, knowledgeBaseName, 
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between mb-1">
               <span className="text-[11px] font-medium text-[var(--foreground)]">AI 规则提取中</span>
-              <span className="text-[10px] text-[var(--accent)] font-medium">{extractedCount > 0 ? `${extractedCount} 条` : '处理中...'}</span>
+              <span className="text-[10px] text-[var(--accent)] font-medium">{extractedCount > 0 ? `${extractedCount} 条` : '处理中…'}</span>
             </div>
             <div className="h-1 rounded-full bg-[var(--accent)]/10 overflow-hidden">
               <div className="h-full rounded-full bg-[var(--accent)] animate-[progress-indeterminate_2s_ease-in-out_infinite]" />

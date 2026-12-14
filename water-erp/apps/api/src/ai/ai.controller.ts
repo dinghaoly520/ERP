@@ -56,7 +56,7 @@ export class AiController {
    * 撤销，改为前端事实行——姓名/角色/实时时间，不再调 LLM） */
 
   @Get('mobile-brief')
-  @ApiOperation({ summary: '移动驾驶舱（:3011）今日关注条——一行事实句（风险/拥堵事项），无事 focus:null 零 LLM；数据指纹缓存数据变才变' })
+  @ApiOperation({ summary: '移动驾驶舱今日关注条（一行事实句，无事为空；数据不变不重算）' })
   /* 路由级放宽（2026-11-16）：类级 20/min 是 LLM 成本闸；brief 已有指纹缓存（命中仅
    * 三表聚合+SystemConfig 读），且 :3011 每次挂载/切Tab/下拉都重取（dev StrictMode
    * 双发），20/min 会被正常浏览打满 → 429 风暴「点击不再更新」。120/min 防失控即可，
@@ -215,7 +215,7 @@ export class AiController {
 
   @Post('dashboard-analysis')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: 'AI采购仪表盘深度分析（从procurement迁入；生成结果按登录人 scope 落服务端缓存——每公司视野一份最新，admin=选择器、非 admin=本公司）' })
+  @ApiOperation({ summary: 'AI 采购仪表盘深度分析（生成结果按登录人视野缓存，每公司一份最新）' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async dashboardAnalysis(@CurrentUser() user: AuthenticatedUser, @Body() payload: DashboardAnalysisDto) {
     return this.aiService.analyzeDashboard(payload, user);
@@ -223,7 +223,7 @@ export class AiController {
 
   @Post('report-material')
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
-  @ApiOperation({ summary: '汇报材料 AI 分析（2026-11-17）：总评 + 六板块（节资榜/趋势/部门/方式/规模/供应商）逐段说明——每段引用具体数字、结论先行；未开标=在途非异常口径。生成成功按登录人 scope 落服务端缓存' })
+  @ApiOperation({ summary: '汇报材料 AI 分析（总评与六板块逐段说明，未开标项目按在途统计）' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async reportMaterial(@CurrentUser() user: AuthenticatedUser, @Body() payload: ReportMaterialDto) {
     return this.aiService.analyzeReportMaterial(payload, user);
@@ -261,7 +261,7 @@ export class AiController {
   }
 
   @Post('tender-field-generate')
-  @ApiOperation({ summary: 'AI招标字段内容生成' })
+  @ApiOperation({ summary: 'AI 生成采购文件字段内容' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async tenderFieldGenerate(@Body() payload: TenderFieldGenerateDto) {
     // 供应商名称不允许 AI 生成（2026-10-16 用户裁定）：直接采购的供应商必须真实
