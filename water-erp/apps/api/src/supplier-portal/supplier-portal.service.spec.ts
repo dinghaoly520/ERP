@@ -4535,3 +4535,99 @@ describe('NegotiationConfigDto — 下载方式白名单', () => {
     expect(validateSync(plainToInstance(NegotiationConfigDto, { ...base, downloadMode: 'free' }))).toHaveLength(0);
   });
 });
+
+describe('供应商侧唱标字段配置下发与草稿 customFields（2026-12-14）', () => {
+  const { Prisma } = require('@prisma/client');
+  const { DEFAULT_OPENING_FIELDS, computeOpeningFieldConfigHash } = require('../bid/opening-field-config.util');
+  const CONFIG_WITH_DYN = {
+    fields: [
+      ...DEFAULT_OPENING_FIELDS,
+      { key: 'projectManager', label: '项目经理', type: 'text', required: true },
+      { key: 'warrantyMonths', label: '质保月数', type: 'number', required: false },
+    ],
+  };
+
+  const buildSvc = (prismaOverrides: Record<string, any> = {}) => {
+    const p: any = {
+      bidProject: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'bp-1',
+          companyId: null,
+          projectCode: 'BID-001',
+          projectManagementItemId: null,
+          name: '测试项目',
+          procurementMethod: '公开招标',
+          openTime: new Date(Date.now() + 86400_000),
+          deadline: new Date(Date.now() + 86400_000),
+          downloadDeadline: new Date(Date.now() + 86400_000),
+          stage: 'SUBMIT',
+          isExtractionOnly: false,
+          bondRequired: false,
+          clarifications: [],
+          openingFieldConfig: CONFIG_WITH_DYN,
+          openingSession: null,
+          _count: { suppliers: 0 },
+        }),
+      },
+      bidSupplier: { findFirst: jest.fn().mockResolvedValue({ id: 'bs-1' }) },
+      supplierBidSubmission: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'sub-1', ...data })),
+        update: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'sub-1', ...data })),
+      },
+      supplierBidIntent: { findUnique: jest.fn().mockResolvedValue({ confirmedAt: new Date() }) },
+      supplier: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'sup-1', userId: 'u-1', status: 'APPROVED', isTemporary: false }),
+      },
+      bidDocument: { findFirst: jest.fn().mockResolvedValue(null) },
+      announcement: { findFirst: jest.fn().mockResolvedValue({ id: 'ann-1', title: '招标公告' }) },
+      fileAsset: { findMany: jest.fn().mockResolvedValue([]) },
+      ...prismaOverrides,
+    };
+    const svc = new SupplierPortalService(
+      p, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+    );
+    return { svc, p };
+  };
+
+  it('getBidProject 返回 resolved openingFieldConfig 与对应 openingFieldConfigHash', async () => {
+    const { svc, p } = buildSvc();
+    const res: any = await svc.getBidProject('bp-1', 'sup-1');
+    expect(res.openingFieldConfig).toEqual(CONFIG_WITH_DYN);
+    expect(res.openingFieldConfigHash).toBe(computeOpeningFieldConfigHash({ openingFieldConfig: CONFIG_WITH_DYN }));
+    // select 必须显式包含 openingFieldConfig
+    expect(p.bidProject.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({ openingFieldConfig: true }),
+    }));
+  });
+
+  it('saveBidDraft 仅留项目配置非固定键（trim/截断），全空清洗后落 Prisma.JsonNull', async () => {
+    const { svc, p } = buildSvc();
+    await svc.saveBidDraft('sup-1', 'bp-1', {
+      bidPrice: '100',
+      customFields: {
+        amount: '不应进入',
+        projectManager: '  王五  ',
+        warrantyMonths: '12',
+        rogue: '剥离',
+      },
+    } as any);
+    expect(p.supplierBidSubmission.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        customFields: { projectManager: '王五', warrantyMonths: '12' },
+      }),
+    }));
+
+    // 已有草稿更新为空对象 → 写 Prisma.JsonNull
+    p.supplierBidSubmission.findUnique.mockResolvedValue({ id: 'sub-1', status: 'draft' });
+    await svc.saveBidDraft('sup-1', 'bp-1', {
+      customFields: { projectManager: '   ', rogue: '剥离' },
+    } as any);
+    expect(p.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        customFields: Prisma.JsonNull,
+      }),
+    }));
+  });
+});

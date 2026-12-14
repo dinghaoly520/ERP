@@ -48,7 +48,13 @@ import { attachMinioErrorBridge } from '../common/minio-stream-bridge.util';
 import { BidBackupService, BackupFileRole, StagedBackup } from '../bid-backup/bid-backup.service';
 import { BidGateway } from '../bid/bid.gateway';
 import { isPeriodMismatch, isPriceMismatch, resolveExpectedInYuan, resolveDisplayInYuan } from '../bid/opening-compare.util';
-import { resolveOpeningFieldConfig } from '../bid/opening-field-config.util';
+import {
+  resolveOpeningFieldConfig,
+  computeOpeningFieldConfigHash,
+  getDynamicOpeningFields,
+  sanitizeDraftCustomFields,
+  sanitizeRevealedCustomFields,
+} from '../bid/opening-field-config.util';
 import { assertDecryptCheckInQuorum } from '../bid/decrypt-quorum.util';
 import { LlmService } from '../local-ai/llm.service';
 import type { TenderRequirements } from '../ai-bid-analysis/types';
@@ -83,6 +89,9 @@ type BidSubmissionData = {
   signatureFormat?: string;
   signP7?: string;
   baseRevision?: number;
+  openingFieldConfigHash?: string;
+  // 附加唱标项草稿（2026-12-14）
+  customFields?: Record<string, string>;
   // E2EE: 客户端加密密钥（assetId → "keyHex:ivHex:authTagHex"）
   clientDeks?: Record<string, string>;
   // 双信封 v2（dual-v2 新轨）：客户端密封信封（version/certSn/adminCertId/files/sealedFields/fieldsCommit）
@@ -2222,6 +2231,7 @@ export class SupplierPortalService {
         },
         roundMode: true,
         currentRoundNo: true,
+        openingFieldConfig: true,
         _count: { select: { suppliers: true } },
         // C9（第四波验收根修）：解密窗口时点下发——供应商大厅倒计时数据源
         // （此前 select 无此字段，前端读 openingSession 恒 undefined=死功能）
@@ -2366,6 +2376,9 @@ export class SupplierPortalService {
       } else {
         (project as any).negotiation = null;
       }
+      // 2026-12-14：下发生效唱标字段配置与配置指纹（供应商投递页渲染附加项及防陈旧配置校验用）
+      (project as any).openingFieldConfig = resolveOpeningFieldConfig(project);
+      (project as any).openingFieldConfigHash = computeOpeningFieldConfigHash(project);
     }
     // 编号覆盖放最后：公告查找已完成，仅展示层换业务编号
     if (project) return this.resolveDisplayCode(project);
@@ -2439,7 +2452,7 @@ export class SupplierPortalService {
       this.prisma.supplier.findUnique({ where: { id: supplierId } }),
       this.prisma.bidProject.findUnique({
         where: { id: projectId },
-        select: { id: true, projectCode: true, stage: true, deadline: true, projectManagementItemId: true, procurementMethod: true, bondRequired: true },
+        select: { id: true, projectCode: true, stage: true, deadline: true, projectManagementItemId: true, procurementMethod: true, bondRequired: true, openingFieldConfig: true },
       }),
     ]);
 
@@ -2499,7 +2512,7 @@ export class SupplierPortalService {
       this.prisma.supplier.findUnique({ where: { id: supplierId } }),
       this.prisma.bidProject.findUnique({
         where: { id: projectId },
-        select: { id: true, stage: true, deadline: true },
+        select: { id: true, stage: true, deadline: true, openingFieldConfig: true },
       }),
     ]);
 
@@ -2572,7 +2585,7 @@ export class SupplierPortalService {
   async saveBidDraft(supplierId: string, projectId: string, data: BidSubmissionData) {
     // 履约闸（2026-11-12）：公开项目须先确认参与意向（邀请制/谈判豁免）——先于既有闸门，保证 INTENT_REQUIRED 优先可见
     await this.assertBidIntentConfirmed(supplierId, projectId);
-    const { supplier } = await this.assertCanSaveBidDraft(supplierId, projectId);
+    const { supplier, project } = await this.assertCanSaveBidDraft(supplierId, projectId);
     normalizeBidFileAssets(data); // 归一前端完整/拆分模型
     // 草稿不做信封验签；pickBidSubmissionFields 不透传 envelope/envelopeVersion，草稿落库天然不含信封字段。
     await this.assertBidFileAssetsOwnedByUser(supplier.userId, [
@@ -2581,6 +2594,15 @@ export class SupplierPortalService {
       data.coverLetterAssetId,
       data.bidBondAssetId,
     ]);
+
+    // 2026-12-14：若携带附加唱标项草稿，按项目当前配置清洗（仅留非固定键、trim、≤200 字）；空对象落 Prisma.JsonNull
+    const customFieldsPatch: { customFields?: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput } = {};
+    if (data.customFields !== undefined) {
+      const cleaned = sanitizeDraftCustomFields(resolveOpeningFieldConfig(project).fields, data.customFields);
+      customFieldsPatch.customFields = Object.keys(cleaned).length > 0
+        ? (cleaned as unknown as Prisma.InputJsonValue)
+        : Prisma.JsonNull;
+    }
 
     const existing = await this.prisma.supplierBidSubmission.findUnique({
       where: { supplierId_projectId: { supplierId, projectId } },
@@ -2602,13 +2624,13 @@ export class SupplierPortalService {
       return this.prisma.supplierBidSubmission.update({
         where: { id: existing.id },
         omit: { submittedIp: true },
-        data: pickBidSubmissionFields(data),
+        data: { ...pickBidSubmissionFields(data), ...customFieldsPatch },
       });
     }
 
     return this.prisma.supplierBidSubmission.create({
       omit: { submittedIp: true },
-      data: { supplierId, projectId, ...pickBidSubmissionFields(data), status: 'draft' },
+      data: { supplierId, projectId, ...pickBidSubmissionFields(data), ...customFieldsPatch, status: 'draft' },
     });
   }
 
@@ -2912,8 +2934,45 @@ export class SupplierPortalService {
     }
   }
 
+  /**
+   * 2026-12-14：校验供应商提交时的唱标字段配置指纹是否仍是项目当前最新配置。
+   * 传入指纹不符，或项目已配置附加唱标项但客户端未传指纹 → 409 OPENING_FIELD_CONFIG_CHANGED；
+   * 仅默认 4 项且未传指纹向后兼容放行。
+   */
+  private assertOpeningFieldConfigFresh(
+    project: { openingFieldConfig?: unknown } | null | undefined,
+    openingFieldConfigHash?: string,
+  ): void {
+    const currentHash = computeOpeningFieldConfigHash(project);
+    const hasDynamic = getDynamicOpeningFields(project).length > 0;
+    if (openingFieldConfigHash !== undefined) {
+      if (openingFieldConfigHash !== currentHash) {
+        throw new ConflictException({
+          error: '项目唱标字段配置已更新，请刷新页面核对并补充填写后再提交',
+          code: 'OPENING_FIELD_CONFIG_CHANGED',
+        });
+      }
+      return;
+    }
+    if (hasDynamic) {
+      throw new ConflictException({
+        error: '项目唱标字段配置已更新，请刷新页面核对并补充填写后再提交',
+        code: 'OPENING_FIELD_CONFIG_CHANGED',
+      });
+    }
+  }
+
   /** dual-v3 投递（Task4）：P7 验签 → CAS 版本快照 → outbox */
-  private async submitBidV3(supplierId: string, projectId: string, data: BidSubmissionData, ip?: string | null) {
+  private async submitBidV3(
+    supplierId: string,
+    projectId: string,
+    data: BidSubmissionData,
+    ip?: string | null,
+  ) {
+    // 防陈旧配置前置快速失败：在验签与 MinIO 备份暂存之前先检一次，避免陈旧表单做无用备份
+    const preProject = await this.prisma.bidProject.findUnique({ where: { id: projectId }, select: { openingFieldConfig: true } });
+    this.assertOpeningFieldConfigFresh(preProject, data.openingFieldConfigHash);
+
     const op = await this.prisma.caOperation.findUnique({ where: { id: data.operationId! } });
     if (!op || op.subjectId !== supplierId) {
       throw new BadRequestException({ error: '操作不存在或非本人', code: 'OPERATION_INVALID' });
@@ -3045,13 +3104,15 @@ export class SupplierPortalService {
         // 与落库之间隔着大文件 MinIO staging（秒~数十秒），截标/按时开标并发推进会穿透闸门
         //（截标前发起、截标后落库）。FOR UPDATE 锁行后复查，serverSubmittedAt=闸后时点的旧问题一并消除。
         await tx.$queryRaw`SELECT id FROM "BidProject" WHERE id = ${projectId} FOR UPDATE`;
-        const freshGate = await tx.bidProject.findUnique({ where: { id: projectId }, select: { stage: true, deadline: true } });
+        const freshGate = await tx.bidProject.findUnique({ where: { id: projectId }, select: { stage: true, deadline: true, openingFieldConfig: true } });
         if (!freshGate || (freshGate.stage !== 'DOWNLOAD' && freshGate.stage !== 'SUBMIT')) {
           throw new BadRequestException({ error: '当前项目已进入开标或后续阶段，无法投递', code: 'PROJECT_NOT_SUBMITTING' });
         }
         if (freshGate.deadline && freshGate.deadline.getTime() < Date.now()) {
           throw new BadRequestException({ error: '投递截止时间已过', code: 'DEADLINE_PASSED' });
         }
+        // 与 setOpeningFieldConfig 共享 BidProject FOR UPDATE 行锁，事务内复查配置指纹杜绝首投并发窗口
+        this.assertOpeningFieldConfigFresh(freshGate, data.openingFieldConfigHash);
         const existing = await tx.supplierBidSubmission.findUnique({
           where: { supplierId_projectId: { supplierId, projectId } },
         });
@@ -3092,12 +3153,13 @@ export class SupplierPortalService {
             operationId: data.operationId!,
           },
         });
-        // 更新当前行
+        // 更新当前行（盲标保密：正式提交时显式清零草稿态明文 customFields，防开标前落库明文残留）
         await tx.supplierBidSubmission.update({
           where: { id: sub.id },
           data: {
             revision: newRev,
             envelope, envelopeVersion: 'dual-v3',
+            customFields: Prisma.JsonNull,
           },
         });
         // C2（评审）：BidSupplier 名册写入（v2 同款语义——开标名单/任务板计数/回执编号数据源；
@@ -3498,6 +3560,8 @@ export class SupplierPortalService {
     let gateError: string | null = null;
     let gateAttribution: 'UNKNOWN' | 'PLATFORM' = 'UNKNOWN';
     let outcome: 'DANGER' | 'SUCCESS' = 'SUCCESS';
+    let successSupervisionResult = '供应商解密成功，等待供应商确认唱标信息';
+    let successSupervisionRiskFlag = '无';
     let finalState: any = null;
     const uploaded: Array<{ role: EnvelopeRole; file: DecryptUploadFile; size: number; sha256: string }> = [];
 
@@ -3654,6 +3718,26 @@ export class SupplierPortalService {
       // ③ 短事务终局写入（DB 状态+归属链+唱标预填+监督日志；WS 全部后置）
       // 2026-12-13（P0-3）：事务内直接复用已算 sha256，禁止在事务内重算哈希导致 P2028 超时。
       outcome = gateError ? ('DANGER' as const) : ('SUCCESS' as const);
+      // 2026-12-14：若解密揭示的 fields 带非数组对象 customFields，经配置清洗并采集异常项，
+      // 异常不触发误判 DANGER（fieldsCommit 已过），统一写入 DB 与 WS 监督日志（riskFlag='中'）。
+      const rawCustomFields = (fields as unknown as V3Fields).customFields;
+      const hasSealedCustomFields =
+        !gateError
+        && rawCustomFields !== undefined
+        && rawCustomFields !== null
+        && typeof rawCustomFields === 'object'
+        && !Array.isArray(rawCustomFields);
+      const revealedCustom = hasSealedCustomFields
+        ? sanitizeRevealedCustomFields(resolveOpeningFieldConfig(project).fields, rawCustomFields)
+        : null;
+      const baseSuccessSupervisionResult = decryptProof
+        ? `供应商解密成功（P7 证明已验：certSn=${decryptProof.certSn}），等待供应商确认唱标信息`
+        : '供应商解密成功，等待供应商确认唱标信息';
+      successSupervisionResult = revealedCustom && revealedCustom.anomalies.length > 0
+        ? `${baseSuccessSupervisionResult}；附加唱标项异常：${revealedCustom.anomalies.join('；')}`
+        : baseSuccessSupervisionResult;
+      successSupervisionRiskFlag = revealedCustom && revealedCustom.anomalies.length > 0 ? '中' : '无';
+
       await this.prisma.$transaction(async (tx) => {
         if (outcome === 'DANGER') {
           await tx.bidSupplier.update({
@@ -3708,6 +3792,11 @@ export class SupplierPortalService {
               // 此前 dual 轨只回填价格，工期/质量读明文列恒空（确认卡「工期（投递）—」+mismatch 失效）
               deliveryPeriod: fields.deliveryPeriod ?? null,
               qualityCommitment: fields.qualityCommitment ?? null,
+              // 2026-12-14：新信封含 customFields 时落非 null 对象（含 {}），作为主持端只读保护权威标记；
+              // 存量旧信封（fields 无 customFields）不写此列，保留 null 触发主持人回退手录。
+              ...(revealedCustom
+                ? { customFields: revealedCustom.values as unknown as Prisma.InputJsonValue }
+                : {}),
             },
           });
           // 唱标预填（旧轨 decryptSupplier 同款 recordData 形状——唱标表/供应商确认流无感衔接；
@@ -3723,6 +3812,13 @@ export class SupplierPortalService {
             bondStatus: '',
             decryptResult: '解密成功',
             confirmStatus: '待供应商确认',
+            ...(revealedCustom
+              ? {
+                  customFields: Object.keys(revealedCustom.values).length > 0
+                    ? (revealedCustom.values as unknown as Prisma.InputJsonValue)
+                    : Prisma.JsonNull,
+                }
+              : {}),
           };
           await tx.bidOpeningRecord.upsert({
             where: { projectId_bidSupplierId: { projectId, bidSupplierId: bidSupplier.id } },
@@ -3735,10 +3831,8 @@ export class SupplierPortalService {
               projectId, time: new Date(), role: '系统', target: bidSupplier.supplierName,
               action: '标书解密',
               // dual-v3（Task9）：P7 解密证明验证结论随监督日志留痕（certSn+网关 evidenceId）
-              result: decryptProof
-                ? `供应商解密成功（P7 证明已验：certSn=${decryptProof.certSn}），等待供应商确认唱标信息`
-                : '供应商解密成功，等待供应商确认唱标信息',
-              riskFlag: '无',
+              result: successSupervisionResult,
+              riskFlag: successSupervisionRiskFlag,
             },
           });
         }
@@ -3796,13 +3890,16 @@ export class SupplierPortalService {
         });
         if (createdRecord) {
           this.gateway?.notifyOpeningRecordUpdated(projectId, {
-            supplierId: bidSupplier.id, supplierName: bidSupplier.supplierName, recordId: createdRecord.id,
+            supplierId: bidSupplier.id,
+            supplierName: bidSupplier.supplierName,
+            recordId: createdRecord.id,
+            customFields: (createdRecord.customFields as Record<string, string> | null) ?? null,
           });
         }
       }
       this.gateway?.notifySupervisionLog(projectId, {
         role: '系统', action: '标书解密', target: bidSupplier.supplierName,
-        result: '供应商解密成功，等待供应商确认唱标信息', riskFlag: '无',
+        result: successSupervisionResult, riskFlag: successSupervisionRiskFlag,
       });
     }
     // 终局即固化（A）：解密异常(DANGER)即终局态——全体终局则自动固化开标文件包（幂等、不阻塞解密响应）

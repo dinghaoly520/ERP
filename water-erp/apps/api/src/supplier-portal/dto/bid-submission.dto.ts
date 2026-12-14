@@ -41,6 +41,8 @@ export class SaveBidDraftDto {
   @IsOptional() @IsObject() splitFiles?: { tech?: any; biz?: any; other?: any };
   /** E2EE 客户端加密密钥（assetId → "keyHex:ivHex:authTagHex"） */
   @IsOptional() @IsObject() clientDeks?: Record<string, string>;
+  /** 附加唱标项草稿值（2026-12-14：仅存草稿态，正式提交随 V3Fields 加密并清零明文列） */
+  @IsOptional() @IsObject() customFields?: Record<string, string>;
 }
 
 /** 递交在草稿字段之上增加双信封 v2 信封与证书签名（服务层验签） */
@@ -56,6 +58,8 @@ export class SubmitBidDto extends SaveBidDraftDto {
   @IsOptional() @IsString() @MaxLength(262144) signP7?: string;
   /** CAS 基线版本（服务端现值不符→409）——缺装饰器会被 whitelist 剥落致 CAS 死码（评审 I1） */
   @IsOptional() @IsInt() @Min(0) baseRevision?: number;
+  /** 唱标字段配置 SHA-256 指纹（防陈旧表单提交，不符→409 OPENING_FIELD_CONFIG_CHANGED） */
+  @IsOptional() @IsString() @Length(64, 64) openingFieldConfigHash?: string;
 }
 
 /** 回执签名提交（Task6）：旧轨 SM2 hex（空=免签 unsigned-legacy）或 dual-v3 P7 强签 */
