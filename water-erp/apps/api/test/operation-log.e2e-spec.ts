@@ -295,7 +295,8 @@ describe('OperationLog (e2e)', () => {
   it('admin 读到明文，bid_host 读到掩码', async () => {
     await request(app.getHttpServer()).post('/api/verification/check-registration-code').set('X-Portal', 'public').send({ phone: '13800001234', code: '654321' });
     await new Promise((r) => setTimeout(r, 300));
-    const url = '/api/operation-log?path=/api/verification/check-registration-code&limit=1';
+    // 样本行是匿名公开 POST——2026-12-13（34407b616）起读端默认滤匿名行，须带 includeAnonymous
+    const url = '/api/operation-log?path=/api/verification/check-registration-code&limit=1&includeAnonymous=true';
     const admin = await loginAs(app, 'Swhi-CGZX-admin', 'Swhi-CGZX-admin@2026', 'web');
     const asAdmin = await request(app.getHttpServer()).get(url).set('Cookie', admin).set('X-Portal', 'web').expect(200);
     expect(asAdmin.body.items[0].body.phone).toBe('13800001234');
