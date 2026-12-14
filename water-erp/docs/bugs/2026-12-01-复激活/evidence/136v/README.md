@@ -1,6 +1,6 @@
 # 136v · 个人中心 --success/--warning 令牌取色文字对比度不足（裁定 A：深色文字令牌对）
 
-本地派生票（136s 两轮评审范围外遗留；票面见票修队列 136v 行）。**2026-12-14 用户裁定 A**：门户加一对深色文字令牌整面替换（不选 B 逐处括号深值、不选 C 维持现状）。修复提交：`c5c69910a`。
+本地派生票（136s 两轮评审范围外遗留；票面见票修队列 136v 行）。**2026-12-14 用户裁定 A**：门户加一对深色文字令牌整面替换（不选 B 逐处括号深值、不选 C 维持现状）。修复提交：`c5c69910a`（首批）＋ `c57abcb1a`（评审二批）。
 
 ## 一、裁定与实现
 
@@ -25,6 +25,20 @@
 | 企业信息→资质信息：证照健康 KPI（80%、有效 3/已过期 1）、资质卡「有效／已过期」徽标 | `rgb(0,103,49)`＝#006731（KPI 与 approved 徽标）、`rgb(122,77,0)`＝#7a4d00（warning KPI）——根上两令牌按 #006731/#7a4d00 解析 | 修后-3004-蜀通-资质KPI与徽标深色令牌.png |
 | 证书与U盾：未绑定提示横幅（warning-soft 底） | 横幅 className 已带 `text-[var(--warning-text)]`、计算色 `rgb(122,77,0)`＝#7a4d00、底 oklch 0.72/0.15/72 @14% | 修后-3004-蜀通-证书页未绑定横幅深琥珀.png |
 
-## 四、独立评审
+## 四、独立评审（首轮 2026-12-14）
 
-全新上下文评审者进行中，结论待补。
+结论：**必改 2、建议 3、存疑 1**。评审者独立复算对比度（oklch→sRGB 线性化，现状基线 3.15/2.55 精确复现校准、tint 宣称差 ≤0.03）、核令牌同层（全库唯一 :root 定义 1672 块）、19 处零残留＋5 实底/8 color-mix 底保留、tsx 剩 4 处全是图标、双闸绿、720 用例 11 连绿（首跑 1 红＝已知 crypto 错钥 flake）。
+
+- **必改 1（已修，`c57abcb1a`）**：变更申请状态胶囊 `.cr-pill { color: var(--st) }`（profile.css:408）经 custom property 间接取色仍是浅令牌（12px/700 文字 2.20:1）——字面扫描拦不住。修法：两页 `RECORD_STATUS`/`STATUS` 映射加 `text` 字段（-text 令牌）喂 `--st-text`；rail（背景条）/胶囊底色/`.cr-diff-ar` 箭头仍走 `--st`；REJECTED 的 danger 族按 136s 裁定仍范围外（红色语义待统一另票）。
+- **必改 2（已修，同提交）**：证照健康结论句 `.qual-health-message { color: var(--c,…) }`（profile.css:156；qualifications.tsx `qualHealthTone`）14px/800 文字 success 3.01/warning 2.44:1。修法：`qualHealthTone` 加 `text` 字段喂 `--ct`；环弧 stroke 仍走原色（存疑 1）；expired 分支 danger 族同上范围外。
+- **建议 ①（已修）**：新增绊线「-text 令牌只许出现在 color: 声明」（自定义属性定义豁免）——杀「.qual-kpi-dot--success 的 background 换 -text」类变异。②（已修）136k 绊线注释笔误 `--warning/--warning` → `--success/--warning`。③ copy-lint 基线换文件提示经 `--prune-baseline` 复核无 diff（文案搬运自别处，基线未变）。
+- **存疑 1（记录待验收时呈报）**：健康环弧 stroke warning 2.55:1——WCAG 1.4.11 非文字要 3:1；按图标口径保留且有文字标签兜底，是否加深待裁定。
+- **范围外渐进迁移清单**（裁定 A 后续正路，本票不动）：bids.css:294-296/440-441/974/979、dashboard.css:19/72/141/157/192、ukey.css:22（.ca-summary 无引用＝死规则）、qualifications.tsx:43-51 QUAL_TYPE_TOKENS 字面（#dd9314 2.55 等 11px 文字）、notifications/page.tsx:43-48 TONE_COLOR。
+
+## 五、二批实演补记（`c57abcb1a`）
+
+蜀通只读走查（资质 tab）：证照健康结论句「有证照过期，请尽快更新」在场（danger 分支＝范围外口径，lab(53.8…) 与 --danger 一致）；`.cr-pill` 无真实数据（库内 ProfileChangeRequest 0 行），以注入探针在真实样式表上量计算色——PENDING 形态 `rgb(122,77,0)`＝#7a4d00、APPROVED 形态 lab(60.1,-46.5,27.9)＝#006731，探针即用即删。截图：修后-3004-蜀通-证照健康结论句与胶囊探针.png。修后全量 724/724、tsc 0、copy-lint ✓、颜色闸无新增。
+
+## 六、二批独立评审
+
+全新上下文评审者结论待补（对增量 `c57abcb1a` 复审）。
