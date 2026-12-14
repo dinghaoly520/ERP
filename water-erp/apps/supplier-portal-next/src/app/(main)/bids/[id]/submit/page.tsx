@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { bidApi } from "@/lib/api/bid";
 import { supplierApi } from "@/lib/api/supplier";
 import { submissionStatusLabel, showSaveDraft, WITHDRAWN_BID_HINT } from "@/lib/bid-submission-status";
+import { BID_DOC_ACCEPT, BOND_DOC_ACCEPT, validateBidUploadFile } from "@/lib/bid-file-validation";
 import { preflightFailTitle } from "@/lib/submit-preflight-copy";
 import { ignoreStepKeys } from "@/lib/ignore-step-keys";
 import {
@@ -63,7 +64,7 @@ function BAlert({ type, title, children, className }: {
 function UploadZone({ accept, disabled, onFile, label }: {
   accept: string;
   disabled?: boolean;
-  onFile: (file: File) => void;
+  onFile: (file: File) => void | Promise<void>;
   label: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -95,7 +96,7 @@ function UploadZone({ accept, disabled, onFile, label }: {
 function AddFileButton({ accept, disabled, onFile }: {
   accept: string;
   disabled?: boolean;
-  onFile: (file: File) => void;
+  onFile: (file: File) => void | Promise<void>;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
@@ -255,21 +256,25 @@ function BidSubmitInner() {
     setShowRecovery(false);
   }
 
-  // ── 本地暂存（选择文件即暂存，不上传） ──
-  function handleFullBidStage(file: File) {
-    if (file.size > maxUploadSize) { toast.error(`文件不能超过${maxUploadSizeMB}MB`); return; }
+  // ── 本地暂存（选择文件即暂存，不上传；按扩展名 + 文件头魔数拒收压缩包与非支持格式） ──
+  async function handleFullBidStage(file: File) {
+    const err = await validateBidUploadFile("bid", file, maxUploadSize, maxUploadSizeMB);
+    if (err) { toast.error(err); return; }
     setFullBidFile(file);
   }
-  function handleSplitStage(cat: SplitKey, file: File) {
-    if (file.size > maxUploadSize) { toast.error(`文件不能超过${maxUploadSizeMB}MB`); return; }
+  async function handleSplitStage(cat: SplitKey, file: File) {
+    const err = await validateBidUploadFile("bid", file, maxUploadSize, maxUploadSizeMB);
+    if (err) { toast.error(err); return; }
     setSplitCats((prev) => ({ ...prev, [cat]: { ...prev[cat], file } }));
   }
-  function handleCoverLetterStage(file: File) {
-    if (file.size > maxUploadSize) { toast.error(`文件不能超过${maxUploadSizeMB}MB`); return; }
+  async function handleCoverLetterStage(file: File) {
+    const err = await validateBidUploadFile("bid", file, maxUploadSize, maxUploadSizeMB);
+    if (err) { toast.error(err); return; }
     setCoverLetterFile(file);
   }
-  function handleBondStage(file: File) {
-    if (file.size > maxUploadSize) { toast.error(`文件不能超过${maxUploadSizeMB}MB`); return; }
+  async function handleBondStage(file: File) {
+    const err = await validateBidUploadFile("bond", file, maxUploadSize, maxUploadSizeMB);
+    if (err) { toast.error(err); return; }
     setBondFile(file);
   }
 
@@ -789,8 +794,8 @@ function BidSubmitInner() {
                         <label className="b-required">标书文件</label>
                         <div className="b-form-content">
                           <div className="file-area">
-                            <UploadZone accept=".pdf,.zip,.rar" disabled={formDisabled} onFile={handleFullBidStage} label="上传完整标书" />
-                            <span className="file-hint">PDF/ZIP（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 提交时由 U盾双层加密</span>
+                            <UploadZone accept={BID_DOC_ACCEPT} disabled={formDisabled} onFile={handleFullBidStage} label="上传完整标书" />
+                            <span className="file-hint">PDF（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 提交时由 U盾双层加密</span>
                             {fullBidFile && (
                               <span className="file-chip">
                                 {fullBidFile.name}（{formatSize(fullBidFile.size)}）
@@ -811,12 +816,12 @@ function BidSubmitInner() {
                           <div className="split-cat">
                             <div className="split-cat-head">
                               <AddFileButton
-                                accept=".pdf,.zip,.rar"
+                                accept={BID_DOC_ACCEPT}
                                 disabled={formDisabled || !!splitCats[cat].file}
                                 onFile={(f) => handleSplitStage(cat, f)}
                               />
                               <span className="file-hint">
-                                {splitCats[cat].description} · PDF/ZIP（Office 请先转 PDF） · ≤{maxUploadSizeMB}MB
+                                {splitCats[cat].description} · PDF（Office 请先转 PDF） · ≤{maxUploadSizeMB}MB
                                 {splitCats[cat].file ? " · 每类仅取第一个文件，多份请合并" : " · 每类仅取第一个文件"}
                               </span>
                             </div>
@@ -842,8 +847,8 @@ function BidSubmitInner() {
                         <label className="b-required">保证金凭证</label>
                         <div className="b-form-content">
                           <div className="file-area">
-                            <UploadZone accept=".pdf,.jpg,.png" disabled={formDisabled} onFile={handleBondStage} label="上传保证金缴纳凭证" />
-                            <span className="file-hint">银行回单/保函，PDF/JPG ≤{maxUploadSizeMB}MB · 提交时随信封加密</span>
+                            <UploadZone accept={BOND_DOC_ACCEPT} disabled={formDisabled} onFile={handleBondStage} label="上传保证金缴纳凭证" />
+                            <span className="file-hint">银行回单/保函，PDF/JPG/PNG ≤{maxUploadSizeMB}MB · 提交时随信封加密</span>
                             {bondFile && (
                               <span className="file-chip">
                                 {bondFile.name}（{formatSize(bondFile.size)}）
@@ -860,7 +865,7 @@ function BidSubmitInner() {
                       <label>投标函</label>
                       <div className="b-form-content">
                         <div className="file-area">
-                          <UploadZone accept=".pdf" disabled={formDisabled} onFile={handleCoverLetterStage} label="上传投标函文件" />
+                          <UploadZone accept={BID_DOC_ACCEPT} disabled={formDisabled} onFile={handleCoverLetterStage} label="上传投标函文件" />
                           <span className="file-hint">PDF（Office 请先转 PDF），≤{maxUploadSizeMB}MB · 选填</span>
                           {coverLetterFile && (
                             <span className="file-chip">

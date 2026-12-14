@@ -19,6 +19,7 @@ import { serverNowMs, syncServerClock } from '@water-erp/shared';
 import { supplierApi } from '@/lib/api/supplier';
 import { useSupplierStatus } from '@/lib/supplier-status-context';
 import { judgeSubmitReadiness, reuploadBlockFor, type SubmitBlock } from '@/lib/submit-readiness';
+import { reuploadAcceptForRole } from '@/lib/bid-file-validation';
 import * as scca from '@/utils/scca-ukey';
 import { ukeyErrorMessage } from '@/utils/ukey-error-message';
 import { encryptAndUploadV3, unwrapSealedFields, nextRevisionContext, pickShieldByFingerprint } from '@/utils/dual-v3-client';
@@ -258,7 +259,7 @@ export function CaBidReuploadCard({ projectId, recheck = 0, onReuploaded }: {
           <div key={r.role} className="mt-3">
             <label className="mb-1 block text-sm font-medium">{ROLE_LABEL[r.role] ?? r.role}</label>
             <input
-              type="file" accept=".pdf,.zip,.rar" disabled={stage === 'running'}
+              type="file" accept={reuploadAcceptForRole(r.role)} disabled={stage === 'running'}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) setFiles((p) => ({ ...p, [r.role]: f })); e.target.value = ''; }}
               className="neu-input w-full text-sm"
             />
