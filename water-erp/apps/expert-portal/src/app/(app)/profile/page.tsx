@@ -63,7 +63,7 @@ export default function ExpertProfilePage() {
     setSaving(true);
     try {
       await api.patch('/expert/profile', form);
-      toast.success('资料已更新，采购管理端专家信息已同步');
+      toast.success('资料已更新，采购管理工作台专家信息已同步');
       // Refresh profile from server, then exit editing mode
       const data = await api.get<ExpertProfile>('/expert/profile');
       setProfile(data);
@@ -243,14 +243,14 @@ export default function ExpertProfilePage() {
         <div className="neu-card-static h-fit p-5">
           <h3 className="mb-2 flex items-center gap-2 text-[0.95rem] font-bold text-[var(--foreground)]">
             <ScrollText size={16} strokeWidth={1.6} className="text-[var(--accent-strong)]" />
-            评审须知
+            评标须知
           </h3>
           <ul className="space-y-0.5 text-sm text-[var(--muted-foreground)]">
             {[
-              '评审前需完成身份核验与回避确认',
+              '评标前需完成身份核验与回避确认',
               '独立评审，不得与其他专家商议',
               '所有评分需给出客观理由',
-              '评审全程留痕，受监督审计',
+              '评标全程留痕，受监督审计',
             ].map(t => (
               <li key={t} className="exp-list-item">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-strong)]" />
@@ -310,7 +310,7 @@ export default function ExpertProfilePage() {
                         <p className="max-w-[280px] truncate font-bold text-[var(--foreground)]">{a.project.name}</p>
                         <p className="mt-0.5 font-mono text-xs text-[var(--muted-foreground)]">{a.project.projectCode}</p>
                       </td>
-                      <td className="text-sm text-[var(--muted-foreground)]">评审专家 · {a.major || '综合评审'}</td>
+                      <td className="text-sm text-[var(--muted-foreground)]">评标专家 · {a.major || '综合评审'}</td>
                       <td>
                         <span className="exp-pill" style={{ '--c': sc } as React.CSSProperties}>
                           {done ? '已完成' : STAGE_LABEL[a.project.stage] || a.project.stage}

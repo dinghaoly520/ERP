@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { FraudIndicatorDetail, ProjectFraudDetail } from '@water-erp/shared';
+import { bidDocumentLabel } from '@water-erp/shared';
 import { PriceComparisonChart } from './charts/price-comparison-chart';
 import { FieldCard } from './shared/field-card';
 
@@ -31,10 +32,13 @@ const TYPE_LABELS: Record<string, string> = {
 
 const REVIEW_ACTION_LABELS: Record<string, string> = {
   verify_pricing_basis: '核实报价依据',
-  verify_independence: '核实投标单位独立性',
-  compare_source_files: '比对原始投标文件',
+  verify_independence: '核实投标人独立性',
   manual_review: '人工复核',
 };
+
+/** 复核动作出字：「比对原始文件」一条带投标方提交文件的称谓（标书/响应文件，按方式），其余查表 */
+const reviewActionLabel = (action: string | undefined, bidDocLabel: string) =>
+  action === 'compare_source_files' ? `比对原始${bidDocLabel}` : REVIEW_ACTION_LABELS[action ?? ''];
 
 const EVIDENCE_TYPE_LABELS: Record<string, string> = {
   price: '报价证据',
@@ -74,6 +78,7 @@ export function FraudReviewCard({
   ceilingPriceWan,
   highlightName,
   bidderCount,
+  bidDocLabel = bidDocumentLabel(undefined),
 }: {
   fraud: ProjectFraudDetail;
   /** 开标唱标价（万元，权威源）——无开标记录/不可解析的家不进图 */
@@ -81,6 +86,8 @@ export function FraudReviewCard({
   ceilingPriceWan: number | null;
   highlightName?: string;
   bidderCount: number;
+  /** 投标方提交文件的称谓（标书/响应文件，按方式）——cross-bidder-layer 传入；缺省按未知方式取「响应文件」 */
+  bidDocLabel?: string;
 }) {
   const indicators = fraud.indicators ?? [];
   const highCount = fraud.summary?.highCount ?? indicators.filter((i) => i.severity === 'high').length;
@@ -126,7 +133,7 @@ export function FraudReviewCard({
 
       {/* 免责提示 */}
       <div className="exp-alert exp-alert--warn !font-normal">
-        检测结果仅作为评审参考线索，不构成违规行为的最终认定。请结合原始投标文件、评审记录和必要的人工复核处理。
+        检测结果仅作为评审参考线索，不构成违规行为的最终认定。请结合原始{bidDocLabel}、评审记录和必要的人工复核处理。
       </div>
 
       {/* 报价分布对比（开标唱标价，万元） */}
@@ -135,7 +142,7 @@ export function FraudReviewCard({
           <hr className="wb-section-rule mb-3" />
           <h4 className="mb-3 flex items-center gap-2 text-sm font-bold text-[var(--foreground)]">
             <BarChart3 size={14} strokeWidth={1.5} className="text-[var(--accent-strong)]" />
-            报价分布对比（开标唱标价）
+            报价分布对比（投标报价）
           </h4>
           <PriceComparisonChart
             data={priceData}
@@ -157,6 +164,7 @@ export function FraudReviewCard({
                 key={indicator.ruleCode ?? index}
                 indicator={indicator}
                 defaultOpen={indicator.severity === 'high'}
+                bidDocLabel={bidDocLabel}
               />
             ))}
           </div>
@@ -171,8 +179,8 @@ export function FraudReviewCard({
           <div className="exp-alert exp-alert--warn !font-normal">
             <p className="mb-1.5">本次检测发现高风险指标，建议：</p>
             <ol className="list-decimal space-y-1 pl-5">
-              <li>重点核查高风险指标涉及的投标单位</li>
-              <li>对比相关投标文件的关键内容，确认是否存在串通行为</li>
+              <li>重点核查高风险指标涉及的投标人</li>
+              <li>对比相关{bidDocLabel}的关键内容，确认是否存在串通行为</li>
               <li>如确认存在串通行为，按相关规定处理</li>
               <li>保留本次检测结果作为评审记录</li>
             </ol>
@@ -188,9 +196,11 @@ export function FraudReviewCard({
 function IndicatorCard({
   indicator,
   defaultOpen = false,
+  bidDocLabel,
 }: {
   indicator: FraudIndicatorDetail;
   defaultOpen?: boolean;
+  bidDocLabel: string;
 }) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const sev = SEVERITY_CONFIG[indicator.severity] ?? SEVERITY_CONFIG.low;
@@ -250,13 +260,13 @@ function IndicatorCard({
           {/* 涉及单位 + 复核动作 */}
           <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2">
             <div className="rounded-[10px] bg-[oklch(1_0_0_/_0.55)] p-2.5">
-              <div className="mb-0.5 text-[var(--muted-foreground)]">涉及投标单位</div>
+              <div className="mb-0.5 text-[var(--muted-foreground)]">涉及投标人</div>
               <div className="font-medium text-[var(--foreground)]">{involvedNames.join('、') || '—'}</div>
             </div>
             <div className="rounded-[10px] bg-[oklch(1_0_0_/_0.55)] p-2.5">
               <div className="mb-0.5 text-[var(--muted-foreground)]">复核动作</div>
               <div className="font-medium text-[var(--accent-strong)]">
-                {REVIEW_ACTION_LABELS[indicator.reviewAction ?? ''] ?? indicator.recommendation}
+                {reviewActionLabel(indicator.reviewAction, bidDocLabel) ?? indicator.recommendation}
               </div>
             </div>
           </div>

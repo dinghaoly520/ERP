@@ -75,9 +75,9 @@ export default function TabletLandingPage() {
       ) : projects.length === 0 ? (
         <div className="neu-card-static px-6 py-16 text-center">
           <Clock size={52} strokeWidth={1} className="mx-auto mb-4 text-[oklch(0.75_0.02_258)]" />
-          <h3 className="text-lg font-bold text-[var(--foreground)]">暂无评审任务</h3>
+          <h3 className="text-lg font-bold text-[var(--foreground)]">暂无评标任务</h3>
           <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-            当您被分配为评审专家时，任务将显示在这里
+            当您被分配为评标专家时，任务将显示在这里
           </p>
         </div>
       ) : (

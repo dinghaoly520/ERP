@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { AlertCircle, BarChart3, Download } from 'lucide-react';
-import { sortAssistRanking } from '@water-erp/shared';
+import { bidDocumentLabel, sortAssistRanking } from '@water-erp/shared';
 import type { AssistCompareResponse } from '@water-erp/shared';
 import { api } from '@/lib/api';
 import { showSystemInvalidMark } from '@/lib/assist-gate';
@@ -24,11 +24,14 @@ export function CrossBidderLayer({
   projectId,
   activeSupplier,
   invalidSupplierIds,
+  bidDocLabel = bidDocumentLabel(undefined),
 }: {
   projectId: string;
   activeSupplier: string;
   /** 系统已标记废标的供应商（评标页实时维护的废标名单，存的是供应商行 id）；标签显示与否还要看 AI 自己的结论 */
   invalidSupplierIds: ReadonlySet<string>;
+  /** 投标方提交文件的称谓（标书/响应文件，按方式）——assist-panel 传入；缺省按未知方式取「响应文件」 */
+  bidDocLabel?: string;
 }) {
   const [data, setData] = useState<AssistCompareResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -159,7 +162,7 @@ export function CrossBidderLayer({
           <thead>
             <tr>
               <th className="w-14 !text-left">排名</th>
-              <th className="!text-left">投标单位</th>
+              <th className="!text-left">投标人</th>
               <th className="w-20 !text-right">总分</th>
               <th className="w-20 !text-right">资格</th>
               <th className="w-20 !text-right">风险</th>
@@ -224,7 +227,7 @@ export function CrossBidderLayer({
         </table>
       </div>
       {sorted.some((b) => b.qualificationStatus === '不通过') && (
-        <p className="text-center text-[11px] text-[var(--muted-foreground)]">资格审查未通过的投标单位排在最后</p>
+        <p className="text-center text-[11px] text-[var(--muted-foreground)]">资格审查未通过的投标人排在最后</p>
       )}
 
       {/* 识别说明（其他投标单位）：与单供应商区那一块同一副样子 */}
@@ -234,7 +237,7 @@ export function CrossBidderLayer({
             <AlertCircle size={14} strokeWidth={1.5} className="shrink-0" />
             <span>识别说明</span>
             <span className="font-normal text-[var(--muted-foreground)]">
-              其他投标单位有以下页面可能识别不完整，{data.ocrAttention.guide}
+              其他投标人有以下页面可能识别不完整，{data.ocrAttention.guide}
             </span>
           </div>
           <ul className="mt-2 space-y-1 text-[var(--foreground)]">
@@ -317,6 +320,7 @@ export function CrossBidderLayer({
           ceilingPriceWan={data.ceilingPriceWan}
           highlightName={sorted.find((b) => b.supplierId === activeSupplier)?.supplierName}
           bidderCount={sorted.length}
+          bidDocLabel={bidDocLabel}
         />
       )}
 
@@ -336,7 +340,7 @@ export function CrossBidderLayer({
 
       {/* 免责 */}
       <p className="text-center text-[10px] text-[var(--muted-foreground)]">
-        以上排名与数据由 AI 分析引擎生成，最终评审结果以专家人工评分为准。
+        以上排名与数据由 AI 分析引擎生成，最终评标结果以专家人工评分为准。
       </p>
 
       {/* 多轮报价历史（谈判/竞价采购项目） */}

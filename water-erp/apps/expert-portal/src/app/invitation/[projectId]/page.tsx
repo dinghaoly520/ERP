@@ -44,7 +44,7 @@ export default function InvitationConfirmPage() {
     setBusy(true);
     try {
       await confirmMyInvitation(projectId);
-      toast.success('已确认参加本次评审');
+      toast.success('已确认参加本次评标');
       await load();
     } catch (e: any) {
       toast.error(userFacingMessage(e, '确认失败'));
@@ -77,7 +77,7 @@ export default function InvitationConfirmPage() {
           </div>
           <div>
             <h1 className="text-lg font-bold text-[var(--foreground)]">评审邀请确认</h1>
-            <p className="text-xs text-[var(--muted-foreground)]">请确认是否参加本次项目的评审工作</p>
+            <p className="text-xs text-[var(--muted-foreground)]">请确认是否参加本次项目的评标工作</p>
           </div>
         </div>
 
@@ -109,7 +109,7 @@ export default function InvitationConfirmPage() {
                   <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">项目编号：{inv.projectCode}</p>
                 </div>
                 <span className="exp-pill shrink-0" style={{ '--c': 'var(--accent)' } as React.CSSProperties}>
-                  {inv.isPurchaserRepresentative ? '业主代表' : inv.expertRole === '正选' ? '正选专家' : '候补专家'}
+                  {inv.isPurchaserRepresentative ? '需求方代表' : inv.expertRole === '正选' ? '正选专家' : '候补专家'}
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
@@ -131,7 +131,7 @@ export default function InvitationConfirmPage() {
               <div className="neu-card-static space-y-4 p-5">
                 <div className="flex items-start gap-2 rounded-lg bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-3 py-2.5 text-xs leading-relaxed text-[var(--warning)]">
                   <ShieldCheck size={14} className="mt-px shrink-0" />
-                  <span>您已被抽取为本项目评审专家，请尽快确认是否参加。确认后请按时出席评审；如无法参加请婉拒，以便系统递补候补专家。</span>
+                  <span>您已被抽取为本项目评标专家，请尽快确认是否参加。确认后请按时出席评标；如无法参加请婉拒，以便系统递补候补专家。</span>
                 </div>
                 <div className="flex gap-3">
                   <button onClick={doConfirm} disabled={busy} className="neu-btn-primary is-success flex-1">
@@ -147,8 +147,8 @@ export default function InvitationConfirmPage() {
             ) : inv.invitationStatus === 'confirmed' ? (
               <div className="neu-card-static flex flex-col items-center gap-2 py-10 text-center">
                 <CheckCircle2 size={36} className="text-[var(--success)]" />
-                <p className="text-base font-bold text-[var(--success)]">您已确认参加本次评审</p>
-                <p className="text-xs text-[var(--muted-foreground)]">请按开标时间准时出席评审工作</p>
+                <p className="text-base font-bold text-[var(--success)]">您已确认参加本次评标</p>
+                <p className="text-xs text-[var(--muted-foreground)]">请按开标时间准时出席评标工作</p>
               </div>
             ) : (
               <div className="neu-card-static flex flex-col items-center gap-2 py-10 text-center">

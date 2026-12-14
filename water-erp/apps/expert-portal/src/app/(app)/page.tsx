@@ -176,7 +176,7 @@ export default function ExpertDashboardPage() {
             <div className="page-hero__icon"><UserCircle size={18} strokeWidth={1.5} /></div>
             <div>
               <div className="page-hero__title">欢迎，{user?.displayName || '专家'}</div>
-              <div className="page-hero__sub">在线开标 · 专家评审 · 过程留痕</div>
+              <div className="page-hero__sub">在线开标 · 专家评标 · 过程留痕</div>
             </div>
           </div>
           <div className="page-hero__right">
@@ -206,7 +206,7 @@ export default function ExpertDashboardPage() {
           <section>
             <div className="mb-3 flex items-center gap-2">
               <ClipboardCheck size={15} strokeWidth={1.8} className="text-[var(--accent-strong)]" />
-              <h3 className="text-sm font-bold text-[var(--foreground)]">进行中评审</h3>
+              <h3 className="text-sm font-bold text-[var(--foreground)]">进行中评标</h3>
               <span className="exp-pill exp-pill--solid tabular-nums" style={{ '--c': inProgress.length > 0 ? 'var(--accent)' : 'var(--muted-foreground)' } as React.CSSProperties}>
                 {inProgress.length}
               </span>
@@ -215,7 +215,7 @@ export default function ExpertDashboardPage() {
             {inProgress.length === 0 ? (
               <div className="neu-card-static rounded-2xl px-6 py-8 text-center">
                 <ClipboardCheck size={24} strokeWidth={1.2} className="mx-auto mb-2 text-[var(--muted-foreground)] opacity-50" />
-                <p className="text-xs text-[var(--muted-foreground)]">暂无进行中评审项目</p>
+                <p className="text-xs text-[var(--muted-foreground)]">暂无进行中评标项目</p>
               </div>
             ) : (
               <div className="space-y-2">
@@ -250,7 +250,7 @@ export default function ExpertDashboardPage() {
             <section>
               <div className="mb-3 flex items-center gap-2">
                 <CheckCircle2 size={15} strokeWidth={1.8} className="text-[var(--success)]" />
-                <h3 className="text-sm font-bold text-[var(--foreground)]">已完成评审</h3>
+                <h3 className="text-sm font-bold text-[var(--foreground)]">已完成评标</h3>
                 <span className="exp-pill exp-pill--solid tabular-nums" style={{ '--c': 'var(--success)' } as React.CSSProperties}>
                   {finishedPendingArchive.length}
                 </span>
@@ -263,7 +263,7 @@ export default function ExpertDashboardPage() {
                       <span className="truncate text-sm font-bold text-[var(--foreground)]">{p.project.name}</span>
                       <span className="exp-pill" style={{ '--c': 'var(--success)' } as React.CSSProperties}>报告已确认</span>
                     </div>
-                    <p className="text-xs text-[var(--muted-foreground)]">评审报告已确认，等待采购中心归档文书（无需您操作）——同日下一场评标不受影响</p>
+                    <p className="text-xs text-[var(--muted-foreground)]">评标报告已确认，等待采购中心归档文书（无需您操作）——同日下一场评标不受影响</p>
                   </button>
                 ))}
               </div>
@@ -361,7 +361,7 @@ export default function ExpertDashboardPage() {
                 )}
                 {/* 评审进行中（签到后→报告确认前）：评分未完成或报告未确认 */}
                 {inProgress.length > 0 && (
-                  <TaskGroup icon={<PenLine size={14} strokeWidth={1.8} />} color="var(--accent)" label="评审进行中" count={inProgress.length}>
+                  <TaskGroup icon={<PenLine size={14} strokeWidth={1.8} />} color="var(--accent)" label="评标进行中" count={inProgress.length}>
                     {inProgress.map(p => (
                       <TaskRow
                         key={p.id}

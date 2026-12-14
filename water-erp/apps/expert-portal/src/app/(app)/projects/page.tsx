@@ -51,7 +51,7 @@ export default function ExpertProjectsPage() {
   }, [projects]);
 
   const filterTabs = [
-    { key: 'reviewable' as const, label: '评审中' },
+    { key: 'reviewable' as const, label: '评标中' },
     { key: 'archived' as const, label: '已归档' },
     { key: 'all' as const, label: '全部' },
   ];
@@ -72,7 +72,7 @@ export default function ExpertProjectsPage() {
           <div className="page-hero__left">
             <div className="page-hero__icon"><ClipboardList size={17} strokeWidth={1.5} /></div>
             <div>
-              <div className="page-hero__title">评审项目</div>
+              <div className="page-hero__title">评标项目</div>
               <div className="page-hero__sub">分配给您的招投标项目 · 身份核验 · 回避确认 · 独立打分</div>
             </div>
           </div>
@@ -119,10 +119,10 @@ export default function ExpertProjectsPage() {
         <div className="neu-card-static p-12 text-center">
           <ClipboardList size={46} strokeWidth={1} className="mx-auto mb-4 text-[oklch(0.75_0.02_258)]" />
           <h3 className="mb-2 text-lg font-bold text-[var(--foreground)]">
-            {filter === 'reviewable' ? '暂无评审中项目' : filter === 'archived' ? '暂无已归档项目' : '暂无项目'}
+            {filter === 'reviewable' ? '暂无评标中项目' : filter === 'archived' ? '暂无已归档项目' : '暂无项目'}
           </h3>
           <p className="text-sm text-[var(--muted-foreground)]">
-            {filter === 'reviewable' ? '请等待管理端启动开标，评审中项目将显示在这里' : '暂无匹配的项目'}
+            {filter === 'reviewable' ? '请等待采购管理工作台启动开标，评标中项目将显示在这里' : '暂无匹配的项目'}
           </p>
         </div>
       ) : (
@@ -160,7 +160,7 @@ export default function ExpertProjectsPage() {
                         <span className="exp-pill" style={{ '--c': 'var(--success)' } as React.CSSProperties}>已完成</span>
                       )}
                       {active && ep.signedIn && ep.avoidanceConfirmed && !done && (
-                        <span className="exp-pill" style={{ '--c': 'var(--accent-strong)' } as React.CSSProperties}>评审中</span>
+                        <span className="exp-pill" style={{ '--c': 'var(--accent-strong)' } as React.CSSProperties}>评标中</span>
                       )}
                       {/* Stage badge — always shown, color-coded via STAGE_COLOR */}
                       <span className="exp-pill" style={{ '--c': sc } as React.CSSProperties}>
@@ -172,7 +172,7 @@ export default function ExpertProjectsPage() {
                   <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-sm text-[var(--muted-foreground)]">
                     <span className="flex items-center gap-1.5">
                       <Building2 size={14} strokeWidth={1.5} />
-                      {ep.project.suppliers?.length ?? 0} 家投标单位
+                      {ep.project.suppliers?.length ?? 0} 家投标人
                     </span>
                     <span className="flex items-center gap-1.5">
                       <FileText size={14} strokeWidth={1.5} />
@@ -207,7 +207,7 @@ export default function ExpertProjectsPage() {
                 <div className="flex items-center justify-between rounded-b-[20px] bg-[oklch(0.985_0.005_258/0.5)] px-6 py-3">
                   <span className="text-xs text-[var(--muted-foreground)]">专业领域：{ep.major || '综合评审'}</span>
                   {active ? (
-                    <span className="text-sm font-bold text-[var(--accent-strong)]">进入评审 →</span>
+                    <span className="text-sm font-bold text-[var(--accent-strong)]">进入评标 →</span>
                   ) : (
                     <span className="flex items-center gap-1 text-sm font-bold text-[var(--muted-foreground)]">
                       <Lock size={12} strokeWidth={1.5} />

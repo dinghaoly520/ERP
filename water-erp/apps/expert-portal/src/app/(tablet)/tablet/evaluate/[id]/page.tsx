@@ -8,7 +8,7 @@ import { api, listMemos } from '@/lib/api';
 import { HelpTip } from '@/components/help-tip';
 import { SigninCamera } from '@/components/signin-camera';
 import {
-  CATEGORY_COLOR, CATEGORY_LABEL, isPassFailCategory, DECRYPT_LABEL,
+  CATEGORY_COLOR, CATEGORY_LABEL, isPassFailCategory, DECRYPT_LABEL, tenderDocumentLabel, bidDocumentLabel,
 } from '@water-erp/shared';
 import type { ExpertProjectDetail } from '@/lib/types';
 import { buildFullPoints, committedRecordFor, isQualificationShortCircuited, buildServerMentionedEntries, type ScoreEntry } from '@/lib/score-validation';
@@ -209,7 +209,7 @@ export default function TabletEvaluatePage() {
     },
     onScoringReopened: (d) => {
       // A2（第四波）：定向重开他人时不提示本人「已解锁」（对齐桌面端口径）
-      if (!d.expertId) toast.info('评审确认已被重开，评分已解锁');
+      if (!d.expertId) toast.info('评标报告确认已被重开，评分已解锁');
       loadProject();
     },
     onScoresSubmitted: () => {
@@ -318,6 +318,11 @@ export default function TabletEvaluatePage() {
     !conflictedSupplierIds.has(activeSupplier) &&
     !invalidSupplierIds.has(activeSupplier);
   const scoreLocked = !!project?.myExpertRecord?.reportConfirmed;
+  // 采购/招标文件与投标方提交的文件的称谓按采购方式取词（shared 单源词表）；谈判文档源铁证双保险，与桌面端同款
+  const tenderDocLabel = project?.tenderDocument?.source === 'negotiation'
+    ? '采购文件'
+    : tenderDocumentLabel(project?.procurementMethod);
+  const bidDocLabel = bidDocumentLabel(project?.procurementMethod);
   // bug#140a 资格短路：本专家已判任一通过性项不通过 → 该供应商非通过性项免评（平板只存草稿、
   // 正式提交在桌面端；此处只读态与桌面同口径，防豁免类目草稿经双槽合并回流成「已评」假象）
   const activeSupplierShortCircuited = isQualificationShortCircuited(project?.scoreItems ?? [], scores, activeSupplier, scoreKey);
@@ -476,7 +481,7 @@ export default function TabletEvaluatePage() {
       await api.post(`/expert/projects/${projectId}/avoidance`, { conflictedSupplierIds: [...avoidIds] });
       toast.success(avoidIds.size > 0
         ? `回避声明已确认（${avoidIds.size} 家冲突申报）`
-        : '回避声明已确认：与全部投标单位无利益冲突');
+        : '回避声明已确认：与全部投标人无利益冲突');
       await loadProject();
     } catch (e: any) {
       toast.error(userFacingMessage(e, '操作失败'));
@@ -545,9 +550,9 @@ export default function TabletEvaluatePage() {
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[oklch(0.985_0.005_258)] shadow-[inset_2.5px_2.5px_5px_oklch(0.55_0.03_258/0.14),inset_-2px_-2px_5px_oklch(1_0_0/0.75)]">
             <UserRound size={30} strokeWidth={1.5} className="text-[var(--accent)]" />
           </div>
-          <h2 className="text-lg font-bold text-[var(--foreground)]">候补评审专家 · 待命</h2>
+          <h2 className="text-lg font-bold text-[var(--foreground)]">候补评标专家 · 待命</h2>
           <p className="mx-auto mt-3 max-w-xs text-xs leading-relaxed text-[var(--muted-foreground)]">
-            您是本项目<b>候补</b>评审专家——正选专家全员到场期间不参与评审，请在评标区待命并保持通讯畅通；正选缺席被递补转正后本页自动解锁。
+            您是本项目<b>候补</b>评标专家——正选专家全员到场期间不参与评审，请在评标区待命并保持通讯畅通；正选缺席被递补转正后本页自动解锁。
           </p>
         </div>
       </div>
@@ -704,7 +709,7 @@ export default function TabletEvaluatePage() {
           {!confidentialityAgreed ? (
             <div className="exp-alert exp-alert--info space-y-3 !p-4 !font-normal">
               <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
-                本人作为本项目评审专家，郑重承诺：在评标过程中严格遵守保密规定，不向任何第三方泄露评标过程中获取的投标文件内容、评审意见及其他相关信息。如有违反，愿意承担相应法律责任。
+                本人作为本项目评标专家，郑重承诺：在评标过程中严格遵守保密规定，不向任何第三方泄露评标过程中获取的{bidDocLabel}内容、评审意见及其他相关信息。如有违反，愿意承担相应法律责任。
               </p>
               <label className="flex cursor-pointer items-center gap-3">
                 <input type="checkbox" checked={confidentialityAgreed} onChange={e => handleAgreement('confidentialityAgreed', e.target.checked)} className="neu-checkbox !h-5 !w-5" />
@@ -734,10 +739,10 @@ export default function TabletEvaluatePage() {
           {!disciplineAgreed ? (
             <div className="exp-alert exp-alert--info space-y-3 !p-4 !font-normal">
               <ul className="space-y-2 text-sm text-[var(--muted-foreground)]">
-                <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>严格按照招标文件规定的评审标准和方法进行评审</li>
+                <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>严格按照{tenderDocLabel}规定的评标标准和方法进行评审</li>
                 <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>独立评审，不与其他专家串通或私下交流评审意见</li>
                 <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>客观公正，不带任何偏见和个人倾向</li>
-                <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>对评审过程和结果保密，不向任何人透露</li>
+                <li className="flex items-start gap-2"><span className="text-[var(--accent-strong)]">•</span>对评标过程和结果保密，不向任何人透露</li>
               </ul>
               <label className="flex cursor-pointer items-center gap-3">
                 <input type="checkbox" checked={disciplineAgreed} onChange={e => handleAgreement('disciplineAgreed', e.target.checked)} className="neu-checkbox !h-5 !w-5" />
@@ -767,7 +772,7 @@ export default function TabletEvaluatePage() {
           {!meRecord?.aiConsentConfirmed ? (
             <div className="exp-alert exp-alert--info space-y-3 !p-4 !font-normal">
               <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
-                本项目评审引入人工智能（大语言模型与文档识别）辅助工具，可对投标文件进行合规性检查、风险提示与评分参考分析。AI 意见均为<strong className="text-[var(--foreground)]">辅助参考</strong>，不构成评审结论，不得干预本人的独立职业判断；最终评分由本人独立作出并负责。
+                本项目评标引入人工智能（大语言模型与文档识别）辅助工具，可对{bidDocLabel}进行合规性检查、风险提示与评分参考分析。AI 意见均为<strong className="text-[var(--foreground)]">辅助参考</strong>，不构成评审结论，不得干预本人的独立职业判断；最终评分由本人独立作出并负责。
               </p>
               <label className="flex cursor-pointer items-center gap-3">
                 <input type="checkbox" checked={aiConsentChecked} onChange={e => setAiConsentChecked(e.target.checked)} className="neu-checkbox !h-5 !w-5" />
@@ -796,7 +801,7 @@ export default function TabletEvaluatePage() {
               {!meRecord?.avoidanceConfirmed && <span className="exp-pill" style={{ '--c': 'var(--warning)' } as React.CSSProperties}>待申报</span>}
             </div>
             <p className="mb-3 text-xs leading-relaxed text-[var(--muted-foreground)]">
-              若您与以下任一投标单位存在利益关系（如曾受雇、近亲属供职、持有股份等），请勾选声明回避；被回避的供应商不会出现在您的评分列表中。
+              若您与以下任一投标人存在利益关系（如曾受雇、近亲属供职、持有股份等），请勾选声明回避；被回避的供应商不会出现在您的评分列表中。
             </p>
             <div className="mb-3 space-y-1.5">
               {project.suppliers.map(sup => {
@@ -899,7 +904,7 @@ export default function TabletEvaluatePage() {
         if (remaining <= 0) return (
           <div className="exp-alert flex flex-shrink-0 items-center gap-2 !px-4">
             <AlertTriangle size={14} strokeWidth={1.5} />
-            <span className="text-xs font-semibold">评标已截止（{fmtEnd}）：评分提交已锁定，继续评审请联系采购管理端延期</span>
+            <span className="text-xs font-semibold">评标时限已到（{fmtEnd}）：评分提交已锁定，需要继续评标请联系主持人延长评标时限</span>
           </div>
         );
         const days = Math.floor(remaining / 86_400_000);
@@ -909,7 +914,7 @@ export default function TabletEvaluatePage() {
         return (
           <div className={`exp-alert flex flex-shrink-0 items-center gap-2 !px-4 ${urgent ? 'exp-alert--warn' : 'exp-alert--info'}`}>
             <Clock size={14} strokeWidth={1.5} />
-            <span className="text-xs font-semibold">评标截止：{fmtEnd}（剩余 {days > 0 ? `${days} 天 ` : ''}{hours} 小时 {minutes} 分钟）{urgent ? '——即将截止，请尽快完成评审' : ''}</span>
+            <span className="text-xs font-semibold">评标时限：{fmtEnd}（剩余 {days > 0 ? `${days} 天 ` : ''}{hours} 小时 {minutes} 分钟）{urgent ? '——即将截止，请尽快完成评审' : ''}</span>
           </div>
         );
       })()}
@@ -931,12 +936,12 @@ export default function TabletEvaluatePage() {
         <div className="h-full overflow-y-auto p-3 pt-1">
           {!canScoreActiveSupplier && (
             <div className="exp-alert exp-alert--warn mb-3">
-              该投标单位未解密成功、已撤回、已废标或已回避，不能评分。
+              该投标人未解密成功、已撤回、已废标或已回避，不能评分。
             </div>
           )}
           {scoreLocked && (
             <div className="exp-alert exp-alert--warn mb-3">
-              评审报告已确认，评分已锁定，不可再修改。
+              评标报告已确认，评分已锁定，不可再修改。
             </div>
           )}
           {!verificationComplete && !scoreLocked && (

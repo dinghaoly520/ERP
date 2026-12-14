@@ -107,7 +107,7 @@ function ExpertRsvpPage() {
                 </div>
               ) : view.expired ? null : (
                 <div className="rv-actions">
-                  <p className="rv-prompt">{view.expertRole === '候补' ? '请确认是否愿意作为候补待命：' : '请确认是否参加本次评审：'}</p>
+                  <p className="rv-prompt">{view.expertRole === '候补' ? '请确认是否愿意作为候补待命：' : '请确认是否参加本次评标：'}</p>
                   {/* 提交失败内联反馈（深检修正：errMsg 原只在 invalid 阶段渲染，并发双击的
                       ALREADY_RESPONDED 等错误静默无感） */}
                   {actionError && <p className="rv-warn" style={{ marginBottom: '10px' }}>{actionError}</p>}

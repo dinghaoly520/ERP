@@ -834,7 +834,7 @@ git commit -m "refactor(mobile): 角色名、供应商状态、项目管理阶�
 - `components/evaluate/report-step.tsx`：同一组件里「评审报告」与「评标报告电子签署」，统一成「评标报告」。
 - `components/evaluate/documents-step.tsx`：「本项目暂无招标文件」是写死的，改经 `tenderDocumentLabel`；「标书尚未解密」与「未提交可查看的投标文件」按该项目的采购方式取词。
 - `app/(app)/page.tsx`：「评审报告已确认…同日下一场评标不受影响」→「评标报告已确认…」。
-- `app/(tablet)/tablet/evaluate/[id]/page.tsx`：「评标已截止…继续评审请联系采购管理端延期」→「评标时限已到，需要继续评标请联系采购管理工作台延长评标时限」。
+- `app/(tablet)/tablet/evaluate/[id]/page.tsx`：「评标已截止…继续评审请联系采购管理端延期」→「评标时限已到，需要继续评标请联系主持人延长评标时限」。（计划原句写的是「采购管理工作台」，实施时核实延长评标时限只有开评标管理端能做、由主持人操作，2026-12-14 订正。）
 - `app/(app)/projects/page.tsx` 的「评审中」：显示的是投标项目阶段就用共享包的 `STAGE_LABEL`，是自由文案就用「评标」。
 - 全门户的「投标单位」→「投标人」。
 

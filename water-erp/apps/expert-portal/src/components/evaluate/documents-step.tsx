@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Download, FileText, RotateCcw, Loader, ScrollText, ChevronDown, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ExpertProjectDetail, DecryptedDocuments } from '@/lib/types';
-import { DECRYPT_LABEL , tenderDocumentLabel } from '@water-erp/shared';
+import { DECRYPT_LABEL, tenderDocumentLabel, bidDocumentLabel } from '@water-erp/shared';
 import { formatBytes } from '@/lib/utils';
 import { api } from '@/lib/api';
 
@@ -24,7 +24,7 @@ interface ClarificationDoc {
  * 附件经服务端流式直出下载（POST → blob → a.download，不走 /upload 授权链）。
  * 加载失败静默降级为空态（console.warn），不阻塞标书获取步骤。
  */
-function ClarificationDocsCard({ projectId }: { projectId: string }) {
+function ClarificationDocsCard({ projectId, tenderLabel }: { projectId: string; tenderLabel: string }) {
   const [docs, setDocs] = useState<ClarificationDoc[] | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -98,7 +98,7 @@ function ClarificationDocsCard({ projectId }: { projectId: string }) {
         </div>
         <div className="min-w-0">
           <h3 className="text-sm font-bold text-[var(--foreground)]">澄清与修改文件</h3>
-          <p className="text-[10px] text-[var(--muted-foreground)]">评标依据补充 · 请与招标文件一并核对</p>
+          <p className="text-[10px] text-[var(--muted-foreground)]">评标依据补充 · 请与{tenderLabel}一并核对</p>
         </div>
         {docs && docs.length > 0 && (
           <span className="ml-auto shrink-0 text-[10px] text-[var(--muted-foreground)]">共 {docs.length} 份</span>
@@ -181,6 +181,12 @@ interface DocumentsStepProps {
 }
 
 export function DocumentsStep({ project, documents, onRefresh, refreshing }: DocumentsStepProps) {
+  // 术语基线（2026-12-11）：项目文件按方式经 shared 单源取词（谈判 source 铁证双保险，与 evaluate 页同口径）；
+  // 投标方提交的文件招标项目叫「标书」、其余叫「响应文件」
+  const tenderLabel = project.tenderDocument?.source === 'negotiation'
+    ? '采购文件'
+    : tenderDocumentLabel(project.procurementMethod);
+  const bidDocLabel = bidDocumentLabel(project.procurementMethod);
   return (
     <div className="p-6 pt-4">
       {onRefresh && (
@@ -203,7 +209,7 @@ export function DocumentsStep({ project, documents, onRefresh, refreshing }: Doc
           <div className="min-w-0">
             {/* #73（2026-11-12 评审收口）：改走 shared 单源词表（同 evaluate 页三处口径）——
                 原 source 二分对询比/竞价显「招标文件」与本页其他文案称谓分裂；谈判 source 铁证保留 */}
-            <h3 className="text-sm font-bold text-[var(--foreground)]">{project.tenderDocument?.source === 'negotiation' ? '采购文件' : tenderDocumentLabel(project.procurementMethod)}</h3>
+            <h3 className="text-sm font-bold text-[var(--foreground)]">{tenderLabel}</h3>
             <p className="text-[10px] text-[var(--muted-foreground)]">评标依据原文 · 请独立核对 ★号实质性条款</p>
           </div>
         </div>
@@ -250,19 +256,19 @@ export function DocumentsStep({ project, documents, onRefresh, refreshing }: Doc
           ) : (
             <div className="py-5 text-center text-[var(--muted-foreground)]">
               <FileText size={26} strokeWidth={1} className="mx-auto mb-2 opacity-50" />
-              <p className="text-xs">本项目暂无招标文件</p>
+              <p className="text-xs">本项目暂无{tenderLabel}</p>
             </div>
           )}
         </div>
       </div>
 
       {/* A-136：澄清与修改文件（评委核对招标文件澄清修改的法定输入）*/}
-      <ClarificationDocsCard projectId={project.id} />
+      <ClarificationDocsCard projectId={project.id} tenderLabel={tenderLabel} />
 
       {Object.keys(documents).length === 0 ? (
         <div className="py-12 text-center text-[var(--muted-foreground)]">
           <div className="mb-3"><FileText size={40} strokeWidth={1} className="mx-auto opacity-50" /></div>
-          <p>正在加载标书...</p>
+          <p>正在加载{bidDocLabel}...</p>
         </div>
       ) : (
         <div className="space-y-5">
@@ -285,7 +291,7 @@ export function DocumentsStep({ project, documents, onRefresh, refreshing }: Doc
                     <h3 className="text-sm font-bold text-[var(--foreground)]">{sup.supplierName}</h3>
                   </div>
                   {!doc.canView && (
-                    <span className="exp-pill" style={{ '--c': 'var(--warning)' } as React.CSSProperties}>标书尚未解密</span>
+                    <span className="exp-pill" style={{ '--c': 'var(--warning)' } as React.CSSProperties}>{bidDocLabel}尚未解密</span>
                   )}
                 </div>
                 <hr className="wb-section-rule" />
@@ -293,9 +299,9 @@ export function DocumentsStep({ project, documents, onRefresh, refreshing }: Doc
                 {/* 文件列表 */}
                 <div className="p-4">
                   {!doc.canView ? (
-                    <p className="text-sm text-[var(--muted-foreground)]">请等待开标主持端完成解密</p>
+                    <p className="text-sm text-[var(--muted-foreground)]">请等待开评标管理端完成解密</p>
                   ) : doc.documents.length === 0 ? (
-                    <p className="py-4 text-center text-sm text-[var(--muted-foreground)]">该供应商未提交可查看的投标文件</p>
+                    <p className="py-4 text-center text-sm text-[var(--muted-foreground)]">该供应商未提交可查看的{bidDocLabel}</p>
                   ) : (
                     <div className="grid grid-cols-2 gap-3">
                       {doc.documents.map((d, i) => (
