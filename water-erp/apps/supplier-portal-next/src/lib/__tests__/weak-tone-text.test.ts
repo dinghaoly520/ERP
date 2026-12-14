@@ -324,10 +324,40 @@ test('136v二批：.qual-health-message 文字经 --ct 取深色（环弧 stroke
 
 test('136v二批：-text 令牌只许出现在 color: 声明里（防拿深文字值当底色/描边用）', () => {
   const misused: string[] = [];
-  for (const m of profileCss.matchAll(/(?<![\w-])([a-zA-Z-]+)\s*:\s*([^;}]*var\(--(?:success|warning)-text\)[^;}]*)/g)) {
+  // 负向后行排除选择器形态（.foo / .foo:hover 的 prop 捕获是伪影——冒号来自选择器不是声明）
+  for (const m of profileCss.matchAll(/(?<![\w.#:>\-])([a-zA-Z-]+)\s*:\s*([^;}]*var\(--(?:success|warning)-text\)[^;}]*)/g)) {
     const prop = m[1];
     if (prop === 'color' || prop.startsWith('--')) continue; // color: 与自定义属性定义（如 --st-text）豁免
     misused.push(`${prop}: ${m[2].trim()}`);
   }
   assert.deepEqual(misused, [], `profile.css 里 -text 令牌出现在非 color 声明（${misused.join('；')}）——深文字值是给文字的，底色/描边照旧用原令牌`);
+});
+
+/* ═══ 136v 三批（二批复审必改 2）：第三条间接路 kpi-tone 与挂载传参锁 ═══ */
+test('136v三批：证书页 KPI 值经 --kpi-tone 取深色（本机连接/绑定状态两处）', () => {
+  const ukey = read('../../app/(main)/profile/ukey/page.tsx');
+  // 本机连接（success 直挂）与绑定状态（tone success|warning 模板串）都要 -text 后缀——
+  // globals.css .kpi-card__value { color: var(--kpi-tone, …) } 是 24px/800 文字，浅令牌 2.55–3.15:1
+  assert.ok(ukey.includes('"--kpi-tone": "var(--success-text)"'), '本机连接 KPI 应挂 var(--success-text)');
+  assert.ok(ukey.includes('`var(--${bindingCard.tone}-text)`'), '绑定状态 KPI 应挂 var(--${tone}-text)——tone 只有 success/warning 两值，均有 -text 对');
+  assert.equal(/"--kpi-tone": "var\(--(?:success|warning)\)"/.test(ukey), false, '证书页 KPI 不得再直挂浅令牌');
+});
+
+test('136v三批：cr-card 挂载处必须传 --st-text（映射写了不传＝经 CSS 回退静默退浅）', () => {
+  const profile = read('../../app/(main)/profile/page.tsx');
+  const changeRecords = read('../../app/(main)/change-records/page.tsx');
+  assert.ok(profile.includes('"--st-text": stMeta.text'), 'profile 页 cr-card 挂载应传 "--st-text": stMeta.text（与 qual 路径的 "--ct" 同款锁）');
+  assert.ok(changeRecords.includes('"--st-text": s?.text || "var(--muted-foreground)"'), 'change-records 页 cr-card 挂载应传 "--st-text"（fallback muted）');
+});
+
+test('136v三批：-text 只许 color: 守卫不误伤伪类选择器（.foo:hover 形态的冒号来自选择器）', () => {
+  // 用合成样本自证守卫正则：伪类选择器规则里的 color: var(--success-text) 不算误用
+  const sample = '.foo:hover { color: var(--success-text); } .bar { background: var(--success-text); }';
+  const flagged: string[] = [];
+  for (const m of sample.matchAll(/(?<![\w.#:>\-])([a-zA-Z-]+)\s*:\s*([^;}]*var\(--(?:success|warning)-text\)[^;}]*)/g)) {
+    const prop = m[1];
+    if (prop === 'color' || prop.startsWith('--')) continue;
+    flagged.push(prop);
+  }
+  assert.deepEqual(flagged, ['background'], '伪类选择器里的 color: 不应被捕成 prop=foo；background 仍要被抓');
 });

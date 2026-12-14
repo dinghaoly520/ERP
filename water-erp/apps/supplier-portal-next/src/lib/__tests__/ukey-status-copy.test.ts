@@ -186,7 +186,8 @@ test('证书页：绑定向导用的是页面那一份服务器时间', () => {
 });
 
 test('证书页：「绑定状态」的颜色跟着判定结果走——证书过期时不再标绿', () => {
-  assert.ok(ukeyPage.includes('style={bindingCard.tone ? { "--kpi-tone": `var(--${bindingCard.tone})` } as React.CSSProperties : undefined}'));
+  // 136v三批：KPI 值是 24px/800 文字，-text 后缀取深色令牌（tone∈success|warning 均有 -text 对）
+  assert.ok(ukeyPage.includes('style={bindingCard.tone ? { "--kpi-tone": `var(--${bindingCard.tone}-text)` } as React.CSSProperties : undefined}'));
 });
 
 test('证书页：绑没绑仍以共用判据为准——页面直接判一处（数值与「未绑定提示」共用），文案模块也从这个判据取', () => {

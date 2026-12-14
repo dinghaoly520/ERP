@@ -143,14 +143,14 @@ export default function UkeyManagePage() {
       <div className="ukey-kpi-row">
         <div className="kpi-card">
           <span className="kpi-card__label">本机连接</span>
-          <span className="kpi-card__value" style={sccaOnline ? { "--kpi-tone": "var(--success)" } as React.CSSProperties : undefined}>
+          <span className="kpi-card__value" style={sccaOnline ? { "--kpi-tone": "var(--success-text)" } as React.CSSProperties : undefined}>
             {sccaOnline === null ? "检测中" : sccaOnline ? "证书助手在线" : "未连接"}
           </span>
           <span className="kpi-card__sub">{connectionSub(sccaOnline)}</span>
         </div>
         <div className="kpi-card">
           <span className="kpi-card__label">绑定状态</span>
-          <span className="kpi-card__value" style={bindingCard.tone ? { "--kpi-tone": `var(--${bindingCard.tone})` } as React.CSSProperties : undefined}>
+          <span className="kpi-card__value" style={bindingCard.tone ? { "--kpi-tone": `var(--${bindingCard.tone}-text)` } as React.CSSProperties : undefined}>
             {isBound ? "已绑定" : "未绑定"}
           </span>
           <span className="kpi-card__sub">{bindingCard.sub}</span>
