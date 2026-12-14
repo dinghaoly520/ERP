@@ -99,6 +99,9 @@ describe('minio.client 分片尺寸与请求超时', () => {
     expect(resolveRequestTimeoutMs('Infinity')).toBe(120_000);
     expect(resolveRequestTimeoutMs('NaN')).toBe(120_000);
     expect(resolveRequestTimeoutMs('abc')).toBe(120_000);
+    expect(resolveRequestTimeoutMs('0.5')).toBe(120_000);
+    expect(resolveRequestTimeoutMs('0.0001')).toBe(120_000);
+    expect(resolveRequestTimeoutMs('9007199254740991')).toBe(2_147_483_647);
     expect(resolveRequestTimeoutMs('30000')).toBe(30_000);
     expect(resolveRequestTimeoutMs('45000.9')).toBe(45_000);
   });

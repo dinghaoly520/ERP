@@ -104,16 +104,19 @@ export function createMinioTransportAgent(
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+// Node.js 定时器 signed 32-bit 上限，防极大值触发 TimeoutOverflowWarning
+const MAX_REQUEST_TIMEOUT_MS = 2_147_483_647;
 
 /**
  * 解析 MinIO 单次请求超时（毫秒）：
- * 未配置、非有限数（NaN/Infinity）或 <= 0 一律回退默认 120_000ms，避免负数静默禁用超时或 Infinity 退化为 1ms。
+ * 未配置、非有限数（NaN/Infinity）或向下取整 <= 0（含 0.5 等小于 1ms 的误配）一律回退默认 120_000ms，
+ * 极大值钳位至 signed 32-bit 定时器上限。
  */
 export function resolveRequestTimeoutMs(raw?: string): number {
   if (raw === undefined || raw.trim() === '') return DEFAULT_REQUEST_TIMEOUT_MS;
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_REQUEST_TIMEOUT_MS;
-  return Math.floor(parsed);
+  if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_REQUEST_TIMEOUT_MS;
+  return Math.min(Math.floor(parsed), MAX_REQUEST_TIMEOUT_MS);
 }
 
 // 请求超时兜底（2026-11-20 终审 M3，2026-12-13 改真实 transportAgent）：
