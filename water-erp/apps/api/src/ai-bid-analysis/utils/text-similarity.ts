@@ -105,8 +105,11 @@ export function calculateLCSSimilarity(text1: string, text2: string): number {
 export interface DocumentSimilarityProfile {
   cleaned: string;
   ngrams3: Set<string>;
+  /** 码点频次（for...of），与 calculateCosineSimilarity 保持逐位一致 */
   charFreq: Map<string, number>;
   charNorm: number;
+  /** UTF-16 码元频次（charCodeAt），与 calculateLCSSimilarity 单位一致，确保增补平面代理对上界 0 漏报 */
+  codeUnitFreq: Map<number, number>;
 }
 
 export function buildDocumentSimilarityProfile(text: string): DocumentSimilarityProfile {
@@ -123,11 +126,17 @@ export function buildDocumentSimilarityProfile(text: string): DocumentSimilarity
   for (const cnt of charFreq.values()) {
     sumSq += cnt * cnt;
   }
+  const codeUnitFreq = new Map<number, number>();
+  for (let i = 0; i < cleaned.length; i++) {
+    const unit = cleaned.charCodeAt(i);
+    codeUnitFreq.set(unit, (codeUnitFreq.get(unit) ?? 0) + 1);
+  }
   return {
     cleaned,
     ngrams3,
     charFreq,
     charNorm: Math.sqrt(sumSq),
+    codeUnitFreq,
   };
 }
 
@@ -160,8 +169,9 @@ export function calculateProfileCosine(
 }
 
 /**
- * 字符多重集交集给出的严格 LCS 上界：任意公共子序列中每个字符的出现次数都不超过两串中的较小值，
- * 故 LCS(s1, s2) <= sum_c min(freq1[c], freq2[c])，归一化上界 100% 无损（0 漏报）。
+ * UTF-16 码元多重集交集给出的严格 LCS 上界：与 calculateLCSSimilarity / calculateLCSSimilarityAtLeast
+ * 同以 UTF-16 码元为单位，任意公共子序列中每个码元的出现次数都不超过两串中的较小值，
+ * 故 LCS(s1, s2) <= sum_u min(freq1[u], freq2[u])，对 BMP 与非 BMP 代理对均 100% 无损（0 漏报）。
  */
 export function calculateProfileLcsUpperBound(
   a: DocumentSimilarityProfile,
@@ -169,10 +179,13 @@ export function calculateProfileLcsUpperBound(
 ): number {
   const totalLen = a.cleaned.length + b.cleaned.length;
   if (totalLen === 0 || a.cleaned.length === 0 || b.cleaned.length === 0) return 0;
-  const [small, large] = a.charFreq.size <= b.charFreq.size ? [a.charFreq, b.charFreq] : [b.charFreq, a.charFreq];
+  const [small, large] =
+    a.codeUnitFreq.size <= b.codeUnitFreq.size
+      ? [a.codeUnitFreq, b.codeUnitFreq]
+      : [b.codeUnitFreq, a.codeUnitFreq];
   let multisetOverlap = 0;
-  for (const [ch, cnt] of small) {
-    const other = large.get(ch);
+  for (const [unit, cnt] of small) {
+    const other = large.get(unit);
     if (other !== undefined) multisetOverlap += cnt < other ? cnt : other;
   }
   return (2 * multisetOverlap) / totalLen;

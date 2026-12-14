@@ -46,11 +46,27 @@ test("保证金凭证扩展名校验：放行 PDF/JPG/JPEG/PNG，拒收压缩包
   assert.ok(validateBidFileMeta("bond", { name: "回单.docx", size: 1024 }, MAX_BYTES, MAX_MB)?.includes("PDF"));
 });
 
-test("文件头魔数校验：拦截改后缀为 .pdf 的 ZIP/RAR，放行真实 PDF 与保证金图片", () => {
+test("文件头魔数校验：拦截改后缀为 .pdf 的 ZIP/RAR，放行真实 PDF（含前 1024 字节偏移/BOM）与保证金图片", () => {
   assert.equal(validateBidFileHeader("bid", PDF_MAGIC), null);
   assert.ok(validateBidFileHeader("bid", ZIP_MAGIC)?.includes("压缩包"));
   assert.ok(validateBidFileHeader("bid", RAR_MAGIC)?.includes("压缩包"));
   assert.ok(validateBidFileHeader("bid", JPG_MAGIC)?.includes("PDF"));
+
+  // I-2：ISO 32000 允许 %PDF- 出现在文件前 1024 字节内（如 UTF-8 BOM 或打印/合并工具前导空行）
+  const bomPdf = new Uint8Array([0xef, 0xbb, 0xbf, 0x0a, ...PDF_MAGIC]);
+  assert.equal(validateBidFileHeader("bid", bomPdf), null);
+  assert.equal(validateBidFileHeader("bond", bomPdf), null);
+
+  const offset512Pdf = new Uint8Array(600);
+  offset512Pdf.fill(0x20, 0, 512);
+  offset512Pdf.set(PDF_MAGIC, 512);
+  assert.equal(validateBidFileHeader("bid", offset512Pdf), null);
+
+  // 未压缩存储模式的 ZIP 即使在第 40 字节内含 %PDF-，仍必须被字节 0 的 PK 魔数拦成压缩包
+  const zipContainingPdf = new Uint8Array(128);
+  zipContainingPdf.set(ZIP_MAGIC, 0);
+  zipContainingPdf.set(PDF_MAGIC, 40);
+  assert.ok(validateBidFileHeader("bid", zipContainingPdf)?.includes("压缩包"));
 
   assert.equal(validateBidFileHeader("bond", PDF_MAGIC), null);
   assert.equal(validateBidFileHeader("bond", JPG_MAGIC), null);
@@ -58,13 +74,23 @@ test("文件头魔数校验：拦截改后缀为 .pdf 的 ZIP/RAR，放行真实
   assert.ok(validateBidFileHeader("bond", ZIP_MAGIC)?.includes("压缩包"));
 });
 
-test("validateBidUploadFile 组合校验真实 File 对象", async () => {
+test("validateBidUploadFile 组合校验真实 File 对象（含前导偏移超过 16 字节但在 1024 字节内的合规 PDF）", async () => {
   const realPdf = new File([PDF_MAGIC], "完整标书.pdf", { type: "application/pdf" });
+  const offsetPdfBytes = new Uint8Array(600);
+  offsetPdfBytes.fill(0x20, 0, 200);
+  offsetPdfBytes.set(PDF_MAGIC, 200);
+  const offsetPdf = new File([offsetPdfBytes], "合并导出标书.pdf", { type: "application/pdf" });
+  const tooFarPdfBytes = new Uint8Array(1200);
+  tooFarPdfBytes.fill(0x20, 0, 1100);
+  tooFarPdfBytes.set(PDF_MAGIC, 1100);
+  const tooFarPdf = new File([tooFarPdfBytes], "超偏标书.pdf", { type: "application/pdf" });
   const fakePdf = new File([ZIP_MAGIC], "伪装标书.pdf", { type: "application/pdf" });
   const realZip = new File([ZIP_MAGIC], "完整标书.zip", { type: "application/zip" });
   const realJpg = new File([JPG_MAGIC], "保证金回单.jpg", { type: "image/jpeg" });
 
   assert.equal(await validateBidUploadFile("bid", realPdf, MAX_BYTES, MAX_MB), null);
+  assert.equal(await validateBidUploadFile("bid", offsetPdf, MAX_BYTES, MAX_MB), null);
+  assert.ok((await validateBidUploadFile("bid", tooFarPdf, MAX_BYTES, MAX_MB))?.includes("PDF"));
   assert.ok((await validateBidUploadFile("bid", fakePdf, MAX_BYTES, MAX_MB))?.includes("压缩包"));
   assert.ok((await validateBidUploadFile("bid", realZip, MAX_BYTES, MAX_MB))?.includes("压缩包"));
   assert.equal(await validateBidUploadFile("bond", realJpg, MAX_BYTES, MAX_MB), null);

@@ -121,6 +121,27 @@ describe('text-similarity 预计算与无损剪枝带状异步 LCS', () => {
     expect(belowCount).toBeGreaterThan(40);
   });
 
+  it('I-1：包含非 BMP 增补平面字符（代理对，如 CJK Ext-B）时上界按 UTF-16 码元计，不产生漏报', async () => {
+    // 构造 300 个各异的 CJK Ext-B 字符（每个占 2 个 UTF-16 码元，且共用高代理 0xD840）
+    const sharedCore = Array.from({ length: 300 }, (_, i) => String.fromCodePoint(0x20000 + i)).join('');
+    const padA = Array.from({ length: 60 }, (_, i) => String.fromCodePoint(0x20400 + i)).join('');
+    const padB = Array.from({ length: 60 }, (_, i) => String.fromCodePoint(0x20500 + i)).join('');
+    const t1 = sharedCore + padA;
+    const t2 = sharedCore + padB;
+
+    const ref = calculateComprehensiveSimilarity(t1, t2);
+    expect(ref.overall).toBeGreaterThan(0.7);
+
+    const pa = buildDocumentSimilarityProfile(t1);
+    const pb = buildDocumentSimilarityProfile(t2);
+    expect(calculateProfileLcsUpperBound(pa, pb)).toBeGreaterThanOrEqual(ref.lcs - 1e-12);
+
+    const fast = await calculateComprehensiveSimilarityAboveThreshold(pa, pb, 0.7);
+    expect(fast).not.toBeNull();
+    expect(fast!.overall).toBeCloseTo(ref.overall, 12);
+    expect(fast!.lcs).toBeCloseTo(ref.lcs, 12);
+  });
+
   it('带状异步 LCS 在大文本计算期间周期性让出事件循环，不饿死定时器', async () => {
     const rng = mulberry32(99);
     const s1 = randomChinese(rng, 4000);
