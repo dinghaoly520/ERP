@@ -13,10 +13,12 @@ import {
   UploadedFile,
   BadRequestException,
   ConflictException,
+  Logger,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { renderErrorPage, wantsHtmlPage } from '@water-erp/config';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ExpertService } from './expert.service';
@@ -51,6 +53,8 @@ import { rsvpTtlLabel } from './expert-extraction-ai.service';
 @Controller('expert')
 @Roles('bid_expert')
 export class ExpertController {
+  private readonly logger = new Logger(ExpertController.name);
+
   constructor(
     private expertService: ExpertService,
     private expertAdminService: ExpertAdminService,
@@ -476,16 +480,32 @@ export class ExpertController {
     if (size !== undefined && size > 0) {
       res.setHeader('Content-Length', size);
     }
-    stream.on('error', () => {
-      if (!res.headersSent) {
+    stream.on('error', (err) => {
+      this.logger.warn(
+        `专家流式下载标书失败 (projectId=${projectId}, fileId=${fileId}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      if (!res.headersSent && !res.destroyed) {
         // 清除预先设置的 Content-Length/缓存头，避免返回带旧大长度的畸形 502 挂住浏览器/反代
         res.removeHeader('Content-Length');
         res.removeHeader('Content-Type');
         res.removeHeader('Content-Disposition');
         res.removeHeader('ETag');
         res.removeHeader('Cache-Control');
-        res.status(502).end();
-      } else {
+        const message = '文件读取失败，请稍后重试';
+        if (wantsHtmlPage(req.method, req.headers.accept)) {
+          const host = req.headers.host;
+          const homeHref = host && /^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host) ? `//${host}/` : '/';
+          res.status(502).type('html').send(renderErrorPage({ status: 502, message, homeHref }));
+        } else {
+          res.status(502).json({
+            statusCode: 502,
+            code: 'STORAGE_READ_FAILED',
+            error: message,
+            timestamp: new Date().toISOString(),
+            path: req.path,
+          });
+        }
+      } else if (!res.destroyed) {
         res.destroy();
       }
     });

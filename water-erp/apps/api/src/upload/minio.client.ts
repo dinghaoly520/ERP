@@ -103,11 +103,25 @@ export function createMinioTransportAgent(
   return new TimeoutHttpAgent(baseOpts);
 }
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+
+/**
+ * 解析 MinIO 单次请求超时（毫秒）：
+ * 未配置、非有限数（NaN/Infinity）或 <= 0 一律回退默认 120_000ms，避免负数静默禁用超时或 Infinity 退化为 1ms。
+ */
+export function resolveRequestTimeoutMs(raw?: string): number {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_REQUEST_TIMEOUT_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_REQUEST_TIMEOUT_MS;
+  return Math.floor(parsed);
+}
+
 // 请求超时兜底（2026-11-20 终审 M3，2026-12-13 改真实 transportAgent）：
 // 黑洞端点下副本写入/回退读不再无限挂到 OS TCP 超时。
 // 默认 120s——500MB 大对象在慢链路也有余量；MINIO_REQUEST_TIMEOUT_MS 可覆盖（毫秒）。
-export const MINIO_REQUEST_TIMEOUT_MS =
-  Number(process.env.MINIO_REQUEST_TIMEOUT_MS) || 120_000;
+export const MINIO_REQUEST_TIMEOUT_MS = resolveRequestTimeoutMs(
+  process.env.MINIO_REQUEST_TIMEOUT_MS,
+);
 
 // 分片大小默认 8 MiB（minio@8 默认 64 MiB，20 路并发流式 putObject 仅分片缓冲即占 ~2.56GB；
 // 降至 8 MiB 后分片缓冲降至 ~320MB，且满足 S3/MinIO 最小 5 MiB 与 10000 分片上限）。

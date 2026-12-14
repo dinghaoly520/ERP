@@ -90,6 +90,19 @@ describe('minio.client 分片尺寸与请求超时', () => {
     }
   });
 
+  it('Minor #4：MINIO_REQUEST_TIMEOUT_MS 拒绝负数、0、Infinity、NaN 并回退默认 120000ms，正有限数向下取整生效', () => {
+    const { resolveRequestTimeoutMs } = require('./minio.client');
+    expect(resolveRequestTimeoutMs(undefined)).toBe(120_000);
+    expect(resolveRequestTimeoutMs('')).toBe(120_000);
+    expect(resolveRequestTimeoutMs('0')).toBe(120_000);
+    expect(resolveRequestTimeoutMs('-5000')).toBe(120_000);
+    expect(resolveRequestTimeoutMs('Infinity')).toBe(120_000);
+    expect(resolveRequestTimeoutMs('NaN')).toBe(120_000);
+    expect(resolveRequestTimeoutMs('abc')).toBe(120_000);
+    expect(resolveRequestTimeoutMs('30000')).toBe(30_000);
+    expect(resolveRequestTimeoutMs('45000.9')).toBe(45_000);
+  });
+
   it('真实 TCP 黑洞端口下在超时窗口内抛出 ETIMEDOUT 而非无限挂起（且异常文不含厂商名）', async () => {
     const { createMinioTransportAgent } = require('./minio.client');
     const actualMinio = jest.requireActual('minio') as typeof import('minio');

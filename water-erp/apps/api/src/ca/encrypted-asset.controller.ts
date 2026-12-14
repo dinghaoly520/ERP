@@ -17,6 +17,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -42,6 +43,8 @@ const STREAM_HIGH_WATER_MARK = 1024 * 1024; // 1 MiB 读缓冲：兼顾吞吐与
 @ApiTags('CA 投标密文暂存')
 @Controller('supplier-portal/bid-submissions/:projectId/encrypted-assets')
 export class EncryptedAssetController {
+  private readonly logger = new Logger(EncryptedAssetController.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   @Post()
@@ -125,7 +128,11 @@ export class EncryptedAssetController {
             await minioClient.putObject(MINIO_BUCKET, objectKey, Buffer.alloc(0), 0, {
               'Content-Type': 'application/octet-stream',
             });
-          } catch {
+          } catch (err) {
+            this.logger.error(
+              `encrypted-asset putObject failed (projectId=${projectId}, key=${objectKey}): ${err instanceof Error ? err.message : String(err)}`,
+              err instanceof Error ? err.stack : undefined,
+            );
             throw new BadRequestException({ error: '密文存储失败，请重试', code: 'STORAGE_FAILED' });
           }
         } else {
@@ -143,7 +150,11 @@ export class EncryptedAssetController {
             await minioClient.putObject(MINIO_BUCKET, objectKey, uploadStream, outerBytes, {
               'Content-Type': 'application/octet-stream',
             });
-          } catch {
+          } catch (err) {
+            this.logger.error(
+              `encrypted-asset putObject failed (projectId=${projectId}, key=${objectKey}): ${err instanceof Error ? err.message : String(err)}`,
+              err instanceof Error ? err.stack : undefined,
+            );
             throw new BadRequestException({ error: '密文存储失败，请重试', code: 'STORAGE_FAILED' });
           } finally {
             readStream.destroy();
@@ -168,7 +179,11 @@ export class EncryptedAssetController {
           await minioClient.putObject(MINIO_BUCKET, objectKey, file.buffer, file.buffer.length, {
             'Content-Type': 'application/octet-stream',
           });
-        } catch {
+        } catch (err) {
+          this.logger.error(
+            `encrypted-asset putObject failed (projectId=${projectId}, key=${objectKey}): ${err instanceof Error ? err.message : String(err)}`,
+            err instanceof Error ? err.stack : undefined,
+          );
           throw new BadRequestException({ error: '密文存储失败，请重试', code: 'STORAGE_FAILED' });
         }
       }

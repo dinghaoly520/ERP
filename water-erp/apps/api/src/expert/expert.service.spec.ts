@@ -4213,7 +4213,8 @@ describe('ExpertService', () => {
       resB.emit('close');
       expect(destroySpy).toHaveBeenCalled();
 
-      // 场景 C（Important #5）：首块写出前源流报错 → 清除已设 Content-Length/ETag/Cache-Control 后回 502
+      // 场景 C（Important #5 + Minor #1）：首块写出前源流报错（API/XHR 请求）→ 清除已设头、记录告警日志并回标准 JSON 502
+      const warnSpy = jest.spyOn((ctrl as any).logger, 'warn').mockImplementation(() => undefined);
       const failStream = new Readable({ read() {} });
       expertSvcMock.openBidDocumentStream.mockResolvedValueOnce({
         stream: failStream,
@@ -4222,8 +4223,14 @@ describe('ExpertService', () => {
         mimeType: 'application/pdf',
       });
       const headersC: Record<string, string | number> = {};
-      const reqC = Object.assign(new EventEmitter(), { headers: {}, destroyed: false }) as any;
+      const reqC = Object.assign(new EventEmitter(), {
+        method: 'GET',
+        path: '/api/expert/projects/proj-1/suppliers/sup-1/documents/file-3/download',
+        headers: { accept: 'application/json' },
+        destroyed: false,
+      }) as any;
       let statusC = 0;
+      let jsonBodyC: any = null;
       const resC = Object.assign(
         new Writable({ write(_c, _e, cb) { cb(); } }),
         {
@@ -4232,6 +4239,9 @@ describe('ExpertService', () => {
           setHeader: jest.fn((k: string, v: string | number) => { headersC[k] = v; }),
           removeHeader: jest.fn((k: string) => { delete headersC[k]; }),
           status: jest.fn((code: number) => { statusC = code; return resC; }),
+          json: jest.fn((body: any) => { jsonBodyC = body; return resC; }),
+          type: jest.fn().mockReturnThis(),
+          send: jest.fn().mockReturnThis(),
         },
       ) as any;
 
@@ -4241,6 +4251,52 @@ describe('ExpertService', () => {
       expect(headersC['Content-Length']).toBeUndefined();
       expect(headersC['ETag']).toBeUndefined();
       expect(headersC['Cache-Control']).toBeUndefined();
+      expect(jsonBodyC).toMatchObject({
+        statusCode: 502,
+        code: 'STORAGE_READ_FAILED',
+        error: '文件读取失败，请稍后重试',
+        path: '/api/expert/projects/proj-1/suppliers/sup-1/documents/file-3/download',
+      });
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('upstream reset'));
+
+      // 场景 C2（Minor #1）：浏览器直链/iframe 导航（Accept 含 text/html）首块前报错 → 回中文 HTML 错误页
+      const failStreamHtml = new Readable({ read() {} });
+      expertSvcMock.openBidDocumentStream.mockResolvedValueOnce({
+        stream: failStreamHtml,
+        size: 100_000_000,
+        fileName: 'big.pdf',
+        mimeType: 'application/pdf',
+      });
+      const reqHtml = Object.assign(new EventEmitter(), {
+        method: 'GET',
+        path: '/api/expert/projects/proj-1/suppliers/sup-1/documents/file-3b/download',
+        headers: { accept: 'text/html,application/xhtml+xml', host: 'expert-ssyc.scsfjt.com' },
+        destroyed: false,
+      }) as any;
+      let statusHtml = 0;
+      let typeHtml = '';
+      let sentHtml = '';
+      const resHtml = Object.assign(
+        new Writable({ write(_c, _e, cb) { cb(); } }),
+        {
+          headersSent: false,
+          destroyed: false,
+          setHeader: jest.fn(),
+          removeHeader: jest.fn(),
+          status: jest.fn((code: number) => { statusHtml = code; return resHtml; }),
+          type: jest.fn((t: string) => { typeHtml = t; return resHtml; }),
+          send: jest.fn((body: string) => { sentHtml = body; return resHtml; }),
+          json: jest.fn().mockReturnThis(),
+        },
+      ) as any;
+
+      await ctrl.downloadBidDocument('user-1', 'proj-1', 'sup-1', 'file-3b', reqHtml, resHtml);
+      failStreamHtml.emit('error', new Error('minio socket closed'));
+      expect(statusHtml).toBe(502);
+      expect(typeHtml).toBe('html');
+      expect(sentHtml).toContain('文件读取失败，请稍后重试');
+      expect(sentHtml).toContain('//expert-ssyc.scsfjt.com/');
+      warnSpy.mockRestore();
 
       // 场景 D（Important #5）：进入 pipe 前连接已断开（res.destroyed=true）→ 直接销毁源流、不 pipe
       const abortedStream = new Readable({ read() {} });

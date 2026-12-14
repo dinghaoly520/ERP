@@ -181,4 +181,92 @@ describe('BidderProcessor — 收尾生成报告（checkTaskCompletion）', () =
     expect(writeReport).not.toHaveBeenCalled();
     expect(db.prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled();
   });
+
+  it('Minor #5：末两家同时结束并发调 checkTaskCompletion → 进程内单胜者合并，串通检测/对比评分/写报告/更新任务均只执行 1 次', async () => {
+    const db = fakeDb();
+    let releaseFraud!: () => void;
+    const fraudGate = new Promise<void>((resolve) => { releaseFraud = resolve; });
+    const fraudDetect = jest.fn(async () => {
+      await fraudGate;
+      return FRAUD;
+    });
+    const writeReport = jest.fn(async () => ({ fileAssetId: 'fa-1' }));
+    const module = await Test.createTestingModule({
+      providers: [
+        BidderProcessor,
+        { provide: PrismaService, useValue: db.prisma },
+        { provide: OcrService, useValue: {} },
+        { provide: BidderExtractorService, useValue: {} },
+        { provide: PlaintextFetcherService, useValue: {} },
+        { provide: SystemDataAggregatorService, useValue: {} },
+        { provide: ConcordanceVerifierService, useValue: {} },
+        { provide: GenericItemScorerService, useValue: {} },
+        { provide: FraudDetectorService, useValue: { detect: fraudDetect } },
+        { provide: ComparativeScoringService, useValue: { score: jest.fn() } },
+        { provide: CompetitiveAnalysisService, useValue: {} },
+        { provide: AiReportWriterService, useValue: { writeReport } },
+        { provide: RequirementMatcherService, useValue: {} },
+        { provide: BidPriceScoreService, useValue: { recalculate: jest.fn() } },
+      ],
+    }).compile();
+    const processor = module.get(BidderProcessor);
+    for (const level of ['error', 'warn', 'log'] as const) {
+      jest.spyOn((processor as any).logger, level).mockImplementation(() => undefined);
+    }
+
+    const p1 = finalize(processor);
+    const p2 = finalize(processor);
+    // 让微任务推进到 fraudGate
+    await new Promise((r) => setTimeout(r, 15));
+    releaseFraud();
+    await Promise.all([p1, p2]);
+
+    expect(fraudDetect).toHaveBeenCalledTimes(1);
+    expect(writeReport).toHaveBeenCalledTimes(1);
+    expect(db.prisma.aiBidAnalysisTask.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('Minor #5：多 worker 进程并发时通过 Redis 分布式锁（SET NX EX）防重复收尾，并在 finally 释放锁', async () => {
+    const db = fakeDb();
+    const writeReport = jest.fn(async () => ({ fileAssetId: 'fa-1' }));
+    const redisMock = {
+      set: jest.fn()
+        .mockResolvedValueOnce(null)  // 首次：另一 worker 已持锁 → 跳过
+        .mockResolvedValueOnce('OK'), // 第二次：拿到锁 → 正常执行并释放
+      eval: jest.fn().mockResolvedValue(1),
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        BidderProcessor,
+        { provide: PrismaService, useValue: db.prisma },
+        { provide: OcrService, useValue: {} },
+        { provide: BidderExtractorService, useValue: {} },
+        { provide: PlaintextFetcherService, useValue: {} },
+        { provide: SystemDataAggregatorService, useValue: {} },
+        { provide: ConcordanceVerifierService, useValue: {} },
+        { provide: GenericItemScorerService, useValue: {} },
+        { provide: FraudDetectorService, useValue: { detect: jest.fn(async () => FRAUD) } },
+        { provide: ComparativeScoringService, useValue: { score: jest.fn() } },
+        { provide: CompetitiveAnalysisService, useValue: {} },
+        { provide: AiReportWriterService, useValue: { writeReport } },
+        { provide: RequirementMatcherService, useValue: {} },
+        { provide: BidPriceScoreService, useValue: { recalculate: jest.fn() } },
+        { provide: 'REDIS_CLIENT', useValue: redisMock },
+      ],
+    }).compile();
+    const processor = module.get(BidderProcessor);
+    for (const level of ['error', 'warn', 'log'] as const) {
+      jest.spyOn((processor as any).logger, level).mockImplementation(() => undefined);
+    }
+
+    await finalize(processor);
+    expect(writeReport).not.toHaveBeenCalled();
+    expect(db.prisma.aiBidAnalysisTask.update).not.toHaveBeenCalled();
+    expect(redisMock.eval).not.toHaveBeenCalled();
+
+    await finalize(processor);
+    expect(writeReport).toHaveBeenCalledTimes(1);
+    expect(db.prisma.aiBidAnalysisTask.update).toHaveBeenCalledTimes(1);
+    expect(redisMock.eval).toHaveBeenCalledTimes(1);
+  });
 });

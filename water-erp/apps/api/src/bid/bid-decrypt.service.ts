@@ -423,12 +423,19 @@ export class BidDecryptService {
         // 原生 SM4 吞吐 (~170 MB/s) 可高于弱网 MinIO 上传，有界背压将缓冲锁死在 1MiB 内；
         // TOCTOU 闸前置到 decipher.final() 之前，调包件在末块写出前即中止并经 decryptErr 原样抛出。
         const objectKey = `bid-inner/${projectId}/${bidSupplierId}/${role}.${submission.revision}.${attempt}.inner`;
+        // 尺寸不变量（Task 11 minor① + Minor #2）：C_inner 本身是 SM4-CBC 密文恒 16 字节对齐 → 外层
+        // PKCS#7 填充恒为一整块 16B → innerBytes = outerBytes − 16 对一切良构信封恒成立；
+        // 畸形信封声明 outerBytes < 16 时直接归因 OUTER_DECRYPT_FAILED，不误归因为 STORAGE_FAILED。
+        if (!Number.isSafeInteger(entry.outerBytes) || entry.outerBytes < 16) {
+          throw new BadRequestException({
+            error: '外层密文长度异常，解密失败',
+            code: 'OUTER_DECRYPT_FAILED',
+          });
+        }
         const outerStream = await minioClient.getObject(MINIO_BUCKET, readKey);
-        // 尺寸不变量（Task 11 minor①）：C_inner 本身是 SM4-CBC 密文恒 16 字节对齐 → 外层
-        // PKCS#7 填充恒为一整块 16B → innerBytes = outerBytes − 16 对一切良构信封恒成立
         const expectedInnerBytes = entry.outerBytes - 16;
         if (expectedInnerBytes === 0) {
-          // 0 字节内层：先完成 pass2 校验再写空对象，避免 minio size=0 短路跳过流读取而提前落盘
+          // 0 字节内层：先完成 pass2 校验并断言解出长度恰为 0，避免 minio size=0 短路或非 CBC 畸形密文误落空对象
           let meta: { plainBytes: number; plainSha256: string };
           try {
             meta = await this.dualEnvelope.decryptOuterStreamV3(
@@ -439,6 +446,12 @@ export class BidDecryptService {
             );
           } finally {
             outerStream.destroy();
+          }
+          if (meta.plainBytes !== 0) {
+            throw new BadRequestException({
+              error: '外层密文解密结果与声明长度不一致',
+              code: 'OUTER_DECRYPT_FAILED',
+            });
           }
           try {
             await minioClient.putObject(MINIO_BUCKET, objectKey, Buffer.alloc(0), 0, {

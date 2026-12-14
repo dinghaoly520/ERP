@@ -3,8 +3,10 @@
 //   → ConcordanceVerifier → GenericItemScorer(per-item) → 更新 bidderResult COMPLETED
 // 取代 procurement 的固定 breakdown（technical/commercial/price scorer）流程
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import { Inject, Logger, Optional } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { Job } from 'bullmq';
+import type Redis from 'ioredis';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OCR_UNLIMITED_PAGES, OcrService } from '../../local-ai/ocr.service';
 import { OCR_SOURCES } from '../../local-ai/ocr-sources';
@@ -70,6 +72,15 @@ const RECLAIMABLE_INTERMEDIATE_STATUSES: AiBidderStatus[] = [
   AiBidderStatus.SCORING,
 ];
 
+const FINALIZE_LOCK_TTL_SECONDS = 600;
+const RELEASE_FINALIZE_LOCK_LUA = `
+  if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("del", KEYS[1])
+  else
+    return 0
+  end
+`;
+
 // concurrency 默认 6（2026-12-13 P1-1 由 2 升至 6，AI_BID_WORKER_CONCURRENCY 可调）— DeepSeek + OCR 并行；
 // lockDuration 10min 容忍 LLM/OCR 慢。水平扩容：直接多开 worker 进程即可（BullMQ 同队列多 worker 天然分担、jobId 去重）
 @Processor(QUEUE_NAMES.BIDDER_PROCESSING, {
@@ -78,6 +89,8 @@ const RECLAIMABLE_INTERMEDIATE_STATUSES: AiBidderStatus[] = [
 })
 export class BidderProcessor extends WorkerHost {
   private readonly logger = new Logger(BidderProcessor.name);
+  /** 进程内收尾去重（Minor #5）：concurrency=6 末两家同时结束时合并为一次收尾 */
+  private readonly finalizingTasks = new Map<string, Promise<void>>();
 
   constructor(
     private prisma: PrismaService,
@@ -93,6 +106,7 @@ export class BidderProcessor extends WorkerHost {
     private aiReportWriter: AiReportWriterService,
     private requirementMatcher: RequirementMatcherService,
     private bidPriceScore: BidPriceScoreService,
+    @Optional() @Inject('REDIS_CLIENT') private readonly redis?: Redis,
   ) {
     super();
   }
@@ -507,8 +521,8 @@ export class BidderProcessor extends WorkerHost {
   }
 
   /**
-   * 15.6: 检查任务是否全部终态（COMPLETED/FAILED）
-   * - 全部终态 → 横向对比评分（comparativeScoring）+ 串通检测（fraudDetector）+ 更新 task 终态
+   * 15.6 + Minor #5: 检查任务是否全部终态（COMPLETED/FAILED）
+   * - 全部终态 → 进程内单胜者合并 + 可选 Redis 分布式锁 → 价格重算 + 横向对比评分 + 串通检测 + 综合报告 + 更新 task 终态
    */
   private async checkTaskCompletion(taskId: string): Promise<void> {
     const all = await this.prisma.aiBidderResult.findMany({
@@ -521,85 +535,127 @@ export class BidderProcessor extends WorkerHost {
 
     if (pending.length > 0) return;
 
-    // ★ 价格重算：首轮 per-item 评分时 bidder 并发处理，collectAllPrices 可能返回空数组
-    //   此时所有 bidder 的 keyInfo 已保存，重新用公式计算 PRICE 项
-    if (completed.length >= 2) {
-      try {
-        await this.recalculatePrices(taskId);
-      } catch (e) {
-        this.logger.warn(`Task ${taskId}: price recalculation failed: ${e}`);
-      }
+    const inflight = this.finalizingTasks.get(taskId);
+    if (inflight) {
+      this.logger.log(`Task ${taskId}: finalization already running in-process, awaiting active run`);
+      await inflight;
+      return;
     }
 
-    // ≥2 COMPLETED → 横向对比评分
-    if (completed.length >= 2) {
-      try {
-        this.logger.log(`Task ${taskId}: running comparative scoring (${completed.length} bidders)`);
-        await this.comparativeScoring.score(taskId);
-      } catch (e) {
-        this.logger.warn(`Task ${taskId}: comparative scoring failed: ${e}`);
-      }
-    }
-
-    // 串通检测（B5）：需要 ≥2 bidder 的 keyInfo/text
-    if (completed.length >= 2) {
-      try {
-        this.logger.log(`Task ${taskId}: running fraud detection`);
-        const bidderData = await this.prisma.aiBidderResult.findMany({
-          where: { taskId, status: 'COMPLETED' },
-          select: { id: true, keyInfo: true, technicalText: true, bidSupplier: { select: { supplierName: true } } },
-        });
-        const fraudIndicators = await this.fraudDetector.detect(
-          bidderData.map((b) => ({
-            id: b.id,
-            name: b.bidSupplier.supplierName,
-            keyInfo: b.keyInfo as any,
-            text: b.technicalText ?? undefined,
-          })),
-        );
-        // 存入 AiBidReport
-        await this.prisma.aiBidReport.upsert({
-          where: { taskId },
-          create: { taskId, fraudIndicators: fraudIndicators as any },
-          update: { fraudIndicators: fraudIndicators as any },
-        });
-        this.logger.log(`Task ${taskId}: fraud detection done, risk=${fraudIndicators.riskLevel}, indicators=${fraudIndicators.indicators.length}`);
-      } catch (e) {
-        this.logger.warn(`Task ${taskId}: fraud detection failed: ${e}`);
-      }
-    }
-
-    // B6: 综合报告 + DOCX 导出 — 所有 bidder 终态后生成。怎么写在 AiReportWriterService
-    //（:3007 的「重新生成报告」与这里共用同一个服务——2026-12-03）
-    let reportFailureReason: string | null = null;
-    if (completed.length >= 2) {
-      try {
-        this.logger.log(`Task ${taskId}: generating comprehensive report`);
-        const { fileAssetId } = await this.aiReportWriter.writeReport(taskId);
-        this.logger.log(`Task ${taskId}: report + DOCX saved (fileId=${fileAssetId})`);
-      } catch (e) {
-        // 报告没生成不能静默：原因写进任务行（评标管理进度卡带出），原始报错只进日志。
-        // 这一步不调模型，兜底文案是贴切的说法（「AI 分析未完成」说的是另一回事——各家的分析结果都在）
-        reportFailureReason = reportFailureReasonFor(e);
-        this.logger.error(`Task ${taskId}: report generation failed: ${e instanceof Error ? e.stack : e}`);
-      }
-    }
-
-    // 更新 task 终态。有失败家、或报告没生成，都是带着错结束；原因列只放报告的原因（失败家的原因在各家行上），
-    // 报告生成了就清掉——单家重试途中任务行还带着上一次的原因
-    const hasFailed = failed.length > 0;
-    const finalStatus = hasFailed || reportFailureReason ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED';
-    await this.prisma.aiBidAnalysisTask.update({
-      where: { id: taskId },
-      data: {
-        status: finalStatus,
-        completedAt: new Date(),
-        failureReason: reportFailureReason,
-      },
+    const run = this.runTaskFinalization(taskId, completed.length, failed.length).finally(() => {
+      this.finalizingTasks.delete(taskId);
     });
-    this.logger.log(
-      `Task ${taskId}: ${finalStatus} (${completed.length} ok, ${failed.length} failed${reportFailureReason ? ', report not generated' : ''})`,
-    );
+    this.finalizingTasks.set(taskId, run);
+    await run;
+  }
+
+  private async runTaskFinalization(
+    taskId: string,
+    completedCount: number,
+    failedCount: number,
+  ): Promise<void> {
+    const lockKey = `ai-bid:finalize-lock:${taskId}`;
+    const lockToken = randomUUID();
+    let lockAcquired = false;
+    if (this.redis) {
+      try {
+        const res = await this.redis.set(lockKey, lockToken, 'EX', FINALIZE_LOCK_TTL_SECONDS, 'NX');
+        if (res !== 'OK') {
+          this.logger.log(`Task ${taskId}: finalization lock held by another worker, skipping duplicate`);
+          return;
+        }
+        lockAcquired = true;
+      } catch (e) {
+        // Redis 瞬时异常时降级放行，避免任务滞留 ANALYZING
+        this.logger.warn(`Task ${taskId}: finalize lock acquire failed, proceeding fail-open: ${e}`);
+      }
+    }
+
+    try {
+      // ★ 价格重算：首轮 per-item 评分时 bidder 并发处理，collectAllPrices 可能返回空数组
+      //   此时所有 bidder 的 keyInfo 已保存，重新用公式计算 PRICE 项
+      if (completedCount >= 2) {
+        try {
+          await this.recalculatePrices(taskId);
+        } catch (e) {
+          this.logger.warn(`Task ${taskId}: price recalculation failed: ${e}`);
+        }
+      }
+
+      // ≥2 COMPLETED → 横向对比评分
+      if (completedCount >= 2) {
+        try {
+          this.logger.log(`Task ${taskId}: running comparative scoring (${completedCount} bidders)`);
+          await this.comparativeScoring.score(taskId);
+        } catch (e) {
+          this.logger.warn(`Task ${taskId}: comparative scoring failed: ${e}`);
+        }
+      }
+
+      // 串通检测（B5）：需要 ≥2 bidder 的 keyInfo/text
+      if (completedCount >= 2) {
+        try {
+          this.logger.log(`Task ${taskId}: running fraud detection`);
+          const bidderData = await this.prisma.aiBidderResult.findMany({
+            where: { taskId, status: 'COMPLETED' },
+            select: { id: true, keyInfo: true, technicalText: true, bidSupplier: { select: { supplierName: true } } },
+          });
+          const fraudIndicators = await this.fraudDetector.detect(
+            bidderData.map((b) => ({
+              id: b.id,
+              name: b.bidSupplier.supplierName,
+              keyInfo: b.keyInfo as any,
+              text: b.technicalText ?? undefined,
+            })),
+          );
+          // 存入 AiBidReport
+          await this.prisma.aiBidReport.upsert({
+            where: { taskId },
+            create: { taskId, fraudIndicators: fraudIndicators as any },
+            update: { fraudIndicators: fraudIndicators as any },
+          });
+          this.logger.log(`Task ${taskId}: fraud detection done, risk=${fraudIndicators.riskLevel}, indicators=${fraudIndicators.indicators.length}`);
+        } catch (e) {
+          this.logger.warn(`Task ${taskId}: fraud detection failed: ${e}`);
+        }
+      }
+
+      // B6: 综合报告 + DOCX 导出 — 所有 bidder 终态后生成。怎么写在 AiReportWriterService
+      //（:3007 的「重新生成报告」与这里共用同一个服务——2026-12-03）
+      let reportFailureReason: string | null = null;
+      if (completedCount >= 2) {
+        try {
+          this.logger.log(`Task ${taskId}: generating comprehensive report`);
+          const { fileAssetId } = await this.aiReportWriter.writeReport(taskId);
+          this.logger.log(`Task ${taskId}: report + DOCX saved (fileId=${fileAssetId})`);
+        } catch (e) {
+          // 报告没生成不能静默：原因写进任务行（评标管理进度卡带出），原始报错只进日志。
+          // 这一步不调模型，兜底文案是贴切的说法（「AI 分析未完成」说的是另一回事——各家的分析结果都在）
+          reportFailureReason = reportFailureReasonFor(e);
+          this.logger.error(`Task ${taskId}: report generation failed: ${e instanceof Error ? e.stack : e}`);
+        }
+      }
+
+      // 更新 task 终态。有失败家、或报告没生成，都是带着错结束；原因列只放报告的原因（失败家的原因在各家行上），
+      // 报告生成了就清掉——单家重试途中任务行还带着上一次的原因
+      const hasFailed = failedCount > 0;
+      const finalStatus = hasFailed || reportFailureReason ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED';
+      await this.prisma.aiBidAnalysisTask.update({
+        where: { id: taskId },
+        data: {
+          status: finalStatus,
+          completedAt: new Date(),
+          failureReason: reportFailureReason,
+        },
+      });
+      this.logger.log(
+        `Task ${taskId}: ${finalStatus} (${completedCount} ok, ${failedCount} failed${reportFailureReason ? ', report not generated' : ''})`,
+      );
+    } finally {
+      if (lockAcquired && this.redis) {
+        await this.redis.eval(RELEASE_FINALIZE_LOCK_LUA, 1, lockKey, lockToken).catch(() => {});
+      }
+    }
   }
 
   /**

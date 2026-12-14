@@ -122,8 +122,8 @@ S3	apps/expert-portal/src/components/app-shell.tsx	title="临时需求方代表�
 S3	apps/expert-portal/src/components/evaluate/assist/requirement-compare-panel.tsx	title="查看 AI 对本条款的判断（仅供参考）"
 S3	apps/supplier-portal-next/src/app/(main)/bids/[id]/page.tsx	{negoWinState === "before" && <BAlert type="info" title="采购文件获取尚未开始，请于窗口开启后下载" />}
 S3	apps/supplier-portal-next/src/app/(main)/contracts/page.tsx	title="将该节点履约信息作为业绩行提交变更申请（审批后计入企业资料）"
-S3	apps/supplier-portal-next/src/app/register/page.tsx	<span className="reg-permanent-cell inline-flex items-center gap-1 whitespace-nowrap text-xs" title="若非永久填写为永久，则可能会被停用">
 S3	apps/supplier-portal-next/src/components/own-archives-panel.tsx	title="将该合同的履约信息作为业绩行提交变更申请（审批后计入企业资料）"
+S3	apps/supplier-portal-next/src/components/registration/registration-wizard.tsx	<span className="reg-permanent-cell inline-flex items-center gap-1 whitespace-nowrap text-xs" title="若非永久填写为永久，则可能会被停用">
 S3	apps/web/src/app/(main)/admin/compliance-rules/page.tsx	<button onClick={() => void initFromBuiltin()} className="neu-btn-xs" disabled={busy} title="将内置规则导入数据库，行内编辑或停用时自动保存">
 S3	apps/web/src/app/(main)/company-info/page.tsx	title="项目编号首段（编号格式：公司编码-方式前缀-日期序号，全局唯一）；修改将同步更新本公司在办项目编号，归档/回收项目不动。大写字母/数字，≤20 字符"
 S3	apps/web/src/app/(main)/expert/[id]/page.tsx	<NeuSelect value={editForm.expertLevel} onChange={e => setEditForm(prev => ({ ...prev, expertLevel: e.target.value }))} title="专家库档案等级（区别于履职评价等级），抽取配额可按此过滤">

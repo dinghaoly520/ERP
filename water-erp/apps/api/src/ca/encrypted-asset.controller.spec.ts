@@ -160,7 +160,8 @@ describe('EncryptedAssetController（dual-v3 暂存）', () => {
       if (fs.existsSync(tmpA)) fs.unlinkSync(tmpA);
     }
 
-    // 场景 B：MinIO putObject 抛错
+    // 场景 B：MinIO putObject 抛错 → 仍回 400 STORAGE_FAILED、清理临时文件并记录底层错误日志（Minor #3）
+    const errSpy = jest.spyOn((ctrl as any).logger, 'error').mockImplementation(() => undefined);
     const tmpB = path.join(os.tmpdir(), `ea-fail-${Date.now()}.tmp`);
     fs.writeFileSync(tmpB, Buffer.from('minio-fail'));
     (mc.putObject as jest.Mock).mockRejectedValueOnce(new Error('disk full'));
@@ -174,7 +175,9 @@ describe('EncryptedAssetController（dual-v3 暂存）', () => {
         } as Express.Multer.File),
       ).rejects.toMatchObject({ response: { code: 'STORAGE_FAILED' } });
       expect(fs.existsSync(tmpB)).toBe(false);
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('disk full'), expect.any(String));
     } finally {
+      errSpy.mockRestore();
       if (fs.existsSync(tmpB)) fs.unlinkSync(tmpB);
       (mc.putObject as jest.Mock).mockResolvedValue({});
     }
