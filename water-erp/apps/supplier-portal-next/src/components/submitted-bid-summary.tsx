@@ -28,6 +28,7 @@ export interface SubmittedBidRecord {
   bidPrice?: string | null;
   deliveryPeriod?: string | null;
   qualityCommitment?: string | null;
+  customFields?: Record<string, string> | null;
 }
 
 /** 这条投递要不要用只读摘要：只看双信封轨的已提交投递（信封版本非空——与后端「无信封版本=旧轨」同口径）。
