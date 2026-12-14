@@ -23,6 +23,7 @@ import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChange
 import { validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned, type ConvertFullData } from './convert-to-regular.util';
 import { assertNoPendingChange } from './change-request-duplicate.util';
 import { assertPerformanceChangeAcceptable, existingFromSnapshot, loadExistingPerformances, parsePerformanceChangeRows } from './performance-change-rules.util';
+import { assertCompanyProfileAcceptable } from './company-profile-rule.util';
 import { assertCreditCodeChangeable } from './credit-code-change.util';
 import { buildSupplierPortrait } from './supplier-portrait.util';
 import { generateBusinessTags, TAG_MAX, TAG_MIN } from './business-tags';
@@ -3022,6 +3023,9 @@ export class SupplierService {
     if (dto.fieldName === 'performances') {
       assertPerformanceChangeAcceptable(parsePerformanceChangeRows(dto.newValue), await loadExistingPerformances(this.prisma, supplierId));
     }
+
+    // 企业简介（2026-12-14 全链同尺）：新值提交即卡 trim 后 ≥50/≤1000——变更不能把简介改短到下限以下或清空
+    if (dto.fieldName === 'companyProfile') assertCompanyProfileAcceptable(dto.newValue);
 
     // 聚合字段（关系表/数组列）取不到列值——改取当前行快照作原值（2026-12-02，见 util 注释）
     const oldValue = await captureChangeOldValue(this.prisma, supplierId, dto.fieldName, supplier[dto.fieldName as keyof typeof supplier]);

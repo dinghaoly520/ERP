@@ -1,6 +1,6 @@
 import { IsDateString, IsString, IsNotEmpty, IsEmail, IsOptional, ValidateNested, IsArray, ArrayMinSize, ArrayMaxSize, Matches, MaxLength, MinLength, Length, IsUUID, IsInt, Min } from 'class-validator';
 import { EmptyAsUndefined } from '../../common/decorators/empty-as-undefined.decorator';
-import { Type } from 'class-transformer';
+import { Type, Transform } from 'class-transformer';
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../../common/validators/password-strength';
 import { RegisterContactDto } from './register-contact.dto';
 import { CreateQualificationDto } from './create-qualification.dto';
@@ -57,8 +57,11 @@ export class RegisterSupplierDto {
   @IsDateString()
   establishedDate: string;
 
-  /** 企业简介（≤1000 字）。必填（2026-12-04 用户裁定），空串/空白串拒绝 */
-  @IsString() @IsNotEmpty({ message: '企业简介不能为空' }) @Matches(/\S/, { message: '企业简介不能为空' }) @MaxLength(1000)
+  /** 企业简介（trim 后 ≥50 字、≤1000 字）。必填（2026-12-04），下限 2026-12-14「全链同尺」裁定；
+   *  Excel 批量导入直调 service 不走校验管道，不受影响（establishedDate 同款先例） */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString() @IsNotEmpty({ message: '企业简介不能为空' }) @Matches(/\S/, { message: '企业简介不能为空' })
+  @MinLength(50, { message: '企业简介不能少于 50 字' }) @MaxLength(1000)
   companyProfile: string;
 
   /** 社保参保人数（2026-12-10 注册第 5 步企业信用必填，正整数）。必填——Excel 批量导入用

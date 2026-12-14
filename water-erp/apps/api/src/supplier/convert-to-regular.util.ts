@@ -116,6 +116,7 @@ function assertFullPayload(payload: Row): ConvertFullData {
   if (data.companyEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.companyEmail)) throw incomplete('公司邮箱格式不正确');
 
   const profile = requiredText(payload, 'companyProfile', '企业简介');
+  if (profile.length < 50) throw incomplete('企业简介不能少于 50 字');
   if (profile.length > 1000) throw incomplete('企业简介不能超过 1000 字');
   data.companyProfile = profile;
 

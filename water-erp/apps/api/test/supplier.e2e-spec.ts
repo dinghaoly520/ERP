@@ -132,7 +132,7 @@ describe('Supplier (e2e)', () => {
         registeredAddress: '测试地址',
         businessScope: '测试范围',
         establishedDate: '2010-01-01',
-        companyProfile: 'E2E 测试企业简介。',
+        companyProfile: 'E2E 测试企业简介：主营水利水电工程施工，具备大型项目施工管理经验，业务覆盖河道整治与市政供排水工程。',
         username: orphanUsername,
         displayName: '孤儿测试',
         password: 'Test1234', // 注册 2.0 口令强度（≥8 位含字母数字）
@@ -193,7 +193,7 @@ describe('Supplier (e2e)', () => {
       registeredAddress: '成都市高新区',
       businessScope: '水利工程',
       establishedDate: '2010-01-01',
-      companyProfile: 'E2E 测试企业简介。',
+      companyProfile: 'E2E 测试企业简介：主营水利水电工程施工，具备大型项目施工管理经验，业务覆盖河道整治与市政供排水工程。',
       displayName: 'E2E Token 轨',
       password: 'Test1234',
       registrationPhone: phone,
@@ -393,7 +393,7 @@ describe('Supplier (e2e)', () => {
       registeredAddress: '成都市高新区',
       businessScope: '水利工程',
       establishedDate: '2010-01-01',
-      companyProfile: 'E2E 测试企业简介。',
+      companyProfile: 'E2E 测试企业简介：主营水利水电工程施工，具备大型项目施工管理经验，业务覆盖河道整治与市政供排水工程。',
       displayName: '赵六',
       password: 'Test1234',
       email: 'corr-e2e@test.com',
@@ -500,7 +500,7 @@ describe('Supplier (e2e)', () => {
           legalPersonIdCard,
           registeredAddress: '成都市高新区',
           businessScope: '水利工程',
-          companyProfile: '已补正',
+          companyProfile: 'E2E 测试企业简介：主营水利水电工程施工，具备大型项目施工管理经验，业务覆盖河道整治与市政供排水工程。',
           contacts: [{ name: '赵六', phone, idCard: contactIdCard, isPrimary: true }],
           qualifications: [{ type: '营业执照', name: '企业法人营业执照', fileUrl }],
           tags: ['物资供应', '工程服务'],
@@ -510,7 +510,7 @@ describe('Supplier (e2e)', () => {
       expect(await prisma.supplier.findUnique({ where: { creditCode } })).toMatchObject({
         status: 'PENDING',
         reviewStage: 'STAFF', // 补正后回到被退回的那一级
-        companyProfile: '已补正',
+        companyProfile: 'E2E 测试企业简介：主营水利水电工程施工，具备大型项目施工管理经验，业务覆盖河道整治与市政供排水工程。',
       });
 
       // 7. 驳回（真实 reject 端点触发 purgeRejectedSupplier 数据最小化清洗）——同样由 STAFF 级的同公司 staff 操作
@@ -696,7 +696,7 @@ describe('Supplier (e2e)', () => {
       registeredAddress: '测试地址',
       businessScope: '测试范围',
       establishedDate: '2010-01-01',
-      companyProfile: 'E2E 测试企业简介。',
+      companyProfile: 'E2E 测试企业简介：主营水利水电工程施工，具备大型项目施工管理经验，业务覆盖河道整治与市政供排水工程。',
       username: 'ignored', // 注册强制 username=统一社会信用代码，此值被忽略
       displayName: '查重引导',
       password: 'Test1234',
