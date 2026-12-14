@@ -185,7 +185,9 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
     fieldConfig: OpeningFieldDef[];
     /** A-113：动态字段值（非法定键；重录时预填既有记录回读值） */
     customFields: Record<string, string>;
-  }>({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {} });
+    /** 附加唱标项是否来自供应商加密承诺（true = 只读公布，false = 存量旧信封回退手填） */
+    customFieldsReadOnly: boolean;
+  }>({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {}, customFieldsReadOnly: false });
   const [bidBondAssetId, setBidBondAssetId] = useState<string | null>(null);
   const [recordEntryLoading, setRecordEntryLoading] = useState(false);
   const [serverTimeOffset, setServerTimeOffset] = useState(0);
@@ -410,6 +412,8 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
   const recordTableColSpan = tableFields.length + 3; // 供应商 + 字段列 + 确认状态 + 操作
   // A-113：录入弹窗字段序——draft 拉取后为 draft.fieldConfig（T2 随草稿下发），此前兜底项目配置/默认四字段
   const entryFields = recordDraft.fieldConfig.length ? recordDraft.fieldConfig : tableFields;
+  const dynamicEntryFields = entryFields.filter(f => !isStatutoryKey(f.key));
+  const sealedCustomReadOnly = Boolean(recordEntry?.readOnly && recordDraft.customFieldsReadOnly);
 
   /** 开标完成判定（口径对齐后端可评供应商过滤集 bid.service.ts）：
    *  - 参标家 = 已投递（submitStatus='已提交'）——未投递（待提交）与已撤回均排除出全集，
@@ -520,7 +524,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
     if (recordEntryLoading) return; // C2（第四波补）：行级禁用后防弹窗目标切换竞态（同 openAdjudge 款）
     const dualReadOnly = isDualV3(s.envelopeVersion ?? (project.suppliers.find(x => x.id === s.id)?.envelopeVersion));
     setRecordEntry({ bidSupplierId: s.id, supplierName: s.supplierName, reentry, readOnly: dualReadOnly });
-    setRecordDraft({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {} });
+    setRecordDraft({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {}, customFieldsReadOnly: false });
     setBidBondAssetId(null);
     setRecordEntryLoading(true);
     try {
@@ -537,10 +541,11 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
           bondCompliance: draft.bondCompliance ?? null,
           fieldConfig,
           customFields: draft.customFields ?? {},
+          customFieldsReadOnly: Boolean(draft.customFieldsReadOnly),
         });
         setBidBondAssetId(draft.bidBondAssetId ?? null);
       } else {
-        setRecordDraft(d => ({ ...d, fieldConfig }));
+        setRecordDraft(d => ({ ...d, fieldConfig, customFieldsReadOnly: Boolean(draft.customFieldsReadOnly) }));
       }
     } catch { /* 预填失败不阻断手填 */ }
     finally { setRecordEntryLoading(false); }
@@ -557,26 +562,31 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
       toast.error('请完整填写唱标信息'); return;
     }
     // A-113：动态字段校验（法定四字段校验在上方，保持既有文案零漂移）——
-    // required 空→提示含 label；number 与后端正则同源轻校验（服务端 400 为准）
-    const dynamicFields = entryFields.filter(f => !isStatutoryKey(f.key));
-    const missingLabels = dynamicFields
-      .filter(f => f.required && !(recordDraft.customFields[f.key] ?? '').trim())
-      .map(f => f.label);
-    if (missingLabels.length > 0) {
-      toast.error(`请填写「${missingLabels.join('」「')}」`); return;
-    }
-    const badNumber = dynamicFields.find(f => f.type === 'number'
-      && (recordDraft.customFields[f.key] ?? '').trim() !== ''
-      && !/^-?\d+(\.\d+)?$/.test((recordDraft.customFields[f.key] ?? '').trim()));
-    if (badNumber) {
-      toast.error(`「${badNumber.label}」须为数值`); return;
+    // 供应商已随加密承诺提交附加唱标项（sealedCustomReadOnly）时跳过动态项校验且不传 customFields，
+    // 由后端沿用加密承诺权威值；存量旧信封（customFieldsReadOnly=false）保持原有主持人人工补录校验。
+    const dynamicFields = dynamicEntryFields;
+    if (!sealedCustomReadOnly) {
+      const missingLabels = dynamicFields
+        .filter(f => f.required && !(recordDraft.customFields[f.key] ?? '').trim())
+        .map(f => f.label);
+      if (missingLabels.length > 0) {
+        toast.error(`请填写「${missingLabels.join('」「')}」`); return;
+      }
+      const badNumber = dynamicFields.find(f => f.type === 'number'
+        && (recordDraft.customFields[f.key] ?? '').trim() !== ''
+        && !/^-?\d+(\.\d+)?$/.test((recordDraft.customFields[f.key] ?? '').trim()));
+      if (badNumber) {
+        toast.error(`「${badNumber.label}」须为数值`); return;
+      }
     }
     const customFields: Record<string, string> = {};
-    for (const f of dynamicFields) customFields[f.key] = (recordDraft.customFields[f.key] ?? '').trim();
+    if (!sealedCustomReadOnly) {
+      for (const f of dynamicFields) customFields[f.key] = (recordDraft.customFields[f.key] ?? '').trim();
+    }
     try {
       await enterOpeningRecord(projectId, {
         bidSupplierId: recordEntry.bidSupplierId, amount, period, qualityTarget, bondStatus,
-        customFields: dynamicFields.length > 0 ? customFields : undefined,
+        customFields: !sealedCustomReadOnly && dynamicFields.length > 0 ? customFields : undefined,
         confirmSealedPrice: confirmSealedPrice || undefined, confirmSealedPeriod: confirmSealedPeriod || undefined,
       });
       toast.success('唱标信息已录入，待供应商确认');
@@ -1489,13 +1499,15 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
             </h3>
             <p className="mt-1 text-xs text-[color:var(--muted-foreground)]">
               {recordEntry.readOnly
-                ? '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定与自定义字段。'
+                ? (sealedCustomReadOnly || dynamicEntryFields.length === 0
+                  ? '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定。'
+                  : '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定与自定义字段。')
                 : `据解密后的投标内容填写，提交后${recordEntry.reentry ? '覆盖原开标记录，供应商尚未确认' : '生成开标记录，待供应商确认'}。`}
             </p>
             {recordEntry.readOnly && (
               <>
-                {/* 裁定③（2026-11-12，bug#60）：顶部只读摘要区——法定唱标值以只读值块呈现
-                    （裁定①：查看态不再复用录入表单控件渲染法定字段），主持人下方仅补充可编辑项 */}
+                {/* 裁定③（2026-11-12，bug#60）：顶部只读摘要区——法定唱标值及（新提交）加密承诺附加唱标项以只读值块呈现
+                    （裁定①：查看态不再复用录入表单控件渲染已密封字段），主持人下方仅补充可编辑项 */}
                 <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-[oklch(0.71_0.11_164_/_0.10)] px-3 py-2 text-[11px] font-semibold text-[var(--success)]">
                   <ShieldCheck size={13} strokeWidth={1.75} />
                   来自加密承诺 · 自动公布
@@ -1516,6 +1528,21 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                       </div>
                     );
                   })}
+                  {sealedCustomReadOnly && dynamicEntryFields.map(f => {
+                    const v = recordDraft.customFields[f.key] ?? '';
+                    return (
+                      <div key={f.key} className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
+                          {f.label}
+                        </div>
+                        <div
+                          title={v.trim() ? v : undefined}
+                          className={`mt-1 truncate text-sm font-bold text-[color:var(--foreground)] ${f.type === 'number' ? 'font-mono tabular-nums' : ''}`}>
+                          {v.trim() || '—'}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -1529,6 +1556,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
             <div className={recordEntry.readOnly ? 'mt-2 grid grid-cols-2 gap-3' : 'mt-4 grid grid-cols-2 gap-3'}>
               {entryFields.map(f => {
                 if (recordEntry.readOnly && isStatutoryKey(f.key) && f.key !== 'bondStatus') return null; // 裁定①：法定字段已上移只读摘要区
+                if (sealedCustomReadOnly && !isStatutoryKey(f.key)) return null; // 加密承诺附加唱标项已上移只读摘要区，不可由主持人改写
                 if (isStatutoryKey(f.key)) {
                   // 法定四键：label 用配置（amount 恒为金额，单位后缀随轨道口径——dual-v2 预填为万元，
                   // 旧轨为元；表单标错单位是主持人录入歧义的源头，2026-09-14）
@@ -1605,7 +1633,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
             <div className="mt-5 flex justify-end gap-3">
               <button type="button" onClick={() => setRecordEntry(null)}
                 className="neu-btn-soft h-[38px] text-xs">取消</button>
-              <button type="button" onClick={() => void handleEnterRecord()}
+              <button type="button" onClick={() => void handleEnterRecord()} disabled={recordEntryLoading}
                 className="neu-btn-primary is-water !h-[38px] text-xs">{recordEntry.readOnly ? '保存补充信息' : '提交唱标'}</button>
             </div>
           </div>
