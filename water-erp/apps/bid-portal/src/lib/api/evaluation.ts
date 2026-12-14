@@ -36,7 +36,7 @@ export function startEvaluation(bidProjectId: string, evaluationHours?: number) 
   return api.post<{ stage: BidStage }>(`/bid/projects/${bidProjectId}/start-evaluation`, { evaluationHours });
 }
 
-/** 评标延期审批（leader/admin/bid_host）：在现有截止时间上累加小时数，写入监督日志（中风险）+ 审计日志 */
+/** 评标延期审批（admin 或本项目被指派主持人）：在现有截止时间上累加小时数，写入监督日志（中风险）+ 审计日志 */
 export function extendEvaluation(bidProjectId: string, dto: { extendHours: number; reason: string }) {
   return api.post<{ evaluationDeadline: string }>(`/bid/projects/${bidProjectId}/extend-evaluation`, dto);
 }

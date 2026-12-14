@@ -1149,8 +1149,8 @@ export class BidController {
   }
 
   @Post('projects/:id/extend-evaluation')
-  @Roles('leader', 'admin', 'bid_host')
-  @UseGuards(AssignedHostGuard) // 裁定2 A 档（复审追加）：唯一调用面=:3007 evaluation-view（仅被指派者/admin 可达）；未来 :3005 审批面出现须重审分档（覆盖锁会拦）
+  @Roles('admin', 'bid_host', 'leader', 'staff')
+  @UseGuards(AssignedHostGuard) // 裁定2 A 档（复审追加）：唯一调用面=:3007 evaluation-view（仅被指派者/admin 可达，含被指派的 staff）；未来 :3005 审批面出现须重审分档（覆盖锁会拦）
   @ApiOperation({ summary: '审批延期评标（延长 evaluationDeadline）' })
   extendEvaluation(
     @Param('id') id: string,
