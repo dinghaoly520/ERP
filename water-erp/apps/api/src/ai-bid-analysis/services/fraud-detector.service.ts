@@ -1,7 +1,10 @@
 // apps/api/src/ai-bid-analysis/services/fraud-detector.service.ts
 import { Injectable, Logger } from '@nestjs/common';
 import { calculatePriceStatistics, detectPricePattern } from '../utils/price-statistics';
-import { calculateComprehensiveSimilarity } from '../utils/text-similarity';
+import {
+  buildDocumentSimilarityProfile,
+  calculateComprehensiveSimilarityAboveThreshold,
+} from '../utils/text-similarity';
 import type {
   FraudIndicators,
   FraudIndicator,
@@ -54,7 +57,7 @@ export class FraudDetectorService {
     this.detectPricePatterns(bidders, indicators);
     this.detectPriceStructureSimilarity(bidders, indicators);
     this.detectContactOverlap(bidders, indicators);
-    this.detectDocumentSimilarity(bidders, indicators);
+    await this.detectDocumentSimilarity(bidders, indicators);
     this.detectDocumentMetadataConsistency(bidders, indicators);
 
     const summary = this.generateSummary(indicators);
@@ -222,22 +225,33 @@ export class FraudDetectorService {
     });
   }
 
-  private detectDocumentSimilarity(bidders: BidderData[], indicators: FraudIndicator[]): void {
-    const biddersWithText = bidders
+  private async detectDocumentSimilarity(bidders: BidderData[], indicators: FraudIndicator[]): Promise<void> {
+    // O(N) 一次预处理特征，避免 20 家两两比对时重复切 3-gram 与统计字符频次
+    const biddersWithProfiles = bidders
       .filter((b) => b.text && b.text.length > 100)
       .slice(0, MAX_BIDDERS_FOR_SIMILARITY)
       .map((bidder) => ({
         ...bidder,
-        text: bidder.text!.slice(0, MAX_TEXT_LENGTH),
+        profile: buildDocumentSimilarityProfile(bidder.text!.slice(0, MAX_TEXT_LENGTH)),
       }));
 
-    for (let i = 0; i < biddersWithText.length; i++) {
-      for (let j = i + 1; j < biddersWithText.length; j++) {
-        const b1 = biddersWithText[i];
-        const b2 = biddersWithText[j];
-        const similarity = calculateComprehensiveSimilarity(b1.text, b2.text);
+    let pairCount = 0;
+    for (let i = 0; i < biddersWithProfiles.length; i++) {
+      for (let j = i + 1; j < biddersWithProfiles.length; j++) {
+        const b1 = biddersWithProfiles[i];
+        const b2 = biddersWithProfiles[j];
+        const similarity = await calculateComprehensiveSimilarityAboveThreshold(
+          b1.profile,
+          b2.profile,
+          0.7,
+        );
+        pairCount += 1;
+        // 即便大量候选被剪枝跳过 LCS，每 16 对仍让出一次事件循环，防 190 对循环饿死 BullMQ 续锁
+        if (pairCount % 16 === 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
 
-        if (similarity.overall > 0.7) {
+        if (similarity) {
           const severity: FraudIndicator['severity'] = similarity.overall > 0.9 ? 'high' : 'medium';
           indicators.push(
             this.createIndicator({
