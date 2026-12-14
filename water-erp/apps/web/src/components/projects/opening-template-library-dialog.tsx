@@ -375,7 +375,7 @@ export function OpeningTemplateLibraryDialog({
                           onClick={() => startEdit(t)}
                           title="编辑模板"
                           aria-label="编辑模板"
-                          className="neu-btn-xs !w-[30px] justify-center !p-0"
+                          className="neu-btn-xs !h-[30px] !w-[30px] justify-center !p-0"
                         >
                           <Pencil size={13} strokeWidth={1.5} />
                         </button>
@@ -385,7 +385,7 @@ export function OpeningTemplateLibraryDialog({
                           disabled={t.isActive}
                           title={t.isActive ? '生效中不可删' : '删除模板'}
                           aria-label="删除模板"
-                          className="neu-btn-xs is-danger !w-[30px] justify-center !p-0"
+                          className="neu-btn-xs is-danger !h-[30px] !w-[30px] justify-center !p-0"
                         >
                           <Trash2 size={13} strokeWidth={1.5} />
                         </button>

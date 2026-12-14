@@ -172,7 +172,7 @@ export function OpeningFieldEditor({
 
         {/* 折叠改名区（仅未锁定时展开） */}
         {!locked && renameOpen && (
-          <div className="space-y-2.5 rounded-xl bg-[var(--accent-soft)] px-3.5 py-3">
+          <div className="space-y-2.5 rounded-xl bg-[var(--surface)] px-3.5 py-3 shadow-[inset_0_1px_0_oklch(1_0_0_/_0.75)]">
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {statutoryFields.map((f) => {
                 const defaultName = STATUTORY_DEFAULT_LABELS[f.key as StatutoryOpeningKey];
@@ -297,7 +297,7 @@ export function OpeningFieldEditor({
                       <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
-                          className="neu-btn-xs !w-[30px] justify-center !p-0"
+                          className="neu-btn-xs !h-[30px] !w-[30px] justify-center !p-0"
                           title="上移"
                           aria-label="上移"
                           disabled={idx === 0}
@@ -307,7 +307,7 @@ export function OpeningFieldEditor({
                         </button>
                         <button
                           type="button"
-                          className="neu-btn-xs !w-[30px] justify-center !p-0"
+                          className="neu-btn-xs !h-[30px] !w-[30px] justify-center !p-0"
                           title="下移"
                           aria-label="下移"
                           disabled={idx === extraFields.length - 1}
@@ -317,7 +317,7 @@ export function OpeningFieldEditor({
                         </button>
                         <button
                           type="button"
-                          className="neu-btn-xs is-danger !w-[30px] justify-center !p-0"
+                          className="neu-btn-xs is-danger !h-[30px] !w-[30px] justify-center !p-0"
                           title="删除"
                           aria-label="删除"
                           onClick={() => removeCustom(f.key)}
