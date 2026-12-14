@@ -81,16 +81,16 @@ describe('assembleStageSources（步骤分析过程数据装配）', () => {
 
     // 名册：组长第一、正选在前、候补在后；含公司/专业/职称/角色/回执/签到/补抽
     expect(data.roster ?? data.facts.join('\n')).toContain('张三（地质部/岩土工程/高级工程师/正选·组长/已确认/已签到）');
-    expect(data.facts.join('\n')).toContain('李四（四川水发建设/园林/工程师/正选/已婉拒）');
+    expect(data.facts.join('\n')).toContain('李四（四川水发建设/园林/工程师/正选/已拒绝）');
     expect(data.facts.join('\n')).toContain('王五（设计院/造价/候补/待回复/补抽）');
     // 结论素材：组成 + 回执 + 签到
     expect(data.conclusions.join('\n')).toContain('最终评标委员会 3 人：组长 1 人、正选 2 人、候补 1 人、需求方代表 0 人');
-    expect(data.conclusions.join('\n')).toContain('确认 1 人、婉拒 1 人、待回复 1 人（尚有待回复成员，组建未完毕）');
+    expect(data.conclusions.join('\n')).toContain('确认 1 人、拒绝 1 人、待回复 1 人（尚有待回复成员，组建未完毕）');
     expect(data.conclusions.join('\n')).toContain('评标签到 1/3');
     // 时间线：抽取确认带人名与方式 + 递补/代变更轨迹
     expect(data.timeline.join('\n')).toContain('2026-11-22 09:00 抽取确认：张三、李四 等 2 人（随机抽取，候选池 4 人）');
     expect(data.timeline.join('\n')).toContain('赵六 递补转正（候补→正选）');
-    expect(data.timeline.join('\n')).toContain('钱七 经办代变更：已确认→已婉拒（经办：经办甲），理由：专家临时有事');
+    expect(data.timeline.join('\n')).toContain('钱七 经办代变更：已确认→已拒绝（经办：经办甲），理由：专家临时有事');
     // 跨公司白名单外留痕入事实
     expect(data.facts.join('\n')).toContain('跨公司白名单外抽中 1 人（告警留痕放行）');
   });

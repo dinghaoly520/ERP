@@ -73,7 +73,7 @@ export default function ExpertProjectsPage() {
             <div className="page-hero__icon"><ClipboardList size={17} strokeWidth={1.5} /></div>
             <div>
               <div className="page-hero__title">评标项目</div>
-              <div className="page-hero__sub">分配给您的招投标项目 · 身份核验 · 回避确认 · 独立打分</div>
+              <div className="page-hero__sub">分配给您的投标项目 · 身份核验 · 回避确认 · 独立打分</div>
             </div>
           </div>
           <div className="page-hero__right">

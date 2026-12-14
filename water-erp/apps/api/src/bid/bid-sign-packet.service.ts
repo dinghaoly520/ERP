@@ -159,7 +159,7 @@ export class BidSignPacketService {
       throw new BadRequestException({
         error: expert.invitationStatus === 'pending'
           ? '该正选专家从未确认邀请（非实际评标专家），不入签字名册；如需其参评须先完成邀请确认并重新生成签字包'
-          : '已婉拒正选不入签字名册（2026-10-27 名册除名口径）',
+          : '已拒绝正选不入签字名册（2026-10-27 名册除名口径）',
         code: 'SIGN_EXPERT_NOT_CONFIRMED',
       });
     }
@@ -296,7 +296,7 @@ export class BidSignPacketService {
       throw new BadRequestException({
         error: expert.invitationStatus === 'pending'
           ? '该正选专家从未确认邀请（非实际评标专家），不入签字名册；如需其参评须先完成邀请确认并重新生成签字包'
-          : '已婉拒正选不入签字名册（2026-10-27 名册除名口径）',
+          : '已拒绝正选不入签字名册（2026-10-27 名册除名口径）',
         code: 'SIGN_EXPERT_NOT_CONFIRMED',
       });
     }

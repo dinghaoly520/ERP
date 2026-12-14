@@ -862,7 +862,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                         })();
                       }}
                       disabled={exportBusy}
-                      title="生成 PDF 证明材料：本次专家抽取方式细节 + 各轮接受/婉拒记录 + 正选/候补专家详情表"
+                      title="生成 PDF 证明材料：本次专家抽取方式细节 + 各轮接受/拒绝记录 + 正选/候补专家详情表" /* copy-lint-allow: 按钮有可见文字「导出专家抽取情况」，这句只是悬浮补充说明（原行在基线，本次只改术语） */
                       className="neu-btn-soft !h-[32px] !text-xs"
                     >
                       {exportBusy ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />}
@@ -953,7 +953,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                                   <td className="text-[var(--muted-foreground)]">{resolveTitle(e) || '—'}</td>
                                   <td>
                                     {e.invitationStatus === 'declined'
-                                      ? (isAlt ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)
+                                      ? <StatusBadge tone={isAlt ? 'gray' : 'red'}>已拒绝</StatusBadge>
                                       : isAlt ? <StatusBadge tone="orange">候补</StatusBadge>
                                       : reExtracted ? <StatusBadge tone="purple">补抽</StatusBadge>
                                       : <StatusBadge tone="blue">正选</StatusBadge>}
@@ -1034,7 +1034,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                         <div className="neu-icon-well flex h-12 w-12 items-center justify-center rounded-2xl">
                           <UserRound size={20} className="text-[var(--muted-foreground)]" />
                         </div>
-                        <p className="text-sm text-[var(--muted-foreground)]">无可用候补专家（已婉拒或已被递补）</p>
+                        <p className="text-sm text-[var(--muted-foreground)]">无可用候补专家（已拒绝或已被递补）</p>
                       </div>
                     ) : replaceModalAlt ? (
                       (() => {

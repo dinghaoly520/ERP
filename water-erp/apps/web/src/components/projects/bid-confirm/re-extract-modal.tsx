@@ -241,7 +241,7 @@ export function ReExtractModal({
       // 1. 原专家代婉拒（已婉拒/本会话已标记的跳过）——理由固定，席位随之空出
       const st = sessionTarget ?? target;
       if (st && !st.alreadyDeclined && !targetMarkedRef.current) {
-        await proxyMarkExpertInvitation(project.id, st.userId, 'declined', '原专家无法到场，开标确认页发起补抽');
+        await proxyMarkExpertInvitation(project.id, st.userId, 'declined', '原专家拒绝参加，开标确认页发起补抽');
         targetMarkedRef.current = true;
       }
       // 2. 入库（append 正选·待回复，source='RE_EXTRACT' 显式标记补抽来源）——
@@ -277,7 +277,7 @@ export function ReExtractModal({
       await proxyMarkExpertInvitation(project.id, candidate.userId, target, declineReason.trim());
       setCandidateStatus(target);
     } catch (e) {
-      setError(userFacingMessage(e, target === 'confirmed' ? '代为确认失败' : '代为婉拒失败'));
+      setError(userFacingMessage(e, target === 'confirmed' ? '代为确认失败' : '代为拒绝失败'));
     } finally {
       setBusy(false);
     }
@@ -310,7 +310,7 @@ export function ReExtractModal({
       closeOnEsc={!busy && !extracting}
       size="md"
       title={`补抽专家 · 第 ${round} 轮`}
-      description={`替换无法到场的 ${(sessionTarget ?? target).name} · 短信通知后由专家确认，婉拒可继续补抽`}
+      description={`替换已拒绝的 ${(sessionTarget ?? target).name} · 短信通知后由专家确认，拒绝可继续补抽`}
       footer={
         <>
           <button onClick={() => { (phase === 'status' || prevRounds.length > 0) ? onClose() : onReset(); }} disabled={busy || extracting} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">{phase === 'status' || prevRounds.length > 0 ? '暂关（可恢复）' : '取消'}</button>
@@ -348,9 +348,9 @@ export function ReExtractModal({
           <UserRound size={16} className="shrink-0 text-[var(--muted-foreground)]" />
           <div className="min-w-0 flex-1">
             <span className="text-sm font-bold text-[var(--foreground)]">{st.name}</span>
-            <span className="ml-2 text-[11px] text-[var(--muted-foreground)]">无法到场 · 确认补抽后自动登记婉拒并释放席位</span>
+            <span className="ml-2 text-[11px] text-[var(--muted-foreground)]">已拒绝 · 确认补抽后自动登记拒绝并释放席位</span>
           </div>
-          {st.alreadyDeclined || targetMarkedRef.current ? <StatusBadge tone="red">无法到场</StatusBadge> : <StatusBadge tone="gray">待释放</StatusBadge>}
+          {st.alreadyDeclined || targetMarkedRef.current ? <StatusBadge tone="red">已拒绝</StatusBadge> : <StatusBadge tone="gray">待释放</StatusBadge>}
         </div>
           );
         })()}
@@ -366,7 +366,7 @@ export function ReExtractModal({
                 <div key={r.userId} className="bc-reextract-carved flex items-center gap-3 rounded-[12px] px-4 py-2.5">
                   <span className="shrink-0 text-[11px] font-bold text-[var(--muted-foreground)]">第 {r.roundNo} 轮</span>
                   <span className="shrink-0 text-sm font-bold text-[var(--foreground)]">{r.name}</span>
-                  <StatusBadge tone="red">已婉拒</StatusBadge>
+                  <StatusBadge tone="red">已拒绝</StatusBadge>
                   {reason && (
                     <span className="ml-auto min-w-0 flex-1 truncate text-right text-[11px] text-[var(--muted-foreground)]" title={reason}>理由：{reason}</span>
                   )}
@@ -438,21 +438,21 @@ export function ReExtractModal({
                 <span className="text-sm font-bold text-[var(--foreground)]">{candidate.name}</span>
                 {candidateStatus === 'confirmed' && <StatusBadge tone="green">确认参加</StatusBadge>}
                 {candidateStatus === 'pending' && <StatusBadge tone="blue">待回复</StatusBadge>}
-                {candidateStatus === 'declined' && <StatusBadge tone="red">已婉拒</StatusBadge>}
+                {candidateStatus === 'declined' && <StatusBadge tone="red">已拒绝</StatusBadge>}
               </div>
               <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
-                {candidateStatus === 'pending' && '短信已发送——专家可点击链接自答；电话核实后也可代为确认（补抽即完成）或代为婉拒（继续补抽）'}
+                {candidateStatus === 'pending' && '短信已发送——专家可点击链接自答；电话核实后也可代为确认（补抽即完成）或代为拒绝（继续补抽）'}
                 {candidateStatus === 'confirmed' && '该专家已确认参加，补抽完成'}
-                {candidateStatus === 'declined' && '该专家无法到场——可继续补抽下一轮'}
+                {candidateStatus === 'declined' && '该专家已拒绝——可继续补抽下一轮'}
               </div>
             </div>
             {candidateStatus === 'pending' && (
               <label className="block">
-                <span className="text-xs font-semibold text-[var(--muted-foreground)]">代回应理由（电话核实后代为确认或代为婉拒，至少 5 个字）</span>
-                <input value={declineReason} onChange={e => setDeclineReason(e.target.value)} placeholder="如：电话核实本人出差无法到场" className="workbench-input mt-1.5 !h-[38px] w-full !text-[13px]" />
+                <span className="text-xs font-semibold text-[var(--muted-foreground)]">代回应理由（电话核实后代为确认或代为拒绝，至少 5 个字）</span>
+                <input value={declineReason} onChange={e => setDeclineReason(e.target.value)} placeholder="如：电话核实本人出差拒绝参加" className="workbench-input mt-1.5 !h-[38px] w-full !text-[13px]" />
                 <div className="mt-2 flex items-center gap-2">
                   <button onClick={() => void handleProxyMark('confirmed')} disabled={busy} className="neu-btn-xs is-success">代为确认</button>
-                  <button onClick={() => void handleProxyMark('declined')} disabled={busy} className="neu-btn-xs is-danger">代为婉拒</button>
+                  <button onClick={() => void handleProxyMark('declined')} disabled={busy} className="neu-btn-xs is-danger">代为拒绝</button>
                 </div>
               </label>
             )}

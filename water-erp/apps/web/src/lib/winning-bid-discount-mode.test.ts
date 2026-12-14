@@ -41,9 +41,9 @@ test("表单 BidderEditor：两行头部（标题一行；公示列选择器+操
   assert.ok(rowStart > headerStart && rowStart < buttonsAt, "第二行：选择器与按钮同排");
 });
 
-test("表单：行输入占位符跟随模式（评审报价（元）↔折扣比例（如 13%）↔综合评分（如 92.5））；带入按模式取分/报价", () => {
+test("表单：行输入占位符跟随模式（投标报价（元）↔折扣比例（如 13%）↔综合评分（如 92.5））；带入按模式取分/报价", () => {
   assert.ok(
-    dialog.includes('placeholder={scoreMode ? "综合评分（如 92.5）" : discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}'),
+    dialog.includes('placeholder={scoreMode ? "综合评分（如 92.5）" : discountMode ? "折扣比例（如 13%）" : "投标报价（元）"}'),
     "占位符随三模式切换",
   );
   assert.ok(dialog.includes("wantScore"), "从评标结果带入按模式取 totalScore/bidPrice");

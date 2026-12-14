@@ -140,7 +140,7 @@ export function ExpertInfoField({ value, bidProjectId, pmItemId }: { value: stri
                   <td style={{ paddingTop: 6, paddingBottom: 6, verticalAlign: 'top' }}>
                     <div className="flex flex-col items-center gap-0.5">
                       {e.invitationStatus === 'confirmed' ? <StatusBadge tone="green">确认参加</StatusBadge>
-                        : e.invitationStatus === 'declined' ? (e.expertRole === '候补' ? <StatusBadge tone="gray">已婉拒</StatusBadge> : <StatusBadge tone="red">无法到场</StatusBadge>)
+                        : e.invitationStatus === 'declined' ? <StatusBadge tone={e.expertRole === '候补' ? 'gray' : 'red'}>已拒绝</StatusBadge>
                         : <StatusBadge tone="blue">{e.expertRole === '候补' ? '待命' : '待回复'}</StatusBadge>}
                       {e.rsvpRespondedAt && (
                         <span className="text-[10px] leading-4 text-[color:var(--muted-foreground)] tabular-nums">

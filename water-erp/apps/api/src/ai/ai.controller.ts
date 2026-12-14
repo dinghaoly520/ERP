@@ -301,7 +301,7 @@ export class AiController {
    *  无文件仅按编写内容；documentType 可缺省（由 BP 采购方式推导）。 */
   @Throttle({ default: { ttl: 60_000, limit: 3 } })
   @Post('scoring-standard-generate')
-  @ApiOperation({ summary: 'AI生成综合评分法评审标准（编写内容为主，有采购文件则综合文件生成）' })
+  @ApiOperation({ summary: 'AI生成综合评分法的评分标准（编写内容为主，有采购文件则综合文件生成）' })
   @Roles('admin', 'bid_host', 'leader', 'staff')
   async generateScoringStandard(@Body() payload: ScoringStandardGenerateDto) {
     let documentType = payload.documentType;

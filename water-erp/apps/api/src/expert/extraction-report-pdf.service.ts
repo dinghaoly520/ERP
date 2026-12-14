@@ -224,7 +224,7 @@ export class ExtractionReportPdfService {
       merit_best: '综合择优（按履职评价/偏离度/负荷等综合评分排序择定）',
       manual: '专家选取（工作人员按需求手动选定）',
     };
-    const stCn = (s: string) => (s === 'confirmed' ? '已确认参加' : s === 'declined' ? '已婉拒' : '待回复');
+    const stCn = (s: string) => (s === 'confirmed' ? '已确认参加' : s === 'declined' ? '已拒绝' : '待回复');
     const actorCn = (a: string | null) => (a === 'EXPERT' ? '专家本人回复' : a === 'STAFF' ? '工作人员代回应' : a === 'SYSTEM' ? '系统（超时/递补）' : '—');
     const actorShort = (a: string | null) => (a === 'EXPERT' ? '本人回复' : a === 'STAFF' ? '代回应' : a === 'SYSTEM' ? '系统' : '—');
     const fmt = (d: Date | null | undefined) => (d ? new Date(d).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -363,7 +363,7 @@ export class ExtractionReportPdfService {
 
     /* ── 三、抽取结果与流转：各轮选定人员及当前状态 ── */
     const resultSection: any[] = [
-      { text: '各轮人员表中的「当前状态」为导出时刻的最新邀请状态（已确认/已婉拒/待回复/已移出名册）。', fontSize: 9, color: '#666666', margin: [0, 0, 0, 6] },
+      { text: '各轮人员表中的「当前状态」为导出时刻的最新邀请状态（已确认/已拒绝/待回复/已移出名册）。', fontSize: 9, color: '#666666', margin: [0, 0, 0, 6] },
     ];
     for (let i = 0; i < extractionEvents.length; i++) {
       const ev = extractionEvents[i];
@@ -379,7 +379,7 @@ export class ExtractionReportPdfService {
       if (meta.kind === 'alt') {
         const altRef = activeAlts.length > 0
           ? `实际选定候补 ${altNames.length} 名（${altNames.join('、')}），候补当前状态见「五、候补专家名单」。`
-          : `实际选定候补 ${altNames.length} 名（${altNames.join('、')}），均已婉拒或移出，名册无在册候补。`;
+          : `实际选定候补 ${altNames.length} 名（${altNames.join('、')}），均已拒绝或移出，名册无在册候补。`;
         resultSection.push({ text: `${meta.title}：${altRef}`, fontSize: 10, margin: [0, i === 0 ? 2 : 8, 0, 3] });
         continue;
       }
@@ -499,7 +499,7 @@ export class ExtractionReportPdfService {
       SWAP_IN: '替换换入',
       RE_EXTRACT_CREATED: '补抽入库',
     };
-    const stShort = (s2: string | null) => (s2 === 'confirmed' ? '已确认' : s2 === 'declined' ? '已婉拒' : s2 === 'pending' ? '待回复' : s2 ?? '');
+    const stShort = (s2: string | null) => (s2 === 'confirmed' ? '已确认' : s2 === 'declined' ? '已拒绝' : s2 === 'pending' ? '待回复' : s2 ?? '');
     const actorOfLog = (l: { actorType: string; actorName: string | null }) =>
       l.actorType === 'EXPERT' ? '专家本人' : l.actorType === 'STAFF' ? `工作人员${l.actorName ? `（${l.actorName}）` : ''}` : '系统';
     type TlRow = { at: Date; name: string; action: string; actor: string; note: string; toStatus?: string | null; fromStatus?: string | null; fromRole?: string | null; toRole?: string | null; reason?: string | null };
@@ -539,19 +539,19 @@ export class ExtractionReportPdfService {
     /* ── 七、已婉拒/无法到场人员（当前口径汇总，含婉拒方式与理由） ── */
     const declinedAll = roster.filter(r => r.invitationStatus === 'declined');
     const declinedSection: any[] = declinedAll.length === 0 ? [] : [
-      { text: `七、已婉拒/无法到场人员（${declinedAll.length} 名，不占评审席位）`, style: 'h1' },
+      { text: `七、已拒绝人员（${declinedAll.length} 名，不占评标席位）`, style: 'h1' },
       {
         layout: GRID_COMPACT,
         table: {
           headerRows: 1,
           widths: ['*', 96, 92, 86, '*'],
           body: [
-            [th('姓名'), th('曾任/现任角色'), th('婉拒方式'), th('时间'), th('理由')].map(h => h),
+            [th('姓名'), th('曾任/现任角色'), th('拒绝方式'), th('时间'), th('理由')].map(h => h),
             ...declinedAll.map(r => {
               const cf = confirmOf(r);
               return [
                 td(r.expertName, { align: 'left' }),
-                td((r as any).source === 'RE_EXTRACT' ? '补抽候选' : r.expertRole === '候补' ? '候补' : '正选（无法到场）'),
+                td((r as any).source === 'RE_EXTRACT' ? '补抽候选' : r.expertRole === '候补' ? '候补' : '正选（已拒绝）'),
                 td(actorCn(cf.actor)),
                 td(fmtCell(cf.time)),
                 td(r.invitationReason?.trim() ?? '', { align: 'left', size: 8 }),
@@ -560,7 +560,7 @@ export class ExtractionReportPdfService {
           ],
         },
       },
-      { text: '已婉拒人员名单与全部操作轨迹另见第六节时间线；恢复或补抽操作在系统专家抽取页面进行。', fontSize: 8.5, color: '#666666', margin: [0, 2, 0, 0] },
+      { text: '已拒绝人员名单与全部操作轨迹另见第六节时间线；恢复或补抽操作在系统专家抽取页面进行。', fontSize: 8.5, color: '#666666', margin: [0, 2, 0, 0] },
     ];
 
     const alternatesSection: any[] = activeAlts.length === 0 ? [] : [

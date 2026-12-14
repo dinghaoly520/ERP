@@ -154,7 +154,7 @@ export class BidController {
 
   @Post('projects/:id/bond-return')
   @Roles('admin', 'bid_host', 'leader', 'staff')
-  @ApiOperation({ summary: 'C4: 登记响应担保退还/不予退还（项目级·兼容保留——新代码请用逐家端点 bond-return-supplier；不予退还必填理由，记监督日志）' })
+  @ApiOperation({ summary: '登记投标保证金退还/不予退还（项目级·兼容保留——新代码请用逐家端点 bond-return-supplier；不予退还必填理由，记监督日志）' })
   markBondReturned(@Param('id') id: string, @Body() dto: { returned: boolean; reason?: string }) {
     return this.bond.markBondReturned(id, dto);
   }

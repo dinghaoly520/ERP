@@ -2511,7 +2511,7 @@ export class BidService {
       });
       if (nonDeclinedMain > project.committeeSeats) {
         throw new ConflictException({
-          error: `正选在册 ${nonDeclinedMain} 人，超过核定席位数 ${project.committeeSeats} 席——请先在专家确认中代为婉拒多余专家`,
+          error: `正选在册 ${nonDeclinedMain} 人，超过核定席位数 ${project.committeeSeats} 席——请先在专家确认中代为拒绝多余专家`,
           code: 'SEAT_OVERBOOKED',
         });
       }
@@ -5243,8 +5243,8 @@ export class BidService {
                 type: 'BOND_REFUND_DUE',
                 // 标题与日调度扫描通道（scheduler scanBondReturns）统一为「响应担保待退还提醒」
                 // ——2026-10-29 文案治理：双通道（定标即时+每日兜底）此前标题各一词、已漂移
-                title: '响应担保待退还提醒',
-                content: `${project.name}已发出中标通知书，尚有 ${pending.length} 家未中标人的响应担保未登记退还（实施条例第57条：合同签订后5日内退还）：${names}${pending.length > 5 ? '…' : ''}。请在项目管理-合同面板逐家登记退还。`,
+                title: '投标保证金待退还提醒',
+                content: `${project.name}已发出中标通知书，尚有 ${pending.length} 家未中标人的投标保证金未登记退还（实施条例第57条：合同签订后5日内退还）：${names}${pending.length > 5 ? '…' : ''}。请在项目管理-合同面板逐家登记退还。`,
                 // 深链 ID 空间修正（2026-10-09 复核）：/projects?projectId= 按 PMI id 匹配，
                 // 原传 BidProject id 面板永不定位（旧广播同病，现唯一收件人恰是点击人，必须修）
                 link: project.projectManagementItemId ? `/projects?projectId=${project.projectManagementItemId}` : '/projects',
@@ -5292,7 +5292,7 @@ export class BidService {
             await this.notificationService.sendToUser(uid, ['in_app'], {
               type: 'BID_AWARD_RESULT',
               title: `定标结果通知：${project.name}`,
-              content: `项目 ${project.projectCode}（${project.name}）已完成定标，中标人：${supplierName}。感谢贵公司参与本项目投标。响应担保退还事宜将按《招标投标法实施条例》第57条另行通知安排。`,
+              content: `项目 ${project.projectCode}（${project.name}）已完成定标，中标人：${supplierName}。感谢贵公司参与本项目投标。投标保证金退还事宜将按《招标投标法实施条例》第57条另行通知安排。`,
               link: `/my-bids/${projectId}/opening-hall`,
             }).catch(() => {});
           }
@@ -7097,7 +7097,7 @@ export class BidService {
     }
     // 2026-09-23 方案 A：婉拒候补不可递补（此前前端候选列表未过滤，可换入 declined 行卡死启动评标）
     if (e2.invitationStatus === 'declined') {
-      throw new ConflictException({ error: `候补专家【${e2.expertName}】已婉拒邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
+      throw new ConflictException({ error: `候补专家【${e2.expertName}】已拒绝邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
     }
     // 2026-12-04 用户口径：替换换出者=无法到场，不可再被换入（末次 SWAP_* 动作判定；换回则 SWAP_IN 在后放行）
     const lastSwap = await this.prisma.expertInvitationLog.findFirst({
@@ -7107,7 +7107,7 @@ export class BidService {
     });
     if (lastSwap?.action === 'SWAP_OUT') {
       throw new ConflictException({
-        error: `候补专家【${e2.expertName}】系替换换出（无法到场），不可再被递补`,
+        error: `候补专家【${e2.expertName}】系替换换出（已拒绝），不可再被递补`,
         code: 'ALTERNATE_SWAPPED_OUT',
       });
     }
@@ -7139,7 +7139,7 @@ export class BidService {
         throw new ConflictException({ error: `正选专家【${e1.expertName}】已签到进场，不可替换`, code: 'EXPERT_ALREADY_SIGNED_IN' });
       }
       if (r2.invitationStatus === 'declined') {
-        throw new ConflictException({ error: `候补专家【${e2.expertName}】已婉拒邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
+        throw new ConflictException({ error: `候补专家【${e2.expertName}】已拒绝邀请，不可递补`, code: 'ALTERNATE_DECLINED' });
       }
       // 换出组长时同步摘除其 isLead，防止组长标记残留在候补行。
       // F3（2026-12-03 用户裁定「候补专家无需回复状态」）：换出转候补时状态归一——
@@ -7346,7 +7346,7 @@ export class BidService {
   async reopenExpertScoring(projectId: string, reason: string, expertId: string | undefined, actorId: string) {
     const trimmed = (reason ?? '').trim();
     if (!trimmed) {
-      throw new BadRequestException({ error: '重开评审确认须书面说明数据更正理由（入监督日志留痕）', code: 'REOPEN_REASON_REQUIRED' });
+      throw new BadRequestException({ error: '重开评标报告确认须书面说明数据更正理由（入监督日志留痕）', code: 'REOPEN_REASON_REQUIRED' });
     }
     const project = await this.prisma.bidProject.findUnique({
       where: { id: projectId },
@@ -7354,13 +7354,13 @@ export class BidService {
     });
     if (!project) throw new BadRequestException({ error: '项目不存在', code: 'NOT_FOUND' });
     if (project.stage !== 'EVALUATING') {
-      throw new ConflictException({ error: '仅评标阶段可重开评审确认（已归档项目的评审记录是归档证据，不可再改动）', code: 'REOPEN_STAGE_REQUIRED' });
+      throw new ConflictException({ error: '仅评标阶段可重开评标报告确认（已归档项目的评标记录是归档证据，不可再改动）', code: 'REOPEN_STAGE_REQUIRED' });
     }
     // 签字包已闭环=签字证据锁死：改分后重生成结果会被 SIGN_PACKET_CLOSED 拒收，
     // 须先由 admin 重开签字包（全员回 PENDING），避免签字与分数脱节。
     const packet = await this.prisma.bidSignPacket.findUnique({ where: { projectId }, select: { closedAt: true } });
     if (packet?.closedAt) {
-      throw new ConflictException({ error: '签字包已闭环，重开评审确认前须先由系统管理员重开签字包（签字登记将全部回「待签」）', code: 'REOPEN_SIGN_PACKET_CLOSED' });
+      throw new ConflictException({ error: '签字包已闭环，重开评标报告确认前须先由系统管理员重开签字包（签字登记将全部回「待签」）', code: 'REOPEN_SIGN_PACKET_CLOSED' });
     }
     // 目标专家解析：指定=该专家须为正选且已确认；缺省=全部已确认正选
     let targets: { id: string; userId: string | null; expertName: string }[];
@@ -7370,7 +7370,7 @@ export class BidService {
         select: { id: true, userId: true, expertName: true, expertRole: true, reportConfirmed: true },
       });
       if (!expert) throw new BadRequestException({ error: '专家不属于此项目', code: 'EXPERT_NOT_IN_PROJECT' });
-      if (expert.expertRole !== '正选') throw new BadRequestException({ error: '候补专家不参与评审确认，无需重开', code: 'SIGN_EXPERT_NOT_FORMAL' });
+      if (expert.expertRole !== '正选') throw new BadRequestException({ error: '候补专家不参与评标报告确认，无需重开', code: 'SIGN_EXPERT_NOT_FORMAL' });
       if (!expert.reportConfirmed) throw new ConflictException({ error: '该专家尚未确认评标报告，无需重开', code: 'EXPERT_NOT_CONFIRMED' });
       targets = [expert];
     } else {
@@ -7406,7 +7406,7 @@ export class BidService {
       await tx.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '采购管理工作台', target: project.name,
-          action: '重开评审确认（数据更正）',
+          action: '重开评标报告确认（数据更正）',
           result: `理由：${trimmed}；${names} 的报告确认已解锁，可修改评分后重新确认（已提交评分完整保留，改分留痕）`,
           riskFlag: '高风险',
           operatorId: actorId, operatorRole: actorRole?.role ?? 'bid_host',

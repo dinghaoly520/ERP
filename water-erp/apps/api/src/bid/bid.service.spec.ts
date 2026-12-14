@@ -7169,7 +7169,7 @@ describe('BidService — reopenExpertScoring', () => {
     );
   });
 
-  it('非评标阶段（已归档项目的评审记录是归档证据，不可再改动）→ 409 REOPEN_STAGE_REQUIRED', async () => {
+  it('非评标阶段（已归档项目的评标记录是归档证据，不可再改动）→ 409 REOPEN_STAGE_REQUIRED', async () => {
     prisma.bidProject.findUnique.mockResolvedValue({ id: 'p1', name: '测试项目', stage: 'ARCHIVED', projectCode: 'GK-TEST' });
     await expect(service.reopenExpertScoring('p1', '评分复核', undefined, 'actor-1'))
       .rejects.toMatchObject({ response: { code: 'REOPEN_STAGE_REQUIRED' } });
@@ -7189,7 +7189,7 @@ describe('BidService — reopenExpertScoring', () => {
       .rejects.toMatchObject({ response: { code: 'EXPERT_NOT_IN_PROJECT' } });
   });
 
-  it('指定专家为候补 → 400 SIGN_EXPERT_NOT_FORMAL（候补不参与评审确认）', async () => {
+  it('指定专家为候补 → 400 SIGN_EXPERT_NOT_FORMAL（候补不参与评标报告确认）', async () => {
     prisma.bidExpert.findFirst.mockResolvedValue({ id: 'e3', userId: 'u3', expertName: '候补丙', expertRole: '候补', reportConfirmed: true });
     await expect(service.reopenExpertScoring('p1', '评分复核', 'e3', 'actor-1'))
       .rejects.toMatchObject({ response: { code: 'SIGN_EXPERT_NOT_FORMAL' } });
@@ -7222,7 +7222,7 @@ describe('BidService — reopenExpertScoring', () => {
       data: expect.objectContaining({
         projectId: 'p1',
         role: '采购管理工作台',
-        action: '重开评审确认（数据更正）',
+        action: '重开评标报告确认（数据更正）',
         riskFlag: '高风险',
         operatorId: 'actor-1',
         operatorRole: 'bid_host',

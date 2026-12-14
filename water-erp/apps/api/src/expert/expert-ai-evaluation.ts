@@ -128,7 +128,7 @@ export function buildEvaluationPrompt(f: ExpertEvaluationFacts): { system: strin
   lines.push(`【参评记录】共 ${f.projects.length} 次`);
   for (const m of f.projects.slice(0, 6)) {
     const lead = m.isLead ? '，担任组长' : '';
-    const confirm = m.invitationStatus === 'confirmed' ? '已确认参评' : m.invitationStatus === 'declined' ? '婉拒' : '待确认';
+    const confirm = m.invitationStatus === 'confirmed' ? '已确认参评' : m.invitationStatus === 'declined' ? '已拒绝' : '待确认';
     lines.push(`- ${m.name}（${m.role}${lead}，${confirm}${m.signedIn ? '，已签到' : ''}）`);
   }
   const evalTotal = Object.values(f.gradeCounts).reduce((s, n) => s + n, 0);
@@ -141,7 +141,7 @@ export function buildEvaluationPrompt(f: ExpertEvaluationFacts): { system: strin
   } else {
     lines.push(`【履职评价】暂无`);
   }
-  if (f.declineCount > 0) lines.push(`【邀请回应】邀请流转中累计 ${f.declineCount} 次婉拒或超时未响应（含同一项目的多次邀请流转，与参评记录的最终回应为不同口径）`);
+  if (f.declineCount > 0) lines.push(`【邀请回应】邀请流转中累计 ${f.declineCount} 次拒绝或超时未响应（含同一项目的多次邀请流转，与参评记录的最终回应为不同口径）`);
 
   return {
     system:

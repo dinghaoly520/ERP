@@ -99,7 +99,7 @@ export const STAGE_REQUIRED_MATERIALS: Record<string, string[]> = {
 
 const BP_STAGE_LABELS: Record<string, string> = STAGE_LABEL;
 const EXPERT_INVITE_LABELS: Record<string, string> = {
-  pending: '待回复', confirmed: '已确认', declined: '已婉拒',
+  pending: '待回复', confirmed: '已确认', declined: '已拒绝',
 };
 const EXTRACT_MODE_LABELS: Record<string, string> = {
   specialty_match: '专业匹配', random: '随机抽取', merit_best: '择优抽取',
@@ -217,9 +217,9 @@ async function assembleExpertSelection(prisma: StepPrisma, ctx: AssembleStageCtx
       const declined = byStatus('declined');
       const pending = byStatus('pending');
       conclusions.push(
-        `邀请回执：确认 ${confirmed} 人、婉拒 ${declined} 人、待回复 ${pending} 人${pending > 0 ? '（尚有待回复成员，组建未完毕）' : ''}`,
+        `邀请回执：确认 ${confirmed} 人、拒绝 ${declined} 人、待回复 ${pending} 人${pending > 0 ? '（尚有待回复成员，组建未完毕）' : ''}`,
       );
-      if (declined > 0) conclusions.push(`婉拒 ${declined} 人已按递补/替换处置或留空缺（见过程时间线）`);
+      if (declined > 0) conclusions.push(`拒绝 ${declined} 人已按递补/替换处置或留空缺（见过程时间线）`);
       const signed = roster.filter((e) => e.signedIn).length;
       if (signed > 0) conclusions.push(`评标签到 ${signed}/${roster.length}`);
     }

@@ -118,7 +118,7 @@ export default function ExpertProfilePage() {
             <div className="page-hero__icon"><UserCircle size={18} strokeWidth={1.5} /></div>
             <div>
               <div className="page-hero__title">个人信息</div>
-              <div className="page-hero__sub">基本资料维护与评审记录总览</div>
+              <div className="page-hero__sub">基本资料维护与评标记录总览</div>
             </div>
           </div>
           <div className="page-hero__right">
@@ -266,7 +266,7 @@ export default function ExpertProfilePage() {
         <div className="neu-table-card-header flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-[0.95rem] font-bold text-[var(--foreground)]">
             <ClipboardList size={16} strokeWidth={1.6} className="text-[var(--accent-strong)]" />
-            评审记录
+            评标记录
           </h2>
           <button onClick={() => router.push('/projects')} className="neu-btn-xs is-info">
             查看全部 <ChevronRight size={13} strokeWidth={1.8} />
@@ -289,7 +289,7 @@ export default function ExpertProfilePage() {
                   <td colSpan={5}>
                     <div className="py-10 text-center">
                       <ClipboardList size={40} strokeWidth={1} className="mx-auto mb-3 text-[oklch(0.75_0.02_258)]" />
-                      <p className="text-sm text-[var(--muted-foreground)]">暂无评审记录</p>
+                      <p className="text-sm text-[var(--muted-foreground)]">暂无评标记录</p>
                     </div>
                   </td>
                 </tr>

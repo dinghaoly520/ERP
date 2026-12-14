@@ -820,7 +820,7 @@ export default function LedgerPage() {
                   {group("基本信息", [
                     <DetailRow key="c" label="项目编号" value={activeItem.projectCode} />,
                     <DetailRow key="r" label="采购轮次" value={`第 ${activeItem.roundNo} 轮`} />,
-                    activeItem.purchaserName ? <DetailRow key="u" label="采购单位" value={activeItem.purchaserName} /> : null,
+                    activeItem.purchaserName ? <DetailRow key="u" label="归属公司" value={activeItem.purchaserName} /> : null,
                     <DetailRow key="d" label="采购部门" value={activeItem.departmentName} />,
                     <DetailRow key="pd" label="采购日期" value={activeItem.procurementDate ?? "—"} />,
                     activeItem.initiationDate ? <DetailRow key="id" label="立项日期" value={activeItem.initiationDate} /> : null,

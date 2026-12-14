@@ -156,19 +156,19 @@ export class ExpertController {
 
   /* 评审邀请确认（通知链接落地页用，专家操作本人邀请） */
   @Get('projects/:projectId/invitation')
-  @ApiOperation({ summary: '我的评审邀请' })
+  @ApiOperation({ summary: '我的评标邀请' })
   getMyInvitation(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertService.getMyInvitation(userId, projectId);
   }
 
   @Post('projects/:projectId/invitation/confirm')
-  @ApiOperation({ summary: '确认评审邀请' })
+  @ApiOperation({ summary: '确认评标邀请' })
   confirmMyInvitation(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertAdminService.selfConfirmInvitation(projectId, userId);
   }
 
   @Post('projects/:projectId/invitation/decline')
-  @ApiOperation({ summary: '婉拒评审邀请' })
+  @ApiOperation({ summary: '拒绝评标邀请' })
   declineMyInvitation(@CurrentUser('sub') userId: string, @Param('projectId') projectId: string) {
     return this.expertAdminService.declineInvitation(projectId, userId);
   }
@@ -258,7 +258,7 @@ export class ExpertController {
   @Public()
   @Post('rsvp/respond')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '专家确认/婉拒邀请（公开，token 验证）' })
+  @ApiOperation({ summary: '专家确认/拒绝邀请（公开，token 验证）' })
   async rsvpRespond(@Query('t') t: string, @Body() body: { status: 'confirmed' | 'declined' }) {
     if (!t) throw new BadRequestException({ error: '缺少邀请凭证', code: 'MISSING_TOKEN' });
     if (!body?.status) throw new BadRequestException({ error: '请选择操作', code: 'MISSING_STATUS' });

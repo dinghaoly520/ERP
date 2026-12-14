@@ -339,7 +339,7 @@ export class ExpertService {
         },
       },
     });
-    if (!record) throw new NotFoundException({ error: '未找到该项目的评审邀请', code: 'INVITATION_NOT_FOUND' });
+    if (!record) throw new NotFoundException({ error: '未找到该项目的评标邀请', code: 'INVITATION_NOT_FOUND' });
     return {
       projectId: record.projectId,
       projectName: record.project.name,
@@ -648,7 +648,7 @@ export class ExpertService {
   // 历史流不破坏；候补 pending 同理）。WS 房间门控（bid.gateway）同口径既有先例。
   private assertInvitationActive(expert: { invitationStatus?: string | null }, action = '参与评标'): void {
     if (expert.invitationStatus === 'declined') {
-      throw new ForbiddenException({ error: `您已婉拒该项目的评审邀请，不可${action}`, code: 'EXPERT_DECLINED' });
+      throw new ForbiddenException({ error: `您已拒绝该项目的评标邀请，不可${action}`, code: 'EXPERT_DECLINED' });
     }
   }
 
@@ -746,7 +746,7 @@ export class ExpertService {
       }
       // 预检后夹缝婉拒（admin 代婉拒并发）：锁内重读兜底，拒绝写入签到（婉拒专家不得开评标窗口）
       if (fresh.invitationStatus === 'declined') {
-        throw new ForbiddenException({ error: '您已婉拒该项目的评审邀请，不可签到', code: 'EXPERT_DECLINED' });
+        throw new ForbiddenException({ error: '您已拒绝该项目的评标邀请，不可签到', code: 'EXPERT_DECLINED' });
       }
       txWindows = await findOpenEvaluationWindows(tx, userId, projectId);
       if (txWindows.length > 0) return null;

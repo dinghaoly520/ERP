@@ -1495,7 +1495,7 @@ export class TenderWriteService {
     // Preserve title row (0) and header row (1)
     const titleRow: unknown[] = ['中标通知书台账', ...Array(13).fill('')];
     const headerRow: unknown[] = [
-      '序号', '时间', '类别', '项目', '项目名称', '中标公司',
+      '序号', '时间', '类别', '项目', '项目名称', '中标人',
       '需求部门', '控制价', '中标金额（元）', '采购方式', '备注',
       '', '', '',
     ];

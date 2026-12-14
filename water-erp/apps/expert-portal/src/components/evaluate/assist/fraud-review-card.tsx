@@ -133,7 +133,7 @@ export function FraudReviewCard({
 
       {/* 免责提示 */}
       <div className="exp-alert exp-alert--warn !font-normal">
-        检测结果仅作为评审参考线索，不构成违规行为的最终认定。请结合原始{bidDocLabel}、评审记录和必要的人工复核处理。
+        检测结果仅作为评审参考线索，不构成违规行为的最终认定。请结合原始{bidDocLabel}、评标记录和必要的人工复核处理。
       </div>
 
       {/* 报价分布对比（开标唱标价，万元） */}
@@ -182,7 +182,7 @@ export function FraudReviewCard({
               <li>重点核查高风险指标涉及的投标人</li>
               <li>对比相关{bidDocLabel}的关键内容，确认是否存在串通行为</li>
               <li>如确认存在串通行为，按相关规定处理</li>
-              <li>保留本次检测结果作为评审记录</li>
+              <li>保留本次检测结果作为评标记录</li>
             </ol>
           </div>
         </div>

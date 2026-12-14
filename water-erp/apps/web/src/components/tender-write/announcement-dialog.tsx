@@ -280,7 +280,7 @@ function BidderEditor({
               type="text"
               value={bidder.price}
               onChange={(e) => onChange(`bidder${idx + 1}Price`, e.target.value)}
-              placeholder={scoreMode ? "综合评分（如 92.5）" : discountMode ? "折扣比例（如 13%）" : "评审报价（元）"}
+              placeholder={scoreMode ? "综合评分（如 92.5）" : discountMode ? "折扣比例（如 13%）" : "投标报价（元）"}
               className={`${commonInputClass} w-36`}
             />
             {/* 中标标记（2026-12-08 多家中标）：第六点以勾选行集合生成（无勾选回退第一名）。

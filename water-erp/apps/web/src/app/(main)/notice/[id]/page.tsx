@@ -79,7 +79,7 @@ const TYPE_META: Record<AnnouncementType, MetaField[]> = {
     // （2026-11-23 用户裁定）——仅从顶部剔除，编辑表单与保存照常维护这两项
     { key: 'scope', label: '采购内容/范围', area: true, noHeader: true }, { key: 'qualification', label: '投标人资格要求', area: true, noHeader: true },
     { key: 'downloadDeadline', label: '采购文件下载截止', date: true }, // 区间数据（downloadPeriod 优先，值直出不走日期解析）
-    { key: 'deadline', label: '报名/投标截止', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
+    { key: 'deadline', label: '投标截止时间', date: true }, { key: 'openTime', label: '开标时间', date: true }, { key: 'contact', label: '联系方式' },
     { key: 'downloadMode', label: '采购文件下载方式' },
   ],
   PRE_WIN_NOTICE: [

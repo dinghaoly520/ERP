@@ -676,7 +676,7 @@ export class ExpertExtractionService {
         });
         if (nonDeclinedMain > seats) {
           throw new ConflictException({
-            error: `正选在册 ${nonDeclinedMain} 人，超过核定席位数 ${seats} 席——请先处置多余专家（代为婉拒）后再补选`,
+            error: `正选在册 ${nonDeclinedMain} 人，超过核定席位数 ${seats} 席——请先处置多余专家（代为拒绝）后再补选`,
             code: 'SEAT_OVERBOOKED',
           });
         }

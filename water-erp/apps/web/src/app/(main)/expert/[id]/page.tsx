@@ -157,7 +157,7 @@ export default function ExpertDetailPage() {
     setInviteProxyBusy(true);
     try {
       const r = await proxyMarkExpertInvitation(inviteProxy.projectId, expertId, inviteProxy.target, inviteProxyReason.trim());
-      toast.success(r.changed ? (inviteProxy.target === 'confirmed' ? '已代为确认' : '已代为婉拒') : '状态未变化，无需重复操作');
+      toast.success(r.changed ? (inviteProxy.target === 'confirmed' ? '已代为确认' : '已代为拒绝') : '状态未变化，无需重复操作');
       setInviteProxy(null); setInviteProxyReason('');
       reload();
     } catch (e: any) { toast.error(userFacingMessage(e, '操作失败')); }
@@ -578,7 +578,7 @@ export default function ExpertDetailPage() {
             {(expert.invitationSummary.consecutiveDeclined ?? 0) >= 10 && (
               <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold"
                 style={{ color: '#e74c3c', background: '#fef2f2', border: '1px solid #fecaca' }}>
-                <AlertTriangle size={11} />连续婉拒预警
+                <AlertTriangle size={11} />连续拒绝预警
               </span>
             )}
             {expert.invitationSummary.overrideAfterConfirm > 0 && (
@@ -593,7 +593,7 @@ export default function ExpertDetailPage() {
               style={{ borderColor: '#fecaca', backgroundColor: '#fef2f2' }}>
               <AlertTriangle size={15} className="mt-0.5 shrink-0 text-[#e74c3c]" />
               <div className="min-w-0 text-[12px] leading-5 text-[var(--foreground)]">
-                该专家已连续 {expert.invitationSummary.consecutiveDeclined} 次拒绝评审邀请（阈值 10 次，含婉拒/超时弃权/代婉拒）。请复核其参评意愿与库内状态——系统已同步通知领导与员工。
+                该专家已连续 {expert.invitationSummary.consecutiveDeclined} 次拒绝评标邀请（阈值 10 次，含拒绝/超时弃权/代拒绝）。请复核其参评意愿与库内状态——系统已同步通知领导与员工。
               </div>
             </div>
           )}
@@ -644,7 +644,7 @@ export default function ExpertDetailPage() {
                       <button
                         onClick={(ev) => { ev.stopPropagation(); setInviteProxy({ projectId: a.project.id, projectName: a.project.name, target: 'declined', current: 'pending' }); setInviteProxyReason(''); }}
                         className="neu-btn-xs is-danger"
-                      >代婉拒</button>
+                      >代拒绝</button>
                     </>}
                     {a.invitationStatus !== 'pending' && (
                       <button
@@ -666,7 +666,7 @@ export default function ExpertDetailPage() {
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       {a.invitationActorType === 'STAFF' && a.expertRespondedAt && (
                         <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                          专家自答于 {new Date(a.expertRespondedAt).toLocaleString('zh-CN')}（原{a.expertStatus === 'confirmed' ? '确认参加' : '婉拒'}），后经代变更
+                          专家自答于 {new Date(a.expertRespondedAt).toLocaleString('zh-CN')}（原{a.expertStatus === 'confirmed' ? '确认参加' : '拒绝参加'}），后经代变更
                         </span>
                       )}
                       {a.invitationReason && (
@@ -693,7 +693,7 @@ export default function ExpertDetailPage() {
                                   未知动作兜底「系统操作」，与抽取页同口径 */}
                               {({ NOTIFIED: '发出通知', RESPONDED: '专家自答', AUTO_DECLINED: '超时自动弃权', STAFF_MARKED: '工作人员代回应/变更', PROMOTED: '递补转正', SWAP_OUT: '替换换出', SWAP_IN: '替换换入' } as Record<string, string>)[t.action] ?? '系统操作'}
                               {t.actorType === 'STAFF' ? `（${t.actorName || '工作人员'}）` : ''}
-                              {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${t.fromStatus === 'confirmed' ? '确认参加' : t.fromStatus === 'declined' ? '无法到场' : '待回复'} → ${t.toStatus === 'confirmed' ? '确认参加' : '无法到场'}` : ''}
+                              {t.fromStatus && t.toStatus && t.fromStatus !== t.toStatus ? `：${t.fromStatus === 'confirmed' ? '确认参加' : t.fromStatus === 'declined' ? '已拒绝' : '待回复'} → ${t.toStatus === 'confirmed' ? '确认参加' : '已拒绝'}` : ''}
                               {t.fromRole && t.toRole && t.fromRole !== t.toRole ? ` · ${t.fromRole}→${t.toRole}` : ''}
                             </span>
                             {t.reason && <span className="min-w-0 flex-1 text-[var(--warning)]">理由：{t.reason}</span>}
@@ -951,14 +951,14 @@ export default function ExpertDetailPage() {
           size="md"
           title={inviteProxy.current === 'pending' ? '工作人员代回应专家邀请' : '工作人员代为变更专家邀请'}
           description={`${expert?.displayName ?? ''} · ${inviteProxy.projectName} · 当前${
-            inviteProxy.current === 'pending' ? '待回复' : inviteProxy.current === 'confirmed' ? '确认参加' : '已婉拒'
+            inviteProxy.current === 'pending' ? '待回复' : inviteProxy.current === 'confirmed' ? '确认参加' : '已拒绝'
           }`}
           footer={
             <>
               <button onClick={() => setInviteProxy(null)} disabled={inviteProxyBusy} className="neu-btn-soft !h-9 !text-[13px] disabled:opacity-40">取消</button>
               <button onClick={() => void submitInviteProxy()} disabled={inviteProxyBusy} className="neu-btn-primary !h-9 !text-[13px] disabled:opacity-50">
                 {inviteProxyBusy && <Loader2 size={14} className="animate-spin" />}
-                {inviteProxy.target === 'confirmed' ? '确认代为确认参加' : '确认代为婉拒'}
+                {inviteProxy.target === 'confirmed' ? '确认代为确认参加' : '确认代为拒绝'}
               </button>
             </>
           }
@@ -968,17 +968,17 @@ export default function ExpertDetailPage() {
               style={{ background: 'oklch(1 0 0 / 0.45)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
               <span className="text-[12px] font-semibold"
                 style={{ color: inviteProxy.current === 'confirmed' ? 'var(--success)' : inviteProxy.current === 'declined' ? 'var(--danger)' : 'var(--muted-foreground)' }}>
-                {inviteProxy.current === 'pending' ? '待回复' : inviteProxy.current === 'confirmed' ? '确认参加' : '已婉拒'}
+                {inviteProxy.current === 'pending' ? '待回复' : inviteProxy.current === 'confirmed' ? '确认参加' : '已拒绝'}
               </span>
               <span className="text-[var(--muted-foreground)]">→</span>
               <span className="text-[12px] font-bold" style={{ color: inviteProxy.target === 'confirmed' ? 'var(--success)' : 'var(--danger)' }}>
-                {inviteProxy.target === 'confirmed' ? '确认参加' : '婉拒'}
+                {inviteProxy.target === 'confirmed' ? '确认参加' : '拒绝参加'}
               </span>
             </div>
             {inviteProxy.current === 'confirmed' && inviteProxy.target === 'declined' && (
               <div className="rounded-[12px] px-4 py-3 text-[11px] leading-5"
                 style={{ background: 'color-mix(in oklch, var(--warning) 9%, transparent)', color: 'var(--foreground)' }}>
-                确认→婉拒将<b>站内信通知专家本人</b>（含理由与操作人）并计入邀请轨迹；若为正选将自动递补候补。
+                确认→拒绝将<b>站内信通知专家本人</b>（含理由与操作人）并计入邀请轨迹；若为正选将自动递补候补。
               </div>
             )}
             <div>

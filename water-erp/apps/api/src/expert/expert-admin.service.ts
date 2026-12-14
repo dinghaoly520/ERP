@@ -1316,7 +1316,7 @@ export class ExpertAdminService {
       await writeInvitationLog(this.prisma, {
         bidExpertId: record.id, projectId, userId,
         action: 'RESPONDED', actorType: 'EXPERT', actorName: record.expertName,
-        fromStatus: 'pending', toStatus: 'declined', reason: '专家登录端婉拒',
+        fromStatus: 'pending', toStatus: 'declined', reason: '专家登录端拒绝',
       });
       // 连拒预警（2026-10-21）：自答婉拒入账后计算连拒段
       await this.maybeAlertExpertDeclineStreak(userId, record.expertName);
@@ -1348,7 +1348,7 @@ export class ExpertAdminService {
     if (!record) throw new NotFoundException('未找到该项目的邀请记录');
     if (record.invitationStatus === 'confirmed') return { success: true, status: 'confirmed' }; // 幂等：重复确认直接成功
     if (record.invitationStatus === 'declined') {
-      throw new ConflictException({ error: '您已婉拒该邀请，如需参加请联系采购方', code: 'ALREADY_DECLINED' });
+      throw new ConflictException({ error: '您已拒绝该邀请，如需参加请联系采购方', code: 'ALREADY_DECLINED' });
     }
     const guard = await this.prisma.bidExpert.updateMany({
       where: { id: record.id, invitationStatus: 'pending' },
@@ -1393,8 +1393,8 @@ export class ExpertAdminService {
       if (streak === DECLINE_STREAK_ALERT_THRESHOLD) {
         const payload = {
           type: 'EXPERT_DECLINE_STREAK',
-          title: '专家连续婉拒预警',
-          content: `专家「${expertName}」已连续 ${streak} 次拒绝评审邀请（含婉拒/超时弃权/代婉拒），请复核其参评意愿与库内状态。`,
+          title: '专家连续拒绝预警',
+          content: `专家「${expertName}」已连续 ${streak} 次拒绝评标邀请（含拒绝/超时弃权/代拒绝），请复核其参评意愿与库内状态。`,
           // 直达该专家详情页（2026-11-03 用户裁定：点通知应落在涉事专家的页面，而非专家库首页）
           link: `/expert/${userId}?tab=overview`, // 评审项目页签——连拒记录与历次邀请在此复核
         };
@@ -1456,7 +1456,7 @@ export class ExpertAdminService {
     const record = await this.prisma.bidExpert.findFirst({ where: { projectId, userId } });
     if (!record) throw new NotFoundException('未找到该项目的邀请记录');
     if (record.signedIn && status === 'declined') {
-      throw new ConflictException({ error: '该专家已签到，不可代为婉拒（如需调整走替换/裁决渠道）', code: 'EXPERT_SIGNED_IN' });
+      throw new ConflictException({ error: '该专家已签到，不可代为拒绝（如需调整走替换/裁决渠道）', code: 'EXPERT_SIGNED_IN' });
     }
     // 同态幂等：不产生新轨迹不刷通知
     if (record.invitationStatus === status) {
@@ -1512,7 +1512,7 @@ export class ExpertAdminService {
         await this.notification.sendToUser(userId, ['in_app'], {
           type: 'EXPERT_INVITATION_OVERRIDDEN',
           title: '专家邀请状态变更通知',
-          content: `您对项目【${project?.name ?? ''}】评审邀请的确认已被采购方变更：确认参加 → 婉拒。理由：${reason}（操作人：${actorName}）。如有疑问请联系采购中心。`,
+          content: `您对项目【${project?.name ?? ''}】评标邀请的确认已被采购方变更：确认参加 → 拒绝参加。理由：${reason}（操作人：${actorName}）。如有疑问请联系采购中心。`,
         });
       } catch { /* 通知失败不阻断 */ }
     }
@@ -1686,13 +1686,13 @@ export class ExpertAdminService {
         });
         // 发送留痕（2026-10-27）：NOTIFIED 日志=服务端「已通知」真值
         const logNotified = this.prisma.expertInvitationLog.create({
-          data: { bidExpertId: be?.id ?? '', projectId, userId: expert.id, action: 'NOTIFIED', actorType: 'SYSTEM', reason: noRsvpLink ? '发送候补专家通知（无确认链接）' : '发送评审邀请通知' },
+          data: { bidExpertId: be?.id ?? '', projectId, userId: expert.id, action: 'NOTIFIED', actorType: 'SYSTEM', reason: noRsvpLink ? '发送候补专家通知（无确认链接）' : '发送评标邀请通知' },
         }).catch(() => {});
         // 候补文案（noRsvpLink，2026-10-27）：正文原样直发——不刷过期、不追加链接
         if (noRsvpLink) {
           const r = await this.notification.sendToUser(expert.id, channels, {
             type: 'EXPERT_ASSIGNED',
-            title: `评审任务通知 - ${project.name}`,
+            title: `评标任务通知 - ${project.name}`,
             content: body,
           });
           await logNotified;
@@ -1716,7 +1716,7 @@ export class ExpertAdminService {
             : `${body}\n确认链接（${rsvpTtlLabel()}内有效）：${rsvpLink}`;
         const sent = await this.notification.sendToUser(expert.id, channels, {
           type: 'EXPERT_ASSIGNED',
-          title: `评审任务通知 - ${project.name}`,
+          title: `评标任务通知 - ${project.name}`,
           content: contentWithLink,
           link: rsvpLink,
         });
@@ -3629,7 +3629,7 @@ ${combined}`,
       // 正在参加开评标的专家一停用就被挡在门外，所以提醒先等项目结束（终审 2026-12-08）。
       const named = ids.filter(id => boundIds.has(id)).map(id => nameOf.get(id) ?? '');
       throw new ConflictException({
-        error: `勾选的专家中有 ${named.length} 人上过项目（${named.slice(0, 3).join('、')}${named.length > 3 ? ' 等' : ''}），清空会连同他们的评审记录一起删掉。上过项目的专家请在专家列表里先停用、再退库，或取消勾选这些专家；正在参加开评标的专家请等项目结束（或流标）后再办理`,
+        error: `勾选的专家中有 ${named.length} 人上过项目（${named.slice(0, 3).join('、')}${named.length > 3 ? ' 等' : ''}），清空会连同他们的评标记录一起删掉。上过项目的专家请在专家列表里先停用、再退库，或取消勾选这些专家；正在参加开评标的专家请等项目结束（或流标）后再办理`,
         code: 'EXPERT_HAS_REVIEW_HISTORY',
       });
     }

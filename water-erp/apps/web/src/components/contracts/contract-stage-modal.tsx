@@ -501,7 +501,7 @@ function BondReturnBlock({ projectId, busy, act }: {
           <p className="text-[0.68rem] text-[var(--muted-foreground)]">加载中…</p>
         )
       ) : !data.bondRequired ? (
-        <p className="text-[0.68rem] text-[var(--muted-foreground)]">该项目未要求响应担保</p>
+        <p className="text-[0.68rem] text-[var(--muted-foreground)]">该项目未要求投标保证金</p>
       ) : data.rows.length === 0 ? (
         <p className="text-[0.68rem] text-[var(--muted-foreground)]">无投标人花名册</p>
       ) : (

@@ -523,7 +523,7 @@ export default function ProgressPage() {
               </div>
               {activeProject.companyName ? (
                 <div className="flex justify-between gap-3 py-1">
-                  <span className="text-[var(--muted-foreground)]">采购单位</span>
+                  <span className="text-[var(--muted-foreground)]">归属公司</span>
                   <span className="font-medium text-[var(--foreground)]">{activeProject.companyName}</span>
                 </div>
               ) : null}

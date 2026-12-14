@@ -15,7 +15,7 @@ const fmt = (iso: string) =>
 const STATUS: Record<string, { label: string; tone: string }> = {
   pending: { label: '待确认', tone: 'var(--warning)' },
   confirmed: { label: '已确认参加', tone: 'var(--success)' },
-  declined: { label: '已婉拒', tone: 'var(--danger)' },
+  declined: { label: '已拒绝', tone: 'var(--danger)' },
 };
 
 export default function InvitationConfirmPage() {
@@ -60,7 +60,7 @@ export default function InvitationConfirmPage() {
     setBusy(true);
     try {
       const res = await declineMyInvitation(projectId);
-      toast.success(res.promoted ? '已婉拒，系统已自动递补候补专家' : '已婉拒本次评审邀请');
+      toast.success(res.promoted ? '已拒绝，系统已自动递补候补专家' : '已拒绝本次评标邀请');
       await load();
     } catch (e: any) {
       toast.error(userFacingMessage(e, '操作失败'));
@@ -76,7 +76,7 @@ export default function InvitationConfirmPage() {
             <Gavel size={20} strokeWidth={1.6} />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-[var(--foreground)]">评审邀请确认</h1>
+            <h1 className="text-lg font-bold text-[var(--foreground)]">评标邀请确认</h1>
             <p className="text-xs text-[var(--muted-foreground)]">请确认是否参加本次项目的评标工作</p>
           </div>
         </div>
@@ -131,7 +131,7 @@ export default function InvitationConfirmPage() {
               <div className="neu-card-static space-y-4 p-5">
                 <div className="flex items-start gap-2 rounded-lg bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-3 py-2.5 text-xs leading-relaxed text-[var(--warning)]">
                   <ShieldCheck size={14} className="mt-px shrink-0" />
-                  <span>您已被抽取为本项目评标专家，请尽快确认是否参加。确认后请按时出席评标；如无法参加请婉拒，以便系统递补候补专家。</span>
+                  <span>您已被抽取为本项目评标专家，请尽快确认是否参加。确认后请按时出席评标；如不能参加请拒绝，以便系统递补候补专家。</span>
                 </div>
                 <div className="flex gap-3">
                   <button onClick={doConfirm} disabled={busy} className="neu-btn-primary is-success flex-1">
@@ -140,7 +140,7 @@ export default function InvitationConfirmPage() {
                   </button>
                   <button onClick={doDecline} disabled={busy} className="neu-btn-soft is-danger flex-1">
                     <X size={15} strokeWidth={2.5} />
-                    婉拒参加
+                    拒绝参加
                   </button>
                 </div>
               </div>
@@ -153,7 +153,7 @@ export default function InvitationConfirmPage() {
             ) : (
               <div className="neu-card-static flex flex-col items-center gap-2 py-10 text-center">
                 <XCircle size={36} className="text-[var(--danger)]" />
-                <p className="text-base font-bold text-[var(--danger)]">您已婉拒本次评审邀请</p>
+                <p className="text-base font-bold text-[var(--danger)]">您已拒绝本次评标邀请</p>
                 <p className="text-xs text-[var(--muted-foreground)]">如需参加请联系采购方</p>
               </div>
             )}

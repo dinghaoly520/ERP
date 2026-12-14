@@ -285,14 +285,14 @@ export function ExpertDetailSheet({
                   <Group title="邀请信用">
                     {(inv.consecutiveDeclined ?? 0) >= 3 ? (
                       <div className="mb-2 rounded-[10px] bg-[color-mix(in_oklch,var(--danger)_7%,transparent)] px-3 py-2 text-[12px] leading-relaxed text-[var(--foreground)]">
-                        已连续 {inv.consecutiveDeclined} 次婉拒评审邀请（阈值 3 次），请复核参评意愿
+                        已连续 {inv.consecutiveDeclined} 次拒绝评标邀请（阈值 3 次），请复核参评意愿
                       </div>
                     ) : null}
                     <div className="grid grid-cols-5 gap-1.5 text-center">
                       {([
                         ["累计受邀", inv.invited, false],
                         ["确认参加", inv.confirmed, false],
-                        ["婉拒/弃权", inv.declined, false],
+                        ["拒绝/弃权", inv.declined, false],
                         ["中途毁约", inv.overrideAfterConfirm, inv.overrideAfterConfirm > 0],
                         ["连续拒绝", inv.consecutiveDeclined, inv.consecutiveDeclined >= 3],
                       ] as [string, number, boolean][]).map(([label, value, alert]) => (

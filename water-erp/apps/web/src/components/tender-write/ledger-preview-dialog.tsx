@@ -23,7 +23,7 @@ const HEADERS = [
   { key: "category", label: "类别", width: "min-w-[140px]" },
   { key: "project", label: "项目", width: "min-w-[100px]" },
   { key: "projectName", label: "项目名称", width: "min-w-[340px]" },
-  { key: "winnerName", label: "中标公司", width: "min-w-[260px]" },
+  { key: "winnerName", label: "中标人", width: "min-w-[260px]" },
   { key: "department", label: "需求部门", width: "min-w-[160px]" },
   { key: "controlPrice", label: "控制价", width: "min-w-[100px]" },
   { key: "winnerPrice", label: "中标金额（元）", width: "min-w-[120px]" },

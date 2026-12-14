@@ -3170,7 +3170,7 @@ stageMatch 字段需要输出两部分判断结果：
     }
     const methodLabel = payload.documentType === 'COMPETITIVE_NEGOTIATION' ? '竞争性谈判' : payload.documentType === 'INQUIRY_PURCHASE' ? '询比采购' : '招标';
     const systemPrompt = [
-      `你是政府采购文件编制专家。请为一场${methodLabel}采购生成「综合评分法评审标准」。`,
+      `你是政府采购文件编制专家。请为一场${methodLabel}采购生成「综合评分法的评分标准」。`,
       '只输出一个 JSON 对象，不要任何解释文字或 Markdown 代码块，形状为：',
       '{"items":[{"category":"QUALIFICATION|RESPONSIVE|BUSINESS|TECHNICAL|PRICE","name":"评分项名称","maxScore":数字,"scoringCriteria":"评分细则（具体打分规则与计算公式）","evidenceHint":"评审依据或证明材料要求","points":[{"name":"得分点名称","fullScore":数字,"evidenceHint":"要点","objective":true}]}]}',
       '硬性要求：',

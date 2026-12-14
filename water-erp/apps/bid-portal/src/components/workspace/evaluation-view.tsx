@@ -763,10 +763,10 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
       const r = await reopenExpertScoring(projectId, { reason: reopenReason.trim(), expertId: reopenScope === 'all' ? undefined : reopenScope });
       setReopenDialogOpen(false);
       setReopenReason('');
-      showToast(`已重开评审确认：${r.reopenedExpertNames}，评分保留，可改分后重新确认`);
+      showToast(`已重开评标报告确认：${r.reopenedExpertNames}，评分保留，可改分后重新确认`);
       onChanged();
     } catch (e) {
-      showToast(userFacingMessage(e, '重开评审确认失败'), 'err');
+      showToast(userFacingMessage(e, '重开评标报告确认失败'), 'err');
     } finally {
       setReopenBusy(false);
     }
@@ -1323,7 +1323,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                     title={reportsDone <= 0 ? '尚无已确认报告的专家，无需重开' : '解锁已确认报告的专家评分，须填写书面理由，原评分记录保留'}
                     className="neu-btn-soft !h-[28px] !text-[11px] shrink-0 disabled:opacity-40"
                   >
-                    <RotateCcw size={12} /> 重开评审确认{reportsDone > 0 ? `（${reportsDone}）` : ''}
+                    <RotateCcw size={12} /> 重开评标报告确认{reportsDone > 0 ? `（${reportsDone}）` : ''}
                   </button>
                 )}
               </span>
@@ -1366,8 +1366,8 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
                     </span>
                   )}
                   {expert.invitationStatus === 'declined' && (
-                    <span className="bid-pill shrink-0" data-invite="declined" title="已婉拒邀请；正选缺席时由候补递补">
-                      已婉拒
+                    <span className="bid-pill shrink-0" data-invite="declined" title="已拒绝邀请；正选缺席时由候补递补" /* copy-lint-allow: 徽章有可见文字「已拒绝」，这句只是悬浮补充说明（原行在基线，本次只改术语） */>
+                      已拒绝
                     </span>
                   )}
                   {(!expert.invitationStatus || expert.invitationStatus === 'invited') && (
@@ -2262,7 +2262,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
           <div className="bid-overlay-backdrop" />
           <div className="bid-dialog relative mx-4 w-full max-w-[480px]" role="dialog" aria-modal="true">
             <div className="flex items-center justify-between px-6 pb-4 pt-5">
-              <h2 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">重开评审确认（数据更正）</h2>
+              <h2 className="text-sm font-semibold tracking-[-0.02em] text-[var(--foreground)]">重开评标报告确认（数据更正）</h2>
               <button type="button" onClick={() => setReopenDialogOpen(false)} className="neu-btn-xs" aria-label="关闭"><X size={16} /></button>
             </div>
             <hr className="wb-section-rule mx-6" />
@@ -2293,7 +2293,7 @@ export default function EvaluationView({ projectId, project, onChanged, refreshS
               />
               <p className="mt-3 flex items-center gap-1.5 text-[11px] leading-4 text-[var(--muted-foreground)]">
                 重开即时生效并通知受影响专家；签字包已闭环须先由系统管理员重开签字包
-                <HelpTip text="签字包闭环后无法重开评审确认——请先重开签字包，签字登记将全部回到「待签」，然后再重开评审确认。" />
+                <HelpTip text="签字包闭环后无法重开评标报告确认——请先重开签字包，签字登记将全部回到「待签」，然后再重开评标报告确认。" />
               </p>
             </div>
             <hr className="wb-section-rule mx-6" />
