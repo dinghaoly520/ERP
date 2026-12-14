@@ -189,7 +189,8 @@ describe('公开招标模板（克隆邀请招标·招标人口吻）', () => {
     expect(text).toContain('招标文件{{采购人名称}}');
     expect(text).toContain('第一章  招标公告');
     expect(text).toContain('采用公开招标方式进行招标');
-    expect(text).toContain('并非《招标投标法》层面的公开招标');
+    expect(text).toContain('本公开招标系招标人基于内部制度开展的采购活动，不属于《中华人民共和国招标投标法》规定的依法必须进行招标的项目');
+    expect(text).not.toContain('并非《招标投标法》层面的');
     expect(text).not.toContain('邀请招标');
   });
 
