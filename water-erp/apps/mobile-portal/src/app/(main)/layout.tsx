@@ -62,7 +62,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
       <div className="flow-page flex min-h-dvh items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-[color-mix(in_oklch,var(--accent)_30%,transparent)] border-t-[var(--accent)]" />
-          <span className="text-[17px] text-[var(--muted-foreground)]">验证登录状态...</span>
+          <span className="text-[17px] text-[var(--muted-foreground)]">验证登录状态…</span>
         </div>
       </div>
     );

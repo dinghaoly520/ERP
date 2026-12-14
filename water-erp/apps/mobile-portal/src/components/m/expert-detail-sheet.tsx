@@ -32,7 +32,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "info", label: "基本信息" },
   { key: "timeline", label: "关键节点" },
   { key: "evaluations", label: "评价历史" },
-  { key: "projects", label: "评审项目" },
+  { key: "projects", label: "评标项目" },
 ];
 
 /** 库况六态 → tone（与 :3005 stateBadgeOf 同映射） */
@@ -169,7 +169,7 @@ export function ExpertDetailSheet({
               </span>
               {lifecycle ? <Badge tone={lifecycle.tone}>{lifecycle.label}</Badge> : null}
               <Badge tone={detail.isActive ? "green" : "gray"}>{detail.isActive ? "账户正常" : "账户已停用"}</Badge>
-              {(detail.statistics?.totalProjects ?? 0) > 0 ? <Badge tone="blue">{detail.statistics.totalProjects} 个评审项目</Badge> : null}
+              {(detail.statistics?.totalProjects ?? 0) > 0 ? <Badge tone="blue">{detail.statistics.totalProjects} 个评标项目</Badge> : null}
             </div>
           </div>
 
@@ -355,7 +355,7 @@ export function ExpertDetailSheet({
                 })}
               </div>
             ) : (
-              <EmptyState text="暂无评审项目记录" />
+              <EmptyState text="暂无评标项目记录" />
             )
           ) : null}
         </div>
