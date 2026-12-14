@@ -409,6 +409,45 @@ test('136w：大厅标题栏容器拆类 hall-card__meta——不再吃到聊天
   assert.equal(colorOf(bidComponentsCss, '.meta'), 'var(--fg-2)');
 });
 
+/* ═══ 136z（2026-12-14）：门户其余令牌取色文字渐进迁移（裁定 A 后续正路） ═══ */
+const bidsCss = read('../../styles/pages/bids.css');
+const dashboardCss = read('../../styles/pages/dashboard.css');
+const ukeyCss = read('../../styles/pages/ukey.css');
+
+test('136z：bids.css 文字换 -text 令牌（金额/日期 chip、延期备注与标签；preflight 图标按口径保留）', () => {
+  const locks: Array<[string, string, string]> = [
+    [bidsCss, '.cc-meta-chip--money .cc-meta-label', 'var(--success-text)'],
+    [bidsCss, '.cc-meta-chip--money .cc-meta-value', 'var(--success-text)'],
+    [bidsCss, '.cc-meta-chip--date .cc-meta-label', 'var(--warning-text)'],
+    [bidsCss, '.cc-meta-note', 'var(--warning-text)'],
+    [bidsCss, '.open-delayed-tag', 'var(--warning-text)'],
+  ];
+  for (const [css, sel, want] of locks) {
+    assert.equal(colorOf(css, sel), want, `bids.css 的 ${sel} 文字色应是 ${want}（浅令牌白底 2.55–3.15:1）`);
+  }
+  // 图标井按口径保留色调（底色 color-mix 也不动）
+  assert.equal(colorOf(bidsCss, '.preflight-icon.green'), 'var(--success)', '.preflight-icon.green 是图标（口径：图标保留色调）');
+  assert.equal(colorOf(bidsCss, '.preflight-icon.orange'), 'var(--warning)', '.preflight-icon.orange 同上');
+});
+
+test('136z：dashboard.css 文字换 -text 令牌（hero 警示/任务空态/截止警示/满额统计/达成胶囊）', () => {
+  const locks: Array<[string, string]> = [
+    ['.db-hero-hint.warn', 'var(--warning-text)'],
+    ['.db-task-empty', 'var(--success-text)'],
+    ['.db-list-dl.warning', 'var(--warning-text)'],
+    ['.db-comp-bar-row.is-full .db-comp-bar-stat', 'var(--success-text)'],
+  ];
+  for (const [sel, want] of locks) {
+    assert.equal(colorOf(dashboardCss, sel), want, `dashboard.css 的 ${sel} 文字色应是 ${want}`);
+  }
+  // :192 达成胶囊（组合选择器含换行）按片段锁
+  assert.ok(/font-size:\s*12px;\s*font-weight:\s*700;\s*color:\s*var\(--success-text\)/.test(dashboardCss), '达成胶囊文字（12px/700）应取 var(--success-text)');
+});
+
+test('136z：ukey.css 死规则 .ca-summary.is-ok 已删（全门户零引用）', () => {
+  assert.equal(ukeyCss.includes('.ca-summary'), false, '.ca-summary.is-ok 无任何 tsx 引用（136v 评审核证）——死规则应删除');
+});
+
 /* ═══ 136y（2026-12-14 裁定修）：灰域兜底加深＋健康环弧 stroke 达标 ═══ */
 test('136y：中性兜底 value 深到 fg-2 同值（34 类词表仅 7 类专色，其余类型名 12px/700 文字 3.94→6.82）', () => {
   const quals = read('../../components/profile/qualifications.tsx');

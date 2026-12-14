@@ -17,6 +17,3 @@
 
 /* ═══ React 改写追加：导出弹窗表单行（el-form label-width=90px 等价）═══ */
 
-/* ═══ CA及签章测试弹窗（2026-09-17，大平台「CA加解密测试」清单对齐）═══ */
-/* 标签色补齐：danger/warning 走 color-mix 变量派生（success/info 为 Element 迁移原样） */
-.ca-summary.is-ok { color: var(--success); background: color-mix(in oklab, var(--success) 10%, transparent); }

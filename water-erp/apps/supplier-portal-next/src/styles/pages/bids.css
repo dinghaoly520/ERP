@@ -291,9 +291,9 @@
 /* 分类色（对齐 :3005 renderMeta）：编号=品牌蓝+等宽，金额=绿色加粗，日期=警示橙 */
 .cc-meta-chip--code .cc-meta-label { color: var(--accent-strong); }
 .cc-meta-chip--code .cc-meta-value { color: var(--accent-strong); font-family: 'SF Mono', 'JetBrains Mono', monospace; font-weight: 700; letter-spacing: -0.02em; }
-.cc-meta-chip--money .cc-meta-label { color: var(--success); }
-.cc-meta-chip--money .cc-meta-value { color: var(--success); font-weight: 900; font-variant-numeric: tabular-nums; }
-.cc-meta-chip--date .cc-meta-label { color: var(--warning); }
+.cc-meta-chip--money .cc-meta-label { color: var(--success-text); }
+.cc-meta-chip--money .cc-meta-value { color: var(--success-text); font-weight: 900; font-variant-numeric: tabular-nums; }
+.cc-meta-chip--date .cc-meta-label { color: var(--warning-text); }
 .cc-conds {
   display: flex; flex-direction: column; gap: 10px;
 }
@@ -971,12 +971,12 @@ a.cq-att-item:active { opacity: 0.65; box-shadow: inset 1px 1px 2px oklch(0.55 0
 /* ═══ 开标时间延期标注（2026-11-10）：现值 vs 公告快照不一致时，瓷片备注 + info-bar 标签 ═══ */
 .cc-meta-note {
   font-size: 10px; font-weight: 500; line-height: 1.4;
-  color: var(--warning); opacity: 0.9; word-break: break-word;
+  color: var(--warning-text); opacity: 0.9; word-break: break-word;
 }
 .open-delayed-tag {
   font-style: normal; font-size: 10px; font-weight: 800;
   margin-left: 6px; padding: 1px 6px; border-radius: 999px;
-  color: var(--warning);
+  color: var(--warning-text);
   background: color-mix(in oklch, var(--warning) 14%, transparent);
   border: 1px solid color-mix(in oklch, var(--warning) 38%, transparent);
   cursor: help;
