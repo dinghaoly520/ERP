@@ -128,3 +128,37 @@ test('OpeningFieldEditor 紧凑化布局：「系统固定，不可删除」收�
   const between = editor.slice(presetIdx, addBtnIdx);
   assert.equal(between.includes('<div'), false, '「添加自定义项」应直接紧跟在预设胶囊后面，不得另起 <div> 换行');
 });
+
+test('OpeningFieldEditor：附加唱标项旁提供 ？ 悬浮提示说明供应商加密填报与开标自动唱标', () => {
+  const editor = readComponent('opening-field-editor.tsx');
+  assert.match(
+    editor,
+    /附加唱标项[\s\S]{0,260}pm-help-dot[\s\S]{0,200}pm-help-tip[\s\S]{0,160}供应商投递时填写并加密提交，开标解密后自动唱标/,
+    '「附加唱标项」旁应使用 .pm-help-dot + .pm-help-tip 提示「供应商投递时填写并加密提交，开标解密后自动唱标」',
+  );
+});
+
+test('OpeningFieldConfigCard：接入 submittedBidCount 首投锁定横幅与禁用态，同时保留既有旧轮锚点', () => {
+  const card = readComponent('opening-field-config-card.tsx');
+  assert.ok(
+    card.includes('const locked = LOCKED_STAGES.includes(bidProject.stage) || readOnly;'),
+    '须保留既有 locked 锚点以兼容 past-round-bid-confirm-readonly 守卫',
+  );
+  assert.ok(card.includes('submittedBidCount'), '应消费 bidProject.submittedBidCount 判定首投锁定');
+  assert.ok(card.includes('submittedLocked'), '应派生 submittedLocked 状态');
+  assert.ok(card.includes('editLocked'), '应以 editLocked 驱动编辑器与写按钮禁用态');
+  assert.ok(card.includes('家供应商提交投标，唱标字段配置已锁定'), '首投锁定横幅文案应明确告知已有供应商提交投标');
+});
+
+test('03 采购文件前移唱标字段入口：时间轴与项目详情面板支持可编/只读分流及 ensureBidProject 浮层', () => {
+  const timeline = readComponent('project-stage-timeline.tsx');
+  const panel = readComponent('project-detail-panel.tsx');
+
+  assert.ok(timeline.includes('onOpenOpeningFields'), '时间轴应声明 onOpenOpeningFields 回调');
+  assert.ok(timeline.includes('isOpeningFieldsEditable'), '时间轴应声明 isOpeningFieldsEditable 判定回调');
+  assert.ok(timeline.includes('唱标字段') && timeline.includes('查看唱标字段'), '03 卡应区分「唱标字段」与「查看唱标字段」文案');
+
+  assert.ok(panel.includes('openingFieldsPanelRound'), '项目详情面板应维护 openingFieldsPanelRound 浮层状态');
+  assert.ok(panel.includes('<OpeningFieldConfigCard'), '项目详情面板应挂载 OpeningFieldConfigCard');
+  assert.ok(panel.includes('ensureBidProject('), '03 浮层未关联开评标项目时应支持 ensureBidProject 自动建链');
+});

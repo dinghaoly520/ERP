@@ -28,7 +28,12 @@ import { OpeningFieldEditor } from './opening-field-editor';
 import { OpeningTemplateLibraryDialog } from './opening-template-library-dialog';
 
 type Props = {
-  bidProject: { id: string; stage: BidStage; openingFieldConfig?: { fields?: OpeningFieldDef[] } | null };
+  bidProject: {
+    id: string;
+    stage: BidStage;
+    openingFieldConfig?: { fields?: OpeningFieldDef[] } | null;
+    submittedBidCount?: number;
+  };
   onChanged: () => void;
   /** 旧轮只读回看（2026-12-07）：并入 locked——ABORTED 不在 LOCKED_STAGES，旧轮字段清单仅展示 */
   readOnly?: boolean;
@@ -38,6 +43,9 @@ const LOCKED_STAGES: readonly BidStage[] = ['OPENING', 'EVALUATING', 'ARCHIVED']
 
 export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false }: Props) {
   const locked = LOCKED_STAGES.includes(bidProject.stage) || readOnly;
+  const submittedCount = bidProject.submittedBidCount ?? 0;
+  const submittedLocked = !locked && submittedCount > 0;
+  const editLocked = locked || submittedLocked;
   const serverSignature = useMemo(
     () => openingFieldsSignature(bidProject.openingFieldConfig?.fields),
     [bidProject.openingFieldConfig],
@@ -78,7 +86,7 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
     setSaving(true);
     try {
       await setOpeningFieldConfig(bidProject.id, { fields: materialized });
-      toast.success('唱标字段配置已保存，开标开始后锁定');
+      toast.success('唱标字段配置已保存，首位供应商提交投标或开标开始后锁定');
       onChanged();
     } catch (e) {
       toast.error(userFacingMessage(e, '保存失败'));
@@ -89,12 +97,14 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
 
   return (
     <div>
-      {locked && (
+      {editLocked && (
         <div className="wb-alert wb-alert--warning mb-3 flex items-center gap-2 text-xs">
           <Lock size={13} />{' '}
           {readOnly
             ? '历史轮次只读——唱标字段配置仅供查看。'
-            : '开标已开始，唱标字段配置已锁定（《招标投标法》开标程序确定性）'}
+            : submittedLocked
+              ? `已有 ${submittedCount} 家供应商提交投标，唱标字段配置已锁定`
+              : '开标已开始，唱标字段配置已锁定（《招标投标法》开标程序确定性）'}
         </div>
       )}
 
@@ -111,8 +121,8 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
             <button
               type="button"
               onClick={() => setResetConfirmOpen(true)}
-              disabled={locked || alreadyDefault}
-              title={locked ? '配置已锁定' : alreadyDefault ? '已是默认配置' : '恢复默认四项'}
+              disabled={editLocked || alreadyDefault}
+              title={editLocked ? '配置已锁定' : alreadyDefault ? '已是默认配置' : '恢复默认四项'}
               className="neu-btn-xs gap-1.5"
             >
               <RotateCcw size={13} /> 恢复默认
@@ -121,8 +131,8 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
           <button
             type="button"
             onClick={handleSave}
-            disabled={locked || saving || !dirty}
-            title={locked ? '配置已锁定' : !dirty ? '无修改' : undefined}
+            disabled={editLocked || saving || !dirty}
+            title={editLocked ? '配置已锁定' : !dirty ? '无修改' : undefined}
             className="neu-btn-primary !h-[34px] gap-1.5 !text-xs"
           >
             <Save size={13} /> {saving ? '保存中…' : '保存配置'}
@@ -130,7 +140,7 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
         </div>
       )}
 
-      <OpeningFieldEditor fields={fields} onChange={setFields} locked={locked} />
+      <OpeningFieldEditor fields={fields} onChange={setFields} locked={editLocked} />
 
       <Modal
         open={resetConfirmOpen}
@@ -171,7 +181,7 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
         intent={libOpen === 'save' ? 'save' : 'manage'}
         onClose={() => setLibOpen(false)}
         projectId={bidProject.id}
-        locked={locked}
+        locked={editLocked}
         currentFields={materialized}
         onChanged={onChanged}
       />

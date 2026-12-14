@@ -705,6 +705,8 @@ export interface BidProjectDetail {
   scoreTrimEnabled?: boolean;
   /** A-113：唱标字段动态配置（null = 内置默认四字段；OPENING 起锁定不可改） */
   openingFieldConfig?: { fields?: OpeningFieldDef[] } | null;
+  /** 2026-12-14：已提交有效投标家数（status='submitted'；>0 即锁定唱标字段配置） */
+  submittedBidCount?: number;
   suppliers: BidProjectSupplierInfo[];
   openingSession: BidOpeningSessionInfo | null;
   openingRecords: Array<{

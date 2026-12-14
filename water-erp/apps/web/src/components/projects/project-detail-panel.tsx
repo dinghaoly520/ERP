@@ -29,7 +29,7 @@ import {
 } from '@/lib/api/project-management';
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
-import { getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidScoreItem } from '@/lib/api/bid';
+import { ensureBidProject, getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidProjectRef, type BidScoreItem, type BidStage } from '@/lib/api/bid';
 import { isPassFailCategory } from '@water-erp/shared';
 import { getProjectParticipants, type Participant } from '@/lib/api/announcement';
 import { isPublicEnrollMethod, isOpeningPassed, filterPublicEnrollRows } from '@/lib/procurement-participation';
@@ -68,6 +68,8 @@ import { AwardFileMaker } from './award-file-maker';
 import { ContractStageModal } from '../contracts/contract-stage-modal';
 import { TenderFileEditorModal } from './tender-file-editor-modal';
 import { ScoreStandardCard } from './score-standard-card';
+import { OpeningFieldConfigCard } from './opening-field-config-card';
+import { SectionCard } from './section-card';
 import { OfficialTenderWizard } from './official-tender-wizard';
 import { Modal, StatusBadge, NeuSelect , DatetimeInput } from '@/components/workbench';
 import { useConfirm } from '@/components/workbench/use-confirm';
@@ -82,6 +84,99 @@ import { userFacingMessage } from '@water-erp/client';
 // 多值字段稳健显示（2026-10-27）：括号组展开 → 顿号/逗号拆分 → 去空去重 → 顿号重连——
 // 抽取链路写入的专业/职称常含「(A、B)」分组与逐字重复（工程建设、工程建设），直出会撑破行视觉
 
+
+const OPENING_FIELDS_LOCKED_STAGES: readonly BidStage[] = ['OPENING', 'EVALUATING', 'ARCHIVED'];
+
+/** 03 采购文件前移唱标字段配置浮层容器：未关联开评标项目时进入即 ensureBidProject（viewOnly 短路），
+ *  复刻 ScoreStandardCard 的幂等建链与历史轮次保护逻辑，挂载后复用 OpeningFieldConfigCard。 */
+function OpeningFieldStageWrapper({
+  project,
+  round,
+  bidProject,
+  detail,
+  viewOnly,
+  cardReadOnly,
+  onChanged,
+}: {
+  project: ProjectManagementItem;
+  round: number;
+  bidProject: BidProjectRef | null;
+  detail: BidProjectDetail | null;
+  viewOnly: boolean;
+  cardReadOnly: boolean;
+  onChanged: () => void;
+}) {
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const attemptedRoundRef = useRef<number | null>(null);
+
+  const roundEvaluated = (project.stages ?? []).some(
+    (s) => s.stageKey === 'BID_EVALUATION' && (s.round ?? 1) === round && s.status === 'COMPLETED',
+  );
+
+  async function linkNow() {
+    setLinkError(null);
+    try {
+      await ensureBidProject(project.id, round);
+      toast.success('已创建并关联开评标项目，可开始配置唱标字段');
+      onChanged();
+    } catch (e) {
+      setLinkError(userFacingMessage(e, '关联开评标项目失败'));
+    }
+  }
+
+  useEffect(() => {
+    if (viewOnly || bidProject || roundEvaluated || attemptedRoundRef.current === round) return;
+    attemptedRoundRef.current = round;
+    void linkNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bidProject, roundEvaluated, round, viewOnly]);
+
+  return (
+    <SectionCard
+      icon={<ScrollText size={14} />}
+      title={`唱标字段配置${round > 1 ? `（第 ${round} 轮）` : ''}`}
+      accent="var(--stage-evaluation)"
+      accentSoft="var(--stage-evaluation-soft)"
+    >
+      {!bidProject ? (
+        viewOnly ? (
+          <p className="text-xs leading-6 text-[var(--muted-foreground)]">
+            该轮尚未关联开评标项目，唱标字段采用默认 4 项（报价、工期、质量承诺、保证金）。
+          </p>
+        ) : roundEvaluated ? (
+          <p className="text-xs leading-6 text-[var(--muted-foreground)]">
+            该轮开标评标已完成，但未关联开评标项目（历史数据），此处不再自动创建。
+          </p>
+        ) : linkError ? (
+          <div className="space-y-3">
+            <p className="text-xs leading-6 text-[var(--muted-foreground)]">关联开评标项目失败：{linkError}</p>
+            <div className="flex justify-end">
+              <button type="button" className="neu-btn-primary !h-[34px] !text-xs" onClick={() => void linkNow()}>
+                重新关联
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 py-4 text-xs text-[var(--muted-foreground)]">
+            <Loader2 size={14} className="animate-spin" />
+            <span>正在创建并关联开评标项目…</span>
+          </div>
+        )
+      ) : (
+        <OpeningFieldConfigCard
+          bidProject={{
+            id: bidProject.id,
+            stage: detail?.stage ?? bidProject.stage,
+            openingFieldConfig: detail?.openingFieldConfig ?? null,
+            submittedBidCount: detail?.submittedBidCount ?? 0,
+          }}
+          readOnly={cardReadOnly}
+          onChanged={onChanged}
+        />
+      )}
+    </SectionCard>
+  );
+}
 
 type ArchiveStepState = 'PENDING' | 'READY' | 'DONE';
 
@@ -578,6 +673,25 @@ export function ProjectDetailPanel({
   const [scorePanelViewOnly, setScorePanelViewOnly] = useState(false);
   const closeScorePanel = () => { setScorePanelRound(null); setScorePanelViewOnly(false); };
   const openScorePanel = (round: number, viewOnly: boolean) => { setScorePanelRound(round); setScorePanelViewOnly(viewOnly); };
+  // 2026-12-14：03 采购文件前移唱标字段配置面板（z-[500] overlay，首位供应商提交或开标后自动转只读查看）
+  const [openingFieldsPanelRound, setOpeningFieldsPanelRound] = useState<number | null>(null);
+  const [openingFieldsPanelViewOnly, setOpeningFieldsPanelViewOnly] = useState(false);
+  const closeOpeningFieldsPanel = () => { setOpeningFieldsPanelRound(null); setOpeningFieldsPanelViewOnly(false); };
+  const openOpeningFieldsPanel = (round: number, viewOnly: boolean) => {
+    setOpeningFieldsPanelRound(round);
+    setOpeningFieldsPanelViewOnly(viewOnly);
+  };
+  const isOpeningFieldsEditable = useCallback((round: number) => {
+    if (actionsDisabled) return false;
+    if (round !== (localItem.currentRound ?? 1)) return false;
+    const ref = bpRefs.find((r) => r.round === round);
+    if (!ref) return true;
+    const detail = bpDetails[ref.id];
+    const stage = detail?.stage ?? ref.stage;
+    if (OPENING_FIELDS_LOCKED_STAGES.includes(stage)) return false;
+    if ((detail?.submittedBidCount ?? 0) > 0) return false;
+    return true;
+  }, [actionsDisabled, localItem.currentRound, bpRefs, bpDetails]);
   // 03 完成向导（2026-09-26 用户裁定：强制）——「标记本阶段完成」先走「选/传正式盖章版文件
   // → 对照确认评分标准」两步向导，确认后才落完成；关闭/取消=阶段不动（服务端双闸兜底）
   const [tenderWizardRound, setTenderWizardRound] = useState<number | null>(null);
@@ -588,6 +702,12 @@ export function ProjectDetailPanel({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [scorePanelRound]);
+  useEffect(() => {
+    if (openingFieldsPanelRound == null) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeOpeningFieldsPanel(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [openingFieldsPanelRound]);
 
   const stageFileAnalysis = useMemo(
     () => analysis?.fileAnalyses ?? [],
@@ -1177,7 +1297,7 @@ export function ProjectDetailPanel({
   //（applyExtractedInfo 立即执行不受影响），全关后再回流一次；换项目时被推迟的那一轮作废。
   const modalAnyOpen = Boolean(
     errorMessage != null || timelineOpen || terminateOpen || supplierExtractOpen || expertExtractOpen
-    || changeModalOpen || announcementPublishOpen || abortRestartOpen || scorePanelRound != null
+    || changeModalOpen || announcementPublishOpen || abortRestartOpen || scorePanelRound != null || openingFieldsPanelRound != null
     || directConfirmStage != null || tenderWizardRound != null || bidConfirmOpen || awardFileMakerOpen
     || contractStageOpen || filingWriteOpen || aiResult != null || waiveTarget != null
     || editingFile != null || tenderWriteStageAction != null || attrOpen,
@@ -1736,6 +1856,8 @@ export function ProjectDetailPanel({
               canArchive={canArchive}
               onOpenScoreStandard={actionsDisabled ? undefined : (round) => openScorePanel(round, false)}
               onViewScoreStandard={(round) => openScorePanel(round, true)}
+              onOpenOpeningFields={openOpeningFieldsPanel}
+              isOpeningFieldsEditable={isOpeningFieldsEditable}
               onViewBidConfirm={(round) => {
                 // 旧轮只读回看（2026-12-07）：不受 actionsDisabled 限制（对齐查看评分标准）
                 setBidConfirmRound(round);
@@ -3006,6 +3128,38 @@ export function ProjectDetailPanel({
                   tenderCandidates={localItem.stages.find(
                     (s) => s.stageKey === 'TENDER_DOCUMENT' && (s.round ?? 1) === scorePanelRound,
                   )?.attachments ?? []}
+                  onChanged={() => setBpDataTick((t) => t + 1)}
+                />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 唱标字段配置面板（2026-12-14：03 采购文件前移配置入口，z-[500] overlay 同评分标准面板） */}
+      {openingFieldsPanelRound != null && (() => {
+        const panelRef = bpRefs.find((r) => r.round === openingFieldsPanelRound) ?? null;
+        const cardReadOnly = actionsDisabled || openingFieldsPanelRound < (localItem.currentRound ?? 1);
+        return (
+          <div className="fixed inset-0 z-[500] flex flex-col">
+            <div className="absolute inset-0 wb-overlay-backdrop" onClick={closeOpeningFieldsPanel} />
+            <div className="relative z-10 mx-5 my-5 wb-overlay-panel">
+              <div className="flex shrink-0 items-center justify-between gap-3 px-6 py-4 wb-overlay-panel-header">
+                <h2 className="text-base font-semibold tracking-[-0.02em] text-[var(--foreground)]">
+                  唱标字段配置{openingFieldsPanelRound > 1 ? `（第 ${openingFieldsPanelRound} 轮）` : ''}{openingFieldsPanelViewOnly ? '（查看）' : ''}
+                </h2>
+                <button type="button" onClick={closeOpeningFieldsPanel} className="neu-btn-xs" title="关闭">
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto px-6 py-4">
+                <OpeningFieldStageWrapper
+                  project={item}
+                  round={openingFieldsPanelRound}
+                  bidProject={panelRef ? { ...panelRef, publishTime: null } : null}
+                  detail={panelRef ? (bpDetails[panelRef.id] ?? null) : null}
+                  viewOnly={openingFieldsPanelViewOnly}
+                  cardReadOnly={cardReadOnly}
                   onChanged={() => setBpDataTick((t) => t + 1)}
                 />
               </div>

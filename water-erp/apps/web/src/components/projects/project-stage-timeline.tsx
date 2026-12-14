@@ -108,6 +108,8 @@ export function ProjectStageTimeline({
   onViewScoreStandard,
   onViewBidConfirm,
   roundHasBidProject,
+  onOpenOpeningFields,
+  isOpeningFieldsEditable,
   onReopenStage,
   isStageLocked,
   currentRound,
@@ -133,6 +135,10 @@ export function ProjectStageTimeline({
   /** U1（2026-11-23）：只读查看评分标准——03 步骤已完成卡的「查看评分标准」入口（面板 viewOnly 态：
    *  全部写入口收起、不走 ensure 建链）。完成后 :3005 此前无任何回看途径，重开步骤警告过重。 */
   onViewScoreStandard?: (round: number) => void;
+  /** 2026-12-14：03 采购文件前移唱标字段配置入口（首投/开标前可编，锁定/历史轮只读查看） */
+  onOpenOpeningFields?: (round: number, viewOnly: boolean) => void;
+  /** 判定指定轮次唱标字段当前是否可编辑（决定 03 卡按钮显示「唱标字段」还是「查看唱标字段」） */
+  isOpeningFieldsEditable?: (round: number) => boolean;
   /** 旧轮「开标评标」已完成卡的只读回看入口（2026-12-07，spec 2026-12-07-pmi-past-round-bid-confirm-readonly）：
    *  流标再采后历史轮次整体锁定，开标确认面板此前无任何入口可达——对齐 U1「查看评分标准」模式
    *  （面板 viewOnly 态：全区块展示、修改入口收起；不受非创建人只读限制）。仅旧轮已完成卡渲染。 */
@@ -460,6 +466,23 @@ export function ProjectStageTimeline({
                               查看评分标准
                             </span>
                           )}
+                          {/* 2026-12-14：唱标字段配置前移入口——03 阶段即配置附加唱标项，
+                              供应商投递时加密填报；首位供应商提交投标或开标开始后转为只读查看 */}
+                          {stageKey === 'TENDER_DOCUMENT' && !isDirectTender && (entry.isInProgress || entry.isCompleted) && onOpenOpeningFields && (() => {
+                            const editable = isOpeningFieldsEditable ? isOpeningFieldsEditable(entry.round) : entry.isInProgress;
+                            return (
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                onClick={(e) => { e.stopPropagation(); onOpenOpeningFields(entry.round, !editable); }}
+                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); onOpenOpeningFields(entry.round, !editable); } }}
+                                className="pm-stage-action-btn shrink-0"
+                                title={editable ? '配置本项目开标唱标字段' : '查看本轮唱标字段配置'}
+                              >
+                                {editable ? '唱标字段' : '查看唱标字段'}
+                              </span>
+                            );
+                          })()}
                           {/* 旧轮开标评标只读回看（2026-12-07）：流标再采后旧轮整体锁定，开标确认
                               面板此前零入口——旧轮已完成卡给出只读查看入口（viewOnly 态）。 */}
                           {stageKey === 'BID_EVALUATION' && entry.isCompleted && currentRound != null && entry.round < currentRound && onViewBidConfirm && (

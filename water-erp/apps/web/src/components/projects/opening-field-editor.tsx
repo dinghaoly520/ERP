@@ -221,7 +221,15 @@ export function OpeningFieldEditor({
       {/* 下半区：附加唱标项（自定义项） */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[var(--foreground)]">附加唱标项</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold text-[var(--foreground)]">附加唱标项</span>
+            <span className="pm-help-anchor" tabIndex={0}>
+              <span className="pm-help-dot" aria-label="附加唱标项说明" role="img">?</span>
+              <span className="pm-help-tip !w-max whitespace-nowrap" role="tooltip">
+                供应商投递时填写并加密提交，开标解密后自动唱标
+              </span>
+            </span>
+          </div>
           {extraFields.length > 0 && (
             <span className="text-[11px] font-medium tabular-nums text-[var(--muted-foreground)]">
               共 {extraFields.length} 项
