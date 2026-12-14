@@ -440,8 +440,8 @@ test('136z：dashboard.css 文字换 -text 令牌（hero 警示/任务空态/截
   for (const [sel, want] of locks) {
     assert.equal(colorOf(dashboardCss, sel), want, `dashboard.css 的 ${sel} 文字色应是 ${want}`);
   }
-  // :192 达成胶囊（组合选择器含换行）按片段锁
-  assert.ok(/font-size:\s*12px;\s*font-weight:\s*700;\s*color:\s*var\(--success-text\)/.test(dashboardCss), '达成胶囊文字（12px/700）应取 var(--success-text)');
+  // 达成胶囊（.db-comp-done 单 token 选择器）——评审建议2：选择器级锁强于组合片段正则
+  assert.equal(colorOf(dashboardCss, '.db-comp-done'), 'var(--success-text)', '达成胶囊文字应取 var(--success-text)');
 });
 
 test('136z：ukey.css 死规则 .ca-summary.is-ok 已删（全门户零引用）', () => {
