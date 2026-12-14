@@ -37,11 +37,13 @@ type Props = {
   onChanged: () => void;
   /** 旧轮只读回看（2026-12-07）：并入 locked——ABORTED 不在 LOCKED_STAGES，旧轮字段清单仅展示 */
   readOnly?: boolean;
+  /** 非历史轮次但只读（如领导/管理员查看他人进行中项目）时覆写只读提示文案，默认保持历史轮次文案 */
+  readOnlyMessage?: string;
 };
 
 const LOCKED_STAGES: readonly BidStage[] = ['OPENING', 'EVALUATING', 'ARCHIVED'];
 
-export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false }: Props) {
+export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false, readOnlyMessage }: Props) {
   const locked = LOCKED_STAGES.includes(bidProject.stage) || readOnly;
   const submittedCount = bidProject.submittedBidCount ?? 0;
   const submittedLocked = !locked && submittedCount > 0;
@@ -101,7 +103,7 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
         <div className="wb-alert wb-alert--warning mb-3 flex items-center gap-2 text-xs">
           <Lock size={13} />{' '}
           {readOnly
-            ? '历史轮次只读——唱标字段配置仅供查看。'
+            ? (readOnlyMessage ?? '历史轮次只读——唱标字段配置仅供查看。')
             : submittedLocked
               ? `已有 ${submittedCount} 家供应商提交投标，唱标字段配置已锁定`
               : '开标已开始，唱标字段配置已锁定（《招标投标法》开标程序确定性）'}

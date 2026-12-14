@@ -3718,18 +3718,27 @@ export class SupplierPortalService {
       // ③ 短事务终局写入（DB 状态+归属链+唱标预填+监督日志；WS 全部后置）
       // 2026-12-13（P0-3）：事务内直接复用已算 sha256，禁止在事务内重算哈希导致 P2028 超时。
       outcome = gateError ? ('DANGER' as const) : ('SUCCESS' as const);
-      // 2026-12-14：若解密揭示的 fields 带非数组对象 customFields，经配置清洗并采集异常项，
-      // 异常不触发误判 DANGER（fieldsCommit 已过），统一写入 DB 与 WS 监督日志（riskFlag='中'）。
+      // 2026-12-14：区分存量旧信封（fields 无 customFields 键）与新提交（fields 含 customFields 键）：
+      // 普通对象按项目配置清洗并采集异常；非普通对象（null/数组/原始值）视为畸形新提交——
+      // 不触发误判 DANGER（fieldsCommit 已过），但保持只读锁（落 {}）并在 DB 与 WS 监督日志记 riskFlag='中'。
       const rawCustomFields = (fields as unknown as V3Fields).customFields;
-      const hasSealedCustomFields =
+      const hasCustomFieldsKey =
         !gateError
-        && rawCustomFields !== undefined
-        && rawCustomFields !== null
-        && typeof rawCustomFields === 'object'
-        && !Array.isArray(rawCustomFields);
-      const revealedCustom = hasSealedCustomFields
-        ? sanitizeRevealedCustomFields(resolveOpeningFieldConfig(project).fields, rawCustomFields)
-        : null;
+        && Object.prototype.hasOwnProperty.call(fields, 'customFields')
+        && rawCustomFields !== undefined;
+      let revealedCustom: { values: Record<string, string>; anomalies: string[] } | null = null;
+      if (hasCustomFieldsKey) {
+        const resolvedFields = resolveOpeningFieldConfig(project).fields;
+        if (rawCustomFields !== null && typeof rawCustomFields === 'object' && !Array.isArray(rawCustomFields)) {
+          revealedCustom = sanitizeRevealedCustomFields(resolvedFields, rawCustomFields);
+        } else {
+          const base = sanitizeRevealedCustomFields(resolvedFields, {});
+          revealedCustom = {
+            values: {},
+            anomalies: ['附加唱标项数据格式无效，已忽略', ...base.anomalies],
+          };
+        }
+      }
       const baseSuccessSupervisionResult = decryptProof
         ? `供应商解密成功（P7 证明已验：certSn=${decryptProof.certSn}），等待供应商确认唱标信息`
         : '供应商解密成功，等待供应商确认唱标信息';

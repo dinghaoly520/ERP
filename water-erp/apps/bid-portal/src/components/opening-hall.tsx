@@ -190,6 +190,7 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
   }>({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {}, customFieldsReadOnly: false });
   const [bidBondAssetId, setBidBondAssetId] = useState<string | null>(null);
   const [recordEntryLoading, setRecordEntryLoading] = useState(false);
+  const [recordDraftLoadFailed, setRecordDraftLoadFailed] = useState(false);
   const [serverTimeOffset, setServerTimeOffset] = useState(0);
   const [resuming, setResuming] = useState(false);
   // DANGER 兜底：重新封标（从系统内原始明文恢复）
@@ -524,8 +525,11 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
     if (recordEntryLoading) return; // C2（第四波补）：行级禁用后防弹窗目标切换竞态（同 openAdjudge 款）
     const dualReadOnly = isDualV3(s.envelopeVersion ?? (project.suppliers.find(x => x.id === s.id)?.envelopeVersion));
     setRecordEntry({ bidSupplierId: s.id, supplierName: s.supplierName, reentry, readOnly: dualReadOnly });
-    setRecordDraft({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {}, customFieldsReadOnly: false });
+    // dual-v3 查看态打开即按只读初始化 customFieldsReadOnly，避免草稿加载期短暂闪烁可编辑动态输入框；
+    // 拉取完成后再按后端权威 customFieldsReadOnly 切换（存量旧信封自动回退可编辑）
+    setRecordDraft({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {}, customFieldsReadOnly: dualReadOnly });
     setBidBondAssetId(null);
+    setRecordDraftLoadFailed(false);
     setRecordEntryLoading(true);
     try {
       const draft = await getOpeningDraft(projectId, s.id);
@@ -547,12 +551,20 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
       } else {
         setRecordDraft(d => ({ ...d, fieldConfig, customFieldsReadOnly: Boolean(draft.customFieldsReadOnly) }));
       }
-    } catch { /* 预填失败不阻断手填 */ }
+    } catch {
+      setRecordDraftLoadFailed(true);
+      if (dualReadOnly) toast.error('加载唱标信息失败，请点击「刷新」');
+      /* 非 dual-v3 预填失败不阻断手填 */
+    }
     finally { setRecordEntryLoading(false); }
   };
 
   const handleEnterRecord = async (confirmSealedPrice = false, confirmSealedPeriod = false) => {
-    if (!projectId || !recordEntry) return;
+    if (!projectId || !recordEntry || recordEntryLoading) return;
+    if (recordEntry.readOnly && recordDraftLoadFailed) {
+      toast.error('唱标信息尚未加载完成，请先点击「刷新」');
+      return;
+    }
     const { amount, period, qualityTarget, bondStatus } = recordDraft;
     if (recordEntry.readOnly) {
       // 裁定②（2026-11-12，bug#60）：查看态（dual-v3）只校验可编辑字段——法定唱标值来自
@@ -1493,17 +1505,38 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
       {recordEntry && (
         /* O10：遮罩点击不再关弹窗——已填报价/工期草稿易误触丢失，关闭走「取消」按钮 */
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--background)]/60 backdrop-blur-sm">
-          <div className="bid-dialog w-[480px] p-6" onClick={e => e.stopPropagation()}>
-            <h3 className="text-base font-black text-[color:var(--foreground)]">
-              {recordEntry.readOnly ? '查看唱标信息' : recordEntry.reentry ? '重录唱标信息' : '录入唱标信息'} — {recordEntry.supplierName}
-            </h3>
-            <p className="mt-1 text-xs text-[color:var(--muted-foreground)]">
-              {recordEntry.readOnly
-                ? (sealedCustomReadOnly || dynamicEntryFields.length === 0
-                  ? '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定。'
-                  : '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定与自定义字段。')
-                : `据解密后的投标内容填写，提交后${recordEntry.reentry ? '覆盖原开标记录，供应商尚未确认' : '生成开标记录，待供应商确认'}。`}
-            </p>
+          <div className="bid-dialog flex max-h-[85vh] w-[480px] flex-col p-6" onClick={e => e.stopPropagation()}>
+            <div className="shrink-0">
+              <h3 className="text-base font-black text-[color:var(--foreground)]">
+                {recordEntry.readOnly ? '查看唱标信息' : recordEntry.reentry ? '重录唱标信息' : '录入唱标信息'} — {recordEntry.supplierName}
+              </h3>
+              <p className="mt-1 text-xs text-[color:var(--muted-foreground)]">
+                {recordEntry.readOnly
+                  ? (sealedCustomReadOnly || dynamicEntryFields.length === 0
+                    ? '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定。'
+                    : '唱标值由加密承诺验证生成，不可修改；主持人仅补充保证金判定与自定义字段。')
+                  : `据解密后的投标内容填写，提交后${recordEntry.reentry ? '覆盖原开标记录，供应商尚未确认' : '生成开标记录，待供应商确认'}。`}
+              </p>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {recordEntry.readOnly && recordDraftLoadFailed && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-[oklch(0.66_0.175_27_/_0.10)] px-3 py-2 text-xs text-[var(--danger)]">
+                <span>唱标信息加载失败，暂不可保存</span>
+                <button
+                  type="button"
+                  onClick={() => void openRecordEntry({ id: recordEntry.bidSupplierId, supplierName: recordEntry.supplierName, envelopeVersion: 'dual-v3' }, Boolean(recordEntry.reentry))}
+                  className="neu-btn-xs is-danger shrink-0"
+                >
+                  刷新
+                </button>
+              </div>
+            )}
+            {recordEntry.readOnly && recordEntryLoading && (
+              <div className="mt-3 flex items-center gap-2 text-xs text-[color:var(--muted-foreground)]">
+                <LoaderCircle size={14} className="animate-spin" />
+                <span>正在加载唱标信息…</span>
+              </div>
+            )}
             {recordEntry.readOnly && (
               <>
                 {/* 裁定③（2026-11-12，bug#60）：顶部只读摘要区——法定唱标值及（新提交）加密承诺附加唱标项以只读值块呈现
@@ -1630,10 +1663,11 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
                 );
               })}
             </div>
-            <div className="mt-5 flex justify-end gap-3">
+            </div>
+            <div className="mt-5 flex shrink-0 justify-end gap-3">
               <button type="button" onClick={() => setRecordEntry(null)}
                 className="neu-btn-soft h-[38px] text-xs">取消</button>
-              <button type="button" onClick={() => void handleEnterRecord()} disabled={recordEntryLoading}
+              <button type="button" onClick={() => void handleEnterRecord()} disabled={recordEntryLoading || (recordEntry.readOnly && recordDraftLoadFailed)}
                 className="neu-btn-primary is-water !h-[38px] text-xs">{recordEntry.readOnly ? '保存补充信息' : '提交唱标'}</button>
             </div>
           </div>

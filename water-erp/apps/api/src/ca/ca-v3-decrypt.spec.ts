@@ -336,5 +336,46 @@ describe('opening-package v3 + 解密上传 P7 证明（Task9）', () => {
         result: expect.stringContaining('rogueKey'),
       }));
     });
+
+    test.each([
+      ['数组', []],
+      ['null', null],
+      ['字符串', 'invalid'],
+    ])('异常客户端提交非对象 customFields（%s）→ 仍保持只读锁（写 {}），DB 与 WS 监督日志均记格式无效异常', async (_label, malformed) => {
+      const badFields = { ...FIELDS, customFields: malformed } as any;
+      await setupEnvelopeWithFields(badFields);
+      const gw = {
+        notifyDecryptStatus: jest.fn(),
+        notifyOpeningRecordUpdated: jest.fn(),
+        notifySupervisionLog: jest.fn(),
+        notifyAnomaly: jest.fn(),
+      };
+      const svc = mkServiceWithGateway(prisma, gw);
+
+      const res = await svc.decryptUpload('sup-1', 'proj-1', { technical: PLAIN }, JSON.stringify(badFields), NONCE);
+      expect(res).toEqual({ confirmStatus: 'PENDING' });
+      expect(prisma.tx.bidSupplier.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ decryptStatus: 'SUCCESS' }),
+      }));
+      expect(prisma.tx.supplierBidSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ customFields: {} }),
+      }));
+      expect(prisma.tx.bidOpeningRecord.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ customFields: Prisma.JsonNull }),
+        update: expect.objectContaining({ customFields: Prisma.JsonNull }),
+      }));
+      expect(prisma.tx.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          action: '标书解密',
+          riskFlag: '中',
+          result: expect.stringContaining('附加唱标项数据格式无效'),
+        }),
+      }));
+      expect(gw.notifySupervisionLog).toHaveBeenCalledWith('proj-1', expect.objectContaining({
+        action: '标书解密',
+        riskFlag: '中',
+        result: expect.stringContaining('附加唱标项数据格式无效'),
+      }));
+    });
   });
 });

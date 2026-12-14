@@ -65,3 +65,27 @@ test("dual-v3-client.unwrapSealedFields：解封含 customFields 的 V3Fields �
     await computeV3FieldsCommit(fields, nonce),
   );
 });
+
+test("DynamicOpeningFieldsForm：下拉选项变更后，草稿残留的已删旧选项以禁用项可见呈现，避免用户无法清空选填项", () => {
+  const dynComp = readSrc("components/dynamic-opening-fields.tsx");
+  assert.ok(
+    dynComp.includes("原选项已失效，请重新选择"),
+    "下拉框遇已删旧选项时应渲染带「原选项已失效，请重新选择」文案的禁用 option",
+  );
+  assert.match(
+    dynComp,
+    /!\(f\.options\s*\?\?\s*\[\]\)\.includes\(val\)/,
+    "应判断当前值是否不在最新 options 列表中",
+  );
+});
+
+test("提交前检查弹窗关闭竞态防护：取消时递增 preflightSeqRef 拦截延迟弹出的 PIN 窗并复位 checkingConfigFresh", () => {
+  const submit = readSrc("app/(main)/bids/[id]/submit/page.tsx");
+  assert.ok(submit.includes("preflightSeqRef"), "应使用 preflightSeqRef 隔离关闭/重开间的在途配置检查");
+  assert.ok(submit.includes("function closeSubmitDialog"), "应集中通过 closeSubmitDialog 取消在途检查并复位 checkingConfigFresh");
+  const reqStart = submit.indexOf("async function requestPinDialog()");
+  const reqEnd = submit.indexOf("async function confirmSubmit()", reqStart);
+  assert.ok(reqStart > 0 && reqEnd > reqStart, "未定位到 requestPinDialog");
+  const reqBody = submit.slice(reqStart, reqEnd);
+  assert.match(reqBody, /preflightSeqRef\.current\s*!==\s*seq/, "requestPinDialog 在 await 返回后须核对序列号再弹 PIN 窗");
+});

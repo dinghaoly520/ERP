@@ -96,6 +96,7 @@ function OpeningFieldStageWrapper({
   detail,
   viewOnly,
   cardReadOnly,
+  readOnlyMessage,
   onChanged,
 }: {
   project: ProjectManagementItem;
@@ -104,10 +105,17 @@ function OpeningFieldStageWrapper({
   detail: BidProjectDetail | null;
   viewOnly: boolean;
   cardReadOnly: boolean;
+  readOnlyMessage?: string;
   onChanged: () => void;
 }) {
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [localDetail, setLocalDetail] = useState<BidProjectDetail | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailTick, setDetailTick] = useState(0);
   const attemptedRoundRef = useRef<number | null>(null);
+
+  const bidProjectId = bidProject?.id ?? null;
+  const effectiveDetail = detail ?? (bidProjectId && localDetail?.id === bidProjectId ? localDetail : null);
 
   const roundEvaluated = (project.stages ?? []).some(
     (s) => s.stageKey === 'BID_EVALUATION' && (s.round ?? 1) === round && s.status === 'COMPLETED',
@@ -130,6 +138,27 @@ function OpeningFieldStageWrapper({
     void linkNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bidProject, roundEvaluated, round, viewOnly]);
+
+  // 防静默覆盖：bidProject 已存在但父层 detail 尚未就绪或拉取失败时，组件自拉详情，
+  // 拿到真实 openingFieldConfig / submittedBidCount 后再挂载 OpeningFieldConfigCard
+  useEffect(() => {
+    if (!bidProjectId || detail) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const fetched = await getBidProjectDetail(bidProjectId);
+        if (cancelled) return;
+        setDetailError(null);
+        setLocalDetail(fetched);
+      } catch (e) {
+        if (cancelled) return;
+        setDetailError(userFacingMessage(e, '加载唱标字段配置失败'));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bidProjectId, detail, detailTick]);
 
   return (
     <SectionCard
@@ -162,16 +191,44 @@ function OpeningFieldStageWrapper({
             <span>正在创建并关联开评标项目…</span>
           </div>
         )
+      ) : !effectiveDetail ? (
+        detailError ? (
+          <div className="space-y-3">
+            <p className="text-xs leading-6 text-[var(--muted-foreground)]">加载唱标字段配置失败：{detailError}</p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                className="neu-btn-primary !h-[34px] !text-xs"
+                onClick={() => {
+                  setDetailError(null);
+                  setDetailTick((t) => t + 1);
+                  onChanged();
+                }}
+              >
+                刷新
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 py-4 text-xs text-[var(--muted-foreground)]">
+            <Loader2 size={14} className="animate-spin" />
+            <span>正在加载唱标字段配置…</span>
+          </div>
+        )
       ) : (
         <OpeningFieldConfigCard
           bidProject={{
             id: bidProject.id,
-            stage: detail?.stage ?? bidProject.stage,
-            openingFieldConfig: detail?.openingFieldConfig ?? null,
-            submittedBidCount: detail?.submittedBidCount ?? 0,
+            stage: effectiveDetail.stage,
+            openingFieldConfig: effectiveDetail.openingFieldConfig ?? null,
+            submittedBidCount: effectiveDetail.submittedBidCount ?? 0,
           }}
           readOnly={cardReadOnly}
-          onChanged={onChanged}
+          readOnlyMessage={readOnlyMessage}
+          onChanged={() => {
+            setDetailTick((t) => t + 1);
+            onChanged();
+          }}
         />
       )}
     </SectionCard>
@@ -3139,7 +3196,8 @@ export function ProjectDetailPanel({
       {/* 唱标字段配置面板（2026-12-14：03 采购文件前移配置入口，z-[500] overlay 同评分标准面板） */}
       {openingFieldsPanelRound != null && (() => {
         const panelRef = bpRefs.find((r) => r.round === openingFieldsPanelRound) ?? null;
-        const cardReadOnly = actionsDisabled || openingFieldsPanelRound < (localItem.currentRound ?? 1);
+        const isPastRound = openingFieldsPanelRound < (localItem.currentRound ?? 1);
+        const cardReadOnly = actionsDisabled || isPastRound;
         return (
           <div className="fixed inset-0 z-[500] flex flex-col">
             <div className="absolute inset-0 wb-overlay-backdrop" onClick={closeOpeningFieldsPanel} />
@@ -3160,6 +3218,7 @@ export function ProjectDetailPanel({
                   detail={panelRef ? (bpDetails[panelRef.id] ?? null) : null}
                   viewOnly={openingFieldsPanelViewOnly}
                   cardReadOnly={cardReadOnly}
+                  readOnlyMessage={isPastRound ? undefined : '当前为只读视图——唱标字段配置仅供查看。'}
                   onChanged={() => setBpDataTick((t) => t + 1)}
                 />
               </div>

@@ -48,6 +48,9 @@ export function DynamicOpeningFieldsForm({
                   onChange={(e) => onChange(f.key, e.target.value)}
                 >
                   <option value="">{f.required ? `请选择${f.label}` : `选填，请选择${f.label}`}</option>
+                  {val && !(f.options ?? []).includes(val) && (
+                    <option value={val} disabled>{val}（原选项已失效，请重新选择）</option>
+                  )}
                   {(f.options ?? []).map((opt) => (
                     <option key={opt} value={opt}>{opt}</option>
                   ))}

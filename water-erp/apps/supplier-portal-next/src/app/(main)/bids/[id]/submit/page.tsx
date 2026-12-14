@@ -547,14 +547,24 @@ function BidSubmitInner() {
     .filter((i) => i.required && !i.ok)
     .map(({ label, fixable }) => ({ label, fixable }));
 
+  const preflightSeqRef = useRef(0);
+
+  /** 关闭提交前检查弹窗并使在途配置校验失效，防止取消后延迟弹出 PIN 窗或残留校验中状态 */
+  function closeSubmitDialog() {
+    preflightSeqRef.current += 1;
+    setCheckingConfigFresh(false);
+    setSubmitDialogVisible(false);
+  }
+
   /** 提交前配置指纹轻校验：打开检查弹窗与进入 PIN 前各核一次，避免陈旧表单白输 PIN 及上传百兆密文 */
-  async function checkOpeningFieldConfigFresh(): Promise<boolean> {
+  async function checkOpeningFieldConfigFresh(seq: number): Promise<boolean> {
     if (!project?.openingFieldConfigHash) return true;
     setCheckingConfigFresh(true);
     try {
       const fresh = await bidApi.getProject(projectId);
+      if (preflightSeqRef.current !== seq) return false;
       if (fresh?.openingFieldConfigHash && fresh.openingFieldConfigHash !== project.openingFieldConfigHash) {
-        setSubmitDialogVisible(false);
+        closeSubmitDialog();
         setProject(fresh);
         toast.warning("项目唱标字段配置已更新，请核对并补充填写后再提交");
         return false;
@@ -562,32 +572,36 @@ function BidSubmitInner() {
       return true;
     } catch {
       // 瞬时网络失败不阻断合法提交，后端 submitBidV3 仍持有同源指纹闸门兜底
-      return true;
+      return preflightSeqRef.current === seq;
     } finally {
-      setCheckingConfigFresh(false);
+      if (preflightSeqRef.current === seq) setCheckingConfigFresh(false);
     }
   }
 
   useEffect(() => {
     if (!submitDialogVisible || !project?.openingFieldConfigHash) return;
+    const seq = ++preflightSeqRef.current;
     let cancelled = false;
     (async () => {
       setCheckingConfigFresh(true);
       try {
         const fresh = await bidApi.getProject(projectId);
-        if (cancelled) return;
+        if (cancelled || preflightSeqRef.current !== seq) return;
         if (fresh?.openingFieldConfigHash && fresh.openingFieldConfigHash !== project.openingFieldConfigHash) {
-          setSubmitDialogVisible(false);
+          closeSubmitDialog();
           setProject(fresh);
           toast.warning("项目唱标字段配置已更新，请核对并补充填写后再提交");
         }
       } catch {
         // 瞬时网络失败不阻断合法提交，后端 submitBidV3 仍持有同源指纹闸门兜底
       } finally {
-        if (!cancelled) setCheckingConfigFresh(false);
+        if (!cancelled && preflightSeqRef.current === seq) setCheckingConfigFresh(false);
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      preflightSeqRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submitDialogVisible]);
 
@@ -595,9 +609,10 @@ function BidSubmitInner() {
    *  PIN 不再出现在检查弹窗内——两步流与旧版一致：检查（无 PIN）→ PIN → 加密提交。 */
   async function requestPinDialog() {
     if (!canConfirm || checkingConfigFresh) return; // 确认按钮已按 canConfirm 禁用，防御直达调用
-    const freshOk = await checkOpeningFieldConfigFresh();
-    if (!freshOk) return;
-    setSubmitDialogVisible(false);
+    const seq = preflightSeqRef.current;
+    const freshOk = await checkOpeningFieldConfigFresh(seq);
+    if (!freshOk || preflightSeqRef.current !== seq) return;
+    closeSubmitDialog();
     setPinDialogVisible(true);
   }
 
@@ -1012,10 +1027,10 @@ function BidSubmitInner() {
       )}
 
       {/* 第一步：提交前检查弹窗（无 PIN——两步流，PIN 在第二步弹窗录入） */}
-      <SpDialog open={submitDialogVisible} onClose={() => setSubmitDialogVisible(false)} title="提交前检查" width={500}
+      <SpDialog open={submitDialogVisible} onClose={closeSubmitDialog} title="提交前检查" width={500}
         footer={
           <>
-            <SpButton variant="soft" onClick={() => setSubmitDialogVisible(false)}>取消</SpButton>
+            <SpButton variant="soft" onClick={closeSubmitDialog}>取消</SpButton>
             <SpButton variant="primary" loading={checkingConfigFresh} disabled={!canConfirm || checkingConfigFresh} onClick={() => void requestPinDialog()}>确认提交</SpButton>
           </>
         }

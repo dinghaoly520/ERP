@@ -162,3 +162,36 @@ test('03 采购文件前移唱标字段入口：时间轴与项目详情面板�
   assert.ok(panel.includes('<OpeningFieldConfigCard'), '项目详情面板应挂载 OpeningFieldConfigCard');
   assert.ok(panel.includes('ensureBidProject('), '03 浮层未关联开评标项目时应支持 ensureBidProject 自动建链');
 });
+
+test('OpeningFieldStageWrapper：detail 未就绪或拉取失败时不以默认 4 项可编辑态挂载卡片，而是自拉并展示加载/刷新态', () => {
+  const panel = readComponent('project-detail-panel.tsx');
+  const start = panel.indexOf('function OpeningFieldStageWrapper(');
+  const end = panel.indexOf('type ArchiveStepState =', start);
+  assert.ok(start > 0 && end > start, '未定位到 OpeningFieldStageWrapper');
+  const wrapper = panel.slice(start, end);
+
+  assert.equal(
+    wrapper.includes('openingFieldConfig: detail?.openingFieldConfig ?? null'),
+    false,
+    '不得在 detail 为空时用 null 配置直接挂载可编辑卡片（存在静默覆盖已有字段风险）',
+  );
+  assert.ok(wrapper.includes('getBidProjectDetail('), 'detail 缺失时应主动拉取开评标项目详情');
+  assert.ok(wrapper.includes('effectiveDetail'), '须在 effectiveDetail 就绪后再挂载 OpeningFieldConfigCard');
+  assert.ok(wrapper.includes('正在加载唱标字段配置'), '加载中应展示明确等待状态');
+  assert.ok(wrapper.includes('刷新'), '详情拉取失败应提供「刷新」恢复按钮');
+});
+
+test('OpeningFieldConfigCard 与项目详情面板：非创建人/当前轮只读视图不得误显「历史轮次只读」', () => {
+  const card = readComponent('opening-field-config-card.tsx');
+  const panel = readComponent('project-detail-panel.tsx');
+
+  assert.match(card, /readOnlyMessage\?\s*:\s*string/, 'OpeningFieldConfigCard 应声明可选 readOnlyMessage');
+  assert.ok(
+    card.includes("readOnlyMessage ?? '历史轮次只读——唱标字段配置仅供查看。'"),
+    '未传 readOnlyMessage 时应默认保持「历史轮次只读——唱标字段配置仅供查看。」',
+  );
+  assert.ok(
+    panel.includes('当前为只读视图——唱标字段配置仅供查看。'),
+    '项目详情面板对当前轮只读视图应传入准确文案而非「历史轮次只读」',
+  );
+});

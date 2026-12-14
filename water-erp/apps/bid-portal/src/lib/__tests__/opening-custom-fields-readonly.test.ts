@@ -89,3 +89,26 @@ test('handleEnterRecord 在 sealedCustomReadOnly 时跳过动态校验且不提�
   assert.match(fnBody, /if\s*\(\s*!sealedCustomReadOnly\s*\)\s*\{[\s\S]*?missingLabels/);
   assert.match(fnBody, /customFields:\s*!sealedCustomReadOnly\s*&&\s*dynamicFields\.length\s*>\s*0\s*\?\s*customFields\s*:\s*undefined/);
 });
+
+test('opening-hall.tsx 查看弹窗加载期防闪烁、拉取失败禁保存并提供刷新恢复，且主体带垂直滚动溢出保护', () => {
+  const code = readCode(OPENING_HALL_PATH);
+  // 1. 打开弹窗即按 dualReadOnly 初始化 customFieldsReadOnly，避免加载期间闪烁动态输入框
+  const openStart = code.indexOf('const openRecordEntry =');
+  const openEnd = code.indexOf('const handleEnterRecord =', openStart);
+  assert.ok(openStart > 0 && openEnd > openStart, '未定位到 openRecordEntry');
+  const openBody = code.slice(openStart, openEnd);
+  assert.match(
+    openBody,
+    /customFieldsReadOnly:\s*dualReadOnly/,
+    'openRecordEntry 应按 dualReadOnly 初始化 customFieldsReadOnly 防止加载闪烁',
+  );
+  assert.ok(openBody.includes('setRecordDraftLoadFailed(true)'), '草稿拉取失败应置 recordDraftLoadFailed 阻止误回退保存');
+
+  // 2. 查看态草稿拉取失败时禁用提交并展示「刷新」恢复入口
+  const dialogStart = code.indexOf('{recordEntry && (');
+  const dialogEnd = code.indexOf('{reasonDialog && (', dialogStart);
+  assert.ok(dialogStart > 0 && dialogEnd > dialogStart, '未定位到唱标弹窗 JSX');
+  const dialogBlock = code.slice(dialogStart, dialogEnd);
+  assert.ok(dialogBlock.includes('recordDraftLoadFailed'), '弹窗应渲染草稿加载失败态与刷新按钮');
+  assert.ok(dialogBlock.includes('max-h-[85vh]') && dialogBlock.includes('overflow-y-auto'), '弹窗应配置 max-h-[85vh] 与内层 overflow-y-auto 防止多字段裁切底栏');
+});
