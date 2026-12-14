@@ -17,7 +17,7 @@ import { deriveDeadlineFromOpenTime } from '../bid/opening-deadline.util';
 import { BidService } from '../bid/bid.service';
 import { ProjectManagementService } from '../project-management/project-management.service';
 import { BidDocumentService } from './bid-document.service';
-import { ANNOUNCEMENT_TYPE_LABELS, ANNOUNCEMENT_TYPE_DATA_CLASS, PUBLIC_VISIBLE_CLASSES } from '@water-erp/shared';
+import { ANNOUNCEMENT_TYPE_LABELS, ANNOUNCEMENT_TYPE_DATA_CLASS, PUBLIC_VISIBLE_CLASSES, bidDocumentLabel, tenderDocumentLabel } from '@water-erp/shared';
 import { checkBidNoticeElements, type ChecklistWarning } from './bid-notice-checklist';
 import type { CompanyWhere, CompanyScope } from '../company/company-scope';
 import { GbCodeService } from '../common/gb-code.service';
@@ -170,7 +170,7 @@ export class AnnouncementService {
     // 此为 API 直发防线（与 exportAnnouncement 的 INVITED_NO_PROCUREMENT_NOTICE 同口径）
     if (dto.type === 'BID_NOTICE' && ['邀请招标', '直接采购'].includes(String((dto.metadata as Record<string, any> | null)?.method ?? ''))) {
       throw new BadRequestException({
-        error: '该采购方式不发布采购公告：应通过供应商邀请（定向邀请函 + 回执）组织，供应商接受邀请后自动纳入投标项目',
+        error: '该采购方式不发布采购公告：应通过供应商邀请（定向采购邀请书 + 回执）组织，供应商接受邀请后自动纳入投标项目',
         code: 'INVITED_NO_PROCUREMENT_NOTICE',
       });
     }
@@ -189,7 +189,7 @@ export class AnnouncementService {
       const meta = (dto.metadata as Record<string, any>) ?? {};
       if (!dto.publicityEnd || !String(meta.announcementStart ?? '').trim()) {
         throw new BadRequestException({
-          error: '请填写公示期限起止时间（起可用「发布时」、止可按天数推算——均为具体时间点）',
+          error: '请填写公示期起止时间（起可用「发布时」、止可按天数推算——均为具体时间点）',
           code: 'PUBLICITY_PERIOD_REQUIRED',
         });
       }
@@ -387,7 +387,7 @@ export class AnnouncementService {
     const detail = reason ? `（${reason}）` : '';
     return isFailedBidPublish
       ? `流标公告已发布，但联动流标未完成${detail}——项目仍为活动态，收尾决策与再次采购将受阻，请联系管理员处理`
-      : `公告已发布，但联动创建招标项目失败${detail}——请检查元数据时间并重试或联系管理员`;
+      : `公告已发布，但联动创建投标项目失败${detail}——请检查元数据时间并重试或联系管理员`;
   }
 
   /** 摘要后台补写（2026-11-13）：LLM 慢（预算 90s）不挡发布/编辑响应——异步生成后回写；
@@ -599,11 +599,11 @@ export class AnnouncementService {
     if (type !== 'FAILED_BID_NOTICE' && type !== 'WIN_BID_NOTICE' && type !== 'CHANGE_NOTICE') return null;
     const end = new Date(publicityEnd);
     if (Number.isNaN(end.getTime())) {
-      throw new BadRequestException({ error: '公示截止时间格式无效', code: 'PUBLICITY_END_INVALID' });
+      throw new BadRequestException({ error: '公示期结束时间格式无效', code: 'PUBLICITY_END_INVALID' });
     }
     const base = publishDate ? new Date(publishDate) : new Date();
     if (end.getTime() <= base.getTime()) {
-      throw new BadRequestException({ error: '公示截止时间须晚于发布时间', code: 'PUBLICITY_END_TOO_EARLY' });
+      throw new BadRequestException({ error: '公示期结束时间须晚于发布时间', code: 'PUBLICITY_END_TOO_EARLY' });
     }
     return end;
   }
@@ -922,7 +922,7 @@ export class AnnouncementService {
       if (await this.isLinkedProjectTerminated(effectiveCode)) {
         await this.recycleForTerminatedProject(announcement);
         throw new ConflictException({
-          error: '关联采购项目已终止，公告未发布、已移入回收站（可在管理端回收站中查看或恢复）',
+          error: '关联采购项目已终止，公告未发布、已移入回收站（可在采购管理工作台回收站中查看或恢复）',
           code: 'TERMINATED_PROJECT',
         });
       }
@@ -942,7 +942,7 @@ export class AnnouncementService {
       const hasEnd = Boolean(dto.publicityEnd ?? announcement.publicityEnd);
       if (!hasEnd || !String(effectiveMeta.announcementStart ?? '').trim()) {
         throw new BadRequestException({
-          error: '请填写公示期限起止时间（起可用「发布时」、止可按天数推算——均为具体时间点）',
+          error: '请填写公示期起止时间（起可用「发布时」、止可按天数推算——均为具体时间点）',
           code: 'PUBLICITY_PERIOD_REQUIRED',
         });
       }
@@ -1242,7 +1242,7 @@ export class AnnouncementService {
     const code = ann.relatedProjectCode || meta.projectCode;
     if (!code) return {};
 
-    const project = await this.resolveLinkedBidProject(code, { id: true, deadline: true, openTime: true, stage: true, name: true, projectCode: true, projectManagementItemId: true });
+    const project = await this.resolveLinkedBidProject(code, { id: true, deadline: true, openTime: true, stage: true, name: true, projectCode: true, projectManagementItemId: true, procurementMethod: true });
     if (!project) return {};
 
     // ③ 开标时间联动（2026-11-06 用户裁定）：补遗选择「改变开标时间」→ 项目开标/截标
@@ -1339,14 +1339,17 @@ export class AnnouncementService {
       where: { id: { in: supplierIds } },
       select: { id: true, userId: true },
     });
+    const method = project.procurementMethod ?? (meta.method as string | undefined);
+    const tenderDocLabel = tenderDocumentLabel(method);
+    const bidDocLabel = bidDocumentLabel(method);
     let sent = 0;
     for (const s of suppliers) {
       if (!s.userId) continue;
       const isParticipant = participantIds.has(s.id);
       const title = `${isParticipant ? '【与您相关】' : ''}补遗公告：${ann.title}`;
       const content = isParticipant
-        ? `您参与的采购项目发布补遗/澄清公告，请及时查看并按新要求准备响应文件。`
-        : `您获取过采购文件的项目发布补遗/澄清公告，请及时查看并按最新要求编制响应文件。`;
+        ? `您参与的采购项目发布补遗公告，请及时查看并按新要求准备${bidDocLabel}。`
+        : `您获取过${tenderDocLabel}的项目发布补遗公告，请及时查看并按最新要求编制${bidDocLabel}。`;
       try {
         await (this.notifications ? this.notifications.create({
             userId: s.userId,

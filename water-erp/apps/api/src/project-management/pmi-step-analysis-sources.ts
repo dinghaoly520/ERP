@@ -84,7 +84,7 @@ type StepPrisma = Pick<
 export const STAGE_REQUIRED_MATERIALS: Record<string, string[]> = {
   PROCUREMENT_DEMAND: ['采购需求审批表', '业务部门需求说明', '市场调研情况'],
   INITIATION: ['采购立项申请表', '预算及资金来源证明', '采购方式论证意见（如适用）'],
-  TENDER_DOCUMENT: ['采购文件（.docx）', '评分标准及评审办法'],
+  TENDER_DOCUMENT: ['采购文件（.docx）', '评分标准及评标办法'],
   SUPPLIER_INVITATION: ['供应商邀请名单', '邀请通知发送记录'],
   PUBLIC_ANNOUNCEMENT: ['采购公告发布稿', '公告附件（如有）'],
   EXPERT_SELECTION: ['专家抽取方案（专业配额）', '专家确认及回避声明记录'],
@@ -209,9 +209,9 @@ async function assembleExpertSelection(prisma: StepPrisma, ctx: AssembleStageCtx
         .join('、');
       const byStatus = (s: string) => roster.filter((e) => e.invitationStatus === s).length;
       const countRole = (fn: (e: (typeof roster)[number]) => boolean) => roster.filter(fn).length;
-      facts.push(`评委名册（实时，共 ${roster.length} 人）：${rosterText}`);
+      facts.push(`评标专家名册（实时，共 ${roster.length} 人）：${rosterText}`);
       conclusions.push(
-        `最终评委会 ${roster.length} 人：组长 ${countRole((e) => e.isLead)} 人、正选 ${countRole((e) => e.expertRole === '正选' && !e.isPurchaserRepresentative)} 人、候补 ${countRole((e) => e.expertRole === '候补')} 人、需求方代表 ${countRole((e) => e.isPurchaserRepresentative)} 人`,
+        `最终评标委员会 ${roster.length} 人：组长 ${countRole((e) => e.isLead)} 人、正选 ${countRole((e) => e.expertRole === '正选' && !e.isPurchaserRepresentative)} 人、候补 ${countRole((e) => e.expertRole === '候补')} 人、需求方代表 ${countRole((e) => e.isPurchaserRepresentative)} 人`,
       );
       const confirmed = byStatus('confirmed');
       const declined = byStatus('declined');
@@ -267,15 +267,15 @@ async function assembleExpertSelection(prisma: StepPrisma, ctx: AssembleStageCtx
       }
     }
     if (roster.length === 0 && audits.length > 0) {
-      conclusions.push('有抽取确认留痕但评委表已无成员（整体重抽或数据被清理），以审计留痕为准');
+      conclusions.push('有抽取确认记录但评标专家名册已无成员（整体重抽或数据被清理），以审计记录为准');
     }
   }
 
   // 兜底：无链路数据时用基本信息快照名册（快照可能冻结在抽取确认时刻，仅供参照）
   const snapshot = (ctx.project.expertInfo ?? '').trim();
   if (facts.length === 0 && snapshot) {
-    facts.push(`评委名册（基本信息快照，非实时）：${formatExpertSnapshotRoster(snapshot)}`);
-    conclusions.push('本项目无投标侧评委链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）');
+    facts.push(`评标专家名册（基本信息快照，非实时）：${formatExpertSnapshotRoster(snapshot)}`);
+    conclusions.push('本项目无投标侧评标专家链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）');
   }
   return { facts, timeline, conclusions };
 }
@@ -390,7 +390,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
   if (!bp) return { facts, timeline, conclusions };
 
   facts.push(`投标项目状态：${BP_STAGE_LABELS[bp.stage] ?? bp.stage}`);
-  if (bp.deadline) facts.push(`截标时间：${fmt(bp.deadline)}`);
+  if (bp.deadline) facts.push(`投标截止时间：${fmt(bp.deadline)}`);
   if (bp.openTime) facts.push(`开标时间：${fmt(bp.openTime)}`);
   const evalMethod = bp.evaluationMethod || ctx.project.evaluationMethod;
   if (evalMethod) facts.push(`评标办法：${EVAL_METHOD_LABELS[evalMethod] ?? evalMethod}`);
@@ -402,7 +402,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
     const note = bp.riskNote?.trim();
     facts.push(`流标记录：${note || '（未填流标原因）'}${bp.abortedAt ? `（流标时间 ${fmt(bp.abortedAt)}）` : ''}`);
     conclusions.push(
-      `本轮流标${note ? `（${note}）` : ''}，评审未产生成交结果；收尾路径为发布流标公告后继续采购（新轮重启）或终止项目`,
+      `本轮流标${note ? `（${note}）` : ''}，评标未产生成交结果；收尾路径为发布流标公告后继续采购（新轮重启）或终止项目`,
     );
   }
 
@@ -435,11 +435,11 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
   if (bidSuppliers.length > 0) {
     facts.push(`参评供应商：${bidSuppliers.map((s) => cell(s.supplierName)).join('、')}`);
     const submitted = bidSuppliers.filter((s) => s.submitStatus === '已提交').length;
-    conclusions.push(`登记供应商 ${bidSuppliers.length} 家，其中递交投标 ${submitted} 家`);
+    conclusions.push(`登记供应商 ${bidSuppliers.length} 家，其中已投递 ${submitted} 家`);
   }
   if (evalResults.length > 0) {
     facts.push(
-      `评审结果（按总分降序）：${evalResults
+      `评标结果（按总分降序）：${evalResults
         .map((r) => {
           const price = r.bidPrice != null ? `/报价${yuan(r.bidPrice)}元` : '';
           // 中标人判据＝winner 列（票 81a）：recommended 是候选人标记（默认办法前三名都有）
@@ -454,7 +454,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
     } else if (winners.length === 1) {
       conclusions.push(`中标人：${cell(winners[0].supplierName)}（报价 ${yuan(winners[0].bidPrice) ?? '—'} 元）`);
     } else {
-      conclusions.push('评审结果未产生中标人（流标或未定标）');
+      conclusions.push('评标结果未产生中标人（流标或未定标）');
     }
   }
   // 报价轮次全史（此前只取最近一轮——多轮谈判过程不可只看尾部）
@@ -475,7 +475,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
     conclusions.push(`标记废标 ${invalidBids.length} 家，不参与基准与候选排序`);
   }
   if (disputes.length > 0 || clarifications.length > 0) {
-    facts.push(`评审过程记录：异议工单 ${disputes.length} 件、澄清纪要 ${clarifications.length} 条`);
+    facts.push(`评标过程记录：异议工单 ${disputes.length} 件、澄清纪要 ${clarifications.length} 条`);
   }
   if (session) {
     timeline.push(`${fmt(session.decryptWindowStart)} 开标会话：主持人 ${cell(session.host)}${session.supervisor ? `、监督 ${cell(session.supervisor)}` : ''}，解密窗口至 ${fmt(session.decryptWindowEnd)}`);
@@ -504,7 +504,7 @@ async function assembleBidProcess(prisma: StepPrisma, ctx: AssembleStageCtx): Pr
     if (winAnn) facts.push(`成交公告：《${winAnn.title}》${winAnn.publishDate ? `（${fmt(winAnn.publishDate)}发布）` : ''}`);
     conclusions.push(
       letters.length > 0
-        ? `定标链条：评审结果→中标通知书${letters.some((l) => l.signedAt) ? '（已签收）' : ''}${winAnn ? '→成交公告' : '（成交公告未见发布记录）'}`
+        ? `定标链条：评标结果→中标通知书${letters.some((l) => l.signedAt) ? '（已签收）' : ''}${winAnn ? '→成交公告' : '（成交公告未见发布记录）'}`
         : '未见中标通知书发出记录',
     );
   }

@@ -9,6 +9,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
+import { bidDocumentLabel } from '@water-erp/shared';
 
 const MAX_ATTEMPTS = 5;
 
@@ -81,7 +82,7 @@ export class OutboxDispatchService {
       const projectId = String(payload.projectId ?? '');
       const project = await this.prisma.bidProject.findUnique({
         where: { id: projectId },
-        select: { name: true, assignedHostUserId: true },
+        select: { name: true, assignedHostUserId: true, procurementMethod: true },
       });
       if (!project?.assignedHostUserId) return { skipped: 'no host' };
       // 文案口径（2026-10-29 治理）：通知中心对 title/content 原文透传，模板即用户所见——
@@ -94,10 +95,11 @@ export class OutboxDispatchService {
         : null;
       const supplierName = submission?.supplier?.name;
       const revision = Number(payload.revision ?? 1) || 1;
+      const docLabel = bidDocumentLabel(project.procurementMethod);
       await this.notificationService.sendToUser(project.assignedHostUserId, ['in_app'], {
         type: 'BID_SUBMITTED_V3',
-        title: `新投标递交：${project.name}`,
-        content: `您主持的项目「${project.name}」收到${supplierName ? `「${supplierName}」` : '新的'}投标递交${revision >= 2 ? `（第 ${revision} 版）` : ''}，请进入开标任务板关注。`,
+        title: `新${docLabel}投递：${project.name}`,
+        content: `您主持的项目「${project.name}」收到${supplierName ? `「${supplierName}」投递的${docLabel}` : `新的${docLabel}投递`}${revision >= 2 ? `（第 ${revision} 版）` : ''}，请进入开标任务板关注。`,
         link: '/bid',
       });
       return {};

@@ -136,7 +136,7 @@ const STAGE_COMPLETE_MAX_WAIT_MS = 120_000;
 const STAGE_REQUIRED_MATERIALS: Record<string, string[]> = {
   PROCUREMENT_DEMAND: ['采购需求审批表', '业务部门需求说明', '市场调研情况'],
   INITIATION: ['采购立项申请表', '预算及资金来源证明', '采购方式论证意见（如适用）'],
-  TENDER_DOCUMENT: ['采购文件（.docx）', '评分标准及评审办法'],
+  TENDER_DOCUMENT: ['采购文件（.docx）', '评分标准及评标办法'],
   SUPPLIER_INVITATION: ['供应商邀请名单', '邀请通知发送记录'],
   PUBLIC_ANNOUNCEMENT: ['采购公告发布稿', '公告附件（如有）'],
   EXPERT_SELECTION: ['专家抽取方案（专业配额）', '专家确认及回避声明记录'],

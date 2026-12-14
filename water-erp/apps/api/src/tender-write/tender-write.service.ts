@@ -307,7 +307,7 @@ export class TenderWriteService {
   assertExportScoringReady(snapshot: ScoringStandardSnapshot | null): void {
     if (!snapshot || !hasMeaningfulScoringSnapshot(snapshot)) {
       const error =
-        '综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出';
+        '综合评分法的评分标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出';
       throw new BadRequestException({ error, code: 'SCORING_NOT_FILLED', message: error });
     }
     const verdict = validateScoringSnapshot(snapshot);
@@ -624,7 +624,7 @@ export class TenderWriteService {
     // 邀请招标/直接采购改走供应商邀请，不发布采购公告——后端防线堵 API 直发
     if (category === 'procurement_document' && (tenderType === 'INVITED_BIDDING' || tenderType === 'SINGLE_SOURCE')) {
       throw new BadRequestException({
-        error: '该采购方式不发布采购公告：应通过供应商邀请（定向邀请函 + 回执）组织，供应商接受邀请后自动纳入投标项目',
+        error: '该采购方式不发布采购公告：应通过供应商邀请（定向采购邀请书 + 回执）组织，供应商接受邀请后自动纳入投标项目',
         code: 'INVITED_NO_PROCUREMENT_NOTICE',
       });
     }
@@ -1496,7 +1496,7 @@ export class TenderWriteService {
     const titleRow: unknown[] = ['中标通知书台账', ...Array(13).fill('')];
     const headerRow: unknown[] = [
       '序号', '时间', '类别', '项目', '项目名称', '中标公司',
-      '需求部门', '控制价', '中标价（元）', '采购方式', '备注',
+      '需求部门', '控制价', '中标金额（元）', '采购方式', '备注',
       '', '', '',
     ];
 

@@ -115,7 +115,7 @@ export class BidDocumentService {
     // 变更公告可建采购文件（2026-11-20 变更采购文件）：新文件挂变更公告，旧采购公告
     // 文件由发布联动置 superseded（见 announcement.service syncChangeDocument）
     if (announcement.type !== 'BID_NOTICE' && announcement.type !== 'CHANGE_NOTICE') {
-      throw new BadRequestException({ error: '仅招标公示与变更公告可创建采购文件', code: 'NOT_BID_NOTICE' });
+      throw new BadRequestException({ error: '仅采购公告与变更公告可创建采购文件', code: 'NOT_BID_NOTICE' });
     }
     const existing = await this.prisma.bidDocument.findUnique({ where: { announcementId } });
     if (existing) {
@@ -139,7 +139,7 @@ export class BidDocumentService {
     // 注意：本路径不经 multer（latin1 误读只出现在 multipart 上传），input.fileName 来自公告
     // metadata，已是正确 UTF-8。objectKey 段是服务端合成的 ASCII key，过条件式
     // normalizeMultipartFilename 对纯 ASCII 恒等、对意外混入的高位字节安全兜底（2026-11-13）。
-    const originalName = input.fileName || normalizeMultipartFilename(input.objectKey.split('/').pop() || '招标文件');
+    const originalName = input.fileName || normalizeMultipartFilename(input.objectKey.split('/').pop() || '采购文件');
     let buffer = sourceBuffer;
     let mimeType = input.mimeType || 'application/octet-stream';
     let displayName = originalName;
@@ -197,7 +197,7 @@ export class BidDocumentService {
     downloadPassword?: string;
   }) {
     const doc = await this.prisma.bidDocument.findUnique({ where: { announcementId } });
-    if (!doc) throw new NotFoundException({ error: '招标文件不存在', code: 'NOT_FOUND' });
+    if (!doc) throw new NotFoundException({ error: '采购文件不存在', code: 'NOT_FOUND' });
     this.assertDownloadModeConfig(config);
 
     const data: any = {};
@@ -285,7 +285,7 @@ export class BidDocumentService {
   /* ── 管理端：删除招标文件 ── */
   async remove(announcementId: string) {
     const doc = await this.prisma.bidDocument.findUnique({ where: { announcementId } });
-    if (!doc) throw new NotFoundException({ error: '招标文件不存在', code: 'NOT_FOUND' });
+    if (!doc) throw new NotFoundException({ error: '采购文件不存在', code: 'NOT_FOUND' });
     const asset = await this.prisma.fileAsset.findUnique({ where: { id: doc.fileAssetId } });
     await this.prisma.bidDocument.delete({ where: { id: doc.id } });
     if (asset) {
@@ -337,7 +337,7 @@ export class BidDocumentService {
   /* ── 管理端：确认到账 ── */
   async confirmPayment(announcementId: string, supplierId: string, paymentRef?: string) {
     const doc = await this.prisma.bidDocument.findUnique({ where: { announcementId } });
-    if (!doc) throw new NotFoundException({ error: '招标文件不存在', code: 'NOT_FOUND' });
+    if (!doc) throw new NotFoundException({ error: '采购文件不存在', code: 'NOT_FOUND' });
     const access = await this.prisma.bidDocumentAccess.upsert({
       where: { documentId_supplierId: { documentId: doc.id, supplierId } },
       update: { paid: true, paidAt: new Date(), paymentRef, eligible: true },
@@ -435,7 +435,7 @@ export class BidDocumentService {
   /* ── 供应商端：发起付费（生成待付款记录）── */
   async initiatePayment(announcementId: string, supplierId: string, paymentRef?: string) {
     const doc = await this.prisma.bidDocument.findUnique({ where: { announcementId } });
-    if (!doc) throw new NotFoundException({ error: '招标文件不存在', code: 'NOT_FOUND' });
+    if (!doc) throw new NotFoundException({ error: '采购文件不存在', code: 'NOT_FOUND' });
     if (!doc.requirePayment) throw new BadRequestException({ error: '该文件无需付费', code: 'NOT_PAID_DOC' });
     const elig = await this.checkEligibility(doc, supplierId);
     if (!elig.eligible) throw new ForbiddenException({ error: elig.reason, code: 'NOT_ELIGIBLE' });
@@ -450,7 +450,7 @@ export class BidDocumentService {
   /* ── 供应商端：鉴权下载（解密 + 流式 + 记录）── */
   async downloadForSupplier(announcementId: string, supplierId: string, password?: string, ip?: string | null): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
     const doc = await this.prisma.bidDocument.findUnique({ where: { announcementId }, include: { fileAsset: true, announcement: { select: { metadata: true } } } });
-    if (!doc) throw new NotFoundException({ error: '招标文件不存在', code: 'NOT_FOUND' });
+    if (!doc) throw new NotFoundException({ error: '采购文件不存在', code: 'NOT_FOUND' });
 
     // 旧采购文件已被变更公告替换（2026-11-20 变更采购文件）：禁下载，指引去变更公告。
     // 加固：指向的变更公告已不存在 → 视为未替换放行（与 getForSupplier 同口径）

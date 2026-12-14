@@ -19,6 +19,7 @@ import { CompanyScopeService } from '../company/company-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { announcementCompanyWhere, mayAccessAnnouncement, resolveCreateCompanyStamp } from './announcement-publisher-scope';
 import { assertAnnouncementEditable } from './announcement-authorship.util';
+import { ANNOUNCEMENT_TYPE_LABELS } from '@water-erp/shared';
 
 @ApiTags('信息公告')
 @Controller('announcements')
@@ -510,10 +511,9 @@ export class AnnouncementController {
     const ann = await this.announcementService.get(id);
     if (!ann) throw new BadRequestException({ error: '公告不存在', code: 'NOT_FOUND' });
     if (!ann.content) throw new BadRequestException({ error: '公告无正文内容，无法生成摘要', code: 'NO_CONTENT' });
-    const typeMap: Record<string, string> = { BID_NOTICE:'采购公告', PRE_WIN_NOTICE:'预成交公示', WIN_NOTICE:'成交公告', POLICY:'政策法规', PLATFORM:'平台通知' };
     const aiSummary = await this.announcementAiService.summarize({
       title: ann.title,
-      type: typeMap[ann.type] ?? ann.type,
+      type: ANNOUNCEMENT_TYPE_LABELS[ann.type as keyof typeof ANNOUNCEMENT_TYPE_LABELS] ?? ann.type,
       content: ann.content,
     });
     if (!aiSummary) throw new BadRequestException({ error: 'AI 摘要生成失败：模型服务暂时不可用（网络波动或上游限流），请稍后重试', code: 'AI_FAILED' });

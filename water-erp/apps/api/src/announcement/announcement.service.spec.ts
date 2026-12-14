@@ -832,7 +832,7 @@ describe('backlog A — 公告直建失败 projectSyncWarning（发布不阻塞�
       metadata: { method: '公开招标', openTime: '2099-01-01T00:00:00Z', deadline: '2098-12-30T00:00:00Z' } } as any, 'u1');
     expect(res.id).toBe('a1'); // 公告创建未被阻塞
     expect((res as any).projectSyncWarning).toBeTruthy();
-    expect((res as any).projectSyncWarning).toContain('联动创建招标项目失败');
+    expect((res as any).projectSyncWarning).toContain('联动创建投标项目失败');
     expect(svc.syncBidProject).toHaveBeenCalled();
   });
 

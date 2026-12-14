@@ -55,7 +55,7 @@ describe('OutboxDispatchService（T6）', () => {
     const { prisma } = mkPrisma();
     await mkSvc(prisma).dispatchOnce();
     const payload = mockSend.mock.calls[0][2] as { title: string; content: string };
-    expect(payload.title).toBe('新投标递交：智慧水务平台建设项目');
+    expect(payload.title).toBe('新响应文件投递：智慧水务平台建设项目');
     expect(payload.content).toContain('「智慧水务平台建设项目」');
     expect(payload.content).toContain('「四川水发建设有限公司」');
     expect(payload.content).not.toContain('proj-1'); // 裸主键
@@ -69,7 +69,7 @@ describe('OutboxDispatchService（T6）', () => {
     await mkSvc(prisma).dispatchOnce();
     const first = mockSend.mock.calls[0][2] as { content: string };
     const second = mockSend.mock.calls[1][2] as { content: string };
-    expect(first.content).toContain('收到新的投标递交，'); // 首投无版次后缀
+    expect(first.content).toContain('收到新的响应文件投递，'); // 首投无版次后缀
     expect(second.content).toContain('（第 2 版）'); // 修订标注版次
     expect(first.content + second.content).not.toContain('sub-1'); // 兜底不露主键
   });

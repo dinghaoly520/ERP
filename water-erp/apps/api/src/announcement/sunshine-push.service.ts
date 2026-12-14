@@ -397,7 +397,7 @@ export class SunshinePushService {
       record = build({ skipped: true, results: [{ iface: 'SCM0005', path, status: -1, message: '推送未启用或未配置，请联系管理员' }] });
     } else if ((input.winners ?? [input]).some((w) => !w.creditCode)) {
       const who = (input.winners ?? [input]).filter((w) => !w.creditCode).map((w) => w.supplierName).join('、');
-      record = build({ blocked: true, results: [{ iface: 'SCM0005', path, status: -1, message: `中标供应商档案缺少统一社会信用代码（${who}），未推送` }] });
+      record = build({ blocked: true, results: [{ iface: 'SCM0005', path, status: -1, message: `中标人档案缺少统一社会信用代码（${who}），未推送` }] });
     } else if ((input.winners ?? [input]).some((w) => w.winningAmount == null)) {
       const who = (input.winners ?? [input]).filter((w) => w.winningAmount == null).map((w) => w.supplierName).join('、');
       record = build({ blocked: true, results: [{ iface: 'SCM0005', path, status: -1, message: `中标金额缺失（${who}），未推送` }] });

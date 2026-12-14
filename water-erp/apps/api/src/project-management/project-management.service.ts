@@ -4140,7 +4140,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
             .map((bp) => `「${bp.name}」(${STAGE_LABEL[bp.stage] ?? bp.stage})`)
             .join('、');
           throw new ConflictException({
-            error: `关联招标项目仍在开评标流程中：${names}。请先在「开标确认」面板完成完整归档（自动完成本阶段并解锁定标），或流标后再推进`,
+            error: `关联投标项目仍在开评标流程中：${names}。请先在「开标确认」面板完成完整归档（自动完成本阶段并解锁定标），或流标后再推进`,
             code: 'BID_IN_PROGRESS',
           });
         }
@@ -4206,7 +4206,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       if (gateMissing.length > 0) {
         if (dto.waiveArchiveGate === true) {
           if (!dto.note?.trim()) {
-            throw new BadRequestException({ error: '已选择豁免，请填写豁免理由（将记入操作日志留痕）', code: 'WAIVE_NOTE_REQUIRED' });
+            throw new BadRequestException({ error: '已选择豁免，请填写豁免理由（将记入操作日志）', code: 'WAIVE_NOTE_REQUIRED' });
           }
           this.logger.warn(
             `[归档闸门豁免] 项目 ${projectId} 阶段 ${stageKey} 缺件放行：${gateMissing.join('、')}；理由：${dto.note.trim()}`,
@@ -4678,7 +4678,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
         .map((bp) => `「${bp.name}」(${STAGE_LABEL[bp.stage] ?? bp.stage})`)
         .join('、');
       throw new ConflictException({
-        error: `关联招标项目仍在开评标流程中：${names}。请先在「开标确认」面板完成完整归档，或流标后再归档本项目`,
+        error: `关联投标项目仍在开评标流程中：${names}。请先在「开标确认」面板完成完整归档，或流标后再归档本项目`,
         code: 'BID_IN_PROGRESS',
       });
     }
@@ -4719,7 +4719,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       });
       if (activeCountInTx > 0) {
         throw new ConflictException({
-          error: '关联招标项目仍在开评标流程中（并发状态变更），请刷新后重试',
+          error: '关联投标项目仍在开评标流程中（并发状态变更），请刷新后重试',
           code: 'BID_IN_PROGRESS',
         });
       }
@@ -5110,7 +5110,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
         const dateLabel = terminatedAt.toLocaleDateString('zh-CN');
         const content =
           `您参与的采购项目「${project.title}」${project.projectCode ? `（${project.projectCode}）` : ''}已于 ${dateLabel} 终止。` +
-          `终止原因：${reason}。相关采购活动已停止，如有疑问请联系采购单位。`;
+          `终止原因：${reason}。相关采购活动已停止，如有疑问请联系采购人。`;
         const recipients = suppliers.flatMap((s) => (s.userId ? [s.userId] : []));
         await Promise.allSettled(
           recipients.map((uid) =>
@@ -5144,7 +5144,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
             this.notificationService.sendToUser(uid, ['in_app'], {
               type: 'BID_ABORTED',
               title: `项目终止联动流标：${project.title}`,
-              content: `采购项目「${project.title}」已终止（原因：${reason}），关联招标项目 ${bpList} 已联动流标。`,
+              content: `采购项目「${project.title}」已终止（原因：${reason}），关联投标项目 ${bpList} 已联动流标。`,
               link: '/bid/archive', // 联动流标覆盖多项目：:3007 归档端（流标项目归属地）
             }),
           ),
@@ -5159,8 +5159,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
             this.notificationService.create({
               userId: uid,
               type: 'BID_ABORTED',
-              title: '评审项目已终止',
-              content: `您参与评审的项目「${project.title}」已终止，评审任务取消。终止原因：${reason}。`,
+              title: '评标项目已终止',
+              content: `您参与评标的项目「${project.title}」已终止，评标任务取消。终止原因：${reason}。`,
               link: '/',
             }),
           ),
@@ -5763,8 +5763,8 @@ ${JSON.stringify(algorithmResult, null, 2)}
     PUBLIC_ANNOUNCEMENT: { label: '采购公告公示', focus: '公告发布与公示（公告类型与发布时间、公示期、参与供应商情况）' },
     SUPPLIER_INVITATION: { label: '供应商邀请', focus: '邀请过程与名单（选取方式、逐家确认状态）' },
     EXPERT_SELECTION: { label: '专家抽取', focus: '抽取过程与名单（配额/随机/回避原则、专家信息）' },
-    BID_EVALUATION: { label: '开标评标', focus: '开评标过程（开标时间、参评供应商、多轮报价与评审结果）' },
-    AWARD_DECISION: { label: '定标', focus: '定标结果（成交供应商、成交金额、定标依据）' },
+    BID_EVALUATION: { label: '开标评标', focus: '开评标过程（开标时间、参评供应商、多轮报价与评标结果）' },
+    AWARD_DECISION: { label: '定标', focus: '定标结果（中标人、成交金额、定标依据）' },
     CONTRACT: { label: '合同', focus: '合同签订（合同编号、合同金额、与定标结果一致性）' },
     DIRECT_PURCHASE_FILING: { label: '直接采购备案表', focus: '直接采购备案（直接采购理由、备案要件与审批齐全性）' },
   };
@@ -5932,7 +5932,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       '输出要求：',
       '1. 固定四段自然语言段落（用空行分隔），不要使用标题、编号或 Markdown 格式。',
       '2. 第一段过程综述：按过程时间线叙述本步骤如何开展——何时启动、关键动作的先后与操作人、何时完成；时间与操作人只取自留痕，未记录的不写。',
-      '3. 第二段关键事实：直接逐项陈述关键对象与结果，首词即事实本身——严禁任何引导句开头（如「关键事实如下：」「本阶段关键事实包括：」「主要情况：」等），也不得输出「、」等残留列表符（名单类逐人/逐家说明：专家含姓名/公司/专业/职称/角色与回执状态，供应商含确认状态；结果类含成交供应商与金额等）。',
+      '3. 第二段关键事实：直接逐项陈述关键对象与结果，首词即事实本身——严禁任何引导句开头（如「关键事实如下：」「本阶段关键事实包括：」「主要情况：」等），也不得输出「、」等残留列表符（名单类逐人/逐家说明：专家含姓名/公司/专业/职称/角色与回执状态，供应商含确认状态；结果类含中标人与金额等）。',
       '4. 第三段结论：基于上述事实对本步骤下判断——目的是否达成、过程是否规范、异常是什么（流标、废标、未回执、未配齐等必须点名原因与去向）；「结论素材」融入判断，不得整段罗列，也不得复述事实充数；无事实依据的判断不写。',
       `5. 第四段核对与整改：${hasCheckpoints ? '对照「合规审查要点」并' : ''}结合「本步骤应提供材料」核对过程数据与材料的充分性——谁提出、谁审核批准、金额是否在相应审批权限内、签章与日期是否可辨；只点名存在疑点、缺失或与要点冲突的项，各给一句整改建议（括注依据简称）；结尾必须一句话列明核对范围（已核对要点 N 项、应提供材料 M 项），不得以「未见异常」笼统收尾。「未生成内容摘要」的文件不得臆造内容，信息不足以印证的项按「未见相关材料」如实点名，不得推定满足。`,
       '6. 只描述提供数据中的事实，不得编造未提供的内容；无记录的事项如实写「无记录」。',
@@ -6437,7 +6437,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
       })),
       summary: `项目已完成归档${
         pmItem.archivedAt ? `（${pmItem.archivedAt.toISOString().split('T')[0]}）` : ''
-      }。中标单位：${pmItem.awardedSupplier ?? '—'}；合同金额：${
+      }。中标人：${pmItem.awardedSupplier ?? '—'}；合同金额：${
         pmItem.contractAmount ? `${Number(pmItem.contractAmount).toLocaleString('zh-CN')}元` : '—'
       }。`,
     };
@@ -6920,7 +6920,7 @@ ${JSON.stringify(algorithmResult, null, 2)}
         .map((bp) => `「${bp.name}」(${STAGE_LABEL[bp.stage] ?? bp.stage})`)
         .join('、');
       throw new ConflictException({
-        error: `关联招标项目仍在开评标流程中：${names}。请先处理投标流程（流标或归档）后再移除`,
+        error: `关联投标项目仍在开评标流程中：${names}。请先处理投标流程（流标或归档）后再移除`,
         code: 'BID_IN_PROGRESS',
       });
     }

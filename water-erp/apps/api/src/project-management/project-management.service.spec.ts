@@ -1250,8 +1250,8 @@ describe('ProjectManagementService', () => {
       expect(userPrompt).toContain('专家抽取方案（专业配额）'); // 应提供材料清单入第四段核对素材
       // fingerprint 覆盖事实/时间线/结论素材/材料/应提供材料/规则 → 任一变更即失效缓存
       //（快照名册经 formatExpertSnapshotRoster 转可读文本；无链路数据时附兜底结论行）
-      const factsRaw = `评委名册（基本信息快照，非实时）：${formatExpertSnapshotRoster('张三|地质部|岩土工程|高级工程师|组长')}`;
-      const conclusionsRaw = '本项目无投标侧评委链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）';
+      const factsRaw = `评标专家名册（基本信息快照，非实时）：${formatExpertSnapshotRoster('张三|地质部|岩土工程|高级工程师|组长')}`;
+      const conclusionsRaw = '本项目无投标侧评标专家链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）';
       const expectedFp = createHash('sha256')
         .update(
           [factsRaw, '', conclusionsRaw, '（本阶段未上传任何材料）', STAGE_REQUIRED_MATERIALS.EXPERT_SELECTION.join('、'), `rules:${JSON.stringify(checkpoints)}`]
@@ -1339,9 +1339,9 @@ describe('ProjectManagementService', () => {
     const expertFp = () => createHash('sha256')
       .update(
         [
-          `评委名册（基本信息快照，非实时）：${formatExpertSnapshotRoster('张三|地质部|岩土工程|高级工程师|组长')}`,
+          `评标专家名册（基本信息快照，非实时）：${formatExpertSnapshotRoster('张三|地质部|岩土工程|高级工程师|组长')}`,
           '',
-          '本项目无投标侧评委链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）',
+          '本项目无投标侧评标专家链路数据，名册取自基本信息快照（生成时刻可能早于后续回执/递补变化）',
           '（本阶段未上传任何材料）',
           STAGE_REQUIRED_MATERIALS.EXPERT_SELECTION.join('、'),
           `rules:${JSON.stringify([])}`,
