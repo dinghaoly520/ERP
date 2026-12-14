@@ -4,8 +4,25 @@ import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { convertOfficeToPdf, ONSITE_CONVERT_OVERRIDES } from '../common/office-to-pdf.util';
+import { formatBeijingDateTime } from '../common/local-date-format.util';
 import { buildStandardFileName } from '@water-erp/shared';
 import { formatAmountWithUnit, resolveOpeningAmountUnitMap } from './opening-amount-unit.util';
+
+/** 20号令第三十一条第一款解密归因法定中文表述（仅用于纸质签字页展示，不改动库内/快照英文枚举键） */
+const DANGER_ATTRIBUTION_LABELS: Record<string, string> = {
+  BIDDER: '因投标人原因（视为撤销）',
+  PLATFORM: '非投标人原因（视为撤回）',
+  UNKNOWN: '待归因',
+};
+const CONFIRM_STATUS_LABELS: Record<string, string> = {
+  CONFIRMED: '已确认',
+  PENDING: '待确认',
+  DISPUTED: '有异议',
+  EXCEPTION: '异常',
+};
+const dangerAttributionLabel = (attr: string | null | undefined): string =>
+  attr ? (DANGER_ATTRIBUTION_LABELS[attr] ?? attr) : '待归因';
+const confirmStatusLabel = (status: string): string => CONFIRM_STATUS_LABELS[status] ?? status;
 
 /** P1-3①A：开标记录纸面签字（办法第32条——开标记录经电子签名）。
  * 主持人/监督人打印签字页 → 手写签字 → 扫描回传 → 登记闭环 → 重建开标文件包（signatures 段入哈希链）。
@@ -290,7 +307,7 @@ export class OpeningSignService {
     });
     const recordRows = snap.records.map(r => new TableRow({
       children: [
-        cell(r.supplierName), cell(r.amount), cell(r.period), cell(r.qualityTarget), cell(r.bondStatus), cell(r.confirmStatus),
+        cell(r.supplierName), cell(r.amount), cell(r.period), cell(r.qualityTarget), cell(r.bondStatus), cell(confirmStatusLabel(r.confirmStatus)),
       ],
     }));
     const disputeParas = snap.disputes.length > 0
@@ -303,10 +320,10 @@ export class OpeningSignService {
           new Paragraph({ text: '开标记录签字页', heading: HeadingLevel.HEADING_1, alignment: 'center' }),
           new Paragraph({ text: `项目名称：${snap.project.name}`, spacing: { before: 200 } }),
           new Paragraph({ text: `项目编号：${snap.project.projectCode}　采购方式：${snap.project.procurementMethod}` }),
-          new Paragraph({ text: `开标时间：${snap.project.openTime}　投标截止：${snap.project.deadline}` }),
-          new Paragraph({ text: `解密窗口：${snap.window.start} 至 ${snap.window.end}` }),
+          new Paragraph({ text: `开标时间：${formatBeijingDateTime(snap.project.openTime) ?? snap.project.openTime}　投标截止时间：${formatBeijingDateTime(snap.project.deadline) ?? snap.project.deadline}` }),
+          new Paragraph({ text: `解密窗口：${formatBeijingDateTime(snap.window.start) ?? snap.window.start} 至 ${formatBeijingDateTime(snap.window.end) ?? snap.window.end}` }),
           new Paragraph({ text: `主持人：${snap.host}${snap.supervisor ? `　监督人：${snap.supervisor}` : ''}`, spacing: { after: 200 } }),
-          new Paragraph({ text: '一、唱标记录（投标人名称/投标报价/工期/质量/保证金/确认状态）', heading: HeadingLevel.HEADING_3 }),
+          new Paragraph({ text: '一、开标记录（投标人名称、投标报价、工期、质量目标、保证金、确认状态）', heading: HeadingLevel.HEADING_3 }),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
@@ -323,13 +340,13 @@ export class OpeningSignService {
           ...disputeParas,
           new Paragraph({ text: '三、解密异常及归因', heading: HeadingLevel.HEADING_3, spacing: { before: 200 } }),
           ...snap.suppliers.filter(s => s.decryptStatus === 'DANGER').map(s =>
-            new Paragraph({ children: [new TextRun({ text: `· ${s.supplierName}：解密异常（归因：${s.dangerAttribution ?? '未归因'}）`, size: 20 })] })),
+            new Paragraph({ children: [new TextRun({ text: `· ${s.supplierName}：解密异常（归因：${dangerAttributionLabel(s.dangerAttribution)}）`, size: 20 })] })),
           ...(snap.suppliers.filter(s => s.decryptStatus === 'DANGER').length === 0
             ? [new Paragraph({ children: [new TextRun({ text: '无', size: 20 })] })] : []),
           new Paragraph({ text: '四、签字确认', heading: HeadingLevel.HEADING_3, spacing: { before: 400 } }),
           new Paragraph({ text: `主持人（${snap.host}）签字：＿＿＿＿＿＿＿＿＿＿　　　日期：＿＿＿＿＿＿＿＿` }),
           ...(snap.supervisor ? [new Paragraph({ text: `监督人（${snap.supervisor}）签字：＿＿＿＿＿＿＿＿＿＿　　　日期：＿＿＿＿＿＿＿＿` })] : []),
-          new Paragraph({ text: '注：本签字页为《电子招标投标办法》第32条开标记录的组成文件，签字扫描件纳入开标文件包哈希链存档。', spacing: { before: 300 } }),
+          new Paragraph({ text: '注：本签字页为《电子招标投标办法》第三十二条开标记录的组成文件，签字扫描件纳入开标文件包哈希链存档。', spacing: { before: 300 } }),
         ],
       }],
     });

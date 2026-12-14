@@ -15,6 +15,7 @@ import { BidEvaluationResultsService } from './bid-evaluation-results.service'; 
 import { buildStandardFileName } from '@water-erp/shared';
 import { isNoneEvaluation } from './none-evaluation.util';
 import { formatAmountWithUnit, resolveOpeningAmountUnitMap } from './opening-amount-unit.util';
+import { formatBeijingDateTime } from '../common/local-date-format.util';
 import JSZip = require('jszip');
 
 export type SignStatusValue = 'PENDING' | 'SIGNED' | 'REFUSED_DISSENT' | 'DEEMED_AGREED';
@@ -703,8 +704,12 @@ export class BidSignPacketService {
           select: { id: true, expertName: true, major: true, expertRole: true, isLead: true, reviewGroup: true, dutyRole: true, isPurchaserRepresentative: true, signInIp: true, signInMeta: true, confidentialityAgreedAt: true, disciplineAgreedAt: true, reportConfirmedAt: true, signedIn: true, aiConsentConfirmed: true, aiConsentAt: true, avoidanceConfirmed: true, transferPhotoAssetId: true, transferPhotoAt: true, transferPhotoOcclusion: true },
         }),
         this.prisma.bidOpeningRecord.findMany({ where: { projectId }, orderBy: { createdAt: 'asc' } }),
-        this.prisma.bidSupplier.findMany({ where: { projectId }, orderBy: { createdAt: 'asc' }, select: { id: true, supplierName: true, createdAt: true } }),
-        // BidInvalidBid 每行即一条废标记录，不过滤 status（避免误依赖未核实的枚举值）
+        this.prisma.bidSupplier.findMany({
+          where: { projectId },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, supplierName: true, createdAt: true, submitStatus: true, decryptStatus: true, confirmStatus: true, bidValidity: true },
+        }),
+        // BidInvalidBid.status ∈ 'invalid' | 'revoked'（已撤销的否决记录下方按 status !== 'revoked' 排除）
         this.prisma.bidInvalidBid.findMany({ where: { projectId } }),
         this.prisma.bidScoreItem.findMany({ where: { projectId }, include: { points: true } }),
         this.prisma.bidEvaluationResult.findMany({ where: { projectId }, orderBy: { rank: 'asc' } }),
@@ -796,6 +801,22 @@ export class BidSignPacketService {
       };
     });
 
+    // QP-07（2026-12-14）：四、符合要求的投标一览表只列未被否决的有效投标人
+    const activeInvalidBids = invalidBids.filter(b => b.status !== 'revoked');
+    const rejectedSupplierIds = new Set<string>([
+      ...activeInvalidBids.map(b => b.supplierId),
+      ...results.filter(r => r.disqualified).map(r => r.supplierId),
+      ...suppliers.filter(s => s.bidValidity === 'invalid').map(s => s.id),
+    ]);
+    const qualifiedSuppliers = suppliers.filter(
+      s =>
+        s.submitStatus !== '已撤回' &&
+        s.submitStatus !== '待提交' &&
+        (!s.decryptStatus || s.decryptStatus === 'SUCCESS') &&
+        (!s.confirmStatus || s.confirmStatus === 'CONFIRMED') &&
+        !rejectedSupplierIds.has(s.id),
+    );
+
     return {
       packageType: 'BID_SIGN_PACKET',
       packageVersion: 1,
@@ -834,8 +855,8 @@ export class BidSignPacketService {
           objectionReason: (r as { objectionReason?: string | null }).objectionReason ?? null,
           handleResult: (r as { handleResult?: string | null }).handleResult ?? null };
       }),
-      bids: suppliers.map(s => ({ supplierName: s.supplierName, amount: '（见开标记录）', period: '（见开标记录）', submittedAt: s.createdAt.toISOString() })),
-      invalidBids: invalidBids.map(b => ({ supplierName: suppliers.find(s => s.id === b.supplierId)?.supplierName ?? '（未知供应商）', reason: b.reason })),
+      bids: qualifiedSuppliers.map(s => ({ supplierName: s.supplierName, amount: '（见开标记录）', period: '（见开标记录）', submittedAt: s.createdAt.toISOString() })),
+      invalidBids: activeInvalidBids.map(b => ({ supplierName: suppliers.find(s => s.id === b.supplierId)?.supplierName ?? '（未知投标人）', reason: b.reason })),
       scoreStandard: scoreItems.map(i => ({ category: i.category, name: i.name, maxScore: Number(i.maxScore), points: i.points.map(p => p.name) })),
       results: results.map(r => ({ supplierName: r.supplierName, totalScore: Number(r.totalScore), averageScore: Number(r.averageScore), rank: r.rank, recommended: r.recommended, disqualified: r.disqualified, bidPrice: r.bidPrice ? Number(r.bidPrice) : null })),
       expertSheets,
@@ -925,19 +946,19 @@ export class BidSignPacketService {
     });
     zip.file('03-监督时间线/监督日志.csv', toCsv(
       ['时间', '角色', '对象', '动作', '结果', '风险级别'],
-      logs.map(l => [l.time.toISOString(), l.role ?? '', l.target ?? '', l.action ?? '', l.result ?? '', l.riskFlag ?? '']),
+      logs.map(l => [formatBeijingDateTime(l.time) ?? '', l.role ?? '', l.target ?? '', l.action ?? '', l.result ?? '', l.riskFlag ?? '']),
     ));
-    // 04-评标结果：CSV（人读视图；bidPrice=元侧，铁律直显不换算）
+    // 04-评标结果：CSV（人读视图；bidPrice=元侧，铁律直显不换算；表头与主报告法定表述对齐）
     const results = await this.prisma.bidEvaluationResult.findMany({
       where: { projectId },
       orderBy: { rank: 'asc' },
     });
     zip.file('04-评标结果/评标结果.csv', toCsv(
-      ['排名', '供应商', '总分', '平均分', '报价（元）', '废标', '中标候选人', '生成时间'],
+      ['排名', '投标人', '总分', '平均分', '投标报价（元）', '否决投标', '中标候选人', '生成时间'],
       results.map(r => [
         String(r.rank), r.supplierName, String(Number(r.totalScore)), String(Number(r.averageScore)),
         r.bidPrice == null ? '' : String(Number(r.bidPrice)),
-        r.disqualified ? '是' : '否', r.recommended ? '是' : '否', r.generatedAt.toISOString(),
+        r.disqualified ? '是' : '否', r.recommended ? '是' : '否', formatBeijingDateTime(r.generatedAt) ?? '',
       ]),
     ));
     // 05-AI辅助评标：优先 docx/pdf 报告文件资产；无文件则整行 JSON dump（用户裁定纳入）

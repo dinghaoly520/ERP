@@ -961,14 +961,20 @@ describe('BidSignPacketService.buildEvidenceZip — 分目录聚合 + 解包断�
       '05-AI辅助评标/AI报告-2.json',   // 无文件 → 整行 JSON dump（'2' 码位先于 '甲'）
       '05-AI辅助评标/AI报告-甲.docx', // 有 docx 资产 → 保留资产原名取文件
     ]);
-    // CSV 内容断言：监督日志行 + 评标结果（报价元侧直显）+ UTF-8 BOM（中文 Excel 直开不乱码）
+    // CSV 内容断言：监督日志行 + 评标结果（报价元侧直显、法定表头、北京时间）+ UTF-8 BOM（中文 Excel 直开不乱码）
     const logCsv = await zip.file('03-监督时间线/监督日志.csv')!.async('string');
     expect(logCsv.charCodeAt(0)).toBe(0xfeff);
     expect(logCsv).toContain('"流标"');
+    expect(logCsv).toContain('"2026-10-23 15:00:00"');
+    expect(logCsv).not.toContain('T07:00:00');
     const resultCsv = await zip.file('04-评标结果/评标结果.csv')!.async('string');
     expect(resultCsv.charCodeAt(0)).toBe(0xfeff);
+    expect(resultCsv).toContain('"排名","投标人","总分","平均分","投标报价（元）","否决投标","中标候选人","生成时间"');
+    expect(resultCsv).not.toContain('"废标"');
     expect(resultCsv).toContain('"甲公司"');
     expect(resultCsv).toContain('"10000"');
+    expect(resultCsv).toContain('"2026-10-23 16:00:00"');
+    expect(resultCsv).not.toContain('T08:00:00');
   });
 
   it('CSV 公式注入中和：监督日志 result 含供应商自由文本 =HYPERLINK → 前置单引号', async () => {
@@ -1104,5 +1110,48 @@ describe('BidSignPacketService 配对留档照（§五.1）', () => {
     expect(body.expertSignStatuses[1].pairingPhoto).toBeNull();
     const select = (prisma.bidExpert.findMany as jest.Mock).mock.calls[0]?.[0]?.select;
     expect(select?.transferPhotoAssetId).toBe(true);
+  });
+});
+
+describe('BidSignPacketService.buildSnapshot（QP-07 符合要求的投标一览表过滤）', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('只列未被否决的有效投标人，排除撤回/未投/解密异常/否决投标，且保留已撤销否决的投标人', async () => {
+    (prisma.bidProject.findUnique as jest.Mock).mockResolvedValue({
+      name: '测试项目', projectCode: 'BID-QP07', procurementMethod: '公开招标',
+      evaluationMethod: 'comprehensive', openTime: null, deadline: null,
+      scope: null, qualification: null, budget: null, leaderCoSignedAt: null, reportNotes: null,
+    });
+    (prisma.bidExpert.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.bidOpeningRecord.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.bidSupplier.findMany as jest.Mock).mockResolvedValue([
+      { id: 's-ok', supplierName: '合格甲公司', createdAt: new Date('2026-08-11T08:00:00Z'), submitStatus: '已提交', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', bidValidity: 'valid' },
+      { id: 's-revoked', supplierName: '复议恢复乙公司', createdAt: new Date('2026-08-11T08:05:00Z'), submitStatus: '已提交', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', bidValidity: 'valid' },
+      { id: 's-invalid-row', supplierName: '否决丙公司', createdAt: new Date('2026-08-11T08:10:00Z'), submitStatus: '已提交', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', bidValidity: 'invalid' },
+      { id: 's-disq-res', supplierName: '超限价丁公司', createdAt: new Date('2026-08-11T08:15:00Z'), submitStatus: '已提交', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', bidValidity: 'valid' },
+      { id: 's-withdrawn', supplierName: '撤回戊公司', createdAt: new Date('2026-08-11T08:20:00Z'), submitStatus: '已撤回', decryptStatus: 'PENDING', confirmStatus: 'PENDING', bidValidity: null },
+      { id: 's-unsubmitted', supplierName: '仅下载己公司', createdAt: new Date('2026-08-11T08:25:00Z'), submitStatus: '待提交', decryptStatus: 'PENDING', confirmStatus: 'PENDING', bidValidity: null },
+      { id: 's-danger', supplierName: '解密异常庚公司', createdAt: new Date('2026-08-11T08:30:00Z'), submitStatus: '已提交', decryptStatus: 'DANGER', confirmStatus: 'EXCEPTION', bidValidity: null },
+    ]);
+    (prisma.bidInvalidBid.findMany as jest.Mock).mockResolvedValue([
+      { supplierId: 's-invalid-row', status: 'invalid', reason: '资格审查不通过' },
+      { supplierId: 's-revoked', status: 'revoked', reason: '复议已撤销' },
+    ]);
+    (prisma.bidScoreItem.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.bidEvaluationResult.findMany as jest.Mock).mockResolvedValue([
+      { supplierId: 's-ok', supplierName: '合格甲公司', totalScore: '90', averageScore: '90', rank: 1, recommended: true, disqualified: false, bidPrice: '100000' },
+      { supplierId: 's-revoked', supplierName: '复议恢复乙公司', totalScore: '85', averageScore: '85', rank: 2, recommended: false, disqualified: false, bidPrice: '110000' },
+      { supplierId: 's-disq-res', supplierName: '超限价丁公司', totalScore: '0', averageScore: '0', rank: 3, recommended: false, disqualified: true, bidPrice: '999999' },
+    ]);
+    (prisma.expertDispute.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.bidClarification.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.bidMotion.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.bidSupervisionLog.findMany as jest.Mock).mockResolvedValue([]);
+
+    const svc = makeService();
+    const snapshot = await svc.buildSnapshot(projectId);
+
+    expect(snapshot.bids.map(b => b.supplierName)).toEqual(['合格甲公司', '复议恢复乙公司']);
+    expect(snapshot.invalidBids).toEqual([{ supplierName: '否决丙公司', reason: '资格审查不通过' }]);
   });
 });
