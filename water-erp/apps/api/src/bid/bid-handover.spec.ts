@@ -3,6 +3,7 @@ import { ConflictException, BadRequestException } from '@nestjs/common';
 import { BidService } from './bid.service';
 import { BidOpeningRecordService } from './bid-opening-record.service';
 import { BidScoreStandardService } from './bid-score-standard.service';
+import { DEFAULT_OPENING_FIELDS } from './opening-field-config.util';
 import { GbCodeService } from '../common/gb-code.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
@@ -287,5 +288,54 @@ describe('completeOpening / assertOpeningDone', () => {
     const notification = (svc as any).notificationService;
     expect(notification.sendToRole).not.toHaveBeenCalled();
     expect(notification.sendToUser).not.toHaveBeenCalled();
+  });
+
+  it('附加唱标项配置与开标记录 customFields 随开标文件包入包并受指纹覆盖', async () => {
+    const prisma = makePrismaMock();
+    const svc = await buildService(prisma);
+    const customConfig = {
+      fields: [
+        ...DEFAULT_OPENING_FIELDS,
+        { key: 'projectManager', label: '项目经理', type: 'text' as const, required: true },
+      ],
+    };
+    await setupNormalHandover(prisma, { ...OPENING_PROJECT, openingFieldConfig: customConfig });
+    prisma.bidSupplier.findMany.mockResolvedValue([TERMINAL_SUPPLIER]);
+    prisma.__tx.supplierBidSubmission.findMany.mockResolvedValue([{ supplierId: 's1', status: 'submitted' }]);
+    prisma.bidOpeningRecord.findMany.mockResolvedValue([
+      {
+        bidSupplierId: 'bs1',
+        supplierName: '甲公司',
+        amount: '120',
+        amountUnit: '万元',
+        period: '120天',
+        qualityTarget: '合格',
+        bondStatus: '已缴纳',
+        confirmStatus: 'CONFIRMED',
+        confirmSignature: null,
+        confirmSignedAt: null,
+        customFields: { projectManager: '张三' },
+        objectionReason: null,
+        handleResult: null,
+      },
+    ]);
+
+    await svc.completeOpening('p1', 'user1');
+
+    // 验证 buildHandoverPackage 查询了 openingFieldConfig 与 customFields
+    expect(prisma.bidProject.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({ openingFieldConfig: true }),
+    }));
+    expect(prisma.bidOpeningRecord.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({ customFields: true }),
+    }));
+
+    const storage = (svc as any).storage as { upload: jest.Mock };
+    const pkg = JSON.parse((storage.upload.mock.calls[0][1] as Buffer).toString('utf8'));
+    expect(pkg.openingFieldConfig).toEqual(customConfig);
+    expect(pkg.openingRecords[0].customFields).toEqual({ projectManager: '张三' });
+    const crypto = require('node:crypto');
+    const { fingerprint, ...body } = pkg;
+    expect(crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')).toBe(fingerprint);
   });
 });

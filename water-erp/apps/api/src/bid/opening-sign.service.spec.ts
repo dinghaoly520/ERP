@@ -1,8 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
-import { Document } from 'docx';
+import { Document, Packer } from 'docx';
+import JSZip = require('jszip');
 import { OpeningSignService } from './opening-sign.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { DEFAULT_OPENING_FIELDS } from './opening-field-config.util';
 
 describe('OpeningSignService — P1-3①A 开标记录纸面签字', () => {
   let svc: any;
@@ -29,8 +31,9 @@ describe('OpeningSignService — P1-3①A 开标记录纸面签字', () => {
         { supplierName: '甲公司', decryptStatus: 'SUCCESS', confirmStatus: 'CONFIRMED', dangerAttribution: null },
       ]) },
       bidOpeningRecord: { findMany: jest.fn().mockResolvedValue([
-        { supplierName: '甲公司', amount: '100', period: '120天', qualityTarget: '合格', bondStatus: '已缴纳', confirmStatus: 'CONFIRMED', objectionReason: null, handleResult: null },
+        { supplierName: '甲公司', amount: '100', period: '120天', qualityTarget: '合格', bondStatus: '已缴纳', confirmStatus: 'CONFIRMED', customFields: null, objectionReason: null, handleResult: null },
       ]) },
+      supplierBidSubmission: { findMany: jest.fn().mockResolvedValue([]) },
       fileAsset: {
         upsert: jest.fn().mockResolvedValue({ id: 'fa-page' }),
         findUnique: jest.fn().mockResolvedValue({ id: 'fa-scan-host', sha256: 'abc123' }),
@@ -196,6 +199,77 @@ describe('OpeningSignService — P1-3①A 开标记录纸面签字', () => {
       prisma.bidOpeningSession.findUnique.mockResolvedValue(SESSION);
       const res = await svc.getStatus('p1');
       expect(res).toMatchObject({ hasSession: true, host: '主持人甲', handoverReady: true, hostScanUploaded: false, registeredAt: null });
+    });
+  });
+
+  describe('buildSnapshot / buildDocx — 附加唱标项动态列', () => {
+    async function extractDocxXml(doc: Document): Promise<string> {
+      const buf = await Packer.toBuffer(doc);
+      const zip = await JSZip.loadAsync(buf);
+      return await zip.file('word/document.xml')!.async('string');
+    }
+
+    it('配置了附加唱标项（项目经理、付款方式）→ 快照带 dynamicFields 与 customFields，docx 表格在保证金与确认状态间追加动态列（空值显 —）', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({
+        ...PROJECT,
+        openingFieldConfig: {
+          fields: [
+            ...DEFAULT_OPENING_FIELDS,
+            { key: 'projectManager', label: '项目经理', type: 'text', required: true },
+            { key: 'paymentTerms', label: '付款方式', type: 'text', required: false },
+          ],
+        },
+      });
+      prisma.bidOpeningRecord.findMany.mockResolvedValue([
+        {
+          bidSupplierId: 'bs1',
+          supplierName: '甲公司',
+          amount: '120',
+          amountUnit: '万元',
+          period: '120天',
+          qualityTarget: '合格',
+          bondStatus: '已缴纳',
+          confirmStatus: 'CONFIRMED',
+          customFields: { projectManager: '张三' },
+          objectionReason: null,
+          handleResult: null,
+        },
+      ]);
+
+      const snap = await svc.buildSnapshot('p1');
+      expect(snap.dynamicFields).toEqual([
+        { key: 'projectManager', label: '项目经理' },
+        { key: 'paymentTerms', label: '付款方式' },
+      ]);
+      expect(snap.records[0].customFields).toEqual({ projectManager: '张三' });
+
+      const xml = await extractDocxXml((svc as any).buildDocx(snap));
+      expect(xml).toContain('一、唱标记录（投标人名称/投标报价/工期/质量/保证金/项目经理/付款方式/确认状态）');
+      expect(xml).toContain('项目经理');
+      expect(xml).toContain('付款方式');
+      expect(xml).toContain('张三');
+      expect(xml).toContain('—');
+      // 列顺序：保证金 < 项目经理 < 付款方式 < 确认状态（在表头行中依次出现）
+      const headerRowMatch = xml.match(/<w:tr\b[\s\S]*?<\/w:tr>/);
+      expect(headerRowMatch).toBeTruthy();
+      const headerRowXml = headerRowMatch![0];
+      expect(headerRowXml.indexOf('保证金')).toBeLessThan(headerRowXml.indexOf('项目经理'));
+      expect(headerRowXml.indexOf('项目经理')).toBeLessThan(headerRowXml.indexOf('付款方式'));
+      expect(headerRowXml.indexOf('付款方式')).toBeLessThan(headerRowXml.indexOf('确认状态'));
+    });
+
+    it('未配置附加唱标项 → dynamicFields 为 []，docx 保持原 6 列与节标题', async () => {
+      prisma.bidProject.findUnique.mockResolvedValue({ ...PROJECT, openingFieldConfig: null });
+      const snap = await svc.buildSnapshot('p1');
+      expect(snap.dynamicFields).toEqual([]);
+      expect(snap.records[0].customFields).toBeNull();
+
+      const xml = await extractDocxXml((svc as any).buildDocx(snap));
+      expect(xml).toContain('一、唱标记录（投标人名称/投标报价/工期/质量/保证金/确认状态）');
+      const headerRowMatch = xml.match(/<w:tr\b[\s\S]*?<\/w:tr>/);
+      expect(headerRowMatch).toBeTruthy();
+      const tcCount = (headerRowMatch![0].match(/<w:tc\b/g) ?? []).length;
+      expect(tcCount).toBe(6);
     });
   });
 });

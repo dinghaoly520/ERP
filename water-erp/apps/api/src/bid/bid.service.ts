@@ -3,7 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import * as crypto from 'crypto';
 import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, parseAmountToYuan, renderNotificationPayload } from '@water-erp/shared';
 import { resolveOpeningAmountUnitMap, formatAmountWithUnit, DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
-import { STATUTORY_OPENING_KEYS } from './opening-field-config.util';
+import { STATUTORY_OPENING_KEYS, resolveOpeningFieldConfig } from './opening-field-config.util';
 import { isNoneEvaluation } from './none-evaluation.util';
 import { buildArchiveTemplate } from './archive-template';
 import { aggregateSupplierScores } from './aggregate-supplier-scores';
@@ -1451,10 +1451,10 @@ export class BidService {
     project: { id: string; projectCode: string; name: string; procurementMethod: string; openTime: Date; deadline: Date; stage: string },
     session: { host: string; supervisor: string | null; decryptWindowStart: Date; decryptWindowEnd: Date; status: string },
   ) {
-    // H9: 查询项目 roundMode，多轮项目包含报价历史
+    // H9: 查询项目 roundMode，多轮项目包含报价历史；同时取 openingFieldConfig 随移交包存证
     const projectDetail = await this.prisma.bidProject.findUnique({
       where: { id: project.id },
-      select: { roundMode: true },
+      select: { roundMode: true, openingFieldConfig: true },
     });
 
     const [suppliers, submissions, records, logs, bidRounds, hallMessagesRaw] = await Promise.all([
@@ -1471,9 +1471,9 @@ export class BidService {
       }),
       this.prisma.bidOpeningRecord.findMany({
         where: { projectId: project.id },
-        // A-114（SHOULD-FIX-1）：开标文件包为带 SHA-256 指纹的证据件——确认电子签名两列完整入包（spec §一.4），
+        // A-114（SHOULD-FIX-1）：开标文件包为带 SHA-256 指纹的证据件——确认电子签名两列与附加唱标项完整入包（spec §一.4），
         // 不做 getProject/listOpeningRecords 式剥壳（主持端视图才剥摘要）。
-        select: { bidSupplierId: true, supplierName: true, amount: true, amountUnit: true, period: true, qualityTarget: true, bondStatus: true, confirmStatus: true, confirmSignature: true, confirmSignedAt: true, objectionReason: true, handleResult: true },
+        select: { bidSupplierId: true, supplierName: true, amount: true, amountUnit: true, period: true, qualityTarget: true, bondStatus: true, confirmStatus: true, confirmSignature: true, confirmSignedAt: true, customFields: true, objectionReason: true, handleResult: true },
       }),
       this.prisma.bidSupervisionLog.findMany({
         where: { projectId: project.id },
@@ -1581,6 +1581,7 @@ export class BidService {
         decryptWindowEnd: session.decryptWindowEnd.toISOString(),
       },
       suppliers: orderedSuppliers,
+      openingFieldConfig: resolveOpeningFieldConfig(projectDetail),
       openingRecords: recordsWithUnit,
       supervisionLogs: logs,
       bidRounds: bidRounds.length > 0 ? bidRounds.map(r => ({
