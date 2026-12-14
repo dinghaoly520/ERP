@@ -253,6 +253,22 @@ export function addBlankCustomField(draft: readonly EditableOpeningField[]): Edi
   return [...draft, { key, label: '', type: 'text', required: false }];
 }
 
+/** 切换自定义唱标项填写方式：保留草稿中的 options/pendingOption（非 select 提交出口由 materializeOpeningFields 统一剥离） */
+export function changeCustomFieldType(
+  field: EditableOpeningField,
+  nextType: OpeningFieldType,
+): EditableOpeningField {
+  if (nextType === 'select') {
+    return {
+      ...field,
+      type: 'select',
+      options: field.options ?? [],
+      pendingOption: field.pendingOption ?? '',
+    };
+  }
+  return { ...field, type: nextType };
+}
+
 /** 前端纯中文校验（主卡片与模板编辑器共用；不出现任何英文技术词汇） */
 export function validateOpeningFields(fields: readonly OpeningFieldDef[]): string | null {
   if (fields.length === 0) return '唱标字段配置不能为空';

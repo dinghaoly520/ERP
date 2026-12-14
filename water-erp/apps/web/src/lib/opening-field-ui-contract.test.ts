@@ -89,8 +89,19 @@ test('OpeningFieldConfigCard：按配置内容指纹同步草稿（不跟 bidPro
   assert.ok(card.includes('materializeOpeningFields('), '保存配置与传入模板库均须经 materializeOpeningFields 收口未回车选项');
 });
 
-test('OpeningTemplateLibraryDialog：保存编辑模板时保留既有 content.columns 不丢失', () => {
+test('OpeningTemplateLibraryDialog：保存编辑模板时保留既有 content.columns，且未保存修改关闭/返回前弹出确认', () => {
   const dialog = readComponent('opening-template-library-dialog.tsx');
   assert.ok(dialog.includes('<OpeningFieldEditor'), '模板编辑须复用 OpeningFieldEditor');
   assert.ok(dialog.includes('...(original?.content ?? {})'), '保存模板须展开保留原有 content.columns');
+  assert.ok(dialog.includes('editDirty') && dialog.includes('放弃修改'), '编辑视图有未保存修改时须有关闭/返回确认守卫');
+});
+
+test('OpeningFieldEditor 切类型走 changeCustomFieldType 保留选项；api/bid.ts 清理无消费方的 resolveOpeningFields', () => {
+  const editor = readComponent('opening-field-editor.tsx');
+  assert.ok(editor.includes('changeCustomFieldType('), '切换填写方式须走 changeCustomFieldType 保留草稿选项');
+  assert.equal(editor.includes('options: undefined'), false, '切换填写方式不得把草稿 options 抹为 undefined');
+
+  const apiBidPath = fileURLToPath(new URL('./api/bid.ts', import.meta.url));
+  const apiBid = stripComments(readFileSync(apiBidPath, 'utf8'));
+  assert.equal(apiBid.includes('export function resolveOpeningFields'), false, '死导出 resolveOpeningFields 应已清理');
 });

@@ -8,6 +8,7 @@ import {
   addBlankCustomField,
   addPresetField,
   appendOptionTokens,
+  changeCustomFieldType,
   generateCustomFieldKey,
   hasCustomizedStatutoryLabels,
   isDefaultOpeningConfig,
@@ -125,6 +126,31 @@ test('materializeOpeningFields：未按回车 pendingOption 自动合入、trim 
   assert.equal(warranty.label, '质保年限');
   assert.equal(warranty.options, undefined);
   assert.equal('pendingOption' in warranty, false);
+});
+
+test('changeCustomFieldType：下拉→文本→下拉来回切换时保留草稿原选项与待输入内容，且非下拉提交仍剥除 options', () => {
+  const selectField: EditableOpeningField = {
+    key: 'paymentTerms',
+    label: '付款方式',
+    type: 'select',
+    options: ['一次性付清', '按进度付款', '验收后付款'],
+    pendingOption: '分期',
+    required: false,
+  };
+  const asText = changeCustomFieldType(selectField, 'text');
+  assert.equal(asText.type, 'text');
+  assert.deepEqual(asText.options, ['一次性付清', '按进度付款', '验收后付款']);
+  assert.equal(asText.pendingOption, '分期');
+
+  // 停留在文本态提交时，materializeOpeningFields 仍剥离 options
+  const matText = materializeOpeningFields([...toEditableOpeningFields(null), asText]);
+  assert.equal(matText.find((f) => f.key === 'paymentTerms')?.options, undefined);
+
+  // 切回下拉选择，原选项与 pendingOption 无损恢复
+  const backToSelect = changeCustomFieldType(asText, 'select');
+  assert.equal(backToSelect.type, 'select');
+  assert.deepEqual(backToSelect.options, ['一次性付清', '按进度付款', '验收后付款']);
+  assert.equal(backToSelect.pendingOption, '分期');
 });
 
 test('OPENING_FIELD_PRESETS / addPresetField / addBlankCustomField：5 项预设准确、键碰撞退化、删后可再加（Review Focus #4）', () => {

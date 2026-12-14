@@ -3,6 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import * as crypto from 'crypto';
 import { GB_ARCHIVE_CATEGORIES, BID_CONFIRM_TIMEOUT_AFTER_WINDOW_MS, parseAmountToYuan, renderNotificationPayload } from '@water-erp/shared';
 import { resolveOpeningAmountUnitMap, formatAmountWithUnit, DUAL_V2_AMOUNT_UNIT } from './opening-amount-unit.util';
+import { STATUTORY_OPENING_KEYS } from './opening-field-config.util';
 import { isNoneEvaluation } from './none-evaluation.util';
 import { buildArchiveTemplate } from './archive-template';
 import { aggregateSupplierScores } from './aggregate-supplier-scores';
@@ -6271,20 +6272,43 @@ export class BidService {
       } | null;
       const explicitCols = openingTplContent?.columns;
       const openingFields = openingTplContent?.fields;
-      const openingCols = explicitCols && explicitCols.length > 0
-        ? explicitCols
-        : openingFields && openingFields.length > 0
-          ? [
-              { key: 'supplierName', label: '供应商' },
-              ...openingFields.map((f) => ({ key: f.key, label: f.label })),
-              { key: 'decryptResult', label: '解密结果' },
-              { key: 'confirmStatus', label: '确认状态' },
-            ]
-          : undefined;
+      const statutoryKeySet = new Set<string>(STATUTORY_OPENING_KEYS);
+      const openingCols: Array<{ key: string; label: string; source?: 'record' | 'custom' }> | undefined =
+        explicitCols && explicitCols.length > 0
+          ? explicitCols
+          : openingFields && openingFields.length > 0
+            ? [
+                { key: 'supplierName', label: '供应商', source: 'record' },
+                ...openingFields.map((f) => ({
+                  key: f.key,
+                  label: f.label,
+                  source: (statutoryKeySet.has(f.key) ? 'record' : 'custom') as 'record' | 'custom',
+                })),
+                { key: 'decryptResult', label: '解密结果', source: 'record' },
+                { key: 'confirmStatus', label: '确认状态', source: 'record' },
+              ]
+            : undefined;
       if (openingCols && openingCols.length > 0) {
         lines.push(openingCols.map(c => c.label).map(esc).join(','));
-        // A-113：模板列不在法定专属列时回退 customFields 动态字段仓（仍无则空串）
-        csvOpeningRecords.forEach(r => lines.push(openingCols.map(c => String((r as unknown as Record<string, unknown>)[c.key] ?? (r.customFields as Record<string, string> | undefined)?.[c.key] ?? '')).map(esc).join(',')));
+        // A-113：派生自定义列直取 customFields（避免与记录主列同名时被遮蔽）；显式 columns 保持主列优先、回退 customFields
+        csvOpeningRecords.forEach(r =>
+          lines.push(
+            openingCols
+              .map(c => {
+                const rec = r as unknown as Record<string, unknown>;
+                const custom = r.customFields as Record<string, string> | undefined;
+                const val =
+                  c.source === 'custom'
+                    ? custom?.[c.key]
+                    : c.source === 'record'
+                      ? rec[c.key]
+                      : (rec[c.key] ?? custom?.[c.key]);
+                return String(val ?? '');
+              })
+              .map(esc)
+              .join(','),
+          ),
+        );
       } else {
         lines.push(['供应商', '报价', '工期', '质量目标', '保证金', '解密结果', '确认状态'].map(esc).join(','));
         csvOpeningRecords.forEach(r => lines.push([r.supplierName, r.amount, r.period, r.qualityTarget, r.bondStatus, r.decryptResult, r.confirmStatus].map(esc).join(',')));

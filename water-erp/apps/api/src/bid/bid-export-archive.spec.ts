@@ -146,4 +146,30 @@ describe('exportArchivePackage — P2-2 评标期匿名化（防导出旁路）'
     expect(csv).toContain('"投标人","总价"');
     expect(csv).not.toContain('"项目经理"');
   });
+
+  it('生效模板 fields 中自定义键与记录主列（如 supplierName）重名时：派生列读 customFields、不被主列遮蔽', async () => {
+    const prisma = makePrismaMock();
+    const svc = await buildService(prisma);
+    prisma.workTemplate.findFirst.mockResolvedValue({
+      id: 'wt3', kind: 'opening_record', isActive: true,
+      content: {
+        fields: [
+          { key: 'amount', label: '报价', type: 'text', required: true },
+          { key: 'period', label: '工期', type: 'text', required: true },
+          { key: 'qualityTarget', label: '质量承诺', type: 'text', required: true },
+          { key: 'bondStatus', label: '保证金', type: 'select', options: ['已缴纳'], required: true },
+          { key: 'supplierName', label: '经办备注', type: 'text' },
+        ],
+      },
+    });
+    prisma.bidProject.findUnique.mockResolvedValue({
+      ...mkProject('ARCHIVED'),
+      openingRecords: [
+        { id: 'r1', bidSupplierId: 'bs1', supplierName: '甲公司', amount: '100', amountUnit: '万元', period: '90天', qualityTarget: '合格', bondStatus: '已缴纳', decryptResult: '解密成功', confirmStatus: '供应商已确认', customFields: { supplierName: '现场特殊说明' } },
+      ],
+    });
+    const csv = await svc.exportArchivePackage('p1', 'csv', 'full') as string;
+    expect(csv).toContain('"供应商","报价","工期","质量承诺","保证金","经办备注","解密结果","确认状态"');
+    expect(csv).toContain('"甲公司","100 万元","90天","合格","已缴纳","现场特殊说明","解密成功","供应商已确认"');
+  });
 });

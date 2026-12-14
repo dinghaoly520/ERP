@@ -5,8 +5,8 @@
  * 列表视图（可视化唱标项摘要 / 应用到项目 / 设为生效 / 删除 / 存为模板）
  * 与同弹窗编辑视图（复用 OpeningFieldEditor，无裸 JSON，保存时保留既有导出列）。
  */
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ListChecks, Pencil, ScrollText, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowLeft, ListChecks, Pencil, ScrollText, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   activateWorkTemplate,
@@ -22,6 +22,7 @@ import { Modal } from '@/components/workbench';
 import { userFacingMessage } from '@water-erp/client';
 import {
   materializeOpeningFields,
+  openingFieldsSignature,
   summarizeTemplateFields,
   toEditableOpeningFields,
   validateOpeningFields,
@@ -45,6 +46,8 @@ type Props = {
 
 type EditState = {
   id: string;
+  initialName: string;
+  initialSignature: string;
   nameDraft: string;
   fields: EditableOpeningField[];
   saving: boolean;
@@ -67,9 +70,16 @@ export function OpeningTemplateLibraryDialog({
   const [activatingId, setActivatingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WorkTemplateRef | null>(null);
   const [editing, setEditing] = useState<EditState | null>(null);
+  const [discardIntent, setDiscardIntent] = useState<null | 'back' | 'close'>(null);
   const [saveName, setSaveName] = useState('');
   const [savingTpl, setSavingTpl] = useState(false);
   const saveNameRef = useRef<HTMLInputElement>(null);
+
+  const editDirty = useMemo(() => {
+    if (!editing) return false;
+    if (editing.nameDraft.trim() !== editing.initialName) return true;
+    return JSON.stringify(materializeOpeningFields(editing.fields)) !== editing.initialSignature;
+  }, [editing]);
 
   const reload = async () => {
     setLoading(true);
@@ -86,6 +96,7 @@ export function OpeningTemplateLibraryDialog({
   useEffect(() => {
     if (open) {
       setEditing(null);
+      setDiscardIntent(null);
       reload();
     }
   }, [open]);
@@ -137,12 +148,41 @@ export function OpeningTemplateLibraryDialog({
   };
 
   const startEdit = (t: WorkTemplateRef) => {
+    setDiscardIntent(null);
     setEditing({
       id: t.id,
+      initialName: t.name.trim(),
+      initialSignature: openingFieldsSignature(t.content.fields),
       nameDraft: t.name,
       fields: toEditableOpeningFields(t.content.fields),
       saving: false,
     });
+  };
+
+  const requestBackToList = () => {
+    if (editing?.saving) return;
+    if (editDirty) {
+      setDiscardIntent('back');
+      return;
+    }
+    setEditing(null);
+  };
+
+  const requestClose = () => {
+    if (editing?.saving) return;
+    if (editDirty) {
+      setDiscardIntent('close');
+      return;
+    }
+    setEditing(null);
+    onClose();
+  };
+
+  const confirmDiscard = () => {
+    const intentToRun = discardIntent;
+    setDiscardIntent(null);
+    setEditing(null);
+    if (intentToRun === 'close') onClose();
   };
 
   const saveEdit = async () => {
@@ -204,7 +244,7 @@ export function OpeningTemplateLibraryDialog({
     <>
       <Modal
         open={open}
-        onClose={onClose}
+        onClose={requestClose}
         title={editing ? '编辑唱标模板' : '开标记录模板库'}
         icon={<ScrollText size={14} />}
         size="lg"
@@ -213,7 +253,7 @@ export function OpeningTemplateLibraryDialog({
             <>
               <button
                 type="button"
-                onClick={() => setEditing(null)}
+                onClick={requestBackToList}
                 disabled={editing.saving}
                 className="neu-btn-soft"
               >
@@ -236,7 +276,7 @@ export function OpeningTemplateLibraryDialog({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setEditing(null)}
+                onClick={requestBackToList}
                 disabled={editing.saving}
                 className="neu-btn-xs gap-1"
               >
@@ -435,6 +475,37 @@ export function OpeningTemplateLibraryDialog({
             </div>
           </>
         )}
+      </Modal>
+
+      <Modal
+        open={!!discardIntent}
+        onClose={() => setDiscardIntent(null)}
+        title="放弃未保存的修改"
+        icon={<AlertTriangle size={14} />}
+        size="sm"
+        compact
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDiscardIntent(null)}
+              className="neu-btn-soft is-porcelain"
+            >
+              继续编辑
+            </button>
+            <button
+              type="button"
+              onClick={confirmDiscard}
+              className="neu-btn-primary is-water is-danger !h-[38px] !text-xs"
+            >
+              放弃修改
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
+          当前模板有尚未保存的修改，确定放弃并{discardIntent === 'close' ? '关闭弹窗' : '返回模板列表'}吗？
+        </p>
       </Modal>
 
       <Modal

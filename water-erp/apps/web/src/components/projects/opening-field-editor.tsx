@@ -28,6 +28,7 @@ import {
   addBlankCustomField,
   addPresetField,
   appendOptionTokens,
+  changeCustomFieldType,
   hasCustomizedStatutoryLabels,
   isStatutoryKey,
   type EditableOpeningField,
@@ -269,12 +270,11 @@ export function OpeningFieldEditor({
                       aria-label="填写方式"
                       onChange={(e) => {
                         const nextType = e.target.value as OpeningFieldType;
-                        updateByKey(f.key, {
-                          type: nextType,
-                          ...(nextType === 'select'
-                            ? { options: f.options ?? [], pendingOption: f.pendingOption ?? '' }
-                            : { options: undefined, pendingOption: undefined }),
-                        });
+                        onChange(
+                          fields.map((item) =>
+                            item.key === f.key ? changeCustomFieldType(item, nextType) : item,
+                          ),
+                        );
                       }}
                     >
                       {TYPE_OPTIONS.map((t) => (
