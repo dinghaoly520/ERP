@@ -149,12 +149,20 @@ describe('A-113 唱标字段配置入口（PUT opening-field-config / 模板 app
     }));
   });
 
-  it('body 二选一：两者都给 / 都缺 → 400 OPENING_FIELD_CONFIG_BODY_INVALID', async () => {
+  it('body 二选一：两者都给 / 都缺 → 400 OPENING_FIELD_CONFIG_BODY_INVALID 且文案纯中文', async () => {
     mockProject('SUBMIT');
-    await expect(bidController.setOpeningFieldConfig('p1', { fields: FIELDS, fromTemplateId: 'wt1' }, 'u1'))
-      .rejects.toMatchObject({ response: { code: 'OPENING_FIELD_CONFIG_BODY_INVALID' } });
-    await expect(bidController.setOpeningFieldConfig('p1', {}, 'u1'))
-      .rejects.toMatchObject({ response: { code: 'OPENING_FIELD_CONFIG_BODY_INVALID' } });
+    const techWord = /\b(fields|fromTemplateId)\b/i;
+    for (const body of [{ fields: FIELDS, fromTemplateId: 'wt1' }, {}]) {
+      let resp: any;
+      try {
+        await bidController.setOpeningFieldConfig('p1', body, 'u1');
+      } catch (e: any) {
+        resp = e?.getResponse?.();
+      }
+      expect(resp).toMatchObject({ code: 'OPENING_FIELD_CONFIG_BODY_INVALID' });
+      expect(resp.error).toBeTruthy();
+      expect(resp.error).not.toMatch(techWord);
+    }
     expect(prisma.bidProject.update).not.toHaveBeenCalled();
   });
 

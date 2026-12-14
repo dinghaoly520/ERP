@@ -96,4 +96,54 @@ describe('exportArchivePackage — P2-2 评标期匿名化（防导出旁路）'
     const pkg = await svc.exportArchivePackage('p1', 'json', 'full') as any;
     expect(pkg.sections.expertScores[0].expertName).toBe('张评审');
   });
+
+  it('生效开标记录模板无 columns 但有 fields → 自动按 供应商+fields+解密结果+确认状态 派生 CSV 列，缺 customFields 输出空串', async () => {
+    const prisma = makePrismaMock();
+    const svc = await buildService(prisma);
+    prisma.workTemplate.findFirst.mockResolvedValue({
+      id: 'wt1', kind: 'opening_record', isActive: true,
+      content: {
+        fields: [
+          { key: 'amount', label: '投标报价', type: 'text', required: true },
+          { key: 'period', label: '工期', type: 'text', required: true },
+          { key: 'qualityTarget', label: '质量承诺', type: 'text', required: true },
+          { key: 'bondStatus', label: '保证金', type: 'select', options: ['已缴纳'], required: true },
+          { key: 'projectManager', label: '项目经理', type: 'text' },
+        ],
+      },
+    });
+    prisma.bidProject.findUnique.mockResolvedValue({
+      ...mkProject('ARCHIVED'),
+      openingRecords: [
+        { id: 'r1', bidSupplierId: 'bs1', supplierName: '甲公司', amount: '100', amountUnit: '万元', period: '90天', qualityTarget: '合格', bondStatus: '已缴纳', decryptResult: '解密成功', confirmStatus: '供应商已确认', customFields: { projectManager: '张工' } },
+        { id: 'r2', bidSupplierId: 'bs2', supplierName: '乙公司', amount: '120', amountUnit: '万元', period: '90天', qualityTarget: '合格', bondStatus: '已缴纳', decryptResult: '解密成功', confirmStatus: '待供应商确认', customFields: null },
+      ],
+    });
+    const csv = await svc.exportArchivePackage('p1', 'csv', 'full') as string;
+    expect(csv).toContain('"供应商","投标报价","工期","质量承诺","保证金","项目经理","解密结果","确认状态"');
+    expect(csv).toContain('"甲公司","100 万元","90天","合格","已缴纳","张工","解密成功","供应商已确认"');
+    expect(csv).toContain('"乙公司","120 万元","90天","合格","已缴纳","","解密成功","待供应商确认"');
+    expect(csv).not.toContain('undefined');
+  });
+
+  it('生效开标记录模板同时存在 columns 与 fields → 仍以 columns 为准', async () => {
+    const prisma = makePrismaMock();
+    const svc = await buildService(prisma);
+    prisma.workTemplate.findFirst.mockResolvedValue({
+      id: 'wt2', kind: 'opening_record', isActive: true,
+      content: {
+        columns: [{ key: 'supplierName', label: '投标人' }, { key: 'amount', label: '总价' }],
+        fields: [{ key: 'projectManager', label: '项目经理', type: 'text' }],
+      },
+    });
+    prisma.bidProject.findUnique.mockResolvedValue({
+      ...mkProject('ARCHIVED'),
+      openingRecords: [
+        { id: 'r1', bidSupplierId: 'bs1', supplierName: '甲公司', amount: '100', amountUnit: null, period: '90天', qualityTarget: '合格', bondStatus: '已缴纳', decryptResult: '解密成功', confirmStatus: '供应商已确认', customFields: { projectManager: '张工' } },
+      ],
+    });
+    const csv = await svc.exportArchivePackage('p1', 'csv', 'full') as string;
+    expect(csv).toContain('"投标人","总价"');
+    expect(csv).not.toContain('"项目经理"');
+  });
 });

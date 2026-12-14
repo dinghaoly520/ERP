@@ -861,5 +861,40 @@ describe('BidOpeningRecordService — A-113 唱标字段动态化', () => {
     it('合法配置（法定四键 + 动态字段）→ 不抛', () => {
       expect(() => assertValidOpeningFieldConfig([...DEFAULT_OPENING_FIELDS, { key: 'x', label: 'X', type: 'number' }])).not.toThrow();
     });
+
+    it('select 选项含纯空白或非字符串 → 400 OPENING_FIELD_CONFIG_INVALID', () => {
+      for (const badOpts of [[''], ['  ', '正常'], [123 as any]]) {
+        expect(() =>
+          assertValidOpeningFieldConfig([...DEFAULT_OPENING_FIELDS, { key: 'x', label: '付款方式', type: 'select', options: badOpts }]),
+        ).toThrow(BadRequestException);
+      }
+    });
+
+    it('全部校验报错文案不含英文技术标识（key/label/options/type/prefillFrom/法定英文键）', () => {
+      const cases: OpeningFieldDef[][] = [
+        [],
+        DEFAULT_OPENING_FIELDS.filter((f) => f.key !== 'amount'),
+        [{ ...DEFAULT_OPENING_FIELDS[0], type: 'number' }, ...DEFAULT_OPENING_FIELDS.slice(1)],
+        [...DEFAULT_OPENING_FIELDS, { key: '', label: '空键', type: 'text' }],
+        [...DEFAULT_OPENING_FIELDS, { key: 'amount', label: '重键', type: 'text' }],
+        [...DEFAULT_OPENING_FIELDS, { key: 'x', label: '', type: 'text' }],
+        [...DEFAULT_OPENING_FIELDS, { key: 'x', label: '超'.repeat(21), type: 'text' }],
+        [...DEFAULT_OPENING_FIELDS, { key: 'x', label: '坏类型', type: 'date' as any }],
+        [...DEFAULT_OPENING_FIELDS, { key: 'x', label: '空选项', type: 'select', options: [] }],
+        [...DEFAULT_OPENING_FIELDS, { key: 'x', label: '空白选项', type: 'select', options: ['  '] }],
+        [...DEFAULT_OPENING_FIELDS, { key: 'x', label: '坏来源', type: 'text', prefillFrom: 'rogue' as any }],
+      ];
+      const techWord = /\b(key|label|options|type|prefillFrom|text|number|select|amount|period|qualityTarget|bondStatus)\b/i;
+      for (const fields of cases) {
+        let msg = '';
+        try {
+          assertValidOpeningFieldConfig(fields);
+        } catch (e: any) {
+          msg = e?.getResponse?.()?.error ?? '';
+        }
+        expect(msg).not.toBe('');
+        expect(msg).not.toMatch(techWord);
+      }
+    });
   });
 });

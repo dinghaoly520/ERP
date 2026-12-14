@@ -16,6 +16,28 @@ export type StatutoryOpeningKey = 'amount' | 'period' | 'qualityTarget' | 'bondS
 
 export const STATUTORY_OPENING_KEYS: readonly StatutoryOpeningKey[] = ['amount', 'period', 'qualityTarget', 'bondStatus'];
 
+const STATUTORY_LABEL_BY_KEY: Record<StatutoryOpeningKey, string> = {
+  amount: '报价',
+  period: '工期',
+  qualityTarget: '质量承诺',
+  bondStatus: '保证金',
+};
+
+const TYPE_LABEL_BY_TYPE: Record<OpeningFieldType, string> = {
+  text: '文本',
+  number: '数字',
+  select: '下拉选择',
+};
+
+function fieldDisplayName(f: Partial<OpeningFieldDef> | null | undefined, index: number): string {
+  const label = typeof f?.label === 'string' ? f.label.trim() : '';
+  if (label) return label.slice(0, 20);
+  if (typeof f?.key === 'string' && f.key in STATUTORY_LABEL_BY_KEY) {
+    return STATUTORY_LABEL_BY_KEY[f.key as StatutoryOpeningKey];
+  }
+  return `第 ${index + 1} 项`;
+}
+
 export interface OpeningFieldDef {
   /** 唯一键；法定四键不可删、type 固定 */
   key: string;
@@ -67,43 +89,50 @@ export function assertValidOpeningFieldConfig(fields: OpeningFieldDef[]): void {
   }
   const seen = new Set<string>();
   const defaultsByKey = new Map(DEFAULT_OPENING_FIELDS.map((f) => [f.key, f]));
-  for (const f of fields) {
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    const name = fieldDisplayName(f, i);
     if (typeof f?.key !== 'string' || !f.key.trim()) {
-      throw new BadRequestException({ error: `字段「${f?.label ?? '?'}」key 不能为空`, code: 'OPENING_FIELD_CONFIG_INVALID' });
+      throw new BadRequestException({ error: `唱标项「${name}」缺少内部标识，请重新添加后再试`, code: 'OPENING_FIELD_CONFIG_INVALID' });
     }
     if (seen.has(f.key)) {
-      throw new BadRequestException({ error: `字段 key「${f.key}」重复`, code: 'OPENING_FIELD_CONFIG_INVALID' });
+      throw new BadRequestException({ error: '存在重复的唱标项标识，请刷新后重试', code: 'OPENING_FIELD_CONFIG_INVALID' });
     }
     seen.add(f.key);
     if (typeof f.label !== 'string' || !f.label.trim()) {
-      throw new BadRequestException({ error: `字段「${f.key}」label 不能为空`, code: 'OPENING_FIELD_CONFIG_INVALID' });
+      throw new BadRequestException({ error: '唱标项名称不能为空', code: 'OPENING_FIELD_CONFIG_INVALID' });
     }
     if (f.label.length > 20) {
-      throw new BadRequestException({ error: `字段「${f.key}」label 不能超过 20 字`, code: 'OPENING_FIELD_CONFIG_INVALID' });
+      throw new BadRequestException({ error: `唱标项「${f.label.slice(0, 20)}」的名称不能超过 20 个字`, code: 'OPENING_FIELD_CONFIG_INVALID' });
     }
     if (f.type !== 'text' && f.type !== 'number' && f.type !== 'select') {
-      throw new BadRequestException({ error: `字段「${f.key}」type 须为 text/number/select`, code: 'OPENING_FIELD_CONFIG_INVALID' });
+      throw new BadRequestException({ error: `唱标项「${name}」的填写方式无效，仅支持文本、数字或下拉选择`, code: 'OPENING_FIELD_CONFIG_INVALID' });
     }
     const statutory = defaultsByKey.get(f.key);
     if (statutory && f.type !== statutory.type) {
+      const statutoryName = STATUTORY_LABEL_BY_KEY[statutory.key as StatutoryOpeningKey];
+      const typeLabel = TYPE_LABEL_BY_TYPE[statutory.type];
       throw new BadRequestException({
-        error: `法定字段「${f.key}」type 不可修改（须为 ${statutory.type}）`,
+        error: `默认必唱项「${statutoryName}」的填写方式不可修改（固定为${typeLabel}）`,
         code: 'OPENING_FIELD_CONFIG_INVALID',
       });
     }
-    if (f.type === 'select' && (!Array.isArray(f.options) || f.options.length === 0)) {
-      throw new BadRequestException({ error: `字段「${f.key}」为下拉选择，须提供非空 options`, code: 'OPENING_FIELD_CONFIG_INVALID' });
+    if (
+      f.type === 'select' &&
+      (!Array.isArray(f.options) || f.options.length === 0 || f.options.some((o) => typeof o !== 'string' || !o.trim()))
+    ) {
+      throw new BadRequestException({ error: `唱标项「${name}」为下拉选择，请至少提供 1 个非空可选项`, code: 'OPENING_FIELD_CONFIG_INVALID' });
     }
     if (f.prefillFrom !== undefined && !STATUTORY_OPENING_KEYS.includes(f.prefillFrom)) {
       throw new BadRequestException({
-        error: `字段「${f.key}」prefillFrom 仅允许法定键（amount/period/qualityTarget/bondStatus）`,
+        error: `唱标项「${name}」的自动提取来源配置无效`,
         code: 'OPENING_FIELD_CONFIG_INVALID',
       });
     }
   }
   for (const key of STATUTORY_OPENING_KEYS) {
     if (!seen.has(key)) {
-      throw new BadRequestException({ error: `法定字段「${key}」不可从配置中删除`, code: 'OPENING_FIELD_CONFIG_INVALID' });
+      throw new BadRequestException({ error: `默认必唱项「${STATUTORY_LABEL_BY_KEY[key]}」不可从配置中删除`, code: 'OPENING_FIELD_CONFIG_INVALID' });
     }
   }
 }

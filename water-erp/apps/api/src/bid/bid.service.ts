@@ -6263,9 +6263,24 @@ export class BidService {
         ...r,
         amount: formatAmountWithUnit(r.amount, r.amountUnit ?? ((r.bidSupplierId ? csvAmountUnitMap.get(r.bidSupplierId) : null) ?? null)),
       }));
-      // W8（A-115）：有 active 开标记录模板则按模板列导出，否则回退内置列
+      // W8（A-115）：有 active 开标记录模板则按模板列导出（columns 优先；无 columns 但有 fields 时自动派生列），否则回退内置列
       const openingTpl = await this.prisma.workTemplate.findFirst({ where: { kind: 'opening_record', isActive: true }, orderBy: { updatedAt: 'desc' } }).catch(() => null);
-      const openingCols = (openingTpl?.content as { columns?: Array<{ key: string; label: string }> } | null)?.columns;
+      const openingTplContent = openingTpl?.content as {
+        columns?: Array<{ key: string; label: string }>;
+        fields?: Array<{ key: string; label: string }>;
+      } | null;
+      const explicitCols = openingTplContent?.columns;
+      const openingFields = openingTplContent?.fields;
+      const openingCols = explicitCols && explicitCols.length > 0
+        ? explicitCols
+        : openingFields && openingFields.length > 0
+          ? [
+              { key: 'supplierName', label: '供应商' },
+              ...openingFields.map((f) => ({ key: f.key, label: f.label })),
+              { key: 'decryptResult', label: '解密结果' },
+              { key: 'confirmStatus', label: '确认状态' },
+            ]
+          : undefined;
       if (openingCols && openingCols.length > 0) {
         lines.push(openingCols.map(c => c.label).map(esc).join(','));
         // A-113：模板列不在法定专属列时回退 customFields 动态字段仓（仍无则空串）
