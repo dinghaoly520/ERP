@@ -2147,16 +2147,26 @@ export class SupplierPortalService {
   }
 
   /** 供应商项目可见性读闸（2026-10-21 边界闭环）：项目公司 ∈ APPROVED 归属 ∪ 受邀行 ∪ 本人投递。
-   *  与 listBidProjects 列表隔离同口径——防拿到 id 的他司供应商直连读详情/概览/文件。 */
-  private async assertProjectVisibleToSupplier(project: { id: string; companyId?: string | null }, supplierId: string) {
+   *  与 listBidProjects 列表隔离同口径——防拿到 id 的他司供应商直连读详情/概览/文件。
+   *  precomputed（136u 顺带）：调用方已查好的名册/投递行直接复用，免得 getBidProject 里各发两次；
+   *  不带则如旧自查（其余调用方零改动）。 */
+  private async assertProjectVisibleToSupplier(
+    project: { id: string; companyId?: string | null },
+    supplierId: string,
+    precomputed?: { invited: { id: string } | null; submitted: { id: string } | null },
+  ) {
     if (!project.companyId) return; // 存量无归属（seed 已回填、写时快照兜底）——防御放行
     const [links, invited, submitted] = await Promise.all([
       this.prisma.supplierCompanyLink.findMany({
         where: { supplierId, companyId: project.companyId, status: 'APPROVED' },
         select: { companyId: true },
       }),
-      this.prisma.bidSupplier.findFirst({ where: { projectId: project.id, supplierId }, select: { id: true } }),
-      this.prisma.supplierBidSubmission.findFirst({ where: { projectId: project.id, supplierId }, select: { id: true } }),
+      precomputed
+        ? Promise.resolve(precomputed.invited)
+        : this.prisma.bidSupplier.findFirst({ where: { projectId: project.id, supplierId }, select: { id: true } }),
+      precomputed
+        ? Promise.resolve(precomputed.submitted)
+        : this.prisma.supplierBidSubmission.findFirst({ where: { projectId: project.id, supplierId }, select: { id: true } }),
     ]);
     if (links.length > 0 || invited || submitted) return;
     throw new ForbiddenException({ error: '该项目不属于贵司归属公司范围', code: 'COMPANY_SCOPE_FORBIDDEN' });
@@ -2204,38 +2214,38 @@ export class SupplierPortalService {
       throw new NotFoundException({ error: '项目不存在', code: 'NOT_FOUND' });
     }
     // 公司隔离读闸（2026-10-21 边界闭环）：按 id 直取不再泄露他司项目——
-    // 可见 = 项目公司 ∈ APPROVED 归属 ∪ 受邀行（存量跨公司邀请）∪ 本人投递过
+    // 可见 = 项目公司 ∈ APPROVED 归属 ∪ 受邀行（存量跨公司邀请）∪ 本人投递过。
+    // 136u 顺带：名册/投递行先查一次，可见性闸、member 判定、意向 submitted 共用
+    // （原先闸与 member 各发一次名册查询、闸与意向状态各发一次投递查询，共 2+2 次）——
+    // 投递行多取 status，意向 submitted 由它派生（等价布尔）；companyId 为空的防御放行也照常有 member。
+    const [preInvited, preSubmitted] = project && supplierId
+      ? await Promise.all([
+          this.prisma.bidSupplier.findFirst({ where: { projectId: project.id, supplierId }, select: { id: true } }),
+          this.prisma.supplierBidSubmission.findFirst({ where: { projectId: project.id, supplierId }, select: { id: true, status: true } }),
+        ])
+      : [null, null];
     if (project && supplierId) {
-      await this.assertProjectVisibleToSupplier(project, supplierId);
+      await this.assertProjectVisibleToSupplier(project, supplierId, { invited: preInvited, submitted: preSubmitted });
     }
     if (project) {
       // 意向状态富化（2026-11-12）：供应商端按钮三态单一事实源
       // （intentConfirmable 仅窗口派生——applicable 另判，与确认端点闸门同源；
       // 2026-12-09 增可取消与取消截止，与取消端点闸门同源）
       if (supplierId) {
-        const [applicable, intent, submitted] = await Promise.all([
+        const [applicable, intent] = await Promise.all([
           this.isIntentApplicable(id),
           this.prisma.supplierBidIntent.findUnique({
             where: { projectId_supplierId: { projectId: id, supplierId } },
             select: { confirmedAt: true },
           }),
-          this.prisma.supplierBidSubmission.findFirst({
-            where: { projectId: id, supplierId, status: 'submitted' },
-            select: { id: true },
-          }),
         ]);
         (project as any).intentApplicable = applicable;
         (project as any).myIntentConfirmedAt = intent?.confirmedAt ?? null;
-        Object.assign(project as any, this.intentStateOf(project, intent?.confirmedAt ?? null, !!submitted));
+        Object.assign(project as any, this.intentStateOf(project, intent?.confirmedAt ?? null, preSubmitted?.status === 'submitted'));
       }
-      // 名册（BidSupplier）成员判定：澄清答疑剥离与采购邀请书文件预览共用（136j）——
-      // 两者都只对本项目投标成员开放。
-      const member = supplierId
-        ? await this.prisma.bidSupplier.findFirst({
-            where: { projectId: id, supplierId },
-            select: { id: true },
-          })
-        : null;
+      // 名册（BidSupplier）成员判定：澄清答疑剥离、采购邀请书文件预览（136j）与
+      // 谈判采购文件摘要（136u）三者共用——都只对本项目投标成员开放。
+      const member = preInvited;
       // 澄清答疑记录仅本项目投标成员可见——非成员（浏览机会的供应商）剥离，
       // 防评标期澄清答复（可能含他方商务信息）泄露给任意登录供应商（评标保密）。
       if (supplierId && !member) {
@@ -2324,9 +2334,16 @@ export class SupplierPortalService {
         }
       }
       // 谈判采购适应性（2026-10-19）：详情页与列表同源下发谈判配置摘要——采购文件卡片
-      // （窗口/下载模式/文件数）据此渲染，谈判项目不再恒「暂无采购文件」
-      const negoConfigs = await this.fetchNegotiationConfigs([project.id]);
-      (project as any).negotiation = negoConfigs[project.id] || null;
+      // （窗口/下载模式/文件数）据此渲染，谈判项目不再恒「暂无采购文件」。
+      // 136u：摘要只对本项目名册成员下发——清单/下载端点按名册行拦（assertNegotiationAccess
+      // NOT_INVITED），名册外（公司归属可见）挂了必然 403；与 136j 邀请书同口径，非成员
+      // 不出下载入口（前端落 bidDoc 公告轨或「暂无采购文件」空态）。列表富化为纯展示信息不涉下载口，维持。
+      if (member) {
+        const negoConfigs = await this.fetchNegotiationConfigs([project.id]);
+        (project as any).negotiation = negoConfigs[project.id] || null;
+      } else {
+        (project as any).negotiation = null;
+      }
     }
     // 编号覆盖放最后：公告查找已完成，仅展示层换业务编号
     if (project) return this.resolveDisplayCode(project);

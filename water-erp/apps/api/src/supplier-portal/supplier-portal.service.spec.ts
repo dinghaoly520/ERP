@@ -1252,7 +1252,7 @@ describe('SupplierPortalService', () => {
       prisma.supplierBidIntent.findUnique.mockResolvedValue({ confirmedAt: new Date(Date.now() - 600_000) });
       prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
       expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancellable).toBe(true);
-      prisma.supplierBidSubmission.findFirst.mockResolvedValue({ id: 'sub-1' }); // 已投递（未撤回）的标书
+      prisma.supplierBidSubmission.findFirst.mockResolvedValue({ id: 'sub-1', status: 'submitted' }); // 已投递（未撤回）的标书（136u 起 submitted 由行内 status 派生，夹具带上）
       expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancellable).toBe(false);
     });
 
@@ -1358,6 +1358,69 @@ describe('SupplierPortalService', () => {
         });
         const r: any = await service.getBidProject('p-nego', 'sup-1');
         expect(r.invitationLetter).toMatchObject({ kind: 'rsvp', title: '采购邀请书' });
+      });
+    });
+
+    describe('谈判采购文件摘要只挂名册内（136u）', () => {
+      const future = new Date(Date.now() + 3600_000);
+      const negoProject = {
+        id: 'p-nego', companyId: 'co-mine', projectCode: 'SWHI-TP-9', projectManagementItemId: null,
+        procurementMethod: '谈判采购', name: '谈判项目', stage: 'SUBMIT',
+        deadline: future, openTime: future, downloadDeadline: future,
+        isExtractionOnly: false, clarifications: [], roundMode: null, currentRoundNo: 1,
+      };
+      /** Redis 谈判配置（名册内应据此挂摘要；名册外即便有配置也不挂） */
+      const cfgJson = JSON.stringify({
+        acquireStartTime: '2026-12-01 09:00', acquireEndTime: '2026-12-31 18:00',
+        downloadMode: 'free', refFileKeys: ['a.pdf', 'b.pdf'], attachFileIds: [],
+      });
+      const baseMocks = () => {
+        prisma.bidProject.findUnique.mockResolvedValue({ ...negoProject });
+        prisma.supplierCompanyLink.findMany.mockResolvedValue([{ companyId: 'co-mine' }]);
+        prisma.announcement.findFirst.mockResolvedValue(null);
+        prisma.fileAsset.findFirst.mockResolvedValue(null);
+        prisma.invitationRsvp.findFirst.mockResolvedValue(null);
+        (redis.get as jest.Mock).mockResolvedValue(cfgJson);
+      };
+
+      it('名册内：Redis 有配置 → 照挂摘要（窗口/模式/文件数）', async () => {
+        baseMocks();
+        prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs-1' });
+        prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
+        const r: any = await service.getBidProject('p-nego', 'sup-1');
+        expect(r.negotiation).toEqual({
+          acquireStartTime: '2026-12-01 09:00', acquireEndTime: '2026-12-31 18:00',
+          bidOpeningTime: null, downloadMode: 'free', fileCount: 2,
+        });
+      });
+
+      it('名册外（公司归属可见）：即使 Redis 有配置也不挂——不再给必然 403 的下载入口', async () => {
+        baseMocks();
+        prisma.bidSupplier.findFirst.mockResolvedValue(null);
+        prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
+        const r: any = await service.getBidProject('p-nego', 'sup-1');
+        expect(r.negotiation).toBeNull();
+      });
+
+      it('无 supplierId（非供应商调用路径）：不挂', async () => {
+        baseMocks();
+        prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs-1' }); // 即使库里有行，无 supplierId 也查不到 member
+        prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
+        const r: any = await service.getBidProject('p-nego');
+        expect(r.negotiation).toBeNull();
+      });
+
+      it('查询复用（136u 顺带）：getBidProject 全流程名册/投递查询各恰发一次', async () => {
+        baseMocks();
+        prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs-1' });
+        prisma.supplierBidSubmission.findFirst.mockResolvedValue(null);
+        (prisma.bidSupplier.findFirst as jest.Mock).mockClear();
+        (prisma.supplierBidSubmission.findFirst as jest.Mock).mockClear();
+        const r: any = await service.getBidProject('p-nego', 'sup-1');
+        expect(r.negotiation).toEqual(expect.objectContaining({ fileCount: 2 }));
+        // 原先可见性闸与 member 各发一次名册查询、可见性闸与意向状态各发一次投递查询（共 2+2）
+        expect(prisma.bidSupplier.findFirst).toHaveBeenCalledTimes(1);
+        expect(prisma.supplierBidSubmission.findFirst).toHaveBeenCalledTimes(1);
       });
     });
   });
