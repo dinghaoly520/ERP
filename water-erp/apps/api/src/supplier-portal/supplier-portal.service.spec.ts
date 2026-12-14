@@ -4184,7 +4184,7 @@ describe('SupplierPortalService — getNegotiationFiles / downloadNegotiationFil
   beforeEach(() => {
     prisma = {
       supplier: { findUnique: jest.fn().mockResolvedValue({ id: 'sup-1', name: '腾威达液压设备（成都）有限公司' }) },
-      bidSupplier: { findUnique: jest.fn().mockResolvedValue({ id: 'roster-1' }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      bidSupplier: { findUnique: jest.fn().mockResolvedValue({ id: 'roster-1' }), findFirst: jest.fn().mockResolvedValue({ id: 'roster-1' }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       fileAsset: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null) },
       attachment: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null) },
     };
@@ -4225,9 +4225,19 @@ describe('SupplierPortalService — getNegotiationFiles / downloadNegotiationFil
     expect(r.files[0].url).toBe('/api/supplier-portal/bid-projects/bp-1/negotiation-files/fa-1/download');
   });
 
-  it('未受邀 → 403 NOT_INVITED', async () => {
-    prisma.bidSupplier.findUnique.mockResolvedValue(null);
+  it('未受邀 → 403 NOT_INVITED（136x：闸按 supplierId 判——名册无本供应商行即拒）', async () => {
+    prisma.bidSupplier.findFirst.mockResolvedValue(null);
     await expect(svc.getNegotiationFiles('bp-1', 'sup-1')).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('名册残行名旧（供应商改名后快照未及同步）→ 按 supplierId 放行，不再按 name 键误拦（136x）', async () => {
+    prisma.attachment.findMany.mockResolvedValue([
+      { id: 'att-1', fileName: '谈判文件.docx', fileSize: 99, mimeType: 'application/pdf' },
+    ]);
+    const r = await svc.getNegotiationFiles('bp-1', 'sup-1');
+    expect(r.files).toHaveLength(1);
+    // 闸不再走 [projectId, supplierName] 唯一键查询（与详情页 member 同键 supplierId）
+    expect(prisma.bidSupplier.findUnique).not.toHaveBeenCalled();
   });
 
   it('下载：附件不在配置引用集 → 403 FILE_NOT_IN_CONFIG（防跨项目附件越权）', async () => {

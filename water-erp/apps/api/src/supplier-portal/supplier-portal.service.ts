@@ -1855,8 +1855,12 @@ export class SupplierPortalService {
       select: { id: true, name: true },
     });
     if (!supplier) throw new BadRequestException({ error: '供应商信息不存在', code: 'SUPPLIER_NOT_FOUND' });
-    const roster = await this.prisma.bidSupplier.findUnique({
-      where: { projectId_supplierName: { projectId, supplierName: supplier.name } },
+    // 136x：名册判定改按 supplierId（与详情页 member 同键）——BidSupplier 行内 supplierName 是
+    // 快照，供应商改名后按 [projectId, 新名] 唯一键查旧行会 miss（403 误拦）；改名审批已同步
+    // 快照（approveChange name 分支 updateMany），此处按 id 判对历史残行也稳。
+    const roster = await this.prisma.bidSupplier.findFirst({
+      where: { projectId, supplierId: supplier.id },
+      select: { id: true },
     }).catch(() => null);
     if (!roster) throw new ForbiddenException({ error: '您未被邀请参与该项目', code: 'NOT_INVITED' });
 

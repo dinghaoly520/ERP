@@ -24,7 +24,7 @@ describe('RsvpService.respond（P0-1 + 一次性锁定·原子闸）', () => {
       },
       invitationRsvpLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
       bidProject: { findFirst: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
-      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findFirst: jest.fn().mockResolvedValue(null) },
       supplierBidSubmission: { findFirst: jest.fn().mockResolvedValue(null) },
       supplier: { findUnique: jest.fn().mockResolvedValue({ userId: 'u-supplier' }) },
       $transaction: jest.fn().mockImplementation(async (fn: any) => fn(prisma)),
@@ -67,6 +67,38 @@ describe('RsvpService.respond（P0-1 + 一次性锁定·原子闸）', () => {
       expect.objectContaining({
         where: { projectId_supplierName: { projectId: 'BP-1', supplierName: '供应商A' } },
         create: expect.objectContaining({ projectId: 'BP-1', supplierId: 's1' }),
+      }),
+    );
+  });
+
+  it('ACCEPTED：名册已有该 supplierId 行（改名后名字不同）→ 跳过创建不造重复行（136x）', async () => {
+    prisma.invitationRsvp.findUnique.mockResolvedValue(baseRow);
+    prisma.bidProject.findFirst.mockResolvedValue({ id: 'BP-1' });
+    prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs-old-name' }); // 旧名残行——按 supplierId 命中
+
+    const r = await service.respond('t1', { status: 'ACCEPTED' });
+
+    expect(r.success).toBe(true);
+    // 「仅保证行存在」语义：已有行（不论名字新旧）不再 upsert——按 name 键 upsert 会造同 supplierId 第二行
+    expect(prisma.bidSupplier.upsert).not.toHaveBeenCalled();
+    expect(prisma.bidSupplier.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { projectId: 'BP-1', supplierId: 's1' } }),
+    );
+  });
+
+  it('ACCEPTED：名册无行 → 用供应商现名建行（邀请快照旧名不再上库，136x）', async () => {
+    prisma.invitationRsvp.findUnique.mockResolvedValue(baseRow);
+    prisma.bidProject.findFirst.mockResolvedValue({ id: 'BP-1' });
+    prisma.bidSupplier.findFirst.mockResolvedValue(null);
+    prisma.supplier.findUnique.mockResolvedValue({ userId: 'u-supplier', name: '供应商A改后新名' }); // 邀请发出后已改名
+
+    const r = await service.respond('t1', { status: 'ACCEPTED' });
+
+    expect(r.success).toBe(true);
+    expect(prisma.bidSupplier.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { projectId_supplierName: { projectId: 'BP-1', supplierName: '供应商A改后新名' } },
+        create: expect.objectContaining({ projectId: 'BP-1', supplierId: 's1', supplierName: '供应商A改后新名' }),
       }),
     );
   });
@@ -169,7 +201,7 @@ describe('RsvpService.manualMark（代回应/代变更）', () => {
       user: { findUnique: jest.fn().mockResolvedValue({ displayName: '王工作' }) },
       bidProject: { findFirst: jest.fn().mockResolvedValue({ id: 'BP-1' }), findUnique: jest.fn().mockResolvedValue(null) },
       // 拒绝即离场（2026-10-23）：manualMark 同步名单所需 delegate
-      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findFirst: jest.fn().mockResolvedValue(null) },
       supplierBidSubmission: { findFirst: jest.fn().mockResolvedValue(null) },
       invitationRsvp: {
         findMany: jest.fn().mockResolvedValue([{
@@ -303,7 +335,7 @@ describe('RsvpService.verify（超时自动弃权·邀请通知消音 2026-12-02
 
   beforeEach(() => {
     prisma = {
-      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findFirst: jest.fn().mockResolvedValue(null) },
       supplierBidSubmission: { findFirst: jest.fn().mockResolvedValue(null) },
       invitationRsvp: {
         findUnique: jest.fn().mockResolvedValue({
@@ -484,7 +516,7 @@ describe('RsvpService.manualMark（无行补录分支的连拒预警接线）', 
     prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ displayName: '王工作' }) },
       bidProject: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null) },
-      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findFirst: jest.fn().mockResolvedValue(null) },
       supplierBidSubmission: { findFirst: jest.fn().mockResolvedValue(null) },
       invitationRsvp: {
         findMany: jest.fn().mockResolvedValue([]), // 选行：无既有行 → 走补录分支
@@ -538,7 +570,7 @@ describe('RsvpService 名单同步（拒绝即离场）', () => {
       },
       invitationRsvpLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
       bidProject: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue({ id: 'BP-1' }) },
-      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      bidSupplier: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 1 }), findFirst: jest.fn().mockResolvedValue(null) },
       supplierBidSubmission: { findFirst: jest.fn().mockResolvedValue(null) },
       supplier: { findUnique: jest.fn().mockResolvedValue({ userId: 'u-supplier', name: '供应商A' }) },
       user: { findUnique: jest.fn().mockResolvedValue({ displayName: '工作人员' }) },
@@ -596,7 +628,7 @@ describe('RsvpService 名单同步降级', () => {
       },
       invitationRsvpLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
       bidProject: { findUnique: jest.fn().mockRejectedValue(new Error('db down')), findFirst: jest.fn() },
-      bidSupplier: { upsert: jest.fn(), deleteMany: jest.fn() },
+      bidSupplier: { upsert: jest.fn(), deleteMany: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
       supplierBidSubmission: { findFirst: jest.fn() },
       supplier: { findUnique: jest.fn().mockResolvedValue({ userId: 'u-supplier' }) },
       $transaction: jest.fn().mockImplementation(async (fn: any) => fn(prisma)),

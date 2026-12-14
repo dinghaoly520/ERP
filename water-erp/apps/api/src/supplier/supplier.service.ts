@@ -3120,6 +3120,13 @@ export class SupplierService {
           if (userDup) throw new BadRequestException({ error: '新企业名与已有供应商登录名冲突', code: 'DUPLICATE_USERNAME' });
           await tx.user.update({ where: { id: supRow.userId }, data: { username: newName } });
         }
+        // 136x：名册快照同步——BidSupplier 唯一键仅 [projectId, supplierName]，行内名字是邀请/
+        // 回执时点快照；改名不同步会使谈判下载闸按新名查不到旧行（403 误拦）、后续「现名
+        // upsert」落空造同 supplierId 重复行。源头一次 updateMany 全量刷齐。
+        await tx.bidSupplier.updateMany({
+          where: { supplierId: change.supplierId },
+          data: { supplierName: newName },
+        });
       }
 
       if (change.fieldName === 'creditCode') {
