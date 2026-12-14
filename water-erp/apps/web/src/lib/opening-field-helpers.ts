@@ -265,13 +265,13 @@ export function validateOpeningFields(fields: readonly OpeningFieldDef[]): strin
     if (seenKeys.has(f.key)) return '存在重复的唱标项标识，请刷新后重试';
     seenKeys.add(f.key);
 
-    const statutory = isStatutoryKey(f.key);
-    if (!statutory) customIndex++;
+    const statutoryKey = isStatutoryKey(f.key) ? f.key : null;
+    if (!statutoryKey) customIndex++;
     const label = f.label.trim();
 
     if (!label) {
-      if (statutory) {
-        return `默认必唱项「${STATUTORY_DEFAULT_LABELS[f.key]}」的显示名称不能为空`;
+      if (statutoryKey) {
+        return `默认必唱项「${STATUTORY_DEFAULT_LABELS[statutoryKey]}」的显示名称不能为空`;
       }
       return `第 ${customIndex} 个附加唱标项的名称不能为空`;
     }

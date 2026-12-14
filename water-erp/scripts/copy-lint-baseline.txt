@@ -179,7 +179,6 @@ S3	apps/web/src/components/projects/bid-confirm/handover-preview.tsx	title="下�
 S3	apps/web/src/components/projects/bid-confirm/opening-progress-block.tsx	<ProgressStat icon={<AlertTriangle size={12} />} label="开标异议" done={disputed} total={total} plain tone={disputed > 0 ? 'danger' : 'success'} title="统计已提交开标异议、且尚未经主持人裁决的供应商家数；已裁决完毕的异议不计入此数" />
 S3	apps/web/src/components/projects/direct-filing-dialog.tsx	title="直接采购备案表 · 备案表编写"
 S3	apps/web/src/components/projects/direct-talk-report-dialog.tsx	title="AI 自动填充所有未填写的字段"
-S3	apps/web/src/components/projects/opening-field-config-card.tsx	<span className="flex items-center gap-1.5" title="法定字段：不可删除、类型锁定，仅可修改标签">
 S3	apps/web/src/components/projects/project-card.tsx	title={`前轮已流标，当前为第 ${round} 轮再次采购`}
 S3	apps/web/src/components/projects/project-change-entry.tsx	title="修改项目信息（登记轮次与理由）"
 S3	apps/web/src/components/projects/project-stage-timeline.tsx	<span className="inline-flex items-center rounded-full px-1.5 py-0 text-[9px] font-bold" style={{ background: 'color-mix(in oklch, var(--muted-foreground) 12%, transparent)', color: 'var(--muted-foreground)' }} title="除当前轮可回退外，该轮次已全部锁定，仅供查看">
