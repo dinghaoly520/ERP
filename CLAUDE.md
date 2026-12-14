@@ -605,7 +605,7 @@ In non-interactive environments, use `prisma migrate dev --create-only` → `pri
 
 ## 谈判采购文件读端口径（2026-10-20 定案）
 
-> **2026-12-14 口径更新（136u）**：2026-11-12 流程互换后，**新**谈判项目为公告公开型——发布公告、BidDocument 有货、供应商走公告轨（元信息/付费/下载与询比竞价同构）；本节「不发布公告、BidDocument 恒空」的判读链只适用于**互换前的存量谈判项目**（无公告、走 Redis `negotiation-config`）。消费端分流看「项目有无关联公告（BidDocument 行）」，勿按采购方式一刀切；方式三分类的现行权威是 `apps/api/src/supplier-portal/supplier-portal.service.ts` 文件头。另（136u）：详情页谈判配置摘要只对名册成员下发——名册外不挂下载入口（下载端点本就按名册拦）。
+> **2026-12-14 口径更新（136u）**：2026-11-12 流程互换后，**新**谈判项目为公告公开型——发布公告、BidDocument 有货、供应商走公告轨（元信息/付费/下载与询比采购、竞价采购、公开招标同构——公告公开型四方式清单 `NOTICE_BASED_METHODS`，邀请招标则互换为邀请型）；本节「不发布公告、BidDocument 恒空」的判读链只适用于**互换前的存量谈判项目**（无公告、走 Redis `negotiation-config`）。消费端分流看「项目有无关联公告（BidDocument 行）」，勿按采购方式一刀切；方式三分类的现行权威是 `apps/api/src/supplier-portal/supplier-portal.service.ts` 文件头。另（136u）：谈判配置摘要只对名册成员下发——详情页与项目机会列表行同口径，名册外不挂下载入口（下载端点本就按名册拦）。
 
 **谈判采购不发布采购公告（BID_NOTICE），采购邀请书替代公告位**——故 `BidDocument` 表对谈判项目**恒空**，采购文件经 Redis `negotiation-config:{projectId}` 交付（`refFileKeys`=PMI 阶段附件主轨·本地 uploads/ 磁盘 + MinIO 副本双轨——写入即落副本、读取本地→MinIO 回退、双失 404 ATTACHMENT_FILE_MISSING，2026-11-20，spec docs/superpowers/specs/2026-11-20-pmi-attachment-dual-track-design.md；`attachFileIds`/`refFileKeys` 兜底=FileAsset·MinIO）。任何读 `BidDocument` 的消费端对谈判项目都会拿到空——新消费端先判采购方式：
 

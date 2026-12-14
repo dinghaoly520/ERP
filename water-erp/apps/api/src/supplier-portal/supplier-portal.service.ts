@@ -1523,6 +1523,9 @@ export class SupplierPortalService {
     const NOTICE_GATED_INVITED_METHODS = new Set<string>([]);
     let invitedIds: string[] = [];
     let openIds: string[] = [];
+    // 本人名册全集（BidSupplier 行，未按方式过滤）——谈判摘要富化闸用（136u）：与详情页
+    // member 同口径，名册外不挂 negotiation（下载端点按名册拦，挂了必然 403）
+    const rosterSet = new Set<string>();
     if (supplierId) {
       // 公开可见性 = BidDocument(OPEN) ∪ 已发布采购公告（relatedProjectCode 解析）。
       // relatedProjectCode 存的是业务编号（PMI.projectCode，如 ZJ-xxx/TP-xxx），
@@ -1536,6 +1539,7 @@ export class SupplierPortalService {
         }),
       ]);
       const rawInvitedIds = invited.map(i => i.projectId);
+      rawInvitedIds.forEach(id => rosterSet.add(id));
       openIds = openDocs.map(d => d.bidProjectId!).filter(Boolean);
       const noticeCodes = [...new Set(openNotices.map(n => n.relatedProjectCode!).filter(Boolean))];
 
@@ -1722,11 +1726,15 @@ export class SupplierPortalService {
       ...this.intentStateOf(i, intentMap.get(i.id) ?? null, submissionStatusMap.get(i.id) === 'submitted'),
     }));
 
-    // 富化谈判配置（来自 Redis）：采购文件获取窗口、开标时间、下载模式、文件数
-    const negoConfigs = await this.fetchNegotiationConfigs(projectIds);
+    // 富化谈判配置（来自 Redis）：采购文件获取窗口、开标时间、下载模式、文件数。
+    // 136u：与详情页同口径只挂名册内——列表行的「下载采购文件」按钮同样直调名册闸下载
+    // 端点（bids/page.tsx），名册外（公开分支同公司可见，如存量谈判项目公告化后）挂了必然
+    // 403；顺带只对名册内项目查 Redis。无 supplierId（防御分支）名册恒空 → 全不挂。
+    const negoProjectIds = projectIds.filter(pid => rosterSet.has(pid));
+    const negoConfigs = await this.fetchNegotiationConfigs(negoProjectIds);
     const finalItems = await Promise.all(enrichedItems.map(async i => ({
       ...await this.resolveDisplayCode(i),
-      negotiation: negoConfigs[i.id] || null,
+      negotiation: rosterSet.has(i.id) ? (negoConfigs[i.id] || null) : null,
     })));
 
     // 按 scope 分组计数（2026-10-20 公司隔离改造）：open=本公司公开分支（公告桥接∪OPEN 文档，
@@ -2337,7 +2345,8 @@ export class SupplierPortalService {
       // （窗口/下载模式/文件数）据此渲染，谈判项目不再恒「暂无采购文件」。
       // 136u：摘要只对本项目名册成员下发——清单/下载端点按名册行拦（assertNegotiationAccess
       // NOT_INVITED），名册外（公司归属可见）挂了必然 403；与 136j 邀请书同口径，非成员
-      // 不出下载入口（前端落 bidDoc 公告轨或「暂无采购文件」空态）。列表富化为纯展示信息不涉下载口，维持。
+      // 不出下载入口（前端落 bidDoc 公告轨或「暂无采购文件」空态）。列表（listBidProjects）
+      // 富化同口径已收口——列表行按钮同样直调名册闸下载端点，勿再放开。
       if (member) {
         const negoConfigs = await this.fetchNegotiationConfigs([project.id]);
         (project as any).negotiation = negoConfigs[project.id] || null;

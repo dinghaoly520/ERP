@@ -1254,6 +1254,11 @@ describe('SupplierPortalService', () => {
       expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancellable).toBe(true);
       prisma.supplierBidSubmission.findFirst.mockResolvedValue({ id: 'sub-1', status: 'submitted' }); // 已投递（未撤回）的标书（136u 起 submitted 由行内 status 派生，夹具带上）
       expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancellable).toBe(false);
+      // 非 submitted 状态（草稿/已撤回）不算已投递——行存在 ≠ submitted，仍可取消（136u 评审建议 1）
+      prisma.supplierBidSubmission.findFirst.mockResolvedValue({ id: 'sub-1', status: 'draft' });
+      expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancellable).toBe(true);
+      prisma.supplierBidSubmission.findFirst.mockResolvedValue({ id: 'sub-1', status: 'withdrawn' });
+      expect((await service.getBidProject('p-open', 'sup-1') as any).intentCancellable).toBe(true);
     });
 
     it('详情三态：未确认公开项目（窗口内）→ myIntentConfirmedAt=null、intentConfirmable=true；邀请制不适用', async () => {
@@ -1421,6 +1426,52 @@ describe('SupplierPortalService', () => {
         // 原先可见性闸与 member 各发一次名册查询、可见性闸与意向状态各发一次投递查询（共 2+2）
         expect(prisma.bidSupplier.findFirst).toHaveBeenCalledTimes(1);
         expect(prisma.supplierBidSubmission.findFirst).toHaveBeenCalledTimes(1);
+      });
+
+      it('listBidProjects：谈判行同样只对名册内挂 negotiation（136u 必改）——名册外（公开分支可见）不挂、Redis 只查名册内项目', async () => {
+        // 名册外行经公开分支可见：谈判采购=公告公开型（INVITATION_SCOPED_METHODS 不含），
+        // OPEN 文档腿入列——bids/page.tsx 列表行按钮同样直调名册闸下载端点，名册外不挂
+        const negoRow = (id: string) => ({
+          id, projectCode: `SWHI-TP-${id}`, projectManagementItemId: null,
+          name: `谈判项目${id}`, procurementMethod: '谈判采购',
+          openTime: future, deadline: future, downloadDeadline: future,
+          stage: 'SUBMIT', riskNote: null, createdAt: new Date(), _count: { suppliers: 1 },
+        });
+        prisma.supplierCompanyLink.findMany.mockResolvedValue([{ companyId: 'co-mine' }]);
+        prisma.bidSupplier.findMany.mockResolvedValue([{ projectId: 'p-nego-roster' }]); // 名册：仅此一行
+        prisma.bidDocument.findMany.mockImplementation(async ({ where }: any) =>
+          where?.accessScope === 'OPEN'
+            ? [{ bidProjectId: 'p-nego-roster' }, { bidProjectId: 'p-nego-out' }] // 可见性腿
+            : [], // 富化腿（谈判项目无 BidDocument 行 → intentApplicable=false）
+        );
+        prisma.announcement.findMany.mockResolvedValue([]);
+        prisma.projectManagementItem.findMany.mockResolvedValue([]);
+        prisma.bidProject.findMany.mockImplementation(async ({ where }: any) => {
+          // 公开分支收口查询与受邀明细查询同形（companyId + id.in）——谈判项目两处都保留行、
+          // 受邀分支再按 INVITATION_SCOPED 过滤掉（公告公开型不经邀请可见）
+          if (where?.companyId && where?.id?.in) {
+            return where.id.in.map((id: string) => ({ id, procurementMethod: '谈判采购', projectManagementItemId: null, projectCode: `SWHI-TP-${id}` }));
+          }
+          if (where?.OR) return [negoRow('p-nego-roster'), negoRow('p-nego-out')]; // 主列表查询
+          return [];
+        });
+        prisma.bidProject.count.mockResolvedValue(2);
+        prisma.supplierBidSubmission.findMany.mockResolvedValue([]);
+        prisma.supplierBidIntent.findMany.mockResolvedValue([]);
+        (redis.get as jest.Mock).mockClear();
+        (redis.get as jest.Mock).mockResolvedValue(cfgJson); // 两项目都有 Redis 配置——名册外不挂是闸的功劳不是没数据
+        const r = await service.listBidProjects(1, 20, {}, 'sup-1');
+        const rosterRow: any = r.items.find((i: any) => i.id === 'p-nego-roster');
+        const outRow: any = r.items.find((i: any) => i.id === 'p-nego-out');
+        expect(rosterRow.negotiation).toEqual({
+          acquireStartTime: '2026-12-01 09:00', acquireEndTime: '2026-12-31 18:00',
+          bidOpeningTime: null, downloadMode: 'free', fileCount: 2,
+        });
+        expect(outRow.negotiation).toBeNull();
+        // Redis 只查名册内项目（名册外不再白查、键不出现在调用面）
+        const keys = (redis.get as jest.Mock).mock.calls.map((c: any) => c[0]);
+        expect(keys).toContain('negotiation-config:p-nego-roster');
+        expect(keys).not.toContain('negotiation-config:p-nego-out');
       });
     });
   });
