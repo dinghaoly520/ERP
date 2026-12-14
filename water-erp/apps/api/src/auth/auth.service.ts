@@ -545,7 +545,7 @@ export class AuthService {
       for (const w of windows) {
         await this.prisma.bidSupervisionLog.create({
           data: {
-            projectId: w.projectId, time: new Date(), role: '评审专家', target: display,
+            projectId: w.projectId, time: new Date(), role: '评标专家', target: display,
             action: '评标期登录锁定拒绝',
             result: `评标窗口内的新登录被拒（IP ${ip ?? '未知'}；UA ${(userAgent ?? '').slice(0, 80)}）——如非本人换设备，疑似冒名登录（项目 ${w.projectName}）`,
             riskFlag: '高风险',
@@ -561,13 +561,13 @@ export class AuthService {
             userId: admin.id,
             type: 'ACCOUNT_SECURITY_FEEDBACK',
             title: '专家账号评标期登录被拒',
-            content: `「${who}」在评标期间尝试登录被工位锁定拒绝（IP：${ip ?? '未知'}）——若非本人换设备，疑似冒名，请在开评标端核实。`,
+            content: `「${who}」在评标期间尝试登录被工位锁定拒绝（IP：${ip ?? '未知'}）——若非本人换设备，疑似冒名，请在开评标管理端核实。`,
             link: '/bid',
           }) : this.prisma.notification.create({ data: {
             userId: admin.id,
             type: 'ACCOUNT_SECURITY_FEEDBACK',
             title: '专家账号评标期登录被拒',
-            content: `「${who}」在评标期间尝试登录被工位锁定拒绝（IP：${ip ?? '未知'}）——若非本人换设备，疑似冒名，请在开评标端核实。`,
+            content: `「${who}」在评标期间尝试登录被工位锁定拒绝（IP：${ip ?? '未知'}）——若非本人换设备，疑似冒名，请在开评标管理端核实。`,
             link: '/bid',
           } })).catch(() => {});
       }
@@ -836,7 +836,7 @@ export class AuthService {
         // 终审 Fix2c：烧票落监督日志（中风险）——暴力试密码是配对码安全事件，须可审计
         await this.prisma.bidSupervisionLog.create({
           data: {
-            projectId: t.projectId, time: new Date(), role: '评审专家', target: t.expertName,
+            projectId: t.projectId, time: new Date(), role: '评标专家', target: t.expertName,
             action: '平板配对码烧毁',
             result: '密码连续错误 3 次，配对码作废',
             riskFlag: '中',
@@ -847,7 +847,7 @@ export class AuthService {
       // 终审 Fix2b：密码错落监督日志（中风险）——留次数痕迹，烧票事件有前因可循
       await this.prisma.bidSupervisionLog.create({
         data: {
-          projectId: t.projectId, time: new Date(), role: '评审专家', target: t.expertName,
+          projectId: t.projectId, time: new Date(), role: '评标专家', target: t.expertName,
           action: '平板配对密码错误',
           result: `第 ${attempts} 次错误（剩余 ${3 - attempts} 次机会）`,
           riskFlag: '中',
@@ -902,7 +902,7 @@ export class AuthService {
     await redis.set(`expert-transfer-status:${t.ticketId}`, JSON.stringify({ userId: t.userId, status: 'paired' }), 'EX', 180);
     await this.prisma.bidSupervisionLog.create({
       data: {
-        projectId: t.projectId, time: new Date(), role: '评审专家', target: t.expertName,
+        projectId: t.projectId, time: new Date(), role: '评标专家', target: t.expertName,
         action: '平板配对成功',
         // 终审 Fix2a：register 单飞替换旧配对时留痕（监督视图可辨「换平板」而非「首配」）
         result: `桌面→平板配对（配对码单次使用，密码重证通过）；新设备 ${device.uaSummary}；桌面会话不受影响${replaced ? '（替换旧平板，旧配对已吊销）' : ''}`,

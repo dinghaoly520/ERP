@@ -33,11 +33,13 @@ describe('AuthService.alertSeatLockRejection 专家名显示', () => {
       expect.objectContaining({ where: { id: 'u1' } }),
     );
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ target: '冯杰' }) }),
+      expect.objectContaining({ data: expect.objectContaining({ target: '冯杰', role: '评标专家' }) }),
     );
     const arg = notifications!.create.mock.calls[0][0];
     expect(arg.content).toContain('「冯杰（账号 e2e-rw-wexp）」');
     expect(arg.content).toContain('评标期间'); // 文案主体不变
+    expect(arg.content).toContain('请在开评标管理端核实'); // 门户名用基线口径（§3.6），不再写「开评标端」
+    expect(arg.content).not.toContain('开评标端核实');
   });
 
   it('displayName 缺失/空白 → 回退登录用户名，不带账号后缀', async () => {

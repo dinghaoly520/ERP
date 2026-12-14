@@ -392,7 +392,7 @@ export class AuthController {
             data: {
               projectId: revoked.projectId,
               time: new Date(),
-              role: '评审专家',
+              role: '评标专家',
               target: claims.username ?? '平板端',
               action: '平板解除配对',
               result: '平板端登出解除配对；桌面会话不受影响',

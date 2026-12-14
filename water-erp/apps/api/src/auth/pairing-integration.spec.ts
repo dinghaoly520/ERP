@@ -191,7 +191,7 @@ describe('AuthController.logout 登出分流（Task 4）', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           projectId: 'p1',
-          role: '评审专家',
+          role: '评标专家',
           target: '杨睿',
           action: '平板解除配对',
           result: '平板端登出解除配对；桌面会话不受影响',

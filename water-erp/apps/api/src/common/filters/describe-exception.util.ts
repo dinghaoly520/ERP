@@ -109,7 +109,7 @@ const UNIQUE_COLUMN_LABEL_ZH: Record<string, string> = {
   // 项目与轮次
   projectId: '项目', projectCode: '项目编号', projectManagementItemId: '项目管理项',
   bidProjectId: '开评标项目', procurementProjectId: '采购项目',
-  procurementRoundId: '采购轮次', roundId: '评审轮次', roundNo: '轮次号', round: '轮次',
+  procurementRoundId: '采购轮次', roundId: '报价轮次', roundNo: '轮次号', round: '轮次',
   stage: '阶段', stageKey: '阶段', stageCode: '阶段编码', phase: '阶段',
   // 公告与文档
   announcementId: '公告', attachmentId: '附件', documentId: '文档', docId: '文档',
@@ -118,7 +118,7 @@ const UNIQUE_COLUMN_LABEL_ZH: Record<string, string> = {
   // 专家与评分
   expertId: '专家', pointId: '评分点', scoreItemId: '评分项',
   // 投标
-  bidSupplierId: '投标供应商记录', submissionId: '投标递交', fileRole: '文件角色',
+  bidSupplierId: '投标人记录', submissionId: '投递记录', fileRole: '文件角色',
   // CA 证书
   certSn: '证书序列号', certificateId: '证书', bindingId: '证书绑定记录', usage: '用途',
   // 编号类

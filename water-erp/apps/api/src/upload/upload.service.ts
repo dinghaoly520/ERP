@@ -1,9 +1,8 @@
 import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException, ConflictException, OnModuleInit } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { fileCategoryDefaults } from '@water-erp/shared';
+import { fileCategoryDefaults, BID_FILE_ROLES, bidDocumentLabel } from '@water-erp/shared';
 import { minioClient, MINIO_BUCKET, ensureBucket } from './minio.client';
-import { BID_FILE_ROLES } from '@water-erp/shared';
 import { convertOfficeToPdf } from '../common/office-to-pdf.util';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
 import { unwrapKey, wrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
@@ -156,7 +155,7 @@ export class UploadService implements OnModuleInit {
         });
       }
       if (clientPlaintextSha256 && !/^[a-f0-9]{64}$/i.test(clientPlaintextSha256)) {
-        throw new BadRequestException({ error: '投标文件的完整性校验值格式不对，请重新生成后上传', code: 'BAD_SHA256' });
+        throw new BadRequestException({ error: '加密文件的完整性校验值格式不对，请重新生成后上传', code: 'BAD_SHA256' });
       }
     } else {
       this.validateFile(file, category);
@@ -470,15 +469,21 @@ export class UploadService implements OnModuleInit {
         //（EVALUATING/ABORTED 放行、其余 403 EVALUATION_NOT_STARTED）。
         await assertEvaluationStarted(this.prisma, submission.projectId);
 
+        const project = await this.prisma.bidProject.findUnique({
+          where: { id: submission.projectId },
+          select: { procurementMethod: true },
+        });
+        const docLabel = bidDocumentLabel(project?.procurementMethod);
+
         // 审计：记录专家文件访问（与四列分支同款）
         await this.prisma.bidSupervisionLog.create({
           data: {
             projectId: submission.projectId,
             time: new Date(),
-            role: '专家',
+            role: '评标专家',
             target: bidSupplier.supplierName,
             action: '文件访问',
-            result: `专家预览/下载投标文件 (asset: ${asset.id})`,
+            result: `专家预览/下载${docLabel} (asset: ${asset.id})`,
             riskFlag: '无',
           },
         });
@@ -656,15 +661,21 @@ export class UploadService implements OnModuleInit {
       // P2-7：启动闸（与上方 bid_decrypted 分支同口径——四列兜底分支旁路专家专用链同病）
       await assertEvaluationStarted(this.prisma, submission.projectId);
 
+      const project = await this.prisma.bidProject.findUnique({
+        where: { id: submission.projectId },
+        select: { procurementMethod: true },
+      });
+      const docLabel = bidDocumentLabel(project?.procurementMethod);
+
       // 审计：记录专家文件访问
       await this.prisma.bidSupervisionLog.create({
         data: {
           projectId: submission.projectId,
           time: new Date(),
-          role: '专家',
+          role: '评标专家',
           target: bidSupplier.supplierName,
           action: '文件访问',
-          result: `专家预览/下载投标文件 (asset: ${asset.id})`,
+          result: `专家预览/下载${docLabel} (asset: ${asset.id})`,
           riskFlag: '无',
         },
       });
@@ -859,16 +870,24 @@ export class UploadService implements OnModuleInit {
             { bidBondAssetId: asset.id },
           ],
         },
-        select: { id: true },
+        select: { id: true, projectId: true },
       }),
       this.prisma.supplierBidSubmission.findFirst({
         where: this.v3EnvelopeAssetFilter(asset.id),
-        select: { id: true },
+        select: { id: true, projectId: true },
       }),
-      this.prisma.bidFileBackup.findFirst({ where: { fileAssetId: asset.id }, select: { id: true } }),
+      this.prisma.bidFileBackup.findFirst({ where: { fileAssetId: asset.id }, select: { id: true, projectId: true } }),
     ]);
-    if (submission || v3Submission || backupSubmission) {
-      throw new ConflictException({ error: '该文件已被投标文件引用，不可删除', code: 'FILE_REFERENCED' });
+    const bidRef = submission || v3Submission || backupSubmission;
+    if (bidRef) {
+      const project = bidRef.projectId
+        ? await this.prisma.bidProject.findUnique({
+            where: { id: bidRef.projectId },
+            select: { procurementMethod: true },
+          })
+        : null;
+      const docLabel = project ? bidDocumentLabel(project.procurementMethod) : '投递文件';
+      throw new ConflictException({ error: `该文件已被${docLabel}引用，不可删除`, code: 'FILE_REFERENCED' });
     }
 
     // 先删对象，再删元数据；任一失败抛错以暴露问题。
