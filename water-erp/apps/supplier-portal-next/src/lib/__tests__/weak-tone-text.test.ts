@@ -460,7 +460,7 @@ test('136y：中性兜底 value 深到 fg-2 同值（34 类词表仅 7 类专色
 
 test('136y：健康环弧 stroke 用深色档（warning 态 2.55 < 非文字 3:1 → 达标；--c 原色链不动）', () => {
   const quals = read('../../components/profile/qualifications.tsx');
-  assert.ok(/stroke=\{qTone\.text \?\? qTone\.color\}/.test(quals), '环弧 stroke 应取 qTone.text ?? qTone.color——text 三态 danger 4.03/warning-text 6.47/success-text 7.04 全过非文字 3:1');
+  assert.ok(/stroke=\{qTone\.text \?\? qTone\.color\}/.test(quals), '环弧 stroke 应取 qTone.text ?? qTone.color——text 三态 danger 4.03/warning-text 7.27/success-text 7.04（白底）全过非文字 3:1');
   // --c 挂载保持原色（环弧底的其它 --c 消费端不动）
   assert.ok(quals.includes('"--c": qTone.color, "--ct": qTone.text'), '.qual-health-message 挂载仍传原色 --c 与深色 --ct');
 });

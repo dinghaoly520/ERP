@@ -146,7 +146,7 @@ export function QualsTab({ qualifications, onDelete, onAdd }: {
                 <circle cx="40" cy="40" r="34" fill="none" stroke="var(--hairline)" strokeWidth="6" />
                 <circle
                   cx="40" cy="40" r="34" fill="none"
-                  stroke={qTone.text ?? qTone.color} strokeWidth="6" strokeLinecap="round" /* 136y：环弧取深色档过非文字 3:1（warning 态原 2.55）——text 三态 danger 4.03/warning-text 6.47/success-text 7.04 */
+                  stroke={qTone.text ?? qTone.color} strokeWidth="6" strokeLinecap="round" /* 136y：环弧取深色档过非文字 3:1（warning 态原 2.55）——text 三态 danger 4.03/warning-text 7.27/success-text 7.04（白底） */
                   strokeDasharray={qualRingDash(qualifications)}
                   transform="rotate(-90 40 40)"
                   className="qual-health-ring-arc"
