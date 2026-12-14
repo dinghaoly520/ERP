@@ -1258,8 +1258,9 @@ describe('Supplier (e2e)', () => {
 
         chatJson.mockResolvedValueOnce({
           items: [
-            { index: 1, status: '符合', evidenceType: 'scope', refs: [], note: '经营范围覆盖' },
+            // index 2 刻意放前：验服务端按条款顺序对应回填，不按模型返回次序
             { index: 2, status: '待核实', evidenceType: 'none', refs: [], note: '库内无该资质' },
+            { index: 1, status: '符合', evidenceType: 'scope', refs: [], note: '经营范围覆盖' },
           ],
         });
         const checked = await post('qualification-clauses/check', {}).expect(201);
@@ -1286,7 +1287,8 @@ describe('Supplier (e2e)', () => {
       expect(await prisma.supplierBidIntent.count({ where: { projectId, supplierId } })).toBe(1);
       const ackRows = await prisma.supplierIntentClauseAck.findMany({ where: { announcementId }, orderBy: { createdAt: 'asc' } });
       expect(ackRows).toHaveLength(1);
-      expect(ackRows[0]).toMatchObject({ supplierId, announcementId });
+      expect(ackRows[0]).toMatchObject({ supplierId, announcementId, confirmedIp: expect.any(String) });
+      expect(ackRows[0].confirmedIp?.trim()).toBeTruthy();
       expect(ackRows[0].acks).toEqual([
         { clauseId: 'q1', content: '具有独立法人资格。', aiStatus: '符合', checkedAt: expect.any(String) },
         { clauseId: 'q2', content: '具有二级及以上资质。', aiStatus: '不符合', checkedAt: expect.any(String) },

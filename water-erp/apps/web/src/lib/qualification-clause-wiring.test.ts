@@ -77,7 +77,7 @@ function wizardProblems(src: string): string[] {
 
   need('应从本目录引入条款面板', new RegExp(`import \\{ QualificationClausePanel \\} from ${quoted('./qualification-clause-panel')};`).test(src));
   need('条款面板应恰好渲染一处', count(src, '<QualificationClausePanel') === 1);
-  need('条款面板只在采购公告类目下渲染', new RegExp(`category === ${quoted('procurement_document')} && \\(\\s*<QualificationClausePanel`).test(src));
+  need('条款面板只在跨设备预取完成后的采购公告类目下渲染', new RegExp(`cacheSynced && category === ${quoted('procurement_document')} && \\(\\s*<QualificationClausePanel`).test(src));
   const tag = panelTag(src);
   if (tag === null) return problems;
 
@@ -89,21 +89,28 @@ function wizardProblems(src: string): string[] {
     'setDraft={setClauseDraft}',
     'confirmed={clauseConfirmed}',
     'setConfirmed={setClauseConfirmed}',
+    'onExtractingChange={setClauseExtracting}',
   ]) {
     need(`面板应带 ${prop}`, tag.includes(prop) || tag.includes(prop.replaceAll("'", '"')));
   }
 
   need(
-    '「确认发布」按钮应过资格条件条款的发布闸（连同当前正式盖章版指针，过期草稿不放行）',
-    publishDisabledExpr(src) === 'busy || publishBlockedByClauses(category, clauseDraft, clauseConfirmed, officialTender?.id ?? null)',
+    '「确认发布」按钮应过资格条件条款的发布闸（含正式盖章版指针与提取在途态）',
+    publishDisabledExpr(src) === 'busy || publishBlockedByClauses(category, clauseDraft, clauseConfirmed, officialTender?.id ?? null, clauseExtracting)',
   );
   need(
-    '发布载荷应在 metadata 之后带上条款确认稿，并带当前正式盖章版指针（与闸同一口径）',
+    '发布载荷应在 metadata 之后带上条款确认稿，并带当前正式盖章版指针（标记取消时不带）',
     /metadata: meta,\s*\.\.\.\(buildQualificationClausesPayload\(category, clauseDraft, officialTender\?\.id \?\? null\) \?\? \{\}\),/.test(src),
   );
   need(
-    '向导重新打开时应清空条款草稿与确认',
-    /setSunshineModalOpen\(false\);\s*setClauseDraft\(null\);\s*setClauseConfirmed\(false\);/.test(src),
+    '向导重新打开时应清空条款草稿、确认与提取在途态',
+    /setSunshineModalOpen\(false\);\s*setClauseDraft\(null\);\s*setClauseConfirmed\(false\);\s*setClauseExtracting\(false\);/.test(src),
+  );
+  const blankCheckAt = src.indexOf('findBlankClauseNumber(category, clauseDraft, officialTender?.id ?? null)');
+  const dupCheckAt = src.indexOf('checkAnnouncementDuplicate(');
+  need(
+    '发布前在查重之前前置校验空白条款行并指名序号',
+    blankCheckAt >= 0 && (dupCheckAt < 0 || blankCheckAt < dupCheckAt) && src.includes('条资格条件条款内容为空'),
   );
   return problems;
 }
@@ -144,6 +151,11 @@ function panelProblems(src: string): string[] {
     '提取所用的正式盖章版已变时：勾选作废、不可再勾',
     src.includes('isClauseDraftStale(draft, sourceAttachmentId)') && src.includes('checked={confirmed && !stale}') && src.includes('disabled={stale}'),
   );
+  need(
+    '提取在途态同步给父组件，卸载时还原为 false',
+    new RegExp(`onExtractingChange\\?\\.\\(phase === ${quoted('extracting')}\\)`).test(src)
+      && src.includes('return () => onExtractingChange?.(false);'),
+  );
 
   // 面板不在红牌闸的执法范围里，这里替它守着（cgzxui：单一样式来源、不给容器加框线、不用纯白底与预设阴影）
   need('不写内联样式', !src.includes('style={{'));
@@ -161,9 +173,10 @@ function apiProblems(projectManagementSrc: string, announcementSrc: string): str
 
   need('应有资格条件提取的接口封装', /export async function extractQualificationClauses\(/.test(projectManagementSrc));
   need(
-    '提取走慢接口：等不到结果时凭单号重取',
-    /\/qualification-clauses\/extract`[\s\S]{0,500}?parseJson(?:Response|WithPending)</.test(projectManagementSrc)
-      && /return resolvePending\(result, \{ signal: opts\?\.signal \}\);/.test(projectManagementSrc),
+    '提取走慢接口：等不到结果时凭单号重取，并显式传入 20 分钟总上限',
+    /\/qualification-clauses\/extract`[\s\S]{0,600}?PM_PENDING_MAX_WAIT_MS/.test(projectManagementSrc)
+      && /\/qualification-clauses\/extract`[\s\S]{0,600}?parseJson(?:Response|WithPending)</.test(projectManagementSrc)
+      && /return resolvePending\(result, pollOpts\);/.test(projectManagementSrc),
   );
   need(
     '创建公告的参数应接受条款确认稿与提取留痕',
@@ -174,16 +187,20 @@ function apiProblems(projectManagementSrc: string, announcementSrc: string): str
 
 // ── 取样：先证明三组检查缺哪一处都报得出来 ──
 
-const GATE_CALL = 'busy || publishBlockedByClauses(category, clauseDraft, clauseConfirmed, officialTender?.id ?? null)';
+const GATE_CALL = 'busy || publishBlockedByClauses(category, clauseDraft, clauseConfirmed, officialTender?.id ?? null, clauseExtracting)';
 
 const GOOD_WIZARD = [
   "import { QualificationClausePanel } from './qualification-clause-panel';",
   '  setSunshineModalOpen(false);',
   '  setClauseDraft(null);',
   '  setClauseConfirmed(false);',
+  '  setClauseExtracting(false);',
+  '  const blankClauseNo = findBlankClauseNumber(category, clauseDraft, officialTender?.id ?? null);',
+  '  if (blankClauseNo !== null) { toast.error(`第 ${blankClauseNo} 条资格条件条款内容为空`); return; }',
+  '  await checkAnnouncementDuplicate({});',
   '        metadata: meta,',
   '        ...(buildQualificationClausesPayload(category, clauseDraft, officialTender?.id ?? null) ?? {}),',
-  "                    {category === 'procurement_document' && (",
+  "                    {cacheSynced && category === 'procurement_document' && (",
   '                      <QualificationClausePanel',
   "                        key={officialTender?.id ?? ''}",
   '                        projectId={project.id}',
@@ -192,6 +209,7 @@ const GOOD_WIZARD = [
   '                        setDraft={setClauseDraft}',
   '                        confirmed={clauseConfirmed}',
   '                        setConfirmed={setClauseConfirmed}',
+  '                        onExtractingChange={setClauseExtracting}',
   '                      />',
   '                    )}',
   '                <button',
@@ -201,27 +219,31 @@ const GOOD_WIZARD = [
   '                >',
 ].join('\n');
 
-test('取样·向导：齐全时没有问题；闸被绕开或不判过期、面板挂错类目、载荷或重开清空被删、面板少属性、面板被注释掉都报得出', () => {
+test('取样·向导：齐全时没有问题；闸被绕开/不判过期/不判在途、缺 cacheSynced 前置、载荷或重开清空被删、空白行校验缺失、面板少属性或被注释掉都报得出', () => {
   assert.deepEqual(wizardProblems(stripComments(GOOD_WIZARD)), []);
 
-  const cases: Array<[string, string, string]> = [
-    ['发布闸被绕开', GATE_CALL, '「确认发布」按钮应过资格条件条款的发布闸（连同当前正式盖章版指针，过期草稿不放行）'],
-    ['发布闸不判过期', 'clauseConfirmed, officialTender?.id ?? null)', '「确认发布」按钮应过资格条件条款的发布闸（连同当前正式盖章版指针，过期草稿不放行）'],
-    ['面板挂错类目', "category === 'procurement_document' && (", '条款面板只在采购公告类目下渲染'],
-    ['载荷没带条款', '        ...(buildQualificationClausesPayload(category, clauseDraft, officialTender?.id ?? null) ?? {}),\n', '发布载荷应在 metadata 之后带上条款确认稿，并带当前正式盖章版指针（与闸同一口径）'],
-    ['载荷不看过期', ', officialTender?.id ?? null', '发布载荷应在 metadata 之后带上条款确认稿，并带当前正式盖章版指针（与闸同一口径）'],
-    ['重开没清草稿', '  setClauseDraft(null);\n', '向导重新打开时应清空条款草稿与确认'],
-    ['面板没按正式盖章版重建', "                        key={officialTender?.id ?? ''}\n", "面板应带 key={officialTender?.id ?? ''}"],
-    ['面板没接确认勾选', 'setConfirmed={setClauseConfirmed}\n', '面板应带 setConfirmed={setClauseConfirmed}'],
+  const cases: Array<[string, string, string, string]> = [
+    ['发布闸被绕开', GATE_CALL, '', '「确认发布」按钮应过资格条件条款的发布闸（含正式盖章版指针与提取在途态）'],
+    ['发布闸不判在途', ', clauseExtracting', '', '「确认发布」按钮应过资格条件条款的发布闸（含正式盖章版指针与提取在途态）'],
+    ['面板没等跨设备预取完成', 'cacheSynced && ', '', '条款面板只在跨设备预取完成后的采购公告类目下渲染'],
+    ['面板挂错类目', "cacheSynced && category === 'procurement_document' && (", '', '条款面板只在跨设备预取完成后的采购公告类目下渲染'],
+    ['载荷没带条款', '        ...(buildQualificationClausesPayload(category, clauseDraft, officialTender?.id ?? null) ?? {}),\n', '', '发布载荷应在 metadata 之后带上条款确认稿，并带当前正式盖章版指针（标记取消时不带）'],
+    ['载荷不传当前指针', 'buildQualificationClausesPayload(category, clauseDraft, officialTender?.id ?? null)', 'buildQualificationClausesPayload(category, clauseDraft)', '发布载荷应在 metadata 之后带上条款确认稿，并带当前正式盖章版指针（标记取消时不带）'],
+    ['重开没清草稿', '  setClauseDraft(null);\n', '', '向导重新打开时应清空条款草稿、确认与提取在途态'],
+    ['重开没清在途态', '  setClauseExtracting(false);\n', '', '向导重新打开时应清空条款草稿、确认与提取在途态'],
+    ['没前置校验空白条款行', '  const blankClauseNo = findBlankClauseNumber(category, clauseDraft, officialTender?.id ?? null);\n', '', '发布前在查重之前前置校验空白条款行并指名序号'],
+    ['面板没按正式盖章版重建', "                        key={officialTender?.id ?? ''}\n", '', "面板应带 key={officialTender?.id ?? ''}"],
+    ['面板没接确认勾选', 'setConfirmed={setClauseConfirmed}\n', '', '面板应带 setConfirmed={setClauseConfirmed}'],
+    ['面板没报在途态', 'onExtractingChange={setClauseExtracting}\n', '', '面板应带 onExtractingChange={setClauseExtracting}'],
   ];
-  for (const [what, part, expected] of cases) {
+  for (const [what, part, replacement, expected] of cases) {
     assert.ok(GOOD_WIZARD.includes(part), `${what}：样本里应找得到要删的那一处`);
-    const problems = wizardProblems(stripComments(GOOD_WIZARD.replace(part, '')));
+    const problems = wizardProblems(stripComments(GOOD_WIZARD.replace(part, replacement)));
     assert.ok(problems.includes(expected), `${what}：应报「${expected}」，实际 ${JSON.stringify(problems)}`);
   }
 
   // 面板整段被注释掉：不算在用
-  const blockStart = GOOD_WIZARD.indexOf("                    {category === 'procurement_document' && (");
+  const blockStart = GOOD_WIZARD.indexOf("                    {cacheSynced && category === 'procurement_document' && (");
   const blockEnd = GOOD_WIZARD.indexOf('                    )}', blockStart) + '                    )}'.length;
   const commented = `${GOOD_WIZARD.slice(0, blockStart)}{/* ${GOOD_WIZARD.slice(blockStart, blockEnd)} */}${GOOD_WIZARD.slice(blockEnd)}`;
   assert.ok(stripComments(commented).includes('<QualificationClausePanel') === false);
@@ -253,6 +275,10 @@ const GOOD_PANEL = [
   '    runToken.current += 1;',
   '    abortRef.current?.abort();',
   '  }, []);',
+  '  useEffect(() => {',
+  '    onExtractingChange?.(phase === "extracting");',
+  '    return () => onExtractingChange?.(false);',
+  '  }, [phase, onExtractingChange]);',
   '  const stale = phase === "ok" && isClauseDraftStale(draft, sourceAttachmentId);',
   '  function replaceRows(rows) {',
   '    setConfirmed(false);',
@@ -265,7 +291,7 @@ const GOOD_PANEL = [
   '}',
 ].join('\n');
 
-test('取样·面板：齐全时没有问题；来回切步会重提、卸载不作废、旧结果照写、改后确认不失效、过期还能勾、写了内联样式或框线都报得出', () => {
+test('取样·面板：齐全时没有问题；来回切步会重提、卸载不作废、不上报在途态、旧结果照写、改后确认不失效、过期还能勾、写了内联样式或框线都报得出', () => {
   assert.deepEqual(panelProblems(stripComments(GOOD_PANEL)), []);
 
   const cases: Array<[string, string, string, string]> = [
@@ -280,6 +306,8 @@ test('取样·面板：齐全时没有问题；来回切步会重提、卸载不
     ['改了条款确认不失效', '    setConfirmed(false);\n  }\n  function reextract()', '  }\n  function reextract()', '改、删、加任一条款后确认失效；重新提取先作废确认'],
     ['重新提取不作废确认', '  function reextract() {\n    setConfirmed(false);\n', '  function reextract() {\n', '重新提取先作废确认，再发请求'],
     ['过期还能勾', 'disabled={stale}', '', '提取所用的正式盖章版已变时：勾选作废、不可再勾'],
+    ['不上报提取在途态', '    onExtractingChange?.(phase === "extracting");\n', '', '提取在途态同步给父组件，卸载时还原为 false'],
+    ['卸载不还原在途态', '    return () => onExtractingChange?.(false);\n', '', '提取在途态同步给父组件，卸载时还原为 false'],
     ['写了内联样式', 'className="neu-surface p-4"', 'className="neu-surface p-4" style={{ color: "red" }}', '不写内联样式'],
     ['给容器加了框线', 'className="neu-surface p-4"', 'className="neu-surface p-4 rounded-xl border border-[var(--border)]"', '不给容器加框线'],
     ['用了纯白底', 'className="neu-surface p-4"', 'className="bg-white p-4"', '不用纯白底类'],
@@ -294,17 +322,21 @@ test('取样·面板：齐全时没有问题；来回切步会重提、卸载不
 const GOOD_PM = [
   'export async function extractQualificationClauses(projectId, sourceAttachmentId, opts) {',
   '  const response = await apiFetch(`${API_BASE}/project-management/${projectId}/qualification-clauses/extract`, { method: "POST", signal: opts?.signal });',
-  '  const result = await parseJsonResponse<QualificationClauseExtractResult>(response, { signal: opts?.signal });',
-  '  return resolvePending(result, { signal: opts?.signal });',
+  '  const pollOpts = { signal: opts?.signal, maxWaitMs: opts?.maxWaitMs ?? PM_PENDING_MAX_WAIT_MS };',
+  '  const result = await parseJsonResponse<QualificationClauseExtractResult>(response, pollOpts);',
+  '  return resolvePending(result, pollOpts);',
   '}',
 ].join('\n');
 const GOOD_ANN = 'export function createAnnouncement(data: { qualificationClauses?: Array<{ content: string }>; qualificationClauseProvenance?: Record<string, unknown>; }) {}';
 
-test('取样·接口：齐全时没有问题；提取不走重取、创建公告不认条款都报得出', () => {
+test('取样·接口：齐全时没有问题；提取不走重取或漏 20 分钟上限、创建公告不认条款都报得出', () => {
   assert.deepEqual(apiProblems(stripComments(GOOD_PM), stripComments(GOOD_ANN)), []);
-  const plain = GOOD_PM.replace(/\n  const result = [\s\S]*?;\n  return resolvePending\(result, \{ signal: opts\?\.signal \}\);/, '\n  return response.json();');
+  const plain = GOOD_PM.replace(/\n  const pollOpts[\s\S]*?\n  return resolvePending\(result, pollOpts\);/, '\n  return response.json();');
   assert.notEqual(plain, GOOD_PM);
-  assert.deepEqual(apiProblems(stripComments(plain), stripComments(GOOD_ANN)), ['提取走慢接口：等不到结果时凭单号重取']);
+  assert.deepEqual(apiProblems(stripComments(plain), stripComments(GOOD_ANN)), ['提取走慢接口：等不到结果时凭单号重取，并显式传入 20 分钟总上限']);
+  const noCap = GOOD_PM.replace(', maxWaitMs: opts?.maxWaitMs ?? PM_PENDING_MAX_WAIT_MS', '');
+  assert.notEqual(noCap, GOOD_PM);
+  assert.deepEqual(apiProblems(stripComments(noCap), stripComments(GOOD_ANN)), ['提取走慢接口：等不到结果时凭单号重取，并显式传入 20 分钟总上限']);
   const noFields = GOOD_ANN.replace(/qualificationClauses\?: Array<\{ content: string \}>; /, '');
   assert.notEqual(noFields, GOOD_ANN);
   assert.deepEqual(apiProblems(stripComments(GOOD_PM), stripComments(noFields)), ['创建公告的参数应接受条款确认稿与提取留痕']);

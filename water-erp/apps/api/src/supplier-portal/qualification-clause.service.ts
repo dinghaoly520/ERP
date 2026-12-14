@@ -143,6 +143,9 @@ export function validateClauseAcks(
     throw new BadRequestException({ error: '请先逐条确认资格条件条款，再确认参与意向', code: 'CLAUSE_ACK_REQUIRED' });
   }
   const byId = new Map(clauseAcks.map((a) => [a.clauseId, a]));
+  if (byId.size !== clauseAcks.length) {
+    throw new BadRequestException({ error: '勾选记录与公告条款不一致，请刷新后重试', code: 'CLAUSE_ACK_MISMATCH' });
+  }
   for (const c of clauseSet.clauses) {
     const ack = byId.get(c.id);
     if (!ack || ack.checked !== true) {

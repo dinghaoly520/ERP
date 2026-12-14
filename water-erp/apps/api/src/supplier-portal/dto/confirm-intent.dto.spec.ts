@@ -41,7 +41,15 @@ describe('confirm-intent.dto（2026-12-11 资格条款流转：确认参与意�
     await expect(transform({ clauseAcks: ['q1'] })).rejects.toThrow(BadRequestException);
   });
 
-  it('模型结论超长 → 400；置 null 视作未带', async () => {
+  it('模型结论只认三字面量（符合/不符合/待核实）；超长或非法取值 → 400；置 null 视作未带', async () => {
+    for (const status of ['符合', '不符合', '待核实']) {
+      const ok = await transform({ clauseAcks: [{ clauseId: 'q1', checked: true, aiStatus: status }] }) as ConfirmIntentDto;
+      expect(ok.clauseAcks![0].aiStatus).toBe(status);
+    }
+    await expect(transform({ clauseAcks: [{ clauseId: 'q1', checked: true, aiStatus: '通过' }] }))
+      .rejects.toThrow(BadRequestException);
+    await expect(transform({ clauseAcks: [{ clauseId: 'q1', checked: true, aiStatus: '' }] }))
+      .rejects.toThrow(BadRequestException);
     await expect(transform({ clauseAcks: [{ clauseId: 'q1', checked: true, aiStatus: 'x'.repeat(21) }] }))
       .rejects.toThrow(BadRequestException);
     const dto = await transform({ clauseAcks: [{ clauseId: 'q1', checked: true, aiStatus: null }] }) as ConfirmIntentDto;

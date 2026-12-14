@@ -368,6 +368,19 @@ describe('validateClauseAcks（confirm-intent 硬闸）', () => {
     ).toBe('CLAUSE_ACK_MISMATCH');
   });
 
+  it('重复 clauseId（即使后者为 true）→ CLAUSE_ACK_MISMATCH', async () => {
+    expect(
+      (await catch400(() => validateClauseAcks(set, [
+        { clauseId: 'q1', checked: false }, { clauseId: 'q1', checked: true },
+      ]))).code,
+    ).toBe('CLAUSE_ACK_MISMATCH');
+    expect(
+      (await catch400(() => validateClauseAcks(set, [
+        { clauseId: 'q1', checked: false }, { clauseId: 'q1', checked: true }, { clauseId: 'q2', checked: true },
+      ]))).code,
+    ).toBe('CLAUSE_ACK_MISMATCH');
+  });
+
   it('三条提示都说人话：先说该做什么，再说为什么', async () => {
     expect((await catch400(() => validateClauseAcks(set, undefined))).error).toBe('请先逐条确认资格条件条款，再确认参与意向');
     expect((await catch400(() => validateClauseAcks(set, [{ clauseId: 'q1', checked: true }]))).error).toBe('资格条件条款须全部勾选确认后才能确认参与');

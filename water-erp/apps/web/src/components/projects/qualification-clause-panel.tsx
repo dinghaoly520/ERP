@@ -5,7 +5,8 @@
  * 进入即从 03 步标记的正式盖章版里提取资格条件条款，逐条可改、可删、可加；经办勾选确认后「确认发布」才可用
  * （发布闸与发布载荷是纯函数，在 lib/qualification-clause-gate）。草稿和确认勾选存在向导里，
  * 预览步与发布配置步之间来回不丢。
- * 未标记正式盖章版、未识别到资格条件、提取失败——这三种情形不拦发布，各出一句说明，公告照常发。
+ * 未标记正式盖章版、未识别到资格条件、提取失败——这三种终态不拦发布，各出一句说明，公告照常发；
+ * 正式盖章版提取在途时经 onExtractingChange 通知向导禁用发布，结束或超时转失败态后放行（2026-12-14 裁定）。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, FileSearch, Loader2, Plus, RotateCw, Trash2 } from "lucide-react";
@@ -31,6 +32,7 @@ export function QualificationClausePanel({
   setDraft,
   confirmed,
   setConfirmed,
+  onExtractingChange,
 }: {
   projectId: string;
   /** 03 步正式盖章版附件；null＝还没标记——面板只出说明，不提取 */
@@ -41,6 +43,8 @@ export function QualificationClausePanel({
   setDraft: (d: QualificationClauseDraft | null) => void;
   confirmed: boolean;
   setConfirmed: (v: boolean) => void;
+  /** 提取在途态回调（2026-12-14 用户裁定）：提取中禁用发布，结束或卸载时置 false */
+  onExtractingChange?: (extracting: boolean) => void;
 }) {
   // 带着已有草稿进来（预览步与发布配置步之间来回）时不再提取，直接展示；没有草稿才在挂载后自动提取。
   // 初值直接落到各自的形态，不经过渡态——未标记的进来就看到说明，不会先闪一下「正在提取」。
@@ -77,7 +81,9 @@ export function QualificationClausePanel({
         });
         setPhase("ok");
       } else if (r.status === "ok") {
-        setDraft(null); setPhase("not_found");
+        setDraft(null);
+        setFailReason("未能从采购文件提取出资格条件，请重试");
+        setPhase("failed");
       } else {
         setDraft(null); setPhase(r.status);
       }
@@ -106,6 +112,13 @@ export function QualificationClausePanel({
     abortRef.current?.abort();
     if (reconfirmTimer.current) clearTimeout(reconfirmTimer.current);
   }, []);
+
+  // 提取在途态同步给向导（2026-12-14 用户裁定）：有正式盖章版且提取中时禁用「确认发布」；
+  // 离开预览步、换文件重建或提取结束时还原为 false，避免发布按钮滞留禁用态
+  useEffect(() => {
+    onExtractingChange?.(phase === "extracting");
+    return () => onExtractingChange?.(false);
+  }, [phase, onExtractingChange]);
 
   // 带着旧文件的草稿进来（离开预览步期间，03 步的正式盖章版被重新标记）：确认针对的已是旧文件，
   // 勾选作废，发布闸同样不放行，须重新提取

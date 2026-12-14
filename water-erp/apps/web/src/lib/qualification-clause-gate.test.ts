@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   publishBlockedByClauses,
   buildQualificationClausesPayload,
+  findBlankClauseNumber,
   isClauseDraftStale,
   withClauseRowContent,
   type QualificationClauseDraft,
@@ -90,6 +91,44 @@ test('正式盖章版的标记被取消：与「未标记」同样不拦发布�
     qualificationClauses: [{ content: 'x', origin: 'ai', isEdited: false }],
     qualificationClauseProvenance: { model: 'm' },
   });
+});
+
+test('提取在途（2026-12-14 用户裁定）：有正式盖章版指针且提取在途时拦；无指针或终态（failed/not_found/no_source）不拦', () => {
+  // 有指针 + 首次提取在途（无草稿）→ 拦
+  assert.equal(publishBlockedByClauses('procurement_document', null, false, 'a1', true), true);
+  // 有指针 + 空草稿重提在途 → 拦
+  assert.equal(publishBlockedByClauses('procurement_document', draft([]), false, 'a1', true), true);
+  // 无指针（null / undefined / 空串）+ 在途 → 不拦
+  assert.equal(publishBlockedByClauses('procurement_document', null, false, null, true), false);
+  assert.equal(publishBlockedByClauses('procurement_document', null, false, undefined, true), false);
+  assert.equal(publishBlockedByClauses('procurement_document', null, false, '', true), false);
+  // 非采购公告 + 有指针 + 在途 → 不拦
+  assert.equal(publishBlockedByClauses('change_notice', null, false, 'a1', true), false);
+  // 提取结束转失败／未识别（extracting=false 且无草稿）→ 不拦
+  assert.equal(publishBlockedByClauses('procurement_document', null, false, 'a1', false), false);
+});
+
+test('换文件（正式盖章版指针变化）：由发布按钮禁用兜底，载荷函数不重复判过期仍构造载荷', () => {
+  const d = draft([{ content: 'x', origin: 'ai', isEdited: false }]);
+  assert.equal(publishBlockedByClauses('procurement_document', d, true, 'a2'), true);
+  assert.deepEqual(buildQualificationClausesPayload('procurement_document', d, 'a2'), {
+    qualificationClauses: [{ content: 'x', origin: 'ai', isEdited: false }],
+    qualificationClauseProvenance: { model: 'm' },
+  });
+});
+
+test('空白条款行前置校验：返回首条空白行序号（1 起）；全非空或非适用情形返回 null', () => {
+  assert.equal(findBlankClauseNumber('procurement_document', draft([
+    { content: '条件一', origin: 'ai', isEdited: false },
+    { content: '   ', origin: 'manual', isEdited: false },
+    { content: '', origin: 'manual', isEdited: false },
+  ]), 'a1'), 2);
+  assert.equal(findBlankClauseNumber('procurement_document', draft([
+    { content: '条件一', origin: 'ai', isEdited: false },
+  ]), 'a1'), null);
+  assert.equal(findBlankClauseNumber('procurement_document', null, 'a1'), null);
+  assert.equal(findBlankClauseNumber('procurement_document', draft([{ content: '', origin: 'manual', isEdited: false }]), null), null);
+  assert.equal(findBlankClauseNumber('change_notice', draft([{ content: '', origin: 'manual', isEdited: false }]), 'a1'), null);
 });
 
 test('改写一条：AI 条首次编辑记下原文并标「已编辑」，改回原样不算编辑；手工新增的条不标、不记原文', () => {

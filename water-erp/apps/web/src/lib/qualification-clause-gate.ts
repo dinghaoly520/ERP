@@ -50,8 +50,10 @@ export function isClauseDraftStale(draft: QualificationClauseDraft | null, sourc
 }
 
 /**
- * 发布闸（用户裁定 1）：只有「已提取出条款」的采购公告才要勾选确认。
- * 未标记正式盖章版、未识别到资格条件、提取失败——这三种情形没有草稿或没有条款，都不拦发布。
+ * 发布闸（用户裁定 1，2026-12-14 补充裁定）：
+ * - 已标记正式盖章版且正在提取中（extracting=true）→ 禁用发布，直到提取结束（超限或失败转终态后放行）；
+ * - 未标记正式盖章版、未识别到资格条件、提取失败——这三种终态没有草稿或没有条款，都不拦发布；
+ * - 已提取出条款 → 须勾选确认后才放行。
  * sourceAttachmentId（03 步当前的正式盖章版）传了就一并判过期，两种情形口径不同：
  * - 换成了另一份文件：确认针对的是旧文件，作废，拦到重新提取为止；
  * - 标记被取消（null）：与从未标记同样不拦发布，手上的草稿也不作数。
@@ -62,17 +64,19 @@ export function publishBlockedByClauses(
   draft: QualificationClauseDraft | null,
   confirmed: boolean,
   sourceAttachmentId?: string | null,
+  extracting = false,
 ): boolean {
   if (category !== QUALIFICATION_CLAUSE_CATEGORY) return false;
-  if (!draft || draft.rows.length === 0) return false;
   if (sourceAttachmentId === null) return false;
+  if (extracting && Boolean(sourceAttachmentId)) return true;
+  if (!draft || draft.rows.length === 0) return false;
   if (sourceAttachmentId !== undefined && isClauseDraftStale(draft, sourceAttachmentId)) return true;
   return !confirmed;
 }
 
 /**
  * 发布载荷：仅采购公告且还有条款时生成；面板自己的标记与源文件信息不带，空的可选字段省略。
- * sourceAttachmentId 传 null（正式盖章版的标记已取消）时这份草稿不作数——发布闸同一口径，两处一起传。
+ * sourceAttachmentId 传 null（正式盖章版的标记已取消）时这份草稿不作数；换文件（指针变化）由发布按钮禁用兜底，这里不重复判过期。
  */
 export function buildQualificationClausesPayload(
   category: string | null | undefined,
@@ -92,6 +96,18 @@ export function buildQualificationClausesPayload(
     })),
     ...(draft.provenance ? { qualificationClauseProvenance: draft.provenance } : {}),
   };
+}
+
+/** 返回第一条空白条款的序号（从 1 起）；不携带条款或全非空返回 null（与发布载荷同一适用口径） */
+export function findBlankClauseNumber(
+  category: string | null | undefined,
+  draft: QualificationClauseDraft | null,
+  sourceAttachmentId?: string | null,
+): number | null {
+  if (category !== QUALIFICATION_CLAUSE_CATEGORY || !draft || draft.rows.length === 0) return null;
+  if (sourceAttachmentId === null) return null;
+  const idx = draft.rows.findIndex((r) => !r.content.trim());
+  return idx >= 0 ? idx + 1 : null;
 }
 
 /** 改写一条条款的正文。AI 条首次改写时记下原文并标「已编辑」，改回原样就不算编辑；手工新增的条本来就不是抄录来的，不标 */
