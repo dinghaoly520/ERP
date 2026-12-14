@@ -322,15 +322,22 @@ test('136v二批：.qual-health-message 文字经 --ct 取深色（环弧 stroke
   assert.ok(/"--ct":\s*qTone\.text/.test(quals), 'qual-health-message 挂载处应传 "--ct": qTone.text');
 });
 
-test('136v二批：-text 令牌只许出现在 color: 声明里（防拿深文字值当底色/描边用）', () => {
+/* 136v四批（三批终审建议②）：守卫正则抽成模块级常量——守卫与自证用同一份，防两份拷贝静默漂移。
+ * 值段排除 { ：选择器段（.foo:hover { … / a:hover { … / ::placeholder）里的冒号后跟的是
+ * 「伪类 { 声明」而非纯值，含 { 即判非声明，元素选择器伪类也不误报（三批终审建议③）。 */
+const TEXT_TOKEN_DECL_RE = /(?<![\w.#:>\-])([a-zA-Z-]+)\s*:\s*([^;}{]*var\(--(?:success|warning)-text\)[^;}{]*)/g;
+const scanMisuse = (css: string): string[] => {
   const misused: string[] = [];
-  // 负向后行排除选择器形态（.foo / .foo:hover 的 prop 捕获是伪影——冒号来自选择器不是声明）
-  for (const m of profileCss.matchAll(/(?<![\w.#:>\-])([a-zA-Z-]+)\s*:\s*([^;}]*var\(--(?:success|warning)-text\)[^;}]*)/g)) {
+  for (const m of css.matchAll(TEXT_TOKEN_DECL_RE)) {
     const prop = m[1];
     if (prop === 'color' || prop.startsWith('--')) continue; // color: 与自定义属性定义（如 --st-text）豁免
     misused.push(`${prop}: ${m[2].trim()}`);
   }
-  assert.deepEqual(misused, [], `profile.css 里 -text 令牌出现在非 color 声明（${misused.join('；')}）——深文字值是给文字的，底色/描边照旧用原令牌`);
+  return misused;
+};
+
+test('136v二批：-text 令牌只许出现在 color: 声明里（防拿深文字值当底色/描边用）', () => {
+  assert.deepEqual(scanMisuse(profileCss), [], `profile.css 里 -text 令牌出现在非 color 声明（${scanMisuse(profileCss).join('；')}）——深文字值是给文字的，底色/描边照旧用原令牌`);
 });
 
 /* ═══ 136v 三批（二批复审必改 2）：第三条间接路 kpi-tone 与挂载传参锁 ═══ */
@@ -351,13 +358,34 @@ test('136v三批：cr-card 挂载处必须传 --st-text（映射写了不传＝�
 });
 
 test('136v三批：-text 只许 color: 守卫不误伤伪类选择器（.foo:hover 形态的冒号来自选择器）', () => {
-  // 用合成样本自证守卫正则：伪类选择器规则里的 color: var(--success-text) 不算误用
+  // 用合成样本自证守卫正则（与守卫同一份 TEXT_TOKEN_DECL_RE——三批终审建议②防漂移）
   const sample = '.foo:hover { color: var(--success-text); } .bar { background: var(--success-text); }';
-  const flagged: string[] = [];
-  for (const m of sample.matchAll(/(?<![\w.#:>\-])([a-zA-Z-]+)\s*:\s*([^;}]*var\(--(?:success|warning)-text\)[^;}]*)/g)) {
-    const prop = m[1];
-    if (prop === 'color' || prop.startsWith('--')) continue;
-    flagged.push(prop);
-  }
-  assert.deepEqual(flagged, ['background'], '伪类选择器里的 color: 不应被捕成 prop=foo；background 仍要被抓');
+  assert.deepEqual(scanMisuse(sample), ['background: var(--success-text)'], '伪类选择器里的 color: 不应被捕成 prop=foo；background 仍要被抓');
+});
+
+/* ═══ 136v 四批（三批终审）：QUAL_TYPE_TOKENS 字面同值第四路＋守卫正则回归钉 ═══ */
+test('136v四批：QUAL_TYPE_TOKENS 两弱色（与 --warning/--success 逐字节同值）带 text 深色字段', () => {
+  const quals = read('../../components/profile/qualifications.tsx');
+  const block = /const QUAL_TYPE_TOKENS[^=]*=\s*\{([\s\S]*?)\n\};/.exec(quals)?.[1];
+  assert.ok(block, 'qualifications.tsx 里找不到 QUAL_TYPE_TOKENS');
+  assert.ok(/安全生产许可证:[^}]*text:\s*"var\(--warning-text\)"/.test(block), '安全生产许可证（value=oklch(0.72 0.15 72)，白底 2.55:1）应带 text: "var(--warning-text)"');
+  assert.ok(/质量管理体系认证:[^}]*text:\s*"var\(--success-text\)"/.test(block), '质量管理体系认证（value=oklch(0.64 0.15 152)，白底 3.15:1）应带 text: "var(--success-text)"');
+  // 达标类（brand 6.12 / brand-deep 8.66 / water 5.43）与 danger 族（136s 范围外）不 text 化——锁总量防扩散
+  const textFields = (block.match(/text:\s*"/g) ?? []).length;
+  assert.equal(textFields, 2, `text 字段应恰 2 处（实得 ${textFields}）——达标类不必、danger/中性兜底按裁定范围外`);
+});
+
+test('136v四批：资质类型名文字经 --ct 取深色（dot 图标/进度条底色仍走 --c 原值）', () => {
+  assert.equal(colorOf(profileCss, '.qual-type-label'), 'var(--ct, var(--c, var(--muted-foreground)))', '.qual-type-label（12px/700 类型名）应优先 --ct');
+  assert.equal(colorOf(profileCss, '.qc-t'), 'var(--ct, var(--c))', '.qc-t（11px/700 类型名·紧凑卡）应优先 --ct');
+  const quals = read('../../components/profile/qualifications.tsx');
+  // 两个含类型名文字的挂载块传 --ct；两处 timeline-fill（纯背景）不传
+  assert.ok(quals.includes('"--c": meta.value, "--ct": meta.text'), 'qual-card-head-left 挂载应同时传 --c 与 --ct');
+  assert.ok(quals.includes('"--c": meta.value } as React.CSSProperties}>\n          <span className="qc-d">') || (quals.match(/"--ct": meta\.text/g) ?? []).length === 2, 'qc-hl 挂载也应传 --ct（--ct 传参恰 2 处）');
+});
+
+test('136v四批：守卫正则钉住——元素选择器伪类（a:hover）也不误报、值含 { 的选择器段不误报', () => {
+  const sample = 'a:hover { color: var(--success-text); } .foo:hover .bar { color: var(--warning-text) } input::placeholder { color: var(--success-text) } .baz { border-color: var(--success-text) }';
+  const flagged = scanMisuse(sample).map((s) => s.split(':')[0]);
+  assert.deepEqual(flagged, ['border-color'], 'a:hover/嵌套选择器/::placeholder 的 color: 不误报；border-color（有意拦）仍被抓');
 });

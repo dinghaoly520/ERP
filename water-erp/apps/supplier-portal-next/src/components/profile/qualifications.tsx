@@ -39,12 +39,15 @@ export const QUAL_TYPES = [...QUAL_TYPE_OPTIONS];
  *  2026-12-10 企业信用步的信用中国截图/纳税证明/社保缴纳证明同款纳入（词表取 constants 单源） */
 export const REQUIRED_QUAL_TYPES = new Set(["营业执照", "法定代表人身份证", ...CREDIT_REQUIRED_QUAL_TYPES]);
 
-export type QualTypeMeta = { token: string; value: string; icon: LucideIcon };
+/** text＝类型名文字色（136v：value 与浅令牌同值的两类白底 2.55/3.15:1，文字另取深色）；
+ *  缺省回落 value（达标类与 danger/中性兜底不 text 化——danger 族按 136s 裁定范围外、
+ *  中性兜底 oklch(0.6 0.02 258)=3.94 属灰域另票）。dot 图标与进度条底色仍走 value。 */
+export type QualTypeMeta = { token: string; value: string; text?: string; icon: LucideIcon };
 const QUAL_TYPE_TOKENS: Record<string, QualTypeMeta> = {
   营业执照: { token: "var(--brand)", value: "oklch(0.5 0.16 258)", icon: Stamp },
   资质证书: { token: "var(--brand-deep)", value: "oklch(0.42 0.16 258)", icon: Medal },
-  安全生产许可证: { token: "var(--warning)", value: "oklch(0.72 0.15 72)", icon: Lock },
-  质量管理体系认证: { token: "var(--success)", value: "oklch(0.64 0.15 152)", icon: CircleCheck },
+  安全生产许可证: { token: "var(--warning)", value: "oklch(0.72 0.15 72)", text: "var(--warning-text)", icon: Lock },
+  质量管理体系认证: { token: "var(--success)", value: "oklch(0.64 0.15 152)", text: "var(--success-text)", icon: CircleCheck },
   环境管理体系认证: { token: "var(--water)", value: "oklch(0.5 0.12 175)", icon: Sun },
   职业健康安全管理体系认证: { token: "var(--danger)", value: "oklch(0.62 0.21 27)", icon: UserRound },
   // 2026-12-10 词表扩容后新增类型走中性兜底；高新技术企业证书为最常用新类型，单列配色
@@ -185,7 +188,7 @@ export function QualsTab({ qualifications, onDelete, onAdd }: {
             return (
               <article key={q.id} className="qual-card">
                 <div className="qual-card-head">
-                  <div className="qual-card-head-left" style={{ "--c": meta.value } as React.CSSProperties}>
+                  <div className="qual-card-head-left" style={{ "--c": meta.value, "--ct": meta.text } as React.CSSProperties}>
                     <span className="qual-type-dot"><TypeIcon size={12} /></span>
                     <span className="qual-type-label">{q.type}</span>
                   </div>
@@ -497,7 +500,7 @@ export function QualCompactCard({ q, onDelete, onQualAttach }: {
   return (
     <article className="qc">
       <div className="qc-h">
-        <div className="qc-hl" style={{ "--c": meta.value } as React.CSSProperties}>
+        <div className="qc-hl" style={{ "--c": meta.value, "--ct": meta.text } as React.CSSProperties}>
           <span className="qc-d"><TypeIcon size={12} /></span>
           <span className="qc-t">{q.type}</span>
         </div>

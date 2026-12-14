@@ -98,7 +98,7 @@
 .qual-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .qual-card-head-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .qual-type-dot { width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: var(--c, var(--muted-foreground)); background: color-mix(in oklab, var(--c, #94a3b8) 12%, transparent); flex-shrink: 0; font-size: 12px; }
-.qual-type-label { font-size: 12px; font-weight: 700; letter-spacing: .01em; color: var(--c, var(--muted-foreground)); }
+.qual-type-label { font-size: 12px; font-weight: 700; letter-spacing: .01em; color: var(--ct, var(--c, var(--muted-foreground))); } /* 136v四批：类型名文字优先 --ct（词表 text 字段）；dot/进度条仍走 --c */
 .qual-card-head-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .qual-status-badge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; }
 .qual-status-badge.approved { background: color-mix(in oklab, var(--success) 12%, transparent); color: var(--success-text); }
@@ -362,7 +362,7 @@
 .qc-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .qc-hl { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .qc-d { width: 20px; height: 20px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--c); background: color-mix(in oklab, var(--c) 12%, transparent); flex-shrink: 0; font-size: 11px; }
-.qc-t { font-size: 11px; font-weight: 700; color: var(--c); }
+.qc-t { font-size: 11px; font-weight: 700; color: var(--ct, var(--c)); } /* 136v四批：同 .qual-type-label，--ct 优先 */
 .qc-hr { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .qc-st { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
 .qc-st.approved { background: color-mix(in oklab, var(--success) 12%, transparent); color: var(--success-text); }
