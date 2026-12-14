@@ -37,6 +37,8 @@
 - **存疑 1（记录不改，既有问题）**：`assertNegotiationAccess` 按 `projectId_supplierName` 匹配名册、member 按 supplierId——公司更名理论上可致两口径分叉（开发库 0 错配）。后续统一改造另议。
 - 列表收口未再做一轮 DB 写入式 UI 走查：前端 `nego &&` 条件渲染零改动（第三节已实演），开发库在库谈判项目 deadline 均已过、列表本就不展示（构造场景须改业务表数据）；后端闸由新单测钉死（红绿都正落在收口上）。验收时如有需要可再构造。
 
-## 五、二批独立评审
+## 五、二批独立评审（2026-12-14，对增量 `24d90e6a9`）
 
-全新上下文评审者结论待补（对增量 `24d90e6a9` 复审）。
+结论：**必改 0 / 建议 0 / 存疑 1**。评审者独立核验：rosterSet 填充/消费位置与无 supplierId 防御分支语义（null 是修正非回归——该分支下载口本就 400，原无条件挂 cfg 同属必 403 入口）；`fetchNegotiationConfigs` 空数组早退、空列表/黑名单早退不受影响；新用例 mock 与真实查询形状吻合（合并分支忠实覆盖受邀明细 ：1548 与公开收口 ：1595 两条同形查询），Redis 键断言同时杀「去闸」「去过滤」两个变异；draft/withdrawn 断言实证可杀 `!!preSubmitted` 变异；列表=详情口径一致（全库仅 ：1737/:2352 两处挂 negotiation，均已闸）；CLAUDE.md 新措辞与 `NOTICE_BASED_METHODS`（project-management.service.ts:593）、`INVITATION_SCOPED_METHODS`（:168）实存清单核对一致。测试实跑 136u 块 5 绿、整文件 242 绿。
+
+**存疑 1（与首轮同一条，非本批引入、不阻断）**：列表/详情闸按 `BidSupplier.supplierId`、下载闸 `assertNegotiationAccess` 按 `[projectId, supplierName]`——分歧仅在供应商改名/删除（SetNull）后出现（改名后列表可能挂按钮而下载 403）。两创建路径均同时写 id+name，开发库 0 错配。如要收口属另票（统一闸键或改名联动名册行）。
