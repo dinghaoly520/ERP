@@ -27,7 +27,7 @@ const ACTION_META: Record<AnnouncementHistoryAction, { label: string; icon: type
 
 const FIELD_LABELS: Record<string, string> = {
   title: "标题", content: "正文", type: "类型", status: "状态", summary: "摘要",
-  publishDate: "发布日期", isTop: "置顶", relatedProjectCode: "关联项目编号", metadata: "扩展信息",
+  publishDate: "发布时间", isTop: "置顶", relatedProjectCode: "关联项目编号", metadata: "扩展信息",
 };
 
 /** 从 ISO 时间提取本地日期 YYYY-MM-DD（以天为单位的记录维度）。 */

@@ -62,7 +62,7 @@ const ANNO_TYPE_META: Record<string, MetaField[]> = {
     // 2026-11-26 用户裁定：三门户关键信息对齐——补 采购方式/最高限价/开标时间/备注
     { key: "method", label: "采购方式" }, { key: "budget", label: "最高限价" },
     { key: "openTime", label: "开标时间", date: true },
-    { key: "bidder1Name", label: "中标供应商" }, { key: "bidder1Price", label: "中标价格" },
+    { key: "bidder1Name", label: "中标供应商" }, { key: "bidder1Price", label: "中标金额" },
     { key: "remark", label: "备注" },
     { key: "publicityPeriod", label: "公示期限", date: true }, // 值为格式化文本，渲染直出（见 publicityPeriod 特判）
   ],
@@ -225,7 +225,7 @@ export default function AnnouncementDetailPage() {
     // 公示列值标签（2026-12-08 用户裁定）：折扣比例/综合评分模式下「中标价格」随列名；
   // 多家中标（同日）：中标供应商/价格按中标行聚合（无标记回退第一家，存量单家零变化）——
   // 聚合值写回 meta 副本，chip 渲染（fmtMeta(metaFields.meta[f.key])）原路径零改动
-  const valueLabel = meta.bidderPriceMode === "discount" ? "折扣比例" : meta.bidderPriceMode === "score" ? "综合评分" : "中标价格";
+  const valueLabel = meta.bidderPriceMode === "discount" ? "折扣比例" : meta.bidderPriceMode === "score" ? "综合评分" : "中标金额";
   const winnerRows = [
     { name: meta.bidder1Name, price: meta.bidder1Price, win: meta.bidder1Winner },
     { name: meta.bidder2Name, price: meta.bidder2Price, win: meta.bidder2Winner },

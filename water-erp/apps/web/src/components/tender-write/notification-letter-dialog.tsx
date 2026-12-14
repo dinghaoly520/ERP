@@ -469,10 +469,10 @@ export function NotificationLetterDialog({
     { key: "project" as const, label: "项目", type: "combo" as const },
     { key: "procurementMethod" as const, label: "采购方式", type: "select" as const, options: PROCUREMENT_METHOD_OPTIONS },
     { key: "projectName" as const, label: "项目名称", placeholder: "项目名称" },
-    { key: "winnerName" as const, label: "中标单位名称", placeholder: "中标单位名称" },
+    { key: "winnerName" as const, label: "中标人名称", placeholder: "中标人名称" },
     { key: "department" as const, label: "需求部门", placeholder: "需求部门" },
     { key: "controlPrice" as const, label: "控制价（元）", placeholder: "控制价" },
-    { key: "winnerPrice" as const, label: "中标价（元）", placeholder: "中标金额（元）" },
+    { key: "winnerPrice" as const, label: "中标金额（元）", placeholder: "中标金额（元）" },
     { key: "winnerPriceChinese" as const, label: "中标金额（大写）", placeholder: "自动生成", readOnly: true },
     { key: "contactName" as const, label: "联系人", placeholder: "联系人", isContact: true },
     { key: "contactPhone" as const, label: "联系电话", placeholder: "联系电话" },
@@ -571,7 +571,7 @@ export function NotificationLetterDialog({
                   type="button"
                   onClick={() => { setStep("publish"); setPublishError(null); }}
                   disabled={!draft.winnerName?.trim()}
-                  title={!draft.winnerName?.trim() ? '请先填写中标单位名称' : undefined}
+                  title={!draft.winnerName?.trim() ? '请先填写中标人名称' : undefined}
                   className="tender-btn tender-btn--export disabled:cursor-not-allowed"
                 >
                   <span className="tb-icon tb-anim-bob">
@@ -585,7 +585,7 @@ export function NotificationLetterDialog({
                   type="button"
                   onClick={() => void handleExportOnly()}
                   disabled={!draft.winnerName?.trim() || exporting}
-                  title={!draft.winnerName?.trim() ? '请先填写中标单位名称' : '导出通知书 docx 到本地（独立编制不发布）'}
+                  title={!draft.winnerName?.trim() ? '请先填写中标人名称' : '导出通知书 docx 到本地（独立编制不发布）'}
                   className="tender-btn tender-btn--export disabled:cursor-not-allowed"
                 >
                   <span className="tb-icon tb-anim-bob">
@@ -671,9 +671,9 @@ export function NotificationLetterDialog({
                   <ShieldCheck size={15} className="text-[color:var(--success)]" />
                   <span className="text-xs font-bold text-[color:var(--muted-foreground)] uppercase tracking-[0.1em]">接收方</span>
                 </div>
-                <div className="mt-2 text-sm font-bold text-[color:var(--foreground)]">{draft.winnerName || '（未填中标单位）'}</div>
+                <div className="mt-2 text-sm font-bold text-[color:var(--foreground)]">{draft.winnerName || '（未填中标人）'}</div>
                 <p className="mt-2 text-[11px] leading-relaxed text-[color:var(--muted-foreground)]">
-                  通知书将定向发出至该中标供应商：自动写入其门户「成交履约 · 成交通知」，并发送站内通知。后端将校验与评标推荐的第一中标候选人一致。
+                  通知书将定向发出至该中标人：自动写入其门户「成交履约 · 成交通知」，并发送站内通知；发出前会校验与评标推荐的第一中标候选人一致。
                 </p>
               </div>
               {/* 公示闸状态 */}
@@ -740,12 +740,12 @@ export function NotificationLetterDialog({
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-5 tender-scroll">
                 <div className="grid gap-3">
-                  {/* 多家中标（2026-12-08）：定标 winner 集合逐家编制——选中即回填中标单位/金额，
+                  {/* 多家中标（2026-12-08）：定标 winner 集合逐家编制——选中即回填中标人名称/金额，
                       每家各出一份通知书（发布按当前编制家定向发出） */}
                   {winnerOptions.length >= 2 && (
                     <div className="rounded-[18px] border border-[color-mix(in_oklch,var(--accent)_18%,transparent)] bg-[color-mix(in_oklch,var(--accent)_5%,transparent)] px-4 py-3">
                       <div className="text-xs font-semibold text-[var(--foreground)]">
-                        多家并列中标（{winnerOptions.length} 家）——选择当前编制的中标单位
+                        多家并列中标（{winnerOptions.length} 家）——选择当前编制的中标人
                       </div>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {winnerOptions.map((w) => {
@@ -1001,7 +1001,7 @@ function NotificationPreview({ draft, companyName }: { draft: NotificationLetter
     <div className="space-y-5 text-sm leading-7 text-[color:var(--foreground)]">
       <h3 className="text-center text-lg font-semibold tracking-wide">中标通知书</h3>
       <p>
-        <PreviewField value={draft.winnerName} placeholder="中标单位名称" />：
+        <PreviewField value={draft.winnerName} placeholder="中标人名称" />：
       </p>
       <p className="text-indent-[2em]">
         经过我方组织项目（<PreviewField value={draft.projectName} placeholder="项目名称" />）的招标、评标工作已结束，现通知贵单位中标。
@@ -1036,7 +1036,7 @@ function LedgerPreview({ draft }: { draft: NotificationLetterDraft }) {
     return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
   };
 
-  const headers = ["时间", "类别", "项目", "项目名称", "中标公司", "需求部门", "控制价", "中标价（元）", "采购方式", "备注"];
+  const headers = ["时间", "类别", "项目", "项目名称", "中标公司", "需求部门", "控制价", "中标金额（元）", "采购方式", "备注"];
   const values = [
     formatDate(draft.signatureDate),
     draft.category,

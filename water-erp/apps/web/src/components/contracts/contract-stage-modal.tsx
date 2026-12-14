@@ -296,7 +296,7 @@ export function ContractStageModal({ open, onClose, item, onUpdated }: Props) {
                   {c.consistencyResult.manualConfirm
                     ? '一致性：线下成交，无线上成交记录可比对——人工确认留痕'
                     : c.consistencyResult.consistent
-                      ? `一致性：通过（比对源 ${c.consistencyResult.source === 'evaluation' ? '评审结果' : c.consistencyResult.source === 'award_letter' ? '成交通知书' : '成交公告'}）`
+                      ? `一致性：通过（比对源 ${c.consistencyResult.source === 'evaluation' ? '评标结果' : c.consistencyResult.source === 'award_letter' ? '中标通知书' : '成交公告'}）`
                       : `一致性：不一致——${c.consistencyResult.issues.map(i => `${i.field === 'supplier' ? '供应商' : '金额'}应为 ${i.expected}，实为 ${i.actual}`).join('；')}`}
                 </div>
               )}

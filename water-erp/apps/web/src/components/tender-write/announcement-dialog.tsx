@@ -219,7 +219,7 @@ function BidderEditor({
       {/* 两行布局（2026-12-08 用户裁定）：标题一行；公示列选择器与操作按钮一行 */}
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium text-[color:var(--foreground)]">
-          投标单位（{bidders.length}家）
+          投标人（{bidders.length}家）
         </span>
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* 第五点公示列类型（2026-12-08 用户裁定）：投标人报价（元）/折扣比例二选一——
@@ -273,7 +273,7 @@ function BidderEditor({
               type="text"
               value={bidder.name}
               onChange={(e) => onChange(`bidder${idx + 1}Name`, e.target.value)}
-              placeholder="投标单位名称"
+              placeholder="投标人名称"
               className={commonInputClass}
             />
             <input
@@ -305,12 +305,12 @@ function BidderEditor({
         ))}
         {bidders.length > 0 && (
           <p className="text-xs text-[color:var(--muted-foreground)]">
-            勾选「中标」的行即第六点的中标单位（多家并列可勾多行；没有勾选时按第一名）。
+            勾选「中标」的行即第六点的中标人（多家并列可勾多行；没有勾选时按第一名）。
           </p>
         )}
         {bidders.length === 0 && (
           <div className="py-4 text-center text-xs text-[color:var(--muted-foreground)]">
-            暂无投标单位，点击"从审批表导入"或"添加"
+            暂无投标人，点击「从审批表导入」或「添加」
           </div>
         )}
       </div>
@@ -664,10 +664,10 @@ function AnnouncementFieldEditor({
             const base = /^\d{4}-\d{2}-\d{2}/.test(startVal) ? `${startVal.length <= 10 ? `${startVal}T00:00` : startVal}` : '';
             return (
               <select
-                aria-label="公示期限天数快捷选择"
+                aria-label="公示期天数快捷选择"
                 value=""
                 disabled={!base}
-                title={base ? `按起点推算止点（起点 + N 天）` : '请先填写公示期限（起）'}
+                title={base ? `按起点推算止点（起点 + N 天）` : '请先填写公示期（起）'}
                 onChange={(e) => {
                   const days = Number(e.target.value);
                   if (!days || !base) return;
@@ -1557,7 +1557,7 @@ export function AnnouncementDialog({
         onProgress: (l, t) => setBiddersUpPct(t > 0 ? Math.round((l / t) * 100) : 0),
       });
       if (bidders.length === 0) {
-        setAiError("未从定标审批表中提取到投标单位信息。");
+        setAiError("未从定标审批表中提取到投标人信息。");
         setTimeout(() => setAiError(null), 5000);
         return;
       }
@@ -1583,7 +1583,7 @@ export function AnnouncementDialog({
         return next as AnnouncementDraft;
       });
 
-      setSuccessMessage(`已导入 ${bidders.length} 家投标单位。`);
+      setSuccessMessage(`已导入 ${bidders.length} 家投标人。`);
       setTimeout(() => setSuccessMessage(null), 2000);
     } catch (error) {
       setAiError(userFacingMessage(error, "导入失败，请稍后重试。"));

@@ -303,7 +303,7 @@ export default function ExpertRepositoryPage() {
                 <SortableTh label="评价次数" field="_count.expertEvaluations" sortKey={sortKey} sortDir={sortDir} onToggle={sortToggle} center />
                 <th className="text-center">平均等级</th>
                 <th className="text-center">最近评价</th>
-                <th className="text-center" title="入库状态（待审核/在库/暂停/退库）；在库时同时显示可用性（可用/评审中/已停用）">状态</th>
+                <th className="text-center" title="入库状态（待审核/在库/暂停/退库）；在库时同时显示当前状态（空闲/已被抽取/候补待命/正在评标）">状态</th>
                 <th className="text-center">操作</th>
               </tr>
             </thead>
@@ -496,7 +496,7 @@ export default function ExpertRepositoryPage() {
             <div className="page-hero__icon"><UsersRound size={17} /></div>
             <div>
               <div className="page-hero__title">专家管理</div>
-              <div className="page-hero__sub">维护评审专家名录与专业分类——停用、退库与恢复管理</div>
+              <div className="page-hero__sub">维护评标专家名录与专业分类——停用、退库与恢复管理</div>
             </div>
           </div>
           <div className="page-hero__right">
@@ -657,8 +657,8 @@ export default function ExpertRepositoryPage() {
             <AlertTriangle size={13} strokeWidth={1.9} className={`mt-0.5 shrink-0 ${confirmToggle.isActive ? 'text-[var(--warning)]' : 'text-[var(--accent)]'}`} />
             <span className="text-xs leading-5 text-[color:var(--muted-foreground)]">
               {confirmToggle.isActive
-                ? <>停用后该专家将<strong className="text-[color:var(--foreground)]">无法参与新的评审抽取</strong>；如需退库，请先停用、再在「已停用」列表操作。</>
-                : <>启用后该专家可<strong className="text-[color:var(--foreground)]">重新参与评审抽取</strong>。</>}
+                ? <>停用后该专家将<strong className="text-[color:var(--foreground)]">无法参与新的评标抽取</strong>；如需退库，请先停用、再在「已停用」列表操作。</>
+                : <>启用后该专家可<strong className="text-[color:var(--foreground)]">重新参与评标抽取</strong>。</>}
             </span>
           </div>
           <textarea value={toggleReason} onChange={e => setToggleReason(e.target.value)} placeholder="请填写理由，记入操作历史…" className="neu-input mt-2 w-full h-20 resize-none text-sm" />
@@ -694,8 +694,8 @@ export default function ExpertRepositoryPage() {
               <AlertTriangle size={13} strokeWidth={1.9} className={`mt-0.5 shrink-0 ${batchAction === 'disable' ? 'text-[var(--warning)]' : 'text-[var(--accent)]'}`} />
               <span className="text-xs leading-5 text-[color:var(--muted-foreground)]">
                 {batchAction === 'disable'
-                  ? <>停用后这 <strong className="text-[color:var(--foreground)]">{selectedIds.size} 位专家将无法参与新的评审抽取</strong>。</>
-                  : <>启用后这 <strong className="text-[color:var(--foreground)]">{selectedIds.size} 位专家可重新参与评审抽取</strong>。</>}
+                  ? <>停用后这 <strong className="text-[color:var(--foreground)]">{selectedIds.size} 位专家将无法参与新的评标抽取</strong>。</>
+                  : <>启用后这 <strong className="text-[color:var(--foreground)]">{selectedIds.size} 位专家可重新参与评标抽取</strong>。</>}
               </span>
             </div>
             {batchAction === 'disable' && batchReason.trim() && (

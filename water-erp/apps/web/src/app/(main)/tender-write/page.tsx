@@ -539,7 +539,7 @@ export default function TenderWritePage() {
     if (isScoringRequiredType(selectedType)) {
       const { snapshot } = ensureScoringSnapshotV2((currentDraft as { scoringItems?: unknown }).scoringItems);
       if (!snapshot || !hasMeaningfulScoringSnapshot(snapshot)) {
-        setErrorMessage("综合评分法评审标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出");
+        setErrorMessage("综合评分法的评分标准未填写：请在「评标（审）程序和评定成交的标准」章节填写评分标准后再导出");
         setTimeout(() => setErrorMessage(null), 4000);
         return;
       }

@@ -85,8 +85,8 @@ export const CHANGE_FIELD_GROUPS: ChangeFieldGroup[] = [
       // extractTenderFields 的公告字段 AI 分支（只返回不落库，登记时统一留痕）
       { field: 'scheduleRequirements', label: '工期要求', kind: 'text', target: 'ANN', multiline: true, fullRow: true, aiAssist: 'tender-overview' },
       { field: 'registrationMethod', label: '报名方式及条件', kind: 'text', target: 'ANN', multiline: true, fullRow: true, aiAssist: 'tender-overview' },
-      { field: 'announcementStart', label: '公示期限（起）', kind: 'datetime', target: 'ANN' },
-      { field: 'announcementEnd', label: '公示期限（止）', kind: 'datetime', target: 'ANN' },
+      { field: 'announcementStart', label: '公示期（起）', kind: 'datetime', target: 'ANN' },
+      { field: 'announcementEnd', label: '公示期（止）', kind: 'datetime', target: 'ANN' },
       { field: 'procurementTime', label: '采购时间', kind: 'datetime', target: 'ANN' },
       { field: 'openingLocation', label: '开标地点', kind: 'text', target: 'ANN' },
       { field: 'contactName', label: '联系人', kind: 'text', target: 'ANN' },
@@ -105,7 +105,7 @@ export const CHANGE_FIELD_GROUPS: ChangeFieldGroup[] = [
     stageKey: 'AWARD_DECISION',
     stageLabel: '定标',
     fields: [
-      { field: 'awardedSupplier', label: '中标供应商', kind: 'text', target: 'PMI' },
+      { field: 'awardedSupplier', label: '中标人', kind: 'text', target: 'PMI' },
     ],
   },
   {

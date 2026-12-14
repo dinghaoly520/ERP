@@ -26,7 +26,7 @@ const HEADERS = [
   { key: "winnerName", label: "中标公司", width: "min-w-[260px]" },
   { key: "department", label: "需求部门", width: "min-w-[160px]" },
   { key: "controlPrice", label: "控制价", width: "min-w-[100px]" },
-  { key: "winnerPrice", label: "中标价（元）", width: "min-w-[120px]" },
+  { key: "winnerPrice", label: "中标金额（元）", width: "min-w-[120px]" },
   { key: "procurementMethod", label: "采购方式", width: "min-w-[130px]" },
   { key: "remark", label: "备注", width: "min-w-[180px]" },
 ];
@@ -161,7 +161,7 @@ export function LedgerPreviewDialog({
         </div>
       ) : rows.length === 0 ? (
         <div className="py-20 text-center text-sm text-[color:var(--muted-foreground)]">
-          台账为空，请先生成中标通知书或点击"新增行"手动添加。
+          台账为空，请先生成中标通知书或点击「新增行」手动添加。
         </div>
       ) : (
         <div className="overflow-x-auto rounded-[18px] border border-[rgba(230,236,248,0.82)]">

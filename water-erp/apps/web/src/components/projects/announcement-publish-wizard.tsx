@@ -64,7 +64,7 @@ import type {
 } from '@/lib/types/project-management';
 import { FilePreviewPane } from './file-preview-pane';
 import { QualificationClausePanel } from './qualification-clause-panel';
-import { buildQualificationClausesPayload, publishBlockedByClauses, type QualificationClauseDraft } from '@/lib/qualification-clause-gate';
+import { buildQualificationClausesPayload, findBlankClauseNumber, publishBlockedByClauses, type QualificationClauseDraft } from '@/lib/qualification-clause-gate';
 import { openingTimeFromSources, toDatetimeLocalValue as toDatetimeLocal, toDateInputValue as toDateInput } from '@/lib/tender-write/opening-time';
 import { tenderDraftStorageKey } from '@/lib/tender-write/storage';
 import { restoreSyncedDraft, createDraftPusher } from '@/lib/api/drafts';
@@ -576,6 +576,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
   // 向导重开时清空（见下方打开流程），点「重新提取」由面板自己覆盖
   const [clauseDraft, setClauseDraft] = useState<QualificationClauseDraft | null>(null);
   const [clauseConfirmed, setClauseConfirmed] = useState(false);
+  const [clauseExtracting, setClauseExtracting] = useState(false);
   // Step3 摘要·公告附件预览（2026-09-27 用户反馈）：本地未上传文件按需建 blob URL，关闭即回收
   const [attPreview, setAttPreview] = useState<{ file: File; title: string } | null>(null);
   const [attPreviewUrl, setAttPreviewUrl] = useState('');
@@ -737,6 +738,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     // 资格条件条款草稿只属于这一次打开：重新打开向导回到预览步时重新提取，不沿用上一次的确认稿
     setClauseDraft(null);
     setClauseConfirmed(false);
+    setClauseExtracting(false);
 
     const tt = mapProcurementMethodToTenderType(project.procurementMethod);
     if (!tt) { setLoading(false); return; }
@@ -776,7 +778,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       // 加载自愈（2026-11-24）：公示起陈旧（早于此刻 3 小时以上）→ 刷新为当前时间
       const healedCache = healStaleAnnouncementStart(cachedWiz.draft as Record<string, string>);
       setDraft(healedCache.draft as AnnouncementDraft);
-      if (healedCache.corrected) toast.info('公示期限（起）已按当前时间刷新（原值早于当前时间 3 小时以上）');
+      if (healedCache.corrected) toast.info('公示期（起）已按当前时间刷新（原值早于当前时间 3 小时以上）');
       // 存量缓存若为「部分供应商可见」→ 按新口径转全部可见（选项已下线，2026-11-11）
       if (cachedWiz.visibility === 'RESTRICTED') {
         toast.info('原公告范围「部分供应商可见」已转为全部可见');
@@ -926,7 +928,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     // 加载自愈（2026-11-24）：预填的公示起陈旧（早于此刻 3 小时以上）→ 刷新为当前时间
     const healedFresh = healStaleAnnouncementStart(filledDraft as Record<string, string>);
     setDraft(healedFresh.draft as typeof filledDraft);
-    if (healedFresh.corrected) toast.info('公示期限（起）已按当前时间刷新（原值早于当前时间 3 小时以上）');
+    if (healedFresh.corrected) toast.info('公示期（起）已按当前时间刷新（原值早于当前时间 3 小时以上）');
     // ★ 预填后立即持久化草稿，确保发布后再次进入能恢复（而非重新 AI 预填）；开标时间同步源一并
     //   落缓存——重开向导时据此判定基本信息是否又变过（变了即重新识别覆盖）
     saveWizardState(project.id, procCat, { step: 1, draft: filledDraft as Record<string, string>, openingTimeSource: openSync.source });
@@ -1003,13 +1005,13 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     // ★ 中标公告：导入评标结果（投标单位/报价/评标方式备注）+ AI 填入简要说明 + 进度展示；
     // 不走采购文件 .docx 解析（那是采购公告的字段来源）
     if (initialCategory === 'winning_bid') {
-      const steps = ['基础信息预填', '导入评标结果（投标单位与备注）', 'AI 生成项目简要说明'];
+      const steps = ['基础信息预填', '导入评标结果（投标人与备注）', 'AI 生成项目简要说明'];
       setAiFill({ steps, done: 1 }); // 基础预填为同步，已完成
       const briefContext: Record<string, string> = {};
       if (project?.title) briefContext['项目名称'] = project.title;
       if (project?.projectOverview) briefContext['项目概况'] = project.projectOverview;
       if (project?.procurementMethod) briefContext['采购方式'] = project.procurementMethod;
-      if (project?.awardedSupplier) briefContext['中标供应商'] = project.awardedSupplier;
+      if (project?.awardedSupplier) briefContext['中标人'] = project.awardedSupplier;
       if (project?.contractAmount != null) briefContext['中标金额'] = String(project.contractAmount);
       if (project?.bidOpeningTime) briefContext['开标时间'] = project.bidOpeningTime;
 
@@ -1195,13 +1197,13 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     if (['procurement_document', 'winning_bid', 'failed_bid', 'change_notice'].includes(category)) {
       const fd = draft as Record<string, string>;
       if (!fd.announcementEnd || !fd.announcementStart) {
-        toast.error('请填写公示期限起止时间（起可用「发布时」一键填充，止可按天数下拉推算）');
+        toast.error('请填写公示期起止时间（起可用「发布时」一键填充，止可按天数下拉推算）');
         return;
       }
       // 公示止必须晚于当前时间（2026-11-24 用户裁定）：已过的止点无公示意义
       const endT = fd.announcementEnd ? new Date(`${fd.announcementEnd}+08:00`).getTime() : NaN;
       if (!Number.isNaN(endT) && endT <= Date.now()) {
-        toast.error('公示期限（止）必须晚于当前时间——请重新选择止点（可按天数下拉推算）');
+        toast.error('公示期（止）必须晚于当前时间——请重新选择止点（可按天数下拉推算）');
         return;
       }
       // 开标时间必须在公示期限（止）之后（2026-11-24 用户裁定）：公示未结束不得开标；
@@ -1209,7 +1211,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       if (category === 'procurement_document') {
         const openT = fd.bidOpeningTime ? new Date(`${fd.bidOpeningTime}+08:00`).getTime() : NaN;
         if (!Number.isNaN(openT) && !Number.isNaN(endT) && openT <= endT) {
-          toast.error('开标时间必须在公示期限（止）之后——请调整开标时间或公示止点');
+          toast.error('开标时间必须在公示期（止）之后——请调整开标时间或公示止点');
           return;
         }
       }
@@ -1301,7 +1303,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     if (publishTiming === 'announcement_start') {
       const startDate = (draft as Record<string, string>).announcementStart;
       if (!startDate) {
-        toast.error('公告制作中未填写公示期限（起），请返回填写');
+        toast.error('公告制作中未填写公示期（起），请返回填写');
         return;
       }
     }
@@ -1315,13 +1317,13 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
     if (['procurement_document', 'winning_bid', 'failed_bid', 'change_notice'].includes(category)) {
       const fd = draft as Record<string, string>;
       if (!fd.announcementEnd || !fd.announcementStart) {
-        toast.error('请填写公示期限起止时间（起可用「发布时」一键填充，止可按天数下拉推算）');
+        toast.error('请填写公示期起止时间（起可用「发布时」一键填充，止可按天数下拉推算）');
         return;
       }
       // 公示止必须晚于当前时间（2026-11-24 用户裁定）：已过的止点无公示意义
       const endT = fd.announcementEnd ? new Date(`${fd.announcementEnd}+08:00`).getTime() : NaN;
       if (!Number.isNaN(endT) && endT <= Date.now()) {
-        toast.error('公示期限（止）必须晚于当前时间——请重新选择止点（可按天数下拉推算）');
+        toast.error('公示期（止）必须晚于当前时间——请重新选择止点（可按天数下拉推算）');
         return;
       }
       // 开标时间必须在公示期限（止）之后（2026-11-24 用户裁定）：公示未结束不得开标；
@@ -1329,7 +1331,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       if (category === 'procurement_document') {
         const openT = fd.bidOpeningTime ? new Date(`${fd.bidOpeningTime}+08:00`).getTime() : NaN;
         if (!Number.isNaN(openT) && !Number.isNaN(endT) && openT <= endT) {
-          toast.error('开标时间必须在公示期限（止）之后——请调整开标时间或公示止点');
+          toast.error('开标时间必须在公示期（止）之后——请调整开标时间或公示止点');
           return;
         }
       }
@@ -1349,6 +1351,13 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
         toast.error(`阳光采购发布配置缺少必传项：${missing.slice(0, 3).join('、')}${missing.length > 3 ? ` 等 ${missing.length} 项` : ''}——请补全或取消勾选`);
         return;
       }
+    }
+    // 资格条件条款空白行前置校验（2026-12-14）：新增空白行或删空正文后直接点发布，
+    // 提前指名具体序号并拦在查重与建行之前，免得先弹查重确认再被接口 400 拦下
+    const blankClauseNo = findBlankClauseNumber(category, clauseDraft, officialTender?.id ?? null);
+    if (blankClauseNo !== null) {
+      toast.error(`第 ${blankClauseNo} 条资格条件条款内容为空，请补充或删除该条`);
+      return;
     }
     const title = `${getAnnouncementLabel(tenderType, category)} — ${project?.title || ''}`;
     // 公告类型：流标/中标类目落独立类型（列表可区分筛选），其余为采购公告
@@ -1604,7 +1613,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
           : {}),
         metadata: meta,
         // 资格条件条款确认稿（2026-12-11 资格条款流）：只有采购公告、且还留有条款时才带；
-        // 当前正式盖章版与提取时不是同一份（或标记已取消）时不带，与发布按钮的闸同一口径
+        // 正式盖章版标记被取消（null）时不带；换文件（指针变化）由发布按钮禁用兜底，载荷函数不重复判过期
         ...(buildQualificationClausesPayload(category, clauseDraft, officialTender?.id ?? null) ?? {}),
         relatedProjectCode: project?.projectCode || undefined,
         ...(supersedePendingIds.length > 0 && { supersedePendingScheduledIds: supersedePendingIds }),
@@ -1643,7 +1652,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
       // 5. 其他附件（采购文件引用已由后端 P1b 根据 selectedTenderObjectKey 自动生成加密采购文件，不重复放附件）
       await uploadPendingFiles(id);
 
-      const doneText = publishTiming === 'now' ? '已发布' : publishTiming === 'announcement_start' ? '已设定按公示期限起始时间发布' : '已保存为定时发布';
+      const doneText = publishTiming === 'now' ? '已发布' : publishTiming === 'announcement_start' ? '已设定按公示期起始时间发布' : '已保存为定时发布';
       // 替换结果并进最终这条提示（2026-11-24 浏览器验收）：单独弹一条会被随后弹出的成功提示盖住，
       // 经办人看不到「已替换」
       toast.success(replacedPending ? `已替换此前定时待发的公告，旧公告已移入回收站；本次${doneText}` : doneText);
@@ -1816,7 +1825,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                 ['公告范围', '全部可见'],
               ];
               if (effStart || effEnd) {
-                summaryRows.push(['公示期限（采购文件获取时间）', `${formatDateTimeDisplay(effStart)} 至 ${formatDateTimeDisplay(effEnd)}${spanPreview ? '（发布时刻起算·时长不变，以上为按当前时刻的演示值）' : ''}`]);
+                summaryRows.push(['公示期（采购文件获取时间）', `${formatDateTimeDisplay(effStart)} 至 ${formatDateTimeDisplay(effEnd)}${spanPreview ? '（发布时刻起算·时长不变，以上为按当前时刻的演示值）' : ''}`]);
               }
               // 开标时间（2026-11-23 用户裁定：摘要增列、位列公示期限下方；发布时间行同日删除——起算方式见左侧发布时间标签）
               {
@@ -1916,8 +1925,9 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                     </div>
 
                     {/* 资格条件条款（2026-12-11 资格条款流）：只有采购公告带；确认稿随发布落库，供供应商门户
-                        「拟参与」时逐条确认。正式盖章版换了就按附件整块重建（key），面板对新文件重新提取 */}
-                    {category === 'procurement_document' && (
+                        「拟参与」时逐条确认。正式盖章版换了就按附件整块重建（key），面板对新文件重新提取；
+                        等跨设备草稿预取完成后才挂面板，避免重开向导首帧误触一次提取 */}
+                    {cacheSynced && category === 'procurement_document' && (
                       <QualificationClausePanel
                         key={officialTender?.id ?? ''}
                         projectId={project.id}
@@ -1927,6 +1937,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                         setDraft={setClauseDraft}
                         confirmed={clauseConfirmed}
                         setConfirmed={setClauseConfirmed}
+                        onExtractingChange={setClauseExtracting}
                       />
                     )}
 
@@ -2074,7 +2085,7 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                         <span className="font-semibold text-[var(--foreground)] tabular-nums">{startFilled || (publishTiming === 'scheduled' && scheduledDate) ? fmt(base) : '发布后'}</span>
                       </span>
                       <span className="inline-flex items-center gap-2 text-sm">
-                        <span className="text-[10px] font-bold text-[var(--muted-foreground)]">公示截止</span>
+                        <span className="text-[10px] font-bold text-[var(--muted-foreground)]">公示期至</span>
                         <span className="font-semibold text-[var(--success)] tabular-nums">{fmt(publicityEnd)}</span>
                       </span>
                     </div>
@@ -2109,15 +2120,15 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                 {/* 关键时间线（只读展示；投递截止与开标强相关，置于开标时间之前） */}
                 <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                   <div className="rounded-xl px-3 py-2.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
-                    <div className="text-[10px] font-semibold text-[oklch(0.55 0.15 25)] mb-1">公示期限（起）</div>
+                    <div className="text-[10px] font-semibold text-[oklch(0.55 0.15 25)] mb-1">公示期（起）</div>
                     <div className="text-xs font-semibold text-[var(--foreground)]">{formatDateTimeDisplay(pubStart)}</div>
                   </div>
                   <div className="rounded-xl px-3 py-2.5" style={{ background: 'oklch(1 0 0 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
-                    <div className="text-[10px] font-semibold text-[oklch(0.55 0.15 25)] mb-1">公示期限（止）</div>
+                    <div className="text-[10px] font-semibold text-[oklch(0.55 0.15 25)] mb-1">公示期（止）</div>
                     <div className="text-xs font-semibold text-[var(--foreground)]">{formatDateTimeDisplay(pubEnd)}</div>
                   </div>
                   <div className="rounded-xl px-3 py-2.5" style={{ background: 'oklch(0.96 0.025 25 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
-                    <div className="text-[10px] font-semibold text-[oklch(0.52 0.19 25)] mb-1">{`标书投递截止（开标前${DEADLINE_GAP_LABEL}）`}</div>
+                    <div className="text-[10px] font-semibold text-[oklch(0.52 0.19 25)] mb-1">{`投标截止时间（开标前${DEADLINE_GAP_LABEL}）`}</div>
                     <div className="text-xs font-bold text-[oklch(0.5 0.2 25)]">{formatDateTimeDisplay(submissionDeadline)}</div>
                   </div>
                   <div className="rounded-xl px-3 py-2.5" style={{ background: 'oklch(0.96 0.025 25 / 0.55)', boxShadow: 'inset 0 1px 0 oklch(1 0 0 / 0.5)' }}>
@@ -2255,10 +2266,10 @@ export function AnnouncementPublishWizard({ isOpen, onClose, project, onPublishe
                 <button onClick={() => setStep(2)} type="button" className="neu-btn-soft !h-[34px]">
                   <ChevronLeft size={14} /> 返回修改
                 </button>
-                {/* 资格条件条款未确认、或提取所用的正式盖章版已变时不放行——只有采购公告且已提取出条款才生效 */}
+                {/* 资格条件条款提取在途、未确认、或提取所用的正式盖章版已变时不放行——只有采购公告才生效 */}
                 <button
                   onClick={handlePublish}
-                  disabled={busy || publishBlockedByClauses(category, clauseDraft, clauseConfirmed, officialTender?.id ?? null)}
+                  disabled={busy || publishBlockedByClauses(category, clauseDraft, clauseConfirmed, officialTender?.id ?? null, clauseExtracting)}
                   className="neu-btn-primary !h-[34px] disabled:opacity-50"
                 >
                   {busy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}

@@ -27,6 +27,7 @@ import { ATTACHMENT_ACCEPT, ATTACHMENT_HINT, validateAttachmentFile } from '@/li
 import type { ProjectManagementItem } from '@/lib/types/project-management';
 import { fetchCurrentUser } from '@/lib/api/auth';
 import { userFacingMessage } from '@water-erp/client';
+import { bidDocumentLabel } from '@water-erp/shared';
 
 /** 可手工新建的公告类型。
  *  采购公告（BID_NOTICE）、流标公告（FAILED_BID_NOTICE）、中标公告（WIN_BID_NOTICE）
@@ -167,7 +168,8 @@ export default function NewNoticePage() {
   // 补遗公告、资格预审公告须挂在具体项目上（补遗发布联动/资格预审反查），改自由手输为选择器 + 手填兜底
   const isProjectLinked = type === 'ADDENDUM' || type === 'PREQUAL_NOTICE';
   const [publisher, setPublisher] = useState(''); // 发布单位（登录人公司，发布时标明）
-  const [linkedProject, setLinkedProject] = useState<{ id: string; title: string; projectCode?: string | null } | null>(null);
+  // procurementMethod：补遗「改变开标时间」提示里按采购方式取「标书／响应文件」（bidDocumentLabel）
+  const [linkedProject, setLinkedProject] = useState<{ id: string; title: string; projectCode?: string | null; procurementMethod?: string | null } | null>(null);
   const [linkedAnnouncement, setLinkedAnnouncement] = useState<{ id: string; title: string; relatedProjectCode?: string | null } | null>(null);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [annPickerOpen, setAnnPickerOpen] = useState(false);
@@ -253,7 +255,7 @@ export default function NewNoticePage() {
         currentValue: content,
         siblings: Object.fromEntries(TYPE_META[type].map(x => [x.label, metadata[x.key] || ''])),
         // 结尾落款（2026-12-10 用户裁定「若有发布单位，右下角需要落款和日期」）：
-        // 发布单位=admin 选定/登录人的公司名（平台级「/」不落款），日期=发布日期字段
+        // 发布单位=admin 选定/登录人的公司名（平台级「/」不落款），日期=发布时间字段
         publisherName: publisherChoice === '__platform__'
           ? ''
           : companies.find(c => c.id === (publisherChoice ?? myCompanyId))?.name ?? publisher,
@@ -530,7 +532,7 @@ export default function NewNoticePage() {
               <input value="草稿" disabled className="neu-input !text-[var(--muted-foreground)]" />
             </label>
             <label className="space-y-1">
-              <span className="text-xs font-semibold text-[var(--muted-foreground)]">发布日期</span>
+              <span className="text-xs font-semibold text-[var(--muted-foreground)]">发布时间</span>
               <input type="date" value={publishDate} onChange={e => setPublishDate(e.target.value)} className="neu-input" />
             </label>
             {/* 发布单位（2026-10-16）：发布的公告必须标明公司——创建时后端按登录人 stampFor 落快照，此处同步展示。
@@ -653,7 +655,7 @@ export default function NewNoticePage() {
             })}
           </div>
           {/* 补遗：开标时间调整（2026-11-06 用户裁定）——不改变沿用所关联公告/项目的开标时间；
-              改变则发布时联动项目开标/截标（10 分钟铁律随动）与原采购公告展示值。
+              改变则发布时投标截止时间随开标时间调整（10 分钟铁律随动），原采购公告展示值一并联动。
               「引用采购文件」开关与文件段在下方「附件与采购文件」双栏区块（2026-11-06 UI 重设计） */}
           {type === 'ADDENDUM' && (
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -669,7 +671,7 @@ export default function NewNoticePage() {
                 <span className="text-[11px] text-[var(--muted-foreground)]">沿用所关联公告/项目的开标时间</span>
               )}
               {metadata.openTimeChanged === '1' && metadata.newOpenTime && new Date(metadata.newOpenTime).getTime() - Date.now() < 3 * 86400000 && (
-                <p className="w-full text-[11px] font-medium text-[var(--warning)]">新开标时间距现在不足 3 日——请保证供应商有足够时间编制响应文件（GB/T 43711 7.2.6.2）</p>
+                <p className="w-full text-[11px] font-medium text-[var(--warning)]">新开标时间距现在不足 3 日——请保证供应商有足够时间编制{bidDocumentLabel(linkedProject?.procurementMethod)}（GB/T 43711 7.2.6.2）</p>
               )}
             </div>
           )}

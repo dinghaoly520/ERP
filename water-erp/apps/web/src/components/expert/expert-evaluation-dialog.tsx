@@ -137,7 +137,7 @@ export function ExpertEvaluationDialog({
   };
 
   const submit = async () => {
-    if (!projectId) { toast.error('请选择本次评价对应的评审项目'); return; }
+    if (!projectId) { toast.error('请选择本次评价对应的评标项目'); return; }
     // 三维评价依据：AI 分析或手动填写的文本，随评价一并入库（只收非空维度）
     const evidencePayload = Object.fromEntries(
       DIMENSIONS.map(d => [d.key, (evidence[d.key] || '').trim()]).filter(([, v]) => v !== ''),
@@ -186,11 +186,11 @@ export function ExpertEvaluationDialog({
             <button onClick={() => expert && loadProjects(expert.id)} className="neu-btn-xs">刷新</button>
           </div>
         ) : projects.length === 0 ? (
-          <div className="rounded-xl bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-3 py-2 text-xs text-[var(--warning)]">该专家尚未参与任何评审项目，无法发起履职评价</div>
+          <div className="rounded-xl bg-[color-mix(in_oklch,var(--warning)_8%,transparent)] px-3 py-2 text-xs text-[var(--warning)]">该专家尚未参与任何评标项目，无法发起履职评价</div>
         ) : (
           <div className="flex items-center gap-2">
             <NeuSelect value={projectId} onChange={e => setProjectId(e.target.value)} className="flex-1 min-w-0">
-              <option value="">请选择本次评价对应的评审项目（{projects.length} 个真实参评记录）</option>
+              <option value="">请选择本次评价对应的评标项目（{projects.length} 个真实参评记录）</option>
               {projects.map(p => (
                 <option key={p.projectId} value={p.projectId}>
                   {p.project.name}（{STAGE_LABEL[p.project.stage] ?? p.project.stage} · {participationLabel(p)}{p.expertRole === '候补' ? ' · 候补' : ''}{p.resultsGenerated ? ' · 已出评标结果' : ''}）

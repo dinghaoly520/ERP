@@ -19,7 +19,7 @@ const types = read("../lib/types/announcement.ts");
 const templates = read("../lib/tender-write/announcement-templates.ts");
 
 test("表单 BidderEditor：两行头部（标题一行；公示列选择器+操作按钮一行），下拉三选一、缺省报价", () => {
-  assert.ok(dialog.includes('投标单位（{bidders.length}家）'), "标题");
+  assert.ok(dialog.includes('投标人（{bidders.length}家）'), "标题");
   // 三值直通（2026-12-08 修复：此前二选一残句把 score 吞成空串——选不到综合评分）；
   // price 归一空串=存量缺省
   assert.ok(dialog.includes('onChange("bidderPriceMode", e.target.value === "price" ? "" : e.target.value)'), "选择三值直通落 bidderPriceMode（price 归一空串）");
@@ -33,7 +33,7 @@ test("表单 BidderEditor：两行头部（标题一行；公示列选择器+操
   assert.ok(selStart > 0 && dialog.lastIndexOf("<NeuSelect", selStart) > 0, "公示列用 NeuSelect");
   assert.ok(dialog.includes("panelMinWidth={160}"), "选项弹层最小宽度 160（随触发器收窄）");
   // 两行结构：flex-col 包标题与第二行（第二行内含选择器与按钮）
-  const headerStart = dialog.indexOf("投标单位（{bidders.length}家）");
+  const headerStart = dialog.indexOf("投标人（{bidders.length}家）");
   const buttonsAt = dialog.indexOf("从审批表导入");
   const colStart = dialog.lastIndexOf("flex flex-col gap-2", headerStart);
   const rowStart = dialog.lastIndexOf("flex flex-wrap items-center justify-between gap-2", buttonsAt);

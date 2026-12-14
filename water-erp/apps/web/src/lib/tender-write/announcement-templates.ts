@@ -139,7 +139,7 @@ export const INVITED_OR_INTERNAL_BIDDING_ANNOUNCEMENT_FIELDS: AnnouncementFieldC
     // 2026-10-21 合并单行（用户口径）：起/止两个时间选择器形成时间段。键仍为 announcementStart/
     // announcementEnd 各存 ISO（天数自算/预览/docx 下游不变；止点 2026-09-21 起支持选到时分）
     key: "announcementStart",
-    label: "公示期限",
+    label: "公示期",
     placeholder: "请选择起止时间",
     type: "datetime-range",
     rangeEndKey: "announcementEnd",
@@ -285,14 +285,14 @@ export const SINGLE_SOURCE_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
   {
     // 2026-10-21 合并单行（用户口径）：起/止两个时间选择器形成时间段（同直接采购模板）
     key: "announcementStart",
-    label: "公示期限",
+    label: "公示期",
     placeholder: "请选择起止时间",
     type: "datetime-range",
     rangeEndKey: "announcementEnd",
   },
   {
     key: "announcementDays",
-    label: "公示期限（天数）",
+    label: "公示期（天数）",
     placeholder: "自动计算",
     autoFill: "announcementDays",
   },
@@ -358,7 +358,7 @@ export const FAILED_BID_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
     // 2026-11-06 用户裁定：流标/中标公告公示期限改为起止选择（与采购公告同款控件），
     // 所选止点=公开端内容显示窗口（发布直供后端 publicityEnd，期满标题壳）
     key: "announcementStart",
-    label: "公示期限",
+    label: "公示期",
     placeholder: "请选择起止时间",
     type: "datetime-range",
     rangeEndKey: "announcementEnd",
@@ -431,7 +431,7 @@ export const WINNING_BID_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
     // 2026-11-06 用户裁定：公示期（异议期）自动文案改为公示期限起止选择（与采购公告/流标公告同款），
     // 所选止点=公开端内容显示窗口；正文「公示期限：」由起止区间生成
     key: "announcementStart",
-    label: "公示期限",
+    label: "公示期",
     placeholder: "请选择起止时间",
     type: "datetime-range",
     rangeEndKey: "announcementEnd",
@@ -461,7 +461,7 @@ export const CHANGE_NOTICE_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
   { key: "changeContent", label: "变更内容", placeholder: "自动带入，可修改", multiline: true },
   {
     key: "announcementStart",
-    label: "公示期限",
+    label: "公示期",
     placeholder: "请选择起止时间",
     type: "datetime-range",
     rangeEndKey: "announcementEnd",
@@ -481,7 +481,7 @@ export const ADDENDUM_ANNOUNCEMENT_FIELDS: AnnouncementFieldConfig[] = [
   { key: "changeContent", label: "补遗内容", placeholder: "请输入补充说明正文", multiline: true },
   {
     key: "announcementStart",
-    label: "公示期限",
+    label: "公示期",
     placeholder: "请选择起止时间",
     type: "datetime-range",
     rangeEndKey: "announcementEnd",

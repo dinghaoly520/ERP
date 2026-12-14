@@ -124,7 +124,7 @@ const LEGACY_TAB: Record<string, Tab> = {
 };
 const TABS: { key: Tab; label: string; icon: any }[] = [
   { key: 'info', label: '基本信息', icon: User },
-  { key: 'overview', label: '评审项目', icon: TrendingUp },
+  { key: 'overview', label: '评标项目', icon: TrendingUp },
   { key: 'portrait', label: '画像', icon: TrendingUp },
   { key: 'evaluations', label: '评价历史', icon: History },
   { key: 'risk', label: '风险与违规', icon: AlertTriangle },
@@ -247,7 +247,7 @@ export default function ExpertDetailPage() {
   const expertAlerts = useExpertAlerts(expertId);
   const alertItems = [
     ...(expertAlerts.consecutiveE ? [{ severity: 'red' as const, title: '连续 2 次 E 级评价', detail: '该专家近期履职评价连续不合格，建议关注' }] : []),
-    ...(expertAlerts.overloaded ? [{ severity: 'orange' as const, title: '评审负荷过载', detail: `同时参与 ${expertAlerts.activeProjectCount} 个未归档项目，超过 3 个上限` }] : []),
+    ...(expertAlerts.overloaded ? [{ severity: 'orange' as const, title: '评标负荷过载', detail: `同时参与 ${expertAlerts.activeProjectCount} 个未归档项目，超过 3 个上限` }] : []),
   ];
 
   // Load tab data（首次进入某 Tab 显示加载态；已缓存则直接复用，避免闪烁）
@@ -593,7 +593,7 @@ export default function ExpertDetailPage() {
               style={{ borderColor: '#fecaca', backgroundColor: '#fef2f2' }}>
               <AlertTriangle size={15} className="mt-0.5 shrink-0 text-[#e74c3c]" />
               <div className="min-w-0 text-[12px] leading-5 text-[var(--foreground)]">
-                该专家已连续 {expert.invitationSummary.consecutiveDeclined} 次拒绝评审邀请（阈值 10 次，含婉拒/超时弃权/代婉拒）。请复核其参评意愿与库内状态——系统已同步通知 leader 与 staff。
+                该专家已连续 {expert.invitationSummary.consecutiveDeclined} 次拒绝评审邀请（阈值 10 次，含婉拒/超时弃权/代婉拒）。请复核其参评意愿与库内状态——系统已同步通知领导与员工。
               </div>
             </div>
           )}
@@ -619,7 +619,7 @@ export default function ExpertDetailPage() {
         <div className="neu-table-card">
           <div className="overflow-hidden">
             {expert.assignments.length === 0 ? (
-              <div className="py-16 text-center text-sm text-[var(--muted-foreground)]">暂无评审项目记录</div>
+              <div className="py-16 text-center text-sm text-[var(--muted-foreground)]">暂无评标项目记录</div>
             ) : expert.assignments.map((a, i) => {
               const stageColor = STAGE_COLOR[a.project.stage] || STAGE_FALLBACK_COLOR;
               return (
@@ -1013,7 +1013,7 @@ export default function ExpertDetailPage() {
               编辑专家资料
             </span>
           }
-          description={<span>基础信息用于评审抽取匹配与通知触达</span>}
+          description={<span>基础信息用于评标抽取匹配与通知触达</span>}
           size="lg"
           footer={
             <>
