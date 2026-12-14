@@ -33,6 +33,7 @@ import { minioClient, MINIO_BUCKET } from '../upload/minio.client';
 import { normalizeMultipartFilename } from '../common/filename-encoding.util';
 import { createDiskUploadStorage, unlinkQuietly } from '../common/upload-tmp.util';
 import { attachMinioErrorBridge } from '../common/minio-stream-bridge.util';
+import { assertStagingFilenameNotArchive } from './bid-file-format.util';
 
 // 500MiB + 32B（两层 CBC padding 余量）——对齐全库单文件 500MB 统一口径（upload/attachment-rules.ts ATTACHMENT_MAX_BYTES）
 const MAX_OUTER_BYTES = 500 * 1024 * 1024 + 32;
@@ -103,6 +104,12 @@ export class EncryptedAssetController {
         throw new ForbiddenException({ error: '临时供应商权限已过期，无法投标', code: 'TEMPORARY_EXPIRED' });
       }
 
+      const normalizedOriginalName = normalizeMultipartFilename(file.originalname);
+      // 仅对新投递暂存禁压缩包；OPENING 期补传窗受原版 plainSha256 锁定，兼容存量不拦
+      if (!reuploadWindowOpen) {
+        assertStagingFilenameNotArchive(normalizedOriginalName);
+      }
+
       // 暂存 24h（v3-staging/ 前缀 + createdAt 可计算过期；未投递残留由 MinIO 级清理脚本处理——
       // category=bid_document 受删除端点硬保护，不走删除端点清理）
       const expiresAt = new Date(Date.now() + 24 * 3600 * 1000);
@@ -117,7 +124,7 @@ export class EncryptedAssetController {
         outerBytes = st.size;
         if (outerBytes > MAX_OUTER_BYTES) {
           throw new PayloadTooLargeException({
-            error: `文件超过大小上限，请压缩或分卷后重新上传`,
+            error: '文件超过大小上限，请精简文件大小后重新上传',
             code: 'OUTER_TOO_LARGE',
           });
         }
@@ -168,7 +175,7 @@ export class EncryptedAssetController {
         outerBytes = file.buffer.length;
         if (outerBytes > MAX_OUTER_BYTES) {
           throw new PayloadTooLargeException({
-            error: `文件超过大小上限，请压缩或分卷后重新上传`,
+            error: '文件超过大小上限，请精简文件大小后重新上传',
             code: 'OUTER_TOO_LARGE',
           });
         }
@@ -194,7 +201,7 @@ export class EncryptedAssetController {
       const asset = await this.prisma.fileAsset.create({
         data: {
           key: objectKey,
-          originalName: normalizeMultipartFilename(file.originalname),
+          originalName: normalizedOriginalName,
           mimeType: 'application/octet-stream',
           size: outerBytes,
           sha256: outerSha256,

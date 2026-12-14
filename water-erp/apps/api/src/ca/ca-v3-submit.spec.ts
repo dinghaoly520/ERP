@@ -263,4 +263,24 @@ describe('submitBidV3（评审修复轮）', () => {
       data: expect.objectContaining({ status: 'submitted', submittedIp: '192.0.2.10' }),
     }));
   });
+
+  test('新投递禁止压缩包与非 PDF 标书：technical=.zip.outer → 400 BID_ARCHIVE_NOT_ALLOWED，.docx.outer → 400 BID_FILE_TYPE_NOT_ALLOWED（早于备份固化）', async () => {
+    mockBidBackup.stageBackup.mockClear();
+    prisma.fileAsset.findMany.mockResolvedValue([
+      { id: 'fa-mine', uploaderId: 'user-1', category: 'bid_document', originalName: '完整标书.zip.outer' },
+    ]);
+    await expect(call()).rejects.toMatchObject({ response: { code: 'BID_ARCHIVE_NOT_ALLOWED' } });
+    expect(mockBidBackup.stageBackup).not.toHaveBeenCalled();
+
+    prisma.fileAsset.findMany.mockResolvedValue([
+      { id: 'fa-mine', uploaderId: 'user-1', category: 'bid_document', originalName: '完整标书.docx.outer' },
+    ]);
+    await expect(call()).rejects.toMatchObject({ response: { code: 'BID_FILE_TYPE_NOT_ALLOWED' } });
+    expect(mockBidBackup.stageBackup).not.toHaveBeenCalled();
+
+    prisma.fileAsset.findMany.mockResolvedValue([
+      { id: 'fa-mine', uploaderId: 'user-1', category: 'bid_document', originalName: '完整标书.pdf.outer' },
+    ]);
+    await expect(call()).resolves.toBeDefined();
+  });
 });

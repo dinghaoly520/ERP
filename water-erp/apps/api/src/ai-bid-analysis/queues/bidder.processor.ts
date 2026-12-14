@@ -25,7 +25,7 @@ import type { PrecomputedPriceScore } from '../services/bid-price-score.service'
 import { buildScoringEvidence, NO_REQUIREMENT_EVIDENCE } from '../utils/scoring-evidence';
 import { AiBidderStatus, Prisma } from '@prisma/client';
 import { QUEUE_NAMES } from './queue.module';
-import { processFile } from '../utils/file-processor';
+import { processFile, UnsupportedBidFormatError } from '../utils/file-processor';
 import { UsageSnapshot, createUsageAccumulator, mergeStageUsage } from '../utils/usage-accumulator';
 import { failureReasonFor, reportFailureReasonFor } from '../utils/failure-reason';
 import { MAX_INPUT_TOKENS, estimateInputTokens } from '../utils/token-budget';
@@ -180,8 +180,25 @@ export class BidderProcessor extends WorkerHost {
         'technical',
       );
       const techBuffer = tech?.buffer ?? Buffer.from('');
+      const techFileName = tech?.fileName?.trim() || 'technical.pdf';
       techFileId = tech?.fileId ?? null;
-      const techOcr = await processFile(this.ocrService, techBuffer, 'technical.pdf', OCR_UNLIMITED_PAGES, { source: OCR_SOURCES.aiBidBidder, docName: `${bidderResult.bidSupplier.supplierName}·技术标` });
+      let techOcr: Awaited<ReturnType<typeof processFile>>;
+      try {
+        techOcr = await processFile(this.ocrService, techBuffer, techFileName, OCR_UNLIMITED_PAGES, { source: OCR_SOURCES.aiBidBidder, docName: `${bidderResult.bidSupplier.supplierName}·技术标` });
+      } catch (err) {
+        // 存量压缩包或改后缀假 PDF 属于确定性格式不支持——直接落 FAILED 写明中文原因，不消耗队列 3 次重试
+        if (err instanceof UnsupportedBidFormatError) {
+          this.logger.warn(
+            `bidderResult ${bidderResultId}: 技术标格式不支持自动解析（file=${techFileName}）：${err.message}`,
+          );
+          await this.updateBidderStatus(bidderResultId, AiBidderStatus.FAILED, {
+            failureReason: err.message,
+          });
+          await this.checkTaskCompletion(taskId);
+          return { skipped: true, bidderResultId, reason: 'unsupported_format' };
+        }
+        throw err;
+      }
 
       let businessText: string | null = null;
       try {
@@ -190,8 +207,9 @@ export class BidderProcessor extends WorkerHost {
           'business',
         );
         const bizBuffer = biz?.buffer ?? Buffer.from('');
+        const bizFileName = biz?.fileName?.trim() || 'business.pdf';
         bizFileId = biz?.fileId ?? null;
-        bizOcr = await processFile(this.ocrService, bizBuffer, 'business.pdf', OCR_UNLIMITED_PAGES, { source: OCR_SOURCES.aiBidBidder, docName: `${bidderResult.bidSupplier.supplierName}·商务标` });
+        bizOcr = await processFile(this.ocrService, bizBuffer, bizFileName, OCR_UNLIMITED_PAGES, { source: OCR_SOURCES.aiBidBidder, docName: `${bidderResult.bidSupplier.supplierName}·商务标` });
         businessText = bizOcr.text;
       } catch (e) {
         this.logger.warn(

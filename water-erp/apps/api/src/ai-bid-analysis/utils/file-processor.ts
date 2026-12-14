@@ -7,6 +7,48 @@ import { OCR_UNLIMITED_PAGES, OcrLogLabel, OcrService } from '../../local-ai/ocr
 /** 文字层不足这么多字的页视为稀疏页（多半是扫描页，或只有页码、水印），交给识别服务补 */
 export const SPARSE_PAGE_MIN_CHARS = 100;
 
+/** 确定性格式不支持错误（压缩包、改后缀假 PDF、旧版二进制 Word 等）：不触发 OCR 且不消耗队列重试 */
+export class UnsupportedBidFormatError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnsupportedBidFormatError';
+  }
+}
+
+const UNSUPPORTED_ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz']);
+
+function hasBytes(buf: Buffer, sig: number[]): boolean {
+  if (buf.length < sig.length) return false;
+  for (let i = 0; i < sig.length; i++) {
+    if (buf[i] !== sig[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * 识别压缩包与旧版二进制 Word（扩展名 + 魔数双判）。
+ * 必须在合法 `.docx`（其底层同为 PK 头）分支之后调用，避免误杀 DOCX 采购文件/附件。
+ */
+function detectUnsupportedFormatReason(buffer: Buffer, ext?: string): string | null {
+  if (ext && UNSUPPORTED_ARCHIVE_EXTS.has(ext)) {
+    return '该文件为压缩包格式，暂不支持自动解析，请查阅原始文件';
+  }
+  if (ext === 'doc' || hasBytes(buffer, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) {
+    return '该文件为旧版 Word 格式，暂不支持自动解析，请转换为 PDF 或查阅原始文件';
+  }
+  const isZipMagic =
+    hasBytes(buffer, [0x50, 0x4b, 0x03, 0x04]) ||
+    hasBytes(buffer, [0x50, 0x4b, 0x05, 0x06]) ||
+    hasBytes(buffer, [0x50, 0x4b, 0x07, 0x08]);
+  const isRarMagic = hasBytes(buffer, [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07]);
+  const is7zMagic = hasBytes(buffer, [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
+  const isGzipMagic = hasBytes(buffer, [0x1f, 0x8b]);
+  if (isZipMagic || isRarMagic || is7zMagic || isGzipMagic) {
+    return '该文件为压缩包格式，暂不支持自动解析，请查阅原始文件';
+  }
+  return null;
+}
+
 /** 去掉空白后不足 SPARSE_PAGE_MIN_CHARS 字 */
 export function isSparsePage(text: string): boolean {
   return text.replace(/\s+/g, '').length < SPARSE_PAGE_MIN_CHARS;
@@ -108,7 +150,7 @@ export async function processFile(
   maxPages = OCR_UNLIMITED_PAGES,
   opts?: OcrLogLabel,
 ) {
-  const ext = fileName?.toLowerCase().split('.').pop();
+  const ext = fileName?.includes('.') ? fileName.toLowerCase().split('.').pop() : undefined;
 
   // 纯文本类（txt/md/csv）— 直接按 UTF-8 读取，无需 OCR
   if (ext === 'txt' || ext === 'md' || ext === 'csv') {
@@ -116,7 +158,7 @@ export async function processFile(
     return { text, pages: [{ page: 1, text }], pageCount: 1 };
   }
 
-  // DOCX — extract text directly (no OCR needed)。注意 mammoth 仅支持 docx，旧二进制 .doc 会抛错由调用方捕获。
+  // DOCX — extract text directly (no OCR needed)。注意 mammoth 仅支持 docx，且必须早于 PK 魔数检查（DOCX 底层同为 PK 头）。
   if (ext === 'docx') {
     const result = await mammoth.extractRawText({ buffer });
     return {
@@ -124,6 +166,12 @@ export async function processFile(
       pages: [{ page: 1, text: result.value }],
       pageCount: 1,
     };
+  }
+
+  // 压缩包与旧版二进制 Word（扩展名 + 魔数双判，拦截存量压缩包或改后缀假 PDF，避免盲送 pdftotext/OCR）
+  const unsupportedReason = detectUnsupportedFormatReason(buffer, ext);
+  if (unsupportedReason) {
+    throw new UnsupportedBidFormatError(unsupportedReason);
   }
 
   // PDF（数字版）— 优先 pdftotext 提文本层，秒级返回；文本层缺失才 fallback OCR

@@ -182,4 +182,55 @@ describe('EncryptedAssetController（dual-v3 暂存）', () => {
       (mc.putObject as jest.Mock).mockResolvedValue({});
     }
   });
+
+  test('新投递暂存拒收 .zip/.rar 压缩包（400 BID_ARCHIVE_NOT_ALLOWED），并清理临时文件不落 MinIO；OPENING 补传窗兼容存量放行', async () => {
+    const { minioClient: mc } = require('../upload/minio.client');
+    const origProject = mockPrisma.bidProject.findUnique;
+    const origSub = mockPrisma.supplierBidSubmission.findFirst;
+
+    // 1. 新投递 SUBMIT 阶段上传 .zip.outer → 400 BID_ARCHIVE_NOT_ALLOWED + 删 tmp + 不写 MinIO
+    mockPrisma.bidProject.findUnique = async () => ({ stage: 'SUBMIT' });
+    mockPrisma.supplierBidSubmission.findFirst = async () => null;
+    (mc.putObject as jest.Mock).mockClear();
+    const tmpZip = path.join(os.tmpdir(), `ea-zip-${Date.now()}.tmp`);
+    fs.writeFileSync(tmpZip, Buffer.from('cipher-of-zip'));
+    try {
+      await expect(
+        ctrl.uploadEncryptedAsset('proj-1', mockReq, {
+          path: tmpZip,
+          originalname: '完整标书.zip.outer',
+          mimetype: 'application/octet-stream',
+          size: 13,
+        } as Express.Multer.File),
+      ).rejects.toMatchObject({ response: { code: 'BID_ARCHIVE_NOT_ALLOWED' } });
+      expect(fs.existsSync(tmpZip)).toBe(false);
+      expect(mc.putObject).not.toHaveBeenCalled();
+
+      // .rar 同样拒收
+      await expect(
+        ctrl.uploadEncryptedAsset('proj-1', mockReq, {
+          buffer: Buffer.from('cipher-of-rar'),
+          originalname: '完整标书.rar.outer',
+          mimetype: 'application/octet-stream',
+          size: 13,
+        } as Express.Multer.File),
+      ).rejects.toMatchObject({ response: { code: 'BID_ARCHIVE_NOT_ALLOWED' } });
+      expect(mc.putObject).not.toHaveBeenCalled();
+
+      // 2. OPENING 期补传窗（存量 dual-v3 已投递家重封原文件）→ 不拦存量压缩包文件名
+      mockPrisma.bidProject.findUnique = async () => ({ stage: 'OPENING', deadline: new Date(Date.now() - 3600_000) });
+      mockPrisma.supplierBidSubmission.findFirst = async () => ({ id: 'sub-1', status: 'submitted', envelopeVersion: 'dual-v3' });
+      const res = await ctrl.uploadEncryptedAsset('proj-1', mockReq, {
+        buffer: Buffer.from('legacy-reupload-cipher'),
+        originalname: '存量标书.zip.outer',
+        mimetype: 'application/octet-stream',
+        size: 22,
+      } as Express.Multer.File);
+      expect(res.fileAssetId).toBeTruthy();
+    } finally {
+      mockPrisma.bidProject.findUnique = origProject;
+      mockPrisma.supplierBidSubmission.findFirst = origSub;
+      if (fs.existsSync(tmpZip)) fs.unlinkSync(tmpZip);
+    }
+  });
 });

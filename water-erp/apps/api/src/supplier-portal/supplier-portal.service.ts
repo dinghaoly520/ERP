@@ -24,6 +24,7 @@ import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChange
 import { assertCreditCodeChangeable } from '../supplier/credit-code-change.util';
 import { resolveEnvelopeVersion } from './envelope-version.util';
 import { assertStagedAssetIntact } from './staged-asset-gate.util';
+import { assertBidRoleFilenameAllowed } from '../ca/bid-file-format.util';
 import { resolveOpeningAmountUnitMap, submissionAmountUnit } from '../bid/opening-amount-unit.util';
 import { decryptBuffer, streamToBuffer } from '../announcement/bid-document.crypto';
 import { unwrapKey, isWrappedKey } from '../common/crypto/envelope-crypto';
@@ -2952,7 +2953,7 @@ export class SupplierPortalService {
       //（uploaderId + category='bid_document' 双闸）。原仅查 uploaderId：本人任意类目资产
       //（qualification/他项目 bid_decrypted 明文）可封进信封充标书，证据链一致性缺口。
       const assets = await this.prisma.fileAsset.findMany({
-        where: { id: { in: assetIds } }, select: { id: true, uploaderId: true, category: true },
+        where: { id: { in: assetIds } }, select: { id: true, uploaderId: true, category: true, originalName: true },
       });
       const foreign = assets.find((a) => a.uploaderId !== supplier.userId);
       const wrongCategory = assets.find((a) => a.category !== 'bid_document');
@@ -2964,6 +2965,14 @@ export class SupplierPortalService {
           error: '投标文件须引用本项目已上传的加密件，不可引用其他业务文件',
           code: 'INVALID_BID_FILE',
         });
+      }
+      // 按角色禁压缩包及非 PDF 标书（早于 CA 验签与 MinIO 备份固化，不影响开标补传与存量解密）
+      const assetById = new Map(assets.map((a) => [a.id, a]));
+      for (const [role, entry] of Object.entries(
+        (envelope as { files?: Record<string, { assetId?: string }> }).files ?? {},
+      )) {
+        const asset = entry?.assetId ? assetById.get(entry.assetId) : undefined;
+        assertBidRoleFilenameAllowed(role, asset?.originalName);
       }
     }
 

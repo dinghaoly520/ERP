@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { OCR_UNLIMITED_PAGES, OcrService } from '../../local-ai/ocr.service';
 import {
   SPARSE_PAGE_MIN_CHARS,
+  UnsupportedBidFormatError,
   fillSparsePages,
   isSparsePage,
   processFile,
@@ -288,5 +289,33 @@ describe('processFile：异步 pdftotext 不阻塞事件循环且容错 EPIPE/�
     } finally {
       warnSpy.mockRestore();
     }
+  });
+});
+
+describe('processFile：压缩包与非支持格式按扩展名+魔数明确拒绝（不误杀合法 DOCX）', () => {
+  it.each([
+    ['标书.zip', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])],
+    ['标书.rar', Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00])],
+    ['标书.7z', Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])],
+    // 改后缀伪装成 .pdf 的压缩包（魔数仍拦截）
+    ['假标书.pdf', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])],
+    ['假标书2.pdf', Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00])],
+    // 旧版 .doc（OLE2 魔数）
+    ['旧版标书.doc', Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])],
+  ])('输入 %s → 抛出 UnsupportedBidFormatError 且不触发 OCR / pdftotext', async (name, buf) => {
+    (execFile as unknown as jest.Mock).mockClear();
+    const ocr = ocrStub([]);
+    await expect(processFile(ocr, buf, name)).rejects.toBeInstanceOf(UnsupportedBidFormatError);
+    expect(ocr.ocrPdf).not.toHaveBeenCalled();
+    expect(execFile).not.toHaveBeenCalled();
+  });
+
+  it('合法 .docx（底层同为 PK 头）走 mammoth 分支，不会被 PK 压缩包魔数误杀', async () => {
+    const ocr = ocrStub([]);
+    // 虽为假字节让 mammoth 抛解析错，但绝不能是 UnsupportedBidFormatError
+    await expect(
+      processFile(ocr, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]), '采购文件.docx'),
+    ).rejects.not.toBeInstanceOf(UnsupportedBidFormatError);
+    expect(ocr.ocrPdf).not.toHaveBeenCalled();
   });
 });

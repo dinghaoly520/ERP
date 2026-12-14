@@ -4,8 +4,6 @@
 // fetchTenderPlaintext：招标文件（BidDocument，链路见方案 4.1）；谈判采购项目公告轨恒空
 //   → 回退 Redis negotiation-config 轨（refFileKeys=PMI 阶段附件主轨 / FileAsset 兼容轨，2026-10-20）
 import { Injectable, NotFoundException, Optional, Inject, Logger } from '@nestjs/common';
-import * as fs from 'fs';
-import * as path from 'path';
 import type Redis from 'ioredis';
 import { PrismaService } from '../../prisma/prisma.service';
 import { minioClient, MINIO_BUCKET } from '../../upload/minio.client';
@@ -37,7 +35,7 @@ export class PlaintextFetcherService {
   async fetchBidderPlaintext(
     bidSupplierId: string,
     which: BidderFileType,
-  ): Promise<{ buffer: Buffer; fileId: string } | null> {
+  ): Promise<{ buffer: Buffer; fileId: string; fileName?: string } | null> {
     const bs = await this.prisma.bidSupplier.findUnique({
       where: { id: bidSupplierId },
       select: { supplierId: true, projectId: true },
@@ -108,8 +106,8 @@ export class PlaintextFetcherService {
       throw new Error(`${which} 文件完整性校验失败：SHA-256 不匹配`);
     }
 
-    // Task 4: 同时返回 fileId（FileAsset.id，== assetId）供 matcher 跳转定位
-    return { buffer, fileId: assetId };
+    // Task 4: 同时返回 fileId（FileAsset.id，== assetId）供 matcher 跳转定位；透传真实文件名供 processFile 按格式分派
+    return { buffer, fileId: assetId, fileName: asset.originalName || undefined };
   }
 
   /**

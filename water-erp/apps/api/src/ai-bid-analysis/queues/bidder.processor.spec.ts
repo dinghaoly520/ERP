@@ -472,6 +472,13 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
         overallComment: 'ok',
       }),
     };
+    const fetcher = {
+      fetchBidderPlaintext: jest
+        .fn()
+        .mockImplementation((_id: unknown, kind: string) =>
+          Promise.resolve({ buffer: Buffer.from(''), fileId: kind === 'technical' ? 'fa-tech' : 'fa-biz' }),
+        ),
+    };
     const module = await Test.createTestingModule({
       providers: [
         BidderProcessor,
@@ -480,13 +487,7 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
         { provide: BidderExtractorService, useValue: extractor },
         {
           provide: PlaintextFetcherService,
-          useValue: {
-            fetchBidderPlaintext: jest
-              .fn()
-              .mockImplementation((_id: unknown, kind: string) =>
-                Promise.resolve({ buffer: Buffer.from(''), fileId: kind === 'technical' ? 'fa-tech' : 'fa-biz' }),
-              ),
-          },
+          useValue: fetcher,
         },
         { provide: SystemDataAggregatorService, useValue: { aggregate: jest.fn().mockResolvedValue({}) } },
         {
@@ -510,7 +511,7 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
       ],
     }).compile();
     const job = { data: { bidderResultId: 'br-1', taskId: 't-1' } } as unknown as Job;
-    return { processor: module.get(BidderProcessor), job, prisma, extractor, matcher, scorer, row };
+    return { processor: module.get(BidderProcessor), job, prisma, extractor, matcher, scorer, fetcher, row };
   }
 
   type UpdateCall = { where: { id: string }; data: Record<string, unknown> };
@@ -840,6 +841,33 @@ describe('BidderProcessor — 标书侧闸门、用量与失败原因', () => {
       expect(failedWrite(prisma).llmUsage).toEqual({
         requirementMatching: MATCH_SNAPSHOT,
       });
+    });
+
+    it('透传真实标书文件名给 processFile；技术标命中 UnsupportedBidFormatError 时确定性落 FAILED 不重抛不耗重试', async () => {
+      const { UnsupportedBidFormatError } = jest.requireActual('../utils/file-processor') as typeof import('../utils/file-processor');
+      const { processor, job, prisma, fetcher } = await build();
+      fetcher.fetchBidderPlaintext.mockImplementation((_id: string, kind: string) =>
+        Promise.resolve({
+          buffer: Buffer.from(kind),
+          fileId: `f-${kind}`,
+          fileName: kind === 'technical' ? '历史压缩标书.zip' : '商务标.pdf',
+        }),
+      );
+      processFileMock.mockImplementationOnce(async () => {
+        throw new UnsupportedBidFormatError('该文件为压缩包格式，暂不支持自动解析，请查阅原始文件');
+      });
+
+      const res = await processor.process(job);
+
+      expect(processFileMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        '历史压缩标书.zip',
+        1_000_000,
+        { source: 'AI 辅助评标·投标文件', docName: '测试供应商·技术标' },
+      );
+      expect(res).toEqual({ skipped: true, bidderResultId: 'br-1', reason: 'unsupported_format' });
+      expect(failedWrite(prisma).failureReason).toBe('该文件为压缩包格式，暂不支持自动解析，请查阅原始文件');
     });
   });
 });
