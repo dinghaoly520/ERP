@@ -919,12 +919,18 @@ export function setOpeningFieldConfig(
   return api.put<{ fields: OpeningFieldDef[] }>(`/bid/projects/${projectId}/opening-field-config`, body);
 }
 
+/** 开标记录模板导出列定义（与后端 bid.service.ts 监管 CSV 导出对齐） */
+export interface OpeningExportColumn {
+  key: string;
+  label: string;
+}
+
 /** 通用工作模板（A-115）：kind=opening_record 开标记录（content.fields 唱标字段 + 既有 content.columns 导出列）｜evaluation 评标 */
 export interface WorkTemplateRef {
   id: string;
   kind: string;
   name: string;
-  content: { columns?: string[]; fields?: OpeningFieldDef[] };
+  content: { columns?: OpeningExportColumn[]; fields?: OpeningFieldDef[] };
   isActive: boolean;
   createdBy: string | null;
   createdAt: string;
@@ -937,12 +943,12 @@ export function listWorkTemplates(kind: string) {
 }
 
 /** 新建模板；同 kind 同名 → 400 TEMPLATE_DUPLICATE；opening_record 含 fields 时走形状校验 */
-export function createWorkTemplate(body: { kind: string; name: string; content: { columns?: string[]; fields?: OpeningFieldDef[] } }) {
+export function createWorkTemplate(body: { kind: string; name: string; content: { columns?: OpeningExportColumn[]; fields?: OpeningFieldDef[] } }) {
   return api.post<WorkTemplateRef>('/work-templates', body);
 }
 
 /** 修改模板（name/content；kind 不可改）。content 整体替换——保留既有 columns 须随 body 带回 */
-export function updateWorkTemplate(id: string, body: { name?: string; content: { columns?: string[]; fields?: OpeningFieldDef[] } }) {
+export function updateWorkTemplate(id: string, body: { name?: string; content: { columns?: OpeningExportColumn[]; fields?: OpeningFieldDef[] } }) {
   return api.patch<WorkTemplateRef>(`/work-templates/${id}`, body);
 }
 
