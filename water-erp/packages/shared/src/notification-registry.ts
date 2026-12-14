@@ -132,7 +132,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
     channels: IN_APP,
     render: ctx => ({
       title: `项目${ctx.projectName}已启动评标`,
-      content: `您被指派的评标项目「${ctx.projectName}」已启动，请登录专家门户查看投标文件并完成独立评分。`,
+      content: `您被指派的评标项目「${ctx.projectName}」已启动，请登录专家门户完成独立评分。`,
     }),
     link: ctx => LINKS.expertEvaluate(String(ctx.projectId)),
   },
@@ -341,7 +341,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
     channels: IN_APP,
     render: ctx => ({
       title: `投标即将截止：${ctx.projectName}`,
-      content: `项目「${ctx.projectName}」投标将于 ${ctx.deadline} 截止，请尽快提交投标文件。`,
+      content: `项目「${ctx.projectName}」投标将于 ${ctx.deadline} 截止，请尽快投递。`,
     }),
     link: () => LINKS.supplierDashboard(),
   },
@@ -484,7 +484,7 @@ const BID_SPECS: NotificationTypeSpec[] = [
   // dual-v3 投标递交知会指派主持人；文案在产生点（项目名+供应商名+版次），链接=主持端开标任务板
   {
     code: 'BID_SUBMITTED_V3',
-    label: '投标递交',
+    label: '投递知会',
     domain: 'bid',
     icon: 'FileUp',
     tone: 'blue',
@@ -518,7 +518,7 @@ const EXPERT_SPECS: NotificationTypeSpec[] = [
     audiences: [{ kind: 'SUBJECT_USER' }],
     channels: IN_APP,
     render: ctx => ({
-      title: `项目${ctx.projectName}评审报告已重开`,
+      title: `项目${ctx.projectName}评标报告已重开`,
       content: String(ctx.content),
     }),
     link: ctx => LINKS.expertEvaluate(String(ctx.projectId)),
@@ -629,7 +629,7 @@ const SYSTEM_SPECS: NotificationTypeSpec[] = [
   // 2026-10-29 更正：tender-clarification.service 澄清文件发布仍活跃产生（本项目已下载供应商），
   // 此前误标 deprecated（同 SELECTION_NOTIFY 先例）；收件策略词表无「已下载供应商」kind，挂起待议
   // 2026-11-02 降待阅：查看下载型知会，无处理动作
-  { code: 'CLARIFICATION', label: '澄清答疑', domain: 'bid', icon: 'MessageCircle', tone: 'purple', actionable: false, audiences: LEGACY('tender-clarification 产生：本项目已下载供应商'), channels: IN_APP },
+  { code: 'CLARIFICATION', label: '澄清说明', domain: 'bid', icon: 'MessageCircle', tone: 'purple', actionable: false, audiences: LEGACY('tender-clarification 产生：本项目已下载供应商'), channels: IN_APP },
   // 评标现场安全预警（2026-10-13 补登记：产生点直写小写 'security'——口令连错锁定/
   // 跨项目双活跃拦截/冒名登录线索，notifyAdmins 发平台 admin 核实；处置=查看后线下核实，
   // 不设 actionable 维持既有待阅分段）
