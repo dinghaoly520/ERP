@@ -7602,15 +7602,21 @@ ${JSON.stringify(algorithmResult, null, 2)}
     return '';
   }
 
-  /** 从采购文件正文中提取开标/投标截止时间。procurementMethod 用于适配不同采购方式的时间表述。 */
+  /**
+   * 从采购文件正文中提取开标/投标截止/商谈时间。procurementMethod 用于适配不同采购方式的时间表述
+   * （直接采购 2026-12-14 起模板标签为「递交截止及商谈时间」，原「开标时间」「递交和谈判时间」，正则新旧都认）。
+   */
   private extractBidOpeningTimeFromText(text: string, procurementMethod?: string): string | null {
     const isDirect = procurementMethod === '直接采购';
     const isNegotiationOrInquiry = procurementMethod === '谈判采购' || procurementMethod === '询比采购';
 
-    // 直接采购：2026-09-09 起模板标签统一为「开标时间」（原「递交和谈判时间」），正则须两者都认
+    // 直接采购：2026-12-14 起模板标签为「递交截止及商谈时间」（2026-09-09～12-14 为「开标时间」，
+    // 更早为「递交和谈判时间」——「谈判」改「商谈」以与谈判采购区隔），正则新旧标签都认，存量文档仍要解析
     // 谈判/询比：文档使用"递交及谈判时间"、"响应截止及谈判时间"等
     const patterns: RegExp[] = isDirect
       ? [
+          /递交截止及商谈时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
+          /商谈时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
           /开标时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
           /递交[及和]谈判时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
           /谈判时间[：:]\s*(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日[\s\d:时分]*)/,
@@ -7634,9 +7640,9 @@ ${JSON.stringify(algorithmResult, null, 2)}
       }
     }
 
-    // Fallbacks: 适配不同采购方式的关键词（直接采购含 2026-09-09 起新标签「开标时间」）
+    // Fallbacks: 适配不同采购方式的关键词（直接采购 2026-12-14 起模板标签为「递交截止及商谈时间」，原「开标时间」「递交和谈判时间」，新旧都认）
     const timeKeywords = isDirect
-      ? '开标时间|递交和谈判时间|递交及谈判时间|谈判时间|递交时间'
+      ? '递交截止及商谈时间|商谈时间|开标时间|递交和谈判时间|递交及谈判时间|谈判时间|递交时间'
       : (isNegotiationOrInquiry ? '递交[及和]谈判|谈判时间|递交时间|开标时间|投标截止|响应文件提交截止' : '开标时间|投标截止时间|响应文件提交截止时间');
 
     // Fallback 1: standalone date pattern near time keyword

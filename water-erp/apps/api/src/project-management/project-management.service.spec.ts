@@ -4110,4 +4110,23 @@ describe('listBidProjectRefs 公告闸字段（2026-10-23 统一流）', () => {
       await expect(service.getAttachmentFile('att-1')).resolves.toMatchObject({ mimeType: 'application/octet-stream', buffer: Buffer.alloc(0) });
     });
   });
+
+  describe('extractBidOpeningTimeFromText 直接采购商谈时间标签（2026-12-14 模板改词）', () => {
+    const extract = (service: ProjectManagementService, text: string, method?: string) =>
+      (service as unknown as {
+        extractBidOpeningTimeFromText: (t: string, m?: string) => string | null;
+      }).extractBidOpeningTimeFromText(text, method);
+
+    it('直接采购正文含「递交截止及商谈时间：2026 年 12 月 20 日 9:30」时能解析出该时间', () => {
+      const { service } = makeService();
+      const text = '一、采购概况\n递交截止及商谈时间：2026 年 12 月 20 日 9:30\n商谈地点：成都市';
+      expect(extract(service, text, '直接采购')).toBe('2026年12月20日9:30');
+    });
+
+    it('直接采购正文含「商谈时间：…」时也能解析出该时间', () => {
+      const { service } = makeService();
+      const text = '一、商谈安排\n商谈时间：2026 年 12 月 20 日 14:30\n商谈地点：成都市';
+      expect(extract(service, text, '直接采购')).toBe('2026年12月20日14:30');
+    });
+  });
 });
