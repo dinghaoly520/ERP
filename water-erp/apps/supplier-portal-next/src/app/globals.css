@@ -1690,6 +1690,13 @@ select.workbench-input {
   --warning: oklch(0.72 0.15 72);
   --danger:  oklch(0.62 0.21 27);
 
+  /* 136v（2026-12-14 用户裁定 A）：深色文字令牌对——--success/--warning 作文字色在白底只有
+     3.15/2.55:1（AA 4.5 以下，小字更严），浅 tint 底上更低；文字一律取 -text 对，图标/底色/
+     边框照旧用原令牌。全底实测：白/surface/soft tint 上 6.2–7.3:1。136s 已落的字面深值
+     （#015d2d/#895700/#7a4d00）不动，两套并存、令牌为后续正路。 */
+  --success-text: #006731;
+  --warning-text: #7a4d00;
+
   --surface: oklch(0.985 0.005 258);
   --glass: oklch(0.995 0.004 258 / 0.5);
 

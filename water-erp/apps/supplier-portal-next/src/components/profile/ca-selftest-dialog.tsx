@@ -160,7 +160,7 @@ export function CaSelftestDialog({ trigger, onRefresh }: {
           </div>
         )}
 
-        <div className="mt-4 flex items-start gap-2 rounded-[10px] bg-[var(--warning-soft)] px-3 py-2.5 text-xs text-[var(--warning)]">
+        <div className="mt-4 flex items-start gap-2 rounded-[10px] bg-[var(--warning-soft)] px-3 py-2.5 text-xs text-[var(--warning-text)]">
           <TriangleAlert size={13} className="mt-0.5 shrink-0" strokeWidth={1.9} />
           <span>自检只检查这台电脑上的 U盾能不能连接、读证书、签名和加解密。证书是否有效由平台在登录或绑定时核验：自检通过，不等于一定能通过平台验证。</span>
         </div>

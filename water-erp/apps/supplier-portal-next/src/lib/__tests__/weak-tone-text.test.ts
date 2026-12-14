@@ -217,3 +217,71 @@ test('announcements.css：文字 color 声明里不许出现修掉的那批浅�
   }
   assert.deepEqual(found, [], `announcements.css 的文字色里还有修掉的浅色（${[...new Set(found)].join('、')}）`);
 });
+
+/* ═══ 136v（2026-12-14 用户裁定 A）：个人中心 --success/--warning 令牌取色文字的整面收口 ═══
+ * 现状：profile.css 约 20 条 color: var(--success/--warning)（白底 3.15 / 2.55，浅底更低），
+ * 证书页横幅 text-[var(--warning)] 同族。裁定 A＝门户加一对深色文字令牌整面替换：
+ *   --success-text: #006731（白底 7.04 / --surface 6.74 / success-soft 12% 上 6.24）
+ *   --warning-text: #7a4d00（白底 7.27 / warning-soft 14% 上 6.47 / 8% tint 上 6.81）
+ * 136s 已落的字面深值（#015d2d/#895700 等）不动——两套并存，令牌为后续正路。
+ * 图标按 136s 口径保留色调（横幅三角、Landmark、selftest 勾/警图标不换）。 */
+const globalsCss = read('../../app/globals.css');
+const profileCss = read('../../styles/pages/profile.css');
+
+test('136v：globals.css 定义深色文字令牌对，且落在定义 --success/--warning 的生效 :root 层', () => {
+  // 门户双 :root 层——后层赢（先例：改第一层无效）；令牌必须与 --success/--warning 同层
+  const roots = globalsCss.match(/:root\s*\{[^}]*\}/g) ?? [];
+  const layers = roots.filter((b) => /--success:\s*oklch/.test(b));
+  assert.ok(layers.length >= 1, 'globals.css 里找不到定义 --success 的 :root 层');
+  const winning = layers[layers.length - 1];
+  assert.ok(/--success-text:\s*#006731/.test(winning), '生效 :root 层应定义 --success-text: #006731（全底 ≥6.2:1）');
+  assert.ok(/--warning-text:\s*#7a4d00/.test(winning), '生效 :root 层应定义 --warning-text: #7a4d00（全底 ≥6.4:1）');
+});
+
+test('136v：profile.css 文字色不再直接取 --success/--warning（整面换 -text 令牌）', () => {
+  const offenders = [...profileCss.matchAll(/(?<![\w-])color\s*:\s*var\(--(?:success|warning)\)/g)].map((m) => m[0]);
+  assert.deepEqual(offenders, [], `profile.css 还有 ${offenders.length} 处 color: var(--success/--warning)（白底 2.55–3.15:1）——应换 var(--success-text/--warning-text)`);
+});
+
+test('136v：profile.css 深色文字令牌用量 ≥ 19（防只改零星几处）', () => {
+  const used = (profileCss.match(/(?<![\w-])color\s*:\s*var\(--(?:success|warning)-text\)/g) ?? []).length;
+  assert.ok(used >= 19, `profile.css 应用 -text 令牌的文字规则应 ≥19（实得 ${used}）`);
+});
+
+test('136v：profile.css 关键选择器逐个锁值', () => {
+  const locks: Array<[string, string]> = [
+    ['.crp-ft-h.ok', 'var(--success-text)'],            // 弹窗页脚提示（136s 实测 3.15）
+    ['.crp-cc-hint', 'var(--warning-text)'],            // 联系人提示小字（136s 实测 2.4，11px）
+    ['.qual-status-badge.approved', 'var(--success-text)'],
+    ['.qual-status-badge.pending', 'var(--warning-text)'],
+    ['.reason-card.warning', 'var(--warning-text)'],
+  ];
+  for (const [sel, want] of locks) {
+    assert.equal(colorOf(profileCss, sel), want, `profile.css 的 ${sel} 文字色应是 ${want}`);
+  }
+});
+
+test('136v：证书页横幅与 CA 组件的文字换 -text 令牌（图标按口径保留色调）', () => {
+  // [文件, 允许剩余的 text-[var(--warning)] 次数, 允许剩余的 text-[var(--success)] 次数, 应出现的 -text 写法]
+  const expects: Array<[string, number, number, string]> = [
+    ['../../app/(main)/profile/ukey/page.tsx', 0, 0, 'text-[var(--warning-text)]'],            // 横幅整句文字
+    ['../../components/profile/ca-selftest-dialog.tsx', 1, 1, 'text-[var(--warning-text)]'],   // 勾/警两图标保留，横幅文字换
+    ['../../components/ca-login-card.tsx', 0, 0, 'text-[var(--success-text)]'],                // 「已绑定」状态行文字
+    ['../../components/ca-binding-wizard.tsx', 0, 0, 'text-[var(--success-text)]'],            // 绑定面板状态行（expired 分支用 warning-text）
+  ];
+  for (const [rel, warnMax, succMax, mustHave] of expects) {
+    const src = read(rel);
+    const warn = (src.match(/text-\[var\(--warning\)\]/g) ?? []).length;
+    const succ = (src.match(/text-\[var\(--success\)\]/g) ?? []).length;
+    assert.ok(warn <= warnMax, `${rel}：text-[var(--warning)] 应 ≤${warnMax}（实得 ${warn}）——文字要换 -text 令牌，仅图标保留`);
+    assert.ok(succ <= succMax, `${rel}：text-[var(--success)] 应 ≤${succMax}（实得 ${succ}）——同上`);
+    assert.ok(src.includes(mustHave), `${rel}：应出现 ${mustHave}`);
+  }
+  // 绑定向导过期分支显式用 warning-text（expired ? warning-text : success-text）
+  const wizard = read('../../components/ca-binding-wizard.tsx');
+  assert.ok(wizard.includes('text-[var(--warning-text)]'), 'ca-binding-wizard 过期分支应写 text-[var(--warning-text)]');
+  // 个人中心主页：横幅三角图标（warning）与 Landmark 图标（success）保留色调，文字早在 136s 已改 #895700
+  const profile = read('../../app/(main)/profile/page.tsx');
+  assert.equal((profile.match(/text-\[var\(--warning\)\]/g) ?? []).length, 1, 'profile 主页 text-[var(--warning)] 应只剩横幅三角图标 1 处');
+  assert.equal((profile.match(/text-\[var\(--success\)\]/g) ?? []).length, 1, 'profile 主页 text-[var(--success)] 应只剩 Landmark 图标 1 处');
+});
