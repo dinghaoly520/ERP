@@ -1,6 +1,6 @@
 // Shared file→text helper used by controller, TenderProcessor, and BidderProcessor
 import * as mammoth from 'mammoth';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { TenderPage } from '../types';
 import { OCR_UNLIMITED_PAGES, OcrLogLabel, OcrService } from '../../local-ai/ocr.service';
 
@@ -57,22 +57,48 @@ export async function fillSparsePages(
 }
 
 /**
- * 尝试用 pdftotext 从 PDF 文本层提取文字（数字 PDF 秒级，比逐页 RapidOCR 快几个量级）。
- * 文本层过少（扫描件/纯图像 PDF）或工具不可用时返回 null，由调用方 fallback 到 OCR。
+ * 尝试用异步 pdftotext 从 PDF 文本层提取文字（数字 PDF 秒级，比逐页 RapidOCR 快几个量级；
+ * 异步 execFile 不阻塞 API/Worker 事件循环，避免 BullMQ 并发作业失锁或心跳卡死）。
+ * 文本层过少（扫描件/纯图像 PDF）或工具不可用/超时时返回 null，由调用方 fallback 到 OCR。
  */
-function tryPdfTextLayer(buffer: Buffer): string | null {
-  try {
-    const out = execFileSync('pdftotext', ['-layout', '-', '-'], {
-      input: buffer,
-      maxBuffer: 32 * 1024 * 1024,
-      timeout: 180_000, // 加密/损坏 PDF 交 poppler 可能卡死，限时强制返回降级 OCR（500MB/800页大件 60s 不够，2026-11-05）
-    });
-    const text = out.toString('utf8');
-    return text && text.trim().length > 500 ? text : null;
-  } catch (e) {
-    console.warn('[file-processor] pdftotext 不可用，降级 OCR（性能显著下降）:', (e as Error).message);
-    return null;
-  }
+function tryPdfTextLayer(buffer: Buffer): Promise<string | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: string | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    try {
+      const child = execFile(
+        'pdftotext',
+        ['-layout', '-', '-'],
+        {
+          encoding: 'buffer',
+          maxBuffer: 32 * 1024 * 1024,
+          timeout: 180_000, // 加密/损坏 PDF 交 poppler 可能卡死，限时强杀并降级 OCR（500MB/800页大件 60s 不够）
+          killSignal: 'SIGKILL',
+        },
+        (err, stdout) => {
+          if (err) {
+            console.warn('[file-processor] pdftotext 不可用或超时，降级 OCR（性能显著下降）:', err.message);
+            finish(null);
+            return;
+          }
+          const text = Buffer.isBuffer(stdout) ? stdout.toString('utf8') : String(stdout ?? '');
+          finish(text && text.trim().length > 500 ? text : null);
+        },
+      );
+      if (child?.stdin) {
+        // 子进程对损坏/非 PDF 早退时写入 stdin 会触发 EPIPE，必须吞掉防止进程未捕获崩溃
+        child.stdin.on('error', () => {});
+        child.stdin.end(buffer);
+      }
+    } catch (e) {
+      console.warn('[file-processor] pdftotext 不可用或超时，降级 OCR（性能显著下降）:', (e as Error).message);
+      finish(null);
+    }
+  });
 }
 
 export async function processFile(
@@ -102,7 +128,7 @@ export async function processFile(
 
   // PDF（数字版）— 优先 pdftotext 提文本层，秒级返回；文本层缺失才 fallback OCR
   if (ext === 'pdf') {
-    const textLayer = tryPdfTextLayer(buffer);
+    const textLayer = await tryPdfTextLayer(buffer);
     if (textLayer) {
       // 文字层按页切开，pages 是唯一真源（text 由它拼出）。夹着扫描页（封面、盖章页）时，
       // 这些页的文字层不足 100 字——交给识别服务只补这几页；此前整页丢失且没有任何提示。

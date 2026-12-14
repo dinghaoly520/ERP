@@ -46,7 +46,11 @@ const TENDER_USAGE_STAGE = 'tenderExtraction';
 const tenderUsageWrite = (existing: unknown, snapshot: UsageSnapshot): Prisma.InputJsonValue =>
   mergeStageUsage(existing, TENDER_USAGE_STAGE, snapshot) as Prisma.InputJsonValue;
 
-@Processor(QUEUE_NAMES.TENDER_PROCESSING)
+// lockDuration 10min（与 BidderProcessor 同口径）——避免大采购文件 OCR / 分块条款提取期间
+// 触发 BullMQ 默认 30s 锁超时重投。
+@Processor(QUEUE_NAMES.TENDER_PROCESSING, {
+  lockDuration: 600000,
+})
 export class TenderProcessor extends WorkerHost {
   private readonly logger = new Logger(TenderProcessor.name);
 

@@ -1,5 +1,6 @@
 // apps/api/src/ai-bid-analysis/utils/file-processor.spec.ts
-import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { execFile } from 'node:child_process';
 import { OCR_UNLIMITED_PAGES, OcrService } from '../../local-ai/ocr.service';
 import {
   SPARSE_PAGE_MIN_CHARS,
@@ -9,8 +10,23 @@ import {
   splitTextLayerToPages,
 } from './file-processor';
 
-jest.mock('node:child_process', () => ({ execFileSync: jest.fn() }));
-const layer = (text: string) => (execFileSync as jest.Mock).mockReturnValue(Buffer.from(text));
+jest.mock('node:child_process', () => ({ execFile: jest.fn() }));
+const makeMockChild = () => {
+  const stdin = Object.assign(new EventEmitter(), {
+    end: jest.fn(),
+  });
+  return { stdin };
+};
+const layer = (text: string) => {
+  const child = makeMockChild();
+  (execFile as unknown as jest.Mock).mockImplementation(
+    (_cmd: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: Buffer) => void) => {
+      queueMicrotask(() => cb(null, Buffer.from(text)));
+      return child;
+    },
+  );
+  return child;
+};
 const para = '字'.repeat(300); // 一页正文，远超 100 字
 const ocrStub = (pages: Array<{ page: number; text: string }>) =>
   ({
@@ -200,5 +216,77 @@ describe('processFile / fillSparsePages 来源与显示名透传（2026-12-11 �
     } as unknown as OcrService;
     await processFile(ocr, Buffer.from('png'), 'a.png', OCR_UNLIMITED_PAGES, opts);
     expect(ocr.ocrImage).toHaveBeenCalledWith(expect.any(Buffer), '', 'a.png', opts);
+  });
+});
+
+describe('processFile：异步 pdftotext 不阻塞事件循环且容错 EPIPE/超时', () => {
+  it('pdftotext 异步执行期间事件循环定时器照常触发，并通过 stdin 写入原 PDF 与配置 SIGKILL', async () => {
+    const pdfBuf = Buffer.from('%PDF-1.7\nbody');
+    const child = makeMockChild();
+    let capturedOpts: Record<string, unknown> | undefined;
+    let timerFiredWhilePending = false;
+
+    (execFile as unknown as jest.Mock).mockImplementation(
+      (cmd: string, args: string[], opts: Record<string, unknown>, cb: (err: Error | null, stdout: Buffer) => void) => {
+        expect(cmd).toBe('pdftotext');
+        expect(args).toEqual(['-layout', '-', '-']);
+        capturedOpts = opts;
+        setTimeout(() => {
+          cb(null, Buffer.from(`${para}\f${para}\f`));
+        }, 30);
+        return child;
+      },
+    );
+
+    const pending = processFile(ocrStub([]), pdfBuf, 'tender.pdf');
+    await new Promise<void>((resolve) => {
+      setTimeout(() => {
+        timerFiredWhilePending = true;
+        resolve();
+      }, 5);
+    });
+    const res = await pending;
+
+    expect(timerFiredWhilePending).toBe(true);
+    expect(child.stdin.end).toHaveBeenCalledWith(pdfBuf);
+    expect(capturedOpts).toMatchObject({
+      encoding: 'buffer',
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: 180_000,
+      killSignal: 'SIGKILL',
+    });
+    expect(res.pageCount).toBe(2);
+  });
+
+  it('pdftotext 早退触发 child.stdin EPIPE 时不抛未捕获异常并平滑降级 OCR', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const child = makeMockChild();
+      child.stdin.end.mockImplementation(() => {
+        const epipe = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+        child.stdin.emit('error', epipe);
+      });
+      (execFile as unknown as jest.Mock).mockImplementation(
+        (_cmd: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: Buffer) => void) => {
+          queueMicrotask(() => cb(new Error('pdftotext exited 1'), Buffer.alloc(0)));
+          return child;
+        },
+      );
+
+      const ocr = {
+        ocrPdf: jest.fn().mockResolvedValue({
+          text: '降级 OCR 文字',
+          pageCount: 1,
+          processedPages: 1,
+          pages: [{ page: 1, text: '降级 OCR 文字' }],
+        }),
+      } as unknown as OcrService;
+      const res = await processFile(ocr, Buffer.from('%PDF-corrupt'), 'bad.pdf');
+      expect(child.stdin.end).toHaveBeenCalledTimes(1);
+      expect(ocr.ocrPdf).toHaveBeenCalledTimes(1);
+      expect(res.text).toBe('降级 OCR 文字');
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

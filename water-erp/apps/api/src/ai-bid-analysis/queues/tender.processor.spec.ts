@@ -499,4 +499,13 @@ describe('TenderProcessor', () => {
       expect(String(failed(prisma).failureReason)).toContain('读取招标文件');
     });
   });
+
+  describe('BullMQ worker 锁时长配置', () => {
+    it('TenderProcessor 配置 lockDuration >= 600000ms（避免大文件 OCR/提取期间 30s 默认锁超时重投）', () => {
+      const workerMeta = Reflect.getMetadata('bullmq:worker_metadata', TenderProcessor) as
+        | { lockDuration?: number }
+        | undefined;
+      expect(workerMeta?.lockDuration).toBeGreaterThanOrEqual(600_000);
+    });
+  });
 });
