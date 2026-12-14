@@ -390,3 +390,21 @@ test('136v四批：守卫正则钉住——元素选择器伪类（a:hover）也
   const flagged = scanMisuse(sample).map((s) => s.split(':')[0]);
   assert.deepEqual(flagged, ['border-color'], 'a:hover/嵌套选择器/::placeholder 的 color: 不误报；border-color（有意拦）仍被抓');
 });
+
+/* ═══ 136w（2026-12-14 用户裁定 A＋拆类）：大厅分组标题窄带加深与 .meta 撞名拆除 ═══ */
+test('136w：分组标题行字色加深到 #5d6e87（4.83:1）——仍弱于法定行标签 #5a6d8a 4.99', () => {
+  assert.equal(colorOf(openingCss, '.hall-desc .hall-desc__group th'), '#5d6e87', '「其他唱标字段」分组标题（11px 小字）应加深到窄带值 #5d6e87（原 #8a97ab 2.75:1）');
+  // 法定行标签不动（4.99 达标）——分组标题须仍弱于它（层级：字色＋11px＋居中＋浅底多线索）
+  assert.equal(colorOf(openingCss, '.hall-desc th'), '#5a6d8a', '法定行标签维持 #5a6d8a（4.99，分组标题 4.83 仍弱于它）');
+});
+
+test('136w：大厅标题栏容器拆类 hall-card__meta——不再吃到聊天面板 .meta 的 11px/fg-2/margin', () => {
+  const hall = read('../../app/(main)/my-bids/[projectId]/opening-hall/page.tsx');
+  assert.equal((hall.match(/className="meta"/g) ?? []).length, 0, '大厅页不应再用裸 .meta 容器（被 bid-components.css 聊天面板同名规则压上 11px 字号）');
+  assert.ok(hall.includes('className="hall-card__meta"'), '标题栏容器应改用 hall-card__meta');
+  const rule = /\.hall-card__meta\s*\{[^}]*\}/.exec(openingCss)?.[0];
+  assert.ok(rule, 'opening.css 应有 .hall-card__meta 规则');
+  assert.ok(/display:\s*flex/.test(rule) && /gap:\s*10px/.test(rule), '拆出的规则保留原布局声明（flex/gap 10px，零视觉变化）');
+  // 聊天面板自己的 .meta 不动（136s 已锁 fg-2）
+  assert.equal(colorOf(bidComponentsCss, '.meta'), 'var(--fg-2)');
+});

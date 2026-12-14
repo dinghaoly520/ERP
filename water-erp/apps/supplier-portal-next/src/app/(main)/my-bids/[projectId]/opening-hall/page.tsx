@@ -357,7 +357,7 @@ export default function OpeningHallPage() {
           <header className="hall-card__header">
             <div className="head">
               <span className="name">{project?.name || "加载中…"}</span>
-              <div className="meta">
+              <div className="hall-card__meta">
                 {/* C9（第四波）：解密窗口剩余倒计时——数据源同端 getProject.openingSession（旧实现不显示，供应商只能干等窗口状态） */}
                 {isOpening && (project as any)?.openingSession?.decryptWindowEnd && (
                   <span className="presence">
