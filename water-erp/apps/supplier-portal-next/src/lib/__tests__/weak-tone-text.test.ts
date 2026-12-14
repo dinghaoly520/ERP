@@ -379,9 +379,10 @@ test('136v四批：资质类型名文字经 --ct 取深色（dot 图标/进度�
   assert.equal(colorOf(profileCss, '.qual-type-label'), 'var(--ct, var(--c, var(--muted-foreground)))', '.qual-type-label（12px/700 类型名）应优先 --ct');
   assert.equal(colorOf(profileCss, '.qc-t'), 'var(--ct, var(--c))', '.qc-t（11px/700 类型名·紧凑卡）应优先 --ct');
   const quals = read('../../components/profile/qualifications.tsx');
-  // 两个含类型名文字的挂载块传 --ct；两处 timeline-fill（纯背景）不传
-  assert.ok(quals.includes('"--c": meta.value, "--ct": meta.text'), 'qual-card-head-left 挂载应同时传 --c 与 --ct');
-  assert.ok(quals.includes('"--c": meta.value } as React.CSSProperties}>\n          <span className="qc-d">') || (quals.match(/"--ct": meta\.text/g) ?? []).length === 2, 'qc-hl 挂载也应传 --ct（--ct 传参恰 2 处）');
+  // 两个含类型名文字的挂载块（qual-card-head-left / qc-hl）都传 --ct；两处 timeline-fill（纯背景）不传。
+  // 只按计数锁——四批终审：曾用「旧形态字符串 || 计数」析取，旧形态析取项恰在删 --ct 的变异下变真，变异存活
+  assert.equal((quals.match(/"--ct": meta\.text/g) ?? []).length, 2, '--ct 传参应恰 2 处（qual-card-head-left 与 qc-hl；删任一处即红）');
+  assert.ok(quals.includes('"--c": meta.value, "--ct": meta.text'), '挂载写法应为 { "--c": meta.value, "--ct": meta.text }');
 });
 
 test('136v四批：守卫正则钉住——元素选择器伪类（a:hover）也不误报、值含 { 的选择器段不误报', () => {
