@@ -610,14 +610,17 @@ export class UploadService implements OnModuleInit {
           }
         }
       }
-      // 采购邀请书（general/invitation/{业务编号}/{ts}.docx）：该编号项目的受邀供应商可预览
+      // 采购邀请书（general/invitation/{业务编号}/{ts}.docx）：该编号项目的受邀供应商可预览。
+      // 136t：键里的编号按「BP 编号 ∪ PMI 编号」双路解析——导出键取投标项目编号（invitation-letter
+      // 导出侧 bp?.projectCode ?? pmi?.projectCode），多轮再采第 2 轮起带 -Rn 后缀、亦有 BP 无 PMI
+      // 挂载的形态；页面侧 resolveAnnouncementCodes 本就双编号 OR 查询，这里对齐（仍要求本人名册行）
       if (asset.key?.startsWith('general/invitation/')) {
         const bizCode = asset.key.split('/')[2];
         if (bizCode) {
           const invited = await this.prisma.bidSupplier.findFirst({
             where: {
               supplierId: supplier.id,
-              project: { projectManagementItem: { projectCode: bizCode } },
+              project: { OR: [{ projectCode: bizCode }, { projectManagementItem: { projectCode: bizCode } }] },
             },
             select: { id: true },
           });
