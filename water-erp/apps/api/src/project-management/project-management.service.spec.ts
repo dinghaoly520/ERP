@@ -2365,7 +2365,8 @@ describe('ProjectManagementService', () => {
       prisma.announcement = { findFirst: jest.fn() };
       prisma.bidProject = { findFirst: jest.fn(), create: jest.fn().mockImplementation(({ data }: any) => ({ ...data })), count: jest.fn().mockResolvedValue(0), findUnique: jest.fn().mockResolvedValue(null) };
       prisma.invitationRsvp = { findMany: jest.fn().mockResolvedValue([{ supplierId: 's1', supplierName: '甲公司' }]) };
-      prisma.bidSupplier = { upsert: jest.fn().mockResolvedValue({}) };
+      prisma.bidSupplier = { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) };
+      prisma.supplier = { findUnique: jest.fn().mockResolvedValue({ name: '甲公司' }) };
       mockItem(prisma, { bidOpeningTime: null, initiationDate: null });
 
       await service.ensureBidProject('pm-01');
@@ -2373,6 +2374,32 @@ describe('ProjectManagementService', () => {
       expect(prisma.bidSupplier.upsert).toHaveBeenCalledWith(expect.objectContaining({
         where: { projectId_supplierName: expect.objectContaining({ supplierName: '甲公司' }) },
         create: expect.objectContaining({ supplierId: 's1', supplierName: '甲公司' }),
+      }));
+    });
+
+    it('136x：同一供应商新旧名两条 ACCEPTED 回执 → 只建一行（先按 supplierId 查重，不按快照名重复 upsert）', async () => {
+      const { service, prisma } = makeService();
+      prisma.announcement = { findFirst: jest.fn() };
+      prisma.bidProject = { findFirst: jest.fn(), create: jest.fn().mockImplementation(({ data }: any) => ({ ...data })), count: jest.fn().mockResolvedValue(0), findUnique: jest.fn().mockResolvedValue(null) };
+      // 改名后重邀：两条回执快照名不同、supplierId 相同
+      prisma.invitationRsvp = { findMany: jest.fn().mockResolvedValue([
+        { supplierId: 's1', supplierName: '甲公司旧名' },
+        { supplierId: 's1', supplierName: '甲公司新名' },
+      ]) };
+      // 第一条查无行→建行；第二条查到本循环刚建的行→跳过
+      prisma.bidSupplier = {
+        findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'bs-1' }),
+        upsert: jest.fn().mockResolvedValue({}),
+      };
+      prisma.supplier = { findUnique: jest.fn().mockResolvedValue({ name: '甲公司新名' }) };
+      mockItem(prisma, { bidOpeningTime: null, initiationDate: null });
+
+      await service.ensureBidProject('pm-01');
+
+      expect(prisma.bidSupplier.upsert).toHaveBeenCalledTimes(1);
+      // 用供应商现名建行，不信任回执快照旧名
+      expect(prisma.bidSupplier.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ supplierId: 's1', supplierName: '甲公司新名' }),
       }));
     });
 

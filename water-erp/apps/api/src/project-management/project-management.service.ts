@@ -823,9 +823,21 @@ export class ProjectManagementService {
       });
       for (const r of accepted) {
         if (!r.supplierId) continue;
+        // 136x：先按 supplierId 查既有行——改名后重邀会产生新旧两条不同快照名的 ACCEPTED 回执，
+        // 纯按名 upsert 会给同一供应商在本循环内造两行（respond() 同款守卫）
+        const existing = await this.prisma.bidSupplier.findFirst({
+          where: { projectId: created.id, supplierId: r.supplierId },
+          select: { id: true },
+        });
+        if (existing) continue;
+        const sup = await this.prisma.supplier.findUnique({
+          where: { id: r.supplierId },
+          select: { name: true },
+        });
+        const freshName = sup?.name ?? r.supplierName;
         await this.prisma.bidSupplier.upsert({
-          where: { projectId_supplierName: { projectId: created.id, supplierName: r.supplierName } },
-          create: { projectId: created.id, supplierId: r.supplierId, supplierName: r.supplierName },
+          where: { projectId_supplierName: { projectId: created.id, supplierName: freshName } },
+          create: { projectId: created.id, supplierId: r.supplierId, supplierName: freshName },
           update: { supplierId: r.supplierId },
         });
       }

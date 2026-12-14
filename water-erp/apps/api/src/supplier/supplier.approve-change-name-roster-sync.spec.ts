@@ -69,4 +69,15 @@ describe('SupplierService.approveChange(name)——名册快照同步（136x）'
     // 名册同步只能出现在事务内——直连 prisma 上没有名册写点
     expect(prisma.bidSupplier).toBeUndefined();
   });
+
+  it('名册刷名撞 [projectId, supplierName] 唯一键（P2002）→ 出可读 409 引导人工核对，不裸 500（136x 评审建议3）', async () => {
+    const { Prisma } = await import('@prisma/client');
+    tx.bidSupplier.updateMany.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'test' }),
+    );
+    await expect(service.approveChange('cr1', 'u-admin')).rejects.toMatchObject({
+      status: 409,
+      response: expect.objectContaining({ code: 'ROSTER_NAME_SYNC_COLLISION' }),
+    });
+  });
 });

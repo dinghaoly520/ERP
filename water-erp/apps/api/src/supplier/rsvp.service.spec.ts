@@ -612,6 +612,21 @@ describe('RsvpService 名单同步（拒绝即离场）', () => {
       where: { projectId_supplierName: { projectId: 'BP-1', supplierName: '供应商A' } },
     }));
   });
+
+  it('manualMark 代确认时名册已有该 supplierId 行（旧名残行）→ 跳过 upsert 不造重复行（136x）', async () => {
+    prisma.invitationRsvp.findMany.mockResolvedValue([{ ...baseRow, status: 'DECLINED', respondedAt: new Date(), projectId: 'BP-1' }]);
+    prisma.bidSupplier.findFirst.mockResolvedValue({ id: 'bs-old-name' });
+    await service.manualMark({ projectId: 'BP-1', supplierId: 's1', status: 'ACCEPTED', actorId: 'u-staff', reason: '电话核实确认参加' });
+    expect(prisma.bidSupplier.upsert).not.toHaveBeenCalled();
+  });
+
+  it('manualMark 代确认名册无行 → 用供应商现名建行，不信任回执快照旧名（136x）', async () => {
+    prisma.invitationRsvp.findMany.mockResolvedValue([{ ...baseRow, status: 'DECLINED', supplierName: '供应商A旧名', respondedAt: new Date(), projectId: 'BP-1' }]);
+    await service.manualMark({ projectId: 'BP-1', supplierId: 's1', status: 'ACCEPTED', actorId: 'u-staff', reason: '电话核实确认参加' });
+    expect(prisma.bidSupplier.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { projectId_supplierName: { projectId: 'BP-1', supplierName: '供应商A' } },
+    }));
+  });
 });
 
 /** 名单同步降级（2026-10-23 稳健性审计）：同步是回执副流程——DB 抖错不得向供应商抛错
