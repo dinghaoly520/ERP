@@ -301,7 +301,7 @@ describe('A-136 专家端澄清修改文件', () => {
     expect(r).toMatchObject({ fileName: '澄清二.pdf', mimeType: 'application/pdf', title: '澄清二', version: 2, content: '正文' });
   });
 
-  it('downloadDocForExpert：下载写监督日志（评审专家 / 下载澄清修改文件 / v{version} title）', async () => {
+  it('downloadDocForExpert：下载写监督日志（评标专家 / 下载澄清修改文件 / v{version} title）', async () => {
     (minioClient.getObject as jest.Mock).mockResolvedValue(Readable.from([Buffer.from('x')]));
     const prisma = {
       bidProject: { findUnique: jest.fn().mockResolvedValue({ stage: 'EVALUATING' }) }, // 2026-10-21 收紧：启动闸取库
@@ -313,7 +313,7 @@ describe('A-136 专家端澄清修改文件', () => {
     await makeService(prisma).downloadDocForExpert('p1', 'd1', 'u1');
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        projectId: 'p1', role: '评审专家', target: '刘苡池',
+        projectId: 'p1', role: '评标专家', target: '刘苡池',
         action: '下载澄清修改文件', result: 'v2 澄清二', riskFlag: '无',
       }),
     });

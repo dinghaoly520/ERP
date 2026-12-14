@@ -252,7 +252,7 @@ describe('BidService.manualConfirmExpertVerification（R9）', () => {
     });
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        projectId: 'proj-1', role: '评审专家', target: '刘苡池',
+        projectId: 'proj-1', role: '评标专家', target: '刘苡池',
         action: '身份核验降级',
         result: expect.stringContaining('摄像头故障'),
         riskFlag: '关注',
@@ -321,7 +321,7 @@ describe('BidService.rejectExpertVerification（R5 异常登记）', () => {
     expect(r.ok).toBe(true);
     expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        projectId: 'proj-1', role: '评审专家', target: '刘苡池',
+        projectId: 'proj-1', role: '评标专家', target: '刘苡池',
         action: '核验异常',
         result: expect.stringContaining('人证不符：证件照片与本人不符（登记人：陈源远）'),
         riskFlag: '高风险',

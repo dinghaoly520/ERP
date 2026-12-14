@@ -21,8 +21,8 @@ export async function notifySupplierDecryptAttribution(
   kind: 'BIDDER' | 'PLATFORM' | 'RESET_PENDING',
 ) {
   const MESSAGES = {
-    BIDDER: { title: '投标文件解密未完成通知', content: '因投标人原因未完成解密，视为撤销投标文件，保证金依招标文件规定处理。' },
-    PLATFORM: { title: '投标文件解密未完成通知', content: '因平台原因未完成解密，视为撤回投标文件，你有权要求责任方赔偿直接损失。' },
+    BIDDER: { title: '解密未完成通知', content: '因投标人原因未完成解密，视为撤销投标文件，保证金依招标文件规定处理。' },
+    PLATFORM: { title: '解密未完成通知', content: '因平台原因未完成解密，视为撤回投标文件，你有权要求责任方赔偿直接损失。' },
     RESET_PENDING: { title: '解密机会已重置', content: '开标主持人已重置您的解密机会，请重新解密。' },
   } as const;
   try {

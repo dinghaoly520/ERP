@@ -219,7 +219,7 @@ export class BidDecryptService {
           });
         }
         const asset = await this.prisma.fileAsset.findUnique({ where: { id: assetId } });
-        if (!asset) throw new BadRequestException({ error: `投标文件记录缺失: ${assetId}`, code: 'FILE_RECORD_MISSING' });
+        if (!asset) throw new BadRequestException({ error: `投递文件记录缺失: ${assetId}`, code: 'FILE_RECORD_MISSING' });
         // 读密文口径 sealedPath 优先：存量记录的 sealedPath 是旧方式补传（2026-12-07 退役）写入的补传件，没有的回退 key
         const readKey = asset.sealedPath || asset.key;
         const stream = await minioClient.getObject(MINIO_BUCKET, readKey);
@@ -384,7 +384,7 @@ export class BidDecryptService {
       const written: Array<{ role: EnvelopeRole; objectKey: string; innerBytes: number; innerSha256: string }> = [];
       for (const [role, entry] of roles) {
         const asset = await this.prisma.fileAsset.findUnique({ where: { id: entry.assetId } });
-        if (!asset) throw new BadRequestException({ error: `投标文件记录缺失: ${entry.assetId}`, code: 'FILE_RECORD_MISSING' });
+        if (!asset) throw new BadRequestException({ error: `投递文件记录缺失: ${entry.assetId}`, code: 'FILE_RECORD_MISSING' });
         const readKey = asset.sealedPath || asset.key;
         // pass1：C_outer 完整性闸（流式哈希——闸语义/文案与整读版逐字一致，先于任何解密）
         const gateHash = new Sha256Incremental();

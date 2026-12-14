@@ -45,11 +45,11 @@ export function assertOpeningDeadlineRelation(opts: {
   const { openTime, deadline, prev, mode } = opts;
   if (mode === 'frozen') {
     if (prev && deadline.getTime() !== prev.deadline.getTime()) {
-      throw new BadRequestException({ error: '截标时间已固化，不得变更', code: 'DEADLINE_FROZEN' });
+      throw new BadRequestException({ error: '投标截止时间已固化，不得变更', code: 'DEADLINE_FROZEN' });
     }
     if (openTime.getTime() < deadline.getTime() + BID_DEADLINE_BEFORE_OPENING_MS) {
       throw new BadRequestException({
-        error: `开标时间须不早于截标后 ${GAP_LABEL}（按截标时间推算，开标时间应不早于北京时间 ${formatBeijing(deriveOpenTimeFromDeadline(deadline))}）`,
+        error: `开标时间须不早于投标截止后 ${GAP_LABEL}（按投标截止时间推算，开标时间应不早于北京时间 ${formatBeijing(deriveOpenTimeFromDeadline(deadline))}）`,
         code: 'DEADLINE_OPENING_GAP_INVALID',
       });
     }
@@ -58,7 +58,7 @@ export function assertOpeningDeadlineRelation(opts: {
   const expected = deriveDeadlineFromOpenTime(openTime).getTime();
   if (Math.abs(deadline.getTime() - expected) > BID_OPENING_GAP_TOLERANCE_MS) {
     throw new BadRequestException({
-      error: `截标时间须比开标时间早 ${GAP_LABEL}（按开标时间推算，截标时间应为北京时间 ${formatBeijing(new Date(expected))}）`,
+      error: `投标截止时间须比开标时间早 ${GAP_LABEL}（按开标时间推算，投标截止时间应为北京时间 ${formatBeijing(new Date(expected))}）`,
       code: 'DEADLINE_OPENING_GAP_INVALID',
     });
   }

@@ -46,7 +46,7 @@ export async function assertPriceMatchesSealed(
   if (isPriceMismatch(expectedInYuan, amount)) {
     if (!confirmed) {
       throw new ConflictException({
-        error: `录入报价 ${Number(String(amount).replace(/,/g, ''))} 与投标文件密封报价 ${expectedInYuan} 不一致；如确认以录入值为准，请勾选「确认按录入值唱标」后重试`,
+        error: `录入报价 ${Number(String(amount).replace(/,/g, ''))} 与密封报价 ${expectedInYuan} 不一致；如确认以录入值为准，请勾选「确认按录入值唱标」后重试`,
         code: 'PRICE_MISMATCH',
         expected: expectedInYuan,
         entered: Number(String(amount).replace(/,/g, '')),
@@ -78,7 +78,7 @@ export async function assertPeriodMatchesSubmitted(
   if (!sub?.deliveryPeriod || !isPeriodMismatch(sub.deliveryPeriod, period)) return null;
   if (!confirmed) {
     throw new ConflictException({
-      error: `录入工期 ${period} 与投标文件投递工期 ${sub.deliveryPeriod} 不一致；如确认以录入值为准，请勾选「确认按录入值唱标」后重试`,
+      error: `录入工期 ${period} 与投递工期 ${sub.deliveryPeriod} 不一致；如确认以录入值为准，请勾选「确认按录入值唱标」后重试`,
       code: 'PERIOD_MISMATCH',
       expected: sub.deliveryPeriod,
       entered: period,

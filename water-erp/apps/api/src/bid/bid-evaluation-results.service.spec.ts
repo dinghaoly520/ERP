@@ -282,7 +282,7 @@ describe('BidEvaluationResultsService — evaluation results', () => {
       expect(bad.disqualified).toBe(true);
       // 多项失败 join「；」——资格在前（类别 canon 序排序保证，与记录到达序无关；评审 F1/F4）
       expect(bad.disqualifiedReason).toBe(
-        '经评审委员会表决，资格审查不通过（不通过 2/2 票），依据招标文件规定予以废标；经评审委员会表决，响应性审查不通过（不通过 2/2 票），依据招标文件规定予以废标',
+        '经评标委员会表决，资格审查不通过（不通过 2/2 票），依据采购文件规定予以废标；经评标委员会表决，响应性审查不通过（不通过 2/2 票），依据采购文件规定予以废标',
       );
       // 监督日志同源同文（两条废标决议，文本与落列逐字一致）
       const logs = prisma.bidSupervisionLog.create.mock.calls.map((c: any[]) => c[0].data).filter((d: any) => d.action === '废标决议');

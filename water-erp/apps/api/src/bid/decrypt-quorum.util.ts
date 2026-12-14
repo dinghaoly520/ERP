@@ -25,7 +25,7 @@ export async function assertDecryptCheckInQuorum(prisma: PrismaService, projectI
   });
   if (signedIn < min) {
     throw new BadRequestException({
-      error: `已签到且已递交的投标人仅 ${signedIn} 家，不足法定最少 ${min} 家（${project.procurementMethod ?? '未知采购方式'}），暂不得进入解密；请等待其余投标人签到，确实不足的请按流标处理`,
+      error: `已签到且已投递的投标人仅 ${signedIn} 家，不足法定最少 ${min} 家（${project.procurementMethod ?? '未知采购方式'}），暂不得进入解密；请等待其余投标人签到，确实不足的请按流标处理`,
       code: 'INSUFFICIENT_CHECKIN',
     });
   }

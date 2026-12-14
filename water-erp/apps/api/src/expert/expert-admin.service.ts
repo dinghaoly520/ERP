@@ -1049,7 +1049,7 @@ export class ExpertAdminService {
 
     const system = [
       '你是评标组长选定助手。根据专家的职称、学历、专业、工作单位等维度，',
-      '推荐最合适的评审组长（通常选职称最高、学历最高、综合资历最深的专家）。',
+      '推荐最合适的评标组长（通常选职称最高、学历最高、综合资历最深的专家）。',
       '只输出 JSON：{"leaderId":"e0","reason":"≤40字说明为什么推荐此人"}',
     ].join('');
     const userPrompt = `已确认参加的专家：\n${lines}`;
@@ -1105,7 +1105,7 @@ export class ExpertAdminService {
     // declined 组长=末签/异议/表决全链死锁。
     if (target.invitationStatus !== 'confirmed') throw new BadRequestException('仅已确认参加的正选专家可设为组长');
     // P1-7（#47）：采购人代表不得担任评审组长（多地采购管理办法明确规定）
-    if (target.isPurchaserRepresentative) throw new BadRequestException('采购人代表不得担任评审组长');
+    if (target.isPurchaserRepresentative) throw new BadRequestException('需求方代表不得担任评标组长');
 
     await this.prisma.$transaction([
       // 取消所有现有组长
@@ -1150,7 +1150,7 @@ export class ExpertAdminService {
           } });
       }
       await tx.bidSupervisionLog.create({ data: { projectId, time: new Date(), role: '系统', target: '评标委员会',
-        action: '评委分工设置', result: dto.assignments.map(a => {
+        action: '评标专家分工设置', result: dto.assignments.map(a => {
           // bug#43①：显专家姓名（cuid 对人不友好；名重时监督侧可经专家库反查）
           const name = roster.find(r => r.userId === a.userId)?.expertName ?? a.userId;
           return `${name}:${a.reviewGroup ?? '—'}/${a.dutyRole ?? '—'}`;
@@ -1954,7 +1954,7 @@ export class ExpertAdminService {
     try {
       const recentLevels = evals.slice(0, 5).map(e => e.overallGrade).join('、') || '无';
       const raw = await this.llm.chat(
-        '你是评审专家履职评价助手。根据专家历史履职数据，给出本次评价的三维建议等级（A=优秀/B=良好/C=合格/D=待改进/E=不合格）与简明分析（150字内，说明依据与关注点）。客观中立，等级须与历史表现匹配，不得无依据拔高或打压。',
+        '你是评标专家履职评价助手。根据专家历史履职数据，给出本次评价的三维建议等级（A=优秀/B=良好/C=合格/D=待改进/E=不合格）与简明分析（150字内，说明依据与关注点）。客观中立，等级须与历史表现匹配，不得无依据拔高或打压。',
         `专家：${user.displayName}（${user.expertProfile?.specialty ?? '专业未填写'} / ${user.expertProfile?.title ?? '职称未填写'}）。
 近 ${evals.length} 次履职评价：综合等级序列 ${recentLevels}。
 评分偏离度（与评审共识的偏差）：${meanDeviation ?? '无数据'}。
@@ -3149,7 +3149,7 @@ export class ExpertAdminService {
       project.name && `项目名称：${project.name}`,
       project.procurementMethod && `采购方式：${project.procurementMethod}`,
       project.scope && `招标范围：${project.scope}`,
-      project.qualification && `资质要求：${project.qualification}`,
+      project.qualification && `资格要求：${project.qualification}`,
       project.qualityRequirement && `质量目标：${project.qualityRequirement}`,
       project.riskNote && `风控备注：${project.riskNote}`,
       project.budget && `预算金额：${Number(project.budget).toLocaleString('zh-CN')} 元`,
@@ -3198,9 +3198,9 @@ export class ExpertAdminService {
 
     try {
       const raw = await this.llm.chat(
-        '你是招标采购评审专家抽取助手。判断评审所需专业时：首先抓住"采购标的的技术学科归属"定核心技术专业，然后判断是否涉及设备/机械（需要设备或机电专业评估），最后补充造价、法律等辅助专业。每个项目至少应包含核心技术专业，设备类采购还需包含设备/机械类专业，不可偏废。每个席位组建议 1-2 人（不超过 2，即使席位多也不堆给一个组）。相近专业（同一技术学科、评审可互替）必须合并为一个席位组：写入该组 specialties 数组（1-4 个，主专业放首位），不得拆成多行。',
-        `请阅读以下项目信息，推断评审专家抽取需求。严格以 JSON 返回（不要 markdown 包裹，直接输出纯 JSON 对象）：
-{"requiredSpecialties":[{"specialty":"主专业名","specialties":["主专业名","相近专业1","相近专业2"],"count":建议人数,"reason":"为何需要该席位组(30字内，须点明采购标的与该专业的对应关系)"}],"totalExperts":评审专家总数,"analysis":"推断依据说明(100字内)"}
+        '你是采购评标专家抽取助手。判断评审所需专业时：首先抓住"采购标的的技术学科归属"定核心技术专业，然后判断是否涉及设备/机械（需要设备或机电专业评估），最后补充造价、法律等辅助专业。每个项目至少应包含核心技术专业，设备类采购还需包含设备/机械类专业，不可偏废。每个席位组建议 1-2 人（不超过 2，即使席位多也不堆给一个组）。相近专业（同一技术学科、评审可互替）必须合并为一个席位组：写入该组 specialties 数组（1-4 个，主专业放首位），不得拆成多行。',
+        `请阅读以下项目信息，推断评标专家抽取需求。严格以 JSON 返回（不要 markdown 包裹，直接输出纯 JSON 对象）：
+{"requiredSpecialties":[{"specialty":"主专业名","specialties":["主专业名","相近专业1","相近专业2"],"count":建议人数,"reason":"为何需要该席位组(30字内，须点明采购标的与该专业的对应关系)"}],"totalExperts":评标专家总数,"analysis":"推断依据说明(100字内)"}
 
 要求：
 1. 必须包含采购标的的核心技术学科专业（如钻机/岩心→地质，水泵/闸门→水利工程）；
@@ -3298,9 +3298,9 @@ ${context}${poolHint}`,
     let companiesBySpec = new Map<string, Set<string>>();
     try {
       const raw = await this.llm.chat(
-        '你是招标采购评审专家抽取助手。用户会提供一份或多份项目相关文件（可能是招标公告、采购需求、项目背景等）。你需要【理解项目背景与采购内容】，推断该项目评审需要哪些专业的专家、各专业建议人数，以及评审专家总数。文件里未必直接写明专业和人数，你要根据项目性质、采购内容、技术要求自行推理。专业请用水发/水利采购常见表述（如水利工程、机电设备及安装、造价咨询、工程造价、信息技术、法律、财务等）。相近专业（同一技术学科、评审可互替）必须合并为一个席位组：写入该组 specialties 数组（1-4 个，主专业放首位），不得拆成多行。',
-        `请阅读以下项目文件内容，推断评审专家抽取需求。严格以 JSON 返回（不要 markdown 包裹，直接输出纯 JSON 对象）：
-{"suggestedName":"建议的项目名称(简短)","projectBackground":"项目背景与采购内容概述(100字内)","procurementType":"推断的采购方式(如公开招标/邀请招标/竞争性谈判等)","requiredSpecialties":[{"specialty":"主专业名","specialties":["主专业名","相近专业1","相近专业2"],"count":建议人数,"reason":"为何需要该席位组(30字内)"}],"totalExperts":评审专家总数,"analysis":"推断依据说明(100字内)"}
+        '你是采购评标专家抽取助手。用户会提供一份或多份项目相关文件（可能是招标公告、采购需求、项目背景等）。你需要【理解项目背景与采购内容】，推断该项目评审需要哪些专业的专家、各专业建议人数，以及评标专家总数。文件里未必直接写明专业和人数，你要根据项目性质、采购内容、技术要求自行推理。专业请用水发/水利采购常见表述（如水利工程、机电设备及安装、造价咨询、工程造价、信息技术、法律、财务等）。相近专业（同一技术学科、评审可互替）必须合并为一个席位组：写入该组 specialties 数组（1-4 个，主专业放首位），不得拆成多行。',
+        `请阅读以下项目文件内容，推断评标专家抽取需求。严格以 JSON 返回（不要 markdown 包裹，直接输出纯 JSON 对象）：
+{"suggestedName":"建议的项目名称(简短)","projectBackground":"项目背景与采购内容概述(100字内)","procurementType":"推断的采购方式(如公开招标/邀请招标/竞争性谈判等)","requiredSpecialties":[{"specialty":"主专业名","specialties":["主专业名","相近专业1","相近专业2"],"count":建议人数,"reason":"为何需要该席位组(30字内)"}],"totalExperts":评标专家总数,"analysis":"推断依据说明(100字内)"}
 
 要求：互不相近的专业不得混入同一 specialties 组。
 文件内容：

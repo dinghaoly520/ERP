@@ -158,7 +158,7 @@ export class BidSignPacketService {
     if (expert.invitationStatus === 'pending' || expert.invitationStatus === 'declined') {
       throw new BadRequestException({
         error: expert.invitationStatus === 'pending'
-          ? '该正选专家从未确认邀请（非实际评委），不入签字名册；如需其参评须先完成邀请确认并重新生成签字包'
+          ? '该正选专家从未确认邀请（非实际评标专家），不入签字名册；如需其参评须先完成邀请确认并重新生成签字包'
           : '已婉拒正选不入签字名册（2026-10-27 名册除名口径）',
         code: 'SIGN_EXPERT_NOT_CONFIRMED',
       });
@@ -295,7 +295,7 @@ export class BidSignPacketService {
     if (expert.invitationStatus === 'pending' || expert.invitationStatus === 'declined') {
       throw new BadRequestException({
         error: expert.invitationStatus === 'pending'
-          ? '该正选专家从未确认邀请（非实际评委），不入签字名册；如需其参评须先完成邀请确认并重新生成签字包'
+          ? '该正选专家从未确认邀请（非实际评标专家），不入签字名册；如需其参评须先完成邀请确认并重新生成签字包'
           : '已婉拒正选不入签字名册（2026-10-27 名册除名口径）',
         code: 'SIGN_EXPERT_NOT_CONFIRMED',
       });
@@ -599,7 +599,7 @@ export class BidSignPacketService {
       await tx.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '开标主持人', target: project?.name ?? projectId,
-          action: '生成评标回流包', result: `指纹 ${sha256.slice(0, 16)}…，可回传 :3005 归档`, riskFlag: '无',
+          action: '生成评标回流包', result: `指纹 ${sha256.slice(0, 16)}…，可回传采购管理工作台归档`, riskFlag: '无',
           operatorId: actorId, operatorRole: 'bid_host',
         },
       }).catch(() => {});
@@ -933,7 +933,7 @@ export class BidSignPacketService {
       orderBy: { rank: 'asc' },
     });
     zip.file('04-评标结果/评标结果.csv', toCsv(
-      ['排名', '供应商', '总分', '平均分', '报价(元)', '废标', '中标候选人', '生成时间'],
+      ['排名', '供应商', '总分', '平均分', '报价（元）', '废标', '中标候选人', '生成时间'],
       results.map(r => [
         String(r.rank), r.supplierName, String(Number(r.totalScore)), String(Number(r.averageScore)),
         r.bidPrice == null ? '' : String(Number(r.bidPrice)),

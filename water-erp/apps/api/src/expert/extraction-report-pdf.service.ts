@@ -279,7 +279,7 @@ export class ExtractionReportPdfService {
           ['项目编号', projectCode],
           ['采购方式', project.procurementMethod || '—'],
           ['开标时间', fmt(project.openTime)],
-          ['评审组构成', `正选 ${regulars.length} 名（已确认 ${confirmedRegulars.length} 名）${activeAlts.length > 0 ? ` · 候补 ${activeAlts.length} 名` : ''}`],
+          ['评标委员会构成', `正选 ${regulars.length} 名（已确认 ${confirmedRegulars.length} 名）${activeAlts.length > 0 ? ` · 候补 ${activeAlts.length} 名` : ''}`],
           ['材料导出时间', fmt(new Date())],
         ] as [string, string][]).map(([k, v]) => [{ text: k, bold: true, fontSize: 10 }, { text: v, fontSize: 10 }]),
       },
@@ -324,7 +324,7 @@ export class ExtractionReportPdfService {
     };
 
     const configSection: any[] = [
-      { text: '以下为各轮次（初次抽取 / 候补抽取 / 补选）的设置条件。预排除之外，系统自动回避与投标供应商存在关联、跨项目评标窗口冲突的专家。', fontSize: 9, color: '#666666', margin: [0, 0, 0, 6] },
+      { text: '以下为各轮次（初次抽取 / 候补抽取 / 补选）的设置条件。预排除之外，系统自动回避与投标人存在关联、跨项目评标窗口冲突的专家。', fontSize: 9, color: '#666666', margin: [0, 0, 0, 6] },
     ];
     if (extractionEvents.length === 0) {
       configSection.push({ text: '未找到抽取确认审计记录（存量项目或未走抽取向导确认步骤），设置条件以系统操作日志为准。', fontSize: 10 });
@@ -434,7 +434,7 @@ export class ExtractionReportPdfService {
     const rosterWidths = [20, 40, 58, 48, '*', 36, 40, 58]; // 固定 300 + 8×8 padding = 364；工作单位星列 ≈151
     const confirmedExperts = confirmedRegulars.filter(r => !r.isPurchaserRepresentative);
     const finalSection: any[] = [
-      { text: `四、最终评审专家名单（已确认正选 ${confirmedRegulars.length} 名${purchaserReps.length > 0 ? `，含需求方代表 ${purchaserReps.filter(r => r.invitationStatus === 'confirmed').length} 名` : ''}）`, bold: true, fontSize: 13, margin: [0, 14, 0, 8] },
+      { text: `四、最终评标专家名单（已确认正选 ${confirmedRegulars.length} 名${purchaserReps.length > 0 ? `，含需求方代表 ${purchaserReps.filter(r => r.invitationStatus === 'confirmed').length} 名` : ''}）`, bold: true, fontSize: 13, margin: [0, 14, 0, 8] },
       ...(confirmedExperts.length === 0 && purchaserReps.length === 0
         ? [{ text: '暂无已确认参加的正选专家（以现场签到与后续补选为准）。', fontSize: 10 }]
         : [

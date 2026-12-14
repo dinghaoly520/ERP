@@ -626,7 +626,7 @@ export class ExpertExtractionService {
         if (emp) {
           for (const sn of supplierNames) {
             if (sn && (emp.includes(sn) || sn.includes(emp))) {
-              throw new BadRequestException({ error: `专家 ${e.expertName} 工作单位与投标供应商关联（回避）`, code: 'EXPERT_CONFLICT' });
+              throw new BadRequestException({ error: `专家 ${e.expertName} 工作单位与投标人关联（回避）`, code: 'EXPERT_CONFLICT' });
             }
           }
         }
@@ -1010,9 +1010,9 @@ export class ExpertExtractionService {
       role: a.expertRole ?? (a.isPurchaserRepresentative ? '需求方代表' : '正选'),
       specialty: a.major || a.user?.expertProfile?.specialty || '综合',
       title: a.user?.expertProfile?.title ?? null,
-      kind: (a.isPurchaserRepresentative ? '业主代表' : '专家') as '业主代表' | '专家',
+      kind: (a.isPurchaserRepresentative ? '需求方代表' : '专家') as '需求方代表' | '专家',
     }));
-    if (members.length === 0) return { analysis: '本项目尚未分配评审专家。', engine: 'rules' as const };
+    if (members.length === 0) return { analysis: '本项目尚未分配评标专家。', engine: 'rules' as const };
 
     const analysis = await this.extractionAi.summarizeCommittee({ project, members });
     if (analysis) return { analysis, engine: 'deepseek' as const };
@@ -1020,12 +1020,12 @@ export class ExpertExtractionService {
     // 规则降级：确定性组队概况（不含组长）
     const main = members.filter((m) => m.role === '正选');
     const alt = members.filter((m) => m.role === '候补');
-    const reps = members.filter((m) => m.kind === '业主代表');
+    const reps = members.filter((m) => m.kind === '需求方代表');
     const parts = [
-      `评审组共 ${members.length} 人`,
+      `评标委员会共 ${members.length} 人`,
       main.length > 0 ? `正选 ${main.length} 名（专业：${[...new Set(main.map((m) => m.specialty))].join('、')}）` : '',
       alt.length > 0 ? `候补 ${alt.length} 名` : '',
-      reps.length > 0 ? `需求方（业主）代表 ${reps.length} 名` : '',
+      reps.length > 0 ? `需求方代表 ${reps.length} 名` : '',
     ].filter(Boolean);
     return { analysis: parts.join('，') + '。', engine: 'rules' as const };
   }

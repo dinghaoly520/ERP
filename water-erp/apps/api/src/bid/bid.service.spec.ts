@@ -6442,8 +6442,8 @@ describe('backlog C — swapExpertRole 阶段闸门（EXPERT_SWAP_LOCKED）', ()
     expect(e2Update?.data).toMatchObject({ expertRole: '正选', invitationStatus: 'confirmed', isLead: true });
     // 复审 F4：递补者收到站内信（含组长接任文案）
     expect(svc.notificationService.sendToUser).toHaveBeenCalledWith('u2', ['in_app'], expect.objectContaining({ type: 'EXPERT_SWAP_PROMOTED' }));
-    // M7：被换出组长同样收站内信（含「并接任评审组长」知情文案）
-    expect(svc.notificationService.sendToUser).toHaveBeenCalledWith('u1', ['in_app'], expect.objectContaining({ type: 'EXPERT_SWAP_RELEASED', content: expect.stringContaining('接任评审组长') }));
+    // M7：被换出组长同样收站内信（含「并接任评标组长」知情文案）
+    expect(svc.notificationService.sendToUser).toHaveBeenCalledWith('u1', ['in_app'], expect.objectContaining({ type: 'EXPERT_SWAP_RELEASED', content: expect.stringContaining('接任评标组长') }));
   });
 
   it('M7（2026-09-24 全链审计）：被换出正选同样收站内信——e1 EXPERT_SWAP_RELEASED + e2 EXPERT_SWAP_PROMOTED', async () => {
