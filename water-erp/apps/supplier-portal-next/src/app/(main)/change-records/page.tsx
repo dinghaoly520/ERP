@@ -20,11 +20,12 @@ import { LoadingBlock, SpButton } from "@/components/ui";
 import { SpPageHero } from "@/components/sp-page-hero";
 import "@/styles/pages/profile.css";
 
-/* 变更申请状态 → 徽标色 / 图标 */
-const STATUS: Record<string, { label: string; color: string; icon: LucideIcon }> = {
-  PENDING: { label: "已申请", color: "var(--warning)", icon: Clock },
-  APPROVED: { label: "已同意", color: "var(--success)", icon: CheckCircle2 },
-  REJECTED: { label: "已拒绝", color: "var(--danger)", icon: XCircle },
+/* 变更申请状态 → 徽标色 / 图标（与 profile 页 RECORD_STATUS 同源）。color 喂 --st（rail/胶囊底色），
+   text 喂 --st-text（胶囊文字，136v 深色令牌）；REJECTED 的 danger 族按 136s 裁定仍范围外。 */
+const STATUS: Record<string, { label: string; color: string; text: string; icon: LucideIcon }> = {
+  PENDING: { label: "已申请", color: "var(--warning)", text: "var(--warning-text)", icon: Clock },
+  APPROVED: { label: "已同意", color: "var(--success)", text: "var(--success-text)", icon: CheckCircle2 },
+  REJECTED: { label: "已拒绝", color: "var(--danger)", text: "var(--danger)", icon: XCircle },
 };
 
 /** 距今时长（x 天 / x 小时 / 刚刚） */
@@ -87,7 +88,7 @@ export default function ChangeRecordsPage() {
               <div
                 key={r.id}
                 className="cr-card"
-                style={{ "--st": s?.color || "var(--muted-foreground)" } as React.CSSProperties}
+                style={{ "--st": s?.color || "var(--muted-foreground)", "--st-text": s?.text || "var(--muted-foreground)" } as React.CSSProperties}
               >
                 <div className="cr-rail" />
                 <div className="cr-body">

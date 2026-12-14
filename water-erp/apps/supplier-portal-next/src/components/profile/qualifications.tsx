@@ -100,9 +100,11 @@ export function qualHealthSummary(quals: any[]) {
 
 export function qualHealthTone(quals: any[]) {
   const s = qualHealthSummary(quals);
-  if (s.expired > 0) return { color: "var(--danger)", label: "有证照过期，请尽快更新" };
-  if (s.expiring > 0) return { color: "var(--warning)", label: "有证照即将过期" };
-  return { color: "var(--success)", label: "所有证照状态良好" };
+  // color 喂环弧 stroke 与 --c；text 喂 --ct（结论句文字，136v 深色令牌——浅令牌作 14px/800 文字 2.44–3.01:1）；
+  // danger 族按 136s 裁定仍范围外（红色语义待统一另票）
+  if (s.expired > 0) return { color: "var(--danger)", text: "var(--danger)", label: "有证照过期，请尽快更新" };
+  if (s.expiring > 0) return { color: "var(--warning)", text: "var(--warning-text)", label: "有证照即将过期" };
+  return { color: "var(--success)", text: "var(--success-text)", label: "所有证照状态良好" };
 }
 
 export function qualRingDash(quals: any[]): string {
@@ -150,7 +152,7 @@ export function QualsTab({ qualifications, onDelete, onAdd }: {
             </div>
             <div className="qual-health-lead-text">
               <span className="qual-health-lead-label">证照健康</span>
-              <span className="qual-health-message" style={{ "--c": qTone.color } as React.CSSProperties}>
+              <span className="qual-health-message" style={{ "--c": qTone.color, "--ct": qTone.text } as React.CSSProperties}>
                 {qTone.label}
               </span>
             </div>

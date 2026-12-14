@@ -119,11 +119,13 @@ const normBank = (b: BankDraft) => ({ accountName: b.accountName.trim(), bankNam
 const normPerf = (p: PerfDraft) => ({ projectName: p.projectName.trim(), clientName: p.clientName.trim(), contractAmount: p.contractAmount.trim(), signDate: p.signDate, description: p.description.trim(), proofFiles: performanceProofFilesOf(p) });
 
 /** 企业资料与变更申请。 */
-/* 变更申请状态 → 徽标色/图标（与 /change-records 页同源） */
-const RECORD_STATUS: Record<string, { label: string; color: string; icon: LucideIcon }> = {
-  PENDING: { label: "已申请", color: "var(--warning)", icon: Clock },
-  APPROVED: { label: "已同意", color: "var(--success)", icon: CheckCircle2 },
-  REJECTED: { label: "已拒绝", color: "var(--danger)", icon: XCircle },
+/* 变更申请状态 → 徽标色/图标（与 /change-records 页同源）。color 喂 --st（rail/胶囊底色），
+   text 喂 --st-text（胶囊文字，136v 深色令牌——浅令牌作 12px/700 文字只有 2.20:1）；
+   REJECTED 的 danger 族按 136s 裁定仍范围外（红色语义待统一另票）。 */
+const RECORD_STATUS: Record<string, { label: string; color: string; text: string; icon: LucideIcon }> = {
+  PENDING: { label: "已申请", color: "var(--warning)", text: "var(--warning-text)", icon: Clock },
+  APPROVED: { label: "已同意", color: "var(--success)", text: "var(--success-text)", icon: CheckCircle2 },
+  REJECTED: { label: "已拒绝", color: "var(--danger)", text: "var(--danger)", icon: XCircle },
 };
 
 export default function ProfilePage() {
@@ -1412,10 +1414,10 @@ export default function ProfilePage() {
         ) : (
           <div className="cr-list" style={{ gap: 12 }}>
             {records.map((r) => {
-              const stMeta = RECORD_STATUS[r.status] ?? { label: r.status, color: "var(--muted-foreground)", icon: Info };
+              const stMeta = RECORD_STATUS[r.status] ?? { label: r.status, color: "var(--muted-foreground)", text: "var(--muted-foreground)", icon: Info };
               const PillIcon = stMeta.icon;
               return (
-                <div key={r.id} className="cr-card" style={{ "--st": stMeta.color } as React.CSSProperties}>
+                <div key={r.id} className="cr-card" style={{ "--st": stMeta.color, "--st-text": stMeta.text } as React.CSSProperties}>
                   <div className="cr-rail" />
                   <div className="cr-body">
                     <div className="cr-top">

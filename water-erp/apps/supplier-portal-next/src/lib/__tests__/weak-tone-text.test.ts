@@ -285,3 +285,49 @@ test('136v：证书页横幅与 CA 组件的文字换 -text 令牌（图标按�
   assert.equal((profile.match(/text-\[var\(--warning\)\]/g) ?? []).length, 1, 'profile 主页 text-[var(--warning)] 应只剩横幅三角图标 1 处');
   assert.equal((profile.match(/text-\[var\(--success\)\]/g) ?? []).length, 1, 'profile 主页 text-[var(--success)] 应只剩 Landmark 图标 1 处');
 });
+
+/* ═══ 136v 二批（评审必改 2）：custom property 间接取色的漏网 ═══
+ * 变更申请状态胶囊（.cr-pill）经 --st、证照健康结论（.qual-health-message）经 --c 拿到的
+ * 仍是浅令牌（12px/700 与 14px/800 文字，2.20–3.01:1）——字面扫描拦不住间接取色。
+ * 修法： feeder 加 text 字段（-text 令牌）另走 --st-text/--ct；--st/--c 留给 rail/底色/图标。
+ * REJECTED/expired 的 danger 族按 136s 裁定仍范围外（红色语义待统一另票）。 */
+test('136v二批：.cr-pill 文字经 --st-text 取深色（rail/底色/箭头仍走 --st）', () => {
+  assert.equal(colorOf(profileCss, '.cr-pill'), 'var(--st-text, var(--st, #94a3b8))', '.cr-pill 文字色应优先 --st-text（浅令牌 2.20:1 的漏网口）');
+  // rail（背景条）与 diff 箭头（图标口径）维持 --st
+  const rail = /\.cr-rail\s*\{[^}]*\}/.exec(profileCss)?.[0];
+  assert.ok(rail && /background\s*:\s*var\(--st\)/.test(rail), '.cr-rail 背景仍走 --st');
+  assert.equal(colorOf(profileCss, '.cr-diff-ar'), 'var(--st)', '.cr-diff-ar（装饰箭头，图标口径）维持 --st');
+});
+
+test('136v二批：两页 RECORD_STATUS 映射都带 text 字段（-text 令牌）', () => {
+  const files = ['../../app/(main)/profile/page.tsx', '../../app/(main)/change-records/page.tsx'];
+  for (const rel of files) {
+    const src = read(rel);
+    // profile 页叫 RECORD_STATUS、change-records 页叫 STATUS（同源映射，两名字都认；
+    // 词边界防误捕同文件更早的 STATUS_TEXT 之类前缀同名的常量）
+    const block = /const\s+(?:RECORD_)?STATUS(?![\w$])[^=]*=\s*\{([\s\S]*?)\n\};?/.exec(src)?.[1];
+    assert.ok(block, `${rel} 里找不到 RECORD_STATUS/STATUS 映射——若挪了位置，改这份用例的读取`);
+    assert.ok(/PENDING:[^}]*text:\s*"var\(--warning-text\)"/.test(block), `${rel} PENDING 应带 text: "var(--warning-text)"`);
+    assert.ok(/APPROVED:[^}]*text:\s*"var\(--success-text\)"/.test(block), `${rel} APPROVED 应带 text: "var(--success-text)"`);
+  }
+});
+
+test('136v二批：.qual-health-message 文字经 --ct 取深色（环弧 stroke 仍走原色）', () => {
+  assert.equal(colorOf(profileCss, '.qual-health-message'), 'var(--ct, var(--c, var(--muted-foreground)))', '.qual-health-message 文字色应优先 --ct（结论句 14px/800，success 3.01/warning 2.44:1）');
+  const quals = read('../../components/profile/qualifications.tsx');
+  const tone = /export function qualHealthTone[\s\S]*?\n\}/.exec(quals)?.[0];
+  assert.ok(tone, 'qualifications.tsx 里找不到 qualHealthTone');
+  assert.ok(/var\(--warning-text\)/.test(tone), 'qualHealthTone 即将过期分支应带 var(--warning-text) 文字色');
+  assert.ok(/var\(--success-text\)/.test(tone), 'qualHealthTone 良好分支应带 var(--success-text) 文字色');
+  assert.ok(/"--ct":\s*qTone\.text/.test(quals), 'qual-health-message 挂载处应传 "--ct": qTone.text');
+});
+
+test('136v二批：-text 令牌只许出现在 color: 声明里（防拿深文字值当底色/描边用）', () => {
+  const misused: string[] = [];
+  for (const m of profileCss.matchAll(/(?<![\w-])([a-zA-Z-]+)\s*:\s*([^;}]*var\(--(?:success|warning)-text\)[^;}]*)/g)) {
+    const prop = m[1];
+    if (prop === 'color' || prop.startsWith('--')) continue; // color: 与自定义属性定义（如 --st-text）豁免
+    misused.push(`${prop}: ${m[2].trim()}`);
+  }
+  assert.deepEqual(misused, [], `profile.css 里 -text 令牌出现在非 color 声明（${misused.join('；')}）——深文字值是给文字的，底色/描边照旧用原令牌`);
+});
