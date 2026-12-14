@@ -20,6 +20,8 @@ export interface V3Fields {
   currency: 'CNY';
   deliveryPeriod: string;
   qualityCommitment: string;
+  /** 附加唱标项（仅项目配置了非固定项时携带；无附加项时省略该键以保持与存量信封逐字节一致） */
+  customFields?: Record<string, string>;
 }
 
 export interface V3KeyWrapP7 {
