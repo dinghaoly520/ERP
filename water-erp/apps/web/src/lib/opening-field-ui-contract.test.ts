@@ -105,3 +105,26 @@ test('OpeningFieldEditor 切类型走 changeCustomFieldType 保留选项；api/b
   const apiBid = stripComments(readFileSync(apiBidPath, 'utf8'));
   assert.equal(apiBid.includes('export function resolveOpeningFields'), false, '死导出 resolveOpeningFields 应已清理');
 });
+
+test('OpeningFieldEditor 紧凑化布局：「系统固定，不可删除」收进 ？ 气泡，附加项去除冗余说明并将「添加自定义项」并入预设胶囊同行', () => {
+  const editor = readComponent('opening-field-editor.tsx');
+
+  // 「系统固定，不可删除」放入 .pm-help-tip 悬浮气泡（配套 .pm-help-dot ?），不再明文常驻标题旁
+  assert.match(
+    editor,
+    /pm-help-dot[\s\S]{0,200}pm-help-tip[\s\S]{0,120}role="tooltip"[\s\S]{0,60}系统固定，不可删除/,
+    '「系统固定，不可删除」应放在 ？ 帮助气泡（pm-help-dot + pm-help-tip）中悬浮显示',
+  );
+
+  // 删除的三段冗余说明文字不再出现
+  for (const removed of ['开标时由主持人人工录入', '当前仅使用默认 4 项唱标', '常用快捷添加']) {
+    assert.equal(editor.includes(removed), false, `不应再展示冗余说明文案「${removed}」`);
+  }
+
+  // 预设胶囊与「添加自定义项」在同一个 flex 容器内同行展示（不再另起块级 div）
+  const presetIdx = editor.indexOf('OPENING_FIELD_PRESETS.map');
+  const addBtnIdx = editor.indexOf('添加自定义项', presetIdx);
+  assert.ok(presetIdx > 0 && addBtnIdx > presetIdx, '应先渲染预设胶囊再渲染「添加自定义项」');
+  const between = editor.slice(presetIdx, addBtnIdx);
+  assert.equal(between.includes('<div'), false, '「添加自定义项」应直接紧跟在预设胶囊后面，不得另起 <div> 换行');
+});

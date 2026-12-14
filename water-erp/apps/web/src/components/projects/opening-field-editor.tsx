@@ -131,9 +131,14 @@ export function OpeningFieldEditor({
       {/* 上半区：默认必唱项（法定 4 项紧凑摘要 + 按需折叠改名） */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-semibold text-[var(--foreground)]">默认必唱项</span>
-            <span className="text-[11px] text-[var(--muted-foreground)]">系统固定，不可删除</span>
+            <span className="pm-help-anchor" tabIndex={0}>
+              <span className="pm-help-dot" aria-label="默认必唱项说明" role="img">?</span>
+              <span className="pm-help-tip !w-max whitespace-nowrap" role="tooltip">
+                系统固定，不可删除
+              </span>
+            </span>
             {statutoryCustomized && (
               <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-strong)]">
                 已自定义显示名
@@ -216,12 +221,7 @@ export function OpeningFieldEditor({
       {/* 下半区：附加唱标项（自定义项） */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-[var(--foreground)]">附加唱标项</span>
-            <span className="text-[11px] text-[var(--muted-foreground)]">
-              开标时由主持人人工录入
-            </span>
-          </div>
+          <span className="text-xs font-semibold text-[var(--foreground)]">附加唱标项</span>
           {extraFields.length > 0 && (
             <span className="text-[11px] font-medium tabular-nums text-[var(--muted-foreground)]">
               共 {extraFields.length} 项
@@ -230,11 +230,11 @@ export function OpeningFieldEditor({
         </div>
 
         {extraFields.length === 0 ? (
-          <div className="rounded-xl bg-[var(--surface)] px-3.5 py-3 text-xs leading-relaxed text-[var(--muted-foreground)] shadow-[inset_0_1px_0_oklch(1_0_0_/_0.65)]">
-            {locked
-              ? emptyCustomHint
-              : '当前仅使用默认 4 项唱标；如需补充其他唱标内容，可点选下方常用项，或添加自定义项。'}
-          </div>
+          locked ? (
+            <div className="rounded-xl bg-[var(--surface)] px-3.5 py-3 text-xs leading-relaxed text-[var(--muted-foreground)] shadow-[inset_0_1px_0_oklch(1_0_0_/_0.65)]">
+              {emptyCustomHint}
+            </div>
+          ) : null
         ) : (
           <div className="space-y-2">
             {extraFields.map((f, idx) => {
@@ -396,32 +396,27 @@ export function OpeningFieldEditor({
           </div>
         )}
 
-        {/* 常用快捷添加 + 添加自定义项（仅未锁定态） */}
+        {/* 快捷预设胶囊 + 添加自定义项同行展示（仅未锁定态） */}
         {!locked && (
-          <div className="space-y-2.5 pt-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[var(--muted-foreground)]">常用快捷添加：</span>
-              {OPENING_FIELD_PRESETS.map((preset) => {
-                const added = existingLabels.has(preset.label);
-                return (
-                  <button
-                    key={preset.preferredKey}
-                    type="button"
-                    disabled={added}
-                    onClick={() => onChange(addPresetField(fields, preset))}
-                    className={`neu-tag ${added ? 'opacity-60 !cursor-not-allowed' : ''}`}
-                  >
-                    {added ? <Check size={11} /> : <Plus size={11} />}
-                    <span>{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div>
-              <button type="button" onClick={handleAddBlank} className="neu-btn-xs gap-1.5">
-                <Plus size={13} /> 添加自定义项
-              </button>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {OPENING_FIELD_PRESETS.map((preset) => {
+              const added = existingLabels.has(preset.label);
+              return (
+                <button
+                  key={preset.preferredKey}
+                  type="button"
+                  disabled={added}
+                  onClick={() => onChange(addPresetField(fields, preset))}
+                  className={`neu-tag ${added ? 'opacity-60 !cursor-not-allowed' : ''}`}
+                >
+                  {added ? <Check size={11} /> : <Plus size={11} />}
+                  <span>{preset.label}</span>
+                </button>
+              );
+            })}
+            <button type="button" onClick={handleAddBlank} className="neu-btn-xs is-info gap-1">
+              <Plus size={12} /> 添加自定义项
+            </button>
           </div>
         )}
       </div>
