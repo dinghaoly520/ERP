@@ -613,7 +613,7 @@ export class BidderProcessor extends WorkerHost {
 
         const before = await this.readFinalizationSnapshot(taskId);
         if (before.pendingCount > 0) return;
-        const { completedCount, failedCount } = before;
+        const { completedCount } = before;
 
         // ★ 价格重算：首轮 per-item 评分时 bidder 并发处理，collectAllPrices 可能返回空数组
         //   此时所有 bidder 的 keyInfo 已保存，重新用公式计算 PRICE 项
