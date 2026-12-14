@@ -54,7 +54,8 @@ const QUAL_TYPE_TOKENS: Record<string, QualTypeMeta> = {
   高新技术企业证书: { token: "var(--brand)", value: "oklch(0.5 0.16 258)", icon: Medal },
 };
 export function qualTypeMeta(t: string): QualTypeMeta {
-  return QUAL_TYPE_TOKENS[t] || { token: "var(--muted-foreground)", value: "oklch(0.6 0.02 258)", icon: MoreHorizontal };
+  // 136y：兜底灰加深到 fg-2 本体（白底 6.82:1）——原 oklch(0.6 0.02 258) 3.94:1 且压过 CSS 自己的 var(--muted-foreground) 兜底；灰仍是灰（同 0.025 色度家族）
+  return QUAL_TYPE_TOKENS[t] || { token: "var(--muted-foreground)", value: "oklch(0.47 0.025 258)", icon: MoreHorizontal };
 }
 
 /* ═══ 状态 / 有效期 / 文件名辅助 ═══ */
@@ -145,7 +146,7 @@ export function QualsTab({ qualifications, onDelete, onAdd }: {
                 <circle cx="40" cy="40" r="34" fill="none" stroke="var(--hairline)" strokeWidth="6" />
                 <circle
                   cx="40" cy="40" r="34" fill="none"
-                  stroke={qTone.color} strokeWidth="6" strokeLinecap="round"
+                  stroke={qTone.text ?? qTone.color} strokeWidth="6" strokeLinecap="round" /* 136y：环弧取深色档过非文字 3:1（warning 态原 2.55）——text 三态 danger 4.03/warning-text 6.47/success-text 7.04 */
                   strokeDasharray={qualRingDash(qualifications)}
                   transform="rotate(-90 40 40)"
                   className="qual-health-ring-arc"

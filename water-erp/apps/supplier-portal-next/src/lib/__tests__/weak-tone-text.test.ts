@@ -408,3 +408,20 @@ test('136w：大厅标题栏容器拆类 hall-card__meta——不再吃到聊天
   // 聊天面板自己的 .meta 不动（136s 已锁 fg-2）
   assert.equal(colorOf(bidComponentsCss, '.meta'), 'var(--fg-2)');
 });
+
+/* ═══ 136y（2026-12-14 裁定修）：灰域兜底加深＋健康环弧 stroke 达标 ═══ */
+test('136y：中性兜底 value 深到 fg-2 同值（34 类词表仅 7 类专色，其余类型名 12px/700 文字 3.94→6.82）', () => {
+  const quals = read('../../components/profile/qualifications.tsx');
+  const fallback = /QUAL_TYPE_TOKENS\[t\]\s*\|\|\s*\{([^}]*)\}/.exec(quals)?.[1];
+  assert.ok(fallback, 'qualTypeMeta 兜底对象找不到（若改写法，改这份用例的读取）');
+  assert.ok(/value:\s*"oklch\(0\.47 0\.025 258\)"/.test(fallback), '兜底 value 应为 oklch(0.47 0.025 258)（fg-2 本体，白底 6.82:1——原 0.6 0.02 258 只有 3.94 且压过 CSS 自己的 muted-foreground 兜底）');
+  // 灰仍是灰：色度保持 0.025 家族（不是换成彩色）
+  assert.ok(!/value:\s*"var\(--(?:success|warning)-text\)"/.test(fallback), '兜底保持灰色系，不得换成彩色令牌');
+});
+
+test('136y：健康环弧 stroke 用深色档（warning 态 2.55 < 非文字 3:1 → 达标；--c 原色链不动）', () => {
+  const quals = read('../../components/profile/qualifications.tsx');
+  assert.ok(/stroke=\{qTone\.text \?\? qTone\.color\}/.test(quals), '环弧 stroke 应取 qTone.text ?? qTone.color——text 三态 danger 4.03/warning-text 6.47/success-text 7.04 全过非文字 3:1');
+  // --c 挂载保持原色（环弧底的其它 --c 消费端不动）
+  assert.ok(quals.includes('"--c": qTone.color, "--ct": qTone.text'), '.qual-health-message 挂载仍传原色 --c 与深色 --ct');
+});
