@@ -80,4 +80,11 @@ describe('SupplierService.approveChange(name)——名册快照同步（136x）'
       response: expect.objectContaining({ code: 'ROSTER_NAME_SYNC_COLLISION' }),
     });
   });
+
+  it('非 P2002 的同步错误原样上抛（同一错误对象透传），不被误转 409（136x 评审r2建议1）', async () => {
+    const boom = new Error('db 抖动');
+    tx.bidSupplier.updateMany.mockRejectedValue(boom);
+    const err = await service.approveChange('cr1', 'u-admin').catch((e: unknown) => e);
+    expect(err).toBe(boom);
+  });
 });
