@@ -1,4 +1,6 @@
+import { createHash } from 'crypto';
 import { BadRequestException } from '@nestjs/common';
+import { canonicalJson } from '@water-erp/ukey';
 import { BOND_STATUS_OPTIONS } from './bid-bond-status';
 
 /**
@@ -135,4 +137,104 @@ export function assertValidOpeningFieldConfig(fields: OpeningFieldDef[]): void {
       throw new BadRequestException({ error: `默认必唱项「${STATUTORY_LABEL_BY_KEY[key]}」不可从配置中删除`, code: 'OPENING_FIELD_CONFIG_INVALID' });
     }
   }
+}
+
+/** 供应商填报附加唱标项的单字段最大字符长度 */
+export const MAX_CUSTOM_FIELD_VALUE_LEN = 200;
+
+/**
+ * 计算项目生效唱标字段配置的 SHA-256 指纹（64 位小写 hex）。
+ * 基于 resolveOpeningFieldConfig(project).fields 的规范化 JSON，null / 空配置与显式默认 4 项产出完全一致的指纹。
+ */
+export function computeOpeningFieldConfigHash(
+  project?: { openingFieldConfig?: unknown } | null,
+): string {
+  const { fields } = resolveOpeningFieldConfig(project);
+  return createHash('sha256').update(canonicalJson(fields)).digest('hex');
+}
+
+/** 仅返回法定 4 键之外的附加唱标项并保持配置顺序 */
+export function getDynamicOpeningFields(
+  project?: { openingFieldConfig?: unknown } | null,
+): OpeningFieldDef[] {
+  const { fields } = resolveOpeningFieldConfig(project);
+  return fields.filter((f) => !(STATUTORY_OPENING_KEYS as readonly string[]).includes(f.key));
+}
+
+/**
+ * 清洗草稿态或提交侧传入的附加唱标项：
+ * 仅保留配置内非法定键，要求值为字符串，去首尾空格，超长截断至 MAX_CUSTOM_FIELD_VALUE_LEN，空值剥除。
+ */
+export function sanitizeDraftCustomFields(
+  fields: OpeningFieldDef[],
+  input: unknown,
+): Record<string, string> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const rawObj = input as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    if ((STATUTORY_OPENING_KEYS as readonly string[]).includes(f.key)) continue;
+    const raw = rawObj[f.key];
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    out[f.key] = trimmed.length > MAX_CUSTOM_FIELD_VALUE_LEN ? trimmed.slice(0, MAX_CUSTOM_FIELD_VALUE_LEN) : trimmed;
+  }
+  return out;
+}
+
+/**
+ * 解密揭示阶段清洗并核验供应商加密承诺中的附加唱标项：
+ * 不阻断合法 fieldsCommit 的解密落库，异常项收集到 anomalies 供监督日志留痕（riskFlag='中'）。
+ */
+export function sanitizeRevealedCustomFields(
+  fields: OpeningFieldDef[],
+  input: unknown,
+): { values: Record<string, string>; anomalies: string[] } {
+  const dynamicFields = fields.filter((f) => !(STATUTORY_OPENING_KEYS as readonly string[]).includes(f.key));
+  const dynamicKeySet = new Set(dynamicFields.map((f) => f.key));
+  const values: Record<string, string> = {};
+  const anomalies: string[] = [];
+
+  const rawObj = input && typeof input === 'object' && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : {};
+
+  for (const key of Object.keys(rawObj)) {
+    if (!dynamicKeySet.has(key)) {
+      anomalies.push(`存在未配置的附加唱标项键「${key}」，已忽略`);
+    }
+  }
+
+  for (const f of dynamicFields) {
+    const raw = rawObj[f.key];
+    if (raw === undefined || raw === null) {
+      if (f.required) anomalies.push(`必填附加项「${f.label}」缺失`);
+      continue;
+    }
+    if (typeof raw !== 'string') {
+      anomalies.push(`附加项「${f.label}」值类型无效，已忽略`);
+      if (f.required) anomalies.push(`必填附加项「${f.label}」缺失`);
+      continue;
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      if (f.required) anomalies.push(`必填附加项「${f.label}」缺失`);
+      continue;
+    }
+    let val = trimmed;
+    if (val.length > MAX_CUSTOM_FIELD_VALUE_LEN) {
+      anomalies.push(`附加项「${f.label}」超过 ${MAX_CUSTOM_FIELD_VALUE_LEN} 字，已截断`);
+      val = val.slice(0, MAX_CUSTOM_FIELD_VALUE_LEN);
+    }
+    if (f.type === 'number' && !/^-?\d+(\.\d+)?$/.test(val)) {
+      anomalies.push(`附加项「${f.label}」非有效数字`);
+    }
+    if (f.type === 'select' && !(f.options ?? []).includes(val)) {
+      anomalies.push(`附加项「${f.label}」不在可选项内`);
+    }
+    values[f.key] = val;
+  }
+
+  return { values, anomalies };
 }

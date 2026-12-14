@@ -26,8 +26,11 @@ describe('A-113 唱标字段配置入口（PUT opening-field-config / 模板 app
         delete: jest.fn(), count: jest.fn().mockResolvedValue(0),
       },
       user: { findUnique: jest.fn().mockResolvedValue({ companyId: 'c-owner' }) },
+      supplierBidSubmission: { count: jest.fn().mockResolvedValue(0) },
       bidSupervisionLog: { create: jest.fn().mockResolvedValue({}) },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
     const openingRecord = new BidOpeningRecordService(prisma, {} as any);
     const workTemplates = new WorkTemplateService(prisma);
@@ -74,6 +77,34 @@ describe('A-113 唱标字段配置入口（PUT opening-field-config / 模板 app
       expect(prisma.bidSupervisionLog.create).not.toHaveBeenCalled();
     },
   );
+
+  it('首投即锁：存在已提交投标（status=submitted）→ PUT 与 apply 均 409 OPENING_FIELDS_LOCKED，不写库', async () => {
+    mockProject('SUBMIT');
+    prisma.supplierBidSubmission.count.mockResolvedValue(2);
+    await expect(bidController.setOpeningFieldConfig('p1', { fields: FIELDS }, 'u1'))
+      .rejects.toMatchObject({
+        response: { code: 'OPENING_FIELDS_LOCKED', error: expect.stringContaining('已有 2 家供应商提交投标') },
+      });
+    expect(prisma.$queryRaw).toHaveBeenCalled();
+    expect(prisma.bidProject.update).not.toHaveBeenCalled();
+
+    prisma.workTemplate.findUnique.mockResolvedValue({
+      id: 'wt1', kind: 'opening_record', name: '标准唱标表', content: { fields: FIELDS },
+    });
+    await expect(wtController.apply('wt1', 'p1', 'u1', 'staff'))
+      .rejects.toMatchObject({ response: { code: 'OPENING_FIELDS_LOCKED' } });
+    expect(prisma.bidProject.update).not.toHaveBeenCalled();
+  });
+
+  it('全员撤回/仅草稿（submitted=0）→ 仍允许修改唱标字段配置', async () => {
+    mockProject('SUBMIT');
+    prisma.supplierBidSubmission.count.mockResolvedValue(0);
+    const res = await bidController.setOpeningFieldConfig('p1', { fields: FIELDS }, 'u1');
+    expect(res).toEqual({ fields: FIELDS });
+    expect(prisma.supplierBidSubmission.count).toHaveBeenCalledWith({
+      where: { projectId: 'p1', status: 'submitted' },
+    });
+  });
 
   it('PUT fromTemplateId：opening_record 模板成功——模板 fields 写入项目，监督日志来源记模板名', async () => {
     mockProject('DOWNLOAD');

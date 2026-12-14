@@ -715,7 +715,9 @@ export class BidService {
     }
 
     // N4a：法定最少投标家数随详情下发（直接采购=1，其余=3）——前端流标建议按采购方式取数，不再硬编码 3
-    const enriched = { ...project, minBidders: this.getMinBidders(project.procurementMethod) };
+    // 2026-12-14：submittedBidCount 供前端唱标字段配置展示首投锁定态（与后端首投闸同口径：status='submitted'）
+    const submittedBidCount = dualSubs.filter((s) => s.status === 'submitted').length;
+    const enriched = { ...project, minBidders: this.getMinBidders(project.procurementMethod), submittedBidCount };
     // L6 字段去敏：bid portal 视角移除管理内部字段（minBidders 不在去敏清单）
     if (portal === 'bid') {
       return sanitizeForBidHost(enriched);
