@@ -29,7 +29,7 @@ import {
 } from '@/lib/api/project-management';
 import { sha256File } from '@/lib/sha256-file';
 import { pendingStageExtractions, subscribeStageExtraction } from '@/lib/api/pmi-extraction-tracker';
-import { ensureBidProject, getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidProjectRef, type BidScoreItem, type BidStage } from '@/lib/api/bid';
+import { ensureBidProject, getBidProjectDetail, listScoreItems, type BidProjectDetail, type BidProjectRef, type BidScoreItem } from '@/lib/api/bid';
 import { isPassFailCategory } from '@water-erp/shared';
 import { getProjectParticipants, type Participant } from '@/lib/api/announcement';
 import { isPublicEnrollMethod, isOpeningPassed, filterPublicEnrollRows } from '@/lib/procurement-participation';
@@ -68,6 +68,7 @@ import { AwardFileMaker } from './award-file-maker';
 import { ContractStageModal } from '../contracts/contract-stage-modal';
 import { TenderFileEditorModal } from './tender-file-editor-modal';
 import { ScoreStandardCard } from './score-standard-card';
+import { OPENING_FIELD_LOCKED_STAGES } from '@/lib/opening-field-lock';
 import { OpeningFieldConfigCard } from './opening-field-config-card';
 import { SectionCard } from './section-card';
 import { OfficialTenderWizard } from './official-tender-wizard';
@@ -83,9 +84,6 @@ import { userFacingMessage } from '@water-erp/client';
 // Expert info display component - handles structured expert data
 // 多值字段稳健显示（2026-10-27）：括号组展开 → 顿号/逗号拆分 → 去空去重 → 顿号重连——
 // 抽取链路写入的专业/职称常含「(A、B)」分组与逐字重复（工程建设、工程建设），直出会撑破行视觉
-
-
-const OPENING_FIELDS_LOCKED_STAGES: readonly BidStage[] = ['OPENING', 'EVALUATING', 'ARCHIVED'];
 
 /** 03 采购文件前移唱标字段配置浮层容器：未关联开评标项目时进入即 ensureBidProject（viewOnly 短路），
  *  复刻 ScoreStandardCard 的幂等建链与历史轮次保护逻辑，挂载后复用 OpeningFieldConfigCard。 */
@@ -745,7 +743,7 @@ export function ProjectDetailPanel({
     if (!ref) return true;
     const detail = bpDetails[ref.id];
     const stage = detail?.stage ?? ref.stage;
-    if (OPENING_FIELDS_LOCKED_STAGES.includes(stage)) return false;
+    if (OPENING_FIELD_LOCKED_STAGES.includes(stage)) return false;
     if ((detail?.submittedBidCount ?? 0) > 0) return false;
     return true;
   }, [actionsDisabled, localItem.currentRound, bpRefs, bpDetails]);

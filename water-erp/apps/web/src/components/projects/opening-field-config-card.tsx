@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/bid';
 import { Modal } from '@/components/workbench';
 import { userFacingMessage } from '@water-erp/client';
+import { resolveOpeningFieldLock } from '@/lib/opening-field-lock';
 import {
   isDefaultOpeningConfig,
   materializeOpeningFields,
@@ -41,13 +42,15 @@ type Props = {
   readOnlyMessage?: string;
 };
 
-const LOCKED_STAGES: readonly BidStage[] = ['OPENING', 'EVALUATING', 'ARCHIVED'];
-
 export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false, readOnlyMessage }: Props) {
-  const locked = LOCKED_STAGES.includes(bidProject.stage) || readOnly;
-  const submittedCount = bidProject.submittedBidCount ?? 0;
-  const submittedLocked = !locked && submittedCount > 0;
-  const editLocked = locked || submittedLocked;
+  // 锁定态与提示条出字同源：首投锁定 / 开标锁定 / 旧轮回看 / 非创建人查看。
+  // 项目本身已锁定时，项目级原因（已有几家提交、开标已开始）优先于「当前为只读视图」——那才是不能改的原因。
+  const { editLocked, banner } = resolveOpeningFieldLock({
+    stage: bidProject.stage,
+    submittedBidCount: bidProject.submittedBidCount,
+    readOnly,
+    readOnlyMessage,
+  });
   const serverSignature = useMemo(
     () => openingFieldsSignature(bidProject.openingFieldConfig?.fields),
     [bidProject.openingFieldConfig],
@@ -99,14 +102,9 @@ export function OpeningFieldConfigCard({ bidProject, onChanged, readOnly = false
 
   return (
     <div>
-      {editLocked && (
+      {banner && (
         <div className="wb-alert wb-alert--warning mb-3 flex items-center gap-2 text-xs">
-          <Lock size={13} />{' '}
-          {readOnly
-            ? (readOnlyMessage ?? '历史轮次只读——唱标字段配置仅供查看。')
-            : submittedLocked
-              ? `已有 ${submittedCount} 家供应商提交投标，唱标字段配置已锁定`
-              : '开标已开始，唱标字段配置已锁定（《招标投标法》开标程序确定性）'}
+          <Lock size={13} /> {banner}
         </div>
       )}
 

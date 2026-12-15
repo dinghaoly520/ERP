@@ -408,8 +408,10 @@ export function ProjectStageTimeline({
                         </div>
                       </div>
 
-                      <div className="mt-4 flex-1 flex items-start gap-3">
-                        <div className="flex-1 min-w-0">
+                      {/* 行允许换行、标题列以内容宽度为基准（2026-12-15）：卡片窄（六列网格在 1600px 以下每张不足 170px）
+                          时操作按钮整列落到标题下方，标题不再被挤成两行/竖排；放得下（如 1920px）仍与按钮同行 */}
+                      <div className="mt-4 flex flex-1 flex-wrap items-start gap-x-3 gap-y-2">
+                        <div className="min-w-0 grow basis-max">
                           <div className={['pm-stage-card__title text-[13px] font-medium leading-5', entry.accentClassName].join(' ')}>
                             {entry.title}
                           </div>

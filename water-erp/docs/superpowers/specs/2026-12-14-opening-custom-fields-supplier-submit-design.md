@@ -211,6 +211,7 @@
     - 增加「唱标字段」（可编辑态）或「查看唱标字段」（只读态）按钮。
     - 可编辑态判定（由父组件传入布尔或两个回调，与 `评分标准` 一致）：当前轮次 + 非 `actionsDisabled` + 对应 `BidProject` 未进入 `LOCKED_STAGES` 且 `submittedBidCount === 0`（含尚未建 BP）。注意：**即使 03 步骤已标记完成，只要还没人提交投标且未开标，当前轮仍允许点「唱标字段」进入编辑**（覆盖「公告刚发、0 家投递前补配」高频场景）。
     - 只读态：旧轮次、非项目创建人（`actionsDisabled`）、已有供应商提交或已开标时显示「查看唱标字段」。
+  - **卡片标题行允许换行（2026-12-15 浏览器走查）**：步骤卡是六列网格，1600px 以下每张内容宽不足 170px；加入口后标题列被按钮列挤成两行/竖排（1280px 下宽度为 0）。改为行 `flex-wrap`、标题列 `min-w-0 grow basis-max`——以标题列的内容宽度为换行基准，放得下（1920px）仍与按钮同行，放不下时按钮整列落到标题下方，标题始终单行。代价是窄屏下卡片变高（1440px 创建人三按钮 276→326px，同一行网格等高）。
 - **`project-detail-panel.tsx`**：
   - 新增 `openingFieldsPanelRound: number | null` 与 `openingFieldsPanelViewOnly: boolean`，采用与 `scorePanelRound` 完全一致的 `z-[500]` 全屏浮层壳（`wb-overlay-backdrop` + `wb-overlay-panel`），确保内部 `OpeningTemplateLibraryDialog` / `Modal`（`z-[600]`）层级叠放正常、支持 `Esc` 关闭。
   - **进入即绑定**（与 `ScoreStandardCard` 同口径）：
@@ -222,12 +223,15 @@
 #### 4.4.2 锁定横幅与帮助提示
 - **`apps/web/src/lib/api/bid.ts`**：`BidProjectDetail` 增加 `submittedBidCount?: number`。
 - **`apps/web/src/components/projects/opening-field-config-card.tsx`**：
-  - 保留 `const locked = LOCKED_STAGES.includes(bidProject.stage) || readOnly;`（保持 `past-round-bid-confirm-readonly.test.ts` 契约不动）。
-  - 新增 `const submittedLocked = !locked && (bidProject.submittedBidCount ?? 0) > 0;` 与 `const editLocked = locked || submittedLocked;`。
-  - 警示横幅文案三分流：
-    1. `readOnly` → `历史轮次只读——唱标字段配置仅供查看。`
-    2. `LOCKED_STAGES.includes(bidProject.stage)` → `开标已开始，唱标字段配置已锁定（《招标投标法》开标程序确定性）`
-    3. `submittedLocked` → ``已有 ${bidProject.submittedBidCount} 家供应商提交投标，唱标字段配置已锁定``
+  - 锁定态与警示横幅出字同源于 `apps/web/src/lib/opening-field-lock.ts` 的 `resolveOpeningFieldLock({ stage, submittedBidCount, readOnly, readOnlyMessage })`（2026-12-15 浏览器走查后收口，配 `opening-field-lock.test.ts` 行为用例），返回 `{ editLocked, banner }`：
+    - `editLocked = readOnly || 阶段属 OPENING/EVALUATING/ARCHIVED || 已有供应商提交`。
+    - 横幅按下列顺序取第一条命中者：
+      1. 旧轮回看（`readOnly` 且未传 `readOnlyMessage`）→ `历史轮次只读——唱标字段配置仅供查看。`
+      2. 阶段属 `OPENING/EVALUATING/ARCHIVED` → `开标已开始，唱标字段配置已锁定（《招标投标法》开标程序确定性）`
+      3. `submittedBidCount > 0` → ``已有 ${submittedBidCount} 家供应商提交投标，唱标字段配置已锁定``
+      4. 非创建人查看尚未锁定的当前轮（传了 `readOnlyMessage`）→ `当前为只读视图——唱标字段配置仅供查看。`
+    - 即**项目级锁定原因优先于查看者只读提示**：项目已因首投或开标锁定时，创建人与非创建人看到同一句原因——回答的是「为什么不能改」，而不只是「你不能改」。
+  - 锁定阶段表量 `OPENING_FIELD_LOCKED_STAGES` 是时间轴入口可编辑判定与配置卡的唯一来源。
   - `<OpeningFieldEditor locked={editLocked} />`、`<OpeningTemplateLibraryDialog locked={editLocked} />`、「恢复默认」与「保存配置」均按 `editLocked` 禁用。
 - **`apps/web/src/components/projects/opening-field-editor.tsx`**：
   - 在「附加唱标项」标题旁增加同款 `.pm-help-dot`（`?`）+ `.pm-help-tip` 悬浮气泡：`供应商投递时填写并加密提交，开标解密后自动唱标`（与「默认必唱项」的 `?` 气泡对称统一，不增加正文文字噪声）。
