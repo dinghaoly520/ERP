@@ -364,17 +364,16 @@ export class VerificationService {
   /**
    * 按账号核销重置验证码：一次性消费（比较并删除的原子脚本），连错 5 次作废。
    * 开发万能码（SMS_DEBUG_BYPASS）同样要求该账号有在途验证码——没发过码的账号（包括想借
-   * 别人已发的码蹭万能码）一律不过；万能码也是一次性消费。
+   * 别人已发的码蹭万能码）一律不过；万能码也是一次性消费。生产环境不认万能码。
    */
   async verifyPasswordResetCode(userId: string, code: string): Promise<{ ok: true }> {
     const key = this.resetCodeKey(userId);
     const expired = () =>
       new BadRequestException({ code: 'CODE_EXPIRED', error: '验证码已过期，请重新获取' });
 
-    if (process.env.SMS_DEBUG_BYPASS === 'true' && code === DEBUG_BYPASS_CODE) {
-      if (process.env.NODE_ENV === 'production') {
-        throw new BadRequestException({ code: 'BYPASS_FORBIDDEN_IN_PRODUCTION', error: 'SMS_DEBUG_BYPASS 不可在生产环境使用' });
-      }
+    // 开发万能码只在非生产环境认；生产环境里它就是一个普通验证码，走下面的常规校验——
+    // 不另抛「万能码不可用」：调用方把验证码类错误归成同一句，那句话到不了用户，开关名却进了异常文案
+    if (process.env.NODE_ENV !== 'production' && process.env.SMS_DEBUG_BYPASS === 'true' && code === DEBUG_BYPASS_CODE) {
       if (!(await this.redis.get(key))) throw expired();
       await this.redis.del(key);
       return { ok: true };

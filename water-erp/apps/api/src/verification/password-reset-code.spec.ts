@@ -249,6 +249,24 @@ describe('VerificationService.verifyPasswordResetCode（按账号核销）', () 
     // 万能码同样一次性消费
     await expect(service.verifyPasswordResetCode(USER_A, '123456')).rejects.toMatchObject({ response: { code: 'CODE_EXPIRED' } });
   });
+
+  it('生产环境不认万能码：它就是一个普通验证码，走常规校验', async () => {
+    const savedEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    process.env.SMS_DEBUG_BYPASS = 'true';
+    try {
+      // 没有在途验证码 → 与别的错码同一句「已过期」，不另抛带开关名的异常
+      await expect(service.verifyPasswordResetCode(USER_B, '123456')).rejects.toMatchObject({ response: { code: 'CODE_EXPIRED' } });
+
+      // 在途的真码是 654321：输万能码记一次输错，真码不受影响、仍可用
+      await redis.set(CODE_KEY, JSON.stringify({ code: '654321', phone: PHONE_A, attempts: 0 }), 'EX', 300);
+      await expect(service.verifyPasswordResetCode(USER_A, '123456')).rejects.toMatchObject({ response: { code: 'CODE_INVALID' } });
+      expect((await storedRecord(redis))?.attempts).toBe(1);
+      await expect(service.verifyPasswordResetCode(USER_A, '654321')).resolves.toEqual({ ok: true });
+    } finally {
+      if (savedEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = savedEnv;
+    }
+  });
 });
 
 describe('旧渠道收口：注册发码接口不再向任意手机发重置验证码', () => {
