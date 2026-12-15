@@ -1,13 +1,72 @@
-import { Injectable, BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException, Inject, forwardRef, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException, Inject, forwardRef, Optional, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { compareSync, hashSync } from 'bcryptjs';
 import { encryptPasswordVault } from './password-vault.util';
 import { PrismaService } from '../prisma/prisma.service';
-import { sealPii, openPii, openPiiForMask, blindIndexPii } from '../common/crypto/sm-field-crypto';
+import { sealPii, openPii, openPiiForMask, blindIndexPii, isSealedFieldSm } from '../common/crypto/sm-field-crypto';
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../common/validators/password-strength';
 import { VerificationService } from '../verification/verification.service';
 import { NotificationService } from '../notification/notification.service';
 import { CompanyScopeService } from '../company/company-scope';
+
+/** 发码口的对外响应——命中与否都是它（防账号枚举） */
+const RESET_CODE_RESPONSE = {
+  ok: true,
+  message: '若账号可申请密码重置，验证码将发送至该账号的预留手机，请留意查收。',
+} as const;
+
+/** 提交口的统一失败——查无账号、不符合申请条件、没有预留手机、验证码不对都是它（防账号枚举） */
+const RESET_CODE_FAILURE = {
+  code: 'CODE_INVALID_OR_EXPIRED',
+  error: '验证码无效或已过期，请核对登录账号后重新获取',
+} as const;
+
+/** 同名多角色账号的取用顺序：内部登录名是人自己选的，供应商账号名是企业全称或信用代码 */
+const RESET_ROLE_PRIORITY = ['admin', 'leader', 'staff', 'bid_host', 'bid_expert', 'supplier'];
+
+/** 能收到短信的手机号形态；存量座机等一律按没有预留手机处理 */
+const MOBILE_PHONE_PATTERN = /^1\d{10}$/;
+
+/** 忘记密码账号解析取用的列（发码与提交共用，保证两步命中同一账号） */
+const RESET_TARGET_SELECT = {
+  id: true,
+  username: true,
+  role: true,
+  isActive: true,
+  displayName: true,
+  createdAt: true,
+  phone: true,
+  expertProfile: { select: { phone: true } },
+  supplier: {
+    select: {
+      status: true,
+      name: true,
+      // 只认主联系人：额外联系人的手机不能用来重置账号
+      contacts: { where: { isPrimary: true }, select: { phone: true }, take: 1 },
+    },
+  },
+} satisfies Prisma.UserSelect;
+
+type ResetTargetRow = Prisma.UserGetPayload<{ select: typeof RESET_TARGET_SELECT }>;
+
+/** 可申请密码重置的账号及其预留手机 */
+interface ResetTarget {
+  id: string;
+  username: string;
+  role: string;
+  displayName: string | null;
+  supplierName: string | null;
+  phone: string;
+}
+
+/** 提交重置申请的入参 */
+export interface SubmitResetInput {
+  username: string;
+  verificationCode: string;
+  newPassword: string;
+  /** 可选；缺省取账号姓名（供应商取企业全称） */
+  applicantName?: string;
+}
 
 /**
  * 密码变更/重置申请（2026-08-21 补齐后端实现）：
@@ -27,6 +86,8 @@ export class PasswordRequestsService {
     departmentId: '部门',
     avatar: '头像',
   };
+
+  private readonly logger = new Logger(PasswordRequestsService.name);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -90,34 +151,130 @@ export class PasswordRequestsService {
     );
   }
 
-  /** 忘记密码重置申请（登录页，匿名；2026-11-23 资格闸修订）：仅已入库供应商
-   *  （Supplier.status=APPROVED）与内部账号可申请。审核中/退回/驳回/停用/黑名单/
-   *  账号不存在统一 400 拒绝——不区分具体状态（审核进度不外泄，与登录侧防枚举同精神），
-   *  不落库不通知；验证码核验保持在资格判定之前（探测须消耗实名短信+限流）。
-   *  原先「未匹配也受理」的假成功路径废止（垃圾申请+全量 admin 通知根因）；存量
-   *  unmatched 行仍可在 :3005 审批面查看/驳回（listPendingResets internal 口径保留）。 */
-  async submitReset(username: string, applicantName: string, applicantContact: string, verificationCode: string, newPassword: string) {
-    await this.verificationService.verifyRegistrationCode(applicantContact, verificationCode); // 验证按原文（Redis 键，不落库）
-    const matched = await this.prisma.user.findFirst({
-      where: { username, isActive: true },
-      select: { id: true, passwordHash: true, role: true, supplier: { select: { status: true } } },
+  // ── 忘记密码（登录页，匿名；审计第 6 处 P6-1）：验证码按账号绑定，发到账号预留手机 ──
+
+  /**
+   * 解析忘记密码的目标账号。发码与提交共用这一套，两步必然命中同一个账号。
+   * 资格沿用 2026-11-23 口径（仅已入库供应商与内部账号可申请）；供应商另支持信用代码、
+   * 企业全称（与登录同口径）。没有预留手机的账号不发码。
+   */
+  async resolveResetTarget(usernameInput: string): Promise<ResetTarget | null> {
+    const username = (usernameInput ?? '').trim();
+    if (!username) return null;
+    const orderBy = [{ createdAt: 'asc' }, { id: 'asc' }] satisfies Prisma.UserOrderByWithRelationInput[];
+    const candidates = await this.prisma.user.findMany({
+      where: { username },
+      select: RESET_TARGET_SELECT,
+      orderBy,
     });
-    if (!matched || (matched.role === 'supplier' && matched.supplier?.status !== 'APPROVED')) {
-      throw new BadRequestException({
-        error: '未找到可申请密码重置的账号，请核对登录账号。供应商账号须已入库方可申请，如有疑问请联系采购中心。',
-        code: 'RESET_NOT_ELIGIBLE',
+    let pool = candidates;
+    // 供应商别名：按用户名没命中供应商角色时，按信用代码或企业全称反查（与登录同口径，2026-09-24）
+    if (!candidates.some((u) => u.role === 'supplier')) {
+      const alias = await this.prisma.supplier.findFirst({
+        where: { OR: [{ creditCode: username }, { name: username }] },
+        select: { userId: true },
       });
+      if (alias) {
+        const byAlias = await this.prisma.user.findMany({
+          where: { id: alias.userId, role: 'supplier' },
+          select: RESET_TARGET_SELECT,
+          orderBy,
+        });
+        pool = [...candidates, ...byAlias];
+      }
     }
-    const sealedContact = sealPii(applicantContact) as string; // PII 国密密封落库（等保+密评）
-    const normalized = hashSync(newPassword, 10);
+    const target = pool
+      .filter((u) => u.isActive && (u.role !== 'supplier' || u.supplier?.status === 'APPROVED'))
+      // 表外角色排在最后；排序稳定，同优先级按建立先后
+      .map((u) => {
+        const rank = RESET_ROLE_PRIORITY.indexOf(u.role);
+        return { u, rank: rank === -1 ? RESET_ROLE_PRIORITY.length : rank };
+      })
+      .sort((a, b) => a.rank - b.rank)[0]?.u;
+    if (!target) return null;
+
+    const phone = this.resolveReservedPhone(target);
+    if (!phone) return null;
+    return {
+      id: target.id,
+      username: target.username,
+      role: target.role,
+      displayName: target.displayName,
+      supplierName: target.supplier?.name ?? null,
+      phone,
+    };
+  }
+
+  /** 预留手机取号：密封则拆封、存量明文直通；读不出来（坏密文、无对应密钥）按没有处理 */
+  private openReservedPhone(stored: string | null | undefined): string | null {
+    if (stored == null || stored === '') return null;
+    try {
+      return isSealedFieldSm(stored) ? openPii(stored) : stored;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 账号预留手机（与揭示端点同一顺序）：内部账号取账号手机；专家取专家档案手机，取不到回退账号手机；
+   *  供应商取主联系人手机，取不到回退账号手机。不是手机号形态的一律不收。 */
+  private resolveReservedPhone(user: ResetTargetRow): string | null {
+    const ordered =
+      user.role === 'bid_expert'
+        ? [user.expertProfile?.phone, user.phone]
+        : user.role === 'supplier'
+          ? [user.supplier?.contacts[0]?.phone, user.phone]
+          : [user.phone];
+    for (const stored of ordered) {
+      const phone = this.openReservedPhone(stored)?.trim();
+      if (phone && MOBILE_PHONE_PATTERN.test(phone)) return phone;
+    }
+    return null;
+  }
+
+  /** 忘记密码第一步：向账号预留手机发验证码。命中与否对外是同一个响应，不命中不发短信。 */
+  async requestResetCode(username: string): Promise<{ ok: boolean; message: string }> {
+    const target = await this.resolveResetTarget(username);
+    if (target) {
+      // 不等短信网关回包：命中与否响应耗时一致，不被计时差异枚举账号。
+      // 冷却中、超过当日上限不发短信，网关失败在后台回滚——对外都还是同一个响应。
+      void this.verificationService
+        .sendPasswordResetCode(target.id, target.phone)
+        .catch((err: unknown) => {
+          this.logger.error(`重置验证码发送失败（账号 ${target.id}）：${(err as Error)?.message ?? err}`);
+        });
+    }
+    return { ...RESET_CODE_RESPONSE };
+  }
+
+  /**
+   * 忘记密码第二步：提交重置申请。验证码按解析到的账号核销——只有拿到账号预留手机上的码才能提交，
+   * 审批人不经手口令。查无账号、不符合申请条件、没有预留手机与验证码不对是同一个 400（防账号枚举）。
+   * 存量未匹配到账号的申请仍可在 :3005 审批面查看/驳回（listPendingResets internal 口径保留）。
+   */
+  async submitReset(input: SubmitResetInput) {
+    if (!PASSWORD_PATTERN.test(input.newPassword)) {
+      throw new BadRequestException({ error: `新${PASSWORD_POLICY_MESSAGE}`, code: 'PASSWORD_WEAK' });
+    }
+    const target = await this.resolveResetTarget(input.username);
+    if (!target) throw new BadRequestException(RESET_CODE_FAILURE);
+    try {
+      await this.verificationService.verifyPasswordResetCode(target.id, input.verificationCode);
+    } catch (err) {
+      // 验证码错、过期、次数用尽都归到同一句；缓存连接中断之类的故障照常抛出，不伪装成验证码错误
+      if (err instanceof BadRequestException) throw new BadRequestException(RESET_CODE_FAILURE);
+      throw err;
+    }
+
+    const applicantName = input.applicantName?.trim() || target.displayName?.trim() || target.supplierName || target.username;
+    const sealedContact = sealPii(target.phone) as string; // 预留手机密文落库（等保+密评）
     const created = await this.prisma.passwordResetRequest.create({
       data: {
-        requestedUsername: username,
+        requestedUsername: target.username,
         applicantName,
         applicantContact: sealedContact,
-        matchedUserId: matched.id,
-        requestedPasswordHash: normalized,
-        requestedPasswordVault: encryptPasswordVault(newPassword) ?? null,
+        matchedUserId: target.id,
+        requestedPasswordHash: hashSync(input.newPassword, 10),
+        requestedPasswordVault: encryptPasswordVault(input.newPassword) ?? null,
       },
       // 匿名响应不返回 matchedUserId，避免用接口枚举真实账号。
       select: { id: true, status: true, requestedAt: true },
@@ -126,7 +283,7 @@ export class PasswordRequestsService {
     // 提交通知（2026-10-15 修复「提交后采购端未发现待审记录」）：此前提交侧零通知，
     // 审批入口又分裂（供应商账号→审批中心·密码重置；内部/未匹配→账号管理·安全审批），
     // 采购端无任何被动渠道知晓。通知失败不阻断提交（申请已落库）。
-    try { await this.notifyResetReviewers(created.id, matched, username, applicantName); } catch { /* 不阻断 */ }
+    try { await this.notifyResetReviewers(created.id, target, target.username, applicantName); } catch { /* 不阻断 */ }
     return created;
   }
 

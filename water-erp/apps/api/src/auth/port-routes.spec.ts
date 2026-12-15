@@ -9,6 +9,12 @@ describe('checkPortRouteAccess', () => {
         expect(checkPortRouteAccess('GET', path, 'bid')).toBeNull();
       },
     );
+
+    it('忘记密码发码口各门户都能调（登录页匿名调用，带门户标识）', () => {
+      for (const portal of ['web', 'supplier', 'expert', 'bid', 'public']) {
+        expect(checkPortRouteAccess('POST', '/api/auth/password-reset-code', portal)).toBeNull();
+      }
+    });
   });
 
   describe('无门户', () => {

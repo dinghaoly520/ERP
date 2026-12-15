@@ -24,6 +24,7 @@ export const PUBLIC_ROUTE_PREFIXES = [
   '/api/auth/departments',
   '/api/auth/password-change-requests',
   '/api/auth/password-reset-requests',
+  '/api/auth/password-reset-code',
   '/api/user-settings',
   '/api/notification',
   '/api/operation-log',

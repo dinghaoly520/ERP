@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../common/validators/password-strength';
 import { Request } from 'express';
 import { PasswordRequestsService } from './password-requests.service';
@@ -16,14 +16,19 @@ class SubmitChangeDto {
   @IsString() @Matches(PASSWORD_PATTERN, { message: PASSWORD_POLICY_MESSAGE }) newPassword: string;
 }
 
-class SubmitResetDto {
-  @IsString() @IsNotEmpty() username: string;
-  @IsString() @IsNotEmpty() applicantName: string;
-  @IsString() @Matches(/^1\d{10}$/) applicantContact: string;
-  @IsString() @IsNotEmpty() @Matches(/^\d{6}$/) verificationCode: string;
+export class SubmitResetDto {
+  @IsString() @IsNotEmpty() @MaxLength(64) username: string;
+  /** 可选；缺省取账号姓名（供应商取企业全称） */
+  @IsOptional() @IsString() @MaxLength(32) applicantName?: string;
+  @IsString() @IsNotEmpty() @Matches(/^\d{6}$/, { message: '验证码为 6 位数字' }) verificationCode: string;
   @IsString()
   @Matches(PASSWORD_PATTERN, { message: PASSWORD_POLICY_MESSAGE })
   newPassword: string;
+}
+
+/** 忘记密码第一步：只收登录账号——验证码由服务端发到该账号的预留手机，调用方填不了手机号 */
+class SendPasswordResetCodeDto {
+  @IsString() @IsNotEmpty() @MaxLength(64) username: string;
 }
 
 export class RejectDto {
@@ -69,13 +74,27 @@ export class PasswordRequestsController {
     return this.service.submitProfileChange(userId, dto as Record<string, string | null>);
   }
 
+  @Post('password-reset-code')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: '忘记密码：向账号预留手机发送验证码（账号是否存在、能否申请都返回同一响应）' })
+  requestResetCode(@Body() dto: SendPasswordResetCodeDto) {
+    return this.service.requestResetCode(dto.username);
+  }
+
   @Post('password-reset-requests')
   @Public()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: '忘记密码：提交重置申请（管理员审核后按新密码生效）' })
   submitReset(@Body() dto: SubmitResetDto) {
-    return this.service.submitReset(dto.username, dto.applicantName, dto.applicantContact, dto.verificationCode, dto.newPassword);
+    return this.service.submitReset({
+      username: dto.username,
+      verificationCode: dto.verificationCode,
+      newPassword: dto.newPassword,
+      applicantName: dto.applicantName,
+    });
   }
 
   // ── 管理端（admin/leader）──

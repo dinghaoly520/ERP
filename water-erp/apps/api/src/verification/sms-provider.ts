@@ -79,7 +79,8 @@ export class RongyidaSmsProvider implements SmsProvider {
     if (scene === 'management_registration') {
       return `${prefix}您正在注册蜀水云采采购管理工作台，验证码${code}，5分钟内有效。`;
     }
-    if (scene === 'management_password_reset' || scene === 'supplier_password_reset') {
+    // password_reset = 忘记密码（按账号发到预留手机）；后两个是该场景收口前的旧标签，留作兼容
+    if (scene === 'password_reset' || scene === 'management_password_reset' || scene === 'supplier_password_reset') {
       return `${prefix}您正在重置登录密码，验证码${code}，5分钟内有效。如非本人操作请忽略。`;
     }
     if (scene === 'mobile_login') {

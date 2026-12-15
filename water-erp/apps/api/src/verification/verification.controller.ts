@@ -6,16 +6,18 @@ import { IsString, IsNotEmpty, IsOptional, IsIn, Matches } from 'class-validator
 import { VerificationService } from './verification.service';
 import { ApiOperation } from '@nestjs/swagger';
 
-class SendRegistrationCodeDto {
+export class SendRegistrationCodeDto {
   @IsString()
   @IsNotEmpty()
   @Matches(/^1\d{10}$/, { message: '请输入有效的手机号' })
   phone: string;
 
-  /** 场景决定短信模板：供应商注册（默认）/ 管理端注册 / 管理端忘记密码。 */
+  /** 场景决定短信模板：供应商注册（默认）/ 管理端注册。忘记密码的重置验证码另走
+   *  /auth/password-reset-code（按账号发到预留手机）——这里不再收重置场景，
+   *  否则任何人都能让平台向任意手机号发「重置密码」短信。 */
   @IsOptional()
-  @IsIn(['supplier_registration', 'management_registration', 'management_password_reset', 'supplier_password_reset'])
-  scene?: 'supplier_registration' | 'management_registration' | 'management_password_reset' | 'supplier_password_reset';
+  @IsIn(['supplier_registration', 'management_registration'], { message: '不支持的验证码场景' })
+  scene?: 'supplier_registration' | 'management_registration';
 }
 
 class VerifyRegistrationCodeDto {

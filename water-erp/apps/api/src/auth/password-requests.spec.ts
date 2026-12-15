@@ -1,8 +1,19 @@
-import { hashSync } from 'bcryptjs';
+import 'reflect-metadata';
+import { BadRequestException, RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { compareSync, hashSync } from 'bcryptjs';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { RejectDto } from './password-requests.controller';
+import { IS_PUBLIC_KEY } from '../common/decorators/public.decorator';
+import { openPii, sealPii } from '../common/crypto/sm-field-crypto';
+import { PasswordRequestsController, RejectDto, SubmitResetDto } from './password-requests.controller';
 import { PasswordRequestsService } from './password-requests.service';
+
+/** 查无账号 / 不符合申请条件 / 验证码不对——提交重置时是同一个响应（防账号枚举） */
+const RESET_CODE_FAILURE = {
+  code: 'CODE_INVALID_OR_EXPIRED',
+  error: '验证码无效或已过期，请核对登录账号后重新获取',
+};
 
 describe('password reset privacy and review contract', () => {
 
@@ -45,67 +56,8 @@ describe('password reset privacy and review contract', () => {
     const r = await service.submitChange('u1', 'Old1234', 'New12345');
     expect(r).toHaveProperty('id', 'pc-2');
   });
-  it('does not return matchedUserId to an anonymous reset applicant', async () => {
-    const prisma = {
-      user: { findFirst: jest.fn().mockResolvedValue({ id: 'secret-user-id' }) },
-      passwordResetRequest: {
-        create: jest.fn().mockResolvedValue({ id: 'request-1', status: 'PENDING', requestedAt: new Date() }),
-      },
-    };
-    const verifyRegistrationCode = jest.fn().mockResolvedValue({ ok: true });
-    const service = new PasswordRequestsService(
-      prisma as any,
-      { verifyRegistrationCode } as any,
-    );
-
-    const result = await service.submitReset('supplier', '申请人', '13800138000', '123456', 'Pass1234');
-
-    expect(result).not.toHaveProperty('matchedUserId');
-    expect(prisma.passwordResetRequest.create).toHaveBeenCalledWith(expect.objectContaining({
-      select: { id: true, status: true, requestedAt: true },
-    }));
-    expect(verifyRegistrationCode).toHaveBeenCalledWith('13800138000', '123456');
-  });
-
-  it('stores requested new password hash when user exists', async () => {
-    const createMock = jest.fn().mockResolvedValue({ id: 'request-2', status: 'PENDING', requestedAt: new Date() });
-    const prisma = {
-      user: { findFirst: jest.fn().mockResolvedValue({ id: 'secret-user-id' }) },
-      passwordResetRequest: { create: createMock },
-    };
-    const verifyRegistrationCode = jest.fn().mockResolvedValue({ ok: true });
-    const service = new PasswordRequestsService(
-      prisma as any,
-      { verifyRegistrationCode } as any,
-    );
-
-    await service.submitReset('supplier', '申请人', '13800138000', '123456', 'Pass1234');
-
-    expect(createMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          requestedPasswordHash: expect.stringMatching(/^\$2b\$/),
-        }),
-      }),
-    );
-    expect(verifyRegistrationCode).toHaveBeenCalledWith('13800138000', '123456');
-  });
-
-  it('rejects reset request when verification code is invalid', async () => {
-    const prisma = {
-      user: { findFirst: jest.fn() },
-      passwordResetRequest: { create: jest.fn() },
-    };
-    const verifyRegistrationCode = jest.fn().mockRejectedValue(new Error('验证码错误'));
-    const service = new PasswordRequestsService(
-      prisma as any,
-      { verifyRegistrationCode } as any,
-    );
-
-    await expect(
-      service.submitReset('supplier', '申请人', '13800138000', '111111', 'Pass1234'),
-    ).rejects.toThrow('验证码错误');
-  });
+  // 忘记密码（验证码按账号绑定，2026-12 审计第 6 处）的用例集中在下方
+  // 「忘记密码：验证码按账号绑定」两个 describe。
 
   it('accepts an optional decisionNote field used by the admin portal', async () => {
     const emptyErrors = await validate(plainToInstance(RejectDto, {}));
@@ -184,66 +136,285 @@ describe('password reset privacy and review contract', () => {
   });
 });
 
-describe('submitReset 资格闸（2026-11-23 用户裁定：仅已入库供应商或内部账号可申请）', () => {
-  const mkSvc = (findFirst: jest.Mock) => {
-    const prisma = {
-      user: { findFirst, findMany: jest.fn().mockResolvedValue([]) },
-      supplier: { findUnique: jest.fn().mockResolvedValue(null) },
-      passwordResetRequest: { create: jest.fn().mockResolvedValue({ id: 'pr-1', status: 'PENDING', requestedAt: new Date() }) },
-      notification: { create: jest.fn() },
-    };
-    const verifyRegistrationCode = jest.fn().mockResolvedValue({ ok: true });
-    const service = new PasswordRequestsService(prisma as any, { verifyRegistrationCode } as any);
-    return { prisma, verifyRegistrationCode, service };
-  };
-  const CALL = ['91510100MA6CPPPP00', '张三', '13800138000', '123456', 'Pass1234'] as const;
+// ── 忘记密码：验证码按账号绑定（审计第 6 处 P6-1）──
+// 发码与提交两步都经同一套账号解析命中同一个账号；响应形状不随账号是否存在而变。
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-  it('已入库供应商（APPROVED）→ 照旧受理：落库且 matchedUserId 写入', async () => {
-    const { prisma, service } = mkSvc(jest.fn().mockResolvedValue({ id: 'sup-1', role: 'supplier', supplier: { status: 'APPROVED' } }));
-    await service.submitReset(...CALL);
-    expect(prisma.passwordResetRequest.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ matchedUserId: 'sup-1' }),
-    }));
+const resetTarget = (over: Record<string, unknown> = {}) => ({
+  id: 'u-reset', username: 'cgzx05', role: 'staff', isActive: true, displayName: '彭强',
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+  phone: '13800138000', expertProfile: null, supplier: null, ...over,
+});
+const supplierTarget = (over: Record<string, unknown> = {}) =>
+  resetTarget({
+    id: 'u-sup', username: '91510100MA6CPPPP00', role: 'supplier', displayName: null,
+    supplier: { status: 'APPROVED', name: '某供应商', contacts: [{ phone: '13800138000' }] },
+    ...over,
   });
 
-  it('审核中/退回/驳回/停用/黑名单供应商 → 统一 400 RESET_NOT_ELIGIBLE，零落库零通知', async () => {
-    for (const status of ['PENDING', 'RETURNED', 'REJECTED', 'DISABLED', 'BLACKLIST']) {
-      const { prisma, service } = mkSvc(jest.fn().mockResolvedValue({ id: 'sup-x', role: 'supplier', supplier: { status } }));
-      await expect(service.submitReset(...CALL)).rejects.toMatchObject({
-        response: { code: 'RESET_NOT_ELIGIBLE', error: expect.stringContaining('已入库') },
-      });
-      expect(prisma.passwordResetRequest.create).not.toHaveBeenCalled();
+type ResetOpts = { users?: unknown[]; aliasUsers?: unknown[]; send?: jest.Mock; verify?: jest.Mock };
+function mkReset(opts: ResetOpts = {}) {
+  const prisma = {
+    user: {
+      // 第一次按用户名查（where.username），别名分支再按 id 查（where.id）
+      findMany: jest.fn().mockImplementation(({ where }: { where: Record<string, unknown> }) =>
+        Promise.resolve(where?.id ? (opts.aliasUsers ?? []) : (opts.users ?? []))),
+    },
+    supplier: {
+      findFirst: jest.fn().mockResolvedValue(opts.aliasUsers ? { userId: 'u-alias' } : null),
+      findUnique: jest.fn().mockResolvedValue({ companyId: 'co1' }),
+    },
+    passwordResetRequest: { create: jest.fn().mockResolvedValue({ id: 'pr-1', status: 'PENDING', requestedAt: new Date() }) },
+    notification: { create: jest.fn().mockResolvedValue({}) },
+  };
+  const verification = {
+    sendPasswordResetCode: opts.send ?? jest.fn().mockResolvedValue({ sent: true }),
+    verifyPasswordResetCode: opts.verify ?? jest.fn().mockResolvedValue({ ok: true }),
+  };
+  const service = new PasswordRequestsService(prisma as any, verification as any);
+  return { prisma, verification, service };
+}
+const sentTo = async (opts: ResetOpts, username = 'cgzx05') => {
+  const { verification, service } = mkReset(opts);
+  await service.requestResetCode(username);
+  await flush();
+  return (verification.sendPasswordResetCode as jest.Mock).mock.calls.map((c) => c.slice(0, 2));
+};
+/** 提交重置后，验证码是对哪个账号 id 核销的 */
+const verifiedAccount = async (users: unknown[], username = 'cgzx05', aliasUsers?: unknown[]) => {
+  const { verification, service } = mkReset({ users, aliasUsers });
+  await service.submitReset({ username, verificationCode: '123456', newPassword: 'New12345' });
+  return (verification.verifyPasswordResetCode as jest.Mock).mock.calls[0]?.[0];
+};
+
+describe('忘记密码发码：验证码发到账号预留手机', () => {
+  it('内部账号取账号手机（密文拆封后发送）', async () => {
+    expect(await sentTo({ users: [resetTarget({ phone: sealPii('13800138000') })] })).toEqual([['u-reset', '13800138000']]);
+  });
+
+  it('专家账号取专家档案手机，档案没有则回退账号手机', async () => {
+    expect(await sentTo({
+      users: [resetTarget({ role: 'bid_expert', phone: sealPii('13800138000'), expertProfile: { phone: sealPii('13900139000') } })],
+    })).toEqual([['u-reset', '13900139000']]);
+    expect(await sentTo({
+      users: [resetTarget({ role: 'bid_expert', expertProfile: { phone: null } })],
+    })).toEqual([['u-reset', '13800138000']]);
+  });
+
+  it('供应商账号取主联系人手机，没有主联系人则回退账号手机；只认主联系人', async () => {
+    expect(await sentTo({
+      users: [supplierTarget({ phone: '13800138000', supplier: { status: 'APPROVED', contacts: [{ phone: sealPii('13900139000') }] } })],
+    })).toEqual([['u-sup', '13900139000']]);
+    expect(await sentTo({ users: [supplierTarget({ supplier: { status: 'APPROVED', contacts: [] } })] })).toEqual([['u-sup', '13800138000']]);
+
+    const { prisma, service } = mkReset({ users: [supplierTarget()] });
+    await service.requestResetCode('91510100MA6CPPPP00');
+    expect(prisma.user.findMany.mock.calls[0][0].select.supplier.select.contacts).toEqual({
+      where: { isPrimary: true },
+      select: { phone: true },
+      take: 1,
+    });
+  });
+
+  it('存量明文手机照常可用', async () => {
+    expect(await sentTo({ users: [resetTarget({ phone: '13800138000' })] })).toEqual([['u-reset', '13800138000']]);
+  });
+
+  it('响应不随账号情况变化：查无账号/未激活/未入库/无手机/冷却/超限/短信故障 都是同一个 200 形状', async () => {
+    const cases: Array<[string, ResetOpts, boolean]> = [
+      ['账号不存在', { users: [] }, false],
+      ['账号名为空', { users: [] }, false],
+      ['未激活', { users: [resetTarget({ isActive: false })] }, false],
+      ['审核中供应商', { users: [supplierTarget({ supplier: { status: 'PENDING', contacts: [] } })] }, false],
+      ['没有预留手机', { users: [resetTarget({ phone: null })] }, false],
+      ['手机密文读不出', { users: [resetTarget({ phone: 'sm1:00000000:AAAA' })] }, false],
+      ['手机不是手机号格式', { users: [resetTarget({ phone: '028-12345678' })] }, false],
+      ['冷却中', { users: [resetTarget()], send: jest.fn().mockResolvedValue({ sent: false, reason: 'cooldown' }) }, true],
+      ['超过当日上限', { users: [resetTarget()], send: jest.fn().mockResolvedValue({ sent: false, reason: 'daily_limit' }) }, true],
+      ['短信服务故障', { users: [resetTarget()], send: jest.fn().mockRejectedValue(new Error('网关超时')) }, true],
+      ['正常发码', { users: [resetTarget()] }, true],
+    ];
+    const shapes = new Set<string>();
+    for (const [label, opts, callsSend] of cases) {
+      const { prisma, verification, service } = mkReset(opts);
+      const res = await service.requestResetCode(label === '账号名为空' ? '   ' : 'cgzx05');
+      await flush();
+      shapes.add(JSON.stringify(res));
+      expect([label, (verification.sendPasswordResetCode as jest.Mock).mock.calls.length > 0]).toEqual([label, callsSend]);
       expect(prisma.notification.create).not.toHaveBeenCalled();
     }
+    expect(shapes.size).toBe(1);
+    // 响应只有 ok 与一句通用提示：不带手机号（连掩码也不带）、不带账号信息
+    const only = JSON.parse([...shapes][0]);
+    expect(Object.keys(only).sort()).toEqual(['message', 'ok']);
+    expect(only.ok).toBe(true);
+    expect(only.message).not.toMatch(/1\d{2}\*{4}/);
   });
 
-  it('供应商角色但无 Supplier 行（数据残缺）→ 从严拒绝', async () => {
-    const { prisma, service } = mkSvc(jest.fn().mockResolvedValue({ id: 'sup-bare', role: 'supplier', supplier: null }));
-    await expect(service.submitReset(...CALL)).rejects.toMatchObject({ response: { code: 'RESET_NOT_ELIGIBLE' } });
-    expect(prisma.passwordResetRequest.create).not.toHaveBeenCalled();
+  it('不等短信网关回包就响应（命中与否耗时一致，不被计时差异枚举账号）', async () => {
+    const { service } = mkReset({ users: [resetTarget()], send: jest.fn().mockReturnValue(new Promise(() => undefined)) });
+    await expect(service.requestResetCode('cgzx05')).resolves.toEqual({ ok: true, message: expect.any(String) });
+  });
+});
+
+describe('忘记密码目标账号解析（发码与提交命中同一账号）', () => {
+  it('同名多角色：供应商与内部账号并存 → 取内部账号', async () => {
+    expect(await verifiedAccount([supplierTarget(), resetTarget()])).toBe('u-reset');
   });
 
-  it('账号不存在/未激活（findFirst → null）→ 拒绝且不产生垃圾申请', async () => {
-    const { prisma, service } = mkSvc(jest.fn().mockResolvedValue(null));
-    await expect(service.submitReset('不存在的账号', '张三', '13800138000', '123456', 'Pass1234')).rejects.toMatchObject({ response: { code: 'RESET_NOT_ELIGIBLE' } });
-    expect(prisma.passwordResetRequest.create).not.toHaveBeenCalled();
-    expect(prisma.user.findMany).not.toHaveBeenCalled(); // 未走到 admin 通知兜底
+  it('同名账号里供应商未入库时跳过它，取可申请的那个', async () => {
+    expect(await verifiedAccount([
+      resetTarget({ id: 'u-leader', role: 'leader', createdAt: new Date('2026-03-01T00:00:00Z') }),
+      supplierTarget({ supplier: { status: 'RETURNED', contacts: [] }, createdAt: new Date('2026-01-01T00:00:00Z') }),
+    ])).toBe('u-leader');
   });
 
-  it('内部账号（非供应商角色）→ 照旧受理', async () => {
-    const { prisma, service } = mkSvc(jest.fn().mockResolvedValue({ id: 'staff-1', role: 'staff' }));
-    await service.submitReset('Swhi-CGZX-05', '张三', '13800138000', '123456', 'Pass1234');
-    expect(prisma.passwordResetRequest.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ matchedUserId: 'staff-1' }),
+  it('用户名去首尾空格', async () => {
+    const { prisma, service } = mkReset({ users: [resetTarget()] });
+    await service.requestResetCode('  cgzx05  ');
+    expect(prisma.user.findMany.mock.calls[0][0].where).toEqual({ username: 'cgzx05' });
+  });
+
+  it('供应商可用信用代码或企业全称（与登录同口径）反查到已入库供应商', async () => {
+    expect(await verifiedAccount([], '某供应商', [supplierTarget()])).toBe('u-sup');
+    const { prisma, service } = mkReset({ aliasUsers: [supplierTarget()] });
+    await service.requestResetCode('某供应商');
+    expect(prisma.supplier.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { OR: [{ creditCode: '某供应商' }, { name: '某供应商' }] },
     }));
   });
 
-  it('拒绝前验证码已核验（短信成本门槛在最前）', async () => {
-    const { verifyRegistrationCode, service } = mkSvc(jest.fn().mockResolvedValue(null));
-    await expect(service.submitReset(...CALL)).rejects.toMatchObject({ response: { code: 'RESET_NOT_ELIGIBLE' } });
-    expect(verifyRegistrationCode).toHaveBeenCalledWith('13800138000', '123456');
+  it('别名反查到的供应商未入库 → 不命中', async () => {
+    await expect(verifiedAccount([], '某供应商', [supplierTarget({ isActive: false })]))
+      .rejects.toMatchObject({ response: { code: 'CODE_INVALID_OR_EXPIRED' } });
+  });
+
+  it('按用户名已命中供应商时不再走别名反查', async () => {
+    const { prisma, service } = mkReset({ users: [supplierTarget()] });
+    await service.requestResetCode('91510100MA6CPPPP00');
+    expect(prisma.supplier.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('发码与提交对同名多角色账号命中同一个账号', async () => {
+    const { verification, service } = mkReset({ users: [supplierTarget(), resetTarget()] });
+    await service.requestResetCode('cgzx05');
+    await flush();
+    await service.submitReset({ username: 'cgzx05', verificationCode: '123456', newPassword: 'New12345' });
+    const sentToId = (verification.sendPasswordResetCode as jest.Mock).mock.calls[0][0];
+    const verifiedId = (verification.verifyPasswordResetCode as jest.Mock).mock.calls[0][0];
+    expect(sentToId).toBe('u-reset');
+    expect(verifiedId).toBe(sentToId);
   });
 });
+
+describe('忘记密码提交：按账号核销验证码', () => {
+  const SUBMIT = { username: 'cgzx05', verificationCode: '123456', newPassword: 'New12345' };
+  const failureOf = (p: Promise<unknown>) => p.catch((e: unknown) => (e as BadRequestException).getResponse());
+
+  it('核销的是解析到的账号；申请落库带密封的预留手机与账号姓名；响应不带账号 id', async () => {
+    const { prisma, verification, service } = mkReset({ users: [resetTarget({ phone: sealPii('13800138000') })] });
+
+    const result = await service.submitReset(SUBMIT);
+
+    expect(verification.verifyPasswordResetCode).toHaveBeenCalledWith('u-reset', '123456');
+    const args = prisma.passwordResetRequest.create.mock.calls[0][0];
+    expect(args.select).toEqual({ id: true, status: true, requestedAt: true });
+    expect(compareSync('New12345', args.data.requestedPasswordHash)).toBe(true);
+    expect(openPii(args.data.applicantContact)).toBe('13800138000');
+    expect(args.data).toMatchObject({ requestedUsername: 'cgzx05', applicantName: '彭强', matchedUserId: 'u-reset' });
+    expect(result).toEqual({ id: 'pr-1', status: 'PENDING', requestedAt: expect.any(Date) });
+  });
+
+  it('填了申请人姓名就用填的', async () => {
+    const { prisma, service } = mkReset({ users: [resetTarget()] });
+    await service.submitReset({ ...SUBMIT, applicantName: '彭主任' });
+    expect(prisma.passwordResetRequest.create.mock.calls[0][0].data.applicantName).toBe('彭主任');
+  });
+
+  it('内部申请人 → 通知 admin（链接指账号管理·安全审批）', async () => {
+    const { prisma, service } = mkReset({ users: [resetTarget()] });
+    // 第一次查账号（解析目标），之后查审批人
+    prisma.user.findMany.mockResolvedValueOnce([resetTarget()]).mockResolvedValue([{ id: 'adm1' }, { id: 'adm2' }]);
+    await service.submitReset(SUBMIT);
+    expect(prisma.notification.create.mock.calls.map((c) => c[0].data.userId)).toEqual(['adm1', 'adm2']);
+    expect(prisma.notification.create.mock.calls[0][0].data.link).toBe('/admin/accounts?tab=password&requestId=pr-1');
+  });
+
+  it('供应商申请人 → 通知归属公司审批人（链接指供应商审批中心）', async () => {
+    const { prisma, service } = mkReset({ users: [supplierTarget()] });
+    prisma.user.findMany.mockResolvedValueOnce([supplierTarget()]).mockResolvedValue([{ id: 'staff1' }]);
+    await service.submitReset({ ...SUBMIT, username: '91510100MA6CPPPP00' });
+    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { role: { in: ['staff', 'leader'] }, isActive: true, companyId: 'co1' },
+    }));
+    expect(prisma.notification.create.mock.calls[0][0].data).toMatchObject({
+      userId: 'staff1', type: 'PASSWORD_RESET_PENDING', link: '/supplier/approval?requestId=pr-1',
+    });
+    // 申请人姓名缺省落供应商企业全称
+    expect(prisma.passwordResetRequest.create.mock.calls[0][0].data.applicantName).toBe('某供应商');
+  });
+
+  it.each([
+    ['账号不存在', { users: [] }],
+    ['未激活', { users: [resetTarget({ isActive: false })] }],
+    ['审核中供应商', { users: [supplierTarget({ supplier: { status: 'PENDING', contacts: [] } })] }],
+    ['没有预留手机', { users: [resetTarget({ phone: null })] }],
+  ] as Array<[string, ResetOpts]>)('%s → 统一 400，不核销、不落库、不通知', async (_label, opts) => {
+    const { prisma, verification, service } = mkReset(opts);
+
+    expect(await failureOf(service.submitReset(SUBMIT))).toEqual(RESET_CODE_FAILURE);
+    expect(verification.verifyPasswordResetCode).not.toHaveBeenCalled();
+    expect(prisma.passwordResetRequest.create).not.toHaveBeenCalled();
+    expect(prisma.notification.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['CODE_INVALID', 'CODE_EXPIRED', 'ATTEMPTS_EXCEEDED'])(
+    '验证码不对（%s）→ 与查无账号是同一个 400',
+    async (code) => {
+      const verify = jest.fn().mockRejectedValue(new BadRequestException({ code, error: '内部原因' }));
+      const { prisma, service } = mkReset({ users: [resetTarget()], verify });
+
+      expect(await failureOf(service.submitReset(SUBMIT))).toEqual(RESET_CODE_FAILURE);
+      expect(prisma.passwordResetRequest.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('核销环节的非业务异常（如缓存连接中断）原样抛出，不伪装成验证码错误', async () => {
+    const outage = new Error('ECONNREFUSED');
+    const { prisma, service } = mkReset({ users: [resetTarget()], verify: jest.fn().mockRejectedValue(outage) });
+
+    await expect(service.submitReset(SUBMIT)).rejects.toBe(outage);
+    expect(prisma.passwordResetRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('新密码不符合口令策略 → PASSWORD_WEAK，且不去查账号', async () => {
+    const { prisma, service } = mkReset({ users: [resetTarget()] });
+
+    expect(await failureOf(service.submitReset({ ...SUBMIT, newPassword: 'weak' }))).toMatchObject({ code: 'PASSWORD_WEAK' });
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('忘记密码路由与入参', () => {
+  it('POST /auth/password-reset-code：公开接口、每分钟 5 次', () => {
+    const handler = PasswordRequestsController.prototype.requestResetCode;
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe('password-reset-code');
+    expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.POST);
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBe(true);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(5);
+    expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
+  });
+
+  it('提交体不再收申请人手机：applicantContact 被剔除、申请人姓名可选', async () => {
+    const dto = plainToInstance(SubmitResetDto, {
+      username: 'cgzx05', verificationCode: '123456', newPassword: 'New12345', applicantContact: '13800138000',
+    });
+
+    expect(await validate(dto, { whitelist: true })).toEqual([]);
+    expect(dto).not.toHaveProperty('applicantContact');
+  });
+});
+
 
 describe('密码重置审批办结联动（2026-11-23：待办内容已完成即不再是待办）', () => {
   const REQ_ID = 'pr-1';
