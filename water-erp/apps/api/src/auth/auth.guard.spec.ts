@@ -5,15 +5,15 @@ import { currentLogContext, runWithLogContext } from '../logging/request-context
 
 const payload = { sub: 'u1', username: 'Swhi-CGZX-05', role: 'staff', sid: 'sid-old' };
 const userRow = (over: Record<string, unknown> = {}) =>
-  ({ isActive: true, isFrozen: false, isTempExpert: false, webSessionId: 'sid-old', passwordChangedAt: null, displayName: '彭强', ...over });
+  ({ isActive: true, isFrozen: false, isTempExpert: false, webSessionId: 'sid-old', passwordChangedAt: null, displayName: '彭强', role: 'staff', ...over });
 function handler() {}
 class Guarded {}
 
-function setup(row: unknown) {
+function setup(row: unknown, tokenOver: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
   const prisma = { user: { findUnique: jest.fn().mockResolvedValue(row) }, bidExpert: { count: jest.fn().mockResolvedValue(1) } };
-  const jwt = { verifyAsync: jest.fn().mockResolvedValue(payload) };
+  const jwt = { verifyAsync: jest.fn().mockResolvedValue({ ...payload, ...tokenOver }) };
   const guard = new AuthGuard(jwt as any, new Reflector(), prisma as any);
-  const req: any = { method: 'GET', path: '/api/user-settings', headers: { 'x-web-token': 'tok', 'x-portal': 'web' }, cookies: {} };
+  const req: any = { method: 'GET', path: '/api/user-settings', headers: { 'x-web-token': 'tok', 'x-portal': 'web', ...headers }, cookies: {} };
   const ctx: any = { switchToHttp: () => ({ getRequest: () => req }), getHandler: () => handler, getClass: () => Guarded };
   return { guard, req, ctx, prisma, jwt };
 }
@@ -42,6 +42,34 @@ describe('AuthGuard 记日志身份（设计稿 6.2）', () => {
     const { guard, req, ctx } = setup(userRow());
     const seen = await inRequest(() => expect(guard.canActivate(ctx)).resolves.toBe(true));
     expect(req.user).toEqual(payload);
+    expect(seen?.identity).toMatchObject({ userId: 'u1', role: 'staff' });
+  });
+});
+
+describe('AuthGuard 以库内角色覆盖令牌角色（审计第 6 处 P5-1）', () => {
+  it('回查时多取 role；令牌 admin、库内已降为 staff → req.user.role 与日志身份都是 staff', async () => {
+    const { guard, req, ctx, prisma } = setup(userRow({ role: 'staff' }), { role: 'admin' });
+    const seen = await inRequest(() => expect(guard.canActivate(ctx)).resolves.toBe(true));
+    expect(prisma.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ role: true }) }));
+    expect(req.user).toEqual({ ...payload, role: 'staff' });
+    expect(seen?.identity).toMatchObject({ userId: 'u1', role: 'staff' });
+  });
+
+  it('端口角色校验按库内角色：令牌 staff、库内改为 supplier、请求来自采购管理端 → 403 PORT_ROLE_MISMATCH', async () => {
+    const { guard, ctx } = setup(userRow({ role: 'supplier' }), { role: 'staff' });
+    const seen = await inRequest(() => expect(guard.canActivate(ctx)).rejects.toMatchObject({ response: { code: 'PORT_ROLE_MISMATCH' } }));
+    expect(seen?.identity).toMatchObject({ userId: 'u1', role: 'supplier' });
+  });
+
+  it('角色变化但仍在该端口允许集内（staff → leader）→ 照常放行，挂的是库内角色', async () => {
+    const { guard, req, ctx } = setup(userRow({ role: 'leader' }), { role: 'staff' });
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    expect(req.user.role).toBe('leader');
+  });
+
+  it('库内无此账号：沿用令牌角色记日志身份后照旧 401', async () => {
+    const { guard, ctx } = setup(null);
+    const seen = await inRequest(() => expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(UnauthorizedException));
     expect(seen?.identity).toMatchObject({ userId: 'u1', role: 'staff' });
   });
 });

@@ -649,7 +649,15 @@ export class AuthService {
     })));
   }
 
+  /**
+   * `PATCH /auth/me`（仅 admin 运维通道）。审计第 6 处 P5-3：邮箱、手机国密密封落库、
+   * 手机同步盲索引（phoneIdx 唯一键＝手机号与账号唯一绑定），与账号管理编辑同口径——
+   * 此前明文落库且不写 phoneIdx。含 * 的掩码回声视为「未修改」（不把掩码串密封入库）；
+   * 空串与 null 都是清空；返回值拆封回明文（宽容拆封：存量明文行原样返回）。
+   */
   async updateProfile(userId: string, dto: UpdateProfileDto) {
+    if (dto.phone?.includes('*')) dto.phone = undefined;
+    if (dto.email?.includes('*')) dto.email = undefined;
     if (dto.departmentId) {
       const dept = await this.prisma.department.findUnique({
         where: { id: dto.departmentId },
@@ -670,36 +678,43 @@ export class AuthService {
       }
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...(dto.displayName !== undefined && { displayName: dto.displayName }),
-        ...(dto.email !== undefined && { email: dto.email }),
-        ...(dto.departmentId !== undefined && { departmentId: dto.departmentId }),
-        ...(dto.phone !== undefined && { phone: dto.phone }),
-        ...(dto.officeLocation !== undefined && { officeLocation: dto.officeLocation }),
-        ...(companySync && { ...companySync }),
-        ...(dto.avatar !== undefined && { avatar: dto.avatar }),
-      },
-      select: {
-        id: true,
-        username: true,
-        displayName: true,
-        email: true,
-        phone: true,
-        avatar: true,
-        officeLocation: true,
-        company: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-        department: {
-          select: { id: true, name: true, code: true },
+    try {
+      const updated = await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          ...(dto.displayName !== undefined && { displayName: dto.displayName }),
+          ...(dto.email !== undefined && { email: sealPii(dto.email || null) ?? null }),
+          ...(dto.departmentId !== undefined && { departmentId: dto.departmentId }),
+          ...(dto.phone !== undefined && { phone: sealPii(dto.phone || null) ?? null, phoneIdx: dto.phone ? blindIndexPii(dto.phone) : null }),
+          ...(dto.officeLocation !== undefined && { officeLocation: dto.officeLocation }),
+          ...(companySync && { ...companySync }),
+          ...(dto.avatar !== undefined && { avatar: dto.avatar }),
         },
-      },
-    });
-
-    return updated;
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+          email: true,
+          phone: true,
+          avatar: true,
+          officeLocation: true,
+          company: true,
+          role: true,
+          isActive: true,
+          createdAt: true,
+          department: {
+            select: { id: true, name: true, code: true },
+          },
+        },
+      });
+      return { ...updated, phone: openPiiForMask(updated.phone), email: openPiiForMask(updated.email) };
+    } catch (e: any) {
+      // 这次更新不碰用户名与角色，动了手机时的唯一键冲突只会是 phoneIdx
+      if (e?.code === 'P2002' && dto.phone !== undefined) {
+        throw new ConflictException({ error: '该手机号已被其他账号使用', code: 'PHONE_ALREADY_USED' });
+      }
+      throw e;
+    }
   }
 
   /**
