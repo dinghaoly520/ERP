@@ -2,7 +2,13 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { resolveNotificationLink, openNotificationLink } from '@/lib/notification-link';
-import { ADMIN_ONLY_REVIEW_NOTE, notificationReviewAccess } from '@/lib/notification-review-access';
+import {
+  ADMIN_ONLY_REVIEW_NOTE,
+  ROLE_FAILED_TEXT,
+  ROLE_LOADING_TEXT,
+  reviewWindowMode,
+  type RoleState,
+} from '@/lib/notification-review-access';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { getNotificationMeta, getNotificationLabel } from '@water-erp/shared';
@@ -20,6 +26,7 @@ import { Modal } from '@/components/workbench';
 import { SearchSelect } from '@/components/workbench/search-select';
 import {
   Bell, CheckCheck, Clock, History, Inbox, ClipboardList, CircleCheck, BookOpen, Loader2, CheckCircle2, XCircle, RotateCcw, UserPlus, IdCard,
+  RefreshCw,
   ChevronLeft, ChevronRight, Download, Search, X,
 } from 'lucide-react';
 import { downloadHistoryTxt } from '@/lib/history-export';
@@ -343,7 +350,8 @@ export default function NotificationsPage() {
   const [activities, setActivities] = useState<AuditActivity[]>([]);
   const [detailActs, setDetailActs] = useState<AuditActivity[]>([]); // 已办窗内的结果记录
   // 操作历史视野（2026-11-06 用户裁定）：leader/admin=全中心留痕（带操作人），staff=仅本人
-  const [myRole, setMyRole] = useState<string | null>(null);
+  // 登录角色与账号 id（2026-12-15 评审修复）：loading / ready / failed 三态——处理窗在角色没取到之前不定界面
+  const [roleState, setRoleState] = useState<RoleState>({ status: 'loading' });
   const [actTotal, setActTotal] = useState(0);
   const [histBusy, setHistBusy] = useState(false);   // 首载/加载更多
   const [exporting, setExporting] = useState(false); // txt 导出全量拉取中
@@ -355,8 +363,23 @@ export default function NotificationsPage() {
   const [histSearch, setHistSearch] = useState('');
   const [histSearchDraft, setHistSearchDraft] = useState('');
 
-  useEffect(() => { fetchCurrentUser().then(u => setMyRole(u.role)).catch(() => {}); }, []);
-  const isOrgScope = myRole === 'leader' || myRole === 'admin';
+  /** 取登录角色：失败落 failed（处理窗据此给「刷新」），不再静默当成非管理员。
+   *  进页面那一次不先置 loading（初始态就是 loading，也不在效果里同步 setState）；点「刷新」那一次先回到 loading。 */
+  const loadRole = useCallback(
+    async (fromScratch: boolean) => {
+      if (fromScratch) setRoleState({ status: 'loading' });
+      try {
+        const me = await fetchCurrentUser();
+        setRoleState({ status: 'ready', role: me.role, id: me.id });
+      } catch {
+        setRoleState({ status: 'failed' });
+      }
+    },
+    [],
+  );
+  useEffect(() => { void loadRole(false); }, [loadRole]);
+  const reloadRole = () => loadRole(true);
+  const isOrgScope = roleState.status === 'ready' && (roleState.role === 'leader' || roleState.role === 'admin');
 
   const histFilters = useMemo(() => ({
     ...(histAction ? { action: histAction } : {}),
@@ -674,7 +697,7 @@ export default function NotificationsPage() {
 
       {/* ═══ 处理窗（待办：窗内直接审批） ═══ */}
       {handleItem && (
-        <HandleModal item={handleItem} onClose={() => setHandleItem(null)} onDone={() => { setHandleItem(null); load(); }} myRole={myRole} />
+        <HandleModal item={handleItem} onClose={() => setHandleItem(null)} onDone={() => { setHandleItem(null); load(); }} roleState={roleState} onReloadRole={reloadRole} />
       )}
 
       {/* ═══ 操作历史（标题栏右上角）—— xl 加宽 + 每条明细（2026-11-06 用户口径；
@@ -841,7 +864,7 @@ function ViewBody({ n, acts }: { n: NotificationItem; acts: AuditActivity[] }) {
 /* ════════════ 处理窗：窗内直接处理（审批类通过/拒绝+原因必填；反馈类底部跳转） ════════════ */
 type PendingRow = { id: string; title: string; sub: string; stage?: string }; // stage=供应商三级审批当前级（R6-2）
 
-function HandleModal({ item, myRole, onClose, onDone }: { item: NotificationItem; myRole: string | null; onClose: () => void; onDone: () => void }) {
+function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item: NotificationItem; roleState: RoleState; onClose: () => void; onDone: () => void; onReloadRole: () => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
@@ -868,11 +891,13 @@ function HandleModal({ item, myRole, onClose, onDone }: { item: NotificationItem
     return params.get('requestId') ?? params.get('userId') ?? params.get('supplierId'); // R6 终审 P2-2：供应商注册通知 link 带 supplierId
   }, [item.link]);
 
-  // 界面按登录角色定（2026-12 审计第 6 处）：资料变更只有 admin 能审，而通知收件人不变——
-  // 归属公司的 leader 与 staff 照旧收得到；他们点开是告知件，不出审批按钮，也不拉会 403 的列表
-  const access = notificationReviewAccess(item.type, myRole);
-  const isApproval = access === 'review';
-  const adminOnly = access === 'admin-only';
+  // 界面按登录角色的状态定（2026-12 审计第 6 处；同日评审修复）：资料变更只有 admin 能审，而通知收件人不变——
+  // 归属公司的 leader 与 staff 照旧收得到；他们点开是告知件，不出审批按钮，也不拉会 403 的列表。
+  // 角色还没取到、或没取到时先不定界面（角色随后到了，isApproval 由假变真，下面的 effect 会重新拉列表）
+  const mode = reviewWindowMode(item.type, roleState);
+  const isApproval = mode === 'review';
+  const adminOnly = mode === 'admin-only';
+  const roleUnknown = mode === 'role-loading' || mode === 'role-failed';
   const isSupplier = item.type === 'SUPPLIER_PENDING';
 
   // 拉取当前待处理项；link 带 requestId 时预选对应申请（2026-09-29：此前拉全量待审、
@@ -912,7 +937,7 @@ function HandleModal({ item, myRole, onClose, onDone }: { item: NotificationItem
         stage: (s as any).reviewStage ?? 'STAFF',
       }])).catch(() => setter([]));
     } else setter([]);
-  }, [item.type, supplierId, linkRequestId]);
+  }, [item.type, supplierId, linkRequestId, isApproval]);
 
   const act = async (fn: () => Promise<unknown>, okMsg: string) => {
     setBusy(true);
@@ -971,6 +996,14 @@ function HandleModal({ item, myRole, onClose, onDone }: { item: NotificationItem
               <button className="neu-btn-soft is-success !h-[38px]" disabled={busy || !cur} onClick={doApprove}><CheckCircle2 size={14} /> 通过</button>
               {resolveNotificationLink(item.link) && <button className="neu-btn-soft !h-[38px]" onClick={() => { onClose(); openNotificationLink(item.link, router); }}>前往审批中心</button>}
             </>
+          ) : roleUnknown ? (
+            <>
+              {/* 登录角色没定下来之前没有任何可点的动作：告知件、审批按钮、「标记已办」都不出 */}
+              <button className="neu-btn-soft" onClick={onClose}>关闭</button>
+              {mode === 'role-failed' && (
+                <button className="neu-btn-soft" onClick={onReloadRole}><RefreshCw size={14} /> 刷新</button>
+              )}
+            </>
           ) : (
             <>
               <button className="neu-btn-soft" onClick={onClose}>关闭</button>
@@ -1016,6 +1049,14 @@ function HandleModal({ item, myRole, onClose, onDone }: { item: NotificationItem
               </div>
             </>
           )
+        ) : roleUnknown ? (
+          <p className="flex items-center justify-center gap-2 py-6 text-sm text-[var(--muted-foreground)]">
+            {mode === 'role-loading' ? (
+              <><Loader2 size={14} className="animate-spin" /> {ROLE_LOADING_TEXT}</>
+            ) : (
+              <>{ROLE_FAILED_TEXT}</>
+            )}
+          </p>
         ) : (
           <div className="space-y-3">
             {/* 告知件：说明由谁审——通知正文写的是「请前往审批」，对没有审批权的收件人不成立 */}
