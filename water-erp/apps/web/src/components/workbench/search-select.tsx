@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { optionClick } from "@/lib/neu-select-options";
 
 /**
  * 下拉选择器（cgzxui 通用形态，2026-10-14 定版——自 UnitSearchSelect 泛化）
@@ -17,6 +18,8 @@ import { Check, ChevronDown, Search } from "lucide-react";
  *  当前值 = 白瓷片凸起 + 品牌蓝粗体 + 对勾（neu-tab v2 激活语义）；选项 hover 品牌蓝淡染；
  *  触发器 = surface 内凹 + chevron（打开旋转 180°），compact 档与表单 28px 输入等高。
  * 交互语义：外点/Esc/滚动离开/resize 关闭；打开即聚焦搜索框。
+ * 禁用项（2026-12-15）：选项带 disabled 时置灰、不可选——点了面板不收起、不回调；
+ *  正是当前这一项时只收起面板（点击响应是 lib/neu-select-options.ts 的纯函数）。
  */
 
 export interface SearchSelectOption {
@@ -28,6 +31,8 @@ export interface SearchSelectOption {
   meta?: string;
   /** 副标行（如分类、说明）——主标下方一行小字 */
   sub?: string;
+  /** 这一项不可选：面板里置灰、点了不回调（NeuSelect 从 <option disabled> 收集而来） */
+  disabled?: boolean;
 }
 
 export function SearchSelect({
@@ -185,14 +190,22 @@ export function SearchSelect({
               以白瓷片凸起 + 品牌蓝粗体 + 对勾呈现（neu-tab v2 激活语义） */}
           {filtered.map((o) => {
             const isCurrent = o.value === value;
+            const click = () => {
+              const act = optionClick(o, isCurrent);
+              if (!act.close) return;
+              setOpen(false); setQ("");
+              if (act.value !== undefined) onPick(o);
+            };
             return isCurrent ? (
               <button
                 key={o.value}
                 type="button"
                 role="option"
                 aria-selected
-                onClick={() => pick(o)}
-                className="mb-0.5 flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-[7px] text-left text-xs font-bold text-[var(--accent)]"
+                aria-disabled={o.disabled || undefined}
+                tabIndex={o.disabled ? -1 : 0}
+                onClick={click}
+                className={`mb-0.5 flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-[7px] text-left text-xs font-bold ${o.disabled ? "cursor-not-allowed text-[color:var(--muted-foreground)]" : "text-[var(--accent)]"}`}
                 style={{ background: "oklch(1 0 0)", boxShadow: "inset 0 1px 0 oklch(1 0 0 / 0.95), 2px 2px 6px oklch(0.55 0.03 258 / 0.16), -1px -1px 2px oklch(1 0 0 / 0.9)" }}
               >
                 <span className="truncate">{o.label}</span>
@@ -204,8 +217,12 @@ export function SearchSelect({
                 type="button"
                 role="option"
                 aria-selected={false}
-                onClick={() => pick(o)}
-                className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-[7px] text-left text-xs text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]"
+                aria-disabled={o.disabled || undefined}
+                tabIndex={o.disabled ? -1 : 0}
+                onClick={click}
+                className={o.disabled
+                  ? "flex w-full cursor-not-allowed items-center justify-between gap-2 rounded-[8px] px-2.5 py-[7px] text-left text-xs text-[color:var(--muted-foreground)]"
+                  : "flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-[7px] text-left text-xs text-[color:var(--foreground)] transition-colors hover:bg-[color-mix(in_oklch,var(--accent)_6%,transparent)]"}
               >
                 <span className="min-w-0">
                   <span className="block truncate">{o.label}</span>

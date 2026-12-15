@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import { SearchSelect, type SearchSelectOption } from "./search-select";
+import { SearchSelect } from "./search-select";
+import { collectOptions } from "@/lib/neu-select-options";
 
 /**
  * 原生 select 的瓷片化直接替换（2026-11-24 全系统下拉统一裁定）。
@@ -21,6 +22,10 @@ import { SearchSelect, type SearchSelectOption } from "./search-select";
  * 约定：单值受控（全库原生 select 无 multiple/optgroup/defaultValue，2026-11-24 盘点）；
  * <option> 无 value 时取文本（同原生）；className 只承载宽度约束（w-、min-w- 类），
  * 视觉（高 38px 内凹瓷片）由组件统一——旧 workbench-input/neu-input 外观类迁移时剥除。
+ *
+ * 认 <option disabled>（2026-12-15 补）：禁用项置灰、不可选，
+ * 由 SearchSelect 按收集到的 disabled 呈现。选项收集是 lib/neu-select-options.ts 的纯函数
+ * （四个门户各一份、逐字相同），接线由 neu-select.test.ts 守着。
  */
 export function NeuSelect({
   value,
@@ -64,36 +69,4 @@ export function NeuSelect({
       panelMinWidth={panelMinWidth}
     />
   );
-}
-
-/** 从 <option> 子元素收集选项：value 缺省取文本（同原生语义）；忽略非 option 节点 */
-function collectOptions(children: ReactNode): SearchSelectOption[] {
-  const out: SearchSelectOption[] = [];
-  const walk = (node: ReactNode) => {
-    if (node == null || typeof node === "boolean") return;
-    if (Array.isArray(node)) { node.forEach(walk); return; }
-    if (typeof node !== "object") return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const el = node as any;
-    if (el.type === "option") {
-      const label = textOf(el.props?.children as ReactNode);
-      const explicit = el.props?.value;
-      out.push({ value: explicit != null ? String(explicit) : label, label });
-      return;
-    }
-    if (el.props?.children != null) walk(el.props.children as ReactNode);
-  };
-  walk(children);
-  return out;
-}
-
-/** ReactNode 文本化（字符串/数字/嵌套数组拼接）——option 取值兜底与展示用 */
-function textOf(node: ReactNode): string {
-  if (node == null || typeof node === "boolean") return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(textOf).join("");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const el = node as any;
-  if (el.props?.children != null) return textOf(el.props.children as ReactNode);
-  return "";
 }
