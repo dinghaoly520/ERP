@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { enterOpeningRecord, resolveOpeningDispute, getOpeningSessionTime, getOpeningDraft, completeOpening, startOpening, acceptSupplierDanger, overrideDispute, pauseOpening, resumeOpening, decryptOuter, decryptAdjudge, listBondLedger, upsertBondLedger, removeBondLedger, type BondLedgerRow, type DecryptAdjudgeAttribution, type DecryptOuterResult, type DecryptOuterDetail, type OpeningFieldDef } from '@/lib/api';
 import type { BidProjectDetail } from '@/lib/types';
+import { amountUnitOnOpen } from '@/lib/opening-amount-unit';
 import StartOpeningDialog from '@/components/start-opening-dialog';
 import AdjudicateDialog, { type AdjudgeMode } from '@/components/adjudicate-dialog';
 import {
@@ -523,11 +524,14 @@ export function OpeningHall({ project, onRefresh }: { project: BidProjectDetail;
   const openRecordEntry = async (s: { id: string; supplierName: string; envelopeVersion?: string | null }, reentry = false) => {
     if (!projectId) return;
     if (recordEntryLoading) return; // C2（第四波补）：行级禁用后防弹窗目标切换竞态（同 openAdjudge 款）
-    const dualReadOnly = isDualV3(s.envelopeVersion ?? (project.suppliers.find(x => x.id === s.id)?.envelopeVersion));
+    const envelopeVersion = s.envelopeVersion ?? project.suppliers.find(x => x.id === s.id)?.envelopeVersion;
+    const dualReadOnly = isDualV3(envelopeVersion);
     setRecordEntry({ bidSupplierId: s.id, supplierName: s.supplierName, reentry, readOnly: dualReadOnly });
     // dual-v3 查看态打开即按只读初始化 customFieldsReadOnly，避免草稿加载期短暂闪烁可编辑动态输入框；
     // 拉取完成后再按后端权威 customFieldsReadOnly 切换（存量旧信封自动回退可编辑）
-    setRecordDraft({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: null, bondCompliance: null, fieldConfig: [], customFields: {}, customFieldsReadOnly: dualReadOnly });
+    // 金额单位同理：双信封报价以万元入库，打开那一刻就按投递方式带出，不等草稿回来才换
+    // （否则标签先「元」后「万元」闪一下）；草稿回来后仍以接口下发的为准
+    setRecordDraft({ amount: '', period: '', qualityTarget: '', bondStatus: '', amountUnit: amountUnitOnOpen(envelopeVersion), bondCompliance: null, fieldConfig: [], customFields: {}, customFieldsReadOnly: dualReadOnly });
     setBidBondAssetId(null);
     setRecordDraftLoadFailed(false);
     setRecordEntryLoading(true);
