@@ -1,10 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { compareSync } from 'bcryptjs';
 import { AccountAdminController } from './account-admin.controller';
 import { PrismaService } from '../prisma/prisma.service';
 import { CompanyScopeService } from '../company/company-scope';
 import { openPii, isSealedFieldSm, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { decryptPasswordVault, encryptPasswordVault } from './password-vault.util';
+import { BUSINESS_DATA_REFS, PERSONAL_CASCADE_REFS, UNLINK_BEFORE_DELETE_REFS, findUserBusinessDataHolders } from './account-delete-guard.util';
 
 /**
  * 掩码回声防御（2026-10-15）：
@@ -20,8 +23,10 @@ describe('AccountAdminController — 掩码回声防御（2026-10-15）', () => 
 
   beforeEach(async () => {
     prisma = {
-      user: { update: jest.fn(), findFirst: jest.fn() },
+      // 改资料前先取一行现状（审计记改前改后）；账号在、什么都没填
+      user: { update: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn().mockResolvedValue({ id: 'u1', username: 'zr', role: 'staff' }) },
       company: { findMany: jest.fn().mockResolvedValue([]) },
+      auditLog: { create: jest.fn().mockRejectedValue(new Error('留痕失败也不该影响改资料')) },
     };
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AccountAdminController],
@@ -149,7 +154,8 @@ describe('AccountAdminController — 口令副本仅限供应商账号', () => {
 
   beforeEach(async () => {
     prisma = {
-      user: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
+      // findUnique 缺省：账号在（改资料前先取现状）；重置、查看口按用例各自覆盖角色
+      user: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn().mockResolvedValue({ id: 'u1', role: 'staff' }), findMany: jest.fn() },
       auditLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
       company: { findMany: jest.fn().mockResolvedValue([]) },
       notification: { updateMany: jest.fn().mockResolvedValue({}) },
@@ -167,7 +173,7 @@ describe('AccountAdminController — 口令副本仅限供应商账号', () => {
     prisma.user.findFirst.mockResolvedValue(null);
     prisma.user.create.mockResolvedValue(row({}));
 
-    await controller.create({ username: 'cgzx09', displayName: '张三', password: 'Passw0rd123', role: 'staff' });
+    await controller.create({ username: 'cgzx09', displayName: '张三', password: 'Passw0rd123', role: 'staff' }, ADMIN);
 
     expect(prisma.user.create.mock.calls[0][0].data.passwordVault ?? null).toBeNull();
   });
@@ -176,7 +182,7 @@ describe('AccountAdminController — 口令副本仅限供应商账号', () => {
     prisma.user.findUnique.mockResolvedValue({ role });
     prisma.user.update.mockResolvedValue(row({ role }));
 
-    await controller.resetPassword('u1', { password: 'NewPassw0rd123' });
+    await controller.resetPassword('u1', { password: 'NewPassw0rd123' }, ADMIN);
 
     const data = prisma.user.update.mock.calls[0][0].data;
     expect(data.passwordVault).toBeNull();
@@ -187,7 +193,7 @@ describe('AccountAdminController — 口令副本仅限供应商账号', () => {
     prisma.user.findUnique.mockResolvedValue({ role: 'supplier' });
     prisma.user.update.mockResolvedValue(row({ role: 'supplier' }));
 
-    await controller.resetPassword('sup1', { password: 'NewPassw0rd123' });
+    await controller.resetPassword('sup1', { password: 'NewPassw0rd123' }, ADMIN);
 
     expect(decryptPasswordVault(prisma.user.update.mock.calls[0][0].data.passwordVault)).toBe('NewPassw0rd123');
   });
@@ -195,7 +201,7 @@ describe('AccountAdminController — 口令副本仅限供应商账号', () => {
   it('重置的账号不存在 → 账号不存在，不落库', async () => {
     prisma.user.findUnique.mockResolvedValue(null);
 
-    await expect(controller.resetPassword('nope', { password: 'NewPassw0rd123' }))
+    await expect(controller.resetPassword('nope', { password: 'NewPassw0rd123' }, ADMIN))
       .rejects.toMatchObject({ response: { code: 'ACCOUNT_NOT_FOUND' } });
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
@@ -254,5 +260,333 @@ describe('AccountAdminController — 口令副本仅限供应商账号', () => {
     expect(rows[0]).not.toHaveProperty('passwordVault');
     expect(rows[0].hasVault).toBe(true);
     expect(JSON.stringify(rows)).not.toContain(vault.split('.')[2]); // 密文那一段不在响应里
+  });
+});
+
+/** 登记在册的每一列一个 count 桩：按 where 里那一列回 hits 里的数 */
+const mkGuardTx = (hits: Record<string, number> = {}) => {
+  const tx: Record<string, any> = {};
+  for (const ref of [...BUSINESS_DATA_REFS, ...PERSONAL_CASCADE_REFS]) {
+    tx[ref.model] ??= {};
+    tx[ref.model].count = jest.fn(({ where }: { where: Record<string, unknown> }) =>
+      Promise.resolve(hits[`${ref.model}.${Object.keys(where)[0]}`] ?? 0));
+  }
+  return tx;
+};
+const businessRef = (model: string, field: string) => {
+  const hit = BUSINESS_DATA_REFS.find(r => r.model === model && r.field === field);
+  expect([model, field, hit !== undefined]).toEqual([model, field, true]);
+  return hit!;
+};
+
+describe('findUserBusinessDataHolders（删号前查业务数据）', () => {
+  it('业务数据每一列各查一次 count，条件就是「这一列 = 账号 id」；都没有 → 空', async () => {
+    const tx = mkGuardTx();
+
+    expect(await findUserBusinessDataHolders(tx as any, 'u1')).toEqual([]);
+
+    // 对照：登记的列足够多（schema 里指向账号的关系有四十来条，扣掉个人数据）
+    expect(BUSINESS_DATA_REFS.length).toBeGreaterThan(25);
+    for (const r of BUSINESS_DATA_REFS) {
+      expect(tx[r.model].count).toHaveBeenCalledWith({ where: { [r.field]: 'u1' } });
+    }
+    // 查的次数 = 登记的列数：一列一次，没有多的
+    const calls = [...new Set(BUSINESS_DATA_REFS.map(r => r.model))]
+      .map((m) => tx[m].count.mock.calls.length).reduce((a, b) => a + b, 0);
+    expect(calls).toBe(BUSINESS_DATA_REFS.length);
+  });
+
+  it('个人辅助数据（随账号级联删除的）不查——不算业务数据', async () => {
+    const tx = mkGuardTx();
+
+    await findUserBusinessDataHolders(tx as any, 'u1');
+
+    for (const r of PERSONAL_CASCADE_REFS) {
+      expect(tx[r.model].count).not.toHaveBeenCalledWith({ where: { [r.field]: 'u1' } });
+    }
+    // 对照：纯个人数据的表一次都不查
+    expect(tx.userDraft.count).not.toHaveBeenCalled();
+    expect(tx.notification.count).not.toHaveBeenCalled();
+  });
+
+  it('哪一列有数据就报哪一项的中文说法，按登记顺序', async () => {
+    const tx = mkGuardTx({ 'expertEvaluation.evaluatorId': 4, 'announcement.authorId': 2, 'supplier.userId': 1 });
+
+    expect(await findUserBusinessDataHolders(tx as any, 'u1')).toEqual([
+      businessRef('supplier', 'userId').label,
+      businessRef('expertEvaluation', 'evaluatorId').label,
+      businessRef('announcement', 'authorId').label,
+    ]);
+  });
+
+  it('同一张表两列各算各的：忘记密码申请，本人是申请人的不算，本人是审批人的才拦', async () => {
+    expect(await findUserBusinessDataHolders(mkGuardTx({ 'passwordResetRequest.matchedUserId': 1 }) as any, 'u1')).toEqual([]);
+    expect(await findUserBusinessDataHolders(mkGuardTx({ 'passwordResetRequest.reviewedById': 1 }) as any, 'u1'))
+      .toEqual([businessRef('passwordResetRequest', 'reviewedById').label]);
+  });
+});
+
+describe('账号关系登记（读 schema.prisma）', () => {
+  const schema = readFileSync(join(__dirname, '../../prisma/schema.prisma'), 'utf8');
+  const camel = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
+  /** 每个模型块里指向 User 的列，记成 `${模型}.${列}`（模型名取 Prisma 客户端上的写法） */
+  const relationsInSchema = () => {
+    const found = new Set<string>();
+    let model = '';
+    for (const raw of schema.split('\n')) {
+      const line = raw.replace(/\/\/.*$/, '').trim();
+      const head = /^model (\w+) \{/.exec(line);
+      if (head) { model = head[1]; continue; }
+      if (line.startsWith('}')) { model = ''; continue; }
+      if (model === 'User') continue; // User 指向别的表的关系（公司、部门）不算
+      const rel = /^\w+\s+User\??\s+@relation\(.*fields:\s*\[(\w+)\],\s*references:\s*\[id\]/.exec(line);
+      if (rel) found.add(`${camel(model)}.${rel[1]}`);
+    }
+    return found;
+  };
+
+  it('schema 里每一条指向账号的关系都登记在册：拦删号的、随账号级联的、删号前断链的，三张清单合起来不多不少', () => {
+    const inSchema = relationsInSchema();
+    const onFile = new Set([
+      ...BUSINESS_DATA_REFS.filter(r => r.relation !== false),
+      ...PERSONAL_CASCADE_REFS,
+      ...UNLINK_BEFORE_DELETE_REFS,
+    ].map(r => `${r.model}.${r.field}`));
+
+    // 对照：解析器真的读到了关系（四十来条），不是两边都空
+    expect(inSchema.size).toBeGreaterThan(30);
+    expect(onFile.size).toBe(inSchema.size);
+
+    // 新加的业务表没登记 → 这里红
+    expect([...inSchema].filter(k => !onFile.has(k))).toEqual([]);
+    // 登记了、schema 里却删了 → 也红（留着会让绊线对不上号）
+    expect([...onFile].filter(k => !inSchema.has(k))).toEqual([]);
+  });
+
+  it('一列只登记一次：同一列既拦又放行等于没拦', () => {
+    const keys = [...BUSINESS_DATA_REFS, ...PERSONAL_CASCADE_REFS, ...UNLINK_BEFORE_DELETE_REFS].map(r => `${r.model}.${r.field}`);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('审计记录、匹配到本人的忘记密码申请归「删号前断链」，不许归到随账号级联的那张表', () => {
+    expect(UNLINK_BEFORE_DELETE_REFS).toEqual([
+      { model: 'auditLog', field: 'userId' },
+      { model: 'passwordResetRequest', field: 'matchedUserId' },
+    ]);
+    expect(PERSONAL_CASCADE_REFS.some(r => r.model === 'auditLog' || `${r.model}.${r.field}` === 'passwordResetRequest.matchedUserId')).toBe(false);
+  });
+
+  it('没建外键、只是一列账号 id 的（公告作者）：schema 里这一列还在', () => {
+    const noRelation = BUSINESS_DATA_REFS.filter(r => r.relation === false);
+    expect(noRelation.map(r => `${r.model}.${r.field}`)).toEqual(['announcement.authorId']);
+    for (const r of noRelation) {
+      const block = new RegExp(`^model ${r.model.charAt(0).toUpperCase() + r.model.slice(1)} \\{[\\s\\S]*?^\\}`, 'm').exec(schema)?.[0] ?? '';
+      expect([`${r.model}.${r.field}`, new RegExp(`^\\s+${r.field}\\s+String\\??\\s`, 'm').test(block)]).toEqual([`${r.model}.${r.field}`, true]);
+    }
+  });
+});
+
+/**
+ * 删账号（审计第 6 处 P6-3）：此前只靠外键报错兜底——级联的表跟着账号一起没了（专家档案、评分、
+ * 工作安排……），没有外键的表留下悬空引用，AuditLog.userId 还是级联删除、连审计留痕一起毁掉。
+ * 现在事务内先查业务数据，有就 409；没有才断审计链、删号、写删号审计。
+ */
+describe('AccountAdminController — 删号：先查业务数据，再断审计链', () => {
+  const ADMIN = { sub: 'admin1', username: 'admin', role: 'admin' } as any;
+  const row = (over: Record<string, unknown> = {}) => ({ id: 'u1', username: 'cgzx05', displayName: '彭强', role: 'staff', company: '某公司', ...over });
+  let controller: AccountAdminController;
+  let prisma: any;
+  let tx: any;
+  let order: unknown[];
+
+  beforeEach(async () => {
+    order = [];
+    tx = mkGuardTx();
+    tx.user = {
+      findUnique: jest.fn().mockResolvedValue(row()),
+      delete: jest.fn().mockImplementation(async () => { order.push('user.delete'); return {}; }),
+    };
+    tx.auditLog = {
+      updateMany: jest.fn().mockImplementation(async (args: unknown) => { order.push(['auditLog.updateMany', args]); return { count: 3 }; }),
+      create: jest.fn().mockImplementation(async (args: unknown) => { order.push(['auditLog.create', args]); return {}; }),
+    };
+    tx.passwordResetRequest.updateMany = jest.fn().mockImplementation(async (args: unknown) => { order.push(['passwordResetRequest.updateMany', args]); return { count: 0 }; });
+    prisma = {
+      $transaction: jest.fn((fn: (t: unknown) => unknown) => fn(tx)),
+      user: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
+      auditLog: tx.auditLog,
+      company: { findMany: jest.fn().mockResolvedValue([]) },
+      notification: { updateMany: jest.fn().mockResolvedValue({}) },
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [AccountAdminController],
+      providers: [CompanyScopeService, { provide: PrismaService, useValue: prisma }],
+    }).compile();
+    controller = module.get(AccountAdminController);
+  });
+
+  it.each([
+    ['bidExpert', 'userId'], ['announcement', 'authorId'], ['workArrangement', 'userId'], ['supplier', 'userId'],
+    ['expertProfile', 'userId'], ['expertCert', 'userId'], ['expertEvaluation', 'evaluatorId'], ['expertEvaluation', 'expertUserId'],
+    ['chatMessage', 'senderId'], ['chatMessage', 'receiverId'], ['supplierEvaluation', 'evaluatorId'],
+    ['bidProject', 'assignedHostUserId'], ['procurementRound', 'updatedById'], ['procurementProject', 'creatorId'],
+    ['fileAsset', 'uploaderId'], ['attachment', 'uploadedById'], ['qualificationAlertAck', 'userId'],
+    ['supplierInvitation', 'createdById'], ['supplierApprovalRecord', 'reviewerUserId'], ['reviewTask', 'userId'],
+    ['passwordResetRequest', 'reviewedById'], ['passwordChangeRequest', 'approvedById'], ['profileChangeRequest', 'reviewedById'],
+  ])('%s.%s 有记录（哪怕是级联表、没建外键的列）→ 409 ACCOUNT_HAS_DATA，不删号、不动审计链', async (model, field) => {
+    tx[model].count.mockImplementation(async ({ where }: { where: Record<string, unknown> }) => (field in where ? 2 : 0));
+
+    await expect(controller.remove('u1', ADMIN)).rejects.toMatchObject({ status: 409, response: { code: 'ACCOUNT_HAS_DATA' } });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(tx.user.delete).not.toHaveBeenCalled();
+    expect(tx.auditLog.updateMany).not.toHaveBeenCalled();
+    expect(tx.passwordResetRequest.updateMany).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('只有个人数据与审计记录的账号 → 事务内先断审计链，再删号，再写删号审计', async () => {
+    await expect(controller.remove('u1', ADMIN)).resolves.toEqual({ ok: true });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(order).toEqual([
+      ['auditLog.updateMany', { where: { userId: 'u1' }, data: { userId: null } }],
+      ['passwordResetRequest.updateMany', { where: { matchedUserId: 'u1' }, data: { matchedUserId: null } }],
+      'user.delete',
+      ['auditLog.create', { data: {
+        userId: 'admin1', action: '删除账号', resourceType: 'User', resourceId: 'u1',
+        details: { target: 'cgzx05', displayName: '彭强', role: 'staff' }, // 账号行没了，名字留在审计里
+      } }],
+    ]);
+    expect(tx.user.delete).toHaveBeenCalledWith({ where: { id: 'u1' } });
+  });
+
+  it('拦下时说清是哪几类业务数据（中文说法，至多列三项），并指引改用冻结', async () => {
+    tx.bidExpert.count.mockImplementation(async () => 2);
+    tx.expertProfile.count.mockImplementation(async () => 1);
+    tx.expertCert.count.mockImplementation(async () => 1);
+    tx.supplierEvaluation.count.mockImplementation(async () => 1);
+
+    const err: any = await controller.remove('u1', ADMIN).catch((e: unknown) => e);
+
+    expect(err.response).toEqual({
+      error: '该账号存在关联业务数据（专家档案、专家证书、评标工作位 等），无法删除；可改为「冻结」保留追溯',
+      code: 'ACCOUNT_HAS_DATA',
+    });
+  });
+
+  it('账号不存在 → 404 账号不存在，什么都不改', async () => {
+    tx.user.findUnique.mockResolvedValue(null);
+
+    await expect(controller.remove('nope', ADMIN)).rejects.toMatchObject({ status: 404, response: { code: 'ACCOUNT_NOT_FOUND' } });
+
+    expect(tx.user.delete).not.toHaveBeenCalled();
+    expect(tx.auditLog.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('查漏的关联被数据库外键拦下（P2003）→ 照旧 409 ACCOUNT_HAS_DATA', async () => {
+    tx.user.delete.mockRejectedValue(Object.assign(new Error('foreign key'), { code: 'P2003' }));
+
+    await expect(controller.remove('u1', ADMIN)).rejects.toMatchObject({ status: 409, response: { code: 'ACCOUNT_HAS_DATA' } });
+  });
+
+  it('删号审计写不进去 → 整个事务回滚（删了号却没留痕，不如不删）', async () => {
+    tx.auditLog.create.mockRejectedValue(new Error('audit down'));
+
+    await expect(controller.remove('u1', ADMIN)).rejects.toThrow('audit down');
+  });
+
+  it('不能删自己 → SELF_LOCK，事务都不开', async () => {
+    await expect(controller.remove('admin1', ADMIN)).rejects.toMatchObject({ response: { code: 'SELF_LOCK' } });
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  describe('六个写操作都落审计', () => {
+    const cases: Array<[string, string, (c: AccountAdminController, p: any) => Promise<unknown>]> = [
+      ['新增账号', 'u9', (c, p) => {
+        p.user.findFirst.mockResolvedValue(null);
+        p.user.create.mockResolvedValue(row({ id: 'u9', username: 'cgzx09', role: 'staff' }));
+        return c.create({ username: 'cgzx09', displayName: '张三', password: 'Passw0rd123', role: 'staff', phone: '13800138000' }, ADMIN);
+      }],
+      ['修改账号', 'u1', (c, p) => {
+        p.user.findUnique.mockResolvedValue(row());
+        p.user.update.mockResolvedValue(row({ role: 'leader' }));
+        return c.update('u1', { role: 'leader', phone: '13900000000' }, ADMIN);
+      }],
+      ['重置账号密码', 'u1', (c, p) => {
+        p.user.findUnique.mockResolvedValue({ role: 'staff' });
+        p.user.update.mockResolvedValue(row());
+        return c.resetPassword('u1', { password: 'NewPassw0rd123' }, ADMIN);
+      }],
+      ['冻结账号', 'u1', (c, p) => {
+        p.user.update.mockResolvedValue(row({ isFrozen: true }));
+        return c.freeze('u1', ADMIN);
+      }],
+      ['解冻账号', 'u1', (c, p) => {
+        p.user.update.mockResolvedValue(row({ isFrozen: false }));
+        return c.unfreeze('u1', ADMIN);
+      }],
+      ['删除账号', 'u1', (c) => c.remove('u1', ADMIN)],
+    ];
+    const lastAudit = () => tx.auditLog.create.mock.calls.at(-1)[0].data;
+
+    it.each(cases)('%s → 一条审计：操作人、动作、目标账号；不带口令', async (action, targetId, run) => {
+      await run(controller, prisma);
+
+      const data = lastAudit();
+      expect(data).toMatchObject({ userId: 'admin1', action, resourceType: 'User', resourceId: targetId });
+      expect(data.details.target).toEqual(expect.any(String));
+      expect(JSON.stringify(data.details)).not.toMatch(/password|hash|vault|口令/i);
+      expect(JSON.stringify(data)).not.toContain('Passw0rd123');
+      expect(JSON.stringify(data)).not.toContain('NewPassw0rd123');
+    });
+
+    it('建号审计：手机、邮箱只记「填了」，不记值', async () => {
+      await cases[0][2](controller, prisma);
+
+      expect(lastAudit().details).toMatchObject({ target: 'cgzx09', role: 'staff', contact: ['phone'] });
+      expect(JSON.stringify(lastAudit())).not.toContain('13800138000');
+    });
+
+    it('修改账号审计：角色这类记改前改后；手机、邮箱只记「改了」或「清空」，不记值', async () => {
+      prisma.user.findUnique.mockResolvedValue(row());
+      prisma.user.update.mockResolvedValue(row({ role: 'leader', phone: 'sealed' }));
+
+      await controller.update('u1', { role: 'leader', phone: '13900000000', email: '' }, ADMIN);
+
+      expect(lastAudit().details).toEqual({
+        target: 'cgzx05', displayName: '彭强', role: 'leader',
+        changes: { role: { from: 'staff', to: 'leader' } },
+        contact: { phone: 'updated', email: 'cleared' },
+      });
+      expect(JSON.stringify(lastAudit())).not.toContain('13900000000');
+    });
+
+    it('掩码回声（173****0762）不算改了联系方式，审计里没有它', async () => {
+      prisma.user.findUnique.mockResolvedValue(row());
+      prisma.user.update.mockResolvedValue(row({}));
+
+      await controller.update('u1', { phone: '173****0762', email: 'a***@x.com' }, ADMIN);
+
+      expect(lastAudit().details).toMatchObject({ changes: {}, contact: {} });
+      expect(JSON.stringify(lastAudit())).not.toContain('173****0762');
+    });
+
+    it('留痕失败不阻断管理动作（除删号外）', async () => {
+      tx.auditLog.create.mockRejectedValue(new Error('audit down'));
+      prisma.user.update.mockResolvedValue(row({ isFrozen: true }));
+
+      await expect(controller.freeze('u1', ADMIN)).resolves.toMatchObject({ id: 'u1' });
+    });
+
+    it('改的账号不存在 → 404 账号不存在，不落库不留痕', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(controller.update('nope', { displayName: 'x' }, ADMIN)).rejects.toMatchObject({ status: 404, response: { code: 'ACCOUNT_NOT_FOUND' } });
+
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
+    });
   });
 });
