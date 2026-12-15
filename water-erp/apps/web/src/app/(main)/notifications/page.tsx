@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { resolveNotificationLink, openNotificationLink } from '@/lib/notification-link';
+import { ADMIN_ONLY_REVIEW_NOTE, notificationReviewAccess } from '@/lib/notification-review-access';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { getNotificationMeta, getNotificationLabel } from '@water-erp/shared';
@@ -673,7 +674,7 @@ export default function NotificationsPage() {
 
       {/* ═══ 处理窗（待办：窗内直接审批） ═══ */}
       {handleItem && (
-        <HandleModal item={handleItem} onClose={() => setHandleItem(null)} onDone={() => { setHandleItem(null); load(); }} />
+        <HandleModal item={handleItem} onClose={() => setHandleItem(null)} onDone={() => { setHandleItem(null); load(); }} myRole={myRole} />
       )}
 
       {/* ═══ 操作历史（标题栏右上角）—— xl 加宽 + 每条明细（2026-11-06 用户口径；
@@ -840,7 +841,7 @@ function ViewBody({ n, acts }: { n: NotificationItem; acts: AuditActivity[] }) {
 /* ════════════ 处理窗：窗内直接处理（审批类通过/拒绝+原因必填；反馈类底部跳转） ════════════ */
 type PendingRow = { id: string; title: string; sub: string; stage?: string }; // stage=供应商三级审批当前级（R6-2）
 
-function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClose: () => void; onDone: () => void }) {
+function HandleModal({ item, myRole, onClose, onDone }: { item: NotificationItem; myRole: string | null; onClose: () => void; onDone: () => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
@@ -867,7 +868,11 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
     return params.get('requestId') ?? params.get('userId') ?? params.get('supplierId'); // R6 终审 P2-2：供应商注册通知 link 带 supplierId
   }, [item.link]);
 
-  const isApproval = ['PROFILE_CHANGE_PENDING', 'USER_REGISTRATION_PENDING', 'SUPPLIER_PENDING'].includes(item.type);
+  // 界面按登录角色定（2026-12 审计第 6 处）：资料变更只有 admin 能审，而通知收件人不变——
+  // 归属公司的 leader 与 staff 照旧收得到；他们点开是告知件，不出审批按钮，也不拉会 403 的列表
+  const access = notificationReviewAccess(item.type, myRole);
+  const isApproval = access === 'review';
+  const adminOnly = access === 'admin-only';
   const isSupplier = item.type === 'SUPPLIER_PENDING';
 
   // 拉取当前待处理项；link 带 requestId 时预选对应申请（2026-09-29：此前拉全量待审、
@@ -969,7 +974,8 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
           ) : (
             <>
               <button className="neu-btn-soft" onClick={onClose}>关闭</button>
-              {resolveNotificationLink(item.link) && (
+              {/* 告知件的 link 指向 admin 专属的页面：没有审批权的收件人不出跳转按钮 */}
+              {!adminOnly && resolveNotificationLink(item.link) && (
                 <button className="neu-btn-soft !h-[38px]" onClick={() => { onClose(); openNotificationLink(item.link, router); }}>跳转页面</button>
               )}
               {/* 复核型待办（2026-11-03 用户实录）：无审批动作，复核完成即点此归档——
@@ -1011,9 +1017,17 @@ function HandleModal({ item, onClose, onDone }: { item: NotificationItem; onClos
             </>
           )
         ) : (
-          <p className="whitespace-pre-wrap break-words rounded-xl bg-[color-mix(in_oklch,var(--muted-foreground)_6%,transparent)] px-4 py-3 text-[0.85rem] leading-relaxed text-[var(--foreground)]">
-            {item.content}
-          </p>
+          <div className="space-y-3">
+            {/* 告知件：说明由谁审——通知正文写的是「请前往审批」，对没有审批权的收件人不成立 */}
+            {adminOnly && (
+              <p className="rounded-xl bg-[color-mix(in_oklch,var(--accent)_8%,transparent)] px-4 py-3 text-[0.85rem] leading-relaxed text-[var(--muted-foreground)]">
+                {ADMIN_ONLY_REVIEW_NOTE}
+              </p>
+            )}
+            <p className="whitespace-pre-wrap break-words rounded-xl bg-[color-mix(in_oklch,var(--muted-foreground)_6%,transparent)] px-4 py-3 text-[0.85rem] leading-relaxed text-[var(--foreground)]">
+              {item.content}
+            </p>
+          </div>
         )}
       </div>
     </Modal>
