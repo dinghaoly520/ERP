@@ -244,10 +244,22 @@ export async function requestPasswordChange(payload: {
   });
 }
 
+/**
+ * 忘记密码第一步：只传登录账号——验证码由服务端发到该账号预留的手机，调用方填不了手机号
+ * （2026-12 审计第 6 处）。账号存在、能否申请、有没有预留手机，接口都回同一句，不透露账号是否存在。
+ */
+export async function sendPasswordResetCode(username: string): Promise<{ ok: boolean; message: string }> {
+  return requestJson<{ ok: boolean; message: string }>(`${API_BASE}/auth/password-reset-code`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username }),
+  });
+}
+
+/** 忘记密码第二步：提交重置申请（管理员审批后按新密码生效）；申请人姓名与联系方式由服务端按账号取 */
 export async function requestPasswordReset(payload: {
   username: string;
-  applicantName: string;
-  applicantContact: string;
   verificationCode: string;
   newPassword: string;
 }) {
@@ -481,7 +493,8 @@ export type RegisterPayload = {
   requestedRole: string;
 };
 
-export type RegistrationSmsScene = "supplier_registration" | "management_registration" | "management_password_reset";
+/** 注册发码的场景只有两个：重置验证码另走 sendPasswordResetCode（接口侧不再收重置场景） */
+export type RegistrationSmsScene = "supplier_registration" | "management_registration";
 
 export async function sendRegistrationCode(
   phone: string,
