@@ -65,3 +65,12 @@ test("禁用项文字置灰、光标是不可用；其它项里禁用的不带�
   assert.ok(other, "其它项那一支没禁用时有悬停底色");
   assert.doesNotMatch(other[1], /hover:/, "禁用的其它项不带悬停底色");
 });
+
+test("触发框上的字：当前这一项是禁用的占位项时按占位显示、字置灰；选了没禁用的项才是正文色", () => {
+  assert.match(searchSelect, /const isPlaceholder = !currentLabel \|\| !!currentOption\?\.disabled;/);
+  assert.match(
+    searchSelect,
+    /\$\{isPlaceholder \? "text-\[color:var\(--muted-foreground\)\]" : "text-\[color:var\(--foreground\)\]"\}/,
+    "触发框上那行字的颜色要跟着 isPlaceholder 走",
+  );
+});

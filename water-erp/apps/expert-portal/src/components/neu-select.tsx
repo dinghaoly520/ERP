@@ -81,6 +81,8 @@ export function NeuSelect({
   };
 
   const current = options.find((o) => o.value === (value == null ? "" : String(value)));
+  // 没有当前项，或当前这一项是禁用的（占位项被选中）——触发框上的字按占位显示、置灰
+  const isPlaceholder = !current || current.disabled;
 
   return (
     <div ref={anchorRef} className={`relative ${className}`}>
@@ -97,7 +99,7 @@ export function NeuSelect({
         id={id}
         className={`neu-select-trigger flex w-full items-center justify-between gap-1 rounded-[10px] px-2.5 text-left outline-none transition-all focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-50 ${compact ? "h-[28px] text-xs" : "h-[38px] text-[13px]"}`}
       >
-        <span className={`truncate ${current ? "text-[color:var(--foreground)]" : "text-[color:var(--muted-foreground)]"}`}>{current?.label || ""}</span>
+        <span className={`truncate ${isPlaceholder ? "text-[color:var(--muted-foreground)]" : "text-[color:var(--foreground)]"}`}>{current?.label || ""}</span>
         <ChevronDown size={compact ? 12 : 13} strokeWidth={2} className={`shrink-0 text-[color:var(--muted-foreground)] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && rect && createPortal(

@@ -85,6 +85,8 @@ export function SearchSelect({
   const filtered = options.filter((o) => !text || o.label.toLowerCase().includes(text) || o.value.toLowerCase().includes(text));
   const currentOption = options.find((o) => o.value === value) ?? (value ? { value, label: value } : undefined);
   const currentLabel = currentOption?.label ?? "";
+  // 没有当前项，或当前这一项是禁用的（占位项被选中）——触发框上的字按占位显示、置灰
+  const isPlaceholder = !currentLabel || !!currentOption?.disabled;
 
   useEffect(() => {
     if (!open) return;
@@ -140,7 +142,7 @@ export function SearchSelect({
           ? { background: "oklch(0.985 0.01 252)", boxShadow: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.1), inset -2px -2px 5px oklch(1 0 0 / 0.9)", border: "none" }
           : { background: "var(--surface)", boxShadow: "inset 2px 2px 5px oklch(0.55 0.03 258 / 0.12), inset -2px -2px 5px oklch(1 0 0 / 0.85)", border: "none" }}
       >
-        <span className={`truncate ${currentLabel ? "text-[color:var(--foreground)]" : "text-[color:var(--muted-foreground)]"}`}>{currentLabel || placeholder}</span>
+        <span className={`truncate ${isPlaceholder ? "text-[color:var(--muted-foreground)]" : "text-[color:var(--foreground)]"}`}>{currentLabel || placeholder}</span>
         <ChevronDown size={compact ? 12 : 13} strokeWidth={2} className={`shrink-0 text-[color:var(--muted-foreground)] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && rect && createPortal(

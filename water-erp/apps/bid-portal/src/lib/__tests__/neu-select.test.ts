@@ -74,6 +74,15 @@ test('禁用项文字置灰、光标是不可用；其它项里禁用的不带�
   assert.doesNotMatch(other[1], /hover:/, '禁用的其它项不带悬停底色');
 });
 
+test('触发框上的字：没有当前项，或当前这一项是禁用的占位项 → 按占位显示、字置灰；选了没禁用的项才是正文色', () => {
+  assert.match(code, /const isPlaceholder = !current \|\| current\.disabled;/);
+  assert.match(
+    code,
+    /\$\{isPlaceholder \? "text-\[color:var\(--muted-foreground\)\]" : "text-\[color:var\(--foreground\)\]"\}/,
+    '触发框上那行字的颜色要跟着 isPlaceholder 走',
+  );
+});
+
 /** 几份副本逐字相同的断言：不一样时把少数那份与多数那一组摆在一起比，报出来的带全文差异 */
 function assertIdentical(portals: string[], contentOf: (portal: string) => string, what: string, howToFix: string) {
   const groups = new Map<string, string[]>();
