@@ -47,6 +47,7 @@ import { ResolveExpertDisputeDto } from './dto/resolve-expert-dispute.dto';
 import { UseGuards } from '@nestjs/common';
 import { BidCompanyScopeGuard } from './bid-company-scope.guard';
 import { AssignedHostGuard } from './assigned-host.guard';
+import { BidProjectConfigOwnerGuard } from './bid-project-config-owner.guard';
 import { UpsertSupervisionAnnotationDto } from './dto/upsert-supervision-annotation.dto';
 import { RetryAiBiddersDto } from './dto/retry-ai-bidders.dto';
 import { ExtendEvaluationDto } from './dto/extend-evaluation.dto';
@@ -440,6 +441,7 @@ export class BidController {
   getWorkspace(@Param('id') id: string) { return this.bidService.getWorkspace(id); }
 
   @Patch('projects/:id/price-config')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @Roles('admin', 'bid_host', 'leader', 'staff')
   @ApiOperation({ summary: 'P1: 设置最高限价 + 价格分公式配置 + 评标办法' })
   updatePriceConfig(
@@ -492,6 +494,7 @@ export class BidController {
   }
 
   @Patch('projects/:id')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '更新项目' })
   updateProject(@Param('id') id: string, @Body() dto: UpdateBidProjectDto, @CurrentUser('sub') userId?: string) {
     return this.bidService.updateProject(id, dto, userId);
@@ -724,6 +727,7 @@ export class BidController {
   /** A-113：配置项目唱标字段（body 二选一 fields 直给 / fromTemplateId 取 opening_record 模板）；
    *  开标开始后 409 锁定（防既有唱标记录历史列漂移）。写径/阶段闸在 BidOpeningRecordService 一处。 */
   @Put('projects/:id/opening-field-config')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @Roles('staff', 'leader', 'admin')
   @ApiOperation({ summary: 'A-113：配置项目唱标字段（fields 或 fromTemplateId；开标开始后锁定）' })
   async setOpeningFieldConfig(
@@ -848,6 +852,7 @@ export class BidController {
   listScoreItems(@Param('id') id: string) { return this.bidService.listScoreItems(id); }
 
   @Post('projects/:id/score-items')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '新增评分项' })
   createScoreItem(
     @Param('id') id: string,
@@ -859,6 +864,7 @@ export class BidController {
   }
 
   @Post('projects/:id/score-items/template')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '应用标准评分模板（幂等）' })
   applyScoreItemTemplate(
     @Param('id') id: string,
@@ -869,6 +875,7 @@ export class BidController {
   }
 
   @Post('projects/:id/score-items/publish')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '发布评分标准(发布后只读)' })
   publishScoreStandard(@Param('id') id: string, @CurrentUser('sub') userId: string, @CurrentUser('role') role: string, @CurrentUser('username') username: string) {
     return this.bidService.publishScoreStandard(id, { userId, role, username });
@@ -883,6 +890,7 @@ export class BidController {
   }
 
   @Patch('projects/:id/score-items/:itemId')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '更新评分项' })
   updateScoreItem(
     @Param('id') id: string,
@@ -895,6 +903,7 @@ export class BidController {
   }
 
   @Delete('projects/:id/score-items/:itemId')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '删除评分项' })
   deleteScoreItem(
     @Param('id') id: string,
@@ -934,6 +943,7 @@ export class BidController {
   }
 
   @Post('projects/:id/apply-score-template/:templateId')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '应用评分模板到项目（幂等：同名分项跳过）' })
   applyScoreTemplate(
     @Param('id') id: string,
@@ -952,6 +962,7 @@ export class BidController {
   }
 
   @Post('projects/:id/score-items/:itemId/points')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '新增得分点' })
   createScorePoint(
     @Param('id') id: string,
@@ -962,6 +973,7 @@ export class BidController {
   }
 
   @Patch('projects/:id/score-items/:itemId/points/:pointId')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '更新得分点' })
   updateScorePoint(
     @Param('id') id: string,
@@ -973,6 +985,7 @@ export class BidController {
   }
 
   @Delete('projects/:id/score-items/:itemId/points/:pointId')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '删除得分点' })
   deleteScorePoint(
     @Param('id') id: string,
@@ -1006,6 +1019,7 @@ export class BidController {
   }
 
   @Post('projects/:id/score-items/:itemId/points/batch')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: '批量导入得分点（管理员审核 AI 建议后）' })
   batchCreateScorePoints(
     @Param('id') id: string,
@@ -1016,6 +1030,7 @@ export class BidController {
   }
 
   @Patch('projects/:id/score-items/:itemId/points/:pointId/linked-requirements')
+  @UseGuards(BidProjectConfigOwnerGuard) // 项目配置仅立项创建人可写（归类锁见 bid.controller.config-owner-coverage.spec.ts）
   @ApiOperation({ summary: 'Phase 1：得分点↔招标条款映射（独立于发布锁；前置：clauseDeriveEnabled 已开启）' })
   @Roles('leader', 'staff', 'admin')
   updateLinkedRequirements(
