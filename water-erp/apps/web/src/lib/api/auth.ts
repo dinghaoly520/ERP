@@ -429,7 +429,9 @@ export async function rejectProfileChange(id: string, note?: string) {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ note }),
+      // 键名是接口的 decisionNote：全局校验管道开着 whitelist，写成别的键会被悄悄剥掉，
+      // 拒绝理由就到不了后端（此前写的是 note，理由一直没落库、没进通知）
+      body: JSON.stringify({ decisionNote: note }),
     },
   );
 }
