@@ -273,7 +273,7 @@
    - 前端：`apps/web/src/components/login/forgot-password-dialog.tsx`、`apps/supplier-portal-next/src/components/auth/password-reset-request-dialog.tsx` 与两处 `lib/api/auth.ts`，去掉「联系手机」输入。
 2. **审批口径：全部由 admin 审**（用户裁定，维持现状）。
    - 管理端 `auth/password-requests.controller.ts` 下的九个端点（三类申请各有列表、批准、拒绝）装饰器收为 `@Roles('admin')`。改密、重置、资料变更三类申请，不论目标账号是内部、专家还是供应商，都只有 admin 能审。
-   - admin 不能审自己账号的申请，403 `SELF_APPROVAL_FORBIDDEN`。
+   - admin 不能批准自己账号的申请，403 `SELF_APPROVAL_FORBIDDEN`；本人提交的申请本人可以撤回——走拒绝口，备注落「本人撤回」、不给自己发通知、留痕带 `selfWithdrawn`；入口只有管理员有（安全审批面板三段列表、通知页处理窗的资料变更列表）。**2026-12-15 修订**：原文写的是「不能审自己账号的申请」，当时拒绝口一并拦了——管理员自己提的改密、重置、资料变更只能等别的管理员来拒，个人中心一直停在「等待审批」；评审后改为只拦批准。
    - 供应商管理中心的重置入口 `/supplier/password-reset-requests/*` 不动审批角色（2026-09-03 裁定：staff、leader 日常处理），只加公司校验——供应商主归属或 `APPROVED` / `DISABLED` 的公司关联在审批人公司内，admin 不限；列表同口径过滤。
    - 管理端入口遇到供应商账号的重置申请——403 `NOT_INTERNAL_REQUEST`，与供应商入口已有的守卫对称。
    - 列表与审批中心聚合不需要按审批人过滤，因为只有 admin 能调。
@@ -286,11 +286,12 @@
 
 **验收**
 
-- e2e：leader 或 staff 访问三个管理端的列表、批准、拒绝——一律 403，不论目标账号是什么角色；admin 批自己账号的申请——403。
+- e2e：leader 或 staff 访问三个管理端的列表、批准、拒绝——一律 403，不论目标账号是什么角色；admin 批自己账号的申请——403；本人撤回自己提交的申请——成功，口令与资料不变（2026-12-15 修订）。
 - e2e：供应商管理中心的重置入口，staff 批他司供应商的重置——403；批本司的——200。
 - e2e：给 admin 账号提重置，验证码发到操作人自己的手机——核销失败；发码端点对存在的账号与不存在的账号响应一致；专家账号的码发到档案手机。
 - 单测：令牌角色与库内不一致——以库内为准。
 - e2e：删除有审计记录的测试账号——审计行的用户被置空而条数不变；删除有业务数据的账号——409。
+- 2026-12-15 评审修复（本节落地后的四项补强，口径见 CLAUDE.md，过程见 `docs/superpowers/plans/2026-12-15-audit-batch1-06-review-fix-pass.md` 的执行记录）：本人可撤回（上面第 2 条已改写）；审批口同刻并发只落一个终态（终态写入带条件做闸，生效动作同事务）；预留手机查重接到五个写入口（库里 `User.phoneIdx` 是普通索引，唯一化迁移推迟，靠应用层查重）；忘记密码验证码的核销与计错改成一段原子脚本、发码冷却先占位。
 - e2e：重置申请 → 审批 → 新密码可登录，供应商与内部账号各一条。
 - `password-requests.spec.ts`、`account-admin.controller.spec.ts` 更新后通过。
 
