@@ -7,6 +7,7 @@ import { sealPii, openPiiForMask, blindIndexPii } from '../common/crypto/sm-fiel
 import { maskPhone, maskEmail } from '../common/pii-mask';
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../common/validators/password-strength';
 import { decryptPasswordVault, encryptPasswordVaultFor } from './password-vault.util';
+import { assertPhoneNotUsed } from './phone-uniqueness.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from './current-user.decorator';
@@ -410,6 +411,8 @@ export class AccountAdminController {
     if (taken) {
       throw new ConflictException({ error: `用户名「${dto.username}」已被使用`, code: 'USERNAME_EXISTS' });
     }
+    // 预留手机查重（审计第 6 处评审修复）：库里 phoneIdx 是普通索引，重复手机号靠这里拦
+    await assertPhoneNotUsed(this.prisma, dto.phone);
     // 公司名 → Company 记录并联动 companyId（2026-09-17）：此前只写 company 文本、
     // companyId 恒空 → 账号管理建的账号在公司隔离引擎里全部「未归属」（resolveScope 读 companyId）。
     // 2026-11-06 收口到 CompanyScopeService.resolveCompanyRecord（注册/资料变更审批同源）
@@ -461,6 +464,8 @@ export class AccountAdminController {
     // 空串=清空、正常值=密封写入，语义不变。
     if (dto.phone?.includes('*')) dto.phone = undefined;
     if (dto.email?.includes('*')) dto.email = undefined;
+    // 预留手机查重（审计第 6 处评审修复）：排除本人——原样保存自己的手机号不算占用
+    await assertPhoneNotUsed(this.prisma, dto.phone, id);
     let updated;
     try {
       updated = await this.prisma.user.update({

@@ -590,3 +590,105 @@ describe('AccountAdminController — 删号：先查业务数据，再断审计�
     });
   });
 });
+
+/**
+ * 预留手机查重（审计第 6 处评审修复）：库里 User.phoneIdx 现在是普通索引（唯一化迁移推迟），
+ * 账号管理新增、编辑填了别的账号在用的手机号，此前直接落库成两条同号账号——
+ * 忘记密码的验证码、重置通知会发到同一个人。现在落库前先查（应用层软约束）。
+ */
+describe('AccountAdminController — 预留手机查重', () => {
+  const ADMIN = { sub: 'admin1', username: 'admin', role: 'admin' } as any;
+  const TAKEN = { error: '该手机号已被其他账号使用', code: 'PHONE_ALREADY_USED' };
+  let controller: AccountAdminController;
+  let prisma: any;
+
+  beforeEach(async () => {
+    prisma = {
+      user: {
+        create: jest.fn().mockResolvedValue({ id: 'u9', username: 'cgzx09', role: 'staff' }),
+        update: jest.fn().mockResolvedValue({ id: 'u1', username: 'cgzx05', role: 'staff' }),
+        findFirst: jest.fn(), // 默认：没有别的账号占用
+        findUnique: jest.fn().mockResolvedValue({ id: 'u1', username: 'cgzx05', role: 'staff' }),
+      },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [AccountAdminController],
+      providers: [CompanyScopeService, { provide: PrismaService, useValue: prisma }],
+    }).compile();
+    controller = module.get(AccountAdminController);
+  });
+
+  /** 新增账号里 findFirst 先查用户名、再查手机——取出按盲索引查的那一次 */
+  const phoneLookups = () => prisma.user.findFirst.mock.calls.map((c: any[]) => c[0].where).filter((w: any) => 'phoneIdx' in w);
+
+  it('新增账号填了别的账号在用的手机号 → 409 PHONE_ALREADY_USED，不建号不留痕', async () => {
+    // 用户名那一次查不到人；按盲索引那一次查到别的账号
+    prisma.user.findFirst.mockImplementation(async ({ where }: { where: { phoneIdx?: string } }) => (where.phoneIdx ? { id: 'u-other' } : null));
+
+    const err: any = await controller.create(
+      { username: 'cgzx09', displayName: '张三', password: 'Passw0rd123', role: 'staff', phone: '13800138000' }, ADMIN,
+    ).catch((e: unknown) => e);
+
+    expect(err.getStatus()).toBe(409);
+    expect(err.getResponse()).toEqual(TAKEN);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    // 新增没有「本人」可排除
+    expect(phoneLookups()).toEqual([expect.objectContaining({ phoneIdx: blindIndexPii('13800138000') })]);
+    expect(phoneLookups()[0]).not.toHaveProperty('id');
+  });
+
+  it('新增账号的手机号没人用 → 照常建号', async () => {
+    await expect(controller.create(
+      { username: 'cgzx09', displayName: '张三', password: 'Passw0rd123', role: 'staff', phone: '13800138000' }, ADMIN,
+    )).resolves.toMatchObject({ id: 'u9' });
+
+    expect(prisma.user.create).toHaveBeenCalledTimes(1);
+    expect(phoneLookups()).toHaveLength(1);
+  });
+
+  it('编辑账号填了别的账号在用的手机号 → 409，不写库不留痕', async () => {
+    prisma.user.findFirst.mockResolvedValue({ id: 'u-other' });
+
+    const err: any = await controller.update('u1', { displayName: '彭强', phone: '13800138000' }, ADMIN).catch((e: unknown) => e);
+
+    expect(err.getStatus()).toBe(409);
+    expect(err.getResponse()).toEqual(TAKEN);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('编辑时原样保存自己的手机号 → 放行；查重时排除本人', async () => {
+    await expect(controller.update('u1', { phone: '13812345678' }, ADMIN)).resolves.toMatchObject({ id: 'u1' });
+
+    expect(prisma.user.update).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findFirst.mock.calls[0][0].where).toMatchObject({ phoneIdx: blindIndexPii('13812345678'), id: { not: 'u1' } });
+  });
+
+  it('编辑时手机号留空 → 不查，照旧清空', async () => {
+    await controller.update('u1', { phone: '' }, ADMIN);
+
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ phone: null, phoneIdx: null });
+  });
+
+  it('编辑时提交的是掩码回声（视为未修改）→ 不查', async () => {
+    await controller.update('u1', { phone: '173****0762' }, ADMIN);
+
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(prisma.user.update.mock.calls[0][0].data).not.toHaveProperty('phone');
+  });
+
+  it('用户名已被占用仍先报用户名（既有提示的先后不变）', async () => {
+    prisma.user.findFirst.mockResolvedValue({ id: 'u-other' });
+
+    const err: any = await controller.create(
+      { username: 'cgzx09', displayName: '张三', password: 'Passw0rd123', role: 'staff', phone: '13800138000' }, ADMIN,
+    ).catch((e: unknown) => e);
+
+    expect(err.getResponse()).toEqual({ error: '用户名「cgzx09」已被使用', code: 'USERNAME_EXISTS' });
+    expect(phoneLookups()).toEqual([]);
+  });
+});

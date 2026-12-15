@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { compareSync, hashSync } from 'bcryptjs';
 import { sealPii, openPii, openPiiForMask, blindIndexPii } from '../common/crypto/sm-field-crypto';
+import { assertPhoneNotUsed } from './phone-uniqueness.util';
 import { NotificationService } from '../notification/notification.service';
 import { NotificationGateway } from '../notification/notification.gateway';
 import { forwardRef } from '@nestjs/common';
@@ -651,7 +652,8 @@ export class AuthService {
 
   /**
    * `PATCH /auth/me`（仅 admin 运维通道）。审计第 6 处 P5-3：邮箱、手机国密密封落库、
-   * 手机同步盲索引（phoneIdx 唯一键＝手机号与账号唯一绑定），与账号管理编辑同口径——
+   * 手机同步盲索引，与账号管理编辑同口径。phoneIdx 在库里是普通索引（唯一化迁移因存量重复值推迟），
+   * 手机号与账号唯一绑定靠落库前查重（assertPhoneNotUsed，排除本人）——
    * 此前明文落库且不写 phoneIdx。含 * 的掩码回声视为「未修改」（不把掩码串密封入库）；
    * 空串与 null 都是清空；返回值拆封回明文（宽容拆封：存量明文行原样返回）。
    */
@@ -677,6 +679,9 @@ export class AuthService {
         companySync = { company: null, companyId: null };
       }
     }
+
+    // 预留手机查重（审计第 6 处评审修复）：排除本人——原样保存自己的手机号不算占用
+    await assertPhoneNotUsed(this.prisma, dto.phone, userId);
 
     try {
       const updated = await this.prisma.user.update({
@@ -709,7 +714,8 @@ export class AuthService {
       });
       return { ...updated, phone: openPiiForMask(updated.phone), email: openPiiForMask(updated.email) };
     } catch (e: any) {
-      // 这次更新不碰用户名与角色，动了手机时的唯一键冲突只会是 phoneIdx
+      // 这次更新不碰用户名与角色，动了手机时的唯一键冲突只会是 phoneIdx。
+      // 留作第二道：库里现在是普通索引，这一道要等唯一化迁移落地后才走得到，眼下靠上面的查重
       if (e?.code === 'P2002' && dto.phone !== undefined) {
         throw new ConflictException({ error: '该手机号已被其他账号使用', code: 'PHONE_ALREADY_USED' });
       }

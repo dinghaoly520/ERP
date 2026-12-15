@@ -4,6 +4,7 @@ import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
 import { compareSync, hashSync } from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+import type { SupplierStatus } from '@prisma/client';
 import type Redis from 'ioredis';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -20,7 +21,8 @@ process.env.PASSWORD_VIEW_SECRET ??= 'e2e-dummy-password-view-secret-0123456789a
  * 账号与密码审批（审计第 6 处，spec §3.6）端到端：真 AuthGuard + RolesGuard + ValidationPipe + Redis + Prisma。
  * 八段各对应一项：管理端九个端点只认 admin / 不许自审 / 供应商重置入口的公司校验与两个入口的对称 /
  * 忘记密码的身份证明 / 会话角色以库内为准 / 删账号 / 口令副本与资料密封 / 账号管理写动作留痕；
- * 末尾一段用真 Redis 钉住验证码在同刻并发下的三处口径（评审修复）。
+ * 末尾一段用真 Redis 钉住验证码在同刻并发下的三处口径、审批口同刻并发只有一个终态（评审修复），
+ * 最后一段钉住预留手机查重的五个写入口（库里是普通索引，靠应用层查重）。
  *
  * 夹具自给自足，不依赖种子：公司、账号、供应商、项目都带 `e2e-a06-` 前缀，beforeAll 开头与 afterAll
  * 用同一个清理函数按前缀清。姓名、手机号（139000010xx）、邮箱都是编的；短信通道必须是 console——
@@ -953,4 +955,126 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
       expect(await reviewedNotices(userId)).toBe(1);
     });
   });
+
+  // 预留手机查重（评审修复·任务 5）：库里 User.phoneIdx 是普通索引（唯一化迁移推迟），
+  // 五个写入口靠应用层查重拦住重复手机号——同一个号落在两个账号上，忘记密码的验证码就会发给别人。
+  describe('预留手机查重：五个写入口', () => {
+    /** 被一个没有供应商档案的内部账号占着（评审关注点 2：这种账号也算占用） */
+    const HOLDER_PHONE = '13900001076';
+    /** 提交资料变更时没人用、批准之前被别的账号占住 */
+    const FREE_PHONE = '13900001078';
+    const TARGET_PHONE = '13900001079';
+    const APPLICANT_PHONE = '13900001080';
+    /** 只被供应商壳占着的号：壳是已驳回 / 已撤回 */
+    const SHELLS: Array<[SupplierStatus, string]> = [['REJECTED', '13900001077'], ['WITHDRAWN', '13900001081']];
+    /** 本组的请求都用同一个来源地址：资料变更提交口每分钟 5 次，不与前面几组共用计数 */
+    const CLIENT_IP = '10.6.61.6';
+    let targetId = '';
+    let applicantId = '';
+    let applicantCookie: string[] = [];
+    const api = () => request(app.getHttpServer());
+    const as = (cookie: string[]) => ({ Cookie: cookie, 'X-Portal': 'web', 'X-Forwarded-For': CLIENT_IP });
+    const phoneOf = async (id: string) => openPii((await prisma.user.findUnique({ where: { id } }))?.phone);
+    const usersWith = (phone: string) => prisma.user.findMany({ where: { phoneIdx: blindIndexPii(phone) ?? undefined }, select: { id: true } });
+
+    beforeAll(async () => {
+      await mkUser(`${PREFIX}phone-holder`, 'leader', { phone: HOLDER_PHONE });
+      targetId = await mkUser(`${PREFIX}phone-target`, 'staff', { phone: TARGET_PHONE });
+      applicantId = await mkUser(`${PREFIX}phone-applicant`, 'staff', { phone: APPLICANT_PHONE });
+      const res = await loginAs(app, `${PREFIX}phone-applicant`, OLD_PASSWORD, 'web');
+      if (res.status !== 200) throw new Error(`夹具账号「${PREFIX}phone-applicant」登录失败：${res.status}`);
+      applicantCookie = cookiesOf(res);
+    });
+
+    it('手机号被一个没有供应商档案的内部账号占着 → 账号新增、编辑都 409，库里不落第二个', async () => {
+      const created = await api().post('/api/auth/admin/accounts').set(as(adminCookie))
+        .send({ username: `${PREFIX}phone-dup`, displayName: 'e2e-a06-重复手机号', password: OLD_PASSWORD, role: 'staff', phone: HOLDER_PHONE });
+      expect({ status: created.status, code: created.body.code, error: created.body.error })
+        .toEqual({ status: 409, code: 'PHONE_ALREADY_USED', error: '该手机号已被其他账号使用' });
+      expect(await prisma.user.count({ where: { username: `${PREFIX}phone-dup` } })).toBe(0);
+
+      const patched = await api().patch(`/api/auth/admin/accounts/${targetId}`).set(as(adminCookie)).send({ phone: HOLDER_PHONE });
+      expect({ status: patched.status, code: patched.body.code }).toEqual({ status: 409, code: 'PHONE_ALREADY_USED' });
+
+      expect(await phoneOf(targetId)).toBe(TARGET_PHONE);
+      expect((await usersWith(HOLDER_PHONE)).length).toBe(1);
+    });
+
+    it('编辑时原样保存账号自己的手机号 → 放行（查重不把自己算成占用）', async () => {
+      const patched = await api().patch(`/api/auth/admin/accounts/${targetId}`).set(as(adminCookie)).send({ displayName: 'e2e-a06-被编辑账号', phone: TARGET_PHONE });
+      expect(patched.status).toBe(200);
+      expect(await phoneOf(targetId)).toBe(TARGET_PHONE);
+    });
+
+    it('PATCH /auth/me：填了别人在用的手机号 → 409、自己的手机不变；原样保存自己的 → 放行', async () => {
+      const blocked = await api().patch('/api/auth/me').set(as(adminCookie)).send({ phone: HOLDER_PHONE });
+      expect({ status: blocked.status, code: blocked.body.code }).toEqual({ status: 409, code: 'PHONE_ALREADY_USED' });
+      expect((await usersWith(HOLDER_PHONE)).length).toBe(1);
+
+      const kept = await api().patch('/api/auth/me').set(as(adminCookie)).send({ phone: PHONE.adminSelf });
+      expect(kept.status).toBe(200);
+      expect(await phoneOf(adminId)).toBe(PHONE.adminSelf);
+    });
+
+    it('资料变更提交时手机号已被占用 → 409，不建申请，旧的待审申请没被关', async () => {
+      // 先有一条待审申请（改显示名）——重复提交本该把它自动关掉，查重拦下时不能动它
+      const first = await api().post('/api/auth/profile-change-requests').set(as(applicantCookie)).send({ displayName: 'e2e-a06-申请人-改' });
+      expect(first.status).toBe(201);
+
+      const blocked = await api().post('/api/auth/profile-change-requests').set(as(applicantCookie)).send({ phone: HOLDER_PHONE });
+      expect({ status: blocked.status, code: blocked.body.code }).toEqual({ status: 409, code: 'PHONE_ALREADY_USED' });
+
+      const rows = await prisma.profileChangeRequest.findMany({ where: { userId: applicantId }, orderBy: { requestedAt: 'asc' } });
+      expect(rows.map((r) => ({ id: r.id, status: r.status }))).toEqual([{ id: first.body.id, status: 'PENDING' }]);
+    });
+
+    it('批准资料变更时手机号已被别人占用 → 409 并指引驳回，申请仍是待审、资料不变；占用解除后可以批准', async () => {
+      const submitted = await api().post('/api/auth/profile-change-requests').set(as(applicantCookie)).send({ phone: FREE_PHONE });
+      expect(submitted.status).toBe(201);
+      const id: string = submitted.body.id;
+
+      // 提交之后、批准之前，另一个账号占住了这个号
+      const lateHolderId = await mkUser(`${PREFIX}phone-late`, 'staff', { phone: FREE_PHONE });
+      try {
+        const blocked = await api().post(`/api/auth/admin/profile-change-requests/${id}/approve`).set(as(adminCookie)).send({});
+        expect({ status: blocked.status, code: blocked.body.code, error: blocked.body.error }).toEqual({
+          status: 409, code: 'PHONE_ALREADY_USED', error: '该手机号已被其他账号占用，无法通过这条申请，请驳回',
+        });
+        expect((await prisma.profileChangeRequest.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
+        expect(await phoneOf(applicantId)).toBe(APPLICANT_PHONE);
+      } finally {
+        await prisma.user.delete({ where: { id: lateHolderId } });
+      }
+
+      // 占用的账号删掉后再批：查重看的是批准这一刻谁在用这个号
+      const approved = await api().post(`/api/auth/admin/profile-change-requests/${id}/approve`).set(as(admin2Cookie)).send({});
+      expect(approved.status).toBe(201);
+      expect(await phoneOf(applicantId)).toBe(FREE_PHONE);
+      expect((await prisma.profileChangeRequest.findUniqueOrThrow({ where: { id } })).status).toBe('APPROVED');
+    });
+
+    it.each(SHELLS)('手机号只被一个已%s的供应商壳占着 → 不算占用，账号新增放行', async (status, phone) => {
+      const shellUserId = await mkUser(`${PREFIX}phone-shell-${status.toLowerCase()}`, 'supplier', { phone });
+      await prisma.supplier.create({
+        data: {
+          userId: shellUserId,
+          supplierNo: `SUP-E2EA06-PH-${status}`,
+          name: `E2E-A06手机壳-${status}`,
+          normalizedName: `E2E-A06手机壳-${status}`,
+          enterpriseType: '有限责任公司',
+          legalPerson: '张三',
+          registeredAddress: '测试地址',
+          businessScope: '测试经营范围',
+          status,
+        },
+        select: { id: true },
+      });
+
+      const created = await api().post('/api/auth/admin/accounts').set(as(adminCookie))
+        .send({ username: `${PREFIX}phone-on-shell-${status.toLowerCase()}`, displayName: 'e2e-a06-壳号上的新账号', password: OLD_PASSWORD, role: 'staff', phone });
+      expect({ status: created.status, code: created.body.code }).toEqual({ status: 201, code: undefined });
+      expect(await phoneOf(created.body.id)).toBe(phone);
+    });
+  });
+
 });

@@ -6,7 +6,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import { IS_PUBLIC_KEY } from '../common/decorators/public.decorator';
-import { openPii, sealPii } from '../common/crypto/sm-field-crypto';
+import { blindIndexPii, openPii, sealPii } from '../common/crypto/sm-field-crypto';
 import { NO_COMPANY } from '../company/company-scope';
 import { PasswordRequestsController, RejectDto, SubmitResetDto } from './password-requests.controller';
 import { PasswordRequestsService } from './password-requests.service';
@@ -81,6 +81,7 @@ describe('password reset privacy and review contract', () => {
       $transaction: jest.fn().mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma)),
       user: {
         findUnique: jest.fn().mockResolvedValue({ role: opts.role }),
+        findFirst: jest.fn().mockResolvedValue(null), // 预留手机查重：没人占用
         update: jest.fn().mockResolvedValue({ username: 'Swhi-CGZX-01' }),
       },
       profileChangeRequest: {
@@ -1108,5 +1109,132 @@ describe('审批口防重复处理：终态写入带条件做闸', () => {
     }
     const [args] = prisma.auditLog.create.mock.calls.slice(-1)[0];
     expect(args.data).toMatchObject({ userId: 'adm-1', action, details: { requestId: row.id } });
+  });
+});
+
+// ── 预留手机查重：资料变更的提交与批准（审计第 6 处评审修复）──
+// 库里 User.phoneIdx 现在是普通索引（唯一化迁移推迟）——改手机号的申请靠应用层查重拦住重复。
+describe('资料变更申请的手机查重', () => {
+  const TAKEN_ON_SUBMIT = { error: '该手机号已被其他账号使用', code: 'PHONE_ALREADY_USED' };
+  const TAKEN_ON_APPROVE = { error: '该手机号已被其他账号占用，无法通过这条申请，请驳回', code: 'PHONE_ALREADY_USED' };
+
+  /** 提交：申请人现用手机 currentPhone（密封），查重命中的行是 taken */
+  const mkSubmit = (taken: unknown = null, currentPhone: string | null = sealPii('13800138000')) => {
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          displayName: '曾蕊', email: null, phone: currentPhone, officeLocation: null,
+          company: null, departmentId: null, avatar: null, role: 'staff',
+        }),
+        findFirst: jest.fn().mockResolvedValue(taken),
+        findMany: jest.fn().mockResolvedValue([{ id: 'adm1' }]),
+      },
+      profileChangeRequest: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'pf-old' }]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: 'pf-1', status: 'PENDING', requestedAt: new Date() }),
+      },
+      notification: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const service = new PasswordRequestsService(prisma as any, {} as any);
+    return { prisma, submit: (payload: Record<string, string | null>) => service.submitProfileChange('u-1', payload) };
+  };
+
+  it('提交时手机号已被别的账号占用 → 409 PHONE_ALREADY_USED，不建申请，旧的待审申请没被关', async () => {
+    const { prisma, submit } = mkSubmit({ id: 'u-other' });
+
+    const err: any = await submit({ phone: '13900139000' }).catch((e: unknown) => e);
+
+    expect(err.getStatus()).toBe(409);
+    expect(err.getResponse()).toEqual(TAKEN_ON_SUBMIT);
+    expect(prisma.profileChangeRequest.updateMany).not.toHaveBeenCalled();
+    expect(prisma.profileChangeRequest.create).not.toHaveBeenCalled();
+    expect(prisma.notification.create).not.toHaveBeenCalled();
+    // 按落库用的同一个盲索引查，排除申请人本人
+    expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findFirst.mock.calls[0][0].where).toMatchObject({ phoneIdx: blindIndexPii('13900139000'), id: { not: 'u-1' } });
+  });
+
+  it('手机号没人用 → 照常提交：先查重，再关旧申请、建新申请', async () => {
+    const { prisma, submit } = mkSubmit(null);
+
+    await expect(submit({ phone: '13900139000' })).resolves.toMatchObject({ id: 'pf-1', status: 'PENDING' });
+
+    const firstCallOf = (m: { mock: { invocationCallOrder: number[] } }) => m.mock.invocationCallOrder[0];
+    expect(firstCallOf(prisma.user.findFirst)).toBeLessThan(firstCallOf(prisma.profileChangeRequest.updateMany));
+    expect(firstCallOf(prisma.profileChangeRequest.updateMany)).toBeLessThan(firstCallOf(prisma.profileChangeRequest.create));
+  });
+
+  it('申请里没有改手机 → 不查', async () => {
+    const { prisma, submit } = mkSubmit({ id: 'u-other' });
+
+    await expect(submit({ displayName: '曾蕊新' })).resolves.toMatchObject({ id: 'pf-1' });
+
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('申请把手机清空 → 不查', async () => {
+    const { prisma, submit } = mkSubmit({ id: 'u-other' });
+
+    await expect(submit({ phone: null })).resolves.toMatchObject({ id: 'pf-1' });
+
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+  });
+
+  /** 批准：申请里带的 payload（手机号密封落库），查重命中的行是 taken */
+  const mkApprovePhone = (taken: unknown = null, payload: Record<string, string | null> = { phone: sealPii('13900139000') }) => {
+    const prisma = {
+      // 交互式事务：回调拿到的就是同一个假库
+      $transaction: jest.fn().mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma)),
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ role: 'staff' }),
+        findFirst: jest.fn().mockResolvedValue(taken),
+        update: jest.fn().mockResolvedValue({ username: 'Swhi-CGZX-05' }),
+      },
+      profileChangeRequest: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'pf-1', userId: 'u1', status: 'PENDING', payload }),
+        count: jest.fn().mockResolvedValue(0),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      notification: { create: jest.fn().mockResolvedValue({}), resolveActionable: jest.fn().mockResolvedValue({ count: 1 }) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const service = new PasswordRequestsService(prisma as any, {} as any, undefined, {} as any);
+    return { prisma, approve: () => service.approveProfileChange('pf-1', 'adm-1') };
+  };
+
+  it('批准时手机号已被别的账号占用 → 409、闸没走、账号不动、不通知不留痕', async () => {
+    const { prisma, approve } = mkApprovePhone({ id: 'u-other' });
+
+    const err: any = await approve().catch((e: unknown) => e);
+
+    expect(err.getStatus()).toBe(409);
+    expect(err.getResponse()).toEqual(TAKEN_ON_APPROVE);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.profileChangeRequest.updateMany).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.notification.create).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    // 按申请里密封的手机号拆封后算盲索引，排除申请人本人
+    expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findFirst.mock.calls[0][0].where).toMatchObject({ phoneIdx: blindIndexPii('13900139000'), id: { not: 'u1' } });
+  });
+
+  it('批准时手机号没人用 → 照常生效：查重排在闸之前', async () => {
+    const { prisma, approve } = mkApprovePhone(null);
+
+    await expect(approve()).resolves.toMatchObject({ username: 'Swhi-CGZX-05' });
+
+    const firstCallOf = (m: { mock: { invocationCallOrder: number[] } }) => m.mock.invocationCallOrder[0];
+    expect(firstCallOf(prisma.user.findFirst)).toBeLessThan(firstCallOf(prisma.profileChangeRequest.updateMany));
+    expect(prisma.user.update.mock.calls[0][0].data.phoneIdx).toBe(blindIndexPii('13900139000'));
+  });
+
+  it('申请里没有手机 → 批准时不查', async () => {
+    const { prisma, approve } = mkApprovePhone({ id: 'u-other' }, { displayName: '曾蕊新' });
+
+    await expect(approve()).resolves.toMatchObject({ username: 'Swhi-CGZX-05' });
+
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
   });
 });

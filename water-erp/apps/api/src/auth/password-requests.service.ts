@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, ForbiddenException, NotFoundException,
 import { Prisma } from '@prisma/client';
 import { compareSync, hashSync } from 'bcryptjs';
 import { encryptPasswordVaultFor } from './password-vault.util';
+import { assertPhoneNotUsed } from './phone-uniqueness.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { sealPii, openPii, openPiiForMask, blindIndexPii, isSealedFieldSm } from '../common/crypto/sm-field-crypto';
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../common/validators/password-strength';
@@ -742,6 +743,9 @@ export class PasswordRequestsService {
   /** 本人撤回自己提交的申请、又没填理由时落进备注的那一句（工作台撤回按钮也带这一句） */
   private static readonly SELF_WITHDRAW_NOTE = '本人撤回';
 
+  /** 批准资料变更时手机号已被占用的一句话：申请还是待审，审批人该做的是驳回 */
+  private static readonly PHONE_TAKEN_ON_APPROVE = '该手机号已被其他账号占用，无法通过这条申请，请驳回';
+
   /** payload 允许修改的字段白名单（与个人中心表单一致） */
   private static readonly PROFILE_FIELDS = [
     'displayName', 'email', 'phone', 'officeLocation', 'company', 'departmentId', 'avatar',
@@ -779,6 +783,10 @@ export class PasswordRequestsService {
     if (changes.displayName !== undefined && !changes.displayName?.trim()) {
       throw new BadRequestException({ error: '姓名不能为空', code: 'NAME_REQUIRED' });
     }
+
+    // 手机号查重（审计第 6 处评审修复）：库里 phoneIdx 是普通索引，改手机号的申请在这里拦重复。
+    // 排除申请人本人；排在自动关闭旧申请之前——被拦下时旧的待审申请原样留着
+    if (changes.phone) await assertPhoneNotUsed(this.prisma, payload.phone as string, userId);
 
     // 自动关闭旧申请前先取 id——关闭后按其精确 link 消音待办（三审 P1-B）：
     // 精确消音体系下这些旧待办不再被任何 approve/reject 命中（审批人只见新申请），
@@ -891,6 +899,12 @@ export class PasswordRequestsService {
     this.assertNotSelfApproval(req.userId, reviewerId);
 
     const payload = (req.payload ?? {}) as Record<string, string | null>;
+    // 手机号查重（审计第 6 处评审修复）：提交时查过一次，落库前再查——提交之后可能被别的账号占住。
+    // 排除申请人本人；排在闸之前，被拦下时申请仍是待审，审批人只能驳回
+    if (payload.phone) {
+      await assertPhoneNotUsed(this.prisma, openPii(payload.phone), req.userId, PasswordRequestsService.PHONE_TAKEN_ON_APPROVE);
+    }
+
     const data: Record<string, string | null> = {};
     for (const field of PasswordRequestsService.PROFILE_FIELDS) {
       if (field in payload) data[field] = payload[field]; // PII（email/phone）payload 已密封，原样应用

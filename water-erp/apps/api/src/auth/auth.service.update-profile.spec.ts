@@ -8,8 +8,11 @@ import type { UpdateProfileDto } from './dto/update-profile.dto';
  * 与账号管理编辑同口径（此前明文落库、不同步 phoneIdx）。
  */
 
-const mk = (update: jest.Mock) => {
-  const prisma = { user: { update }, department: { findUnique: jest.fn() } };
+const mk = (update: jest.Mock, phoneTaken: unknown = null) => {
+  const prisma = {
+    user: { update, findFirst: jest.fn().mockResolvedValue(phoneTaken) }, // findFirst=预留手机查重（默认没人占用）
+    department: { findUnique: jest.fn() },
+  };
   const service = new AuthService(prisma as any, {} as any, {} as any);
   return { service, prisma };
 };
@@ -101,5 +104,61 @@ describe('AuthService.updateProfile 手机盲索引撞库', () => {
 
     await expect(service.updateProfile('u1', { displayName: '陈主任' } as UpdateProfileDto)).rejects.toBe(raw);
     expect(raw).not.toBeInstanceOf(ConflictException);
+  });
+});
+
+/**
+ * 预留手机查重（审计第 6 处评审修复）：库里 User.phoneIdx 现在是普通索引（唯一化迁移推迟），
+ * 上面的 P2002 那一道现在走不到——别的账号在用的手机号要靠落库前先查拦住（应用层软约束）。
+ */
+describe('AuthService.updateProfile 预留手机查重', () => {
+  const TAKEN = { error: '该手机号已被其他账号使用', code: 'PHONE_ALREADY_USED' };
+
+  it('手机已被别的账号占用 → 409 PHONE_ALREADY_USED，不写库', async () => {
+    const update = echoUpdate();
+    const { service } = mk(update, { id: 'u-other' });
+
+    const err: unknown = await service.updateProfile('u1', { phone: '13900139000' } as UpdateProfileDto).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ConflictException);
+    expect((err as ConflictException).getStatus()).toBe(409);
+    expect((err as ConflictException).getResponse()).toEqual(TAKEN);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('查重排除本人：只有自己用着这个号 → 放行', async () => {
+    const update = echoUpdate();
+    const { service, prisma } = mk(update);
+
+    await service.updateProfile('u1', { phone: '13800138000' } as UpdateProfileDto);
+
+    expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findFirst.mock.calls[0][0].where).toMatchObject({
+      phoneIdx: blindIndexPii('13800138000'), id: { not: 'u1' },
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['空串', ''],
+    ['null', null],
+  ])('手机传%s → 不查（本来就不写号）', async (_label, phone) => {
+    const update = echoUpdate();
+    const { service, prisma } = mk(update, { id: 'u-other' });
+
+    await service.updateProfile('u1', { phone } as UpdateProfileDto);
+
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('含 * 的掩码回声 → 不查', async () => {
+    const update = echoUpdate();
+    const { service, prisma } = mk(update, { id: 'u-other' });
+
+    await service.updateProfile('u1', { phone: '138****8000' } as UpdateProfileDto);
+
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledTimes(1);
   });
 });
