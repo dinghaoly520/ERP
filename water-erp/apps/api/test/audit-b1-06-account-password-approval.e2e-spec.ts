@@ -832,4 +832,80 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
       expect(await prisma.passwordResetRequest.count({ where: { matchedUserId: ids.debug } })).toBe(1);
     });
   });
+
+  // 评审修复（2026-12-15）：审批动作原先「先查状态、后写终态」，两个审批人同刻各点一次两次都过——
+  // 批准改密的账号被改两遍、申请人收两条通知、审计两条；一批准一拒绝的，终态与口令对不上。真库钉住两条。
+  describe('审批口防重复处理（同刻并发）', () => {
+    const APPLICANT = { double: 'race-change-a', mixed: 'race-change-b' };
+    /** 留痕与通知是响应之后才落定的尽力写入：先等到有，再留一小段让并发的另一路走完，然后数总数 */
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+    async function submitChangeOf(suffix: string) {
+      const session = await loginAs(app, `${PREFIX}${suffix}`, OLD_PASSWORD, 'web');
+      expect(session.status).toBe(200);
+      const submitted = await request(app.getHttpServer())
+        .post('/api/auth/password-change-requests')
+        .set('Cookie', cookiesOf(session)).set('X-Portal', 'web')
+        .send({ currentPassword: OLD_PASSWORD, newPassword: NEW_PASSWORD });
+      expect(submitted.status).toBe(201);
+      const row = await prisma.passwordChangeRequest.findUniqueOrThrow({ where: { id: submitted.body.id } });
+      return { id: row.id, userId: row.userId, username: `${PREFIX}${suffix}` };
+    }
+    const decide = (cookie: string[], id: string, action: 'approve' | 'reject') =>
+      request(app.getHttpServer())
+        .post(`/api/auth/admin/password-change-requests/${id}/${action}`)
+        .set('Cookie', cookie).set('X-Portal', 'web')
+        .send(action === 'reject' ? { decisionNote: 'e2e 并发' } : {});
+    const passwordIs = async (userId: string, password: string) =>
+      compareSync(password, (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).passwordHash ?? '');
+    const auditCount = (username: string, actions: string[]) =>
+      prisma.auditLog.count({ where: { action: { in: actions }, resourceId: username } });
+    const reviewedNotices = (userId: string) =>
+      prisma.notification.count({ where: { userId, type: 'PASSWORD_CHANGE_REVIEWED' } });
+
+    beforeAll(async () => {
+      for (const suffix of Object.values(APPLICANT)) {
+        await mkUser(`${PREFIX}${suffix}`, 'staff', { companyId: companyAId, company: COMPANY_A });
+      }
+    });
+
+    it('同一申请并发批准两次：一次 201、一次 400 已处理；审计一条、申请人只收一条通知', async () => {
+      const { id, userId, username } = await submitChangeOf(APPLICANT.double);
+
+      const pair = await Promise.all([decide(adminCookie, id, 'approve'), decide(admin2Cookie, id, 'approve')]);
+      expect(pair.map((r) => r.status).sort()).toEqual([201, 400]);
+      expect(pair.find((r) => r.status === 400)?.body.code).toBe('ALREADY_REVIEWED');
+
+      expect((await prisma.passwordChangeRequest.findUniqueOrThrow({ where: { id } })).status).toBe('APPROVED');
+      expect(await passwordIs(userId, NEW_PASSWORD)).toBe(true);
+
+      await eventually(() => auditCount(username, ['PASSWORD_CHANGE_APPROVED']), (n) => n >= 1, '批准留痕');
+      await settle();
+      expect(await auditCount(username, ['PASSWORD_CHANGE_APPROVED'])).toBe(1);
+      await eventually(() => reviewedNotices(userId), (n) => n >= 1, '申请人通知');
+      await settle();
+      expect(await reviewedNotices(userId)).toBe(1);
+    });
+
+    it('并发一批准一拒绝：终态只有一个，账号口令与终态一致，留痕与通知各一条', async () => {
+      const { id, userId, username } = await submitChangeOf(APPLICANT.mixed);
+
+      const pair = await Promise.all([decide(adminCookie, id, 'approve'), decide(admin2Cookie, id, 'reject')]);
+      expect(pair.map((r) => r.status).sort()).toEqual([201, 400]);
+      expect(pair.find((r) => r.status === 400)?.body.code).toBe('ALREADY_REVIEWED');
+
+      // 谁先抢到闸不确定，但终态只能有一个，口令跟着终态走
+      const status = (await prisma.passwordChangeRequest.findUniqueOrThrow({ where: { id } })).status;
+      expect(['APPROVED', 'REJECTED']).toContain(status);
+      expect(await passwordIs(userId, status === 'APPROVED' ? NEW_PASSWORD : OLD_PASSWORD)).toBe(true);
+
+      const actions = ['PASSWORD_CHANGE_APPROVED', 'PASSWORD_CHANGE_REJECTED'];
+      await eventually(() => auditCount(username, actions), (n) => n >= 1, '审批留痕');
+      await settle();
+      expect(await auditCount(username, actions)).toBe(1);
+      await eventually(() => reviewedNotices(userId), (n) => n >= 1, '申请人通知');
+      await settle();
+      expect(await reviewedNotices(userId)).toBe(1);
+    });
+  });
 });

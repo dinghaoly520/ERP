@@ -34,6 +34,7 @@ import {
   resetApproveDescription,
 } from "@/lib/reset-request-provenance";
 import { userFacingMessage } from '@water-erp/client';
+import { ALREADY_REVIEWED_TEXT, approvedResetUsername, isAlreadyReviewed } from "@/lib/password-requests-review";
 
 /** 资料字段中文名（审批对照展示用） */
 const PROFILE_FIELD_LABELS: Record<string, string> = {
@@ -229,6 +230,15 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
 
   // ---- Approve / reject handlers ------------------------------------------
 
+  /** 接口回「已处理」＝这条申请已被别的审批人办掉（并发双击、或列表还是旧的）：从待审列表移出，不算这次操作失败 */
+  const dropIfReviewed = (error: unknown, drop: () => void) => {
+    if (!isAlreadyReviewed(error)) return false;
+    drop();
+    toast.info(ALREADY_REVIEWED_TEXT);
+    onChanged?.();
+    return true;
+  };
+
   const handleApproveChange = (requestId: string) => {
     startTransition(async () => {
       try {
@@ -237,7 +247,9 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success("已批准修改密码申请，新密码已生效，该用户已登录会话已下线。");
         onChanged?.();
       } catch (error) {
-        toast.error(userFacingMessage(error, "审批失败，请稍后重试。"));
+        if (!dropIfReviewed(error, () => setChangeRequests((prev) => prev.filter((r) => r.id !== requestId)))) {
+          toast.error(userFacingMessage(error, "审批失败，请稍后重试。"));
+        }
       }
       setConfirmState(null);
     });
@@ -251,7 +263,9 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success("已拒绝该修改密码申请。");
         onChanged?.();
       } catch (error) {
-        toast.error(userFacingMessage(error, "拒绝申请失败，请稍后重试。"));
+        if (!dropIfReviewed(error, () => setChangeRequests((prev) => prev.filter((r) => r.id !== requestId)))) {
+          toast.error(userFacingMessage(error, "拒绝申请失败，请稍后重试。"));
+        }
       }
       setConfirmState(null);
     });
@@ -263,10 +277,12 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         const resetRequest = resetRequests.find((item) => item.id === requestId) ?? null;
         const result = await approvePasswordResetRequest(requestId);
         setResetRequests((prev) => prev.filter((r) => r.id !== requestId));
-        toast.success(`已批准「${result.requestedUsername}」的忘记密码申请（申请人：${resetRequest?.applicantName ?? "未知"}）。该账号密码已按提交内容更新，请通知其尽快登录后修改。`);
+        toast.success(`已批准「${approvedResetUsername(result, resetRequest)}」的忘记密码申请（申请人：${resetRequest?.applicantName ?? "未知"}）。该账号密码已按提交内容更新，请通知其尽快登录后修改。`);
         onChanged?.();
       } catch (error) {
-        toast.error(userFacingMessage(error, "重置密码失败，请稍后重试。"));
+        if (!dropIfReviewed(error, () => setResetRequests((prev) => prev.filter((r) => r.id !== requestId)))) {
+          toast.error(userFacingMessage(error, "重置密码失败，请稍后重试。"));
+        }
       }
       setConfirmState(null);
     });
@@ -280,7 +296,9 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success("已拒绝该密码重置申请。");
         onChanged?.();
       } catch (error) {
-        toast.error(userFacingMessage(error, "拒绝重置申请失败，请稍后重试。"));
+        if (!dropIfReviewed(error, () => setResetRequests((prev) => prev.filter((r) => r.id !== requestId)))) {
+          toast.error(userFacingMessage(error, "拒绝重置申请失败，请稍后重试。"));
+        }
       }
       setConfirmState(null);
     });
@@ -294,7 +312,9 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success(`已通过「${result.username}」的资料变更，新资料已生效并已通知申请人。`);
         onChanged?.();
       } catch (error) {
-        toast.error(userFacingMessage(error, "审批失败，请稍后重试。"));
+        if (!dropIfReviewed(error, () => setProfileRequests((prev) => prev.filter((r) => r.id !== requestId)))) {
+          toast.error(userFacingMessage(error, "审批失败，请稍后重试。"));
+        }
       }
       setConfirmState(null);
     });
@@ -308,7 +328,9 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         toast.success("已拒绝该资料变更申请，申请人当前资料保持不变。");
         onChanged?.();
       } catch (error) {
-        toast.error(userFacingMessage(error, "拒绝失败，请稍后重试。"));
+        if (!dropIfReviewed(error, () => setProfileRequests((prev) => prev.filter((r) => r.id !== requestId)))) {
+          toast.error(userFacingMessage(error, "拒绝失败，请稍后重试。"));
+        }
       }
       setConfirmState(null);
     });

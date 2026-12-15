@@ -77,6 +77,8 @@ describe('password reset privacy and review contract', () => {
   const mkApprove = (opts: { payload: Record<string, string | null>; role: string }) => {
     const resolveCompanyRecord = jest.fn().mockResolvedValue({ id: 'co-swdg-jt', name: '四川省水利发展集团有限公司' });
     const prisma = {
+      // 交互式事务：回调拿到的就是同一个假库
+      $transaction: jest.fn().mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma)),
       user: {
         findUnique: jest.fn().mockResolvedValue({ role: opts.role }),
         update: jest.fn().mockResolvedValue({ username: 'Swhi-CGZX-01' }),
@@ -84,6 +86,7 @@ describe('password reset privacy and review contract', () => {
       profileChangeRequest: {
         findUnique: jest.fn().mockResolvedValue({ id: 'pr-1', userId: 'u1', status: 'PENDING', payload: opts.payload }),
         count: jest.fn().mockResolvedValue(1),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn().mockResolvedValue({ id: 'pr-1', status: 'APPROVED', reviewedAt: new Date() }),
       },
       notification: { create: jest.fn().mockResolvedValue({}) },
@@ -425,9 +428,11 @@ describe('密码重置审批办结联动（2026-11-23：待办内容已完成即
   const REQ_ID = 'pr-1';
   const mkSvc = (prismaOver: Record<string, unknown> = {}) => {
     const prisma = {
+      $transaction: jest.fn().mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma)),
       passwordResetRequest: {
         findUnique: jest.fn(),
         count: jest.fn().mockResolvedValue(1), // 缺省：还有其他 PENDING（通用 link 不消）
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn().mockResolvedValue({ id: REQ_ID, status: 'APPROVED' }),
         create: jest.fn().mockResolvedValue({ id: REQ_ID, status: 'PENDING', requestedAt: new Date() }),
       },
@@ -452,8 +457,9 @@ describe('密码重置审批办结联动（2026-11-23：待办内容已完成即
 
     await service.rejectReset(REQ_ID, { sub: 'rev-1', role: 'admin' }, '资料不符');
 
-    expect(prisma.passwordResetRequest.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: REQ_ID }, data: expect.objectContaining({ status: 'REJECTED' }),
+    // 终态写入带条件（仍是待审才改）——这就是防重复处理的闸
+    expect(prisma.passwordResetRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: REQ_ID, status: 'PENDING' }, data: expect.objectContaining({ status: 'REJECTED' }),
     }));
     const links = notifications.resolveActionable.mock.calls.map((c: unknown[]) => c[1] as string);
     expect(links).toContain(`/supplier/approval?requestId=${REQ_ID}`);
@@ -469,6 +475,7 @@ describe('密码重置审批办结联动（2026-11-23：待办内容已完成即
       passwordResetRequest: {
         findUnique: jest.fn().mockResolvedValue({ id: REQ_ID, status: 'PENDING', matchedUserId: 'mu-1', requestedUsername: '成都华西物资供应有限公司', requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: null }),
         count: jest.fn().mockResolvedValue(0),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn().mockResolvedValue({ id: REQ_ID, status: 'APPROVED', reviewedById: 'rev-1' }),
       },
       user: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue({}) },
@@ -499,22 +506,28 @@ const supplierResetRow = (supplier: unknown, over: Record<string, unknown> = {})
   matchedUser: { role: 'supplier', supplier }, ...over,
 });
 
-/** scope：'all' = 不限公司；数组 = 公司集；'missing' = 公司视野服务未接入 */
-function mkReview(row: unknown, scope: 'all' | string[] | 'missing' = 'all') {
+/** scope：'all' = 不限公司；数组 = 公司集；'missing' = 公司视野服务未接入。
+ *  notifications：给了就走通知服务，不给走库（两条发通知的通道用例各测一遍）。 */
+function mkReview(row: unknown, scope: 'all' | string[] | 'missing' = 'all', notifications?: object) {
   const prisma: any = {
+    // 交互式事务：回调拿到的就是同一个假库（要分开记事务内调用时，用例自己换实现）
+    $transaction: jest.fn().mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma)),
     passwordResetRequest: {
       findUnique: jest.fn().mockResolvedValue(row),
       findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'pr-1', status: data.status, ...data })),
       count: jest.fn().mockResolvedValue(1),
     },
     passwordChangeRequest: {
       findUnique: jest.fn().mockResolvedValue(row),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => Promise.resolve({ id: 'pc-1', status: data.status })),
     },
     profileChangeRequest: {
       findUnique: jest.fn().mockResolvedValue(row),
       count: jest.fn().mockResolvedValue(1),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => Promise.resolve({ id: 'pf-1', status: data.status })),
     },
     // 账号不存在（留痕取不到账号名 → 落兜底资源）；返回 promise 以适配带 .catch 的调用
@@ -527,7 +540,7 @@ function mkReview(row: unknown, scope: 'all' | string[] | 'missing' = 'all') {
     scope === 'missing'
       ? undefined
       : { resolveScope: jest.fn().mockResolvedValue(scope === 'all' ? { all: true } : { all: false, companyIds: scope }) };
-  const service = new PasswordRequestsService(prisma as any, {} as any, undefined, companyScope as any);
+  const service = new PasswordRequestsService(prisma as any, {} as any, notifications as any, companyScope as any);
   return { prisma, service, companyScope };
 }
 
@@ -569,7 +582,7 @@ describe('重置审批两个入口的口径', () => {
       const { prisma, service } = mkReview(supplierResetRow({ companyId: 'co-a', companyLinks: [] }));
 
       expect([act, await reviewCode(service[act]('pr-1', ADMIN))]).toEqual([act, { code: 'NOT_INTERNAL_REQUEST', error: expect.any(String) }]);
-      expect(prisma.passwordResetRequest.update).not.toHaveBeenCalled();
+      expect(prisma.passwordResetRequest.updateMany).not.toHaveBeenCalled();
       expect(prisma.user.update).not.toHaveBeenCalled();
     }
   });
@@ -582,7 +595,7 @@ describe('重置审批两个入口的口径', () => {
         ? service.approveReset('pr-1', STAFF_A, 'supplier')
         : service.rejectReset('pr-1', STAFF_A, '不批', 'supplier');
       expect([act, await reviewCode(run)]).toEqual([act, { code: 'NOT_SUPPLIER_REQUEST', error: expect.any(String) }]);
-      expect(prisma.passwordResetRequest.update).not.toHaveBeenCalled();
+      expect(prisma.passwordResetRequest.updateMany).not.toHaveBeenCalled();
     }
   });
 
@@ -627,7 +640,7 @@ describe('供应商入口的公司隔离', () => {
         ? service.approveReset('pr-1', STAFF_A, 'supplier')
         : service.rejectReset('pr-1', STAFF_A, '不批', 'supplier');
       expect([act, await reviewCode(run)]).toEqual([act, { code: 'COMPANY_SCOPE_FORBIDDEN', error: expect.any(String) }]);
-      expect(prisma.passwordResetRequest.update).not.toHaveBeenCalled();
+      expect(prisma.passwordResetRequest.updateMany).not.toHaveBeenCalled();
       expect(prisma.user.update).not.toHaveBeenCalled();
       expect(prisma.notification.create).not.toHaveBeenCalled();
     }
@@ -665,7 +678,7 @@ describe('供应商入口的公司隔离', () => {
 
     const missing = mkReview(supplierResetRow(IN_COMPANY), 'missing');
     expect(await reviewCode(missing.service.rejectReset('pr-1', STAFF_A, 'x', 'supplier'))).toMatchObject({ code: 'COMPANY_SCOPE_UNAVAILABLE' });
-    expect(missing.prisma.passwordResetRequest.update).not.toHaveBeenCalled();
+    expect(missing.prisma.passwordResetRequest.updateMany).not.toHaveBeenCalled();
   });
 
   it('公司条件：主归属或已通过/已停用的公司关联在公司集内；不限公司时只认供应商账号', () => {
@@ -763,7 +776,7 @@ describe('审批人不能审自己账号的申请', () => {
     const { prisma, service } = mkReview(row);
 
     expect(await reviewCode(act(service))).toMatchObject({ code: 'SELF_APPROVAL_FORBIDDEN' });
-    expect(prisma[table].update).not.toHaveBeenCalled();
+    expect(prisma[table].updateMany).not.toHaveBeenCalled();
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
 });
@@ -807,12 +820,14 @@ describe('口令副本仅限供应商账号', () => {
 
   const mkChange = (role: string) => {
     const prisma = {
+      $transaction: jest.fn().mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma)),
       user: {
         findUnique: jest.fn().mockResolvedValue({ passwordHash: hashSync('Old1234', 4), username: 'cgzx05', role, companyId: 'co1' }),
         findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn().mockResolvedValue({}),
       },
       passwordChangeRequest: {
+        // 提交时关掉旧申请：缺省一条都没关；批准时它是「仍是待审才改」的闸，用例自己改成 1
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         create: jest.fn().mockResolvedValue({ id: 'pc-1', status: 'PENDING', requestedAt: new Date() }),
         findUnique: jest.fn(),
@@ -843,6 +858,7 @@ describe('口令副本仅限供应商账号', () => {
 
   it.each(INTERNAL)('批准 %s 账号的改密申请 → 口令副本显式置空（发版前留下的副本一并清掉）', async (role) => {
     const { prisma, service } = mkChange(role);
+    prisma.passwordChangeRequest.updateMany.mockResolvedValue({ count: 1 });
     prisma.passwordChangeRequest.findUnique.mockResolvedValue({
       id: 'pc-1', userId: 'u1', status: 'PENDING',
       requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: encryptPasswordVault('New12345'), user: { role },
@@ -855,6 +871,7 @@ describe('口令副本仅限供应商账号', () => {
 
   it('批准供应商账号的改密申请 → 副本随新密码更新', async () => {
     const { prisma, service } = mkChange('supplier');
+    prisma.passwordChangeRequest.updateMany.mockResolvedValue({ count: 1 });
     prisma.passwordChangeRequest.findUnique.mockResolvedValue({
       id: 'pc-1', userId: 'sup1', status: 'PENDING',
       requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: encryptPasswordVault('New12345'), user: { role: 'supplier' },
@@ -867,6 +884,7 @@ describe('口令副本仅限供应商账号', () => {
 
   it('供应商的旧改密申请没有副本 → 批准时不动账号上已有的副本（供应商侧行为不变）', async () => {
     const { prisma, service } = mkChange('supplier');
+    prisma.passwordChangeRequest.updateMany.mockResolvedValue({ count: 1 });
     prisma.passwordChangeRequest.findUnique.mockResolvedValue({
       id: 'pc-1', userId: 'sup1', status: 'PENDING',
       requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: null, user: { role: 'supplier' },
@@ -919,5 +937,122 @@ describe('口令副本仅限供应商账号', () => {
     await service.approveReset('pr-1', ADMIN, 'supplier');
 
     expect(prisma.user.update.mock.calls[0][0].data).not.toHaveProperty('passwordVault');
+  });
+});
+
+// ── 评审修复（2026-12-15）：审批口防重复处理 ──
+// 六个审批动作此前都是「先查状态、后写终态」两步：两个审批人同刻各点一次，两次都过——批准改密／重置的，
+// 账号被改两遍、申请人收两条通知、审计两条；一批准一拒绝的，终态落在后写的那个上，口令却已经换了。
+// 现在终态写入带条件（仍是待审才改）当闸；批准类把生效动作放进同一个事务，没抢到闸账号不动。
+describe('审批口防重复处理：终态写入带条件做闸', () => {
+  const IN_COMPANY_SUPPLIER = { companyId: 'co-a', companyLinks: [] };
+  type Act = (s: PasswordRequestsService) => Promise<unknown>;
+  // 末位：这个动作批完／拒完通不通知申请人（拒绝重置目前不通知，另票）
+  type Kind = 'approve' | 'reject';
+  type Case = [string, string, string, { id: string } & Record<string, unknown>, Act, Kind, boolean];
+  const CASES: Case[] = [
+    ['approveChange', 'passwordChangeRequest', 'PASSWORD_CHANGE_APPROVED', { id: 'pc-1', userId: 'u-1', status: 'PENDING', requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: null }, (s) => s.approveChange('pc-1', 'adm-1'), 'approve', true],
+    ['rejectChange', 'passwordChangeRequest', 'PASSWORD_CHANGE_REJECTED', { id: 'pc-1', userId: 'u-1', status: 'PENDING' }, (s) => s.rejectChange('pc-1', 'adm-1', '不用改'), 'reject', true],
+    // 供应商账号的重置走供应商入口（admin 在该入口不限公司）
+    ['approveReset', 'passwordResetRequest', 'PASSWORD_RESET_APPROVED', supplierResetRow(IN_COMPANY_SUPPLIER), (s) => s.approveReset('pr-1', ADMIN, 'supplier'), 'approve', true],
+    ['rejectReset', 'passwordResetRequest', 'PASSWORD_RESET_REJECTED', supplierResetRow(IN_COMPANY_SUPPLIER), (s) => s.rejectReset('pr-1', ADMIN, '不批', 'supplier'), 'reject', false],
+    ['approveProfileChange', 'profileChangeRequest', 'PROFILE_CHANGE_APPROVED', { id: 'pf-1', userId: 'u-1', status: 'PENDING', payload: { displayName: '新名字' } }, (s) => s.approveProfileChange('pf-1', 'adm-1'), 'approve', true],
+    ['rejectProfileChange', 'profileChangeRequest', 'PROFILE_CHANGE_REJECTED', { id: 'pf-1', userId: 'u-1', status: 'PENDING' }, (s) => s.rejectProfileChange('pf-1', 'adm-1', '不批'), 'reject', true],
+  ];
+  const APPROVES = CASES.filter(([, , , , , kind]) => kind === 'approve');
+  const REJECTS = CASES.filter(([, , , , , kind]) => kind === 'reject');
+  const notificationsOf = () => ({ create: jest.fn().mockResolvedValue({}), resolveActionable: jest.fn().mockResolvedValue({ count: 1 }) });
+
+  it.each(CASES)('%s：闸没抢到（已被别人处理）→ ALREADY_REVIEWED，不改账号、不发通知、不落审计', async (_label, table, _action, row, act, _kind) => {
+    const notifications = notificationsOf();
+    const { prisma, service } = mkReview(row, 'all', notifications);
+    prisma[table].updateMany.mockResolvedValue({ count: 0 });
+
+    expect(await reviewCode(act(service))).toMatchObject({ code: 'ALREADY_REVIEWED' });
+
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(notifications.create).not.toHaveBeenCalled();
+    expect(notifications.resolveActionable).not.toHaveBeenCalled();
+    expect(prisma.notification.create).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it.each(APPROVES)('%s：先抢到闸才改账号，两步落在同一个事务客户端上', async (_label, table, _action, row, act, _kind) => {
+    const { prisma, service } = mkReview(row);
+    // 事务客户端单独记调用：闸与生效动作都必须落在它上面，不从事务外面另写一遍
+    const tx: any = {
+      passwordChangeRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      passwordResetRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      profileChangeRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      user: { update: jest.fn().mockResolvedValue({ username: 'cgzx05' }) },
+    };
+    prisma.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+
+    const result = await act(service);
+
+    expect(result).toMatchObject({ id: row.id, status: 'APPROVED' });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(tx[table].updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: row.id, status: 'PENDING' } }));
+    expect(tx.user.update).toHaveBeenCalledTimes(1);
+    expect(tx[table].updateMany.mock.invocationCallOrder[0]).toBeLessThan(tx.user.update.mock.invocationCallOrder[0]);
+    expect(prisma[table].updateMany).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    // 资料变更的回包另带账号名（留痕与提示用），取自事务里那一次更新
+    if (table === 'profileChangeRequest') expect(result).toMatchObject({ username: 'cgzx05' });
+  });
+
+  it.each(APPROVES)('%s：生效动作出错 → 整个事务回滚（申请仍是待审），不通知、不留痕', async (_label, table, _action, row, act, _kind) => {
+    const notifications = notificationsOf();
+    const { prisma, service } = mkReview(row, 'all', notifications);
+    const tx: any = { user: { update: jest.fn().mockRejectedValue(new Error('数据库连接中断')) } };
+    tx[table] = { updateMany: jest.fn().mockResolvedValue({ count: 1 }) };
+    prisma.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+    prisma.user.update.mockRejectedValue(new Error('数据库连接中断'));
+
+    await expect(act(service)).rejects.toThrow('数据库连接中断');
+
+    expect(notifications.create).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it.each(REJECTS)('%s：拒绝先过闸，之后的通知、消待办、留痕都排在它后面', async (_label, table, _action, row, act, _kind, notifies) => {
+    const notifications = notificationsOf();
+    const { prisma, service } = mkReview(row, 'all', notifications);
+
+    expect(await act(service)).toMatchObject({ id: row.id, status: 'REJECTED' });
+
+    // 此前拒绝是先通知申请人、后写终态：写终态时才发现已被别人批准，申请人却已经收到一条「被拒绝」
+    const gateAt = prisma[table].updateMany.mock.invocationCallOrder[0];
+    const firstCallsAfter = [notifications.create, notifications.resolveActionable, prisma.auditLog.create]
+      .map((mock) => mock.mock.invocationCallOrder[0])
+      .filter((at): at is number => typeof at === 'number');
+    expect(firstCallsAfter.length).toBeGreaterThan(1);
+    for (const at of firstCallsAfter) expect(gateAt).toBeLessThan(at);
+    // 通知了申请人的那几个动作：确实通知了
+    expect(notifications.create).toHaveBeenCalledTimes(notifies ? 1 : 0);
+    // 拒绝只有一句条件更新，本身就是原子的，不开事务
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('批准重置的回包带账号名——工作台的成功提示靠它', async () => {
+    const { service } = mkReview(supplierResetRow(IN_COMPANY_SUPPLIER));
+
+    await expect(service.approveReset('pr-1', ADMIN, 'supplier')).resolves.toMatchObject({
+      id: 'pr-1', status: 'APPROVED', reviewedById: 'adm-1', requestedUsername: '某供应商',
+    });
+  });
+
+  it.each(CASES)('%s：抢到闸之后通知抛错 → 审批结果不变、审计照写、通知只发一次', async (_label, _table, action, row, act, _kind, notifies) => {
+    const notifications = { create: jest.fn().mockRejectedValue(new Error('通知服务不可用')), resolveActionable: jest.fn().mockResolvedValue({ count: 1 }) };
+    const { prisma, service } = mkReview(row, 'all', notifications);
+
+    expect(await act(service)).toMatchObject({ id: row.id });
+
+    if (notifies) {
+      expect(notifications.create).toHaveBeenCalledTimes(1);
+      expect(prisma.notification.create).not.toHaveBeenCalled(); // 不换通道重发
+    }
+    const [args] = prisma.auditLog.create.mock.calls.slice(-1)[0];
+    expect(args.data).toMatchObject({ userId: 'adm-1', action, details: { requestId: row.id } });
   });
 });

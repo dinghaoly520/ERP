@@ -363,7 +363,6 @@ export async function rejectPasswordResetRequest(
 ) {
   return requestJson<{
     id: string;
-    requestedUsername: string;
     status: "REJECTED";
     reviewedAt: string;
     decisionNote?: string | null;

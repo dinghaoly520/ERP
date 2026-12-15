@@ -528,6 +528,16 @@ export class PasswordRequestsService {
     } catch { /* 留痕失败不阻断审批 */ }
   }
 
+  /**
+   * 审批闸（2026-12-15 评审修复）：终态写入带条件——仍是待审才改。没改到行＝已被别的审批人处理，回 400 已处理。
+   * 此前六个审批动作都是「先查状态、后写终态」两步，两个审批人同刻各点一次两次都过：批准改密／重置的，
+   * 账号被改两遍、申请人收两条通知、审计两条；一批准一拒绝的，终态落在后写的那个上，口令却已经换了。
+   */
+  private async claimReview(claim: () => Promise<{ count: number }>) {
+    const { count } = await claim();
+    if (count === 0) throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
+  }
+
   /** 批准改密：新密码生效并吊销该账号全部 web 会话 */
   async approveChange(id: string, reviewerId: string) {
     // 带出申请人角色：口令副本只给供应商账号
@@ -538,19 +548,28 @@ export class PasswordRequestsService {
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
     this.assertNotSelfReview(req.userId, reviewerId);
-    await this.prisma.user.update({
-      where: { id: req.userId },
-      data: {
-        passwordHash: req.requestedPasswordHash,
-        // 口令副本只给供应商账号：供应商随申请里的副本更新（旧申请没有副本时不动已有的）；
-        // 其余角色显式置空——发版前的申请带着副本，批准时不能原样落回去
-        ...(req.user?.role === 'supplier'
-          ? (req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {})
-          : { passwordVault: null }),
-        passwordChangedAt: new Date(), // R6 终审 P1-1：改密审批通过也须落戳（漏此路径 token_bid 旧会话残留 7 天）
-        webSessionId: null,
-        sessionMeta: Prisma.DbNull,
-      },
+
+    // 生效动作与终态写入在同一个事务里：没抢到闸账号不动；生效出错，终态跟着回滚（申请仍是待审，可以重试）
+    const reviewedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await this.claimReview(() => tx.passwordChangeRequest.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status: 'APPROVED', reviewedAt, approvedById: reviewerId },
+      }));
+      await tx.user.update({
+        where: { id: req.userId },
+        data: {
+          passwordHash: req.requestedPasswordHash,
+          // 口令副本只给供应商账号：供应商随申请里的副本更新（旧申请没有副本时不动已有的）；
+          // 其余角色显式置空——发版前的申请带着副本，批准时不能原样落回去
+          ...(req.user?.role === 'supplier'
+            ? (req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {})
+            : { passwordVault: null }),
+          passwordChangedAt: new Date(), // R6 终审 P1-1：改密审批通过也须落戳（漏此路径 token_bid 旧会话残留 7 天）
+          webSessionId: null,
+          sessionMeta: Prisma.DbNull,
+        },
+      });
     });
     // 通知申请人审批结果（与资料变更审批对齐；通知失败不阻塞审批）
     try {
@@ -568,16 +587,11 @@ export class PasswordRequestsService {
           link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
         } })).catch(() => {});
     } catch { /* 通知失败不阻塞审批 */ }
-    const result = await this.prisma.passwordChangeRequest.update({
-      where: { id },
-      data: { status: 'APPROVED', reviewedAt: new Date(), approvedById: reviewerId },
-      select: { id: true, status: true, reviewedAt: true },
-    });
     await this.writeReviewAudit({
       reviewerId, action: 'PASSWORD_CHANGE_APPROVED', resourceType: '密码修改审批',
       targetUserId: req.userId, fallbackResource: req.userId, details: { requestId: id },
     });
-    return result;
+    return { id, status: 'APPROVED' as const, reviewedAt };
   }
 
   async rejectChange(id: string, reviewerId: string, note?: string) {
@@ -585,6 +599,12 @@ export class PasswordRequestsService {
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
     this.assertNotSelfReview(req.userId, reviewerId);
+    // 先过闸再通知：此前先通知、后写终态——写的时候才发现已被别人批准，申请人却已经收到一条「被拒绝」
+    const reviewedAt = new Date();
+    await this.claimReview(() => this.prisma.passwordChangeRequest.updateMany({
+      where: { id, status: 'PENDING' },
+      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt, approvedById: reviewerId },
+    }));
     // 拒绝必须让申请人知晓，否则个人中心永远停在「等待审批」
     try {
       await (this.notifications ? this.notifications.create({
@@ -601,16 +621,11 @@ export class PasswordRequestsService {
           link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
         } })).catch(() => {});
     } catch { /* 通知失败不阻塞审批 */ }
-    const result = await this.prisma.passwordChangeRequest.update({
-      where: { id },
-      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt: new Date(), approvedById: reviewerId },
-      select: { id: true, status: true, reviewedAt: true, decisionNote: true },
-    });
     await this.writeReviewAudit({
       reviewerId, action: 'PASSWORD_CHANGE_REJECTED', resourceType: '密码修改审批',
       targetUserId: req.userId, fallbackResource: req.userId, details: { requestId: id, reason: note ?? null },
     });
-    return result;
+    return { id, status: 'REJECTED' as const, reviewedAt, decisionNote: note ?? null };
   }
 
   /** 批准重置：按申请人填写的新密码更新账号，并吊销 web 会话 */
@@ -622,21 +637,32 @@ export class PasswordRequestsService {
     if (!req.matchedUserId) {
       throw new BadRequestException({ error: '未匹配到有效账号，无法完成重置', code: 'NO_MATCHED_USER' });
     }
-    if (!req.requestedPasswordHash) {
+    // 下面两项在事务回调里用：先取成常量，回调里才留得住「非空」的收窄
+    const targetUserId = req.matchedUserId;
+    const requestedPasswordHash = req.requestedPasswordHash;
+    if (!requestedPasswordHash) {
       throw new BadRequestException({ error: '未检测到有效的新密码，请提交完整申请', code: 'NO_REQUESTED_PASSWORD' });
     }
-    await this.prisma.user.update({
-      where: { id: req.matchedUserId },
-      data: {
-        passwordHash: req.requestedPasswordHash,
-        // 口令副本只给供应商账号（审批守卫已带出账号角色），口径同批准改密
-        ...(req.matchedUser?.role === 'supplier'
-          ? (req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {})
-          : { passwordVault: null }),
-        passwordChangedAt: new Date(), // R6-5①：全命名空间旧 token 立即失效
-        webSessionId: null,
-        sessionMeta: Prisma.DbNull,
-      },
+    // 生效动作与终态写入在同一个事务里（口径同批准改密）
+    const reviewedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await this.claimReview(() => tx.passwordResetRequest.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status: 'APPROVED', reviewedAt, reviewedById: reviewer.sub },
+      }));
+      await tx.user.update({
+        where: { id: targetUserId },
+        data: {
+          passwordHash: requestedPasswordHash,
+          // 口令副本只给供应商账号（审批守卫已带出账号角色），口径同批准改密
+          ...(req.matchedUser?.role === 'supplier'
+            ? (req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {})
+            : { passwordVault: null }),
+          passwordChangedAt: new Date(), // R6-5①：全命名空间旧 token 立即失效
+          webSessionId: null,
+          sessionMeta: Prisma.DbNull,
+        },
+      });
     });
     try {
       await (this.notifications ? this.notifications.create({
@@ -655,11 +681,6 @@ export class PasswordRequestsService {
     } catch {
       // 通知失败不阻塞审批
     }
-    const result = await this.prisma.passwordResetRequest.update({
-      where: { id },
-      data: { status: 'APPROVED', reviewedAt: new Date(), reviewedById: reviewer.sub },
-      select: { id: true, status: true, reviewedById: true, reviewedAt: true },
-    });
     await this.writeReviewAudit({
       reviewerId: reviewer.sub, action: 'PASSWORD_RESET_APPROVED', resourceType: '密码重置审批',
       targetUserId: req.matchedUserId, fallbackResource: req.requestedUsername, details: { requestId: id },
@@ -668,7 +689,8 @@ export class PasswordRequestsService {
     // 不再是待办。精确 link 按 requestId 消解（跨收件人一次办结）；存量通用 link 待办仅在
     // 已无其他 PENDING 申请时统一清理（防批量误消，2026-09-29 教训）。
     await this.resolveResetTodos(id);
-    return result;
+    // 回包带账号名：工作台的成功提示靠它（此前接口不回这一项，提示里显示成 undefined）
+    return { id, status: 'APPROVED' as const, reviewedById: reviewer.sub, reviewedAt, requestedUsername: req.requestedUsername };
   }
 
   /** 消解密码重置申请的提交待办：两条精确 link（供应商件/内部件两种创建形态）+ 存量通用
@@ -691,11 +713,11 @@ export class PasswordRequestsService {
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
     this.assertNotSelfReview(req.matchedUserId, reviewer.sub);
-    const result = await this.prisma.passwordResetRequest.update({
-      where: { id },
-      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt: new Date(), reviewedById: reviewer.sub },
-      select: { id: true, status: true, reviewedAt: true, decisionNote: true },
-    });
+    const reviewedAt = new Date();
+    await this.claimReview(() => this.prisma.passwordResetRequest.updateMany({
+      where: { id, status: 'PENDING' },
+      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt, reviewedById: reviewer.sub },
+    }));
     // 办结联动（同 approve 口径）+ 拒绝留痕（批准侧此前无审计，两个动作现在同口径）
     await this.resolveResetTodos(id);
     await this.writeReviewAudit({
@@ -703,7 +725,7 @@ export class PasswordRequestsService {
       targetUserId: req.matchedUserId, fallbackResource: req.requestedUsername,
       details: { requestId: id, note: note ?? null },
     });
-    return result;
+    return { id, status: 'REJECTED' as const, reviewedAt, decisionNote: note ?? null };
   }
 
   // ── 资料变更申请（2026-08-24）：个人中心所有资料修改一律走审批 ──
@@ -885,10 +907,18 @@ export class PasswordRequestsService {
         }
       }
     }
-    const updated = await this.prisma.user.update({
-      where: { id: req.userId },
-      data,
-      select: { username: true },
+    // 终态写入与资料生效在同一个事务里（审批闸见 claimReview）：没抢到闸资料不动；生效出错终态跟着回滚
+    const reviewedAt = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.claimReview(() => tx.profileChangeRequest.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status: 'APPROVED', reviewedAt, reviewedById: reviewerId },
+      }));
+      return tx.user.update({
+        where: { id: req.userId },
+        data,
+        select: { username: true },
+      });
     });
 
     // 通知申请人审批结果
@@ -927,11 +957,7 @@ export class PasswordRequestsService {
       } }),
     ]);
 
-    return this.prisma.profileChangeRequest.update({
-      where: { id },
-      data: { status: 'APPROVED', reviewedAt: new Date(), reviewedById: reviewerId },
-      select: { id: true, status: true, reviewedAt: true },
-    }).then((result) => ({ ...result, username: updated.username }));
+    return { id, status: 'APPROVED' as const, reviewedAt, username: updated.username };
   }
 
   async rejectProfileChange(id: string, reviewerId: string, note?: string) {
@@ -939,6 +965,13 @@ export class PasswordRequestsService {
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
     this.assertNotSelfReview(req.userId, reviewerId);
+
+    // 先过闸再通知（口径同拒绝改密）：已被别人批准的申请，不能再给申请人发一条「被拒绝」
+    const reviewedAt = new Date();
+    await this.claimReview(() => this.prisma.profileChangeRequest.updateMany({
+      where: { id, status: 'PENDING' },
+      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt, reviewedById: reviewerId },
+    }));
 
     try {
       await (this.notifications ? this.notifications.create({
@@ -973,10 +1006,6 @@ export class PasswordRequestsService {
       } }),
     ]);
 
-    return this.prisma.profileChangeRequest.update({
-      where: { id },
-      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt: new Date(), reviewedById: reviewerId },
-      select: { id: true, status: true, reviewedAt: true, decisionNote: true },
-    });
+    return { id, status: 'REJECTED' as const, reviewedAt, decisionNote: note ?? null };
   }
 }
