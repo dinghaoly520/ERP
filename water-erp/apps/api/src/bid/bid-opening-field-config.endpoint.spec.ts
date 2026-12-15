@@ -3,6 +3,7 @@ import { WorkTemplateService } from './work-template.service';
 import { WorkTemplateController } from './work-template.controller';
 import { BidController } from './bid.controller';
 import { DEFAULT_OPENING_FIELDS, type OpeningFieldDef } from './opening-field-config.util';
+import { AuditService } from '../audit/audit.service';
 
 /**
  * A-113 唱标字段配置入口——端点组合层（真 service + 真 controller 分派 + mock prisma）：
@@ -57,6 +58,63 @@ describe('A-113 唱标字段配置入口（PUT opening-field-config / 模板 app
     expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ userId: 'u1', action: 'BID_OPENING_FIELD_CONFIG_SET' }),
     }));
+  });
+
+  it('留痕记操作人：监督日志落 operatorId / operatorRole（此前两列为空，事后查不到是谁改的）', async () => {
+    mockProject('SUBMIT');
+    await bidController.setOpeningFieldConfig('p1', { fields: FIELDS }, 'u1', 'staff');
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ operatorId: 'u1', operatorRole: 'staff' }),
+    });
+  });
+
+  it('apply 与 PUT 同一写径：监督日志同样记操作人', async () => {
+    mockProject('SUBMIT');
+    prisma.workTemplate.findUnique.mockResolvedValue({
+      id: 'wt1', kind: 'opening_record', name: '标准唱标表', content: { fields: FIELDS },
+    });
+    await wtController.apply('wt1', 'p1', 'u-admin', 'admin');
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ operatorId: 'u-admin', operatorRole: 'admin' }),
+    });
+  });
+
+  it('角色没传到时监督日志只记操作人、角色留空（不猜角色）', async () => {
+    mockProject('SUBMIT');
+    await bidController.setOpeningFieldConfig('p1', { fields: FIELDS }, 'u1');
+    expect(prisma.bidSupervisionLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ operatorId: 'u1', operatorRole: null }),
+    });
+  });
+
+  it('审计行按结构记资源：resourceType=BidProject、resourceId=项目编号（此前编号拼进类型、编号列为空）', async () => {
+    mockProject('SUBMIT');
+    await bidController.setOpeningFieldConfig('p1', { fields: FIELDS }, 'u1', 'staff');
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'u1', action: 'BID_OPENING_FIELD_CONFIG_SET', resourceType: 'BidProject', resourceId: 'p1',
+        details: { projectId: 'p1', fieldCount: FIELDS.length, source: '手工录入' },
+      },
+    });
+  });
+
+  it('审计页读得到这条记录的资源名：审计读端按这一行解析出项目名', async () => {
+    mockProject('SUBMIT');
+    await bidController.setOpeningFieldConfig('p1', { fields: FIELDS }, 'u1', 'staff');
+    const written = prisma.auditLog.create.mock.calls[0][0].data;
+    // 读端换成只认「这行 + 项目名」的桩：资源名只能来自这条写径落下的行。
+    // 这一行同时带编号列与 details.projectId 两个名源，任一在都能出名字——
+    // 各名源单独的守卫在 audit.service.resource-name.spec.ts
+    const reader = new AuditService({
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'a1', createdAt: new Date(), ipAddress: null, userAgent: null, ...written }]),
+        count: jest.fn().mockResolvedValue(1),
+      },
+      bidProject: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', projectCode: 'BID-1', name: '测试项目' }]) },
+    } as any);
+    const { items } = await reader.getUserActivities('u1');
+    expect(items).toHaveLength(1);
+    expect(items[0].resourceName).toBe('测试项目');
   });
 
   it('PUT fields 删法定键（amount）→ 400 OPENING_FIELD_CONFIG_INVALID，不写库不落日志', async () => {

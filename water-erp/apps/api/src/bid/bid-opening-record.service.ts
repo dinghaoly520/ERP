@@ -380,15 +380,18 @@ export class BidOpeningRecordService {
         where: { id: projectId },
         data: { openingFieldConfig: { fields } as unknown as Prisma.InputJsonValue },
       });
+      // 操作人两列随行落下（2026-12-15）：此前只写角色展示名，事后查不到是谁改的；角色没传到就留空，不猜
       await tx.bidSupervisionLog.create({
         data: {
           projectId, time: new Date(), role: '采购管理员', target: fresh.name,
           action: '唱标字段配置更新', result: `${fields.length} 字段（来源：${source}）`, riskFlag: '无',
+          operatorId: actor?.id ?? null, operatorRole: actor?.role ?? null,
         },
       });
       if (actor?.id) {
+        // 资源按结构记：类型与编号各归各列（审计读端两种形态都认，见 AuditService.withResourceNames）
         await tx.auditLog.create({
-          data: { userId: actor.id, action: 'BID_OPENING_FIELD_CONFIG_SET', resourceType: `BidProject:${projectId}`, details: { projectId, fieldCount: fields.length, source } },
+          data: { userId: actor.id, action: 'BID_OPENING_FIELD_CONFIG_SET', resourceType: 'BidProject', resourceId: projectId, details: { projectId, fieldCount: fields.length, source } },
         });
       }
     });
