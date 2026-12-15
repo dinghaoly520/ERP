@@ -1,0 +1,651 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import * as request from 'supertest';
+import * as cookieParser from 'cookie-parser';
+import { compareSync, hashSync } from 'bcryptjs';
+import { PrismaClient } from '@prisma/client';
+import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { VerificationService } from '../src/verification/verification.service';
+import { PasswordRequestsService } from '../src/auth/password-requests.service';
+import { blindIndexPii, isSealedFieldSm, openPii, sealPii } from '../src/common/crypto/sm-field-crypto';
+
+/**
+ * 账号与密码审批（审计第 6 处，spec §3.6）端到端：真 AuthGuard + RolesGuard + ValidationPipe + Redis + Prisma。
+ * 八段各对应一项：管理端九个端点只认 admin / 不许自审 / 供应商重置入口的公司校验与两个入口的对称 /
+ * 忘记密码的身份证明 / 会话角色以库内为准 / 删账号 / 口令副本与资料密封 / 账号管理写动作留痕。
+ *
+ * 夹具自给自足，不依赖种子：公司、账号、供应商、项目都带 `e2e-a06-` 前缀，beforeAll 开头与 afterAll
+ * 用同一个清理函数按前缀清。姓名、手机号（139000010xx）、邮箱都是编的；短信通道必须是 console——
+ * 本用例真实走发码与核销，靠开发万能码 123456（先给账号发码才有在途验证码）。
+ */
+
+const PREFIX = 'e2e-a06-';
+const PROJECT_PREFIX = 'E2E-A06-';
+const COMPANY_A = 'E2E-A06-甲公司';
+const COMPANY_B = 'E2E-A06-乙公司';
+const OLD_PASSWORD = 'Old#a06Pass1';
+const NEW_PASSWORD = 'New#a06Pass2';
+/** 开发万能码（SMS_DEBUG_BYPASS）；与 verification.service 的常量同值 */
+const DEBUG_CODE = '123456';
+/** 给夹具账号造的审计行带的标记：账号删掉后这一行无主留存，清理函数按它认领 */
+const TRACE_MARK = `${PREFIX}audit-trace`;
+const PHONE = {
+  staffC: '13900001061',
+  staffD: '13900001062',
+  supplierA: '13900001063',
+  adminSelf: '13900001065',
+  expertArchive: '13900001066',
+  managed: '13900001067',
+  managedNext: '13900001068',
+};
+
+/**
+ * 环境护栏，必须在启动 AppModule 之前判：应用一启动，定时任务等就已经对着 .env 指向的库跑起来了。
+ * 本用例会建号、删号、改口令，只允许落在隔离 e2e 库上（CI 在一次性容器库上跑，库名与开发库同名，
+ * 靠 CI 标记放行）；短信通道必须是 console——别的通道会往编出来的手机号上真发短信。
+ */
+async function assertIsolatedEnvironment(): Promise<void> {
+  const provider = process.env.SMS_PROVIDER ?? '';
+  if (provider && provider !== 'console') {
+    throw new Error(`短信通道不是 console（${provider}）：本用例会真实发码，只允许在短信走控制台的隔离环境跑，已在启动应用之前中止`);
+  }
+  const probe = new PrismaClient();
+  try {
+    const rows = await probe.$queryRawUnsafe<{ db: string }[]>('SELECT current_database() AS db');
+    const db = rows[0]?.db ?? '';
+    const isolated = db === 'water_erp_e2e' || /^water_erp_e2e_[a-z0-9]+$/.test(db);
+    if (process.env.CI !== 'true' && !isolated) {
+      throw new Error(
+        `本用例会建号、删号、改口令，只允许在隔离 e2e 库上跑；当前进程会连到「${db || '无法确定'}」，已在启动应用之前中止`,
+      );
+    }
+  } finally {
+    await probe.$disconnect();
+  }
+}
+
+async function loginAs(app: INestApplication, username: string, password: string, portal: string): Promise<request.Response> {
+  return request(app.getHttpServer()).post('/api/auth/login').set('X-Portal', portal).send({ username, password });
+}
+
+function cookiesOf(res: request.Response): string[] {
+  const cookie = res.headers['set-cookie'];
+  return Array.isArray(cookie) ? cookie : cookie ? [cookie] : [];
+}
+
+/** 轮询等到条件成立——审计留痕多数是「写失败不阻断」的尽力写入，响应回来时可能还没落库 */
+async function eventually<T>(probe: () => Promise<T>, ok: (value: T) => boolean, what: string, tries = 30): Promise<T> {
+  let last: T | undefined;
+  for (let i = 0; i < tries; i += 1) {
+    last = await probe();
+    if (ok(last)) return last;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`等不到：${what}（最后一次取到 ${JSON.stringify(last)}）`);
+}
+
+/** 等过下一个整秒：旧令牌的签发时间（整秒）早于改密时间，AuthGuard 才按「密码已变更」拒 */
+async function crossSecondBoundary(): Promise<void> {
+  const msIntoSecond = Date.now() % 1000;
+  await new Promise((resolve) => setTimeout(resolve, 1000 - msIntoSecond + 60));
+}
+
+describe('账号与密码审批（审计第 6 处）(e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let adminId: string;
+  let admin2Id: string;
+  let staffAId: string;
+  let staffCId: string;
+  let staffDId: string;
+  let noPhoneId: string;
+  let expertId: string;
+  let supplierAId: string;
+  let demotedId: string;
+  let companyAId: string;
+  let companyBId: string;
+  let adminCookie: string[] = [];
+  let admin2Cookie: string[] = [];
+  let leaderCookie: string[] = [];
+  let staffACookie: string[] = [];
+  let staffBCookie: string[] = [];
+  /** 供应商甲（甲公司）的待审重置申请——审批通过前几条用例共用 */
+  let supplierRequestId = '';
+  /** 内部账号丙的重置申请 */
+  let internalRequestId = '';
+
+  /** 匿名写接口：每次换一个来源 IP——发码与提交两个口各限 5 次/分/IP，用例要连着打十来次 */
+  let ipSeq = 0;
+  const publicPost = (path: string, body: object) =>
+    request(app.getHttpServer())
+      .post(path)
+      .set('X-Portal', 'web')
+      .set('X-Forwarded-For', `10.6.${Math.floor(ipSeq / 250) + 1}.${(ipSeq += 1) % 250 + 1}`)
+      .send(body);
+
+  const requestResetCode = async (username: string) => {
+    const res = await publicPost('/api/auth/password-reset-code', { username });
+    if (res.status !== 200) throw new Error(`给「${username}」发码失败：${res.status} ${JSON.stringify(res.body)}`);
+    return res.body as { ok: boolean; message: string };
+  };
+  const submitReset = (username: string, newPassword = NEW_PASSWORD) =>
+    publicPost('/api/auth/password-reset-requests', { username, verificationCode: DEBUG_CODE, newPassword });
+
+  /** 发码走的那个服务实例——就取审批服务手里那一个（按类型从应用里取未必是同一个实例） */
+  const sendSpy = () =>
+    jest.spyOn(
+      (app.get(PasswordRequestsService) as unknown as { verificationService: VerificationService }).verificationService,
+      'sendPasswordResetCode',
+    );
+
+  async function mkUser(
+    username: string,
+    role: string,
+    extra: { companyId?: string; company?: string; phone?: string } = {},
+  ): Promise<string> {
+    return (
+      await prisma.user.create({
+        data: {
+          username,
+          displayName: username,
+          passwordHash: hashSync(OLD_PASSWORD, 10),
+          role,
+          isActive: true,
+          companyId: extra.companyId ?? null,
+          company: extra.company ?? null,
+          ...(extra.phone ? { phone: sealPii(extra.phone) ?? extra.phone, phoneIdx: blindIndexPii(extra.phone) } : {}),
+        },
+        select: { id: true },
+      })
+    ).id;
+  }
+
+  /** 已入库供应商：主归属公司、APPROVED、主联系人手机走真实的密封链路；另有一条已通过的公司关联（零归属登录闸看它） */
+  async function mkSupplier(username: string, userId: string, seq: number, name: string, companyId: string): Promise<void> {
+    await prisma.supplier.create({
+      data: {
+        userId,
+        supplierNo: `SUP-E2EA06-${seq}`,
+        name,
+        normalizedName: name,
+        enterpriseType: '有限责任公司',
+        legalPerson: '张三',
+        registeredAddress: '测试地址',
+        businessScope: '测试经营范围',
+        companyId,
+        companyName: companyId === companyAId ? COMPANY_A : COMPANY_B,
+        status: 'APPROVED',
+        contacts: {
+          create: { name: '主联系人', phone: sealPii(PHONE.supplierA) ?? PHONE.supplierA, phoneIdx: blindIndexPii(PHONE.supplierA), isPrimary: true },
+        },
+        companyLinks: { create: { companyId, status: 'APPROVED' } },
+      },
+      select: { id: true },
+    });
+  }
+
+  /** 按前缀清夹具。顺序：夹具账号经手的申请（外键拦删账号）→ 通知 → 审计 → 工作位 → 账号（档案、供应商随之级联）→ 项目 → 公司 */
+  async function purgeFixtures(db: PrismaService): Promise<void> {
+    const userIds = (await db.user.findMany({ where: { username: { startsWith: PREFIX } }, select: { id: true } })).map((u) => u.id);
+    const projectIds = (await db.bidProject.findMany({ where: { projectCode: { startsWith: PROJECT_PREFIX } }, select: { id: true } })).map((p) => p.id);
+    const actor = { in: userIds };
+    await db.passwordResetRequest.deleteMany({ where: { OR: [{ reviewedById: actor }, { requestedUsername: { startsWith: PREFIX } }, { matchedUserId: actor }] } });
+    await db.passwordChangeRequest.deleteMany({ where: { OR: [{ approvedById: actor }, { userId: actor }] } });
+    await db.profileChangeRequest.deleteMany({ where: { OR: [{ reviewedById: actor }, { userId: actor }] } });
+    await db.notification.deleteMany({ where: { userId: actor } });
+    await db.auditLog.deleteMany({ where: { OR: [{ userId: actor }, { resourceId: { in: userIds } }, { userAgent: TRACE_MARK }] } });
+    await db.bidExpert.deleteMany({ where: { OR: [{ userId: actor }, { projectId: { in: projectIds } }] } });
+    await db.user.deleteMany({ where: { id: actor } });
+    await db.bidProject.deleteMany({ where: { id: { in: projectIds } } });
+    await db.company.deleteMany({ where: { name: { in: [COMPANY_A, COMPANY_B] } } });
+    const left = await db.user.count({ where: { username: { startsWith: PREFIX } } });
+    if (left > 0) throw new Error(`夹具账号没清干净：还有 ${left} 个`);
+  }
+
+  beforeAll(async () => {
+    await assertIsolatedEnvironment();
+    const moduleFixture: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleFixture.createNestApplication();
+    app.use(cookieParser());
+    app.setGlobalPrefix('api');
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    await app.init();
+    // 限流按来源 IP 计数：认 X-Forwarded-For，匿名写接口才能每次换一个 IP（上面 publicPost）
+    (app.getHttpAdapter().getInstance() as unknown as { set: (key: string, value: unknown) => void }).set('trust proxy', true);
+    prisma = app.get(PrismaService);
+
+    await purgeFixtures(prisma);
+
+    companyAId = (await prisma.company.create({ data: { name: COMPANY_A } })).id;
+    companyBId = (await prisma.company.create({ data: { name: COMPANY_B } })).id;
+    const inA = { companyId: companyAId, company: COMPANY_A };
+    const inB = { companyId: companyBId, company: COMPANY_B };
+    adminId = await mkUser(`${PREFIX}admin`, 'admin');
+    admin2Id = await mkUser(`${PREFIX}admin2`, 'admin');
+    await mkUser(`${PREFIX}leader`, 'leader', inA);
+    staffAId = await mkUser(`${PREFIX}staff-a`, 'staff', inA);
+    await mkUser(`${PREFIX}staff-b`, 'staff', inB);
+    staffCId = await mkUser(`${PREFIX}staff-c`, 'staff', { ...inA, phone: PHONE.staffC });
+    staffDId = await mkUser(`${PREFIX}staff-d`, 'staff', { ...inA, phone: PHONE.staffD });
+    noPhoneId = await mkUser(`${PREFIX}nophone`, 'staff', inB);
+    // 专家：账号自己没有手机，码发到专家档案的手机
+    expertId = await mkUser(`${PREFIX}expert`, 'bid_expert');
+    await prisma.expertProfile.create({ data: { userId: expertId, specialty: '水利工程', phone: sealPii(PHONE.expertArchive) ?? PHONE.expertArchive } });
+    supplierAId = await mkUser(`${PREFIX}supplier-a`, 'supplier');
+    await mkSupplier(`${PREFIX}supplier-a`, supplierAId, 1, 'E2E-A06供应商甲有限公司', companyAId);
+    demotedId = await mkUser(`${PREFIX}demoted`, 'admin');
+
+    const sessions = [
+      [`${PREFIX}admin`, 'adminCookie'],
+      [`${PREFIX}admin2`, 'admin2Cookie'],
+      [`${PREFIX}leader`, 'leaderCookie'],
+      [`${PREFIX}staff-a`, 'staffACookie'],
+      [`${PREFIX}staff-b`, 'staffBCookie'],
+    ] as const;
+    const landed: Record<string, string[]> = {};
+    for (const [username, slot] of sessions) {
+      const res = await loginAs(app, username, OLD_PASSWORD, 'web');
+      if (res.status !== 200) throw new Error(`夹具账号「${username}」登录失败：${res.status} ${JSON.stringify(res.body)}`);
+      landed[slot] = cookiesOf(res);
+    }
+    adminCookie = landed.adminCookie;
+    admin2Cookie = landed.admin2Cookie;
+    leaderCookie = landed.leaderCookie;
+    staffACookie = landed.staffACookie;
+    staffBCookie = landed.staffBCookie;
+  }, 120000);
+
+  afterAll(async () => {
+    try {
+      await purgeFixtures(prisma);
+    } finally {
+      await app.close();
+      // PrismaService 的销毁钩子随 app.close() 断开应用自己的连接池；这里再断一次不碍事——
+      // 同一个 jest 进程里后面的套件还要连库，CI 的数据库只有 100 个连接
+      await prisma.$disconnect();
+    }
+  }, 60000);
+
+  describe('管理端九个审批端点只认 admin', () => {
+    const anyId = 'does-not-matter';
+    const endpoints: Array<[method: 'get' | 'post', path: string, body?: object]> = [
+      ['get', '/api/auth/admin/password-change-requests'],
+      ['post', `/api/auth/admin/password-change-requests/${anyId}/approve`, {}],
+      ['post', `/api/auth/admin/password-change-requests/${anyId}/reject`, { decisionNote: 'e2e' }],
+      ['get', '/api/auth/admin/password-reset-requests'],
+      ['post', `/api/auth/admin/password-reset-requests/${anyId}/approve`, {}],
+      ['post', `/api/auth/admin/password-reset-requests/${anyId}/reject`, { decisionNote: 'e2e' }],
+      ['get', '/api/auth/admin/profile-change-requests'],
+      ['post', `/api/auth/admin/profile-change-requests/${anyId}/approve`, {}],
+      ['post', `/api/auth/admin/profile-change-requests/${anyId}/reject`, { note: 'e2e' }],
+    ];
+
+    for (const [role, cookie] of [['leader', 'leaderCookie'], ['staff', 'staffACookie']] as const) {
+      it(`${role} 访问列表、批准、拒绝一律 403`, async () => {
+        const jar = { leaderCookie, staffACookie }[cookie];
+        for (const [method, path, body] of endpoints) {
+          const req = request(app.getHttpServer())[method](path).set('Cookie', jar).set('X-Portal', 'web');
+          const res = body ? await req.send(body) : await req;
+          expect({ path, status: res.status }).toEqual({ path, status: 403 });
+        }
+      });
+    }
+
+    it('对照组：admin 能打开三个列表', async () => {
+      for (const path of [
+        '/api/auth/admin/password-change-requests',
+        '/api/auth/admin/password-reset-requests',
+        '/api/auth/admin/profile-change-requests',
+      ]) {
+        const res = await request(app.getHttpServer()).get(path).set('Cookie', admin2Cookie).set('X-Portal', 'web');
+        expect({ path, status: res.status, isArray: Array.isArray(res.body) }).toEqual({ path, status: 200, isArray: true });
+      }
+    });
+  });
+
+  describe('不能审批自己账号的申请', () => {
+    const changeIds: string[] = [];
+    const profileIds: string[] = [];
+
+    it('改密申请：自己批、自己拒都是 403 SELF_APPROVAL_FORBIDDEN，口令不变', async () => {
+      const submitted = await request(app.getHttpServer())
+        .post('/api/auth/password-change-requests')
+        .set('Cookie', adminCookie).set('X-Portal', 'web')
+        .send({ currentPassword: OLD_PASSWORD, newPassword: NEW_PASSWORD });
+      expect(submitted.status).toBe(201);
+      changeIds.push(submitted.body.id);
+
+      const approved = await request(app.getHttpServer())
+        .post(`/api/auth/admin/password-change-requests/${submitted.body.id}/approve`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web').send({});
+      expect({ status: approved.status, code: approved.body.code }).toEqual({ status: 403, code: 'SELF_APPROVAL_FORBIDDEN' });
+      const rejected = await request(app.getHttpServer())
+        .post(`/api/auth/admin/password-change-requests/${submitted.body.id}/reject`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web').send({ decisionNote: 'e2e' });
+      expect({ status: rejected.status, code: rejected.body.code }).toEqual({ status: 403, code: 'SELF_APPROVAL_FORBIDDEN' });
+
+      const row = await prisma.passwordChangeRequest.findUnique({ where: { id: submitted.body.id } });
+      expect(row?.status).toBe('PENDING');
+      const admin = await prisma.user.findUnique({ where: { id: adminId } });
+      expect(compareSync(OLD_PASSWORD, admin?.passwordHash ?? '')).toBe(true);
+    });
+
+    it('资料变更申请：自己批、自己拒都是 403 SELF_APPROVAL_FORBIDDEN', async () => {
+      const submitted = await request(app.getHttpServer())
+        .post('/api/auth/profile-change-requests')
+        .set('Cookie', adminCookie).set('X-Portal', 'web')
+        .send({ displayName: `${PREFIX}管理员-申请改名` });
+      expect(submitted.status).toBe(201);
+      profileIds.push(submitted.body.id);
+
+      const approved = await request(app.getHttpServer())
+        .post(`/api/auth/admin/profile-change-requests/${submitted.body.id}/approve`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web').send({});
+      expect({ status: approved.status, code: approved.body.code }).toEqual({ status: 403, code: 'SELF_APPROVAL_FORBIDDEN' });
+      const rejected = await request(app.getHttpServer())
+        .post(`/api/auth/admin/profile-change-requests/${submitted.body.id}/reject`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web').send({ note: 'e2e' });
+      expect({ status: rejected.status, code: rejected.body.code }).toEqual({ status: 403, code: 'SELF_APPROVAL_FORBIDDEN' });
+
+      expect((await prisma.profileChangeRequest.findUnique({ where: { id: submitted.body.id } }))?.status).toBe('PENDING');
+      expect((await prisma.user.findUnique({ where: { id: adminId } }))?.displayName).toBe(`${PREFIX}admin`);
+    });
+
+    it('自审被拒后没有留下审批留痕', async () => {
+      const audits = await prisma.auditLog.findMany({
+        where: { userId: adminId, action: { in: ['PASSWORD_CHANGE_APPROVED', 'PASSWORD_CHANGE_REJECTED', 'PROFILE_CHANGE_APPROVED', 'PROFILE_CHANGE_REJECTED'] } },
+      });
+      expect(audits).toHaveLength(0);
+    });
+  });
+
+  describe('供应商重置入口：公司校验，与内部入口对称', () => {
+    it('他司供应商的重置申请：员工批 → 403 COMPANY_SCOPE_FORBIDDEN，申请仍是待审', async () => {
+      await requestResetCode(`${PREFIX}supplier-a`);
+      const submitted = await submitReset(`${PREFIX}supplier-a`);
+      expect(submitted.status).toBe(200);
+      supplierRequestId = submitted.body.id;
+
+      const denied = await request(app.getHttpServer())
+        .post(`/api/supplier/password-reset-requests/${supplierRequestId}/approve`)
+        .set('Cookie', staffBCookie).set('X-Portal', 'web').send({});
+      expect({ status: denied.status, code: denied.body.code }).toEqual({ status: 403, code: 'COMPANY_SCOPE_FORBIDDEN' });
+      expect((await prisma.passwordResetRequest.findUnique({ where: { id: supplierRequestId } }))?.status).toBe('PENDING');
+    });
+
+    it('管理端入口批供应商账号的申请 → 403 NOT_INTERNAL_REQUEST', async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/api/auth/admin/password-reset-requests/${supplierRequestId}/approve`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web').send({});
+      expect({ status: res.status, code: res.body.code }).toEqual({ status: 403, code: 'NOT_INTERNAL_REQUEST' });
+      expect((await prisma.passwordResetRequest.findUnique({ where: { id: supplierRequestId } }))?.status).toBe('PENDING');
+    });
+
+    it('供应商入口批内部账号的申请 → 403 NOT_SUPPLIER_REQUEST', async () => {
+      await requestResetCode(`${PREFIX}staff-c`);
+      const submitted = await submitReset(`${PREFIX}staff-c`);
+      expect(submitted.status).toBe(200);
+      internalRequestId = submitted.body.id;
+
+      // 员工甲与账号丙同属甲公司——公司对得上也不行，口径不符
+      const denied = await request(app.getHttpServer())
+        .post(`/api/supplier/password-reset-requests/${internalRequestId}/approve`)
+        .set('Cookie', staffACookie).set('X-Portal', 'web').send({});
+      expect({ status: denied.status, code: denied.body.code }).toEqual({ status: 403, code: 'NOT_SUPPLIER_REQUEST' });
+      expect((await prisma.passwordResetRequest.findUnique({ where: { id: internalRequestId } }))?.status).toBe('PENDING');
+    });
+
+    it('本公司员工批本司供应商的申请 → 通过：新密码可登录，旧口令与旧令牌立即失效', async () => {
+      const oldSession = await loginAs(app, `${PREFIX}supplier-a`, OLD_PASSWORD, 'supplier');
+      expect(oldSession.status).toBe(200);
+      const oldCookie = cookiesOf(oldSession);
+      await crossSecondBoundary();
+
+      const approved = await request(app.getHttpServer())
+        .post(`/api/supplier/password-reset-requests/${supplierRequestId}/approve`)
+        .set('Cookie', staffACookie).set('X-Portal', 'web').send({});
+      expect(approved.status).toBe(201);
+
+      const stale = await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', oldCookie).set('X-Portal', 'supplier');
+      expect({ status: stale.status, code: stale.body.code }).toEqual({ status: 401, code: 'PASSWORD_CHANGED' });
+      expect((await loginAs(app, `${PREFIX}supplier-a`, OLD_PASSWORD, 'supplier')).status).toBe(401);
+      const fresh = await loginAs(app, `${PREFIX}supplier-a`, NEW_PASSWORD, 'supplier');
+      expect(fresh.status).toBe(200);
+
+      await eventually(
+        () => prisma.auditLog.count({ where: { userId: staffAId, action: 'PASSWORD_RESET_APPROVED', resourceId: `${PREFIX}supplier-a` } }),
+        (n) => n >= 1,
+        '供应商重置审批留痕',
+      );
+    });
+  });
+
+  describe('忘记密码的身份证明', () => {
+    it('发码口：存在、不存在、没有预留手机的账号响应完全相同，后两种不发短信', async () => {
+      const send = sendSpy();
+      try {
+        const existing = await publicPost('/api/auth/password-reset-code', { username: `${PREFIX}staff-d` });
+        const missing = await publicPost('/api/auth/password-reset-code', { username: `${PREFIX}no-such-user` });
+        const phoneless = await publicPost('/api/auth/password-reset-code', { username: `${PREFIX}nophone` });
+        expect([existing.status, missing.status, phoneless.status]).toEqual([200, 200, 200]);
+        expect(missing.body).toEqual(existing.body);
+        expect(phoneless.body).toEqual(existing.body);
+
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send.mock.calls[0]).toEqual([staffDId, PHONE.staffD]);
+      } finally {
+        send.mockRestore();
+      }
+    });
+
+    it('专家账号：码发到专家档案的手机', async () => {
+      const send = sendSpy();
+      try {
+        await requestResetCode(`${PREFIX}expert`);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(send.mock.calls).toEqual([[expertId, PHONE.expertArchive]]);
+      } finally {
+        send.mockRestore();
+      }
+    });
+
+    it('拿别的账号收到的码去重置管理员 → 400，管理员口令不变', async () => {
+      // 账号丁刚发过码（万能码在途）；管理员自己没有在途验证码
+      const res = await submitReset(`${PREFIX}admin2`);
+      expect({ status: res.status, code: res.body.code }).toEqual({ status: 400, code: 'CODE_INVALID_OR_EXPIRED' });
+      const admin2 = await prisma.user.findUnique({ where: { id: admin2Id } });
+      expect(compareSync(OLD_PASSWORD, admin2?.passwordHash ?? '')).toBe(true);
+      expect(await prisma.passwordResetRequest.count({ where: { requestedUsername: { startsWith: PREFIX } } })).toBe(2);
+    });
+
+    it('没有预留手机的账号：发码与提交都是同一句，查无账号与验证码不对分不出来', async () => {
+      await requestResetCode(`${PREFIX}nophone`);
+      const res = await submitReset(`${PREFIX}nophone`);
+      const missing = await submitReset(`${PREFIX}no-such-user`);
+      expect(res.status).toBe(400);
+      // 只比状态码、业务码与那句说明——响应里的时间戳各不相同
+      expect(res.body).toMatchObject({ statusCode: missing.body.statusCode, code: missing.body.code, error: missing.body.error });
+      expect(res.body.code).toBe('CODE_INVALID_OR_EXPIRED');
+      const row = await prisma.user.findUnique({ where: { id: noPhoneId } });
+      expect(compareSync(OLD_PASSWORD, row?.passwordHash ?? '')).toBe(true);
+    });
+
+    it('内部账号：发码 → 提交 → 管理员审批 → 新密码可登录，旧口令与旧令牌立即失效', async () => {
+      const oldSession = await loginAs(app, `${PREFIX}staff-c`, OLD_PASSWORD, 'web');
+      expect(oldSession.status).toBe(200);
+      // 申请在「供应商入口批内部账号」那条里已提交
+      await crossSecondBoundary();
+
+      const approved = await request(app.getHttpServer())
+        .post(`/api/auth/admin/password-reset-requests/${internalRequestId}/approve`)
+        .set('Cookie', admin2Cookie).set('X-Portal', 'web').send({});
+      expect(approved.status).toBe(201);
+
+      const stale = await request(app.getHttpServer()).get('/api/auth/me').set('Cookie', cookiesOf(oldSession)).set('X-Portal', 'web');
+      expect({ status: stale.status, code: stale.body.code }).toEqual({ status: 401, code: 'PASSWORD_CHANGED' });
+      expect((await loginAs(app, `${PREFIX}staff-c`, OLD_PASSWORD, 'web')).status).toBe(401);
+      const fresh = await loginAs(app, `${PREFIX}staff-c`, NEW_PASSWORD, 'web');
+      expect(fresh.status).toBe(200);
+
+      const row = await prisma.user.findUnique({ where: { id: staffCId } });
+      // 工作人员口令只存哈希：重置通过后也不留副本
+      expect(row?.passwordVault).toBeNull();
+    });
+  });
+
+  describe('会话角色以库内为准', () => {
+    it('签发时是 admin、库里改成 staff：同一个令牌下一请求即 403', async () => {
+      const session = await loginAs(app, `${PREFIX}demoted`, OLD_PASSWORD, 'web');
+      expect(session.status).toBe(200);
+      const cookie = cookiesOf(session);
+      const path = '/api/auth/admin/password-change-requests';
+      const before = await request(app.getHttpServer()).get(path).set('Cookie', cookie).set('X-Portal', 'web');
+      expect(before.status).toBe(200);
+
+      await prisma.user.update({ where: { id: demotedId }, data: { role: 'staff' } });
+
+      const after = await request(app.getHttpServer()).get(path).set('Cookie', cookie).set('X-Portal', 'web');
+      expect(after.status).toBe(403);
+    });
+  });
+
+  describe('删账号', () => {
+    const managed = `${PREFIX}deletable`;
+
+    it('只有审计记录、没有业务数据的账号：删得掉，审计行留存（账号置空）', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/api/auth/admin/accounts')
+        .set('Cookie', adminCookie).set('X-Portal', 'web')
+        .send({ username: managed, displayName: 'e2e-a06-可删账号', password: NEW_PASSWORD, role: 'staff' });
+      expect(created.status).toBe(201);
+      // 删号后这一行要留着（账号置空）；带上标记，清理函数才认得出这条无主留痕是本用例留的
+      const trace = await prisma.auditLog.create({
+        data: { userId: created.body.id, action: 'LOGIN', resourceType: 'user', ipAddress: '127.0.0.1', userAgent: TRACE_MARK },
+      });
+
+      const removed = await request(app.getHttpServer()).delete(`/api/auth/admin/accounts/${created.body.id}`).set('Cookie', adminCookie).set('X-Portal', 'web');
+      expect(removed.status).toBe(200);
+
+      expect(await prisma.user.findUnique({ where: { id: created.body.id } })).toBeNull();
+      const kept = await prisma.auditLog.findUnique({ where: { id: trace.id } });
+      expect({ id: kept?.id, userId: kept?.userId, action: kept?.action }).toEqual({ id: trace.id, userId: null, action: 'LOGIN' });
+      await eventually(
+        () => prisma.auditLog.count({ where: { userId: adminId, action: '删除账号', resourceId: created.body.id } }),
+        (n) => n >= 1,
+        '删号审计',
+      );
+    });
+
+    it('有业务数据（评标工作位）的账号 → 409 ACCOUNT_HAS_DATA，账号还在', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/api/auth/admin/accounts')
+        .set('Cookie', adminCookie).set('X-Portal', 'web')
+        .send({ username: `${PREFIX}busy`, displayName: 'e2e-a06-有业务数据', password: NEW_PASSWORD, role: 'staff' });
+      expect(created.status).toBe(201);
+      const future = (days: number) => new Date(Date.now() + days * 864e5);
+      const project = await prisma.bidProject.create({
+        data: {
+          projectCode: `${PROJECT_PREFIX}BUSY-${Date.now()}`, name: 'E2E-A06删账号挡闸项目', procurementMethod: '公开招标',
+          openTime: future(7), deadline: future(14), companyId: companyAId, companyName: COMPANY_A,
+        },
+        select: { id: true },
+      });
+      await prisma.bidExpert.create({ data: { projectId: project.id, userId: created.body.id, expertName: 'e2e-a06-有业务数据', major: '水利工程' } });
+
+      const removed = await request(app.getHttpServer()).delete(`/api/auth/admin/accounts/${created.body.id}`).set('Cookie', adminCookie).set('X-Portal', 'web');
+      expect({ status: removed.status, code: removed.body.code }).toEqual({ status: 409, code: 'ACCOUNT_HAS_DATA' });
+      expect(removed.body.error).toContain('评标工作位');
+      expect(await prisma.user.findUnique({ where: { id: created.body.id }, select: { id: true } })).toEqual({ id: created.body.id });
+    });
+  });
+
+  describe('口令副本只给供应商；个人资料密封', () => {
+    it('非供应商账号查看存档密码 → 403 PASSWORD_VAULT_SUPPLIER_ONLY；供应商账号照常', async () => {
+      const denied = await request(app.getHttpServer()).get(`/api/auth/admin/accounts/${staffAId}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
+      expect({ status: denied.status, code: denied.body.code }).toEqual({ status: 403, code: 'PASSWORD_VAULT_SUPPLIER_ONLY' });
+
+      const allowed = await request(app.getHttpServer()).get(`/api/auth/admin/accounts/${supplierAId}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
+      expect(allowed.status).toBe(200);
+    });
+
+    it('管理员改自己的手机与邮箱：库里是国密密文，盲索引同步', async () => {
+      const email = 'e2e-a06-admin@example.com';
+      const res = await request(app.getHttpServer())
+        .patch('/api/auth/me')
+        .set('Cookie', adminCookie).set('X-Portal', 'web')
+        .send({ phone: PHONE.adminSelf, email });
+      expect(res.status).toBe(200);
+
+      const row = await prisma.user.findUnique({ where: { id: adminId } });
+      expect({ sealed: isSealedFieldSm(row?.phone), emailSealed: isSealedFieldSm(row?.email) }).toEqual({ sealed: true, emailSealed: true });
+      expect({ phone: openPii(row?.phone), email: openPii(row?.email) }).toEqual({ phone: PHONE.adminSelf, email });
+      expect(row?.phoneIdx).toBe(blindIndexPii(PHONE.adminSelf));
+    });
+
+    it('普通账号直改资料 → 403', async () => {
+      const res = await request(app.getHttpServer())
+        .patch('/api/auth/me')
+        .set('Cookie', staffACookie).set('X-Portal', 'web')
+        .send({ phone: PHONE.staffC });
+      expect(res.status).toBe(403);
+    });
+  });
+
+  describe('账号管理写动作留痕', () => {
+    let accountId = '';
+    const audits = (action: string) => prisma.auditLog.findMany({ where: { userId: adminId, action, resourceId: accountId } });
+
+    it('建号、改资料、重置口令、冻结、解冻、删除各写一条审计，口令不进审计', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/api/auth/admin/accounts')
+        .set('Cookie', adminCookie).set('X-Portal', 'web')
+        .send({ username: `${PREFIX}managed`, displayName: 'e2e-a06-被管理账号', password: OLD_PASSWORD, role: 'staff', company: COMPANY_A, phone: PHONE.managed });
+      expect(created.status).toBe(201);
+      accountId = created.body.id;
+
+      const patched = await request(app.getHttpServer())
+        .patch(`/api/auth/admin/accounts/${accountId}`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web')
+        .send({ displayName: 'e2e-a06-被管理账号-改', phone: PHONE.managedNext });
+      expect(patched.status).toBe(200);
+
+      const reset = await request(app.getHttpServer())
+        .post(`/api/auth/admin/accounts/${accountId}/reset-password`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web')
+        .send({ password: NEW_PASSWORD });
+      expect(reset.status).toBe(201);
+      expect(compareSync(NEW_PASSWORD, (await prisma.user.findUnique({ where: { id: accountId } }))?.passwordHash ?? '')).toBe(true);
+
+      const frozen = await request(app.getHttpServer()).post(`/api/auth/admin/accounts/${accountId}/freeze`).set('Cookie', adminCookie).set('X-Portal', 'web').send({});
+      expect(frozen.status).toBe(200);
+      expect(frozen.body.isFrozen).toBe(true);
+      const unfrozen = await request(app.getHttpServer()).post(`/api/auth/admin/accounts/${accountId}/unfreeze`).set('Cookie', adminCookie).set('X-Portal', 'web').send({});
+      expect(unfrozen.body.isFrozen).toBe(false);
+
+      const createdAudit = await eventually(() => audits('新增账号'), (rows) => rows.length >= 1, '建号审计');
+      expect(createdAudit[0].details).toMatchObject({ target: `${PREFIX}managed`, role: 'staff', company: COMPANY_A, contact: ['phone'] });
+
+      const updatedAudit = await eventually(() => audits('修改账号'), (rows) => rows.length >= 1, '改资料审计');
+      expect(updatedAudit[0].details).toMatchObject({
+        changes: { displayName: { from: 'e2e-a06-被管理账号', to: 'e2e-a06-被管理账号-改' } },
+        // 手机只记「改了」，不记值
+        contact: { phone: 'updated' },
+      });
+      expect(JSON.stringify(updatedAudit[0].details)).not.toContain(PHONE.managedNext);
+
+      await eventually(() => audits('重置账号密码'), (rows) => rows.length >= 1, '重置口令审计');
+      await eventually(() => audits('冻结账号'), (rows) => rows.length >= 1, '冻结审计');
+      await eventually(() => audits('解冻账号'), (rows) => rows.length >= 1, '解冻审计');
+      const written = await prisma.auditLog.findMany({ where: { userId: adminId, resourceId: accountId } });
+      expect(JSON.stringify(written)).not.toContain(NEW_PASSWORD);
+      expect(JSON.stringify(written)).not.toContain(OLD_PASSWORD);
+
+      const removed = await request(app.getHttpServer()).delete(`/api/auth/admin/accounts/${accountId}`).set('Cookie', adminCookie).set('X-Portal', 'web');
+      expect(removed.status).toBe(200);
+      const removedAudit = await eventually(() => audits('删除账号'), (rows) => rows.length >= 1, '删号审计');
+      expect(removedAudit[0].details).toMatchObject({ target: `${PREFIX}managed`, displayName: 'e2e-a06-被管理账号-改' });
+    });
+  });
+});
