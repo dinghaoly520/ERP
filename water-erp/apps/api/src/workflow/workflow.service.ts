@@ -10,7 +10,7 @@ import { maskChangeValue } from '../supplier/change-record-pii';
  * - supplier_registration 供应商注册审核（admin 终审级） → /supplier/approval
  * - internal_registration 管理端账号注册审核（admin）    → /admin/accounts?tab=registration
  * - password_change     修改密码申请（admin）           → /admin/accounts
- * - password_reset      忘记密码重置（admin）           → /admin/accounts
+ * - password_reset      忘记密码重置（admin）           → 供应商账号 /supplier/approval，其余 /admin/accounts
  * - profile_change      资料变更申请（admin）           → /admin/accounts
  * - supplier_change     供应商资料变更（staff/leader/admin）→ /supplier/approval
  */
@@ -65,6 +65,8 @@ export class WorkflowService {
         }),
         this.prisma.passwordResetRequest.findMany({
           where: { status: 'PENDING' },
+          // 深链按账号类型分流（供应商账号的归供应商审批中心），须带出账号角色
+          include: { matchedUser: { select: { role: true } } },
           orderBy: { requestedAt: 'desc' }, take: 50,
         }),
         this.prisma.profileChangeRequest.findMany({
@@ -107,10 +109,15 @@ export class WorkflowService {
         });
       }
       for (const r of pwResets) {
+        // 供应商账号的重置申请在供应商审批中心处理（管理端安全审批对它 403）——
+        // 深链仍指 /admin/accounts 的话点进去是空表；带 requestId 落到对应列表
+        const toSupplier = r.matchedUser?.role === 'supplier';
         items.push({
           source: 'password_reset', sourceId: r.id, category: '安全审批',
           title: `忘记密码重置：${r.requestedUsername}`, applicant: r.applicantName ?? null,
-          submittedAt: r.requestedAt, deepLink: '/admin/accounts', status: 'PENDING',
+          submittedAt: r.requestedAt,
+          deepLink: toSupplier ? `/supplier/approval?requestId=${r.id}` : `/admin/accounts?tab=password&requestId=${r.id}`,
+          status: 'PENDING',
         });
       }
       for (const r of profileChanges) {
@@ -188,6 +195,7 @@ export class WorkflowService {
       }),
       this.prisma.passwordResetRequest.findMany({
         where: { status: { not: 'PENDING' } },
+        include: { matchedUser: { select: { role: true } } }, // 深链按账号类型分流，同 pending
         orderBy: { reviewedAt: 'desc' }, take: limit,
       }),
       this.prisma.profileChangeRequest.findMany({
@@ -218,10 +226,13 @@ export class WorkflowService {
       });
     }
     for (const r of pwResets) {
+      // 同 pending：供应商账号的重置在供应商审批中心处理，账号管理·安全审批里没有它
       items.push({
         source: 'password_reset', sourceId: r.id, category: '安全审批',
         title: `忘记密码重置：${r.requestedUsername}`, applicant: r.applicantName ?? null,
-        submittedAt: r.reviewedAt ?? r.requestedAt, deepLink: '/admin/accounts', status: r.status,
+        submittedAt: r.reviewedAt ?? r.requestedAt,
+        deepLink: r.matchedUser?.role === 'supplier' ? '/supplier/approval' : '/admin/accounts',
+        status: r.status,
       });
     }
     for (const r of profileChanges) {

@@ -97,24 +97,24 @@ export class PasswordRequestsController {
     });
   }
 
-  // ── 管理端（admin/leader）──
+  // ── 管理端（仅 admin；审计第 6 处 P6-2：leader 不再能审密码与资料变更）──
 
   @Get('admin/password-change-requests')
-  @Roles('admin', 'leader')
+  @Roles('admin')
   @ApiOperation({ summary: '待审批的改密申请列表' })
   listChanges() {
     return this.service.listPendingChanges();
   }
 
   @Post('admin/password-change-requests/:id/approve')
-  @Roles('admin', 'leader')
+  @Roles('admin')
   @ApiOperation({ summary: '批准改密（新密码生效并吊销该账号 web 会话）' })
   approveChange(@Param('id') id: string, @CurrentUser('sub') reviewerId: string) {
     return this.service.approveChange(id, reviewerId);
   }
 
   @Post('admin/password-change-requests/:id/reject')
-  @Roles('admin', 'leader')
+  @Roles('admin')
   @ApiOperation({ summary: '拒绝改密申请' })
   rejectChange(
     @Param('id') id: string,
@@ -125,46 +125,46 @@ export class PasswordRequestsController {
   }
 
   @Get('admin/password-reset-requests')
-  @Roles('admin', 'leader')
+  @Roles('admin')
   @ApiOperation({ summary: '待审批的密码重置申请列表' })
   listResets() {
     return this.service.listPendingResets();
   }
 
   @Post('admin/password-reset-requests/:id/approve')
-  @Roles('admin', 'leader')
+  @Roles('admin')
   @ApiOperation({ summary: '批准重置：按申请新密码更新账号密码' })
-  approveReset(@Param('id') id: string, @CurrentUser('sub') reviewerId: string) {
-    return this.service.approveReset(id, reviewerId);
+  approveReset(@Param('id') id: string, @CurrentUser() reviewer: AuthenticatedUser) {
+    return this.service.approveReset(id, reviewer);
   }
 
   @Post('admin/password-reset-requests/:id/reject')
-  @Roles('admin', 'leader')
+  @Roles('admin')
   @ApiOperation({ summary: '拒绝密码重置申请' })
   rejectReset(
     @Param('id') id: string,
-    @CurrentUser('sub') reviewerId: string,
+    @CurrentUser() reviewer: AuthenticatedUser,
     @Body() dto: RejectDto,
   ) {
-    return this.service.rejectReset(id, reviewerId, dto.decisionNote);
+    return this.service.rejectReset(id, reviewer, dto.decisionNote);
   }
 
   @Get('admin/profile-change-requests')
-  @Roles('admin', 'leader')
+  @Roles('admin')
   @ApiOperation({ summary: '待审批的资料变更申请列表（含当前值旧值对照）' })
   listProfileChanges() {
     return this.service.listPendingProfileChanges();
   }
 
   @Post('admin/profile-change-requests/:id/approve')
-  @Roles('admin', 'leader')
+  @Roles('admin')
   @ApiOperation({ summary: '批准资料变更（白名单字段应用到账号并通知申请人）' })
   approveProfileChange(@Param('id') id: string, @CurrentUser('sub') reviewerId: string) {
     return this.service.approveProfileChange(id, reviewerId);
   }
 
   @Post('admin/profile-change-requests/:id/reject')
-  @Roles('admin', 'leader')
+  @Roles('admin')
   @ApiOperation({ summary: '拒绝资料变更（当前资料保持不变并通知申请人）' })
   rejectProfileChange(
     @Param('id') id: string,

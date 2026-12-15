@@ -22,12 +22,13 @@ import { NegotiationConfigDto } from './dto/negotiation-config.dto';
 import { isSupplierChangeAllowedField, parseHeadcountChangeValue, supplierChangeFieldLabel } from './supplier-change-fields';
 import { validateConvertToRegularPayload, assertConvertDuplicates, assertConvertFilesOwned, type ConvertFullData } from './convert-to-regular.util';
 import { assertNoPendingChange } from './change-request-duplicate.util';
+import { buildSupplierResetCompanyWhere } from '../auth/supplier-reset-scope.util';
 import { assertPerformanceChangeAcceptable, existingFromSnapshot, loadExistingPerformances, parsePerformanceChangeRows } from './performance-change-rules.util';
 import { assertCreditCodeChangeable } from './credit-code-change.util';
 import { buildSupplierPortrait } from './supplier-portrait.util';
 import { generateBusinessTags, TAG_MAX, TAG_MIN } from './business-tags';
 import { LlmService } from '../local-ai/llm.service';
-import { CompanyScopeService, scopeCompanyIds } from '../company/company-scope';
+import { CompanyScopeService, NO_COMPANY, scopeCompanyIds } from '../company/company-scope';
 import { auditDetailSearchClauses } from '../common/audit-search.util';
 import { formatLocalDate } from '../common/local-date-format.util';
 import { formatAmountWithUnit } from '../bid/opening-amount-unit.util';
@@ -2917,6 +2918,7 @@ export class SupplierService {
   async myPendingReviewCount(actor: AuthenticatedUser, companyIdFilter?: string | null): Promise<{ registration: number; changes: number; resets: number; joins: number }> {
     const regWhere: any = { status: 'PENDING' };
     let linkWhere: any = null; // null = 本角色无加入审批待办（supplier 等），不查 link 表
+    let myCompanyId: string[] = [NO_COMPANY]; // 本人归属公司集：供应商密码重置角标按它收窄（与重置列表同口径；未归属=空集）
     if (actor.role === 'admin') {
       // admin 禁代审（2026-11-20 裁定，推翻 2026-10-08/09 A 方案）：待办 = 终审件 + 未归属孤儿件
       // （companyId=null——注册链路现恒落 companyId，纯防死锁兜底）。
@@ -2938,6 +2940,7 @@ export class SupplierService {
       const me = await this.prisma.user.findUnique({ where: { id: actor.sub }, select: { companyId: true } });
       const myCompany = companyIdFilter ?? me?.companyId ?? null;
       if (!myCompany) return { registration: 0, changes: 0, resets: 0, joins: 0 }; // 无归属公司 → 无域内待审
+      myCompanyId = [me?.companyId ?? NO_COMPANY];
       const stageList = ['LEADER'];
       if (actor.role === 'staff') {
         stageList.length = 0;
@@ -2958,9 +2961,11 @@ export class SupplierService {
     const changes = await this.prisma.supplierChangeRecord.count({
       where: { status: 'PENDING' },
     });
-    // 供应商密码重置待审（2026-10-15 并入「信息更新审批」角标——此前不计数，审批中心外无被动发现渠道）
+    // 供应商密码重置待审（2026-10-15 并入「信息更新审批」角标——此前不计数，审批中心外无被动发现渠道）。
+    // 公司条件与重置列表同源（审计第 6 处）：此前全量计数，他司供应商提了重置申请，
+    // 本公司 staff 的角标会亮、点进去却是空表；admin 不限公司。
     const resets = await this.prisma.passwordResetRequest.count({
-      where: { status: 'PENDING', matchedUser: { is: { role: 'supplier' } } },
+      where: { status: 'PENDING', ...buildSupplierResetCompanyWhere(actor.role === 'admin' ? null : myCompanyId) },
     });
     // 加入审批待办（多公司归属 2026-10-16）：供应商自主申请的三级审批件
     const joins = linkWhere ? await this.prisma.supplierCompanyLink.count({ where: linkWhere }) : 0;

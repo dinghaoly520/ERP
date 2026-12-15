@@ -7,7 +7,9 @@ import { sealPii, openPii, openPiiForMask, blindIndexPii, isSealedFieldSm } from
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../common/validators/password-strength';
 import { VerificationService } from '../verification/verification.service';
 import { NotificationService } from '../notification/notification.service';
-import { CompanyScopeService } from '../company/company-scope';
+import { CompanyScopeService, NO_COMPANY, scopeCompanyIds } from '../company/company-scope';
+import type { AuthenticatedUser } from './auth.types';
+import { buildSupplierResetCompanyWhere, resetSupplierCompanySelect } from './supplier-reset-scope.util';
 
 /** 发码口的对外响应——命中与否都是它（防账号枚举） */
 const RESET_CODE_RESPONSE = {
@@ -67,6 +69,19 @@ export interface SubmitResetInput {
   /** 可选；缺省取账号姓名（供应商取企业全称） */
   applicantName?: string;
 }
+
+/** 重置审批的审批人：公司视野按它算（AuthGuard 挂的是库内角色） */
+export type ResetReviewer = Pick<AuthenticatedUser, 'sub' | 'role'>;
+
+/** 审批单条重置申请时带出的申请行（含账号类型；供应商入口另带供应商归属） */
+type ResetReviewRow = Prisma.PasswordResetRequestGetPayload<{
+  include: { matchedUser: { select: { role: true } } };
+}>;
+
+const NO_COMPANY_ACCESS = {
+  error: '暂时无法确认您的公司范围，请稍后重试或联系管理员',
+  code: 'COMPANY_SCOPE_UNAVAILABLE',
+} as const;
 
 /**
  * 密码变更/重置申请（2026-08-21 补齐后端实现）：
@@ -363,17 +378,21 @@ export class PasswordRequestsService {
     })));
   }
 
-  /** 列表口径：supplier = 仅匹配到供应商账号的重置申请（:3005 供应商管理中心审批）；
+  /** 列表口径：supplier = 仅匹配到供应商账号的重置申请（:3005 供应商管理中心审批）——
+   *  非 admin 只列本公司供应商的（主归属，或已通过/已停用的公司关联），条件与审批角标同源；
    *  internal = 其余（含未匹配到账号的，留 :3005 账号管理·安全审批处理）。 */
-  listPendingResets(scope: 'supplier' | 'internal' = 'internal') {
-    const where =
+  async listPendingResets(scope: 'supplier' | 'internal' = 'internal', reviewer?: ResetReviewer) {
+    const companyIds = scope === 'supplier' && reviewer?.role !== 'admin'
+      ? await this.resolveReviewerCompanyIds(reviewer)
+      : null;
+    const where: Prisma.PasswordResetRequestWhereInput =
       scope === 'supplier'
-        ? { status: 'PENDING' as const, matchedUser: { is: { role: 'supplier' as const } } }
+        ? { status: 'PENDING' as const, ...buildSupplierResetCompanyWhere(companyIds) }
         : {
             status: 'PENDING' as const,
             OR: [{ matchedUser: { is: { role: { not: 'supplier' as const } } } }, { matchedUserId: null }],
           };
-    return this.prisma.passwordResetRequest.findMany({
+    const rows = await this.prisma.passwordResetRequest.findMany({
       where,
       orderBy: { requestedAt: 'asc' },
       select: {
@@ -388,13 +407,105 @@ export class PasswordRequestsService {
           select: { id: true, username: true, displayName: true, email: true, phone: true, role: true, company: true },
         },
       },
-    }).then(rows => rows.map(r => ({
+    });
+    return rows.map((r) => ({
       ...r,
       // applicantContact 密文落库，审批操作必需明文（联系申请人发临时密码）——此处拆封；低频管理端
       applicantContact: openPii(r.applicantContact) ?? r.applicantContact,
       // matchedUser 同口径明文（2026-10-12 用户裁定）：审批人核对账号联系方式
       matchedUser: r.matchedUser ? { ...r.matchedUser, email: openPiiForMask(r.matchedUser.email), phone: openPiiForMask(r.matchedUser.phone) } : r.matchedUser,
-    })));
+    }));
+  }
+
+  /** 审批人不能审自己账号的申请（审计第 6 处：此前 admin 可给自己提重置、再自己批掉） */
+  private assertNotSelfReview(targetUserId: string | null | undefined, reviewerId: string) {
+    if (targetUserId && targetUserId === reviewerId) {
+      throw new ForbiddenException({ error: '不能审批自己账号的申请，请由其他管理员处理', code: 'SELF_APPROVAL_FORBIDDEN' });
+    }
+  }
+
+  /** 非 admin 审批人的公司视野；公司视野服务未接入时一律按无权处理（不放行全部） */
+  private async resolveReviewerCompanyIds(reviewer: ResetReviewer | undefined): Promise<string[]> {
+    if (!this.companyScope) throw new ForbiddenException(NO_COMPANY_ACCESS);
+    const visible = await this.companyScope.resolveScope(reviewer);
+    return scopeCompanyIds(visible) ?? [NO_COMPANY];
+  }
+
+  /**
+   * 重置审批的口径守卫（两个入口对称），顺带取回申请行，后面不再重复查：
+   *  - 供应商入口（scope='supplier'）：必须匹配到供应商账号，且该供应商在审批人公司视野内——
+   *    主归属，或已通过/已停用的公司关联（口径同 SupplierScopeGuard）；admin 不限公司；
+   *    非 admin 拿不到公司视野一律不放行。
+   *  - 管理端入口：供应商账号的重置申请归供应商审批中心，这里不收。
+   */
+  private async assertResetReviewable(id: string, scope: 'supplier' | undefined, reviewer: ResetReviewer): Promise<ResetReviewRow | null> {
+    if (!scope) {
+      const req = await this.prisma.passwordResetRequest.findUnique({
+        where: { id },
+        include: { matchedUser: { select: { role: true } } },
+      });
+      if (req?.matchedUser?.role === 'supplier') {
+        throw new ForbiddenException({ error: '供应商账号的密码重置申请请到供应商审批中心处理', code: 'NOT_INTERNAL_REQUEST' });
+      }
+      return req;
+    }
+
+    const companyIds = reviewer.role === 'admin' ? null : await this.resolveReviewerCompanyIds(reviewer);
+    const req = (await this.prisma.passwordResetRequest.findUnique({
+      where: { id },
+      include: {
+        matchedUser: {
+          select: {
+            role: true,
+            supplier: companyIds ? { select: resetSupplierCompanySelect(companyIds) } : false,
+          },
+        },
+      },
+    })) as (Omit<ResetReviewRow, 'matchedUser'> & {
+      matchedUser: {
+        role: string;
+        supplier?: { companyId: string | null; companyLinks: unknown[] } | null;
+      } | null;
+    }) | null;
+    if (!req || req.matchedUser?.role !== 'supplier') {
+      throw new ForbiddenException({ error: '该申请不属于供应商密码重置范围', code: 'NOT_SUPPLIER_REQUEST' });
+    }
+    if (companyIds) {
+      const supplier = req.matchedUser.supplier;
+      const inScope = !!supplier && (
+        (supplier.companyId !== null && companyIds.includes(supplier.companyId)) ||
+        supplier.companyLinks.length > 0 // 查询已按公司集与关联状态筛过，查到即在本公司视野内
+      );
+      if (!inScope) {
+        throw new ForbiddenException({ error: '该供应商不属于本公司，无权处理其密码重置申请', code: 'COMPANY_SCOPE_FORBIDDEN' });
+      }
+    }
+    return req;
+  }
+
+  /** 审批留痕：资源落账号名（查不到时落账号 id）；写失败不阻断审批 */
+  private async writeReviewAudit(input: {
+    reviewerId: string;
+    action: string;
+    resourceType: string;
+    targetUserId: string | null | undefined;
+    fallbackResource: string;
+    details: Prisma.InputJsonValue;
+  }) {
+    try {
+      const target = input.targetUserId
+        ? await this.prisma.user.findUnique({ where: { id: input.targetUserId }, select: { username: true } })
+        : null;
+      await this.prisma.auditLog.create({
+        data: {
+          userId: input.reviewerId,
+          action: input.action,
+          resourceType: input.resourceType,
+          resourceId: target?.username ?? input.fallbackResource,
+          details: input.details,
+        },
+      });
+    } catch { /* 留痕失败不阻断审批 */ }
   }
 
   /** 批准改密：新密码生效并吊销该账号全部 web 会话 */
@@ -402,6 +513,7 @@ export class PasswordRequestsService {
     const req = await this.prisma.passwordChangeRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
+    this.assertNotSelfReview(req.userId, reviewerId);
     await this.prisma.user.update({
       where: { id: req.userId },
       data: {
@@ -429,17 +541,23 @@ export class PasswordRequestsService {
           link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
         } })).catch(() => {});
     } catch { /* 通知失败不阻塞审批 */ }
-    return this.prisma.passwordChangeRequest.update({
+    const result = await this.prisma.passwordChangeRequest.update({
       where: { id },
       data: { status: 'APPROVED', reviewedAt: new Date(), approvedById: reviewerId },
       select: { id: true, status: true, reviewedAt: true },
     });
+    await this.writeReviewAudit({
+      reviewerId, action: 'PASSWORD_CHANGE_APPROVED', resourceType: '密码修改审批',
+      targetUserId: req.userId, fallbackResource: req.userId, details: { requestId: id },
+    });
+    return result;
   }
 
   async rejectChange(id: string, reviewerId: string, note?: string) {
     const req = await this.prisma.passwordChangeRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
+    this.assertNotSelfReview(req.userId, reviewerId);
     // 拒绝必须让申请人知晓，否则个人中心永远停在「等待审批」
     try {
       await (this.notifications ? this.notifications.create({
@@ -456,33 +574,24 @@ export class PasswordRequestsService {
           link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
         } })).catch(() => {});
     } catch { /* 通知失败不阻塞审批 */ }
-    return this.prisma.passwordChangeRequest.update({
+    const result = await this.prisma.passwordChangeRequest.update({
       where: { id },
       data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt: new Date(), approvedById: reviewerId },
       select: { id: true, status: true, reviewedAt: true, decisionNote: true },
     });
-  }
-
-  /** 供应商口径守卫：经供应商管理端审批的申请必须匹配到供应商账号，
-   *  防止 staff 经 supplier 端点越权处理内部账号的重置申请。 */
-  private async assertSupplierScope(id: string, scope?: 'supplier') {
-    if (!scope) return null;
-    const req = await this.prisma.passwordResetRequest.findUnique({
-      where: { id },
-      select: { matchedUser: { select: { role: true } } },
+    await this.writeReviewAudit({
+      reviewerId, action: 'PASSWORD_CHANGE_REJECTED', resourceType: '密码修改审批',
+      targetUserId: req.userId, fallbackResource: req.userId, details: { requestId: id, reason: note ?? null },
     });
-    if (!req || req.matchedUser?.role !== 'supplier') {
-      throw new ForbiddenException({ error: '该申请不属于供应商密码重置范围', code: 'NOT_SUPPLIER_REQUEST' });
-    }
-    return req;
+    return result;
   }
 
   /** 批准重置：按申请人填写的新密码更新账号，并吊销 web 会话 */
-  async approveReset(id: string, reviewerId: string, scope?: 'supplier') {
-    await this.assertSupplierScope(id, scope);
-    const req = await this.prisma.passwordResetRequest.findUnique({ where: { id } });
+  async approveReset(id: string, reviewer: ResetReviewer, scope?: 'supplier') {
+    const req = await this.assertResetReviewable(id, scope, reviewer);
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
+    this.assertNotSelfReview(req.matchedUserId, reviewer.sub);
     if (!req.matchedUserId) {
       throw new BadRequestException({ error: '未匹配到有效账号，无法完成重置', code: 'NO_MATCHED_USER' });
     }
@@ -518,8 +627,12 @@ export class PasswordRequestsService {
     }
     const result = await this.prisma.passwordResetRequest.update({
       where: { id },
-      data: { status: 'APPROVED', reviewedAt: new Date(), reviewedById: reviewerId },
+      data: { status: 'APPROVED', reviewedAt: new Date(), reviewedById: reviewer.sub },
       select: { id: true, status: true, reviewedById: true, reviewedAt: true },
+    });
+    await this.writeReviewAudit({
+      reviewerId: reviewer.sub, action: 'PASSWORD_RESET_APPROVED', resourceType: '密码重置审批',
+      targetUserId: req.matchedUserId, fallbackResource: req.requestedUsername, details: { requestId: id },
     });
     // 办结联动（2026-11-23）：审批动作完成即消解本申请的提交待办——待办内容已实际完成，
     // 不再是待办。精确 link 按 requestId 消解（跨收件人一次办结）；存量通用 link 待办仅在
@@ -543,27 +656,23 @@ export class PasswordRequestsService {
     ]);
   }
 
-  async rejectReset(id: string, reviewerId: string, note?: string, scope?: 'supplier') {
-    await this.assertSupplierScope(id, scope);
-    const req = await this.prisma.passwordResetRequest.findUnique({ where: { id } });
+  async rejectReset(id: string, reviewer: ResetReviewer, note?: string, scope?: 'supplier') {
+    const req = await this.assertResetReviewable(id, scope, reviewer);
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
+    this.assertNotSelfReview(req.matchedUserId, reviewer.sub);
     const result = await this.prisma.passwordResetRequest.update({
       where: { id },
-      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt: new Date(), reviewedById: reviewerId },
+      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt: new Date(), reviewedById: reviewer.sub },
       select: { id: true, status: true, reviewedAt: true, decisionNote: true },
     });
-    // 办结联动（同 approve 口径）+ 拒绝留痕补齐（批准侧本亦无 audit，先补拒绝侧）
+    // 办结联动（同 approve 口径）+ 拒绝留痕（批准侧此前无审计，两个动作现在同口径）
     await this.resolveResetTodos(id);
-    await this.prisma.auditLog.create({
-      data: {
-        userId: reviewerId,
-        action: 'PASSWORD_RESET_REJECTED',
-        resourceType: '密码重置审批',
-        resourceId: req.requestedUsername,
-        details: { requestId: id, note: note ?? null },
-      },
-    }).catch(() => {});
+    await this.writeReviewAudit({
+      reviewerId: reviewer.sub, action: 'PASSWORD_RESET_REJECTED', resourceType: '密码重置审批',
+      targetUserId: req.matchedUserId, fallbackResource: req.requestedUsername,
+      details: { requestId: id, note: note ?? null },
+    });
     return result;
   }
 
@@ -634,6 +743,8 @@ export class PasswordRequestsService {
     // 2026-09-22：资料变更必须通知审批人（此前静默无感知不合理）
     // 2026-09-26 分流（用户裁定）：供应商申请人 → 其归属公司管理账号（leader+staff，无人回退 admin）；
     // 管理端申请人 → 平台 admin（admin 只管管理端账号的注册与修改）
+    // 2026-11-24 用户裁定（审计第 6 处）：三类申请一律只有 admin 能审（端点 @Roles('admin')）——
+    // 上面这条分流只决定通知发给谁，不再是审批权依据；收件人维持不变。
     const applicantIsSupplier = user.role === 'supplier';
     let approverIds: string[] = [];
     if (applicantIsSupplier) {
@@ -713,6 +824,7 @@ export class PasswordRequestsService {
     const req = await this.prisma.profileChangeRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
+    this.assertNotSelfReview(req.userId, reviewerId);
 
     const payload = (req.payload ?? {}) as Record<string, string | null>;
     const data: Record<string, string | null> = {};
@@ -796,6 +908,7 @@ export class PasswordRequestsService {
     const req = await this.prisma.profileChangeRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
+    this.assertNotSelfReview(req.userId, reviewerId);
 
     try {
       await (this.notifications ? this.notifications.create({
