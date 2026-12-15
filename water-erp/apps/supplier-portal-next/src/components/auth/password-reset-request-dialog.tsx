@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { CheckCircle2, LifeBuoy, TriangleAlert, X } from "lucide-react";
+import { CheckCircle2, Info, LifeBuoy, TriangleAlert } from "lucide-react";
 import { authApi } from "@/lib/api/auth";
 import {
   normalizePasswordResetRequest,
@@ -20,44 +20,36 @@ interface PasswordResetRequestDialogProps {
 
 const EMPTY_FORM: PasswordResetRequestInput = {
   username: "",
-  applicantName: "",
-  applicantContact: "",
   verificationCode: "",
   newPassword: "",
   confirmPassword: "",
 };
 
+/**
+ * 发码后的提示（2026-12 审计第 6 处）：验证码发往账号预留的手机，申请人填不了手机号。
+ * 账号不存在、不能申请、没有预留手机，接口都回同一句——不透露账号是否存在；接口没带说明时用这一句。
+ */
+const CODE_SENT_NOTICE = "若账号存在且已预留手机号，验证码将发送至该账号预留手机";
+
 export function PasswordResetRequestDialog({ open, onClose, initialUsername = "", returnFocusRef }: PasswordResetRequestDialogProps) {
   const [form, setForm] = useState<PasswordResetRequestInput>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 发码后的中性提示，与报错行分开——此前「验证码已发送」走的是报错行，成功提示染成红色
+  const [codeNotice, setCodeNotice] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
   const [codeCooldown, setCodeCooldown] = useState(0);
-  const [codeStatus, setCodeStatus] = useState<"idle" | "checking" | "ok" | "bad">("idle");
   const timerRef = useRef<number | NodeJS.Timeout | null>(null);
 
-  const applicantContact = form.applicantContact.trim();
   const isSendCodeDisabled = sendingCode || codeCooldown > 0;
 
-  // 验证码输满 6 位 → 400ms 防抖预检（不消费验证码），即时反馈 ✓/✗
-  useEffect(() => {
-    setCodeStatus("idle");
-    const code = form.verificationCode.trim();
-    if (code.length !== 6 || !/^1[3-9]\d{9}$/.test(applicantContact)) return;
-    setCodeStatus("checking");
-    const timer = setTimeout(() => {
-      authApi.checkRegistrationCode(applicantContact, code)
-        .then(() => setCodeStatus("ok"))
-        .catch(() => setCodeStatus("bad"));
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [form.verificationCode, applicantContact]);
   useEffect(() => {
     if (open) {
       setForm({ ...EMPTY_FORM, username: initialUsername });
       setSubmitting(false);
       setError(null);
+      setCodeNotice(null);
       setSubmitted(false);
       setSendingCode(false);
       setCodeCooldown(0);
@@ -91,18 +83,21 @@ export function PasswordResetRequestDialog({ open, onClose, initialUsername = ""
     }, 1000);
   }
 
+  // 验证码只按登录账号发（发到该账号预留的手机）；账号没填就点发码，先提示补账号
   async function sendCode() {
     if (isSendCodeDisabled) return;
-    if (!/^1\d{10}$/.test(applicantContact)) {
-      setError("请先输入 11 位正确的手机号码");
+    const account = form.username.trim();
+    if (!account) {
+      setError("请先填写登录账号");
       return;
     }
 
     setError(null);
+    setCodeNotice(null);
     setSendingCode(true);
     try {
-      await authApi.sendRegistrationCode(applicantContact, "supplier_password_reset");
-      setError("验证码已发送到该手机号，请查收");
+      const result = await authApi.sendPasswordResetCode(account);
+      setCodeNotice(result.message || CODE_SENT_NOTICE);
       startCooldown();
     } catch (reason) {
       setError(userFacingMessage(reason, "验证码发送失败，请稍后重试"));
@@ -139,7 +134,7 @@ export function PasswordResetRequestDialog({ open, onClose, initialUsername = ""
       open={open}
       onClose={onClose}
       title="忘记密码"
-      subtitle="提交身份核验与新密码，管理员审核通过后生效"
+      subtitle="填写登录账号、短信验证码与新密码，管理员审核通过后生效"
       icon={LifeBuoy}
       returnFocusRef={returnFocusRef}
       footer={(
@@ -172,27 +167,24 @@ export function PasswordResetRequestDialog({ open, onClose, initialUsername = ""
               value={form.username}
               onChange={(event) => update("username", event.target.value)}
               autoComplete="username"
+              placeholder="统一社会信用代码或企业名称全称"
               data-dialog-initial-focus
             />
+            <span className="mt-1 block text-xs font-normal text-slate-600">
+              验证码将发送至该账号预留的手机号（主联系人手机）
+            </span>
           </label>
           <label className="block text-sm font-medium">
-            申请人姓名
-            <SpInput
-              className="mt-1 w-full"
-              value={form.applicantName}
-              onChange={(event) => update("applicantName", event.target.value)}
-              autoComplete="name"
-            />
-          </label>
-          <label className="block text-sm font-medium">
-            联系方式（11位手机号）
+            短信验证码
             <div className="mt-1 flex gap-2">
               <SpInput
                 className="w-full flex-1"
-                value={form.applicantContact}
-                onChange={(event) => update("applicantContact", event.target.value)}
-                autoComplete="tel"
-                placeholder="请输入本人手机号码或办公联系方式"
+                value={form.verificationCode}
+                onChange={(event) => update("verificationCode", event.target.value)}
+                autoComplete="one-time-code"
+                maxLength={6}
+                inputMode="numeric"
+                placeholder="6 位验证码"
               />
               <button
                 type="button"
@@ -204,29 +196,18 @@ export function PasswordResetRequestDialog({ open, onClose, initialUsername = ""
               </button>
             </div>
           </label>
-          <label className="block text-sm font-medium">
-            短信验证码
-            <div className="mt-1 flex items-center gap-2">
-              <SpInput
-                className="w-full flex-1"
-                value={form.verificationCode}
-                onChange={(event) => update("verificationCode", event.target.value)}
-                autoComplete="one-time-code"
-                maxLength={6}
-                inputMode="numeric"
-                placeholder="6 位验证码"
-              />
-              <span className="w-[18px] shrink-0 text-center" aria-hidden="true">
-                {codeStatus === "checking" ? "…"
-                  : codeStatus === "ok" ? <CheckCircle2 size={16} strokeWidth={2.25} className="text-emerald-600" />
-                  : codeStatus === "bad" ? <X size={16} strokeWidth={2.25} className="text-red-600" />
-                  : null}
-              </span>
-            </div>
-          </label>
-          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            申请前须先通过电话核验身份，请致电采购中心 <a className="underline" href="tel:02866666666">028-66666666</a>。
-            验证码将发送至该手机号，须为申请人本人号码；申请提交后经采购管理人员审核，通过后生效。仅已入库的供应商账号可申请。
+          {codeNotice && (
+            <p
+              className="flex items-start gap-2 rounded-[10px] bg-[color-mix(in_oklch,var(--accent)_8%,transparent)] px-3 py-2 text-xs leading-5 text-slate-600"
+              role="status"
+            >
+              <Info className="mt-0.5 shrink-0 text-[var(--accent)]" size={14} strokeWidth={1.9} aria-hidden="true" />
+              <span>{codeNotice}</span>
+            </p>
+          )}
+          <p className="text-xs leading-5 text-slate-600">
+            仅已入库的供应商账号可申请。未收到验证码或需人工核验，请联系采购中心{" "}
+            <a className="underline" href="tel:02866666666">028-66666666</a>；申请提交后经审核，通过后生效。
           </p>
           <label className="block text-sm font-medium">
             新密码
