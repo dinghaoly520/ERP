@@ -1,3 +1,4 @@
+import { ApiError, toApiError } from "@water-erp/client";
 import {
   rememberWebSession,
   saveLoginPrefill,
@@ -61,25 +62,10 @@ export async function parseJsonResponse<T>(response: Response): Promise<T> {
     const contentType = response.headers.get("content-type") ?? "";
 
     if (contentType.includes("application/json")) {
-      try {
-        const body = (await response.json()) as {
-          message?: string | string[];
-          error?: string;
-        };
-        // API HttpExceptionFilter 使用 error 字段传递错误信息，message 仅用于
-        // NestJS 标准 ValidationPipe 校验错误，两者需同时读取。
-        const apiError = body.error ?? body.message;
-        const message = Array.isArray(apiError)
-          ? apiError[0]
-          : apiError;
-        throw new Error(message || fallbackMessage);
-      } catch (error) {
-        if (error instanceof Error && error.message !== fallbackMessage) {
-          throw error;
-        }
-
-        throw new Error(fallbackMessage);
-      }
+      // 经共享包统一构造：状态码、业务码与原始回包跟着错一起带出，页面按业务码分流
+      // （如审批口的 ALREADY_REVIEWED＝这条申请已被别的审批人办掉，不算失败）。
+      // 提示取 body.error（HttpExceptionFilter）或 body.message（ValidationPipe 数组取首条），都没有才用兜底。
+      throw await toApiError(response, fallbackMessage);
     }
 
     const text = (await response.text()).trim();
@@ -145,7 +131,13 @@ async function requestJson<T>(input: RequestInfo | URL, init?: RequestInit) {
     const response = await fetch(input, { ...init, headers, credentials: init?.credentials ?? "include" });
     return await parseJsonResponse<T>(response);
   } catch (error) {
-    throw new Error(normalizeRequestErrorMessage(error));
+    const message = normalizeRequestErrorMessage(error);
+    // 接口的错只换成中文消息，状态码与业务码照带（此前一律包成普通 Error，业务码在这里丢掉）；
+    // 其余报错照旧包成普通 Error
+    if (error instanceof ApiError) {
+      throw new ApiError(error.status, error.code, message, error.data);
+    }
+    throw new Error(message);
   }
 }
 

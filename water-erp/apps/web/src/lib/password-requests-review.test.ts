@@ -4,6 +4,14 @@ import { readFileSync } from "node:fs";
 import { ApiError } from "@water-erp/client";
 import { stripComments } from "./__tests__/helpers/strip-comments";
 import { ALREADY_REVIEWED_TEXT, approvedResetUsername, isAlreadyReviewed } from "./password-requests-review";
+import {
+  approvePasswordChangeRequest,
+  approvePasswordResetRequest,
+  approveProfileChange,
+  rejectPasswordChangeRequest,
+  rejectPasswordResetRequest,
+  rejectProfileChange,
+} from "./api/auth";
 
 // 2026-12 评审修复（审计第 6 处）：接口对「已被别的审批人处理」的申请回 400 ALREADY_REVIEWED（终态写入带条件做闸，
 // 两个审批人同刻各点一次只成一次）。工作台此前把它当普通失败：红字提示、这一行还留在待审列表里，再点还是失败。
@@ -81,4 +89,74 @@ test("the approve-reset toast names the account, taking it from the response and
   const body = handlerBody("handleApproveReset");
   assert.match(body, /approvedResetUsername\(result, resetRequest\)/);
   assert.doesNotMatch(body, /result\.requestedUsername/, "不许直接读回包里的账号名——旧接口不回这一项");
+});
+
+
+// ── 真实请求链路（2026-12-15 浏览器走查补）──
+// 上面的用例拿手工造的 ApiError 试判法，拦不住「请求层把业务码弄丢」：面板的审批走 lib/api/auth 的请求通道，
+// 它此前把所有报错包成不带业务码的普通 Error——判法永远是否，浏览器里两个人同时审批时后到的那个仍然红字报错、这一行留在待审列表里。
+// 下面两段让真的请求函数去拿替换过的 fetch 回包，不替身请求层。
+
+/** 让这一段里的请求都收到同一个接口回包 */
+async function withApiReply(status: number, body: unknown, run: () => Promise<void>) {
+  const saved = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    })) as typeof fetch;
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = saved;
+  }
+}
+
+/** 调一个请求函数，把它抛出的错交回来（没抛错时交回 null） */
+const thrownBy = (call: () => Promise<unknown>) => call().then(() => null, (e: unknown) => e);
+
+const REVIEW_CALLS: ReadonlyArray<readonly [name: string, call: () => Promise<unknown>]> = [
+  ["批准重置", () => approvePasswordResetRequest("req-1")],
+  ["拒绝重置", () => rejectPasswordResetRequest("req-1", "备注")],
+  ["批准改密", () => approvePasswordChangeRequest("req-1")],
+  ["拒绝改密", () => rejectPasswordChangeRequest("req-1", "备注")],
+  ["通过资料变更", () => approveProfileChange("req-1")],
+  ["拒绝资料变更", () => rejectProfileChange("req-1", "备注")],
+];
+
+test("the real request path keeps the API's code: a 400 ALREADY_REVIEWED is recognised on every review action", async () => {
+  await withApiReply(400, { statusCode: 400, code: "ALREADY_REVIEWED", error: "该申请已处理" }, async () => {
+    for (const [name, call] of REVIEW_CALLS) {
+      const error = await thrownBy(call);
+      assert.ok(error instanceof Error, `${name}：接口报错时应当抛错`);
+      assert.equal(isAlreadyReviewed(error), true, `${name}：抛出的错上没有业务码（${error.constructor.name}）`);
+      assert.equal(error.message, "该申请已处理", `${name}：提示应当是接口的那句话`);
+    }
+  });
+});
+
+test("the real request path: other business codes keep their code and are not already reviewed", async () => {
+  await withApiReply(403, { statusCode: 403, code: "SELF_APPROVAL_FORBIDDEN", error: "不能审批自己账号的申请" }, async () => {
+    const error = await thrownBy(() => approvePasswordResetRequest("req-1"));
+    assert.ok(error instanceof Error);
+    assert.equal(isAlreadyReviewed(error), false);
+    assert.equal(error.message, "不能审批自己账号的申请");
+    assert.equal((error as unknown as { code?: unknown }).code, "SELF_APPROVAL_FORBIDDEN");
+  });
+});
+
+test("the real request path: a network error is not already reviewed and still reads as the Chinese unreachable message", async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new TypeError("Failed to fetch");
+  }) as typeof fetch;
+  try {
+    const error = await thrownBy(() => approvePasswordResetRequest("req-1"));
+    assert.ok(error instanceof Error);
+    assert.equal(isAlreadyReviewed(error), false);
+    assert.equal(error.message, "无法连接到系统服务，请稍后重试或联系管理员");
+    assert.equal((error as unknown as { code?: unknown }).code, undefined);
+  } finally {
+    globalThis.fetch = saved;
+  }
 });
