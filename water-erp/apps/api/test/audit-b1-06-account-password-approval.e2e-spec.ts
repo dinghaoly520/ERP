@@ -45,6 +45,8 @@ const PHONE = {
   expertArchive: '13900001066',
   managed: '13900001067',
   managedNext: '13900001068',
+  /** 管理员丙的预留手机（本人撤回自己的忘记密码申请那条用） */
+  adminSelfReset: '13900001075',
 };
 
 /**
@@ -110,10 +112,13 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
   let expertId: string;
   let supplierAId: string;
   let demotedId: string;
+  let adminSelfId: string;
   let companyAId: string;
   let companyBId: string;
   let adminCookie: string[] = [];
   let admin2Cookie: string[] = [];
+  /** 管理员丙（带预留手机）的会话——本人撤回自己的忘记密码申请那条用 */
+  let adminSelfCookie: string[] = [];
   let leaderCookie: string[] = [];
   let staffACookie: string[] = [];
   let staffBCookie: string[] = [];
@@ -242,10 +247,12 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
     supplierAId = await mkUser(`${PREFIX}supplier-a`, 'supplier');
     await mkSupplier(`${PREFIX}supplier-a`, supplierAId, 1, 'E2E-A06供应商甲有限公司', companyAId);
     demotedId = await mkUser(`${PREFIX}demoted`, 'admin');
+    adminSelfId = await mkUser(`${PREFIX}admin-self`, 'admin', { phone: PHONE.adminSelfReset });
 
     const sessions = [
       [`${PREFIX}admin`, 'adminCookie'],
       [`${PREFIX}admin2`, 'admin2Cookie'],
+      [`${PREFIX}admin-self`, 'adminSelfCookie'],
       [`${PREFIX}leader`, 'leaderCookie'],
       [`${PREFIX}staff-a`, 'staffACookie'],
       [`${PREFIX}staff-b`, 'staffBCookie'],
@@ -258,6 +265,7 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
     }
     adminCookie = landed.adminCookie;
     admin2Cookie = landed.admin2Cookie;
+    adminSelfCookie = landed.adminSelfCookie;
     leaderCookie = landed.leaderCookie;
     staffACookie = landed.staffACookie;
     staffBCookie = landed.staffBCookie;
@@ -311,57 +319,92 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
     });
   });
 
-  describe('不能审批自己账号的申请', () => {
-    const changeIds: string[] = [];
-    const profileIds: string[] = [];
+  // 规范 §3.6 的口径是「不能批准自己账号的申请」——撤回不是审批：管理员自己提的申请自己能撤回
+  // （评审修复，2026-12-15：此前自己拒也是 403，只能等别的管理员来拒）
+  describe('不能批准自己账号的申请，但可以撤回', () => {
+    /** 管理员在自己的会话里对一个申请端点发 POST；body 给 {} 就是不带理由 */
+    const selfDecide = (path: string, cookie: string[]) =>
+      request(app.getHttpServer()).post(path).set('Cookie', cookie).set('X-Portal', 'web').send({});
 
-    it('改密申请：自己批、自己拒都是 403 SELF_APPROVAL_FORBIDDEN，口令不变', async () => {
+    it('改密申请：自己批 403、口令不变；自己撤回成功——申请关闭、没有给自己发通知、有一条留痕', async () => {
       const submitted = await request(app.getHttpServer())
         .post('/api/auth/password-change-requests')
         .set('Cookie', adminCookie).set('X-Portal', 'web')
         .send({ currentPassword: OLD_PASSWORD, newPassword: NEW_PASSWORD });
       expect(submitted.status).toBe(201);
-      changeIds.push(submitted.body.id);
+      const id: string = submitted.body.id;
 
-      const approved = await request(app.getHttpServer())
-        .post(`/api/auth/admin/password-change-requests/${submitted.body.id}/approve`)
-        .set('Cookie', adminCookie).set('X-Portal', 'web').send({});
+      const approved = await selfDecide(`/api/auth/admin/password-change-requests/${id}/approve`, adminCookie);
       expect({ status: approved.status, code: approved.body.code }).toEqual({ status: 403, code: 'SELF_APPROVAL_FORBIDDEN' });
-      const rejected = await request(app.getHttpServer())
-        .post(`/api/auth/admin/password-change-requests/${submitted.body.id}/reject`)
-        .set('Cookie', adminCookie).set('X-Portal', 'web').send({ decisionNote: 'e2e' });
-      expect({ status: rejected.status, code: rejected.body.code }).toEqual({ status: 403, code: 'SELF_APPROVAL_FORBIDDEN' });
+      expect((await prisma.passwordChangeRequest.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
 
-      const row = await prisma.passwordChangeRequest.findUnique({ where: { id: submitted.body.id } });
-      expect(row?.status).toBe('PENDING');
-      const admin = await prisma.user.findUnique({ where: { id: adminId } });
-      expect(compareSync(OLD_PASSWORD, admin?.passwordHash ?? '')).toBe(true);
+      const withdrawn = await selfDecide(`/api/auth/admin/password-change-requests/${id}/reject`, adminCookie);
+      expect(withdrawn.status).toBe(201);
+      expect(withdrawn.body).toMatchObject({ id, status: 'REJECTED', decisionNote: '本人撤回' });
+      const admin = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
+      expect(compareSync(OLD_PASSWORD, admin.passwordHash ?? '')).toBe(true);
+
+      const where = { userId: adminId, action: 'PASSWORD_CHANGE_REJECTED', resourceId: `${PREFIX}admin` };
+      await eventually(() => prisma.auditLog.count({ where }), (n) => n >= 1, '撤回留痕');
+      const [audit] = await prisma.auditLog.findMany({ where });
+      expect(audit?.details).toMatchObject({ requestId: id, selfWithdrawn: true });
+      // 撤回不是审批：不给自己发「未通过」
+      expect(await prisma.notification.count({ where: { userId: adminId, type: 'PASSWORD_CHANGE_REVIEWED' } })).toBe(0);
     });
 
-    it('资料变更申请：自己批、自己拒都是 403 SELF_APPROVAL_FORBIDDEN', async () => {
+    it('资料变更申请：自己批 403、资料不变；自己撤回成功——申请关闭、没有给自己发通知、有一条留痕', async () => {
       const submitted = await request(app.getHttpServer())
         .post('/api/auth/profile-change-requests')
         .set('Cookie', adminCookie).set('X-Portal', 'web')
         .send({ displayName: `${PREFIX}管理员-申请改名` });
       expect(submitted.status).toBe(201);
-      profileIds.push(submitted.body.id);
+      const id: string = submitted.body.id;
 
-      const approved = await request(app.getHttpServer())
-        .post(`/api/auth/admin/profile-change-requests/${submitted.body.id}/approve`)
-        .set('Cookie', adminCookie).set('X-Portal', 'web').send({});
+      const approved = await selfDecide(`/api/auth/admin/profile-change-requests/${id}/approve`, adminCookie);
       expect({ status: approved.status, code: approved.body.code }).toEqual({ status: 403, code: 'SELF_APPROVAL_FORBIDDEN' });
-      const rejected = await request(app.getHttpServer())
-        .post(`/api/auth/admin/profile-change-requests/${submitted.body.id}/reject`)
-        .set('Cookie', adminCookie).set('X-Portal', 'web').send({ note: 'e2e' });
-      expect({ status: rejected.status, code: rejected.body.code }).toEqual({ status: 403, code: 'SELF_APPROVAL_FORBIDDEN' });
+      expect((await prisma.profileChangeRequest.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
 
-      expect((await prisma.profileChangeRequest.findUnique({ where: { id: submitted.body.id } }))?.status).toBe('PENDING');
-      expect((await prisma.user.findUnique({ where: { id: adminId } }))?.displayName).toBe(`${PREFIX}admin`);
+      const withdrawn = await selfDecide(`/api/auth/admin/profile-change-requests/${id}/reject`, adminCookie);
+      expect(withdrawn.status).toBe(201);
+      expect(withdrawn.body).toMatchObject({ id, status: 'REJECTED', decisionNote: '本人撤回' });
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: adminId } }))?.displayName).toBe(`${PREFIX}admin`);
+
+      const where = { userId: adminId, action: 'PROFILE_CHANGE_REJECTED', resourceId: `${PREFIX}admin` };
+      await eventually(() => prisma.auditLog.count({ where }), (n) => n >= 1, '撤回留痕');
+      const [audit] = await prisma.auditLog.findMany({ where });
+      expect(audit?.details).toMatchObject({ requestId: id, selfWithdrawn: true });
+      expect(await prisma.notification.count({ where: { userId: adminId, type: 'PROFILE_CHANGE_REVIEWED' } })).toBe(0);
     });
 
-    it('自审被拒后没有留下审批留痕', async () => {
+    it('自己账号的忘记密码申请：自己批 403、口令不变；自己撤回成功', async () => {
+      await requestResetCode(`${PREFIX}admin-self`);
+      const submitted = await submitReset(`${PREFIX}admin-self`);
+      expect(submitted.status).toBe(200);
+      const id: string = submitted.body.id;
+
+      const approved = await selfDecide(`/api/auth/admin/password-reset-requests/${id}/approve`, adminSelfCookie);
+      expect({ status: approved.status, code: approved.body.code }).toEqual({ status: 403, code: 'SELF_APPROVAL_FORBIDDEN' });
+      expect((await prisma.passwordResetRequest.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
+
+      const withdrawn = await selfDecide(`/api/auth/admin/password-reset-requests/${id}/reject`, adminSelfCookie);
+      expect(withdrawn.status).toBe(201);
+      expect(withdrawn.body).toMatchObject({ id, status: 'REJECTED', decisionNote: '本人撤回' });
+      const admin = await prisma.user.findUniqueOrThrow({ where: { id: adminSelfId } });
+      expect(compareSync(OLD_PASSWORD, admin.passwordHash ?? '')).toBe(true);
+
+      const where = { userId: adminSelfId, action: 'PASSWORD_RESET_REJECTED', resourceId: `${PREFIX}admin-self` };
+      await eventually(() => prisma.auditLog.count({ where }), (n) => n >= 1, '撤回留痕');
+      const [audit] = await prisma.auditLog.findMany({ where });
+      expect(audit?.details).toMatchObject({ requestId: id, selfWithdrawn: true });
+      expect(await prisma.notification.count({ where: { userId: adminSelfId, type: 'PASSWORD_RESET_APPROVED' } })).toBe(0);
+    });
+
+    it('自批被拒后没有留下审批留痕', async () => {
       const audits = await prisma.auditLog.findMany({
-        where: { userId: adminId, action: { in: ['PASSWORD_CHANGE_APPROVED', 'PASSWORD_CHANGE_REJECTED', 'PROFILE_CHANGE_APPROVED', 'PROFILE_CHANGE_REJECTED'] } },
+        where: {
+          userId: { in: [adminId, adminSelfId] },
+          action: { in: ['PASSWORD_CHANGE_APPROVED', 'PASSWORD_RESET_APPROVED', 'PROFILE_CHANGE_APPROVED'] },
+        },
       });
       expect(audits).toHaveLength(0);
     });
@@ -460,11 +503,13 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
 
     it('拿别的账号收到的码去重置管理员 → 400，管理员口令不变', async () => {
       // 账号丁刚发过码（万能码在途）；管理员自己没有在途验证码
+      const mine = { requestedUsername: { startsWith: PREFIX } };
+      const before = await prisma.passwordResetRequest.count({ where: mine });
       const res = await submitReset(`${PREFIX}admin2`);
       expect({ status: res.status, code: res.body.code }).toEqual({ status: 400, code: 'CODE_INVALID_OR_EXPIRED' });
       const admin2 = await prisma.user.findUnique({ where: { id: admin2Id } });
       expect(compareSync(OLD_PASSWORD, admin2?.passwordHash ?? '')).toBe(true);
-      expect(await prisma.passwordResetRequest.count({ where: { requestedUsername: { startsWith: PREFIX } } })).toBe(2);
+      expect(await prisma.passwordResetRequest.count({ where: mine })).toBe(before);
     });
 
     it('没有预留手机的账号：发码与提交都是同一句，查无账号与验证码不对分不出来', async () => {

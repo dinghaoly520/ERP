@@ -9,6 +9,7 @@ import {
   reviewWindowMode,
   type RoleState,
 } from '@/lib/notification-review-access';
+import { WITHDRAW_DONE, WITHDRAW_NOTE, WITHDRAW_TITLE, isOwnApplicant } from '@/lib/password-request-withdraw';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { getNotificationMeta, getNotificationLabel } from '@water-erp/shared';
@@ -23,10 +24,11 @@ import {
 } from '@/lib/api/auth';
 import { getSupplier, getSupplierList, approveSupplier, rejectSupplier, returnSupplier } from '@/lib/api/supplier';
 import { Modal } from '@/components/workbench';
+import { useConfirm } from '@/components/workbench/use-confirm';
 import { SearchSelect } from '@/components/workbench/search-select';
 import {
   Bell, CheckCheck, Clock, History, Inbox, ClipboardList, CircleCheck, BookOpen, Loader2, CheckCircle2, XCircle, RotateCcw, UserPlus, IdCard,
-  RefreshCw,
+  RefreshCw, Undo2,
   ChevronLeft, ChevronRight, Download, Search, X,
 } from 'lucide-react';
 import { downloadHistoryTxt } from '@/lib/history-export';
@@ -862,7 +864,8 @@ function ViewBody({ n, acts }: { n: NotificationItem; acts: AuditActivity[] }) {
 }
 
 /* ════════════ 处理窗：窗内直接处理（审批类通过/拒绝+原因必填；反馈类底部跳转） ════════════ */
-type PendingRow = { id: string; title: string; sub: string; stage?: string }; // stage=供应商三级审批当前级（R6-2）
+// stage=供应商三级审批当前级（R6-2）；userId=资料变更的申请人（判是不是登录人本人提交的）
+type PendingRow = { id: string; title: string; sub: string; stage?: string; userId?: string };
 
 function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item: NotificationItem; roleState: RoleState; onClose: () => void; onDone: () => void; onReloadRole: () => void }) {
   const router = useRouter();
@@ -870,6 +873,8 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
   const [reason, setReason] = useState('');
   const [rows, setRows] = useState<PendingRow[] | null>(null); // null=加载中，[]=无可审批项
   const [selected, setSelected] = useState(0);
+  // 撤回本人提交的申请先过一道确认框；处理窗自己是弹窗，确认框挂到 body 上才盖得住
+  const { confirm, dialog: confirmDialog } = useConfirm({ mountToBody: true });
 
   const supplierId = useMemo(() => {
     const m = /\/supplier\/([^/?]+)/.exec(item.link ?? '');
@@ -912,6 +917,7 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
     if (item.type === 'PROFILE_CHANGE_PENDING') {
       fetchPendingProfileChanges().then(rs => setter((rs as any[]).map(r => ({
         id: r.id,
+        userId: r.user?.id,
         title: r.user?.displayName ?? r.user?.username ?? '',
         sub: `变更字段：${Object.keys(r.payload ?? {}).join('、')} · ${fmt(r.requestedAt)}`,
       })))).catch(() => setter([]));
@@ -947,6 +953,21 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
   };
 
   const cur = rows && rows.length > 0 ? rows[Math.min(selected, rows.length - 1)] : null;
+
+  // 本人提交的申请不能自己审批、只能撤回（2026-12-15 评审修复）：登录人的账号 id 取自角色状态，
+  // 与安全审批面板同一个判法。选中的那条是本人提的时，底栏只留「关闭」「撤回」
+  const myId = roleState.status === 'ready' ? roleState.id : null;
+  const ownRequest = item.type === 'PROFILE_CHANGE_PENDING' && isOwnApplicant(cur?.userId, myId);
+  const doWithdraw = async () => {
+    if (!cur) return;
+    const ok = await confirm({
+      title: WITHDRAW_TITLE,
+      message: '撤回后这条申请关闭，资料保持不变；需要修改时可以重新提交。',
+      danger: true,
+    });
+    if (!ok) return;
+    await act(() => rejectProfileChange(cur.id, WITHDRAW_NOTE), WITHDRAW_DONE);
+  };
 
   const doApprove = () => {
     if (!cur) return;
@@ -988,7 +1009,13 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
       description={fmt(item.createdAt)}
       footer={
         <>
-          {isApproval ? (
+          {isApproval && ownRequest ? (
+            <>
+              {/* 本人提交的申请：不能自己审批，只能撤回 */}
+              <button className="neu-btn-soft" onClick={onClose}>关闭</button>
+              <button className="neu-btn-soft is-warning" disabled={busy} onClick={doWithdraw}><Undo2 size={14} /> 撤回</button>
+            </>
+          ) : isApproval ? (
             <>
               <button className="neu-btn-soft" onClick={onClose}>关闭</button>
               {isSupplier && <button className="neu-btn-soft" disabled={busy || !cur} onClick={doReturn}><RotateCcw size={14} /> 退回补正</button>}
@@ -1038,15 +1065,17 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
                     className={`w-full rounded-xl px-4 py-3 text-left transition-all ${i === selected
                       ? 'bg-[oklch(1_0_0)] shadow-[inset_0_1px_0_oklch(1_0_0/0.95),2px_2px_6px_oklch(0.55_0.03_258/0.16),-1px_-1px_2px_oklch(1_0_0/0.9)] ring-1 ring-[color-mix(in_oklch,var(--accent)_35%,transparent)]'
                       : 'bg-[color-mix(in_oklch,var(--muted-foreground)_5%,transparent)] hover:bg-[color-mix(in_oklch,var(--muted-foreground)_8%,transparent)]'}`}>
-                    <span className={`block text-[13px] font-bold ${i === selected ? 'text-[var(--accent)]' : 'text-[var(--foreground)]'}`}>{r.title}</span>
+                    <span className={`block text-[13px] font-bold ${i === selected ? 'text-[var(--accent)]' : 'text-[var(--foreground)]'}`}>{r.title}{isOwnApplicant(r.userId, myId) ? '（本人提交）' : ''}</span>
                     <span className="mt-0.5 block text-[11px] text-[var(--muted-foreground)]">{r.sub}</span>
                   </button>
                 ))}
               </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-[var(--muted-foreground)]">审批原因（拒绝{isSupplier ? ' / 退回 / 非终审通过' : ''}时必填）</label>
-                <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2} placeholder="填写原因…" className="neu-input w-full !text-xs" />
-              </div>
+              {!ownRequest && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[var(--muted-foreground)]">审批原因（拒绝{isSupplier ? ' / 退回 / 非终审通过' : ''}时必填）</label>
+                  <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2} placeholder="填写原因…" className="neu-input w-full !text-xs" />
+                </div>
+              )}
             </>
           )
         ) : roleUnknown ? (
@@ -1070,6 +1099,7 @@ function HandleModal({ item, roleState, onClose, onDone, onReloadRole }: { item:
             </p>
           </div>
         )}
+        {confirmDialog}
       </div>
     </Modal>
   );

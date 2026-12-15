@@ -498,6 +498,8 @@ type Reviewer = { sub: string; role: string };
 const ADMIN: Reviewer = { sub: 'adm-1', role: 'admin' };
 const STAFF_A: Reviewer = { sub: 'staff-a', role: 'staff' };
 const reviewCode = (p: Promise<unknown>) => p.catch((e: unknown) => (e as BadRequestException).getResponse());
+/** 通知服务的假实现：create 回成功，待办消解回「消了一条」 */
+const notificationsOf = () => ({ create: jest.fn().mockResolvedValue({}), resolveActionable: jest.fn().mockResolvedValue({ count: 1 }) });
 
 /** 一条待审的重置申请；supplier=匹配到的供应商档案（companyId / companyLinks） */
 const supplierResetRow = (supplier: unknown, over: Record<string, unknown> = {}) => ({
@@ -762,14 +764,12 @@ describe('升级前提交的待审重置申请', () => {
   });
 });
 
-describe('审批人不能审自己账号的申请', () => {
+// 批准仍禁止自审（审计第 6 处：此前 admin 可给自己提重置、再自己批掉）；撤回见下一个 describe
+describe('审批人不能批准自己账号的申请', () => {
   const CASES: Array<[string, string, unknown, (s: PasswordRequestsService) => Promise<unknown>]> = [
     ['approveChange', 'passwordChangeRequest', { id: 'pc-1', userId: 'adm-1', status: 'PENDING', requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: null }, (s) => s.approveChange('pc-1', 'adm-1')],
-    ['rejectChange', 'passwordChangeRequest', { id: 'pc-1', userId: 'adm-1', status: 'PENDING' }, (s) => s.rejectChange('pc-1', 'adm-1', '不用改')],
     ['approveReset', 'passwordResetRequest', { id: 'pr-1', matchedUserId: 'adm-1', status: 'PENDING', requestedPasswordHash: 'x'.repeat(60) }, (s) => s.approveReset('pr-1', ADMIN)],
-    ['rejectReset', 'passwordResetRequest', { id: 'pr-1', matchedUserId: 'adm-1', status: 'PENDING' }, (s) => s.rejectReset('pr-1', ADMIN, '不批')],
     ['approveProfileChange', 'profileChangeRequest', { id: 'pf-1', userId: 'adm-1', status: 'PENDING', payload: { displayName: '新名字' } }, (s) => s.approveProfileChange('pf-1', 'adm-1')],
-    ['rejectProfileChange', 'profileChangeRequest', { id: 'pf-1', userId: 'adm-1', status: 'PENDING' }, (s) => s.rejectProfileChange('pf-1', 'adm-1', '不批')],
   ];
 
   it.each(CASES)('%s 审自己账号的申请 → 403 SELF_APPROVAL_FORBIDDEN', async (_label, table, row, act) => {
@@ -778,6 +778,61 @@ describe('审批人不能审自己账号的申请', () => {
     expect(await reviewCode(act(service))).toMatchObject({ code: 'SELF_APPROVAL_FORBIDDEN' });
     expect(prisma[table].updateMany).not.toHaveBeenCalled();
     expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+// 评审修复（2026-12-15）：本人提交的申请本人可以撤回——此前拒绝口也拦自审，管理员自己提的改密／资料变更申请
+// 只能等别的管理员来拒，忘带手机的时候连自己的忘记密码申请都关不掉。规范的口径是「不能批准」，撤回不是审批。
+describe('本人可以撤回自己提交的申请', () => {
+  type Act = (s: PasswordRequestsService, note?: string) => Promise<unknown>;
+  /** 三个拒绝口，申请人都是审批人自己（adm-1）。末位：这个动作批完／拒完消不消提交待办（拒绝改密本来就不消） */
+  type Withdraw = [string, string, { id: string } & Record<string, unknown>, Act, boolean];
+  const WITHDRAWS: Withdraw[] = [
+    ['rejectChange', 'passwordChangeRequest', { id: 'pc-1', userId: 'adm-1', status: 'PENDING' }, (s, note) => s.rejectChange('pc-1', 'adm-1', note), false],
+    ['rejectReset', 'passwordResetRequest', { id: 'pr-1', matchedUserId: 'adm-1', status: 'PENDING' }, (s, note) => s.rejectReset('pr-1', ADMIN, note), true],
+    ['rejectProfileChange', 'profileChangeRequest', { id: 'pf-1', userId: 'adm-1', status: 'PENDING' }, (s, note) => s.rejectProfileChange('pf-1', 'adm-1', note), true],
+  ];
+  const lastAuditDetails = (prisma: any) => prisma.auditLog.create.mock.calls.slice(-1)[0][0].data.details;
+
+  it.each(WITHDRAWS)('%s：本人不填理由 → 申请关闭、备注「本人撤回」、不给自己发通知、留痕带 selfWithdrawn', async (_label, table, row, act, resolvesTodo) => {
+    const notifications = notificationsOf();
+    const { prisma, service } = mkReview(row, 'all', notifications);
+
+    expect(await act(service)).toMatchObject({ id: row.id, status: 'REJECTED', decisionNote: '本人撤回' });
+    expect(prisma[table].updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: row.id, status: 'PENDING' },
+      data: expect.objectContaining({ status: 'REJECTED', decisionNote: '本人撤回' }),
+    }));
+    // 撤回不是审批：不给自己发「未通过」；本来会消的提交待办照常消解
+    expect(notifications.create).not.toHaveBeenCalled();
+    expect(prisma.notification.create).not.toHaveBeenCalled();
+    if (resolvesTodo) expect(notifications.resolveActionable).toHaveBeenCalled();
+    expect(lastAuditDetails(prisma)).toMatchObject({ requestId: row.id, selfWithdrawn: true });
+  });
+
+  it.each(WITHDRAWS)('%s：本人填了理由 → 理由原样保留，同样不给自己发通知', async (_label, table, row, act, _resolvesTodo) => {
+    const notifications = notificationsOf();
+    const { prisma, service } = mkReview(row, 'all', notifications);
+
+    expect(await act(service, '提错了，重新提交')).toMatchObject({ id: row.id, status: 'REJECTED', decisionNote: '提错了，重新提交' });
+    expect(prisma[table].updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ decisionNote: '提错了，重新提交' }),
+    }));
+    expect(notifications.create).not.toHaveBeenCalled();
+    expect(lastAuditDetails(prisma)).toMatchObject({ requestId: row.id, selfWithdrawn: true });
+  });
+
+  it.each(WITHDRAWS)('%s：别的管理员拒绝 → 照旧通知申请人，留痕不带 selfWithdrawn', async (_label, _table, row, act, _resolvesTodo) => {
+    const notifications = notificationsOf();
+    const { prisma, service } = mkReview({ ...row, userId: 'u-1', matchedUserId: 'u-1' }, 'all', notifications);
+
+    expect(await act(service)).toMatchObject({ id: row.id, status: 'REJECTED', decisionNote: null });
+
+    // 拒绝重置本来就不通知申请人（另票），另两个照旧通知申请人
+    const recipients = notifications.create.mock.calls.map((c: unknown[]) => (c[0] as { userId: string }).userId);
+    expect(recipients).toEqual(_label === 'rejectReset' ? [] : ['u-1']);
+    expect(lastAuditDetails(prisma)).not.toHaveProperty('selfWithdrawn');
   });
 });
 
@@ -961,7 +1016,6 @@ describe('审批口防重复处理：终态写入带条件做闸', () => {
   ];
   const APPROVES = CASES.filter(([, , , , , kind]) => kind === 'approve');
   const REJECTS = CASES.filter(([, , , , , kind]) => kind === 'reject');
-  const notificationsOf = () => ({ create: jest.fn().mockResolvedValue({}), resolveActionable: jest.fn().mockResolvedValue({ count: 1 }) });
 
   it.each(CASES)('%s：闸没抢到（已被别人处理）→ ALREADY_REVIEWED，不改账号、不发通知、不落审计', async (_label, table, _action, row, act, _kind) => {
     const notifications = notificationsOf();

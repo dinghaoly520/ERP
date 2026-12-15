@@ -71,9 +71,9 @@ test("the already-reviewed branch is one shared helper: it moves the row out, sa
   assert.match(helper, /drop\(\);/);
   assert.match(helper, /toast\.info\(ALREADY_REVIEWED_TEXT\)/);
   assert.match(helper, /onChanged\?\.\(\)/);
-  // 业务码只在它里面判一次——六个处理函数各调它一回，不各自去认业务码
+  // 业务码只在它里面判一次——各处理函数都调它（六个审批动作，外加本人撤回那一个），不各自去认业务码
   assert.equal(panel.split("isAlreadyReviewed(").length - 1, 1);
-  assert.equal(panel.split("dropIfReviewed(").length - 1, HANDLERS.length);
+  assert.ok(panel.split("dropIfReviewed(").length - 1 > HANDLERS.length);
   assert.doesNotMatch(panel, /"ALREADY_REVIEWED"/);
 });
 

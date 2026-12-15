@@ -6,6 +6,7 @@ import {
   KeyRound,
   LifeBuoy,
   Loader2,
+  Undo2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -35,6 +36,7 @@ import {
 } from "@/lib/reset-request-provenance";
 import { userFacingMessage } from '@water-erp/client';
 import { ALREADY_REVIEWED_TEXT, approvedResetUsername, isAlreadyReviewed } from "@/lib/password-requests-review";
+import { WITHDRAW_DONE, WITHDRAW_NOTE, WITHDRAW_TITLE, isOwnPasswordRequest } from "@/lib/password-request-withdraw";
 
 /** 资料字段中文名（审批对照展示用） */
 const PROFILE_FIELD_LABELS: Record<string, string> = {
@@ -147,6 +149,11 @@ function ConfirmDialog({
   );
 }
 
+/** 本人提交的申请：不能自己审批，只能撤回 */
+function OwnRequestMark() {
+  return <span className="ml-2 text-xs text-[var(--accent)]">本人提交</span>;
+}
+
 /** Copy-to-clipboard button with brief check-mark feedback */
 function EmptyState({ icon, title, hint }: { icon: React.ReactNode; title: string; hint?: string }) {
   return (
@@ -171,10 +178,15 @@ type ConfirmState =
   | { type: "reject-reset"; id: string }
   | { type: "approve-profile"; id: string }
   | { type: "reject-profile"; id: string }
+  | { type: "withdraw-change"; id: string }
+  | { type: "withdraw-reset"; id: string }
+  | { type: "withdraw-profile"; id: string }
   | null;
 
 export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } = {}) {
   const [role, setRole] = useState<string | null>(null);
+  /** 登录人自己的账号 id：本人提交的申请只出「撤回」 */
+  const [myId, setMyId] = useState<string | null>(null);
   const [tab, setTab] = useState<"change" | "reset" | "profile">("change");
   // 深链（2026-09-26）：通知 link 带 ?section= 直达对应申请段
   useEffect(() => {
@@ -194,6 +206,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
     try {
       const user = await fetchCurrentUser();
       setRole(user.role);
+      setMyId(user.id);
       if (user.role !== "admin" && user.role !== "leader") {
         setChangeRequests([]);
         setResetRequests([]);
@@ -336,6 +349,30 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
     });
   };
 
+  /** 本人撤回自己提交的申请：走对应的拒绝接口、带固定备注「本人撤回」（接口侧不给自己发通知） */
+  const handleWithdraw = (kind: "change" | "reset" | "profile", requestId: string) => {
+    startTransition(async () => {
+      const drop = () => {
+        if (kind === "change") setChangeRequests((prev) => prev.filter((r) => r.id !== requestId));
+        else if (kind === "reset") setResetRequests((prev) => prev.filter((r) => r.id !== requestId));
+        else setProfileRequests((prev) => prev.filter((r) => r.id !== requestId));
+      };
+      try {
+        if (kind === "change") await rejectPasswordChangeRequest(requestId, WITHDRAW_NOTE);
+        else if (kind === "reset") await rejectPasswordResetRequest(requestId, WITHDRAW_NOTE);
+        else await rejectProfileChange(requestId, WITHDRAW_NOTE);
+        drop();
+        toast.success(WITHDRAW_DONE);
+        onChanged?.();
+      } catch (error) {
+        if (!dropIfReviewed(error, drop)) {
+          toast.error(userFacingMessage(error, "撤回失败，请稍后重试。"));
+        }
+      }
+      setConfirmState(null);
+    });
+  };
+
   // ---- Early returns -------------------------------------------------------
 
   if (loading) {
@@ -407,7 +444,9 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
                   </tr>
                 </thead>
                 <tbody>
-                  {changeRequests.map((request) => (
+                  {changeRequests.map((request) => {
+                    const own = isOwnPasswordRequest(request, myId);
+                    return (
                     <tr key={request.id}>
                       <td>
                         <div className="text-sm font-semibold text-[var(--foreground)]">
@@ -416,7 +455,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
                             {request.user.displayName}
                           </span>
                         </div>
-                        <div className="text-xs text-[var(--muted-foreground)]">{request.user.company ?? "—"}</div>
+                        <div className="text-xs text-[var(--muted-foreground)]">{request.user.company ?? "—"}{own && <OwnRequestMark />}</div>
                       </td>
                       <td>
                         <div className="text-sm text-[var(--foreground)]">{request.user.phone ?? "—"}</div>
@@ -427,28 +466,43 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
                       </td>
                       <td>
                         <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isPending}
-                            onClick={() => setConfirmState({ type: "reject-change", id: request.id })}
-                            className="neu-btn-xs is-danger"
-                          >
-                            <X size={12} strokeWidth={2} />
-                            拒绝
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isPending}
-                            onClick={() => setConfirmState({ type: "approve-change", id: request.id })}
-                            className="neu-btn-xs is-success"
-                          >
-                            <Check size={12} strokeWidth={2.2} />
-                            批准
-                          </button>
+                          {own ? (
+                            <button
+                              type="button"
+                              disabled={isPending}
+                              onClick={() => setConfirmState({ type: "withdraw-change", id: request.id })}
+                              className="neu-btn-xs is-warning"
+                            >
+                              <Undo2 size={12} strokeWidth={2} />
+                              撤回
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => setConfirmState({ type: "reject-change", id: request.id })}
+                                className="neu-btn-xs is-danger"
+                              >
+                                <X size={12} strokeWidth={2} />
+                                拒绝
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => setConfirmState({ type: "approve-change", id: request.id })}
+                                className="neu-btn-xs is-success"
+                              >
+                                <Check size={12} strokeWidth={2.2} />
+                                批准
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -483,10 +537,11 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
                   {resetRequests.map((request) => {
                     const matchedUser = request.matchedUser;
                     const canApprove = Boolean(matchedUser);
+                    const own = isOwnPasswordRequest(request, myId);
                     return (
                       <tr key={request.id}>
                         <td>
-                          <div className="text-sm font-semibold text-[var(--foreground)]">{request.requestedUsername}</div>
+                          <div className="text-sm font-semibold text-[var(--foreground)]">{request.requestedUsername}{own && <OwnRequestMark />}</div>
                           {matchedUser ? (
                             <div className="text-xs text-[var(--muted-foreground)]">{matchedUser.displayName}</div>
                           ) : (
@@ -511,25 +566,39 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
                         </td>
                         <td>
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isPending}
-                              onClick={() => setConfirmState({ type: "reject-reset", id: request.id })}
-                              className="neu-btn-xs is-danger"
-                            >
-                              <X size={12} strokeWidth={2} />
-                              拒绝
-                            </button>
-        <button
-          type="button"
-          disabled={isPending || !canApprove}
-          onClick={() => setConfirmState({ type: "approve-reset", id: request.id })}
-          className="neu-btn-xs is-success"
-          title={canApprove ? "按申请新密码生效" : "未匹配账号，无法批准"}
-        >
-          <KeyRound size={12} strokeWidth={2} />
-          审核通过
-        </button>
+                            {own ? (
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => setConfirmState({ type: "withdraw-reset", id: request.id })}
+                                className="neu-btn-xs is-warning"
+                              >
+                                <Undo2 size={12} strokeWidth={2} />
+                                撤回
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isPending}
+                                  onClick={() => setConfirmState({ type: "reject-reset", id: request.id })}
+                                  className="neu-btn-xs is-danger"
+                                >
+                                  <X size={12} strokeWidth={2} />
+                                  拒绝
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isPending || !canApprove}
+                                  onClick={() => setConfirmState({ type: "approve-reset", id: request.id })}
+                                  className="neu-btn-xs is-success"
+                                  title={canApprove ? "按申请新密码生效" : "未匹配账号，无法批准"}
+                                >
+                                  <KeyRound size={12} strokeWidth={2} />
+                                  审核通过
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -565,6 +634,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
                 <tbody>
                   {profileRequests.map((request) => {
                     const entries = Object.entries(request.payload) as [string, string | null][];
+                    const own = isOwnPasswordRequest(request, myId);
                     return (
                       <tr key={request.id}>
                         <td>
@@ -574,7 +644,7 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
                               {request.user.displayName}
                             </span>
                           </div>
-                          <div className="text-xs text-[var(--muted-foreground)]">{request.user.company ?? "—"}</div>
+                          <div className="text-xs text-[var(--muted-foreground)]">{request.user.company ?? "—"}{own && <OwnRequestMark />}</div>
                         </td>
                         <td>
                           <div className="flex flex-col gap-1">
@@ -610,24 +680,38 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
                         </td>
                         <td>
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isPending}
-                              onClick={() => setConfirmState({ type: "reject-profile", id: request.id })}
-                              className="neu-btn-xs is-danger"
-                            >
-                              <X size={12} strokeWidth={2} />
-                              拒绝
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isPending}
-                              onClick={() => setConfirmState({ type: "approve-profile", id: request.id })}
-                              className="neu-btn-xs is-success"
-                            >
-                              <Check size={12} strokeWidth={2.2} />
-                              通过
-                            </button>
+                            {own ? (
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => setConfirmState({ type: "withdraw-profile", id: request.id })}
+                                className="neu-btn-xs is-warning"
+                              >
+                                <Undo2 size={12} strokeWidth={2} />
+                                撤回
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isPending}
+                                  onClick={() => setConfirmState({ type: "reject-profile", id: request.id })}
+                                  className="neu-btn-xs is-danger"
+                                >
+                                  <X size={12} strokeWidth={2} />
+                                  拒绝
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isPending}
+                                  onClick={() => setConfirmState({ type: "approve-profile", id: request.id })}
+                                  className="neu-btn-xs is-success"
+                                >
+                                  <Check size={12} strokeWidth={2.2} />
+                                  通过
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -705,6 +789,30 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
         confirmVariant: "danger",
         showReason: true,
         onConfirm: (reason) => handleRejectProfile(confirmState.id, reason),
+      },
+      "withdraw-change": {
+        title: WITHDRAW_TITLE,
+        description: "撤回后这条改密申请关闭，密码保持不变；需要修改时可以重新提交。",
+        confirmLabel: "确认撤回",
+        confirmVariant: "danger",
+        showReason: false,
+        onConfirm: () => handleWithdraw("change", confirmState.id),
+      },
+      "withdraw-reset": {
+        title: WITHDRAW_TITLE,
+        description: "撤回后这条重置申请关闭，密码保持不变；需要重置时可以重新申请。",
+        confirmLabel: "确认撤回",
+        confirmVariant: "danger",
+        showReason: false,
+        onConfirm: () => handleWithdraw("reset", confirmState.id),
+      },
+      "withdraw-profile": {
+        title: WITHDRAW_TITLE,
+        description: "撤回后这条资料变更申请关闭，资料保持不变；需要修改时可以重新提交。",
+        confirmLabel: "确认撤回",
+        confirmVariant: "danger",
+        showReason: false,
+        onConfirm: () => handleWithdraw("profile", confirmState.id),
       },
     };
 

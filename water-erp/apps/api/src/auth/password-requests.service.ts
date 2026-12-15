@@ -437,8 +437,9 @@ export class PasswordRequestsService {
     }));
   }
 
-  /** 审批人不能审自己账号的申请（审计第 6 处：此前 admin 可给自己提重置、再自己批掉） */
-  private assertNotSelfReview(targetUserId: string | null | undefined, reviewerId: string) {
+  /** 审批人不能批准自己账号的申请（审计第 6 处：此前 admin 可给自己提重置、再自己批掉）。
+   *  只拦批准——本人撤回自己提交的申请走拒绝口，不在此列（2026-12-15 评审修复）。 */
+  private assertNotSelfApproval(targetUserId: string | null | undefined, reviewerId: string) {
     if (targetUserId && targetUserId === reviewerId) {
       throw new ForbiddenException({ error: '不能审批自己账号的申请，请由其他管理员处理', code: 'SELF_APPROVAL_FORBIDDEN' });
     }
@@ -547,7 +548,7 @@ export class PasswordRequestsService {
     });
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
-    this.assertNotSelfReview(req.userId, reviewerId);
+    this.assertNotSelfApproval(req.userId, reviewerId);
 
     // 生效动作与终态写入在同一个事务里：没抢到闸账号不动；生效出错，终态跟着回滚（申请仍是待审，可以重试）
     const reviewedAt = new Date();
@@ -598,34 +599,40 @@ export class PasswordRequestsService {
     const req = await this.prisma.passwordChangeRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
-    this.assertNotSelfReview(req.userId, reviewerId);
+    // 本人撤回（2026-12-15 评审修复）：规范只禁止自批，撤回不是审批——自己提的申请自己能关掉。
+    // 不填理由时备注落「本人撤回」；不给自己发「未通过」；留痕多一项 selfWithdrawn
+    const self = req.userId === reviewerId;
+    const decisionNote = note ?? (self ? PasswordRequestsService.SELF_WITHDRAW_NOTE : null);
     // 先过闸再通知：此前先通知、后写终态——写的时候才发现已被别人批准，申请人却已经收到一条「被拒绝」
     const reviewedAt = new Date();
     await this.claimReview(() => this.prisma.passwordChangeRequest.updateMany({
       where: { id, status: 'PENDING' },
-      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt, approvedById: reviewerId },
+      data: { status: 'REJECTED', decisionNote, reviewedAt, approvedById: reviewerId },
     }));
-    // 拒绝必须让申请人知晓，否则个人中心永远停在「等待审批」
-    try {
-      await (this.notifications ? this.notifications.create({
-          userId: req.userId,
-          type: 'PASSWORD_CHANGE_REVIEWED',
-          title: '密码修改未通过',
-          content: `您的密码修改申请被拒绝${note ? `：${note}` : ''}，原密码继续有效。`,
-          link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
-        }) : this.prisma.notification.create({ data: {
-          userId: req.userId,
-          type: 'PASSWORD_CHANGE_REVIEWED',
-          title: '密码修改未通过',
-          content: `您的密码修改申请被拒绝${note ? `：${note}` : ''}，原密码继续有效。`,
-          link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
-        } })).catch(() => {});
-    } catch { /* 通知失败不阻塞审批 */ }
+    if (!self) {
+      // 拒绝必须让申请人知晓，否则个人中心永远停在「等待审批」
+      try {
+        await (this.notifications ? this.notifications.create({
+            userId: req.userId,
+            type: 'PASSWORD_CHANGE_REVIEWED',
+            title: '密码修改未通过',
+            content: `您的密码修改申请被拒绝${note ? `：${note}` : ''}，原密码继续有效。`,
+            link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
+          }) : this.prisma.notification.create({ data: {
+            userId: req.userId,
+            type: 'PASSWORD_CHANGE_REVIEWED',
+            title: '密码修改未通过',
+            content: `您的密码修改申请被拒绝${note ? `：${note}` : ''}，原密码继续有效。`,
+            link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
+          } })).catch(() => {});
+      } catch { /* 通知失败不阻塞审批 */ }
+    }
     await this.writeReviewAudit({
       reviewerId, action: 'PASSWORD_CHANGE_REJECTED', resourceType: '密码修改审批',
-      targetUserId: req.userId, fallbackResource: req.userId, details: { requestId: id, reason: note ?? null },
+      targetUserId: req.userId, fallbackResource: req.userId,
+      details: { requestId: id, reason: decisionNote, ...(self ? { selfWithdrawn: true } : {}) },
     });
-    return { id, status: 'REJECTED' as const, reviewedAt, decisionNote: note ?? null };
+    return { id, status: 'REJECTED' as const, reviewedAt, decisionNote };
   }
 
   /** 批准重置：按申请人填写的新密码更新账号，并吊销 web 会话 */
@@ -633,7 +640,7 @@ export class PasswordRequestsService {
     const req = await this.assertResetReviewable(id, scope, reviewer);
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
-    this.assertNotSelfReview(req.matchedUserId, reviewer.sub);
+    this.assertNotSelfApproval(req.matchedUserId, reviewer.sub);
     if (!req.matchedUserId) {
       throw new BadRequestException({ error: '未匹配到有效账号，无法完成重置', code: 'NO_MATCHED_USER' });
     }
@@ -712,23 +719,28 @@ export class PasswordRequestsService {
     const req = await this.assertResetReviewable(id, scope, reviewer);
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
-    this.assertNotSelfReview(req.matchedUserId, reviewer.sub);
+    // 本人撤回（口径同拒绝改密）：没匹配到账号的申请不算本人
+    const self = req.matchedUserId === reviewer.sub;
+    const decisionNote = note ?? (self ? PasswordRequestsService.SELF_WITHDRAW_NOTE : null);
     const reviewedAt = new Date();
     await this.claimReview(() => this.prisma.passwordResetRequest.updateMany({
       where: { id, status: 'PENDING' },
-      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt, reviewedById: reviewer.sub },
+      data: { status: 'REJECTED', decisionNote, reviewedAt, reviewedById: reviewer.sub },
     }));
     // 办结联动（同 approve 口径）+ 拒绝留痕（批准侧此前无审计，两个动作现在同口径）
     await this.resolveResetTodos(id);
     await this.writeReviewAudit({
       reviewerId: reviewer.sub, action: 'PASSWORD_RESET_REJECTED', resourceType: '密码重置审批',
       targetUserId: req.matchedUserId, fallbackResource: req.requestedUsername,
-      details: { requestId: id, note: note ?? null },
+      details: { requestId: id, note: decisionNote, ...(self ? { selfWithdrawn: true } : {}) },
     });
-    return { id, status: 'REJECTED' as const, reviewedAt, decisionNote: note ?? null };
+    return { id, status: 'REJECTED' as const, reviewedAt, decisionNote };
   }
 
   // ── 资料变更申请（2026-08-24）：个人中心所有资料修改一律走审批 ──
+
+  /** 本人撤回自己提交的申请、又没填理由时落进备注的那一句（工作台撤回按钮也带这一句） */
+  private static readonly SELF_WITHDRAW_NOTE = '本人撤回';
 
   /** payload 允许修改的字段白名单（与个人中心表单一致） */
   private static readonly PROFILE_FIELDS = [
@@ -876,7 +888,7 @@ export class PasswordRequestsService {
     const req = await this.prisma.profileChangeRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
-    this.assertNotSelfReview(req.userId, reviewerId);
+    this.assertNotSelfApproval(req.userId, reviewerId);
 
     const payload = (req.payload ?? {}) as Record<string, string | null>;
     const data: Record<string, string | null> = {};
@@ -964,30 +976,34 @@ export class PasswordRequestsService {
     const req = await this.prisma.profileChangeRequest.findUnique({ where: { id } });
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
-    this.assertNotSelfReview(req.userId, reviewerId);
+    // 本人撤回（口径同拒绝改密）：不填理由时备注落「本人撤回」，不给自己发「未通过」，留痕带 selfWithdrawn
+    const self = req.userId === reviewerId;
+    const decisionNote = note ?? (self ? PasswordRequestsService.SELF_WITHDRAW_NOTE : null);
 
     // 先过闸再通知（口径同拒绝改密）：已被别人批准的申请，不能再给申请人发一条「被拒绝」
     const reviewedAt = new Date();
     await this.claimReview(() => this.prisma.profileChangeRequest.updateMany({
       where: { id, status: 'PENDING' },
-      data: { status: 'REJECTED', decisionNote: note ?? null, reviewedAt, reviewedById: reviewerId },
+      data: { status: 'REJECTED', decisionNote, reviewedAt, reviewedById: reviewerId },
     }));
 
-    try {
-      await (this.notifications ? this.notifications.create({
-          userId: req.userId,
-          type: 'PROFILE_CHANGE_REVIEWED',
-          title: '资料变更未通过',
-          content: `您的资料修改申请被拒绝${note ? `：${note}` : ''}，当前资料保持不变。`,
-          link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
-        }) : this.prisma.notification.create({ data: {
-          userId: req.userId,
-          type: 'PROFILE_CHANGE_REVIEWED',
-          title: '资料变更未通过',
-          content: `您的资料修改申请被拒绝${note ? `：${note}` : ''}，当前资料保持不变。`,
-          link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
-        } })).catch(() => {});
-    } catch { /* 通知失败不阻塞审批 */ }
+    if (!self) {
+      try {
+        await (this.notifications ? this.notifications.create({
+            userId: req.userId,
+            type: 'PROFILE_CHANGE_REVIEWED',
+            title: '资料变更未通过',
+            content: `您的资料修改申请被拒绝${note ? `：${note}` : ''}，当前资料保持不变。`,
+            link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
+          }) : this.prisma.notification.create({ data: {
+            userId: req.userId,
+            type: 'PROFILE_CHANGE_REVIEWED',
+            title: '资料变更未通过',
+            content: `您的资料修改申请被拒绝${note ? `：${note}` : ''}，当前资料保持不变。`,
+            link: '/profile?edit=1', // 落地即打开基本资料编辑弹窗
+          } })).catch(() => {});
+      } catch { /* 通知失败不阻塞审批 */ }
+    }
 
     // 2026-09-26 五段状态：审批人待办消音 + 操作留痕；2026-09-29 按 requestId 精确消音（同 approve 口径）
     const reqUser = await this.prisma.user.findUnique({ where: { id: req.userId }, select: { username: true } }).catch(() => null);
@@ -1002,10 +1018,10 @@ export class PasswordRequestsService {
       this.prisma.auditLog.create({ data: {
         userId: reviewerId, action: 'PROFILE_CHANGE_REJECTED',
         resourceType: '资料变更审批', resourceId: reqUser?.username ?? req.userId,
-        details: { requestId: id, reason: note ?? null },
+        details: { requestId: id, reason: decisionNote, ...(self ? { selfWithdrawn: true } : {}) },
       } }),
     ]);
 
-    return { id, status: 'REJECTED' as const, reviewedAt, decisionNote: note ?? null };
+    return { id, status: 'REJECTED' as const, reviewedAt, decisionNote };
   }
 }
