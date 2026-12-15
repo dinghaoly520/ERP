@@ -9,6 +9,11 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { VerificationService } from '../src/verification/verification.service';
 import { PasswordRequestsService } from '../src/auth/password-requests.service';
 import { blindIndexPii, isSealedFieldSm, openPii, sealPii } from '../src/common/crypto/sm-field-crypto';
+import { encryptPasswordVaultFor } from '../src/auth/password-vault.util';
+
+// 口令副本的密钥：CI 的 env 不给这一项时副本功能是关着的（加密回 null），「供应商查看存档密码」只拿得到空。
+// 这里显式给一把，才能端到端钉住「供应商拿得到明文、工作人员哪怕库里留着副本也 403」；必须在启动应用之前设
+process.env.PASSWORD_VIEW_SECRET ??= 'e2e-dummy-password-view-secret-0123456789abcdef';
 
 /**
  * 账号与密码审批（审计第 6 处，spec §3.6）端到端：真 AuthGuard + RolesGuard + ValidationPipe + Redis + Prisma。
@@ -562,12 +567,26 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
   });
 
   describe('口令副本只给供应商；个人资料密封', () => {
-    it('非供应商账号查看存档密码 → 403 PASSWORD_VAULT_SUPPLIER_ONLY；供应商账号照常', async () => {
-      const denied = await request(app.getHttpServer()).get(`/api/auth/admin/accounts/${staffAId}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
-      expect({ status: denied.status, code: denied.body.code }).toEqual({ status: 403, code: 'PASSWORD_VAULT_SUPPLIER_ONLY' });
+    it('查看存档密码：工作人员哪怕库里还留着副本也 403 PASSWORD_VAULT_SUPPLIER_ONLY；供应商拿到明文', async () => {
+      // 两家都先写上副本：工作人员那份模拟升级前留下的存量——查看口按角色拒，不看有没有副本
+      const vault = encryptPasswordVaultFor('supplier', OLD_PASSWORD);
+      expect(vault).toBeTruthy();
+      await prisma.user.update({ where: { id: staffAId }, data: { passwordVault: vault } });
+      await prisma.user.update({ where: { id: supplierAId }, data: { passwordVault: vault } });
+      try {
+        const denied = await request(app.getHttpServer()).get(`/api/auth/admin/accounts/${staffAId}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
+        expect({ status: denied.status, code: denied.body.code }).toEqual({ status: 403, code: 'PASSWORD_VAULT_SUPPLIER_ONLY' });
 
-      const allowed = await request(app.getHttpServer()).get(`/api/auth/admin/accounts/${supplierAId}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
-      expect(allowed.status).toBe(200);
+        const allowed = await request(app.getHttpServer()).get(`/api/auth/admin/accounts/${supplierAId}/password`).set('Cookie', adminCookie).set('X-Portal', 'web');
+        expect({ status: allowed.status, password: allowed.body.password, hasVault: allowed.body.hasVault }).toEqual({ status: 200, password: OLD_PASSWORD, hasVault: true });
+
+        // 供应商列表只下发「有没有副本」，不带密文
+        const list = await request(app.getHttpServer()).get('/api/auth/admin/accounts/suppliers').set('Cookie', adminCookie).set('X-Portal', 'web');
+        const me = list.body.find((u: { id: string }) => u.id === supplierAId);
+        expect({ hasVault: me.hasVault, leaked: 'passwordVault' in me }).toEqual({ hasVault: true, leaked: false });
+      } finally {
+        await prisma.user.update({ where: { id: staffAId }, data: { passwordVault: null } });
+      }
     });
 
     it('管理员改自己的手机与邮箱：库里是国密密文，盲索引同步', async () => {
@@ -646,6 +665,51 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
       expect(removed.status).toBe(200);
       const removedAudit = await eventually(() => audits('删除账号'), (rows) => rows.length >= 1, '删号审计');
       expect(removedAudit[0].details).toMatchObject({ target: `${PREFIX}managed`, displayName: 'e2e-a06-被管理账号-改' });
+    });
+  });
+
+  // 升级前提交、仍待审的申请照常可审（规范 §3.6-1），但那时验证码发在申请人自己填的号码上、与账号无关。
+  // 两种申请的联系方式都是密文，分不出来——按「申请留下的手机是不是账号预留手机」区分，列表用 reservedPhoneVerified 标出来
+  describe('升级前提交的待审重置申请：列表带标记，照常可审', () => {
+    const LEGACY_PHONE = '13900001099';
+    type Listed = { id: string; requestedUsername: string; applicantContact: string; reservedPhoneVerified: boolean };
+    const byId = (rows: Listed[], id: string) => rows.find((r) => r.id === id);
+
+    it('申请留下的手机不是账号预留手机 → 两个入口的列表都标 false；新流程提交的标 true', async () => {
+      const legacy = { applicantContact: sealPii(LEGACY_PHONE) ?? LEGACY_PHONE, requestedPasswordHash: hashSync(NEW_PASSWORD, 10) };
+      const legacyInternal = await prisma.passwordResetRequest.create({
+        data: { ...legacy, requestedUsername: `${PREFIX}staff-d`, applicantName: 'e2e-a06-升级前申请人', matchedUserId: staffDId },
+      });
+      const legacySupplier = await prisma.passwordResetRequest.create({
+        data: { ...legacy, requestedUsername: `${PREFIX}supplier-a`, applicantName: 'E2E-A06供应商甲有限公司', matchedUserId: supplierAId },
+      });
+      // 新流程：验证码按账号发到预留手机、按账号核销（账号丁前面发过的码还在途中）
+      await requestResetCode(`${PREFIX}staff-d`);
+      const fresh = await submitReset(`${PREFIX}staff-d`);
+      expect(fresh.status).toBe(200);
+
+      const internal = await request(app.getHttpServer()).get('/api/auth/admin/password-reset-requests').set('Cookie', adminCookie).set('X-Portal', 'web');
+      expect(internal.status).toBe(200);
+      expect(byId(internal.body, legacyInternal.id)).toMatchObject({ reservedPhoneVerified: false, applicantContact: LEGACY_PHONE });
+      expect(byId(internal.body, fresh.body.id)).toMatchObject({ reservedPhoneVerified: true });
+
+      const supplierSide = await request(app.getHttpServer()).get('/api/supplier/password-reset-requests').set('Cookie', staffACookie).set('X-Portal', 'web');
+      expect(supplierSide.status).toBe(200);
+      expect(byId(supplierSide.body, legacySupplier.id)).toMatchObject({ reservedPhoneVerified: false });
+    });
+
+    it('升级前提交的照常可审：批准后按那一行的新密码生效', async () => {
+      const row = await prisma.passwordResetRequest.findFirstOrThrow({
+        where: { requestedUsername: `${PREFIX}staff-d`, applicantName: 'e2e-a06-升级前申请人' },
+      });
+      const approved = await request(app.getHttpServer())
+        .post(`/api/auth/admin/password-reset-requests/${row.id}/approve`)
+        .set('Cookie', adminCookie).set('X-Portal', 'web').send({});
+      expect(approved.status).toBe(201);
+      expect(compareSync(NEW_PASSWORD, (await prisma.user.findUnique({ where: { id: staffDId } }))?.passwordHash ?? '')).toBe(true);
+
+      const after = await request(app.getHttpServer()).get('/api/auth/admin/password-reset-requests').set('Cookie', adminCookie).set('X-Portal', 'web');
+      expect(after.body.some((r: { id: string }) => r.id === row.id)).toBe(false);
     });
   });
 });

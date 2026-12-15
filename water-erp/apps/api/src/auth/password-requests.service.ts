@@ -231,6 +231,15 @@ export class PasswordRequestsService {
     }
   }
 
+  /**
+   * 重置申请留下的联系方式是不是账号的预留手机。升级前的申请由申请人自填号码收码、与账号无关——
+   * 对得上才算经账号预留手机验证过；没匹配到账号、账号没有预留手机、拆不开的都算没有。
+   */
+  private verifiedOnReservedPhone(contact: string, reservedPhone: string | null | undefined): boolean {
+    const left = this.openReservedPhone(contact)?.trim();
+    return !!reservedPhone && !!left && left === reservedPhone;
+  }
+
   /** 账号预留手机（与揭示端点同一顺序）：内部账号取账号手机；专家取专家档案手机，取不到回退账号手机；
    *  供应商取主联系人手机，取不到回退账号手机。不是手机号形态的一律不收。 */
   private resolveReservedPhone(user: ResetTargetRow): string | null {
@@ -409,10 +418,20 @@ export class PasswordRequestsService {
         },
       },
     });
+    // 申请留下的手机与账号当前的预留手机一致，才算经账号预留手机验证过：2026-12-15 起提交的申请恒如此
+    // （验证码按账号发到预留手机、按账号核销）。升级前的申请验证码发在申请人自己填的号码上，对不上就在
+    // 列表里标出来——审批的人先核实申请人身份（存量未审申请照常可审，规范 §3.6-1）
+    const matchedIds = [...new Set(rows.flatMap((r) => (r.matchedUser ? [r.matchedUser.id] : [])))];
+    const accounts = matchedIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: matchedIds } }, select: RESET_TARGET_SELECT })
+      : [];
+    const reservedPhoneOf = new Map(accounts.map((u) => [u.id, this.resolveReservedPhone(u)] as const));
     return rows.map((r) => ({
       ...r,
-      // applicantContact 密文落库，审批操作必需明文（联系申请人发临时密码）——此处拆封；低频管理端
-      applicantContact: openPii(r.applicantContact) ?? r.applicantContact,
+      reservedPhoneVerified: this.verifiedOnReservedPhone(r.applicantContact, r.matchedUser ? reservedPhoneOf.get(r.matchedUser.id) : null),
+      // applicantContact 密文落库，审批人核对账号联系方式要明文——此处拆封。密封上线前的老申请是明文，
+      // 宽容拆封（与下面账号联系方式的口径一致：一行老数据不该让整张列表报错）；低频管理端
+      applicantContact: openPiiForMask(r.applicantContact) ?? r.applicantContact,
       // matchedUser 同口径明文（2026-10-12 用户裁定）：审批人核对账号联系方式
       matchedUser: r.matchedUser ? { ...r.matchedUser, email: openPiiForMask(r.matchedUser.email), phone: openPiiForMask(r.matchedUser.phone) } : r.matchedUser,
     }));

@@ -27,6 +27,12 @@ import {
   type PendingProfileChange,
 } from "@/lib/api/auth";
 import { Modal } from "@/components/workbench";
+import {
+  LEGACY_RESET_BADGE,
+  LEGACY_RESET_BADGE_TITLE,
+  isLegacyResetRequest,
+  resetApproveDescription,
+} from "@/lib/reset-request-provenance";
 import { userFacingMessage } from '@water-erp/client';
 
 /** 资料字段中文名（审批对照展示用） */
@@ -45,14 +51,29 @@ const PROFILE_FIELD_LABELS: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 /** 状态 pill —— 语义色轻底（color-mix 从 CSS 变量派生） */
-function Pill({ tone, children }: { tone: "accent" | "success" | "warning"; children: React.ReactNode }) {
+function Pill({
+  tone,
+  children,
+  title,
+  className,
+}: {
+  tone: "accent" | "success" | "warning";
+  children: React.ReactNode;
+  /** 悬浮说明（可选） */
+  title?: string;
+  /** 追加的类名（可选，例如与旁边的标记拉开间距） */
+  className?: string;
+}) {
   const tones = {
     accent: "bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] text-[var(--accent)]",
     success: "bg-[color-mix(in_oklch,var(--success)_14%,transparent)] text-[var(--success)]",
     warning: "bg-[color-mix(in_oklch,var(--warning)_16%,transparent)] text-[var(--warning)]",
   } as const;
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none ${tones[tone]}`}>
+    <span
+      title={title}
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none ${tones[tone]}${className ? ` ${className}` : ""}`}
+    >
       {children}
     </span>
   );
@@ -456,6 +477,12 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
                           <Pill tone={canApprove ? "success" : "warning"}>
                             {canApprove ? "已匹配账号" : "待人工核验"}
                           </Pill>
+                          {/* 升级前提交的申请：验证码不是发到账号预留手机上核销的（2026-12 审计第 6 处） */}
+                          {isLegacyResetRequest(request) && (
+                            <Pill tone="warning" title={LEGACY_RESET_BADGE_TITLE} className="ml-1.5">
+                              {LEGACY_RESET_BADGE}
+                            </Pill>
+                          )}
                         </td>
                         <td className="text-sm tabular-nums text-[var(--muted-foreground)]">
                           {new Date(request.requestedAt).toLocaleString("zh-CN")}
@@ -665,7 +692,9 @@ export function PasswordRequestsPanel({ onChanged }: { onChanged?: () => void } 
       <ConfirmDialog
         open
         title={config.title}
-        description={config.description}
+        description={confirmState.type === "approve-reset"
+          ? resetApproveDescription(config.description, resetRequests.find((r) => r.id === confirmState.id))
+          : config.description}
         confirmLabel={config.confirmLabel}
         confirmVariant={config.confirmVariant}
         showReasonInput={config.showReason}

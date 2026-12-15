@@ -684,6 +684,71 @@ describe('供应商入口的公司隔离', () => {
   });
 });
 
+// 2026-12 审计第 6 处：验证码改成按账号发到预留手机之后，升级前提交、仍待审的申请照常可审（规范 §3.6-1），
+// 但那时验证码发在申请人自己填的号码上、与账号无关。两种申请的联系方式都是密文，分不出来——
+// 按「申请留下的手机是不是账号的预留手机」判：对不上就在列表里标出来，审批的人先核实申请人身份
+describe('升级前提交的待审重置申请', () => {
+  const RESERVED = '13900000001';
+  const base = {
+    status: 'PENDING', requestedUsername: 'cgzx05', applicantName: '彭强',
+    requestedAt: new Date('2026-12-01T00:00:00.000Z'), decisionNote: null,
+    matchedUserId: 'u-staff',
+    matchedUser: { id: 'u-staff', username: 'cgzx05', displayName: '彭强', email: null, phone: sealPii(RESERVED), role: 'staff', company: '某公司' },
+  };
+  type Listed = { id: string; reservedPhoneVerified?: boolean; applicantContact?: string };
+  const list = async (rows: unknown[], accounts: unknown[] = [{ id: 'u-staff', role: 'staff', phone: sealPii(RESERVED) }]) => {
+    const { prisma, service } = mkReview(null);
+    prisma.passwordResetRequest.findMany.mockResolvedValue(rows);
+    prisma.user.findMany.mockResolvedValue(accounts);
+    return (await service.listPendingResets('internal')) as Listed[];
+  };
+
+  it('新流程的申请：联系方式就是账号预留手机 → reservedPhoneVerified 为真', async () => {
+    const rows = await list([{ ...base, id: 'pr-new', applicantContact: sealPii(RESERVED) }]);
+    expect(rows.map((r) => [r.id, r.reservedPhoneVerified])).toEqual([['pr-new', true]]);
+  });
+
+  it('升级前的申请：申请人填的号码与账号预留手机对不上为假，对得上为真', async () => {
+    const rows = await list([
+      { ...base, id: 'pr-other', applicantContact: sealPii('13900000009') },
+      { ...base, id: 'pr-same', applicantContact: sealPii(RESERVED) },
+    ]);
+    expect(rows.map((r) => [r.id, r.reservedPhoneVerified])).toEqual([['pr-other', false], ['pr-same', true]]);
+  });
+
+  it('没匹配到账号、或账号已经没有预留手机 → 为假', async () => {
+    const rows = await list([
+      { ...base, id: 'pr-unmatched', applicantContact: sealPii(RESERVED), matchedUserId: null, matchedUser: null },
+      { ...base, id: 'pr-gone', applicantContact: sealPii(RESERVED), matchedUserId: 'u-gone', matchedUser: { ...base.matchedUser, id: 'u-gone' } },
+    ]);
+    expect(rows.map((r) => [r.id, r.reservedPhoneVerified])).toEqual([['pr-unmatched', false], ['pr-gone', false]]);
+  });
+
+  it('密封上线前的明文联系方式：不再让整张列表报错，照样按预留手机比对', async () => {
+    // 此前这一处用严格拆封，遇到一行明文整张待审列表 500
+    const rows = await list([{ ...base, id: 'pr-ancient', applicantContact: RESERVED }]);
+    expect(rows.map((r) => [r.id, r.reservedPhoneVerified, r.applicantContact])).toEqual([['pr-ancient', true, RESERVED]]);
+  });
+
+  it('供应商入口与管理端入口的列表都带这一项', async () => {
+    const { prisma, service } = mkReview(null);
+    prisma.passwordResetRequest.findMany.mockResolvedValue([{ ...base, id: 'pr-new', applicantContact: sealPii(RESERVED) }]);
+    prisma.user.findMany.mockResolvedValue([{ id: 'u-staff', role: 'staff', phone: sealPii(RESERVED) }]);
+    const [internal, supplier]: [Listed[], Listed[]] = await Promise.all([
+      service.listPendingResets('internal'),
+      service.listPendingResets('supplier', ADMIN),
+    ]);
+    expect([internal[0].reservedPhoneVerified, supplier[0].reservedPhoneVerified]).toEqual([true, true]);
+  });
+
+  it('升级前提交的照常可审（存量未审申请照常可审）', async () => {
+    const { prisma, service } = mkReview({ ...base, id: 'pr-other', applicantContact: sealPii('13900000009'), requestedPasswordHash: 'x'.repeat(60), matchedUser: null });
+
+    await expect(service.approveReset('pr-other', ADMIN)).resolves.toMatchObject({ status: 'APPROVED' });
+    expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'u-staff' } }));
+  });
+});
+
 describe('审批人不能审自己账号的申请', () => {
   const CASES: Array<[string, string, unknown, (s: PasswordRequestsService) => Promise<unknown>]> = [
     ['approveChange', 'passwordChangeRequest', { id: 'pc-1', userId: 'adm-1', status: 'PENDING', requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: null }, (s) => s.approveChange('pc-1', 'adm-1')],

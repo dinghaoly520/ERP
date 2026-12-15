@@ -302,6 +302,8 @@ export type PendingPasswordResetRequest = {
   requestedAt: string;
   decisionNote: string | null;
   matchedUser: AuthUser | null;
+  /** 申请留下的手机是不是账号的预留手机；升级前提交、对不上的为 false（旧接口不回这一项） */
+  reservedPhoneVerified?: boolean;
 };
 
 export async function fetchPendingPasswordResetRequests() {
