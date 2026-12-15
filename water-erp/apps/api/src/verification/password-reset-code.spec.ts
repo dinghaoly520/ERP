@@ -1,15 +1,24 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { VerificationService } from './verification.service';
 import { SendRegistrationCodeDto } from './verification.controller';
 import { RongyidaSmsProvider } from './sms-provider';
+import { stripComments } from '../../test/helpers/strip-comments';
 
 /**
  * 审计第 6 处 P6-1：忘记密码验证码按账号绑定（Redis 键 = 账号 id），
  * 发到账号预留手机；60 秒冷却 + 北京时间自然日 5 次上限；核销只认发码的那个账号。
+ * 同日评审修复：核销与连错计数改成一段原子脚本、冷却先占位——同刻并发的错码、发码不再被漏计。
  */
 
-/** 带 TTL 与可控时钟的假 Redis；eval 只认「比较并删除」脚本（与真脚本语义一致） */
+/**
+ * 带 TTL 与可控时钟的假 Redis。eval 按脚本里用到的 Redis 命令分三种模拟（与真脚本的返回值契约一致）：
+ * 含 PTTL 的＝忘记密码核销脚本，含 EXISTS 的＝万能码占位脚本，其余＝比较并删除。
+ * 每个方法一步到位——并发调用时各请求逐步交错推进，用来复现「同刻并发」的时序。
+ * 模拟只是让单测能跑；脚本本身对不对由 e2e（真 Redis）证明。
+ */
 class FakeRedis {
   private store = new Map<string, { value: string; expiresAt: number | null }>();
   now = Date.UTC(2026, 11, 15, 2, 0, 0); // 北京时间 10:00
@@ -25,8 +34,12 @@ class FakeRedis {
   }
 
   async get(key: string) { return this.live(key)?.value ?? null; }
+  /** 支撑三种写法：不带过期；`'EX' 秒`；`'EX' 秒 'NX'`／`'PX' 毫秒` */
   async set(key: string, value: string, ...rest: unknown[]) {
-    const expiresAt = rest[0] === 'EX' ? this.now + Number(rest[1]) * 1000 : null;
+    const [unit, amount, flag] = rest as [string | undefined, number | undefined, string | undefined];
+    if (flag === 'NX' && this.live(key)) return null;
+    const expiresAt =
+      unit === 'EX' ? this.now + Number(amount) * 1000 : unit === 'PX' ? this.now + Number(amount) : null;
     this.store.set(key, { value, expiresAt });
     return 'OK';
   }
@@ -54,7 +67,13 @@ class FakeRedis {
     if (!entry) return -2;
     return entry.expiresAt === null ? -1 : Math.round((entry.expiresAt - this.now) / 1000);
   }
-  async eval(_script: string, _numKeys: number, ...args: string[]) {
+  async eval(script: string, _numKeys: number, ...args: string[]) {
+    if (script.includes('PTTL')) return this.evalResetCodeVerify(args[0], args[1], Number(args[2]));
+    if (script.includes('EXISTS')) {
+      if (!this.live(args[0])) return 0;
+      this.store.delete(args[0]);
+      return 1;
+    }
     const [key, expected] = args;
     const entry = this.live(key);
     if (entry && entry.value === expected) {
@@ -62,6 +81,33 @@ class FakeRedis {
       return 1;
     }
     return 0;
+  }
+  /** 核销脚本的模拟（按脚本的返回值契约）：0 核销成功；正整数＝已错次数；-1 连错次数用完；-2 没有在途验证码 */
+  private evalResetCodeVerify(key: string, code: string, maxAttempts: number): number {
+    const entry = this.live(key);
+    if (!entry) return -2;
+    let record: { code?: unknown; attempts?: unknown };
+    try {
+      record = JSON.parse(entry.value);
+    } catch {
+      this.store.delete(key);
+      return -2;
+    }
+    if (!record || typeof record !== 'object') {
+      this.store.delete(key);
+      return -2;
+    }
+    if (record.code === code) {
+      this.store.delete(key);
+      return 0;
+    }
+    const attempts = Number(record.attempts ?? 0) + 1;
+    if (attempts >= maxAttempts || entry.expiresAt === null) {
+      this.store.delete(key);
+      return -1;
+    }
+    this.store.set(key, { value: JSON.stringify({ ...record, attempts }), expiresAt: entry.expiresAt });
+    return attempts;
   }
   keysWith(prefix: string) {
     return [...this.store.keys()].filter((k) => k.startsWith(prefix)).sort();
@@ -140,6 +186,21 @@ describe('VerificationService.sendPasswordResetCode（验证码按账号绑定�
     await expect(service.verifyPasswordResetCode(USER_A, newCode!)).resolves.toEqual({ ok: true });
   });
 
+  // 冷却键名（发码与核销两段用例共用）
+  const COOLDOWN_KEY = `verification:cooldown:password-reset:${USER_A}`;
+
+  it('同一账号并发发码：只发一条短信、当日计数是 1，其余四次都落在冷却', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => service.sendPasswordResetCode(USER_A, PHONE_A)),
+    );
+
+    expect(results.filter((r) => r.sent)).toHaveLength(1);
+    expect(results.filter((r) => !r.sent)).toEqual(Array.from({ length: 4 }, () => ({ sent: false, reason: 'cooldown' })));
+    expect(sms.send).toHaveBeenCalledTimes(1);
+    expect(await redis.get(`${DAILY_PREFIX}2026-12-15`)).toBe('1');
+    expect(await redis.ttl(COOLDOWN_KEY)).toBe(60);
+  });
+
   it('同一北京时间日内第 6 次 → 不发短信', async () => {
     for (let i = 0; i < 5; i += 1) {
       await service.sendPasswordResetCode(USER_A, PHONE_A);
@@ -180,6 +241,8 @@ describe('VerificationService.sendPasswordResetCode（验证码按账号绑定�
 
     expect(await redis.get(CODE_KEY)).toBeNull();
     expect(await redis.get(`${DAILY_PREFIX}2026-12-15`)).toBeNull();
+    // 冷却保留：占位在发短信之前，网关失败不撤占位（本人下一次仍要等冷却）
+    expect(await redis.get(COOLDOWN_KEY)).toBe('1');
     // 失败这一次不占当日额度
     advancePastCooldown();
     expect(await service.sendPasswordResetCode(USER_A, PHONE_A)).toEqual({ sent: true });
@@ -240,6 +303,68 @@ describe('VerificationService.verifyPasswordResetCode（按账号核销）', () 
     await expect(service.verifyPasswordResetCode(USER_A, code!)).rejects.toMatchObject({ response: { code: 'CODE_EXPIRED' } });
   });
 
+  const wrongOf = (code: string) => (code === '000000' ? '000001' : '000000');
+
+  // 同日评审修复：此前连错计数是「读—加一—写回」，同刻并发的错码互相覆盖，只扣一两次
+  it('同刻并发输错 5 次：验证码作废，之后正确的码也失效', async () => {
+    await service.sendPasswordResetCode(USER_A, PHONE_A);
+    const code = (await storedRecord(redis))?.code ?? '';
+
+    const settled = await Promise.allSettled(
+      Array.from({ length: 5 }, () => service.verifyPasswordResetCode(USER_A, wrongOf(code))),
+    );
+
+    expect(settled.every((r) => r.status === 'rejected')).toBe(true);
+    await expect(service.verifyPasswordResetCode(USER_A, code)).rejects.toMatchObject({ response: { code: 'CODE_EXPIRED' } });
+  });
+
+  it('输错之后验证码的剩余时间不变（不会被续回 5 分钟）', async () => {
+    await service.sendPasswordResetCode(USER_A, PHONE_A);
+    const code = (await storedRecord(redis))?.code ?? '';
+    redis.now += 100_000;
+
+    await expect(service.verifyPasswordResetCode(USER_A, wrongOf(code))).rejects.toMatchObject({ response: { code: 'CODE_INVALID' } });
+
+    expect(await redis.ttl(CODE_KEY)).toBe(200);
+  });
+
+  // 此前错码那一路是「读记录—查剩余时间—写回」三步：中间验证码被别的请求核销掉，查到的剩余时间是 -2，
+  // 写回时按 5 分钟续上，刚用掉的码又活了
+  it('错码与核销同刻到达：核销之后验证码不会被写回', async () => {
+    await service.sendPasswordResetCode(USER_A, PHONE_A);
+    const code = (await storedRecord(redis))?.code ?? '';
+
+    const settled = await Promise.allSettled([
+      service.verifyPasswordResetCode(USER_A, wrongOf(code)),
+      service.verifyPasswordResetCode(USER_A, code),
+    ]);
+
+    expect(settled[1]).toMatchObject({ status: 'fulfilled', value: { ok: true } });
+    expect(await redis.get(CODE_KEY)).toBeNull();
+  });
+
+  it('记录读不出来：按已过期处理，不抛解析错误', async () => {
+    await redis.set(CODE_KEY, 'not-json', 'EX', 300);
+
+    await expect(service.verifyPasswordResetCode(USER_A, '123456')).rejects.toMatchObject({ response: { code: 'CODE_EXPIRED' } });
+    expect(await redis.get(CODE_KEY)).toBeNull();
+  });
+
+  // 万能码此前是「先查后删」两步，同刻并发提交两次都能过
+  it('万能码并发提交两次：只成一次', async () => {
+    process.env.SMS_DEBUG_BYPASS = 'true';
+    await service.sendPasswordResetCode(USER_A, PHONE_A);
+
+    const settled = await Promise.allSettled([
+      service.verifyPasswordResetCode(USER_A, '123456'),
+      service.verifyPasswordResetCode(USER_A, '123456'),
+    ]);
+
+    expect(settled.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(settled.find((r) => r.status === 'rejected')).toMatchObject({ reason: { response: { code: 'CODE_EXPIRED' } } });
+    await expect(service.verifyPasswordResetCode(USER_A, '123456')).rejects.toMatchObject({ response: { code: 'CODE_EXPIRED' } });
+  });
+
   it('开发万能码也要先有该账号的在途验证码：未发码的账号一律不过', async () => {
     process.env.SMS_DEBUG_BYPASS = 'true';
     await service.sendPasswordResetCode(USER_A, PHONE_A);
@@ -266,6 +391,36 @@ describe('VerificationService.verifyPasswordResetCode（按账号核销）', () 
     } finally {
       if (savedEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = savedEnv;
     }
+  });
+});
+
+// 同日评审修复：发码的冷却占位、核销的原子脚本都是「只能有一种写法」的地方——读源码钉住，
+// 免得以后有人在方法里再加一句读改写，把并发漏洞加回来
+describe('忘记密码验证码的 Redis 写法（读源码）', () => {
+  const source = stripComments(readFileSync(join(__dirname, 'verification.service.ts'), 'utf8'));
+  const methodBody = (signature: string) => {
+    const start = source.indexOf(signature);
+    expect(start).toBeGreaterThan(-1);
+    return source.slice(start, source.indexOf('\n  }', start));
+  };
+
+  it('发码：冷却键先占位，位置在动当日计数之前，不再先查冷却键', () => {
+    const body = methodBody('async sendPasswordResetCode(');
+
+    expect(body).toContain("this.redis.set(this.resetCooldownKey(userId), '1', 'EX', COOLDOWN_TTL, 'NX')");
+    expect(body.indexOf("COOLDOWN_TTL, 'NX')")).toBeLessThan(body.indexOf('this.redis.incr(dailyKey)'));
+    expect(body).not.toContain('this.redis.get(this.resetCooldownKey');
+  });
+
+  it('核销：连错计数与消费只在一段原子脚本里，不再读改写', () => {
+    const body = methodBody('async verifyPasswordResetCode(');
+
+    expect(body).toContain('this.redis.eval(RESET_CODE_VERIFY_SCRIPT, 1, key, code, String(MAX_ATTEMPTS))');
+    expect(body).toContain('this.redis.eval(EXISTS_AND_DELETE_SCRIPT, 1, key)');
+    expect(body).not.toContain('attempts += 1');
+    expect(body).not.toContain('this.redis.set(');
+    expect(body).not.toContain('this.redis.get(');
+    expect(body).not.toContain('JSON.parse');
   });
 });
 

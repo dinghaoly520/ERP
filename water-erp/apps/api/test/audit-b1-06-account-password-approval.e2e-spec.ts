@@ -4,6 +4,7 @@ import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
 import { compareSync, hashSync } from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+import type Redis from 'ioredis';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { VerificationService } from '../src/verification/verification.service';
@@ -18,7 +19,8 @@ process.env.PASSWORD_VIEW_SECRET ??= 'e2e-dummy-password-view-secret-0123456789a
 /**
  * 账号与密码审批（审计第 6 处，spec §3.6）端到端：真 AuthGuard + RolesGuard + ValidationPipe + Redis + Prisma。
  * 八段各对应一项：管理端九个端点只认 admin / 不许自审 / 供应商重置入口的公司校验与两个入口的对称 /
- * 忘记密码的身份证明 / 会话角色以库内为准 / 删账号 / 口令副本与资料密封 / 账号管理写动作留痕。
+ * 忘记密码的身份证明 / 会话角色以库内为准 / 删账号 / 口令副本与资料密封 / 账号管理写动作留痕；
+ * 末尾一段用真 Redis 钉住验证码在同刻并发下的三处口径（评审修复）。
  *
  * 夹具自给自足，不依赖种子：公司、账号、供应商、项目都带 `e2e-a06-` 前缀，beforeAll 开头与 afterAll
  * 用同一个清理函数按前缀清。姓名、手机号（139000010xx）、邮箱都是编的；短信通道必须是 console——
@@ -710,6 +712,124 @@ describe('账号与密码审批（审计第 6 处）(e2e)', () => {
 
       const after = await request(app.getHttpServer()).get('/api/auth/admin/password-reset-requests').set('Cookie', adminCookie).set('X-Portal', 'web');
       expect(after.body.some((r: { id: string }) => r.id === row.id)).toBe(false);
+    });
+  });
+
+  // 评审修复（2026-12-15）：冷却、连错计数、核销三处原先都是「先查后写」，同刻并发会漏——单测里的假 Redis 只是模拟，
+  // 这里用真 Redis 钉住。短信在通道层数；夹具账号专用、互不共用，免得 60 秒冷却和当日上限互相干扰。
+  describe('忘记密码验证码：同刻并发（真 Redis）', () => {
+    const RACE = {
+      send: { username: `${PREFIX}race-send`, phone: '13900001071' },
+      wrong: { username: `${PREFIX}race-wrong`, phone: '13900001072' },
+      consume: { username: `${PREFIX}race-consume`, phone: '13900001073' },
+      debug: { username: `${PREFIX}race-debug`, phone: '13900001074' },
+    };
+    const ids: Record<keyof typeof RACE, string> = { send: '', wrong: '', consume: '', debug: '' };
+    const codeKey = (id: string) => `verification:password-reset:${id}`;
+    const cooldownKey = (id: string) => `verification:cooldown:password-reset:${id}`;
+    type CodeRecord = { code: string; attempts: number };
+    const redis = () => app.get<Redis>('REDIS_CLIENT');
+    const readCode = async (id: string): Promise<CodeRecord | null> => {
+      const raw = await redis().get(codeKey(id));
+      return raw ? (JSON.parse(raw) as CodeRecord) : null;
+    };
+    /** 同一个来源 IP 发的匿名写请求——两个口各限 5 次/分/IP，一条用例连着打 5 次正好是上限；各用例的 IP 互不相干 */
+    const postFrom = (ip: string, path: string, body: object) =>
+      request(app.getHttpServer()).post(path).set('X-Portal', 'web').set('X-Forwarded-For', ip).send(body);
+    const submitWith = (ip: string, username: string, verificationCode: string) =>
+      postFrom(ip, '/api/auth/password-reset-requests', { username, verificationCode, newPassword: NEW_PASSWORD });
+    /** 通道层的发码计数：服务真的派发了几条短信（不依赖通道是哪一家） */
+    const smsSpy = () =>
+      jest
+        .spyOn(
+          (app.get(PasswordRequestsService) as unknown as {
+            verificationService: { sms: { send: (phone: string, code: string, scene: string) => Promise<unknown> } };
+          }).verificationService.sms,
+          'send',
+        )
+        .mockResolvedValue(undefined);
+    /** 发码不等短信回包就响应：等到验证码记录落库，把它读出来 */
+    const sendAndWait = async (ip: string, who: keyof typeof RACE): Promise<CodeRecord> => {
+      const res = await postFrom(ip, '/api/auth/password-reset-code', { username: RACE[who].username });
+      expect(res.status).toBe(200);
+      const record = await eventually(() => readCode(ids[who]), (r) => r !== null, `${who} 的验证码落库`);
+      return record as CodeRecord;
+    };
+
+    beforeAll(async () => {
+      for (const who of Object.keys(RACE) as Array<keyof typeof RACE>) {
+        ids[who] = await mkUser(RACE[who].username, 'staff', { phone: RACE[who].phone });
+      }
+    });
+
+    it('同一账号同刻发码 5 次：只发一条短信，当日额度只占 1 次', async () => {
+      const send = smsSpy();
+      try {
+        const responses = await Promise.all(
+          Array.from({ length: 5 }, () => postFrom('10.7.1.1', '/api/auth/password-reset-code', { username: RACE.send.username })),
+        );
+        expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+
+        // 发码不等短信回包就响应：等第一条发出去，再留一小段让其余请求走完，然后数总数（发的都是预留手机、场景是忘记密码）
+        await eventually(() => Promise.resolve(send.mock.calls.length), (n) => n >= 1, '第一条短信发出');
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(send.mock.calls).toEqual([[RACE.send.phone, expect.any(String), 'password_reset']]);
+
+        // 当日计数与冷却键：北京时间自然日；没占到冷却的请求不占额度
+        const day = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+        expect(await redis().get(`verification:daily:password-reset:${ids.send}:${day}`)).toBe('1');
+        expect(await redis().exists(cooldownKey(ids.send))).toBe(1);
+      } finally {
+        send.mockRestore();
+      }
+    });
+
+    it('同刻并发输错 5 次：验证码作废，之后正确的码也失效', async () => {
+      const sent = await sendAndWait('10.7.2.2', 'wrong');
+      const wrong = ['000000', '111111', '222222', '333333', '444444', '555555', '666666']
+        .filter((c) => c !== sent.code && c !== DEBUG_CODE)
+        .slice(0, 5);
+
+      const denied = await Promise.all(wrong.map((c) => submitWith('10.7.2.1', RACE.wrong.username, c)));
+      expect(denied.map((r) => [r.status, r.body.code])).toEqual(wrong.map(() => [400, 'CODE_INVALID_OR_EXPIRED']));
+
+      // 作废＝记录删掉（次数用完即删，不是打个标记）；换一个 IP 拿正确的码再来也不行
+      expect(await readCode(ids.wrong)).toBeNull();
+      const late = await submitWith('10.7.2.3', RACE.wrong.username, sent.code);
+      expect([late.status, late.body.code]).toEqual([400, 'CODE_INVALID_OR_EXPIRED']);
+      expect(await prisma.passwordResetRequest.count({ where: { matchedUserId: ids.wrong } })).toBe(0);
+    });
+
+    it('正确的码同刻提交两次：只成一次', async () => {
+      const sent = await sendAndWait('10.7.3.1', 'consume');
+
+      const pair = await Promise.all([
+        submitWith('10.7.3.2', RACE.consume.username, sent.code),
+        submitWith('10.7.3.3', RACE.consume.username, sent.code),
+      ]);
+      expect(pair.map((r) => r.status).sort()).toEqual([200, 400]);
+      expect(pair.find((r) => r.status === 400)?.body.code).toBe('CODE_INVALID_OR_EXPIRED');
+
+      expect(await readCode(ids.consume)).toBeNull();
+      expect(await prisma.passwordResetRequest.count({ where: { matchedUserId: ids.consume } })).toBe(1);
+    });
+
+    it('万能码同刻提交 5 次：只成一次', async () => {
+      await sendAndWait('10.7.4.1', 'debug');
+
+      // 提交口限 5 次/分/IP：分三个 IP 凑满 5 个同刻并发
+      const batch = await Promise.all([
+        submitWith('10.7.4.2', RACE.debug.username, DEBUG_CODE),
+        submitWith('10.7.4.2', RACE.debug.username, DEBUG_CODE),
+        submitWith('10.7.4.3', RACE.debug.username, DEBUG_CODE),
+        submitWith('10.7.4.3', RACE.debug.username, DEBUG_CODE),
+        submitWith('10.7.4.4', RACE.debug.username, DEBUG_CODE),
+      ]);
+      expect(batch.filter((r) => r.status === 200)).toHaveLength(1);
+      expect(batch.filter((r) => r.status === 400)).toHaveLength(4);
+
+      expect(await readCode(ids.debug)).toBeNull();
+      expect(await prisma.passwordResetRequest.count({ where: { matchedUserId: ids.debug } })).toBe(1);
     });
   });
 });
