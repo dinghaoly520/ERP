@@ -65,3 +65,58 @@ describe('AuthService.register 口令与用户名相同 → 拦截', () => {
     });
   });
 });
+
+/**
+ * 管理端注册不存口令副本（审计第 6 处 P5-2：副本仅限供应商账号）。
+ * 注册落库的 internal_user 此前也写 passwordVault；审核通过转成 leader/staff 时把发版前留下的副本清空。
+ * 副本的密钥由这组用例自己给：不配时加密函数恒返回空，测不出「写了」。
+ */
+describe('管理端注册不存口令副本', () => {
+  const ORIGINAL_SECRET = process.env.PASSWORD_VIEW_SECRET;
+  beforeAll(() => { process.env.PASSWORD_VIEW_SECRET = 'unit-test-view-secret'; });
+  afterAll(() => {
+    if (ORIGINAL_SECRET === undefined) delete process.env.PASSWORD_VIEW_SECRET;
+    else process.env.PASSWORD_VIEW_SECRET = ORIGINAL_SECRET;
+  });
+
+  const mkService = () => {
+    const prisma = {
+      user: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'u1', username: 'cgzx01a' }),
+        findUnique: jest.fn(),
+        update: jest.fn().mockResolvedValue({ id: 'u1', username: 'cgzx01a', role: 'staff', company: '某公司' }),
+      },
+      notification: { create: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({}) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+      registrationReview: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const verification = { verifyRegistrationCode: jest.fn().mockResolvedValue({ ok: true }) };
+    const companyScope = { resolveCompanyRecord: jest.fn().mockResolvedValue({ id: 'co-1', name: '四川水发勘测设计研究有限公司' }) };
+    const service = new AuthService(prisma as any, {} as any, verification as any, undefined, undefined, undefined, companyScope as any);
+    return { prisma, service };
+  };
+
+  it('register：账号落库不带口令副本', async () => {
+    const { prisma, service } = mkService();
+
+    await service.register({ ...dtoPayload } as RegisterDto);
+
+    const data = prisma.user.create.mock.calls[0][0].data;
+    expect(data.role).toBe('internal_user');
+    expect(data.passwordVault ?? null).toBeNull();
+    expect(data.passwordHash).toEqual(expect.any(String));
+  });
+
+  it('approveUser：激活时把发版前留下的口令副本清空', async () => {
+    const { prisma, service } = mkService();
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'u1', username: 'cgzx01a', displayName: '张三', company: '某公司', departmentName: '计划部',
+      phone: null, email: null, officeLocation: null, requestedRole: 'office', isActive: false,
+    });
+
+    await service.approveUser('u1', { id: 'adm-1' });
+
+    expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ isActive: true, role: 'staff', passwordVault: null });
+  });
+});

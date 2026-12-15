@@ -4,7 +4,6 @@ import { buildSessionMeta } from '../common/session-device.util';
 import { randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { compareSync, hashSync } from 'bcryptjs';
-import { encryptPasswordVault } from './password-vault.util';
 import { sealPii, openPii, openPiiForMask, blindIndexPii } from '../common/crypto/sm-field-crypto';
 import { NotificationService } from '../notification/notification.service';
 import { NotificationGateway } from '../notification/notification.gateway';
@@ -118,7 +117,7 @@ export class AuthService {
         companyId: companyRecord.id,
         officeLocation: dto.officeLocation,
         passwordHash: hashSync(dto.password, 10),
-        passwordVault: encryptPasswordVault(dto.password) ?? null,
+        // 不存口令副本（审计第 6 处 P5-2）：可恢复的副本只给供应商账号，工作人员口令只留哈希
         role: 'internal_user',
         isActive: false,
         requestedRole: dto.requestedRole,
@@ -467,7 +466,8 @@ export class AuthService {
     try {
       updated = await this.prisma.user.update({
         where: { id: userId },
-        data: { isActive: true, role: finalRole },
+        // 口令副本只给供应商账号：发版前注册的账号可能带着副本，转正时一并清空（审计第 6 处 P5-2）
+        data: { isActive: true, role: finalRole, passwordVault: null },
         select: { id: true, username: true, role: true, company: true },
       });
     } catch (e: any) {

@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException, Inject, forwardRef, Optional, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { compareSync, hashSync } from 'bcryptjs';
-import { encryptPasswordVault } from './password-vault.util';
+import { encryptPasswordVaultFor } from './password-vault.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { sealPii, openPii, openPiiForMask, blindIndexPii, isSealedFieldSm } from '../common/crypto/sm-field-crypto';
 import { PASSWORD_PATTERN, PASSWORD_POLICY_MESSAGE } from '../common/validators/password-strength';
@@ -139,7 +139,8 @@ export class PasswordRequestsService {
       data: { status: 'REJECTED', decisionNote: '已提交新的改密申请，本条自动关闭', reviewedAt: new Date() },
     });
     const created = await this.prisma.passwordChangeRequest.create({
-      data: { userId, requestedPasswordHash: hashSync(newPassword, 10), requestedPasswordVault: encryptPasswordVault(newPassword) ?? null },
+      // 口令副本只给供应商账号（审计第 6 处 P5-2）：其余角色只存哈希
+      data: { userId, requestedPasswordHash: hashSync(newPassword, 10), requestedPasswordVault: encryptPasswordVaultFor(user.role, newPassword) },
       select: { id: true, status: true, requestedAt: true },
     });
     // 提交通知（2026-10-22）：改密申请落账号管理·安全审批（admin），此前零通知——
@@ -289,7 +290,7 @@ export class PasswordRequestsService {
         applicantContact: sealedContact,
         matchedUserId: target.id,
         requestedPasswordHash: hashSync(input.newPassword, 10),
-        requestedPasswordVault: encryptPasswordVault(input.newPassword) ?? null,
+        requestedPasswordVault: encryptPasswordVaultFor(target.role, input.newPassword),
       },
       // 匿名响应不返回 matchedUserId，避免用接口枚举真实账号。
       select: { id: true, status: true, requestedAt: true },
@@ -510,7 +511,11 @@ export class PasswordRequestsService {
 
   /** 批准改密：新密码生效并吊销该账号全部 web 会话 */
   async approveChange(id: string, reviewerId: string) {
-    const req = await this.prisma.passwordChangeRequest.findUnique({ where: { id } });
+    // 带出申请人角色：口令副本只给供应商账号
+    const req = await this.prisma.passwordChangeRequest.findUnique({
+      where: { id },
+      include: { user: { select: { role: true } } },
+    });
     if (!req) throw new NotFoundException({ error: '申请不存在', code: 'NOT_FOUND' });
     if (req.status !== 'PENDING') throw new BadRequestException({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
     this.assertNotSelfReview(req.userId, reviewerId);
@@ -518,8 +523,11 @@ export class PasswordRequestsService {
       where: { id: req.userId },
       data: {
         passwordHash: req.requestedPasswordHash,
-        // 旧申请（无副本字段）不清空已有 vault；审批通过后保持「最新版可查看」
-        ...(req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {}),
+        // 口令副本只给供应商账号：供应商随申请里的副本更新（旧申请没有副本时不动已有的）；
+        // 其余角色显式置空——发版前的申请带着副本，批准时不能原样落回去
+        ...(req.user?.role === 'supplier'
+          ? (req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {})
+          : { passwordVault: null }),
         passwordChangedAt: new Date(), // R6 终审 P1-1：改密审批通过也须落戳（漏此路径 token_bid 旧会话残留 7 天）
         webSessionId: null,
         sessionMeta: Prisma.DbNull,
@@ -602,7 +610,10 @@ export class PasswordRequestsService {
       where: { id: req.matchedUserId },
       data: {
         passwordHash: req.requestedPasswordHash,
-        ...(req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {}),
+        // 口令副本只给供应商账号（审批守卫已带出账号角色），口径同批准改密
+        ...(req.matchedUser?.role === 'supplier'
+          ? (req.requestedPasswordVault ? { passwordVault: req.requestedPasswordVault } : {})
+          : { passwordVault: null }),
         passwordChangedAt: new Date(), // R6-5①：全命名空间旧 token 立即失效
         webSessionId: null,
         sessionMeta: Prisma.DbNull,

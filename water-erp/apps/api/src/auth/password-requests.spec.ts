@@ -12,6 +12,7 @@ import { PasswordRequestsController, RejectDto, SubmitResetDto } from './passwor
 import { PasswordRequestsService } from './password-requests.service';
 import { SupplierPasswordResetController } from './supplier-password-reset.controller';
 import { buildSupplierResetCompanyWhere } from './supplier-reset-scope.util';
+import { decryptPasswordVault, encryptPasswordVault } from './password-vault.util';
 
 /** 查无账号 / 不符合申请条件 / 验证码不对——提交重置时是同一个响应（防账号枚举） */
 const RESET_CODE_FAILURE = {
@@ -722,5 +723,136 @@ describe('六个审批动作都留审计', () => {
     const [args] = prisma.auditLog.create.mock.calls.slice(-1)[0];
     expect(args.data).toMatchObject({ userId: 'adm-1', action, details: { requestId } });
     expect(JSON.stringify(args.data.details)).not.toMatch(/password|hash|vault|口令|密码/i);
+  });
+});
+
+/**
+ * 口令副本只给供应商账号（审计第 6 处 P5-2）：此前改密、忘记密码的提交与审批对任何角色都存副本，
+ * admin 能原样查看工作人员的口令。现在只有供应商账号存；审批通过时把非供应商账号的副本显式置空
+ * （发版前留下的也一并清掉）。副本的密钥由这组用例自己给：不配时加密函数恒返回空，测不出「写了」。
+ */
+describe('口令副本仅限供应商账号', () => {
+  const INTERNAL = ['admin', 'leader', 'staff', 'bid_host', 'bid_expert'];
+  const ORIGINAL_SECRET = process.env.PASSWORD_VIEW_SECRET;
+  beforeAll(() => { process.env.PASSWORD_VIEW_SECRET = 'unit-test-view-secret'; });
+  afterAll(() => {
+    if (ORIGINAL_SECRET === undefined) delete process.env.PASSWORD_VIEW_SECRET;
+    else process.env.PASSWORD_VIEW_SECRET = ORIGINAL_SECRET;
+  });
+
+  const mkChange = (role: string) => {
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ passwordHash: hashSync('Old1234', 4), username: 'cgzx05', role, companyId: 'co1' }),
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      passwordChangeRequest: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        create: jest.fn().mockResolvedValue({ id: 'pc-1', status: 'PENDING', requestedAt: new Date() }),
+        findUnique: jest.fn(),
+        update: jest.fn().mockResolvedValue({ id: 'pc-1', status: 'APPROVED' }),
+      },
+      notification: { create: jest.fn().mockResolvedValue({}) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const service = new PasswordRequestsService(prisma as any, {} as any);
+    return { prisma, service };
+  };
+
+  it.each(INTERNAL)('%s 账号提交改密申请 → 不存口令副本', async (role) => {
+    const { prisma, service } = mkChange(role);
+
+    await service.submitChange('u1', 'Old1234', 'New12345');
+
+    expect(prisma.passwordChangeRequest.create.mock.calls[0][0].data).toMatchObject({ requestedPasswordVault: null });
+  });
+
+  it('供应商账号提交改密申请 → 存口令副本', async () => {
+    const { prisma, service } = mkChange('supplier');
+
+    await service.submitChange('u1', 'Old1234', 'New12345');
+
+    expect(decryptPasswordVault(prisma.passwordChangeRequest.create.mock.calls[0][0].data.requestedPasswordVault)).toBe('New12345');
+  });
+
+  it.each(INTERNAL)('批准 %s 账号的改密申请 → 口令副本显式置空（发版前留下的副本一并清掉）', async (role) => {
+    const { prisma, service } = mkChange(role);
+    prisma.passwordChangeRequest.findUnique.mockResolvedValue({
+      id: 'pc-1', userId: 'u1', status: 'PENDING',
+      requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: encryptPasswordVault('New12345'), user: { role },
+    });
+
+    await service.approveChange('pc-1', 'adm-1');
+
+    expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ passwordHash: 'x'.repeat(60), passwordVault: null });
+  });
+
+  it('批准供应商账号的改密申请 → 副本随新密码更新', async () => {
+    const { prisma, service } = mkChange('supplier');
+    prisma.passwordChangeRequest.findUnique.mockResolvedValue({
+      id: 'pc-1', userId: 'sup1', status: 'PENDING',
+      requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: encryptPasswordVault('New12345'), user: { role: 'supplier' },
+    });
+
+    await service.approveChange('pc-1', 'adm-1');
+
+    expect(decryptPasswordVault(prisma.user.update.mock.calls[0][0].data.passwordVault)).toBe('New12345');
+  });
+
+  it('供应商的旧改密申请没有副本 → 批准时不动账号上已有的副本（供应商侧行为不变）', async () => {
+    const { prisma, service } = mkChange('supplier');
+    prisma.passwordChangeRequest.findUnique.mockResolvedValue({
+      id: 'pc-1', userId: 'sup1', status: 'PENDING',
+      requestedPasswordHash: 'x'.repeat(60), requestedPasswordVault: null, user: { role: 'supplier' },
+    });
+
+    await service.approveChange('pc-1', 'adm-1');
+
+    expect(prisma.user.update.mock.calls[0][0].data).not.toHaveProperty('passwordVault');
+  });
+
+  const submitResetFor = async (target: unknown) => {
+    const { prisma, service } = mkReset({ users: [target] });
+    await service.submitReset({ username: 'cgzx05', verificationCode: '123456', newPassword: 'New12345' });
+    return prisma.passwordResetRequest.create.mock.calls[0][0].data;
+  };
+
+  it.each(INTERNAL)('%s 账号提交忘记密码申请 → 不存口令副本', async (role) => {
+    expect(await submitResetFor(resetTarget({ role }))).toMatchObject({ requestedPasswordVault: null });
+  });
+
+  it('供应商账号提交忘记密码申请 → 存口令副本', async () => {
+    const data = await submitResetFor(supplierTarget());
+
+    expect(decryptPasswordVault(data.requestedPasswordVault)).toBe('New12345');
+  });
+
+  it.each(INTERNAL)('批准 %s 账号的忘记密码申请 → 口令副本显式置空', async (role) => {
+    const { prisma, service } = mkReview(supplierResetRow(null, {
+      matchedUserId: 'u1', matchedUser: { role }, requestedPasswordVault: encryptPasswordVault('New12345'),
+    }));
+
+    await service.approveReset('pr-1', ADMIN);
+
+    expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ passwordVault: null });
+  });
+
+  it('批准供应商账号的忘记密码申请 → 副本随新密码写入', async () => {
+    const { prisma, service } = mkReview(supplierResetRow({ companyId: 'co-a', companyLinks: [] }, {
+      requestedPasswordVault: encryptPasswordVault('New12345'),
+    }));
+
+    await service.approveReset('pr-1', ADMIN, 'supplier');
+
+    expect(decryptPasswordVault(prisma.user.update.mock.calls[0][0].data.passwordVault)).toBe('New12345');
+  });
+
+  it('供应商的旧忘记密码申请没有副本 → 批准时不动账号上已有的副本', async () => {
+    const { prisma, service } = mkReview(supplierResetRow({ companyId: 'co-a', companyLinks: [] }, { requestedPasswordVault: null }));
+
+    await service.approveReset('pr-1', ADMIN, 'supplier');
+
+    expect(prisma.user.update.mock.calls[0][0].data).not.toHaveProperty('passwordVault');
   });
 });
