@@ -11,6 +11,8 @@ import { resolve } from 'node:path';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { processFile } from '../ai-bid-analysis/utils/file-processor';
 import { readFile } from 'node:fs/promises';
+import { OCR_SOURCES } from './ocr-sources';
+import { OCR_UNLIMITED_PAGES } from './ocr.service';
 import { TenderTextService } from './tender-text.service';
 
 const processFileMock = jest.mocked(processFile);
@@ -178,7 +180,14 @@ describe('TenderTextService getTenderTextByPmiItem（PMI 主键入口，2026-12-
     expect(r).toEqual({ text: '现算正文', fileName: 'tender.docx', attachmentId: 'a1' });
     // 落盘路径只出自 resolveLocalAttachmentPath：uploads/<对象键>
     expect(readFileMock).toHaveBeenCalledWith(resolve(process.cwd(), 'uploads', 'project-management', 'tender.docx'));
-    expect(processFileMock).toHaveBeenCalledWith(expect.anything(), expect.any(Buffer), 'tender.docx');
+    // 调识别带来源与文档名（直接调 processFile 的另传 docName，登记处 local-ai/ocr-sources.ts）；页数不设上限
+    expect(processFileMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Buffer),
+      'tender.docx',
+      OCR_UNLIMITED_PAGES,
+      { source: OCR_SOURCES.scoreStandard, docName: 'tender.docx' },
+    );
     expect(prisma.attachment.update).toHaveBeenCalledWith({
       where: { id: 'a1' },
       data: { extractedText: '现算正文', extractedTextAt: expect.any(Date) },

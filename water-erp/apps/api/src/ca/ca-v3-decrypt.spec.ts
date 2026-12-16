@@ -251,15 +251,16 @@ describe('opening-package v3 + 解密上传 P7 证明（Task9）', () => {
         create: expect.objectContaining({ customFields: { projectManager: '张三', warrantyMonths: '24' } }),
         update: expect.objectContaining({ customFields: { projectManager: '张三', warrantyMonths: '24' } }),
       }));
+      // 监督日志的动作名按采购方式取词（术语基线第 2 节）：本组夹具的项目是询比采购，写「响应文件解密」；招标方式才是「标书解密」
       expect(prisma.tx.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({ action: '标书解密', riskFlag: '无' }),
+        data: expect.objectContaining({ action: '响应文件解密', riskFlag: '无' }),
       }));
       expect(gw.notifyOpeningRecordUpdated).toHaveBeenCalledWith('proj-1', expect.objectContaining({
         recordId: 'rec-ws',
         customFields: { projectManager: '张三', warrantyMonths: '24' },
       }));
       expect(gw.notifySupervisionLog).toHaveBeenCalledWith('proj-1', expect.objectContaining({
-        action: '标书解密',
+        action: '响应文件解密',
         riskFlag: '无',
       }));
     });
@@ -325,13 +326,13 @@ describe('opening-package v3 + 解密上传 P7 证明（Task9）', () => {
       }));
       expect(prisma.tx.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
-          action: '标书解密',
+          action: '响应文件解密',
           riskFlag: '中',
           result: expect.stringContaining('项目经理'),
         }),
       }));
       expect(gw.notifySupervisionLog).toHaveBeenCalledWith('proj-1', expect.objectContaining({
-        action: '标书解密',
+        action: '响应文件解密',
         riskFlag: '中',
         result: expect.stringContaining('rogueKey'),
       }));
@@ -366,13 +367,13 @@ describe('opening-package v3 + 解密上传 P7 证明（Task9）', () => {
       }));
       expect(prisma.tx.bidSupervisionLog.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
-          action: '标书解密',
+          action: '响应文件解密',
           riskFlag: '中',
           result: expect.stringContaining('附加唱标项数据格式无效'),
         }),
       }));
       expect(gw.notifySupervisionLog).toHaveBeenCalledWith('proj-1', expect.objectContaining({
-        action: '标书解密',
+        action: '响应文件解密',
         riskFlag: '中',
         result: expect.stringContaining('附加唱标项数据格式无效'),
       }));
