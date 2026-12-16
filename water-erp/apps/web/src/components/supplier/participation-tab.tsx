@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FileCheck2, AlertTriangle, ShieldAlert } from "lucide-react";
 import { getSupplierParticipation, type ParticipationView } from "@/lib/api/supplier";
 
-const TRACK_LABEL: Record<string, string> = { INTENT: '公开意向', RSVP: '邀请回执' };
+const TRACK_LABEL: Record<string, string> = { INTENT: '拟参与', RSVP: '邀请回执' };
 
 export function ParticipationTab({ supplierId }: { supplierId: string }) {
   const [data, setData] = useState<ParticipationView | null>(null);
@@ -90,18 +90,18 @@ export function ParticipationTab({ supplierId }: { supplierId: string }) {
       <div className="mt-4 neu-card-static !rounded-2xl p-4">
         <div className="mb-3 flex items-center gap-2">
           <FileCheck2 size={14} className="text-[var(--accent)]" />
-          <h4 className="text-sm font-semibold text-[var(--foreground)]">参与意向记录</h4>
+          <h4 className="text-sm font-semibold text-[var(--foreground)]">拟参与记录</h4>
           <span className="neu-tab-count ml-auto">{data.intents.length} 条</span>
         </div>
         {data.intents.length === 0 ? (
-          <p className="py-4 text-center text-xs text-[var(--muted-foreground)]">暂无公开项目参与意向</p>
+          <p className="py-4 text-center text-xs text-[var(--muted-foreground)]">暂无公开项目拟参与记录</p>
         ) : (
           <div className="flex flex-col gap-1.5">
             {data.intents.map((it, i) => (
               <div key={i} className="flex items-center justify-between gap-2 rounded-[8px] bg-[var(--surface)] px-3 py-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-[var(--foreground)]" title={it.projectName}>{it.projectName}</p>
-                  <p className="text-[11px] text-[var(--muted-foreground)]">{it.projectCode} · 确认于 {new Date(it.confirmedAt).toLocaleString('zh-CN')}</p>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">{it.projectCode} · 确认参与于 {new Date(it.confirmedAt).toLocaleString('zh-CN')}</p>
                 </div>
                 {it.submitted ? (
                   <span className="shrink-0 rounded-[6px] bg-[rgba(92,181,150,0.12)] px-2 py-0.5 text-[11px] font-semibold text-[rgba(78,150,124,1)]">已投递</span>

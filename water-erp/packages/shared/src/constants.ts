@@ -109,6 +109,17 @@ export const DECRYPT_LABEL: Record<string, string> = {
   DANGER: '异常',
 };
 
+/* ── 投递状态（名册行 BidSupplier.submitStatus 的出字）── */
+
+/** 键＝库里的原值，值＝界面出字。这一列是 text，存的中文字符串同时被当枚举在比——产品代码只写三个值：
+ *  建行默认「待提交」、投递成功「已提交」、撤回「已撤回」；原值里的「提交」对用户按「投递」出字（术语基线 3.4）。
+ *  只用于显示：已投递家数、解密资格、颜色这些判断一律仍比原值，别拿标签去比；没登记的值由调用方回落原值。 */
+export const BID_SUBMIT_STATUS_LABEL: Record<string, string> = {
+  '待提交': '未投递',
+  '已提交': '已投递',
+  '已撤回': '已撤回',
+};
+
 /* ── 评价等级 ── */
 
 export const LEVEL_COLOR: Record<string, string> = {

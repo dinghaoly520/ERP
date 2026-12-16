@@ -806,7 +806,7 @@ let bp: BidProjectRef | undefined = ref ? { ...ref, publishTime: null } : undefi
                         {displayRows.map((r) => {
                           const tone = r.submitted ? 'success' : r.withdrawn ? 'warning' : 'muted';
                           const label = r.submitted ? '已投递' : r.withdrawn ? '已撤回' : '未投递';
-                          const rsvpLabel = r.rsvpStatus === 'ACCEPTED' ? '参加' : r.rsvpStatus === 'DECLINED' ? '无法参加' : '未回执';
+                          const rsvpLabel = r.rsvpStatus === 'ACCEPTED' ? '参加' : r.rsvpStatus === 'DECLINED' ? '拒绝' : '未回执';
                           const rsvpTone = r.rsvpStatus === 'ACCEPTED' ? 'success' : r.rsvpStatus === 'DECLINED' ? 'danger' : 'muted';
                           const downloaded = r.downloadStatus === '已下载';
                           return (

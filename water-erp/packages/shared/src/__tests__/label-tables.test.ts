@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PMI_STAGE_LABEL, ROLE_LABEL, PROJECT_MANAGEMENT_STATUS_LABEL, CONTRACT_STATUS_LABEL, STAGE_LABEL,
-  NOTIFICATION_LABEL,
+  NOTIFICATION_LABEL, BID_SUBMIT_STATUS_LABEL,
 } from '../constants';
 import { renderNotificationPayload } from '../notification-registry';
 
@@ -55,4 +55,9 @@ test('通知注册表 2026-12-14 裁定：连续拒绝预警、评标重开、�
     projectId: 'p3', projectName: '无方式', closesAt: '10:30',
   });
   assert.match(fallback!.content, /按采购文件规定处理/);
+});
+
+test('投递状态出字：库里的原值「待提交／已提交／已撤回」显示为「未投递／已投递／已撤回」（键＝原值）', () => {
+  // 名册行 BidSupplier.submitStatus 是 text 列，原值同时被当枚举在比——这张表只管出字，整表钉死
+  assert.deepEqual(BID_SUBMIT_STATUS_LABEL, { 待提交: '未投递', 已提交: '已投递', 已撤回: '已撤回' });
 });

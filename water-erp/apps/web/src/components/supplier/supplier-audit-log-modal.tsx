@@ -286,7 +286,7 @@ export function SupplierAuditLogModal({ onClose, companyId }: { onClose: () => v
 
         {/* 列表（按天分组） */}
         {loading ? (
-          <div className="py-12 text-center text-sm text-[var(--muted-foreground)]">加载中...</div>
+          <div className="py-12 text-center text-sm text-[var(--muted-foreground)]">加载中…</div>
         ) : items.length === 0 ? (
           <div className="py-12 text-center text-sm text-[var(--muted-foreground)]">暂无操作历史</div>
         ) : (
