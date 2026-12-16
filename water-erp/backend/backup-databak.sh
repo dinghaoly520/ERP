@@ -12,6 +12,7 @@
 #   - 数据盘、备份盘任一没挂上就不备份：不拿系统盘上的空目录当备份盘。
 #   - MinIO 的账号、口令从 .env.backend 读，按变量名传给容器，不出现在命令行里。
 #   - 同一时间只跑一轮。
+#   - 私钥目录找不到就停（这一份丢了补不回来）；附件目录找不到就跳过，末行带出「没备份：附件目录」。
 #   - 失败只记日志、退出码记 1，没有别的告警渠道——要看结果查日志末行。
 #
 # 自测：bash backend/backup-databak.selftest.sh（改过本文件之后跑一遍）。
@@ -26,6 +27,7 @@ MINIO_URL="${MINIO_URL:-http://127.0.0.1:9000}"
 LOG_FILE="${LOG_FILE:-/var/log/water-erp-backup.log}"
 LOCK_FILE="${LOCK_FILE:-/var/lock/water-erp-backup.lock}"
 DRY=0
+SKIPPED=""                                      # 这一轮跳过没备的目录（叫法），末行带出来
 
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1"; }
 die() { log "备份失败｜$1"; exit 1; }
@@ -62,10 +64,14 @@ backup_minio() {
     mc mirror --overwrite src /backup >/dev/null; rc=$?; mc alias rm src >/dev/null; exit $rc'
 }
 
-# copy_tree <叫法> <源目录> <目标目录>：增量复制，不删目标里已有的文件；源目录不存在就记一句跳过
+# copy_tree <叫法> <源目录> <目标目录> [必须]：增量复制，不删目标里已有的文件。
+#   源目录不存在：带「必须」就停（这一份丢了补不回来，不能报成功）；不带就跳过并记一笔，末行带出「没备份：<叫法>」
 copy_tree() {
-    local name="$1" src="$2" dst="$3"
-    if [ ! -d "$src" ]; then log "跳过｜$name：目录不存在（$src）"; return 0; fi
+    local name="$1" src="$2" dst="$3" must="${4:-}"
+    if [ ! -d "$src" ]; then
+        [ -z "$must" ] || die "${name}不存在（$src）"
+        log "跳过｜$name：目录不存在（$src）"; SKIPPED="${SKIPPED:+$SKIPPED、}$name"; return 0
+    fi
     run mkdir -p "$dst" || die "复制$name出错"
     run cp -au "$src/." "$dst/" || die "复制$name出错"
     log "$name｜备份盘上 $(nfiles "$dst") 个文件"
@@ -103,10 +109,10 @@ main() {
     export MINIO_ACCESS_KEY="$ak" MINIO_SECRET_KEY="$sk"
     backup_minio || die "MinIO 镜像出错"
     log "MinIO 镜像｜备份盘上 $(nfiles "$BAK_DIR/water-erp/minio") 个文件"
-    copy_tree "私钥目录" "$APP_HOME/data/api-data" "$BAK_DIR/water-erp/api-data"
+    copy_tree "私钥目录" "$APP_HOME/data/api-data" "$BAK_DIR/water-erp/api-data" 必须
     copy_tree "附件目录" "$DATA_DIR/water-erp/api-uploads" "$BAK_DIR/water-erp/api-uploads"
     copy_config || die "复制部署配置出错"
-    log "备份完成｜MinIO 对象 $(nfiles "$BAK_DIR/water-erp/minio")｜附件文件 $(nfiles "$BAK_DIR/water-erp/api-uploads")｜耗时 $SECONDS 秒"
+    log "备份完成｜MinIO 对象 $(nfiles "$BAK_DIR/water-erp/minio")｜附件文件 $(nfiles "$BAK_DIR/water-erp/api-uploads")｜耗时 $SECONDS 秒${SKIPPED:+｜没备份：$SKIPPED}"
 }
 
 main "$@"

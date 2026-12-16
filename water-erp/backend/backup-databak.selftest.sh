@@ -141,6 +141,8 @@ check "部署配置的副本（编排、env 两个文件）" 2 "$(nfiles "$BAK/w
 check "编排副本的文件名保留" 在 "$(is_there "$BAK/water-erp/config/docker-compose.backend-run.yml")"
 check "env 副本的文件名保留" 在 "$(is_there "$BAK/water-erp/config/.env.backend")"
 last_starts "末行汇报数量" "$OUT" "备份完成｜MinIO 对象 2｜附件文件 1｜"
+tail -n 1 "$OUT" >"$C/last.txt"
+lacks_text "两样都备了，末行不带「没备份」" "$C/last.txt" "没备份"
 
 # ══ 4 只增不删（接着用例 3 的目录）═══════════════════════════════════════════
 say "4 只增不删：源里删掉的留在备份里，改掉的更新，新写的补上（接着用例 3 的目录）"
@@ -256,6 +258,28 @@ run_backup bash "$SCRIPT" --dryrun --stdout 9>&-
 check_rc "不认识的参数" 1
 check "没有调用 docker" 不在 "$(is_there "$DLOG")"
 check "备份盘上没有建任何东西" 不在 "$(is_there "$BAK/water-erp")"
+
+# ══ 15 私钥目录不存在 ════════════════════════════════════════════════════════
+say "15 私钥目录不存在：停下——这一份丢了补不回来，不能报成功"
+new_case 15
+rm -rf "$APP/data"
+run_backup bash "$SCRIPT" --stdout 9>&-
+check_rc "私钥目录不存在" 1
+has_text "输出说明是私钥目录不存在" "$OUT" "备份失败｜私钥目录不存在（$APP/data/api-data）"
+lacks_text "没有谎报完成" "$OUT" "备份完成"
+
+# ══ 16 附件目录不存在 ════════════════════════════════════════════════════════
+say "16 附件目录不存在（迁移之前会这样）：其余照备，末行带出没备的那一项"
+new_case 16
+rm -rf "$DATA/water-erp"
+run_backup bash "$SCRIPT" --stdout 9>&-
+check_rc "附件目录不存在" 0
+has_text "日志里说明跳过了哪一项" "$OUT" "跳过｜附件目录：目录不存在（$DATA/water-erp/api-uploads）"
+check "MinIO 照备了" 2 "$(nfiles "$BAK/water-erp/minio")"
+check "私钥目录照备了" 在 "$(is_there "$BAK/water-erp/api-data/admin-keystore/k1.pem")"
+last_starts "末行照常以数量开头" "$OUT" "备份完成｜MinIO 对象 2｜附件文件 0｜"
+tail -n 1 "$OUT" >"$C/last.txt"
+has_text "末行带出没备份的那一项" "$C/last.txt" "｜没备份：附件目录"
 
 printf '\n自测通过：%d 项，失败 %d 项\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
