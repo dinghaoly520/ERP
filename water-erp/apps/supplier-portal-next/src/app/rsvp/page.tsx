@@ -139,14 +139,14 @@ function RsvpInner() {
               )}
 
               {/* 已回执 / 提交后：展示结果（2026-10-21 回执一次性锁定：确认/拒绝仅可提交
-                  一次，供应商不可自行变更——如需调整请联系采购方，由工作人员走留痕的代变更） */}
+                  一次，供应商不可自行变更——如需调整请联系采购人，由经办人走留痕的代变更） */}
               {(done || view.status !== "PENDING") && (
                 <div className={`rv-done ${done?.status === "DECLINED" || view.status === "DECLINED" ? "is-declined" : "is-accepted"}`}>
                   <div className="rv-done-badge">
                     {(done?.status || view.status) === "ACCEPTED" ? "✓ 已确认参加" : "✕ 已拒绝参加"}
                   </div>
                   <p className="rv-done-meta">
-                    {/* 回执号=供应商自答凭证（2026-10-21 用户口径）：采购方代回应/代变更的行不展示；
+                    {/* 回执号=供应商自答凭证（2026-10-21 用户口径）：采购人代回应/代变更的行不展示；
                         自答后即时反馈（done）恒为 SUPPLIER，不受此条件影响 */}
                     {(view.respondentType ?? (done ? "SUPPLIER" : null)) !== "STAFF" && (
                       <>回执号 <strong>#{done?.rsvpNo || "—"}</strong>
@@ -160,15 +160,15 @@ function RsvpInner() {
                         : "—"}
                   </p>
                   {/* 代变更场景（2026-10-21 用户口径：原回执不覆盖、一并记录）：
-                      展示本人的自答时刻与原选择 + 采购方变更时刻 */}
+                      展示本人的自答时刻与原选择 + 采购人变更时刻 */}
                   {(view.respondentType ?? (done ? "SUPPLIER" : null)) === "STAFF" && view.supplierRespondedAt && (
                     <p className="rv-done-meta">
                       您于 {new Date(view.supplierRespondedAt).toLocaleString("zh-CN")} 回执
                       「{view.supplierStatus === "ACCEPTED" ? "确认参加" : "拒绝参加"}」，
-                      采购方于 {view.respondedAt ? new Date(view.respondedAt).toLocaleString("zh-CN") : "—"} 将其变更为当前状态
+                      采购人于 {view.respondedAt ? new Date(view.respondedAt).toLocaleString("zh-CN") : "—"} 将其变更为当前状态
                     </p>
                   )}
-                  <p className="rv-hint">回执已提交，不可变更。如有疑问请联系采购方（四川水发集团采购中心）。</p>
+                  <p className="rv-hint">回执已提交，不可变更。如有疑问请联系采购人（四川水发集团采购中心）。</p>
                 </div>
               )}
               {!view.expired && view.status === "PENDING" && !done && (
@@ -179,7 +179,7 @@ function RsvpInner() {
                     <button type="button" className="rv-btn rv-btn--decline" disabled={submitting} onClick={() => submit("DECLINED")}>拒绝参加</button>
                   </div>
                   <label className="rv-note-label">备注（选填，如档期冲突、资质说明等）</label>
-                  <textarea className="rv-note" rows={3} maxLength={500} placeholder="可补充说明，便于采购方了解情况…" value={note} onChange={(e) => setNote(e.target.value)} />
+                  <textarea className="rv-note" rows={3} maxLength={500} placeholder="可补充说明，便于采购人了解情况…" value={note} onChange={(e) => setNote(e.target.value)} />
                   <p className="rv-privacy">本链接仅贵司有效，24小时内有效；您的选择将被记录，逾期未点击视为自动放弃。</p>
                 </div>
               )}

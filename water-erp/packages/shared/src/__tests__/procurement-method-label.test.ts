@@ -2,7 +2,20 @@
 // bug#73 词表锁——判定逻辑与词汇域变化必须在此显式变更（生产 distinct 核对后并入）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tenderDocumentLabel, bidDocumentLabel, decryptFaultDocumentLabels, LEGAL_TENDER_METHODS, KNOWN_NON_TENDER_METHODS } from '../procurement-method-label';
+import { tenderDocumentLabel, bidDocumentLabel, decryptFaultDocumentLabels, isLegalTenderMethod, LEGAL_TENDER_METHODS, KNOWN_NON_TENDER_METHODS } from '../procurement-method-label';
+
+test('isLegalTenderMethod：只有两个法定招标方式为真，其余（非招标、变体、空）为假；与两个取词函数同口径', () => {
+  for (const m of LEGAL_TENDER_METHODS) {
+    assert.equal(isLegalTenderMethod(m), true, m);
+    assert.equal(bidDocumentLabel(m), '标书', m);
+    assert.equal(tenderDocumentLabel(m), '招标文件', m);
+  }
+  for (const m of [...KNOWN_NON_TENDER_METHODS, '邀请招标（二次）', '', null, undefined]) {
+    assert.equal(isLegalTenderMethod(m), false, String(m));
+    assert.equal(bidDocumentLabel(m), '响应文件', String(m));
+    assert.equal(tenderDocumentLabel(m), '采购文件', String(m));
+  }
+});
 
 test('法定招标方式 → 招标文件（裁定#3：邀请招标显法定名）', () => {
   for (const m of LEGAL_TENDER_METHODS) {

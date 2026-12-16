@@ -277,11 +277,11 @@ test('页面接线：「刷新」与初始加载走同一段加载，该拦的�
     assert.equal(submitSrc.split(once).length - 1, 1, `只有一处：${once}`);
   }
   // 意向闸提示全页两处：加载段里的意向闸，和提交时后端拒绝（INTENT_REQUIRED）的提示——加载代码里只能有前一处
-  const intentToastLoad = 'toast.warning(`请先确认拟参与，再投递${bidDocumentLabel(p?.procurementMethod)}`);';
-  const intentToastSubmit = 'toast.warning(`请先确认拟参与，再投递${bidDocumentLabel(project?.procurementMethod)}`);';
+  const intentToastLoad = 'toast.warning(`请先确认参与，再投递${bidDocumentLabel(p?.procurementMethod)}`);';
+  const intentToastSubmit = 'toast.warning(`请先确认参与，再投递${bidDocumentLabel(project?.procurementMethod)}`);';
   const loadCode = submitSrc.slice(sharedLoadStart, submitSrc.indexOf(RETRY_END, retryStart));
   assert.equal(loadCode.split(intentToastLoad).length - 1, 1, '加载代码里意向闸提示只有一处');
-  assert.equal(submitSrc.split('toast.warning(`请先确认拟参与，再投递${bidDocumentLabel(').length - 1, 2, '全页只有意向闸与提交时的后端拒绝提示两处');
+  assert.equal(submitSrc.split('toast.warning(`请先确认参与，再投递${bidDocumentLabel(').length - 1, 2, '全页只有意向闸与提交时的后端拒绝提示两处');
   assert.equal(submitSrc.split(intentToastSubmit).length - 1, 1, '提交时后端拒绝提示只有一处');
   // 共用段是两条路径 try 块里的最后一步：被闸拦下（已提示并弹回详情页）之后，调用方没有别的步骤可走
   for (const [name, code, call] of [['初始加载', initialLoad, INITIAL_CALL], ['「刷新」', retryLoad, RETRY_CALL]] as const) {

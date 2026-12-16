@@ -27,7 +27,7 @@ import { ProjectNotFound, PROJECT_LIST_HREF } from "@/components/project-not-fou
 import { SpButton, SpInput, SpDialog, LoadingBlock } from "@/components/ui";
 import { HelpTip } from "@/components/help-tip";
 import { ServerClock } from "@/components/server-clock";
-import { STAGE_LABEL, bidDocumentLabel, serverNowMs, tenderDocumentLabel } from "@water-erp/shared";
+import { STAGE_LABEL, bidDocumentLabel, serverNowMs, tenderDocumentLabel, isLegalTenderMethod } from '@water-erp/shared';
 import { userFacingMessage } from '@water-erp/client';
 import "@/styles/pages/bids.css";
 
@@ -52,9 +52,9 @@ function BAlert({ type, title, children, style }: {
 
 const STAGES = ["DOWNLOAD", "SUBMIT", "OPENING", "EVALUATING", "ARCHIVED"] as const;
 // X-P2-03：label 收敛 @water-erp/shared STAGE_LABEL（消除「已归档/资料归档」漂移），补 ABORTED（流标徽标不再空白）
-const stageMap: Record<string, { label: string; color: string; guide: (tenderDoc: string, bidDoc: string) => string }> = {
+const stageMap: Record<string, { label: string; color: string; guide: (tenderDoc: string, bidDoc: string, isTender: boolean) => string }> = {
   DOWNLOAD: { label: STAGE_LABEL.DOWNLOAD, color: "var(--bid-stage-download)", guide: (t) => `可下载${t}、查看项目范围与资格要求，提前准备投标材料。` },
-  SUBMIT: { label: STAGE_LABEL.SUBMIT, color: "var(--bid-stage-submit)", guide: (_t, b) => `${b}已开放投递，请在投标截止时间前完成${b === "标书" ? "标书文件" : b}加密上传与投递。` },
+  SUBMIT: { label: STAGE_LABEL.SUBMIT, color: "var(--bid-stage-submit)", guide: (_t, b, isTender) => `${b}已开放投递，请在投标截止时间前完成${isTender ? "标书文件" : b}加密上传与投递。` },
   OPENING: { label: STAGE_LABEL.OPENING, color: "var(--bid-stage-opening)", guide: () => "项目已进入开标流程，届时可在线参与开标确认，核实开标信息。" },
   EVALUATING: { label: STAGE_LABEL.EVALUATING, color: "var(--bid-stage-evaluating)", guide: (_t, b) => `评标委员会正在对${b}进行综合评审，请耐心等候评标结果。` },
   ABORTED: { label: STAGE_LABEL.ABORTED, color: "var(--danger)", guide: () => "本项目已流标，请留意平台后续公告或联系采购中心。" },
@@ -590,7 +590,7 @@ function BidDetailInner() {
                   </div>
                   <div className="stage-msg" style={{ "--sc": stageMap[project.stage]?.color || "var(--brand)" } as React.CSSProperties}>
                     <span className="sm-badge"><span className="sm-dot" />{stageMap[project.stage]?.label}</span>
-                    <span className="sm-text">{stageMap[project.stage]?.guide(tenderDoc, bidDocName) || ""}</span>
+                    <span className="sm-text">{stageMap[project.stage]?.guide(tenderDoc, bidDocName, isLegalTenderMethod(project.procurementMethod)) || ""}</span>
                   </div>
                 </div>
               )}

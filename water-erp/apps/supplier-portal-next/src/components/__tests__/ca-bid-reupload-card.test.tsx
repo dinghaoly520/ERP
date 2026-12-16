@@ -403,7 +403,7 @@ test('开标大厅：操作行允许换行，原因说明占满一行、排在�
   const page = readHallPage();
   const mount = "{isOpening && (record?.submitted as any)?.envelopeVersion === 'dual-v3'"
     + " && String(decryptStatus).toUpperCase() === 'DANGER' && ("
-    + ' <CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} onReuploaded={() => refresh()} />';
+    + ' <CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} procurementMethod={project?.procurementMethod} onReuploaded={() => refresh()} />';
   assert.equal(count(page, mount), 1, '挂载点与出现条件都没动（多传了一样：「刷新」点了几次）');
   assert.equal(count(page, '<CaBidReuploadCard '), 1, '大厅页只在这一处挂它');
 });
@@ -412,7 +412,7 @@ test('开标大厅：卡片右上角的「刷新」每点一次，补传入口�
   // 2026-12-03 用户裁定「让大厅的「刷新」按钮也重新判一次」：平台恢复以后不用重新打开页面，点「刷新」入口就会亮
   const page = readHallPage();
   assert.ok(page.includes('const [reuploadRecheck, setReuploadRecheck] = useState(0);'), '大厅页记着「刷新」点了几次');
-  assert.ok(page.includes('<CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} onReuploaded='), '次数交给补传卡');
+  assert.ok(page.includes('<CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} procurementMethod={project?.procurementMethod} onReuploaded='), '次数交给补传卡');
   // 加一只有一处，写在那一个按钮的点击处理里：实时消息、重新连上触发的刷新都不带动它（那是系统在动，不是人在刷新）
   const bump = 'setReuploadRecheck((n) => n + 1);';
   assert.equal(count(page, 'setReuploadRecheck('), 1, '加一只有一处');
@@ -423,4 +423,12 @@ test('开标大厅：卡片右上角的「刷新」每点一次，补传入口�
   assert.match(button, />\s*刷新\s*$/, '那个按钮写着「刷新」');
   assert.doesNotMatch(button, /\bdisabled/, '那个按钮可以点');
   assert.ok(button.includes('refresh()'), '那个按钮同时重取开标记录');
+});
+
+test('补传弹窗里各文件的叫法与提交页、投递摘要同词：技术部分随采购方式，不写「技术标／商务标」（术语基线 §2）', () => {
+  const card = readFileSync(new URL('../ca-bid-reupload-card.tsx', import.meta.url), 'utf8');
+  assert.ok(card.includes("case 'technical': return isLegalTenderMethod(procurementMethod) ? '标书文件' : '响应文件';"), '技术部分按采购方式取词');
+  assert.ok(card.includes("case 'business': return '商务文件';"), '商务部分与提交页同词');
+  assert.ok(card.includes('{roleLabel(r.role, procurementMethod)}'), '弹窗里的标签经取词函数出字');
+  assert.ok(!card.includes('技术标') && !card.includes('商务标'), '不再出现「技术标／商务标」');
 });

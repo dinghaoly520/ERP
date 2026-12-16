@@ -4,7 +4,7 @@
  * 2026-12-02 用户裁定：已撤回的行不允许重新存草稿——撤回后改完直接重新投递。
  */
 
-import { bidDocumentLabel } from '@water-erp/shared';
+import { bidDocumentLabel, isLegalTenderMethod } from '@water-erp/shared';
 
 /** 「标书信息」右上角的状态标签文字。没见过的状态照原样显示，不猜成「已提交」。 */
 export function submissionStatusLabel(status: string | undefined): string {
@@ -25,6 +25,6 @@ export function showSaveDraft(status: string | undefined): boolean {
  */
 export function withdrawnBidHint(procurementMethod?: string | null): string {
   const doc = bidDocumentLabel(procurementMethod);
-  const file = doc === '标书' ? '标书文件' : '文件';
+  const file = isLegalTenderMethod(procurementMethod) ? '标书文件' : '文件';
   return `${doc}已撤回，请重新填写并直接投递（${file}需重新选择）。`;
 }

@@ -32,7 +32,7 @@ import { SubmittedBidSummary, intentGateBlocks, isSealedSubmission } from "@/com
 import type { SubmittedBidRecord } from "@/components/submitted-bid-summary";
 import { ProjectNotFound, PROJECT_LIST_HREF } from "@/components/project-not-found";
 import { SpButton, SpInput, SpDialog, SpProgress, LoadingBlock } from "@/components/ui";
-import { serverNowMs, syncServerClock, formatBidPrice, bidDocumentLabel, tenderDocumentLabel } from "@water-erp/shared";
+import { serverNowMs, syncServerClock, formatBidPrice, bidDocumentLabel, tenderDocumentLabel, isLegalTenderMethod } from '@water-erp/shared';
 import * as scca from "@/utils/scca-ukey";
 import { NO_CERT_MESSAGE, ukeyErrorText } from "@/utils/ukey-error-message";
 import { encryptAndUploadV3, nextRevisionContext } from "@/utils/dual-v3-client";
@@ -363,7 +363,7 @@ function BidSubmitInner() {
     // 先读投递记录再判（禅道 #136）：已提交者进本页只是看已递交的标书，不拦——与详情页同一判定。
     // 读不到投递记录时照拦（后端到提交那一步才校验意向，放进来的话输完 PIN、传完文件才被拒）
     if (intentGateBlocks(p, subLocal)) {
-      toast.warning(`请先确认拟参与，再投递${bidDocumentLabel(p?.procurementMethod)}`);
+      toast.warning(`请先确认参与，再投递${bidDocumentLabel(p?.procurementMethod)}`);
       router.push(`/bids/${projectId}`);
       return;
     }
@@ -448,7 +448,8 @@ function BidSubmitInner() {
 
   const isApproved = profile?.status === "APPROVED";
   const bidDocName = bidDocumentLabel(project?.procurementMethod);
-  const bidFileLabel = bidDocName === "标书" ? "标书文件" : "响应文件";
+  const isTender = isLegalTenderMethod(project?.procurementMethod);
+  const bidFileLabel = isTender ? "标书文件" : "响应文件";
   const tenderDocName = tenderDocumentLabel(project?.procurementMethod);
   const canSubmit = !!project && isApproved
     && ["DOWNLOAD", "SUBMIT"].includes(project.stage)
@@ -535,7 +536,7 @@ function BidSubmitInner() {
       const v = validateDynamicField(f, form.customFields[f.key]);
       items.push({ id: `custom:${f.key}`, label: f.label, detail: v.detail, ok: v.ok, required: v.blocking, fixable: true });
     }
-    items.push({ id: "statutory:bidFile", label: submissionMode === "full" ? (bidDocName === "标书" ? "完整标书文件" : "完整响应文件") : (bidDocName === "标书" ? "拆分标书文件" : "拆分响应文件"), detail: fileDetail, ok: fileOk, required: true, fixable: true });
+    items.push({ id: "statutory:bidFile", label: submissionMode === "full" ? (isTender ? "完整标书文件" : "完整响应文件") : (isTender ? "拆分标书文件" : "拆分响应文件"), detail: fileDetail, ok: fileOk, required: true, fixable: true });
     if (project?.bondRequired) {
       items.push({ id: "statutory:bondFile", label: "投标保证金凭证", detail: bondFile ? "已选择" : "未选择", ok: !!bondFile, required: true, fixable: true });
     }
@@ -742,7 +743,7 @@ function BidSubmitInner() {
       // 意向未确认（2026-11-12）：后端 INTENT_REQUIRED → 回详情页先确认（详情页 goToSubmit 会弹确认弹窗）
       const errCode = (err as any)?.code ?? ((err as any)?.data as Record<string, unknown> | undefined)?.code;
       if (errCode === "INTENT_REQUIRED") {
-        toast.warning(`请先确认拟参与，再投递${bidDocumentLabel(project?.procurementMethod)}`);
+        toast.warning(`请先确认参与，再投递${bidDocumentLabel(project?.procurementMethod)}`);
         router.push(`/bids/${projectId}`);
         return;
       }

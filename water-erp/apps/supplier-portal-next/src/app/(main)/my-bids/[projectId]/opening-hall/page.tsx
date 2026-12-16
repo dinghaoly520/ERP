@@ -505,7 +505,7 @@ export default function OpeningHallPage() {
               )}
               {isOpening && (record?.submitted as any)?.envelopeVersion === 'dual-v3'
                 && String(decryptStatus).toUpperCase() === 'DANGER' && (
-                <CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} onReuploaded={() => refresh()} />
+                <CaBidReuploadCard projectId={projectId} recheck={reuploadRecheck} procurementMethod={project?.procurementMethod} onReuploaded={() => refresh()} />
               )}
               {canDispute && !record?.handleResult && (
                 <SpButton warning onClick={() => setDisputeOpen(true)}>

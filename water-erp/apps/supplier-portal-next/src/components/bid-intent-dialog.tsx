@@ -111,7 +111,7 @@ function BidIntentDialogSession({ projectId, projectName, procurementMethod, onC
     <SpDialog
       open
       onClose={onClose}
-      title={stage === "warn" ? "确认拟参与" : "资格条件确认"}
+      title={stage === "warn" ? "确认参与" : "资格条件确认"}
       subtitle={projectName ?? undefined}
       icon={stage === "warn" ? FileCheck2 : ShieldCheck}
       width={stage === "warn" ? 440 : 520}
@@ -136,9 +136,9 @@ function BidIntentDialogSession({ projectId, projectName, procurementMethod, onC
     >
       {stage === "warn" ? (
         <>
-          <p className="sp-intent-warn">若多次确认拟参与却未参与，则可能会被移入黑名单。</p>
+          <p className="sp-intent-warn">若多次确认参与却未参加，则可能会被移入黑名单。</p>
           <p className="sp-intent-warn">请确认本单位的营业范围是否与该项目匹配，若涉嫌非正常参与或投递{bidDoc}，将可能被移入黑名单。</p>
-          <p className="sp-intent-note">开标前 24 小时前可随时取消参与，此后不可取消；确认拟参与后方可投递{bidDoc}。</p>
+          <p className="sp-intent-note">开标前 24 小时前可随时取消参与，此后不可取消；确认参与后方可投递{bidDoc}。</p>
         </>
       ) : (
         <BidIntentClauseStage
@@ -266,7 +266,7 @@ export function BidIntentCancelDialog({
       }
     >
       <p className="sp-intent-warn">
-        取消后不能投递{bidDoc}；{deadlinePassed ? "投标截止时间已过，不能再重新确认拟参与。" : "如需继续参与，请在投标截止时间前重新确认拟参与。"}
+        取消后不能投递{bidDoc}；{deadlinePassed ? "投标截止时间已过，不能再重新确认参与。" : "如需继续参与，请在投标截止时间前重新确认参与。"}
       </p>
     </SpDialog>
   );

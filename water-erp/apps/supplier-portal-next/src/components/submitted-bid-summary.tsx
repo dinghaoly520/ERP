@@ -10,7 +10,7 @@
 "use client";
 import dayjs from "dayjs";
 import { CircleCheck, FileLock2, Info, TriangleAlert } from "lucide-react";
-import { bidDocumentLabel } from "@water-erp/shared";
+import { bidDocumentLabel, isLegalTenderMethod } from '@water-erp/shared';
 import { SpButton } from "@/components/ui";
 
 export interface SubmittedFile { role: string; label: string; plainBytes: number | null }
@@ -62,7 +62,7 @@ export function summarizeSubmittedFiles(envelope: unknown, procurementMethod?: s
   const files = (envelope as { files?: unknown } | null | undefined)?.files;
   if (!files || typeof files !== "object" || Array.isArray(files)) return [];
   const byRole = files as Record<string, { plainBytes?: unknown } | null | undefined>;
-  const techLabel = bidDocumentLabel(procurementMethod) === "标书" ? "标书文件" : "响应文件";
+  const techLabel = isLegalTenderMethod(procurementMethod) ? "标书文件" : "响应文件";
   const order = (role: string) => {
     const i = ROLE_ORDER.indexOf(role);
     return i < 0 ? ROLE_ORDER.length : i;
